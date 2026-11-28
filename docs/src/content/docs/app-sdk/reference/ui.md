@@ -288,7 +288,7 @@ Sets how the dial pad types into an `Input`:
 
 | `InputMode` | Typing | Display |
 | --- | --- | --- |
-| `Text` (default) | Multi-tap: a key pressed again within one second cycles through the key's characters: `2` through `a b c 2 A B C`, `1` through punctuation, and `0` through a space and `0`. | As typed. |
+| `Text` (default) | Multi-tap: a key pressed again within one second cycles through the key's characters: `2` through `a b c 2 A B C`, `1` through punctuation, and `0` through a space and `0`.  While a key cycles, its characters show by the input.  `*` opens a picker of every symbol in ASCII. | As typed. |
 | `Numeric` | Digits.  `*` types `.`, and `#` types nothing. | As typed. |
 | `Dial` | Digits, `*`, and `#`. | As typed. |
 | `Password` | Same as `Text`. | Dots, except for the character being cycled. |

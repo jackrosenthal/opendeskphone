@@ -15,6 +15,11 @@ pub const NEXT: &str = "Next";
 pub const CONNECT: &str = "Connect";
 pub const OK: &str = "OK";
 pub const SELECT: &str = "Select";
+/// Show or hide what a masked field holds.
+pub const SHOW: &str = "Show";
+pub const HIDE: &str = "Hide";
+/// Under a multi-tap field while no key is pending.
+pub const TYPING_HINT: &str = "Press 2 twice for b, * for symbols";
 pub const SAVE: &str = "Save";
 pub const EDIT: &str = "Edit";
 pub const YES: &str = "Yes";

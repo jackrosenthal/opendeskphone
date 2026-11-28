@@ -1119,9 +1119,10 @@ fn alarm_clock_d80() {
 
 /// Wi-Fi (D65 and D80) in each of its states: scanning, on Ethernet with
 /// networks found, connected, connecting, failed, and not connected; the
-/// entry of a passphrase, a saved network's screen (local and
-/// provisioned), its IP settings, a hidden network's form, the boot
-/// screen that waits for Wi-Fi, the network status, and no Wi-Fi.
+/// entry of a passphrase (empty, mid-typing, the symbol picker, and shown
+/// in the clear), a saved network's screen (local and provisioned), its
+/// IP settings, a hidden network's form, the boot screen that waits for
+/// Wi-Fi, the network status, and no Wi-Fi.
 fn wifi_shots(model: Model) {
     use opendeskphone_ui::Hit;
     let mut r = Rig::new(model);
@@ -1173,6 +1174,24 @@ fn wifi_shots(model: Model) {
     choose(&mut r, 0);
     assert_eq!(r.ui.screen_name(), "wifi-passphrase");
     r.shot("a2-wifi-passphrase");
+    // "pal", the "l" still cycling (the clock stands still).
+    for key in [Key::Digit(7), Key::Digit(2), Key::Digit(5), Key::Digit(5), Key::Digit(5)] {
+        r.tap(key);
+    }
+    if touch_skin {
+        touch(&mut r, Hit::Custom(2));
+        r.shot("a2a-wifi-passphrase-shown");
+    } else {
+        r.shot("a2a-wifi-passphrase-typing");
+        r.tap(Key::Star);
+        for key in [Key::Down, Key::Right, Key::Right, Key::Right] {
+            r.tap(key);
+        }
+        r.shot("a2b-wifi-passphrase-symbols");
+        r.tap(Key::Select);
+        r.tap(Key::Soft(2));
+        r.shot("a2c-wifi-passphrase-shown");
+    }
     back(&mut r);
     r.store.update::<Network, _>(|n| {
         n.uplink = Uplink::Wifi;

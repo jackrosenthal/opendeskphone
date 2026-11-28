@@ -700,6 +700,88 @@ pub fn text_field(
     c.restore_clip(old);
 }
 
+/// The line under a multi-tap field: while a key is pending, the
+/// characters the key cycles through, the one typed highlighted;
+/// otherwise `hint`, if it fits.
+pub fn tap_strip(c: &mut Canvas, th: &Theme, r: IRect, tap: &MultiTap, now_ms: u64, hint: &str) {
+    let f = th.font(Font::Normal);
+    let Some((chars, at)) = tap.cycling(now_ms) else {
+        if f.width(hint) <= r.w {
+            c.text_in(f, r, hint, th.secondary, HAlign::Center);
+        }
+        return;
+    };
+    let n = chars.chars().count() as i32;
+    let widest = chars.chars().map(|ch| f.width(ch.encode_utf8(&mut [0; 4]))).max().unwrap_or(0);
+    let cell = (widest + 2 * th.pad.max(3)).min(r.w / n.max(1));
+    let x0 = r.x + (r.w - n * cell) / 2;
+    for (i, ch) in chars.chars().enumerate() {
+        let box_ = IRect::new(x0 + i as i32 * cell, r.y, cell, r.h);
+        let fg = if i == at {
+            if th.gray {
+                c.fill(box_, th.sel_bg);
+            } else {
+                c.fill_round(box_, th.px(3), th.sel_bg);
+            }
+            th.sel_fg
+        } else {
+            th.fg
+        };
+        if ch == ' ' {
+            // The space, as a bracket open at the top.
+            let w = (cell - 2 * th.pad.max(3)).max(3);
+            let (x, y) = (box_.x + (cell - w) / 2, box_.y + (r.h - f.height()) / 2 + f.ascent as i32);
+            let tick = (f.ascent as i32 / 3).max(2);
+            c.hline(x, y, w, fg);
+            c.vline(x, y - tick, tick, fg);
+            c.vline(x + w - 1, y - tick, tick, fg);
+        } else {
+            c.text_in(f, box_, ch.encode_utf8(&mut [0; 4]), fg, HAlign::Center);
+        }
+    }
+}
+
+/// The height of [`symbol_grid`].
+pub fn symbol_grid_h(th: &Theme) -> i32 {
+    let rows = crate::multitap::SYMBOLS.len().div_ceil(crate::multitap::SYMBOL_COLUMNS) as i32;
+    rows * if th.gray { th.line_h } else { th.row_h }
+}
+
+/// The symbol picker ([`crate::multitap::SymbolPicker`]) across `r`, the
+/// symbol at `sel` highlighted.
+pub fn symbol_grid(c: &mut Canvas, th: &Theme, r: IRect, sel: usize) {
+    use crate::multitap::{SYMBOLS, SYMBOL_COLUMNS};
+    let f = th.font(Font::Normal);
+    let cols = SYMBOL_COLUMNS as i32;
+    let row_h = if th.gray { th.line_h } else { th.row_h };
+    let cell_w = r.w / cols;
+    let x0 = r.x + (r.w - cell_w * cols) / 2;
+    if th.gray {
+        let rows = SYMBOLS.len().div_ceil(SYMBOL_COLUMNS) as i32;
+        c.frame(IRect::new(x0 - 1, r.y - 1, cell_w * cols + 2, row_h * rows + 2), th.fg);
+    }
+    for (i, ch) in SYMBOLS.chars().enumerate() {
+        let (col, row) = (i as i32 % cols, i as i32 / cols);
+        let cell = IRect::new(x0 + col * cell_w, r.y + row * row_h, cell_w, row_h);
+        let fg = match (i == sel, th.gray) {
+            (true, true) => {
+                c.fill(cell, th.sel_bg);
+                th.sel_fg
+            }
+            (true, false) => {
+                c.fill_round(cell.inset(th.scale), th.px(4), th.sel_bg);
+                th.sel_fg
+            }
+            (false, true) => th.fg,
+            (false, false) => {
+                c.fill_round(cell.inset(th.scale), th.px(4), th.sk_bg);
+                th.sk_fg
+            }
+        };
+        c.text_in(f, cell, ch.encode_utf8(&mut [0; 4]), fg, HAlign::Center);
+    }
+}
+
 /// Touch: the cursor position (in characters) nearest to `x`, a finger's,
 /// in a text field that [`text_field`] drew with the same arguments.
 #[allow(clippy::too_many_arguments)]

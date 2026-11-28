@@ -651,6 +651,10 @@ fn app_view_contract() {
     assert_eq!(view.text(input).as_deref(), Some("bd"));
     r.tap(Key::Soft(3)); // Delete
     assert_eq!(view.text(input).as_deref(), Some("b"));
+    // `*` opens the symbol picker, whose Select types a symbol.
+    r.tap(Key::Star);
+    r.tap(Key::Right);
+    r.tap(Key::Select);
     r.tap(Key::Select);
     let got: Vec<AppEvent> = std::iter::from_fn(|| events.try_recv()).collect();
     assert_eq!(
@@ -660,7 +664,8 @@ fn app_view_contract() {
             AppEvent::InputChanged { widget: input, value: "b".into() },
             AppEvent::InputChanged { widget: input, value: "bd".into() },
             AppEvent::InputChanged { widget: input, value: "b".into() },
-            AppEvent::InputSubmitted { widget: input, value: "b".into() },
+            AppEvent::InputChanged { widget: input, value: "b\"".into() },
+            AppEvent::InputSubmitted { widget: input, value: "b\"".into() },
         ]
     );
     // Up from the input moves focus to the list.

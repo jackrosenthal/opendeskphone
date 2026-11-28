@@ -296,7 +296,8 @@ impl Screen for AppScreen {
             self.area = area;
             let mut tree = self.view.batch_quiet();
             if !th.touch() {
-                return appview_impl::render(&mut tree, c, th, area, cx.now_ms);
+                appview_impl::render(&mut tree, c, th, area, cx.now_ms);
+                return appview_impl::typing_aids(&tree, c, th, area, cx.now_ms);
             }
             if full {
                 appview_impl::render(&mut tree, c, th, area, cx.now_ms);

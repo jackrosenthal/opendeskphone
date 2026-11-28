@@ -40,7 +40,8 @@
 //!   Select activates the row ([`AppEvent::ListActivated`]); digits 1-9,0
 //!   activate rows 0..9 when [`AppView::list_set_shortcuts`] is on.
 //! - `Input`: digits, `*`, `#` enter text (multi-tap in
-//!   [`InputMode::Text`]), Left/Right move the cursor, softkey 3 deletes
+//!   [`InputMode::Text`] and [`InputMode::Password`], where `*` opens the
+//!   symbol picker), Left/Right move the cursor, softkey 3 deletes
 //!   (the toolkit shows a "Delete" label there while the input has focus
 //!   and softkey 3 is otherwise unset), Select submits
 //!   ([`AppEvent::InputSubmitted`]); every edit sends
@@ -614,6 +615,8 @@ pub struct Tree {
     pub(crate) lamps: Vec<(Lamp, LampColor)>,
     /// Multi-tap state of the focused input (see `crate::input`).
     pub(crate) multitap: crate::multitap::MultiTap,
+    /// The symbol picker of the focused input, with keys.
+    pub(crate) picker: crate::multitap::SymbolPicker,
     /// The window takes the touches no widget takes.
     pub(crate) window_touch: bool,
     /// Touch: the drag under way (`crate::appview_impl`).
@@ -641,6 +644,7 @@ impl Tree {
             cancels: 0,
             lamps: Vec::new(),
             multitap: Default::default(),
+            picker: Default::default(),
             window_touch: false,
             dragging: None,
             follow_focus: false,
@@ -965,6 +969,7 @@ impl Tree {
             self.focus = id;
             self.softkey_page = 0;
             self.multitap.reset();
+            self.picker.close();
             self.follow_focus = true;
         }
     }
