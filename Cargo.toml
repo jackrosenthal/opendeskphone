@@ -22,6 +22,7 @@ members = [
     "crates/opendeskphone-web",
     "crates/opendeskphone-sip",
     "crates/opendeskphone-dpma",
+    "crates/opendeskphone-espwifi",
     "crates/opendeskphone-state",
     "crates/opendeskphone-ui",
     "crates/opendeskphone-web",

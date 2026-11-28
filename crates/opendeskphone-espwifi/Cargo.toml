@@ -1,0 +1,12 @@
+[package]
+name = "opendeskphone-espwifi"
+description = "The serial link between an Open Desk Phone and its ESP32-C3 Wi-Fi adapter"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+cobs = { version = "0.5.1", default-features = false }
+crc = "3.4"

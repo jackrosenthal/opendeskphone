@@ -1,0 +1,428 @@
+//! The adapter's side of the link, for any firmware: no I/O and no clock.
+//! The caller gives it each frame the port received and the time since it
+//! started, sends what [`Link::poll`] returns, and chooses the data frame
+//! to send next, so that it decides which channel goes first.
+
+use core::time::Duration;
+
+use crate::{
+    AdapterHello, BAUD_TIMEOUT, Channel, Credits, Frame, HEARTBEAT_INTERVAL, INITIAL_BAUD, Message, SESSION_TIMEOUT,
+    ToAdapter, ToHost, channel, encode,
+};
+
+/// What a received frame means to the caller.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Received<'a> {
+    Nothing,
+    /// A session started, new or over an old one: drop what was queued for
+    /// the host, and leave the network.  `capabilities` is what the host
+    /// uses.
+    Started { capabilities: u32 },
+    /// A frame of [`channel::WIFI`], which holds a credit until
+    /// [`Link::release`].
+    Wifi(ToAdapter<'a>),
+    /// A frame of [`channel::ETHERNET`], which holds a credit until
+    /// [`Link::release`].
+    Ethernet(&'a [u8]),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Action {
+    /// Write this many bytes of the output buffer.
+    Send(usize),
+    /// Write them, wait until the port has sent them, change to the rate,
+    /// and call [`Link::switched`].
+    SendAndSwitch(usize, u32),
+    /// Change to the rate, and call [`Link::switched`]: back from a rate
+    /// that failed, or to [`INITIAL_BAUD`] after a session.
+    Switch(u32),
+    /// The session ended: drop what was queued for the host, and leave the
+    /// network.
+    Ended,
+    /// Send a data frame if one waits and [`Link::can_send`] allows it;
+    /// otherwise wait until a frame is queued or received, or this time.
+    Idle(Duration),
+}
+
+pub struct Link {
+    hello: AdapterHello,
+    slots: [u16; 2],
+    session: bool,
+    channels: [Channel; 2],
+    last_rx: Duration,
+    last_tx: Duration,
+    next_announce: Duration,
+    baud: u32,
+    /// After a rate change: the rate to return to, and when.
+    probation: Option<(u32, Duration)>,
+    /// A rate change to acknowledge.
+    ack: Option<u32>,
+    ignored: u32,
+    overruns: u32,
+}
+
+impl Link {
+    /// The slots are the frames of [`channel::WIFI`] and
+    /// [`channel::ETHERNET`] the caller can hold before it releases them.
+    pub fn new(hello: AdapterHello, wifi_slots: u16, ethernet_slots: u16) -> Self {
+        let slots = [wifi_slots, ethernet_slots];
+        Self {
+            hello,
+            slots,
+            session: false,
+            channels: [Channel::new(channel::WIFI, slots[0]), Channel::new(channel::ETHERNET, slots[1])],
+            last_rx: Duration::ZERO,
+            last_tx: Duration::ZERO,
+            next_announce: Duration::ZERO,
+            baud: INITIAL_BAUD,
+            probation: None,
+            ack: None,
+            ignored: 0,
+            overruns: 0,
+        }
+    }
+
+    pub fn session(&self) -> bool {
+        self.session
+    }
+
+    pub fn baud(&self) -> u32 {
+        self.baud
+    }
+
+    /// Frames of a channel or kind this side does not know.
+    pub fn ignored(&self) -> u32 {
+        self.ignored
+    }
+
+    /// Frames beyond the credits given.
+    pub fn overruns(&self) -> u32 {
+        self.overruns
+    }
+
+    fn channel_mut(&mut self, id: u8) -> Option<&mut Channel> {
+        self.channels.iter_mut().find(|c| c.id == id)
+    }
+
+    fn start(&mut self) {
+        self.session = true;
+        for (c, &slots) in self.channels.iter_mut().zip(&self.slots) {
+            *c = Channel::new(c.id, slots);
+            // Advertise the credits at once.
+            c.advertised = c.rx.limit().wrapping_sub(slots);
+        }
+        self.probation = None;
+        self.ack = None;
+    }
+
+    pub fn on_frame<'a>(&mut self, f: &Frame<'a>, now: Duration) -> Received<'a> {
+        let msg = match f.to_adapter() {
+            Ok(m) => m,
+            Err(_) => {
+                self.ignored += 1;
+                // A known channel's frame of an unknown kind still had a
+                // number and a slot.
+                if self.session
+                    && let Some(c) = self.channel_mut(f.channel)
+                    && c.rx.on_frame(f.seq)
+                {
+                    c.rx.release();
+                }
+                return Received::Nothing;
+            }
+        };
+        if let ToAdapter::Hello { capabilities } = msg {
+            self.start();
+            self.last_rx = now;
+            return Received::Started { capabilities };
+        }
+        if !self.session {
+            return Received::Nothing;
+        }
+        self.last_rx = now;
+        self.probation = None;
+        match msg {
+            ToAdapter::Credit(credits) => {
+                for e in credits.iter() {
+                    if let Some(c) = self.channel_mut(e.channel) {
+                        c.on_credit(e);
+                    }
+                }
+                Received::Nothing
+            }
+            ToAdapter::SetBaud(b) => {
+                let max = self.hello.max_baud;
+                self.ack = Some(if max != 0 && (9600..=max).contains(&b) { b } else { 0 });
+                Received::Nothing
+            }
+            m => {
+                let Some(c) = self.channel_mut(f.channel) else {
+                    return Received::Nothing;
+                };
+                c.tx.on_limit(f.limit);
+                if !c.rx.on_frame(f.seq) {
+                    self.overruns += 1;
+                    return Received::Nothing;
+                }
+                match m {
+                    ToAdapter::Ethernet(e) => Received::Ethernet(e),
+                    m => Received::Wifi(m),
+                }
+            }
+        }
+    }
+
+    /// A frame from [`Link::on_frame`] was handled, or dropped.
+    pub fn release(&mut self, channel: u8) {
+        if let Some(c) = self.channel_mut(channel) {
+            c.rx.release();
+        }
+    }
+
+    /// Whether a frame of the channel may be sent now.
+    pub fn can_send(&self, channel: u8) -> bool {
+        self.session && self.channels.iter().any(|c| c.id == channel && c.tx.can_send())
+    }
+
+    /// Encode a frame.  A data frame takes a credit, so check
+    /// [`Link::can_send`] first.
+    pub fn encode(&mut self, msg: &ToHost<'_>, now: Duration, out: &mut [u8]) -> usize {
+        self.last_tx = now;
+        let Some(c) = self.channel_mut(msg.channel()) else {
+            return encode(msg, 0, 0, out);
+        };
+        let seq = c.tx.take();
+        let limit = c.rx.limit();
+        c.advertised = limit;
+        encode(msg, seq, limit, out)
+    }
+
+    fn credits(&mut self, now: Duration, out: &mut [u8]) -> usize {
+        let credits = Credits::new(&self.channels.map(|c| c.credit()));
+        for c in &mut self.channels {
+            c.advertised = c.rx.limit();
+        }
+        self.encode(&ToHost::Credit(credits), now, out)
+    }
+
+    /// What to do next: hellos, credits, rate changes, and the session's
+    /// end.  Data frames are the caller's, when this returns
+    /// [`Action::Idle`].
+    pub fn poll(&mut self, now: Duration, out: &mut [u8]) -> Action {
+        if self.session && now >= self.last_rx + SESSION_TIMEOUT {
+            self.session = false;
+            self.probation = None;
+            self.ack = None;
+            self.next_announce = now;
+            return Action::Ended;
+        }
+        if !self.session {
+            if self.baud != INITIAL_BAUD {
+                return Action::Switch(INITIAL_BAUD);
+            }
+            if now < self.next_announce {
+                return Action::Idle(self.next_announce);
+            }
+            self.next_announce = now + crate::ANNOUNCE_INTERVAL;
+            return Action::Send(self.encode(&ToHost::Hello(self.hello), now, out));
+        }
+        if let Some((old, at)) = self.probation
+            && now >= at
+        {
+            self.probation = None;
+            self.last_rx = now;
+            return Action::Switch(old);
+        }
+        if let Some(b) = self.ack.take() {
+            let n = self.encode(&ToHost::BaudAck(b), now, out);
+            return if b != 0 && b != self.baud { Action::SendAndSwitch(n, b) } else { Action::Send(n) };
+        }
+        let heartbeat = self.last_tx + HEARTBEAT_INTERVAL;
+        if now >= heartbeat || self.channels.iter().any(|c| c.credit_due()) {
+            return Action::Send(self.credits(now, out));
+        }
+        let mut wake = heartbeat.min(self.last_rx + SESSION_TIMEOUT);
+        if let Some((_, at)) = self.probation {
+            wake = wake.min(at);
+        }
+        Action::Idle(wake)
+    }
+
+    /// The port changed to `baud`.  With `probation`, a frame must arrive
+    /// within [`BAUD_TIMEOUT`], or [`Link::poll`] changes back.
+    pub fn switched(&mut self, baud: u32, now: Duration, probation: bool) {
+        let old = core::mem::replace(&mut self.baud, baud);
+        self.probation = probation.then_some((old, now + BAUD_TIMEOUT));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+    use super::*;
+    use crate::{Credit, Decoder, MAX_ENCODED, MAX_FRAME, Security, Status, capability, tests::wire};
+    use std::vec::Vec;
+
+    const HELLO: AdapterHello =
+        AdapterHello { version: 1, capabilities: capability::WIFI, mac: [2, 0, 0, 0, 0, 1], max_baud: 3_000_000, boot_id: 9 };
+
+    fn ms(n: u64) -> Duration {
+        Duration::from_millis(n)
+    }
+
+    /// The frames the link sent, as the host reads them.
+    fn read(out: &[u8], n: usize) -> Vec<(u8, u16, u16, ToHost<'static>)> {
+        let mut d = Decoder::<MAX_FRAME>::new();
+        let mut got = Vec::new();
+        for &b in &out[..n] {
+            if let Some(Ok(f)) = d.feed(b) {
+                let payload: &'static [u8] = std::vec::Vec::leak(f.payload.to_vec());
+                let f = Frame { payload, ..f };
+                got.push((f.channel, f.seq, f.limit, f.to_host().unwrap()));
+            }
+        }
+        got
+    }
+
+    /// Feed the link one frame from the host.
+    fn give<'a>(link: &mut Link, bytes: &[u8], now: Duration, buf: &'a mut Vec<u8>) -> Received<'a> {
+        let mut d = Decoder::<MAX_FRAME>::new();
+        for &b in bytes {
+            if let Some(Ok(f)) = d.feed(b) {
+                *buf = f.payload.to_vec();
+                let f = Frame { payload: buf, ..f };
+                return link.on_frame(&f, now);
+            }
+        }
+        panic!("no frame");
+    }
+
+    fn started(link: &mut Link, now: Duration) {
+        let mut b = Vec::new();
+        let r = give(link, &wire(&ToAdapter::Hello { capabilities: capability::WIFI }, 0, 0), now, &mut b);
+        assert_eq!(r, Received::Started { capabilities: capability::WIFI });
+    }
+
+    fn host_credits(wifi: u16, ethernet: u16) -> Vec<u8> {
+        wire(
+            &ToAdapter::Credit(Credits::new(&[
+                Credit { channel: channel::WIFI, next: 0, limit: wifi },
+                Credit { channel: channel::ETHERNET, next: 0, limit: ethernet },
+            ])),
+            0,
+            0,
+        )
+    }
+
+    #[test]
+    fn announces_until_answered() {
+        let mut link = Link::new(HELLO, 2, 4);
+        let mut out = [0u8; MAX_ENCODED];
+        let Action::Send(n) = link.poll(ms(0), &mut out) else { panic!() };
+        assert_eq!(crate::find_hello(&out[..n]), Some(HELLO));
+        assert_eq!(link.poll(ms(100), &mut out), Action::Idle(ms(250)));
+        assert!(matches!(link.poll(ms(250), &mut out), Action::Send(_)));
+        // Nothing but a hello starts a session.
+        let mut b = Vec::new();
+        assert_eq!(give(&mut link, &host_credits(4, 4), ms(260), &mut b), Received::Nothing);
+        assert!(!link.session());
+        started(&mut link, ms(300));
+        // The first frame of the session gives the host its credits.
+        let Action::Send(n) = link.poll(ms(300), &mut out) else { panic!() };
+        let ToHost::Credit(c) = read(&out, n)[0].3 else { panic!() };
+        let limits: Vec<_> = c.iter().map(|e| (e.channel, e.limit)).collect();
+        assert_eq!(limits, [(channel::WIFI, 2), (channel::ETHERNET, 4)]);
+    }
+
+    #[test]
+    fn silence_ends_the_session_at_the_first_rate() {
+        let mut link = Link::new(HELLO, 2, 4);
+        let mut out = [0u8; MAX_ENCODED];
+        started(&mut link, ms(0));
+        let mut b = Vec::new();
+        give(&mut link, &wire(&ToAdapter::SetBaud(3_000_000), 0, 0), ms(10), &mut b);
+        let Action::SendAndSwitch(n, 3_000_000) = link.poll(ms(10), &mut out) else { panic!() };
+        assert_eq!(read(&out, n)[0].3, ToHost::BaudAck(3_000_000));
+        link.switched(3_000_000, ms(11), true);
+        // A frame at the new rate ends the probation.
+        give(&mut link, &host_credits(1, 1), ms(20), &mut b);
+        assert!(matches!(link.poll(ms(1100), &mut out), Action::Send(_)));
+        assert_eq!(link.poll(ms(1520), &mut out), Action::Ended);
+        assert_eq!(link.poll(ms(1520), &mut out), Action::Switch(INITIAL_BAUD));
+        link.switched(INITIAL_BAUD, ms(1521), false);
+        assert!(matches!(link.poll(ms(1521), &mut out), Action::Send(_)));
+    }
+
+    #[test]
+    fn a_rate_that_fails_is_left() {
+        let mut link = Link::new(HELLO, 2, 4);
+        let mut out = [0u8; MAX_ENCODED];
+        started(&mut link, ms(0));
+        let mut b = Vec::new();
+        give(&mut link, &wire(&ToAdapter::SetBaud(3_000_000), 0, 0), ms(10), &mut b);
+        assert!(matches!(link.poll(ms(10), &mut out), Action::SendAndSwitch(_, 3_000_000)));
+        link.switched(3_000_000, ms(10), true);
+        assert!(matches!(link.poll(ms(500), &mut out), Action::Send(_) | Action::Idle(_)));
+        assert_eq!(link.poll(ms(1010), &mut out), Action::Switch(INITIAL_BAUD));
+        // A rate the port cannot take is refused.
+        give(&mut link, &wire(&ToAdapter::SetBaud(9_000_000), 0, 0), ms(1020), &mut b);
+        let Action::Send(n) = link.poll(ms(1020), &mut out) else { panic!() };
+        assert_eq!(read(&out, n)[0].3, ToHost::BaudAck(0));
+    }
+
+    #[test]
+    fn channels_keep_their_own_credits() {
+        let mut link = Link::new(HELLO, 2, 2);
+        let mut out = [0u8; MAX_ENCODED];
+        started(&mut link, ms(0));
+        let mut b = Vec::new();
+        give(&mut link, &host_credits(1, 1), ms(0), &mut b);
+        assert!(link.can_send(channel::WIFI) && link.can_send(channel::ETHERNET));
+        link.encode(&ToHost::Ethernet(&[0; 20]), ms(1), &mut out);
+        assert!(!link.can_send(channel::ETHERNET));
+        assert!(link.can_send(channel::WIFI));
+        let n = link.encode(&ToHost::Status(Status::default()), ms(1), &mut out);
+        assert_eq!(read(&out, n)[0].0, channel::WIFI);
+        // The host's frames of each channel take that channel's slots.
+        let eth = |seq| wire(&ToAdapter::Ethernet(&[1; 14]), seq, 5);
+        assert!(matches!(give(&mut link, &eth(0), ms(2), &mut b), Received::Ethernet(_)));
+        assert!(matches!(give(&mut link, &eth(1), ms(2), &mut b), Received::Ethernet(_)));
+        assert_eq!(give(&mut link, &eth(2), ms(2), &mut b), Received::Nothing);
+        assert_eq!(link.overruns(), 1);
+        let scan = wire(&ToAdapter::Scan { id: 1, ssid: b"" }, 0, 5);
+        assert!(matches!(give(&mut link, &scan, ms(2), &mut b), Received::Wifi(ToAdapter::Scan { id: 1, .. })));
+        // The Ethernet frame's limit gave that channel more credit.
+        assert!(link.can_send(channel::ETHERNET));
+        link.release(channel::ETHERNET);
+        link.release(channel::ETHERNET);
+        let Action::Send(n) = link.poll(ms(3), &mut out) else { panic!() };
+        assert!(matches!(read(&out, n)[0].3, ToHost::Credit(_)));
+    }
+
+    #[test]
+    fn unknown_frames_are_counted_and_ignored() {
+        let mut link = Link::new(HELLO, 2, 2);
+        started(&mut link, ms(0));
+        // A frame of the HCI channel, one of an unknown kind, and one of an
+        // unknown channel.
+        for (channel, kind) in [(channel::HCI, 1), (channel::WIFI, 0x7f), (0x55, 0)] {
+            let f = Frame { channel, kind, seq: 0, limit: 0, payload: &[1, 2, 3] };
+            assert_eq!(link.on_frame(&f, ms(1)), Received::Nothing);
+        }
+        assert_eq!(link.ignored(), 3);
+        assert!(link.session());
+        // Join still works afterwards.
+        let join = crate::Join {
+            id: 2,
+            ssid: b"n",
+            security: Security::Open,
+            passphrase: b"",
+            hidden: false,
+            bssid: None,
+            freq_mhz: 0,
+        };
+        let mut b = Vec::new();
+        let r = give(&mut link, &wire(&ToAdapter::Join(join), 1, 0), ms(2), &mut b);
+        assert!(matches!(r, Received::Wifi(ToAdapter::Join(_))));
+    }
+}
