@@ -787,7 +787,7 @@ async fn run(
                         info!("net: the Wi-Fi adapter answers");
                         a.answered = true;
                     } else if !state.wifi.present && a.answered {
-                        warn!("net: the Wi-Fi adapter stopped answering; UART A goes back to detection");
+                        warn!("net: the Wi-Fi adapter stopped answering; UART A goes back to detection or the serial console");
                         let a = esp.take().unwrap();
                         end_adapter(&ctx, config.as_ref(), &manager, &active, &mut wifi, a).await;
                     }
@@ -950,7 +950,7 @@ async fn run(
                 manager.reconfigure(with_wifi(&active, &wifi)).await;
             }
             _ = async { tokio::time::sleep_until(unanswered.unwrap_or_else(Instant::now)).await }, if unanswered.is_some() => {
-                warn!("net: the Wi-Fi adapter did not answer in {} s; UART A goes back to detection", ADAPTER_ANSWER.as_secs());
+                warn!("net: the Wi-Fi adapter did not answer in {} s; UART A goes back to detection or the serial console", ADAPTER_ANSWER.as_secs());
                 if let Some(a) = esp.take() {
                     end_adapter(&ctx, config.as_ref(), &manager, &active, &mut wifi, a).await;
                 }

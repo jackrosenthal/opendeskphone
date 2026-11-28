@@ -91,6 +91,13 @@ impl Paths {
         self.run.join("serial-console")
     }
 
+    /// Written by the init role's console relay while a Wi-Fi adapter
+    /// announces itself on UART A ([`crate::init::console`]); the main role
+    /// then gives the adapter the UART.
+    pub fn wifi_adapter_hello(&self) -> PathBuf {
+        self.run.join("wifi-adapter-hello")
+    }
+
     /// Written by the init role when nvdata could not be mounted.
     pub fn recovery_flag(&self) -> PathBuf {
         self.run.join("recovery")
