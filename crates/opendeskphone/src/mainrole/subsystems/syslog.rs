@@ -26,6 +26,10 @@ async fn resolve(net: &NetHandle, host: &str) -> Option<IpAddr> {
     resolver.lookup_ipv4(host).await.ok()?.first().map(|ip| IpAddr::V4(*ip))
 }
 
+fn local_address(ctx: &Context) -> Option<std::net::Ipv4Addr> {
+    ctx.store.read::<opendeskphone_state::Network, _>(|n| n.ipv4.address)
+}
+
 async fn run(ctx: Context, net: NetHandle, mut settings: watch::Receiver<LogSettings>) {
     let network = ctx.store.subscribe(Topic::Network);
     let mut current: Option<SocketAddr> = None;
@@ -56,15 +60,25 @@ async fn run(ctx: Context, net: NetHandle, mut settings: watch::Receiver<LogSett
                 Err(e) => warn!("syslog: {e}"),
             }
         }
-        tokio::select! {
-            changed = settings.changed() => {
-                if changed.is_err() {
-                    return;
+        // The socket is connected, which fixes its source address: a new
+        // address (a lease, or a move between Ethernet and Wi-Fi) needs a
+        // new socket, and perhaps another answer from the new resolvers.
+        let address = local_address(&ctx);
+        loop {
+            tokio::select! {
+                changed = settings.changed() => {
+                    if changed.is_err() {
+                        return;
+                    }
+                    break;
                 }
-            }
-            _ = network.changed(), if unresolved => {
-                // Let the resolver settle after an address change.
-                tokio::time::sleep(Duration::from_secs(1)).await;
+                _ = network.changed() => {
+                    if unresolved || local_address(&ctx) != address {
+                        // Let the resolver settle after an address change.
+                        tokio::time::sleep(Duration::from_secs(1)).await;
+                        break;
+                    }
+                }
             }
         }
     }
