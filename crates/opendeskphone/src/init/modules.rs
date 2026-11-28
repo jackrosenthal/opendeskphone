@@ -3,7 +3,7 @@
 //!
 //! The kernel slot is too small for every driver, so display (old family),
 //! audio, DMA, and the DSP driver live in the rootfs.  The D80's kernel has
-//! room, and has its sound and Bluetooth drivers as modules all the same;
+//! room, and has its sound, Bluetooth, and Wi-Fi drivers as modules all the same;
 //! its image carries `modules.dep`.
 
 use std::collections::{HashMap, HashSet};
@@ -53,6 +53,14 @@ const TOUCH: &[&str] = &["snd-soc-imx-audmux", "snd-soc-fsl-ssi", "snd-soc-zl380
 /// `hci_uart` drives with the Broadcom protocol (and loads its patch file,
 /// `brcm/BCM4343A0.hcd`).  As for [`TOUCH`], `modules.dep` names the rest.
 const TOUCH_BLUETOOTH: &[&str] = &["rfcomm", "hci_uart"];
+
+/// The D80's Wi-Fi: the same module's BCM43430 on SDIO.  `brcmfmac` attaches
+/// the chip only once its firmware vendor's module, `brcmfmac-cyw`, has
+/// registered.  The kernel asks for that module itself with `request_module`,
+/// which fails without `/sbin/modprobe`, so the list names it: `modules.dep`
+/// loads `cfg80211` and `brcmfmac` before it, and it registers while
+/// `brcmfmac` is still loading the chip's firmware.
+const TOUCH_WIFI: &[&str] = &["brcmfmac-cyw"];
 
 /// Old family only, first, so the SPI display comes up early.
 const OLD_FAMILY_DISPLAY: &[&str] = &["spi-pl022", "lcd", "drm_shmem_helper", "digium-gray-lcd"];
@@ -231,12 +239,12 @@ pub fn modprobe(index: &Index, name: &str, params: &str) -> io::Result<Vec<Strin
     Ok(done)
 }
 
-/// Modules one model needs beyond its family's list: Bluetooth on the D65
-/// and the D80.
+/// Modules one model needs beyond its family's list: Bluetooth on the D65,
+/// and Bluetooth and Wi-Fi on the D80.
 pub fn model_list(model: Model) -> Vec<String> {
     match model {
         Model::D65 => opendeskphone_bt::KERNEL_MODULES.iter().map(|s| s.to_string()).collect(),
-        Model::D80 => TOUCH_BLUETOOTH.iter().map(|s| s.to_string()).collect(),
+        Model::D80 => TOUCH_BLUETOOTH.iter().chain(TOUCH_WIFI).map(|s| s.to_string()).collect(),
         _ => Vec::new(),
     }
 }
@@ -320,11 +328,11 @@ mod tests {
     /// The D80's lists are its own, and the dependencies of the built
     /// kernel's `modules.dep` put each module after what it needs.
     #[test]
-    fn the_d80_loads_its_sound_card_and_bluetooth() {
+    fn the_d80_loads_its_sound_card_bluetooth_and_wifi() {
         let family: Vec<String> = TOUCH.iter().map(|s| s.to_string()).collect();
         assert!(!family.iter().any(|m| m.contains("bcmring") || m.contains("dw_dmac")));
         assert!(family.contains(&"snd-soc-zl38040".to_string()));
-        assert_eq!(model_list(Model::D80), ["rfcomm", "hci_uart"]);
+        assert_eq!(model_list(Model::D80), ["rfcomm", "hci_uart", "brcmfmac-cyw"]);
         let mut index = Index::default();
         index.add_dep_file(
             "kernel/drivers/bluetooth/hci_uart.ko: kernel/drivers/bluetooth/btbcm.ko kernel/net/bluetooth/bluetooth.ko kernel/lib/crypto/libaes.ko kernel/crypto/ecdh_generic.ko kernel/crypto/ecc.ko\n\
