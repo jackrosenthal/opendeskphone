@@ -1759,10 +1759,42 @@ fn build_config(
         }
         ap!(o, "</opendeskphone_ssh_authorized_keys>\n");
     }
+    if !p.opendeskphone_wifi_networks.is_empty() {
+        ap!(o, "<opendeskphone_wifi_networks>\n");
+        for (i, n) in p.opendeskphone_wifi_networks.iter().enumerate() {
+            add_wifi_network(&mut o, i + 1, n);
+        }
+        ap!(o, "</opendeskphone_wifi_networks>\n");
+    }
     ap!(o, "</config>\n");
 
     insert_display_rules(&p.contacts_display_rules, &mut o, dir);
     presence_lines
+}
+
+/// The `<network>` element of an Open Desk Phone Wi-Fi network; `id`
+/// counts from 1.
+fn add_wifi_network(o: &mut Out, id: usize, n: &dpma_proto::opendeskphone::WifiNetwork) {
+    let escape = dpma_proto::xml::escape;
+    let mut attrs = bformat!("id=\"{}\" ssid=\"{}\"", id, escape(&n.ssid));
+    match &n.passphrase {
+        Some(p) => attrs.push_str(bformat!(" security=\"wpa2\" passphrase=\"{}\"", escape(p))),
+        None => attrs.push_str(" security=\"open\""),
+    }
+    if n.hidden {
+        attrs.push_str(" hidden=\"1\"");
+    }
+    if let Some(address) = &n.address {
+        attrs.push_str(bformat!(" address=\"{}\"", address));
+        if let Some(gateway) = n.gateway {
+            attrs.push_str(format!(" gateway=\"{gateway}\""));
+        }
+        if !n.dns.is_empty() {
+            let servers: Vec<String> = n.dns.iter().map(|a| a.to_string()).collect();
+            attrs.push_str(format!(" dns=\"{}\"", servers.join(",")));
+        }
+    }
+    ap!(o, "<network {} />\n", attrs);
 }
 
 /// `insert_display_rules`: merge the phone's `contacts_display_rules` file

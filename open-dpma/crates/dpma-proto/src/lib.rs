@@ -22,6 +22,7 @@ pub mod framing;
 pub mod headers;
 pub mod json;
 pub mod message;
+pub mod opendeskphone;
 pub mod types;
 pub mod uri;
 pub mod xml;

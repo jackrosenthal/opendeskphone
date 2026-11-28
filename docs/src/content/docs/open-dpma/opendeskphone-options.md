@@ -96,6 +96,37 @@ The DNS servers for the static address.
 - **Repeatable:** each occurrence adds servers.  Duplicates are sent once.
 - **Default:** no DNS server.  `registration_address` and the URL prefixes must then use addresses, not host names.
 
+## Wi-Fi
+
+### `opendeskphone_wifi_network`
+
+A Wi-Fi network for the phone to join when the LAN port has no link.
+
+- **Value:** fields of the form `<name>=<value>`, separated by spaces, from the table below, e.g., `ssid=Office passphrase="correct horse"`.  A line with an unknown, repeated, or invalid field is skipped.
+- **Repeatable:** each occurrence adds a network.  A network with the SSID of an earlier one is skipped.
+- **Default:** no networks.
+- **Models:** D65 and D80.
+
+| Field | Value |
+| --- | --- |
+| `ssid` | Required.  The network name: 1 to 32 bytes of UTF-8 text, without control characters. |
+| `passphrase` | The WPA2-Personal passphrase: 8 to 63 printable ASCII characters, or the key as 64 hex digits.  Without a passphrase, the network is open. |
+| `hidden` | On/off: the network does not broadcast its SSID.  Default: off. |
+| `address` | A static address on this network, written as for [`opendeskphone_static_address`](#opendeskphone_static_address).  Default: DHCP. |
+| `gateway` | The default gateway.  Only with `address`. |
+| `dns` | The DNS servers, separated by commas.  Only with `address`. |
+
+Put a value with a space, a tab, or a `"` in double quotes.  Within the quotes, a backslash stands for the character after the backslash, e.g., `\"` for `"` and `\\` for `\`.  Asterisk reads `;` as the start of a comment, so write `\;` for a `;`, in quotes or not.
+
+Example:
+
+```ini
+opendeskphone_wifi_network=ssid=Office passphrase="correct horse battery staple"
+opendeskphone_wifi_network=ssid="Lab \"B\"" hidden=yes address=192.0.2.30/24 gateway=192.0.2.1 dns=192.0.2.53
+```
+
+The phone tries the networks saved on the phone first, then these, in order.  A network saved on the phone with the same SSID replaces the server's.  The phone cannot forget a network from the server; the network goes when the option is removed or the phone forgets the server.  `digium_phones show phone` lists the SSIDs and never the passphrases.
+
 ## Display and apps
 
 ### `opendeskphone_idle_softkeys`
