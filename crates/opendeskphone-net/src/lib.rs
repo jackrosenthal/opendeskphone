@@ -4,7 +4,9 @@
 //! phone's SIP, provisioning, and web code:
 //!
 //! * [`netlink`]: links, addresses, routes, bridges, and VLANs over rtnetlink.
-//! * [`nl80211`], [`wpa`]: a Wi-Fi station with WPA2-Personal.
+//! * [`nl80211`], [`wpa`]: a Wi-Fi station with WPA2-Personal.  A model
+//!   without Wi-Fi takes an ESP32-C3 adapter on a serial port instead, through
+//!   a TAP interface.
 //! * [`topology`]: the PC-port bridge, PC-port VLAN, voice VLAN, and
 //!   802.1X pass-through on the mainline DSA switch driver.
 //! * [`dhcp4`], [`dhcp6`]: address configuration.
@@ -18,7 +20,8 @@
 //!   [`NetConfig`] and publishes a [`NetState`].
 //!
 //! Everything is async for a single-threaded tokio runtime, has no C
-//! dependencies, and knows nothing about the other `opendeskphone-*` crates.
+//! dependencies, and knows nothing about the other `opendeskphone-*` crates
+//! but the adapter's link protocol, `opendeskphone-espwifi`.
 
 #![allow(clippy::collapsible_if, clippy::chunks_exact_to_as_chunks)]
 
@@ -27,6 +30,7 @@ pub mod dhcp4;
 pub mod dhcp6;
 pub mod dns;
 pub mod eapol;
+mod espwifi;
 pub mod ethtool;
 pub mod lldp;
 pub mod manager;

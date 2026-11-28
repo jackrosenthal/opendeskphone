@@ -2857,6 +2857,7 @@ dependencies = [
  "hmac",
  "libc",
  "log",
+ "opendeskphone-espwifi",
  "pbkdf2",
  "sha1",
  "test-inputs",

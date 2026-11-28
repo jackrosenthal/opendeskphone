@@ -17,9 +17,14 @@ use opendeskphone_net::dns;
 use opendeskphone_net::lldp;
 use opendeskphone_net::netlink::{BridgeOpts, Netlink, VlanFlags};
 use opendeskphone_net::packet::PacketSocket;
-use opendeskphone_net::{Ipv4Config, MacAddr, NetConfig, NetManager, Phase, VlanDiscovery, VlanSource};
+use opendeskphone_net::{
+    EspAdapter, IfaceNames, Ipv4Config, MacAddr, NetConfig, NetManager, Phase, ScanSecurity, Uplink, VlanDiscovery,
+    VlanSource, WifiConfig, WifiFailure, WifiNetwork, WifiSecurity, WifiStatus,
+};
 use tokio::net::UdpSocket;
 use tokio::time::{sleep, timeout};
+
+mod espadapter;
 
 const PHONE_MAC: &str = "00:0f:d3:01:02:03";
 const SERVER_IP: Ipv4Addr = Ipv4Addr::new(10, 99, 0, 1);
@@ -84,6 +89,11 @@ fn main() {
         } else {
             test_inputs::unavailable(&format!("netns: manager test: the host kernel lacks bridge or 802.1Q support: {caps:?}"));
             manager_without_bridge().await;
+        }
+        if std::path::Path::new("/dev/net/tun").exists() {
+            esp_adapter().await;
+        } else {
+            test_inputs::unavailable("netns: Wi-Fi adapter test: no /dev/net/tun");
         }
     });
     println!("netns: ok");
@@ -1044,4 +1054,152 @@ async fn manager_without_bridge() {
     assert_eq!(st.interface, "lan");
     mgr.shutdown().await;
     server.abort();
+}
+
+/// Send pings to `dst` until one is answered.
+async fn ping(dst: Ipv4Addr) -> bool {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    // SAFETY: plain socket(2); the result is checked before being wrapped.
+    let fd = unsafe { libc::socket(libc::AF_INET, libc::SOCK_RAW | libc::SOCK_NONBLOCK, libc::IPPROTO_ICMP) };
+    assert!(fd >= 0, "raw ICMP socket: {}", std::io::Error::last_os_error());
+    // SAFETY: `fd` is a fresh descriptor that nothing else owns, and the
+    // `AsyncFd` neither closes nor replaces it while registered.
+    let fd = unsafe { tokio::io::unix::AsyncFd::register(OwnedFd::from_raw_fd(fd)) }.unwrap();
+    let mut echo = [8u8, 0, 0, 0, 0x0d, 0x9e, 0, 1, b'p', b'i', b'n', b'g'];
+    let sum = opendeskphone_net::packet::checksum(&echo, 0);
+    echo[2..4].copy_from_slice(&sum.to_be_bytes());
+    // SAFETY: zero is a valid `sockaddr_in`.
+    let mut to: libc::sockaddr_in = unsafe { std::mem::zeroed() };
+    to.sin_family = libc::AF_INET as libc::sa_family_t;
+    to.sin_addr.s_addr = u32::from(dst).to_be();
+    for _ in 0..10 {
+        // SAFETY: the pointers and lengths describe `echo` and `to`.
+        unsafe {
+            libc::sendto(
+                fd.as_raw_fd(),
+                echo.as_ptr().cast(),
+                echo.len(),
+                0,
+                (&raw const to).cast(),
+                std::mem::size_of::<libc::sockaddr_in>() as libc::socklen_t,
+            )
+        };
+        let reply = timeout(Duration::from_millis(500), async {
+            let mut buf = [0u8; 256];
+            loop {
+                let mut g = fd.readable().await.unwrap();
+                // SAFETY: the pointer and length describe `buf`.
+                let n = unsafe { libc::recv(g.get_inner().as_raw_fd(), buf.as_mut_ptr().cast(), buf.len(), 0) };
+                if n < 0 {
+                    g.clear_ready();
+                    continue;
+                }
+                let ihl = (buf[0] & 0xf) as usize * 4;
+                if n as usize >= ihl + 8 && buf[12..16] == dst.octets() && buf[ihl] == 0 {
+                    return;
+                }
+            }
+        })
+        .await;
+        if reply.is_ok() {
+            return true;
+        }
+    }
+    false
+}
+
+/// The manager on Wi-Fi through an ESP32-C3 adapter on a serial port,
+/// with a stand-in adapter on a pseudo-terminal.
+async fn esp_adapter() {
+    use espadapter::{GATEWAY, LEASED, PASSPHRASE, SSID};
+    let mut nl = Netlink::new().unwrap();
+    // A LAN port without link, so that the manager turns to Wi-Fi.
+    nl.add_veth("elan", "esw").await.unwrap();
+    let dir = std::env::temp_dir().join(format!("netns-esp-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let tty = dir.join("adapter");
+    let shared = Arc::new(Mutex::new(espadapter::Shared::default()));
+    let adapter = tokio::spawn(espadapter::run(espadapter::Pty::open(&tty).unwrap(), shared.clone()));
+
+    let network = |passphrase: &str| WifiNetwork {
+        ssid: SSID.to_vec(),
+        security: WifiSecurity::Wpa2Psk { passphrase: passphrase.into() },
+        hidden: false,
+        ipv4: Ipv4Config::Dhcp { arp_check: false, requested_ip: None },
+    };
+    let mut cfg = test_config();
+    cfg.ifaces = IfaceNames { conduit: None, lan: "elan".into(), pc: None, bridge: "ebr".into() };
+    cfg.lldp.enabled = false;
+    cfg.ntp.enabled = false;
+    cfg.wifi = Some(WifiConfig {
+        iface: "wl0".into(),
+        adapter: Some(EspAdapter { tty: tty.clone(), max_baud: 3_000_000 }),
+        ethernet_grace: Duration::from_secs(1),
+        networks: vec![network("wrong horse")],
+    });
+    let mgr = NetManager::start(cfg.clone()).unwrap();
+
+    // --- A scan, and a wrong passphrase -----------------------------------
+    let st = wait_for(&mgr, "a wrong passphrase", Duration::from_secs(20), |s| {
+        matches!(&s.wifi.status, WifiStatus::Failed { failure: WifiFailure::WrongPassphrase, .. })
+    })
+    .await;
+    assert!(st.wifi.present);
+    assert_eq!(st.uplink, Uplink::Wifi);
+    let scan: Vec<_> = st.wifi.scan.iter().map(|e| (e.ssid.as_slice(), e.signal_dbm, e.freq_mhz, e.security)).collect();
+    assert_eq!(
+        scan,
+        [
+            (SSID, -45, 2437, ScanSecurity::Wpa2Psk),
+            (&b"wpa3only"[..], -50, 2462, ScanSecurity::Unsupported),
+            (&b"cafe"[..], -60, 2412, ScanSecurity::Open),
+        ]
+    );
+    let wl0 = nl.link_by_name("wl0").await.unwrap().expect("the TAP interface");
+    assert_eq!(wl0.mac, Some(MacAddr(espadapter::MAC)));
+    assert_eq!(shared.lock().unwrap().set_baud.first(), Some(&3_000_000));
+    println!("netns: Wi-Fi adapter: scan and wrong passphrase ok");
+
+    // --- Join, DHCP, and a ping to the gateway ----------------------------
+    let mut right = cfg.clone();
+    right.wifi.as_mut().unwrap().networks = vec![network(PASSPHRASE)];
+    mgr.reconfigure(right).await;
+    let leased = |s: &opendeskphone_net::NetState| s.ipv4.as_ref().is_some_and(|v| v.address == LEASED);
+    let st = wait_for(&mgr, "a lease over the adapter", Duration::from_secs(30), leased).await;
+    assert_eq!(st.interface, "wl0");
+    assert!(matches!(st.wifi.status, WifiStatus::Connected { signal_dbm: -45, freq_mhz: 2437, .. }), "{:?}", st.wifi);
+    assert_eq!(st.ipv4.as_ref().unwrap().gateways, [GATEWAY]);
+    assert!(ping(GATEWAY).await, "no answer from the gateway");
+    assert!(shared.lock().unwrap().pings > 0);
+    println!("netns: Wi-Fi adapter: join, DHCP, and ping ok");
+
+    // --- Unplugged, and plugged in again ----------------------------------
+    shared.lock().unwrap().silent = true;
+    let t = tokio::time::Instant::now();
+    wait_for(&mgr, "the adapter to be gone", Duration::from_secs(5), |s| !s.wifi.present && s.ipv4.is_none()).await;
+    let gone = t.elapsed();
+    shared.lock().unwrap().silent = false;
+    wait_for(&mgr, "a lease after the adapter returned", Duration::from_secs(30), leased).await;
+    assert!(ping(GATEWAY).await);
+    println!("netns: Wi-Fi adapter: unplugged (gone after {gone:.1?}) and back ok");
+
+    // --- Reset ------------------------------------------------------------
+    let (sessions, joins) = {
+        let mut sh = shared.lock().unwrap();
+        sh.reboot = true;
+        (sh.sessions, sh.joins.len())
+    };
+    let t = tokio::time::Instant::now();
+    wait_for(&mgr, "the adapter's new session", Duration::from_secs(5), |_| shared.lock().unwrap().sessions > sessions).await;
+    let back = t.elapsed();
+    wait_for(&mgr, "a lease after the reset", Duration::from_secs(30), |s| {
+        leased(s) && shared.lock().unwrap().joins.len() > joins
+    })
+    .await;
+    assert!(ping(GATEWAY).await);
+    println!("netns: Wi-Fi adapter: reset (new session after {back:.1?}) ok");
+
+    mgr.shutdown().await;
+    adapter.abort();
+    let _ = std::fs::remove_dir_all(&dir);
 }

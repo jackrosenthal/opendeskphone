@@ -9,7 +9,7 @@ use std::time::Duration;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep, sleep_until};
 
-use crate::config::{WifiNetwork, WifiSecurity};
+use crate::config::{EspAdapter, WifiNetwork, WifiSecurity};
 use crate::eapol::ETH_P_PAE;
 use crate::netlink::Netlink;
 use crate::nl80211::{self, Bss, ConnectParams, Nl80211};
@@ -42,20 +42,29 @@ pub(crate) enum Event {
     Down,
 }
 
-/// Handle to the station task.
+/// Handle to the station task: nl80211's, or an ESP32-C3 adapter's.
 pub(crate) struct Station {
     pub iface: String,
+    pub adapter: Option<EspAdapter>,
     cmd: mpsc::Sender<Command>,
     pub events: mpsc::Receiver<Event>,
     task: tokio::task::JoinHandle<()>,
 }
 
 impl Station {
-    pub fn spawn(iface: String, networks: Vec<WifiNetwork>, state: watch::Sender<NetState>) -> Self {
+    pub fn spawn(
+        iface: String,
+        adapter: Option<EspAdapter>,
+        networks: Vec<WifiNetwork>,
+        state: watch::Sender<NetState>,
+    ) -> Self {
         let (cmd, cmd_rx) = mpsc::channel(16);
         let (ev_tx, events) = mpsc::channel(4);
-        let task = tokio::spawn(run(iface.clone(), networks, state, cmd_rx, ev_tx));
-        Self { iface, cmd, events, task }
+        let task = match adapter.clone() {
+            None => tokio::spawn(run(iface.clone(), networks, state, cmd_rx, ev_tx)),
+            Some(a) => tokio::spawn(crate::espwifi::run(iface.clone(), a, networks, state, cmd_rx, ev_tx)),
+        };
+        Self { iface, adapter, cmd, events, task }
     }
 
     pub fn send(&self, c: Command) {
@@ -129,7 +138,7 @@ struct Sta {
     pmks: HashMap<(Vec<u8>, String), [u8; 32]>,
 }
 
-fn update(state: &watch::Sender<NetState>, f: impl FnOnce(&mut WifiState)) {
+pub(crate) fn update(state: &watch::Sender<NetState>, f: impl FnOnce(&mut WifiState)) {
     state.send_if_modified(|s| {
         let old = s.wifi.clone();
         f(&mut s.wifi);
@@ -137,7 +146,7 @@ fn update(state: &watch::Sender<NetState>, f: impl FnOnce(&mut WifiState)) {
     });
 }
 
-fn ssid_text(ssid: &[u8]) -> String {
+pub(crate) fn ssid_text(ssid: &[u8]) -> String {
     String::from_utf8_lossy(ssid).into_owned()
 }
 

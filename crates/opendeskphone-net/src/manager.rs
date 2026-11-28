@@ -381,8 +381,13 @@ impl Runner {
             return;
         };
         match &self.wifi {
-            Some(st) if st.iface == w.iface => st.send(wifi::Command::Networks(w.networks.clone())),
-            _ => self.wifi = Some(Station::spawn(w.iface.clone(), w.networks.clone(), self.state.clone())),
+            Some(st) if st.iface == w.iface && st.adapter == w.adapter => {
+                st.send(wifi::Command::Networks(w.networks.clone()))
+            }
+            _ => {
+                self.wifi =
+                    Some(Station::spawn(w.iface.clone(), w.adapter.clone(), w.networks.clone(), self.state.clone()))
+            }
         }
     }
 
