@@ -6,7 +6,7 @@ use core::pin::pin;
 
 use embassy_futures::select::{Either3, Either4, select3, select4};
 use embassy_time::{Duration, Timer, with_timeout};
-use esp_radio::wifi::scan::ScanConfig;
+use esp_radio::wifi::scan::{ScanConfig, ScanTypeConfig};
 use esp_radio::wifi::sta::StationConfig;
 use esp_radio::wifi::{
     AuthenticationMethod, AuthenticationMethodConfig, Config, ConnectionError, DisconnectReason, Password, Ssid,
@@ -221,7 +221,10 @@ impl Station {
     }
 
     async fn scan(&mut self, id: u8, ssid: &[u8]) {
-        let mut config = ScanConfig::default();
+        // ESP-IDF's dwell: the driver's default of 10 to 20 ms per channel
+        // misses access points.
+        let dwell = ScanTypeConfig::Active { min: esp_hal::time::Duration::ZERO, max: esp_hal::time::Duration::from_millis(120) };
+        let mut config = ScanConfig::default().with_scan_type(dwell);
         if !ssid.is_empty()
             && let Ok(s) = Ssid::try_from(ssid)
         {
