@@ -739,7 +739,7 @@ async fn run(
             // What the user chose on the setup screens meanwhile.
             early.hand_over(&ctx.store);
             // Network state, DHCP option 66, and mDNS announcements.
-            super::provisioning::start_discovery(&ctx, &net, &handle);
+            super::provisioning::start_discovery(&ctx, &net, &handle, sip.address());
             ctx.store.set_health(Subsystem::Dpma, HealthStatus::Ok);
         }
         None => {

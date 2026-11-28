@@ -54,7 +54,7 @@ use rsipstack::dialog::dialog_layer::DialogLayer;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 
 /// An out-of-dialog MESSAGE to send (the DPMA transport).
 #[derive(Clone, Debug, Default)]
@@ -155,6 +155,7 @@ impl rsipstack::transport::transport_layer::DomainResolver for StackResolver {
 pub struct SipHandle {
     tx: mpsc::UnboundedSender<Ev>,
     local_port: u16,
+    address: Arc<watch::Sender<IpAddr>>,
 }
 
 impl SipHandle {
@@ -164,9 +165,18 @@ impl SipHandle {
     }
 
     /// Applies a new configuration (accounts, codecs, BLF list, address).
-    /// Accounts that did not change keep their registrations.
+    /// Accounts that did not change keep their registrations, unless the
+    /// address changed.
     pub fn reconfigure(&self, cfg: SipConfig) {
+        let ip = cfg.local_ip;
         let _ = self.tx.send(Ev::Reconfigure(Box::new(cfg)));
+        self.address.send_replace(ip);
+    }
+
+    /// The address of the configuration last given to the service.  A
+    /// MESSAGE sent once a new address shows here goes out from it.
+    pub fn address(&self) -> watch::Receiver<IpAddr> {
+        self.address.subscribe()
     }
 
     /// Feeds a report from the media engine.
@@ -210,9 +220,10 @@ pub async fn start(
 
     let resolver = resolver.unwrap_or_else(|| Arc::new(SystemResolver));
     let elsewhere = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let streams = Arc::new(std::sync::Mutex::new(std::collections::HashSet::new()));
+    let moved = Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
+    let streams = Arc::new(std::sync::Mutex::new(crate::core::Streams::default()));
     let endpoint = EndpointBuilder::new()
-        .with_inspector(Box::new(crate::core::CancelWatch(elsewhere.clone())))
+        .with_inspector(Box::new(crate::core::Inspector { elsewhere: elsewhere.clone(), moved: moved.clone() }))
         .with_transport_inspector(Box::new(crate::core::StreamWatch(streams.clone())))
         .with_user_agent(&cfg.user_agent())
         .with_domain_resolver(Box::new(StackResolver(resolver.clone())))
@@ -224,17 +235,14 @@ pub async fn start(
     // Loopback configurations (tests, the simulator) bind loopback so two
     // instances on one machine stay apart.
     let bind_ip = if cfg.local_ip.is_loopback() { cfg.local_ip } else { any };
-    let external = Some(SocketAddr::new(cfg.local_ip, cfg.local_port));
     // The socket is made here, not by the stack, so it can be marked.
     let socket = tokio::net::UdpSocket::bind(SocketAddr::new(bind_ip, cfg.local_port))
         .await
         .map_err(|e| format!("cannot bind the SIP port {}: {e}", cfg.local_port))?;
     mark(&socket);
     let socket = Arc::new(socket);
-    let udp = UdpConnection::from_socket(socket.clone(), if cfg.local_port != 0 { external } else { None }, None)
-        .await
-        .map_err(|e| format!("cannot use the SIP socket: {e}"))?;
     let local_port = socket.local_addr().map(|a| a.port()).unwrap_or(cfg.local_port);
+    let udp = udp_transport(socket.clone(), cfg.local_ip, local_port).await?;
     endpoint.inner.transport_layer.add_transport(udp.into());
     let mut incoming = endpoint.incoming_transactions().map_err(|e| e.to_string())?;
     let inner = endpoint.inner.clone();
@@ -302,26 +310,38 @@ pub async fn start(
         page_changes: 0,
         elsewhere,
         streams,
+        moved,
         udp: socket,
         tcp_listening: None,
         tls_listening: None,
     };
+    let address = Arc::new(watch::Sender::new(cfg.local_ip));
     core.configure(cfg);
     core.heartbeat();
     core.after(Duration::from_secs(5), Timer::Heartbeat);
 
     tokio::spawn(async move {
         while let Some(ev) = rx.recv().await {
-            if let Ev::Shutdown(done) = ev {
-                core.shutdown().await;
-                endpoint.shutdown();
-                let _ = done.send(());
-                break;
+            match ev {
+                Ev::Shutdown(done) => {
+                    core.shutdown().await;
+                    endpoint.shutdown();
+                    let _ = done.send(());
+                    break;
+                }
+                Ev::Reconfigure(cfg) => core.reconfigure(*cfg).await,
+                ev => core.handle(ev),
             }
-            core.handle(ev);
         }
     });
-    Ok(SipHandle { tx, local_port })
+    Ok(SipHandle { tx, local_port, address })
+}
+
+/// The UDP transport on `socket`, advertising `ip`.
+pub(crate) async fn udp_transport(socket: Arc<tokio::net::UdpSocket>, ip: IpAddr, port: u16) -> Result<UdpConnection, String> {
+    UdpConnection::from_socket(socket, Some(SocketAddr::new(ip, port)), None)
+        .await
+        .map_err(|e| format!("cannot use the SIP socket: {e}"))
 }
 
 impl Core {
@@ -358,19 +378,26 @@ impl Core {
                 }
             },
             Ev::Media(m) => self.on_media(m),
-            Ev::Reconfigure(cfg) => {
-                // The marks in force may have changed with the network.
-                mark(&*self.udp);
-                #[cfg(feature = "tls")]
-                tls::install(cfg.tls.clone());
-                self.park_extension = cfg.park_extension.clone();
-                self.store.update::<Features, _>(|f| f.call_waiting = cfg.call_waiting);
-                self.configure(*cfg);
-            }
             Ev::SendMessage { msg, reply } => self.send_message(msg, reply),
             Ev::Subscribe(tx) => self.listeners.push(tx),
-            Ev::Shutdown(_) => {}
+            // The event loop's.
+            Ev::Reconfigure(_) | Ev::Shutdown(_) => {}
         }
+    }
+
+    async fn reconfigure(&mut self, cfg: SipConfig) {
+        // The marks in force may have changed with the network.
+        mark(&*self.udp);
+        #[cfg(feature = "tls")]
+        tls::install(cfg.tls.clone());
+        self.park_extension = cfg.park_extension.clone();
+        self.store.update::<Features, _>(|f| f.call_waiting = cfg.call_waiting);
+        if cfg.local_ip != self.cfg.local_ip {
+            if let Err(e) = self.readdress(cfg.local_ip).await {
+                log::error!("sip: cannot move to {}: {e}", cfg.local_ip);
+            }
+        }
+        self.configure(cfg);
     }
 
     /// A new server transaction: the dialog layer takes what belongs to

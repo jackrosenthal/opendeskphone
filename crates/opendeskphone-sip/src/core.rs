@@ -129,6 +129,9 @@ pub(crate) struct CallRt {
     pub remote_hold: bool,
     /// A re-INVITE of ours is in flight.
     pub reinvite_busy: bool,
+    /// The local address changed since the peer last had our description:
+    /// offer it again.
+    pub reoffer: bool,
     /// The hold state to move to once the current re-INVITE finishes.
     pub hold_wanted: Option<bool>,
     pub answered: bool,
@@ -196,9 +199,10 @@ pub(crate) struct Core {
     pub park_extension: String,
     /// Call-IDs of CANCELs that said the call was answered elsewhere.
     pub elsewhere: Arc<std::sync::Mutex<Vec<String>>>,
-    /// Registrars (as `TCP host:port`) to which a TCP connection of ours,
-    /// marked, is open.
-    pub streams: Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
+    pub streams: Arc<std::sync::Mutex<Streams>>,
+    /// Calls from before the last change of address, by Call-ID, with the
+    /// address their Contact now names.
+    pub moved: Arc<std::sync::Mutex<std::collections::HashMap<String, rsipstack::sip::HostWithPort>>>,
     /// The UDP signaling socket, kept to mark it again.
     pub udp: Arc<tokio::net::UdpSocket>,
     /// Stream ports we accept connections on.
@@ -265,7 +269,7 @@ impl Core {
 
     /// The port peers reach us on over `t`: the listener's for a stream
     /// transport we listen on, else the UDP port.
-    fn port_for(&self, t: Transport) -> u16 {
+    pub fn port_for(&self, t: Transport) -> u16 {
         match t {
             Transport::Tcp => self.tcp_listening,
             Transport::Tls => self.tls_listening,
@@ -613,13 +617,34 @@ impl Core {
     }
 }
 
-/// Notes CANCELs that carry `Reason: ...;text="Call completed elsewhere"`.
-/// The dialog layer ends the call on a CANCEL without showing the request,
-/// so this is where its Reason can be seen.
-pub(crate) struct CancelWatch(pub Arc<std::sync::Mutex<Vec<String>>>);
+/// Notes CANCELs that carry `Reason: ...;text="Call completed elsewhere"`
+/// (the dialog layer ends the call on a CANCEL without showing the
+/// request, so this is where its Reason can be seen), and gives the
+/// messages of [`Core::moved`] calls their new Contact (the layer keeps a
+/// dialog's Contact for good).
+pub(crate) struct Inspector {
+    pub elsewhere: Arc<std::sync::Mutex<Vec<String>>>,
+    pub moved: Arc<std::sync::Mutex<std::collections::HashMap<String, rsipstack::sip::HostWithPort>>>,
+}
 
-impl rsipstack::transaction::endpoint::MessageInspector for CancelWatch {
-    fn before_send(&self, msg: rsipstack::sip::SipMessage, _dest: Option<&SipAddr>) -> rsipstack::sip::SipMessage {
+impl rsipstack::transaction::endpoint::MessageInspector for Inspector {
+    fn before_send(&self, mut msg: rsipstack::sip::SipMessage, _dest: Option<&SipAddr>) -> rsipstack::sip::SipMessage {
+        use rsipstack::sip::prelude::ToTypedHeader;
+        let headers = match &mut msg {
+            rsipstack::sip::SipMessage::Request(r) => &mut r.headers,
+            rsipstack::sip::SipMessage::Response(r) => &mut r.headers,
+        };
+        let moved = util::header(headers, "Call-ID").and_then(|id| self.moved.lock().unwrap().get(id).cloned());
+        if let Some(host) = moved {
+            for h in headers.iter_mut() {
+                if let Header::Contact(c) = h {
+                    if let Ok(mut contact) = c.typed() {
+                        contact.uri.host_with_port = host.clone();
+                        *h = contact.into();
+                    }
+                }
+            }
+        }
         msg
     }
 
@@ -629,7 +654,7 @@ impl rsipstack::transaction::endpoint::MessageInspector for CancelWatch {
                 && util::header(&req.headers, "Reason").is_some_and(|r| r.to_ascii_lowercase().contains("elsewhere"))
             {
                 if let Some(id) = util::header(&req.headers, "Call-ID") {
-                    let mut list = self.0.lock().unwrap();
+                    let mut list = self.elsewhere.lock().unwrap();
                     if list.len() >= 16 {
                         list.remove(0);
                     }
@@ -641,17 +666,41 @@ impl rsipstack::transaction::endpoint::MessageInspector for CancelWatch {
     }
 }
 
-/// Forgets our TCP connections when they close, so the next REGISTER
-/// opens (and marks) a new one.
-pub(crate) struct StreamWatch(pub Arc<std::sync::Mutex<std::collections::HashSet<String>>>);
+#[derive(Default)]
+pub(crate) struct Streams {
+    /// Registrars (as `TCP host:port`) to which a TCP connection of ours,
+    /// marked, is open.
+    pub ours: std::collections::HashSet<String>,
+    /// Every stream connection the stack has open.
+    pub open: Vec<rsipstack::transport::SipConnection>,
+}
+
+/// Keeps [`Streams`]: forgets our TCP connections when they close, so the
+/// next REGISTER opens (and marks) a new one.
+pub(crate) struct StreamWatch(pub Arc<std::sync::Mutex<Streams>>);
 
 #[async_trait::async_trait]
 impl rsipstack::transaction::endpoint::TransportEventInspector for StreamWatch {
     async fn handle(&self, event: rsipstack::transport::TransportEvent) -> Option<rsipstack::transport::TransportEvent> {
-        if let rsipstack::transport::TransportEvent::Closed(conn) = &event {
-            if let Some(addr) = conn.get_remote_addr() {
-                self.0.lock().unwrap().remove(&addr.to_string());
+        use rsipstack::transport::TransportEvent as E;
+        let same = |a: &rsipstack::transport::SipConnection, b: &rsipstack::transport::SipConnection| {
+            a.get_addr() == b.get_addr() && a.get_remote_addr() == b.get_remote_addr()
+        };
+        let mut streams = self.0.lock().unwrap();
+        match &event {
+            E::New(conn) if conn.is_reliable() => streams.open.push(conn.clone()),
+            // One dropped at a change of address is no longer listed: its
+            // late close must not forget a newer connection to the same
+            // registrar.
+            E::Closed(conn) => {
+                if let Some(i) = streams.open.iter().position(|c| same(c, conn)) {
+                    streams.open.remove(i);
+                    if let Some(addr) = conn.get_remote_addr() {
+                        streams.ours.remove(&addr.to_string());
+                    }
+                }
             }
+            _ => {}
         }
         Some(event)
     }
