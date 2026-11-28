@@ -15,6 +15,7 @@ log = "0.4"
 opendeskphone-espwifi = { path = "../opendeskphone-espwifi" }
 pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
 sha1 = "0.10"
+sha2 = "0.10"
 tokio = { version = "1.54", default-features = false, features = ["rt", "net", "time", "sync", "macros", "io-util"] }
 
 [dev-dependencies]

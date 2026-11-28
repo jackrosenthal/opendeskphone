@@ -2,7 +2,9 @@
 target = "riscv32imc-unknown-none-elf"
 
 [target.riscv32imc-unknown-none-elf]
-runner = "espflash flash --monitor"
+# The partition table has two app slots; the OTA data is erased so that
+# the bootloader starts the image just flashed.
+runner = "espflash flash --monitor --partition-table partitions.csv --erase-parts otadata"
 rustflags = ["-C", "link-arg=-Tlinkall.x", "-C", "force-frame-pointers"]
 
 [env]

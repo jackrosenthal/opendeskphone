@@ -24,6 +24,9 @@ pub enum Received<'a> {
     /// A frame of [`channel::ETHERNET`], which holds a credit until
     /// [`Link::release`].
     Ethernet(&'a [u8]),
+    /// A frame of [`channel::UPDATE`], which holds a credit until
+    /// [`Link::release`].
+    Update(ToAdapter<'a>),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -46,9 +49,9 @@ pub enum Action {
 
 pub struct Link {
     hello: AdapterHello,
-    slots: [u16; 2],
+    slots: [u16; 3],
     session: bool,
-    channels: [Channel; 2],
+    channels: [Channel; 3],
     last_rx: Duration,
     last_tx: Duration,
     next_announce: Duration,
@@ -62,15 +65,20 @@ pub struct Link {
 }
 
 impl Link {
-    /// The slots are the frames of [`channel::WIFI`] and
-    /// [`channel::ETHERNET`] the caller can hold before it releases them.
-    pub fn new(hello: AdapterHello, wifi_slots: u16, ethernet_slots: u16) -> Self {
-        let slots = [wifi_slots, ethernet_slots];
+    /// The slots are the frames of [`channel::WIFI`], [`channel::ETHERNET`],
+    /// and [`channel::UPDATE`] the caller can hold before releasing them.
+    /// An adapter that takes no updates gives the last none.
+    pub fn new(hello: AdapterHello, wifi_slots: u16, ethernet_slots: u16, update_slots: u16) -> Self {
+        let slots = [wifi_slots, ethernet_slots, update_slots];
         Self {
             hello,
             slots,
             session: false,
-            channels: [Channel::new(channel::WIFI, slots[0]), Channel::new(channel::ETHERNET, slots[1])],
+            channels: [
+                Channel::new(channel::WIFI, slots[0]),
+                Channel::new(channel::ETHERNET, slots[1]),
+                Channel::new(channel::UPDATE, slots[2]),
+            ],
             last_rx: Duration::ZERO,
             last_tx: Duration::ZERO,
             next_announce: Duration::ZERO,
@@ -166,6 +174,7 @@ impl Link {
                 }
                 match m {
                     ToAdapter::Ethernet(e) => Received::Ethernet(e),
+                    m if f.channel == channel::UPDATE => Received::Update(m),
                     m => Received::Wifi(m),
                 }
             }
@@ -263,8 +272,14 @@ mod tests {
     use crate::{Credit, Decoder, MAX_ENCODED, MAX_FRAME, Security, Status, capability, tests::wire};
     use std::vec::Vec;
 
-    const HELLO: AdapterHello =
-        AdapterHello { version: 1, capabilities: capability::WIFI, mac: [2, 0, 0, 0, 0, 1], max_baud: 3_000_000, boot_id: 9 };
+    const HELLO: AdapterHello = AdapterHello {
+        version: 1,
+        capabilities: capability::WIFI,
+        mac: [2, 0, 0, 0, 0, 1],
+        max_baud: 3_000_000,
+        boot_id: 9,
+        build: None,
+    };
 
     fn ms(n: u64) -> Duration {
         Duration::from_millis(n)
@@ -316,7 +331,7 @@ mod tests {
 
     #[test]
     fn announces_until_answered() {
-        let mut link = Link::new(HELLO, 2, 4);
+        let mut link = Link::new(HELLO, 2, 4, 1);
         let mut out = [0u8; MAX_ENCODED];
         let Action::Send(n) = link.poll(ms(0), &mut out) else { panic!() };
         assert_eq!(crate::find_hello(&out[..n]), Some(HELLO));
@@ -331,12 +346,12 @@ mod tests {
         let Action::Send(n) = link.poll(ms(300), &mut out) else { panic!() };
         let ToHost::Credit(c) = read(&out, n)[0].3 else { panic!() };
         let limits: Vec<_> = c.iter().map(|e| (e.channel, e.limit)).collect();
-        assert_eq!(limits, [(channel::WIFI, 2), (channel::ETHERNET, 4)]);
+        assert_eq!(limits, [(channel::WIFI, 2), (channel::ETHERNET, 4), (channel::UPDATE, 1)]);
     }
 
     #[test]
     fn silence_ends_the_session_at_the_first_rate() {
-        let mut link = Link::new(HELLO, 2, 4);
+        let mut link = Link::new(HELLO, 2, 4, 1);
         let mut out = [0u8; MAX_ENCODED];
         started(&mut link, ms(0));
         let mut b = Vec::new();
@@ -355,7 +370,7 @@ mod tests {
 
     #[test]
     fn a_rate_that_fails_is_left() {
-        let mut link = Link::new(HELLO, 2, 4);
+        let mut link = Link::new(HELLO, 2, 4, 1);
         let mut out = [0u8; MAX_ENCODED];
         started(&mut link, ms(0));
         let mut b = Vec::new();
@@ -372,7 +387,7 @@ mod tests {
 
     #[test]
     fn channels_keep_their_own_credits() {
-        let mut link = Link::new(HELLO, 2, 2);
+        let mut link = Link::new(HELLO, 2, 2, 1);
         let mut out = [0u8; MAX_ENCODED];
         started(&mut link, ms(0));
         let mut b = Vec::new();
@@ -400,8 +415,34 @@ mod tests {
     }
 
     #[test]
+    fn update_frames_hold_the_update_slot() {
+        let mut link = Link::new(HELLO, 2, 2, 1);
+        started(&mut link, ms(0));
+        let mut b = Vec::new();
+        let begin = ToAdapter::UpdateBegin { size: 2048, sha256: [7; 32] };
+        assert_eq!(give(&mut link, &wire(&begin, 0, 5), ms(1), &mut b), Received::Update(begin));
+        // The one slot is held: the next frame is beyond the credit.
+        let data = wire(&ToAdapter::UpdateData { offset: 0, data: &[1; 16] }, 1, 5);
+        assert_eq!(give(&mut link, &data, ms(2), &mut b), Received::Nothing);
+        assert_eq!(link.overruns(), 1);
+        link.release(channel::UPDATE);
+        let data = wire(&ToAdapter::UpdateData { offset: 0, data: &[1; 16] }, 2, 5);
+        assert!(matches!(
+            give(&mut link, &data, ms(3), &mut b),
+            Received::Update(ToAdapter::UpdateData { offset: 0, .. })
+        ));
+        // The adapter's answer goes out on the update channel, with the
+        // host's credit.
+        assert!(link.can_send(channel::UPDATE));
+        let mut out = [0u8; MAX_ENCODED];
+        let st = ToHost::UpdateStatus(crate::UpdateStatus { state: crate::UpdateState::Receiving, received: 16 });
+        let n = link.encode(&st, ms(4), &mut out);
+        assert_eq!(read(&out, n)[0].0, channel::UPDATE);
+    }
+
+    #[test]
     fn unknown_frames_are_counted_and_ignored() {
-        let mut link = Link::new(HELLO, 2, 2);
+        let mut link = Link::new(HELLO, 2, 2, 1);
         started(&mut link, ms(0));
         // A frame of the HCI channel, one of an unknown kind, and one of an
         // unknown channel.

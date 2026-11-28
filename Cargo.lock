@@ -2861,6 +2861,7 @@ dependencies = [
  "opendeskphone-espwifi",
  "pbkdf2",
  "sha1",
+ "sha2 0.10.9",
  "test-inputs",
  "tokio",
 ]

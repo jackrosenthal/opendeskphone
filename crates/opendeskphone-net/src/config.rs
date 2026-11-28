@@ -209,6 +209,10 @@ pub struct EspAdapter {
     pub tty: std::path::PathBuf,
     /// The highest rate to raise the link to, in bits per second.
     pub max_baud: u32,
+    /// A directory of adapter firmware images (`espflash save-image`).  An
+    /// adapter that runs another build than the image for the adapter's
+    /// chip gets that image.
+    pub firmware: Option<std::path::PathBuf>,
 }
 
 /// Wi-Fi, on a model that has it.

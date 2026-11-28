@@ -1,6 +1,7 @@
 //! A stand-in for the ESP32-C3 Wi-Fi adapter on a pseudo-terminal: the
 //! link protocol as the firmware speaks it, and behind it one access point
-//! with a DHCP server and a gateway that answers ARP and pings.
+//! with a DHCP server and a gateway that answers ARP and pings.  An adapter
+//! with a build takes firmware updates, and restarts into the image.
 
 use std::collections::VecDeque;
 use std::io;
@@ -12,11 +13,12 @@ use std::time::Duration;
 
 use opendeskphone_espwifi::adapter::{Action, Link, Received};
 use opendeskphone_espwifi::{
-    self as proto, AdapterHello, Decoder, Join, Reason, ScanResult, Security, State, Status, ToAdapter, ToHost,
-    capability, channel,
+    self as proto, AdapterHello, Build, Decoder, Join, Reason, ScanResult, Security, State, Status, ToAdapter, ToHost,
+    UpdateError, UpdateState, UpdateStatus, capability, channel,
 };
 use opendeskphone_net::dhcp4::{self, MsgType};
 use opendeskphone_net::packet::{build_udp4, checksum, parse_udp4};
+use sha2::{Digest, Sha256};
 use tokio::io::unix::AsyncFd;
 use tokio::time::{Instant, sleep_until};
 
@@ -40,6 +42,18 @@ pub struct Shared {
     pub set_baud: Vec<u32>,
     pub pings: u32,
     pub dhcp_acks: u32,
+    /// The firmware the hello names, or `None` for the hello of the first
+    /// firmware, which takes no updates.
+    pub build: Option<Build>,
+    pub updates_begun: u32,
+    pub installed: u32,
+    /// Go silent once an image has this many bytes.
+    pub cut_at: Option<u32>,
+    /// Write the image wrong, so that the hash does not match.
+    pub corrupt: bool,
+    /// Come back from an install with the build from before, as a firmware
+    /// that fails the trial does.
+    pub roll_back: bool,
 }
 
 /// A pseudo-terminal whose other end is at `path`, a link that a new
@@ -94,12 +108,17 @@ struct Adapter {
     last_status: Instant,
     /// A join that completes at this time.
     joining: Option<(Instant, bool)>,
+    /// An image being received: the size, hash, and bytes so far.
+    update: Option<(u32, [u8; 32], Vec<u8>)>,
+    update_out: VecDeque<UpdateStatus>,
+    /// After an install, when to restart.
+    restart_at: Option<Instant>,
 }
 
-fn new_link(boot_id: u32) -> Link {
-    let hello =
-        AdapterHello { version: proto::VERSION, capabilities: capability::WIFI, mac: MAC, max_baud: 3_000_000, boot_id };
-    Link::new(hello, 4, 8)
+fn new_link(boot_id: u32, build: Option<Build>) -> Link {
+    let capabilities = capability::WIFI | if build.is_some() { capability::FIRMWARE_UPDATE } else { 0 };
+    let hello = AdapterHello { version: proto::VERSION, capabilities, mac: MAC, max_baud: 3_000_000, boot_id, build };
+    Link::new(hello, 4, 8, u16::from(build.is_some()))
 }
 
 pub async fn run(pty: Pty, shared: Arc<Mutex<Shared>>) {
@@ -108,11 +127,12 @@ pub async fn run(pty: Pty, shared: Arc<Mutex<Shared>>) {
     let fd = unsafe { AsyncFd::register(pty.master) }.unwrap();
     let _slave = pty._slave;
     let now = Instant::now();
+    let build = shared.lock().unwrap().build;
     let mut a = Adapter {
         shared,
         fd,
         out: VecDeque::new(),
-        link: new_link(1),
+        link: new_link(1, build),
         start: now,
         boot_id: 1,
         wifi: VecDeque::new(),
@@ -120,6 +140,9 @@ pub async fn run(pty: Pty, shared: Arc<Mutex<Shared>>) {
         status: Status::default(),
         last_status: now,
         joining: None,
+        update: None,
+        update_out: VecDeque::new(),
+        restart_at: None,
     };
     a.run().await
 }
@@ -140,6 +163,8 @@ impl Adapter {
         self.joining = None;
         self.wifi.clear();
         self.ethernet.clear();
+        self.update = None;
+        self.update_out.clear();
     }
 
     fn send_status(&mut self) {
@@ -151,14 +176,16 @@ impl Adapter {
         let mut decoder = Decoder::<{ proto::MAX_FRAME }>::new();
         let mut buf = [0u8; 4096];
         loop {
-            let (silent, reboot) = {
+            let restart = self.restart_at.is_some_and(|t| Instant::now() >= t);
+            let (silent, reboot, build) = {
                 let mut sh = self.shared.lock().unwrap();
-                (sh.silent, std::mem::take(&mut sh.reboot))
+                (sh.silent, std::mem::take(&mut sh.reboot) || restart, sh.build)
             };
             if reboot {
                 self.boot_id += 1;
-                self.link = new_link(self.boot_id);
+                self.link = new_link(self.boot_id, build);
                 self.out.clear();
+                self.restart_at = None;
                 self.forget();
             }
             if silent {
@@ -263,6 +290,12 @@ impl Adapter {
             };
             self.out.extend(&buf[..n]);
         }
+        while self.link.can_send(channel::UPDATE)
+            && let Some(st) = self.update_out.pop_front()
+        {
+            let n = self.link.encode(&ToHost::UpdateStatus(st), self.now(), &mut buf);
+            self.out.extend(&buf[..n]);
+        }
         while self.link.can_send(channel::ETHERNET)
             && let Some(f) = self.ethernet.pop_front()
         {
@@ -289,6 +322,11 @@ impl Adapter {
                 {
                     self.ethernet.push_back(reply);
                 }
+                return;
+            }
+            Received::Update(m) => {
+                self.on_update(m);
+                self.link.release(channel::UPDATE);
                 return;
             }
             Received::Wifi(m) => m,
@@ -341,6 +379,54 @@ impl Adapter {
             _ => {}
         }
         self.link.release(channel::WIFI);
+    }
+
+    fn on_update(&mut self, m: ToAdapter<'_>) {
+        let status = |state, received| UpdateStatus { state, received };
+        let st = match (m, &mut self.update) {
+            (ToAdapter::UpdateBegin { size, sha256 }, _) => {
+                self.shared.lock().unwrap().updates_begun += 1;
+                self.update = Some((size, sha256, Vec::new()));
+                status(UpdateState::Receiving, 0)
+            }
+            (ToAdapter::UpdateData { offset, data }, Some((_, _, image))) => {
+                if offset as usize != image.len() {
+                    status(UpdateState::Receiving, image.len() as u32)
+                } else {
+                    image.extend_from_slice(data);
+                    let mut sh = self.shared.lock().unwrap();
+                    if sh.cut_at.is_some_and(|at| image.len() as u32 >= at) {
+                        sh.cut_at = None;
+                        sh.silent = true;
+                    }
+                    return;
+                }
+            }
+            (ToAdapter::UpdateEnd, Some((size, sha256, image))) => {
+                if image.len() as u32 != *size {
+                    status(UpdateState::Receiving, image.len() as u32)
+                } else {
+                    let mut sh = self.shared.lock().unwrap();
+                    if sh.corrupt {
+                        image[100] ^= 1;
+                    }
+                    let st = if Sha256::digest(&image[..]).as_slice() != sha256 {
+                        status(UpdateState::Failed(UpdateError::BadHash), 0)
+                    } else {
+                        sh.installed += 1;
+                        if !sh.roll_back {
+                            sh.build = Build::from_app_image(image);
+                        }
+                        self.restart_at = Some(Instant::now() + Duration::from_millis(100));
+                        status(UpdateState::Installed, *size)
+                    };
+                    self.update = None;
+                    st
+                }
+            }
+            _ => status(UpdateState::Idle, 0),
+        };
+        self.update_out.push_back(st);
     }
 
     /// The network behind the access point: answer ARP for the gateway,

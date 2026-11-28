@@ -176,7 +176,7 @@ async fn run(args: Args, ssid: Vec<u8>, security: WifiSecurity) {
     cfg.lldp.enabled = false;
     cfg.wifi = Some(WifiConfig {
         iface: "eswl0".into(),
-        adapter: Some(EspAdapter { tty: args.tty.clone(), max_baud: args.max_baud }),
+        adapter: Some(EspAdapter { tty: args.tty.clone(), max_baud: args.max_baud, firmware: None }),
         ethernet_grace: Duration::from_secs(2),
         networks: vec![WifiNetwork {
             ssid,

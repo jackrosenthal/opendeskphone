@@ -66,6 +66,8 @@ const ADAPTER_IFACE: &str = "esp0";
 const ADAPTER_MAX_BAUD: u32 = 3_000_000;
 /// How long a Wi-Fi adapter has to answer once the network has UART A.
 const ADAPTER_ANSWER: Duration = Duration::from_secs(20);
+/// The adapter firmware images of the root file system (nix/image.nix).
+const ADAPTER_FIRMWARE: &str = "/lib/firmware/opendeskphone";
 
 /// Flag file: keep the PC jack off (not bridged), whatever the settings say.
 pub fn bridge_hold_flag(ctx: &Context) -> std::path::PathBuf {
@@ -244,7 +246,18 @@ pub fn start_with_fallback(
     }
     ctx.health.require("net");
     tokio::spawn(run(ctx.clone(), config, hub.clone(), mac, rx, handle.clone(), fallback));
+    tokio::spawn(follow_calls(ctx.clone()));
     handle
+}
+
+/// Tell the network whether the phone has a call, which an update of the
+/// Wi-Fi adapter's firmware waits for the end of.
+async fn follow_calls(ctx: Context) {
+    let sub = ctx.store.subscribe(Topic::Calls);
+    loop {
+        opendeskphone_net::set_in_call(!ctx.store.read::<opendeskphone_state::Calls, _>(|c| c.is_idle()));
+        sub.changed().await;
+    }
 }
 
 /// The simulator leaves the host's network alone.  On a model with Wi-Fi
@@ -515,7 +528,11 @@ fn wifi_config(ctx: &Context, config: Option<&SharedConfig>, adapter: bool) -> O
 /// Wi-Fi; else none.
 fn wifi_for(model: opendeskphone_state::Model, adapter: bool, wifi: WifiConfig) -> Option<WifiConfig> {
     if adapter && model.wifi_adapter() {
-        let adapter = EspAdapter { tty: opendeskphone_hal::UART_A.into(), max_baud: ADAPTER_MAX_BAUD };
+        let adapter = EspAdapter {
+            tty: opendeskphone_hal::UART_A.into(),
+            max_baud: ADAPTER_MAX_BAUD,
+            firmware: Some(ADAPTER_FIRMWARE.into()),
+        };
         Some(WifiConfig { iface: ADAPTER_IFACE.into(), adapter: Some(adapter), ..wifi })
     } else if model.wifi() {
         Some(wifi)
@@ -1251,6 +1268,9 @@ fn show_wifi(state: &NetState, wifi: &WifiConfig) -> String {
     t.push_str(&format!("saved:     {}\n", if saved.is_empty() { "none".to_string() } else { saved.join(" ") }));
     let found = if w.scanning { " (scanning)" } else { "" };
     t.push_str(&format!("scan:      {} network(s){found}\n", w.scan.len()));
+    if let Some(p) = w.adapter_update {
+        t.push_str(&format!("adapter:   updating the firmware, {p}%\n"));
+    }
     t
 }
 

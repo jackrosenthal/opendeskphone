@@ -23,6 +23,10 @@
 //! [`HEARTBEAT_INTERVAL`] and ends the session after [`SESSION_TIMEOUT`]
 //! without a valid frame; the adapter then returns to [`INITIAL_BAUD`] and
 //! announces again.  [`adapter::Link`] is the adapter's side of all this.
+//!
+//! The hello also names the adapter's firmware ([`Build`]), so that the host
+//! can replace the firmware over [`channel::UPDATE`]
+//! ([`ToAdapter::UpdateBegin`]).
 
 #![no_std]
 
@@ -73,6 +77,8 @@ pub mod channel {
     /// Reserved for HCI packets, with SCO audio, of a future Bluetooth
     /// controller, e.g., on an ESP32 with Bluetooth Classic.
     pub const HCI: u8 = 3;
+    /// A new firmware image for the adapter.
+    pub const UPDATE: u8 = 4;
 }
 
 /// What an adapter offers, in its hello, and what the host uses, in its
@@ -84,6 +90,22 @@ pub mod capability {
     /// Reserved for a future Bluetooth controller on
     /// [`super::channel::HCI`].
     pub const BLUETOOTH_HCI: u32 = 1 << 1;
+    /// Takes a new firmware image on [`super::channel::UPDATE`].
+    pub const FIRMWARE_UPDATE: u32 = 1 << 2;
+}
+
+/// Chips, by the ID an ESP app image's header gives them.
+pub mod chip {
+    pub const ESP32: u16 = 0x0000;
+    pub const ESP32_C3: u16 = 0x0005;
+
+    pub fn name(id: u16) -> &'static str {
+        match id {
+            ESP32 => "ESP32",
+            ESP32_C3 => "ESP32-C3",
+            _ => "an unknown chip",
+        }
+    }
 }
 
 /// Kinds within a channel.  Those that go one way only differ by direction,
@@ -100,6 +122,11 @@ mod kind {
     pub const LEAVE: u8 = 0x03;
     pub const SCAN_RESULT: u8 = 0x81;
     pub const STATUS: u8 = 0x82;
+
+    pub const UPDATE_BEGIN: u8 = 0x01;
+    pub const UPDATE_DATA: u8 = 0x02;
+    pub const UPDATE_END: u8 = 0x03;
+    pub const UPDATE_STATUS: u8 = 0x81;
 
     pub const FRAME: u8 = 0x00;
 }
@@ -192,6 +219,41 @@ impl Reason {
     }
 }
 
+/// The firmware an adapter runs, or an app image holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Build {
+    /// The chip the firmware is for ([`chip`]).
+    pub chip: u16,
+    /// The firmware's version, padded with zero bytes.
+    pub version: [u8; 32],
+    /// Different for every build: the SHA-256 of the firmware's ELF file,
+    /// which espflash writes into the app descriptor.
+    pub id: [u8; 32],
+}
+
+impl Build {
+    /// The build of an ESP app image (`espflash save-image`) from the
+    /// image's first 256 bytes or more: the header's chip, and the app descriptor that
+    /// starts the first segment.
+    pub fn from_app_image(image: &[u8]) -> Option<Build> {
+        const DESC: usize = 32;
+        const DESC_MAGIC: [u8; 4] = 0xABCD_5432u32.to_le_bytes();
+        if image.len() < DESC + 176 || image[0] != 0xE9 || image[DESC..DESC + 4] != DESC_MAGIC {
+            return None;
+        }
+        Some(Build {
+            chip: u16::from_le_bytes([image[12], image[13]]),
+            version: image[DESC + 16..DESC + 48].try_into().unwrap(),
+            id: image[DESC + 144..DESC + 176].try_into().unwrap(),
+        })
+    }
+
+    pub fn version(&self) -> &str {
+        let n = self.version.iter().position(|&b| b == 0).unwrap_or(self.version.len());
+        core::str::from_utf8(&self.version[..n]).unwrap_or("?")
+    }
+}
+
 /// The adapter's hello.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AdapterHello {
@@ -206,6 +268,8 @@ pub struct AdapterHello {
     pub max_baud: u32,
     /// Random at each start of the adapter.
     pub boot_id: u32,
+    /// `None` from a firmware whose hello ends with the boot ID.
+    pub build: Option<Build>,
 }
 
 /// One channel's numbers in a [`Credits`] frame.
@@ -293,6 +357,69 @@ pub struct Status {
     pub code: u16,
 }
 
+/// The longest [`ToAdapter::UpdateData`] the host sends.
+pub const UPDATE_CHUNK: usize = 1024;
+
+/// Why the adapter refused or dropped an update.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UpdateError {
+    /// Larger than the adapter's free app slot.
+    TooLarge,
+    /// Not an app image for the adapter's chip.
+    WrongImage,
+    /// The image written does not have the SHA-256 given.
+    BadHash,
+    /// Writing the flash, or switching the app slot, failed.
+    Flash,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UpdateState {
+    Idle,
+    Receiving,
+    /// The image is verified and boots next; the adapter restarts into the
+    /// image, and keeps the image once a session starts there.
+    Installed,
+    Failed(UpdateError),
+}
+
+/// The adapter's answer to a begin, to an end, and to image data at
+/// another offset than the one the adapter expects.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UpdateStatus {
+    pub state: UpdateState,
+    /// The image's bytes written so far, which the next
+    /// [`ToAdapter::UpdateData`] must start at.
+    pub received: u32,
+}
+
+impl UpdateState {
+    fn to_byte(self) -> u8 {
+        match self {
+            UpdateState::Idle => 0,
+            UpdateState::Receiving => 1,
+            UpdateState::Installed => 2,
+            UpdateState::Failed(UpdateError::TooLarge) => 0x80,
+            UpdateState::Failed(UpdateError::WrongImage) => 0x81,
+            UpdateState::Failed(UpdateError::BadHash) => 0x82,
+            UpdateState::Failed(UpdateError::Flash) => 0x83,
+        }
+    }
+
+    fn from_byte(b: u8) -> Result<UpdateState, Error> {
+        Ok(match b {
+            0 => UpdateState::Idle,
+            1 => UpdateState::Receiving,
+            2 => UpdateState::Installed,
+            0x80 => UpdateState::Failed(UpdateError::TooLarge),
+            0x81 => UpdateState::Failed(UpdateError::WrongImage),
+            0x82 => UpdateState::Failed(UpdateError::BadHash),
+            0x83 => UpdateState::Failed(UpdateError::Flash),
+            _ => return Err(Error::BadValue),
+        })
+    }
+}
+
 /// Frames the host sends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ToAdapter<'a> {
@@ -307,6 +434,17 @@ pub enum ToAdapter<'a> {
     Join(Join<'a>),
     Leave { id: u8 },
     Ethernet(&'a [u8]),
+    /// Replace the inactive app slot with an image of `size` bytes whose
+    /// SHA-256 is `sha256`, which [`ToAdapter::UpdateData`] carries.  Starts
+    /// over an update under way.
+    UpdateBegin { size: u32, sha256: [u8; 32] },
+    /// The image's bytes from `offset`, which must be the adapter's
+    /// [`UpdateStatus::received`]; the adapter drops others and answers
+    /// with the adapter's status.
+    UpdateData { offset: u32, data: &'a [u8] },
+    /// The whole image is sent: check the image, and with
+    /// [`UpdateState::Installed`] restart into the image.
+    UpdateEnd,
 }
 
 /// Frames the adapter sends.
@@ -319,6 +457,7 @@ pub enum ToHost<'a> {
     ScanResult(ScanResult<'a>),
     Status(Status),
     Ethernet(&'a [u8]),
+    UpdateStatus(UpdateStatus),
 }
 
 /// Writes a frame's bytes into the CRC and the COBS encoder at once.
@@ -386,6 +525,7 @@ impl Message for ToAdapter<'_> {
             ToAdapter::Credit(_) | ToAdapter::Hello { .. } | ToAdapter::SetBaud(_) => channel::LINK,
             ToAdapter::Scan { .. } | ToAdapter::Join(_) | ToAdapter::Leave { .. } => channel::WIFI,
             ToAdapter::Ethernet(_) => channel::ETHERNET,
+            ToAdapter::UpdateBegin { .. } | ToAdapter::UpdateData { .. } | ToAdapter::UpdateEnd => channel::UPDATE,
         }
     }
 
@@ -398,6 +538,9 @@ impl Message for ToAdapter<'_> {
             ToAdapter::Join(_) => kind::JOIN,
             ToAdapter::Leave { .. } => kind::LEAVE,
             ToAdapter::Ethernet(_) => kind::FRAME,
+            ToAdapter::UpdateBegin { .. } => kind::UPDATE_BEGIN,
+            ToAdapter::UpdateData { .. } => kind::UPDATE_DATA,
+            ToAdapter::UpdateEnd => kind::UPDATE_END,
         }
     }
 
@@ -426,6 +569,15 @@ impl Message for ToAdapter<'_> {
             }
             ToAdapter::Leave { id } => s.u8(*id),
             ToAdapter::Ethernet(f) => s.put(f),
+            ToAdapter::UpdateBegin { size, sha256 } => {
+                s.u32(*size);
+                s.put(sha256);
+            }
+            ToAdapter::UpdateData { offset, data } => {
+                s.u32(*offset);
+                s.put(data);
+            }
+            ToAdapter::UpdateEnd => {}
         }
     }
 }
@@ -436,6 +588,7 @@ impl Message for ToHost<'_> {
             ToHost::Credit(_) | ToHost::Hello(_) | ToHost::BaudAck(_) => channel::LINK,
             ToHost::ScanResult(_) | ToHost::Status(_) => channel::WIFI,
             ToHost::Ethernet(_) => channel::ETHERNET,
+            ToHost::UpdateStatus(_) => channel::UPDATE,
         }
     }
 
@@ -447,6 +600,7 @@ impl Message for ToHost<'_> {
             ToHost::ScanResult(_) => kind::SCAN_RESULT,
             ToHost::Status(_) => kind::STATUS,
             ToHost::Ethernet(_) => kind::FRAME,
+            ToHost::UpdateStatus(_) => kind::UPDATE_STATUS,
         }
     }
 
@@ -461,6 +615,11 @@ impl Message for ToHost<'_> {
                 s.put(&h.mac);
                 s.u32(h.max_baud);
                 s.u32(h.boot_id);
+                if let Some(b) = &h.build {
+                    s.u16(b.chip);
+                    s.bytes(b.version().as_bytes());
+                    s.put(&b.id);
+                }
             }
             ToHost::BaudAck(b) => s.u32(*b),
             ToHost::ScanResult(r) => {
@@ -486,6 +645,10 @@ impl Message for ToHost<'_> {
                 s.u16(st.code);
             }
             ToHost::Ethernet(f) => s.put(f),
+            ToHost::UpdateStatus(u) => {
+                s.u8(u.state.to_byte());
+                s.u32(u.received);
+            }
         }
     }
 }
@@ -565,6 +728,15 @@ impl<'a> Reader<'a> {
         Ok(())
     }
 
+    fn build(&mut self) -> Result<Build, Error> {
+        let chip = self.u16()?;
+        let v = self.bytes()?;
+        let mut version = [0u8; 32];
+        let n = v.len().min(version.len());
+        version[..n].copy_from_slice(&v[..n]);
+        Ok(Build { chip, version, id: self.take(32)?.try_into().unwrap() })
+    }
+
     fn credits(&mut self) -> Result<Credits, Error> {
         let mut c = Credits::default();
         while !self.0.is_empty() {
@@ -618,7 +790,14 @@ impl<'a> Frame<'a> {
             }
             (channel::WIFI, kind::LEAVE) => ToAdapter::Leave { id: r.u8()? },
             (channel::ETHERNET, kind::FRAME) => ToAdapter::Ethernet(self.payload),
-            (channel::LINK | channel::WIFI | channel::ETHERNET, k) => return Err(Error::UnknownKind(k)),
+            (channel::UPDATE, kind::UPDATE_BEGIN) => {
+                ToAdapter::UpdateBegin { size: r.u32()?, sha256: r.take(32)?.try_into().unwrap() }
+            }
+            (channel::UPDATE, kind::UPDATE_DATA) => ToAdapter::UpdateData { offset: r.u32()?, data: r.0 },
+            (channel::UPDATE, kind::UPDATE_END) => ToAdapter::UpdateEnd,
+            (channel::LINK | channel::WIFI | channel::ETHERNET | channel::UPDATE, k) => {
+                return Err(Error::UnknownKind(k));
+            }
             (c, _) => return Err(Error::UnknownChannel(c)),
         })
     }
@@ -635,6 +814,7 @@ impl<'a> Frame<'a> {
                     mac: r.mac()?,
                     max_baud: r.u32()?,
                     boot_id: r.u32()?,
+                    build: if r.0.is_empty() { None } else { Some(r.build()?) },
                 })
             }
             (channel::LINK, kind::BAUD_ACK) => ToHost::BaudAck(r.u32()?),
@@ -662,7 +842,12 @@ impl<'a> Frame<'a> {
                 code: r.u16()?,
             }),
             (channel::ETHERNET, kind::FRAME) => ToHost::Ethernet(self.payload),
-            (channel::LINK | channel::WIFI | channel::ETHERNET, k) => return Err(Error::UnknownKind(k)),
+            (channel::UPDATE, kind::UPDATE_STATUS) => {
+                ToHost::UpdateStatus(UpdateStatus { state: UpdateState::from_byte(r.u8()?)?, received: r.u32()? })
+            }
+            (channel::LINK | channel::WIFI | channel::ETHERNET | channel::UPDATE, k) => {
+                return Err(Error::UnknownKind(k));
+            }
             (c, _) => return Err(Error::UnknownChannel(c)),
         })
     }
@@ -755,7 +940,7 @@ impl<const N: usize> Decoder<N> {
 /// [`INITIAL_BAUD`], e.g., to tell an adapter from another device on the
 /// port.
 pub fn find_hello(bytes: &[u8]) -> Option<AdapterHello> {
-    let mut d = Decoder::<64>::new();
+    let mut d = Decoder::<128>::new();
     for &b in bytes {
         if let Some(Ok(f)) = d.feed(b)
             && let Ok(ToHost::Hello(h)) = f.to_host()
@@ -881,9 +1066,10 @@ impl Channel {
         Credit { channel: self.id, next: self.tx.next(), limit: self.rx.limit() }
     }
 
-    /// Half the slots were freed since the limit was last sent.
+    /// Half the slots were freed since the limit was last sent.  Never for
+    /// a channel without slots.
     pub fn credit_due(&self) -> bool {
-        self.rx.limit().wrapping_sub(self.advertised) >= self.rx.slots().div_ceil(2)
+        self.rx.slots() > 0 && self.rx.limit().wrapping_sub(self.advertised) >= self.rx.slots().div_ceil(2)
     }
 
     /// Take a [`Credits`] entry for this channel.
@@ -1017,6 +1203,9 @@ mod tests {
             ToAdapter::Join(Join { security: Security::Open, passphrase: b"", hidden: false, bssid: None, ..join }),
             ToAdapter::Leave { id: 8 },
             ToAdapter::Ethernet(&[0xff; 60]),
+            ToAdapter::UpdateBegin { size: 498_240, sha256: [0xa5; 32] },
+            ToAdapter::UpdateData { offset: 4096, data: &[0; UPDATE_CHUNK] },
+            ToAdapter::UpdateEnd,
         ];
         for m in to_adapter {
             assert_eq!(decoded(&wire(&m, 0, 0), |f| f.to_adapter() == Ok(m)), [true]);
@@ -1029,6 +1218,15 @@ mod tests {
                 mac: [0x34, 0x85, 0x18, 1, 2, 3],
                 max_baud: 5_000_000,
                 boot_id: 0xdead_beef,
+                build: None,
+            }),
+            ToHost::Hello(AdapterHello {
+                version: 1,
+                capabilities: capability::WIFI | capability::FIRMWARE_UPDATE,
+                mac: [0x34, 0x85, 0x18, 1, 2, 3],
+                max_baud: 5_000_000,
+                boot_id: 0xdead_beef,
+                build: Some(build()),
             }),
             ToHost::BaudAck(0),
             ToHost::ScanResult(ScanResult {
@@ -1050,6 +1248,8 @@ mod tests {
                 code: 15,
             }),
             ToHost::Ethernet(&[0; 14]),
+            ToHost::UpdateStatus(UpdateStatus { state: UpdateState::Receiving, received: 1024 }),
+            ToHost::UpdateStatus(UpdateStatus { state: UpdateState::Failed(UpdateError::BadHash), received: 9 }),
         ];
         for m in to_host {
             assert_eq!(decoded(&wire(&m, 0, 0), |f| f.to_host() == Ok(m)), [true]);
@@ -1088,8 +1288,14 @@ mod tests {
 
     #[test]
     fn hello_is_found_among_console_text() {
-        let hello =
-            AdapterHello { version: 1, capabilities: capability::WIFI, mac: [0x34, 0x85, 0x18, 1, 2, 0], max_baud: 0, boot_id: 5 };
+        let hello = AdapterHello {
+            version: 1,
+            capabilities: capability::WIFI,
+            mac: [0x34, 0x85, 0x18, 1, 2, 0],
+            max_baud: 0,
+            boot_id: 5,
+            build: Some(build()),
+        };
         let mut port = b"\r\nDigium D60 login: \x1b[0m".to_vec();
         port.extend(wire(&ToHost::Hello(hello), 0, 0));
         assert_eq!(find_hello(&port), Some(hello));
@@ -1100,6 +1306,54 @@ mod tests {
         // The magic is on the wire as it is.
         let w = wire(&ToHost::Hello(hello), 0, 0);
         assert!(w.windows(MAGIC.len()).any(|x| x == MAGIC));
+    }
+
+    fn build() -> Build {
+        let mut version = [0; 32];
+        version[..5].copy_from_slice(b"3.1.0");
+        Build { chip: chip::ESP32_C3, version, id: [0x11; 32] }
+    }
+
+    #[test]
+    fn hello_without_a_build_is_the_first_version() {
+        // A hello as the first firmware sends one: the payload ends with the
+        // boot ID.
+        let mut p = MAGIC.to_vec();
+        p.push(1);
+        p.extend(capability::WIFI.to_le_bytes());
+        p.extend([2, 0, 0, 0, 0, 1]);
+        p.extend(3_000_000u32.to_le_bytes());
+        p.extend(9u32.to_le_bytes());
+        let f = Frame { channel: channel::LINK, kind: kind::ADAPTER_HELLO, seq: 0, limit: 0, payload: &p };
+        let Ok(ToHost::Hello(h)) = f.to_host() else { panic!() };
+        assert_eq!((h.boot_id, h.build), (9, None));
+        // A build cut short is an error, and fields after the build are
+        // skipped.
+        let mut cut = p.clone();
+        cut.extend(chip::ESP32_C3.to_le_bytes());
+        assert_eq!(Frame { payload: &cut, ..f }.to_host(), Err(Error::Truncated));
+        let mut more = wire(&ToHost::Hello(AdapterHello { build: Some(build()), ..h }), 0, 0);
+        more = decoded(&more, |f| f.payload.to_vec()).remove(0);
+        more.extend([1, 2, 3]);
+        let Ok(ToHost::Hello(h)) = (Frame { payload: &more, ..f }).to_host() else { panic!() };
+        assert_eq!(h.build, Some(build()));
+        assert_eq!(h.build.unwrap().version(), "3.1.0");
+    }
+
+    #[test]
+    fn build_of_an_app_image() {
+        // The start of an image espflash makes: the header, the first
+        // segment's header, and the app descriptor.
+        let mut image = std::vec![0u8; 256];
+        image[0] = 0xE9;
+        image[12..14].copy_from_slice(&chip::ESP32_C3.to_le_bytes());
+        image[32..36].copy_from_slice(&0xABCD_5432u32.to_le_bytes());
+        image[48..53].copy_from_slice(b"3.1.0");
+        image[176..208].copy_from_slice(&[0x11; 32]);
+        assert_eq!(Build::from_app_image(&image), Some(build()));
+        assert_eq!(Build::from_app_image(&image[..200]), None);
+        image[32] = 0;
+        assert_eq!(Build::from_app_image(&image), None);
     }
 
     #[test]
@@ -1187,6 +1441,7 @@ mod tests {
         assert!(!theirs[1].credit_due());
         theirs[1].rx.release();
         assert!(theirs[1].credit_due());
+        assert!(!Channel::new(channel::UPDATE, 0).credit_due());
     }
 
     #[test]

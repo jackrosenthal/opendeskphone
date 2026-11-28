@@ -1446,6 +1446,7 @@ dependencies = [
  "heapless 0.9.3",
  "log",
  "opendeskphone-espwifi",
+ "sha2",
  "static_cell",
 ]
 

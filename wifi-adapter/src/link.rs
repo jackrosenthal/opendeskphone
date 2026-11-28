@@ -16,14 +16,17 @@ use embedded_io_async::{Read, Write};
 use heapless::Vec;
 use opendeskphone_espwifi::adapter::{Action, Link, Received};
 use opendeskphone_espwifi::{
-    self as proto, AdapterHello, Decoder, Join, MAX_ENCODED, MAX_ETHERNET, MAX_FRAME, ScanResult,
-    Security, Status, ToAdapter, ToHost, capability, channel,
+    AdapterHello, Decoder, Join, MAX_ENCODED, MAX_ETHERNET, MAX_FRAME, ScanResult, Security, Status, ToAdapter, ToHost,
+    UPDATE_CHUNK, UpdateStatus, channel,
 };
 
 /// The frames of each channel the phone may send before it hears that
 /// they were handled.
 const WIFI_SLOTS: usize = 4;
 const ETHERNET_SLOTS: usize = 8;
+/// One, so that no frame of an image is on the wire while the flash, which
+/// stops the CPU, is written.
+const UPDATE_SLOTS: usize = 1;
 const QUEUE: usize = 8;
 
 #[cfg(feature = "link-uart")]
@@ -50,6 +53,14 @@ pub struct JoinCommand {
     pub freq_mhz: u16,
 }
 
+// The queue holds one, in static memory.
+#[allow(clippy::large_enum_variant)]
+pub enum UpdateCommand {
+    Begin { size: u32, sha256: [u8; 32] },
+    Data { offset: u32, data: Vec<u8, UPDATE_CHUNK> },
+    End,
+}
+
 pub enum WifiOut {
     ScanResult { id: u8, bssid: [u8; 6], rssi: i8, freq_mhz: u16, security: Security, ssid: Vec<u8, 32> },
     Status(Status),
@@ -64,16 +75,26 @@ pub static ETHERNET_IN: Channel<Cs, Packet, ETHERNET_SLOTS> = Channel::new();
 pub static WIFI_OUT: Channel<Cs, WifiOut, QUEUE> = Channel::new();
 /// Ethernet frames to the phone; dropped while there is no session.
 pub static ETHERNET_OUT: Channel<Cs, Packet, QUEUE> = Channel::new();
+/// Update frames from the phone.  Each holds a credit until [`release`].
+pub static UPDATES: Channel<Cs, UpdateCommand, UPDATE_SLOTS> = Channel::new();
 /// A session started or ended.
 pub static RESET: Signal<Cs, ()> = Signal::new();
+/// A session started (true) or ended, for the updater.
+pub static SESSION: Signal<Cs, bool> = Signal::new();
 
-/// Releases of the Wi-Fi and Ethernet channels not yet given to the link.
-static RELEASED: Mutex<Cs, Cell<[u16; 2]>> = Mutex::new(Cell::new([0; 2]));
+/// Releases of the Wi-Fi, Ethernet, and update channels not yet given to
+/// the link.
+static RELEASED: Mutex<Cs, Cell<[u16; 3]>> = Mutex::new(Cell::new([0; 3]));
+static UPDATE_STATUS: Signal<Cs, UpdateStatus> = Signal::new();
 static WAKE: Signal<Cs, ()> = Signal::new();
 
-/// A frame from [`COMMANDS`] or [`ETHERNET_IN`] was handled.
+const RELEASABLE: [u8; 3] = [channel::WIFI, channel::ETHERNET, channel::UPDATE];
+
+/// A frame from [`COMMANDS`], [`ETHERNET_IN`], or [`UPDATES`] was handled.
 pub fn release(ch: u8) {
-    let i = usize::from(ch == channel::ETHERNET);
+    let Some(i) = RELEASABLE.iter().position(|&c| c == ch) else {
+        return;
+    };
     RELEASED.lock(|r| {
         let mut v = r.get();
         v[i] = v[i].saturating_add(1);
@@ -112,14 +133,34 @@ impl Command {
     }
 }
 
+/// The updater's answer, to send in place of any not yet sent.
+pub fn report(s: UpdateStatus) {
+    UPDATE_STATUS.signal(s);
+    WAKE.signal(());
+}
+
+impl UpdateCommand {
+    fn from_frame(msg: &ToAdapter<'_>) -> Option<UpdateCommand> {
+        Some(match *msg {
+            ToAdapter::UpdateBegin { size, sha256 } => UpdateCommand::Begin { size, sha256 },
+            ToAdapter::UpdateData { offset, data } => UpdateCommand::Data { offset, data: Vec::from_slice(data).ok()? },
+            ToAdapter::UpdateEnd => UpdateCommand::End,
+            _ => return None,
+        })
+    }
+}
+
 /// Drop everything queued between the phone and the other tasks.
-fn clear() {
+fn clear(started: bool) {
     COMMANDS.clear();
     ETHERNET_IN.clear();
+    UPDATES.clear();
     WIFI_OUT.clear();
     ETHERNET_OUT.clear();
-    RELEASED.lock(|r| r.set([0; 2]));
+    UPDATE_STATUS.reset();
+    RELEASED.lock(|r| r.set([0; 3]));
     RESET.signal(());
+    SESSION.signal(started);
 }
 
 fn on_received(link: &mut Link, r: Received<'_>) {
@@ -127,7 +168,7 @@ fn on_received(link: &mut Link, r: Received<'_>) {
         Received::Nothing => {}
         Received::Started { .. } => {
             log::info!("phone link: session started at {} baud", link.baud());
-            clear();
+            clear(true);
         }
         Received::Wifi(m) => {
             if !Command::from_frame(&m).is_some_and(|c| COMMANDS.try_send(c).is_ok()) {
@@ -137,6 +178,11 @@ fn on_received(link: &mut Link, r: Received<'_>) {
         Received::Ethernet(e) => {
             if !Packet::from_slice(e).is_ok_and(|p| ETHERNET_IN.try_send(p).is_ok()) {
                 link.release(channel::ETHERNET);
+            }
+        }
+        Received::Update(m) => {
+            if !UpdateCommand::from_frame(&m).is_some_and(|c| UPDATES.try_send(c).is_ok()) {
+                link.release(channel::UPDATE);
             }
         }
     }
@@ -187,15 +233,15 @@ async fn transmit(tx: &mut impl Write, link: &RefCell<Link>) -> (u32, bool) {
     let mut out = [0u8; MAX_ENCODED];
     let mut wifi: Option<WifiOut> = None;
     let mut ethernet: Option<Packet> = None;
+    let mut update: Option<UpdateStatus> = None;
     loop {
         let action = {
             let mut l = link.borrow_mut();
-            let [w, e] = RELEASED.lock(|r| r.replace([0; 2]));
-            for _ in 0..w {
-                l.release(channel::WIFI);
-            }
-            for _ in 0..e {
-                l.release(channel::ETHERNET);
+            let released = RELEASED.lock(|r| r.replace([0; 3]));
+            for (&ch, &n) in RELEASABLE.iter().zip(&released) {
+                for _ in 0..n {
+                    l.release(ch);
+                }
             }
             l.poll(now(), &mut out)
         };
@@ -217,20 +263,23 @@ async fn transmit(tx: &mut impl Write, link: &RefCell<Link>) -> (u32, bool) {
                 log::info!("phone link: session ended");
                 wifi = None;
                 ethernet = None;
-                clear();
+                update = None;
+                clear(false);
                 continue;
             }
             Action::Idle(at) => at,
         };
-        // The Wi-Fi channel goes first, so that a command's answer waits
-        // for one Ethernet frame at most.
+        // The Wi-Fi and update channels go first, so that a command's
+        // answer waits for one Ethernet frame at most.
         let n = {
             let mut l = link.borrow_mut();
             if !l.session() {
                 wifi = None;
                 ethernet = None;
+                update = None;
                 WIFI_OUT.clear();
                 ETHERNET_OUT.clear();
+                UPDATE_STATUS.reset();
                 None
             } else {
                 if wifi.is_none() {
@@ -239,10 +288,17 @@ async fn transmit(tx: &mut impl Write, link: &RefCell<Link>) -> (u32, bool) {
                 if ethernet.is_none() {
                     ethernet = ETHERNET_OUT.try_receive().ok();
                 }
+                if let Some(s) = UPDATE_STATUS.try_take() {
+                    update = Some(s);
+                }
                 if l.can_send(channel::WIFI)
                     && let Some(m) = wifi.take()
                 {
                     Some(encode_wifi(&mut l, &m, &mut out))
+                } else if l.can_send(channel::UPDATE)
+                    && let Some(s) = update.take()
+                {
+                    Some(l.encode(&ToHost::UpdateStatus(s), now(), &mut out))
                 } else if l.can_send(channel::ETHERNET)
                     && let Some(p) = ethernet.take()
                 {
@@ -279,9 +335,9 @@ async fn run(rx: &mut impl Read, tx: &mut impl Write, link: &RefCell<Link>) -> (
     }
 }
 
-fn new_link(mac: [u8; 6], boot_id: u32, max_baud: u32) -> RefCell<Link> {
-    let hello = AdapterHello { version: proto::VERSION, capabilities: capability::WIFI, mac, max_baud, boot_id };
-    RefCell::new(Link::new(hello, WIFI_SLOTS as u16, ETHERNET_SLOTS as u16))
+fn new_link(hello: AdapterHello, max_baud: u32) -> RefCell<Link> {
+    let hello = AdapterHello { max_baud, ..hello };
+    RefCell::new(Link::new(hello, WIFI_SLOTS as u16, ETHERNET_SLOTS as u16, UPDATE_SLOTS as u16))
 }
 
 #[cfg(feature = "link-uart")]
@@ -299,15 +355,14 @@ pub async fn uart(
     uart: esp_hal::peripherals::UART1<'static>,
     tx_pin: esp_hal::peripherals::GPIO21<'static>,
     rx_pin: esp_hal::peripherals::GPIO20<'static>,
-    mac: [u8; 6],
-    boot_id: u32,
+    hello: AdapterHello,
 ) {
     let mut uart = esp_hal::uart::Uart::new(uart, uart_config(INITIAL_BAUD))
         .expect("configuring UART1")
         .with_tx(tx_pin)
         .with_rx(rx_pin)
         .into_async();
-    let link = new_link(mac, boot_id, MAX_BAUD);
+    let link = new_link(hello, MAX_BAUD);
     loop {
         let (baud, probation) = {
             let (rx, tx) = uart.split_mut();
@@ -328,9 +383,9 @@ pub async fn uart(
 
 #[cfg(feature = "link-usb")]
 #[embassy_executor::task]
-pub async fn usb(usb: esp_hal::peripherals::USB_DEVICE<'static>, mac: [u8; 6], boot_id: u32) {
+pub async fn usb(usb: esp_hal::peripherals::USB_DEVICE<'static>, hello: AdapterHello) {
     let usb = esp_hal::usb::usb_serial_jtag::UsbSerialJtag::new(usb).into_async();
-    let link = new_link(mac, boot_id, 0);
+    let link = new_link(hello, 0);
     let (mut rx, mut tx) = usb.split();
     loop {
         run(&mut rx, &mut tx, &link).await;

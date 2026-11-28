@@ -3,23 +3,34 @@
 //! chooses the network, as [`crate::wifi`] does, and carries Ethernet
 //! frames between the adapter and a TAP interface with the adapter's MAC
 //! address.
+//!
+//! An adapter that runs another build than the firmware image shipped for
+//! the adapter's chip gets that image at the start of a session, before
+//! Wi-Fi, or once the phone has no call.  The adapter restarts into the
+//! image, and the hello of the next session names the build the adapter
+//! runs.  Each adapter gets three updates while the process runs, and none
+//! more once the adapter comes back from an installed update with a build
+//! other than the image's.
 
 use std::collections::VecDeque;
 use std::future::pending;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
 use opendeskphone_espwifi::{
-    self as proto, AdapterHello, Channel, Credits, Decoder, Frame, INITIAL_BAUD, Join, MAX_ENCODED, MAX_ETHERNET,
-    Message, Reason, Security, State, Status, ToAdapter, ToHost, capability, channel,
+    self as proto, AdapterHello, Build, Channel, Credits, Decoder, Frame, INITIAL_BAUD, Join, MAX_ENCODED,
+    MAX_ETHERNET, Message, Reason, Security, State, Status, ToAdapter, ToHost, UPDATE_CHUNK, UpdateState, UpdateStatus,
+    capability, channel, chip,
 };
+use sha2::{Digest, Sha256};
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep, sleep_until};
 
 use crate::config::{EspAdapter, WifiNetwork, WifiSecurity};
 use crate::netlink::Netlink;
-use crate::state::{NetState, ScanEntry, ScanSecurity, WifiFailure, WifiState, WifiStatus};
+use crate::state::{AdapterUpdateFailure, NetState, ScanEntry, ScanSecurity, WifiFailure, WifiState, WifiStatus};
 use crate::sys::{self, Fd, MacAddr};
 use crate::wifi::{Command, Event, ssid_text, update};
 
@@ -50,6 +61,18 @@ const BACKOFF_MIN: Duration = Duration::from_secs(1);
 const BACKOFF_MAX: Duration = Duration::from_secs(60);
 /// Rates tried below the configured highest, fastest first.
 const BAUDS: [u32; 8] = [4_000_000, 3_000_000, 2_000_000, 1_500_000, 1_000_000, 921_600, 460_800, 230_400];
+/// Firmware updates tried on one adapter while the process runs.
+const UPDATE_ATTEMPTS: u8 = 3;
+const UPDATE_TIMEOUT: Duration = Duration::from_secs(180);
+/// An update's progress is published this often.
+const PROGRESS_EVERY: Duration = Duration::from_millis(250);
+/// The time an adapter has to restart after installing an update.
+const RESTART_TIMEOUT: Duration = Duration::from_secs(10);
+/// The time an adapter that installed an update has to come back with a
+/// session, and one whose update was cut off has to come back before the
+/// adapter counts as gone.
+const RETURN_WAIT: Duration = Duration::from_secs(20);
+const LOST_WAIT: Duration = Duration::from_secs(5);
 
 /// A command to the adapter's station.
 #[derive(Clone)]
@@ -80,12 +103,67 @@ pub(crate) struct Ap {
 enum LinkEvent {
     Scan(u8, Ap),
     Status(Status),
+    /// The adapter answered an update frame.
+    Update,
+}
+
+/// How far a firmware image has gone to the adapter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stage {
+    Begin,
+    Data,
+    End,
+    /// The adapter's last answer: installed, failed, or without an update.
+    Done(UpdateState),
+}
+
+/// A firmware image on the way to the adapter.  The adapter takes one frame
+/// of the image at a time, and answers a frame that is not at the offset
+/// the adapter expects with that offset, from which the image is sent
+/// again.
+struct Transfer {
+    image: Vec<u8>,
+    sha256: [u8; 32],
+    /// The offset of the next frame to send.
+    next: usize,
+    stage: Stage,
+    /// When the begin or the end was last sent.
+    asked: Option<Instant>,
+}
+
+impl Transfer {
+    fn percent(&self) -> u8 {
+        match self.stage {
+            Stage::Begin => 0,
+            Stage::Done(UpdateState::Installed) => 100,
+            // The adapter is checking the image.
+            _ => (self.next * 100 / self.image.len().max(1)).min(99) as u8,
+        }
+    }
+
+    fn on_status(&mut self, st: UpdateStatus) {
+        let received = st.received as usize;
+        match (self.stage, st.state) {
+            (Stage::Done(_), _) => {}
+            (Stage::Begin, UpdateState::Receiving) if received == 0 => {
+                self.stage = Stage::Data;
+                self.next = 0;
+            }
+            (Stage::Data | Stage::End, UpdateState::Receiving) if received < self.next => {
+                self.stage = Stage::Data;
+                self.next = received;
+            }
+            (_, UpdateState::Receiving) => {}
+            (Stage::Begin, UpdateState::Idle) => {}
+            (_, state) => self.stage = Stage::Done(state),
+        }
+    }
 }
 
 struct Session {
     hello: AdapterHello,
-    /// The Wi-Fi and Ethernet channels.
-    channels: [Channel; 2],
+    /// The Wi-Fi, Ethernet, and update channels.
+    channels: [Channel; 3],
     last_rx: Instant,
     last_tx: Instant,
     /// After a rate change: the rate to return to, and when.
@@ -117,6 +195,7 @@ struct Link {
     queue: VecDeque<Out>,
     ethernet: VecDeque<Vec<u8>>,
     events: VecDeque<LinkEvent>,
+    transfer: Option<Transfer>,
     /// Frames of a channel or kind this side does not know.
     ignored: u64,
 }
@@ -138,6 +217,7 @@ impl Link {
             queue: VecDeque::new(),
             ethernet: VecDeque::new(),
             events: VecDeque::new(),
+            transfer: None,
             ignored: 0,
         }
     }
@@ -197,6 +277,7 @@ impl Link {
         self.queue.clear();
         self.ethernet.clear();
         self.events.clear();
+        self.transfer = None;
         if self.baud != INITIAL_BAUD {
             self.set_baud(INITIAL_BAUD);
         }
@@ -213,14 +294,19 @@ impl Link {
             self.failed = (hello.boot_id, Vec::new());
         }
         log::info!(
-            "net: Wi-Fi adapter {} on {}: session started{}",
+            "net: Wi-Fi adapter {} on {}: session started{}, firmware {}",
             MacAddr(hello.mac),
             self.name(),
-            if hello.max_baud == 0 { ", no rate to set".to_string() } else { format!(", up to {} baud", hello.max_baud) }
+            if hello.max_baud == 0 { ", no rate to set".to_string() } else { format!(", up to {} baud", hello.max_baud) },
+            hello.build.as_ref().map_or("of the first version".to_string(), describe),
         );
         let mut s = Session {
             hello,
-            channels: [Channel::new(channel::WIFI, RX_SLOTS), Channel::new(channel::ETHERNET, RX_SLOTS)],
+            channels: [
+                Channel::new(channel::WIFI, RX_SLOTS),
+                Channel::new(channel::ETHERNET, RX_SLOTS),
+                Channel::new(channel::UPDATE, RX_SLOTS),
+            ],
             last_rx: now,
             last_tx: now,
             probation: None,
@@ -406,6 +492,12 @@ impl Link {
                 }
             }
             ToHost::Status(st) => self.events.push_back(LinkEvent::Status(st)),
+            ToHost::UpdateStatus(st) => {
+                if let Some(t) = &mut self.transfer {
+                    t.on_status(st);
+                    self.events.push_back(LinkEvent::Update);
+                }
+            }
             ToHost::ScanResult(r) => self.events.push_back(LinkEvent::Scan(
                 r.id,
                 Ap {
@@ -487,6 +579,7 @@ impl Link {
             };
             self.encode_out(&m);
         }
+        self.pump_transfer(now);
         while self.out.len() < ETHERNET_HIGH && self.can_send(channel::ETHERNET) {
             let Some(f) = self.ethernet.pop_front() else {
                 break;
@@ -501,6 +594,38 @@ impl Link {
         }
     }
 
+    /// Send what the transfer has to send next: the begin or the end, again
+    /// after [`RESEND`], or the image's frames as the credits allow.
+    fn pump_transfer(&mut self, now: Instant) {
+        let Some(mut t) = self.transfer.take() else {
+            return;
+        };
+        while self.out.len() < ETHERNET_HIGH && self.can_send(channel::UPDATE) {
+            match t.stage {
+                Stage::Begin | Stage::End if t.asked.is_some_and(|a| now < a + RESEND) => break,
+                Stage::Begin => {
+                    self.encode(&ToAdapter::UpdateBegin { size: t.image.len() as u32, sha256: t.sha256 });
+                    t.asked = Some(now);
+                }
+                Stage::Data if t.next >= t.image.len() => {
+                    t.stage = Stage::End;
+                    t.asked = None;
+                }
+                Stage::Data => {
+                    let end = (t.next + UPDATE_CHUNK).min(t.image.len());
+                    self.encode(&ToAdapter::UpdateData { offset: t.next as u32, data: &t.image[t.next..end] });
+                    t.next = end;
+                }
+                Stage::End => {
+                    self.encode(&ToAdapter::UpdateEnd);
+                    t.asked = Some(now);
+                }
+                Stage::Done(_) => break,
+            }
+        }
+        self.transfer = Some(t);
+    }
+
     /// When [`Link::pump`] has more to do.
     fn deadline(&self) -> Instant {
         let Some(s) = &self.session else {
@@ -512,6 +637,9 @@ impl Link {
         }
         if let Some((_, at, _)) = s.asking {
             t = t.min(at);
+        }
+        if let Some(Transfer { stage: Stage::Begin | Stage::End, asked: Some(at), .. }) = &self.transfer {
+            t = t.min(*at + RESEND);
         }
         t
     }
@@ -570,6 +698,8 @@ enum Abort {
     Leave,
     Reselect,
     NoAddress,
+    /// The phone has no call, and the adapter's firmware is to be updated.
+    Update,
     /// The session ended or started over.
     Lost,
     Closed,
@@ -591,7 +721,98 @@ enum Wake {
     /// A session started; only while not serving one.
     Session,
     ScanDone,
+    Update,
     Timeout,
+}
+
+/// An adapter firmware image from [`EspAdapter::firmware`].
+struct Image {
+    path: PathBuf,
+    bytes: Vec<u8>,
+    build: Build,
+    sha256: [u8; 32],
+}
+
+/// The image in `dir` for `chip`, if any.
+fn shipped(dir: &Path, chip: u16) -> io::Result<Option<Image>> {
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(dir)?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "bin"))
+        .collect();
+    paths.sort();
+    for path in paths {
+        let bytes = std::fs::read(&path)?;
+        if let Some(build) = Build::from_app_image(&bytes)
+            && build.chip == chip
+        {
+            let sha256 = Sha256::digest(&bytes).into();
+            return Ok(Some(Image { path, bytes, build, sha256 }));
+        }
+    }
+    Ok(None)
+}
+
+/// A build's version, and the start of the build's ID.
+fn describe(b: &Build) -> String {
+    let id: String = b.id[..4].iter().map(|x| format!("{x:02x}")).collect();
+    format!("{} ({id})", b.version())
+}
+
+/// Whether the phone has a call, which an update of the adapter's firmware
+/// waits for the end of.
+static IN_CALL: LazyLock<watch::Sender<bool>> = LazyLock::new(|| watch::channel(false).0);
+
+/// The phone has a call, or has none any more.  An update of the Wi-Fi
+/// adapter's firmware does not start during a call.
+pub fn set_in_call(in_call: bool) {
+    IN_CALL.send_replace(in_call);
+}
+
+/// The updates of one adapter.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Tries {
+    attempts: u8,
+    /// The build an update installed, until the adapter comes back.
+    installed: Option<Build>,
+    /// The adapter came back without the build installed, and keeps the
+    /// firmware the adapter has.
+    given_up: bool,
+}
+
+/// Each adapter's [`Tries`], by the adapter's MAC address, for as long as the
+/// process runs: the task of an adapter found again is a new one.
+static TRIES: Mutex<Vec<([u8; 6], Tries)>> = Mutex::new(Vec::new());
+
+fn tries<R>(mac: [u8; 6], f: impl FnOnce(&mut Tries) -> R) -> R {
+    let mut all = TRIES.lock().unwrap_or_else(|p| p.into_inner());
+    let i = match all.iter().position(|(m, _)| *m == mac) {
+        Some(i) => i,
+        None => {
+            all.push((mac, Tries::default()));
+            all.len() - 1
+        }
+    };
+    f(&mut all[i].1)
+}
+
+/// Why an adapter keeps the build `running` rather than get `image`, or
+/// `None` when the adapter is to get the image.
+fn kept(running: &Build, image: &Build, tries: &Tries) -> Option<&'static str> {
+    if running.id == image.id {
+        Some("the build of the shipped image")
+    } else if tries.given_up {
+        Some("not updated again: the adapter came back from an update with this build")
+    } else if tries.attempts >= UPDATE_ATTEMPTS {
+        Some("not updated again: the adapter's updates failed")
+    } else {
+        None
+    }
+}
+
+/// The Wi-Fi state of a new session, or of none: the result of the last
+/// update stays.
+fn fresh(w: &WifiState) -> WifiState {
+    WifiState { adapter_update_failure: w.adapter_update_failure, ..WifiState::default() }
 }
 
 struct Sta {
@@ -619,6 +840,15 @@ struct Sta {
     found: Vec<Ap>,
     aps: Vec<Ap>,
     scan_generation: u64,
+    firmware: Option<PathBuf>,
+    /// The adapter of the last session.
+    mac: [u8; 6],
+    /// An image the adapter is to get once the phone has no call.
+    pending: Option<Image>,
+    postponed: bool,
+    in_call: watch::Receiver<bool>,
+    /// After an update, when the adapter has to have come back by.
+    back_by: Option<Instant>,
 }
 
 /// One entry per SSID, its strongest access point, strongest first.
@@ -687,6 +917,7 @@ pub(crate) async fn run(
     cmd: mpsc::Receiver<Command>,
     ev: mpsc::Sender<Event>,
 ) {
+    let firmware = adapter.firmware.clone();
     let mut sta = Sta {
         iface,
         link: Link::new(&adapter),
@@ -707,13 +938,20 @@ pub(crate) async fn run(
         found: Vec::new(),
         aps: Vec::new(),
         scan_generation: 0,
+        firmware,
+        mac: [0; 6],
+        pending: None,
+        postponed: false,
+        in_call: IN_CALL.subscribe(),
+        back_by: None,
     };
-    update(&sta.state, |w| *w = WifiState::default());
+    update(&sta.state, |w| *w = fresh(w));
     loop {
         // Until an adapter announces itself.
         loop {
-            match sta.next(None).await {
+            match sta.next(sta.back_by).await {
                 Ok(Wake::Session) => break,
+                Ok(Wake::Timeout) => sta.gone(),
                 Err(Abort::Closed) => return,
                 _ => {}
             }
@@ -721,6 +959,8 @@ pub(crate) async fn run(
         let Some(hello) = sta.link.hello() else {
             continue;
         };
+        sta.back_by = None;
+        sta.mac = hello.mac;
         sta.serving = Some(sta.link.generation);
         if let Err(e) = sta.tap_for(MacAddr(hello.mac)).await {
             log::warn!("net: Wi-Fi adapter: the interface {}: {e}", sta.iface);
@@ -730,9 +970,11 @@ pub(crate) async fn run(
             continue;
         }
         update(&sta.state, |w| {
-            *w = WifiState::default();
-            w.present = true;
+            *w = WifiState { present: true, adapter_update: w.adapter_update, ..fresh(w) };
         });
+        sta.after_update(&hello);
+        sta.pending = sta.due(&hello).await;
+        sta.postponed = false;
         if sta.serve().await {
             return;
         }
@@ -747,7 +989,10 @@ pub(crate) async fn run(
         if let Some(t) = &sta.tap {
             t.carrier(false);
         }
-        update(&sta.state, |w| *w = WifiState::default());
+        sta.pending = None;
+        // An adapter restarting after an update is still there.
+        let present = sta.back_by.is_some();
+        update(&sta.state, |w| *w = WifiState { present, adapter_update: w.adapter_update, ..fresh(w) });
     }
 }
 
@@ -937,8 +1182,12 @@ impl Sta {
                         self.on_status(&s);
                         return Ok(Wake::Status(s));
                     }
+                    LinkEvent::Update => return Ok(Wake::Update),
                 }
                 continue;
+            }
+            if self.pending.is_some() && self.serving.is_some() && !*self.in_call.borrow() {
+                return Err(Abort::Update);
             }
             let now = Instant::now();
             if deadline.is_some_and(|d| now >= d) {
@@ -975,6 +1224,11 @@ impl Sta {
                     Ok(_) => {}
                     Err(e) => log::debug!("net: Wi-Fi adapter: reading {}: {e}", self.iface),
                 },
+                r = self.in_call.changed() => {
+                    if r.is_err() {
+                        self.in_call = IN_CALL.subscribe();
+                    }
+                }
                 _ = sleep_until(wake) => {}
             }
         }
@@ -993,6 +1247,24 @@ impl Sta {
     /// has.
     async fn serve(&mut self) -> bool {
         loop {
+            if self.pending.is_some() {
+                if !*self.in_call.borrow() {
+                    let image = self.pending.take().unwrap();
+                    match self.install(image).await {
+                        Ok(()) => {}
+                        Err(Abort::Closed) => return true,
+                        Err(_) => {
+                            self.current = None;
+                            return false;
+                        }
+                    }
+                } else if !self.postponed {
+                    self.postponed = true;
+                    log::info!(
+                        "net: Wi-Fi adapter: a call is in progress; the firmware update waits until the phone is idle"
+                    );
+                }
+            }
             let r = if self.joining {
                 self.join_loop().await
             } else {
@@ -1011,7 +1283,184 @@ impl Sta {
                 Abort::Closed => return true,
                 Abort::Lost => return false,
                 Abort::Leave => self.status(WifiStatus::Disconnected),
-                Abort::Reselect | Abort::NoAddress => {}
+                Abort::Reselect | Abort::NoAddress | Abort::Update => {}
+            }
+        }
+    }
+
+    /// The image for the adapter of `hello`, if the adapter is to get one.
+    async fn due(&self, hello: &AdapterHello) -> Option<Image> {
+        let dir = self.firmware.clone()?;
+        let running = match hello.build {
+            Some(b) if hello.capabilities & capability::FIRMWARE_UPDATE != 0 => b,
+            _ => {
+                log::info!(
+                    "net: Wi-Fi adapter: the adapter's firmware takes no updates from the phone; flash the adapter over USB once (wifi-adapter/README.md)"
+                );
+                return None;
+            }
+        };
+        let chip = running.chip;
+        let found = {
+            let dir = dir.clone();
+            tokio::task::spawn_blocking(move || shipped(&dir, chip)).await
+        };
+        let image = match found {
+            Ok(Ok(Some(i))) => i,
+            Ok(Ok(None)) => {
+                log::info!("net: Wi-Fi adapter: no firmware image for {} in {}", chip::name(chip), dir.display());
+                return None;
+            }
+            Ok(Err(e)) => {
+                log::warn!("net: Wi-Fi adapter: the firmware images in {}: {e}", dir.display());
+                return None;
+            }
+            Err(e) => {
+                log::warn!("net: Wi-Fi adapter: reading the firmware images: {e}");
+                return None;
+            }
+        };
+        match kept(&running, &image.build, &tries(hello.mac, |t| *t)) {
+            Some(why) => {
+                log::info!("net: Wi-Fi adapter: firmware {}: {why}", describe(&running));
+                None
+            }
+            None => Some(image),
+        }
+    }
+
+    /// The result of the update installed before the session of `hello`.
+    fn after_update(&mut self, hello: &AdapterHello) {
+        let Some(installed) = tries(hello.mac, |t| t.installed.take()) else {
+            return;
+        };
+        let took = hello.build.is_some_and(|b| b.id == installed.id);
+        if took {
+            log::info!("net: Wi-Fi adapter: firmware updated to {}", describe(&installed));
+            tries(hello.mac, |t| *t = Tries::default());
+        } else {
+            log::warn!(
+                "net: Wi-Fi adapter: runs {} after the update to {}; the adapter keeps that firmware",
+                hello.build.as_ref().map_or("?".to_string(), describe),
+                describe(&installed)
+            );
+            tries(hello.mac, |t| t.given_up = true);
+        }
+        update(&self.state, |w| {
+            w.adapter_update = None;
+            w.adapter_update_failure = (!took).then_some(AdapterUpdateFailure::RolledBack);
+        });
+    }
+
+    /// No session in the time an adapter had to come back after an update.
+    fn gone(&mut self) {
+        self.back_by = None;
+        if tries(self.mac, |t| t.installed.is_some()) {
+            log::warn!("net: Wi-Fi adapter: no session since the adapter installed the firmware update");
+        }
+        update(&self.state, |w| {
+            if w.adapter_update.is_some() {
+                w.adapter_update_failure = Some(AdapterUpdateFailure::NoReturn);
+            }
+            *w = fresh(w);
+        });
+    }
+
+    /// Send `image` to the adapter, and see the adapter restart into the
+    /// image.  Returns with the session unchanged when the adapter refused
+    /// the image, or [`Abort::Lost`].
+    async fn install(&mut self, image: Image) -> Result<(), Abort> {
+        let mac = self.mac;
+        let from = self.link.hello().and_then(|h| h.build);
+        log::info!(
+            "net: Wi-Fi adapter: updating the firmware from {} to {} ({}, {} bytes)",
+            from.as_ref().map_or("?".to_string(), describe),
+            describe(&image.build),
+            image.path.display(),
+            image.bytes.len()
+        );
+        tries(mac, |t| t.attempts += 1);
+        update(&self.state, |w| {
+            w.adapter_update = Some(0);
+            w.adapter_update_failure = None;
+        });
+        let build = image.build;
+        self.link.transfer =
+            Some(Transfer { image: image.bytes, sha256: image.sha256, next: 0, stage: Stage::Begin, asked: None });
+        let until = Instant::now() + UPDATE_TIMEOUT;
+        let mut logged = 0;
+        let result = loop {
+            match self.next(Some((Instant::now() + PROGRESS_EVERY).min(until))).await {
+                Err(Abort::Lost) => break Err(AdapterUpdateFailure::Lost),
+                Err(Abort::Closed) => return Err(Abort::Closed),
+                // Wi-Fi's commands wait for the update.
+                Err(_) | Ok(_) => {}
+            }
+            let Some(t) = &self.link.transfer else {
+                break Err(AdapterUpdateFailure::Lost);
+            };
+            match t.stage {
+                Stage::Done(UpdateState::Installed) => break Ok(()),
+                Stage::Done(UpdateState::Failed(e)) => {
+                    break Err(match e {
+                        proto::UpdateError::TooLarge => AdapterUpdateFailure::TooLarge,
+                        proto::UpdateError::WrongImage => AdapterUpdateFailure::WrongImage,
+                        proto::UpdateError::BadHash => AdapterUpdateFailure::BadHash,
+                        proto::UpdateError::Flash => AdapterUpdateFailure::Flash,
+                    });
+                }
+                Stage::Done(_) => break Err(AdapterUpdateFailure::Dropped),
+                _ => {}
+            }
+            let percent = t.percent();
+            update(&self.state, |w| w.adapter_update = Some(percent));
+            if percent >= logged + 25 {
+                logged = percent / 25 * 25;
+                log::info!("net: Wi-Fi adapter: firmware update {logged}%");
+            }
+            if Instant::now() >= until {
+                break Err(AdapterUpdateFailure::TimedOut);
+            }
+        };
+        self.link.transfer = None;
+        if let Err(why) = result {
+            log::warn!("net: Wi-Fi adapter: the firmware update failed: {why}; the adapter keeps the old firmware");
+            update(&self.state, |w| {
+                w.adapter_update = None;
+                w.adapter_update_failure = Some(why);
+            });
+            if self.link.session.is_some() && self.serving == Some(self.link.generation) {
+                return Ok(());
+            }
+            self.back_by = Some(Instant::now() + LOST_WAIT);
+            return Err(Abort::Lost);
+        }
+        log::info!("net: Wi-Fi adapter: firmware update installed; the adapter restarts");
+        tries(mac, |t| t.installed = Some(build));
+        update(&self.state, |w| w.adapter_update = Some(100));
+        let restarted_by = Instant::now() + RESTART_TIMEOUT;
+        loop {
+            match self.next(Some(restarted_by)).await {
+                Err(Abort::Lost) => {
+                    self.back_by = Some(Instant::now() + RETURN_WAIT);
+                    return Err(Abort::Lost);
+                }
+                Err(Abort::Closed) => return Err(Abort::Closed),
+                Ok(Wake::Timeout) => {
+                    log::warn!(
+                        "net: Wi-Fi adapter: did not restart after the firmware update; the adapter keeps the old firmware"
+                    );
+                    tries(mac, |t| {
+                        t.installed = None;
+                        t.given_up = true;
+                    });
+                    update(&self.state, |w| {
+                        w.adapter_update = None;
+                        w.adapter_update_failure = Some(AdapterUpdateFailure::NoRestart);
+                    });
+                    return Ok(());
+                }
+                _ => {}
             }
         }
     }
@@ -1193,8 +1642,15 @@ mod tests {
 
     #[test]
     fn rates() {
-        let link = |max_baud| Link::new(&EspAdapter { tty: "/dev/null".into(), max_baud });
-        let hello = |max_baud| AdapterHello { version: 1, capabilities: capability::WIFI, mac: [0; 6], max_baud, boot_id: 1 };
+        let link = |max_baud| Link::new(&EspAdapter { tty: "/dev/null".into(), max_baud, firmware: None });
+        let hello = |max_baud| AdapterHello {
+            version: 1,
+            capabilities: capability::WIFI,
+            mac: [0; 6],
+            max_baud,
+            boot_id: 1,
+            build: None,
+        };
         assert_eq!(link(3_000_000).next_baud(hello(5_000_000)), Some(3_000_000));
         assert_eq!(link(2_500_000).next_baud(hello(5_000_000)), Some(2_500_000));
         assert_eq!(link(3_000_000).next_baud(hello(0)), None);
@@ -1202,5 +1658,43 @@ mod tests {
         let mut l = link(3_000_000);
         l.failed = (1, vec![3_000_000, 2_000_000]);
         assert_eq!(l.next_baud(hello(5_000_000)), Some(1_500_000));
+    }
+
+    fn build(id: u8) -> Build {
+        Build { chip: chip::ESP32_C3, version: [0; 32], id: [id; 32] }
+    }
+
+    #[test]
+    fn when_an_update_is_due() {
+        let fresh = Tries::default();
+        assert_eq!(kept(&build(1), &build(1), &fresh), Some("the build of the shipped image"));
+        assert_eq!(kept(&build(1), &build(2), &fresh), None);
+        let tried = Tries { attempts: UPDATE_ATTEMPTS - 1, ..fresh };
+        assert_eq!(kept(&build(1), &build(2), &tried), None);
+        let tried = Tries { attempts: UPDATE_ATTEMPTS, ..fresh };
+        assert!(kept(&build(1), &build(2), &tried).is_some());
+        let given_up = Tries { attempts: 1, given_up: true, ..fresh };
+        assert!(kept(&build(1), &build(2), &given_up).is_some());
+    }
+
+    #[test]
+    fn transfer_goes_back_to_what_the_adapter_has() {
+        let mut t = Transfer { image: vec![0; 3000], sha256: [0; 32], next: 0, stage: Stage::Begin, asked: None };
+        let receiving = |received| UpdateStatus { state: UpdateState::Receiving, received };
+        t.on_status(receiving(0));
+        assert_eq!(t.stage, Stage::Data);
+        t.next = 2048;
+        // A frame was lost: the adapter has the first kilobyte only.
+        t.on_status(receiving(1024));
+        assert_eq!((t.stage, t.next, t.percent()), (Stage::Data, 1024, 34));
+        t.next = 3000;
+        t.stage = Stage::End;
+        t.on_status(receiving(3000));
+        assert_eq!(t.stage, Stage::End);
+        t.on_status(UpdateStatus { state: UpdateState::Failed(proto::UpdateError::BadHash), received: 0 });
+        assert_eq!(t.stage, Stage::Done(UpdateState::Failed(proto::UpdateError::BadHash)));
+        // Nothing after the answer changes the stage.
+        t.on_status(receiving(0));
+        assert_eq!(t.stage, Stage::Done(UpdateState::Failed(proto::UpdateError::BadHash)));
     }
 }
