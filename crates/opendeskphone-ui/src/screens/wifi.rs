@@ -15,7 +15,7 @@
 
 use super::*;
 use crate::gfx::{Rgb, mix};
-use opendeskphone_state::{NetPhase, Network, Uplink, Wifi, WifiAp, WifiFailure, WifiIpv4, WifiSaved, WifiSecurity, WifiSource, WifiStatus};
+use opendeskphone_state::{NetPhase, Network, Skin, Uplink, Wifi, WifiAp, WifiFailure, WifiIpv4, WifiSaved, WifiSecurity, WifiSource, WifiStatus};
 use std::net::Ipv4Addr;
 use std::sync::{Arc, Mutex};
 
@@ -33,10 +33,14 @@ pub(crate) fn bars(dbm: i16) -> usize {
     BARS.iter().filter(|b| dbm >= **b).count().max(1)
 }
 
+/// A signal in a word: "Good".
+fn signal_word(dbm: i16) -> &'static str {
+    [tr::WIFI_WEAK, tr::WIFI_FAIR, tr::WIFI_GOOD, tr::WIFI_EXCELLENT][bars(dbm) - 1]
+}
+
 /// A signal in words: "Good (-61 dBm)".
 pub(crate) fn signal_text(dbm: i16) -> String {
-    let word = [tr::WIFI_WEAK, tr::WIFI_FAIR, tr::WIFI_GOOD, tr::WIFI_EXCELLENT][bars(dbm) - 1];
-    format!("{word} ({dbm} dBm)")
+    format!("{} ({dbm} dBm)", signal_word(dbm))
 }
 
 /// Why joining failed, in plain words.
@@ -359,6 +363,10 @@ impl WifiScreen {
         let st = self.st;
         for (k, y) in widgets::rows_shown(body, &st, lines.len(), |k| height(&lines[k])) {
             let r = IRect::new(body.x, y, width, height(&lines[k]));
+            // Gray lists show whole lines only, as the menus do.
+            if th.gray && r.bottom() > body.bottom() {
+                break;
+            }
             match lines[k] {
                 Line::Heading(text) => {
                     let small = th.font(Font::Small);
@@ -602,6 +610,10 @@ impl SavedScreen {
 fn saved_items(cx: &Cx, s: &WifiSaved) -> Vec<Item> {
     let n = &cx.st.network;
     let state = match &n.wifi.status {
+        // The small gray screen has no room for the dBm.
+        WifiStatus::Connected { ssid, signal_dbm, .. } if *ssid == s.ssid && cx.th.skin == Skin::SmallGray => {
+            format!("{} \u{2013} {}", tr::WIFI_CONNECTED, signal_word(*signal_dbm))
+        }
         WifiStatus::Connected { ssid, signal_dbm, .. } if *ssid == s.ssid => format!("{} \u{2013} {}", tr::WIFI_CONNECTED, signal_text(*signal_dbm)),
         WifiStatus::Connecting { ssid } if *ssid == s.ssid => tr::WIFI_CONNECTING.into(),
         WifiStatus::Failed { ssid, failure } if *ssid == s.ssid => failure_text(failure),

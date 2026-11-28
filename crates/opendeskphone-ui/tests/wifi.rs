@@ -159,6 +159,32 @@ fn a_passphrase_is_typed_on_the_keyboard() {
 }
 
 #[test]
+fn a_passphrase_is_typed_by_multitap_on_a_gray_keypad() {
+    let mut r = Rig::new(Model::D40);
+    r.wifi(|n| n.wifi.scan = vec![ap("Office", -60, WifiSecurity::Wpa2Personal)]);
+    r.show("wifi");
+    r.sent();
+    r.tap(Key::Select);
+    assert_eq!(r.screen(), "wifi-passphrase");
+    // Two presses of each key, 2 thru 9: the second letter of each.
+    for d in 2..=9 {
+        r.keys(&[Key::Digit(d), Key::Digit(d)]);
+    }
+    r.tap(Key::Select);
+    assert_eq!(
+        r.sent(),
+        vec![Command::WifiSave {
+            ssid: "Office".into(),
+            security: WifiSecurity::Wpa2Personal,
+            passphrase: Some("behknqux".into()),
+            hidden: false,
+            ipv4: WifiIpv4::Dhcp,
+        }]
+    );
+    assert_eq!(r.screen(), "wifi");
+}
+
+#[test]
 fn a_saved_network_connects_only_over_wifi() {
     let mut r = Rig::new(Model::D65);
     r.wifi(|n| n.wifi.saved = vec![home(WifiSource::Local)]);

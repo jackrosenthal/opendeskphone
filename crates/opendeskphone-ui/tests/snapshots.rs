@@ -1270,3 +1270,13 @@ fn wifi() {
 fn wifi_d80() {
     wifi_shots(Model::D80);
 }
+
+#[test]
+fn wifi_d40() {
+    wifi_shots(Model::D40);
+}
+
+#[test]
+fn wifi_d70() {
+    wifi_shots(Model::D70);
+}
