@@ -157,6 +157,13 @@ impl CallLogScreen {
 }
 
 impl Screen for CallLogScreen {
+    fn title_bar(&self, cx: &Cx) -> Option<String> {
+        Some(if cx.th.touch() {
+            tr::CALL_LOG.into()
+        } else {
+            format!("{}  \u{2013}  {}", tr::CALL_LOG, filter_name(self.filter))
+        })
+    }
     fn list_state(&mut self, cx: &Cx) -> Option<(&mut ListState, usize)> {
         let len = self.rows(cx).len();
         Some((&mut self.st, len))
@@ -166,12 +173,11 @@ impl Screen for CallLogScreen {
     }
     fn softkeys(&self, cx: &Cx) -> Vec<Soft> {
         // Touch: an entry is touched to dial it, its button shows its
-        // details, the button across the bottom clears the log, and the
-        // title bar has the way back.
+        // details, and the button across the bottom clears the log.
         if cx.th.touch() {
             return Vec::new();
         }
-        vec![soft(1, tr::DIAL), soft(2, tr::DETAILS), soft(3, tr::CLEAR), soft(4, tr::BACK)]
+        vec![soft(1, tr::DIAL), soft(2, tr::DETAILS), soft(3, tr::CLEAR)]
     }
     fn tap(&mut self, cx: &Cx, hit: Hit, _x: i32, _y: i32) -> Nav {
         match hit {
@@ -225,7 +231,7 @@ impl Screen for CallLogScreen {
                 cx.post(Command::ClearCallLog);
                 Nav::Pop
             })),
-            _ => Nav::Pop,
+            _ => Nav::Stay,
         }
     }
     fn key(&mut self, cx: &Cx, key: Key) -> Nav {
@@ -256,7 +262,7 @@ impl Screen for CallLogScreen {
         // no selected entry to see; the phone does what it does anywhere.)
         if off_hook && !self.rows(cx).is_empty() && !cx.th.touch() { self.dial(cx) } else { Nav::Ignored }
     }
-    fn draw(&mut self, cx: &Cx, c: &mut Canvas, area: IRect) {
+    fn draw(&mut self, cx: &Cx, c: &mut Canvas, mut body: IRect) {
         if !self.seen {
             self.seen = true;
             if cx.st.call_log.missed_unseen > 0 {
@@ -264,10 +270,8 @@ impl Screen for CallLogScreen {
             }
         }
         let th = cx.th;
-        c.fill(area, th.bg);
-        let (title, mut body) = area.split_top(th.title_h);
+        c.fill(body, th.bg);
         if th.touch() {
-            widgets::title_bar(c, th, title, tr::CALL_LOG);
             let (tabs, rest) = body.split_top(th.row_h);
             self.draw_tabs(c, th, tabs);
             body = rest;
@@ -277,8 +281,6 @@ impl Screen for CallLogScreen {
                 widgets::button_styled(c, th, buttons[0], tr::CLEAR_LOG, widgets::ButtonStyle::Secondary, Hit::Soft(LOG_CLEAR));
                 body = rest;
             }
-        } else {
-            widgets::title_bar(c, th, title, &format!("{}  \u{2013}  {}", tr::CALL_LOG, filter_name(self.filter)));
         }
         let rows = self.rows(cx);
         if rows.is_empty() {
@@ -393,6 +395,9 @@ struct EntryDetails {
 const DETAILS_CALL: u32 = 1;
 
 impl Screen for EntryDetails {
+    fn title_bar(&self, cx: &Cx) -> Option<String> {
+        self.info.title_bar(cx)
+    }
     fn name(&self) -> String {
         self.info.name()
     }
@@ -550,15 +555,18 @@ impl Launcher {
 }
 
 impl Screen for Launcher {
+    fn title_bar(&self, cx: &Cx) -> Option<String> {
+        Some(if cx.th.touch() { tr::APPS } else { tr::APPLICATIONS }.into())
+    }
     fn name(&self) -> String {
         "apps".into()
     }
     fn softkeys(&self, cx: &Cx) -> Vec<Soft> {
-        // Touch: an app is touched, and the title bar has the way back.
+        // Touch: an app is touched.
         if cx.th.touch() {
             return Vec::new();
         }
-        vec![soft(1, tr::SELECT), soft(0, ""), soft(0, ""), soft(4, tr::BACK)]
+        vec![soft(1, tr::SELECT)]
     }
     fn tap(&mut self, cx: &Cx, hit: Hit, _x: i32, _y: i32) -> Nav {
         match hit {
@@ -575,7 +583,7 @@ impl Screen for Launcher {
         Nav::Stay
     }
     fn softkey(&mut self, cx: &Cx, id: u32) -> Nav {
-        if id == 1 { self.launch(cx) } else { Nav::Pop }
+        if id == 1 { self.launch(cx) } else { Nav::Stay }
     }
     fn key(&mut self, cx: &Cx, key: Key) -> Nav {
         let len = visible_apps(cx).len();
@@ -606,11 +614,9 @@ impl Screen for Launcher {
         }
         Nav::Stay
     }
-    fn draw(&mut self, cx: &Cx, c: &mut Canvas, area: IRect) {
+    fn draw(&mut self, cx: &Cx, c: &mut Canvas, body: IRect) {
         let th = cx.th;
-        c.fill(area, th.bg);
-        let (title, body) = area.split_top(th.title_h);
-        widgets::title_bar(c, th, title, if th.touch() { tr::APPS } else { tr::APPLICATIONS });
+        c.fill(body, th.bg);
         let apps = visible_apps(cx);
         if apps.is_empty() {
             if th.touch() {
@@ -782,6 +788,9 @@ impl ForwardScreen {
 }
 
 impl Screen for ForwardScreen {
+    fn title_bar(&self, cx: &Cx) -> Option<String> {
+        if cx.th.touch() { Some(tr::CALL_FORWARD.into()) } else { self.keys.title_bar(cx) }
+    }
     fn name(&self) -> String {
         "forward".into()
     }
@@ -815,14 +824,12 @@ impl Screen for ForwardScreen {
             None => Nav::Stay,
         }
     }
-    fn draw(&mut self, cx: &Cx, c: &mut Canvas, area: IRect) {
+    fn draw(&mut self, cx: &Cx, c: &mut Canvas, body: IRect) {
         let th = cx.th;
         if !th.touch() {
-            return self.keys.draw(cx, c, area);
+            return self.keys.draw(cx, c, body);
         }
-        c.fill(area, th.bg);
-        let (title, body) = area.split_top(th.title_h);
-        widgets::title_bar(c, th, title, tr::CALL_FORWARD);
+        c.fill(body, th.bg);
         let rows = self.rows(cx);
         let numbers = self.numbers(cx);
         let f = th.font(Font::Normal);
@@ -889,6 +896,9 @@ struct PagingScreen {
 }
 
 impl Screen for PagingScreen {
+    fn title_bar(&self, cx: &Cx) -> Option<String> {
+        self.menu.title_bar(cx)
+    }
     fn name(&self) -> String {
         self.menu.name()
     }
@@ -912,8 +922,7 @@ impl Screen for PagingScreen {
         let p = &cx.st.paging;
         let idle = p.activity == opendeskphone_state::PageActivity::Idle;
         if cx.th.touch() && idle && p.broadcasts.is_empty() && p.error.is_empty() && !cx.st.calls.live().any(|c| c.paging) {
-            let (_, body) = area.split_top(cx.th.title_h);
-            empty_state(c, cx.th, body, tr::NO_PAGE_GROUPS, tr::NO_PAGE_GROUPS_HINT);
+            empty_state(c, cx.th, area, tr::NO_PAGE_GROUPS, tr::NO_PAGE_GROUPS_HINT);
         }
     }
 }
@@ -1237,6 +1246,9 @@ struct Choices {
 }
 
 impl Screen for Choices {
+    fn title_bar(&self, _cx: &Cx) -> Option<String> {
+        Some(self.title.into())
+    }
     fn name(&self) -> String {
         self.name.into()
     }
@@ -1256,11 +1268,9 @@ impl Screen for Choices {
     fn key(&mut self, _cx: &Cx, key: Key) -> Nav {
         if key == Key::Cancel { Nav::Pop } else { Nav::Ignored }
     }
-    fn draw(&mut self, cx: &Cx, c: &mut Canvas, area: IRect) {
+    fn draw(&mut self, cx: &Cx, c: &mut Canvas, body: IRect) {
         let th = cx.th;
-        c.fill(area, th.bg);
-        let (title, body) = area.split_top(th.title_h);
-        widgets::title_bar(c, th, title, self.title);
+        c.fill(body, th.bg);
         let checked = self.chosen.or_else(|| (self.current)(cx));
         let f = th.font(Font::Normal);
         let choices = &self.choices;
@@ -1348,7 +1358,7 @@ impl Themes {
         c.hit(preview, Hit::Nothing);
         c.fill(sheet, th.bg);
         let (title, rows) = sheet.split_top(th.title_h);
-        widgets::title_bar(c, th, title, tr::THEME);
+        widgets::title_bar(c, th, title, tr::THEME, false);
         self.rows = rows;
         self.st.selected = self.selected;
         if self.follow {
@@ -1504,6 +1514,9 @@ fn ringtones() -> Box<dyn Screen> {
 }
 
 impl Screen for Ringtones {
+    fn title_bar(&self, _cx: &Cx) -> Option<String> {
+        Some(tr::RINGTONE.into())
+    }
     fn list_state(&mut self, cx: &Cx) -> Option<(&mut ListState, usize)> {
         Some((&mut self.st, cx.cfg.ringtones.len()))
     }
@@ -1511,13 +1524,12 @@ impl Screen for Ringtones {
         "ringtones".into()
     }
     fn softkeys(&self, cx: &Cx) -> Vec<Soft> {
-        // Touch: a tap plays and chooses, and the title bar has the way
-        // back.
+        // Touch: a tap plays and chooses.
         if cx.th.touch() {
             return Vec::new();
         }
         let select = if cx.cfg.ringtone_locked { soft(0, "") } else { soft(1, tr::SELECT) };
-        vec![select, soft(2, tr::PLAY), soft(0, ""), soft(4, tr::BACK)]
+        vec![select, soft(2, tr::PLAY)]
     }
     fn tap(&mut self, cx: &Cx, hit: Hit, _x: i32, _y: i32) -> Nav {
         match hit {
@@ -1546,7 +1558,6 @@ impl Screen for Ringtones {
                 cx.post(Command::PlaySound { name });
                 Nav::Stay
             }
-            (4, _) => Nav::Pop,
             _ => Nav::Stay,
         }
     }
@@ -1567,11 +1578,9 @@ impl Screen for Ringtones {
             _ => Nav::Ignored,
         }
     }
-    fn draw(&mut self, cx: &Cx, c: &mut Canvas, area: IRect) {
+    fn draw(&mut self, cx: &Cx, c: &mut Canvas, body: IRect) {
         let th = cx.th;
-        c.fill(area, th.bg);
-        let (title, body) = area.split_top(th.title_h);
-        widgets::title_bar(c, th, title, tr::RINGTONE);
+        c.fill(body, th.bg);
         let f = th.font(Font::Normal);
         let tones = &cx.cfg.ringtones;
         // Touch: no highlight (there is no cursor), and the check mark on

@@ -213,13 +213,23 @@ pub fn list_as(
 ///
 /// On the touch skin the bar is the same on every screen
 /// ([`title_buttons`]): the back button at its left, the title after it,
-/// and the home button at its right.
-pub fn title_bar(c: &mut Canvas, th: &Theme, r: IRect, title: &str) {
+/// and the home button at its right.  On the other skins, the bar ends in
+/// an X ([`close_x`]) when `x` says so.  Returns the part of the bar that
+/// the buttons and the X leave, which the title begins
+/// [`Theme::title_pad`] into.
+pub fn title_bar(c: &mut Canvas, th: &Theme, r: IRect, title: &str, x: bool) -> IRect {
     c.fill(r, th.title_bg);
-    let r = if th.touch() { title_buttons(c, th, r, th.title_fg) } else { r };
+    let r = if th.touch() {
+        title_buttons(c, th, r, th.title_fg)
+    } else if x {
+        close_x(c, th, r, th.title_fg)
+    } else {
+        r
+    };
     let f = th.font(Font::Title);
     // Stock: left-aligned on every skin (x 15 on color, 3 on gray).
     c.text_in(f, IRect { x: r.x + th.title_pad, w: r.w - 2 * th.title_pad, ..r }, title, th.title_fg, HAlign::Left);
+    r
 }
 
 /// The touch skin's buttons of a title bar across `r`, in the color `fg`,
@@ -238,6 +248,16 @@ pub fn title_buttons(c: &mut Canvas, th: &Theme, r: IRect, fg: Rgb) -> IRect {
     back_button(c, th, back, fg);
     home_button(c, th, home, fg);
     IRect { x: rest.x - th.title_pad, w: rest.w + 2 * th.title_pad, ..rest }
+}
+
+/// The X at the right end of a title bar across `r`, in the color `fg`.
+/// Returns the rest of the bar.
+pub fn close_x(c: &mut Canvas, th: &Theme, r: IRect, fg: Rgb) -> IRect {
+    let (rest, x) = r.split_right(r.h);
+    if let Some(icon) = th.icon("close") {
+        c.icon_in(icon, x, fg);
+    }
+    rest
 }
 
 /// The touch skin's back button, in `r`: an arrow, and a region that is

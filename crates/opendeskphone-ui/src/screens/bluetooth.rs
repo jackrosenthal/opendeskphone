@@ -29,7 +29,6 @@ use opendeskphone_state::{Bluetooth, BluetoothDevice, BluetoothPairing};
 const SK_PAIR: u32 = 1;
 const SK_CONNECT: u32 = 2;
 const SK_DISCONNECT: u32 = 3;
-const SK_BACK: u32 = 4;
 const SK_SEARCH: u32 = 5;
 const SK_FORGET: u32 = 6;
 const SK_ACCEPT: u32 = 7;
@@ -433,15 +432,14 @@ fn message(c: &mut Canvas, th: &Theme, r: IRect, text: &str, hint: &str) {
     c.text_wrapped(f, hint_r, hint, th.secondary, HAlign::Center, th.line_h);
 }
 
-/// "Searching" at the right of the title bar, followed by three dots that
-/// light one after the other.
+/// "Searching" at the right of `title`, the free part of the title bar,
+/// followed by three dots that light one after the other.
 fn searching(c: &mut Canvas, th: &Theme, title: IRect, now_ms: u64) {
     let (dot, gap) = if th.gray { (3, 2) } else { (th.px(6), th.px(4)) };
     let dots_w = PULSE_DOTS as i32 * (dot + gap) - gap;
     let f = th.font(Font::Normal);
     let tw = f.width(tr::BT_SEARCHING);
-    // Touch: left of the home button, which is at the bar's right.
-    let right = if th.touch() && c.nav().back { title.right() - th.back_w } else { title.right() - th.title_pad };
+    let right = title.right() - th.title_pad;
     let x = right - dots_w - th.pad - tw;
     c.text_in(f, IRect::new(x, title.y, tw, title.h), tr::BT_SEARCHING, th.title_fg, HAlign::Left);
     let lit = now_ms / PULSE_MS % PULSE_DOTS;
@@ -460,6 +458,16 @@ fn sentence(s: &str) -> String {
 }
 
 impl Screen for BluetoothScreen {
+    fn title_bar(&self, cx: &Cx) -> Option<String> {
+        // Touch: a question covers the bar too (`draw`).
+        let covered = cx.th.touch() && cx.st.bluetooth.pairing.is_some();
+        (!covered).then(|| tr::BLUETOOTH.into())
+    }
+    fn draw_in_title_bar(&mut self, cx: &Cx, c: &mut Canvas, free: IRect) {
+        if cx.st.bluetooth.present && cx.st.bluetooth.discovering {
+            searching(c, cx.th, free, cx.now_ms);
+        }
+    }
     fn name(&self) -> String {
         "bluetooth".into()
     }
@@ -477,15 +485,13 @@ impl Screen for BluetoothScreen {
     fn softkeys(&self, cx: &Cx) -> Vec<Soft> {
         let bt = &cx.st.bluetooth;
         if cx.th.touch() {
-            // The rows have their buttons, the question its own, the
-            // search the one across the bottom, and the title bar the way
-            // back.
+            // The rows have their buttons, the question its own, and the
+            // search the one across the bottom.
             return Vec::new();
         }
         let blank = || soft(0, "");
-        let back = soft(SK_BACK, tr::BACK);
         if !bt.present {
-            return vec![blank(), blank(), blank(), back];
+            return Vec::new();
         }
         if let Some(q) = &bt.pairing {
             return if q.pin_needed {
@@ -497,14 +503,14 @@ impl Screen for BluetoothScreen {
         let search = if bt.discovering { blank() } else { soft(SK_SEARCH, tr::BT_SEARCH) };
         let rows = rows(bt);
         match self.current(&rows).map(|i| rows[i]) {
-            None => vec![search, blank(), blank(), back],
+            None => vec![search],
             Some(Row::Paired(d)) if d.addr == bt.connected => {
-                vec![soft(SK_DISCONNECT, tr::BT_DISCONNECT), search, soft(SK_FORGET, tr::BT_FORGET), back]
+                vec![soft(SK_DISCONNECT, tr::BT_DISCONNECT), search, soft(SK_FORGET, tr::BT_FORGET)]
             }
-            Some(Row::Paired(_)) => vec![soft(SK_CONNECT, tr::CONNECT), search, soft(SK_FORGET, tr::BT_FORGET), back],
+            Some(Row::Paired(_)) => vec![soft(SK_CONNECT, tr::CONNECT), search, soft(SK_FORGET, tr::BT_FORGET)],
             // One pairing at a time.
-            Some(Row::Available(_)) if !bt.pairing_with.is_empty() => vec![blank(), search, blank(), back],
-            Some(Row::Available(_)) => vec![soft(SK_PAIR, tr::BT_PAIR), search, blank(), back],
+            Some(Row::Available(_)) if !bt.pairing_with.is_empty() => vec![blank(), search],
+            Some(Row::Available(_)) => vec![soft(SK_PAIR, tr::BT_PAIR), search],
         }
     }
 
@@ -527,7 +533,6 @@ impl Screen for BluetoothScreen {
             (SK_ERASE, _) => {
                 self.pin.pop();
             }
-            (SK_BACK, _) => return Nav::Pop,
             _ => {}
         }
         Nav::Stay
@@ -614,8 +619,13 @@ impl Screen for BluetoothScreen {
         let th = cx.th;
         let bt = &cx.st.bluetooth;
         c.fill(area, th.bg);
-        let (title, mut body) = area.split_top(th.title_h);
-        widgets::title_bar(c, th, title, tr::BLUETOOTH);
+        let mut body = area;
+        if self.title_bar(cx).is_none() {
+            let (title, rest) = area.split_top(th.title_h);
+            let free = widgets::title_bar(c, th, title, tr::BLUETOOTH, false);
+            self.draw_in_title_bar(cx, c, free);
+            body = rest;
+        }
         if !bt.present {
             if th.touch() {
                 let hint = if bt.error.is_empty() {
@@ -628,9 +638,6 @@ impl Screen for BluetoothScreen {
                 message(c, th, body, tr::BT_NO_CONTROLLER, &sentence(&bt.error));
             }
             return;
-        }
-        if bt.discovering {
-            searching(c, th, title, cx.now_ms);
         }
         // Touch: the search, across the bottom; while one is under way the
         // button says so and does nothing.
@@ -711,6 +718,9 @@ impl DeviceScreen {
 }
 
 impl Screen for DeviceScreen {
+    fn title_bar(&self, cx: &Cx) -> Option<String> {
+        Some(self.device(&cx.st.bluetooth).map_or(tr::BLUETOOTH, label).into())
+    }
     fn name(&self) -> String {
         "bluetooth-device".into()
     }
@@ -728,16 +738,11 @@ impl Screen for DeviceScreen {
     fn key(&mut self, _cx: &Cx, key: Key) -> Nav {
         if key == Key::Cancel { Nav::Pop } else { Nav::Ignored }
     }
-    fn draw(&mut self, cx: &Cx, c: &mut Canvas, area: IRect) {
+    fn draw(&mut self, cx: &Cx, c: &mut Canvas, body: IRect) {
         let th = cx.th;
         let bt = &cx.st.bluetooth;
-        c.fill(area, th.bg);
-        let (title, body) = area.split_top(th.title_h);
-        let Some(d) = self.device(bt) else {
-            widgets::title_bar(c, th, title, tr::BLUETOOTH);
-            return;
-        };
-        widgets::title_bar(c, th, title, label(d));
+        c.fill(body, th.bg);
+        let Some(d) = self.device(bt) else { return };
         let connected = bt.connected == d.addr;
         // What it is, as the status pages say it.
         let rows: [(&str, &str, Rgb); 2] = [

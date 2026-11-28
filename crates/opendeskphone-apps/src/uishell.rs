@@ -428,11 +428,12 @@ mod tests {
         // in the interface's enum would make the phone refuse apps built
         // without it, so neither are the six twins that are not status
         // icons too (an app names the app icon, e.g., `app-calendar`), nor
-        // the Timer's icon, which the phone finds by the app's name.
+        // the Timer's icon, which the phone finds by the app's name, nor
+        // the X of the phone's title bars.
         let twins = ["boxpusher", "calendar", "desksparrow", "diagnostics", "lightup", "timer"];
         let mut phone: Vec<&str> = opendeskphone_ui::icons::names()
             .into_iter()
-            .filter(|n| !["splash", "app-timer"].contains(n) && !twins.contains(n))
+            .filter(|n| !["splash", "app-timer", "close"].contains(n) && !twins.contains(n))
             .collect();
         ours.sort();
         phone.sort();

@@ -145,6 +145,9 @@ impl Dialer {
 }
 
 impl Screen for Dialer {
+    fn title_bar(&self, cx: &Cx) -> Option<String> {
+        cx.th.touch().then(|| self.title(cx))
+    }
     fn name(&self) -> String {
         "dialer".into()
     }
@@ -300,10 +303,10 @@ impl Screen for Dialer {
     }
     fn draw(&mut self, cx: &Cx, c: &mut Canvas, area: IRect) {
         let th = cx.th;
-        let label = self.title(cx);
         if th.touch() {
-            return self.draw_touch(cx, c, area, &label);
+            return self.draw_touch(cx, c, area);
         }
+        let label = self.title(cx);
         call_header(cx, c, &label, &[]);
         idle::draw_tabs(cx, c, th.tab_x);
         // Stock: the digits appear on the first line of a call card.
@@ -429,11 +432,9 @@ impl Dialer {
     /// leaves), the accounts when there is more than one to choose from,
     /// the number with the way to the contacts beside it, for a transfer
     /// the recent numbers, the dial pad, and the buttons that call.
-    fn draw_touch(&mut self, cx: &Cx, c: &mut Canvas, area: IRect, label: &str) {
+    fn draw_touch(&mut self, cx: &Cx, c: &mut Canvas, body: IRect) {
         let th = cx.th;
         let m = dialpad::MARGIN;
-        let (title, body) = area.split_top(th.title_h);
-        widgets::title_bar(c, th, title, label);
         let inner = IRect::new(body.x + m, body.y + th.pad, body.w - 2 * m, body.h - th.pad - m);
         let transfer = matches!(self.purpose, Purpose::Transfer(_));
 
