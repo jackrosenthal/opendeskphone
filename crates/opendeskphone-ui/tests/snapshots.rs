@@ -500,6 +500,18 @@ fn all_screens(model: Model) {
     r.store.update::<Update, _>(|u| u.trial = TrialBoot::None);
     r.ui.pump();
     assert_eq!(r.ui.screen_name(), "idle");
+    if model.wifi_adapter() {
+        r.store.update::<Network, _>(|n| n.wifi.adapter_update = Some(42));
+        r.shot("34-adapter-update");
+        assert_eq!(r.ui.screen_name(), "adapter-update");
+        r.store.update::<Network, _>(|n| {
+            n.wifi.adapter_update = None;
+            n.wifi.adapter_update_failure = Some(AdapterUpdateFailure::Lost);
+        });
+        r.shot("35-adapter-update-failed");
+        r.tap(Key::Select);
+        assert_eq!(r.ui.screen_name(), "idle");
+    }
 
     // Apps.
     let (view, _events) = sample_app(model);

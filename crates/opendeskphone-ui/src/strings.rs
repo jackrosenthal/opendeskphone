@@ -278,6 +278,18 @@ pub const UPD_COMPLETE: &str = "Update complete; restarting";
 pub const UPD_FAILED: &str = "Update failed";
 /// The new image runs and its trial is not yet confirmed.
 pub const UPD_TRIAL: &str = "Firmware update in progress...";
+pub const ADAPTER_UPDATING: &str = "Updating Wi-Fi adapter firmware...";
+pub const ADAPTER_UPDATE_FAILED: &str = "Wi-Fi adapter update failed";
+pub const ADAPTER_LOST: &str = "The adapter stopped answering during the update. The adapter keeps the old firmware.";
+pub const ADAPTER_BAD_HASH: &str = "The new firmware arrived damaged. The adapter keeps the old firmware.";
+pub const ADAPTER_TOO_LARGE: &str = "The new firmware does not fit in the adapter's flash. The adapter keeps the old firmware.";
+pub const ADAPTER_WRONG_IMAGE: &str = "The new firmware is for another kind of adapter. The adapter keeps the old firmware.";
+pub const ADAPTER_FLASH: &str = "The adapter could not write the new firmware to flash. The adapter keeps the old firmware.";
+pub const ADAPTER_DROPPED: &str = "The adapter stopped the update. The adapter keeps the old firmware.";
+pub const ADAPTER_TIMED_OUT: &str = "The update took longer than three minutes. The adapter keeps the old firmware.";
+pub const ADAPTER_NO_RESTART: &str = "The adapter did not restart into the new firmware. The adapter keeps the old firmware.";
+pub const ADAPTER_ROLLED_BACK: &str = "The new firmware did not start, so the adapter went back to the old firmware.";
+pub const ADAPTER_NO_RETURN: &str = "The adapter did not answer after restarting into the new firmware.";
 pub const TRIAL_PENDING: &str = "New firmware on trial";
 pub const ROLLED_BACK: &str = "Firmware was rolled back";
 

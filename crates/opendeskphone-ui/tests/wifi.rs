@@ -338,3 +338,46 @@ fn the_touch_boot_screen_has_a_wifi_button() {
     r.touch(Hit::Soft(2));
     assert_eq!(r.screen(), "wifi");
 }
+
+#[test]
+fn the_adapter_update_covers_the_screen_until_it_ends() {
+    for model in [Model::D40, Model::D65] {
+        let mut r = Rig::new(model);
+        r.show("menu");
+        assert_eq!(r.screen(), "menu");
+        r.wifi(|n| n.wifi.adapter_update = Some(10));
+        assert_eq!(r.screen(), "adapter-update");
+        // Keys do nothing under the notice.
+        r.tap(Key::Cancel);
+        r.wifi(|n| n.wifi.adapter_update = Some(60));
+        assert_eq!(r.screen(), "adapter-update");
+        // A call goes over the notice.
+        let id = r.store.next_call_id();
+        r.store.update::<Calls, _>(|c| {
+            let caller = Party { name: "Ada".into(), number: "201".into(), uri: String::new() };
+            c.calls.push(Call::new(id, AccountId(0), Direction::Incoming, caller));
+        });
+        r.ui.pump();
+        assert_ne!(r.screen(), "adapter-update");
+        r.store.update::<Calls, _>(|c| c.calls.clear());
+        r.ui.pump();
+        assert_eq!(r.screen(), "adapter-update");
+        // The notice goes when the update ends, and leaves the screen
+        // under the notice.
+        r.wifi(|n| n.wifi.adapter_update = None);
+        assert_eq!(r.screen(), "menu");
+        assert!(r.store.get::<opendeskphone_state::Ui>().notices.is_empty());
+        // A failure leaves a notice.
+        r.wifi(|n| n.wifi.adapter_update = Some(80));
+        r.wifi(|n| {
+            n.wifi.adapter_update = None;
+            n.wifi.adapter_update_failure = Some(AdapterUpdateFailure::BadHash);
+        });
+        let notices = r.store.get::<opendeskphone_state::Ui>().notices.clone();
+        let shown: Vec<_> = notices.iter().map(|n| (n.title.as_str(), n.text.as_str())).collect();
+        assert_eq!(
+            shown,
+            [("Wi-Fi adapter update failed", "The new firmware arrived damaged. The adapter keeps the old firmware.")]
+        );
+    }
+}

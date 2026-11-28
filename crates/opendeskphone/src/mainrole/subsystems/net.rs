@@ -1412,6 +1412,22 @@ fn publish_wifi(to: &mut opendeskphone_state::Wifi, w: &opendeskphone_net::WifiS
     to.present = w.present;
     to.scanning = w.scanning;
     to.scan = scan;
+    to.adapter_update = w.adapter_update;
+    to.adapter_update_failure = w.adapter_update_failure.map(|f| {
+        use opendeskphone_net::AdapterUpdateFailure as F;
+        match f {
+            F::Lost => st::AdapterUpdateFailure::Lost,
+            F::BadHash => st::AdapterUpdateFailure::BadHash,
+            F::TooLarge => st::AdapterUpdateFailure::TooLarge,
+            F::WrongImage => st::AdapterUpdateFailure::WrongImage,
+            F::Flash => st::AdapterUpdateFailure::Flash,
+            F::Dropped => st::AdapterUpdateFailure::Dropped,
+            F::TimedOut => st::AdapterUpdateFailure::TimedOut,
+            F::NoRestart => st::AdapterUpdateFailure::NoRestart,
+            F::RolledBack => st::AdapterUpdateFailure::RolledBack,
+            F::NoReturn => st::AdapterUpdateFailure::NoReturn,
+        }
+    });
     to.status = match &w.status {
         WifiStatus::Disconnected => st::WifiStatus::Disconnected,
         WifiStatus::Connecting { ssid } => st::WifiStatus::Connecting { ssid: text(ssid) },

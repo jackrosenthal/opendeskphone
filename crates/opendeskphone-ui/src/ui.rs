@@ -405,6 +405,28 @@ enum BaseKind {
 /// the trial.
 pub const TRIAL_COVER_MAX_SECS: u64 = 300;
 
+/// How far the Wi-Fi adapter's firmware update is while the update covers
+/// the screen.  A call goes over the update.
+fn adapter_cover(st: &ds::State) -> Option<u8> {
+    st.network.wifi.adapter_update.filter(|_| st.calls.is_idle())
+}
+
+fn adapter_failure_text(f: ds::AdapterUpdateFailure) -> &'static str {
+    use ds::AdapterUpdateFailure as F;
+    match f {
+        F::Lost => tr::ADAPTER_LOST,
+        F::BadHash => tr::ADAPTER_BAD_HASH,
+        F::TooLarge => tr::ADAPTER_TOO_LARGE,
+        F::WrongImage => tr::ADAPTER_WRONG_IMAGE,
+        F::Flash => tr::ADAPTER_FLASH,
+        F::Dropped => tr::ADAPTER_DROPPED,
+        F::TimedOut => tr::ADAPTER_TIMED_OUT,
+        F::NoRestart => tr::ADAPTER_NO_RESTART,
+        F::RolledBack => tr::ADAPTER_ROLLED_BACK,
+        F::NoReturn => tr::ADAPTER_NO_RETURN,
+    }
+}
+
 /// The base screen the state calls for, the trial cover aside.
 fn base_kind(st: &ds::State) -> BaseKind {
     if !matches!(st.update.phase, UpdatePhase::Idle | UpdatePhase::Failed(_)) {
@@ -909,6 +931,7 @@ pub struct Ui {
     parts_drawn: u64,
     quit: bool,
     last_failed_update: bool,
+    last_adapter_failure: Option<ds::AdapterUpdateFailure>,
     /// When the top screen next needs a tick or repaint (set at each draw).
     screen_deadline: Option<u64>,
     /// The apps' views for the idle screen (`hasIdle`), least recently
@@ -1009,6 +1032,7 @@ impl Ui {
             parts_drawn: 0,
             quit: false,
             last_failed_update: false,
+            last_adapter_failure: None,
             screen_deadline: None,
             idle_views: Vec::new(),
             idle_view: None,
@@ -1201,7 +1225,7 @@ impl Ui {
             return;
         }
         self.activity();
-        if self.nav.kind == BaseKind::Update {
+        if self.nav.kind == BaseKind::Update || adapter_cover(&self.store.snapshot()).is_some() {
             return;
         }
         // A notice on screen takes Select, Cancel, and the softkeys.
@@ -1631,7 +1655,9 @@ impl Ui {
         let started = clock::mono_ms();
         let mut frame_ms = None;
         let motion_time = self.motion_time.or(self.fixed_time.is_none().then_some(now_ms));
+        let cover = adapter_cover(&st);
         if let (Backdrop::Builtin(wallpaper), Some(t)) = (backdrop, motion_time)
+            && cover.is_none()
             && !th.gray
             && self.backlight_on
             && top.motion()
@@ -1717,6 +1743,11 @@ impl Ui {
                 } else {
                     top.draw(&cx, c, bounds);
                 }
+            }
+
+            if let Some(percent) = cover {
+                c.clear_hits();
+                boot::adapter_update(c, th, bounds, percent);
             }
 
             // Volume popup.
@@ -1996,6 +2027,18 @@ impl Ui {
             (None, true) => self.last_failed_update = false,
             _ => {}
         }
+        let adapter_failure = self.store.read::<ds::Network, _>(|n| n.wifi.adapter_update_failure);
+        if let Some(f) = adapter_failure
+            && adapter_failure != self.last_adapter_failure
+        {
+            self.notify(
+                ds::NoticeLevel::Warning,
+                tr::ADAPTER_UPDATE_FAILED.into(),
+                adapter_failure_text(f).into(),
+                10_000,
+            );
+        }
+        self.last_adapter_failure = adapter_failure;
         let ringing = self.store.read::<ds::Calls, _>(|c| c.ringing().next().is_some());
         // An alarm that begins to ring lights the screen, as a call does.
         let alarm = self.store.read::<ds::Alarms, _>(|a| a.ringing.as_ref().map(|r| r.id));
@@ -2243,8 +2286,13 @@ impl Ui {
     pub fn side_canvas(&self) -> Option<&Canvas> {
         self.side.as_ref()
     }
-    /// Name of the top screen (`idle`, `call`, `app:voicemail`, ...).
+    /// Name of the top screen (`idle`, `call`, `app:voicemail`, ...), or
+    /// `adapter-update` while the Wi-Fi adapter's firmware update covers the
+    /// screen.
     pub fn screen_name(&self) -> String {
+        if adapter_cover(&self.store.snapshot()).is_some() {
+            return "adapter-update".into();
+        }
         self.nav.top_ref().name()
     }
 }

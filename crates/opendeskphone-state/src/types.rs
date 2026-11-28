@@ -510,6 +510,37 @@ pub struct Wifi {
     pub last_scan_mono_ms: Option<u64>,
     /// Saved networks, in the order they are tried.
     pub saved: Vec<WifiSaved>,
+    /// The Wi-Fi adapter's firmware is being updated: how much of the image
+    /// the adapter has, in percent.
+    pub adapter_update: Option<u8>,
+    /// Why the last update of the adapter's firmware failed.
+    pub adapter_update_failure: Option<AdapterUpdateFailure>,
+}
+
+/// Why an update of the Wi-Fi adapter's firmware failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AdapterUpdateFailure {
+    /// The adapter stopped answering during the transfer.
+    Lost,
+    /// The image the adapter wrote has another SHA-256 than the phone's.
+    BadHash,
+    /// The image is larger than the adapter's free app slot.
+    TooLarge,
+    /// The image is not for the adapter's chip.
+    WrongImage,
+    /// The adapter could not write to flash.
+    Flash,
+    /// The adapter ended the update without a reason.
+    Dropped,
+    /// The transfer took longer than three minutes.
+    TimedOut,
+    /// The adapter installed the image, but did not restart.
+    NoRestart,
+    /// The adapter restarted with the old firmware: the new firmware did
+    /// not start.
+    RolledBack,
+    /// The adapter did not answer after restarting.
+    NoReturn,
 }
 
 impl Network {

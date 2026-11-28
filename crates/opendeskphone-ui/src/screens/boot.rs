@@ -75,6 +75,12 @@ fn notice(c: &mut Canvas, th: &Theme, area: IRect, icon: &str, tint: Rgb, title:
     }
 }
 
+/// The Wi-Fi adapter's firmware update, `percent` done, over all of `area`.
+pub(crate) fn adapter_update(c: &mut Canvas, th: &Theme, area: IRect, percent: u8) {
+    c.fill(area, th.bg);
+    notice(c, th, area, "app-update", th.accent, tr::UPDATE_TITLE, tr::ADAPTER_UPDATING, "", Some(percent.into()));
+}
+
 /// The start-up stages the loading bar follows, in the order the main
 /// role starts them: the subsystem whose health reports the stage, its
 /// share of the bar in thousandths, and the text shown while it starts.
