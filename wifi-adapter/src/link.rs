@@ -297,8 +297,8 @@ fn uart_config(baud: u32) -> esp_hal::uart::Config {
 #[embassy_executor::task]
 pub async fn uart(
     uart: esp_hal::peripherals::UART1<'static>,
-    tx_pin: esp_hal::peripherals::GPIO4<'static>,
-    rx_pin: esp_hal::peripherals::GPIO5<'static>,
+    tx_pin: esp_hal::peripherals::GPIO21<'static>,
+    rx_pin: esp_hal::peripherals::GPIO20<'static>,
     mac: [u8; 6],
     boot_id: u32,
 ) {

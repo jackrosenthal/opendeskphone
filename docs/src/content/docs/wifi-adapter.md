@@ -16,11 +16,11 @@ The adapter takes the phone's EHS port, so a phone with the adapter cannot have 
 | ESP32-C3 | EHS pin | Function |
 | --- | --- | --- |
 | GND | 1 or 6 | Ground |
-| GPIO5 (UART RX) | 2 | Phone TX to the adapter |
+| GPIO20, marked RX | 2 | Phone TX to the adapter |
 | 3V3 | 4 | 3.3 V supply from the phone (see [Power](#power)) |
-| GPIO4 (UART TX) | 5 | Adapter to phone RX |
+| GPIO21, marked TX | 5 | Adapter to phone RX |
 
-Both sides use 3.3 V logic, so the pins connect directly.
+Both sides use 3.3 V logic, so the pins connect directly.  GPIO20 and GPIO21 are the pins most ESP32-C3 boards mark RX and TX.  The chip's boot ROM prints a few lines on GPIO21 at every reset, which the phone ignores.
 
 ### Power
 

@@ -8,14 +8,14 @@ The phone link is UART1 of the ESP32-C3.  The EHS header's pins are in the Dev G
 
 | ESP32-C3 | EHS header |
 | --- | --- |
-| GPIO4 (UART1 TX) | Pin 5, phone RX |
-| GPIO5 (UART1 RX) | Pin 2, phone TX |
+| GPIO21 (UART1 TX), marked TX | Pin 5, phone RX |
+| GPIO20 (UART1 RX), marked RX | Pin 2, phone TX |
 | GND | Pin 1 or 6, ground |
 | 3V3 | Pin 4, 3.3 V supply from the phone |
 
 The ESP32-C3 draws up to about 350 mA in short peaks while it transmits.  Power the board from USB instead of pin 4 until the phone's supply is known to carry that.
 
-The board's USB port, the chip's USB-Serial-JTAG, stays free for flashing and logs.
+The boot ROM prints its log on GPIO21 at every reset; the phone ignores it.  The board's USB port, the chip's USB-Serial-JTAG, stays free for flashing and logs.
 
 ## Building
 

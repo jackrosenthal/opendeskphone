@@ -47,7 +47,7 @@ async fn main(spawner: Spawner) -> ! {
 
     let link_spawner = LINK_EXECUTOR.init(InterruptExecutor::new(p.FROM_CPU_INTR1)).start(Priority::Priority2);
     #[cfg(feature = "link-uart")]
-    link_spawner.spawn(link::uart(p.UART1, p.GPIO4, p.GPIO5, mac, boot_id).expect("spawning the link"));
+    link_spawner.spawn(link::uart(p.UART1, p.GPIO21, p.GPIO20, mac, boot_id).expect("spawning the link"));
     #[cfg(feature = "link-usb")]
     link_spawner.spawn(link::usb(p.USB_DEVICE, mac, boot_id).expect("spawning the link"));
     spawner.spawn(bridge::run(station).expect("spawning the bridge"));
