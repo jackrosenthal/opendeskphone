@@ -1,6 +1,6 @@
 [package]
 name = "opendeskphone-net"
-description = "Open Desk Phone networking: rtnetlink, switch topology, DHCP, DNS, SNTP, LLDP-MED, and mDNS"
+description = "Open Desk Phone networking: rtnetlink, switch topology, Wi-Fi, DHCP, DNS, SNTP, LLDP-MED, and mDNS"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,11 +8,16 @@ authors.workspace = true
 publish = false
 
 [dependencies]
+aes-kw = "0.2"
+hmac = "0.12"
 libc = "0.2"
 log = "0.4"
+pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
+sha1 = "0.10"
 tokio = { version = "1.54", default-features = false, features = ["rt", "net", "time", "sync", "macros", "io-util"] }
 
 [dev-dependencies]
+clap = { version = "4", features = ["derive"] }
 test-inputs = { path = "../test-inputs" }
 tokio = { version = "1", default-features = false, features = ["rt", "net", "time", "sync", "macros", "io-util", "test-util"] }
 

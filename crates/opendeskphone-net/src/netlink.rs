@@ -9,8 +9,8 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use crate::sys::{self, Fd, MacAddr};
 
 // Message types.
-const NLMSG_ERROR: u16 = 2;
-const NLMSG_DONE: u16 = 3;
+pub(crate) const NLMSG_ERROR: u16 = 2;
+pub(crate) const NLMSG_DONE: u16 = 3;
 const RTM_NEWLINK: u16 = 16;
 const RTM_DELLINK: u16 = 17;
 const RTM_GETLINK: u16 = 18;
@@ -25,8 +25,8 @@ const RTM_GETROUTE: u16 = 26;
 // Header flags.
 const NLM_F_REQUEST: u16 = 0x1;
 const NLM_F_MULTI: u16 = 0x2;
-const NLM_F_ACK: u16 = 0x4;
-const NLM_F_DUMP: u16 = 0x300;
+pub(crate) const NLM_F_ACK: u16 = 0x4;
+pub(crate) const NLM_F_DUMP: u16 = 0x300;
 const NLM_F_REPLACE: u16 = 0x100;
 const NLM_F_EXCL: u16 = 0x200;
 const NLM_F_CREATE: u16 = 0x400;
@@ -219,12 +219,12 @@ pub struct BridgeOpts {
 }
 
 /// A netlink message under construction.
-struct Msg {
-    buf: Vec<u8>,
+pub(crate) struct Msg {
+    pub(crate) buf: Vec<u8>,
 }
 
 impl Msg {
-    fn new(ty: u16, flags: u16) -> Self {
+    pub(crate) fn new(ty: u16, flags: u16) -> Self {
         let mut buf = Vec::with_capacity(128);
         buf.extend_from_slice(&0u32.to_ne_bytes()); // length, patched in `finish`
         buf.extend_from_slice(&ty.to_ne_bytes());
@@ -271,7 +271,7 @@ impl Msg {
         self
     }
 
-    fn attr(&mut self, ty: u16, data: &[u8]) -> &mut Self {
+    pub(crate) fn attr(&mut self, ty: u16, data: &[u8]) -> &mut Self {
         let len = (4 + data.len()) as u16;
         self.buf.extend_from_slice(&len.to_ne_bytes());
         self.buf.extend_from_slice(&ty.to_ne_bytes());
@@ -280,19 +280,19 @@ impl Msg {
         self
     }
 
-    fn attr_u8(&mut self, ty: u16, v: u8) -> &mut Self {
+    pub(crate) fn attr_u8(&mut self, ty: u16, v: u8) -> &mut Self {
         self.attr(ty, &[v])
     }
 
-    fn attr_u16(&mut self, ty: u16, v: u16) -> &mut Self {
+    pub(crate) fn attr_u16(&mut self, ty: u16, v: u16) -> &mut Self {
         self.attr(ty, &v.to_ne_bytes())
     }
 
-    fn attr_u32(&mut self, ty: u16, v: u32) -> &mut Self {
+    pub(crate) fn attr_u32(&mut self, ty: u16, v: u32) -> &mut Self {
         self.attr(ty, &v.to_ne_bytes())
     }
 
-    fn attr_str(&mut self, ty: u16, s: &str) -> &mut Self {
+    pub(crate) fn attr_str(&mut self, ty: u16, s: &str) -> &mut Self {
         let mut v = s.as_bytes().to_vec();
         v.push(0);
         self.attr(ty, &v)
@@ -305,7 +305,7 @@ impl Msg {
         }
     }
 
-    fn nest_start(&mut self, ty: u16) -> usize {
+    pub(crate) fn nest_start(&mut self, ty: u16) -> usize {
         let pos = self.buf.len();
         self.buf.extend_from_slice(&0u16.to_ne_bytes());
         self.buf
@@ -313,13 +313,13 @@ impl Msg {
         pos
     }
 
-    fn nest_end(&mut self, pos: usize) {
+    pub(crate) fn nest_end(&mut self, pos: usize) {
         let len = (self.buf.len() - pos) as u16;
         self.buf[pos..pos + 2].copy_from_slice(&len.to_ne_bytes());
         self.pad();
     }
 
-    fn finish(mut self, seq: u32) -> Vec<u8> {
+    pub(crate) fn finish(mut self, seq: u32) -> Vec<u8> {
         let len = self.buf.len() as u32;
         self.buf[0..4].copy_from_slice(&len.to_ne_bytes());
         self.buf[8..12].copy_from_slice(&seq.to_ne_bytes());
@@ -327,16 +327,16 @@ impl Msg {
     }
 }
 
-fn u16_at(b: &[u8], off: usize) -> u16 {
+pub(crate) fn u16_at(b: &[u8], off: usize) -> u16 {
     u16::from_ne_bytes([b[off], b[off + 1]])
 }
 
-fn u32_at(b: &[u8], off: usize) -> u32 {
+pub(crate) fn u32_at(b: &[u8], off: usize) -> u32 {
     u32::from_ne_bytes([b[off], b[off + 1], b[off + 2], b[off + 3]])
 }
 
 /// Iterate over the attributes in `b`.
-fn attrs(mut b: &[u8]) -> impl Iterator<Item = (u16, &[u8])> {
+pub(crate) fn attrs(mut b: &[u8]) -> impl Iterator<Item = (u16, &[u8])> {
     std::iter::from_fn(move || {
         if b.len() < 4 {
             return None;
@@ -354,7 +354,7 @@ fn attrs(mut b: &[u8]) -> impl Iterator<Item = (u16, &[u8])> {
 }
 
 /// Split a receive buffer into `(type, flags, seq, payload)` messages.
-fn messages(mut b: &[u8]) -> impl Iterator<Item = (u16, u16, u32, &[u8])> {
+pub(crate) fn messages(mut b: &[u8]) -> impl Iterator<Item = (u16, u16, u32, &[u8])> {
     std::iter::from_fn(move || {
         if b.len() < 16 {
             return None;
@@ -387,7 +387,7 @@ fn parse_ip(data: &[u8]) -> Option<IpAddr> {
     }
 }
 
-fn cstr(data: &[u8]) -> String {
+pub(crate) fn cstr(data: &[u8]) -> String {
     let end = data.iter().position(|&b| b == 0).unwrap_or(data.len());
     String::from_utf8_lossy(&data[..end]).into_owned()
 }
@@ -525,8 +525,8 @@ fn parse_rdnss(p: &[u8]) -> Option<Event> {
     None
 }
 
-fn netlink_socket(groups: u32) -> io::Result<Fd> {
-    let fd = sys::socket(libc::AF_NETLINK, libc::SOCK_RAW, libc::NETLINK_ROUTE)?;
+pub(crate) fn netlink_socket(protocol: i32, groups: u32) -> io::Result<Fd> {
+    let fd = sys::socket(libc::AF_NETLINK, libc::SOCK_RAW, protocol)?;
     // SAFETY: zero is a valid bit pattern for `sockaddr_nl`.
     let mut sa: libc::sockaddr_nl = unsafe { mem::zeroed() };
     sa.nl_family = libc::AF_NETLINK as libc::sa_family_t;
@@ -549,6 +549,44 @@ fn netlink_socket(groups: u32) -> io::Result<Fd> {
     Fd::new(fd)
 }
 
+/// Send `msg` with sequence number `seq` and collect every reply payload of
+/// type `want` until the kernel acknowledges or ends the dump.
+pub(crate) async fn transact(fd: &Fd, seq: u32, msg: Msg, want: u16) -> io::Result<Vec<Vec<u8>>> {
+    let is_dump = u16_at(&msg.buf, 6) & NLM_F_DUMP == NLM_F_DUMP;
+    let bytes = msg.finish(seq);
+    fd.send(&bytes).await?;
+    let mut out = Vec::new();
+    let mut buf = vec![0u8; 32 * 1024];
+    loop {
+        let n = fd.recv(&mut buf).await?;
+        for (ty, flags, mseq, payload) in messages(&buf[..n]) {
+            if mseq != seq {
+                continue;
+            }
+            match ty {
+                NLMSG_ERROR => {
+                    if payload.len() < 4 {
+                        return Err(io::Error::other("short netlink error"));
+                    }
+                    let code = i32::from_ne_bytes([payload[0], payload[1], payload[2], payload[3]]);
+                    if code == 0 {
+                        return Ok(out);
+                    }
+                    return Err(io::Error::from_raw_os_error(-code));
+                }
+                NLMSG_DONE => return Ok(out),
+                t if t == want => {
+                    out.push(payload.to_vec());
+                    if !is_dump && flags & NLM_F_MULTI == 0 && u16_at(&bytes, 6) & NLM_F_ACK == 0 {
+                        return Ok(out);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
 /// A request/response rtnetlink connection.
 pub struct Netlink {
     fd: Fd,
@@ -559,53 +597,14 @@ impl Netlink {
     /// Open a connection.  Must be called inside a tokio runtime.
     pub fn new() -> io::Result<Self> {
         Ok(Self {
-            fd: netlink_socket(0)?,
+            fd: netlink_socket(libc::NETLINK_ROUTE, 0)?,
             seq: 1,
         })
     }
 
-    /// Send `msg` and collect every reply payload of type `want` until the
-    /// kernel acknowledges or ends the dump.
     async fn request(&mut self, msg: Msg, want: u16) -> io::Result<Vec<Vec<u8>>> {
         self.seq = self.seq.wrapping_add(1);
-        let seq = self.seq;
-        let is_dump = u16_at(&msg.buf, 6) & NLM_F_DUMP == NLM_F_DUMP;
-        let bytes = msg.finish(seq);
-        self.fd.send(&bytes).await?;
-        let mut out = Vec::new();
-        let mut buf = vec![0u8; 32 * 1024];
-        loop {
-            let n = self.fd.recv(&mut buf).await?;
-            for (ty, flags, mseq, payload) in messages(&buf[..n]) {
-                if mseq != seq {
-                    continue;
-                }
-                match ty {
-                    NLMSG_ERROR => {
-                        if payload.len() < 4 {
-                            return Err(io::Error::other("short netlink error"));
-                        }
-                        let code =
-                            i32::from_ne_bytes([payload[0], payload[1], payload[2], payload[3]]);
-                        if code == 0 {
-                            return Ok(out);
-                        }
-                        return Err(io::Error::from_raw_os_error(-code));
-                    }
-                    NLMSG_DONE => return Ok(out),
-                    t if t == want => {
-                        out.push(payload.to_vec());
-                        if !is_dump
-                            && flags & NLM_F_MULTI == 0
-                            && u16_at(&bytes, 6) & NLM_F_ACK == 0
-                        {
-                            return Ok(out);
-                        }
-                    }
-                    _ => {}
-                }
-            }
-        }
+        transact(&self.fd, self.seq, msg, want).await
     }
 
     async fn ack(&mut self, mut msg: Msg) -> io::Result<()> {
@@ -1104,6 +1103,7 @@ impl Monitor {
     pub fn new() -> io::Result<Self> {
         Ok(Self {
             fd: netlink_socket(
+                libc::NETLINK_ROUTE,
                 RTMGRP_LINK | RTMGRP_IPV4_IFADDR | RTMGRP_IPV6_IFADDR | RTMGRP_ND_USEROPT,
             )?,
             pending: Default::default(),

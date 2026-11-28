@@ -4,6 +4,7 @@
 //! phone's SIP, provisioning, and web code:
 //!
 //! * [`netlink`]: links, addresses, routes, bridges, and VLANs over rtnetlink.
+//! * [`nl80211`], [`wpa`]: a Wi-Fi station with WPA2-Personal.
 //! * [`topology`]: the PC-port bridge, PC-port VLAN, voice VLAN, and
 //!   802.1X pass-through on the mainline DSA switch driver.
 //! * [`dhcp4`], [`dhcp6`]: address configuration.
@@ -31,6 +32,7 @@ pub mod lldp;
 pub mod manager;
 pub mod mdns;
 pub mod netlink;
+pub mod nl80211;
 #[doc(hidden)]
 pub mod packet;
 pub mod qos;
@@ -38,6 +40,8 @@ pub mod sntp;
 pub mod state;
 mod sys;
 pub mod topology;
+mod wifi;
+pub mod wpa;
 
 pub use config::{
     DEFAULT_ETHERNET_GRACE, IfaceNames, Ipv4Config, Ipv6Config, LldpConfig, NetConfig, NtpConfig, PcPort,

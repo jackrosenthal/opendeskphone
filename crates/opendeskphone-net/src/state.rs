@@ -118,7 +118,8 @@ pub enum Uplink {
 pub enum ScanSecurity {
     Open,
     Wpa2Psk,
-    /// WEP, WPA with TKIP only, WPA3-only, or Enterprise.
+    /// WEP, WPA with TKIP only, WPA3-only, Enterprise, or management frame
+    /// protection required.
     Unsupported,
 }
 
@@ -136,7 +137,8 @@ pub struct ScanEntry {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WifiFailure {
     WrongPassphrase,
-    /// No saved network is in range.
+    /// No saved network is in range.  The status's `ssid` is the one asked
+    /// for with [`crate::NetManager::wifi_connect`], or empty.
     NotFound,
     /// Authentication or association refused.
     Rejected(String),
