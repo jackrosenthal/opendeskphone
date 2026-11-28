@@ -31,6 +31,10 @@
 //!   static address is tried again after the same time, in turns, since
 //!   nothing is lost by it.  A static address set on the phone itself is
 //!   applied as stock applies it, without any of this.
+//! - The fallback judges the Ethernet settings, so it judges by Ethernet
+//!   alone.  While Wi-Fi is the uplink its time stops, and an address or
+//!   the server's answer over Wi-Fi counts for nothing.  When Ethernet takes
+//!   the uplink back, the time starts over.
 
 use std::net::Ipv4Addr;
 use std::sync::Arc;
@@ -39,7 +43,7 @@ use std::time::Duration;
 use clap::{Parser, Subcommand};
 use opendeskphone_net::{
     AddressSource, EspAdapter, Ipv4Config, Ipv6Config, MacAddr, NetConfig, NetManager, NetState, PcPort, Phase,
-    PortMode, VlanDiscovery, WifiConfig,
+    PortMode, Uplink, VlanDiscovery, WifiConfig,
 };
 use opendeskphone_config::SettingSource;
 use opendeskphone_state::{CommandError, HealthStatus, Subsystem, Topic};
@@ -82,6 +86,32 @@ enum Fallback {
     /// Plain, after the second try failed as well: stays until told
     /// otherwise.
     Final,
+}
+
+/// What the fallback judges by: whether Ethernet has an address, or `None`
+/// while Wi-Fi is the uplink.
+fn judged(state: &NetState) -> Option<bool> {
+    (state.uplink == Uplink::Ethernet).then(|| state.has_address())
+}
+
+/// What a state update means to the fallback.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Seen {
+    /// Ethernet took the uplink back (`Some(true)`), or Wi-Fi took it.
+    ethernet: Option<bool>,
+    /// Ethernet gained (`Some(true)`) or lost its address.
+    address: Option<bool>,
+}
+
+fn seen(before: Option<bool>, now: Option<bool>) -> Seen {
+    Seen {
+        ethernet: (before.is_some() != now.is_some()).then_some(now.is_some()),
+        address: match (before, now) {
+            (None | Some(false), Some(true)) => Some(true),
+            (Some(true), Some(false)) => Some(false),
+            _ => None,
+        },
+    }
 }
 
 enum Cmd {
@@ -673,6 +703,7 @@ async fn run(
     let mut pc_override: Option<PcPort> = None;
     let mut deadline = (active != plain).then(|| Instant::now() + fallback);
     let mut was_up = false;
+    let mut ethernet = Some(false);
     // The provisioning server's answer, for a static address it gave (see
     // the module documentation).  `confirmed`: the DPMA session was seen
     // detached and then attached since the present address came up.  The
@@ -681,6 +712,7 @@ async fn run(
     // never taken for an answer at this one; a detachment missed here
     // leaves the address unconfirmed, which errs toward the fallback.
     let prov_sub = ctx.store.subscribe(Topic::Provisioning);
+    // Ethernet's address only: the fallback takes no answer over Wi-Fi.
     let mut address: Option<Ipv4Addr> = None;
     let mut seen_detached = false;
     let mut confirmed = false;
@@ -744,7 +776,7 @@ async fn run(
                     }
                 }
                 let up = state.has_address();
-                let now_address = state.ipv4.as_ref().map(|v| v.address);
+                let now_address = state.ipv4.as_ref().filter(|_| state.uplink == Uplink::Ethernet).map(|v| v.address);
                 if now_address != address {
                     // Another address (or none): the server has not
                     // answered at it yet.
@@ -777,53 +809,78 @@ async fn run(
                     info!("net: up on {} {addr}", state.interface);
                     ctx.health.satisfy("net");
                     ctx.store.set_health(Subsystem::Net, HealthStatus::Ok);
-                    // The server's static address has more to show than
-                    // being there: its time keeps running.
-                    let awaited = active != plain && awaits_server(&active, config.as_ref());
-                    if !awaited {
-                        deadline = None;
-                    } else if deadline.is_none() {
-                        deadline = Some(Instant::now() + fallback);
-                    }
-                    match fb {
-                        // After a static address the server did not answer
-                        // at, the second try waits for the server.
-                        Fallback::Waiting if static_failed => {}
-                        Fallback::Waiting if !ctx.safe => {
-                            // The network answers: the outage may have
-                            // been its fault, not the settings'.
-                            active = configured(&ctx, config.as_ref(), mac);
-                            last_configured = active.clone();
-                            if active == plain {
-                                fb = Fallback::None;
-                            } else {
-                                fb = Fallback::Retrying;
-                                info!(
-                                    "net: the plain arrangement has an address, so the network answers; trying the settings once more ({})",
-                                    describe(&active)
-                                );
-                                deadline = Some(Instant::now() + fallback);
-                                manager.reconfigure(with_wifi(&active, &wifi)).await;
-                            }
-                        }
-                        Fallback::Retrying if active != plain && !awaited => {
-                            info!("net: the settings have an address again ({})", describe(&active));
-                            fb = Fallback::None;
-                            static_failed = false;
-                        }
-                        _ => {}
-                    }
                 } else if !up && was_up {
                     warn!("net: address lost");
-                    if active != plain {
-                        deadline = Some(Instant::now() + fallback);
-                    }
                 }
                 was_up = up;
+                let now_judged = judged(&state);
+                let change = seen(ethernet, now_judged);
+                ethernet = now_judged;
+                match change.ethernet {
+                    Some(true) => {
+                        deadline = (active != plain || (fb == Fallback::Waiting && static_failed))
+                            .then(|| Instant::now() + fallback);
+                    }
+                    Some(false) => {
+                        if deadline.is_some() || fb != Fallback::None {
+                            info!("net: Wi-Fi is the uplink; the fallback waits for Ethernet");
+                        }
+                        deadline = None;
+                    }
+                    None => {}
+                }
+                match change.address {
+                    Some(true) => {
+                        // The server's static address has more to show than
+                        // being there: its time keeps running.
+                        let awaited = active != plain && awaits_server(&active, config.as_ref());
+                        if !awaited {
+                            deadline = None;
+                        } else if deadline.is_none() {
+                            deadline = Some(Instant::now() + fallback);
+                        }
+                        match fb {
+                            // After a static address the server did not answer
+                            // at, the second try waits for the server.
+                            Fallback::Waiting if static_failed => {}
+                            Fallback::Waiting if !ctx.safe => {
+                                // The network answers: the outage may have
+                                // been its fault, not the settings'.
+                                active = configured(&ctx, config.as_ref(), mac);
+                                last_configured = active.clone();
+                                if active == plain {
+                                    fb = Fallback::None;
+                                } else {
+                                    fb = Fallback::Retrying;
+                                    info!(
+                                        "net: the plain arrangement has an address, so the network answers; trying the settings once more ({})",
+                                        describe(&active)
+                                    );
+                                    deadline = Some(Instant::now() + fallback);
+                                    manager.reconfigure(with_wifi(&active, &wifi)).await;
+                                }
+                            }
+                            Fallback::Retrying if active != plain && !awaited => {
+                                info!("net: the settings have an address again ({})", describe(&active));
+                                fb = Fallback::None;
+                                static_failed = false;
+                            }
+                            _ => {}
+                        }
+                    }
+                    Some(false) if active != plain => deadline = Some(Instant::now() + fallback),
+                    _ => {}
+                }
             }
             _ = async { tokio::time::sleep_until(deadline.unwrap_or_else(Instant::now)).await }, if deadline.is_some() => {
                 deadline = None;
-                let has_address = manager.snapshot().has_address();
+                let snapshot = manager.snapshot();
+                // Wi-Fi took the uplink; the state update that says so has
+                // yet to come.
+                if snapshot.uplink == Uplink::Wifi {
+                    continue;
+                }
+                let has_address = snapshot.has_address();
                 if active == plain {
                     // Armed on the plain arrangement only after a static
                     // address the server did not answer at.  Nothing
@@ -951,7 +1008,13 @@ async fn run(
                             }
                             let reasons = active.restart_reasons(&now);
                             let restart = !reasons.is_empty();
-                            if restart {
+                            if restart && ethernet.is_none() && active.wifi_restart_reasons(&now).is_empty() {
+                                info!(
+                                    "net: network settings changed ({}); Ethernet is brought up with {} when it takes the uplink back",
+                                    reasons.join(", "),
+                                    describe(&now)
+                                );
+                            } else if restart {
                                 info!(
                                     "net: network settings changed ({}); bringing the network up again with {}",
                                     reasons.join(", "),
@@ -1063,12 +1126,15 @@ fn show(
 ) -> String {
     let mut t = String::new();
     t.push_str(&format!("config:    {}{}\n", describe(active), if active == plain { " (plain)" } else { "" }));
-    match answered {
+    let on_wifi = state.uplink == Uplink::Wifi;
+    match answered.filter(|_| !on_wifi) {
         Some(true) => t.push_str("static:    from the provisioning server, which answers at this address\n"),
         Some(false) => t.push_str("static:    from the provisioning server, which has not answered at this address yet\n"),
         None => {}
     }
-    if let Some(d) = deadline {
+    if on_wifi && (active != plain || fb != Fallback::None) {
+        t.push_str("fallback:  waits while Wi-Fi is the uplink\n");
+    } else if let Some(d) = deadline {
         let left = d.saturating_duration_since(Instant::now()).as_secs();
         if active == plain {
             t.push_str(&format!("fallback:  back to the settings in {left} s unless an address arrives\n"));
@@ -1658,5 +1724,37 @@ mod tests {
         assert_eq!(tap(Model::D65, false), Some(("wlan0".into(), false)));
         assert_eq!(tap(Model::D65, true), Some((ADAPTER_IFACE.into(), true)));
         assert_eq!(tap(Model::D80, true), Some(("wlan0".into(), false)));
+    }
+
+    #[test]
+    fn the_fallback_judges_ethernet_alone() {
+        let state = |uplink, address: bool| NetState {
+            uplink,
+            ipv4: address.then(|| opendeskphone_net::Ipv4State {
+                address: Ipv4Addr::new(10, 10, 15, 45),
+                prefix_len: 23,
+                gateways: Vec::new(),
+                source: AddressSource::Dhcp,
+                dhcp_server: None,
+                lease_secs: None,
+            }),
+            ..Default::default()
+        };
+        let step = |before: &NetState, now: &NetState| seen(judged(before), judged(now));
+        let (eth, eth_up) = (state(Uplink::Ethernet, false), state(Uplink::Ethernet, true));
+        let (wifi, wifi_up) = (state(Uplink::Wifi, false), state(Uplink::Wifi, true));
+        // An address over Wi-Fi, or its loss, is not Ethernet's.
+        assert_eq!(step(&wifi, &wifi_up), Seen::default());
+        assert_eq!(step(&wifi_up, &wifi), Seen::default());
+        // Wi-Fi taking the uplink stops the time; the address Ethernet had
+        // is not counted as lost.
+        assert_eq!(step(&eth, &wifi), Seen { ethernet: Some(false), address: None });
+        assert_eq!(step(&eth_up, &wifi), Seen { ethernet: Some(false), address: None });
+        // Ethernet readied beside Wi-Fi takes the uplink with its address.
+        assert_eq!(step(&wifi_up, &eth_up), Seen { ethernet: Some(true), address: Some(true) });
+        // Ethernet brought up anew after Wi-Fi, e.g., the adapter lost.
+        assert_eq!(step(&wifi_up, &eth), Seen { ethernet: Some(true), address: None });
+        assert_eq!(step(&eth, &eth_up), Seen { ethernet: None, address: Some(true) });
+        assert_eq!(step(&eth_up, &eth), Seen { ethernet: None, address: Some(false) });
     }
 }
