@@ -571,6 +571,14 @@
 			status = "disabled";
 		};
 
+		/*
+		 * Both UARTs run from one PLL1 channel.  PLL1 / 14 (142.86 MHz
+		 * at 1999.9 MHz) is the boot loader's rate, pinned here so the
+		 * channel is not left on the 25 MHz crystal: the PL011 tops
+		 * out at uartclk / 16, which is 8.9 Mbaud here (3 Mbaud for a
+		 * Wi-Fi adapter on UART A is 0.25% fast), and 115200, 9600,
+		 * and 2400 baud all divide to within 0.002%.
+		 */
 		uart0: serial@80012000 {
 			compatible = "arm,pl011", "arm,primecell";
 			reg = <0x80012000 0x1000>;
@@ -579,6 +587,8 @@
 			clocks = <&chipc BCMRING_CLK_UART>,
 				 <&chipc BCMRING_CLK_BUSIF_UART0>;
 			clock-names = "uartclk", "apb_pclk";
+			assigned-clocks = <&chipc BCMRING_CLK_UART>;
+			assigned-clock-rates = <142857143>;
 			status = "disabled";
 		};
 
@@ -590,6 +600,8 @@
 			clocks = <&chipc BCMRING_CLK_UART>,
 				 <&chipc BCMRING_CLK_BUSIF_UART1>;
 			clock-names = "uartclk", "apb_pclk";
+			assigned-clocks = <&chipc BCMRING_CLK_UART>;
+			assigned-clock-rates = <142857143>;
 			pinctrl-names = "default";
 			pinctrl-0 = <&uart1_pins>;
 			status = "disabled";

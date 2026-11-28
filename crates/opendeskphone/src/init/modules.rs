@@ -2,7 +2,7 @@
 //! `modules.dep` when the image carries one.
 //!
 //! The kernel slot is too small for every driver, so display (old family),
-//! audio, DMA, and the DSP driver live in the rootfs.  The D80's kernel has
+//! audio, DMA, the DSP driver, and TUN/TAP live in the rootfs.  The D80's kernel has
 //! room, and has its sound, Bluetooth, and Wi-Fi drivers as modules all the same;
 //! its image carries `modules.dep`.
 
@@ -79,6 +79,8 @@ const ALL_MODELS: &[&str] = &[
     "snd-soc-bcmring-apm",
     "snd-soc-bcmring-digium-card",
     "bcmring_vpm",
+    // The TAP interface of a Wi-Fi adapter on the EHS header.
+    "tun",
 ];
 
 /// Where the image keeps each family's DSP firmware.
