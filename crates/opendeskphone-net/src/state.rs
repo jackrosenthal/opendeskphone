@@ -109,7 +109,8 @@ pub struct NetState {
 pub enum Uplink {
     #[default]
     Ethernet,
-    /// The LAN port has been without link for the Ethernet grace period.
+    /// Taken when the LAN port has been without link for the Ethernet
+    /// grace period, and kept until Ethernet has an IPv4 address again.
     Wifi,
 }
 

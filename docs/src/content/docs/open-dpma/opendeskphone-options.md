@@ -100,7 +100,7 @@ The DNS servers for the static address.
 
 ### `opendeskphone_wifi_network`
 
-A Wi-Fi network for the phone to join when the LAN port has no link.
+A Wi-Fi network for the phone to join when the LAN port has no link.  When the LAN port has link again, the phone keeps using Wi-Fi until Ethernet has an address.
 
 - **Value:** fields of the form `<name>=<value>`, separated by spaces, from the table below, e.g., `ssid=Office passphrase="correct horse"`.  A line with an unknown, repeated, or invalid field is skipped.
 - **Repeatable:** each occurrence adds a network.  A network with the SSID of an earlier one is skipped.
