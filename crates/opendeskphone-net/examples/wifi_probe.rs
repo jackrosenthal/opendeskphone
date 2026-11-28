@@ -130,6 +130,7 @@ async fn main() {
     cfg.ntp.set_clock = false;
     cfg.wifi = Some(WifiConfig {
         iface: args.iface.clone(),
+        adapter: None,
         ethernet_grace: DEFAULT_ETHERNET_GRACE,
         networks: vec![WifiNetwork {
             ssid,

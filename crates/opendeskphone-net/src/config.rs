@@ -201,11 +201,24 @@ pub struct WifiNetwork {
 /// sets the port up, before the phone turns to Wi-Fi.
 pub const DEFAULT_ETHERNET_GRACE: Duration = Duration::from_secs(8);
 
+/// A Wi-Fi adapter on a serial port: an ESP32-C3 that carries Ethernet
+/// frames between the port and its Wi-Fi station.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EspAdapter {
+    /// The serial port, e.g., `/dev/ttyAMA0`.
+    pub tty: std::path::PathBuf,
+    /// The highest rate to raise the link to, in bits per second.
+    pub max_baud: u32,
+}
+
 /// Wi-Fi, on a model that has it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WifiConfig {
-    /// The kernel's Wi-Fi interface.
+    /// The Wi-Fi interface: the kernel's, or with `adapter`, the TAP
+    /// interface the manager creates for it.
     pub iface: String,
+    /// `None`: the kernel's driver, through nl80211.
+    pub adapter: Option<EspAdapter>,
     /// See [`DEFAULT_ETHERNET_GRACE`].
     pub ethernet_grace: Duration,
     /// Saved networks, in the order they are tried.
@@ -214,7 +227,7 @@ pub struct WifiConfig {
 
 impl Default for WifiConfig {
     fn default() -> Self {
-        Self { iface: "wlan0".into(), ethernet_grace: DEFAULT_ETHERNET_GRACE, networks: Vec::new() }
+        Self { iface: "wlan0".into(), adapter: None, ethernet_grace: DEFAULT_ETHERNET_GRACE, networks: Vec::new() }
     }
 }
 

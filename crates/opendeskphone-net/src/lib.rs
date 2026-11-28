@@ -44,7 +44,7 @@ mod wifi;
 pub mod wpa;
 
 pub use config::{
-    DEFAULT_ETHERNET_GRACE, IfaceNames, Ipv4Config, Ipv6Config, LldpConfig, NetConfig, NtpConfig, PcPort,
+    DEFAULT_ETHERNET_GRACE, EspAdapter, IfaceNames, Ipv4Config, Ipv6Config, LldpConfig, NetConfig, NtpConfig, PcPort,
     QosConfig, VlanDiscovery, WifiConfig, WifiNetwork, WifiSecurity,
 };
 pub use dns::Resolver;
