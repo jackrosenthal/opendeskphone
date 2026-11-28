@@ -268,16 +268,13 @@ fn the_boot_screen_opens_wifi_when_no_network_is_joined() {
         n.wifi.status = WifiStatus::Disconnected;
     });
     assert_eq!(r.screen(), "boot");
-    // Without Wi-Fi, or without its interface, the boot screen has no way
-    // to it.
-    for (model, present) in [(Model::D60, true), (Model::D65, false)] {
-        let mut r = Rig::new(model);
-        r.wifi(|n| n.wifi.present = present);
-        r.store.update::<System, _>(|s| s.phase = Phase::NetworkWait);
-        r.wifi(|n| n.lan.up = false);
-        r.tap(Key::Soft(2));
-        assert_eq!(r.screen(), "boot", "{model:?}");
-    }
+    // Without the Wi-Fi interface, the boot screen has no way to it.
+    let mut r = Rig::new(Model::D65);
+    r.wifi(|n| n.wifi.present = false);
+    r.store.update::<System, _>(|s| s.phase = Phase::NetworkWait);
+    r.wifi(|n| n.lan.up = false);
+    r.tap(Key::Soft(2));
+    assert_eq!(r.screen(), "boot");
 }
 
 #[test]

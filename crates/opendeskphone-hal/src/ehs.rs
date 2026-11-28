@@ -4,10 +4,14 @@
 //! the console are mutually exclusive.  The traits here are the byte
 //! transport plus line settings, shared by both backends; the two adapter
 //! protocols are in [`jabra`] and [`pehs`], and [`run`] is the detection
-//! loop over them.
+//! loop over them, which also hears a Wi-Fi adapter announce itself
+//! ([`wifi`]).
 
 use crate::Result;
 use std::time::Duration;
+
+/// UART A, as the kernel names it: the EHS header of the D40 thru D70.
+pub const UART_A: &str = "/dev/ttyAMA0";
 
 /// Serial line settings for an EHS adapter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -240,7 +244,8 @@ pub mod plantronics {
 mod link;
 pub mod jabra;
 pub mod pehs;
-pub use link::{run, Adapter, EhsHost, EhsMode, HeadsetAction, Identity, PhoneStatus, Timing};
+pub mod wifi;
+pub use link::{run, Adapter, EhsHost, EhsMode, Ended, HeadsetAction, Identity, PhoneStatus, Timing};
 
 #[cfg(test)]
 mod engine_tests;

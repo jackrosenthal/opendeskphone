@@ -103,7 +103,7 @@ impl PhoneEhs {
     /// The port of the D40 thru D70: UART A, which the serial console
     /// shares.
     pub fn new() -> PhoneEhs {
-        PhoneEhs { path: "/dev/ttyAMA0" }
+        PhoneEhs { path: crate::UART_A }
     }
 
     /// The port of `model`.  The D80's is UART2, which is the EHS jack's

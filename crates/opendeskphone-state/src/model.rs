@@ -285,6 +285,17 @@ impl Model {
         matches!(self, Model::D65 | Model::D80)
     }
 
+    /// Takes a serial Wi-Fi adapter (an ESP32-C3) on the EHS header.  On a
+    /// D65, an adapter goes before the built-in Wi-Fi.
+    pub const fn wifi_adapter(self) -> bool {
+        !self.is_touch()
+    }
+
+    /// Can have Wi-Fi: built in, or through an adapter.
+    pub const fn any_wifi(self) -> bool {
+        self.wifi() || self.wifi_adapter()
+    }
+
     /// EXP100/EXP150 expansion modules (new family).
     pub const fn expansion_modules(self) -> bool {
         matches!(self.family(), Family::New)

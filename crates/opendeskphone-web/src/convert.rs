@@ -207,7 +207,7 @@ pub fn network(n: &st::Network, system: &st::System) -> pb::NetworkStatus {
             st::Uplink::Wifi => pb::Uplink::Wifi,
         }
         .into(),
-        wifi: system.model.wifi().then(|| wifi(&n.wifi)).into(),
+        wifi: system.model.any_wifi().then(|| wifi(&n.wifi)).into(),
     }
 }
 

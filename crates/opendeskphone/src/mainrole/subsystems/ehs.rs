@@ -12,6 +12,11 @@
 //! the init role runs its shell there
 //! ([`crate::paths::Paths::serial_console`]).
 //!
+//! With `ehs` on `auto`, on a model that takes one, detection also listens
+//! for a Wi-Fi adapter.  One that announces itself gets the port: the
+//! network runs Wi-Fi through it until its session ends, and then detection
+//! starts again, so either kind of adapter can be plugged in next.
+//!
 //! The protocols are in `opendeskphone_hal`.  This file is the phone's side:
 //! the adapter is told when the phone rings and when call audio is on the
 //! headset, and its buttons press the headset and mute keys, reject the
@@ -21,11 +26,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
-use opendeskphone_hal::{Adapter, EhsHost, EhsMode, HeadsetAction, Identity, PhoneStatus, SerialConfig, Timing};
+use opendeskphone_hal::{Adapter, EhsHost, EhsMode, Ended, HeadsetAction, Identity, PhoneStatus, SerialConfig, Timing};
 use opendeskphone_state::{Audio, AudioPath, CallState, Calls, Command, Direction, HeadsetKind, Key, Store};
 use log::{info, warn};
 
 use super::hal::SharedHal;
+use super::net::NetHandle;
 use crate::diag::Output;
 use crate::mainrole::Context;
 
@@ -51,6 +57,8 @@ struct Shared {
     adapter: Mutex<Option<Adapter>>,
     /// The serial console has the UART right now.
     console: AtomicBool,
+    /// A Wi-Fi adapter has the UART right now.
+    wifi: AtomicBool,
 }
 
 /// Handle for configuration changes.
@@ -96,6 +104,7 @@ struct Host {
     store: Store,
     shared: Arc<Shared>,
     mode: EhsMode,
+    wifi: bool,
 }
 
 impl EhsHost for Host {
@@ -152,6 +161,32 @@ impl EhsHost for Host {
     fn stop(&mut self) -> bool {
         *self.shared.wanted.lock().unwrap() != Wanted::Ehs(self.mode)
     }
+
+    fn wifi_adapter(&self) -> bool {
+        self.wifi
+    }
+}
+
+/// UART A is a Wi-Fi adapter's until its session ends or the configuration
+/// gives the UART to something else.
+fn wifi_session(net: &NetHandle, shared: &Arc<Shared>, mode: EhsMode) {
+    shared.wifi.store(true, Ordering::Relaxed);
+    let ended = shared.clone();
+    net.wifi_adapter_heard_blocking(move || {
+        let _wanted = ended.wanted.lock().unwrap();
+        ended.wifi.store(false, Ordering::Relaxed);
+        ended.changed.notify_all();
+    });
+    let mut wanted = shared.wanted.lock().unwrap();
+    while shared.wifi.load(Ordering::Relaxed) && *wanted == Wanted::Ehs(mode) {
+        wanted = shared.changed.wait(wanted).unwrap();
+    }
+    drop(wanted);
+    if shared.wifi.swap(false, Ordering::Relaxed) {
+        net.wifi_adapter_release_blocking();
+    } else {
+        info!("ehs: the Wi-Fi adapter's session ended; looking for an adapter again");
+    }
 }
 
 fn identity(ctx: &Context) -> Identity {
@@ -189,12 +224,13 @@ fn take_uart(ctx: &Context, shared: &Shared) -> bool {
     had
 }
 
-fn worker(ctx: Context, hal: SharedHal, shared: Arc<Shared>) {
+fn worker(ctx: Context, hal: SharedHal, net: NetHandle, shared: Arc<Shared>) {
     let mut ehs = {
         let mut hal = hal.lock().unwrap();
         std::mem::replace(&mut hal.ehs, Box::new(opendeskphone_hal::Null("ehs")))
     };
     let identity = identity(&ctx);
+    let wifi = crate::mainrole::state_model(ctx.model).wifi_adapter();
     // The UART is ours: nothing else may be written to it.
     let mut ours = false;
     loop {
@@ -221,14 +257,21 @@ fn worker(ctx: Context, hal: SharedHal, shared: Arc<Shared>) {
             }
             ours = true;
         }
-        let mut host = Host { store: ctx.store.clone(), shared: shared.clone(), mode };
+        let mut host = Host { store: ctx.store.clone(), shared: shared.clone(), mode, wifi };
         match ehs.open(SerialConfig::PLANTRONICS) {
             Ok(mut port) => {
                 info!("ehs: looking for an adapter ({mode:?})");
-                if let Err(e) = opendeskphone_hal::run(port.as_mut(), mode, identity, &Timing::STOCK, &mut host) {
-                    warn!("ehs: {e}");
-                }
+                let ended = opendeskphone_hal::run(port.as_mut(), mode, identity, &Timing::STOCK, &mut host);
                 host.adapter(None);
+                drop(port);
+                match ended {
+                    Ok(Ended::WifiAdapter) => {
+                        wifi_session(&net, &shared, mode);
+                        continue;
+                    }
+                    Ok(Ended::Stopped) => {}
+                    Err(e) => warn!("ehs: {e}"),
+                }
             }
             Err(e) => warn!("ehs: cannot open the UART: {e}"),
         }
@@ -243,12 +286,12 @@ fn worker(ctx: Context, hal: SharedHal, shared: Arc<Shared>) {
 
 /// Start the subsystem.  It leaves the UART as it is until a configuration
 /// is applied.
-pub fn start(ctx: &Context, hal: Option<SharedHal>) -> Ehs {
+pub fn start(ctx: &Context, hal: Option<SharedHal>, net: NetHandle) -> Ehs {
     let shared = Arc::new(Shared::default());
     match hal {
         Some(hal) => {
             let (ctx2, shared2) = (ctx.clone(), shared.clone());
-            if let Err(e) = std::thread::Builder::new().name("ehs".into()).spawn(move || worker(ctx2, hal, shared2)) {
+            if let Err(e) = std::thread::Builder::new().name("ehs".into()).spawn(move || worker(ctx2, hal, net, shared2)) {
                 warn!("ehs: cannot start: {e}");
             }
         }
@@ -263,6 +306,9 @@ pub fn start(ctx: &Context, hal: Option<SharedHal>) -> Ehs {
             let text = match wanted {
                 Wanted::Undecided => "waiting for the configuration\n".to_string(),
                 Wanted::Console => "off: the serial console has UART A (serial_console is on)\n".to_string(),
+                Wanted::Ehs(mode) if status.wifi.load(Ordering::Relaxed) => {
+                    format!("mode: {mode:?}\nuart: the Wi-Fi adapter's\n")
+                }
                 Wanted::Ehs(mode) => format!(
                     "mode: {mode:?}\nuart: {}\nadapter: {}\n",
                     if status.console.load(Ordering::Relaxed) { "still the console's" } else { "claimed" },

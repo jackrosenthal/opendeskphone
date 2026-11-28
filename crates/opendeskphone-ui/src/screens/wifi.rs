@@ -1,4 +1,4 @@
-//! Wi-Fi (D65, D80): where Wi-Fi stands, the saved networks, the networks
+//! Wi-Fi: where Wi-Fi stands, the saved networks, the networks
 //! found by the last scan, and a way to add a hidden network.  Opening the
 //! screen starts a scan.
 //!
@@ -79,7 +79,7 @@ pub(crate) fn uplink_text(n: &Network) -> String {
 
 /// The phone has Wi-Fi, and its interface is there.
 pub(crate) fn available(st: &State) -> bool {
-    st.system.model.wifi() && st.network.wifi.present
+    st.system.model.any_wifi() && st.network.wifi.present
 }
 
 /// Whether the link the phone uses is up: on Ethernet the LAN port's; on

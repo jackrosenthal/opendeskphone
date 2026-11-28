@@ -941,7 +941,7 @@ struct Args {
     /// Start with failed and stopped subsystems and a failed provisioning
     #[arg(long)]
     failing: bool,
-    /// Start with no LAN link, on Wi-Fi (models with Wi-Fi)
+    /// Start with no LAN link, on Wi-Fi (built in, or through an adapter)
     #[arg(long)]
     wifi: bool,
     /// The web terminal's shell [default: /bin/brush, else /bin/sh]
@@ -998,8 +998,9 @@ fn main() -> std::io::Result<()> {
             n.ipv4.dhcp_server = None;
         });
     }
-    if args.wifi && model.wifi() {
+    if args.wifi && model.any_wifi() {
         store.update::<st::Network, _>(|n| {
+            n.wifi.present = true;
             n.lan = st::PortLink { up: false, speed: 0, full_duplex: false };
             n.lldp = None;
             n.vlan = st::VlanState::default();

@@ -202,7 +202,7 @@ fn command_error(e: opendeskphone_config::ConfigError) -> CommandError {
 
 async fn network_domain(ctx: Context, config: Option<SharedConfig>, hub: ConfigHub, net: NetHandle) {
     let rx = ctx.store.handle(Domain::Network);
-    let has_wifi = state_model(ctx.model).wifi();
+    let has_wifi = state_model(ctx.model).any_wifi();
     while let Some(envelope) = rx.next().await {
         let (cmd, responder) = envelope.split();
         let result = match cmd {

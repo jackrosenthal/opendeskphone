@@ -276,14 +276,6 @@ async fn wifi() {
 
     let (status, v) = call(&p, &l, "NetworkService/ForgetWifiNetwork", json!({ "ssid": "Office" })).await;
     assert_eq!((status, v["code"].as_str()), (403, Some("permission_denied")));
-
-    // A model without Wi-Fi sends no Wi-Fi status and refuses the RPCs.
-    let p = phone(Model::D60).await;
-    let l = login(p.addr).await;
-    let (_, v) = call(&p, &l, "NetworkService/GetNetwork", json!({})).await;
-    assert_eq!(v["status"].get("wifi"), None);
-    let (status, v) = call(&p, &l, "NetworkService/ScanWifi", json!({})).await;
-    assert_eq!((status, v["code"].as_str()), (501, Some("unimplemented")));
 }
 
 #[tokio::test]

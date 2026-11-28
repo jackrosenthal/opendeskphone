@@ -142,10 +142,10 @@ pub async fn start(ctx: &Context, opts: &Options) {
         hub.on_change(move |cfg| audio.apply_config(cfg));
     }
 
-    // UART A: the EHS headset adapter's by default; the serial console's
-    // when `serial_console` is on.
+    // UART A: the EHS headset adapter's or a Wi-Fi adapter's by default;
+    // the serial console's when `serial_console` is on.
     {
-        let ehs = ehs::start(ctx, hal.clone());
+        let ehs = ehs::start(ctx, hal.clone(), net.clone());
         match config.as_ref().map(|c| c.lock().unwrap().config()) {
             Some(cfg) => ehs.apply_config(&cfg),
             None => ehs.no_config(),

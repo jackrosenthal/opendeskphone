@@ -38,8 +38,8 @@ use std::time::Duration;
 
 use clap::{Parser, Subcommand};
 use opendeskphone_net::{
-    AddressSource, Ipv4Config, Ipv6Config, MacAddr, NetConfig, NetManager, NetState, PcPort, Phase, PortMode,
-    VlanDiscovery, WifiConfig,
+    AddressSource, EspAdapter, Ipv4Config, Ipv6Config, MacAddr, NetConfig, NetManager, NetState, PcPort, Phase,
+    PortMode, VlanDiscovery, WifiConfig,
 };
 use opendeskphone_config::SettingSource;
 use opendeskphone_state::{CommandError, HealthStatus, Subsystem, Topic};
@@ -54,6 +54,14 @@ use crate::model::Family;
 
 /// Seconds without an address before falling back to the plain configuration.
 pub const FALLBACK_SECS: u64 = 150;
+
+/// The TAP interface of a Wi-Fi adapter on UART A.
+const ADAPTER_IFACE: &str = "esp0";
+/// The fastest the adapter's link is raised to.  UART A's clock (PLL1 / 14,
+/// in the device tree) divides 3 Mbaud to within 0.25%.
+const ADAPTER_MAX_BAUD: u32 = 3_000_000;
+/// How long a Wi-Fi adapter has to answer once the network has UART A.
+const ADAPTER_ANSWER: Duration = Duration::from_secs(20);
 
 /// Flag file: keep the PC jack off (not bridged), whatever the settings say.
 pub fn bridge_hold_flag(ctx: &Context) -> std::path::PathBuf {
@@ -87,6 +95,11 @@ enum Cmd {
     Browse(Duration, oneshot::Sender<Vec<opendeskphone_net::mdns::Service>>),
     WifiScan,
     WifiConnect(String),
+    /// A Wi-Fi adapter announced itself on UART A; called when its session
+    /// ends.
+    AdapterHeard(Box<dyn FnOnce() + Send>),
+    /// UART A is taken back; the reply comes once the network has let go.
+    AdapterRelease(oneshot::Sender<()>),
 }
 
 /// Handle for the rest of the main role.
@@ -130,6 +143,24 @@ impl NetHandle {
     /// that change brought.
     pub fn wifi_connect(&self, ssid: String) {
         let _ = self.tx.try_send(Cmd::WifiConnect(ssid));
+    }
+
+    /// A Wi-Fi adapter announced itself on UART A: Wi-Fi runs through it
+    /// until its session ends (it stops answering, or never answers), and
+    /// then `ended` is called.  Not for async code.
+    pub fn wifi_adapter_heard_blocking(&self, ended: impl FnOnce() + Send + 'static) {
+        if let Err(mpsc::error::SendError(Cmd::AdapterHeard(ended))) = self.tx.blocking_send(Cmd::AdapterHeard(Box::new(ended))) {
+            ended();
+        }
+    }
+
+    /// Takes UART A back from a Wi-Fi adapter, and returns once the network
+    /// has let go of the port.  Not for async code.
+    pub fn wifi_adapter_release_blocking(&self) {
+        let (reply, rx) = oneshot::channel();
+        if self.tx.blocking_send(Cmd::AdapterRelease(reply)).is_ok() {
+            let _ = rx.blocking_recv();
+        }
     }
 
     /// The resolver that follows the network's DNS servers; `None` until the
@@ -263,7 +294,8 @@ async fn sim_task(ctx: Context, config: Option<SharedConfig>, mut rx: mpsc::Rece
                 });
             }
             Cmd::WifiConnect(ssid) if has_wifi && saved().iter().any(|s| s.ssid == ssid) => connect(ssid),
-            Cmd::WifiScan | Cmd::WifiConnect(_) => {}
+            Cmd::WifiScan | Cmd::WifiConnect(_) | Cmd::AdapterHeard(_) => {}
+            Cmd::AdapterRelease(reply) => drop(reply.send(())),
         }
     }
 }
@@ -440,15 +472,51 @@ fn map_config(
     cfg
 }
 
-/// Wi-Fi with the saved networks, on a model that has it.  Kept apart from
-/// [`configured`]: the fallback is about the Ethernet settings, and every
-/// arrangement, the plain one included, carries the same Wi-Fi.
-fn wifi_config(ctx: &Context, config: Option<&SharedConfig>) -> Option<WifiConfig> {
-    if !crate::mainrole::state_model(ctx.model).wifi() {
-        return None;
-    }
+/// Wi-Fi with the saved networks, on a model that has it now.  Kept apart
+/// from [`configured`]: the fallback is about the Ethernet settings, and
+/// every arrangement, the plain one included, carries the same Wi-Fi.
+fn wifi_config(ctx: &Context, config: Option<&SharedConfig>, adapter: bool) -> Option<WifiConfig> {
     let merged = config.and_then(|c| c.lock().ok().map(|s| s.config()));
-    Some(merged.map(|m| map_wifi(&m)).unwrap_or_default())
+    wifi_for(crate::mainrole::state_model(ctx.model), adapter, merged.map(|m| map_wifi(&m)).unwrap_or_default())
+}
+
+/// `wifi` through a Wi-Fi adapter on UART A once one has announced itself
+/// (`adapter`), which goes before built-in Wi-Fi; else through the built-in
+/// Wi-Fi; else none.
+fn wifi_for(model: opendeskphone_state::Model, adapter: bool, wifi: WifiConfig) -> Option<WifiConfig> {
+    if adapter && model.wifi_adapter() {
+        let adapter = EspAdapter { tty: opendeskphone_hal::UART_A.into(), max_baud: ADAPTER_MAX_BAUD };
+        Some(WifiConfig { iface: ADAPTER_IFACE.into(), adapter: Some(adapter), ..wifi })
+    } else if model.wifi() {
+        Some(wifi)
+    } else {
+        None
+    }
+}
+
+/// A Wi-Fi adapter that has the port.
+struct Attached {
+    ended: Box<dyn FnOnce() + Send>,
+    /// It has answered since it got the port.
+    answered: bool,
+    /// When it is given up on, if it has not answered.
+    deadline: Instant,
+}
+
+/// Ends a Wi-Fi adapter's session: Wi-Fi goes back to what the model has
+/// built in, if anything.
+async fn end_adapter(
+    ctx: &Context,
+    config: Option<&SharedConfig>,
+    manager: &NetManager,
+    active: &NetConfig,
+    wifi: &mut Option<WifiConfig>,
+    attached: Attached,
+) {
+    *wifi = wifi_config(ctx, config, false);
+    publish_saved(ctx, config, wifi.is_some());
+    manager.reconfigure(with_wifi(active, wifi)).await;
+    (attached.ended)();
 }
 
 fn map_wifi(merged: &opendeskphone_config::Config) -> WifiConfig {
@@ -568,8 +636,9 @@ async fn run(
     }
     set_hostname(&wanted.hostname);
     ctx.store.update::<opendeskphone_state::System, _>(|s| s.hostname = wanted.hostname.clone());
-    let mut wifi = wifi_config(&ctx, config.as_ref());
+    let mut wifi = wifi_config(&ctx, config.as_ref(), false);
     publish_saved(&ctx, config.as_ref(), wifi.is_some());
+    let mut esp: Option<Attached> = None;
 
     // Start the manager; retry for as long as it takes.
     let manager = loop {
@@ -651,6 +720,7 @@ async fn run(
                 }
             }
         }
+        let unanswered = esp.as_ref().filter(|a| !a.answered).map(|a| a.deadline);
         tokio::select! {
             _ = prov_sub.changed() => {}
             changed = state_rx.changed() => {
@@ -663,6 +733,16 @@ async fn run(
                 let state = state_rx.borrow_and_update().clone();
                 *qos_slot.lock().unwrap() = state.qos;
                 publish(&ctx, &state, &active);
+                if let Some(a) = esp.as_mut() {
+                    if state.wifi.present && !a.answered {
+                        info!("net: the Wi-Fi adapter answers");
+                        a.answered = true;
+                    } else if !state.wifi.present && a.answered {
+                        warn!("net: the Wi-Fi adapter stopped answering; UART A goes back to detection");
+                        let a = esp.take().unwrap();
+                        end_adapter(&ctx, config.as_ref(), &manager, &active, &mut wifi, a).await;
+                    }
+                }
                 let up = state.has_address();
                 let now_address = state.ipv4.as_ref().map(|v| v.address);
                 if now_address != address {
@@ -795,9 +875,34 @@ async fn run(
                 pc_override = None;
                 manager.reconfigure(with_wifi(&active, &wifi)).await;
             }
+            _ = async { tokio::time::sleep_until(unanswered.unwrap_or_else(Instant::now)).await }, if unanswered.is_some() => {
+                warn!("net: the Wi-Fi adapter did not answer in {} s; UART A goes back to detection", ADAPTER_ANSWER.as_secs());
+                if let Some(a) = esp.take() {
+                    end_adapter(&ctx, config.as_ref(), &manager, &active, &mut wifi, a).await;
+                }
+            }
             cmd = cmds.recv() => {
                 let Some(cmd) = cmd else { return };
                 match cmd {
+                    Cmd::AdapterHeard(ended) => {
+                        info!("net: a Wi-Fi adapter on {}; Wi-Fi runs through it", opendeskphone_hal::UART_A);
+                        let before = esp.replace(Attached { ended, answered: false, deadline: Instant::now() + ADAPTER_ANSWER });
+                        wifi = wifi_config(&ctx, config.as_ref(), true);
+                        publish_saved(&ctx, config.as_ref(), wifi.is_some());
+                        manager.reconfigure(with_wifi(&active, &wifi)).await;
+                        if let Some(before) = before {
+                            (before.ended)();
+                        }
+                    }
+                    Cmd::AdapterRelease(reply) => {
+                        if esp.take().is_some() {
+                            info!("net: UART A is taken back from the Wi-Fi adapter");
+                            wifi = wifi_config(&ctx, config.as_ref(), false);
+                            publish_saved(&ctx, config.as_ref(), wifi.is_some());
+                            manager.reconfigure(with_wifi(&active, &wifi)).await;
+                        }
+                        let _ = reply.send(());
+                    }
                     Cmd::Show(reply) => {
                         let awaited = active != plain && awaits_server(&active, config.as_ref());
                         let _ = reply.send(show(&manager.snapshot(), &active, wifi.as_ref(), &plain, deadline, fb, awaited.then_some(confirmed), static_failed));
@@ -823,7 +928,7 @@ async fn run(
                         let _ = reply.send("plain configuration applied\n".into());
                     }
                     Cmd::Changed => {
-                        let now_wifi = wifi_config(&ctx, config.as_ref());
+                        let now_wifi = wifi_config(&ctx, config.as_ref(), esp.is_some());
                         let wifi_changed = now_wifi != wifi;
                         wifi = now_wifi;
                         publish_saved(&ctx, config.as_ref(), wifi.is_some());
@@ -1542,5 +1647,16 @@ mod tests {
         let mac = MacAddr::parse("00:0f:d3:01:02:03");
         let old = map_config(NetConfig::new("D40", "3_0_0", mac), &store.config(), false, mac, false, None);
         assert_eq!(old.expansion_address, None);
+    }
+
+    #[test]
+    fn an_adapter_goes_before_built_in_wifi() {
+        use opendeskphone_state::Model;
+        let tap = |m, adapter| wifi_for(m, adapter, WifiConfig::default()).map(|w| (w.iface, w.adapter.is_some()));
+        assert_eq!(tap(Model::D40, false), None);
+        assert_eq!(tap(Model::D40, true), Some((ADAPTER_IFACE.into(), true)));
+        assert_eq!(tap(Model::D65, false), Some(("wlan0".into(), false)));
+        assert_eq!(tap(Model::D65, true), Some((ADAPTER_IFACE.into(), true)));
+        assert_eq!(tap(Model::D80, true), Some(("wlan0".into(), false)));
     }
 }

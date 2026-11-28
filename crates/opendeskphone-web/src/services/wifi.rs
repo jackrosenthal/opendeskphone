@@ -10,7 +10,7 @@ use std::net::Ipv4Addr;
 
 /// Refuses on a model without Wi-Fi, where no subsystem would answer.
 fn wifi_model(ctx: &Ctx) -> Result<(), ConnectError> {
-    if ctx.app.store.model().wifi() {
+    if ctx.app.store.model().any_wifi() {
         Ok(())
     } else {
         Err(ConnectError::new(Code::Unimplemented, "Wi-Fi is not supported on this model."))
