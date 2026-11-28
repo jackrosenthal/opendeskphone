@@ -1,0 +1,55 @@
+# The firmware of the ESP32-C3 Wi-Fi adapter for the D40 thru D70: its own
+# workspace, built for riscv32imc-unknown-none-elf (.cargo/config.toml).
+[workspace]
+resolver = "3"
+
+[package]
+name = "opendeskphone-wifi-adapter"
+version = "3.1.0"
+edition = "2024"
+license = "GPL-2.0-or-later"
+authors = ["Jack Rosenthal <jack@rosenth.al>"]
+publish = false
+
+[[bin]]
+name = "opendeskphone-wifi-adapter"
+test = false
+bench = false
+
+[features]
+default = ["link-uart"]
+# The phone link on UART1, and logs on USB-Serial-JTAG.
+link-uart = ["esp-println/jtag-serial"]
+# The phone link on USB-Serial-JTAG, and logs on UART0: for testing the
+# phone's side on a workstation.
+link-usb = ["esp-println/uart"]
+
+[dependencies]
+opendeskphone-espwifi = { path = "../crates/opendeskphone-espwifi" }
+embassy-executor = "0.10.0"
+embassy-futures = "0.1.2"
+embassy-net-driver = "0.2.0"
+embassy-sync = "0.8.0"
+embassy-time = "0.5.1"
+embedded-io-async = "0.7"
+esp-alloc = { version = "0.11.0", features = ["esp32c3"] }
+esp-backtrace = { version = "0.20.0", features = ["esp32c3", "panic-handler", "println"] }
+esp-bootloader-esp-idf = { version = "0.6.0", features = ["esp32c3"] }
+esp-hal = { version = "=1.2.2", features = ["esp32c3", "log-04", "unstable"] }
+esp-println = { version = "0.18.0", default-features = false, features = ["esp32c3", "log-04", "critical-section", "colors"] }
+esp-radio = { version = "1.0.0-beta.1", features = ["esp32c3", "wifi", "log-04", "unstable"] }
+esp-rtos = { version = "0.4.0", features = ["esp32c3", "embassy", "esp-radio", "log-04"] }
+heapless = "0.9"
+log = "0.4"
+static_cell = "2.1.1"
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+# For backtraces; the debug information is not flashed.
+debug = true
+
+# The Wi-Fi driver needs optimized code even in a debug build.
+[profile.dev]
+opt-level = "s"

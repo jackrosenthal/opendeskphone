@@ -47,7 +47,7 @@ members = [
     "open-dpma/tests",
     "open-dpma/tools",
 ]
-exclude = ["apps"]
+exclude = ["apps", "wifi-adapter"]
 
 [workspace.package]
 version = "3.1.0"
