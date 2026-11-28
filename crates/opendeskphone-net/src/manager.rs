@@ -111,8 +111,11 @@ impl NetManager {
         self.resolver.clone()
     }
 
-    /// Apply a new configuration.  A configuration equal to the current
-    /// one is ignored; anything else restarts bring-up.
+    /// Apply a new configuration.  Settings a running session can adopt
+    /// apply in place.  While Wi-Fi is the uplink, so do the settings only
+    /// Ethernet uses: they wait for the next Ethernet bring-up, which
+    /// includes readying Ethernet beside Wi-Fi.  Anything else restarts
+    /// bring-up.
     pub async fn reconfigure(&self, cfg: NetConfig) {
         let _ = self.cmd.send(Cmd::Reconfigure(Box::new(cfg))).await;
     }
@@ -397,18 +400,28 @@ impl Runner {
     /// replaces `cfg` and is applied by [`Runner::apply_live`].  This
     /// matters at every boot, because selecting the network profile by the
     /// leased address changes such settings just after the lease arrives.
+    /// While Wi-Fi is the uplink, neither do settings only Ethernet uses.
     fn interrupt(&mut self, c: Option<Cmd>) -> Option<Next> {
         match c {
             Some(Cmd::Reconfigure(cfg)) if *cfg == self.cfg => None,
-            Some(Cmd::Reconfigure(cfg)) if !self.cfg.needs_restart(&cfg) => {
-                log::info!("net: settings changed that apply without a restart");
+            Some(Cmd::Reconfigure(cfg)) => {
+                let reasons = self.cfg.restart_reasons(&cfg);
+                if reasons.is_empty() {
+                    log::info!("net: settings changed that apply without a restart");
+                } else if self.state.borrow().uplink == Uplink::Wifi && self.cfg.wifi_restart_reasons(&cfg).is_empty() {
+                    log::info!(
+                        "net: Ethernet settings changed ({}); they apply when Ethernet is brought up, and Wi-Fi stays the uplink",
+                        reasons.join(", ")
+                    );
+                } else {
+                    return Some(Next::Reconfigure(cfg));
+                }
                 self.live_ntp |= cfg.ntp != self.cfg.ntp;
                 self.cfg = *cfg;
                 self.sync_station();
                 self.live_pending = true;
                 None
             }
-            Some(Cmd::Reconfigure(cfg)) => Some(Next::Reconfigure(cfg)),
             Some(Cmd::WifiScan) => {
                 if let Some(w) = &self.wifi {
                     w.send(wifi::Command::Scan);
@@ -1569,6 +1582,14 @@ impl Runner {
         if s.wifi.is_some() && self.wifi.as_ref().map(|w| &w.iface) != Some(&s.ip_if) {
             return Some(Next::Reconfigure(Box::new(self.cfg.clone())));
         }
+        let stale = s.wifi.as_mut().and_then(|w| w.ethernet.take_if(|e| e.cfg.needs_restart(&self.cfg)));
+        if let Some(e) = stale {
+            log::info!("net: readying Ethernet again with the new settings");
+            self.cancel(e).await;
+            if let Some(next) = self.follow_lan(s, s.lan_link).await {
+                return Some(next);
+            }
+        }
         let qos = effective_qos(&self.cfg, s.voice_policy.as_ref());
         let old = self.state.borrow().qos;
         if qos != old {
@@ -1690,10 +1711,7 @@ impl Runner {
         let live = std::mem::replace(&mut self.state, watch::channel(state).0);
         match lease {
             Some(l) => self.apply_lease4(&mut eth, l).await,
-            None => {
-                let ipv4 = self.cfg.ipv4.clone();
-                self.start_ipv4(&mut eth, &ipv4, mac).await;
-            }
+            None => self.start_ipv4(&mut eth, &cfg.ipv4, mac).await,
         }
         if self.state.borrow().ipv4.is_some() {
             self.refresh_dns(&eth);

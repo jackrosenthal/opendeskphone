@@ -557,6 +557,18 @@ async fn wait_for(
     }
 }
 
+/// Assert that `f` holds for every state for `d`.
+async fn holds(mgr: &NetManager, what: &str, d: Duration, f: impl Fn(&opendeskphone_net::NetState) -> bool) {
+    let mut rx = mgr.state();
+    let end = tokio::time::Instant::now() + d;
+    loop {
+        assert!(f(&rx.borrow_and_update()), "lost {what}; state: {:#?}", mgr.snapshot());
+        if tokio::time::timeout_at(end, rx.changed()).await.is_err() {
+            return;
+        }
+    }
+}
+
 fn test_config() -> NetConfig {
     let mut cfg = NetConfig::new("D60", "3_0_0", MacAddr::parse(PHONE_MAC));
     cfg.ifaces.conduit = None;
@@ -1163,7 +1175,7 @@ async fn esp_adapter() {
     // --- Join, DHCP, and a ping to the gateway ----------------------------
     let mut right = cfg.clone();
     right.wifi.as_mut().unwrap().networks = vec![network(PASSPHRASE)];
-    mgr.reconfigure(right).await;
+    mgr.reconfigure(right.clone()).await;
     let leased = |s: &opendeskphone_net::NetState| s.ipv4.as_ref().is_some_and(|v| v.address == LEASED);
     let st = wait_for(&mgr, "a lease over the adapter", Duration::from_secs(30), leased).await;
     assert_eq!(st.interface, "wl0");
@@ -1198,6 +1210,33 @@ async fn esp_adapter() {
     .await;
     assert!(ping(GATEWAY).await);
     println!("netns: Wi-Fi adapter: reset (new session after {back:.1?}) ok");
+
+    // --- Ethernet settings change on Wi-Fi, and the cable comes back -------
+    // The settings wait for Ethernet: the one unplugged, and the one being
+    // readied beside Wi-Fi.
+    let joins = shared.lock().unwrap().joins.len();
+    let mut vlan = right.clone();
+    vlan.vlan = VlanDiscovery::Manual(20);
+    vlan.lldp.enabled = true;
+    mgr.reconfigure(vlan.clone()).await;
+    holds(&mgr, "the lease over the adapter", Duration::from_secs(3), leased).await;
+    let esw = idx(&mut nl, "esw").await;
+    nl.set_up(esw, true).await.unwrap();
+    // Nobody answers DHCP on the cable.
+    let end = tokio::time::Instant::now() + Duration::from_secs(10);
+    while nl.link_by_name("elan.20").await.unwrap().is_none() {
+        assert!(tokio::time::Instant::now() < end, "Ethernet was not readied on VLAN 20");
+        sleep(Duration::from_millis(100)).await;
+    }
+    let address = Ipv4Addr::new(10, 97, 0, 60);
+    let mut fixed = vlan.clone();
+    fixed.ipv4 = Ipv4Config::Static { address, prefix_len: 24, gateways: Vec::new(), dns: Vec::new(), domain: None };
+    mgr.reconfigure(fixed).await;
+    let st = wait_for(&mgr, "Ethernet to take the uplink", Duration::from_secs(15), |s| s.uplink == Uplink::Ethernet).await;
+    assert_eq!(st.interface, "elan.20");
+    assert_eq!(st.ipv4.as_ref().map(|v| v.address), Some(address));
+    assert_eq!(shared.lock().unwrap().joins.len(), joins, "Wi-Fi was left and joined again");
+    println!("netns: Wi-Fi adapter: Ethernet settings changed on Wi-Fi, applied to Ethernet ok");
 
     mgr.shutdown().await;
     adapter.abort();
