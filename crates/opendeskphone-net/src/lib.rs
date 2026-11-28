@@ -40,12 +40,15 @@ mod sys;
 pub mod topology;
 
 pub use config::{
-    IfaceNames, Ipv4Config, Ipv6Config, LldpConfig, NetConfig, NtpConfig, PcPort, QosConfig,
-    VlanDiscovery,
+    DEFAULT_ETHERNET_GRACE, IfaceNames, Ipv4Config, Ipv6Config, LldpConfig, NetConfig, NtpConfig, PcPort,
+    QosConfig, VlanDiscovery, WifiConfig, WifiNetwork, WifiSecurity,
 };
 pub use dns::Resolver;
 pub use ethtool::PortMode;
 pub use manager::NetManager;
 pub use qos::{QosMarks, TrafficClass};
-pub use state::{AddressSource, Ipv4State, NetState, Phase, PortState, VlanSource};
+pub use state::{
+    AddressSource, Ipv4State, NetState, Phase, PortState, ScanEntry, ScanSecurity, Uplink, VlanSource, WifiFailure,
+    WifiState, WifiStatus,
+};
 pub use sys::{MacAddr, if_index, parse_enet_cfg_mac, set_realtime_clock};

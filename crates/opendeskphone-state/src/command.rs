@@ -201,6 +201,23 @@ pub enum Command {
     /// Re-apply network configuration from the current settings.
     ReconfigureNetwork,
     SyncTime,
+    /// Scan for Wi-Fi networks; results land in `Wifi::scan`.
+    WifiScan,
+    /// Save a Wi-Fi network on the phone, replacing a local one with the
+    /// same SSID, and put it first in the order networks are tried.
+    /// `passphrase` `None` keeps the saved network's passphrase.  The
+    /// phone joins it at once if Wi-Fi is the uplink.
+    WifiSave {
+        ssid: String,
+        security: crate::WifiSecurity,
+        passphrase: Option<String>,
+        hidden: bool,
+        ipv4: crate::WifiIpv4,
+    },
+    /// Forget a locally saved Wi-Fi network.
+    WifiForget { ssid: String },
+    /// Join a saved network now, if Wi-Fi is the uplink.
+    WifiConnect { ssid: String },
 
     // ---- Apps
     LaunchApp { name: String },
@@ -282,7 +299,8 @@ impl Command {
             ReloadConfig | SetSettings { .. } | SetTheme { .. } | ReloadContacts => Domain::Config,
             StartProvisioning { .. } | SelectUser { .. } | Reprovision | ForgetProvisioning
             | SkipProvisioning | CancelProvisioning => Domain::Provisioning,
-            RenewDhcp | ReconfigureNetwork | SyncTime => Domain::Network,
+            RenewDhcp | ReconfigureNetwork | SyncTime | WifiScan | WifiSave { .. } | WifiForget { .. }
+            | WifiConnect { .. } => Domain::Network,
             LaunchApp { .. } | CloseApp { .. } | InstallApp { .. } | RemoveApp { .. } => {
                 Domain::Apps
             }

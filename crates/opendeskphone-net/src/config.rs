@@ -176,6 +176,48 @@ pub fn stock_power_mw(model: &str) -> u32 {
     }
 }
 
+/// How a Wi-Fi network is secured.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WifiSecurity {
+    Open,
+    /// WPA2-Personal with CCMP.  The passphrase is 8 to 63 characters, or
+    /// 64 hexadecimal digits for the PSK itself.
+    Wpa2Psk { passphrase: String },
+}
+
+/// A saved Wi-Fi network.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WifiNetwork {
+    /// 1 to 32 bytes.
+    pub ssid: Vec<u8>,
+    pub security: WifiSecurity,
+    /// Probe for the network by name: it does not broadcast its SSID.
+    pub hidden: bool,
+    /// Addressing on this network, independent of [`NetConfig::ipv4`].
+    pub ipv4: Ipv4Config,
+}
+
+/// The time the LAN port may go without link, counted from when bring-up
+/// sets the port up, before the phone turns to Wi-Fi.
+pub const DEFAULT_ETHERNET_GRACE: Duration = Duration::from_secs(8);
+
+/// Wi-Fi, on a model that has it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WifiConfig {
+    /// The kernel's Wi-Fi interface.
+    pub iface: String,
+    /// See [`DEFAULT_ETHERNET_GRACE`].
+    pub ethernet_grace: Duration,
+    /// Saved networks, in the order they are tried.
+    pub networks: Vec<WifiNetwork>,
+}
+
+impl Default for WifiConfig {
+    fn default() -> Self {
+        Self { iface: "wlan0".into(), ethernet_grace: DEFAULT_ETHERNET_GRACE, networks: Vec::new() }
+    }
+}
+
 /// Everything the network manager needs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NetConfig {
@@ -227,6 +269,8 @@ pub struct NetConfig {
     pub link_wait: Duration,
     /// Passive LLDP listening time before the VLAN decision (stock: 5 s).
     pub lldp_wait: Duration,
+    /// `None` on a model without Wi-Fi.
+    pub wifi: Option<WifiConfig>,
 }
 
 impl NetConfig {
@@ -271,6 +315,7 @@ impl NetConfig {
             },
             link_wait: Duration::from_secs(20),
             lldp_wait: Duration::from_secs(5),
+            wifi: None,
         }
     }
 
@@ -315,13 +360,15 @@ impl NetConfig {
             ("link wait", self.link_wait == new.link_wait && self.lldp_wait == new.lldp_wait),
         ];
         // Not listed, because a running session adopts them: `qos`, `ntp`,
-        // `ipv6_preferred`, `dns_fallback`, and the DHCP `requested_ip`.
+        // `ipv6_preferred`, `dns_fallback`, the DHCP `requested_ip`, and
+        // `wifi`.
         // The destructuring makes a new field a compile error here until
         // it is put on one side or the other.
         let NetConfig {
             ifaces: _, mac: _, model: _, version: _, hostname: _, lan_port_mode: _, pc_port_mode: _, pc_port: _,
             pc_vlan_id: _, pc_qos: _, eapol_passthrough: _, eapol_logoff: _, expansion_address: _, vlan: _, qos: _,
             ipv4: _, ipv6: _, ipv6_preferred: _, dns_fallback: _, ntp: _, lldp: _, link_wait: _, lldp_wait: _,
+            wifi: _,
         } = self;
         checks.into_iter().filter(|(_, same)| !same).map(|(name, _)| name).collect()
     }

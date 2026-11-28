@@ -99,6 +99,69 @@ pub struct NetState {
     pub expansion: Option<Ipv4Addr>,
     /// The most recent problem worth showing a user, if any.
     pub last_error: Option<String>,
+    /// The link `interface`, the addresses, and the resolvers belong to.
+    pub uplink: Uplink,
+    pub wifi: WifiState,
+}
+
+/// The link that carries the phone's IP traffic.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Uplink {
+    #[default]
+    Ethernet,
+    /// The LAN port has been without link for the Ethernet grace period.
+    Wifi,
+}
+
+/// How a scanned network is secured.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScanSecurity {
+    Open,
+    Wpa2Psk,
+    /// WEP, WPA with TKIP only, WPA3-only, or Enterprise.
+    Unsupported,
+}
+
+/// One network found by a scan: its strongest access point.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScanEntry {
+    pub ssid: Vec<u8>,
+    pub bssid: MacAddr,
+    pub signal_dbm: i16,
+    pub freq_mhz: u16,
+    pub security: ScanSecurity,
+}
+
+/// Why joining failed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WifiFailure {
+    WrongPassphrase,
+    /// No saved network is in range.
+    NotFound,
+    /// Authentication or association refused.
+    Rejected(String),
+    /// Associated, but no address was obtained.
+    NoAddress,
+    Other(String),
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum WifiStatus {
+    #[default]
+    Disconnected,
+    Connecting { ssid: Vec<u8> },
+    Connected { ssid: Vec<u8>, bssid: MacAddr, signal_dbm: i16, freq_mhz: u16 },
+    Failed { ssid: Vec<u8>, failure: WifiFailure },
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WifiState {
+    /// The Wi-Fi interface exists.
+    pub present: bool,
+    pub status: WifiStatus,
+    pub scanning: bool,
+    /// From the last scan, one entry per SSID, strongest first.
+    pub scan: Vec<ScanEntry>,
 }
 
 impl NetState {

@@ -30,6 +30,8 @@ const IFA_F_DEPRECATED: u32 = 0x20;
 enum Cmd {
     Reconfigure(Box<NetConfig>),
     SyncTime,
+    WifiScan,
+    WifiConnect(Vec<u8>),
     Shutdown(oneshot::Sender<()>),
 }
 
@@ -102,6 +104,16 @@ impl NetManager {
     /// Ask for a time synchronization now.
     pub async fn sync_time(&self) {
         let _ = self.cmd.send(Cmd::SyncTime).await;
+    }
+
+    /// Scan for Wi-Fi networks now.  Works whichever link is the uplink.
+    pub async fn wifi_scan(&self) {
+        let _ = self.cmd.send(Cmd::WifiScan).await;
+    }
+
+    /// Join the saved network `ssid` now, if Wi-Fi is the uplink.
+    pub async fn wifi_connect(&self, ssid: Vec<u8>) {
+        let _ = self.cmd.send(Cmd::WifiConnect(ssid)).await;
     }
 
     /// Wait until an address is configured, or `limit` passes.
@@ -295,7 +307,7 @@ impl Runner {
                 None
             }
             Some(Cmd::Reconfigure(cfg)) => Some(Next::Reconfigure(cfg)),
-            Some(Cmd::SyncTime) => None,
+            Some(Cmd::SyncTime | Cmd::WifiScan | Cmd::WifiConnect(_)) => None,
             Some(Cmd::Shutdown(ack)) => Some(Next::Shutdown(Some(ack))),
             None => Some(Next::Shutdown(None)),
         }

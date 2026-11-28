@@ -280,6 +280,11 @@ impl Model {
         matches!(self, Model::D65 | Model::D80)
     }
 
+    pub const fn wifi(self) -> bool {
+        // The D65: a BCM43341 (Wi-Fi and Bluetooth).  The D80: an AP6212.
+        matches!(self, Model::D65 | Model::D80)
+    }
+
     /// EXP100/EXP150 expansion modules (new family).
     pub const fn expansion_modules(self) -> bool {
         matches!(self.family(), Family::New)
