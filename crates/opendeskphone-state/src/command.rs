@@ -204,9 +204,10 @@ pub enum Command {
     /// Scan for Wi-Fi networks; results land in `Wifi::scan`.
     WifiScan,
     /// Save a Wi-Fi network on the phone, replacing a local one with the
-    /// same SSID, and put it first in the order networks are tried.
-    /// `passphrase` `None` keeps the saved network's passphrase.  The
-    /// phone joins it at once if Wi-Fi is the uplink.
+    /// same SSID in its place in the order networks are tried; a new
+    /// network goes first.  `passphrase` `None` keeps the saved network's
+    /// passphrase.  The phone joins a new network at once if Wi-Fi is the
+    /// uplink.
     WifiSave {
         ssid: String,
         security: crate::WifiSecurity,
