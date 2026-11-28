@@ -35,9 +35,9 @@ If the computer can't connect to the board, hold the board's **BOOT** button, pr
 
 ### 2. Connecting to the EHS port
 
-The diagram shows the EHS port as you face the port to attach the wires, with the empty position at the top right.
+![Wiring the XIAO ESP32C3 to the EHS port: GND to pin 1, 3V3 to pin 4, D7 (RX) to pin 2, and D6 (TX) to pin 5](assets/wifi/xiao-wiring.svg)
 
-![The EHS header: top row pin 1 ground, pin 2 phone TX, key; bottom row pin 4 3.3 V, pin 5 phone RX, pin 6 ground](assets/dev-guide/ehs-header.svg)
+The diagram shows the board from the top, and the EHS port as you face the port, with the empty position at the top right.
 
 | Board | XIAO ESP32C3 | Phone's EHS port |
 | --- | --- | --- |
@@ -55,7 +55,16 @@ If **Wi-Fi** doesn't show up, check two settings in the web interface: **EHS Por
 ## Connect to a network
 
 1. On the phone, go to **Settings > Network > Wi-Fi**.
+
+    ![The Wi-Fi screen, listing the networks found: Office, Office Guest, and Lab 5G](assets/wifi/networks.png)
+
 2. Choose your network, and enter the passphrase.
+
+    ![The passphrase entry for the network Office](assets/wifi/passphrase.png)
+
+The phone joins the network, and lists the network under **Saved networks**:
+
+![The Wi-Fi screen, connected to Office, with Office under Saved networks](assets/wifi/connected.png)
 
 If an Ethernet cable is plugged in, the phone saves the network, and joins the network once you unplug the cable.
 
@@ -67,6 +76,4 @@ The phone joins open networks and WPA2-Personal networks.  WPA3 and WPA2-Enterpr
 
 To give the phone a static IP address on a Wi-Fi network, go to **Settings > Network > Wi-Fi**, choose the network under **Saved networks**, then choose **IP settings**.
 
-## Adapter updates
-
-When a phone update brings new adapter firmware, the phone updates the adapter by itself.  The screen shows a progress bar for about 15 seconds.  If a call is going on, the update waits until the call ends.
+![The menu of the saved network Office: Status, Change passphrase, IP settings, and Forget network](assets/wifi/network-menu.png)
