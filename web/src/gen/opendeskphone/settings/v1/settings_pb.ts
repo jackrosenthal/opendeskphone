@@ -134,12 +134,12 @@ export type OpenDeskPhoneSettings = Message<"opendeskphone.settings.v1.OpenDeskP
   themeSync?: ThemeSync | undefined;
 
   /**
-   * The Wi-Fi networks saved on the phone (the D65 and the D80), the one
-   * added last first; saving a network again keeps its place.  The phone
-   * tries these in order, then the provisioned ones in the server's order;
-   * a network here replaces a provisioned one with the same SSID.  An entry that breaks a rule of
-   * WifiNetwork is skipped, and so is a later entry with an SSID already
-   * given.  In this file:
+   * The Wi-Fi networks saved on the phone, the one added last first;
+   * saving a network again keeps its place.  The phone tries these in
+   * order, then the provisioned ones in the server's order; a network here
+   * replaces a provisioned one with the same SSID.  An entry that breaks a
+   * rule of WifiNetwork is skipped, and so is a later entry with an SSID
+   * already given.  In this file:
    *   wifi_networks {
    *     ssid: "Office"
    *     security: SECURITY_WPA2_PERSONAL

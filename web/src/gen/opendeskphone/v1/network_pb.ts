@@ -1250,8 +1250,9 @@ export const NetworkService: GenService<{
     output: typeof SyncTimeResponseSchema;
   },
   /**
-   * Wi-Fi (models with Wi-Fi: the D65 and the D80).  The phone uses Wi-Fi
-   * only while the LAN port has no link.
+   * Wi-Fi: built in on the D65 and the D80, and on the other models
+   * through a Wi-Fi adapter on the EHS port.  The phone uses Wi-Fi only
+   * while the LAN port has no link.
    *
    * Scans for networks; the results arrive in NetworkStatus.wifi.
    *

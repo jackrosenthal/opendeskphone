@@ -42,6 +42,7 @@ export default defineConfig({
       // section's list, in the order the pages are to be read.
       sidebar: [
         { label: "Home", link: "/" },
+        "wifi-adapter",
         {
           label: "Open DPMA",
           items: [
