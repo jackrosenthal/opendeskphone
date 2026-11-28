@@ -35,7 +35,7 @@ pub use merge::NetContext;
 pub use model::Model;
 pub use nvdata::{parse_authorized_key, AuthorizedKey, EnetCfg, Nvdata, SavedTime};
 pub use palette::PaletteFile;
-pub use settings::{OpenDeskPhoneSettings, IdleFunction, IdleSoftkey, IdleSoftkeys, Resolved, SettingSource, SettingsDocument, Theme, ThemeChoice, ThemeSync};
+pub use settings::{OpenDeskPhoneSettings, IdleFunction, IdleSoftkey, IdleSoftkeys, Resolved, SettingSource, SettingsDocument, Theme, ThemeChoice, ThemeSync, WifiIpv4, WifiNetwork, WifiSecurity};
 pub use store::{ConfigError, ConfigStore, Layer};
 pub use view::Config;
 pub use xml::{Element, Node};

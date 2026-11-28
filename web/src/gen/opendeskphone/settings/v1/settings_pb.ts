@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file opendeskphone/settings/v1/settings.proto.
  */
 export const file_opendeskphone_settings_v1_settings: GenFile = /*@__PURE__*/
-  fileDesc("CihvcGVuZGVza3Bob25lL3NldHRpbmdzL3YxL3NldHRpbmdzLnByb3RvEhlvcGVuZGVza3Bob25lLnNldHRpbmdzLnYxIu8DChVPcGVuRGVza1Bob25lU2V0dGluZ3MSGAoLc3NoX2VuYWJsZWQYASABKAhIAIgBARIoChtpZ25vcmVfcHJvdmlzaW9uZWRfZmlybXdhcmUYAiABKAhIAYgBARIbCg5zZXJpYWxfY29uc29sZRgDIAEoCEgCiAEBEhwKD21ldHJpY3NfZW5hYmxlZBgEIAEoCEgDiAEBEj0KDWlkbGVfc29mdGtleXMYBSADKAsyJi5vcGVuZGVza3Bob25lLnNldHRpbmdzLnYxLklkbGVTb2Z0a2V5EkMKDWRpc2FibGVkX2FwcHMYBiABKAsyJy5vcGVuZGVza3Bob25lLnNldHRpbmdzLnYxLkRpc2FibGVkQXBwc0gEiAEBEhIKBXRoZW1lGAcgASgJSAWIAQESPQoKdGhlbWVfc3luYxgIIAEoCzIkLm9wZW5kZXNrcGhvbmUuc2V0dGluZ3MudjEuVGhlbWVTeW5jSAaIAQFCDgoMX3NzaF9lbmFibGVkQh4KHF9pZ25vcmVfcHJvdmlzaW9uZWRfZmlybXdhcmVCEQoPX3NlcmlhbF9jb25zb2xlQhIKEF9tZXRyaWNzX2VuYWJsZWRCEAoOX2Rpc2FibGVkX2FwcHNCCAoGX3RoZW1lQg0KC190aGVtZV9zeW5jIl4KCVRoZW1lU3luYxIMCgR1c2VyGAEgASgJEhIKBXRoZW1lGAIgASgJSACIAQESDwoHdmVyc2lvbhgDIAEoBBIUCgxjaGFuZ2VkX3VuaXgYBCABKARCCAoGX3RoZW1lIhMKA0FwcBIMCgRuYW1lGAEgASgJIoQDCgtJZGxlU29mdGtleRJDCghmdW5jdGlvbhgBIAEoDjIvLm9wZW5kZXNrcGhvbmUuc2V0dGluZ3MudjEuSWRsZVNvZnRrZXkuRnVuY3Rpb25IABItCgNhcHAYAiABKAsyHi5vcGVuZGVza3Bob25lLnNldHRpbmdzLnYxLkFwcEgAIvYBCghGdW5jdGlvbhIYChRGVU5DVElPTl9VTlNQRUNJRklFRBAAEhUKEUZVTkNUSU9OX0NBTExfTE9HEAESFQoRRlVOQ1RJT05fQ09OVEFDVFMQAhITCg9GVU5DVElPTl9TVEFUVVMQAxIRCg1GVU5DVElPTl9NRU5VEAQSEQoNRlVOQ1RJT05fQVBQUxAFEhAKDEZVTkNUSU9OX0RORBAGEhQKEEZVTkNUSU9OX0ZPUldBUkQQBxITCg9GVU5DVElPTl9SRURJQUwQCBISCg5GVU5DVElPTl9USEVNRRAJEhYKEkZVTkNUSU9OX1ZPSUNFTUFJTBAKQggKBmFjdGlvbiI8CgxEaXNhYmxlZEFwcHMSLAoEYXBwcxgBIAMoCzIeLm9wZW5kZXNrcGhvbmUuc2V0dGluZ3MudjEuQXBwYgZwcm90bzM");
+  fileDesc("CihvcGVuZGVza3Bob25lL3NldHRpbmdzL3YxL3NldHRpbmdzLnByb3RvEhlvcGVuZGVza3Bob25lLnNldHRpbmdzLnYxIq4EChVPcGVuRGVza1Bob25lU2V0dGluZ3MSGAoLc3NoX2VuYWJsZWQYASABKAhIAIgBARIoChtpZ25vcmVfcHJvdmlzaW9uZWRfZmlybXdhcmUYAiABKAhIAYgBARIbCg5zZXJpYWxfY29uc29sZRgDIAEoCEgCiAEBEhwKD21ldHJpY3NfZW5hYmxlZBgEIAEoCEgDiAEBEj0KDWlkbGVfc29mdGtleXMYBSADKAsyJi5vcGVuZGVza3Bob25lLnNldHRpbmdzLnYxLklkbGVTb2Z0a2V5EkMKDWRpc2FibGVkX2FwcHMYBiABKAsyJy5vcGVuZGVza3Bob25lLnNldHRpbmdzLnYxLkRpc2FibGVkQXBwc0gEiAEBEhIKBXRoZW1lGAcgASgJSAWIAQESPQoKdGhlbWVfc3luYxgIIAEoCzIkLm9wZW5kZXNrcGhvbmUuc2V0dGluZ3MudjEuVGhlbWVTeW5jSAaIAQESPQoNd2lmaV9uZXR3b3JrcxgJIAMoCzImLm9wZW5kZXNrcGhvbmUuc2V0dGluZ3MudjEuV2lmaU5ldHdvcmtCDgoMX3NzaF9lbmFibGVkQh4KHF9pZ25vcmVfcHJvdmlzaW9uZWRfZmlybXdhcmVCEQoPX3NlcmlhbF9jb25zb2xlQhIKEF9tZXRyaWNzX2VuYWJsZWRCEAoOX2Rpc2FibGVkX2FwcHNCCAoGX3RoZW1lQg0KC190aGVtZV9zeW5jIqwCCgtXaWZpTmV0d29yaxIMCgRzc2lkGAEgASgJEkEKCHNlY3VyaXR5GAIgASgOMi8ub3BlbmRlc2twaG9uZS5zZXR0aW5ncy52MS5XaWZpTmV0d29yay5TZWN1cml0eRISCgpwYXNzcGhyYXNlGAMgASgJEg4KBmhpZGRlbhgEIAEoCBIPCgdhZGRyZXNzGAUgASgJEg8KB2dhdGV3YXkYBiABKAkSMQoDZG5zGAcgAygLMiQub3BlbmRlc2twaG9uZS5zZXR0aW5ncy52MS5EbnNTZXJ2ZXIiUwoIU2VjdXJpdHkSGAoUU0VDVVJJVFlfVU5TUEVDSUZJRUQQABIRCg1TRUNVUklUWV9PUEVOEAESGgoWU0VDVVJJVFlfV1BBMl9QRVJTT05BTBACIhwKCURuc1NlcnZlchIPCgdhZGRyZXNzGAEgASgJIl4KCVRoZW1lU3luYxIMCgR1c2VyGAEgASgJEhIKBXRoZW1lGAIgASgJSACIAQESDwoHdmVyc2lvbhgDIAEoBBIUCgxjaGFuZ2VkX3VuaXgYBCABKARCCAoGX3RoZW1lIhMKA0FwcBIMCgRuYW1lGAEgASgJIoQDCgtJZGxlU29mdGtleRJDCghmdW5jdGlvbhgBIAEoDjIvLm9wZW5kZXNrcGhvbmUuc2V0dGluZ3MudjEuSWRsZVNvZnRrZXkuRnVuY3Rpb25IABItCgNhcHAYAiABKAsyHi5vcGVuZGVza3Bob25lLnNldHRpbmdzLnYxLkFwcEgAIvYBCghGdW5jdGlvbhIYChRGVU5DVElPTl9VTlNQRUNJRklFRBAAEhUKEUZVTkNUSU9OX0NBTExfTE9HEAESFQoRRlVOQ1RJT05fQ09OVEFDVFMQAhITCg9GVU5DVElPTl9TVEFUVVMQAxIRCg1GVU5DVElPTl9NRU5VEAQSEQoNRlVOQ1RJT05fQVBQUxAFEhAKDEZVTkNUSU9OX0RORBAGEhQKEEZVTkNUSU9OX0ZPUldBUkQQBxITCg9GVU5DVElPTl9SRURJQUwQCBISCg5GVU5DVElPTl9USEVNRRAJEhYKEkZVTkNUSU9OX1ZPSUNFTUFJTBAKQggKBmFjdGlvbiI8CgxEaXNhYmxlZEFwcHMSLAoEYXBwcxgBIAMoCzIeLm9wZW5kZXNrcGhvbmUuc2V0dGluZ3MudjEuQXBwYgZwcm90bzM");
 
 /**
  * Settings that only Open Desk Phone has.  Stored on the phone in protobuf
@@ -132,6 +132,40 @@ export type OpenDeskPhoneSettings = Message<"opendeskphone.settings.v1.OpenDeskP
    * @generated from field: optional opendeskphone.settings.v1.ThemeSync theme_sync = 8;
    */
   themeSync?: ThemeSync | undefined;
+
+  /**
+   * The Wi-Fi networks saved on the phone (the D65 and the D80), the one
+   * added last first; saving a network again keeps its place.  The phone
+   * tries these in order, then the provisioned ones in the server's order;
+   * a network here replaces a provisioned one with the same SSID.  An entry that breaks a rule of
+   * WifiNetwork is skipped, and so is a later entry with an SSID already
+   * given.  In this file:
+   *   wifi_networks {
+   *     ssid: "Office"
+   *     security: SECURITY_WPA2_PERSONAL
+   *     passphrase: "correct horse battery"
+   *   }
+   *   wifi_networks {
+   *     ssid: "Lab"
+   *     hidden: true
+   *     address: "10.0.0.20/24"
+   *     gateway: "10.0.0.1"
+   *     dns { address: "10.0.0.1" }
+   *   }
+   * The provisioned form is an element of its own, one <network> per
+   * network, each with a different id; the attributes follow the fields
+   * here, security is "open" or "wpa2", hidden is 0 or 1, and dns is a
+   * comma-separated list:
+   *   <opendeskphone_wifi_networks>
+   *     <network id="1" ssid="Office" security="wpa2" passphrase="correct horse battery"/>
+   *     <network id="2" ssid="Lab" security="open" hidden="1" address="10.0.0.20/24" gateway="10.0.0.1" dns="10.0.0.1"/>
+   *   </opendeskphone_wifi_networks>
+   * A provisioned network cannot be forgotten on the phone; it goes when
+   * the server stops sending it, or the phone forgets the server.
+   *
+   * @generated from field: repeated opendeskphone.settings.v1.WifiNetwork wifi_networks = 9;
+   */
+  wifiNetworks: WifiNetwork[];
 };
 
 /**
@@ -140,6 +174,114 @@ export type OpenDeskPhoneSettings = Message<"opendeskphone.settings.v1.OpenDeskP
  */
 export const OpenDeskPhoneSettingsSchema: GenMessage<OpenDeskPhoneSettings> = /*@__PURE__*/
   messageDesc(file_opendeskphone_settings_v1_settings, 0);
+
+/**
+ * A saved Wi-Fi network.
+ *
+ * @generated from message opendeskphone.settings.v1.WifiNetwork
+ */
+export type WifiNetwork = Message<"opendeskphone.settings.v1.WifiNetwork"> & {
+  /**
+   * The network name, 1 to 32 bytes.
+   *
+   * @generated from field: string ssid = 1;
+   */
+  ssid: string;
+
+  /**
+   * @generated from field: opendeskphone.settings.v1.WifiNetwork.Security security = 2;
+   */
+  security: WifiNetwork_Security;
+
+  /**
+   * WPA2-Personal only: 8 to 63 printable ASCII characters, or the key
+   * itself as 64 hexadecimal digits.
+   *
+   * @generated from field: string passphrase = 3;
+   */
+  passphrase: string;
+
+  /**
+   * The network does not broadcast its SSID.
+   *
+   * @generated from field: bool hidden = 4;
+   */
+  hidden: boolean;
+
+  /**
+   * A static address on this network, as a.b.c.d/n; empty: DHCP.  The
+   * Ethernet settings do not apply to Wi-Fi.
+   *
+   * @generated from field: string address = 5;
+   */
+  address: string;
+
+  /**
+   * With a static address only.
+   *
+   * @generated from field: string gateway = 6;
+   */
+  gateway: string;
+
+  /**
+   * @generated from field: repeated opendeskphone.settings.v1.DnsServer dns = 7;
+   */
+  dns: DnsServer[];
+};
+
+/**
+ * Describes the message opendeskphone.settings.v1.WifiNetwork.
+ * Use `create(WifiNetworkSchema)` to create a new message.
+ */
+export const WifiNetworkSchema: GenMessage<WifiNetwork> = /*@__PURE__*/
+  messageDesc(file_opendeskphone_settings_v1_settings, 1);
+
+/**
+ * @generated from enum opendeskphone.settings.v1.WifiNetwork.Security
+ */
+export enum WifiNetwork_Security {
+  /**
+   * Open.
+   *
+   * @generated from enum value: SECURITY_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: SECURITY_OPEN = 1;
+   */
+  OPEN = 1,
+
+  /**
+   * WPA2-Personal.
+   *
+   * @generated from enum value: SECURITY_WPA2_PERSONAL = 2;
+   */
+  WPA2_PERSONAL = 2,
+}
+
+/**
+ * Describes the enum opendeskphone.settings.v1.WifiNetwork.Security.
+ */
+export const WifiNetwork_SecuritySchema: GenEnum<WifiNetwork_Security> = /*@__PURE__*/
+  enumDesc(file_opendeskphone_settings_v1_settings, 1, 0);
+
+/**
+ * @generated from message opendeskphone.settings.v1.DnsServer
+ */
+export type DnsServer = Message<"opendeskphone.settings.v1.DnsServer"> & {
+  /**
+   * @generated from field: string address = 1;
+   */
+  address: string;
+};
+
+/**
+ * Describes the message opendeskphone.settings.v1.DnsServer.
+ * Use `create(DnsServerSchema)` to create a new message.
+ */
+export const DnsServerSchema: GenMessage<DnsServer> = /*@__PURE__*/
+  messageDesc(file_opendeskphone_settings_v1_settings, 2);
 
 /**
  * The theme as the phone and the PBX last agreed on it.  The PBX keeps
@@ -196,7 +338,7 @@ export type ThemeSync = Message<"opendeskphone.settings.v1.ThemeSync"> & {
  * Use `create(ThemeSyncSchema)` to create a new message.
  */
 export const ThemeSyncSchema: GenMessage<ThemeSync> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_settings_v1_settings, 1);
+  messageDesc(file_opendeskphone_settings_v1_settings, 3);
 
 /**
  * An app, by its name (e.g., "calendar").
@@ -215,7 +357,7 @@ export type App = Message<"opendeskphone.settings.v1.App"> & {
  * Use `create(AppSchema)` to create a new message.
  */
 export const AppSchema: GenMessage<App> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_settings_v1_settings, 2);
+  messageDesc(file_opendeskphone_settings_v1_settings, 4);
 
 /**
  * A softkey of the idle screen.  The web interface's messages use this
@@ -251,7 +393,7 @@ export type IdleSoftkey = Message<"opendeskphone.settings.v1.IdleSoftkey"> & {
  * Use `create(IdleSoftkeySchema)` to create a new message.
  */
 export const IdleSoftkeySchema: GenMessage<IdleSoftkey> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_settings_v1_settings, 3);
+  messageDesc(file_opendeskphone_settings_v1_settings, 5);
 
 /**
  * The built-in functions a softkey can have.
@@ -334,7 +476,7 @@ export enum IdleSoftkey_Function {
  * Describes the enum opendeskphone.settings.v1.IdleSoftkey.Function.
  */
 export const IdleSoftkey_FunctionSchema: GenEnum<IdleSoftkey_Function> = /*@__PURE__*/
-  enumDesc(file_opendeskphone_settings_v1_settings, 3, 0);
+  enumDesc(file_opendeskphone_settings_v1_settings, 5, 0);
 
 /**
  * The built-in apps that are switched off.
@@ -353,5 +495,5 @@ export type DisabledApps = Message<"opendeskphone.settings.v1.DisabledApps"> & {
  * Use `create(DisabledAppsSchema)` to create a new message.
  */
 export const DisabledAppsSchema: GenMessage<DisabledApps> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_settings_v1_settings, 4);
+  messageDesc(file_opendeskphone_settings_v1_settings, 6);
 

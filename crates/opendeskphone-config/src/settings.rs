@@ -15,6 +15,7 @@
 //! are not kept, apart from those that follow such a field.
 
 use std::io;
+use std::net::Ipv4Addr;
 
 use buffa::Enumeration as _;
 use buffa::text::{TextDecoder, TextFormat, encode_to_string_pretty};
@@ -36,8 +37,17 @@ pub const SETTINGS_FILE_BAD: &str = "opendeskphone/settings.txtpb.bad";
 /// Field names of [`OpenDeskPhoneSettings`]; anything else in the file is
 /// carried through as text.  A test checks this list against the generated
 /// code.
-const KNOWN_FIELDS: &[&str] =
-    &["ssh_enabled", "ignore_provisioned_firmware", "serial_console", "metrics_enabled", "idle_softkeys", "disabled_apps", "theme", "theme_sync"];
+const KNOWN_FIELDS: &[&str] = &[
+    "ssh_enabled",
+    "ignore_provisioned_firmware",
+    "serial_console",
+    "metrics_enabled",
+    "idle_softkeys",
+    "disabled_apps",
+    "theme",
+    "theme_sync",
+    "wifi_networks",
+];
 
 const HEADER: &str = "# Open Desk Phone settings (opendeskphone.settings.v1.OpenDeskPhoneSettings, protobuf text format).\n\
                       # A field that is absent takes its default.\n";
@@ -273,6 +283,42 @@ impl OpenDeskPhoneSettings {
             .map(|names| DisabledApps { apps: names.iter().map(|name| App { name: name.clone() }).collect() })
             .into();
     }
+
+    /// The Wi-Fi networks saved on the phone, in the file's order; entries
+    /// that break a rule, and later entries with an SSID already given, are
+    /// skipped.
+    pub fn local_wifi_networks(&self) -> Vec<WifiNetwork> {
+        let mut networks: Vec<WifiNetwork> = Vec::new();
+        for n in self.wifi_networks.iter().filter_map(WifiNetwork::from_setting) {
+            if !networks.iter().any(|m| m.ssid == n.ssid) {
+                networks.push(n);
+            }
+        }
+        networks
+    }
+
+    /// Save a Wi-Fi network: in the place of a saved one with the same
+    /// SSID, else first.  True when the network is new.
+    pub fn save_wifi_network(&mut self, network: &WifiNetwork) -> bool {
+        let entry = network.to_setting();
+        match self.wifi_networks.iter_mut().find(|n| n.ssid == network.ssid) {
+            Some(n) => {
+                *n = entry;
+                false
+            }
+            None => {
+                self.wifi_networks.insert(0, entry);
+                true
+            }
+        }
+    }
+
+    /// Forget the saved Wi-Fi network `ssid`; false when there was none.
+    pub fn forget_wifi_network(&mut self, ssid: &str) -> bool {
+        let before = self.wifi_networks.len();
+        self.wifi_networks.retain(|n| n.ssid != ssid);
+        self.wifi_networks.len() != before
+    }
 }
 
 /// The D80's defaults are the home buttons that the touch skin shows
@@ -344,6 +390,152 @@ pub fn valid_public_key_line(line: &str) -> bool {
         && (kind.starts_with("ssh-") || kind.starts_with("ecdsa-sha2-") || kind.starts_with("sk-"))
         && blob.len() >= 16
         && blob.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/' | b'='))
+}
+
+/// Element a provisioning server uses for Wi-Fi networks; see
+/// `wifi_networks` in `settings.proto`.
+pub const PROVISIONED_WIFI_NETWORKS: &str = "opendeskphone_wifi_networks";
+
+/// How a saved Wi-Fi network is secured.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WifiSecurity {
+    Open,
+    Wpa2Personal,
+}
+
+/// IPv4 addressing on a Wi-Fi network.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WifiIpv4 {
+    Dhcp,
+    Static { address: Ipv4Addr, prefix_len: u8, gateway: Option<Ipv4Addr>, dns: Vec<Ipv4Addr> },
+}
+
+/// A saved Wi-Fi network.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WifiNetwork {
+    pub ssid: String,
+    pub security: WifiSecurity,
+    /// Empty for an open network.
+    pub passphrase: String,
+    pub hidden: bool,
+    pub ipv4: WifiIpv4,
+    /// [`SettingSource::Local`] or [`SettingSource::Provisioned`].
+    pub source: SettingSource,
+}
+
+/// 1 to 32 bytes.
+pub fn valid_ssid(ssid: &str) -> bool {
+    (1..=32).contains(&ssid.len())
+}
+
+/// 8 to 63 printable ASCII characters, or 64 hexadecimal digits.
+pub fn valid_wpa2_passphrase(passphrase: &str) -> bool {
+    let printable = (8..=63).contains(&passphrase.len()) && passphrase.bytes().all(|c| (0x20..=0x7e).contains(&c));
+    let hex = passphrase.len() == 64 && passphrase.bytes().all(|c| c.is_ascii_hexdigit());
+    printable || hex
+}
+
+impl WifiNetwork {
+    /// What is wrong with the network, if anything: the SSID, the
+    /// passphrase of a WPA2 network, or a static address that is not a host
+    /// on its network.
+    pub fn problem(&self) -> Option<String> {
+        if !valid_ssid(&self.ssid) {
+            return Some("an SSID is 1 to 32 bytes".into());
+        }
+        if self.security == WifiSecurity::Wpa2Personal && !valid_wpa2_passphrase(&self.passphrase) {
+            return Some("a WPA2 passphrase is 8 to 63 printable ASCII characters, or 64 hexadecimal digits".into());
+        }
+        if let WifiIpv4::Static { address, prefix_len, gateway, dns } = &self.ipv4 {
+            if crate::view::host_with_prefix(&format!("{address}/{prefix_len}")).is_none() {
+                return Some(format!("{address}/{prefix_len} is not a host address on its network"));
+            }
+            if let Some(bad) = gateway.iter().chain(dns).find(|a| crate::view::host_ipv4(&a.to_string()).is_none()) {
+                return Some(format!("{bad} is not a host address"));
+            }
+        }
+        None
+    }
+
+    /// The entry of the settings file for this network.
+    pub fn to_setting(&self) -> pb::WifiNetwork {
+        use pb::wifi_network::Security;
+        let security = match self.security {
+            WifiSecurity::Open => Security::SECURITY_OPEN,
+            WifiSecurity::Wpa2Personal => Security::SECURITY_WPA2_PERSONAL,
+        };
+        let mut entry = pb::WifiNetwork {
+            ssid: self.ssid.clone(),
+            security: security.into(),
+            passphrase: if self.security == WifiSecurity::Open { String::new() } else { self.passphrase.clone() },
+            hidden: self.hidden,
+            ..Default::default()
+        };
+        if let WifiIpv4::Static { address, prefix_len, gateway, dns } = &self.ipv4 {
+            entry.address = format!("{address}/{prefix_len}");
+            entry.gateway = gateway.map(|g| g.to_string()).unwrap_or_default();
+            entry.dns = dns.iter().map(|d| pb::DnsServer { address: d.to_string() }).collect();
+        }
+        entry
+    }
+
+    /// The network an entry of the settings file stands for; `None` for an
+    /// entry with a [`problem`](Self::problem), or an address that does
+    /// not parse.
+    pub fn from_setting(entry: &pb::WifiNetwork) -> Option<WifiNetwork> {
+        use pb::wifi_network::Security;
+        let security = match entry.security.as_known()? {
+            Security::SECURITY_UNSPECIFIED | Security::SECURITY_OPEN => WifiSecurity::Open,
+            Security::SECURITY_WPA2_PERSONAL => WifiSecurity::Wpa2Personal,
+        };
+        let dns: Vec<&str> = entry.dns.iter().map(|d| d.address.as_str()).collect();
+        let ipv4 = wifi_ipv4(&entry.address, &entry.gateway, &dns)?;
+        Self::checked(&entry.ssid, security, &entry.passphrase, entry.hidden, ipv4, SettingSource::Local)
+    }
+
+    /// The network a provisioned `<network>` element stands for; see
+    /// [`WifiNetwork::from_setting`].
+    pub(crate) fn from_provisioned(e: &crate::xml::Element) -> Option<WifiNetwork> {
+        let attr = |name| e.attr(name).unwrap_or("");
+        let security = match attr("security").trim() {
+            "" | "open" => WifiSecurity::Open,
+            "wpa2" => WifiSecurity::Wpa2Personal,
+            _ => return None,
+        };
+        let dns: Vec<&str> = attr("dns").split(',').map(str::trim).filter(|d| !d.is_empty()).collect();
+        let ipv4 = wifi_ipv4(attr("address"), attr("gateway"), &dns)?;
+        let hidden = matches!(attr("hidden").trim(), "1" | "true" | "yes" | "on");
+        Self::checked(attr("ssid"), security, attr("passphrase"), hidden, ipv4, SettingSource::Provisioned)
+    }
+
+    fn checked(
+        ssid: &str,
+        security: WifiSecurity,
+        passphrase: &str,
+        hidden: bool,
+        ipv4: WifiIpv4,
+        source: SettingSource,
+    ) -> Option<WifiNetwork> {
+        let passphrase = if security == WifiSecurity::Open { String::new() } else { passphrase.to_owned() };
+        let n = WifiNetwork { ssid: ssid.to_owned(), security, passphrase, hidden, ipv4, source };
+        n.problem().is_none().then_some(n)
+    }
+}
+
+/// `None` when any of the addresses does not parse.
+fn wifi_ipv4(address: &str, gateway: &str, dns: &[&str]) -> Option<WifiIpv4> {
+    let address = address.trim();
+    if address.is_empty() {
+        return Some(WifiIpv4::Dhcp);
+    }
+    let (address, prefix_len) = address.split_once('/')?;
+    let gateway = gateway.trim();
+    Some(WifiIpv4::Static {
+        address: address.parse().ok()?,
+        prefix_len: prefix_len.parse().ok()?,
+        gateway: if gateway.is_empty() { None } else { Some(gateway.parse().ok()?) },
+        dns: dns.iter().map(|d| d.trim().parse().ok()).collect::<Option<_>>()?,
+    })
 }
 
 /// The settings file as read: the typed message plus the text of fields
@@ -436,6 +628,7 @@ mod tests {
             disabled_apps: Some(DisabledApps::default()).into(),
             theme: Some("dusk".into()),
             theme_sync: Some(ThemeSync::default()).into(),
+            wifi_networks: vec![pb::WifiNetwork { ssid: "x".into(), ..Default::default() }],
         };
         let text = encode_to_string_pretty(&all);
         // The top-level lines, `name: value` and `name {`; the encoder
@@ -571,6 +764,18 @@ mod tests {
         assert!(!valid_public_key_line("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ7x\nssh-rsa AAAA"));
         assert!(!valid_public_key_line("ssh-ed25519"));
         assert!(!valid_public_key_line(""));
+    }
+
+    #[test]
+    fn wifi_passphrases_and_ssids() {
+        assert!(!valid_wpa2_passphrase("1234567"));
+        assert!(valid_wpa2_passphrase("12345678"));
+        assert!(valid_wpa2_passphrase(&"~".repeat(63)));
+        assert!(!valid_wpa2_passphrase(&"g".repeat(64)));
+        assert!(valid_wpa2_passphrase(&"0123456789abcDEF".repeat(4)));
+        assert!(!valid_wpa2_passphrase("tab\there"));
+        assert!(!valid_wpa2_passphrase("caf\u{e9} au lait"));
+        assert!(valid_ssid(&"\u{e9}".repeat(16)) && !valid_ssid(&"\u{e9}".repeat(17)) && !valid_ssid(""));
     }
 
     #[test]

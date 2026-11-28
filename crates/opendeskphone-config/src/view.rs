@@ -237,7 +237,7 @@ pub struct StaticIpv4 {
 }
 
 /// A host's address: not unspecified, loopback, multicast, or reserved.
-fn host_ipv4(text: &str) -> Option<Ipv4Addr> {
+pub(crate) fn host_ipv4(text: &str) -> Option<Ipv4Addr> {
     let a: Ipv4Addr = text.trim().parse().ok()?;
     let first = a.octets()[0];
     (first != 0 && first != 127 && first < 224).then_some(a)
@@ -245,7 +245,7 @@ fn host_ipv4(text: &str) -> Option<Ipv4Addr> {
 
 /// `a.b.c.d/n` for a host on a network: `n` is 1 to 30, and the address is
 /// neither the network's own nor its broadcast address.
-fn host_with_prefix(text: &str) -> Option<(Ipv4Addr, u8)> {
+pub(crate) fn host_with_prefix(text: &str) -> Option<(Ipv4Addr, u8)> {
     let (address, prefix) = text.trim().split_once('/')?;
     let address = host_ipv4(address)?;
     let prefix: u8 = prefix.parse().ok().filter(|p| (1..=30).contains(p))?;
@@ -620,6 +620,33 @@ impl Config {
             }
         }
         keys
+    }
+
+    /// Wi-Fi networks supplied by the provisioning server, in its order.
+    /// Entries that break a rule, and later entries with an SSID already
+    /// given, are left out.
+    pub fn provisioned_wifi_networks(&self) -> Vec<settings::WifiNetwork> {
+        let Some(list) = self.root.child(settings::PROVISIONED_WIFI_NETWORKS) else { return Vec::new() };
+        let mut networks: Vec<settings::WifiNetwork> = Vec::new();
+        for n in list.children_named("network").filter_map(settings::WifiNetwork::from_provisioned) {
+            if !networks.iter().any(|m| m.ssid == n.ssid) {
+                networks.push(n);
+            }
+        }
+        networks
+    }
+
+    /// The Wi-Fi networks in the order they are tried: the ones saved on
+    /// the phone, the one added last first, then the provisioned ones but
+    /// those with the SSID of one saved on the phone.
+    pub fn wifi_networks(&self) -> Vec<settings::WifiNetwork> {
+        let mut networks = self.settings.local_wifi_networks();
+        for n in self.provisioned_wifi_networks() {
+            if !networks.iter().any(|m| m.ssid == n.ssid) {
+                networks.push(n);
+            }
+        }
+        networks
     }
 
     /// The same configuration with the given Open Desk Phone settings (for

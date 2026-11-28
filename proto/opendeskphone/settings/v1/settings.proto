@@ -83,6 +83,64 @@ message OpenDeskPhoneSettings {
   // What the phone and the PBX last agreed the theme is.  The phone
   // writes it; it is not a setting, and is not to be edited.
   optional ThemeSync theme_sync = 8;
+  // The Wi-Fi networks saved on the phone (the D65 and the D80), the one
+  // added last first; saving a network again keeps its place.  The phone
+  // tries these in order, then the provisioned ones in the server's order;
+  // a network here replaces a provisioned one with the same SSID.  An entry that breaks a rule of
+  // WifiNetwork is skipped, and so is a later entry with an SSID already
+  // given.  In this file:
+  //   wifi_networks {
+  //     ssid: "Office"
+  //     security: SECURITY_WPA2_PERSONAL
+  //     passphrase: "correct horse battery"
+  //   }
+  //   wifi_networks {
+  //     ssid: "Lab"
+  //     hidden: true
+  //     address: "10.0.0.20/24"
+  //     gateway: "10.0.0.1"
+  //     dns { address: "10.0.0.1" }
+  //   }
+  // The provisioned form is an element of its own, one <network> per
+  // network, each with a different id; the attributes follow the fields
+  // here, security is "open" or "wpa2", hidden is 0 or 1, and dns is a
+  // comma-separated list:
+  //   <opendeskphone_wifi_networks>
+  //     <network id="1" ssid="Office" security="wpa2" passphrase="correct horse battery"/>
+  //     <network id="2" ssid="Lab" security="open" hidden="1" address="10.0.0.20/24" gateway="10.0.0.1" dns="10.0.0.1"/>
+  //   </opendeskphone_wifi_networks>
+  // A provisioned network cannot be forgotten on the phone; it goes when
+  // the server stops sending it, or the phone forgets the server.
+  repeated WifiNetwork wifi_networks = 9;
+}
+
+// A saved Wi-Fi network.
+message WifiNetwork {
+  enum Security {
+    // Open.
+    SECURITY_UNSPECIFIED = 0;
+    SECURITY_OPEN = 1;
+    // WPA2-Personal.
+    SECURITY_WPA2_PERSONAL = 2;
+  }
+  // The network name, 1 to 32 bytes.
+  string ssid = 1;
+  Security security = 2;
+  // WPA2-Personal only: 8 to 63 printable ASCII characters, or the key
+  // itself as 64 hexadecimal digits.
+  string passphrase = 3;
+  // The network does not broadcast its SSID.
+  bool hidden = 4;
+  // A static address on this network, as a.b.c.d/n; empty: DHCP.  The
+  // Ethernet settings do not apply to Wi-Fi.
+  string address = 5;
+  // With a static address only.
+  string gateway = 6;
+  repeated DnsServer dns = 7;
+}
+
+message DnsServer {
+  string address = 1;
 }
 
 // The theme as the phone and the PBX last agreed on it.  The PBX keeps
