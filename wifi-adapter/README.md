@@ -23,12 +23,14 @@ The boot ROM prints its log on GPIO21 at every reset; the phone ignores it.  The
 nix build .#wifi-adapter
 ```
 
-The result holds two ELF images:
+The result holds:
 
-| File | Phone link | Logs |
-| --- | --- | --- |
-| `opendeskphone-wifi-adapter.elf` | UART1 | USB-Serial-JTAG |
-| `opendeskphone-wifi-adapter-usb.elf` | USB-Serial-JTAG | UART0 (GPIO21) |
+| File | What |
+| --- | --- |
+| `opendeskphone-wifi-adapter.elf` | The firmware: phone link on UART1, logs on USB-Serial-JTAG |
+| `opendeskphone-wifi-adapter-usb.elf` | Phone link on USB-Serial-JTAG, logs on UART0 (GPIO21) |
+| `opendeskphone-wifi-adapter.bin` | The app image of the first, which the phones carry |
+| `partitions.csv` | The partition table |
 
 The USB build is for testing the phone's side on a workstation, with the board on USB in place of a phone's serial port.
 
@@ -39,19 +41,42 @@ cargo build --release
 cargo build --release --no-default-features --features link-usb
 ```
 
+## Flash layout
+
+The flash of a 4 MiB board has two app slots, so that the firmware can write the slot that is not running:
+
+| Partition | Offset | Size |
+| --- | --- | --- |
+| `nvs` | `0x9000` | 16 KiB |
+| `otadata` | `0xd000` | 8 KiB: which slot boots |
+| `phy_init` | `0xf000` | 4 KiB |
+| `ota_0` | `0x10000` | 1984 KiB |
+| `ota_1` | `0x200000` | 1984 KiB |
+
+A board flashed before this layout has one app slot, and must be flashed over USB once more before the phone can update the board.
+
 ## Flashing
 
 With the board on USB:
 
 ```sh
-espflash flash --monitor result/opendeskphone-wifi-adapter.elf
+espflash flash --monitor --partition-table result/partitions.csv --erase-parts otadata \
+    result/opendeskphone-wifi-adapter.elf
 ```
 
-`cargo run --release` in this directory builds, flashes, and shows the log.
+Erasing `otadata` makes the board start the image just flashed, which goes to `ota_0`, whichever slot ran before.  `cargo run --release` in this directory does the same with a local build.
+
+## Updates from the phone
+
+After that first flash, the phone keeps the adapter up to date.  The root file system of the D40 thru D70 carries the app image of this firmware, as `/lib/firmware/opendeskphone/wifi-adapter-esp32c3.bin`.  When the adapter's hello names another build than that image, the phone sends the image before starting Wi-Fi, or once a call ends.  The adapter writes the image to the slot not running, checks the image's SHA-256, and restarts into the image.
+
+The new firmware keeps the slot once a session with the phone starts.  If the new firmware restarts before that, or has no session within a minute, the firmware marks the slot aborted and restarts, and the bootloader starts the slot from before.  ESP-IDF's bootloader does this when built with app rollback, but the bootloader espflash flashes is built without app rollback, so the firmware does this in `src/update.rs`.  A transfer cut off partway, or an image with the wrong hash, leaves the running slot unchanged.
+
+The phone tries each adapter three times while `dphone` runs, and not again after the adapter came back from an installed update with the old build.
 
 ## Testing on a workstation
 
-Flash the USB build, then run the phone's side against the board:
+Flash the USB build, with the options above, then run the phone's side against the board:
 
 ```sh
 cargo run --example esp_probe -p opendeskphone-net -- \
@@ -70,13 +95,16 @@ Frames are COBS-encoded between zero bytes, and each carries a CRC-32.  A frame 
 | 1, Wi-Fi | The station's commands, scan results, and state |
 | 2, Ethernet | Ethernet frames up to 1514 bytes |
 | 3, HCI | Reserved for a future Bluetooth controller |
+| 4, update | A new firmware image, and the adapter's answers |
 
-- **Discovery.**  Without a session, the adapter sends a hello at 115200 baud every 250 ms.  The hello's payload starts with a six-byte magic that no UTF-8 text contains, followed by the protocol version, the capabilities, the station's MAC address, the adapter's highest rate, and a boot ID.  The phone sends nothing until it has seen a hello (`find_hello`), then answers with its own hello, which names the capabilities it uses, to start the session.
-- **Capabilities.**  A bit field: Wi-Fi, and a reserved bit for Bluetooth HCI.  Each side uses only what both name.
+- **Discovery.**  Without a session, the adapter sends a hello at 115200 baud every 250 ms.  The hello's payload starts with a six-byte magic that no UTF-8 text contains, followed by the protocol version, the capabilities, the station's MAC address, the adapter's highest rate, a boot ID, and the firmware's build: the chip, the version, and the SHA-256 of the ELF image, which espflash writes into the app descriptor.  The first firmware's hello ends before the build; the phone reads either.  The phone sends nothing until the phone has seen a hello (`find_hello`), then answers with the phone's hello, which names the capabilities the phone uses, to start the session.
+- **Capabilities.**  A bit field: Wi-Fi, firmware updates, and a reserved bit for Bluetooth HCI.  Each side uses only what both name.
 - **Rate.**  The phone asks for a higher rate, the adapter acknowledges at the old rate, and both change.  Without a valid frame at the new rate within a second, both return to the old rate, and the phone tries a slower one.  The USB build reports no rate.
 - **Credits.**  The port has no RTS/CTS, so flow control is in the protocol, and each channel but the link has credits of its own.  A side numbers its frames of a channel and sends one only while its number is below the receiver's last limit for that channel: the next number the receiver expects plus its free buffers.  A lost frame cannot hold a credit, because the next frame, or the sender's next credit frame, moves the expected number past it.  A full Ethernet channel leaves the other channels their credits, and each side sends frames of the other channels first, so that they wait for one Ethernet frame on the wire at most.
 - **Unknown frames.**  Each side counts and ignores a frame of a channel or kind it does not know, and keeps the session.
 - **Liveness.**  In a session, each side sends a frame at least every 250 ms, and ends the session after 1.5 s without a valid frame.  The adapter then returns to 115200 baud, leaves the network, and announces itself again.  A hello from the adapter during a session means the adapter has reset.
 - **Station.**  The phone sends scans, joins (SSID, open or WPA2-Personal, passphrase, hidden, and optionally the access point), and leaves, each with an ID.  The adapter answers scans with one result per access point, and sends its state at every change and at least once a second: the last command and scan acted on, and whether it is disconnected, connecting, or connected.  The phone resends a command until the state shows its ID, so a lost frame costs a second and a half.  A failed join's reason tells a wrong passphrase from a network not found.
+
+- **Update.**  The phone sends a begin with the image's size and SHA-256, the image in frames of 1 KiB, each at the offset the adapter has reached, and an end.  The adapter has one credit on this channel, so that no frame is on the wire while a flash write stops the adapter's CPU.  The adapter answers the begin, the end, and any frame at another offset with the adapter's state and the offset reached, from which the phone sends again.  The end's answer is installed, or failed with the reason.
 
 Power save stays off, so that frames to the phone are not held for a beacon interval during a call.

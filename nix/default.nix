@@ -22,7 +22,9 @@
 #   brush-d80, coreutils-d80, sed-d80
 #                          the same for the D80 (ARMv7, static)
 #   apps                   built-in phone apps (.wasm)
-#   wifi-adapter           the ESP32-C3 Wi-Fi adapter's firmware (ELF)
+#   wifi-adapter           the ESP32-C3 Wi-Fi adapter's firmware: ELF
+#                          images, and the app image the D40 thru D70
+#                          carry
 #   asterisk-modules       Asterisk with res_open_dpma, for the tests (x86-64)
 #   web                    frontend bundle
 #   rootfs-tree            the root file system as a directory (D40 thru
@@ -181,6 +183,8 @@ let
     else
       null;
 
+  wifiAdapter = pkgs.callPackage ./wifi-adapter.nix { inherit rust rustPlatform; };
+
   image = pkgs.callPackage ./image.nix {
     inherit (workspace)
       opendeskphone
@@ -203,6 +207,7 @@ let
       kernelD80
       dspFirmware
       d80Firmware
+      wifiAdapter
       apps
       ;
     userlandD80 = {
@@ -246,7 +251,7 @@ in
     );
     default = image.effs.d60;
     inherit web;
-    wifi-adapter = pkgs.callPackage ./wifi-adapter.nix { inherit rust rustPlatform; };
+    wifi-adapter = wifiAdapter;
     test-inputs = testInputs;
   }
   // kernels
