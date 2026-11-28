@@ -7,6 +7,7 @@ import { duration } from "../lib/format";
 import { addressSourceNames, label, netPhaseNames, vlanSourceNames } from "../lib/labels";
 import { useStatus } from "../lib/status";
 import { ErrorNote } from "./common";
+import { WifiSection } from "./Wifi";
 
 export function Network() {
   const { status } = useStatus();
@@ -142,6 +143,8 @@ export function Network() {
             />
           </Card>
         </div>
+
+        {net.wifi?.present && <WifiSection net={net} onError={setError} />}
 
         <Card
           title="Settings"

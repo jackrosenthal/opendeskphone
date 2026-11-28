@@ -20,7 +20,7 @@ fn snapshot(app: &App) -> pb::StatusSnapshot {
     let s = app.store.snapshot();
     pb::StatusSnapshot {
         system: Some(convert::system(&s.system, app.started.elapsed().as_secs())).into(),
-        network: Some(convert::network(&s.network, s.system.mac_string())).into(),
+        network: Some(convert::network(&s.network, &s.system)).into(),
         provisioning: Some(convert::provisioning(&s.provisioning)).into(),
         accounts: convert::accounts(&s.accounts),
         calls: Some(convert::calls_snapshot(&s)).into(),
@@ -49,7 +49,7 @@ pub async fn watch_status(
 // --------------------------------------------------------------- network
 
 fn network_status(app: &App) -> pb::NetworkStatus {
-    convert::network(&app.store.get::<st::Network>(), app.store.get::<st::System>().mac_string())
+    convert::network(&app.store.get::<st::Network>(), &app.store.get::<st::System>())
 }
 
 pub async fn get_network(ctx: Ctx, _req: pb::GetNetworkRequest) -> Result<pb::GetNetworkResponse, ConnectError> {

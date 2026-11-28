@@ -62,7 +62,94 @@ fn link(l: &st::PortLink) -> pb::PortLink {
     pb::PortLink { up: l.up, speed: l.speed as u32, full_duplex: l.full_duplex }
 }
 
-pub fn network(n: &st::Network, mac: String) -> pb::NetworkStatus {
+/// A prefix length as a dotted subnet mask.
+pub fn subnet_mask(prefix_len: u8) -> std::net::Ipv4Addr {
+    u32::MAX.checked_shl(32 - u32::from(prefix_len.min(32))).unwrap_or(0).into()
+}
+
+pub fn wifi_security(s: st::WifiSecurity) -> pb::WifiSecurity {
+    match s {
+        st::WifiSecurity::Open => pb::WifiSecurity::Open,
+        st::WifiSecurity::Wpa2Personal => pb::WifiSecurity::Wpa2Personal,
+        st::WifiSecurity::Unsupported => pb::WifiSecurity::Unsupported,
+    }
+}
+
+fn wifi_ipv4(a: &st::WifiIpv4) -> pb::WifiIpv4 {
+    match a {
+        st::WifiIpv4::Dhcp => pb::WifiIpv4 { dhcp: true, ..Default::default() },
+        st::WifiIpv4::Static { address, prefix_len, gateway, dns } => pb::WifiIpv4 {
+            dhcp: false,
+            static_ip: address.to_string(),
+            subnet_mask: subnet_mask(*prefix_len).to_string(),
+            gateway: gateway.map(|g| g.to_string()).unwrap_or_default(),
+            primary_dns: dns.first().map(|a| a.to_string()).unwrap_or_default(),
+            secondary_dns: dns.get(1).map(|a| a.to_string()).unwrap_or_default(),
+        },
+    }
+}
+
+fn wifi(w: &st::Wifi) -> pb::WifiStatus {
+    let mut out = pb::WifiStatus {
+        present: w.present,
+        scanning: w.scanning,
+        found: w
+            .scan
+            .iter()
+            .map(|ap| pb::WifiAccessPoint {
+                ssid: ap.ssid.clone(),
+                bssid: ap.bssid.clone(),
+                signal_dbm: ap.signal_dbm.into(),
+                freq_mhz: ap.freq_mhz.into(),
+                security: wifi_security(ap.security).into(),
+            })
+            .collect(),
+        scan_age_secs: w.last_scan_mono_ms.map(|t| (mono_ms().saturating_sub(t) / 1000).min(u32::MAX as u64) as u32),
+        saved: w
+            .saved
+            .iter()
+            .map(|n| pb::WifiSavedNetwork {
+                ssid: n.ssid.clone(),
+                security: wifi_security(n.security).into(),
+                hidden: n.hidden,
+                ipv4: Some(wifi_ipv4(&n.ipv4)).into(),
+                provisioned: n.source == st::WifiSource::Provisioned,
+            })
+            .collect(),
+        ..Default::default()
+    };
+    out.state = match &w.status {
+        st::WifiStatus::Disconnected => pb::WifiState::Disconnected,
+        st::WifiStatus::Connecting { ssid } => {
+            out.ssid = ssid.clone();
+            pb::WifiState::Connecting
+        }
+        st::WifiStatus::Connected { ssid, bssid, signal_dbm, freq_mhz } => {
+            out.ssid = ssid.clone();
+            out.bssid = bssid.clone();
+            out.signal_dbm = (*signal_dbm).into();
+            out.freq_mhz = (*freq_mhz).into();
+            pb::WifiState::Connected
+        }
+        st::WifiStatus::Failed { ssid, failure } => {
+            out.ssid = ssid.clone();
+            let (failure, detail) = match failure {
+                st::WifiFailure::WrongPassphrase => (pb::WifiFailure::WrongPassphrase, ""),
+                st::WifiFailure::NotFound => (pb::WifiFailure::NotFound, ""),
+                st::WifiFailure::Rejected { detail } => (pb::WifiFailure::Rejected, detail.as_str()),
+                st::WifiFailure::NoAddress => (pb::WifiFailure::NoAddress, ""),
+                st::WifiFailure::Other { detail } => (pb::WifiFailure::Other, detail.as_str()),
+            };
+            out.failure = failure.into();
+            out.failure_detail = detail.to_owned();
+            pb::WifiState::Failed
+        }
+    }
+    .into();
+    out
+}
+
+pub fn network(n: &st::Network, system: &st::System) -> pb::NetworkStatus {
     let opt = |a: Option<std::net::Ipv4Addr>| a.map(|a| a.to_string()).unwrap_or_default();
     let lldp = n.lldp.clone().unwrap_or_default();
     pb::NetworkStatus {
@@ -76,7 +163,7 @@ pub fn network(n: &st::Network, mac: String) -> pb::NetworkStatus {
         lan: Some(link(&n.lan)).into(),
         pc: Some(link(&n.pc)).into(),
         pc_port_enabled: n.pc_port_enabled,
-        mac,
+        mac: system.mac_string(),
         ipv4_source: match n.ipv4.source {
             st::AddrSource::Dhcp => pb::Ipv4Source::Dhcp,
             st::AddrSource::Static => pb::Ipv4Source::Static,
@@ -115,6 +202,12 @@ pub fn network(n: &st::Network, mac: String) -> pb::NetworkStatus {
         lldp_chassis_id: lldp.chassis_id,
         lldp_port_description: lldp.port_description,
         profile: n.profile.clone(),
+        uplink: match n.uplink {
+            st::Uplink::Ethernet => pb::Uplink::Ethernet,
+            st::Uplink::Wifi => pb::Uplink::Wifi,
+        }
+        .into(),
+        wifi: system.model.wifi().then(|| wifi(&n.wifi)).into(),
     }
 }
 

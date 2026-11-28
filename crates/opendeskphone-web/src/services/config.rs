@@ -300,8 +300,7 @@ pub(crate) fn network_settings(app: &App) -> pb::NetworkSettings {
     let served = served_static(&cfg);
     let (dhcp, static_ip, subnet_mask, gateway, dns) = match &served {
         Some(s) => {
-            let mask = Ipv4Addr::from(u32::MAX.checked_shl(32 - u32::from(s.prefix_len)).unwrap_or(0));
-            (false, Some(s.address), Some(mask), s.gateway, s.dns.clone())
+            (false, Some(s.address), Some(crate::convert::subnet_mask(s.prefix_len)), s.gateway, s.dns.clone())
         }
         None => (n.dhcp, n.static_ip, n.subnet_mask, n.gateway, n.dns.clone()),
     };
