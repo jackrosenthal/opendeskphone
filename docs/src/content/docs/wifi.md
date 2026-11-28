@@ -60,7 +60,7 @@ If **Wi-Fi** doesn't show up, check two settings in the web interface: **EHS Por
 
 2. Choose your network, and enter the passphrase.
 
-    ![The passphrase entry for the network Office](assets/wifi/passphrase.png)
+    ![The passphrase entry for Office, with the characters of key 6 under the field](assets/wifi/passphrase.png)
 
 The phone joins the network, and lists the network under **Saved networks**:
 
