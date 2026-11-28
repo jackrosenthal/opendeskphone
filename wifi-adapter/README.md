@@ -8,12 +8,12 @@ The phone link is UART1 of the ESP32-C3.  The EHS header's pins are in the Dev G
 
 | ESP32-C3 | EHS header |
 | --- | --- |
-| GPIO21 (UART1 TX), marked TX | Pin 5, phone RX |
-| GPIO20 (UART1 RX), marked RX | Pin 2, phone TX |
+| GPIO7 (UART1 TX) | Pin 5, phone RX |
+| GPIO6 (UART1 RX) | Pin 2, phone TX |
 | GND | Pin 1 or 6, ground |
 | 3V3 | Pin 4, 3.3 V supply from the phone |
 
-The boot ROM prints its log on GPIO21 at every reset; the phone ignores it.  The board's USB port, the chip's USB-Serial-JTAG, stays free for flashing and logs.
+The link stays off GPIO21 and GPIO20, the pins marked TX and RX on most boards.  The boot ROM and the second-stage bootloader print their logs on GPIO21 at every reset, and the phone's bootloader reads the EHS header's serial port: a `u` there stops the phone from starting.  For the same reason, the firmware stays silent from the phone's bootloader's first words until boot2 skips its download prompt.  The board's USB port, the chip's USB-Serial-JTAG, stays free for flashing and logs.
 
 ## Building
 

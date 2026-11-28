@@ -2,6 +2,14 @@
 //! The caller gives it each frame the port received and the time since it
 //! started, sends what [`Link::poll`] returns, and chooses the data frame
 //! to send next, so that it decides which channel goes first.
+//!
+//! The phone's port is also its bootloader's console.  After any reset, the
+//! phone's boot2 reads the port for a moment and takes a `u` as an order to
+//! wait for a download, after which it resets again.  So the adapter stays
+//! silent while the phone starts up: from the bootloader's first words
+//! ([`BootWatch`]), or from the line errors its text makes at a session's
+//! rate ([`Link::line_error`]), until boot2 says it skips the download or
+//! [`BOOT_QUIET`] passes.
 
 use core::time::Duration;
 
@@ -9,6 +17,61 @@ use crate::{
     AdapterHello, BAUD_TIMEOUT, Channel, Credits, Frame, HEARTBEAT_INTERVAL, INITIAL_BAUD, Message, SESSION_TIMEOUT,
     ToAdapter, ToHost, channel, encode,
 };
+
+/// How long the adapter stays silent after the phone's bootloader speaks,
+/// unless boot2 says sooner that it skips the download.
+pub const BOOT_QUIET: Duration = Duration::from_secs(8);
+
+/// How long the adapter listens after it starts before it announces itself,
+/// in case the phone is starting up too.
+pub const FIRST_LISTEN: Duration = Duration::from_secs(1);
+
+/// Line errors in a session within [`LINE_ERROR_WINDOW`] that mean the phone
+/// restarted: its bootloader speaks at [`crate::INITIAL_BAUD`].
+const LINE_ERRORS: u8 = 3;
+const LINE_ERROR_WINDOW: Duration = Duration::from_millis(100);
+
+/// What the phone's bootloader said.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Boot {
+    /// The phone is starting up: stay silent.
+    Starting,
+    /// boot2 no longer reads the port.
+    PastPrompt,
+}
+
+/// Finds the phone's bootloader in the bytes the port received.
+#[derive(Default)]
+pub struct BootWatch {
+    tail: [u8; Self::LONGEST],
+    len: usize,
+}
+
+impl BootWatch {
+    const STARTING: [&[u8]; 3] = [b"BRCM boot1", b"NAND boot2", b"Press 'u'"];
+    const PAST: &[u8] = b"Skipping download mode";
+    const LONGEST: usize = Self::PAST.len();
+
+    /// The last of the bootloader's words that end in `bytes`.
+    pub fn feed(&mut self, bytes: &[u8]) -> Option<Boot> {
+        let mut found = None;
+        for &b in bytes {
+            if self.len == self.tail.len() {
+                self.tail.copy_within(1.., 0);
+                self.len -= 1;
+            }
+            self.tail[self.len] = b;
+            self.len += 1;
+            let seen = &self.tail[..self.len];
+            if seen.ends_with(Self::PAST) {
+                found = Some(Boot::PastPrompt);
+            } else if Self::STARTING.iter().any(|w| seen.ends_with(w)) {
+                found = Some(Boot::Starting);
+            }
+        }
+        found
+    }
+}
 
 /// What a received frame means to the caller.
 #[derive(Debug, PartialEq, Eq)]
@@ -62,6 +125,12 @@ pub struct Link {
     ack: Option<u32>,
     ignored: u32,
     overruns: u32,
+    /// No hello before this.
+    quiet_until: Duration,
+    /// The session ended for a reason [`Link::poll`] has yet to report.
+    ended: bool,
+    /// Line errors in the current window, and when it started.
+    line_errors: (u8, Duration),
 }
 
 impl Link {
@@ -87,7 +156,41 @@ impl Link {
             ack: None,
             ignored: 0,
             overruns: 0,
+            quiet_until: FIRST_LISTEN,
+            ended: false,
+            line_errors: (0, Duration::ZERO),
         }
+    }
+
+    /// The phone's bootloader spoke ([`BootWatch`]).
+    pub fn boot(&mut self, boot: Boot, now: Duration) {
+        match boot {
+            Boot::Starting => self.restarted(now),
+            Boot::PastPrompt => self.quiet_until = now,
+        }
+    }
+
+    /// The port reported a framing error or a glitch.  At a session's rate,
+    /// a few close together are the phone's bootloader.
+    pub fn line_error(&mut self, now: Duration) {
+        if !self.session || self.baud == INITIAL_BAUD || self.probation.is_some() {
+            return;
+        }
+        let (n, since) = self.line_errors;
+        self.line_errors = if now < since + LINE_ERROR_WINDOW { (n + 1, since) } else { (1, now) };
+        if self.line_errors.0 >= LINE_ERRORS {
+            self.restarted(now);
+        }
+    }
+
+    fn restarted(&mut self, now: Duration) {
+        if self.session {
+            self.session = false;
+            self.probation = None;
+            self.ack = None;
+            self.ended = true;
+        }
+        self.quiet_until = now + BOOT_QUIET;
     }
 
     pub fn session(&self) -> bool {
@@ -218,6 +321,9 @@ impl Link {
     /// end.  Data frames are the caller's, when this returns
     /// [`Action::Idle`].
     pub fn poll(&mut self, now: Duration, out: &mut [u8]) -> Action {
+        if core::mem::take(&mut self.ended) {
+            return Action::Ended;
+        }
         if self.session && now >= self.last_rx + SESSION_TIMEOUT {
             self.session = false;
             self.probation = None;
@@ -229,8 +335,9 @@ impl Link {
             if self.baud != INITIAL_BAUD {
                 return Action::Switch(INITIAL_BAUD);
             }
-            if now < self.next_announce {
-                return Action::Idle(self.next_announce);
+            let next = self.next_announce.max(self.quiet_until);
+            if now < next {
+                return Action::Idle(next);
             }
             self.next_announce = now + crate::ANNOUNCE_INTERVAL;
             return Action::Send(self.encode(&ToHost::Hello(self.hello), now, out));
@@ -329,24 +436,74 @@ mod tests {
         )
     }
 
+    /// A link past its first listen.
+    fn listened() -> Link {
+        let mut link = Link::new(HELLO, 2, 4, 1);
+        assert_eq!(link.poll(ms(0), &mut [0u8; MAX_ENCODED]), Action::Idle(FIRST_LISTEN));
+        link
+    }
+
     #[test]
     fn announces_until_answered() {
-        let mut link = Link::new(HELLO, 2, 4, 1);
+        let mut link = listened();
         let mut out = [0u8; MAX_ENCODED];
-        let Action::Send(n) = link.poll(ms(0), &mut out) else { panic!() };
+        let t = FIRST_LISTEN;
+        let Action::Send(n) = link.poll(t, &mut out) else { panic!() };
         assert_eq!(crate::find_hello(&out[..n]), Some(HELLO));
-        assert_eq!(link.poll(ms(100), &mut out), Action::Idle(ms(250)));
-        assert!(matches!(link.poll(ms(250), &mut out), Action::Send(_)));
+        assert_eq!(link.poll(t + ms(100), &mut out), Action::Idle(t + ms(250)));
+        assert!(matches!(link.poll(t + ms(250), &mut out), Action::Send(_)));
         // Nothing but a hello starts a session.
         let mut b = Vec::new();
-        assert_eq!(give(&mut link, &host_credits(4, 4), ms(260), &mut b), Received::Nothing);
+        assert_eq!(give(&mut link, &host_credits(4, 4), t + ms(260), &mut b), Received::Nothing);
         assert!(!link.session());
-        started(&mut link, ms(300));
+        started(&mut link, t + ms(300));
         // The first frame of the session gives the host its credits.
-        let Action::Send(n) = link.poll(ms(300), &mut out) else { panic!() };
+        let Action::Send(n) = link.poll(t + ms(300), &mut out) else { panic!() };
         let ToHost::Credit(c) = read(&out, n)[0].3 else { panic!() };
         let limits: Vec<_> = c.iter().map(|e| (e.channel, e.limit)).collect();
         assert_eq!(limits, [(channel::WIFI, 2), (channel::ETHERNET, 4), (channel::UPDATE, 1)]);
+    }
+
+    #[test]
+    fn the_phones_bootloader_keeps_the_adapter_silent() {
+        let mut watch = BootWatch::default();
+        assert_eq!(watch.feed(b"\r\nBRCM bo"), None);
+        assert_eq!(watch.feed(b"ot1.UNKNOWN\r\n"), Some(Boot::Starting));
+        let mut link = listened();
+        let mut out = [0u8; MAX_ENCODED];
+        let t = FIRST_LISTEN;
+        link.boot(Boot::Starting, t);
+        assert_eq!(link.poll(t, &mut out), Action::Idle(t + BOOT_QUIET));
+        // boot2 skips the download: the adapter may speak.
+        assert_eq!(watch.feed(b"menu[    ]....\nSkipping download mode\n"), Some(Boot::PastPrompt));
+        link.boot(Boot::PastPrompt, t + ms(2000));
+        assert!(matches!(link.poll(t + ms(2000), &mut out), Action::Send(_)));
+    }
+
+    #[test]
+    fn line_errors_in_a_session_end_it_quietly() {
+        let mut link = listened();
+        let mut out = [0u8; MAX_ENCODED];
+        started(&mut link, ms(1000));
+        let mut b = Vec::new();
+        give(&mut link, &wire(&ToAdapter::SetBaud(3_000_000), 0, 0), ms(1000), &mut b);
+        assert!(matches!(link.poll(ms(1000), &mut out), Action::SendAndSwitch(_, 3_000_000)));
+        link.switched(3_000_000, ms(1000), true);
+        give(&mut link, &host_credits(1, 1), ms(1010), &mut b);
+        // Errors far apart are noise.
+        link.line_error(ms(1100));
+        link.line_error(ms(1300));
+        link.line_error(ms(1500));
+        assert!(link.session());
+        // Close together, they are the phone's bootloader.
+        link.line_error(ms(2000));
+        link.line_error(ms(2001));
+        link.line_error(ms(2002));
+        assert!(!link.session());
+        assert_eq!(link.poll(ms(2002), &mut out), Action::Ended);
+        assert_eq!(link.poll(ms(2002), &mut out), Action::Switch(INITIAL_BAUD));
+        link.switched(INITIAL_BAUD, ms(2003), false);
+        assert_eq!(link.poll(ms(2003), &mut out), Action::Idle(ms(2002) + BOOT_QUIET));
     }
 
     #[test]
@@ -365,7 +522,7 @@ mod tests {
         assert_eq!(link.poll(ms(1520), &mut out), Action::Ended);
         assert_eq!(link.poll(ms(1520), &mut out), Action::Switch(INITIAL_BAUD));
         link.switched(INITIAL_BAUD, ms(1521), false);
-        assert!(matches!(link.poll(ms(1521), &mut out), Action::Send(_)));
+        assert!(matches!(link.poll(FIRST_LISTEN.max(ms(1521)), &mut out), Action::Send(_)));
     }
 
     #[test]

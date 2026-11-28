@@ -1,11 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 350" width="640" height="350" role="img" font-family="sans-serif" font-size="13" text-anchor="middle">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 350" width="680" height="350" role="img" font-family="sans-serif" font-size="13" text-anchor="middle">
   <title>Wiring a Seeed Studio XIAO ESP32C3 to the phone's EHS port</title>
-  <desc>The board from the top, with the USB port up, and the EHS port as you face the port.  Black wire: board GND to pin 1.  Red wire: board 3V3 to pin 4.  Blue wire: board D7 (RX) to pin 2.  Yellow wire: board D6 (TX) to pin 5.</desc>
+  <desc>The board from the top, with the USB port up, and the EHS port as you face the port.  Black wire: board GND to pin 1.  Red wire: board 3V3 to pin 4.  Blue wire: board D4 (GPIO6) to pin 2.  Yellow wire: board D5 (GPIO7) to pin 5.</desc>
   <defs>
     <linearGradient id="metal" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f4f4f5"/><stop offset="0.5" stop-color="#d4d4d8"/><stop offset="1" stop-color="#a1a1aa"/></linearGradient>
     <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f3d28a"/><stop offset="1" stop-color="#c8961e"/></linearGradient>
   </defs>
-  <rect x="0" y="0" width="640" height="350" rx="8" fill="#f8fafc" stroke="#cbd5e1"/>
+  <rect x="0" y="0" width="680" height="350" rx="8" fill="#f8fafc" stroke="#cbd5e1"/>
+  <g transform="translate(36 0)">
   <text x="169" y="24" font-weight="700" fill="#0f172a">Seeed Studio XIAO ESP32C3</text>
   <text x="530" y="24" font-weight="700" fill="#0f172a">Phone&apos;s EHS port</text>
   <!-- The board, drawn from Seeed's photo at 10 px per mm. -->
@@ -64,26 +65,26 @@
   <circle cx="169" cy="252" r="4" fill="#e5e7eb"/>
   <text x="100" y="264" font-size="9" fill="#e5e7eb">B</text>
   <text x="238" y="264" font-size="9" fill="#e5e7eb">R</text>
-  <text x="70" y="97.0" font-size="11" text-anchor="end" fill="#64748b">D0</text>
-  <text x="70" y="121.6" font-size="11" text-anchor="end" fill="#64748b">D1</text>
-  <text x="70" y="146.2" font-size="11" text-anchor="end" fill="#64748b">D2</text>
-  <text x="70" y="170.8" font-size="11" text-anchor="end" fill="#64748b">D3</text>
-  <text x="70" y="195.4" font-size="11" text-anchor="end" fill="#64748b">D4</text>
-  <text x="70" y="220.0" font-size="11" text-anchor="end" fill="#64748b">D5</text>
-  <text x="70" y="231.6" font-size="11" text-anchor="end" font-weight="700" fill="#0f172a">D6 (TX)</text>
+  <text x="46" y="97.0" font-size="11" text-anchor="end" fill="#64748b">D0</text>
+  <text x="46" y="121.6" font-size="11" text-anchor="end" fill="#64748b">D1</text>
+  <text x="46" y="146.2" font-size="11" text-anchor="end" fill="#64748b">D2</text>
+  <text x="46" y="170.8" font-size="11" text-anchor="end" fill="#64748b">D3</text>
+  <text x="46" y="195.4" font-size="11" text-anchor="end" font-weight="700" fill="#0f172a">D4 (GPIO6)</text>
+  <text x="46" y="220.0" font-size="11" text-anchor="end" font-weight="700" fill="#0f172a">D5 (GPIO7)</text>
+  <text x="46" y="244.6" font-size="11" text-anchor="end" fill="#64748b">D6</text>
   <text x="268" y="97.0" font-size="11" text-anchor="start" fill="#64748b">5V</text>
   <text x="268" y="109.6" font-size="11" text-anchor="start" font-weight="700" fill="#0f172a">GND</text>
   <text x="268" y="134.2" font-size="11" text-anchor="start" font-weight="700" fill="#0f172a">3V3</text>
   <text x="268" y="170.8" font-size="11" text-anchor="start" fill="#64748b">D10</text>
   <text x="268" y="195.4" font-size="11" text-anchor="start" fill="#64748b">D9</text>
   <text x="268" y="220.0" font-size="11" text-anchor="start" fill="#64748b">D8</text>
-  <text x="268" y="258" font-size="11" text-anchor="start" font-weight="700" fill="#0f172a">D7 (RX)</text>
+  <text x="268" y="244.6" font-size="11" text-anchor="start" fill="#64748b">D7</text>
   <!-- Each wire over a wider gray line, so that crossings and the black wire show. -->
   <g fill="none" stroke-linecap="round">
-    <path d="M86 240.6 C40 240.6, 40 322, 150 322 L420 322 C505 322, 522 300, 522 195" stroke="#64748b" stroke-width="9"/>
-    <path d="M86 240.6 C40 240.6, 40 322, 150 322 L420 322 C505 322, 522 300, 522 195" stroke="#facc15" stroke-width="6"/>
-    <path d="M252 240.6 C380 240.6, 380 62, 470 62 S522 75, 522 145" stroke="#64748b" stroke-width="9"/>
-    <path d="M252 240.6 C380 240.6, 380 62, 470 62 S522 75, 522 145" stroke="#2563eb" stroke-width="6"/>
+    <path d="M86 216.0 L78 216.0 Q68 216.0 68 226.0 L68 300 Q68 310 78 310 L512 310 Q522 310 522 300 L522 195" stroke="#64748b" stroke-width="9"/>
+    <path d="M86 216.0 L78 216.0 Q68 216.0 68 226.0 L68 300 Q68 310 78 310 L512 310 Q522 310 522 300 L522 195" stroke="#facc15" stroke-width="6"/>
+    <path d="M86 191.4 L66 191.4 Q56 191.4 56 201.4 L56 316 Q56 326 66 326 L610 326 Q620 326 620 316 L620 105 Q620 95 610 95 L532 95 Q522 95 522 105 L522 145" stroke="#64748b" stroke-width="9"/>
+    <path d="M86 191.4 L66 191.4 Q56 191.4 56 201.4 L56 316 Q56 326 66 326 L610 326 Q620 326 620 316 L620 105 Q620 95 610 95 L532 95 Q522 95 522 105 L522 145" stroke="#2563eb" stroke-width="6"/>
     <path d="M252 142.2 C350 142.2, 380 195, 467 195" stroke="#64748b" stroke-width="9"/>
     <path d="M252 142.2 C350 142.2, 380 195, 467 195" stroke="#dc2626" stroke-width="6"/>
     <path d="M252 117.6 C350 117.6, 380 145, 467 145" stroke="#64748b" stroke-width="9"/>
@@ -102,4 +103,5 @@
   <text x="522" y="200" font-weight="700" fill="#0f172a">5</text>
   <text x="577" y="200" font-weight="700" fill="#0f172a">6</text>
   <text x="577" y="150" font-size="10" fill="#475569">key</text>
+  </g>
 </svg>

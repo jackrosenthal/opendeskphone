@@ -35,16 +35,18 @@ If the computer can't connect to the board, hold the board's **BOOT** button, pr
 
 ### 2. Connecting to the EHS port
 
-![Wiring the XIAO ESP32C3 to the EHS port: GND to pin 1, 3V3 to pin 4, D7 (RX) to pin 2, and D6 (TX) to pin 5](assets/wifi/xiao-wiring.svg)
+![Wiring the XIAO ESP32C3 to the EHS port: GND to pin 1, 3V3 to pin 4, D4 (GPIO6) to pin 2, and D5 (GPIO7) to pin 5](assets/wifi/xiao-wiring.svg)
 
 The diagram shows the board from the top, and the EHS port as you face the port, with the empty position at the top right.
 
 | Board | XIAO ESP32C3 | Phone's EHS port |
 | --- | --- | --- |
 | GND | GND | Pin 1 or 6 |
-| GPIO20 (RX) | D7 | Pin 2 |
+| GPIO6 | D4 | Pin 2 |
 | 3V3 | 3V3 | Pin 4 |
-| GPIO21 (TX) | D6 | Pin 5 |
+| GPIO7 | D5 | Pin 5 |
+
+On another board, use GPIO6 and GPIO7, not the pins marked TX and RX.  The chip prints its startup messages on the TX pin, which can keep the phone from starting up.
 
 If your board came with an antenna, as the XIAO does, snap the antenna onto the board.  Without the antenna, the adapter barely reaches the access point.
 

@@ -14,7 +14,7 @@ use embassy_sync::signal::Signal;
 use embassy_time::{Instant, Timer};
 use embedded_io_async::{Read, Write};
 use heapless::Vec;
-use opendeskphone_espwifi::adapter::{Action, Link, Received};
+use opendeskphone_espwifi::adapter::{Action, BootWatch, Link, Received};
 use opendeskphone_espwifi::{
     AdapterHello, Decoder, Join, MAX_ENCODED, MAX_ETHERNET, MAX_FRAME, ScanResult, Security, Status, ToAdapter, ToHost,
     UPDATE_CHUNK, UpdateStatus, channel,
@@ -188,17 +188,29 @@ fn on_received(link: &mut Link, r: Received<'_>) {
     }
 }
 
-async fn receive(rx: &mut impl Read, link: &RefCell<Link>) -> Infallible {
+/// `line_error` says which of the port's errors are framing errors or
+/// glitches ([`Link::line_error`]).
+async fn receive<R: Read>(rx: &mut R, link: &RefCell<Link>, line_error: fn(&R::Error) -> bool) -> Infallible {
     let mut decoder = Decoder::<MAX_FRAME>::new();
+    let mut boot = BootWatch::default();
     let mut buf = [0u8; 128];
     loop {
         let n = match rx.read(&mut buf).await {
             Ok(n) => n,
-            Err(_) => {
+            Err(e) => {
                 decoder.reset();
+                if line_error(&e) {
+                    link.borrow_mut().line_error(now());
+                    WAKE.signal(());
+                }
                 continue;
             }
         };
+        if let Some(b) = boot.feed(&buf[..n]) {
+            log::info!("phone link: the phone's bootloader: {b:?}");
+            link.borrow_mut().boot(b, now());
+            WAKE.signal(());
+        }
         for &b in &buf[..n] {
             if let Some(Ok(f)) = decoder.feed(b) {
                 let mut l = link.borrow_mut();
@@ -328,8 +340,13 @@ async fn transmit(tx: &mut impl Write, link: &RefCell<Link>) -> (u32, bool) {
 }
 
 /// Run the link until it changes its rate.
-async fn run(rx: &mut impl Read, tx: &mut impl Write, link: &RefCell<Link>) -> (u32, bool) {
-    match select(receive(rx, link), transmit(tx, link)).await {
+async fn run<R: Read>(
+    rx: &mut R,
+    tx: &mut impl Write,
+    link: &RefCell<Link>,
+    line_error: fn(&R::Error) -> bool,
+) -> (u32, bool) {
+    match select(receive(rx, link, line_error), transmit(tx, link)).await {
         Either::First(never) => match never {},
         Either::Second(r) => r,
     }
@@ -353,8 +370,8 @@ fn uart_config(baud: u32) -> esp_hal::uart::Config {
 #[embassy_executor::task]
 pub async fn uart(
     uart: esp_hal::peripherals::UART1<'static>,
-    tx_pin: esp_hal::peripherals::GPIO21<'static>,
-    rx_pin: esp_hal::peripherals::GPIO20<'static>,
+    tx_pin: esp_hal::peripherals::GPIO7<'static>,
+    rx_pin: esp_hal::peripherals::GPIO6<'static>,
     hello: AdapterHello,
 ) {
     let mut uart = esp_hal::uart::Uart::new(uart, uart_config(INITIAL_BAUD))
@@ -366,7 +383,10 @@ pub async fn uart(
     loop {
         let (baud, probation) = {
             let (rx, tx) = uart.split_mut();
-            run(rx, tx, &link).await
+            run(rx, tx, &link, |e| {
+                matches!(e, esp_hal::uart::RxError::FrameFormatViolated | esp_hal::uart::RxError::GlitchOccurred)
+            })
+            .await
         };
         if let Err(e) = uart.apply_config(&uart_config(baud)) {
             log::warn!("phone link: {baud} baud: {e:?}");
@@ -388,6 +408,6 @@ pub async fn usb(usb: esp_hal::peripherals::USB_DEVICE<'static>, hello: AdapterH
     let link = new_link(hello, 0);
     let (mut rx, mut tx) = usb.split();
     loop {
-        run(&mut rx, &mut tx, &link).await;
+        run(&mut rx, &mut tx, &link, |_| false).await;
     }
 }
