@@ -74,6 +74,8 @@ The firmware loads the sound, Bluetooth, and Wi-Fi modules when it starts, from 
   | Wi-Fi (BCM43430 revision 0, in the AP6212 module) | `brcm/brcmfmac43430a0-sdio.bin` and the board's NVRAM file, `brcm/brcmfmac43430a0-sdio.txt`.  The firmware (version 7.10.226.49, from 2014) predates CLM blobs and has its regulatory data built in, so the driver's message that it found no `clm_blob` is harmless. |
   | Bluetooth (in the same module) | `brcm/BCM4343A0.hcd` |
 
+  `cfg80211` also loads `regulatory.db` and its signature, `regulatory.db.p7s`, which the image build takes from nixpkgs' `wireless-regdb`.
+
 - **Sound is one PCM device, and a mixer control selects the path.**  The control `Audio Path` of the ZL38040 driver selects `Speaker`, `Handset`, `Headset`, or `Bluetooth`.  `Master Playback Volume` is 0 to 10 and starts at 0, which is silence.  The PCM device is stereo at 8 or 16 kHz, with the voice in the left channel in both directions.
 - **The panel is mounted upside down.**  The first line of the frame buffer is at the bottom of the screen as the phone is viewed, and the device tree says so (`rotation = <180>`).  The kernel does not rotate the picture, and the touchscreen reports positions in the frame buffer's coordinates.
 - **`CONFIG_DRM_IMX_PARALLEL_DISPLAY` is on only to make the kernel link.**  In Linux 7.3, the LVDS driver (`CONFIG_DRM_IMX_LDB`) needs `CONFIG_DRM_DISPLAY_HELPER` and does not select it.  The parallel display driver, which the phone does not use, does.

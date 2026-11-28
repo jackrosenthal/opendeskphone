@@ -30,6 +30,7 @@
   sed,
   dspFirmware,
   cacert,
+  wireless-regdb,
   apps ? null,
   version, # e.g., "3.1.0"
 }:
@@ -250,6 +251,7 @@ let
         install -D -m 0644 ${d80Firmware.wifi} $out/lib/firmware/brcm/brcmfmac43430a0-sdio.bin
         install -D -m 0644 ${d80Firmware.wifiNvram} $out/lib/firmware/brcm/brcmfmac43430a0-sdio.txt
         install -D -m 0644 ${d80Firmware.bluetooth} $out/lib/firmware/brcm/BCM4343A0.hcd
+        install -D -m 0644 -t $out/lib/firmware ${wireless-regdb}/lib/firmware/regulatory.db{,.p7s}
       '';
     };
 
