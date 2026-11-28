@@ -85,8 +85,8 @@ pub struct Parts {
 
 pub fn start(ctx: &Context, parts: Parts) {
     let Parts { config, hub, net, mtd } = parts;
-    tokio::spawn(config_domain(ctx.clone(), config.clone(), hub));
-    tokio::spawn(network_domain(ctx.store.clone(), net));
+    tokio::spawn(config_domain(ctx.clone(), config.clone(), hub.clone()));
+    tokio::spawn(network_domain(ctx.clone(), config.clone(), hub.clone(), net));
     tokio::spawn(system_domain(ctx.clone(), config, mtd.clone()));
     tokio::spawn(update_domain(ctx.clone(), mtd.clone()));
     tokio::spawn(confirm_trial_when_healthy(ctx.clone()));
@@ -200,8 +200,9 @@ fn command_error(e: opendeskphone_config::ConfigError) -> CommandError {
     }
 }
 
-async fn network_domain(store: Store, net: NetHandle) {
-    let rx = store.handle(Domain::Network);
+async fn network_domain(ctx: Context, config: Option<SharedConfig>, hub: ConfigHub, net: NetHandle) {
+    let rx = ctx.store.handle(Domain::Network);
+    let has_wifi = state_model(ctx.model).wifi();
     while let Some(envelope) = rx.next().await {
         let (cmd, responder) = envelope.split();
         let result = match cmd {
@@ -213,6 +214,72 @@ async fn network_domain(store: Store, net: NetHandle) {
             Command::SyncTime => {
                 net.sync_time();
                 Ok(Reply::Done)
+            }
+            Command::WifiScan | Command::WifiSave { .. } | Command::WifiForget { .. } | Command::WifiConnect { .. }
+                if !has_wifi =>
+            {
+                Err(CommandError::Invalid("this model has no Wi-Fi".into()))
+            }
+            Command::WifiScan => {
+                net.wifi_scan();
+                Ok(Reply::Done)
+            }
+            Command::WifiSave { .. } | Command::WifiForget { .. } | Command::WifiConnect { .. } if config.is_none() => {
+                Err(CommandError::Failed("the configuration could not be loaded".into()))
+            }
+            Command::WifiSave { ssid, security, passphrase, hidden, ipv4 } => {
+                let config = config.as_ref().unwrap();
+                let merged = config.lock().unwrap().config();
+                match super::net::wifi_to_save(&merged, ssid, security, passphrase, hidden, ipv4) {
+                    Ok(network) => {
+                        let ssid = network.ssid.clone();
+                        // Settings of Open Desk Phone's own: a read-only image
+                        // saves them too.
+                        let saved = write_config(config, move |store| {
+                            let mut added = false;
+                            let cfg = store.update_opendeskphone_settings(|s| added = s.save_wifi_network(&network))?;
+                            Ok((cfg, added))
+                        })
+                        .await;
+                        saved.map(|(cfg, added)| {
+                            hub.changed(&ctx.store, &cfg);
+                            if added {
+                                net.wifi_connect(ssid);
+                            }
+                            Reply::Done
+                        })
+                    }
+                    Err(e) => Err(e),
+                }
+            }
+            Command::WifiForget { ssid } => {
+                let config = config.as_ref().unwrap();
+                let merged = config.lock().unwrap().config();
+                if merged.opendeskphone_settings().local_wifi_networks().iter().any(|n| n.ssid == ssid) {
+                    write_config(config, move |store| {
+                        store.update_opendeskphone_settings(|s| {
+                            s.forget_wifi_network(&ssid);
+                        })
+                    })
+                    .await
+                    .map(|cfg| {
+                        hub.changed(&ctx.store, &cfg);
+                        Reply::Done
+                    })
+                } else if merged.provisioned_wifi_networks().iter().any(|n| n.ssid == ssid) {
+                    Err(CommandError::Denied(format!("the provisioning server gave {ssid:?}; it cannot be forgotten here")))
+                } else {
+                    Err(CommandError::Invalid(format!("no saved network {ssid:?}")))
+                }
+            }
+            Command::WifiConnect { ssid } => {
+                let merged = config.as_ref().unwrap().lock().unwrap().config();
+                if merged.wifi_networks().iter().any(|n| n.ssid == ssid) {
+                    net.wifi_connect(ssid);
+                    Ok(Reply::Done)
+                } else {
+                    Err(CommandError::Invalid(format!("no saved network {ssid:?}")))
+                }
             }
             other => Err(CommandError::Invalid(format!("not a network command: {other:?}"))),
         };
