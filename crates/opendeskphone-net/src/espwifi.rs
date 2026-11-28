@@ -174,6 +174,8 @@ struct Session {
     /// The adapter agreed to this rate; the port changes once its output
     /// is sent.
     switch: Option<u32>,
+    /// A frame other than a hello came in this session.
+    answered: bool,
 }
 
 /// The serial port and the session on it.
@@ -312,6 +314,7 @@ impl Link {
             probation: None,
             asking: None,
             switch: None,
+            answered: false,
         };
         s.asking = self.next_baud(hello).map(|b| (b, now, 3));
         self.session = Some(s);
@@ -420,6 +423,7 @@ impl Link {
             Err(e) => {
                 if let Some(s) = &mut self.session {
                     s.last_rx = Instant::now();
+                    s.answered = true;
                     // A known channel's frame of an unknown kind still had
                     // a number.
                     if let Some(c) = s.channels.iter_mut().find(|c| c.id == f.channel) {
@@ -445,6 +449,16 @@ impl Link {
                 }
                 return;
             }
+            if let Some(s) = &mut self.session
+                && !s.answered
+                && s.hello.boot_id == h.boot_id
+            {
+                // The adapter missed this side's hello.
+                s.last_rx = Instant::now();
+                self.encode(&ToAdapter::Hello { capabilities: CAPABILITIES });
+                self.send_credits();
+                return;
+            }
             // A hello in a session: the adapter started over.
             self.start(h);
             return;
@@ -454,6 +468,7 @@ impl Link {
         };
         s.last_rx = Instant::now();
         s.probation = None;
+        s.answered = true;
         match msg {
             ToHost::Credit(credits) => {
                 for e in credits.iter() {
@@ -1658,6 +1673,36 @@ mod tests {
         let mut l = link(3_000_000);
         l.failed = (1, vec![3_000_000, 2_000_000]);
         assert_eq!(l.next_baud(hello(5_000_000)), Some(1_500_000));
+    }
+
+    #[test]
+    fn a_repeated_hello_keeps_the_session() {
+        let mut link = Link::new(&EspAdapter { tty: "/dev/null".into(), max_baud: 0, firmware: None });
+        let hello = AdapterHello {
+            version: proto::VERSION,
+            capabilities: capability::WIFI,
+            mac: [0; 6],
+            max_baud: 0,
+            boot_id: 1,
+            build: None,
+        };
+        let feed = |link: &mut Link, msg: &ToHost<'_>| {
+            let mut buf = [0u8; MAX_ENCODED];
+            let n = proto::encode(msg, 0, 0, &mut buf);
+            link.on_bytes(&buf[..n], None);
+        };
+        link.start(hello);
+        let generation = link.generation;
+        link.out.clear();
+        // The adapter missed this side's hello, and gets it again.
+        feed(&mut link, &ToHost::Hello(hello));
+        assert_eq!(link.generation, generation);
+        assert!(!link.out.is_empty());
+        feed(&mut link, &ToHost::Credit(Credits::new(&[])));
+        feed(&mut link, &ToHost::Hello(hello));
+        assert_eq!(link.generation, generation + 1);
+        feed(&mut link, &ToHost::Hello(AdapterHello { boot_id: 2, ..hello }));
+        assert_eq!(link.generation, generation + 2);
     }
 
     fn build(id: u8) -> Build {
