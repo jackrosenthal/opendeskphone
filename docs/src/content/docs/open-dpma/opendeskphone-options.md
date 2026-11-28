@@ -105,7 +105,7 @@ A Wi-Fi network for the phone to join when the LAN port has no link.  When the L
 - **Value:** fields of the form `<name>=<value>`, separated by spaces, from the table below, e.g., `ssid=Office passphrase="correct horse"`.  A line with an unknown, repeated, or invalid field is skipped.
 - **Repeatable:** each occurrence adds a network.  A network with the SSID of an earlier one is skipped.
 - **Default:** no networks.
-- **Models:** the D80, and the D40 thru D70 with a [Wi-Fi adapter](../wifi.md#wi-fi-adapter).
+- **Models:** the D80, and the D40 thru D70 with a [Wi-Fi adapter](../wifi.md#build-a-wi-fi-adapter).
 
 | Field | Value |
 | --- | --- |

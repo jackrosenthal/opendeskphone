@@ -2,8 +2,9 @@
 # workspace, built for riscv32imc-unknown-none-elf twice: with the phone link
 # on UART1, and with the link on USB-Serial-JTAG for testing on a
 # workstation.  `$out` holds the two ELF images, which espflash flashes, the
-# partition table they are flashed with, and the app image of the first,
-# which the phones carry to update the adapter with.
+# partition table they are flashed with, the app image of the first, which
+# the phones carry to update the adapter with, and a flash image of the
+# first, which releases carry for a board's first flash.
 {
   lib,
   rust,
@@ -60,5 +61,10 @@ in
     HOME=$TMPDIR espflash save-image --chip esp32c3 --flash-size 4mb \
       --partition-table $out/partitions.csv \
       $out/opendeskphone-wifi-adapter.elf $out/opendeskphone-wifi-adapter.bin
+    # The bootloader, the partition table, and the app from offset 0, with
+    # otadata blank, so that the board starts the app.
+    HOME=$TMPDIR espflash save-image --chip esp32c3 --flash-size 4mb --merge --skip-padding \
+      --partition-table $out/partitions.csv \
+      $out/opendeskphone-wifi-adapter.elf $out/opendeskphone-wifi-adapter-flash.bin
   '';
 })

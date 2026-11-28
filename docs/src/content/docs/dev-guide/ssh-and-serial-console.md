@@ -57,7 +57,7 @@ Turning SSH off closes the listening socket but not open sessions, so turning SS
 
 ## Serial console
 
-The phone's serial port is the EHS port, the connector for an electronic hook switch (EHS) headset adapter.  A setting gives the port to either a headset adapter or the console.  With the default setting, Headset, the phone writes nothing to the port: no kernel messages, no shell, and no log output.  On the D40 thru D70, a [Wi-Fi adapter](../wifi.md#wi-fi-adapter) can also have the port under that setting.
+The phone's serial port is the EHS port, the connector for an electronic hook switch (EHS) headset adapter.  A setting gives the port to either a headset adapter or the console.  With the default setting, Headset, the phone writes nothing to the port: no kernel messages, no shell, and no log output.  On the D40 thru D70, a [Wi-Fi adapter](../wifi.md#build-a-wi-fi-adapter) can also have the port under that setting.
 
 ### Console mode
 

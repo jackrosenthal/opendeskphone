@@ -23,8 +23,8 @@
 #                          the same for the D80 (ARMv7, static)
 #   apps                   built-in phone apps (.wasm)
 #   wifi-adapter           the ESP32-C3 Wi-Fi adapter's firmware: ELF
-#                          images, and the app image the D40 thru D70
-#                          carry
+#                          images, the app image the D40 thru D70 carry,
+#                          and the flash image releases carry
 #   asterisk-modules       Asterisk with res_open_dpma, for the tests (x86-64)
 #   web                    frontend bundle
 #   rootfs-tree            the root file system as a directory (D40 thru

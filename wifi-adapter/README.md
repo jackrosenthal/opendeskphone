@@ -13,8 +13,6 @@ The phone link is UART1 of the ESP32-C3.  The EHS header's pins are in the Dev G
 | GND | Pin 1 or 6, ground |
 | 3V3 | Pin 4, 3.3 V supply from the phone |
 
-The ESP32-C3 draws up to about 350 mA in short peaks while it transmits.  Power the board from USB instead of pin 4 until the phone's supply is known to carry that.
-
 The boot ROM prints its log on GPIO21 at every reset; the phone ignores it.  The board's USB port, the chip's USB-Serial-JTAG, stays free for flashing and logs.
 
 ## Building
@@ -30,6 +28,7 @@ The result holds:
 | `opendeskphone-wifi-adapter.elf` | The firmware: phone link on UART1, logs on USB-Serial-JTAG |
 | `opendeskphone-wifi-adapter-usb.elf` | Phone link on USB-Serial-JTAG, logs on UART0 (GPIO21) |
 | `opendeskphone-wifi-adapter.bin` | The app image of the first, which the phones carry |
+| `opendeskphone-wifi-adapter-flash.bin` | The first as a whole flash image from offset 0, which releases carry as `wifi-adapter-esp32c3.bin` |
 | `partitions.csv` | The partition table |
 
 The USB build is for testing the phone's side on a workstation, with the board on USB in place of a phone's serial port.
@@ -65,6 +64,12 @@ espflash flash --monitor --partition-table result/partitions.csv --erase-parts o
 ```
 
 Erasing `otadata` makes the board start the image just flashed, which goes to `ota_0`, whichever slot ran before.  `cargo run --release` in this directory does the same with a local build.
+
+The flash image does the same without the ELF image or the partition table:
+
+```sh
+espflash write-bin 0x0 result/opendeskphone-wifi-adapter-flash.bin
+```
 
 ## Updates from the phone
 

@@ -25,9 +25,9 @@
 # `res_open_dpma-asterisk<major>-<arch>`.
 #
 # A pushed tag vX.Y.Z (the workspace version in Cargo.toml) also publishes
-# the seven images and the modules as a GitHub Release, and then publishes
-# dpma-bytes, dpma-proto, and opendeskphone-app-sdk to crates.io (trusted
-# publishing).
+# the eight images, the Wi-Fi adapter's flash image, and the modules as a
+# GitHub Release, and then publishes dpma-bytes, dpma-proto, and
+# opendeskphone-app-sdk to crates.io (trusted publishing).
 name: CI
 
 on:
@@ -113,6 +113,22 @@ jobs:
           cache: true
           stores: nix-new-{kernel,web,apps,brush,coreutils,sed,workspace}
           results: true
+
+      # The root file system carries the adapter's app image, so the
+      # adapter's firmware is in the store already.
+      - name: Copy the Wi-Fi adapter's flash image out of the store
+        run: |
+          mkdir dist
+          cp "$(nix build --no-link --print-out-paths .#wifi-adapter)/opendeskphone-wifi-adapter-flash.bin" \
+            dist/wifi-adapter-esp32c3.bin
+          ls -l dist
+
+      - name: Upload the Wi-Fi adapter's flash image
+        uses: actions/upload-artifact@v7
+        with:
+          name: wifi-adapter
+          path: dist
+          if-no-files-found: error
 
   # The D80's image: its firmware binary (built for its own processor,
   # with the touch skin, which the build checks it has, as the build of the
@@ -391,7 +407,7 @@ jobs:
 
   release:
     name: GitHub Release
-    needs: [model, d80, checks, open-dpma-fmt, open-dpma-test]
+    needs: [rootfs, model, d80, checks, open-dpma-fmt, open-dpma-test]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -437,6 +453,11 @@ jobs:
       - name: The modules
         run: find modules -name 'res_open_dpma-*.so' -exec mv -t dist {} +
 
+      - uses: actions/download-artifact@v8
+        with:
+          name: wifi-adapter
+          path: dist
+
       # Running the job again replaces the files of the release it made.
       - name: Create the release
         env:
@@ -444,9 +465,9 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" dist/*.eff dist/*.so LICENSE --clobber
+            gh release upload "$GITHUB_REF_NAME" dist/*.eff dist/*.so dist/*.bin LICENSE --clobber
           else
-            gh release create "$GITHUB_REF_NAME" dist/*.eff dist/*.so LICENSE --verify-tag --generate-notes
+            gh release create "$GITHUB_REF_NAME" dist/*.eff dist/*.so dist/*.bin LICENSE --verify-tag --generate-notes
           fi
 
   # Last, because a version on crates.io cannot be replaced: everything

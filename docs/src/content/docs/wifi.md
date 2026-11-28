@@ -15,25 +15,25 @@ You'll need:
 
 - An ESP32-C3 board with 4 MB of flash, e.g., the [Seeed Studio XIAO ESP32C3](https://wiki.seeedstudio.com/XIAO_ESP32C3_Getting_Started/)
 - Four jumper wires
-- A computer with the [Open Desk Phone build setup](dev-guide/building.md#prerequisites), to flash the board
+- A computer, to flash the board
 
 The adapter connects to the phone's EHS port, where a wireless headset's base would normally plug in, so you can't use both at once.
 
 ### 1. Flash the board
 
-You only do this once.  After that, the phone keeps the adapter up to date.
+1. Download `wifi-adapter-esp32c3.bin` from the [latest release](https://github.com/jackrosenthal/opendeskphone/releases/latest).
+2. Connect the board to the computer over USB.
+3. Write the file to the board at address `0x0`, with either:
+    - Espressif's [browser-based flasher](https://espressif.github.io/esptool-js/), in Chrome or Edge, or
+    - [espflash](https://github.com/esp-rs/espflash), from the command line:
 
-Connect the board to the computer over USB, then, in the Open Desk Phone source, run:
+      ```sh
+      espflash write-bin 0x0 wifi-adapter-esp32c3.bin
+      ```
 
-```sh
-nix build .#wifi-adapter
-espflash flash --partition-table result/partitions.csv --erase-parts otadata \
-    result/opendeskphone-wifi-adapter.elf
-```
+If the computer can't connect to the board, hold the board's **BOOT** button, press and release **RESET**, release **BOOT**, and try again.
 
-If [espflash](https://github.com/esp-rs/espflash) can't connect, hold the board's **BOOT** button, press and release **RESET**, release **BOOT**, and try again.
-
-### 2. Wire the board
+### 2. Connecting to the EHS port
 
 The diagram shows the EHS port as you face the port to attach the wires, with the empty position at the top right.
 
@@ -48,11 +48,7 @@ The diagram shows the EHS port as you face the port to attach the wires, with th
 
 If your board came with an antenna, as the XIAO does, snap the antenna onto the board.  Without the antenna, the adapter barely reaches the access point.
 
-The phone powers the board through pin 4.  If the adapter keeps restarting or dropping off Wi-Fi, power the board from USB instead, and leave pin 4 unconnected.
-
-### 3. Plug it in
-
-Connect the board to the phone.  Within a few seconds, **Wi-Fi** shows up under **Settings > Network**.  Then [connect to a network](#connect-to-a-network).
+Within a few seconds of connecting the board, **Wi-Fi** shows up under **Settings > Network**.  Then [connect to a network](#connect-to-a-network).
 
 If **Wi-Fi** doesn't show up, check two settings in the web interface: **EHS Port** on the **System** page must be **Headset**, and **EHS headset** on the **Settings** page must be **Auto** or **None**.
 
@@ -67,9 +63,9 @@ If your network hides its name, choose **Add hidden network** instead.  A phone 
 
 You can also add networks on the **Network** page of the web interface, or from your PBX with [`opendeskphone_wifi_network`](open-dpma/opendeskphone-options.md#opendeskphone_wifi_network).
 
-The phone joins open networks and WPA2-Personal networks, the kind with one shared passphrase.  WPA3 and WPA2-Enterprise don't work.
+The phone joins open networks and WPA2-Personal networks.  WPA3 and WPA2-Enterprise don't work.
 
-The phone gets an address by DHCP.  To set a static address instead, choose the saved network, then **IP settings**.
+To give the phone a static IP address on a Wi-Fi network, go to **Settings > Network > Wi-Fi**, choose the network under **Saved networks**, then choose **IP settings**.
 
 ## Adapter updates
 
