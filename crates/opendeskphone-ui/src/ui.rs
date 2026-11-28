@@ -1516,6 +1516,7 @@ impl Ui {
                     "forward" => Some(Some(menus::forward_menu())),
                     "paging" => Some(Some(menus::paging())),
                     "bluetooth" => Some(Some(crate::screens::bluetooth::screen())),
+                    "wifi" => Some(Some(crate::screens::wifi::screen())),
                     "settings" => Some(Some(menus::settings())),
                     // A gray model has no themes.
                     "theme" if !self.th.gray => Some(Some(menus::themes(&self.cfg))),

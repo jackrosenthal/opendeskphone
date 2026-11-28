@@ -22,6 +22,7 @@ pub(crate) mod dialpad;
 pub(crate) mod idle;
 pub(crate) mod menus;
 pub(crate) mod side;
+pub(crate) mod wifi;
 
 /// What every screen sees.
 pub(crate) struct Cx<'a> {
@@ -419,6 +420,8 @@ pub(crate) struct EditScreen {
     kb: crate::osk::Keyboard,
     /// Touch: where the field was drawn.
     field: IRect,
+    /// A line by the field on what it takes ([`EditScreen::hint`]).
+    hint: &'static str,
 }
 
 /// Touch: the region of [`EditScreen`]'s field.
@@ -443,7 +446,14 @@ impl EditScreen {
             done: Box::new(done),
             kb: crate::osk::Keyboard::new(mode),
             field: IRect::default(),
+            hint: "",
         })
+    }
+
+    /// A line by the field on what it takes ("8 to 63 characters").
+    pub fn hint(mut self: Box<Self>, hint: &'static str) -> Box<EditScreen> {
+        self.hint = hint;
+        self
     }
 
     /// Touch: what the keyboard's action key says: what taking the text
@@ -463,6 +473,8 @@ impl EditScreen {
         widgets::text_field(c, th, self.field, &self.text, self.cursor as usize, self.mode, true, pending, "", Font::Normal);
         // (A touch in the field moves the cursor: nothing is pressed.)
         c.hit_quiet(self.field, Hit::Custom(EDIT_FIELD));
+        let above = IRect::new(self.field.x, self.field.y - th.pad - th.line_h, self.field.w, th.line_h);
+        c.text_in(th.font(Font::Normal), above, self.hint, th.secondary, HAlign::Left);
         self.kb.draw(c, th, keys);
     }
 }
@@ -533,6 +545,8 @@ impl Screen for EditScreen {
         let h = if th.gray { th.line_h + 4 } else { th.px(40) };
         let r = IRect::new(body.x + th.pad * 2, body.y + (body.h - h) / 2, body.w - th.pad * 4, h);
         widgets::text_field(c, th, r, &self.text, self.cursor as usize, self.mode, true, self.tap.pending(cx.now_ms), "", Font::Normal);
+        let below = IRect::new(r.x, r.bottom() + th.pad, r.w, th.line_h);
+        c.text_in(th.font(Font::Normal), below, self.hint, th.secondary, HAlign::Center);
     }
     fn deadline(&self, cx: &Cx) -> Option<u64> {
         self.tap.deadline_ms().filter(|d| *d > cx.now_ms)

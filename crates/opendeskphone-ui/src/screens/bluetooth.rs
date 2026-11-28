@@ -420,7 +420,7 @@ fn touch_row(cx: &Cx, c: &mut Canvas, r: IRect, row: Row, i: usize) {
 
 /// A message in the middle of `r`: a line, and a dimmer hint under it.
 /// (Touch: [`menus::empty_state`].)
-fn message(c: &mut Canvas, th: &Theme, r: IRect, text: &str, hint: &str) {
+pub(crate) fn message(c: &mut Canvas, th: &Theme, r: IRect, text: &str, hint: &str) {
     if th.touch() {
         return menus::empty_state(c, th, r, text, hint);
     }
@@ -433,17 +433,17 @@ fn message(c: &mut Canvas, th: &Theme, r: IRect, text: &str, hint: &str) {
     c.text_wrapped(f, hint_r, hint, th.secondary, HAlign::Center, th.line_h);
 }
 
-/// "Searching" at the right of the title bar, followed by three dots that
-/// light one after the other.
-fn searching(c: &mut Canvas, th: &Theme, title: IRect, now_ms: u64) {
+/// `text` ("Searching") at the right of the title bar, followed by three
+/// dots that light one after the other.
+pub(crate) fn searching(c: &mut Canvas, th: &Theme, title: IRect, now_ms: u64, text: &str) {
     let (dot, gap) = if th.gray { (3, 2) } else { (th.px(6), th.px(4)) };
     let dots_w = PULSE_DOTS as i32 * (dot + gap) - gap;
     let f = th.font(Font::Normal);
-    let tw = f.width(tr::BT_SEARCHING);
+    let tw = f.width(text);
     // Touch: left of the home button, which is at the bar's right.
     let right = if th.touch() && c.nav().back { title.right() - th.back_w } else { title.right() - th.title_pad };
     let x = right - dots_w - th.pad - tw;
-    c.text_in(f, IRect::new(x, title.y, tw, title.h), tr::BT_SEARCHING, th.title_fg, HAlign::Left);
+    c.text_in(f, IRect::new(x, title.y, tw, title.h), text, th.title_fg, HAlign::Left);
     let lit = now_ms / PULSE_MS % PULSE_DOTS;
     // On the text's baseline, as an ellipsis would be.
     let y = title.y + (title.h - f.height()) / 2 + f.ascent as i32 - dot;
@@ -453,8 +453,13 @@ fn searching(c: &mut Canvas, th: &Theme, title: IRect, now_ms: u64) {
     }
 }
 
+/// The next step of the searching indicator ([`searching`]).
+pub(crate) fn pulse_deadline(now_ms: u64) -> u64 {
+    (now_ms / PULSE_MS + 1) * PULSE_MS
+}
+
 /// The text of an error as a sentence: its first letter capitalized.
-fn sentence(s: &str) -> String {
+pub(crate) fn sentence(s: &str) -> String {
     let mut chars = s.chars();
     chars.next().map(|first| first.to_uppercase().chain(chars).collect()).unwrap_or_default()
 }
@@ -630,7 +635,7 @@ impl Screen for BluetoothScreen {
             return;
         }
         if bt.discovering {
-            searching(c, th, title, cx.now_ms);
+            searching(c, th, title, cx.now_ms, tr::BT_SEARCHING);
         }
         // Touch: the search, across the bottom; while one is under way the
         // button says so and does nothing.
@@ -675,7 +680,7 @@ impl Screen for BluetoothScreen {
 
     fn deadline(&self, cx: &Cx) -> Option<u64> {
         // The next step of the searching indicator.
-        cx.st.bluetooth.discovering.then(|| (cx.now_ms / PULSE_MS + 1) * PULSE_MS)
+        cx.st.bluetooth.discovering.then(|| pulse_deadline(cx.now_ms))
     }
 }
 

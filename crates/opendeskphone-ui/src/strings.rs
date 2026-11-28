@@ -319,6 +319,67 @@ pub const BT_FORGET_TITLE: &str = "Forget headset";
 pub const BT_FORGET_SENTENCE: &str = "is unpaired from this phone. To use it again, pair it again.";
 pub const BT_FORGET_DEVICE: &str = "Forget this headset";
 
+// Wi-Fi.
+pub const WIFI: &str = "Wi-Fi";
+pub const ETHERNET: &str = "Ethernet";
+pub const CONNECTION: &str = "Connection";
+pub const WIFI_NETWORK: &str = "Wi-Fi network";
+pub const SIGNAL: &str = "Signal";
+pub const WIFI_UNAVAILABLE: &str = "Wi-Fi is not available";
+pub const WIFI_UNAVAILABLE_HINT: &str = "The phone did not find its Wi-Fi hardware. Restart the phone to try again.";
+pub const WIFI_SCANNING: &str = "Scanning";
+pub const WIFI_SCAN: &str = "Scan";
+/// Touch: the scan's button.
+pub const WIFI_SCAN_NETWORKS: &str = "Scan for networks";
+pub const WIFI_SCANNING_BUTTON: &str = "Scanning\u{2026}";
+pub const WIFI_SAVED: &str = "Saved networks";
+pub const WIFI_FOUND: &str = "Networks found";
+pub const WIFI_LOOKING: &str = "Looking for networks\u{2026}";
+pub const WIFI_NONE_FOUND: &str = "No networks found";
+pub const WIFI_ADD_HIDDEN: &str = "Add hidden network";
+pub const WIFI_JOIN: &str = "Join";
+pub const WIFI_ON_ETHERNET: &str = "Using Ethernet. Saved networks are used when the cable is unplugged.";
+pub const WIFI_NOT_CONNECTED: &str = "Not connected. Choose a network to join.";
+/// Followed by the network's name.
+pub const WIFI_CONNECTED_TO: &str = "Connected to";
+pub const WIFI_CONNECTING_TO: &str = "Connecting to";
+pub const WIFI_NO_NETWORK: &str = "No Wi-Fi network";
+pub const WIFI_CONNECTED: &str = "Connected";
+pub const WIFI_CONNECTING: &str = "Connecting\u{2026}";
+pub const WIFI_FAILED: &str = "Failed";
+pub const WIFI_OUT_OF_RANGE: &str = "Out of range";
+pub const WIFI_UNSUPPORTED: &str = "Not supported";
+pub const WIFI_WRONG_PASSPHRASE: &str = "Wrong passphrase";
+pub const WIFI_NOT_FOUND: &str = "No saved network in range";
+pub const WIFI_REJECTED: &str = "The network refused the phone";
+pub const WIFI_NO_ADDRESS: &str = "Joined, but got no IP address";
+pub const WIFI_COULD_NOT_CONNECT: &str = "Could not connect";
+/// Followed by the network's name.
+pub const WIFI_PASSPHRASE_FOR: &str = "Passphrase for";
+pub const WIFI_PASSPHRASE_HINT: &str = "8 to 63 characters";
+pub const WIFI_NAME: &str = "Network name";
+pub const WIFI_SECURITY: &str = "Security";
+pub const WIFI_WPA2: &str = "WPA2";
+pub const WIFI_OPEN: &str = "None";
+pub const WIFI_PASSPHRASE: &str = "Passphrase";
+pub const WIFI_NOT_SET: &str = "Not set";
+pub const WIFI_JOIN_NETWORK: &str = "Join network";
+pub const WIFI_NAME_NEEDED: &str = "Name needed";
+pub const WIFI_CHECK_PASSPHRASE: &str = "Check passphrase";
+pub const WIFI_CONNECT_NOW: &str = "Connect now";
+pub const WIFI_CHANGE_PASSPHRASE: &str = "Change passphrase";
+pub const WIFI_IP_SETTINGS: &str = "IP settings";
+pub const WIFI_FROM_SERVER: &str = "Set by the provisioning server";
+pub const WIFI_CHECK_ADDRESSES: &str = "Check addresses";
+pub const WIFI_FORGET: &str = "Forget network";
+pub const WIFI_FORGET_TITLE: &str = "Forget network";
+/// After the network's name.
+pub const WIFI_FORGET_SENTENCE: &str = "is removed from this phone. To use it again, join it again.";
+pub const WIFI_EXCELLENT: &str = "Excellent";
+pub const WIFI_GOOD: &str = "Good";
+pub const WIFI_FAIR: &str = "Fair";
+pub const WIFI_WEAK: &str = "Weak";
+
 // Touch (D80): the idle screen, the dialer, and the call screen.
 pub const KEYPAD: &str = "Keypad";
 pub const HIDE_KEYPAD: &str = "Hide Keypad";
