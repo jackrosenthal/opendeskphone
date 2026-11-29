@@ -295,7 +295,9 @@ impl Screen for Dialer {
             self.close_live(cx);
             Nav::Pop
         } else {
-            Nav::Stay
+            // A transfer or conference dialer leaves the call on the
+            // handset for the phone to hang up.
+            Nav::Ignored
         }
     }
     fn wallpaper(&self) -> bool {

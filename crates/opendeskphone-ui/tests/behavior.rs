@@ -298,6 +298,19 @@ fn incoming_call_keys() {
 }
 
 #[test]
+fn hanging_up_in_the_transfer_dialer_ends_the_call() {
+    let mut r = Rig::new(Model::D60);
+    let id = r.add_call(CallState::Active);
+    r.store.update::<Audio, _>(|a| a.path = AudioPath::Handset);
+    r.hook(true);
+    r.call_cmds();
+    r.tap(Key::Transfer);
+    assert_eq!(r.screen(), "dialer");
+    r.hook(false);
+    assert_eq!(r.call_cmds(), vec![Command::Hangup { call: id }]);
+}
+
+#[test]
 fn active_call_keys() {
     let mut r = Rig::new(Model::D50);
     let id = r.add_call(CallState::Active);

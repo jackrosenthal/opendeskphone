@@ -827,7 +827,8 @@ impl Stack {
         }
     }
 
-    fn hook(&mut self, cx: &Cx, off_hook: bool) {
+    /// `path` is the audio path from before the hookswitch changed.
+    fn hook(&mut self, cx: &Cx, off_hook: bool, path: AudioPath) {
         let nav = self.top().hook(cx, off_hook);
         if !matches!(nav, Nav::Ignored) {
             self.apply(cx, nav);
@@ -846,7 +847,7 @@ impl Stack {
         } else if !calls.is_idle() {
             // Hanging up ends the call that is on the handset; calls on
             // the speaker or headset continue.
-            if matches!(cx.st.audio.path, AudioPath::Handset | AudioPath::None) {
+            if matches!(path, AudioPath::Handset | AudioPath::None) {
                 let target = calls
                     .focused()
                     .filter(|c| !c.state.is_ended() && c.state != CallState::Ringing && !c.state.is_held())
@@ -855,7 +856,7 @@ impl Stack {
                     cx.post(Command::Hangup { call: c.id });
                 }
             }
-        } else if cx.st.audio.path == AudioPath::Handset {
+        } else if path == AudioPath::Handset {
             cx.post(Command::SetAudioPath { path: AudioPath::None });
         }
     }
@@ -1288,6 +1289,10 @@ impl Ui {
     /// Feeds a hookswitch change.
     pub fn hook(&mut self, off_hook: bool, source: InputSource) {
         self.off_hook = off_hook;
+        // The audio subsystem answers the event on another thread by moving
+        // a call off the replaced handset to the speaker, so the path is
+        // read before the event goes out.
+        let path = self.store.read::<ds::Audio, _>(|a| a.path);
         self.store.emit(Event::Hook { off_hook, source });
         self.activity();
         if self.popup.take().is_some() {
@@ -1297,7 +1302,7 @@ impl Ui {
         if self.nav.kind == BaseKind::Update {
             return;
         }
-        self.with_cx(|nav, cx| nav.hook(cx, off_hook));
+        self.with_cx(|nav, cx| nav.hook(cx, off_hook, path));
     }
 
     /// Feeds one event of a finger on the main screen, at pixel (`x`,
