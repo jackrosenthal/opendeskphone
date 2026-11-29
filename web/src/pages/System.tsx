@@ -1,6 +1,17 @@
 import { useMutation, useQuery } from "@connectrpc/connect-query";
 import { useRef, useState, type FormEvent } from "react";
-import { Alert, Button, Card, ConfirmButton, Dpma, Field, Input, KeyValue, PageHeader, Toggle } from "../components/ui";
+import {
+  Alert,
+  Button,
+  Card,
+  ConfirmButton,
+  Dpma,
+  Field,
+  Input,
+  KeyValue,
+  PageHeader,
+  Toggle,
+} from "../components/ui";
 import { AuthService } from "../gen/opendeskphone/v1/auth_pb";
 import { NetworkService } from "../gen/opendeskphone/v1/network_pb";
 import { SystemService, type McpServer } from "../gen/opendeskphone/v1/system_pb";
@@ -26,7 +37,8 @@ function PasswordForm() {
       setAgain("");
       setDone(true);
       const s = getSession();
-      if (s.status === "authenticated") setSession({ status: "authenticated", info: { ...s.info, defaultPassword: false } });
+      if (s.status === "authenticated")
+        setSession({ status: "authenticated", info: { ...s.info, defaultPassword: false } });
     },
   });
   const mismatch = again !== "" && next !== again;
@@ -38,13 +50,35 @@ function PasswordForm() {
   return (
     <form onSubmit={submit} className="space-y-4">
       <Field label="Current password">
-        <Input type="password" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} />
+        <Input
+          type="password"
+          autoComplete="current-password"
+          required
+          value={current}
+          onChange={(e) => setCurrent(e.target.value)}
+        />
       </Field>
       <Field label="New password">
-        <Input type="password" autoComplete="new-password" required minLength={4} value={next} onChange={(e) => setNext(e.target.value)} />
+        <Input
+          type="password"
+          autoComplete="new-password"
+          required
+          minLength={4}
+          value={next}
+          onChange={(e) => setNext(e.target.value)}
+        />
       </Field>
-      <Field label="Confirm new password" hint={mismatch ? <span className="text-red-600">Passwords do not match.</span> : undefined}>
-        <Input type="password" autoComplete="new-password" required value={again} onChange={(e) => setAgain(e.target.value)} />
+      <Field
+        label="Confirm new password"
+        hint={mismatch ? <span className="text-red-600">Passwords do not match.</span> : undefined}
+      >
+        <Input
+          type="password"
+          autoComplete="new-password"
+          required
+          value={again}
+          onChange={(e) => setAgain(e.target.value)}
+        />
       </Field>
       <ErrorNote error={change.error} />
       {done && <Alert tone="green" title="Password changed." />}
@@ -63,7 +97,17 @@ const time: Item[] = [
 ];
 
 const logging: Item[] = [
-  { id: "log_level", label: "Log level", type: "choice", options: [["error", "Error"], ["warning", "Warning"], ["information", "Info"], ["debug", "Debug"]] },
+  {
+    id: "log_level",
+    label: "Log level",
+    type: "choice",
+    options: [
+      ["error", "Error"],
+      ["warning", "Warning"],
+      ["information", "Info"],
+      ["debug", "Debug"],
+    ],
+  },
   { id: "enable_logging", label: "Remote syslog", type: "bool" },
   { id: "log_server", label: "Syslog server", type: "text" },
   { id: "log_port", label: "Syslog port", type: "number", min: 1, max: 65535 },
@@ -89,7 +133,11 @@ function DateTime() {
         <Button size="sm" onClick={() => sync.mutate({})} busy={sync.isPending}>
           Sync Now
         </Button>
-        <Button size="sm" onClick={() => setTime.mutate({ unixSecs: BigInt(Math.floor(Date.now() / 1000)) })} busy={setTime.isPending}>
+        <Button
+          size="sm"
+          onClick={() => setTime.mutate({ unixSecs: BigInt(Math.floor(Date.now() / 1000)) })}
+          busy={setTime.isPending}
+        >
           Use Browser Time
         </Button>
       </div>
@@ -110,7 +158,9 @@ function Backup() {
   async function download() {
     setError(undefined);
     const r = await backup.mutateAsync({});
-    const url = URL.createObjectURL(new Blob([r.archive as BlobPart], { type: "application/gzip" }));
+    const url = URL.createObjectURL(
+      new Blob([r.archive as BlobPart], { type: "application/gzip" }),
+    );
     const a = document.createElement("a");
     a.href = url;
     a.download = r.filename;
@@ -133,12 +183,26 @@ function Backup() {
           <Button onClick={download} busy={backup.isPending}>
             Download Backup
           </Button>
-          <input ref={file} type="file" accept=".gz,.tgz,application/gzip" className="hidden" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0]).finally(() => (e.target.value = ""))} />
+          <input
+            ref={file}
+            type="file"
+            accept=".gz,.tgz,application/gzip"
+            className="hidden"
+            onChange={(e) =>
+              e.target.files?.[0] && upload(e.target.files[0]).finally(() => (e.target.value = ""))
+            }
+          />
           <Button onClick={() => file.current?.click()} busy={restore.isPending}>
             Restore Backup
           </Button>
           <div className="flex-1" />
-          <ConfirmButton label="Factory Reset" title="Factory reset?" confirmLabel="Factory Reset" requireText={model || "RESET"} onConfirm={() => reset.mutateAsync({ confirm: model })} />
+          <ConfirmButton
+            label="Factory Reset"
+            title="Factory reset?"
+            confirmLabel="Factory Reset"
+            requireText={model || "RESET"}
+            onConfirm={() => reset.mutateAsync({ confirm: model })}
+          />
         </div>
       </div>
     </Card>
@@ -154,12 +218,20 @@ function McpCard() {
     setError(undefined);
     setMcp(r.mcpServer);
   };
-  const enable = useMutation(SystemService.method.setMcpEnabled, { onSuccess: done, onError: setError });
-  const setPw = useMutation(SystemService.method.setMcpPassword, { onSuccess: (r: { mcpServer?: McpServer }) => (done(r), setPassword("")), onError: setError });
+  const enable = useMutation(SystemService.method.setMcpEnabled, {
+    onSuccess: done,
+    onError: setError,
+  });
+  const setPw = useMutation(SystemService.method.setMcpPassword, {
+    onSuccess: (r: { mcpServer?: McpServer }) => (done(r), setPassword("")),
+    onError: setError,
+  });
 
   const server = mcp ?? loaded.data?.mcpServer;
   const enabled = server?.enabled;
-  const pwDpma = viaDpma(server && { locked: server.passwordLocked, source: server.passwordSource });
+  const pwDpma = viaDpma(
+    server && { locked: server.passwordLocked, source: server.passwordSource },
+  );
   const pwDisabled = !server || server.passwordLocked;
 
   function submit(e: FormEvent) {
@@ -172,7 +244,12 @@ function McpCard() {
       <div className="space-y-4">
         <ErrorNote error={error ?? loaded.error} />
         <Dpma on={viaDpma(enabled)}>
-          <Toggle label="Enabled" checked={enabled?.value ?? false} disabled={!server || enabled?.locked || enable.isPending} onChange={(v) => enable.mutate({ enabled: v })} />
+          <Toggle
+            label="Enabled"
+            checked={enabled?.value ?? false}
+            disabled={!server || enabled?.locked || enable.isPending}
+            onChange={(v) => enable.mutate({ enabled: v })}
+          />
         </Dpma>
         <KeyValue
           rows={[
@@ -202,7 +279,13 @@ function McpCard() {
               (pwDisabled ? (
                 <Button disabled>Remove Password</Button>
               ) : (
-                <ConfirmButton variant="secondary" label="Remove Password" title="Remove the MCP password?" confirmLabel="Remove" onConfirm={() => setPw.mutateAsync({ password: "" })} />
+                <ConfirmButton
+                  variant="secondary"
+                  label="Remove Password"
+                  title="Remove the MCP password?"
+                  confirmLabel="Remove"
+                  onConfirm={() => setPw.mutateAsync({ password: "" })}
+                />
               ))}
           </form>
         </Dpma>

@@ -1,6 +1,16 @@
 import { useMutation, useQuery } from "@connectrpc/connect-query";
 import { useRef, useState, type ReactNode } from "react";
-import { Alert, Badge, Button, Card, ConfirmButton, Dpma, KeyValue, Spinner, Toggle } from "../components/ui";
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  ConfirmButton,
+  Dpma,
+  KeyValue,
+  Spinner,
+  Toggle,
+} from "../components/ui";
 import { Bank, FirmwareService, TrialBoot, UpdatePhase } from "../gen/opendeskphone/v1/firmware_pb";
 import { bytes } from "../lib/format";
 import { bankNames, label, modelName, updatePhaseNames } from "../lib/labels";
@@ -16,8 +26,17 @@ function Bar({ fraction, label }: { fraction: number; label: ReactNode }) {
         <span>{label}</span>
         <span className="tabular-nums text-slate-500">{Math.round(fraction * 100)}%</span>
       </div>
-      <div className="h-2.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700" role="progressbar" aria-valuenow={Math.round(fraction * 100)} aria-valuemin={0} aria-valuemax={100}>
-        <div className="h-full rounded-full bg-brand-600 transition-[width] duration-300" style={{ width: `${Math.min(100, fraction * 100)}%` }} />
+      <div
+        className="h-2.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700"
+        role="progressbar"
+        aria-valuenow={Math.round(fraction * 100)}
+        aria-valuemin={0}
+        aria-valuemax={100}
+      >
+        <div
+          className="h-full rounded-full bg-brand-600 transition-[width] duration-300"
+          style={{ width: `${Math.min(100, fraction * 100)}%` }}
+        />
       </div>
     </div>
   );
@@ -35,12 +54,20 @@ const span: Partial<Record<UpdatePhase, [number, number]>> = {
 
 function ProvisionedFirmware({ onError }: { onError: (e: unknown) => void }) {
   const policy = useQuery(FirmwareService.method.getProvisionedFirmwarePolicy, {});
-  const set = useMutation(FirmwareService.method.setProvisionedFirmwarePolicy, { onError, onSuccess: () => (onError(undefined), policy.refetch()) });
+  const set = useMutation(FirmwareService.method.setProvisionedFirmwarePolicy, {
+    onError,
+    onSuccess: () => (onError(undefined), policy.refetch()),
+  });
   const ignore = policy.data?.ignore;
   const dpma = viaDpma(ignore);
   return (
     <Dpma on={dpma} className="border-t border-slate-100 pt-4 dark:border-slate-800">
-      <Toggle label="Ignore DPMA firmware updates" checked={ignore?.value ?? false} disabled={!ignore || ignore.locked || set.isPending} onChange={(v) => set.mutate({ ignore: v })} />
+      <Toggle
+        label="Ignore DPMA firmware updates"
+        checked={ignore?.value ?? false}
+        disabled={!ignore || ignore.locked || set.isPending}
+        onChange={(v) => set.mutate({ ignore: v })}
+      />
     </Dpma>
   );
 }
@@ -77,7 +104,10 @@ export function FirmwareCard() {
     );
   }
   const up = pending.data?.status?.uploaded;
-  const working = fw.phase !== UpdatePhase.IDLE && fw.phase !== UpdatePhase.COMPLETE && fw.phase !== UpdatePhase.FAILED;
+  const working =
+    fw.phase !== UpdatePhase.IDLE &&
+    fw.phase !== UpdatePhase.COMPLETE &&
+    fw.phase !== UpdatePhase.FAILED;
   // A D80 receives an upload without knowing its length: the browser's
   // share of the upload is the progress then.
   const receiving = fw.phase === UpdatePhase.RECEIVING && sending !== undefined;
@@ -102,26 +132,56 @@ export function FirmwareCard() {
       <div className="space-y-4">
         <ErrorNote error={error} />
         {fw.trial === TrialBoot.PENDING && (
-          <Alert tone="blue" title={`Firmware trial: ${fw.trialBootsLeft} ${fw.trialBootsLeft === 1 ? "boot" : "boots"} left.`}>
+          <Alert
+            tone="blue"
+            title={`Firmware trial: ${fw.trialBootsLeft} ${fw.trialBootsLeft === 1 ? "boot" : "boots"} left.`}
+          >
             <div className="mt-2 flex gap-2">
               <Button size="sm" onClick={() => confirm.mutate({})}>
                 Keep
               </Button>
-              <ConfirmButton size="sm" variant="secondary" label="Roll Back" title="Roll back to the previous firmware?" confirmLabel="Roll Back" onConfirm={() => rollback.mutateAsync({})} />
+              <ConfirmButton
+                size="sm"
+                variant="secondary"
+                label="Roll Back"
+                title="Roll back to the previous firmware?"
+                confirmLabel="Roll Back"
+                onConfirm={() => rollback.mutateAsync({})}
+              />
             </div>
           </Alert>
         )}
-        {fw.trial === TrialBoot.ROLLED_BACK && <Alert tone="red" title="The last firmware update was rolled back.">{fw.rollbackReason}</Alert>}
+        {fw.trial === TrialBoot.ROLLED_BACK && (
+          <Alert tone="red" title="The last firmware update was rolled back.">
+            {fw.rollbackReason}
+          </Alert>
+        )}
         <KeyValue
           rows={[
             ["Version", `Open Desk Phone ${fw.runningVersion}`],
-            ["Active bank", fw.runningBank !== Bank.UNSPECIFIED ? label(bankNames, fw.runningBank, Bank[fw.runningBank]) : ""],
+            [
+              "Active bank",
+              fw.runningBank !== Bank.UNSPECIFIED
+                ? label(bankNames, fw.runningBank, Bank[fw.runningBank])
+                : "",
+            ],
           ]}
         />
         {working && !receiving ? (
-          <Bar fraction={overall} label={<>{label(updatePhaseNames, fw.phase, UpdatePhase[fw.phase])}{fw.incomingVersion && ` · ${version(fw.incomingVersion)}`}</>} />
+          <Bar
+            fraction={overall}
+            label={
+              <>
+                {label(updatePhaseNames, fw.phase, UpdatePhase[fw.phase])}
+                {fw.incomingVersion && ` · ${version(fw.incomingVersion)}`}
+              </>
+            }
+          />
         ) : fw.phase === UpdatePhase.COMPLETE ? (
-          <Alert tone="green" title={`Firmware ${version(fw.incomingVersion)} installed. Reboot to activate.`} />
+          <Alert
+            tone="green"
+            title={`Firmware ${version(fw.incomingVersion)} installed. Reboot to activate.`}
+          />
         ) : sending !== undefined ? (
           <Bar fraction={sending} label="Uploading" />
         ) : up ? (
@@ -133,12 +193,31 @@ export function FirmwareCard() {
                 ["Size", bytes(up.size)],
               ]}
             />
-            {!up.modelMatches && <Alert tone="red" title={modelName(up.model) ? `This firmware is for the ${modelName(up.model)}.` : "This firmware is for another model."} />}
+            {!up.modelMatches && (
+              <Alert
+                tone="red"
+                title={
+                  modelName(up.model)
+                    ? `This firmware is for the ${modelName(up.model)}.`
+                    : "This firmware is for another model."
+                }
+              />
+            )}
             <div className="flex gap-2">
               {up.isStock ? (
-                <ConfirmButton label="Install" title="Install stock Digium firmware?" confirmLabel="Install" onConfirm={() => install.mutateAsync({ uploadId: up.uploadId, allowStock: true })} />
+                <ConfirmButton
+                  label="Install"
+                  title="Install stock Digium firmware?"
+                  confirmLabel="Install"
+                  onConfirm={() => install.mutateAsync({ uploadId: up.uploadId, allowStock: true })}
+                />
               ) : (
-                <Button variant="primary" disabled={!up.modelMatches} busy={install.isPending} onClick={() => install.mutate({ uploadId: up.uploadId, allowStock: false })}>
+                <Button
+                  variant="primary"
+                  disabled={!up.modelMatches}
+                  busy={install.isPending}
+                  onClick={() => install.mutate({ uploadId: up.uploadId, allowStock: false })}
+                >
                   Install
                 </Button>
               )}
@@ -147,8 +226,20 @@ export function FirmwareCard() {
           </div>
         ) : (
           <>
-            {fw.phase === UpdatePhase.FAILED && <Alert tone="red" title="Firmware update failed.">{fw.error}</Alert>}
-            <input ref={file} type="file" accept=".eff" className="hidden" onChange={(e) => e.target.files?.[0] && send(e.target.files[0]).then(() => (e.target.value = ""))} />
+            {fw.phase === UpdatePhase.FAILED && (
+              <Alert tone="red" title="Firmware update failed.">
+                {fw.error}
+              </Alert>
+            )}
+            <input
+              ref={file}
+              type="file"
+              accept=".eff"
+              className="hidden"
+              onChange={(e) =>
+                e.target.files?.[0] && send(e.target.files[0]).then(() => (e.target.value = ""))
+              }
+            />
             <Button variant="primary" onClick={() => file.current?.click()}>
               Upload Firmware
             </Button>

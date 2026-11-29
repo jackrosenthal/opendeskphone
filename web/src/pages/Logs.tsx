@@ -55,10 +55,16 @@ export function Logs() {
   }, [entries, follow]);
 
   const q = filter.trim().toLowerCase();
-  const shown = q ? entries.filter((e) => e.message.toLowerCase().includes(q) || e.target.toLowerCase().includes(q)) : entries;
+  const shown = q
+    ? entries.filter(
+        (e) => e.message.toLowerCase().includes(q) || e.target.toLowerCase().includes(q),
+      )
+    : entries;
 
   function download() {
-    const url = URL.createObjectURL(new Blob([shown.map(line).join("\n") + "\n"], { type: "text/plain" }));
+    const url = URL.createObjectURL(
+      new Blob([shown.map(line).join("\n") + "\n"], { type: "text/plain" }),
+    );
     const a = document.createElement("a");
     a.href = url;
     a.download = "opendeskphone.log";
@@ -76,14 +82,25 @@ export function Logs() {
       )}
       <Card>
         <div className="mb-3 flex flex-wrap items-center gap-3">
-          <Select className="!w-auto" value={level} onChange={(e) => setLevel(Number(e.target.value))} aria-label="Log level">
+          <Select
+            className="!w-auto"
+            value={level}
+            onChange={(e) => setLevel(Number(e.target.value))}
+            aria-label="Log level"
+          >
             <option value={LogLevel.ERROR}>Error</option>
             <option value={LogLevel.WARN}>Warning</option>
             <option value={LogLevel.INFO}>Info</option>
             <option value={LogLevel.DEBUG}>Debug</option>
             <option value={LogLevel.TRACE}>Trace</option>
           </Select>
-          <Input className="max-w-xs" placeholder="Filter" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filter" />
+          <Input
+            className="max-w-xs"
+            placeholder="Filter"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            aria-label="Filter"
+          />
           <Toggle label="Auto-scroll" checked={follow} onChange={setFollow} />
           <div className="flex-1" />
           <span className="text-xs tabular-nums text-slate-500">{shown.length} lines</span>
@@ -97,15 +114,28 @@ export function Logs() {
             Download
           </Button>
         </div>
-        <div ref={box} className="h-[60vh] overflow-auto rounded-lg bg-slate-50 p-3 font-mono text-xs leading-5 ring-1 ring-inset ring-slate-200 dark:bg-slate-950 dark:ring-slate-800" onWheel={() => box.current && setFollow(box.current.scrollTop + box.current.clientHeight >= box.current.scrollHeight - 24)}>
+        <div
+          ref={box}
+          className="h-[60vh] overflow-auto rounded-lg bg-slate-50 p-3 font-mono text-xs leading-5 ring-1 ring-inset ring-slate-200 dark:bg-slate-950 dark:ring-slate-800"
+          onWheel={() =>
+            box.current &&
+            setFollow(
+              box.current.scrollTop + box.current.clientHeight >= box.current.scrollHeight - 24,
+            )
+          }
+        >
           {shown.length === 0 ? (
             <p className="text-slate-400">{q ? "No results" : "No log entries"}</p>
           ) : (
             shown.map((e) => (
               <div key={String(e.seq)} className="whitespace-pre-wrap break-words">
-                <span className="text-slate-400">{new Date(Number(e.unixMs)).toLocaleTimeString(undefined, { hour12: false })}</span>{" "}
-                <span className={cx("font-semibold", levelStyle[e.level])}>{(LogLevel[e.level] ?? "").padEnd(5)}</span> <span className="text-slate-500">{e.target}</span>{" "}
-                <span>{e.message}</span>
+                <span className="text-slate-400">
+                  {new Date(Number(e.unixMs)).toLocaleTimeString(undefined, { hour12: false })}
+                </span>{" "}
+                <span className={cx("font-semibold", levelStyle[e.level])}>
+                  {(LogLevel[e.level] ?? "").padEnd(5)}
+                </span>{" "}
+                <span className="text-slate-500">{e.target}</span> <span>{e.message}</span>
               </div>
             ))
           )}

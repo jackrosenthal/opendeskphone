@@ -63,8 +63,16 @@ export default function Shell() {
     if (!host) return;
     setOver("");
     // The UI's one monospace family (index.css).
-    const fontFamily = getComputedStyle(document.documentElement).getPropertyValue("--font-mono").trim() || "monospace";
-    const term = new Terminal({ cursorBlink: true, fontFamily, fontSize: FONT_SIZE, scrollback: 5000, theme });
+    const fontFamily =
+      getComputedStyle(document.documentElement).getPropertyValue("--font-mono").trim() ||
+      "monospace";
+    const term = new Terminal({
+      cursorBlink: true,
+      fontFamily,
+      fontSize: FONT_SIZE,
+      scrollback: 5000,
+      theme,
+    });
     const fit = new FitAddon();
     term.loadAddon(fit);
 
@@ -93,7 +101,8 @@ export default function Shell() {
         while (queue.length > 0 && !done) {
           let size = 0;
           let n = 0;
-          while (n < queue.length && (n === 0 || size + queue[n].length <= INPUT_CHUNK)) size += queue[n++].length;
+          while (n < queue.length && (n === 0 || size + queue[n].length <= INPUT_CHUNK))
+            size += queue[n++].length;
           const data = new Uint8Array(size);
           let at = 0;
           for (const part of queue.splice(0, n)) {
@@ -110,7 +119,8 @@ export default function Shell() {
     }
     function input(bytes: Uint8Array) {
       if (done) return;
-      for (let at = 0; at < bytes.length; at += INPUT_CHUNK) queue.push(bytes.subarray(at, at + INPUT_CHUNK));
+      for (let at = 0; at < bytes.length; at += INPUT_CHUNK)
+        queue.push(bytes.subarray(at, at + INPUT_CHUNK));
       inputTimer ??= window.setTimeout(() => {
         inputTimer = undefined;
         void flush();
@@ -142,7 +152,8 @@ export default function Shell() {
     });
 
     const heartbeat = window.setInterval(() => {
-      if (id && !done && !sending && queue.length === 0) shell.writeShell({ sessionId: id, data: new Uint8Array() }).catch(() => {});
+      if (id && !done && !sending && queue.length === 0)
+        shell.writeShell({ sessionId: id, data: new Uint8Array() }).catch(() => {});
     }, HEARTBEAT_MS);
     // Leaving the page ends the shell at once.  A browser may keep a page
     // it navigated away from, and its connections, for a while; this
@@ -179,7 +190,10 @@ export default function Shell() {
       resized.observe(host);
       term.focus();
       try {
-        for await (const msg of shell.openShell({ cols: term.cols, rows: term.rows }, { signal: abort.signal })) {
+        for await (const msg of shell.openShell(
+          { cols: term.cols, rows: term.rows },
+          { signal: abort.signal },
+        )) {
           if (msg.event.case === "started") {
             id = msg.event.value.sessionId;
             void flush();

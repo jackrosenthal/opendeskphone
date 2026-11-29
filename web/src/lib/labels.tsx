@@ -7,7 +7,15 @@ import type { ReactNode } from "react";
 import { Codec, EndCause, type Call } from "../gen/opendeskphone/v1/calls_pb";
 import { Bank, UpdatePhase } from "../gen/opendeskphone/v1/firmware_pb";
 import { Model } from "../gen/opendeskphone/v1/model_pb";
-import { Ipv4Source, NetPhase, Uplink, VlanSource, WifiFailure, WifiSecurity, WifiState } from "../gen/opendeskphone/v1/network_pb";
+import {
+  Ipv4Source,
+  NetPhase,
+  Uplink,
+  VlanSource,
+  WifiFailure,
+  WifiSecurity,
+  WifiState,
+} from "../gen/opendeskphone/v1/network_pb";
 import { DiscoverySource, ProvisionPhase } from "../gen/opendeskphone/v1/provisioning_pb";
 import { Subsystem, SystemPhase } from "../gen/opendeskphone/v1/status_pb";
 
@@ -94,7 +102,10 @@ export const updatePhaseNames: Names = {
 /// The firmware banks.
 export const bankNames: Names = { [Bank.A]: "A", [Bank.B]: "B" };
 /// Where the IPv4 address came from.
-export const addressSourceNames: Names = { [Ipv4Source.DHCP]: "DHCP", [Ipv4Source.STATIC]: "Static" };
+export const addressSourceNames: Names = {
+  [Ipv4Source.DHCP]: "DHCP",
+  [Ipv4Source.STATIC]: "Static",
+};
 /// Where the voice VLAN came from.
 export const uplinkNames: Names = { [Uplink.ETHERNET]: "Ethernet", [Uplink.WIFI]: "Wi-Fi" };
 
@@ -119,7 +130,11 @@ export const wifiFailureNames: Names = {
   [WifiFailure.OTHER]: "Could not connect",
 };
 
-export const vlanSourceNames: Names = { [VlanSource.CONFIG]: "Manual", [VlanSource.LLDP]: "LLDP-MED", [VlanSource.DHCP]: "DHCP" };
+export const vlanSourceNames: Names = {
+  [VlanSource.CONFIG]: "Manual",
+  [VlanSource.LLDP]: "LLDP-MED",
+  [VlanSource.DHCP]: "DHCP",
+};
 /// How a provisioning server was found.
 export const discoverySourceNames: Names = {
   [DiscoverySource.SAVED]: "Saved",

@@ -1,7 +1,19 @@
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { useMutation } from "@connectrpc/connect-query";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
-import { Badge, Button, Card, ConfirmButton, Empty, Field, Input, KeyValue, Modal, Select, Spinner } from "../components/ui";
+import {
+  Badge,
+  Button,
+  Card,
+  ConfirmButton,
+  Empty,
+  Field,
+  Input,
+  KeyValue,
+  Modal,
+  Select,
+  Spinner,
+} from "../components/ui";
 import { Icons } from "../components/icons";
 import {
   NetworkService,
@@ -17,7 +29,13 @@ import {
   type WifiSavedNetwork,
   type WifiStatus,
 } from "../gen/opendeskphone/v1/network_pb";
-import { label, uplinkNames, wifiFailureNames, wifiSecurityNames, wifiStateNames } from "../lib/labels";
+import {
+  label,
+  uplinkNames,
+  wifiFailureNames,
+  wifiSecurityNames,
+  wifiStateNames,
+} from "../lib/labels";
 import { ErrorNote } from "./common";
 
 function band(mhz: number): string {
@@ -29,9 +47,23 @@ function band(mhz: number): string {
 function SignalBars({ dbm }: { dbm: number }) {
   const level = dbm >= -55 ? 4 : dbm >= -65 ? 3 : dbm >= -75 ? 2 : 1;
   return (
-    <svg viewBox="0 0 16 16" className="size-4 shrink-0 text-slate-700 dark:text-slate-300" role="img" aria-label={`${dbm} dBm`}>
+    <svg
+      viewBox="0 0 16 16"
+      className="size-4 shrink-0 text-slate-700 dark:text-slate-300"
+      role="img"
+      aria-label={`${dbm} dBm`}
+    >
       {[0, 1, 2, 3].map((i) => (
-        <rect key={i} x={i * 4 + 0.5} y={12 - i * 3.5} width="3" height={3.5 + i * 3.5} rx="0.75" fill="currentColor" opacity={i < level ? 1 : 0.25} />
+        <rect
+          key={i}
+          x={i * 4 + 0.5}
+          y={12 - i * 3.5}
+          width="3"
+          height={3.5 + i * 3.5}
+          rx="0.75"
+          fill="currentColor"
+          opacity={i < level ? 1 : 0.25}
+        />
       ))}
     </svg>
   );
@@ -66,11 +98,20 @@ function Ipv4Fields({ value, onChange }: { value: WifiIpv4; onChange: (v: WifiIp
   const set = <K extends keyof WifiIpv4>(k: K, v: WifiIpv4[K]) => onChange({ ...value, [k]: v });
   const mode = (dhcp: boolean, text: string) => (
     <label className="flex items-center gap-2 text-sm">
-      <input type="radio" name={name} className="size-4 accent-brand-600" checked={value.dhcp === dhcp} onChange={() => set("dhcp", dhcp)} />
+      <input
+        type="radio"
+        name={name}
+        className="size-4 accent-brand-600"
+        checked={value.dhcp === dhcp}
+        onChange={() => set("dhcp", dhcp)}
+      />
       <span className="text-slate-700 dark:text-slate-300">{text}</span>
     </label>
   );
-  const text = (k: "staticIp" | "subnetMask" | "gateway" | "primaryDns" | "secondaryDns", text: string) => (
+  const text = (
+    k: "staticIp" | "subnetMask" | "gateway" | "primaryDns" | "secondaryDns",
+    text: string,
+  ) => (
     <Field label={text}>
       <Input value={value[k]} onChange={(e) => set(k, e.target.value)} />
     </Field>
@@ -97,13 +138,35 @@ function Ipv4Fields({ value, onChange }: { value: WifiIpv4; onChange: (v: WifiIp
 function PassphraseField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (
     <Field label="Passphrase" hint="8 to 63 characters">
-      <Input type="password" value={value} onChange={(e) => onChange(e.target.value)} autoComplete="off" autoFocus minLength={8} maxLength={64} />
+      <Input
+        type="password"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        autoComplete="off"
+        autoFocus
+        minLength={8}
+        maxLength={64}
+      />
     </Field>
   );
 }
 
 /// A form in a modal that saves a network and closes once saved.
-function SaveModal({ title, action = "Save", submit, onClose, children, ready = true }: { title: string; action?: string; submit: () => MessageInitShape<typeof SaveWifiNetworkRequestSchema>; onClose: () => void; children: ReactNode; ready?: boolean }) {
+function SaveModal({
+  title,
+  action = "Save",
+  submit,
+  onClose,
+  children,
+  ready = true,
+}: {
+  title: string;
+  action?: string;
+  submit: () => MessageInitShape<typeof SaveWifiNetworkRequestSchema>;
+  onClose: () => void;
+  children: ReactNode;
+  ready?: boolean;
+}) {
   const save = useMutation(NetworkService.method.saveWifiNetwork);
   const id = useId();
   function onSubmit(e: FormEvent) {
@@ -134,7 +197,13 @@ function SaveModal({ title, action = "Save", submit, onClose, children, ready = 
 function JoinModal({ ap, onClose }: { ap: WifiAccessPoint; onClose: () => void }) {
   const [passphrase, setPassphrase] = useState("");
   return (
-    <SaveModal title={`Join ${ap.ssid}`} action="Join" onClose={onClose} ready={passphrase !== ""} submit={() => ({ ssid: ap.ssid, security: ap.security, passphrase, ipv4: { dhcp: true } })}>
+    <SaveModal
+      title={`Join ${ap.ssid}`}
+      action="Join"
+      onClose={onClose}
+      ready={passphrase !== ""}
+      submit={() => ({ ssid: ap.ssid, security: ap.security, passphrase, ipv4: { dhcp: true } })}
+    >
       <PassphraseField value={passphrase} onChange={setPassphrase} />
     </SaveModal>
   );
@@ -151,14 +220,29 @@ function HiddenModal({ onClose }: { onClose: () => void }) {
       title="Add Hidden Network"
       onClose={onClose}
       ready={ssid !== "" && (!secured || passphrase !== "")}
-      submit={() => ({ ssid, security, passphrase: secured ? passphrase : undefined, hidden: true, ipv4 })}
+      submit={() => ({
+        ssid,
+        security,
+        passphrase: secured ? passphrase : undefined,
+        hidden: true,
+        ipv4,
+      })}
     >
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Network name">
-          <Input value={ssid} onChange={(e) => setSsid(e.target.value)} maxLength={32} autoFocus autoComplete="off" />
+          <Input
+            value={ssid}
+            onChange={(e) => setSsid(e.target.value)}
+            maxLength={32}
+            autoFocus
+            autoComplete="off"
+          />
         </Field>
         <Field label="Security">
-          <Select value={security} onChange={(e) => setSecurity(Number(e.target.value) as WifiSecurity)}>
+          <Select
+            value={security}
+            onChange={(e) => setSecurity(Number(e.target.value) as WifiSecurity)}
+          >
             <option value={WifiSecurity.WPA2_PERSONAL}>WPA2</option>
             <option value={WifiSecurity.OPEN}>Open</option>
           </Select>
@@ -175,7 +259,11 @@ function HiddenModal({ onClose }: { onClose: () => void }) {
 function Ipv4Modal({ n, onClose }: { n: WifiSavedNetwork; onClose: () => void }) {
   const [ipv4, setIpv4] = useState(() => n.ipv4 ?? create(WifiIpv4Schema, { dhcp: true }));
   return (
-    <SaveModal title={`IP Settings for ${n.ssid}`} onClose={onClose} submit={() => ({ ssid: n.ssid, security: n.security, hidden: n.hidden, ipv4 })}>
+    <SaveModal
+      title={`IP Settings for ${n.ssid}`}
+      onClose={onClose}
+      submit={() => ({ ssid: n.ssid, security: n.security, hidden: n.hidden, ipv4 })}
+    >
       <Ipv4Fields value={ipv4} onChange={setIpv4} />
     </SaveModal>
   );
@@ -193,10 +281,19 @@ function Name({ title, detail }: { title: string; detail: ReactNode }) {
 const list = "divide-y divide-slate-100 dark:divide-slate-800";
 const row = "flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0";
 
-type Dialog = { kind: "join"; ap: WifiAccessPoint } | { kind: "hidden" } | { kind: "ipv4"; n: WifiSavedNetwork };
+type Dialog =
+  | { kind: "join"; ap: WifiAccessPoint }
+  | { kind: "hidden" }
+  | { kind: "ipv4"; n: WifiSavedNetwork };
 
 /// Wi-Fi on the Network page, while the Wi-Fi interface exists.
-export function WifiSection({ net, onError }: { net: NetworkStatus; onError: (e: unknown) => void }) {
+export function WifiSection({
+  net,
+  onError,
+}: {
+  net: NetworkStatus;
+  onError: (e: unknown) => void;
+}) {
   const opts = { onError, onSuccess: () => onError(undefined) };
   const scan = useMutation(NetworkService.method.scanWifi, opts);
   const save = useMutation(NetworkService.method.saveWifiNetwork, opts);
@@ -207,27 +304,45 @@ export function WifiSection({ net, onError }: { net: NetworkStatus; onError: (e:
 
   const w = net.wifi!;
   const onWifi = net.uplink === Uplink.WIFI;
-  const joined = w.state === WifiState.CONNECTING || w.state === WifiState.CONNECTED ? w.ssid : undefined;
+  const joined =
+    w.state === WifiState.CONNECTING || w.state === WifiState.CONNECTED ? w.ssid : undefined;
   const saved = new Set(w.saved.map((n) => n.ssid));
   const join = (ap: WifiAccessPoint) => {
-    if (ap.security === WifiSecurity.OPEN) save.mutate({ ssid: ap.ssid, security: ap.security, ipv4: { dhcp: true } });
+    if (ap.security === WifiSecurity.OPEN)
+      save.mutate({ ssid: ap.ssid, security: ap.security, ipv4: { dhcp: true } });
     else setDialog({ kind: "join", ap });
   };
 
   return (
     <>
-      <Card title="Wi-Fi" actions={<Badge tone={stateTone(w.state)}>{label(wifiStateNames, w.state, WifiState[w.state])}</Badge>}>
+      <Card
+        title="Wi-Fi"
+        actions={
+          <Badge tone={stateTone(w.state)}>
+            {label(wifiStateNames, w.state, WifiState[w.state])}
+          </Badge>
+        }
+      >
         <div className="space-y-4">
           <KeyValue
             rows={[
               ["In use", label(uplinkNames, net.uplink, Uplink[net.uplink])],
               ["Network", w.ssid],
-              ["Signal", w.state === WifiState.CONNECTED && `${w.signalDbm} dBm, ${band(w.freqMhz)}`],
+              [
+                "Signal",
+                w.state === WifiState.CONNECTED && `${w.signalDbm} dBm, ${band(w.freqMhz)}`,
+              ],
               ["Access point", w.bssid && <span className="font-mono">{w.bssid}</span>],
-              ...(w.state === WifiState.FAILED ? ([["Problem", failureText(w)]] as [string, ReactNode][]) : []),
+              ...(w.state === WifiState.FAILED
+                ? ([["Problem", failureText(w)]] as [string, ReactNode][])
+                : []),
             ]}
           />
-          {!onWifi && <p className="text-xs text-slate-500 dark:text-slate-400">The phone uses Wi-Fi when the LAN port has no link.</p>}
+          {!onWifi && (
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              The phone uses Wi-Fi when the LAN port has no link.
+            </p>
+          )}
         </div>
       </Card>
 
@@ -247,14 +362,35 @@ export function WifiSection({ net, onError }: { net: NetworkStatus; onError: (e:
             <ul className={list}>
               {w.saved.map((n) => (
                 <li key={n.ssid} className={row}>
-                  <Name title={n.ssid} detail={[label(wifiSecurityNames, n.security, WifiSecurity[n.security]), n.hidden && "Hidden", addressing(n.ipv4)].filter(Boolean).map((x, i) => <span key={i}>{i > 0 && " · "}{x}</span>)} />
+                  <Name
+                    title={n.ssid}
+                    detail={[
+                      label(wifiSecurityNames, n.security, WifiSecurity[n.security]),
+                      n.hidden && "Hidden",
+                      addressing(n.ipv4),
+                    ]
+                      .filter(Boolean)
+                      .map((x, i) => (
+                        <span key={i}>
+                          {i > 0 && " · "}
+                          {x}
+                        </span>
+                      ))}
+                  />
                   <div className="flex flex-wrap items-center gap-2">
                     {n.provisioned && <Badge tone="blue">From server</Badge>}
                     {joined === n.ssid ? (
-                      <Badge tone={stateTone(w.state)}>{label(wifiStateNames, w.state, WifiState[w.state])}</Badge>
+                      <Badge tone={stateTone(w.state)}>
+                        {label(wifiStateNames, w.state, WifiState[w.state])}
+                      </Badge>
                     ) : (
                       <span title={onWifi ? undefined : "Used when the LAN port has no link"}>
-                        <Button size="sm" disabled={!onWifi} busy={connect.isPending && connect.variables?.ssid === n.ssid} onClick={() => connect.mutate({ ssid: n.ssid })}>
+                        <Button
+                          size="sm"
+                          disabled={!onWifi}
+                          busy={connect.isPending && connect.variables?.ssid === n.ssid}
+                          onClick={() => connect.mutate({ ssid: n.ssid })}
+                        >
                           Connect
                         </Button>
                       </span>
@@ -264,7 +400,14 @@ export function WifiSection({ net, onError }: { net: NetworkStatus; onError: (e:
                         <Button size="sm" onClick={() => setDialog({ kind: "ipv4", n })}>
                           IP Settings
                         </Button>
-                        <ConfirmButton size="sm" variant="secondary" label="Forget" title={`Forget ${n.ssid}?`} confirmLabel="Forget" onConfirm={() => forget.mutateAsync({ ssid: n.ssid })} />
+                        <ConfirmButton
+                          size="sm"
+                          variant="secondary"
+                          label="Forget"
+                          title={`Forget ${n.ssid}?`}
+                          confirmLabel="Forget"
+                          onConfirm={() => forget.mutateAsync({ ssid: n.ssid })}
+                        />
                       </>
                     )}
                   </div>
@@ -286,24 +429,46 @@ export function WifiSection({ net, onError }: { net: NetworkStatus; onError: (e:
           }
         >
           {w.found.length === 0 ? (
-            <Empty>{w.scanAgeSecs === undefined ? "Scan to find networks" : "No networks found"}</Empty>
+            <Empty>
+              {w.scanAgeSecs === undefined ? "Scan to find networks" : "No networks found"}
+            </Empty>
           ) : (
             <ul className={list}>
               {w.found.map((ap) => {
                 const supported = ap.security !== WifiSecurity.UNSUPPORTED;
                 return (
                   <li key={ap.ssid} className={row}>
-                    <div className={supported ? "flex min-w-0 items-center gap-3" : "flex min-w-0 items-center gap-3 opacity-50"}>
+                    <div
+                      className={
+                        supported
+                          ? "flex min-w-0 items-center gap-3"
+                          : "flex min-w-0 items-center gap-3 opacity-50"
+                      }
+                    >
                       <SignalBars dbm={ap.signalDbm} />
-                      <Name title={ap.ssid} detail={`${wifiSecurityNames[ap.security] ?? WifiSecurity[ap.security]} · ${band(ap.freqMhz)}`} />
+                      <Name
+                        title={ap.ssid}
+                        detail={`${wifiSecurityNames[ap.security] ?? WifiSecurity[ap.security]} · ${band(ap.freqMhz)}`}
+                      />
                     </div>
                     <div className="flex shrink-0 items-center gap-3">
-                      <span className="text-xs tabular-nums text-slate-500 dark:text-slate-400">{ap.signalDbm} dBm</span>
+                      <span className="text-xs tabular-nums text-slate-500 dark:text-slate-400">
+                        {ap.signalDbm} dBm
+                      </span>
                       {saved.has(ap.ssid) ? (
                         <Badge>Saved</Badge>
                       ) : (
-                        <span title={supported ? undefined : "The phone joins only open and WPA2 networks"}>
-                          <Button size="sm" disabled={!supported} busy={save.isPending && save.variables?.ssid === ap.ssid} onClick={() => join(ap)}>
+                        <span
+                          title={
+                            supported ? undefined : "The phone joins only open and WPA2 networks"
+                          }
+                        >
+                          <Button
+                            size="sm"
+                            disabled={!supported}
+                            busy={save.isPending && save.variables?.ssid === ap.ssid}
+                            onClick={() => join(ap)}
+                          >
                             Join
                           </Button>
                         </span>

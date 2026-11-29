@@ -5,7 +5,11 @@ import { csrfToken } from "./session";
 /// Streams a file to one of the upload endpoints, reporting progress.  The
 /// reply is an UploadedFirmware message in JSON; an app upload fills in
 /// only the upload ID and the size.
-export function upload(path: "/upload/firmware" | "/upload/app", file: Blob, onProgress?: (fraction: number) => void): Promise<UploadedFirmware> {
+export function upload(
+  path: "/upload/firmware" | "/upload/app",
+  file: Blob,
+  onProgress?: (fraction: number) => void,
+): Promise<UploadedFirmware> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", path);
@@ -28,7 +32,13 @@ export function upload(path: "/upload/firmware" | "/upload/app", file: Blob, onP
           // Not the reply expected: fall through.
         }
       }
-      const message = body !== null && typeof body === "object" && !Array.isArray(body) && typeof body.message === "string" ? body.message : "";
+      const message =
+        body !== null &&
+        typeof body === "object" &&
+        !Array.isArray(body) &&
+        typeof body.message === "string"
+          ? body.message
+          : "";
       reject(new Error(message || `Upload failed (${xhr.status} ${xhr.statusText})`));
     };
     xhr.send(file);

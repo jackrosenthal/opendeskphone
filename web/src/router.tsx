@@ -26,7 +26,8 @@ function Shell() {
 }
 
 const root = createRootRoute({ component: Layout });
-const page = <P extends string>(path: P, component: () => React.JSX.Element) => createRoute({ getParentRoute: () => root, path, component });
+const page = <P extends string>(path: P, component: () => React.JSX.Element) =>
+  createRoute({ getParentRoute: () => root, path, component });
 
 const routeTree = root.addChildren([
   page("/", Dashboard),

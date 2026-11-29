@@ -1,14 +1,44 @@
 import { useMutation, useQuery } from "@connectrpc/connect-query";
 import { useEffect, useState, type FormEvent } from "react";
-import { Badge, Button, Card, ConfirmButton, Empty, Field, Input, PageHeader, Select, Toggle, td, th } from "../components/ui";
-import { CallDirection, CallLogKind, CallState, CallsService, Codec, EndCause, ForwardKind, type Call } from "../gen/opendeskphone/v1/calls_pb";
+import {
+  Badge,
+  Button,
+  Card,
+  ConfirmButton,
+  Empty,
+  Field,
+  Input,
+  PageHeader,
+  Select,
+  Toggle,
+  td,
+  th,
+} from "../components/ui";
+import {
+  CallDirection,
+  CallLogKind,
+  CallState,
+  CallsService,
+  Codec,
+  EndCause,
+  ForwardKind,
+  type Call,
+} from "../gen/opendeskphone/v1/calls_pb";
 import { dateTime, duration } from "../lib/format";
 import { codecNames, endCause, label } from "../lib/labels";
 import { useStatus } from "../lib/status";
 import { PagingCard } from "./Paging";
 import { ErrorNote, callStateLabel } from "./common";
 
-function CallRow({ call, onError, elapsed }: { call: Call; onError: (e: unknown) => void; elapsed: number }) {
+function CallRow({
+  call,
+  onError,
+  elapsed,
+}: {
+  call: Call;
+  onError: (e: unknown) => void;
+  elapsed: number;
+}) {
   const opts = { onError };
   const answer = useMutation(CallsService.method.answer, opts);
   const hangup = useMutation(CallsService.method.hangup, opts);
@@ -24,18 +54,35 @@ function CallRow({ call, onError, elapsed }: { call: Call; onError: (e: unknown)
     <li className="py-4 first:pt-0 last:pb-0">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <p className="truncate font-medium">{call.remote?.name || call.remote?.number || "Unknown"}</p>
+          <p className="truncate font-medium">
+            {call.remote?.name || call.remote?.number || "Unknown"}
+          </p>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             {call.remote?.name ? `${call.remote.number} · ` : ""}
-            {call.direction === CallDirection.INCOMING ? "Incoming" : "Outgoing"} · Line {call.account + 1}
-            {call.codec !== Codec.UNSPECIFIED && <> · {label(codecNames, call.codec, Codec[call.codec])}</>}
+            {call.direction === CallDirection.INCOMING ? "Incoming" : "Outgoing"} · Line{" "}
+            {call.account + 1}
+            {call.codec !== Codec.UNSPECIFIED && (
+              <> · {label(codecNames, call.codec, Codec[call.codec])}</>
+            )}
             {call.srtp ? " · SRTP" : ""}
-            {call.durationSecs !== undefined && call.state !== CallState.ENDED ? ` · ${duration(Number(call.durationSecs) + elapsed)}` : ""}
+            {call.durationSecs !== undefined && call.state !== CallState.ENDED
+              ? ` · ${duration(Number(call.durationSecs) + elapsed)}`
+              : ""}
             {call.endCause !== EndCause.UNSPECIFIED && <> · {endCause(call)}</>}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge tone={call.state === CallState.ACTIVE ? "green" : call.state === CallState.ENDED ? "gray" : "blue"}>{callStateLabel(call.state)}</Badge>
+          <Badge
+            tone={
+              call.state === CallState.ACTIVE
+                ? "green"
+                : call.state === CallState.ENDED
+                  ? "gray"
+                  : "blue"
+            }
+          >
+            {callStateLabel(call.state)}
+          </Badge>
           {call.state === CallState.RINGING && (
             <Button size="sm" variant="primary" onClick={() => answer.mutate({ call: call.id })}>
               Answer
@@ -64,10 +111,20 @@ function CallRow({ call, onError, elapsed }: { call: Call; onError: (e: unknown)
             className="flex gap-2"
             onSubmit={(e) => {
               e.preventDefault();
-              if (target.trim()) transfer.mutate({ call: call.id, to: { case: "target", value: target.trim() } }, { onSuccess: () => setTarget("") });
+              if (target.trim())
+                transfer.mutate(
+                  { call: call.id, to: { case: "target", value: target.trim() } },
+                  { onSuccess: () => setTarget("") },
+                );
             }}
           >
-            <Input className="w-40" placeholder="Transfer to" value={target} onChange={(e) => setTarget(e.target.value)} aria-label="Transfer to" />
+            <Input
+              className="w-40"
+              placeholder="Transfer to"
+              value={target}
+              onChange={(e) => setTarget(e.target.value)}
+              aria-label="Transfer to"
+            />
             <Button size="sm" type="submit">
               Transfer
             </Button>
@@ -76,10 +133,17 @@ function CallRow({ call, onError, elapsed }: { call: Call; onError: (e: unknown)
             className="flex gap-2"
             onSubmit={(e) => {
               e.preventDefault();
-              if (digits) dtmf.mutate({ call: call.id, digits }, { onSuccess: () => setDigits("") });
+              if (digits)
+                dtmf.mutate({ call: call.id, digits }, { onSuccess: () => setDigits("") });
             }}
           >
-            <Input className="w-32" placeholder="DTMF digits" value={digits} onChange={(e) => setDigits(e.target.value.toUpperCase().replace(/[^0-9*#A-D]/g, ""))} aria-label="DTMF digits" />
+            <Input
+              className="w-32"
+              placeholder="DTMF digits"
+              value={digits}
+              onChange={(e) => setDigits(e.target.value.toUpperCase().replace(/[^0-9*#A-D]/g, ""))}
+              aria-label="DTMF digits"
+            />
             <Button size="sm" type="submit">
               Send
             </Button>
@@ -115,7 +179,10 @@ export function Calls() {
   function submit(e: FormEvent) {
     e.preventDefault();
     if (!target.trim()) return;
-    dial.mutate({ target: target.trim(), account: account === "" ? undefined : Number(account) }, { onSuccess: () => setTarget("") });
+    dial.mutate(
+      { target: target.trim(), account: account === "" ? undefined : Number(account) },
+      { onSuccess: () => setTarget("") },
+    );
   }
   const forwardValue = fwd ?? snap?.features?.forwardAlways ?? "";
 
@@ -147,17 +214,32 @@ export function Calls() {
           </Card>
           <Card title="Call Settings">
             <div className="space-y-4">
-              <Toggle label="Do Not Disturb" checked={!!snap?.features?.dnd} onChange={(v) => dnd.mutate({ dnd: v })} />
-              <Toggle label="Mute" checked={!!snap?.audio?.muted} onChange={(v) => mute.mutate({ muted: v })} />
+              <Toggle
+                label="Do Not Disturb"
+                checked={!!snap?.features?.dnd}
+                onChange={(v) => dnd.mutate({ dnd: v })}
+              />
+              <Toggle
+                label="Mute"
+                checked={!!snap?.audio?.muted}
+                onChange={(v) => mute.mutate({ muted: v })}
+              />
               <form
                 className="flex items-end gap-2"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  forward.mutate({ kind: ForwardKind.ALWAYS, target: forwardValue.trim() }, { onSuccess: () => setFwd(undefined) });
+                  forward.mutate(
+                    { kind: ForwardKind.ALWAYS, target: forwardValue.trim() },
+                    { onSuccess: () => setFwd(undefined) },
+                  );
                 }}
               >
                 <Field label="Forward calls to" className="flex-1">
-                  <Input value={forwardValue} onChange={(e) => setFwd(e.target.value)} placeholder="Off" />
+                  <Input
+                    value={forwardValue}
+                    onChange={(e) => setFwd(e.target.value)}
+                    placeholder="Off"
+                  />
                 </Field>
                 <Button type="submit">Save</Button>
               </form>
@@ -183,7 +265,14 @@ export function Calls() {
           title="Call History"
           actions={
             (log.data?.entries.length ?? 0) > 0 && (
-              <ConfirmButton size="sm" variant="secondary" label="Clear" title="Clear call history?" confirmLabel="Clear" onConfirm={() => clear.mutateAsync({}).then(() => log.refetch())} />
+              <ConfirmButton
+                size="sm"
+                variant="secondary"
+                label="Clear"
+                title="Clear call history?"
+                confirmLabel="Clear"
+                onConfirm={() => clear.mutateAsync({}).then(() => log.refetch())}
+              />
             )
           }
         >
@@ -205,18 +294,35 @@ export function Calls() {
                   {log.data.entries.map((e) => (
                     <tr key={String(e.id)}>
                       <td className={td}>
-                        <Badge tone={e.kind === CallLogKind.MISSED ? "red" : e.kind === CallLogKind.PLACED ? "blue" : "green"}>
-                          {e.kind === CallLogKind.MISSED ? "Missed" : e.kind === CallLogKind.PLACED ? "Outgoing" : "Incoming"}
+                        <Badge
+                          tone={
+                            e.kind === CallLogKind.MISSED
+                              ? "red"
+                              : e.kind === CallLogKind.PLACED
+                                ? "blue"
+                                : "green"
+                          }
+                        >
+                          {e.kind === CallLogKind.MISSED
+                            ? "Missed"
+                            : e.kind === CallLogKind.PLACED
+                              ? "Outgoing"
+                              : "Incoming"}
                         </Badge>
                       </td>
                       <td className={td}>
                         <span className="font-medium">{e.party?.name || e.party?.number}</span>
-                        {e.party?.name && <span className="ml-2 text-slate-500">{e.party.number}</span>}
+                        {e.party?.name && (
+                          <span className="ml-2 text-slate-500">{e.party.number}</span>
+                        )}
                       </td>
                       <td className={td}>{dateTime(e.startUnix)}</td>
                       <td className={td}>{e.durationSecs ? duration(e.durationSecs) : ""}</td>
                       <td className={`${td} text-right`}>
-                        <Button size="sm" onClick={() => dial.mutate({ target: e.party?.number ?? "" })}>
+                        <Button
+                          size="sm"
+                          onClick={() => dial.mutate({ target: e.party?.number ?? "" })}
+                        >
                           Call
                         </Button>
                       </td>

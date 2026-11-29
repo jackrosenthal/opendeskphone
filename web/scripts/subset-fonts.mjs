@@ -37,10 +37,16 @@ const ranges = [
   [0xfffd, 0xfffd], // replacement character
 ];
 
-const text = ranges.map(([a, b]) => Array.from({ length: b - a + 1 }, (_, i) => String.fromCodePoint(a + i)).join("")).join("");
+const text = ranges
+  .map(([a, b]) =>
+    Array.from({ length: b - a + 1 }, (_, i) => String.fromCodePoint(a + i)).join(""),
+  )
+  .join("");
 const source = process.argv[2];
 if (!source) {
-  console.error("usage: pnpm fonts <directory holding JetBrainsMono-Regular.woff2 and JetBrainsMono-Bold.woff2>");
+  console.error(
+    "usage: pnpm fonts <directory holding JetBrainsMono-Regular.woff2 and JetBrainsMono-Bold.woff2>",
+  );
   process.exit(2);
 }
 const out = path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/assets/fonts");

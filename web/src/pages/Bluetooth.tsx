@@ -1,7 +1,21 @@
 import { useMutation } from "@connectrpc/connect-query";
 import { useState, type FormEvent } from "react";
-import { Alert, Badge, Button, Card, ConfirmButton, Empty, Input, PageHeader, Spinner } from "../components/ui";
-import { BluetoothService, type BluetoothDevice, type BluetoothPairing } from "../gen/opendeskphone/v1/bluetooth_pb";
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  ConfirmButton,
+  Empty,
+  Input,
+  PageHeader,
+  Spinner,
+} from "../components/ui";
+import {
+  BluetoothService,
+  type BluetoothDevice,
+  type BluetoothPairing,
+} from "../gen/opendeskphone/v1/bluetooth_pb";
 import { useStatus } from "../lib/status";
 import { useStreamState } from "../lib/stream";
 import { client } from "../lib/transport";
@@ -10,8 +24,12 @@ import { ErrorNote } from "./common";
 function Device({ d }: { d: BluetoothDevice }) {
   return (
     <div className="min-w-0">
-      <p className="truncate text-sm font-medium">{d.name || <span className="font-mono">{d.address}</span>}</p>
-      {d.name && <p className="truncate font-mono text-xs text-slate-500 dark:text-slate-400">{d.address}</p>}
+      <p className="truncate text-sm font-medium">
+        {d.name || <span className="font-mono">{d.address}</span>}
+      </p>
+      {d.name && (
+        <p className="truncate font-mono text-xs text-slate-500 dark:text-slate-400">{d.address}</p>
+      )}
     </div>
   );
 }
@@ -20,7 +38,8 @@ function Device({ d }: { d: BluetoothDevice }) {
 function Pairing({ p, onError }: { p: BluetoothPairing; onError: (e: unknown) => void }) {
   const [pin, setPin] = useState("");
   const answer = useMutation(BluetoothService.method.answerBluetoothPairing, { onError });
-  const send = (accept: boolean) => answer.mutate({ address: p.address, accept, pin: accept && p.pinNeeded ? pin : undefined });
+  const send = (accept: boolean) =>
+    answer.mutate({ address: p.address, accept, pin: accept && p.pinNeeded ? pin : undefined });
   function submit(e: FormEvent) {
     e.preventDefault();
     send(true);
@@ -30,18 +49,36 @@ function Pairing({ p, onError }: { p: BluetoothPairing; onError: (e: unknown) =>
       <form onSubmit={submit} className="flex flex-wrap items-end gap-x-6 gap-y-4">
         {p.passkey !== undefined && (
           <div>
-            <p className="text-xs text-slate-500 dark:text-slate-400">Confirm passkey on both devices</p>
-            <p className="font-mono text-3xl font-bold tracking-widest tabular-nums">{String(p.passkey).padStart(6, "0")}</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Confirm passkey on both devices
+            </p>
+            <p className="font-mono text-3xl font-bold tracking-widest tabular-nums">
+              {String(p.passkey).padStart(6, "0")}
+            </p>
           </div>
         )}
         {p.pinNeeded && (
           <label className="block">
-            <span className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">PIN</span>
-            <Input className="w-40 font-mono" value={pin} onChange={(e) => setPin(e.target.value)} maxLength={16} autoFocus autoComplete="off" />
+            <span className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">
+              PIN
+            </span>
+            <Input
+              className="w-40 font-mono"
+              value={pin}
+              onChange={(e) => setPin(e.target.value)}
+              maxLength={16}
+              autoFocus
+              autoComplete="off"
+            />
           </label>
         )}
         <div className="flex gap-2">
-          <Button type="submit" variant="primary" busy={answer.isPending} disabled={p.pinNeeded && pin === ""}>
+          <Button
+            type="submit"
+            variant="primary"
+            busy={answer.isPending}
+            disabled={p.pinNeeded && pin === ""}
+          >
             Pair
           </Button>
           <Button onClick={() => send(false)}>Cancel</Button>
@@ -98,7 +135,11 @@ export function Bluetooth() {
                 <span className="text-sm font-medium">Controller</span>
                 {!snap.powered && <Badge tone="amber">Starting</Badge>}
               </div>
-              {snap.address && <span className="font-mono text-xs text-slate-500 dark:text-slate-400">{snap.address}</span>}
+              {snap.address && (
+                <span className="font-mono text-xs text-slate-500 dark:text-slate-400">
+                  {snap.address}
+                </span>
+              )}
             </div>
           </Card>
         )}
@@ -115,20 +156,36 @@ export function Bluetooth() {
                   {snap.paired.map((d) => {
                     const connected = snap.connected === d.address;
                     return (
-                      <li key={d.address} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+                      <li
+                        key={d.address}
+                        className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
+                      >
                         <Device d={d} />
                         <div className="flex flex-wrap items-center gap-2">
-                          {connected && <Badge tone="green">{snap.audioOpen ? "In Call" : "Connected"}</Badge>}
+                          {connected && (
+                            <Badge tone="green">{snap.audioOpen ? "In Call" : "Connected"}</Badge>
+                          )}
                           {connected ? (
                             <Button size="sm" onClick={() => disconnect.mutate({})}>
                               Disconnect
                             </Button>
                           ) : (
-                            <Button size="sm" busy={connect.isPending && connect.variables?.address === d.address} onClick={() => connect.mutate({ address: d.address })}>
+                            <Button
+                              size="sm"
+                              busy={connect.isPending && connect.variables?.address === d.address}
+                              onClick={() => connect.mutate({ address: d.address })}
+                            >
                               Connect
                             </Button>
                           )}
-                          <ConfirmButton size="sm" variant="secondary" label="Remove" title={`Remove ${d.name || d.address}?`} confirmLabel="Remove" onConfirm={() => remove.mutateAsync({ address: d.address })} />
+                          <ConfirmButton
+                            size="sm"
+                            variant="secondary"
+                            label="Remove"
+                            title={`Remove ${d.name || d.address}?`}
+                            confirmLabel="Remove"
+                            onConfirm={() => remove.mutateAsync({ address: d.address })}
+                          />
                         </div>
                       </li>
                     );
@@ -142,7 +199,10 @@ export function Bluetooth() {
               actions={
                 <>
                   {snap.discovering && <Spinner className="size-4" />}
-                  <Button size="sm" onClick={() => discover.mutate({ discovering: !snap.discovering })}>
+                  <Button
+                    size="sm"
+                    onClick={() => discover.mutate({ discovering: !snap.discovering })}
+                  >
                     {snap.discovering ? "Stop" : "Scan"}
                   </Button>
                 </>
@@ -153,11 +213,26 @@ export function Bluetooth() {
               ) : (
                 <ul className="divide-y divide-slate-100 dark:divide-slate-800">
                   {found.map((d) => (
-                    <li key={d.address} className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+                    <li
+                      key={d.address}
+                      className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
+                    >
                       <Device d={d} />
                       <div className="flex shrink-0 items-center gap-3">
-                        {d.rssi !== 0 && <span className="text-xs tabular-nums text-slate-500 dark:text-slate-400">{d.rssi} dBm</span>}
-                        <Button size="sm" busy={snap.pairingWith === d.address || (pair.isPending && pair.variables?.address === d.address)} disabled={!!snap.pairing || !!snap.pairingWith} onClick={() => pair.mutate({ address: d.address })}>
+                        {d.rssi !== 0 && (
+                          <span className="text-xs tabular-nums text-slate-500 dark:text-slate-400">
+                            {d.rssi} dBm
+                          </span>
+                        )}
+                        <Button
+                          size="sm"
+                          busy={
+                            snap.pairingWith === d.address ||
+                            (pair.isPending && pair.variables?.address === d.address)
+                          }
+                          disabled={!!snap.pairing || !!snap.pairingWith}
+                          onClick={() => pair.mutate({ address: d.address })}
+                        >
                           Pair
                         </Button>
                       </div>

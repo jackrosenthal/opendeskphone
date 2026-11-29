@@ -1,4 +1,10 @@
-import { Code, ConnectError, createClient, type Client, type Interceptor } from "@connectrpc/connect";
+import {
+  Code,
+  ConnectError,
+  createClient,
+  type Client,
+  type Interceptor,
+} from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
 import type { DescService } from "@bufbuild/protobuf";
 import { csrfToken, sessionExpired } from "./session";
@@ -9,7 +15,11 @@ const auth: Interceptor = (next) => async (req) => {
   try {
     return await next(req);
   } catch (e) {
-    if (e instanceof ConnectError && e.code === Code.Unauthenticated && !req.method.name.startsWith("Login")) {
+    if (
+      e instanceof ConnectError &&
+      e.code === Code.Unauthenticated &&
+      !req.method.name.startsWith("Login")
+    ) {
       sessionExpired();
     }
     throw e;

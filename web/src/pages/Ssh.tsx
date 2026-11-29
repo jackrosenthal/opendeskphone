@@ -1,6 +1,18 @@
 import { useMutation, useQuery } from "@connectrpc/connect-query";
 import { useRef, useState, type FormEvent } from "react";
-import { Badge, Button, Card, ConfirmButton, Dpma, Empty, Modal, Select, Toggle, td, th } from "../components/ui";
+import {
+  Badge,
+  Button,
+  Card,
+  ConfirmButton,
+  Dpma,
+  Empty,
+  Modal,
+  Select,
+  Toggle,
+  td,
+  th,
+} from "../components/ui";
 import { ConfigService } from "../gen/opendeskphone/v1/config_pb";
 import { SshService, type SshStatus } from "../gen/opendeskphone/v1/ssh_pb";
 import { SystemService } from "../gen/opendeskphone/v1/system_pb";
@@ -11,14 +23,22 @@ import { viaDpma } from "./Settings";
 export function MetricsSwitch() {
   const [error, setError] = useState<unknown>();
   const loaded = useQuery(SystemService.method.getMetricsEnabled, {});
-  const set = useMutation(SystemService.method.setMetricsEnabled, { onError: setError, onSuccess: () => (setError(undefined), loaded.refetch()) });
+  const set = useMutation(SystemService.method.setMetricsEnabled, {
+    onError: setError,
+    onSuccess: () => (setError(undefined), loaded.refetch()),
+  });
   const setting = loaded.data?.metricsEnabled;
   const dpma = viaDpma(setting);
   return (
     <div className="space-y-2 border-t border-slate-100 pt-4 dark:border-slate-800">
       <ErrorNote error={error ?? loaded.error} />
       <Dpma on={dpma}>
-        <Toggle label="Prometheus metrics" checked={setting?.value ?? false} disabled={!setting || setting.locked || set.isPending} onChange={(v) => set.mutate({ metricsEnabled: v })} />
+        <Toggle
+          label="Prometheus metrics"
+          checked={setting?.value ?? false}
+          disabled={!setting || setting.locked || set.isPending}
+          onChange={(v) => set.mutate({ metricsEnabled: v })}
+        />
       </Dpma>
     </div>
   );
@@ -31,15 +51,28 @@ export function WebSwitch() {
   const [error, setError] = useState<unknown>();
   const onError = setError;
   const list = useQuery(ConfigService.method.listSettings, {});
-  const set = useMutation(ConfigService.method.setSettings, { onError, onSuccess: () => (onError(undefined), setAsking(false), list.refetch()) });
+  const set = useMutation(ConfigService.method.setSettings, {
+    onError,
+    onSuccess: () => (onError(undefined), setAsking(false), list.refetch()),
+  });
   const setting = list.data?.settings.find((s) => s.id === "web_ui_enabled");
-  const on = setting ? setting.value === "1" || setting.value.toLowerCase() === "true" || setting.value.toLowerCase() === "yes" : true;
-  const save = (v: boolean) => set.mutate({ changes: [{ id: "web_ui_enabled", value: v ? "1" : "0" }] });
+  const on = setting
+    ? setting.value === "1" ||
+      setting.value.toLowerCase() === "true" ||
+      setting.value.toLowerCase() === "yes"
+    : true;
+  const save = (v: boolean) =>
+    set.mutate({ changes: [{ id: "web_ui_enabled", value: v ? "1" : "0" }] });
   return (
     <>
       <ErrorNote error={error ?? list.error} />
       <Dpma on={setting?.provisioned}>
-        <Toggle label="Enabled" checked={on} disabled={!setting || setting.frozen || set.isPending} onChange={(v) => (v ? save(true) : setAsking(true))} />
+        <Toggle
+          label="Enabled"
+          checked={on}
+          disabled={!setting || setting.frozen || set.isPending}
+          onChange={(v) => (v ? save(true) : setAsking(true))}
+        />
       </Dpma>
       {asking && (
         <Modal
@@ -74,7 +107,12 @@ function EhsPinout() {
   // light theme and black on the dark one.
   const wire = (x: number, y1: number, y2: number, color: string) => (
     <>
-      <path d={`M${x} ${y1}V${y2}`} className="stroke-slate-500" strokeWidth={8} strokeLinecap="round" />
+      <path
+        d={`M${x} ${y1}V${y2}`}
+        className="stroke-slate-500"
+        strokeWidth={8}
+        strokeLinecap="round"
+      />
       <path d={`M${x} ${y1}V${y2}`} stroke={color} strokeWidth={5} strokeLinecap="round" />
     </>
   );
@@ -97,16 +135,39 @@ function EhsPinout() {
       role="img"
       aria-label="Top row, left to right: pin 1, ground, black wire; pin 2, TX, white wire; key. Bottom row, left to right: pin 4, 3.3 V, not connected; pin 5, RX, green wire; pin 6, ground."
     >
-      <rect x={96} y={50} width={128} height={80} rx={4} className="fill-slate-200 stroke-slate-400 dark:fill-slate-800 dark:stroke-slate-600" />
+      <rect
+        x={96}
+        y={50}
+        width={128}
+        height={80}
+        rx={4}
+        className="fill-slate-200 stroke-slate-400 dark:fill-slate-800 dark:stroke-slate-600"
+      />
       {[1, 2, 4, 5, 6].map((pin) => (
         <g key={pin}>
-          <rect x={at(pin).x - 11} y={at(pin).y - 11} width={22} height={22} rx={2} className="fill-amber-400" />
+          <rect
+            x={at(pin).x - 11}
+            y={at(pin).y - 11}
+            width={22}
+            height={22}
+            rx={2}
+            className="fill-amber-400"
+          />
           <text x={at(pin).x} y={at(pin).y + 4} fontWeight={700} fill="#0f172a">
             {pin}
           </text>
         </g>
       ))}
-      <rect x={at(3).x - 11} y={at(3).y - 11} width={22} height={22} rx={2} fill="none" strokeDasharray="3 3" className="stroke-slate-400 dark:stroke-slate-500" />
+      <rect
+        x={at(3).x - 11}
+        y={at(3).y - 11}
+        width={22}
+        height={22}
+        rx={2}
+        fill="none"
+        strokeDasharray="3 3"
+        className="stroke-slate-400 dark:stroke-slate-500"
+      />
       <text x={232} y={at(3).y + 4} textAnchor="start" className={muted}>
         Key
       </text>
@@ -133,7 +194,10 @@ function EhsPinout() {
 export function EhsPortCard() {
   const [error, setError] = useState<unknown>();
   const loaded = useQuery(SystemService.method.getSerialConsole, {});
-  const set = useMutation(SystemService.method.setSerialConsole, { onError: setError, onSuccess: () => (setError(undefined), loaded.refetch()) });
+  const set = useMutation(SystemService.method.setSerialConsole, {
+    onError: setError,
+    onSuccess: () => (setError(undefined), loaded.refetch()),
+  });
   const setting = loaded.data?.serialConsole;
   // The choice as made, before the phone has confirmed it.
   const serial = set.isPending ? !!set.variables?.serialConsole : !!setting?.value;
@@ -143,7 +207,12 @@ export function EhsPortCard() {
       <div className="space-y-4">
         <ErrorNote error={error ?? loaded.error} />
         <Dpma on={dpma}>
-          <Select aria-label="EHS port" value={serial ? "console" : "ehs"} disabled={!setting || setting.locked || set.isPending} onChange={(e) => set.mutate({ serialConsole: e.target.value === "console" })}>
+          <Select
+            aria-label="EHS port"
+            value={serial ? "console" : "ehs"}
+            disabled={!setting || setting.locked || set.isPending}
+            onChange={(e) => set.mutate({ serialConsole: e.target.value === "console" })}
+          >
             <option value="ehs">Headset</option>
             <option value="console">Serial Console (115200 8N1)</option>
           </Select>
@@ -166,7 +235,10 @@ export function SshCard() {
   };
   const opts = { onSuccess: done, onError: setError };
   const enable = useMutation(SshService.method.setSshEnabled, opts);
-  const add = useMutation(SshService.method.addSshKey, { onSuccess: (r: { status?: SshStatus }) => (done(r), setKey("")), onError: setError });
+  const add = useMutation(SshService.method.addSshKey, {
+    onSuccess: (r: { status?: SshStatus }) => (done(r), setKey("")),
+    onError: setError,
+  });
   const remove = useMutation(SshService.method.removeSshKey, opts);
 
   const ssh = status ?? loaded.data?.status;
@@ -191,7 +263,12 @@ export function SshCard() {
         <ErrorNote error={error ?? loaded.error} />
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <Dpma on={dpma}>
-            <Toggle label="Enabled" checked={enabled?.value ?? false} disabled={!ssh || enabled?.locked || enable.isPending} onChange={(v) => enable.mutate({ enabled: v })} />
+            <Toggle
+              label="Enabled"
+              checked={enabled?.value ?? false}
+              disabled={!ssh || enabled?.locked || enable.isPending}
+              onChange={(v) => enable.mutate({ enabled: v })}
+            />
           </Dpma>
           {stopped && <Badge tone="red">Not running</Badge>}
         </div>
@@ -230,7 +307,14 @@ export function SshCard() {
                             </Button>
                           </Dpma>
                         ) : (
-                          <ConfirmButton size="sm" variant="secondary" label="Remove" title={`Remove ${k.comment || k.type}?`} confirmLabel="Remove" onConfirm={() => remove.mutateAsync({ fingerprint: k.fingerprint })} />
+                          <ConfirmButton
+                            size="sm"
+                            variant="secondary"
+                            label="Remove"
+                            title={`Remove ${k.comment || k.type}?`}
+                            confirmLabel="Remove"
+                            onConfirm={() => remove.mutateAsync({ fingerprint: k.fingerprint })}
+                          />
                         )}
                       </td>
                     </tr>

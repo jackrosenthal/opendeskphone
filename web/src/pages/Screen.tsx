@@ -1,16 +1,48 @@
 import { useQuery } from "@connectrpc/connect-query";
-import { useCallback, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from "react";
+import {
+  useCallback,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent,
+  type RefObject,
+} from "react";
 import { Alert, Card, PageHeader, Spinner } from "../components/ui";
 import { Model } from "../gen/opendeskphone/v1/model_pb";
-import { KeyAction, Key_Kind as K, LampBlink, LampColor, ScreenId, ScreenService, TouchAction, type Lamp } from "../gen/opendeskphone/v1/screen_pb";
+import {
+  KeyAction,
+  Key_Kind as K,
+  LampBlink,
+  LampColor,
+  ScreenId,
+  ScreenService,
+  TouchAction,
+  type Lamp,
+} from "../gen/opendeskphone/v1/screen_pb";
 import { modelName } from "../lib/labels";
 import { PhoneIcon } from "../lib/phoneIcons";
-import { archedRect, key, panels, sameKey, type KeyId, type Panel, type PanelKey } from "../lib/phones";
+import {
+  archedRect,
+  key,
+  panels,
+  sameKey,
+  type KeyId,
+  type Panel,
+  type PanelKey,
+} from "../lib/phones";
 import { useStream, type StreamStatus } from "../lib/stream";
 import { client, errorMessage } from "../lib/transport";
 
-const lampFill: Partial<Record<LampColor, string>> = { [LampColor.RED]: "#ef4444", [LampColor.GREEN]: "#22c55e", [LampColor.AMBER]: "#f59e0b" };
-const blinkClass: Partial<Record<LampBlink, string>> = { [LampBlink.SLOW]: "lamp-slow", [LampBlink.FAST]: "lamp-fast", [LampBlink.WINK]: "lamp-wink" };
+const lampFill: Partial<Record<LampColor, string>> = {
+  [LampColor.RED]: "#ef4444",
+  [LampColor.GREEN]: "#22c55e",
+  [LampColor.AMBER]: "#f59e0b",
+};
+const blinkClass: Partial<Record<LampBlink, string>> = {
+  [LampBlink.SLOW]: "lamp-slow",
+  [LampBlink.FAST]: "lamp-fast",
+  [LampBlink.WINK]: "lamp-wink",
+};
 
 const keyNames: Partial<Record<K, string>> = {
   [K.STAR]: "*",
@@ -68,7 +100,11 @@ type Meta = { lamps: Lamp[]; backlight: boolean; offHook: boolean };
 /// One display's picture, kept on a canvas: the whole picture when one
 /// comes, and the parts that changed (`patches`) drawn over it.  Returns
 /// the canvas to show it on.
-function useMirror(screen: ScreenId, enabled: boolean, onMeta?: (m: Meta) => void): [RefObject<HTMLCanvasElement | null>, StreamStatus] {
+function useMirror(
+  screen: ScreenId,
+  enabled: boolean,
+  onMeta?: (m: Meta) => void,
+): [RefObject<HTMLCanvasElement | null>, StreamStatus] {
   const canvas = useRef<HTMLCanvasElement>(null);
   // The pictures of a message are decoded together, and drawn after those
   // of the messages before it.
@@ -79,7 +115,10 @@ function useMirror(screen: ScreenId, enabled: boolean, onMeta?: (m: Meta) => voi
   const [watch, setWatch] = useState(0);
   const again = () => void setTimeout(() => setWatch((n) => n + 1), 1000);
   const status = useStream(
-    (signal) => (enabled ? client(ScreenService).watchScreen({ screen, maxFps: 8, patches: true }, { signal }) : (async function* () {})()),
+    (signal) =>
+      enabled
+        ? client(ScreenService).watchScreen({ screen, maxFps: 8, patches: true }, { signal })
+        : (async function* () {})(),
     (msg) => {
       onMeta?.({ lamps: msg.lamps, backlight: msg.backlightOn, offHook: msg.offHook });
       const whole = msg.png.length > 0;
@@ -87,7 +126,11 @@ function useMirror(screen: ScreenId, enabled: boolean, onMeta?: (m: Meta) => voi
       if (parts.length === 0) return;
       drawing.current = drawing.current
         .then(async () => {
-          const pictures = await Promise.all(parts.map((p) => createImageBitmap(new Blob([p.png as BlobPart], { type: "image/png" }))));
+          const pictures = await Promise.all(
+            parts.map((p) =>
+              createImageBitmap(new Blob([p.png as BlobPart], { type: "image/png" })),
+            ),
+          );
           const c = canvas.current;
           const ctx = c?.getContext("2d");
           if (c && ctx) {
@@ -118,7 +161,12 @@ function useTouches(onResult: (error: string) => void): (t: Touch) => void {
   return useCallback(
     (t: Touch) => {
       const q = waiting.current;
-      if (t.action === TouchAction.MOVE && q.length > 0 && q[q.length - 1].action === TouchAction.MOVE) q[q.length - 1] = t;
+      if (
+        t.action === TouchAction.MOVE &&
+        q.length > 0 &&
+        q[q.length - 1].action === TouchAction.MOVE
+      )
+        q[q.length - 1] = t;
       else q.push(t);
       if (sending.current) return;
       sending.current = true;
@@ -152,7 +200,15 @@ function Legend({ k }: { k: PanelKey }) {
   }
   if ("text" in l) {
     return (
-      <text x={k.cx} y={k.cy} fill={ink} fontSize={k.size ?? 10} fontWeight={600} textAnchor="middle" dominantBaseline="central">
+      <text
+        x={k.cx}
+        y={k.cy}
+        fill={ink}
+        fontSize={k.size ?? 10}
+        fontWeight={600}
+        textAnchor="middle"
+        dominantBaseline="central"
+      >
         {l.text}
       </text>
     );
@@ -160,11 +216,27 @@ function Legend({ k }: { k: PanelKey }) {
   return (
     <>
       {l.letters && (
-        <text x={k.cx} y={k.cy - k.h * 0.27} fill={ink} fontSize={k.h * 0.23} fontWeight={700} textAnchor="middle" dominantBaseline="central">
+        <text
+          x={k.cx}
+          y={k.cy - k.h * 0.27}
+          fill={ink}
+          fontSize={k.h * 0.23}
+          fontWeight={700}
+          textAnchor="middle"
+          dominantBaseline="central"
+        >
           {l.letters}
         </text>
       )}
-      <text x={k.cx} y={k.cy + (l.letters !== undefined ? k.h * 0.16 : 0)} fill={ink} fontSize={k.h * 0.52} fontWeight={700} textAnchor="middle" dominantBaseline="central">
+      <text
+        x={k.cx}
+        y={k.cy + (l.letters !== undefined ? k.h * 0.16 : 0)}
+        fill={ink}
+        fontSize={k.h * 0.52}
+        fontWeight={700}
+        textAnchor="middle"
+        dominantBaseline="central"
+      >
         {l.digit}
       </text>
     </>
@@ -176,7 +248,19 @@ type Size = { width: number; height: number };
 /// The phone drawn as it is, its screens mirrored, and its keys and its
 /// handset working.  With `touch` (the main screen's size), the main
 /// screen is a touchscreen: a press and a drag on the picture touch it.
-function Phone({ panel, model, keys, sideSize, touch }: { panel: Panel; model: Model; keys: KeyId[]; sideSize?: Size; touch?: Size }) {
+function Phone({
+  panel,
+  model,
+  keys,
+  sideSize,
+  touch,
+}: {
+  panel: Panel;
+  model: Model;
+  keys: KeyId[];
+  sideSize?: Size;
+  touch?: Size;
+}) {
   const [meta, setMeta] = useState<Meta>({ lamps: [], backlight: true, offHook: false });
   const [error, setError] = useState("");
   const held = useRef<KeyId>(undefined);
@@ -198,7 +282,8 @@ function Phone({ panel, model, keys, sideSize, touch }: { panel: Panel; model: M
       .then(() => setError(""))
       .catch((e) => setError(errorMessage(e)));
 
-  const lamp = (k: KeyId) => meta.lamps.find((l) => l.key && sameKey(l.key, k) && l.color !== LampColor.OFF);
+  const lamp = (k: KeyId) =>
+    meta.lamps.find((l) => l.key && sameKey(l.key, k) && l.color !== LampColor.OFF);
   const [vx, vy, vw, vh] = panel.viewBox;
   const d = panel.display;
   const hs = panel.handset;
@@ -217,8 +302,12 @@ function Phone({ panel, model, keys, sideSize, touch }: { panel: Panel; model: M
   /// size on the page (whatever it is scaled to), kept on the screen.
   const pixel = (e: PointerEvent<Element>, size: Size) => {
     const r = e.currentTarget.getBoundingClientRect();
-    const at = (v: number, start: number, len: number, n: number) => Math.min(n - 1, Math.max(0, Math.floor(((v - start) / len) * n)));
-    return { x: at(e.clientX, r.left, r.width, size.width), y: at(e.clientY, r.top, r.height, size.height) };
+    const at = (v: number, start: number, len: number, n: number) =>
+      Math.min(n - 1, Math.max(0, Math.floor(((v - start) / len) * n)));
+    return {
+      x: at(e.clientX, r.left, r.width, size.width),
+      y: at(e.clientY, r.top, r.height, size.height),
+    };
   };
   const touchHandlers = (size: Size) => ({
     onPointerDown: (e: PointerEvent<Element>) => {
@@ -256,8 +345,20 @@ function Phone({ panel, model, keys, sideSize, touch }: { panel: Panel; model: M
         </div>
       )}
       {/* The drawing, and over it the displays' pictures, on canvases. */}
-      <div className="relative mx-auto w-full select-none" style={{ maxWidth: panel.fitHeight ? `min(${vw * panel.unit}px, ${(78 * vw) / vh}vh)` : vw * panel.unit }}>
-        <svg viewBox={`${vx} ${vy} ${vw} ${vh}`} className="block h-auto w-full" role="group" aria-label={`${modelName(model)} front panel`}>
+      <div
+        className="relative mx-auto w-full select-none"
+        style={{
+          maxWidth: panel.fitHeight
+            ? `min(${vw * panel.unit}px, ${(78 * vw) / vh}vh)`
+            : vw * panel.unit,
+        }}
+      >
+        <svg
+          viewBox={`${vx} ${vy} ${vw} ${vh}`}
+          className="block h-auto w-full"
+          role="group"
+          aria-label={`${modelName(model)} front panel`}
+        >
           <defs>
             <linearGradient id="gloss" x1="0" y1="0" x2="1" y2="1">
               <stop offset="0" stopColor="#fff" stopOpacity="0.16" />
@@ -301,11 +402,24 @@ function Phone({ panel, model, keys, sideSize, touch }: { panel: Panel; model: M
 
           {/* Displays, dark until their pictures come (on the canvases). */}
           <rect x={d.x} y={d.y} width={d.w} height={d.h} fill="#050506" />
-          {panel.side && <rect x={panel.side.x} y={panel.side.y} width={panel.side.w} height={panel.side.h} fill="#050506" />}
+          {panel.side && (
+            <rect
+              x={panel.side.x}
+              y={panel.side.y}
+              width={panel.side.w}
+              height={panel.side.h}
+              fill="#050506"
+            />
+          )}
 
           {/* Printed lines from keys to the display. */}
           {panel.lines.map(([x1, y1, x2, y2], i) => (
-            <path key={i} d={`M${x1} ${y1}L${x2} ${y2}`} stroke={panel.lineColor} strokeWidth={0.9} />
+            <path
+              key={i}
+              d={`M${x1} ${y1}L${x2} ${y2}`}
+              stroke={panel.lineColor}
+              strokeWidth={0.9}
+            />
           ))}
 
           {/* Message waiting lamp. */}
@@ -314,8 +428,21 @@ function Phone({ panel, model, keys, sideSize, touch }: { panel: Panel; model: M
               <path d={panel.mwi.d} fill={panel.mwi.off}>
                 <title>Message waiting</title>
               </path>
-              {mwi && <path d={panel.mwi.d} fill={lampFill[mwi.color]} className={blinkClass[mwi.blink]} pointerEvents="none" />}
-              <path d={panel.mwi.d} fill="none" stroke="#00000040" strokeWidth={0.7} pointerEvents="none" />
+              {mwi && (
+                <path
+                  d={panel.mwi.d}
+                  fill={lampFill[mwi.color]}
+                  className={blinkClass[mwi.blink]}
+                  pointerEvents="none"
+                />
+              )}
+              <path
+                d={panel.mwi.d}
+                fill="none"
+                stroke="#00000040"
+                strokeWidth={0.7}
+                pointerEvents="none"
+              />
             </>
           )}
 
@@ -324,7 +451,13 @@ function Phone({ panel, model, keys, sideSize, touch }: { panel: Panel; model: M
             .filter((k) => keys.some((x) => sameKey(x, k.key)))
             .map((k) => {
               const l = k.lamp ? lamp(k.key) : undefined;
-              const box = { x: k.cx - k.w / 2, y: k.cy - k.h / 2, width: k.w, height: k.h, rx: k.r };
+              const box = {
+                x: k.cx - k.w / 2,
+                y: k.cy - k.h / 2,
+                width: k.w,
+                height: k.h,
+                rx: k.r,
+              };
               const release = () => {
                 if (held.current && sameKey(held.current, k.key)) {
                   held.current = undefined;
@@ -347,13 +480,29 @@ function Phone({ panel, model, keys, sideSize, touch }: { panel: Panel; model: M
                 >
                   <title>{keyName(k.key)}</title>
                   {k.arch ? (
-                    <path className="key-face" d={archedRect(box.x, box.y, box.width, box.height, k.r, k.arch)} fill={k.fill} stroke="#00000066" strokeWidth={0.8} />
+                    <path
+                      className="key-face"
+                      d={archedRect(box.x, box.y, box.width, box.height, k.r, k.arch)}
+                      fill={k.fill}
+                      stroke="#00000066"
+                      strokeWidth={0.8}
+                    />
                   ) : (
-                    <rect className="key-face" {...box} fill={k.bare ? "transparent" : k.fill} stroke={k.bare ? "none" : "#00000066"} strokeWidth={0.8} />
+                    <rect
+                      className="key-face"
+                      {...box}
+                      fill={k.bare ? "transparent" : k.fill}
+                      stroke={k.bare ? "none" : "#00000066"}
+                      strokeWidth={0.8}
+                    />
                   )}
                   {l &&
                     (k.arch ? (
-                      <path d={archedRect(box.x, box.y, box.width, box.height, k.r, k.arch)} fill={lampFill[l.color]} className={blinkClass[l.blink]} />
+                      <path
+                        d={archedRect(box.x, box.y, box.width, box.height, k.r, k.arch)}
+                        fill={lampFill[l.color]}
+                        className={blinkClass[l.blink]}
+                      />
                     ) : (
                       <rect {...box} fill={lampFill[l.color]} className={blinkClass[l.blink]} />
                     ))}
@@ -382,12 +531,44 @@ function Phone({ panel, model, keys, sideSize, touch }: { panel: Panel; model: M
               strokeLinecap="round"
               strokeDasharray={`${hs.w * 0.022} ${hs.w * 0.016}`}
             />
-            <rect x={hs.x} y={hs.y} width={hs.w} height={hs.h} rx={hs.w * 0.36} fill={hs.fill} stroke="#00000055" />
-            <rect x={hs.x} y={hs.y} width={hs.w} height={hs.h} rx={hs.w * 0.36} fill="url(#handset)" />
+            <rect
+              x={hs.x}
+              y={hs.y}
+              width={hs.w}
+              height={hs.h}
+              rx={hs.w * 0.36}
+              fill={hs.fill}
+              stroke="#00000055"
+            />
+            <rect
+              x={hs.x}
+              y={hs.y}
+              width={hs.w}
+              height={hs.h}
+              rx={hs.w * 0.36}
+              fill="url(#handset)"
+            />
             {/* The bevel along the edges; the handset is even along its length. */}
-            <rect x={hs.x + hs.w * 0.08} y={hs.y + hs.w * 0.08} width={hs.w * 0.84} height={hs.h - hs.w * 0.16} rx={hs.w * 0.3} fill="none" stroke="#ffffff" strokeOpacity={0.07} strokeWidth={1.2} />
+            <rect
+              x={hs.x + hs.w * 0.08}
+              y={hs.y + hs.w * 0.08}
+              width={hs.w * 0.84}
+              height={hs.h - hs.w * 0.16}
+              rx={hs.w * 0.3}
+              fill="none"
+              stroke="#ffffff"
+              strokeOpacity={0.07}
+              strokeWidth={1.2}
+            />
             {hs.print && (
-              <text x={hs.x + hs.w * 0.5} y={hs.y + hs.h * 0.86} fill="#aeb4bc" fontSize={hs.w * 0.1} fontWeight={600} textAnchor="middle">
+              <text
+                x={hs.x + hs.w * 0.5}
+                y={hs.y + hs.h * 0.86}
+                fill="#aeb4bc"
+                fontSize={hs.w * 0.1}
+                fontWeight={600}
+                textAnchor="middle"
+              >
                 {hs.print}
               </text>
             )}
@@ -397,13 +578,38 @@ function Phone({ panel, model, keys, sideSize, touch }: { panel: Panel; model: M
         <canvas
           ref={mainCanvas}
           className={`absolute ${touch ? "cursor-pointer" : "pointer-events-none"}`}
-          style={{ ...place(d), opacity: meta.backlight ? 1 : 0.6, imageRendering: panel.smooth ? "auto" : "pixelated", touchAction: touch ? "none" : undefined }}
-          {...(touch ? { role: "application", "aria-label": "Touchscreen", ...touchHandlers(touch) } : {})}
+          style={{
+            ...place(d),
+            opacity: meta.backlight ? 1 : 0.6,
+            imageRendering: panel.smooth ? "auto" : "pixelated",
+            touchAction: touch ? "none" : undefined,
+          }}
+          {...(touch
+            ? { role: "application", "aria-label": "Touchscreen", ...touchHandlers(touch) }
+            : {})}
         />
-        {side && <canvas ref={sideCanvas} className="pointer-events-none absolute" style={{ ...place(side), imageRendering: "pixelated" }} />}
+        {side && (
+          <canvas
+            ref={sideCanvas}
+            className="pointer-events-none absolute"
+            style={{ ...place(side), imageRendering: "pixelated" }}
+          />
+        )}
         {mainStatus === "reconnecting" && (
-          <svg viewBox={`0 0 ${d.w} ${d.h}`} className="pointer-events-none absolute" style={place(d)} aria-hidden>
-            <text x={d.w / 2} y={d.h / 2} fill="#fbbf24" fontSize={Math.min(d.h / 9, d.w / 15)} textAnchor="middle" dominantBaseline="central">
+          <svg
+            viewBox={`0 0 ${d.w} ${d.h}`}
+            className="pointer-events-none absolute"
+            style={place(d)}
+            aria-hidden
+          >
+            <text
+              x={d.w / 2}
+              y={d.h / 2}
+              fill="#fbbf24"
+              fontSize={Math.min(d.h / 9, d.w / 15)}
+              textAnchor="middle"
+              dominantBaseline="central"
+            >
               Connection lost
             </text>
           </svg>
@@ -440,11 +646,24 @@ export function Screen() {
         {error && <Alert tone="red">{error}</Alert>}
         {!mirrorAvailable && <Alert tone="blue" title="Screen mirroring is unavailable." />}
         <Card>
-          {panel && <Phone panel={panel} model={model} keys={keys} sideSize={side} touch={touch ? main : undefined} />}
+          {panel && (
+            <Phone
+              panel={panel}
+              model={model}
+              keys={keys}
+              sideSize={side}
+              touch={touch ? main : undefined}
+            />
+          )}
           {unplaced.length > 0 && (
             <div className="mx-auto mt-4 flex max-w-xl flex-wrap gap-2">
               {unplaced.map((k) => (
-                <button key={keyId(k)} type="button" className="rounded-md bg-slate-200 px-3 py-2 text-xs font-medium dark:bg-slate-700" onClick={() => tap(k)}>
+                <button
+                  key={keyId(k)}
+                  type="button"
+                  className="rounded-md bg-slate-200 px-3 py-2 text-xs font-medium dark:bg-slate-700"
+                  onClick={() => tap(k)}
+                >
                   {keyName(k)}
                 </button>
               ))}

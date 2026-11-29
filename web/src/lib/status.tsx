@@ -29,7 +29,10 @@ export function StatusProvider({ children }: { children: ReactNode }) {
     },
   );
   useEffect(() => {
-    const t = setInterval(() => setElapsed(Math.floor((Date.now() - received.current) / 1000)), 1000);
+    const t = setInterval(
+      () => setElapsed(Math.floor((Date.now() - received.current) / 1000)),
+      1000,
+    );
     return () => clearInterval(t);
   }, []);
   return <Ctx.Provider value={{ status, stream, elapsed }}>{children}</Ctx.Provider>;

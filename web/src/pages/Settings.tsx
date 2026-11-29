@@ -2,53 +2,102 @@ import { useMutation, useQuery } from "@connectrpc/connect-query";
 import { useMemo, useState, type ReactNode } from "react";
 import { Button, Card, Dpma, Input, PageHeader, Select, Toggle } from "../components/ui";
 import type { IdleSoftkey } from "../gen/opendeskphone/settings/v1/settings_pb";
-import { ConfigService, SettingSource, type IdleSoftkeys as IdleSoftkeysMessage, type Setting } from "../gen/opendeskphone/v1/config_pb";
+import {
+  ConfigService,
+  SettingSource,
+  type IdleSoftkeys as IdleSoftkeysMessage,
+  type Setting,
+} from "../gen/opendeskphone/v1/config_pb";
 import type { Theme as ThemeMessage } from "../gen/opendeskphone/v1/config_pb";
 import { Skin } from "../gen/opendeskphone/v1/model_pb";
 import { useStatus } from "../lib/status";
 import { ErrorNote } from "./common";
 
-type Kind = { type: "bool" } | { type: "number"; min: number; max: number } | { type: "text"; placeholder?: string } | { type: "choice"; options: [string, string][] };
+type Kind =
+  | { type: "bool" }
+  | { type: "number"; min: number; max: number }
+  | { type: "text"; placeholder?: string }
+  | { type: "choice"; options: [string, string][] };
 /// One stock setting in a form.  `grayOnly`: the setting exists only on
 /// the gray-display models.  `wide`: the field spans the card.
 /// A field with a `fallback` shows that setting's value while its own
 /// setting has none.
-export type Item = { id: string; label: string; hint?: string; grayOnly?: boolean; wide?: boolean; fallback?: string } & Kind;
+export type Item = {
+  id: string;
+  label: string;
+  hint?: string;
+  grayOnly?: boolean;
+  wide?: boolean;
+  fallback?: string;
+} & Kind;
 
 const truthy = (v: string) => v === "1" || v.toLowerCase() === "true" || v.toLowerCase() === "yes";
 
-function Control({ item, setting, value, onChange }: { item: Item; setting?: Setting; value: string; onChange: (v: string) => void }) {
+function Control({
+  item,
+  setting,
+  value,
+  onChange,
+}: {
+  item: Item;
+  setting?: Setting;
+  value: string;
+  onChange: (v: string) => void;
+}) {
   // As on stock's web UI, only a frozen setting is disabled: a value set
   // here replaces any other provisioned one.
   const frozen = setting?.frozen;
   if (item.type === "bool") {
     return (
       <Dpma on={setting?.provisioned}>
-        <Toggle label={item.label} checked={truthy(value)} disabled={frozen} onChange={(v) => onChange(v ? "1" : "0")} />
-        {item.hint && <p className="mt-1 pl-14 text-xs text-slate-500 dark:text-slate-400">{item.hint}</p>}
+        <Toggle
+          label={item.label}
+          checked={truthy(value)}
+          disabled={frozen}
+          onChange={(v) => onChange(v ? "1" : "0")}
+        />
+        {item.hint && (
+          <p className="mt-1 pl-14 text-xs text-slate-500 dark:text-slate-400">{item.hint}</p>
+        )}
       </Dpma>
     );
   }
   return (
     <Dpma on={setting?.provisioned}>
-    <label className="block">
-      <span className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">{item.label}</span>
-      {item.type === "choice" ? (
-        <Select value={value} disabled={frozen} onChange={(e) => onChange(e.target.value)}>
-          {!item.options.some(([v]) => v === value) && <option value={value}>{value}</option>}
-          {item.options.map(([v, l]) => (
-            <option key={v} value={v}>
-              {l}
-            </option>
-          ))}
-        </Select>
-      ) : item.type === "number" ? (
-        <Input type="number" min={item.min} max={item.max} value={value} disabled={frozen} onChange={(e) => onChange(e.target.value)} />
-      ) : (
-        <Input value={value} placeholder={item.placeholder} disabled={frozen} onChange={(e) => onChange(e.target.value)} />
-      )}
-      {item.hint && <span className="mt-1 block text-xs text-slate-500 dark:text-slate-400">{item.hint}</span>}
-    </label>
+      <label className="block">
+        <span className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">
+          {item.label}
+        </span>
+        {item.type === "choice" ? (
+          <Select value={value} disabled={frozen} onChange={(e) => onChange(e.target.value)}>
+            {!item.options.some(([v]) => v === value) && <option value={value}>{value}</option>}
+            {item.options.map(([v, l]) => (
+              <option key={v} value={v}>
+                {l}
+              </option>
+            ))}
+          </Select>
+        ) : item.type === "number" ? (
+          <Input
+            type="number"
+            min={item.min}
+            max={item.max}
+            value={value}
+            disabled={frozen}
+            onChange={(e) => onChange(e.target.value)}
+          />
+        ) : (
+          <Input
+            value={value}
+            placeholder={item.placeholder}
+            disabled={frozen}
+            onChange={(e) => onChange(e.target.value)}
+          />
+        )}
+        {item.hint && (
+          <span className="mt-1 block text-xs text-slate-500 dark:text-slate-400">{item.hint}</span>
+        )}
+      </label>
     </Dpma>
   );
 }
@@ -56,7 +105,21 @@ function Control({ item, setting, value, onChange }: { item: Item; setting?: Set
 /// A card of stock settings with its own Save button.  `children` come
 /// before the fields, `after` after them, and `actions` before the Save
 /// button.
-export function SettingsCard({ title, items, children, after, actions, className }: { title: string; items: Item[]; children?: ReactNode; after?: ReactNode; actions?: ReactNode; className?: string }) {
+export function SettingsCard({
+  title,
+  items,
+  children,
+  after,
+  actions,
+  className,
+}: {
+  title: string;
+  items: Item[];
+  children?: ReactNode;
+  after?: ReactNode;
+  actions?: ReactNode;
+  className?: string;
+}) {
   const list = useQuery(ConfigService.method.listSettings, {});
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [error, setError] = useState<unknown>();
@@ -68,8 +131,12 @@ export function SettingsCard({ title, items, children, after, actions, className
       list.refetch().then(() => setDraft({}));
     },
   });
-  const byId = useMemo(() => new Map((list.data?.settings ?? []).map((s) => [s.id, s])), [list.data]);
-  const saved = (item: Item) => byId.get(item.id)?.value || (item.fallback && byId.get(item.fallback)?.value) || "";
+  const byId = useMemo(
+    () => new Map((list.data?.settings ?? []).map((s) => [s.id, s])),
+    [list.data],
+  );
+  const saved = (item: Item) =>
+    byId.get(item.id)?.value || (item.fallback && byId.get(item.fallback)?.value) || "";
   const value = (item: Item) => draft[item.id] ?? saved(item);
   const change = (item: Item, v: string) => {
     const next = { ...draft };
@@ -92,7 +159,13 @@ export function SettingsCard({ title, items, children, after, actions, className
               Discard
             </Button>
           )}
-          <Button size="sm" variant="primary" disabled={!dirty} busy={save.isPending} onClick={() => save.mutate({ changes })}>
+          <Button
+            size="sm"
+            variant="primary"
+            disabled={!dirty}
+            busy={save.isPending}
+            onClick={() => save.mutate({ changes })}
+          >
             Save
           </Button>
         </>
@@ -105,8 +178,16 @@ export function SettingsCard({ title, items, children, after, actions, className
           {items
             .filter((item) => !item.grayOnly || skin !== Skin.COLOR)
             .map((item) => (
-              <div key={item.id} className={item.type === "bool" || item.wide ? "sm:col-span-2" : ""}>
-                <Control item={item} setting={byId.get(item.id)} value={value(item)} onChange={(v) => change(item, v)} />
+              <div
+                key={item.id}
+                className={item.type === "bool" || item.wide ? "sm:col-span-2" : ""}
+              >
+                <Control
+                  item={item}
+                  setting={byId.get(item.id)}
+                  value={value(item)}
+                  onChange={(v) => change(item, v)}
+                />
               </div>
             ))}
         </div>
@@ -124,7 +205,17 @@ const sound: Item[] = [
   // Stock's web UI and phone menu set `active_ringtone`, and
   // `default_ringtone` names the ringtone of the image and is frozen.
   { id: "active_ringtone", label: "Ringtone", type: "text", fallback: "default_ringtone" },
-  { id: "ehs", label: "EHS headset", type: "choice", options: [["auto", "Auto"], ["plantronics", "Plantronics"], ["jabra_iq", "Jabra"], ["none", "None"]] },
+  {
+    id: "ehs",
+    label: "EHS headset",
+    type: "choice",
+    options: [
+      ["auto", "Auto"],
+      ["plantronics", "Plantronics"],
+      ["jabra_iq", "Jabra"],
+      ["none", "None"],
+    ],
+  },
   { id: "reset_call_volume", label: "Reset call volume after each call", type: "bool" },
   { id: "lock_ringing_volume", label: "Lock ringer volume", type: "bool" },
   { id: "call_waiting_tone", label: "Call waiting tone", type: "bool" },
@@ -135,19 +226,46 @@ const sound: Item[] = [
 const display: Item[] = [
   { id: "brightness", label: "Brightness", type: "number", min: 0, max: 10 },
   { id: "contrast", label: "Contrast", type: "number", min: 0, max: 10, grayOnly: true },
-  { id: "backlight_timeout", label: "Backlight timeout (seconds)", type: "number", min: 0, max: 86400, hint: "0 = always on" },
-  { id: "name_format", label: "Name format", type: "choice", options: [["first_last", "First Last"], ["last_first", "Last, First"]] },
+  {
+    id: "backlight_timeout",
+    label: "Backlight timeout (seconds)",
+    type: "number",
+    min: 0,
+    max: 86400,
+    hint: "0 = always on",
+  },
+  {
+    id: "name_format",
+    label: "Name format",
+    type: "choice",
+    options: [
+      ["first_last", "First Last"],
+      ["last_first", "Last, First"],
+    ],
+  },
   { id: "time_short_format", label: "Time format", type: "text" },
   { id: "date_short_format", label: "Date format", type: "text" },
   { id: "dim_backlight", label: "Dim backlight when idle", type: "bool" },
-  { id: "backlight_dim_level", label: "Dim level", type: "number", min: 0, max: 10, hint: "0 = off" },
+  {
+    id: "backlight_dim_level",
+    label: "Dim level",
+    type: "number",
+    min: 0,
+    max: 10,
+    hint: "0 = off",
+  },
   { id: "small_clock", label: "Small clock", type: "bool" },
 ];
 
 /// True when the two softkeys are the same one.
 function sameSoftkey(a: IdleSoftkey | undefined, b: IdleSoftkey): boolean {
-  if (a?.action.case === "function" && b.action.case === "function") return a.action.value === b.action.value;
-  return a?.action.case === "app" && b.action.case === "app" && a.action.value.name === b.action.value.name;
+  if (a?.action.case === "function" && b.action.case === "function")
+    return a.action.value === b.action.value;
+  return (
+    a?.action.case === "app" &&
+    b.action.case === "app" &&
+    a.action.value.name === b.action.value.name
+  );
 }
 
 /// The softkeys of the phone's idle screen, in order.  Each change is
@@ -165,8 +283,12 @@ function IdleSoftkeys() {
   });
   const keys = saved ?? loaded.data?.idleSoftkeys;
   const softkeys = keys?.softkeys ?? [];
-  const label = (key: IdleSoftkey) => keys?.choices.find((c) => sameSoftkey(c.softkey, key))?.label ?? (key.action.case === "app" ? key.action.value.name : "");
-  const unused = (keys?.choices ?? []).filter((c) => c.softkey && !softkeys.some((k) => sameSoftkey(c.softkey, k)));
+  const label = (key: IdleSoftkey) =>
+    keys?.choices.find((c) => sameSoftkey(c.softkey, key))?.label ??
+    (key.action.case === "app" ? key.action.value.name : "");
+  const unused = (keys?.choices ?? []).filter(
+    (c) => c.softkey && !softkeys.some((k) => sameSoftkey(c.softkey, k)),
+  );
   const dpma = viaDpma(keys);
   const fixed = !keys || keys.locked || set.isPending;
   const save = (softkeys: IdleSoftkey[]) => set.mutate({ softkeys });
@@ -194,13 +316,31 @@ function IdleSoftkeys() {
             <li key={i} className="flex items-center gap-1 py-1.5 text-sm">
               <span className="w-6 text-slate-400">{i + 1}</span>
               <span className="flex-1">{label(key)}</span>
-              <Button size="sm" variant="ghost" aria-label="Move up" disabled={fixed || i === 0} onClick={() => move(i, -1)}>
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-label="Move up"
+                disabled={fixed || i === 0}
+                onClick={() => move(i, -1)}
+              >
                 ↑
               </Button>
-              <Button size="sm" variant="ghost" aria-label="Move down" disabled={fixed || i === softkeys.length - 1} onClick={() => move(i, 1)}>
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-label="Move down"
+                disabled={fixed || i === softkeys.length - 1}
+                onClick={() => move(i, 1)}
+              >
                 ↓
               </Button>
-              <Button size="sm" variant="ghost" aria-label="Remove" disabled={fixed || softkeys.length === 1} onClick={() => save(softkeys.filter((_, j) => j !== i))}>
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-label="Remove"
+                disabled={fixed || softkeys.length === 1}
+                onClick={() => save(softkeys.filter((_, j) => j !== i))}
+              >
                 ✕
               </Button>
             </li>
@@ -211,7 +351,8 @@ function IdleSoftkeys() {
           value=""
           disabled={fixed}
           onChange={(e) => {
-            const added = e.target.value === "" ? undefined : unused[Number(e.target.value)]?.softkey;
+            const added =
+              e.target.value === "" ? undefined : unused[Number(e.target.value)]?.softkey;
             if (added) save([...softkeys, added]);
           }}
         >
@@ -250,7 +391,9 @@ function ThemeSelect() {
     <Dpma on={dpma}>
       <ErrorNote error={error ?? loaded.error} />
       <label className="block">
-        <span className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">Theme</span>
+        <span className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">
+          Theme
+        </span>
         <Select
           value={theme?.picture ? "" : (theme?.id ?? "")}
           disabled={!theme || theme.locked || set.isPending}

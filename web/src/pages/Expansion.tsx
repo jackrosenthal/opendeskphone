@@ -6,7 +6,9 @@ import { client } from "../lib/transport";
 /// Attached expansion modules, on the Dashboard.  Absent while expansion
 /// modules are off in the configuration and none is attached.
 export function ExpansionCard() {
-  const [expansion] = useStreamState((signal) => client(ExpansionService).watchExpansion({}, { signal }));
+  const [expansion] = useStreamState((signal) =>
+    client(ExpansionService).watchExpansion({}, { signal }),
+  );
   const snap = expansion?.snapshot;
   if (!snap || (!snap.enabled && snap.modules.length === 0 && !snap.error)) return null;
   return (

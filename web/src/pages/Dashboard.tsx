@@ -5,10 +5,27 @@ import { CallDirection, Codec } from "../gen/opendeskphone/v1/calls_pb";
 import { Bank } from "../gen/opendeskphone/v1/firmware_pb";
 import { Ipv4Source, NetPhase, VlanSource } from "../gen/opendeskphone/v1/network_pb";
 import { DiscoverySource, ProvisionPhase } from "../gen/opendeskphone/v1/provisioning_pb";
-import { HealthState, Subsystem, SystemPhase, type StatusSnapshot } from "../gen/opendeskphone/v1/status_pb";
+import {
+  HealthState,
+  Subsystem,
+  SystemPhase,
+  type StatusSnapshot,
+} from "../gen/opendeskphone/v1/status_pb";
 import { RegistrationState } from "../gen/opendeskphone/v1/accounts_pb";
 import { dateTime, duration } from "../lib/format";
-import { addressSourceNames, bankNames, codecNames, discoverySourceNames, label, modelName, netPhaseNames, provisionPhaseNames, subsystemNames, systemPhaseNames, vlanSourceNames } from "../lib/labels";
+import {
+  addressSourceNames,
+  bankNames,
+  codecNames,
+  discoverySourceNames,
+  label,
+  modelName,
+  netPhaseNames,
+  provisionPhaseNames,
+  subsystemNames,
+  systemPhaseNames,
+  vlanSourceNames,
+} from "../lib/labels";
 import { useStatus } from "../lib/status";
 import { RegistrationBadge, callStateLabel } from "./common";
 import { ExpansionCard } from "./Expansion";
@@ -48,16 +65,34 @@ function problems(status: StatusSnapshot): Problem[] {
   for (const h of status.health) {
     if (h.state !== HealthState.FAILED && h.state !== HealthState.DEGRADED) continue;
     const failed = h.state === HealthState.FAILED;
-    list.push({ key: `subsystem${h.subsystem}`, name: label(subsystemNames, h.subsystem, Subsystem[h.subsystem]), state: failed ? "Failed" : "Degraded", why: reason(h.detail), tone: failed ? "red" : "amber" });
+    list.push({
+      key: `subsystem${h.subsystem}`,
+      name: label(subsystemNames, h.subsystem, Subsystem[h.subsystem]),
+      state: failed ? "Failed" : "Degraded",
+      why: reason(h.detail),
+      tone: failed ? "red" : "amber",
+    });
   }
   const net = status.network;
   if (net?.phase === NetPhase.FAILED && !list.some((p) => p.key === `subsystem${Subsystem.NET}`)) {
-    list.push({ key: "network", name: "Network", state: "Failed", why: reason(net.detail), tone: "red" });
+    list.push({
+      key: "network",
+      name: "Network",
+      state: "Failed",
+      why: reason(net.detail),
+      tone: "red",
+    });
   }
   for (const a of status.accounts) {
     if (a.state !== RegistrationState.FAILED) continue;
     const why = [a.code ? String(a.code) : "", a.reason].filter(Boolean).join(" ");
-    list.push({ key: `account${a.index}`, name: a.label, state: "Registration failed", why, tone: "red" });
+    list.push({
+      key: `account${a.index}`,
+      name: a.label,
+      state: "Registration failed",
+      why,
+      tone: "red",
+    });
   }
   const prov = status.provisioning;
   if (prov?.phase === ProvisionPhase.FAILED) {
@@ -75,16 +110,34 @@ const quietState: Partial<Record<HealthState, string>> = {
 
 function StatusCard({ status }: { status: StatusSnapshot }) {
   const failing = problems(status);
-  const rest = status.health.filter((h) => h.state !== HealthState.FAILED && h.state !== HealthState.DEGRADED);
+  const rest = status.health.filter(
+    (h) => h.state !== HealthState.FAILED && h.state !== HealthState.DEGRADED,
+  );
   const warning = failing.length > 0 || !status.healthy;
   return (
-    <Card title="Status" actions={warning ? <Badge tone="amber">Warning</Badge> : <Badge tone="green">OK</Badge>}>
+    <Card
+      title="Status"
+      actions={warning ? <Badge tone="amber">Warning</Badge> : <Badge tone="green">OK</Badge>}
+    >
       <div className="space-y-4">
         {failing.length > 0 && (
           <ul className="space-y-2">
             {failing.map((p) => (
-              <li key={p.key} className={p.tone === "red" ? "rounded-lg bg-red-50 px-3 py-2 text-sm ring-1 ring-inset ring-red-200 dark:bg-red-950/40 dark:ring-red-900" : "rounded-lg bg-amber-50 px-3 py-2 text-sm ring-1 ring-inset ring-amber-200 dark:bg-amber-950/40 dark:ring-amber-900"}>
-                <p className={p.tone === "red" ? "font-semibold text-red-900 dark:text-red-200" : "font-semibold text-amber-900 dark:text-amber-200"}>
+              <li
+                key={p.key}
+                className={
+                  p.tone === "red"
+                    ? "rounded-lg bg-red-50 px-3 py-2 text-sm ring-1 ring-inset ring-red-200 dark:bg-red-950/40 dark:ring-red-900"
+                    : "rounded-lg bg-amber-50 px-3 py-2 text-sm ring-1 ring-inset ring-amber-200 dark:bg-amber-950/40 dark:ring-amber-900"
+                }
+              >
+                <p
+                  className={
+                    p.tone === "red"
+                      ? "font-semibold text-red-900 dark:text-red-200"
+                      : "font-semibold text-amber-900 dark:text-amber-200"
+                  }
+                >
                   {p.name}: {p.state}
                 </p>
                 {p.why && <p className="text-slate-700 dark:text-slate-300">{p.why}</p>}
@@ -97,7 +150,11 @@ function StatusCard({ status }: { status: StatusSnapshot }) {
             <li key={h.subsystem} className="flex items-center gap-2">
               <Dot tone={healthTone[h.state]} />
               <span>{label(subsystemNames, h.subsystem, Subsystem[h.subsystem])}</span>
-              {quietState[h.state] && <span className="text-xs text-slate-500 dark:text-slate-400">{quietState[h.state]}</span>}
+              {quietState[h.state] && (
+                <span className="text-xs text-slate-500 dark:text-slate-400">
+                  {quietState[h.state]}
+                </span>
+              )}
             </li>
           ))}
         </ul>
@@ -126,19 +183,39 @@ export function Dashboard() {
     <>
       <PageHeader
         title="Dashboard"
-        actions={sys.phase !== SystemPhase.RUNNING && <Badge tone="amber">{label(systemPhaseNames, sys.phase, SystemPhase[sys.phase])}</Badge>}
+        actions={
+          sys.phase !== SystemPhase.RUNNING && (
+            <Badge tone="amber">{label(systemPhaseNames, sys.phase, SystemPhase[sys.phase])}</Badge>
+          )
+        }
       />
       <div className="grid gap-5 lg:grid-cols-2">
-        <Card title="Accounts" actions={<Link to="/accounts" className="text-xs font-medium text-brand-700 hover:underline dark:text-brand-300">Manage</Link>}>
+        <Card
+          title="Accounts"
+          actions={
+            <Link
+              to="/accounts"
+              className="text-xs font-medium text-brand-700 hover:underline dark:text-brand-300"
+            >
+              Manage
+            </Link>
+          }
+        >
           {status.accounts.length === 0 ? (
             <Empty>No accounts</Empty>
           ) : (
             <ul className="divide-y divide-slate-100 dark:divide-slate-800">
               {status.accounts.map((a) => (
-                <li key={a.index} className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
+                <li
+                  key={a.index}
+                  className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0"
+                >
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium">
-                      {a.label} {a.isDefault && <span className="text-xs font-normal text-slate-400">Default</span>}
+                      {a.label}{" "}
+                      {a.isDefault && (
+                        <span className="text-xs font-normal text-slate-400">Default</span>
+                      )}
                     </p>
                     <p className="truncate text-xs text-slate-500 dark:text-slate-400">
                       {a.user}@{a.server}
@@ -153,19 +230,38 @@ export function Dashboard() {
           )}
         </Card>
 
-        <Card title="Calls" actions={<Link to="/calls" className="text-xs font-medium text-brand-700 hover:underline dark:text-brand-300">View</Link>}>
+        <Card
+          title="Calls"
+          actions={
+            <Link
+              to="/calls"
+              className="text-xs font-medium text-brand-700 hover:underline dark:text-brand-300"
+            >
+              View
+            </Link>
+          }
+        >
           {calls.calls.length === 0 ? (
             <Empty>No active calls</Empty>
           ) : (
             <ul className="divide-y divide-slate-100 dark:divide-slate-800">
               {calls.calls.map((c) => (
-                <li key={c.id} className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
+                <li
+                  key={c.id}
+                  className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0"
+                >
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-medium">{c.remote?.name || c.remote?.number}</p>
+                    <p className="truncate text-sm font-medium">
+                      {c.remote?.name || c.remote?.number}
+                    </p>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
                       {c.direction === CallDirection.INCOMING ? "Incoming" : "Outgoing"}
-                      {c.codec !== Codec.UNSPECIFIED && <> · {label(codecNames, c.codec, Codec[c.codec])}</>}
-                      {c.durationSecs !== undefined ? ` · ${duration(Number(c.durationSecs) + elapsed)}` : ""}
+                      {c.codec !== Codec.UNSPECIFIED && (
+                        <> · {label(codecNames, c.codec, Codec[c.codec])}</>
+                      )}
+                      {c.durationSecs !== undefined
+                        ? ` · ${duration(Number(c.durationSecs) + elapsed)}`
+                        : ""}
                     </p>
                   </div>
                   <Badge tone="blue">{callStateLabel(c.state)}</Badge>
@@ -175,31 +271,123 @@ export function Dashboard() {
           )}
           <div className="mt-4 flex flex-wrap gap-2 text-xs">
             {calls.features?.dnd && <Badge tone="red">Do Not Disturb</Badge>}
-            {calls.features?.forwardAlways && <Badge tone="amber">Forwarding to {calls.features.forwardAlways}</Badge>}
-            {newMessages > 0 && <Badge tone="blue">{newMessages} {newMessages === 1 ? "voicemail" : "voicemails"}</Badge>}
-            {calls.missedUnseen > 0 && <Badge tone="amber">{calls.missedUnseen} missed {calls.missedUnseen === 1 ? "call" : "calls"}</Badge>}
+            {calls.features?.forwardAlways && (
+              <Badge tone="amber">Forwarding to {calls.features.forwardAlways}</Badge>
+            )}
+            {newMessages > 0 && (
+              <Badge tone="blue">
+                {newMessages} {newMessages === 1 ? "voicemail" : "voicemails"}
+              </Badge>
+            )}
+            {calls.missedUnseen > 0 && (
+              <Badge tone="amber">
+                {calls.missedUnseen} missed {calls.missedUnseen === 1 ? "call" : "calls"}
+              </Badge>
+            )}
           </div>
         </Card>
 
-        <Card title="Network" actions={<Badge tone={net.phase === NetPhase.UP ? "green" : net.phase === NetPhase.FAILED ? "red" : "amber"}>{label(netPhaseNames, net.phase, NetPhase[net.phase])}</Badge>}>
+        <Card
+          title="Network"
+          actions={
+            <Badge
+              tone={
+                net.phase === NetPhase.UP
+                  ? "green"
+                  : net.phase === NetPhase.FAILED
+                    ? "red"
+                    : "amber"
+              }
+            >
+              {label(netPhaseNames, net.phase, NetPhase[net.phase])}
+            </Badge>
+          }
+        >
           <KeyValue
             rows={[
-              ["Address", net.ipv4Address && <>{net.ipv4Address}/{net.ipv4PrefixLen}{net.ipv4Source !== Ipv4Source.UNSPECIFIED && <> ({label(addressSourceNames, net.ipv4Source, Ipv4Source[net.ipv4Source])})</>}</>],
+              [
+                "Address",
+                net.ipv4Address && (
+                  <>
+                    {net.ipv4Address}/{net.ipv4PrefixLen}
+                    {net.ipv4Source !== Ipv4Source.UNSPECIFIED && (
+                      <>
+                        {" "}
+                        ({label(addressSourceNames, net.ipv4Source, Ipv4Source[net.ipv4Source])})
+                      </>
+                    )}
+                  </>
+                ),
+              ],
               ["Gateway", net.ipv4Gateway],
               ["DNS", net.dnsServers.map((s) => s.address).join(", ")],
-              ["LAN port", net.lan?.up ? `${net.lan.speed} Mbps, ${net.lan.fullDuplex ? "full" : "half"} duplex` : "No link"],
-              ["PC port", !net.pcPortEnabled ? "Disabled" : net.pc?.up ? `${net.pc.speed} Mbps` : "No link"],
-              ["Voice VLAN", net.voiceVlan !== undefined ? <>{net.voiceVlan}{net.vlanSource !== VlanSource.UNSPECIFIED && <> ({label(vlanSourceNames, net.vlanSource, VlanSource[net.vlanSource])})</>}</> : "None"],
+              [
+                "LAN port",
+                net.lan?.up
+                  ? `${net.lan.speed} Mbps, ${net.lan.fullDuplex ? "full" : "half"} duplex`
+                  : "No link",
+              ],
+              [
+                "PC port",
+                !net.pcPortEnabled ? "Disabled" : net.pc?.up ? `${net.pc.speed} Mbps` : "No link",
+              ],
+              [
+                "Voice VLAN",
+                net.voiceVlan !== undefined ? (
+                  <>
+                    {net.voiceVlan}
+                    {net.vlanSource !== VlanSource.UNSPECIFIED && (
+                      <> ({label(vlanSourceNames, net.vlanSource, VlanSource[net.vlanSource])})</>
+                    )}
+                  </>
+                ) : (
+                  "None"
+                ),
+              ],
               ["Switch", net.lldpPresent ? `${net.lldpSystemName} ${net.lldpPortId}` : ""],
               ["MAC address", net.mac],
             ]}
           />
         </Card>
 
-        <Card title="Provisioning" actions={<Badge tone={prov.phase === ProvisionPhase.PROVISIONED ? "green" : prov.phase === ProvisionPhase.FAILED ? "red" : "gray"}>{label(provisionPhaseNames, prov.phase, ProvisionPhase[prov.phase])}</Badge>}>
+        <Card
+          title="Provisioning"
+          actions={
+            <Badge
+              tone={
+                prov.phase === ProvisionPhase.PROVISIONED
+                  ? "green"
+                  : prov.phase === ProvisionPhase.FAILED
+                    ? "red"
+                    : "gray"
+              }
+            >
+              {label(provisionPhaseNames, prov.phase, ProvisionPhase[prov.phase])}
+            </Badge>
+          }
+        >
           <KeyValue
             rows={[
-              ["Server", prov.server && <>{prov.server.name}{prov.server.source !== DiscoverySource.UNSPECIFIED && <> ({label(discoverySourceNames, prov.server.source, DiscoverySource[prov.server.source])})</>}</>],
+              [
+                "Server",
+                prov.server && (
+                  <>
+                    {prov.server.name}
+                    {prov.server.source !== DiscoverySource.UNSPECIFIED && (
+                      <>
+                        {" "}
+                        (
+                        {label(
+                          discoverySourceNames,
+                          prov.server.source,
+                          DiscoverySource[prov.server.source],
+                        )}
+                        )
+                      </>
+                    )}
+                  </>
+                ),
+              ],
               ["Software", prov.serverUserAgent],
               ["User", prov.assignedUser],
               ["Session", prov.attached ? "Connected" : "Disconnected"],
@@ -214,11 +402,35 @@ export function Dashboard() {
             rows={[
               ["Hostname", sys.hostname],
               ["Uptime", duration(Number(sys.uptimeSecs) + elapsed)],
-              ["Time", `${dateTime(Number(sys.unixTime) + elapsed)}${sys.timeSynced ? "" : " (not synced)"}`],
+              [
+                "Time",
+                `${dateTime(Number(sys.unixTime) + elapsed)}${sys.timeSynced ? "" : " (not synced)"}`,
+              ],
               ["Time zone", sys.timezone],
               ["Memory", `${Math.round(sys.memTotalKib / 1024)} MB`],
               ["Last reboot", sys.lastRebootReason],
-              ["Firmware", status.firmware ? <>{status.firmware.runningVersion}{status.firmware.runningBank !== Bank.UNSPECIFIED && <> (bank {label(bankNames, status.firmware.runningBank, Bank[status.firmware.runningBank])})</>}</> : ""],
+              [
+                "Firmware",
+                status.firmware ? (
+                  <>
+                    {status.firmware.runningVersion}
+                    {status.firmware.runningBank !== Bank.UNSPECIFIED && (
+                      <>
+                        {" "}
+                        (bank{" "}
+                        {label(
+                          bankNames,
+                          status.firmware.runningBank,
+                          Bank[status.firmware.runningBank],
+                        )}
+                        )
+                      </>
+                    )}
+                  </>
+                ) : (
+                  ""
+                ),
+              ],
               ["User agent", sys.userAgent],
             ]}
           />

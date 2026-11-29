@@ -15,7 +15,8 @@ export function Recovery({ model }: { model: string }) {
       <div className="max-w-2xl space-y-5">
         <ErrorNote error={error} />
         <Alert tone="red" title="Could not mount the nvdata partition.">
-          The phone is running with default settings, and changes will not be saved. Reboot to try again.
+          The phone is running with default settings, and changes will not be saved. Reboot to try
+          again.
         </Alert>
         <ConfirmButton
           label="Erase nvdata"

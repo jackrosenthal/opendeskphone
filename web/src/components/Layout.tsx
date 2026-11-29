@@ -63,14 +63,22 @@ function Shell() {
   // The password form is in the Web UI card of the System page.
   async function changePassword() {
     await navigate({ to: "/system", hash: "web-ui" });
-    requestAnimationFrame(() => document.getElementById("web-ui")?.scrollIntoView({ behavior: "smooth" }));
+    requestAnimationFrame(() =>
+      document.getElementById("web-ui")?.scrollIntoView({ behavior: "smooth" }),
+    );
   }
 
   async function logout() {
     try {
       await client(AuthService).logout({});
     } finally {
-      setSession({ status: "anonymous", info: session.status === "authenticated" ? { ...session.info, authenticated: false, csrfToken: "" } : undefined });
+      setSession({
+        status: "anonymous",
+        info:
+          session.status === "authenticated"
+            ? { ...session.info, authenticated: false, csrfToken: "" }
+            : undefined,
+      });
     }
   }
 
@@ -86,46 +94,74 @@ function Shell() {
           <Logo className="size-9" />
           <div className="min-w-0">
             <p className="font-semibold leading-tight">Open Desk Phone</p>
-            <p className="truncate text-xs text-slate-500 dark:text-slate-400">{sys ? `${modelName(sys.model)} · ${sys.version}` : " "}</p>
+            <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+              {sys ? `${modelName(sys.model)} · ${sys.version}` : " "}
+            </p>
           </div>
         </div>
         <nav className="flex-1 space-y-0.5 overflow-y-auto px-3 py-2">
           {nav
             .filter((n) => !("needs" in n) || sys?.hasBluetooth)
             .map((n) => (
-            <Link
-              key={n.to}
-              to={n.to}
-              onClick={() => setOpen(false)}
-              activeOptions={{ exact: n.to === "/" }}
-              className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-              activeProps={{ className: "!bg-brand-50 !text-brand-800 dark:!bg-brand-900/40 dark:!text-brand-200" }}
-            >
-              <n.icon />
-              {n.label}
-            </Link>
-          ))}
+              <Link
+                key={n.to}
+                to={n.to}
+                onClick={() => setOpen(false)}
+                activeOptions={{ exact: n.to === "/" }}
+                className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                activeProps={{
+                  className:
+                    "!bg-brand-50 !text-brand-800 dark:!bg-brand-900/40 dark:!text-brand-200",
+                }}
+              >
+                <n.icon />
+                {n.label}
+              </Link>
+            ))}
         </nav>
         <div className="border-t border-slate-200 p-3 dark:border-slate-800">
-          <button type="button" onClick={logout} className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">
+          <button
+            type="button"
+            onClick={logout}
+            className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+          >
             <Icons.logout />
             Log Out
           </button>
         </div>
       </aside>
-      {open && <div className="fixed inset-0 z-30 bg-slate-950/40 lg:hidden" onClick={() => setOpen(false)} />}
+      {open && (
+        <div
+          className="fixed inset-0 z-30 bg-slate-950/40 lg:hidden"
+          onClick={() => setOpen(false)}
+        />
+      )}
 
       <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-slate-200 bg-white/85 px-4 py-2.5 backdrop-blur dark:border-slate-800 dark:bg-slate-950/85 lg:px-8">
-        <button type="button" aria-label="Menu" className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 lg:hidden" onClick={() => setOpen(true)}>
+        <button
+          type="button"
+          aria-label="Menu"
+          className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 lg:hidden"
+          onClick={() => setOpen(true)}
+        >
           <Icons.menu />
         </button>
         <div className="min-w-0 flex-1">
           {/* With the navigation collapsed, the header names the page. */}
           <p className="truncate text-sm font-semibold lg:hidden">{page?.label}</p>
           <p className="hidden truncate text-sm font-medium lg:block">{sys?.hostname}</p>
-          <p className="truncate text-xs text-slate-500 dark:text-slate-400">{status?.network?.ipv4Address || " "}</p>
+          <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+            {status?.network?.ipv4Address || " "}
+          </p>
         </div>
-        <ConfirmButton size="sm" variant="secondary" label="Reboot" title="Reboot the phone?" confirmLabel="Reboot" onConfirm={() => reboot.mutateAsync({})} />
+        <ConfirmButton
+          size="sm"
+          variant="secondary"
+          label="Reboot"
+          title="Reboot the phone?"
+          confirmLabel="Reboot"
+          onConfirm={() => reboot.mutateAsync({})}
+        />
         <span className="mx-1 h-5 w-px bg-slate-200 dark:bg-slate-700" aria-hidden="true" />
         <ThemeToggle />
       </header>
@@ -148,7 +184,11 @@ function Shell() {
                 }
               />
             )}
-            {status?.configError && <Alert tone="red" title="Configuration error.">{status.configError}</Alert>}
+            {status?.configError && (
+              <Alert tone="red" title="Configuration error.">
+                {status.configError}
+              </Alert>
+            )}
             {status?.restartNeeded && <Alert tone="blue" title="Reboot to apply changes." />}
             {sys?.simulated && <Alert tone="blue" title="Simulator." />}
           </div>

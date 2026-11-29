@@ -17,7 +17,10 @@ export function App() {
       .then((r) => {
         const info = r.session!;
         if (info.webDisabled) setSession({ status: "disabled" });
-        else setSession(info.authenticated ? { status: "authenticated", info } : { status: "anonymous", info });
+        else
+          setSession(
+            info.authenticated ? { status: "authenticated", info } : { status: "anonymous", info },
+          );
       })
       .catch(() => setSession({ status: "anonymous" }));
   }, []);
@@ -32,11 +35,14 @@ export function App() {
   if (session.status === "disabled") {
     return (
       <div className="flex min-h-screen items-center justify-center px-4">
-        <p className="text-center text-slate-700 dark:text-slate-300">The web interface is disabled.</p>
+        <p className="text-center text-slate-700 dark:text-slate-300">
+          The web interface is disabled.
+        </p>
       </div>
     );
   }
-  if (session.status === "anonymous") return <Login model={session.info?.model} hostname={session.info?.hostname} />;
+  if (session.status === "anonymous")
+    return <Login model={session.info?.model} hostname={session.info?.hostname} />;
   return <RouterProvider router={router} />;
 }
 
@@ -44,7 +50,10 @@ function Logo({ className = "size-10" }: { className?: string }) {
   return (
     <svg viewBox="0 0 32 32" className={className} aria-hidden="true">
       <rect width="32" height="32" rx="7" className="fill-brand-600" />
-      <path d="M10 8h3.2l1.6 4.6-2 1.6a12 12 0 0 0 5 5l1.6-2 4.6 1.6V22a2 2 0 0 1-2 2A14 14 0 0 1 8 10a2 2 0 0 1 2-2z" fill="#fff" />
+      <path
+        d="M10 8h3.2l1.6 4.6-2 1.6a12 12 0 0 0 5 5l1.6-2 4.6 1.6V22a2 2 0 0 1-2 2A14 14 0 0 1 8 10a2 2 0 0 1 2-2z"
+        fill="#fff"
+      />
     </svg>
   );
 }
@@ -83,9 +92,20 @@ function Login({ model, hostname }: { model?: Model; hostname?: string }) {
             </p>
           </div>
         </div>
-        <form onSubmit={submit} className="space-y-4 rounded-xl bg-white p-6 shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800">
+        <form
+          onSubmit={submit}
+          className="space-y-4 rounded-xl bg-white p-6 shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800"
+        >
           <Field label="Password">
-            <Input type="password" name="password" autoComplete="current-password" autoFocus required value={password} onChange={(e) => setPassword(e.target.value)} />
+            <Input
+              type="password"
+              name="password"
+              autoComplete="current-password"
+              autoFocus
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
           </Field>
           {error && <Alert tone="red">{error}</Alert>}
           <Button type="submit" variant="primary" busy={busy} className="w-full">

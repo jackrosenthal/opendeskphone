@@ -1,4 +1,11 @@
-import { useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
+import {
+  useEffect,
+  useState,
+  type ButtonHTMLAttributes,
+  type InputHTMLAttributes,
+  type ReactNode,
+  type SelectHTMLAttributes,
+} from "react";
 import { createPortal } from "react-dom";
 import { Icons } from "./icons";
 
@@ -12,7 +19,15 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   busy?: boolean;
 };
 
-export function Button({ variant = "secondary", size = "md", busy, className, children, disabled, ...rest }: ButtonProps) {
+export function Button({
+  variant = "secondary",
+  size = "md",
+  busy,
+  className,
+  children,
+  disabled,
+  ...rest
+}: ButtonProps) {
   const styles = {
     primary: "bg-brand-600 text-white hover:bg-brand-700 shadow-sm",
     secondary:
@@ -40,16 +55,36 @@ export function Button({ variant = "secondary", size = "md", busy, className, ch
 
 export function Spinner({ className = "size-5" }: { className?: string }) {
   return (
-    <svg className={cx("animate-spin", className)} viewBox="0 0 24 24" fill="none" aria-label="Loading">
+    <svg
+      className={cx("animate-spin", className)}
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-label="Loading"
+    >
       <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="3" opacity="0.25" />
       <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
     </svg>
   );
 }
 
-export function Card({ title, actions, children, className }: { title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string }) {
+export function Card({
+  title,
+  actions,
+  children,
+  className,
+}: {
+  title?: ReactNode;
+  actions?: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
   return (
-    <section className={cx("rounded-xl bg-white shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800", className)}>
+    <section
+      className={cx(
+        "rounded-xl bg-white shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800",
+        className,
+      )}
+    >
       {(title || actions) && (
         <header className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-3 dark:border-slate-800">
           <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{title}</h2>
@@ -75,7 +110,11 @@ export function PageHeader({ title, actions }: { title: string; actions?: ReactN
   return (
     <>
       <h1 className="sr-only">{title}</h1>
-      {actions && <div className="mb-5 flex flex-wrap items-center justify-end gap-2 empty:hidden">{actions}</div>}
+      {actions && (
+        <div className="mb-5 flex flex-wrap items-center justify-end gap-2 empty:hidden">
+          {actions}
+        </div>
+      )}
     </>
   );
 }
@@ -90,7 +129,16 @@ export function Badge({ tone = "gray", children }: { tone?: Tone; children: Reac
     amber: "bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300",
     blue: "bg-sky-100 text-sky-800 dark:bg-sky-900/50 dark:text-sky-300",
   };
-  return <span className={cx("inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium", styles[tone])}>{children}</span>;
+  return (
+    <span
+      className={cx(
+        "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium",
+        styles[tone],
+      )}
+    >
+      {children}
+    </span>
+  );
 }
 
 export function Dot({ tone }: { tone: Tone }) {
@@ -104,16 +152,36 @@ export function Dot({ tone }: { tone: Tone }) {
   return <span className={cx("inline-block size-2 rounded-full", styles[tone])} />;
 }
 
-export function Alert({ tone = "amber", title, children, action }: { tone?: "amber" | "red" | "blue" | "green"; title?: string; children?: ReactNode; action?: ReactNode }) {
+export function Alert({
+  tone = "amber",
+  title,
+  children,
+  action,
+}: {
+  tone?: "amber" | "red" | "blue" | "green";
+  title?: string;
+  children?: ReactNode;
+  action?: ReactNode;
+}) {
   const styles = {
-    amber: "bg-amber-50 text-amber-900 ring-amber-200 dark:bg-amber-950/40 dark:text-amber-200 dark:ring-amber-900",
+    amber:
+      "bg-amber-50 text-amber-900 ring-amber-200 dark:bg-amber-950/40 dark:text-amber-200 dark:ring-amber-900",
     red: "bg-red-50 text-red-900 ring-red-200 dark:bg-red-950/40 dark:text-red-200 dark:ring-red-900",
     blue: "bg-sky-50 text-sky-900 ring-sky-200 dark:bg-sky-950/40 dark:text-sky-200 dark:ring-sky-900",
-    green: "bg-emerald-50 text-emerald-900 ring-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-200 dark:ring-emerald-900",
+    green:
+      "bg-emerald-50 text-emerald-900 ring-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-200 dark:ring-emerald-900",
   }[tone];
   return (
-    <div role="alert" className={cx("flex items-center gap-3 rounded-lg px-4 py-3 text-sm ring-1 ring-inset", styles)}>
-      {tone !== "green" && tone !== "blue" && <Icons.warn className="size-4 shrink-0 self-start mt-0.5" />}
+    <div
+      role="alert"
+      className={cx(
+        "flex items-center gap-3 rounded-lg px-4 py-3 text-sm ring-1 ring-inset",
+        styles,
+      )}
+    >
+      {tone !== "green" && tone !== "blue" && (
+        <Icons.warn className="size-4 shrink-0 self-start mt-0.5" />
+      )}
       <div className="min-w-0 flex-1">
         {title && <p className="font-semibold">{title}</p>}
         {children && <div className={title ? "mt-0.5" : ""}>{children}</div>}
@@ -138,17 +206,41 @@ export function Select({ className, children, ...rest }: SelectHTMLAttributes<HT
   );
 }
 
-export function Field({ label, hint, children, className }: { label: string; hint?: ReactNode; children: ReactNode; className?: string }) {
+export function Field({
+  label,
+  hint,
+  children,
+  className,
+}: {
+  label: string;
+  hint?: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
   return (
     <label className={cx("block", className)}>
-      <span className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">{label}</span>
+      <span className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">
+        {label}
+      </span>
       {children}
-      {hint && <span className="mt-1 block text-xs text-slate-500 dark:text-slate-400">{hint}</span>}
+      {hint && (
+        <span className="mt-1 block text-xs text-slate-500 dark:text-slate-400">{hint}</span>
+      )}
     </label>
   );
 }
 
-export function Toggle({ checked, onChange, label, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
+export function Toggle({
+  checked,
+  onChange,
+  label,
+  disabled,
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  label: string;
+  disabled?: boolean;
+}) {
   return (
     <label className={cx("flex items-center gap-3 text-sm", disabled && "opacity-50")}>
       <button
@@ -160,10 +252,21 @@ export function Toggle({ checked, onChange, label, disabled }: { checked: boolea
         className={cx(
           "relative inline-flex h-6 w-11 shrink-0 rounded-full transition-colors",
           // Gray when it cannot be operated, darker when on.
-          disabled ? (checked ? "bg-slate-500 dark:bg-slate-400" : "bg-slate-300 dark:bg-slate-600") : checked ? "bg-brand-600" : "bg-slate-300 dark:bg-slate-600",
+          disabled
+            ? checked
+              ? "bg-slate-500 dark:bg-slate-400"
+              : "bg-slate-300 dark:bg-slate-600"
+            : checked
+              ? "bg-brand-600"
+              : "bg-slate-300 dark:bg-slate-600",
         )}
       >
-        <span className={cx("absolute top-0.5 left-0.5 size-5 rounded-full bg-white shadow transition-transform", checked && "translate-x-5")} />
+        <span
+          className={cx(
+            "absolute top-0.5 left-0.5 size-5 rounded-full bg-white shadow transition-transform",
+            checked && "translate-x-5",
+          )}
+        />
       </button>
       <span className="text-slate-700 dark:text-slate-300">{label}</span>
     </label>
@@ -174,9 +277,20 @@ export function Toggle({ checked, onChange, label, disabled }: { checked: boolea
 /// and carries the control's tooltip, since a disabled control gets no
 /// hover.  The caller disables the control when it cannot be changed, and
 /// the pointer then passes through the control to this element.
-export function Dpma({ on, children, className }: { on: boolean | undefined; children: ReactNode; className?: string }) {
+export function Dpma({
+  on,
+  children,
+  className,
+}: {
+  on: boolean | undefined;
+  children: ReactNode;
+  className?: string;
+}) {
   return (
-    <div title={on ? "Configured via DPMA" : undefined} className={cx(className, on && "[&_:disabled]:pointer-events-none")}>
+    <div
+      title={on ? "Configured via DPMA" : undefined}
+      className={cx(className, on && "[&_:disabled]:pointer-events-none")}
+    >
       {children}
     </div>
   );
@@ -188,7 +302,9 @@ export function KeyValue({ rows }: { rows: [string, ReactNode][] }) {
       {rows.map(([k, v]) => (
         <div key={k} className="contents">
           <dt className="text-slate-500 dark:text-slate-400">{k}</dt>
-          <dd className="min-w-0 break-words font-medium text-slate-900 dark:text-slate-100">{v || <span className="font-normal text-slate-400">—</span>}</dd>
+          <dd className="min-w-0 break-words font-medium text-slate-900 dark:text-slate-100">
+            {v || <span className="font-normal text-slate-400">—</span>}
+          </dd>
         </div>
       ))}
     </dl>
@@ -199,7 +315,17 @@ export function Empty({ children }: { children: ReactNode }) {
   return <p className="py-6 text-center text-sm text-slate-500 dark:text-slate-400">{children}</p>;
 }
 
-export function Modal({ title, children, onClose, footer }: { title: string; children: ReactNode; onClose: () => void; footer?: ReactNode }) {
+export function Modal({
+  title,
+  children,
+  onClose,
+  footer,
+}: {
+  title: string;
+  children: ReactNode;
+  onClose: () => void;
+  footer?: ReactNode;
+}) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
@@ -208,16 +334,33 @@ export function Modal({ title, children, onClose, footer }: { title: string; chi
   // In the body, not where the opener is: an ancestor with a backdrop
   // filter (the top bar) would otherwise confine the fixed overlay.
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-modal="true" aria-label={title} className="max-h-full w-full max-w-xl overflow-y-auto rounded-xl bg-white shadow-xl ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4"
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        className="max-h-full w-full max-w-xl overflow-y-auto rounded-xl bg-white shadow-xl ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700"
+      >
         <header className="flex items-center justify-between border-b border-slate-100 px-5 py-3 dark:border-slate-800">
           <h2 className="font-semibold">{title}</h2>
-          <button type="button" onClick={onClose} aria-label="Close" className="rounded p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="rounded p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
             <Icons.x />
           </button>
         </header>
         {children && <div className="p-5">{children}</div>}
-        {footer && <footer className="flex justify-end gap-2 border-t border-slate-100 px-5 py-3 dark:border-slate-800">{footer}</footer>}
+        {footer && (
+          <footer className="flex justify-end gap-2 border-t border-slate-100 px-5 py-3 dark:border-slate-800">
+            {footer}
+          </footer>
+        )}
       </div>
     </div>,
     document.body,
@@ -255,7 +398,11 @@ export function ConfirmButton({
   };
   return (
     <>
-      <Button variant={variant === "primary" ? "primary" : variant} size={size} onClick={() => setOpen(true)}>
+      <Button
+        variant={variant === "primary" ? "primary" : variant}
+        size={size}
+        onClick={() => setOpen(true)}
+      >
         {label}
       </Button>
       {open && (
@@ -268,7 +415,10 @@ export function ConfirmButton({
               <Button
                 variant={variant === "secondary" ? "primary" : variant}
                 busy={busy}
-                disabled={requireText !== undefined && typed.trim().toUpperCase() !== requireText.toUpperCase()}
+                disabled={
+                  requireText !== undefined &&
+                  typed.trim().toUpperCase() !== requireText.toUpperCase()
+                }
                 onClick={async () => {
                   setBusy(true);
                   setError("");
@@ -304,5 +454,6 @@ export function ConfirmButton({
   );
 }
 
-export const th = "px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400";
+export const th =
+  "px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400";
 export const td = "px-3 py-2 text-sm";

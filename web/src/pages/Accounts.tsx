@@ -1,8 +1,28 @@
 import { create } from "@bufbuild/protobuf";
 import { useMutation, useQuery } from "@connectrpc/connect-query";
 import { useState } from "react";
-import { Alert, Badge, Button, Card, ConfirmButton, Dpma, Empty, Field, Input, Modal, PageHeader, Select, Spinner, Toggle } from "../components/ui";
-import { AccountConfigSchema, AccountsService, SipTransport, type AccountConfig } from "../gen/opendeskphone/v1/accounts_pb";
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  ConfirmButton,
+  Dpma,
+  Empty,
+  Field,
+  Input,
+  Modal,
+  PageHeader,
+  Select,
+  Spinner,
+  Toggle,
+} from "../components/ui";
+import {
+  AccountConfigSchema,
+  AccountsService,
+  SipTransport,
+  type AccountConfig,
+} from "../gen/opendeskphone/v1/accounts_pb";
 import { useStatus } from "../lib/status";
 import { ErrorNote, RegistrationBadge } from "./common";
 import { SettingsCard, type Item } from "./Settings";
@@ -12,7 +32,16 @@ const sip: Item[] = [
   { id: "transport_udp_port", label: "UDP port", type: "number", min: 1, max: 65535 },
   { id: "transport_tcp_port", label: "TCP port", type: "number", min: 1, max: 65535 },
   { id: "transport_tls_port", label: "TLS port", type: "number", min: 1, max: 65535 },
-  { id: "accept_local_calls", label: "Accept calls from", type: "choice", options: [["any", "Anyone"], ["host", "Registered servers"], ["none", "No one"]] },
+  {
+    id: "accept_local_calls",
+    label: "Accept calls from",
+    type: "choice",
+    options: [
+      ["any", "Anyone"],
+      ["host", "Registered servers"],
+      ["none", "No one"],
+    ],
+  },
   { id: "default_dial_plan", label: "Dial plan", type: "text", wide: true },
   { id: "transport_udp_enabled", label: "UDP", type: "bool" },
   { id: "transport_tcp_enabled", label: "TCP", type: "bool" },
@@ -21,12 +50,43 @@ const sip: Item[] = [
   { id: "enable_check_sync", label: "Allow check-sync", type: "bool" },
 ];
 
-function Editor({ account, onSave, onClose, busy, error }: { account: AccountConfig; onSave: (a: AccountConfig) => void; onClose: () => void; busy: boolean; error: unknown }) {
+function Editor({
+  account,
+  onSave,
+  onClose,
+  busy,
+  error,
+}: {
+  account: AccountConfig;
+  onSave: (a: AccountConfig) => void;
+  onClose: () => void;
+  busy: boolean;
+  error: unknown;
+}) {
   const [a, setA] = useState(account);
   const set = <K extends keyof AccountConfig>(k: K, v: AccountConfig[K]) => setA({ ...a, [k]: v });
-  const text = (k: "username" | "authname" | "password" | "displayName" | "lineLabel" | "server" | "alternateServer" | "outboundProxy" | "voicemail", label: string, extra?: { type?: string; hint?: string; placeholder?: string }) => (
+  const text = (
+    k:
+      | "username"
+      | "authname"
+      | "password"
+      | "displayName"
+      | "lineLabel"
+      | "server"
+      | "alternateServer"
+      | "outboundProxy"
+      | "voicemail",
+    label: string,
+    extra?: { type?: string; hint?: string; placeholder?: string },
+  ) => (
     <Field label={label} hint={extra?.hint}>
-      <Input type={extra?.type ?? "text"} value={a[k]} placeholder={extra?.placeholder} autoComplete="off" onChange={(e) => set(k, e.target.value)} />
+      <Input
+        type={extra?.type ?? "text"}
+        value={a[k]}
+        placeholder={extra?.placeholder}
+        autoComplete="off"
+        onChange={(e) => set(k, e.target.value)}
+      />
     </Field>
   );
   const transport = (k: "transport" | "alternateTransport") => (
@@ -40,7 +100,14 @@ function Editor({ account, onSave, onClose, busy, error }: { account: AccountCon
   );
   const port = (k: "port" | "alternatePort" | "outboundPort", label: string) => (
     <Field label={label}>
-      <Input type="number" min={0} max={65535} value={a[k] || ""} placeholder="Default" onChange={(e) => set(k, Number(e.target.value) || 0)} />
+      <Input
+        type="number"
+        min={0}
+        max={65535}
+        value={a[k] || ""}
+        placeholder="Default"
+        onChange={(e) => set(k, Number(e.target.value) || 0)}
+      />
     </Field>
   );
   return (
@@ -65,19 +132,27 @@ function Editor({ account, onSave, onClose, busy, error }: { account: AccountCon
         <div className="grid gap-4 sm:grid-cols-2">
           {text("username", "Username")}
           {text("authname", "Auth username", { placeholder: "Same as username" })}
-          {text("password", "Password", { type: "password", placeholder: a.hasPassword ? "Unchanged" : "", hint: undefined })}
+          {text("password", "Password", {
+            type: "password",
+            placeholder: a.hasPassword ? "Unchanged" : "",
+            hint: undefined,
+          })}
           {text("displayName", "Display name")}
           {text("lineLabel", "Line label")}
           {text("voicemail", "Voicemail number")}
         </div>
         <fieldset className="grid gap-4 sm:grid-cols-[1fr_7rem_7rem]">
-          <legend className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Server</legend>
+          <legend className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Server
+          </legend>
           {text("server", "Host")}
           {port("port", "Port")}
           {transport("transport")}
         </fieldset>
         <fieldset className="grid gap-4 sm:grid-cols-[1fr_7rem_7rem]">
-          <legend className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Backup Server</legend>
+          <legend className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Backup Server
+          </legend>
           {text("alternateServer", "Host", { placeholder: "None" })}
           {port("alternatePort", "Port")}
           {transport("alternateTransport")}
@@ -102,8 +177,14 @@ export function Accounts() {
     setError(undefined);
     list.refetch();
   };
-  const save = useMutation(AccountsService.method.setAccounts, { onSuccess: done, onError: setError });
-  const clear = useMutation(AccountsService.method.clearLocalAccounts, { onSuccess: done, onError: setError });
+  const save = useMutation(AccountsService.method.setAccounts, {
+    onSuccess: done,
+    onError: setError,
+  });
+  const clear = useMutation(AccountsService.method.clearLocalAccounts, {
+    onSuccess: done,
+    onError: setError,
+  });
   const rereg = useMutation(AccountsService.method.reregister, { onError: setError });
 
   if (!list.data) {
@@ -113,10 +194,14 @@ export function Accounts() {
   const live = status?.accounts ?? list.data.status;
   // Accounts that are not the phone's own are the provisioning server's.
   const dpma = !local && accounts.length > 0;
-  const free = Array.from({ length: maxAccounts }, (_, i) => i).filter((i) => !accounts.some((a) => a.index === i));
+  const free = Array.from({ length: maxAccounts }, (_, i) => i).filter(
+    (i) => !accounts.some((a) => a.index === i),
+  );
 
-  const saveOne = (a: AccountConfig) => save.mutate({ accounts: [...accounts.filter((x) => x.index !== a.index), a] });
-  const remove = (index: number) => save.mutateAsync({ accounts: accounts.filter((x) => x.index !== index) });
+  const saveOne = (a: AccountConfig) =>
+    save.mutate({ accounts: [...accounts.filter((x) => x.index !== a.index), a] });
+  const remove = (index: number) =>
+    save.mutateAsync({ accounts: accounts.filter((x) => x.index !== index) });
 
   return (
     <>
@@ -129,7 +214,16 @@ export function Accounts() {
               <Button
                 variant="primary"
                 disabled={dpma || free.length === 0}
-                onClick={() => setEditing(create(AccountConfigSchema, { index: free[0], enabled: true, register: true, transport: SipTransport.UDP }))}
+                onClick={() =>
+                  setEditing(
+                    create(AccountConfigSchema, {
+                      index: free[0],
+                      enabled: true,
+                      register: true,
+                      transport: SipTransport.UDP,
+                    }),
+                  )
+                }
               >
                 Add Account
               </Button>
@@ -143,7 +237,16 @@ export function Accounts() {
           <Alert
             tone="blue"
             title="Local accounts override provisioned accounts."
-            action={<ConfirmButton size="sm" variant="secondary" label="Revert" title="Revert to provisioned accounts?" confirmLabel="Revert" onConfirm={() => clear.mutateAsync({})} />}
+            action={
+              <ConfirmButton
+                size="sm"
+                variant="secondary"
+                label="Revert"
+                title="Revert to provisioned accounts?"
+                confirmLabel="Revert"
+                onConfirm={() => clear.mutateAsync({})}
+              />
+            }
           />
         )}
         <Card>
@@ -154,12 +257,19 @@ export function Accounts() {
               {accounts.map((a) => {
                 const st = live.find((s) => s.index === a.index);
                 return (
-                  <li key={a.index} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+                  <li
+                    key={a.index}
+                    className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
+                  >
                     <div className="min-w-0">
                       <p className="font-medium">
                         <span className="mr-2 text-slate-400">Line {a.index + 1}</span>
                         {a.lineLabel || a.username}
-                        {!a.enabled && <span className="ml-2"><Badge>Disabled</Badge></span>}
+                        {!a.enabled && (
+                          <span className="ml-2">
+                            <Badge>Disabled</Badge>
+                          </span>
+                        )}
                       </p>
                       <p className="truncate text-sm text-slate-500 dark:text-slate-400">
                         {a.username}@{a.server}
@@ -185,7 +295,14 @@ export function Accounts() {
                           <Button size="sm" onClick={() => setEditing({ ...a, password: "" })}>
                             Edit
                           </Button>
-                          <ConfirmButton size="sm" variant="secondary" label="Remove" title={`Remove Line ${a.index + 1}?`} confirmLabel="Remove" onConfirm={() => remove(a.index)} />
+                          <ConfirmButton
+                            size="sm"
+                            variant="secondary"
+                            label="Remove"
+                            title={`Remove Line ${a.index + 1}?`}
+                            confirmLabel="Remove"
+                            onConfirm={() => remove(a.index)}
+                          />
                         </>
                       )}
                     </div>
@@ -197,7 +314,18 @@ export function Accounts() {
         </Card>
         <SettingsCard title="SIP" items={sip} />
       </div>
-      {editing && <Editor account={editing} busy={save.isPending} error={error} onSave={saveOne} onClose={() => { setEditing(undefined); setError(undefined); }} />}
+      {editing && (
+        <Editor
+          account={editing}
+          busy={save.isPending}
+          error={error}
+          onSave={saveOne}
+          onClose={() => {
+            setEditing(undefined);
+            setError(undefined);
+          }}
+        />
+      )}
     </>
   );
 }

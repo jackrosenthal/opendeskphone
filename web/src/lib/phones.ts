@@ -66,7 +66,8 @@ export type KeyId = Pick<Key, "kind" | "index" | "module">;
 /// The key of a kind (and of an index, where the kind has several keys).
 export const key = (kind: K, index = 0): KeyId => ({ kind, index, module: 0 });
 
-export const sameKey = (a: KeyId, b: KeyId) => a.kind === b.kind && a.index === b.index && a.module === b.module;
+export const sameKey = (a: KeyId, b: KeyId) =>
+  a.kind === b.kind && a.index === b.index && a.module === b.module;
 
 export type Legend =
   | { icon: string }
@@ -134,14 +135,24 @@ const rect = (x: number, y: number, w: number, h: number, r: number) =>
 /// Outline of a key with straight sides and top and bottom edges that bow
 /// outward by `a` at the middle (each edge a parabola), within the box
 /// (x, y, w, h), with corners rounded by `r`.
-export function archedRect(x: number, y: number, w: number, h: number, r: number, a: number): string {
+export function archedRect(
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+  a: number,
+): string {
   // The top edge from (x, y + a) through (x + w/2, y) to (x + w, y + a):
   // a quadratic with its control point at (x + w/2, y - a).  The part
   // between t0 and t1 is again a quadratic.
   const t0 = r / w;
   const t1 = 1 - t0;
   const edge = (yEnd: number, yCtl: number) => {
-    const at = (t: number) => [x + w * t, (1 - t) * (1 - t) * yEnd + 2 * t * (1 - t) * yCtl + t * t * yEnd];
+    const at = (t: number) => [
+      x + w * t,
+      (1 - t) * (1 - t) * yEnd + 2 * t * (1 - t) * yCtl + t * t * yEnd,
+    ];
     const slope = (t: number) => 2 * (1 - t) * (yCtl - yEnd) + 2 * t * (yEnd - yCtl);
     const [ax, ay] = at(t0);
     const [bx, by] = at(t1);
@@ -158,10 +169,21 @@ export function archedRect(x: number, y: number, w: number, h: number, r: number
 
 /// The letters on each dial key; the 1 key has a row for letters with none
 /// in it, and the 0 (new family), star, and pound keys have no row.
-const letters: Record<string, string> = { "1": "", "2": "ABC", "3": "DEF", "4": "GHI", "5": "JKL", "6": "MNO", "7": "PQRS", "8": "TUV", "9": "WXYZ" };
+const letters: Record<string, string> = {
+  "1": "",
+  "2": "ABC",
+  "3": "DEF",
+  "4": "GHI",
+  "5": "JKL",
+  "6": "MNO",
+  "7": "PQRS",
+  "8": "TUV",
+  "9": "WXYZ",
+};
 const digits = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"];
 /// The key of a dial-pad legend.
-const dialKey = (d: string): KeyId => (d === "*" ? key(K.STAR) : d === "#" ? key(K.POUND) : key(K.DIGIT, Number(d)));
+const dialKey = (d: string): KeyId =>
+  d === "*" ? key(K.STAR) : d === "#" ? key(K.POUND) : key(K.DIGIT, Number(d));
 
 /// A dial key's legend: the star is drawn, centered; the others are type.
 /// The old family prints OPER above the 0.
@@ -187,35 +209,95 @@ function newFamily(lineKeys: number, pageKey: boolean): Panel {
     [697, 289],
   ];
   for (let i = 0; i < lineKeys; i++) {
-    keys.push({ key: key(K.LINE, i + 1), cx: linePos[i][0], cy: linePos[i][1], w: 30, h: 16, r: 8, fill: SILVER, lamp: true });
+    keys.push({
+      key: key(K.LINE, i + 1),
+      cx: linePos[i][0],
+      cy: linePos[i][1],
+      w: 30,
+      h: 16,
+      r: 8,
+      fill: SILVER,
+      lamp: true,
+    });
   }
   // D65: one silver rocker under the line keys, as wide as the two columns
   // of line keys together, pages the rapid-dial keys: the left half is the
   // previous page, the right half the next.  The halves are drawn as one
   // control (`rocker`, below); each half is a key of its own.
-  const rocker = { x0: Math.min(...linePos.map((p) => p[0])) - 15, x1: Math.max(...linePos.map((p) => p[0])) + 15, cy: 327, h: 16 };
+  const rocker = {
+    x0: Math.min(...linePos.map((p) => p[0])) - 15,
+    x1: Math.max(...linePos.map((p) => p[0])) + 15,
+    cy: 327,
+    h: 16,
+  };
   const rockerMid = (rocker.x0 + rocker.x1) / 2;
   if (pageKey) {
-    keys.push({ key: key(K.BLF_PAGE_LEFT), cx: (rocker.x0 + rockerMid) / 2, cy: rocker.cy, w: rockerMid - rocker.x0, h: rocker.h, r: 6, fill: SILVER, bare: true });
-    keys.push({ key: key(K.BLF_PAGE_RIGHT), cx: (rockerMid + rocker.x1) / 2, cy: rocker.cy, w: rocker.x1 - rockerMid, h: rocker.h, r: 6, fill: SILVER, bare: true });
+    keys.push({
+      key: key(K.BLF_PAGE_LEFT),
+      cx: (rocker.x0 + rockerMid) / 2,
+      cy: rocker.cy,
+      w: rockerMid - rocker.x0,
+      h: rocker.h,
+      r: 6,
+      fill: SILVER,
+      bare: true,
+    });
+    keys.push({
+      key: key(K.BLF_PAGE_RIGHT),
+      cx: (rockerMid + rocker.x1) / 2,
+      cy: rocker.cy,
+      w: rocker.x1 - rockerMid,
+      h: rocker.h,
+      r: 6,
+      fill: SILVER,
+      bare: true,
+    });
   }
   // The rocker's print: a triangle toward each end (the icons page-left and
   // page-right, 11 units, 11 units in from the end) and a fine line across
   // the middle, where the rocker pivots.
   const triangle = (cx: number, pts: [number, number][]) =>
-    "M" + pts.map(([x, y]) => `${cx - 5.5 + (x * 11) / 24} ${rocker.cy - 5.5 + (y * 11) / 24}`).join("L") + "Z";
+    "M" +
+    pts
+      .map(([x, y]) => `${cx - 5.5 + (x * 11) / 24} ${rocker.cy - 5.5 + (y * 11) / 24}`)
+      .join("L") +
+    "Z";
   const rockerShapes: Shape[] = pageKey
     ? [
-        { d: rect(rocker.x0, rocker.cy - rocker.h / 2, rocker.x1 - rocker.x0, rocker.h, 6), fill: SILVER, stroke: "#00000066" },
-        { d: `M${rockerMid} ${rocker.cy - rocker.h / 2}V${rocker.cy + rocker.h / 2}`, fill: "none", stroke: "#9aa1a8" },
-        { d: triangle(rocker.x0 + 11, [[17, 4.5], [6, 12], [17, 19.5]]), fill: "#69727d" },
-        { d: triangle(rocker.x1 - 11, [[7, 4.5], [18, 12], [7, 19.5]]), fill: "#69727d" },
+        {
+          d: rect(rocker.x0, rocker.cy - rocker.h / 2, rocker.x1 - rocker.x0, rocker.h, 6),
+          fill: SILVER,
+          stroke: "#00000066",
+        },
+        {
+          d: `M${rockerMid} ${rocker.cy - rocker.h / 2}V${rocker.cy + rocker.h / 2}`,
+          fill: "none",
+          stroke: "#9aa1a8",
+        },
+        {
+          d: triangle(rocker.x0 + 11, [
+            [17, 4.5],
+            [6, 12],
+            [17, 19.5],
+          ]),
+          fill: "#69727d",
+        },
+        {
+          d: triangle(rocker.x1 - 11, [
+            [7, 4.5],
+            [18, 12],
+            [7, 19.5],
+          ]),
+          fill: "#69727d",
+        },
       ]
     : [];
 
   // Soft keys: silver ovals under the display.
   const softX = [355, 427, 500, 573];
-  softX.forEach((cx, i) => keys.push({ key: key(K.SOFT, i + 1), cx, cy: 378, w: 42, h: 15, r: 7.5, fill: SILVER }));
+  softX.forEach((cx, i) =>
+    keys.push({ key: key(K.SOFT, i + 1), cx, cy: 378, w: 42, h: 15, r: 7.5, fill: SILVER }),
+  );
 
   // Headset, speaker, mute: silver ovals with gray icons.
   const audio: [K, string, number][] = [
@@ -224,20 +306,92 @@ function newFamily(lineKeys: number, pageKey: boolean): Panel {
     [K.MUTE, "mute", 566],
   ];
   audio.forEach(([kind, icon, cy]) =>
-    keys.push({ key: key(kind), cx: 327, cy, w: 46, h: 22, r: 11, fill: SILVER, ink: "#69727d", legend: { icon }, size: 18, lamp: true }),
+    keys.push({
+      key: key(kind),
+      cx: 327,
+      cy,
+      w: 46,
+      h: 22,
+      r: 11,
+      fill: SILVER,
+      ink: "#69727d",
+      legend: { icon },
+      size: 18,
+      lamp: true,
+    }),
   );
 
   // Dial pad: black keys, white print.
   digits.forEach((d, i) =>
-    keys.push({ key: dialKey(d), cx: 409 + (i % 3) * 59, cy: 462 + Math.floor(i / 3) * 51.5, w: 46, h: 35, r: 3, arch: 1.9, fill: BLACK, ink: white, legend: dialLegend(d), size: 15.5 }),
+    keys.push({
+      key: dialKey(d),
+      cx: 409 + (i % 3) * 59,
+      cy: 462 + Math.floor(i / 3) * 51.5,
+      w: 46,
+      h: 35,
+      r: 3,
+      arch: 1.9,
+      fill: BLACK,
+      ink: white,
+      legend: dialLegend(d),
+      size: 15.5,
+    }),
   );
   // Volume: one black bar under the dial pad.
-  keys.push({ key: key(K.VOLUME_DOWN), cx: 438, cy: 670, w: 62, h: 20, r: 3, fill: BLACK, ink: white, legend: { icon: "minus" }, size: 14, bare: true });
-  keys.push({ key: key(K.VOLUME_UP), cx: 500, cy: 670, w: 62, h: 20, r: 3, fill: BLACK, ink: white, legend: { icon: "plus" }, size: 14, bare: true });
+  keys.push({
+    key: key(K.VOLUME_DOWN),
+    cx: 438,
+    cy: 670,
+    w: 62,
+    h: 20,
+    r: 3,
+    fill: BLACK,
+    ink: white,
+    legend: { icon: "minus" },
+    size: 14,
+    bare: true,
+  });
+  keys.push({
+    key: key(K.VOLUME_UP),
+    cx: 500,
+    cy: 670,
+    w: 62,
+    h: 20,
+    r: 3,
+    fill: BLACK,
+    ink: white,
+    legend: { icon: "plus" },
+    size: 14,
+    bare: true,
+  });
 
   // Check and X: the two ends of one bar above the pad.
-  keys.push({ key: key(K.SELECT), cx: 623, cy: 446, w: 46, h: 20, r: 3, fill: BLACK, ink: white, legend: { icon: "check" }, size: 13, bare: true });
-  keys.push({ key: key(K.CANCEL), cx: 669, cy: 446, w: 46, h: 20, r: 3, fill: BLACK, ink: white, legend: { icon: "x" }, size: 12, bare: true });
+  keys.push({
+    key: key(K.SELECT),
+    cx: 623,
+    cy: 446,
+    w: 46,
+    h: 20,
+    r: 3,
+    fill: BLACK,
+    ink: white,
+    legend: { icon: "check" },
+    size: 13,
+    bare: true,
+  });
+  keys.push({
+    key: key(K.CANCEL),
+    cx: 669,
+    cy: 446,
+    w: 46,
+    h: 20,
+    r: 3,
+    fill: BLACK,
+    ink: white,
+    legend: { icon: "x" },
+    size: 12,
+    bare: true,
+  });
   // Navigation: one disc, four directions, no center key.
   const nav: [K, string, number, number][] = [
     [K.UP, "up", 648, 490],
@@ -245,7 +399,21 @@ function newFamily(lineKeys: number, pageKey: boolean): Panel {
     [K.RIGHT, "right", 672, 514],
     [K.DOWN, "down", 648, 538],
   ];
-  nav.forEach(([kind, icon, cx, cy]) => keys.push({ key: key(kind), cx, cy, w: 26, h: 26, r: 13, fill: BLACK, ink: white, legend: { icon }, size: 14, bare: true }));
+  nav.forEach(([kind, icon, cx, cy]) =>
+    keys.push({
+      key: key(kind),
+      cx,
+      cy,
+      w: 26,
+      h: 26,
+      r: 13,
+      fill: BLACK,
+      ink: white,
+      legend: { icon },
+      size: 14,
+      bare: true,
+    }),
+  );
   // Messages, transfer, redial, hold: black ovals, white icons.
   const feat: [K, string, number, number][] = [
     [K.MESSAGES, "msgs", 610, 590],
@@ -253,7 +421,20 @@ function newFamily(lineKeys: number, pageKey: boolean): Panel {
     [K.REDIAL, "redial", 610, 637],
     [K.HOLD, "hold", 688, 637],
   ];
-  feat.forEach(([kind, icon, cx, cy]) => keys.push({ key: key(kind), cx, cy, w: 56, h: 25, r: 12.5, fill: BLACK, ink: white, legend: { icon }, size: 17 }));
+  feat.forEach(([kind, icon, cx, cy]) =>
+    keys.push({
+      key: key(kind),
+      cx,
+      cy,
+      w: 56,
+      h: 25,
+      r: 12.5,
+      fill: BLACK,
+      ink: white,
+      legend: { icon },
+      size: 17,
+    }),
+  );
 
   return {
     viewBox: [-176, 44, 950, 760],
@@ -267,7 +448,11 @@ function newFamily(lineKeys: number, pageKey: boolean): Panel {
       // Lower arch the mouthpiece rests in.
       { d: "M98 700V642Q98 568 164 568Q230 568 230 642V700Z", fill: "#1c1d20" },
       // Upper panel: glossy black.
-      { d: "M290 112H736Q758 112 758 134V412H268V134Q268 112 290 112Z", fill: "#0e0f11", gloss: true },
+      {
+        d: "M290 112H736Q758 112 758 134V412H268V134Q268 112 290 112Z",
+        fill: "#0e0f11",
+        gloss: true,
+      },
       // Lower panel: matte.
       { d: "M268 410H758V693Q758 715 736 715H290Q268 715 268 693Z", fill: "#2a2c2f" },
       // The page rocker, drawn whole on every D65; each half works where
@@ -317,7 +502,14 @@ type Old = {
   wing?: "paper" | "display";
 };
 
-const words: Record<string, string> = { msgs: "Msgs", xfer: "Transfer", redial: "Redial", hold: "Hold", conf: "Conf", info: "Info" };
+const words: Record<string, string> = {
+  msgs: "Msgs",
+  xfer: "Transfer",
+  redial: "Redial",
+  hold: "Hold",
+  conf: "Conf",
+  info: "Info",
+};
 
 /// Where the parts of each body are, from the front photographs.  The
 /// housing's left edge is at 300 on every model.
@@ -330,7 +522,15 @@ type OldLayout = {
   /// bows down between them.  `wingRise`: how much higher the rapid-dial
   /// section's bottom-right corner is; `wingDrop`: how much lower the
   /// section's top-right corner is.
-  body: { xl: number; top: number; xr: number; yb: number; bow: number; wingRise?: number; wingDrop?: number };
+  body: {
+    xl: number;
+    top: number;
+    xr: number;
+    yb: number;
+    bow: number;
+    wingRise?: number;
+    wingDrop?: number;
+  };
   /// The housing: right edge; how much higher the top corners are than
   /// the D40's; how much the top edge arches; and the bottom edge, at the
   /// ends of the corners and (the curve's control point) in the middle.
@@ -355,7 +555,14 @@ type OldLayout = {
   /// Navigation pad: middle, step from the middle to the arrows (across,
   /// down), the
   /// cancel key's offset from the middle, key size, and ring radius.
-  nav: { x: number; y: number; step: [number, number]; cancel: [number, number]; size: number; ring: number };
+  nav: {
+    x: number;
+    y: number;
+    step: [number, number];
+    cancel: [number, number];
+    size: number;
+    ring: number;
+  };
   /// The key beside the pad (D70): middle.
   beside?: [number, number];
   /// Feature keys: first row's height, step, key size.
@@ -363,7 +570,16 @@ type OldLayout = {
   /// The rapid-dial section (D70): the second display's x offset from the
   /// housing, top, and width; the keys' x offset and size; the page keys'
   /// distance below the display and size.
-  wing?: { dx: number; y: number; w: number; keyX: number; key: [number, number]; pageY: number; page: [number, number]; pageX: [number, number] };
+  wing?: {
+    dx: number;
+    y: number;
+    w: number;
+    keyX: number;
+    key: [number, number];
+    pageY: number;
+    page: [number, number];
+    pageX: [number, number];
+  };
 };
 
 const D40_DISPLAY = { x: 340, y: 200, w: 196, h: 98 };
@@ -371,23 +587,39 @@ const D40_DISPLAY = { x: 340, y: 200, w: 196, h: 98 };
 const layouts: Record<"D40" | "D50" | "D70", OldLayout> = {
   // The body's sides are close to the housing's.
   D40: {
-    handset: [106, 96, 152, 512], cradle: [232, 598],
+    handset: [106, 96, 152, 512],
+    cradle: [232, 598],
     body: { xl: 284, top: 212, xr: 680, yb: 598, bow: 16 },
     housing: { hr: 664, lift: 0, arch: 6, y1: 348, yc: 378 },
-    display: D40_DISPLAY, bezel: [326, 188, 224, 122], soft: [338, 36, 15], lineX: [577, 610],
-    side: [334, 402, 50, 37, 28], dial: [394, 402, 47, 40, 37, 29], volume: [442, 566, 112],
-    fx: [568, 636], nav: { x: 590, y: 430, step: [32, 30], cancel: [34, -32], size: 23, ring: 40 }, feature: [503, 40, 48, 24],
+    display: D40_DISPLAY,
+    bezel: [326, 188, 224, 122],
+    soft: [338, 36, 15],
+    lineX: [577, 610],
+    side: [334, 402, 50, 37, 28],
+    dial: [394, 402, 47, 40, 37, 29],
+    volume: [442, 566, 112],
+    fx: [568, 636],
+    nav: { x: 590, y: 430, step: [32, 30], cancel: [34, -32], size: 23, ring: 40 },
+    feature: [503, 40, 48, 24],
   },
   // The D40's housing.  The keys sit further left under the housing than
   // on the D40, to make room for three columns of smaller feature keys,
   // the middle column under the navigation pad.
   D50: {
-    handset: [106, 96, 152, 512], cradle: [232, 598],
+    handset: [106, 96, 152, 512],
+    cradle: [232, 598],
     body: { xl: 279, top: 212, xr: 853, yb: 598, bow: 16, wingRise: 14 },
     housing: { hr: 664, lift: 0, arch: 6, y1: 348, yc: 378 },
-    display: D40_DISPLAY, bezel: [326, 188, 224, 122], soft: [338, 36, 15], lineX: [577, 610],
-    side: [313, 402, 50, 37, 28], dial: [373, 402, 47, 40, 37, 29], volume: [421, 566, 112],
-    fx: [528, 589, 650], nav: { x: 589, y: 430, step: [32, 30], cancel: [34, -32], size: 23, ring: 40 }, feature: [503, 40, 44, 20],
+    display: D40_DISPLAY,
+    bezel: [326, 188, 224, 122],
+    soft: [338, 36, 15],
+    lineX: [577, 610],
+    side: [313, 402, 50, 37, 28],
+    dial: [373, 402, 47, 40, 37, 29],
+    volume: [421, 566, 112],
+    fx: [528, 589, 650],
+    nav: { x: 589, y: 430, step: [32, 30], cancel: [34, -32], size: 23, ring: 40 },
+    feature: [503, 40, 44, 20],
   },
   // From a front photograph of a D70 (one photograph pixel is 1.083
   // units): a 4.5-inch display (the D40's: 3.5 inches) in a larger housing
@@ -396,15 +628,33 @@ const layouts: Record<"D40" | "D50" | "D70", OldLayout> = {
   // of keys right of it; a second display and small rapid-dial keys in a
   // section whose top falls toward the right.
   D70: {
-    handset: [124.5, 28, 145, 576], cradle: [127, 526.5],
+    handset: [124.5, 28, 145, 576],
+    cradle: [127, 526.5],
     body: { xl: 284, top: 107, xr: 995.4, yb: 584, bow: 46, wingRise: 0, wingDrop: 17 },
     housing: { hr: 799.4, lift: 86.3, arch: 18.4, y1: 326, yc: 387 },
-    display: { x: 359.5, y: 139, w: 282, h: 141 }, bezel: [337, 115, 321, 179], soft: [312.6, 38, 17],
-    lineX: [685.6, 720.3], lineY: [144, 20.4],
-    side: [351.4, 404, 56, 36, 26], dial: [425, 402.5, 47.5, 45, 35, 33], volume: [470.5, 586, 103],
-    fx: [594, 658, 723], top: [384.6, 42, 22], nav: { x: 626, y: 460.5, step: [35, 35], cancel: [36.8, -35.7], size: 20, ring: 44.7 },
-    beside: [723, 491.3], feature: [531, 40, 42, 23],
-    wing: { dx: 16.2, y: 210.7, w: 103, keyX: 150.6, key: [25, 13], pageY: 28.5, page: [36, 16], pageX: [0.24, 0.74] },
+    display: { x: 359.5, y: 139, w: 282, h: 141 },
+    bezel: [337, 115, 321, 179],
+    soft: [312.6, 38, 17],
+    lineX: [685.6, 720.3],
+    lineY: [144, 20.4],
+    side: [351.4, 404, 56, 36, 26],
+    dial: [425, 402.5, 47.5, 45, 35, 33],
+    volume: [470.5, 586, 103],
+    fx: [594, 658, 723],
+    top: [384.6, 42, 22],
+    nav: { x: 626, y: 460.5, step: [35, 35], cancel: [36.8, -35.7], size: 20, ring: 44.7 },
+    beside: [723, 491.3],
+    feature: [531, 40, 42, 23],
+    wing: {
+      dx: 16.2,
+      y: 210.7,
+      w: 103,
+      keyX: 150.6,
+      key: [25, 13],
+      pageY: 28.5,
+      page: [36, 16],
+      pageX: [0.24, 0.74],
+    },
   },
 };
 
@@ -419,11 +669,23 @@ function oldFamily(v: Old, L: OldLayout): Panel {
   // Line keys on the housing, right of the display, staggered; a printed
   // line runs from each to the display bezel.
   const lines: [number, number, number, number][] = [];
-  const [y0, step] = L.lineY ?? [v.lineKeys > 2 ? 204 : 214, v.lineKeys > 4 ? 15 : v.lineKeys > 2 ? 19 : 17];
+  const [y0, step] = L.lineY ?? [
+    v.lineKeys > 2 ? 204 : 214,
+    v.lineKeys > 4 ? 15 : v.lineKeys > 2 ? 19 : 17,
+  ];
   for (let i = 0; i < v.lineKeys; i++) {
     const cx = L.lineX[i % 2];
     const cy = y0 + i * step;
-    keys.push({ key: key(K.LINE, i + 1), cx, cy, w: 27, h: 14, r: 7, fill: HOUSING_KEY, lamp: true });
+    keys.push({
+      key: key(K.LINE, i + 1),
+      cx,
+      cy,
+      w: 27,
+      h: 14,
+      r: 7,
+      fill: HOUSING_KEY,
+      lamp: true,
+    });
     lines.push([bx + bw, cy, cx - 13.5, cy]);
   }
 
@@ -445,24 +707,86 @@ function oldFamily(v: Old, L: OldLayout): Panel {
     [K.MUTE, "mute-turned"],
   ];
   audio.forEach(([kind, icon], i) =>
-    keys.push({ key: key(kind), cx: sx, cy: sy0 + i * sstep, w: sw, h: sh, r: 3.5, arch: 1.3, fill: OLD_SILVER, ink: "#555b63", legend: { icon }, size: 20, lamp: true }),
+    keys.push({
+      key: key(kind),
+      cx: sx,
+      cy: sy0 + i * sstep,
+      w: sw,
+      h: sh,
+      r: 3.5,
+      arch: 1.3,
+      fill: OLD_SILVER,
+      ink: "#555b63",
+      legend: { icon },
+      size: 20,
+      lamp: true,
+    }),
   );
 
   // Dial pad.
   const [dx0, dy0, ddx, ddy, dw, dh] = L.dial;
   digits.forEach((dg, i) =>
-    keys.push({ key: dialKey(dg), cx: dx0 + (i % 3) * ddx, cy: dy0 + Math.floor(i / 3) * ddy, w: dw, h: dh, r: 3, arch: 1.4, fill: KEY, ink: white, legend: dialLegend(dg, true), size: 12.9 }),
+    keys.push({
+      key: dialKey(dg),
+      cx: dx0 + (i % 3) * ddx,
+      cy: dy0 + Math.floor(i / 3) * ddy,
+      w: dw,
+      h: dh,
+      r: 3,
+      arch: 1.4,
+      fill: KEY,
+      ink: white,
+      legend: dialLegend(dg, true),
+      size: 12.9,
+    }),
   );
   // Volume: one bar.
   const [vx, vy, vw] = L.volume;
-  keys.push({ key: key(K.VOLUME_DOWN), cx: vx - vw / 4, cy: vy, w: vw / 2, h: 16, r: 3, fill: KEY, ink: white, legend: { icon: "minus" }, size: 11, bare: true });
-  keys.push({ key: key(K.VOLUME_UP), cx: vx + vw / 4, cy: vy, w: vw / 2, h: 16, r: 3, fill: KEY, ink: white, legend: { icon: "plus" }, size: 11, bare: true });
+  keys.push({
+    key: key(K.VOLUME_DOWN),
+    cx: vx - vw / 4,
+    cy: vy,
+    w: vw / 2,
+    h: 16,
+    r: 3,
+    fill: KEY,
+    ink: white,
+    legend: { icon: "minus" },
+    size: 11,
+    bare: true,
+  });
+  keys.push({
+    key: key(K.VOLUME_UP),
+    cx: vx + vw / 4,
+    cy: vy,
+    w: vw / 2,
+    h: 16,
+    r: 3,
+    fill: KEY,
+    ink: white,
+    legend: { icon: "plus" },
+    size: 11,
+    bare: true,
+  });
 
   // Right of the dial pad.
   const { fx, nav: n } = L;
   if (v.top && L.top) {
     const [ty, tw, th] = L.top;
-    v.top.forEach(([kind, icon], i) => keys.push({ key: key(kind), cx: fx[i], cy: ty, w: tw, h: th, r: 4, fill: KEY, ink: white, legend: { icon }, size: 16 }));
+    v.top.forEach(([kind, icon], i) =>
+      keys.push({
+        key: key(kind),
+        cx: fx[i],
+        cy: ty,
+        w: tw,
+        h: th,
+        r: 4,
+        fill: KEY,
+        ink: white,
+        legend: { icon },
+        size: 16,
+      }),
+    );
   }
   // Navigation: five round keys, check in the center; X above and right.
   const nav: [K, string, number, number][] = [
@@ -473,8 +797,33 @@ function oldFamily(v: Old, L: OldLayout): Panel {
     [K.RIGHT, "right", n.x + n.step[0], n.y],
     [K.DOWN, "down", n.x, n.y + n.step[1]],
   ];
-  nav.forEach(([kind, icon, cx, cy]) => keys.push({ key: key(kind), cx, cy, w: n.size, h: n.size, r: n.size / 2, fill: KEY, ink: white, legend: { icon }, size: (11 * n.size) / 23 }));
-  if (v.beside && L.beside && L.top) keys.push({ key: key(v.beside[0]), cx: L.beside[0], cy: L.beside[1], w: L.top[1], h: L.top[2], r: 4, fill: KEY, ink: white, legend: { icon: v.beside[1] }, size: 16 });
+  nav.forEach(([kind, icon, cx, cy]) =>
+    keys.push({
+      key: key(kind),
+      cx,
+      cy,
+      w: n.size,
+      h: n.size,
+      r: n.size / 2,
+      fill: KEY,
+      ink: white,
+      legend: { icon },
+      size: (11 * n.size) / 23,
+    }),
+  );
+  if (v.beside && L.beside && L.top)
+    keys.push({
+      key: key(v.beside[0]),
+      cx: L.beside[0],
+      cy: L.beside[1],
+      w: L.top[1],
+      h: L.top[2],
+      r: 4,
+      fill: KEY,
+      ink: white,
+      legend: { icon: v.beside[1] },
+      size: 16,
+    });
   const [fy, fstep, fw, fh] = L.feature;
   v.features.forEach((row, r) =>
     row.forEach(([kind, id], i) =>
@@ -549,8 +898,20 @@ function oldFamily(v: Old, L: OldLayout): Panel {
       const wy = 268;
       shapes.push({ d: rect(wx + 20, wy - 3, 90, 10 * rowH + 6, 2), fill: "#08090a" });
       for (let i = 0; i < 10; i++) {
-        shapes.push({ d: rect(wx + 23, wy + i * rowH, 84, rowH, 0), fill: i % 2 ? PAPER_GRAY : PAPER_WHITE });
-        keys.push({ key: key(K.BLF, i + 1), cx: wx + 139, cy: wy + (i + 0.5) * rowH, w: 27, h: 14, r: 5.5, fill: HOUSING_KEY, lamp: true });
+        shapes.push({
+          d: rect(wx + 23, wy + i * rowH, 84, rowH, 0),
+          fill: i % 2 ? PAPER_GRAY : PAPER_WHITE,
+        });
+        keys.push({
+          key: key(K.BLF, i + 1),
+          cx: wx + 139,
+          cy: wy + (i + 0.5) * rowH,
+          w: 27,
+          h: 14,
+          r: 5.5,
+          fill: HOUSING_KEY,
+          lamp: true,
+        });
       }
     } else if (L.wing) {
       // D70: second display (ten entries and a page row), a key beside
@@ -562,14 +923,31 @@ function oldFamily(v: Old, L: OldLayout): Panel {
       side = { x: wx + g.dx, y: sy, w: sw, h: sh };
       shapes.push({ d: rect(wx + g.dx - 4, sy - 4, sw + 8, sh + 8, 2), fill: "#08090a" });
       for (let i = 0; i < 10; i++) {
-        keys.push({ key: key(K.BLF, i + 1), cx: wx + g.keyX, cy: sy + (i + 0.5) * (sh / 11), w: g.key[0], h: g.key[1], r: g.key[1] / 2, fill: HOUSING_KEY, lamp: true });
+        keys.push({
+          key: key(K.BLF, i + 1),
+          cx: wx + g.keyX,
+          cy: sy + (i + 0.5) * (sh / 11),
+          w: g.key[0],
+          h: g.key[1],
+          r: g.key[1] / 2,
+          fill: HOUSING_KEY,
+          lamp: true,
+        });
       }
       const pages: [K, number][] = [
         [K.BLF_PAGE_LEFT, wx + g.dx + sw * g.pageX[0]],
         [K.BLF_PAGE_RIGHT, wx + g.dx + sw * g.pageX[1]],
       ];
       pages.forEach(([kind, cx]) => {
-        keys.push({ key: key(kind), cx, cy: sy + sh + g.pageY, w: g.page[0], h: g.page[1], r: 5, fill: TEAL });
+        keys.push({
+          key: key(kind),
+          cx,
+          cy: sy + sh + g.pageY,
+          w: g.page[0],
+          h: g.page[1],
+          r: 5,
+          fill: TEAL,
+        });
         lines.push([cx, sy + sh + 5, cx, sy + sh + g.pageY - g.page[1] / 2]);
       });
     }
@@ -600,7 +978,11 @@ function oldFamily(v: Old, L: OldLayout): Panel {
     // The volume bar and the ring around the pad.
     { d: rect(vbx - vw / 2, vby - 8, vw, 16, 7), fill: KEY, stroke: "#0b0c0d" },
     { d: `M${vbx} ${vby - 6}V${vby + 6}`, fill: "none", stroke: "#3a3c40" },
-    { d: `M${nv.x} ${nv.y - nv.ring}a${nv.ring} ${nv.ring} 0 1 0 .01 0Z`, fill: "none", stroke: "#26282c" },
+    {
+      d: `M${nv.x} ${nv.y - nv.ring}a${nv.ring} ${nv.ring} 0 1 0 .01 0Z`,
+      fill: "none",
+      stroke: "#26282c",
+    },
   );
 
   const vbTop = Math.min(76, hsy - 20, T(160 - 2 * arch) - 14);
@@ -615,7 +997,10 @@ function oldFamily(v: Old, L: OldLayout): Panel {
     side,
     // The lamp is the housing's top-right corner itself: a smoked lens
     // that follows the corner along the top and down the right edge.
-    mwi: { d: `M${hr - 38} ${T(159)}L${hr - 22} ${T(160)}Q${hr} ${T(162)} ${hr} ${T(182)}V${T(188)}H${hr - 38}Z`, off: "#8e94a2" },
+    mwi: {
+      d: `M${hr - 38} ${T(159)}L${hr - 22} ${T(160)}Q${hr} ${T(162)} ${hr} ${T(182)}V${T(188)}H${hr - 38}Z`,
+      off: "#8e94a2",
+    },
     handset: { x: hsx, y: hsy, w: hsw, h: hsh, fill: "#303338", print: "HDVoice" },
     // Vertical slots beside the housing, as in the quick reference drawing.
     grille: { cx: cx0 + 86, cy: ct + 168, rx: 40, ry: 58 },
@@ -656,12 +1041,26 @@ function d80(): Panel {
 }
 
 const two: Labeled[][] = [
-  [[K.MESSAGES, "msgs"], [K.TRANSFER, "xfer"]],
-  [[K.REDIAL, "redial"], [K.HOLD, "hold"]],
+  [
+    [K.MESSAGES, "msgs"],
+    [K.TRANSFER, "xfer"],
+  ],
+  [
+    [K.REDIAL, "redial"],
+    [K.HOLD, "hold"],
+  ],
 ];
 const three: Labeled[][] = [
-  [[K.MESSAGES, "msgs"], [K.TRANSFER, "xfer"], [K.CONFERENCE, "conf"]],
-  [[K.REDIAL, "redial"], [K.HOLD, "hold"], [K.INFO, "info"]],
+  [
+    [K.MESSAGES, "msgs"],
+    [K.TRANSFER, "xfer"],
+    [K.CONFERENCE, "conf"],
+  ],
+  [
+    [K.REDIAL, "redial"],
+    [K.HOLD, "hold"],
+    [K.INFO, "info"],
+  ],
 ];
 
 export const panels: Partial<Record<Model, Panel>> = {
@@ -669,7 +1068,18 @@ export const panels: Partial<Record<Model, Panel>> = {
   [Model.D45]: oldFamily({ lineKeys: 2, features: two, words: true }, layouts.D40),
   [Model.D50]: oldFamily({ lineKeys: 4, features: three, words: true, wing: "paper" }, layouts.D50),
   [Model.D70]: oldFamily(
-    { lineKeys: 6, features: three, words: false, top: [[K.APPS, "apps"], [K.CONTACTS, "dir"], [K.MENU, "menu"]], beside: [K.STATUS, "status"], wing: "display" },
+    {
+      lineKeys: 6,
+      features: three,
+      words: false,
+      top: [
+        [K.APPS, "apps"],
+        [K.CONTACTS, "dir"],
+        [K.MENU, "menu"],
+      ],
+      beside: [K.STATUS, "status"],
+      wing: "display",
+    },
     layouts.D70,
   ),
   [Model.D60]: newFamily(2, false),

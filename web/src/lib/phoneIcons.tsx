@@ -9,7 +9,12 @@ import type { ReactNode } from "react";
 function Handset({ color, transform }: { color: string; transform: string }) {
   return (
     <g transform={transform}>
-      <path d="M1.7-8.05C-4.63-8.05-4.63 8.05 1.7 8.05" fill="none" stroke={color} strokeWidth={4.5} />
+      <path
+        d="M1.7-8.05C-4.63-8.05-4.63 8.05 1.7 8.05"
+        fill="none"
+        stroke={color}
+        strokeWidth={4.5}
+      />
       <rect x={2.5} y={-10} width={2.7} height={5.4} rx={1.1} fill={color} />
       <rect x={2.5} y={4.6} width={2.7} height={5.4} rx={1.1} fill={color} />
     </g>
@@ -22,7 +27,17 @@ const LEANING = "translate(9.6 14.2) rotate(-45) scale(.9)";
 
 /// `children` crossed by the line `slash`, with a narrow gap cut out of
 /// them on each side of the line.
-function Slashed({ id, slash, color, children }: { id: string; slash: string; color: string; children: ReactNode }) {
+function Slashed({
+  id,
+  slash,
+  color,
+  children,
+}: {
+  id: string;
+  slash: string;
+  color: string;
+  children: ReactNode;
+}) {
   return (
     <>
       <mask id={id} maskUnits="userSpaceOnUse" x={-2} y={-2} width={28} height={28}>
@@ -36,7 +51,12 @@ function Slashed({ id, slash, color, children }: { id: string; slash: string; co
 }
 
 export function PhoneIcon({ name, color }: { name: string; color: string }): ReactNode {
-  const stroke = { fill: "none", stroke: color, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
+  const stroke = {
+    fill: "none",
+    stroke: color,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+  };
   switch (name) {
     case "check":
       return <path d="M4 13l5.5 5.5L20 6" {...stroke} strokeWidth={4} />;
@@ -56,7 +76,14 @@ export function PhoneIcon({ name, color }: { name: string; color: string }): Rea
       return <path d="M4 12h16M12 4v16" {...stroke} strokeWidth={4} />;
     case "asterisk":
       // The dial pad's star: six square-ended arms.
-      return <path d="M12 2v20M3.34 7l17.32 10M3.34 17l17.32-10" fill="none" stroke={color} strokeWidth={3.4} />;
+      return (
+        <path
+          d="M12 2v20M3.34 7l17.32 10M3.34 17l17.32-10"
+          fill="none"
+          stroke={color}
+          strokeWidth={3.4}
+        />
+      );
     case "msgs":
       // Envelope.
       return (
@@ -80,7 +107,12 @@ export function PhoneIcon({ name, color }: { name: string; color: string }): Rea
       return (
         <>
           <Handset color={color} transform={LEANING} />
-          <path d="M14.4 6.06A4.2 4.2 0 1 0 19.8 3.56" {...stroke} strokeWidth={2} strokeLinecap="butt" />
+          <path
+            d="M14.4 6.06A4.2 4.2 0 1 0 19.8 3.56"
+            {...stroke}
+            strokeWidth={2}
+            strokeLinecap="butt"
+          />
           <path d="M16.15 3.3L19.8.9v4.8z" fill={color} />
         </>
       );
@@ -131,7 +163,12 @@ export function PhoneIcon({ name, color }: { name: string; color: string }): Rea
       // Check mark over a list.
       return (
         <>
-          <path d="M5 11.5h14M5 16h14M5 20.5h14" {...stroke} strokeWidth={2.6} strokeLinecap="butt" />
+          <path
+            d="M5 11.5h14M5 16h14M5 20.5h14"
+            {...stroke}
+            strokeWidth={2.6}
+            strokeLinecap="butt"
+          />
           <path d="M10 5l2.5 2.5L17.5 2" {...stroke} strokeWidth={2.2} />
         </>
       );
@@ -159,8 +196,16 @@ export function PhoneIcon({ name, color }: { name: string; color: string }): Rea
       return (
         <>
           <path d="M2.2 10.7l1.5-1.9h2.4v6.4H3.7l-1.5-1.9z" fill={color} />
-          <path d="M6.1 10.1Q7.2 4.8 9.6 4.8a4.4 7.2 0 0 1 0 14.4Q7.2 19.2 6.1 13.9z" {...stroke} strokeWidth={1.5} />
-          <path d="M15.6 6.6a8.6 8.6 0 0 1 0 10.8M19 4a12 12 0 0 1 0 16" {...stroke} strokeWidth={1.8} />
+          <path
+            d="M6.1 10.1Q7.2 4.8 9.6 4.8a4.4 7.2 0 0 1 0 14.4Q7.2 19.2 6.1 13.9z"
+            {...stroke}
+            strokeWidth={1.5}
+          />
+          <path
+            d="M15.6 6.6a8.6 8.6 0 0 1 0 10.8M19 4a12 12 0 0 1 0 16"
+            {...stroke}
+            strokeWidth={1.8}
+          />
         </>
       );
     case "mute":
@@ -168,7 +213,11 @@ export function PhoneIcon({ name, color }: { name: string; color: string }): Rea
         <Slashed id="mute-cut" slash="M3.6 14.6L20.6 4.4" color={color}>
           <path d="M8.7 11.2V5.2q0-3.2 3.3-3.2t3.3 3.2v6z" fill={color} />
           <rect x={8.7} y={12.1} width={6.6} height={2.5} fill={color} />
-          <path d="M6.9 13.2q0 4.6 5.1 4.6t5.1-4.6M8.3 21.1q3.7 1.9 7.4 0" {...stroke} strokeWidth={1.6} />
+          <path
+            d="M6.9 13.2q0 4.6 5.1 4.6t5.1-4.6M8.3 21.1q3.7 1.9 7.4 0"
+            {...stroke}
+            strokeWidth={1.6}
+          />
         </Slashed>
       );
     // Old family (D40, D45, D50, D70): drawn turned, as on those phones.
@@ -184,16 +233,32 @@ export function PhoneIcon({ name, color }: { name: string; color: string }): Rea
     case "speaker-turned":
       return (
         <>
-          <ellipse cx={9.6} cy={14.6} rx={4.4} ry={5.2} transform="rotate(-35 9.6 14.6)" {...stroke} strokeWidth={1.5} />
+          <ellipse
+            cx={9.6}
+            cy={14.6}
+            rx={4.4}
+            ry={5.2}
+            transform="rotate(-35 9.6 14.6)"
+            {...stroke}
+            strokeWidth={1.5}
+          />
           <circle cx={6.7} cy={17.3} r={2.1} {...stroke} strokeWidth={1.5} />
-          <path d="M9.1 5.6a9 9 0 0 1 9.4 9.4M10.2 1.9a12.6 12.6 0 0 1 11.9 12" {...stroke} strokeWidth={1.6} />
+          <path
+            d="M9.1 5.6a9 9 0 0 1 9.4 9.4M10.2 1.9a12.6 12.6 0 0 1 11.9 12"
+            {...stroke}
+            strokeWidth={1.6}
+          />
         </>
       );
     case "mute-turned":
       return (
         <Slashed id="mute-turned-cut" slash="M4.4 14.8L19.8 5.4" color={color}>
           <rect x={9.3} y={2.4} width={5.4} height={10.8} rx={2.7} fill={color} />
-          <path d="M7.3 10.6q0 5.9 4.7 5.9t4.7-5.9M12 16.5v2.6M8.7 20.6q3.3 1.8 6.6 0" {...stroke} strokeWidth={1.6} />
+          <path
+            d="M7.3 10.6q0 5.9 4.7 5.9t4.7-5.9M12 16.5v2.6M8.7 20.6q3.3 1.8 6.6 0"
+            {...stroke}
+            strokeWidth={1.6}
+          />
         </Slashed>
       );
     default:

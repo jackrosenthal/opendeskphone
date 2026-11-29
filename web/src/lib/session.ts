@@ -30,7 +30,10 @@ export function csrfToken(): string {
 /// Called when the server says the session is gone.
 export function sessionExpired() {
   if (state.status === "authenticated") {
-    setSession({ status: "anonymous", info: { ...state.info, authenticated: false, csrfToken: "" } });
+    setSession({
+      status: "anonymous",
+      info: { ...state.info, authenticated: false, csrfToken: "" },
+    });
   }
 }
 

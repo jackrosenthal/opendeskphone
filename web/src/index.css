@@ -21,12 +21,14 @@
 }
 
 @theme {
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-sans:
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   /* One monospace family for the whole UI, the terminal included: the
      viewer's own JetBrains Mono Nerd Font when installed (it is registered
      under either spelling, depending on the Nerd Fonts release), else the
      JetBrains Mono embedded below. */
-  --font-mono: "JetBrains Mono Nerd Font", "JetBrainsMono Nerd Font", "JetBrains Mono", ui-monospace, monospace;
+  --font-mono:
+    "JetBrains Mono Nerd Font", "JetBrainsMono Nerd Font", "JetBrains Mono", ui-monospace, monospace;
   --color-brand-50: #f0fdfa;
   --color-brand-100: #ccfbf1;
   --color-brand-200: #99f6e4;
