@@ -66,13 +66,15 @@ The phone joins the network, and lists the network under **Saved networks**:
 
 ![The Wi-Fi screen, connected to Office, with Office under Saved networks](assets/wifi/connected.png)
 
-If an Ethernet cable is plugged in, the phone saves the network, and joins the network once you unplug the cable.
+While the phone's Ethernet port has a link, e.g., a cable to a switch that is on, the phone stays on Ethernet and saves the Wi-Fi network for later.  The phone starts joining the Wi-Fi network 8 seconds after the Ethernet port loses its link.
 
-If your network hides its name, choose **Add hidden network** instead.  A phone that starts up with no Ethernet and no saved network opens this screen for you.
+If your network doesn't broadcast its name, choose **Add hidden network**, and enter the network's name and passphrase.
 
-You can also add networks on the **Network** page of the web interface, or from your PBX with [`opendeskphone_wifi_network`](open-dpma/opendeskphone-options.md#opendeskphone_wifi_network).
+When the phone starts up without an Ethernet link and can't join a saved Wi-Fi network, the phone opens the Wi-Fi screen by itself.
 
-The phone joins open networks and WPA2-Personal networks.  WPA3 and WPA2-Enterprise don't work.
+You can also add networks on the **Network** page of the web interface, or from DPMA with [`opendeskphone_wifi_network`](open-dpma/opendeskphone-options.md#opendeskphone_wifi_network).
+
+The phone joins open networks and WPA2-Personal networks.  The phone can't join a WPA3-only network or a WPA2-Enterprise network: Open Desk Phone doesn't implement WPA3's handshake (SAE), or the per-user sign-in of WPA2-Enterprise (802.1X).
 
 To give the phone a static IP address on a Wi-Fi network, go to **Settings > Network > Wi-Fi**, choose the network under **Saved networks**, then choose **IP settings**.
 
