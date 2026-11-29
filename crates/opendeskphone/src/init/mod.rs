@@ -83,13 +83,16 @@ use self::watchdog::Watchdog;
 struct Environment {
     /// Set by the early-boot stage: this boot has been counted against a
     /// pending trial already
-    #[arg(long, env = "DPHONE_EARLY")]
+    #[arg(long, env = "DPHONE_EARLY", value_parser = clap::builder::BoolishValueParser::new())]
     early: bool,
 }
 
 impl Environment {
     fn read() -> Environment {
-        <Environment as clap::Parser>::try_parse_from(std::iter::empty::<&str>()).unwrap_or_default()
+        <Environment as clap::Parser>::try_parse_from(std::iter::empty::<&str>()).unwrap_or_else(|e| {
+            warn!("environment: {e}");
+            Environment::default()
+        })
     }
 }
 
