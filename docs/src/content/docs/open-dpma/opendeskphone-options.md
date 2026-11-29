@@ -23,9 +23,9 @@ line=101
 
 ## Precedence
 
-- **A server value overrides the phone setting.**  The on/off options, the softkeys, the disabled apps, the theme, the palette file, and the static address are frozen settings: the phone uses the server's value, and the phone's web interface shows the setting as a disabled control labeled "Configured via DPMA".  Removing the option restores the value set on the phone.
+- **A server value overrides the phone setting.**  The on/off options, the MCP password, the softkeys, the disabled apps, the theme, the palette file, and the static address are frozen settings: the phone uses the server's value, and the phone's web interface shows the setting as a disabled control labeled "Configured via DPMA".  Removing the option restores the value set on the phone.
 - **An omitted option sends nothing.**  The phone uses the value set on the phone, or else the default listed below.
-- **An invalid value is skipped.**  The module logs `Invalid option '<name>' at line <n> is not supported by phone module.` at the `DPMA` level and sends nothing for the option.  Exception: an invalid value of `opendeskphone_ssh_enabled`, `opendeskphone_serial_console`, or `opendeskphone_metrics_enabled` sends `no`, and the module also logs an error.
+- **An invalid value is skipped.**  The module logs `Invalid option '<name>' at line <n> is not supported by phone module.` at the `DPMA` level and sends nothing for the option.  Exceptions: an invalid value of `opendeskphone_ssh_enabled`, `opendeskphone_serial_console`, `opendeskphone_metrics_enabled`, or `opendeskphone_mcp_enabled` sends `no`, and an invalid `opendeskphone_mcp_password` sends `opendeskphone_mcp_enabled=no`; the module also logs an error.
 
 ## Remote access
 
@@ -65,6 +65,31 @@ Turns the phone's Prometheus endpoint, `GET /metrics`, on or off.
 - **Default:** on.
 
 The endpoint requires no login and does not depend on `web_ui_enabled`.  Set `opendeskphone_metrics_enabled=no` to keep the metrics unreadable from the phones' network.
+
+### `opendeskphone_mcp_enabled`
+
+Turns the phone's [MCP server](../mcp.md) on or off.  An MCP (Model Context Protocol) client, e.g., an AI assistant, reads and changes alarms and phone settings through the server at `/mcp`.
+
+- **Value:** on/off.
+- **Default:** off.
+
+The server does not depend on `web_ui_enabled`.  Set [`opendeskphone_mcp_password`](#opendeskphone_mcp_password) in the same phone section: without a password, the server accepts every client that reaches the phone.
+
+### `opendeskphone_mcp_password`
+
+The password an MCP client sends to the phone's MCP server, as `Authorization: Bearer <password>`.
+
+- **Value:** text of at most 128 bytes, without control characters.  An empty value is the same as omitting the option.
+- **Default:** no password.
+
+An invalid value turns the MCP server off: the module sends `opendeskphone_mcp_enabled=no` and logs an error that names the line but omits the password, so a mistyped password never leaves the server open.  `digium_phones show phone` shows whether a password is set, never the password.
+
+Example:
+
+```ini
+opendeskphone_mcp_enabled=yes
+opendeskphone_mcp_password=correct-horse-battery-staple
+```
 
 ## Network address
 

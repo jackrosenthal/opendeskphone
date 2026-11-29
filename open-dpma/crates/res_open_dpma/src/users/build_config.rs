@@ -1008,6 +1008,20 @@ fn build_config(
             p.opendeskphone_serial_console
         );
     }
+    if !p.opendeskphone_mcp_enabled.is_empty() {
+        ap!(
+            o,
+            "<setting id=\"opendeskphone_mcp_enabled\" value=\"{}\" conflict=\"freeze\" />\n",
+            p.opendeskphone_mcp_enabled
+        );
+    }
+    if !p.opendeskphone_mcp_password.is_empty() {
+        ap!(
+            o,
+            "<setting id=\"opendeskphone_mcp_password\" value=\"{}\" conflict=\"freeze\" />\n",
+            val(&p.opendeskphone_mcp_password)
+        );
+    }
     // The gateway and the DNS servers belong to the static address.
     if !p.opendeskphone_static_address.is_empty() {
         ap!(

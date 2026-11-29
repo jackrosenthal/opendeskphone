@@ -189,9 +189,9 @@ fn migration(ctx: &mut Ctx) -> Result<()> {
 }
 
 /// Open Desk Phone's settings as `fullphone` sets them: the yes/no settings,
-/// the static address with its gateway and DNS servers (the values that are
-/// not addresses are left out, and a list with one is left out whole), the
-/// disabled apps (a list with something that is not an app name is left out
+/// the MCP server's password (escaped), the static address with its gateway
+/// and DNS servers (the values that are not addresses are left out, and a
+/// list with one is left out whole), the disabled apps (a list with something that is not an app name is left out
 /// whole), the idle softkeys (a list with something that is neither a
 /// function nor an app is left out whole), the theme (a value that is
 /// not a name is left out, and the name is in lower case), and
@@ -206,6 +206,8 @@ const OPENDESKPHONE_SETTINGS: &str = concat!(
     "<setting id=\"opendeskphone_ignore_provisioned_firmware\" value=\"1\" conflict=\"freeze\" />\n",
     "<setting id=\"opendeskphone_metrics_enabled\" value=\"0\" conflict=\"freeze\" />\n",
     "<setting id=\"opendeskphone_serial_console\" value=\"1\" conflict=\"freeze\" />\n",
+    "<setting id=\"opendeskphone_mcp_enabled\" value=\"1\" conflict=\"freeze\" />\n",
+    "<setting id=\"opendeskphone_mcp_password\" value=\"mcp &amp; &lt;pw&gt; &quot;x&quot;\" conflict=\"freeze\" />\n",
     "<setting id=\"opendeskphone_static_address\" value=\"192.0.2.20/23\" conflict=\"freeze\" />\n",
     "<setting id=\"opendeskphone_static_gateway\" value=\"192.0.2.1\" conflict=\"freeze\" />\n",
     "<setting id=\"opendeskphone_static_dns\" value=\"192.0.2.1,192.0.2.2,192.0.2.4\" conflict=\"freeze\" />\n",
@@ -247,6 +249,12 @@ fn opendeskphone_options(ctx: &mut Ctx) -> Result<()> {
     ctx.c.check(
         "fullphone: Open Desk Phone SSH keys and Wi-Fi networks",
         doc.contains_str(plain(OPENDESKPHONE_KEYS)) && !doc.contains_str("PRIVATE KEY"),
+        "",
+    );
+    let shown = ctx.cli_text("digium_phones show phone fullphone");
+    ctx.c.check(
+        "fullphone: show phone says the MCP password is set, not what it is",
+        shown.contains("Open Desk Phone MCP password: <Set>") && !shown.contains("<pw>"),
         "",
     );
     // The palette file is offered as the wallpaper is: here, not in the
@@ -510,6 +518,7 @@ fn reload_checks(ctx: &mut Ctx) -> Result<()> {
         ("opendeskphone_ssh_enabled", "nope"),
         ("opendeskphone_serial_console", "yse"),
         ("opendeskphone_metrics_enabled", "ture"),
+        ("opendeskphone_mcp_enabled", "yess"),
     ];
     let opts: Vec<(&str, Option<&str>)> = access.iter().map(|(k, v)| (*k, Some(*v))).collect();
     set_options(ctx, "fullphone", &opts)?;
@@ -529,6 +538,55 @@ fn reload_checks(ctx: &mut Ctx) -> Result<()> {
         ctx.c
             .check(format!("logged as an error: {text}"), ok, "not in the log");
     }
+
+    // An MCP password that is too long or has a control character turns
+    // the server off, even with opendeskphone_mcp_enabled=yes after it, and
+    // is an error that leaves the value out.  An empty one sends no
+    // password.
+    let mcp_settings = |ctx: &Ctx| -> Result<Vec<String>> {
+        let doc = plain(document(ctx, "dpmadev config fullphone D65")?);
+        Ok(find_all(&doc, "<setting id=\"opendeskphone_mcp_"))
+    };
+    let enabled = |v: u8| {
+        format!("<setting id=\"opendeskphone_mcp_enabled\" value=\"{v}\" conflict=\"freeze\"/>")
+    };
+    let long = "p".repeat(129);
+    for (what, password) in [("129 bytes", long.as_str()), ("a tab", "pass\tword")] {
+        let mark = ctx.log().mark();
+        set_options(
+            ctx,
+            "fullphone",
+            &[
+                ("opendeskphone_mcp_password", Some(password)),
+                ("opendeskphone_mcp_enabled", Some("yes")),
+            ],
+        )?;
+        ctx.c.same(
+            format!("an MCP password of {what}: the server off"),
+            mcp_settings(ctx)?,
+            vec![enabled(0)],
+        );
+        let line = conf_line(ctx, &format!("opendeskphone_mcp_password={password}"))?;
+        let text = format!(
+            "Invalid value for opendeskphone_mcp_password at line {line} of res_digium_phone.conf: phone 'fullphone' is sent opendeskphone_mcp_enabled=no"
+        );
+        let ok = logged_error(ctx, mark, &text);
+        ctx.c
+            .check(format!("logged as an error: {text}"), ok, "not in the log");
+    }
+    set_options(
+        ctx,
+        "fullphone",
+        &[
+            ("opendeskphone_mcp_password", Some("")),
+            ("opendeskphone_mcp_enabled", Some("yes")),
+        ],
+    )?;
+    ctx.c.same(
+        "an empty MCP password: the server on, no password",
+        mcp_settings(ctx)?,
+        vec![enabled(1)],
+    );
     Ok(())
 }
 

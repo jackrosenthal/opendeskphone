@@ -147,6 +147,8 @@ while the option is there.  Stock firmware ignores the settings.
 | `opendeskphone_ssh_authorized_key=<public key>` | An SSH public key that may log in to the phone, e.g., `ssh-ed25519 AAAA... name`.  Repeat it for more keys. |
 | `opendeskphone_metrics_enabled=yes\|no` | Whether the phone serves `/metrics`.  Default is yes. |
 | `opendeskphone_serial_console=yes\|no` | Whether the phone's serial port is a console.  Default is no. |
+| `opendeskphone_mcp_enabled=yes\|no` | Whether the phone serves its MCP server at `/mcp`, through which an MCP client reads and changes alarms and phone settings.  Default is no. |
+| `opendeskphone_mcp_password=<password>` | The password an MCP client sends, as `Authorization: Bearer <password>`: at most 128 bytes, without control characters.  Default is none; without one, the server accepts every client. |
 | `opendeskphone_static_address=<address>/<prefix length>` | The phone's static IPv4 address, e.g., `192.0.2.20/24`.  Default is DHCP. |
 | `opendeskphone_static_gateway=<address>` | The gateway with the static address. |
 | `opendeskphone_static_dns=<address>[,<address>...]` | The DNS servers with the static address. |
@@ -158,9 +160,10 @@ while the option is there.  Stock firmware ignores the settings.
 | `opendeskphone_ignore_provisioned_firmware=yes\|no` | Whether the phone ignores the firmware this configuration offers it.  Default is no. |
 | `opendeskphone_app_data_tenant=<key>` | The tenant whose app data the phone reads and writes (see "App data"): 1 to 32 lower-case letters, digits, `.`, or `-`.  Default is none: the phone shares the app data of the phones without a key. |
 
-An invalid value of `opendeskphone_ssh_enabled`, `opendeskphone_metrics_enabled`, or
-`opendeskphone_serial_console` sends `no`, and is logged as an error; without a
-value, the phone's user would decide.
+An invalid value of `opendeskphone_ssh_enabled`, `opendeskphone_metrics_enabled`,
+`opendeskphone_serial_console`, or `opendeskphone_mcp_enabled` sends `no`, and an
+invalid `opendeskphone_mcp_password` sends `opendeskphone_mcp_enabled=no`; each is
+logged as an error.  Without a value, the phone's user would decide.
 
 The official DPMA's `web_ui_enabled=yes|no` controls the phone's web
 configuration.  Default is no.

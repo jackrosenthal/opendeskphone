@@ -107,11 +107,14 @@ fn write(path: &Path, text: &str) {
 /// in `res_digium_phone.conf`, and the value of the setting of the same
 /// name in the configuration the server builds.  None of them acts on the
 /// machine the simulator runs on: the simulator leaves the host's network
-/// alone, and has no UART to give to a console.
-const OPENDESKPHONE_OPTIONS: [(&str, &str, &str); 8] = [
+/// alone, has no UART to give to a console, and serves `/mcp` on loopback
+/// only.
+const OPENDESKPHONE_OPTIONS: [(&str, &str, &str); 10] = [
     ("opendeskphone_ssh_enabled", "no", "0"),
     ("opendeskphone_metrics_enabled", "no", "0"),
     ("opendeskphone_serial_console", "yes", "1"),
+    ("opendeskphone_mcp_enabled", "yes", "1"),
+    ("opendeskphone_mcp_password", "mcp-secret", "mcp-secret"),
     ("opendeskphone_static_address", "192.0.2.20/24", "192.0.2.20/24"),
     ("opendeskphone_static_gateway", "192.0.2.1", "192.0.2.1"),
     ("opendeskphone_static_dns", "192.0.2.53, 192.0.2.54", "192.0.2.53,192.0.2.54"),

@@ -352,6 +352,16 @@ fn show_phone(a: &CliArgs) -> CliResult {
     );
     bwriteln!(
         o,
+        "Open Desk Phone MCP enabled: {}",
+        tristate(&p.opendeskphone_mcp_enabled)
+    );
+    bwriteln!(
+        o,
+        "Open Desk Phone MCP password: {}",
+        set_or_not(&p.opendeskphone_mcp_password)
+    );
+    bwriteln!(
+        o,
         "Open Desk Phone static address: {}",
         or(&p.opendeskphone_static_address, "<Not Set>")
     );

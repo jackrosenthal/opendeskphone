@@ -46,10 +46,11 @@ fn tristate_opt(field: &mut Vec<u8>, value: &[u8]) -> Res {
 }
 
 /// The `opendeskphone_*` on/off options that open a way into the phone.
-const ACCESS_OPTIONS: [&[u8]; 3] = [
+const ACCESS_OPTIONS: [&[u8]; 4] = [
     b"opendeskphone_ssh_enabled",
     b"opendeskphone_serial_console",
     b"opendeskphone_metrics_enabled",
+    b"opendeskphone_mcp_enabled",
 ];
 
 /// Is `name` one of [`ACCESS_OPTIONS`] (case insensitive)?
@@ -67,6 +68,14 @@ fn access_opt(field: &mut Vec<u8>, value: &[u8]) -> Res {
         *field = b"0".to_vec();
     }
     res
+}
+
+/// Longest `opendeskphone_mcp_password` accepted, in bytes.
+const MCP_PASSWORD_MAX: usize = 128;
+
+/// Is `value` an acceptable `opendeskphone_mcp_password` (empty: not set)?
+fn mcp_password_valid(value: &[u8]) -> bool {
+    value.len() <= MCP_PASSWORD_MAX && !value.iter().any(u8::is_ascii_control)
 }
 
 /// Adds the addresses of a comma-separated list to `list`, each once.
@@ -261,6 +270,24 @@ pub fn set_user_option(ctx: &mut UserCtx, phone: &mut Phone, name: &[u8], value:
         }
         b"opendeskphone_serial_console" => {
             return access_opt(&mut phone.opendeskphone_serial_console, value)
+        }
+        // An invalid password turns the server off, whichever line comes
+        // first.
+        b"opendeskphone_mcp_enabled" => {
+            let res = access_opt(&mut phone.opendeskphone_mcp_enabled, value);
+            if phone.opendeskphone_mcp_password_invalid {
+                phone.opendeskphone_mcp_enabled = b"0".to_vec();
+            }
+            return res;
+        }
+        b"opendeskphone_mcp_password" => {
+            if !mcp_password_valid(value) {
+                phone.opendeskphone_mcp_password.clear();
+                phone.opendeskphone_mcp_password_invalid = true;
+                phone.opendeskphone_mcp_enabled = b"0".to_vec();
+                return Err(());
+            }
+            phone.opendeskphone_mcp_password = s;
         }
         b"opendeskphone_static_address" => match static_address(value) {
             Some(address) => phone.opendeskphone_static_address = address,

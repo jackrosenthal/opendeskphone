@@ -202,6 +202,14 @@ pub struct Phone {
     /// Open Desk Phone: `1` or `0` when `opendeskphone_serial_console` is set
     /// (`0` for an invalid value), else empty.
     pub opendeskphone_serial_console: Vec<u8>,
+    /// Open Desk Phone: `1` or `0` when `opendeskphone_mcp_enabled` is set
+    /// (`0` for an invalid value, or after an invalid
+    /// `opendeskphone_mcp_password`), else empty.
+    pub opendeskphone_mcp_enabled: Vec<u8>,
+    /// Open Desk Phone: `opendeskphone_mcp_password`, empty when not set.
+    pub opendeskphone_mcp_password: Vec<u8>,
+    /// An `opendeskphone_mcp_password` value was invalid.
+    pub opendeskphone_mcp_password_invalid: bool,
     /// Open Desk Phone: `opendeskphone_static_address` as
     /// `address/prefix length`, else empty.
     pub opendeskphone_static_address: Vec<u8>,
@@ -402,6 +410,9 @@ impl Phone {
             opendeskphone_ignore_provisioned_firmware: Vec::new(),
             opendeskphone_metrics_enabled: Vec::new(),
             opendeskphone_serial_console: Vec::new(),
+            opendeskphone_mcp_enabled: Vec::new(),
+            opendeskphone_mcp_password: Vec::new(),
+            opendeskphone_mcp_password_invalid: false,
             opendeskphone_static_address: Vec::new(),
             opendeskphone_static_gateway: None,
             opendeskphone_static_dns: Vec::new(),

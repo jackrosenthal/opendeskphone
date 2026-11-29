@@ -585,6 +585,16 @@ fn build_phone(
                         phone.name,
                         v.name
                     );
+                } else if v.name.eq_ignore_ascii_case(b"opendeskphone_mcp_password") {
+                    // The value is a secret, so it stays out of the log.
+                    ast_log!(
+                        LOG_ERROR,
+                        "Invalid value for {} at line {} of {}: phone '{}' is sent opendeskphone_mcp_enabled=no",
+                        v.name,
+                        v.lineno,
+                        crate::CONFIG_FILE,
+                        phone.name
+                    );
                 }
             }
         }
