@@ -301,10 +301,10 @@ jobs:
           path: ${{ runner.temp }}/nix/cache
           key: ${{ steps.joined.outputs.key }}
 
-  # The firmware's crates are not all formatted with rustfmt; the crates of
-  # open-dpma/ are.
-  open-dpma-fmt:
-    name: Open DPMA formatting
+  # Each Cargo workspace.  cargo fmt skips wallpapers.rs, which
+  # wallpaper.rs includes with include!.
+  fmt:
+    name: rustfmt
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -313,7 +313,13 @@ jobs:
       - name: Rust 1.99
         run: rustup toolchain install 1.99 --profile minimal --component rustfmt && rustup default 1.99
 
-      - run: cargo fmt --check -p dpma-ast -p dpma-bytes -p dpma-proto -p dpma-sys -p res_open_dpma -p dpma-tests -p dpma-xtask
+      - name: cargo fmt --check
+        run: |
+          for workspace in . apps crates/opendeskphone-apps/tests/guests tools/phone-models wifi-adapter; do
+            (cd "$workspace" && cargo fmt --all --check)
+          done
+
+      - run: rustfmt --edition 2024 --check crates/opendeskphone-ui/src/wallpapers.rs
 
   open-dpma-versions:
     name: Pinned Asterisk versions
@@ -407,7 +413,7 @@ jobs:
 
   release:
     name: GitHub Release
-    needs: [rootfs, model, d80, checks, open-dpma-fmt, open-dpma-test]
+    needs: [rootfs, model, d80, checks, fmt, open-dpma-test]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
