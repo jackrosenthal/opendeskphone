@@ -62,6 +62,8 @@ fn set_goes_to_the_ui_layer_and_config_xml_stays_stock() {
     assert_eq!(ui, "<config>\n    <setting id=\"ringer_volume\" value=\"7\" />\n</config>\n");
     // The retired private IDs are refused, so they cannot reach a stock file.
     assert!(matches!(s.set("open_ssh_enabled", "1"), Err(ConfigError::NotAStockSetting(_))));
+    // So are the settings file's fields, which only look like stock IDs.
+    assert!(matches!(s.set("serial_console", "1"), Err(ConfigError::NotAStockSetting(_))));
     assert_eq!(nv.read_string("ui-config.xml").unwrap().unwrap(), ui);
     // The effective file stock reads carries nothing of ours.
     let effective = nv.read_string("config.xml").unwrap().unwrap();

@@ -84,7 +84,8 @@ impl Layer {
 /// Prefixes the generic set path refuses: the retired `open_*` IDs, and the
 /// `opendeskphone_*` IDs a provisioning server uses for Open Desk Phone's own
 /// settings.  Locally those are changed in the settings file, never in
-/// `ui-config.xml`.
+/// `ui-config.xml`, and so are the settings file's field names, which the
+/// generic set path also refuses.
 const NOT_STOCK_PREFIXES: [&str; 2] = ["open_", "opendeskphone_"];
 /// The factory default web password (stock ships `admin` / `789` in its
 /// default digest file and as the base `login_password`).
@@ -112,9 +113,11 @@ impl fmt::Display for ConfigError {
             ConfigError::Io(e) => write!(f, "{e}"),
             ConfigError::Parse(e) => write!(f, "{e}"),
             ConfigError::Frozen(id) => write!(f, "setting {id} is frozen and cannot be changed"),
-            ConfigError::NotAStockSetting(id) => {
-                write!(f, "{id} is not a stock setting; use the Open Desk Phone settings instead")
-            }
+            ConfigError::NotAStockSetting(id) => write!(
+                f,
+                "{id} is not a stock setting; Open Desk Phone settings are in /nvdata/{}",
+                crate::settings::SETTINGS_FILE
+            ),
             ConfigError::ReadOnlyLayer(l) => write!(f, "layer {l:?} is read-only"),
             ConfigError::TooManyAccounts { max, given } => {
                 write!(f, "{given} accounts given, but this model allows {max}")
@@ -357,7 +360,7 @@ impl ConfigStore {
     /// not setting IDs; see [`ConfigStore::update_opendeskphone_settings`].
     pub fn set_many(&mut self, changes: &[(&str, &str)]) -> Result<Arc<Config>, ConfigError> {
         for (id, _) in changes {
-            if NOT_STOCK_PREFIXES.iter().any(|p| id.starts_with(p)) {
+            if NOT_STOCK_PREFIXES.iter().any(|p| id.starts_with(p)) || crate::settings::KNOWN_FIELDS.contains(id) {
                 return Err(ConfigError::NotAStockSetting((*id).to_owned()));
             }
             if self.frozen_below_local(id)? {

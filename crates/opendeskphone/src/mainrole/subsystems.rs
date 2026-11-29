@@ -505,12 +505,12 @@ fn config_command_inner(
             (0, text, String::new())
         }
         ConfigAction::Set { id, value } => {
-            if read_only && !id.starts_with("open_") {
+            if read_only {
                 return (
                     1,
                     String::new(),
                     format!(
-                        "dphone config: this image leaves stock-owned nvdata files untouched ({}); only open_* settings can be set\n",
+                        "dphone config: this image leaves stock-owned nvdata files untouched ({})\n",
                         crate::paths::NO_STOCK_WRITES_FLAG
                     ),
                 );

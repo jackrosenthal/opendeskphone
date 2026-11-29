@@ -37,7 +37,7 @@ pub const SETTINGS_FILE_BAD: &str = "opendeskphone/settings.txtpb.bad";
 /// Field names of [`OpenDeskPhoneSettings`]; anything else in the file is
 /// carried through as text.  A test checks this list against the generated
 /// code.
-const KNOWN_FIELDS: &[&str] = &[
+pub(crate) const KNOWN_FIELDS: &[&str] = &[
     "ssh_enabled",
     "ignore_provisioned_firmware",
     "serial_console",
