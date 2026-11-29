@@ -248,7 +248,7 @@ anywhere else in the repository.  `target/` is the repository's.
 
 ### Building
 
-You need Rust 1.99 or newer, libclang, and the configured headers of the
+You need Rust 1.100 or newer, libclang, and the configured headers of the
 Asterisk version you build for, in `ASTERISK_SOURCE_DIR`.  `cargo xtask
 headers` copies them out of a test image (podman or docker needed).
 

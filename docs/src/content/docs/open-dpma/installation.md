@@ -113,12 +113,12 @@ messages.log => notice,warning,error,dpma
 
 ## Building from source
 
-Requirements: Rust 1.99 or later, libclang, and the configured headers of the target Asterisk version, i.e., an Asterisk source tree after `./configure`, named by the environment variable `ASTERISK_SOURCE_DIR`.
+Requirements: Rust 1.100 or later, libclang, and the configured headers of the target Asterisk version, i.e., an Asterisk source tree after `./configure`, named by the environment variable `ASTERISK_SOURCE_DIR`.
 
 ```sh
 git clone https://github.com/jackrosenthal/opendeskphone.git
 cd opendeskphone/open-dpma
-export ASTERISK_SOURCE_DIR=/usr/src/asterisk-22.11.0
+export ASTERISK_SOURCE_DIR=/usr/src/asterisk-22.12.0
 cargo build --profile module -p res_open_dpma
 ```
 

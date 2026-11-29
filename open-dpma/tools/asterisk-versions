@@ -10,6 +10,6 @@
 # versions.  Versions are bumped by hand:
 # download the new tarball, check it against the release's .sha256 file,
 # and replace the release and checksum here.
-22  22.11.0     3bd5ee040509a3d3cd9b1ba9520c18e6ec0a7e7981ca68c457dcd36ba3c54d94
-23  23.5.0      8ed3a237e6d8dff94a09527a83143530b5afcc1aee73fa7b85c069bda507adac
-24  24.0.0-rc4  39ea482de8ec34c08c6999b5fd6f9d8e50febbeb54c1bda069509d3934a30317
+22  22.12.0     f8b2ba98aac6c4ff3376bc0a2868bea6ed577ca684efb7ec739ae6e8ce6e35e2
+23  23.6.0      f9194d92dae1a2c3cc71ef0953dff93ec83aff972cb07273d7df9d0345034346
+24  24.0.0      ece42a75bc965180007c56b03f2fd1dc8484eb84fc4cddc090db0ee5d5da1af9
