@@ -45,6 +45,10 @@ base64 = { version = "0.22", default-features = false, features = ["std"] }
 # `/metrics`: the Prometheus project's own client library, used for its
 # OpenMetrics text encoder (measured at about 12 KiB on the ARM target).
 prometheus-client = "0.24"
+# `/mcp`: the official Rust MCP SDK (measured at about 1.3 MiB on the ARM
+# target), and for alarm times, jiff, which rmcp depends on anyway.
+rmcp = { version = "3.12", default-features = false, features = ["server", "macros", "transport-streamable-http-server"] }
+jiff = { version = "1", default-features = false, features = ["std"] }
 # The web terminal: pseudo-terminals, and signals to the shell's process group.
 libc = "0.2"
 

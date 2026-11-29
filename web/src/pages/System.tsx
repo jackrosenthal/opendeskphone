@@ -1,9 +1,9 @@
-import { useMutation } from "@connectrpc/connect-query";
+import { useMutation, useQuery } from "@connectrpc/connect-query";
 import { useRef, useState, type FormEvent } from "react";
-import { Alert, Button, Card, ConfirmButton, Field, Input, KeyValue, PageHeader } from "../components/ui";
+import { Alert, Button, Card, ConfirmButton, Dpma, Field, Input, KeyValue, PageHeader, Toggle } from "../components/ui";
 import { AuthService } from "../gen/opendeskphone/v1/auth_pb";
 import { NetworkService } from "../gen/opendeskphone/v1/network_pb";
-import { SystemService } from "../gen/opendeskphone/v1/system_pb";
+import { SystemService, type McpServer } from "../gen/opendeskphone/v1/system_pb";
 import { dateTime } from "../lib/format";
 import { modelName } from "../lib/labels";
 import { getSession, setSession } from "../lib/session";
@@ -11,7 +11,7 @@ import { useStatus } from "../lib/status";
 import { EhsPortCard, MetricsSwitch, SshCard, WebSwitch } from "./Ssh";
 import { ErrorNote } from "./common";
 import { FirmwareCard } from "./Firmware";
-import { SettingsCard, type Item } from "./Settings";
+import { SettingsCard, viaDpma, type Item } from "./Settings";
 
 /// The form that changes the web password.
 function PasswordForm() {
@@ -145,6 +145,72 @@ function Backup() {
   );
 }
 
+function McpCard() {
+  const [mcp, setMcp] = useState<McpServer>();
+  const [error, setError] = useState<unknown>();
+  const [password, setPassword] = useState("");
+  const loaded = useQuery(SystemService.method.getMcpServer, {});
+  const done = (r: { mcpServer?: McpServer }) => {
+    setError(undefined);
+    setMcp(r.mcpServer);
+  };
+  const enable = useMutation(SystemService.method.setMcpEnabled, { onSuccess: done, onError: setError });
+  const setPw = useMutation(SystemService.method.setMcpPassword, { onSuccess: (r: { mcpServer?: McpServer }) => (done(r), setPassword("")), onError: setError });
+
+  const server = mcp ?? loaded.data?.mcpServer;
+  const enabled = server?.enabled;
+  const pwDpma = viaDpma(server && { locked: server.passwordLocked, source: server.passwordSource });
+  const pwDisabled = !server || server.passwordLocked;
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    setPw.mutate({ password });
+  }
+
+  return (
+    <Card title="MCP Server">
+      <div className="space-y-4">
+        <ErrorNote error={error ?? loaded.error} />
+        <Dpma on={viaDpma(enabled)}>
+          <Toggle label="Enabled" checked={enabled?.value ?? false} disabled={!server || enabled?.locked || enable.isPending} onChange={(v) => enable.mutate({ enabled: v })} />
+        </Dpma>
+        <KeyValue
+          rows={[
+            ["Address", `${window.location.origin}/mcp`],
+            ["Password", server ? (server.hasPassword ? "Set" : "Not set") : ""],
+          ]}
+        />
+        <Dpma on={pwDpma}>
+          <form onSubmit={submit} className="flex flex-wrap gap-2">
+            <Input
+              type="password"
+              aria-label="New password"
+              placeholder="New password"
+              autoComplete="new-password"
+              required
+              minLength={4}
+              maxLength={128}
+              value={password}
+              disabled={pwDisabled}
+              onChange={(e) => setPassword(e.target.value)}
+              className="flex-1"
+            />
+            <Button type="submit" variant="primary" busy={setPw.isPending} disabled={pwDisabled}>
+              Set Password
+            </Button>
+            {server?.hasPassword &&
+              (pwDisabled ? (
+                <Button disabled>Remove Password</Button>
+              ) : (
+                <ConfirmButton variant="secondary" label="Remove Password" title="Remove the MCP password?" confirmLabel="Remove" onConfirm={() => setPw.mutateAsync({ password: "" })} />
+              ))}
+          </form>
+        </Dpma>
+      </div>
+    </Card>
+  );
+}
+
 export function System() {
   return (
     <>
@@ -168,6 +234,7 @@ export function System() {
         <div className="space-y-5">
           <DateTime />
           <SettingsCard title="Logging" items={logging} after={<MetricsSwitch />} />
+          <McpCard />
         </div>
         <SshCard />
         <Backup />

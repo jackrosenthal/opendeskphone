@@ -193,21 +193,27 @@ pub fn start(
     };
     // The server always runs.  `web_ui_enabled` off leaves a page saying
     // that web configuration is disabled and refuses everything else;
-    // `metrics_enabled` (Open Desk Phone settings) decides whether `/metrics`
-    // is served, independently.  Both follow the configuration as it
-    // changes.
+    // `metrics_enabled` and `mcp_enabled` (Open Desk Phone settings) decide
+    // whether `/metrics` and `/mcp` are served, independently.  All three
+    // follow the configuration as it changes.
     let switch = WebSwitch::from_config(&config.lock().unwrap().config());
     let describe = |s: &WebSwitch| {
         let on = |b| if b { "enabled" } else { "disabled" };
-        format!("web configuration {} (web_ui_enabled), metrics {} (metrics_enabled)", on(s.enabled()), on(s.metrics_enabled()))
+        format!(
+            "web configuration {} (web_ui_enabled), metrics {} (metrics_enabled), MCP server {} (mcp_enabled)",
+            on(s.enabled()),
+            on(s.metrics_enabled()),
+            on(s.mcp_enabled())
+        )
     };
     info!("web: {}", describe(&switch));
     {
         let switch = switch.clone();
         hub.on_change(move |cfg| {
-            let before = (switch.enabled(), switch.metrics_enabled());
+            let state = |s: &WebSwitch| (s.enabled(), s.metrics_enabled(), s.mcp_enabled());
+            let before = state(&switch);
             switch.follow(cfg);
-            if before != (switch.enabled(), switch.metrics_enabled()) {
+            if before != state(&switch) {
                 info!("web: {}", describe(&switch));
             }
         });

@@ -1,6 +1,6 @@
 //! `SshService` (the SSH server's switch and its authorized keys), the
-//! provisioned-firmware policy of `FirmwareService`, and the serial console
-//! switch of `SystemService`: Open Desk Phone's own
+//! provisioned-firmware policy of `FirmwareService`, and the serial console,
+//! metrics, and MCP server settings of `SystemService`: Open Desk Phone's own
 //! settings, which live in `/nvdata/opendeskphone/settings.txtpb`.
 
 use super::{config_error, with_config};
@@ -232,4 +232,63 @@ pub async fn set_metrics_enabled(
     .await?;
     log::info!("metrics endpoint switched {} from the web UI ({})", if on { "on" } else { "off" }, ctx.peer);
     Ok(pb::SetMetricsEnabledResponse { metrics_enabled: Some(setting).into() })
+}
+
+// ------------------------------------------------------------------ MCP
+
+fn mcp_server(config: &opendeskphone_config::Config) -> pb::McpServer {
+    let password = config.mcp_password();
+    pb::McpServer {
+        enabled: Some(bool_setting(config.mcp_enabled())).into(),
+        has_password: !password.value.is_empty(),
+        password_source: setting_source(password.source).into(),
+        password_locked: password.locked,
+    }
+}
+
+pub async fn get_mcp_server(ctx: Ctx, _req: pb::GetMcpServerRequest) -> Result<pb::GetMcpServerResponse, ConnectError> {
+    let server = with_config(&ctx.app, false, |c| Ok(mcp_server(&c.config()))).await?;
+    Ok(pb::GetMcpServerResponse { mcp_server: Some(server).into() })
+}
+
+pub async fn set_mcp_enabled(ctx: Ctx, req: pb::SetMcpEnabledRequest) -> Result<pb::SetMcpEnabledResponse, ConnectError> {
+    let on = req.enabled;
+    let switch = ctx.app.switch.clone();
+    let server = with_config(&ctx.app, true, move |c| {
+        if c.config().mcp_enabled().locked {
+            return Err(locked());
+        }
+        let config = c.update_opendeskphone_settings(|s| s.mcp_enabled = Some(on)).map_err(config_error)?;
+        switch.follow(&config);
+        Ok(mcp_server(&config))
+    })
+    .await?;
+    log::info!("MCP server switched {} from the web UI ({})", if on { "on" } else { "off" }, ctx.peer);
+    Ok(pb::SetMcpEnabledResponse { mcp_server: Some(server).into() })
+}
+
+pub async fn set_mcp_password(
+    ctx: Ctx,
+    req: pb::SetMcpPasswordRequest,
+) -> Result<pb::SetMcpPasswordResponse, ConnectError> {
+    let password = req.password;
+    if !password.is_empty() && !(4..=128).contains(&password.len()) {
+        return Err(ConnectError::invalid_argument("The password must be 4 to 128 characters."));
+    }
+    if password.chars().any(char::is_control) {
+        return Err(ConnectError::invalid_argument("The password contains an invalid character."));
+    }
+    let cleared = password.is_empty();
+    let server = with_config(&ctx.app, true, move |c| {
+        if c.config().mcp_password().locked {
+            return Err(locked());
+        }
+        // Empty is stored, not unset: a local empty password wins over an
+        // ordinary provisioned one.
+        let config = c.update_opendeskphone_settings(|s| s.mcp_password = Some(password)).map_err(config_error)?;
+        Ok(mcp_server(&config))
+    })
+    .await?;
+    log::info!("MCP password {} from the web UI ({})", if cleared { "cleared" } else { "changed" }, ctx.peer);
+    Ok(pb::SetMcpPasswordResponse { mcp_server: Some(server).into() })
 }

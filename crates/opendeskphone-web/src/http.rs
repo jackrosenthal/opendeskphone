@@ -146,6 +146,9 @@ async fn handle(app: Arc<App>, peer: IpAddr, secure: bool, req: Request<Incoming
 async fn route(app: Arc<App>, peer: IpAddr, secure: bool, req: Request<Incoming>) -> Response<Body> {
     let path = req.uri().path().to_owned();
     match *req.method() {
+        // Independent of web configuration, with its own password (see
+        // `mcp`).
+        _ if path == "/mcp" => crate::mcp::respond(app, peer, secure, req).await,
         // Open to any scraper on the network by design (see `metrics`),
         // unless switched off; independent of web configuration.
         Method::GET | Method::HEAD if path == "/metrics" => {

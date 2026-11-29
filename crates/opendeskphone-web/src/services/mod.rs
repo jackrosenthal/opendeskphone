@@ -4,10 +4,10 @@
 // impls here name the concrete message, as the connectrpc guide directs.
 #![allow(refining_impl_trait_internal, refining_impl_trait_reachable)]
 
-mod alarms;
+pub(crate) mod alarms;
 mod auth;
 mod calls;
-mod config;
+pub(crate) mod config;
 mod devices;
 mod mirror;
 mod shell;
@@ -190,6 +190,9 @@ service!(SystemService {
     unary set_serial_console(SetSerialConsoleRequest) -> SetSerialConsoleResponse = ssh::set_serial_console;
     unary get_metrics_enabled(GetMetricsEnabledRequest) -> GetMetricsEnabledResponse = ssh::get_metrics_enabled;
     unary set_metrics_enabled(SetMetricsEnabledRequest) -> SetMetricsEnabledResponse = ssh::set_metrics_enabled;
+    unary get_mcp_server(GetMcpServerRequest) -> GetMcpServerResponse = ssh::get_mcp_server;
+    unary set_mcp_enabled(SetMcpEnabledRequest) -> SetMcpEnabledResponse = ssh::set_mcp_enabled;
+    unary set_mcp_password(SetMcpPasswordRequest) -> SetMcpPasswordResponse = ssh::set_mcp_password;
 });
 
 service!(ShellService {

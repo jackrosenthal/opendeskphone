@@ -44,6 +44,12 @@
 //! Every RPC and upload endpoint needs a session, except logging in.  The
 //! static frontend files are served without one (they hold no data).
 //!
+//! `/mcp` is an MCP (Model Context Protocol) server, also served without a
+//! session, on both listeners, when `mcp_enabled` is on.  When
+//! `mcp_password` is set, a client sends the password as
+//! `Authorization: Bearer <password>`.  Its tools read and change the
+//! alarms and the stock settings.
+//!
 //! `GET /metrics` is a Prometheus scrape endpoint, also served without a
 //! session, on both listeners.  It carries no names, numbers, addresses, or
 //! secrets, and it renders at most once a second however often it is
@@ -60,6 +66,7 @@ mod backup;
 pub mod rpc;
 mod convert;
 mod http;
+mod mcp;
 mod metrics;
 mod png;
 mod services;
@@ -240,8 +247,7 @@ pub trait SshControl: Send + Sync {
     }
 }
 
-/// Server settings.
-/// The two switches of the web server, both changeable while it runs; the
+/// The switches of the web server, all changeable while it runs; the
 /// server listens whatever they say.
 ///
 /// - Web configuration (stock's `web_ui_enabled`).  Off, the frontend's
@@ -252,34 +258,40 @@ pub trait SshControl: Send + Sync {
 ///   shell, and open connection.
 /// - The metrics endpoint (`metrics_enabled` in the Open Desk Phone settings).
 ///   Off, `GET /metrics` answers 404.
+/// - The MCP server (`mcp_enabled` in the Open Desk Phone settings).  Off,
+///   `/mcp` answers 404.
 ///
-/// The two are independent.
+/// The three are independent.
 #[derive(Clone)]
 pub struct WebSwitch {
     web: Arc<tokio::sync::watch::Sender<bool>>,
     metrics: Arc<std::sync::atomic::AtomicBool>,
+    mcp: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl WebSwitch {
-    /// Web configuration as given; the metrics endpoint on.
+    /// Web configuration as given; the metrics endpoint on; the MCP server
+    /// off.
     pub fn new(enabled: bool) -> Self {
         WebSwitch {
             web: Arc::new(tokio::sync::watch::Sender::new(enabled)),
             metrics: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            mcp: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
     }
 
-    /// Both switches as a merged configuration has them.
+    /// The switches as a merged configuration has them.
     pub fn from_config(config: &opendeskphone_config::Config) -> Self {
         let switch = WebSwitch::new(true);
         switch.follow(config);
         switch
     }
 
-    /// Take both switches from a merged configuration.
+    /// Take the switches from a merged configuration.
     pub fn follow(&self, config: &opendeskphone_config::Config) {
         self.set(config.access().web_ui_enabled);
         self.set_metrics(config.metrics_enabled().value);
+        self.set_mcp(config.mcp_enabled().value);
     }
 
     pub fn set(&self, enabled: bool) {
@@ -296,6 +308,14 @@ impl WebSwitch {
 
     pub fn metrics_enabled(&self) -> bool {
         self.metrics.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    pub fn set_mcp(&self, enabled: bool) {
+        self.mcp.store(enabled, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub fn mcp_enabled(&self) -> bool {
+        self.mcp.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Resolves at the next switch to off.
@@ -378,6 +398,7 @@ pub(crate) struct App {
     pub metrics: metrics::Metrics,
     /// The Connect services as a tower service.
     pub rpc: connectrpc::ConnectRpcService,
+    pub mcp: mcp::Service,
 }
 
 /// The web server.  See the crate documentation.
@@ -398,8 +419,8 @@ impl WebServer {
         WebServer { store, config, options, screen: None, firmware: None, backup: None, shell: None, ssh: None, switch: WebSwitch::default() }
     }
 
-    /// The switches for web configuration and the metrics endpoint (both
-    /// on unless given).
+    /// The switches for web configuration, the metrics endpoint, and the MCP
+    /// server (as [`WebSwitch::default`] unless given).
     pub fn with_switch(mut self, switch: WebSwitch) -> Self {
         self.switch = switch;
         self
@@ -471,6 +492,7 @@ impl WebServer {
                     .with_max_request_body_size(http::MAX_RPC_BODY)
                     .with_max_message_size(http::MAX_RPC_BODY),
             ),
+            mcp: mcp::service(),
         });
         Ok(BoundServer { app, http, https, nv })
     }

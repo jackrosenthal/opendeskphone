@@ -1,6 +1,6 @@
-//! The two run-time switches of the web server: web configuration
-//! (`web_ui_enabled`) and the metrics endpoint (`metrics_enabled`).  The
-//! server listens in every combination.
+//! The run-time switches of the web server: web configuration
+//! (`web_ui_enabled`), the metrics endpoint (`metrics_enabled`), and the
+//! MCP server (`mcp_enabled`).  The server listens in every combination.
 
 use opendeskphone_config::{ConfigStore, Nvdata};
 use opendeskphone_state::{Command, Domain, Model, Reply, Store};
@@ -441,4 +441,147 @@ async fn built_in_apps_are_switched_off_and_on() {
         r.json()["disabledApps"],
         json!({ "apps": [{ "name": "parking" }], "source": "SETTING_SOURCE_PROVISIONED", "locked": true })
     );
+}
+
+const MCP_ON: &str = r#"<setting id="opendeskphone_mcp_enabled" value="1"/>"#;
+
+async fn mcp(addr: SocketAddr, password: Option<&str>, body: Value) -> Resp {
+    let auth = password.map(|p| format!("Bearer {p}"));
+    let mut headers = vec![("Content-Type", "application/json"), ("Accept", "application/json, text/event-stream")];
+    if let Some(a) = &auth {
+        headers.push(("Authorization", a));
+    }
+    request(addr, "POST", "/mcp", &headers, body.to_string().as_bytes()).await
+}
+
+async fn mcp_initialize(addr: SocketAddr, password: Option<&str>) -> Resp {
+    let init = json!({
+        "jsonrpc": "2.0", "id": 1, "method": "initialize",
+        "params": { "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "test", "version": "1" } }
+    });
+    mcp(addr, password, init).await
+}
+
+/// A tool call's result, and whether it is an error.
+async fn mcp_call(addr: SocketAddr, tool: &str, arguments: Value) -> (Value, bool) {
+    let call = json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": { "name": tool, "arguments": arguments } });
+    let r = mcp(addr, None, call).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let result = r.json()["result"].clone();
+    let text = result["content"][0]["text"].as_str().unwrap_or_else(|| panic!("{result}")).to_owned();
+    let is_error = result["isError"].as_bool().unwrap_or(false);
+    (serde_json::from_str(&text).unwrap_or(Value::String(text)), is_error)
+}
+
+/// `/mcp` is off unless switched on, and independent of web configuration.
+#[tokio::test]
+async fn mcp_switch() {
+    let p = phone(|_| {}).await;
+    assert!(!p.switch.mcp_enabled());
+    assert_eq!(mcp_initialize(p.addr, None).await.status, 404);
+    assert_eq!(get(p.addr, "/mcp").await.status, 404);
+
+    p.provision(&format!("{WEB_OFF}{MCP_ON}"));
+    assert_closed(p.addr, None).await;
+    let r = mcp_initialize(p.addr, None).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(r.json()["result"]["serverInfo"]["name"], "opendeskphone");
+    // A browser's request (a web page, DNS rebinding) is refused.
+    let r = request(p.addr, "POST", "/mcp", &[("Content-Type", "application/json"), ("Origin", "http://example.com")], b"{}").await;
+    assert_eq!(r.status, 403);
+
+    // Switched off from the web interface, in effect at once.
+    p.provision(MCP_ON);
+    let s = assert_open(p.addr).await;
+    let r = post(p.addr, Some(&s), "/opendeskphone.v1.SystemService/SetMcpEnabled", json!({})).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(r.json()["mcpServer"]["enabled"], json!({ "source": "SETTING_SOURCE_LOCAL" }));
+    assert_eq!(mcp_initialize(p.addr, None).await.status, 404);
+    assert!(p.switch.enabled() && p.switch.metrics_enabled());
+}
+
+#[tokio::test]
+async fn mcp_password() {
+    let p = phone(|c| {
+        c.update_opendeskphone_settings(|s| s.mcp_enabled = Some(true)).unwrap();
+    })
+    .await;
+    let s = assert_open(p.addr).await;
+    let set = |password: &'static str| {
+        let (addr, s) = (p.addr, &s);
+        async move { post(addr, Some(s), "/opendeskphone.v1.SystemService/SetMcpPassword", json!({ "password": password })).await }
+    };
+    assert_eq!(set("abc").await.json()["code"], "invalid_argument");
+    assert_eq!(set("ab\tcd").await.json()["code"], "invalid_argument");
+    let r = set("open sesame").await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(r.json()["mcpServer"], json!({ "enabled": { "value": true, "source": "SETTING_SOURCE_LOCAL" }, "hasPassword": true, "passwordSource": "SETTING_SOURCE_LOCAL" }));
+    assert!(!r.text().contains("open sesame"));
+
+    for wrong in [None, Some("open sesame!")] {
+        let r = mcp_initialize(p.addr, wrong).await;
+        assert_eq!(r.status, 401, "{wrong:?}");
+        assert_eq!(r.header("www-authenticate"), Some("Bearer"));
+    }
+    assert_eq!(mcp_initialize(p.addr, Some("open sesame")).await.status, 200);
+
+    // Cleared: no password is needed.
+    let r = set("").await;
+    assert_eq!(r.json()["mcpServer"]["hasPassword"], json!(null));
+    assert_eq!(mcp_initialize(p.addr, None).await.status, 200);
+
+    // A frozen provisioned password: in effect, and not changeable here.
+    p.provision(r#"<setting id="opendeskphone_mcp_password" value="provisioned" conflict="freeze"/>"#);
+    assert_eq!(mcp_initialize(p.addr, None).await.status, 401);
+    assert_eq!(mcp_initialize(p.addr, Some("provisioned")).await.status, 200);
+    let r = post(p.addr, Some(&s), "/opendeskphone.v1.SystemService/GetMcpServer", json!({})).await;
+    assert_eq!(r.json()["mcpServer"]["passwordSource"], "SETTING_SOURCE_PROVISIONED");
+    assert_eq!(r.json()["mcpServer"]["passwordLocked"], true);
+    assert_eq!(set("mine").await.json()["code"], "failed_precondition");
+
+    p.provision(r#"<setting id="opendeskphone_mcp_enabled" value="1" conflict="freeze"/>"#);
+    let r = post(p.addr, Some(&s), "/opendeskphone.v1.SystemService/SetMcpEnabled", json!({})).await;
+    assert_eq!(r.json()["code"], "failed_precondition");
+}
+
+#[tokio::test]
+async fn mcp_tools() {
+    let p = phone(|c| {
+        c.apply_fetched(&format!("<config>{MCP_ON}</config>")).unwrap();
+    })
+    .await;
+    let rx = p.store.handle(Domain::Alarms);
+    let store = p.store.clone();
+    tokio::spawn(async move {
+        while let Some(envelope) = rx.next().await {
+            let (cmd, responder) = envelope.split();
+            let reply = match cmd {
+                Command::SetAlarm { alarm } => {
+                    store.update::<opendeskphone_state::Alarms, _>(|a| a.alarms.push(opendeskphone_state::Alarm { id: 7, ..alarm }));
+                    Reply::Id(7)
+                }
+                _ => Reply::Done,
+            };
+            responder.reply(Ok(reply));
+        }
+    });
+
+    let (r, err) = mcp_call(p.addr, "set_alarm", json!({ "hour": 6, "minute": 5, "days": ["monday", "friday"] })).await;
+    assert!(!err, "{r}");
+    assert_eq!(r, json!({ "id": 7 }));
+    let (r, _) = mcp_call(p.addr, "get_alarms", json!({})).await;
+    assert_eq!(r["alarms"], json!([{ "id": 7, "time": "06:05", "days": ["monday", "friday"], "tone": "", "enabled": true }]));
+
+    // The web UI's validation, as a tool error.
+    let (r, err) = mcp_call(p.addr, "set_alarm", json!({ "hour": 24, "minute": 0 })).await;
+    assert!(err);
+    assert_eq!(r, "Time must be between 00:00 and 23:59.");
+
+    // The MCP server's own settings are not stock settings.
+    let (r, err) = mcp_call(p.addr, "set_settings", json!({ "changes": [{ "id": "opendeskphone_mcp_password", "value": "" }] })).await;
+    assert!(err, "{r}");
+    let (r, err) = mcp_call(p.addr, "set_settings", json!({ "changes": [{ "id": "ringtone", "value": "Chimes" }] })).await;
+    assert!(!err, "{r}");
+    let (r, _) = mcp_call(p.addr, "list_settings", json!({ "prefix": "ringtone" })).await;
+    assert_eq!(r["settings"], json!([{ "id": "ringtone", "value": "Chimes" }]));
 }

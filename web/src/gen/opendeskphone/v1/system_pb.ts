@@ -4,7 +4,7 @@
 
 import type { GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import { fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
-import type { BoolSetting } from "./config_pb";
+import type { BoolSetting, SettingSource } from "./config_pb";
 import { file_opendeskphone_v1_config } from "./config_pb";
 import type { Message } from "@bufbuild/protobuf";
 
@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file opendeskphone/v1/system.proto.
  */
 export const file_opendeskphone_v1_system: GenFile = /*@__PURE__*/
-  fileDesc("Ch1vcGVuZGVza3Bob25lL3YxL3N5c3RlbS5wcm90bxIQb3BlbmRlc2twaG9uZS52MSIPCg1SZWJvb3RSZXF1ZXN0IhAKDlJlYm9vdFJlc3BvbnNlIiYKE0ZhY3RvcnlSZXNldFJlcXVlc3QSDwoHY29uZmlybRgBIAEoCSIWChRGYWN0b3J5UmVzZXRSZXNwb25zZSIlChJFcmFzZU52ZGF0YVJlcXVlc3QSDwoHY29uZmlybRgBIAEoCSIVChNFcmFzZU52ZGF0YVJlc3BvbnNlIiMKDlNldFRpbWVSZXF1ZXN0EhEKCXVuaXhfc2VjcxgBIAEoBCIRCg9TZXRUaW1lUmVzcG9uc2UiFQoTQ3JlYXRlQmFja3VwUmVxdWVzdCI5ChRDcmVhdGVCYWNrdXBSZXNwb25zZRIQCghmaWxlbmFtZRgBIAEoCRIPCgdhcmNoaXZlGAIgASgMIicKFFJlc3RvcmVCYWNrdXBSZXF1ZXN0Eg8KB2FyY2hpdmUYASABKAwiPgoVUmVzdG9yZUJhY2t1cFJlc3BvbnNlEg0KBWZpbGVzGAEgASgNEhYKDnJlc3RhcnRfbmVlZGVkGAIgASgIIhkKF0dldFNlcmlhbENvbnNvbGVSZXF1ZXN0IlEKGEdldFNlcmlhbENvbnNvbGVSZXNwb25zZRI1Cg5zZXJpYWxfY29uc29sZRgBIAEoCzIdLm9wZW5kZXNrcGhvbmUudjEuQm9vbFNldHRpbmciMQoXU2V0U2VyaWFsQ29uc29sZVJlcXVlc3QSFgoOc2VyaWFsX2NvbnNvbGUYASABKAgiUQoYU2V0U2VyaWFsQ29uc29sZVJlc3BvbnNlEjUKDnNlcmlhbF9jb25zb2xlGAEgASgLMh0ub3BlbmRlc2twaG9uZS52MS5Cb29sU2V0dGluZyIaChhHZXRNZXRyaWNzRW5hYmxlZFJlcXVlc3QiUwoZR2V0TWV0cmljc0VuYWJsZWRSZXNwb25zZRI2Cg9tZXRyaWNzX2VuYWJsZWQYASABKAsyHS5vcGVuZGVza3Bob25lLnYxLkJvb2xTZXR0aW5nIjMKGFNldE1ldHJpY3NFbmFibGVkUmVxdWVzdBIXCg9tZXRyaWNzX2VuYWJsZWQYASABKAgiUwoZU2V0TWV0cmljc0VuYWJsZWRSZXNwb25zZRI2Cg9tZXRyaWNzX2VuYWJsZWQYASABKAsyHS5vcGVuZGVza3Bob25lLnYxLkJvb2xTZXR0aW5nMtoHCg1TeXN0ZW1TZXJ2aWNlEksKBlJlYm9vdBIfLm9wZW5kZXNrcGhvbmUudjEuUmVib290UmVxdWVzdBogLm9wZW5kZXNrcGhvbmUudjEuUmVib290UmVzcG9uc2USXQoMRmFjdG9yeVJlc2V0EiUub3BlbmRlc2twaG9uZS52MS5GYWN0b3J5UmVzZXRSZXF1ZXN0GiYub3BlbmRlc2twaG9uZS52MS5GYWN0b3J5UmVzZXRSZXNwb25zZRJaCgtFcmFzZU52ZGF0YRIkLm9wZW5kZXNrcGhvbmUudjEuRXJhc2VOdmRhdGFSZXF1ZXN0GiUub3BlbmRlc2twaG9uZS52MS5FcmFzZU52ZGF0YVJlc3BvbnNlEk4KB1NldFRpbWUSIC5vcGVuZGVza3Bob25lLnYxLlNldFRpbWVSZXF1ZXN0GiEub3BlbmRlc2twaG9uZS52MS5TZXRUaW1lUmVzcG9uc2USXQoMQ3JlYXRlQmFja3VwEiUub3BlbmRlc2twaG9uZS52MS5DcmVhdGVCYWNrdXBSZXF1ZXN0GiYub3BlbmRlc2twaG9uZS52MS5DcmVhdGVCYWNrdXBSZXNwb25zZRJgCg1SZXN0b3JlQmFja3VwEiYub3BlbmRlc2twaG9uZS52MS5SZXN0b3JlQmFja3VwUmVxdWVzdBonLm9wZW5kZXNrcGhvbmUudjEuUmVzdG9yZUJhY2t1cFJlc3BvbnNlEmkKEEdldFNlcmlhbENvbnNvbGUSKS5vcGVuZGVza3Bob25lLnYxLkdldFNlcmlhbENvbnNvbGVSZXF1ZXN0Gioub3BlbmRlc2twaG9uZS52MS5HZXRTZXJpYWxDb25zb2xlUmVzcG9uc2USaQoQU2V0U2VyaWFsQ29uc29sZRIpLm9wZW5kZXNrcGhvbmUudjEuU2V0U2VyaWFsQ29uc29sZVJlcXVlc3QaKi5vcGVuZGVza3Bob25lLnYxLlNldFNlcmlhbENvbnNvbGVSZXNwb25zZRJsChFHZXRNZXRyaWNzRW5hYmxlZBIqLm9wZW5kZXNrcGhvbmUudjEuR2V0TWV0cmljc0VuYWJsZWRSZXF1ZXN0Gisub3BlbmRlc2twaG9uZS52MS5HZXRNZXRyaWNzRW5hYmxlZFJlc3BvbnNlEmwKEVNldE1ldHJpY3NFbmFibGVkEioub3BlbmRlc2twaG9uZS52MS5TZXRNZXRyaWNzRW5hYmxlZFJlcXVlc3QaKy5vcGVuZGVza3Bob25lLnYxLlNldE1ldHJpY3NFbmFibGVkUmVzcG9uc2ViBnByb3RvMw", [file_opendeskphone_v1_config]);
+  fileDesc("Ch1vcGVuZGVza3Bob25lL3YxL3N5c3RlbS5wcm90bxIQb3BlbmRlc2twaG9uZS52MSIPCg1SZWJvb3RSZXF1ZXN0IhAKDlJlYm9vdFJlc3BvbnNlIiYKE0ZhY3RvcnlSZXNldFJlcXVlc3QSDwoHY29uZmlybRgBIAEoCSIWChRGYWN0b3J5UmVzZXRSZXNwb25zZSIlChJFcmFzZU52ZGF0YVJlcXVlc3QSDwoHY29uZmlybRgBIAEoCSIVChNFcmFzZU52ZGF0YVJlc3BvbnNlIiMKDlNldFRpbWVSZXF1ZXN0EhEKCXVuaXhfc2VjcxgBIAEoBCIRCg9TZXRUaW1lUmVzcG9uc2UiFQoTQ3JlYXRlQmFja3VwUmVxdWVzdCI5ChRDcmVhdGVCYWNrdXBSZXNwb25zZRIQCghmaWxlbmFtZRgBIAEoCRIPCgdhcmNoaXZlGAIgASgMIicKFFJlc3RvcmVCYWNrdXBSZXF1ZXN0Eg8KB2FyY2hpdmUYASABKAwiPgoVUmVzdG9yZUJhY2t1cFJlc3BvbnNlEg0KBWZpbGVzGAEgASgNEhYKDnJlc3RhcnRfbmVlZGVkGAIgASgIIhkKF0dldFNlcmlhbENvbnNvbGVSZXF1ZXN0IlEKGEdldFNlcmlhbENvbnNvbGVSZXNwb25zZRI1Cg5zZXJpYWxfY29uc29sZRgBIAEoCzIdLm9wZW5kZXNrcGhvbmUudjEuQm9vbFNldHRpbmciMQoXU2V0U2VyaWFsQ29uc29sZVJlcXVlc3QSFgoOc2VyaWFsX2NvbnNvbGUYASABKAgiUQoYU2V0U2VyaWFsQ29uc29sZVJlc3BvbnNlEjUKDnNlcmlhbF9jb25zb2xlGAEgASgLMh0ub3BlbmRlc2twaG9uZS52MS5Cb29sU2V0dGluZyIaChhHZXRNZXRyaWNzRW5hYmxlZFJlcXVlc3QiUwoZR2V0TWV0cmljc0VuYWJsZWRSZXNwb25zZRI2Cg9tZXRyaWNzX2VuYWJsZWQYASABKAsyHS5vcGVuZGVza3Bob25lLnYxLkJvb2xTZXR0aW5nIjMKGFNldE1ldHJpY3NFbmFibGVkUmVxdWVzdBIXCg9tZXRyaWNzX2VuYWJsZWQYASABKAgiUwoZU2V0TWV0cmljc0VuYWJsZWRSZXNwb25zZRI2Cg9tZXRyaWNzX2VuYWJsZWQYASABKAsyHS5vcGVuZGVza3Bob25lLnYxLkJvb2xTZXR0aW5nIqQBCglNY3BTZXJ2ZXISLgoHZW5hYmxlZBgBIAEoCzIdLm9wZW5kZXNrcGhvbmUudjEuQm9vbFNldHRpbmcSFAoMaGFzX3Bhc3N3b3JkGAIgASgIEjgKD3Bhc3N3b3JkX3NvdXJjZRgDIAEoDjIfLm9wZW5kZXNrcGhvbmUudjEuU2V0dGluZ1NvdXJjZRIXCg9wYXNzd29yZF9sb2NrZWQYBCABKAgiFQoTR2V0TWNwU2VydmVyUmVxdWVzdCJHChRHZXRNY3BTZXJ2ZXJSZXNwb25zZRIvCgptY3Bfc2VydmVyGAEgASgLMhsub3BlbmRlc2twaG9uZS52MS5NY3BTZXJ2ZXIiJwoUU2V0TWNwRW5hYmxlZFJlcXVlc3QSDwoHZW5hYmxlZBgBIAEoCCJIChVTZXRNY3BFbmFibGVkUmVzcG9uc2USLwoKbWNwX3NlcnZlchgBIAEoCzIbLm9wZW5kZXNrcGhvbmUudjEuTWNwU2VydmVyIikKFVNldE1jcFBhc3N3b3JkUmVxdWVzdBIQCghwYXNzd29yZBgBIAEoCSJJChZTZXRNY3BQYXNzd29yZFJlc3BvbnNlEi8KCm1jcF9zZXJ2ZXIYASABKAsyGy5vcGVuZGVza3Bob25lLnYxLk1jcFNlcnZlcjKACgoNU3lzdGVtU2VydmljZRJLCgZSZWJvb3QSHy5vcGVuZGVza3Bob25lLnYxLlJlYm9vdFJlcXVlc3QaIC5vcGVuZGVza3Bob25lLnYxLlJlYm9vdFJlc3BvbnNlEl0KDEZhY3RvcnlSZXNldBIlLm9wZW5kZXNrcGhvbmUudjEuRmFjdG9yeVJlc2V0UmVxdWVzdBomLm9wZW5kZXNrcGhvbmUudjEuRmFjdG9yeVJlc2V0UmVzcG9uc2USWgoLRXJhc2VOdmRhdGESJC5vcGVuZGVza3Bob25lLnYxLkVyYXNlTnZkYXRhUmVxdWVzdBolLm9wZW5kZXNrcGhvbmUudjEuRXJhc2VOdmRhdGFSZXNwb25zZRJOCgdTZXRUaW1lEiAub3BlbmRlc2twaG9uZS52MS5TZXRUaW1lUmVxdWVzdBohLm9wZW5kZXNrcGhvbmUudjEuU2V0VGltZVJlc3BvbnNlEl0KDENyZWF0ZUJhY2t1cBIlLm9wZW5kZXNrcGhvbmUudjEuQ3JlYXRlQmFja3VwUmVxdWVzdBomLm9wZW5kZXNrcGhvbmUudjEuQ3JlYXRlQmFja3VwUmVzcG9uc2USYAoNUmVzdG9yZUJhY2t1cBImLm9wZW5kZXNrcGhvbmUudjEuUmVzdG9yZUJhY2t1cFJlcXVlc3QaJy5vcGVuZGVza3Bob25lLnYxLlJlc3RvcmVCYWNrdXBSZXNwb25zZRJpChBHZXRTZXJpYWxDb25zb2xlEikub3BlbmRlc2twaG9uZS52MS5HZXRTZXJpYWxDb25zb2xlUmVxdWVzdBoqLm9wZW5kZXNrcGhvbmUudjEuR2V0U2VyaWFsQ29uc29sZVJlc3BvbnNlEmkKEFNldFNlcmlhbENvbnNvbGUSKS5vcGVuZGVza3Bob25lLnYxLlNldFNlcmlhbENvbnNvbGVSZXF1ZXN0Gioub3BlbmRlc2twaG9uZS52MS5TZXRTZXJpYWxDb25zb2xlUmVzcG9uc2USbAoRR2V0TWV0cmljc0VuYWJsZWQSKi5vcGVuZGVza3Bob25lLnYxLkdldE1ldHJpY3NFbmFibGVkUmVxdWVzdBorLm9wZW5kZXNrcGhvbmUudjEuR2V0TWV0cmljc0VuYWJsZWRSZXNwb25zZRJsChFTZXRNZXRyaWNzRW5hYmxlZBIqLm9wZW5kZXNrcGhvbmUudjEuU2V0TWV0cmljc0VuYWJsZWRSZXF1ZXN0Gisub3BlbmRlc2twaG9uZS52MS5TZXRNZXRyaWNzRW5hYmxlZFJlc3BvbnNlEl0KDEdldE1jcFNlcnZlchIlLm9wZW5kZXNrcGhvbmUudjEuR2V0TWNwU2VydmVyUmVxdWVzdBomLm9wZW5kZXNrcGhvbmUudjEuR2V0TWNwU2VydmVyUmVzcG9uc2USYAoNU2V0TWNwRW5hYmxlZBImLm9wZW5kZXNrcGhvbmUudjEuU2V0TWNwRW5hYmxlZFJlcXVlc3QaJy5vcGVuZGVza3Bob25lLnYxLlNldE1jcEVuYWJsZWRSZXNwb25zZRJjCg5TZXRNY3BQYXNzd29yZBInLm9wZW5kZXNrcGhvbmUudjEuU2V0TWNwUGFzc3dvcmRSZXF1ZXN0Gigub3BlbmRlc2twaG9uZS52MS5TZXRNY3BQYXNzd29yZFJlc3BvbnNlYgZwcm90bzM", [file_opendeskphone_v1_config]);
 
 /**
  * @generated from message opendeskphone.v1.RebootRequest
@@ -339,6 +339,142 @@ export const SetMetricsEnabledResponseSchema: GenMessage<SetMetricsEnabledRespon
   messageDesc(file_opendeskphone_v1_system, 19);
 
 /**
+ * @generated from message opendeskphone.v1.McpServer
+ */
+export type McpServer = Message<"opendeskphone.v1.McpServer"> & {
+  /**
+   * @generated from field: opendeskphone.v1.BoolSetting enabled = 1;
+   */
+  enabled?: BoolSetting | undefined;
+
+  /**
+   * Clients must send a password.  The password is never returned.
+   *
+   * @generated from field: bool has_password = 2;
+   */
+  hasPassword: boolean;
+
+  /**
+   * @generated from field: opendeskphone.v1.SettingSource password_source = 3;
+   */
+  passwordSource: SettingSource;
+
+  /**
+   * The provisioning server fixed the password; it cannot be changed here.
+   *
+   * @generated from field: bool password_locked = 4;
+   */
+  passwordLocked: boolean;
+};
+
+/**
+ * Describes the message opendeskphone.v1.McpServer.
+ * Use `create(McpServerSchema)` to create a new message.
+ */
+export const McpServerSchema: GenMessage<McpServer> = /*@__PURE__*/
+  messageDesc(file_opendeskphone_v1_system, 20);
+
+/**
+ * @generated from message opendeskphone.v1.GetMcpServerRequest
+ */
+export type GetMcpServerRequest = Message<"opendeskphone.v1.GetMcpServerRequest"> & {
+};
+
+/**
+ * Describes the message opendeskphone.v1.GetMcpServerRequest.
+ * Use `create(GetMcpServerRequestSchema)` to create a new message.
+ */
+export const GetMcpServerRequestSchema: GenMessage<GetMcpServerRequest> = /*@__PURE__*/
+  messageDesc(file_opendeskphone_v1_system, 21);
+
+/**
+ * @generated from message opendeskphone.v1.GetMcpServerResponse
+ */
+export type GetMcpServerResponse = Message<"opendeskphone.v1.GetMcpServerResponse"> & {
+  /**
+   * @generated from field: opendeskphone.v1.McpServer mcp_server = 1;
+   */
+  mcpServer?: McpServer | undefined;
+};
+
+/**
+ * Describes the message opendeskphone.v1.GetMcpServerResponse.
+ * Use `create(GetMcpServerResponseSchema)` to create a new message.
+ */
+export const GetMcpServerResponseSchema: GenMessage<GetMcpServerResponse> = /*@__PURE__*/
+  messageDesc(file_opendeskphone_v1_system, 22);
+
+/**
+ * @generated from message opendeskphone.v1.SetMcpEnabledRequest
+ */
+export type SetMcpEnabledRequest = Message<"opendeskphone.v1.SetMcpEnabledRequest"> & {
+  /**
+   * @generated from field: bool enabled = 1;
+   */
+  enabled: boolean;
+};
+
+/**
+ * Describes the message opendeskphone.v1.SetMcpEnabledRequest.
+ * Use `create(SetMcpEnabledRequestSchema)` to create a new message.
+ */
+export const SetMcpEnabledRequestSchema: GenMessage<SetMcpEnabledRequest> = /*@__PURE__*/
+  messageDesc(file_opendeskphone_v1_system, 23);
+
+/**
+ * @generated from message opendeskphone.v1.SetMcpEnabledResponse
+ */
+export type SetMcpEnabledResponse = Message<"opendeskphone.v1.SetMcpEnabledResponse"> & {
+  /**
+   * @generated from field: opendeskphone.v1.McpServer mcp_server = 1;
+   */
+  mcpServer?: McpServer | undefined;
+};
+
+/**
+ * Describes the message opendeskphone.v1.SetMcpEnabledResponse.
+ * Use `create(SetMcpEnabledResponseSchema)` to create a new message.
+ */
+export const SetMcpEnabledResponseSchema: GenMessage<SetMcpEnabledResponse> = /*@__PURE__*/
+  messageDesc(file_opendeskphone_v1_system, 24);
+
+/**
+ * @generated from message opendeskphone.v1.SetMcpPasswordRequest
+ */
+export type SetMcpPasswordRequest = Message<"opendeskphone.v1.SetMcpPasswordRequest"> & {
+  /**
+   * 4 to 128 characters.  Empty: clients need no password.
+   *
+   * @generated from field: string password = 1;
+   */
+  password: string;
+};
+
+/**
+ * Describes the message opendeskphone.v1.SetMcpPasswordRequest.
+ * Use `create(SetMcpPasswordRequestSchema)` to create a new message.
+ */
+export const SetMcpPasswordRequestSchema: GenMessage<SetMcpPasswordRequest> = /*@__PURE__*/
+  messageDesc(file_opendeskphone_v1_system, 25);
+
+/**
+ * @generated from message opendeskphone.v1.SetMcpPasswordResponse
+ */
+export type SetMcpPasswordResponse = Message<"opendeskphone.v1.SetMcpPasswordResponse"> & {
+  /**
+   * @generated from field: opendeskphone.v1.McpServer mcp_server = 1;
+   */
+  mcpServer?: McpServer | undefined;
+};
+
+/**
+ * Describes the message opendeskphone.v1.SetMcpPasswordResponse.
+ * Use `create(SetMcpPasswordResponseSchema)` to create a new message.
+ */
+export const SetMcpPasswordResponseSchema: GenMessage<SetMcpPasswordResponse> = /*@__PURE__*/
+  messageDesc(file_opendeskphone_v1_system, 26);
+
+/**
  * @generated from service opendeskphone.v1.SystemService
  */
 export const SystemService: GenService<{
@@ -432,6 +568,33 @@ export const SystemService: GenService<{
     methodKind: "unary";
     input: typeof SetMetricsEnabledRequestSchema;
     output: typeof SetMetricsEnabledResponseSchema;
+  },
+  /**
+   * The MCP server at /mcp, through which an MCP client reads and changes
+   * the alarms and the phone's settings.
+   *
+   * @generated from rpc opendeskphone.v1.SystemService.GetMcpServer
+   */
+  getMcpServer: {
+    methodKind: "unary";
+    input: typeof GetMcpServerRequestSchema;
+    output: typeof GetMcpServerResponseSchema;
+  },
+  /**
+   * @generated from rpc opendeskphone.v1.SystemService.SetMcpEnabled
+   */
+  setMcpEnabled: {
+    methodKind: "unary";
+    input: typeof SetMcpEnabledRequestSchema;
+    output: typeof SetMcpEnabledResponseSchema;
+  },
+  /**
+   * @generated from rpc opendeskphone.v1.SystemService.SetMcpPassword
+   */
+  setMcpPassword: {
+    methodKind: "unary";
+    input: typeof SetMcpPasswordRequestSchema;
+    output: typeof SetMcpPasswordResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_opendeskphone_v1_system, 0);

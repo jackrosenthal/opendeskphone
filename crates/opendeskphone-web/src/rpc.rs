@@ -18,12 +18,13 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use tokio::sync::mpsc;
 
-/// HTTP response body: nothing, one buffer, or whatever the Connect
-/// service produced.
+/// HTTP response body: nothing, one buffer, or whatever the Connect or
+/// MCP service produced.
 pub enum Body {
     Empty,
     Full(Bytes),
     Rpc(ConnectRpcBody),
+    Boxed(http_body_util::combinators::BoxBody<Bytes, Infallible>),
 }
 
 impl From<Bytes> for Body {
@@ -64,6 +65,7 @@ impl http_body::Body for Body {
                 Poll::Ready(Some(Ok(http_body::Frame::data(b))))
             }
             Body::Rpc(inner) => Pin::new(inner).poll_frame(cx),
+            Body::Boxed(inner) => Pin::new(inner).poll_frame(cx),
         }
     }
 
@@ -72,6 +74,7 @@ impl http_body::Body for Body {
             Body::Empty => true,
             Body::Full(_) => false,
             Body::Rpc(inner) => inner.is_end_stream(),
+            Body::Boxed(inner) => inner.is_end_stream(),
         }
     }
 
@@ -80,6 +83,7 @@ impl http_body::Body for Body {
             Body::Empty => http_body::SizeHint::with_exact(0),
             Body::Full(b) => http_body::SizeHint::with_exact(b.len() as u64),
             Body::Rpc(inner) => inner.size_hint(),
+            Body::Boxed(inner) => inner.size_hint(),
         }
     }
 }

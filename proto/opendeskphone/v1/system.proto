@@ -22,6 +22,11 @@ service SystemService {
   // served.
   rpc GetMetricsEnabled(GetMetricsEnabledRequest) returns (GetMetricsEnabledResponse);
   rpc SetMetricsEnabled(SetMetricsEnabledRequest) returns (SetMetricsEnabledResponse);
+  // The MCP server at /mcp, through which an MCP client reads and changes
+  // the alarms and the phone's settings.
+  rpc GetMcpServer(GetMcpServerRequest) returns (GetMcpServerResponse);
+  rpc SetMcpEnabled(SetMcpEnabledRequest) returns (SetMcpEnabledResponse);
+  rpc SetMcpPassword(SetMcpPasswordRequest) returns (SetMcpPasswordResponse);
 }
 
 message RebootRequest {}
@@ -91,4 +96,36 @@ message SetMetricsEnabledRequest {
 
 message SetMetricsEnabledResponse {
   BoolSetting metrics_enabled = 1;
+}
+
+message McpServer {
+  BoolSetting enabled = 1;
+  // Clients must send a password.  The password is never returned.
+  bool has_password = 2;
+  SettingSource password_source = 3;
+  // The provisioning server fixed the password; it cannot be changed here.
+  bool password_locked = 4;
+}
+
+message GetMcpServerRequest {}
+
+message GetMcpServerResponse {
+  McpServer mcp_server = 1;
+}
+
+message SetMcpEnabledRequest {
+  bool enabled = 1;
+}
+
+message SetMcpEnabledResponse {
+  McpServer mcp_server = 1;
+}
+
+message SetMcpPasswordRequest {
+  // 4 to 128 characters.  Empty: clients need no password.
+  string password = 1;
+}
+
+message SetMcpPasswordResponse {
+  McpServer mcp_server = 1;
 }
