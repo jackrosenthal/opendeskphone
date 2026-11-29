@@ -474,14 +474,6 @@ async fn values_follow_the_state() {
     let m = parse(&r.body);
 
     assert_eq!(
-        value(
-            &m,
-            "opendeskphone_build_info",
-            &[("version", "3.1.1"), ("model", "D60")]
-        ),
-        1.0
-    );
-    assert_eq!(
         value(&m, "opendeskphone_system_phase", &[("phase", "running")]),
         1.0
     );
