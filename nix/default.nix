@@ -135,7 +135,7 @@ let
   # The hash of the fetched pnpm store; when web/pnpm-lock.yaml changes, set
   # it to lib.fakeHash, build, and copy the hash Nix reports.
   web = pkgs.callPackage ./web.nix {
-    pnpmDepsHash = "sha256-eKjJ675HiFF5dqpBcEQtN8emaPRtxpHTf2mMOXHcwFg=";
+    pnpmDepsHash = "sha256-3INEshrRfZZEL/kaifUIGX4Kl9C09awIAMwUqNR3vg0=";
   };
 
   asterisk = pkgs.callPackage ./asterisk.nix { module = workspace.res_open_dpma; };
