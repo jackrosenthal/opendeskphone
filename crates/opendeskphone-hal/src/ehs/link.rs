@@ -94,7 +94,7 @@ pub trait EhsHost {
     /// True when the engine should return (shutdown, or the UART goes back
     /// to the console).
     fn stop(&mut self) -> bool;
-    /// Auto-detection also listens for a Wi-Fi adapter's hello.
+    /// Detection also listens for a Wi-Fi adapter's hello.
     fn wifi_adapter(&self) -> bool {
         false
     }
@@ -175,12 +175,12 @@ pub(super) fn drain(port: &mut dyn EhsPort) {
 /// Runs EHS on an open port until the host asks to stop, as the stock main
 /// loop does.  Each round sets the line for one protocol, waits,
 /// probes for the adapter, and runs that protocol's event loop for as long
-/// as the adapter answers; then the next protocol; then a pause.  In
-/// [`EhsMode::Auto`], with [`EhsHost::wifi_adapter`], each round first
-/// listens for a Wi-Fi adapter, and returns when one is heard.
+/// as the adapter answers; then the next protocol; then a pause.  With
+/// [`EhsHost::wifi_adapter`], each round first listens for a Wi-Fi adapter,
+/// whatever the mode, and returns when one is heard.
 pub fn run(port: &mut dyn EhsPort, mode: EhsMode, identity: Identity, timing: &Timing, host: &mut dyn EhsHost) -> Result<Ended> {
     loop {
-        if mode == EhsMode::Auto && host.wifi_adapter() && super::wifi::heard(port, timing, host)? {
+        if host.wifi_adapter() && super::wifi::heard(port, timing, host)? {
             log::info!("ehs: Wi-Fi adapter detected");
             return Ok(Ended::WifiAdapter);
         }

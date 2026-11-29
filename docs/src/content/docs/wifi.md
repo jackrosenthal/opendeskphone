@@ -52,8 +52,6 @@ If your board came with an antenna, as the XIAO does, snap the antenna onto the 
 
 Within a few seconds of connecting the board, **Wi-Fi** shows up under **Settings > Network**.  Then [connect to a network](#connect-to-a-network).
 
-If **Wi-Fi** doesn't show up and **EHS Port** on the **System** page of the web interface is **Headset**, set **EHS headset** on the **Settings** page to **Auto** or **None**.
-
 ## Connect to a network
 
 1. On the phone, go to **Settings > Network > Wi-Fi**.

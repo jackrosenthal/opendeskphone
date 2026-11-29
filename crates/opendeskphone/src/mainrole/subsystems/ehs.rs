@@ -14,10 +14,10 @@
 //!
 //! On a model that takes one, a Wi-Fi adapter that announces itself gets
 //! the port: the network runs Wi-Fi through it until its session ends.
-//! With `ehs` on `auto`, detection listens for the adapter along with the
+//! Whatever `ehs` says, detection listens for the adapter along with the
 //! headset adapters, and starts again after the session, so either kind of
-//! adapter can be plugged in next.  With the console on, whatever `ehs`
-//! says, the init role's relay in front of the console's shell listens
+//! adapter can be plugged in next.  With the console on, the init role's
+//! relay in front of the console's shell listens
 //! ([`crate::init::console`]) and reports a hello in
 //! [`crate::paths::Paths::wifi_adapter_hello`]; after the session the
 //! console gets the port back.

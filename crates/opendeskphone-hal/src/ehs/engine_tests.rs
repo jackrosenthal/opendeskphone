@@ -435,13 +435,3 @@ fn auto_mode_hears_a_wifi_adapter_without_writing() {
     assert_eq!(ended, Ended::WifiAdapter);
     assert!(world.borrow().written.is_empty());
 }
-
-#[test]
-fn a_named_headset_type_does_not_listen_for_wifi() {
-    let world: Shared = Rc::default();
-    world.borrow_mut().wifi = true;
-    let mut port = Announcer { world: world.clone(), sent: 0 };
-    let ended = run(&mut port, EhsMode::Plantronics, IDENTITY, &fast(), &mut Host(world.clone())).unwrap();
-    assert_eq!(ended, Ended::Stopped);
-    assert_ne!(world.borrow().config, Some(SerialConfig::WIFI_HELLO));
-}
