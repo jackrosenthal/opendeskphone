@@ -7,7 +7,9 @@ mod common;
 use std::net::Ipv4Addr;
 
 use common::TempDir;
-use opendeskphone_config::{ConfigStore, IdleFunction, IdleSoftkey, Model, Nvdata, Resolved, SettingSource};
+use opendeskphone_config::{
+    ConfigStore, IdleFunction, IdleSoftkey, Model, Nvdata, Resolved, SettingSource,
+};
 
 /// The settings as the module writes them into a phone's configuration
 /// (`build_config` of `res_open_dpma`; the module's suite `config-xml`
@@ -61,18 +63,36 @@ fn the_servers_values_hold_against_the_phones() {
     let (_d, _nv, mut s) = store();
     set_on_the_phone(&mut s);
     let c = s.config();
-    assert_eq!(c.ssh_enabled(), Resolved { value: true, source: Local, locked: false });
+    assert_eq!(
+        c.ssh_enabled(),
+        Resolved {
+            value: true,
+            source: Local,
+            locked: false
+        }
+    );
     assert_eq!(c.static_ipv4().unwrap().source, Local);
 
     fn frozen<T>(value: T) -> Resolved<T> {
-        Resolved { value, source: SettingSource::Provisioned, locked: true }
+        Resolved {
+            value,
+            source: SettingSource::Provisioned,
+            locked: true,
+        }
     }
     let check = |c: &opendeskphone_config::Config| {
         assert_eq!(c.ssh_enabled(), frozen(false));
         assert_eq!(c.ignore_provisioned_firmware(), frozen(true));
         assert_eq!(c.metrics_enabled(), frozen(false));
         assert_eq!(c.serial_console(), frozen(true));
-        assert_eq!(c.disabled_apps(), frozen(vec!["calendar".to_owned(), "parking".to_owned(), "queues".to_owned()]));
+        assert_eq!(
+            c.disabled_apps(),
+            frozen(vec![
+                "calendar".to_owned(),
+                "parking".to_owned(),
+                "queues".to_owned()
+            ])
+        );
         let keys = c.idle_softkeys();
         assert_eq!(
             keys.keys,
@@ -85,9 +105,19 @@ fn the_servers_values_hold_against_the_phones() {
         );
         assert_eq!((keys.source, keys.locked), (Provisioned, true));
         let a = c.static_ipv4().unwrap();
-        assert_eq!((a.address, a.prefix_len, a.source, a.locked), (Ipv4Addr::new(192, 0, 2, 20), 23, Provisioned, true));
+        assert_eq!(
+            (a.address, a.prefix_len, a.source, a.locked),
+            (Ipv4Addr::new(192, 0, 2, 20), 23, Provisioned, true)
+        );
         assert_eq!(a.gateway, Some(Ipv4Addr::new(192, 0, 2, 1)));
-        assert_eq!(a.dns, [Ipv4Addr::new(192, 0, 2, 1), Ipv4Addr::new(192, 0, 2, 2), Ipv4Addr::new(192, 0, 2, 4)]);
+        assert_eq!(
+            a.dns,
+            [
+                Ipv4Addr::new(192, 0, 2, 1),
+                Ipv4Addr::new(192, 0, 2, 2),
+                Ipv4Addr::new(192, 0, 2, 4)
+            ]
+        );
         assert!(!c.access().ssh_enabled && c.access().ignore_provisioned_firmware);
     };
     let c = s.apply_fetched(FROM_OPEN_DPMA).unwrap();
@@ -99,14 +129,40 @@ fn the_servers_values_hold_against_the_phones() {
 
     // The same settings without the freeze, as the module sent them before:
     // the phone's values go first.
-    let c = s.apply_fetched(&FROM_OPEN_DPMA.replace(" conflict=\"freeze\"", "")).unwrap();
-    assert_eq!(c.ssh_enabled(), Resolved { value: true, source: Local, locked: false });
-    assert_eq!(c.disabled_apps(), Resolved { value: vec!["status".to_owned()], source: Local, locked: false });
+    let c = s
+        .apply_fetched(&FROM_OPEN_DPMA.replace(" conflict=\"freeze\"", ""))
+        .unwrap();
+    assert_eq!(
+        c.ssh_enabled(),
+        Resolved {
+            value: true,
+            source: Local,
+            locked: false
+        }
+    );
+    assert_eq!(
+        c.disabled_apps(),
+        Resolved {
+            value: vec!["status".to_owned()],
+            source: Local,
+            locked: false
+        }
+    );
     assert_eq!(c.static_ipv4().unwrap().source, Local);
 
     // The server stops sending the settings: the phone's values apply.
     s.apply_fetched(FROM_OPEN_DPMA).unwrap();
     let c = s.apply_fetched("<config/>").unwrap();
-    assert_eq!(c.ssh_enabled(), Resolved { value: true, source: Local, locked: false });
-    assert_eq!(c.idle_softkeys().keys, [IdleSoftkey::Function(IdleFunction::Redial)]);
+    assert_eq!(
+        c.ssh_enabled(),
+        Resolved {
+            value: true,
+            source: Local,
+            locked: false
+        }
+    );
+    assert_eq!(
+        c.idle_softkeys().keys,
+        [IdleSoftkey::Function(IdleFunction::Redial)]
+    );
 }

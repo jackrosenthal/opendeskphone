@@ -5,7 +5,7 @@ use crate::command::{Bus, Command, CommandReceiver, Domain, Pending};
 use crate::event::Event;
 use crate::logring::{Level, LogRing};
 use crate::types::*;
-use crate::{clock, Model};
+use crate::{Model, clock};
 use std::collections::VecDeque;
 use std::future::Future;
 use std::pin::Pin;
@@ -146,7 +146,10 @@ impl Store {
             cv: Condvar::new(),
         });
         self.0.subs.lock().unwrap().push(Arc::downgrade(&shared));
-        Subscription { shared, store: self.clone() }
+        Subscription {
+            shared,
+            store: self.clone(),
+        }
     }
 
     /// Calls `f` on every change of the given topics, on the thread that
@@ -159,15 +162,25 @@ impl Store {
         f: impl Fn(Topic) + Send + Sync + 'static,
     ) -> CallbackGuard {
         let id = self.0.next_callback.fetch_add(1, Ordering::Relaxed);
-        self.0.callbacks.lock().unwrap().push((id, topics.into(), Arc::new(f)));
-        CallbackGuard { store: Arc::downgrade(&self.0), id }
+        self.0
+            .callbacks
+            .lock()
+            .unwrap()
+            .push((id, topics.into(), Arc::new(f)));
+        CallbackGuard {
+            store: Arc::downgrade(&self.0),
+            id,
+        }
     }
 
     fn notify(&self, topic: Topic) {
         let live: Vec<Arc<SubShared>> = {
             let mut subs = self.0.subs.lock().unwrap();
             subs.retain(|w| w.strong_count() > 0);
-            subs.iter().filter_map(Weak::upgrade).filter(|s| s.topics.contains(topic)).collect()
+            subs.iter()
+                .filter_map(Weak::upgrade)
+                .filter(|s| s.topics.contains(topic))
+                .collect()
         };
         for s in live {
             let waker = {
@@ -199,7 +212,10 @@ impl Store {
         let live: Vec<Arc<SubShared>> = {
             let mut subs = self.0.subs.lock().unwrap();
             subs.retain(|w| w.strong_count() > 0);
-            subs.iter().filter_map(Weak::upgrade).filter(|s| s.events).collect()
+            subs.iter()
+                .filter_map(Weak::upgrade)
+                .filter(|s| s.events)
+                .collect()
         };
         for s in live {
             let waker = {
@@ -271,7 +287,10 @@ impl Store {
         let now = clock::mono_ms();
         Subsystem::ALL
             .into_iter()
-            .filter(|s| self.last_heartbeat(*s).is_some_and(|t| now.saturating_sub(t) > max_age_ms))
+            .filter(|s| {
+                self.last_heartbeat(*s)
+                    .is_some_and(|t| now.saturating_sub(t) > max_age_ms)
+            })
             .collect()
     }
 
@@ -318,7 +337,10 @@ impl Store {
         max_level: log::LevelFilter,
         echo: bool,
     ) -> Result<(), log::SetLoggerError> {
-        log::set_boxed_logger(Box::new(StoreLogger { store: self.clone(), echo }))?;
+        log::set_boxed_logger(Box::new(StoreLogger {
+            store: self.clone(),
+            echo,
+        }))?;
         log::set_max_level(max_level);
         Ok(())
     }
@@ -338,7 +360,8 @@ impl log::Log for StoreLogger {
         if self.echo {
             eprintln!("{:5} {}: {}", record.level(), record.target(), msg);
         }
-        self.store.log_line(record.level().into(), record.target(), msg);
+        self.store
+            .log_line(record.level().into(), record.target(), msg);
     }
     fn flush(&self) {}
 }
@@ -360,7 +383,10 @@ impl CallbackGuard {
 impl Drop for CallbackGuard {
     fn drop(&mut self) {
         if let Some(s) = self.store.upgrade() {
-            s.callbacks.lock().unwrap().retain(|(id, _, _)| *id != self.id);
+            s.callbacks
+                .lock()
+                .unwrap()
+                .retain(|(id, _, _)| *id != self.id);
         }
     }
 }

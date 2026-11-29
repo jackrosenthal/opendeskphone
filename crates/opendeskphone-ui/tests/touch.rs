@@ -28,13 +28,27 @@ impl Rig {
             a.accounts.push(acct);
         });
         let calls = store.handle(Domain::Calls);
-        let mut ui = Ui::from_hal(&mut hal, store.clone(), UiConfig { backlight_timeout_secs: 0, ..Default::default() });
+        let mut ui = Ui::from_hal(
+            &mut hal,
+            store.clone(),
+            UiConfig {
+                backlight_timeout_secs: 0,
+                ..Default::default()
+            },
+        );
         ui.set_fixed_time(Some((5_000_000, 1_794_607_087)));
         ui.pump();
-        Rig { store, ui, sim, calls }
+        Rig {
+            store,
+            ui,
+            sim,
+            calls,
+        }
     }
     fn show(&mut self, screen: &str) {
-        let p = self.store.send(Command::ShowScreen { name: screen.into() });
+        let p = self.store.send(Command::ShowScreen {
+            name: screen.into(),
+        });
         self.ui.pump();
         assert_eq!(p.wait(), Ok(Reply::Done), "{screen}");
     }
@@ -43,18 +57,33 @@ impl Rig {
     }
     /// The region registered with `hit` in the picture on the screen.
     fn region(&self, hit: Hit) -> IRect {
-        self.ui.canvas().hit_rect(hit).unwrap_or_else(|| panic!("no region {hit:?} on {}", self.screen()))
+        self.ui
+            .canvas()
+            .hit_rect(hit)
+            .unwrap_or_else(|| panic!("no region {hit:?} on {}", self.screen()))
     }
     /// A finger down and up in the middle of `r`.
     fn tap_in(&mut self, r: IRect) {
-        self.sim.touch_tap((r.x + r.w / 2) as u16, (r.y + r.h / 2) as u16);
+        self.sim
+            .touch_tap((r.x + r.w / 2) as u16, (r.y + r.h / 2) as u16);
         self.ui.pump();
     }
     fn tap(&mut self, hit: Hit) {
         self.tap_in(self.region(hit));
     }
     fn softkeys(&self) -> Vec<(IRect, u32)> {
-        self.ui.canvas().hits().iter().filter_map(|(r, h)| if let Hit::Soft(id) = h { Some((*r, *id)) } else { None }).collect()
+        self.ui
+            .canvas()
+            .hits()
+            .iter()
+            .filter_map(|(r, h)| {
+                if let Hit::Soft(id) = h {
+                    Some((*r, *id))
+                } else {
+                    None
+                }
+            })
+            .collect()
     }
     fn call_cmds(&self) -> Vec<Command> {
         let mut v = Vec::new();
@@ -70,7 +99,11 @@ impl Rig {
                 l.entries.push_back(CallLogEntry {
                     id: i as u64,
                     kind: CallLogKind::Placed,
-                    party: Party { name: String::new(), number: format!("2{i:02}"), uri: String::new() },
+                    party: Party {
+                        name: String::new(),
+                        number: format!("2{i:02}"),
+                        uri: String::new(),
+                    },
                     account: AccountId(0),
                     start_unix: 1_794_600_000,
                     duration_secs: 10,
@@ -173,7 +206,14 @@ fn a_tap_on_a_row_of_a_list_selects_and_activates_it() {
     r.fill_call_log(5);
     r.show("call_log");
     r.tap(row(3));
-    assert_eq!(r.call_cmds(), vec![Command::Dial { target: "203".into(), account: Some(AccountId(0)), path: None }]);
+    assert_eq!(
+        r.call_cmds(),
+        vec![Command::Dial {
+            target: "203".into(),
+            account: Some(AccountId(0)),
+            path: None
+        }]
+    );
 }
 
 #[test]
@@ -187,7 +227,11 @@ fn a_finger_scrolls_a_list() {
     // scrolled `by` pixels.
     let at = |i: i32, by: i32| {
         let y = top.y + i * th.row_h - by;
-        IRect { y: y.max(top.y), h: th.row_h - (top.y - y).max(0), ..top }
+        IRect {
+            y: y.max(top.y),
+            h: th.row_h - (top.y - y).max(0),
+            ..top
+        }
     };
     // The finger goes up by three rows and a bit, and the rows follow it:
     // the fourth row shows but for the bit.
@@ -236,7 +280,12 @@ fn a_touch_takes_a_notice_down_and_does_nothing_else() {
     let mut r = Rig::new(Model::D80);
     r.show("menu");
     let item = r.region(row(1));
-    let p = r.store.send(Command::Notify { level: NoticeLevel::Info, title: "Notice".into(), text: "Text".into(), timeout_ms: 0 });
+    let p = r.store.send(Command::Notify {
+        level: NoticeLevel::Info,
+        title: "Notice".into(),
+        text: "Text".into(),
+        timeout_ms: 0,
+    });
     r.ui.pump();
     assert!(matches!(p.wait(), Ok(Reply::Id(_))));
     assert_eq!(r.store.get::<opendeskphone_state::Ui>().notices.len(), 1);
@@ -264,8 +313,16 @@ fn the_volume_popup_has_its_keys_and_goes_when_touched_beside() {
     let th = Theme::for_model(Model::D80);
     assert!(plus.w >= th.touch_min && plus.h >= th.touch_min);
     r.tap_in(plus);
-    let cmds: Vec<Command> = std::iter::from_fn(|| audio.try_recv()).map(|env| env.command.clone()).collect();
-    assert_eq!(cmds, vec![Command::AdjustVolume { target: VolumeTarget::Current, delta: 1 }]);
+    let cmds: Vec<Command> = std::iter::from_fn(|| audio.try_recv())
+        .map(|env| env.command.clone())
+        .collect();
+    assert_eq!(
+        cmds,
+        vec![Command::AdjustVolume {
+            target: VolumeTarget::Current,
+            delta: 1
+        }]
+    );
     // Still up; a touch beside it takes it down and opens nothing.
     assert!(r.ui.canvas().hit_rect(Hit::Key(Key::VolumeDown)).is_some());
     r.sim.touch_tap(400, 100);
@@ -288,7 +345,11 @@ fn touches_are_injected_by_command_on_the_d80_only() {
     assert_eq!(r.screen(), "call_log");
 
     let mut d60 = Rig::new(Model::D60);
-    let p = d60.store.send(Command::InjectTouch { phase: TouchPhase::Down, x: 10, y: 10 });
+    let p = d60.store.send(Command::InjectTouch {
+        phase: TouchPhase::Down,
+        x: 10,
+        y: 10,
+    });
     d60.ui.pump();
     assert!(matches!(p.wait(), Err(CommandError::Invalid(_))));
 }
@@ -301,7 +362,10 @@ fn a_long_press_of_a_button_presses_it() {
     let (x, y) = ((back.x + back.w / 2) as u16, (back.y + back.h / 2) as u16);
     r.sim.touch(TouchPhase::Down, x, y);
     r.ui.pump();
-    r.ui.set_fixed_time(Some((5_000_000 + opendeskphone_ui::touch::LONG_PRESS_MS, 1_794_607_087)));
+    r.ui.set_fixed_time(Some((
+        5_000_000 + opendeskphone_ui::touch::LONG_PRESS_MS,
+        1_794_607_087,
+    )));
     r.ui.pump();
     assert_eq!(r.screen(), "idle");
     // Lifting the finger does nothing more.
@@ -315,12 +379,17 @@ fn what_is_touched_is_large_enough() {
     let th = Theme::for_model(Model::D80);
     let mut r = Rig::new(Model::D80);
     r.fill_call_log(3);
-    for screen in ["idle", "menu", "settings", "call_log", "forward", "about", "network", "status"] {
+    for screen in [
+        "idle", "menu", "settings", "call_log", "forward", "about", "network", "status",
+    ] {
         r.show(screen);
         let hits = r.ui.canvas().hits().to_vec();
         assert!(!hits.is_empty(), "{screen}");
         for (rect, hit) in hits {
-            assert!(rect.w >= th.touch_min && rect.h >= th.touch_min, "{screen}: {hit:?} is {rect:?}");
+            assert!(
+                rect.w >= th.touch_min && rect.h >= th.touch_min,
+                "{screen}: {hit:?} is {rect:?}"
+            );
         }
     }
 }
@@ -333,6 +402,7 @@ fn the_wallpaper_fills_the_screen() {
     // picture differs from top to bottom.
     let c = r.ui.canvas();
     assert_eq!((c.width(), c.height()), (800, 1280));
-    let column: std::collections::BTreeSet<u32> = (0..1000).step_by(50).map(|y| c.pixel(700, y)).collect();
+    let column: std::collections::BTreeSet<u32> =
+        (0..1000).step_by(50).map(|y| c.pixel(700, y)).collect();
     assert!(column.len() > 1, "{column:?}");
 }

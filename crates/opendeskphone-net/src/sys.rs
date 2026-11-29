@@ -158,10 +158,14 @@ impl Fd {
 /// Open a serial port without making it the controlling terminal.
 pub(crate) fn open_tty(path: &std::path::Path) -> io::Result<OwnedFd> {
     use std::os::unix::ffi::OsStrExt;
-    let c = std::ffi::CString::new(path.as_os_str().as_bytes()).map_err(|_| io::Error::from_raw_os_error(libc::EINVAL))?;
+    let c = std::ffi::CString::new(path.as_os_str().as_bytes())
+        .map_err(|_| io::Error::from_raw_os_error(libc::EINVAL))?;
     // SAFETY: `c` is a valid NUL-terminated string.
     let fd = cvt(unsafe {
-        libc::open(c.as_ptr(), libc::O_RDWR | libc::O_NOCTTY | libc::O_NONBLOCK | libc::O_CLOEXEC)
+        libc::open(
+            c.as_ptr(),
+            libc::O_RDWR | libc::O_NOCTTY | libc::O_NONBLOCK | libc::O_CLOEXEC,
+        )
     })?;
     // SAFETY: `fd` is a freshly opened descriptor that nothing else owns.
     Ok(unsafe { OwnedFd::from_raw_fd(fd) })
@@ -187,8 +191,14 @@ pub(crate) fn set_tty_raw(fd: RawFd, baud: u32) -> io::Result<()> {
         | libc::IXANY);
     t.c_oflag &= !libc::OPOST;
     t.c_lflag &= !(libc::ECHO | libc::ECHONL | libc::ICANON | libc::ISIG | libc::IEXTEN);
-    t.c_cflag &= !(libc::CSIZE | libc::PARENB | libc::CSTOPB | libc::CRTSCTS | libc::CBAUD | (libc::CBAUD << libc::IBSHIFT));
-    t.c_cflag |= libc::CS8 | libc::CREAD | libc::CLOCAL | libc::BOTHER | (libc::BOTHER << libc::IBSHIFT);
+    t.c_cflag &= !(libc::CSIZE
+        | libc::PARENB
+        | libc::CSTOPB
+        | libc::CRTSCTS
+        | libc::CBAUD
+        | (libc::CBAUD << libc::IBSHIFT));
+    t.c_cflag |=
+        libc::CS8 | libc::CREAD | libc::CLOCAL | libc::BOTHER | (libc::BOTHER << libc::IBSHIFT);
     t.c_ispeed = baud;
     t.c_ospeed = baud;
     t.c_cc[libc::VMIN] = 1;
@@ -219,7 +229,12 @@ pub(crate) fn open_tap(name: &str) -> io::Result<OwnedFd> {
         return Err(io::Error::from_raw_os_error(libc::EINVAL));
     }
     // SAFETY: the path is a valid NUL-terminated string.
-    let fd = cvt(unsafe { libc::open(c"/dev/net/tun".as_ptr(), libc::O_RDWR | libc::O_NONBLOCK | libc::O_CLOEXEC) })?;
+    let fd = cvt(unsafe {
+        libc::open(
+            c"/dev/net/tun".as_ptr(),
+            libc::O_RDWR | libc::O_NONBLOCK | libc::O_CLOEXEC,
+        )
+    })?;
     // SAFETY: `fd` is a freshly opened descriptor that nothing else owns.
     let fd = unsafe { OwnedFd::from_raw_fd(fd) };
     // SAFETY: zero is a valid bit pattern for `ifreq`.

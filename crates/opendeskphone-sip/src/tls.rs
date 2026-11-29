@@ -59,7 +59,12 @@ impl ServerCertVerifier for NoVerify {
         cert: &CertificateDer<'_>,
         dss: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls12_signature(message, cert, dss, &self.0.signature_verification_algorithms)
+        rustls::crypto::verify_tls12_signature(
+            message,
+            cert,
+            dss,
+            &self.0.signature_verification_algorithms,
+        )
     }
     fn verify_tls13_signature(
         &self,
@@ -67,7 +72,12 @@ impl ServerCertVerifier for NoVerify {
         cert: &CertificateDer<'_>,
         dss: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls13_signature(message, cert, dss, &self.0.signature_verification_algorithms)
+        rustls::crypto::verify_tls13_signature(
+            message,
+            cert,
+            dss,
+            &self.0.signature_verification_algorithms,
+        )
     }
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
         self.0.signature_verification_algorithms.supported_schemes()
@@ -89,9 +99,12 @@ fn names_exactly(cert: &CertificateDer<'_>, server: &ServerName<'_>) -> bool {
         // An address is never matched by a wildcard.
         return true;
     };
-    let Ok(cert) = webpki::EndEntityCert::try_from(cert) else { return false };
+    let Ok(cert) = webpki::EndEntityCert::try_from(cert) else {
+        return false;
+    };
     let server = server.as_ref().trim_end_matches('.');
-    cert.valid_dns_names().any(|name| name.trim_end_matches('.').eq_ignore_ascii_case(server))
+    cert.valid_dns_names()
+        .any(|name| name.trim_end_matches('.').eq_ignore_ascii_case(server))
 }
 
 impl ServerCertVerifier for NoWildcards {
@@ -103,10 +116,16 @@ impl ServerCertVerifier for NoWildcards {
         ocsp: &[u8],
         now: UnixTime,
     ) -> Result<ServerCertVerified, rustls::Error> {
-        let ok = self.0.verify_server_cert(end_entity, intermediates, server_name, ocsp, now)?;
+        let ok = self
+            .0
+            .verify_server_cert(end_entity, intermediates, server_name, ocsp, now)?;
         if !names_exactly(end_entity, server_name) {
-            log::warn!("sip: tls: the server's certificate names it only by a wildcard, which RFC 5922 (section 7.2) does not allow and `tls_allow_wildcard_certs` is off");
-            return Err(rustls::Error::InvalidCertificate(rustls::CertificateError::NotValidForName));
+            log::warn!(
+                "sip: tls: the server's certificate names it only by a wildcard, which RFC 5922 (section 7.2) does not allow and `tls_allow_wildcard_certs` is off"
+            );
+            return Err(rustls::Error::InvalidCertificate(
+                rustls::CertificateError::NotValidForName,
+            ));
         }
         Ok(ok)
     }
@@ -146,9 +165,12 @@ pub fn client_config(policy: &TlsConfig) -> Result<ClientConfig, String> {
             return Err("certificate checking is on but no trusted roots are configured".into());
         }
         if policy.refuse_wildcard_certs {
-            let usual = rustls::client::WebPkiServerVerifier::builder_with_provider(Arc::new(roots), provider)
-                .build()
-                .map_err(|e| e.to_string())?;
+            let usual = rustls::client::WebPkiServerVerifier::builder_with_provider(
+                Arc::new(roots),
+                provider,
+            )
+            .build()
+            .map_err(|e| e.to_string())?;
             return Ok(builder
                 .dangerous()
                 .with_custom_certificate_verifier(Arc::new(NoWildcards(usual)))
@@ -168,15 +190,28 @@ pub struct Connector;
 
 #[async_trait::async_trait]
 impl TlsConnector for Connector {
-    async fn connect(&self, config: &TlsClientConfig, addr: SocketAddr) -> rsipstack::Result<Box<dyn TlsStream>> {
-        let policy = POLICY.get().map(|p| p.lock().unwrap().clone()).unwrap_or_default();
-        let stream = connect(&policy, &config.server_name, addr).await.map_err(err)?;
+    async fn connect(
+        &self,
+        config: &TlsClientConfig,
+        addr: SocketAddr,
+    ) -> rsipstack::Result<Box<dyn TlsStream>> {
+        let policy = POLICY
+            .get()
+            .map(|p| p.lock().unwrap().clone())
+            .unwrap_or_default();
+        let stream = connect(&policy, &config.server_name, addr)
+            .await
+            .map_err(err)?;
         Ok(Box::new(stream))
     }
 }
 
 /// Dials `addr` and completes a TLS handshake as `server_name`.
-pub async fn connect(policy: &TlsConfig, server_name: &str, addr: SocketAddr) -> Result<Stream, String> {
+pub async fn connect(
+    policy: &TlsConfig,
+    server_name: &str,
+    addr: SocketAddr,
+) -> Result<Stream, String> {
     let cc = client_config(policy)?;
     let tcp = tokio::time::timeout(std::time::Duration::from_secs(10), TcpStream::connect(addr))
         .await
@@ -188,7 +223,8 @@ pub async fn connect(policy: &TlsConfig, server_name: &str, addr: SocketAddr) ->
     let name = if server_name.is_empty() {
         ServerName::IpAddress(addr.ip().into())
     } else {
-        ServerName::try_from(server_name.to_string()).unwrap_or(ServerName::IpAddress(addr.ip().into()))
+        ServerName::try_from(server_name.to_string())
+            .unwrap_or(ServerName::IpAddress(addr.ip().into()))
     };
     let tls = tokio::time::timeout(
         std::time::Duration::from_secs(20),
@@ -198,7 +234,11 @@ pub async fn connect(policy: &TlsConfig, server_name: &str, addr: SocketAddr) ->
     .map_err(|_| "the TLS handshake timed out".to_string())?
     .map_err(|e| format!("TLS handshake with {addr} failed: {e}"))?;
     let (r, w) = tokio::io::split(tls);
-    Ok(Stream { read: tokio::sync::Mutex::new(r), write: tokio::sync::Mutex::new(w), local })
+    Ok(Stream {
+        read: tokio::sync::Mutex::new(r),
+        write: tokio::sync::Mutex::new(w),
+        local,
+    })
 }
 
 /// An established TLS connection.
@@ -241,14 +281,20 @@ pub async fn listen(
     inner: rsipstack::transaction::endpoint::EndpointInnerRef,
 ) -> Result<(), String> {
     use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
-    let config = rustls::ServerConfig::builder_with_provider(Arc::new(rustls_rustcrypto::provider()))
-        .with_safe_default_protocol_versions()
-        .map_err(|e| e.to_string())?
-        .with_no_client_auth()
-        .with_single_cert(vec![CertificateDer::from(cert_der)], PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key_der)))
-        .map_err(|e| format!("unusable TLS certificate or key: {e}"))?;
+    let config =
+        rustls::ServerConfig::builder_with_provider(Arc::new(rustls_rustcrypto::provider()))
+            .with_safe_default_protocol_versions()
+            .map_err(|e| e.to_string())?
+            .with_no_client_auth()
+            .with_single_cert(
+                vec![CertificateDer::from(cert_der)],
+                PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key_der)),
+            )
+            .map_err(|e| format!("unusable TLS certificate or key: {e}"))?;
     let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
-    let listener = tokio::net::TcpListener::bind(bind).await.map_err(|e| e.to_string())?;
+    let listener = tokio::net::TcpListener::bind(bind)
+        .await
+        .map_err(|e| e.to_string())?;
     log::info!("sip: accepting TLS on port {}", bind.port());
     tokio::spawn(async move {
         loop {
@@ -263,9 +309,16 @@ pub async fn listen(
             crate::mark(&tcp);
             let (acceptor, inner) = (acceptor.clone(), inner.clone());
             tokio::spawn(async move {
-                let stream = match tokio::time::timeout(std::time::Duration::from_secs(20), acceptor.accept(tcp)).await {
+                let stream = match tokio::time::timeout(
+                    std::time::Duration::from_secs(20),
+                    acceptor.accept(tcp),
+                )
+                .await
+                {
                     Ok(Ok(s)) => s,
-                    Ok(Err(e)) => return log::debug!("sip: TLS handshake from {remote} failed: {e}"),
+                    Ok(Err(e)) => {
+                        return log::debug!("sip: TLS handshake from {remote} failed: {e}");
+                    }
                     Err(_) => return log::debug!("sip: TLS handshake from {remote} timed out"),
                 };
                 if let Err(e) = serve(stream, remote, inner).await {
@@ -289,10 +342,15 @@ async fn serve(
     use rsipstack::transport::{SipAddr, SipConnection, TransportEvent};
     use tokio_util::codec::Decoder;
 
-    let addr = SipAddr { r#type: Some(rsipstack::sip::Transport::Tls), addr: remote.into() };
+    let addr = SipAddr {
+        r#type: Some(rsipstack::sip::Transport::Tls),
+        addr: remote.into(),
+    };
     let (to_stack, from_us) = rsipstack::platform::mpsc::unbounded_channel();
     let (to_us, mut from_stack) = rsipstack::platform::mpsc::unbounded_channel();
-    let channel = ChannelConnection::create_connection(from_us, to_us, addr.clone(), None).await.map_err(|e| e.to_string())?;
+    let channel = ChannelConnection::create_connection(from_us, to_us, addr.clone(), None)
+        .await
+        .map_err(|e| e.to_string())?;
     let connection = SipConnection::Channel(channel);
     inner.transport_layer.add_connection(connection.clone());
 

@@ -211,9 +211,19 @@ struct DrmScreen {
 /// says) into a framebuffer of the same size and format whose picture is
 /// turned by 180 degrees, and whose rows are `dst_stride` bytes: the pixel
 /// at (x, y) goes to (width - 1 - x, height - 1 - y).
-pub(crate) fn copy_turned(src: &[u8], info: &FrameInfo, dst: &mut [u8], dst_stride: usize, r: Rect) {
+pub(crate) fn copy_turned(
+    src: &[u8],
+    info: &FrameInfo,
+    dst: &mut [u8],
+    dst_stride: usize,
+    r: Rect,
+) {
     let r = r.clip(info.width, info.height);
-    let (w, h, bpp) = (info.width as usize, info.height as usize, info.format.bytes_per_pixel());
+    let (w, h, bpp) = (
+        info.width as usize,
+        info.height as usize,
+        info.format.bytes_per_pixel(),
+    );
     for y in r.y as usize..(r.y + r.height) as usize {
         let from = &src[y * info.stride + r.x as usize * bpp..][..r.width as usize * bpp];
         // The row's last pixel is the turned row's first.
@@ -228,7 +238,11 @@ pub(crate) fn copy_turned(src: &[u8], info: &FrameInfo, dst: &mut [u8], dst_stri
 /// Where the part `r` of an upright picture is in the turned one.
 pub(crate) fn turned_rect(r: Rect, width: u16, height: u16) -> Rect {
     let r = r.clip(width, height);
-    Rect { x: width - r.x - r.width, y: height - r.y - r.height, ..r }
+    Rect {
+        x: width - r.x - r.width,
+        y: height - r.y - r.height,
+        ..r
+    }
 }
 
 /// The phone's panels.  Opening them sets up the framebuffers and nothing
@@ -290,11 +304,17 @@ impl DrmDisplay {
         };
         ioctl(fd, DRM_IOCTL_MODE_GETRESOURCES, &mut res2).map_err(ctx("GETRESOURCES"))?;
 
-        let mut display = DrmDisplay { file, screens: Vec::new() };
+        let mut display = DrmDisplay {
+            file,
+            screens: Vec::new(),
+        };
         let mut used_crtcs: Vec<u32> = Vec::new();
         for &conn_id in &conns {
             // First call probes and returns counts; second fetches arrays.
-            let mut c = DrmModeGetConnector { connector_id: conn_id, ..Default::default() };
+            let mut c = DrmModeGetConnector {
+                connector_id: conn_id,
+                ..Default::default()
+            };
             if ioctl(fd, DRM_IOCTL_MODE_GETCONNECTOR, &mut c).is_err() {
                 continue;
             }
@@ -322,7 +342,10 @@ impl DrmDisplay {
             }
             candidates.extend(cencs.iter().copied());
             for enc_id in candidates {
-                let mut e = DrmModeGetEncoder { encoder_id: enc_id, ..Default::default() };
+                let mut e = DrmModeGetEncoder {
+                    encoder_id: enc_id,
+                    ..Default::default()
+                };
                 if ioctl(fd, DRM_IOCTL_MODE_GETENCODER, &mut e).is_err() {
                     continue;
                 }
@@ -361,7 +384,10 @@ impl DrmDisplay {
             if size != model.main_screen() && screen == Screen::Main {
                 log::warn!(
                     "DRM main mode is {}x{}, expected {}x{} for {model}",
-                    size.width, size.height, model.main_screen().width, model.main_screen().height
+                    size.width,
+                    size.height,
+                    model.main_screen().width,
+                    model.main_screen().height
                 );
             }
             used_crtcs.push(crtc_id);
@@ -369,7 +395,10 @@ impl DrmDisplay {
             display.screens.push(s);
         }
         if display.screens.is_empty() {
-            return Err(HalError::Unavailable(format!("{}: no connected display", path.display())));
+            return Err(HalError::Unavailable(format!(
+                "{}: no connected display",
+                path.display()
+            )));
         }
         Ok(display)
     }
@@ -383,8 +412,16 @@ impl DrmDisplay {
         mode: DrmModeModeinfo,
     ) -> Result<DrmScreen> {
         let fd = self.file.as_raw_fd();
-        let preferred = if model.is_color() { PixelFormat::Xrgb8888 } else { PixelFormat::R8 };
-        let other = if model.is_color() { PixelFormat::R8 } else { PixelFormat::Xrgb8888 };
+        let preferred = if model.is_color() {
+            PixelFormat::Xrgb8888
+        } else {
+            PixelFormat::R8
+        };
+        let other = if model.is_color() {
+            PixelFormat::R8
+        } else {
+            PixelFormat::Xrgb8888
+        };
         let mut last_err = None;
         for format in [preferred, other] {
             let (four, bpp) = drm_format(format);
@@ -409,7 +446,10 @@ impl DrmDisplay {
                 last_err = Some(HalError::io(format!("DRM ADDFB2 {format:?}"), e));
                 continue;
             }
-            let mut m = DrmModeMapDumb { handle: d.handle, ..Default::default() };
+            let mut m = DrmModeMapDumb {
+                handle: d.handle,
+                ..Default::default()
+            };
             ioctl(fd, DRM_IOCTL_MODE_MAP_DUMB, &mut m).map_err(ctx("MAP_DUMB"))?;
             // SAFETY: mapping a dumb buffer we just created, for its full
             // size; musl's off_t is 64-bit so the fake offset fits.
@@ -428,10 +468,19 @@ impl DrmDisplay {
             }
             // The D80's panel is upside down (see the top of this file).
             let turned = model.is_touch() && screen == Screen::Main;
-            let stride = if turned { mode.hdisplay as usize * format.bytes_per_pixel() } else { d.pitch as usize };
+            let stride = if turned {
+                mode.hdisplay as usize * format.bytes_per_pixel()
+            } else {
+                d.pitch as usize
+            };
             let s = DrmScreen {
                 screen,
-                info: FrameInfo { width: mode.hdisplay, height: mode.vdisplay, stride, format },
+                info: FrameInfo {
+                    width: mode.hdisplay,
+                    height: mode.vdisplay,
+                    stride,
+                    format,
+                },
                 crtc_id,
                 connector_id,
                 fb_id: fb.fb_id,
@@ -453,7 +502,10 @@ impl DrmDisplay {
 
     fn set_crtc(&self, s: &DrmScreen, on: bool) -> Result<()> {
         let mut conn = s.connector_id;
-        let mut c = DrmModeCrtc { crtc_id: s.crtc_id, ..Default::default() };
+        let mut c = DrmModeCrtc {
+            crtc_id: s.crtc_id,
+            ..Default::default()
+        };
         if on {
             c.set_connectors_ptr = &mut conn as *mut u32 as usize as u64;
             c.count_connectors = 1;
@@ -473,7 +525,11 @@ impl DrmDisplay {
         // as the screen; nothing else holds a reference into it.
         let fb = unsafe { std::slice::from_raw_parts_mut(s.map, s.map_len) };
         let whole = [Rect::new(0, 0, s.info.width, s.info.height)];
-        for r in if damage.is_empty() { &whole[..] } else { damage } {
+        for r in if damage.is_empty() {
+            &whole[..]
+        } else {
+            damage
+        } {
             copy_turned(upright, &s.info, fb, s.fb_stride, *r);
         }
     }
@@ -532,9 +588,20 @@ impl Display for DrmDisplay {
         } else {
             damage
                 .iter()
-                .map(|r| if turned { turned_rect(*r, s.info.width, s.info.height) } else { r.clip(s.info.width, s.info.height) })
+                .map(|r| {
+                    if turned {
+                        turned_rect(*r, s.info.width, s.info.height)
+                    } else {
+                        r.clip(s.info.width, s.info.height)
+                    }
+                })
                 .filter(|r| !r.is_empty())
-                .map(|r| DrmClipRect { x1: r.x, y1: r.y, x2: r.x + r.width, y2: r.y + r.height })
+                .map(|r| DrmClipRect {
+                    x1: r.x,
+                    y1: r.y,
+                    x2: r.x + r.width,
+                    y2: r.y + r.height,
+                })
                 .collect()
         };
         if !damage.is_empty() && damage.len() <= DRM_MODE_FB_DIRTY_MAX_CLIPS && clips.is_empty() {
@@ -543,7 +610,11 @@ impl Display for DrmDisplay {
         let mut cmd = DrmModeFbDirtyCmd {
             fb_id: s.fb_id,
             num_clips: clips.len() as u32,
-            clips_ptr: if clips.is_empty() { 0 } else { clips.as_mut_ptr() as usize as u64 },
+            clips_ptr: if clips.is_empty() {
+                0
+            } else {
+                clips.as_mut_ptr() as usize as u64
+            },
             ..Default::default()
         };
         match ioctl(fd, DRM_IOCTL_MODE_DIRTYFB, &mut cmd) {
@@ -560,11 +631,18 @@ impl Display for DrmDisplay {
     fn capture(&self, screen: Screen) -> Result<Frame> {
         let s = self.get(screen)?;
         if let Some(upright) = &s.upright {
-            return Ok(Frame { info: s.info, pixels: upright.clone() });
+            return Ok(Frame {
+                info: s.info,
+                pixels: upright.clone(),
+            });
         }
         // SAFETY: as in `frame`; shared read of our own mapping.
-        let pixels = unsafe { std::slice::from_raw_parts(s.map, s.info.len().min(s.map_len)) }.to_vec();
-        Ok(Frame { info: s.info, pixels })
+        let pixels =
+            unsafe { std::slice::from_raw_parts(s.map, s.info.len().min(s.map_len)) }.to_vec();
+        Ok(Frame {
+            info: s.info,
+            pixels,
+        })
     }
 
     fn set_power(&mut self, screen: Screen, on: bool) -> Result<()> {
@@ -603,17 +681,30 @@ mod tests {
     /// five bytes; the framebuffer has rows of six.
     #[test]
     fn a_picture_is_turned_into_the_framebuffer() {
-        let src: Vec<u8> = (0..3).flat_map(|y| [10 * y, 10 * y + 1, 10 * y + 2, 10 * y + 3, 99]).collect();
-        let info = FrameInfo { width: 4, height: 3, stride: 5, format: PixelFormat::R8 };
+        let src: Vec<u8> = (0..3)
+            .flat_map(|y| [10 * y, 10 * y + 1, 10 * y + 2, 10 * y + 3, 99])
+            .collect();
+        let info = FrameInfo {
+            width: 4,
+            height: 3,
+            stride: 5,
+            format: PixelFormat::R8,
+        };
         let mut fb = vec![0u8; 18];
         copy_turned(&src, &info, &mut fb, 6, Rect::new(0, 0, 4, 3));
-        assert_eq!(fb, [23, 22, 21, 20, 0, 0, 13, 12, 11, 10, 0, 0, 3, 2, 1, 0, 0, 0]);
+        assert_eq!(
+            fb,
+            [23, 22, 21, 20, 0, 0, 13, 12, 11, 10, 0, 0, 3, 2, 1, 0, 0, 0]
+        );
         // A part: the pixels (1, 0) and (2, 0) only, which are the two in
         // the middle of the last row.
         let mut fb = vec![0u8; 18];
         copy_turned(&src, &info, &mut fb, 6, Rect::new(1, 0, 2, 1));
         assert_eq!(fb, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 1, 0, 0, 0]);
-        assert_eq!(turned_rect(Rect::new(1, 0, 2, 1), 4, 3), Rect::new(1, 2, 2, 1));
+        assert_eq!(
+            turned_rect(Rect::new(1, 0, 2, 1), 4, 3),
+            Rect::new(1, 2, 2, 1)
+        );
         // What is outside the picture is left out.
         let mut fb = vec![0u8; 18];
         copy_turned(&src, &info, &mut fb, 6, Rect::new(3, 2, 10, 10));
@@ -625,7 +716,12 @@ mod tests {
     fn a_turned_pixel_keeps_its_bytes_in_order() {
         let src = [1, 2, 3, 4, 5, 6, 7, 8];
         let mut fb = [0u8; 8];
-        let info = FrameInfo { width: 2, height: 1, stride: 8, format: PixelFormat::Xrgb8888 };
+        let info = FrameInfo {
+            width: 2,
+            height: 1,
+            stride: 8,
+            format: PixelFormat::Xrgb8888,
+        };
         copy_turned(&src, &info, &mut fb, 8, Rect::new(0, 0, 2, 1));
         assert_eq!(fb, [5, 6, 7, 8, 1, 2, 3, 4]);
     }

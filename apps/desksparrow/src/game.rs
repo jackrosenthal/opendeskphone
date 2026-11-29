@@ -293,7 +293,12 @@ impl Game {
 mod tests {
     use super::*;
 
-    const ALL: [Rules; 4] = [Rules::COLOR, Rules::LARGE_GRAY, Rules::SMALL_GRAY, Rules::TOUCH];
+    const ALL: [Rules; 4] = [
+        Rules::COLOR,
+        Rules::LARGE_GRAY,
+        Rules::SMALL_GRAY,
+        Rules::TOUCH,
+    ];
 
     /// A player that flaps when the sparrow is about to sink below the
     /// next opening.

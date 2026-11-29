@@ -36,12 +36,13 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket as StdUdpSocket};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use log::{info, warn};
 use opendeskphone_config::Config;
 use opendeskphone_media::PayloadCodec;
 use opendeskphone_state::{
-    CallId, CallState, Calls, Command, CommandError, Domain, Network, NoticeLevel, PageActivity, PageGroup, Paging, Reply,
+    CallId, CallState, Calls, Command, CommandError, Domain, Network, NoticeLevel, PageActivity,
+    PageGroup, Paging, Reply,
 };
-use log::{info, warn};
 use tokio::net::UdpSocket;
 use tokio::sync::{mpsc, watch};
 
@@ -95,22 +96,38 @@ fn settings(config: &Config) -> Settings {
     for l in config.multicast_listeners() {
         match multicast(&l.addr) {
             Some(addr) if l.port != 0 => out.listeners.push(Listener {
-                group: PageGroup { id: l.id, name: l.name, addr: l.addr, port: l.port },
+                group: PageGroup {
+                    id: l.id,
+                    name: l.name,
+                    addr: l.addr,
+                    port: l.port,
+                },
                 addr,
                 interrupt_calls: l.interrupt_calls,
                 extension: l.extension,
             }),
-            _ => warn!("paging: listener '{}' has no usable multicast address and port ({}:{})", l.name, l.addr, l.port),
+            _ => warn!(
+                "paging: listener '{}' has no usable multicast address and port ({}:{})",
+                l.name, l.addr, l.port
+            ),
         }
     }
     for b in config.multicast_broadcasts() {
         match multicast(&b.addr) {
             Some(addr) => out.broadcasts.push(Broadcast {
                 codec: broadcast_codec(&b.codec),
-                group: PageGroup { id: b.id, name: b.name, addr: b.addr, port: b.port },
+                group: PageGroup {
+                    id: b.id,
+                    name: b.name,
+                    addr: b.addr,
+                    port: b.port,
+                },
                 addr,
             }),
-            None => warn!("paging: broadcast '{}' has no usable multicast address ({})", b.name, b.addr),
+            None => warn!(
+                "paging: broadcast '{}' has no usable multicast address ({})",
+                b.name, b.addr
+            ),
         }
     }
     out
@@ -120,7 +137,11 @@ fn settings(config: &Config) -> Settings {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Datagram {
     /// RTP with a page codec.
-    Page { codec: PayloadCodec, payload_type: u8, ssrc: u32 },
+    Page {
+        codec: PayloadCodec,
+        payload_type: u8,
+        ssrc: u32,
+    },
     /// The control protocol, or anything else that is not a page.
     Other,
 }
@@ -137,7 +158,11 @@ pub fn classify(data: &[u8]) -> Datagram {
         9 => PayloadCodec::G722,
         _ => return Datagram::Other,
     };
-    Datagram::Page { codec, payload_type, ssrc: u32::from_be_bytes([data[8], data[9], data[10], data[11]]) }
+    Datagram::Page {
+        codec,
+        payload_type,
+        ssrc: u32::from_be_bytes([data[8], data[9], data[10], data[11]]),
+    }
 }
 
 /// What to do with a page that starts.
@@ -153,13 +178,22 @@ pub enum Arrival {
 
 /// The stock arrival rules (see the module text).  `connected` is the call
 /// in conversation, with the far end's number.
-pub fn arrival(sending: bool, connected: Option<(CallId, &str)>, interrupt_calls: u8, extension: &str) -> Arrival {
+pub fn arrival(
+    sending: bool,
+    connected: Option<(CallId, &str)>,
+    interrupt_calls: u8,
+    extension: &str,
+) -> Arrival {
     if sending {
         return Arrival::Drop;
     }
     match connected {
         None => Arrival::Play,
-        Some((_, number)) if interrupt_calls == 2 || (!extension.is_empty() && number == extension) => Arrival::Drop,
+        Some((_, number))
+            if interrupt_calls == 2 || (!extension.is_empty() && number == extension) =>
+        {
+            Arrival::Drop
+        }
         Some((call, _)) if interrupt_calls == 1 => Arrival::HoldAndPlay(call),
         Some(_) => Arrival::Blocked,
     }
@@ -205,8 +239,16 @@ impl Service {
 
     fn publish_groups(&self) {
         let (listeners, broadcasts) = (
-            self.settings.listeners.iter().map(|l| l.group.clone()).collect(),
-            self.settings.broadcasts.iter().map(|b| b.group.clone()).collect(),
+            self.settings
+                .listeners
+                .iter()
+                .map(|l| l.group.clone())
+                .collect(),
+            self.settings
+                .broadcasts
+                .iter()
+                .map(|b| b.group.clone())
+                .collect(),
         );
         self.ctx.store.update::<Paging, _>(|p| {
             p.listeners = listeners;
@@ -217,12 +259,22 @@ impl Service {
     /// The call in conversation, with the far end's number.
     fn connected_call(&self) -> Option<(CallId, String)> {
         self.ctx.store.read::<Calls, _>(|c| {
-            c.calls.iter().find(|c| c.state == CallState::Active).map(|c| (c.id, c.remote.number.clone()))
+            c.calls
+                .iter()
+                .find(|c| c.state == CallState::Active)
+                .map(|c| (c.id, c.remote.number.clone()))
         })
     }
 
     fn on_datagram(&mut self, listener: usize, data: &[u8]) {
-        let Datagram::Page { codec, payload_type, ssrc } = classify(data) else { return };
+        let Datagram::Page {
+            codec,
+            payload_type,
+            ssrc,
+        } = classify(data)
+        else {
+            return;
+        };
         let now = Instant::now();
         if let Some(p) = self.playing.as_mut() {
             if p.listener == listener && p.ssrc == ssrc {
@@ -233,25 +285,49 @@ impl Service {
             // recovered).
             return;
         }
-        if let Some(i) = self.ignored.iter_mut().find(|i| i.listener == listener && i.ssrc == ssrc) {
+        if let Some(i) = self
+            .ignored
+            .iter_mut()
+            .find(|i| i.listener == listener && i.ssrc == ssrc)
+        {
             i.last_rx = now;
             return;
         }
-        let Some(l) = self.settings.listeners.get(listener).cloned() else { return };
+        let Some(l) = self.settings.listeners.get(listener).cloned() else {
+            return;
+        };
         let connected = self.connected_call();
         let decision = arrival(
             self.sending.is_some(),
-            connected.as_ref().map(|(id, number)| (*id, number.as_str())),
+            connected
+                .as_ref()
+                .map(|(id, number)| (*id, number.as_str())),
             l.interrupt_calls,
             &l.extension,
         );
-        info!("paging: page on '{}' ({}:{}), source {ssrc:08x}: {decision:?}", l.group.name, l.group.addr, l.group.port);
-        let mut ignore = |blocked| self.ignored.push(Ignored { listener, ssrc, last_rx: now, blocked });
+        info!(
+            "paging: page on '{}' ({}:{}), source {ssrc:08x}: {decision:?}",
+            l.group.name, l.group.addr, l.group.port
+        );
+        let mut ignore = |blocked| {
+            self.ignored.push(Ignored {
+                listener,
+                ssrc,
+                last_rx: now,
+                blocked,
+            })
+        };
         match decision {
             Arrival::Drop => ignore(false),
             Arrival::Blocked => {
                 ignore(true);
-                self.set_activity(PageActivity::Blocked { group: l.group.id.clone(), name: l.group.name.clone() }, None);
+                self.set_activity(
+                    PageActivity::Blocked {
+                        group: l.group.id.clone(),
+                        name: l.group.name.clone(),
+                    },
+                    None,
+                );
                 self.ctx.store.post(Command::Notify {
                     level: NoticeLevel::Info,
                     title: "Page".into(),
@@ -268,13 +344,21 @@ impl Service {
                         let _ = playing.relay.send_to(data, playing.to);
                         self.playing = Some(playing);
                         self.set_activity(
-                            PageActivity::Receiving { group: l.group.id.clone(), name: l.group.name.clone() },
+                            PageActivity::Receiving {
+                                group: l.group.id.clone(),
+                                name: l.group.name.clone(),
+                            },
                             Some(String::new()),
                         );
                     }
                     Err(e) => {
                         warn!("paging: cannot play the page on '{}': {e}", l.group.name);
-                        self.ignored.push(Ignored { listener, ssrc, last_rx: now, blocked: false });
+                        self.ignored.push(Ignored {
+                            listener,
+                            ssrc,
+                            last_rx: now,
+                            blocked: false,
+                        });
                         self.set_activity(PageActivity::Idle, Some(e));
                     }
                 }
@@ -282,23 +366,49 @@ impl Service {
         }
     }
 
-    fn play(&self, listener: usize, l: &Listener, codec: PayloadCodec, payload_type: u8, ssrc: u32) -> Result<Playing, String> {
+    fn play(
+        &self,
+        listener: usize,
+        l: &Listener,
+        codec: PayloadCodec,
+        payload_type: u8,
+        ssrc: u32,
+    ) -> Result<Playing, String> {
         if !self.audio.codecs().contains(&codec) {
             return Err(format!("{codec:?} is not available"));
         }
         let call = self.ctx.store.next_call_id();
         let port = self.audio.open(call)?;
-        let relay = StdUdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|e| format!("relay socket: {e}"))?;
+        let relay = StdUdpSocket::bind((Ipv4Addr::LOCALHOST, 0))
+            .map_err(|e| format!("relay socket: {e}"))?;
         let _ = relay.set_nonblocking(true);
-        let from = relay.local_addr().map_err(|e| format!("relay socket: {e}"))?;
-        let stream = Stream { codec, tx_pt: payload_type, remote: from, ptime_ms: 20, dtmf_pt: None, srtp: None, send: false, recv: true };
+        let from = relay
+            .local_addr()
+            .map_err(|e| format!("relay socket: {e}"))?;
+        let stream = Stream {
+            codec,
+            tx_pt: payload_type,
+            remote: from,
+            ptime_ms: 20,
+            dtmf_pt: None,
+            srtp: None,
+            send: false,
+            recv: true,
+        };
         if let Err(e) = self.audio.start(call, &stream) {
             self.audio.close(call);
             return Err(e);
         }
         self.audio.connect_page(Some(call));
         let _ = l;
-        Ok(Playing { listener, ssrc, call, relay, to: SocketAddr::from((Ipv4Addr::LOCALHOST, port)), last_rx: Instant::now() })
+        Ok(Playing {
+            listener,
+            ssrc,
+            call,
+            relay,
+            to: SocketAddr::from((Ipv4Addr::LOCALHOST, port)),
+            last_rx: Instant::now(),
+        })
     }
 
     /// Stop the page that is playing.  When `dismissed`, the rest of it is
@@ -308,7 +418,12 @@ impl Service {
             self.audio.connect_page(None);
             self.audio.close(p.call);
             if dismissed {
-                self.ignored.push(Ignored { listener: p.listener, ssrc: p.ssrc, last_rx: Instant::now(), blocked: false });
+                self.ignored.push(Ignored {
+                    listener: p.listener,
+                    ssrc: p.ssrc,
+                    last_rx: Instant::now(),
+                    blocked: false,
+                });
             }
             info!("paging: page ended");
             self.set_activity(PageActivity::Idle, None);
@@ -327,14 +442,29 @@ impl Service {
             return Err(CommandError::Failed("a page is already being sent".into()));
         }
         if !self.audio.codecs().contains(&b.codec) {
-            return Err(CommandError::Failed(format!("{:?} is not available", b.codec)));
+            return Err(CommandError::Failed(format!(
+                "{:?} is not available",
+                b.codec
+            )));
         }
-        let payload_type = b.codec.static_payload_type().ok_or_else(|| CommandError::Failed("no payload type".into()))?;
+        let payload_type = b
+            .codec
+            .static_payload_type()
+            .ok_or_else(|| CommandError::Failed("no payload type".into()))?;
         self.stop_playing(true);
         // As stock: a call still being dialed ends; a connected one holds.
         let (dialing, active): (Vec<CallId>, Vec<CallId>) = self.ctx.store.read::<Calls, _>(|c| {
-            let ids = |f: fn(&CallState) -> bool| c.calls.iter().filter(|c| f(&c.state)).map(|c| c.id).collect();
-            (ids(|s| matches!(s, CallState::Dialing)), ids(|s| matches!(s, CallState::Active)))
+            let ids = |f: fn(&CallState) -> bool| {
+                c.calls
+                    .iter()
+                    .filter(|c| f(&c.state))
+                    .map(|c| c.id)
+                    .collect()
+            };
+            (
+                ids(|s| matches!(s, CallState::Dialing)),
+                ids(|s| matches!(s, CallState::Active)),
+            )
         });
         for call in dialing {
             self.ctx.store.post(Command::Hangup { call });
@@ -361,9 +491,18 @@ impl Service {
             return Err(fail(e));
         }
         self.audio.connect_page(Some(call));
-        info!("paging: paging '{}' ({}:{}, {:?})", b.group.name, b.group.addr, b.group.port, b.codec);
+        info!(
+            "paging: paging '{}' ({}:{}, {:?})",
+            b.group.name, b.group.addr, b.group.port, b.codec
+        );
         self.sending = Some((b.group.id.clone(), call));
-        self.set_activity(PageActivity::Sending { group: b.group.id, name: b.group.name }, Some(String::new()));
+        self.set_activity(
+            PageActivity::Sending {
+                group: b.group.id,
+                name: b.group.name,
+            },
+            Some(String::new()),
+        );
         Ok(())
     }
 
@@ -379,12 +518,21 @@ impl Service {
     /// Pages whose source has fallen silent are over.
     fn expire(&mut self) {
         let now = Instant::now();
-        if self.playing.as_ref().is_some_and(|p| now.duration_since(p.last_rx) > PAGE_END) {
+        if self
+            .playing
+            .as_ref()
+            .is_some_and(|p| now.duration_since(p.last_rx) > PAGE_END)
+        {
             self.stop_playing(false);
         }
         let before = self.ignored.iter().filter(|i| i.blocked).count();
-        self.ignored.retain(|i| now.duration_since(i.last_rx) <= PAGE_END);
-        if before > 0 && !self.ignored.iter().any(|i| i.blocked) && self.playing.is_none() && self.sending.is_none() {
+        self.ignored
+            .retain(|i| now.duration_since(i.last_rx) <= PAGE_END);
+        if before > 0
+            && !self.ignored.iter().any(|i| i.blocked)
+            && self.playing.is_none()
+            && self.sending.is_none()
+        {
             self.set_activity(PageActivity::Idle, None);
         }
     }
@@ -426,19 +574,30 @@ async fn receive(index: usize, socket: UdpSocket, tx: mpsc::Sender<(usize, Vec<u
 }
 
 /// Join every listener's group on the interface with address `local`.
-fn join(listeners: &[Listener], local: Ipv4Addr, tx: &mpsc::Sender<(usize, Vec<u8>)>) -> Vec<tokio::task::JoinHandle<()>> {
+fn join(
+    listeners: &[Listener],
+    local: Ipv4Addr,
+    tx: &mpsc::Sender<(usize, Vec<u8>)>,
+) -> Vec<tokio::task::JoinHandle<()>> {
     let mut tasks = Vec::new();
     for (index, l) in listeners.iter().enumerate() {
-        let socket = opendeskphone_media::net::bind_multicast_rx(l.addr, l.group.port, local).and_then(|s| {
-            s.set_nonblocking(true)?;
-            UdpSocket::from_std(s)
-        });
+        let socket = opendeskphone_media::net::bind_multicast_rx(l.addr, l.group.port, local)
+            .and_then(|s| {
+                s.set_nonblocking(true)?;
+                UdpSocket::from_std(s)
+            });
         match socket {
             Ok(socket) => {
-                info!("paging: listening to '{}' on {}:{}", l.group.name, l.group.addr, l.group.port);
+                info!(
+                    "paging: listening to '{}' on {}:{}",
+                    l.group.name, l.group.addr, l.group.port
+                );
                 tasks.push(tokio::spawn(receive(index, socket, tx.clone())));
             }
-            Err(e) => warn!("paging: cannot listen to '{}' on {}:{}: {e}", l.group.name, l.group.addr, l.group.port),
+            Err(e) => warn!(
+                "paging: cannot listen to '{}' on {}:{}: {e}",
+                l.group.name, l.group.addr, l.group.port
+            ),
         }
     }
     tasks
@@ -448,7 +607,14 @@ async fn run(ctx: Context, audio: AudioService, mut config: watch::Receiver<Sett
     let commands = ctx.store.handle(Domain::Paging);
     let network = ctx.store.subscribe(opendeskphone_state::Topic::Network);
     let (tx, mut datagrams) = mpsc::channel::<(usize, Vec<u8>)>(64);
-    let mut service = Service { ctx: ctx.clone(), audio, settings: Settings::default(), playing: None, ignored: Vec::new(), sending: None };
+    let mut service = Service {
+        ctx: ctx.clone(),
+        audio,
+        settings: Settings::default(),
+        playing: None,
+        ignored: Vec::new(),
+        sending: None,
+    };
     let mut tasks: Vec<tokio::task::JoinHandle<()>> = Vec::new();
     let mut joined_on: Option<Ipv4Addr> = None;
     let mut rejoin = true;
@@ -462,7 +628,10 @@ async fn run(ctx: Context, audio: AudioService, mut config: watch::Receiver<Sett
             }
             // In the simulator there is no network state; the loopback
             // interface carries the groups.
-            let local = ctx.store.read::<Network, _>(|n| n.ipv4.address).or(ctx.sim.then_some(Ipv4Addr::LOCALHOST));
+            let local = ctx
+                .store
+                .read::<Network, _>(|n| n.ipv4.address)
+                .or(ctx.sim.then_some(Ipv4Addr::LOCALHOST));
             joined_on = local;
             if let Some(local) = local {
                 tasks = join(&service.settings.listeners, local, &tx);
@@ -544,38 +713,50 @@ pub fn start(ctx: &Context, audio: AudioService) -> PagingService {
     let (tx, rx) = watch::channel(Settings::default());
     tokio::spawn(run(ctx.clone(), audio, rx));
     let store = ctx.store.clone();
-    ctx.diag.register(move |args: PageCommand, out: crate::diag::Output| {
-        let store = store.clone();
-        async move {
-            let command = match args.action {
-                None | Some(PageAction::Status) => None,
-                Some(PageAction::Start { id }) => Some(Command::StartPage { id }),
-                Some(PageAction::Stop) => Some(Command::StopPage),
-            };
-            if let Some(command) = command {
-                let pending = store.send(command);
-                let result = tokio::task::spawn_blocking(move || pending.wait_timeout(Duration::from_secs(5))).await;
-                if let Ok(Err(e)) = result {
-                    out.err(&format!("dphone page: {e:?}\n")).await;
-                    return 1;
+    ctx.diag
+        .register(move |args: PageCommand, out: crate::diag::Output| {
+            let store = store.clone();
+            async move {
+                let command = match args.action {
+                    None | Some(PageAction::Status) => None,
+                    Some(PageAction::Start { id }) => Some(Command::StartPage { id }),
+                    Some(PageAction::Stop) => Some(Command::StopPage),
+                };
+                if let Some(command) = command {
+                    let pending = store.send(command);
+                    let result = tokio::task::spawn_blocking(move || {
+                        pending.wait_timeout(Duration::from_secs(5))
+                    })
+                    .await;
+                    if let Ok(Err(e)) = result {
+                        out.err(&format!("dphone page: {e:?}\n")).await;
+                        return 1;
+                    }
                 }
+                let p = store.get::<Paging>();
+                let mut text = format!("activity: {:?}\n", p.activity);
+                if !p.error.is_empty() {
+                    text.push_str(&format!("error: {}\n", p.error));
+                }
+                for g in &p.listeners {
+                    text.push_str(&format!(
+                        "listens to {} '{}' on {}:{}\n",
+                        g.id, g.name, g.addr, g.port
+                    ));
+                }
+                for g in &p.broadcasts {
+                    text.push_str(&format!(
+                        "can page {} '{}' on {}:{}\n",
+                        g.id, g.name, g.addr, g.port
+                    ));
+                }
+                out.out(&text).await;
+                0
             }
-            let p = store.get::<Paging>();
-            let mut text = format!("activity: {:?}\n", p.activity);
-            if !p.error.is_empty() {
-                text.push_str(&format!("error: {}\n", p.error));
-            }
-            for g in &p.listeners {
-                text.push_str(&format!("listens to {} '{}' on {}:{}\n", g.id, g.name, g.addr, g.port));
-            }
-            for g in &p.broadcasts {
-                text.push_str(&format!("can page {} '{}' on {}:{}\n", g.id, g.name, g.addr, g.port));
-            }
-            out.out(&text).await;
-            0
-        }
-    });
-    PagingService { settings: Arc::new(tx) }
+        });
+    PagingService {
+        settings: Arc::new(tx),
+    }
 }
 
 #[cfg(test)]
@@ -591,10 +772,31 @@ mod tests {
 
     #[test]
     fn datagrams() {
-        assert_eq!(classify(&rtp(0, 7)), Datagram::Page { codec: PayloadCodec::Pcmu, payload_type: 0, ssrc: 7 });
-        assert_eq!(classify(&rtp(8, 0xdead_beef)), Datagram::Page { codec: PayloadCodec::Pcma, payload_type: 8, ssrc: 0xdead_beef });
+        assert_eq!(
+            classify(&rtp(0, 7)),
+            Datagram::Page {
+                codec: PayloadCodec::Pcmu,
+                payload_type: 0,
+                ssrc: 7
+            }
+        );
+        assert_eq!(
+            classify(&rtp(8, 0xdead_beef)),
+            Datagram::Page {
+                codec: PayloadCodec::Pcma,
+                payload_type: 8,
+                ssrc: 0xdead_beef
+            }
+        );
         // The marker bit does not change the payload type.
-        assert_eq!(classify(&rtp(0x80 | 9, 1)), Datagram::Page { codec: PayloadCodec::G722, payload_type: 9, ssrc: 1 });
+        assert_eq!(
+            classify(&rtp(0x80 | 9, 1)),
+            Datagram::Page {
+                codec: PayloadCodec::G722,
+                payload_type: 9,
+                ssrc: 1
+            }
+        );
         // Other payload types, short datagrams, and the control protocol.
         assert_eq!(classify(&rtp(18, 1)), Datagram::Other);
         assert_eq!(classify(&[0x80, 0, 0, 1]), Datagram::Other);
@@ -612,7 +814,10 @@ mod tests {
         // Paging ourselves: drop.
         assert_eq!(arrival(true, None, 1, ""), Arrival::Drop);
         // In a call: by interrupt_calls.
-        assert_eq!(arrival(false, Some((call, "200")), 1, ""), Arrival::HoldAndPlay(call));
+        assert_eq!(
+            arrival(false, Some((call, "200")), 1, ""),
+            Arrival::HoldAndPlay(call)
+        );
         assert_eq!(arrival(false, Some((call, "200")), 2, ""), Arrival::Drop);
         assert_eq!(arrival(false, Some((call, "200")), 0, ""), Arrival::Blocked);
         // In a call with the page's own extension: drop.

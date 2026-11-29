@@ -7,14 +7,15 @@
 
 use std::sync::Arc;
 
+use log::{error, info, warn};
 use opendeskphone_apps::services::{
-    AppAccount, Completion, ConfigSource, HttpClient, HttpReply, HttpRequest, PbxRequest, PbxRequests, Services,
+    AppAccount, Completion, ConfigSource, HttpClient, HttpReply, HttpRequest, PbxRequest,
+    PbxRequests, Services,
 };
 use opendeskphone_apps::{AppManager, ManagerConfig};
 use opendeskphone_config::xml::Element;
 use opendeskphone_state::{HealthStatus, Subsystem};
 use opendeskphone_ui::UiHandle;
-use log::{error, info, warn};
 
 use super::SharedConfig;
 use super::net::NetHandle;
@@ -49,7 +50,13 @@ impl PbxRequests for Pbx {
                 .app_request(&request.url, Some(&credentials), request.body.as_bytes())
                 .await
                 .map_err(|e| e.to_string())
-                .and_then(|r| if r.status < 400 { Ok(r.body) } else { Err(format!("server answered {}", r.status)) });
+                .and_then(|r| {
+                    if r.status < 400 {
+                        Ok(r.body)
+                    } else {
+                        Err(format!("server answered {}", r.status))
+                    }
+                });
             done.complete(result);
         });
     }
@@ -83,7 +90,9 @@ impl HttpClient for Http {
     fn request(&self, request: HttpRequest, done: Completion<Result<HttpReply, String>>) {
         let net = self.net.clone();
         let tls = self.tls_policy();
-        self.runtime.spawn(async move { done.complete(super::apphttp::request(Some(&net), &tls, request).await) });
+        self.runtime.spawn(async move {
+            done.complete(super::apphttp::request(Some(&net), &tls, request).await)
+        });
     }
 }
 
@@ -139,7 +148,9 @@ fn disables(appconfig: &Element) -> bool {
 
 impl ConfigSource for AppConfig {
     fn app_config_xml(&self, app: &str) -> String {
-        self.appconfig(app).map(|e| without_credentials(e).to_document()).unwrap_or_default()
+        self.appconfig(app)
+            .map(|e| without_credentials(e).to_document())
+            .unwrap_or_default()
     }
 
     /// The `<account>` of the app's `<appconfig>`, with the attributes
@@ -153,7 +164,11 @@ impl ConfigSource for AppConfig {
             username: get("username"),
             password: get("password"),
             appserver: get("appserver"),
-            apiformat: account.attr("apiformat").filter(|f| !f.is_empty()).unwrap_or("json").to_string(),
+            apiformat: account
+                .attr("apiformat")
+                .filter(|f| !f.is_empty())
+                .unwrap_or("json")
+                .to_string(),
         })
     }
 
@@ -161,14 +176,19 @@ impl ConfigSource for AppConfig {
     /// settings), else of its `<appconfig>`.
     fn app_setting(&self, app: &str, name: &str) -> Option<String> {
         let appconfig = self.appconfig(app)?;
-        appconfig.child("settings").and_then(|s| s.attr(name)).or_else(|| appconfig.attr(name)).map(str::to_string)
+        appconfig
+            .child("settings")
+            .and_then(|s| s.attr(name))
+            .or_else(|| appconfig.attr(name))
+            .map(str::to_string)
     }
 
     /// Off when `disabled_apps` lists the app, or when its `<appconfig>`
     /// disables it as stock's `app.isDisabled()` reads it.
     fn app_enabled(&self, app: &str) -> bool {
         self.merged().is_none_or(|c| {
-            !c.disabled_apps().value.iter().any(|d| d == app) && !c.appconfig(app).is_some_and(disables)
+            !c.disabled_apps().value.iter().any(|d| d == app)
+                && !c.appconfig(app).is_some_and(disables)
         })
     }
 
@@ -190,7 +210,11 @@ impl ConfigSource for AppConfig {
     }
 
     fn contact_lists(&self) -> Vec<(String, String)> {
-        let Some(nv) = self.config.as_ref().and_then(|c| c.lock().ok().map(|s| s.nvdata().clone())) else {
+        let Some(nv) = self
+            .config
+            .as_ref()
+            .and_then(|c| c.lock().ok().map(|s| s.nvdata().clone()))
+        else {
             return Vec::new();
         };
         nv.contact_list_names()
@@ -204,12 +228,17 @@ impl ConfigSource for AppConfig {
     }
 
     fn utc_offset_secs(&self) -> i32 {
-        self.merged().map(|c| crate::tz::utc_offset(&c.time().time_zone, crate::sys::now_secs())).unwrap_or(0)
+        self.merged()
+            .map(|c| crate::tz::utc_offset(&c.time().time_zone, crate::sys::now_secs()))
+            .unwrap_or(0)
     }
 
     fn clock_24h(&self) -> bool {
         self.merged()
-            .and_then(|c| c.localization_setting("time_short_format").map(|f| f.contains('H') || f.contains('k')))
+            .and_then(|c| {
+                c.localization_setting("time_short_format")
+                    .map(|f| f.contains('H') || f.contains('k'))
+            })
             .unwrap_or(false)
     }
 }
@@ -222,10 +251,12 @@ pub fn start(
     net: NetHandle,
     app_store: super::appstore::AppStore,
 ) {
-    ctx.store.set_health(Subsystem::Apps, HealthStatus::Starting);
+    ctx.store
+        .set_health(Subsystem::Apps, HealthStatus::Starting);
     let Some(ui) = ui else {
         warn!("apps: no UI; the app runtime is not started");
-        ctx.store.set_health(Subsystem::Apps, HealthStatus::Failed("no UI".into()));
+        ctx.store
+            .set_health(Subsystem::Apps, HealthStatus::Failed("no UI".into()));
         return;
     };
     let manager_config = if ctx.sim {
@@ -246,38 +277,52 @@ pub fn start(
         .map(|m| m.iter().map(|b| format!("{b:02x}")).collect::<String>())
         .unwrap_or_default();
     let services = Services {
-        pbx: Arc::new(Pbx { telephony, runtime: runtime.clone() }),
+        pbx: Arc::new(Pbx {
+            telephony,
+            runtime: runtime.clone(),
+        }),
         store: Arc::new(app_store),
-        http: Arc::new(Http { runtime, net, config: config.clone() }),
+        http: Arc::new(Http {
+            runtime,
+            net,
+            config: config.clone(),
+        }),
         config: Arc::new(AppConfig { config, mac }),
     };
     let store = ctx.store.clone();
     let model = state_model(ctx.model);
-    let spawned = std::thread::Builder::new().name("apps".into()).spawn(move || {
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let shell = Box::new(opendeskphone_apps::uishell::UiShell::new(ui, model));
-            let mut manager = match AppManager::new(manager_config, store.clone(), shell, services) {
-                Ok(m) => m,
-                Err(e) => {
-                    error!("apps: engine: {e}");
-                    store.set_health(Subsystem::Apps, HealthStatus::Failed(e.to_string()));
-                    return;
-                }
-            };
-            manager.scan();
-            manager.autostart();
-            info!("apps: runtime started");
-            store.set_health(Subsystem::Apps, HealthStatus::Ok);
-            manager.run();
-        }));
-        if result.is_err() {
-            error!("apps: the app runtime thread panicked");
-            store.set_health(Subsystem::Apps, HealthStatus::Failed("the app runtime thread panicked".into()));
-        }
-    });
+    let spawned = std::thread::Builder::new()
+        .name("apps".into())
+        .spawn(move || {
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let shell = Box::new(opendeskphone_apps::uishell::UiShell::new(ui, model));
+                let mut manager =
+                    match AppManager::new(manager_config, store.clone(), shell, services) {
+                        Ok(m) => m,
+                        Err(e) => {
+                            error!("apps: engine: {e}");
+                            store.set_health(Subsystem::Apps, HealthStatus::Failed(e.to_string()));
+                            return;
+                        }
+                    };
+                manager.scan();
+                manager.autostart();
+                info!("apps: runtime started");
+                store.set_health(Subsystem::Apps, HealthStatus::Ok);
+                manager.run();
+            }));
+            if result.is_err() {
+                error!("apps: the app runtime thread panicked");
+                store.set_health(
+                    Subsystem::Apps,
+                    HealthStatus::Failed("the app runtime thread panicked".into()),
+                );
+            }
+        });
     if let Err(e) = spawned {
         error!("apps: cannot start the app runtime thread: {e}");
-        ctx.store.set_health(Subsystem::Apps, HealthStatus::Failed(e.to_string()));
+        ctx.store
+            .set_health(Subsystem::Apps, HealthStatus::Failed(e.to_string()));
     }
 }
 
@@ -346,7 +391,10 @@ mod tests {
         nv.ensure_layout().unwrap();
         let mut store = ConfigStore::open(nv, Model::D60, dir.path().join("tmp")).unwrap();
         store.apply_fetched(config).unwrap();
-        let apps = AppConfig { config: Some(Arc::new(Mutex::new(store))), mac: "000fd3000001".into() };
+        let apps = AppConfig {
+            config: Some(Arc::new(Mutex::new(store))),
+            mac: "000fd3000001".into(),
+        };
         (dir, apps)
     }
 
@@ -376,15 +424,27 @@ mod tests {
             "</appconfig>",
         ))
         .unwrap();
-        assert_eq!(Element::parse(&apps.app_config_xml("weather")).unwrap(), expected);
+        assert_eq!(
+            Element::parse(&apps.app_config_xml("weather")).unwrap(),
+            expected
+        );
     }
 
     #[test]
     fn an_app_setting_is_an_attribute_of_the_apps_settings_or_appconfig() {
         let (_dir, apps) = phone_with(FROM_OPEN_DPMA);
-        assert_eq!(apps.app_setting("weather", "units").as_deref(), Some("metric"));
-        assert_eq!(apps.app_setting("voicemail", "require_password").as_deref(), Some("1"));
-        assert_eq!(apps.app_setting("status", "network_id").as_deref(), Some("network1"));
+        assert_eq!(
+            apps.app_setting("weather", "units").as_deref(),
+            Some("metric")
+        );
+        assert_eq!(
+            apps.app_setting("voicemail", "require_password").as_deref(),
+            Some("1")
+        );
+        assert_eq!(
+            apps.app_setting("status", "network_id").as_deref(),
+            Some("network1")
+        );
     }
 
     /// As stock's `app.isDisabled()`: a `<disabled>` child, or a

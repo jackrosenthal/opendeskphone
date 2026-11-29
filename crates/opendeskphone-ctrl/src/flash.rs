@@ -187,7 +187,10 @@ pub fn write<F: Flash + ?Sized>(
     // What will boot2 see?
     let after = scan(part).map_err(WriteError::Flash)?;
     if after.record.as_ref() != Some(record) || !after.consistent {
-        return Err(WriteError::NotReadBack { failed, good: after.good_blocks });
+        return Err(WriteError::NotReadBack {
+            failed,
+            good: after.good_blocks,
+        });
     }
     Ok(failed)
 }

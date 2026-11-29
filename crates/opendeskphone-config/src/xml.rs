@@ -39,7 +39,11 @@ impl std::error::Error for ParseError {}
 
 impl Element {
     pub fn new(name: &str) -> Self {
-        Element { name: name.to_owned(), attrs: Vec::new(), children: Vec::new() }
+        Element {
+            name: name.to_owned(),
+            attrs: Vec::new(),
+            children: Vec::new(),
+        }
     }
 
     /// Builder: add or replace an attribute.
@@ -56,14 +60,20 @@ impl Element {
 
     /// Parse a document and return its root element.
     pub fn parse(text: &str) -> Result<Element, ParseError> {
-        let opts = roxmltree::ParsingOptions { allow_dtd: true, ..Default::default() };
-        let doc =
-            roxmltree::Document::parse_with_options(text, opts).map_err(|e| ParseError(e.to_string()))?;
+        let opts = roxmltree::ParsingOptions {
+            allow_dtd: true,
+            ..Default::default()
+        };
+        let doc = roxmltree::Document::parse_with_options(text, opts)
+            .map_err(|e| ParseError(e.to_string()))?;
         Ok(convert(doc.root_element()))
     }
 
     pub fn attr(&self, name: &str) -> Option<&str> {
-        self.attrs.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
+        self.attrs
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
     }
 
     /// Set an attribute.  An existing attribute keeps its position; a new one
@@ -118,11 +128,13 @@ impl Element {
 
     /// First child element with the given name and `id` attribute.
     pub fn child_with_id(&self, name: &str, id: &str) -> Option<&Element> {
-        self.elements().find(|e| e.name == name && e.attr("id") == Some(id))
+        self.elements()
+            .find(|e| e.name == name && e.attr("id") == Some(id))
     }
 
     pub fn child_with_id_mut(&mut self, name: &str, id: &str) -> Option<&mut Element> {
-        self.elements_mut().find(|e| e.name == name && e.attr("id") == Some(id))
+        self.elements_mut()
+            .find(|e| e.name == name && e.attr("id") == Some(id))
     }
 
     /// Remove every child element for which `pred` is true.
@@ -216,7 +228,8 @@ fn convert(n: roxmltree::Node<'_, '_>) -> Element {
         if c.is_element() {
             e.children.push(Node::Element(convert(c)));
         } else if c.is_comment() {
-            e.children.push(Node::Comment(c.text().unwrap_or("").to_owned()));
+            e.children
+                .push(Node::Comment(c.text().unwrap_or("").to_owned()));
         } else if c.is_text() {
             // TinyXML condenses white space in text nodes.
             let t = c.text().unwrap_or("");

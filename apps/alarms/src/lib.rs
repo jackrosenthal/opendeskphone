@@ -125,7 +125,10 @@ struct Alarms {
 fn time_text(hour: u8, minute: u8) -> String {
     // Any day will do: the text has no date.
     let unix = 86_400 * 20_000 + i64::from(hour) * 3600 + i64::from(minute) * 60;
-    l10n::format_time((unix - i64::from(l10n::utc_offset())) as u64, TimeStyle::Time)
+    l10n::format_time(
+        (unix - i64::from(l10n::utc_offset())) as u64,
+        TimeStyle::Time,
+    )
 }
 
 impl Alarms {
@@ -149,7 +152,10 @@ impl Alarms {
         let mut keys = vec![Softkey::new(SK_NEW, "New")];
         if let Some(a) = self.selected() {
             keys.push(Softkey::new(SK_EDIT, "Edit"));
-            keys.push(Softkey::new(SK_SWITCH, if a.enabled { "Disable" } else { "Enable" }));
+            keys.push(Softkey::new(
+                SK_SWITCH,
+                if a.enabled { "Disable" } else { "Enable" },
+            ));
             if alarms::snoozed().is_some_and(|(id, _)| id == a.id) {
                 keys.push(Softkey::new(SK_DISMISS, "Dismiss"));
             }
@@ -255,7 +261,13 @@ impl Alarms {
         ];
         let title = if d.id == 0 { "New Alarm" } else { "Edit Alarm" };
         self.list_widget(title, &items, self.edit_row);
-        ui::set_softkeys(ROOT, &[Softkey::new(SK_SAVE, "Save"), Softkey::new(SK_CANCEL, "Cancel")]);
+        ui::set_softkeys(
+            ROOT,
+            &[
+                Softkey::new(SK_SAVE, "Save"),
+                Softkey::new(SK_CANCEL, "Cancel"),
+            ],
+        );
     }
 
     fn save(&mut self) {
@@ -292,7 +304,10 @@ impl Alarms {
                 Dialog::Days
             }
             ROW_TONE => {
-                self.dialog_row = alarms::tones().iter().position(|t| *t == d.tone).unwrap_or(0) as u32;
+                self.dialog_row = alarms::tones()
+                    .iter()
+                    .position(|t| *t == d.tone)
+                    .unwrap_or(0) as u32;
                 Dialog::Tones
             }
             _ => return,
@@ -336,9 +351,18 @@ impl Alarms {
         let bounds = Rect::new(((m.width - width) / 2) as i16, top as i16, width, height);
         let group = ui::create(WidgetKind::Group, ROOT, bounds);
         let back = canvas::create(group, Rect::new(0, 0, width, height));
-        let line = canvas::theme_color(if m.color { Role::Border } else { Role::Foreground });
+        let line = canvas::theme_color(if m.color {
+            Role::Border
+        } else {
+            Role::Foreground
+        });
         let frame = edge.min(2);
-        let inside = Rect::new(frame as i16, frame as i16, width - 2 * frame, height - 2 * frame);
+        let inside = Rect::new(
+            frame as i16,
+            frame as i16,
+            width - 2 * frame,
+            height - 2 * frame,
+        );
         let _ = canvas::draw(
             back,
             &[
@@ -346,20 +370,38 @@ impl Alarms {
                 Op::Fill((inside, canvas::theme_color(Role::Background))),
             ],
         );
-        let name = ui::create(WidgetKind::Text, group, Rect::new((edge + pad) as i16, edge as i16, width - 2 * (edge + pad), head));
+        let name = ui::create(
+            WidgetKind::Text,
+            group,
+            Rect::new(
+                (edge + pad) as i16,
+                edge as i16,
+                width - 2 * (edge + pad),
+                head,
+            ),
+        );
         ui::set_font(name, Font::Bold);
         ui::set_text(name, title);
         let area = Rect::new(edge as i16, (edge + head) as i16, width - 2 * edge, body);
         match dialog {
             Dialog::Time => {
                 let hint_h = m.line_height;
-                let time = ui::create(WidgetKind::Text, group, Rect::new(area.x, area.y, area.width, body - hint_h - pad));
+                let time = ui::create(
+                    WidgetKind::Text,
+                    group,
+                    Rect::new(area.x, area.y, area.width, body - hint_h - pad),
+                );
                 ui::set_font(time, Font::Large);
                 ui::set_align(time, Align::Center);
                 let hint = ui::create(
                     WidgetKind::Text,
                     group,
-                    Rect::new(area.x, area.y + (body - hint_h - pad) as i16, area.width, hint_h),
+                    Rect::new(
+                        area.x,
+                        area.y + (body - hint_h - pad) as i16,
+                        area.width,
+                        hint_h,
+                    ),
                 );
                 ui::set_font(hint, Font::Small);
                 ui::set_align(hint, Align::Center);
@@ -421,12 +463,18 @@ impl Alarms {
                 .collect(),
             Some(Dialog::Tones) => {
                 let tone = self.draft.as_ref().map(|d| d.tone.as_str());
-                alarms::tones().into_iter().map(|t| marked(t.clone(), tone == Some(t.as_str()))).collect()
+                alarms::tones()
+                    .into_iter()
+                    .map(|t| marked(t.clone(), tone == Some(t.as_str())))
+                    .collect()
             }
             _ => return,
         };
         ui::set_items(self.field, &items);
-        ui::set_selected(self.field, self.dialog_row.min(items.len().saturating_sub(1) as u32));
+        ui::set_selected(
+            self.field,
+            self.dialog_row.min(items.len().saturating_sub(1) as u32),
+        );
     }
 
     /// Select in a dialog: a day is switched; a time or a tone is
@@ -446,7 +494,9 @@ impl Alarms {
     /// Takes the dialog's value into the alarm and closes the dialog.  A
     /// time that is not one keeps the dialog open.
     fn dialog_done(&mut self) {
-        let (Some(dialog), Some(d)) = (self.dialog, &mut self.draft) else { return };
+        let (Some(dialog), Some(d)) = (self.dialog, &mut self.draft) else {
+            return;
+        };
         match dialog {
             Dialog::Time => match self.typed.time(self.meridiem) {
                 Some((hour, minute)) => (d.hour, d.minute) = (hour, minute),
@@ -535,7 +585,11 @@ impl Alarms {
                 self.typed.erase();
                 self.draw_time();
             }
-            SK_PLAY => alarms::preview(alarms::tones().get(self.dialog_row as usize).map(String::as_str)),
+            SK_PLAY => alarms::preview(
+                alarms::tones()
+                    .get(self.dialog_row as usize)
+                    .map(String::as_str),
+            ),
             _ => {}
         }
     }
@@ -583,14 +637,16 @@ impl App for Alarms {
                     self.dialog_select();
                 }
             }
-            Event::Widget((w, WidgetEvent::Highlighted(row))) if w == self.widget => match self.screen {
-                Screen::List => {
-                    self.row = row;
-                    self.list_softkeys();
+            Event::Widget((w, WidgetEvent::Highlighted(row))) if w == self.widget => {
+                match self.screen {
+                    Screen::List => {
+                        self.row = row;
+                        self.list_softkeys();
+                    }
+                    Screen::Edit => self.edit_row = row,
+                    Screen::Error => {}
                 }
-                Screen::Edit => self.edit_row = row,
-                Screen::Error => {}
-            },
+            }
             Event::Widget((w, WidgetEvent::Activated(row))) if w == self.widget => {
                 match self.screen {
                     Screen::List => self.row = row,

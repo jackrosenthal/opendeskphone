@@ -143,7 +143,11 @@ const fn text_len(text: &str) -> usize {
 }
 
 const fn mask_len(m: &GlyphMask) -> usize {
-    let alpha = if m.alpha.is_empty() { 0 } else { delimited_len(m.alpha.len()) };
+    let alpha = if m.alpha.is_empty() {
+        0
+    } else {
+        delimited_len(m.alpha.len())
+    };
     number_len(m.width as u64) + number_len(m.height as u64) + alpha
 }
 
@@ -379,7 +383,10 @@ impl Manifest {
         let mut i = 0;
         while i < self.icon_for.len() {
             let m = &self.icon_for[i];
-            out = out.open(12, model_icon_len(m)).bytes(2, m.1).number(3, model_number(m.0));
+            out = out
+                .open(12, model_icon_len(m))
+                .bytes(2, m.1)
+                .number(3, model_number(m.0));
             i += 1;
         }
         if !self.glyph.masks.is_empty() {

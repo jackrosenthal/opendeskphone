@@ -48,7 +48,10 @@ impl Remoteproc {
         }
         match all.len() {
             1 => Ok(Self { dir: all.remove(0) }),
-            _ => Err(io::Error::new(io::ErrorKind::NotFound, "no DSP remoteproc instance")),
+            _ => Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "no DSP remoteproc instance",
+            )),
         }
     }
 
@@ -75,7 +78,9 @@ impl Remoteproc {
     }
 
     pub fn firmware(&self) -> io::Result<String> {
-        Ok(fs::read_to_string(self.dir.join("firmware"))?.trim().to_string())
+        Ok(fs::read_to_string(self.dir.join("firmware"))?
+            .trim()
+            .to_string())
     }
 
     /// Loads and starts the DSP; a no-op when it already runs.
@@ -108,7 +113,10 @@ impl Remoteproc {
                 return Ok(());
             }
             if Instant::now() >= end {
-                return Err(io::Error::new(io::ErrorKind::TimedOut, "remoteproc state did not change"));
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "remoteproc state did not change",
+                ));
             }
             std::thread::sleep(Duration::from_millis(20));
         }
@@ -126,7 +134,8 @@ mod tests {
 
     #[test]
     fn finds_and_reads() {
-        let root = std::env::temp_dir().join(format!("opendeskphone-vpm-rproc-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("opendeskphone-vpm-rproc-{}", std::process::id()));
         let rp = root.join("remoteproc0");
         fs::create_dir_all(&rp).unwrap();
         fs::write(rp.join("name"), "30800000.dsp\n").unwrap();

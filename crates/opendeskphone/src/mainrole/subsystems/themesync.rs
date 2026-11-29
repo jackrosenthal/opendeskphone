@@ -41,11 +41,13 @@
 
 use std::sync::Arc;
 
+use log::{debug, info, warn};
 use opendeskphone_apps::manifest::PHONE_DATA_NAME;
-use opendeskphone_apps::services::{Completion, PbxStore, StoreEntry, StoreOp, StoreReply, StoreScope};
+use opendeskphone_apps::services::{
+    Completion, PbxStore, StoreEntry, StoreOp, StoreReply, StoreScope,
+};
 use opendeskphone_config::{Config, ThemeSync};
 use opendeskphone_state::System;
-use log::{debug, info, warn};
 
 use super::SharedConfig;
 use super::system::{ConfigHub, write_config};
@@ -74,7 +76,10 @@ pub enum Outcome {
 /// name (letters, digits, and hyphens; the phone shows the default theme
 /// for a name it does not have).
 fn valid(name: &str) -> bool {
-    (1..=32).contains(&name.len()) && name.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+    (1..=32).contains(&name.len())
+        && name
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
 }
 
 async fn ask(store: &dyn PbxStore, op: StoreOp) -> StoreReply {
@@ -85,14 +90,19 @@ async fn ask(store: &dyn PbxStore, op: StoreOp) -> StoreReply {
             let _ = tx.send(reply);
         }),
     );
-    rx.await.unwrap_or_else(|_| StoreReply::Unreachable("the request was dropped".into()))
+    rx.await
+        .unwrap_or_else(|_| StoreReply::Unreachable("the request was dropped".into()))
 }
 
 /// The phone's side: the theme chosen here, and the record.
 fn local(config: &SharedConfig) -> (bool, Option<String>, ThemeSync) {
     let cfg = config.lock().unwrap().config();
     let settings = cfg.opendeskphone_settings();
-    (cfg.model().has_themes(), settings.local_theme(), settings.theme_sync.as_option().cloned().unwrap_or_default())
+    (
+        cfg.model().has_themes(),
+        settings.local_theme(),
+        settings.theme_sync.as_option().cloned().unwrap_or_default(),
+    )
 }
 
 /// Writes the record, and with `take` the theme too, unless the theme was
@@ -123,7 +133,11 @@ async fn save(
 /// One pass (see the module's description).  `now_unix` is the time, if
 /// the phone knows it.  Returns how it ended and, when the settings file
 /// was written, the configuration since.
-pub async fn sync(config: &SharedConfig, store: &dyn PbxStore, now_unix: Option<u64>) -> (Outcome, Option<Arc<Config>>) {
+pub async fn sync(
+    config: &SharedConfig,
+    store: &dyn PbxStore,
+    now_unix: Option<u64>,
+) -> (Outcome, Option<Arc<Config>>) {
     let (has_themes, mut theme, mut record) = local(config);
     if !has_themes {
         return (Outcome::NoThemes, None);
@@ -145,11 +159,22 @@ pub async fn sync(config: &SharedConfig, store: &dyn PbxStore, now_unix: Option<
         }
     }
 
-    let get = StoreOp::Get { app: PHONE_DATA_NAME.into(), scope: StoreScope::User, key: KEY.into() };
+    let get = StoreOp::Get {
+        app: PHONE_DATA_NAME.into(),
+        scope: StoreScope::User,
+        key: KEY.into(),
+    };
     let mut entry: Option<StoreEntry> = match ask(store, get).await {
         StoreReply::Entry(entry) => entry,
-        StoreReply::Unreachable(why) | StoreReply::Refused(why) => return (Outcome::Unreachable(why), written),
-        other => return (Outcome::Unreachable(format!("the PBX answered {other:?}")), written),
+        StoreReply::Unreachable(why) | StoreReply::Refused(why) => {
+            return (Outcome::Unreachable(why), written);
+        }
+        other => {
+            return (
+                Outcome::Unreachable(format!("the PBX answered {other:?}")),
+                written,
+            );
+        }
     };
     let user = store.user().map(|u| u.id).unwrap_or_default();
     // A write that finds another entry than the one read is shown that
@@ -170,13 +195,22 @@ pub async fn sync(config: &SharedConfig, store: &dyn PbxStore, now_unix: Option<
             None => None,
         };
         let ours_changed = theme != record.theme;
-        let theirs_changed = if same_user { version != record.version } else { entry.is_some() };
+        let theirs_changed = if same_user {
+            version != record.version
+        } else {
+            entry.is_some()
+        };
         let send = match (ours_changed, theirs_changed) {
             (false, false) => {
                 if !same_user || record.changed_unix != 0 {
                     // The first pass for this user: from here on, a
                     // choice on either side is a change.
-                    let agreed = ThemeSync { user, theme: theme.clone(), version, changed_unix: 0 };
+                    let agreed = ThemeSync {
+                        user,
+                        theme: theme.clone(),
+                        version,
+                        changed_unix: 0,
+                    };
                     if let Ok(Some(cfg)) = save(config, theme, None, agreed).await {
                         written = Some(cfg);
                     }
@@ -193,7 +227,12 @@ pub async fn sync(config: &SharedConfig, store: &dyn PbxStore, now_unix: Option<
             },
         };
         if !send {
-            let agreed = ThemeSync { user, theme: theirs.clone(), version, changed_unix: 0 };
+            let agreed = ThemeSync {
+                user,
+                theme: theirs.clone(),
+                version,
+                changed_unix: 0,
+            };
             if theirs == theme {
                 // The same on both sides already: only the record.
                 if let Ok(Some(cfg)) = save(config, theme, None, agreed).await {
@@ -205,7 +244,10 @@ pub async fn sync(config: &SharedConfig, store: &dyn PbxStore, now_unix: Option<
                 Ok(Some(cfg)) => (Outcome::Taken(theirs), Some(cfg)),
                 // Chosen anew on the phone meanwhile: the next pass.
                 Ok(None) => (Outcome::InSync, written),
-                Err(e) => (Outcome::Unreachable(format!("the settings were not written: {e}")), written),
+                Err(e) => (
+                    Outcome::Unreachable(format!("the settings were not written: {e}")),
+                    written,
+                ),
             };
         }
         let op = match &theme {
@@ -216,7 +258,12 @@ pub async fn sync(config: &SharedConfig, store: &dyn PbxStore, now_unix: Option<
                 value: name.clone().into_bytes(),
                 expect: Some(version),
             },
-            None => StoreOp::Remove { app: PHONE_DATA_NAME.into(), scope: StoreScope::User, key: KEY.into(), expect: Some(version) },
+            None => StoreOp::Remove {
+                app: PHONE_DATA_NAME.into(),
+                scope: StoreScope::User,
+                key: KEY.into(),
+                expect: Some(version),
+            },
         };
         let version = match ask(store, op).await {
             StoreReply::Stored(e) => e.version,
@@ -225,21 +272,42 @@ pub async fn sync(config: &SharedConfig, store: &dyn PbxStore, now_unix: Option<
                 entry = current;
                 continue;
             }
-            StoreReply::Unreachable(why) | StoreReply::Refused(why) => return (Outcome::Unreachable(why), written),
-            other => return (Outcome::Unreachable(format!("the PBX answered {other:?}")), written),
+            StoreReply::Unreachable(why) | StoreReply::Refused(why) => {
+                return (Outcome::Unreachable(why), written);
+            }
+            other => {
+                return (
+                    Outcome::Unreachable(format!("the PBX answered {other:?}")),
+                    written,
+                );
+            }
         };
-        let agreed = ThemeSync { user, theme: theme.clone(), version, changed_unix: 0 };
+        let agreed = ThemeSync {
+            user,
+            theme: theme.clone(),
+            version,
+            changed_unix: 0,
+        };
         if let Ok(Some(cfg)) = save(config, theme.clone(), None, agreed).await {
             written = Some(cfg);
         }
         return (Outcome::Sent(theme), written);
     }
-    (Outcome::Unreachable("the PBX's entry kept changing".into()), written)
+    (
+        Outcome::Unreachable("the PBX's entry kept changing".into()),
+        written,
+    )
 }
 
 /// Runs a pass whenever the store comes into reach or the configuration
 /// changes, for as long as the phone runs.
-pub fn start(ctx: &Context, config: Option<SharedConfig>, hub: &ConfigHub, store: Arc<dyn PbxStore>, online: Arc<tokio::sync::Notify>) {
+pub fn start(
+    ctx: &Context,
+    config: Option<SharedConfig>,
+    hub: &ConfigHub,
+    store: Arc<dyn PbxStore>,
+    online: Arc<tokio::sync::Notify>,
+) {
     let Some(config) = config else { return };
     if !config.lock().unwrap().config().model().has_themes() {
         return;
@@ -254,11 +322,19 @@ pub fn start(ctx: &Context, config: Option<SharedConfig>, hub: &ConfigHub, store
     tokio::spawn(async move {
         loop {
             kick.notified().await;
-            let now = state.read::<System, _>(|s| s.time_synced).then(opendeskphone_state::clock::unix_secs);
+            let now = state
+                .read::<System, _>(|s| s.time_synced)
+                .then(opendeskphone_state::clock::unix_secs);
             let (outcome, written) = sync(&config, &*store, now).await;
             match &outcome {
-                Outcome::Sent(theme) => info!("theme: {} is on the PBX for this user", theme.as_deref().unwrap_or("no choice")),
-                Outcome::Taken(theme) => info!("theme: {} from the PBX", theme.as_deref().unwrap_or("no choice")),
+                Outcome::Sent(theme) => info!(
+                    "theme: {} is on the PBX for this user",
+                    theme.as_deref().unwrap_or("no choice")
+                ),
+                Outcome::Taken(theme) => info!(
+                    "theme: {} from the PBX",
+                    theme.as_deref().unwrap_or("no choice")
+                ),
                 Outcome::Unreachable(why) => debug!("theme: not kept on the PBX now: {why}"),
                 Outcome::InSync | Outcome::NoThemes => {}
             }
@@ -291,7 +367,10 @@ mod tests {
         let nv = Nvdata::new(dir.path().join("nvdata"));
         nv.ensure_layout().unwrap();
         let store = ConfigStore::open(nv, model, dir.path().join("tmp")).unwrap();
-        Phone { _dir: dir, config: Arc::new(Mutex::new(store)) }
+        Phone {
+            _dir: dir,
+            config: Arc::new(Mutex::new(store)),
+        }
     }
 
     fn phone() -> Phone {
@@ -302,10 +381,19 @@ mod tests {
         /// The user chooses a theme (the menu and the web UI do this).
         fn choose(&self, theme: Option<&str>) {
             let theme = theme.map(str::to_string);
-            self.config.lock().unwrap().update_opendeskphone_settings(|s| s.theme = theme).unwrap();
+            self.config
+                .lock()
+                .unwrap()
+                .update_opendeskphone_settings(|s| s.theme = theme)
+                .unwrap();
         }
         fn theme(&self) -> Option<String> {
-            self.config.lock().unwrap().config().opendeskphone_settings().local_theme()
+            self.config
+                .lock()
+                .unwrap()
+                .config()
+                .opendeskphone_settings()
+                .local_theme()
         }
         /// The theme in effect ("" is the default one).
         fn shown(&self) -> String {
@@ -324,7 +412,11 @@ mod tests {
 
     /// What the PBX has for the user of `store`.
     fn on_pbx(store: &FakeStore) -> Option<String> {
-        match store.run(StoreOp::Get { app: PHONE_DATA_NAME.into(), scope: StoreScope::User, key: KEY.into() }) {
+        match store.run(StoreOp::Get {
+            app: PHONE_DATA_NAME.into(),
+            scope: StoreScope::User,
+            key: KEY.into(),
+        }) {
             StoreReply::Entry(e) => e.map(|e| String::from_utf8(e.value).unwrap()),
             other => panic!("{other:?}"),
         }
@@ -340,7 +432,11 @@ mod tests {
 
     /// The writes a phone made, without its reads.
     fn writes(store: &FakeStore) -> usize {
-        store.ops().iter().filter(|op| matches!(op, StoreOp::Set { .. } | StoreOp::Remove { .. })).count()
+        store
+            .ops()
+            .iter()
+            .filter(|op| matches!(op, StoreOp::Set { .. } | StoreOp::Remove { .. }))
+            .count()
     }
 
     #[tokio::test]
@@ -350,7 +446,13 @@ mod tests {
         // Nothing chosen and nothing on the PBX: nothing is written there.
         assert_eq!(p.sync(&pbx, Some(1000)).await, Outcome::InSync);
         assert_eq!((on_pbx(&pbx), writes(&pbx)), (None, 0));
-        assert_eq!(p.record(), ThemeSync { user: "100".into(), ..Default::default() });
+        assert_eq!(
+            p.record(),
+            ThemeSync {
+                user: "100".into(),
+                ..Default::default()
+            }
+        );
         // A theme is chosen: it is in effect at once, and the next pass
         // sends it, in the user's keys of the phone's name.
         p.choose(Some("Dusk"));
@@ -362,7 +464,14 @@ mod tests {
             StoreOp::Set { app, scope: StoreScope::User, key, expect: Some(0), .. } if app == "opendeskphone" && key == "theme"
         )));
         let record = p.record();
-        assert_eq!((record.user.as_str(), record.theme.as_deref(), record.changed_unix), ("100", Some("dusk"), 0));
+        assert_eq!(
+            (
+                record.user.as_str(),
+                record.theme.as_deref(),
+                record.changed_unix
+            ),
+            ("100", Some("dusk"), 0)
+        );
         assert!(record.version > 0);
         // Passes after that have nothing to do.
         assert_eq!(p.sync(&pbx, Some(1020)).await, Outcome::InSync);
@@ -388,7 +497,10 @@ mod tests {
         let reset = phone();
         assert_eq!((reset.theme(), reset.shown().as_str()), (None, ""));
         assert_eq!(reset.sync(&pbx, Some(2000)).await, taken("regatta"));
-        assert_eq!((reset.theme().as_deref(), reset.shown().as_str()), (Some("regatta"), "regatta"));
+        assert_eq!(
+            (reset.theme().as_deref(), reset.shown().as_str()),
+            (Some("regatta"), "regatta")
+        );
         assert_eq!(writes(&pbx), 1, "taking writes nothing to the PBX");
         assert_eq!(reset.sync(&pbx, Some(2010)).await, Outcome::InSync);
 
@@ -425,15 +537,24 @@ mod tests {
         // Out of reach: a choice is the phone's setting all the same.
         pbx.set_online(false);
         p.choose(Some("tides"));
-        assert!(matches!(p.sync(&pbx, Some(2000)).await, Outcome::Unreachable(_)));
+        assert!(matches!(
+            p.sync(&pbx, Some(2000)).await,
+            Outcome::Unreachable(_)
+        ));
         assert_eq!(p.shown(), "tides");
         // The record says when the choice was first seen, and is still
         // about the theme the PBX has.
         let record = p.record();
-        assert_eq!((record.theme.as_deref(), record.changed_unix), (Some("dusk"), 2000));
+        assert_eq!(
+            (record.theme.as_deref(), record.changed_unix),
+            (Some("dusk"), 2000)
+        );
         // Chosen again, still out of reach: the time stays the first.
         p.choose(Some("bokeh"));
-        assert!(matches!(p.sync(&pbx, Some(2500)).await, Outcome::Unreachable(_)));
+        assert!(matches!(
+            p.sync(&pbx, Some(2500)).await,
+            Outcome::Unreachable(_)
+        ));
         assert_eq!(p.record().changed_unix, 2000);
         assert_eq!(writes(&pbx), 1);
         // In reach again: the last choice is sent.
@@ -445,7 +566,10 @@ mod tests {
         // Chosen and then put back while out of reach: nothing to send.
         pbx.set_online(false);
         p.choose(Some("orbit"));
-        assert!(matches!(p.sync(&pbx, Some(4000)).await, Outcome::Unreachable(_)));
+        assert!(matches!(
+            p.sync(&pbx, Some(4000)).await,
+            Outcome::Unreachable(_)
+        ));
         p.choose(Some("bokeh"));
         pbx.set_online(true);
         assert_eq!(p.sync(&pbx, Some(4100)).await, Outcome::InSync);
@@ -455,9 +579,18 @@ mod tests {
         // is chosen and kept on the phone, as before.
         let alone = phone();
         alone.choose(Some("lanterns"));
-        assert!(matches!(alone.sync(&NoStore, Some(1000)).await, Outcome::Unreachable(_)));
-        assert!(matches!(alone.sync(&NoStore, Some(1100)).await, Outcome::Unreachable(_)));
-        assert_eq!((alone.shown().as_str(), alone.record().changed_unix), ("lanterns", 1000));
+        assert!(matches!(
+            alone.sync(&NoStore, Some(1000)).await,
+            Outcome::Unreachable(_)
+        ));
+        assert!(matches!(
+            alone.sync(&NoStore, Some(1100)).await,
+            Outcome::Unreachable(_)
+        ));
+        assert_eq!(
+            (alone.shown().as_str(), alone.record().changed_unix),
+            ("lanterns", 1000)
+        );
     }
 
     #[tokio::test]
@@ -479,13 +612,19 @@ mod tests {
         let (pbx, a, b, b_pbx) = setup().await;
         pbx.set_online(false);
         a.choose(Some("tides"));
-        assert!(matches!(a.sync(&pbx, Some(2000)).await, Outcome::Unreachable(_)));
+        assert!(matches!(
+            a.sync(&pbx, Some(2000)).await,
+            Outcome::Unreachable(_)
+        ));
         pbx.set_time(3000);
         b.choose(Some("orbit"));
         assert_eq!(b.sync(&b_pbx, Some(3000)).await, sent("orbit"));
         pbx.set_online(true);
         assert_eq!(a.sync(&pbx, Some(4000)).await, taken("orbit"));
-        assert_eq!((a.shown().as_str(), on_pbx(&pbx).as_deref()), ("orbit", Some("orbit")));
+        assert_eq!(
+            (a.shown().as_str(), on_pbx(&pbx).as_deref()),
+            ("orbit", Some("orbit"))
+        );
         assert_eq!(b.sync(&b_pbx, Some(4100)).await, Outcome::InSync);
 
         // The other way around: B's choice (at 1500) is the earlier one,
@@ -496,7 +635,10 @@ mod tests {
         assert_eq!(b.sync(&b_pbx, Some(1500)).await, sent("orbit"));
         pbx.set_online(false);
         a.choose(Some("tides"));
-        assert!(matches!(a.sync(&pbx, Some(2000)).await, Outcome::Unreachable(_)));
+        assert!(matches!(
+            a.sync(&pbx, Some(2000)).await,
+            Outcome::Unreachable(_)
+        ));
         pbx.set_online(true);
         pbx.set_time(4000);
         assert_eq!(a.sync(&pbx, Some(4000)).await, sent("tides"));
@@ -543,12 +685,18 @@ mod tests {
         // the PBX: the phone's theme stays, and is not sent as theirs.
         let lobby = pbx.phone("200", "Lobby");
         assert_eq!(p.sync(&lobby, Some(2000)).await, Outcome::InSync);
-        assert_eq!((p.shown().as_str(), on_pbx(&lobby), writes(&lobby)), ("dusk", None, 0));
+        assert_eq!(
+            (p.shown().as_str(), on_pbx(&lobby), writes(&lobby)),
+            ("dusk", None, 0)
+        );
         assert_eq!(p.record().user, "200");
         // What they choose here is theirs.
         p.choose(Some("mist"));
         assert_eq!(p.sync(&lobby, Some(2100)).await, sent("mist"));
-        assert_eq!((on_pbx(&lobby).as_deref(), on_pbx(&pbx).as_deref()), (Some("mist"), Some("dusk")));
+        assert_eq!(
+            (on_pbx(&lobby).as_deref(), on_pbx(&pbx).as_deref()),
+            (Some("mist"), Some("dusk"))
+        );
         // The first user is back: their theme is taken from the PBX.
         assert_eq!(p.sync(&pbx, Some(3000)).await, taken("dusk"));
         assert_eq!(p.shown(), "dusk");
@@ -560,7 +708,13 @@ mod tests {
         // the phone replaces it.
         let pbx = FakeStore::default();
         let junk = |value: &[u8]| {
-            pbx.run(StoreOp::Set { app: PHONE_DATA_NAME.into(), scope: StoreScope::User, key: KEY.into(), value: value.to_vec(), expect: None })
+            pbx.run(StoreOp::Set {
+                app: PHONE_DATA_NAME.into(),
+                scope: StoreScope::User,
+                key: KEY.into(),
+                value: value.to_vec(),
+                expect: None,
+            })
         };
         junk(b"Not A Theme!");
         let p = phone();

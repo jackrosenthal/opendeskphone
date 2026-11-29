@@ -182,13 +182,55 @@ const fn ch(c: char) -> (Cap, i32) {
 
 const SPACE: (Cap, i32) = (Cap::Char(' '), 24);
 
-const DIGITS: Row = &[ch('1'), ch('2'), ch('3'), ch('4'), ch('5'), ch('6'), ch('7'), ch('8'), ch('9'), ch('0')];
+const DIGITS: Row = &[
+    ch('1'),
+    ch('2'),
+    ch('3'),
+    ch('4'),
+    ch('5'),
+    ch('6'),
+    ch('7'),
+    ch('8'),
+    ch('9'),
+    ch('0'),
+];
 
 const LETTERS: [Row; 5] = [
     DIGITS,
-    &[ch('q'), ch('w'), ch('e'), ch('r'), ch('t'), ch('y'), ch('u'), ch('i'), ch('o'), ch('p')],
-    &[ch('a'), ch('s'), ch('d'), ch('f'), ch('g'), ch('h'), ch('j'), ch('k'), ch('l')],
-    &[(Cap::Shift, 9), ch('z'), ch('x'), ch('c'), ch('v'), ch('b'), ch('n'), ch('m'), (Cap::Backspace, 9)],
+    &[
+        ch('q'),
+        ch('w'),
+        ch('e'),
+        ch('r'),
+        ch('t'),
+        ch('y'),
+        ch('u'),
+        ch('i'),
+        ch('o'),
+        ch('p'),
+    ],
+    &[
+        ch('a'),
+        ch('s'),
+        ch('d'),
+        ch('f'),
+        ch('g'),
+        ch('h'),
+        ch('j'),
+        ch('k'),
+        ch('l'),
+    ],
+    &[
+        (Cap::Shift, 9),
+        ch('z'),
+        ch('x'),
+        ch('c'),
+        ch('v'),
+        ch('b'),
+        ch('n'),
+        ch('m'),
+        (Cap::Backspace, 9),
+    ],
     &[(Cap::Symbols, 12), ch(','), SPACE, ch('.'), (Cap::Done, 12)],
 ];
 
@@ -196,10 +238,50 @@ const LETTERS: [Row; 5] = [
 /// the letters have too.
 const SYMBOLS: [Row; 5] = [
     DIGITS,
-    &[ch('@'), ch('#'), ch('$'), ch('%'), ch('&'), ch('*'), ch('-'), ch('+'), ch('('), ch(')')],
-    &[ch('!'), ch('"'), ch('\''), ch(':'), ch(';'), ch('/'), ch('?'), ch('='), ch('_'), ch('~')],
-    &[ch('['), ch(']'), ch('{'), ch('}'), ch('<'), ch('>'), ch('^'), ch('|'), (Cap::Backspace, 12)],
-    &[(Cap::Letters, 12), ch(','), ch('\\'), (Cap::Char(' '), 12), ch('`'), ch('.'), (Cap::Done, 12)],
+    &[
+        ch('@'),
+        ch('#'),
+        ch('$'),
+        ch('%'),
+        ch('&'),
+        ch('*'),
+        ch('-'),
+        ch('+'),
+        ch('('),
+        ch(')'),
+    ],
+    &[
+        ch('!'),
+        ch('"'),
+        ch('\''),
+        ch(':'),
+        ch(';'),
+        ch('/'),
+        ch('?'),
+        ch('='),
+        ch('_'),
+        ch('~'),
+    ],
+    &[
+        ch('['),
+        ch(']'),
+        ch('{'),
+        ch('}'),
+        ch('<'),
+        ch('>'),
+        ch('^'),
+        ch('|'),
+        (Cap::Backspace, 12),
+    ],
+    &[
+        (Cap::Letters, 12),
+        ch(','),
+        ch('\\'),
+        (Cap::Char(' '), 12),
+        ch('`'),
+        ch('.'),
+        (Cap::Done, 12),
+    ],
 ];
 
 /// The rows of the QWERTY layout, whose height every layout has.
@@ -220,7 +302,12 @@ pub struct Keyboard {
 impl Keyboard {
     /// A keyboard for text of `mode`, on its first page, lower case.
     pub fn new(mode: InputMode) -> Keyboard {
-        Keyboard { mode, page: Page::Letters, shift: Shift::Off, action: crate::strings::DONE }
+        Keyboard {
+            mode,
+            page: Page::Letters,
+            shift: Shift::Off,
+            action: crate::strings::DONE,
+        }
     }
 
     /// Labels the action key with what it does on this screen, in a word:
@@ -312,7 +399,13 @@ impl Keyboard {
     /// ([`widgets::edit_insert`]), backspace takes out the one before it
     /// ([`widgets::edit_backspace`]).  What the key was is returned as
     /// `tap` returns it, whether or not the text had room.
-    pub fn edit(&mut self, hit: Hit, text: &mut String, cursor: &mut u16, max_len: usize) -> Option<Press> {
+    pub fn edit(
+        &mut self,
+        hit: Hit,
+        text: &mut String,
+        cursor: &mut u16,
+        max_len: usize,
+    ) -> Option<Press> {
         let press = self.tap(hit)?;
         match press {
             Press::Char(c) => {
@@ -351,7 +444,9 @@ impl Keyboard {
         c.fill(r, th.input_bg());
         match self.mode {
             InputMode::Text | InputMode::Password => self.draw_qwerty(c, th, r),
-            InputMode::Numeric | InputMode::Digits | InputMode::Pin | InputMode::Dial => self.draw_pad(c, th, r),
+            InputMode::Numeric | InputMode::Digits | InputMode::Pin | InputMode::Dial => {
+                self.draw_pad(c, th, r)
+            }
         }
     }
 
@@ -397,7 +492,13 @@ impl Keyboard {
             let x = (key.x + (key.w - w) / 2).clamp(r.x, (r.right() - w).max(r.x));
             let shown = IRect::new(x, key.y - gap - pitch, w, pitch);
             c.fill_round_aa(shown, th.px(5), th.fg);
-            c.text_in(th.font(Font::Large), shown, l.encode_utf8(&mut [0; 4]), th.bg, HAlign::Center);
+            c.text_in(
+                th.font(Font::Large),
+                shown,
+                l.encode_utf8(&mut [0; 4]),
+                th.bg,
+                HAlign::Center,
+            );
         }
     }
 
@@ -408,7 +509,12 @@ impl Keyboard {
         let pitch = (r.h - gap) / PAD_ROWS;
         let x = |col: i32| r.x + gap / 2 + col * (r.w - gap) / 4;
         let cell = |col: i32, row: i32, rows: i32| {
-            IRect::new(x(col) + gap / 2, r.y + gap + row * pitch, x(col + 1) - x(col) - gap, rows * pitch - gap)
+            IRect::new(
+                x(col) + gap / 2,
+                r.y + gap + row * pitch,
+                x(col + 1) - x(col) - gap,
+                rows * pitch - gap,
+            )
         };
         let (left, right) = match self.mode {
             InputMode::Numeric => (Some('.'), None),
@@ -424,7 +530,13 @@ impl Keyboard {
         for (row, chars) in digits.iter().enumerate() {
             for (col, ch) in chars.iter().enumerate() {
                 if let Some(ch) = ch {
-                    self.key(c, th, cell(col as i32, row as i32, 1), Cap::Char(*ch), Font::Large);
+                    self.key(
+                        c,
+                        th,
+                        cell(col as i32, row as i32, 1),
+                        Cap::Char(*ch),
+                        Font::Large,
+                    );
                 }
             }
         }
@@ -479,7 +591,9 @@ impl Keyboard {
             let f = match cap {
                 Cap::Letters | Cap::Symbols => th.font(Font::Bold),
                 // (The smaller font for a word the key has no room for.)
-                Cap::Done if th.font(Font::Bold).width(&label) > r.w - 2 * th.scale => th.font(Font::Small),
+                Cap::Done if th.font(Font::Bold).width(&label) > r.w - 2 * th.scale => {
+                    th.font(Font::Small)
+                }
                 Cap::Done => th.font(Font::Bold),
                 _ => th.font(font),
             };
@@ -503,7 +617,12 @@ mod tests {
     fn drawn(kb: &Keyboard) -> Canvas {
         let th = th();
         let mut c = Canvas::new(th.width as u16, th.height as u16, false);
-        let r = IRect::new(0, th.height - Keyboard::height(th), th.width, Keyboard::height(th));
+        let r = IRect::new(
+            0,
+            th.height - Keyboard::height(th),
+            th.width,
+            Keyboard::height(th),
+        );
         kb.draw(&mut c, th, r);
         c
     }
@@ -511,7 +630,10 @@ mod tests {
     /// The region of the key that types `ch`, as drawn.
     fn key_of(c: &Canvas, ch: char) -> Option<Hit> {
         let id = Cap::Char(ch).id();
-        c.hits().iter().map(|(_, h)| *h).find(|h| *h == Hit::Custom(id))
+        c.hits()
+            .iter()
+            .map(|(_, h)| *h)
+            .find(|h| *h == Hit::Custom(id))
     }
 
     fn special(c: &Canvas, cap: Cap) -> Hit {
@@ -585,15 +707,30 @@ mod tests {
         let mut kb = Keyboard::new(InputMode::Text);
         let (mut text, mut cursor) = ("held".to_string(), 2u16);
         let c = drawn(&kb);
-        assert_eq!(kb.edit(key_of(&c, 'x').unwrap(), &mut text, &mut cursor, 127), Some(Press::Char('x')));
+        assert_eq!(
+            kb.edit(key_of(&c, 'x').unwrap(), &mut text, &mut cursor, 127),
+            Some(Press::Char('x'))
+        );
         assert_eq!((text.as_str(), cursor), ("hexld", 3));
-        assert_eq!(kb.edit(special(&c, Cap::Backspace), &mut text, &mut cursor, 127), Some(Press::Backspace));
-        assert_eq!(kb.edit(special(&c, Cap::Backspace), &mut text, &mut cursor, 127), Some(Press::Backspace));
+        assert_eq!(
+            kb.edit(special(&c, Cap::Backspace), &mut text, &mut cursor, 127),
+            Some(Press::Backspace)
+        );
+        assert_eq!(
+            kb.edit(special(&c, Cap::Backspace), &mut text, &mut cursor, 127),
+            Some(Press::Backspace)
+        );
         assert_eq!((text.as_str(), cursor), ("hld", 1));
         // Full: the key is a key still, and the text stays.
-        assert_eq!(kb.edit(key_of(&c, 'y').unwrap(), &mut text, &mut cursor, 3), Some(Press::Char('y')));
+        assert_eq!(
+            kb.edit(key_of(&c, 'y').unwrap(), &mut text, &mut cursor, 3),
+            Some(Press::Char('y'))
+        );
         assert_eq!(text, "hld");
-        assert_eq!(kb.edit(special(&c, Cap::Done), &mut text, &mut cursor, 127), Some(Press::Done));
+        assert_eq!(
+            kb.edit(special(&c, Cap::Done), &mut text, &mut cursor, 127),
+            Some(Press::Done)
+        );
         // Not the keyboard's.
         assert_eq!(kb.tap(Hit::Custom(7)), None);
         assert_eq!(kb.tap(Hit::Row { list: 0, row: 1 }), None);
@@ -620,13 +757,24 @@ mod tests {
             special(&c, Cap::Done);
             // Large keys: the pad's are as wide as they are tall.
             for (r, _) in c.hits() {
-                assert!(r.w >= th().touch_min && r.h >= th().touch_min, "{mode:?}: {r:?}");
+                assert!(
+                    r.w >= th().touch_min && r.h >= th().touch_min,
+                    "{mode:?}: {r:?}"
+                );
             }
         }
         // A character of another layout types nothing into a pad.
         let mut kb = Keyboard::new(InputMode::Pin);
         let (mut text, mut cursor) = (String::new(), 0);
-        assert_eq!(kb.edit(Hit::Custom(Cap::Char('a').id()), &mut text, &mut cursor, 127), Some(Press::Layout));
+        assert_eq!(
+            kb.edit(
+                Hit::Custom(Cap::Char('a').id()),
+                &mut text,
+                &mut cursor,
+                127
+            ),
+            Some(Press::Layout)
+        );
         assert!(text.is_empty());
     }
 
@@ -635,9 +783,19 @@ mod tests {
         let th = th();
         for mode in [InputMode::Text, InputMode::Numeric] {
             for page in [Page::Letters, Page::Symbols] {
-                let kb = Keyboard { mode, page, shift: Shift::Off, action: crate::strings::DONE };
+                let kb = Keyboard {
+                    mode,
+                    page,
+                    shift: Shift::Off,
+                    action: crate::strings::DONE,
+                };
                 let c = drawn(&kb);
-                let area = IRect::new(0, th.height - Keyboard::height(th), th.width, Keyboard::height(th));
+                let area = IRect::new(
+                    0,
+                    th.height - Keyboard::height(th),
+                    th.width,
+                    Keyboard::height(th),
+                );
                 let hits = c.hits();
                 assert!(hits.len() >= 13);
                 for (i, (r, _)) in hits.iter().enumerate() {
@@ -669,7 +827,9 @@ mod tests {
         let th = th();
         let top = th.height - Keyboard::height(th);
         for d in "1234567890".chars() {
-            let r = c.hit_rect(Hit::Custom(Cap::Char(d).id())).unwrap_or_else(|| panic!("no {d}"));
+            let r = c
+                .hit_rect(Hit::Custom(Cap::Char(d).id()))
+                .unwrap_or_else(|| panic!("no {d}"));
             // The first row.
             assert!(r.y < top + th.row_h, "{r:?}");
         }
@@ -690,11 +850,18 @@ mod tests {
         // Another mode's keyboard is for the same screen.
         kb.set_mode(InputMode::Pin);
         assert_eq!(kb.action(), "Connect");
-        assert_eq!(Keyboard::new(InputMode::Dial).with_action("Next").action(), "Next");
+        assert_eq!(
+            Keyboard::new(InputMode::Dial).with_action("Next").action(),
+            "Next"
+        );
         // The label is drawn: the key's picture changes with it.
-        let (a, b) = (drawn(&Keyboard::new(InputMode::Text)), drawn(&Keyboard::new(InputMode::Text).with_action("Next")));
+        let (a, b) = (
+            drawn(&Keyboard::new(InputMode::Text)),
+            drawn(&Keyboard::new(InputMode::Text).with_action("Next")),
+        );
         let r = a.hit_rect(Hit::Custom(Cap::Done.id())).unwrap();
-        let differ = (r.y..r.bottom()).any(|y| (r.x..r.right()).any(|x| a.pixel(x, y) != b.pixel(x, y)));
+        let differ =
+            (r.y..r.bottom()).any(|y| (r.x..r.right()).any(|x| a.pixel(x, y) != b.pixel(x, y)));
         assert!(differ);
     }
 
@@ -706,7 +873,12 @@ mod tests {
         let g = plain.hit_rect(Hit::Custom(Cap::Char('g').id())).unwrap();
         let mut c = Canvas::new(th.width as u16, th.height as u16, false);
         c.set_press(Some((g.x + g.w / 2, g.y + g.h / 2)));
-        let r = IRect::new(0, th.height - Keyboard::height(th), th.width, Keyboard::height(th));
+        let r = IRect::new(
+            0,
+            th.height - Keyboard::height(th),
+            th.width,
+            Keyboard::height(th),
+        );
         kb.draw(&mut c, th, r);
         // Over the key above it, in the text's color.
         assert_eq!(c.pixel(g.x + 4, g.y - g.h / 2), th.fg);

@@ -57,19 +57,33 @@ fn theme_colors_are_the_active_themes() {
         let window = shell.open("probe", kind, Arc::new(|| ()));
         // Before the window is shown.
         for (role, color) in roles(tides) {
-            assert_eq!(parts(window.theme_color(role)), rgb(color), "{role:?} of a new window");
+            assert_eq!(
+                parts(window.theme_color(role)),
+                rgb(color),
+                "{role:?} of a new window"
+            );
         }
         // The user chooses another theme while the app is open: on
         // screen or not, the window answers in the new palette.
-        ui.handle().set_config(UiConfig { theme: "regatta".into(), ..UiConfig::default() });
+        ui.handle().set_config(UiConfig {
+            theme: "regatta".into(),
+            ..UiConfig::default()
+        });
         ui.pump();
         let regatta = Theme::for_wallpaper(wallpaper::find("regatta").unwrap());
         for (role, color) in roles(regatta) {
-            assert_eq!(parts(window.theme_color(role)), rgb(color), "{role:?} after the theme changed");
+            assert_eq!(
+                parts(window.theme_color(role)),
+                rgb(color),
+                "{role:?} after the theme changed"
+            );
         }
         ui.handle().set_config(UiConfig::default());
         ui.pump();
-        assert_eq!(parts(window.theme_color(ColorRole::Background)), rgb(tides.bg));
+        assert_eq!(
+            parts(window.theme_color(ColorRole::Background)),
+            rgb(tides.bg)
+        );
     }
 
     // A gray model has no themes: its skin's colors.
@@ -77,10 +91,20 @@ fn theme_colors_are_the_active_themes() {
     let mut shell = UiShell::new(gray.handle(), Model::D50);
     let window = shell.open("probe", WindowKind::App, Arc::new(|| ()));
     for (role, color) in roles(Theme::for_model(Model::D50)) {
-        assert_eq!(parts(window.theme_color(role)), rgb(color), "{role:?} on a gray model");
+        assert_eq!(
+            parts(window.theme_color(role)),
+            rgb(color),
+            "{role:?} on a gray model"
+        );
     }
 }
 
 fn ui_of_gray() -> Ui {
-    ui(Model::D50, UiConfig { theme: "regatta".into(), ..UiConfig::default() })
+    ui(
+        Model::D50,
+        UiConfig {
+            theme: "regatta".into(),
+            ..UiConfig::default()
+        },
+    )
 }

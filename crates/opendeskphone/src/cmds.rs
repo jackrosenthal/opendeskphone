@@ -135,7 +135,10 @@ fn ps_letters(word: &str) -> Result<String, String> {
     if word.chars().all(|c| "aAefluwx".contains(c)) {
         Ok(word.to_string())
     } else {
-        Err("only the letters a, A, e, f, l, u, w, and x are known, and all mean every process".into())
+        Err(
+            "only the letters a, A, e, f, l, u, w, and x are known, and all mean every process"
+                .into(),
+        )
     }
 }
 
@@ -169,7 +172,8 @@ fn print(text: &str) {
 
 fn mount(args: Mount) -> Result<(), String> {
     let (Some(first), second) = (args.source, args.target) else {
-        let mounts = std::fs::read_to_string("/proc/mounts").map_err(|e| format!("/proc/mounts: {e}"))?;
+        let mounts =
+            std::fs::read_to_string("/proc/mounts").map_err(|e| format!("/proc/mounts: {e}"))?;
         for line in mounts.lines() {
             let f: Vec<&str> = line.split_ascii_whitespace().collect();
             if f.len() >= 4 {
@@ -190,17 +194,24 @@ fn mount(args: Mount) -> Result<(), String> {
         Some(target) => (first, target),
         // `mount -o remount,rw /nvdata`
         None if flags & libc::MS_REMOUNT != 0 => ("none".to_string(), first),
-        None => return Err("where to mount it is needed (SOURCE TARGET), except with the option remount".into()),
+        None => {
+            return Err(
+                "where to mount it is needed (SOURCE TARGET), except with the option remount"
+                    .into(),
+            );
+        }
     };
     let fstype = args.fstype.unwrap_or_default();
     if fstype.is_empty() && flags & (libc::MS_REMOUNT | libc::MS_BIND) == 0 {
         return Err("a filesystem type is needed (-t TYPE)".into());
     }
-    sys::mount(&source, &target, &fstype, flags, &data).map_err(|e| format!("{source} on {target}: {e}"))
+    sys::mount(&source, &target, &fstype, flags, &data)
+        .map_err(|e| format!("{source} on {target}: {e}"))
 }
 
 fn umount(args: Umount) -> Result<(), String> {
-    let flags = if args.force { libc::MNT_FORCE } else { 0 } | if args.lazy { libc::MNT_DETACH } else { 0 };
+    let flags =
+        if args.force { libc::MNT_FORCE } else { 0 } | if args.lazy { libc::MNT_DETACH } else { 0 };
     for t in &args.targets {
         sys::umount(t, flags).map_err(|e| format!("{t}: {e}"))?;
     }
@@ -208,12 +219,15 @@ fn umount(args: Umount) -> Result<(), String> {
 }
 
 fn insmod(args: Insmod) -> Result<(), String> {
-    modules::insmod(&args.file, &args.parameters.join(" ")).map_err(|e| format!("{}: {e}", args.file.display()))
+    modules::insmod(&args.file, &args.parameters.join(" "))
+        .map_err(|e| format!("{}: {e}", args.file.display()))
 }
 
 fn modprobe(args: Modprobe) -> Result<(), String> {
     let index = modules::Index::scan(std::path::Path::new(modules::MODULES_ROOT));
-    modules::modprobe(&index, &args.name, &args.parameters.join(" ")).map(|_| ()).map_err(|e| format!("{}: {e}", args.name))
+    modules::modprobe(&index, &args.name, &args.parameters.join(" "))
+        .map(|_| ())
+        .map_err(|e| format!("{}: {e}", args.name))
 }
 
 fn rmmod(args: Rmmod) -> Result<(), String> {
@@ -226,7 +240,8 @@ fn rmmod(args: Rmmod) -> Result<(), String> {
 }
 
 fn lsmod() -> Result<(), String> {
-    let text = std::fs::read_to_string("/proc/modules").map_err(|e| format!("/proc/modules: {e}"))?;
+    let text =
+        std::fs::read_to_string("/proc/modules").map_err(|e| format!("/proc/modules: {e}"))?;
     print(&format!("{:<28} {:>8}  Used by\n", "Module", "Size"));
     for line in text.lines() {
         let f: Vec<&str> = line.split_ascii_whitespace().collect();
@@ -272,10 +287,17 @@ fn shutdown_with(
     may_write: bool,
     go: impl FnOnce(Shutdown, bool) -> Result<(), String>,
 ) -> Result<(), String> {
-    let reason =
-        if args.reason.is_empty() { "dphone: requested".to_string() } else { format!("dphone: {}", args.reason.join(" ")) };
+    let reason = if args.reason.is_empty() {
+        "dphone: requested".to_string()
+    } else {
+        format!("dphone: {}", args.reason.join(" "))
+    };
     if may_write
-        && let Err(e) = crate::paths::write_atomic(&paths.reboot_reason(), format!("{reason}\n").as_bytes(), 0o644)
+        && let Err(e) = crate::paths::write_atomic(
+            &paths.reboot_reason(),
+            format!("{reason}\n").as_bytes(),
+            0o644,
+        )
     {
         crate::errln!("warning: {}: {e}", paths.reboot_reason().display());
     }
@@ -330,25 +352,50 @@ fn parse_stat(stat: &str) -> Option<Process> {
 /// line.
 fn ps() -> Result<(), String> {
     // SAFETY: sysconf with valid names has no preconditions.
-    let (tick, page_kb) = unsafe { (libc::sysconf(libc::_SC_CLK_TCK).max(1) as u64, libc::sysconf(libc::_SC_PAGESIZE).max(1024) as u64 / 1024) };
+    let (tick, page_kb) = unsafe {
+        (
+            libc::sysconf(libc::_SC_CLK_TCK).max(1) as u64,
+            libc::sysconf(libc::_SC_PAGESIZE).max(1024) as u64 / 1024,
+        )
+    };
     let mut pids: Vec<u32> = std::fs::read_dir("/proc")
         .map_err(|e| format!("/proc: {e}"))?
         .filter_map(|entry| entry.ok()?.file_name().to_str()?.parse().ok())
         .collect();
     pids.sort_unstable();
-    print(&format!("{:>5} {:>5} S {:>7} {:>8} COMMAND\n", "PID", "PPID", "RSS", "TIME"));
+    print(&format!(
+        "{:>5} {:>5} S {:>7} {:>8} COMMAND\n",
+        "PID", "PPID", "RSS", "TIME"
+    ));
     for pid in pids {
         // A process may end between the directory listing and the read.
-        let Some(p) = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok().as_deref().and_then(parse_stat) else {
+        let Some(p) = std::fs::read_to_string(format!("/proc/{pid}/stat"))
+            .ok()
+            .as_deref()
+            .and_then(parse_stat)
+        else {
             continue;
         };
         let cmdline = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
-        let words: Vec<_> = cmdline.split(|b| *b == 0).filter(|w| !w.is_empty()).map(String::from_utf8_lossy).collect();
+        let words: Vec<_> = cmdline
+            .split(|b| *b == 0)
+            .filter(|w| !w.is_empty())
+            .map(String::from_utf8_lossy)
+            .collect();
         // Kernel threads have no command line.
-        let command = if words.is_empty() { format!("[{}]", p.comm) } else { words.join(" ") };
+        let command = if words.is_empty() {
+            format!("[{}]", p.comm)
+        } else {
+            words.join(" ")
+        };
         let secs = p.ticks / tick;
         let time = format!("{}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60);
-        print(&format!("{pid:>5} {:>5} {} {:>6}K {time:>8} {command}\n", p.ppid, p.state, p.rss * page_kb));
+        print(&format!(
+            "{pid:>5} {:>5} {} {:>6}K {time:>8} {command}\n",
+            p.ppid,
+            p.state,
+            p.rss * page_kb
+        ));
     }
     Ok(())
 }
@@ -363,7 +410,13 @@ mod tests {
                     12587008 1190 18446744073709551615 1 1 0 0 0 0 0 528386 134433281 0 0 0 17 9 0 0 0 0 0";
         assert_eq!(
             parse_stat(line),
-            Some(Process { comm: "tmux: server (1)".into(), state: 'S', ppid: 1, ticks: 200, rss: 1190 })
+            Some(Process {
+                comm: "tmux: server (1)".into(),
+                state: 'S',
+                ppid: 1,
+                ticks: 200,
+                rss: 1190
+            })
         );
         assert_eq!(parse_stat("12 (x) R"), None);
     }
@@ -386,7 +439,15 @@ mod tests {
     /// The usual ways of asking `ps` for every process.
     #[test]
     fn ps_arguments() {
-        for good in [&["ps"][..], &["ps", "aux"], &["ps", "-ef"], &["ps", "-A"], &["ps", "-e", "-f"], &["ps", "auxww"], &["ps", "-eww"]] {
+        for good in [
+            &["ps"][..],
+            &["ps", "aux"],
+            &["ps", "-ef"],
+            &["ps", "-A"],
+            &["ps", "-e", "-f"],
+            &["ps", "auxww"],
+            &["ps", "-eww"],
+        ] {
             assert!(matches!(parse(good), Ok(SystemCommand::Ps(_))), "{good:?}");
         }
         bad(&["ps", "-p", "1"]);
@@ -428,9 +489,16 @@ mod tests {
 
         assert_eq!(
             run(Shutdown::Reboot, &["trying", "bank", "b"], true),
-            (Shutdown::Reboot, false, "dphone: trying bank b\n".to_string())
+            (
+                Shutdown::Reboot,
+                false,
+                "dphone: trying bank b\n".to_string()
+            )
         );
-        assert_eq!(run(Shutdown::Reboot, &[], true), (Shutdown::Reboot, false, "dphone: requested\n".to_string()));
+        assert_eq!(
+            run(Shutdown::Reboot, &[], true),
+            (Shutdown::Reboot, false, "dphone: requested\n".to_string())
+        );
         // Options are not part of the reason, wherever they stand.
         assert_eq!(
             run(Shutdown::Halt, &["going", "-f", "dark"], true),
@@ -441,7 +509,10 @@ mod tests {
             (Shutdown::PowerOff, false, "dphone: done\n".to_string())
         );
         // No temporary file is left beside it.
-        let names: Vec<_> = std::fs::read_dir(&nv).unwrap().map(|e| e.unwrap().file_name()).collect();
+        let names: Vec<_> = std::fs::read_dir(&nv)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
         assert_eq!(names, ["reboot_reason"]);
 
         // An image that must leave stock's files alone, or a stand-in
@@ -452,7 +523,9 @@ mod tests {
         );
 
         // A failure to hand over is reported.
-        let e = shutdown_with(Shutdown::Reboot, &args(&[]), &paths, true, |_, _| Err("cannot signal PID 1: no".into()));
+        let e = shutdown_with(Shutdown::Reboot, &args(&[]), &paths, true, |_, _| {
+            Err("cannot signal PID 1: no".into())
+        });
         assert_eq!(e, Err("cannot signal PID 1: no".to_string()));
     }
 }

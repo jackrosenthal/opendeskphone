@@ -44,7 +44,13 @@ impl FakeAudio {
             read_delay: None,
             fail_reads: false,
         }));
-        (Self { rate, state: state.clone() }, state)
+        (
+            Self {
+                rate,
+                state: state.clone(),
+            },
+            state,
+        )
     }
 }
 
@@ -68,7 +74,10 @@ impl AudioDevice for FakeAudio {
         let delay = {
             let mut s = self.state.lock().unwrap();
             if s.open.is_none() || s.fail_reads {
-                return Err(io::Error::new(io::ErrorKind::BrokenPipe, "fake audio device not readable"));
+                return Err(io::Error::new(
+                    io::ErrorKind::BrokenPipe,
+                    "fake audio device not readable",
+                ));
             }
             match &mut s.mic {
                 Some(f) => f(buf),
@@ -85,7 +94,10 @@ impl AudioDevice for FakeAudio {
     fn write(&mut self, buf: &[i16]) -> io::Result<()> {
         let mut s = self.state.lock().unwrap();
         if s.open.is_none() {
-            return Err(io::Error::new(io::ErrorKind::BrokenPipe, "fake audio device not open"));
+            return Err(io::Error::new(
+                io::ErrorKind::BrokenPipe,
+                "fake audio device not open",
+            ));
         }
         if s.record {
             s.played.extend_from_slice(buf);
@@ -94,7 +106,11 @@ impl AudioDevice for FakeAudio {
     }
 
     fn set_gain(&mut self, path: AudioPath, control: GainControl, value: i32) -> io::Result<()> {
-        self.state.lock().unwrap().gains.push((path, control, value));
+        self.state
+            .lock()
+            .unwrap()
+            .gains
+            .push((path, control, value));
         Ok(())
     }
 }

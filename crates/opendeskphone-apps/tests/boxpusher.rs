@@ -87,7 +87,12 @@ fn a_level_from_the_first_step_to_solved() {
     keys(&mut r, &[Key::Right, Key::Right, Key::Right]);
     assert_eq!(
         panel(&r),
-        ["Level 1 solved!", "Moves: 3", "Pushes: 2", "Fewest pushes: 2"]
+        [
+            "Level 1 solved!",
+            "Moves: 3",
+            "Pushes: 2",
+            "Fewest pushes: 2"
+        ]
     );
     assert!(r.ui.drawings(APP).is_empty());
     assert_eq!(progress(&r), "level=1\nsolved=1\nmoves=\n");
@@ -143,10 +148,18 @@ fn the_levels_open_one_by_one() {
     r.softkey(APP, "Back");
     assert_eq!(panel(&r), ["Level 2", "Moves 0", "Pushes 0"]);
     // Level 2: up, right, up, right, down.
-    keys(&mut r, &[Key::Up, Key::Right, Key::Up, Key::Right, Key::Down]);
+    keys(
+        &mut r,
+        &[Key::Up, Key::Right, Key::Up, Key::Right, Key::Down],
+    );
     assert_eq!(
         panel(&r),
-        ["Level 2 solved!", "Moves: 5", "Pushes: 2", "Fewest pushes: 2"]
+        [
+            "Level 2 solved!",
+            "Moves: 5",
+            "Pushes: 2",
+            "Fewest pushes: 2"
+        ]
     );
     r.softkey(APP, "Levels");
     assert_eq!(r.ui.items(APP).len(), 3);
@@ -192,10 +205,19 @@ fn progress_is_kept_and_a_call_does_not_end_the_game() {
     // whose PBX is out of reach.
     r.app_data.set_online(false);
     let file = r.nvdata.join("appdata").join(APP).join("progress");
-    for nonsense in ["", "level=99\nsolved=3\nmoves=zz\n", "solved=x\nlevel=5\n", "\u{0}\u{1}"] {
+    for nonsense in [
+        "",
+        "level=99\nsolved=3\nmoves=zz\n",
+        "solved=x\nlevel=5\n",
+        "\u{0}\u{1}",
+    ] {
         std::fs::write(&file, nonsense).unwrap();
         r.launch(APP);
-        let level = if nonsense.contains("solved=3") { "Level 4" } else { "Level 1" };
+        let level = if nonsense.contains("solved=3") {
+            "Level 4"
+        } else {
+            "Level 1"
+        };
         assert_eq!(panel(&r), [level, "Moves 0", "Pushes 0"], "{nonsense:?}");
         r.softkey(APP, "Exit");
     }
@@ -219,29 +241,30 @@ fn progress_is_kept_and_a_call_does_not_end_the_game() {
     r.launch(APP);
     assert_eq!(panel(&r)[0], "Level 28");
     let on_pbx = r.app_data.value(APP, StoreScope::User, "progress").unwrap();
-    assert_eq!(String::from_utf8(on_pbx).unwrap(), "level=27\nsolved=28\nmoves=\n");
+    assert_eq!(
+        String::from_utf8(on_pbx).unwrap(),
+        "level=27\nsolved=28\nmoves=\n"
+    );
 }
 
 #[test]
 fn it_is_drawn_in_color_or_in_the_gray_screens_black_and_white() {
     // The fake screen's foreground and background colors.
-    let ink = |c: &opendeskphone_apps::Color| {
-        [(32, 32, 32), (16, 16, 16)].contains(&(c.r, c.g, c.b))
-    };
+    let ink =
+        |c: &opendeskphone_apps::Color| [(32, 32, 32), (16, 16, 16)].contains(&(c.r, c.g, c.b));
     for model in [Model::D60, Model::D40] {
         let mut r = Rig::with_root(staged(), FakeConfig::default(), model);
         r.launch(APP);
-        let colors: Vec<opendeskphone_apps::Color> = r
-            .ui
-            .drawings(APP)
-            .into_iter()
-            .flat_map(|(_, ops)| ops)
-            .map(|op| match op {
-                DrawOp::Fill((_, color)) => color,
-                DrawOp::Bitmap(b) => b.color,
-                DrawOp::Text(t) => t.color,
-            })
-            .collect();
+        let colors: Vec<opendeskphone_apps::Color> =
+            r.ui.drawings(APP)
+                .into_iter()
+                .flat_map(|(_, ops)| ops)
+                .map(|op| match op {
+                    DrawOp::Fill((_, color)) => color,
+                    DrawOp::Bitmap(b) => b.color,
+                    DrawOp::Text(t) => t.color,
+                })
+                .collect();
         assert!(!colors.is_empty(), "{model:?}");
         // The game's own colors on the color display; the screen's two,
         // and no others, on the gray one.
@@ -266,7 +289,9 @@ fn phone(pbx: &FakeStore, user: &str) -> Rig {
 /// What the PBX has of a user's progress, read from another phone of the
 /// user (one that is in reach when the user's is not).
 fn on_pbx(pbx: &FakeStore, user: &str) -> Option<String> {
-    let value = pbx.phone(user, user).value(APP, StoreScope::User, "progress");
+    let value = pbx
+        .phone(user, user)
+        .value(APP, StoreScope::User, "progress");
     value.map(|v| String::from_utf8(v).unwrap())
 }
 
@@ -309,7 +334,9 @@ fn carry(from: &Rig, to: &Rig) {
 /// The requests to write that the phone made.
 fn writes(r: &Rig) -> usize {
     let ops = r.app_data.ops();
-    ops.iter().filter(|op| matches!(op, StoreOp::Set { .. })).count()
+    ops.iter()
+        .filter(|op| matches!(op, StoreOp::Set { .. }))
+        .count()
 }
 
 #[test]
@@ -320,13 +347,22 @@ fn a_reset_phone_and_a_second_phone_go_on_where_the_user_was() {
     // Nothing is written for a game that has not begun.
     assert_eq!(on_pbx(&pbx, "101"), None);
     keys(&mut first, &LEVEL_1);
-    assert_eq!(on_pbx(&pbx, "101").as_deref(), Some("level=1\nsolved=1\nmoves=\n"));
+    assert_eq!(
+        on_pbx(&pbx, "101").as_deref(),
+        Some("level=1\nsolved=1\nmoves=\n")
+    );
     first.softkey(APP, "Next");
     keys(&mut first, &[Key::Up, Key::Right]);
     // The steps in a level go when the game leaves the screen.
-    assert_eq!(on_pbx(&pbx, "101").as_deref(), Some("level=1\nsolved=1\nmoves=\n"));
+    assert_eq!(
+        on_pbx(&pbx, "101").as_deref(),
+        Some("level=1\nsolved=1\nmoves=\n")
+    );
     first.softkey(APP, "Exit");
-    assert_eq!(on_pbx(&pbx, "101").as_deref(), Some("level=1\nsolved=1\nmoves=ur\n"));
+    assert_eq!(
+        on_pbx(&pbx, "101").as_deref(),
+        Some("level=1\nsolved=1\nmoves=ur\n")
+    );
 
     // The phone after a reset, or another phone of the user: nothing of
     // the game is on it.
@@ -342,7 +378,10 @@ fn a_reset_phone_and_a_second_phone_go_on_where_the_user_was() {
     // the first, and finds the first there too: what the first sent as
     // the game was left counts as arrived.
     second.softkey(APP, "Exit");
-    assert_eq!(on_pbx(&pbx, "101").as_deref(), Some("level=1\nsolved=1\nmoves=u\n"));
+    assert_eq!(
+        on_pbx(&pbx, "101").as_deref(),
+        Some("level=1\nsolved=1\nmoves=u\n")
+    );
     first.launch(APP);
     assert_eq!(panel(&first), ["Level 2", "Moves 1", "Pushes 1"]);
     first.softkey(APP, "Exit");
@@ -360,13 +399,19 @@ fn a_game_left_running_takes_up_what_was_played_on_another_phone() {
     // five levels at another phone.
     r.ui.cover(APP, true);
     r.settle();
-    assert_eq!(on_pbx(&pbx, "101").as_deref(), Some("level=0\nsolved=0\nmoves=r\n"));
+    assert_eq!(
+        on_pbx(&pbx, "101").as_deref(),
+        Some("level=0\nsolved=0\nmoves=r\n")
+    );
     write_on_pbx(&pbx, "101", "level=5\nsolved=5\nmoves=\n");
     r.ui.cover(APP, false);
     r.settle();
     assert_eq!(panel(&r), ["Level 6", "Moves 0", "Pushes 0"]);
     assert_eq!(progress(&r), "level=5\nsolved=5\nmoves=\n");
-    assert_eq!(on_pbx(&pbx, "101").as_deref(), Some("level=5\nsolved=5\nmoves=\n"));
+    assert_eq!(
+        on_pbx(&pbx, "101").as_deref(),
+        Some("level=5\nsolved=5\nmoves=\n")
+    );
 }
 
 #[test]
@@ -386,7 +431,10 @@ fn what_is_played_out_of_reach_goes_to_the_pbx_when_it_is_in_reach() {
     // The PBX comes into reach while the game is on screen.
     r.app_data.set_online(true);
     r.settle();
-    assert_eq!(on_pbx(&pbx, "101").as_deref(), Some("level=1\nsolved=1\nmoves=u\n"));
+    assert_eq!(
+        on_pbx(&pbx, "101").as_deref(),
+        Some("level=1\nsolved=1\nmoves=u\n")
+    );
     assert_eq!(panel(&r), ["Level 2", "Moves 1", "Pushes 1"]);
 
     // Out of reach again until after the game was left: the progress
@@ -398,10 +446,16 @@ fn what_is_played_out_of_reach_goes_to_the_pbx_when_it_is_in_reach() {
     assert_eq!(progress(&r), "level=2\nsolved=2\nmoves=\n");
     r.app_data.set_online(true);
     r.settle();
-    assert_eq!(on_pbx(&pbx, "101").as_deref(), Some("level=1\nsolved=1\nmoves=u\n"));
+    assert_eq!(
+        on_pbx(&pbx, "101").as_deref(),
+        Some("level=1\nsolved=1\nmoves=u\n")
+    );
     r.launch(APP);
     assert_eq!(panel(&r), ["Level 3", "Moves 0", "Pushes 0"]);
-    assert_eq!(on_pbx(&pbx, "101").as_deref(), Some("level=2\nsolved=2\nmoves=\n"));
+    assert_eq!(
+        on_pbx(&pbx, "101").as_deref(),
+        Some("level=2\nsolved=2\nmoves=\n")
+    );
 }
 
 #[test]
@@ -462,21 +516,33 @@ fn a_phone_and_a_pbx_that_differ_agree_on_the_right_progress() {
     assert_eq!(panel(&r)[0], "Level 6");
     assert_eq!(progress(&r), "level=5\nsolved=5\nmoves=\n");
     assert_eq!(writes(&r), 0);
-    assert_eq!(on_pbx(&pbx, "101").as_deref(), Some("level=5\nsolved=5\nmoves=\n"));
+    assert_eq!(
+        on_pbx(&pbx, "101").as_deref(),
+        Some("level=5\nsolved=5\nmoves=\n")
+    );
     let (pbx, mut r) = differing(mine, Some(mine), Some("level=0\nsolved=2\nmoves=r\n"));
     assert_eq!(panel(&r), ["Level 1", "Moves 1", "Pushes 0"]);
     r.softkey(APP, "Levels");
     assert_eq!(r.ui.items(APP).len(), 4);
-    assert_eq!(on_pbx(&pbx, "101").as_deref(), Some("level=0\nsolved=3\nmoves=r\n"));
+    assert_eq!(
+        on_pbx(&pbx, "101").as_deref(),
+        Some("level=0\nsolved=3\nmoves=r\n")
+    );
 
     // Both have something new.  The PBX has more levels solved: the
     // PBX's.
     let (pbx, r) = differing(mine, Some(was), Some("level=4\nsolved=7\nmoves=\n"));
     assert_eq!(panel(&r)[0], "Level 5");
     assert_eq!(progress(&r), "level=4\nsolved=7\nmoves=\n");
-    assert_eq!(on_pbx(&pbx, "101").as_deref(), Some("level=4\nsolved=7\nmoves=\n"));
+    assert_eq!(
+        on_pbx(&pbx, "101").as_deref(),
+        Some("level=4\nsolved=7\nmoves=\n")
+    );
     // The phone has more, or as many: the phone's.
-    for theirs in ["level=2\nsolved=2\nmoves=u\n", "level=0\nsolved=3\nmoves=r\n"] {
+    for theirs in [
+        "level=2\nsolved=2\nmoves=u\n",
+        "level=0\nsolved=3\nmoves=r\n",
+    ] {
         let (pbx, r) = differing(mine, Some(was), Some(theirs));
         assert_eq!(panel(&r), ["Level 4", "Moves 0", "Pushes 0"], "{theirs:?}");
         assert_eq!(on_pbx(&pbx, "101").as_deref(), Some(mine));
@@ -492,7 +558,10 @@ fn a_phone_and_a_pbx_that_differ_agree_on_the_right_progress() {
     assert_eq!(on_pbx(&pbx, "101").as_deref(), Some(mine));
     let (pbx, r) = differing(mine, None, Some("level=9\nsolved=9\nmoves=\n"));
     assert_eq!(panel(&r)[0], "Level 10");
-    assert_eq!(on_pbx(&pbx, "101").as_deref(), Some("level=9\nsolved=9\nmoves=\n"));
+    assert_eq!(
+        on_pbx(&pbx, "101").as_deref(),
+        Some("level=9\nsolved=9\nmoves=\n")
+    );
 
     // The PBX lost what it had: it gets the phone's again.
     let (pbx, r) = differing(mine, None, None);
@@ -513,7 +582,10 @@ fn a_phone_and_a_pbx_that_differ_agree_on_the_right_progress() {
     // A value on the PBX that makes no sense closes no level.
     let (pbx, r) = differing(mine, Some(mine), Some("\u{0}nonsense"));
     assert_eq!(panel(&r)[0], "Level 1");
-    assert_eq!(on_pbx(&pbx, "101").as_deref(), Some("level=0\nsolved=3\nmoves=\n"));
+    assert_eq!(
+        on_pbx(&pbx, "101").as_deref(),
+        Some("level=0\nsolved=3\nmoves=\n")
+    );
 }
 
 #[test]
@@ -533,7 +605,10 @@ fn a_player_who_is_playing_is_not_moved_to_another_level() {
     // player is.
     r.softkey(APP, "Levels");
     assert_eq!(r.ui.items(APP).len(), 6);
-    assert_eq!(on_pbx(&pbx, "101").as_deref(), Some("level=0\nsolved=5\nmoves=r\n"));
+    assert_eq!(
+        on_pbx(&pbx, "101").as_deref(),
+        Some("level=0\nsolved=5\nmoves=r\n")
+    );
 
     // The same with the list of levels on screen: it is the longer list.
     let pbx = FakeStore::default();
@@ -559,7 +634,10 @@ fn a_phone_that_gets_another_user_keeps_each_users_progress_apart() {
     desk.app_data.set_online(false);
     keys(&mut desk, &LEVEL_2);
     desk.softkey(APP, "Exit");
-    assert_eq!(on_pbx(&pbx, "101").as_deref(), Some("level=1\nsolved=1\nmoves=\n"));
+    assert_eq!(
+        on_pbx(&pbx, "101").as_deref(),
+        Some("level=1\nsolved=1\nmoves=\n")
+    );
 
     // The phone is provisioned for 102, who has not played.
     let mut desk_102 = phone(&pbx, "102");
@@ -571,9 +649,15 @@ fn a_phone_that_gets_another_user_keeps_each_users_progress_apart() {
     desk_102.softkey(APP, "Back");
     keys(&mut desk_102, &LEVEL_1);
     desk_102.softkey(APP, "Exit");
-    assert_eq!(on_pbx(&pbx, "102").as_deref(), Some("level=1\nsolved=1\nmoves=\n"));
+    assert_eq!(
+        on_pbx(&pbx, "102").as_deref(),
+        Some("level=1\nsolved=1\nmoves=\n")
+    );
     // Neither user's progress went to the other's keys.
-    assert_eq!(on_pbx(&pbx, "101").as_deref(), Some("level=1\nsolved=1\nmoves=\n"));
+    assert_eq!(
+        on_pbx(&pbx, "101").as_deref(),
+        Some("level=1\nsolved=1\nmoves=\n")
+    );
 
     // 101 is back at the phone: the level solved out of reach is there,
     // and goes to the PBX.
@@ -581,8 +665,14 @@ fn a_phone_that_gets_another_user_keeps_each_users_progress_apart() {
     carry(&desk_102, &desk_101);
     desk_101.launch(APP);
     assert_eq!(panel(&desk_101), ["Level 3", "Moves 0", "Pushes 0"]);
-    assert_eq!(on_pbx(&pbx, "101").as_deref(), Some("level=2\nsolved=2\nmoves=\n"));
-    assert_eq!(on_pbx(&pbx, "102").as_deref(), Some("level=1\nsolved=1\nmoves=\n"));
+    assert_eq!(
+        on_pbx(&pbx, "101").as_deref(),
+        Some("level=2\nsolved=2\nmoves=\n")
+    );
+    assert_eq!(
+        on_pbx(&pbx, "102").as_deref(),
+        Some("level=1\nsolved=1\nmoves=\n")
+    );
     // Nothing is set aside any longer.
     let mut files: Vec<String> = std::fs::read_dir(storage(&desk_101))
         .unwrap()
@@ -607,12 +697,18 @@ fn a_finger_moves_the_figure_where_there_are_no_keys() {
     let mut r = Rig::with_root(staged(), FakeConfig::default(), Model::D80);
     r.launch(APP);
     // The panel is a line across the top, and no key is named.
-    assert_eq!(panel(&r), ["Level 1", "Moves 0", "Pushes 0", "Swipe to move"]);
+    assert_eq!(
+        panel(&r),
+        ["Level 1", "Moves 0", "Pushes 0", "Swipe to move"]
+    );
     assert!(r.ui.takes_touches(APP, 0));
     // The board is as wide as the upright window allows, under the line
     // with the back button.
     let (bounds, _) = r.ui.drawings(APP).remove(0);
-    assert_eq!((bounds.x, bounds.y, bounds.width, bounds.height), (4, 376, 792, 504));
+    assert_eq!(
+        (bounds.x, bounds.y, bounds.width, bounds.height),
+        (4, 376, 792, 504)
+    );
     let start = pieces(&r);
     let swipe = |r: &mut Rig, from: (i32, i32), to: (i32, i32)| {
         r.ui.drag(APP, from, to);
@@ -655,16 +751,30 @@ fn a_finger_moves_the_figure_where_there_are_no_keys() {
     // level of the list is touched.
     touch(&mut r, square(6, 1));
     swipe(&mut r, (100, 500), (300, 500));
-    assert_eq!(panel(&r), ["Level 1 solved!", "Moves: 5", "Pushes: 2", "Fewest pushes: 2"]);
+    assert_eq!(
+        panel(&r),
+        [
+            "Level 1 solved!",
+            "Moves: 5",
+            "Pushes: 2",
+            "Fewest pushes: 2"
+        ]
+    );
     assert!(!r.ui.takes_touches(APP, 0));
     touch(&mut r, square(6, 1));
     assert_eq!(panel(&r)[0], "Level 1 solved!");
     r.softkey(APP, "Next");
-    assert_eq!(panel(&r), ["Level 2", "Moves 0", "Pushes 0", "Swipe to move"]);
+    assert_eq!(
+        panel(&r),
+        ["Level 2", "Moves 0", "Pushes 0", "Swipe to move"]
+    );
     r.softkey(APP, "Levels");
     r.ui.tap_row(APP, 0);
     r.settle();
-    assert_eq!(panel(&r), ["Level 1", "Moves 0", "Pushes 0", "Swipe to move"]);
+    assert_eq!(
+        panel(&r),
+        ["Level 1", "Moves 0", "Pushes 0", "Swipe to move"]
+    );
     // The back button is Cancel: from the levels to the game, and from
     // the game out.
     r.softkey(APP, "Levels");
@@ -690,12 +800,29 @@ fn drawn_on_the_touchscreen() {
     let mut hal = opendeskphone_hal::Hal::sim(model);
     let sim = hal.sim.clone().unwrap();
     let store = Store::new(model);
-    let mut ui = Ui::from_hal(&mut hal, store.clone(), UiConfig { theme: "harbor".into(), ..UiConfig::default() });
+    let mut ui = Ui::from_hal(
+        &mut hal,
+        store.clone(),
+        UiConfig {
+            theme: "harbor".into(),
+            ..UiConfig::default()
+        },
+    );
     store.update::<System, _>(|s| s.phase = Phase::Running);
     let mut cfg = ManagerConfig::rooted(staged(), &dir.0.join("nvdata"));
     cfg.target = Target::Pulley64;
-    let services = services_with_store(&FakePbx::default(), FakeConfig::default(), &FakeStore::default());
-    let mut mgr = AppManager::new(cfg, store.clone(), Box::new(UiShell::new(ui.handle(), model)), services).expect("engine");
+    let services = services_with_store(
+        &FakePbx::default(),
+        FakeConfig::default(),
+        &FakeStore::default(),
+    );
+    let mut mgr = AppManager::new(
+        cfg,
+        store.clone(),
+        Box::new(UiShell::new(ui.handle(), model)),
+        services,
+    )
+    .expect("engine");
     mgr.scan();
     let settle = |ui: &mut Ui, mgr: &mut AppManager| {
         for _ in 0..4 {
@@ -711,13 +838,21 @@ fn drawn_on_the_touchscreen() {
 
     let pixels = |ui: &Ui| -> Vec<u32> {
         let c = ui.canvas();
-        (0..1280).flat_map(|y| (0..800).map(move |x| (x, y))).map(|(x, y)| c.pixel(x, y)).collect()
+        (0..1280)
+            .flat_map(|y| (0..800).map(move |x| (x, y)))
+            .map(|(x, y)| c.pixel(x, y))
+            .collect()
     };
     let shot = |ui: &Ui, name: &str| {
         let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("box-pusher");
         std::fs::create_dir_all(&dir).unwrap();
-        let rgb: Vec<u8> = pixels(ui).iter().flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8]).collect();
-        let file = std::io::BufWriter::new(std::fs::File::create(dir.join(format!("D80-{name}.png"))).unwrap());
+        let rgb: Vec<u8> = pixels(ui)
+            .iter()
+            .flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8])
+            .collect();
+        let file = std::io::BufWriter::new(
+            std::fs::File::create(dir.join(format!("D80-{name}.png"))).unwrap(),
+        );
         let mut enc = png::Encoder::new(file, 800, 1280);
         enc.set_color(png::ColorType::Rgb);
         enc.set_depth(png::BitDepth::Eight);
@@ -731,12 +866,21 @@ fn drawn_on_the_touchscreen() {
     assert!(count(&start, 0x5F_6E8C) > 16 * 72 * 72 / 2, "the walls");
     // The phone's back button and the three softkeys are there to touch:
     // no "Exit", which the back button is.
-    let back = ui.canvas().hit_rect(Hit::Key(Key::Cancel)).expect("a back button");
+    let back = ui
+        .canvas()
+        .hit_rect(Hit::Key(Key::Cancel))
+        .expect("a back button");
     assert_eq!((back.x, back.y, back.w, back.h), (0, 0, 96, 96));
     for n in 1..=3 {
-        assert!(ui.canvas().hit_rect(Hit::Key(Key::Soft(n))).is_some(), "softkey {n}");
+        assert!(
+            ui.canvas().hit_rect(Hit::Key(Key::Soft(n))).is_some(),
+            "softkey {n}"
+        );
     }
-    assert!(ui.canvas().hit_rect(Hit::Key(Key::Soft(4))).is_none(), "three softkeys");
+    assert!(
+        ui.canvas().hit_rect(Hit::Key(Key::Soft(4))).is_none(),
+        "three softkeys"
+    );
 
     // A swipe on the glass moves the figure; a touch beside it pushes the
     // box; one more swipe pushes it home.

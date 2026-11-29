@@ -143,7 +143,15 @@ impl Recognizer {
     pub fn touch(&mut self, phase: TouchPhase, x: i32, y: i32, now_ms: u64) -> Option<Gesture> {
         match phase {
             TouchPhase::Down => {
-                self.finger = Some(Finger { x0: x, y0: y, down_ms: now_ms, x, y, dragging: false, done: false });
+                self.finger = Some(Finger {
+                    x0: x,
+                    y0: y,
+                    down_ms: now_ms,
+                    x,
+                    y,
+                    dragging: false,
+                    done: false,
+                });
                 None
             }
             TouchPhase::Move => {
@@ -157,7 +165,12 @@ impl Recognizer {
                 f.dragging = true;
                 let (dx, dy) = (x - f.x, y - f.y);
                 (f.x, f.y) = (x, y);
-                (dx != 0 || dy != 0).then_some(Gesture::Drag { x: f.x0, y: f.y0, dx, dy })
+                (dx != 0 || dy != 0).then_some(Gesture::Drag {
+                    x: f.x0,
+                    y: f.y0,
+                    dx,
+                    dy,
+                })
             }
             TouchPhase::Up => {
                 let f = self.finger.take()?;
@@ -183,7 +196,9 @@ impl Recognizer {
     /// when the finger that is down, and has not moved, has been down long
     /// enough for a long press.
     pub fn deadline(&self) -> Option<u64> {
-        self.finger.filter(|f| !f.dragging && !f.done).map(|f| f.down_ms + LONG_PRESS_MS)
+        self.finger
+            .filter(|f| !f.dragging && !f.done)
+            .map(|f| f.down_ms + LONG_PRESS_MS)
     }
 
     /// The time of [`Recognizer::deadline`] has come.
@@ -209,7 +224,10 @@ mod tests {
         assert!(r.touching());
         // A little movement is still a tap.
         assert_eq!(r.touch(Move, 100 + SLOP, 200 - SLOP, 1010), None);
-        assert_eq!(r.touch(Up, 105, 195, 1100), Some(Gesture::Tap { x: 100, y: 200 }));
+        assert_eq!(
+            r.touch(Up, 105, 195, 1100),
+            Some(Gesture::Tap { x: 100, y: 200 })
+        );
         assert!(!r.touching());
         // Nothing comes of an up, or a move, without a down.
         assert_eq!(r.touch(Up, 1, 1, 1200), None);
@@ -221,13 +239,40 @@ mod tests {
         let mut r = Recognizer::new();
         r.touch(Down, 100, 500, 0);
         // The first drag has the whole way, the next ones what was added.
-        assert_eq!(r.touch(Move, 100, 500 - SLOP - 1, 10), Some(Gesture::Drag { x: 100, y: 500, dx: 0, dy: -SLOP - 1 }));
-        assert_eq!(r.touch(Move, 104, 440, 20), Some(Gesture::Drag { x: 100, y: 500, dx: 4, dy: 440 - (500 - SLOP - 1) }));
+        assert_eq!(
+            r.touch(Move, 100, 500 - SLOP - 1, 10),
+            Some(Gesture::Drag {
+                x: 100,
+                y: 500,
+                dx: 0,
+                dy: -SLOP - 1
+            })
+        );
+        assert_eq!(
+            r.touch(Move, 104, 440, 20),
+            Some(Gesture::Drag {
+                x: 100,
+                y: 500,
+                dx: 4,
+                dy: 440 - (500 - SLOP - 1)
+            })
+        );
         // Back within the slop: still the drag.
-        assert_eq!(r.touch(Move, 100, 500, 30), Some(Gesture::Drag { x: 100, y: 500, dx: -4, dy: 60 }));
+        assert_eq!(
+            r.touch(Move, 100, 500, 30),
+            Some(Gesture::Drag {
+                x: 100,
+                y: 500,
+                dx: -4,
+                dy: 60
+            })
+        );
         assert_eq!(r.deadline(), None);
         assert_eq!(r.tick(10_000), None);
-        assert_eq!(r.touch(Up, 100, 500, 40), Some(Gesture::DragEnd { x: 100, y: 500 }));
+        assert_eq!(
+            r.touch(Up, 100, 500, 40),
+            Some(Gesture::DragEnd { x: 100, y: 500 })
+        );
     }
 
     #[test]
@@ -236,7 +281,10 @@ mod tests {
         r.touch(Down, 10, 20, 1000);
         assert_eq!(r.deadline(), Some(1000 + LONG_PRESS_MS));
         assert_eq!(r.tick(1000 + LONG_PRESS_MS - 1), None);
-        assert_eq!(r.tick(1000 + LONG_PRESS_MS), Some(Gesture::LongPress { x: 10, y: 20 }));
+        assert_eq!(
+            r.tick(1000 + LONG_PRESS_MS),
+            Some(Gesture::LongPress { x: 10, y: 20 })
+        );
         assert_eq!(r.deadline(), None);
         assert_eq!(r.tick(5000), None);
         // Neither moving nor lifting it does anything more.
@@ -244,7 +292,10 @@ mod tests {
         assert_eq!(r.touch(Up, 300, 300, 5001), None);
         // Without a tick, the up reports it.
         r.touch(Down, 10, 20, 6000);
-        assert_eq!(r.touch(Up, 10, 20, 6000 + LONG_PRESS_MS), Some(Gesture::LongPress { x: 10, y: 20 }));
+        assert_eq!(
+            r.touch(Up, 10, 20, 6000 + LONG_PRESS_MS),
+            Some(Gesture::LongPress { x: 10, y: 20 })
+        );
     }
 
     #[test]
@@ -255,6 +306,9 @@ mod tests {
         assert!(!r.touching());
         r.touch(Down, 10, 20, 10);
         r.touch(Move, 10, 200, 20);
-        assert_eq!(r.touch(Cancel, 10, 200, 30), Some(Gesture::DragEnd { x: 10, y: 20 }));
+        assert_eq!(
+            r.touch(Cancel, 10, 200, 30),
+            Some(Gesture::DragEnd { x: 10, y: 20 })
+        );
     }
 }

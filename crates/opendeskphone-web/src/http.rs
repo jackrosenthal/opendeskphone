@@ -4,9 +4,9 @@
 use crate::assets;
 use crate::auth::{self, Session};
 use crate::rpc::{self, Body, Code, ConnectError, ResponseHeaders};
-use crate::{pb, App, FirmwareUpload, PendingUpload};
+use crate::{App, FirmwareUpload, PendingUpload, pb};
 use bytes::Bytes;
-use http::{header, HeaderValue, Method, Request, Response, StatusCode};
+use http::{HeaderValue, Method, Request, Response, StatusCode, header};
 use http_body_util::BodyExt;
 use hyper::body::Incoming;
 use hyper_util::rt::{TokioIo, TokioTimer};
@@ -76,7 +76,10 @@ pub(crate) async fn accept_loop(
         let app = app.clone();
         let acceptor = acceptor.clone();
         let peer_ip = match peer.ip() {
-            IpAddr::V6(v6) => v6.to_ipv4_mapped().map(IpAddr::V4).unwrap_or(IpAddr::V6(v6)),
+            IpAddr::V6(v6) => v6
+                .to_ipv4_mapped()
+                .map(IpAddr::V4)
+                .unwrap_or(IpAddr::V6(v6)),
             v4 => v4,
         };
         tokio::spawn(async move {
@@ -125,25 +128,41 @@ where
 fn plain(status: StatusCode, text: &'static str) -> Response<Body> {
     let mut r = Response::new(Body::from(text));
     *r.status_mut() = status;
-    r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("text/plain; charset=utf-8"));
+    r.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/plain; charset=utf-8"),
+    );
     r
 }
 
 fn common_headers(resp: &mut Response<Body>) {
     let h = resp.headers_mut();
-    h.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
+    h.insert(
+        "x-content-type-options",
+        HeaderValue::from_static("nosniff"),
+    );
     h.insert("x-frame-options", HeaderValue::from_static("DENY"));
     h.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
     h.insert(header::SERVER, HeaderValue::from_static("Open Desk Phone"));
 }
 
-async fn handle(app: Arc<App>, peer: IpAddr, secure: bool, req: Request<Incoming>) -> Response<Body> {
+async fn handle(
+    app: Arc<App>,
+    peer: IpAddr,
+    secure: bool,
+    req: Request<Incoming>,
+) -> Response<Body> {
     let mut resp = route(app, peer, secure, req).await;
     common_headers(&mut resp);
     resp
 }
 
-async fn route(app: Arc<App>, peer: IpAddr, secure: bool, req: Request<Incoming>) -> Response<Body> {
+async fn route(
+    app: Arc<App>,
+    peer: IpAddr,
+    secure: bool,
+    req: Request<Incoming>,
+) -> Response<Body> {
     let path = req.uri().path().to_owned();
     match *req.method() {
         // Independent of web configuration, with its own password (see
@@ -161,8 +180,13 @@ async fn route(app: Arc<App>, peer: IpAddr, secure: bool, req: Request<Incoming>
         Method::GET | Method::HEAD => static_file(&req, &path),
         // Web configuration disabled: the frontend may ask for the state
         // (and is told only that); nothing else is answered.
-        Method::POST if !app.switch.enabled() && path != "/opendeskphone.v1.AuthService/GetSession" => {
-            rpc::error_response(ConnectError::permission_denied("The web interface is disabled."), req.headers())
+        Method::POST
+            if !app.switch.enabled() && path != "/opendeskphone.v1.AuthService/GetSession" =>
+        {
+            rpc::error_response(
+                ConnectError::permission_denied("The web interface is disabled."),
+                req.headers(),
+            )
         }
         Method::POST => {
             if !same_origin(&req) {
@@ -178,7 +202,13 @@ async fn route(app: Arc<App>, peer: IpAddr, secure: bool, req: Request<Incoming>
                 .and_then(auth::cookie_token)
                 .filter(|_| app.switch.enabled())
                 .and_then(|t| app.sessions.touch(t));
-            let ctx = Ctx { app, session, peer, secure, headers: ResponseHeaders::default() };
+            let ctx = Ctx {
+                app,
+                session,
+                peer,
+                secure,
+                headers: ResponseHeaders::default(),
+            };
             if path.starts_with("/opendeskphone.v1.") {
                 rpc(ctx, &path, req).await
             } else if path == "/upload/firmware" || path == "/upload/app" {
@@ -192,7 +222,8 @@ async fn route(app: Arc<App>, peer: IpAddr, secure: bool, req: Request<Incoming>
         }
         _ => {
             let mut r = plain(StatusCode::METHOD_NOT_ALLOWED, "method not allowed\n");
-            r.headers_mut().insert(header::ALLOW, HeaderValue::from_static("GET, HEAD, POST"));
+            r.headers_mut()
+                .insert(header::ALLOW, HeaderValue::from_static("GET, HEAD, POST"));
             r
         }
     }
@@ -202,10 +233,18 @@ async fn route(app: Arc<App>, peer: IpAddr, secure: bool, req: Request<Incoming>
 /// must name the host the request was sent to.  (Requests without it come
 /// from non-browser clients, which hold no ambient cookie.)
 fn same_origin(req: &Request<Incoming>) -> bool {
-    let Some(origin) = req.headers().get(header::ORIGIN).and_then(|v| v.to_str().ok()) else {
+    let Some(origin) = req
+        .headers()
+        .get(header::ORIGIN)
+        .and_then(|v| v.to_str().ok())
+    else {
         return true;
     };
-    let Some(host) = req.headers().get(header::HOST).and_then(|v| v.to_str().ok()) else {
+    let Some(host) = req
+        .headers()
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok())
+    else {
         return false;
     };
     let origin_host = origin.split_once("://").map(|(_, h)| h).unwrap_or(origin);
@@ -217,9 +256,16 @@ fn authorize(ctx: &Ctx, req: &Request<Incoming>) -> Result<(), ConnectError> {
     let Some(session) = &ctx.session else {
         return Err(ConnectError::new(Code::Unauthenticated, "log in first"));
     };
-    let token = req.headers().get(auth::CSRF_HEADER).map(|v| v.as_bytes()).unwrap_or_default();
+    let token = req
+        .headers()
+        .get(auth::CSRF_HEADER)
+        .map(|v| v.as_bytes())
+        .unwrap_or_default();
     if !auth::constant_time_eq(token, session.csrf.as_bytes()) {
-        return Err(ConnectError::new(Code::PermissionDenied, "missing or wrong X-Csrf-Token"));
+        return Err(ConnectError::new(
+            Code::PermissionDenied,
+            "missing or wrong X-Csrf-Token",
+        ));
     }
     Ok(())
 }
@@ -228,7 +274,9 @@ fn authorize(ctx: &Ctx, req: &Request<Incoming>) -> Result<(), ConnectError> {
 fn is_public(path: &str) -> bool {
     matches!(
         path,
-        "/opendeskphone.v1.AuthService/Login" | "/opendeskphone.v1.AuthService/Logout" | "/opendeskphone.v1.AuthService/GetSession"
+        "/opendeskphone.v1.AuthService/Login"
+            | "/opendeskphone.v1.AuthService/Logout"
+            | "/opendeskphone.v1.AuthService/GetSession"
     )
 }
 
@@ -236,9 +284,10 @@ async fn rpc(ctx: Ctx, path: &str, mut req: Request<Incoming>) -> Response<Body>
     // Refuse before the body is read: an unauthenticated caller costs no
     // more than its request head.
     if !is_public(path)
-        && let Err(e) = authorize(&ctx, &req) {
-            return rpc::error_response(e, req.headers());
-        }
+        && let Err(e) = authorize(&ctx, &req)
+    {
+        return rpc::error_response(e, req.headers());
+    }
     let mut service = ctx.app.rpc.clone();
     req.extensions_mut().insert(ctx);
     let Ok(resp) = tower_service::Service::call(&mut service, req).await;
@@ -249,8 +298,12 @@ async fn rpc(ctx: Ctx, path: &str, mut req: Request<Incoming>) -> Response<Body>
     let mut resp = resp.map(Body::Rpc);
     if streaming {
         // Proxies and browsers must not buffer or transform the stream.
-        resp.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store, no-transform"));
-        resp.headers_mut().insert("x-accel-buffering", HeaderValue::from_static("no"));
+        resp.headers_mut().insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("no-store, no-transform"),
+        );
+        resp.headers_mut()
+            .insert("x-accel-buffering", HeaderValue::from_static("no"));
     }
     resp
 }
@@ -265,7 +318,8 @@ fn accepts(req: &Request<Incoming>, encoding: &str) -> bool {
             v.split(',').any(|part| {
                 let mut it = part.trim().split(';');
                 let name = it.next().unwrap_or("").trim();
-                let refused = it.any(|p| matches!(p.trim(), "q=0" | "q=0.0" | "q=0.00" | "q=0.000"));
+                let refused =
+                    it.any(|p| matches!(p.trim(), "q=0" | "q=0.0" | "q=0.00" | "q=0.000"));
                 name.eq_ignore_ascii_case(encoding) && !refused
             })
         })
@@ -278,7 +332,9 @@ fn static_file(req: &Request<Incoming>, path: &str) -> Response<Body> {
     let asset = match assets::find(path) {
         Some(a) => a,
         // Client-side routes (no file extension) get the application shell.
-        None if !path.rsplit('/').next().unwrap_or("").contains('.') && !path.starts_with("/opendeskphone.v1.") => {
+        None if !path.rsplit('/').next().unwrap_or("").contains('.')
+            && !path.starts_with("/opendeskphone.v1.") =>
+        {
             match assets::find("/index.html") {
                 Some(a) => a,
                 None => return plain(StatusCode::NOT_FOUND, "not found\n"),
@@ -293,7 +349,11 @@ fn static_file(req: &Request<Incoming>, path: &str) -> Response<Body> {
     h.insert(header::VARY, HeaderValue::from_static("Accept-Encoding"));
     h.insert(
         header::CACHE_CONTROL,
-        HeaderValue::from_static(if asset.immutable { "public, max-age=31536000, immutable" } else { "no-cache" }),
+        HeaderValue::from_static(if asset.immutable {
+            "public, max-age=31536000, immutable"
+        } else {
+            "no-cache"
+        }),
     );
     if asset.mime.starts_with("text/html") {
         h.insert("content-security-policy", HeaderValue::from_static(CSP));
@@ -302,24 +362,28 @@ fn static_file(req: &Request<Incoming>, path: &str) -> Response<Body> {
         .headers()
         .get(header::IF_NONE_MATCH)
         .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.split(',').any(|t| t.trim().trim_start_matches("W/") == asset.etag));
+        .is_some_and(|v| {
+            v.split(',')
+                .any(|t| t.trim().trim_start_matches("W/") == asset.etag)
+        });
     if not_modified {
         *resp.status_mut() = StatusCode::NOT_MODIFIED;
         return resp;
     }
-    let (data, encoding): (Bytes, Option<&'static str>) = if let (Some(br), true) = (asset.brotli, accepts(req, "br")) {
-        (Bytes::from_static(br), Some("br"))
-    } else if let (Some(gz), true) = (asset.gzip, accepts(req, "gzip")) {
-        (Bytes::from_static(gz), Some("gzip"))
-    } else if let Some(raw) = asset.raw {
-        (Bytes::from_static(raw), None)
-    } else {
-        // A client without gzip: inflate the stored copy.
-        match asset.gzip.and_then(assets::gunzip) {
-            Some(raw) => (Bytes::from(raw), None),
-            None => return plain(StatusCode::INTERNAL_SERVER_ERROR, "asset unavailable\n"),
-        }
-    };
+    let (data, encoding): (Bytes, Option<&'static str>) =
+        if let (Some(br), true) = (asset.brotli, accepts(req, "br")) {
+            (Bytes::from_static(br), Some("br"))
+        } else if let (Some(gz), true) = (asset.gzip, accepts(req, "gzip")) {
+            (Bytes::from_static(gz), Some("gzip"))
+        } else if let Some(raw) = asset.raw {
+            (Bytes::from_static(raw), None)
+        } else {
+            // A client without gzip: inflate the stored copy.
+            match asset.gzip.and_then(assets::gunzip) {
+                Some(raw) => (Bytes::from(raw), None),
+                None => return plain(StatusCode::INTERNAL_SERVER_ERROR, "asset unavailable\n"),
+            }
+        };
     let h = resp.headers_mut();
     if let Some(enc) = encoding {
         h.insert(header::CONTENT_ENCODING, HeaderValue::from_static(enc));
@@ -335,28 +399,42 @@ fn static_file(req: &Request<Incoming>, path: &str) -> Response<Body> {
 
 fn json_response<T: serde::Serialize>(value: &T) -> Response<Body> {
     let mut r = Response::new(Body::from(serde_json::to_vec(value).unwrap_or_default()));
-    r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
+    r.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json"),
+    );
     r
 }
 
 /// What an upload writes into.
 enum Target {
     Firmware(Box<dyn FirmwareUpload>),
-    App { path: std::path::PathBuf, file: std::fs::File },
+    App {
+        path: std::path::PathBuf,
+        file: std::fs::File,
+    },
 }
 
 async fn upload(ctx: Ctx, firmware: bool, req: Request<Incoming>) -> Response<Body> {
     let app = ctx.app.clone();
-    let max = if firmware { app.options.max_firmware_bytes } else { app.options.max_app_bytes };
+    let max = if firmware {
+        app.options.max_firmware_bytes
+    } else {
+        app.options.max_app_bytes
+    };
     let declared = req
         .headers()
         .get(header::CONTENT_LENGTH)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.parse::<u64>().ok());
     if declared.is_some_and(|n| n > max) {
-        return rpc::plain_error(ConnectError::new(Code::ResourceExhausted, "File too large."));
+        return rpc::plain_error(ConnectError::new(
+            Code::ResourceExhausted,
+            "File too large.",
+        ));
     }
-    let io_err = |e: io::Error| rpc::plain_error(ConnectError::internal(format!("storing upload: {e}")));
+    let io_err =
+        |e: io::Error| rpc::plain_error(ConnectError::internal(format!("storing upload: {e}")));
 
     let mut target = if firmware {
         match app.firmware.begin(declared) {
@@ -364,8 +442,13 @@ async fn upload(ctx: Ctx, firmware: bool, req: Request<Incoming>) -> Response<Bo
             Err(e) => return io_err(e),
         }
     } else {
-        let path = app.options.upload_dir.join(format!("app-{}.pkg", auth::random_token()));
-        match std::fs::create_dir_all(&app.options.upload_dir).and_then(|()| std::fs::File::create(&path)) {
+        let path = app
+            .options
+            .upload_dir
+            .join(format!("app-{}.pkg", auth::random_token()));
+        match std::fs::create_dir_all(&app.options.upload_dir)
+            .and_then(|()| std::fs::File::create(&path))
+        {
             Ok(file) => Target::App { path, file },
             Err(e) => return io_err(e),
         }
@@ -394,7 +477,10 @@ async fn upload(ctx: Ctx, firmware: bool, req: Request<Incoming>) -> Response<Bo
         size += chunk.len() as u64;
         if size > max {
             abandon(target);
-            return rpc::plain_error(ConnectError::new(Code::ResourceExhausted, "File too large."));
+            return rpc::plain_error(ConnectError::new(
+                Code::ResourceExhausted,
+                "File too large.",
+            ));
         }
         // Off the reactor thread: a sink may write to flash.
         let written = tokio::task::spawn_blocking(move || {
@@ -427,29 +513,52 @@ async fn upload(ctx: Ctx, firmware: bool, req: Request<Incoming>) -> Response<Bo
             let (path, info) = match finished {
                 Ok(Ok(x)) => x,
                 Ok(Err(e)) => {
-                    return rpc::plain_error(ConnectError::invalid_argument(format!("Invalid firmware file: {e}")));
+                    return rpc::plain_error(ConnectError::invalid_argument(format!(
+                        "Invalid firmware file: {e}"
+                    )));
                 }
                 Err(e) => return io_err(io::Error::other(e)),
             };
             let mut uploads = app.uploads.lock().unwrap();
             // Only one firmware image is kept at a time.
-            let stale: Vec<String> =
-                uploads.iter().filter(|(_, u)| u.firmware.is_some()).map(|(k, _)| k.clone()).collect();
+            let stale: Vec<String> = uploads
+                .iter()
+                .filter(|(_, u)| u.firmware.is_some())
+                .map(|(k, _)| k.clone())
+                .collect();
             for k in stale {
                 if let Some(old) = uploads.remove(&k) {
                     app.firmware.discard(&old.path);
                 }
             }
             let msg = crate::services::uploaded_firmware(&app, &id, size, &info);
-            uploads.insert(id, PendingUpload { path, size, firmware: Some(info) });
+            uploads.insert(
+                id,
+                PendingUpload {
+                    path,
+                    size,
+                    firmware: Some(info),
+                },
+            );
             log::info!("firmware upload from {}: {size} bytes", ctx.peer);
             json_response(&msg)
         }
         Target::App { path, file } => {
             drop(file);
-            app.uploads.lock().unwrap().insert(id.clone(), PendingUpload { path, size, firmware: None });
+            app.uploads.lock().unwrap().insert(
+                id.clone(),
+                PendingUpload {
+                    path,
+                    size,
+                    firmware: None,
+                },
+            );
             log::info!("app upload from {}: {size} bytes", ctx.peer);
-            json_response(&pb::UploadedFirmware { upload_id: id, size, ..Default::default() })
+            json_response(&pb::UploadedFirmware {
+                upload_id: id,
+                size,
+                ..Default::default()
+            })
         }
     }
 }

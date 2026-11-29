@@ -60,7 +60,10 @@ pub enum Key {
     Apps,
     Menu,
     /// Expansion-module key: module 0.., key index 0...
-    Expansion { module: u8, key: u8 },
+    Expansion {
+        module: u8,
+        key: u8,
+    },
     /// A key whose function is not established; the value is the evdev code.
     Unknown(u16),
 }
@@ -167,7 +170,10 @@ impl Key {
                     Key::Blf(n)
                 } else if let Some(rest) = s.strip_prefix("exp") {
                     let (m, k) = rest.split_once('.')?;
-                    Key::Expansion { module: m.parse().ok()?, key: k.parse().ok()? }
+                    Key::Expansion {
+                        module: m.parse().ok()?,
+                        key: k.parse().ok()?,
+                    }
                 } else {
                     Key::Unknown(s.strip_prefix("key")?.parse().ok()?)
                 }
@@ -183,12 +189,35 @@ mod tests {
     #[test]
     fn names_round_trip() {
         let keys = [
-            Key::Digit(0), Key::Digit(9), Key::Star, Key::Pound, Key::Up, Key::Select,
-            Key::Cancel, Key::VolumeUp, Key::Soft(1), Key::Soft(4), Key::Line(6), Key::Blf(10),
-            Key::Mute, Key::Speaker, Key::Headset, Key::Hold, Key::Transfer, Key::Redial,
-            Key::Messages, Key::Conference, Key::Info, Key::BlfPageLeft, Key::BlfPageRight,
-            Key::Status, Key::Contacts, Key::Apps, Key::Menu,
-            Key::Expansion { module: 1, key: 17 }, Key::Unknown(700),
+            Key::Digit(0),
+            Key::Digit(9),
+            Key::Star,
+            Key::Pound,
+            Key::Up,
+            Key::Select,
+            Key::Cancel,
+            Key::VolumeUp,
+            Key::Soft(1),
+            Key::Soft(4),
+            Key::Line(6),
+            Key::Blf(10),
+            Key::Mute,
+            Key::Speaker,
+            Key::Headset,
+            Key::Hold,
+            Key::Transfer,
+            Key::Redial,
+            Key::Messages,
+            Key::Conference,
+            Key::Info,
+            Key::BlfPageLeft,
+            Key::BlfPageRight,
+            Key::Status,
+            Key::Contacts,
+            Key::Apps,
+            Key::Menu,
+            Key::Expansion { module: 1, key: 17 },
+            Key::Unknown(700),
         ];
         for k in keys {
             assert_eq!(Key::from_name(&k.name()), Some(k), "{k:?}");

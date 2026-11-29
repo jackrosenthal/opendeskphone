@@ -9,11 +9,13 @@ use embassy_time::{Duration, Timer, with_timeout};
 use esp_radio::wifi::scan::{ScanConfig, ScanTypeConfig};
 use esp_radio::wifi::sta::StationConfig;
 use esp_radio::wifi::{
-    AuthenticationMethod, AuthenticationMethodConfig, Config, ConnectionError, DisconnectReason, Password, Ssid,
-    WifiController, WifiError,
+    AuthenticationMethod, AuthenticationMethodConfig, Config, ConnectionError, DisconnectReason,
+    Password, Ssid, WifiController, WifiError,
 };
 use heapless::Vec;
-use opendeskphone_espwifi::{Reason, Security, State, Status, channel, channel_to_freq, freq_to_channel};
+use opendeskphone_espwifi::{
+    Reason, Security, State, Status, channel, channel_to_freq, freq_to_channel,
+};
 
 use crate::link::{self, COMMANDS, Command, JoinCommand, RESET, WIFI_OUT, WifiOut};
 
@@ -21,7 +23,11 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 const STATUS_INTERVAL: Duration = Duration::from_secs(1);
 
 pub async fn run(controller: WifiController<'static>) -> ! {
-    let mut sta = Station { ctl: controller, status: Status::default(), next: None };
+    let mut sta = Station {
+        ctl: controller,
+        status: Status::default(),
+        next: None,
+    };
     loop {
         sta.step().await;
     }
@@ -159,9 +165,20 @@ impl Station {
         let ctl = &self.ctl;
         let connected = self.status.state == State::Connected;
         let lost = async {
-            if connected { ctl.wait_for_disconnect_async().await } else { pending().await }
+            if connected {
+                ctl.wait_for_disconnect_async().await
+            } else {
+                pending().await
+            }
         };
-        match select4(COMMANDS.receive(), RESET.wait(), Timer::after(STATUS_INTERVAL), lost).await {
+        match select4(
+            COMMANDS.receive(),
+            RESET.wait(),
+            Timer::after(STATUS_INTERVAL),
+            lost,
+        )
+        .await
+        {
             Either4::First(c) => {
                 link::release(channel::WIFI);
                 self.command(c).await;
@@ -199,7 +216,9 @@ impl Station {
     fn seen(&self, c: &Command) -> bool {
         match c {
             Command::Scan { id, .. } => *id == self.status.scan,
-            Command::Join(JoinCommand { id, .. }) | Command::Leave { id } => *id == self.status.command,
+            Command::Join(JoinCommand { id, .. }) | Command::Leave { id } => {
+                *id == self.status.command
+            }
         }
     }
 
@@ -223,7 +242,10 @@ impl Station {
     async fn scan(&mut self, id: u8, ssid: &[u8]) {
         // ESP-IDF's dwell: the driver's default of 10 to 20 ms per channel
         // misses access points.
-        let dwell = ScanTypeConfig::Active { min: esp_hal::time::Duration::ZERO, max: esp_hal::time::Duration::from_millis(120) };
+        let dwell = ScanTypeConfig::Active {
+            min: esp_hal::time::Duration::ZERO,
+            max: esp_hal::time::Duration::from_millis(120),
+        };
         let mut config = ScanConfig::default().with_scan_type(dwell);
         if !ssid.is_empty()
             && let Ok(s) = Ssid::try_from(ssid)
@@ -233,17 +255,18 @@ impl Station {
         match self.ctl.scan_async(&config).await {
             Ok(aps) => {
                 for ap in aps {
-                    WIFI_OUT.send(WifiOut::ScanResult {
-                        id,
-                        bssid: ap.bssid,
-                        rssi: ap.signal_strength,
-                        freq_mhz: channel_to_freq(ap.channel),
-                        security: security(ap.auth_method),
-                        // The driver gives an SSID that is not UTF-8 only
-                        // up to its first invalid byte.
-                        ssid: Vec::from_slice(ap.ssid.as_str().as_bytes()).unwrap_or_default(),
-                    })
-                    .await;
+                    WIFI_OUT
+                        .send(WifiOut::ScanResult {
+                            id,
+                            bssid: ap.bssid,
+                            rssi: ap.signal_strength,
+                            freq_mhz: channel_to_freq(ap.channel),
+                            security: security(ap.auth_method),
+                            // The driver gives an SSID that is not UTF-8 only
+                            // up to its first invalid byte.
+                            ssid: Vec::from_slice(ap.ssid.as_str().as_bytes()).unwrap_or_default(),
+                        })
+                        .await;
                 }
             }
             Err(e) => log::warn!("Wi-Fi: scan: {e:?}"),
@@ -270,7 +293,9 @@ impl Station {
         // The driver probes for the configured SSID by name, so a hidden
         // network needs nothing more.
         let _ = j.hidden;
-        let mut station = StationConfig::default().with_ssid(ssid).with_authentication(auth);
+        let mut station = StationConfig::default()
+            .with_ssid(ssid)
+            .with_authentication(auth);
         if let Some(b) = j.bssid {
             station = station.with_bssid(b);
         }
@@ -280,14 +305,20 @@ impl Station {
         }
         if let Err(e) = self.ctl.set_config(&Config::Station(station)) {
             log::warn!("Wi-Fi: configuring the station: {e:?}");
-            let reason = if e == WifiError::InvalidPassword { Reason::WrongPassphrase } else { Reason::Rejected };
+            let reason = if e == WifiError::InvalidPassword {
+                Reason::WrongPassphrase
+            } else {
+                Reason::Rejected
+            };
             return self.fail(reason, 0).await;
         }
         let result = {
             let mut connect = pin!(with_timeout(CONNECT_TIMEOUT, self.ctl.connect_async()));
             loop {
                 match select3(&mut connect, COMMANDS.receive(), RESET.wait()).await {
-                    Either3::Second(c) if matches!(&c, Command::Join(n) if n.id == j.id) => link::release(channel::WIFI),
+                    Either3::Second(c) if matches!(&c, Command::Join(n) if n.id == j.id) => {
+                        link::release(channel::WIFI)
+                    }
                     // A scan waits for the join.
                     Either3::Second(c @ Command::Scan { .. }) => {
                         link::release(channel::WIFI);
@@ -299,7 +330,12 @@ impl Station {
         };
         match result {
             Either3::First(Ok(Ok(info))) => {
-                log::info!("Wi-Fi: joined {:?} at {:02x?}, channel {}", info.ssid, info.bssid, info.channel);
+                log::info!(
+                    "Wi-Fi: joined {:?} at {:02x?}, channel {}",
+                    info.ssid,
+                    info.bssid,
+                    info.channel
+                );
                 self.status.state = State::Connected;
                 self.status.bssid = info.bssid;
                 self.status.freq_mhz = channel_to_freq(info.channel);

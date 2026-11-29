@@ -13,7 +13,9 @@ fn stock_fixtures() {
     for c in cases {
         let name = c["name"].as_str().unwrap();
         let inputs = c["inputs"].as_array().unwrap();
-        let layers = inputs.iter().map(|i| Element::parse(i.as_str().unwrap()).unwrap());
+        let layers = inputs
+            .iter()
+            .map(|i| Element::parse(i.as_str().unwrap()).unwrap());
         let out = merge_layers(layers, &NetContext::default()).to_document();
         assert_eq!(out, c["expected"].as_str().unwrap(), "fixture {name}");
     }

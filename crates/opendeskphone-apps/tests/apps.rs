@@ -221,8 +221,9 @@ fn hotdesking_logs_in_and_out() {
     assert!(r.ui.shows("hotdesking", "Logging in 101..."));
     // A change of the provisioning state that is not the end of the login
     // is not taken for it.
-    r.store
-        .update::<opendeskphone_state::Provisioning, _>(|p| p.phase = opendeskphone_state::ProvisionPhase::Handshaking);
+    r.store.update::<opendeskphone_state::Provisioning, _>(|p| {
+        p.phase = opendeskphone_state::ProvisionPhase::Handshaking
+    });
     r.settle();
     assert!(r.ui.shows("hotdesking", "Logging in 101..."));
 
@@ -236,13 +237,15 @@ fn hotdesking_logs_in_and_out() {
     assert_eq!(r.ui.softkeys("hotdesking"), ["Back"]);
     // The result is told once: another change of the state brings nothing.
     r.softkey("hotdesking", "Back");
-    r.store
-        .update::<opendeskphone_state::Provisioning, _>(|p| p.phase = opendeskphone_state::ProvisionPhase::Provisioned);
+    r.store.update::<opendeskphone_state::Provisioning, _>(|p| {
+        p.phase = opendeskphone_state::ProvisionPhase::Provisioned
+    });
     r.settle();
     assert_eq!(r.ui.softkeys("hotdesking"), ["Log In", "Cancel"]);
 
     // Again, and the PBX takes the user.
-    r.store.update::<opendeskphone_state::Provisioning, _>(|p| p.selection = None);
+    r.store
+        .update::<opendeskphone_state::Provisioning, _>(|p| p.selection = None);
     r.ui.type_text("hotdesking", "101");
     r.settle();
     r.key("hotdesking", Key::Select);
@@ -256,7 +259,8 @@ fn hotdesking_logs_in_and_out() {
     r.settle();
     assert!(r.ui.shows("hotdesking", "Logged in as 101"));
 
-    r.store.update::<opendeskphone_state::Provisioning, _>(|p| p.selection = None);
+    r.store
+        .update::<opendeskphone_state::Provisioning, _>(|p| p.selection = None);
     r.softkey("hotdesking", "Log Out");
     r.softkey("hotdesking", "Yes");
     assert!(
@@ -319,8 +323,9 @@ fn contacts_browse_search_and_dial() {
         ]
     );
     // Presence changes update the list in place.
-    r.store
-        .update::<opendeskphone_state::Presence, _>(|p| p.entries[0].state = opendeskphone_state::BlfState::Idle);
+    r.store.update::<opendeskphone_state::Presence, _>(|p| {
+        p.entries[0].state = opendeskphone_state::BlfState::Idle
+    });
     r.settle();
     assert_eq!(r.ui.items("contacts")[0].1, "Available");
 
@@ -540,7 +545,10 @@ fn voicemail_delete_move_and_folders() {
 fn apps_fit_every_skin() {
     // Each app must start and draw on the small gray and large gray
     // screens too (240x102 and 320x140 content areas).
-    for model in [opendeskphone_state::Model::D40, opendeskphone_state::Model::D70] {
+    for model in [
+        opendeskphone_state::Model::D40,
+        opendeskphone_state::Model::D70,
+    ] {
         let mut r = Rig::with_root(common::staged(), contacts_config(false), model);
         voicemail_pbx(&r);
         for app in [
@@ -580,7 +588,10 @@ fn calendar_rig(wall_time: u64) -> (Rig, std::sync::Arc<std::sync::atomic::Atomi
 fn calendar_month(r: &Rig) -> (String, Vec<String>) {
     let texts = r.ui.texts("calendar");
     assert_eq!(texts.len(), 50, "{texts:?}");
-    assert_eq!(texts[1..8], ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]);
+    assert_eq!(
+        texts[1..8],
+        ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+    );
     (texts[0].clone(), texts[8..].to_vec())
 }
 
@@ -680,12 +691,21 @@ fn diagnostics_menu_tests_and_status_pages() {
     use opendeskphone_state::{Domain, HealthStatus, LampColor, Level, Reply, Subsystem};
     const APP: &str = "diagnostics";
     let mut r = rig();
-    common::answer_commands(&r.store, Domain::Audio, r.commands.clone(), |_| Ok(Reply::Done));
+    common::answer_commands(&r.store, Domain::Audio, r.commands.clone(), |_| {
+        Ok(Reply::Done)
+    });
     r.launch(APP);
     let items: Vec<String> = r.ui.items(APP).into_iter().map(|i| i.0).collect();
     assert_eq!(
         items,
-        ["Display test", "Key test", "Lamp test", "Tone test", "Subsystems", "Log"]
+        [
+            "Display test",
+            "Key test",
+            "Lamp test",
+            "Tone test",
+            "Subsystems",
+            "Log"
+        ]
     );
     let menu = ["Select", "", "", "Back"];
     assert_eq!(r.ui.softkeys(APP), menu);
@@ -698,13 +718,22 @@ fn diagnostics_menu_tests_and_status_pages() {
     r.key(APP, Key::Select);
     assert!(r.ui.captures(APP) && !r.ui.full_screen(APP));
     assert_eq!(r.ui.texts(APP), ["Key test", "Cancel twice to exit", ""]);
-    for key in [Key::Line(1), Key::VolumeUp, Key::Cancel, Key::Soft(2), Key::Cancel] {
+    for key in [
+        Key::Line(1),
+        Key::VolumeUp,
+        Key::Cancel,
+        Key::Soft(2),
+        Key::Cancel,
+    ] {
         r.key(APP, key);
     }
     r.ui.hook(APP, true);
     r.ui.hook(APP, false);
     r.settle();
-    assert_eq!(r.ui.texts(APP)[2], "line1 vup cancel sk2 cancel hook-up hook-down");
+    assert_eq!(
+        r.ui.texts(APP)[2],
+        "line1 vup cancel sk2 cancel hook-up hook-down"
+    );
     // The newest 24 show.
     for _ in 0..12 {
         r.key(APP, Key::Digit(7));
@@ -736,7 +765,9 @@ fn diagnostics_menu_tests_and_status_pages() {
     };
     let fills = |ops: &[DrawOp]| ops.iter().filter(|o| matches!(o, DrawOp::Fill(_))).count();
     assert!(r.ui.captures(APP) && r.ui.full_screen(APP));
-    assert!(matches!(&pattern(&r)[..], [DrawOp::Fill((all, c))] if all.width == 480 && all.height == 272 && (c.r, c.g, c.b) == (255, 255, 255)));
+    assert!(
+        matches!(&pattern(&r)[..], [DrawOp::Fill((all, c))] if all.width == 480 && all.height == 272 && (c.r, c.g, c.b) == (255, 255, 255))
+    );
     r.key(APP, Key::VolumeDown);
     assert!(matches!(&pattern(&r)[..], [DrawOp::Fill((_, c))] if (c.r, c.g, c.b) == (0, 0, 0)));
     r.key(APP, Key::Line(1));
@@ -748,18 +779,33 @@ fn diagnostics_menu_tests_and_status_pages() {
     let bitmaps: Vec<_> = ops
         .iter()
         .filter_map(|o| match o {
-            DrawOp::Bitmap(b) => Some((b.x, b.y, b.width, b.height, b.bits[0], b.bits[b.width as usize / 8])),
+            DrawOp::Bitmap(b) => Some((
+                b.x,
+                b.y,
+                b.width,
+                b.height,
+                b.bits[0],
+                b.bits[b.width as usize / 8],
+            )),
             _ => None,
         })
         .collect();
     assert_eq!(
         bitmaps,
-        [(0, 0, 256, 256, 0xAA, 0), (256, 0, 224, 256, 0xAA, 0), (0, 256, 256, 16, 0xAA, 0), (256, 256, 224, 16, 0xAA, 0)]
+        [
+            (0, 0, 256, 256, 0xAA, 0),
+            (256, 0, 224, 256, 0xAA, 0),
+            (0, 256, 256, 16, 0xAA, 0),
+            (256, 256, 224, 16, 0xAA, 0)
+        ]
     );
     r.key(APP, Key::Digit(0));
     assert_eq!(fills(&pattern(&r)), 11, "two frames and a cross");
     r.key(APP, Key::Soft(4));
-    let texts = pattern(&r).iter().filter(|o| matches!(o, DrawOp::Text(t) if t.text.starts_with("Open Desk Phone"))).count();
+    let texts = pattern(&r)
+        .iter()
+        .filter(|o| matches!(o, DrawOp::Text(t) if t.text.starts_with("Open Desk Phone")))
+        .count();
     assert_eq!(texts, 5, "a line in every font");
     r.ui.hook(APP, true);
     r.settle();
@@ -779,11 +825,21 @@ fn diagnostics_menu_tests_and_status_pages() {
     assert_eq!(r.ui.texts(APP), ["Lamp test", "Cycling all lamps"]);
     assert_eq!(r.ui.softkeys(APP), ["", "", "", "Back"]);
     assert!(!r.ui.captures(APP));
-    let names: Vec<String> = opendeskphone_apps::Lamp::for_model(opendeskphone_state::Model::D60).into_iter().map(|l| l.name()).collect();
+    let names: Vec<String> = opendeskphone_apps::Lamp::for_model(opendeskphone_state::Model::D60)
+        .into_iter()
+        .map(|l| l.name())
+        .collect();
     assert_eq!(names, ["line1", "line2", "message", "mute", "hdst", "spkr"]);
-    let all = |color: LampColor| -> Vec<(String, LampColor)> { names.iter().map(|n| (n.clone(), color)).collect() };
+    let all = |color: LampColor| -> Vec<(String, LampColor)> {
+        names.iter().map(|n| (n.clone(), color)).collect()
+    };
     assert_eq!(r.ui.lamps(APP), all(LampColor::Red));
-    for color in [LampColor::Green, LampColor::Amber, LampColor::Off, LampColor::Red] {
+    for color in [
+        LampColor::Green,
+        LampColor::Amber,
+        LampColor::Off,
+        LampColor::Red,
+    ] {
         let wait = r.mgr.pump().expect("the next color is pending");
         assert!(wait <= std::time::Duration::from_millis(500));
         std::thread::sleep(wait + std::time::Duration::from_millis(20));
@@ -791,7 +847,10 @@ fn diagnostics_menu_tests_and_status_pages() {
         assert_eq!(r.ui.lamps(APP), all(color));
     }
     r.key(APP, Key::Select);
-    assert!(r.ui.lamps(APP).is_empty(), "the lamps are the phone's again");
+    assert!(
+        r.ui.lamps(APP).is_empty(),
+        "the lamps are the phone's again"
+    );
     assert_eq!(r.ui.softkeys(APP), menu);
     assert_eq!(r.mgr.pump(), None, "and nothing is pending");
     r.softkey(APP, "Select");
@@ -801,10 +860,29 @@ fn diagnostics_menu_tests_and_status_pages() {
 
     // The tone test: two seconds of dial tone, which the app makes.
     r.key(APP, Key::Digit(4));
-    let played: Vec<Command> = r.commands().into_iter().filter(|c| matches!(c, Command::PlayData { .. })).collect();
-    let [Command::PlayData { sound, start_secs: 0, app }] = &played[..] else { panic!("{played:?}") };
+    let played: Vec<Command> = r
+        .commands()
+        .into_iter()
+        .filter(|c| matches!(c, Command::PlayData { .. }))
+        .collect();
+    let [
+        Command::PlayData {
+            sound,
+            start_secs: 0,
+            app,
+        },
+    ] = &played[..]
+    else {
+        panic!("{played:?}")
+    };
     assert_eq!(app, APP);
-    let samples: Vec<i16> = sound.0.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)).collect();
+    let samples: Vec<i16> = sound
+        .0
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|b| i16::from_le_bytes(*b))
+        .collect();
     assert_eq!(samples.len(), 2 * 16_000);
     // 350 Hz and 440 Hz at -13 dBm0 each, and nothing at, e.g., 620 Hz.
     let level = |hz: f64| -> f64 {
@@ -821,8 +899,10 @@ fn diagnostics_menu_tests_and_status_pages() {
 
     // The subsystems page follows the phone's state while it shows.
     r.store.set_health(Subsystem::Net, HealthStatus::Ok);
-    r.store
-        .set_health(Subsystem::Media, HealthStatus::Degraded("no handset".into()));
+    r.store.set_health(
+        Subsystem::Media,
+        HealthStatus::Degraded("no handset".into()),
+    );
     r.key("diagnostics", Key::Digit(5));
     assert!(!r.ui.captures(APP));
     let texts = r.ui.texts("diagnostics");
@@ -833,7 +913,10 @@ fn diagnostics_menu_tests_and_status_pages() {
         texts[at + 1].clone()
     };
     assert_eq!(pair(&texts, Subsystem::Net.label()), "ok");
-    assert_eq!(pair(&texts, Subsystem::Media.label()), "degraded: no handset");
+    assert_eq!(
+        pair(&texts, Subsystem::Media.label()),
+        "degraded: no handset"
+    );
     assert_eq!(r.ui.softkeys("diagnostics"), ["", "", "", "Back"]);
     r.store
         .set_health(Subsystem::Net, HealthStatus::Failed("cable".into()));
@@ -849,7 +932,9 @@ fn diagnostics_menu_tests_and_status_pages() {
 
     // The log, newest first.
     r.store.log().push(Level::Info, "test::first", "one".into());
-    r.store.log().push(Level::Warn, "test::second", "two".into());
+    r.store
+        .log()
+        .push(Level::Warn, "test::second", "two".into());
     r.key("diagnostics", Key::Digit(6));
     let texts = r.ui.texts("diagnostics");
     assert_eq!(texts[0], "Log");
@@ -902,7 +987,9 @@ fn status_by_touch() {
     r.pbx.on("switchvox.users.presence.getInfo", |_| {
         Ok(json!({"presence": {"id": "1", "presence": "available", "sub_presence": "", "message": ""}}))
     });
-    r.pbx.on("switchvox.users.presence.update", |_| Ok(json!({"success": {}})));
+    r.pbx.on("switchvox.users.presence.update", |_| {
+        Ok(json!({"success": {}}))
+    });
     r.launch("status");
     assert_eq!(r.ui.items("status").len(), 3);
     assert_eq!(r.ui.softkeys("status"), ["Message"]);
@@ -912,10 +999,17 @@ fn status_by_touch() {
     r.ui.type_text("status", "Back at 1");
     r.settle();
     back(&mut r, "status");
-    assert_eq!(r.ui.items("status").len(), 3, "the back button leaves the message for the list");
+    assert_eq!(
+        r.ui.items("status").len(),
+        3,
+        "the back button leaves the message for the list"
+    );
     // Touching a status sets it.
     tap_list_row(&mut r, "status", 2);
-    assert_eq!(r.pbx.last("switchvox.users.presence.update").unwrap()["presence_option_id"], "3");
+    assert_eq!(
+        r.pbx.last("switchvox.users.presence.update").unwrap()["presence_option_id"],
+        "3"
+    );
     assert_eq!(r.ui.top(), None);
 }
 
@@ -937,7 +1031,11 @@ fn parking_by_touch() {
     assert_eq!(r.ui.softkeys("parking"), ["Refresh"]);
     // Touching a parked call takes it.
     tap_list_row(&mut r, "parking", 1);
-    assert!(r.commands().iter().any(|c| matches!(c, Command::Dial { target, .. } if target == "702")));
+    assert!(
+        r.commands()
+            .iter()
+            .any(|c| matches!(c, Command::Dial { target, .. } if target == "702"))
+    );
     assert_eq!(r.ui.top(), None);
 }
 
@@ -949,7 +1047,9 @@ fn queues_pbx_of(pbx: &opendeskphone_apps::testutil::FakePbx) {
             {"name": "Sales", "account_id": "600", "loggedin_status": "permanent"},
             {"name": "Support", "account_id": "601", "loggedin_status": "logged_out"}]}}))
     });
-    pbx.on("switchvox.users.callQueues.login", |_| Ok(json!({"success": {}})));
+    pbx.on("switchvox.users.callQueues.login", |_| {
+        Ok(json!({"success": {}}))
+    });
     pbx.on("switchvox.users.callQueues.getTodaysStatus", |_| {
         Ok(
             json!({"callQueue": {"overview": {"total_members": "4", "logged_in_count": "2",
@@ -972,21 +1072,36 @@ fn queues_by_touch() {
     assert!(r.ui.shows("queues", "You are logged out of this queue."));
     assert!(r.ui.shows("queues", "Callers waiting") && r.ui.shows("queues", "2 of 4"));
     assert_eq!(
-        r.pbx.last("switchvox.users.callQueues.getTodaysStatus").unwrap()["call_queue_account_id"],
+        r.pbx
+            .last("switchvox.users.callQueues.getTodaysStatus")
+            .unwrap()["call_queue_account_id"],
         "601"
     );
     assert_eq!(r.ui.softkeys("queues"), [] as [&str; 0]);
     assert_eq!(common::labels(&r, "queues"), ["Refresh", "Log in"]);
-    assert_eq!(common::button(&r, "queues", "Log in").fill, common::highlight());
+    assert_eq!(
+        common::button(&r, "queues", "Log in").fill,
+        common::highlight()
+    );
     common::press(&mut r, "queues", "Log in");
-    assert_eq!(r.pbx.last("switchvox.users.callQueues.login").unwrap()["call_queue_account_id"], "601");
-    assert_eq!(r.ui.items("queues").len(), 2, "the list again, as it now is");
+    assert_eq!(
+        r.pbx.last("switchvox.users.callQueues.login").unwrap()["call_queue_account_id"],
+        "601"
+    );
+    assert_eq!(
+        r.ui.items("queues").len(),
+        2,
+        "the list again, as it now is"
+    );
     // Touching a figure does nothing.
     tap_list_row(&mut r, "queues", 0);
     assert!(r.ui.shows("queues", "You are always in this queue."));
     let asked = r.pbx.count("switchvox.users.callQueues.getTodaysStatus");
     tap_list_row(&mut r, "queues", 1);
-    assert_eq!(r.pbx.count("switchvox.users.callQueues.getTodaysStatus"), asked);
+    assert_eq!(
+        r.pbx.count("switchvox.users.callQueues.getTodaysStatus"),
+        asked
+    );
     // The first queue, which the user is always in: it can be paused, and
     // the back button leaves the question for the queue's screen.
     assert_eq!(common::labels(&r, "queues"), ["Refresh", "Pause"]);
@@ -995,7 +1110,9 @@ fn queues_by_touch() {
     back(&mut r, "queues");
     assert!(r.ui.shows("queues", "Callers waiting"));
     assert_eq!(
-        r.pbx.last("switchvox.users.callQueues.getTodaysStatus").unwrap()["call_queue_account_id"],
+        r.pbx
+            .last("switchvox.users.callQueues.getTodaysStatus")
+            .unwrap()["call_queue_account_id"],
         "600"
     );
     back(&mut r, "queues");
@@ -1003,7 +1120,6 @@ fn queues_by_touch() {
     back(&mut r, "queues");
     assert_eq!(r.ui.top(), None);
 }
-
 
 #[test]
 fn hotdesking_by_touch() {
@@ -1017,7 +1133,10 @@ fn hotdesking_by_touch() {
     r.ui.tap("hotdesking", 500, 96 + 8 + 96 + 16 + 48);
     r.settle();
     let pin = r.ui.focused("hotdesking");
-    assert!(pin.is_some() && pin != extension, "the PIN's input is touched");
+    assert!(
+        pin.is_some() && pin != extension,
+        "the PIN's input is touched"
+    );
     r.ui.type_text("hotdesking", "4321");
     r.settle();
     // And back to the first, which is as high as a row.
@@ -1029,7 +1148,10 @@ fn hotdesking_by_touch() {
     // "Log in" is a button across the bottom, not a softkey.
     assert_eq!(r.ui.softkeys("hotdesking"), [] as [&str; 0]);
     assert_eq!(common::labels(&r, "hotdesking"), ["Log in"]);
-    assert_eq!(common::button(&r, "hotdesking", "Log in").fill, common::highlight());
+    assert_eq!(
+        common::button(&r, "hotdesking", "Log in").fill,
+        common::highlight()
+    );
     common::press(&mut r, "hotdesking", "Log in");
     assert!(
         r.commands()
@@ -1044,14 +1166,19 @@ fn hotdesking_by_touch() {
         p.selection = Some(Err("Invalid password (-199)".into()));
     });
     r.settle();
-    assert!(r.ui.shows("hotdesking", "Check the extension and the PIN"), "{:?}", r.ui.texts("hotdesking"));
+    assert!(
+        r.ui.shows("hotdesking", "Check the extension and the PIN"),
+        "{:?}",
+        r.ui.texts("hotdesking")
+    );
     assert_eq!(common::labels(&r, "hotdesking"), ["Try again"]);
     common::press(&mut r, "hotdesking", "Try again");
     assert_eq!(common::labels(&r, "hotdesking"), ["Log in"]);
 
     // The key that ends an input (Select, as the keyboard's sends it)
     // moves on to the PIN, and from the PIN logs in.
-    r.store.update::<opendeskphone_state::Provisioning, _>(|p| p.selection = None);
+    r.store
+        .update::<opendeskphone_state::Provisioning, _>(|p| p.selection = None);
     r.ui.type_text("hotdesking", "101");
     r.key("hotdesking", Key::Select);
     r.ui.type_text("hotdesking", "1234");
@@ -1069,7 +1196,8 @@ fn hotdesking_by_touch() {
     assert!(r.ui.shows("hotdesking", "Logged in as 101"));
 
     // "Log out" asks, with "Cancel" and "Log out".
-    r.store.update::<opendeskphone_state::Provisioning, _>(|p| p.selection = None);
+    r.store
+        .update::<opendeskphone_state::Provisioning, _>(|p| p.selection = None);
     assert_eq!(common::labels(&r, "hotdesking"), ["Log out"]);
     common::press(&mut r, "hotdesking", "Log out");
     assert!(r.ui.shows("hotdesking", "Log 101 out of this phone?"));
@@ -1078,7 +1206,11 @@ fn hotdesking_by_touch() {
     assert!(r.ui.shows("hotdesking", "Logged in as 101"));
     common::press(&mut r, "hotdesking", "Log out");
     common::press(&mut r, "hotdesking", "Log out");
-    assert!(r.commands().iter().any(|c| matches!(c, Command::SelectUser { id, .. } if id.is_empty())));
+    assert!(
+        r.commands()
+            .iter()
+            .any(|c| matches!(c, Command::SelectUser { id, .. } if id.is_empty()))
+    );
     assert!(r.ui.shows("hotdesking", "Logging out..."));
 }
 
@@ -1103,20 +1235,34 @@ fn contacts_by_touch() {
         ]
     );
     assert_eq!(r.ui.softkeys("contacts"), [] as [&str; 0]);
-    assert!(!r.commands().iter().any(|c| matches!(c, Command::Dial { .. })));
+    assert!(
+        !r.commands()
+            .iter()
+            .any(|c| matches!(c, Command::Dial { .. }))
+    );
     // The back button, and the search: its list is under the input.
     back(&mut r, "contacts");
     r.softkey("contacts", "Search");
     assert_eq!(r.ui.softkeys("contacts"), [] as [&str; 0]);
     r.ui.type_text("contacts", "bo");
     r.settle();
-    assert_eq!(r.ui.items("contacts"), vec![("Bob Young".to_string(), String::new())]);
+    assert_eq!(
+        r.ui.items("contacts"),
+        vec![("Bob Young".to_string(), String::new())]
+    );
     r.ui.tap("contacts", 400, 96 + 96 + 2 + 48);
     r.settle();
-    assert_eq!(r.ui.items("contacts"), vec![("Extension".to_string(), "102".to_string())]);
+    assert_eq!(
+        r.ui.items("contacts"),
+        vec![("Extension".to_string(), "102".to_string())]
+    );
     // Touching a number dials it.
     tap_list_row(&mut r, "contacts", 0);
-    assert!(r.commands().iter().any(|c| matches!(c, Command::Dial { target, .. } if target == "102")));
+    assert!(
+        r.commands()
+            .iter()
+            .any(|c| matches!(c, Command::Dial { target, .. } if target == "102"))
+    );
     assert_eq!(r.ui.top(), None);
     // From the list of a group, the back button goes to the groups.
     r.launch("contacts");
@@ -1130,16 +1276,29 @@ fn contacts_by_touch() {
 /// which is under the title (the buttons are where they are in it).
 fn press_in_list(r: &mut Rig, app: &str, label: &str) {
     let at = common::button(r, app, label).at;
-    r.ui.tap(app, at.x as i32 + at.width as i32 / 2, 96 + at.y as i32 + at.height as i32 / 2);
+    r.ui.tap(
+        app,
+        at.x as i32 + at.width as i32 / 2,
+        96 + at.y as i32 + at.height as i32 / 2,
+    );
     r.settle();
 }
 
 /// The PBX's playback call for the voicemail app rings, and is answered.
 fn playback_call(r: &mut Rig, id: u32) -> Call {
-    let mut call = Call::new(CallId(id), AccountId(0), Direction::Incoming, Party::default());
+    let mut call = Call::new(
+        CallId(id),
+        AccountId(0),
+        Direction::Incoming,
+        Party::default(),
+    );
     call.state = CallState::Ringing;
-    r.store.update::<opendeskphone_state::Calls, _>(|c| c.calls.push(call.clone()));
-    r.store.emit(Event::Push { name: "digium.incomingCall.voicemail".into(), body: String::new() });
+    r.store
+        .update::<opendeskphone_state::Calls, _>(|c| c.calls.push(call.clone()));
+    r.store.emit(Event::Push {
+        name: "digium.incomingCall.voicemail".into(),
+        body: String::new(),
+    });
     r.settle();
     call
 }
@@ -1157,9 +1316,18 @@ fn voicemail_by_touch() {
     // Touching a message opens its row, with Play, Call back (green), and
     // Delete (red) under it; nothing plays yet.
     tap_list_row(&mut r, "voicemail", 0);
-    assert_eq!(common::labels(&r, "voicemail"), ["Play", "Call back", "Delete"]);
-    assert_eq!(common::button(&r, "voicemail", "Call back").fill, common::green());
-    assert_eq!(common::button(&r, "voicemail", "Delete").fill, common::red());
+    assert_eq!(
+        common::labels(&r, "voicemail"),
+        ["Play", "Call back", "Delete"]
+    );
+    assert_eq!(
+        common::button(&r, "voicemail", "Call back").fill,
+        common::green()
+    );
+    assert_eq!(
+        common::button(&r, "voicemail", "Delete").fill,
+        common::red()
+    );
     assert_eq!(r.pbx.count("switchvox.users.voicemail.play"), 0);
     // Touched again, it closes.
     tap_list_row(&mut r, "voicemail", 0);
@@ -1169,11 +1337,22 @@ fn voicemail_by_touch() {
     // Play: the message's screen, with what `*`, `0`, and `#` do on the
     // other phones as buttons while it plays.
     press_in_list(&mut r, "voicemail", "Play");
-    assert_eq!(r.pbx.last("switchvox.users.voicemail.play").unwrap()["message_id"], "msg0001");
+    assert_eq!(
+        r.pbx.last("switchvox.users.voicemail.play").unwrap()["message_id"],
+        "msg0001"
+    );
     assert!(r.ui.shows("voicemail", "Connecting"));
     assert_eq!(
         common::labels(&r, "voicemail"),
-        ["Rewind", "Pause", "Skip", "Call back", "Move", "Mark read", "Delete"]
+        [
+            "Rewind",
+            "Pause",
+            "Skip",
+            "Call back",
+            "Move",
+            "Mark read",
+            "Delete"
+        ]
     );
     assert_eq!(r.ui.softkeys("voicemail"), [] as [&str; 0]);
     let mut call = playback_call(&mut r, 9);
@@ -1181,27 +1360,44 @@ fn voicemail_by_touch() {
     for (key, digit) in [("Rewind", '*'), ("Pause", '0'), ("Skip", '#')] {
         common::press(&mut r, "voicemail", key);
         assert!(
-            r.commands().iter().any(|c| matches!(c, Command::Dtmf { call, digit: d } if call.0 == 9 && *d == digit)),
+            r.commands().iter().any(
+                |c| matches!(c, Command::Dtmf { call, digit: d } if call.0 == 9 && *d == digit)
+            ),
             "{key}"
         );
     }
     // The message plays to its end: it is marked read, and its screen
     // stays, with what is done with a message that does not play.
     call.state = CallState::Ended(EndCause::RemoteHangup);
-    r.store.update::<opendeskphone_state::Calls, _>(|c| c.calls.clear());
+    r.store
+        .update::<opendeskphone_state::Calls, _>(|c| c.calls.clear());
     r.store.emit(Event::CallEnded { call });
     r.settle();
-    assert_eq!(r.pbx.last("switchvox.users.voicemail.markRead").unwrap()["message_ids"], json!(["msg0001"]));
+    assert_eq!(
+        r.pbx.last("switchvox.users.voicemail.markRead").unwrap()["message_ids"],
+        json!(["msg0001"])
+    );
     assert!(r.ui.shows("voicemail", "Alice") && !r.ui.shows("voicemail", "Connecting"));
-    assert_eq!(common::labels(&r, "voicemail"), ["Play", "Call back", "Move", "Mark unread", "Delete"]);
+    assert_eq!(
+        common::labels(&r, "voicemail"),
+        ["Play", "Call back", "Move", "Mark unread", "Delete"]
+    );
     // It is played again, and the back button stops it: the list, with
     // the message's row still open.
     common::press(&mut r, "voicemail", "Play");
     assert_eq!(r.pbx.count("switchvox.users.voicemail.play"), 2);
     playback_call(&mut r, 10);
     back(&mut r, "voicemail");
-    assert!(r.commands().iter().any(|c| matches!(c, Command::Hangup { call } if call.0 == 10)));
-    assert_eq!(common::labels(&r, "voicemail"), ["Play", "Call back", "Delete"], "back on the list");
+    assert!(
+        r.commands()
+            .iter()
+            .any(|c| matches!(c, Command::Hangup { call } if call.0 == 10))
+    );
+    assert_eq!(
+        common::labels(&r, "voicemail"),
+        ["Play", "Call back", "Delete"],
+        "back on the list"
+    );
 
     // The other message, from its row: "Delete" asks, on a screen with
     // "Cancel" and a red "Delete"; "Cancel" goes back to the list.
@@ -1210,9 +1406,16 @@ fn voicemail_by_touch() {
     press_in_list(&mut r, "voicemail", "Delete");
     assert!(r.ui.shows("voicemail", "Delete the message from 5551234?"));
     assert_eq!(common::labels(&r, "voicemail"), ["Cancel", "Delete"]);
-    assert_eq!(common::button(&r, "voicemail", "Delete").fill, common::red());
+    assert_eq!(
+        common::button(&r, "voicemail", "Delete").fill,
+        common::red()
+    );
     common::press(&mut r, "voicemail", "Cancel");
-    assert_eq!(common::labels(&r, "voicemail"), ["Play", "Call back", "Delete"], "back on the list");
+    assert_eq!(
+        common::labels(&r, "voicemail"),
+        ["Play", "Call back", "Delete"],
+        "back on the list"
+    );
     assert_eq!(r.pbx.count("switchvox.users.voicemail.remove"), 0);
     // From its screen, it is moved by touching a folder; the back button
     // leaves the folders for the message.
@@ -1224,16 +1427,25 @@ fn voicemail_by_touch() {
     common::press(&mut r, "voicemail", "Move");
     tap_list_row(&mut r, "voicemail", 1);
     let mv = r.pbx.last("switchvox.users.voicemail.move").unwrap();
-    assert_eq!((mv["folder_to"].as_str(), &mv["message_ids"]), (Some("Old"), &json!(["msg0000"])));
+    assert_eq!(
+        (mv["folder_to"].as_str(), &mv["message_ids"]),
+        (Some("Old"), &json!(["msg0000"]))
+    );
     // Back on the list, its row is still open.  Deleted from its screen;
     // "Cancel" there goes back to the message.
     press_in_list(&mut r, "voicemail", "Play");
     common::press(&mut r, "voicemail", "Delete");
     common::press(&mut r, "voicemail", "Cancel");
-    assert!(common::labels(&r, "voicemail").contains(&"Mark unread".to_string()), "back on the message");
+    assert!(
+        common::labels(&r, "voicemail").contains(&"Mark unread".to_string()),
+        "back on the message"
+    );
     common::press(&mut r, "voicemail", "Delete");
     common::press(&mut r, "voicemail", "Delete");
-    assert_eq!(r.pbx.last("switchvox.users.voicemail.remove").unwrap()["message_ids"], json!(["msg0000"]));
+    assert_eq!(
+        r.pbx.last("switchvox.users.voicemail.remove").unwrap()["message_ids"],
+        json!(["msg0000"])
+    );
 
     // A folder is opened by touching it; an empty one says so.
     r.softkey("voicemail", "Folders");
@@ -1241,7 +1453,10 @@ fn voicemail_by_touch() {
     tap_list_row(&mut r, "voicemail", 1);
     assert!(r.ui.shows("voicemail", "There are no messages in Old."));
     assert_eq!(r.ui.softkeys("voicemail"), ["Folders", "Refresh"]);
-    assert_eq!(r.pbx.last("switchvox.users.voicemail.getList").unwrap()["folder"], "Old");
+    assert_eq!(
+        r.pbx.last("switchvox.users.voicemail.getList").unwrap()["folder"],
+        "Old"
+    );
 }
 
 #[test]
@@ -1249,15 +1464,25 @@ fn voicemail_without_an_application_account_offers_to_call_voicemail_on_the_touc
     let mut r = touch_rig(FakeConfig::default());
     r.launch("voicemail");
     // No error and no "Retry": what there is instead.
-    assert!(r.ui.shows("voicemail", "Call voicemail to listen to them."), "{:?}", r.ui.texts("voicemail"));
+    assert!(
+        r.ui.shows("voicemail", "Call voicemail to listen to them."),
+        "{:?}",
+        r.ui.texts("voicemail")
+    );
     assert_eq!(r.pbx.requests().len(), 0, "the PBX is not asked");
     assert_eq!(common::labels(&r, "voicemail"), ["Call voicemail"]);
-    assert_eq!(common::button(&r, "voicemail", "Call voicemail").fill, common::green());
+    assert_eq!(
+        common::button(&r, "voicemail", "Call voicemail").fill,
+        common::green()
+    );
     common::press(&mut r, "voicemail", "Call voicemail");
-    assert!(r.commands().iter().any(|c| matches!(c, Command::DialVoicemail { account: None })));
+    assert!(
+        r.commands()
+            .iter()
+            .any(|c| matches!(c, Command::DialVoicemail { account: None }))
+    );
     assert_eq!(r.ui.top(), None);
 }
-
 
 #[test]
 fn a_playing_message_has_one_softkey_on_a_phone_with_keys() {
@@ -1295,7 +1520,10 @@ impl TouchPhone {
         let mut hal = opendeskphone_hal::Hal::sim(model);
         let sim = hal.sim.clone().unwrap();
         let store = Store::new(model);
-        let config = opendeskphone_ui::UiConfig { backlight_timeout_secs: 0, ..Default::default() };
+        let config = opendeskphone_ui::UiConfig {
+            backlight_timeout_secs: 0,
+            ..Default::default()
+        };
         let mut ui = opendeskphone_ui::Ui::from_hal(&mut hal, store.clone(), config);
         ui.set_fixed_time(Some((5_000_000, 1_794_607_087)));
         store.update::<System, _>(|s| {
@@ -1303,17 +1531,28 @@ impl TouchPhone {
             s.time_synced = true;
         });
         let commands = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        common::answer_commands(&store, Domain::Provisioning, commands.clone(), |_| Ok(Reply::Done));
+        common::answer_commands(&store, Domain::Provisioning, commands.clone(), |_| {
+            Ok(Reply::Done)
+        });
         common::answer_commands(&store, Domain::Calls, commands.clone(), |_| Ok(Reply::Done));
         let shell = opendeskphone_apps::uishell::UiShell::new(ui.handle(), model);
-        let mut cfg = opendeskphone_apps::ManagerConfig::rooted(common::staged(), &dir.0.join("nvdata"));
+        let mut cfg =
+            opendeskphone_apps::ManagerConfig::rooted(common::staged(), &dir.0.join("nvdata"));
         cfg.target = opendeskphone_apps::engine::Target::Pulley64;
         let pbx = FakePbx::default();
         let services = services_with_store(&pbx, fake, &FakeStore::default());
         let mut mgr =
-            opendeskphone_apps::AppManager::new(cfg, store.clone(), Box::new(shell), services).expect("engine");
+            opendeskphone_apps::AppManager::new(cfg, store.clone(), Box::new(shell), services)
+                .expect("engine");
         mgr.scan();
-        let mut phone = TouchPhone { ui, sim, mgr, commands, pbx, _dir: dir };
+        let mut phone = TouchPhone {
+            ui,
+            sim,
+            mgr,
+            commands,
+            pbx,
+            _dir: dir,
+        };
         phone.settle();
         phone
     }
@@ -1334,8 +1573,13 @@ impl TouchPhone {
 
     /// Touches the middle of the region that does `hit`.
     fn touch(&mut self, hit: opendeskphone_ui::Hit) {
-        let r = self.ui.canvas().hit_rect(hit).unwrap_or_else(|| panic!("no region {hit:?}"));
-        self.sim.touch_tap((r.x + r.w / 2) as u16, (r.y + r.h / 2) as u16);
+        let r = self
+            .ui
+            .canvas()
+            .hit_rect(hit)
+            .unwrap_or_else(|| panic!("no region {hit:?}"));
+        self.sim
+            .touch_tap((r.x + r.w / 2) as u16, (r.y + r.h / 2) as u16);
         self.settle();
     }
 
@@ -1358,7 +1602,9 @@ impl TouchPhone {
                 rgb.extend_from_slice(&[(p >> 16) as u8, (p >> 8) as u8, p as u8]);
             }
         }
-        let file = std::io::BufWriter::new(std::fs::File::create(dir.join(format!("D80-{name}.png"))).unwrap());
+        let file = std::io::BufWriter::new(
+            std::fs::File::create(dir.join(format!("D80-{name}.png"))).unwrap(),
+        );
         let mut enc = png::Encoder::new(file, w as u32, h as u32);
         enc.set_color(png::ColorType::Rgb);
         enc.set_depth(png::BitDepth::Eight);
@@ -1376,7 +1622,9 @@ fn hotdesking_is_logged_in_to_with_the_on_screen_keyboard() {
     assert_eq!(p.ui.screen_name(), "app:hotdesking");
     // The form opens with the extension focused: the number pad is up,
     // where the softkey buttons would be.
-    assert!(p.has(Cap::Char('1').hit()) && p.has(Cap::Char('.').hit()) && !p.has(Cap::Char('q').hit()));
+    assert!(
+        p.has(Cap::Char('1').hit()) && p.has(Cap::Char('.').hit()) && !p.has(Cap::Char('q').hit())
+    );
     assert!(!p.has(Hit::Key(Key::Soft(1))));
     p.type_keys("1011");
     p.touch(Cap::Backspace.hit());
@@ -1425,7 +1673,11 @@ fn the_keyboard_is_put_away_for_hotdesking_s_button() {
 fn the_calendar_on_the_touchscreen_in_a_picture() {
     // The evening of November 13, 2026, seven hours west.
     let clock = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(1_794_618_000));
-    let mut p = TouchPhone::with(FakeConfig { utc_offset: -7 * 3600, wall_time: Some(clock), ..FakeConfig::dasp() });
+    let mut p = TouchPhone::with(FakeConfig {
+        utc_offset: -7 * 3600,
+        wall_time: Some(clock),
+        ..FakeConfig::dasp()
+    });
     p.mgr.launch("calendar").unwrap();
     p.settle();
     assert_eq!(p.ui.screen_name(), "app:calendar");
@@ -1435,8 +1687,16 @@ fn the_calendar_on_the_touchscreen_in_a_picture() {
     // 171 high each, nearly to the bottom of the window.
     let c = p.ui.canvas();
     let ground = c.pixel(400, 1150);
-    assert_ne!(c.pixel(16 + 1, 104 + 48), ground, "the button to the month before");
-    assert_ne!(c.pixel(800 - 16 - 2, 104 + 48), ground, "the button to the month after");
+    assert_ne!(
+        c.pixel(16 + 1, 104 + 48),
+        ground,
+        "the button to the month before"
+    );
+    assert_ne!(
+        c.pixel(800 - 16 - 2, 104 + 48),
+        ground,
+        "the button to the month after"
+    );
     // The mark on today (Friday the 13th: the sixth column, the second
     // row of days) is a disc in the middle of the day's place: its middle
     // is marked, and the corners of the place are not.
@@ -1445,14 +1705,21 @@ fn the_calendar_on_the_touchscreen_in_a_picture() {
     let mark = c.pixel(x0, y0 - 30);
     assert_ne!(mark, ground, "today is marked");
     assert_eq!(c.pixel(x0 - 40, y0 - 40), ground, "a disc, not a square");
-    let run = |dy: i32| (1..400).take_while(|i| c.pixel(x0 + 25, y0 + dy * i) == mark).count();
+    let run = |dy: i32| {
+        (1..400)
+            .take_while(|i| c.pixel(x0 + 25, y0 + dy * i) == mark)
+            .count()
+    };
     let height = run(-1) + run(1) + 1;
     assert!((50..80).contains(&height), "{height}");
     // The month after: "Today" is the way back.
     p.sim.touch_tap(800 - 16 - 48, 104 + 48);
     p.settle();
     p.shot("calendar-next");
-    assert!(p.has(opendeskphone_ui::Hit::Key(Key::Soft(1))), "the Today button");
+    assert!(
+        p.has(opendeskphone_ui::Hit::Key(Key::Soft(1))),
+        "the Today button"
+    );
 }
 
 impl TouchPhone {
@@ -1488,7 +1755,11 @@ fn the_voicemail_screens_on_the_touchscreen_in_pictures() {
     p.tap(400, 1048 + 48);
     p.shot("voicemail-5-delete");
     let c = p.ui.canvas();
-    assert_ne!(c.pixel(600, 1048 + 10), c.pixel(200, 1048 + 10), "Cancel and Delete look unlike");
+    assert_ne!(
+        c.pixel(600, 1048 + 10),
+        c.pixel(200, 1048 + 10),
+        "Cancel and Delete look unlike"
+    );
 }
 
 #[test]
@@ -1498,8 +1769,18 @@ fn voicemail_without_an_application_account_in_a_picture() {
     p.settle();
     p.shot("voicemail-no-account");
     p.tap(400, 1048 + 48);
-    assert!(p.commands.lock().unwrap().iter().any(|c| matches!(c, Command::DialVoicemail { account: None })));
-    assert_ne!(p.ui.screen_name(), "app:voicemail", "the app gives the screen to the call");
+    assert!(
+        p.commands
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|c| matches!(c, Command::DialVoicemail { account: None }))
+    );
+    assert_ne!(
+        p.ui.screen_name(),
+        "app:voicemail",
+        "the app gives the screen to the call"
+    );
 }
 
 #[test]
@@ -1518,5 +1799,9 @@ fn a_queue_s_screen_on_the_touchscreen_in_pictures() {
     p.tap(400, 96 + 48);
     p.shot("queues-3-always");
     let c = p.ui.canvas();
-    assert_ne!(c.pixel(200, 1048 + 10), c.pixel(200, 1000), "the buttons across the bottom");
+    assert_ne!(
+        c.pixel(200, 1048 + 10),
+        c.pixel(200, 1000),
+        "the buttons across the bottom"
+    );
 }

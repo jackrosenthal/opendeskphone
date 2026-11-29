@@ -13,8 +13,8 @@ use std::time::Duration;
 
 use opendeskphone_espwifi::adapter::{Action, Link, Received};
 use opendeskphone_espwifi::{
-    self as proto, AdapterHello, Build, Decoder, Join, Reason, ScanResult, Security, State, Status, ToAdapter, ToHost,
-    UpdateError, UpdateState, UpdateStatus, capability, channel,
+    self as proto, AdapterHello, Build, Decoder, Join, Reason, ScanResult, Security, State, Status,
+    ToAdapter, ToHost, UpdateError, UpdateState, UpdateStatus, capability, channel,
 };
 use opendeskphone_net::dhcp4::{self, MsgType};
 use opendeskphone_net::packet::{build_udp4, checksum, parse_udp4};
@@ -70,7 +70,9 @@ impl Pty {
         // SAFETY: plain calls on a descriptor this function owns; ptsname
         // returns a static buffer copied before the next call.
         unsafe {
-            let m = libc::posix_openpt(libc::O_RDWR | libc::O_NOCTTY | libc::O_NONBLOCK | libc::O_CLOEXEC);
+            let m = libc::posix_openpt(
+                libc::O_RDWR | libc::O_NOCTTY | libc::O_NONBLOCK | libc::O_CLOEXEC,
+            );
             if m < 0 {
                 return Err(io::Error::last_os_error());
             }
@@ -79,7 +81,10 @@ impl Pty {
                 return Err(io::Error::last_os_error());
             }
             let name = std::ffi::CStr::from_ptr(libc::ptsname(m)).to_owned();
-            let s = libc::open(name.as_ptr(), libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC);
+            let s = libc::open(
+                name.as_ptr(),
+                libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC,
+            );
             if s < 0 {
                 return Err(io::Error::last_os_error());
             }
@@ -90,7 +95,10 @@ impl Pty {
             libc::tcsetattr(s, libc::TCSANOW, &t);
             let _ = std::fs::remove_file(path);
             std::os::unix::fs::symlink(name.to_str().unwrap(), path)?;
-            Ok(Pty { master, _slave: slave })
+            Ok(Pty {
+                master,
+                _slave: slave,
+            })
         }
     }
 }
@@ -116,8 +124,20 @@ struct Adapter {
 }
 
 fn new_link(boot_id: u32, build: Option<Build>) -> Link {
-    let capabilities = capability::WIFI | if build.is_some() { capability::FIRMWARE_UPDATE } else { 0 };
-    let hello = AdapterHello { version: proto::VERSION, capabilities, mac: MAC, max_baud: 3_000_000, boot_id, build };
+    let capabilities = capability::WIFI
+        | if build.is_some() {
+            capability::FIRMWARE_UPDATE
+        } else {
+            0
+        };
+    let hello = AdapterHello {
+        version: proto::VERSION,
+        capabilities,
+        mac: MAC,
+        max_baud: 3_000_000,
+        boot_id,
+        build,
+    };
     Link::new(hello, 4, 8, u16::from(build.is_some()))
 }
 
@@ -150,7 +170,14 @@ pub async fn run(pty: Pty, shared: Arc<Mutex<Shared>>) {
 /// A frame of the Wi-Fi channel waiting for the phone's credit.
 enum Queued {
     Status(Status),
-    Scan { id: u8, bssid: [u8; 6], rssi: i8, freq_mhz: u16, security: Security, ssid: Vec<u8> },
+    Scan {
+        id: u8,
+        bssid: [u8; 6],
+        rssi: i8,
+        freq_mhz: u16,
+        security: Security,
+        ssid: Vec<u8>,
+    },
 }
 
 impl Adapter {
@@ -179,7 +206,11 @@ impl Adapter {
             let restart = self.restart_at.is_some_and(|t| Instant::now() >= t);
             let (silent, reboot, build) = {
                 let mut sh = self.shared.lock().unwrap();
-                (sh.silent, std::mem::take(&mut sh.reboot) || restart, sh.build)
+                (
+                    sh.silent,
+                    std::mem::take(&mut sh.reboot) || restart,
+                    sh.build,
+                )
             };
             if reboot {
                 self.boot_id += 1;
@@ -275,7 +306,14 @@ impl Adapter {
             let now = self.now();
             let n = match &q {
                 Queued::Status(st) => self.link.encode(&ToHost::Status(*st), now, &mut buf),
-                Queued::Scan { id, bssid, rssi, freq_mhz, security, ssid } => self.link.encode(
+                Queued::Scan {
+                    id,
+                    bssid,
+                    rssi,
+                    freq_mhz,
+                    security,
+                    ssid,
+                } => self.link.encode(
                     &ToHost::ScanResult(ScanResult {
                         id: *id,
                         bssid: *bssid,
@@ -293,13 +331,17 @@ impl Adapter {
         while self.link.can_send(channel::UPDATE)
             && let Some(st) = self.update_out.pop_front()
         {
-            let n = self.link.encode(&ToHost::UpdateStatus(st), self.now(), &mut buf);
+            let n = self
+                .link
+                .encode(&ToHost::UpdateStatus(st), self.now(), &mut buf);
             self.out.extend(&buf[..n]);
         }
         while self.link.can_send(channel::ETHERNET)
             && let Some(f) = self.ethernet.pop_front()
         {
-            let n = self.link.encode(&ToHost::Ethernet(&f), self.now(), &mut buf);
+            let n = self
+                .link
+                .encode(&ToHost::Ethernet(&f), self.now(), &mut buf);
             self.out.extend(&buf[..n]);
         }
     }
@@ -334,14 +376,17 @@ impl Adapter {
         match msg {
             ToAdapter::Scan { id, .. } => {
                 if id != self.status.scan {
-                    let ap = |ssid: &[u8], last: u8, rssi: i8, freq_mhz: u16, security: Security| Queued::Scan {
-                        id,
-                        bssid: [2, 0x98, 0, 0, 0, last],
-                        rssi,
-                        freq_mhz,
-                        security,
-                        ssid: ssid.to_vec(),
-                    };
+                    let ap =
+                        |ssid: &[u8], last: u8, rssi: i8, freq_mhz: u16, security: Security| {
+                            Queued::Scan {
+                                id,
+                                bssid: [2, 0x98, 0, 0, 0, last],
+                                rssi,
+                                freq_mhz,
+                                security,
+                                ssid: ssid.to_vec(),
+                            }
+                        };
                     self.wifi.extend([
                         ap(SSID, BSSID[5], -45, 2437, Security::Wpa2Psk),
                         ap(b"cafe", 3, -60, 2412, Security::Open),
@@ -353,14 +398,27 @@ impl Adapter {
                 }
                 self.send_status();
             }
-            ToAdapter::Join(Join { id, ssid, passphrase, hidden, .. }) => {
+            ToAdapter::Join(Join {
+                id,
+                ssid,
+                passphrase,
+                hidden,
+                ..
+            }) => {
                 if id != self.status.command {
-                    self.shared.lock().unwrap().joins.push((ssid.to_vec(), hidden));
+                    self.shared
+                        .lock()
+                        .unwrap()
+                        .joins
+                        .push((ssid.to_vec(), hidden));
                     self.status.command = id;
                     self.status.reason = Reason::None;
                     if ssid == SSID {
                         self.status.state = State::Connecting;
-                        self.joining = Some((now + Duration::from_millis(300), passphrase == PASSPHRASE.as_bytes()));
+                        self.joining = Some((
+                            now + Duration::from_millis(300),
+                            passphrase == PASSPHRASE.as_bytes(),
+                        ));
                     } else {
                         self.status.state = State::Disconnected;
                         self.status.reason = Reason::NotFound;
@@ -371,7 +429,12 @@ impl Adapter {
             }
             ToAdapter::Leave { id } => {
                 if id != self.status.command {
-                    self.status = Status { command: id, scan: self.status.scan, reason: Reason::Left, ..Status::default() };
+                    self.status = Status {
+                        command: id,
+                        scan: self.status.scan,
+                        reason: Reason::Left,
+                        ..Status::default()
+                    };
                     self.joining = None;
                 }
                 self.send_status();
@@ -492,10 +555,18 @@ impl Adapter {
                 reply.yiaddr = LEASED;
                 reply.siaddr = GATEWAY;
                 reply.set_type(kind);
-                reply.options.insert(dhcp4::OPT_SERVER_ID, GATEWAY.octets().to_vec());
-                reply.options.insert(dhcp4::OPT_LEASE_TIME, 600u32.to_be_bytes().to_vec());
-                reply.options.insert(dhcp4::OPT_SUBNET, vec![255, 255, 255, 0]);
-                reply.options.insert(dhcp4::OPT_ROUTER, GATEWAY.octets().to_vec());
+                reply
+                    .options
+                    .insert(dhcp4::OPT_SERVER_ID, GATEWAY.octets().to_vec());
+                reply
+                    .options
+                    .insert(dhcp4::OPT_LEASE_TIME, 600u32.to_be_bytes().to_vec());
+                reply
+                    .options
+                    .insert(dhcp4::OPT_SUBNET, vec![255, 255, 255, 0]);
+                reply
+                    .options
+                    .insert(dhcp4::OPT_ROUTER, GATEWAY.octets().to_vec());
                 let ip = build_udp4(GATEWAY, 67, Ipv4Addr::BROADCAST, 68, 0, &reply.encode());
                 Some(frame([0xff; 6], 0x0800, &ip))
             }

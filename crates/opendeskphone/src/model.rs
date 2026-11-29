@@ -25,8 +25,16 @@ pub enum Family {
 }
 
 impl Model {
-    pub const ALL: [Model; 8] =
-        [Model::D40, Model::D45, Model::D50, Model::D60, Model::D62, Model::D65, Model::D70, Model::D80];
+    pub const ALL: [Model; 8] = [
+        Model::D40,
+        Model::D45,
+        Model::D50,
+        Model::D60,
+        Model::D62,
+        Model::D65,
+        Model::D70,
+        Model::D80,
+    ];
 
     pub fn family(self) -> Family {
         match self {
@@ -60,7 +68,11 @@ impl fmt::Display for Model {
 impl FromStr for Model {
     type Err = ();
     fn from_str(s: &str) -> Result<Self, ()> {
-        Model::ALL.iter().copied().find(|m| m.name().eq_ignore_ascii_case(s.trim())).ok_or(())
+        Model::ALL
+            .iter()
+            .copied()
+            .find(|m| m.name().eq_ignore_ascii_case(s.trim()))
+            .ok_or(())
     }
 }
 
@@ -128,8 +140,14 @@ pub struct Detected {
 /// image) is the cross-check and the fallback.
 pub fn decide(cmdline: Option<Model>, devicetree: Option<Model>) -> Option<Detected> {
     match (cmdline, devicetree) {
-        (Some(c), Some(d)) => Some(Detected { model: c, cross_checked: c == d }),
-        (Some(m), None) | (None, Some(m)) => Some(Detected { model: m, cross_checked: false }),
+        (Some(c), Some(d)) => Some(Detected {
+            model: c,
+            cross_checked: c == d,
+        }),
+        (Some(m), None) | (None, Some(m)) => Some(Detected {
+            model: m,
+            cross_checked: false,
+        }),
         (None, None) => None,
     }
 }
@@ -166,7 +184,10 @@ mod tests {
     fn decision() {
         assert_eq!(
             decide(Some(Model::D60), Some(Model::D60)),
-            Some(Detected { model: Model::D60, cross_checked: true })
+            Some(Detected {
+                model: Model::D60,
+                cross_checked: true
+            })
         );
         let d = decide(Some(Model::D60), Some(Model::D62)).unwrap();
         assert_eq!((d.model, d.cross_checked), (Model::D60, false));
@@ -181,7 +202,11 @@ mod tests {
             let config = opendeskphone_config::Model::from(model);
             let state = opendeskphone_state::Model::from(model);
             assert_eq!((config.name(), state.name()), (model.name(), model.name()));
-            assert_eq!(config.max_accounts(), usize::from(state.max_accounts()), "{model}");
+            assert_eq!(
+                config.max_accounts(),
+                usize::from(state.max_accounts()),
+                "{model}"
+            );
             assert_eq!(config.has_themes(), state.is_color(), "{model}");
         }
     }

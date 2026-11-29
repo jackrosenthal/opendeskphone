@@ -99,7 +99,9 @@ impl Config {
     /// Certificates and keys carried in the configuration.
     pub fn provisioned_certs(&self) -> ProvisionedCerts {
         let mut out = ProvisionedCerts::default();
-        let Some(certs) = self.root().child("certs") else { return out };
+        let Some(certs) = self.root().child("certs") else {
+            return out;
+        };
         let entry = |e: &crate::xml::Element| CertEntry {
             label: e.attr("label").unwrap_or_default().to_owned(),
             md5: e.attr("md5").filter(|m| !m.is_empty()).map(str::to_owned),
@@ -199,22 +201,38 @@ impl Nvdata {
         Ok(change)
     }
 
-    fn write_client_certs(&self, certs: &ProvisionedCerts, change: &mut TrustChange) -> io::Result<()> {
+    fn write_client_certs(
+        &self,
+        certs: &ProvisionedCerts,
+        change: &mut TrustChange,
+    ) -> io::Result<()> {
         let files = certs
             .client_certs
             .iter()
             .map(|c| (c, pem_certificate(&c.body)))
-            .chain(certs.client_keys.iter().map(|k| (k, pem_key(&k.body, k.key_type.as_deref()))));
+            .chain(
+                certs
+                    .client_keys
+                    .iter()
+                    .map(|k| (k, pem_key(&k.body, k.key_type.as_deref()))),
+            );
         for (entry, pem) in files {
             if !crate::nvdata::valid_name(&entry.label) {
-                change.skipped.push(format!("client certificate or key with unusable label {:?}", entry.label));
+                change.skipped.push(format!(
+                    "client certificate or key with unusable label {:?}",
+                    entry.label
+                ));
                 continue;
             }
             if entry.body.is_empty() {
                 change.skipped.push(format!("{}: empty", entry.label));
                 continue;
             }
-            self.write_if_changed(&format!("{CLIENT_DIR}/{}", entry.label), pem.as_bytes(), change)?;
+            self.write_if_changed(
+                &format!("{CLIENT_DIR}/{}", entry.label),
+                pem.as_bytes(),
+                change,
+            )?;
             self.note_md5(entry, change)?;
         }
         Ok(())

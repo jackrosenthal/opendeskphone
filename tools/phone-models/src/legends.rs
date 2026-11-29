@@ -52,7 +52,9 @@ fn icon(name: &str, c: &str) -> String {
         "minus" => format!(r#"<path d="M4 12h16" {s} stroke-width="4"/>"#),
         "plus" => format!(r#"<path d="M4 12h16M12 4v16" {s} stroke-width="4"/>"#),
         // The dial pad's star: six square-ended arms.
-        "asterisk" => format!(r#"<path d="M12 2v20M3.34 7l17.32 10M3.34 17l17.32-10" fill="none" stroke="{c}" stroke-width="3.4"/>"#),
+        "asterisk" => format!(
+            r#"<path d="M12 2v20M3.34 7l17.32 10M3.34 17l17.32-10" fill="none" stroke="{c}" stroke-width="3.4"/>"#
+        ),
         "msgs" => format!(
             r#"<rect x="1" y="5" width="22" height="14" rx="1.5" fill="{c}"/><path d="M1.5 6l10.5 8L22.5 6" fill="none" stroke="{CUT}" stroke-width="1.6"/>"#
         ),
@@ -65,7 +67,10 @@ fn icon(name: &str, c: &str) -> String {
             r#"{}<path d="M14.4 6.06A4.2 4.2 0 1 0 19.8 3.56" fill="none" stroke="{c}" stroke-width="2"/><path d="M16.15 3.3L19.8.9v4.8z" fill="{c}"/>"#,
             handset(c, LEANING)
         ),
-        "hold" => format!(r#"{}<path d="M16.3 2.8v6.4M20.1 2.8v6.4" fill="none" stroke="{c}" stroke-width="2.2"/>"#, handset(c, LEANING)),
+        "hold" => format!(
+            r#"{}<path d="M16.3 2.8v6.4M20.1 2.8v6.4" fill="none" stroke="{c}" stroke-width="2.2"/>"#,
+            handset(c, LEANING)
+        ),
         "conf" => format!(
             "{}{}{}",
             handset(c, "translate(3.8 12) scale(.8)"),
@@ -84,7 +89,9 @@ fn icon(name: &str, c: &str) -> String {
         "menu" => format!(
             r#"<path d="M5 11.5h14M5 16h14M5 20.5h14" fill="none" stroke="{c}" stroke-width="2.6"/><path d="M10 5l2.5 2.5L17.5 2" {s} stroke-width="2.2"/>"#
         ),
-        "status" => format!(r#"<circle cx="12" cy="12" r="9" {s} stroke-width="2.4"/><path d="M7 12h10" {s} stroke-width="3"/>"#),
+        "status" => format!(
+            r#"<circle cx="12" cy="12" r="9" {s} stroke-width="2.4"/><path d="M7 12h10" {s} stroke-width="3"/>"#
+        ),
         // New family (D60, D65): drawn face on.
         "headset" => format!(
             r#"<path d="M5.4 11.5v-1a6.6 7.4 0 0 1 13.2 0v1" {s} stroke-width="1.5"/><rect x="3.6" y="9.4" width="3.6" height="7.8" rx="1.3" fill="{c}"/><rect x="16.8" y="9.4" width="3.6" height="7.8" rx="1.3" fill="{c}"/><path d="M3.1 11.5L1 13.3l2.1 1.8zM20.9 11.5l2.1 1.8-2.1 1.8z" fill="{c}"/><path d="M18.6 17.2q0 2.9-3.3 3.5" {s} stroke-width="1.4"/><circle cx="14.2" cy="20.8" r="1.25" fill="none" stroke="{c}" stroke-width="1.1"/>"#
@@ -143,29 +150,63 @@ pub fn svg(p: &Panel, px_per_unit: f64, rocker: bool) -> String {
                 // across the middle, where the key pivots.
                 let s = k.size.unwrap();
                 for (name, cx) in [(a, k.cx - k.w / 2.0 + 11.0), (b, k.cx + k.w / 2.0 - 11.0)] {
-                    let _ = write!(o, r#"<g transform="translate({} {}) scale({})">{}</g>"#, cx - s / 2.0, k.cy - s / 2.0, s / 24.0, icon(name, ink));
+                    let _ = write!(
+                        o,
+                        r#"<g transform="translate({} {}) scale({})">{}</g>"#,
+                        cx - s / 2.0,
+                        k.cy - s / 2.0,
+                        s / 24.0,
+                        icon(name, ink)
+                    );
                 }
-                let _ = write!(o, r##"<rect x="{}" y="{}" width="0.9" height="{}" fill="#9aa1a8"/>"##, k.cx - 0.45, k.cy - k.h / 2.0, k.h);
+                let _ = write!(
+                    o,
+                    r##"<rect x="{}" y="{}" width="0.9" height="{}" fill="#9aa1a8"/>"##,
+                    k.cx - 0.45,
+                    k.cy - k.h / 2.0,
+                    k.h
+                );
             }
             Legend::Icon(name) => {
                 let s = k.size.unwrap_or(16.0);
-                let _ = write!(o, r#"<g transform="translate({} {}) scale({})">{}</g>"#, k.cx - s / 2.0, k.cy - s / 2.0, s / 24.0, icon(name, ink));
+                let _ = write!(
+                    o,
+                    r#"<g transform="translate({} {}) scale({})">{}</g>"#,
+                    k.cx - s / 2.0,
+                    k.cy - s / 2.0,
+                    s / 24.0,
+                    icon(name, ink)
+                );
             }
             Legend::Text(t) => {
                 let fs = k.size.unwrap();
-                let _ = write!(o, r#"<text x="{}" y="{}" font-size="{fs}" fill="{ink}" {text}>{t}</text>"#, k.cx, k.cy + fs * 0.355);
+                let _ = write!(
+                    o,
+                    r#"<text x="{}" y="{}" font-size="{fs}" fill="{ink}" {text}>{t}</text>"#,
+                    k.cx,
+                    k.cy + fs * 0.355
+                );
             }
             Legend::Digit(d, letters) => {
                 if let Some(letters) = letters.filter(|l| !l.is_empty()) {
                     let fs = k.h * 0.23;
                     let y = k.cy - k.h * 0.27 + fs * 0.355;
-                    let _ = write!(o, r#"<text x="{}" y="{y}" font-size="{fs}" fill="{ink}" {text}>{letters}</text>"#, k.cx);
+                    let _ = write!(
+                        o,
+                        r#"<text x="{}" y="{y}" font-size="{fs}" fill="{ink}" {text}>{letters}</text>"#,
+                        k.cx
+                    );
                 }
                 // A key with a row for letters (empty on the 1 key) has the
                 // digit below the row; a key without, in the middle.
                 let fs = k.h * 0.52;
                 let yc = k.cy + if letters.is_some() { k.h * 0.16 } else { 0.0 };
-                let _ = write!(o, r#"<text x="{}" y="{}" font-size="{fs}" fill="{ink}" {text}>{d}</text>"#, k.cx, yc + fs * 0.355);
+                let _ = write!(
+                    o,
+                    r#"<text x="{}" y="{}" font-size="{fs}" fill="{ink}" {text}>{d}</text>"#,
+                    k.cx,
+                    yc + fs * 0.355
+                );
             }
         }
     }
@@ -177,7 +218,8 @@ pub fn svg(p: &Panel, px_per_unit: f64, rocker: bool) -> String {
 pub fn rasterize(svg: &str, fonts: &Path) -> Result<Rgba, String> {
     let mut opt = usvg::Options::default();
     let font = fonts.join("Roboto-Bold.ttf");
-    opt.fontdb_mut().load_font_data(std::fs::read(&font).map_err(|e| format!("{}: {e}", font.display()))?);
+    opt.fontdb_mut()
+        .load_font_data(std::fs::read(&font).map_err(|e| format!("{}: {e}", font.display()))?);
     let tree = usvg::Tree::from_str(svg, &opt).map_err(|e| e.to_string())?;
     let size = tree.size().to_int_size();
     let mut pm = tiny_skia::Pixmap::new(size.width(), size.height()).ok_or("an empty picture")?;
@@ -191,5 +233,9 @@ pub fn rasterize(svg: &str, fonts: &Path) -> Result<Rgba, String> {
             }
         }
     }
-    Ok(Rgba { width: size.width(), height: size.height(), pixels: px })
+    Ok(Rgba {
+        width: size.width(),
+        height: size.height(),
+        pixels: px,
+    })
 }

@@ -152,7 +152,9 @@ impl Budget {
     pub fn left(&self) -> Duration {
         let elapsed = self.since.elapsed();
         let ran = elapsed.saturating_sub(self.waited);
-        self.limit.saturating_sub(ran).min(self.whole.saturating_sub(elapsed))
+        self.limit
+            .saturating_sub(ran)
+            .min(self.whole.saturating_sub(elapsed))
     }
 
     /// What is left of `whole`.
@@ -375,7 +377,10 @@ pub(crate) fn phone_key(k: &api::types::Key) -> Option<Key> {
         K::Contacts => Key::Contacts,
         K::Apps => Key::Apps,
         K::Menu => Key::Menu,
-        K::Expansion(e) => Key::Expansion { module: e.module, key: e.key },
+        K::Expansion(e) => Key::Expansion {
+            module: e.module,
+            key: e.key,
+        },
         K::Other(code) => Key::Unknown(code),
     })
 }
@@ -416,18 +421,25 @@ pub(crate) fn pbx_outcome(
 ) -> Result<PbxResult, PbxError> {
     let bytes = reply.map_err(PbxError::Transport)?;
     let Ok(v) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
-        return Err(PbxError::Transport("the server's reply was not JSON".into()));
+        return Err(PbxError::Transport(
+            "the server's reply was not JSON".into(),
+        ));
     };
     let Some(r) = v.get("response") else {
-        return Err(PbxError::Transport("the server's reply had no response".into()));
+        return Err(PbxError::Transport(
+            "the server's reply had no response".into(),
+        ));
     };
     if let Some(e) = r.get("errors") {
         return Err(PbxError::Server(crate::pbxapi::server_error(e)));
     }
     let Some(result) = r.get("result") else {
-        return Err(PbxError::Transport("the server's reply had no result".into()));
+        return Err(PbxError::Transport(
+            "the server's reply had no result".into(),
+        ));
     };
-    read(result).ok_or_else(|| PbxError::Transport("the server's reply was not the method's".into()))
+    read(result)
+        .ok_or_else(|| PbxError::Transport("the server's reply was not the method's".into()))
 }
 
 /// Days-from-civil inverse: (year, month, day) for days since 1970-01-01.
@@ -443,7 +455,12 @@ fn civil(days: i64) -> (i64, u32, u32) {
     (yoe + era * 400 + i64::from(m <= 2), m, d)
 }
 
-pub(crate) fn format_time(unix: u64, offset: i32, h24: bool, style: api::l10n::TimeStyle) -> String {
+pub(crate) fn format_time(
+    unix: u64,
+    offset: i32,
+    h24: bool,
+    style: api::l10n::TimeStyle,
+) -> String {
     use api::l10n::TimeStyle;
     let t = unix as i64 + offset as i64;
     let (days, secs) = (t.div_euclid(86_400), t.rem_euclid(86_400));
@@ -609,7 +626,8 @@ impl api::runtime::Host for AppCtx {
         let mut bytes = [0u8; 8];
         if getrandom::fill(&mut bytes).is_err() {
             // No kernel source (not on the phone): the clocks, stirred.
-            let t = opendeskphone_state::clock::mono_ms() ^ opendeskphone_state::clock::unix_secs().rotate_left(32);
+            let t = opendeskphone_state::clock::mono_ms()
+                ^ opendeskphone_state::clock::unix_secs().rotate_left(32);
             return t.wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(29) ^ t;
         }
         u64::from_le_bytes(bytes)
@@ -760,7 +778,9 @@ impl api::timers::Host for AppCtx {
     fn set(&mut self, delay_ms: u32, repeat: bool) -> Result<u32, Error> {
         // A handful of timers is plenty; refuse to grow without bound.
         if self.timers.len() >= TIMERS_MAX {
-            return Err(Error::Failed(format!("an app may have {TIMERS_MAX} timers")));
+            return Err(Error::Failed(format!(
+                "an app may have {TIMERS_MAX} timers"
+            )));
         }
         self.next_timer = self.next_timer.wrapping_add(1).max(1);
         let id = self.next_timer;
@@ -1034,7 +1054,9 @@ impl api::pbx::Host for AppCtx {
         per_page: u32,
         page: u32,
     ) -> u32 {
-        self.pbx_call(crate::pbxapi::voicemail_messages(folder, sort, descending, per_page, page))
+        self.pbx_call(crate::pbxapi::voicemail_messages(
+            folder, sort, descending, per_page, page,
+        ))
     }
     fn voicemail_folders(&mut self) -> u32 {
         self.pbx_call(crate::pbxapi::voicemail_folders())
@@ -1162,7 +1184,12 @@ impl api::storage::Host for AppCtx {
             }),
         }
     }
-    fn remove(&mut self, location: StorageLocation, key: String, expect: Option<u64>) -> StorageReply {
+    fn remove(
+        &mut self,
+        location: StorageLocation,
+        key: String,
+        expect: Option<u64>,
+    ) -> StorageReply {
         match store_scope(location) {
             None => StorageReply::Done(storage_outcome(self.local.remove(&key, expect))),
             Some(scope) => self.store_request(|app| StoreOp::Remove {
@@ -1335,7 +1362,9 @@ impl api::presence::Host for AppCtx {
     fn observe(&mut self, target: String) -> Result<(), Error> {
         if !self.presence_observed.contains(&target) && self.presence_observed.len() >= PRESENCE_MAX
         {
-            return Err(Error::Failed(format!("an app may observe {PRESENCE_MAX} targets")));
+            return Err(Error::Failed(format!(
+                "an app may observe {PRESENCE_MAX} targets"
+            )));
         }
         self.presence_observed.insert(target);
         Ok(())
@@ -1350,7 +1379,11 @@ impl api::presence::Host for AppCtx {
             .find(|e| entry_matches(e, &target))
             .map(|e| presence_of(e, &target))
     }
-    fn set_status(&mut self, status: api::types::PresenceStatus, text: String) -> Result<(), Error> {
+    fn set_status(
+        &mut self,
+        status: api::types::PresenceStatus,
+        text: String,
+    ) -> Result<(), Error> {
         use api::types::PresenceStatus as P;
         let status = match status {
             P::Available => PresenceStatus::Available,
@@ -1378,7 +1411,9 @@ impl api::presence::Host for AppCtx {
 impl api::events::Host for AppCtx {
     fn observe(&mut self, name: String) -> Result<(), Error> {
         if !self.observed.contains(&name) && self.observed.len() >= OBSERVED_MAX {
-            return Err(Error::Failed(format!("an app may observe {OBSERVED_MAX} names")));
+            return Err(Error::Failed(format!(
+                "an app may observe {OBSERVED_MAX} names"
+            )));
         }
         self.observed.insert(name);
         Ok(())
@@ -1390,8 +1425,12 @@ impl api::events::Host for AppCtx {
         if crate::manifest::validate_name(&app).is_err() {
             return Err("bad app name".into());
         }
-        let running =
-            app == self.name || self.peers().installed.iter().any(|a| a.name == app && a.running);
+        let running = app == self.name
+            || self
+                .peers()
+                .installed
+                .iter()
+                .any(|a| a.name == app && a.running);
         if !running {
             return Err(format!("the app {app:?} is not running"));
         }
@@ -1590,7 +1629,10 @@ impl api::alarms::Host for AppCtx {
         self.alarm_command(Command::RemoveAlarm { id }).map(|_| ())
     }
     fn tones(&mut self) -> Vec<String> {
-        self.store.get::<opendeskphone_state::Alarms>().tones.clone()
+        self.store
+            .get::<opendeskphone_state::Alarms>()
+            .tones
+            .clone()
     }
     fn preview(&mut self, tone: Option<String>) {
         let now = opendeskphone_state::clock::mono_ms();
@@ -1682,7 +1724,11 @@ impl api::canvas::Host for AppCtx {
             Some((win, Some(id))) => win.draw(id, ops),
             _ => false,
         };
-        if drawn { Ok(()) } else { Err("not a canvas".into()) }
+        if drawn {
+            Ok(())
+        } else {
+            Err("not a canvas".into())
+        }
     }
 }
 
@@ -1733,8 +1779,14 @@ mod tests {
         assert_eq!(format_time(t, 0, true, Time), "22:05");
         assert_eq!(format_time(t, 0, false, Time), "10:05 PM");
         assert_eq!(format_time(t, 0, true, Date), "Nov 13, 2026");
-        assert_eq!(format_time(t, -6 * 3600, false, DateAndTime), "Nov 13, 2026 4:05 PM");
-        assert_eq!(format_time(0, 0, false, DateAndTime), "Jan 1, 1970 12:00 AM");
+        assert_eq!(
+            format_time(t, -6 * 3600, false, DateAndTime),
+            "Nov 13, 2026 4:05 PM"
+        );
+        assert_eq!(
+            format_time(0, 0, false, DateAndTime),
+            "Jan 1, 1970 12:00 AM"
+        );
     }
 
     #[test]
@@ -1822,15 +1874,34 @@ mod tests {
             command_error(CommandError::Timeout),
             Error::Failed(why) if why.contains("may still happen")
         ));
-        assert!(matches!(command_error(CommandError::Dropped), Error::Failed(_)));
+        assert!(matches!(
+            command_error(CommandError::Dropped),
+            Error::Failed(_)
+        ));
     }
 
     #[test]
     fn the_line_lamps_are_those_of_the_line_keys() {
         use opendeskphone_state::Model;
-        let lines = |m| Lamp::for_model(m).into_iter().filter(|l| matches!(l, Lamp::Line(_))).count();
-        assert_eq!([lines(Model::D60), lines(Model::D62), lines(Model::D65)], [2, 2, 6]);
-        assert_eq!([lines(Model::D40), lines(Model::D45), lines(Model::D50), lines(Model::D70)], [2, 2, 4, 6]);
+        let lines = |m| {
+            Lamp::for_model(m)
+                .into_iter()
+                .filter(|l| matches!(l, Lamp::Line(_)))
+                .count()
+        };
+        assert_eq!(
+            [lines(Model::D60), lines(Model::D62), lines(Model::D65)],
+            [2, 2, 6]
+        );
+        assert_eq!(
+            [
+                lines(Model::D40),
+                lines(Model::D45),
+                lines(Model::D50),
+                lines(Model::D70)
+            ],
+            [2, 2, 4, 6]
+        );
     }
 
     #[test]

@@ -93,7 +93,9 @@ pub struct Bss {
 
 impl Bss {
     pub fn ssid(&self) -> Option<&[u8]> {
-        wpa::elements(&self.ies).find(|(id, _)| *id == wpa::EID_SSID).map(|(_, d)| d)
+        wpa::elements(&self.ies)
+            .find(|(id, _)| *id == wpa::EID_SSID)
+            .map(|(_, d)| d)
     }
 
     /// The RSN element, header included.
@@ -127,11 +129,24 @@ pub struct ConnectParams<'a> {
 /// An nl80211 notification.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
-    ScanDone { ifindex: u32 },
-    ScanAborted { ifindex: u32 },
+    ScanDone {
+        ifindex: u32,
+    },
+    ScanAborted {
+        ifindex: u32,
+    },
     /// The result of a connection attempt: status 0 is success.
-    Connect { ifindex: u32, status: u16, bssid: Option<MacAddr>, timed_out: bool },
-    Disconnect { ifindex: u32, reason: u16, by_ap: bool },
+    Connect {
+        ifindex: u32,
+        status: u16,
+        bssid: Option<MacAddr>,
+        timed_out: bool,
+    },
+    Disconnect {
+        ifindex: u32,
+        reason: u16,
+        by_ap: bool,
+    },
 }
 
 fn genl(family: u16, cmd: u8, flags: u16) -> Msg {
@@ -174,7 +189,13 @@ fn parse_family(p: &[u8]) -> Option<(u16, Vec<(String, u32)>)> {
 
 fn parse_bss(p: &[u8]) -> Option<Bss> {
     let (_, nested) = attrs(p.get(4..)?).find(|(ty, _)| *ty == ATTR_BSS)?;
-    let mut b = Bss { bssid: MacAddr::default(), freq_mhz: 0, signal_mbm: 0, capability: 0, ies: Vec::new() };
+    let mut b = Bss {
+        bssid: MacAddr::default(),
+        freq_mhz: 0,
+        signal_mbm: 0,
+        capability: 0,
+        ies: Vec::new(),
+    };
     let mut beacon_ies = None;
     let mut bssid = None;
     for (ty, d) in attrs(nested) {
@@ -218,8 +239,17 @@ fn parse_event(p: &[u8]) -> Option<Event> {
     Some(match cmd {
         CMD_NEW_SCAN_RESULTS => Event::ScanDone { ifindex },
         CMD_SCAN_ABORTED => Event::ScanAborted { ifindex },
-        CMD_CONNECT => Event::Connect { ifindex, status, bssid: mac, timed_out },
-        CMD_DISCONNECT => Event::Disconnect { ifindex, reason, by_ap },
+        CMD_CONNECT => Event::Connect {
+            ifindex,
+            status,
+            bssid: mac,
+            timed_out,
+        },
+        CMD_DISCONNECT => Event::Disconnect {
+            ifindex,
+            reason,
+            by_ap,
+        },
         _ => return None,
     })
 }
@@ -244,7 +274,12 @@ impl Nl80211 {
             .iter()
             .find_map(|p| parse_family(p))
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no nl80211 family"))?;
-        Ok(Self { fd, seq: 1, family, groups })
+        Ok(Self {
+            fd,
+            seq: 1,
+            family,
+            groups,
+        })
     }
 
     async fn request(&mut self, m: Msg) -> io::Result<Vec<Vec<u8>>> {
@@ -267,7 +302,11 @@ impl Nl80211 {
             };
             sys::setsockopt(fd.raw(), SOL_NETLINK, NETLINK_ADD_MEMBERSHIP, id)?;
         }
-        Ok(Events { fd, family: self.family, pending: VecDeque::new() })
+        Ok(Events {
+            fd,
+            family: self.family,
+            pending: VecDeque::new(),
+        })
     }
 
     /// The Wi-Fi interface with this index, or `None` when it is not one.
@@ -293,7 +332,12 @@ impl Nl80211 {
             }
         }
         Ok(match (wiphy, mac) {
-            (Some(wiphy), Some(mac)) => Some(Interface { index: ifindex, wiphy, mac, station: iftype == IFTYPE_STATION }),
+            (Some(wiphy), Some(mac)) => Some(Interface {
+                index: ifindex,
+                wiphy,
+                mac,
+                station: iftype == IFTYPE_STATION,
+            }),
             _ => None,
         })
     }
@@ -311,7 +355,12 @@ impl Nl80211 {
 
     pub async fn scan_results(&mut self, ifindex: u32) -> io::Result<Vec<Bss>> {
         let m = self.msg(CMD_GET_SCAN, NLM_F_DUMP, ifindex);
-        Ok(self.request(m).await?.iter().filter_map(|p| parse_bss(p)).collect())
+        Ok(self
+            .request(m)
+            .await?
+            .iter()
+            .filter_map(|p| parse_bss(p))
+            .collect())
     }
 
     pub async fn connect(&mut self, ifindex: u32, c: &ConnectParams<'_>) -> io::Result<()> {
@@ -344,7 +393,15 @@ impl Nl80211 {
 
     /// Install a key: pairwise for the peer `mac`, otherwise a group key.
     /// `seq` is the receive sequence counter, least significant octet first.
-    pub async fn new_key(&mut self, ifindex: u32, index: u8, mac: Option<MacAddr>, cipher: u32, key: &[u8], seq: &[u8]) -> io::Result<()> {
+    pub async fn new_key(
+        &mut self,
+        ifindex: u32,
+        index: u8,
+        mac: Option<MacAddr>,
+        cipher: u32,
+        key: &[u8],
+        seq: &[u8],
+    ) -> io::Result<()> {
         let mut m = self.msg(CMD_NEW_KEY, NLM_F_ACK, ifindex);
         m.attr(ATTR_KEY_DATA, key);
         m.attr_u8(ATTR_KEY_IDX, index);
@@ -446,12 +503,24 @@ mod tests {
         p.extend(nla(ATTR_STATUS_CODE, &17u16.to_ne_bytes()));
         assert_eq!(
             parse_event(&p),
-            Some(Event::Connect { ifindex: 7, status: 17, bssid: Some(MacAddr([2, 0, 0, 0, 0, 1])), timed_out: false })
+            Some(Event::Connect {
+                ifindex: 7,
+                status: 17,
+                bssid: Some(MacAddr([2, 0, 0, 0, 0, 1])),
+                timed_out: false
+            })
         );
         let mut p = vec![CMD_DISCONNECT, 1, 0, 0];
         p.extend(nla(ATTR_IFINDEX, &7u32.to_ne_bytes()));
         p.extend(nla(ATTR_REASON_CODE, &15u16.to_ne_bytes()));
         p.extend(nla(ATTR_DISCONNECTED_BY_AP, &[]));
-        assert_eq!(parse_event(&p), Some(Event::Disconnect { ifindex: 7, reason: 15, by_ap: true }));
+        assert_eq!(
+            parse_event(&p),
+            Some(Event::Disconnect {
+                ifindex: 7,
+                reason: 15,
+                by_ap: true
+            })
+        );
     }
 }

@@ -13,7 +13,10 @@ pub fn run(socket: &Path, args: &[String]) -> i32 {
     let mut stream = match UnixStream::connect(socket) {
         Ok(s) => s,
         Err(e) => {
-            crate::errln!("dphone: cannot reach the main role at {}: {e}", socket.display());
+            crate::errln!(
+                "dphone: cannot reach the main role at {}: {e}",
+                socket.display()
+            );
             return 1;
         }
     };
@@ -69,17 +72,29 @@ const UNREAD_GRACE_MS: libc::c_int = 1000;
 /// [`UNREAD_GRACE_MS`] after that.
 fn wait_for_frame(stream: &UnixStream) -> bool {
     let mut fds = [
-        libc::pollfd { fd: stream.as_raw_fd(), events: libc::POLLIN, revents: 0 },
+        libc::pollfd {
+            fd: stream.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        },
         // No events asked for: the kernel still reports an error (a pipe
         // with no reader) or a hang-up (a terminal or socket that went away).
         // A file, or a pipe somebody still reads, reports nothing.
-        libc::pollfd { fd: libc::STDOUT_FILENO, events: 0, revents: 0 },
+        libc::pollfd {
+            fd: libc::STDOUT_FILENO,
+            events: 0,
+            revents: 0,
+        },
     ];
     let mut unread = crate::out::stdout_gone();
     loop {
         // Once the reader is known to be gone, only the stream is watched
         // (the gone reader would otherwise end every poll at once).
-        let (count, timeout) = if unread { (1, UNREAD_GRACE_MS) } else { (2, -1) };
+        let (count, timeout) = if unread {
+            (1, UNREAD_GRACE_MS)
+        } else {
+            (2, -1)
+        };
         // SAFETY: fds is a valid array of two pollfd.
         let n = unsafe { libc::poll(fds.as_mut_ptr(), count, timeout) };
         if n < 0 {

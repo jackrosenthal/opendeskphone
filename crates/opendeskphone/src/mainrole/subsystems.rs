@@ -27,17 +27,18 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use clap::{Parser, Subcommand};
+use log::{error, info, warn};
 use opendeskphone_config::{ConfigStore, Nvdata};
 use opendeskphone_state::{HealthStatus, Subsystem};
-use log::{error, info, warn};
 
 use super::{Context, Options};
 use crate::diag::Output;
 
 pub mod alarms;
+pub mod alarmtones;
 pub mod apphttp;
-pub mod appstore;
 pub mod apps;
+pub mod appstore;
 pub mod audio;
 pub mod blfitems;
 pub mod bluetooth;
@@ -49,7 +50,6 @@ pub mod net;
 pub mod paging;
 pub mod provisioning;
 pub mod remote;
-pub mod alarmtones;
 pub mod ringtones;
 pub mod syslog;
 pub mod system;
@@ -103,8 +103,17 @@ pub async fn start(ctx: &Context, opts: &Options) {
 
     if ctx.safe {
         warn!("safe mode: hardware, audio, telephony, UI, apps, and web are not started");
-        ctx.diag.register_unavailable::<hal::HalCommand>("not started (safe mode)");
-        system::start(ctx, system::Parts { config, hub, net, mtd: None });
+        ctx.diag
+            .register_unavailable::<hal::HalCommand>("not started (safe mode)");
+        system::start(
+            ctx,
+            system::Parts {
+                config,
+                hub,
+                net,
+                mtd: None,
+            },
+        );
         // No UI and no telephony: there is no setup to show.
         finish(ctx, None);
         return;
@@ -119,7 +128,10 @@ pub async fn start(ctx: &Context, opts: &Options) {
         if h.missing.iter().any(|(name, _)| *name == "mtd") {
             return None;
         }
-        Some(Arc::new(Mutex::new(std::mem::replace(&mut h.mtd, Box::new(opendeskphone_hal::Null("mtd"))))))
+        Some(Arc::new(Mutex::new(std::mem::replace(
+            &mut h.mtd,
+            Box::new(opendeskphone_hal::Null("mtd")),
+        ))))
     });
 
     // 5. opendeskphone-ui: the UI thread.  (It takes the display, keys, and lamps
@@ -155,7 +167,15 @@ pub async fn start(ctx: &Context, opts: &Options) {
 
     // 7. The main role's own command domains: Config, Network, Update, System.
     let firmware_mtd = mtd.clone();
-    system::start(ctx, system::Parts { config: config.clone(), hub: hub.clone(), net: net.clone(), mtd });
+    system::start(
+        ctx,
+        system::Parts {
+            config: config.clone(),
+            hub: hub.clone(),
+            net: net.clone(),
+            mtd,
+        },
+    );
 
     // Provisioned certificates, kept in nvdata for the TLS users below.
     trust::start(ctx, config.clone(), &hub);
@@ -187,14 +207,33 @@ pub async fn start(ctx: &Context, opts: &Options) {
     // user to a reset phone.
     let app_store = appstore::AppStore::new(telephony.clone(), tokio::runtime::Handle::current());
     app_store.follow(ctx.store.clone());
-    themesync::start(ctx, config.clone(), &hub, Arc::new(app_store.clone()), app_store.reached());
+    themesync::start(
+        ctx,
+        config.clone(),
+        &hub,
+        Arc::new(app_store.clone()),
+        app_store.reached(),
+    );
 
     // opendeskphone-apps: the WASM runtime, on its own thread.
-    apps::start(ctx, ui.as_ref().map(|u| u.handle.clone()), config.clone(), telephony.clone(), net.clone(), app_store);
+    apps::start(
+        ctx,
+        ui.as_ref().map(|u| u.handle.clone()),
+        config.clone(),
+        telephony.clone(),
+        net.clone(),
+        app_store,
+    );
 
     // 9. opendeskphone-web: HTTP(S) and Connect RPC.
     #[cfg(feature = "web")]
-    web::start(ctx, opts, config.clone(), &hub, ui.as_ref().map(|u| u.tap.clone()));
+    web::start(
+        ctx,
+        opts,
+        config.clone(),
+        &hub,
+        ui.as_ref().map(|u| u.tap.clone()),
+    );
     #[cfg(not(feature = "web"))]
     let _ = opts;
 
@@ -248,11 +287,15 @@ fn ssh_enabled(config: &opendeskphone_config::Config) -> bool {
 fn apply_ssh_switch(ctx: &Context, config: Option<&SharedConfig>) {
     let enabled = match config {
         Some(c) => ssh_enabled(&c.lock().unwrap().config()),
-        None => std::fs::read_to_string(ctx.paths.nvdata.join(opendeskphone_config::settings::SETTINGS_FILE))
-            .ok()
-            .and_then(|text| opendeskphone_config::SettingsDocument::parse(&text).ok())
-            .and_then(|doc| doc.settings.ssh_enabled)
-            .unwrap_or(false),
+        None => std::fs::read_to_string(
+            ctx.paths
+                .nvdata
+                .join(opendeskphone_config::settings::SETTINGS_FILE),
+        )
+        .ok()
+        .and_then(|text| opendeskphone_config::SettingsDocument::parse(&text).ok())
+        .and_then(|doc| doc.settings.ssh_enabled)
+        .unwrap_or(false),
     };
     crate::ssh::set_enabled(enabled);
 }
@@ -264,7 +307,15 @@ fn finish(ctx: &Context, config: Option<&SharedConfig>) {
     use opendeskphone_state::Phase;
     let setup = config.is_some_and(|c| {
         let store = c.lock().unwrap();
-        provisioning::starts_in_setup(&store.config(), store.nvdata().read("configurator.xml").ok().flatten().as_deref())
+        provisioning::starts_in_setup(
+            &store.config(),
+            store
+                .nvdata()
+                .read("configurator.xml")
+                .ok()
+                .flatten()
+                .as_deref(),
+        )
     });
     let phase = if ctx.recovery.is_some() {
         Phase::Recovery
@@ -274,7 +325,8 @@ fn finish(ctx: &Context, config: Option<&SharedConfig>) {
     } else {
         Phase::Running
     };
-    ctx.store.update::<opendeskphone_state::System, _>(|s| s.phase = phase);
+    ctx.store
+        .update::<opendeskphone_state::System, _>(|s| s.phase = phase);
 }
 
 fn start_state(ctx: &Context) {
@@ -292,7 +344,11 @@ fn start_state(ctx: &Context) {
         .and_then(|t| {
             t.lines()
                 .find_map(|l| l.strip_prefix("MemTotal:"))
-                .and_then(|v| v.split_ascii_whitespace().next().and_then(|n| n.parse().ok()))
+                .and_then(|v| {
+                    v.split_ascii_whitespace()
+                        .next()
+                        .and_then(|n| n.parse().ok())
+                })
         })
         .unwrap_or(0);
     let last_reason = std::fs::read_to_string(ctx.paths.reboot_reason()).unwrap_or_default();
@@ -388,7 +444,8 @@ pub fn stock_writes_allowed(ctx: &Context) -> bool {
 }
 
 fn start_config(ctx: &Context, hub: &system::ConfigHub) -> Option<SharedConfig> {
-    ctx.store.set_health(Subsystem::Config, HealthStatus::Starting);
+    ctx.store
+        .set_health(Subsystem::Config, HealthStatus::Starting);
     let nv = Nvdata::new(ctx.paths.nvdata.clone());
     let read_only = !stock_writes_allowed(ctx);
     // On a phone the init role performs a requested factory reset right
@@ -402,17 +459,30 @@ fn start_config(ctx: &Context, hub: &system::ConfigHub) -> Option<SharedConfig> 
     // cannot take the main role down.
     let opened = std::thread::Builder::new()
         .name("config-open".into())
-        .spawn(move || if read_only { ConfigStore::open_read_only(nv, model, tmp) } else { ConfigStore::open(nv, model, tmp) })
+        .spawn(move || {
+            if read_only {
+                ConfigStore::open_read_only(nv, model, tmp)
+            } else {
+                ConfigStore::open(nv, model, tmp)
+            }
+        })
         .map_err(|e| e.to_string())
-        .and_then(|h| h.join().map_err(|_| "panic while merging the configuration".to_string()))
+        .and_then(|h| {
+            h.join()
+                .map_err(|_| "panic while merging the configuration".to_string())
+        })
         .and_then(|r| r.map_err(|e| e.to_string()));
     let store = match opened {
         Ok(s) => s,
         Err(e) => {
             error!("config: {e}; continuing with built-in defaults for the network");
-            ctx.store.set_health(Subsystem::Config, HealthStatus::Failed(e.clone()));
-            ctx.store.update::<opendeskphone_state::ConfigInfo, _>(|c| c.error = e);
-            ctx.diag.register_unavailable::<ConfigCommand>("the configuration could not be loaded; see 'dphone log'");
+            ctx.store
+                .set_health(Subsystem::Config, HealthStatus::Failed(e.clone()));
+            ctx.store
+                .update::<opendeskphone_state::ConfigInfo, _>(|c| c.error = e);
+            ctx.diag.register_unavailable::<ConfigCommand>(
+                "the configuration could not be loaded; see 'dphone log'",
+            );
             return None;
         }
     };
@@ -424,14 +494,19 @@ fn start_config(ctx: &Context, hub: &system::ConfigHub) -> Option<SharedConfig> 
         "config: generation {}, {} settings{}",
         cfg.generation(),
         cfg.settings().count(),
-        if read_only { " (stock files left untouched)" } else { "" }
+        if read_only {
+            " (stock files left untouched)"
+        } else {
+            ""
+        }
     );
     ctx.store.update::<opendeskphone_state::ConfigInfo, _>(|c| {
         c.generation = cfg.generation();
         c.last_merge_unix = opendeskphone_state::clock::unix_secs();
         c.error.clear();
     });
-    ctx.store.update::<opendeskphone_state::System, _>(|s| s.timezone = cfg.time().time_zone);
+    ctx.store
+        .update::<opendeskphone_state::System, _>(|s| s.timezone = cfg.time().time_zone);
     ctx.store.set_health(Subsystem::Config, HealthStatus::Ok);
 
     let shared: SharedConfig = Arc::new(Mutex::new(store));
@@ -446,9 +521,11 @@ fn start_config(ctx: &Context, hub: &system::ConfigHub) -> Option<SharedConfig> 
             // `set` and `reload` write nvdata: off the runtime thread.
             let (code, text, err, changed) = {
                 let handle = handle.clone();
-                tokio::task::spawn_blocking(move || config_command(&handle, read_only, &args.action))
-                    .await
-                    .unwrap_or_else(|e| (1, String::new(), format!("dphone config: {e}\n"), None))
+                tokio::task::spawn_blocking(move || {
+                    config_command(&handle, read_only, &args.action)
+                })
+                .await
+                .unwrap_or_else(|e| (1, String::new(), format!("dphone config: {e}\n"), None))
             };
             // A change made here is a change like any other: every
             // subsystem that follows the configuration hears of it.
@@ -473,7 +550,12 @@ fn config_command(
     handle: &SharedConfig,
     read_only: bool,
     args: &ConfigAction,
-) -> (i32, String, String, Option<Arc<opendeskphone_config::Config>>) {
+) -> (
+    i32,
+    String,
+    String,
+    Option<Arc<opendeskphone_config::Config>>,
+) {
     let mut changed = None;
     let (code, text, err) = config_command_inner(handle, read_only, args, &mut changed);
     (code, text, err, changed)
@@ -491,7 +573,11 @@ fn config_command_inner(
     match args {
         ConfigAction::Get { id } => match store.get(id) {
             Some(v) => (0, format!("{v}\n"), String::new()),
-            None => (1, String::new(), format!("dphone config: no setting '{id}'\n")),
+            None => (
+                1,
+                String::new(),
+                format!("dphone config: no setting '{id}'\n"),
+            ),
         },
         ConfigAction::List { substring } => {
             let filter = substring.as_deref().unwrap_or("");
@@ -499,7 +585,11 @@ fn config_command_inner(
             let mut text = String::new();
             for (id, value) in cfg.settings().filter(|(id, _)| id.contains(filter)) {
                 // Never print secrets to a terminal by default.
-                let shown = if id.contains("password") || id.contains("secret") { "********" } else { value };
+                let shown = if id.contains("password") || id.contains("secret") {
+                    "********"
+                } else {
+                    value
+                };
                 text.push_str(&format!("{id}={shown}\n"));
             }
             (0, text, String::new())
@@ -551,7 +641,10 @@ pub async fn contained<T: Send + 'static>(
     match tokio::time::timeout(limit, rx).await {
         Ok(Ok(v)) => Ok(v),
         Ok(Err(_)) => Err(format!("{name} panicked")),
-        Err(_) => Err(format!("{name} did not finish within {} s", limit.as_secs())),
+        Err(_) => Err(format!(
+            "{name} did not finish within {} s",
+            limit.as_secs()
+        )),
     }
 }
 

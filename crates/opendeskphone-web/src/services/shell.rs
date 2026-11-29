@@ -2,8 +2,11 @@
 
 use crate::http::Ctx;
 use crate::rpc::{Code, ConnectError, Sink};
-use crate::shell::{EndReason, OpenError, Session, ShellExit, ShellSize, CLIENT_SILENCE, MAX_INPUT, MAX_SHELLS, SHELL_IDLE};
-use crate::{pb, App};
+use crate::shell::{
+    CLIENT_SILENCE, EndReason, MAX_INPUT, MAX_SHELLS, OpenError, SHELL_IDLE, Session, ShellExit,
+    ShellSize,
+};
+use crate::{App, pb};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -26,12 +29,18 @@ fn message(event: Event) -> pb::OpenShellResponse {
 }
 
 fn owner(ctx: &Ctx) -> Result<String, ConnectError> {
-    ctx.session.as_ref().map(|s| s.token.clone()).ok_or_else(|| ConnectError::new(Code::Unauthenticated, "log in first"))
+    ctx.session
+        .as_ref()
+        .map(|s| s.token.clone())
+        .ok_or_else(|| ConnectError::new(Code::Unauthenticated, "log in first"))
 }
 
 fn session(ctx: &Ctx, id: &str) -> Result<Arc<Session>, ConnectError> {
     let owner = owner(ctx)?;
-    ctx.app.shells.get(id, &owner).ok_or_else(|| ConnectError::not_found("no such shell; it has ended"))
+    ctx.app
+        .shells
+        .get(id, &owner)
+        .ok_or_else(|| ConnectError::not_found("no such shell; it has ended"))
 }
 
 pub async fn open_shell(
@@ -50,7 +59,9 @@ pub async fn open_shell(
                 format!("{MAX_SHELLS} shells are already open.  Close one first."),
             ));
         }
-        Err(OpenError::Spawn(e)) => return Err(ConnectError::internal(format!("cannot start a shell: {e}"))),
+        Err(OpenError::Spawn(e)) => {
+            return Err(ConnectError::internal(format!("cannot start a shell: {e}")));
+        }
     };
     log::info!("web shell opened from {}", ctx.peer);
     let exit = run(&app, &token, &session, &sink).await;
@@ -66,9 +77,20 @@ pub async fn open_shell(
         }
     };
     let reason = exit.reason;
-    let exit = if reason.is_none() { exit } else { ShellExit { reason, ..session.terminate().await } };
+    let exit = if reason.is_none() {
+        exit
+    } else {
+        ShellExit {
+            reason,
+            ..session.terminate().await
+        }
+    };
     session.terminate().await;
-    log::info!("web shell from {} ended ({})", ctx.peer, reason.map_or("exited", EndReason::text));
+    log::info!(
+        "web shell from {} ended ({})",
+        ctx.peer,
+        reason.map_or("exited", EndReason::text)
+    );
     let _ = sink
         .send(&message(Event::Exited(Box::new(pb::ShellExited {
             exit_code: exit.code,
@@ -88,8 +110,17 @@ pub async fn open_shell(
 
 /// Pumps the terminal's output to the client until the shell ends
 /// (`Some`), or the client goes away (`None`).
-async fn run(app: &App, token: &str, session: &Session, sink: &Sink<pb::OpenShellResponse>) -> Option<ShellExit> {
-    sink.send(&message(Event::Started(Box::new(pb::ShellStarted { session_id: session.id.clone() })))).await.ok()?;
+async fn run(
+    app: &App,
+    token: &str,
+    session: &Session,
+    sink: &Sink<pb::OpenShellResponse>,
+) -> Option<ShellExit> {
+    sink.send(&message(Event::Started(Box::new(pb::ShellStarted {
+        session_id: session.id.clone(),
+    }))))
+    .await
+    .ok()?;
     let mut buf = vec![0u8; READ_BUF];
     let mut tick = tokio::time::interval(TICK);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -150,21 +181,36 @@ async fn run(app: &App, token: &str, session: &Session, sink: &Sink<pb::OpenShel
     }
 }
 
-pub async fn write_shell(ctx: Ctx, req: pb::WriteShellRequest) -> Result<pb::WriteShellResponse, ConnectError> {
+pub async fn write_shell(
+    ctx: Ctx,
+    req: pb::WriteShellRequest,
+) -> Result<pb::WriteShellResponse, ConnectError> {
     let session = session(&ctx, &req.session_id)?;
     if req.data.len() > MAX_INPUT {
-        return Err(ConnectError::new(Code::InvalidArgument, "too much input in one request"));
+        return Err(ConnectError::new(
+            Code::InvalidArgument,
+            "too much input in one request",
+        ));
     }
     // A program that stops reading its terminal must not hold the request
     // (and the connection) forever.
     match tokio::time::timeout(Duration::from_secs(10), session.write(&req.data)).await {
         Ok(Ok(())) => Ok(pb::WriteShellResponse {}),
-        Ok(Err(e)) => Err(ConnectError::new(Code::Aborted, format!("the shell did not take the input: {e}"))),
-        Err(_) => Err(ConnectError::new(Code::DeadlineExceeded, "the program is not reading its input")),
+        Ok(Err(e)) => Err(ConnectError::new(
+            Code::Aborted,
+            format!("the shell did not take the input: {e}"),
+        )),
+        Err(_) => Err(ConnectError::new(
+            Code::DeadlineExceeded,
+            "the program is not reading its input",
+        )),
     }
 }
 
-pub async fn resize_shell(ctx: Ctx, req: pb::ResizeShellRequest) -> Result<pb::ResizeShellResponse, ConnectError> {
+pub async fn resize_shell(
+    ctx: Ctx,
+    req: pb::ResizeShellRequest,
+) -> Result<pb::ResizeShellResponse, ConnectError> {
     let session = session(&ctx, &req.session_id)?;
     session
         .resize(ShellSize::clamped(req.cols, req.rows))
@@ -172,7 +218,10 @@ pub async fn resize_shell(ctx: Ctx, req: pb::ResizeShellRequest) -> Result<pb::R
     Ok(pb::ResizeShellResponse {})
 }
 
-pub async fn close_shell(ctx: Ctx, req: pb::CloseShellRequest) -> Result<pb::CloseShellResponse, ConnectError> {
+pub async fn close_shell(
+    ctx: Ctx,
+    req: pb::CloseShellRequest,
+) -> Result<pb::CloseShellResponse, ConnectError> {
     // Closing a shell that already ended is not an error.
     if let Ok(session) = session(&ctx, &req.session_id) {
         session.request_close();

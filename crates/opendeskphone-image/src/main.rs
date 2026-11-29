@@ -313,7 +313,6 @@ fn s<E: std::fmt::Display>(e: E) -> String {
     e.to_string()
 }
 
-
 fn load_tree(dir: &Path, o: &TreeOpts) -> Res<(Tree, Options)> {
     let mtime = o.mtime.unwrap_or(0);
     let mut tree = Tree::from_dir(dir, o.keep_owner, Some(mtime))
@@ -417,7 +416,11 @@ fn eff_cmd(cmd: EffCmd) -> Res<()> {
                 h.version,
                 payload.len(),
                 payload_kind(&h.model),
-                if signed { " (the image's 256-byte signature followed it)" } else { "" }
+                if signed {
+                    " (the image's 256-byte signature followed it)"
+                } else {
+                    ""
+                }
             );
         }
         EffCmd::Pack {
@@ -433,7 +436,10 @@ fn eff_cmd(cmd: EffCmd) -> Res<()> {
             if !envelope::is_d80(model) {
                 Ota::parse(&payload).map_err(s)?;
                 if key.is_some() {
-                    return Err("--key signs a D80 image; an EFF for another model carries no signature".into());
+                    return Err(
+                        "--key signs a D80 image; an EFF for another model carries no signature"
+                            .into(),
+                    );
                 }
             }
             let header = EffHeader::new(model, &version).map_err(s)?;
@@ -453,7 +459,8 @@ fn eff_cmd(cmd: EffCmd) -> Res<()> {
             };
             let file = if envelope::is_d80(model) {
                 let key = match &key {
-                    Some(path) => std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?,
+                    Some(path) => std::fs::read_to_string(path)
+                        .map_err(|e| format!("{}: {e}", path.display()))?,
                     None => DEFAULT_KEY.to_owned(),
                 };
                 sig::sign_eff(&header, &payload, &key, salt).map_err(s)?
@@ -665,7 +672,12 @@ fn image_cmd(cmd: ImageCmd) -> Res<()> {
 
 fn d80_cmd(cmd: D80Cmd) -> Res<()> {
     match cmd {
-        D80Cmd::BootImage { kernel, ramdisk, cmdline, out } => {
+        D80Cmd::BootImage {
+            kernel,
+            ramdisk,
+            cmdline,
+            out,
+        } => {
             let ramdisk = match ramdisk {
                 Some(p) => read(&p)?,
                 None => d80::empty_ramdisk(),
@@ -685,18 +697,40 @@ fn d80_cmd(cmd: D80Cmd) -> Res<()> {
         D80Cmd::BootImageInfo { image } => {
             let b = d80::BootImage::parse(&read(&image)?)?;
             println!("Android boot image, header version 0, id valid");
-            println!("  kernel {} bytes, loaded at {:#010x}", b.kernel.len(), b.kernel_addr);
-            println!("  ramdisk {} bytes, loaded at {:#010x}", b.ramdisk.len(), b.ramdisk_addr);
-            println!("  second-stage address {:#010x}, tags address {:#010x}", b.second_addr, b.tags_addr);
+            println!(
+                "  kernel {} bytes, loaded at {:#010x}",
+                b.kernel.len(),
+                b.kernel_addr
+            );
+            println!(
+                "  ramdisk {} bytes, loaded at {:#010x}",
+                b.ramdisk.len(),
+                b.ramdisk_addr
+            );
+            println!(
+                "  second-stage address {:#010x}, tags address {:#010x}",
+                b.second_addr, b.tags_addr
+            );
             println!("  command line {:?}", b.cmdline);
             for p in b.problems() {
                 println!("  not as this tool builds one: {p}");
             }
         }
-        D80Cmd::Package { boot, recovery, rootfs, update_binary, version, key, cert, out } => {
+        D80Cmd::Package {
+            boot,
+            recovery,
+            rootfs,
+            update_binary,
+            version,
+            key,
+            cert,
+            out,
+        } => {
             let (boot, recovery, rootfs) = (read(&boot)?, read(&recovery)?, read(&rootfs)?);
             let pem = |path: &Option<PathBuf>, default: &str| match path {
-                Some(path) => std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display())),
+                Some(path) => {
+                    std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
+                }
                 None => Ok(default.to_owned()),
             };
             let data = d80::package(

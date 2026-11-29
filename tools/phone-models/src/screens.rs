@@ -70,7 +70,11 @@ fn picture(frame: &Frame) -> Picture {
             }
         }
     }
-    Picture { width: w as u32, height: h as u32, rgb }
+    Picture {
+        width: w as u32,
+        height: h as u32,
+        rgb,
+    }
 }
 
 /// A phone that is up, registered, and idle: `Rig::running` of the
@@ -85,7 +89,11 @@ fn running(store: &Store, model: Model) {
     });
     store.update::<Network, _>(|n| {
         n.phase = NetPhase::Up;
-        n.lan = PortLink { up: true, speed: 100, full_duplex: true };
+        n.lan = PortLink {
+            up: true,
+            speed: 100,
+            full_duplex: true,
+        };
         n.ipv4 = Ipv4State {
             source: AddrSource::Dhcp,
             address: Some(Ipv4Addr::new(10, 10, 15, 87)),
@@ -100,29 +108,48 @@ fn running(store: &Store, model: Model) {
             let mut acct = Account::new(AccountId(i));
             acct.label = format!("10{i}");
             acct.user = format!("10{i}");
-            acct.display_name = if i == 0 { "Jordan Example".into() } else { "Front Desk".into() };
+            acct.display_name = if i == 0 {
+                "Jordan Example".into()
+            } else {
+                "Front Desk".into()
+            };
             acct.server = "pbx.example.invalid".into();
             acct.registration = if i == 0 {
-                Registration::Registered { host: ActiveHost::Primary, expires_mono_ms: MONO + 60_000 }
+                Registration::Registered {
+                    host: ActiveHost::Primary,
+                    expires_mono_ms: MONO + 60_000,
+                }
             } else {
-                Registration::Failed { code: 403, reason: "Forbidden".into(), retry_mono_ms: MONO + 30_000 }
+                Registration::Failed {
+                    code: 403,
+                    reason: "Forbidden".into(),
+                    retry_mono_ms: MONO + 30_000,
+                }
             };
             a.accounts.push(acct);
         }
         a.default_account = Some(AccountId(0));
     });
     store.update::<Presence, _>(|p| {
-        for (i, (name, state)) in
-            [("Alice", BlfState::Idle), ("Bob", BlfState::InUse), ("Carol", BlfState::Ringing), ("Dave", BlfState::Unavailable)]
-                .into_iter()
-                .enumerate()
+        for (i, (name, state)) in [
+            ("Alice", BlfState::Idle),
+            ("Bob", BlfState::InUse),
+            ("Carol", BlfState::Ringing),
+            ("Dave", BlfState::Unavailable),
+        ]
+        .into_iter()
+        .enumerate()
         {
             p.entries.push(BlfEntry {
                 id: format!("blf{i}"),
                 label: name.into(),
                 number: format!("20{i}"),
                 state,
-                status_text: if i == 0 { "Available".into() } else { String::new() },
+                status_text: if i == 0 {
+                    "Available".into()
+                } else {
+                    String::new()
+                },
                 ..Default::default()
             });
         }
@@ -134,26 +161,56 @@ fn running(store: &Store, model: Model) {
                 2 | 3 => LineKeyBinding::Blf(format!("blf{}", i - 2)),
                 _ => LineKeyBinding::Unused,
             };
-            k.line_keys.push(LineKey { index: i, binding, label: String::new(), lamp: LampState::OFF, calls: vec![] });
+            k.line_keys.push(LineKey {
+                index: i,
+                binding,
+                label: String::new(),
+                lamp: LampState::OFF,
+                calls: vec![],
+            });
         }
         for i in 0..model.blf_keys().min(6) {
             k.rapid_dial.push(RapidDialKey {
                 index: i,
                 page: 0,
                 entry: format!("blf{}", i % 4),
-                label: ["Alice", "Bob", "Carol", "Dave", "Sales Queue", "Parking 701"][i as usize].into(),
+                label: [
+                    "Alice",
+                    "Bob",
+                    "Carol",
+                    "Dave",
+                    "Sales Queue",
+                    "Parking 701",
+                ][i as usize]
+                    .into(),
                 number: format!("20{i}"),
-                lamp: if i == 1 { LampState::solid(LampColor::Red) } else { LampState::solid(LampColor::Green) },
+                lamp: if i == 1 {
+                    LampState::solid(LampColor::Red)
+                } else {
+                    LampState::solid(LampColor::Green)
+                },
             });
         }
         k.rapid_pages = 3;
         k.message_lamp = LampState::blinking(LampColor::Red, Blink::Slow);
     });
     store.update::<Mwi, _>(|m| {
-        m.accounts.push(MwiAccount { account: AccountId(0), waiting: true, new: 3, old: 1, urgent_new: 0, urgent_old: 0 })
+        m.accounts.push(MwiAccount {
+            account: AccountId(0),
+            waiting: true,
+            new: 3,
+            old: 1,
+            urgent_new: 0,
+            urgent_old: 0,
+        })
     });
     store.update::<Apps, _>(|a| {
-        for (name, display) in [("contacts", "Contacts"), ("voicemail", "Voicemail"), ("status", "Status"), ("parking", "Parking")] {
+        for (name, display) in [
+            ("contacts", "Contacts"),
+            ("voicemail", "Voicemail"),
+            ("status", "Status"),
+            ("parking", "Parking"),
+        ] {
             a.installed.push(AppInfo {
                 name: name.into(),
                 id: format!("org.opendeskphone.{name}"),

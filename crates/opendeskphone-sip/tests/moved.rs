@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{base_config, phone_with, wait, Msg, Server};
+use common::{Msg, Server, base_config, phone_with, wait};
 use opendeskphone_sip::AccountConfig;
 use opendeskphone_state::{AccountId, Accounts, CallState, Calls, Command, Registration, Reply};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -24,11 +24,24 @@ async fn registration_and_call_follow_a_new_address() {
                     *value = value.replace(";rport", ";rport=5999;received=192.0.2.1");
                 }
             }
-            vec![m.reply(200, "OK", &[("Contact", m.header("Contact").unwrap().to_string())], "")]
+            vec![m.reply(
+                200,
+                "OK",
+                &[("Contact", m.header("Contact").unwrap().to_string())],
+                "",
+            )]
         }
         "INVITE" => {
             let contact = format!("<sip:200@{}>", me2.lock().unwrap().expect("address set"));
-            vec![m.reply(200, "OK", &[("Contact", contact), ("Content-Type", "application/sdp".into())], SDP)]
+            vec![m.reply(
+                200,
+                "OK",
+                &[
+                    ("Contact", contact),
+                    ("Content-Type", "application/sdp".into()),
+                ],
+                SDP,
+            )]
         }
         "ACK" => vec![],
         _ => vec![m.reply(200, "OK", &[], "")],
@@ -43,29 +56,69 @@ async fn registration_and_call_follow_a_new_address() {
     cfg.accounts.push(a);
     let p = phone_with("100", cfg.clone(), 4000).await;
     let registered = || {
-        matches!(p.store.get::<Accounts>().get(AccountId(0)).map(|a| a.registration.clone()), Some(Registration::Registered { .. }))
+        matches!(
+            p.store
+                .get::<Accounts>()
+                .get(AccountId(0))
+                .map(|a| a.registration.clone()),
+            Some(Registration::Registered { .. })
+        )
     };
     wait("registration", || registered().then_some(())).await;
-    let call = match p.store.send(Command::Dial { target: "200".into(), account: None, path: None }).await {
+    let call = match p
+        .store
+        .send(Command::Dial {
+            target: "200".into(),
+            account: None,
+            path: None,
+        })
+        .await
+    {
         Ok(Reply::Call(id)) => id,
         other => panic!("{other:?}"),
     };
-    wait("active", || (p.store.get::<Calls>().get(call).map(|c| c.state.clone()) == Some(CallState::Active)).then_some(())).await;
-    let call_id = server.requests("INVITE")[0].header("Call-ID").unwrap().to_string();
+    wait("active", || {
+        (p.store.get::<Calls>().get(call).map(|c| c.state.clone()) == Some(CallState::Active))
+            .then_some(())
+    })
+    .await;
+    let call_id = server.requests("INVITE")[0]
+        .header("Call-ID")
+        .unwrap()
+        .to_string();
 
     // Loopback stands in for the new network: the socket stays where it
     // is, and what the phone writes names the new address.
     cfg.local_ip = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 2));
     p.handle.reconfigure(cfg);
     let here = format!("127.0.0.2:{}", p.handle.local_port());
-    let names_here = |m: &Msg| m.header("Via").unwrap().contains(&here) && m.header("Contact").unwrap().contains(&here);
-    let register = wait("a REGISTER from the new address", || server.requests("REGISTER").into_iter().find(names_here)).await;
-    assert_ne!(register.header("Call-ID"), server.requests("REGISTER")[0].header("Call-ID"), "a new binding");
-    let reinvite = wait("a re-INVITE from the new address", || {
-        server.requests("INVITE").into_iter().find(|m| m.header("Call-ID") == Some(call_id.as_str()) && names_here(m))
+    let names_here = |m: &Msg| {
+        m.header("Via").unwrap().contains(&here) && m.header("Contact").unwrap().contains(&here)
+    };
+    let register = wait("a REGISTER from the new address", || {
+        server.requests("REGISTER").into_iter().find(names_here)
     })
     .await;
-    assert!(reinvite.body.contains("c=IN IP4 127.0.0.2"), "{}", reinvite.body);
+    assert_ne!(
+        register.header("Call-ID"),
+        server.requests("REGISTER")[0].header("Call-ID"),
+        "a new binding"
+    );
+    let reinvite = wait("a re-INVITE from the new address", || {
+        server
+            .requests("INVITE")
+            .into_iter()
+            .find(|m| m.header("Call-ID") == Some(call_id.as_str()) && names_here(m))
+    })
+    .await;
+    assert!(
+        reinvite.body.contains("c=IN IP4 127.0.0.2"),
+        "{}",
+        reinvite.body
+    );
     wait("registration again", || registered().then_some(())).await;
-    assert_eq!(p.store.get::<Calls>().get(call).map(|c| c.state.clone()), Some(CallState::Active));
+    assert_eq!(
+        p.store.get::<Calls>().get(call).map(|c| c.state.clone()),
+        Some(CallState::Active)
+    );
 }

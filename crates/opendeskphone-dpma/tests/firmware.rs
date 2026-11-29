@@ -9,15 +9,17 @@ mod common;
 mod https;
 
 use common::TempFiles;
+use eff::EffHeader;
+use eff::ctrl::{CtrlRecord, Side};
 use opendeskphone_dpma::firmware::{
-    checksum_of, Attempt, FetchError, FirmwareSource, ImageChecksum, Outcome, Policy, Runner,
+    Attempt, FetchError, FirmwareSource, ImageChecksum, Outcome, Policy, Runner, checksum_of,
 };
 use opendeskphone_dpma::install::MtdInstaller;
 use opendeskphone_hal::Hal;
-use opendeskphone_state::{Bank, Call, CallId, Calls, Command, Direction, Domain, Model, Party, Store};
+use opendeskphone_state::{
+    Bank, Call, CallId, Calls, Command, Direction, Domain, Model, Party, Store,
+};
 use opendeskphone_update::{boot2, ctrl};
-use eff::ctrl::{CtrlRecord, Side};
-use eff::EffHeader;
 use std::collections::HashMap;
 use std::io::Read;
 use std::sync::atomic::AtomicBool;
@@ -54,7 +56,10 @@ fn image(model: &str, version: &str, seed: u32) -> (Vec<u8>, ImageChecksum) {
     let (k, r) = (kernel(seed), prng(seed + 100, 2 * BLOCK + 17));
     let ota = eff::ota::pack(&k, &r, "now", &format!("{version}_{model}_firmware.bin")).unwrap();
     let sum = checksum_of(&eff::ota::Ota::parse(&ota).unwrap().header.app);
-    (eff::envelope::pack(&EffHeader::new(model, version).unwrap(), &ota, [7; 8]).unwrap(), sum)
+    (
+        eff::envelope::pack(&EffHeader::new(model, version).unwrap(), &ota, [7; 8]).unwrap(),
+        sum,
+    )
 }
 
 /// What a URL answers.
@@ -78,7 +83,10 @@ struct Breaking(std::io::Cursor<Vec<u8>>, usize);
 impl Read for Breaking {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         if self.0.position() as usize >= self.1 {
-            return Err(std::io::Error::new(std::io::ErrorKind::ConnectionReset, "connection reset"));
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::ConnectionReset,
+                "connection reset",
+            ));
         }
         let left = self.1 - self.0.position() as usize;
         let n = buf.len().min(left);
@@ -88,12 +96,21 @@ impl Read for Breaking {
 
 impl FirmwareSource for FakeSource {
     fn open(&self, url: &str, user_agent: &str) -> Result<Box<dyn Read + Send>, FetchError> {
-        self.opens.lock().unwrap().push((url.to_string(), user_agent.to_string()));
+        self.opens
+            .lock()
+            .unwrap()
+            .push((url.to_string(), user_agent.to_string()));
         match self.urls.lock().unwrap().get(url).cloned() {
             Some(Served::Image(b)) => Ok(Box::new(std::io::Cursor::new(b))),
             Some(Served::Broken(b, at)) => Ok(Box::new(Breaking(std::io::Cursor::new(b), at))),
-            Some(Served::Status(s)) => Err(FetchError { status: Some(s), message: format!("HTTP {s}") }),
-            Some(Served::Unreachable) | None => Err(FetchError { status: None, message: "cannot connect".into() }),
+            Some(Served::Status(s)) => Err(FetchError {
+                status: Some(s),
+                message: format!("HTTP {s}"),
+            }),
+            Some(Served::Unreachable) | None => Err(FetchError {
+                status: None,
+                message: "cannot connect".into(),
+            }),
         }
     }
 }
@@ -124,7 +141,10 @@ impl Rig {
         sim.mtd_load("root0", &r).unwrap();
         let rec = CtrlRecord {
             active: 0,
-            sides: [Side::from_header(&eff::ota::Ota::parse(&ota).unwrap().header.app), Side::INVALID],
+            sides: [
+                Side::from_header(&eff::ota::Ota::parse(&ota).unwrap().header.app),
+                Side::INVALID,
+            ],
         };
         let repl = opendeskphone_update::replication_for(model.family());
         ctrl::write(hal.mtd.open("ctrl").unwrap().as_mut(), &rec, repl).unwrap();
@@ -141,7 +161,11 @@ impl Rig {
                 env.done();
             }
         });
-        let dir = std::env::temp_dir().join(format!("opendeskphone-dpma-fw-{}-{:p}", std::process::id(), &sim));
+        let dir = std::env::temp_dir().join(format!(
+            "opendeskphone-dpma-fw-{}-{:p}",
+            std::process::id(),
+            &sim
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         Rig {
             store,
@@ -157,7 +181,11 @@ impl Rig {
     }
 
     fn serve(&self, url: &str, what: Served) {
-        self.source.urls.lock().unwrap().insert(url.to_string(), what);
+        self.source
+            .urls
+            .lock()
+            .unwrap()
+            .insert(url.to_string(), what);
     }
 
     fn runner(&self, cmdline: &str) -> Runner {
@@ -204,8 +232,17 @@ impl Rig {
     }
 
     fn bank_b_untouched(&self) -> bool {
-        self.sim.mtd_contents("k1").unwrap().iter().all(|b| *b == 0xff)
-            && self.sim.mtd_contents("root1").unwrap().iter().all(|b| *b == 0xff)
+        self.sim
+            .mtd_contents("k1")
+            .unwrap()
+            .iter()
+            .all(|b| *b == 0xff)
+            && self
+                .sim
+                .mtd_contents("root1")
+                .unwrap()
+                .iter()
+                .all(|b| *b == 0xff)
     }
 }
 
@@ -229,7 +266,10 @@ fn same_image_under_another_version_label_is_kept() {
     let (same, sum) = image("D60", "9_9_9", 1);
     assert_eq!(sum, r.running);
     r.serve("http://pbx/fw.eff", Served::Image(same));
-    assert_eq!(r.run(&config("9_9_9", "http://pbx/fw.eff", "")), Outcome::Keep);
+    assert_eq!(
+        r.run(&config("9_9_9", "http://pbx/fw.eff", "")),
+        Outcome::Keep
+    );
     assert_eq!(r.opens(), 1, "only the header fetch");
     assert!(r.bank_b_untouched());
     assert_eq!(r.boots(), (Bank::A, true));
@@ -251,21 +291,45 @@ fn different_image_under_the_same_version_label_is_installed() {
     // Header fetch, then the download, with stock's User-Agent.
     let opens = r.source.opens.lock().unwrap().clone();
     assert_eq!(opens.len(), 2);
-    assert_eq!(opens[0], ("http://pbx/00:0f:d3:aa:bb:cc/fw.eff".to_string(), "Digium-D60/3_0_0".to_string()));
-    assert_eq!(r.boots(), (Bank::B, true), "the new image is selected and loadable");
+    assert_eq!(
+        opens[0],
+        (
+            "http://pbx/00:0f:d3:aa:bb:cc/fw.eff".to_string(),
+            "Digium-D60/3_0_0".to_string()
+        )
+    );
+    assert_eq!(
+        r.boots(),
+        (Bank::B, true),
+        "the new image is selected and loadable"
+    );
     for _ in 0..100 {
         if !r.reboots.lock().unwrap().is_empty() {
             break;
         }
         std::thread::sleep(Duration::from_millis(10));
     }
-    assert_eq!(r.reboots.lock().unwrap().len(), 1, "the reboot was requested");
-    assert_eq!(Attempt::load(&r.files.firmware_attempt).map(|a| (a.sum, a.installed)), Some((sum, true)));
-    assert!(opendeskphone_update::trial::load(&r.dir).is_some(), "the trial boot is armed");
+    assert_eq!(
+        r.reboots.lock().unwrap().len(),
+        1,
+        "the reboot was requested"
+    );
+    assert_eq!(
+        Attempt::load(&r.files.firmware_attempt).map(|a| (a.sum, a.installed)),
+        Some((sum, true))
+    );
+    assert!(
+        opendeskphone_update::trial::load(&r.dir).is_some(),
+        "the trial boot is armed"
+    );
 
     // The phone comes up from bank B: provisioned and running agree, and
     // the guard forgets the attempt.
-    assert_eq!(r.runner(CMDLINE_B).run(config("3_0_0", "http://pbx/%%MAC_ADDRESS%%/fw.eff", "").as_bytes()), Outcome::Keep);
+    assert_eq!(
+        r.runner(CMDLINE_B)
+            .run(config("3_0_0", "http://pbx/%%MAC_ADDRESS%%/fw.eff", "").as_bytes()),
+        Outcome::Keep
+    );
     assert!(!r.files.firmware_attempt.exists());
 }
 
@@ -274,9 +338,16 @@ fn stock_image_is_installed_when_provisioned() {
     let r = Rig::new();
     let (stock, sum) = image("D60", "2_9_28", 3);
     r.serve("http://pbx/2_9_28_D60_firmware.eff", Served::Image(stock));
-    assert_eq!(r.run(&config("2_9_28", "http://pbx/2_9_28_D60_firmware.eff", "")), Outcome::Installed(sum));
+    assert_eq!(
+        r.run(&config("2_9_28", "http://pbx/2_9_28_D60_firmware.eff", "")),
+        Outcome::Installed(sum)
+    );
     assert_eq!(r.boots(), (Bank::B, true));
-    assert!(r.store.get::<opendeskphone_state::Update>().incoming_is_stock);
+    assert!(
+        r.store
+            .get::<opendeskphone_state::Update>()
+            .incoming_is_stock
+    );
 }
 
 #[test]
@@ -284,12 +355,22 @@ fn checksum_attribute_avoids_the_fetch_but_is_not_trusted_to_flash() {
     let r = Rig::new();
     // Equal to the running image: nothing is fetched.
     let same = format!("checksum=\"{}\" ", r.running);
-    assert_eq!(r.run(&config("7", "http://pbx/fw.eff", &same)), Outcome::Keep);
+    assert_eq!(
+        r.run(&config("7", "http://pbx/fw.eff", &same)),
+        Outcome::Keep
+    );
     assert_eq!(r.opens(), 0);
     // A stale attribute says "different", but the image at the URL is the
     // running one: the image decides, and nothing is flashed.
     r.serve("http://pbx/fw.eff", Served::Image(r.running_eff.clone()));
-    assert_eq!(r.run(&config("7", "http://pbx/fw.eff", "checksum=\"00000001-2-00000003-4\" ")), Outcome::Keep);
+    assert_eq!(
+        r.run(&config(
+            "7",
+            "http://pbx/fw.eff",
+            "checksum=\"00000001-2-00000003-4\" "
+        )),
+        Outcome::Keep
+    );
     assert_eq!(r.opens(), 1);
     assert!(r.bank_b_untouched());
 }
@@ -301,14 +382,26 @@ fn unreachable_url_means_no_update_and_fallback_urls_are_tried() {
     let outcome = r.run(&config("4", "http://pbx/fw.eff", ""));
     assert!(matches!(outcome, Outcome::Unknown(_)), "{outcome:?}");
     assert!(r.bank_b_untouched());
-    assert!(!r.files.firmware_attempt.exists(), "an unreachable server is not held against the image");
+    assert!(
+        !r.files.firmware_attempt.exists(),
+        "an unreachable server is not held against the image"
+    );
     // Something that is not firmware at the URL: also unknown.
-    r.serve("http://pbx/fw.eff", Served::Image(b"<html>404</html>".repeat(100)));
-    assert!(matches!(r.run(&config("4", "http://pbx/fw.eff", "")), Outcome::Unknown(_)));
+    r.serve(
+        "http://pbx/fw.eff",
+        Served::Image(b"<html>404</html>".repeat(100)),
+    );
+    assert!(matches!(
+        r.run(&config("4", "http://pbx/fw.eff", "")),
+        Outcome::Unknown(_)
+    ));
     // A busy server (503) is retried, then given up on for this check.
     r.serve("http://pbx/fw.eff", Served::Status(503));
     let before = r.opens();
-    assert!(matches!(r.run(&config("4", "http://pbx/fw.eff", "")), Outcome::Unknown(_)));
+    assert!(matches!(
+        r.run(&config("4", "http://pbx/fw.eff", "")),
+        Outcome::Unknown(_)
+    ));
     assert_eq!(r.opens() - before, 5, "one try and four retries");
     assert_eq!(r.boots(), (Bank::A, true));
 
@@ -327,13 +420,22 @@ fn wrong_model_is_refused_before_anything_is_written() {
     let (d40, sum) = image("D40", "5", 5);
     r.serve("http://pbx/fw.eff", Served::Image(d40));
     let outcome = r.run(&config("5", "http://pbx/fw.eff", ""));
-    assert!(matches!(&outcome, Outcome::GaveUp(why) if why.contains("D40")), "{outcome:?}");
+    assert!(
+        matches!(&outcome, Outcome::GaveUp(why) if why.contains("D40")),
+        "{outcome:?}"
+    );
     assert!(r.bank_b_untouched());
     assert_eq!(r.boots(), (Bank::A, true));
     assert_eq!(r.opens(), 1, "refused from the header alone");
-    assert_eq!(Attempt::load(&r.files.firmware_attempt).map(|a| (a.sum, a.installed)), Some((sum, false)));
+    assert_eq!(
+        Attempt::load(&r.files.firmware_attempt).map(|a| (a.sum, a.installed)),
+        Some((sum, false))
+    );
     // And it is not looked at twice.
-    assert!(matches!(r.run(&config("5", "http://pbx/fw.eff", "")), Outcome::GaveUp(_)));
+    assert!(matches!(
+        r.run(&config("5", "http://pbx/fw.eff", "")),
+        Outcome::GaveUp(_)
+    ));
     assert!(r.reboots.lock().unwrap().is_empty());
 }
 
@@ -349,17 +451,29 @@ fn corrupt_image_leaves_the_phone_bootable_and_is_not_retried() {
     assert!(matches!(outcome, Outcome::GaveUp(_)), "{outcome:?}");
     assert_eq!(r.boots(), (Bank::A, true), "the running bank still boots");
     assert!(r.reboots.lock().unwrap().is_empty());
-    assert!(matches!(r.store.get::<opendeskphone_state::Update>().phase, opendeskphone_state::UpdatePhase::Failed(_)));
-    assert_eq!(Attempt::load(&r.files.firmware_attempt).map(|a| (a.sum, a.installed)), Some((sum, false)));
+    assert!(matches!(
+        r.store.get::<opendeskphone_state::Update>().phase,
+        opendeskphone_state::UpdatePhase::Failed(_)
+    ));
+    assert_eq!(
+        Attempt::load(&r.files.firmware_attempt).map(|a| (a.sum, a.installed)),
+        Some((sum, false))
+    );
     // The same image again: only the header is fetched, nothing written.
     let (opens, erases) = (r.opens(), r.sim.mtd_erase_count("root1", 0));
-    assert!(matches!(r.run(&config("6", "http://pbx/fw.eff", "")), Outcome::GaveUp(_)));
+    assert!(matches!(
+        r.run(&config("6", "http://pbx/fw.eff", "")),
+        Outcome::GaveUp(_)
+    ));
     assert_eq!(r.opens() - opens, 1);
     assert_eq!(r.sim.mtd_erase_count("root1", 0), erases);
     // A different image under the same label is a new image: installed.
     let (good, good_sum) = image("D60", "6", 17);
     r.serve("http://pbx/fw.eff", Served::Image(good));
-    assert_eq!(r.run(&config("6", "http://pbx/fw.eff", "")), Outcome::Installed(good_sum));
+    assert_eq!(
+        r.run(&config("6", "http://pbx/fw.eff", "")),
+        Outcome::Installed(good_sum)
+    );
     assert_eq!(r.boots(), (Bank::B, true));
 }
 
@@ -367,14 +481,20 @@ fn corrupt_image_leaves_the_phone_bootable_and_is_not_retried() {
 fn broken_download_is_not_held_against_the_image() {
     let r = Rig::new();
     let (good, sum) = image("D60", "8", 8);
-    r.serve("http://pbx/fw.eff", Served::Broken(good.clone(), good.len() / 2));
+    r.serve(
+        "http://pbx/fw.eff",
+        Served::Broken(good.clone(), good.len() / 2),
+    );
     let outcome = r.run(&config("8", "http://pbx/fw.eff", ""));
     assert!(matches!(outcome, Outcome::Failed(_)), "{outcome:?}");
     assert_eq!(r.boots(), (Bank::A, true));
     assert!(!r.files.firmware_attempt.exists());
     // The next check gets the whole image and installs it.
     r.serve("http://pbx/fw.eff", Served::Image(good));
-    assert_eq!(r.run(&config("8", "http://pbx/fw.eff", "")), Outcome::Installed(sum));
+    assert_eq!(
+        r.run(&config("8", "http://pbx/fw.eff", "")),
+        Outcome::Installed(sum)
+    );
 }
 
 #[test]
@@ -382,7 +502,10 @@ fn rolled_back_image_is_not_installed_again() {
     let r = Rig::new();
     let (other, sum) = image("D60", "9", 9);
     r.serve("http://pbx/fw.eff", Served::Image(other));
-    assert_eq!(r.run(&config("9", "http://pbx/fw.eff", "")), Outcome::Installed(sum));
+    assert_eq!(
+        r.run(&config("9", "http://pbx/fw.eff", "")),
+        Outcome::Installed(sum)
+    );
     // The reboot into the new image was requested.
     for _ in 0..100 {
         if !r.reboots.lock().unwrap().is_empty() {
@@ -398,14 +521,24 @@ fn rolled_back_image_is_not_installed_again() {
     assert_eq!(r.boots(), (Bank::A, true));
     let (opens, erases) = (r.opens(), r.sim.mtd_erase_count("k1", 0));
     let outcome = r.run(&config("9", "http://pbx/fw.eff", ""));
-    assert!(matches!(&outcome, Outcome::GaveUp(why) if why.contains("did not become the running image")), "{outcome:?}");
+    assert!(
+        matches!(&outcome, Outcome::GaveUp(why) if why.contains("did not become the running image")),
+        "{outcome:?}"
+    );
     assert_eq!(r.opens() - opens, 1, "only the header fetch");
-    assert_eq!(r.sim.mtd_erase_count("k1", 0), erases, "nothing was written again");
+    assert_eq!(
+        r.sim.mtd_erase_count("k1", 0),
+        erases,
+        "nothing was written again"
+    );
     assert_eq!(r.reboots.lock().unwrap().len(), 1, "no second reboot");
     // Once the server provisions another image, updates resume.
     let (next, next_sum) = image("D60", "10", 10);
     r.serve("http://pbx/fw.eff", Served::Image(next));
-    assert_eq!(r.run(&config("10", "http://pbx/fw.eff", "")), Outcome::Installed(next_sum));
+    assert_eq!(
+        r.run(&config("10", "http://pbx/fw.eff", "")),
+        Outcome::Installed(next_sum)
+    );
 }
 
 #[test]
@@ -413,7 +546,12 @@ fn waits_for_calls_to_end() {
     let r = Rig::new();
     let (other, sum) = image("D60", "11", 11);
     r.serve("http://pbx/fw.eff", Served::Image(other));
-    let call = Call::new(CallId(1), opendeskphone_state::AccountId(0), Direction::Outgoing, Party::default());
+    let call = Call::new(
+        CallId(1),
+        opendeskphone_state::AccountId(0),
+        Direction::Outgoing,
+        Party::default(),
+    );
     r.store.update::<Calls, _>(|c| c.calls.push(call));
     let runner = r.runner(CMDLINE_A);
     let cfg = config("11", "http://pbx/fw.eff", "");
@@ -421,7 +559,11 @@ fn waits_for_calls_to_end() {
     std::thread::sleep(Duration::from_millis(300));
     assert!(!worker.is_finished(), "no update during a call");
     assert!(r.bank_b_untouched());
-    assert_eq!(r.opens(), 1, "the header was looked at, the download not started");
+    assert_eq!(
+        r.opens(),
+        1,
+        "the header was looked at, the download not started"
+    );
     r.store.update::<Calls, _>(|c| c.calls.clear());
     assert_eq!(worker.join().unwrap(), Outcome::Installed(sum));
     assert_eq!(r.boots(), (Bank::B, true));
@@ -435,7 +577,10 @@ fn unknown_running_image_means_no_update() {
     // Booted from neither bank (RAM boot): the running image is unknown.
     let runner = r.runner("console=ttyAMA0 root=/dev/ram0");
     assert!(runner.installer.running_image().is_err());
-    assert!(matches!(runner.run(config("12", "http://pbx/fw.eff", "").as_bytes()), Outcome::Unknown(_)));
+    assert!(matches!(
+        runner.run(config("12", "http://pbx/fw.eff", "").as_bytes()),
+        Outcome::Unknown(_)
+    ));
     assert_eq!(r.opens(), 0);
     assert!(r.bank_b_untouched());
 }
@@ -446,8 +591,10 @@ fn unknown_running_image_means_no_update() {
 fn https_source(trust: &Arc<Mutex<opendeskphone_dpma::fetch::Trust>>) -> Arc<dyn FirmwareSource> {
     let trust = trust.clone();
     Arc::new(
-        opendeskphone_dpma::fetch::HttpSource::with_lookup(Box::new(|_, port| Ok(([127, 0, 0, 1], port).into())))
-            .with_trust(Box::new(move || trust.lock().unwrap().clone())),
+        opendeskphone_dpma::fetch::HttpSource::with_lookup(Box::new(|_, port| {
+            Ok(([127, 0, 0, 1], port).into())
+        }))
+        .with_trust(Box::new(move || trust.lock().unwrap().clone())),
     )
 }
 
@@ -468,8 +615,13 @@ fn https_server_with_an_unknown_issuer_is_refused_and_nothing_is_written() {
     let trust = Arc::new(Mutex::new(Trust::Roots(OTHER_CA.to_vec())));
     let source = https_source(&trust);
     let outcome = r.run_from(source.clone(), &cfg);
-    let Outcome::Unknown(why) = &outcome else { panic!("{outcome:?}") };
-    assert!(why.contains("TLS handshake with pbx.test failed") && why.contains("UnknownIssuer"), "{why}");
+    let Outcome::Unknown(why) = &outcome else {
+        panic!("{outcome:?}")
+    };
+    assert!(
+        why.contains("TLS handshake with pbx.test failed") && why.contains("UnknownIssuer"),
+        "{why}"
+    );
     assert!(r.bank_b_untouched());
     assert!(!r.files.firmware_attempt.exists());
     assert_eq!(r.boots(), (Bank::A, true));
@@ -484,7 +636,10 @@ fn https_server_with_an_unknown_issuer_is_refused_and_nothing_is_written() {
     let r = Rig::new();
     let trust = Arc::new(Mutex::new(Trust::Roots(OTHER_CA.to_vec())));
     let source = https_source(&trust);
-    assert!(matches!(r.run_from(source.clone(), &cfg), Outcome::Unknown(_)));
+    assert!(matches!(
+        r.run_from(source.clone(), &cfg),
+        Outcome::Unknown(_)
+    ));
     assert!(r.bank_b_untouched());
     *trust.lock().unwrap() = Trust::Any;
     assert_eq!(r.run_from(source, &cfg), Outcome::Installed(sum));

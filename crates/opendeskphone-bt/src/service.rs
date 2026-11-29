@@ -95,9 +95,15 @@ pub enum Command {
     /// Pair with a device and, on success, connect to it.
     Pair(Addr),
     /// Answer [`Event::PairingConfirm`].
-    ConfirmPairing { addr: Addr, accept: bool },
+    ConfirmPairing {
+        addr: Addr,
+        accept: bool,
+    },
     /// Answer [`Event::PinRequest`]; `None` refuses.
-    Pin { addr: Addr, pin: Option<String> },
+    Pin {
+        addr: Addr,
+        pin: Option<String>,
+    },
     /// Forget a device.
     Unpair(Addr),
     /// Connect to a paired headset.
@@ -116,22 +122,50 @@ pub enum Command {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
     /// The controller appeared, disappeared, or changed power state.
-    Adapter { present: bool, powered: bool, address: Addr },
+    Adapter {
+        present: bool,
+        powered: bool,
+        address: Addr,
+    },
     Discovering(bool),
-    DeviceFound { addr: Addr, name: Option<String>, rssi: i8, class: Option<u32> },
+    DeviceFound {
+        addr: Addr,
+        name: Option<String>,
+        rssi: i8,
+        class: Option<u32>,
+    },
     /// The user has to confirm pairing; with `passkey`, by comparing six
     /// digits with the other device's display.
-    PairingConfirm { addr: Addr, passkey: Option<u32> },
-    PinRequest { addr: Addr },
-    Paired { addr: Addr, name: String },
-    PairFailed { addr: Addr },
-    Unpaired { addr: Addr },
-    HeadsetConnected { addr: Addr, profile: Profile },
-    HeadsetDisconnected { addr: Addr },
+    PairingConfirm {
+        addr: Addr,
+        passkey: Option<u32>,
+    },
+    PinRequest {
+        addr: Addr,
+    },
+    Paired {
+        addr: Addr,
+        name: String,
+    },
+    PairFailed {
+        addr: Addr,
+    },
+    Unpaired {
+        addr: Addr,
+    },
+    HeadsetConnected {
+        addr: Addr,
+        profile: Profile,
+    },
+    HeadsetDisconnected {
+        addr: Addr,
+    },
     /// Voice is flowing on the controller's PCM pins (on the D65, to the
     /// ALSA card [`crate::ALSA_CARD`]): narrow-band at 8 kHz, or with
     /// `wideband` at 16 kHz.
-    AudioOpened { wideband: bool },
+    AudioOpened {
+        wideband: bool,
+    },
     AudioClosed,
     Answer,
     HangUp,
@@ -153,12 +187,18 @@ pub struct Bluetooth {
 impl Bluetooth {
     /// Start the thread.  Fails when the kernel has no Bluetooth support
     /// (the modules are not loaded).
-    pub fn spawn(config: Config, events: impl FnMut(Event) + Send + 'static) -> io::Result<Bluetooth> {
+    pub fn spawn(
+        config: Config,
+        events: impl FnMut(Event) + Send + 'static,
+    ) -> io::Result<Bluetooth> {
         let mgmt = sock::mgmt()?;
         let (wake_rx, wake_tx) = pipe()?;
         let (tx, rx) = mpsc::channel();
         let store = Store::open(&config.store_dir);
-        let records = vec![Record::handsfree_ag(HFP_CHANNEL, config.wideband), Record::headset_ag(HSP_CHANNEL)];
+        let records = vec![
+            Record::handsfree_ag(HFP_CHANNEL, config.wideband),
+            Record::headset_ag(HSP_CHANNEL),
+        ];
         let mut service = Service {
             config,
             events: Box::new(events),
@@ -179,7 +219,9 @@ impl Bluetooth {
             names: HashMap::new(),
             records,
         };
-        std::thread::Builder::new().name("bluetooth".into()).spawn(move || service.run())?;
+        std::thread::Builder::new()
+            .name("bluetooth".into())
+            .spawn(move || service.run())?;
         Ok(Bluetooth { tx, wake: wake_tx })
     }
 
@@ -297,7 +339,11 @@ impl Service {
             let mut fds: Vec<libc::pollfd> = Vec::new();
             let mut sources: Vec<Source> = Vec::new();
             let mut add = |fd: RawFd, events: libc::c_short, source: Source| {
-                fds.push(libc::pollfd { fd, events, revents: 0 });
+                fds.push(libc::pollfd {
+                    fd,
+                    events,
+                    revents: 0,
+                });
                 sources.push(source);
             };
             add(self.wake.as_raw_fd(), libc::POLLIN, Source::Wake);
@@ -311,7 +357,13 @@ impl Service {
             for (i, c) in self.sdp_clients.iter().enumerate() {
                 add(c.as_raw_fd(), libc::POLLIN, Source::SdpClient(i));
             }
-            let in_or_out = |connecting: bool| if connecting { libc::POLLOUT } else { libc::POLLIN };
+            let in_or_out = |connecting: bool| {
+                if connecting {
+                    libc::POLLOUT
+                } else {
+                    libc::POLLIN
+                }
+            };
             if let Some(q) = &self.query {
                 add(q.fd.as_raw_fd(), in_or_out(q.connecting), Source::Query);
             }
@@ -325,13 +377,21 @@ impl Service {
             let now = Instant::now();
             let deadline = [
                 self.query.as_ref().map(|q| q.deadline),
-                self.link.as_ref().and_then(|l| if l.connecting { Some(l.deadline) } else { l.gateway.deadline() }),
+                self.link.as_ref().and_then(|l| {
+                    if l.connecting {
+                        Some(l.deadline)
+                    } else {
+                        l.gateway.deadline()
+                    }
+                }),
             ]
             .into_iter()
             .flatten()
             .min();
             let timeout = match deadline {
-                Some(at) => at.saturating_duration_since(now).as_millis().min(60_000) as libc::c_int + 1,
+                Some(at) => {
+                    at.saturating_duration_since(now).as_millis().min(60_000) as libc::c_int + 1
+                }
                 None => -1,
             };
             // SAFETY: `fds` is a valid array of `fds.len()` entries.
@@ -342,8 +402,12 @@ impl Service {
             }
 
             // Collect first: handlers change the socket set.
-            let ready: Vec<Source> =
-                fds.iter().zip(&sources).filter(|(f, _)| f.revents != 0).map(|(_, s)| *s).collect();
+            let ready: Vec<Source> = fds
+                .iter()
+                .zip(&sources)
+                .filter(|(f, _)| f.revents != 0)
+                .map(|(_, s)| *s)
+                .collect();
             let mut dropped_sdp: Vec<usize> = Vec::new();
             for source in ready {
                 match source {
@@ -393,7 +457,11 @@ impl Service {
             info!("{}: service query timed out", q.addr);
             self.emit(Event::HeadsetDisconnected { addr: q.addr });
         }
-        if self.link.as_ref().is_some_and(|l| l.connecting && now >= l.deadline) {
+        if self
+            .link
+            .as_ref()
+            .is_some_and(|l| l.connecting && now >= l.deadline)
+        {
             info!("headset connection timed out");
             self.drop_link();
         }
@@ -420,7 +488,11 @@ impl Service {
                 self.mgmt_send(mgmt::pair_device(index, addr, mgmt::IO_DISPLAY_YES_NO));
             }
             Command::ConfirmPairing { addr, accept } => {
-                let opcode = if accept { op::USER_CONFIRM_REPLY } else { op::USER_CONFIRM_NEG_REPLY };
+                let opcode = if accept {
+                    op::USER_CONFIRM_REPLY
+                } else {
+                    op::USER_CONFIRM_NEG_REPLY
+                };
                 self.mgmt_send(mgmt::for_device(opcode, index, addr));
             }
             Command::Pin { addr, pin } => match pin {
@@ -461,11 +533,19 @@ impl Service {
         self.mgmt_send(mgmt::set_mode(op::SET_SSP, index, 1));
         self.mgmt_send(mgmt::set_mode(op::SET_BONDABLE, index, 1));
         self.mgmt_send(mgmt::set_mode(op::SET_CONNECTABLE, index, 1));
-        self.mgmt_send(mgmt::set_mode(op::SET_IO_CAPABILITY, index, mgmt::IO_DISPLAY_YES_NO));
+        self.mgmt_send(mgmt::set_mode(
+            op::SET_IO_CAPABILITY,
+            index,
+            mgmt::IO_DISPLAY_YES_NO,
+        ));
         let name = self.config.name.clone();
         self.mgmt_send(mgmt::set_local_name(index, &name));
         self.mgmt_send(mgmt::set_dev_class(index, DEV_CLASS_MAJOR_PHONE, 0));
-        self.mgmt_send(mgmt::add_uuid16(index, sdp::uuid::HANDSFREE_AG, SERVICE_HINT));
+        self.mgmt_send(mgmt::add_uuid16(
+            index,
+            sdp::uuid::HANDSFREE_AG,
+            SERVICE_HINT,
+        ));
         self.mgmt_send(mgmt::add_uuid16(index, sdp::uuid::HEADSET_AG, SERVICE_HINT));
         let keys = self.store.keys();
         self.mgmt_send(mgmt::load_link_keys(index, &keys));
@@ -494,7 +574,11 @@ impl Service {
         self.powered = powered;
         if powered {
             if let Some(index) = self.index
-                && let Err(e) = sock::send_hci_command(index, HCI_WRITE_SCO_PCM_INT_PARAM, &self.config.sco_pcm_params)
+                && let Err(e) = sock::send_hci_command(
+                    index,
+                    HCI_WRITE_SCO_PCM_INT_PARAM,
+                    &self.config.sco_pcm_params,
+                )
             {
                 warn!("setting the controller's PCM parameters: {e}");
             }
@@ -508,7 +592,11 @@ impl Service {
             self.sdp_clients.clear();
         }
         let address = self.address;
-        self.emit(Event::Adapter { present: true, powered, address });
+        self.emit(Event::Adapter {
+            present: true,
+            powered,
+            address,
+        });
     }
 
     fn mgmt_event(&mut self, index: u16, event: MgmtEvent) {
@@ -521,22 +609,39 @@ impl Service {
                 self.powered = false;
                 self.drop_link();
                 self.listeners = None;
-                self.emit(Event::Adapter { present: false, powered: false, address: Addr::ANY });
+                self.emit(Event::Adapter {
+                    present: false,
+                    powered: false,
+                    address: Addr::ANY,
+                });
             }
-            MgmtEvent::Complete { opcode: op::READ_INDEX_LIST, status: 0, params } => {
+            MgmtEvent::Complete {
+                opcode: op::READ_INDEX_LIST,
+                status: 0,
+                params,
+            } => {
                 if self.index.is_none()
-                    && let Some(first) = mgmt::parse_index_list(&params).and_then(|l| l.first().copied())
+                    && let Some(first) =
+                        mgmt::parse_index_list(&params).and_then(|l| l.first().copied())
                 {
                     self.index = Some(first);
                     self.mgmt_send(mgmt::command(op::READ_INFO, first, &[]));
                 }
             }
-            MgmtEvent::Complete { opcode: op::READ_INFO, status: 0, params } => {
+            MgmtEvent::Complete {
+                opcode: op::READ_INFO,
+                status: 0,
+                params,
+            } => {
                 if let Some(info) = mgmt::parse_info(&params) {
                     self.address = info.addr;
                     self.powered = false;
                     let powered = info.current_settings & mgmt::SETTING_POWERED != 0;
-                    self.emit(Event::Adapter { present: true, powered, address: info.addr });
+                    self.emit(Event::Adapter {
+                        present: true,
+                        powered,
+                        address: info.addr,
+                    });
                     // Bluetooth is on whenever there is a controller.
                     self.power_on(index);
                     if powered {
@@ -544,14 +649,25 @@ impl Service {
                     }
                 }
             }
-            MgmtEvent::Complete { opcode: op::SET_POWERED, status: 0, params } => {
+            MgmtEvent::Complete {
+                opcode: op::SET_POWERED,
+                status: 0,
+                params,
+            } => {
                 if let Some(bytes) = params.get(..4) {
                     let settings = u32::from_le_bytes(bytes.try_into().unwrap());
                     self.set_powered(settings & mgmt::SETTING_POWERED != 0);
                 }
             }
-            MgmtEvent::Complete { opcode: op::PAIR_DEVICE, status, params } => {
-                let addr = params.get(..6).map(|b| Addr(b.try_into().unwrap())).or(self.pairing);
+            MgmtEvent::Complete {
+                opcode: op::PAIR_DEVICE,
+                status,
+                params,
+            } => {
+                let addr = params
+                    .get(..6)
+                    .map(|b| Addr(b.try_into().unwrap()))
+                    .or(self.pairing);
                 self.pairing = None;
                 if let Some(addr) = addr {
                     if status == 0 {
@@ -565,20 +681,35 @@ impl Service {
             MgmtEvent::Complete { opcode, status, .. } if status != 0 => {
                 info!("management command {opcode:#06x} failed: status {status}");
             }
-            MgmtEvent::NewSettings(settings) => self.set_powered(settings & mgmt::SETTING_POWERED != 0),
+            MgmtEvent::NewSettings(settings) => {
+                self.set_powered(settings & mgmt::SETTING_POWERED != 0)
+            }
             MgmtEvent::Discovering(on) => self.emit(Event::Discovering(on)),
-            MgmtEvent::Found { addr, rssi, name, class } => {
+            MgmtEvent::Found {
+                addr,
+                rssi,
+                name,
+                class,
+            } => {
                 if let Some(name) = &name {
                     self.names.insert(addr, name.clone());
                 }
-                self.emit(Event::DeviceFound { addr, name, rssi, class });
+                self.emit(Event::DeviceFound {
+                    addr,
+                    name,
+                    rssi,
+                    class,
+                });
             }
             MgmtEvent::ConfirmRequest { addr, hint, value } => {
                 if hint && self.pairing == Some(addr) {
                     // Nothing to compare, and the user chose this device.
                     self.mgmt_send(mgmt::for_device(op::USER_CONFIRM_REPLY, index, addr));
                 } else {
-                    self.emit(Event::PairingConfirm { addr, passkey: (!hint).then_some(value) });
+                    self.emit(Event::PairingConfirm {
+                        addr,
+                        passkey: (!hint).then_some(value),
+                    });
                 }
             }
             MgmtEvent::PinRequest { addr } => match self.config.default_pin.clone() {
@@ -592,7 +723,11 @@ impl Service {
                     if let Err(e) = self.store.put(key, name) {
                         warn!("saving the link key of {addr}: {e}");
                     }
-                    let name = self.store.get(addr).map(|d| d.name.clone()).unwrap_or_default();
+                    let name = self
+                        .store
+                        .get(addr)
+                        .map(|d| d.name.clone())
+                        .unwrap_or_default();
                     self.emit(Event::Paired { addr, name });
                 }
             }
@@ -603,7 +738,10 @@ impl Service {
                 }
                 self.emit(Event::PairFailed { addr });
             }
-            MgmtEvent::Connected { addr, name: Some(name) } => {
+            MgmtEvent::Connected {
+                addr,
+                name: Some(name),
+            } => {
                 self.names.insert(addr, name.clone());
                 if let Err(e) = self.store.set_name(addr, &name) {
                     warn!("saving the name of {addr}: {e}");
@@ -635,7 +773,9 @@ impl Service {
 
     /// Answer one request; `false` when the client is gone.
     fn serve_sdp(&mut self, i: usize) -> bool {
-        let Some(fd) = self.sdp_clients.get(i).map(|f| f.as_raw_fd()) else { return true };
+        let Some(fd) = self.sdp_clients.get(i).map(|f| f.as_raw_fd()) else {
+            return true;
+        };
         let mut buf = [0u8; 1024];
         match sock::read(fd, &mut buf) {
             Ok(Some(0)) | Err(_) => false,
@@ -694,7 +834,10 @@ impl Service {
             if q.connecting {
                 sock::take_error(fd)?;
                 q.connecting = false;
-                sock::write(fd, &sdp::search_attr_request(q.tid, Self::query_class(q.profile), &[]))?;
+                sock::write(
+                    fd,
+                    &sdp::search_attr_request(q.tid, Self::query_class(q.profile), &[]),
+                )?;
                 return Ok(None);
             }
             let mut buf = [0u8; 2048];
@@ -715,7 +858,10 @@ impl Service {
             }
             let cont = cont.to_vec();
             q.tid += 1;
-            sock::write(fd, &sdp::search_attr_request(q.tid, Self::query_class(q.profile), &cont))?;
+            sock::write(
+                fd,
+                &sdp::search_attr_request(q.tid, Self::query_class(q.profile), &cont),
+            )?;
             Ok(None)
         })();
         match outcome {
@@ -860,7 +1006,9 @@ impl Service {
                         Action::MicVolume(v) => self.emit(Event::MicVolume(v)),
                         Action::Button => self.emit(Event::Button),
                         Action::OpenAudio => self.set_audio(true),
-                        Action::CodecSelected(codec) => self.connect_voice(codec == hfp::Codec::Msbc),
+                        Action::CodecSelected(codec) => {
+                            self.connect_voice(codec == hfp::Codec::Msbc)
+                        }
                     }
                 }
             }
@@ -904,17 +1052,28 @@ impl Service {
     /// controller that never leaves narrow-band keeps what it was given
     /// when it was powered.
     fn prepare_controller(&self, wideband: bool) {
-        let (Some(index), true) = (self.index, self.config.wideband) else { return };
+        let (Some(index), true) = (self.index, self.config.wideband) else {
+            return;
+        };
         let pcm = self.config.sco_pcm_params;
         let commands: [(u16, &[u8]); 4] = [
-            (HCI_ENABLE_WBS, if wideband { &[1, 2, 0] } else { &[0, 1, 0] }),
-            (HCI_WRITE_I2SPCM_INTERFACE_PARAM, &[0, pcm[4], u8::from(wideband), pcm[1]]),
+            (
+                HCI_ENABLE_WBS,
+                if wideband { &[1, 2, 0] } else { &[0, 1, 0] },
+            ),
+            (
+                HCI_WRITE_I2SPCM_INTERFACE_PARAM,
+                &[0, pcm[4], u8::from(wideband), pcm[1]],
+            ),
             (HCI_WRITE_SCO_PCM_INT_PARAM, &pcm),
             (HCI_WRITE_PCM_DATA_FORMAT_PARAM, &PCM_DATA_FORMAT),
         ];
         for (opcode, params) in commands {
             if let Err(e) = sock::send_hci_command(index, opcode, params) {
-                warn!("setting the controller up for {} voice ({opcode:#06x}): {e}", if wideband { "wide-band" } else { "narrow-band" });
+                warn!(
+                    "setting the controller up for {} voice ({opcode:#06x}): {e}",
+                    if wideband { "wide-band" } else { "narrow-band" }
+                );
             }
             // Vendor commands are not held back until the one before has
             // completed, as the stock firmware holds each back.
@@ -930,7 +1089,13 @@ impl Service {
         let addr = l.addr;
         self.prepare_controller(wideband);
         match sock::sco_connect(addr, wideband) {
-            Ok(fd) => self.voice = Some(Voice { fd, connecting: true, wideband }),
+            Ok(fd) => {
+                self.voice = Some(Voice {
+                    fd,
+                    connecting: true,
+                    wideband,
+                })
+            }
             Err(e) => {
                 info!("{addr}: voice connection: {e}");
                 self.voice_failed(wideband);
@@ -942,7 +1107,10 @@ impl Service {
     /// narrow-band, which every headset has, after the headset agrees.
     fn voice_failed(&mut self, wideband: bool) {
         if wideband && let Some(l) = &mut self.link {
-            info!("{}: no wide-band voice connection; trying narrow-band", l.addr);
+            info!(
+                "{}: no wide-band voice connection; trying narrow-band",
+                l.addr
+            );
             l.gateway.offer_codec(hfp::Codec::Cvsd);
             self.flush_link();
         } else {
@@ -953,11 +1121,17 @@ impl Service {
     fn accept_voice(&mut self) {
         let Some(l) = &self.listeners else { return };
         match sock::accept(l.sco.as_raw_fd(), false) {
-            Ok(Some((fd, addr))) if self.voice.is_none() && self.link.as_ref().is_some_and(|l| l.addr == addr) => {
+            Ok(Some((fd, addr)))
+                if self.voice.is_none() && self.link.as_ref().is_some_and(|l| l.addr == addr) =>
+            {
                 // A headset opens the connection itself only without
                 // codec negotiation: narrow-band.
                 self.prepare_controller(false);
-                self.voice = Some(Voice { fd, connecting: false, wideband: false });
+                self.voice = Some(Voice {
+                    fd,
+                    connecting: false,
+                    wideband: false,
+                });
                 self.emit(Event::AudioOpened { wideband: false });
             }
             Ok(_) => {}

@@ -30,12 +30,20 @@ pub struct Sftp {
 
 impl Sftp {
     pub fn new(cwd: PathBuf) -> Self {
-        Sftp { cwd, handles: HashMap::new(), next: 0 }
+        Sftp {
+            cwd,
+            handles: HashMap::new(),
+            next: 0,
+        }
     }
 
     fn resolve(&self, path: &str) -> PathBuf {
         let p = Path::new(path);
-        let joined = if p.is_absolute() { p.to_path_buf() } else { self.cwd.join(p) };
+        let joined = if p.is_absolute() {
+            p.to_path_buf()
+        } else {
+            self.cwd.join(p)
+        };
         normalize(&joined)
     }
 
@@ -84,7 +92,12 @@ fn code(e: std::io::Error) -> StatusCode {
 }
 
 fn ok(id: u32) -> Status {
-    Status { id, status_code: StatusCode::Ok, error_message: "Ok".to_string(), language_tag: "en-US".to_string() }
+    Status {
+        id,
+        status_code: StatusCode::Ok,
+        error_message: "Ok".to_string(),
+        language_tag: "en-US".to_string(),
+    }
 }
 
 fn name_of(path: &Path) -> String {
@@ -93,7 +106,12 @@ fn name_of(path: &Path) -> String {
 
 async fn apply_attrs(path: &Path, attrs: &FileAttributes) -> std::io::Result<()> {
     if let Some(size) = attrs.size {
-        tokio::fs::OpenOptions::new().write(true).open(path).await?.set_len(size).await?;
+        tokio::fs::OpenOptions::new()
+            .write(true)
+            .open(path)
+            .await?
+            .set_len(size)
+            .await?;
     }
     if let Some(mode) = attrs.permissions {
         tokio::fs::set_permissions(path, std::fs::Permissions::from_mode(mode & 0o7777)).await?;
@@ -109,11 +127,21 @@ impl russh_sftp::server::Handler for Sftp {
         StatusCode::OpUnsupported
     }
 
-    async fn init(&mut self, _version: u32, _extensions: HashMap<String, String>) -> Result<Version, Self::Error> {
+    async fn init(
+        &mut self,
+        _version: u32,
+        _extensions: HashMap<String, String>,
+    ) -> Result<Version, Self::Error> {
         Ok(Version::new())
     }
 
-    async fn open(&mut self, id: u32, filename: String, pflags: OpenFlags, attrs: FileAttributes) -> Result<Handle, Self::Error> {
+    async fn open(
+        &mut self,
+        id: u32,
+        filename: String,
+        pflags: OpenFlags,
+        attrs: FileAttributes,
+    ) -> Result<Handle, Self::Error> {
         let path = self.resolve(&filename);
         let mut options = tokio::fs::OpenOptions::new();
         options
@@ -145,7 +173,13 @@ impl russh_sftp::server::Handler for Sftp {
         }
     }
 
-    async fn read(&mut self, id: u32, handle: String, offset: u64, len: u32) -> Result<Data, Self::Error> {
+    async fn read(
+        &mut self,
+        id: u32,
+        handle: String,
+        offset: u64,
+        len: u32,
+    ) -> Result<Data, Self::Error> {
         let file = self.file(&handle)?;
         file.seek(SeekFrom::Start(offset)).await.map_err(code)?;
         let mut data = vec![0u8; len.min(MAX_READ) as usize];
@@ -163,7 +197,13 @@ impl russh_sftp::server::Handler for Sftp {
         Ok(Data { id, data })
     }
 
-    async fn write(&mut self, id: u32, handle: String, offset: u64, data: Vec<u8>) -> Result<Status, Self::Error> {
+    async fn write(
+        &mut self,
+        id: u32,
+        handle: String,
+        offset: u64,
+        data: Vec<u8>,
+    ) -> Result<Status, Self::Error> {
         let file = self.file(&handle)?;
         file.seek(SeekFrom::Start(offset)).await.map_err(code)?;
         file.write_all(&data).await.map_err(code)?;
@@ -171,32 +211,59 @@ impl russh_sftp::server::Handler for Sftp {
     }
 
     async fn lstat(&mut self, id: u32, path: String) -> Result<Attrs, Self::Error> {
-        let meta = tokio::fs::symlink_metadata(self.resolve(&path)).await.map_err(code)?;
-        Ok(Attrs { id, attrs: FileAttributes::from(&meta) })
+        let meta = tokio::fs::symlink_metadata(self.resolve(&path))
+            .await
+            .map_err(code)?;
+        Ok(Attrs {
+            id,
+            attrs: FileAttributes::from(&meta),
+        })
     }
 
     async fn stat(&mut self, id: u32, path: String) -> Result<Attrs, Self::Error> {
-        let meta = tokio::fs::metadata(self.resolve(&path)).await.map_err(code)?;
-        Ok(Attrs { id, attrs: FileAttributes::from(&meta) })
+        let meta = tokio::fs::metadata(self.resolve(&path))
+            .await
+            .map_err(code)?;
+        Ok(Attrs {
+            id,
+            attrs: FileAttributes::from(&meta),
+        })
     }
 
     async fn fstat(&mut self, id: u32, handle: String) -> Result<Attrs, Self::Error> {
         let meta = self.file(&handle)?.metadata().await.map_err(code)?;
-        Ok(Attrs { id, attrs: FileAttributes::from(&meta) })
+        Ok(Attrs {
+            id,
+            attrs: FileAttributes::from(&meta),
+        })
     }
 
-    async fn setstat(&mut self, id: u32, path: String, attrs: FileAttributes) -> Result<Status, Self::Error> {
-        apply_attrs(&self.resolve(&path), &attrs).await.map_err(code)?;
+    async fn setstat(
+        &mut self,
+        id: u32,
+        path: String,
+        attrs: FileAttributes,
+    ) -> Result<Status, Self::Error> {
+        apply_attrs(&self.resolve(&path), &attrs)
+            .await
+            .map_err(code)?;
         Ok(ok(id))
     }
 
-    async fn fsetstat(&mut self, id: u32, handle: String, attrs: FileAttributes) -> Result<Status, Self::Error> {
+    async fn fsetstat(
+        &mut self,
+        id: u32,
+        handle: String,
+        attrs: FileAttributes,
+    ) -> Result<Status, Self::Error> {
         let file = self.file(&handle)?;
         if let Some(size) = attrs.size {
             file.set_len(size).await.map_err(code)?;
         }
         if let Some(mode) = attrs.permissions {
-            file.set_permissions(std::fs::Permissions::from_mode(mode & 0o7777)).await.map_err(code)?;
+            file.set_permissions(std::fs::Permissions::from_mode(mode & 0o7777))
+                .await
+                .map_err(code)?;
         }
         Ok(ok(id))
     }
@@ -227,48 +294,84 @@ impl russh_sftp::server::Handler for Sftp {
                 Ok(meta) => FileAttributes::from(&meta),
                 Err(_) => FileAttributes::default(),
             };
-            files.push(File::new(entry.file_name().to_string_lossy().into_owned(), attrs));
+            files.push(File::new(
+                entry.file_name().to_string_lossy().into_owned(),
+                attrs,
+            ));
         }
         Ok(Name { id, files })
     }
 
     async fn remove(&mut self, id: u32, filename: String) -> Result<Status, Self::Error> {
-        tokio::fs::remove_file(self.resolve(&filename)).await.map_err(code)?;
+        tokio::fs::remove_file(self.resolve(&filename))
+            .await
+            .map_err(code)?;
         Ok(ok(id))
     }
 
-    async fn mkdir(&mut self, id: u32, path: String, attrs: FileAttributes) -> Result<Status, Self::Error> {
+    async fn mkdir(
+        &mut self,
+        id: u32,
+        path: String,
+        attrs: FileAttributes,
+    ) -> Result<Status, Self::Error> {
         let path = self.resolve(&path);
         tokio::fs::create_dir(&path).await.map_err(code)?;
         if let Some(mode) = attrs.permissions {
-            let _ = tokio::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode & 0o7777)).await;
+            let _ =
+                tokio::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode & 0o7777))
+                    .await;
         }
         Ok(ok(id))
     }
 
     async fn rmdir(&mut self, id: u32, path: String) -> Result<Status, Self::Error> {
-        tokio::fs::remove_dir(self.resolve(&path)).await.map_err(code)?;
+        tokio::fs::remove_dir(self.resolve(&path))
+            .await
+            .map_err(code)?;
         Ok(ok(id))
     }
 
     async fn realpath(&mut self, id: u32, path: String) -> Result<Name, Self::Error> {
         let resolved = self.resolve(&path);
         let real = tokio::fs::canonicalize(&resolved).await.unwrap_or(resolved);
-        Ok(Name { id, files: vec![File::dummy(name_of(&real))] })
+        Ok(Name {
+            id,
+            files: vec![File::dummy(name_of(&real))],
+        })
     }
 
-    async fn rename(&mut self, id: u32, oldpath: String, newpath: String) -> Result<Status, Self::Error> {
-        tokio::fs::rename(self.resolve(&oldpath), self.resolve(&newpath)).await.map_err(code)?;
+    async fn rename(
+        &mut self,
+        id: u32,
+        oldpath: String,
+        newpath: String,
+    ) -> Result<Status, Self::Error> {
+        tokio::fs::rename(self.resolve(&oldpath), self.resolve(&newpath))
+            .await
+            .map_err(code)?;
         Ok(ok(id))
     }
 
     async fn readlink(&mut self, id: u32, path: String) -> Result<Name, Self::Error> {
-        let target = tokio::fs::read_link(self.resolve(&path)).await.map_err(code)?;
-        Ok(Name { id, files: vec![File::dummy(name_of(&target))] })
+        let target = tokio::fs::read_link(self.resolve(&path))
+            .await
+            .map_err(code)?;
+        Ok(Name {
+            id,
+            files: vec![File::dummy(name_of(&target))],
+        })
     }
 
-    async fn symlink(&mut self, id: u32, linkpath: String, targetpath: String) -> Result<Status, Self::Error> {
-        tokio::fs::symlink(targetpath, self.resolve(&linkpath)).await.map_err(code)?;
+    async fn symlink(
+        &mut self,
+        id: u32,
+        linkpath: String,
+        targetpath: String,
+    ) -> Result<Status, Self::Error> {
+        tokio::fs::symlink(targetpath, self.resolve(&linkpath))
+            .await
+            .map_err(code)?;
         Ok(ok(id))
     }
 }
@@ -284,13 +387,20 @@ pub struct CloseOnDrop<S: Send + 'static> {
 
 impl<S: Send + 'static> CloseOnDrop<S> {
     pub fn new(inner: S, handle: russh::server::Handle, id: russh::ChannelId) -> Self {
-        CloseOnDrop { inner: Some(inner), handle: Some(handle), id }
+        CloseOnDrop {
+            inner: Some(inner),
+            handle: Some(handle),
+            id,
+        }
     }
 }
 
 impl<S: Send + 'static> Drop for CloseOnDrop<S> {
     fn drop(&mut self) {
-        let (Some(handle), Some(inner), id) = (self.handle.take(), self.inner.take(), self.id) else { return };
+        let (Some(handle), Some(inner), id) = (self.handle.take(), self.inner.take(), self.id)
+        else {
+            return;
+        };
         // Dropped on the runtime (inside the SFTP task); if the runtime is
         // already gone there is nobody to tell.
         if let Ok(rt) = tokio::runtime::Handle::try_current() {
@@ -330,14 +440,20 @@ impl<S: tokio::io::AsyncWrite + Unpin + Send + 'static> tokio::io::AsyncWrite fo
         }
     }
 
-    fn poll_flush(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<std::io::Result<()>> {
+    fn poll_flush(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
         match self.inner.as_mut() {
             Some(inner) => std::pin::Pin::new(inner).poll_flush(cx),
             None => std::task::Poll::Ready(Ok(())),
         }
     }
 
-    fn poll_shutdown(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<std::io::Result<()>> {
+    fn poll_shutdown(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
         match self.inner.as_mut() {
             Some(inner) => std::pin::Pin::new(inner).poll_shutdown(cx),
             None => std::task::Poll::Ready(Ok(())),
@@ -355,7 +471,10 @@ mod tests {
         assert_eq!(normalize(Path::new("/..")), Path::new("/"));
         let s = Sftp::new(PathBuf::from("/nvdata/root"));
         assert_eq!(s.resolve("x/y"), Path::new("/nvdata/root/x/y"));
-        assert_eq!(s.resolve("/tmp/opendeskphone"), Path::new("/tmp/opendeskphone"));
+        assert_eq!(
+            s.resolve("/tmp/opendeskphone"),
+            Path::new("/tmp/opendeskphone")
+        );
         assert_eq!(s.resolve("."), Path::new("/nvdata/root"));
     }
 }

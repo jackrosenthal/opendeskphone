@@ -33,7 +33,9 @@ use std::fmt;
 use std::str::FromStr;
 
 pub use hfp::CallState;
-pub use service::{Bluetooth, Command, Config, Event, Profile, SCO_PCM_PARAMS_D65, SCO_PCM_PARAMS_D80};
+pub use service::{
+    Bluetooth, Command, Config, Event, Profile, SCO_PCM_PARAMS_D65, SCO_PCM_PARAMS_D80,
+};
 
 /// Name of the ALSA card that carries headset audio.
 pub const ALSA_CARD: &str = "Digium Bluetooth";
@@ -71,7 +73,11 @@ impl Addr {
 impl fmt::Display for Addr {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let b = self.0;
-        write!(f, "{:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}", b[5], b[4], b[3], b[2], b[1], b[0])
+        write!(
+            f,
+            "{:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}",
+            b[5], b[4], b[3], b[2], b[1], b[0]
+        )
     }
 }
 

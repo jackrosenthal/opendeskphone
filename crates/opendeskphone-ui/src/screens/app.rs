@@ -85,13 +85,19 @@ impl AppScreen {
 
     /// Touch: the input the keyboard is up for, and its mode.
     fn keyboard(&self) -> Option<(WidgetId, crate::appview::InputMode)> {
-        self.view.keyboard_input().filter(|(id, _)| self.put_away != Some(*id))
+        self.view
+            .keyboard_input()
+            .filter(|(id, _)| self.put_away != Some(*id))
     }
 
     /// Touch: the view's own place in `screen` (the whole screen): all of
     /// it, or what is above the softkey buttons' row.
     fn view_home(&self, th: &Theme, screen: IRect) -> IRect {
-        if self.full_screen() { screen } else { screen.split_bottom(th.softkey_h).0 }
+        if self.full_screen() {
+            screen
+        } else {
+            screen.split_bottom(th.softkey_h).0
+        }
     }
 
     /// Touch: registers what looks pressed under a finger on the view, if
@@ -102,7 +108,14 @@ impl AppScreen {
         if let Some((x, y)) = c.pressed()
             && let Some(r) = appview_impl::press_rect(tree, x - self.area.x, y - self.area.y)
         {
-            c.hit(IRect { x: r.x + self.area.x, y: r.y + self.area.y, ..r }, Hit::Custom(VIEW));
+            c.hit(
+                IRect {
+                    x: r.x + self.area.x,
+                    y: r.y + self.area.y,
+                    ..r
+                },
+                Hit::Custom(VIEW),
+            );
         }
     }
 
@@ -113,15 +126,34 @@ impl AppScreen {
         c.hit_quiet(area, Hit::Custom(MENU_AWAY));
         let gap = th.px(4);
         let pitch = th.row_h + gap;
-        let n = (items.len() as i32).min((area.h - th.title_h) / pitch).min(MENU_MAX as i32);
+        let n = (items.len() as i32)
+            .min((area.h - th.title_h) / pitch)
+            .min(MENU_MAX as i32);
         let w = area.w / 2;
-        let card = IRect::new(area.right() - th.soft_x0 - w, area.bottom() - gap - (n * pitch + gap), w, n * pitch + gap);
+        let card = IRect::new(
+            area.right() - th.soft_x0 - w,
+            area.bottom() - gap - (n * pitch + gap),
+            w,
+            n * pitch + gap,
+        );
         c.fill_round_aa(card.inset(-th.scale), th.px(7), th.sk_edge);
         c.fill_round_aa(card, th.px(6), th.modal_bg);
         c.hit(card, Hit::Nothing);
         for (i, (_, label)) in items.iter().take(n as usize).enumerate() {
-            let r = IRect::new(card.x + gap, card.y + gap + i as i32 * pitch, card.w - 2 * gap, th.row_h);
-            widgets::button_styled(c, th, r, label, widgets::ButtonStyle::Secondary, Hit::Custom(MENU_ITEM + i as u32));
+            let r = IRect::new(
+                card.x + gap,
+                card.y + gap + i as i32 * pitch,
+                card.w - 2 * gap,
+                th.row_h,
+            );
+            widgets::button_styled(
+                c,
+                th,
+                r,
+                label,
+                widgets::ButtonStyle::Secondary,
+                Hit::Custom(MENU_ITEM + i as u32),
+            );
         }
     }
 
@@ -131,18 +163,27 @@ impl AppScreen {
     /// the keyboard.
     fn view_area(&self, th: &Theme, screen: IRect, keys: IRect, input: WidgetId) -> IRect {
         let area = self.view_home(th, screen);
-        let Some(r) = appview_impl::widget_rect(&self.view.batch_quiet(), input) else { return area };
+        let Some(r) = appview_impl::widget_rect(&self.view.batch_quiet(), input) else {
+            return area;
+        };
         // (No farther than the keyboard covers the view: nothing shows
         // between the two.)
         let up = (area.y + r.bottom() + th.pad - keys.y).clamp(0, (area.bottom() - keys.y).max(0));
-        IRect { y: area.y - up, ..area }
+        IRect {
+            y: area.y - up,
+            ..area
+        }
     }
 
     /// Tells the app whether it is the top screen (once per change).
     pub fn set_foreground(&mut self, on: bool) {
         if self.foreground != on {
             self.foreground = on;
-            self.view.push_event(if on { AppEvent::Foreground } else { AppEvent::Background });
+            self.view.push_event(if on {
+                AppEvent::Foreground
+            } else {
+                AppEvent::Background
+            });
         }
     }
 }
@@ -202,7 +243,8 @@ impl Screen for AppScreen {
         if std::mem::take(&mut self.menu) {
             if let Hit::Custom(id @ MENU_ITEM..) = hit
                 && id < MENU_ITEM + MENU_MAX
-                && let Some((id, _)) = appview_impl::softkey_overflow(&self.view.batch_quiet()).get((id - MENU_ITEM) as usize)
+                && let Some((id, _)) = appview_impl::softkey_overflow(&self.view.batch_quiet())
+                    .get((id - MENU_ITEM) as usize)
             {
                 self.view.push_event(AppEvent::Softkey { id: *id });
             }
@@ -287,7 +329,8 @@ impl Screen for AppScreen {
         let th = cx.th;
         // (An input that lost the focus has its keyboard again when it
         // next gets it.)
-        if self.put_away.is_some() && self.view.keyboard_input().map(|(id, _)| id) != self.put_away {
+        if self.put_away.is_some() && self.view.keyboard_input().map(|(id, _)| id) != self.put_away
+        {
             self.put_away = None;
         }
         let full = self.full_screen();
@@ -322,7 +365,15 @@ impl Screen for AppScreen {
                 return;
             }
             // The title bar's buttons are the phone's.
-            widgets::title_buttons(c, th, IRect { h: th.title_h, ..area }, th.title_fg);
+            widgets::title_buttons(
+                c,
+                th,
+                IRect {
+                    h: th.title_h,
+                    ..area
+                },
+                th.title_fg,
+            );
             // (The menu goes with the softkeys it was opened for.)
             let items = appview_impl::softkey_overflow(&tree);
             self.menu &= !items.is_empty();
@@ -343,9 +394,16 @@ impl Screen for AppScreen {
         self.kb.set_action(if next { tr::NEXT } else { tr::DONE });
         let (_, keys) = area.split_bottom(Keyboard::height(th));
         // The title bar stays where it is, and the view is drawn under it.
-        let bar = (!full).then_some(IRect { h: th.title_h, ..area });
+        let bar = (!full).then_some(IRect {
+            h: th.title_h,
+            ..area
+        });
         let below = match bar {
-            Some(bar) => IRect { y: bar.bottom(), h: keys.y - bar.bottom(), ..area },
+            Some(bar) => IRect {
+                y: bar.bottom(),
+                h: keys.y - bar.bottom(),
+                ..area
+            },
             None => area,
         };
         let render = |tree: &mut crate::appview::Tree, c: &mut Canvas, at: IRect| {
@@ -397,7 +455,11 @@ impl Screen for AppScreen {
         self.kb.draw(c, th, keys);
     }
     fn deadline(&self, cx: &Cx) -> Option<u64> {
-        self.view.batch_quiet().multitap.deadline_ms().filter(|d| *d > cx.now_ms)
+        self.view
+            .batch_quiet()
+            .multitap
+            .deadline_ms()
+            .filter(|d| *d > cx.now_ms)
     }
     fn dirty(&self) -> bool {
         self.view.is_dirty()

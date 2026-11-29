@@ -21,7 +21,7 @@ use rsa::pkcs8::{DecodePrivateKey, DecodePublicKey};
 use rsa::{Pkcs1v15Sign, RsaPrivateKey, RsaPublicKey};
 use sha1::{Digest, Sha1};
 use sha2::Sha256;
-use std::io::{Read, Seek, Write, SeekFrom};
+use std::io::{Read, Seek, SeekFrom, Write};
 
 /// The certificate of the key that the image build signs a package with.
 /// The key is in the repository, so the signature does not show who made a
@@ -59,7 +59,8 @@ fn layout<R: Read + Seek>(file: &mut R, len: u64) -> Result<(u64, Vec<u8>), Stri
         return Err("the package's signature does not fit its comment".into());
     }
     let mut eocd = vec![0u8; (EOCD + comment_len) as usize];
-    file.seek(SeekFrom::Start(len - EOCD - comment_len)).map_err(io)?;
+    file.seek(SeekFrom::Start(len - EOCD - comment_len))
+        .map_err(io)?;
     file.read_exact(&mut eocd).map_err(io)?;
     if &eocd[..4] != EOCD_MARK {
         return Err("the package's comment is not where its signature says".into());
@@ -124,19 +125,30 @@ pub fn sign(zip: &[u8], key: &str, cert: &str) -> Result<Vec<u8>, String> {
     const RSA: &[u8] = b"\x06\x09\x2a\x86\x48\x86\xf7\x0d\x01\x01\x01";
     const VERSION: &[u8] = b"\x02\x01\x01";
 
-    let signed = zip.len().checked_sub(2).filter(|at| zip.len() >= 22 && zip[at - 20..at - 16] == *b"PK\x05\x06" && zip[*at..] == [0, 0]);
+    let signed = zip.len().checked_sub(2).filter(|at| {
+        zip.len() >= 22 && zip[at - 20..at - 16] == *b"PK\x05\x06" && zip[*at..] == [0, 0]
+    });
     let Some(signed) = signed.map(|at| &zip[..at]) else {
         return Err("the archive to sign does not end with a directory that has no comment".into());
     };
 
     let key = RsaPrivateKey::from_pkcs8_pem(key).map_err(|e| format!("the signing key: {e}"))?;
-    let (label, cert) = rsa::pkcs8::Document::from_pem(cert).map_err(|e| format!("the signing certificate: {e}"))?;
-    let cert = crate::der::Certificate::parse(cert.as_bytes()).filter(|_| label == "CERTIFICATE").ok_or("the signing certificate is not an X.509 certificate")?;
+    let (label, cert) = rsa::pkcs8::Document::from_pem(cert)
+        .map_err(|e| format!("the signing certificate: {e}"))?;
+    let cert = crate::der::Certificate::parse(cert.as_bytes())
+        .filter(|_| label == "CERTIFICATE")
+        .ok_or("the signing certificate is not an X.509 certificate")?;
 
     let digest = Sha1::digest(signed);
-    let signature = key.sign(Pkcs1v15Sign::new::<Sha1>(), &digest).map_err(|e| format!("signing: {e}"))?;
-    let public = RsaPublicKey::from_public_key_der(cert.key).map_err(|e| format!("the signing certificate's key: {e}"))?;
-    if public.verify(Pkcs1v15Sign::new::<Sha1>(), &digest, &signature).is_err() {
+    let signature = key
+        .sign(Pkcs1v15Sign::new::<Sha1>(), &digest)
+        .map_err(|e| format!("signing: {e}"))?;
+    let public = RsaPublicKey::from_public_key_der(cert.key)
+        .map_err(|e| format!("the signing certificate's key: {e}"))?;
+    if public
+        .verify(Pkcs1v15Sign::new::<Sha1>(), &digest, &signature)
+        .is_err()
+    {
         return Err("the signing certificate is not the signing key's".into());
     }
 
@@ -153,7 +165,13 @@ pub fn sign(zip: &[u8], key: &str, cert: &str) -> Result<Vec<u8>, String> {
     );
     let signed_data = write(
         SEQUENCE,
-        &[VERSION, &write(SET, &[&sha1]), &write(SEQUENCE, &[DATA]), &write(0xa0, &[cert.der]), &write(SET, &[&signer])],
+        &[
+            VERSION,
+            &write(SET, &[&sha1]),
+            &write(SEQUENCE, &[DATA]),
+            &write(0xa0, &[cert.der]),
+            &write(SET, &[&signer]),
+        ],
     );
     let pkcs7 = write(SEQUENCE, &[SIGNED_DATA, &write(0xa0, &[&signed_data])]);
 
@@ -162,7 +180,10 @@ pub fn sign(zip: &[u8], key: &str, cert: &str) -> Result<Vec<u8>, String> {
     if pkcs7.windows(4).any(|w| w == b"PK\x05\x06") {
         return Err("the signature has the mark of a zip directory's end in it".into());
     }
-    let (Ok(from_end), Ok(comment)) = (u16::try_from(pkcs7.len() + 6), u16::try_from(SIGNED_BY.len() + pkcs7.len() + 6)) else {
+    let (Ok(from_end), Ok(comment)) = (
+        u16::try_from(pkcs7.len() + 6),
+        u16::try_from(SIGNED_BY.len() + pkcs7.len() + 6),
+    ) else {
         return Err("the signature is too large for a zip comment".into());
     };
     let mut out = signed.to_vec();
@@ -190,9 +211,17 @@ pub const IMAGE_SIGNATURE: u64 = 256;
 ///
 /// `key` is that RSA private key (PKCS #8, PEM).  A fixed `salt` makes
 /// the output reproducible: the same input produces the same image.
-pub fn sign_eff(header: &EffHeader, package: &[u8], key: &str, salt: [u8; 8]) -> Result<Vec<u8>, String> {
+pub fn sign_eff(
+    header: &EffHeader,
+    package: &[u8],
+    key: &str,
+    salt: [u8; 8],
+) -> Result<Vec<u8>, String> {
     if !eff::envelope::is_d80(&header.model) {
-        return Err(format!("image signatures apply only to the D80, not to {}", header.model));
+        return Err(format!(
+            "image signatures apply only to the D80, not to {}",
+            header.model
+        ));
     }
     if package.len() < 4 || package[..4] != *b"PK\x03\x04" {
         return Err("the payload of a D80 EFF must be an Android OTA package (zip)".into());
@@ -206,9 +235,17 @@ pub fn sign_eff(header: &EffHeader, package: &[u8], key: &str, salt: [u8; 8]) ->
     let signature = key
         .sign(Pkcs1v15Sign::new::<Sha256>(), &Sha256::digest(&signed))
         .map_err(|e| format!("signing the image: {e}"))?;
-    let mut out = Vec::with_capacity(eff::envelope::LABEL_LEN + 16 + signed.len() + 16 + signature.len() + 16);
-    let mut w = EffWriter::with_raw_headers(&mut out, &header.label(), &header.inner(), salt, eff::envelope::passphrase(&header.model))
-        .map_err(|e| e.to_string())?;
+    let mut out = Vec::with_capacity(
+        eff::envelope::LABEL_LEN + 16 + signed.len() + 16 + signature.len() + 16,
+    );
+    let mut w = EffWriter::with_raw_headers(
+        &mut out,
+        &header.label(),
+        &header.inner(),
+        salt,
+        eff::envelope::passphrase(&header.model),
+    )
+    .map_err(|e| e.to_string())?;
     w.write_all(package).map_err(|e| e.to_string())?;
     // The signature is part of the plaintext: the updater finds it at the
     // end of the decrypted data.
@@ -245,7 +282,12 @@ mod tests {
     /// `verifier.cpp`), with the key in the tree.
     #[test]
     fn a_signed_package_is_signed_as_android_verifies_it() {
-        let unsigned = crate::zip::write(&[crate::zip::FileEntry { name: "a", data: b"123456789", executable: false }]).unwrap();
+        let unsigned = crate::zip::write(&[crate::zip::FileEntry {
+            name: "a",
+            data: b"123456789",
+            executable: false,
+        }])
+        .unwrap();
         let z = sign(&unsigned, KEY, CERT).unwrap();
         assert_eq!(z, sign(&unsigned, KEY, CERT).unwrap());
 
@@ -269,10 +311,23 @@ mod tests {
         assert_eq!(z[end + 22 + SIGNED_BY.len()..z.len() - 6], *pkcs7);
         assert_eq!(crate::der::element(pkcs7, 0x30).unwrap().0, pkcs7);
         let (_, cert) = rsa::pkcs8::Document::from_pem(CERT).unwrap();
-        assert!(pkcs7.windows(cert.as_bytes().len()).any(|w| w == cert.as_bytes()));
-        let public = RsaPublicKey::from_public_key_der(crate::der::Certificate::parse(cert.as_bytes()).unwrap().key).unwrap();
+        assert!(
+            pkcs7
+                .windows(cert.as_bytes().len())
+                .any(|w| w == cert.as_bytes())
+        );
+        let public = RsaPublicKey::from_public_key_der(
+            crate::der::Certificate::parse(cert.as_bytes()).unwrap().key,
+        )
+        .unwrap();
         let signature = &pkcs7[pkcs7.len() - 256..];
-        public.verify(Pkcs1v15Sign::new::<Sha1>(), &Sha1::digest(signed), signature).unwrap();
+        public
+            .verify(
+                Pkcs1v15Sign::new::<Sha1>(),
+                &Sha1::digest(signed),
+                signature,
+            )
+            .unwrap();
 
         // Not an archive, an archive with a comment, and a certificate
         // that is not the key's.
@@ -286,7 +341,12 @@ mod tests {
     /// signed package, but not past it.
     #[test]
     fn a_signed_package_has_the_expected_layout() {
-        let unsigned = crate::zip::write(&[crate::zip::FileEntry { name: "a", data: &[7u8; 200_000], executable: false }]).unwrap();
+        let unsigned = crate::zip::write(&[crate::zip::FileEntry {
+            name: "a",
+            data: &[7u8; 200_000],
+            executable: false,
+        }])
+        .unwrap();
         let z = sign(&unsigned, KEY, CERT).unwrap();
         let len = z.len() as u64;
         assert!(has_footer(&mut std::io::Cursor::new(&z), len));
@@ -307,7 +367,12 @@ mod tests {
     fn an_eff_is_what_the_stock_updater_verifies() {
         let header = EffHeader::new("D80", "3_1_0").unwrap();
         let package = sign(
-            &crate::zip::write(&[crate::zip::FileEntry { name: "a", data: b"123456789", executable: false }]).unwrap(),
+            &crate::zip::write(&[crate::zip::FileEntry {
+                name: "a",
+                data: b"123456789",
+                executable: false,
+            }])
+            .unwrap(),
             KEY,
             CERT,
         )
@@ -323,10 +388,16 @@ mod tests {
         // the reader consumes the four header fields for its own header,
         // and yields what the updater would see after them.
         let mut payload = Vec::new();
-        EffReader::new(&image[..]).expect("the stock passphrase opens it").read_to_end(&mut payload).unwrap();
+        EffReader::new(&image[..])
+            .expect("the stock passphrase opens it")
+            .read_to_end(&mut payload)
+            .unwrap();
         let mut decrypted = header.inner().to_vec();
         decrypted.extend_from_slice(&payload);
-        assert_eq!(decrypted.len(), eff::envelope::INNER_LEN + package.len() + 256);
+        assert_eq!(
+            decrypted.len(),
+            eff::envelope::INNER_LEN + package.len() + 256
+        );
         let (body, signature) = decrypted.split_at(decrypted.len() - 256);
         assert_eq!(&body[eff::envelope::INNER_LEN..], package);
         assert_eq!(split_image(&payload).unwrap(), (&package[..], signature));
@@ -335,13 +406,35 @@ mod tests {
         // byte of it changed.
         let key = RsaPrivateKey::from_pkcs8_pem(KEY).unwrap();
         let public = RsaPublicKey::from(&key);
-        public.verify(Pkcs1v15Sign::new::<Sha256>(), &Sha256::digest(body), signature).unwrap();
+        public
+            .verify(
+                Pkcs1v15Sign::new::<Sha256>(),
+                &Sha256::digest(body),
+                signature,
+            )
+            .unwrap();
         let mut changed = body.to_vec();
         changed[eff::envelope::INNER_LEN] ^= 1;
-        assert!(public.verify(Pkcs1v15Sign::new::<Sha256>(), &Sha256::digest(&changed), signature).is_err());
+        assert!(
+            public
+                .verify(
+                    Pkcs1v15Sign::new::<Sha256>(),
+                    &Sha256::digest(&changed),
+                    signature
+                )
+                .is_err()
+        );
 
         // Only a D80 image is signed, and the payload must be a package.
-        assert!(sign_eff(&EffHeader::new("D60", "3_0_0").unwrap(), &package, KEY, [7; 8]).is_err());
+        assert!(
+            sign_eff(
+                &EffHeader::new("D60", "3_0_0").unwrap(),
+                &package,
+                KEY,
+                [7; 8]
+            )
+            .is_err()
+        );
         assert!(sign_eff(&header, b"not a zip", KEY, [7; 8]).is_err());
         assert!(split_image(&package).is_err());
     }

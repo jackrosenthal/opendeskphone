@@ -24,11 +24,11 @@
 
 pub mod fetch;
 pub mod firmware;
-pub mod resources;
 #[cfg(feature = "update")]
 pub mod install;
 mod link;
 mod machine;
+pub mod resources;
 #[cfg(feature = "sip")]
 pub mod sip;
 pub mod xml;
@@ -51,7 +51,6 @@ pub trait Transport: Send + Sync + 'static {
     /// accepted it at the SIP level.
     async fn send(&self, server_uri: &str, message: &Message) -> Result<(), String>;
 }
-
 
 /// The stock-format files this client reads and produces.  The integrator
 /// implements it over `opendeskphone-config`.
@@ -158,7 +157,10 @@ impl DpmaConfig {
     }
 }
 
-pub(crate) type FirmwareParts = (Arc<dyn firmware::FirmwareSource>, Arc<dyn firmware::FirmwareInstaller>);
+pub(crate) type FirmwareParts = (
+    Arc<dyn firmware::FirmwareSource>,
+    Arc<dyn firmware::FirmwareInstaller>,
+);
 
 /// What the firmware check needs that is set after [`start`].
 pub(crate) struct FirmwareCtl {
@@ -171,7 +173,11 @@ pub(crate) struct FirmwareCtl {
 }
 
 pub(crate) enum Input {
-    Network { up: bool, option66: Option<String>, mdns: Vec<DiscoveredServer> },
+    Network {
+        up: bool,
+        option66: Option<String>,
+        mdns: Vec<DiscoveredServer>,
+    },
 }
 
 /// The running client.  Cheap to clone.
@@ -202,7 +208,11 @@ impl DpmaHandle {
         document: &[u8],
     ) -> Result<AppResponse, DpmaError> {
         if let Some(name) = url.strip_prefix("file://") {
-            return self.file(name).await.map(|body| AppResponse { status: 200, headers: Vec::new(), body });
+            return self.file(name).await.map(|body| AppResponse {
+                status: 200,
+                headers: Vec::new(),
+                body,
+            });
         }
         let kind = if url.starts_with("dasp://") {
             dpma_proto::types::ASTERISK_REQUEST
@@ -251,7 +261,9 @@ impl DpmaHandle {
     /// entries of a configuration already saved are dropped or restored at
     /// the next fetch.
     pub fn set_ignore_provisioned_firmware(&self, ignore: bool) {
-        self.firmware.ignore.store(ignore, std::sync::atomic::Ordering::SeqCst);
+        self.firmware
+            .ignore
+            .store(ignore, std::sync::atomic::Ordering::SeqCst);
     }
 
     /// Whether a session is up.
@@ -285,5 +297,9 @@ pub fn start(
     });
     let m = machine::Machine::new(store, cfg, link.clone(), files, sink, firmware.clone());
     tokio::spawn(m.run(input_rx, events_rx, commands));
-    DpmaHandle { link, input, firmware }
+    DpmaHandle {
+        link,
+        input,
+        firmware,
+    }
 }

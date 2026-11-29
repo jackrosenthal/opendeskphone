@@ -42,8 +42,11 @@ pub fn parse(text: &str) -> Args {
         match line.strip_prefix("--update_package=") {
             // Android's own older name for the partition.
             Some(path) => {
-                args.update_package =
-                    Some(path.strip_prefix("CACHE:").map(|rest| format!("{CACHE}/{rest}")).unwrap_or_else(|| path.to_string()));
+                args.update_package = Some(
+                    path.strip_prefix("CACHE:")
+                        .map(|rest| format!("{CACHE}/{rest}"))
+                        .unwrap_or_else(|| path.to_string()),
+                );
             }
             None => args.ignored.push(line.to_string()),
         }
@@ -65,19 +68,38 @@ mod tests {
 
     #[test]
     fn a_command_file_is_one_argument_to_a_line() {
-        assert_eq!(parse(&install_command()).update_package.as_deref(), Some("/cache/recovery/update.zip"));
+        assert_eq!(
+            parse(&install_command()).update_package.as_deref(),
+            Some("/cache/recovery/update.zip")
+        );
         // As the stock firmware writes it.
-        let stock = parse("boot-recovery\n--update_package=/data/digium/firmware/update.zip\n--wipe_data\n");
-        assert_eq!(stock.update_package.as_deref(), Some("/data/digium/firmware/update.zip"));
+        let stock = parse(
+            "boot-recovery\n--update_package=/data/digium/firmware/update.zip\n--wipe_data\n",
+        );
+        assert_eq!(
+            stock.update_package.as_deref(),
+            Some("/data/digium/firmware/update.zip")
+        );
         assert_eq!(stock.ignored, ["boot-recovery", "--wipe_data"]);
-        assert_eq!(parse("--update_package=CACHE:a.zip").update_package.as_deref(), Some("/cache/a.zip"));
+        assert_eq!(
+            parse("--update_package=CACHE:a.zip")
+                .update_package
+                .as_deref(),
+            Some("/cache/a.zip")
+        );
         assert_eq!(parse(""), Args::default());
     }
 
     #[test]
     fn last_install_names_the_package_and_the_result() {
-        assert_eq!(parse_last_install("/cache/recovery/update.zip\n1\n"), Some(("/cache/recovery/update.zip".into(), true)));
-        assert_eq!(parse_last_install("/cache/x.zip\n0\n"), Some(("/cache/x.zip".into(), false)));
+        assert_eq!(
+            parse_last_install("/cache/recovery/update.zip\n1\n"),
+            Some(("/cache/recovery/update.zip".into(), true))
+        );
+        assert_eq!(
+            parse_last_install("/cache/x.zip\n0\n"),
+            Some(("/cache/x.zip".into(), false))
+        );
         assert_eq!(parse_last_install("/cache/x.zip\n"), None);
     }
 }

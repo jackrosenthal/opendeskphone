@@ -33,9 +33,12 @@ pub mod xml;
 
 pub use merge::NetContext;
 pub use model::Model;
-pub use nvdata::{parse_authorized_key, AuthorizedKey, EnetCfg, Nvdata, SavedTime};
+pub use nvdata::{AuthorizedKey, EnetCfg, Nvdata, SavedTime, parse_authorized_key};
 pub use palette::PaletteFile;
-pub use settings::{OpenDeskPhoneSettings, IdleFunction, IdleSoftkey, IdleSoftkeys, Resolved, SettingSource, SettingsDocument, Theme, ThemeChoice, ThemeSync, WifiIpv4, WifiNetwork, WifiSecurity};
+pub use settings::{
+    IdleFunction, IdleSoftkey, IdleSoftkeys, OpenDeskPhoneSettings, Resolved, SettingSource,
+    SettingsDocument, Theme, ThemeChoice, ThemeSync, WifiIpv4, WifiNetwork, WifiSecurity,
+};
 pub use store::{ConfigError, ConfigStore, Layer};
 pub use view::Config;
 pub use xml::{Element, Node};

@@ -182,7 +182,9 @@ pub enum WifiSecurity {
     Open,
     /// WPA2-Personal with CCMP.  The passphrase is 8 to 63 characters, or
     /// 64 hexadecimal digits for the PSK itself.
-    Wpa2Psk { passphrase: String },
+    Wpa2Psk {
+        passphrase: String,
+    },
 }
 
 /// A saved Wi-Fi network.
@@ -231,7 +233,12 @@ pub struct WifiConfig {
 
 impl Default for WifiConfig {
     fn default() -> Self {
-        Self { iface: "wlan0".into(), adapter: None, ethernet_grace: DEFAULT_ETHERNET_GRACE, networks: Vec::new() }
+        Self {
+            iface: "wlan0".into(),
+            adapter: None,
+            ethernet_grace: DEFAULT_ETHERNET_GRACE,
+            networks: Vec::new(),
+        }
     }
 }
 
@@ -351,14 +358,21 @@ impl NetConfig {
     /// Settings that have no effect in either configuration do not count:
     /// `pc_qos` only applies together with a PC VLAN.
     pub fn restart_reasons(&self, new: &NetConfig) -> Vec<&'static str> {
-        self.changes(new).into_iter().map(|(name, _)| name).collect()
+        self.changes(new)
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect()
     }
 
     /// The [`NetConfig::restart_reasons`] that a Wi-Fi uplink is brought up
     /// again for.  While Wi-Fi is the uplink, the others wait for the next
     /// Ethernet bring-up, and Wi-Fi stays connected.
     pub fn wifi_restart_reasons(&self, new: &NetConfig) -> Vec<&'static str> {
-        self.changes(new).into_iter().filter(|(_, wifi)| *wifi).map(|(name, _)| name).collect()
+        self.changes(new)
+            .into_iter()
+            .filter(|(_, wifi)| *wifi)
+            .map(|(name, _)| name)
+            .collect()
     }
 
     /// The changed settings that need a restart, each with whether a Wi-Fi
@@ -366,7 +380,9 @@ impl NetConfig {
     fn changes(&self, new: &NetConfig) -> Vec<(&'static str, bool)> {
         let pc_vlan = |c: &NetConfig| c.pc_vlan_id.filter(|v| (1..=4094).contains(v));
         let ipv4_same = match (&self.ipv4, &new.ipv4) {
-            (Ipv4Config::Dhcp { arp_check: a, .. }, Ipv4Config::Dhcp { arp_check: b, .. }) => a == b,
+            (Ipv4Config::Dhcp { arp_check: a, .. }, Ipv4Config::Dhcp { arp_check: b, .. }) => {
+                a == b
+            }
             (a, b) => a == b,
         };
         // Wi-Fi has IPv6 only by router advertisements and DHCPv6.
@@ -380,23 +396,44 @@ impl NetConfig {
             ("model", self.model == new.model, false),
             ("version", self.version == new.version, false),
             ("host name", self.hostname == new.hostname, false),
-            ("lan_port_mode", self.lan_port_mode == new.lan_port_mode, false),
+            (
+                "lan_port_mode",
+                self.lan_port_mode == new.lan_port_mode,
+                false,
+            ),
             ("pc_port_mode", self.pc_port_mode == new.pc_port_mode, false),
             ("PC port bridging", self.pc_port == new.pc_port, false),
             ("pc_vlan_id", pc_vlan(self) == pc_vlan(new), false),
             (
                 "pc_qos",
-                self.pc_qos.min(7) == new.pc_qos.min(7) || (pc_vlan(self).is_none() && pc_vlan(new).is_none()),
+                self.pc_qos.min(7) == new.pc_qos.min(7)
+                    || (pc_vlan(self).is_none() && pc_vlan(new).is_none()),
                 false,
             ),
-            ("802.1X pass-through", self.eapol_passthrough == new.eapol_passthrough, false),
+            (
+                "802.1X pass-through",
+                self.eapol_passthrough == new.eapol_passthrough,
+                false,
+            ),
             ("EAPOL logoff", self.eapol_logoff == new.eapol_logoff, false),
-            ("expansion modules", self.expansion_address == new.expansion_address, false),
+            (
+                "expansion modules",
+                self.expansion_address == new.expansion_address,
+                false,
+            ),
             ("voice VLAN", self.vlan == new.vlan, false),
             ("IPv4 addressing", ipv4_same, false),
-            ("IPv6 addressing", self.ipv6 == new.ipv6, ipv6_auto(self) != ipv6_auto(new)),
+            (
+                "IPv6 addressing",
+                self.ipv6 == new.ipv6,
+                ipv6_auto(self) != ipv6_auto(new),
+            ),
             ("LLDP", self.lldp == new.lldp, false),
-            ("link wait", self.link_wait == new.link_wait && self.lldp_wait == new.lldp_wait, false),
+            (
+                "link wait",
+                self.link_wait == new.link_wait && self.lldp_wait == new.lldp_wait,
+                false,
+            ),
         ];
         // Not listed, because a running session adopts them: `qos`, `ntp`,
         // `ipv6_preferred`, `dns_fallback`, the DHCP `requested_ip`, and
@@ -404,12 +441,36 @@ impl NetConfig {
         // The destructuring makes a new field a compile error here until
         // it is put on one side or the other.
         let NetConfig {
-            ifaces: _, mac: _, model: _, version: _, hostname: _, lan_port_mode: _, pc_port_mode: _, pc_port: _,
-            pc_vlan_id: _, pc_qos: _, eapol_passthrough: _, eapol_logoff: _, expansion_address: _, vlan: _, qos: _,
-            ipv4: _, ipv6: _, ipv6_preferred: _, dns_fallback: _, ntp: _, lldp: _, link_wait: _, lldp_wait: _,
+            ifaces: _,
+            mac: _,
+            model: _,
+            version: _,
+            hostname: _,
+            lan_port_mode: _,
+            pc_port_mode: _,
+            pc_port: _,
+            pc_vlan_id: _,
+            pc_qos: _,
+            eapol_passthrough: _,
+            eapol_logoff: _,
+            expansion_address: _,
+            vlan: _,
+            qos: _,
+            ipv4: _,
+            ipv6: _,
+            ipv6_preferred: _,
+            dns_fallback: _,
+            ntp: _,
+            lldp: _,
+            link_wait: _,
+            lldp_wait: _,
             wifi: _,
         } = self;
-        checks.into_iter().filter(|(_, same, _)| !same).map(|(name, _, wifi)| (name, wifi)).collect()
+        checks
+            .into_iter()
+            .filter(|(_, same, _)| !same)
+            .map(|(name, _, wifi)| (name, wifi))
+            .collect()
     }
 
     /// The stock DHCP vendor class, e.g., `digium_D60_3_0_0`.
@@ -447,7 +508,10 @@ mod tests {
         live.ntp.server = Some("0.pool.ntp.org".into());
         live.ipv6_preferred = true;
         live.dns_fallback = vec!["192.0.2.53".parse().unwrap()];
-        live.ipv4 = Ipv4Config::Dhcp { arp_check: true, requested_ip: Some(Ipv4Addr::new(10, 0, 0, 9)) };
+        live.ipv4 = Ipv4Config::Dhcp {
+            arp_check: true,
+            requested_ip: Some(Ipv4Addr::new(10, 0, 0, 9)),
+        };
         // pc_qos without a PC VLAN has no effect, whatever its value.
         live.pc_qos = 0;
         live.pc_vlan_id = Some(0);
@@ -464,8 +528,14 @@ mod tests {
         let mut hard = base.clone();
         hard.expansion_address = Some(Ipv4Addr::new(172, 20, 2, 3));
         hard.vlan = VlanDiscovery::Manual(100);
-        hard.ipv4 = Ipv4Config::Dhcp { arp_check: false, requested_ip: None };
-        assert_eq!(base.restart_reasons(&hard), ["expansion modules", "voice VLAN", "IPv4 addressing"]);
+        hard.ipv4 = Ipv4Config::Dhcp {
+            arp_check: false,
+            requested_ip: None,
+        };
+        assert_eq!(
+            base.restart_reasons(&hard),
+            ["expansion modules", "voice VLAN", "IPv4 addressing"]
+        );
     }
 
     #[test]
@@ -486,14 +556,21 @@ mod tests {
             dns: Vec::new(),
             domain: None,
         };
-        ethernet.ipv6 = Ipv6Config::Static { address: "2001:db8::5".parse().unwrap(), prefix_len: 64, gateway: None };
+        ethernet.ipv6 = Ipv6Config::Static {
+            address: "2001:db8::5".parse().unwrap(),
+            prefix_len: 64,
+            gateway: None,
+        };
         assert_eq!(base.restart_reasons(&ethernet).len(), 8);
         assert_eq!(base.wifi_restart_reasons(&ethernet), Vec::<&str>::new());
         // Wi-Fi follows IPv6 autoconfiguration and the interface names.
         let mut both = base.clone();
         both.ipv6 = Ipv6Config::Auto;
         both.ifaces.lan = "eth1".into();
-        assert_eq!(base.wifi_restart_reasons(&both), ["interface names", "IPv6 addressing"]);
+        assert_eq!(
+            base.wifi_restart_reasons(&both),
+            ["interface names", "IPv6 addressing"]
+        );
     }
 
     #[test]

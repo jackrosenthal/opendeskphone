@@ -16,8 +16,8 @@ use embedded_io_async::{Read, Write};
 use heapless::Vec;
 use opendeskphone_espwifi::adapter::{Action, BootWatch, Link, Received};
 use opendeskphone_espwifi::{
-    AdapterHello, Decoder, Join, MAX_ENCODED, MAX_ETHERNET, MAX_FRAME, ScanResult, Security, Status, ToAdapter, ToHost,
-    UPDATE_CHUNK, UpdateStatus, channel,
+    AdapterHello, Decoder, Join, MAX_ENCODED, MAX_ETHERNET, MAX_FRAME, ScanResult, Security,
+    Status, ToAdapter, ToHost, UPDATE_CHUNK, UpdateStatus, channel,
 };
 
 /// The frames of each channel the phone may send before it hears that
@@ -56,13 +56,26 @@ pub struct JoinCommand {
 // The queue holds one, in static memory.
 #[allow(clippy::large_enum_variant)]
 pub enum UpdateCommand {
-    Begin { size: u32, sha256: [u8; 32] },
-    Data { offset: u32, data: Vec<u8, UPDATE_CHUNK> },
+    Begin {
+        size: u32,
+        sha256: [u8; 32],
+    },
+    Data {
+        offset: u32,
+        data: Vec<u8, UPDATE_CHUNK>,
+    },
     End,
 }
 
 pub enum WifiOut {
-    ScanResult { id: u8, bssid: [u8; 6], rssi: i8, freq_mhz: u16, security: Security, ssid: Vec<u8, 32> },
+    ScanResult {
+        id: u8,
+        bssid: [u8; 6],
+        rssi: i8,
+        freq_mhz: u16,
+        security: Security,
+        ssid: Vec<u8, 32>,
+    },
     Status(Status),
 }
 
@@ -115,18 +128,27 @@ impl Command {
     fn from_frame(msg: &ToAdapter<'_>) -> Option<Command> {
         let short = |b: &[u8]| Vec::from_slice(b).ok();
         Some(match *msg {
-            ToAdapter::Scan { id, ssid } => Command::Scan { id, ssid: short(ssid)? },
-            ToAdapter::Join(Join { id, ssid, security, passphrase, hidden, bssid, freq_mhz }) => {
-                Command::Join(JoinCommand {
-                    id,
-                    ssid: short(ssid)?,
-                    security,
-                    passphrase: Vec::from_slice(passphrase).ok()?,
-                    hidden,
-                    bssid,
-                    freq_mhz,
-                })
-            }
+            ToAdapter::Scan { id, ssid } => Command::Scan {
+                id,
+                ssid: short(ssid)?,
+            },
+            ToAdapter::Join(Join {
+                id,
+                ssid,
+                security,
+                passphrase,
+                hidden,
+                bssid,
+                freq_mhz,
+            }) => Command::Join(JoinCommand {
+                id,
+                ssid: short(ssid)?,
+                security,
+                passphrase: Vec::from_slice(passphrase).ok()?,
+                hidden,
+                bssid,
+                freq_mhz,
+            }),
             ToAdapter::Leave { id } => Command::Leave { id },
             _ => return None,
         })
@@ -143,7 +165,10 @@ impl UpdateCommand {
     fn from_frame(msg: &ToAdapter<'_>) -> Option<UpdateCommand> {
         Some(match *msg {
             ToAdapter::UpdateBegin { size, sha256 } => UpdateCommand::Begin { size, sha256 },
-            ToAdapter::UpdateData { offset, data } => UpdateCommand::Data { offset, data: Vec::from_slice(data).ok()? },
+            ToAdapter::UpdateData { offset, data } => UpdateCommand::Data {
+                offset,
+                data: Vec::from_slice(data).ok()?,
+            },
             ToAdapter::UpdateEnd => UpdateCommand::End,
             _ => return None,
         })
@@ -190,7 +215,11 @@ fn on_received(link: &mut Link, r: Received<'_>) {
 
 /// `line_error` says which of the port's errors are framing errors or
 /// glitches ([`Link::line_error`]).
-async fn receive<R: Read>(rx: &mut R, link: &RefCell<Link>, line_error: fn(&R::Error) -> bool) -> Infallible {
+async fn receive<R: Read>(
+    rx: &mut R,
+    link: &RefCell<Link>,
+    line_error: fn(&R::Error) -> bool,
+) -> Infallible {
     let mut decoder = Decoder::<MAX_FRAME>::new();
     let mut boot = BootWatch::default();
     let mut buf = [0u8; 128];
@@ -224,7 +253,14 @@ async fn receive<R: Read>(rx: &mut R, link: &RefCell<Link>, line_error: fn(&R::E
 
 fn encode_wifi(link: &mut Link, m: &WifiOut, out: &mut [u8]) -> usize {
     match m {
-        WifiOut::ScanResult { id, bssid, rssi, freq_mhz, security, ssid } => link.encode(
+        WifiOut::ScanResult {
+            id,
+            bssid,
+            rssi,
+            freq_mhz,
+            security,
+            ssid,
+        } => link.encode(
             &ToHost::ScanResult(ScanResult {
                 id: *id,
                 bssid: *bssid,
@@ -326,12 +362,27 @@ async fn transmit(tx: &mut impl Write, link: &RefCell<Link>) -> (u32, bool) {
         }
         let (want_wifi, want_ethernet) = (wifi.is_none(), ethernet.is_none());
         let wifi_queued = async {
-            if want_wifi { WIFI_OUT.receive().await } else { core::future::pending().await }
+            if want_wifi {
+                WIFI_OUT.receive().await
+            } else {
+                core::future::pending().await
+            }
         };
         let ethernet_queued = async {
-            if want_ethernet { ETHERNET_OUT.receive().await } else { core::future::pending().await }
+            if want_ethernet {
+                ETHERNET_OUT.receive().await
+            } else {
+                core::future::pending().await
+            }
         };
-        match select4(WAKE.wait(), Timer::at(instant(at)), wifi_queued, ethernet_queued).await {
+        match select4(
+            WAKE.wait(),
+            Timer::at(instant(at)),
+            wifi_queued,
+            ethernet_queued,
+        )
+        .await
+        {
             Either4::Third(m) => wifi = Some(m),
             Either4::Fourth(p) => ethernet = Some(p),
             _ => {}
@@ -354,7 +405,12 @@ async fn run<R: Read>(
 
 fn new_link(hello: AdapterHello, max_baud: u32) -> RefCell<Link> {
     let hello = AdapterHello { max_baud, ..hello };
-    RefCell::new(Link::new(hello, WIFI_SLOTS as u16, ETHERNET_SLOTS as u16, UPDATE_SLOTS as u16))
+    RefCell::new(Link::new(
+        hello,
+        WIFI_SLOTS as u16,
+        ETHERNET_SLOTS as u16,
+        UPDATE_SLOTS as u16,
+    ))
 }
 
 #[cfg(feature = "link-uart")]
@@ -362,7 +418,9 @@ fn uart_config(baud: u32) -> esp_hal::uart::Config {
     use esp_hal::uart::{Config, RxConfig};
     // A quarter of the 128-byte FIFO: about 100 µs of data at 3 Mbaud
     // before the task is woken, and 300 µs more before the FIFO overflows.
-    Config::default().with_baudrate(baud).with_rx(RxConfig::default().with_fifo_full_threshold(32))
+    Config::default()
+        .with_baudrate(baud)
+        .with_rx(RxConfig::default().with_fifo_full_threshold(32))
 }
 
 /// The UART is made here because a UART cannot move between executors.
@@ -384,7 +442,11 @@ pub async fn uart(
         let (baud, probation) = {
             let (rx, tx) = uart.split_mut();
             run(rx, tx, &link, |e| {
-                matches!(e, esp_hal::uart::RxError::FrameFormatViolated | esp_hal::uart::RxError::GlitchOccurred)
+                matches!(
+                    e,
+                    esp_hal::uart::RxError::FrameFormatViolated
+                        | esp_hal::uart::RxError::GlitchOccurred
+                )
             })
             .await
         };

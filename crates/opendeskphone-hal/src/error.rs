@@ -24,11 +24,17 @@ pub type Result<T> = std::result::Result<T, HalError>;
 
 impl HalError {
     pub fn io(context: impl Into<String>, source: io::Error) -> Self {
-        HalError::Io { context: context.into(), source }
+        HalError::Io {
+            context: context.into(),
+            source,
+        }
     }
     /// The last OS error, with context.
     pub fn last_os(context: impl Into<String>) -> Self {
-        HalError::Io { context: context.into(), source: io::Error::last_os_error() }
+        HalError::Io {
+            context: context.into(),
+            source: io::Error::last_os_error(),
+        }
     }
 }
 
@@ -57,6 +63,9 @@ impl std::error::Error for HalError {
 
 impl From<io::Error> for HalError {
     fn from(e: io::Error) -> Self {
-        HalError::Io { context: "I/O".into(), source: e }
+        HalError::Io {
+            context: "I/O".into(),
+            source: e,
+        }
     }
 }

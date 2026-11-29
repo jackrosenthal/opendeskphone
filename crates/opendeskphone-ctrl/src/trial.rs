@@ -58,7 +58,9 @@ impl Trial {
         let mut trial_bank = None;
         let (mut boots, mut max_boots) = (0, DEFAULT_MAX_BOOTS);
         for line in text.split(|b| *b == b'\n') {
-            let Some(eq) = line.iter().position(|b| *b == b'=') else { continue };
+            let Some(eq) = line.iter().position(|b| *b == b'=') else {
+                continue;
+            };
             let (key, value) = (line[..eq].trim_ascii(), line[eq + 1..].trim_ascii());
             match key {
                 b"pending" => pending = value == b"1",
@@ -72,7 +74,12 @@ impl Trial {
         if !pending {
             return None;
         }
-        Some(Trial { previous_bank: previous?, trial_bank, boots, max_boots })
+        Some(Trial {
+            previous_bank: previous?,
+            trial_bank,
+            boots,
+            max_boots,
+        })
     }
 
     /// Writes the text form into `out`; returns its length.
@@ -116,21 +123,43 @@ mod tests {
 
     #[test]
     fn round_trip_and_limits() {
-        let t = Trial { previous_bank: 1, trial_bank: Some(0), boots: 2, max_boots: 3 };
+        let t = Trial {
+            previous_bank: 1,
+            trial_bank: Some(0),
+            boots: 2,
+            max_boots: 3,
+        };
         let mut buf = [0u8; TEXT_MAX];
         let n = t.format(&mut buf);
-        assert_eq!(&buf[..n], b"pending=1\nprevious_bank=1\nboots=2\nmax_boots=3\ntrial_bank=0\n");
+        assert_eq!(
+            &buf[..n],
+            b"pending=1\nprevious_bank=1\nboots=2\nmax_boots=3\ntrial_bank=0\n"
+        );
         assert_eq!(Trial::parse(&buf[..n]), Some(t));
         // The longest record fits.
-        let t = Trial { previous_bank: 1, trial_bank: Some(1), boots: u32::MAX, max_boots: u32::MAX };
+        let t = Trial {
+            previous_bank: 1,
+            trial_bank: Some(1),
+            boots: u32::MAX,
+            max_boots: u32::MAX,
+        };
         let n = t.format(&mut buf);
         assert!(n <= TEXT_MAX);
         // Counts that large are not read back: the record is damaged.
         assert_eq!(Trial::parse(&buf[..n]), None);
         // A record the init role of an older image rewrote (no trial_bank).
         let t = Trial::parse(b"pending=1\nprevious_bank=0\nboots=1\nmax_boots=3\n").unwrap();
-        assert_eq!((t.previous_bank, t.trial_bank, t.boots, t.max_boots), (0, None, 1, 3));
-        for bad in [&b""[..], b"pending=0\nprevious_bank=1\n", b"pending=1\n", b"pending=1\nprevious_bank=2\n", b"pending=1\nprevious_bank=0\nboots=x\n"] {
+        assert_eq!(
+            (t.previous_bank, t.trial_bank, t.boots, t.max_boots),
+            (0, None, 1, 3)
+        );
+        for bad in [
+            &b""[..],
+            b"pending=0\nprevious_bank=1\n",
+            b"pending=1\n",
+            b"pending=1\nprevious_bank=2\n",
+            b"pending=1\nprevious_bank=0\nboots=x\n",
+        ] {
             assert_eq!(Trial::parse(bad), None);
         }
     }

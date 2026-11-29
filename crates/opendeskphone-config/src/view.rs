@@ -8,7 +8,7 @@
 use std::net::Ipv4Addr;
 
 use crate::model::Model;
-use crate::settings::{self, OpenDeskPhoneSettings, IdleSoftkeys, Resolved, SettingSource};
+use crate::settings::{self, IdleSoftkeys, OpenDeskPhoneSettings, Resolved, SettingSource};
 use crate::xml::Element;
 
 /// One merged configuration.  Cheap to share behind an `Arc`.
@@ -440,7 +440,13 @@ pub fn parse_blf_items(config: &Element) -> Vec<BlfItem> {
 impl Config {
     /// Wrap an already merged tree (for tests and tools).
     pub fn from_merged(root: Element, model: Model, selected_network: Option<String>) -> Self {
-        Config { root, generation: 0, model, selected_network, settings: OpenDeskPhoneSettings::default() }
+        Config {
+            root,
+            generation: 0,
+            model,
+            selected_network,
+            settings: OpenDeskPhoneSettings::default(),
+        }
     }
 
     /// The locally stored Open Desk Phone settings
@@ -453,7 +459,10 @@ impl Config {
     }
 
     fn provisioned_bool(&self, id: &str) -> (Option<bool>, bool) {
-        let v = self.setting(id).filter(|v| !v.trim().is_empty()).map(truthy);
+        let v = self
+            .setting(id)
+            .filter(|v| !v.trim().is_empty())
+            .map(truthy);
         (v, v.is_some() && self.setting_frozen(id))
     }
 
@@ -495,9 +504,17 @@ impl Config {
     /// need none.  A provisioned empty value counts as not provisioned.
     pub fn mcp_password(&self) -> Resolved<String> {
         let id = settings::PROVISIONED_MCP_PASSWORD;
-        let provisioned = self.setting(id).filter(|v| !v.is_empty()).map(str::to_owned);
+        let provisioned = self
+            .setting(id)
+            .filter(|v| !v.is_empty())
+            .map(str::to_owned);
         let frozen = provisioned.is_some() && self.setting_frozen(id);
-        settings::resolve(self.settings.mcp_password.clone(), provisioned, frozen, String::new())
+        settings::resolve(
+            self.settings.mcp_password.clone(),
+            provisioned,
+            frozen,
+            String::new(),
+        )
     }
 
     /// The idle screen's softkeys.  The sources combine as for the other
@@ -510,7 +527,10 @@ impl Config {
     /// was set.
     pub fn idle_softkeys(&self) -> IdleSoftkeys {
         let id = settings::PROVISIONED_IDLE_SOFTKEYS;
-        let (provisioned, skipped) = self.setting(id).map(settings::parse_idle_softkeys).unwrap_or_default();
+        let (provisioned, skipped) = self
+            .setting(id)
+            .map(settings::parse_idle_softkeys)
+            .unwrap_or_default();
         let provisioned = Some(provisioned).filter(|k| !k.is_empty());
         let frozen = provisioned.is_some() && self.setting_frozen(id);
         let local = Some(self.settings.local_idle_softkeys()).filter(|k| !k.is_empty());
@@ -518,9 +538,18 @@ impl Config {
             (Some(keys), _) if frozen => (keys, SettingSource::Provisioned, true),
             (_, Some(keys)) => (keys, SettingSource::Local, false),
             (Some(keys), None) => (keys, SettingSource::Provisioned, false),
-            (None, None) => (settings::default_idle_softkeys(self.model), SettingSource::Default, false),
+            (None, None) => (
+                settings::default_idle_softkeys(self.model),
+                SettingSource::Default,
+                false,
+            ),
         };
-        IdleSoftkeys { keys, source, locked, skipped }
+        IdleSoftkeys {
+            keys,
+            source,
+            locked,
+            skipped,
+        }
     }
 
     /// The built-in apps that are switched off (default: none): such an
@@ -529,7 +558,10 @@ impl Config {
     /// may be empty, which switches every app on.
     pub fn disabled_apps(&self) -> Resolved<Vec<String>> {
         let id = settings::PROVISIONED_DISABLED_APPS;
-        let provisioned = self.setting(id).filter(|v| !v.trim().is_empty()).map(settings::parse_app_list);
+        let provisioned = self
+            .setting(id)
+            .filter(|v| !v.trim().is_empty())
+            .map(settings::parse_app_list);
         let frozen = provisioned.is_some() && self.setting_frozen(id);
         let local = self.settings.local_disabled_apps();
         settings::resolve(local, provisioned, frozen, Vec::new())
@@ -543,17 +575,29 @@ impl Config {
     /// phone, then what the server supplies unfrozen, then the default.
     pub fn theme(&self) -> settings::Theme {
         use settings::{Theme, ThemeChoice};
-        let name = |v: Option<&str>| v.map(|v| v.trim().to_ascii_lowercase()).filter(|v| !v.is_empty());
-        let picture = self.setting_attr(crate::palette::WALLPAPER_SETTING, "url").is_some_and(|u| !u.trim().is_empty());
+        let name = |v: Option<&str>| {
+            v.map(|v| v.trim().to_ascii_lowercase())
+                .filter(|v| !v.is_empty())
+        };
+        let picture = self
+            .setting_attr(crate::palette::WALLPAPER_SETTING, "url")
+            .is_some_and(|u| !u.trim().is_empty());
         let picture_frozen = picture && self.setting_frozen(crate::palette::WALLPAPER_SETTING);
         let provisioned = name(self.setting(settings::PROVISIONED_THEME));
         let name_frozen = provisioned.is_some() && self.setting_frozen(settings::PROVISIONED_THEME);
         let local = self.settings.local_theme();
-        let builtin = local.clone().or_else(|| provisioned.clone()).unwrap_or_default();
+        let builtin = local
+            .clone()
+            .or_else(|| provisioned.clone())
+            .unwrap_or_default();
         let (choice, source, locked) = if picture_frozen {
             (ThemeChoice::Picture, SettingSource::Provisioned, true)
         } else if let (Some(p), true) = (&provisioned, name_frozen) {
-            (ThemeChoice::Builtin(p.clone()), SettingSource::Provisioned, true)
+            (
+                ThemeChoice::Builtin(p.clone()),
+                SettingSource::Provisioned,
+                true,
+            )
         } else if let Some(l) = local {
             (ThemeChoice::Builtin(l), SettingSource::Local, false)
         } else if picture {
@@ -561,15 +605,25 @@ impl Config {
         } else if let Some(p) = provisioned {
             (ThemeChoice::Builtin(p), SettingSource::Provisioned, false)
         } else {
-            (ThemeChoice::Builtin(String::new()), SettingSource::Default, false)
+            (
+                ThemeChoice::Builtin(String::new()),
+                SettingSource::Default,
+                false,
+            )
         };
-        Theme { choice, source, locked, builtin }
+        Theme {
+            choice,
+            source,
+            locked,
+            builtin,
+        }
     }
 
     /// Whether the provisioning server names a palette file for its
     /// wallpaper picture (`opendeskphone_palette_file`, with a `url`).
     pub fn palette_file_named(&self) -> bool {
-        self.setting_attr(crate::palette::PALETTE_SETTING, "url").is_some_and(|u| !u.trim().is_empty())
+        self.setting_attr(crate::palette::PALETTE_SETTING, "url")
+            .is_some_and(|u| !u.trim().is_empty())
     }
 
     /// The static IPv4 arrangement in effect, or `None` for DHCP.
@@ -583,25 +637,39 @@ impl Config {
     /// servers with it; a gateway or DNS server that is not an address is
     /// left out.
     pub fn static_ipv4(&self) -> Option<StaticIpv4> {
-        let provisioned = self.setting(settings::PROVISIONED_STATIC_ADDRESS).and_then(host_with_prefix).map(|(address, prefix_len)| {
-            let mut dns: Vec<Ipv4Addr> = Vec::new();
-            for server in self.setting(settings::PROVISIONED_STATIC_DNS).unwrap_or("").split(',').filter_map(host_ipv4) {
-                if !dns.contains(&server) {
-                    dns.push(server);
+        let provisioned = self
+            .setting(settings::PROVISIONED_STATIC_ADDRESS)
+            .and_then(host_with_prefix)
+            .map(|(address, prefix_len)| {
+                let mut dns: Vec<Ipv4Addr> = Vec::new();
+                for server in self
+                    .setting(settings::PROVISIONED_STATIC_DNS)
+                    .unwrap_or("")
+                    .split(',')
+                    .filter_map(host_ipv4)
+                {
+                    if !dns.contains(&server) {
+                        dns.push(server);
+                    }
                 }
-            }
-            StaticIpv4 {
-                address,
-                prefix_len,
-                gateway: self.setting(settings::PROVISIONED_STATIC_GATEWAY).and_then(host_ipv4),
-                dns,
-                domain: None,
-                source: SettingSource::Provisioned,
-                locked: self.setting_frozen(settings::PROVISIONED_STATIC_ADDRESS),
-            }
-        });
+                StaticIpv4 {
+                    address,
+                    prefix_len,
+                    gateway: self
+                        .setting(settings::PROVISIONED_STATIC_GATEWAY)
+                        .and_then(host_ipv4),
+                    dns,
+                    domain: None,
+                    source: SettingSource::Provisioned,
+                    locked: self.setting_frozen(settings::PROVISIONED_STATIC_ADDRESS),
+                }
+            });
         let n = self.network();
-        let prefix = n.subnet_mask.map(u32::from).filter(|m| m.leading_ones() + m.trailing_zeros() == 32).map(|m| m.leading_ones() as u8);
+        let prefix = n
+            .subnet_mask
+            .map(u32::from)
+            .filter(|m| m.leading_ones() + m.trailing_zeros() == 32)
+            .map(|m| m.leading_ones() as u8);
         let local = match (n.dhcp, n.static_ip, prefix) {
             (false, Some(address), Some(prefix_len)) => Some(StaticIpv4 {
                 address,
@@ -627,7 +695,9 @@ impl Config {
     /// disappear when the server stops sending them.  Entries that are not
     /// plain public-key lines are left out.
     pub fn provisioned_ssh_keys(&self) -> Vec<String> {
-        let Some(list) = self.root.child(settings::PROVISIONED_SSH_KEYS) else { return Vec::new() };
+        let Some(list) = self.root.child(settings::PROVISIONED_SSH_KEYS) else {
+            return Vec::new();
+        };
         let mut keys: Vec<String> = Vec::new();
         for k in list.children_named("key") {
             let line = k.attr("value").unwrap_or("").trim();
@@ -642,9 +712,14 @@ impl Config {
     /// Entries that break a rule, and later entries with an SSID already
     /// given, are left out.
     pub fn provisioned_wifi_networks(&self) -> Vec<settings::WifiNetwork> {
-        let Some(list) = self.root.child(settings::PROVISIONED_WIFI_NETWORKS) else { return Vec::new() };
+        let Some(list) = self.root.child(settings::PROVISIONED_WIFI_NETWORKS) else {
+            return Vec::new();
+        };
         let mut networks: Vec<settings::WifiNetwork> = Vec::new();
-        for n in list.children_named("network").filter_map(settings::WifiNetwork::from_provisioned) {
+        for n in list
+            .children_named("network")
+            .filter_map(settings::WifiNetwork::from_provisioned)
+        {
             if !networks.iter().any(|m| m.ssid == n.ssid) {
                 networks.push(n);
             }
@@ -713,7 +788,9 @@ impl Config {
     }
 
     pub fn setting_bool(&self, id: &str, default: bool) -> bool {
-        self.setting(id).filter(|v| !v.is_empty()).map_or(default, truthy)
+        self.setting(id)
+            .filter(|v| !v.is_empty())
+            .map_or(default, truthy)
     }
 
     pub fn setting_num<T: std::str::FromStr>(&self, id: &str) -> Option<T> {
@@ -725,7 +802,9 @@ impl Config {
     }
 
     fn setting_opt(&self, id: &str) -> Option<String> {
-        self.setting(id).filter(|v| !v.is_empty()).map(str::to_owned)
+        self.setting(id)
+            .filter(|v| !v.is_empty())
+            .map(str::to_owned)
     }
 
     /// Every top-level setting as (id, value), in document order.
@@ -739,12 +818,15 @@ impl Config {
 
     /// The account limit the factory layer froze.
     pub fn max_accounts(&self) -> usize {
-        self.setting_num("max_accounts").unwrap_or(self.model.max_accounts())
+        self.setting_num("max_accounts")
+            .unwrap_or(self.model.max_accounts())
     }
 
     /// Configured accounts, in line order, cut to the model's limit.
     pub fn accounts(&self) -> Vec<Account> {
-        let Some(list) = self.root.child("accounts") else { return Vec::new() };
+        let Some(list) = self.root.child("accounts") else {
+            return Vec::new();
+        };
         let mut v: Vec<Account> = list
             .children_named("account")
             .enumerate()
@@ -757,7 +839,9 @@ impl Config {
 
     /// All codecs, highest priority first.
     pub fn codecs(&self) -> Vec<Codec> {
-        let Some(list) = self.root.child("codecs") else { return Vec::new() };
+        let Some(list) = self.root.child("codecs") else {
+            return Vec::new();
+        };
         let mut v: Vec<Codec> = list
             .children_named("codec")
             .map(|e| Codec {
@@ -779,14 +863,24 @@ impl Config {
     /// `g729_authorized` is set.
     pub fn enabled_codecs(&self) -> Vec<Codec> {
         let g729 = self.setting_bool("g729_authorized", false);
-        self.codecs().into_iter().filter(|c| c.enabled && (g729 || c.id != "G729")).collect()
+        self.codecs()
+            .into_iter()
+            .filter(|c| c.enabled && (g729 || c.id != "G729"))
+            .collect()
     }
 
     // ---- subsystem views ---------------------------------------------------
 
     pub fn network(&self) -> NetworkSettings {
-        let ip = |id: &str| self.setting(id).and_then(|v| v.trim().parse::<Ipv4Addr>().ok());
-        let lldp = |id: &str| self.setting_num::<i32>(id).filter(|v| (0..64).contains(v)).map(|v| v as u8);
+        let ip = |id: &str| {
+            self.setting(id)
+                .and_then(|v| v.trim().parse::<Ipv4Addr>().ok())
+        };
+        let lldp = |id: &str| {
+            self.setting_num::<i32>(id)
+                .filter(|v| (0..64).contains(v))
+                .map(|v| v as u8)
+        };
         NetworkSettings {
             dhcp: self.setting_bool("network_enable_dhcp", true),
             static_ip: ip("network_static_ip_address"),
@@ -822,9 +916,15 @@ impl Config {
 
     /// Provisioned network profiles.
     pub fn networks(&self) -> Vec<NetworkProfile> {
-        let Some(list) = self.root.child("networks") else { return Vec::new() };
+        let Some(list) = self.root.child("networks") else {
+            return Vec::new();
+        };
         list.children_named("network")
-            .map(|e| NetworkProfile { id: s(e, "id"), display_name: s(e, "display_name"), cidr: s(e, "cidr") })
+            .map(|e| NetworkProfile {
+                id: s(e, "id"),
+                display_name: s(e, "display_name"),
+                cidr: s(e, "cidr"),
+            })
             .collect()
     }
 
@@ -838,7 +938,9 @@ impl Config {
             tls_port: self.setting_num("transport_tls_port").unwrap_or(5061),
             tls_allow_wildcard_certs: self.setting_bool("tls_allow_wildcard_certs", true),
             allow_insecure_ssl: self.setting_bool("allow_insecure_ssl", false),
-            accept_local_calls: self.setting_opt("accept_local_calls").unwrap_or_else(|| "any".to_owned()),
+            accept_local_calls: self
+                .setting_opt("accept_local_calls")
+                .unwrap_or_else(|| "any".to_owned()),
             default_dial_plan: self.setting_string("default_dial_plan"),
             udp_keepalive_interval: self.setting_num("udp_ka_interval"),
             enable_check_sync: self.setting_bool("enable_check_sync", true),
@@ -850,9 +952,15 @@ impl Config {
 
     pub fn time(&self) -> TimeSettings {
         TimeSettings {
-            time_zone: self.setting_opt("time_zone").unwrap_or_else(|| "America/Los_Angeles".to_owned()),
-            time_source: self.setting_opt("time_source").unwrap_or_else(|| "ntp".to_owned()),
-            ntp_server: self.setting_opt("ntp_server").unwrap_or_else(|| "pool.ntp.org".to_owned()),
+            time_zone: self
+                .setting_opt("time_zone")
+                .unwrap_or_else(|| "America/Los_Angeles".to_owned()),
+            time_source: self
+                .setting_opt("time_source")
+                .unwrap_or_else(|| "ntp".to_owned()),
+            ntp_server: self
+                .setting_opt("ntp_server")
+                .unwrap_or_else(|| "pool.ntp.org".to_owned()),
             ntp_resync_secs: self.setting_num("ntp_resync").unwrap_or(86_400),
             ntp_prefer_option42: self.setting_bool("ntp_prefer_option42", true),
         }
@@ -861,7 +969,9 @@ impl Config {
     pub fn logging(&self) -> LogSettings {
         let server = self.setting_opt("log_server");
         LogSettings {
-            level: self.setting_opt("log_level").unwrap_or_else(|| "information".to_owned()),
+            level: self
+                .setting_opt("log_level")
+                .unwrap_or_else(|| "information".to_owned()),
             remote_enabled: self.setting_bool("enable_logging", false) && server.is_some(),
             server,
             port: self.setting_num("log_port").unwrap_or(514),
@@ -880,10 +990,16 @@ impl Config {
 
     /// Softkeys of a keymap state such as `idle` or `connected/transfer`.
     pub fn softkeys(&self, state: &str) -> Vec<Softkey> {
-        let Some(st) = self.root.child("keymap").and_then(|k| k.child_with_id("state", state)) else {
+        let Some(st) = self
+            .root
+            .child("keymap")
+            .and_then(|k| k.child_with_id("state", state))
+        else {
             return Vec::new();
         };
-        let Some(keys) = st.child("softkeys") else { return Vec::new() };
+        let Some(keys) = st.child("softkeys") else {
+            return Vec::new();
+        };
         let mut v: Vec<Softkey> = keys
             .children_named("key")
             .enumerate()
@@ -891,7 +1007,10 @@ impl Config {
                 position: num(e, "id").unwrap_or(i as u32),
                 action: s(e, "action"),
                 label: opt(e, "label1"),
-                args: e.children_named("arg").filter_map(|a| a.text().map(str::to_owned)).collect(),
+                args: e
+                    .children_named("arg")
+                    .filter_map(|a| a.text().map(str::to_owned))
+                    .collect(),
             })
             .collect();
         v.sort_by_key(|k| k.position);
@@ -902,17 +1021,29 @@ impl Config {
     pub fn keymap_states(&self) -> Vec<&str> {
         self.root
             .child("keymap")
-            .map(|k| k.children_named("state").filter_map(|s| s.attr("id")).collect())
+            .map(|k| {
+                k.children_named("state")
+                    .filter_map(|s| s.attr("id"))
+                    .collect()
+            })
             .unwrap_or_default()
     }
 
     /// Hard-key bindings from the `all` keymap state.
     pub fn key_bindings(&self) -> Vec<KeyBinding> {
-        let Some(st) = self.root.child("keymap").and_then(|k| k.child_with_id("state", "all")) else {
+        let Some(st) = self
+            .root
+            .child("keymap")
+            .and_then(|k| k.child_with_id("state", "all"))
+        else {
             return Vec::new();
         };
         st.children_named("key")
-            .map(|e| KeyBinding { key: s(e, "id"), length: opt(e, "length"), action: s(e, "action") })
+            .map(|e| KeyBinding {
+                key: s(e, "id"),
+                length: opt(e, "length"),
+                action: s(e, "action"),
+            })
             .collect()
     }
 
@@ -925,14 +1056,22 @@ impl Config {
 
     /// URL of the provisioned BLF items file, if any.
     pub fn blf_items_url(&self) -> Option<&str> {
-        self.root.child("smart_blf")?.child("blf_items")?.attr("url").filter(|u| !u.is_empty())
+        self.root
+            .child("smart_blf")?
+            .child("blf_items")?
+            .attr("url")
+            .filter(|u| !u.is_empty())
     }
 
     pub fn contact_sources(&self) -> Vec<ContactSource> {
         self.root
             .children_named("contacts")
             .filter(|e| e.attr("url").is_some())
-            .map(|e| ContactSource { id: s(e, "id"), url: s(e, "url"), md5: opt(e, "md5") })
+            .map(|e| ContactSource {
+                id: s(e, "id"),
+                url: s(e, "url"),
+                md5: opt(e, "md5"),
+            })
             .collect()
     }
 
@@ -968,7 +1107,11 @@ impl Config {
             .setting_opt("active_ringtone")
             .or_else(|| self.setting_opt("default_ringtone"))
             .unwrap_or_default();
-        Ringtones { tones, alerts, active }
+        Ringtones {
+            tones,
+            alerts,
+            active,
+        }
     }
 
     /// Provisioned firmware entries (all models).
@@ -985,7 +1128,11 @@ impl Config {
             .child(list)
             .map(|l| {
                 l.children_named(item)
-                    .map(|e| Firmware { model: s(e, "model"), version: s(e, "version"), url: s(e, "url") })
+                    .map(|e| Firmware {
+                        model: s(e, "model"),
+                        version: s(e, "version"),
+                        url: s(e, "url"),
+                    })
                     .collect()
             })
             .unwrap_or_default()
@@ -993,7 +1140,9 @@ impl Config {
 
     /// The provisioned firmware entry for this phone's model.
     pub fn firmware_for_model(&self) -> Option<Firmware> {
-        self.firmwares().into_iter().find(|f| f.model.eq_ignore_ascii_case(self.model.name()))
+        self.firmwares()
+            .into_iter()
+            .find(|f| f.model.eq_ignore_ascii_case(self.model.name()))
     }
 
     pub fn multicast_listeners(&self) -> Vec<MulticastListener> {
@@ -1020,15 +1169,28 @@ impl Config {
     /// in stock.
     pub fn multicast_broadcasts(&self) -> Vec<MulticastBroadcast> {
         let mut out: Vec<MulticastBroadcast> = Vec::new();
-        for e in self.root.child("multicastpage").into_iter().flat_map(|m| m.children_named("broadcast")) {
+        for e in self
+            .root
+            .child("multicastpage")
+            .into_iter()
+            .flat_map(|m| m.children_named("broadcast"))
+        {
             let b = MulticastBroadcast {
                 id: s(e, "id"),
                 name: s(e, "name"),
                 addr: s(e, "addr"),
                 port: num(e, "port").unwrap_or(0),
-                codec: e.attr("codec").filter(|c| !c.is_empty()).unwrap_or("PCMU").to_string(),
+                codec: e
+                    .attr("codec")
+                    .filter(|c| !c.is_empty())
+                    .unwrap_or("PCMU")
+                    .to_string(),
             };
-            if b.id.is_empty() || b.addr.is_empty() || b.port == 0 || out.iter().any(|o| o.id == b.id) {
+            if b.id.is_empty()
+                || b.addr.is_empty()
+                || b.port == 0
+                || out.iter().any(|o| o.id == b.id)
+            {
                 continue;
             }
             out.push(b);
@@ -1044,14 +1206,24 @@ impl Config {
     /// Application IDs listed for the application screen.
     pub fn appscreen_applications(&self) -> Vec<&str> {
         self.appconfig("appscreen")
-            .map(|a| a.children_named("application").filter_map(|e| e.attr("id")).collect())
+            .map(|a| {
+                a.children_named("application")
+                    .filter_map(|e| e.attr("id"))
+                    .collect()
+            })
             .unwrap_or_default()
     }
 
     /// Lamp behavior for a line state (`idle`, `hold`, `ringing`, ...).
     pub fn activity_indicator(&self, state: &str) -> Option<Indicator> {
-        let e = self.root.child("activity_indicator")?.child_with_id("setting", state)?;
-        Some(Indicator { color: s(e, "color"), state: s(e, "state") })
+        let e = self
+            .root
+            .child("activity_indicator")?
+            .child_with_id("setting", state)?;
+        Some(Indicator {
+            color: s(e, "color"),
+            state: s(e, "state"),
+        })
     }
 
     /// A setting of the active locale (for example, `time_short_format`).

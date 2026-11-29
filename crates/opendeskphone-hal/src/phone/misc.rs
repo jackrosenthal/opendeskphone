@@ -48,28 +48,32 @@ impl Watchdog for PhoneWatchdog {
             self.file = Some(f);
         }
         let mut t = timeout_secs as i32;
-        ioctl(self.fd()?, WDIOC_SETTIMEOUT, &mut t).map_err(|e| HalError::io("WDIOC_SETTIMEOUT", e))?;
+        ioctl(self.fd()?, WDIOC_SETTIMEOUT, &mut t)
+            .map_err(|e| HalError::io("WDIOC_SETTIMEOUT", e))?;
         self.feed()?;
         Ok(t as u32)
     }
 
     fn feed(&mut self) -> Result<()> {
         let mut dummy = 0i32;
-        ioctl(self.fd()?, WDIOC_KEEPALIVE, &mut dummy).map_err(|e| HalError::io("WDIOC_KEEPALIVE", e))?;
+        ioctl(self.fd()?, WDIOC_KEEPALIVE, &mut dummy)
+            .map_err(|e| HalError::io("WDIOC_KEEPALIVE", e))?;
         Ok(())
     }
 
     fn stop(&mut self) -> Result<()> {
         if let Some(mut f) = self.file.take() {
             // Magic close.
-            f.write_all(b"V").map_err(|e| HalError::io("watchdog magic close", e))?;
+            f.write_all(b"V")
+                .map_err(|e| HalError::io("watchdog magic close", e))?;
         }
         Ok(())
     }
 
     fn time_left(&mut self) -> Result<u32> {
         let mut t = 0i32;
-        ioctl(self.fd()?, WDIOC_GETTIMELEFT, &mut t).map_err(|e| HalError::io("WDIOC_GETTIMELEFT", e))?;
+        ioctl(self.fd()?, WDIOC_GETTIMELEFT, &mut t)
+            .map_err(|e| HalError::io("WDIOC_GETTIMELEFT", e))?;
         Ok(t.max(0) as u32)
     }
 }
@@ -90,7 +94,9 @@ impl PhoneRng {
 
 impl Rng for PhoneRng {
     fn fill(&mut self, buf: &mut [u8]) -> Result<()> {
-        self.file.read_exact(buf).map_err(|e| HalError::io("read random", e))
+        self.file
+            .read_exact(buf)
+            .map_err(|e| HalError::io("read random", e))
     }
 }
 
@@ -103,13 +109,21 @@ impl PhoneEhs {
     /// The port of the D40 thru D70: UART A, which the serial console
     /// shares.
     pub fn new() -> PhoneEhs {
-        PhoneEhs { path: crate::UART_A }
+        PhoneEhs {
+            path: crate::UART_A,
+        }
     }
 
     /// The port of `model`.  The D80's is UART2, which is the EHS jack's
     /// alone (its console is UART1).
     pub fn for_model(model: Model) -> PhoneEhs {
-        if model.is_touch() { PhoneEhs { path: "/dev/ttymxc1" } } else { PhoneEhs::new() }
+        if model.is_touch() {
+            PhoneEhs {
+                path: "/dev/ttymxc1",
+            }
+        } else {
+            PhoneEhs::new()
+        }
     }
 }
 
@@ -151,7 +165,11 @@ fn apply(fd: i32, config: SerialConfig) -> Result<()> {
         libc::cfsetospeed(&mut t, speed);
         t.c_cflag &= !(libc::CSIZE | libc::CSTOPB | libc::PARENB | libc::PARODD | libc::CRTSCTS);
         t.c_cflag |= libc::CLOCAL | libc::CREAD;
-        t.c_cflag |= if config.data_bits == 7 { libc::CS7 } else { libc::CS8 };
+        t.c_cflag |= if config.data_bits == 7 {
+            libc::CS7
+        } else {
+            libc::CS8
+        };
         if config.stop_bits == 2 {
             t.c_cflag |= libc::CSTOPB;
         }
@@ -191,7 +209,8 @@ impl Ehs for PhoneEhs {
 impl EhsPort for TtyPort {
     fn read(&mut self, buf: &mut [u8], timeout: Duration) -> Result<usize> {
         let ms = timeout.as_millis().min(i32::MAX as u128) as i32;
-        let ready = poll_readable(&[self.file.as_raw_fd()], ms).map_err(|e| HalError::io("poll tty", e))?;
+        let ready =
+            poll_readable(&[self.file.as_raw_fd()], ms).map_err(|e| HalError::io("poll tty", e))?;
         if !ready[0] {
             return Ok(0);
         }
@@ -225,7 +244,8 @@ impl EhsPort for TtyPort {
         for (bit, on) in [(libc::TIOCM_DTR, dtr), (libc::TIOCM_RTS, rts)] {
             let mut v: libc::c_int = bit;
             let req = if on { libc::TIOCMBIS } else { libc::TIOCMBIC };
-            ioctl(self.file.as_raw_fd(), req as u32, &mut v).map_err(|e| HalError::io("TIOCMBIS/BIC", e))?;
+            ioctl(self.file.as_raw_fd(), req as u32, &mut v)
+                .map_err(|e| HalError::io("TIOCMBIS/BIC", e))?;
         }
         Ok(())
     }

@@ -257,19 +257,54 @@ impl RawSocket {
         let fd = sys::socket(libc::AF_PACKET, libc::SOCK_RAW, ETH_P_ALL.to_be() as i32)?;
         // Accept only frames whose EtherType field matches.
         let program = [
-            libc::sock_filter { code: 0x28, jt: 0, jf: 0, k: 12 }, // load the half-word at offset 12
-            libc::sock_filter { code: 0x15, jt: 0, jf: 1, k: ethertype as u32 }, // equal?
-            libc::sock_filter { code: 0x06, jt: 0, jf: 0, k: 0xffff }, // accept
-            libc::sock_filter { code: 0x06, jt: 0, jf: 0, k: 0 }, // drop
+            libc::sock_filter {
+                code: 0x28,
+                jt: 0,
+                jf: 0,
+                k: 12,
+            }, // load the half-word at offset 12
+            libc::sock_filter {
+                code: 0x15,
+                jt: 0,
+                jf: 1,
+                k: ethertype as u32,
+            }, // equal?
+            libc::sock_filter {
+                code: 0x06,
+                jt: 0,
+                jf: 0,
+                k: 0xffff,
+            }, // accept
+            libc::sock_filter {
+                code: 0x06,
+                jt: 0,
+                jf: 0,
+                k: 0,
+            }, // drop
         ];
-        let fprog = libc::sock_fprog { len: program.len() as u16, filter: program.as_ptr() as *mut libc::sock_filter };
-        sys::setsockopt(fd.as_raw_fd(), libc::SOL_SOCKET, libc::SO_ATTACH_FILTER, &fprog)?;
+        let fprog = libc::sock_fprog {
+            len: program.len() as u16,
+            filter: program.as_ptr() as *mut libc::sock_filter,
+        };
+        sys::setsockopt(
+            fd.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_ATTACH_FILTER,
+            &fprog,
+        )?;
         let sa = sockaddr_ll(ifindex, ETH_P_ALL, None);
         // SAFETY: `sa` is a valid `sockaddr_ll` of the length passed.
         sys::cvt(unsafe {
-            libc::bind(fd.as_raw_fd(), &sa as *const _ as *const libc::sockaddr, mem::size_of::<libc::sockaddr_ll>() as libc::socklen_t)
+            libc::bind(
+                fd.as_raw_fd(),
+                &sa as *const _ as *const libc::sockaddr,
+                mem::size_of::<libc::sockaddr_ll>() as libc::socklen_t,
+            )
         })?;
-        Ok(Self { fd: Fd::new(fd)?, ethertype })
+        Ok(Self {
+            fd: Fd::new(fd)?,
+            ethertype,
+        })
     }
 
     /// Receive one frame, Ethernet header included.  Frames this host sent,
@@ -284,7 +319,14 @@ impl RawSocket {
                     let mut len = mem::size_of::<libc::sockaddr_ll>() as libc::socklen_t;
                     // SAFETY: the buffer and address pointers are valid for the lengths passed.
                     let n = sys::cvt_size(unsafe {
-                        libc::recvfrom(fd, buf.as_mut_ptr() as *mut libc::c_void, buf.len(), 0, &mut sa as *mut _ as *mut libc::sockaddr, &mut len)
+                        libc::recvfrom(
+                            fd,
+                            buf.as_mut_ptr() as *mut libc::c_void,
+                            buf.len(),
+                            0,
+                            &mut sa as *mut _ as *mut libc::sockaddr,
+                            &mut len,
+                        )
                     })?;
                     Ok((n, sa.sll_pkttype))
                 })

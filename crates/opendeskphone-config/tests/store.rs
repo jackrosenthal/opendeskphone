@@ -39,12 +39,25 @@ fn factory_layers_freeze_model_facts() {
         }
         assert_eq!(c.setting("enable_blf_on_unused_line_keys"), Some("1"));
         assert_eq!(c.softkeys("idle").len(), 6);
-        assert_eq!(c.keymap_states().len(), if matches!(model, Model::D70 | Model::D80) { 18 } else { 19 }, "{model}");
-        assert_eq!(c.enabled_codecs().iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), [
-            "PCMU", "PCMA", "G722", "G726-32"
-        ]);
+        assert_eq!(
+            c.keymap_states().len(),
+            if matches!(model, Model::D70 | Model::D80) {
+                18
+            } else {
+                19
+            },
+            "{model}"
+        );
+        assert_eq!(
+            c.enabled_codecs()
+                .iter()
+                .map(|c| c.id.as_str())
+                .collect::<Vec<_>>(),
+            ["PCMU", "PCMA", "G722", "G726-32"]
+        );
         // A server cannot raise the account limit either.
-        s.apply_fetched(r#"<config><setting id="max_accounts" value="9"/></config>"#).unwrap();
+        s.apply_fetched(r#"<config><setting id="max_accounts" value="9"/></config>"#)
+            .unwrap();
         assert_eq!(s.config().max_accounts(), accounts);
     }
 }
@@ -59,11 +72,20 @@ fn set_goes_to_the_ui_layer_and_config_xml_stays_stock() {
 
     let nv = s.nvdata().clone();
     let ui = nv.read_string("ui-config.xml").unwrap().unwrap();
-    assert_eq!(ui, "<config>\n    <setting id=\"ringer_volume\" value=\"7\" />\n</config>\n");
+    assert_eq!(
+        ui,
+        "<config>\n    <setting id=\"ringer_volume\" value=\"7\" />\n</config>\n"
+    );
     // The retired private IDs are refused, so they cannot reach a stock file.
-    assert!(matches!(s.set("open_ssh_enabled", "1"), Err(ConfigError::NotAStockSetting(_))));
+    assert!(matches!(
+        s.set("open_ssh_enabled", "1"),
+        Err(ConfigError::NotAStockSetting(_))
+    ));
     // So are the settings file's fields, which only look like stock IDs.
-    assert!(matches!(s.set("serial_console", "1"), Err(ConfigError::NotAStockSetting(_))));
+    assert!(matches!(
+        s.set("serial_console", "1"),
+        Err(ConfigError::NotAStockSetting(_))
+    ));
     assert_eq!(nv.read_string("ui-config.xml").unwrap().unwrap(), ui);
     // The effective file stock reads carries nothing of ours.
     let effective = nv.read_string("config.xml").unwrap().unwrap();
@@ -74,9 +96,18 @@ fn set_goes_to_the_ui_layer_and_config_xml_stays_stock() {
     let g1 = c.generation();
     assert_eq!(s.set("ringer_volume", "7").unwrap().generation(), g1);
     // Unset returns to the default.
-    assert_eq!(s.unset("ringer_volume").unwrap().setting("ringer_volume"), Some("5"));
+    assert_eq!(
+        s.unset("ringer_volume").unwrap().setting("ringer_volume"),
+        Some("5")
+    );
     // No temp files left behind.
-    assert!(std::fs::read_dir(nv.root()).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().ends_with(".tmp")));
+    assert!(
+        std::fs::read_dir(nv.root()).unwrap().all(|e| !e
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .ends_with(".tmp"))
+    );
 }
 
 #[test]
@@ -98,9 +129,25 @@ fn fetched_config_network_selection_and_typed_view() {
     let a = c.accounts();
     // Three provisioned, but a D60 has two accounts.
     assert_eq!(a.len(), 2);
-    assert_eq!((a[0].username.as_str(), a[0].authname.as_str(), a[0].line_label.as_str()), ("101", "101", "Alice"));
+    assert_eq!(
+        (
+            a[0].username.as_str(),
+            a[0].authname.as_str(),
+            a[0].line_label.as_str()
+        ),
+        ("101", "101", "Alice")
+    );
     let p = a[0].primary.as_ref().unwrap();
-    assert_eq!((p.server.as_str(), p.port, p.transport, p.reregister, p.retry), ("10.10.0.2", 5061, Transport::Tls, 120, 20));
+    assert_eq!(
+        (
+            p.server.as_str(),
+            p.port,
+            p.transport,
+            p.reregister,
+            p.retry
+        ),
+        ("10.10.0.2", 5061, Transport::Tls, 120, 20)
+    );
     assert_eq!(p.media_encryption.as_deref(), Some("sdes"));
     assert_eq!(a[0].alternate.as_ref().unwrap().server, "10.10.0.3");
     assert!(a[0].visual_voicemail && a[0].register && a[0].enabled);
@@ -121,10 +168,13 @@ fn fetched_config_network_selection_and_typed_view() {
     assert_eq!(c.multicast_listeners()[0].addr, "239.1.1.1");
     assert_eq!(c.multicast_listeners()[0].interrupt_calls, 1);
     let groups = c.multicast_broadcasts();
-    assert_eq!(groups.iter().map(|b| (b.id.as_str(), b.name.as_str(), b.codec.as_str())).collect::<Vec<_>>(), [
-        ("b1", "Warehouse", "G722"),
-        ("b2", "Office", "PCMU"),
-    ]);
+    assert_eq!(
+        groups
+            .iter()
+            .map(|b| (b.id.as_str(), b.name.as_str(), b.codec.as_str()))
+            .collect::<Vec<_>>(),
+        [("b1", "Warehouse", "G722"), ("b2", "Office", "PCMU"),]
+    );
     let idle = c.softkeys("idle");
     assert_eq!(idle.len(), 2);
     assert_eq!(idle[1].args, ["voicemail"]);
@@ -134,7 +184,12 @@ fn fetched_config_network_selection_and_typed_view() {
     assert_eq!(c.network().sip_dscp, 26);
 
     // A local value beats the provisioned one.
-    assert_eq!(s.set("ringer_volume", "9").unwrap().setting("ringer_volume"), Some("9"));
+    assert_eq!(
+        s.set("ringer_volume", "9")
+            .unwrap()
+            .setting("ringer_volume"),
+        Some("9")
+    );
 
     // Explicit selection overrides the address match.
     let c = s.select_network(Some("any")).unwrap();
@@ -161,19 +216,32 @@ fn fetched_config_network_selection_and_typed_view() {
 #[test]
 fn lldp_layer_and_unparsable_layers() {
     let (_d, mut s) = store(Model::D40);
-    let c = s.set_lldp(Some(&[("network_vlan_id", "20"), ("network_vlan_qos", "5")])).unwrap();
+    let c = s
+        .set_lldp(Some(&[
+            ("network_vlan_id", "20"),
+            ("network_vlan_qos", "5"),
+        ]))
+        .unwrap();
     assert_eq!(c.network().vlan_id, Some(20));
     // The stock merge renames this legacy ID.
     assert_eq!(c.network().rtp_qos, 5);
     assert_eq!(s.set_lldp(None).unwrap().network().vlan_id, None);
 
     // A truncated layer is skipped with a warning; the rest still merges.
-    s.nvdata().write("fetched-config.xml", b"<config><setting id=\"ringer_volume\" value=\"1\"/>").unwrap();
+    s.nvdata()
+        .write(
+            "fetched-config.xml",
+            b"<config><setting id=\"ringer_volume\" value=\"1\"/>",
+        )
+        .unwrap();
     s.set("handset_volume", "2").unwrap();
     assert_eq!(s.warnings().len(), 1);
     assert_eq!(s.config().setting("ringer_volume"), Some("5"));
     assert_eq!(s.config().setting("handset_volume"), Some("2"));
-    assert!(matches!(s.write_layer(Layer::G729Legacy, &Element::new("config")), Err(ConfigError::ReadOnlyLayer(_))));
+    assert!(matches!(
+        s.write_layer(Layer::G729Legacy, &Element::new("config")),
+        Err(ConfigError::ReadOnlyLayer(_))
+    ));
 }
 
 /// The formats of the locale, as the stock phone application resolves
@@ -191,7 +259,9 @@ fn a_localization_format_is_the_active_locales_else_en_us() {
         .unwrap();
     assert_eq!(c.localization_setting("time_short_format"), Some("HH:mm"));
     assert_eq!(c.localization_setting("date_short_format"), Some("M/d/yy"));
-    let c = s.apply_fetched("<config><setting id=\"locale\" value=\"fr_FR\"/></config>").unwrap();
+    let c = s
+        .apply_fetched("<config><setting id=\"locale\" value=\"fr_FR\"/></config>")
+        .unwrap();
     assert_eq!(c.localization_setting("time_short_format"), Some("h:mm a"));
 }
 
@@ -213,7 +283,10 @@ fn web_password() {
     assert!(!s.verify_web_password("admin", "").unwrap());
     assert!(!s.verify_web_password("root", "789").unwrap());
     // The same hash stock ships in its default digest file.
-    assert_eq!(s.web_ha1("admin").unwrap().as_deref(), Some("42c4089ad2eabaeb4d56e37078e21d62"));
+    assert_eq!(
+        s.web_ha1("admin").unwrap().as_deref(),
+        Some("42c4089ad2eabaeb4d56e37078e21d62")
+    );
     // Checking a login writes nothing.
     assert!(!s.nvdata().exists("etc/.passwd"));
     s.set_web_password("s3cret").unwrap();
@@ -221,12 +294,22 @@ fn web_password() {
     assert!(!s.verify_web_password("admin", "789").unwrap());
     let file = s.nvdata().read_string("etc/.passwd").unwrap().unwrap();
     // MD5("admin:Digium Phone Admin Login:s3cret"), htdigest format, no newline.
-    assert_eq!(file, format!("admin:Digium Phone Admin Login:{}", s.web_ha1("admin").unwrap().unwrap()));
+    assert_eq!(
+        file,
+        format!(
+            "admin:Digium Phone Admin Login:{}",
+            s.web_ha1("admin").unwrap().unwrap()
+        )
+    );
     assert_eq!(file.len(), 63);
     assert_eq!(s.config().setting("login_password"), Some("s3cret"));
     // The RFC 2617 example credentials.
     assert_eq!(
-        opendeskphone_config::nvdata::htdigest_ha1("Mufasa", "testrealm@host.com", "Circle Of Life"),
+        opendeskphone_config::nvdata::htdigest_ha1(
+            "Mufasa",
+            "testrealm@host.com",
+            "Circle Of Life"
+        ),
         "939e7578ed9e3c518a452acee763bce9"
     );
 }
@@ -236,7 +319,8 @@ fn default_web_password_without_file_or_setting() {
     // A configuration with no login_password at all (not even the base
     // default) still accepts exactly admin / 789.
     let (_d, mut s) = store(Model::D40);
-    s.apply_fetched(r#"<config><setting id="login_password" conflict="replace"/></config>"#).unwrap();
+    s.apply_fetched(r#"<config><setting id="login_password" conflict="replace"/></config>"#)
+        .unwrap();
     assert_eq!(s.config().setting("login_password"), None);
     assert!(!s.nvdata().exists("etc/.passwd"));
     assert!(s.verify_web_password("admin", "789").unwrap());
@@ -250,7 +334,14 @@ fn default_web_password_without_file_or_setting() {
     s.set_web_password("fresh").unwrap();
     assert_eq!(
         s.nvdata().read_string("etc/.passwd").unwrap().unwrap(),
-        format!("admin:Digium Phone Admin Login:{}", opendeskphone_config::nvdata::htdigest_ha1("admin", "Digium Phone Admin Login", "fresh"))
+        format!(
+            "admin:Digium Phone Admin Login:{}",
+            opendeskphone_config::nvdata::htdigest_ha1(
+                "admin",
+                "Digium Phone Admin Login",
+                "fresh"
+            )
+        )
     );
     assert!(s.verify_web_password("admin", "fresh").unwrap());
     assert!(!s.verify_web_password("admin", "789").unwrap());
@@ -262,13 +353,20 @@ fn nvdata_files() {
     let nv = Nvdata::new(dir.path());
     nv.ensure_layout().unwrap();
 
-    nv.write("etc/enet.cfg", b"ENETCFG_MAC=00:0f:d3:01:02:03\nENETCFG_DHCP=1\nENETCFG_IPADDR=\n").unwrap();
+    nv.write(
+        "etc/enet.cfg",
+        b"ENETCFG_MAC=00:0f:d3:01:02:03\nENETCFG_DHCP=1\nENETCFG_IPADDR=\n",
+    )
+    .unwrap();
     assert_eq!(nv.mac().unwrap(), Some([0x00, 0x0f, 0xd3, 1, 2, 3]));
     let mut cfg = nv.enet_cfg().unwrap().unwrap();
     assert!(cfg.dhcp());
     cfg.set("ENETCFG_DHCP", "0");
     nv.write_enet_cfg(&cfg).unwrap();
-    assert_eq!(nv.read_string("etc/enet.cfg").unwrap().unwrap(), "ENETCFG_MAC=00:0f:d3:01:02:03\nENETCFG_DHCP=0\nENETCFG_IPADDR=\n");
+    assert_eq!(
+        nv.read_string("etc/enet.cfg").unwrap().unwrap(),
+        "ENETCFG_MAC=00:0f:d3:01:02:03\nENETCFG_DHCP=0\nENETCFG_IPADDR=\n"
+    );
 
     let t = SavedTime::parse("Nov 12 16:14:43 2026\n").unwrap();
     assert_eq!(t.to_unix_utc(), 1_794_500_083);
@@ -278,7 +376,10 @@ fn nvdata_files() {
     assert_eq!(nv.systime().unwrap(), Some(t));
 
     nv.write_reboot_reason("dphone", "firmware update").unwrap();
-    assert_eq!(nv.reboot_reason().unwrap().as_deref(), Some("dphone: firmware update"));
+    assert_eq!(
+        nv.reboot_reason().unwrap().as_deref(),
+        Some("dphone: firmware update")
+    );
 
     // .tmp files are never read.
     std::fs::write(dir.path().join("config.xml.tmp"), b"<config>").unwrap();
@@ -286,21 +387,37 @@ fn nvdata_files() {
     assert!(!nv.list("").unwrap().contains(&"config.xml.tmp".to_owned()));
 
     // A private file is readable by its owner alone from the start.
-    nv.write_private("opendeskphone/web-tls-key.der", b"key").unwrap();
-    assert_eq!(nv.read("opendeskphone/web-tls-key.der").unwrap().as_deref(), Some(&b"key"[..]));
+    nv.write_private("opendeskphone/web-tls-key.der", b"key")
+        .unwrap();
+    assert_eq!(
+        nv.read("opendeskphone/web-tls-key.der").unwrap().as_deref(),
+        Some(&b"key"[..])
+    );
     {
         use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(nv.path("opendeskphone/web-tls-key.der")).unwrap().permissions().mode();
+        let mode = std::fs::metadata(nv.path("opendeskphone/web-tls-key.der"))
+            .unwrap()
+            .permissions()
+            .mode();
         assert_eq!(mode & 0o777, 0o600);
     }
 
-    nv.write_authorized_keys(&["ssh-ed25519 AAAA dev".to_owned()]).unwrap();
-    std::fs::write(nv.path("opendeskphone/authorized_keys"), "# c\n\nssh-ed25519 AAAA dev\n").unwrap();
+    nv.write_authorized_keys(&["ssh-ed25519 AAAA dev".to_owned()])
+        .unwrap();
+    std::fs::write(
+        nv.path("opendeskphone/authorized_keys"),
+        "# c\n\nssh-ed25519 AAAA dev\n",
+    )
+    .unwrap();
     assert_eq!(nv.authorized_keys().unwrap(), ["ssh-ed25519 AAAA dev"]);
 
-    nv.write_cached_md5("config", "0123456789abcdef0123456789abcdef").unwrap();
+    nv.write_cached_md5("config", "0123456789abcdef0123456789abcdef")
+        .unwrap();
     assert_eq!(nv.cached_md5("config").unwrap().unwrap().len(), 32);
-    assert_eq!(opendeskphone_config::nvdata::md5_hex(b""), "d41d8cd98f00b204e9800998ecf8427e");
+    assert_eq!(
+        opendeskphone_config::nvdata::md5_hex(b""),
+        "d41d8cd98f00b204e9800998ecf8427e"
+    );
 }
 
 #[test]
@@ -309,10 +426,25 @@ fn factory_reset_follows_stock_whitelist() {
     let nv = Nvdata::new(dir.path());
     nv.ensure_layout().unwrap();
     for f in [
-        "etc/enet.cfg", "etc/.passwd", "etc/passwd", "reboot_reason", "phoneservice_lockdown",
-        "g729-legacy-support.xml", "g729-config.xml", "if-setup-debug", "config.xml", "ui-config.xml",
-        "fetched-config.xml", "systime", "certs/a.pem", "appdata/x/y", "root/.ssh/authorized_keys",
-        "opendeskphone/authorized_keys", "opendeskphone/ssh_host_ed25519_key", "opendeskphone/trial", "opendeskphone/settings.txtpb",
+        "etc/enet.cfg",
+        "etc/.passwd",
+        "etc/passwd",
+        "reboot_reason",
+        "phoneservice_lockdown",
+        "g729-legacy-support.xml",
+        "g729-config.xml",
+        "if-setup-debug",
+        "config.xml",
+        "ui-config.xml",
+        "fetched-config.xml",
+        "systime",
+        "certs/a.pem",
+        "appdata/x/y",
+        "root/.ssh/authorized_keys",
+        "opendeskphone/authorized_keys",
+        "opendeskphone/ssh_host_ed25519_key",
+        "opendeskphone/trial",
+        "opendeskphone/settings.txtpb",
     ] {
         nv.write(f, b"x").unwrap();
     }
@@ -327,16 +459,30 @@ fn factory_reset_follows_stock_whitelist() {
             if e.file_type().unwrap().is_dir() {
                 walk(base, &e.path(), out);
             } else {
-                out.push(e.path().strip_prefix(base).unwrap().to_string_lossy().into_owned());
+                out.push(
+                    e.path()
+                        .strip_prefix(base)
+                        .unwrap()
+                        .to_string_lossy()
+                        .into_owned(),
+                );
             }
         }
     }
     walk(dir.path(), dir.path(), &mut left);
     left.sort();
-    assert_eq!(left, [
-        "etc/enet.cfg", "g729-config.xml", "g729-legacy-support.xml", "if-setup-debug",
-        "opendeskphone/trial", "phoneservice_lockdown", "reboot_reason",
-    ]);
+    assert_eq!(
+        left,
+        [
+            "etc/enet.cfg",
+            "g729-config.xml",
+            "g729-legacy-support.xml",
+            "if-setup-debug",
+            "opendeskphone/trial",
+            "phoneservice_lockdown",
+            "reboot_reason",
+        ]
+    );
     assert!(!nv.factory_reset_requested());
 }
 
@@ -351,7 +497,14 @@ fn contacts_document() {
     .unwrap();
     assert_eq!(groups.len(), 1);
     let c = &groups[0].contacts[0];
-    assert_eq!((c.id.as_str(), c.first_name.as_str(), c.subscribe_to.as_deref()), ("1001", "Reception", Some("1001")));
+    assert_eq!(
+        (
+            c.id.as_str(),
+            c.first_name.as_str(),
+            c.subscribe_to.as_deref()
+        ),
+        ("1001", "Reception", Some("1001"))
+    );
     assert_eq!(c.primary_number().unwrap().dial, "1001");
 }
 
@@ -362,9 +515,17 @@ fn local_blf_items_file_takes_precedence() {
         r#"<config><smart_blf><blf_items><blf_item location="main" index="0" contact_id="merged"/></blf_items></smart_blf></config>"#,
     )
     .unwrap();
-    let ids = |items: Vec<opendeskphone_config::view::BlfItem>| items.into_iter().filter_map(|i| i.contact_id).collect::<Vec<_>>();
+    let ids = |items: Vec<opendeskphone_config::view::BlfItem>| {
+        items
+            .into_iter()
+            .filter_map(|i| i.contact_id)
+            .collect::<Vec<_>>()
+    };
     assert_eq!(ids(s.blf_items().unwrap()), ["merged"]);
-    assert_eq!(ids(ConfigStore::blf_items_from(s.nvdata(), &s.config())), ["merged"]);
+    assert_eq!(
+        ids(ConfigStore::blf_items_from(s.nvdata(), &s.config())),
+        ["merged"]
+    );
 
     let local = Element::parse(
         r#"<config><smart_blf><blf_items><blf_item location="main" index="0" contact_id="local-1"/><blf_item location="side" index="3" contact_id="local-2"/></blf_items></smart_blf></config>"#,
@@ -372,7 +533,10 @@ fn local_blf_items_file_takes_precedence() {
     .unwrap();
     s.nvdata().write_blf_items(&local).unwrap();
     assert_eq!(ids(s.blf_items().unwrap()), ["local-1", "local-2"]);
-    assert_eq!(ids(ConfigStore::blf_items_from(s.nvdata(), &s.config())), ["local-1", "local-2"]);
+    assert_eq!(
+        ids(ConfigStore::blf_items_from(s.nvdata(), &s.config())),
+        ["local-1", "local-2"]
+    );
 
     s.nvdata().remove("blf_items.xml").unwrap();
     assert_eq!(ids(s.blf_items().unwrap()), ["merged"]);
@@ -402,19 +566,29 @@ fn provisioned_certificates_are_kept_in_stocks_layout() {
         )
         .unwrap();
     let certs = cfg.provisioned_certs();
-    assert_eq!((certs.trusted.len(), certs.client_certs.len(), certs.client_keys.len()), (2, 1, 3));
+    assert_eq!(
+        (
+            certs.trusted.len(),
+            certs.client_certs.len(),
+            certs.client_keys.len()
+        ),
+        (2, 1, 3)
+    );
 
     let change = nv.update_trust(&cfg, Some(base)).unwrap();
     let mut written = change.written.clone();
     written.sort();
-    assert_eq!(written, [
-        "certs/certs.crt",
-        "clientcerts/phone.crt",
-        "clientcerts/phone.key",
-        "clientcerts/plain.key",
-        "md5s/pbx-ca",
-        "md5s/phone.crt",
-    ]);
+    assert_eq!(
+        written,
+        [
+            "certs/certs.crt",
+            "clientcerts/phone.crt",
+            "clientcerts/phone.key",
+            "clientcerts/plain.key",
+            "md5s/pbx-ca",
+            "md5s/phone.crt",
+        ]
+    );
     assert_eq!(change.skipped.len(), 1, "{:?}", change.skipped);
 
     // The bundle: the base, then each certificate as stock wraps it.
@@ -422,7 +596,10 @@ fn provisioned_certificates_are_kept_in_stocks_layout() {
     expect.extend_from_slice(b"\n-----BEGIN CERTIFICATE-----\nQ0E=\n-----END CERTIFICATE-----\n");
     expect.extend_from_slice(b"\n-----BEGIN CERTIFICATE-----\nQ0Ey\n-----END CERTIFICATE-----\n");
     assert_eq!(nv.trust_bundle().unwrap().unwrap(), expect);
-    assert_eq!(opendeskphone_config::trust::trust_bundle(&cfg, Some(base)), expect);
+    assert_eq!(
+        opendeskphone_config::trust::trust_bundle(&cfg, Some(base)),
+        expect
+    );
     assert_eq!(
         nv.client_cert("phone.crt").unwrap().unwrap(),
         b"\n-----BEGIN CERTIFICATE-----\nQ0VSVA==\n-----END CERTIFICATE-----\n"
@@ -435,15 +612,23 @@ fn provisioned_certificates_are_kept_in_stocks_layout() {
         nv.client_cert("plain.key").unwrap().unwrap(),
         b"\n-----BEGIN PRIVATE KEY-----\nS0VZMg==\n-----END PRIVATE KEY-----\n"
     );
-    assert_eq!(nv.cached_md5("pbx-ca").unwrap().as_deref(), Some("0123456789abcdef0123456789abcdef"));
+    assert_eq!(
+        nv.cached_md5("pbx-ca").unwrap().as_deref(),
+        Some("0123456789abcdef0123456789abcdef")
+    );
     assert!(!nv.path("escape").exists() && !nv.path("clientcerts/../escape").exists());
 
     // Unchanged configuration: nothing is written again.
     assert!(nv.update_trust(&cfg, Some(base)).unwrap().is_empty());
 
     // A certificate withdrawn by the server leaves the bundle.
-    let cfg = s.apply_fetched(r#"<config><certs><cert id="b" label="second">Q0Ey</cert></certs></config>"#).unwrap();
-    assert_eq!(nv.update_trust(&cfg, Some(base)).unwrap().written, ["certs/certs.crt"]);
+    let cfg = s
+        .apply_fetched(r#"<config><certs><cert id="b" label="second">Q0Ey</cert></certs></config>"#)
+        .unwrap();
+    assert_eq!(
+        nv.update_trust(&cfg, Some(base)).unwrap().written,
+        ["certs/certs.crt"]
+    );
     let text = String::from_utf8(nv.trust_bundle().unwrap().unwrap()).unwrap();
     assert!(text.contains("Q0Ey") && !text.contains("Q0E=\n"));
 }
@@ -451,11 +636,19 @@ fn provisioned_certificates_are_kept_in_stocks_layout() {
 const BASE: &[u8] = b"# base bundle\n\nFirst CA\n-----BEGIN CERTIFICATE-----\nQkFTRTE=\n-----END CERTIFICATE-----\n\nSecond CA\n-----BEGIN CERTIFICATE-----\nQkFTRTI=\n-----END CERTIFICATE-----\n";
 
 fn blocks(bundle: &[u8], body: &str) -> usize {
-    String::from_utf8_lossy(bundle).matches(&format!("-----BEGIN CERTIFICATE-----\n{body}\n-----END CERTIFICATE-----\n")).count()
+    String::from_utf8_lossy(bundle)
+        .matches(&format!(
+            "-----BEGIN CERTIFICATE-----\n{body}\n-----END CERTIFICATE-----\n"
+        ))
+        .count()
 }
 
 /// The roots TLS clients get, with what is on disk.
-fn roots(nv: &opendeskphone_config::Nvdata, cfg: &opendeskphone_config::Config, base: Option<&[u8]>) -> Vec<u8> {
+fn roots(
+    nv: &opendeskphone_config::Nvdata,
+    cfg: &opendeskphone_config::Config,
+    base: Option<&[u8]>,
+) -> Vec<u8> {
     opendeskphone_config::trust::roots(cfg, base, nv.trust_bundle().unwrap().as_deref())
 }
 
@@ -467,7 +660,10 @@ fn trust_bundle_is_the_base_alone_without_provisioned_certificates() {
     // TLS clients already trust the base before anything is written.
     assert_eq!(roots(&nv, &s.config(), Some(BASE)), BASE);
 
-    assert_eq!(nv.update_trust(&s.config(), Some(BASE)).unwrap().written, ["certs/certs.crt"]);
+    assert_eq!(
+        nv.update_trust(&s.config(), Some(BASE)).unwrap().written,
+        ["certs/certs.crt"]
+    );
     assert_eq!(nv.trust_bundle().unwrap().unwrap(), BASE);
     assert_eq!(roots(&nv, &s.config(), Some(BASE)), BASE);
     assert!(nv.update_trust(&s.config(), Some(BASE)).unwrap().is_empty());
@@ -483,7 +679,8 @@ fn trust_bundle_is_the_base_followed_by_provisioned_certificates() {
     nv.update_trust(&cfg, Some(BASE)).unwrap();
     let mut expect = BASE.to_vec();
     expect.extend_from_slice(b"\n-----BEGIN CERTIFICATE-----\nUEJY\n-----END CERTIFICATE-----\n");
-    expect.extend_from_slice(b"\n-----BEGIN CERTIFICATE-----\nT1RIRVI=\n-----END CERTIFICATE-----\n");
+    expect
+        .extend_from_slice(b"\n-----BEGIN CERTIFICATE-----\nT1RIRVI=\n-----END CERTIFICATE-----\n");
     assert_eq!(nv.trust_bundle().unwrap().unwrap(), expect);
     assert_eq!(roots(&nv, &cfg, Some(BASE)), expect);
 
@@ -492,7 +689,10 @@ fn trust_bundle_is_the_base_followed_by_provisioned_certificates() {
     std::fs::remove_dir_all(nv.path("certs")).unwrap();
     let cfg = s.apply_fetched("<config/>").unwrap();
     assert_eq!(roots(&nv, &cfg, Some(BASE)), BASE);
-    assert_eq!(nv.update_trust(&cfg, Some(BASE)).unwrap().written, ["certs/certs.crt"]);
+    assert_eq!(
+        nv.update_trust(&cfg, Some(BASE)).unwrap().written,
+        ["certs/certs.crt"]
+    );
     assert_eq!(nv.trust_bundle().unwrap().unwrap(), BASE);
 }
 
@@ -508,14 +708,25 @@ fn provisioned_certificate_that_the_base_has_is_listed_twice() {
     nv.update_trust(&cfg, Some(BASE)).unwrap();
     let bundle = nv.trust_bundle().unwrap().unwrap();
     assert!(bundle.starts_with(BASE));
-    assert_eq!((blocks(&bundle, "QkFTRTE="), blocks(&bundle, "QkFTRTI=")), (3, 1));
+    assert_eq!(
+        (blocks(&bundle, "QkFTRTE="), blocks(&bundle, "QkFTRTI=")),
+        (3, 1)
+    );
 
     // The entry `a` with other content replaces what `a` held; the base's
     // own copy stays.
-    let cfg = s.apply_fetched(r#"<config><certs><cert id="a" label="first">TkVX</cert></certs></config>"#).unwrap();
-    assert_eq!(nv.update_trust(&cfg, Some(BASE)).unwrap().written, ["certs/certs.crt"]);
+    let cfg = s
+        .apply_fetched(r#"<config><certs><cert id="a" label="first">TkVX</cert></certs></config>"#)
+        .unwrap();
+    assert_eq!(
+        nv.update_trust(&cfg, Some(BASE)).unwrap().written,
+        ["certs/certs.crt"]
+    );
     let bundle = nv.trust_bundle().unwrap().unwrap();
-    assert_eq!((blocks(&bundle, "QkFTRTE="), blocks(&bundle, "TkVX")), (1, 1));
+    assert_eq!(
+        (blocks(&bundle, "QkFTRTE="), blocks(&bundle, "TkVX")),
+        (1, 1)
+    );
     assert_eq!(roots(&nv, &cfg, Some(BASE)), bundle);
 }
 
@@ -527,14 +738,19 @@ fn trust_bundle_written_by_stock_is_rebuilt_from_our_base() {
     let stock = b"# stock's bundle\n-----BEGIN CERTIFICATE-----\nU1RPQ0s=\n-----END CERTIFICATE-----\n\n-----BEGIN CERTIFICATE-----\nT0xE\n-----END CERTIFICATE-----\n";
     nv.write("certs/certs.crt", stock).unwrap();
     nv.write("certs/phonekey.pem", b"key").unwrap();
-    let cfg = s.apply_fetched(r#"<config><certs><cert id="a" label="pbx-ca">UEJY</cert></certs></config>"#).unwrap();
+    let cfg = s
+        .apply_fetched(r#"<config><certs><cert id="a" label="pbx-ca">UEJY</cert></certs></config>"#)
+        .unwrap();
 
     // Before the file is rewritten, clients already get the new roots.
     let mut expect = BASE.to_vec();
     expect.extend_from_slice(b"\n-----BEGIN CERTIFICATE-----\nUEJY\n-----END CERTIFICATE-----\n");
     assert_eq!(roots(&nv, &cfg, Some(BASE)), expect);
 
-    assert_eq!(nv.update_trust(&cfg, Some(BASE)).unwrap().written, ["certs/certs.crt"]);
+    assert_eq!(
+        nv.update_trust(&cfg, Some(BASE)).unwrap().written,
+        ["certs/certs.crt"]
+    );
     assert_eq!(nv.trust_bundle().unwrap().unwrap(), expect);
     // Nothing else in `certs/` is touched.
     assert_eq!(nv.list("certs").unwrap(), ["certs.crt", "phonekey.pem"]);
@@ -546,8 +762,13 @@ fn without_a_base_bundle_the_file_on_disk_is_kept_and_extended() {
     // A run outside an image (no `/usr/share/ssl/certs/cacert.pem`).
     let (_d, mut s) = store(Model::D60);
     let nv = s.nvdata().clone();
-    let cfg = s.apply_fetched(r#"<config><certs><cert id="a" label="pbx-ca">UEJY</cert></certs></config>"#).unwrap();
-    assert_eq!(roots(&nv, &cfg, None), b"\n-----BEGIN CERTIFICATE-----\nUEJY\n-----END CERTIFICATE-----\n");
+    let cfg = s
+        .apply_fetched(r#"<config><certs><cert id="a" label="pbx-ca">UEJY</cert></certs></config>"#)
+        .unwrap();
+    assert_eq!(
+        roots(&nv, &cfg, None),
+        b"\n-----BEGIN CERTIFICATE-----\nUEJY\n-----END CERTIFICATE-----\n"
+    );
     nv.write("certs/certs.crt", BASE).unwrap();
     let mut expect = BASE.to_vec();
     expect.extend_from_slice(b"\n-----BEGIN CERTIFICATE-----\nUEJY\n-----END CERTIFICATE-----\n");

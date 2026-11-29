@@ -27,9 +27,9 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use super::link::{EhsHost, HeadsetAction, PhoneStatus, Timing};
-use super::plantronics::{encode, Packet, Parser};
 use super::EhsPort;
+use super::link::{EhsHost, HeadsetAction, PhoneStatus, Timing};
+use super::plantronics::{Packet, Parser, encode};
 use crate::Result;
 
 const CMD: u8 = b'!';
@@ -46,7 +46,10 @@ pub const CAPABILITIES: &[u8] = b"0Adimrt";
 pub const VERSION: &[u8] = b"010103";
 
 fn packet(kind: u8, code: u8, payload: &[u8]) -> Packet {
-    Packet { header: (kind, code), payload: payload.to_vec() }
+    Packet {
+        header: (kind, code),
+        payload: payload.to_vec(),
+    }
 }
 
 fn write(port: &mut dyn EhsPort, p: &Packet) -> Result<()> {
@@ -59,7 +62,12 @@ fn write(port: &mut dyn EhsPort, p: &Packet) -> Result<()> {
 
 /// Reads until a complete packet, a framing error, or the deadline.
 /// `Ok(None)` on timeout; `Ok(Some(Err(())))` on a malformed frame.
-fn read_packet(port: &mut dyn EhsPort, parser: &mut Parser, pending: &mut VecDeque<std::result::Result<Packet, ()>>, timeout: Duration) -> Result<Option<std::result::Result<Packet, ()>>> {
+fn read_packet(
+    port: &mut dyn EhsPort,
+    parser: &mut Parser,
+    pending: &mut VecDeque<std::result::Result<Packet, ()>>,
+    timeout: Duration,
+) -> Result<Option<std::result::Result<Packet, ()>>> {
     let end = Instant::now() + timeout;
     loop {
         if let Some(p) = pending.pop_front() {
@@ -71,7 +79,12 @@ fn read_packet(port: &mut dyn EhsPort, parser: &mut Parser, pending: &mut VecDeq
         if n == 0 {
             return Ok(None);
         }
-        pending.extend(parser.feed(&buf[..n]).into_iter().map(|r| r.map_err(|_| ())));
+        pending.extend(
+            parser
+                .feed(&buf[..n])
+                .into_iter()
+                .map(|r| r.map_err(|_| ())),
+        );
     }
 }
 
@@ -104,7 +117,9 @@ enum Reset {
 enum Item {
     Packet(Packet),
     /// Reached once the reset's own packets were sent and answered.
-    ResetDone { hard: bool },
+    ResetDone {
+        hard: bool,
+    },
 }
 
 /// Runs the protocol with a detected adapter until two resets in a row
@@ -143,7 +158,9 @@ pub fn event_loop(port: &mut dyn EhsPort, timing: &Timing, host: &mut dyn EhsHos
                 commands.push_back(Item::Packet(packet(CMD, b'!', b"")));
             }
             commands.push_back(Item::Packet(packet(QUERY, b'P', b"")));
-            commands.push_back(Item::ResetDone { hard: reset == Reset::Hard });
+            commands.push_back(Item::ResetDone {
+                hard: reset == Reset::Hard,
+            });
             reset = Reset::None;
             resets += 1;
         }
@@ -156,7 +173,11 @@ pub fn event_loop(port: &mut dyn EhsPort, timing: &Timing, host: &mut dyn EhsHos
             commands.push_back(Item::Packet(hook(&state)));
         }
         if now.headset_active != old.headset_active {
-            state[0] = if now.headset_active && !now.bluetooth_headset { b'A' } else { b'a' };
+            state[0] = if now.headset_active && !now.bluetooth_headset {
+                b'A'
+            } else {
+                b'a'
+            };
             commands.push_back(Item::Packet(hook(&state)));
         }
         if now.ringing != old.ringing && !now.bluetooth_headset {
@@ -193,11 +214,17 @@ pub fn event_loop(port: &mut dyn EhsPort, timing: &Timing, host: &mut dyn EhsHos
             keepalive = Instant::now() + timing.plantronics_keepalive;
         }
 
-        let wait = if acks.is_empty() { timing.poll.min(Duration::from_millis(50)) } else { Duration::ZERO };
+        let wait = if acks.is_empty() {
+            timing.poll.min(Duration::from_millis(50))
+        } else {
+            Duration::ZERO
+        };
         match read_packet(port, &mut parser, &mut received, wait)? {
             Some(Ok(p)) => {
                 let (kind, code) = p.header;
-                let answers_last = awaiting.as_ref().is_some_and(|(sent, _)| sent.header.1 == code);
+                let answers_last = awaiting
+                    .as_ref()
+                    .is_some_and(|(sent, _)| sent.header.1 == code);
                 match kind {
                     CMD if code == b'A' => {
                         if !seen.bluetooth_headset {

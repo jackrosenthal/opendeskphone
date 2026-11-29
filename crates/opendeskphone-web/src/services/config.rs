@@ -2,20 +2,23 @@
 //! of `AccountsService` and `NetworkService`.
 
 use super::with_config;
-use crate::rpc::ConnectError;
 use crate::http::Ctx;
 use crate::proto::opendeskphone::settings::v1 as settings_pb;
-use crate::{convert, pb, App};
+use crate::rpc::ConnectError;
+use crate::{App, convert, pb};
+use buffa::Enumeration as _;
 use opendeskphone_config::contacts::parse_contacts;
 use opendeskphone_config::view::Transport;
-use buffa::Enumeration as _;
 use opendeskphone_config::{ConfigStore, Element, IdleFunction, IdleSoftkey, Layer, Node};
 use opendeskphone_state::{self as st, Command};
 use std::net::Ipv4Addr;
 use std::sync::Arc;
 
 fn config_of(app: &App) -> Arc<opendeskphone_config::Config> {
-    app.config.lock().unwrap_or_else(|p| p.into_inner()).config()
+    app.config
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .config()
 }
 
 fn flag(b: bool) -> &'static str {
@@ -24,10 +27,14 @@ fn flag(b: bool) -> &'static str {
 
 fn clean(what: &str, s: &str, max: usize) -> Result<(), ConnectError> {
     if s.len() > max {
-        return Err(ConnectError::invalid_argument(format!("{what} is too long.")));
+        return Err(ConnectError::invalid_argument(format!(
+            "{what} is too long."
+        )));
     }
     if s.chars().any(char::is_control) {
-        return Err(ConnectError::invalid_argument(format!("{what} contains an invalid character.")));
+        return Err(ConnectError::invalid_argument(format!(
+            "{what} contains an invalid character."
+        )));
     }
     Ok(())
 }
@@ -37,13 +44,17 @@ fn clean(what: &str, s: &str, max: usize) -> Result<(), ConnectError> {
 /// Settings whose values are not sent to the browser.
 fn is_secret(id: &str) -> bool {
     let id = id.to_ascii_lowercase();
-    ["password", "passcode", "secret", "_pin", "psk"].iter().any(|w| id.contains(w))
+    ["password", "passcode", "secret", "_pin", "psk"]
+        .iter()
+        .any(|w| id.contains(w))
 }
 
 fn valid_setting_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 128
-        && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
 }
 
 /// The IDs of the settings a layer holds: those for every network, and
@@ -63,8 +74,11 @@ fn layer_ids(c: &ConfigStore, layer: Layer) -> std::collections::HashSet<String>
 }
 
 /// The static address in effect, when it is the provisioning server's.
-fn served_static(cfg: &opendeskphone_config::Config) -> Option<opendeskphone_config::view::StaticIpv4> {
-    cfg.static_ipv4().filter(|s| s.source == opendeskphone_config::SettingSource::Provisioned)
+fn served_static(
+    cfg: &opendeskphone_config::Config,
+) -> Option<opendeskphone_config::view::StaticIpv4> {
+    cfg.static_ipv4()
+        .filter(|s| s.source == opendeskphone_config::SettingSource::Provisioned)
 }
 
 /// The stock settings that say how the phone gets its address.
@@ -77,7 +91,10 @@ const ADDRESSING: [&str; 6] = [
     "network_secondary_dns_server",
 ];
 
-pub async fn list_settings(ctx: Ctx, req: pb::ListSettingsRequest) -> Result<pb::ListSettingsResponse, ConnectError> {
+pub async fn list_settings(
+    ctx: Ctx,
+    req: pb::ListSettingsRequest,
+) -> Result<pb::ListSettingsResponse, ConnectError> {
     with_config(&ctx.app, false, move |c| {
         let cfg = c.config();
         // The provisioning server's settings, and those set on the phone,
@@ -92,36 +109,60 @@ pub async fn list_settings(ctx: Ctx, req: pb::ListSettingsRequest) -> Result<pb:
                 let secret = is_secret(id);
                 pb::Setting {
                     id: id.to_owned(),
-                    value: if secret { String::new() } else { value.to_owned() },
+                    value: if secret {
+                        String::new()
+                    } else {
+                        value.to_owned()
+                    },
                     frozen: cfg.setting_frozen(id),
                     secret,
-                    provisioned: served.contains(id) && (cfg.setting_frozen(id) || !local.contains(id)),
+                    provisioned: served.contains(id)
+                        && (cfg.setting_frozen(id) || !local.contains(id)),
                 }
             })
             .collect();
         settings.sort_by(|a, b| a.id.cmp(&b.id));
-        Ok(pb::ListSettingsResponse { settings, generation: cfg.generation() })
+        Ok(pb::ListSettingsResponse {
+            settings,
+            generation: cfg.generation(),
+        })
     })
     .await
 }
 
-pub async fn set_settings(ctx: Ctx, req: pb::SetSettingsRequest) -> Result<pb::SetSettingsResponse, ConnectError> {
+pub async fn set_settings(
+    ctx: Ctx,
+    req: pb::SetSettingsRequest,
+) -> Result<pb::SetSettingsResponse, ConnectError> {
     if req.changes.is_empty() {
         return Err(ConnectError::invalid_argument("no changes"));
     }
     for ch in &req.changes {
         if !valid_setting_id(&ch.id) {
-            return Err(ConnectError::invalid_argument(format!("not a setting ID: {:?}", ch.id)));
+            return Err(ConnectError::invalid_argument(format!(
+                "not a setting ID: {:?}",
+                ch.id
+            )));
         }
         if ch.id == "login_password" {
-            return Err(ConnectError::invalid_argument("use ChangePassword to change the web password"));
+            return Err(ConnectError::invalid_argument(
+                "use ChangePassword to change the web password",
+            ));
         }
         clean(&ch.id, &ch.value, 4096)?;
     }
     with_config(&ctx.app, true, move |c| {
-        let changes: Vec<(&str, &str)> = req.changes.iter().map(|ch| (ch.id.as_str(), ch.value.as_str())).collect();
-        let cfg = c.set_many(&changes).map_err(crate::services::config_error)?;
-        Ok(pb::SetSettingsResponse { generation: cfg.generation() })
+        let changes: Vec<(&str, &str)> = req
+            .changes
+            .iter()
+            .map(|ch| (ch.id.as_str(), ch.value.as_str()))
+            .collect();
+        let cfg = c
+            .set_many(&changes)
+            .map_err(crate::services::config_error)?;
+        Ok(pb::SetSettingsResponse {
+            generation: cfg.generation(),
+        })
     })
     .await
 }
@@ -133,19 +174,28 @@ pub async fn set_settings(ctx: Ctx, req: pb::SetSettingsRequest) -> Result<pb::S
 fn pb_softkey(key: &IdleSoftkey) -> settings_pb::IdleSoftkey {
     use settings_pb::idle_softkey::{Action, Function};
     let action = match key {
-        IdleSoftkey::Function(f) => Action::Function(Function::from_i32(f.number()).unwrap_or(Function::FUNCTION_UNSPECIFIED).into()),
+        IdleSoftkey::Function(f) => Action::Function(
+            Function::from_i32(f.number())
+                .unwrap_or(Function::FUNCTION_UNSPECIFIED)
+                .into(),
+        ),
         IdleSoftkey::App(name) => Action::App(Box::new(settings_pb::App { name: name.clone() })),
     };
-    settings_pb::IdleSoftkey { action: Some(action) }
+    settings_pb::IdleSoftkey {
+        action: Some(action),
+    }
 }
 
 /// The softkey a message stands for.
 fn softkey_from(key: &settings_pb::IdleSoftkey) -> Result<IdleSoftkey, ConnectError> {
     use settings_pb::idle_softkey::Action;
     match &key.action {
-        Some(Action::Function(f)) => IdleFunction::from_number(f.to_i32()).map(IdleSoftkey::Function),
-        Some(Action::App(app)) => (app.name.len() <= 64 && opendeskphone_config::settings::valid_app_name(&app.name))
-            .then(|| IdleSoftkey::App(app.name.clone())),
+        Some(Action::Function(f)) => {
+            IdleFunction::from_number(f.to_i32()).map(IdleSoftkey::Function)
+        }
+        Some(Action::App(app)) => (app.name.len() <= 64
+            && opendeskphone_config::settings::valid_app_name(&app.name))
+        .then(|| IdleSoftkey::App(app.name.clone())),
         None => None,
     }
     .ok_or_else(|| ConnectError::invalid_argument("not a softkey"))
@@ -172,16 +222,34 @@ fn function_label(function: IdleFunction) -> &'static str {
 /// functions of those names stand for.
 fn idle_softkeys(app: &App, cfg: &opendeskphone_config::Config) -> pb::IdleSoftkeys {
     let set = cfg.idle_softkeys();
-    let choice =
-        |key: &IdleSoftkey, label: &str| pb::IdleSoftkeyChoice { softkey: Some(pb_softkey(key)).into(), label: label.to_owned() };
-    let functions = IdleFunction::ALL.into_iter().filter(|f| f.on_model(cfg.model()));
+    let choice = |key: &IdleSoftkey, label: &str| pb::IdleSoftkeyChoice {
+        softkey: Some(pb_softkey(key)).into(),
+        label: label.to_owned(),
+    };
+    let functions = IdleFunction::ALL
+        .into_iter()
+        .filter(|f| f.on_model(cfg.model()));
     let mut offered: Vec<IdleSoftkey> = functions.clone().map(IdleSoftkey::Function).collect();
-    let mut choices: Vec<pb::IdleSoftkeyChoice> =
-        functions.map(|f| choice(&IdleSoftkey::Function(f), function_label(f))).collect();
+    let mut choices: Vec<pb::IdleSoftkeyChoice> = functions
+        .map(|f| choice(&IdleSoftkey::Function(f), function_label(f)))
+        .collect();
     // The apps the phone has (one that is switched off is not among them).
     let apps = app.store.get::<st::Apps>();
-    let app_label = |a: &st::AppInfo| format!("{} (app)", if a.display_name.is_empty() { &a.name } else { &a.display_name });
-    for a in apps.installed.iter().filter(|a| !matches!(a.name.as_str(), "contacts" | "voicemail")) {
+    let app_label = |a: &st::AppInfo| {
+        format!(
+            "{} (app)",
+            if a.display_name.is_empty() {
+                &a.name
+            } else {
+                &a.display_name
+            }
+        )
+    };
+    for a in apps
+        .installed
+        .iter()
+        .filter(|a| !matches!(a.name.as_str(), "contacts" | "voicemail"))
+    {
         let key = IdleSoftkey::App(a.name.clone());
         choices.push(choice(&key, &app_label(a)));
         offered.push(key);
@@ -194,7 +262,12 @@ fn idle_softkeys(app: &App, cfg: &opendeskphone_config::Config) -> pb::IdleSoftk
         if let IdleSoftkey::App(name) = key
             && !offered.contains(key)
         {
-            let label = apps.installed.iter().find(|a| &a.name == name).map(app_label).unwrap_or_else(|| name.clone());
+            let label = apps
+                .installed
+                .iter()
+                .find(|a| &a.name == name)
+                .map(app_label)
+                .unwrap_or_else(|| name.clone());
             choices.push(choice(key, &label));
             offered.push(key.clone());
         }
@@ -212,7 +285,9 @@ pub async fn get_idle_softkeys(
     _req: pb::GetIdleSoftkeysRequest,
 ) -> Result<pb::GetIdleSoftkeysResponse, ConnectError> {
     let keys = idle_softkeys(&ctx.app, &config_of(&ctx.app));
-    Ok(pb::GetIdleSoftkeysResponse { idle_softkeys: Some(keys).into() })
+    Ok(pb::GetIdleSoftkeysResponse {
+        idle_softkeys: Some(keys).into(),
+    })
 }
 
 pub async fn set_idle_softkeys(
@@ -222,17 +297,25 @@ pub async fn set_idle_softkeys(
     if req.softkeys.len() > 64 {
         return Err(ConnectError::invalid_argument("too many softkeys"));
     }
-    let list = req.softkeys.iter().map(softkey_from).collect::<Result<Vec<IdleSoftkey>, ConnectError>>()?;
+    let list = req
+        .softkeys
+        .iter()
+        .map(softkey_from)
+        .collect::<Result<Vec<IdleSoftkey>, ConnectError>>()?;
     let app = ctx.app.clone();
     let keys = with_config(&ctx.app, true, move |c| {
         if c.config().idle_softkeys().locked {
             return Err(super::ssh::locked());
         }
-        let config = c.update_opendeskphone_settings(|s| s.set_idle_softkeys(&list)).map_err(crate::services::config_error)?;
+        let config = c
+            .update_opendeskphone_settings(|s| s.set_idle_softkeys(&list))
+            .map_err(crate::services::config_error)?;
         Ok(idle_softkeys(&app, &config))
     })
     .await?;
-    Ok(pb::SetIdleSoftkeysResponse { idle_softkeys: Some(keys).into() })
+    Ok(pb::SetIdleSoftkeysResponse {
+        idle_softkeys: Some(keys).into(),
+    })
 }
 
 // ------------------------------------------------------------------ theme
@@ -245,24 +328,39 @@ fn theme(cfg: &opendeskphone_config::Config) -> pb::Theme {
         opendeskphone_config::ThemeChoice::Builtin(name) => (name.as_str(), false),
         opendeskphone_config::ThemeChoice::Picture => (set.builtin.as_str(), true),
     };
-    let id = st::THEMES.iter().find(|w| w.id == name).map_or(st::DEFAULT_THEME, |w| w.id);
+    let id = st::THEMES
+        .iter()
+        .find(|w| w.id == name)
+        .map_or(st::DEFAULT_THEME, |w| w.id);
     pb::Theme {
         id: id.to_owned(),
         source: super::ssh::setting_source(set.source).into(),
         locked: set.locked,
         choices: st::THEMES
             .iter()
-            .map(|w| pb::ThemeChoice { id: w.id.to_owned(), name: w.name.to_owned(), family: w.family.to_owned() })
+            .map(|w| pb::ThemeChoice {
+                id: w.id.to_owned(),
+                name: w.name.to_owned(),
+                family: w.family.to_owned(),
+            })
             .collect(),
         picture,
     }
 }
 
-pub async fn get_theme(ctx: Ctx, _req: pb::GetThemeRequest) -> Result<pb::GetThemeResponse, ConnectError> {
-    Ok(pb::GetThemeResponse { theme: Some(theme(&config_of(&ctx.app))).into() })
+pub async fn get_theme(
+    ctx: Ctx,
+    _req: pb::GetThemeRequest,
+) -> Result<pb::GetThemeResponse, ConnectError> {
+    Ok(pb::GetThemeResponse {
+        theme: Some(theme(&config_of(&ctx.app))).into(),
+    })
 }
 
-pub async fn set_theme(ctx: Ctx, req: pb::SetThemeRequest) -> Result<pb::SetThemeResponse, ConnectError> {
+pub async fn set_theme(
+    ctx: Ctx,
+    req: pb::SetThemeRequest,
+) -> Result<pb::SetThemeResponse, ConnectError> {
     let id = req.id;
     if !id.is_empty() && !st::THEMES.iter().any(|w| w.id == id) {
         return Err(ConnectError::invalid_argument("not a theme"));
@@ -271,12 +369,15 @@ pub async fn set_theme(ctx: Ctx, req: pb::SetThemeRequest) -> Result<pb::SetThem
         if c.config().theme().locked {
             return Err(super::ssh::locked());
         }
-        let config =
-            c.update_opendeskphone_settings(|s| s.theme = (!id.is_empty()).then_some(id)).map_err(crate::services::config_error)?;
+        let config = c
+            .update_opendeskphone_settings(|s| s.theme = (!id.is_empty()).then_some(id))
+            .map_err(crate::services::config_error)?;
         Ok(theme(&config))
     })
     .await?;
-    Ok(pb::SetThemeResponse { theme: Some(set).into() })
+    Ok(pb::SetThemeResponse {
+        theme: Some(set).into(),
+    })
 }
 
 // --------------------------------------------------------------- network
@@ -299,9 +400,13 @@ pub(crate) fn network_settings(app: &App) -> pb::NetworkSettings {
     // The server's static address, when in effect, is what the form shows.
     let served = served_static(&cfg);
     let (dhcp, static_ip, subnet_mask, gateway, dns) = match &served {
-        Some(s) => {
-            (false, Some(s.address), Some(crate::convert::subnet_mask(s.prefix_len)), s.gateway, s.dns.clone())
-        }
+        Some(s) => (
+            false,
+            Some(s.address),
+            Some(crate::convert::subnet_mask(s.prefix_len)),
+            s.gateway,
+            s.dns.clone(),
+        ),
         None => (n.dhcp, n.static_ip, n.subnet_mask, n.gateway, n.dns.clone()),
     };
     pb::NetworkSettings {
@@ -334,12 +439,16 @@ pub async fn set_network_settings(
     ctx: Ctx,
     req: pb::SetNetworkSettingsRequest,
 ) -> Result<pb::SetNetworkSettingsResponse, ConnectError> {
-    let s = req.settings.ok_or_else(|| ConnectError::invalid_argument("no settings"))?;
+    let s = req
+        .settings
+        .ok_or_else(|| ConnectError::invalid_argument("no settings"))?;
     let ip = |what: &str, v: &str| -> Result<(), ConnectError> {
         if v.is_empty() || v.parse::<Ipv4Addr>().is_ok() {
             Ok(())
         } else {
-            Err(ConnectError::invalid_argument(format!("{what} is not a valid IPv4 address.")))
+            Err(ConnectError::invalid_argument(format!(
+                "{what} is not a valid IPv4 address."
+            )))
         }
     };
     ip("The address", &s.static_ip)?;
@@ -349,7 +458,9 @@ pub async fn set_network_settings(
     ip("The secondary DNS server", &s.secondary_dns)?;
     if !s.dhcp {
         if s.static_ip.is_empty() || s.subnet_mask.is_empty() {
-            return Err(ConnectError::invalid_argument("A static IP address and subnet mask are required."));
+            return Err(ConnectError::invalid_argument(
+                "A static IP address and subnet mask are required.",
+            ));
         }
         let mask = u32::from(s.subnet_mask.parse::<Ipv4Addr>().expect("checked"));
         if mask == 0 || mask.leading_ones() + mask.trailing_zeros() != 32 {
@@ -357,7 +468,9 @@ pub async fn set_network_settings(
         }
     }
     let vlan = |what: &str, v: Option<u32>| match v {
-        Some(id) if !(1..=4094).contains(&id) => Err(ConnectError::invalid_argument(format!("{what} must be 1 to 4094."))),
+        Some(id) if !(1..=4094).contains(&id) => Err(ConnectError::invalid_argument(format!(
+            "{what} must be 1 to 4094."
+        ))),
         _ => Ok(()),
     };
     vlan("The VLAN ID", s.vlan_id)?;
@@ -366,7 +479,9 @@ pub async fn set_network_settings(
         return Err(ConnectError::invalid_argument("DSCP must be 0 to 63."));
     }
     if s.sip_qos > 7 || s.rtp_qos > 7 || s.pc_qos > 7 {
-        return Err(ConnectError::invalid_argument("802.1p priority must be 0 to 7."));
+        return Err(ConnectError::invalid_argument(
+            "802.1p priority must be 0 to 7.",
+        ));
     }
     // The stock setting's values.
     let mode = match s.vlan_discovery_mode.as_known() {
@@ -477,27 +592,41 @@ fn account_config(a: &opendeskphone_config::view::Account) -> pb::AccountConfig 
         authname: a.authname.clone(),
         password: String::new(),
         has_password: !a.password.is_empty() || primary.password.is_some(),
-        display_name: if a.caller_id.is_empty() { a.display.clone() } else { a.caller_id.clone() },
+        display_name: if a.caller_id.is_empty() {
+            a.display.clone()
+        } else {
+            a.caller_id.clone()
+        },
         line_label: a.line_label.clone(),
         server: primary.server.clone(),
         port: primary.port as u32,
         transport: pb_transport(primary.transport),
         alternate_server: alt.as_ref().map(|h| h.server.clone()).unwrap_or_default(),
         alternate_port: alt.as_ref().map(|h| h.port as u32).unwrap_or(0),
-        alternate_transport: alt.as_ref().map(|h| pb_transport(h.transport)).unwrap_or_default(),
+        alternate_transport: alt
+            .as_ref()
+            .map(|h| pb_transport(h.transport))
+            .unwrap_or_default(),
         outbound_proxy: a.outbound_proxy.clone().unwrap_or_default(),
         outbound_port: a.outbound_port.map(u32::from).unwrap_or(0),
         voicemail: a.voicemail.clone().unwrap_or_default(),
-        srtp: primary.media_encryption.as_deref().is_some_and(|m| m.eq_ignore_ascii_case("sdes")),
+        srtp: primary
+            .media_encryption
+            .as_deref()
+            .is_some_and(|m| m.eq_ignore_ascii_case("sdes")),
         reregister_secs: primary.reregister,
     }
 }
 
-pub async fn list_accounts(ctx: Ctx, _req: pb::ListAccountsRequest) -> Result<pb::ListAccountsResponse, ConnectError> {
+pub async fn list_accounts(
+    ctx: Ctx,
+    _req: pb::ListAccountsRequest,
+) -> Result<pb::ListAccountsResponse, ConnectError> {
     let status = convert::accounts(&ctx.app.store.get::<st::Accounts>());
     with_config(&ctx.app, false, move |c| {
         let cfg = c.config();
-        let local = matches!(c.layer(Layer::Ui), Ok(Some(root)) if root.child("accounts").is_some());
+        let local =
+            matches!(c.layer(Layer::Ui), Ok(Some(root)) if root.child("accounts").is_some());
         Ok(pb::ListAccountsResponse {
             accounts: cfg.accounts().iter().map(account_config).collect(),
             status,
@@ -509,16 +638,29 @@ pub async fn list_accounts(ctx: Ctx, _req: pb::ListAccountsRequest) -> Result<pb
 }
 
 fn set_or_remove(e: &mut Element, name: &str, value: &str) {
-    if value.is_empty() { e.remove_attr(name) } else { e.set_attr(name, value) }
+    if value.is_empty() {
+        e.remove_attr(name)
+    } else {
+        e.set_attr(name, value)
+    }
 }
 
 fn port(what: &str, p: u32) -> Result<u32, ConnectError> {
-    if p > 65535 { Err(ConnectError::invalid_argument(format!("{what} is not a valid port."))) } else { Ok(p) }
+    if p > 65535 {
+        Err(ConnectError::invalid_argument(format!(
+            "{what} is not a valid port."
+        )))
+    } else {
+        Ok(p)
+    }
 }
 
 /// Builds the stock `<account>` element for an edited account, starting
 /// from the stored element so attributes this form does not model survive.
-fn account_element(a: &pb::AccountConfig, existing: Option<&opendeskphone_config::view::Account>) -> Result<Element, ConnectError> {
+fn account_element(
+    a: &pb::AccountConfig,
+    existing: Option<&opendeskphone_config::view::Account>,
+) -> Result<Element, ConnectError> {
     for (what, v) in [
         ("The user name", &a.username),
         ("The authentication name", &a.authname),
@@ -534,18 +676,41 @@ fn account_element(a: &pb::AccountConfig, existing: Option<&opendeskphone_config
         clean(what, v, 255)?;
     }
     if a.username.is_empty() {
-        return Err(ConnectError::invalid_argument(format!("Line {}: a username is required.", a.index + 1)));
+        return Err(ConnectError::invalid_argument(format!(
+            "Line {}: a username is required.",
+            a.index + 1
+        )));
     }
     if a.server.is_empty() {
-        return Err(ConnectError::invalid_argument(format!("Line {}: a server is required.", a.index + 1)));
+        return Err(ConnectError::invalid_argument(format!(
+            "Line {}: a server is required.",
+            a.index + 1
+        )));
     }
-    let mut e = existing.map(|x| x.raw.clone()).unwrap_or_else(|| Element::new("account"));
+    let mut e = existing
+        .map(|x| x.raw.clone())
+        .unwrap_or_else(|| Element::new("account"));
     e.set_attr("index", &a.index.to_string());
     e.set_attr("status", flag(a.enabled));
     e.set_attr("register", flag(a.register));
-    e.set_attr("account_id", if a.account_id.is_empty() { &a.username } else { &a.account_id });
+    e.set_attr(
+        "account_id",
+        if a.account_id.is_empty() {
+            &a.username
+        } else {
+            &a.account_id
+        },
+    );
     e.set_attr("username", &a.username);
-    set_or_remove(&mut e, "authname", if a.authname == a.username { "" } else { &a.authname });
+    set_or_remove(
+        &mut e,
+        "authname",
+        if a.authname == a.username {
+            ""
+        } else {
+            &a.authname
+        },
+    );
     if !a.password.is_empty() {
         e.set_attr("password", &a.password);
     } else if existing.is_none() {
@@ -557,12 +722,24 @@ fn account_element(a: &pb::AccountConfig, existing: Option<&opendeskphone_config
     set_or_remove(&mut e, "voicemail", &a.voicemail);
     set_or_remove(&mut e, "outbound_proxy", &a.outbound_proxy);
     let out_port = port("The outbound proxy port", a.outbound_port)?;
-    set_or_remove(&mut e, "outbound_port", &if out_port == 0 { String::new() } else { out_port.to_string() });
+    set_or_remove(
+        &mut e,
+        "outbound_port",
+        &if out_port == 0 {
+            String::new()
+        } else {
+            out_port.to_string()
+        },
+    );
     // The host records carry these; drop account-level copies.
     for name in ["server", "port", "transport"] {
         e.remove_attr(name);
     }
-    let reregister = if a.reregister_secs == 0 { 300 } else { a.reregister_secs.clamp(30, 86_400) };
+    let reregister = if a.reregister_secs == 0 {
+        300
+    } else {
+        a.reregister_secs.clamp(30, 86_400)
+    };
     {
         let tls = transport_name(a.transport) == "tls";
         let p = match port("The server port", a.port)? {
@@ -575,7 +752,11 @@ fn account_element(a: &pb::AccountConfig, existing: Option<&opendeskphone_config
         h.set_attr("port", &p.to_string());
         h.set_attr("transport", transport_name(a.transport));
         h.set_attr("reregister", &reregister.to_string());
-        if a.srtp { h.set_attr("media_encryption", "sdes") } else { h.remove_attr("media_encryption") }
+        if a.srtp {
+            h.set_attr("media_encryption", "sdes")
+        } else {
+            h.remove_attr("media_encryption")
+        }
     }
     if a.alternate_server.is_empty() {
         e.remove_children(|c| c.name == "host_alternate");
@@ -593,12 +774,19 @@ fn account_element(a: &pb::AccountConfig, existing: Option<&opendeskphone_config
         if h.attr("reregister").is_none() {
             h.set_attr("reregister", &reregister.to_string());
         }
-        if a.srtp { h.set_attr("media_encryption", "sdes") } else { h.remove_attr("media_encryption") }
+        if a.srtp {
+            h.set_attr("media_encryption", "sdes")
+        } else {
+            h.remove_attr("media_encryption")
+        }
     }
     Ok(e)
 }
 
-pub async fn set_accounts(ctx: Ctx, req: pb::SetAccountsRequest) -> Result<pb::SetAccountsResponse, ConnectError> {
+pub async fn set_accounts(
+    ctx: Ctx,
+    req: pb::SetAccountsRequest,
+) -> Result<pb::SetAccountsResponse, ConnectError> {
     with_config(&ctx.app, true, move |c| {
         let cfg = c.config();
         let existing = cfg.accounts();
@@ -609,14 +797,23 @@ pub async fn set_accounts(ctx: Ctx, req: pb::SetAccountsRequest) -> Result<pb::S
         accounts.sort_by_key(|a| a.index);
         for a in &accounts {
             if a.index >= max {
-                return Err(ConnectError::invalid_argument(format!("This model supports {max} accounts.")));
+                return Err(ConnectError::invalid_argument(format!(
+                    "This model supports {max} accounts."
+                )));
             }
             if !seen.insert(a.index) {
-                return Err(ConnectError::invalid_argument(format!("account {} is given twice", a.index + 1)));
+                return Err(ConnectError::invalid_argument(format!(
+                    "account {} is given twice",
+                    a.index + 1
+                )));
             }
-            elements.push(account_element(a, existing.iter().find(|e| e.index == a.index))?);
+            elements.push(account_element(
+                a,
+                existing.iter().find(|e| e.index == a.index),
+            )?);
         }
-        c.set_local_accounts(&elements).map_err(crate::services::config_error)?;
+        c.set_local_accounts(&elements)
+            .map_err(crate::services::config_error)?;
         Ok(pb::SetAccountsResponse {})
     })
     .await
@@ -627,7 +824,8 @@ pub async fn clear_local_accounts(
     _req: pb::ClearLocalAccountsRequest,
 ) -> Result<pb::ClearLocalAccountsResponse, ConnectError> {
     with_config(&ctx.app, true, |c| {
-        c.clear_local_accounts().map_err(crate::services::config_error)?;
+        c.clear_local_accounts()
+            .map_err(crate::services::config_error)?;
         Ok(pb::ClearLocalAccountsResponse {})
     })
     .await
@@ -640,8 +838,16 @@ fn list_name(name: &str) -> Result<(), ConnectError> {
         && name.len() <= 100
         && !name.starts_with('.')
         && !name.ends_with(".tmp")
-        && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'));
-    if ok { Ok(()) } else { Err(ConnectError::invalid_argument("List names may contain only letters, digits, '-', '_', and '.'.")) }
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'));
+    if ok {
+        Ok(())
+    } else {
+        Err(ConnectError::invalid_argument(
+            "List names may contain only letters, digits, '-', '_', and '.'.",
+        ))
+    }
 }
 
 fn read_list(c: &ConfigStore, name: &str) -> Result<String, ConnectError> {
@@ -650,7 +856,8 @@ fn read_list(c: &ConfigStore, name: &str) -> Result<String, ConnectError> {
         .contact_list(name)
         .map_err(|e| ConnectError::internal(e.to_string()))?
         .ok_or_else(|| ConnectError::not_found(format!("no contact list named {name}")))?;
-    String::from_utf8(data).map_err(|_| ConnectError::new(crate::rpc::Code::DataLoss, "the list is not text"))
+    String::from_utf8(data)
+        .map_err(|_| ConnectError::new(crate::rpc::Code::DataLoss, "the list is not text"))
 }
 
 pub async fn list_contact_lists(
@@ -667,25 +874,33 @@ pub async fn list_contact_lists(
             .config()
             .contact_sources()
             .iter()
-            .map(|s| s.id.replace('%', "%25").replace('.', "%2E").replace('/', "%2F"))
+            .map(|s| {
+                s.id.replace('%', "%25")
+                    .replace('.', "%2E")
+                    .replace('/', "%2F")
+            })
             .collect();
         let lists = names
             .into_iter()
-            .map(|name| match read_list(c, &name).and_then(|t| parse_contacts(&t).map_err(|e| ConnectError::invalid_argument(e.to_string()))) {
-                Ok(groups) => pb::ContactListInfo {
-                    provisioned: served.contains(&name),
-                    name,
-                    groups: groups.len() as u32,
-                    contacts: groups.iter().map(|g| g.contacts.len() as u32).sum(),
-                    error: String::new(),
-                },
-                Err(e) => pb::ContactListInfo {
-                    provisioned: served.contains(&name),
-                    name,
-                    groups: 0,
-                    contacts: 0,
-                    error: e.message.unwrap_or_default(),
-                },
+            .map(|name| {
+                match read_list(c, &name).and_then(|t| {
+                    parse_contacts(&t).map_err(|e| ConnectError::invalid_argument(e.to_string()))
+                }) {
+                    Ok(groups) => pb::ContactListInfo {
+                        provisioned: served.contains(&name),
+                        name,
+                        groups: groups.len() as u32,
+                        contacts: groups.iter().map(|g| g.contacts.len() as u32).sum(),
+                        error: String::new(),
+                    },
+                    Err(e) => pb::ContactListInfo {
+                        provisioned: served.contains(&name),
+                        name,
+                        groups: 0,
+                        contacts: 0,
+                        error: e.message.unwrap_or_default(),
+                    },
+                }
             })
             .collect();
         Ok(pb::ListContactListsResponse { lists })
@@ -700,7 +915,8 @@ pub async fn get_contact_list(
     list_name(&req.name)?;
     with_config(&ctx.app, false, move |c| {
         let text = read_list(c, &req.name)?;
-        let groups = parse_contacts(&text).map_err(|e| ConnectError::new(crate::rpc::Code::DataLoss, e.to_string()))?;
+        let groups = parse_contacts(&text)
+            .map_err(|e| ConnectError::new(crate::rpc::Code::DataLoss, e.to_string()))?;
         Ok(pb::GetContactListResponse {
             groups: groups
                 .into_iter()
@@ -720,7 +936,11 @@ pub async fn get_contact_list(
                             numbers: k
                                 .numbers
                                 .into_iter()
-                                .map(|n| pb::ContactNumber { dial: n.dial, label: n.label, primary: n.primary })
+                                .map(|n| pb::ContactNumber {
+                                    dial: n.dial,
+                                    label: n.label,
+                                    primary: n.primary,
+                                })
                                 .collect(),
                         })
                         .collect(),
@@ -733,7 +953,10 @@ pub async fn get_contact_list(
 
 /// Serializes groups in the stock shape, reusing stored elements so that
 /// attributes this form does not model survive an edit.
-fn contacts_document(groups: &[pb::ContactGroup], old: &[opendeskphone_config::contacts::ContactGroup]) -> Result<Element, ConnectError> {
+fn contacts_document(
+    groups: &[pb::ContactGroup],
+    old: &[opendeskphone_config::contacts::ContactGroup],
+) -> Result<Element, ConnectError> {
     let mut root = Element::new("phonebooks");
     let mut used_ids = std::collections::HashSet::new();
     for (gi, g) in groups.iter().enumerate() {
@@ -756,11 +979,18 @@ fn contacts_document(groups: &[pb::ContactGroup], old: &[opendeskphone_config::c
                 clean(what, v, 255)?;
             }
             if k.first_name.is_empty() && k.last_name.is_empty() && k.organization.is_empty() {
-                return Err(ConnectError::invalid_argument("Enter a name or organization."));
+                return Err(ConnectError::invalid_argument(
+                    "Enter a name or organization.",
+                ));
             }
-            let old_contact =
-                old_group.and_then(|og| og.contacts.iter().find(|oc| !k.id.is_empty() && oc.id == k.id));
-            let mut ce = old_contact.map(|oc| oc.raw.clone()).unwrap_or_else(|| Element::new("contact"));
+            let old_contact = old_group.and_then(|og| {
+                og.contacts
+                    .iter()
+                    .find(|oc| !k.id.is_empty() && oc.id == k.id)
+            });
+            let mut ce = old_contact
+                .map(|oc| oc.raw.clone())
+                .unwrap_or_else(|| Element::new("contact"));
             let mut id = k.id.clone();
             if id.is_empty() || !used_ids.insert(id.clone()) {
                 // New contact (or a duplicated ID): give it a fresh one.
@@ -771,7 +1001,14 @@ fn contacts_document(groups: &[pb::ContactGroup], old: &[opendeskphone_config::c
             ce.set_attr("first_name", &k.first_name);
             ce.set_attr("last_name", &k.last_name);
             ce.set_attr("organization", &k.organization);
-            ce.set_attr("contact_type", if k.contact_type.is_empty() { "sip" } else { &k.contact_type });
+            ce.set_attr(
+                "contact_type",
+                if k.contact_type.is_empty() {
+                    "sip"
+                } else {
+                    &k.contact_type
+                },
+            );
             set_or_remove(&mut ce, "subscribe_to", &k.subscribe_to);
             ce.remove_children(|c| c.name == "numbers");
             let mut numbers = Element::new("numbers");
@@ -788,7 +1025,11 @@ fn contacts_document(groups: &[pb::ContactGroup], old: &[opendeskphone_config::c
                     .unwrap_or_else(|| Element::new("number"));
                 ne.set_attr("dial", &n.dial);
                 ne.set_attr("label", &n.label);
-                if ni == primary_index { ne.set_attr("primary", "1") } else { ne.remove_attr("primary") }
+                if ni == primary_index {
+                    ne.set_attr("primary", "1")
+                } else {
+                    ne.remove_attr("primary")
+                }
                 numbers.children.push(Node::Element(ne));
             }
             ce.children.push(Node::Element(numbers));
@@ -806,7 +1047,10 @@ pub async fn put_contact_list(
     list_name(&req.name)?;
     let app = ctx.app.clone();
     with_config(&ctx.app, false, move |c| {
-        let old = read_list(c, &req.name).ok().and_then(|t| parse_contacts(&t).ok()).unwrap_or_default();
+        let old = read_list(c, &req.name)
+            .ok()
+            .and_then(|t| parse_contacts(&t).ok())
+            .unwrap_or_default();
         let doc = contacts_document(&req.groups, &old)?;
         c.nvdata()
             .write_contact_list(&req.name, doc.to_document().as_bytes())
@@ -840,7 +1084,12 @@ pub async fn export_contact_list(
     req: pb::ExportContactListRequest,
 ) -> Result<pb::ExportContactListResponse, ConnectError> {
     list_name(&req.name)?;
-    with_config(&ctx.app, false, move |c| Ok(pb::ExportContactListResponse { xml: read_list(c, &req.name)? })).await
+    with_config(&ctx.app, false, move |c| {
+        Ok(pb::ExportContactListResponse {
+            xml: read_list(c, &req.name)?,
+        })
+    })
+    .await
 }
 
 pub async fn import_contact_list(
@@ -848,14 +1097,19 @@ pub async fn import_contact_list(
     req: pb::ImportContactListRequest,
 ) -> Result<pb::ImportContactListResponse, ConnectError> {
     list_name(&req.name)?;
-    let groups = parse_contacts(&req.xml).map_err(|e| ConnectError::invalid_argument(format!("Invalid contact list: {e}")))?;
+    let groups = parse_contacts(&req.xml)
+        .map_err(|e| ConnectError::invalid_argument(format!("Invalid contact list: {e}")))?;
     if groups.is_empty() {
-        return Err(ConnectError::invalid_argument("No contacts found in the file."));
+        return Err(ConnectError::invalid_argument(
+            "No contacts found in the file.",
+        ));
     }
     let contacts = groups.iter().map(|g| g.contacts.len() as u32).sum();
     let app = ctx.app.clone();
     with_config(&ctx.app, false, move |c| {
-        c.nvdata().write_contact_list(&req.name, req.xml.as_bytes()).map_err(|e| ConnectError::internal(e.to_string()))
+        c.nvdata()
+            .write_contact_list(&req.name, req.xml.as_bytes())
+            .map_err(|e| ConnectError::internal(e.to_string()))
     })
     .await?;
     app.store.post(Command::ReloadContacts);

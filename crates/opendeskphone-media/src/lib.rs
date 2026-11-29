@@ -64,24 +64,25 @@
 //!    engine assumes signed 16-bit samples at 32 kHz (new) or 16 kHz (old).
 
 pub mod bands;
-pub mod dtmf;
-pub mod jitter;
-pub mod ring;
-pub mod rtp;
-pub mod srtp;
-pub mod tone;
 pub mod device;
+pub mod dtmf;
 pub mod engine;
 pub mod fake;
+pub mod jitter;
 pub mod net;
+pub mod ring;
+pub mod rtp;
 pub mod softdsp;
+pub mod srtp;
+pub mod tone;
 pub mod vpmdsp;
 
 pub use bands::BandFrame;
 pub use device::{AudioDevice, AudioPath, Dsp, GainControl};
-pub use engine::{
-    Command, DtmfMode, Engine, EngineCore, EngineOptions, Event, Meters, PayloadCodec, SrtpConfig, StreamConfig, StreamStats,
-};
 pub use engine::Law;
+pub use engine::{
+    Command, DtmfMode, Engine, EngineCore, EngineOptions, Event, Meters, PayloadCodec, SrtpConfig,
+    StreamConfig, StreamStats,
+};
 pub use softdsp::SoftDsp;
 pub use vpmdsp::{VpmDsp, VpmDspOptions};

@@ -53,7 +53,11 @@ const HIT_PIN: u32 = 1;
 
 /// Touch: the height of a device's row (its name, and its state under it).
 fn device_h(th: &Theme) -> i32 {
-    if th.touch() { th.row_h + th.px(12) } else { th.row_h }
+    if th.touch() {
+        th.row_h + th.px(12)
+    } else {
+        th.row_h
+    }
 }
 
 /// The height of a line of the list.
@@ -68,22 +72,44 @@ fn line_h(th: &Theme, line: &Line) -> i32 {
 /// This is the first line in view at the end of a list `h` pixels high,
 /// where the last line shows at the bottom.
 fn last_line(th: &Theme, lines: &[Line], h: i32) -> usize {
-    (0..lines.len()).find(|t| lines[*t..].iter().map(|l| line_h(th, l)).sum::<i32>() <= h).unwrap_or(0)
+    (0..lines.len())
+        .find(|t| lines[*t..].iter().map(|l| line_h(th, l)).sum::<i32>() <= h)
+        .unwrap_or(0)
 }
 
 /// Touch: the PIN, typed for the device at `addr` while it asks for one
 /// (its question may be gone by the time the PIN is typed).
 fn pin_entry(addr: String, typed: &str) -> Box<dyn Screen> {
-    EditScreen::boxed("bluetooth-pin", tr::PROV_ENTER_PIN, typed, InputMode::Digits, move |cx, pin| {
-        let pin: String = pin.chars().filter(char::is_ascii_digit).take(PIN_MAX).collect();
-        if pin.is_empty() {
-            return Nav::Stay;
-        }
-        if cx.st.bluetooth.pairing.as_ref().is_some_and(|q| q.addr == addr && q.pin_needed) {
-            cx.post(Command::BluetoothAnswerPairing { addr: addr.clone(), accept: true, pin: Some(pin) });
-        }
-        Nav::Pop
-    })
+    EditScreen::boxed(
+        "bluetooth-pin",
+        tr::PROV_ENTER_PIN,
+        typed,
+        InputMode::Digits,
+        move |cx, pin| {
+            let pin: String = pin
+                .chars()
+                .filter(char::is_ascii_digit)
+                .take(PIN_MAX)
+                .collect();
+            if pin.is_empty() {
+                return Nav::Stay;
+            }
+            if cx
+                .st
+                .bluetooth
+                .pairing
+                .as_ref()
+                .is_some_and(|q| q.addr == addr && q.pin_needed)
+            {
+                cx.post(Command::BluetoothAnswerPairing {
+                    addr: addr.clone(),
+                    accept: true,
+                    pin: Some(pin),
+                });
+            }
+            Nav::Pop
+        },
+    )
     .action(tr::BT_PAIR)
 }
 
@@ -110,8 +136,15 @@ impl<'a> Row<'a> {
 /// The devices in the order shown: the paired ones, then the others found
 /// (strongest first).
 fn rows(bt: &Bluetooth) -> Vec<Row<'_>> {
-    let available = bt.found.iter().filter(|d| !bt.paired.iter().any(|p| p.addr == d.addr));
-    bt.paired.iter().map(Row::Paired).chain(available.map(Row::Available)).collect()
+    let available = bt
+        .found
+        .iter()
+        .filter(|d| !bt.paired.iter().any(|p| p.addr == d.addr));
+    bt.paired
+        .iter()
+        .map(Row::Paired)
+        .chain(available.map(Row::Available))
+        .collect()
 }
 
 /// A line of the list: a group's heading, or the device of a row.
@@ -188,7 +221,11 @@ impl BluetoothScreen {
         if rows.is_empty() {
             return None;
         }
-        Some(rows.iter().position(|r| r.device().addr == self.selected).unwrap_or(self.index.min(rows.len() - 1)))
+        Some(
+            rows.iter()
+                .position(|r| r.device().addr == self.selected)
+                .unwrap_or(self.index.min(rows.len() - 1)),
+        )
     }
 
     fn highlight(&mut self, rows: &[Row], i: usize) {
@@ -207,17 +244,27 @@ impl BluetoothScreen {
     }
 
     fn answer(&mut self, cx: &Cx, accept: bool) -> Nav {
-        let Some(q) = self.question(&cx.st.bluetooth) else { return Nav::Stay };
+        let Some(q) = self.question(&cx.st.bluetooth) else {
+            return Nav::Stay;
+        };
         let pin = if q.pin_needed && accept {
             if self.pin.is_empty() {
                 // Touch: there are no digit keys; the PIN is typed first.
-                return if cx.th.touch() { Nav::Push(pin_entry(q.addr.clone(), "")) } else { Nav::Stay };
+                return if cx.th.touch() {
+                    Nav::Push(pin_entry(q.addr.clone(), ""))
+                } else {
+                    Nav::Stay
+                };
             }
             Some(self.pin.clone())
         } else {
             None
         };
-        cx.post(Command::BluetoothAnswerPairing { addr: q.addr.clone(), accept, pin });
+        cx.post(Command::BluetoothAnswerPairing {
+            addr: q.addr.clone(),
+            accept,
+            pin,
+        });
         self.pin.clear();
         Nav::Stay
     }
@@ -240,8 +287,15 @@ impl BluetoothScreen {
             // Scroll so that the highlighted row is in view, with its
             // group's heading when there is room, and no room is left
             // below the end.
-            let sel = lines.iter().position(|l| Some(*l) == current.map(Line::Device)).unwrap_or(0);
-            let first = if sel > 0 && matches!(lines[sel - 1], Line::Heading(_)) { sel - 1 } else { sel };
+            let sel = lines
+                .iter()
+                .position(|l| Some(*l) == current.map(Line::Device))
+                .unwrap_or(0);
+            let first = if sel > 0 && matches!(lines[sel - 1], Line::Heading(_)) {
+                sel - 1
+            } else {
+                sel
+            };
             let top = &mut self.st.top;
             *top = (*top).min(first).min(lines.len().saturating_sub(1));
             while *top < sel && lines[*top..=sel].iter().map(height).sum::<i32>() > body.h {
@@ -265,7 +319,13 @@ impl BluetoothScreen {
                     // Small, dim, and sitting on the rows it heads.
                     let small = th.font(Font::Small);
                     let descent = small.height() - small.ascent as i32;
-                    c.text(small, r.x + th.title_pad, r.bottom() - descent - if th.gray { 1 } else { th.px(6) }, text, th.secondary);
+                    c.text(
+                        small,
+                        r.x + th.title_pad,
+                        r.bottom() - descent - if th.gray { 1 } else { th.px(6) },
+                        text,
+                        th.secondary,
+                    );
                     continue;
                 }
                 Line::Device(i) => i,
@@ -276,18 +336,32 @@ impl BluetoothScreen {
             }
             let selected = Some(i) == current;
             if selected {
-                c.fill(if th.gray { r } else { IRect { h: r.h - 1, ..r } }, th.sel_bg);
+                c.fill(
+                    if th.gray {
+                        r
+                    } else {
+                        IRect { h: r.h - 1, ..r }
+                    },
+                    th.sel_bg,
+                );
             }
             let fg = if selected { th.sel_fg } else { th.fg };
             let (icon, rest) = r.split_left(th.icon + 2 * th.pad);
-            let rest = IRect { w: rest.w - th.pad, ..rest };
+            let rest = IRect {
+                w: rest.w - th.pad,
+                ..rest
+            };
             let device = rows[i].device();
             let (value, tint): (&str, Rgb) = match rows[i] {
                 Row::Paired(d) => {
                     if let Some(ic) = th.icon("headset") {
                         c.icon_in(ic, icon, fg);
                     }
-                    if d.addr == bt.connected { (tr::BT_CONNECTED, th.good) } else { (tr::BT_NOT_CONNECTED, th.secondary) }
+                    if d.addr == bt.connected {
+                        (tr::BT_CONNECTED, th.good)
+                    } else {
+                        (tr::BT_NOT_CONNECTED, th.secondary)
+                    }
                 }
                 Row::Available(d) if d.addr == bt.pairing_with => (tr::BT_PAIRING, th.accent),
                 Row::Available(_) => ("", th.secondary),
@@ -295,7 +369,15 @@ impl BluetoothScreen {
             if value.is_empty() {
                 c.text_in(f, rest, label(device), fg, HAlign::Left);
             } else {
-                widgets::key_value(c, th, rest, label(device), value, fg, if selected || th.gray { fg } else { tint });
+                widgets::key_value(
+                    c,
+                    th,
+                    rest,
+                    label(device),
+                    value,
+                    fg,
+                    if selected || th.gray { fg } else { tint },
+                );
             }
             if !th.gray {
                 c.hline(r.x + 16, r.bottom() - 1, r.w - 24, th.border);
@@ -323,18 +405,44 @@ impl BluetoothScreen {
         };
         // Touch: the field is touched to type the PIN, and the answers are
         // buttons under the rest.
-        let (field_h, extra) = if th.touch() && q.pin_needed { (th.touch_min, th.touch_min + gap) } else { (field_h, extra) };
-        let buttons_h = if th.touch() { th.touch_min + 2 * gap } else { 0 };
+        let (field_h, extra) = if th.touch() && q.pin_needed {
+            (th.touch_min, th.touch_min + gap)
+        } else {
+            (field_h, extra)
+        };
+        let buttons_h = if th.touch() {
+            th.touch_min + 2 * gap
+        } else {
+            0
+        };
         let lines = f.wrap(text, text_w).len() as i32;
         let h = (1 + lines) * th.line_h + extra + 2 * th.pad + gap + buttons_h;
         let inner = widgets::modal(c, th, area, w, h);
         if th.touch() {
             let (_, buttons) = inner.split_bottom(th.touch_min);
             let (refuse, accept) = buttons.split_left((buttons.w - gap) / 2);
-            let accept = IRect { x: accept.x + gap, w: accept.w - gap, ..accept };
+            let accept = IRect {
+                x: accept.x + gap,
+                w: accept.w - gap,
+                ..accept
+            };
             let yes = if q.pin_needed { tr::OK } else { tr::BT_PAIR };
-            widgets::button_styled(c, th, refuse, tr::CANCEL, widgets::ButtonStyle::Secondary, Hit::Soft(SK_REFUSE));
-            widgets::button_styled(c, th, accept, yes, widgets::ButtonStyle::Primary, Hit::Soft(SK_ACCEPT));
+            widgets::button_styled(
+                c,
+                th,
+                refuse,
+                tr::CANCEL,
+                widgets::ButtonStyle::Secondary,
+                Hit::Soft(SK_REFUSE),
+            );
+            widgets::button_styled(
+                c,
+                th,
+                accept,
+                yes,
+                widgets::ButtonStyle::Primary,
+                Hit::Soft(SK_ACCEPT),
+            );
         }
         let (head, rest) = inner.split_top(th.line_h);
         let (icon, title) = head.split_left(th.icon + th.pad);
@@ -342,14 +450,34 @@ impl BluetoothScreen {
             c.icon_in(i, IRect { w: th.icon, ..icon }, th.accent);
         }
         let who = if q.name.is_empty() { &q.addr } else { &q.name };
-        c.text_in(th.font(Font::Bold), title, &format!("{} {who}", tr::BT_PAIR_WITH), th.fg, HAlign::Left);
-        let rest = IRect { y: rest.y + gap / 2, ..rest };
+        c.text_in(
+            th.font(Font::Bold),
+            title,
+            &format!("{} {who}", tr::BT_PAIR_WITH),
+            th.fg,
+            HAlign::Left,
+        );
+        let rest = IRect {
+            y: rest.y + gap / 2,
+            ..rest
+        };
         let used = c.text_wrapped(f, rest, text, th.fg, HAlign::Left, th.line_h);
         let below = IRect::new(inner.x, rest.y + used + gap, inner.w, extra - gap);
         match (q.pin_needed, q.passkey) {
             (true, _) => {
                 let field = IRect::new(below.x, below.y, below.w, field_h);
-                widgets::text_field(c, th, field, &self.pin, self.pin.len(), InputMode::Numeric, true, false, "", Font::Normal);
+                widgets::text_field(
+                    c,
+                    th,
+                    field,
+                    &self.pin,
+                    self.pin.len(),
+                    InputMode::Numeric,
+                    true,
+                    false,
+                    "",
+                    Font::Normal,
+                );
                 if th.touch() {
                     c.hit(field, Hit::Custom(HIT_PIN));
                 }
@@ -367,7 +495,13 @@ impl BluetoothScreen {
 fn touch_row(cx: &Cx, c: &mut Canvas, r: IRect, row: Row, i: usize) {
     let th = cx.th;
     let bt = &cx.st.bluetooth;
-    c.hit(r, Hit::Row { list: 0, row: i as u32 });
+    c.hit(
+        r,
+        Hit::Row {
+            list: 0,
+            row: i as u32,
+        },
+    );
     let (icon, rest) = r.split_left(th.icon + 2 * th.pad);
     let device = row.device();
     let (state, tint, buttons): (&str, Rgb, &[(u32, &str)]) = match row {
@@ -376,9 +510,17 @@ fn touch_row(cx: &Cx, c: &mut Canvas, r: IRect, row: Row, i: usize) {
                 c.icon_in(ic, icon, th.fg);
             }
             if d.addr == bt.connected {
-                (tr::BT_CONNECTED, th.good, &[(SK_DISCONNECT, tr::BT_DISCONNECT)])
+                (
+                    tr::BT_CONNECTED,
+                    th.good,
+                    &[(SK_DISCONNECT, tr::BT_DISCONNECT)],
+                )
             } else {
-                (tr::BT_NOT_CONNECTED, th.secondary, &[(SK_CONNECT, tr::CONNECT)])
+                (
+                    tr::BT_NOT_CONNECTED,
+                    th.secondary,
+                    &[(SK_CONNECT, tr::CONNECT)],
+                )
             }
         }
         Row::Available(d) if d.addr == bt.pairing_with => (tr::BT_PAIRING, th.accent, &[]),
@@ -390,7 +532,11 @@ fn touch_row(cx: &Cx, c: &mut Canvas, r: IRect, row: Row, i: usize) {
     // details are).
     let mut right = rest.right() - th.pad;
     if let Row::Paired(_) = row {
-        let (_, more) = IRect { w: right - rest.x, ..rest }.split_right(th.back_w);
+        let (_, more) = IRect {
+            w: right - rest.x,
+            ..rest
+        }
+        .split_right(th.back_w);
         if let Some(ic) = th.icon("info") {
             c.icon_in(ic, more, th.secondary);
         }
@@ -402,17 +548,49 @@ fn touch_row(cx: &Cx, c: &mut Canvas, r: IRect, row: Row, i: usize) {
     for &(id, text) in buttons.iter().rev() {
         let w = (bf.width(text) + th.px(32)).max(th.touch_min);
         let b = IRect::new(right - w, r.y + (r.h - th.touch_min) / 2, w, th.touch_min);
-        widgets::button_styled(c, th, b, text, widgets::ButtonStyle::Secondary, Hit::Custom(id << 16 | i as u32));
+        widgets::button_styled(
+            c,
+            th,
+            b,
+            text,
+            widgets::ButtonStyle::Secondary,
+            Hit::Custom(id << 16 | i as u32),
+        );
         right = b.x - th.pad;
     }
     // The name, and the state under it.
     let text = IRect::new(rest.x, r.y, right - rest.x, r.h);
     if state.is_empty() {
-        c.text_in(th.font(Font::Normal), text, label(device), th.fg, HAlign::Left);
+        c.text_in(
+            th.font(Font::Normal),
+            text,
+            label(device),
+            th.fg,
+            HAlign::Left,
+        );
     } else {
         let (name, under) = text.split_top(r.h / 2 + th.px(4));
-        c.text_in(th.font(Font::Normal), IRect { y: name.bottom() - th.line_h, h: th.line_h, ..name }, label(device), th.fg, HAlign::Left);
-        c.text_in(th.font(Font::Small), IRect { h: th.line_h, ..under }, state, tint, HAlign::Left);
+        c.text_in(
+            th.font(Font::Normal),
+            IRect {
+                y: name.bottom() - th.line_h,
+                h: th.line_h,
+                ..name
+            },
+            label(device),
+            th.fg,
+            HAlign::Left,
+        );
+        c.text_in(
+            th.font(Font::Small),
+            IRect {
+                h: th.line_h,
+                ..under
+            },
+            state,
+            tint,
+            HAlign::Left,
+        );
     }
     c.hline(r.x + th.px(16), r.bottom() - 1, r.w - th.px(24), th.border);
 }
@@ -425,9 +603,19 @@ pub(crate) fn message(c: &mut Canvas, th: &Theme, r: IRect, text: &str, hint: &s
     }
     let f = th.font(Font::Normal);
     let inner = r.inset_xy(th.pad * 3, 0);
-    let hint_lines = if hint.is_empty() { 0 } else { f.wrap(hint, inner.w).len() as i32 };
+    let hint_lines = if hint.is_empty() {
+        0
+    } else {
+        f.wrap(hint, inner.w).len() as i32
+    };
     let y = r.y + (r.h - (1 + hint_lines) * th.line_h) / 2;
-    c.text_in(th.font(Font::Bold), IRect::new(inner.x, y, inner.w, th.line_h), text, th.fg, HAlign::Center);
+    c.text_in(
+        th.font(Font::Bold),
+        IRect::new(inner.x, y, inner.w, th.line_h),
+        text,
+        th.fg,
+        HAlign::Center,
+    );
     let hint_r = IRect::new(inner.x, y + th.line_h, inner.w, hint_lines * th.line_h);
     c.text_wrapped(f, hint_r, hint, th.secondary, HAlign::Center, th.line_h);
 }
@@ -435,19 +623,37 @@ pub(crate) fn message(c: &mut Canvas, th: &Theme, r: IRect, text: &str, hint: &s
 /// `text` ("Searching") at the right of `title`, the free part of the
 /// title bar, followed by three dots that light one after the other.
 pub(crate) fn searching(c: &mut Canvas, th: &Theme, title: IRect, now_ms: u64, text: &str) {
-    let (dot, gap) = if th.gray { (3, 2) } else { (th.px(6), th.px(4)) };
+    let (dot, gap) = if th.gray {
+        (3, 2)
+    } else {
+        (th.px(6), th.px(4))
+    };
     let dots_w = PULSE_DOTS as i32 * (dot + gap) - gap;
     let f = th.font(Font::Normal);
     let tw = f.width(text);
     let right = title.right() - th.title_pad;
     let x = right - dots_w - th.pad - tw;
-    c.text_in(f, IRect::new(x, title.y, tw, title.h), text, th.title_fg, HAlign::Left);
+    c.text_in(
+        f,
+        IRect::new(x, title.y, tw, title.h),
+        text,
+        th.title_fg,
+        HAlign::Left,
+    );
     let lit = now_ms / PULSE_MS % PULSE_DOTS;
     // On the text's baseline, as an ellipsis would be.
     let y = title.y + (title.h - f.height()) / 2 + f.ascent as i32 - dot;
     for k in 0..PULSE_DOTS {
         let r = IRect::new(x + tw + th.pad + k as i32 * (dot + gap), y, dot, dot);
-        c.fill_round_aa(r, dot / 2, if k == lit { th.title_fg } else { mix(th.title_bg, th.title_fg, 3) });
+        c.fill_round_aa(
+            r,
+            dot / 2,
+            if k == lit {
+                th.title_fg
+            } else {
+                mix(th.title_bg, th.title_fg, 3)
+            },
+        );
     }
 }
 
@@ -459,7 +665,10 @@ pub(crate) fn pulse_deadline(now_ms: u64) -> u64 {
 /// The text of an error as a sentence: its first letter capitalized.
 pub(crate) fn sentence(s: &str) -> String {
     let mut chars = s.chars();
-    chars.next().map(|first| first.to_uppercase().chain(chars).collect()).unwrap_or_default()
+    chars
+        .next()
+        .map(|first| first.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
 }
 
 impl Screen for BluetoothScreen {
@@ -500,19 +709,41 @@ impl Screen for BluetoothScreen {
         }
         if let Some(q) = &bt.pairing {
             return if q.pin_needed {
-                vec![soft(SK_ACCEPT, tr::OK), blank(), soft(SK_ERASE, tr::DELETE), soft(SK_REFUSE, tr::CANCEL)]
+                vec![
+                    soft(SK_ACCEPT, tr::OK),
+                    blank(),
+                    soft(SK_ERASE, tr::DELETE),
+                    soft(SK_REFUSE, tr::CANCEL),
+                ]
             } else {
-                vec![soft(SK_ACCEPT, tr::BT_PAIR), blank(), blank(), soft(SK_REFUSE, tr::CANCEL)]
+                vec![
+                    soft(SK_ACCEPT, tr::BT_PAIR),
+                    blank(),
+                    blank(),
+                    soft(SK_REFUSE, tr::CANCEL),
+                ]
             };
         }
-        let search = if bt.discovering { blank() } else { soft(SK_SEARCH, tr::BT_SEARCH) };
+        let search = if bt.discovering {
+            blank()
+        } else {
+            soft(SK_SEARCH, tr::BT_SEARCH)
+        };
         let rows = rows(bt);
         match self.current(&rows).map(|i| rows[i]) {
             None => vec![search],
             Some(Row::Paired(d)) if d.addr == bt.connected => {
-                vec![soft(SK_DISCONNECT, tr::BT_DISCONNECT), search, soft(SK_FORGET, tr::BT_FORGET)]
+                vec![
+                    soft(SK_DISCONNECT, tr::BT_DISCONNECT),
+                    search,
+                    soft(SK_FORGET, tr::BT_FORGET),
+                ]
             }
-            Some(Row::Paired(_)) => vec![soft(SK_CONNECT, tr::CONNECT), search, soft(SK_FORGET, tr::BT_FORGET)],
+            Some(Row::Paired(_)) => vec![
+                soft(SK_CONNECT, tr::CONNECT),
+                search,
+                soft(SK_FORGET, tr::BT_FORGET),
+            ],
             // One pairing at a time.
             Some(Row::Available(_)) if !bt.pairing_with.is_empty() => vec![blank(), search],
             Some(Row::Available(_)) => vec![soft(SK_PAIR, tr::BT_PAIR), search],
@@ -526,12 +757,20 @@ impl Screen for BluetoothScreen {
         match (id, row) {
             (SK_PAIR, Some(Row::Available(d))) if bt.pairing_with.is_empty() => {
                 cx.post(Command::BluetoothDiscovery { on: false });
-                cx.post(Command::BluetoothPair { addr: d.addr.clone() });
+                cx.post(Command::BluetoothPair {
+                    addr: d.addr.clone(),
+                });
             }
-            (SK_CONNECT, Some(Row::Paired(d))) => cx.post(Command::BluetoothConnect { addr: d.addr.clone() }),
+            (SK_CONNECT, Some(Row::Paired(d))) => cx.post(Command::BluetoothConnect {
+                addr: d.addr.clone(),
+            }),
             (SK_DISCONNECT, Some(Row::Paired(_))) => cx.post(Command::BluetoothDisconnect),
             (SK_FORGET, Some(Row::Paired(d))) => return Nav::Push(forget(cx, d)),
-            (SK_DEVICE, Some(Row::Paired(d))) => return Nav::Push(Box::new(DeviceScreen { addr: d.addr.clone() })),
+            (SK_DEVICE, Some(Row::Paired(d))) => {
+                return Nav::Push(Box::new(DeviceScreen {
+                    addr: d.addr.clone(),
+                }));
+            }
             (SK_SEARCH, _) if !bt.discovering => cx.post(Command::BluetoothDiscovery { on: true }),
             (SK_ACCEPT, _) => return self.answer(cx, true),
             (SK_REFUSE, _) => return self.answer(cx, false),
@@ -557,7 +796,13 @@ impl Screen for BluetoothScreen {
                 Key::Left if pin => self.softkey(cx, SK_ERASE),
                 Key::Select => self.softkey(cx, SK_ACCEPT),
                 Key::Cancel => self.softkey(cx, SK_REFUSE),
-                Key::Up | Key::Down | Key::Left | Key::Right | Key::Digit(_) | Key::Star | Key::Pound => Nav::Stay,
+                Key::Up
+                | Key::Down
+                | Key::Left
+                | Key::Right
+                | Key::Digit(_)
+                | Key::Star
+                | Key::Pound => Nav::Stay,
                 _ => Nav::Ignored,
             };
         }
@@ -565,7 +810,10 @@ impl Screen for BluetoothScreen {
             Key::Up | Key::Down => {
                 let rows = rows(bt);
                 if let Some(i) = self.current(&rows) {
-                    let mut st = widgets::ListState { selected: i, ..Default::default() };
+                    let mut st = widgets::ListState {
+                        selected: i,
+                        ..Default::default()
+                    };
                     st.step(if key == Key::Up { -1 } else { 1 }, rows.len(), true);
                     self.highlight(&rows, st.selected);
                 }
@@ -601,7 +849,11 @@ impl Screen for BluetoothScreen {
             return Nav::Stay;
         }
         self.highlight(&rows, i);
-        match if action == 0 { primary(bt, rows[i]) } else { action } {
+        match if action == 0 {
+            primary(bt, rows[i])
+        } else {
+            action
+        } {
             0 => Nav::Stay,
             id => self.softkey(cx, id),
         }
@@ -649,9 +901,23 @@ impl Screen for BluetoothScreen {
         if th.touch() {
             let (rest, buttons) = menus::bottom_buttons(th, body, 1);
             if bt.discovering {
-                widgets::button_styled(c, th, buttons[0], tr::BT_SEARCHING_BUTTON, widgets::ButtonStyle::Secondary, Hit::Nothing);
+                widgets::button_styled(
+                    c,
+                    th,
+                    buttons[0],
+                    tr::BT_SEARCHING_BUTTON,
+                    widgets::ButtonStyle::Secondary,
+                    Hit::Nothing,
+                );
             } else {
-                widgets::button_styled(c, th, buttons[0], tr::BT_SEARCH_DEVICES, widgets::ButtonStyle::Secondary, Hit::Soft(SK_SEARCH));
+                widgets::button_styled(
+                    c,
+                    th,
+                    buttons[0],
+                    tr::BT_SEARCH_DEVICES,
+                    widgets::ButtonStyle::Secondary,
+                    Hit::Soft(SK_SEARCH),
+                );
             }
             body = rest;
         }
@@ -665,7 +931,13 @@ impl Screen for BluetoothScreen {
             if let Some(i) = th.icon("warning") {
                 c.icon_in(i, IRect { w: th.icon, ..icon }, th.warn);
             }
-            c.text_in(th.font(Font::Normal), text, &sentence(&bt.error), th.fg, HAlign::Left);
+            c.text_in(
+                th.font(Font::Normal),
+                text,
+                &sentence(&bt.error),
+                th.fg,
+                HAlign::Left,
+            );
         }
         let rows = rows(bt);
         if !rows.is_empty() {
@@ -673,7 +945,17 @@ impl Screen for BluetoothScreen {
         } else if bt.discovering {
             message(c, th, list, tr::BT_LOOKING, tr::BT_PAIRING_MODE);
         } else {
-            message(c, th, list, tr::BT_NONE_FOUND, if th.touch() { tr::BT_PAIRING_MODE_TAP } else { tr::BT_PAIRING_MODE_SEARCH });
+            message(
+                c,
+                th,
+                list,
+                tr::BT_NONE_FOUND,
+                if th.touch() {
+                    tr::BT_PAIRING_MODE_TAP
+                } else {
+                    tr::BT_PAIRING_MODE_SEARCH
+                },
+            );
         }
         if let Some(q) = self.question(bt) {
             // Touch: the question is answered, and nothing else is touched
@@ -687,7 +969,10 @@ impl Screen for BluetoothScreen {
 
     fn deadline(&self, cx: &Cx) -> Option<u64> {
         // The next step of the searching indicator.
-        cx.st.bluetooth.discovering.then(|| pulse_deadline(cx.now_ms))
+        cx.st
+            .bluetooth
+            .discovering
+            .then(|| pulse_deadline(cx.now_ms))
     }
 }
 
@@ -724,16 +1009,24 @@ impl DeviceScreen {
 
 impl Screen for DeviceScreen {
     fn title_bar(&self, cx: &Cx) -> Option<String> {
-        Some(self.device(&cx.st.bluetooth).map_or(tr::BLUETOOTH, label).into())
+        Some(
+            self.device(&cx.st.bluetooth)
+                .map_or(tr::BLUETOOTH, label)
+                .into(),
+        )
     }
     fn name(&self) -> String {
         "bluetooth-device".into()
     }
     fn softkey(&mut self, cx: &Cx, id: u32) -> Nav {
         let bt = &cx.st.bluetooth;
-        let Some(d) = self.device(bt) else { return Nav::Stay };
+        let Some(d) = self.device(bt) else {
+            return Nav::Stay;
+        };
         match id {
-            SK_CONNECT => cx.post(Command::BluetoothConnect { addr: d.addr.clone() }),
+            SK_CONNECT => cx.post(Command::BluetoothConnect {
+                addr: d.addr.clone(),
+            }),
             SK_DISCONNECT if bt.connected == d.addr => cx.post(Command::BluetoothDisconnect),
             SK_FORGET => return Nav::Push(forget(cx, d)),
             _ => {}
@@ -741,7 +1034,11 @@ impl Screen for DeviceScreen {
         Nav::Stay
     }
     fn key(&mut self, _cx: &Cx, key: Key) -> Nav {
-        if key == Key::Cancel { Nav::Pop } else { Nav::Ignored }
+        if key == Key::Cancel {
+            Nav::Pop
+        } else {
+            Nav::Ignored
+        }
     }
     fn draw(&mut self, cx: &Cx, c: &mut Canvas, body: IRect) {
         let th = cx.th;
@@ -751,28 +1048,70 @@ impl Screen for DeviceScreen {
         let connected = bt.connected == d.addr;
         // What it is, as the status pages say it.
         let rows: [(&str, &str, Rgb); 2] = [
-            (tr::STATUS, if connected { tr::BT_CONNECTED } else { tr::BT_NOT_CONNECTED }, if connected { th.good } else { th.secondary }),
+            (
+                tr::STATUS,
+                if connected {
+                    tr::BT_CONNECTED
+                } else {
+                    tr::BT_NOT_CONNECTED
+                },
+                if connected { th.good } else { th.secondary },
+            ),
             (tr::BT_ADDRESS, &d.addr, th.secondary),
         ];
         let row_h = th.row_h * 3 / 4;
         for (i, (k, v, tint)) in rows.iter().enumerate() {
-            let r = IRect::new(body.x + th.title_pad, body.y + i as i32 * row_h, body.w - 2 * th.title_pad, row_h);
+            let r = IRect::new(
+                body.x + th.title_pad,
+                body.y + i as i32 * row_h,
+                body.w - 2 * th.title_pad,
+                row_h,
+            );
             widgets::key_value(c, th, IRect { h: r.h - 1, ..r }, k, v, th.fg, *tint);
             c.hline(r.x, r.bottom() - 1, r.w, th.border);
         }
         // Forget at the very bottom, and the connection above it with
         // room between.
         let (rest, forget) = menus::bottom_buttons(th, body, 1);
-        let (_, connect) = menus::bottom_buttons(th, IRect { h: rest.h - th.row_h / 2, ..rest }, 1);
-        let (id, text) = if connected { (SK_DISCONNECT, tr::BT_DISCONNECT) } else { (SK_CONNECT, tr::CONNECT) };
-        widgets::button_styled(c, th, connect[0], text, widgets::ButtonStyle::Primary, Hit::Soft(id));
-        widgets::button_styled(c, th, forget[0], tr::BT_FORGET_DEVICE, widgets::ButtonStyle::Destructive, Hit::Soft(SK_FORGET));
+        let (_, connect) = menus::bottom_buttons(
+            th,
+            IRect {
+                h: rest.h - th.row_h / 2,
+                ..rest
+            },
+            1,
+        );
+        let (id, text) = if connected {
+            (SK_DISCONNECT, tr::BT_DISCONNECT)
+        } else {
+            (SK_CONNECT, tr::CONNECT)
+        };
+        widgets::button_styled(
+            c,
+            th,
+            connect[0],
+            text,
+            widgets::ButtonStyle::Primary,
+            Hit::Soft(id),
+        );
+        widgets::button_styled(
+            c,
+            th,
+            forget[0],
+            tr::BT_FORGET_DEVICE,
+            widgets::ButtonStyle::Destructive,
+            Hit::Soft(SK_FORGET),
+        );
     }
     fn deadline(&self, cx: &Cx) -> Option<u64> {
         // Forgotten (here or elsewhere): back to the list.
         self.device(&cx.st.bluetooth).is_none().then_some(cx.now_ms)
     }
     fn tick(&mut self, cx: &Cx) -> Nav {
-        if self.device(&cx.st.bluetooth).is_none() { Nav::Pop } else { Nav::Stay }
+        if self.device(&cx.st.bluetooth).is_none() {
+            Nav::Pop
+        } else {
+            Nav::Stay
+        }
     }
 }

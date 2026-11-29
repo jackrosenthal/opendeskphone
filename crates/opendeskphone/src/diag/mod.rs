@@ -77,7 +77,10 @@ pub fn read_frame(r: &mut impl Read) -> io::Result<Option<(u8, Vec<u8>)>> {
     }
     let len = u32::from_be_bytes([head[1], head[2], head[3], head[4]]) as usize;
     if len > MAX_FRAME {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "frame too large"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "frame too large",
+        ));
     }
     let mut payload = vec![0u8; len];
     r.read_exact(&mut payload)?;
@@ -94,8 +97,14 @@ mod tests {
         write_frame(&mut buf, FRAME_STDOUT, b"hello").unwrap();
         write_frame(&mut buf, FRAME_EXIT, &3u32.to_be_bytes()).unwrap();
         let mut r = &buf[..];
-        assert_eq!(read_frame(&mut r).unwrap(), Some((FRAME_STDOUT, b"hello".to_vec())));
-        assert_eq!(read_frame(&mut r).unwrap(), Some((FRAME_EXIT, vec![0, 0, 0, 3])));
+        assert_eq!(
+            read_frame(&mut r).unwrap(),
+            Some((FRAME_STDOUT, b"hello".to_vec()))
+        );
+        assert_eq!(
+            read_frame(&mut r).unwrap(),
+            Some((FRAME_EXIT, vec![0, 0, 0, 3]))
+        );
         assert_eq!(read_frame(&mut r).unwrap(), None);
     }
 

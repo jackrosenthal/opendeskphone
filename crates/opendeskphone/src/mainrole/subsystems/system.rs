@@ -5,11 +5,13 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use log::{error, info, warn};
 use opendeskphone_config::Config;
 use opendeskphone_hal::Mtd;
-use opendeskphone_state::{Command, CommandError, Domain, Event, Reply, Store, Subsystem, UpdatePhase};
+use opendeskphone_state::{
+    Command, CommandError, Domain, Event, Reply, Store, Subsystem, UpdatePhase,
+};
 use opendeskphone_update::{Bank, Updater, trial};
-use log::{error, info, warn};
 
 use super::SharedConfig;
 use super::net::NetHandle;
@@ -84,9 +86,19 @@ pub struct Parts {
 }
 
 pub fn start(ctx: &Context, parts: Parts) {
-    let Parts { config, hub, net, mtd } = parts;
+    let Parts {
+        config,
+        hub,
+        net,
+        mtd,
+    } = parts;
     tokio::spawn(config_domain(ctx.clone(), config.clone(), hub.clone()));
-    tokio::spawn(network_domain(ctx.clone(), config.clone(), hub.clone(), net));
+    tokio::spawn(network_domain(
+        ctx.clone(),
+        config.clone(),
+        hub.clone(),
+        net,
+    ));
     tokio::spawn(system_domain(ctx.clone(), config, mtd.clone()));
     tokio::spawn(update_domain(ctx.clone(), mtd.clone()));
     tokio::spawn(confirm_trial_when_healthy(ctx.clone()));
@@ -101,7 +113,8 @@ pub fn start(ctx: &Context, parts: Parts) {
         // An upload that waited to be installed went with the system that
         // received it (on a D80, it would fill nvdata).
         if let Ok(mut m) = mtd.lock() {
-            Updater::new(m.as_mut(), state_model(ctx.model), "", &ctx.paths.own_dir()).discard_staged();
+            Updater::new(m.as_mut(), state_model(ctx.model), "", &ctx.paths.own_dir())
+                .discard_staged();
         }
     }
     // Seed the update state: running bank and trial status.
@@ -119,7 +132,9 @@ async fn config_domain(ctx: Context, config: Option<SharedConfig>, hub: ConfigHu
     while let Some(envelope) = rx.next().await {
         let (cmd, responder) = envelope.split();
         let Some(config) = &config else {
-            responder.reply(Err(CommandError::Failed("the configuration could not be loaded".into())));
+            responder.reply(Err(CommandError::Failed(
+                "the configuration could not be loaded".into(),
+            )));
             continue;
         };
         // Every one of these writes nvdata (the merged `config.xml` at the
@@ -139,7 +154,10 @@ async fn config_domain(ctx: Context, config: Option<SharedConfig>, hub: ConfigHu
                     ))
                 } else {
                     write_config(config, move |store| {
-                        let pairs: Vec<(&str, &str)> = settings.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+                        let pairs: Vec<(&str, &str)> = settings
+                            .iter()
+                            .map(|(a, b)| (a.as_str(), b.as_str()))
+                            .collect();
                         store.set_many(&pairs)
                     })
                     .await
@@ -150,13 +168,22 @@ async fn config_domain(ctx: Context, config: Option<SharedConfig>, hub: ConfigHu
                 // of stock's, so a read-only image saves it too.
                 let locked = config.lock().unwrap().config().theme().locked;
                 if locked {
-                    Err(CommandError::Denied("the provisioning server fixed the theme".into()))
+                    Err(CommandError::Denied(
+                        "the provisioning server fixed the theme".into(),
+                    ))
                 } else {
                     let name = name.trim().to_ascii_lowercase();
-                    write_config(config, move |store| store.update_opendeskphone_settings(|s| s.theme = (!name.is_empty()).then_some(name))).await
+                    write_config(config, move |store| {
+                        store.update_opendeskphone_settings(|s| {
+                            s.theme = (!name.is_empty()).then_some(name)
+                        })
+                    })
+                    .await
                 }
             }
-            other => Err(CommandError::Invalid(format!("not a configuration command: {other:?}"))),
+            other => Err(CommandError::Invalid(format!(
+                "not a configuration command: {other:?}"
+            ))),
         };
         match result {
             Ok(cfg) => {
@@ -166,7 +193,8 @@ async fn config_domain(ctx: Context, config: Option<SharedConfig>, hub: ConfigHu
             Err(e) => {
                 if let CommandError::Failed(text) = &e {
                     warn!("config: {text}");
-                    ctx.store.update::<opendeskphone_state::ConfigInfo, _>(|c| c.error = text.clone());
+                    ctx.store
+                        .update::<opendeskphone_state::ConfigInfo, _>(|c| c.error = text.clone());
                 }
                 responder.reply(Err(e));
             }
@@ -178,15 +206,25 @@ async fn config_domain(ctx: Context, config: Option<SharedConfig>, hub: ConfigHu
 /// pool and wait for it without holding up the runtime thread.
 pub async fn write_config<T: Send + 'static>(
     config: &SharedConfig,
-    op: impl FnOnce(&mut opendeskphone_config::ConfigStore) -> Result<T, opendeskphone_config::ConfigError> + Send + 'static,
+    op: impl FnOnce(
+        &mut opendeskphone_config::ConfigStore,
+    ) -> Result<T, opendeskphone_config::ConfigError>
+    + Send
+    + 'static,
 ) -> Result<T, CommandError> {
     let config = config.clone();
     tokio::task::spawn_blocking(move || {
-        let mut store = config.lock().map_err(|_| CommandError::Failed("configuration store poisoned".into()))?;
+        let mut store = config
+            .lock()
+            .map_err(|_| CommandError::Failed("configuration store poisoned".into()))?;
         op(&mut store).map_err(command_error)
     })
     .await
-    .unwrap_or_else(|e| Err(CommandError::Failed(format!("configuration write did not finish: {e}"))))
+    .unwrap_or_else(|e| {
+        Err(CommandError::Failed(format!(
+            "configuration write did not finish: {e}"
+        )))
+    })
 }
 
 /// A change the store turns away (a frozen setting, or one that is not
@@ -195,12 +233,19 @@ pub async fn write_config<T: Send + 'static>(
 fn command_error(e: opendeskphone_config::ConfigError) -> CommandError {
     use opendeskphone_config::ConfigError;
     match e {
-        ConfigError::Frozen(_) | ConfigError::NotAStockSetting(_) => CommandError::Denied(e.to_string()),
+        ConfigError::Frozen(_) | ConfigError::NotAStockSetting(_) => {
+            CommandError::Denied(e.to_string())
+        }
         e => CommandError::Failed(e.to_string()),
     }
 }
 
-async fn network_domain(ctx: Context, config: Option<SharedConfig>, hub: ConfigHub, net: NetHandle) {
+async fn network_domain(
+    ctx: Context,
+    config: Option<SharedConfig>,
+    hub: ConfigHub,
+    net: NetHandle,
+) {
     let rx = ctx.store.handle(Domain::Network);
     let has_wifi = state_model(ctx.model).any_wifi();
     while let Some(envelope) = rx.next().await {
@@ -215,7 +260,10 @@ async fn network_domain(ctx: Context, config: Option<SharedConfig>, hub: ConfigH
                 net.sync_time();
                 Ok(Reply::Done)
             }
-            Command::WifiScan | Command::WifiSave { .. } | Command::WifiForget { .. } | Command::WifiConnect { .. }
+            Command::WifiScan
+            | Command::WifiSave { .. }
+            | Command::WifiForget { .. }
+            | Command::WifiConnect { .. }
                 if !has_wifi =>
             {
                 Err(CommandError::Invalid("this model has no Wi-Fi".into()))
@@ -224,10 +272,20 @@ async fn network_domain(ctx: Context, config: Option<SharedConfig>, hub: ConfigH
                 net.wifi_scan();
                 Ok(Reply::Done)
             }
-            Command::WifiSave { .. } | Command::WifiForget { .. } | Command::WifiConnect { .. } if config.is_none() => {
-                Err(CommandError::Failed("the configuration could not be loaded".into()))
+            Command::WifiSave { .. } | Command::WifiForget { .. } | Command::WifiConnect { .. }
+                if config.is_none() =>
+            {
+                Err(CommandError::Failed(
+                    "the configuration could not be loaded".into(),
+                ))
             }
-            Command::WifiSave { ssid, security, passphrase, hidden, ipv4 } => {
+            Command::WifiSave {
+                ssid,
+                security,
+                passphrase,
+                hidden,
+                ipv4,
+            } => {
                 let config = config.as_ref().unwrap();
                 let merged = config.lock().unwrap().config();
                 match super::net::wifi_to_save(&merged, ssid, security, passphrase, hidden, ipv4) {
@@ -237,7 +295,9 @@ async fn network_domain(ctx: Context, config: Option<SharedConfig>, hub: ConfigH
                         // saves them too.
                         let saved = write_config(config, move |store| {
                             let mut added = false;
-                            let cfg = store.update_opendeskphone_settings(|s| added = s.save_wifi_network(&network))?;
+                            let cfg = store.update_opendeskphone_settings(|s| {
+                                added = s.save_wifi_network(&network)
+                            })?;
                             Ok((cfg, added))
                         })
                         .await;
@@ -255,7 +315,12 @@ async fn network_domain(ctx: Context, config: Option<SharedConfig>, hub: ConfigH
             Command::WifiForget { ssid } => {
                 let config = config.as_ref().unwrap();
                 let merged = config.lock().unwrap().config();
-                if merged.opendeskphone_settings().local_wifi_networks().iter().any(|n| n.ssid == ssid) {
+                if merged
+                    .opendeskphone_settings()
+                    .local_wifi_networks()
+                    .iter()
+                    .any(|n| n.ssid == ssid)
+                {
                     write_config(config, move |store| {
                         store.update_opendeskphone_settings(|s| {
                             s.forget_wifi_network(&ssid);
@@ -266,8 +331,14 @@ async fn network_domain(ctx: Context, config: Option<SharedConfig>, hub: ConfigH
                         hub.changed(&ctx.store, &cfg);
                         Reply::Done
                     })
-                } else if merged.provisioned_wifi_networks().iter().any(|n| n.ssid == ssid) {
-                    Err(CommandError::Denied(format!("the provisioning server gave {ssid:?}; it cannot be forgotten here")))
+                } else if merged
+                    .provisioned_wifi_networks()
+                    .iter()
+                    .any(|n| n.ssid == ssid)
+                {
+                    Err(CommandError::Denied(format!(
+                        "the provisioning server gave {ssid:?}; it cannot be forgotten here"
+                    )))
                 } else {
                     Err(CommandError::Invalid(format!("no saved network {ssid:?}")))
                 }
@@ -281,7 +352,9 @@ async fn network_domain(ctx: Context, config: Option<SharedConfig>, hub: ConfigH
                     Err(CommandError::Invalid(format!("no saved network {ssid:?}")))
                 }
             }
-            other => Err(CommandError::Invalid(format!("not a network command: {other:?}"))),
+            other => Err(CommandError::Invalid(format!(
+                "not a network command: {other:?}"
+            ))),
         };
         responder.reply(result);
     }
@@ -292,12 +365,19 @@ async fn network_domain(ctx: Context, config: Option<SharedConfig>, hub: ConfigH
 /// partition as an empty volume at the next boot.
 fn erase_nvdata(ctx: &Context, mtd: Option<&SharedMtd>) -> Result<(), CommandError> {
     if ctx.recovery.is_none() {
-        return Err(CommandError::Denied("nvdata is mounted; use a factory reset instead".into()));
+        return Err(CommandError::Denied(
+            "nvdata is mounted; use a factory reset instead".into(),
+        ));
     }
     let mtd = mtd.ok_or_else(|| CommandError::Failed("flash is not available".into()))?;
-    let mut mtd = mtd.lock().map_err(|_| CommandError::Failed("flash lock poisoned".into()))?;
-    let mut part = mtd.open("nvdata").map_err(|e| CommandError::Failed(e.to_string()))?;
-    let bad = opendeskphone_hal::erase_all(part.as_mut(), |_, _| {}).map_err(|e| CommandError::Failed(e.to_string()))?;
+    let mut mtd = mtd
+        .lock()
+        .map_err(|_| CommandError::Failed("flash lock poisoned".into()))?;
+    let mut part = mtd
+        .open("nvdata")
+        .map_err(|e| CommandError::Failed(e.to_string()))?;
+    let bad = opendeskphone_hal::erase_all(part.as_mut(), |_, _| {})
+        .map_err(|e| CommandError::Failed(e.to_string()))?;
     warn!("recovery: nvdata erased ({bad} bad block(s) skipped)");
     Ok(())
 }
@@ -308,13 +388,19 @@ async fn system_domain(ctx: Context, config: Option<SharedConfig>, mtd: Option<S
         let (cmd, responder) = envelope.split();
         let result = match cmd {
             Command::Reboot { reason } => {
-                let reason = if reason.is_empty() { "requested".to_string() } else { reason };
+                let reason = if reason.is_empty() {
+                    "requested".to_string()
+                } else {
+                    reason
+                };
                 shutdown_soon(&ctx, reason);
                 Ok(Reply::Done)
             }
             Command::FactoryReset => {
                 if !super::stock_writes_allowed(&ctx) {
-                    Err(CommandError::Denied("this image leaves stock-owned nvdata files untouched".into()))
+                    Err(CommandError::Denied(
+                        "this image leaves stock-owned nvdata files untouched".into(),
+                    ))
                 } else {
                     // Stock's marker file: the init role performs the reset
                     // at the next boot, right after mounting nvdata
@@ -351,7 +437,9 @@ async fn system_domain(ctx: Context, config: Option<SharedConfig>, mtd: Option<S
                 }
                 Err(e) => Err(CommandError::Failed(e.to_string())),
             },
-            other => Err(CommandError::Invalid(format!("not a system command: {other:?}"))),
+            other => Err(CommandError::Invalid(format!(
+                "not a system command: {other:?}"
+            ))),
         };
         responder.reply(result);
     }
@@ -360,8 +448,12 @@ async fn system_domain(ctx: Context, config: Option<SharedConfig>, mtd: Option<S
 /// Announce the shutdown, give listeners (UI, SIP unregister) a moment, then
 /// go down through the init role.
 fn shutdown_soon(ctx: &Context, reason: String) {
-    ctx.store.update::<opendeskphone_state::System, _>(|s| s.phase = opendeskphone_state::Phase::ShuttingDown);
-    ctx.store.emit(Event::ShuttingDown { reason: reason.clone() });
+    ctx.store.update::<opendeskphone_state::System, _>(|s| {
+        s.phase = opendeskphone_state::Phase::ShuttingDown
+    });
+    ctx.store.emit(Event::ShuttingDown {
+        reason: reason.clone(),
+    });
     let ctx = ctx.clone();
     tokio::spawn(async move {
         tokio::time::sleep(Duration::from_millis(1500)).await;
@@ -392,19 +484,34 @@ async fn update_domain(ctx: Context, mtd: Option<SharedMtd>) {
                     // answer when it is done.  Progress is in the store.
                     let store = ctx.store.clone();
                     let own_dir = ctx.paths.own_dir();
-                    let spawned = std::thread::Builder::new().name("update".into()).spawn(move || {
-                        responder.reply(install(&store, &mtd, model, &path, allow_stock, &own_dir));
-                    });
+                    let spawned =
+                        std::thread::Builder::new()
+                            .name("update".into())
+                            .spawn(move || {
+                                responder.reply(install(
+                                    &store,
+                                    &mtd,
+                                    model,
+                                    &path,
+                                    allow_stock,
+                                    &own_dir,
+                                ));
+                            });
                     if let Err(e) = spawned {
                         error!("update: cannot start the update thread: {e}");
                     }
                 } else {
-                    responder.reply(Err(CommandError::Invalid("an update is already running".into())));
+                    responder.reply(Err(CommandError::Invalid(
+                        "an update is already running".into(),
+                    )));
                 }
             }
             Command::ConfirmTrial => {
                 let r = trial::mark_healthy(&ctx.paths.own_dir(), Some(&ctx.store));
-                responder.reply(r.map(|()| Reply::Done).map_err(|e| CommandError::Failed(e.to_string())));
+                responder.reply(
+                    r.map(|()| Reply::Done)
+                        .map_err(|e| CommandError::Failed(e.to_string())),
+                );
             }
             Command::Rollback => {
                 let result = (|| {
@@ -416,8 +523,10 @@ async fn update_domain(ctx: Context, mtd: Option<SharedMtd>) {
                         Bank::A => Bank::B,
                         Bank::B => Bank::A,
                     };
-                    let _lock = opendeskphone_update::lock::acquire(&ctx.paths.own_dir()).map_err(|e| e.to_string())?;
-                    opendeskphone_update::select_bank(m.as_mut(), model, other).map_err(|e| e.to_string())?;
+                    let _lock = opendeskphone_update::lock::acquire(&ctx.paths.own_dir())
+                        .map_err(|e| e.to_string())?;
+                    opendeskphone_update::select_bank(m.as_mut(), model, other)
+                        .map_err(|e| e.to_string())?;
                     let _ = trial::clear(&ctx.paths.own_dir());
                     Ok::<(), String>(())
                 })();
@@ -429,7 +538,9 @@ async fn update_domain(ctx: Context, mtd: Option<SharedMtd>) {
                     Err(e) => responder.reply(Err(CommandError::Failed(e))),
                 }
             }
-            other => responder.reply(Err(CommandError::Invalid(format!("not an update command: {other:?}")))),
+            other => responder.reply(Err(CommandError::Invalid(format!(
+                "not an update command: {other:?}"
+            )))),
         }
     }
 }
@@ -451,18 +562,27 @@ pub(super) fn install(
         // A web upload: the image is in the spare bank (or a D80's
         // nvdata) already, verified and not installed.  The commit checks
         // it once more.
-        let mut slot = STAGED.lock().map_err(|_| CommandError::Failed("staged image lock poisoned".into()))?;
-        let staged = slot.as_ref().ok_or_else(|| CommandError::Failed("no uploaded image is waiting; upload it again".into()))?;
+        let mut slot = STAGED
+            .lock()
+            .map_err(|_| CommandError::Failed("staged image lock poisoned".into()))?;
+        let staged = slot.as_ref().ok_or_else(|| {
+            CommandError::Failed("no uploaded image is waiting; upload it again".into())
+        })?;
         if staged.is_stock && !allow_stock {
             return Err(stock_refusal(&staged.version));
         }
-        let mut m = mtd.lock().map_err(|_| CommandError::Failed("flash lock poisoned".into()))?;
+        let mut m = mtd
+            .lock()
+            .map_err(|_| CommandError::Failed("flash lock poisoned".into()))?;
         let installed = Updater::new(m.as_mut(), model, &cmdline(), own_dir)
             .store(store.clone())
             .commit(staged)
             .map_err(|e| CommandError::Failed(e.to_string()))?;
         *slot = None;
-        info!("update: installed {} {}", installed.version, installed.target);
+        info!(
+            "update: installed {} {}",
+            installed.version, installed.target
+        );
         return Ok(Reply::Text(installed.version));
     }
     let mut file = std::fs::File::open(path)
@@ -476,13 +596,18 @@ pub(super) fn install(
     if opendeskphone_update::is_stock_version(&header.version) && !allow_stock {
         return Err(stock_refusal(&header.version));
     }
-    let mut m = mtd.lock().map_err(|_| CommandError::Failed("flash lock poisoned".into()))?;
+    let mut m = mtd
+        .lock()
+        .map_err(|_| CommandError::Failed("flash lock poisoned".into()))?;
     // A file: read and checked in full before anything is written.
     let installed = Updater::new(m.as_mut(), model, &cmdline(), own_dir)
         .store(store.clone())
         .install_eff_file(file)
         .map_err(|e| CommandError::Failed(e.to_string()))?;
-    info!("update: installed {} {}", installed.version, installed.target);
+    info!(
+        "update: installed {} {}",
+        installed.version, installed.target
+    );
     Ok(Reply::Text(installed.version))
 }
 
@@ -495,7 +620,11 @@ async fn confirm_trial_when_healthy(ctx: Context) {
         if ctx.health.is_healthy() {
             // Not from a system started from RAM (`dphone ramboot`): the
             // image on trial is the one in flash, not the one running.
-            if !ctx.sim && !ctx.safe && ctx.recovery.is_none() && !crate::init::trial::started_from_ram() {
+            if !ctx.sim
+                && !ctx.safe
+                && ctx.recovery.is_none()
+                && !crate::init::trial::started_from_ram()
+            {
                 let _ = trial::mark_healthy(&ctx.paths.own_dir(), Some(&ctx.store));
             }
             ctx.store.heartbeat(Subsystem::Core);
@@ -520,12 +649,19 @@ mod tests {
         ctx.sim = true;
         let nv = Nvdata::new(dir.path().join("nvdata"));
         nv.ensure_layout().unwrap();
-        let store = ConfigStore::open(nv, opendeskphone_config::Model::D60, dir.path().join("tmp")).unwrap();
+        let store = ConfigStore::open(nv, opendeskphone_config::Model::D60, dir.path().join("tmp"))
+            .unwrap();
         let config: SharedConfig = Arc::new(Mutex::new(store));
-        tokio::spawn(config_domain(ctx.clone(), Some(config.clone()), ConfigHub::default()));
+        tokio::spawn(config_domain(
+            ctx.clone(),
+            Some(config.clone()),
+            ConfigHub::default(),
+        ));
         // The domain takes commands once its task has run.
         tokio::task::yield_now().await;
-        let set = |id: &str, value: &str| Command::SetSettings { settings: vec![(id.into(), value.into())] };
+        let set = |id: &str, value: &str| Command::SetSettings {
+            settings: vec![(id.into(), value.into())],
+        };
 
         // The image's default ringtone is frozen in the base layer.
         let r = ctx.store.send(set("default_ringtone", "Acheron")).await;
@@ -533,7 +669,13 @@ mod tests {
         let r = ctx.store.send(set("opendeskphone_theme", "dusk")).await;
         assert!(matches!(r, Err(CommandError::Denied(_))), "{r:?}");
         assert_eq!(ctx.store.get::<ConfigInfo>().error, "");
-        assert_eq!(ctx.store.send(set("active_ringtone", "Acheron")).await, Ok(Reply::Done));
-        assert_eq!(config.lock().unwrap().get("active_ringtone").as_deref(), Some("Acheron"));
+        assert_eq!(
+            ctx.store.send(set("active_ringtone", "Acheron")).await,
+            Ok(Reply::Done)
+        );
+        assert_eq!(
+            config.lock().unwrap().get("active_ringtone").as_deref(),
+            Some("Acheron")
+        );
     }
 }

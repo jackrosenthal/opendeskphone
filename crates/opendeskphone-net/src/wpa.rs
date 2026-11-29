@@ -90,8 +90,17 @@ pub fn parse_rsn(b: &[u8]) -> Option<Rsn> {
     };
     let pairwise = list(&mut p, CIPHER_CCMP)?;
     let akm = list(&mut p, 0x000f_ac01)?;
-    let caps = if p.len() >= 2 { u16::from_le_bytes([p[0], p[1]]) } else { 0 };
-    Some(Rsn { group, pairwise, akm, caps })
+    let caps = if p.len() >= 2 {
+        u16::from_le_bytes([p[0], p[1]])
+    } else {
+        0
+    };
+    Some(Rsn {
+        group,
+        pairwise,
+        akm,
+        caps,
+    })
 }
 
 impl Rsn {
@@ -146,7 +155,8 @@ pub fn pmk(passphrase: &str, ssid: &[u8]) -> Option<[u8; 32]> {
         }
         return Some(out);
     }
-    if !(8..=63).contains(&passphrase.len()) || !passphrase.bytes().all(|b| (32..=126).contains(&b)) {
+    if !(8..=63).contains(&passphrase.len()) || !passphrase.bytes().all(|b| (32..=126).contains(&b))
+    {
         return None;
     }
     pbkdf2::pbkdf2_hmac::<Sha1>(passphrase.as_bytes(), ssid, 4096, &mut out);
@@ -183,7 +193,13 @@ impl std::fmt::Debug for Ptk {
     }
 }
 
-pub fn derive_ptk(pmk: &[u8; 32], aa: MacAddr, spa: MacAddr, anonce: &[u8; 32], snonce: &[u8; 32]) -> Ptk {
+pub fn derive_ptk(
+    pmk: &[u8; 32],
+    aa: MacAddr,
+    spa: MacAddr,
+    anonce: &[u8; 32],
+    snonce: &[u8; 32],
+) -> Ptk {
     let mut data = Vec::with_capacity(76);
     let (a, s) = (aa.0, spa.0);
     data.extend_from_slice(a.min(s).as_slice());
@@ -192,7 +208,11 @@ pub fn derive_ptk(pmk: &[u8; 32], aa: MacAddr, spa: MacAddr, anonce: &[u8; 32], 
     data.extend_from_slice(anonce.max(snonce));
     let mut out = [0u8; 48];
     prf(pmk, b"Pairwise key expansion", &data, &mut out);
-    let mut p = Ptk { kck: [0; 16], kek: [0; 16], tk: [0; 16] };
+    let mut p = Ptk {
+        kck: [0; 16],
+        kek: [0; 16],
+        tk: [0; 16],
+    };
     p.kck.copy_from_slice(&out[..16]);
     p.kek.copy_from_slice(&out[16..32]);
     p.tk.copy_from_slice(&out[32..]);
@@ -320,7 +340,11 @@ fn build_key(info: u16, replay: u64, nonce: &[u8; 32], data: &[u8], kck: &[u8; 1
 }
 
 /// The GTK KDE (12.7.2) and the AP's RSN element in decrypted key data.
-fn parse_key_data(d: &[u8], group_cipher: u32, rsc: [u8; 6]) -> Result<(Option<Gtk>, Option<&[u8]>), Reject> {
+fn parse_key_data(
+    d: &[u8],
+    group_cipher: u32,
+    rsc: [u8; 6],
+) -> Result<(Option<Gtk>, Option<&[u8]>), Reject> {
     let mut gtk = None;
     let mut rsn = None;
     let mut p = d;
@@ -342,7 +366,12 @@ fn parse_key_data(d: &[u8], group_cipher: u32, rsc: [u8; 6]) -> Result<(Option<G
             if key.len() != want {
                 return Err(Reject::Malformed);
             }
-            gtk = Some(Gtk { index: body[4] & 3, cipher: group_cipher, key, rsc });
+            gtk = Some(Gtk {
+                index: body[4] & 3,
+                cipher: group_cipher,
+                key,
+                rsc,
+            });
         }
         p = &p[2 + len..];
     }
@@ -370,7 +399,13 @@ pub struct Supplicant {
 }
 
 impl Supplicant {
-    pub fn new(pmk: [u8; 32], aa: MacAddr, spa: MacAddr, ap_rsn: Vec<u8>, random: fn() -> [u8; 32]) -> Option<Self> {
+    pub fn new(
+        pmk: [u8; 32],
+        aa: MacAddr,
+        spa: MacAddr,
+        ap_rsn: Vec<u8>,
+        random: fn() -> [u8; 32],
+    ) -> Option<Self> {
         let rsn = parse_rsn(ap_rsn.get(2..)?)?;
         if !rsn.supported() {
             return None;
@@ -408,7 +443,8 @@ impl Supplicant {
         if self.replay.is_some_and(|r| k.replay <= r) {
             return Err(Reject::Replay);
         }
-        let flags = k.info & (KI_PAIRWISE | KI_INSTALL | KI_ACK | KI_MIC | KI_SECURE | KI_ENCRYPTED);
+        let flags =
+            k.info & (KI_PAIRWISE | KI_INSTALL | KI_ACK | KI_MIC | KI_SECURE | KI_ENCRYPTED);
         if flags == KI_PAIRWISE | KI_ACK {
             Ok(self.message1(&k))
         } else if flags == KI_PAIRWISE | KI_INSTALL | KI_ACK | KI_MIC | KI_SECURE | KI_ENCRYPTED {
@@ -422,9 +458,18 @@ impl Supplicant {
 
     fn message1(&mut self, k: &Key) -> Step {
         let ptk = derive_ptk(&self.pmk, self.aa, self.spa, &k.nonce, &self.snonce);
-        let reply = build_key(KI_VERSION_AES | KI_PAIRWISE | KI_MIC, k.replay, &self.snonce, &self.own_rsn, &ptk.kck);
+        let reply = build_key(
+            KI_VERSION_AES | KI_PAIRWISE | KI_MIC,
+            k.replay,
+            &self.snonce,
+            &self.own_rsn,
+            &ptk.kck,
+        );
         self.tptk = Some((k.nonce, ptk));
-        Step { reply: Some(reply), ..Default::default() }
+        Step {
+            reply: Some(reply),
+            ..Default::default()
+        }
     }
 
     fn message3(&mut self, frame: &[u8], k: &Key) -> Result<Step, Reject> {
@@ -443,12 +488,23 @@ impl Supplicant {
             return Err(Reject::RsnMismatch);
         }
         self.replay = Some(k.replay);
-        let reply = build_key(KI_VERSION_AES | KI_PAIRWISE | KI_MIC | KI_SECURE, k.replay, &[0; 32], &[], &ptk.kck);
+        let reply = build_key(
+            KI_VERSION_AES | KI_PAIRWISE | KI_MIC | KI_SECURE,
+            k.replay,
+            &[0; 32],
+            &[],
+            &ptk.kck,
+        );
         let pairwise = (self.installed_tk != Some(ptk.tk)).then_some(ptk.tk);
         self.installed_tk = Some(ptk.tk);
         self.ptk = Some(ptk);
         self.snonce = (self.random)();
-        Ok(Step { reply: Some(reply), pairwise, group: self.new_gtk(gtk), complete: true })
+        Ok(Step {
+            reply: Some(reply),
+            pairwise,
+            group: self.new_gtk(gtk),
+            complete: true,
+        })
     }
 
     fn group1(&mut self, frame: &[u8], k: &Key) -> Result<Step, Reject> {
@@ -462,13 +518,26 @@ impl Supplicant {
         let (gtk, _) = parse_key_data(&data, self.group_cipher, k.rsc)?;
         let gtk = gtk.ok_or(Reject::Malformed)?;
         self.replay = Some(k.replay);
-        let reply = build_key(KI_VERSION_AES | KI_MIC | KI_SECURE, k.replay, &[0; 32], &[], &ptk.kck);
-        Ok(Step { reply: Some(reply), group: self.new_gtk(Some(gtk)), ..Default::default() })
+        let reply = build_key(
+            KI_VERSION_AES | KI_MIC | KI_SECURE,
+            k.replay,
+            &[0; 32],
+            &[],
+            &ptk.kck,
+        );
+        Ok(Step {
+            reply: Some(reply),
+            group: self.new_gtk(Some(gtk)),
+            ..Default::default()
+        })
     }
 
     fn new_gtk(&mut self, gtk: Option<Gtk>) -> Option<Gtk> {
         let gtk = gtk?;
-        let same = self.installed_gtk.as_ref().is_some_and(|g| g.index == gtk.index && g.key == gtk.key);
+        let same = self
+            .installed_gtk
+            .as_ref()
+            .is_some_and(|g| g.index == gtk.index && g.key == gtk.key);
         if same {
             return None;
         }
@@ -491,7 +560,10 @@ mod tests {
     use super::*;
 
     fn hex(s: &str) -> Vec<u8> {
-        (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
+        (0..s.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+            .collect()
     }
 
     fn arr<const N: usize>(s: &str) -> [u8; N] {
@@ -502,8 +574,16 @@ mod tests {
     fn passphrase_vectors() {
         // IEEE 802.11-2020 J.4.2.
         let cases = [
-            ("password", "IEEE", "f42c6fc52df0ebef9ebb4b90b38a5f902e83fe1b135a70e23aed762e9710a12e"),
-            ("ThisIsAPassword", "ThisIsASSID", "0dc0d6eb90555ed6419756b9a15ec3e3209b63df707dd508d14581f8982721af"),
+            (
+                "password",
+                "IEEE",
+                "f42c6fc52df0ebef9ebb4b90b38a5f902e83fe1b135a70e23aed762e9710a12e",
+            ),
+            (
+                "ThisIsAPassword",
+                "ThisIsASSID",
+                "0dc0d6eb90555ed6419756b9a15ec3e3209b63df707dd508d14581f8982721af",
+            ),
             (
                 "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                 "ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ",
@@ -511,7 +591,11 @@ mod tests {
             ),
         ];
         for (pass, ssid, psk) in cases {
-            assert_eq!(pmk(pass, ssid.as_bytes()).unwrap().to_vec(), hex(psk), "{pass}");
+            assert_eq!(
+                pmk(pass, ssid.as_bytes()).unwrap().to_vec(),
+                hex(psk),
+                "{pass}"
+            );
         }
         let raw = "f42c6fc52df0ebef9ebb4b90b38a5f902e83fe1b135a70e23aed762e9710a12e";
         assert_eq!(pmk(raw, b"anything").unwrap().to_vec(), hex(raw));
@@ -551,7 +635,10 @@ mod tests {
         // RFC 3394 4.1.
         let kek = arr("000102030405060708090a0b0c0d0e0f");
         let wrapped = hex("1fa68b0a8112b447aef34bd8fb5a7b829d3e862371d2cfe5");
-        assert_eq!(unwrap_key_data(&kek, &wrapped).unwrap(), hex("00112233445566778899aabbccddeeff"));
+        assert_eq!(
+            unwrap_key_data(&kek, &wrapped).unwrap(),
+            hex("00112233445566778899aabbccddeeff")
+        );
         let mut bad = wrapped.clone();
         bad[0] ^= 1;
         assert_eq!(unwrap_key_data(&kek, &bad), None);
@@ -601,7 +688,10 @@ mod tests {
         assert!(step.complete);
         assert_eq!(step.pairwise, Some(ptk.tk));
         let gtk = step.group.unwrap();
-        assert_eq!((gtk.index, gtk.key), (1, hex("d91cf489de428889c33d732d2e1065f7")));
+        assert_eq!(
+            (gtk.index, gtk.key),
+            (1, hex("d91cf489de428889c33d732d2e1065f7"))
+        );
         let m4 = step.reply.unwrap();
         let want = hex(M4);
         // The recorded message 4 but for its key length field, which RSN
@@ -660,7 +750,10 @@ mod tests {
         let wpa1 = hex("dd160050f20101000050f20201000050f20201000050f202");
         assert_eq!(classify(&wpa1, true), ScanSecurity::Unsupported);
         // TKIP pairwise only.
-        assert_eq!(classify(&rsn("000fac02", "0100000fac02", psk, "0000"), true), ScanSecurity::Unsupported);
+        assert_eq!(
+            classify(&rsn("000fac02", "0100000fac02", psk, "0000"), true),
+            ScanSecurity::Unsupported
+        );
         // A TKIP group with CCMP pairwise.
         assert_eq!(
             classify(&rsn("000fac02", "0200000fac02000fac04", psk, "0000"), true),
@@ -668,11 +761,23 @@ mod tests {
         );
         // WPA3-only (SAE), transition (PSK and SAE), and Enterprise.
         let ccmp_list = format!("0100{ccmp}");
-        assert_eq!(classify(&rsn(ccmp, &ccmp_list, "0100000fac08", "c000"), true), ScanSecurity::Unsupported);
-        assert_eq!(classify(&rsn(ccmp, &ccmp_list, "0200000fac02000fac08", "8000"), true), ScanSecurity::Wpa2Psk);
-        assert_eq!(classify(&rsn(ccmp, &ccmp_list, "0100000fac01", "0000"), true), ScanSecurity::Unsupported);
+        assert_eq!(
+            classify(&rsn(ccmp, &ccmp_list, "0100000fac08", "c000"), true),
+            ScanSecurity::Unsupported
+        );
+        assert_eq!(
+            classify(&rsn(ccmp, &ccmp_list, "0200000fac02000fac08", "8000"), true),
+            ScanSecurity::Wpa2Psk
+        );
+        assert_eq!(
+            classify(&rsn(ccmp, &ccmp_list, "0100000fac01", "0000"), true),
+            ScanSecurity::Unsupported
+        );
         // Management frame protection required.
-        assert_eq!(classify(&rsn(ccmp, &ccmp_list, psk, "c000"), true), ScanSecurity::Unsupported);
+        assert_eq!(
+            classify(&rsn(ccmp, &ccmp_list, psk, "c000"), true),
+            ScanSecurity::Unsupported
+        );
     }
 
     #[test]
@@ -688,7 +793,13 @@ mod tests {
         let kw = aes_kw::KekAes128::from(ptk.kek);
         let mut wrapped = vec![0u8; kd.len() + 8];
         kw.wrap(&kd, &mut wrapped).unwrap();
-        let mut f = build_key(KI_VERSION_AES | KI_ACK | KI_MIC | KI_SECURE | KI_ENCRYPTED, 3, &[0; 32], &wrapped, &ptk.kck);
+        let mut f = build_key(
+            KI_VERSION_AES | KI_ACK | KI_MIC | KI_SECURE | KI_ENCRYPTED,
+            3,
+            &[0; 32],
+            &wrapped,
+            &ptk.kck,
+        );
         f[65] = 7;
         let m = mic(&ptk.kck, &f);
         f[MIC_AT..MIC_AT + 16].copy_from_slice(&m);
@@ -696,7 +807,10 @@ mod tests {
         let gtk = step.group.unwrap();
         assert_eq!((gtk.index, gtk.key, gtk.rsc[0]), (2, vec![0x42; 16], 7));
         let reply = step.reply.unwrap();
-        assert_eq!(u16::from_be_bytes([reply[5], reply[6]]), KI_VERSION_AES | KI_MIC | KI_SECURE);
+        assert_eq!(
+            u16::from_be_bytes([reply[5], reply[6]]),
+            KI_VERSION_AES | KI_MIC | KI_SECURE
+        );
         assert_eq!(&reply[9..17], &3u64.to_be_bytes());
         assert_eq!(s.on_frame(&f), Err(Reject::Replay));
     }

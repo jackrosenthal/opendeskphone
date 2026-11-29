@@ -63,12 +63,12 @@
 mod assets;
 mod auth;
 mod backup;
-pub mod rpc;
 mod convert;
 mod http;
 mod mcp;
 mod metrics;
 mod png;
+pub mod rpc;
 mod services;
 mod shell;
 mod sshkeys;
@@ -178,12 +178,18 @@ pub struct FileFirmwareSink {
 
 impl FileFirmwareSink {
     pub fn new(dir: impl Into<PathBuf>) -> Self {
-        FileFirmwareSink { dir: dir.into(), inspect: None }
+        FileFirmwareSink {
+            dir: dir.into(),
+            inspect: None,
+        }
     }
     /// Sets the function that reads the image label (the updater's EFF
     /// parser).  Without one, images are reported with empty fields and
     /// treated as not stock; the updater still enforces `allow_stock`.
-    pub fn with_inspector(mut self, f: impl Fn(&Path) -> io::Result<FirmwareInfo> + Send + Sync + 'static) -> Self {
+    pub fn with_inspector(
+        mut self,
+        f: impl Fn(&Path) -> io::Result<FirmwareInfo> + Send + Sync + 'static,
+    ) -> Self {
         self.inspect = Some(Arc::new(f));
         self
     }
@@ -198,9 +204,15 @@ struct FileUpload {
 impl FirmwareSink for FileFirmwareSink {
     fn begin(&self, _size: Option<u64>) -> io::Result<Box<dyn FirmwareUpload>> {
         std::fs::create_dir_all(&self.dir)?;
-        let path = self.dir.join(format!("firmware-{}.eff", auth::random_token()));
+        let path = self
+            .dir
+            .join(format!("firmware-{}.eff", auth::random_token()));
         let file = std::fs::File::create(&path)?;
-        Ok(Box::new(FileUpload { path, file: Some(file), inspect: self.inspect.clone() }))
+        Ok(Box::new(FileUpload {
+            path,
+            file: Some(file),
+            inspect: self.inspect.clone(),
+        }))
     }
     fn discard(&self, path: &Path) {
         if path.starts_with(&self.dir) {
@@ -212,7 +224,10 @@ impl FirmwareSink for FileFirmwareSink {
 impl FirmwareUpload for FileUpload {
     fn write(&mut self, chunk: &[u8]) -> io::Result<()> {
         use std::io::Write;
-        self.file.as_mut().expect("open until finish").write_all(chunk)
+        self.file
+            .as_mut()
+            .expect("open until finish")
+            .write_all(chunk)
     }
     fn finish(mut self: Box<Self>) -> io::Result<(PathBuf, FirmwareInfo)> {
         drop(self.file.take());
@@ -295,7 +310,8 @@ impl WebSwitch {
     }
 
     pub fn set(&self, enabled: bool) {
-        self.web.send_if_modified(|v| std::mem::replace(v, enabled) != enabled);
+        self.web
+            .send_if_modified(|v| std::mem::replace(v, enabled) != enabled);
     }
 
     pub fn enabled(&self) -> bool {
@@ -303,7 +319,8 @@ impl WebSwitch {
     }
 
     pub fn set_metrics(&self, enabled: bool) {
-        self.metrics.store(enabled, std::sync::atomic::Ordering::Relaxed);
+        self.metrics
+            .store(enabled, std::sync::atomic::Ordering::Relaxed);
     }
 
     pub fn metrics_enabled(&self) -> bool {
@@ -311,7 +328,8 @@ impl WebSwitch {
     }
 
     pub fn set_mcp(&self, enabled: bool) {
-        self.mcp.store(enabled, std::sync::atomic::Ordering::Relaxed);
+        self.mcp
+            .store(enabled, std::sync::atomic::Ordering::Relaxed);
     }
 
     pub fn mcp_enabled(&self) -> bool {
@@ -416,7 +434,17 @@ pub struct WebServer {
 
 impl WebServer {
     pub fn new(store: Store, config: Arc<Mutex<ConfigStore>>, options: WebOptions) -> Self {
-        WebServer { store, config, options, screen: None, firmware: None, backup: None, shell: None, ssh: None, switch: WebSwitch::default() }
+        WebServer {
+            store,
+            config,
+            options,
+            screen: None,
+            firmware: None,
+            backup: None,
+            shell: None,
+            ssh: None,
+            switch: WebSwitch::default(),
+        }
     }
 
     /// The switches for web configuration, the metrics endpoint, and the MCP
@@ -460,10 +488,12 @@ impl WebServer {
     /// Binds the listeners.  Fails if a configured port cannot be bound.
     pub async fn bind(self) -> io::Result<BoundServer> {
         let nv = self.config.lock().unwrap().nvdata().clone();
-        let firmware = self.firmware.unwrap_or_else(|| {
-            Box::new(FileFirmwareSink::new(self.options.upload_dir.clone()))
-        });
-        let backup = self.backup.unwrap_or_else(|| Box::new(NvdataBackup::new(nv.clone())));
+        let firmware = self
+            .firmware
+            .unwrap_or_else(|| Box::new(FileFirmwareSink::new(self.options.upload_dir.clone())));
+        let backup = self
+            .backup
+            .unwrap_or_else(|| Box::new(NvdataBackup::new(nv.clone())));
         let metrics = metrics::Metrics::new(&self.store, nv.root().to_path_buf());
         let http = match self.options.http {
             Some(addr) => Some(http::listen(addr)?),
@@ -482,7 +512,10 @@ impl WebServer {
             screen: self.screen,
             firmware,
             backup,
-            shells: shell::Shells::new(self.shell.unwrap_or_else(|| Arc::new(PtyShellHost::default()))),
+            shells: shell::Shells::new(
+                self.shell
+                    .unwrap_or_else(|| Arc::new(PtyShellHost::default())),
+            ),
             ssh: self.ssh,
             uploads: Mutex::new(HashMap::new()),
             started: std::time::Instant::now(),
@@ -494,7 +527,12 @@ impl WebServer {
             ),
             mcp: mcp::service(),
         });
-        Ok(BoundServer { app, http, https, nv })
+        Ok(BoundServer {
+            app,
+            http,
+            https,
+            nv,
+        })
     }
 
     /// Binds and serves until the task is dropped.
@@ -525,7 +563,12 @@ impl BoundServer {
     /// Serves until the task is dropped.  A failure to set up HTTPS (key
     /// generation, storage) is logged and leaves plain HTTP running.
     pub async fn serve(self) -> io::Result<()> {
-        let BoundServer { app, http, https, nv } = self;
+        let BoundServer {
+            app,
+            http,
+            https,
+            nv,
+        } = self;
         let store = app.store.clone();
         store.set_health(Subsystem::Web, HealthStatus::Starting);
 
@@ -533,7 +576,8 @@ impl BoundServer {
             Some(listener) => {
                 let hostname = store.get::<opendeskphone_state::System>().hostname.clone();
                 // Key generation and signing take a moment on the phone.
-                let made = tokio::task::spawn_blocking(move || tls::server_config(&nv, &hostname)).await;
+                let made =
+                    tokio::task::spawn_blocking(move || tls::server_config(&nv, &hostname)).await;
                 match made {
                     Ok(Ok(cfg)) => Some((listener, cfg)),
                     Ok(Err(e)) => {
@@ -555,7 +599,11 @@ impl BoundServer {
         }
         store.set_health(
             Subsystem::Web,
-            if degraded { HealthStatus::Degraded("HTTPS unavailable".into()) } else { HealthStatus::Ok },
+            if degraded {
+                HealthStatus::Degraded("HTTPS unavailable".into())
+            } else {
+                HealthStatus::Ok
+            },
         );
 
         let limit = Arc::new(tokio::sync::Semaphore::new(app.options.max_connections));

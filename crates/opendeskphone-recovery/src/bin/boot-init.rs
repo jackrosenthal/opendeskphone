@@ -59,13 +59,32 @@ fn cstring(s: &str) -> CString {
 }
 
 fn os(result: libc::c_int) -> std::io::Result<()> {
-    if result == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
 }
 
-fn mount(source: &str, target: &str, kind: &str, flags: libc::c_ulong, data: &str) -> std::io::Result<()> {
+fn mount(
+    source: &str,
+    target: &str,
+    kind: &str,
+    flags: libc::c_ulong,
+    data: &str,
+) -> std::io::Result<()> {
     let _ = std::fs::create_dir_all(target);
-    let (source, target, kind, data) = (cstring(source), cstring(target), cstring(kind), cstring(data));
-    let data = if data.is_empty() { std::ptr::null() } else { data.as_ptr().cast() };
+    let (source, target, kind, data) = (
+        cstring(source),
+        cstring(target),
+        cstring(kind),
+        cstring(data),
+    );
+    let data = if data.is_empty() {
+        std::ptr::null()
+    } else {
+        data.as_ptr().cast()
+    };
     // SAFETY: NUL-terminated strings, and data that is text or nothing.
     os(unsafe { libc::mount(source.as_ptr(), target.as_ptr(), kind.as_ptr(), flags, data) })
 }
@@ -129,7 +148,12 @@ impl Port {
     fn open(path: &'static str) -> Option<Port> {
         let name = cstring(path);
         // SAFETY: a NUL-terminated path; the descriptor is owned below.
-        let fd = unsafe { libc::open(name.as_ptr(), libc::O_RDWR | libc::O_NOCTTY | libc::O_NONBLOCK | libc::O_CLOEXEC) };
+        let fd = unsafe {
+            libc::open(
+                name.as_ptr(),
+                libc::O_RDWR | libc::O_NOCTTY | libc::O_NONBLOCK | libc::O_CLOEXEC,
+            )
+        };
         if fd < 0 {
             say(&format!("{path}: {}", std::io::Error::last_os_error()));
             return None;
@@ -152,7 +176,12 @@ impl Port {
             libc::cfsetospeed(&mut raw, libc::B115200);
             libc::tcsetattr(fd.as_raw_fd(), libc::TCSANOW, &raw);
         }
-        Some(Port { path, fd, saved, run: 0 })
+        Some(Port {
+            path,
+            fd,
+            saved,
+            run: 0,
+        })
     }
 
     /// What has arrived; `true` when it ends the trigger's run.
@@ -181,7 +210,11 @@ impl Port {
         let start = Instant::now();
         let mut buf = [0u8; 64];
         while start.elapsed() < DRAIN_MAX {
-            let mut poll = libc::pollfd { fd: self.fd.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+            let mut poll = libc::pollfd {
+                fd: self.fd.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            };
             // SAFETY: one pollfd.
             if unsafe { libc::poll(&mut poll, 1, QUIET.as_millis() as libc::c_int) } <= 0 {
                 break;
@@ -202,8 +235,14 @@ impl Port {
         t.c_iflag = libc::ICRNL | libc::IXON | libc::BRKINT | libc::IMAXBEL;
         t.c_oflag = libc::OPOST | libc::ONLCR;
         t.c_cflag = libc::CS8 | libc::CREAD | libc::CLOCAL;
-        t.c_lflag =
-            libc::ISIG | libc::ICANON | libc::ECHO | libc::ECHOE | libc::ECHOK | libc::IEXTEN | libc::ECHOCTL | libc::ECHOKE;
+        t.c_lflag = libc::ISIG
+            | libc::ICANON
+            | libc::ECHO
+            | libc::ECHOE
+            | libc::ECHOK
+            | libc::IEXTEN
+            | libc::ECHOCTL
+            | libc::ECHOKE;
         // SAFETY: setting a termios on the open descriptor.
         unsafe {
             libc::cfsetispeed(&mut t, libc::B115200);
@@ -225,7 +264,9 @@ impl Drop for Port {
 fn window() -> Option<&'static str> {
     let mut ports: Vec<Port> = PORTS.iter().filter_map(|path| Port::open(path)).collect();
     if let Some(console) = ports.iter().find(|p| p.path == CONSOLE) {
-        console.write(&format!("\r\nboot: Ctrl-R ({TRIGGER:#04x}) {RUN} times on this port or J508 for a shell\r\n"));
+        console.write(&format!(
+            "\r\nboot: Ctrl-R ({TRIGGER:#04x}) {RUN} times on this port or J508 for a shell\r\n"
+        ));
     }
     let end = Instant::now() + WINDOW;
     loop {
@@ -233,10 +274,22 @@ fn window() -> Option<&'static str> {
         if left.is_zero() || ports.is_empty() {
             return None;
         }
-        let mut polls: Vec<libc::pollfd> =
-            ports.iter().map(|p| libc::pollfd { fd: p.fd.as_raw_fd(), events: libc::POLLIN, revents: 0 }).collect();
+        let mut polls: Vec<libc::pollfd> = ports
+            .iter()
+            .map(|p| libc::pollfd {
+                fd: p.fd.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            })
+            .collect();
         // SAFETY: that many pollfds.
-        let n = unsafe { libc::poll(polls.as_mut_ptr(), polls.len() as libc::nfds_t, left.as_millis().max(1) as libc::c_int) };
+        let n = unsafe {
+            libc::poll(
+                polls.as_mut_ptr(),
+                polls.len() as libc::nfds_t,
+                left.as_millis().max(1) as libc::c_int,
+            )
+        };
         if n < 0 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
             return None;
         }
@@ -271,10 +324,20 @@ fn shell_system_away() {
 /// meanwhile.
 fn shell(tty: &str) {
     shell_system();
-    say(&format!("a shell on {tty}; the system starts when it ends ('reboot' restarts)"));
+    say(&format!(
+        "a shell on {tty}; the system starts when it ends ('reboot' restarts)"
+    ));
     let name = cstring(tty);
     let mut command = std::process::Command::new(SHELL);
-    command.env_clear().envs([("PATH", "/bin"), ("HOME", "/tmp"), ("TERM", "vt100"), ("SHELL", SHELL)]).current_dir("/");
+    command
+        .env_clear()
+        .envs([
+            ("PATH", "/bin"),
+            ("HOME", "/tmp"),
+            ("TERM", "vt100"),
+            ("SHELL", SHELL),
+        ])
+        .current_dir("/");
     // SAFETY: only async-signal-safe calls between fork and exec: a session
     // of its own, with the port as its terminal.
     unsafe {
@@ -299,7 +362,9 @@ fn shell(tty: &str) {
             let mut status = 0;
             // SAFETY: a status to fill.
             let pid = unsafe { libc::waitpid(-1, &mut status, 0) };
-            if pid == child.id() as libc::pid_t || pid < 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ECHILD) {
+            if pid == child.id() as libc::pid_t
+                || pid < 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ECHILD)
+            {
                 break;
             }
         },
@@ -322,7 +387,12 @@ struct Root {
 }
 
 fn root(cmdline: &str) -> Option<Root> {
-    let mut root = Root { device: String::new(), kind: None, read_only: false, init: None };
+    let mut root = Root {
+        device: String::new(),
+        kind: None,
+        read_only: false,
+        init: None,
+    };
     for word in cmdline.split_ascii_whitespace() {
         match word.split_once('=') {
             Some(("root", v)) => root.device = v.to_string(),
@@ -341,7 +411,9 @@ fn root(cmdline: &str) -> Option<Root> {
 fn remove_tree(dir: &Path, device: u64) {
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let path = entry.path();
-        let Ok(meta) = std::fs::symlink_metadata(&path) else { continue };
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
         if meta.dev() != device {
             continue;
         }
@@ -359,7 +431,9 @@ fn remove_tree(dir: &Path, device: u64) {
 fn system() -> String {
     let cmdline = std::fs::read_to_string("/proc/cmdline").unwrap_or_default();
     let _ = umount("/proc", libc::MNT_DETACH);
-    let Some(root) = root(&cmdline) else { return "the command line names no root".into() };
+    let Some(root) = root(&cmdline) else {
+        return "the command line names no root".into();
+    };
     let flags = libc::MS_NOATIME | if root.read_only { libc::MS_RDONLY } else { 0 };
     let start = Instant::now();
     while !Path::new(&root.device).exists() && start.elapsed() < ROOT_WAIT {
@@ -414,7 +488,11 @@ fn system() -> String {
         && unsafe { libc::chroot(dot.as_ptr()) } == 0
         && std::env::set_current_dir("/").is_ok();
     if !moved {
-        say(&format!("cannot make {} the root: {}; restarting", root.device, std::io::Error::last_os_error()));
+        say(&format!(
+            "cannot make {} the root: {}; restarting",
+            root.device,
+            std::io::Error::last_os_error()
+        ));
         std::thread::sleep(Duration::from_secs(5));
         restart();
     }
@@ -450,7 +528,12 @@ fn mount_command(args: &[String]) -> i32 {
             "-t" => kind = args.next().cloned().unwrap_or_default(),
             "-r" => flags |= libc::MS_RDONLY,
             "-o" => {
-                for option in args.next().map(String::as_str).unwrap_or_default().split(',') {
+                for option in args
+                    .next()
+                    .map(String::as_str)
+                    .unwrap_or_default()
+                    .split(',')
+                {
                     match option {
                         "ro" => flags |= libc::MS_RDONLY,
                         "rw" => flags &= !libc::MS_RDONLY,
@@ -473,22 +556,43 @@ fn mount_command(args: &[String]) -> i32 {
         eprintln!("usage: mount [-t TYPE] [-o OPTIONS] SOURCE TARGET");
         return 2;
     };
-    let kinds: Vec<&str> = if kind.is_empty() && flags & (libc::MS_BIND | libc::MS_MOVE | libc::MS_REMOUNT) == 0 {
-        vec!["ext4", "squashfs", "vfat"]
-    } else {
-        vec![kind.as_str()]
-    };
+    let kinds: Vec<&str> =
+        if kind.is_empty() && flags & (libc::MS_BIND | libc::MS_MOVE | libc::MS_REMOUNT) == 0 {
+            vec!["ext4", "squashfs", "vfat"]
+        } else {
+            vec![kind.as_str()]
+        };
     let mut last = None;
     for kind in kinds {
-        let (source, target, kind_c, data) = (cstring(source), cstring(target), cstring(kind), cstring(&data.join(",")));
-        let data = if data.is_empty() { std::ptr::null() } else { data.as_ptr().cast() };
+        let (source, target, kind_c, data) = (
+            cstring(source),
+            cstring(target),
+            cstring(kind),
+            cstring(&data.join(",")),
+        );
+        let data = if data.is_empty() {
+            std::ptr::null()
+        } else {
+            data.as_ptr().cast()
+        };
         // SAFETY: NUL-terminated strings, and data that is text or nothing.
-        match os(unsafe { libc::mount(source.as_ptr(), target.as_ptr(), kind_c.as_ptr(), flags, data) }) {
+        match os(unsafe {
+            libc::mount(
+                source.as_ptr(),
+                target.as_ptr(),
+                kind_c.as_ptr(),
+                flags,
+                data,
+            )
+        }) {
             Ok(()) => return 0,
             Err(e) => last = Some(e),
         }
     }
-    eprintln!("mount: {target}: {}", last.map(|e| e.to_string()).unwrap_or_default());
+    eprintln!(
+        "mount: {target}: {}",
+        last.map(|e| e.to_string()).unwrap_or_default()
+    );
     1
 }
 
@@ -516,7 +620,9 @@ fn main() {
         _ => {}
     }
     if std::process::id() != 1 {
-        eprintln!("boot-init: this is the init of the D80's boot image, and does nothing when it is not process 1");
+        eprintln!(
+            "boot-init: this is the init of the D80's boot image, and does nothing when it is not process 1"
+        );
         std::process::exit(2);
     }
     devices();

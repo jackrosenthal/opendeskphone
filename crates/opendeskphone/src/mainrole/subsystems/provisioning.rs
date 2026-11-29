@@ -8,11 +8,11 @@ use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use opendeskphone_config::{Config, OpenDeskPhoneSettings, Element, Nvdata};
+use log::info;
+use opendeskphone_config::{Config, Element, Nvdata, OpenDeskPhoneSettings};
 use opendeskphone_dpma::DpmaHandle;
 use opendeskphone_dpma::resources::{Files, Kind, PushedApp, Resource, Wanted};
 use opendeskphone_state::{DiscoveredServer, DiscoverySource, ProvisionPhase, Provisioning, Topic};
-use log::info;
 use tokio::sync::watch;
 
 use super::net::NetHandle;
@@ -29,11 +29,21 @@ use crate::mainrole::Context;
 pub fn wanted_resources(cfg: &Config) -> Wanted {
     let mut wanted = Wanted::default();
     for c in cfg.contact_sources() {
-        wanted.resources.push(Resource { kind: Kind::ContactList, id: c.id, url: c.url, md5: c.md5 });
+        wanted.resources.push(Resource {
+            kind: Kind::ContactList,
+            id: c.id,
+            url: c.url,
+            md5: c.md5,
+        });
     }
     for t in cfg.ringtones().tones {
         if let Some(url) = t.url {
-            wanted.resources.push(Resource { kind: Kind::Ringtone, id: t.id, url, md5: t.md5 });
+            wanted.resources.push(Resource {
+                kind: Kind::Ringtone,
+                id: t.id,
+                url,
+                md5: t.md5,
+            });
         }
     }
     let root = cfg.root();
@@ -56,18 +66,34 @@ pub fn wanted_resources(cfg: &Config) -> Wanted {
     if cfg.model().has_themes() {
         use opendeskphone_config::palette::{PALETTE_SETTING, WALLPAPER_SETTING};
         let named = |id: &str, kind: Kind| {
-            let url = cfg.setting_attr(id, "url").map(str::trim).filter(|u| !u.is_empty())?;
-            Some(Resource { kind, id: String::new(), url: url.to_string(), md5: cfg.setting_attr(id, "md5").map(str::to_string) })
+            let url = cfg
+                .setting_attr(id, "url")
+                .map(str::trim)
+                .filter(|u| !u.is_empty())?;
+            Some(Resource {
+                kind,
+                id: String::new(),
+                url: url.to_string(),
+                md5: cfg.setting_attr(id, "md5").map(str::to_string),
+            })
         };
         if let Some(picture) = named(WALLPAPER_SETTING, Kind::Wallpaper) {
             wanted.resources.push(picture);
-            wanted.resources.extend(named(PALETTE_SETTING, Kind::Palette));
+            wanted
+                .resources
+                .extend(named(PALETTE_SETTING, Kind::Palette));
         }
     }
     for app in root.children_named("appconfig") {
-        let url = app.child("url").and_then(|u| u.attr("url")).filter(|u| !u.is_empty());
+        let url = app
+            .child("url")
+            .and_then(|u| u.attr("url"))
+            .filter(|u| !u.is_empty());
         if let (Some(id), Some(url)) = (app.attr("id").filter(|i| !i.is_empty()), url) {
-            wanted.apps.push(PushedApp { id: id.to_string(), url: url.to_string() });
+            wanted.apps.push(PushedApp {
+                id: id.to_string(),
+                url: url.to_string(),
+            });
         }
     }
     wanted
@@ -76,9 +102,18 @@ pub fn wanted_resources(cfg: &Config) -> Wanted {
 /// Whether provisioned firmware is ignored once `fetched` (a fetched
 /// configuration) is in effect, given the setting stored on the phone.
 /// `None` when the document does not parse: the value in effect stays.
-pub fn ignores_firmware(fetched: &[u8], model: opendeskphone_config::Model, local: &OpenDeskPhoneSettings) -> Option<bool> {
+pub fn ignores_firmware(
+    fetched: &[u8],
+    model: opendeskphone_config::Model,
+    local: &OpenDeskPhoneSettings,
+) -> Option<bool> {
     let root = Element::parse(std::str::from_utf8(fetched).ok()?).ok()?;
-    Some(Config::from_merged(root, model, None).with_opendeskphone_settings(local.clone()).ignore_provisioned_firmware().value)
+    Some(
+        Config::from_merged(root, model, None)
+            .with_opendeskphone_settings(local.clone())
+            .ignore_provisioned_firmware()
+            .value,
+    )
 }
 
 /// nvdata, for the resource pass.
@@ -110,10 +145,18 @@ fn downloader(net: &NetHandle) -> opendeskphone_dpma::fetch::HttpSource {
     let (runtime, net) = (tokio::runtime::Handle::current(), net.clone());
     opendeskphone_dpma::fetch::HttpSource::with_lookup(Box::new(move |host, port| {
         let Some(resolver) = net.resolver() else {
-            return (host, port).to_socket_addrs()?.next().ok_or_else(|| std::io::Error::other("no address"));
+            return (host, port)
+                .to_socket_addrs()?
+                .next()
+                .ok_or_else(|| std::io::Error::other("no address"));
         };
-        let addrs = runtime.block_on(resolver.lookup_ip(host, false, false)).map_err(|e| std::io::Error::other(format!("{e:?}")))?;
-        addrs.first().map(|ip| SocketAddr::new(*ip, port)).ok_or_else(|| std::io::Error::other("no address"))
+        let addrs = runtime
+            .block_on(resolver.lookup_ip(host, false, false))
+            .map_err(|e| std::io::Error::other(format!("{e:?}")))?;
+        addrs
+            .first()
+            .map(|ip| SocketAddr::new(*ip, port))
+            .ok_or_else(|| std::io::Error::other("no address"))
     }))
 }
 
@@ -123,27 +166,46 @@ fn downloader(net: &NetHandle) -> opendeskphone_dpma::fetch::HttpSource {
 /// is set: the policy of SIP over TLS and of the apps' requests.  (Stock
 /// fetches firmware with `curl --insecure`; we check that server too.)
 /// Call it on the runtime; the downloads themselves run on blocking threads.
-pub fn http_source(net: &NetHandle, config: super::SharedConfig) -> Arc<dyn opendeskphone_dpma::firmware::FirmwareSource> {
+pub fn http_source(
+    net: &NetHandle,
+    config: super::SharedConfig,
+) -> Arc<dyn opendeskphone_dpma::firmware::FirmwareSource> {
     use opendeskphone_dpma::fetch::Trust;
     Arc::new(downloader(net).with_trust(Box::new(move || {
         let store = config.lock().unwrap();
         let cfg = store.config();
-        if cfg.sip().allow_insecure_ssl { Trust::Any } else { Trust::Roots(super::trust::roots(store.nvdata(), &cfg)) }
+        if cfg.sip().allow_insecure_ssl {
+            Trust::Any
+        } else {
+            Trust::Roots(super::trust::roots(store.nvdata(), &cfg))
+        }
     })))
 }
 
 /// A `_digiumproxy._udp` announcement as a provisioning server: the TXT
 /// record's `sipUrl` when it has one, else the address and port.
 fn announced(s: &opendeskphone_net::mdns::Service) -> Option<DiscoveredServer> {
-    let sip_url = s.txt.iter().find(|(k, v)| k.eq_ignore_ascii_case("sipUrl") && v.starts_with("sip")).map(|(_, v)| v.clone());
+    let sip_url = s
+        .txt
+        .iter()
+        .find(|(k, v)| k.eq_ignore_ascii_case("sipUrl") && v.starts_with("sip"))
+        .map(|(_, v)| v.clone());
     let address = match sip_url {
         Some(url) => url,
         None => {
-            let host = s.addrs.first().map(|a| a.to_string()).or_else(|| (!s.host.is_empty()).then(|| s.host.clone()))?;
+            let host = s
+                .addrs
+                .first()
+                .map(|a| a.to_string())
+                .or_else(|| (!s.host.is_empty()).then(|| s.host.clone()))?;
             format!("{host}:{}", s.port)
         }
     };
-    Some(DiscoveredServer { source: DiscoverySource::Mdns, name: s.instance.clone(), address })
+    Some(DiscoveredServer {
+        source: DiscoverySource::Mdns,
+        name: s.instance.clone(),
+        address,
+    })
 }
 
 /// How long one mDNS browse listens.
@@ -166,7 +228,12 @@ const BROWSE_EVERY: Duration = Duration::from_secs(30);
 /// is reported only once SIP (`sip_address`, from
 /// [`opendeskphone_sip::SipHandle::address`]) has it, so the client's
 /// messages leave from it.
-pub async fn feed_discovery(ctx: Context, net: NetHandle, dpma: DpmaHandle, mut sip_address: watch::Receiver<IpAddr>) {
+pub async fn feed_discovery(
+    ctx: Context,
+    net: NetHandle,
+    dpma: DpmaHandle,
+    mut sip_address: watch::Receiver<IpAddr>,
+) {
     let sub = ctx.store.subscribe([Topic::Network, Topic::Provisioning]);
     let mut mdns: Vec<DiscoveredServer> = Vec::new();
     let mut told: Option<(bool, Option<String>, Vec<DiscoveredServer>)> = None;
@@ -176,7 +243,12 @@ pub async fn feed_discovery(ctx: Context, net: NetHandle, dpma: DpmaHandle, mut 
         let (address, option66) = if ctx.sim {
             (None, None)
         } else {
-            ctx.store.read::<opendeskphone_state::Network, _>(|n| (n.ipv4.address, Some(n.dhcp_tftp_server.clone()).filter(|s| !s.is_empty())))
+            ctx.store.read::<opendeskphone_state::Network, _>(|n| {
+                (
+                    n.ipv4.address,
+                    Some(n.dhcp_tftp_server.clone()).filter(|s| !s.is_empty()),
+                )
+            })
         };
         if address.is_some_and(|a| *sip_address.borrow_and_update() != IpAddr::V4(a)) {
             tokio::select! {
@@ -186,7 +258,9 @@ pub async fn feed_discovery(ctx: Context, net: NetHandle, dpma: DpmaHandle, mut 
             continue;
         }
         let up = ctx.sim || address.is_some();
-        let waiting = ctx.store.read::<Provisioning, _>(|p| p.phase == ProvisionPhase::AwaitingServer);
+        let waiting = ctx
+            .store
+            .read::<Provisioning, _>(|p| p.phase == ProvisionPhase::AwaitingServer);
         let now = tokio::time::Instant::now();
         // The servers heard belong to the network they were heard on.
         let moved = address != told_address;
@@ -206,7 +280,12 @@ pub async fn feed_discovery(ctx: Context, net: NetHandle, dpma: DpmaHandle, mut 
             told = Some(report);
         }
         if browse {
-            let mut found: Vec<DiscoveredServer> = net.browse_proxies(BROWSE_WINDOW).await.iter().filter_map(announced).collect();
+            let mut found: Vec<DiscoveredServer> = net
+                .browse_proxies(BROWSE_WINDOW)
+                .await
+                .iter()
+                .filter_map(announced)
+                .collect();
             found.sort_by(|a, b| (&a.name, &a.address).cmp(&(&b.name, &b.address)));
             found.dedup();
             if found != mdns {
@@ -235,7 +314,9 @@ pub async fn feed_discovery(ctx: Context, net: NetHandle, dpma: DpmaHandle, mut 
 /// (or for good, with no network) the phone would show an idle screen it
 /// cannot place a call from.
 pub fn starts_in_setup(cfg: &Config, configurator: Option<&[u8]>) -> bool {
-    let saved = configurator.map(opendeskphone_dpma::xml::Configurator::parse).unwrap_or_default();
+    let saved = configurator
+        .map(opendeskphone_dpma::xml::Configurator::parse)
+        .unwrap_or_default();
     saved.saved_server().is_none() && cfg.accounts().is_empty()
 }
 
@@ -247,11 +328,17 @@ pub fn starts_in_setup(cfg: &Config, configurator: Option<&[u8]>) -> bool {
 /// server is saved, e.g., after "Forget server").  It ends when the phone
 /// is provisioned or the user chose to go on without a server.  A phone
 /// with a saved server or with accounts of its own never enters it.
-pub fn system_phase(now: opendeskphone_state::Phase, provisioning: &ProvisionPhase, accounts: usize) -> opendeskphone_state::Phase {
+pub fn system_phase(
+    now: opendeskphone_state::Phase,
+    provisioning: &ProvisionPhase,
+    accounts: usize,
+) -> opendeskphone_state::Phase {
     use opendeskphone_state::Phase;
     match (now, provisioning) {
         (Phase::Running, ProvisionPhase::AwaitingServer) if accounts == 0 => Phase::Provisioning,
-        (Phase::Provisioning, ProvisionPhase::Provisioned | ProvisionPhase::Standalone) => Phase::Running,
+        (Phase::Provisioning, ProvisionPhase::Provisioned | ProvisionPhase::Standalone) => {
+            Phase::Running
+        }
         (now, _) => now,
     }
 }
@@ -297,7 +384,13 @@ impl EarlyChoice {
     /// that can be done without it: a server is remembered for the client,
     /// and going on without a server takes effect at once.  Returns the
     /// phase to show, if it changes, and the reply.
-    pub fn take(&mut self, command: &opendeskphone_state::Command) -> (Option<ProvisionPhase>, Result<opendeskphone_state::Reply, opendeskphone_state::CommandError>) {
+    pub fn take(
+        &mut self,
+        command: &opendeskphone_state::Command,
+    ) -> (
+        Option<ProvisionPhase>,
+        Result<opendeskphone_state::Reply, opendeskphone_state::CommandError>,
+    ) {
         use opendeskphone_state::{Command, CommandError, Reply};
         match command {
             Command::StartProvisioning { server } => {
@@ -315,7 +408,12 @@ impl EarlyChoice {
                 self.standalone = true;
                 (Some(ProvisionPhase::Standalone), Ok(Reply::Done))
             }
-            _ => (None, Err(CommandError::Failed("provisioning has not started: the phone has no network address yet".into()))),
+            _ => (
+                None,
+                Err(CommandError::Failed(
+                    "provisioning has not started: the phone has no network address yet".into(),
+                )),
+            ),
         }
     }
 
@@ -324,7 +422,9 @@ impl EarlyChoice {
         use opendeskphone_state::Command;
         let mut v = Vec::new();
         if let Some(server) = &self.server {
-            v.push(Command::StartProvisioning { server: Some(server.clone()) });
+            v.push(Command::StartProvisioning {
+                server: Some(server.clone()),
+            });
         }
         if self.standalone {
             v.push(Command::SkipProvisioning);
@@ -357,7 +457,11 @@ pub fn early_commands(store: &opendeskphone_state::Store) -> EarlyCommands {
                 if r.0.is_some() {
                     store.update::<Provisioning, _>(|p| {
                         p.phase = r.0.clone().unwrap();
-                        p.server = server.map(|s| DiscoveredServer { source: DiscoverySource::Manual, name: s.clone(), address: s });
+                        p.server = server.map(|s| DiscoveredServer {
+                            source: DiscoverySource::Manual,
+                            name: s.clone(),
+                            address: s,
+                        });
                     });
                 }
                 r
@@ -380,15 +484,27 @@ impl EarlyCommands {
         self.task.abort();
         for command in self.choice.lock().unwrap().replay() {
             if !store.post(command) {
-                log::warn!("setup: the provisioning client did not take the choice made before it started");
+                log::warn!(
+                    "setup: the provisioning client did not take the choice made before it started"
+                );
             }
         }
     }
 }
 
 /// Starts [`feed_discovery`].
-pub fn start_discovery(ctx: &Context, net: &NetHandle, dpma: &DpmaHandle, sip_address: watch::Receiver<IpAddr>) {
-    tokio::spawn(feed_discovery(ctx.clone(), net.clone(), dpma.clone(), sip_address));
+pub fn start_discovery(
+    ctx: &Context,
+    net: &NetHandle,
+    dpma: &DpmaHandle,
+    sip_address: watch::Receiver<IpAddr>,
+) {
+    tokio::spawn(feed_discovery(
+        ctx.clone(),
+        net.clone(),
+        dpma.clone(),
+        sip_address,
+    ));
 }
 
 #[cfg(test)]
@@ -396,7 +512,11 @@ mod tests {
     use super::*;
 
     fn config(xml: &str) -> Config {
-        Config::from_merged(Element::parse(xml).unwrap(), opendeskphone_config::Model::D60, None)
+        Config::from_merged(
+            Element::parse(xml).unwrap(),
+            opendeskphone_config::Model::D60,
+            None,
+        )
     }
 
     #[test]
@@ -421,12 +541,22 @@ mod tests {
 </config>"#,
         );
         let w = wanted_resources(&cfg);
-        let r = |kind, id: &str, url: &str, md5: Option<&str>| Resource { kind, id: id.into(), url: url.into(), md5: md5.map(str::to_string) };
+        let r = |kind, id: &str, url: &str, md5: Option<&str>| Resource {
+            kind,
+            id: id.into(),
+            url: url.into(),
+            md5: md5.map(str::to_string),
+        };
         assert_eq!(
             w.resources,
             vec![
                 r(Kind::ContactList, "0", "file://team.xml", None),
-                r(Kind::ContactList, "1", "http://pbx/files/all.xml", Some("0123456789abcdef0123456789abcdef")),
+                r(
+                    Kind::ContactList,
+                    "1",
+                    "http://pbx/files/all.xml",
+                    Some("0123456789abcdef0123456789abcdef")
+                ),
                 r(Kind::Ringtone, "Chimes", "file://chimes.sln", None),
                 r(Kind::BlfItems, "", "file://blf.xml", None),
                 r(Kind::Datasets, "", "http://pbx/files/data.xml", Some("ff")),
@@ -434,7 +564,13 @@ mod tests {
         );
         // The built-in app's configuration is not a package; the pushed
         // one is, and is only ever logged.
-        assert_eq!(w.apps, vec![PushedApp { id: "queues".into(), url: "file://queues.zip".into() }]);
+        assert_eq!(
+            w.apps,
+            vec![PushedApp {
+                id: "queues".into(),
+                url: "file://queues.zip".into()
+            }]
+        );
         assert_eq!(wanted_resources(&config("<config/>")), Wanted::default());
     }
 
@@ -450,20 +586,44 @@ mod tests {
             )
         };
         let palette = r#"<setting id="opendeskphone_palette_file" value="user" url="http://pbx/files/wall.txtpb" md5="ab" path="/wallpaper_palette.txtpb" conflict="freeze" />"#;
-        let on = |model, xml: &str| wanted_resources(&Config::from_merged(Element::parse(xml).unwrap(), model, None)).resources;
-        let r = |kind, url: &str, md5: Option<&str>| Resource { kind, id: String::new(), url: url.into(), md5: md5.map(str::to_string) };
+        let on = |model, xml: &str| {
+            wanted_resources(&Config::from_merged(
+                Element::parse(xml).unwrap(),
+                model,
+                None,
+            ))
+            .resources
+        };
+        let r = |kind, url: &str, md5: Option<&str>| Resource {
+            kind,
+            id: String::new(),
+            url: url.into(),
+            md5: md5.map(str::to_string),
+        };
         let d65 = opendeskphone_config::Model::D65;
-        assert_eq!(on(d65, &xml("")), vec![r(Kind::Wallpaper, "file://wall.png", None)]);
+        assert_eq!(
+            on(d65, &xml("")),
+            vec![r(Kind::Wallpaper, "file://wall.png", None)]
+        );
         assert_eq!(
             on(d65, &xml(palette)),
-            vec![r(Kind::Wallpaper, "file://wall.png", None), r(Kind::Palette, "http://pbx/files/wall.txtpb", Some("ab"))]
+            vec![
+                r(Kind::Wallpaper, "file://wall.png", None),
+                r(Kind::Palette, "http://pbx/files/wall.txtpb", Some("ab"))
+            ]
         );
         // A palette file without a picture is not fetched; neither is
         // anything on a model with a gray screen.
         assert_eq!(on(d65, &format!("<config>{palette}</config>")), vec![]);
         assert_eq!(on(opendeskphone_config::Model::D50, &xml(palette)), vec![]);
         // A setting without a URL names nothing.
-        assert_eq!(on(d65, r#"<config><setting id="wallpaper_file" value="user" url=" "/></config>"#), vec![]);
+        assert_eq!(
+            on(
+                d65,
+                r#"<config><setting id="wallpaper_file" value="user" url=" "/></config>"#
+            ),
+            vec![]
+        );
     }
 
     #[test]
@@ -475,11 +635,21 @@ mod tests {
         let silent = br#"<config><setting id="login_password" value="789" /></config>"#;
         assert_eq!(ignores_firmware(on, model, &unset), Some(true));
         assert_eq!(ignores_firmware(off, model, &unset), Some(false));
-        assert_eq!(ignores_firmware(silent, model, &unset), Some(false), "off by default");
+        assert_eq!(
+            ignores_firmware(silent, model, &unset),
+            Some(false),
+            "off by default"
+        );
         // The value stored on the phone outranks an ordinary provisioned
         // one, as for every Open Desk Phone setting.
-        let local_on = OpenDeskPhoneSettings { ignore_provisioned_firmware: Some(true), ..Default::default() };
-        let local_off = OpenDeskPhoneSettings { ignore_provisioned_firmware: Some(false), ..Default::default() };
+        let local_on = OpenDeskPhoneSettings {
+            ignore_provisioned_firmware: Some(true),
+            ..Default::default()
+        };
+        let local_off = OpenDeskPhoneSettings {
+            ignore_provisioned_firmware: Some(false),
+            ..Default::default()
+        };
         assert_eq!(ignores_firmware(silent, model, &local_on), Some(true));
         assert_eq!(ignores_firmware(on, model, &local_off), Some(false));
         assert_eq!(ignores_firmware(b"<config", model, &unset), None);
@@ -487,19 +657,30 @@ mod tests {
 
     #[test]
     fn nvdata_as_resource_files() {
-        let dir = std::env::temp_dir().join(format!("opendeskphone-provisioning-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("opendeskphone-provisioning-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let nv = Nvdata::new(&dir);
         let f = NvFiles(nv.clone());
         // The directories need not exist yet.
         f.write("contact_lists/0", b"<contacts/>").unwrap();
-        f.write("md5s/0", b"0123456789abcdef0123456789abcdef").unwrap();
+        f.write("md5s/0", b"0123456789abcdef0123456789abcdef")
+            .unwrap();
         f.write("blf_items.xml", b"<config/>").unwrap();
-        assert_eq!(f.read("contact_lists/0").as_deref(), Some(&b"<contacts/>"[..]));
+        assert_eq!(
+            f.read("contact_lists/0").as_deref(),
+            Some(&b"<contacts/>"[..])
+        );
         assert_eq!(f.list("contact_lists"), vec!["0"]);
         // The same files through the names the rest of the firmware uses.
-        assert_eq!(nv.contact_list("0").unwrap().as_deref(), Some(&b"<contacts/>"[..]));
-        assert_eq!(nv.cached_md5("0").unwrap().as_deref(), Some("0123456789abcdef0123456789abcdef"));
+        assert_eq!(
+            nv.contact_list("0").unwrap().as_deref(),
+            Some(&b"<contacts/>"[..])
+        );
+        assert_eq!(
+            nv.cached_md5("0").unwrap().as_deref(),
+            Some("0123456789abcdef0123456789abcdef")
+        );
         assert!(nv.blf_items().unwrap().is_some());
         f.remove("contact_lists/0");
         assert_eq!(f.read("contact_lists/0"), None);
@@ -512,22 +693,68 @@ mod tests {
         use opendeskphone_state::{Command, Reply};
         // "Use without a server": at once, and the client is told.
         let mut c = EarlyChoice::default();
-        assert_eq!(c.take(&Command::SkipProvisioning), (Some(ProvisionPhase::Standalone), Ok(Reply::Done)));
+        assert_eq!(
+            c.take(&Command::SkipProvisioning),
+            (Some(ProvisionPhase::Standalone), Ok(Reply::Done))
+        );
         assert_eq!(c.replay(), [Command::SkipProvisioning]);
         // Setup ends with it (see `system_phase`).
-        assert_eq!(system_phase(opendeskphone_state::Phase::Provisioning, &ProvisionPhase::Standalone, 0), opendeskphone_state::Phase::Running);
+        assert_eq!(
+            system_phase(
+                opendeskphone_state::Phase::Provisioning,
+                &ProvisionPhase::Standalone,
+                0
+            ),
+            opendeskphone_state::Phase::Running
+        );
         // An address entered afterward is what counts.
-        assert_eq!(c.take(&Command::StartProvisioning { server: Some(" 10.0.0.5:5060 ".into()) }), (Some(ProvisionPhase::Idle), Ok(Reply::Done)));
-        assert_eq!(c.replay(), [Command::StartProvisioning { server: Some("10.0.0.5:5060".into()) }]);
+        assert_eq!(
+            c.take(&Command::StartProvisioning {
+                server: Some(" 10.0.0.5:5060 ".into())
+            }),
+            (Some(ProvisionPhase::Idle), Ok(Reply::Done))
+        );
+        assert_eq!(
+            c.replay(),
+            [Command::StartProvisioning {
+                server: Some("10.0.0.5:5060".into())
+            }]
+        );
         // Retry without an address keeps the one entered.
-        assert_eq!(c.take(&Command::StartProvisioning { server: None }).1, Ok(Reply::Done));
-        assert_eq!(c.replay(), [Command::StartProvisioning { server: Some("10.0.0.5:5060".into()) }]);
+        assert_eq!(
+            c.take(&Command::StartProvisioning { server: None }).1,
+            Ok(Reply::Done)
+        );
+        assert_eq!(
+            c.replay(),
+            [Command::StartProvisioning {
+                server: Some("10.0.0.5:5060".into())
+            }]
+        );
         // An address, then "Use without a server": the client gets both,
         // and stays out of the way until asked again.
-        assert_eq!(c.take(&Command::SkipProvisioning), (Some(ProvisionPhase::Standalone), Ok(Reply::Done)));
-        assert_eq!(c.replay(), [Command::StartProvisioning { server: Some("10.0.0.5:5060".into()) }, Command::SkipProvisioning]);
+        assert_eq!(
+            c.take(&Command::SkipProvisioning),
+            (Some(ProvisionPhase::Standalone), Ok(Reply::Done))
+        );
+        assert_eq!(
+            c.replay(),
+            [
+                Command::StartProvisioning {
+                    server: Some("10.0.0.5:5060".into())
+                },
+                Command::SkipProvisioning
+            ]
+        );
         // What needs the client says so.
-        assert!(c.take(&Command::SelectUser { id: "100".into(), pin: String::new() }).1.is_err());
+        assert!(
+            c.take(&Command::SelectUser {
+                id: "100".into(),
+                pin: String::new()
+            })
+            .1
+            .is_err()
+        );
         assert!(c.take(&Command::ForgetProvisioning).1.is_err());
         assert!(EarlyChoice::default().replay().is_empty());
     }
@@ -539,7 +766,10 @@ mod tests {
         let http = br#"<config><setting id="config_server_url" value="http://pbx/cfg" /><setting id="config_server_type" value="curl" /></config>"#;
         // After a factory reset: no configurator.xml, no accounts.
         assert!(starts_in_setup(&config("<config/>"), None));
-        assert!(starts_in_setup(&config("<config/>"), Some(b"<config>\n</config>\n")));
+        assert!(starts_in_setup(
+            &config("<config/>"),
+            Some(b"<config>\n</config>\n")
+        ));
         // A saved DPMA server: the phone goes to it, whatever comes of it.
         assert!(!starts_in_setup(&config("<config/>"), Some(saved)));
         // Accounts of the phone's own.
@@ -552,28 +782,68 @@ mod tests {
     #[test]
     fn setup_is_for_a_phone_with_no_server_and_no_accounts() {
         use opendeskphone_state::Phase;
-        let failed = ProvisionPhase::Failed { reason: "no answer".into(), code: None, detail: String::new() };
+        let failed = ProvisionPhase::Failed {
+            reason: "no answer".into(),
+            code: None,
+            detail: String::new(),
+        };
         // After a factory reset: no saved server, so the client waits for
         // one, and no accounts.  The server menu takes the display.
-        assert_eq!(system_phase(Phase::Running, &ProvisionPhase::AwaitingServer, 0), Phase::Provisioning);
+        assert_eq!(
+            system_phase(Phase::Running, &ProvisionPhase::AwaitingServer, 0),
+            Phase::Provisioning
+        );
         // It keeps it before the client has started (no address yet),
         // through the choice of a server and of a user, and through a
         // failure.
-        for p in [ProvisionPhase::AwaitingServer, ProvisionPhase::Handshaking, ProvisionPhase::AwaitingUser, ProvisionPhase::FetchingConfig, ProvisionPhase::Applying, failed.clone(), ProvisionPhase::Idle] {
-            assert_eq!(system_phase(Phase::Provisioning, &p, 0), Phase::Provisioning, "{p:?}");
+        for p in [
+            ProvisionPhase::AwaitingServer,
+            ProvisionPhase::Handshaking,
+            ProvisionPhase::AwaitingUser,
+            ProvisionPhase::FetchingConfig,
+            ProvisionPhase::Applying,
+            failed.clone(),
+            ProvisionPhase::Idle,
+        ] {
+            assert_eq!(
+                system_phase(Phase::Provisioning, &p, 0),
+                Phase::Provisioning,
+                "{p:?}"
+            );
         }
         // Provisioned, or used without a server: the idle screen.
-        assert_eq!(system_phase(Phase::Provisioning, &ProvisionPhase::Provisioned, 1), Phase::Running);
-        assert_eq!(system_phase(Phase::Provisioning, &ProvisionPhase::Standalone, 0), Phase::Running);
+        assert_eq!(
+            system_phase(Phase::Provisioning, &ProvisionPhase::Provisioned, 1),
+            Phase::Running
+        );
+        assert_eq!(
+            system_phase(Phase::Provisioning, &ProvisionPhase::Standalone, 0),
+            Phase::Running
+        );
         // A phone with a saved server goes straight to it and never waits
         // for one; whatever happens then, the idle screen stays.
-        for p in [ProvisionPhase::Idle, ProvisionPhase::Handshaking, ProvisionPhase::AwaitingUser, ProvisionPhase::FetchingConfig, failed, ProvisionPhase::Provisioned] {
+        for p in [
+            ProvisionPhase::Idle,
+            ProvisionPhase::Handshaking,
+            ProvisionPhase::AwaitingUser,
+            ProvisionPhase::FetchingConfig,
+            failed,
+            ProvisionPhase::Provisioned,
+        ] {
             assert_eq!(system_phase(Phase::Running, &p, 0), Phase::Running, "{p:?}");
         }
         // A phone with accounts of its own and no server is not held up.
-        assert_eq!(system_phase(Phase::Running, &ProvisionPhase::AwaitingServer, 1), Phase::Running);
+        assert_eq!(
+            system_phase(Phase::Running, &ProvisionPhase::AwaitingServer, 1),
+            Phase::Running
+        );
         // Start-up, recovery, and shutdown are not setup's to change.
-        for now in [Phase::Starting, Phase::NetworkWait, Phase::Recovery, Phase::ShuttingDown] {
+        for now in [
+            Phase::Starting,
+            Phase::NetworkWait,
+            Phase::Recovery,
+            Phase::ShuttingDown,
+        ] {
             assert_eq!(system_phase(now, &ProvisionPhase::AwaitingServer, 0), now);
         }
     }
@@ -589,9 +859,18 @@ mod tests {
             txt: [("serviceType".to_string(), "asterisk".to_string())].into(),
         };
         assert_eq!(announced(&s).unwrap().address, "10.0.0.5:5060");
-        s.txt.insert("sipUrl".into(), "sip:proxy@10.0.0.5:5062;transport=tcp".into());
+        s.txt.insert(
+            "sipUrl".into(),
+            "sip:proxy@10.0.0.5:5062;transport=tcp".into(),
+        );
         let d = announced(&s).unwrap();
-        assert_eq!((d.source, d.address.as_str()), (DiscoverySource::Mdns, "sip:proxy@10.0.0.5:5062;transport=tcp"));
+        assert_eq!(
+            (d.source, d.address.as_str()),
+            (
+                DiscoverySource::Mdns,
+                "sip:proxy@10.0.0.5:5062;transport=tcp"
+            )
+        );
         s.txt.clear();
         s.addrs.clear();
         assert_eq!(announced(&s).unwrap().address, "pbx.local:5060");

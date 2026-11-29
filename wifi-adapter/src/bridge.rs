@@ -32,7 +32,10 @@ pub async fn run(mut station: Interface) {
             }
             Event::FromAir(None) => {}
             Event::FromPhone(p) => {
-                let token = poll_fn(|cx| Driver::transmit(&mut station, cx).map_or(Poll::Pending, Poll::Ready)).await;
+                let token = poll_fn(|cx| {
+                    Driver::transmit(&mut station, cx).map_or(Poll::Pending, Poll::Ready)
+                })
+                .await;
                 token.consume(p.len(), |b| b.copy_from_slice(&p));
                 link::release(channel::ETHERNET);
             }

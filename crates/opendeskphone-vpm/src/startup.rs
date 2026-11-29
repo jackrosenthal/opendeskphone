@@ -21,7 +21,12 @@ use crate::{ChannelMap, Error, Family, Result, abi};
 /// Codecs the old family's host routes to the DSP, in the order it queries
 /// them: 2 to 7, 9 to 11, 14, 15, 18 to 33, 36, 37, and 40 to 68.
 pub fn old_family_query_codecs() -> impl Iterator<Item = u16> {
-    (2..=7).chain(9..=11).chain([14, 15]).chain(18..=33).chain([36, 37]).chain(40..=68)
+    (2..=7)
+        .chain(9..=11)
+        .chain([14, 15])
+        .chain(18..=33)
+        .chain([36, 37])
+        .chain(40..=68)
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -35,7 +40,10 @@ pub struct StartupOptions {
 
 impl Default for StartupOptions {
     fn default() -> Self {
-        Self { queries: true, keep_going: false }
+        Self {
+            queries: true,
+            keep_going: false,
+        }
     }
 }
 
@@ -56,7 +64,17 @@ fn owned(seq: &str, j: &ReplayJob) -> OwnedJob {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn synth(seq: &str, client: u16, channel: u16, instance: u16, codec: u16, op: u16, arg1: u16, arg2: u16, body: &[u16]) -> OwnedJob {
+fn synth(
+    seq: &str,
+    client: u16,
+    channel: u16,
+    instance: u16,
+    codec: u16,
+    op: u16,
+    arg1: u16,
+    arg2: u16,
+    body: &[u16],
+) -> OwnedJob {
     OwnedJob {
         seq: seq.to_string(),
         t_us: 0,
@@ -98,7 +116,11 @@ pub fn tuning(family: Family) -> Tuning {
     let t = replay::table(family);
     let find = |seq: &str, client: u16, op: u16, channel: Option<u16>| -> &'static [u16] {
         t.sequence(seq)
-            .and_then(|s| s.jobs.iter().find(|j| j.client == client && j.op == op && channel.is_none_or(|c| c == j.channel)))
+            .and_then(|s| {
+                s.jobs.iter().find(|j| {
+                    j.client == client && j.op == op && channel.is_none_or(|c| c == j.channel)
+                })
+            })
             .map(|j| j.body)
             .expect("tuning job present in the replay table")
     };
@@ -106,27 +128,58 @@ pub fn tuning(family: Family) -> Tuning {
     let (sbaec_regs, gains) = match family {
         Family::New => (
             find("boot_part1", abi::CLIENT_SBAEC, sbaec::SET_REGS, None),
-            DefaultGains { handset: -9 * 256, headset: 2 * 256, speaker: -3 * 256 },
+            DefaultGains {
+                handset: -9 * 256,
+                headset: 2 * 256,
+                speaker: -3 * 256,
+            },
         ),
         Family::Old => (
-            find("boot_static_images", abi::CLIENT_SBAEC, sbaec::SET_REGS, None),
-            DefaultGains { handset: -9 * 256, headset: 2 * 256, speaker: 256 },
+            find(
+                "boot_static_images",
+                abi::CLIENT_SBAEC,
+                sbaec::SET_REGS,
+                None,
+            ),
+            DefaultGains {
+                handset: -9 * 256,
+                headset: 2 * 256,
+                speaker: 256,
+            },
         ),
     };
     // The handset's captured register file (word 2 is its receive gain).
-    let handset: [u16; hec::NUM_REGS] =
-        find("app_stop_start", abi::CLIENT_HEC, hec::SET_REGS, Some(map.hec(0))).try_into().expect("17 words");
+    let handset: [u16; hec::NUM_REGS] = find(
+        "app_stop_start",
+        abi::CLIENT_HEC,
+        hec::SET_REGS,
+        Some(map.hec(0)),
+    )
+    .try_into()
+    .expect("17 words");
     // The headset's: captured on the new family; on the old family the
     // handset's file with the headset's gain (inferred).
     let headset: [u16; hec::NUM_REGS] = match family {
-        Family::New => find("boot_part2", abi::CLIENT_HEC, hec::SET_REGS, Some(map.hec(1))).try_into().expect("17 words"),
+        Family::New => find(
+            "boot_part2",
+            abi::CLIENT_HEC,
+            hec::SET_REGS,
+            Some(map.hec(1)),
+        )
+        .try_into()
+        .expect("17 words"),
         Family::Old => {
             let mut r = handset;
             r[2] = gains.headset as u16;
             r
         }
     };
-    Tuning { family, hec: [handset, headset], sbaec: sbaec_regs, gains }
+    Tuning {
+        family,
+        hec: [handset, headset],
+        sbaec: sbaec_regs,
+        gains,
+    }
 }
 
 /// The jobs to send once after the DSP has started, in order.
@@ -149,7 +202,9 @@ pub fn startup_jobs(family: Family, opts: &StartupOptions) -> Vec<OwnedJob> {
                         // argument 0 leaves it at 0x04d3, and stock at idle
                         // reads register 0 as 0.  Only the argument-1 form
                         // is sent, so the idle state matches stock's.
-                        .filter(|j| !(j.client == abi::CLIENT_SBAEC && j.op == sbaec::ENABLE && j.arg1 == 0))
+                        .filter(|j| {
+                            !(j.client == abi::CLIENT_SBAEC && j.op == sbaec::ENABLE && j.arg1 == 0)
+                        })
                         // The capture's "set one register" jobs of this
                         // canceller all show register 0: the DSP's reply
                         // (value 0) had replaced the register number
@@ -157,7 +212,11 @@ pub fn startup_jobs(family: Family, opts: &StartupOptions) -> Vec<OwnedJob> {
                         // are the frame-flag registers, sent below with
                         // their numbers; register 0 itself reads 0 on
                         // idle stock.
-                        .filter(|j| !(j.client == abi::CLIENT_SBAEC && j.op == sbaec::SET_REG && j.arg1 == 0))
+                        .filter(|j| {
+                            !(j.client == abi::CLIENT_SBAEC
+                                && j.op == sbaec::SET_REG
+                                && j.arg1 == 0)
+                        })
                         .map(|j| owned(name, j)),
                 );
             }
@@ -168,13 +227,46 @@ pub fn startup_jobs(family: Family, opts: &StartupOptions) -> Vec<OwnedJob> {
             // before its first frames (the register load had cleared
             // them).
             let sb = ChannelMap::new(family).sbaec();
-            let at = out.iter().rposition(|j| j.client == abi::CLIENT_SBAEC).map_or(out.len(), |i| i + 1);
+            let at = out
+                .iter()
+                .rposition(|j| j.client == abi::CLIENT_SBAEC)
+                .map_or(out.len(), |i| i + 1);
             out.splice(
                 at..at,
                 [
-                    synth("boot_tail", abi::CLIENT_SBAEC, sb, 0, 0, sbaec::ENABLE, 1, 0, &[]),
-                    synth("boot_tail", abi::CLIENT_SBAEC, sb, 0, 0, sbaec::SET_REG, sbaec::ingress_flags_reg(family), sbaec::FLAG_BOTH_BANDS, &[]),
-                    synth("boot_tail", abi::CLIENT_SBAEC, sb, 0, 0, sbaec::SET_REG, sbaec::egress_flags_reg(family), sbaec::FLAG_BOTH_BANDS, &[]),
+                    synth(
+                        "boot_tail",
+                        abi::CLIENT_SBAEC,
+                        sb,
+                        0,
+                        0,
+                        sbaec::ENABLE,
+                        1,
+                        0,
+                        &[],
+                    ),
+                    synth(
+                        "boot_tail",
+                        abi::CLIENT_SBAEC,
+                        sb,
+                        0,
+                        0,
+                        sbaec::SET_REG,
+                        sbaec::ingress_flags_reg(family),
+                        sbaec::FLAG_BOTH_BANDS,
+                        &[],
+                    ),
+                    synth(
+                        "boot_tail",
+                        abi::CLIENT_SBAEC,
+                        sb,
+                        0,
+                        0,
+                        sbaec::SET_REG,
+                        sbaec::egress_flags_reg(family),
+                        sbaec::FLAG_BOTH_BANDS,
+                        &[],
+                    ),
                 ],
             );
         }
@@ -183,26 +275,132 @@ pub fn startup_jobs(family: Family, opts: &StartupOptions) -> Vec<OwnedJob> {
             if opts.queries {
                 for stream in 0..crate::channels::NUM_STREAMS {
                     let (_, dec) = map.pve(stream);
-                    out.push(synth("query_sweep_static", abi::CLIENT_PVE, dec, stream as u16, 0, 7, 0, 0, &[]));
+                    out.push(synth(
+                        "query_sweep_static",
+                        abi::CLIENT_PVE,
+                        dec,
+                        stream as u16,
+                        0,
+                        7,
+                        0,
+                        0,
+                        &[],
+                    ));
                     for codec in old_family_query_codecs() {
-                        out.push(synth("query_sweep_static", abi::CLIENT_PVE, dec, stream as u16, codec, 6, 0, 0, &[]));
+                        out.push(synth(
+                            "query_sweep_static",
+                            abi::CLIENT_PVE,
+                            dec,
+                            stream as u16,
+                            codec,
+                            6,
+                            0,
+                            0,
+                            &[],
+                        ));
                     }
                 }
             }
             let name = "boot_module_load_static";
-            out.extend(t.sequence(name).expect("static init sequence").jobs.iter().map(|j| owned(name, j)));
+            out.extend(
+                t.sequence(name)
+                    .expect("static init sequence")
+                    .jobs
+                    .iter()
+                    .map(|j| owned(name, j)),
+            );
             // The tail, in the new family's order.
             let tune = tuning(family);
             let (h0, h1, sb) = (map.hec(0), map.hec(1), map.sbaec());
             let tail = "boot_tail_inferred";
-            out.push(synth(tail, abi::CLIENT_HEC, h0, 0, 0, hec::ENABLE, 1, 0, &[]));
-            out.push(synth(tail, abi::CLIENT_SBAEC, sb, 0, 0, sbaec::ENABLE, 1, 0, &[]));
-            out.push(synth(tail, abi::CLIENT_SBAEC, sb, 0, 0, sbaec::SET_REGS, 0, tune.sbaec.len() as u16 - 1, tune.sbaec));
-            out.push(synth(tail, abi::CLIENT_HEC, h0, 0, 0, hec::SET_REGS, 0, 0, &tune.hec[0]));
-            out.push(synth(tail, abi::CLIENT_HEC, h1, 1, 0, hec::SET_REGS, 0, 0, &tune.hec[1]));
-            out.push(synth(tail, abi::CLIENT_SBAEC, sb, 0, 0, sbaec::SET_REG, sbaec::ingress_flags_reg(family), sbaec::FLAG_BOTH_BANDS, &[]));
-            out.push(synth(tail, abi::CLIENT_SBAEC, sb, 0, 0, sbaec::SET_REG, sbaec::egress_flags_reg(family), sbaec::FLAG_BOTH_BANDS, &[]));
-            out.push(synth(tail, abi::CLIENT_HEC, h1, 1, 0, hec::ENABLE, 1, 0, &[]));
+            out.push(synth(
+                tail,
+                abi::CLIENT_HEC,
+                h0,
+                0,
+                0,
+                hec::ENABLE,
+                1,
+                0,
+                &[],
+            ));
+            out.push(synth(
+                tail,
+                abi::CLIENT_SBAEC,
+                sb,
+                0,
+                0,
+                sbaec::ENABLE,
+                1,
+                0,
+                &[],
+            ));
+            out.push(synth(
+                tail,
+                abi::CLIENT_SBAEC,
+                sb,
+                0,
+                0,
+                sbaec::SET_REGS,
+                0,
+                tune.sbaec.len() as u16 - 1,
+                tune.sbaec,
+            ));
+            out.push(synth(
+                tail,
+                abi::CLIENT_HEC,
+                h0,
+                0,
+                0,
+                hec::SET_REGS,
+                0,
+                0,
+                &tune.hec[0],
+            ));
+            out.push(synth(
+                tail,
+                abi::CLIENT_HEC,
+                h1,
+                1,
+                0,
+                hec::SET_REGS,
+                0,
+                0,
+                &tune.hec[1],
+            ));
+            out.push(synth(
+                tail,
+                abi::CLIENT_SBAEC,
+                sb,
+                0,
+                0,
+                sbaec::SET_REG,
+                sbaec::ingress_flags_reg(family),
+                sbaec::FLAG_BOTH_BANDS,
+                &[],
+            ));
+            out.push(synth(
+                tail,
+                abi::CLIENT_SBAEC,
+                sb,
+                0,
+                0,
+                sbaec::SET_REG,
+                sbaec::egress_flags_reg(family),
+                sbaec::FLAG_BOTH_BANDS,
+                &[],
+            ));
+            out.push(synth(
+                tail,
+                abi::CLIENT_HEC,
+                h1,
+                1,
+                0,
+                hec::ENABLE,
+                1,
+                0,
+                &[],
+            ));
         }
     }
     out
@@ -261,14 +459,30 @@ mod tests {
         assert!((215..=230).contains(&jobs.len()), "{}", jobs.len());
         let non_query: Vec<_> = jobs.iter().filter(|j| !j.is_query()).collect();
         // HEC 0 Init comes before its Enable; SBAEC Init before its register load
-        let pos = |client, op, chan| non_query.iter().position(|j| j.client == client && j.op == op && j.channel == chan).unwrap();
+        let pos = |client, op, chan| {
+            non_query
+                .iter()
+                .position(|j| j.client == client && j.op == op && j.channel == chan)
+                .unwrap()
+        };
         assert!(pos(abi::CLIENT_HEC, hec::INIT, 12) < pos(abi::CLIENT_HEC, hec::ENABLE, 12));
-        assert!(pos(abi::CLIENT_SBAEC, sbaec::INIT, 18) < pos(abi::CLIENT_SBAEC, sbaec::SET_REGS, 18));
+        assert!(
+            pos(abi::CLIENT_SBAEC, sbaec::INIT, 18) < pos(abi::CLIENT_SBAEC, sbaec::SET_REGS, 18)
+        );
         assert!(pos(abi::CLIENT_HEC, hec::INIT, 15) < pos(abi::CLIENT_HEC, hec::ENABLE, 15));
         // the speakerphone's filter bank is initialized last
         let last = non_query.last().unwrap();
-        assert_eq!((last.client, last.channel, last.op), (abi::CLIENT_BAND, 20, 3));
-        let without = startup_jobs(Family::New, &StartupOptions { queries: false, ..Default::default() });
+        assert_eq!(
+            (last.client, last.channel, last.op),
+            (abi::CLIENT_BAND, 20, 3)
+        );
+        let without = startup_jobs(
+            Family::New,
+            &StartupOptions {
+                queries: false,
+                ..Default::default()
+            },
+        );
         assert_eq!(without.len(), non_query.len());
     }
 
@@ -280,8 +494,24 @@ mod tests {
         let rest: Vec<_> = jobs.iter().filter(|j| !j.is_query()).collect();
         assert_eq!(rest.len(), 3 + 8);
         // (the tail: canceller enables, register files, and the two frame-flag registers)
-        assert_eq!((rest[0].client, rest[0].channel, rest[0].op, rest[0].body.len()), (abi::CLIENT_HEC, 6, 0, 17));
-        assert_eq!((rest[2].client, rest[2].channel, rest[2].arg1, rest[2].body.len()), (abi::CLIENT_SBAEC, 8, 2, 931));
+        assert_eq!(
+            (
+                rest[0].client,
+                rest[0].channel,
+                rest[0].op,
+                rest[0].body.len()
+            ),
+            (abi::CLIENT_HEC, 6, 0, 17)
+        );
+        assert_eq!(
+            (
+                rest[2].client,
+                rest[2].channel,
+                rest[2].arg1,
+                rest[2].body.len()
+            ),
+            (abi::CLIENT_SBAEC, 8, 2, 931)
+        );
         // every frame fits the old family's largest body
         assert!(jobs.iter().all(|j| j.body.len() <= 931));
     }
@@ -313,6 +543,9 @@ mod tests {
         let mut t = MockTransport::new(Family::New);
         t.state = abi::STATE_OFFLINE;
         let mut vpm = Vpm::new(t).unwrap();
-        assert_eq!(run_startup(&mut vpm, &StartupOptions::default(), |_, _| {}), Err(Error::NotStarted));
+        assert_eq!(
+            run_startup(&mut vpm, &StartupOptions::default(), |_, _| {}),
+            Err(Error::NotStarted)
+        );
     }
 }

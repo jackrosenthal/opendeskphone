@@ -10,7 +10,10 @@ pub fn element(data: &[u8], tag: u8) -> Option<(&[u8], &[u8], &[u8])> {
     } else {
         let n = usize::from(first & 0x7f);
         let bytes = data.get(2..2 + n).filter(|_| n <= 4)?;
-        (2 + n, bytes.iter().fold(0, |len, b| len << 8 | usize::from(*b)))
+        (
+            2 + n,
+            bytes.iter().fold(0, |len, b| len << 8 | usize::from(*b)),
+        )
     };
     let end = header.checked_add(len).filter(|end| *end <= data.len())?;
     (found == tag).then(|| (&data[..end], &data[header..end], &data[end..]))
@@ -41,6 +44,11 @@ impl<'a> Certificate<'a> {
         let (_, _, rest) = element(rest, SEQUENCE)?; // the validity
         let (_, _, rest) = element(rest, SEQUENCE)?; // the subject
         let (key, _, _) = element(rest, SEQUENCE)?;
-        Some(Certificate { der, serial, issuer, key })
+        Some(Certificate {
+            der,
+            serial,
+            issuer,
+            key,
+        })
     }
 }

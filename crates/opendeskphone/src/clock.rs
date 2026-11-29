@@ -9,7 +9,9 @@
 use std::io;
 use std::path::Path;
 
-const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTHS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
 
 /// Days since 1970-01-01 for a proleptic Gregorian date.
 pub const fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
@@ -44,7 +46,15 @@ pub fn format_systime(secs: i64) -> String {
     let days = secs.div_euclid(86400);
     let rem = secs.rem_euclid(86400);
     let (y, m, d) = civil_from_days(days);
-    format!("{} {} {:02}:{:02}:{:02} {}", MONTHS[(m - 1) as usize], d, rem / 3600, rem % 3600 / 60, rem % 60, y)
+    format!(
+        "{} {} {:02}:{:02}:{:02} {}",
+        MONTHS[(m - 1) as usize],
+        d,
+        rem / 3600,
+        rem % 3600 / 60,
+        rem % 60,
+        y
+    )
 }
 
 /// Parse the stock `systime` form; also accepts a bare count of seconds.
@@ -62,7 +72,11 @@ pub fn parse_systime(text: &str) -> Option<i64> {
     let mi: i64 = hms.next()?.parse().ok()?;
     let s: i64 = hms.next().unwrap_or("0").parse().ok()?;
     let year: i64 = parts.next()?.parse().ok()?;
-    if !(1..=31).contains(&day) || !(0..24).contains(&h) || !(0..60).contains(&mi) || !(0..=60).contains(&s) {
+    if !(1..=31).contains(&day)
+        || !(0..24).contains(&h)
+        || !(0..60).contains(&mi)
+        || !(0..=60).contains(&s)
+    {
         return None;
     }
     Some(days_from_civil(year, month, day) * 86400 + h * 3600 + mi * 60 + s)

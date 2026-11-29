@@ -120,7 +120,9 @@ impl Map {
         // A box alone can be on a square if it can be pulled there from
         // a target.
         let mut alive = targets;
-        let mut todo: Vec<u8> = (0..cell.len() as u8).filter(|i| targets >> i & 1 == 1).collect();
+        let mut todo: Vec<u8> = (0..cell.len() as u8)
+            .filter(|i| targets >> i & 1 == 1)
+            .collect();
         while let Some(at) = todo.pop() {
             for (d, from) in adj[at as usize].into_iter().enumerate() {
                 if from == NONE || alive >> from & 1 == 1 {
@@ -134,7 +136,13 @@ impl Map {
             }
         }
         let dead = !alive & (u64::MAX >> (64 - cell.len()));
-        Map { cell, index, adj, targets, dead }
+        Map {
+            cell,
+            index,
+            adj,
+            targets,
+            dead,
+        }
     }
 
     /// The squares the figure can walk to from `from` between `boxes`.
@@ -269,7 +277,11 @@ fn levels() -> Vec<Level> {
 fn there_are_twenty_to_thirty_levels_that_fit_the_smallest_display() {
     assert!((20..=30).contains(&LEVELS.len()), "{} levels", LEVELS.len());
     for (i, level) in levels().iter().enumerate() {
-        assert!(level.width <= MAX_WIDTH && level.height <= MAX_HEIGHT, "level {}", i + 1);
+        assert!(
+            level.width <= MAX_WIDTH && level.height <= MAX_HEIGHT,
+            "level {}",
+            i + 1
+        );
         // No row or column of nothing around the level.
         let inside = level.inside();
         let walls: Vec<bool> = inside.iter().map(|f| !f).collect();
@@ -284,7 +296,12 @@ fn every_level_is_solved_by_its_recorded_solution() {
         let mut game = Game::new(level);
         assert!(!game.solved(), "level {} starts solved", i + 1);
         let steps = SOLUTIONS[i];
-        assert_eq!(game.replay(steps), steps.len(), "level {}: a step is blocked", i + 1);
+        assert_eq!(
+            game.replay(steps),
+            steps.len(),
+            "level {}: a step is blocked",
+            i + 1
+        );
         assert!(game.solved(), "level {}: not solved", i + 1);
         assert_eq!(game.pushes(), LEVELS[i].pushes, "level {}", i + 1);
         // The solution does not go on after the level is solved.
@@ -296,7 +313,8 @@ fn every_level_is_solved_by_its_recorded_solution() {
 #[test]
 fn the_solver_finds_the_recorded_fewest_pushes() {
     for (i, level) in levels().iter().enumerate() {
-        let (pushes, steps) = solve(level).unwrap_or_else(|| panic!("level {} has no solution", i + 1));
+        let (pushes, steps) =
+            solve(level).unwrap_or_else(|| panic!("level {} has no solution", i + 1));
         assert_eq!(pushes, LEVELS[i].pushes, "level {}", i + 1);
         // What the solver found is itself a solution under the rules.
         let mut game = Game::new(level.clone());
@@ -308,7 +326,10 @@ fn the_solver_finds_the_recorded_fewest_pushes() {
 #[test]
 fn the_solver_knows_an_impossible_level() {
     // The box is in a corner.
-    assert_eq!(solve(&Level::parse("#####\n#o.x#\n#..p#\n#####").unwrap()), None);
+    assert_eq!(
+        solve(&Level::parse("#####\n#o.x#\n#..p#\n#####").unwrap()),
+        None
+    );
     // Two boxes: one push for the first and two for the second.
     let level = Level::parse("######\n#p.ox#\n#.o.x#\n######").unwrap();
     assert_eq!(solve(&level).map(|s| s.0), Some(3));
@@ -318,7 +339,11 @@ fn the_solver_knows_an_impossible_level() {
 fn the_levels_start_trivial_and_get_harder() {
     assert!(LEVELS[0].pushes <= 3);
     for pair in LEVELS.windows(2) {
-        assert!(pair[0].pushes <= pair[1].pushes, "the pushes go down after {:?}", pair[0].text);
+        assert!(
+            pair[0].pushes <= pair[1].pushes,
+            "the pushes go down after {:?}",
+            pair[0].text
+        );
     }
     assert!(LEVELS[LEVELS.len() - 1].pushes >= 30);
     let levels = levels();
@@ -394,7 +419,10 @@ fn room(rng: &mut Rng, w: usize, h: usize, density: usize) -> Option<Vec<bool>> 
             }
         }
     }
-    if floor.iter().any(|i| !seen[*i] || near(*i).iter().filter(|j| wall[**j]).count() >= 3) {
+    if floor
+        .iter()
+        .any(|i| !seen[*i] || near(*i).iter().filter(|j| wall[**j]).count() >= 3)
+    {
         return None;
     }
     fills(&wall, w).then_some(wall)
@@ -504,7 +532,10 @@ fn hardest(rng: &mut Rng, w: usize, wall: &[bool], targets: &[bool], limit: usiz
     let mut queue = VecDeque::new();
     for at in 0..map.cell.len() as u8 {
         if map.targets >> at & 1 == 0 {
-            let state: State = (map.targets, map.reach(map.targets, at).trailing_zeros() as u8);
+            let state: State = (
+                map.targets,
+                map.reach(map.targets, at).trailing_zeros() as u8,
+            );
             if depth.insert(state, 0).is_none() {
                 queue.push_back(state);
             }
@@ -519,7 +550,10 @@ fn hardest(rng: &mut Rng, w: usize, wall: &[bool], targets: &[bool], limit: usiz
         // Among the farthest positions, those with no box at home yet.
         let home = (boxes & map.targets).count_ones();
         if home == 0 {
-            let direct: u32 = (0..map.cell.len()).filter(|i| boxes >> i & 1 == 1).map(|i| alone[i]).sum();
+            let direct: u32 = (0..map.cell.len())
+                .filter(|i| boxes >> i & 1 == 1)
+                .map(|i| alone[i])
+                .sum();
             let score = d + 3 * (d - direct);
             if score > far_score {
                 far.clear();
@@ -560,7 +594,9 @@ fn hardest(rng: &mut Rng, w: usize, wall: &[bool], targets: &[bool], limit: usiz
         return None;
     }
     let (boxes, at) = far[rng.below(far.len())];
-    let region: Vec<u8> = (0..map.cell.len() as u8).filter(|i| map.reach(boxes, at) >> i & 1 == 1).collect();
+    let region: Vec<u8> = (0..map.cell.len() as u8)
+        .filter(|i| map.reach(boxes, at) >> i & 1 == 1)
+        .collect();
     let player = map.cell[region[rng.below(region.len())] as usize];
     let mut flags = vec![false; n];
     for (i, c) in map.cell.iter().enumerate() {
@@ -580,14 +616,22 @@ fn hardest(rng: &mut Rng, w: usize, wall: &[bool], targets: &[bool], limit: usiz
 #[test]
 #[ignore = "a tool: makes levels"]
 fn make_levels() {
-    let var = |name: &str, default: usize| std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default);
+    let var = |name: &str, default: usize| {
+        std::env::var(name)
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(default)
+    };
     let (boxes, w, h) = (var("BOXES", 2), var("WIDTH", 8), var("HEIGHT", 6));
     assert!(w <= MAX_WIDTH && h <= MAX_HEIGHT);
-    let mut rng = Rng(0x9E37_79B9_7F4A_7C15 ^ (var("SEED", 1) as u64).wrapping_mul(0xD1B5_4A32_D192_ED03));
+    let mut rng =
+        Rng(0x9E37_79B9_7F4A_7C15 ^ (var("SEED", 1) as u64).wrapping_mul(0xD1B5_4A32_D192_ED03));
     let density = var("DENSITY", 4);
     let mut best: Vec<Made> = Vec::new();
     for _ in 0..var("ROOMS", 2000) {
-        let Some(wall) = room(&mut rng, w, h, density) else { continue };
+        let Some(wall) = room(&mut rng, w, h, density) else {
+            continue;
+        };
         let floor: Vec<usize> = (0..w * h).filter(|i| !wall[*i]).collect();
         if floor.len() < boxes * 3 {
             continue;
@@ -601,7 +645,9 @@ fn make_levels() {
                 break;
             }
             let c = floor[rng.below(floor.len())];
-            let beside = placed.iter().any(|p| [p - w, p + w, p - 1, p + 1].contains(&c));
+            let beside = placed
+                .iter()
+                .any(|p| [p - w, p + w, p - 1, p + 1].contains(&c));
             if !targets[c] && (placed.is_empty() || !together || beside) {
                 targets[c] = true;
                 placed.push(c);
@@ -618,8 +664,15 @@ fn make_levels() {
         }
     }
     for made in best {
-        let solved = solve(&Level::parse(&made.text).unwrap()).expect("a made level has a solution");
+        let solved =
+            solve(&Level::parse(&made.text).unwrap()).expect("a made level has a solution");
         assert_eq!(solved.0, made.pushes, "the two searches disagree");
-        println!("{} pushes ({} extra), {} steps\n{}", made.pushes, made.extra, solved.1.len(), made.text);
+        println!(
+            "{} pushes ({} extra), {} steps\n{}",
+            made.pushes,
+            made.extra,
+            solved.1.len(),
+            made.text
+        );
     }
 }

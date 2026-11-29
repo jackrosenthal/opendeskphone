@@ -36,9 +36,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use common::FakeServer;
+use opendeskphone::mainrole::Context;
 use opendeskphone::mainrole::subsystems::system::ConfigHub;
 use opendeskphone::mainrole::subsystems::{net, provisioning};
-use opendeskphone::mainrole::Context;
 use opendeskphone::model::Model;
 use opendeskphone::paths::Paths;
 use opendeskphone_config::{ConfigStore, Nvdata};
@@ -48,7 +48,7 @@ use opendeskphone_net::netlink::Netlink;
 use opendeskphone_sip::{NullMedia, OutMessage, SipConfig};
 use opendeskphone_state::Topic;
 use tokio::net::UdpSocket;
-use tokio::time::{sleep, Instant};
+use tokio::time::{Instant, sleep};
 
 const SERVER_IP: Ipv4Addr = Ipv4Addr::new(10, 99, 0, 1);
 const LEASED_IP: Ipv4Addr = Ipv4Addr::new(10, 99, 0, 50);
@@ -67,7 +67,8 @@ fn enter_namespace() -> bool {
     let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
     // The UTS namespace is for the hostname the subsystem sets.
     // SAFETY: the process is single-threaded here.
-    if unsafe { libc::unshare(libc::CLONE_NEWUSER | libc::CLONE_NEWNET | libc::CLONE_NEWUTS) } != 0 {
+    if unsafe { libc::unshare(libc::CLONE_NEWUSER | libc::CLONE_NEWNET | libc::CLONE_NEWUTS) } != 0
+    {
         return false;
     }
     std::fs::write("/proc/self/setgroups", "deny").is_ok()
@@ -99,28 +100,49 @@ fn main() {
         // The child: already inside the parent's namespaces.
         log::set_logger(&StderrLog).unwrap();
         log::set_max_level(log::LevelFilter::Info);
-        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
         rt.block_on(phone(nvdata));
         return;
     }
     if !enter_namespace() {
-        test_inputs::unavailable("staticaddr: unprivileged user and network namespaces are not available");
+        test_inputs::unavailable(
+            "staticaddr: unprivileged user and network namespaces are not available",
+        );
         return;
     }
     // The phone and its servers share this namespace; let the kernel
     // accept packets from an address that is also local.
-    for (key, value) in [("all/accept_local", "1"), ("all/rp_filter", "0"), ("default/rp_filter", "0")] {
+    for (key, value) in [
+        ("all/accept_local", "1"),
+        ("all/rp_filter", "0"),
+        ("default/rp_filter", "0"),
+    ] {
         std::fs::write(format!("/proc/sys/net/ipv4/conf/{key}"), value).unwrap();
     }
-    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
     rt.block_on(async {
         let mut nl = Netlink::new().unwrap();
         let can_bridge = nl
-            .add_bridge("probe0", &opendeskphone_net::netlink::BridgeOpts { vlan_filtering: true, group_fwd_mask: 0, default_pvid: 1 })
+            .add_bridge(
+                "probe0",
+                &opendeskphone_net::netlink::BridgeOpts {
+                    vlan_filtering: true,
+                    group_fwd_mask: 0,
+                    default_pvid: 1,
+                },
+            )
             .await
             .is_ok();
         if !can_bridge {
-            test_inputs::unavailable("staticaddr: the host kernel cannot create a VLAN-filtering bridge");
+            test_inputs::unavailable(
+                "staticaddr: the host kernel cannot create a VLAN-filtering bridge",
+            );
             return;
         }
         let probe = idx(&mut nl, "probe0").await;
@@ -135,7 +157,11 @@ fn main() {
 }
 
 async fn idx(nl: &mut Netlink, name: &str) -> u32 {
-    nl.link_by_name(name).await.unwrap().unwrap_or_else(|| panic!("no interface {name}")).index
+    nl.link_by_name(name)
+        .await
+        .unwrap()
+        .unwrap_or_else(|| panic!("no interface {name}"))
+        .index
 }
 
 // ------------------------------------------------------------------------
@@ -160,8 +186,15 @@ impl opendeskphone_dpma::ConfigSink for Sink {
         self.nv().read("configurator.xml").ok().flatten()
     }
     fn write_configurator(&self, xml: &[u8]) -> Result<(), String> {
-        self.nv().write("configurator.xml", xml).map_err(|e| e.to_string())?;
-        let cfg = self.config.lock().unwrap().reload().map_err(|e| e.to_string())?;
+        self.nv()
+            .write("configurator.xml", xml)
+            .map_err(|e| e.to_string())?;
+        let cfg = self
+            .config
+            .lock()
+            .unwrap()
+            .reload()
+            .map_err(|e| e.to_string())?;
         self.hub.changed(&self.store, &cfg);
         Ok(())
     }
@@ -173,8 +206,15 @@ impl opendeskphone_dpma::ConfigSink for Sink {
     }
     fn apply(&self, fetched_config: &[u8], md5: &str) -> Result<(), String> {
         let xml = std::str::from_utf8(fetched_config).map_err(|e| e.to_string())?;
-        let cfg = self.config.lock().unwrap().apply_fetched(xml).map_err(|e| e.to_string())?;
-        self.nv().write("md5s/config", md5.as_bytes()).map_err(|e| e.to_string())?;
+        let cfg = self
+            .config
+            .lock()
+            .unwrap()
+            .apply_fetched(xml)
+            .map_err(|e| e.to_string())?;
+        self.nv()
+            .write("md5s/config", md5.as_bytes())
+            .map_err(|e| e.to_string())?;
         self.hub.changed(&self.store, &cfg);
         Ok(())
     }
@@ -188,7 +228,12 @@ async fn phone(nvdata: PathBuf) {
     let ctx = Context::standalone(Paths::new(&nvdata, &run), Model::D60);
     std::fs::create_dir_all(ctx.paths.own_dir()).unwrap();
     std::fs::create_dir_all(&ctx.paths.run).unwrap();
-    let store = ConfigStore::open(Nvdata::new(&nvdata), opendeskphone_config::Model::D60, ctx.paths.run.clone()).unwrap();
+    let store = ConfigStore::open(
+        Nvdata::new(&nvdata),
+        opendeskphone_config::Model::D60,
+        ctx.paths.run.clone(),
+    )
+    .unwrap();
     let config = Arc::new(Mutex::new(store));
     let hub = ConfigHub::default();
     let handle = net::start_with_fallback(&ctx, Some(config.clone()), &hub, FALLBACK);
@@ -199,7 +244,11 @@ async fn phone(nvdata: PathBuf) {
 
     // SIP, once there is an address, and DPMA over it.
     let sub = ctx.store.subscribe(Topic::Network);
-    let address = || ctx.store.read::<opendeskphone_state::Network, _>(|n| n.ipv4.address).map(IpAddr::V4);
+    let address = || {
+        ctx.store
+            .read::<opendeskphone_state::Network, _>(|n| n.ipv4.address)
+            .map(IpAddr::V4)
+    };
     let ip = loop {
         if let Some(ip) = address() {
             break ip;
@@ -212,14 +261,41 @@ async fn phone(nvdata: PathBuf) {
         cfg
     };
     let mut current = sip_config(ip);
-    let sip = opendeskphone_sip::start(ctx.store.clone(), current.clone(), Arc::new(NullMedia::default()), None).await.unwrap();
-    let mac = ctx.store.read::<opendeskphone_state::System, _>(|s| s.mac).unwrap().iter().map(|b| format!("{b:02x}")).collect::<String>();
+    let sip = opendeskphone_sip::start(
+        ctx.store.clone(),
+        current.clone(),
+        Arc::new(NullMedia::default()),
+        None,
+    )
+    .await
+    .unwrap();
+    let mac = ctx
+        .store
+        .read::<opendeskphone_state::System, _>(|s| s.mac)
+        .unwrap()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>();
     let (transport, incoming) = opendeskphone_dpma::sip::transport(&sip, &mac);
-    let mut cfg = opendeskphone_dpma::DpmaConfig::new(mac, opendeskphone_state::Model::D60.user_agent(&opendeskphone_state::FirmwareVersion::CURRENT));
+    let mut cfg = opendeskphone_dpma::DpmaConfig::new(
+        mac,
+        opendeskphone_state::Model::D60.user_agent(&opendeskphone_state::FirmwareVersion::CURRENT),
+    );
     cfg.timeout = Duration::from_secs(3);
     cfg.retry_secs = 2;
-    let sink = Arc::new(Sink { config: config.clone(), hub: hub.clone(), store: ctx.store.clone() });
-    let dpma = opendeskphone_dpma::start(ctx.store.clone(), cfg, transport, incoming, opendeskphone_dpma::ClientFiles::in_dir(&nvdata.join("opendeskphone")), sink);
+    let sink = Arc::new(Sink {
+        config: config.clone(),
+        hub: hub.clone(),
+        store: ctx.store.clone(),
+    });
+    let dpma = opendeskphone_dpma::start(
+        ctx.store.clone(),
+        cfg,
+        transport,
+        incoming,
+        opendeskphone_dpma::ClientFiles::in_dir(&nvdata.join("opendeskphone")),
+        sink,
+    );
     provisioning::start_discovery(&ctx, &handle, &dpma, sip.address());
 
     // Follow the address, as `telephony` does.
@@ -249,7 +325,9 @@ async fn dhcp_server(ifname: &'static str, heard: Arc<AtomicU32>) {
     let mut buf = [0u8; 1500];
     loop {
         let (n, from) = sock.recv_from(&mut buf).await.unwrap();
-        let Some(req) = dhcp4::Message::parse(&buf[..n]) else { continue };
+        let Some(req) = dhcp4::Message::parse(&buf[..n]) else {
+            continue;
+        };
         heard.fetch_add(1, Ordering::Relaxed);
         let kind = match req.msg_type() {
             Some(MsgType::Discover) => MsgType::Offer,
@@ -262,11 +340,23 @@ async fn dhcp_server(ifname: &'static str, heard: Arc<AtomicU32>) {
         reply.yiaddr = LEASED_IP;
         reply.siaddr = SERVER_IP;
         reply.set_type(kind);
-        reply.options.insert(dhcp4::OPT_SERVER_ID, SERVER_IP.octets().to_vec());
-        reply.options.insert(dhcp4::OPT_LEASE_TIME, 600u32.to_be_bytes().to_vec());
-        reply.options.insert(dhcp4::OPT_SUBNET, vec![255, 255, 255, 0]);
-        reply.options.insert(dhcp4::OPT_ROUTER, SERVER_IP.octets().to_vec());
-        let dest: SocketAddr = if req.ciaddr.is_unspecified() { (Ipv4Addr::BROADCAST, 68).into() } else { from };
+        reply
+            .options
+            .insert(dhcp4::OPT_SERVER_ID, SERVER_IP.octets().to_vec());
+        reply
+            .options
+            .insert(dhcp4::OPT_LEASE_TIME, 600u32.to_be_bytes().to_vec());
+        reply
+            .options
+            .insert(dhcp4::OPT_SUBNET, vec![255, 255, 255, 0]);
+        reply
+            .options
+            .insert(dhcp4::OPT_ROUTER, SERVER_IP.octets().to_vec());
+        let dest: SocketAddr = if req.ciaddr.is_unspecified() {
+            (Ipv4Addr::BROADCAST, 68).into()
+        } else {
+            from
+        };
         sock.send_to(&reply.encode(), dest).await.unwrap();
     }
 }
@@ -286,22 +376,41 @@ struct Seen {
 fn contact_host(uri: &str) -> Option<Ipv4Addr> {
     let rest = uri.split_once('@').map_or(uri, |(_, r)| r);
     let rest = rest.trim_start_matches("sip:").trim_start_matches('<');
-    rest.split(|c: char| !(c.is_ascii_digit() || c == '.')).next()?.parse().ok()
+    rest.split(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .next()?
+        .parse()
+        .ok()
 }
 
 /// The DPMA server behind a SIP endpoint of its own.  With `deaf` set it
 /// answers nothing at all (a server that is down).
-async fn dpma_server(fake: Arc<Mutex<FakeServer>>, seen: Arc<Mutex<Seen>>, deaf: Arc<AtomicBool>, mut pushes: tokio::sync::mpsc::UnboundedReceiver<Vec<Message>>) {
+async fn dpma_server(
+    fake: Arc<Mutex<FakeServer>>,
+    seen: Arc<Mutex<Seen>>,
+    deaf: Arc<AtomicBool>,
+    mut pushes: tokio::sync::mpsc::UnboundedReceiver<Vec<Message>>,
+) {
     let mut cfg = SipConfig::new(opendeskphone_state::Model::D60, IpAddr::V4(SERVER_IP));
     cfg.local_port = SERVER_SIP_PORT;
-    let sip = opendeskphone_sip::start(opendeskphone_state::Store::new(opendeskphone_state::Model::D60), cfg, Arc::new(NullMedia::default()), None).await.unwrap();
+    let sip = opendeskphone_sip::start(
+        opendeskphone_state::Store::new(opendeskphone_state::Model::D60),
+        cfg,
+        Arc::new(NullMedia::default()),
+        None,
+    )
+    .await
+    .unwrap();
     let mut inbox = sip.messages();
     let send = |sip: &opendeskphone_sip::SipHandle, to: String, o: Message| {
         let reply = OutMessage {
             account: None,
             to,
             from_user: Some("proxy".into()),
-            headers: o.headers.iter().map(|(k, v)| (k.clone(), String::from_utf8_lossy(v).into_owned())).collect(),
+            headers: o
+                .headers
+                .iter()
+                .map(|(k, v)| (k.clone(), String::from_utf8_lossy(v).into_owned()))
+                .collect(),
             content_type: "text/plain".into(),
             body: o.body.clone(),
         };
@@ -353,7 +462,8 @@ async fn dpma_server(fake: Arc<Mutex<FakeServer>>, seen: Arc<Mutex<Seen>>, deaf:
 
 /// The configuration document the server provisions, with `extra` settings.
 fn document(extra: &str) -> Vec<u8> {
-    format!("<config>\n<setting id=\"login_password\" value=\"789\" />\n{extra}</config>\n").into_bytes()
+    format!("<config>\n<setting id=\"login_password\" value=\"789\" />\n{extra}</config>\n")
+        .into_bytes()
 }
 
 fn static_settings(address: Ipv4Addr) -> String {
@@ -377,7 +487,10 @@ struct ShowOnPanic(PathBuf);
 impl Drop for ShowOnPanic {
     fn drop(&mut self) {
         if std::thread::panicking() {
-            eprintln!("--- the phone's log ---\n{}", std::fs::read_to_string(&self.0).unwrap_or_default());
+            eprintln!(
+                "--- the phone's log ---\n{}",
+                std::fs::read_to_string(&self.0).unwrap_or_default()
+            );
         }
     }
 }
@@ -385,7 +498,11 @@ impl Drop for ShowOnPanic {
 /// The addresses on the phone's interfaces ("lan", or the bridge over it).
 async fn phone_addresses(nl: &mut Netlink) -> Vec<Ipv4Addr> {
     let links = nl.links().await.unwrap();
-    let phone: Vec<u32> = links.iter().filter(|l| l.name == "lan" || l.name == "br0").map(|l| l.index).collect();
+    let phone: Vec<u32> = links
+        .iter()
+        .filter(|l| l.name == "lan" || l.name == "br0")
+        .map(|l| l.index)
+        .collect();
     nl.addrs(Some(false))
         .await
         .unwrap()
@@ -417,7 +534,10 @@ impl Net {
             if have == [address] {
                 return;
             }
-            assert!(Instant::now() < end, "timed out waiting for {what}; the phone has {have:?}");
+            assert!(
+                Instant::now() < end,
+                "timed out waiting for {what}; the phone has {have:?}"
+            );
             sleep(Duration::from_millis(100)).await;
         }
     }
@@ -429,14 +549,27 @@ impl Net {
 
     /// Wait for the server to answer a request of type `kind` from the
     /// phone at `address`, among those after `mark`.
-    async fn answered(&mut self, what: &str, limit: Duration, mark: usize, address: Ipv4Addr, kind: &str) {
+    async fn answered(
+        &mut self,
+        what: &str,
+        limit: Duration,
+        mark: usize,
+        address: Ipv4Addr,
+        kind: &str,
+    ) {
         let end = Instant::now() + limit;
         loop {
-            let found = self.seen.lock().unwrap().answered[mark..].iter().any(|(a, k)| *a == address && k == kind);
+            let found = self.seen.lock().unwrap().answered[mark..]
+                .iter()
+                .any(|(a, k)| *a == address && k == kind);
             if found {
                 return;
             }
-            assert!(Instant::now() < end, "timed out waiting for {what}; the server answered {:?}", &self.seen.lock().unwrap().answered[mark..]);
+            assert!(
+                Instant::now() < end,
+                "timed out waiting for {what}; the server answered {:?}",
+                &self.seen.lock().unwrap().answered[mark..]
+            );
             sleep(Duration::from_millis(100)).await;
         }
     }
@@ -445,7 +578,10 @@ impl Net {
     async fn logged(&self, what: &str, limit: Duration, from: usize, needle: &str) {
         let end = Instant::now() + limit;
         while !self.log_text()[from..].contains(needle) {
-            assert!(Instant::now() < end, "timed out waiting for {what} ({needle:?} in the phone's log)");
+            assert!(
+                Instant::now() < end,
+                "timed out waiting for {what} ({needle:?} in the phone's log)"
+            );
             sleep(Duration::from_millis(100)).await;
         }
     }
@@ -477,7 +613,11 @@ impl Net {
         let lan = idx(&mut self.nl, "lan").await;
         self.nl.addr_flush_v4(lan).await.unwrap();
         self.nl.set_up(lan, false).await.unwrap();
-        let log = std::fs::OpenOptions::new().create(true).append(true).open(&self.log).unwrap();
+        let log = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&self.log)
+            .unwrap();
         KillOnDrop(
             Command::new(std::env::current_exe().unwrap())
                 .arg("--phone")
@@ -515,7 +655,12 @@ async fn network(mut nl: Netlink) {
     let seen = Arc::new(Mutex::new(Seen::default()));
     let deaf = Arc::new(AtomicBool::new(false));
     let (pushes, pushes_rx) = tokio::sync::mpsc::unbounded_channel();
-    tokio::spawn(dpma_server(fake.clone(), seen.clone(), deaf.clone(), pushes_rx));
+    tokio::spawn(dpma_server(
+        fake.clone(),
+        seen.clone(),
+        deaf.clone(),
+        pushes_rx,
+    ));
 
     // A phone's nvdata as stock's setup leaves it: its MAC address, the
     // server it was pointed at, and the network settings in ui-config.xml
@@ -524,10 +669,15 @@ async fn network(mut nl: Netlink) {
     let dir = tempfile::tempdir().unwrap();
     let nvdata = dir.path().join("nvdata");
     Nvdata::new(&nvdata).ensure_layout().unwrap();
-    write(&nvdata.join("etc/enet.cfg"), "ENETCFG_MAC=00:0f:d3:01:02:03\n");
+    write(
+        &nvdata.join("etc/enet.cfg"),
+        "ENETCFG_MAC=00:0f:d3:01:02:03\n",
+    );
     write(
         &nvdata.join("configurator.xml"),
-        &format!("<config>\n    <setting id=\"config_server_url\" value=\"sip:proxy@{SERVER_IP}:{SERVER_SIP_PORT}\" />\n</config>\n"),
+        &format!(
+            "<config>\n    <setting id=\"config_server_url\" value=\"sip:proxy@{SERVER_IP}:{SERVER_SIP_PORT}\" />\n</config>\n"
+        ),
     );
     write(
         &nvdata.join("ui-config.xml"),
@@ -535,40 +685,111 @@ async fn network(mut nl: Netlink) {
     );
     let log = dir.path().join("phone.log");
     let _show = ShowOnPanic(log.clone());
-    let mut net = Net { nl, nvdata, log, fake, seen, pushes, dhcp_heard };
+    let mut net = Net {
+        nl,
+        nvdata,
+        log,
+        fake,
+        seen,
+        pushes,
+        dhcp_heard,
+    };
     let long = FALLBACK + Duration::from_secs(40);
     let soon = Duration::from_secs(15);
 
     // --- First boot: by DHCP, then the configuration ----------------------
     let phone = net.boot().await;
-    net.address("the first lease", Duration::from_secs(30), LEASED_IP).await;
-    net.answered("the first configuration", Duration::from_secs(30), 0, LEASED_IP, "ConfigRequest").await;
+    net.address("the first lease", Duration::from_secs(30), LEASED_IP)
+        .await;
+    net.answered(
+        "the first configuration",
+        Duration::from_secs(30),
+        0,
+        LEASED_IP,
+        "ConfigRequest",
+    )
+    .await;
     println!("staticaddr: first boot by DHCP, provisioned ok");
 
     // --- The server gives a static address: the phone moves ---------------
     let (mark, from) = (net.mark(), net.log_text().len());
     net.provision(&static_settings(STATIC_IP));
-    net.address("the move to the static address", soon, STATIC_IP).await;
+    net.address("the move to the static address", soon, STATIC_IP)
+        .await;
     // The DPMA session is made anew from the new address...
-    net.answered("the handshake from the static address", soon, mark, STATIC_IP, "Handshake").await;
+    net.answered(
+        "the handshake from the static address",
+        soon,
+        mark,
+        STATIC_IP,
+        "Handshake",
+    )
+    .await;
     // ...which is the server's answer the network subsystem waits for.
-    net.logged("the server's answer", soon, from, "the provisioning server answers at the static address").await;
-    assert!(net.saved().contains("opendeskphone_static_address"), "{}", net.saved());
+    net.logged(
+        "the server's answer",
+        soon,
+        from,
+        "the provisioning server answers at the static address",
+    )
+    .await;
+    assert!(
+        net.saved().contains("opendeskphone_static_address"),
+        "{}",
+        net.saved()
+    );
     // The gateway is the default route.
     let routes = net.nl.routes(false).await.unwrap();
-    assert!(routes.iter().any(|r| r.dst_len == 0 && r.gateway == Some(IpAddr::V4(SERVER_IP))), "{routes:?}");
-    println!("staticaddr: provisioned static address, moved at run time, DPMA from the new address ok");
+    assert!(
+        routes
+            .iter()
+            .any(|r| r.dst_len == 0 && r.gateway == Some(IpAddr::V4(SERVER_IP))),
+        "{routes:?}"
+    );
+    println!(
+        "staticaddr: provisioned static address, moved at run time, DPMA from the new address ok"
+    );
 
     // --- A boot with the saved static address ------------------------------
     drop(phone);
-    let (mark, from, dhcp) = (net.mark(), net.log_text().len(), net.dhcp_heard.load(Ordering::Relaxed));
+    let (mark, from, dhcp) = (
+        net.mark(),
+        net.log_text().len(),
+        net.dhcp_heard.load(Ordering::Relaxed),
+    );
     let phone = net.boot().await;
-    net.address("the saved static address", Duration::from_secs(30), STATIC_IP).await;
-    net.answered("the handshake after the boot", Duration::from_secs(30), mark, STATIC_IP, "Handshake").await;
-    net.logged("the server's answer after the boot", soon, from, "the provisioning server answers at the static address").await;
+    net.address(
+        "the saved static address",
+        Duration::from_secs(30),
+        STATIC_IP,
+    )
+    .await;
+    net.answered(
+        "the handshake after the boot",
+        Duration::from_secs(30),
+        mark,
+        STATIC_IP,
+        "Handshake",
+    )
+    .await;
+    net.logged(
+        "the server's answer after the boot",
+        soon,
+        from,
+        "the provisioning server answers at the static address",
+    )
+    .await;
     // From the start: this boot never asked the DHCP server for anything.
-    assert_eq!(net.dhcp_heard.load(Ordering::Relaxed), dhcp, "the boot with a saved static address used DHCP");
-    assert!(!net.seen.lock().unwrap().answered[mark..].iter().any(|(a, _)| *a != STATIC_IP));
+    assert_eq!(
+        net.dhcp_heard.load(Ordering::Relaxed),
+        dhcp,
+        "the boot with a saved static address used DHCP"
+    );
+    assert!(
+        !net.seen.lock().unwrap().answered[mark..]
+            .iter()
+            .any(|(a, _)| *a != STATIC_IP)
+    );
     println!("staticaddr: boot with the saved static address, no DHCP ok");
 
     // --- The server was down at boot: no bad address is assumed ------------
@@ -577,62 +798,159 @@ async fn network(mut nl: Netlink) {
     deaf.store(true, Ordering::Relaxed);
     let mark = net.mark();
     let phone = net.boot().await;
-    net.address("the saved static address with the server down", Duration::from_secs(30), STATIC_IP).await;
-    net.address("the fallback to DHCP with the server down", long, LEASED_IP).await;
+    net.address(
+        "the saved static address with the server down",
+        Duration::from_secs(30),
+        STATIC_IP,
+    )
+    .await;
+    net.address("the fallback to DHCP with the server down", long, LEASED_IP)
+        .await;
     // The server is back: it answers the lease, and the phone returns to
     // its static address.
     deaf.store(false, Ordering::Relaxed);
-    net.address("the return to the static address", long, STATIC_IP).await;
-    net.answered("the handshake after the return", Duration::from_secs(30), mark, STATIC_IP, "Handshake").await;
-    println!("staticaddr: server down at boot, DHCP meanwhile, static address again when it answers ok");
+    net.address("the return to the static address", long, STATIC_IP)
+        .await;
+    net.answered(
+        "the handshake after the return",
+        Duration::from_secs(30),
+        mark,
+        STATIC_IP,
+        "Handshake",
+    )
+    .await;
+    println!(
+        "staticaddr: server down at boot, DHCP meanwhile, static address again when it answers ok"
+    );
 
     // --- A static address that does not work: fallback, one retry ----------
     let (mark, from) = (net.mark(), net.log_text().len());
     net.provision(&static_settings(DEAD_IP));
-    net.address("the move to the dead address", soon, DEAD_IP).await;
+    net.address("the move to the dead address", soon, DEAD_IP)
+        .await;
     let moved = Instant::now();
     net.address("the fallback to DHCP", long, LEASED_IP).await;
-    assert!(moved.elapsed() >= FALLBACK - Duration::from_secs(1), "fell back after {:?}, before the fallback time", moved.elapsed());
+    assert!(
+        moved.elapsed() >= FALLBACK - Duration::from_secs(1),
+        "fell back after {:?}, before the fallback time",
+        moved.elapsed()
+    );
     // The server answers the lease, so the address gets its second try...
-    net.answered("the handshake from the lease", Duration::from_secs(30), mark, LEASED_IP, "Handshake").await;
-    net.address("the second try", Duration::from_secs(30), DEAD_IP).await;
+    net.answered(
+        "the handshake from the lease",
+        Duration::from_secs(30),
+        mark,
+        LEASED_IP,
+        "Handshake",
+    )
+    .await;
+    net.address("the second try", Duration::from_secs(30), DEAD_IP)
+        .await;
     // ...and after that the lease stays.
     net.address("the second fallback", long, LEASED_IP).await;
     let mark_final = net.mark();
-    net.answered("the handshake from the lease again", Duration::from_secs(30), mark_final.saturating_sub(1).max(mark), LEASED_IP, "Handshake").await;
+    net.answered(
+        "the handshake from the lease again",
+        Duration::from_secs(30),
+        mark_final.saturating_sub(1).max(mark),
+        LEASED_IP,
+        "Handshake",
+    )
+    .await;
     sleep(FALLBACK + Duration::from_secs(5)).await;
-    assert_eq!(phone_addresses(&mut net.nl).await, [LEASED_IP], "the plain arrangement should stay");
-    assert_eq!(net.log_text()[from..].matches("trying the settings once more").count(), 1, "exactly one retry");
+    assert_eq!(
+        phone_addresses(&mut net.nl).await,
+        [LEASED_IP],
+        "the plain arrangement should stay"
+    );
+    assert_eq!(
+        net.log_text()[from..]
+            .matches("trying the settings once more")
+            .count(),
+        1,
+        "exactly one retry"
+    );
     assert!(net.seen.lock().unwrap().unheard > 0);
-    assert!(net.saved().contains(&DEAD_IP.to_string()), "the saved configuration still names the dead address");
-    println!("staticaddr: unusable static address falls back to DHCP, is retried once, then DHCP stays ok");
+    assert!(
+        net.saved().contains(&DEAD_IP.to_string()),
+        "the saved configuration still names the dead address"
+    );
+    println!(
+        "staticaddr: unusable static address falls back to DHCP, is retried once, then DHCP stays ok"
+    );
 
     // --- A boot with a saved static address that does not work -------------
     drop(phone);
     let mark = net.mark();
     let phone = net.boot().await;
-    net.address("the saved dead address", Duration::from_secs(30), DEAD_IP).await;
-    net.address("the fallback to DHCP after the boot", long, LEASED_IP).await;
-    net.answered("the handshake from the lease after the boot", Duration::from_secs(30), mark, LEASED_IP, "Handshake").await;
-    println!("staticaddr: boot with an unusable saved static address reaches the server by DHCP ok");
+    net.address("the saved dead address", Duration::from_secs(30), DEAD_IP)
+        .await;
+    net.address("the fallback to DHCP after the boot", long, LEASED_IP)
+        .await;
+    net.answered(
+        "the handshake from the lease after the boot",
+        Duration::from_secs(30),
+        mark,
+        LEASED_IP,
+        "Handshake",
+    )
+    .await;
+    println!(
+        "staticaddr: boot with an unusable saved static address reaches the server by DHCP ok"
+    );
 
     // --- The server corrects the address: the fallback ends ----------------
     // (The second try of the dead address may be under way; either way the
     // new settings are what the phone ends up with.)
-    net.address("the lease before the correction", long + FALLBACK, LEASED_IP).await;
+    net.address(
+        "the lease before the correction",
+        long + FALLBACK,
+        LEASED_IP,
+    )
+    .await;
     let (mark, from) = (net.mark(), net.log_text().len());
-    net.answered("a session to push to", long, mark.saturating_sub(1), LEASED_IP, "Handshake").await;
+    net.answered(
+        "a session to push to",
+        long,
+        mark.saturating_sub(1),
+        LEASED_IP,
+        "Handshake",
+    )
+    .await;
     net.provision(&static_settings(STATIC_IP));
-    net.address("the corrected static address", soon, STATIC_IP).await;
-    net.logged("the server's answer at the corrected address", soon, from, "the provisioning server answers at the static address").await;
+    net.address("the corrected static address", soon, STATIC_IP)
+        .await;
+    net.logged(
+        "the server's answer at the corrected address",
+        soon,
+        from,
+        "the provisioning server answers at the static address",
+    )
+    .await;
     println!("staticaddr: a corrected address ends the fallback ok");
 
     // --- The server takes the address away: back to DHCP -------------------
     let mark = net.mark();
     net.provision("");
-    net.address("the lease after the removal", Duration::from_secs(30), LEASED_IP).await;
-    net.answered("the handshake from the lease after the removal", Duration::from_secs(30), mark, LEASED_IP, "Handshake").await;
-    assert!(!net.saved().contains("opendeskphone_static"), "{}", net.saved());
+    net.address(
+        "the lease after the removal",
+        Duration::from_secs(30),
+        LEASED_IP,
+    )
+    .await;
+    net.answered(
+        "the handshake from the lease after the removal",
+        Duration::from_secs(30),
+        mark,
+        LEASED_IP,
+        "Handshake",
+    )
+    .await;
+    assert!(
+        !net.saved().contains("opendeskphone_static"),
+        "{}",
+        net.saved()
+    );
     println!("staticaddr: the address taken away, back to DHCP ok");
     drop(phone);
 }

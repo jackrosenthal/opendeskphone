@@ -271,7 +271,14 @@ struct Args {
 }
 
 fn main() {
-    let Args { init, image: image_path, dir, kernel, modules, log: keep_log } = <Args as clap::Parser>::parse();
+    let Args {
+        init,
+        image: image_path,
+        dir,
+        kernel,
+        modules,
+        log: keep_log,
+    } = <Args as clap::Parser>::parse();
     let modules = modules.unwrap_or_else(|| {
         let rel = std::fs::read_to_string("/proc/sys/kernel/osrelease").unwrap();
         PathBuf::from(format!("/usr/lib/modules/{}", rel.trim()))

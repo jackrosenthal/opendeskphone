@@ -10,8 +10,8 @@ use std::sync::Arc;
 
 use crate::merge::{self, NetContext};
 use crate::model::{BASE_CONFIG, Model};
+use crate::nvdata::{Nvdata, WEB_REALM, WEB_USER, htdigest_ha1};
 use crate::settings::{OpenDeskPhoneSettings, SettingsDocument};
-use crate::nvdata::{Nvdata, WEB_USER, htdigest_ha1, WEB_REALM};
 use crate::view::{BlfItem, Config, parse_blf_items};
 use crate::xml::{Element, Node};
 
@@ -104,7 +104,10 @@ pub enum ConfigError {
     /// [`ConfigStore::update_opendeskphone_settings`].
     NotAStockSetting(String),
     /// More accounts than the model allows.
-    TooManyAccounts { max: usize, given: usize },
+    TooManyAccounts {
+        max: usize,
+        given: usize,
+    },
 }
 
 impl fmt::Display for ConfigError {
@@ -153,7 +156,11 @@ impl ConfigStore {
     /// Open the store and merge.  `tmp_dir` is where the volatile LLDP layer
     /// lives (`/tmp` on the phone).  Writes `/nvdata/config.xml` if the
     /// merged result differs from what is there.
-    pub fn open(nv: Nvdata, model: Model, tmp_dir: impl Into<PathBuf>) -> Result<Self, ConfigError> {
+    pub fn open(
+        nv: Nvdata,
+        model: Model,
+        tmp_dir: impl Into<PathBuf>,
+    ) -> Result<Self, ConfigError> {
         Self::open_with(nv, model, tmp_dir, false)
     }
 
@@ -161,11 +168,20 @@ impl ConfigStore {
     /// `/nvdata/config.xml`: for images that must leave stock-owned files
     /// exactly as they found them.  Explicit writes (`set`, `write_layer`)
     /// still write; the caller refuses those itself.
-    pub fn open_read_only(nv: Nvdata, model: Model, tmp_dir: impl Into<PathBuf>) -> Result<Self, ConfigError> {
+    pub fn open_read_only(
+        nv: Nvdata,
+        model: Model,
+        tmp_dir: impl Into<PathBuf>,
+    ) -> Result<Self, ConfigError> {
         Self::open_with(nv, model, tmp_dir, true)
     }
 
-    fn open_with(nv: Nvdata, model: Model, tmp_dir: impl Into<PathBuf>, keep_merged_file: bool) -> Result<Self, ConfigError> {
+    fn open_with(
+        nv: Nvdata,
+        model: Model,
+        tmp_dir: impl Into<PathBuf>,
+        keep_merged_file: bool,
+    ) -> Result<Self, ConfigError> {
         let mut store = ConfigStore {
             keep_merged_file,
             nv,
@@ -215,7 +231,8 @@ impl ConfigStore {
 
     /// Read one layer; `Ok(None)` when it does not exist.
     pub fn layer(&self, layer: Layer) -> Result<Option<Element>, ConfigError> {
-        let parse = |t: &str| Element::parse(t).map_err(|e| ConfigError::Parse(format!("{layer:?}: {e}")));
+        let parse =
+            |t: &str| Element::parse(t).map_err(|e| ConfigError::Parse(format!("{layer:?}: {e}")));
         match layer {
             Layer::Base => parse(BASE_CONFIG).map(Some),
             Layer::Factory => parse(self.model.factory_config()).map(Some),
@@ -247,7 +264,9 @@ impl ConfigStore {
         self.warnings = warnings;
         // /nvdata/config.xml holds exactly the merge of the ten stock layers.
         let stock_doc = acc.to_document();
-        if !self.keep_merged_file && self.nv.read_string("config.xml")?.as_deref() != Some(stock_doc.as_str()) {
+        if !self.keep_merged_file
+            && self.nv.read_string("config.xml")?.as_deref() != Some(stock_doc.as_str())
+        {
             self.nv.write("config.xml", stock_doc.as_bytes())?;
         }
         self.settings = SettingsDocument::load(&self.nv)?;
@@ -275,7 +294,11 @@ impl ConfigStore {
     /// merge.
     fn mirror_provisioned_ssh_keys(&self, merged: &Element) -> Result<(), ConfigError> {
         let keys = Config::from_merged(merged.clone(), self.model, None).provisioned_ssh_keys();
-        let want = if keys.is_empty() { None } else { Some(keys.join("\n") + "\n") };
+        let want = if keys.is_empty() {
+            None
+        } else {
+            Some(keys.join("\n") + "\n")
+        };
         let rel = crate::settings::PROVISIONED_SSH_KEYS_FILE;
         if self.nv.read_string(rel)? != want {
             match want {
@@ -327,12 +350,18 @@ impl ConfigStore {
     }
 
     /// Replace a whole layer and re-merge.
-    pub fn write_layer(&mut self, layer: Layer, root: &Element) -> Result<Arc<Config>, ConfigError> {
+    pub fn write_layer(
+        &mut self,
+        layer: Layer,
+        root: &Element,
+    ) -> Result<Arc<Config>, ConfigError> {
         if !layer.writable() {
             return Err(ConfigError::ReadOnlyLayer(layer));
         }
         match layer {
-            Layer::Lldp => crate::nvdata::write_atomic(&self.lldp_path(), root.to_document().as_bytes())?,
+            Layer::Lldp => {
+                crate::nvdata::write_atomic(&self.lldp_path(), root.to_document().as_bytes())?
+            }
             _ => self.nv.write_xml(layer.nvdata_path().unwrap(), root)?,
         }
         self.reload()
@@ -360,7 +389,9 @@ impl ConfigStore {
     /// not setting IDs; see [`ConfigStore::update_opendeskphone_settings`].
     pub fn set_many(&mut self, changes: &[(&str, &str)]) -> Result<Arc<Config>, ConfigError> {
         for (id, _) in changes {
-            if NOT_STOCK_PREFIXES.iter().any(|p| id.starts_with(p)) || crate::settings::KNOWN_FIELDS.contains(id) {
+            if NOT_STOCK_PREFIXES.iter().any(|p| id.starts_with(p))
+                || crate::settings::KNOWN_FIELDS.contains(id)
+            {
                 return Err(ConfigError::NotAStockSetting((*id).to_owned()));
             }
             if self.frozen_below_local(id)? {
@@ -373,7 +404,9 @@ impl ConfigStore {
                 match root.child_with_id_mut("setting", id) {
                     Some(e) => e.set_attr("value", value),
                     None => root.children.push(Node::Element(
-                        Element::new("setting").with_attr("id", id).with_attr("value", value),
+                        Element::new("setting")
+                            .with_attr("id", id)
+                            .with_attr("value", value),
                     )),
                 }
             }
@@ -404,7 +437,10 @@ impl ConfigStore {
 
     fn layer_or_empty(&self, layer: Layer) -> Element {
         // A layer that does not parse is replaced, not appended to.
-        self.layer(layer).ok().flatten().unwrap_or_else(|| Element::new("config"))
+        self.layer(layer)
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| Element::new("config"))
     }
 
     /// True if a layer merged before the local layers freezes the setting.
@@ -418,7 +454,10 @@ impl ConfigStore {
                 merge::merge_layer(&mut acc, e, &self.net);
             }
         }
-        Ok(acc.child_with_id("setting", id).and_then(|e| e.attr("conflict")) == Some("freeze"))
+        Ok(acc
+            .child_with_id("setting", id)
+            .and_then(|e| e.attr("conflict"))
+            == Some("freeze"))
     }
 
     /// Replace the locally configured accounts (the UI layer's `<accounts>`
@@ -427,12 +466,16 @@ impl ConfigStore {
     pub fn set_local_accounts(&mut self, accounts: &[Element]) -> Result<Arc<Config>, ConfigError> {
         let max = self.model.max_accounts();
         if accounts.len() > max {
-            return Err(ConfigError::TooManyAccounts { max, given: accounts.len() });
+            return Err(ConfigError::TooManyAccounts {
+                max,
+                given: accounts.len(),
+            });
         }
         let mut root = self.layer_or_empty(Layer::Ui);
         root.remove_children(|e| e.name == "accounts");
         let mut list = Element::new("accounts");
-        list.children.extend(accounts.iter().cloned().map(Node::Element));
+        list.children
+            .extend(accounts.iter().cloned().map(Node::Element));
         root.children.push(Node::Element(list));
         self.write_layer(Layer::Ui, &root)
     }
@@ -457,7 +500,8 @@ impl ConfigStore {
     pub fn select_network(&mut self, id: Option<&str>) -> Result<Arc<Config>, ConfigError> {
         match id {
             Some(id) => {
-                let root = Element::new("config").with_child(Element::new("netselect").with_attr("id", id));
+                let root = Element::new("config")
+                    .with_child(Element::new("netselect").with_attr("id", id));
                 self.write_layer(Layer::NetSelect, &root)
             }
             None => self.remove_layer(Layer::NetSelect),
@@ -465,13 +509,18 @@ impl ConfigStore {
     }
 
     /// Settings learned from LLDP-MED (volatile layer 9), or `None` to clear.
-    pub fn set_lldp(&mut self, settings: Option<&[(&str, &str)]>) -> Result<Arc<Config>, ConfigError> {
+    pub fn set_lldp(
+        &mut self,
+        settings: Option<&[(&str, &str)]>,
+    ) -> Result<Arc<Config>, ConfigError> {
         match settings {
             Some(settings) => {
                 let mut root = Element::new("config");
                 for (id, value) in settings {
                     root.children.push(Node::Element(
-                        Element::new("setting").with_attr("id", id).with_attr("value", value),
+                        Element::new("setting")
+                            .with_attr("id", id)
+                            .with_attr("value", value),
                     ));
                 }
                 self.write_layer(Layer::Lldp, &root)
@@ -516,7 +565,10 @@ impl ConfigStore {
     /// The admin password when there is no digest file: `login_password`,
     /// or the factory default when that is absent or empty.
     fn fallback_web_password(&self) -> &str {
-        self.current.setting("login_password").filter(|p| !p.is_empty()).unwrap_or(DEFAULT_WEB_PASSWORD)
+        self.current
+            .setting("login_password")
+            .filter(|p| !p.is_empty())
+            .unwrap_or(DEFAULT_WEB_PASSWORD)
     }
 
     /// Change the admin password: rewrites the digest file in stock's format

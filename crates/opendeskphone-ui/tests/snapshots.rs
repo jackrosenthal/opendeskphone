@@ -17,7 +17,9 @@ const MONO: u64 = 5_000_000;
 const UNIX: u64 = 1_794_607_087;
 
 fn out_dir(model: Model) -> PathBuf {
-    let d = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("ui-snapshots").join(model.name());
+    let d = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("ui-snapshots")
+        .join(model.name());
     std::fs::create_dir_all(&d).unwrap();
     d
 }
@@ -67,18 +69,34 @@ impl Rig {
         let store = Store::new(model);
         let mut ui = Ui::from_hal(&mut hal, store.clone(), config(model));
         ui.set_fixed_time(Some((MONO, UNIX)));
-        Rig { model, store, ui, sim }
+        Rig {
+            model,
+            store,
+            ui,
+            sim,
+        }
     }
 
     fn shot(&mut self, name: &str) {
         self.ui.pump();
         let frame = self.sim.frame(Screen::Main).expect("main frame");
         // Something was drawn: the frame is not one flat color.
-        assert!(frame.pixels.iter().any(|p| *p != frame.pixels[0]), "{name}: blank frame");
+        assert!(
+            frame.pixels.iter().any(|p| *p != frame.pixels[0]),
+            "{name}: blank frame"
+        );
         let scale = if self.model.is_color() { 1 } else { 2 };
-        write_png(&out_dir(self.model).join(format!("{name}.png")), &frame, scale);
+        write_png(
+            &out_dir(self.model).join(format!("{name}.png")),
+            &frame,
+            scale,
+        );
         if let Some(side) = self.sim.frame(Screen::Side) {
-            write_png(&out_dir(self.model).join(format!("{name}-side.png")), &side, 2);
+            write_png(
+                &out_dir(self.model).join(format!("{name}-side.png")),
+                &side,
+                2,
+            );
         }
     }
 
@@ -88,7 +106,9 @@ impl Rig {
     }
 
     fn show(&mut self, screen: &str) {
-        let p = self.store.send(Command::ShowScreen { name: screen.into() });
+        let p = self.store.send(Command::ShowScreen {
+            name: screen.into(),
+        });
         self.ui.pump();
         assert_eq!(p.wait(), Ok(Reply::Done), "{screen}");
     }
@@ -105,7 +125,11 @@ impl Rig {
         });
         self.store.update::<Network, _>(|n| {
             n.phase = NetPhase::Up;
-            n.lan = PortLink { up: true, speed: 100, full_duplex: true };
+            n.lan = PortLink {
+                up: true,
+                speed: 100,
+                full_duplex: true,
+            };
             n.ipv4 = Ipv4State {
                 source: AddrSource::Dhcp,
                 address: Some(Ipv4Addr::new(198, 18, 15, 87)),
@@ -120,29 +144,48 @@ impl Rig {
                 let mut acct = Account::new(AccountId(i));
                 acct.label = format!("10{i}");
                 acct.user = format!("10{i}");
-                acct.display_name = if i == 0 { "Jordan Example".into() } else { "Front Desk".into() };
+                acct.display_name = if i == 0 {
+                    "Jordan Example".into()
+                } else {
+                    "Front Desk".into()
+                };
                 acct.server = "pbx.example.invalid".into();
                 acct.registration = if i == 0 {
-                    Registration::Registered { host: ActiveHost::Primary, expires_mono_ms: MONO + 60_000 }
+                    Registration::Registered {
+                        host: ActiveHost::Primary,
+                        expires_mono_ms: MONO + 60_000,
+                    }
                 } else {
-                    Registration::Failed { code: 403, reason: "Forbidden".into(), retry_mono_ms: MONO + 30_000 }
+                    Registration::Failed {
+                        code: 403,
+                        reason: "Forbidden".into(),
+                        retry_mono_ms: MONO + 30_000,
+                    }
                 };
                 a.accounts.push(acct);
             }
             a.default_account = Some(AccountId(0));
         });
         self.store.update::<Presence, _>(|p| {
-            for (i, (name, state)) in
-                [("Alice", BlfState::Idle), ("Bob", BlfState::InUse), ("Carol", BlfState::Ringing), ("Dave", BlfState::Unavailable)]
-                    .into_iter()
-                    .enumerate()
+            for (i, (name, state)) in [
+                ("Alice", BlfState::Idle),
+                ("Bob", BlfState::InUse),
+                ("Carol", BlfState::Ringing),
+                ("Dave", BlfState::Unavailable),
+            ]
+            .into_iter()
+            .enumerate()
             {
                 p.entries.push(BlfEntry {
                     id: format!("blf{i}"),
                     label: name.into(),
                     number: format!("20{i}"),
                     state,
-                    status_text: if i == 0 { "Available".into() } else { String::new() },
+                    status_text: if i == 0 {
+                        "Available".into()
+                    } else {
+                        String::new()
+                    },
                     ..Default::default()
                 });
             }
@@ -154,23 +197,48 @@ impl Rig {
                     2 | 3 => LineKeyBinding::Blf(format!("blf{}", i - 2)),
                     _ => LineKeyBinding::Unused,
                 };
-                k.line_keys.push(LineKey { index: i, binding, label: String::new(), lamp: LampState::OFF, calls: vec![] });
+                k.line_keys.push(LineKey {
+                    index: i,
+                    binding,
+                    label: String::new(),
+                    lamp: LampState::OFF,
+                    calls: vec![],
+                });
             }
             for i in 0..model.blf_keys().min(6) {
                 k.rapid_dial.push(RapidDialKey {
                     index: i,
                     page: 0,
                     entry: format!("blf{}", i % 4),
-                    label: ["Alice", "Bob", "Carol", "Dave", "Sales Queue", "Parking 701"][i as usize].into(),
+                    label: [
+                        "Alice",
+                        "Bob",
+                        "Carol",
+                        "Dave",
+                        "Sales Queue",
+                        "Parking 701",
+                    ][i as usize]
+                        .into(),
                     number: format!("20{i}"),
-                    lamp: if i == 1 { LampState::solid(LampColor::Red) } else { LampState::solid(LampColor::Green) },
+                    lamp: if i == 1 {
+                        LampState::solid(LampColor::Red)
+                    } else {
+                        LampState::solid(LampColor::Green)
+                    },
                 });
             }
             k.rapid_pages = 3;
             k.message_lamp = LampState::blinking(LampColor::Red, Blink::Slow);
         });
         self.store.update::<Mwi, _>(|m| {
-            m.accounts.push(MwiAccount { account: AccountId(0), waiting: true, new: 3, old: 1, urgent_new: 0, urgent_old: 0 })
+            m.accounts.push(MwiAccount {
+                account: AccountId(0),
+                waiting: true,
+                new: 3,
+                old: 1,
+                urgent_new: 0,
+                urgent_old: 0,
+            })
         });
         self.store.update::<CallLog, _>(|l| {
             for (i, (kind, name, number)) in [
@@ -186,7 +254,11 @@ impl Rig {
                 l.push(CallLogEntry {
                     id: 0,
                     kind,
-                    party: Party { name: name.into(), number: number.into(), uri: String::new() },
+                    party: Party {
+                        name: name.into(),
+                        number: number.into(),
+                        uri: String::new(),
+                    },
                     account: AccountId(0),
                     start_unix: UNIX - 86_400 + i as u64 * 4000,
                     duration_secs: 65 * i as u32,
@@ -213,14 +285,25 @@ impl Rig {
                 });
             }
         });
-        self.store.update::<Update, _>(|u| u.running_bank = Some(Bank::B));
-        self.store.update::<Audio, _>(|a| a.dsp = DspStatus::Running);
+        self.store
+            .update::<Update, _>(|u| u.running_bank = Some(Bank::B));
+        self.store
+            .update::<Audio, _>(|a| a.dsp = DspStatus::Running);
     }
 
     fn call(&mut self, direction: Direction, state: CallState, name: &str, number: &str) -> CallId {
         let id = self.store.next_call_id();
         self.store.update::<Calls, _>(|c| {
-            let mut call = Call::new(id, AccountId(0), direction, Party { name: name.into(), number: number.into(), uri: String::new() });
+            let mut call = Call::new(
+                id,
+                AccountId(0),
+                direction,
+                Party {
+                    name: name.into(),
+                    number: number.into(),
+                    uri: String::new(),
+                },
+            );
             if state.is_established() {
                 call.connected_mono_ms = Some(MONO - 83_000);
                 call.codec = Some(Codec::G722);
@@ -246,20 +329,49 @@ fn sample_app(model: Model) -> (AppView, opendeskphone_ui::AppEvents) {
     let m = view.metrics();
     {
         let mut t = view.batch();
-        let title = t.create(WidgetKind::Text, None, av::Rect::new(0, 0, m.width, m.title_height));
+        let title = t.create(
+            WidgetKind::Text,
+            None,
+            av::Rect::new(0, 0, m.width, m.title_height),
+        );
         t.set_text(title, "Voicemail \u{2013} INBOX");
         t.set_font(title, av::Font::Title);
-        t.set_colors(title, av::Color::Theme(av::ThemeColor::TitleForeground), av::Color::Theme(av::ThemeColor::TitleBackground));
+        t.set_colors(
+            title,
+            av::Color::Theme(av::ThemeColor::TitleForeground),
+            av::Color::Theme(av::ThemeColor::TitleBackground),
+        );
         t.set_align(title, av::Align::Center, av::VAlign::Middle);
-        let list = t.create(WidgetKind::List, None, av::Rect::new(0, m.title_height as i16, m.width, m.height - m.title_height));
-        t.list_set_columns(list, &[av::Column::px(m.row_height + 4), av::Column::rest(), av::Column::percent(30).align(av::Align::Right)]);
+        let list = t.create(
+            WidgetKind::List,
+            None,
+            av::Rect::new(0, m.title_height as i16, m.width, m.height - m.title_height),
+        );
+        t.list_set_columns(
+            list,
+            &[
+                av::Column::px(m.row_height + 4),
+                av::Column::rest(),
+                av::Column::percent(30).align(av::Align::Right),
+            ],
+        );
         t.list_set_rows(
             list,
             (0..7)
                 .map(|i| {
                     vec![
                         av::Cell::icon(if i < 2 { "voicemail" } else { "ok" }),
-                        av::Cell::text(["Alice Example", "Bob Builder", "15555550123", "Carol", "Dave", "Erin", "Frank"][i]),
+                        av::Cell::text(
+                            [
+                                "Alice Example",
+                                "Bob Builder",
+                                "15555550123",
+                                "Carol",
+                                "Dave",
+                                "Erin",
+                                "Frank",
+                            ][i],
+                        ),
                         av::Cell::text(format!("0:{:02}", 12 + i * 7)),
                     ]
                 })
@@ -294,18 +406,37 @@ fn form_app(model: Model) -> (AppView, opendeskphone_ui::AppEvents) {
         (true, false) => (4, 0, lh + 4),
     };
     let w = m.width - 2 * x as u16;
-    let label = t.create(WidgetKind::Text, None, av::Rect::new(x, (top + 2) as i16, w, lh));
+    let label = t.create(
+        WidgetKind::Text,
+        None,
+        av::Rect::new(x, (top + 2) as i16, w, lh),
+    );
     t.set_text(label, "Extension");
-    let ext = t.create(WidgetKind::Input, None, av::Rect::new(x, (top + lh + 4) as i16, w, ih));
+    let ext = t.create(
+        WidgetKind::Input,
+        None,
+        av::Rect::new(x, (top + lh + 4) as i16, w, ih),
+    );
     t.input_set_mode(ext, av::InputMode::Numeric);
     t.set_text(ext, "1042");
-    let label2 = t.create(WidgetKind::Text, None, av::Rect::new(x, (top + lh + ih + 8) as i16, w, lh));
+    let label2 = t.create(
+        WidgetKind::Text,
+        None,
+        av::Rect::new(x, (top + lh + ih + 8) as i16, w, lh),
+    );
     t.set_text(label2, "PIN");
-    let pin = t.create(WidgetKind::Input, None, av::Rect::new(x, (top + 2 * lh + ih + 10) as i16, w, ih));
+    let pin = t.create(
+        WidgetKind::Input,
+        None,
+        av::Rect::new(x, (top + 2 * lh + ih + 10) as i16, w, ih),
+    );
     t.input_set_mode(pin, av::InputMode::Pin);
     t.input_set_placeholder(pin, "Required");
     t.focus(Some(ext));
-    t.set_softkeys(None, vec![av::Softkey::new(1, "Log in"), av::Softkey::new(2, "Cancel")]);
+    t.set_softkeys(
+        None,
+        vec![av::Softkey::new(1, "Log in"), av::Softkey::new(2, "Cancel")],
+    );
     drop(t);
     (view, events)
 }
@@ -325,21 +456,32 @@ fn all_screens(model: Model) {
     r.shot("01-boot-3-apps");
     r.store.set_health(Subsystem::Apps, HealthStatus::Ok);
     r.shot("01-boot-4-web");
-    r.store.update::<System, _>(|s| s.phase = Phase::NetworkWait);
+    r.store
+        .update::<System, _>(|s| s.phase = Phase::NetworkWait);
     r.shot("02-network-wait");
     r.store.update::<System, _>(|s| s.phase = Phase::Recovery);
     r.shot("03-recovery");
     assert_eq!(r.ui.screen_name(), "recovery");
 
     // Provisioning.
-    r.store.update::<System, _>(|s| s.phase = Phase::Provisioning);
-    r.store.update::<Provisioning, _>(|p| p.phase = ProvisionPhase::Discovering);
+    r.store
+        .update::<System, _>(|s| s.phase = Phase::Provisioning);
+    r.store
+        .update::<Provisioning, _>(|p| p.phase = ProvisionPhase::Discovering);
     r.shot("04-prov-discovering");
     r.store.update::<Provisioning, _>(|p| {
         p.phase = ProvisionPhase::AwaitingServer;
         p.discovered = vec![
-            DiscoveredServer { source: DiscoverySource::Mdns, name: "Office PBX".into(), address: "198.18.15.2:5060".into() },
-            DiscoveredServer { source: DiscoverySource::DhcpOption66, name: String::new(), address: "pbx.example.invalid".into() },
+            DiscoveredServer {
+                source: DiscoverySource::Mdns,
+                name: "Office PBX".into(),
+                address: "198.18.15.2:5060".into(),
+            },
+            DiscoveredServer {
+                source: DiscoverySource::DhcpOption66,
+                name: String::new(),
+                address: "pbx.example.invalid".into(),
+            },
         ];
     });
     r.shot("05-prov-servers");
@@ -355,7 +497,11 @@ fn all_screens(model: Model) {
     r.store.update::<Provisioning, _>(|p| {
         p.phase = ProvisionPhase::AwaitingUser;
         p.users = (0..9)
-            .map(|i| ProvisionUser { id: format!("10{i}"), name: format!("User Number {i}"), needs_pin: i % 2 == 0 })
+            .map(|i| ProvisionUser {
+                id: format!("10{i}"),
+                name: format!("User Number {i}"),
+                needs_pin: i % 2 == 0,
+            })
             .collect();
     });
     r.shot("07-prov-users");
@@ -373,7 +519,8 @@ fn all_screens(model: Model) {
         }
     });
     r.shot("09-prov-failed");
-    r.store.update::<Provisioning, _>(|p| p.phase = ProvisionPhase::Provisioned);
+    r.store
+        .update::<Provisioning, _>(|p| p.phase = ProvisionPhase::Provisioned);
 
     // Idle.
     r.running();
@@ -397,12 +544,20 @@ fn all_screens(model: Model) {
         r.tap(Key::Digit(k));
     }
     assert_eq!(r.ui.screen_name(), "dialer");
-    assert_eq!(r.store.get::<opendeskphone_state::Ui>().dial_buffer, "5550123");
+    assert_eq!(
+        r.store.get::<opendeskphone_state::Ui>().dial_buffer,
+        "5550123"
+    );
     r.shot("12-dialer");
     r.tap(Key::Cancel);
 
     // Calls.
-    let c1 = r.call(Direction::Incoming, CallState::Ringing, "Alice Example", "1002");
+    let c1 = r.call(
+        Direction::Incoming,
+        CallState::Ringing,
+        "Alice Example",
+        "1002",
+    );
     r.shot("13-call-incoming");
     assert_eq!(r.ui.screen_name(), "call");
     r.store.update::<Calls, _>(|c| {
@@ -422,7 +577,12 @@ fn all_screens(model: Model) {
     r.ui.set_fixed_time(Some((MONO + 3000, UNIX + 3)));
     r.ui.pump();
     r.store.update::<Audio, _>(|a| a.muted = false);
-    r.store.update::<Calls, _>(|c| c.get_mut(c1).unwrap().state = CallState::Held { local: true, remote: false });
+    r.store.update::<Calls, _>(|c| {
+        c.get_mut(c1).unwrap().state = CallState::Held {
+            local: true,
+            remote: false,
+        }
+    });
     r.call(Direction::Outgoing, CallState::Active, "", "15555550123");
     r.shot("16-call-two");
     r.store.update::<Calls, _>(|c| {
@@ -434,7 +594,12 @@ fn all_screens(model: Model) {
     r.shot("17-call-conference");
     r.end_calls();
     assert_eq!(r.ui.screen_name(), "idle");
-    r.call(Direction::Outgoing, CallState::Ringback { early_media: false }, "Bob Builder", "1003");
+    r.call(
+        Direction::Outgoing,
+        CallState::Ringback { early_media: false },
+        "Bob Builder",
+        "1003",
+    );
     r.shot("18-call-outgoing");
     r.end_calls();
 
@@ -501,7 +666,8 @@ fn all_screens(model: Model) {
     r.ui.pump();
     assert_eq!(r.ui.screen_name(), "idle");
     if model.wifi_adapter() {
-        r.store.update::<Network, _>(|n| n.wifi.adapter_update = Some(42));
+        r.store
+            .update::<Network, _>(|n| n.wifi.adapter_update = Some(42));
         r.shot("34-adapter-update");
         assert_eq!(r.ui.screen_name(), "adapter-update");
         r.store.update::<Network, _>(|n| {
@@ -570,10 +736,18 @@ fn idle_app_view() {
             let line = t.create(WidgetKind::Text, None, av::Rect::new(0, 0, area.width, lh));
             t.set_text(line, "Status: Available");
             t.set_align(line, av::Align::Center, av::VAlign::Middle);
-            let line2 = t.create(WidgetKind::Text, None, av::Rect::new(0, lh as i16, area.width, lh));
+            let line2 = t.create(
+                WidgetKind::Text,
+                None,
+                av::Rect::new(0, lh as i16, area.width, lh),
+            );
             t.set_text(line2, "In the office until 5");
             t.set_align(line2, av::Align::Center, av::VAlign::Middle);
-            t.set_colors(line2, av::Color::Theme(av::ThemeColor::Secondary), av::Color::Default);
+            t.set_colors(
+                line2,
+                av::Color::Theme(av::ThemeColor::Secondary),
+                av::Color::Default,
+            );
         }
         r.ui.handle().add_idle_view(view.clone());
         r.shot("50-idle-app");
@@ -597,7 +771,10 @@ fn idle_service_icons() {
         r.running();
         r.store.update::<CallLog, _>(|l| l.missed_unseen = 0);
         r.store.update::<Accounts, _>(|a| {
-            a.accounts[0].registration = Registration::Registered { host: ActiveHost::Primary, expires_mono_ms: MONO + 60_000 }
+            a.accounts[0].registration = Registration::Registered {
+                host: ActiveHost::Primary,
+                expires_mono_ms: MONO + 60_000,
+            }
         });
         r.shot("60-idle-registered");
         let registered = r.sim.frame(Screen::Main).unwrap().pixels;
@@ -623,8 +800,14 @@ fn idle_service_icons() {
         r.shot("62-idle-link-down");
         let link_down = r.sim.frame(Screen::Main).unwrap().pixels;
 
-        assert!(registered != unregistered, "{model:?}: no icon for no registration");
-        assert!(unregistered != link_down, "{model:?}: the two icons are the same");
+        assert!(
+            registered != unregistered,
+            "{model:?}: no icon for no registration"
+        );
+        assert!(
+            unregistered != link_down,
+            "{model:?}: the two icons are the same"
+        );
         assert!(registered != link_down, "{model:?}: no icon for no link");
     }
 }
@@ -640,7 +823,11 @@ fn bluetooth() {
     r.running();
     r.store.update::<CallLog, _>(|l| l.missed_unseen = 0);
     r.ui.pump();
-    let dev = |addr: &str, name: &str, rssi: i8| BluetoothDevice { addr: addr.into(), name: name.into(), rssi };
+    let dev = |addr: &str, name: &str, rssi: i8| BluetoothDevice {
+        addr: addr.into(),
+        name: name.into(),
+        rssi,
+    };
     r.store.update::<Bluetooth, _>(|b| {
         b.present = true;
         b.powered = true;
@@ -664,11 +851,17 @@ fn bluetooth() {
     });
     r.shot("83-bt-pairing");
     r.store.update::<Bluetooth, _>(|b| {
-        b.pairing = Some(BluetoothPairing { addr: "5C:F3:70:11:22:33".into(), name: "Plantronics Voyager".into(), passkey: Some(42), pin_needed: false });
+        b.pairing = Some(BluetoothPairing {
+            addr: "5C:F3:70:11:22:33".into(),
+            name: "Plantronics Voyager".into(),
+            passkey: Some(42),
+            pin_needed: false,
+        });
     });
     r.show("bluetooth");
     r.shot("84-bt-confirm");
-    r.store.update::<Bluetooth, _>(|b| b.pairing.as_mut().unwrap().pin_needed = true);
+    r.store
+        .update::<Bluetooth, _>(|b| b.pairing.as_mut().unwrap().pin_needed = true);
     r.show("bluetooth");
     r.shot("85-bt-pin-question");
     for d in [0, 0, 0] {
@@ -678,7 +871,10 @@ fn bluetooth() {
     r.store.update::<Bluetooth, _>(|b| {
         b.pairing = None;
         b.pairing_with.clear();
-        b.paired = vec![dev("5C:F3:70:11:22:33", "Plantronics Voyager", 0), dev("00:0D:44:AA:BB:CC", "Office Headset", 0)];
+        b.paired = vec![
+            dev("5C:F3:70:11:22:33", "Plantronics Voyager", 0),
+            dev("00:0D:44:AA:BB:CC", "Office Headset", 0),
+        ];
         b.connected = "5C:F3:70:11:22:33".into();
         b.found.retain(|d| d.addr != "5C:F3:70:11:22:33");
         b.discovering = true;
@@ -690,7 +886,11 @@ fn bluetooth() {
     r.shot("88-bt-paired-done");
     r.store.update::<Bluetooth, _>(|b| {
         for i in 0..6 {
-            b.found.push(dev(&format!("00:00:00:00:00:0{i}"), &format!("Headset {}", i + 1), -85));
+            b.found.push(dev(
+                &format!("00:00:00:00:00:0{i}"),
+                &format!("Headset {}", i + 1),
+                -85,
+            ));
         }
     });
     for _ in 0..6 {
@@ -704,9 +904,11 @@ fn bluetooth() {
         b.discovering = false;
     });
     r.shot("90-bt-nothing-found");
-    r.store.update::<Bluetooth, _>(|b| b.error = "pairing with Plantronics Voyager failed".into());
+    r.store
+        .update::<Bluetooth, _>(|b| b.error = "pairing with Plantronics Voyager failed".into());
     r.shot("91-bt-error");
-    r.store.update::<Bluetooth, _>(|b| *b = Bluetooth::default());
+    r.store
+        .update::<Bluetooth, _>(|b| *b = Bluetooth::default());
     r.show("bluetooth");
     r.shot("92-bt-no-controller");
 }
@@ -720,17 +922,36 @@ fn alarm_clock() {
         r.running();
         r.store.update::<CallLog, _>(|l| l.missed_unseen = 0);
         r.store.update::<Accounts, _>(|a| {
-            a.accounts[0].registration = Registration::Registered { host: ActiveHost::Primary, expires_mono_ms: MONO + 60_000 }
+            a.accounts[0].registration = Registration::Registered {
+                host: ActiveHost::Primary,
+                expires_mono_ms: MONO + 60_000,
+            }
         });
         r.ui.pump();
         let plain = r.sim.frame(Screen::Main).unwrap().pixels;
         r.store.update::<Alarms, _>(|a| {
-            a.alarms = vec![Alarm { id: 1, hour: 8, minute: 0, days: 0b0111110, tone: "Osmium".into(), enabled: true }];
+            a.alarms = vec![Alarm {
+                id: 1,
+                hour: 8,
+                minute: 0,
+                days: 0b0111110,
+                tone: "Osmium".into(),
+                enabled: true,
+            }];
             a.icon = true;
         });
         r.shot("70-idle-alarm-icon");
-        assert!(plain != r.sim.frame(Screen::Main).unwrap().pixels, "{model:?}: no icon for an upcoming alarm");
-        r.store.update::<Alarms, _>(|a| a.ringing = Some(AlarmRinging { id: 1, hour: 8, minute: 0 }));
+        assert!(
+            plain != r.sim.frame(Screen::Main).unwrap().pixels,
+            "{model:?}: no icon for an upcoming alarm"
+        );
+        r.store.update::<Alarms, _>(|a| {
+            a.ringing = Some(AlarmRinging {
+                id: 1,
+                hour: 8,
+                minute: 0,
+            })
+        });
         r.ui.pump();
         assert_eq!(r.ui.screen_name(), "alarm");
         r.shot("71-alarm-ringing");
@@ -742,8 +963,12 @@ fn alarm_clock() {
 fn d80_touch_calls() {
     use opendeskphone_ui::Hit;
     fn tap(r: &mut Rig, hit: Hit) {
-        let at = r.ui.canvas().hit_rect(hit).unwrap_or_else(|| panic!("no region {hit:?}"));
-        r.sim.touch_tap((at.x + at.w / 2) as u16, (at.y + at.h / 2) as u16);
+        let at =
+            r.ui.canvas()
+                .hit_rect(hit)
+                .unwrap_or_else(|| panic!("no region {hit:?}"));
+        r.sim
+            .touch_tap((at.x + at.w / 2) as u16, (at.y + at.h / 2) as u16);
         r.ui.pump();
     }
     let model = Model::D80;
@@ -760,7 +985,11 @@ fn d80_touch_calls() {
     let area = opendeskphone_ui::idle_app_area(model);
     {
         let mut t = view.batch();
-        let line = t.create(WidgetKind::Text, None, av::Rect::new(0, 0, area.width, area.height));
+        let line = t.create(
+            WidgetKind::Text,
+            None,
+            av::Rect::new(0, 0, area.width, area.height),
+        );
         t.set_text(line, "Status: Available");
         t.set_align(line, av::Align::Center, av::VAlign::Middle);
     }
@@ -782,7 +1011,11 @@ fn d80_touch_calls() {
     r.store.update::<Features, _>(|f| *f = (*features).clone());
     r.store.update::<CallLog, _>(|l| *l = (*log).clone());
     // A phone with no account.
-    let (accounts, keys, mwi) = (r.store.get::<Accounts>(), r.store.get::<Keys>(), r.store.get::<Mwi>());
+    let (accounts, keys, mwi) = (
+        r.store.get::<Accounts>(),
+        r.store.get::<Keys>(),
+        r.store.get::<Mwi>(),
+    );
     r.store.update::<Accounts, _>(|a| *a = Accounts::default());
     r.store.update::<Keys, _>(|k| k.line_keys.clear());
     r.store.update::<Mwi, _>(|m| *m = Mwi::default());
@@ -795,12 +1028,30 @@ fn d80_touch_calls() {
     // of the phone's, and for one app that has a glyph of its own.
     let apps = r.store.get::<Apps>();
     r.store.update::<Apps, _>(|a| {
-        a.installed.push(AppInfo { name: "alarms".into(), display_name: "Alarms".into(), icon: "app-alarms".into(), ..Default::default() });
-        a.installed.push(AppInfo { name: "weather".into(), display_name: "Weather".into(), glyph: Some(sun_glyph()), ..Default::default() });
+        a.installed.push(AppInfo {
+            name: "alarms".into(),
+            display_name: "Alarms".into(),
+            icon: "app-alarms".into(),
+            ..Default::default()
+        });
+        a.installed.push(AppInfo {
+            name: "weather".into(),
+            display_name: "Weather".into(),
+            glyph: Some(sun_glyph()),
+            ..Default::default()
+        });
     });
     let app = |name: &str| opendeskphone_ui::IdleSoftkey::App(name.into());
-    let keys = vec![app("voicemail"), app("alarms"), app("weather"), opendeskphone_ui::IdleSoftkey::Contacts];
-    r.ui.handle().set_config(UiConfig { idle_softkeys: keys, ..config(model) });
+    let keys = vec![
+        app("voicemail"),
+        app("alarms"),
+        app("weather"),
+        opendeskphone_ui::IdleSoftkey::Contacts,
+    ];
+    r.ui.handle().set_config(UiConfig {
+        idle_softkeys: keys,
+        ..config(model)
+    });
     r.shot("60d-touch-idle-apps");
     r.ui.handle().set_config(config(model));
     r.store.update::<Apps, _>(|a| *a = (*apps).clone());
@@ -818,7 +1069,12 @@ fn d80_touch_calls() {
     assert_eq!(r.ui.screen_name(), "idle");
 
     // Calls.
-    let c1 = r.call(Direction::Incoming, CallState::Ringing, "Alice Example", "1002");
+    let c1 = r.call(
+        Direction::Incoming,
+        CallState::Ringing,
+        "Alice Example",
+        "1002",
+    );
     r.store.update::<Keys, _>(|k| {
         k.line_keys[0].calls = vec![c1];
         k.line_keys[0].lamp = LampState::blinking(LampColor::Green, Blink::Fast);
@@ -836,7 +1092,8 @@ fn d80_touch_calls() {
         a.path = AudioPath::Speaker;
         a.muted = true;
     });
-    r.store.update::<Keys, _>(|k| k.line_keys[0].lamp = LampState::solid(LampColor::Green));
+    r.store
+        .update::<Keys, _>(|k| k.line_keys[0].lamp = LampState::solid(LampColor::Green));
     r.shot("64-touch-call-active");
     tap(&mut r, Hit::Custom(1));
     for d in [4, 2] {
@@ -856,14 +1113,34 @@ fn d80_touch_calls() {
         a.path = AudioPath::Handset;
         a.muted = false;
     });
-    r.store.update::<Calls, _>(|c| c.get_mut(c1).unwrap().state = CallState::Held { local: true, remote: false });
+    r.store.update::<Calls, _>(|c| {
+        c.get_mut(c1).unwrap().state = CallState::Held {
+            local: true,
+            remote: false,
+        }
+    });
     r.call(Direction::Outgoing, CallState::Active, "", "15555550123");
-    r.call(Direction::Outgoing, CallState::Ringback { early_media: false }, "Bob Builder", "1003");
+    r.call(
+        Direction::Outgoing,
+        CallState::Ringback { early_media: false },
+        "Bob Builder",
+        "1003",
+    );
     r.shot("67-touch-call-three");
     // A call that rings during a call: its buttons are on its card.
     r.end_calls();
-    let c1 = r.call(Direction::Outgoing, CallState::Active, "Alice Example", "1002");
-    r.call(Direction::Incoming, CallState::Ringing, "Bob Builder", "1003");
+    let c1 = r.call(
+        Direction::Outgoing,
+        CallState::Active,
+        "Alice Example",
+        "1002",
+    );
+    r.call(
+        Direction::Incoming,
+        CallState::Ringing,
+        "Bob Builder",
+        "1003",
+    );
     r.store.update::<Calls, _>(|c| c.focused = Some(c1));
     r.shot("68-touch-call-waiting");
     r.end_calls();
@@ -875,19 +1152,30 @@ fn d80_touch_calls() {
 fn sun_glyph() -> Mask {
     let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5" fill="#000"/><path fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>"##;
     let height = opendeskphone_ui::glyph_height(Model::D80) as u32;
-    let m = opendeskphone_svg::glyph(svg.as_bytes()).unwrap().into_iter().find(|m| m.height == height).unwrap();
-    Mask { width: m.width as u16, height: m.height as u16, alpha: m.alpha.into() }
+    let m = opendeskphone_svg::glyph(svg.as_bytes())
+        .unwrap()
+        .into_iter()
+        .find(|m| m.height == height)
+        .unwrap();
+    Mask {
+        width: m.width as u16,
+        height: m.height as u16,
+        alpha: m.alpha.into(),
+    }
 }
 
 /// The region registered with `hit` in the picture on the screen.
 fn region(r: &Rig, hit: opendeskphone_ui::Hit) -> opendeskphone_ui::gfx::IRect {
-    r.ui.canvas().hit_rect(hit).unwrap_or_else(|| panic!("no region {hit:?} on {}", r.ui.screen_name()))
+    r.ui.canvas()
+        .hit_rect(hit)
+        .unwrap_or_else(|| panic!("no region {hit:?} on {}", r.ui.screen_name()))
 }
 
 /// A finger down and up on the region registered with `hit`.
 fn touch(r: &mut Rig, hit: opendeskphone_ui::Hit) {
     let rect = region(r, hit);
-    r.sim.touch_tap((rect.x + rect.w / 2) as u16, (rect.y + rect.h / 2) as u16);
+    r.sim
+        .touch_tap((rect.x + rect.w / 2) as u16, (rect.y + rect.h / 2) as u16);
     r.ui.pump();
 }
 
@@ -896,18 +1184,27 @@ fn touch(r: &mut Rig, hit: opendeskphone_ui::Hit) {
 /// the level slider, the theme and ringtone choosers, and the settings.
 #[test]
 fn d80_touch() {
-    use opendeskphone_ui::osk::Cap;
     use opendeskphone_ui::Hit;
+    use opendeskphone_ui::osk::Cap;
     let row = |row: u32| Hit::Row { list: 0, row };
     let mut r = Rig::new(Model::D80);
 
     // The keyboard of text: the provisioning server's address.
-    r.store.update::<System, _>(|s| s.phase = Phase::Provisioning);
+    r.store
+        .update::<System, _>(|s| s.phase = Phase::Provisioning);
     r.store.update::<Provisioning, _>(|p| {
         p.phase = ProvisionPhase::AwaitingServer;
         p.discovered = vec![
-            DiscoveredServer { source: DiscoverySource::Mdns, name: "Office PBX".into(), address: "198.18.15.2:5060".into() },
-            DiscoveredServer { source: DiscoverySource::DhcpOption66, name: String::new(), address: "pbx.example.invalid".into() },
+            DiscoveredServer {
+                source: DiscoverySource::Mdns,
+                name: "Office PBX".into(),
+                address: "198.18.15.2:5060".into(),
+            },
+            DiscoveredServer {
+                source: DiscoverySource::DhcpOption66,
+                name: String::new(),
+                address: "pbx.example.invalid".into(),
+            },
         ];
     });
     r.ui.pump();
@@ -925,12 +1222,22 @@ fn d80_touch() {
     // Contacting the server, with its Cancel; the extensions, narrowed.
     r.store.update::<Provisioning, _>(|p| {
         p.phase = ProvisionPhase::Handshaking;
-        p.server = Some(DiscoveredServer { source: DiscoverySource::Manual, name: "tu".into(), address: "tu".into() });
+        p.server = Some(DiscoveredServer {
+            source: DiscoverySource::Manual,
+            name: "tu".into(),
+            address: "tu".into(),
+        });
     });
     r.shot("t05-prov-contacting");
     r.store.update::<Provisioning, _>(|p| {
         p.phase = ProvisionPhase::AwaitingUser;
-        p.users = (0..30).map(|i| ProvisionUser { id: format!("1{i:02}"), name: format!("User Number {i}"), needs_pin: false }).collect();
+        p.users = (0..30)
+            .map(|i| ProvisionUser {
+                id: format!("1{i:02}"),
+                name: format!("User Number {i}"),
+                needs_pin: false,
+            })
+            .collect();
     });
     r.ui.pump();
     touch(&mut r, Hit::Custom(2));
@@ -939,7 +1246,8 @@ fn d80_touch() {
         touch(&mut r, Cap::Char(ch).hit());
     }
     r.shot("t06-prov-users-filter");
-    r.store.update::<Provisioning, _>(|p| p.phase = ProvisionPhase::Provisioned);
+    r.store
+        .update::<Provisioning, _>(|p| p.phase = ProvisionPhase::Provisioned);
 
     // Menus.
     r.running();
@@ -963,7 +1271,8 @@ fn d80_touch() {
     }
     r.shot("t15-osk-dial");
     // A rule that is on, with its number under it.
-    r.store.update::<Features, _>(|f| f.forward.always = "1099".into());
+    r.store
+        .update::<Features, _>(|f| f.forward.always = "1099".into());
     r.show("forward");
     r.shot("t18-forward");
     r.store.update::<Features, _>(|f| f.forward.always.clear());
@@ -990,7 +1299,13 @@ fn d80_touch() {
     assert_eq!(r.ui.screen_name(), "theme");
     r.shot("t24-theme");
     // The sheet shows the theme in use, second, after the one before it.
-    let first = r.ui.canvas().hits().iter().find_map(|(_, h)| if let Hit::Row { row, .. } = h { Some(*row) } else { None });
+    let first = r.ui.canvas().hits().iter().find_map(|(_, h)| {
+        if let Hit::Row { row, .. } = h {
+            Some(*row)
+        } else {
+            None
+        }
+    });
     touch(&mut r, row(first.unwrap()));
     r.shot("t25-theme-preview");
     touch(&mut r, Hit::Key(Key::Cancel));
@@ -1034,7 +1349,11 @@ fn bluetooth_d80() {
     r.running();
     r.store.update::<CallLog, _>(|l| l.missed_unseen = 0);
     r.ui.pump();
-    let dev = |addr: &str, name: &str, rssi: i8| BluetoothDevice { addr: addr.into(), name: name.into(), rssi };
+    let dev = |addr: &str, name: &str, rssi: i8| BluetoothDevice {
+        addr: addr.into(),
+        name: name.into(),
+        rssi,
+    };
     r.store.update::<Bluetooth, _>(|b| {
         b.present = true;
         b.powered = true;
@@ -1056,17 +1375,26 @@ fn bluetooth_d80() {
     });
     r.shot("83-bt-pairing");
     r.store.update::<Bluetooth, _>(|b| {
-        b.pairing = Some(BluetoothPairing { addr: "5C:F3:70:11:22:33".into(), name: "Plantronics Voyager".into(), passkey: Some(42), pin_needed: false });
+        b.pairing = Some(BluetoothPairing {
+            addr: "5C:F3:70:11:22:33".into(),
+            name: "Plantronics Voyager".into(),
+            passkey: Some(42),
+            pin_needed: false,
+        });
     });
     r.show("bluetooth");
     r.shot("84-bt-confirm");
-    r.store.update::<Bluetooth, _>(|b| b.pairing.as_mut().unwrap().pin_needed = true);
+    r.store
+        .update::<Bluetooth, _>(|b| b.pairing.as_mut().unwrap().pin_needed = true);
     r.show("bluetooth");
     r.shot("85-bt-pin-question");
     r.store.update::<Bluetooth, _>(|b| {
         b.pairing = None;
         b.pairing_with.clear();
-        b.paired = vec![dev("5C:F3:70:11:22:33", "Plantronics Voyager", 0), dev("00:0D:44:AA:BB:CC", "Office Headset", 0)];
+        b.paired = vec![
+            dev("5C:F3:70:11:22:33", "Plantronics Voyager", 0),
+            dev("00:0D:44:AA:BB:CC", "Office Headset", 0),
+        ];
         b.connected = "5C:F3:70:11:22:33".into();
         b.found.retain(|d| d.addr != "5C:F3:70:11:22:33");
         b.discovering = true;
@@ -1082,7 +1410,11 @@ fn bluetooth_d80() {
     touch(&mut r, opendeskphone_ui::Hit::Key(Key::Cancel));
     r.store.update::<Bluetooth, _>(|b| {
         for i in 0..6 {
-            b.found.push(dev(&format!("00:00:00:00:00:0{i}"), &format!("Headset {}", i + 1), -85));
+            b.found.push(dev(
+                &format!("00:00:00:00:00:0{i}"),
+                &format!("Headset {}", i + 1),
+                -85,
+            ));
         }
     });
     r.sim.touch_drag((400, 1000), (400, 300), 8);
@@ -1094,9 +1426,11 @@ fn bluetooth_d80() {
         b.discovering = false;
     });
     r.shot("90-bt-nothing-found");
-    r.store.update::<Bluetooth, _>(|b| b.error = "pairing with Plantronics Voyager failed".into());
+    r.store
+        .update::<Bluetooth, _>(|b| b.error = "pairing with Plantronics Voyager failed".into());
     r.shot("91-bt-error");
-    r.store.update::<Bluetooth, _>(|b| *b = Bluetooth::default());
+    r.store
+        .update::<Bluetooth, _>(|b| *b = Bluetooth::default());
     r.show("bluetooth");
     r.shot("92-bt-no-controller");
 }
@@ -1107,10 +1441,21 @@ fn alarm_clock_d80() {
     let mut r = Rig::new(Model::D80);
     r.running();
     r.store.update::<Alarms, _>(|a| {
-        a.alarms = vec![Alarm { id: 1, hour: 8, minute: 0, days: 0b0111110, tone: "Osmium".into(), enabled: true }];
+        a.alarms = vec![Alarm {
+            id: 1,
+            hour: 8,
+            minute: 0,
+            days: 0b0111110,
+            tone: "Osmium".into(),
+            enabled: true,
+        }];
         a.icon = true;
         a.snooze_secs = 600;
-        a.ringing = Some(AlarmRinging { id: 1, hour: 8, minute: 0 });
+        a.ringing = Some(AlarmRinging {
+            id: 1,
+            hour: 8,
+            minute: 0,
+        });
     });
     r.ui.pump();
     assert_eq!(r.ui.screen_name(), "alarm");
@@ -1175,7 +1520,13 @@ fn wifi_shots(model: Model) {
     assert_eq!(r.ui.screen_name(), "wifi-passphrase");
     r.shot("a2-wifi-passphrase");
     // "pal", the "l" still cycling (the clock stands still).
-    for key in [Key::Digit(7), Key::Digit(2), Key::Digit(5), Key::Digit(5), Key::Digit(5)] {
+    for key in [
+        Key::Digit(7),
+        Key::Digit(2),
+        Key::Digit(5),
+        Key::Digit(5),
+        Key::Digit(5),
+    ] {
         r.tap(key);
     }
     if touch_skin {
@@ -1197,7 +1548,11 @@ fn wifi_shots(model: Model) {
         n.uplink = Uplink::Wifi;
         n.lan.up = false;
         n.wifi.saved = vec![
-            WifiSaved { ssid: "Office".into(), security: WifiSecurity::Wpa2Personal, ..Default::default() },
+            WifiSaved {
+                ssid: "Office".into(),
+                security: WifiSecurity::Wpa2Personal,
+                ..Default::default()
+            },
             WifiSaved {
                 ssid: "Branch".into(),
                 security: WifiSecurity::Wpa2Personal,
@@ -1211,18 +1566,38 @@ fn wifi_shots(model: Model) {
                 ..Default::default()
             },
         ];
-        n.wifi.status = WifiStatus::Connected { ssid: "Office".into(), bssid: "02:00:00:00:00:01".into(), signal_dbm: -48, freq_mhz: 2437 };
+        n.wifi.status = WifiStatus::Connected {
+            ssid: "Office".into(),
+            bssid: "02:00:00:00:00:01".into(),
+            signal_dbm: -48,
+            freq_mhz: 2437,
+        };
     });
     r.show("wifi");
     r.shot("a3-wifi-connected");
-    r.store.update::<Network, _>(|n| n.wifi.status = WifiStatus::Connecting { ssid: "Office".into() });
+    r.store.update::<Network, _>(|n| {
+        n.wifi.status = WifiStatus::Connecting {
+            ssid: "Office".into(),
+        }
+    });
     r.shot("a4-wifi-connecting");
-    r.store.update::<Network, _>(|n| n.wifi.status = WifiStatus::Failed { ssid: "Office".into(), failure: WifiFailure::WrongPassphrase });
+    r.store.update::<Network, _>(|n| {
+        n.wifi.status = WifiStatus::Failed {
+            ssid: "Office".into(),
+            failure: WifiFailure::WrongPassphrase,
+        }
+    });
     r.shot("a5-wifi-failed");
-    r.store.update::<Network, _>(|n| n.wifi.status = WifiStatus::Disconnected);
+    r.store
+        .update::<Network, _>(|n| n.wifi.status = WifiStatus::Disconnected);
     r.shot("a6-wifi-disconnected");
     r.store.update::<Network, _>(|n| {
-        n.wifi.status = WifiStatus::Connected { ssid: "Office".into(), bssid: "02:00:00:00:00:01".into(), signal_dbm: -48, freq_mhz: 2437 }
+        n.wifi.status = WifiStatus::Connected {
+            ssid: "Office".into(),
+            bssid: "02:00:00:00:00:01".into(),
+            signal_dbm: -48,
+            freq_mhz: 2437,
+        }
     });
     choose(&mut r, 0);
     assert_eq!(r.ui.screen_name(), "wifi-network");
@@ -1253,7 +1628,8 @@ fn wifi_shots(model: Model) {
     r.shot("b0-wifi-hidden");
     r.show("network");
     r.shot("b1-wifi-network-menu");
-    r.store.update::<Network, _>(|n| n.ipv4.source = AddrSource::Dhcp);
+    r.store
+        .update::<Network, _>(|n| n.ipv4.source = AddrSource::Dhcp);
     r.show("home");
     r.shot("b2-wifi-idle");
     // The boot screen, waiting for the network over Wi-Fi: the Wi-Fi
@@ -1261,9 +1637,13 @@ fn wifi_shots(model: Model) {
     r.store.update::<Network, _>(|n| {
         n.phase = NetPhase::Down;
         n.ipv4 = Default::default();
-        n.wifi.status = WifiStatus::Failed { ssid: "Office".into(), failure: WifiFailure::WrongPassphrase };
+        n.wifi.status = WifiStatus::Failed {
+            ssid: "Office".into(),
+            failure: WifiFailure::WrongPassphrase,
+        };
     });
-    r.store.update::<System, _>(|s| s.phase = Phase::NetworkWait);
+    r.store
+        .update::<System, _>(|s| s.phase = Phase::NetworkWait);
     r.ui.pump();
     r.ui.pump();
     assert_eq!(r.ui.screen_name(), "wifi");
@@ -1274,8 +1654,18 @@ fn wifi_shots(model: Model) {
     r.store.update::<System, _>(|s| s.phase = Phase::Running);
     r.store.update::<Network, _>(|n| {
         n.phase = NetPhase::Up;
-        n.ipv4 = Ipv4State { source: AddrSource::Dhcp, address: Some(Ipv4Addr::new(10, 0, 0, 23)), prefix_len: 24, ..Default::default() };
-        n.wifi.status = WifiStatus::Connected { ssid: "Office".into(), bssid: "02:00:00:00:00:01".into(), signal_dbm: -61, freq_mhz: 5180 };
+        n.ipv4 = Ipv4State {
+            source: AddrSource::Dhcp,
+            address: Some(Ipv4Addr::new(10, 0, 0, 23)),
+            prefix_len: 24,
+            ..Default::default()
+        };
+        n.wifi.status = WifiStatus::Connected {
+            ssid: "Office".into(),
+            bssid: "02:00:00:00:00:01".into(),
+            signal_dbm: -61,
+            freq_mhz: 5180,
+        };
     });
     r.ui.pump();
     r.show("network");

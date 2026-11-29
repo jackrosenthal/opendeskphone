@@ -31,12 +31,21 @@ impl FirmwareInstaller for MtdInstaller {
         #[cfg(feature = "d80")]
         if self.model.is_touch() {
             let places = opendeskphone_update::d80::Places::for_own_dir(&self.own_dir);
-            let checksum = opendeskphone_update::d80::installed(&places).ok_or("the recovery has recorded no image that it installed")?;
-            return checksum.parse().map_err(|()| format!("the recovery's record of the image it installed is not a checksum: {checksum}"));
+            let checksum = opendeskphone_update::d80::installed(&places)
+                .ok_or("the recovery has recorded no image that it installed")?;
+            return checksum.parse().map_err(|()| {
+                format!(
+                    "the recovery's record of the image it installed is not a checksum: {checksum}"
+                )
+            });
         }
-        let mut mtd = self.mtd.lock().map_err(|_| "flash lock poisoned".to_string())?;
+        let mut mtd = self
+            .mtd
+            .lock()
+            .map_err(|_| "flash lock poisoned".to_string())?;
         let parts = mtd.partitions().map_err(|e| e.to_string())?;
-        let running = bank::running_bank(&self.cmdline, &parts).ok_or("not running from either firmware bank")?;
+        let running = bank::running_bank(&self.cmdline, &parts)
+            .ok_or("not running from either firmware bank")?;
         let mut part = mtd.open(ctrl::CTRL_PART).map_err(|e| e.to_string())?;
         let record = ctrl::read(part.as_mut()).map_err(|e| e.to_string())?;
         let header = record.sides[running.index() as usize]
@@ -46,7 +55,10 @@ impl FirmwareInstaller for MtdInstaller {
     }
 
     fn install(&self, image: &mut dyn Read) -> Result<(), InstallError> {
-        let mut mtd = self.mtd.lock().map_err(|_| InstallError::Failed("flash lock poisoned".into()))?;
+        let mut mtd = self
+            .mtd
+            .lock()
+            .map_err(|_| InstallError::Failed("flash lock poisoned".into()))?;
         // The download goes straight into the spare bank, one erase block
         // at a time (or a D80's nvdata); the updater records the trial when
         // it selects the bank.
@@ -57,7 +69,11 @@ impl FirmwareInstaller for MtdInstaller {
                 UpdateError::WrongModel { .. } => InstallError::Refused(e.to_string()),
                 other => InstallError::Failed(other.to_string()),
             })?;
-        log::info!("update: installed {} {}", installed.version, installed.target);
+        log::info!(
+            "update: installed {} {}",
+            installed.version,
+            installed.target
+        );
         Ok(())
     }
 }

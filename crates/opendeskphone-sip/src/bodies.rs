@@ -16,7 +16,10 @@ pub struct Element {
 
 impl Element {
     pub fn attr(&self, name: &str) -> Option<&str> {
-        self.attrs.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
+        self.attrs
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
     }
     pub fn child(&self, name: &str) -> Option<&Element> {
         self.children.iter().find(|c| c.name == name)
@@ -110,13 +113,21 @@ pub fn parse_xml(text: &str) -> Option<Element> {
                 Some(i) => (&body[..i], body[i..].trim_start()),
                 None => (body, ""),
             };
-            let mut el = Element { name: local_name(name), ..Default::default() };
+            let mut el = Element {
+                name: local_name(name),
+                ..Default::default()
+            };
             while let Some(eq) = attrs_text.find('=') {
                 let key = attrs_text[..eq].trim();
                 let after = attrs_text[eq + 1..].trim_start();
-                let Some(q) = after.chars().next().filter(|c| *c == '"' || *c == '\'') else { break };
-                let Some(close) = after[1..].find(q) else { break };
-                el.attrs.push((local_name(key), unescape(&after[1..1 + close])));
+                let Some(q) = after.chars().next().filter(|c| *c == '"' || *c == '\'') else {
+                    break;
+                };
+                let Some(close) = after[1..].find(q) else {
+                    break;
+                };
+                el.attrs
+                    .push((local_name(key), unescape(&after[1..1 + close])));
                 attrs_text = after[close + 2..].trim_start();
             }
             rest = &rest[end + 1..];
@@ -150,7 +161,9 @@ pub struct MessageSummary {
 pub fn parse_message_summary(text: &str) -> MessageSummary {
     let mut m = MessageSummary::default();
     for line in text.lines() {
-        let Some((k, v)) = line.split_once(':') else { continue };
+        let Some((k, v)) = line.split_once(':') else {
+            continue;
+        };
         let v = v.trim();
         match k.trim().to_ascii_lowercase().as_str() {
             "messages-waiting" => m.waiting = v.eq_ignore_ascii_case("yes"),
@@ -231,7 +244,10 @@ pub fn parse_presence(text: &str) -> Option<PresenceDoc> {
     if root.name != "presence" {
         return None;
     }
-    let mut doc = PresenceDoc { entity: root.attr("entity").unwrap_or("").to_string(), ..Default::default() };
+    let mut doc = PresenceDoc {
+        entity: root.attr("entity").unwrap_or("").to_string(),
+        ..Default::default()
+    };
     // XPIDF has no note and no `<basic>`: `<status status="open"/>`, or
     // `inuse` for any call (ringing included), or `closed`.
     let mut xpidf_in_use = false;
@@ -241,15 +257,25 @@ pub fn parse_presence(text: &str) -> Option<PresenceDoc> {
         xpidf_in_use = status.eq_ignore_ascii_case("inuse");
         doc.open = Some(!status.eq_ignore_ascii_case("closed"));
     }
-    doc.note = root.find("note").map(|n| n.text.clone()).unwrap_or_default();
+    doc.note = root
+        .find("note")
+        .map(|n| n.text.clone())
+        .unwrap_or_default();
     // The first RPID activity, as stock reads it.
     let activity = root
         .find("activities")
         .and_then(|a| a.children.iter().find(|c| c.name != "note"))
         .map(|c| c.name.to_ascii_lowercase())
-        .or_else(|| root.find("show").map(|s| s.text.trim().to_ascii_lowercase()));
+        .or_else(|| {
+            root.find("show")
+                .map(|s| s.text.trim().to_ascii_lowercase())
+        });
     let activity = activity.as_deref();
-    doc.state = line_state(&doc.note, doc.open, activity == Some("on-the-phone") || xpidf_in_use);
+    doc.state = line_state(
+        &doc.note,
+        doc.open,
+        activity == Some("on-the-phone") || xpidf_in_use,
+    );
     if let Some(d) = root.find("digium_presence") {
         // `not_set` (a hint with no presence provider) is no status.
         doc.status = PresenceStatus::from_token(d.attr("type").unwrap_or(""));
@@ -273,7 +299,10 @@ pub fn parse_presence(text: &str) -> Option<PresenceDoc> {
 }
 
 fn escape(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
 
 /// Our own presence as PIDF with an RPID activity, for PUBLISH.
@@ -291,7 +320,9 @@ pub fn build_pidf(entity: &str, status: PresenceStatus, note: &str) -> String {
          xmlns:rpid=\"urn:ietf:params:xml:ns:pidf:rpid\" entity=\"{}\">\r\n",
         escape(entity)
     ));
-    s.push_str(&format!("<tuple id=\"opendeskphone\"><status><basic>{basic}</basic></status>"));
+    s.push_str(&format!(
+        "<tuple id=\"opendeskphone\"><status><basic>{basic}</basic></status>"
+    ));
     if !note.is_empty() {
         s.push_str(&format!("<note>{}</note>", escape(note)));
     }
@@ -325,7 +356,17 @@ mod tests {
         let m = parse_message_summary(
             "Messages-Waiting: yes\r\nMessage-Account: sip:100@pbx\r\nVoice-Message: 2/8 (1/0)\r\n",
         );
-        assert_eq!(m, MessageSummary { waiting: true, account: "sip:100@pbx".into(), new: 2, old: 8, urgent_new: 1, urgent_old: 0 });
+        assert_eq!(
+            m,
+            MessageSummary {
+                waiting: true,
+                account: "sip:100@pbx".into(),
+                new: 2,
+                old: 8,
+                urgent_new: 1,
+                urgent_old: 0
+            }
+        );
         let m = parse_message_summary("Messages-Waiting: no\r\nVoice-Message: 0/3\r\n");
         assert!(!m.waiting);
         assert_eq!((m.new, m.old), (0, 3));
@@ -338,7 +379,8 @@ mod tests {
         assert_eq!(d.open, Some(true));
         assert_eq!(d.status, PresenceStatus::Away);
         assert_eq!(d.note, "Lunch & back");
-        let closed = parse_presence(&build_pidf("sip:1@x", PresenceStatus::Unavailable, "")).unwrap();
+        let closed =
+            parse_presence(&build_pidf("sip:1@x", PresenceStatus::Unavailable, "")).unwrap();
         assert_eq!(closed.status, PresenceStatus::Unavailable);
         assert_eq!(closed.state, BlfState::Unavailable);
         assert!(parse_presence("<dialog-info/>").is_none());
@@ -349,22 +391,48 @@ mod tests {
     /// `PJSIP/1002,CustomPresence:1002`, unless the name says otherwise).
     macro_rules! recorded {
         ($name:literal) => {
-            parse_presence(include_str!(concat!("../tests/data/presence/", $name, ".xml"))).unwrap()
+            parse_presence(include_str!(concat!(
+                "../tests/data/presence/",
+                $name,
+                ".xml"
+            )))
+            .unwrap()
         };
     }
 
     #[test]
     fn asterisk_line_states() {
         let brief = |d: &PresenceDoc| (d.note.clone(), d.open, d.state);
-        assert_eq!(brief(&recorded!("ready")), ("Ready".into(), Some(true), BlfState::Idle));
-        assert_eq!(brief(&recorded!("ringing")), ("Ringing".into(), Some(true), BlfState::Ringing));
-        assert_eq!(brief(&recorded!("on-the-phone")), ("On the phone".into(), Some(true), BlfState::InUse));
-        assert_eq!(brief(&recorded!("on-hold")), ("On hold".into(), Some(true), BlfState::OnHold));
-        assert_eq!(brief(&recorded!("unavailable")), ("Unavailable".into(), Some(false), BlfState::Unavailable));
-        assert_eq!(recorded!("ready").entity, "sip:auto_hint_1002@127.0.0.1:15060");
+        assert_eq!(
+            brief(&recorded!("ready")),
+            ("Ready".into(), Some(true), BlfState::Idle)
+        );
+        assert_eq!(
+            brief(&recorded!("ringing")),
+            ("Ringing".into(), Some(true), BlfState::Ringing)
+        );
+        assert_eq!(
+            brief(&recorded!("on-the-phone")),
+            ("On the phone".into(), Some(true), BlfState::InUse)
+        );
+        assert_eq!(
+            brief(&recorded!("on-hold")),
+            ("On hold".into(), Some(true), BlfState::OnHold)
+        );
+        assert_eq!(
+            brief(&recorded!("unavailable")),
+            ("Unavailable".into(), Some(false), BlfState::Unavailable)
+        );
+        assert_eq!(
+            recorded!("ready").entity,
+            "sip:auto_hint_1002@127.0.0.1:15060"
+        );
         // To a subscriber whose User-Agent does not name Digium: the same
         // document without the Digium element.
-        assert_eq!(brief(&recorded!("ringing-generic")), ("Ringing".into(), Some(true), BlfState::Ringing));
+        assert_eq!(
+            brief(&recorded!("ringing-generic")),
+            ("Ringing".into(), Some(true), BlfState::Ringing)
+        );
     }
 
     #[test]
@@ -374,21 +442,43 @@ mod tests {
         assert_eq!(user(&recorded!("ready")), plain(PresenceStatus::Available));
         assert_eq!(
             user(&recorded!("ready-away-lunch")),
-            (PresenceStatus::Away, "lunch".to_string(), "Back at 1".to_string())
+            (
+                PresenceStatus::Away,
+                "lunch".to_string(),
+                "Back at 1".to_string()
+            )
         );
         // A hint with no presence provider: `not_set`.
-        assert_eq!(user(&recorded!("ready-not-set")), plain(PresenceStatus::Unknown));
+        assert_eq!(
+            user(&recorded!("ready-not-set")),
+            plain(PresenceStatus::Unknown)
+        );
         // The line's state and the user's status are separate: a contact
         // that rings or is on the phone is not thereby "do not disturb",
         // though the document carries `<rpid:on-the-phone/>`; and one set
         // to do not disturb still rings.
-        assert_eq!(user(&recorded!("ringing")), plain(PresenceStatus::Available));
-        assert_eq!(user(&recorded!("on-the-phone")), plain(PresenceStatus::Available));
+        assert_eq!(
+            user(&recorded!("ringing")),
+            plain(PresenceStatus::Available)
+        );
+        assert_eq!(
+            user(&recorded!("on-the-phone")),
+            plain(PresenceStatus::Available)
+        );
         let d = recorded!("ringing-dnd");
-        assert_eq!((d.state, d.status), (BlfState::Ringing, PresenceStatus::Dnd));
-        assert_eq!(user(&recorded!("ringing-generic")), plain(PresenceStatus::Available));
+        assert_eq!(
+            (d.state, d.status),
+            (BlfState::Ringing, PresenceStatus::Dnd)
+        );
+        assert_eq!(
+            user(&recorded!("ringing-generic")),
+            plain(PresenceStatus::Available)
+        );
         // The status of an unregistered contact is still the user's.
-        assert_eq!(user(&recorded!("unavailable")), plain(PresenceStatus::Available));
+        assert_eq!(
+            user(&recorded!("unavailable")),
+            plain(PresenceStatus::Available)
+        );
     }
 
     #[test]
@@ -417,13 +507,22 @@ mod tests {
             assert_eq!(line_state(note, Some(false), true), state, "{note}");
         }
         // Its aliases.
-        for (note, state) in [("Holding", InUse), ("Empty", Idle), ("Proceeding", Ringing), ("Available", Idle)] {
+        for (note, state) in [
+            ("Holding", InUse),
+            ("Empty", Idle),
+            ("Proceeding", Ringing),
+            ("Available", Idle),
+        ] {
             assert_eq!(line_state(note, None, false), state, "{note}");
         }
         // Anything else: the prefixes, the activity, then `<basic>`.
         assert_eq!(line_state("Hold, please", Some(true), true), OnHold);
         assert_eq!(line_state("Ring ring", Some(true), true), Ringing);
-        assert_eq!(line_state("ringing", Some(true), false), Idle, "the names are compared exactly");
+        assert_eq!(
+            line_state("ringing", Some(true), false),
+            Idle,
+            "the names are compared exactly"
+        );
         assert_eq!(line_state("Busy", Some(true), true), InUse);
         assert_eq!(line_state("Busy", Some(true), false), Idle);
         assert_eq!(line_state("", Some(true), false), Idle);
@@ -431,7 +530,8 @@ mod tests {
         assert_eq!(line_state("", Some(false), false), Unavailable);
         assert_eq!(line_state("", None, false), Unknown);
         // A whole document with the one note Asterisk never sends.
-        let doc = include_str!("../tests/data/presence/on-hold.xml").replace("On hold", "On hold ringing");
+        let doc = include_str!("../tests/data/presence/on-hold.xml")
+            .replace("On hold", "On hold ringing");
         assert_eq!(parse_presence(&doc).unwrap().state, OnHoldRinging);
     }
 

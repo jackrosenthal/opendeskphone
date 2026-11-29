@@ -103,7 +103,10 @@ impl JitterBuffer {
     }
 
     pub fn stats(&self) -> JitterStats {
-        JitterStats { target: self.target, ..self.stats }
+        JitterStats {
+            target: self.target,
+            ..self.stats
+        }
     }
 
     /// Units held, counted from the one due next to the newest.
@@ -122,7 +125,10 @@ impl JitterBuffer {
     /// Tells the buffer the measured interarrival jitter (timestamp units);
     /// the target delay follows it slowly.
     pub fn set_jitter(&mut self, jitter_ts: u32) {
-        self.wanted = (2 * jitter_ts).div_ceil(TS_PER_UNIT).saturating_add(1).clamp(self.min_target, self.max_target);
+        self.wanted = (2 * jitter_ts)
+            .div_ceil(TS_PER_UNIT)
+            .saturating_add(1)
+            .clamp(self.min_target, self.max_target);
     }
 
     fn restart(&mut self, ts: u32) {
@@ -147,7 +153,10 @@ impl JitterBuffer {
         let delta = ts.wrapping_sub(self.play_ts) as i32;
         // A timestamp off the 10 ms grid or far from the playout point is a
         // new stream (the sender restarted or switched source).
-        if delta % TS_PER_UNIT as i32 != 0 || delta >= (SLOTS as i32) * TS_PER_UNIT as i32 || delta < -((SLOTS as i32) * TS_PER_UNIT as i32) {
+        if delta % TS_PER_UNIT as i32 != 0
+            || delta >= (SLOTS as i32) * TS_PER_UNIT as i32
+            || delta < -((SLOTS as i32) * TS_PER_UNIT as i32)
+        {
             self.stats.resyncs += 1;
             self.restart(ts);
         }
@@ -190,12 +199,19 @@ impl JitterBuffer {
         if self.state == State::Empty {
             return Pop::Idle;
         }
-        self.empty_ticks = if self.span == 0 { self.empty_ticks + 1 } else { 0 };
+        self.empty_ticks = if self.span == 0 {
+            self.empty_ticks + 1
+        } else {
+            0
+        };
         if self.empty_ticks >= PAUSE_AFTER {
             // The sender paused (or is gone): start over with its next
             // packet, and do not count the stall as loss.
             self.state = State::Empty;
-            self.stats.lost = self.stats.lost.saturating_sub(std::mem::take(&mut self.stall_counted));
+            self.stats.lost = self
+                .stats
+                .lost
+                .saturating_sub(std::mem::take(&mut self.stall_counted));
             return Pop::Idle;
         }
         if self.state == State::Filling {
@@ -363,7 +379,12 @@ mod tests {
             jb.insert(tick * 80, &[1; 80]);
             jb.pop(&mut out);
         }
-        assert!(jb.stats().target <= start, "{:?} depth {}", jb.stats(), jb.depth());
+        assert!(
+            jb.stats().target <= start,
+            "{:?} depth {}",
+            jb.stats(),
+            jb.depth()
+        );
         assert!(jb.depth() <= start + 1, "depth {}", jb.depth());
     }
 }

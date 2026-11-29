@@ -103,7 +103,12 @@ fn image(text: impl Into<String>) -> UpdateError {
 }
 
 fn at(path: &Path) -> impl Fn(std::io::Error) -> UpdateError + '_ {
-    move |e| UpdateError::Io(std::io::Error::new(e.kind(), format!("{}: {e}", path.display())))
+    move |e| {
+        UpdateError::Io(std::io::Error::new(
+            e.kind(),
+            format!("{}: {e}", path.display()),
+        ))
+    }
 }
 
 /// Writes a file under another name, and gives it its own when all of it
@@ -120,7 +125,11 @@ fn write_whole(path: &Path, data: &[u8]) -> Result<()> {
 /// Writes the recovery image to its partition, unless it is there, and
 /// reads it back.  Returns whether it was written.
 fn write_recovery(partition: &Path, image: &[u8]) -> Result<bool> {
-    let file = OpenOptions::new().read(true).write(true).open(partition).map_err(at(partition))?;
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(partition)
+        .map_err(at(partition))?;
     let mut there = vec![0u8; image.len()];
     file.read_exact_at(&mut there, 0).map_err(at(partition))?;
     if there == image {
@@ -130,7 +139,10 @@ fn write_recovery(partition: &Path, image: &[u8]) -> Result<bool> {
     file.sync_all().map_err(at(partition))?;
     file.read_exact_at(&mut there, 0).map_err(at(partition))?;
     if there != image {
-        return Err(UpdateError::Verify(format!("{}: the recovery image read back is not the one written", partition.display())));
+        return Err(UpdateError::Verify(format!(
+            "{}: the recovery image read back is not the one written",
+            partition.display()
+        )));
     }
     Ok(true)
 }
@@ -138,7 +150,9 @@ fn write_recovery(partition: &Path, image: &[u8]) -> Result<bool> {
 /// The size of a partition (or, in a test, of the file that stands for it).
 fn size_of(partition: &Path) -> Result<u64> {
     use std::io::Seek;
-    File::open(partition).and_then(|mut f| f.seek(std::io::SeekFrom::End(0))).map_err(at(partition))
+    File::open(partition)
+        .and_then(|mut f| f.seek(std::io::SeekFrom::End(0)))
+        .map_err(at(partition))
 }
 
 /// An image on its way in: its envelope opened and its label read.
@@ -154,10 +168,18 @@ pub(crate) fn open<R: Read>(reader: R) -> Result<Incoming<R>> {
     let eff = EffReader::new(reader)?;
     let header = eff.header().clone();
     if !header.model.trim().eq_ignore_ascii_case("D80") {
-        return Err(UpdateError::WrongModel { image: header.model, phone: "D80".into() });
+        return Err(UpdateError::WrongModel {
+            image: header.model,
+            phone: "D80".into(),
+        });
     }
     let is_stock = is_stock_version(&header.version);
-    Ok(Incoming { eff, model: header.model, version: header.version, is_stock })
+    Ok(Incoming {
+        eff,
+        model: header.model,
+        version: header.version,
+        is_stock,
+    })
 }
 
 /// A package left for the recovery, which the next restart starts.
@@ -174,7 +196,11 @@ pub(crate) struct Left {
 /// restart.  See the module text for the steps.  On an error the next
 /// restart is the system's, and an earlier package left for the recovery
 /// is gone.
-pub(crate) fn leave_for_recovery<R: Read>(incoming: Incoming<R>, places: &Places, progress: &mut dyn FnMut(&UpdatePhase)) -> Result<Left> {
+pub(crate) fn leave_for_recovery<R: Read>(
+    incoming: Incoming<R>,
+    places: &Places,
+    progress: &mut dyn FnMut(&UpdatePhase),
+) -> Result<Left> {
     // No command names a package while the package is being replaced.
     let dir = places.dir();
     std::fs::create_dir_all(&dir).map_err(at(&dir))?;
@@ -189,13 +215,20 @@ pub(crate) fn leave_for_recovery<R: Read>(incoming: Incoming<R>, places: &Places
     let recovery_written = leave(&part, &recovery, places, progress).inspect_err(|_| {
         let _ = std::fs::remove_file(&part);
     })?;
-    Ok(Left { recovery_written, package_len })
+    Ok(Left {
+        recovery_written,
+        package_len,
+    })
 }
 
 /// Stores an image's package in nvdata to be left for the recovery later
 /// ([`commit`]), as a web upload waits for the user to install it.
 /// Returns the package's length.
-pub(crate) fn stage<R: Read>(incoming: Incoming<R>, places: &Places, progress: &mut dyn FnMut(&UpdatePhase)) -> Result<u64> {
+pub(crate) fn stage<R: Read>(
+    incoming: Incoming<R>,
+    places: &Places,
+    progress: &mut dyn FnMut(&UpdatePhase),
+) -> Result<u64> {
     let dir = places.dir();
     std::fs::create_dir_all(&dir).map_err(at(&dir))?;
     let staged = dir.join(STAGED);
@@ -207,16 +240,27 @@ pub(crate) fn stage<R: Read>(incoming: Incoming<R>, places: &Places, progress: &
 
 /// Leaves a package that [`stage`] stored for the recovery.  The package
 /// is checked again, since the update lock was not held while it waited.
-pub(crate) fn commit(package_len: u64, is_stock: bool, places: &Places, progress: &mut dyn FnMut(&UpdatePhase)) -> Result<Left> {
+pub(crate) fn commit(
+    package_len: u64,
+    is_stock: bool,
+    places: &Places,
+    progress: &mut dyn FnMut(&UpdatePhase),
+) -> Result<Left> {
     let staged = places.dir().join(STAGED);
-    let mut file = File::open(&staged).map_err(|_| image("the uploaded image is not there any more; upload it again"))?;
+    let mut file = File::open(&staged)
+        .map_err(|_| image("the uploaded image is not there any more; upload it again"))?;
     if file.metadata().map_err(at(&staged))?.len() != package_len {
-        return Err(image("the uploaded image is not the one that was checked; upload it again"));
+        return Err(image(
+            "the uploaded image is not the one that was checked; upload it again",
+        ));
     }
     let recovery = recovery_image(&mut file, package_len, is_stock, places)?;
     drop(file);
     let recovery_written = leave(&staged, &recovery, places, progress)?;
-    Ok(Left { recovery_written, package_len })
+    Ok(Left {
+        recovery_written,
+        package_len,
+    })
 }
 
 /// Removes a package that [`stage`] stored.
@@ -227,10 +271,23 @@ pub(crate) fn discard(places: &Places) {
 /// Receives an image's package into `part`, and checks it.  Returns the
 /// package's length and the recovery that installs it.  On an error `part`
 /// is removed.
-fn receive<R: Read>(incoming: Incoming<R>, part: &Path, places: &Places, progress: &mut dyn FnMut(&UpdatePhase)) -> Result<(u64, Vec<u8>)> {
-    let Incoming { mut eff, is_stock, .. } = incoming;
+fn receive<R: Read>(
+    incoming: Incoming<R>,
+    part: &Path,
+    places: &Places,
+    progress: &mut dyn FnMut(&UpdatePhase),
+) -> Result<(u64, Vec<u8>)> {
+    let Incoming {
+        mut eff, is_stock, ..
+    } = incoming;
     let result = (|| {
-        let mut file = OpenOptions::new().read(true).write(true).create(true).truncate(true).open(part).map_err(at(part))?;
+        let mut file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(part)
+            .map_err(at(part))?;
         let mut buf = vec![0u8; 256 * 1024];
         let mut len = 0u64;
         loop {
@@ -243,7 +300,9 @@ fn receive<R: Read>(incoming: Incoming<R>, part: &Path, places: &Places, progres
             file.write_all(&buf[..n]).map_err(at(part))?;
             len += n as u64;
             // The length is not known beforehand: megabytes, not a share.
-            progress(&UpdatePhase::Receiving { percent: ((len >> 20) % 100) as u8 });
+            progress(&UpdatePhase::Receiving {
+                percent: ((len >> 20) % 100) as u8,
+            });
         }
         progress(&UpdatePhase::Checking);
         // Every image consists of the package followed by its signature.
@@ -254,7 +313,9 @@ fn receive<R: Read>(incoming: Incoming<R>, part: &Path, places: &Places, progres
             .checked_sub(sig::IMAGE_SIGNATURE)
             .filter(|end| sig::has_footer(&mut file, *end));
         let Some(len) = end else {
-            return Err(image("the image does not contain a signed package followed by its signature"));
+            return Err(image(
+                "the image does not contain a signed package followed by its signature",
+            ));
         };
         file.set_len(len).map_err(at(part))?;
         let recovery = recovery_image(&mut file, len, is_stock, places)?;
@@ -282,7 +343,9 @@ fn recovery_image(file: &mut File, len: u64, is_stock: bool, places: &Places) ->
         let resources = archive.read(STOCK_RESOURCES, limit).map_err(image)?;
         imgdiff::stock_recovery(&boot, &patch, &resources, limit).map_err(image)?
     } else {
-        archive.read(opendeskphone_recovery::RECOVERY_ENTRY, limit).map_err(image)?
+        archive
+            .read(opendeskphone_recovery::RECOVERY_ENTRY, limit)
+            .map_err(image)?
     };
     if recovery.get(..8) != Some(b"ANDROID!") {
         return Err(image("the package's recovery image is not a boot image"));
@@ -295,7 +358,12 @@ fn recovery_image(file: &mut File, len: u64, is_stock: bool, places: &Places) ->
 /// command names it, and has the boot loader start the recovery.  Returns
 /// whether the recovery partition was written.  On an error no command is
 /// left.
-fn leave(package: &Path, recovery: &[u8], places: &Places, progress: &mut dyn FnMut(&UpdatePhase)) -> Result<bool> {
+fn leave(
+    package: &Path,
+    recovery: &[u8],
+    places: &Places,
+    progress: &mut dyn FnMut(&UpdatePhase),
+) -> Result<bool> {
     let dir = places.dir();
     let command_file = dir.join(command::COMMAND);
     let result = (|| {
@@ -308,7 +376,9 @@ fn leave(package: &Path, recovery: &[u8], places: &Places, progress: &mut dyn Fn
         let left = dir.join(command::PACKAGE);
         std::fs::rename(package, &left).map_err(at(&left))?;
         write_whole(&command_file, command::install_command().as_bytes())?;
-        File::open(&dir).and_then(|d| d.sync_all()).map_err(at(&dir))?;
+        File::open(&dir)
+            .and_then(|d| d.sync_all())
+            .map_err(at(&dir))?;
         env::set_bootcmd(&places.disk, env::BOOT_RECOVERY)
             .map_err(|e| UpdateError::Layout(format!("the boot loader's environment: {e}")))?;
         Ok(recovery_written)
@@ -331,8 +401,8 @@ pub fn installed(places: &Places) -> Option<String> {
 /// package are removed.  Returns whether there was anything to take back.
 pub fn take_back(places: &Places, own_dir: &Path) -> Result<bool> {
     let _lock = lock::acquire(own_dir)?;
-    let changed =
-        env::set_bootcmd(&places.disk, env::BOOT_SYSTEM).map_err(|e| UpdateError::Layout(format!("the boot loader's environment: {e}")))?;
+    let changed = env::set_bootcmd(&places.disk, env::BOOT_SYSTEM)
+        .map_err(|e| UpdateError::Layout(format!("the boot loader's environment: {e}")))?;
     let dir = places.dir();
     let mut removed = false;
     for name in [command::COMMAND, command::PACKAGE] {
@@ -365,7 +435,9 @@ pub fn status(places: &Places) -> Status {
         recovery_next: bootcmd.as_deref() == Ok(env::BOOT_RECOVERY),
         bootcmd,
         command: text(command::COMMAND).and_then(|t| command::parse(&t).update_package),
-        package_len: std::fs::metadata(dir.join(command::PACKAGE)).ok().map(|m| m.len()),
+        package_len: std::fs::metadata(dir.join(command::PACKAGE))
+            .ok()
+            .map(|m| m.len()),
         last_install: text(command::LAST_INSTALL).and_then(|t| command::parse_last_install(&t)),
     }
 }
@@ -383,7 +455,11 @@ mod tests {
     /// system's `bootcmd`, and a recovery partition of 64 KiB.
     fn phone() -> (tempfile::TempDir, Places, PathBuf) {
         let dir = tempfile::tempdir().unwrap();
-        let places = Places { disk: dir.path().join("disk"), recovery: dir.path().join("p2"), nvdata: dir.path().join("nvdata") };
+        let places = Places {
+            disk: dir.path().join("disk"),
+            recovery: dir.path().join("p2"),
+            nvdata: dir.path().join("nvdata"),
+        };
         let mut disk = vec![0u8; env::OFFSET as usize + env::SIZE];
         let mut block = vec![0u8; 4];
         block.extend_from_slice(b"bootdelay=3\0bootcmd=booti mmc3\0");
@@ -410,16 +486,34 @@ mod tests {
 
     fn ours() -> Vec<u8> {
         signed(&[
-            FileEntry { name: UPDATE_BINARY, data: b"\x7fELF", executable: true },
-            FileEntry { name: "rootfs.img", data: &[7u8; 300_000], executable: false },
-            FileEntry { name: "recovery.img", data: &recovery_image(), executable: false },
+            FileEntry {
+                name: UPDATE_BINARY,
+                data: b"\x7fELF",
+                executable: true,
+            },
+            FileEntry {
+                name: "rootfs.img",
+                data: &[7u8; 300_000],
+                executable: false,
+            },
+            FileEntry {
+                name: "recovery.img",
+                data: &recovery_image(),
+                executable: false,
+            },
         ])
     }
 
     /// Builds a D80 image: the package in the envelope, followed by its
     /// signature.
     fn eff(model: &str, version: &str, package: &[u8]) -> Vec<u8> {
-        sig::sign_eff(&EffHeader::new(model, version).unwrap(), package, KEY, [9; 8]).unwrap()
+        sig::sign_eff(
+            &EffHeader::new(model, version).unwrap(),
+            package,
+            KEY,
+            [9; 8],
+        )
+        .unwrap()
     }
 
     fn leave(image: &[u8], places: &Places) -> Result<Left> {
@@ -431,12 +525,24 @@ mod tests {
         let (_dir, places, own) = phone();
         let package = ours();
         let left = leave(&eff("D80", "3_1_0", &package), &places).unwrap();
-        assert_eq!(left, Left { recovery_written: true, package_len: package.len() as u64 });
+        assert_eq!(
+            left,
+            Left {
+                recovery_written: true,
+                package_len: package.len() as u64
+            }
+        );
         // The package, the command the recovery reads, and the recovery
         // image at the start of its partition, the rest of which is as it
         // was.
-        assert_eq!(std::fs::read(places.nvdata.join("recovery/update.zip")).unwrap(), package);
-        assert_eq!(std::fs::read_to_string(places.nvdata.join("recovery/command")).unwrap(), "--update_package=/cache/recovery/update.zip\n");
+        assert_eq!(
+            std::fs::read(places.nvdata.join("recovery/update.zip")).unwrap(),
+            package
+        );
+        assert_eq!(
+            std::fs::read_to_string(places.nvdata.join("recovery/command")).unwrap(),
+            "--update_package=/cache/recovery/update.zip\n"
+        );
         let p2 = std::fs::read(&places.recovery).unwrap();
         let image = recovery_image();
         assert_eq!(p2.len(), PARTITION);
@@ -456,7 +562,10 @@ mod tests {
         // Taken back: the system starts, and nothing is left to install.
         assert!(take_back(&places, &own).unwrap());
         let st = status(&places);
-        assert_eq!((st.bootcmd.as_deref(), st.command, st.package_len), (Ok("booti mmc3"), None, None));
+        assert_eq!(
+            (st.bootcmd.as_deref(), st.command, st.package_len),
+            (Ok("booti mmc3"), None, None)
+        );
         assert!(!take_back(&places, &own).unwrap());
     }
 
@@ -466,7 +575,12 @@ mod tests {
         let st = status(places);
         assert_eq!(st.bootcmd.as_deref(), Ok("booti mmc3"));
         assert_eq!((st.command, st.package_len), (None, None));
-        assert!(std::fs::read(&places.recovery).unwrap().iter().all(|b| *b == 0x11));
+        assert!(
+            std::fs::read(&places.recovery)
+                .unwrap()
+                .iter()
+                .all(|b| *b == 0x11)
+        );
         assert!(!places.nvdata.join("recovery/update.part").exists());
     }
 
@@ -476,25 +590,70 @@ mod tests {
         // An image for another model is refused before anything else is
         // checked.
         let container = [&eff::OTA_MAGIC.to_be_bytes()[..], &[0; 200]].concat();
-        let other = eff::envelope::pack(&EffHeader::new("D60", "3_1_0").unwrap(), &container, [9; 8]).unwrap();
-        assert!(matches!(leave(&other, &places), Err(UpdateError::WrongModel { .. })));
+        let other =
+            eff::envelope::pack(&EffHeader::new("D60", "3_1_0").unwrap(), &container, [9; 8])
+                .unwrap();
+        assert!(matches!(
+            leave(&other, &places),
+            Err(UpdateError::WrongModel { .. })
+        ));
         untouched(&places);
         // Not laid out as a signed package.
-        let unsigned = zip::write(&[FileEntry { name: UPDATE_BINARY, data: b"\x7fELF", executable: true }]).unwrap();
-        assert!(leave(&eff("D80", "3_1_0", &unsigned), &places).unwrap_err().to_string().contains("signed package"));
+        let unsigned = zip::write(&[FileEntry {
+            name: UPDATE_BINARY,
+            data: b"\x7fELF",
+            executable: true,
+        }])
+        .unwrap();
+        assert!(
+            leave(&eff("D80", "3_1_0", &unsigned), &places)
+                .unwrap_err()
+                .to_string()
+                .contains("signed package")
+        );
         untouched(&places);
         // No recovery image, one that is none, and one too large for the
         // partition.
-        let none = signed(&[FileEntry { name: UPDATE_BINARY, data: b"\x7fELF", executable: true }]);
-        assert!(leave(&eff("D80", "3_1_0", &none), &places).unwrap_err().to_string().contains("recovery.img"));
+        let none = signed(&[FileEntry {
+            name: UPDATE_BINARY,
+            data: b"\x7fELF",
+            executable: true,
+        }]);
+        assert!(
+            leave(&eff("D80", "3_1_0", &none), &places)
+                .unwrap_err()
+                .to_string()
+                .contains("recovery.img")
+        );
         let not_one = signed(&[
-            FileEntry { name: UPDATE_BINARY, data: b"\x7fELF", executable: true },
-            FileEntry { name: "recovery.img", data: b"not an image", executable: false },
+            FileEntry {
+                name: UPDATE_BINARY,
+                data: b"\x7fELF",
+                executable: true,
+            },
+            FileEntry {
+                name: "recovery.img",
+                data: b"not an image",
+                executable: false,
+            },
         ]);
-        assert!(leave(&eff("D80", "3_1_0", &not_one), &places).unwrap_err().to_string().contains("not a boot image"));
+        assert!(
+            leave(&eff("D80", "3_1_0", &not_one), &places)
+                .unwrap_err()
+                .to_string()
+                .contains("not a boot image")
+        );
         let large = signed(&[
-            FileEntry { name: UPDATE_BINARY, data: b"\x7fELF", executable: true },
-            FileEntry { name: "recovery.img", data: &[b'A'; PARTITION + 1], executable: false },
+            FileEntry {
+                name: UPDATE_BINARY,
+                data: b"\x7fELF",
+                executable: true,
+            },
+            FileEntry {
+                name: "recovery.img",
+                data: &[b'A'; PARTITION + 1],
+                executable: false,
+            },
         ]);
         assert!(leave(&eff("D80", "3_1_0", &large), &places).is_err());
         untouched(&places);
@@ -509,7 +668,13 @@ mod tests {
         // so its command must not outlive it.
         let (_dir, places, _own) = phone();
         leave(&eff("D80", "3_1_0", &ours()), &places).unwrap();
-        assert!(leave(&eff("D80", "3_1_1", b"PK\x03\x04 and nothing of a package"), &places).is_err());
+        assert!(
+            leave(
+                &eff("D80", "3_1_1", b"PK\x03\x04 and nothing of a package"),
+                &places
+            )
+            .is_err()
+        );
         let st = status(&places);
         assert_eq!((st.command, st.package_len), (None, None));
     }
@@ -517,33 +682,79 @@ mod tests {
     #[test]
     fn a_stock_package_is_left_with_the_stock_recovery() {
         const BOOT: &[u8] = include_bytes!("../../opendeskphone-recovery/testdata/boot.img");
-        const PATCH: &[u8] = include_bytes!("../../opendeskphone-recovery/testdata/recovery-from-boot.p");
-        const RESOURCES: &[u8] = include_bytes!("../../opendeskphone-recovery/testdata/recovery-resource.dat");
+        const PATCH: &[u8] =
+            include_bytes!("../../opendeskphone-recovery/testdata/recovery-from-boot.p");
+        const RESOURCES: &[u8] =
+            include_bytes!("../../opendeskphone-recovery/testdata/recovery-resource.dat");
         let (_dir, places, _own) = phone();
         // Signed with a key the stock recovery would accept; any key
         // stands in here.  No signature is verified on this path: the
         // vendor's key is not in this firmware, and the image signature
         // is the stock updater's concern.
         let package = signed(&[
-            FileEntry { name: UPDATE_BINARY, data: b"\x7fELF", executable: true },
-            FileEntry { name: STOCK_BOOT, data: BOOT, executable: false },
-            FileEntry { name: STOCK_PATCH, data: PATCH, executable: false },
-            FileEntry { name: STOCK_RESOURCES, data: RESOURCES, executable: false },
+            FileEntry {
+                name: UPDATE_BINARY,
+                data: b"\x7fELF",
+                executable: true,
+            },
+            FileEntry {
+                name: STOCK_BOOT,
+                data: BOOT,
+                executable: false,
+            },
+            FileEntry {
+                name: STOCK_PATCH,
+                data: PATCH,
+                executable: false,
+            },
+            FileEntry {
+                name: STOCK_RESOURCES,
+                data: RESOURCES,
+                executable: false,
+            },
         ]);
         assert!(open(&eff("D80", "1_12_14", &package)[..]).unwrap().is_stock);
         let left = leave(&eff("D80", "1_12_14", &package), &places).unwrap();
-        assert_eq!(left, Left { recovery_written: true, package_len: package.len() as u64 });
+        assert_eq!(
+            left,
+            Left {
+                recovery_written: true,
+                package_len: package.len() as u64
+            }
+        );
         // The stored package is the image minus its signature, and the
         // recovery written is the one the package's patch produces.
-        assert_eq!(std::fs::read(places.nvdata.join("recovery/update.zip")).unwrap(), package);
+        assert_eq!(
+            std::fs::read(places.nvdata.join("recovery/update.zip")).unwrap(),
+            package
+        );
         let want = imgdiff::stock_recovery(BOOT, PATCH, RESOURCES, PARTITION).unwrap();
-        assert_eq!(std::fs::read(&places.recovery).unwrap()[..want.len()], want[..]);
+        assert_eq!(
+            std::fs::read(&places.recovery).unwrap()[..want.len()],
+            want[..]
+        );
         assert!(status(&places).recovery_next);
 
         // A stock package without its recovery's parts is refused.
         let (_dir, places, _own) = phone();
-        let bare = signed(&[FileEntry { name: UPDATE_BINARY, data: b"\x7fELF", executable: true }, FileEntry { name: STOCK_BOOT, data: BOOT, executable: false }]);
-        assert!(leave(&eff("D80", "1_12_14", &bare), &places).unwrap_err().to_string().contains(STOCK_PATCH));
+        let bare = signed(&[
+            FileEntry {
+                name: UPDATE_BINARY,
+                data: b"\x7fELF",
+                executable: true,
+            },
+            FileEntry {
+                name: STOCK_BOOT,
+                data: BOOT,
+                executable: false,
+            },
+        ]);
+        assert!(
+            leave(&eff("D80", "1_12_14", &bare), &places)
+                .unwrap_err()
+                .to_string()
+                .contains(STOCK_PATCH)
+        );
         untouched(&places);
     }
 
@@ -558,12 +769,26 @@ mod tests {
         // While it waits, there is nothing for a recovery to act on.
         untouched(&places);
         let left = commit(len, false, &places, &mut |_| {}).unwrap();
-        assert_eq!(left, Left { recovery_written: true, package_len: len });
-        assert_eq!(std::fs::read(places.nvdata.join("recovery/update.zip")).unwrap(), package);
+        assert_eq!(
+            left,
+            Left {
+                recovery_written: true,
+                package_len: len
+            }
+        );
+        assert_eq!(
+            std::fs::read(places.nvdata.join("recovery/update.zip")).unwrap(),
+            package
+        );
         assert!(status(&places).recovery_next);
         // A commit of an upload that is gone leaves alone the package left
         // before.
-        assert!(commit(len, false, &places, &mut |_| {}).unwrap_err().to_string().contains("upload it again"));
+        assert!(
+            commit(len, false, &places, &mut |_| {})
+                .unwrap_err()
+                .to_string()
+                .contains("upload it again")
+        );
         assert!(status(&places).command.is_some());
         stage(upload(), &places, &mut |_| {}).unwrap();
         discard(&places);
@@ -574,7 +799,11 @@ mod tests {
     fn the_updater_leaves_a_d80_image_for_the_recovery() {
         use crate::install::{Options, Target, Updater};
         use opendeskphone_state::{Model, Store, Update};
-        fn on_d80<'a>(flash: &'a mut opendeskphone_hal::Null, own: &Path, places: &Places) -> Updater<'a> {
+        fn on_d80<'a>(
+            flash: &'a mut opendeskphone_hal::Null,
+            own: &Path,
+            places: &Places,
+        ) -> Updater<'a> {
             Updater::new(flash, Model::D80, "", own).places(places.clone())
         }
         let (_dir, places, own) = phone();
@@ -583,17 +812,53 @@ mod tests {
         let mut flash = opendeskphone_hal::Null("mtd");
         // A web upload: nothing is left until the commit.
         let store = Store::new(Model::D80);
-        let staged = on_d80(&mut flash, &own, &places).store(store.clone()).stage_eff(&image[..]).unwrap();
+        let staged = on_d80(&mut flash, &own, &places)
+            .store(store.clone())
+            .stage_eff(&image[..])
+            .unwrap();
         assert_eq!(store.get::<Update>().incoming_version, "3_1_0");
-        assert!(matches!(staged.target, Target::Recovery { recovery_written: false, .. }), "{:?}", staged.target);
+        assert!(
+            matches!(
+                staged.target,
+                Target::Recovery {
+                    recovery_written: false,
+                    ..
+                }
+            ),
+            "{:?}",
+            staged.target
+        );
         untouched(&places);
         let done = on_d80(&mut flash, &own, &places).commit(&staged).unwrap();
-        assert!(matches!(done.target, Target::Recovery { recovery_written: true, .. }), "{:?}", done.target);
+        assert!(
+            matches!(
+                done.target,
+                Target::Recovery {
+                    recovery_written: true,
+                    ..
+                }
+            ),
+            "{:?}",
+            done.target
+        );
         assert!(status(&places).recovery_next);
         // From a stream, as provisioning has it, and with options for banks.
-        assert!(on_d80(&mut flash, &own, &places).install_eff(&image[..]).is_ok());
-        let banks = Options { allow_unbootable_other: true, ..Options::default() };
-        let refused = on_d80(&mut flash, &own, &places).options(banks).install_eff(&image[..]).unwrap_err();
-        assert!(refused.to_string().contains("no firmware banks"), "{refused}");
+        assert!(
+            on_d80(&mut flash, &own, &places)
+                .install_eff(&image[..])
+                .is_ok()
+        );
+        let banks = Options {
+            allow_unbootable_other: true,
+            ..Options::default()
+        };
+        let refused = on_d80(&mut flash, &own, &places)
+            .options(banks)
+            .install_eff(&image[..])
+            .unwrap_err();
+        assert!(
+            refused.to_string().contains("no firmware banks"),
+            "{refused}"
+        );
     }
 }

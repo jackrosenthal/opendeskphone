@@ -91,10 +91,17 @@ impl Log for RingLogger {
             .unwrap_or(0);
         let message = record.args().to_string();
         let for_sink = SINK.get().map(|sink| (sink, message.clone()));
-        let mut entry =
-            Entry { seq: 0, time_ms, level: record.level(), target: record.target().to_string(), message };
+        let mut entry = Entry {
+            seq: 0,
+            time_ms,
+            level: record.level(),
+            target: record.target().to_string(),
+            message,
+        };
         let seq = {
-            let Ok(mut ring) = self.ring.lock() else { return };
+            let Ok(mut ring) = self.ring.lock() else {
+                return;
+            };
             entry.seq = ring.next_seq;
             ring.next_seq += 1;
             ring.bytes += entry.message.len() + entry.target.len();
@@ -115,7 +122,12 @@ impl Log for RingLogger {
             send_remote(record.level(), time_ms, record.target(), &message);
             sink(record.level(), record.target(), &message);
         } else {
-            send_remote(record.level(), time_ms, record.target(), &record.args().to_string());
+            send_remote(
+                record.level(),
+                time_ms,
+                record.target(),
+                &record.args().to_string(),
+            );
         }
     }
 
@@ -125,7 +137,11 @@ impl Log for RingLogger {
 /// Install the ring logger (main role and tools).  Safe to call more than once.
 pub fn init_ring(level: LevelFilter, stderr: bool) {
     let logger = LOGGER.get_or_init(|| RingLogger {
-        ring: Mutex::new(Ring { entries: VecDeque::new(), bytes: 0, next_seq: 1 }),
+        ring: Mutex::new(Ring {
+            entries: VecDeque::new(),
+            bytes: 0,
+            next_seq: 1,
+        }),
         seq_tx: tokio::sync::watch::channel(1).0,
         stderr,
     });
@@ -136,8 +152,12 @@ pub fn init_ring(level: LevelFilter, stderr: bool) {
 
 /// Entries with `seq >= from_seq`, oldest first, at most the last `limit`.
 pub fn recent(from_seq: u64, limit: usize) -> Vec<Entry> {
-    let Some(logger) = LOGGER.get() else { return Vec::new() };
-    let Ok(ring) = logger.ring.lock() else { return Vec::new() };
+    let Some(logger) = LOGGER.get() else {
+        return Vec::new();
+    };
+    let Ok(ring) = logger.ring.lock() else {
+        return Vec::new();
+    };
     let matching: Vec<&Entry> = ring.entries.iter().filter(|e| e.seq >= from_seq).collect();
     let skip = matching.len().saturating_sub(limit);
     matching.into_iter().skip(skip).cloned().collect()
@@ -173,9 +193,14 @@ impl Log for KmsgLogger {
             Level::Debug | Level::Trace => 7,
         };
         let line = format!("<{prio}>{}: {}\n", self.tag, record.args());
-        let Ok(mut kmsg) = self.kmsg.lock() else { return };
+        let Ok(mut kmsg) = self.kmsg.lock() else {
+            return;
+        };
         if kmsg.is_none() {
-            *kmsg = std::fs::OpenOptions::new().write(true).open("/dev/kmsg").ok();
+            *kmsg = std::fs::OpenOptions::new()
+                .write(true)
+                .open("/dev/kmsg")
+                .ok();
         }
         let written = match kmsg.as_mut() {
             Some(f) => f.write_all(line.as_bytes()).is_ok(),
@@ -191,7 +216,10 @@ impl Log for KmsgLogger {
 
 /// Install the kernel-log logger (init role).
 pub fn init_kmsg(tag: &'static str, level: LevelFilter) {
-    let logger = KMSG.get_or_init(|| KmsgLogger { kmsg: Mutex::new(None), tag });
+    let logger = KMSG.get_or_init(|| KmsgLogger {
+        kmsg: Mutex::new(None),
+        tag,
+    });
     if log::set_logger(logger).is_ok() {
         log::set_max_level(level);
     }
@@ -247,7 +275,9 @@ pub fn set_remote(server: Option<std::net::SocketAddr>, level: Level) -> std::io
 /// stock firmware's `syslogd -R` forwarded: priority, time, tag, message.
 /// The facility is "user"; the time is UTC.
 pub fn syslog_line(level: Level, time_secs: i64, pid: u32, target: &str, message: &str) -> String {
-    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
     let severity = match level {
         Level::Error => 3,
         Level::Warn => 4,
@@ -286,7 +316,13 @@ fn send_remote(level: Level, time_ms: u64, target: &str, message: &str) {
     if level > remote.level {
         return;
     }
-    let line = syslog_line(level, (time_ms / 1000) as i64, std::process::id(), target, message);
+    let line = syslog_line(
+        level,
+        (time_ms / 1000) as i64,
+        std::process::id(),
+        target,
+        message,
+    );
     let _ = remote.socket.send(line.as_bytes());
 }
 
@@ -306,7 +342,9 @@ mod syslog_tests {
         assert!(syslog_line(Level::Warn, t, 1, "x", "hm").starts_with("<12>"));
         assert!(syslog_line(Level::Debug, t, 1, "x", "dbg").starts_with("<15>"));
         // Cut at 1024 bytes without splitting a character.
-        assert!((1023..=1024).contains(&syslog_line(Level::Info, t, 1, "x", &"é".repeat(2000)).len()));
+        assert!(
+            (1023..=1024).contains(&syslog_line(Level::Info, t, 1, "x", &"é".repeat(2000)).len())
+        );
     }
 
     #[test]
@@ -321,16 +359,26 @@ mod syslog_tests {
     #[test]
     fn records_reach_the_server_and_respect_the_level() {
         let server = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
-        server.set_read_timeout(Some(std::time::Duration::from_secs(2))).unwrap();
+        server
+            .set_read_timeout(Some(std::time::Duration::from_secs(2)))
+            .unwrap();
         set_remote(Some(server.local_addr().unwrap()), Level::Warn).unwrap();
         send_remote(Level::Info, 0, "t", "not sent");
         send_remote(Level::Warn, 0, "t", "sent");
         let mut buf = [0u8; 256];
         let n = server.recv(&mut buf).unwrap();
-        assert_eq!(std::str::from_utf8(&buf[..n]).unwrap(), format!("<12>Jan  1 00:00:00 dphone[{}]: t: sent", std::process::id()));
+        assert_eq!(
+            std::str::from_utf8(&buf[..n]).unwrap(),
+            format!(
+                "<12>Jan  1 00:00:00 dphone[{}]: t: sent",
+                std::process::id()
+            )
+        );
         set_remote(None, Level::Warn).unwrap();
         send_remote(Level::Error, 0, "t", "after stop");
-        server.set_read_timeout(Some(std::time::Duration::from_millis(100))).unwrap();
+        server
+            .set_read_timeout(Some(std::time::Duration::from_millis(100)))
+            .unwrap();
         assert!(server.recv(&mut buf).is_err());
     }
 }

@@ -22,14 +22,26 @@ pub struct Image {
 /// Decodes a PNG file (any color type and depth; the first frame of an
 /// animated one) to RGBA.
 pub fn decode_png(data: &[u8]) -> Result<Image, String> {
-    let mut decoder = png::Decoder::new_with_limits(std::io::Cursor::new(data), png::Limits { bytes: DECODE_LIMIT });
+    let mut decoder = png::Decoder::new_with_limits(
+        std::io::Cursor::new(data),
+        png::Limits {
+            bytes: DECODE_LIMIT,
+        },
+    );
     decoder.set_transformations(png::Transformations::normalize_to_color8());
     let mut reader = decoder.read_info().map_err(|e| e.to_string())?;
     let (w, h) = reader.info().size();
-    if w == 0 || h == 0 || u64::from(w) * u64::from(h) > MAX_PIXELS || w > u32::from(u16::MAX) || h > u32::from(u16::MAX) {
+    if w == 0
+        || h == 0
+        || u64::from(w) * u64::from(h) > MAX_PIXELS
+        || w > u32::from(u16::MAX)
+        || h > u32::from(u16::MAX)
+    {
         return Err(format!("a {w}x{h} image is too large"));
     }
-    let size = reader.output_buffer_size().ok_or("the image is too large")?;
+    let size = reader
+        .output_buffer_size()
+        .ok_or("the image is too large")?;
     let mut buf = vec![0u8; size];
     let info = reader.next_frame(&mut buf).map_err(|e| e.to_string())?;
     let n = info.color_type.samples();
@@ -44,7 +56,11 @@ pub fn decode_png(data: &[u8]) -> Result<Image, String> {
             _ => pixels.extend_from_slice(&p[..4]),
         }
     }
-    Ok(Image { width: info.width as u16, height: info.height as u16, pixels: pixels.into() })
+    Ok(Image {
+        width: info.width as u16,
+        height: info.height as u16,
+        pixels: pixels.into(),
+    })
 }
 
 impl Image {
@@ -58,7 +74,11 @@ impl Image {
             return self.clone();
         }
         // The tighter of the two ratios decides.
-        let (nw, nh) = if w * mh >= h * mw { (mw, (h * mw / w).max(1)) } else { ((w * mh / h).max(1), mh) };
+        let (nw, nh) = if w * mh >= h * mw {
+            (mw, (h * mw / w).max(1))
+        } else {
+            ((w * mh / h).max(1), mh)
+        };
         let mut out = Vec::with_capacity((nw * nh * 4) as usize);
         for y in 0..nh {
             let (y0, y1) = (y * h / nh, ((y + 1) * h / nh).max(y * h / nh + 1));
@@ -81,7 +101,11 @@ impl Image {
                 out.extend_from_slice(&[channel(r), channel(g), channel(b), (a / n) as u8]);
             }
         }
-        Image { width: nw as u16, height: nh as u16, pixels: out.into() }
+        Image {
+            width: nw as u16,
+            height: nh as u16,
+            pixels: out.into(),
+        }
     }
 }
 
@@ -101,9 +125,15 @@ mod tests {
     #[test]
     fn color_types_become_rgba() {
         let i = decode_png(&png(2, 1, png::ColorType::Rgb, &[1, 2, 3, 4, 5, 6])).unwrap();
-        assert_eq!((i.width, i.height, &i.pixels[..]), (2, 1, &[1, 2, 3, 255, 4, 5, 6, 255][..]));
+        assert_eq!(
+            (i.width, i.height, &i.pixels[..]),
+            (2, 1, &[1, 2, 3, 255, 4, 5, 6, 255][..])
+        );
         let i = decode_png(&png(1, 2, png::ColorType::GrayscaleAlpha, &[9, 100, 8, 0])).unwrap();
-        assert_eq!((i.width, i.height, &i.pixels[..]), (1, 2, &[9, 9, 9, 100, 8, 8, 8, 0][..]));
+        assert_eq!(
+            (i.width, i.height, &i.pixels[..]),
+            (1, 2, &[9, 9, 9, 100, 8, 8, 8, 0][..])
+        );
         let i = decode_png(&png(1, 1, png::ColorType::Rgba, &[1, 2, 3, 4])).unwrap();
         assert_eq!(&i.pixels[..], &[1, 2, 3, 4]);
         assert!(decode_png(b"not a png").is_err());
@@ -122,19 +152,38 @@ mod tests {
             for &b in &data[12..29] {
                 c ^= u32::from(b);
                 for _ in 0..8 {
-                    c = if c & 1 != 0 { 0xedb8_8320 ^ (c >> 1) } else { c >> 1 };
+                    c = if c & 1 != 0 {
+                        0xedb8_8320 ^ (c >> 1)
+                    } else {
+                        c >> 1
+                    };
                 }
             }
             !c
         };
         data[29..33].copy_from_slice(&crc.to_be_bytes());
-        assert_eq!(decode_png(&data).unwrap_err(), "a 5000x5000 image is too large");
+        assert_eq!(
+            decode_png(&data).unwrap_err(),
+            "a 5000x5000 image is too large"
+        );
     }
 
     #[test]
     fn fitting_keeps_the_shape_and_never_enlarges() {
-        let px: Vec<u8> = (0..8 * 4).flat_map(|i| if i % 8 < 4 { [200, 0, 0, 255] } else { [0, 0, 0, 0] }).collect();
-        let i = Image { width: 8, height: 4, pixels: px.into() };
+        let px: Vec<u8> = (0..8 * 4)
+            .flat_map(|i| {
+                if i % 8 < 4 {
+                    [200, 0, 0, 255]
+                } else {
+                    [0, 0, 0, 0]
+                }
+            })
+            .collect();
+        let i = Image {
+            width: 8,
+            height: 4,
+            pixels: px.into(),
+        };
         assert_eq!(i.fit(8, 4), i);
         assert_eq!(i.fit(100, 100), i);
         let half = i.fit(4, 4);
@@ -145,7 +194,12 @@ mod tests {
         let narrow = i.fit(100, 1);
         assert_eq!((narrow.width, narrow.height), (2, 1));
         // An edge pixel that is half covered keeps its color at half alpha.
-        let edge = Image { width: 2, height: 1, pixels: vec![90, 60, 30, 255, 0, 0, 0, 0].into() }.fit(1, 1);
+        let edge = Image {
+            width: 2,
+            height: 1,
+            pixels: vec![90, 60, 30, 255, 0, 0, 0, 0].into(),
+        }
+        .fit(1, 1);
         assert_eq!(&edge.pixels[..], &[90, 60, 30, 127]);
     }
 }

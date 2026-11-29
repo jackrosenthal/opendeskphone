@@ -61,7 +61,11 @@ fn main() {
                 .and_then(|n| n.parse::<u32>().ok())
                 .is_some_and(|n| n > 1);
             let derived = seq.get("derived").and_then(Value::as_str) == Some("static");
-            writeln!(tables, "  Sequence {{ name: {name:?}, derived_static: {derived}, jobs: &[").unwrap();
+            writeln!(
+                tables,
+                "  Sequence {{ name: {name:?}, derived_static: {derived}, jobs: &["
+            )
+            .unwrap();
             let mut prev: Option<(u64, u64, u64, u64, u64, Vec<u16>)> = None;
             for j in seq["jobs"].as_array().unwrap() {
                 let (cid, op) = (u(j, "client_id"), u(j, "op"));
@@ -86,7 +90,14 @@ fn main() {
                     a1 = 0;
                     a2 = 0;
                 }
-                let key = (cid, u(j, "channel"), u(j, "instance"), u(j, "codec"), op, body.clone());
+                let key = (
+                    cid,
+                    u(j, "channel"),
+                    u(j, "instance"),
+                    u(j, "codec"),
+                    op,
+                    body.clone(),
+                );
                 if prev.as_ref() == Some(&key) && !set_one && !query {
                     continue;
                 }
@@ -114,6 +125,10 @@ fn main() {
 
     out.push_str(&body_defs);
     out.push_str(&tables);
-    fs::write(Path::new(&env::var("OUT_DIR").unwrap()).join("replay_tables.rs"), out).unwrap();
+    fs::write(
+        Path::new(&env::var("OUT_DIR").unwrap()).join("replay_tables.rs"),
+        out,
+    )
+    .unwrap();
     println!("cargo:rerun-if-changed=build.rs");
 }

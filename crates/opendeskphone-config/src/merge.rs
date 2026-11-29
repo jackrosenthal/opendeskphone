@@ -60,7 +60,10 @@ enum Conflict {
 }
 
 fn id_value(e: &Element) -> &str {
-    let attr = ID_ATTRS.iter().find(|(n, _)| *n == e.name).map_or("id", |(_, a)| a);
+    let attr = ID_ATTRS
+        .iter()
+        .find(|(n, _)| *n == e.name)
+        .map_or("id", |(_, a)| a);
     e.attr(attr).unwrap_or("")
 }
 
@@ -111,16 +114,28 @@ pub fn parse_cidr(t: &str) -> Option<(u32, u32)> {
     let bits: u32 = match bits_part {
         None => 32,
         Some(b) => {
-            let digits: String = b.trim_start().chars().take_while(|c| c.is_ascii_digit()).collect();
+            let digits: String = b
+                .trim_start()
+                .chars()
+                .take_while(|c| c.is_ascii_digit())
+                .collect();
             // strtol returns 0 when there are no digits.
-            let v: u32 = if digits.is_empty() { 0 } else { digits.parse().ok()? };
+            let v: u32 = if digits.is_empty() {
+                0
+            } else {
+                digits.parse().ok()?
+            };
             if v > 32 {
                 return None;
             }
             v
         }
     };
-    let mask = if bits == 0 { 0 } else { u32::MAX << (32 - bits) };
+    let mask = if bits == 0 {
+        0
+    } else {
+        u32::MAX << (32 - bits)
+    };
     Some((addr & mask, mask))
 }
 
@@ -180,7 +195,9 @@ fn self_merge_children(e: &mut Element, st: &State) {
                     && a.name != "smart_blf"
             };
             if same {
-                let Node::Element(sib) = e.children.remove(j) else { unreachable!() };
+                let Node::Element(sib) = e.children.remove(j) else {
+                    unreachable!()
+                };
                 merge(element_at(e, i), sib, st);
                 continue;
             }
@@ -206,7 +223,8 @@ fn merge(a: &mut Element, mut b: Element, st: &State) {
         return;
     }
     // An empty login password in a later layer keeps the earlier one.
-    if b.name == "setting" && b.attr("id") == Some("login_password") && b.attr("value") == Some("") {
+    if b.name == "setting" && b.attr("id") == Some("login_password") && b.attr("value") == Some("")
+    {
         let earlier = a.attr("value").unwrap_or("").to_owned();
         b.set_attr("value", &earlier);
     }
@@ -245,13 +263,18 @@ fn merge(a: &mut Element, mut b: Element, st: &State) {
 /// for the matching CIDR with the longest prefix, first match winning ties.
 pub fn merge_layer(acc: &mut Element, layer: Element, net: &NetContext) {
     let ip = net.ip.map_or(0, u32::from);
-    let mut selected = acc.child("netselect").and_then(|n| n.attr("id")).map(str::to_owned);
+    let mut selected = acc
+        .child("netselect")
+        .and_then(|n| n.attr("id"))
+        .map(str::to_owned);
     if selected.is_none()
         && let Some(networks) = acc.child("networks").or_else(|| layer.child("networks"))
     {
         let mut best: i32 = -1;
         for n in networks.children_named("network") {
-            let Some((netw, mask)) = n.attr("cidr").and_then(parse_cidr) else { continue };
+            let Some((netw, mask)) = n.attr("cidr").and_then(parse_cidr) else {
+                continue;
+            };
             let bits = mask.count_ones() as i32;
             if ip & mask == netw && bits > best {
                 selected = n.attr("id").map(str::to_owned);
@@ -282,7 +305,9 @@ pub fn selected_network(config: &Element, net: &NetContext) -> Option<String> {
     let mut best: i32 = -1;
     let mut selected = None;
     for n in config.child("networks")?.children_named("network") {
-        let Some((netw, mask)) = n.attr("cidr").and_then(parse_cidr) else { continue };
+        let Some((netw, mask)) = n.attr("cidr").and_then(parse_cidr) else {
+            continue;
+        };
         let bits = mask.count_ones() as i32;
         if ip & mask == netw && bits > best {
             selected = n.attr("id").map(str::to_owned);

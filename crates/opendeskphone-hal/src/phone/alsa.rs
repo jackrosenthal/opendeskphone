@@ -166,11 +166,22 @@ fn playback_start_threshold(period: u32, buffer: u32) -> u32 {
 }
 
 impl Stream {
-    fn open(card: u32, device: u32, channels: usize, playback: bool, rate: u32, cfg: &PcmConfig) -> Result<(Stream, u32, u32)> {
-        let path = PathBuf::from(format!("/dev/snd/pcmC{card}D{device}{}", if playback { 'p' } else { 'c' }));
+    fn open(
+        card: u32,
+        device: u32,
+        channels: usize,
+        playback: bool,
+        rate: u32,
+        cfg: &PcmConfig,
+    ) -> Result<(Stream, u32, u32)> {
+        let path = PathBuf::from(format!(
+            "/dev/snd/pcmC{card}D{device}{}",
+            if playback { 'p' } else { 'c' }
+        ));
         // Non-blocking open so a busy device fails instead of hanging;
         // then switch to blocking I/O.
-        let file = open_rw(&path, libc::O_NONBLOCK).map_err(|e| HalError::io(path.display().to_string(), e))?;
+        let file = open_rw(&path, libc::O_NONBLOCK)
+            .map_err(|e| HalError::io(path.display().to_string(), e))?;
         set_blocking(&file).map_err(|e| HalError::io("fcntl", e))?;
         let fd = file.as_raw_fd();
 
@@ -193,7 +204,10 @@ impl Stream {
             hw2.set_int(HW_PARAM_RATE, rate);
             hw2.intervals[HW_PARAM_PERIOD_SIZE - HW_PARAM_FIRST_INTERVAL].min = cfg.period_frames;
             if ioctl(fd, SNDRV_PCM_IOCTL_HW_PARAMS, &mut *hw2).is_err() {
-                return Err(HalError::io(format!("PCM HW_PARAMS {}", path.display()), first));
+                return Err(HalError::io(
+                    format!("PCM HW_PARAMS {}", path.display()),
+                    first,
+                ));
             }
             hw = hw2;
         }
@@ -212,12 +226,26 @@ impl Stream {
         sw.avail_min = period as c_ulong;
         // Capture starts on the first read; playback once half the buffer
         // is queued (see `playback_start_threshold`).
-        sw.start_threshold = if playback { playback_start_threshold(period, buffer) as c_ulong } else { 1 };
+        sw.start_threshold = if playback {
+            playback_start_threshold(period, buffer) as c_ulong
+        } else {
+            1
+        };
         sw.stop_threshold = buffer as c_ulong;
         sw.boundary = boundary;
-        ioctl(fd, SNDRV_PCM_IOCTL_SW_PARAMS, &mut sw).map_err(|e| HalError::io("PCM SW_PARAMS", e))?;
+        ioctl(fd, SNDRV_PCM_IOCTL_SW_PARAMS, &mut sw)
+            .map_err(|e| HalError::io("PCM SW_PARAMS", e))?;
         ioctl_none(fd, SNDRV_PCM_IOCTL_PREPARE).map_err(|e| HalError::io("PCM PREPARE", e))?;
-        Ok((Stream { file, channels, buffer_frames: buffer, xrun: false }, period, periods))
+        Ok((
+            Stream {
+                file,
+                channels,
+                buffer_frames: buffer,
+                xrun: false,
+            },
+            period,
+            periods,
+        ))
     }
 
     /// Transfers `frames` frames; `ptr` covers `frames * self.channels`
@@ -238,7 +266,10 @@ impl Stream {
                 return Err(e);
             }
             if x.result <= 0 {
-                return Err(HalError::io(format!("PCM {what}"), std::io::ErrorKind::UnexpectedEof.into()));
+                return Err(HalError::io(
+                    format!("PCM {what}"),
+                    std::io::ErrorKind::UnexpectedEof.into(),
+                ));
             }
             done += x.result as usize;
         }
@@ -278,24 +309,50 @@ impl Pcm for AlsaPcm {
     }
 
     fn read(&mut self, buf: &mut [i16]) -> Result<()> {
-        let s = self.capture.as_mut().ok_or_else(|| HalError::Invalid("PCM not opened for capture".into()))?;
+        let s = self
+            .capture
+            .as_mut()
+            .ok_or_else(|| HalError::Invalid("PCM not opened for capture".into()))?;
         if s.channels == 2 {
             self.stereo.resize(2 * buf.len(), 0);
-            s.xfer(SNDRV_PCM_IOCTL_READI_FRAMES, "read", self.stereo.as_mut_ptr(), buf.len())?;
+            s.xfer(
+                SNDRV_PCM_IOCTL_READI_FRAMES,
+                "read",
+                self.stereo.as_mut_ptr(),
+                buf.len(),
+            )?;
             stereo_to_mono(&self.stereo, buf);
             return Ok(());
         }
-        s.xfer(SNDRV_PCM_IOCTL_READI_FRAMES, "read", buf.as_mut_ptr(), buf.len())
+        s.xfer(
+            SNDRV_PCM_IOCTL_READI_FRAMES,
+            "read",
+            buf.as_mut_ptr(),
+            buf.len(),
+        )
     }
 
     fn write(&mut self, buf: &[i16]) -> Result<()> {
-        let s = self.playback.as_mut().ok_or_else(|| HalError::Invalid("PCM not opened for playback".into()))?;
+        let s = self
+            .playback
+            .as_mut()
+            .ok_or_else(|| HalError::Invalid("PCM not opened for playback".into()))?;
         if s.channels == 2 {
             mono_to_stereo(buf, &mut self.stereo);
-            return s.xfer(SNDRV_PCM_IOCTL_WRITEI_FRAMES, "write", self.stereo.as_mut_ptr(), buf.len());
+            return s.xfer(
+                SNDRV_PCM_IOCTL_WRITEI_FRAMES,
+                "write",
+                self.stereo.as_mut_ptr(),
+                buf.len(),
+            );
         }
         // The kernel only reads through this pointer for WRITEI.
-        s.xfer(SNDRV_PCM_IOCTL_WRITEI_FRAMES, "write", buf.as_ptr() as *mut i16, buf.len())
+        s.xfer(
+            SNDRV_PCM_IOCTL_WRITEI_FRAMES,
+            "write",
+            buf.as_ptr() as *mut i16,
+            buf.len(),
+        )
     }
 
     fn recover(&mut self) -> Result<()> {
@@ -303,8 +360,14 @@ impl Pcm for AlsaPcm {
         // for a playback underrun throws away what it had captured, and
         // with it the loop's clock.  Without a failed transfer on record,
         // both.
-        let failed = [self.capture.as_ref(), self.playback.as_ref()].into_iter().flatten().any(|s| s.xrun);
-        for s in [self.capture.as_mut(), self.playback.as_mut()].into_iter().flatten() {
+        let failed = [self.capture.as_ref(), self.playback.as_ref()]
+            .into_iter()
+            .flatten()
+            .any(|s| s.xrun);
+        for s in [self.capture.as_mut(), self.playback.as_mut()]
+            .into_iter()
+            .flatten()
+        {
             if failed && !s.xrun {
                 continue;
             }
@@ -317,16 +380,23 @@ impl Pcm for AlsaPcm {
     }
 
     fn playback_delay(&mut self) -> Result<u32> {
-        let s = self.playback.as_ref().ok_or_else(|| HalError::Invalid("PCM not opened for playback".into()))?;
+        let s = self
+            .playback
+            .as_ref()
+            .ok_or_else(|| HalError::Invalid("PCM not opened for playback".into()))?;
         let mut d: c_long = 0;
-        ioctl(s.file.as_raw_fd(), SNDRV_PCM_IOCTL_DELAY, &mut d).map_err(|e| pcm_err("delay", e))?;
+        ioctl(s.file.as_raw_fd(), SNDRV_PCM_IOCTL_DELAY, &mut d)
+            .map_err(|e| pcm_err("delay", e))?;
         Ok(d.clamp(0, s.buffer_frames as c_long) as u32)
     }
 }
 
 impl Drop for AlsaPcm {
     fn drop(&mut self) {
-        for s in [self.capture.as_ref(), self.playback.as_ref()].into_iter().flatten() {
+        for s in [self.capture.as_ref(), self.playback.as_ref()]
+            .into_iter()
+            .flatten()
+        {
             let _ = ioctl_none(s.file.as_raw_fd(), SNDRV_PCM_IOCTL_DROP);
         }
         self.open_set.lock().unwrap()[self.device.index() as usize] = false;
@@ -458,7 +528,9 @@ fn find_card() -> Result<u32> {
         first.get_or_insert(n);
         // SAFETY: plain bytes and integers; zero is valid.
         let mut info: SndCtlCardInfo = unsafe { std::mem::zeroed() };
-        if ioctl(f.as_raw_fd(), SNDRV_CTL_IOCTL_CARD_INFO, &mut info).is_ok() && cstr(&info.name) == CARD_NAME {
+        if ioctl(f.as_raw_fd(), SNDRV_CTL_IOCTL_CARD_INFO, &mut info).is_ok()
+            && cstr(&info.name) == CARD_NAME
+        {
             return Ok(n);
         }
     }
@@ -468,10 +540,13 @@ fn find_card() -> Result<u32> {
 /// The number of the card with this name, if present.
 fn find_card_named(name: &str) -> Option<u32> {
     (0..8).find(|n| {
-        let Ok(f) = open_control(*n) else { return false };
+        let Ok(f) = open_control(*n) else {
+            return false;
+        };
         // SAFETY: plain bytes and integers; zero is valid.
         let mut info: SndCtlCardInfo = unsafe { std::mem::zeroed() };
-        ioctl(f.as_raw_fd(), SNDRV_CTL_IOCTL_CARD_INFO, &mut info).is_ok() && cstr(&info.name) == name
+        ioctl(f.as_raw_fd(), SNDRV_CTL_IOCTL_CARD_INFO, &mut info).is_ok()
+            && cstr(&info.name) == name
     })
 }
 
@@ -488,16 +563,19 @@ struct AlsaMixer {
 
 impl AlsaMixer {
     fn open(card: u32) -> Result<AlsaMixer> {
-        let file = open_control(card).map_err(|e| HalError::io(format!("/dev/snd/controlC{card}"), e))?;
+        let file =
+            open_control(card).map_err(|e| HalError::io(format!("/dev/snd/controlC{card}"), e))?;
         let fd = file.as_raw_fd();
         // SAFETY (all zeroed structs below): plain data; zero is valid.
         let mut list: SndCtlElemList = unsafe { std::mem::zeroed() };
-        ioctl(fd, SNDRV_CTL_IOCTL_ELEM_LIST, &mut list).map_err(|e| HalError::io("ELEM_LIST", e))?;
+        ioctl(fd, SNDRV_CTL_IOCTL_ELEM_LIST, &mut list)
+            .map_err(|e| HalError::io("ELEM_LIST", e))?;
         let mut ids: Vec<SndCtlElemId> = vec![unsafe { std::mem::zeroed() }; list.count as usize];
         let mut list2: SndCtlElemList = unsafe { std::mem::zeroed() };
         list2.space = ids.len() as u32;
         list2.pids = ids.as_mut_ptr();
-        ioctl(fd, SNDRV_CTL_IOCTL_ELEM_LIST, &mut list2).map_err(|e| HalError::io("ELEM_LIST", e))?;
+        ioctl(fd, SNDRV_CTL_IOCTL_ELEM_LIST, &mut list2)
+            .map_err(|e| HalError::io("ELEM_LIST", e))?;
         ids.truncate(list2.used as usize);
 
         let mut ctls = Vec::new();
@@ -511,10 +589,20 @@ impl AlsaMixer {
                 ELEM_TYPE_BOOLEAN => (ControlKind::Boolean, 0, 1, Vec::new()),
                 // SAFETY: the kernel filled the member matching `type_`.
                 ELEM_TYPE_INTEGER => unsafe {
-                    (ControlKind::Integer, ei.value.integer.min as i32, ei.value.integer.max as i32, Vec::new())
+                    (
+                        ControlKind::Integer,
+                        ei.value.integer.min as i32,
+                        ei.value.integer.max as i32,
+                        Vec::new(),
+                    )
                 },
                 ELEM_TYPE_ENUMERATED => unsafe {
-                    (ControlKind::Enumerated, 0, ei.value.enumerated.items as i32 - 1, Vec::new())
+                    (
+                        ControlKind::Enumerated,
+                        0,
+                        ei.value.enumerated.items as i32 - 1,
+                        Vec::new(),
+                    )
                 },
                 _ => (ControlKind::Other, 0, 0, Vec::new()),
             };
@@ -522,7 +610,13 @@ impl AlsaMixer {
                 for item in 0..=max.max(0) as u32 {
                     let mut e2: SndCtlElemInfo = unsafe { std::mem::zeroed() };
                     e2.id = id;
-                    e2.value.enumerated = InfoEnumerated { items: 0, item, name: [0; 64], names_ptr: 0, names_length: 0 };
+                    e2.value.enumerated = InfoEnumerated {
+                        items: 0,
+                        item,
+                        name: [0; 64],
+                        names_ptr: 0,
+                        names_length: 0,
+                    };
                     if ioctl(fd, SNDRV_CTL_IOCTL_ELEM_INFO, &mut e2).is_ok() {
                         // SAFETY: enumerated info was returned.
                         items.push(cstr(unsafe { &e2.value.enumerated.name }));
@@ -531,7 +625,14 @@ impl AlsaMixer {
             }
             ctls.push(Ctl {
                 id: ei.id,
-                info: ControlInfo { name: cstr(&ei.id.name), kind, count: ei.count, min, max, items },
+                info: ControlInfo {
+                    name: cstr(&ei.id.name),
+                    kind,
+                    count: ei.count,
+                    min,
+                    max,
+                    items,
+                },
                 type_: ei.type_,
             });
         }
@@ -561,7 +662,9 @@ impl Mixer for AlsaMixer {
         let n = (c.info.count as usize).min(64);
         // SAFETY: reading the union member that matches the control type.
         Ok(match c.type_ {
-            ELEM_TYPE_ENUMERATED => unsafe { v.value.enumerated[..n].iter().map(|x| *x as i32).collect() },
+            ELEM_TYPE_ENUMERATED => unsafe {
+                v.value.enumerated[..n].iter().map(|x| *x as i32).collect()
+            },
             _ => unsafe { v.value.integer[..n].iter().map(|x| *x as i32).collect() },
         })
     }
@@ -571,14 +674,21 @@ impl Mixer for AlsaMixer {
         if values.is_empty() {
             return Err(HalError::Invalid("no values".into()));
         }
-        if !matches!(c.info.kind, ControlKind::Boolean | ControlKind::Integer | ControlKind::Enumerated) {
+        if !matches!(
+            c.info.kind,
+            ControlKind::Boolean | ControlKind::Integer | ControlKind::Enumerated
+        ) {
             return Err(HalError::Unsupported("control type"));
         }
         // SAFETY: plain data; zero is valid.
         let mut v: Box<SndCtlElemValue> = Box::new(unsafe { std::mem::zeroed() });
         v.id = c.id;
         for i in 0..(c.info.count as usize).min(64) {
-            let x = values.get(i).copied().unwrap_or(values[0]).clamp(c.info.min, c.info.max);
+            let x = values
+                .get(i)
+                .copied()
+                .unwrap_or(values[0])
+                .clamp(c.info.min, c.info.max);
             // SAFETY: writing the union member that matches the type.
             unsafe {
                 if c.type_ == ELEM_TYPE_ENUMERATED {
@@ -628,7 +738,12 @@ pub const D80_VOLUME: i32 = 7;
 
 impl AlsaAudio {
     pub fn open(model: Model) -> Result<AlsaAudio> {
-        Ok(AlsaAudio { card: find_card()?, rate: model.audio_rate(), open_set: Default::default(), one_device: model.is_touch() })
+        Ok(AlsaAudio {
+            card: find_card()?,
+            rate: model.audio_rate(),
+            open_set: Default::default(),
+            one_device: model.is_touch(),
+        })
     }
 }
 
@@ -636,7 +751,13 @@ impl AlsaAudio {
     /// Opens the streams of PCM device `number`, with `channels` samples a
     /// frame, for the path `device`, which is marked busy while they are
     /// open.
-    fn open_streams(&mut self, device: PcmDevice, number: u32, channels: usize, config: PcmConfig) -> Result<Box<dyn Pcm>> {
+    fn open_streams(
+        &mut self,
+        device: PcmDevice,
+        number: u32,
+        channels: usize,
+        config: PcmConfig,
+    ) -> Result<Box<dyn Pcm>> {
         if config.period_frames == 0 || !(config.capture || config.playback) {
             return Err(HalError::Invalid("empty PCM configuration".into()));
         }
@@ -644,22 +765,35 @@ impl AlsaAudio {
             let mut set = self.open_set.lock().unwrap();
             for other in [PcmDevice::Speaker, PcmDevice::Handset, PcmDevice::Headset] {
                 // The D80's one device carries one path at a time.
-                if set[other.index() as usize] && (other == device || other.conflicts_with(device) || self.one_device) {
-                    return Err(HalError::Invalid(format!("{device:?} is busy ({other:?} is open)")));
+                if set[other.index() as usize]
+                    && (other == device || other.conflicts_with(device) || self.one_device)
+                {
+                    return Err(HalError::Invalid(format!(
+                        "{device:?} is busy ({other:?} is open)"
+                    )));
                 }
             }
             set[device.index() as usize] = true;
         }
-        let mut pcm = AlsaPcm { device, config, capture: None, playback: None, open_set: self.open_set.clone(), stereo: Vec::new() };
+        let mut pcm = AlsaPcm {
+            device,
+            config,
+            capture: None,
+            playback: None,
+            open_set: self.open_set.clone(),
+            stereo: Vec::new(),
+        };
         // On error `pcm` drops and clears the busy flag.
         if config.playback {
-            let (s, period, periods) = Stream::open(self.card, number, channels, true, self.rate, &config)?;
+            let (s, period, periods) =
+                Stream::open(self.card, number, channels, true, self.rate, &config)?;
             pcm.config.period_frames = period;
             pcm.config.periods = periods;
             pcm.playback = Some(s);
         }
         if config.capture {
-            let (s, period, periods) = Stream::open(self.card, number, channels, false, self.rate, &config)?;
+            let (s, period, periods) =
+                Stream::open(self.card, number, channels, false, self.rate, &config)?;
             pcm.config.period_frames = period;
             pcm.config.periods = periods;
             pcm.capture = Some(s);
@@ -670,7 +804,13 @@ impl AlsaAudio {
     /// The D80: selects the item `path` of [`D80_PATH_CONTROL`] and opens
     /// the one stereo device.  `device` is the path it counts as open for.
     /// `wideband` is the Bluetooth path's rate.
-    fn open_one_device(&mut self, device: PcmDevice, path: i32, wideband: bool, config: PcmConfig) -> Result<Box<dyn Pcm>> {
+    fn open_one_device(
+        &mut self,
+        device: PcmDevice,
+        path: i32,
+        wideband: bool,
+        config: PcmConfig,
+    ) -> Result<Box<dyn Pcm>> {
         // The voice processor changes path in steps, over up to about a
         // second, after the control is written; the streams can be opened
         // meanwhile.
@@ -705,20 +845,42 @@ impl Audio for AlsaAudio {
         if self.one_device {
             return self.open_one_device(PcmDevice::Headset, D80_PATH_BLUETOOTH, wideband, config);
         }
-        let card = find_card_named(crate::BLUETOOTH_CARD)
-            .ok_or_else(|| HalError::Unavailable(format!("no ALSA card named {}", crate::BLUETOOTH_CARD)))?;
+        let card = find_card_named(crate::BLUETOOTH_CARD).ok_or_else(|| {
+            HalError::Unavailable(format!("no ALSA card named {}", crate::BLUETOOTH_CARD))
+        })?;
         // The card has one device, number 0 (the number `Speaker` has on
         // the phone's own card), and its own busy flags.
         let device = PcmDevice::Speaker;
-        let mut pcm = AlsaPcm { device, config, capture: None, playback: None, open_set: Default::default(), stereo: Vec::new() };
+        let mut pcm = AlsaPcm {
+            device,
+            config,
+            capture: None,
+            playback: None,
+            open_set: Default::default(),
+            stereo: Vec::new(),
+        };
         if config.playback {
-            let (s, period, periods) = Stream::open(card, device.index(), 1, true, crate::BLUETOOTH_RATE, &config)?;
+            let (s, period, periods) = Stream::open(
+                card,
+                device.index(),
+                1,
+                true,
+                crate::BLUETOOTH_RATE,
+                &config,
+            )?;
             pcm.config.period_frames = period;
             pcm.config.periods = periods;
             pcm.playback = Some(s);
         }
         if config.capture {
-            let (s, period, periods) = Stream::open(card, device.index(), 1, false, crate::BLUETOOTH_RATE, &config)?;
+            let (s, period, periods) = Stream::open(
+                card,
+                device.index(),
+                1,
+                false,
+                crate::BLUETOOTH_RATE,
+                &config,
+            )?;
             pcm.config.period_frames = period;
             pcm.config.periods = periods;
             pcm.capture = Some(s);

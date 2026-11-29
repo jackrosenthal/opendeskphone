@@ -56,7 +56,11 @@ impl DialPlan {
         }
         let unexpected = |at: usize| {
             let ch = s.get(at).map_or('\0', |c| *c as char);
-            format!("unexpected character at position {}: '{}'", at + 1, ch.escape_default())
+            format!(
+                "unexpected character at position {}: '{}'",
+                at + 1,
+                ch.escape_default()
+            )
         };
         let mut toks: Vec<Tok> = Vec::new();
         let mut cells = 0usize;
@@ -107,7 +111,9 @@ impl DialPlan {
                             match (s.get(i + 1), s.get(i + 2)) {
                                 (Some(b'-'), Some(&hi)) if hi.is_ascii_digit() => {
                                     if hi < lo {
-                                        return Err(format!("invalid range starting at position {i}"));
+                                        return Err(format!(
+                                            "invalid range starting at position {i}"
+                                        ));
                                     }
                                     set.extend(lo..=hi);
                                     i += 3;
@@ -164,7 +170,14 @@ impl DialPlan {
     /// One element against the input at `pos`: whether it matches, and
     /// whether it took a character.  `timed` says whether this element was
     /// a timer that has passed.
-    fn element(&self, s: &[u8], pos: usize, i: usize, elapsed: u32, timed: &mut bool) -> Option<bool> {
+    fn element(
+        &self,
+        s: &[u8],
+        pos: usize,
+        i: usize,
+        elapsed: u32,
+        timed: &mut bool,
+    ) -> Option<bool> {
         *timed = false;
         let c = s.get(pos).copied();
         match self.toks.get(i)? {
@@ -182,7 +195,14 @@ impl DialPlan {
     /// Matches the alternative from token `i` against the input from
     /// `pos`.  Returns where the input stands (`None`: the input has a
     /// character the alternative does not accept) and the token reached.
-    fn run(&self, s: &[u8], mut pos: usize, mut i: usize, elapsed: u32, timed: &mut bool) -> (Option<usize>, usize) {
+    fn run(
+        &self,
+        s: &[u8],
+        mut pos: usize,
+        mut i: usize,
+        elapsed: u32,
+        timed: &mut bool,
+    ) -> (Option<usize>, usize) {
         loop {
             if self.at_end(i) {
                 return (Some(pos), i);
@@ -275,7 +295,8 @@ mod tests {
     /// The plan the PBX provisions for the owner's lines.
     const PBX: &str = "0xx|[2-9]xxxxxxxxx|1[2-9]xxxxxxxxxx";
     /// Stock's `default_dial_plan`.
-    const STOCK: &str = "[0-8]xx|911|9411|9611|9011xxx.T3|91xxxxxxxxxx|9[2-9]xxxxxx|*xxx.T3|+xxxxxxxxxxxxxxx";
+    const STOCK: &str =
+        "[0-8]xx|911|9411|9611|9011xxx.T3|91xxxxxxxxxx|9[2-9]xxxxxx|*xxx.T3|+xxxxxxxxxxxxxxx";
 
     fn plan(s: &str) -> DialPlan {
         DialPlan::compile(s).unwrap()
@@ -405,7 +426,10 @@ mod tests {
 
     #[test]
     fn plans_that_do_not_compile() {
-        for bad in ["", "|", "1xx|", "|1xx", "1xx||2xx", "1 xx", ".x", "1xx|.x", "T3", "[a]", "[]", "[9-1]", "[12", "xxT3x", "1xxy", "xx,yy"] {
+        for bad in [
+            "", "|", "1xx|", "|1xx", "1xx||2xx", "1 xx", ".x", "1xx|.x", "T3", "[a]", "[]",
+            "[9-1]", "[12", "xxT3x", "1xxy", "xx,yy",
+        ] {
             assert!(DialPlan::compile(bad).is_err(), "{bad:?} compiled");
         }
         assert!(DialPlan::compile(&format!("{}1", "1|".repeat(3000))).is_err());

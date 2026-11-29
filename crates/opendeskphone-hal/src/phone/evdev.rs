@@ -182,13 +182,24 @@ fn bit(bits: &[u8], n: usize) -> bool {
 pub(crate) fn touch_point(x: i32, y: i32, screen: Size, rotated: bool) -> (u16, u16) {
     let x = x.clamp(0, i32::from(screen.width) - 1) as u16;
     let y = y.clamp(0, i32::from(screen.height) - 1) as u16;
-    if rotated { (screen.width - 1 - x, screen.height - 1 - y) } else { (x, y) }
+    if rotated {
+        (screen.width - 1 - x, screen.height - 1 - y)
+    } else {
+        (x, y)
+    }
 }
 
 impl Touch {
     /// Takes one event of a report.  At the report's end, returns what the
     /// report as a whole says, if that is news.
-    fn event(&mut self, type_: u16, code: u16, value: i32, screen: Size, rotated: bool) -> Option<InputEvent> {
+    fn event(
+        &mut self,
+        type_: u16,
+        code: u16,
+        value: i32,
+        screen: Size,
+        rotated: bool,
+    ) -> Option<InputEvent> {
         match (type_, code) {
             (EV_ABS, ABS_X) => self.x = value,
             (EV_ABS, ABS_Y) => self.y = value,
@@ -203,10 +214,18 @@ impl Touch {
                 };
                 // A finger leaves from where it last was: the report that
                 // lifts it may carry no position.
-                let at = if phase == TouchPhase::Up { self.was_at } else { at };
+                let at = if phase == TouchPhase::Up {
+                    self.was_at
+                } else {
+                    at
+                };
                 self.was_down = self.down;
                 self.was_at = at;
-                return Some(InputEvent::Touch { phase, x: at.0, y: at.1 });
+                return Some(InputEvent::Touch {
+                    phase,
+                    x: at.0,
+                    y: at.1,
+                });
             }
             _ => {}
         }
@@ -221,11 +240,17 @@ impl EvdevInput {
             .map_err(|e| HalError::io("/dev/input", e))?
             .filter_map(|e| e.ok())
             .map(|e| e.path())
-            .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("event")))
+            .filter(|p| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with("event"))
+            })
             .collect();
         paths.sort();
         for p in paths {
-            let Ok(file) = open_ro(&p, libc::O_NONBLOCK) else { continue };
+            let Ok(file) = open_ro(&p, libc::O_NONBLOCK) else {
+                continue;
+            };
             let fd = file.as_raw_fd();
             let mut types = [0u8; 4];
             if ioctl(fd, eviocgbit(0, types.len()), &mut types).is_err() {
@@ -234,7 +259,9 @@ impl EvdevInput {
             let mut keys = [0u8; KEY_BYTES];
             let mut abs = [0u8; ABS_BYTES];
             let mut switches = [0u8; SW_BYTES];
-            if bit(&types, EV_KEY as usize) && ioctl(fd, eviocgbit(EV_KEY as u8, keys.len()), &mut keys).is_err() {
+            if bit(&types, EV_KEY as usize)
+                && ioctl(fd, eviocgbit(EV_KEY as u8, keys.len()), &mut keys).is_err()
+            {
                 continue;
             }
             if bit(&types, EV_ABS as usize) {
@@ -248,18 +275,34 @@ impl EvdevInput {
             let has_hook = bit(&keys, KEY_PHONE as usize);
             let has_hook_switch = bit(&switches, SW_HOOK as usize);
             let touch = bit(&abs, ABS_MT_POSITION_X).then(Touch::default);
-            if !has_hook && !has_hook_switch && touch.is_none() && !bit(&keys, KEY_NUMERIC_0 as usize) {
+            if !has_hook
+                && !has_hook_switch
+                && touch.is_none()
+                && !bit(&keys, KEY_NUMERIC_0 as usize)
+            {
                 continue;
             }
-            devs.push(Dev { file, has_hook, has_hook_switch, touch });
+            devs.push(Dev {
+                file,
+                has_hook,
+                has_hook_switch,
+                touch,
+            });
         }
         if devs.is_empty() {
-            return Err(HalError::Unavailable("no keypad, hookswitch, or touchscreen input device".into()));
+            return Err(HalError::Unavailable(
+                "no keypad, hookswitch, or touchscreen input device".into(),
+            ));
         }
         if model.is_touch() && !devs.iter().any(|d| d.touch.is_some()) {
             log::warn!("HAL: no touchscreen among the input devices");
         }
-        Ok(EvdevInput { devs, pending: VecDeque::new(), screen: model.main_screen(), rotated: model.is_touch() })
+        Ok(EvdevInput {
+            devs,
+            pending: VecDeque::new(),
+            screen: model.main_screen(),
+            rotated: model.is_touch(),
+        })
     }
 
     fn drain(&mut self, idx: usize) -> Result<()> {
@@ -280,20 +323,33 @@ impl EvdevInput {
             for ev in &raw[..n / size_of::<InputEventRaw>()] {
                 let dev = &mut self.devs[idx];
                 if let Some(touch) = dev.touch.as_mut() {
-                    self.pending.extend(touch.event(ev.type_, ev.code, ev.value, self.screen, self.rotated));
+                    self.pending.extend(touch.event(
+                        ev.type_,
+                        ev.code,
+                        ev.value,
+                        self.screen,
+                        self.rotated,
+                    ));
                     continue;
                 }
                 if ev.type_ == EV_SW && ev.code == SW_HOOK && dev.has_hook_switch {
-                    self.pending.push_back(InputEvent::Hook { off_hook: (ev.value != 0) != SW_HOOK_ON_IS_ON_CRADLE });
+                    self.pending.push_back(InputEvent::Hook {
+                        off_hook: (ev.value != 0) != SW_HOOK_ON_IS_ON_CRADLE,
+                    });
                     continue;
                 }
                 if ev.type_ != EV_KEY || ev.value > 1 {
                     continue; // not a key, or auto-repeat
                 }
                 self.pending.push_back(if ev.code == KEY_PHONE {
-                    InputEvent::Hook { off_hook: ev.value == 0 }
+                    InputEvent::Hook {
+                        off_hook: ev.value == 0,
+                    }
                 } else if let Some(key) = key_from_code(ev.code) {
-                    InputEvent::Key { key, down: ev.value == 1 }
+                    InputEvent::Key {
+                        key,
+                        down: ev.value == 1,
+                    }
                 } else {
                     continue;
                 });
@@ -328,7 +384,9 @@ impl Input for EvdevInput {
                 .map_err(|e| HalError::io("EVIOCGSW", e))?;
             return Ok(bit(&switches, SW_HOOK as usize) != SW_HOOK_ON_IS_ON_CRADLE);
         }
-        let Some(d) = self.devs.iter().find(|d| d.has_hook) else { return Ok(false) };
+        let Some(d) = self.devs.iter().find(|d| d.has_hook) else {
+            return Ok(false);
+        };
         let mut keys = [0u8; KEY_BYTES];
         ioctl(d.file.as_raw_fd(), eviocgkey(keys.len()), &mut keys)
             .map_err(|e| HalError::io("EVIOCGKEY", e))?;
@@ -396,18 +454,44 @@ mod tests {
         let screen = Size::new(800, 1280);
         let mut t = Touch::default();
         let mut feed = |events: &[(u16, u16, i32)]| -> Vec<InputEvent> {
-            events.iter().filter_map(|(ty, code, value)| t.event(*ty, *code, *value, screen, false)).collect()
+            events
+                .iter()
+                .filter_map(|(ty, code, value)| t.event(*ty, *code, *value, screen, false))
+                .collect()
         };
         let report = (EV_SYN, SYN_REPORT, 0);
         assert_eq!(
-            feed(&[(EV_ABS, ABS_X, 100), (EV_ABS, ABS_Y, 200), (EV_KEY, BTN_TOUCH, 1), report]),
-            [InputEvent::Touch { phase: TouchPhase::Down, x: 100, y: 200 }]
+            feed(&[
+                (EV_ABS, ABS_X, 100),
+                (EV_ABS, ABS_Y, 200),
+                (EV_KEY, BTN_TOUCH, 1),
+                report
+            ]),
+            [InputEvent::Touch {
+                phase: TouchPhase::Down,
+                x: 100,
+                y: 200
+            }]
         );
         // A report that changes nothing says nothing.
         assert_eq!(feed(&[report]), []);
-        assert_eq!(feed(&[(EV_ABS, ABS_Y, 210), report]), [InputEvent::Touch { phase: TouchPhase::Move, x: 100, y: 210 }]);
+        assert_eq!(
+            feed(&[(EV_ABS, ABS_Y, 210), report]),
+            [InputEvent::Touch {
+                phase: TouchPhase::Move,
+                x: 100,
+                y: 210
+            }]
+        );
         // The finger leaves from where it was.
-        assert_eq!(feed(&[(EV_KEY, BTN_TOUCH, 0), report]), [InputEvent::Touch { phase: TouchPhase::Up, x: 100, y: 210 }]);
+        assert_eq!(
+            feed(&[(EV_KEY, BTN_TOUCH, 0), report]),
+            [InputEvent::Touch {
+                phase: TouchPhase::Up,
+                x: 100,
+                y: 210
+            }]
+        );
         assert_eq!(feed(&[report]), []);
     }
 }

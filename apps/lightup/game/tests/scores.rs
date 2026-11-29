@@ -11,7 +11,11 @@ fn win(ms: u64, when: u64) -> Win {
 }
 
 fn names(table: &Table) -> Vec<(&str, u64)> {
-    table.rows().iter().map(|r| (r.name.as_str(), r.ms)).collect()
+    table
+        .rows()
+        .iter()
+        .map(|r| (r.name.as_str(), r.ms))
+        .collect()
 }
 
 #[test]
@@ -47,7 +51,10 @@ fn a_key_is_one_the_store_takes() {
 fn the_kinds_go_around() {
     let kind = Kind::new(10, Difficulty::Medium);
     assert_eq!(kind.next_size(), Kind::new(14, Difficulty::Medium));
-    assert_eq!(kind.next_size().next_size(), Kind::new(7, Difficulty::Medium));
+    assert_eq!(
+        kind.next_size().next_size(),
+        Kind::new(7, Difficulty::Medium)
+    );
     assert_eq!(kind.next_difficulty(), Kind::new(10, Difficulty::Hard));
     assert_eq!(
         kind.next_difficulty().next_difficulty(),
@@ -85,7 +92,12 @@ fn the_best_time_is_first_and_who_was_first_stays_first() {
     assert!(t.add(win(60_000, T + 180), "104", "Dan"));
     assert_eq!(
         names(&t),
-        [("Bob", 60_000), ("Dan", 60_000), ("Alice", 90_000), ("Carol", 120_000)]
+        [
+            ("Bob", 60_000),
+            ("Dan", 60_000),
+            ("Alice", 90_000),
+            ("Carol", 120_000)
+        ]
     );
     assert_eq!(t.place("101"), Some(2));
     assert_eq!(t.place("999"), None);
@@ -102,7 +114,12 @@ fn each_time_is_a_row_of_its_own() {
     assert!(t.add(win(50_000, T + 900), "101", "Alice Smith"));
     assert_eq!(
         names(&t),
-        [("Alice Smith", 50_000), ("Bob", 60_000), ("Alice", 90_000), ("Alice", 95_000)]
+        [
+            ("Alice Smith", 50_000),
+            ("Bob", 60_000),
+            ("Alice", 90_000),
+            ("Alice", 95_000)
+        ]
     );
     // Each with when it was solved.
     let when: Vec<u64> = t.rows().iter().map(|r| r.when).collect();
@@ -313,7 +330,9 @@ fn of_each_kind_the_ten_best_times_wait() {
     let easy_times: Vec<u64> = p.of(easy).map(|w| w.ms).collect();
     assert_eq!(
         easy_times,
-        [60_000, 61_000, 62_000, 63_000, 64_000, 60_000, 61_000, 62_000, 63_000, 50_000]
+        [
+            60_000, 61_000, 62_000, 63_000, 64_000, 60_000, 61_000, 62_000, 63_000, 50_000
+        ]
     );
     assert_eq!(p.of(easy).nth(4), Some(win(64_000, T + 240)));
     // The other kinds have room of their own.

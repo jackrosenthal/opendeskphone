@@ -30,12 +30,13 @@ use std::os::fd::FromRawFd;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use log::{debug, info, warn};
 use opendeskphone_config::{Config, Nvdata};
 use opendeskphone_hal::expansion::{self as proto, KeyConfig, ModuleSettings, Request};
 use opendeskphone_state::{
-    Accounts, BlfState, Command, Expansion, ExpansionModule, LampState, Presence, Registration, Topic, Ui,
+    Accounts, BlfState, Command, Expansion, ExpansionModule, LampState, Presence, Registration,
+    Topic, Ui,
 };
-use log::{debug, info, warn};
 use tokio::net::UdpSocket;
 use tokio::sync::watch;
 
@@ -63,9 +64,16 @@ struct Settings {
 }
 
 fn settings(config: &Config, nv: &Nvdata, supported: bool) -> Settings {
-    let kind = config.setting_attr("expansion_enable", "type").unwrap_or("");
-    let enabled = supported && config.setting_bool("expansion_enable", false) && matches!(kind, "EXP100" | "EXP150");
-    let mut out = Settings { enabled, keys: HashMap::new() };
+    let kind = config
+        .setting_attr("expansion_enable", "type")
+        .unwrap_or("");
+    let enabled = supported
+        && config.setting_bool("expansion_enable", false)
+        && matches!(kind, "EXP100" | "EXP150");
+    let mut out = Settings {
+        enabled,
+        keys: HashMap::new(),
+    };
     if !enabled {
         return out;
     }
@@ -82,7 +90,11 @@ fn settings(config: &Config, nv: &Nvdata, supported: bool) -> Settings {
         if item.location != "expansion" || item.blank {
             continue;
         }
-        let node: u8 = item.raw.attr("node").and_then(|v| v.parse().ok()).unwrap_or(0);
+        let node: u8 = item
+            .raw
+            .attr("node")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0);
         let index = item.index as usize;
         if node as usize >= proto::MAX_NODES || index >= proto::PAGES * proto::KEYS_PER_PAGE {
             warn!("expansion: key index {index} on node {node} does not exist");
@@ -92,12 +104,21 @@ fn settings(config: &Config, nv: &Nvdata, supported: bool) -> Settings {
             (Some(id), _) => match contacts.iter().find(|c| &c.id == id) {
                 Some(c) => KeyItem {
                     entry: id.clone(),
-                    label: format!("{} {}", c.first_name, c.last_name).trim().to_string(),
-                    number: c.primary_number().map(|n| n.dial.clone()).unwrap_or_default(),
+                    label: format!("{} {}", c.first_name, c.last_name)
+                        .trim()
+                        .to_string(),
+                    number: c
+                        .primary_number()
+                        .map(|n| n.dial.clone())
+                        .unwrap_or_default(),
                 },
                 None => continue,
             },
-            (None, Some(app)) => KeyItem { entry: String::new(), label: app.clone(), number: String::new() },
+            (None, Some(app)) => KeyItem {
+                entry: String::new(),
+                label: app.clone(),
+                number: String::new(),
+            },
             (None, None) => continue,
         };
         out.keys.insert((node, index), key);
@@ -116,27 +137,57 @@ fn socket(bind: SocketAddrV4, device: &str, broadcast: bool) -> std::io::Result<
     // the stated size, and the descriptor is owned by the returned socket
     // (or closed on error).
     unsafe {
-        let fd = libc::socket(libc::AF_INET, libc::SOCK_DGRAM | libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK, 0);
+        let fd = libc::socket(
+            libc::AF_INET,
+            libc::SOCK_DGRAM | libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK,
+            0,
+        );
         if fd < 0 {
             return Err(std::io::Error::last_os_error());
         }
         let sock = std::net::UdpSocket::from_raw_fd(fd);
         let one: libc::c_int = 1;
         let opt = |level, name, value: *const libc::c_void, len: usize| {
-            if libc::setsockopt(fd, level, name, value, len as libc::socklen_t) < 0 { Err(std::io::Error::last_os_error()) } else { Ok(()) }
+            if libc::setsockopt(fd, level, name, value, len as libc::socklen_t) < 0 {
+                Err(std::io::Error::last_os_error())
+            } else {
+                Ok(())
+            }
         };
-        opt(libc::SOL_SOCKET, libc::SO_REUSEADDR, (&raw const one).cast(), size_of::<libc::c_int>())?;
+        opt(
+            libc::SOL_SOCKET,
+            libc::SO_REUSEADDR,
+            (&raw const one).cast(),
+            size_of::<libc::c_int>(),
+        )?;
         if broadcast {
-            opt(libc::SOL_SOCKET, libc::SO_BROADCAST, (&raw const one).cast(), size_of::<libc::c_int>())?;
+            opt(
+                libc::SOL_SOCKET,
+                libc::SO_BROADCAST,
+                (&raw const one).cast(),
+                size_of::<libc::c_int>(),
+            )?;
         }
-        opt(libc::SOL_SOCKET, libc::SO_BINDTODEVICE, device.as_ptr().cast(), device.len())?;
+        opt(
+            libc::SOL_SOCKET,
+            libc::SO_BINDTODEVICE,
+            device.as_ptr().cast(),
+            device.len(),
+        )?;
         let addr = libc::sockaddr_in {
             sin_family: libc::AF_INET as libc::sa_family_t,
             sin_port: bind.port().to_be(),
-            sin_addr: libc::in_addr { s_addr: u32::from(*bind.ip()).to_be() },
+            sin_addr: libc::in_addr {
+                s_addr: u32::from(*bind.ip()).to_be(),
+            },
             sin_zero: [0; 8],
         };
-        if libc::bind(fd, (&raw const addr).cast(), size_of::<libc::sockaddr_in>() as libc::socklen_t) < 0 {
+        if libc::bind(
+            fd,
+            (&raw const addr).cast(),
+            size_of::<libc::sockaddr_in>() as libc::socklen_t,
+        ) < 0
+        {
             return Err(std::io::Error::last_os_error());
         }
         UdpSocket::from_std(sock)
@@ -150,11 +201,23 @@ struct Sockets {
 }
 
 fn open(device: &str, local: Ipv4Addr) -> std::io::Result<Sockets> {
-    let discovery = socket(SocketAddrV4::new(proto::DISCOVERY_GROUP, proto::DISCOVERY_PORT), device, false)?;
+    let discovery = socket(
+        SocketAddrV4::new(proto::DISCOVERY_GROUP, proto::DISCOVERY_PORT),
+        device,
+        false,
+    )?;
     discovery.join_multicast_v4(proto::DISCOVERY_GROUP, local)?;
-    let announce = socket(SocketAddrV4::new(proto::ANNOUNCE_GROUP, proto::ANNOUNCE_PORT), device, true)?;
+    let announce = socket(
+        SocketAddrV4::new(proto::ANNOUNCE_GROUP, proto::ANNOUNCE_PORT),
+        device,
+        true,
+    )?;
     let node = socket(SocketAddrV4::new(local, proto::NODE_PORT), device, false)?;
-    Ok(Sockets { discovery, announce, node })
+    Ok(Sockets {
+        discovery,
+        announce,
+        node,
+    })
 }
 
 struct Node {
@@ -186,7 +249,14 @@ impl Service {
             .nodes
             .iter()
             .enumerate()
-            .filter_map(|(i, n)| n.as_ref().map(|n| ExpansionModule { node: i as u8, addr: n.addr.to_string(), version: n.version.clone(), page: n.page }))
+            .filter_map(|(i, n)| {
+                n.as_ref().map(|n| ExpansionModule {
+                    node: i as u8,
+                    addr: n.addr.to_string(),
+                    version: n.version.clone(),
+                    page: n.page,
+                })
+            })
             .collect();
         let enabled = self.settings.enabled;
         self.ctx.store.update::<Expansion, _>(|e| {
@@ -197,7 +267,10 @@ impl Service {
     }
 
     fn node_of(&self, addr: Ipv4Addr) -> Option<u8> {
-        self.nodes.iter().position(|n| n.as_ref().is_some_and(|n| n.addr == addr)).map(|i| i as u8)
+        self.nodes
+            .iter()
+            .position(|n| n.as_ref().is_some_and(|n| n.addr == addr))
+            .map(|i| i as u8)
     }
 
     /// Discovery: find or allocate the node and tell it its number.
@@ -207,7 +280,14 @@ impl Service {
             None => {
                 let free = self.nodes.iter().position(Option::is_none)?;
                 info!("expansion: module {free} at {from}, version '{version}'");
-                self.nodes[free] = Some(Node { addr: from, version, page: 0, last_heard: Instant::now(), configured: false, leds: HashMap::new() });
+                self.nodes[free] = Some(Node {
+                    addr: from,
+                    version,
+                    page: 0,
+                    last_heard: Instant::now(),
+                    configured: false,
+                    leds: HashMap::new(),
+                });
                 self.publish("");
                 free as u8
             }
@@ -222,9 +302,21 @@ impl Service {
         (0..proto::PAGES)
             .map(|page| {
                 (0..proto::KEYS_PER_PAGE)
-                    .map(|key| match self.settings.keys.get(&(node, page * proto::KEYS_PER_PAGE + key)) {
-                        Some(item) => KeyConfig { dss_type: proto::DSS_KEY, value: item.number.clone(), label: item.label.clone(), bg: None, fg: None },
-                        None => KeyConfig::default(),
+                    .map(|key| {
+                        match self
+                            .settings
+                            .keys
+                            .get(&(node, page * proto::KEYS_PER_PAGE + key))
+                        {
+                            Some(item) => KeyConfig {
+                                dss_type: proto::DSS_KEY,
+                                value: item.number.clone(),
+                                label: item.label.clone(),
+                                bg: None,
+                                fg: None,
+                            },
+                            None => KeyConfig::default(),
+                        }
                     })
                     .collect()
             })
@@ -232,7 +324,11 @@ impl Service {
     }
 
     fn module_settings(&self) -> ModuleSettings {
-        ModuleSettings { password: String::new(), backlight_level: self.ctx.store.read::<Ui, _>(|u| u.backlight_level), key_dots: true }
+        ModuleSettings {
+            password: String::new(),
+            backlight_level: self.ctx.store.read::<Ui, _>(|u| u.backlight_level),
+            key_dots: true,
+        }
     }
 
     /// A message from a module; returns what to send back to it.
@@ -247,16 +343,26 @@ impl Service {
             Request::DndGet => vec![proto::DND_STATUS.to_string()],
             Request::ForwardGet => vec![proto::FORWARD_STATUS.to_string()],
             Request::RegisterGet => {
-                let accounts: Vec<u8> = self
-                    .ctx
-                    .store
-                    .read::<Accounts, _>(|a| a.accounts.iter().map(|a| matches!(a.registration, Registration::Registered { .. }) as u8).collect());
+                let accounts: Vec<u8> = self.ctx.store.read::<Accounts, _>(|a| {
+                    a.accounts
+                        .iter()
+                        .map(|a| matches!(a.registration, Registration::Registered { .. }) as u8)
+                        .collect()
+                });
                 vec![proto::register_status(&accounts)]
             }
-            Request::BacklightGet => vec![proto::backlight_status(self.ctx.store.read::<Ui, _>(|u| u.backlight_level))],
+            Request::BacklightGet => vec![proto::backlight_status(
+                self.ctx.store.read::<Ui, _>(|u| u.backlight_level),
+            )],
             Request::CfgGet => {
                 let id = self.event_id();
-                vec![proto::config(true, id, node, &self.key_pages(node), &self.module_settings())]
+                vec![proto::config(
+                    true,
+                    id,
+                    node,
+                    &self.key_pages(node),
+                    &self.module_settings(),
+                )]
             }
             Request::Version { image, boot, rom } => {
                 info!("expansion: module {node} firmware {image}, boot {boot}, ROM {rom}");
@@ -278,9 +384,18 @@ impl Service {
             }
             // The firmware update is not implemented: nothing newer to offer.
             Request::CheckVersion => vec![proto::check_version_ack(false, node)],
-            Request::Key { page, key, long, echo } => {
+            Request::Key {
+                page,
+                key,
+                long,
+                echo,
+            } => {
                 self.press(node, page, key, long);
-                if long { Vec::new() } else { vec![proto::key_ack(&echo)] }
+                if long {
+                    Vec::new()
+                } else {
+                    vec![proto::key_ack(&echo)]
+                }
             }
             Request::Page { page } => {
                 let changed = self.nodes[node as usize].as_mut().is_some_and(|n| {
@@ -316,17 +431,36 @@ impl Service {
     /// the contact allows that).  A long press does the same.
     fn press(&mut self, node: u8, page: u8, key: u8, long: bool) {
         let index = page as usize * proto::KEYS_PER_PAGE + key as usize;
-        let Some(item) = self.settings.keys.get(&(node, index)) else { return };
-        info!("expansion: module {node} key {index}{}: {}", if long { " (long)" } else { "" }, item.label);
+        let Some(item) = self.settings.keys.get(&(node, index)) else {
+            return;
+        };
+        info!(
+            "expansion: module {node} key {index}{}: {}",
+            if long { " (long)" } else { "" },
+            item.label
+        );
         if item.entry.is_empty() {
-            self.ctx.store.post(Command::LaunchApp { name: item.label.clone() });
+            self.ctx.store.post(Command::LaunchApp {
+                name: item.label.clone(),
+            });
             return;
         }
-        let entry = self.ctx.store.read::<Presence, _>(|p| p.get(&item.entry).cloned());
-        if entry.as_ref().is_some_and(|e| e.pickup_ringing && matches!(e.state, BlfState::Ringing | BlfState::OnHoldRinging)) {
-            self.ctx.store.post(Command::Pickup { blf_entry: item.entry.clone() });
+        let entry = self
+            .ctx
+            .store
+            .read::<Presence, _>(|p| p.get(&item.entry).cloned());
+        if entry.as_ref().is_some_and(|e| {
+            e.pickup_ringing && matches!(e.state, BlfState::Ringing | BlfState::OnHoldRinging)
+        }) {
+            self.ctx.store.post(Command::Pickup {
+                blf_entry: item.entry.clone(),
+            });
         } else if !item.number.is_empty() {
-            self.ctx.store.post(Command::Dial { target: item.number.clone(), account: entry.and_then(|e| e.account), path: None });
+            self.ctx.store.post(Command::Dial {
+                target: item.number.clone(),
+                account: entry.and_then(|e| e.account),
+                path: None,
+            });
         }
     }
 
@@ -339,13 +473,17 @@ impl Service {
             if *n != node || item.entry.is_empty() {
                 continue;
             }
-            let state = presence.get(&item.entry).map_or(BlfState::Unknown, |e| e.state);
+            let state = presence
+                .get(&item.entry)
+                .map_or(BlfState::Unknown, |e| e.state);
             changes.push((*index, proto::led_status(lamp(state))));
         }
         changes.sort();
         let mut out = Vec::new();
         for (index, led) in changes {
-            let known = self.nodes[node as usize].as_ref().and_then(|n| n.leds.get(&index).copied());
+            let known = self.nodes[node as usize]
+                .as_ref()
+                .and_then(|n| n.leds.get(&index).copied());
             if known == Some(led) {
                 continue;
             }
@@ -353,8 +491,20 @@ impl Service {
             if let Some(n) = self.nodes[node as usize].as_mut() {
                 n.leds.insert(index, led);
             }
-            let (page, key) = ((index / proto::KEYS_PER_PAGE) as u8, (index % proto::KEYS_PER_PAGE) as u8);
-            out.push(proto::blf_status(id, node, page, key, proto::BLF_STATUS_DEFAULT, led, None, None));
+            let (page, key) = (
+                (index / proto::KEYS_PER_PAGE) as u8,
+                (index % proto::KEYS_PER_PAGE) as u8,
+            );
+            out.push(proto::blf_status(
+                id,
+                node,
+                page,
+                key,
+                proto::BLF_STATUS_DEFAULT,
+                led,
+                None,
+                None,
+            ));
         }
         out
     }
@@ -363,7 +513,10 @@ impl Service {
     fn expire(&mut self) {
         let mut changed = false;
         for (i, slot) in self.nodes.iter_mut().enumerate() {
-            if slot.as_ref().is_some_and(|n| n.last_heard.elapsed() > NODE_TIMEOUT) {
+            if slot
+                .as_ref()
+                .is_some_and(|n| n.last_heard.elapsed() > NODE_TIMEOUT)
+            {
                 info!("expansion: module {i} is gone");
                 *slot = None;
                 changed = true;
@@ -377,7 +530,10 @@ impl Service {
 
 async fn send(socket: &UdpSocket, to: Ipv4Addr, messages: Vec<String>) {
     for m in messages {
-        if let Err(e) = socket.send_to(m.as_bytes(), SocketAddr::from((to, proto::NODE_PORT))).await {
+        if let Err(e) = socket
+            .send_to(m.as_bytes(), SocketAddr::from((to, proto::NODE_PORT)))
+            .await
+        {
             warn!("expansion: send to {to}: {e}");
         }
     }
@@ -385,7 +541,12 @@ async fn send(socket: &UdpSocket, to: Ipv4Addr, messages: Vec<String>) {
 
 async fn run(ctx: Context, mut config: watch::Receiver<Settings>) {
     let presence = ctx.store.subscribe(Topic::Presence);
-    let mut service = Service { ctx: ctx.clone(), settings: Settings::default(), nodes: (0..proto::MAX_NODES).map(|_| None).collect(), events: 0 };
+    let mut service = Service {
+        ctx: ctx.clone(),
+        settings: Settings::default(),
+        nodes: (0..proto::MAX_NODES).map(|_| None).collect(),
+        events: 0,
+    };
     loop {
         service.settings = config.borrow_and_update().clone();
         service.nodes.iter_mut().for_each(|n| *n = None);
@@ -400,7 +561,10 @@ async fn run(ctx: Context, mut config: watch::Receiver<Settings>) {
         let (device, local) = if ctx.sim {
             ("lo", Ipv4Addr::LOCALHOST)
         } else {
-            let mac = ctx.store.read::<opendeskphone_state::System, _>(|s| s.mac).unwrap_or([0; 6]);
+            let mac = ctx
+                .store
+                .read::<opendeskphone_state::System, _>(|s| s.mac)
+                .unwrap_or([0; 6]);
             (INTERFACE, proto::private_address(mac))
         };
         let sockets = match open(device, local) {
@@ -489,21 +653,28 @@ pub fn start(ctx: &Context) -> ExpansionService {
     let (tx, rx) = watch::channel(Settings::default());
     tokio::spawn(run(ctx.clone(), rx));
     let store = ctx.store.clone();
-    ctx.diag.register(move |_: ExpansionCommand, out: crate::diag::Output| {
-        let store = store.clone();
-        async move {
-            let e = store.get::<Expansion>();
-            let mut text = format!("enabled: {}\n", e.enabled);
-            if !e.error.is_empty() {
-                text.push_str(&format!("error: {}\n", e.error));
+    ctx.diag
+        .register(move |_: ExpansionCommand, out: crate::diag::Output| {
+            let store = store.clone();
+            async move {
+                let e = store.get::<Expansion>();
+                let mut text = format!("enabled: {}\n", e.enabled);
+                if !e.error.is_empty() {
+                    text.push_str(&format!("error: {}\n", e.error));
+                }
+                for m in &e.modules {
+                    text.push_str(&format!(
+                        "module {} at {} version '{}' page {}\n",
+                        m.node,
+                        m.addr,
+                        m.version,
+                        m.page + 1
+                    ));
+                }
+                out.out(&text).await;
+                0
             }
-            for m in &e.modules {
-                text.push_str(&format!("module {} at {} version '{}' page {}\n", m.node, m.addr, m.version, m.page + 1));
-            }
-            out.out(&text).await;
-            0
-        }
-    });
+        });
     ExpansionService {
         settings: Arc::new(tx),
         nv: Nvdata::new(ctx.paths.nvdata.clone()),

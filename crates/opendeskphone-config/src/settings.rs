@@ -77,12 +77,33 @@ pub struct Resolved<T> {
 /// Combine the sources the way stock layers a local UI setting over a
 /// provisioned one: a frozen provisioned value wins, then the local value,
 /// then an ordinary provisioned value, then the default.
-pub(crate) fn resolve<T>(local: Option<T>, provisioned: Option<T>, frozen: bool, default: T) -> Resolved<T> {
+pub(crate) fn resolve<T>(
+    local: Option<T>,
+    provisioned: Option<T>,
+    frozen: bool,
+    default: T,
+) -> Resolved<T> {
     match (provisioned, local) {
-        (Some(p), _) if frozen => Resolved { value: p, source: SettingSource::Provisioned, locked: true },
-        (_, Some(l)) => Resolved { value: l, source: SettingSource::Local, locked: false },
-        (Some(p), None) => Resolved { value: p, source: SettingSource::Provisioned, locked: false },
-        (None, None) => Resolved { value: default, source: SettingSource::Default, locked: false },
+        (Some(p), _) if frozen => Resolved {
+            value: p,
+            source: SettingSource::Provisioned,
+            locked: true,
+        },
+        (_, Some(l)) => Resolved {
+            value: l,
+            source: SettingSource::Local,
+            locked: false,
+        },
+        (Some(p), None) => Resolved {
+            value: p,
+            source: SettingSource::Provisioned,
+            locked: false,
+        },
+        (None, None) => Resolved {
+            value: default,
+            source: SettingSource::Default,
+            locked: false,
+        },
     }
 }
 
@@ -164,7 +185,9 @@ pub enum IdleFunction {
 impl IdleFunction {
     pub const ALL: [IdleFunction; 10] = {
         use IdleFunction::*;
-        [CallLog, Contacts, Status, Menu, Apps, Dnd, Forward, Redial, Voicemail, Theme]
+        [
+            CallLog, Contacts, Status, Menu, Apps, Dnd, Forward, Redial, Voicemail, Theme,
+        ]
     };
 
     /// The function's name in the provisioned (XML) list.
@@ -210,7 +233,10 @@ pub enum IdleSoftkey {
 
 /// True for a name an app softkey can carry.
 pub fn valid_app_name(name: &str) -> bool {
-    !name.is_empty() && name.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.'))
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.'))
 }
 
 impl IdleSoftkey {
@@ -218,12 +244,16 @@ impl IdleSoftkey {
     pub fn to_setting(&self) -> pb::IdleSoftkey {
         use pb::idle_softkey::{Action, Function};
         let action = match self {
-            IdleSoftkey::Function(f) => {
-                Action::Function(Function::from_i32(f.number()).expect("the proto enum has every function").into())
-            }
+            IdleSoftkey::Function(f) => Action::Function(
+                Function::from_i32(f.number())
+                    .expect("the proto enum has every function")
+                    .into(),
+            ),
             IdleSoftkey::App(name) => Action::App(Box::new(App { name: name.clone() })),
         };
-        pb::IdleSoftkey { action: Some(action) }
+        pb::IdleSoftkey {
+            action: Some(action),
+        }
     }
 
     /// The softkey an entry of the settings file stands for; `None` for
@@ -232,7 +262,9 @@ impl IdleSoftkey {
         use pb::idle_softkey::Action;
         match entry.action.as_ref()? {
             Action::Function(f) => IdleFunction::from_number(f.to_i32()).map(IdleSoftkey::Function),
-            Action::App(app) => valid_app_name(&app.name).then(|| IdleSoftkey::App(app.name.clone())),
+            Action::App(app) => {
+                valid_app_name(&app.name).then(|| IdleSoftkey::App(app.name.clone()))
+            }
         }
     }
 }
@@ -251,13 +283,19 @@ impl OpenDeskPhoneSettings {
     /// The idle softkeys set in the file; entries that say nothing are
     /// skipped.
     pub fn local_idle_softkeys(&self) -> Vec<IdleSoftkey> {
-        self.idle_softkeys.iter().filter_map(IdleSoftkey::from_setting).collect()
+        self.idle_softkeys
+            .iter()
+            .filter_map(IdleSoftkey::from_setting)
+            .collect()
     }
 
     /// The theme chosen on the phone, as the configuration reads it
     /// (trimmed, in lower case); `None` when none is.
     pub fn local_theme(&self) -> Option<String> {
-        self.theme.as_deref().map(|v| v.trim().to_ascii_lowercase()).filter(|v| !v.is_empty())
+        self.theme
+            .as_deref()
+            .map(|v| v.trim().to_ascii_lowercase())
+            .filter(|v| !v.is_empty())
     }
 
     /// Set the idle softkeys; none puts the provisioned or default ones
@@ -271,7 +309,12 @@ impl OpenDeskPhoneSettings {
     pub fn local_disabled_apps(&self) -> Option<Vec<String>> {
         let list = self.disabled_apps.as_option()?;
         let mut names: Vec<String> = Vec::new();
-        for name in list.apps.iter().map(|a| a.name.trim()).filter(|n| !n.is_empty()) {
+        for name in list
+            .apps
+            .iter()
+            .map(|a| a.name.trim())
+            .filter(|n| !n.is_empty())
+        {
             if !names.iter().any(|n| n == name) {
                 names.push(name.to_owned());
             }
@@ -284,7 +327,12 @@ impl OpenDeskPhoneSettings {
     /// the server.
     pub fn set_disabled_apps(&mut self, names: Option<&[String]>) {
         self.disabled_apps = names
-            .map(|names| DisabledApps { apps: names.iter().map(|name| App { name: name.clone() }).collect() })
+            .map(|names| DisabledApps {
+                apps: names
+                    .iter()
+                    .map(|name| App { name: name.clone() })
+                    .collect(),
+            })
             .into();
     }
 
@@ -293,7 +341,11 @@ impl OpenDeskPhoneSettings {
     /// skipped.
     pub fn local_wifi_networks(&self) -> Vec<WifiNetwork> {
         let mut networks: Vec<WifiNetwork> = Vec::new();
-        for n in self.wifi_networks.iter().filter_map(WifiNetwork::from_setting) {
+        for n in self
+            .wifi_networks
+            .iter()
+            .filter_map(WifiNetwork::from_setting)
+        {
             if !networks.iter().any(|m| m.ssid == n.ssid) {
                 networks.push(n);
             }
@@ -305,7 +357,11 @@ impl OpenDeskPhoneSettings {
     /// SSID, else first.  True when the network is new.
     pub fn save_wifi_network(&mut self, network: &WifiNetwork) -> bool {
         let entry = network.to_setting();
-        match self.wifi_networks.iter_mut().find(|n| n.ssid == network.ssid) {
+        match self
+            .wifi_networks
+            .iter_mut()
+            .find(|n| n.ssid == network.ssid)
+        {
             Some(n) => {
                 *n = entry;
                 false
@@ -331,10 +387,16 @@ impl OpenDeskPhoneSettings {
 pub fn default_idle_softkeys(model: crate::Model) -> Vec<IdleSoftkey> {
     use IdleFunction::*;
     let keys: &[IdleFunction] = match model {
-        crate::Model::D80 => &[CallLog, Contacts, Voicemail, Redial, Dnd, Forward, Apps, Menu],
+        crate::Model::D80 => &[
+            CallLog, Contacts, Voicemail, Redial, Dnd, Forward, Apps, Menu,
+        ],
         _ => &[CallLog, Contacts, Status, Menu, Apps, Dnd, Forward, Theme],
     };
-    keys.iter().copied().filter(|f| f.on_model(model)).map(IdleSoftkey::Function).collect()
+    keys.iter()
+        .copied()
+        .filter(|f| f.on_model(model))
+        .map(IdleSoftkey::Function)
+        .collect()
 }
 
 /// The idle screen's softkeys in effect, where they came from, and whether
@@ -355,10 +417,17 @@ pub struct IdleSoftkeys {
 pub fn parse_idle_softkeys(list: &str) -> (Vec<IdleSoftkey>, Vec<String>) {
     let mut keys = Vec::new();
     let mut skipped = Vec::new();
-    for item in list.split(',').map(str::trim).filter(|item| !item.is_empty()) {
+    for item in list
+        .split(',')
+        .map(str::trim)
+        .filter(|item| !item.is_empty())
+    {
         if let Some(f) = IdleFunction::ALL.into_iter().find(|f| f.name() == item) {
             keys.push(IdleSoftkey::Function(f));
-        } else if let Some(app) = item.strip_prefix("app:").filter(|name| valid_app_name(name)) {
+        } else if let Some(app) = item
+            .strip_prefix("app:")
+            .filter(|name| valid_app_name(name))
+        {
             keys.push(IdleSoftkey::App(app.to_owned()));
         } else {
             skipped.push(item.to_owned());
@@ -393,7 +462,9 @@ pub fn valid_public_key_line(line: &str) -> bool {
     !line.contains(['\n', '\r', '\0'])
         && (kind.starts_with("ssh-") || kind.starts_with("ecdsa-sha2-") || kind.starts_with("sk-"))
         && blob.len() >= 16
-        && blob.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/' | b'='))
+        && blob
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/' | b'='))
 }
 
 /// Element a provisioning server uses for Wi-Fi networks; see
@@ -411,7 +482,12 @@ pub enum WifiSecurity {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WifiIpv4 {
     Dhcp,
-    Static { address: Ipv4Addr, prefix_len: u8, gateway: Option<Ipv4Addr>, dns: Vec<Ipv4Addr> },
+    Static {
+        address: Ipv4Addr,
+        prefix_len: u8,
+        gateway: Option<Ipv4Addr>,
+        dns: Vec<Ipv4Addr>,
+    },
 }
 
 /// A saved Wi-Fi network.
@@ -434,7 +510,8 @@ pub fn valid_ssid(ssid: &str) -> bool {
 
 /// 8 to 63 printable ASCII characters, or 64 hexadecimal digits.
 pub fn valid_wpa2_passphrase(passphrase: &str) -> bool {
-    let printable = (8..=63).contains(&passphrase.len()) && passphrase.bytes().all(|c| (0x20..=0x7e).contains(&c));
+    let printable = (8..=63).contains(&passphrase.len())
+        && passphrase.bytes().all(|c| (0x20..=0x7e).contains(&c));
     let hex = passphrase.len() == 64 && passphrase.bytes().all(|c| c.is_ascii_hexdigit());
     printable || hex
 }
@@ -448,13 +525,28 @@ impl WifiNetwork {
             return Some("an SSID is 1 to 32 bytes".into());
         }
         if self.security == WifiSecurity::Wpa2Personal && !valid_wpa2_passphrase(&self.passphrase) {
-            return Some("a WPA2 passphrase is 8 to 63 printable ASCII characters, or 64 hexadecimal digits".into());
+            return Some(
+                "a WPA2 passphrase is 8 to 63 printable ASCII characters, or 64 hexadecimal digits"
+                    .into(),
+            );
         }
-        if let WifiIpv4::Static { address, prefix_len, gateway, dns } = &self.ipv4 {
+        if let WifiIpv4::Static {
+            address,
+            prefix_len,
+            gateway,
+            dns,
+        } = &self.ipv4
+        {
             if crate::view::host_with_prefix(&format!("{address}/{prefix_len}")).is_none() {
-                return Some(format!("{address}/{prefix_len} is not a host address on its network"));
+                return Some(format!(
+                    "{address}/{prefix_len} is not a host address on its network"
+                ));
             }
-            if let Some(bad) = gateway.iter().chain(dns).find(|a| crate::view::host_ipv4(&a.to_string()).is_none()) {
+            if let Some(bad) = gateway
+                .iter()
+                .chain(dns)
+                .find(|a| crate::view::host_ipv4(&a.to_string()).is_none())
+            {
                 return Some(format!("{bad} is not a host address"));
             }
         }
@@ -471,14 +563,29 @@ impl WifiNetwork {
         let mut entry = pb::WifiNetwork {
             ssid: self.ssid.clone(),
             security: security.into(),
-            passphrase: if self.security == WifiSecurity::Open { String::new() } else { self.passphrase.clone() },
+            passphrase: if self.security == WifiSecurity::Open {
+                String::new()
+            } else {
+                self.passphrase.clone()
+            },
             hidden: self.hidden,
             ..Default::default()
         };
-        if let WifiIpv4::Static { address, prefix_len, gateway, dns } = &self.ipv4 {
+        if let WifiIpv4::Static {
+            address,
+            prefix_len,
+            gateway,
+            dns,
+        } = &self.ipv4
+        {
             entry.address = format!("{address}/{prefix_len}");
             entry.gateway = gateway.map(|g| g.to_string()).unwrap_or_default();
-            entry.dns = dns.iter().map(|d| pb::DnsServer { address: d.to_string() }).collect();
+            entry.dns = dns
+                .iter()
+                .map(|d| pb::DnsServer {
+                    address: d.to_string(),
+                })
+                .collect();
         }
         entry
     }
@@ -494,7 +601,14 @@ impl WifiNetwork {
         };
         let dns: Vec<&str> = entry.dns.iter().map(|d| d.address.as_str()).collect();
         let ipv4 = wifi_ipv4(&entry.address, &entry.gateway, &dns)?;
-        Self::checked(&entry.ssid, security, &entry.passphrase, entry.hidden, ipv4, SettingSource::Local)
+        Self::checked(
+            &entry.ssid,
+            security,
+            &entry.passphrase,
+            entry.hidden,
+            ipv4,
+            SettingSource::Local,
+        )
     }
 
     /// The network a provisioned `<network>` element stands for; see
@@ -506,10 +620,21 @@ impl WifiNetwork {
             "wpa2" => WifiSecurity::Wpa2Personal,
             _ => return None,
         };
-        let dns: Vec<&str> = attr("dns").split(',').map(str::trim).filter(|d| !d.is_empty()).collect();
+        let dns: Vec<&str> = attr("dns")
+            .split(',')
+            .map(str::trim)
+            .filter(|d| !d.is_empty())
+            .collect();
         let ipv4 = wifi_ipv4(attr("address"), attr("gateway"), &dns)?;
         let hidden = matches!(attr("hidden").trim(), "1" | "true" | "yes" | "on");
-        Self::checked(attr("ssid"), security, attr("passphrase"), hidden, ipv4, SettingSource::Provisioned)
+        Self::checked(
+            attr("ssid"),
+            security,
+            attr("passphrase"),
+            hidden,
+            ipv4,
+            SettingSource::Provisioned,
+        )
     }
 
     fn checked(
@@ -520,8 +645,19 @@ impl WifiNetwork {
         ipv4: WifiIpv4,
         source: SettingSource,
     ) -> Option<WifiNetwork> {
-        let passphrase = if security == WifiSecurity::Open { String::new() } else { passphrase.to_owned() };
-        let n = WifiNetwork { ssid: ssid.to_owned(), security, passphrase, hidden, ipv4, source };
+        let passphrase = if security == WifiSecurity::Open {
+            String::new()
+        } else {
+            passphrase.to_owned()
+        };
+        let n = WifiNetwork {
+            ssid: ssid.to_owned(),
+            security,
+            passphrase,
+            hidden,
+            ipv4,
+            source,
+        };
         n.problem().is_none().then_some(n)
     }
 }
@@ -537,8 +673,15 @@ fn wifi_ipv4(address: &str, gateway: &str, dns: &[&str]) -> Option<WifiIpv4> {
     Some(WifiIpv4::Static {
         address: address.parse().ok()?,
         prefix_len: prefix_len.parse().ok()?,
-        gateway: if gateway.is_empty() { None } else { Some(gateway.parse().ok()?) },
-        dns: dns.iter().map(|d| d.trim().parse().ok()).collect::<Option<_>>()?,
+        gateway: if gateway.is_empty() {
+            None
+        } else {
+            Some(gateway.parse().ok()?)
+        },
+        dns: dns
+            .iter()
+            .map(|d| d.trim().parse().ok())
+            .collect::<Option<_>>()?,
     })
 }
 
@@ -596,14 +739,17 @@ impl SettingsDocument {
     /// not parse is logged, moved aside to [`SETTINGS_FILE_BAD`], and
     /// replaced by the defaults, so a bad file never blocks configuration.
     pub fn load(nv: &Nvdata) -> io::Result<Self> {
-        let Some(text) = nv.read_string(SETTINGS_FILE)? else { return Ok(Self::default()) };
+        let Some(text) = nv.read_string(SETTINGS_FILE)? else {
+            return Ok(Self::default());
+        };
         match Self::parse(&text) {
             Ok(doc) => Ok(doc),
             Err(e) => {
                 log::error!(
                     "{SETTINGS_FILE} does not parse ({e}); kept as {SETTINGS_FILE_BAD}, using defaults"
                 );
-                if let Err(e) = std::fs::rename(nv.path(SETTINGS_FILE), nv.path(SETTINGS_FILE_BAD)) {
+                if let Err(e) = std::fs::rename(nv.path(SETTINGS_FILE), nv.path(SETTINGS_FILE_BAD))
+                {
                     log::error!("could not move {SETTINGS_FILE} aside: {e}");
                 }
                 Ok(Self::default())
@@ -632,7 +778,10 @@ mod tests {
             disabled_apps: Some(DisabledApps::default()).into(),
             theme: Some("dusk".into()),
             theme_sync: Some(ThemeSync::default()).into(),
-            wifi_networks: vec![pb::WifiNetwork { ssid: "x".into(), ..Default::default() }],
+            wifi_networks: vec![pb::WifiNetwork {
+                ssid: "x".into(),
+                ..Default::default()
+            }],
             mcp_enabled: Some(true),
             mcp_password: Some("x".into()),
         };
@@ -667,13 +816,21 @@ mod tests {
     fn unknown_fields_survive() {
         let text = "# c\nfuture_number: 7  # why\nssh_enabled: false\nfuture_msg {\n  a: \"x y\"\n  b: [1, 2]\n}\n";
         let mut d = SettingsDocument::parse(text).unwrap();
-        assert_eq!(d.unknown_fields(), ["future_number: 7  # why", "future_msg {\n  a: \"x y\"\n  b: [1, 2]\n}"]);
+        assert_eq!(
+            d.unknown_fields(),
+            [
+                "future_number: 7  # why",
+                "future_msg {\n  a: \"x y\"\n  b: [1, 2]\n}"
+            ]
+        );
         d.settings.ignore_provisioned_firmware = Some(true);
         let again = SettingsDocument::parse(&d.to_text()).unwrap();
         assert_eq!(again, d);
         assert_eq!(
             d.to_text(),
-            format!("{HEADER}ssh_enabled: false\nignore_provisioned_firmware: true\nfuture_number: 7  # why\nfuture_msg {{\n  a: \"x y\"\n  b: [1, 2]\n}}\n")
+            format!(
+                "{HEADER}ssh_enabled: false\nignore_provisioned_firmware: true\nfuture_number: 7  # why\nfuture_msg {{\n  a: \"x y\"\n  b: [1, 2]\n}}\n"
+            )
         );
     }
 
@@ -681,11 +838,46 @@ mod tests {
     fn precedence() {
         use SettingSource::*;
         let r = |l, p, f| resolve(l, p, f, true);
-        assert_eq!(r(None, None, false), Resolved { value: true, source: Default, locked: false });
-        assert_eq!(r(None, Some(false), false), Resolved { value: false, source: Provisioned, locked: false });
-        assert_eq!(r(Some(true), Some(false), false), Resolved { value: true, source: Local, locked: false });
-        assert_eq!(r(Some(true), Some(false), true), Resolved { value: false, source: Provisioned, locked: true });
-        assert_eq!(r(Some(false), None, true), Resolved { value: false, source: Local, locked: false });
+        assert_eq!(
+            r(None, None, false),
+            Resolved {
+                value: true,
+                source: Default,
+                locked: false
+            }
+        );
+        assert_eq!(
+            r(None, Some(false), false),
+            Resolved {
+                value: false,
+                source: Provisioned,
+                locked: false
+            }
+        );
+        assert_eq!(
+            r(Some(true), Some(false), false),
+            Resolved {
+                value: true,
+                source: Local,
+                locked: false
+            }
+        );
+        assert_eq!(
+            r(Some(true), Some(false), true),
+            Resolved {
+                value: false,
+                source: Provisioned,
+                locked: true
+            }
+        );
+        assert_eq!(
+            r(Some(false), None, true),
+            Resolved {
+                value: false,
+                source: Local,
+                locked: false
+            }
+        );
     }
 
     #[test]
@@ -695,19 +887,37 @@ mod tests {
         let app = |name: &str| IdleSoftkey::App(name.to_owned());
         let names = parse_idle_softkeys;
         let skipped = |items: &[&str]| items.iter().map(|i| i.to_string()).collect::<Vec<_>>();
-        assert_eq!(names("call_log, contacts,,app:parking ,dnd"), (vec![f(CallLog), f(Contacts), app("parking"), f(Dnd)], skipped(&[])));
+        assert_eq!(
+            names("call_log, contacts,,app:parking ,dnd"),
+            (
+                vec![f(CallLog), f(Contacts), app("parking"), f(Dnd)],
+                skipped(&[])
+            )
+        );
         assert_eq!(names(""), (vec![], skipped(&[])));
         assert_eq!(names("menu,lunch"), (vec![f(Menu)], skipped(&["lunch"])));
-        assert_eq!(names("app:, voicemail ,app:a b"), (vec![f(Voicemail)], skipped(&["app:", "app:a b"])));
+        assert_eq!(
+            names("app:, voicemail ,app:a b"),
+            (vec![f(Voicemail)], skipped(&["app:", "app:a b"]))
+        );
         // Stock's keymap actions are not softkey names.
-        assert_eq!(names("info,missed_or_call_log"), (vec![], skipped(&["info", "missed_or_call_log"])));
+        assert_eq!(
+            names("info,missed_or_call_log"),
+            (vec![], skipped(&["info", "missed_or_call_log"]))
+        );
         let all = IdleFunction::ALL.map(IdleFunction::name).join(",");
-        assert_eq!(names(&all), (IdleFunction::ALL.map(f).to_vec(), skipped(&[])));
+        assert_eq!(
+            names(&all),
+            (IdleFunction::ALL.map(f).to_vec(), skipped(&[]))
+        );
     }
 
     #[test]
     fn provisioned_app_lists() {
-        assert_eq!(parse_app_list(" calendar,,parking , calendar"), ["calendar", "parking"]);
+        assert_eq!(
+            parse_app_list(" calendar,,parking , calendar"),
+            ["calendar", "parking"]
+        );
         assert!(parse_app_list(" , ").is_empty());
     }
 
@@ -716,10 +926,15 @@ mod tests {
     #[test]
     fn lists_in_the_file() {
         use IdleFunction::*;
-        let keys = [IdleSoftkey::Function(CallLog), IdleSoftkey::App("parking".into()), IdleSoftkey::Function(Redial)];
+        let keys = [
+            IdleSoftkey::Function(CallLog),
+            IdleSoftkey::App("parking".into()),
+            IdleSoftkey::Function(Redial),
+        ];
         let mut d = SettingsDocument::default();
         d.settings.set_idle_softkeys(&keys);
-        d.settings.set_disabled_apps(Some(&["calendar".to_owned(), "parking".to_owned()]));
+        d.settings
+            .set_disabled_apps(Some(&["calendar".to_owned(), "parking".to_owned()]));
         let text = d.to_text();
         assert_eq!(
             text,
@@ -732,12 +947,18 @@ mod tests {
         let again = SettingsDocument::parse(&text).unwrap();
         assert_eq!(again, d);
         assert_eq!(again.settings.local_idle_softkeys(), keys);
-        assert_eq!(again.settings.local_disabled_apps().unwrap(), ["calendar", "parking"]);
+        assert_eq!(
+            again.settings.local_disabled_apps().unwrap(),
+            ["calendar", "parking"]
+        );
 
         // Every function has a value in the proto enum.
         for f in IdleFunction::ALL {
             let entry = IdleSoftkey::Function(f).to_setting();
-            assert_eq!(IdleSoftkey::from_setting(&entry), Some(IdleSoftkey::Function(f)));
+            assert_eq!(
+                IdleSoftkey::from_setting(&entry),
+                Some(IdleSoftkey::Function(f))
+            );
         }
 
         // By hand, on one line each; an empty entry and an app without a
@@ -745,7 +966,13 @@ mod tests {
         let hand = "idle_softkeys { function: FUNCTION_MENU }\nidle_softkeys {}\nidle_softkeys { app {} }\n\
                     idle_softkeys { app { name: \"queues\" } }\ndisabled_apps { apps { name: \"status\" } apps { name: \"status\" } }\n";
         let d = SettingsDocument::parse(hand).unwrap();
-        assert_eq!(d.settings.local_idle_softkeys(), [IdleSoftkey::Function(Menu), IdleSoftkey::App("queues".into())]);
+        assert_eq!(
+            d.settings.local_idle_softkeys(),
+            [
+                IdleSoftkey::Function(Menu),
+                IdleSoftkey::App("queues".into())
+            ]
+        );
         assert_eq!(d.settings.local_disabled_apps().unwrap(), ["status"]);
 
         // Present and empty is not absent.
@@ -754,7 +981,11 @@ mod tests {
         assert_eq!(d.to_text(), format!("{HEADER}disabled_apps {{}}\n"));
         let absent = SettingsDocument::parse("").unwrap().settings;
         assert_eq!(absent.local_disabled_apps(), None);
-        assert!(!absent.same_as(&d.settings) && absent.same_as(&absent.clone()) && d.settings.same_as(&d.settings.clone()));
+        assert!(
+            !absent.same_as(&d.settings)
+                && absent.same_as(&absent.clone())
+                && d.settings.same_as(&d.settings.clone())
+        );
 
         // A function this firmware does not know, and a list as a string,
         // do not parse.
@@ -764,10 +995,18 @@ mod tests {
 
     #[test]
     fn public_key_lines() {
-        assert!(valid_public_key_line("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ7x alice@laptop"));
-        assert!(valid_public_key_line("ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTY="));
-        assert!(!valid_public_key_line("command=\"x\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ7x"));
-        assert!(!valid_public_key_line("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ7x\nssh-rsa AAAA"));
+        assert!(valid_public_key_line(
+            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ7x alice@laptop"
+        ));
+        assert!(valid_public_key_line(
+            "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTY="
+        ));
+        assert!(!valid_public_key_line(
+            "command=\"x\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ7x"
+        ));
+        assert!(!valid_public_key_line(
+            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ7x\nssh-rsa AAAA"
+        ));
         assert!(!valid_public_key_line("ssh-ed25519"));
         assert!(!valid_public_key_line(""));
     }
@@ -781,7 +1020,11 @@ mod tests {
         assert!(valid_wpa2_passphrase(&"0123456789abcDEF".repeat(4)));
         assert!(!valid_wpa2_passphrase("tab\there"));
         assert!(!valid_wpa2_passphrase("caf\u{e9} au lait"));
-        assert!(valid_ssid(&"\u{e9}".repeat(16)) && !valid_ssid(&"\u{e9}".repeat(17)) && !valid_ssid(""));
+        assert!(
+            valid_ssid(&"\u{e9}".repeat(16))
+                && !valid_ssid(&"\u{e9}".repeat(17))
+                && !valid_ssid("")
+        );
     }
 
     #[test]

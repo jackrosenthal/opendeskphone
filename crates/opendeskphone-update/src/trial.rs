@@ -94,8 +94,12 @@ fn write_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
 /// Records a trial of `trial_bank`, with `previous` as the bank to return
 /// to.  The updater calls this just before it selects `trial_bank`.
 pub fn record(own_dir: &Path, previous: Bank, trial_bank: Bank) -> io::Result<()> {
-    let record =
-        TrialRecord { previous_bank: previous, trial_bank: Some(trial_bank), boots: 0, max_boots: DEFAULT_MAX_BOOTS };
+    let record = TrialRecord {
+        previous_bank: previous,
+        trial_bank: Some(trial_bank),
+        boots: 0,
+        max_boots: DEFAULT_MAX_BOOTS,
+    };
     write_atomic(&record_path(own_dir), record.to_text().as_bytes())
 }
 
@@ -120,11 +124,19 @@ pub fn record(own_dir: &Path, previous: Bank, trial_bank: Bank) -> io::Result<()
 /// `ctrl` record, a `return_to` equal to the selected bank, either bank not
 /// bootable by boot2's rules, and stock firmware in the bank on trial
 /// (stock does not count trial boots).
-pub fn arm(mtd: &mut dyn Mtd, cmdline: &str, own_dir: &Path, return_to: Option<Bank>) -> Result<TrialRecord> {
+pub fn arm(
+    mtd: &mut dyn Mtd,
+    cmdline: &str,
+    own_dir: &Path,
+    return_to: Option<Bank>,
+) -> Result<TrialRecord> {
     let refused = |m: String| Err(UpdateError::Refused(m));
     let st = crate::inspect::inspect(mtd, cmdline, None)?;
     if !st.ctrl_valid {
-        return refused("ctrl holds no valid record, so the bank boot2 boots next is not a recorded choice".into());
+        return refused(
+            "ctrl holds no valid record, so the bank boot2 boots next is not a recorded choice"
+                .into(),
+        );
     }
     let on_trial = st.next_boot;
     let previous = match (return_to, st.running) {
@@ -151,7 +163,9 @@ pub fn arm(mtd: &mut dyn Mtd, cmdline: &str, own_dir: &Path, return_to: Option<B
     for (bank, role) in [(on_trial, "on trial"), (previous, "to return to")] {
         let b = &st.banks[bank::index(bank)];
         if b.header.is_none() {
-            return refused(format!("bank {bank:?} ({role}) has no valid header in ctrl"));
+            return refused(format!(
+                "bank {bank:?} ({role}) has no valid header in ctrl"
+            ));
         }
         if let Err(p) = &b.kernel {
             return refused(format!("bank {bank:?} ({role}) is not bootable: {p}"));
@@ -224,7 +238,10 @@ pub fn rollback(mtd: &mut dyn Mtd, model: Model, cmdline: &str, previous: Bank) 
 
 /// Seeds the `Update` topic at start-up: running bank and trial status.
 pub fn seed_state(store: &Store, own_dir: &Path, cmdline: &str, mtd: &dyn Mtd) {
-    let running = mtd.partitions().ok().and_then(|p| bank::running_bank(cmdline, &p));
+    let running = mtd
+        .partitions()
+        .ok()
+        .and_then(|p| bank::running_bank(cmdline, &p));
     let trial = match load(own_dir) {
         Some(r) if r.trial_bank.is_none() || r.trial_bank == running => TrialBoot::Pending {
             boots_left: r.max_boots.saturating_sub(r.boots).min(u8::MAX as u32) as u8,
@@ -243,9 +260,17 @@ mod tests {
 
     #[test]
     fn record_matches_the_init_roles_format() {
-        let r = TrialRecord { previous_bank: Bank::A, trial_bank: Some(Bank::B), boots: 0, max_boots: 3 };
+        let r = TrialRecord {
+            previous_bank: Bank::A,
+            trial_bank: Some(Bank::B),
+            boots: 0,
+            max_boots: 3,
+        };
         // The four lines the init role's parser needs, in its own layout.
-        assert!(r.to_text().starts_with("pending=1\nprevious_bank=0\nboots=0\nmax_boots=3\n"));
+        assert!(
+            r.to_text()
+                .starts_with("pending=1\nprevious_bank=0\nboots=0\nmax_boots=3\n")
+        );
         assert_eq!(TrialRecord::parse(&r.to_text()), Some(r));
         // A record the init role rewrote (it drops keys it does not know).
         let r = TrialRecord::parse("pending=1\nprevious_bank=1\nboots=2\nmax_boots=3\n").unwrap();

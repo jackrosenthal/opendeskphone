@@ -42,7 +42,13 @@ pub struct Ramboot {
     #[arg(long, value_name = "SECONDS", default_value_t = ramboot::DEFAULT_MAX_UPTIME)]
     max_uptime: u64,
     /// Extra kernel arguments (e.g., amba_pl011.console_output=1)
-    #[arg(long, value_name = "ARGUMENTS", default_value = "", hide_default_value = true, allow_hyphen_values = true)]
+    #[arg(
+        long,
+        value_name = "ARGUMENTS",
+        default_value = "",
+        hide_default_value = true,
+        allow_hyphen_values = true
+    )]
     append: String,
     /// Verify the image and print what would be loaded and passed to the
     /// kernel, then stop
@@ -52,7 +58,10 @@ pub struct Ramboot {
 
 impl Ramboot {
     fn options(&self) -> Options {
-        Options { max_uptime: (self.max_uptime != 0).then_some(self.max_uptime), append: self.append.clone() }
+        Options {
+            max_uptime: (self.max_uptime != 0).then_some(self.max_uptime),
+            append: self.append.clone(),
+        }
     }
 }
 
@@ -80,7 +89,8 @@ fn not_ready() -> Option<String> {
     // PID 1 must be our init role with the watchdog armed: it does the
     // orderly shutdown, and the watchdog is what ends a kernel that hangs.
     let init_has_watchdog = std::fs::read_dir("/proc/1/fd").is_ok_and(|dir| {
-        dir.flatten().any(|e| std::fs::read_link(e.path()).is_ok_and(|t| t.starts_with("/dev/watchdog")))
+        dir.flatten()
+            .any(|e| std::fs::read_link(e.path()).is_ok_and(|t| t.starts_with("/dev/watchdog")))
     });
     if !init_has_watchdog {
         return Some(
@@ -104,10 +114,13 @@ fn start(args: &Ramboot) -> Result<(), String> {
     } else {
         Box::new(File::open(&args.image).map_err(|e| format!("{}: {e}", args.image.display()))?)
     };
-    let opened = ramboot::open(BufReader::with_capacity(64 * 1024, input), model).map_err(|e| e.to_string())?;
+    let opened = ramboot::open(BufReader::with_capacity(64 * 1024, input), model)
+        .map_err(|e| e.to_string())?;
     let meminfo = read("/proc/meminfo")?;
     let mem = |key: &str| ramboot::meminfo(&meminfo, key).ok_or(format!("/proc/meminfo: no {key}"));
-    opened.check_memory(mem("MemAvailable")?, mem("MemTotal")?).map_err(|e| e.to_string())?;
+    opened
+        .check_memory(mem("MemAvailable")?, mem("MemTotal")?)
+        .map_err(|e| e.to_string())?;
     crate::outln!(
         "image: {model} {}, kernel {} bytes, root file system {} bytes; verifying",
         opened.version(),
@@ -116,12 +129,15 @@ fn start(args: &Ramboot) -> Result<(), String> {
     );
     let image = opened.load().map_err(|e| e.to_string())?;
     let ram = ramboot::system_ram(&read("/proc/iomem")?).map_err(|e| e.to_string())?;
-    let plan = ramboot::plan(&image, ram, &read("/proc/cmdline")?, &args.options()).map_err(|e| e.to_string())?;
+    let plan = ramboot::plan(&image, ram, &read("/proc/cmdline")?, &args.options())
+        .map_err(|e| e.to_string())?;
     describe(&plan, &image);
 
     if args.dry_run {
         match ready {
-            Some(why) => crate::outln!("dry run: nothing loaded.  Not startable from this system: {why}"),
+            Some(why) => {
+                crate::outln!("dry run: nothing loaded.  Not startable from this system: {why}")
+            }
             None => crate::outln!("dry run: nothing loaded"),
         }
         return Ok(());
@@ -143,7 +159,9 @@ fn start(args: &Ramboot) -> Result<(), String> {
         let hint = match e.raw_os_error() {
             Some(libc::EPERM) => " (not root, or kexec is disabled)",
             Some(libc::ENOMEM) => " (not enough free memory)",
-            Some(libc::EADDRNOTAVAIL) | Some(libc::EINVAL) => " (the kernel does not accept this layout)",
+            Some(libc::EADDRNOTAVAIL) | Some(libc::EINVAL) => {
+                " (the kernel does not accept this layout)"
+            }
             Some(libc::EBUSY) => " (another image is being loaded)",
             _ => "",
         };
@@ -162,7 +180,8 @@ fn start(args: &Ramboot) -> Result<(), String> {
                 "  It returns to the installed firmware after {secs} s unless /run/opendeskphone/stay exists there, \
                  and at any 'dphone reboot' or power cycle."
             ),
-            None => "  It returns to the installed firmware at 'dphone reboot' or a power cycle.".into(),
+            None =>
+                "  It returns to the installed firmware at 'dphone reboot' or a power cycle.".into(),
         }
     );
     crate::out::flush();
@@ -176,7 +195,13 @@ fn start(args: &Ramboot) -> Result<(), String> {
 
 fn describe(plan: &Plan, image: &ramboot::Image) {
     for s in plan.segments(image) {
-        crate::outln!("  {:<17} {:#010x}..{:#010x} ({} bytes)", s.name, s.mem, s.mem as u64 + s.memsz as u64, s.data.len());
+        crate::outln!(
+            "  {:<17} {:#010x}..{:#010x} ({} bytes)",
+            s.name,
+            s.mem,
+            s.mem as u64 + s.memsz as u64,
+            s.data.len()
+        );
     }
     crate::outln!(
         "  memory for the started kernel: {:#010x}..{:#010x} ({} MiB)",
@@ -184,7 +209,11 @@ fn describe(plan: &Plan, image: &ramboot::Image) {
         plan.root_at,
         plan.mem_size() >> 20
     );
-    crate::outln!("  entry {:#010x}, tag list at {:#010x}", plan.entry, plan.atags_at);
+    crate::outln!(
+        "  entry {:#010x}, tag list at {:#010x}",
+        plan.entry,
+        plan.atags_at
+    );
     crate::outln!("  command line: {} {}", image.dtb_bootargs, plan.cmdline);
 }
 
@@ -208,8 +237,22 @@ mod tests {
         let a = args(&["/tmp/fw.eff"]).unwrap();
         assert_eq!(a.options(), Options::default());
 
-        let a = args(&["--max-uptime", "120", "fw.eff", "--append", "panic=30 loglevel=7", "--dry-run"]).unwrap();
-        assert_eq!(a.options(), Options { max_uptime: Some(120), append: "panic=30 loglevel=7".into() });
+        let a = args(&[
+            "--max-uptime",
+            "120",
+            "fw.eff",
+            "--append",
+            "panic=30 loglevel=7",
+            "--dry-run",
+        ])
+        .unwrap();
+        assert_eq!(
+            a.options(),
+            Options {
+                max_uptime: Some(120),
+                append: "panic=30 loglevel=7".into()
+            }
+        );
 
         // No limit.
         let a = args(&["-", "--max-uptime", "0"]).unwrap();
@@ -220,6 +263,9 @@ mod tests {
     /// workstation the model is unknown first; either way it is 1.)
     #[test]
     fn a_failure_is_not_a_usage_problem() {
-        assert_eq!(run(&args(&["/nonexistent/image.eff", "--dry-run"]).unwrap()), 1);
+        assert_eq!(
+            run(&args(&["/nonexistent/image.eff", "--dry-run"]).unwrap()),
+            1
+        );
     }
 }

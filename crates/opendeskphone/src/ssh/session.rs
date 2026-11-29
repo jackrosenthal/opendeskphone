@@ -47,24 +47,40 @@ pub struct Handler {
 
 impl Handler {
     pub fn new(ctx: Context, peer: SocketAddr, authed: Arc<AtomicBool>) -> Self {
-        Handler { ctx, peer, authed, channels: HashMap::new() }
+        Handler {
+            ctx,
+            peer,
+            authed,
+            channels: HashMap::new(),
+        }
     }
 
     fn reject() -> Auth {
         let mut methods = MethodSet::empty();
         methods.push(MethodKind::PublicKey);
-        Auth::Reject { proceed_with_methods: Some(methods), partial_success: false }
+        Auth::Reject {
+            proceed_with_methods: Some(methods),
+            partial_success: false,
+        }
     }
 
     fn check_key(&self, user: &str, key: &PublicKey) -> bool {
-        user == USER && super::keys::is_authorized(&super::authorized_key_files(&self.ctx.paths), key)
+        user == USER
+            && super::keys::is_authorized(&super::authorized_key_files(&self.ctx.paths), key)
     }
 
     /// Start a shell (`command` is `None`) or run a command on a channel.
     fn start_process(&mut self, id: ChannelId, command: Option<String>) -> std::io::Result<()> {
-        let state = self.channels.get_mut(&id).ok_or_else(|| std::io::Error::other("no such channel"))?;
-        let channel = state.channel.take().ok_or_else(|| std::io::Error::other("channel already in use"))?;
-        let shell = find_shell(self.ctx.shell.as_deref()).ok_or_else(|| std::io::Error::other("no shell installed"))?;
+        let state = self
+            .channels
+            .get_mut(&id)
+            .ok_or_else(|| std::io::Error::other("no such channel"))?;
+        let channel = state
+            .channel
+            .take()
+            .ok_or_else(|| std::io::Error::other("channel already in use"))?;
+        let shell = find_shell(self.ctx.shell.as_deref())
+            .ok_or_else(|| std::io::Error::other("no shell installed"))?;
 
         let mut cmd = Command::new(&shell);
         if let Some(command) = &command {
@@ -77,7 +93,10 @@ impl Handler {
             cmd.env("HOME", self.ctx.paths.home());
         }
         cmd.env(crate::paths::DIAG_SOCKET_ENV, self.ctx.paths.diag_socket());
-        cmd.env("SSH_CONNECTION", format!("{} {} 0.0.0.0 22", self.peer.ip(), self.peer.port()));
+        cmd.env(
+            "SSH_CONNECTION",
+            format!("{} {} 0.0.0.0 22", self.peer.ip(), self.peer.port()),
+        );
         for (k, v) in &state.env {
             cmd.env(k, v);
         }
@@ -114,7 +133,9 @@ impl Handler {
                 tokio::spawn(run_pty(channel, child, master, control_rx));
             }
             None => {
-                cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+                cmd.stdin(Stdio::piped())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped());
                 cmd.process_group(0);
                 let child = cmd.spawn()?;
                 drop(cmd);
@@ -133,7 +154,10 @@ pub fn find_shell(configured: Option<&str>) -> Option<String> {
     if let Some(s) = configured.filter(|s| !s.is_empty()) {
         return Some(s.to_string());
     }
-    crate::init::SHELLS.iter().find(|s| std::path::Path::new(s).exists()).map(|s| s.to_string())
+    crate::init::SHELLS
+        .iter()
+        .find(|s| std::path::Path::new(s).exists())
+        .map(|s| s.to_string())
 }
 
 /// Client environment variables we pass on, as OpenSSH's default
@@ -242,7 +266,11 @@ async fn run_pty(
         }
     }
     if exit.is_none() {
-        exit = if client_gone { hang_up(&mut child).await } else { child.wait().await.ok() };
+        exit = if client_gone {
+            hang_up(&mut child).await
+        } else {
+            child.wait().await.ok()
+        };
     }
     drop(master);
     if !client_gone {
@@ -250,7 +278,11 @@ async fn run_pty(
     }
 }
 
-async fn run_piped(mut channel: Channel<Msg>, mut child: Child, mut control: mpsc::UnboundedReceiver<Control>) {
+async fn run_piped(
+    mut channel: Channel<Msg>,
+    mut child: Child,
+    mut control: mpsc::UnboundedReceiver<Control>,
+) {
     let mut stdin = child.stdin.take();
     let (Some(mut stdout), Some(mut stderr)) = (child.stdout.take(), child.stderr.take()) else {
         finish(channel, None).await;
@@ -310,7 +342,11 @@ async fn run_piped(mut channel: Channel<Msg>, mut child: Child, mut control: mps
         }
     }
     if exit.is_none() {
-        exit = if client_gone { hang_up(&mut child).await } else { child.wait().await.ok() };
+        exit = if client_gone {
+            hang_up(&mut child).await
+        } else {
+            child.wait().await.ok()
+        };
     }
     if !client_gone {
         finish(channel, exit).await;
@@ -328,8 +364,16 @@ impl russh::server::Handler for Handler {
         Ok(Self::reject())
     }
 
-    async fn auth_publickey_offered(&mut self, user: &str, key: &PublicKey) -> Result<Auth, Self::Error> {
-        Ok(if self.check_key(user, key) { Auth::Accept } else { Self::reject() })
+    async fn auth_publickey_offered(
+        &mut self,
+        user: &str,
+        key: &PublicKey,
+    ) -> Result<Auth, Self::Error> {
+        Ok(if self.check_key(user, key) {
+            Auth::Accept
+        } else {
+            Self::reject()
+        })
     }
 
     async fn auth_publickey(&mut self, user: &str, key: &PublicKey) -> Result<Auth, Self::Error> {
@@ -344,18 +388,37 @@ impl russh::server::Handler for Handler {
     }
 
     async fn authentication_banner(&mut self) -> Result<Option<String>, Self::Error> {
-        Ok(Some(format!("{} {} ({})\r\n", crate::PRODUCT, crate::VERSION, self.ctx.model)))
+        Ok(Some(format!(
+            "{} {} ({})\r\n",
+            crate::PRODUCT,
+            crate::VERSION,
+            self.ctx.model
+        )))
     }
 
-    async fn channel_open_session(&mut self, channel: Channel<Msg>, _session: &mut Session) -> Result<bool, Self::Error> {
+    async fn channel_open_session(
+        &mut self,
+        channel: Channel<Msg>,
+        _session: &mut Session,
+    ) -> Result<bool, Self::Error> {
         if self.channels.len() >= super::MAX_CHANNELS {
             return Ok(false);
         }
-        self.channels.insert(channel.id(), ChannelState { channel: Some(channel), ..Default::default() });
+        self.channels.insert(
+            channel.id(),
+            ChannelState {
+                channel: Some(channel),
+                ..Default::default()
+            },
+        );
         Ok(true)
     }
 
-    async fn channel_close(&mut self, channel: ChannelId, _session: &mut Session) -> Result<(), Self::Error> {
+    async fn channel_close(
+        &mut self,
+        channel: ChannelId,
+        _session: &mut Session,
+    ) -> Result<(), Self::Error> {
         self.channels.remove(&channel);
         Ok(())
     }
@@ -373,14 +436,24 @@ impl russh::server::Handler for Handler {
     ) -> Result<(), Self::Error> {
         match self.channels.get_mut(&channel) {
             Some(state) => {
-                state.pty = Some((term.to_string(), col_width.min(1000) as u16, row_height.min(1000) as u16));
+                state.pty = Some((
+                    term.to_string(),
+                    col_width.min(1000) as u16,
+                    row_height.min(1000) as u16,
+                ));
                 session.channel_success(channel)
             }
             None => session.channel_failure(channel),
         }
     }
 
-    async fn env_request(&mut self, channel: ChannelId, name: &str, value: &str, session: &mut Session) -> Result<(), Self::Error> {
+    async fn env_request(
+        &mut self,
+        channel: ChannelId,
+        name: &str,
+        value: &str,
+        session: &mut Session,
+    ) -> Result<(), Self::Error> {
         match self.channels.get_mut(&channel) {
             Some(state) if env_allowed(name) && state.env.len() < 32 && value.len() < 1024 => {
                 state.env.push((name.to_string(), value.to_string()));
@@ -390,7 +463,11 @@ impl russh::server::Handler for Handler {
         }
     }
 
-    async fn shell_request(&mut self, channel: ChannelId, session: &mut Session) -> Result<(), Self::Error> {
+    async fn shell_request(
+        &mut self,
+        channel: ChannelId,
+        session: &mut Session,
+    ) -> Result<(), Self::Error> {
         match self.start_process(channel, None) {
             Ok(()) => session.channel_success(channel),
             Err(e) => {
@@ -400,7 +477,12 @@ impl russh::server::Handler for Handler {
         }
     }
 
-    async fn exec_request(&mut self, channel: ChannelId, data: &[u8], session: &mut Session) -> Result<(), Self::Error> {
+    async fn exec_request(
+        &mut self,
+        channel: ChannelId,
+        data: &[u8],
+        session: &mut Session,
+    ) -> Result<(), Self::Error> {
         let command = String::from_utf8_lossy(data).into_owned();
         match self.start_process(channel, Some(command)) {
             Ok(()) => session.channel_success(channel),
@@ -411,7 +493,12 @@ impl russh::server::Handler for Handler {
         }
     }
 
-    async fn subsystem_request(&mut self, channel: ChannelId, name: &str, session: &mut Session) -> Result<(), Self::Error> {
+    async fn subsystem_request(
+        &mut self,
+        channel: ChannelId,
+        name: &str,
+        session: &mut Session,
+    ) -> Result<(), Self::Error> {
         let taken = match (name, self.channels.get_mut(&channel)) {
             ("sftp", Some(state)) => state.channel.take(),
             _ => None,
@@ -422,7 +509,8 @@ impl russh::server::Handler for Handler {
                 session.channel_success(channel)?;
                 let home = self.ctx.paths.home();
                 let start = if home.is_dir() { home } else { "/".into() };
-                let stream = super::sftp::CloseOnDrop::new(ch.into_stream(), session.handle(), channel);
+                let stream =
+                    super::sftp::CloseOnDrop::new(ch.into_stream(), session.handle(), channel);
                 russh_sftp::server::run(stream, super::sftp::Sftp::new(start)).await;
                 Ok(())
             }
@@ -440,15 +528,24 @@ impl russh::server::Handler for Handler {
         _session: &mut Session,
     ) -> Result<(), Self::Error> {
         if let Some(tx) = self.channels.get(&channel).and_then(|s| s.control.as_ref()) {
-            let _ = tx.send(Control::Resize(col_width.min(1000) as u16, row_height.min(1000) as u16));
+            let _ = tx.send(Control::Resize(
+                col_width.min(1000) as u16,
+                row_height.min(1000) as u16,
+            ));
         }
         Ok(())
     }
 
-    async fn signal(&mut self, channel: ChannelId, signal: Sig, _session: &mut Session) -> Result<(), Self::Error> {
-        if let (Some(tx), Some(sig)) =
-            (self.channels.get(&channel).and_then(|s| s.control.as_ref()), signal_number(&signal))
-        {
+    async fn signal(
+        &mut self,
+        channel: ChannelId,
+        signal: Sig,
+        _session: &mut Session,
+    ) -> Result<(), Self::Error> {
+        if let (Some(tx), Some(sig)) = (
+            self.channels.get(&channel).and_then(|s| s.control.as_ref()),
+            signal_number(&signal),
+        ) {
             let _ = tx.send(Control::Signal(sig));
         }
         Ok(())

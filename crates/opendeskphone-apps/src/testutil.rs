@@ -3,9 +3,9 @@
 //! configuration.
 
 use crate::services::{
-    AppAccount, Completion, ConfigSource, HttpClient, HttpReply, HttpRequest, NoStore,
-    PbxRequest, PbxRequests, PbxStore, Services, StoreEntry, StoreOp, StoreReply, StoreScope,
-    StoreSignal, StoreUser,
+    AppAccount, Completion, ConfigSource, HttpClient, HttpReply, HttpRequest, NoStore, PbxRequest,
+    PbxRequests, PbxStore, Services, StoreEntry, StoreOp, StoreReply, StoreScope, StoreSignal,
+    StoreUser,
 };
 use crate::view::*;
 use opendeskphone_state::Key;
@@ -124,7 +124,10 @@ impl Win {
         let (mut ox, mut oy) = (0, 0);
         for n in chain.iter().rev() {
             (ox, oy) = (ox + i32::from(n.bounds.x), oy + i32::from(n.bounds.y));
-            let inside = x >= ox && y >= oy && x < ox + i32::from(n.bounds.width) && y < oy + i32::from(n.bounds.height);
+            let inside = x >= ox
+                && y >= oy
+                && x < ox + i32::from(n.bounds.width)
+                && y < oy + i32::from(n.bounds.height);
             if !n.visible || !inside {
                 return None;
             }
@@ -139,7 +142,10 @@ impl Win {
     fn touched(&self, x: i32, y: i32) -> Option<(u32, i32, i32)> {
         let mut found = self.touch.then_some((0, 0, 0));
         for n in self.nodes.values() {
-            let stock = matches!(n.kind, WidgetKind::TextList | WidgetKind::Input | WidgetKind::Scroll) && n.drawing.is_none();
+            let stock = matches!(
+                n.kind,
+                WidgetKind::TextList | WidgetKind::Input | WidgetKind::Scroll
+            ) && n.drawing.is_none();
             if (n.touch || stock)
                 && let Some((ox, oy)) = self.origin_under(n.id, x, y)
             {
@@ -150,7 +156,11 @@ impl Win {
     }
 
     fn takes_touches(&self, id: u32) -> bool {
-        if id == 0 { self.touch } else { self.nodes.get(&id).is_some_and(|n| n.touch) }
+        if id == 0 {
+            self.touch
+        } else {
+            self.nodes.get(&id).is_some_and(|n| n.touch)
+        }
     }
 
     /// A tap on a row of a list: the list is focused, and the row is
@@ -169,7 +179,10 @@ impl Win {
 }
 
 fn point(x: i32, y: i32) -> Point {
-    Point { x: x as i16, y: y as i16 }
+    Point {
+        x: x as i16,
+        y: y as i16,
+    }
 }
 
 #[derive(Default)]
@@ -290,7 +303,9 @@ impl FakeUi {
 
     /// The lamps the app has set: (name, color), in the phone's order.
     pub fn lamps(&self, app: &str) -> Vec<(String, opendeskphone_state::LampColor)> {
-        self.with(app, |w| w.lamps.iter().map(|(l, c)| (l.name(), *c)).collect())
+        self.with(app, |w| {
+            w.lamps.iter().map(|(l, c)| (l.name(), *c)).collect()
+        })
     }
 
     /// Lifts the handset or puts it back; the app hears of it only while
@@ -323,7 +338,13 @@ impl FakeUi {
         let s = self.state.lock().unwrap();
         s.windows
             .get(&(app.to_string(), WindowKind::Idle))
-            .map(|w| w.nodes.values().filter(|n| n.kind == WidgetKind::Text).map(|n| n.text.clone()).collect())
+            .map(|w| {
+                w.nodes
+                    .values()
+                    .filter(|n| n.kind == WidgetKind::Text)
+                    .map(|n| n.text.clone())
+                    .collect()
+            })
             .unwrap_or_default()
     }
 
@@ -332,7 +353,11 @@ impl FakeUi {
     pub fn idle_screen(&self, app: &str, shown: bool) {
         let mut s = self.state.lock().unwrap();
         if let Some(w) = s.windows.get_mut(&(app.to_string(), WindowKind::Idle)) {
-            w.push(if shown { WindowEvent::Foreground } else { WindowEvent::Background });
+            w.push(if shown {
+                WindowEvent::Foreground
+            } else {
+                WindowEvent::Background
+            });
         }
     }
 
@@ -355,7 +380,13 @@ impl FakeUi {
 
     /// The picture names of the app's image widgets, in creation order.
     pub fn image_names(&self, app: &str) -> Vec<String> {
-        self.with(app, |w| w.nodes.values().filter(|n| n.kind == WidgetKind::Image).map(|n| n.image.clone()).collect())
+        self.with(app, |w| {
+            w.nodes
+                .values()
+                .filter(|n| n.kind == WidgetKind::Image)
+                .map(|n| n.image.clone())
+                .collect()
+        })
     }
 
     /// True when any visible text contains `needle`.
@@ -474,7 +505,10 @@ impl FakeUi {
             if let Some((id, ox, oy)) = w.touched(x, y)
                 && w.takes_touches(id)
             {
-                w.push(WindowEvent::Touch { widget: id, touch: Touch::Down(point(x - ox, y - oy)) });
+                w.push(WindowEvent::Touch {
+                    widget: id,
+                    touch: Touch::Down(point(x - ox, y - oy)),
+                });
             }
         })
     }
@@ -485,12 +519,22 @@ impl FakeUi {
     /// scroll: their rows are those from the first), and an input is
     /// focused.
     pub fn tap(&self, app: &str, x: i32, y: i32) {
-        let row_h = i32::from(metrics_for(self.model.unwrap_or(opendeskphone_state::Model::D80)).row_height);
+        let row_h = i32::from(
+            metrics_for(self.model.unwrap_or(opendeskphone_state::Model::D80)).row_height,
+        );
         self.with(app, |w| {
-            let Some((id, ox, oy)) = w.touched(x, y) else { return };
+            let Some((id, ox, oy)) = w.touched(x, y) else {
+                return;
+            };
             if w.takes_touches(id) {
-                w.push(WindowEvent::Touch { widget: id, touch: Touch::Down(point(x - ox, y - oy)) });
-                w.push(WindowEvent::Touch { widget: id, touch: Touch::Tap(point(x - ox, y - oy)) });
+                w.push(WindowEvent::Touch {
+                    widget: id,
+                    touch: Touch::Down(point(x - ox, y - oy)),
+                });
+                w.push(WindowEvent::Touch {
+                    widget: id,
+                    touch: Touch::Tap(point(x - ox, y - oy)),
+                });
                 return;
             }
             let n = &w.nodes[&id];
@@ -513,8 +557,17 @@ impl FakeUi {
         self.with(app, |w| {
             let list = w
                 .focus
-                .filter(|f| w.nodes.get(f).is_some_and(|n| n.kind == WidgetKind::TextList))
-                .or_else(|| w.nodes.values().find(|n| n.kind == WidgetKind::TextList && n.visible).map(|n| n.id))
+                .filter(|f| {
+                    w.nodes
+                        .get(f)
+                        .is_some_and(|n| n.kind == WidgetKind::TextList)
+                })
+                .or_else(|| {
+                    w.nodes
+                        .values()
+                        .find(|n| n.kind == WidgetKind::TextList && n.visible)
+                        .map(|n| n.id)
+                })
                 .expect("a list");
             w.tap_row(list, row);
         })
@@ -526,14 +579,25 @@ impl FakeUi {
     /// not scroll).
     pub fn drag(&self, app: &str, from: (i32, i32), to: (i32, i32)) {
         self.with(app, |w| {
-            let Some((id, ox, oy)) = w.touched(from.0, from.1) else { return };
+            let Some((id, ox, oy)) = w.touched(from.0, from.1) else {
+                return;
+            };
             if !w.takes_touches(id) {
                 return;
             }
             let ends = (point(from.0 - ox, from.1 - oy), point(to.0 - ox, to.1 - oy));
-            w.push(WindowEvent::Touch { widget: id, touch: Touch::Down(ends.0) });
-            w.push(WindowEvent::Touch { widget: id, touch: Touch::Drag(ends) });
-            w.push(WindowEvent::Touch { widget: id, touch: Touch::DragEnd(ends) });
+            w.push(WindowEvent::Touch {
+                widget: id,
+                touch: Touch::Down(ends.0),
+            });
+            w.push(WindowEvent::Touch {
+                widget: id,
+                touch: Touch::Drag(ends),
+            });
+            w.push(WindowEvent::Touch {
+                widget: id,
+                touch: Touch::DragEnd(ends),
+            });
         })
     }
 
@@ -677,14 +741,16 @@ impl AppWindow for FakeWindow {
         self.add(WidgetKind::Group, parent, bounds, true)
     }
     fn draw(&mut self, w: u32, ops: Vec<DrawOp>) -> bool {
-        self.with(|win| match win.nodes.get_mut(&w).filter(|n| n.drawing.is_some()) {
-            Some(n) => {
-                n.drawing = Some(ops);
-                win.draws += 1;
-                true
-            }
-            None => false,
-        })
+        self.with(
+            |win| match win.nodes.get_mut(&w).filter(|n| n.drawing.is_some()) {
+                Some(n) => {
+                    n.drawing = Some(ops);
+                    win.draws += 1;
+                    true
+                }
+                None => false,
+            },
+        )
     }
     fn destroy(&mut self, id: u32) {
         self.with(|w| {
@@ -722,7 +788,11 @@ impl AppWindow for FakeWindow {
     fn set_visible(&mut self, w: u32, visible: bool) {
         self.node(w, |n| n.visible = visible);
         self.with(|win| {
-            if !visible && win.focus.is_some_and(|f| f == w || win.descendants(w).contains(&f)) {
+            if !visible
+                && win
+                    .focus
+                    .is_some_and(|f| f == w || win.descendants(w).contains(&f))
+            {
                 win.focus = None;
             }
         })

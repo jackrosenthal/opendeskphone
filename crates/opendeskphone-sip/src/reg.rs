@@ -5,16 +5,16 @@
 
 use crate::bodies;
 use crate::config::{AccountConfig, SipConfig};
-use crate::core::{transport_param, Acct, Core, Ev, RegOutcome, Sub, SubKind, Timer};
+use crate::core::{Acct, Core, Ev, RegOutcome, Sub, SubKind, Timer, transport_param};
 use crate::util::{self, NameAddr, SipUri};
 use crate::{IncomingMessage, OutMessage};
 use opendeskphone_state::{
-    clock, Account, AccountId, Accounts, ActiveHost, BlfEntry, BlfState, Event, Mwi, MwiAccount, Party, Presence,
-    Registration as RegState, Transport,
+    Account, AccountId, Accounts, ActiveHost, BlfEntry, BlfState, Event, Mwi, MwiAccount, Party,
+    Presence, Registration as RegState, Transport, clock,
 };
+use rsipstack::dialog::DialogId;
 use rsipstack::dialog::dialog::{Dialog, TransactionHandle};
 use rsipstack::dialog::registration::Registration;
-use rsipstack::dialog::DialogId;
 use rsipstack::sip::prelude::HeadersExt;
 use rsipstack::sip::{Header, Method, Request, Response};
 use rsipstack::transaction::transaction::Transaction;
@@ -61,7 +61,16 @@ impl Core {
 
     fn new_acct(&self, cfg: AccountConfig) -> Acct {
         let reg = Arc::new(tokio::sync::Mutex::new(self.new_registration(&cfg, false)));
-        Acct { cfg, alt: false, generation: 0, fails: 0, registered: false, reg, public: None, served_by_alt: None }
+        Acct {
+            cfg,
+            alt: false,
+            generation: 0,
+            fails: 0,
+            registered: false,
+            reg,
+            public: None,
+            served_by_alt: None,
+        }
     }
 
     /// Applies a configuration: accounts that changed are unregistered and
@@ -76,7 +85,11 @@ impl Core {
         for a in std::mem::take(&mut self.accts) {
             if wanted.contains(&a.cfg) && moved {
                 // What the old network's registrar saw is gone with it.
-                keep.push(Acct { generation: a.generation, served_by_alt: a.served_by_alt, ..self.new_acct(a.cfg) });
+                keep.push(Acct {
+                    generation: a.generation,
+                    served_by_alt: a.served_by_alt,
+                    ..self.new_acct(a.cfg)
+                });
             } else if wanted.contains(&a.cfg) {
                 keep.push(a);
             } else {
@@ -130,7 +143,10 @@ impl Core {
         for id in ids {
             if fresh.contains(&id) || moved {
                 self.start_registration(id);
-            } else if self.acct(id).is_some_and(|a| a.registered || !a.cfg.register) {
+            } else if self
+                .acct(id)
+                .is_some_and(|a| a.registered || !a.cfg.register)
+            {
                 self.start_subs(id);
             }
         }
@@ -153,11 +169,17 @@ impl Core {
         for addr in layer.get_listen_addrs() {
             layer.del_transport(&addr);
         }
-        layer.add_transport(crate::udp_transport(self.udp.clone(), ip, self.local_port).await?.into());
+        layer.add_transport(
+            crate::udp_transport(self.udp.clone(), ip, self.local_port)
+                .await?
+                .into(),
+        );
         if let Some(port) = self.tcp_listening {
             use rsipstack::transport::tcp_listener::TcpListenerConnection;
             let external = std::net::SocketAddr::new(ip, port);
-            let listener = TcpListenerConnection::new(external, Some(external)).await.map_err(|e| e.to_string())?;
+            let listener = TcpListenerConnection::new(external, Some(external))
+                .await
+                .map_err(|e| e.to_string())?;
             layer.add_transport(rsipstack::transport::SipConnection::TcpListener(listener));
         }
         let open = {
@@ -179,16 +201,26 @@ impl Core {
     /// reuses the connection we opened to register; the listeners take
     /// over when that connection has gone away.
     fn ensure_listeners(&mut self) {
-        let uses = |t: Transport| self.accts.iter().any(|a| a.cfg.primary.transport == t || a.cfg.alternate.as_ref().is_some_and(|h| h.transport == t));
+        let uses = |t: Transport| {
+            self.accts.iter().any(|a| {
+                a.cfg.primary.transport == t
+                    || a.cfg.alternate.as_ref().is_some_and(|h| h.transport == t)
+            })
+        };
         let any: std::net::IpAddr = match self.cfg.local_ip {
             ip if ip.is_loopback() => ip,
             std::net::IpAddr::V4(_) => std::net::Ipv4Addr::UNSPECIFIED.into(),
             std::net::IpAddr::V6(_) => std::net::Ipv6Addr::UNSPECIFIED.into(),
         };
-        if let (None, Some(port), true) = (self.tcp_listening, self.cfg.tcp_port, uses(Transport::Tcp)) {
+        if let (None, Some(port), true) =
+            (self.tcp_listening, self.cfg.tcp_port, uses(Transport::Tcp))
+        {
             self.tcp_listening = Some(port);
             let inner = self.inner.clone();
-            let (bind, external) = (std::net::SocketAddr::new(any, port), std::net::SocketAddr::new(self.cfg.local_ip, port));
+            let (bind, external) = (
+                std::net::SocketAddr::new(any, port),
+                std::net::SocketAddr::new(self.cfg.local_ip, port),
+            );
             tokio::spawn(async move {
                 use rsipstack::transport::tcp_listener::TcpListenerConnection;
                 // The stack's own TCP listener.
@@ -196,15 +228,22 @@ impl Core {
                     Ok(l) => l,
                     Err(e) => return log::error!("sip: TCP listener: {e}"),
                 };
-                inner.transport_layer.add_transport(rsipstack::transport::SipConnection::TcpListener(listener.clone()));
-                match listener.serve_listener(inner.transport_layer.inner.clone()).await {
+                inner.transport_layer.add_transport(
+                    rsipstack::transport::SipConnection::TcpListener(listener.clone()),
+                );
+                match listener
+                    .serve_listener(inner.transport_layer.inner.clone())
+                    .await
+                {
                     Ok(()) => log::info!("sip: accepting TCP on port {port}"),
                     Err(e) => log::error!("sip: cannot accept TCP on port {port}: {e}"),
                 }
             });
         }
         #[cfg(feature = "tls")]
-        if let (None, Some(port), true) = (self.tls_listening, self.cfg.tls_port, uses(Transport::Tls)) {
+        if let (None, Some(port), true) =
+            (self.tls_listening, self.cfg.tls_port, uses(Transport::Tls))
+        {
             let tls = &self.cfg.tls;
             if tls.server_cert_der.is_empty() || tls.server_key_der.is_empty() {
                 log::info!("sip: no certificate for the TLS listener yet; not accepting TLS");
@@ -213,7 +252,9 @@ impl Core {
                 let (cert, key) = (tls.server_cert_der.clone(), tls.server_key_der.clone());
                 let inner = self.inner.clone();
                 tokio::spawn(async move {
-                    match crate::tls::listen(std::net::SocketAddr::new(any, port), cert, key, inner).await {
+                    match crate::tls::listen(std::net::SocketAddr::new(any, port), cert, key, inner)
+                        .await
+                    {
                         Ok(()) => {}
                         Err(e) => log::error!("sip: cannot accept TLS on port {port}: {e}"),
                     }
@@ -259,7 +300,12 @@ impl Core {
                     server: h.server.clone(),
                     port: h.effective_port(),
                     transport: h.transport,
-                    alternate_server: a.cfg.alternate.as_ref().map(|h| h.server.clone()).unwrap_or_default(),
+                    alternate_server: a
+                        .cfg
+                        .alternate
+                        .as_ref()
+                        .map(|h| h.server.clone())
+                        .unwrap_or_default(),
                     outbound_proxy: a.cfg.outbound_proxy.clone(),
                     voicemail_number: a.cfg.voicemail_number.clone(),
                     dpma: a.cfg.dpma,
@@ -268,7 +314,12 @@ impl Core {
                 }
             })
             .collect();
-        let default_account = self.accts.iter().find(|a| a.registered).or(self.accts.first()).map(|a| a.cfg.id);
+        let default_account = self
+            .accts
+            .iter()
+            .find(|a| a.registered)
+            .or(self.accts.first())
+            .map(|a| a.cfg.id);
         self.store.update::<Accounts, _>(|s| {
             s.accounts = accounts;
             s.default_account = default_account;
@@ -318,7 +369,12 @@ impl Core {
         let (reg, post, resolver) = (a.reg.clone(), self.tx.clone(), self.resolver.clone());
         let (acct, generation) = (a.cfg.id, a.generation);
         let (proxy, transport) = (a.cfg.outbound_proxy.clone(), h.transport);
-        let (inner, streams, host, port) = (self.inner.clone(), self.streams.clone(), h.server.clone(), h.effective_port());
+        let (inner, streams, host, port) = (
+            self.inner.clone(),
+            self.streams.clone(),
+            h.server.clone(),
+            h.effective_port(),
+        );
         tokio::spawn(async move {
             let mut reg = reg.lock().await;
             // The stack opens TCP connections itself and gives no access to
@@ -331,9 +387,17 @@ impl Core {
                     _ => (host, port),
                 };
                 if let Ok(addr) = resolver.resolve(&target.0, target.1, transport).await {
-                    let key = rsipstack::transport::SipAddr { r#type: Some(rsipstack::sip::Transport::Tcp), addr: addr.into() }.to_string();
+                    let key = rsipstack::transport::SipAddr {
+                        r#type: Some(rsipstack::sip::Transport::Tcp),
+                        addr: addr.into(),
+                    }
+                    .to_string();
                     if !streams.lock().unwrap().ours.contains(&key) {
-                        let dial = tokio::time::timeout(Duration::from_secs(10), tokio::net::TcpStream::connect(addr)).await;
+                        let dial = tokio::time::timeout(
+                            Duration::from_secs(10),
+                            tokio::net::TcpStream::connect(addr),
+                        )
+                        .await;
                         if let Ok(Ok(stream)) = dial {
                             crate::mark(&stream);
                             let local = stream.local_addr().unwrap_or(addr);
@@ -341,8 +405,12 @@ impl Core {
                                 r#type: Some(rsipstack::sip::Transport::Tcp),
                                 addr: local.into(),
                             };
-                            if let Ok(conn) = rsipstack::transport::tcp::TcpConnection::from_stream(stream, local, None) {
-                                inner.transport_layer.add_connection(rsipstack::transport::SipConnection::Tcp(conn));
+                            if let Ok(conn) = rsipstack::transport::tcp::TcpConnection::from_stream(
+                                stream, local, None,
+                            ) {
+                                inner
+                                    .transport_layer
+                                    .add_connection(rsipstack::transport::SipConnection::Tcp(conn));
                                 streams.lock().unwrap().ours.insert(key);
                             }
                         }
@@ -351,22 +419,43 @@ impl Core {
             }
             if !proxy.is_empty() {
                 let u = SipUri::parse(&format!("sip:{proxy}"));
-                let port = u.as_ref().and_then(|u| u.port).unwrap_or(if transport == Transport::Tls { 5061 } else { 5060 });
+                let port =
+                    u.as_ref()
+                        .and_then(|u| u.port)
+                        .unwrap_or(if transport == Transport::Tls {
+                            5061
+                        } else {
+                            5060
+                        });
                 let host = u.map(|u| u.host).unwrap_or(proxy);
                 reg.outbound_proxy = resolver.resolve(&host, port, transport).await.ok();
             }
             let outcome = match reg.register(server, Some(expires)).await {
                 Ok(resp) => RegOutcome {
                     code: resp.status_code.code(),
-                    reason: resp.reason_phrase().map(str::to_string).unwrap_or_else(|| resp.status_code.to_string()),
+                    reason: resp
+                        .reason_phrase()
+                        .map(str::to_string)
+                        .unwrap_or_else(|| resp.status_code.to_string()),
                     granted: reg.expires(),
-                    min_expires: util::header(&resp.headers, "Min-Expires").and_then(|m| m.trim().parse().ok()),
+                    min_expires: util::header(&resp.headers, "Min-Expires")
+                        .and_then(|m| m.trim().parse().ok()),
                     public: reg.discovered_public_address(),
                 },
-                Err(e) => RegOutcome { code: 0, reason: e.to_string(), granted: 0, min_expires: None, public: None },
+                Err(e) => RegOutcome {
+                    code: 0,
+                    reason: e.to_string(),
+                    granted: 0,
+                    min_expires: None,
+                    public: None,
+                },
             };
             if !unregister {
-                let _ = post.send(Ev::Registered { acct, generation, outcome });
+                let _ = post.send(Ev::Registered {
+                    acct,
+                    generation,
+                    outcome,
+                });
             }
         });
     }
@@ -385,18 +474,37 @@ impl Core {
             let (alt, user) = (a.alt, a.cfg.user.clone());
             // Registered with the other host than last time: the server
             // changed under the apps (stock `digium.phone.server_change`).
-            if a.served_by_alt.replace(alt).is_some_and(|before| before != alt) {
+            if a.served_by_alt
+                .replace(alt)
+                .is_some_and(|before| before != alt)
+            {
                 // Stock's event data: the account and which of its hosts.
-                let body = format!("{{\"accountSlot\":{},\"accountSubslot\":{}}}", id.0, alt as u8);
-                self.store.emit(Event::Push { name: "digium.phone.server_change".into(), body });
+                let body = format!(
+                    "{{\"accountSlot\":{},\"accountSubslot\":{}}}",
+                    id.0, alt as u8
+                );
+                self.store.emit(Event::Push {
+                    name: "digium.phone.server_change".into(),
+                    body,
+                });
             }
             let granted = o.granted.max(10);
             // Stock refreshes at half the lifetime.
-            self.after(Duration::from_secs((granted / 2).max(5) as u64), Timer::Register { acct: id, generation });
+            self.after(
+                Duration::from_secs((granted / 2).max(5) as u64),
+                Timer::Register {
+                    acct: id,
+                    generation,
+                },
+            );
             self.set_registration(
                 id,
                 RegState::Registered {
-                    host: if alt { ActiveHost::Alternate } else { ActiveHost::Primary },
+                    host: if alt {
+                        ActiveHost::Alternate
+                    } else {
+                        ActiveHost::Primary
+                    },
                     expires_mono_ms: clock::mono_ms() + granted as u64 * 1000,
                 },
             );
@@ -406,7 +514,10 @@ impl Core {
                 if self.cfg.udp_keepalive_secs > 0 && h.transport == Transport::Udp {
                     self.after(
                         Duration::from_secs(self.cfg.udp_keepalive_secs as u64),
-                        Timer::Keepalive { acct: id, generation },
+                        Timer::Keepalive {
+                            acct: id,
+                            generation,
+                        },
                     );
                 }
             }
@@ -447,16 +558,31 @@ impl Core {
                 a.reg = fresh;
             }
         } else {
-            log::warn!("sip: account {}: registration failed: {} {}", a.cfg.user, o.code, o.reason);
+            log::warn!(
+                "sip: account {}: registration failed: {} {}",
+                a.cfg.user,
+                o.code,
+                o.reason
+            );
         }
         if was {
             self.drop_subs(id);
         }
         self.set_registration(
             id,
-            RegState::Failed { code: o.code, reason: o.reason, retry_mono_ms: clock::mono_ms() + delay * 1000 },
+            RegState::Failed {
+                code: o.code,
+                reason: o.reason,
+                retry_mono_ms: clock::mono_ms() + delay * 1000,
+            },
         );
-        self.after(Duration::from_secs(delay), Timer::Register { acct: id, generation });
+        self.after(
+            Duration::from_secs(delay),
+            Timer::Register {
+                acct: id,
+                generation,
+            },
+        );
     }
 
     pub fn on_register_timer(&mut self, id: AccountId, generation: u64) {
@@ -479,7 +605,13 @@ impl Core {
     }
 
     /// Runs a request that belongs to no dialog and discards the answer.
-    fn fire(&self, req: Result<Request, String>, dest: rsipstack::transport::SipAddr, a: &Acct, what: &'static str) {
+    fn fire(
+        &self,
+        req: Result<Request, String>,
+        dest: rsipstack::transport::SipAddr,
+        a: &Acct,
+        what: &'static str,
+    ) {
         let (inner, cred) = (self.inner.clone(), Some(Core::credential(a)));
         match req {
             Ok(req) => {
@@ -518,14 +650,22 @@ impl Core {
             );
             self.fire(req, dest, a, "keepalive");
         }
-        self.after(Duration::from_secs(self.cfg.udp_keepalive_secs as u64), Timer::Keepalive { acct: id, generation });
+        self.after(
+            Duration::from_secs(self.cfg.udp_keepalive_secs as u64),
+            Timer::Keepalive {
+                acct: id,
+                generation,
+            },
+        );
     }
 
     /// PUBLISH of our own presence on every registered account.
     pub fn publish_presence(&mut self, status: opendeskphone_state::PresenceStatus, text: &str) {
         for a in self.accts.iter().filter(|a| a.registered) {
             let aor = Core::host_uri(a, Some(&a.cfg.user));
-            let Ok((dest, t)) = self.request_dest(a, &aor) else { continue };
+            let Ok((dest, t)) = self.request_dest(a, &aor) else {
+                continue;
+            };
             let entity = format!("sip:{}@{}", a.cfg.user, a.cfg.host(a.alt).server);
             let req = self.make_request(
                 Method::Publish,
@@ -592,11 +732,20 @@ impl Core {
         let Some(a) = self.acct(acct) else { return };
         let mut wanted: Vec<(SubKind, String)> = Vec::new();
         if a.cfg.mwi_subscribe && a.cfg.register {
-            let uri = if a.cfg.mwi_uri.is_empty() { Core::host_uri(a, Some(&a.cfg.user)) } else { a.cfg.mwi_uri.clone() };
+            let uri = if a.cfg.mwi_uri.is_empty() {
+                Core::host_uri(a, Some(&a.cfg.user))
+            } else {
+                a.cfg.mwi_uri.clone()
+            };
             wanted.push((SubKind::Mwi, uri));
         }
         let mut seen = std::collections::HashSet::new();
-        for b in self.cfg.blf.iter().filter(|b| b.account == acct && !b.blank && seen.insert(b.id.clone())) {
+        for b in self
+            .cfg
+            .blf
+            .iter()
+            .filter(|b| b.account == acct && !b.blank && seen.insert(b.id.clone()))
+        {
             if let Some(uri) = self.blf_uri(acct, &b.subscribe) {
                 wanted.push((SubKind::Blf(b.id.clone()), uri));
             }
@@ -624,12 +773,23 @@ impl Core {
     /// never learns the notifier's tag from the 200 or the first NOTIFY.
     /// So the dialog is seeded without a tag for the initial SUBSCRIBE and
     /// seeded again, with the tag, as soon as it is known.
-    fn seed_sub(&mut self, id: u32, remote_tag: &str, target: Option<String>, cseq: u32) -> Result<(), String> {
-        let Some(s) = self.subs.iter().find(|s| s.id == id) else { return Err("no such subscription".into()) };
+    fn seed_sub(
+        &mut self,
+        id: u32,
+        remote_tag: &str,
+        target: Option<String>,
+        cseq: u32,
+    ) -> Result<(), String> {
+        let Some(s) = self.subs.iter().find(|s| s.id == id) else {
+            return Err("no such subscription".into());
+        };
         let a = self.acct(s.acct).ok_or("no such account")?;
         let aor = Core::host_uri(a, Some(&a.cfg.user));
         let target = target.unwrap_or_else(|| s.uri.clone());
-        let transport = self.request_dest(a, &target).map(|d| d.1).unwrap_or(a.cfg.host(a.alt).transport);
+        let transport = self
+            .request_dest(a, &target)
+            .map(|d| d.1)
+            .unwrap_or(a.cfg.host(a.alt).transport);
         let contact = self.account_contact(a);
         let seed = self.make_request(
             Method::Subscribe,
@@ -658,7 +818,11 @@ impl Core {
                 Some(contact),
             )
             .map_err(|e| e.to_string())?;
-        let s = self.subs.iter_mut().find(|s| s.id == id).expect("found above");
+        let s = self
+            .subs
+            .iter_mut()
+            .find(|s| s.id == id)
+            .expect("found above");
         s.remote_tag = remote_tag.to_string();
         s.dialog = Some(dialog);
         Ok(())
@@ -667,7 +831,9 @@ impl Core {
     /// Sends the initial SUBSCRIBE or a refresh.
     pub fn subscribe(&mut self, id: u32) {
         let mwi_expires = self.cfg.subscribe_expires_secs;
-        let Some(s) = self.subs.iter_mut().find(|s| s.id == id) else { return };
+        let Some(s) = self.subs.iter_mut().find(|s| s.id == id) else {
+            return;
+        };
         s.generation += 1;
         let generation = s.generation;
         if s.dialog.is_none() {
@@ -676,13 +842,25 @@ impl Core {
             s.remote_tag.clear();
             if let Err(e) = self.seed_sub(id, "", None, 0) {
                 log::warn!("sip: SUBSCRIBE: {e}");
-                return self.after(Duration::from_secs(60), Timer::Subscribe { sub: id, generation });
+                return self.after(
+                    Duration::from_secs(60),
+                    Timer::Subscribe {
+                        sub: id,
+                        generation,
+                    },
+                );
             }
         }
-        let Some(s) = self.subs.iter().find(|s| s.id == id) else { return };
+        let Some(s) = self.subs.iter().find(|s| s.id == id) else {
+            return;
+        };
         let (event, accept, expires) = match s.kind {
             SubKind::Blf(_) => ("presence", PRESENCE_ACCEPT, PRESENCE_EXPIRES_SECS),
-            SubKind::Mwi => ("message-summary", "application/simple-message-summary", mwi_expires),
+            SubKind::Mwi => (
+                "message-summary",
+                "application/simple-message-summary",
+                mwi_expires,
+            ),
         };
         let headers = vec![
             Header::Event(event.to_string().into()),
@@ -691,8 +869,15 @@ impl Core {
         ];
         let (dialog, post) = (s.dialog.clone().expect("seeded above"), self.tx.clone());
         tokio::spawn(async move {
-            let result = dialog.subscribe(Some(headers), None).await.map_err(|e| e.to_string());
-            let _ = post.send(Ev::Subscribed { sub: id, generation, result });
+            let result = dialog
+                .subscribe(Some(headers), None)
+                .await
+                .map_err(|e| e.to_string());
+            let _ = post.send(Ev::Subscribed {
+                sub: id,
+                generation,
+                result,
+            });
         });
     }
 
@@ -710,8 +895,15 @@ impl Core {
         }
     }
 
-    pub fn on_subscribed(&mut self, id: u32, generation: u64, result: Result<Option<Response>, String>) {
-        let Some(s) = self.subs.iter().find(|s| s.id == id) else { return };
+    pub fn on_subscribed(
+        &mut self,
+        id: u32,
+        generation: u64,
+        result: Result<Option<Response>, String>,
+    ) {
+        let Some(s) = self.subs.iter().find(|s| s.id == id) else {
+            return;
+        };
         if s.generation != generation {
             return;
         }
@@ -733,9 +925,15 @@ impl Core {
             // The first 2xx (unless a NOTIFY got here first) tells us the
             // notifier's tag and Contact: make the dialog a real one.
             if s.remote_tag.is_empty() {
-                let tag = util::header(&resp.headers, "To").and_then(|t| NameAddr::parse(t).tag().map(str::to_string));
-                let contact = util::header(&resp.headers, "Contact").map(|c| NameAddr::parse(c).uri);
-                let cseq = resp.cseq_header().ok().and_then(|c| c.seq().ok()).unwrap_or(2);
+                let tag = util::header(&resp.headers, "To")
+                    .and_then(|t| NameAddr::parse(t).tag().map(str::to_string));
+                let contact =
+                    util::header(&resp.headers, "Contact").map(|c| NameAddr::parse(c).uri);
+                let cseq = resp
+                    .cseq_header()
+                    .ok()
+                    .and_then(|c| c.seq().ok())
+                    .unwrap_or(2);
                 if let Some(tag) = tag {
                     if let Err(e) = self.seed_sub(id, &tag, contact, cseq) {
                         log::warn!("sip: subscription: {e}");
@@ -749,7 +947,13 @@ impl Core {
             if let Some(s) = self.subs.iter().find(|s| s.id == id) {
                 self.mark_subscribed(&s.kind, true);
             }
-            self.after(Duration::from_secs(granted as u64 * 4 / 5), Timer::Subscribe { sub: id, generation });
+            self.after(
+                Duration::from_secs(granted as u64 * 4 / 5),
+                Timer::Subscribe {
+                    sub: id,
+                    generation,
+                },
+            );
         } else {
             // 481: the server lost the dialog; anything else: try again
             // later.  Either way with a new dialog.
@@ -759,12 +963,22 @@ impl Core {
                 s.dialog = None;
             }
             let delay = if code == 481 { 1 } else { 60 };
-            self.after(Duration::from_secs(delay), Timer::Subscribe { sub: id, generation });
+            self.after(
+                Duration::from_secs(delay),
+                Timer::Subscribe {
+                    sub: id,
+                    generation,
+                },
+            );
         }
     }
 
     pub fn on_subscribe_timer(&mut self, id: u32, generation: u64) {
-        if self.subs.iter().any(|s| s.id == id && s.generation == generation) {
+        if self
+            .subs
+            .iter()
+            .any(|s| s.id == id && s.generation == generation)
+        {
             self.subscribe(id);
         }
     }
@@ -773,16 +987,33 @@ impl Core {
     /// of a subscription whose tag we did not know yet, or unsolicited MWI.
     pub fn on_stray_notify(&mut self, tx: Transaction) {
         let req = &tx.original;
-        let call_id = util::header(&req.headers, "Call-ID").unwrap_or("").to_string();
-        let event = util::header(&req.headers, "Event").unwrap_or("").split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+        let call_id = util::header(&req.headers, "Call-ID")
+            .unwrap_or("")
+            .to_string();
+        let event = util::header(&req.headers, "Event")
+            .unwrap_or("")
+            .split(';')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase();
         let from = NameAddr::parse(util::header(&req.headers, "From").unwrap_or(""));
-        let pending = self.subs.iter().find(|s| s.call_id == call_id && s.remote_tag.is_empty()).map(|s| s.id);
+        let pending = self
+            .subs
+            .iter()
+            .find(|s| s.call_id == call_id && s.remote_tag.is_empty())
+            .map(|s| s.id);
         if let (Some(id), Some(tag)) = (pending, from.tag()) {
             let contact = util::header(&req.headers, "Contact").map(|c| NameAddr::parse(c).uri);
             // Our SUBSCRIBE may have been re-sent with credentials, so the
             // next CSeq must clear both attempts.
             if self.seed_sub(id, tag, contact, 8).is_ok() {
-                if let Some(d) = self.subs.iter().find(|s| s.id == id).and_then(|s| s.dialog.clone()) {
+                if let Some(d) = self
+                    .subs
+                    .iter()
+                    .find(|s| s.id == id)
+                    .and_then(|s| s.dialog.clone())
+                {
                     return self.dispatch(Dialog::ClientSubscription(d), tx);
                 }
             }
@@ -810,7 +1041,9 @@ impl Core {
     pub fn on_sub_notify(&mut self, idx: usize, req: Request, handle: TransactionHandle) {
         self.respond(handle, 200, Vec::new(), None);
         let body = String::from_utf8_lossy(&req.body).into_owned();
-        let state = util::header(&req.headers, "Subscription-State").unwrap_or("").to_ascii_lowercase();
+        let state = util::header(&req.headers, "Subscription-State")
+            .unwrap_or("")
+            .to_ascii_lowercase();
         let terminated = state.starts_with("terminated");
         let (id, acct) = (self.subs[idx].id, self.subs[idx].acct);
         match &self.subs[idx].kind {
@@ -838,8 +1071,19 @@ impl Core {
             s.dialog = None;
             s.generation += 1;
             let generation = s.generation;
-            let delay = if state.contains("reason=rejected") || state.contains("reason=noresource") { 300 } else { 5 };
-            self.after(Duration::from_secs(delay), Timer::Subscribe { sub: id, generation });
+            let delay = if state.contains("reason=rejected") || state.contains("reason=noresource")
+            {
+                300
+            } else {
+                5
+            };
+            self.after(
+                Duration::from_secs(delay),
+                Timer::Subscribe {
+                    sub: id,
+                    generation,
+                },
+            );
         }
     }
 
@@ -871,27 +1115,51 @@ impl Core {
             let _ = reply.send(Err(format!("bad destination {}", msg.to)));
             return;
         };
-        let fallback = acct.map(|a| a.cfg.host(a.alt).transport).unwrap_or(Transport::Udp);
-        let transport = match to.param("transport").map(str::to_ascii_lowercase).as_deref() {
+        let fallback = acct
+            .map(|a| a.cfg.host(a.alt).transport)
+            .unwrap_or(Transport::Udp);
+        let transport = match to
+            .param("transport")
+            .map(str::to_ascii_lowercase)
+            .as_deref()
+        {
             Some("tcp") => Transport::Tcp,
             Some("tls") => Transport::Tls,
             Some("udp") => Transport::Udp,
             _ if to.secure => Transport::Tls,
             _ => fallback,
         };
-        let port = to.port.unwrap_or(if transport == Transport::Tls { 5061 } else { 5060 });
-        let from_user =
-            msg.from_user.clone().or_else(|| acct.map(|a| a.cfg.user.clone())).unwrap_or_else(|| "phone".into());
+        let port = to.port.unwrap_or(if transport == Transport::Tls {
+            5061
+        } else {
+            5060
+        });
+        let from_user = msg
+            .from_user
+            .clone()
+            .or_else(|| acct.map(|a| a.cfg.user.clone()))
+            .unwrap_or_else(|| "phone".into());
         // Like stock, a MESSAGE that is not tied to an account is from the
         // phone's own address, which is also where replies go.
         let from_uri = match (acct, &msg.from_user) {
             (Some(a), None) => Core::host_uri(a, Some(&a.cfg.user)),
-            _ => format!("sip:{from_user}@{}{}", self.local_hostport(), transport_param(transport)),
+            _ => format!(
+                "sip:{from_user}@{}{}",
+                self.local_hostport(),
+                transport_param(transport)
+            ),
         };
         let contact = self.contact_uri(&from_user, acct.and_then(|a| a.public.clone()), transport);
-        let mut headers: Vec<Header> =
-            msg.headers.iter().map(|(k, v)| Header::Other(k.clone(), v.clone())).collect();
-        let content_type = if msg.content_type.is_empty() { "text/plain".to_string() } else { msg.content_type.clone() };
+        let mut headers: Vec<Header> = msg
+            .headers
+            .iter()
+            .map(|(k, v)| Header::Other(k.clone(), v.clone()))
+            .collect();
+        let content_type = if msg.content_type.is_empty() {
+            "text/plain".to_string()
+        } else {
+            msg.content_type.clone()
+        };
         headers.push(Header::ContentType(content_type.into()));
         let built = Core::addr(&to.host, port, transport).and_then(|dest| {
             let req = self.make_request(
@@ -919,7 +1187,9 @@ impl Core {
         };
         let (inner, cred) = (self.inner.clone(), acct.map(Core::credential));
         tokio::spawn(async move {
-            let result = Core::transact(inner, req, dest, cred).await.map(|r| r.status_code.code());
+            let result = Core::transact(inner, req, dest, cred)
+                .await
+                .map(|r| r.status_code.code());
             let _ = reply.send(result);
         });
     }
@@ -930,15 +1200,20 @@ impl Core {
         let headers = util::header_pairs(&req.headers);
         let from = NameAddr::parse(util::header(&req.headers, "From").unwrap_or(""));
         let account = self.account_for(req);
-        let is_app = headers
-            .iter()
-            .any(|(k, _)| k.to_ascii_lowercase().starts_with("x-digium-appserver") || k.eq_ignore_ascii_case("X-Event-Name"));
-        let content_type = util::header(&req.headers, "Content-Type").unwrap_or("text/plain").to_string();
+        let is_app = headers.iter().any(|(k, _)| {
+            k.to_ascii_lowercase().starts_with("x-digium-appserver")
+                || k.eq_ignore_ascii_case("X-Event-Name")
+        });
+        let content_type = util::header(&req.headers, "Content-Type")
+            .unwrap_or("text/plain")
+            .to_string();
         if is_app && !self.listeners.is_empty() {
             let m = IncomingMessage {
                 account,
                 from_uri: from.uri.clone(),
-                contact_uri: util::header(&req.headers, "Contact").map(|c| NameAddr::parse(c).uri).unwrap_or_default(),
+                contact_uri: util::header(&req.headers, "Contact")
+                    .map(|c| NameAddr::parse(c).uri)
+                    .unwrap_or_default(),
                 headers,
                 content_type,
                 body: req.body.clone(),
@@ -948,7 +1223,11 @@ impl Core {
             let number = from.user();
             self.store.emit(Event::Message {
                 account: account.unwrap_or(AccountId(0)),
-                from: Party { name: from.display.clone(), number, uri: from.uri.clone() },
+                from: Party {
+                    name: from.display.clone(),
+                    number,
+                    uri: from.uri.clone(),
+                },
                 content_type,
                 body: String::from_utf8_lossy(&req.body).into_owned(),
             });

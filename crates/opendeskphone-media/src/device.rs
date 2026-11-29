@@ -82,7 +82,12 @@ pub trait Dsp: Send {
     /// Microphone PCM (10 ms at the device rate) to band buffers.
     fn mic_to_bands(&mut self, path: AudioPath, pcm: &[i16], out: &mut BandFrame) -> DspResult<()>;
     /// Band buffers to loudspeaker or receiver PCM.
-    fn bands_to_speaker(&mut self, path: AudioPath, bands: &BandFrame, pcm: &mut [i16]) -> DspResult<()>;
+    fn bands_to_speaker(
+        &mut self,
+        path: AudioPath,
+        bands: &BandFrame,
+        pcm: &mut [i16],
+    ) -> DspResult<()>;
     /// The canceller's microphone-side job, in place: echo removed.
     fn ingress(&mut self, path: AudioPath, frame: &mut BandFrame) -> DspResult<()>;
     /// The canceller's receive-side job, in place: it takes the far-end

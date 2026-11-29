@@ -158,7 +158,11 @@ fn own_dir() -> std::path::PathBuf {
 /// The init role's rollback hook: select the previous bank in `ctrl`.
 pub fn rollback_hook(record: &TrialRecord) -> std::io::Result<()> {
     let model = model().ok_or_else(|| std::io::Error::other("model unknown"))?;
-    let previous = if record.previous_bank == 0 { Bank::A } else { Bank::B };
+    let previous = if record.previous_bank == 0 {
+        Bank::A
+    } else {
+        Bank::B
+    };
     let mut mtd = PhoneMtd::open().map_err(|e| std::io::Error::other(e.to_string()))?;
     trial::rollback(&mut mtd, model, &cmdline(), previous).map_err(Into::into)
 }
@@ -166,9 +170,18 @@ pub fn rollback_hook(record: &TrialRecord) -> std::io::Result<()> {
 pub fn run(command: UpdateCommand) -> i32 {
     let result = match command {
         UpdateCommand::Status => status(),
-        UpdateCommand::Install { source, bank, allow_unbootable_other } => {
-            install(&source, Options { target: bank, allow_unbootable_other, ..Options::default() })
-        }
+        UpdateCommand::Install {
+            source,
+            bank,
+            allow_unbootable_other,
+        } => install(
+            &source,
+            Options {
+                target: bank,
+                allow_unbootable_other,
+                ..Options::default()
+            },
+        ),
         UpdateCommand::Abandon => abandon(),
         UpdateCommand::SwitchBank { bank } => switch_bank(bank),
         UpdateCommand::ArmTrial { return_to } => arm_trial(return_to),
@@ -189,7 +202,8 @@ fn status() -> Result<(), String> {
     }
     let mut mtd = open_mtd()?;
     let dir = own_dir();
-    let st = inspect(&mut mtd, &cmdline(), dir.exists().then_some(dir.as_path())).map_err(|e| e.to_string())?;
+    let st = inspect(&mut mtd, &cmdline(), dir.exists().then_some(dir.as_path()))
+        .map_err(|e| e.to_string())?;
     let name = |b: Option<Bank>| b.map(bank_name).unwrap_or("neither bank");
     crate::outln!("running from:   {}", name(st.running));
     crate::outln!("ctrl active:    {}", name(st.active));
@@ -200,23 +214,47 @@ fn status() -> Result<(), String> {
         st.ctrl_copies.0,
         st.ctrl_copies.1,
         st.ctrl_copies.2,
-        if st.ctrl_consistent { "" } else { ", copies DISAGREE" },
+        if st.ctrl_consistent {
+            ""
+        } else {
+            ", copies DISAGREE"
+        },
     );
     for b in &st.banks {
         crate::outln!("bank {}:", bank_name(b.bank));
-        crate::outln!("  header:       {}", if b.header.is_some() { "valid" } else { "none or bad CRC" });
+        crate::outln!(
+            "  header:       {}",
+            if b.header.is_some() {
+                "valid"
+            } else {
+                "none or bad CRC"
+            }
+        );
         crate::outln!("  image:        {} ({})", b.image_name, b.build_date);
         crate::outln!("  version:      {}", b.version.as_deref().unwrap_or("?"));
         match &b.kernel {
             Ok(span) => crate::outln!("  kernel:       loadable ({span:?})"),
             Err(p) => crate::outln!("  kernel:       NOT loadable: {p}"),
         }
-        crate::outln!("  bad blocks:   kernel {}, rootfs {}", b.kernel_bad_blocks, b.rootfs_bad_blocks);
-        crate::outln!("  boot2 boots:  {}", if b.bootable() { "yes (valid header, loadable kernel)" } else { "no" });
+        crate::outln!(
+            "  bad blocks:   kernel {}, rootfs {}",
+            b.kernel_bad_blocks,
+            b.rootfs_bad_blocks
+        );
+        crate::outln!(
+            "  boot2 boots:  {}",
+            if b.bootable() {
+                "yes (valid header, loadable kernel)"
+            } else {
+                "no"
+            }
+        );
         // boot2 checks no more than that.  Whether the bank holds the
         // image its header describes takes reading all of it back.
         match &b.header {
-            Some(h) => match opendeskphone_update::verify_bank(&mut mtd, b.bank, h).map_err(|e| e.to_string())? {
+            Some(h) => match opendeskphone_update::verify_bank(&mut mtd, b.bank, h)
+                .map_err(|e| e.to_string())?
+            {
                 Ok(()) => crate::outln!(
                     "  contents:     kernel and root file system match the header's lengths and checksums"
                 ),
@@ -236,8 +274,15 @@ fn status() -> Result<(), String> {
 /// the eMMC, and a recovery that installs a package left for it.
 fn status_d80() -> Result<(), String> {
     let line = cmdline();
-    let root = line.split_ascii_whitespace().find_map(|w| w.strip_prefix("root=")).unwrap_or("?");
-    let installed = if root == crate::init::nvdata::D80_ROOT { "the installed firmware" } else { "not the installed firmware" };
+    let root = line
+        .split_ascii_whitespace()
+        .find_map(|w| w.strip_prefix("root="))
+        .unwrap_or("?");
+    let installed = if root == crate::init::nvdata::D80_ROOT {
+        "the installed firmware"
+    } else {
+        "not the installed firmware"
+    };
     crate::outln!("running from:   {root} ({installed})");
     #[cfg(feature = "d80")]
     {
@@ -245,23 +290,40 @@ fn status_d80() -> Result<(), String> {
         match &st.bootcmd {
             Ok(command) => crate::outln!(
                 "next restart:   {} (bootcmd \"{command}\")",
-                if st.recovery_next { "the recovery" } else { "the system" }
+                if st.recovery_next {
+                    "the recovery"
+                } else {
+                    "the system"
+                }
             ),
-            Err(e) => crate::outln!("next restart:   the system, by the boot loader's own settings ({e})"),
+            Err(e) => {
+                crate::outln!("next restart:   the system, by the boot loader's own settings ({e})")
+            }
         }
         match (&st.command, st.package_len) {
             (Some(package), Some(len)) => crate::outln!("left to install: {package} ({len} bytes)"),
-            (Some(package), None) => crate::outln!("left to install: {package}, which is not in nvdata"),
-            (None, Some(len)) => crate::outln!("left to install: nothing (a package of {len} bytes is in nvdata, with no command)"),
+            (Some(package), None) => {
+                crate::outln!("left to install: {package}, which is not in nvdata")
+            }
+            (None, Some(len)) => crate::outln!(
+                "left to install: nothing (a package of {len} bytes is in nvdata, with no command)"
+            ),
             (None, None) => crate::outln!("left to install: nothing"),
         }
         match &st.last_install {
             Some((package, true)) => crate::outln!("last install:   {package}, installed"),
-            Some((package, false)) => crate::outln!("last install:   {package}, NOT installed (the recovery's log: /nvdata/recovery/last_log)"),
+            Some((package, false)) => crate::outln!(
+                "last install:   {package}, NOT installed (the recovery's log: /nvdata/recovery/last_log)"
+            ),
             None => crate::outln!("last install:   none recorded"),
         }
         let installed = opendeskphone_update::d80::installed(&d80_places());
-        crate::outln!("installed image: {}", installed.as_deref().unwrap_or("not recorded by the recovery"));
+        crate::outln!(
+            "installed image: {}",
+            installed
+                .as_deref()
+                .unwrap_or("not recorded by the recovery")
+        );
     }
     #[cfg(not(feature = "d80"))]
     crate::outln!("{}", opendeskphone_update::D80_NOT_HERE);
@@ -280,13 +342,17 @@ fn switch_bank(bank: Bank) -> Result<(), String> {
     select_bank(&mut mtd, model, bank).map_err(|e| e.to_string())?;
     // A manual choice ends any trial: the init role must not undo it.
     let _ = trial::clear(&own_dir());
-    crate::outln!("bank {} selected for the next boot; 'dphone reboot' to boot it", bank_name(bank));
+    crate::outln!(
+        "bank {} selected for the next boot; 'dphone reboot' to boot it",
+        bank_name(bank)
+    );
     Ok(())
 }
 
 fn arm_trial(return_to: Option<Bank>) -> Result<(), String> {
     let mut mtd = open_mtd()?;
-    let record = trial::arm(&mut mtd, &cmdline(), &own_dir(), return_to).map_err(|e| e.to_string())?;
+    let record =
+        trial::arm(&mut mtd, &cmdline(), &own_dir(), return_to).map_err(|e| e.to_string())?;
     let on_trial = record.trial_bank.unwrap_or(record.previous_bank.other());
     crate::outln!(
         "trial recorded: boot2 boots bank {} next; it must come up healthy within {} boots, or the phone returns to bank {}",
@@ -301,8 +367,12 @@ fn abandon() -> Result<(), String> {
     let model = model().ok_or("model unknown (no digium_board= and no devicetree match)")?;
     #[cfg(feature = "d80")]
     if model.is_touch() {
-        if opendeskphone_update::d80::take_back(&d80_places(), &own_dir()).map_err(|e| e.to_string())? {
-            crate::outln!("the package left for the recovery is taken back; the next restart is the system's");
+        if opendeskphone_update::d80::take_back(&d80_places(), &own_dir())
+            .map_err(|e| e.to_string())?
+        {
+            crate::outln!(
+                "the package left for the recovery is taken back; the next restart is the system's"
+            );
         } else {
             crate::outln!("no package is left for the recovery; nothing to take back");
         }
@@ -311,10 +381,18 @@ fn abandon() -> Result<(), String> {
     let mut mtd = open_mtd()?;
     match opendeskphone_update::abandon(&mut mtd, model, &own_dir()).map_err(|e| e.to_string())? {
         Some(bank) => {
-            crate::outln!("the unconfirmed image is given up; bank {} is selected for the next boot", bank_name(bank));
-            let running = mtd.partitions().ok().and_then(|p| opendeskphone_update::bank::running_bank(&cmdline(), &p));
+            crate::outln!(
+                "the unconfirmed image is given up; bank {} is selected for the next boot",
+                bank_name(bank)
+            );
+            let running = mtd
+                .partitions()
+                .ok()
+                .and_then(|p| opendeskphone_update::bank::running_bank(&cmdline(), &p));
             if running != Some(bank) {
-                crate::outln!("this system is not running from that bank: 'dphone reboot' to return to it");
+                crate::outln!(
+                    "this system is not running from that bank: 'dphone reboot' to return to it"
+                );
             }
         }
         None => crate::outln!("no installed image is waiting to be confirmed; nothing to give up"),
@@ -339,19 +417,21 @@ fn install(source: &Source, options: Options) -> Result<(), String> {
     let model = model().ok_or("model unknown (no digium_board= and no devicetree match)")?;
     let mut mtd = update_flash(model)?;
     let mut last = String::new();
-    let mut updater = Updater::new(mtd.as_mut(), model, &cmdline(), &own_dir()).options(options).progress(|phase| {
-        // The length of a stream that a D80 receives is not known: no share
-        // of it is shown.
-        let text = match phase {
-            opendeskphone_state::UpdatePhase::Receiving { .. } => "Receiving".to_string(),
-            other => format!("{other:?}"),
-        };
-        if text != last {
-            crate::out!("\r{text:<40}");
-            crate::out::flush();
-            last = text;
-        }
-    });
+    let mut updater = Updater::new(mtd.as_mut(), model, &cmdline(), &own_dir())
+        .options(options)
+        .progress(|phase| {
+            // The length of a stream that a D80 receives is not known: no share
+            // of it is shown.
+            let text = match phase {
+                opendeskphone_state::UpdatePhase::Receiving { .. } => "Receiving".to_string(),
+                other => format!("{other:?}"),
+            };
+            if text != last {
+                crate::out!("\r{text:<40}");
+                crate::out::flush();
+                last = text;
+            }
+        });
     let installed = match source {
         // A file can be read twice: all of it is checked before the first
         // erase.
@@ -363,14 +443,21 @@ fn install(source: &Source, options: Options) -> Result<(), String> {
         Source::Url(url) => {
             use opendeskphone_dpma::firmware::FirmwareSource;
             let stream = opendeskphone_dpma::fetch::HttpSource::new()
-                .open(url, &format!("opendeskphone-update/{}", env!("CARGO_PKG_VERSION")))
+                .open(
+                    url,
+                    &format!("opendeskphone-update/{}", env!("CARGO_PKG_VERSION")),
+                )
                 .map_err(|e| format!("{url}: {}", e.message))?;
             updater.install_eff(stream)
         }
     }
     .map_err(|e| format!("\n{e}"))?;
     crate::outln!();
-    let stock = if installed.is_stock { " (stock firmware)" } else { "" };
+    let stock = if installed.is_stock {
+        " (stock firmware)"
+    } else {
+        ""
+    };
     match installed.target {
         Target::Bank { bank, previous, .. } => {
             crate::outln!(
@@ -386,8 +473,14 @@ fn install(source: &Source, options: Options) -> Result<(), String> {
             }
             crate::outln!("'dphone reboot' to boot it");
         }
-        Target::Recovery { recovery_written, package_len } => {
-            crate::outln!("version {}{stock} is left for the recovery to install ({package_len} bytes)", installed.version);
+        Target::Recovery {
+            recovery_written,
+            package_len,
+        } => {
+            crate::outln!(
+                "version {}{stock} is left for the recovery to install ({package_len} bytes)",
+                installed.version
+            );
             crate::outln!(
                 "the recovery partition {}",
                 match (recovery_written, installed.is_stock) {
@@ -416,8 +509,15 @@ fn write_userdata(file: &Path) -> Result<(), String> {
     let mounts = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
     let mut mtd = open_mtd()?;
     let parts = mtd.partitions().map_err(|e| e.to_string())?;
-    let info = parts.iter().find(|p| p.name == PART).ok_or("no partition named userdata")?.clone();
-    if mounts.lines().any(|l| l.split_ascii_whitespace().next() == Some(&format!("/dev/mtdblock{}", info.index))) {
+    let info = parts
+        .iter()
+        .find(|p| p.name == PART)
+        .ok_or("no partition named userdata")?
+        .clone();
+    if mounts
+        .lines()
+        .any(|l| l.split_ascii_whitespace().next() == Some(&format!("/dev/mtdblock{}", info.index)))
+    {
         return Err("userdata is mounted; refusing to overwrite it".into());
     }
     let mut part = mtd.open(PART).map_err(|e| e.to_string())?;
@@ -443,17 +543,24 @@ fn write_userdata(file: &Path) -> Result<(), String> {
             break;
         }
         let start = off;
-        off = opendeskphone_hal::write_skip_bad(part.as_mut(), start, &block[..n], |_, _| {}).map_err(|e| e.to_string())?;
-        opendeskphone_hal::read_skip_bad(part.as_mut(), start, &mut back[..n]).map_err(|e| e.to_string())?;
+        off = opendeskphone_hal::write_skip_bad(part.as_mut(), start, &block[..n], |_, _| {})
+            .map_err(|e| e.to_string())?;
+        opendeskphone_hal::read_skip_bad(part.as_mut(), start, &mut back[..n])
+            .map_err(|e| e.to_string())?;
         if back[..n] != block[..n] {
-            return Err(format!("read-back differs from the image in the block at {start:#x}"));
+            return Err(format!(
+                "read-back differs from the image in the block at {start:#x}"
+            ));
         }
         total += n;
         if n < bs {
             break;
         }
     }
-    crate::outln!("wrote and verified {total} bytes; boot with root=/dev/mtdblock{} rootfstype=jffs2 ro", info.index);
+    crate::outln!(
+        "wrote and verified {total} bytes; boot with root=/dev/mtdblock{} rootfstype=jffs2 ro",
+        info.index
+    );
     Ok(())
 }
 
@@ -475,30 +582,69 @@ mod tests {
     #[test]
     fn commands() {
         assert!(matches!(parse(&["status"]), Ok(UpdateCommand::Status)));
-        let Ok(UpdateCommand::Install { source, bank, allow_unbootable_other }) = parse(&["install", "/tmp/fw.eff"]) else {
+        let Ok(UpdateCommand::Install {
+            source,
+            bank,
+            allow_unbootable_other,
+        }) = parse(&["install", "/tmp/fw.eff"])
+        else {
             panic!("install does not parse")
         };
-        assert_eq!((source, bank, allow_unbootable_other), (Source::File("/tmp/fw.eff".into()), None, false));
+        assert_eq!(
+            (source, bank, allow_unbootable_other),
+            (Source::File("/tmp/fw.eff".into()), None, false)
+        );
         for (word, want) in [
             ("-", Source::Stdin),
-            ("http://10.0.0.1/fw.eff", Source::Url("http://10.0.0.1/fw.eff".into())),
-            ("https://example.org/fw.eff", Source::Url("https://example.org/fw.eff".into())),
+            (
+                "http://10.0.0.1/fw.eff",
+                Source::Url("http://10.0.0.1/fw.eff".into()),
+            ),
+            (
+                "https://example.org/fw.eff",
+                Source::Url("https://example.org/fw.eff".into()),
+            ),
             ("./-", Source::File("./-".into())),
         ] {
-            let Ok(UpdateCommand::Install { source, .. }) = parse(&["install", word]) else { panic!("{word}") };
+            let Ok(UpdateCommand::Install { source, .. }) = parse(&["install", word]) else {
+                panic!("{word}")
+            };
             assert_eq!(source, want);
         }
         assert!(matches!(parse(&["abandon"]), Ok(UpdateCommand::Abandon)));
-        let Ok(UpdateCommand::Install { bank, allow_unbootable_other, .. }) =
-            parse(&["install", "--bank", "b", "fw.eff", "--allow-unbootable-other"])
+        let Ok(UpdateCommand::Install {
+            bank,
+            allow_unbootable_other,
+            ..
+        }) = parse(&[
+            "install",
+            "--bank",
+            "b",
+            "fw.eff",
+            "--allow-unbootable-other",
+        ])
         else {
             panic!("install with options does not parse")
         };
         assert_eq!((bank, allow_unbootable_other), (Some(Bank::B), true));
-        assert!(matches!(parse(&["switch-bank", "A"]), Ok(UpdateCommand::SwitchBank { bank: Bank::A })));
-        assert!(matches!(parse(&["arm-trial"]), Ok(UpdateCommand::ArmTrial { return_to: None })));
-        assert!(matches!(parse(&["arm-trial", "--return-to", "a"]), Ok(UpdateCommand::ArmTrial { return_to: Some(Bank::A) })));
-        assert!(matches!(parse(&["write-userdata", "-"]), Ok(UpdateCommand::WriteUserdata { .. })));
+        assert!(matches!(
+            parse(&["switch-bank", "A"]),
+            Ok(UpdateCommand::SwitchBank { bank: Bank::A })
+        ));
+        assert!(matches!(
+            parse(&["arm-trial"]),
+            Ok(UpdateCommand::ArmTrial { return_to: None })
+        ));
+        assert!(matches!(
+            parse(&["arm-trial", "--return-to", "a"]),
+            Ok(UpdateCommand::ArmTrial {
+                return_to: Some(Bank::A)
+            })
+        ));
+        assert!(matches!(
+            parse(&["write-userdata", "-"]),
+            Ok(UpdateCommand::WriteUserdata { .. })
+        ));
     }
 
     #[test]

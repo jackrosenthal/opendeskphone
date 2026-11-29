@@ -122,13 +122,19 @@ mod tests {
 
     #[test]
     fn reasons_become_sentences() {
-        assert_eq!(sentence("the phone keeps at most 16 alarms"), "The phone keeps at most 16 alarms.");
+        assert_eq!(
+            sentence("the phone keeps at most 16 alarms"),
+            "The phone keeps at most 16 alarms."
+        );
         assert_eq!(sentence("Done."), "Done.");
         assert_eq!(sentence(""), "");
     }
 
     fn typed(digits: &str, pm: bool) -> Typed {
-        let mut t = Typed { pm, ..Typed::default() };
+        let mut t = Typed {
+            pm,
+            ..Typed::default()
+        };
         for d in digits.bytes() {
             t.push(d - b'0');
         }

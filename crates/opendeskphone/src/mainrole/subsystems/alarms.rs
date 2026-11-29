@@ -10,13 +10,13 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use log::{info, warn};
 use opendeskphone_config::Config;
 use opendeskphone_state::{Alarm, Alarms, Calls, Command, CommandError, Domain, Reply, Topic};
-use log::{info, warn};
 use tokio::sync::Notify;
 
-use super::audio::AudioService;
 use super::super::Context;
+use super::audio::AudioService;
 use crate::alarms::{Engine, Sound};
 use crate::tz::Zone;
 
@@ -55,19 +55,29 @@ struct Runner {
 impl Runner {
     fn command(&mut self, command: Command, now: u64) -> Result<Reply, CommandError> {
         match command {
-            Command::SetAlarm { alarm } => {
-                self.engine.set(alarm, now, &self.tones).map(|id| Reply::Id(id.into())).map_err(CommandError::Invalid)
-            }
-            Command::RemoveAlarm { id } => self.engine.remove(id).map(|()| Reply::Done).map_err(CommandError::Invalid),
+            Command::SetAlarm { alarm } => self
+                .engine
+                .set(alarm, now, &self.tones)
+                .map(|id| Reply::Id(id.into()))
+                .map_err(CommandError::Invalid),
+            Command::RemoveAlarm { id } => self
+                .engine
+                .remove(id)
+                .map(|()| Reply::Done)
+                .map_err(CommandError::Invalid),
             Command::SnoozeAlarm => match self.engine.snooze(now, true) {
                 true => Ok(Reply::Done),
                 false => Err(CommandError::Invalid("no alarm is ringing".into())),
             },
             Command::DismissAlarm => match self.engine.dismiss() {
                 true => Ok(Reply::Done),
-                false => Err(CommandError::Invalid("no alarm is ringing or snoozed".into())),
+                false => Err(CommandError::Invalid(
+                    "no alarm is ringing or snoozed".into(),
+                )),
             },
-            other => Err(CommandError::Invalid(format!("not an alarm command: {other:?}"))),
+            other => Err(CommandError::Invalid(format!(
+                "not an alarm command: {other:?}"
+            ))),
         }
     }
 
@@ -96,7 +106,10 @@ impl Runner {
 
     async fn save(&self) {
         let (path, text) = (self.path.clone(), self.engine.saved());
-        let written = tokio::task::spawn_blocking(move || crate::paths::write_atomic(&path, text.as_bytes(), 0o644)).await;
+        let written = tokio::task::spawn_blocking(move || {
+            crate::paths::write_atomic(&path, text.as_bytes(), 0o644)
+        })
+        .await;
         if let Ok(Err(e)) = written {
             warn!("alarms: cannot write {}: {e}", self.path.display());
         }
@@ -178,7 +191,9 @@ fn parse_time(text: &str) -> Option<(u8, u8)> {
 
 fn parse_days(text: &str) -> Option<u8> {
     text.split(',').try_fold(0u8, |mask, day| {
-        let i = DAYS.iter().position(|d| day.trim().to_ascii_lowercase().starts_with(d))?;
+        let i = DAYS
+            .iter()
+            .position(|d| day.trim().to_ascii_lowercase().starts_with(d))?;
         Some(mask | 1 << i)
     })
 }
@@ -187,9 +202,21 @@ fn describe(a: &Alarm) -> String {
     let days = match a.days {
         0 => "one time".to_string(),
         Alarm::EVERY_DAY => "every day".to_string(),
-        mask => (0..7).filter(|i| mask & (1 << i) != 0).map(|i| DAYS[i]).collect::<Vec<_>>().join(","),
+        mask => (0..7)
+            .filter(|i| mask & (1 << i) != 0)
+            .map(|i| DAYS[i])
+            .collect::<Vec<_>>()
+            .join(","),
     };
-    format!("{} {:02}:{:02} {} {} {}\n", a.id, a.hour, a.minute, days, a.tone, if a.enabled { "on" } else { "off" })
+    format!(
+        "{} {:02}:{:02} {} {} {}\n",
+        a.id,
+        a.hour,
+        a.minute,
+        days,
+        a.tone,
+        if a.enabled { "on" } else { "off" }
+    )
 }
 
 fn register_diag(ctx: &Context) {
@@ -238,7 +265,10 @@ fn register_diag(ctx: &Context) {
 }
 
 pub fn start(ctx: &Context, audio: AudioService) -> AlarmService {
-    let shared = Arc::new(Shared { zone: Mutex::new(Zone::new("")), changed: Notify::new() });
+    let shared = Arc::new(Shared {
+        zone: Mutex::new(Zone::new("")),
+        changed: Notify::new(),
+    });
     let path = ctx.paths.nvdata.join(FILE);
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => Some(text),
@@ -272,7 +302,14 @@ mod tests {
         assert_eq!(parse_days("mon,Wed,friday"), Some(0b0101010));
         assert_eq!(parse_days("sun"), Some(1));
         assert_eq!(parse_days("mon,noday"), None);
-        let a = Alarm { id: 3, hour: 8, minute: 0, days: 0b0000010, tone: "Osmium".into(), enabled: true };
+        let a = Alarm {
+            id: 3,
+            hour: 8,
+            minute: 0,
+            days: 0b0000010,
+            tone: "Osmium".into(),
+            enabled: true,
+        };
         assert_eq!(describe(&a), "3 08:00 mon Osmium on\n");
     }
 }

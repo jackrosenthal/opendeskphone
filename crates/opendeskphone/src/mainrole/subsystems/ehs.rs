@@ -31,9 +31,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
-use opendeskphone_hal::{Adapter, EhsHost, EhsMode, Ended, HeadsetAction, Identity, PhoneStatus, SerialConfig, Timing};
-use opendeskphone_state::{Audio, AudioPath, CallState, Calls, Command, Direction, HeadsetKind, Key, Store};
 use log::{info, warn};
+use opendeskphone_hal::{
+    Adapter, EhsHost, EhsMode, Ended, HeadsetAction, Identity, PhoneStatus, SerialConfig, Timing,
+};
+use opendeskphone_state::{
+    Audio, AudioPath, CallState, Calls, Command, Direction, HeadsetKind, Key, Store,
+};
 
 use super::hal::SharedHal;
 use super::net::NetHandle;
@@ -81,7 +85,9 @@ fn wanted(config: &opendeskphone_config::Config) -> Wanted {
     if config.serial_console().value {
         Wanted::Console
     } else {
-        Wanted::Ehs(EhsMode::from_setting(config.setting("ehs").unwrap_or("auto")))
+        Wanted::Ehs(EhsMode::from_setting(
+            config.setting("ehs").unwrap_or("auto"),
+        ))
     }
 }
 
@@ -99,10 +105,13 @@ impl Ehs {
     fn set(&self, wanted: Wanted) {
         let mut current = self.shared.wanted.lock().unwrap();
         if *current != wanted {
-            info!("ehs: {}", match wanted {
-                Wanted::Ehs(mode) => format!("the adapter has the UART; mode {mode:?}"),
-                _ => "off; the serial console has the UART (serial_console is on)".to_string(),
-            });
+            info!(
+                "ehs: {}",
+                match wanted {
+                    Wanted::Ehs(mode) => format!("the adapter has the UART; mode {mode:?}"),
+                    _ => "off; the serial console has the UART (serial_console is on)".to_string(),
+                }
+            );
             *current = wanted;
             self.shared.changed.notify_all();
         }
@@ -120,7 +129,9 @@ impl EhsHost for Host {
     fn status(&mut self) -> PhoneStatus {
         // The ringer also sounds with no call (a ringtone tried in the
         // settings, the volume keys); that is nothing for the headset.
-        let alerting = self.store.read::<Calls, _>(|c| c.ringing().next().is_some());
+        let alerting = self
+            .store
+            .read::<Calls, _>(|c| c.ringing().next().is_some());
         self.store.read::<Audio, _>(|a| PhoneStatus {
             headset_active: a.path == AudioPath::Headset,
             muted: a.muted,
@@ -145,7 +156,9 @@ impl EhsHost for Host {
                 let ringing = self.store.read::<Calls, _>(|c| {
                     c.calls
                         .iter()
-                        .find(|c| c.state == CallState::Ringing && c.direction == Direction::Incoming)
+                        .find(|c| {
+                            c.state == CallState::Ringing && c.direction == Direction::Incoming
+                        })
                         .map(|c| c.id)
                 });
                 if let Some(call) = ringing {
@@ -157,11 +170,12 @@ impl EhsHost for Host {
 
     fn adapter(&mut self, adapter: Option<Adapter>) {
         *self.shared.adapter.lock().unwrap() = adapter;
-        self.store.update::<Audio, _>(|a| match (adapter, a.headset_kind) {
-            (Some(_), HeadsetKind::Wired) => a.headset_kind = HeadsetKind::Ehs,
-            (None, HeadsetKind::Ehs) => a.headset_kind = HeadsetKind::Wired,
-            _ => {}
-        });
+        self.store
+            .update::<Audio, _>(|a| match (adapter, a.headset_kind) {
+                (Some(_), HeadsetKind::Wired) => a.headset_kind = HeadsetKind::Ehs,
+                (None, HeadsetKind::Ehs) => a.headset_kind = HeadsetKind::Wired,
+                _ => {}
+            });
         if adapter.is_none() {
             info!("ehs: adapter lost");
         }
@@ -205,7 +219,10 @@ fn identity(ctx: &Context) -> Identity {
     for (slot, part) in firmware.iter_mut().zip(crate::VERSION.split('.')) {
         *slot = part.parse().unwrap_or(0);
     }
-    Identity { model_code: opendeskphone_hal::jabra::model_code(ctx.model.name()), firmware }
+    Identity {
+        model_code: opendeskphone_hal::jabra::model_code(ctx.model.name()),
+        firmware,
+    }
 }
 
 /// Give the UART to the console: kernel messages and this process's log
@@ -259,18 +276,26 @@ fn worker(ctx: Context, hal: SharedHal, net: NetHandle, shared: Arc<Shared>) {
                         give_console(&ctx, &shared);
                         ours = false;
                     }
-                    Wanted::Console if wifi && ctx.paths.wifi_adapter_hello().exists() => break None,
+                    Wanted::Console if wifi && ctx.paths.wifi_adapter_hello().exists() => {
+                        break None;
+                    }
                     _ => {}
                 }
                 wanted = if wifi && *wanted == Wanted::Console {
-                    shared.changed.wait_timeout(wanted, CONSOLE_HELLO_POLL).unwrap().0
+                    shared
+                        .changed
+                        .wait_timeout(wanted, CONSOLE_HELLO_POLL)
+                        .unwrap()
+                        .0
                 } else {
                     shared.changed.wait(wanted).unwrap()
                 };
             }
         };
         let Some(mode) = mode else {
-            info!("ehs: a Wi-Fi adapter announced itself to the serial console; the adapter gets the UART");
+            info!(
+                "ehs: a Wi-Fi adapter announced itself to the serial console; the adapter gets the UART"
+            );
             if take_uart(&ctx, &shared) && !ctx.sim {
                 std::thread::sleep(CONSOLE_HANDOVER);
             }
@@ -284,11 +309,22 @@ fn worker(ctx: Context, hal: SharedHal, net: NetHandle, shared: Arc<Shared>) {
             }
             ours = true;
         }
-        let mut host = Host { store: ctx.store.clone(), shared: shared.clone(), mode, wifi };
+        let mut host = Host {
+            store: ctx.store.clone(),
+            shared: shared.clone(),
+            mode,
+            wifi,
+        };
         match ehs.open(SerialConfig::PLANTRONICS) {
             Ok(mut port) => {
                 info!("ehs: looking for an adapter ({mode:?})");
-                let ended = opendeskphone_hal::run(port.as_mut(), mode, identity, &Timing::STOCK, &mut host);
+                let ended = opendeskphone_hal::run(
+                    port.as_mut(),
+                    mode,
+                    identity,
+                    &Timing::STOCK,
+                    &mut host,
+                );
                 host.adapter(None);
                 drop(port);
                 match ended {
@@ -318,7 +354,10 @@ pub fn start(ctx: &Context, hal: Option<SharedHal>, net: NetHandle) -> Ehs {
     match hal {
         Some(hal) => {
             let (ctx2, shared2) = (ctx.clone(), shared.clone());
-            if let Err(e) = std::thread::Builder::new().name("ehs".into()).spawn(move || worker(ctx2, hal, net, shared2)) {
+            if let Err(e) = std::thread::Builder::new()
+                .name("ehs".into())
+                .spawn(move || worker(ctx2, hal, net, shared2))
+            {
                 warn!("ehs: cannot start: {e}");
             }
         }
@@ -333,15 +372,22 @@ pub fn start(ctx: &Context, hal: Option<SharedHal>, net: NetHandle) -> Ehs {
             let text = match wanted {
                 Wanted::Undecided => "waiting for the configuration\n".to_string(),
                 Wanted::Console if status.wifi.load(Ordering::Relaxed) => {
-                    "off: serial_console is on\nuart: the Wi-Fi adapter's until its session ends\n".to_string()
+                    "off: serial_console is on\nuart: the Wi-Fi adapter's until its session ends\n"
+                        .to_string()
                 }
-                Wanted::Console => "off: the serial console has UART A (serial_console is on)\n".to_string(),
+                Wanted::Console => {
+                    "off: the serial console has UART A (serial_console is on)\n".to_string()
+                }
                 Wanted::Ehs(mode) if status.wifi.load(Ordering::Relaxed) => {
                     format!("mode: {mode:?}\nuart: the Wi-Fi adapter's\n")
                 }
                 Wanted::Ehs(mode) => format!(
                     "mode: {mode:?}\nuart: {}\nadapter: {}\n",
-                    if status.console.load(Ordering::Relaxed) { "still the console's" } else { "claimed" },
+                    if status.console.load(Ordering::Relaxed) {
+                        "still the console's"
+                    } else {
+                        "claimed"
+                    },
                     match adapter {
                         Some(a) => format!("{a:?}"),
                         None => "none detected".to_string(),

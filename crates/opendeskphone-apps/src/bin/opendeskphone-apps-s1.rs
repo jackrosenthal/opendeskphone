@@ -53,10 +53,7 @@ fn main() {
 
     let rss0 = rss_kib();
     let t = Instant::now();
-    let mut cfg = ManagerConfig::rooted(
-        std::path::Path::new(&root),
-        &tmp.join("nvdata"),
-    );
+    let mut cfg = ManagerConfig::rooted(std::path::Path::new(&root), &tmp.join("nvdata"));
     if args.target == "pulley64" {
         cfg.target = opendeskphone_apps::engine::Target::Pulley64;
     }

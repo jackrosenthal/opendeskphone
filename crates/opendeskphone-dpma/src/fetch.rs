@@ -61,7 +61,12 @@ impl HttpSource {
 
     /// With the phone's own resolver (the one fed by DHCP).
     pub fn with_lookup(lookup: Box<Lookup>) -> Self {
-        HttpSource { lookup, trust: None, timeout: Duration::from_secs(30), max_redirects: 5 }
+        HttpSource {
+            lookup,
+            trust: None,
+            timeout: Duration::from_secs(30),
+            max_redirects: 5,
+        }
     }
 
     /// Checks `https://` servers as `policy` says.  Without this, none is
@@ -88,7 +93,9 @@ fn parse(url: &str) -> Result<Url, String> {
     } else if let Some(r) = url.strip_prefix("https://") {
         (true, r)
     } else {
-        return Err(format!("unsupported URL scheme in {url} (http and https are supported)"));
+        return Err(format!(
+            "unsupported URL scheme in {url} (http and https are supported)"
+        ));
     };
     let (authority, path) = match rest.find('/') {
         Some(i) => (&rest[..i], &rest[i..]),
@@ -105,21 +112,32 @@ fn parse(url: &str) -> Result<Url, String> {
     if host.is_empty() {
         return Err(format!("no host in {url}"));
     }
-    Ok(Url { tls, host: host.trim_matches(|c| c == '[' || c == ']').to_string(), port, path: path.to_string() })
+    Ok(Url {
+        tls,
+        host: host.trim_matches(|c| c == '[' || c == ']').to_string(),
+        port,
+        path: path.to_string(),
+    })
 }
 
 fn err(message: impl Into<String>) -> FetchError {
-    FetchError { status: None, message: message.into() }
+    FetchError {
+        status: None,
+        message: message.into(),
+    }
 }
 
 #[cfg(feature = "https")]
 mod tls {
+    use super::Trust;
     use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
     use rustls::crypto::CryptoProvider;
-    use super::Trust;
     use rustls::pki_types::pem::PemObject;
     use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
-    use rustls::{ClientConfig, ClientConnection, DigitallySignedStruct, RootCertStore, SignatureScheme, StreamOwned};
+    use rustls::{
+        ClientConfig, ClientConnection, DigitallySignedStruct, RootCertStore, SignatureScheme,
+        StreamOwned,
+    };
     use std::net::TcpStream;
     use std::sync::Arc;
 
@@ -144,7 +162,12 @@ mod tls {
             c: &CertificateDer<'_>,
             d: &DigitallySignedStruct,
         ) -> Result<HandshakeSignatureValid, rustls::Error> {
-            rustls::crypto::verify_tls12_signature(m, c, d, &self.0.signature_verification_algorithms)
+            rustls::crypto::verify_tls12_signature(
+                m,
+                c,
+                d,
+                &self.0.signature_verification_algorithms,
+            )
         }
         fn verify_tls13_signature(
             &self,
@@ -152,35 +175,50 @@ mod tls {
             c: &CertificateDer<'_>,
             d: &DigitallySignedStruct,
         ) -> Result<HandshakeSignatureValid, rustls::Error> {
-            rustls::crypto::verify_tls13_signature(m, c, d, &self.0.signature_verification_algorithms)
+            rustls::crypto::verify_tls13_signature(
+                m,
+                c,
+                d,
+                &self.0.signature_verification_algorithms,
+            )
         }
         fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
             self.0.signature_verification_algorithms.supported_schemes()
         }
     }
 
-    pub fn wrap(host: &str, tcp: TcpStream, trust: &Trust) -> Result<StreamOwned<ClientConnection, TcpStream>, String> {
+    pub fn wrap(
+        host: &str,
+        tcp: TcpStream,
+        trust: &Trust,
+    ) -> Result<StreamOwned<ClientConnection, TcpStream>, String> {
         let provider = Arc::new(rustls_rustcrypto::provider());
         let builder = ClientConfig::builder_with_provider(provider.clone())
             .with_safe_default_protocol_versions()
             .map_err(|e| e.to_string())?;
         let config = match trust {
-            Trust::Any => {
-                builder.dangerous().with_custom_certificate_verifier(Arc::new(Insecure(provider))).with_no_client_auth()
-            }
+            Trust::Any => builder
+                .dangerous()
+                .with_custom_certificate_verifier(Arc::new(Insecure(provider)))
+                .with_no_client_auth(),
             Trust::Roots(pem) => {
                 let mut roots = RootCertStore::empty();
                 for cert in CertificateDer::pem_slice_iter(pem).flatten() {
                     let _ = roots.add(cert);
                 }
                 if roots.is_empty() {
-                    return Err("certificate checking is on but no trusted roots are configured".into());
+                    return Err(
+                        "certificate checking is on but no trusted roots are configured".into(),
+                    );
                 }
                 builder.with_root_certificates(roots).with_no_client_auth()
             }
         };
         let name = ServerName::try_from(host.to_string())
-            .or_else(|_| tcp.peer_addr().map(|a| ServerName::IpAddress(a.ip().into())))
+            .or_else(|_| {
+                tcp.peer_addr()
+                    .map(|a| ServerName::IpAddress(a.ip().into()))
+            })
             .map_err(|e| e.to_string())?;
         let mut conn = ClientConnection::new(Arc::new(config), name).map_err(|e| e.to_string())?;
         let mut tcp = tcp;
@@ -263,16 +301,21 @@ impl HttpSource {
         let u = parse(url).map_err(err)?;
         let addr = match u.host.parse::<std::net::IpAddr>() {
             Ok(ip) => std::net::SocketAddr::new(ip, u.port),
-            Err(_) => (self.lookup)(&u.host, u.port).map_err(|e| err(format!("cannot resolve {}: {e}", u.host)))?,
+            Err(_) => (self.lookup)(&u.host, u.port)
+                .map_err(|e| err(format!("cannot resolve {}: {e}", u.host)))?,
         };
-        let tcp = TcpStream::connect_timeout(&addr, self.timeout).map_err(|e| err(format!("cannot connect to {addr}: {e}")))?;
+        let tcp = TcpStream::connect_timeout(&addr, self.timeout)
+            .map_err(|e| err(format!("cannot connect to {addr}: {e}")))?;
         let _ = tcp.set_read_timeout(Some(self.timeout));
         let _ = tcp.set_write_timeout(Some(self.timeout));
         let mut stream: Box<dyn Stream> = if u.tls {
             #[cfg(feature = "https")]
             {
                 let trust = self.trust.as_ref().map_or(Trust::Any, |policy| policy());
-                Box::new(tls::wrap(&u.host, tcp, &trust).map_err(|e| err(format!("TLS handshake with {} failed: {e}", u.host)))?)
+                Box::new(
+                    tls::wrap(&u.host, tcp, &trust)
+                        .map_err(|e| err(format!("TLS handshake with {} failed: {e}", u.host)))?,
+                )
             }
             #[cfg(not(feature = "https"))]
             {
@@ -281,15 +324,23 @@ impl HttpSource {
         } else {
             Box::new(tcp)
         };
-        let host = if u.port == if u.tls { 443 } else { 80 } { u.host.clone() } else { format!("{}:{}", u.host, u.port) };
+        let host = if u.port == if u.tls { 443 } else { 80 } {
+            u.host.clone()
+        } else {
+            format!("{}:{}", u.host, u.port)
+        };
         let request = format!(
             "GET {} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: {user_agent}\r\nAccept: */*\r\nConnection: close\r\n\r\n",
             u.path
         );
-        stream.write_all(request.as_bytes()).map_err(|e| err(format!("cannot send the request: {e}")))?;
+        stream
+            .write_all(request.as_bytes())
+            .map_err(|e| err(format!("cannot send the request: {e}")))?;
         let mut stream = BufReader::with_capacity(16 * 1024, stream);
         let mut line = String::new();
-        stream.read_line(&mut line).map_err(|e| err(format!("no response: {e}")))?;
+        stream
+            .read_line(&mut line)
+            .map_err(|e| err(format!("no response: {e}")))?;
         let status: u16 = line
             .split_whitespace()
             .nth(1)
@@ -298,7 +349,9 @@ impl HttpSource {
         let mut headers = Vec::new();
         loop {
             line.clear();
-            let n = stream.read_line(&mut line).map_err(|e| err(format!("bad response headers: {e}")))?;
+            let n = stream
+                .read_line(&mut line)
+                .map_err(|e| err(format!("bad response headers: {e}")))?;
             if n == 0 || line.trim().is_empty() {
                 break;
             }
@@ -306,9 +359,19 @@ impl HttpSource {
                 headers.push((k.trim().to_ascii_lowercase(), v.trim().to_string()));
             }
         }
-        let get = |k: &str| headers.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
-        let body = if get("transfer-encoding").is_some_and(|t| t.to_ascii_lowercase().contains("chunked")) {
-            Body::Chunked { left: 0, done: false }
+        let get = |k: &str| {
+            headers
+                .iter()
+                .find(|(n, _)| n == k)
+                .map(|(_, v)| v.as_str())
+        };
+        let body = if get("transfer-encoding")
+            .is_some_and(|t| t.to_ascii_lowercase().contains("chunked"))
+        {
+            Body::Chunked {
+                left: 0,
+                done: false,
+            }
         } else if let Some(n) = get("content-length").and_then(|n| n.parse().ok()) {
             Body::Length(n)
         } else {
@@ -326,17 +389,34 @@ impl FirmwareSource for HttpSource {
             match status {
                 200 => return Ok(Box::new(response)),
                 301 | 302 | 303 | 307 | 308 => {
-                    let to = headers.iter().find(|(k, _)| k == "location").map(|(_, v)| v.clone());
-                    let Some(to) = to else { return Err(err("redirect without a Location")) };
+                    let to = headers
+                        .iter()
+                        .find(|(k, _)| k == "location")
+                        .map(|(_, v)| v.clone());
+                    let Some(to) = to else {
+                        return Err(err("redirect without a Location"));
+                    };
                     url = if to.starts_with("http://") || to.starts_with("https://") {
                         to
                     } else {
                         // A path on the same server.
-                        let end = url.find("://").map(|i| i + 3).and_then(|i| url[i..].find('/').map(|j| i + j));
-                        format!("{}{}{to}", &url[..end.unwrap_or(url.len())], if to.starts_with('/') { "" } else { "/" })
+                        let end = url
+                            .find("://")
+                            .map(|i| i + 3)
+                            .and_then(|i| url[i..].find('/').map(|j| i + j));
+                        format!(
+                            "{}{}{to}",
+                            &url[..end.unwrap_or(url.len())],
+                            if to.starts_with('/') { "" } else { "/" }
+                        )
                     };
                 }
-                _ => return Err(FetchError { status: Some(status), message: format!("{url}: HTTP {status}") }),
+                _ => {
+                    return Err(FetchError {
+                        status: Some(status),
+                        message: format!("{url}: HTTP {status}"),
+                    });
+                }
             }
         }
         Err(err("too many redirects"))

@@ -149,7 +149,10 @@ impl SimHandle {
                 let info = FrameInfo::for_model(model, s)?;
                 Some(SimScreen {
                     screen: s,
-                    frame: Frame { info, pixels: vec![0; info.len()] },
+                    frame: Frame {
+                        info,
+                        pixels: vec![0; info.len()],
+                    },
                     // As the kernel leaves a phone: the panel off (no mode
                     // set), and the backlight level at the driver's default.
                     power: false,
@@ -200,14 +203,27 @@ impl SimHandle {
             input: Mutex::new(VecDeque::new()),
             input_cv: Condvar::new(),
             off_hook: AtomicBool::new(false),
-            lamps: Mutex::new(Lamp::for_model(model).into_iter().map(|l| (l, LampColor::Off)).collect()),
-            watchdog: Mutex::new(WdInner { armed: false, timeout: 0, feeds: 0, last: Instant::now() }),
+            lamps: Mutex::new(
+                Lamp::for_model(model)
+                    .into_iter()
+                    .map(|l| (l, LampColor::Off))
+                    .collect(),
+            ),
+            watchdog: Mutex::new(WdInner {
+                armed: false,
+                timeout: 0,
+                feeds: 0,
+                last: Instant::now(),
+            }),
             mtd: Mutex::new(mtd),
             audio: Mutex::new(SimAudioState {
                 devices: Default::default(),
                 loopback: false,
                 realtime: true,
-                controls: vec![int("Sim Playback Volume", 100, 50), int("Sim Capture Volume", 100, 50)],
+                controls: vec![
+                    int("Sim Playback Volume", 100, 50),
+                    int("Sim Capture Volume", 100, 50),
+                ],
             }),
             ehs_rx: Mutex::new(VecDeque::new()),
             ehs_rx_cv: Condvar::new(),
@@ -230,7 +246,10 @@ impl SimHandle {
             .iter()
             .map(|s| (s.screen, s.frame.info, s.frame.pixels.clone()))
             .collect();
-        SimDisplay { sim: self.clone(), back }
+        SimDisplay {
+            sim: self.clone(),
+            back,
+        }
     }
 
     /// A device object implementing every other HAL trait for this phone.
@@ -242,7 +261,13 @@ impl SimHandle {
 
     /// What the screen shows (the last flushed frame).
     pub fn frame(&self, screen: Screen) -> Option<Frame> {
-        self.0.screens.lock().unwrap().iter().find(|s| s.screen == screen).map(|s| s.frame.clone())
+        self.0
+            .screens
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|s| s.screen == screen)
+            .map(|s| s.frame.clone())
     }
 
     /// Increases on every flush; lets a mirror skip unchanged frames.
@@ -251,12 +276,24 @@ impl SimHandle {
     }
 
     pub fn screen_power(&self, screen: Screen) -> Option<bool> {
-        self.0.screens.lock().unwrap().iter().find(|s| s.screen == screen).map(|s| s.power)
+        self.0
+            .screens
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|s| s.screen == screen)
+            .map(|s| s.power)
     }
 
     /// What the panel showed at the moment it was first turned on.
     pub fn first_lit(&self, screen: Screen) -> Option<Frame> {
-        self.0.screens.lock().unwrap().iter().find(|s| s.screen == screen).and_then(|s| s.first_lit.clone())
+        self.0
+            .screens
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|s| s.screen == screen)
+            .and_then(|s| s.first_lit.clone())
     }
 
     /// Every flush, panel power change, and backlight or contrast level
@@ -270,11 +307,23 @@ impl SimHandle {
     }
 
     pub fn brightness(&self, screen: Screen) -> Option<u8> {
-        self.0.screens.lock().unwrap().iter().find(|s| s.screen == screen).map(|s| s.brightness)
+        self.0
+            .screens
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|s| s.screen == screen)
+            .map(|s| s.brightness)
     }
 
     pub fn contrast(&self, screen: Screen) -> Option<u8> {
-        self.0.screens.lock().unwrap().iter().find(|s| s.screen == screen).map(|s| s.contrast)
+        self.0
+            .screens
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|s| s.screen == screen)
+            .map(|s| s.contrast)
     }
 
     // ---- input side
@@ -318,7 +367,9 @@ impl SimHandle {
     /// lifted there.
     pub fn touch_drag(&self, from: (u16, u16), to: (u16, u16), steps: u16) {
         self.touch(TouchPhase::Down, from.0, from.1);
-        let at = |a: u16, b: u16, i: u16| (a as i32 + (b as i32 - a as i32) * i as i32 / steps.max(1) as i32) as u16;
+        let at = |a: u16, b: u16, i: u16| {
+            (a as i32 + (b as i32 - a as i32) * i as i32 / steps.max(1) as i32) as u16
+        };
         for i in 1..=steps.max(1) {
             self.touch(TouchPhase::Move, at(from.0, to.0, i), at(from.1, to.1, i));
         }
@@ -328,11 +379,23 @@ impl SimHandle {
     // ---- lamps
 
     pub fn lamp(&self, lamp: Lamp) -> LampColor {
-        self.0.lamps.lock().unwrap().get(&lamp).copied().unwrap_or(LampColor::Off)
+        self.0
+            .lamps
+            .lock()
+            .unwrap()
+            .get(&lamp)
+            .copied()
+            .unwrap_or(LampColor::Off)
     }
 
     pub fn lamps(&self) -> Vec<(Lamp, LampColor)> {
-        self.0.lamps.lock().unwrap().iter().map(|(l, c)| (*l, *c)).collect()
+        self.0
+            .lamps
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(l, c)| (*l, *c))
+            .collect()
     }
 
     // ---- watchdog
@@ -353,7 +416,11 @@ impl SimHandle {
     pub fn mtd_contents(&self, name: &str) -> Option<Vec<u8>> {
         let g = self.0.mtd.lock().unwrap();
         let p = g.iter().find(|p| p.info.name == name)?;
-        Some(p.data.clone().unwrap_or_else(|| vec![0xff; p.info.size as usize]))
+        Some(
+            p.data
+                .clone()
+                .unwrap_or_else(|| vec![0xff; p.info.size as usize]),
+        )
     }
 
     /// Loads data at the start of a partition (rest erased), bypassing
@@ -365,7 +432,10 @@ impl SimHandle {
             .find(|p| p.info.name == name)
             .ok_or_else(|| HalError::Invalid(format!("no partition {name}")))?;
         if data.len() as u64 > p.info.size {
-            return Err(HalError::Invalid(format!("{} bytes do not fit in {name}", data.len())));
+            return Err(HalError::Invalid(format!(
+                "{} bytes do not fit in {name}",
+                data.len()
+            )));
         }
         let mut v = vec![0xff; p.info.size as usize];
         v[..data.len()].copy_from_slice(data);
@@ -390,7 +460,11 @@ impl SimHandle {
     /// Marks an erase block (by index) bad or good.
     pub fn mtd_set_bad(&self, name: &str, block: usize, bad: bool) {
         let mut g = self.0.mtd.lock().unwrap();
-        if let Some(b) = g.iter_mut().find(|p| p.info.name == name).and_then(|p| p.bad.get_mut(block)) {
+        if let Some(b) = g
+            .iter_mut()
+            .find(|p| p.info.name == name)
+            .and_then(|p| p.bad.get_mut(block))
+        {
             *b = bad;
         }
     }
@@ -419,12 +493,17 @@ impl SimHandle {
 
     /// Queues samples for a device's capture direction (a "talker").
     pub fn audio_feed(&self, device: PcmDevice, samples: &[i16]) {
-        self.0.audio.lock().unwrap().devices[device.index() as usize].capture.extend(samples);
+        self.0.audio.lock().unwrap().devices[device.index() as usize]
+            .capture
+            .extend(samples);
     }
 
     /// Takes everything played on a device since the last call.
     pub fn audio_played(&self, device: PcmDevice) -> Vec<i16> {
-        self.0.audio.lock().unwrap().devices[device.index() as usize].played.drain(..).collect()
+        self.0.audio.lock().unwrap().devices[device.index() as usize]
+            .played
+            .drain(..)
+            .collect()
     }
 
     pub fn audio_is_open(&self, device: PcmDevice) -> bool {
@@ -475,7 +554,10 @@ impl Display for SimDisplay {
             .find(|b| b.0 == screen)
             .ok_or(HalError::Unsupported("no such screen on this model"))?;
         let mut g = self.sim.0.screens.lock().unwrap();
-        let front = g.iter_mut().find(|s| s.screen == screen).expect("screen exists");
+        let front = g
+            .iter_mut()
+            .find(|s| s.screen == screen)
+            .expect("screen exists");
         if damage.is_empty() {
             front.frame.pixels.copy_from_slice(back);
         } else {
@@ -496,7 +578,9 @@ impl Display for SimDisplay {
     }
 
     fn capture(&self, screen: Screen) -> Result<Frame> {
-        self.sim.frame(screen).ok_or(HalError::Unsupported("no such screen on this model"))
+        self.sim
+            .frame(screen)
+            .ok_or(HalError::Unsupported("no such screen on this model"))
     }
 
     fn set_power(&mut self, screen: Screen, on: bool) -> Result<()> {
@@ -527,7 +611,7 @@ pub struct SimDev(SimHandle);
 
 impl SimDev {
     fn with_screen<R>(&self, screen: Screen, f: impl FnOnce(&mut SimScreen) -> R) -> Result<R> {
-        let mut g = self.0 .0.screens.lock().unwrap();
+        let mut g = self.0.0.screens.lock().unwrap();
         g.iter_mut()
             .find(|s| s.screen == screen)
             .map(f)
@@ -545,7 +629,8 @@ impl Backlight for SimDev {
     fn set_brightness(&mut self, screen: Screen, level: u8) -> Result<()> {
         let max = self.max_brightness(screen);
         self.with_screen(screen, |s| s.brightness = level.min(max))?;
-        self.0.display_event(SimDisplayEvent::Brightness(screen, level.min(max)));
+        self.0
+            .display_event(SimDisplayEvent::Brightness(screen, level.min(max)));
         Ok(())
     }
     fn max_contrast(&self, _: Screen) -> u8 {
@@ -557,17 +642,20 @@ impl Backlight for SimDev {
     fn set_contrast(&mut self, screen: Screen, level: u8) -> Result<()> {
         let max = self.max_contrast(screen);
         if max == 0 {
-            return Err(HalError::Unsupported("the color panel has no contrast control"));
+            return Err(HalError::Unsupported(
+                "the color panel has no contrast control",
+            ));
         }
         self.with_screen(screen, |s| s.contrast = level.min(max))?;
-        self.0.display_event(SimDisplayEvent::Contrast(screen, level.min(max)));
+        self.0
+            .display_event(SimDisplayEvent::Contrast(screen, level.min(max)));
         Ok(())
     }
 }
 
 impl Input for SimDev {
     fn next_event(&mut self, timeout: Option<Duration>) -> Result<Option<InputEvent>> {
-        let sh = &self.0 .0;
+        let sh = &self.0.0;
         let deadline = timeout.map(|t| Instant::now() + t);
         let mut g = sh.input.lock().unwrap();
         loop {
@@ -587,7 +675,7 @@ impl Input for SimDev {
         }
     }
     fn off_hook(&mut self) -> Result<bool> {
-        Ok(self.0 .0.off_hook.load(Ordering::SeqCst))
+        Ok(self.0.0.off_hook.load(Ordering::SeqCst))
     }
     fn poll_fds(&self) -> Vec<RawFd> {
         Vec::new()
@@ -596,10 +684,10 @@ impl Input for SimDev {
 
 impl Lamps for SimDev {
     fn lamps(&self) -> Vec<Lamp> {
-        self.0 .0.lamps.lock().unwrap().keys().copied().collect()
+        self.0.0.lamps.lock().unwrap().keys().copied().collect()
     }
     fn set(&mut self, lamp: Lamp, color: LampColor) -> Result<()> {
-        if let Some(c) = self.0 .0.lamps.lock().unwrap().get_mut(&lamp) {
+        if let Some(c) = self.0.0.lamps.lock().unwrap().get_mut(&lamp) {
             *c = color;
         }
         Ok(())
@@ -608,14 +696,14 @@ impl Lamps for SimDev {
 
 impl Watchdog for SimDev {
     fn start(&mut self, timeout_secs: u32) -> Result<u32> {
-        let mut g = self.0 .0.watchdog.lock().unwrap();
+        let mut g = self.0.0.watchdog.lock().unwrap();
         g.armed = true;
         g.timeout = timeout_secs.clamp(1, 60);
         g.last = Instant::now();
         Ok(g.timeout)
     }
     fn feed(&mut self) -> Result<()> {
-        let mut g = self.0 .0.watchdog.lock().unwrap();
+        let mut g = self.0.0.watchdog.lock().unwrap();
         if !g.armed {
             return Err(HalError::Invalid("watchdog not started".into()));
         }
@@ -624,11 +712,11 @@ impl Watchdog for SimDev {
         Ok(())
     }
     fn stop(&mut self) -> Result<()> {
-        self.0 .0.watchdog.lock().unwrap().armed = false;
+        self.0.0.watchdog.lock().unwrap().armed = false;
         Ok(())
     }
     fn time_left(&mut self) -> Result<u32> {
-        let g = self.0 .0.watchdog.lock().unwrap();
+        let g = self.0.0.watchdog.lock().unwrap();
         if !g.armed {
             return Err(HalError::Invalid("watchdog not started".into()));
         }
@@ -662,16 +750,28 @@ impl Rng for SimRng {
 
 impl Mtd for SimDev {
     fn partitions(&self) -> Result<Vec<MtdInfo>> {
-        Ok(self.0 .0.mtd.lock().unwrap().iter().map(|p| p.info.clone()).collect())
+        Ok(self
+            .0
+            .0
+            .mtd
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|p| p.info.clone())
+            .collect())
     }
     fn open(&mut self, name: &str) -> Result<Box<dyn MtdPartition>> {
-        let g = self.0 .0.mtd.lock().unwrap();
+        let g = self.0.0.mtd.lock().unwrap();
         let (idx, p) = g
             .iter()
             .enumerate()
             .find(|(_, p)| p.info.name == name)
             .ok_or_else(|| HalError::Unavailable(format!("no MTD partition named {name}")))?;
-        Ok(Box::new(SimPartition { sim: self.0.clone(), idx, info: p.info.clone() }))
+        Ok(Box::new(SimPartition {
+            sim: self.0.clone(),
+            idx,
+            info: p.info.clone(),
+        }))
     }
 }
 
@@ -683,7 +783,10 @@ struct SimPartition {
 
 impl SimPartition {
     fn check(&self, offset: u64, len: usize) -> Result<()> {
-        if offset.checked_add(len as u64).is_none_or(|end| end > self.info.size) {
+        if offset
+            .checked_add(len as u64)
+            .is_none_or(|end| end > self.info.size)
+        {
             return Err(HalError::Invalid(format!(
                 "{:#x}+{len:#x} is outside {} ({:#x} bytes)",
                 offset, self.info.name, self.info.size
@@ -701,13 +804,19 @@ impl MtdPartition for SimPartition {
     fn is_bad(&mut self, offset: u64) -> Result<bool> {
         self.check(offset, 0)?;
         let g = self.sim.0.mtd.lock().unwrap();
-        Ok(g[self.idx].bad.get((offset / self.info.erase_size as u64) as usize).copied().unwrap_or(false))
+        Ok(g[self.idx]
+            .bad
+            .get((offset / self.info.erase_size as u64) as usize)
+            .copied()
+            .unwrap_or(false))
     }
 
     fn erase(&mut self, offset: u64) -> Result<()> {
         let bs = self.info.erase_size as u64;
         if !offset.is_multiple_of(bs) {
-            return Err(HalError::Invalid(format!("erase offset {offset:#x} not block aligned")));
+            return Err(HalError::Invalid(format!(
+                "erase offset {offset:#x} not block aligned"
+            )));
         }
         self.check(offset, bs as usize)?;
         let mut g = self.sim.0.mtd.lock().unwrap();
@@ -735,7 +844,9 @@ impl MtdPartition for SimPartition {
 
     fn write(&mut self, offset: u64, data: &[u8]) -> Result<()> {
         if !offset.is_multiple_of(self.info.write_size as u64) {
-            return Err(HalError::Invalid(format!("write offset {offset:#x} not page aligned")));
+            return Err(HalError::Invalid(format!(
+                "write offset {offset:#x} not page aligned"
+            )));
         }
         self.check(offset, data.len())?;
         let bs = self.info.erase_size as u64;
@@ -779,11 +890,13 @@ impl Audio for SimDev {
         if config.period_frames == 0 || !(config.capture || config.playback) {
             return Err(HalError::Invalid("empty PCM configuration".into()));
         }
-        let mut g = self.0 .0.audio.lock().unwrap();
+        let mut g = self.0.0.audio.lock().unwrap();
         for other in [PcmDevice::Speaker, PcmDevice::Handset, PcmDevice::Headset] {
             let o = &g.devices[other.index() as usize];
             if o.open && (other == device || other.conflicts_with(device)) {
-                return Err(HalError::Invalid(format!("{device:?} is busy ({other:?} is open)")));
+                return Err(HalError::Invalid(format!(
+                    "{device:?} is busy ({other:?} is open)"
+                )));
             }
         }
         let d = &mut g.devices[device.index() as usize];
@@ -877,16 +990,33 @@ impl Drop for SimPcm {
 
 impl Mixer for SimDev {
     fn controls(&mut self) -> Result<Vec<ControlInfo>> {
-        Ok(self.0 .0.audio.lock().unwrap().controls.iter().map(|c| c.0.clone()).collect())
+        Ok(self
+            .0
+            .0
+            .audio
+            .lock()
+            .unwrap()
+            .controls
+            .iter()
+            .map(|c| c.0.clone())
+            .collect())
     }
 
     fn get(&mut self, name: &str) -> Result<Vec<i32>> {
-        self.0 .0.audio.lock().unwrap().controls.iter().find(|c| c.0.name == name).map(|c| c.1.clone())
+        self.0
+            .0
+            .audio
+            .lock()
+            .unwrap()
+            .controls
+            .iter()
+            .find(|c| c.0.name == name)
+            .map(|c| c.1.clone())
             .ok_or_else(|| HalError::Invalid(format!("no mixer control {name:?}")))
     }
 
     fn set(&mut self, name: &str, values: &[i32]) -> Result<()> {
-        let mut g = self.0 .0.audio.lock().unwrap();
+        let mut g = self.0.0.audio.lock().unwrap();
         // Unknown controls are created on first use, so code written for the
         // real card's control names runs unchanged in the simulator.
         if !g.controls.iter().any(|c| c.0.name == name) {
@@ -916,7 +1046,7 @@ impl Mixer for SimDev {
 
 impl Ehs for SimDev {
     fn open(&mut self, _config: SerialConfig) -> Result<Box<dyn EhsPort>> {
-        if self.0 .0.ehs_open.swap(true, Ordering::SeqCst) {
+        if self.0.0.ehs_open.swap(true, Ordering::SeqCst) {
             return Err(HalError::Invalid("EHS port already open".into()));
         }
         Ok(Box::new(SimEhsPort(self.0.clone())))
@@ -927,7 +1057,7 @@ struct SimEhsPort(SimHandle);
 
 impl EhsPort for SimEhsPort {
     fn read(&mut self, buf: &mut [u8], timeout: Duration) -> Result<usize> {
-        let sh = &self.0 .0;
+        let sh = &self.0.0;
         let deadline = Instant::now() + timeout;
         let mut g = sh.ehs_rx.lock().unwrap();
         while g.is_empty() {
@@ -944,7 +1074,7 @@ impl EhsPort for SimEhsPort {
         Ok(n)
     }
     fn write(&mut self, data: &[u8]) -> Result<()> {
-        self.0 .0.ehs_tx.lock().unwrap().extend_from_slice(data);
+        self.0.0.ehs_tx.lock().unwrap().extend_from_slice(data);
         Ok(())
     }
     fn configure(&mut self, _: SerialConfig) -> Result<()> {
@@ -957,7 +1087,7 @@ impl EhsPort for SimEhsPort {
 
 impl Drop for SimEhsPort {
     fn drop(&mut self) {
-        self.0 .0.ehs_open.store(false, Ordering::SeqCst);
+        self.0.0.ehs_open.store(false, Ordering::SeqCst);
     }
 }
 
@@ -972,16 +1102,28 @@ mod tests {
             let sim = hal.sim.clone().unwrap();
             let info = hal.display.info(Screen::Main).unwrap();
             assert_eq!(info.size(), model.main_screen());
-            assert_eq!(hal.display.info(Screen::Side).is_some(), model == Model::D70);
+            assert_eq!(
+                hal.display.info(Screen::Side).is_some(),
+                model == Model::D70
+            );
             let fb = hal.display.frame(Screen::Main).unwrap();
             assert_eq!(fb.len(), info.len());
             fb.fill(0xaa);
-            hal.display.flush(Screen::Main, &[Rect::new(1, 1, 2, 1)]).unwrap();
+            hal.display
+                .flush(Screen::Main, &[Rect::new(1, 1, 2, 1)])
+                .unwrap();
             let f = sim.frame(Screen::Main).unwrap();
             let bpp = info.format.bytes_per_pixel();
             assert_eq!(f.pixels.iter().filter(|p| **p == 0xaa).count(), 2 * bpp);
             hal.display.flush(Screen::Main, &[]).unwrap();
-            assert!(hal.display.capture(Screen::Main).unwrap().pixels.iter().all(|p| *p == 0xaa));
+            assert!(
+                hal.display
+                    .capture(Screen::Main)
+                    .unwrap()
+                    .pixels
+                    .iter()
+                    .all(|p| *p == 0xaa)
+            );
             assert_eq!(sim.frame_generation(), 2);
         }
         let mut hal = Hal::sim(Model::D70);
@@ -997,11 +1139,26 @@ mod tests {
         hal.backlight.set_brightness(Screen::Main, 8).unwrap();
         hal.display.set_power(Screen::Main, true).unwrap();
         // No flush was needed: turning the panel on shows the buffer.
-        assert!(sim.first_lit(Screen::Main).unwrap().pixels.iter().all(|p| *p == 0x55));
-        assert!(sim.frame(Screen::Main).unwrap().pixels.iter().all(|p| *p == 0x55));
+        assert!(
+            sim.first_lit(Screen::Main)
+                .unwrap()
+                .pixels
+                .iter()
+                .all(|p| *p == 0x55)
+        );
+        assert!(
+            sim.frame(Screen::Main)
+                .unwrap()
+                .pixels
+                .iter()
+                .all(|p| *p == 0x55)
+        );
         assert_eq!(
             sim.display_events(),
-            [SimDisplayEvent::Brightness(Screen::Main, 8), SimDisplayEvent::Power(Screen::Main, true)]
+            [
+                SimDisplayEvent::Brightness(Screen::Main, 8),
+                SimDisplayEvent::Power(Screen::Main, true)
+            ]
         );
         assert!(Hal::sim(Model::D60).display.frame(Screen::Side).is_err());
     }
@@ -1015,18 +1172,30 @@ mod tests {
         sim.set_hook(true);
         assert_eq!(
             hal.input.next_event(None).unwrap(),
-            Some(InputEvent::Key { key: Key::Digit(5), down: true })
+            Some(InputEvent::Key {
+                key: Key::Digit(5),
+                down: true
+            })
         );
         assert_eq!(
             hal.input.next_event(None).unwrap(),
-            Some(InputEvent::Key { key: Key::Digit(5), down: false })
+            Some(InputEvent::Key {
+                key: Key::Digit(5),
+                down: false
+            })
         );
-        assert_eq!(hal.input.next_event(None).unwrap(), Some(InputEvent::Hook { off_hook: true }));
+        assert_eq!(
+            hal.input.next_event(None).unwrap(),
+            Some(InputEvent::Hook { off_hook: true })
+        );
         assert!(hal.input.off_hook().unwrap());
 
         assert_eq!(hal.lamps.lamps().len(), 4 + 10 + 4);
         let mut blinker = Blinker::new();
-        blinker.set(Lamp::Line(0), LampState::blinking(LampColor::Green, Blink::Slow));
+        blinker.set(
+            Lamp::Line(0),
+            LampState::blinking(LampColor::Green, Blink::Slow),
+        );
         blinker.set(Lamp::Message, LampState::solid(LampColor::Red));
         assert!(blinker.needs_ticks());
         blinker.tick(0, hal.lamps.as_mut()).unwrap();
@@ -1042,7 +1211,12 @@ mod tests {
         assert_eq!(sim.brightness(Screen::Main), Some(31));
         hal.backlight.set_contrast(Screen::Main, 7).unwrap();
         assert_eq!(hal.backlight.contrast(Screen::Main).unwrap(), 7);
-        assert!(Hal::sim(Model::D60).backlight.set_contrast(Screen::Main, 1).is_err());
+        assert!(
+            Hal::sim(Model::D60)
+                .backlight
+                .set_contrast(Screen::Main, 1)
+                .is_err()
+        );
 
         assert!(hal.watchdog.feed().is_err());
         assert_eq!(hal.watchdog.start(30).unwrap(), 30);
@@ -1058,8 +1232,19 @@ mod tests {
     fn mtd_skip_bad_round_trip() {
         let mut hal = Hal::sim(Model::D60);
         let sim = hal.sim.clone().unwrap();
-        let names: Vec<String> = hal.mtd.partitions().unwrap().into_iter().map(|p| p.name).collect();
-        assert_eq!(names, ["boot1", "boot2", "ctrl", "nvdata", "k0", "k1", "root0", "root1", "userdata"]);
+        let names: Vec<String> = hal
+            .mtd
+            .partitions()
+            .unwrap()
+            .into_iter()
+            .map(|p| p.name)
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "boot1", "boot2", "ctrl", "nvdata", "k0", "k1", "root0", "root1", "userdata"
+            ]
+        );
         let mut k0 = hal.mtd.open("k0").unwrap();
         assert_eq!(k0.info().size, 0x20_0000);
         sim.mtd_set_bad("k0", 1, true);
@@ -1127,7 +1312,10 @@ mod tests {
     #[test]
     fn audio_realtime_paces() {
         let mut hal = Hal::sim(Model::D40);
-        let mut pcm = hal.audio.open(PcmDevice::Handset, PcmConfig::voice(Model::D40)).unwrap();
+        let mut pcm = hal
+            .audio
+            .open(PcmDevice::Handset, PcmConfig::voice(Model::D40))
+            .unwrap();
         let mut buf = [0i16; 80];
         let t = Instant::now();
         for _ in 0..10 {
@@ -1151,7 +1339,10 @@ mod tests {
         apply_board_gains(mixer.as_mut(), Model::D70, PcmDevice::Speaker, 0).unwrap();
         assert_eq!(mixer.get("CH1 Mic Capture Volume").unwrap(), vec![35]);
         assert_eq!(mixer.get("CH1 Sidetone Switch").unwrap(), vec![0]);
-        assert_eq!(board_gains(Model::D40, PcmDevice::Headset).playback_digital_db, -3);
+        assert_eq!(
+            board_gains(Model::D40, PcmDevice::Headset).playback_digital_db,
+            -3
+        );
         assert_eq!(out_volume_value(0), 7);
         assert_eq!(out_volume_value(-21), 0);
     }

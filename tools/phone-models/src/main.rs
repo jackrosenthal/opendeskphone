@@ -42,10 +42,17 @@ fn repo() -> PathBuf {
 fn png(width: u32, height: u32, rgba: bool, pixels: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut enc = png::Encoder::new(&mut out, width, height);
-    enc.set_color(if rgba { png::ColorType::Rgba } else { png::ColorType::Rgb });
+    enc.set_color(if rgba {
+        png::ColorType::Rgba
+    } else {
+        png::ColorType::Rgb
+    });
     enc.set_depth(png::BitDepth::Eight);
     enc.set_compression(png::Compression::High);
-    enc.write_header().unwrap().write_image_data(pixels).unwrap();
+    enc.write_header()
+        .unwrap()
+        .write_image_data(pixels)
+        .unwrap();
     out
 }
 
@@ -54,12 +61,24 @@ fn png(width: u32, height: u32, rgba: bool, pixels: &[u8]) -> Vec<u8> {
 fn lcd(p: &screens::Picture) -> Vec<u8> {
     const INK: [f64; 3] = [0x20 as f64, 0x26 as f64, 0x2b as f64];
     const GROUND: [f64; 3] = [0xc9 as f64, 0xd1 as f64, 0xcf as f64];
-    p.rgb.as_chunks::<3>().0.iter().flat_map(|c| (0..3).map(move |i| (INK[i] + (GROUND[i] - INK[i]) * c[i] as f64 / 255.0).round() as u8)).collect()
+    p.rgb
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .flat_map(|c| {
+            (0..3).map(move |i| (INK[i] + (GROUND[i] - INK[i]) * c[i] as f64 / 255.0).round() as u8)
+        })
+        .collect()
 }
 
 fn screen_png(model: ModelId, p: &screens::Picture) -> Vec<u8> {
     let color = matches!(model, ModelId::D60 | ModelId::D65 | ModelId::D80);
-    png(p.width, p.height, false, &if color { p.rgb.clone() } else { lcd(p) })
+    png(
+        p.width,
+        p.height,
+        false,
+        &if color { p.rgb.clone() } else { lcd(p) },
+    )
 }
 
 /// The legends' picture, cut down to the inked part; none for a panel
@@ -79,21 +98,36 @@ fn legends_png(p: &Panel, fonts: &Path) -> Result<Option<phone::Print>, String> 
         }
     }
     let pad = 4;
-    let (x0, y0, x1, y1) = (x0.saturating_sub(pad), y0.saturating_sub(pad), (x1 + pad).min(w), (y1 + pad).min(h));
+    let (x0, y0, x1, y1) = (
+        x0.saturating_sub(pad),
+        y0.saturating_sub(pad),
+        (x1 + pad).min(w),
+        (y1 + pad).min(h),
+    );
     let mut px = Vec::with_capacity((x1 - x0) * (y1 - y0) * 4);
     for y in y0..y1 {
         px.extend_from_slice(&pic.pixels[(y * w + x0) * 4..(y * w + x1) * 4]);
     }
     let [ex0, ey0, _, _] = p.extent();
     let unit = |v: usize| v as f64 / LEGEND_PX;
-    let bx = [ex0 + unit(x0), ey0 + unit(y0), ex0 + unit(x1), ey0 + unit(y1)];
-    Ok(Some(phone::Print { png: png((x1 - x0) as u32, (y1 - y0) as u32, true, &px), at: bx }))
+    let bx = [
+        ex0 + unit(x0),
+        ey0 + unit(y0),
+        ex0 + unit(x1),
+        ey0 + unit(y1),
+    ];
+    Ok(Some(phone::Print {
+        png: png((x1 - x0) as u32, (y1 - y0) as u32, true, &px),
+        at: bx,
+    }))
 }
 
 /// The page rocker's print over the rocker's own color, cut to the key's
 /// box (the rocker's cap carries texture coordinates over that box).
 fn rocker_png(p: &Panel, fonts: &Path) -> Result<Option<Vec<u8>>, String> {
-    let Some(k) = p.keys.iter().find(|k| k.id == "page") else { return Ok(None) };
+    let Some(k) = p.keys.iter().find(|k| k.id == "page") else {
+        return Ok(None);
+    };
     let pic = legends::rasterize(&legends::svg(p, LEGEND_PX, true), fonts)?;
     let [ex0, ey0, _, _] = p.extent();
     let px = |v: f64| (v * LEGEND_PX).round() as usize;
@@ -115,7 +149,9 @@ fn rocker_png(p: &Panel, fonts: &Path) -> Result<Option<Vec<u8>>, String> {
 
 fn main() -> Result<(), String> {
     let args = Args::parse();
-    let out = args.out.unwrap_or_else(|| repo().join("docs/public/phones"));
+    let out = args
+        .out
+        .unwrap_or_else(|| repo().join("docs/public/phones"));
     std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
     let fonts = repo().join("assets/fonts");
     let mut list = Vec::new();
@@ -139,11 +175,22 @@ fn main() -> Result<(), String> {
         let file = format!("{}.glb", model.name().to_lowercase());
         std::fs::write(out.join(&file), &glb.bytes).map_err(|e| format!("{file}: {e}"))?;
         let triangles: usize = m.parts.iter().map(|(_, mesh)| mesh.idx.len() / 3).sum();
-        println!("{}: {} ({} KiB, {triangles} triangles), {:.0} mm across the turn, {:.0} mm high", model.name(), file, glb.bytes.len() / 1024, glb.radius * 2000.0, glb.height * 1000.0);
+        println!(
+            "{}: {} ({} KiB, {triangles} triangles), {:.0} mm across the turn, {:.0} mm high",
+            model.name(),
+            file,
+            glb.bytes.len() / 1024,
+            glb.radius * 2000.0,
+            glb.height * 1000.0
+        );
         let r = |v: f64| (v * 1e5).round() / 1e5;
         list.push(json!({"model": model.name(), "file": file, "box": glb.bounds.map(r)}));
     }
     let manifest = json!({"models": list, "still": DEFAULT.name()});
-    std::fs::write(out.join("models.json"), serde_json::to_string_pretty(&manifest).unwrap() + "\n").map_err(|e| e.to_string())?;
+    std::fs::write(
+        out.join("models.json"),
+        serde_json::to_string_pretty(&manifest).unwrap() + "\n",
+    )
+    .map_err(|e| e.to_string())?;
     Ok(())
 }

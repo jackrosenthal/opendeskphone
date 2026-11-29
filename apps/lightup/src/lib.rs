@@ -44,9 +44,6 @@
 //! "Auto" is a softkey there, and does what 8 does.  A line under the
 //! board says what a touch does.
 
-use opendeskphone_app_sdk::prelude::*;
-use opendeskphone_app_sdk::StorageLocation::{Local, PbxShared};
-use opendeskphone_app_sdk::{Align, Font, canvas, read_string};
 use lightup_game::draw::{
     self, FontSize, Fonts, Layout, Look, Op, Painter, Palette, Rgb, TextFont,
 };
@@ -54,6 +51,9 @@ use lightup_game::generate::{Difficulty, Generator, Params, Progress, SIZES};
 use lightup_game::help::PAGES;
 use lightup_game::scores::{Kind, Pending, Table, Win, clock};
 use lightup_game::{Act, Game, Grid};
+use opendeskphone_app_sdk::StorageLocation::{Local, PbxShared};
+use opendeskphone_app_sdk::prelude::*;
+use opendeskphone_app_sdk::{Align, Font, canvas, read_string};
 
 const SK_NEW: u32 = 1;
 const SK_EXIT: u32 = 2;
@@ -196,7 +196,9 @@ impl Lines {
         let digit = canvas::text_size(Font::Normal, "0").width;
         let need = |column: usize| {
             let font = COLUMNS[column].0;
-            let widths = texts.iter().map(|t| canvas::text_size(font, &t[column]).width);
+            let widths = texts
+                .iter()
+                .map(|t| canvas::text_size(font, &t[column]).width);
             widths.max().unwrap_or(0) + digit
         };
         let (when_w, time_w) = (need(1), need(2));
@@ -498,7 +500,9 @@ const TOUCH_SIDE: usize = 10;
 /// finger can tell apart.
 fn sizes() -> impl Iterator<Item = usize> {
     let touch = !has_keys();
-    SIZES.into_iter().filter(move |side| !touch || *side <= TOUCH_SIDE)
+    SIZES
+        .into_iter()
+        .filter(move |side| !touch || *side <= TOUCH_SIDE)
 }
 
 fn size_name(side: usize) -> String {
@@ -694,8 +698,7 @@ impl LightUp {
     }
 
     fn generate(&mut self) {
-        let seed = match read_string(SEED).and_then(|s| s.trim().parse::<u64>().ok())
-        {
+        let seed = match read_string(SEED).and_then(|s| s.trim().parse::<u64>().ok()) {
             Some(seed) => seed.wrapping_add(self.made),
             None => runtime::random(),
         };
@@ -786,7 +789,10 @@ impl LightUp {
             centered(content_rect(), &["No puzzle was found.", "Try again."]);
         } else {
             let name = format!("{} {}", size_name(self.wanted.0), self.wanted.1.name());
-            opendeskphone_app_sdk::nav::note(screen(&name), "No puzzle was found.  Try again, or choose another.");
+            opendeskphone_app_sdk::nav::note(
+                screen(&name),
+                "No puzzle was found.  Try again, or choose another.",
+            );
         }
         set_keys(&[
             Softkey::new(SK_RETRY, "Retry"),
@@ -802,7 +808,14 @@ impl LightUp {
         };
         self.screen = Screen::Play;
         ui::clear(ROOT);
-        let mut claims = vec![Key::Up, Key::Down, Key::Left, Key::Right, Key::Select, Key::Cancel];
+        let mut claims = vec![
+            Key::Up,
+            Key::Down,
+            Key::Left,
+            Key::Right,
+            Key::Select,
+            Key::Cancel,
+        ];
         claims.extend([1, 2, 3, 4, 5, 6, 8].map(Key::Digit));
         ui::claim_keys(ROOT, &claims);
         let m = ui::get_metrics();
@@ -883,7 +896,11 @@ impl LightUp {
     /// line's place.  The cells are touched ([`LightUp::touched`]): there
     /// is no cursor, and no picture of keys.
     fn show_play_touch(&mut self) {
-        screen(&format!("{} {}", size_name(self.side), self.difficulty.name()));
+        screen(&format!(
+            "{} {}",
+            size_name(self.side),
+            self.difficulty.name()
+        ));
         let Some(game) = &self.game else { return };
         let m = ui::get_metrics();
         let cells = self.side.max(1) as u16;
@@ -909,7 +926,12 @@ impl LightUp {
         let shown = clock(self.elapsed);
         // (Clear of the title bar's home button, at the right.)
         let gap = m.line_height / 2;
-        let time = Rect::new(m.back_width as i16, 0, m.width.saturating_sub(2 * m.back_width), m.title_height);
+        let time = Rect::new(
+            m.back_width as i16,
+            0,
+            m.width.saturating_sub(2 * m.back_width),
+            m.title_height,
+        );
         let clock = text(time, Font::Bold, Align::Right, &shown);
         let y = board_y + (side + gap) as i16;
         let line = |n: u16| {
@@ -921,7 +943,12 @@ impl LightUp {
             )
         };
         let hint = text(
-            Rect::new(gap as i16, y, m.width.saturating_sub(2 * gap), 2 * m.line_height),
+            Rect::new(
+                gap as i16,
+                y,
+                m.width.saturating_sub(2 * gap),
+                2 * m.line_height,
+            ),
             Font::Normal,
             Align::Center,
             TOUCH_HINT,
@@ -964,7 +991,10 @@ impl LightUp {
         }
         // (The last grid line belongs to the last cell.)
         let last = self.side.saturating_sub(1);
-        let (cx, cy) = (((x / pitch) as usize).min(last), ((y / pitch) as usize).min(last));
+        let (cx, cy) = (
+            ((x / pitch) as usize).min(last),
+            ((y / pitch) as usize).min(last),
+        );
         self.changed(|game| {
             game.set_cursor(cx, cy);
             let i = game.grid().index(cx, cy);
@@ -1026,7 +1056,14 @@ impl LightUp {
         let area = screen(&format!("How to play ({}/{})", self.page + 1, PAGES.len()));
         ui::claim_keys(
             ROOT,
-            &[Key::Up, Key::Down, Key::Left, Key::Right, Key::Select, Key::Cancel],
+            &[
+                Key::Up,
+                Key::Down,
+                Key::Left,
+                Key::Right,
+                Key::Select,
+                Key::Cancel,
+            ],
         );
         let m = ui::get_metrics();
         let shown = &PAGES[self.page];
@@ -1039,7 +1076,12 @@ impl LightUp {
             let gap = m.line_height as i16;
             let picture = canvas::create(
                 ROOT,
-                Rect::new((m.width.saturating_sub(width) / 2) as i16, area.y + gap, width, height),
+                Rect::new(
+                    (m.width.saturating_sub(width) / 2) as i16,
+                    area.y + gap,
+                    width,
+                    height,
+                ),
             );
             paint(picture, ops);
             let y = area.y + 2 * gap + height as i16;
@@ -1048,7 +1090,9 @@ impl LightUp {
                     gap,
                     y,
                     m.width.saturating_sub(2 * gap as u16),
-                    (area.y as u16 + area.height).saturating_sub(y as u16).min(5 * m.line_height),
+                    (area.y as u16 + area.height)
+                        .saturating_sub(y as u16)
+                        .min(5 * m.line_height),
                 ),
                 Font::Normal,
                 Align::Left,
@@ -1142,7 +1186,10 @@ impl LightUp {
             _ => format!("Best times: {}", kind.title()),
         };
         let area = screen(&title);
-        ui::claim_keys(ROOT, &[Key::Up, Key::Down, Key::Left, Key::Right, Key::Cancel]);
+        ui::claim_keys(
+            ROOT,
+            &[Key::Up, Key::Down, Key::Left, Key::Right, Key::Cancel],
+        );
         self.lines = None;
         let (id, name) = player().unwrap_or((String::new(), "You".to_string()));
         let mut table = self.tables[kind.index()].clone().unwrap_or_default();
@@ -1186,7 +1233,10 @@ impl LightUp {
         } else {
             storage::set(Local, TIMES, self.pending.to_text().as_bytes(), None)
         };
-        if !matches!(kept, StorageReply::Done(StorageOutcome::Stored(_) | StorageOutcome::Removed)) {
+        if !matches!(
+            kept,
+            StorageReply::Done(StorageOutcome::Stored(_) | StorageOutcome::Removed)
+        ) {
             opendeskphone_app_sdk::log_error(&format!("the times were not kept: {kept:?}"));
         }
     }
@@ -1237,7 +1287,9 @@ impl LightUp {
                 }
                 other => {
                     if !matches!(other, StorageOutcome::Unreachable(_)) {
-                        opendeskphone_app_sdk::log_warn(&format!("the table was not read: {other:?}"));
+                        opendeskphone_app_sdk::log_warn(&format!(
+                            "the table was not read: {other:?}"
+                        ));
                     }
                     self.reached = Some(false);
                     if self.screen == Screen::Scores {
@@ -1269,7 +1321,8 @@ impl LightUp {
                     return;
                 };
                 if table.add(win, &player, &name) {
-                    let reply = storage::set(PbxShared, &kind.key(), &table.to_bytes(), Some(version));
+                    let reply =
+                        storage::set(PbxShared, &kind.key(), &table.to_bytes(), Some(version));
                     if let StorageReply::Pending(id) = reply {
                         self.writing = Some((kind, win, id));
                     }
@@ -1425,7 +1478,10 @@ impl App for LightUp {
             }
             Event::Touch((w, Touch::Tap(at)))
                 if self.screen == Screen::Play
-                    && self.board.as_ref().is_some_and(|b| b.touch && b.cursor == w) =>
+                    && self
+                        .board
+                        .as_ref()
+                        .is_some_and(|b| b.touch && b.cursor == w) =>
             {
                 self.touched(at.x, at.y)
             }
@@ -1447,7 +1503,9 @@ impl App for LightUp {
                 (Key::Select | Key::Digit(1), Screen::Play) => self.toggle(Act::Light),
                 (Key::Digit(3), Screen::Play) => self.toggle(Act::Mark),
                 (Key::Digit(8), Screen::Play) => self.changed(|game| game.auto()),
-                (Key::Right | Key::Down | Key::Select, Screen::Help) => self.show_help(self.page + 1),
+                (Key::Right | Key::Down | Key::Select, Screen::Help) => {
+                    self.show_help(self.page + 1)
+                }
                 (Key::Left | Key::Up, Screen::Help) => self.show_help(self.page + PAGES.len() - 1),
                 (Key::Cancel, Screen::Help | Screen::Scores) => self.back(),
                 (Key::Left, Screen::Scores) => self.show_scores(self.shown.step(-1)),

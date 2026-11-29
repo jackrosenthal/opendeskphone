@@ -4,11 +4,11 @@
 
 use std::io::Read;
 
-use opendeskphone_hal::Mtd;
-use opendeskphone_state::{Model, Store, Update, UpdatePhase};
+use eff::EffHeader;
 use eff::ctrl::{CtrlRecord, Side};
 use eff::ota::AppHeader;
-use eff::EffHeader;
+use opendeskphone_hal::Mtd;
+use opendeskphone_state::{Model, Store, Update, UpdatePhase};
 
 use crate::bank::{self, Bank};
 use crate::boot2::{self, ZIMAGE_MAGIC};
@@ -29,10 +29,21 @@ const D40_DUMP: &str = "00000000dec54a120015f1e0114ef10f01dcbd04467269204f637420
 const D50_DUMP: &str = "00000000b50b0c9c0015f1e483657f8601dcbd04467269204f63742032372031383a35313a3136203230323300000000000000000000000000000000000000000000000000000000000000000000000000000000325f395f32365f4435305f6669726d776172652e62696e000000000000000000000000000000000000000000000000000000000000000000000000000000000081b6fe39f7bebdac0015f1c82e461a3c01dbe274547565205365702032302031363a34313a3531203230323200000000000000000000000000000000000000000000000000000000000000000000000000000000325f395f32335f4435305f6669726d776172652e62696e00000000000000000000000000000000000000000000000000000000000000000000000000000000000310da1d6a81dcd5";
 
 fn unhex(s: &str) -> Vec<u8> {
-    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+        .collect()
 }
 
-fn raw_side(kcrc: u32, ksize: u32, fcrc: u32, fsize: u32, date: &str, name: &str, hcrc: u32) -> Vec<u8> {
+fn raw_side(
+    kcrc: u32,
+    ksize: u32,
+    fcrc: u32,
+    fsize: u32,
+    date: &str,
+    name: &str,
+    hcrc: u32,
+) -> Vec<u8> {
     let mut v = Vec::new();
     for w in [kcrc, ksize, fcrc, fsize] {
         v.extend_from_slice(&w.to_be_bytes());
@@ -53,8 +64,12 @@ fn raw_side(kcrc: u32, ksize: u32, fcrc: u32, fsize: u32, date: &str, name: &str
 fn d60_live() -> Vec<u8> {
     let (date, name) = ("Tue Oct 27 13:05:08 2026", "2_9_28_D60_firmware.bin");
     let mut v = 1u32.to_be_bytes().to_vec();
-    v.extend(raw_side(0x297347df, 0x001df000, 0x69ddc1bc, 0x01c9c548, date, name, 0x659b259a));
-    v.extend(raw_side(0x297347df, 0x001df000, 0x9f464adb, 0x01c9efa4, date, name, 0x5653a296));
+    v.extend(raw_side(
+        0x297347df, 0x001df000, 0x69ddc1bc, 0x01c9c548, date, name, 0x659b259a,
+    ));
+    v.extend(raw_side(
+        0x297347df, 0x001df000, 0x9f464adb, 0x01c9efa4, date, name, 0x5653a296,
+    ));
     v.extend_from_slice(&0x4ab36360u32.to_be_bytes());
     v
 }
@@ -62,10 +77,26 @@ fn d60_live() -> Vec<u8> {
 #[test]
 fn real_ctrl_records_parse_and_round_trip() {
     for (bytes, active, names) in [
-        (unhex(D60_DUMP), 0, ["2_9_28_D60_firmware.bin", "2_9_27_D60_firmware.bin"]),
-        (unhex(D40_DUMP), 0, ["2_9_26_D40_firmware.bin", "2_9_26_D40_firmware.bin"]),
-        (unhex(D50_DUMP), 0, ["2_9_26_D50_firmware.bin", "2_9_23_D50_firmware.bin"]),
-        (d60_live(), 1, ["2_9_28_D60_firmware.bin", "2_9_28_D60_firmware.bin"]),
+        (
+            unhex(D60_DUMP),
+            0,
+            ["2_9_28_D60_firmware.bin", "2_9_27_D60_firmware.bin"],
+        ),
+        (
+            unhex(D40_DUMP),
+            0,
+            ["2_9_26_D40_firmware.bin", "2_9_26_D40_firmware.bin"],
+        ),
+        (
+            unhex(D50_DUMP),
+            0,
+            ["2_9_26_D50_firmware.bin", "2_9_23_D50_firmware.bin"],
+        ),
+        (
+            d60_live(),
+            1,
+            ["2_9_28_D60_firmware.bin", "2_9_28_D60_firmware.bin"],
+        ),
     ] {
         assert_eq!(bytes.len(), 304);
         let rec = CtrlRecord::parse(&bytes).expect("record CRC");
@@ -161,12 +192,24 @@ fn image(model: &str, version: &str, seed: u32, klen: usize, rlen: usize) -> Ima
     let name = format!("{version}_{model}_firmware.bin");
     let ota = eff::ota::pack(&k, &r, "Fri Nov 13 12:00:00 2026", &name).unwrap();
     let header = eff::ota::Ota::parse(&ota).unwrap().header.app;
-    let eff = eff::envelope::pack(&EffHeader::new(model, version).unwrap(), &ota, [seed as u8; 8]).unwrap();
-    Image { kernel: k, rootfs: r, header, eff }
+    let eff = eff::envelope::pack(
+        &EffHeader::new(model, version).unwrap(),
+        &ota,
+        [seed as u8; 8],
+    )
+    .unwrap();
+    Image {
+        kernel: k,
+        rootfs: r,
+        header,
+        eff,
+    }
 }
 
-const CMD_A: &str = "console=ttyAMA0,115200n8 digium_board=D60 root=/dev/mtdblock6 rootfstype=jffs2 ro bootmemheap";
-const CMD_B: &str = "console=ttyAMA0,115200n8 digium_board=D60 root=/dev/mtdblock7 rootfstype=jffs2 ro bootmemheap";
+const CMD_A: &str =
+    "console=ttyAMA0,115200n8 digium_board=D60 root=/dev/mtdblock6 rootfstype=jffs2 ro bootmemheap";
+const CMD_B: &str =
+    "console=ttyAMA0,115200n8 digium_board=D60 root=/dev/mtdblock7 rootfstype=jffs2 ro bootmemheap";
 
 fn repl_of(model: Model) -> Replication {
     ctrl::replication_for(model.family())
@@ -201,11 +244,18 @@ fn stored(nand: &MemNand, part: &str, len: usize) -> Vec<u8> {
 /// it, and its header in `ctrl` matches.
 fn assert_bank_holds(nand: &MemNand, bank: Bank, img: &Image) {
     let mut m = nand.clone();
-    let loaded = boot2::load_kernel(&mut m, bank).unwrap().expect("loadable kernel");
+    let loaded = boot2::load_kernel(&mut m, bank)
+        .unwrap()
+        .expect("loadable kernel");
     assert_eq!(loaded, img.kernel, "kernel in bank {bank:?}");
-    assert_eq!(stored(nand, bank::rootfs_part(bank), img.rootfs.len()), img.rootfs, "rootfs in bank {bank:?}");
+    assert_eq!(
+        stored(nand, bank::rootfs_part(bank), img.rootfs.len()),
+        img.rootfs,
+        "rootfs in bank {bank:?}"
+    );
     let mut r = m.open(bank::rootfs_part(bank)).unwrap();
-    let crc = flash::readback_crc(r.as_mut(), img.rootfs.len() as u64, true, |_, _| {}).expect("erased past image");
+    let crc = flash::readback_crc(r.as_mut(), img.rootfs.len() as u64, true, |_, _| {})
+        .expect("erased past image");
     assert_eq!(crc, img.header.rootfs_crc);
     let rec = ctrl::read(m.open("ctrl").unwrap().as_mut()).unwrap();
     assert_eq!(rec.sides[bank::index(bank)].header(), Some(img.header));
@@ -214,11 +264,23 @@ fn assert_bank_holds(nand: &MemNand, bank: Bank, img: &Image) {
 /// Installs with a trial directory of its own: the tests of the flash
 /// side install again and again, which a pending trial forbids.
 fn install(nand: &MemNand, model: Model, cmdline: &str, eff: &[u8]) -> crate::Result<Installed> {
-    install_in(nand, model, cmdline, eff, tempfile::tempdir().unwrap().path())
+    install_in(
+        nand,
+        model,
+        cmdline,
+        eff,
+        tempfile::tempdir().unwrap().path(),
+    )
 }
 
 /// Installs with the trial record (and the update lock) in `dir`.
-fn install_in(nand: &MemNand, model: Model, cmdline: &str, eff: &[u8], dir: &std::path::Path) -> crate::Result<Installed> {
+fn install_in(
+    nand: &MemNand,
+    model: Model,
+    cmdline: &str,
+    eff: &[u8],
+    dir: &std::path::Path,
+) -> crate::Result<Installed> {
     let mut m = nand.clone();
     Updater::new(&mut m, model, cmdline, dir).install_eff(eff)
 }
@@ -234,7 +296,10 @@ fn sizes() -> (usize, usize) {
 fn ctrl_layout_per_family() {
     let rec = CtrlRecord::parse(&d60_live()).unwrap();
     let (page, block) = (PAGE as usize, BLOCK as usize);
-    for (repl, copies_per_block) in [(Replication::EveryPage, block / page), (Replication::BlockStart, 1)] {
+    for (repl, copies_per_block) in [
+        (Replication::EveryPage, block / page),
+        (Replication::BlockStart, 1),
+    ] {
         let nand = MemNand::new();
         nand.set_bad("ctrl", 1);
         let mut m = nand.clone();
@@ -247,14 +312,23 @@ fn ctrl_layout_per_family() {
                 let pg = &raw[at..at + page];
                 if b != 1 && p < copies_per_block {
                     assert_eq!(&pg[..304], &d60_live()[..], "copy at block {b} page {p}");
-                    assert!(pg[304..].iter().all(|x| *x == 0xff), "0xff padding to the page");
+                    assert!(
+                        pg[304..].iter().all(|x| *x == 0xff),
+                        "0xff padding to the page"
+                    );
                 } else {
-                    assert!(pg.iter().all(|x| *x == 0xff), "block {b} page {p} stays erased");
+                    assert!(
+                        pg.iter().all(|x| *x == 0xff),
+                        "block {b} page {p} stays erased"
+                    );
                 }
             }
         }
         let scan = ctrl::scan(part.as_mut()).unwrap();
-        assert_eq!((scan.valid_copies, scan.good_blocks, scan.bad_blocks), (3, 3, 1));
+        assert_eq!(
+            (scan.valid_copies, scan.good_blocks, scan.bad_blocks),
+            (3, 3, 1)
+        );
         assert!(scan.consistent);
         assert_eq!(scan.record, Some(rec));
         // Rewriting the same record costs no erases.
@@ -274,7 +348,10 @@ fn ctrl_scan_with_no_valid_copy_follows_boot2() {
     let scan = ctrl::scan(part.as_mut()).unwrap();
     assert!(scan.record.is_none() && scan.fallback.is_some());
     assert_eq!(ctrl::boot_side(&scan), 0);
-    assert!(matches!(ctrl::read(part.as_mut()), Err(UpdateError::Ctrl(_))));
+    assert!(matches!(
+        ctrl::read(part.as_mut()),
+        Err(UpdateError::Ctrl(_))
+    ));
     // First block garbage, second valid: the valid one is used.
     let rec = CtrlRecord::parse(&d60_live()).unwrap();
     let mut raw = vec![0xffu8; 4 * BLOCK as usize];
@@ -297,7 +374,10 @@ fn ctrl_write_refuses_to_leave_a_stale_copy_in_front() {
     let mut part = m.open("ctrl").unwrap();
     let mut rec = ctrl::read(part.as_mut()).unwrap();
     rec.active = 1;
-    assert!(matches!(ctrl::write(part.as_mut(), &rec, Replication::EveryPage), Err(UpdateError::Ctrl(_))));
+    assert!(matches!(
+        ctrl::write(part.as_mut(), &rec, Replication::EveryPage),
+        Err(UpdateError::Ctrl(_))
+    ));
     assert_eq!(ctrl::read(part.as_mut()).unwrap().active, 0);
 }
 
@@ -329,7 +409,15 @@ fn install_into_the_spare_bank_both_families_both_directions() {
                 .progress(|p| phases.push(p.clone()))
                 .install_eff(&new.eff[..])
                 .unwrap();
-            assert_eq!(done.target, Target::Bank { bank: target, previous: running, header: new.header, bad_blocks: (1, 2) });
+            assert_eq!(
+                done.target,
+                Target::Bank {
+                    bank: target,
+                    previous: running,
+                    header: new.header,
+                    bad_blocks: (1, 2)
+                }
+            );
             assert_eq!((done.version.as_str(), done.is_stock), ("3_0_0", false));
             assert_bank_holds(&nand, target, &new);
             assert_bank_holds(&nand, running, &old);
@@ -338,23 +426,41 @@ fn install_into_the_spare_bank_both_families_both_directions() {
             assert!(boot.kernel.is_ok());
             // ctrl in the family's layout, bad block skipped.
             let scan = ctrl::scan(m.open("ctrl").unwrap().as_mut()).unwrap();
-            assert_eq!((scan.valid_copies, scan.bad_blocks, scan.consistent), (3, 1, true));
+            assert_eq!(
+                (scan.valid_copies, scan.bad_blocks, scan.consistent),
+                (3, 1, true)
+            );
             let raw = nand.contents("ctrl");
-            let second_page = &raw[BLOCK as usize + PAGE as usize..BLOCK as usize + 2 * PAGE as usize];
+            let second_page =
+                &raw[BLOCK as usize + PAGE as usize..BLOCK as usize + 2 * PAGE as usize];
             match repl_of(model) {
-                Replication::EveryPage => assert_eq!(&second_page[..304], &scan.record.unwrap().to_bytes()[..]),
+                Replication::EveryPage => {
+                    assert_eq!(&second_page[..304], &scan.record.unwrap().to_bytes()[..])
+                }
                 Replication::BlockStart => assert!(second_page.iter().all(|b| *b == 0xff)),
             }
             // Progress: ordered phases ending in Complete, mirrored in the store.
             assert_eq!(phases.first(), Some(&UpdatePhase::Checking));
             assert_eq!(phases.last(), Some(&UpdatePhase::Complete));
             let pos = |f: fn(&UpdatePhase) -> bool| phases.iter().position(f).unwrap();
-            assert!(pos(|p| matches!(p, UpdatePhase::WritingKernel { .. })) < pos(|p| matches!(p, UpdatePhase::WritingRootfs { .. })));
-            assert!(pos(|p| matches!(p, UpdatePhase::WritingRootfs { percent: 100 })) < pos(|p| matches!(p, UpdatePhase::Verifying { .. })));
-            assert!(pos(|p| matches!(p, UpdatePhase::Verifying { .. })) < pos(|p| *p == UpdatePhase::Committing));
+            assert!(
+                pos(|p| matches!(p, UpdatePhase::WritingKernel { .. }))
+                    < pos(|p| matches!(p, UpdatePhase::WritingRootfs { .. }))
+            );
+            assert!(
+                pos(|p| matches!(p, UpdatePhase::WritingRootfs { percent: 100 }))
+                    < pos(|p| matches!(p, UpdatePhase::Verifying { .. }))
+            );
+            assert!(
+                pos(|p| matches!(p, UpdatePhase::Verifying { .. }))
+                    < pos(|p| *p == UpdatePhase::Committing)
+            );
             let u = store.get::<Update>();
             assert_eq!(u.phase, UpdatePhase::Complete);
-            assert_eq!((u.incoming_version.as_str(), u.incoming_is_stock), ("3_0_0", false));
+            assert_eq!(
+                (u.incoming_version.as_str(), u.incoming_is_stock),
+                ("3_0_0", false)
+            );
         }
     }
 }
@@ -368,7 +474,11 @@ fn stock_images_install_and_are_flagged() {
     // No trial for stock, and a record left over from an earlier trial
     // (the phone is back on the bank to return to) is cleared.
     let dir = tempfile::tempdir().unwrap();
-    std::fs::write(trial::record_path(dir.path()), "pending=1\nprevious_bank=0\n").unwrap();
+    std::fs::write(
+        trial::record_path(dir.path()),
+        "pending=1\nprevious_bank=0\n",
+    )
+    .unwrap();
     let done = install_in(&nand, Model::D60, CMD_A, &stock.eff, dir.path()).unwrap();
     assert!(done.is_stock);
     assert_bank_holds(&nand, Bank::B, &stock);
@@ -391,11 +501,20 @@ fn trailing_ff_is_not_programmed_but_reads_back() {
     assert_bank_holds(&nand, Bank::B, &img);
 }
 
-fn assert_refused_untouched(model: Model, cmdline: &str, nand: &MemNand, eff: &[u8], opts: Options) -> UpdateError {
+fn assert_refused_untouched(
+    model: Model,
+    cmdline: &str,
+    nand: &MemNand,
+    eff: &[u8],
+    opts: Options,
+) -> UpdateError {
     let before = nand.snapshot();
     let ops = nand.ops();
     let mut m = nand.clone();
-    let err = Updater::new(&mut m, model, cmdline, tempfile::tempdir().unwrap().path()).options(opts).install_eff(eff).unwrap_err();
+    let err = Updater::new(&mut m, model, cmdline, tempfile::tempdir().unwrap().path())
+        .options(opts)
+        .install_eff(eff)
+        .unwrap_err();
     assert_eq!(nand.ops(), ops, "no flash operation: {err}");
     assert_eq!(nand.snapshot(), before);
     err
@@ -415,7 +534,16 @@ fn refusals_leave_the_flash_untouched() {
     assert!(matches!(e, UpdateError::WrongModel { .. }), "{e}");
 
     // The running bank named as the target.
-    let e = assert_refused_untouched(Model::D60, CMD_A, &nand, &new.eff, Options { target: Some(Bank::A), ..none() });
+    let e = assert_refused_untouched(
+        Model::D60,
+        CMD_A,
+        &nand,
+        &new.eff,
+        Options {
+            target: Some(Bank::A),
+            ..none()
+        },
+    );
     assert!(matches!(e, UpdateError::Refused(_)), "{e}");
 
     // Not an EFF at all; a truncated header.
@@ -431,13 +559,19 @@ fn refusals_leave_the_flash_untouched() {
     let ota = eff::ota::pack(&k, &new.rootfs, "d", "n").unwrap();
     let bad = eff::envelope::pack(&EffHeader::new("D60", "3_0_0").unwrap(), &ota, [2; 8]).unwrap();
     let e = assert_refused_untouched(Model::D60, CMD_A, &nand, &bad, none());
-    assert!(matches!(&e, UpdateError::Image(m) if m.contains("header-patched")), "{e}");
+    assert!(
+        matches!(&e, UpdateError::Image(m) if m.contains("header-patched")),
+        "{e}"
+    );
 
     // Not a kernel.
     let ota = eff::ota::pack(&prng(6, kl), &new.rootfs, "d", "n").unwrap();
     let bad = eff::envelope::pack(&EffHeader::new("D60", "3_0_0").unwrap(), &ota, [2; 8]).unwrap();
     let e = assert_refused_untouched(Model::D60, CMD_A, &nand, &bad, none());
-    assert!(matches!(&e, UpdateError::Image(m) if m.contains("zImage")), "{e}");
+    assert!(
+        matches!(&e, UpdateError::Image(m) if m.contains("zImage")),
+        "{e}"
+    );
 
     // A bootstrap update (OTA type 1), which would rewrite the boot loader:
     // a well-formed type header (its own CRC is right) in front of the
@@ -445,9 +579,13 @@ fn refusals_leave_the_flash_untouched() {
     let mut ota = eff::ota::pack(&new.kernel, &new.rootfs, "d", "n").unwrap();
     ota[4..8].copy_from_slice(&1u32.to_be_bytes());
     ota[8..12].copy_from_slice(&eff::ota::type_crc(eff::ota::OTA_MAGIC, 1).to_be_bytes());
-    let bootstrap = eff::envelope::pack(&EffHeader::new("D60", "3_0_0").unwrap(), &ota, [2; 8]).unwrap();
+    let bootstrap =
+        eff::envelope::pack(&EffHeader::new("D60", "3_0_0").unwrap(), &ota, [2; 8]).unwrap();
     let e = assert_refused_untouched(Model::D60, CMD_A, &nand, &bootstrap, none());
-    assert!(matches!(&e, UpdateError::Image(m) if m.contains("OTA type 1")), "{e}");
+    assert!(
+        matches!(&e, UpdateError::Image(m) if m.contains("OTA type 1")),
+        "{e}"
+    );
 
     // Too large once bad blocks are counted: 6-block slot, 3 bad, kernel
     // needs 4.
@@ -469,7 +607,12 @@ fn refuses_when_the_bank_that_stays_is_not_bootable() {
     let mut m = nand.clone();
     let mut rec = ctrl::read(m.open("ctrl").unwrap().as_mut()).unwrap();
     rec.sides[0] = Side::INVALID;
-    ctrl::write(m.open("ctrl").unwrap().as_mut(), &rec, Replication::EveryPage).unwrap();
+    ctrl::write(
+        m.open("ctrl").unwrap().as_mut(),
+        &rec,
+        Replication::EveryPage,
+    )
+    .unwrap();
     let e = assert_refused_untouched(Model::D60, CMD_A, &nand, &new.eff, Options::default());
     assert!(matches!(e, UpdateError::Refused(_)), "{e}");
 
@@ -480,10 +623,18 @@ fn refuses_when_the_bank_that_stays_is_not_bootable() {
     assert!(matches!(e, UpdateError::Refused(_)), "{e}");
     // ...unless told to go ahead (recovery from a RAM boot).
     let mut m = nand.clone();
-    Updater::new(&mut m, Model::D60, CMD_A, tempfile::tempdir().unwrap().path())
-        .options(Options { allow_unbootable_other: true, ..Default::default() })
-        .install_eff(&new.eff[..])
-        .unwrap();
+    Updater::new(
+        &mut m,
+        Model::D60,
+        CMD_A,
+        tempfile::tempdir().unwrap().path(),
+    )
+    .options(Options {
+        allow_unbootable_other: true,
+        ..Default::default()
+    })
+    .install_eff(&new.eff[..])
+    .unwrap();
     assert_eq!(boot2::simulate(&mut m).unwrap().side, Bank::B);
 
     // No valid ctrl record at all.
@@ -500,7 +651,18 @@ fn ram_boot_targets_the_bank_boot2_would_not_boot() {
     let new = image("D60", "3_0_0", 3, kl, rl);
     let nand = phone(Model::D60, &old, &old, Bank::B);
     let done = install(&nand, Model::D60, "root=/dev/mtdblock8 ro", &new.eff).unwrap();
-    assert!(matches!(done.target, Target::Bank { bank: Bank::A, previous: Bank::B, .. }), "{:?}", done.target);
+    assert!(
+        matches!(
+            done.target,
+            Target::Bank {
+                bank: Bank::A,
+                previous: Bank::B,
+                ..
+            }
+        ),
+        "{:?}",
+        done.target
+    );
     assert_bank_holds(&nand, Bank::A, &new);
 }
 
@@ -535,31 +697,50 @@ fn corrupt_or_truncated_streams_never_commit() {
     // AES-CBC: a flipped ciphertext bit garbles its block and flips a bit
     // in the next, so every case below is a CRC or padding failure.
     let cases: Vec<(Option<usize>, usize)> = vec![
-        (Some(116 + 400 + 160 + 5000), len),       // in the kernel
-        (Some(116 + 400 + 160 + kl + 9000), len),  // in the rootfs
-        (Some(len - 20), len),                     // in the last blocks
-        (None, len - 16),                          // one AES block short
-        (None, len / 2),                           // cut in the rootfs
-        (None, 116 + 400 + 160 + 2000),            // cut in the kernel
+        (Some(116 + 400 + 160 + 5000), len),      // in the kernel
+        (Some(116 + 400 + 160 + kl + 9000), len), // in the rootfs
+        (Some(len - 20), len),                    // in the last blocks
+        (None, len - 16),                         // one AES block short
+        (None, len / 2),                          // cut in the rootfs
+        (None, 116 + 400 + 160 + 2000),           // cut in the kernel
     ];
     for (flip, end) in cases {
         let nand = phone(Model::D60, &old, &old, Bank::A);
         let store = Store::new(Model::D60);
         let mut m = nand.clone();
         let ops = nand.ops();
-        let err = Updater::new(&mut m, Model::D60, CMD_A, tempfile::tempdir().unwrap().path())
-            .store(store.clone())
-            .install_eff(Tamper { data: &new.eff, pos: 0, flip, end })
-            .unwrap_err();
-        assert!(matches!(err, UpdateError::Image(_)), "{flip:?} {end}: {err}");
-        assert!(matches!(store.get::<Update>().phase, UpdatePhase::Failed(_)));
+        let err = Updater::new(
+            &mut m,
+            Model::D60,
+            CMD_A,
+            tempfile::tempdir().unwrap().path(),
+        )
+        .store(store.clone())
+        .install_eff(Tamper {
+            data: &new.eff,
+            pos: 0,
+            flip,
+            end,
+        })
+        .unwrap_err();
+        assert!(
+            matches!(err, UpdateError::Image(_)),
+            "{flip:?} {end}: {err}"
+        );
+        assert!(matches!(
+            store.get::<Update>().phase,
+            UpdatePhase::Failed(_)
+        ));
         let boot = boot2::simulate(&mut m).unwrap();
         assert_eq!(boot.side, Bank::A);
         assert_bank_holds(&nand, Bank::A, &old);
         let rec = ctrl::read(m.open("ctrl").unwrap().as_mut()).unwrap();
         // Either the stream failed before the flash was touched (a cut
         // inside the first kernel block), or the target stays invalid.
-        assert!(nand.ops() == ops || !rec.sides[1].is_valid(), "target stays invalid ({flip:?} {end})");
+        assert!(
+            nand.ops() == ops || !rec.sides[1].is_valid(),
+            "target stays invalid ({flip:?} {end})"
+        );
         // And a good image installs afterwards.
         install(&nand, Model::D60, CMD_A, &new.eff).unwrap();
         assert_bank_holds(&nand, Bank::B, &new);
@@ -574,9 +755,16 @@ fn block_failures_stop_the_update_or_mark_bad_when_asked() {
     for (part, write_fault) in [("k1", true), ("root1", true), ("root1", false)] {
         // Default: fail, nothing marked, old bank boots.
         let nand = phone(Model::D60, &old, &old, Bank::A);
-        if write_fault { nand.corrupt_writes(part, 2) } else { nand.fail_erases(part, 2) }
+        if write_fault {
+            nand.corrupt_writes(part, 2)
+        } else {
+            nand.fail_erases(part, 2)
+        }
         let err = install(&nand, Model::D60, CMD_A, &new.eff).unwrap_err();
-        assert!(matches!(err, UpdateError::Verify(_) | UpdateError::Hal(_)), "{err}");
+        assert!(
+            matches!(err, UpdateError::Verify(_) | UpdateError::Hal(_)),
+            "{err}"
+        );
         assert!(!nand.is_bad(part, 2));
         let mut m = nand.clone();
         assert_eq!(boot2::simulate(&mut m).unwrap().side, Bank::A);
@@ -584,12 +772,24 @@ fn block_failures_stop_the_update_or_mark_bad_when_asked() {
 
         // Opt-in: the block is marked bad and the image lands around it.
         let nand = phone(Model::D60, &old, &old, Bank::A);
-        if write_fault { nand.corrupt_writes(part, 2) } else { nand.fail_erases(part, 2) }
+        if write_fault {
+            nand.corrupt_writes(part, 2)
+        } else {
+            nand.fail_erases(part, 2)
+        }
         let mut m = nand.clone();
-        Updater::new(&mut m, Model::D60, CMD_A, tempfile::tempdir().unwrap().path())
-            .options(Options { mark_bad_on_failure: true, ..Default::default() })
-            .install_eff(&new.eff[..])
-            .unwrap();
+        Updater::new(
+            &mut m,
+            Model::D60,
+            CMD_A,
+            tempfile::tempdir().unwrap().path(),
+        )
+        .options(Options {
+            mark_bad_on_failure: true,
+            ..Default::default()
+        })
+        .install_eff(&new.eff[..])
+        .unwrap();
         assert!(nand.is_bad(part, 2));
         assert_bank_holds(&nand, Bank::B, &new);
     }
@@ -608,7 +808,10 @@ fn trial_and_rollback() {
         let dir = tempfile::tempdir().unwrap();
         install_in(&nand, model, CMD_A, &new.eff, dir.path()).unwrap();
         let rec = trial::load(dir.path()).unwrap();
-        assert_eq!((rec.previous_bank, rec.trial_bank, rec.boots), (Bank::A, Some(Bank::B), 0));
+        assert_eq!(
+            (rec.previous_bank, rec.trial_bank, rec.boots),
+            (Bank::A, Some(Bank::B), 0)
+        );
 
         let mut m = nand.clone();
         let store = Store::new(model);
@@ -616,11 +819,17 @@ fn trial_and_rollback() {
         trial::seed_state(&store, dir.path(), CMD_B, &m);
         let u = store.get::<Update>();
         assert_eq!(u.running_bank, Some(Bank::B));
-        assert_eq!(u.trial, opendeskphone_state::TrialBoot::Pending { boots_left: 3 });
+        assert_eq!(
+            u.trial,
+            opendeskphone_state::TrialBoot::Pending { boots_left: 3 }
+        );
 
         // A stale record (we are already on the previous bank) is refused.
         let before = nand.snapshot();
-        assert!(matches!(trial::rollback(&mut m, model, CMD_A, Bank::A), Err(UpdateError::Refused(_))));
+        assert!(matches!(
+            trial::rollback(&mut m, model, CMD_A, Bank::A),
+            Err(UpdateError::Refused(_))
+        ));
         assert_eq!(nand.snapshot(), before);
 
         // The real thing: running B, go back to A.
@@ -634,7 +843,10 @@ fn trial_and_rollback() {
         // Healthy instead: record cleared, state updated.
         trial::mark_healthy(dir.path(), Some(&store)).unwrap();
         assert_eq!(trial::load(dir.path()), None);
-        assert_eq!(store.get::<Update>().trial, opendeskphone_state::TrialBoot::None);
+        assert_eq!(
+            store.get::<Update>().trial,
+            opendeskphone_state::TrialBoot::None
+        );
     }
 }
 
@@ -664,7 +876,10 @@ fn arm_trial_follows_ctrl_and_refuses_what_it_cannot_tell() {
     // bootable image), B installed and selected by other means.
     let nand = phone(Model::D40, &stock, &open, Bank::B);
     let r = armed(&nand, CMD_A, None).unwrap();
-    assert_eq!((r.previous_bank, r.trial_bank, r.boots, r.max_boots), (Bank::A, Some(Bank::B), 0, 3));
+    assert_eq!(
+        (r.previous_bank, r.trial_bank, r.boots, r.max_boots),
+        (Bank::A, Some(Bank::B), 0, 3)
+    );
     // Saying the same thing explicitly changes nothing.
     assert_eq!(armed(&nand, CMD_A, Some(Bank::A)).unwrap(), r);
     // The selected bank cannot be the one to return to.
@@ -686,7 +901,10 @@ fn arm_trial_follows_ctrl_and_refuses_what_it_cannot_tell() {
     trial::arm(&mut m2, CMD_B, dir.path(), Some(Bank::A)).unwrap();
     let store = Store::new(Model::D40);
     trial::seed_state(&store, dir.path(), CMD_B, &m2);
-    assert_eq!(store.get::<Update>().trial, opendeskphone_state::TrialBoot::Pending { boots_left: 3 });
+    assert_eq!(
+        store.get::<Update>().trial,
+        opendeskphone_state::TrialBoot::Pending { boots_left: 3 }
+    );
     trial::rollback(&mut m2, Model::D40, CMD_B, r.previous_bank).unwrap();
     assert_eq!(boot2::simulate(&mut m2).unwrap().side, Bank::A);
 
@@ -699,11 +917,17 @@ fn arm_trial_follows_ctrl_and_refuses_what_it_cannot_tell() {
     // Booted from flash in the selected bank: nothing is on trial.
     let nand = phone(Model::D40, &open, &open, Bank::A);
     let m = refused(armed(&nand, CMD_A, None));
-    assert!(m.contains("nothing is on trial") && m.contains("--return-to b"), "{m}");
+    assert!(
+        m.contains("nothing is on trial") && m.contains("--return-to b"),
+        "{m}"
+    );
 
     // Root in neither bank (e.g., userdata): the bank to return to must be named.
     let m = refused(armed(&nand, "root=/dev/mtdblock8 ro", None));
-    assert!(m.contains("names neither bank") && m.contains("--return-to b"), "{m}");
+    assert!(
+        m.contains("names neither bank") && m.contains("--return-to b"),
+        "{m}"
+    );
     let r = armed(&nand, "root=/dev/mtdblock8 ro", Some(Bank::B)).unwrap();
     assert_eq!((r.previous_bank, r.trial_bank), (Bank::B, Some(Bank::A)));
 
@@ -728,15 +952,26 @@ fn select_bank_refuses_an_unbootable_bank() {
     // B's header invalid.
     let mut rec = ctrl::read(m.open("ctrl").unwrap().as_mut()).unwrap();
     rec.sides[1] = Side::INVALID;
-    ctrl::write(m.open("ctrl").unwrap().as_mut(), &rec, Replication::EveryPage).unwrap();
+    ctrl::write(
+        m.open("ctrl").unwrap().as_mut(),
+        &rec,
+        Replication::EveryPage,
+    )
+    .unwrap();
     let before = nand.snapshot();
-    assert!(matches!(select_bank(&mut m, Model::D60, Bank::B), Err(UpdateError::Refused(_))));
+    assert!(matches!(
+        select_bank(&mut m, Model::D60, Bank::B),
+        Err(UpdateError::Refused(_))
+    ));
     assert_eq!(nand.snapshot(), before);
     // B's header valid but its kernel gone.
     let nand = phone(Model::D60, &old, &old, Bank::A);
     nand.load("k1", &[]);
     let mut m = nand.clone();
-    assert!(matches!(select_bank(&mut m, Model::D60, Bank::B), Err(UpdateError::Refused(_))));
+    assert!(matches!(
+        select_bank(&mut m, Model::D60, Bank::B),
+        Err(UpdateError::Refused(_))
+    ));
 }
 
 // ------------------------------------------------------------------- inspect
@@ -750,7 +985,10 @@ fn inspect_reports_banks_and_next_boot() {
     nand.set_bad("root1", 3);
     let mut m = nand.clone();
     let s = inspect(&mut m, CMD_A, None).unwrap();
-    assert_eq!((s.running, s.active, s.next_boot), (Some(Bank::A), Some(Bank::A), Bank::A));
+    assert_eq!(
+        (s.running, s.active, s.next_boot),
+        (Some(Bank::A), Some(Bank::A), Bank::A)
+    );
     assert!(s.ctrl_valid && s.ctrl_consistent);
     assert_eq!(s.ctrl_copies, (4, 4, 0));
     assert_eq!(s.banks[0].version.as_deref(), Some("2_9_28"));
@@ -760,13 +998,20 @@ fn inspect_reports_banks_and_next_boot() {
     let dir = tempfile::tempdir().unwrap();
     install_in(&nand, Model::D60, CMD_A, &new.eff, dir.path()).unwrap();
     let s = inspect(&mut m, CMD_A, Some(dir.path())).unwrap();
-    assert_eq!((s.running, s.active, s.next_boot), (Some(Bank::A), Some(Bank::B), Bank::B));
+    assert_eq!(
+        (s.running, s.active, s.next_boot),
+        (Some(Bank::A), Some(Bank::B), Bank::B)
+    );
     assert_eq!(s.banks[1].version.as_deref(), Some("3_0_0"));
     assert_eq!(s.banks[1].image_name, "3_0_0_D60_firmware.bin");
     assert_eq!(s.trial.unwrap().previous_bank, Bank::A);
     let (ops, before) = (nand.ops(), nand.snapshot());
     inspect(&mut m, CMD_A, Some(dir.path())).unwrap();
-    assert_eq!((nand.ops(), nand.snapshot()), (ops, before), "inspect never writes");
+    assert_eq!(
+        (nand.ops(), nand.snapshot()),
+        (ops, before),
+        "inspect never writes"
+    );
 
     // Inspecting an erased flash works and reports nothing bootable.
     let empty = MemNand::new();
@@ -784,15 +1029,28 @@ fn inspect_reports_banks_and_next_boot() {
 /// After a power cut anywhere, boot2 must pick a bank that holds a
 /// complete image: the old one in the kept bank, or (only once committed)
 /// the new one in the target.
-fn assert_boots_whole_image(nand: &MemNand, keep: (&Image, Bank), new: (&Image, Bank), ctx: &str) -> Bank {
+fn assert_boots_whole_image(
+    nand: &MemNand,
+    keep: (&Image, Bank),
+    new: (&Image, Bank),
+    ctx: &str,
+) -> Bank {
     let mut m = nand.clone();
     let boot = boot2::simulate(&mut m).unwrap();
-    assert!(boot.kernel.is_ok(), "{ctx}: boot2 would not load a kernel: {:?}", boot.kernel);
+    assert!(
+        boot.kernel.is_ok(),
+        "{ctx}: boot2 would not load a kernel: {:?}",
+        boot.kernel
+    );
     let (img, bank) = if boot.side == keep.1 { keep } else { new };
     assert_eq!(boot.side, bank);
     let loaded = boot2::load_kernel(&mut m, bank).unwrap().unwrap();
     assert_eq!(loaded, img.kernel, "{ctx}: kernel of the bank boot2 picked");
-    assert_eq!(stored(nand, bank::rootfs_part(bank), img.rootfs.len()), img.rootfs, "{ctx}: rootfs");
+    assert_eq!(
+        stored(nand, bank::rootfs_part(bank), img.rootfs.len()),
+        img.rootfs,
+        "{ctx}: rootfs"
+    );
     if bank == new.1 {
         // A committed target is clean past the image too (JFFS2 scans it all).
         let mut r = m.open(bank::rootfs_part(bank)).unwrap();
@@ -831,7 +1089,10 @@ fn power_cut_at_every_flash_operation_during_install() {
                 nand.cut_after(cut, seed);
                 let r = install(&nand, model, CMD_A, &new.eff);
                 assert!(nand.is_dead(), "cut {cut} did not fire");
-                assert!(r.is_err(), "an interrupted install must not report success (cut {cut})");
+                assert!(
+                    r.is_err(),
+                    "an interrupted install must not report success (cut {cut})"
+                );
                 nand.power_on();
                 let ctx = format!("{model} cut {cut}/{total} seed {seed}");
                 let side = assert_boots_whole_image(&nand, (&old, Bank::A), (&new, Bank::B), &ctx);
@@ -840,7 +1101,8 @@ fn power_cut_at_every_flash_operation_during_install() {
                 } else {
                     // Still on the old bank: installing again must work
                     // from whatever state the cut left.
-                    install(&nand, model, CMD_A, &new.eff).unwrap_or_else(|e| panic!("{ctx}: retry: {e}"));
+                    install(&nand, model, CMD_A, &new.eff)
+                        .unwrap_or_else(|e| panic!("{ctx}: retry: {e}"));
                     assert_bank_holds(&nand, Bank::B, &new);
                     assert_bank_holds(&nand, Bank::A, &old);
                     let mut m = nand.clone();
@@ -849,7 +1111,10 @@ fn power_cut_at_every_flash_operation_during_install() {
             }
         }
         // Cuts inside the final ctrl rewrite land on the new image.
-        assert!(booted_new > 0, "{model}: no cut landed after the commit point");
+        assert!(
+            booted_new > 0,
+            "{model}: no cut landed after the commit point"
+        );
     }
 }
 
@@ -883,7 +1148,8 @@ fn power_cut_at_every_flash_operation_during_rollback() {
                 let ctx = format!("{model} rollback cut {cut}/{total} seed {seed}");
                 assert_boots_whole_image(&nand, (&old, Bank::A), (&new, Bank::B), &ctx);
                 // Rolling back again completes.
-                trial::rollback(&mut m, model, CMD_B, Bank::A).unwrap_or_else(|e| panic!("{ctx}: retry: {e}"));
+                trial::rollback(&mut m, model, CMD_B, Bank::A)
+                    .unwrap_or_else(|e| panic!("{ctx}: retry: {e}"));
                 assert_eq!(boot2::simulate(&mut m).unwrap().side, Bank::A);
             }
         }
@@ -943,17 +1209,32 @@ fn one_update_at_a_time() {
     let meanwhile = || {
         let (ops, before) = (nand.ops(), nand.snapshot());
         let e = install_in(&nand, Model::D60, CMD_A, &other.eff, dir.path()).unwrap_err();
-        assert!(matches!(&e, UpdateError::Refused(m) if m.contains("another firmware update")), "{e}");
+        assert!(
+            matches!(&e, UpdateError::Refused(m) if m.contains("another firmware update")),
+            "{e}"
+        );
         let e = Updater::new(&mut nand.clone(), Model::D60, CMD_A, dir.path())
             .install_eff_file(std::io::Cursor::new(&other.eff))
             .unwrap_err();
         assert!(matches!(e, UpdateError::Refused(_)), "{e}");
-        assert!(matches!(abandon(&mut nand.clone(), Model::D60, dir.path()), Err(UpdateError::Refused(_))));
-        assert!(matches!(crate::lock::acquire(dir.path()), Err(UpdateError::Refused(_))));
+        assert!(matches!(
+            abandon(&mut nand.clone(), Model::D60, dir.path()),
+            Err(UpdateError::Refused(_))
+        ));
+        assert!(matches!(
+            crate::lock::acquire(dir.path()),
+            Err(UpdateError::Refused(_))
+        ));
         assert_eq!((nand.ops(), nand.snapshot()), (ops, before));
     };
-    let reader = Midway { data: &new.eff, pos: 0, at_half: Some(meanwhile) };
-    Updater::new(&mut m, Model::D60, CMD_A, dir.path()).install_eff(reader).unwrap();
+    let reader = Midway {
+        data: &new.eff,
+        pos: 0,
+        at_half: Some(meanwhile),
+    };
+    Updater::new(&mut m, Model::D60, CMD_A, dir.path())
+        .install_eff(reader)
+        .unwrap();
     assert_bank_holds(&nand, Bank::B, &new);
     assert_eq!(boot2::simulate(&mut m).unwrap().side, Bank::B);
     // The lock went with the update.
@@ -976,16 +1257,30 @@ fn no_update_while_an_image_is_on_trial_until_it_is_abandoned() {
     for cmdline in [CMD_A, CMD_B] {
         let (ops, before) = (nand.ops(), nand.snapshot());
         let e = install_in(&nand, Model::D60, cmdline, &other.eff, dir.path()).unwrap_err();
-        assert!(matches!(&e, UpdateError::Refused(m) if m.contains("dphone update abandon")), "{e}");
+        assert!(
+            matches!(&e, UpdateError::Refused(m) if m.contains("dphone update abandon")),
+            "{e}"
+        );
         let e = Updater::new(&mut m, Model::D60, cmdline, dir.path())
             .install_eff_file(std::io::Cursor::new(&other.eff))
             .unwrap_err();
         assert!(matches!(e, UpdateError::Refused(_)), "{e}");
-        assert_eq!((nand.ops(), nand.snapshot()), (ops, before), "refused before any flash operation");
-        assert_eq!(trial::load(dir.path()).unwrap().boots, 0, "the record is as it was");
+        assert_eq!(
+            (nand.ops(), nand.snapshot()),
+            (ops, before),
+            "refused before any flash operation"
+        );
+        assert_eq!(
+            trial::load(dir.path()).unwrap().boots,
+            0,
+            "the record is as it was"
+        );
     }
     // Giving it up selects the bank to return to and removes the record.
-    assert_eq!(abandon(&mut m, Model::D60, dir.path()).unwrap(), Some(Bank::A));
+    assert_eq!(
+        abandon(&mut m, Model::D60, dir.path()).unwrap(),
+        Some(Bank::A)
+    );
     assert_eq!(boot2::simulate(&mut m).unwrap().side, Bank::A);
     assert_eq!(trial::load(dir.path()), None);
     assert_bank_holds(&nand, Bank::A, &old);
@@ -1009,13 +1304,13 @@ fn a_bad_file_touches_neither_the_flash_nor_the_trial_record() {
     let new = image("D60", "3_0_0", 3, kl, rl);
     let len = new.eff.len();
     let cases: Vec<(Option<usize>, usize)> = vec![
-        (Some(116 + 400 + 160 + 5000), len),      // a flipped bit in the kernel
+        (Some(116 + 400 + 160 + 5000), len), // a flipped bit in the kernel
         (Some(116 + 400 + 160 + kl + 9000), len), // in the rootfs
-        (Some(len - 20), len),                    // in the last blocks
-        (None, len - 16),                         // one AES block short
-        (None, len / 2),                          // cut in the rootfs
-        (None, 116 + 400 + 160 + 2000),           // cut in the kernel
-        (None, 100),                              // cut in the envelope
+        (Some(len - 20), len),               // in the last blocks
+        (None, len - 16),                    // one AES block short
+        (None, len / 2),                     // cut in the rootfs
+        (None, 116 + 400 + 160 + 2000),      // cut in the kernel
+        (None, 100),                         // cut in the envelope
     ];
     for (flip, end) in cases {
         let nand = phone(Model::D60, &old, &old, Bank::A);
@@ -1024,13 +1319,19 @@ fn a_bad_file_touches_neither_the_flash_nor_the_trial_record() {
         if let Some(at) = flip {
             file[at] ^= 0x01;
         }
-        assert!(matches!(check_eff(&file[..], Model::D60), Err(UpdateError::Image(_))));
+        assert!(matches!(
+            check_eff(&file[..], Model::D60),
+            Err(UpdateError::Image(_))
+        ));
         let (ops, before) = (nand.ops(), nand.snapshot());
         let mut m = nand.clone();
         let err = Updater::new(&mut m, Model::D60, CMD_A, dir.path())
             .install_eff_file(std::io::Cursor::new(&file))
             .unwrap_err();
-        assert!(matches!(err, UpdateError::Image(_)), "{flip:?} {end}: {err}");
+        assert!(
+            matches!(err, UpdateError::Image(_)),
+            "{flip:?} {end}: {err}"
+        );
         assert_eq!(nand.ops(), ops, "no flash operation ({flip:?} {end})");
         assert_eq!(nand.snapshot(), before);
         assert_eq!(trial::load(dir.path()), None);
@@ -1048,10 +1349,16 @@ fn a_bad_file_touches_neither_the_flash_nor_the_trial_record() {
     assert!(matches!(err, UpdateError::WrongModel { .. }), "{err}");
     assert_eq!(nand.ops(), ops);
     // A D80 has no banks: nothing is read or written for an attempt on one.
-    assert!(Updater::new(&mut m, Model::D80, CMD_A, dir.path()).install_eff_file(std::io::Cursor::new(&new.eff)).is_err());
+    assert!(
+        Updater::new(&mut m, Model::D80, CMD_A, dir.path())
+            .install_eff_file(std::io::Cursor::new(&new.eff))
+            .is_err()
+    );
     assert_eq!(nand.ops(), ops);
     assert_eq!(check_eff(&new.eff[..], Model::D60).unwrap(), "3_0_0");
-    Updater::new(&mut m, Model::D60, CMD_A, dir.path()).install_eff_file(std::io::Cursor::new(&new.eff)).unwrap();
+    Updater::new(&mut m, Model::D60, CMD_A, dir.path())
+        .install_eff_file(std::io::Cursor::new(&new.eff))
+        .unwrap();
     assert_bank_holds(&nand, Bank::B, &new);
     assert_eq!(trial::load(dir.path()).unwrap().trial_bank, Some(Bank::B));
 }
@@ -1068,14 +1375,22 @@ fn a_bad_stream_leaves_the_selection_and_the_trial_record_alone() {
     let mut m = nand.clone();
     let before = nand.snapshot();
     let err = Updater::new(&mut m, Model::D60, CMD_A, dir.path())
-        .install_eff(Tamper { data: &new.eff, pos: 0, flip: None, end: new.eff.len() / 2 })
+        .install_eff(Tamper {
+            data: &new.eff,
+            pos: 0,
+            flip: None,
+            end: new.eff.len() / 2,
+        })
         .unwrap_err();
     assert!(matches!(err, UpdateError::Image(_)), "{err}");
     assert_eq!(boot2::simulate(&mut m).unwrap().side, Bank::A);
     assert_bank_holds(&nand, Bank::A, &old);
     assert!(!trial::record_path(dir.path()).exists());
     let rec = ctrl::read(m.open("ctrl").unwrap().as_mut()).unwrap();
-    assert!(!rec.sides[1].is_valid(), "the half-written bank cannot be selected");
+    assert!(
+        !rec.sides[1].is_valid(),
+        "the half-written bank cannot be selected"
+    );
     // Nothing but the spare bank and its header in ctrl changed.
     let after = nand.snapshot();
     for (i, (name, _)) in crate::memnand::PARTS.iter().enumerate() {
@@ -1092,7 +1407,11 @@ fn flash_corrupted_after_writing_is_caught_before_the_bank_is_selected() {
     let (kl, rl) = sizes();
     let old = image("D60", "2_9_28", 1, kl, rl);
     let new = image("D60", "3_0_0", 3, kl, rl);
-    for (part, offset) in [("k1", 2 * BLOCK as usize + 77), ("root1", 4 * BLOCK as usize + 5), ("root1", rl + 2000)] {
+    for (part, offset) in [
+        ("k1", 2 * BLOCK as usize + 77),
+        ("root1", 4 * BLOCK as usize + 5),
+        ("root1", rl + 2000),
+    ] {
         let nand = phone(Model::D60, &old, &old, Bank::A);
         let dir = tempfile::tempdir().unwrap();
         let mut m = nand.clone();
@@ -1108,7 +1427,10 @@ fn flash_corrupted_after_writing_is_caught_before_the_bank_is_selected() {
             .install_eff(&new.eff[..])
             .unwrap_err();
         assert!(hit);
-        assert!(matches!(err, UpdateError::Verify(_)), "{part} {offset}: {err}");
+        assert!(
+            matches!(err, UpdateError::Verify(_)),
+            "{part} {offset}: {err}"
+        );
         assert_eq!(boot2::simulate(&mut m).unwrap().side, Bank::A);
         let rec = ctrl::read(m.open("ctrl").unwrap().as_mut()).unwrap();
         assert!(!rec.sides[1].is_valid());
@@ -1126,22 +1448,50 @@ fn a_staged_image_is_selected_only_by_the_commit() {
     let nand = phone(Model::D60, &old, &old, Bank::A);
     let dir = tempfile::tempdir().unwrap();
     let mut m = nand.clone();
-    let staged = Updater::new(&mut m, Model::D60, CMD_A, dir.path()).stage_eff(&new.eff[..]).unwrap();
-    assert!(matches!(staged.target, Target::Bank { bank: Bank::B, previous: Bank::A, .. }), "{:?}", staged.target);
+    let staged = Updater::new(&mut m, Model::D60, CMD_A, dir.path())
+        .stage_eff(&new.eff[..])
+        .unwrap();
+    assert!(
+        matches!(
+            staged.target,
+            Target::Bank {
+                bank: Bank::B,
+                previous: Bank::A,
+                ..
+            }
+        ),
+        "{:?}",
+        staged.target
+    );
     assert_eq!(staged.version, "3_0_0");
     assert_eq!(boot2::simulate(&mut m).unwrap().side, Bank::A);
     assert!(!ctrl::read(m.open("ctrl").unwrap().as_mut()).unwrap().sides[1].is_valid());
     assert!(!trial::record_path(dir.path()).exists());
     // The bank changed since: the commit refuses, and nothing is selected.
     nand.flip_bit("root1", 3 * BLOCK as usize);
-    let err = Updater::new(&mut m, Model::D60, CMD_A, dir.path()).commit(&staged).unwrap_err();
+    let err = Updater::new(&mut m, Model::D60, CMD_A, dir.path())
+        .commit(&staged)
+        .unwrap_err();
     assert!(matches!(err, UpdateError::Verify(_)), "{err}");
     assert_eq!(boot2::simulate(&mut m).unwrap().side, Bank::A);
     assert!(!trial::record_path(dir.path()).exists());
     nand.flip_bit("root1", 3 * BLOCK as usize);
     // As staged: selected, with the trial recorded.
-    let done = Updater::new(&mut m, Model::D60, CMD_A, dir.path()).commit(&staged).unwrap();
-    assert!(matches!(done.target, Target::Bank { bank: Bank::B, previous: Bank::A, .. }), "{:?}", done.target);
+    let done = Updater::new(&mut m, Model::D60, CMD_A, dir.path())
+        .commit(&staged)
+        .unwrap();
+    assert!(
+        matches!(
+            done.target,
+            Target::Bank {
+                bank: Bank::B,
+                previous: Bank::A,
+                ..
+            }
+        ),
+        "{:?}",
+        done.target
+    );
     assert_eq!(boot2::simulate(&mut m).unwrap().side, Bank::B);
     assert_bank_holds(&nand, Bank::B, &new);
     assert_eq!(trial::load(dir.path()).unwrap().previous_bank, Bank::A);
@@ -1161,12 +1511,19 @@ fn verify_bank_compares_both_components_with_the_header() {
     assert_eq!(verify_bank(&mut m, Bank::A, &a.header).unwrap(), Ok(()));
     assert_eq!(verify_bank(&mut m, Bank::B, &b.header).unwrap(), Ok(()));
     nand.load("root1", &b.rootfs[..2 * BLOCK as usize]);
-    let why = verify_bank(&mut m, Bank::B, &b.header).unwrap().unwrap_err();
+    let why = verify_bank(&mut m, Bank::B, &b.header)
+        .unwrap()
+        .unwrap_err();
     assert!(why.contains("root file system"), "{why}");
-    assert!(inspect(&mut m, CMD_A, None).unwrap().banks[1].bootable(), "boot2's own checks still pass");
+    assert!(
+        inspect(&mut m, CMD_A, None).unwrap().banks[1].bootable(),
+        "boot2's own checks still pass"
+    );
     nand.load("root1", &b.rootfs);
     nand.flip_bit("k1", 5000);
-    let why = verify_bank(&mut m, Bank::B, &b.header).unwrap().unwrap_err();
+    let why = verify_bank(&mut m, Bank::B, &b.header)
+        .unwrap()
+        .unwrap_err();
     assert!(why.contains("kernel"), "{why}");
     assert_eq!(verify_bank(&mut m, Bank::A, &a.header).unwrap(), Ok(()));
     assert_eq!(nand.ops(), ops, "verifying never writes");
@@ -1179,7 +1536,12 @@ fn verify_bank_compares_both_components_with_the_header() {
 #[test]
 fn the_shared_record_code_agrees_with_the_typed_record() {
     use opendeskphone_ctrl::record;
-    for bytes in [unhex(D60_DUMP), unhex(D40_DUMP), unhex(D50_DUMP), d60_live()] {
+    for bytes in [
+        unhex(D60_DUMP),
+        unhex(D40_DUMP),
+        unhex(D50_DUMP),
+        d60_live(),
+    ] {
         let rec = CtrlRecord::parse(&bytes).unwrap();
         assert!(record::valid(&bytes));
         assert_eq!(record::active(&bytes), rec.active);
@@ -1208,7 +1570,11 @@ fn the_shared_record_code_agrees_with_the_typed_record() {
     // The layout the early stage takes from `digium_board=` is the family's.
     for model in Model::ALL {
         let cmdline = format!("console=ttyAMA0 digium_board={model} root=/dev/mtdblock6 ro");
-        assert_eq!(opendeskphone_ctrl::boot::replication(&cmdline), repl_of(model), "{model}");
+        assert_eq!(
+            opendeskphone_ctrl::boot::replication(&cmdline),
+            repl_of(model),
+            "{model}"
+        );
     }
 }
 
@@ -1219,7 +1585,11 @@ impl opendeskphone_ctrl::Flash for Raw {
     type Error = opendeskphone_hal::HalError;
     fn geometry(&self) -> opendeskphone_ctrl::Geometry {
         let i = self.0.info();
-        opendeskphone_ctrl::Geometry { size: i.size, erase_size: i.erase_size, write_size: i.write_size }
+        opendeskphone_ctrl::Geometry {
+            size: i.size,
+            erase_size: i.erase_size,
+            write_size: i.write_size,
+        }
     }
     fn is_bad(&mut self, offset: u64) -> Result<bool, Self::Error> {
         self.0.is_bad(offset)
@@ -1258,17 +1628,24 @@ fn the_early_stage_goes_back_exactly_as_the_updater_would() {
         let text = std::fs::read(trial::record_path(dir.path())).unwrap();
         let mut trial = Trial::parse(&text).unwrap();
         for _ in 0..3 {
-            let boot::Step::Count(next) = boot::step(Some(1), Some(trial)) else { panic!("not counted") };
+            let boot::Step::Count(next) = boot::step(Some(1), Some(trial)) else {
+                panic!("not counted")
+            };
             trial = next;
         }
-        let boot::Step::GoBack(trial) = boot::step(Some(1), Some(trial)) else { panic!("did not go back") };
+        let boot::Step::GoBack(trial) = boot::step(Some(1), Some(trial)) else {
+            panic!("did not go back")
+        };
         assert_eq!(trial.previous_bank, 0);
         // What the updater's parser makes of the record as the early stage
         // stores it.
         let mut buf = [0u8; opendeskphone_ctrl::trial::TEXT_MAX];
         let n = trial.format(&mut buf);
         let typed = trial::TrialRecord::parse(std::str::from_utf8(&buf[..n]).unwrap()).unwrap();
-        assert_eq!((typed.previous_bank, typed.trial_bank, typed.boots), (Bank::A, Some(Bank::B), 4));
+        assert_eq!(
+            (typed.previous_bank, typed.trial_bank, typed.boots),
+            (Bank::A, Some(Bank::B), 4)
+        );
 
         // The updater's way back, on a copy.
         let reference = nand.clone_contents();
@@ -1281,14 +1658,27 @@ fn the_early_stage_goes_back_exactly_as_the_updater_would() {
         assert!(record::side_valid(&current, trial.previous_bank as usize));
         let wanted = record::with_active(&current, trial.previous_bank as u32);
         let mut scratch = vec![0u8; 2 * BLOCK as usize];
-        assert!(matches!(opendeskphone_ctrl::write(&mut part, &wanted, boot::replication(&cmdline), &mut scratch), Ok(0)));
+        assert!(matches!(
+            opendeskphone_ctrl::write(
+                &mut part,
+                &wanted,
+                boot::replication(&cmdline),
+                &mut scratch
+            ),
+            Ok(0)
+        ));
         assert_eq!(nand.contents("ctrl"), reference.contents("ctrl"), "{model}");
         assert_eq!(boot2::simulate(&mut m).unwrap().side, Bank::A);
         assert_bank_holds(&nand, Bank::A, &old);
         // Too little scratch space is refused before anything is erased.
         let ops = nand.ops();
         let other = record::with_active(&current, 1);
-        let e = opendeskphone_ctrl::write(&mut part, &other, boot::replication(&cmdline), &mut scratch[..BLOCK as usize]);
+        let e = opendeskphone_ctrl::write(
+            &mut part,
+            &other,
+            boot::replication(&cmdline),
+            &mut scratch[..BLOCK as usize],
+        );
         assert!(matches!(e, Err(opendeskphone_ctrl::WriteError::Geometry)));
         assert_eq!(nand.ops(), ops);
     }

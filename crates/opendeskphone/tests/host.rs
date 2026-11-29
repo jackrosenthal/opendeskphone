@@ -14,7 +14,10 @@ fn temp() -> tempfile::TempDir {
     if dir.path().as_os_str().len() < 60 {
         return dir;
     }
-    tempfile::Builder::new().prefix("dp").tempdir_in("/tmp").unwrap()
+    tempfile::Builder::new()
+        .prefix("dp")
+        .tempdir_in("/tmp")
+        .unwrap()
 }
 
 fn wait_for(what: &str, timeout: Duration, mut check: impl FnMut() -> bool) {
@@ -34,11 +37,13 @@ fn child_of(parent: u32) -> Option<i32> {
         .filter(|pid| {
             // "PID (COMM) STATE PPID ..."; COMM may itself hold spaces and
             // parentheses, so the fields are counted from its last ')'.
-            std::fs::read_to_string(format!("/proc/{pid}/stat")).ok().is_some_and(|stat| {
-                stat.rsplit_once(')')
-                    .and_then(|(_, rest)| rest.split_ascii_whitespace().nth(1)?.parse::<u32>().ok())
-                    == Some(parent)
-            })
+            std::fs::read_to_string(format!("/proc/{pid}/stat"))
+                .ok()
+                .is_some_and(|stat| {
+                    stat.rsplit_once(')').and_then(|(_, rest)| {
+                        rest.split_ascii_whitespace().nth(1)?.parse::<u32>().ok()
+                    }) == Some(parent)
+                })
         })
         .collect();
     children.sort_unstable();
@@ -51,7 +56,11 @@ struct ShowOnPanic(PathBuf);
 impl Drop for ShowOnPanic {
     fn drop(&mut self) {
         if std::thread::panicking() {
-            eprintln!("--- {} ---\n{}", self.0.display(), std::fs::read_to_string(&self.0).unwrap_or_default());
+            eprintln!(
+                "--- {} ---\n{}",
+                self.0.display(),
+                std::fs::read_to_string(&self.0).unwrap_or_default()
+            );
         }
     }
 }
@@ -73,7 +82,11 @@ impl Drop for KillOnDrop {
 }
 
 fn diag(socket: &Path, args: &[&str]) -> (i32, String, String) {
-    let out = Command::new(BIN).args(args).env("DPHONE_DIAG_SOCKET", socket).output().unwrap();
+    let out = Command::new(BIN)
+        .args(args)
+        .env("DPHONE_DIAG_SOCKET", socket)
+        .output()
+        .unwrap();
     (
         out.status.code().unwrap_or(-1),
         String::from_utf8_lossy(&out.stdout).into_owned(),
@@ -115,17 +128,26 @@ fn diag_commands_and_restart() {
 
     let (code, out, _) = diag(&socket, &["version"]);
     assert_eq!(code, 0);
-    assert!(out.contains("Open Desk Phone") && out.contains("model D40"), "{out}");
+    assert!(
+        out.contains("Open Desk Phone") && out.contains("model D40"),
+        "{out}"
+    );
 
     // The subsystems wired into the main role answer.
     let (code, out, _) = diag(&socket, &["state", "system"]);
     assert_eq!(code, 0);
-    assert!(out.contains("D40") && out.contains("simulated: true"), "{out}");
+    assert!(
+        out.contains("D40") && out.contains("simulated: true"),
+        "{out}"
+    );
     let (code, out, _) = diag(&socket, &["config", "get", "network_enable_dhcp"]);
     assert_eq!(code, 0, "{out}");
     let (code, out, _) = diag(&socket, &["hal", "status"]);
     assert_eq!(code, 0);
-    assert!(out.contains("simulator") && out.contains("240x120"), "{out}");
+    assert!(
+        out.contains("simulator") && out.contains("240x120"),
+        "{out}"
+    );
     let (code, out, _) = diag(&socket, &["audio"]);
     assert_eq!(code, 0);
     assert!(out.contains("engine: running"), "{out}");
@@ -146,7 +168,9 @@ fn diag_commands_and_restart() {
     assert_eq!(code, 1);
     assert!(err.contains("the D40 has no touchscreen"), "{err}");
 
-    wait_for("healthy", Duration::from_secs(10), || diag(&socket, &["health"]).0 == 0);
+    wait_for("healthy", Duration::from_secs(10), || {
+        diag(&socket, &["health"]).0 == 0
+    });
     let (code, out, _) = diag(&socket, &["log", "-n", "50"]);
     assert_eq!(code, 0);
     assert!(out.contains("main role starting"), "{out}");
@@ -166,26 +190,52 @@ fn a_phone_with_no_server_and_no_accounts_shows_the_server_menu() {
     // A SIP port of the phone's own: the DPMA client starts once the SIP
     // stack has its port, and the other tests of this file, which run at
     // the same time, each have a simulator that asks for 5060.
-    let sip_port = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let sip_port = std::net::UdpSocket::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
     std::fs::create_dir_all(dir.path().join("nv")).unwrap();
     std::fs::write(
         dir.path().join("nv/ui-config.xml"),
-        format!("<config>\n    <setting id=\"transport_udp_port\" value=\"{sip_port}\" />\n</config>\n"),
+        format!(
+            "<config>\n    <setting id=\"transport_udp_port\" value=\"{sip_port}\" />\n</config>\n"
+        ),
     )
     .unwrap();
     let (_main, socket) = start_main(dir.path(), &["--no-ssh"]);
     wait_for("diag socket", Duration::from_secs(10), || socket.exists());
     let state = |topic: &str| diag(&socket, &["state", topic]).1;
-    wait_for("the server menu", Duration::from_secs(30), || state("ui").contains("screen: \"provisioning\""));
-    assert!(state("system").contains("phase: Provisioning"), "{}", state("system"));
+    wait_for("the server menu", Duration::from_secs(30), || {
+        state("ui").contains("screen: \"provisioning\"")
+    });
+    assert!(
+        state("system").contains("phase: Provisioning"),
+        "{}",
+        state("system")
+    );
     // Setup shows from the end of start-up; the client then starts and
     // waits for a server.
-    wait_for("the client waiting for a server", Duration::from_secs(30), || state("provisioning").contains("phase: AwaitingServer"));
+    wait_for(
+        "the client waiting for a server",
+        Duration::from_secs(30),
+        || state("provisioning").contains("phase: AwaitingServer"),
+    );
     // The rows are "Enter address..." and "Use without a server".
     assert_eq!(diag(&socket, &["key", "down", "select"]).0, 0);
-    wait_for("the idle screen", Duration::from_secs(10), || state("ui").contains("screen: \"idle\""));
-    assert!(state("system").contains("phase: Running"), "{}", state("system"));
-    assert!(state("provisioning").contains("phase: Standalone"), "{}", state("provisioning"));
+    wait_for("the idle screen", Duration::from_secs(10), || {
+        state("ui").contains("screen: \"idle\"")
+    });
+    assert!(
+        state("system").contains("phase: Running"),
+        "{}",
+        state("system")
+    );
+    assert!(
+        state("provisioning").contains("phase: Standalone"),
+        "{}",
+        state("provisioning")
+    );
 }
 
 /// The D80 is operated by touch: `dphone touch` taps the server menu's
@@ -194,34 +244,65 @@ fn a_phone_with_no_server_and_no_accounts_shows_the_server_menu() {
 fn a_d80_is_operated_by_touch() {
     let dir = temp();
     // A SIP port of the phone's own (see the test above).
-    let sip_port = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let sip_port = std::net::UdpSocket::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
     std::fs::create_dir_all(dir.path().join("nv")).unwrap();
     std::fs::write(
         dir.path().join("nv/ui-config.xml"),
-        format!("<config>\n    <setting id=\"transport_udp_port\" value=\"{sip_port}\" />\n</config>\n"),
+        format!(
+            "<config>\n    <setting id=\"transport_udp_port\" value=\"{sip_port}\" />\n</config>\n"
+        ),
     )
     .unwrap();
     let (_main, socket) = start_main_as(dir.path(), "d80", &["--no-ssh"]);
     wait_for("diag socket", Duration::from_secs(10), || socket.exists());
     let state = |topic: &str| diag(&socket, &["state", topic]).1;
-    wait_for("the server menu", Duration::from_secs(30), || state("ui").contains("screen: \"provisioning\""));
-    wait_for("the client waiting for a server", Duration::from_secs(30), || state("provisioning").contains("phase: AwaitingServer"));
+    wait_for("the server menu", Duration::from_secs(30), || {
+        state("ui").contains("screen: \"provisioning\"")
+    });
+    wait_for(
+        "the client waiting for a server",
+        Duration::from_secs(30),
+        || state("provisioning").contains("phase: AwaitingServer"),
+    );
 
     let (code, _, err) = diag(&socket, &["touch", "800", "10"]);
     assert_eq!(code, 1);
-    assert!(err.contains("(800, 10) is not on the 800x1280 screen"), "{err}");
+    assert!(
+        err.contains("(800, 10) is not on the 800x1280 screen"),
+        "{err}"
+    );
     let (code, _, err) = diag(&socket, &["touch", "10", "10", "--to", "10", "1280"]);
     assert_eq!(code, 1);
-    assert!(err.contains("(10, 1280) is not on the 800x1280 screen"), "{err}");
-    assert!(state("ui").contains("screen: \"provisioning\""), "{}", state("ui"));
+    assert!(
+        err.contains("(10, 1280) is not on the 800x1280 screen"),
+        "{err}"
+    );
+    assert!(
+        state("ui").contains("screen: \"provisioning\""),
+        "{}",
+        state("ui")
+    );
 
     // "Use without a server" is the left one of the two buttons across the
     // bottom: 96 pixels high, 12 above the bottom edge, from x 20 to 392.
     assert_eq!(diag(&socket, &["touch", "200", "1220"]).0, 0);
-    wait_for("the idle screen", Duration::from_secs(10), || state("ui").contains("screen: \"idle\""));
-    assert!(state("provisioning").contains("phase: Standalone"), "{}", state("provisioning"));
+    wait_for("the idle screen", Duration::from_secs(10), || {
+        state("ui").contains("screen: \"idle\"")
+    });
+    assert!(
+        state("provisioning").contains("phase: Standalone"),
+        "{}",
+        state("provisioning")
+    );
     // A drag is taken too.
-    let (code, _, err) = diag(&socket, &["touch", "400", "1000", "--to", "400", "300", "--steps", "5"]);
+    let (code, _, err) = diag(
+        &socket,
+        &["touch", "400", "1000", "--to", "400", "300", "--steps", "5"],
+    );
     assert_eq!(code, 0, "{err}");
 }
 
@@ -243,9 +324,21 @@ fn a_factory_reset_from_the_menu_leads_to_the_server_menu() {
     // SIP stack has bound its port, so the phone has a SIP port of its own:
     // 5060 may be held by the other tests of this file, which run at the
     // same time, or by a SIP server on the machine.
-    let sip_port = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    put("ui-config.xml", &format!("<config>\n    <setting id=\"transport_udp_port\" value=\"{sip_port}\" />\n</config>\n"));
-    put("configurator.xml", "<config>\n    <setting id=\"config_server_url\" value=\"sip:proxy@127.0.0.1:9\" />\n</config>\n");
+    let sip_port = std::net::UdpSocket::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    put(
+        "ui-config.xml",
+        &format!(
+            "<config>\n    <setting id=\"transport_udp_port\" value=\"{sip_port}\" />\n</config>\n"
+        ),
+    );
+    put(
+        "configurator.xml",
+        "<config>\n    <setting id=\"config_server_url\" value=\"sip:proxy@127.0.0.1:9\" />\n</config>\n",
+    );
     put(
         "fetched-config.xml",
         "<config>\n<accounts>\n<account index=\"0\" account_id=\"100\" username=\"100\" password=\"x\" authname=\"100\" line_label=\"100\" register=\"1\" type=\"sip\">\n<host_primary server=\"127.0.0.1\" port=\"9\" transport=\"udp\" />\n</account>\n</accounts>\n<setting id=\"opendeskphone_ssh_enabled\" value=\"1\" />\n</config>\n",
@@ -257,45 +350,95 @@ fn a_factory_reset_from_the_menu_leads_to_the_server_menu() {
     let state = |socket: &Path, topic: &str| diag(socket, &["state", topic]).1;
     let screen = |socket: &Path| {
         let ui = state(socket, "ui");
-        ui.lines().find(|l| l.trim_start().starts_with("screen:")).unwrap_or_default().trim().to_string()
+        ui.lines()
+            .find(|l| l.trim_start().starts_with("screen:"))
+            .unwrap_or_default()
+            .trim()
+            .to_string()
     };
     let (mut main, socket) = start_main(dir.path(), &["--no-ssh"]);
     wait_for("diag socket", Duration::from_secs(10), || socket.exists());
-    wait_for("the idle screen of a provisioned phone", Duration::from_secs(30), || screen(&socket) == "screen: \"idle\",");
-    assert!(state(&socket, "system").contains("phase: Running"), "{}", state(&socket, "system"));
-    wait_for("the provisioned account", Duration::from_secs(30), || state(&socket, "accounts").contains("\"100\""));
+    wait_for(
+        "the idle screen of a provisioned phone",
+        Duration::from_secs(30),
+        || screen(&socket) == "screen: \"idle\",",
+    );
+    assert!(
+        state(&socket, "system").contains("phase: Running"),
+        "{}",
+        state(&socket, "system")
+    );
+    wait_for("the provisioned account", Duration::from_secs(30), || {
+        state(&socket, "accounts").contains("\"100\"")
+    });
 
     // Menu, Settings, Reset, Factory reset, Yes.
     let press = |keys: &[&str], want: &str| {
         let mut args = vec!["key"];
         args.extend_from_slice(keys);
         assert_eq!(diag(&socket, &args).0, 0, "{keys:?}");
-        wait_for(want, Duration::from_secs(10), || screen(&socket) == format!("screen: \"{want}\","));
+        wait_for(want, Duration::from_secs(10), || {
+            screen(&socket) == format!("screen: \"{want}\",")
+        });
     };
     press(&["menu"], "menu");
-    press(&["down", "down", "down", "down", "down", "select"], "settings");
+    press(
+        &["down", "down", "down", "down", "down", "select"],
+        "settings",
+    );
     press(&["down", "down", "down", "down", "select"], "reset");
     press(&["down", "down", "down", "select"], "confirm");
     assert_eq!(diag(&socket, &["key", "select"]).0, 0);
     // The marker is written and the main role goes down for the restart.
     let status = main.0.wait().unwrap();
-    assert!(nv.join("factory-reset").exists(), "the marker (exit {status:?})");
-    assert!(nv.join("configurator.xml").exists(), "the reset itself is for the next start");
+    assert!(
+        nv.join("factory-reset").exists(),
+        "the marker (exit {status:?})"
+    );
+    assert!(
+        nv.join("configurator.xml").exists(),
+        "the reset itself is for the next start"
+    );
 
     // The next start.
     let (_main, socket) = start_main(dir.path(), &["--no-ssh"]);
-    wait_for("diag socket again", Duration::from_secs(10), || socket.exists() && diag(&socket, &["ping"]).0 == 0);
-    wait_for("the server menu after the reset", Duration::from_secs(30), || screen(&socket) == "screen: \"provisioning\",");
-    for gone in ["factory-reset", "configurator.xml", "fetched-config.xml", "opendeskphone/settings.txtpb", "opendeskphone/net-no-bridge", "systime"] {
+    wait_for("diag socket again", Duration::from_secs(10), || {
+        socket.exists() && diag(&socket, &["ping"]).0 == 0
+    });
+    wait_for(
+        "the server menu after the reset",
+        Duration::from_secs(30),
+        || screen(&socket) == "screen: \"provisioning\",",
+    );
+    for gone in [
+        "factory-reset",
+        "configurator.xml",
+        "fetched-config.xml",
+        "opendeskphone/settings.txtpb",
+        "opendeskphone/net-no-bridge",
+        "systime",
+    ] {
         assert!(!nv.join(gone).exists(), "{gone} survived the reset");
     }
-    assert!(state(&socket, "system").contains("phase: Provisioning"), "{}", state(&socket, "system"));
-    assert!(state(&socket, "provisioning").contains("server: None"), "{}", state(&socket, "provisioning"));
+    assert!(
+        state(&socket, "system").contains("phase: Provisioning"),
+        "{}",
+        state(&socket, "system")
+    );
+    assert!(
+        state(&socket, "provisioning").contains("server: None"),
+        "{}",
+        state(&socket, "provisioning")
+    );
     // Setup was decided from nvdata when start-up ended, not left to the
     // DPMA client, which on a phone starts only once there is an address.
     let log = diag(&socket, &["log", "-n", "500"]).1;
     assert!(log.contains("the phone starts at the server menu"), "{log}");
-    assert!(!state(&socket, "accounts").contains("\"100\""), "{}", state(&socket, "accounts"));
+    assert!(
+        !state(&socket, "accounts").contains("\"100\""),
+        "{}",
+        state(&socket, "accounts")
+    );
 }
 
 /// The speaker, headset, and mute lamps follow the audio state the main
@@ -305,16 +448,29 @@ fn audio_lamps_follow_the_audio_state() {
     let dir = temp();
     let (_main, socket) = start_main(dir.path(), &["--no-ssh"]);
     wait_for("diag socket", Duration::from_secs(10), || socket.exists());
-    wait_for("audio engine", Duration::from_secs(10), || diag(&socket, &["audio"]).1.contains("engine: running"));
+    wait_for("audio engine", Duration::from_secs(10), || {
+        diag(&socket, &["audio"]).1.contains("engine: running")
+    });
     // The three lamps as the state store has them.
     let lamps = || {
         let keys = diag(&socket, &["state", "keys"]).1;
         let field = |name: &str| {
-            let rest = keys.split_once(name).unwrap_or_else(|| panic!("no {name} in: {keys}")).1;
+            let rest = keys
+                .split_once(name)
+                .unwrap_or_else(|| panic!("no {name} in: {keys}"))
+                .1;
             let color = rest.split_once("color: ").unwrap().1;
-            color.split(|c: char| !c.is_alphanumeric()).next().unwrap().to_string()
+            color
+                .split(|c: char| !c.is_alphanumeric())
+                .next()
+                .unwrap()
+                .to_string()
         };
-        [field("speaker_lamp"), field("headset_lamp"), field("mute_lamp")]
+        [
+            field("speaker_lamp"),
+            field("headset_lamp"),
+            field("mute_lamp"),
+        ]
     };
     let run = |args: &[&str]| assert_eq!(diag(&socket, args).0, 0, "{args:?}");
     assert_eq!(lamps(), ["Off", "Off", "Off"]);
@@ -322,17 +478,27 @@ fn audio_lamps_follow_the_audio_state() {
     // On-hook dialing: the speaker path with dial tone.
     run(&["audio", "path", "speaker"]);
     run(&["audio", "tone", "dial"]);
-    wait_for("speaker lamp", Duration::from_secs(5), || lamps() == ["Green", "Off", "Off"]);
+    wait_for("speaker lamp", Duration::from_secs(5), || {
+        lamps() == ["Green", "Off", "Off"]
+    });
     run(&["audio", "mute", "on"]);
-    wait_for("mute lamp", Duration::from_secs(5), || lamps() == ["Green", "Off", "Red"]);
+    wait_for("mute lamp", Duration::from_secs(5), || {
+        lamps() == ["Green", "Off", "Red"]
+    });
     run(&["audio", "path", "headset"]);
-    wait_for("headset lamp", Duration::from_secs(5), || lamps() == ["Off", "Green", "Red"]);
+    wait_for("headset lamp", Duration::from_secs(5), || {
+        lamps() == ["Off", "Green", "Red"]
+    });
     run(&["audio", "path", "handset"]);
-    wait_for("handset", Duration::from_secs(5), || lamps() == ["Off", "Off", "Red"]);
+    wait_for("handset", Duration::from_secs(5), || {
+        lamps() == ["Off", "Off", "Red"]
+    });
     run(&["audio", "mute", "off"]);
     run(&["audio", "tone", "off"]);
     run(&["audio", "path", "none"]);
-    wait_for("all off", Duration::from_secs(5), || lamps() == ["Off", "Off", "Off"]);
+    wait_for("all off", Duration::from_secs(5), || {
+        lamps() == ["Off", "Off", "Off"]
+    });
 }
 
 /// Run the binary with standard output and standard error both connected to
@@ -345,7 +511,10 @@ fn run_into_closed_pipes(socket: Option<&Path>, args: &[&str]) -> i32 {
         Stdio::from(writer)
     };
     let mut cmd = Command::new(BIN);
-    cmd.args(args).stdin(Stdio::null()).stdout(closed()).stderr(closed());
+    cmd.args(args)
+        .stdin(Stdio::null())
+        .stdout(closed())
+        .stderr(closed());
     if let Some(socket) = socket {
         cmd.env("DPHONE_DIAG_SOCKET", socket);
     }
@@ -362,28 +531,50 @@ fn output_into_a_closed_pipe_is_not_a_panic() {
     assert_eq!(run_into_closed_pipes(None, &["mount"]), 0);
     assert_eq!(run_into_closed_pipes(None, &[]), 2);
     assert_eq!(run_into_closed_pipes(None, &["update"]), 2);
-    assert_eq!(run_into_closed_pipes(None, &["update", "switch-bank", "c"]), 2);
+    assert_eq!(
+        run_into_closed_pipes(None, &["update", "switch-bank", "c"]),
+        2
+    );
     assert_eq!(run_into_closed_pipes(None, &["umount"]), 2);
-    assert_eq!(run_into_closed_pipes(None, &["umount", "/no/such/mount/point"]), 1);
-    assert_eq!(run_into_closed_pipes(None, &["main", "--no-such-option"]), 2);
-    assert_eq!(run_into_closed_pipes(None, &["supervise", "--no-such-option"]), 2);
+    assert_eq!(
+        run_into_closed_pipes(None, &["umount", "/no/such/mount/point"]),
+        1
+    );
+    assert_eq!(
+        run_into_closed_pipes(None, &["main", "--no-such-option"]),
+        2
+    );
+    assert_eq!(
+        run_into_closed_pipes(None, &["supervise", "--no-such-option"]),
+        2
+    );
 
     // Commands relayed from the main role, and the main role not being there.
     let dir = temp();
     let (_main, socket) = start_main(dir.path(), &["--no-ssh"]);
-    assert_eq!(run_into_closed_pipes(Some(&dir.path().join("none.sock")), &["ping"]), 1);
+    assert_eq!(
+        run_into_closed_pipes(Some(&dir.path().join("none.sock")), &["ping"]),
+        1
+    );
     wait_for("diag socket", Duration::from_secs(10), || socket.exists());
-    wait_for("main role", Duration::from_secs(10), || diag(&socket, &["ping"]).0 == 0);
+    wait_for("main role", Duration::from_secs(10), || {
+        diag(&socket, &["ping"]).0 == 0
+    });
     assert_eq!(run_into_closed_pipes(Some(&socket), &["state"]), 1);
     assert_eq!(run_into_closed_pipes(Some(&socket), &["help"]), 0);
-    assert_eq!(run_into_closed_pipes(Some(&socket), &["no-such-command"]), 2);
+    assert_eq!(
+        run_into_closed_pipes(Some(&socket), &["no-such-command"]),
+        2
+    );
     // Following the log would never end by itself.
     assert_eq!(run_into_closed_pipes(Some(&socket), &["log", "-f"]), 1);
 
     // The same when the reader goes away later, while the log is quiet
     // (`dphone log -f | head -1`): there is then no write to fail, so the
     // command has to notice the closed pipe by itself.
-    wait_for("healthy", Duration::from_secs(10), || diag(&socket, &["health"]).0 == 0);
+    wait_for("healthy", Duration::from_secs(10), || {
+        diag(&socket, &["health"]).0 == 0
+    });
     let quiet = |socket: &Path| {
         let lines = |socket: &Path| diag(socket, &["log", "-n", "100000"]).1.lines().count();
         let before = lines(socket);
@@ -409,7 +600,11 @@ fn output_into_a_closed_pipe_is_not_a_panic() {
     drop(reader);
     let closed = Instant::now();
     let mut follow = KillOnDrop(follow);
-    wait_for("log -f to end after its output closed", Duration::from_secs(3), || follow.0.try_wait().unwrap().is_some());
+    wait_for(
+        "log -f to end after its output closed",
+        Duration::from_secs(3),
+        || follow.0.try_wait().unwrap().is_some(),
+    );
     assert!(closed.elapsed() < Duration::from_secs(3));
     assert_eq!(follow.0.try_wait().unwrap().unwrap().code(), Some(1));
 }
@@ -447,10 +642,14 @@ fn supervisor_confirms_trial_and_restarts_main() {
     let socket = run.join("diag.sock");
 
     // The main role reports healthy; the trial is confirmed.
-    wait_for("trial confirmation", Duration::from_secs(15), || !trial.exists());
+    wait_for("trial confirmation", Duration::from_secs(15), || {
+        !trial.exists()
+    });
 
     let main_pid = |sup: &KillOnDrop| child_of(sup.0.id());
-    wait_for("main role", Duration::from_secs(10), || diag(&socket, &["ping"]).0 == 0);
+    wait_for("main role", Duration::from_secs(10), || {
+        diag(&socket, &["ping"]).0 == 0
+    });
     let first = main_pid(&sup).expect("main role pid");
 
     // Kill it: the supervisor starts another.
@@ -468,8 +667,15 @@ fn supervisor_confirms_trial_and_restarts_main() {
     // written, so "answers ping" is too early to stop it: wait until the
     // supervisor says it has heard from this instance (its second such line;
     // the first was for the instance that confirmed the trial).
-    let heard = || std::fs::read_to_string(&log).unwrap_or_default().matches("main role reports healthy").count();
-    wait_for("second instance healthy", Duration::from_secs(15), || heard() >= 2);
+    let heard = || {
+        std::fs::read_to_string(&log)
+            .unwrap_or_default()
+            .matches("main role reports healthy")
+            .count()
+    };
+    wait_for("second instance healthy", Duration::from_secs(15), || {
+        heard() >= 2
+    });
     // SAFETY: as above.
     unsafe { libc::kill(second, libc::SIGSTOP) };
     wait_for("restart after hang", Duration::from_secs(20), || {
@@ -480,7 +686,11 @@ fn supervisor_confirms_trial_and_restarts_main() {
     let third = main_pid(&sup).unwrap();
     // SAFETY: as above.
     unsafe { libc::kill(sup.0.id() as i32, libc::SIGTERM) };
-    wait_for("main role stopped", Duration::from_secs(10), || unsafe { libc::kill(third, 0) } != 0);
+    wait_for(
+        "main role stopped",
+        Duration::from_secs(10),
+        || unsafe { libc::kill(third, 0) } != 0,
+    );
 }
 
 /// Start the supervisor alone, with `main` as the main role's command line
@@ -521,22 +731,40 @@ fn start_trial_supervisor(dir: &Path, main: &[&str]) -> (KillOnDrop, PathBuf, Pa
 fn crash_looping_main_role_during_a_trial_rolls_back() {
     let dir = temp();
     // `dphone main` with an option it does not know exits with status 2.
-    let (mut sup, trial, marker, log) = start_trial_supervisor(dir.path(), &["main", "--no-such-option"]);
+    let (mut sup, trial, marker, log) =
+        start_trial_supervisor(dir.path(), &["main", "--no-such-option"]);
     let _show_log = ShowOnPanic(log.clone());
 
     // Restart delays are 1, 2, 4, and 8 s before the fifth failure.
-    wait_for("the supervisor to give up and reboot", Duration::from_secs(40), || sup.0.try_wait().unwrap().is_some());
+    wait_for(
+        "the supervisor to give up and reboot",
+        Duration::from_secs(40),
+        || sup.0.try_wait().unwrap().is_some(),
+    );
     assert_eq!(sup.0.try_wait().unwrap().unwrap().code(), Some(0));
 
-    assert_eq!(std::fs::read_to_string(&marker).expect("the rollback hook ran"), "1", "previous bank selected");
-    assert!(!trial.exists(), "the trial record is gone after the rollback");
+    assert_eq!(
+        std::fs::read_to_string(&marker).expect("the rollback hook ran"),
+        "1",
+        "previous bank selected"
+    );
+    assert!(
+        !trial.exists(),
+        "the trial record is gone after the rollback"
+    );
     let text = std::fs::read_to_string(&log).unwrap();
     assert_eq!(text.matches("started main role").count(), 5, "{text}");
-    assert!(!text.contains("safe mode"), "safe mode must not be tried during a trial:\n{text}");
+    assert!(
+        !text.contains("safe mode"),
+        "safe mode must not be tried during a trial:\n{text}"
+    );
     assert!(!text.contains("trial boot confirmed"), "{text}");
     assert!(text.contains("reverted to bank 1"), "{text}");
     let reason = std::fs::read_to_string(dir.path().join("nv/reboot_reason")).unwrap();
-    assert_eq!(reason, "init: main role keeps failing during trial boot, reverted to bank 1\n");
+    assert_eq!(
+        reason,
+        "init: main role keeps failing during trial boot, reverted to bank 1\n"
+    );
 }
 
 /// A main role in safe mode comes up and says so, and that does not confirm
@@ -546,26 +774,53 @@ fn safe_mode_does_not_confirm_a_trial() {
     let dir = temp();
     let nv = dir.path().join("nv");
     let run = dir.path().join("run");
-    let (nv_s, run_s) = (nv.to_str().unwrap().to_owned(), run.to_str().unwrap().to_owned());
+    let (nv_s, run_s) = (
+        nv.to_str().unwrap().to_owned(),
+        run.to_str().unwrap().to_owned(),
+    );
     let (_sup, trial, marker, log) = start_trial_supervisor(
         dir.path(),
-        &["main", "--sim", "--safe", "--no-ssh", "--nvdata", &nv_s, "--run-dir", &run_s],
+        &[
+            "main",
+            "--sim",
+            "--safe",
+            "--no-ssh",
+            "--nvdata",
+            &nv_s,
+            "--run-dir",
+            &run_s,
+        ],
     );
     let _show_log = ShowOnPanic(log.clone());
-    let logged = |what: &str| std::fs::read_to_string(&log).unwrap_or_default().contains(what);
+    let logged = |what: &str| {
+        std::fs::read_to_string(&log)
+            .unwrap_or_default()
+            .contains(what)
+    };
     // The supervisor says so when the beat that reports safe mode comes;
     // a beat that confirmed the trial would have come in its place.  (The
     // main role's own half of the confirmation does nothing in the
     // simulator.)
-    wait_for("the safe-mode main role to report", Duration::from_secs(20), || logged("main role is up in safe mode"));
+    wait_for(
+        "the safe-mode main role to report",
+        Duration::from_secs(20),
+        || logged("main role is up in safe mode"),
+    );
     assert!(trial.exists(), "the trial record must stay");
     assert!(!logged("trial boot confirmed") && !logged("main role reports healthy"));
-    assert!(!marker.exists(), "nothing failed, so nothing is rolled back");
+    assert!(
+        !marker.exists(),
+        "nothing failed, so nothing is rolled back"
+    );
 }
 
 /// A loopback port nothing listens on right now.
 fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+    std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
 }
 
 fn listening(port: u16) -> bool {
@@ -585,8 +840,17 @@ fn http(port: u16, method: &str, path: &str, body: &str) -> (u16, String) {
     .unwrap();
     let mut raw = String::new();
     let _ = s.read_to_string(&mut raw);
-    let status = raw.split(' ').nth(1).and_then(|c| c.parse().ok()).unwrap_or(0);
-    (status, raw.split_once("\r\n\r\n").map(|(_, b)| b.to_owned()).unwrap_or_default())
+    let status = raw
+        .split(' ')
+        .nth(1)
+        .and_then(|c| c.parse().ok())
+        .unwrap_or(0);
+    (
+        status,
+        raw.split_once("\r\n\r\n")
+            .map(|(_, b)| b.to_owned())
+            .unwrap_or_default(),
+    )
 }
 
 /// With nothing set, the phone does not listen for SSH at any point; the
@@ -599,19 +863,28 @@ fn ssh_is_off_until_the_setting_turns_it_on() {
     let (main, socket) = start_main(dir.path(), &["--ssh-listen", &listen]);
     let _main = main;
     wait_for("diag socket", Duration::from_secs(10), || socket.exists());
-    wait_for("healthy", Duration::from_secs(10), || diag(&socket, &["health"]).0 == 0);
+    wait_for("healthy", Duration::from_secs(10), || {
+        diag(&socket, &["health"]).0 == 0
+    });
     let log = || diag(&socket, &["log", "-n", "100000"]).1;
-    assert!(!listening(port), "SSH listens although nothing turned it on");
+    assert!(
+        !listening(port),
+        "SSH listens although nothing turned it on"
+    );
     assert!(!log().contains("ssh listening"), "{}", log());
 
     let settings = dir.path().join("nv/opendeskphone/settings.txtpb");
     std::fs::write(&settings, "ssh_enabled: true\n").unwrap();
     assert_eq!(diag(&socket, &["config", "reload"]).0, 0);
-    wait_for("the SSH listener", Duration::from_secs(10), || listening(port));
+    wait_for("the SSH listener", Duration::from_secs(10), || {
+        listening(port)
+    });
 
     std::fs::write(&settings, "ssh_enabled: false\n").unwrap();
     assert_eq!(diag(&socket, &["config", "reload"]).0, 0);
-    wait_for("the SSH listener to close", Duration::from_secs(10), || !listening(port));
+    wait_for("the SSH listener to close", Duration::from_secs(10), || {
+        !listening(port)
+    });
 }
 
 /// The web server listens whatever `web_ui_enabled` and `metrics_enabled`
@@ -624,10 +897,35 @@ fn web_configuration_and_metrics_switch_at_run_time() {
     let (main, socket) = start_main(dir.path(), &["--no-ssh", "--web-port", &port.to_string()]);
     let _main = main;
     wait_for("diag socket", Duration::from_secs(10), || socket.exists());
-    wait_for("the web server", Duration::from_secs(20), || listening(port));
-    let session = || http(port, "POST", "/opendeskphone.v1.AuthService/GetSession", "{}");
-    let login = || http(port, "POST", "/opendeskphone.v1.AuthService/Login", r#"{"user":"admin","password":"789"}"#).0;
-    let shell = || http(port, "POST", "/opendeskphone.v1.ShellService/OpenShell", "{}").0;
+    wait_for("the web server", Duration::from_secs(20), || {
+        listening(port)
+    });
+    let session = || {
+        http(
+            port,
+            "POST",
+            "/opendeskphone.v1.AuthService/GetSession",
+            "{}",
+        )
+    };
+    let login = || {
+        http(
+            port,
+            "POST",
+            "/opendeskphone.v1.AuthService/Login",
+            r#"{"user":"admin","password":"789"}"#,
+        )
+        .0
+    };
+    let shell = || {
+        http(
+            port,
+            "POST",
+            "/opendeskphone.v1.ShellService/OpenShell",
+            "{}",
+        )
+        .0
+    };
     let metrics = || http(port, "GET", "/metrics", "").0;
     let set = |id: &str, value: &str| assert_eq!(diag(&socket, &["config", "set", id, value]).0, 0);
 
@@ -637,35 +935,65 @@ fn web_configuration_and_metrics_switch_at_run_time() {
 
     // Web configuration off: a page, the state, metrics, and nothing else.
     set("web_ui_enabled", "0");
-    wait_for("web configuration to be disabled", Duration::from_secs(10), || login() == 403);
+    wait_for(
+        "web configuration to be disabled",
+        Duration::from_secs(10),
+        || login() == 403,
+    );
     let (status, body) = session();
     assert_eq!(status, 200);
-    assert!(body.contains(r#"{"session":{"webDisabled":true}}"#) && !body.contains("model"), "{body}");
+    assert!(
+        body.contains(r#"{"session":{"webDisabled":true}}"#) && !body.contains("model"),
+        "{body}"
+    );
     assert_eq!((shell(), metrics()), (403, 200));
     assert_eq!(http(port, "GET", "/", "").0, 200);
-    assert_eq!(http(port, "POST", "/opendeskphone.v1.StatusService/GetStatus", "{}").0, 403);
+    assert_eq!(
+        http(
+            port,
+            "POST",
+            "/opendeskphone.v1.StatusService/GetStatus",
+            "{}"
+        )
+        .0,
+        403
+    );
     assert_eq!(http(port, "POST", "/upload/firmware", "x").0, 403);
 
     // Metrics off as well: the settings file, then a reload.
     let settings = dir.path().join("nv/opendeskphone/settings.txtpb");
     std::fs::write(&settings, "metrics_enabled: false\n").unwrap();
     assert_eq!(diag(&socket, &["config", "reload"]).0, 0);
-    wait_for("metrics to be disabled", Duration::from_secs(10), || metrics() == 404);
+    wait_for("metrics to be disabled", Duration::from_secs(10), || {
+        metrics() == 404
+    });
     assert_eq!(login(), 403);
 
     // Web configuration back on; metrics still off.
     set("web_ui_enabled", "1");
-    wait_for("web configuration to be enabled", Duration::from_secs(10), || login() == 200);
+    wait_for(
+        "web configuration to be enabled",
+        Duration::from_secs(10),
+        || login() == 200,
+    );
     assert_eq!((shell(), metrics()), (401, 404));
 
     // Metrics back on.
     std::fs::write(&settings, "metrics_enabled: true\n").unwrap();
     assert_eq!(diag(&socket, &["config", "reload"]).0, 0);
-    wait_for("metrics to be enabled", Duration::from_secs(10), || metrics() == 200);
+    wait_for("metrics to be enabled", Duration::from_secs(10), || {
+        metrics() == 200
+    });
 }
 
 fn have(tool: &str) -> bool {
-    Command::new(tool).arg("-V").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok()
+    Command::new(tool)
+        .arg("-V")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok()
 }
 
 #[test]
@@ -679,12 +1007,20 @@ fn ssh_exec_and_sftp_with_openssh_client() {
     let key = d.join("id");
     let bad = d.join("bad");
     for k in [&key, &bad] {
-        let ok = Command::new("ssh-keygen").args(["-q", "-t", "ed25519", "-N", "", "-f"]).arg(k).status().unwrap();
+        let ok = Command::new("ssh-keygen")
+            .args(["-q", "-t", "ed25519", "-N", "", "-f"])
+            .arg(k)
+            .status()
+            .unwrap();
         assert!(ok.success());
     }
     // An RSA key too: that is what the stock phones' authorized_keys hold.
     let rsa = d.join("id_rsa");
-    let ok = Command::new("ssh-keygen").args(["-q", "-t", "rsa", "-b", "3072", "-N", "", "-f"]).arg(&rsa).status().unwrap();
+    let ok = Command::new("ssh-keygen")
+        .args(["-q", "-t", "rsa", "-b", "3072", "-N", "", "-f"])
+        .arg(&rsa)
+        .status()
+        .unwrap();
     assert!(ok.success());
     // The stock firmware's key file, as on a phone that has run both
     // firmwares: the stock firmware's key, and a key added under an earlier
@@ -696,7 +1032,11 @@ fn ssh_exec_and_sftp_with_openssh_client() {
     std::fs::write(&stock_file, format!("ssh-dss {release} stock\n{id_pub}")).unwrap();
     std::fs::create_dir_all(d.join("nv/opendeskphone")).unwrap();
     // SSH is off unless the settings turn it on.
-    std::fs::write(d.join("nv/opendeskphone/settings.txtpb"), "ssh_enabled: true\n").unwrap();
+    std::fs::write(
+        d.join("nv/opendeskphone/settings.txtpb"),
+        "ssh_enabled: true\n",
+    )
+    .unwrap();
 
     let nv = d.join("nv");
     let run = d.join("run");
@@ -725,19 +1065,42 @@ fn ssh_exec_and_sftp_with_openssh_client() {
 
     let known = d.join("known_hosts");
     let options = |cmd: &mut Command, identity: &Path| {
-        cmd.args(["-o", "StrictHostKeyChecking=no", "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes"])
-            .args(["-o", "IdentityAgent=none", "-o", "AddKeysToAgent=no", "-o", "ControlMaster=no"])
-            .args(["-o", "ControlPath=none", "-o", "LogLevel=ERROR", "-F", "/dev/null"])
-            .arg("-o")
-            .arg(format!("UserKnownHostsFile={}", known.display()))
-            .arg("-i")
-            .arg(identity)
-            .stdin(Stdio::null());
+        cmd.args([
+            "-o",
+            "StrictHostKeyChecking=no",
+            "-o",
+            "IdentitiesOnly=yes",
+            "-o",
+            "BatchMode=yes",
+        ])
+        .args([
+            "-o",
+            "IdentityAgent=none",
+            "-o",
+            "AddKeysToAgent=no",
+            "-o",
+            "ControlMaster=no",
+        ])
+        .args([
+            "-o",
+            "ControlPath=none",
+            "-o",
+            "LogLevel=ERROR",
+            "-F",
+            "/dev/null",
+        ])
+        .arg("-o")
+        .arg(format!("UserKnownHostsFile={}", known.display()))
+        .arg("-i")
+        .arg(identity)
+        .stdin(Stdio::null());
     };
     let ssh = |identity: &Path, user: &str, command: &str| {
         let mut cmd = Command::new("ssh");
         options(&mut cmd, identity);
-        cmd.args(["-p", &port]).arg(format!("{user}@127.0.0.1")).arg(command);
+        cmd.args(["-p", &port])
+            .arg(format!("{user}@127.0.0.1"))
+            .arg(command);
         cmd.output().unwrap()
     };
 
@@ -758,7 +1121,11 @@ fn ssh_exec_and_sftp_with_openssh_client() {
     std::fs::copy(d.join("id.pub"), &keys_file).unwrap();
     assert_eq!(ssh(&key, "root", "true").status.code(), Some(0));
     assert_eq!(ssh(&rsa, "root", "true").status.code(), Some(255));
-    std::fs::copy(d.join("id_rsa.pub"), d.join("nv/opendeskphone/provisioned_authorized_keys")).unwrap();
+    std::fs::copy(
+        d.join("id_rsa.pub"),
+        d.join("nv/opendeskphone/provisioned_authorized_keys"),
+    )
+    .unwrap();
 
     // Command, output on both streams, exit status.
     let out = ssh(&key, "root", "echo out; echo err >&2; exit 7");
@@ -768,7 +1135,14 @@ fn ssh_exec_and_sftp_with_openssh_client() {
 
     // RSA public-key login.
     let out = ssh(&rsa, "root", "echo rsa");
-    assert_eq!((out.status.code(), String::from_utf8_lossy(&out.stdout).as_ref()), (Some(0), "rsa\n"), "{out:?}");
+    assert_eq!(
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stdout).as_ref()
+        ),
+        (Some(0), "rsa\n"),
+        "{out:?}"
+    );
 
     // Unknown key and unknown user are refused.
     assert_eq!(ssh(&bad, "root", "true").status.code(), Some(255));
@@ -777,19 +1151,33 @@ fn ssh_exec_and_sftp_with_openssh_client() {
     // A terminal session.
     let mut cmd = Command::new("ssh");
     options(&mut cmd, &key);
-    let out = cmd.args(["-tt", "-p", &port, "root@127.0.0.1", "tty; exit 3"]).output().unwrap();
+    let out = cmd
+        .args(["-tt", "-p", &port, "root@127.0.0.1", "tty; exit 3"])
+        .output()
+        .unwrap();
     assert_eq!(out.status.code(), Some(3));
-    assert!(String::from_utf8_lossy(&out.stdout).contains("/dev/pts/"), "{:?}", out);
+    assert!(
+        String::from_utf8_lossy(&out.stdout).contains("/dev/pts/"),
+        "{:?}",
+        out
+    );
 
     // Push a file with scp (SFTP underneath) and read it back over exec.
     {
-        let payload: Vec<u8> = (0..300_000u32).map(|i| (i.wrapping_mul(2654435761) >> 24) as u8).collect();
+        let payload: Vec<u8> = (0..300_000u32)
+            .map(|i| (i.wrapping_mul(2654435761) >> 24) as u8)
+            .collect();
         let local = d.join("payload.bin");
         let remote = d.join("pushed.bin");
         std::fs::write(&local, &payload).unwrap();
         let mut cmd = Command::new("scp");
         options(&mut cmd, &key);
-        let out = cmd.args(["-P", &port]).arg(&local).arg(format!("root@127.0.0.1:{}", remote.display())).output().unwrap();
+        let out = cmd
+            .args(["-P", &port])
+            .arg(&local)
+            .arg(format!("root@127.0.0.1:{}", remote.display()))
+            .output()
+            .unwrap();
         assert!(out.status.success(), "scp: {:?}", out);
         assert_eq!(std::fs::read(&remote).unwrap(), payload);
         let out = ssh(&key, "root", &format!("cat {}", remote.display()));
@@ -799,27 +1187,48 @@ fn ssh_exec_and_sftp_with_openssh_client() {
         // mode (-p also sends times, which the server accepts).
         let into = d.join("into");
         std::fs::create_dir(&into).unwrap();
-        std::fs::set_permissions(&local, std::os::unix::fs::PermissionsExt::from_mode(0o750)).unwrap();
+        std::fs::set_permissions(&local, std::os::unix::fs::PermissionsExt::from_mode(0o750))
+            .unwrap();
         let mut cmd = Command::new("scp");
         options(&mut cmd, &key);
-        let out = cmd.args(["-p", "-P", &port]).arg(&local).arg(format!("root@127.0.0.1:{}/", into.display())).output().unwrap();
+        let out = cmd
+            .args(["-p", "-P", &port])
+            .arg(&local)
+            .arg(format!("root@127.0.0.1:{}/", into.display()))
+            .output()
+            .unwrap();
         assert!(out.status.success(), "scp into a directory: {:?}", out);
         let pushed = into.join("payload.bin");
         assert_eq!(std::fs::read(&pushed).unwrap(), payload);
-        assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&pushed).unwrap().permissions()) & 0o777, 0o750);
+        assert_eq!(
+            std::os::unix::fs::PermissionsExt::mode(
+                &std::fs::metadata(&pushed).unwrap().permissions()
+            ) & 0o777,
+            0o750
+        );
 
         // And back.
         let fetched = d.join("fetched.bin");
         let mut cmd = Command::new("scp");
         options(&mut cmd, &key);
-        let out = cmd.args(["-P", &port]).arg(format!("root@127.0.0.1:{}", pushed.display())).arg(&fetched).output().unwrap();
+        let out = cmd
+            .args(["-P", &port])
+            .arg(format!("root@127.0.0.1:{}", pushed.display()))
+            .arg(&fetched)
+            .output()
+            .unwrap();
         assert!(out.status.success(), "scp from the phone: {:?}", out);
         assert_eq!(std::fs::read(&fetched).unwrap(), payload);
 
         // A directory tree.
         let mut cmd = Command::new("scp");
         options(&mut cmd, &key);
-        let out = cmd.args(["-r", "-P", &port]).arg(&into).arg(format!("root@127.0.0.1:{}", d.join("tree").display())).output().unwrap();
+        let out = cmd
+            .args(["-r", "-P", &port])
+            .arg(&into)
+            .arg(format!("root@127.0.0.1:{}", d.join("tree").display()))
+            .output()
+            .unwrap();
         assert!(out.status.success(), "scp -r: {:?}", out);
         assert_eq!(std::fs::read(d.join("tree/payload.bin")).unwrap(), payload);
     }
@@ -835,10 +1244,20 @@ fn the_alarm_clock_keeps_its_alarms_and_rings_after_a_restart() {
     let dir = temp();
     let (mut main, socket) = start_main(dir.path(), &["--no-ssh"]);
     wait_for("diag socket", Duration::from_secs(10), || socket.exists());
-    wait_for("the alarm clock", Duration::from_secs(10), || diag(&socket, &["alarms"]).0 == 0);
-    let (code, out, err) = diag(&socket, &["alarms", "add", "07:00", "--days", "mon,wed", "--tone", "osmium"]);
+    wait_for("the alarm clock", Duration::from_secs(10), || {
+        diag(&socket, &["alarms"]).0 == 0
+    });
+    let (code, out, err) = diag(
+        &socket,
+        &[
+            "alarms", "add", "07:00", "--days", "mon,wed", "--tone", "osmium",
+        ],
+    );
     assert_eq!(code, 0, "{err}");
-    assert!(out.contains("1 07:00 mon,wed Osmium on\n") && out.contains("next: 1 at "), "{out}");
+    assert!(
+        out.contains("1 07:00 mon,wed Osmium on\n") && out.contains("next: 1 at "),
+        "{out}"
+    );
     let (code, _, err) = diag(&socket, &["alarms", "add", "25:00"]);
     assert_eq!(code, 1, "{err}");
     let (code, _, _) = diag(&socket, &["restart"]);
@@ -848,30 +1267,55 @@ fn the_alarm_clock_keeps_its_alarms_and_rings_after_a_restart() {
     // As a phone that lost power while the alarm rang leaves it.
     use opendeskphone_config::saved;
     let file = dir.path().join("nv").join(saved::ALARMS_FILE);
-    let mut kept: saved::Alarms = saved::from_text(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    let mut kept: saved::Alarms =
+        saved::from_text(&std::fs::read_to_string(&file).unwrap()).unwrap();
     assert_eq!(kept.alarms[0].hour, 7);
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
-    kept.pending = saved::MessageField::some(saved::PendingAlarm { id: 1, until: now, unattended: 0 });
-    std::fs::write(&file, saved::to_text("opendeskphone.settings.v1.Alarms", &kept)).unwrap();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    kept.pending = saved::MessageField::some(saved::PendingAlarm {
+        id: 1,
+        until: now,
+        unattended: 0,
+    });
+    std::fs::write(
+        &file,
+        saved::to_text("opendeskphone.settings.v1.Alarms", &kept),
+    )
+    .unwrap();
 
     let (mut main, socket) = start_main(dir.path(), &["--no-ssh"]);
-    wait_for("the alarm to ring", Duration::from_secs(15), || diag(&socket, &["alarms"]).1.contains("ringing: 1\n"));
-    wait_for("the alarm's screen", Duration::from_secs(5), || diag(&socket, &["state", "ui"]).1.contains("\"alarm\""));
+    wait_for("the alarm to ring", Duration::from_secs(15), || {
+        diag(&socket, &["alarms"]).1.contains("ringing: 1\n")
+    });
+    wait_for("the alarm's screen", Duration::from_secs(5), || {
+        diag(&socket, &["state", "ui"]).1.contains("\"alarm\"")
+    });
     let (_, audio, _) = diag(&socket, &["state", "audio"]);
     assert!(audio.contains("ringing: true"), "{audio}");
 
     // Snooze, the first softkey.
     let (code, _, err) = diag(&socket, &["key", "sk1"]);
     assert_eq!(code, 0, "{err}");
-    wait_for("the snooze", Duration::from_secs(5), || diag(&socket, &["alarms"]).1.contains("snoozed: 1 until "));
+    wait_for("the snooze", Duration::from_secs(5), || {
+        diag(&socket, &["alarms"]).1.contains("snoozed: 1 until ")
+    });
     let (_, out, _) = diag(&socket, &["alarms"]);
     assert!(!out.contains("ringing"), "{out}");
-    wait_for("the ringer to stop", Duration::from_secs(5), || diag(&socket, &["state", "audio"]).1.contains("ringing: false"));
+    wait_for("the ringer to stop", Duration::from_secs(5), || {
+        diag(&socket, &["state", "audio"])
+            .1
+            .contains("ringing: false")
+    });
     assert!(!diag(&socket, &["state", "ui"]).1.contains("\"alarm\""));
 
     let (code, out, _) = diag(&socket, &["alarms", "dismiss"]);
     assert_eq!(code, 0);
-    assert!(!out.contains("snoozed") && out.contains("1 07:00 mon,wed Osmium on\n"), "{out}");
+    assert!(
+        !out.contains("snoozed") && out.contains("1 07:00 mon,wed Osmium on\n"),
+        "{out}"
+    );
     let (code, out, _) = diag(&socket, &["alarms", "remove", "1"]);
     assert_eq!(code, 0);
     assert!(!out.contains("07:00"), "{out}");

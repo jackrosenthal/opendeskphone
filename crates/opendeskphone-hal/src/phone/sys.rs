@@ -59,11 +59,18 @@ pub fn ioctl_none(fd: RawFd, req: u32) -> io::Result<i32> {
 }
 
 pub fn open_rw(path: &Path, extra_flags: i32) -> io::Result<File> {
-    OpenOptions::new().read(true).write(true).custom_flags(extra_flags).open(path)
+    OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags(extra_flags)
+        .open(path)
 }
 
 pub fn open_ro(path: &Path, extra_flags: i32) -> io::Result<File> {
-    OpenOptions::new().read(true).custom_flags(extra_flags).open(path)
+    OpenOptions::new()
+        .read(true)
+        .custom_flags(extra_flags)
+        .open(path)
 }
 
 /// Clears `O_NONBLOCK` on a descriptor.
@@ -81,13 +88,22 @@ pub fn set_blocking(f: &File) -> io::Result<()> {
 /// Waits until `fd` is readable.  `timeout_ms < 0` waits forever.  Returns
 /// false on timeout.
 pub fn poll_readable(fds: &[RawFd], timeout_ms: i32) -> io::Result<Vec<bool>> {
-    let mut p: Vec<libc::pollfd> =
-        fds.iter().map(|fd| libc::pollfd { fd: *fd, events: libc::POLLIN, revents: 0 }).collect();
+    let mut p: Vec<libc::pollfd> = fds
+        .iter()
+        .map(|fd| libc::pollfd {
+            fd: *fd,
+            events: libc::POLLIN,
+            revents: 0,
+        })
+        .collect();
     loop {
         // SAFETY: `p` is a valid array of `p.len()` pollfds.
         let r = unsafe { libc::poll(p.as_mut_ptr(), p.len() as libc::nfds_t, timeout_ms) };
         if r >= 0 {
-            return Ok(p.iter().map(|e| e.revents & (libc::POLLIN | libc::POLLERR | libc::POLLHUP) != 0).collect());
+            return Ok(p
+                .iter()
+                .map(|e| e.revents & (libc::POLLIN | libc::POLLERR | libc::POLLHUP) != 0)
+                .collect());
         }
         let e = io::Error::last_os_error();
         if e.kind() != io::ErrorKind::Interrupted {
@@ -101,7 +117,10 @@ pub fn read_trimmed(path: &Path) -> io::Result<String> {
 }
 
 pub fn read_u32(path: &Path) -> io::Result<u32> {
-    read_trimmed(path)?
-        .parse()
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, format!("{}: not a number", path.display())))
+    read_trimmed(path)?.parse().map_err(|_| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("{}: not a number", path.display()),
+        )
+    })
 }

@@ -22,7 +22,10 @@ pub const FEATURES_FILE: &str = "opendeskphone/features.txtpb";
 /// The text of a file: a comment naming the message type, then the fields
 /// that are set.
 pub fn to_text<M: TextFormat>(type_name: &str, message: &M) -> String {
-    format!("# {type_name}, protobuf text format.\n{}", encode_to_string_pretty(message))
+    format!(
+        "# {type_name}, protobuf text format.\n{}",
+        encode_to_string_pretty(message)
+    )
 }
 
 /// A file's text as a message.
@@ -37,12 +40,27 @@ mod tests {
     #[test]
     fn round_trip() {
         let alarms = Alarms {
-            alarms: vec![Alarm { id: 3, hour: 7, minute: 30, days: 0x3e, tone: "Osmium".into(), enabled: true, since: 9 }],
+            alarms: vec![Alarm {
+                id: 3,
+                hour: 7,
+                minute: 30,
+                days: 0x3e,
+                tone: "Osmium".into(),
+                enabled: true,
+                since: 9,
+            }],
             last_id: 3,
-            pending: MessageField::some(PendingAlarm { id: 3, until: 10, unattended: 1 }),
+            pending: MessageField::some(PendingAlarm {
+                id: 3,
+                until: 10,
+                unattended: 1,
+            }),
         };
         let text = to_text("opendeskphone.settings.v1.Alarms", &alarms);
-        assert!(text.starts_with("# opendeskphone.settings.v1.Alarms, protobuf text format.\n"), "{text}");
+        assert!(
+            text.starts_with("# opendeskphone.settings.v1.Alarms, protobuf text format.\n"),
+            "{text}"
+        );
         assert!(text.contains("tone: \"Osmium\""), "{text}");
         assert_eq!(from_text::<Alarms>(&text).unwrap(), alarms);
 
@@ -50,7 +68,11 @@ mod tests {
             entries: vec![CallLogEntry {
                 id: 1,
                 kind: EnumValue::from(CallLogKind::CALL_LOG_KIND_MISSED),
-                party: MessageField::some(Party { name: "Ann".into(), number: "100".into(), uri: String::new() }),
+                party: MessageField::some(Party {
+                    name: "Ann".into(),
+                    number: "100".into(),
+                    uri: String::new(),
+                }),
                 account: 0,
                 start_unix: 5,
                 duration_secs: 0,

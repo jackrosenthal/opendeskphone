@@ -50,7 +50,9 @@ pub fn root_mtd_index(cmdline: &str) -> Option<u32> {
 pub fn running_bank(cmdline: &str, parts: &[MtdInfo]) -> Option<Bank> {
     let idx = root_mtd_index(cmdline)?;
     let part = parts.iter().find(|p| p.index == idx)?;
-    [Bank::A, Bank::B].into_iter().find(|b| part.name == rootfs_part(*b))
+    [Bank::A, Bank::B]
+        .into_iter()
+        .find(|b| part.name == rootfs_part(*b))
 }
 
 #[cfg(test)]
@@ -58,18 +60,20 @@ mod tests {
     use super::*;
 
     fn parts() -> Vec<MtdInfo> {
-        ["boot1", "boot2", "ctrl", "nvdata", "k0", "k1", "root0", "root1", "userdata"]
-            .iter()
-            .enumerate()
-            .map(|(i, n)| MtdInfo {
-                name: n.to_string(),
-                index: i as u32,
-                size: 0x20000,
-                erase_size: 0x20000,
-                write_size: 2048,
-                oob_size: 64,
-            })
-            .collect()
+        [
+            "boot1", "boot2", "ctrl", "nvdata", "k0", "k1", "root0", "root1", "userdata",
+        ]
+        .iter()
+        .enumerate()
+        .map(|(i, n)| MtdInfo {
+            name: n.to_string(),
+            index: i as u32,
+            size: 0x20000,
+            erase_size: 0x20000,
+            write_size: 2048,
+            oob_size: 64,
+        })
+        .collect()
     }
 
     #[test]
@@ -83,6 +87,9 @@ mod tests {
         assert_eq!(running_bank("root=/dev/nfs", &p), None);
         assert_eq!(running_bank("", &p), None);
         // The last root= wins, as in the kernel.
-        assert_eq!(running_bank("root=/dev/mtdblock6 root=/dev/mtdblock7", &p), Some(Bank::B));
+        assert_eq!(
+            running_bank("root=/dev/mtdblock6 root=/dev/mtdblock7", &p),
+            Some(Bank::B)
+        );
     }
 }

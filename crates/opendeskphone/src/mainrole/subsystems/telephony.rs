@@ -12,6 +12,7 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use log::{error, info, warn};
 use opendeskphone_config::nvdata::{TLS_CERT_FILE, TLS_KEY_FILE};
 use opendeskphone_config::{Config, Nvdata, saved};
 use opendeskphone_dpma::ClientFiles;
@@ -19,14 +20,13 @@ use opendeskphone_media::PayloadCodec;
 use opendeskphone_media::engine::SrtpConfig;
 use opendeskphone_media::srtp::{MasterKey, Suite};
 use opendeskphone_sip::{
-    AccountConfig, CodecPref, HostConfig, MediaControl, MediaEvent, RingRequest, SipConfig, SipHandle,
-    StreamParams,
+    AccountConfig, CodecPref, HostConfig, MediaControl, MediaEvent, RingRequest, SipConfig,
+    SipHandle, StreamParams,
 };
 use opendeskphone_state::{
-    AccountId, AudioPath, CallId, CallLog, CallLogEntry, CallLogKind, Codec, Features, Forward, HealthStatus, Party, Store,
-    Subsystem, Tone, Topic,
+    AccountId, AudioPath, CallId, CallLog, CallLogEntry, CallLogKind, Codec, Features, Forward,
+    HealthStatus, Party, Store, Subsystem, Tone, Topic,
 };
-use log::{error, info, warn};
 use tokio::sync::Notify;
 
 use super::SharedConfig;
@@ -124,11 +124,16 @@ impl MediaControl for SipMedia {
     }
 
     fn start(&self, call: CallId, p: &StreamParams) -> Result<(), String> {
-        let codec = payload_codec(p.codec).ok_or_else(|| format!("codec {:?} cannot run on this phone", p.codec))?;
+        let codec = payload_codec(p.codec)
+            .ok_or_else(|| format!("codec {:?} cannot run on this phone", p.codec))?;
         let srtp = p.srtp.as_ref().map(|s| SrtpConfig {
             suite: match s.suite {
-                opendeskphone_sip::sdp::SrtpSuite::AesCm128HmacSha1_80 => Suite::AesCm128HmacSha1_80,
-                opendeskphone_sip::sdp::SrtpSuite::AesCm128HmacSha1_32 => Suite::AesCm128HmacSha1_32,
+                opendeskphone_sip::sdp::SrtpSuite::AesCm128HmacSha1_80 => {
+                    Suite::AesCm128HmacSha1_80
+                }
+                opendeskphone_sip::sdp::SrtpSuite::AesCm128HmacSha1_32 => {
+                    Suite::AesCm128HmacSha1_32
+                }
             },
             tx: master_key(&s.tx_key),
             rx: master_key(&s.rx_key),
@@ -173,7 +178,9 @@ impl MediaControl for SipMedia {
             }
             None => {
                 self.audio.ring(None);
-                if self.store.read::<opendeskphone_state::Audio, _>(|a| a.tone) == Some(Tone::CallWaiting) {
+                if self.store.read::<opendeskphone_state::Audio, _>(|a| a.tone)
+                    == Some(Tone::CallWaiting)
+                {
                     self.audio.tone(None);
                 }
             }
@@ -192,8 +199,16 @@ struct NetResolver(NetHandle);
 
 #[async_trait::async_trait]
 impl opendeskphone_sip::Resolver for NetResolver {
-    async fn resolve(&self, host: &str, port: u16, _transport: opendeskphone_state::Transport) -> Result<SocketAddr, String> {
-        if let Ok(ip) = host.trim_matches(|c| c == '[' || c == ']').parse::<IpAddr>() {
+    async fn resolve(
+        &self,
+        host: &str,
+        port: u16,
+        _transport: opendeskphone_state::Transport,
+    ) -> Result<SocketAddr, String> {
+        if let Ok(ip) = host
+            .trim_matches(|c| c == '[' || c == ']')
+            .parse::<IpAddr>()
+        {
             return Ok(SocketAddr::new(ip, port));
         }
         if let Some(resolver) = self.0.resolver() {
@@ -235,7 +250,10 @@ fn host(h: &opendeskphone_config::view::Host) -> HostConfig {
     if let Some(n) = h.num_retries {
         out.num_retries = n;
     }
-    out.srtp = h.media_encryption.as_deref().is_some_and(|m| !m.is_empty() && !m.eq_ignore_ascii_case("none"));
+    out.srtp = h
+        .media_encryption
+        .as_deref()
+        .is_some_and(|m| !m.is_empty() && !m.eq_ignore_ascii_case("none"));
     out.auth_user = h.authname.clone();
     out.password = h.password.clone();
     out
@@ -258,7 +276,9 @@ fn codec_by_name(id: &str) -> Option<Codec> {
 
 /// A lamp behavior as stock's configuration writes it: `color` is `green`,
 /// `red`, or `amber`; `state` is `off`, `on`, `slow`, or `fast`.
-fn indicator_lamp(i: &opendeskphone_config::view::Indicator) -> Option<opendeskphone_state::LampState> {
+fn indicator_lamp(
+    i: &opendeskphone_config::view::Indicator,
+) -> Option<opendeskphone_state::LampState> {
     use opendeskphone_state::{Blink, LampColor, LampState};
     let color = match i.color.as_str() {
         "green" => LampColor::Green,
@@ -289,8 +309,16 @@ fn sip_config(ctx: &Context, cfg: &Config, nv: &Nvdata, local_ip: IpAddr) -> Sip
             AccountConfig {
                 id: AccountId(n as u8),
                 config_id: a.account_id.clone(),
-                label: if a.line_label.is_empty() { a.username.clone() } else { a.line_label.clone() },
-                display_name: if a.caller_id.is_empty() { a.display.clone() } else { a.caller_id.clone() },
+                label: if a.line_label.is_empty() {
+                    a.username.clone()
+                } else {
+                    a.line_label.clone()
+                },
+                display_name: if a.caller_id.is_empty() {
+                    a.display.clone()
+                } else {
+                    a.caller_id.clone()
+                },
                 user: a.username.clone(),
                 auth_user: a.authname.clone(),
                 password: a.password.clone(),
@@ -303,16 +331,29 @@ fn sip_config(ctx: &Context, cfg: &Config, nv: &Nvdata, local_ip: IpAddr) -> Sip
                 },
                 voicemail_number: a.voicemail.clone().unwrap_or_default(),
                 register: a.register,
-                mwi_subscribe: a.needs_mwi_subscription.or(primary.need_mwi_subscription).unwrap_or(true),
-                mwi_uri: a.mwi_subscription_uri.clone().or(primary.mwi_subscription_uri.clone()).unwrap_or_default(),
-                dpma: a.kind.eq_ignore_ascii_case("dpma") || cfg.setting_bool("in_switchvox_environment", false),
+                mwi_subscribe: a
+                    .needs_mwi_subscription
+                    .or(primary.need_mwi_subscription)
+                    .unwrap_or(true),
+                mwi_uri: a
+                    .mwi_subscription_uri
+                    .clone()
+                    .or(primary.mwi_subscription_uri.clone())
+                    .unwrap_or_default(),
+                dpma: a.kind.eq_ignore_ascii_case("dpma")
+                    || cfg.setting_bool("in_switchvox_environment", false),
             }
         })
         .collect();
     let codecs: Vec<CodecPref> = cfg
         .enabled_codecs()
         .iter()
-        .filter_map(|c| Some(CodecPref { codec: codec_by_name(&c.id)?, ptime: c.packetization.clamp(10, 60) as u16 }))
+        .filter_map(|c| {
+            Some(CodecPref {
+                codec: codec_by_name(&c.id)?,
+                ptime: c.packetization.clamp(10, 60) as u16,
+            })
+        })
         .collect();
     if !codecs.is_empty() {
         out.codecs = codecs;
@@ -320,8 +361,18 @@ fn sip_config(ctx: &Context, cfg: &Config, nv: &Nvdata, local_ip: IpAddr) -> Sip
     // BLF and rapid-dial items; stock's line keys page on the D65 only
     // (`page_linekeys`), and its page-return time is off below 10 s and
     // at most 60 s.
-    out.page_line_keys = cfg.setting_bool("page_linekeys", out.model == opendeskphone_state::Model::D65) && out.model.blf_pages() > 1;
-    out.blf = super::blfitems::items(cfg, nv, out.model, out.accounts.len(), out.page_line_keys, AccountId(0));
+    out.page_line_keys = cfg.setting_bool(
+        "page_linekeys",
+        out.model == opendeskphone_state::Model::D65,
+    ) && out.model.blf_pages() > 1;
+    out.blf = super::blfitems::items(
+        cfg,
+        nv,
+        out.model,
+        out.accounts.len(),
+        out.page_line_keys,
+        AccountId(0),
+    );
     // The message lamp's behaviors (stock `<activity_indicator>`); a
     // setting that is absent or unreadable keeps stock's base value.
     for (id, slot) in [
@@ -347,13 +398,19 @@ fn sip_config(ctx: &Context, cfg: &Config, nv: &Nvdata, local_ip: IpAddr) -> Sip
                 "reject" => opendeskphone_sip::EventAction::Reject,
                 _ => return None,
             };
-            Some((e.attr("id").filter(|id| !id.is_empty())?.to_string(), action))
+            Some((
+                e.attr("id").filter(|id| !id.is_empty())?.to_string(),
+                action,
+            ))
         })
         .collect();
     if !events.is_empty() {
         out.events = events;
     }
-    out.blf_page_return_secs = match cfg.setting("blf_page_return_timeout").and_then(|v| v.trim().parse::<u32>().ok()) {
+    out.blf_page_return_secs = match cfg
+        .setting("blf_page_return_timeout")
+        .and_then(|v| v.trim().parse::<u32>().ok())
+    {
         Some(secs) if secs >= 10 => secs.min(60),
         _ => 0,
     };
@@ -376,7 +433,10 @@ fn sip_config(ctx: &Context, cfg: &Config, nv: &Nvdata, local_ip: IpAddr) -> Sip
     out.tls.verify = !sip.allow_insecure_ssl;
     out.tls.refuse_wildcard_certs = !sip.tls_allow_wildcard_certs;
     out.tls.roots_pem = super::trust::roots(nv, cfg);
-    if let Some(park) = cfg.setting("parking_lot_extension").filter(|p| !p.is_empty()) {
+    if let Some(park) = cfg
+        .setting("parking_lot_extension")
+        .filter(|p| !p.is_empty())
+    {
         out.park_extension = park.to_string();
     }
     out
@@ -387,12 +447,19 @@ fn sip_config(ctx: &Context, cfg: &Config, nv: &Nvdata, local_ip: IpAddr) -> Sip
 fn local_ip(ctx: &Context) -> Option<IpAddr> {
     if ctx.sim {
         let probe = std::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
-        return Some(match probe.connect((Ipv4Addr::new(192, 0, 2, 1), 9)).and_then(|()| probe.local_addr()) {
-            Ok(a) if !a.ip().is_unspecified() => a.ip(),
-            _ => IpAddr::V4(Ipv4Addr::LOCALHOST),
-        });
+        return Some(
+            match probe
+                .connect((Ipv4Addr::new(192, 0, 2, 1), 9))
+                .and_then(|()| probe.local_addr())
+            {
+                Ok(a) if !a.ip().is_unspecified() => a.ip(),
+                _ => IpAddr::V4(Ipv4Addr::LOCALHOST),
+            },
+        );
     }
-    ctx.store.read::<opendeskphone_state::Network, _>(|n| n.ipv4.address).map(IpAddr::V4)
+    ctx.store
+        .read::<opendeskphone_state::Network, _>(|n| n.ipv4.address)
+        .map(IpAddr::V4)
 }
 
 // ------------------------------------------------------------------------
@@ -425,8 +492,15 @@ impl opendeskphone_dpma::ConfigSink for Sink {
 
     fn write_configurator(&self, xml: &[u8]) -> Result<(), String> {
         self.guard()?;
-        self.nv().write("configurator.xml", xml).map_err(|e| e.to_string())?;
-        let cfg = self.config.lock().unwrap().reload().map_err(|e| e.to_string())?;
+        self.nv()
+            .write("configurator.xml", xml)
+            .map_err(|e| e.to_string())?;
+        let cfg = self
+            .config
+            .lock()
+            .unwrap()
+            .reload()
+            .map_err(|e| e.to_string())?;
         self.hub.changed(&self.store, &cfg);
         Ok(())
     }
@@ -441,16 +515,28 @@ impl opendeskphone_dpma::ConfigSink for Sink {
 
     fn apply(&self, fetched_config: &[u8], md5: &str) -> Result<(), String> {
         self.guard()?;
-        let xml = std::str::from_utf8(fetched_config).map_err(|e| format!("fetched configuration is not UTF-8: {e}"))?;
-        let cfg = self.config.lock().unwrap().apply_fetched(xml).map_err(|e| e.to_string())?;
-        self.nv().write("md5s/config", md5.as_bytes()).map_err(|e| e.to_string())?;
+        let xml = std::str::from_utf8(fetched_config)
+            .map_err(|e| format!("fetched configuration is not UTF-8: {e}"))?;
+        let cfg = self
+            .config
+            .lock()
+            .unwrap()
+            .apply_fetched(xml)
+            .map_err(|e| e.to_string())?;
+        self.nv()
+            .write("md5s/config", md5.as_bytes())
+            .map_err(|e| e.to_string())?;
         self.hub.changed(&self.store, &cfg);
         Ok(())
     }
 
     fn ignore_provisioned_firmware(&self, fetched_config: &[u8]) -> Option<bool> {
         let store = self.config.lock().unwrap();
-        super::provisioning::ignores_firmware(fetched_config, store.model(), store.opendeskphone_settings())
+        super::provisioning::ignores_firmware(
+            fetched_config,
+            store.model(),
+            store.opendeskphone_settings(),
+        )
     }
 
     fn wanted_resources(&self) -> opendeskphone_dpma::resources::Wanted {
@@ -459,7 +545,10 @@ impl opendeskphone_dpma::ConfigSink for Sink {
 
     fn files(&self) -> Option<Arc<dyn opendeskphone_dpma::resources::Files>> {
         // Contact lists, ringtones, and their digests are stock's files too.
-        self.stock_writes.then(|| Arc::new(super::provisioning::NvFiles(self.nv())) as Arc<dyn opendeskphone_dpma::resources::Files>)
+        self.stock_writes.then(|| {
+            Arc::new(super::provisioning::NvFiles(self.nv()))
+                as Arc<dyn opendeskphone_dpma::resources::Files>
+        })
     }
 
     fn resources_changed(&self) {
@@ -475,7 +564,12 @@ impl opendeskphone_dpma::ConfigSink for Sink {
         for file in ["fetched-config.xml", "configurator.xml", "md5s/config"] {
             nv.remove(file).map_err(|e| e.to_string())?;
         }
-        let cfg = self.config.lock().unwrap().reload().map_err(|e| e.to_string())?;
+        let cfg = self
+            .config
+            .lock()
+            .unwrap()
+            .reload()
+            .map_err(|e| e.to_string())?;
         self.hub.changed(&self.store, &cfg);
         Ok(())
     }
@@ -512,7 +606,10 @@ async fn persist(store: Store, nv: Nvdata) {
         let _ = sub.try_take();
         let log = store.get::<CallLog>();
         if *log != *saved_log {
-            let text = saved::to_text("opendeskphone.settings.v1.CallLog", &call_log_to_saved(&log));
+            let text = saved::to_text(
+                "opendeskphone.settings.v1.CallLog",
+                &call_log_to_saved(&log),
+            );
             if let Err(e) = nv.write(saved::CALL_LOG_FILE, text.as_bytes()) {
                 warn!("telephony: saving the call log: {e}");
             }
@@ -520,7 +617,10 @@ async fn persist(store: Store, nv: Nvdata) {
         }
         let features = store.get::<Features>();
         if *features != *saved_features {
-            let text = saved::to_text("opendeskphone.settings.v1.Features", &features_to_saved(&features));
+            let text = saved::to_text(
+                "opendeskphone.settings.v1.Features",
+                &features_to_saved(&features),
+            );
             if let Err(e) = nv.write(saved::FEATURES_FILE, text.as_bytes()) {
                 warn!("telephony: saving feature settings: {e}");
             }
@@ -573,14 +673,21 @@ fn call_log_from_saved(log: saved::CallLog) -> CallLog {
             Some(CallLogEntry {
                 id: e.id,
                 kind,
-                party: Party { name: party.name, number: party.number, uri: party.uri },
+                party: Party {
+                    name: party.name,
+                    number: party.number,
+                    uri: party.uri,
+                },
                 account: AccountId(u8::try_from(e.account).ok()?),
                 start_unix: e.start_unix,
                 duration_secs: e.duration_secs,
             })
         })
         .collect();
-    CallLog { entries, missed_unseen: log.missed_unseen }
+    CallLog {
+        entries,
+        missed_unseen: log.missed_unseen,
+    }
 }
 
 fn features_to_saved(f: &Features) -> saved::Features {
@@ -614,11 +721,20 @@ fn features_from_saved(f: saved::Features) -> Features {
 
 // ------------------------------------------------------------------------
 
-pub fn start(ctx: &Context, config: Option<SharedConfig>, hub: &ConfigHub, net: NetHandle, audio: AudioService) -> Telephony {
+pub fn start(
+    ctx: &Context,
+    config: Option<SharedConfig>,
+    hub: &ConfigHub,
+    net: NetHandle,
+    audio: AudioService,
+) -> Telephony {
     let telephony = Telephony::default();
     let Some(config) = config else {
         error!("telephony: no configuration; SIP and DPMA are not started");
-        ctx.store.set_health(Subsystem::Sip, HealthStatus::Failed("no configuration".into()));
+        ctx.store.set_health(
+            Subsystem::Sip,
+            HealthStatus::Failed("no configuration".into()),
+        );
         return telephony;
     };
     ctx.store.set_health(Subsystem::Sip, HealthStatus::Starting);
@@ -632,7 +748,15 @@ pub fn start(ctx: &Context, config: Option<SharedConfig>, hub: &ConfigHub, net: 
         let changed = changed.clone();
         hub.on_change(move |_| changed.notify_one());
     }
-    tokio::spawn(run(ctx.clone(), config, hub.clone(), net, audio, changed, telephony.clone()));
+    tokio::spawn(run(
+        ctx.clone(),
+        config,
+        hub.clone(),
+        net,
+        audio,
+        changed,
+        telephony.clone(),
+    ));
     telephony
 }
 
@@ -667,40 +791,63 @@ async fn run(
         set_ringtone(&cfg);
         sip_config(&ctx, &cfg, &nv, ip)
     };
-    let media: Arc<dyn MediaControl> =
-        Arc::new(SipMedia { audio: audio.clone(), store: ctx.store.clone(), ringtone: ringtone.clone() });
+    let media: Arc<dyn MediaControl> = Arc::new(SipMedia {
+        audio: audio.clone(),
+        store: ctx.store.clone(),
+        ringtone: ringtone.clone(),
+    });
     let resolver: Arc<dyn opendeskphone_sip::Resolver> = Arc::new(NetResolver(net.clone()));
     // SIP sockets carry the network's SIP marks (DSCP and priority), read
     // when each socket is made and again when the configuration changes.
     {
         let net = net.clone();
         opendeskphone_sip::set_socket_marker(Arc::new(move |fd| {
-            if let Err(e) = opendeskphone_net::qos::mark_socket(&fd, opendeskphone_net::TrafficClass::Sip, &net.qos()) {
+            if let Err(e) = opendeskphone_net::qos::mark_socket(
+                &fd,
+                opendeskphone_net::TrafficClass::Sip,
+                &net.qos(),
+            ) {
                 warn!("sip: cannot mark a socket: {e}");
             }
         }));
     }
 
     let sip: SipHandle = loop {
-        match opendeskphone_sip::start(ctx.store.clone(), current.clone(), media.clone(), Some(resolver.clone())).await {
+        match opendeskphone_sip::start(
+            ctx.store.clone(),
+            current.clone(),
+            media.clone(),
+            Some(resolver.clone()),
+        )
+        .await
+        {
             Ok(h) => break h,
             Err(e) => {
                 error!("sip: {e}; retrying");
-                ctx.store.set_health(Subsystem::Sip, HealthStatus::Failed(e));
+                ctx.store
+                    .set_health(Subsystem::Sip, HealthStatus::Failed(e));
                 tokio::time::sleep(Duration::from_secs(10)).await;
             }
         }
     };
-    info!("sip: running on {ip}:{} with {} account(s)", sip.local_port(), current.accounts.len());
+    info!(
+        "sip: running on {ip}:{} with {} account(s)",
+        sip.local_port(),
+        current.accounts.len()
+    );
     ctx.store.set_health(Subsystem::Sip, HealthStatus::Ok);
 
     // Engine events back to call control.
     {
         let sip = sip.clone();
         audio.set_listener(Box::new(move |e| match e {
-            CallMediaEvent::Dtmf { call, digit } => sip.media_event(MediaEvent::Dtmf { call, digit }),
+            CallMediaEvent::Dtmf { call, digit } => {
+                sip.media_event(MediaEvent::Dtmf { call, digit })
+            }
             CallMediaEvent::RtpTimeout { call } => sip.media_event(MediaEvent::RtpTimeout { call }),
-            CallMediaEvent::Stats { call, stats } => sip.media_event(MediaEvent::Stats { call, stats }),
+            CallMediaEvent::Stats { call, stats } => {
+                sip.media_event(MediaEvent::Stats { call, stats })
+            }
             CallMediaEvent::Failed { call, error } => {
                 warn!("sip: media for call {call:?} failed: {error}");
                 sip.media_event(MediaEvent::RtpTimeout { call });
@@ -709,25 +856,46 @@ async fn run(
     }
 
     // DPMA.
-    let mac = ctx.store.read::<opendeskphone_state::System, _>(|s| s.mac).map(|m| m.iter().map(|b| format!("{b:02x}")).collect::<String>());
+    let mac = ctx
+        .store
+        .read::<opendeskphone_state::System, _>(|s| s.mac)
+        .map(|m| m.iter().map(|b| format!("{b:02x}")).collect::<String>());
     match mac {
         Some(mac) => {
-            ctx.store.set_health(Subsystem::Dpma, HealthStatus::Starting);
+            ctx.store
+                .set_health(Subsystem::Dpma, HealthStatus::Starting);
             let (transport, incoming) = opendeskphone_dpma::sip::transport(&sip, &mac);
-            let mut cfg = opendeskphone_dpma::DpmaConfig::new(mac, state_model(ctx.model).user_agent(&opendeskphone_state::FirmwareVersion::CURRENT));
-            cfg.ignore_provisioned_firmware = config.lock().unwrap().config().ignore_provisioned_firmware().value;
+            let mut cfg = opendeskphone_dpma::DpmaConfig::new(
+                mac,
+                state_model(ctx.model).user_agent(&opendeskphone_state::FirmwareVersion::CURRENT),
+            );
+            cfg.ignore_provisioned_firmware = config
+                .lock()
+                .unwrap()
+                .config()
+                .ignore_provisioned_firmware()
+                .value;
             let sink = Arc::new(Sink {
                 config: config.clone(),
                 hub: hub.clone(),
                 store: ctx.store.clone(),
                 stock_writes: super::stock_writes_allowed(&ctx),
             });
-            let handle = opendeskphone_dpma::start(ctx.store.clone(), cfg, transport, incoming, ClientFiles::in_dir(&nv.path("opendeskphone")), sink);
+            let handle = opendeskphone_dpma::start(
+                ctx.store.clone(),
+                cfg,
+                transport,
+                incoming,
+                ClientFiles::in_dir(&nv.path("opendeskphone")),
+                sink,
+            );
             // "Ignore provisioned firmware" follows the configuration in
             // effect, whether the phone or the server changed it.
             {
                 let handle = handle.clone();
-                hub.on_change(move |cfg| handle.set_ignore_provisioned_firmware(cfg.ignore_provisioned_firmware().value));
+                hub.on_change(move |cfg| {
+                    handle.set_ignore_provisioned_firmware(cfg.ignore_provisioned_firmware().value)
+                });
             }
             // Contact lists and the like that the configuration names by
             // HTTP URL are fetched with the phone's resolver; HTTPS servers
@@ -744,7 +912,10 @@ async fn run(
         }
         None => {
             warn!("dpma: no MAC address; provisioning is not started");
-            ctx.store.set_health(Subsystem::Dpma, HealthStatus::Failed("no MAC address".into()));
+            ctx.store.set_health(
+                Subsystem::Dpma,
+                HealthStatus::Failed("no MAC address".into()),
+            );
         }
     }
 
@@ -760,7 +931,10 @@ async fn run(
         set_ringtone(&cfg);
         let next = sip_config(&ctx, &cfg, &nv, ip);
         if next != current {
-            info!("sip: configuration changed ({} account(s), address {ip})", next.accounts.len());
+            info!(
+                "sip: configuration changed ({} account(s), address {ip})",
+                next.accounts.len()
+            );
             sip.reconfigure(next.clone());
             current = next;
         }

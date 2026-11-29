@@ -13,12 +13,16 @@ pub fn load_or_create_host_key(path: &Path) -> io::Result<PrivateKey> {
     match std::fs::read_to_string(path) {
         Ok(pem) => match PrivateKey::from_openssh(pem.as_bytes()) {
             Ok(key) => return Ok(key),
-            Err(e) => warn!("ssh: host key {} unreadable ({e}); making a new one", path.display()),
+            Err(e) => warn!(
+                "ssh: host key {} unreadable ({e}); making a new one",
+                path.display()
+            ),
         },
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
         Err(e) => warn!("ssh: host key {}: {e}; making a new one", path.display()),
     }
-    let key = PrivateKey::random(&mut rand_core::OsRng, Algorithm::Ed25519).map_err(io::Error::other)?;
+    let key =
+        PrivateKey::random(&mut rand_core::OsRng, Algorithm::Ed25519).map_err(io::Error::other)?;
     let pem = key.to_openssh(LineEnding::LF).map_err(io::Error::other)?;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
@@ -47,8 +51,13 @@ pub fn parse_authorized_keys(text: &str) -> Vec<PublicKey> {
         // "options keytype base64 comment": find the key type token.
         let found = line.match_indices(' ').find_map(|(i, _)| {
             let rest = line[i + 1..].trim_start();
-            let is_type = rest.starts_with("ssh-") || rest.starts_with("ecdsa-") || rest.starts_with("sk-");
-            if is_type { PublicKey::from_openssh(rest).ok() } else { None }
+            let is_type =
+                rest.starts_with("ssh-") || rest.starts_with("ecdsa-") || rest.starts_with("sk-");
+            if is_type {
+                PublicKey::from_openssh(rest).ok()
+            } else {
+                None
+            }
         });
         if let Some(key) = found {
             keys.push(key);
@@ -61,11 +70,17 @@ pub fn parse_authorized_keys(text: &str) -> Vec<PublicKey> {
 /// read on each attempt, so edits apply at once.  A missing file holds no
 /// keys.
 pub fn authorized_keys(files: &[PathBuf]) -> Vec<PublicKey> {
-    files.iter().filter_map(|f| std::fs::read_to_string(f).ok()).flat_map(|text| parse_authorized_keys(&text)).collect()
+    files
+        .iter()
+        .filter_map(|f| std::fs::read_to_string(f).ok())
+        .flat_map(|text| parse_authorized_keys(&text))
+        .collect()
 }
 
 pub fn is_authorized(files: &[PathBuf], key: &PublicKey) -> bool {
-    authorized_keys(files).iter().any(|k| k.key_data() == key.key_data())
+    authorized_keys(files)
+        .iter()
+        .any(|k| k.key_data() == key.key_data())
 }
 
 #[cfg(test)]
@@ -87,8 +102,14 @@ mod tests {
     fn keys_from_both_files() {
         const OTHER: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIC59MX83SYx6QcMDSzdkfFxRhVvxQ27YyC0y4szp3K8H other";
         let dir = tempfile::tempdir().unwrap();
-        let files = vec![dir.path().join("authorized_keys"), dir.path().join("provisioned_authorized_keys")];
-        let (a, b) = (PublicKey::from_openssh(ED).unwrap(), PublicKey::from_openssh(OTHER).unwrap());
+        let files = vec![
+            dir.path().join("authorized_keys"),
+            dir.path().join("provisioned_authorized_keys"),
+        ];
+        let (a, b) = (
+            PublicKey::from_openssh(ED).unwrap(),
+            PublicKey::from_openssh(OTHER).unwrap(),
+        );
         assert!(authorized_keys(&files).is_empty());
         assert!(!is_authorized(&files, &a));
         std::fs::write(&files[1], format!("{OTHER}\n")).unwrap();
@@ -106,6 +127,9 @@ mod tests {
         let b = load_or_create_host_key(&path).unwrap();
         assert_eq!(a.public_key().key_data(), b.public_key().key_data());
         use std::os::unix::fs::PermissionsExt;
-        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
     }
 }

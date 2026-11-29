@@ -36,11 +36,14 @@ const IGNORE: &str = "<setting id=\"opendeskphone_ignore_provisioned_firmware\" 
 
 /// What the firmware check logs when it has asked the updater for the
 /// running image (and, in the simulator, got no answer).
-const UPDATER_ASKED: &str = "provisioned firmware not checked: the running image's checksum is not known";
+const UPDATER_ASKED: &str =
+    "provisioned firmware not checked: the running image's checksum is not known";
 const IGNORED: &str = "ignoring provisioned firmware 2_9_28";
 
 fn config(extra: &str) -> String {
-    format!("<config>\n<setting id=\"login_password\" value=\"789\" />\n{extra}\n{FIRMWARE}\n<accounts><account id=\"100\" username=\"100\"/></accounts>\n</config>")
+    format!(
+        "<config>\n<setting id=\"login_password\" value=\"789\" />\n{extra}\n{FIRMWARE}\n<accounts><account id=\"100\" username=\"100\"/></accounts>\n</config>"
+    )
 }
 
 struct KillOnDrop(Child);
@@ -58,7 +61,11 @@ struct ShowOnPanic(PathBuf);
 impl Drop for ShowOnPanic {
     fn drop(&mut self) {
         if std::thread::panicking() {
-            eprintln!("--- {} ---\n{}", self.0.display(), std::fs::read_to_string(&self.0).unwrap_or_default());
+            eprintln!(
+                "--- {} ---\n{}",
+                self.0.display(),
+                std::fs::read_to_string(&self.0).unwrap_or_default()
+            );
         }
     }
 }
@@ -80,12 +87,22 @@ fn write(path: &Path, text: &str) {
 }
 
 fn diag(socket: &Path, args: &[&str]) -> Option<String> {
-    let out = Command::new(BIN).args(args).env("DPHONE_DIAG_SOCKET", socket).output().unwrap();
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    let out = Command::new(BIN)
+        .args(args)
+        .env("DPHONE_DIAG_SOCKET", socket)
+        .output()
+        .unwrap();
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 fn free_udp_port() -> u16 {
-    std::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap().port()
+    std::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
 }
 
 /// The DPMA server behind a SIP endpoint of its own, on a thread with its
@@ -93,16 +110,30 @@ fn free_udp_port() -> u16 {
 fn serve(fake: Arc<Mutex<FakeServer>>) -> u16 {
     let (port_tx, port_rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
         runtime.block_on(async move {
             let mut cfg = SipConfig::new(Model::D60, IpAddr::V4(Ipv4Addr::LOCALHOST));
             cfg.local_port = 0;
-            let sip = opendeskphone_sip::start(Store::new(Model::D60), cfg, Arc::new(NullMedia::default()), None).await.unwrap();
+            let sip = opendeskphone_sip::start(
+                Store::new(Model::D60),
+                cfg,
+                Arc::new(NullMedia::default()),
+                None,
+            )
+            .await
+            .unwrap();
             let mut inbox = sip.messages();
             port_tx.send(sip.local_port()).unwrap();
             while let Some(m) = inbox.recv().await {
                 let message = Message {
-                    headers: m.headers.iter().map(|(k, v)| (k.clone(), v.clone().into_bytes())).collect(),
+                    headers: m
+                        .headers
+                        .iter()
+                        .map(|(k, v)| (k.clone(), v.clone().into_bytes()))
+                        .collect(),
                     body: m.body.clone(),
                 };
                 let out = fake.lock().unwrap().handle(message);
@@ -111,7 +142,11 @@ fn serve(fake: Arc<Mutex<FakeServer>>) -> u16 {
                         account: None,
                         to: m.contact_uri.clone(),
                         from_user: Some("proxy".into()),
-                        headers: o.headers.iter().map(|(k, v)| (k.clone(), String::from_utf8_lossy(v).into_owned())).collect(),
+                        headers: o
+                            .headers
+                            .iter()
+                            .map(|(k, v)| (k.clone(), String::from_utf8_lossy(v).into_owned()))
+                            .collect(),
                         content_type: "text/plain".into(),
                         body: o.body.clone(),
                     };
@@ -120,7 +155,9 @@ fn serve(fake: Arc<Mutex<FakeServer>>) -> u16 {
             }
         });
     });
-    port_rx.recv_timeout(Duration::from_secs(30)).expect("the server's SIP endpoint")
+    port_rx
+        .recv_timeout(Duration::from_secs(30))
+        .expect("the server's SIP endpoint")
 }
 
 /// One boot of the simulator against a server that provisions `document`.
@@ -141,14 +178,22 @@ fn boot(document: &str, local_ignore: bool, done: impl Fn(&str) -> bool) -> Stri
     // own, so that nothing else on this machine is in the way.
     write(
         &nv.join("configurator.xml"),
-        &format!("<config>\n    <setting id=\"config_server_url\" value=\"sip:proxy@127.0.0.1:{server_port}\" />\n</config>\n"),
+        &format!(
+            "<config>\n    <setting id=\"config_server_url\" value=\"sip:proxy@127.0.0.1:{server_port}\" />\n</config>\n"
+        ),
     );
     write(
         &nv.join("ui-config.xml"),
-        &format!("<config>\n    <setting id=\"transport_udp_port\" value=\"{}\" />\n</config>\n", free_udp_port()),
+        &format!(
+            "<config>\n    <setting id=\"transport_udp_port\" value=\"{}\" />\n</config>\n",
+            free_udp_port()
+        ),
     );
     if local_ignore {
-        write(&nv.join("opendeskphone/settings.txtpb"), "ignore_provisioned_firmware: true\n");
+        write(
+            &nv.join("opendeskphone/settings.txtpb"),
+            "ignore_provisioned_firmware: true\n",
+        );
     }
     let _main = KillOnDrop(
         Command::new(BIN)
@@ -163,13 +208,22 @@ fn boot(document: &str, local_ignore: bool, done: impl Fn(&str) -> bool) -> Stri
             .unwrap(),
     );
     let socket = run.join("diag.sock");
-    wait_for("the diag socket", Duration::from_secs(30), || socket.exists().then_some(()));
+    wait_for("the diag socket", Duration::from_secs(30), || {
+        socket.exists().then_some(())
+    });
     let provisioning = wait_for("provisioning", Duration::from_secs(90), || {
         diag(&socket, &["state", "provisioning"]).filter(|s| s.contains("phase: Provisioned"))
     });
-    assert!(provisioning.contains("\"2_9_28\""), "the offer is reported either way: {provisioning}");
+    assert!(
+        provisioning.contains("\"2_9_28\""),
+        "the offer is reported either way: {provisioning}"
+    );
     let read_log = || std::fs::read_to_string(&phone_log).unwrap_or_default();
-    wait_for("the firmware decision in the log", Duration::from_secs(30), || done(&read_log()).then_some(()));
+    wait_for(
+        "the firmware decision in the log",
+        Duration::from_secs(30),
+        || done(&read_log()).then_some(()),
+    );
     std::fs::read_to_string(nv.join("fetched-config.xml")).unwrap()
 }
 
@@ -187,5 +241,8 @@ fn provisioned_firmware_reaches_the_updater_unless_ignored() {
     // The setting in the configuration that names the firmware.
     let saved = boot(&config(IGNORE), false, |log| log.contains(IGNORED));
     assert!(!saved.contains("<firmware"), "{saved}");
-    assert!(saved.contains("opendeskphone_ignore_provisioned_firmware"), "{saved}");
+    assert!(
+        saved.contains("opendeskphone_ignore_provisioned_firmware"),
+        "{saved}"
+    );
 }

@@ -55,7 +55,10 @@ const LOG: &str = "/tmp/recovery.log";
 const STAY: &str = "/tmp/stay";
 /// The stock firmware's name for the D80, which a package's script asks
 /// for before it writes anything.
-const PROPERTIES: &[(&str, &str)] = &[("ro.product.device", opendeskphone_recovery::ANDROID_DEVICE), ("ro.build.product", opendeskphone_recovery::ANDROID_DEVICE)];
+const PROPERTIES: &[(&str, &str)] = &[
+    ("ro.product.device", opendeskphone_recovery::ANDROID_DEVICE),
+    ("ro.build.product", opendeskphone_recovery::ANDROID_DEVICE),
+];
 
 /// The colors of the D80's skin: the background, the bar's track, and the
 /// bar (the blue of the logo).
@@ -92,14 +95,30 @@ impl Screen {
         let display = DrmDisplay::open(Model::D80).map_err(|e| e.to_string())?;
         let info = display.info(Panel::Main).ok_or("no screen")?;
         let (w, h) = (info.width as usize, info.height as usize);
-        let block = LOGO.height as usize + Self::GAP_BAR + Self::BAR_HEIGHT + Self::GAP_TEXT + Self::TEXT_HEIGHT;
+        let block = LOGO.height as usize
+            + Self::GAP_BAR
+            + Self::BAR_HEIGHT
+            + Self::GAP_TEXT
+            + Self::TEXT_HEIGHT;
         let top = h.saturating_sub(block) / 2;
-        let mut screen =
-            Screen { display, info, bar: (w / 4, top + LOGO.height as usize + Self::GAP_BAR, w / 2, Self::BAR_HEIGHT), filled: None };
+        let mut screen = Screen {
+            display,
+            info,
+            bar: (
+                w / 4,
+                top + LOGO.height as usize + Self::GAP_BAR,
+                w / 2,
+                Self::BAR_HEIGHT,
+            ),
+            filled: None,
+        };
         screen.fill(0, 0, w, h, BACKGROUND);
         screen.picture(&LOGO, w.saturating_sub(LOGO.width as usize) / 2, top);
         // The first picture is in the frame before the panel is lit.
-        screen.display.set_power(Panel::Main, true).map_err(|e| e.to_string())?;
+        screen
+            .display
+            .set_power(Panel::Main, true)
+            .map_err(|e| e.to_string())?;
         screen.flush();
         Ok(screen)
     }
@@ -110,13 +129,21 @@ impl Screen {
 
     /// One row of the frame, from `x`, `w` pixels.
     fn row(&mut self, x: usize, y: usize, w: usize) -> &mut [u8] {
-        let (stride, width, height) = (self.info.stride, self.info.width as usize, self.info.height as usize);
-        let Ok(frame) = self.display.frame(Panel::Main) else { return &mut [] };
+        let (stride, width, height) = (
+            self.info.stride,
+            self.info.width as usize,
+            self.info.height as usize,
+        );
+        let Ok(frame) = self.display.frame(Panel::Main) else {
+            return &mut [];
+        };
         if y >= height || x >= width {
             return &mut [];
         }
         let w = w.min(width - x);
-        frame.get_mut(y * stride + 4 * x..y * stride + 4 * (x + w)).unwrap_or(&mut [])
+        frame
+            .get_mut(y * stride + 4 * x..y * stride + 4 * (x + w))
+            .unwrap_or(&mut [])
     }
 
     fn fill(&mut self, x: usize, y: usize, w: usize, h: usize, [r, g, b]: [u8; 3]) {
@@ -132,7 +159,11 @@ impl Screen {
         let radius = h as f32 / 2.0;
         for row in 0..h {
             let from_middle = (row as f32 + 0.5 - radius).abs();
-            let inset = (radius - (radius * radius - from_middle * from_middle).max(0.0).sqrt()).round() as usize;
+            let inset = (radius
+                - (radius * radius - from_middle * from_middle)
+                    .max(0.0)
+                    .sqrt())
+            .round() as usize;
             if w > 2 * inset {
                 self.fill(x + inset, y + row, w - 2 * inset, 1, color);
             }
@@ -142,10 +173,17 @@ impl Screen {
     fn picture(&mut self, picture: &Picture, x: usize, y: usize) {
         let w = picture.width as usize;
         for (line, source) in picture.pixels.chunks_exact(4 * w).enumerate() {
-            for (pixel, s) in self.row(x, y + line, w).as_chunks_mut::<4>().0.iter_mut().zip(source.as_chunks::<4>().0) {
+            for (pixel, s) in self
+                .row(x, y + line, w)
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .zip(source.as_chunks::<4>().0)
+            {
                 let keep = 255 - u32::from(s[3]);
                 for (to, from) in [(0, 2), (1, 1), (2, 0)] {
-                    pixel[to] = (u32::from(s[from]) + u32::from(pixel[to]) * keep / 255).min(255) as u8;
+                    pixel[to] =
+                        (u32::from(s[from]) + u32::from(pixel[to]) * keep / 255).min(255) as u8;
                 }
             }
         }
@@ -158,9 +196,16 @@ impl Screen {
             Stage::Error => &ERROR,
             Stage::Restarting => &RESTARTING,
         };
-        let (width, top) = (self.info.width as usize, self.bar.1 + Self::BAR_HEIGHT + Self::GAP_TEXT);
+        let (width, top) = (
+            self.info.width as usize,
+            self.bar.1 + Self::BAR_HEIGHT + Self::GAP_TEXT,
+        );
         self.fill(0, top, width, Self::TEXT_HEIGHT, BACKGROUND);
-        self.picture(text, width.saturating_sub(text.width as usize) / 2, top + Self::TEXT_HEIGHT.saturating_sub(text.height as usize) / 2);
+        self.picture(
+            text,
+            width.saturating_sub(text.width as usize) / 2,
+            top + Self::TEXT_HEIGHT.saturating_sub(text.height as usize) / 2,
+        );
         // The bar is for an installation.
         if stage != Stage::Installing {
             let (x, y, w, h) = self.bar;
@@ -212,7 +257,15 @@ fn mount(source: &str, target: &str, kind: &str, flags: libc::c_ulong) -> std::i
     let _ = std::fs::create_dir_all(target);
     let (source, target, kind) = (cstring(source), cstring(target), cstring(kind));
     // SAFETY: three NUL-terminated strings, and no data.
-    match unsafe { libc::mount(source.as_ptr(), target.as_ptr(), kind.as_ptr(), flags, std::ptr::null()) } {
+    match unsafe {
+        libc::mount(
+            source.as_ptr(),
+            target.as_ptr(),
+            kind.as_ptr(),
+            flags,
+            std::ptr::null(),
+        )
+    } {
         0 => Ok(()),
         _ => Err(std::io::Error::last_os_error()),
     }
@@ -283,7 +336,15 @@ fn shell(log: Log) {
         loop {
             let tty = cstring(TTY);
             let mut shell = std::process::Command::new(SHELL);
-            shell.env_clear().envs([("PATH", "/bin"), ("HOME", "/tmp"), ("TERM", "vt100"), ("SHELL", SHELL)]).current_dir("/");
+            shell
+                .env_clear()
+                .envs([
+                    ("PATH", "/bin"),
+                    ("HOME", "/tmp"),
+                    ("TERM", "vt100"),
+                    ("SHELL", SHELL),
+                ])
+                .current_dir("/");
             // SAFETY: only async-signal-safe calls between fork and exec:
             // a session of its own, with the serial port as its terminal.
             unsafe {
@@ -324,8 +385,17 @@ enum Outcome {
 /// Reads the command, and installs the package it names.
 fn run(screen: &mut Option<Screen>, log: &Log) -> Outcome {
     let dir = Path::new(command::CACHE).join(command::DIR);
-    if let Err(e) = mount(opendeskphone_recovery::CACHE_PARTITION, command::CACHE, "ext4", libc::MS_NOSUID | libc::MS_NODEV) {
-        log(&format!("{} on {}: {e}", opendeskphone_recovery::CACHE_PARTITION, command::CACHE));
+    if let Err(e) = mount(
+        opendeskphone_recovery::CACHE_PARTITION,
+        command::CACHE,
+        "ext4",
+        libc::MS_NOSUID | libc::MS_NODEV,
+    ) {
+        log(&format!(
+            "{} on {}: {e}",
+            opendeskphone_recovery::CACHE_PARTITION,
+            command::CACHE
+        ));
         return Outcome::NoCommand;
     }
     let Some(text) = install::read_optional(&dir.join(command::COMMAND)) else {
@@ -345,8 +415,19 @@ fn run(screen: &mut Option<Screen>, log: &Log) -> Outcome {
         screen.stage(Stage::Installing);
         screen.bar(0.0);
     }
-    let result = install::install(&package, Path::new("/tmp"), &mut Shown { screen: screen.as_mut(), log: log.clone() }, log);
-    let _ = std::fs::write(dir.join(command::LAST_INSTALL), format!("{}\n{}\n", package.display(), u8::from(result.is_ok())));
+    let result = install::install(
+        &package,
+        Path::new("/tmp"),
+        &mut Shown {
+            screen: screen.as_mut(),
+            log: log.clone(),
+        },
+        log,
+    );
+    let _ = std::fs::write(
+        dir.join(command::LAST_INSTALL),
+        format!("{}\n{}\n", package.display(), u8::from(result.is_ok())),
+    );
     match result {
         Ok(()) => {
             log("the package is installed");
@@ -413,7 +494,9 @@ fn main() {
         restart();
     }
     if std::process::id() != 1 {
-        eprintln!("recovery: this is the init of the D80's recovery image, and does nothing when it is not process 1");
+        eprintln!(
+            "recovery: this is the init of the D80's recovery image, and does nothing when it is not process 1"
+        );
         std::process::exit(2);
     }
     system();
@@ -426,7 +509,10 @@ fn main() {
             let _ = writeln!(file, "{line}");
         }
     });
-    log(&format!("Open Desk Phone recovery {}", env!("CARGO_PKG_VERSION")));
+    log(&format!(
+        "Open Desk Phone recovery {}",
+        env!("CARGO_PKG_VERSION")
+    ));
     block_devices(&log);
     match props::area(PROPERTIES).map(|area| std::fs::write(props::FILE, area)) {
         Ok(Ok(())) => {}
@@ -460,7 +546,9 @@ fn main() {
     }
     std::thread::sleep(Duration::from_secs(seconds));
     if Path::new(STAY).exists() {
-        log(&format!("{STAY} exists: not restarting until it is removed ('reboot' restarts now)"));
+        log(&format!(
+            "{STAY} exists: not restarting until it is removed ('reboot' restarts now)"
+        ));
         while Path::new(STAY).exists() {
             std::thread::sleep(Duration::from_secs(1));
         }

@@ -32,7 +32,10 @@ pub struct Contact {
 impl Contact {
     /// The number marked primary, else the first.
     pub fn primary_number(&self) -> Option<&Number> {
-        self.numbers.iter().find(|n| n.primary).or(self.numbers.first())
+        self.numbers
+            .iter()
+            .find(|n| n.primary)
+            .or(self.numbers.first())
     }
 }
 
@@ -59,8 +62,13 @@ fn group(e: &Element) -> ContactGroup {
                 last_name: attr(c, "last_name"),
                 organization: attr(c, "organization"),
                 contact_type: attr(c, "contact_type"),
-                subscribe_to: c.attr("subscribe_to").filter(|v| !v.is_empty()).map(str::to_owned),
-                can_pickup_ringing: c.attr("can_pickup_ringing").is_some_and(|v| v.trim() == "1"),
+                subscribe_to: c
+                    .attr("subscribe_to")
+                    .filter(|v| !v.is_empty())
+                    .map(str::to_owned),
+                can_pickup_ringing: c
+                    .attr("can_pickup_ringing")
+                    .is_some_and(|v| v.trim() == "1"),
                 numbers: c
                     .child("numbers")
                     .map(|n| {

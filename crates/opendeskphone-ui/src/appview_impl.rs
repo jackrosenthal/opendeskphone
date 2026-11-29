@@ -6,7 +6,7 @@ use crate::multitap::Pick;
 use crate::skin::Theme;
 use crate::strings as tr;
 use crate::widgets::{self, Edit, ListState};
-use opendeskphone_state::{clock, Key};
+use opendeskphone_state::{Key, clock};
 
 /// What a softkey position does.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -30,12 +30,16 @@ fn softkey_set(tree: &Tree) -> &[Softkey] {
 }
 
 fn focused_input(tree: &Tree) -> Option<WidgetId> {
-    tree.focus.filter(|f| tree.node(*f).is_some_and(|n| n.kind == WidgetKind::Input))
+    tree.focus
+        .filter(|f| tree.node(*f).is_some_and(|n| n.kind == WidgetKind::Input))
 }
 
 /// The focused input, if it takes multi-tap text.
 fn multitap_input(tree: &Tree) -> Option<WidgetId> {
-    focused_input(tree).filter(|f| tree.node(*f).is_some_and(|n| matches!(n.mode, InputMode::Text | InputMode::Password)))
+    focused_input(tree).filter(|f| {
+        tree.node(*f)
+            .is_some_and(|n| matches!(n.mode, InputMode::Text | InputMode::Password))
+    })
 }
 
 /// The four softkey positions for the current focus and page.
@@ -54,7 +58,11 @@ pub(crate) fn softkey_slots(tree: &Tree) -> [Slot; 4] {
         }
     } else {
         let pages = set.len().div_ceil(3);
-        let page = if touch { 0 } else { tree.softkey_page as usize % pages };
+        let page = if touch {
+            0
+        } else {
+            tree.softkey_page as usize % pages
+        };
         for (i, k) in set.iter().skip(page * 3).take(3).enumerate() {
             slots[i] = Slot::Action(k.id, k.label.clone());
         }
@@ -75,15 +83,20 @@ pub(crate) fn softkey_overflow(tree: &Tree) -> Vec<(u32, String)> {
     if !crate::skin::is_touch(tree.model) || set.len() <= 4 {
         return Vec::new();
     }
-    set.iter().skip(3).map(|k| (k.id, k.label.clone())).collect()
+    set.iter()
+        .skip(3)
+        .map(|k| (k.id, k.label.clone()))
+        .collect()
 }
 
 /// The input after the focused one, among the inputs in the order of the
 /// focus: where the keyboard's action key goes on to.
 pub(crate) fn next_input(tree: &Tree) -> Option<WidgetId> {
     let id = focused_input(tree)?;
-    let inputs: Vec<WidgetId> =
-        focusable(tree).into_iter().filter(|w| tree.node(*w).is_some_and(|n| n.kind == WidgetKind::Input)).collect();
+    let inputs: Vec<WidgetId> = focusable(tree)
+        .into_iter()
+        .filter(|w| tree.node(*w).is_some_and(|n| n.kind == WidgetKind::Input))
+        .collect();
     let pos = inputs.iter().position(|w| *w == id)?;
     inputs.get(pos + 1).copied()
 }
@@ -92,7 +105,9 @@ pub(crate) fn next_input(tree: &Tree) -> Option<WidgetId> {
 /// Returns whether there was one.
 pub(crate) fn focus_next_input(view: &AppView) -> bool {
     with_tree(view, |tree, events| {
-        let Some(next) = next_input(tree) else { return false };
+        let Some(next) = next_input(tree) else {
+            return false;
+        };
         tree.multitap.reset();
         tree.focus(Some(next));
         events.push(AppEvent::Focused { widget: next });
@@ -105,18 +120,38 @@ pub(crate) fn focus_next_input(view: &AppView) -> bool {
 /// view.  (A widget that takes touches is told of the finger, and shows
 /// it as it likes.)
 pub(crate) fn press_rect(tree: &Tree, x: i32, y: i32) -> Option<IRect> {
-    let Some(Target::Row { list, row }) = locate(tree, x, y) else { return None };
+    let Some(Target::Row { list, row }) = locate(tree, x, y) else {
+        return None;
+    };
     let n = tree.node(list)?;
     let r = widget_rect(tree, list)?;
     let row_h = n.row_height.max(1) as i32;
     let bar = n.rows.len() as i32 * row_h > r.h;
-    let w = r.w - if bar { tree.metrics.scroll_bar_width as i32 } else { 0 };
-    Some(IRect::new(r.x, r.y + (row as i32 - n.top_row as i32) * row_h - n.drag, w, row_h).intersect(&r))
+    let w = r.w
+        - if bar {
+            tree.metrics.scroll_bar_width as i32
+        } else {
+            0
+        };
+    Some(
+        IRect::new(
+            r.x,
+            r.y + (row as i32 - n.top_row as i32) * row_h - n.drag,
+            w,
+            row_h,
+        )
+        .intersect(&r),
+    )
 }
 
 pub(crate) fn softkey_labels(tree: &Tree) -> [String; 4] {
     if tree.picker.is_open() {
-        return [tr::SELECT.into(), String::new(), String::new(), tr::BACK.into()];
+        return [
+            tr::SELECT.into(),
+            String::new(),
+            String::new(),
+            tr::BACK.into(),
+        ];
     }
     softkey_slots(tree).map(|s| match s {
         Slot::Empty => String::new(),
@@ -181,12 +216,28 @@ fn offset_within(tree: &Tree, id: WidgetId, scroll: WidgetId) -> i32 {
     y
 }
 
-fn draw_node(tree: &mut Tree, c: &mut Canvas, th: &Theme, id: WidgetId, ox: i32, oy: i32, now_ms: u64, ink: Rgb) {
-    let Some(node) = tree.node(id).cloned() else { return };
+fn draw_node(
+    tree: &mut Tree,
+    c: &mut Canvas,
+    th: &Theme,
+    id: WidgetId,
+    ox: i32,
+    oy: i32,
+    now_ms: u64,
+    ink: Rgb,
+) {
+    let Some(node) = tree.node(id).cloned() else {
+        return;
+    };
     if !node.visible {
         return;
     }
-    let r = IRect::new(ox + node.rect.x as i32, oy + node.rect.y as i32, node.rect.w as i32, node.rect.h as i32);
+    let r = IRect::new(
+        ox + node.rect.x as i32,
+        oy + node.rect.y as i32,
+        node.rect.w as i32,
+        node.rect.h as i32,
+    );
     let old = c.push_clip(r);
     if c.clip().is_empty() {
         c.restore_clip(old);
@@ -194,9 +245,10 @@ fn draw_node(tree: &mut Tree, c: &mut Canvas, th: &Theme, id: WidgetId, ox: i32,
     }
     let focused = tree.focus == Some(id);
     if node.kind != WidgetKind::Input
-        && let Some(bg) = th.resolve(node.bg, None) {
-            c.fill(r, bg);
-        }
+        && let Some(bg) = th.resolve(node.bg, None)
+    {
+        c.fill(r, bg);
+    }
     let fg = th.resolve(node.fg, Some(ink)).unwrap_or(ink);
     match node.kind {
         WidgetKind::Group => {
@@ -217,7 +269,9 @@ fn draw_node(tree: &mut Tree, c: &mut Canvas, th: &Theme, id: WidgetId, ox: i32,
             // Follow the focused descendant.  (Touch: once, when the
             // focus has moved; after that a finger scrolls.)
             if (!th.touch() || tree.follow_focus)
-                && let Some(f) = tree.focus.filter(|f| *f != id && is_descendant(tree, *f, id))
+                && let Some(f) = tree
+                    .focus
+                    .filter(|f| *f != id && is_descendant(tree, *f, id))
             {
                 let top = offset_within(tree, f, id);
                 let h = tree.node(f).map(|n| n.rect.h as i32).unwrap_or(0);
@@ -249,13 +303,24 @@ fn draw_node(tree: &mut Tree, c: &mut Canvas, th: &Theme, id: WidgetId, ox: i32,
                     VAlign::Middle => inner.y + ((inner.h - h) / 2).max(0),
                     VAlign::Bottom => inner.y + (inner.h - h).max(0),
                 };
-                c.text_wrapped(f, IRect::new(inner.x, y, inner.w, inner.bottom() - y), &node.text, fg, halign(node.align), th.line_h);
+                c.text_wrapped(
+                    f,
+                    IRect::new(inner.x, y, inner.w, inner.bottom() - y),
+                    &node.text,
+                    fg,
+                    halign(node.align),
+                    th.line_h,
+                );
             } else {
                 let lh = f.height().min(inner.h);
                 let line = match node.valign {
                     VAlign::Top => IRect { h: lh, ..inner },
                     VAlign::Middle => inner,
-                    VAlign::Bottom => IRect { y: inner.bottom() - lh, h: lh, ..inner },
+                    VAlign::Bottom => IRect {
+                        y: inner.bottom() - lh,
+                        h: lh,
+                        ..inner
+                    },
                 };
                 c.text_in(f, line, &node.text, fg, halign(node.align));
             }
@@ -267,7 +332,11 @@ fn draw_node(tree: &mut Tree, c: &mut Canvas, th: &Theme, id: WidgetId, ox: i32,
                     c.icon_in(icon, r, fg);
                 }
             }
-            ImageSource::Rgba { width, height, pixels } => {
+            ImageSource::Rgba {
+                width,
+                height,
+                pixels,
+            } => {
                 let (w, h) = (*width as i32, *height as i32);
                 c.rgba(r.x + (r.w - w) / 2, r.y + (r.h - h) / 2, w, h, pixels);
             }
@@ -277,23 +346,63 @@ fn draw_node(tree: &mut Tree, c: &mut Canvas, th: &Theme, id: WidgetId, ox: i32,
                 match op {
                     DrawOp::Fill { rect, color } => {
                         if let Some(col) = th.resolve(*color, None) {
-                            c.fill(IRect::new(r.x + rect.x as i32, r.y + rect.y as i32, rect.w as i32, rect.h as i32), col);
+                            c.fill(
+                                IRect::new(
+                                    r.x + rect.x as i32,
+                                    r.y + rect.y as i32,
+                                    rect.w as i32,
+                                    rect.h as i32,
+                                ),
+                                col,
+                            );
                         }
                     }
-                    DrawOp::Bitmap { x, y, width, height, scale, color, bits } => {
+                    DrawOp::Bitmap {
+                        x,
+                        y,
+                        width,
+                        height,
+                        scale,
+                        color,
+                        bits,
+                    } => {
                         if let Some(col) = th.resolve(*color, None) {
-                            c.bitmap(r.x + *x as i32, r.y + *y as i32, *width as i32, *height as i32, *scale as i32, bits, col);
+                            c.bitmap(
+                                r.x + *x as i32,
+                                r.y + *y as i32,
+                                *width as i32,
+                                *height as i32,
+                                *scale as i32,
+                                bits,
+                                col,
+                            );
                         }
                     }
-                    DrawOp::Text { rect, font, color, text } => {
+                    DrawOp::Text {
+                        rect,
+                        font,
+                        color,
+                        text,
+                    } => {
                         if let Some(col) = th.resolve(*color, None) {
                             // The box around the glyphs' pixels goes in
                             // the middle of the rectangle.
                             let font = th.font(*font);
                             let (left, top, w, h) = font.ink(text);
-                            let b = IRect::new(r.x + rect.x as i32, r.y + rect.y as i32, rect.w as i32, rect.h as i32);
+                            let b = IRect::new(
+                                r.x + rect.x as i32,
+                                r.y + rect.y as i32,
+                                rect.w as i32,
+                                rect.h as i32,
+                            );
                             let old = c.push_clip(b);
-                            c.text(font, b.x + (b.w - w) / 2 - left, b.y + (b.h - h) / 2 - top, text, col);
+                            c.text(
+                                font,
+                                b.x + (b.w - w) / 2 - left,
+                                b.y + (b.h - h) / 2 - top,
+                                text,
+                                col,
+                            );
                             c.restore_clip(old);
                         }
                     }
@@ -301,42 +410,72 @@ fn draw_node(tree: &mut Tree, c: &mut Canvas, th: &Theme, id: WidgetId, ox: i32,
             }
         }
         WidgetKind::List => {
-            let mut st = ListState { selected: node.selected as usize, top: node.top_row as usize, drag: node.drag, ..Default::default() };
+            let mut st = ListState {
+                selected: node.selected as usize,
+                top: node.top_row as usize,
+                drag: node.drag,
+                ..Default::default()
+            };
             let bar = node.rows.len() as i32 * node.row_height as i32 > r.h;
             let widths = column_widths(&node.columns, r.w - if bar { th.scroll_w } else { 0 });
             // A list shows its selection whenever it has focus, or when
             // nothing else is focused (single-list screens).
             let show_sel = focused || tree.focus.is_none();
-            widgets::list(c, th, r, node.rows.len(), &mut st, node.row_height as i32, show_sel, |c, rr, idx, sel, row_fg| {
-                let row_fg = if sel { row_fg } else { fg };
-                let mut x = rr.x;
-                let cells = &node.rows[idx];
-                if node.columns.is_empty() {
-                    if let Some(Cell::Text(t)) = cells.first() {
-                        c.text_in(th.font(Font::Normal), rr.inset_xy(th.pad, 0), t, row_fg, HAlign::Left);
-                    }
-                    return;
-                }
-                for (ci, col) in node.columns.iter().enumerate() {
-                    let cr = IRect::new(x, rr.y, widths[ci], rr.h);
-                    x += widths[ci];
-                    match cells.get(ci) {
-                        Some(Cell::Text(t)) => {
-                            c.text_in(th.font(col.font), cr.inset_xy(if th.touch() { th.pad } else { th.pad.min(4) }, 0), t, row_fg, halign(col.align))
+            widgets::list(
+                c,
+                th,
+                r,
+                node.rows.len(),
+                &mut st,
+                node.row_height as i32,
+                show_sel,
+                |c, rr, idx, sel, row_fg| {
+                    let row_fg = if sel { row_fg } else { fg };
+                    let mut x = rr.x;
+                    let cells = &node.rows[idx];
+                    if node.columns.is_empty() {
+                        if let Some(Cell::Text(t)) = cells.first() {
+                            c.text_in(
+                                th.font(Font::Normal),
+                                rr.inset_xy(th.pad, 0),
+                                t,
+                                row_fg,
+                                HAlign::Left,
+                            );
                         }
-                        Some(Cell::Icon(name)) => {
-                            if let Some(icon) = th.icon(name) {
-                                c.icon_in(icon, cr, row_fg);
+                        return;
+                    }
+                    for (ci, col) in node.columns.iter().enumerate() {
+                        let cr = IRect::new(x, rr.y, widths[ci], rr.h);
+                        x += widths[ci];
+                        match cells.get(ci) {
+                            Some(Cell::Text(t)) => c.text_in(
+                                th.font(col.font),
+                                cr.inset_xy(if th.touch() { th.pad } else { th.pad.min(4) }, 0),
+                                t,
+                                row_fg,
+                                halign(col.align),
+                            ),
+                            Some(Cell::Icon(name)) => {
+                                if let Some(icon) = th.icon(name) {
+                                    c.icon_in(icon, cr, row_fg);
+                                }
                             }
+                            Some(Cell::Image(img)) => {
+                                let (w, h) = (img.width as i32, img.height as i32);
+                                c.rgba(
+                                    cr.x + (cr.w - w) / 2,
+                                    cr.y + (cr.h - h) / 2,
+                                    w,
+                                    h,
+                                    &img.pixels,
+                                );
+                            }
+                            _ => {}
                         }
-                        Some(Cell::Image(img)) => {
-                            let (w, h) = (img.width as i32, img.height as i32);
-                            c.rgba(cr.x + (cr.w - w) / 2, cr.y + (cr.h - h) / 2, w, h, &img.pixels);
-                        }
-                        _ => {}
                     }
-                }
-            });
+                },
+            );
             if let Some(n) = tree.node_mut(id) {
                 n.selected = st.selected as u32;
                 (n.top_row, n.drag) = (st.top as u32, st.drag);
@@ -367,13 +506,23 @@ fn draw_node(tree: &mut Tree, c: &mut Canvas, th: &Theme, id: WidgetId, ox: i32,
 /// With keys: over the view drawn in `area`, the symbol picker while
 /// open, or else the characters of a pending key by the focused input.
 pub(crate) fn typing_aids(tree: &Tree, c: &mut Canvas, th: &Theme, area: IRect, now_ms: u64) {
-    let Some(r) = multitap_input(tree).and_then(|id| widget_rect(tree, id)) else { return };
-    let r = IRect { x: r.x + area.x, y: r.y + area.y, ..r };
+    let Some(r) = multitap_input(tree).and_then(|id| widget_rect(tree, id)) else {
+        return;
+    };
+    let r = IRect {
+        x: r.x + area.x,
+        y: r.y + area.y,
+        ..r
+    };
     if tree.picker.is_open() {
         // Under the input, or at the bottom of the view.  (The box's
         // place is two pixels taller than the box: `widgets::modal`.)
         let h = widgets::symbol_grid_h(th) + 2 * th.pad + 2;
-        let y = if r.bottom() + h <= area.bottom() { r.bottom() } else { area.bottom() - h };
+        let y = if r.bottom() + h <= area.bottom() {
+            r.bottom()
+        } else {
+            area.bottom() - h
+        };
         let inner = widgets::modal(c, th, IRect { y, h, ..area }, area.w, h);
         return widgets::symbol_grid(c, th, inner, tree.picker.selected());
     }
@@ -382,7 +531,11 @@ pub(crate) fn typing_aids(tree: &Tree, c: &mut Canvas, th: &Theme, area: IRect, 
     }
     // Under the input, or over it where the view has no room under it.
     let h = th.line_h + 2;
-    let y = if r.bottom() + h <= area.bottom() { r.bottom() } else { r.y - h };
+    let y = if r.bottom() + h <= area.bottom() {
+        r.bottom()
+    } else {
+        r.y - h
+    };
     let band = IRect::new(area.x, y, area.w, h);
     c.fill(band, th.modal_bg);
     c.frame(band, th.border);
@@ -405,11 +558,28 @@ pub(crate) fn render(tree: &mut Tree, c: &mut Canvas, th: &Theme, area: IRect, n
 pub(crate) fn render_titled(tree: &mut Tree, c: &mut Canvas, th: &Theme, area: IRect, now_ms: u64) {
     let bg = th.resolve(tree.background, Some(th.bg)).unwrap_or(th.bg);
     c.fill(area, bg);
-    c.fill(IRect { h: th.title_h, ..area }, th.title_bg);
+    c.fill(
+        IRect {
+            h: th.title_h,
+            ..area
+        },
+        th.title_bg,
+    );
     let old = c.push_clip(area);
     for id in tree.roots.clone() {
-        let in_bar = tree.node(id).is_some_and(|n| n.rect.y >= 0 && n.rect.y as i32 + n.rect.h as i32 <= th.title_h);
-        draw_node(tree, c, th, id, area.x, area.y, now_ms, if in_bar { th.title_fg } else { th.fg });
+        let in_bar = tree
+            .node(id)
+            .is_some_and(|n| n.rect.y >= 0 && n.rect.y as i32 + n.rect.h as i32 <= th.title_h);
+        draw_node(
+            tree,
+            c,
+            th,
+            id,
+            area.x,
+            area.y,
+            now_ms,
+            if in_bar { th.title_fg } else { th.fg },
+        );
     }
     tree.follow_focus = false;
     c.restore_clip(old);
@@ -418,7 +588,14 @@ pub(crate) fn render_titled(tree: &mut Tree, c: &mut Canvas, th: &Theme, area: I
 /// Paints the tree's widgets into `area` over whatever is there (the idle
 /// view over the wallpaper).  `ink` is the text color of a widget that
 /// sets none.
-pub(crate) fn render_over(tree: &mut Tree, c: &mut Canvas, th: &Theme, area: IRect, now_ms: u64, ink: Rgb) {
+pub(crate) fn render_over(
+    tree: &mut Tree,
+    c: &mut Canvas,
+    th: &Theme,
+    area: IRect,
+    now_ms: u64,
+    ink: Rgb,
+) {
     let old = c.push_clip(area);
     for id in tree.roots.clone() {
         draw_node(tree, c, th, id, area.x, area.y, now_ms, ink);
@@ -460,7 +637,12 @@ fn focusable(tree: &Tree) -> Vec<WidgetId> {
 /// and scrolled as a `Scroll` it is in is).
 pub(crate) fn widget_rect(tree: &Tree, id: WidgetId) -> Option<IRect> {
     let mut n = tree.node(id)?;
-    let mut r = IRect::new(n.rect.x as i32, n.rect.y as i32, n.rect.w as i32, n.rect.h as i32);
+    let mut r = IRect::new(
+        n.rect.x as i32,
+        n.rect.y as i32,
+        n.rect.w as i32,
+        n.rect.h as i32,
+    );
     while let Some(parent) = n.parent {
         n = tree.node(parent)?;
         r.x += n.rect.x as i32;
@@ -475,12 +657,17 @@ pub(crate) fn widget_rect(tree: &Tree, id: WidgetId) -> Option<IRect> {
 /// Deletes the character before the cursor of the focused input.  Returns
 /// whether an input has the focus.
 fn delete_before_cursor(tree: &mut Tree, events: &mut Vec<AppEvent>) -> bool {
-    let Some(id) = focused_input(tree) else { return false };
+    let Some(id) = focused_input(tree) else {
+        return false;
+    };
     let mut tap = std::mem::take(&mut tree.multitap);
     if let Some(n) = tree.node_mut(id)
         && widgets::edit_backspace(&mut n.text, &mut n.cursor, &mut tap) == Edit::Changed
     {
-        events.push(AppEvent::InputChanged { widget: id, value: n.text.clone() });
+        events.push(AppEvent::InputChanged {
+            widget: id,
+            value: n.text.clone(),
+        });
     }
     tree.multitap = tap;
     true
@@ -520,9 +707,13 @@ pub(crate) fn type_text(view: &AppView, text: &str) -> bool {
 /// Types `text` into the focused input.  Returns whether an input has the
 /// focus.
 fn insert_text(tree: &mut Tree, events: &mut Vec<AppEvent>, text: &str) -> bool {
-    let Some(id) = focused_input(tree) else { return false };
+    let Some(id) = focused_input(tree) else {
+        return false;
+    };
     tree.multitap.reset();
-    let Some(n) = tree.node_mut(id) else { return false };
+    let Some(n) = tree.node_mut(id) else {
+        return false;
+    };
     let mut changed = false;
     for ch in text.chars().filter(|ch| mode_takes(n.mode, *ch)) {
         let len = n.text.chars().count();
@@ -530,13 +721,20 @@ fn insert_text(tree: &mut Tree, events: &mut Vec<AppEvent>, text: &str) -> bool 
             break;
         }
         let cur = (n.cursor as usize).min(len);
-        let at = n.text.char_indices().nth(cur).map_or(n.text.len(), |(i, _)| i);
+        let at = n
+            .text
+            .char_indices()
+            .nth(cur)
+            .map_or(n.text.len(), |(i, _)| i);
         n.text.insert(at, ch);
         n.cursor = (cur + 1) as u16;
         changed = true;
     }
     if changed {
-        events.push(AppEvent::InputChanged { widget: id, value: n.text.clone() });
+        events.push(AppEvent::InputChanged {
+            widget: id,
+            value: n.text.clone(),
+        });
     }
     true
 }
@@ -548,9 +746,16 @@ fn insert_text(tree: &mut Tree, events: &mut Vec<AppEvent>, text: &str) -> bool 
 enum Target {
     /// A widget (`None`: the window) that takes touches, and where its
     /// top-left corner is in the view.
-    Claim { widget: Option<WidgetId>, x: i32, y: i32 },
+    Claim {
+        widget: Option<WidgetId>,
+        x: i32,
+        y: i32,
+    },
     /// A row of a list.
-    Row { list: WidgetId, row: u32 },
+    Row {
+        list: WidgetId,
+        row: u32,
+    },
     /// A list, below its last row.
     List(WidgetId),
     Input(WidgetId),
@@ -572,7 +777,15 @@ pub(crate) struct Dragging {
 /// the widgets are painted, that takes touches or does something with a
 /// finger itself; under them all, the window, if it takes touches.
 fn locate(tree: &Tree, x: i32, y: i32) -> Option<Target> {
-    fn walk(tree: &Tree, id: WidgetId, ox: i32, oy: i32, x: i32, y: i32, found: &mut Option<Target>) {
+    fn walk(
+        tree: &Tree,
+        id: WidgetId,
+        ox: i32,
+        oy: i32,
+        x: i32,
+        y: i32,
+        found: &mut Option<Target>,
+    ) {
         let Some(n) = tree.node(id) else { return };
         if !n.visible {
             return;
@@ -583,7 +796,11 @@ fn locate(tree: &Tree, x: i32, y: i32) -> Option<Target> {
             return;
         }
         if n.touch {
-            *found = Some(Target::Claim { widget: Some(id), x: rx, y: ry });
+            *found = Some(Target::Claim {
+                widget: Some(id),
+                x: rx,
+                y: ry,
+            });
         } else {
             match n.kind {
                 WidgetKind::List => {
@@ -591,7 +808,10 @@ fn locate(tree: &Tree, x: i32, y: i32) -> Option<Target> {
                     let row_h = n.row_height.max(1) as i32;
                     let row = n.top_row as i32 + (y - ry + n.drag) / row_h;
                     *found = Some(if (row as usize) < n.rows.len() {
-                        Target::Row { list: id, row: row as u32 }
+                        Target::Row {
+                            list: id,
+                            row: row as u32,
+                        }
                     } else {
                         Target::List(id)
                     });
@@ -611,7 +831,11 @@ fn locate(tree: &Tree, x: i32, y: i32) -> Option<Target> {
             walk(tree, *ch, rx, ry - sy, x, y, found);
         }
     }
-    let mut found = tree.window_touch.then_some(Target::Claim { widget: None, x: 0, y: 0 });
+    let mut found = tree.window_touch.then_some(Target::Claim {
+        widget: None,
+        x: 0,
+        y: 0,
+    });
     for r in &tree.roots {
         walk(tree, *r, 0, 0, x, y, &mut found);
     }
@@ -627,15 +851,38 @@ fn clamp16(v: i32) -> i16 {
 /// becomes.)
 pub(crate) fn down(view: &AppView, x: i32, y: i32) {
     // (Without marking the view as changed when nobody is told.)
-    let Some(Target::Claim { widget, x: wx, y: wy }) = locate(&view.batch_quiet(), x, y) else { return };
-    view.push_event(AppEvent::Touch { widget, touch: Touch::Down { x: clamp16(x - wx), y: clamp16(y - wy) } });
+    let Some(Target::Claim {
+        widget,
+        x: wx,
+        y: wy,
+    }) = locate(&view.batch_quiet(), x, y)
+    else {
+        return;
+    };
+    view.push_event(AppEvent::Touch {
+        widget,
+        touch: Touch::Down {
+            x: clamp16(x - wx),
+            y: clamp16(y - wy),
+        },
+    });
 }
 
 /// A tap at (`x`, `y`) of the view.
 pub(crate) fn tap(view: &AppView, x: i32, y: i32) {
     with_tree(view, |tree, events| match locate(tree, x, y) {
-        Some(Target::Claim { widget, x: wx, y: wy }) => {
-            events.push(AppEvent::Touch { widget, touch: Touch::Tap { x: clamp16(x - wx), y: clamp16(y - wy) } });
+        Some(Target::Claim {
+            widget,
+            x: wx,
+            y: wy,
+        }) => {
+            events.push(AppEvent::Touch {
+                widget,
+                touch: Touch::Tap {
+                    x: clamp16(x - wx),
+                    y: clamp16(y - wy),
+                },
+            });
         }
         Some(Target::Row { list, row }) => {
             if tree.focus != Some(list) {
@@ -671,7 +918,12 @@ fn scroll_by(tree: &mut Tree, from: WidgetId, dy: i32) {
         match n.kind {
             WidgetKind::List if n.rows.len() as i32 * n.row_height as i32 > n.rect.h as i32 => {
                 let visible = (n.rect.h / n.row_height.max(1)) as usize;
-                let mut st = ListState { selected: n.selected as usize, top: n.top_row as usize, drag: n.drag, visible };
+                let mut st = ListState {
+                    selected: n.selected as usize,
+                    top: n.top_row as usize,
+                    drag: n.drag,
+                    visible,
+                };
                 st.drag(dy, n.row_height as i32, n.rows.len());
                 (n.top_row, n.drag) = (st.top as u32, st.drag);
                 return;
@@ -692,16 +944,36 @@ pub(crate) fn drag(view: &AppView, x0: i32, y0: i32, dx: i32, dy: i32) {
     with_tree(view, |tree, events| {
         let mut d = match tree.dragging {
             Some(d) => d,
-            None => Dragging { target: locate(tree, x0, y0), x0, y0, x: x0, y: y0 },
+            None => Dragging {
+                target: locate(tree, x0, y0),
+                x0,
+                y0,
+                x: x0,
+                y: y0,
+            },
         };
         (d.x, d.y) = (d.x + dx, d.y + dy);
         tree.dragging = Some(d);
         match d.target {
-            Some(Target::Claim { widget, x: wx, y: wy }) => events.push(AppEvent::Touch {
+            Some(Target::Claim {
                 widget,
-                touch: Touch::Drag { x0: clamp16(d.x0 - wx), y0: clamp16(d.y0 - wy), x: clamp16(d.x - wx), y: clamp16(d.y - wy) },
+                x: wx,
+                y: wy,
+            }) => events.push(AppEvent::Touch {
+                widget,
+                touch: Touch::Drag {
+                    x0: clamp16(d.x0 - wx),
+                    y0: clamp16(d.y0 - wy),
+                    x: clamp16(d.x - wx),
+                    y: clamp16(d.y - wy),
+                },
             }),
-            Some(Target::Row { list: id, .. } | Target::List(id) | Target::Input(id) | Target::Scroll(id)) => scroll_by(tree, id, dy),
+            Some(
+                Target::Row { list: id, .. }
+                | Target::List(id)
+                | Target::Input(id)
+                | Target::Scroll(id),
+            ) => scroll_by(tree, id, dy),
             None => {}
         }
     });
@@ -714,10 +986,27 @@ pub(crate) fn drag_end(view: &AppView) {
         return;
     }
     with_tree(view, |tree, events| {
-        if let Some(Dragging { target: Some(Target::Claim { widget, x: wx, y: wy }), x0, y0, x, y }) = tree.dragging.take() {
+        if let Some(Dragging {
+            target:
+                Some(Target::Claim {
+                    widget,
+                    x: wx,
+                    y: wy,
+                }),
+            x0,
+            y0,
+            x,
+            y,
+        }) = tree.dragging.take()
+        {
             events.push(AppEvent::Touch {
                 widget,
-                touch: Touch::DragEnd { x0: clamp16(x0 - wx), y0: clamp16(y0 - wy), x: clamp16(x - wx), y: clamp16(y - wy) },
+                touch: Touch::DragEnd {
+                    x0: clamp16(x0 - wx),
+                    y0: clamp16(y0 - wy),
+                    x: clamp16(x - wx),
+                    y: clamp16(y - wy),
+                },
             });
         }
     });
@@ -740,7 +1029,11 @@ fn dispatch_locked(tree: &mut Tree, key: Key, now_ms: u64, events: &mut Vec<AppE
     if tree.capture {
         // Every key is the app's, but the user can always leave: Cancel
         // three times in a row.
-        tree.cancels = if key == Key::Cancel { tree.cancels + 1 } else { 0 };
+        tree.cancels = if key == Key::Cancel {
+            tree.cancels + 1
+        } else {
+            0
+        };
         if tree.cancels >= 3 {
             tree.cancels = 0;
             return Dispatch::Background;
@@ -763,7 +1056,9 @@ fn dispatch_locked(tree: &mut Tree, key: Key, now_ms: u64, events: &mut Vec<AppE
     }
     match key {
         Key::Line(1) => return Dispatch::Background,
-        Key::VolumeUp | Key::VolumeDown | Key::Mute | Key::Speaker | Key::Headset => return Dispatch::Ignored,
+        Key::VolumeUp | Key::VolumeDown | Key::Mute | Key::Speaker | Key::Headset => {
+            return Dispatch::Ignored;
+        }
         // A full-screen view has no softkey bar: its softkey keys are
         // keys like any other.
         Key::Soft(n @ 1..=4) if !tree.full_screen => {
@@ -793,7 +1088,10 @@ fn dispatch_locked(tree: &mut Tree, key: Key, now_ms: u64, events: &mut Vec<AppE
     while let Some(id) = cur {
         let Some(n) = tree.node(id) else { break };
         if n.claims.claims(key) {
-            events.push(AppEvent::Key { widget: Some(id), key });
+            events.push(AppEvent::Key {
+                widget: Some(id),
+                key,
+            });
             return Dispatch::Consumed;
         }
         cur = n.parent;
@@ -816,22 +1114,34 @@ fn dispatch_locked(tree: &mut Tree, key: Key, now_ms: u64, events: &mut Vec<AppE
                 let len = n.rows.len();
                 match key {
                     Key::Up | Key::Down => {
-                        let mut st = ListState { selected: n.selected as usize, ..Default::default() };
+                        let mut st = ListState {
+                            selected: n.selected as usize,
+                            ..Default::default()
+                        };
                         if st.step(if key == Key::Up { -1 } else { 1 }, len, n.wrap_selection) {
                             n.selected = st.selected as u32;
-                            events.push(AppEvent::ListSelected { widget: id, row: n.selected });
+                            events.push(AppEvent::ListSelected {
+                                widget: id,
+                                row: n.selected,
+                            });
                         }
                         return Dispatch::Consumed;
                     }
                     Key::Select if len > 0 => {
-                        events.push(AppEvent::ListActivated { widget: id, row: n.selected });
+                        events.push(AppEvent::ListActivated {
+                            widget: id,
+                            row: n.selected,
+                        });
                         return Dispatch::Consumed;
                     }
                     Key::Digit(d) if n.shortcuts => {
                         let row = if d == 0 { 9 } else { d as usize - 1 };
                         if row < len {
                             n.selected = row as u32;
-                            events.push(AppEvent::ListActivated { widget: id, row: row as u32 });
+                            events.push(AppEvent::ListActivated {
+                                widget: id,
+                                row: row as u32,
+                            });
                         }
                         return Dispatch::Consumed;
                     }
@@ -839,7 +1149,9 @@ fn dispatch_locked(tree: &mut Tree, key: Key, now_ms: u64, events: &mut Vec<AppE
                 }
             }
             Some(WidgetKind::Input) => match key {
-                Key::Star if !crate::skin::is_touch(tree.model) && multitap_input(tree).is_some() => {
+                Key::Star
+                    if !crate::skin::is_touch(tree.model) && multitap_input(tree).is_some() =>
+                {
                     tree.multitap.reset();
                     tree.picker.open();
                     return Dispatch::Consumed;
@@ -853,7 +1165,11 @@ fn dispatch_locked(tree: &mut Tree, key: Key, now_ms: u64, events: &mut Vec<AppE
                 Key::Up | Key::Down => {
                     let order = focusable(tree);
                     if let Some(pos) = order.iter().position(|w| *w == id) {
-                        let next = if key == Key::Up { pos.checked_sub(1) } else { Some(pos + 1) };
+                        let next = if key == Key::Up {
+                            pos.checked_sub(1)
+                        } else {
+                            Some(pos + 1)
+                        };
                         if let Some(w) = next.and_then(|i| order.get(i)).copied() {
                             tree.focus(Some(w));
                             events.push(AppEvent::Focused { widget: w });
@@ -864,7 +1180,15 @@ fn dispatch_locked(tree: &mut Tree, key: Key, now_ms: u64, events: &mut Vec<AppE
                 _ => {
                     let mut tap = std::mem::take(&mut tree.multitap);
                     let n = tree.node_mut(id).unwrap();
-                    let e = widgets::edit_key(&mut n.text, &mut n.cursor, n.mode, n.max_len as usize, &mut tap, key, now_ms);
+                    let e = widgets::edit_key(
+                        &mut n.text,
+                        &mut n.cursor,
+                        n.mode,
+                        n.max_len as usize,
+                        &mut tap,
+                        key,
+                        now_ms,
+                    );
                     let value = n.text.clone();
                     tree.multitap = tap;
                     match e {

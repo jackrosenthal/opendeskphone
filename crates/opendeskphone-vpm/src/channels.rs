@@ -39,7 +39,11 @@ impl ChannelMap {
     /// Filter bank of voice stream 0..3 (new family).
     pub fn stream_band(&self, stream: usize) -> Option<BandChannels> {
         let s = stream as u16;
-        (self.family == Family::New).then_some(BandChannels { split: 4 * s + 2, combine: 4 * s + 3, instance: s })
+        (self.family == Family::New).then_some(BandChannels {
+            split: 4 * s + 2,
+            combine: 4 * s + 3,
+            instance: s,
+        })
     }
 
     /// HEC instance 0 (handset) or 1 (headset; inferred): channel.
@@ -69,7 +73,11 @@ impl ChannelMap {
 
     /// Filter bank beside the speakerphone canceller (new family).
     pub fn sbaec_band(&self) -> Option<BandChannels> {
-        (self.family == Family::New).then_some(BandChannels { split: 19, combine: 20, instance: 5 })
+        (self.family == Family::New).then_some(BandChannels {
+            split: 19,
+            combine: 20,
+            instance: 5,
+        })
     }
 
     /// First channel the vendor leaves unused (what its module hands a new

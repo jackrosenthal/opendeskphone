@@ -36,7 +36,10 @@ impl fmt::Display for UpdateError {
             UpdateError::Io(e) => write!(f, "{e}"),
             UpdateError::Image(m) => write!(f, "bad firmware image: {m}"),
             UpdateError::WrongModel { image, phone } => {
-                write!(f, "firmware image is for the {image}, this phone is a {phone}")
+                write!(
+                    f,
+                    "firmware image is for the {image}, this phone is a {phone}"
+                )
             }
             UpdateError::Layout(m) => write!(f, "flash layout: {m}"),
             UpdateError::Ctrl(m) => write!(f, "ctrl record: {m}"),

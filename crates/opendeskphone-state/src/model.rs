@@ -270,7 +270,10 @@ impl Model {
         // The D80: its switch is a gigabit one (an RTL8363NB), and it
         // links at 1000/Full on its LAN port, under stock 1_12_13 and
         // under a mainline kernel.
-        matches!(self, Model::D45 | Model::D70 | Model::D62 | Model::D65 | Model::D80)
+        matches!(
+            self,
+            Model::D45 | Model::D70 | Model::D62 | Model::D65 | Model::D80
+        )
     }
 
     pub const fn bluetooth(self) -> bool {
@@ -384,7 +387,15 @@ mod tests {
         assert_eq!(Model::D65.audio_rate(), 32_000);
         assert!(Model::D45.gigabit() && !Model::D40.gigabit());
         let d80 = Model::D80;
-        assert_eq!((d80.soc(), d80.ram_mib(), d80.audio_rate(), d80.backlight_max()), (Soc::Imx6DualLite, 1024, 16_000, 248));
+        assert_eq!(
+            (
+                d80.soc(),
+                d80.ram_mib(),
+                d80.audio_rate(),
+                d80.backlight_max()
+            ),
+            (Soc::Imx6DualLite, 1024, 16_000, 248)
+        );
         assert!(d80.gigabit() && d80.bluetooth());
         for m in Model::ALL {
             assert_eq!(m.name().parse::<Model>().unwrap(), m);

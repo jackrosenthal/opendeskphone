@@ -42,9 +42,12 @@ async fn main(spawner: Spawner) -> ! {
 
     let station = Interface::station();
     let mac = station.mac_address();
-    let mut controller = WifiController::new(p.WIFI, ControllerConfig::default()).expect("starting Wi-Fi");
+    let mut controller =
+        WifiController::new(p.WIFI, ControllerConfig::default()).expect("starting Wi-Fi");
     // Power save delays frames to the station by up to a beacon interval.
-    controller.set_power_saving(PowerSaveMode::None).expect("turning power save off");
+    controller
+        .set_power_saving(PowerSaveMode::None)
+        .expect("turning power save off");
     let boot_id = Rng::new().random();
     let mut flash = FlashStorage::new(p.FLASH);
     let boot = update::boot(&mut flash);
@@ -54,9 +57,23 @@ async fn main(spawner: Spawner) -> ! {
         if boot.trial { " on trial" } else { "" }
     );
 
-    let capabilities = capability::WIFI | if boot.updatable { capability::FIRMWARE_UPDATE } else { 0 };
-    let hello = AdapterHello { version: VERSION, capabilities, mac, max_baud: 0, boot_id, build: boot.build };
-    let link_spawner = LINK_EXECUTOR.init(InterruptExecutor::new(p.FROM_CPU_INTR1)).start(Priority::Priority2);
+    let capabilities = capability::WIFI
+        | if boot.updatable {
+            capability::FIRMWARE_UPDATE
+        } else {
+            0
+        };
+    let hello = AdapterHello {
+        version: VERSION,
+        capabilities,
+        mac,
+        max_baud: 0,
+        boot_id,
+        build: boot.build,
+    };
+    let link_spawner = LINK_EXECUTOR
+        .init(InterruptExecutor::new(p.FROM_CPU_INTR1))
+        .start(Priority::Priority2);
     #[cfg(feature = "link-uart")]
     link_spawner.spawn(link::uart(p.UART1, p.GPIO7, p.GPIO6, hello).expect("spawning the link"));
     #[cfg(feature = "link-usb")]

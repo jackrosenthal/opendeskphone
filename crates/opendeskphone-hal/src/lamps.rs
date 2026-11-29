@@ -62,12 +62,18 @@ impl Blinker {
 
     /// What a lamp was last asked to show.
     pub fn get(&self, lamp: Lamp) -> LampState {
-        self.wanted.iter().find(|(l, _)| *l == lamp).map(|e| e.1).unwrap_or(LampState::OFF)
+        self.wanted
+            .iter()
+            .find(|(l, _)| *l == lamp)
+            .map(|e| e.1)
+            .unwrap_or(LampState::OFF)
     }
 
     /// True when any lamp blinks, i.e., ticks are needed.
     pub fn needs_ticks(&self) -> bool {
-        self.wanted.iter().any(|(_, s)| s.blink != Blink::Solid && s.color != LampColor::Off)
+        self.wanted
+            .iter()
+            .any(|(_, s)| s.blink != Blink::Solid && s.color != LampColor::Off)
     }
 
     /// Whether a pattern is in its "on" part at `now_ms`.
@@ -90,7 +96,11 @@ impl Blinker {
     pub fn tick(&mut self, now_ms: u64, dev: &mut dyn Lamps) -> Result<()> {
         let mut first_err = None;
         for (lamp, state) in &self.wanted {
-            let color = if Self::phase_on(state.blink, now_ms) { state.color } else { LampColor::Off };
+            let color = if Self::phase_on(state.blink, now_ms) {
+                state.color
+            } else {
+                LampColor::Off
+            };
             let shown = self.shown.iter_mut().find(|(l, _)| l == lamp);
             if shown.as_ref().is_some_and(|s| s.1 == color) {
                 continue;
@@ -120,8 +130,16 @@ mod tests {
     /// "slow", 251 ms on and off for "fast".
     #[test]
     fn blink_rates_are_stocks() {
-        let on_ms = |blink| (0..1000u64).filter(|t| Blinker::phase_on(blink, *t)).count();
-        let edges = |blink| (0..1000u64).filter(|t| Blinker::phase_on(blink, *t) != Blinker::phase_on(blink, t + 1)).count();
+        let on_ms = |blink| {
+            (0..1000u64)
+                .filter(|t| Blinker::phase_on(blink, *t))
+                .count()
+        };
+        let edges = |blink| {
+            (0..1000u64)
+                .filter(|t| Blinker::phase_on(blink, *t) != Blinker::phase_on(blink, t + 1))
+                .count()
+        };
         assert_eq!((on_ms(Blink::Slow), edges(Blink::Slow)), (500, 2));
         assert_eq!((on_ms(Blink::Fast), edges(Blink::Fast)), (500, 4));
         assert_eq!(on_ms(Blink::Solid), 1000);

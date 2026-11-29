@@ -17,13 +17,30 @@ const SK_DISMISS: u32 = 4;
 /// Touch: Snooze with how long it lasts ("Snooze 10 min"), whole minutes
 /// as the alarm clock reports them.
 fn snooze_label(secs: u32) -> String {
-    if secs < 60 { tr::SNOOZE.to_string() } else { format!("{} {} {}", tr::SNOOZE, secs / 60, tr::MINUTES_SHORT) }
+    if secs < 60 {
+        tr::SNOOZE.to_string()
+    } else {
+        format!("{} {} {}", tr::SNOOZE, secs / 60, tr::MINUTES_SHORT)
+    }
 }
 
 /// Touch: a button as large as these: `label` in the large font.
-fn large_button(c: &mut Canvas, th: &Theme, r: IRect, label: &str, style: widgets::ButtonStyle, id: u32) {
+fn large_button(
+    c: &mut Canvas,
+    th: &Theme,
+    r: IRect,
+    label: &str,
+    style: widgets::ButtonStyle,
+    id: u32,
+) {
     widgets::button_styled(c, th, r, "", style, Hit::Soft(id));
-    c.text_in(th.font(Font::Large), r, label, style.colors(th).2, HAlign::Center);
+    c.text_in(
+        th.font(Font::Large),
+        r,
+        label,
+        style.colors(th).2,
+        HAlign::Center,
+    );
 }
 
 impl Screen for AlarmScreen {
@@ -38,7 +55,12 @@ impl Screen for AlarmScreen {
         if cx.th.touch() {
             return Vec::new();
         }
-        vec![soft(SK_SNOOZE, tr::SNOOZE), soft(0, ""), soft(0, ""), soft(SK_DISMISS, tr::DISMISS)]
+        vec![
+            soft(SK_SNOOZE, tr::SNOOZE),
+            soft(0, ""),
+            soft(0, ""),
+            soft(SK_DISMISS, tr::DISMISS),
+        ]
     }
     fn softkey(&mut self, cx: &Cx, id: u32) -> Nav {
         match id {
@@ -63,27 +85,62 @@ impl Screen for AlarmScreen {
         c.fill(area, th.bg);
         let (title, body) = area.split_top(th.title_h);
         boot::title_band(c, th, title, tr::ALARM);
-        let Some(ringing) = &cx.st.alarms.ringing else { return };
+        let Some(ringing) = &cx.st.alarms.ringing else {
+            return;
+        };
         // Touch: the buttons at the bottom, and the time above them.
         let body = if th.touch() {
             let margin = th.px(16);
             let (rest, buttons) = body.split_bottom(th.touch_min * 4 + margin * 3);
             let buttons = buttons.inset_xy(margin, 0);
             let snooze = IRect::new(buttons.x, buttons.y, buttons.w, th.touch_min * 2 + margin);
-            let dismiss = IRect::new(buttons.x, snooze.bottom() + margin, buttons.w, th.touch_min + margin);
-            large_button(c, th, snooze, &snooze_label(cx.st.alarms.snooze_secs), widgets::ButtonStyle::Primary, SK_SNOOZE);
-            large_button(c, th, dismiss, tr::DISMISS, widgets::ButtonStyle::Secondary, SK_DISMISS);
+            let dismiss = IRect::new(
+                buttons.x,
+                snooze.bottom() + margin,
+                buttons.w,
+                th.touch_min + margin,
+            );
+            large_button(
+                c,
+                th,
+                snooze,
+                &snooze_label(cx.st.alarms.snooze_secs),
+                widgets::ButtonStyle::Primary,
+                SK_SNOOZE,
+            );
+            large_button(
+                c,
+                th,
+                dismiss,
+                tr::DISMISS,
+                widgets::ButtonStyle::Secondary,
+                SK_DISMISS,
+            );
             rest
         } else {
             body
         };
-        let at = crate::time::Civil { hour: ringing.hour, minute: ringing.minute, ..cx.civil() };
+        let at = crate::time::Civil {
+            hour: ringing.hour,
+            minute: ringing.minute,
+            ..cx.civil()
+        };
         let h24 = cx.cfg.time_24h;
         let (time, mer) = (at.time(h24), at.meridiem(h24));
         let (big, sub) = (th.clock_font(), th.date_font());
         let gap = if th.gray { 4 } else { th.px(10) };
-        let digits = big.glyph('0').map(|g| g.top as i32).unwrap_or(big.ascent as i32);
-        let (tw, mw) = (big.width(&time), if mer.is_empty() { 0 } else { sub.width(mer) + gap / 2 });
+        let digits = big
+            .glyph('0')
+            .map(|g| g.top as i32)
+            .unwrap_or(big.ascent as i32);
+        let (tw, mw) = (
+            big.width(&time),
+            if mer.is_empty() {
+                0
+            } else {
+                sub.width(mer) + gap / 2
+            },
+        );
         if th.touch() {
             // The alarm's icon above the time, the two in the middle.
             let icon = th.icon("app-alarms");

@@ -16,8 +16,16 @@ pub enum Model {
 }
 
 impl Model {
-    pub const ALL: [Model; 8] =
-        [Model::D40, Model::D45, Model::D50, Model::D60, Model::D62, Model::D65, Model::D70, Model::D80];
+    pub const ALL: [Model; 8] = [
+        Model::D40,
+        Model::D45,
+        Model::D50,
+        Model::D60,
+        Model::D62,
+        Model::D65,
+        Model::D70,
+        Model::D80,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -74,6 +82,9 @@ impl FromStr for Model {
     type Err = ();
     /// Accepts the `digium_board=` spelling, in any case.
     fn from_str(s: &str) -> Result<Self, ()> {
-        Model::ALL.into_iter().find(|m| m.name().eq_ignore_ascii_case(s.trim())).ok_or(())
+        Model::ALL
+            .into_iter()
+            .find(|m| m.name().eq_ignore_ascii_case(s.trim()))
+            .ok_or(())
     }
 }

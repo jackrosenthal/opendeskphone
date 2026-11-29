@@ -28,13 +28,22 @@ impl Rig {
             acct.label = "100".into();
             a.accounts.push(acct);
         });
-        let mut ui = Ui::from_hal(&mut hal, store.clone(), UiConfig { backlight_timeout_secs: 0, ..Default::default() });
+        let mut ui = Ui::from_hal(
+            &mut hal,
+            store.clone(),
+            UiConfig {
+                backlight_timeout_secs: 0,
+                ..Default::default()
+            },
+        );
         ui.set_fixed_time(Some((5_000_000, 1_794_607_087)));
         ui.pump();
         Rig { store, ui, sim }
     }
     fn show(&mut self, screen: &str) {
-        let p = self.store.send(Command::ShowScreen { name: screen.into() });
+        let p = self.store.send(Command::ShowScreen {
+            name: screen.into(),
+        });
         self.ui.pump();
         assert_eq!(p.wait(), Ok(Reply::Done), "{screen}");
     }
@@ -43,21 +52,36 @@ impl Rig {
     }
     /// The region registered with `hit` in the picture on the screen.
     fn region(&self, hit: Hit) -> IRect {
-        self.ui.canvas().hit_rect(hit).unwrap_or_else(|| panic!("no region {hit:?} on {}", self.screen()))
+        self.ui
+            .canvas()
+            .hit_rect(hit)
+            .unwrap_or_else(|| panic!("no region {hit:?} on {}", self.screen()))
     }
     fn has(&self, hit: Hit) -> bool {
         self.ui.canvas().hit_rect(hit).is_some()
     }
     /// A finger down and up in the middle of `r`.
     fn tap_in(&mut self, r: IRect) {
-        self.sim.touch_tap((r.x + r.w / 2) as u16, (r.y + r.h / 2) as u16);
+        self.sim
+            .touch_tap((r.x + r.w / 2) as u16, (r.y + r.h / 2) as u16);
         self.ui.pump();
     }
     fn tap(&mut self, hit: Hit) {
         self.tap_in(self.region(hit));
     }
     fn softkeys(&self) -> Vec<(IRect, u32)> {
-        self.ui.canvas().hits().iter().filter_map(|(r, h)| if let Hit::Soft(id) = h { Some((*r, *id)) } else { None }).collect()
+        self.ui
+            .canvas()
+            .hits()
+            .iter()
+            .filter_map(|(r, h)| {
+                if let Hit::Soft(id) = h {
+                    Some((*r, *id))
+                } else {
+                    None
+                }
+            })
+            .collect()
     }
     fn fill_call_log(&mut self, n: usize) {
         self.store.update::<CallLog, _>(|l| {
@@ -65,7 +89,11 @@ impl Rig {
                 l.entries.push_back(CallLogEntry {
                     id: i as u64,
                     kind: CallLogKind::Placed,
-                    party: Party { name: String::new(), number: format!("2{i:02}"), uri: String::new() },
+                    party: Party {
+                        name: String::new(),
+                        number: format!("2{i:02}"),
+                        uri: String::new(),
+                    },
                     account: AccountId(0),
                     start_unix: 1_794_600_000,
                     duration_secs: 10,
@@ -88,7 +116,11 @@ fn save_png(c: &Canvas, path: &std::path::Path) {
     for p in c.pixels() {
         data.extend_from_slice(&[(p >> 16) as u8, (p >> 8) as u8, *p as u8]);
     }
-    let mut enc = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(path).unwrap()), w, h);
+    let mut enc = png::Encoder::new(
+        std::io::BufWriter::new(std::fs::File::create(path).unwrap()),
+        w,
+        h,
+    );
     enc.set_color(png::ColorType::Rgb);
     enc.set_depth(png::BitDepth::Eight);
     enc.write_header().unwrap().write_image_data(&data).unwrap();
@@ -111,7 +143,10 @@ fn softkey_buttons_share_their_rows_and_leave_no_place_empty() {
         let rows = th.soft_rows(n);
         for (i, r) in all.iter().enumerate() {
             assert!(r.h >= th.touch_min && r.w >= th.touch_min, "{n}: {r:?}");
-            assert!(r.x >= 0 && r.right() <= th.width && r.bottom() <= th.height, "{n}: {r:?}");
+            assert!(
+                r.x >= 0 && r.right() <= th.width && r.bottom() <= th.height,
+                "{n}: {r:?}"
+            );
             assert!(r.y >= th.height - rows * th.softkey_h, "{n}: {r:?}");
             for o in &all[i + 1..] {
                 assert!(r.intersect(o).is_empty(), "{n}: {r:?} {o:?}");
@@ -127,12 +162,20 @@ fn softkey_buttons_share_their_rows_and_leave_no_place_empty() {
             assert!(row.len() <= 4, "{n}");
             assert_eq!(row[0].x, th.soft_x0, "{n}");
             assert_eq!(row[row.len() - 1].right(), th.width - th.soft_x0, "{n}");
-            let (min, max) = (row.iter().map(|r| r.w).min().unwrap(), row.iter().map(|r| r.w).max().unwrap());
+            let (min, max) = (
+                row.iter().map(|r| r.w).min().unwrap(),
+                row.iter().map(|r| r.w).max().unwrap(),
+            );
             assert!(max - min <= 1, "{n}");
         }
     }
     // Five are three and two, not four and one.
-    assert_eq!((0..5).filter(|i| th.soft_button(*i, 5).y == th.soft_button(0, 5).y).count(), 3);
+    assert_eq!(
+        (0..5)
+            .filter(|i| th.soft_button(*i, 5).y == th.soft_button(0, 5).y)
+            .count(),
+        3
+    );
 }
 
 #[test]
@@ -145,7 +188,10 @@ fn a_native_screens_softkeys_are_packed_without_more() {
     let th = th();
     let left = keys.iter().map(|(k, _)| k.x).min().unwrap();
     assert!(left >= th.soft_x0);
-    assert_eq!(keys.iter().map(|(k, _)| k.right()).max(), Some(th.width - left));
+    assert_eq!(
+        keys.iter().map(|(k, _)| k.right()).max(),
+        Some(th.width - left)
+    );
     assert!(keys.iter().all(|(_, id)| *id != u32::MAX));
     // The call log's softkeys on the phones with physical buttons have empty places
     // between them; here it has one button, from side to side.
@@ -174,12 +220,18 @@ fn a_question_is_a_card_with_cancel_at_the_left() {
     assert_eq!((action.y, action.h), (cancel.y, cancel.h));
     assert!(cancel.h >= th.touch_min && cancel.w >= 2 * th.touch_min);
     assert!(action.x >= cancel.right() + 16, "{cancel:?} {action:?}");
-    assert!(cancel.y > th.height / 4 && cancel.bottom() < th.height * 3 / 4, "{cancel:?}");
+    assert!(
+        cancel.y > th.height / 4 && cancel.bottom() < th.height * 3 / 4,
+        "{cancel:?}"
+    );
     // The card is on the dialogs' fill, and the action is filled: red,
     // for what clears the log.
     let c = r.ui.canvas();
     assert_eq!(c.pixel(cancel.x - 8, cancel.y - 8), th.modal_bg);
-    assert_eq!(c.pixel(action.x + 12, action.y + 12), ButtonStyle::Destructive.colors(th).0);
+    assert_eq!(
+        c.pixel(action.x + 12, action.y + 12),
+        ButtonStyle::Destructive.colors(th).0
+    );
     // Cancel leaves everything as it was.
     r.tap(Hit::Soft(4));
     assert_eq!(r.screen(), "call_log");
@@ -198,7 +250,13 @@ fn the_button_styles_and_the_switch() {
     let th = th();
     let mut c = Canvas::new(800, 1280, false);
     c.clear(th.bg);
-    let styles = [ButtonStyle::Secondary, ButtonStyle::Primary, ButtonStyle::Call, ButtonStyle::Destructive, ButtonStyle::On];
+    let styles = [
+        ButtonStyle::Secondary,
+        ButtonStyle::Primary,
+        ButtonStyle::Call,
+        ButtonStyle::Destructive,
+        ButtonStyle::On,
+    ];
     for (i, style) in styles.into_iter().enumerate() {
         let r = IRect::new(40, 40 + i as i32 * 120, 400, 96);
         widgets::button_styled(&mut c, th, r, "Label", style, Hit::Custom(i as u32));
@@ -207,7 +265,10 @@ fn the_button_styles_and_the_switch() {
         assert_eq!(c.hit_rect(Hit::Custom(i as u32)), Some(r));
         // The label can be read on the fill, and only the outlined style
         // has an outline.
-        assert!(opendeskphone_ui::skin::contrast(fg, fill) >= 3.0, "{style:?}");
+        assert!(
+            opendeskphone_ui::skin::contrast(fg, fill) >= 3.0,
+            "{style:?}"
+        );
         assert_eq!(edge.is_some(), style == ButtonStyle::Secondary);
     }
     assert_eq!(ButtonStyle::Call.colors(th).0, th.sk_go);
@@ -216,10 +277,22 @@ fn the_button_styles_and_the_switch() {
     // the knob at the right when on and at the left when off.
     let (w, h) = widgets::switch_size(th);
     let row = |y: i32| IRect::new(0, y, 760, 96);
-    let (on, off) = (widgets::switch(&mut c, th, row(700), true), widgets::switch(&mut c, th, row(800), false));
+    let (on, off) = (
+        widgets::switch(&mut c, th, row(700), true),
+        widgets::switch(&mut c, th, row(800), false),
+    );
     assert_eq!(on, IRect::new(760 - w, 700 + (96 - h) / 2, w, h));
     assert_eq!(off, IRect::new(760 - w, 800 + (96 - h) / 2, w, h));
-    let mid = |r: IRect, right: bool| c.pixel(if right { r.right() - h / 2 } else { r.x + h / 2 }, r.y + h / 2);
+    let mid = |r: IRect, right: bool| {
+        c.pixel(
+            if right {
+                r.right() - h / 2
+            } else {
+                r.x + h / 2
+            },
+            r.y + h / 2,
+        )
+    };
     // On: the track is filled in the text's color, with a dark knob.
     assert_eq!(mid(on, false), th.fg);
     assert_eq!(mid(on, true), th.bg);
@@ -239,7 +312,11 @@ fn the_button_styles_and_the_switch() {
 #[test]
 fn the_main_button_is_not_green_or_red_on_any_theme() {
     fn hue_sat(c: u32) -> (i32, i32) {
-        let (r, g, b) = ((c >> 16 & 255) as i32, (c >> 8 & 255) as i32, (c & 255) as i32);
+        let (r, g, b) = (
+            (c >> 16 & 255) as i32,
+            (c >> 8 & 255) as i32,
+            (c & 255) as i32,
+        );
         let (max, min) = (r.max(g).max(b), r.min(g).min(b));
         let d = max - min;
         if d == 0 {
@@ -263,28 +340,65 @@ fn the_main_button_is_not_green_or_red_on_any_theme() {
         let (hue, sat) = hue_sat(fill);
         for role in [th.sk_go, th.sk_stop] {
             let d = (hue - hue_sat(role).0).abs();
-            assert!(sat < 100 || d.min(360 - d) > 45, "{}: {fill:06X} beside {role:06X}", w.id);
+            assert!(
+                sat < 100 || d.min(360 - d) > 45,
+                "{}: {fill:06X} beside {role:06X}",
+                w.id
+            );
         }
-        assert!(opendeskphone_ui::skin::contrast(fg, fill) >= 4.5, "{}: {fg:06X} on {fill:06X}", w.id);
+        assert!(
+            opendeskphone_ui::skin::contrast(fg, fill) >= 4.5,
+            "{}: {fg:06X} on {fill:06X}",
+            w.id
+        );
         if fill != th.sel_bg {
             changed.push(w.id);
             let mut c = Canvas::new(800, 1280, false);
             c.clear(th.bg);
             widgets::title_bar(&mut c, th, IRect::new(0, 0, 800, th.title_h), w.name, false);
-            let styles = [ButtonStyle::Secondary, ButtonStyle::Primary, ButtonStyle::Call, ButtonStyle::Destructive, ButtonStyle::On];
+            let styles = [
+                ButtonStyle::Secondary,
+                ButtonStyle::Primary,
+                ButtonStyle::Call,
+                ButtonStyle::Destructive,
+                ButtonStyle::On,
+            ];
             for (i, style) in styles.into_iter().enumerate() {
-                widgets::button_styled(&mut c, th, IRect::new(40, 140 + i as i32 * 120, 400, 96), &format!("{style:?}"), style, Hit::Nothing);
+                widgets::button_styled(
+                    &mut c,
+                    th,
+                    IRect::new(40, 140 + i as i32 * 120, 400, 96),
+                    &format!("{style:?}"),
+                    style,
+                    Hit::Nothing,
+                );
             }
             save_png(&c, &dir.join(format!("theme-{}.png", w.id)));
         }
     }
     // The themes of greens and of reds, and no other.
-    assert_eq!(changed, ["evergreen", "merlot", "ember", "sunrise", "lanterns", "dunes", "summit", "eclipse", "tartan", "hot-dog-stand", "forest"]);
+    assert_eq!(
+        changed,
+        [
+            "evergreen",
+            "merlot",
+            "ember",
+            "sunrise",
+            "lanterns",
+            "dunes",
+            "summit",
+            "eclipse",
+            "tartan",
+            "hot-dog-stand",
+            "forest"
+        ]
+    );
 }
 
 /// Whether any pixel of `r` differs between the two pictures.
 fn differ(a: &[u32], b: &[u32], r: IRect) -> bool {
-    (r.y..r.bottom()).any(|y| (r.x..r.right()).any(|x| a[(y * 800 + x) as usize] != b[(y * 800 + x) as usize]))
+    (r.y..r.bottom())
+        .any(|y| (r.x..r.right()).any(|x| a[(y * 800 + x) as usize] != b[(y * 800 + x) as usize]))
 }
 
 #[test]
@@ -292,7 +406,10 @@ fn what_a_finger_is_on_looks_pressed_until_it_is_lifted() {
     let mut r = Rig::new(Model::D80);
     r.show("menu");
     let rest = r.ui.canvas().pixels().to_vec();
-    let (row1, row2) = (r.region(Hit::Row { list: 0, row: 1 }), r.region(Hit::Row { list: 0, row: 2 }));
+    let (row1, row2) = (
+        r.region(Hit::Row { list: 0, row: 1 }),
+        r.region(Hit::Row { list: 0, row: 2 }),
+    );
     // A finger down on a row: the row looks pressed, and nothing else
     // does.  Nothing has been done yet.
     r.sim.touch(TouchPhase::Down, 400, (row1.y + 40) as u16);
@@ -300,7 +417,11 @@ fn what_a_finger_is_on_looks_pressed_until_it_is_lifted() {
     let down = r.ui.canvas().pixels().to_vec();
     assert_eq!(r.screen(), "menu");
     assert!(differ(&rest, &down, row1));
-    assert_ne!(down[(row1.y * 800 + 790) as usize], rest[(row1.y * 800 + 790) as usize], "the whole row");
+    assert_ne!(
+        down[(row1.y * 800 + 790) as usize],
+        rest[(row1.y * 800 + 790) as usize],
+        "the whole row"
+    );
     assert!(!differ(&rest, &down, row2));
     assert!(!differ(&rest, &down, IRect::new(0, 0, 800, row1.y)));
     // It stays so while the finger stays (and moves no farther than a
@@ -325,11 +446,13 @@ fn what_a_finger_is_on_looks_pressed_until_it_is_lifted() {
     assert_eq!(r.screen(), "menu");
     // The buttons of the title bar are pressed like anything else.
     let back = r.region(Hit::Key(Key::Cancel));
-    r.sim.touch(TouchPhase::Down, (back.x + 48) as u16, (back.y + 48) as u16);
+    r.sim
+        .touch(TouchPhase::Down, (back.x + 48) as u16, (back.y + 48) as u16);
     r.ui.pump();
     assert!(differ(&rest, r.ui.canvas().pixels(), back));
     // Lifted, the finger has tapped: the back button goes back.
-    r.sim.touch(TouchPhase::Up, (back.x + 48) as u16, (back.y + 48) as u16);
+    r.sim
+        .touch(TouchPhase::Up, (back.x + 48) as u16, (back.y + 48) as u16);
     r.ui.pump();
     assert_eq!(r.screen(), "idle");
     // A finger where there is nothing to touch shows nothing.
@@ -347,12 +470,16 @@ fn a_pressed_button_has_its_own_shape() {
     let mut r = Rig::new(Model::D80);
     // The volume popup's buttons (the volume keys of a phone that has
     // them open it).
-    let sent = r.store.send(Command::InjectKey { key: Key::VolumeUp, down: true });
+    let sent = r.store.send(Command::InjectKey {
+        key: Key::VolumeUp,
+        down: true,
+    });
     r.ui.pump();
     assert_eq!(sent.wait(), Ok(Reply::Done));
     let plus = r.region(Hit::Key(Key::VolumeUp));
     let rest = r.ui.canvas().pixels().to_vec();
-    r.sim.touch(TouchPhase::Down, (plus.x + 10) as u16, (plus.y + 40) as u16);
+    r.sim
+        .touch(TouchPhase::Down, (plus.x + 10) as u16, (plus.y + 40) as u16);
     r.ui.pump();
     r.save("pressed-button");
     let c = r.ui.canvas();
@@ -360,11 +487,21 @@ fn a_pressed_button_has_its_own_shape() {
     // The button's fill is lighter (the theme is a dark one), all of it;
     // the corner of its rectangle, outside its round shape, is as it was.
     let lum = |p: u32| ((p >> 16) & 255) + ((p >> 8) & 255) + (p & 255);
-    for (x, y) in [(plus.x + 10, plus.y + 40), (plus.right() - 6, plus.bottom() - 20), (plus.x + plus.w / 2, plus.y + 4)] {
-        assert!(lum(c.pixels()[at(x, y)]) > lum(rest[at(x, y)]), "({x}, {y})");
+    for (x, y) in [
+        (plus.x + 10, plus.y + 40),
+        (plus.right() - 6, plus.bottom() - 20),
+        (plus.x + plus.w / 2, plus.y + 4),
+    ] {
+        assert!(
+            lum(c.pixels()[at(x, y)]) > lum(rest[at(x, y)]),
+            "({x}, {y})"
+        );
     }
     assert_eq!(c.pixels()[at(plus.x, plus.y)], rest[at(plus.x, plus.y)]);
-    assert_eq!(c.pixels()[at(plus.right() - 1, plus.bottom() - 1)], rest[at(plus.right() - 1, plus.bottom() - 1)]);
+    assert_eq!(
+        c.pixels()[at(plus.right() - 1, plus.bottom() - 1)],
+        rest[at(plus.right() - 1, plus.bottom() - 1)]
+    );
     // The other button is as it was.
     let minus = r.region(Hit::Key(Key::VolumeDown));
     assert!(!differ(&rest, c.pixels(), minus));
@@ -404,7 +541,11 @@ fn the_pressed_look_is_for_controls() {
     assert_eq!(c.show_press(Hit::Custom(7), None), None);
     // Not a surface, a region that shows nothing, or one that does
     // nothing; and nothing without a finger.
-    for (at, hit) in [((600, 900), Hit::Custom(1)), ((150, 350), Hit::Custom(3)), ((150, 550), Hit::Nothing)] {
+    for (at, hit) in [
+        ((600, 900), Hit::Custom(1)),
+        ((150, 350), Hit::Custom(3)),
+        ((150, 550), Hit::Nothing),
+    ] {
         c.set_press(Some(at));
         assert_eq!(c.show_press(hit, None), None, "{hit:?}");
     }
@@ -421,11 +562,19 @@ fn every_title_bar_has_back_at_the_left_and_home_at_the_right() {
         r.show(screen);
         let (back, home) = (r.region(Hit::Key(Key::Cancel)), r.region(Hit::Home));
         assert_eq!(back, IRect::new(0, 0, th.back_w, th.title_h), "{screen}");
-        assert_eq!(home, IRect::new(th.width - th.back_w, 0, th.back_w, th.title_h), "{screen}");
+        assert_eq!(
+            home,
+            IRect::new(th.width - th.back_w, 0, th.back_w, th.title_h),
+            "{screen}"
+        );
         assert!(back.w >= th.touch_min && back.h >= th.touch_min);
         // Both are on the title bar's ground.
         assert_eq!(r.ui.canvas().pixel(2, 2), th.title_bg, "{screen}");
-        assert_eq!(r.ui.canvas().pixel(th.width - 3, 2), th.title_bg, "{screen}");
+        assert_eq!(
+            r.ui.canvas().pixel(th.width - 3, 2),
+            th.title_bg,
+            "{screen}"
+        );
     }
     r.save("title-bar");
     // Home, from however deep: the home screen, in one touch.
@@ -440,7 +589,15 @@ fn every_title_bar_has_back_at_the_left_and_home_at_the_right() {
     // A call that is up stays on the screen: home is the call.
     let id = r.store.next_call_id();
     r.store.update::<Calls, _>(|c| {
-        let mut call = Call::new(id, AccountId(0), Direction::Incoming, Party { number: "200".into(), ..Default::default() });
+        let mut call = Call::new(
+            id,
+            AccountId(0),
+            Direction::Incoming,
+            Party {
+                number: "200".into(),
+                ..Default::default()
+            },
+        );
         call.state = CallState::Active;
         c.calls.push(call);
         c.focused = Some(id);

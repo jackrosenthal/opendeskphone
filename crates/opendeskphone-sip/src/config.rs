@@ -2,7 +2,9 @@
 //! `opendeskphone-config`'s merged view onto these, so this crate does not
 //! depend on the configuration crate.
 
-use opendeskphone_state::{AccountId, Blink, Codec, FirmwareVersion, LampColor, LampState, Model, Transport};
+use opendeskphone_state::{
+    AccountId, Blink, Codec, FirmwareVersion, LampColor, LampState, Model, Transport,
+};
 use std::net::{IpAddr, Ipv4Addr};
 
 /// One `host_primary` / `host_alternate` record.  Stock keeps these
@@ -79,7 +81,12 @@ pub struct AccountConfig {
 }
 
 impl AccountConfig {
-    pub fn new(id: AccountId, user: impl Into<String>, password: impl Into<String>, server: impl Into<String>) -> Self {
+    pub fn new(
+        id: AccountId,
+        user: impl Into<String>,
+        password: impl Into<String>,
+        server: impl Into<String>,
+    ) -> Self {
         let user = user.into();
         AccountConfig {
             id,
@@ -113,8 +120,18 @@ impl AccountConfig {
             .auth_user
             .clone()
             .filter(|u| !u.is_empty())
-            .unwrap_or_else(|| if self.auth_user.is_empty() { self.user.clone() } else { self.auth_user.clone() });
-        let pass = h.password.clone().filter(|p| !p.is_empty()).unwrap_or_else(|| self.password.clone());
+            .unwrap_or_else(|| {
+                if self.auth_user.is_empty() {
+                    self.user.clone()
+                } else {
+                    self.auth_user.clone()
+                }
+            });
+        let pass = h
+            .password
+            .clone()
+            .filter(|p| !p.is_empty())
+            .unwrap_or_else(|| self.password.clone());
         (user, pass)
     }
 }
@@ -299,10 +316,22 @@ impl SipConfig {
             local_port: 5060,
             accounts: Vec::new(),
             codecs: vec![
-                CodecPref { codec: Codec::G722, ptime: 20 },
-                CodecPref { codec: Codec::Pcmu, ptime: 20 },
-                CodecPref { codec: Codec::Pcma, ptime: 20 },
-                CodecPref { codec: Codec::G726_32, ptime: 20 },
+                CodecPref {
+                    codec: Codec::G722,
+                    ptime: 20,
+                },
+                CodecPref {
+                    codec: Codec::Pcmu,
+                    ptime: 20,
+                },
+                CodecPref {
+                    codec: Codec::Pcma,
+                    ptime: 20,
+                },
+                CodecPref {
+                    codec: Codec::G726_32,
+                    ptime: 20,
+                },
             ],
             events: vec![("digium.incomingCall.voicemail".into(), EventAction::App)],
             blf: Vec::new(),

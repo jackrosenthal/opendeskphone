@@ -31,7 +31,11 @@ impl ListState {
         }
         let old = self.selected.min(len - 1);
         let new = old as i32 + delta;
-        let new = if wrap { new.rem_euclid(len as i32) } else { new.clamp(0, len as i32 - 1) } as usize;
+        let new = if wrap {
+            new.rem_euclid(len as i32)
+        } else {
+            new.clamp(0, len as i32 - 1)
+        } as usize;
         self.selected = new;
         new != old
     }
@@ -120,14 +124,20 @@ pub fn scroll_bar(c: &mut Canvas, th: &Theme, r: IRect, total: i32, visible: i32
     // A long list's sizes in pixels, multiplied, are more than an i32
     // holds.
     let h = ((i64::from(r.h) * i64::from(visible) / i64::from(total)) as i32).max(th.px(6));
-    let y = r.y + (i64::from(r.h - h) * i64::from(pos) / i64::from((total - visible).max(1))) as i32;
+    let y =
+        r.y + (i64::from(r.h - h) * i64::from(pos) / i64::from((total - visible).max(1))) as i32;
     let thumb = IRect::new(track.x + 1, y, th.scroll_w - 1, h);
     c.fill(thumb, if th.gray { th.fg } else { th.secondary });
 }
 
 /// Each item is a row of `len` that reaches into `r` as `st` scrolls the
 /// list, with the row's top.  Row `i` is `h(i)` pixels high.
-pub fn rows_shown(r: IRect, st: &ListState, len: usize, h: impl Fn(usize) -> i32) -> impl Iterator<Item = (usize, i32)> {
+pub fn rows_shown(
+    r: IRect,
+    st: &ListState,
+    len: usize,
+    h: impl Fn(usize) -> i32,
+) -> impl Iterator<Item = (usize, i32)> {
     let mut y = r.y - st.drag;
     (st.top..len).map_while(move |i| {
         let at = y;
@@ -186,7 +196,13 @@ pub fn list_as(
     for (idx, y) in rows_shown(r, state, len, |_| row_h).take(shown) {
         let rr = IRect::new(r.x, y, w, row_h);
         if th.touch() {
-            c.hit(rr, Hit::Row { list, row: idx as u32 });
+            c.hit(
+                rr,
+                Hit::Row {
+                    list,
+                    row: idx as u32,
+                },
+            );
         }
         let sel = idx == state.selected && focused;
         if sel {
@@ -199,11 +215,23 @@ pub fn list_as(
         draw_row(c, rr, idx, sel, if sel { th.sel_fg } else { th.fg });
         if !th.gray {
             // Stock: a hairline under each row.
-            c.hline(rr.x + th.px(16), rr.bottom() - 1, rr.w - th.px(24), th.border);
+            c.hline(
+                rr.x + th.px(16),
+                rr.bottom() - 1,
+                rr.w - th.px(24),
+                th.border,
+            );
         }
     }
     if bar {
-        scroll_bar(c, th, r, len as i32 * row_h, visible as i32 * row_h, state.top as i32 * row_h + state.drag);
+        scroll_bar(
+            c,
+            th,
+            r,
+            len as i32 * row_h,
+            visible as i32 * row_h,
+            state.top as i32 * row_h + state.drag,
+        );
     }
     c.restore_clip(old);
     visible
@@ -228,7 +256,17 @@ pub fn title_bar(c: &mut Canvas, th: &Theme, r: IRect, title: &str, x: bool) -> 
     };
     let f = th.font(Font::Title);
     // Stock: left-aligned on every skin (x 15 on color, 3 on gray).
-    c.text_in(f, IRect { x: r.x + th.title_pad, w: r.w - 2 * th.title_pad, ..r }, title, th.title_fg, HAlign::Left);
+    c.text_in(
+        f,
+        IRect {
+            x: r.x + th.title_pad,
+            w: r.w - 2 * th.title_pad,
+            ..r
+        },
+        title,
+        th.title_fg,
+        HAlign::Left,
+    );
     r
 }
 
@@ -247,7 +285,11 @@ pub fn title_buttons(c: &mut Canvas, th: &Theme, r: IRect, fg: Rgb) -> IRect {
     let (rest, home) = rest.split_right(th.back_w);
     back_button(c, th, back, fg);
     home_button(c, th, home, fg);
-    IRect { x: rest.x - th.title_pad, w: rest.w + 2 * th.title_pad, ..rest }
+    IRect {
+        x: rest.x - th.title_pad,
+        w: rest.w + 2 * th.title_pad,
+        ..rest
+    }
 }
 
 /// The X at the right end of a title bar across `r`, in the color `fg`.
@@ -284,7 +326,16 @@ pub fn home_button(c: &mut Canvas, th: &Theme, r: IRect, fg: Rgb) {
 /// outline in `edge`, if given) with `label` in `fg` in its middle, and a
 /// region that is `hit`.  A label starting with `icon:` draws that icon
 /// instead.
-pub fn button(c: &mut Canvas, th: &Theme, r: IRect, label: &str, fill: Rgb, edge: Option<Rgb>, fg: Rgb, hit: Hit) {
+pub fn button(
+    c: &mut Canvas,
+    th: &Theme,
+    r: IRect,
+    label: &str,
+    fill: Rgb,
+    edge: Option<Rgb>,
+    fg: Rgb,
+    hit: Hit,
+) {
     let rad = th.px(6);
     match edge {
         Some(edge) => {
@@ -299,7 +350,11 @@ pub fn button(c: &mut Canvas, th: &Theme, r: IRect, label: &str, fill: Rgb, edge
         // The smaller font for a label the usual one has no room for.
         let inner = r.inset_xy(th.px(4), 0);
         let f = th.font(Font::Bold);
-        let f = if f.width(label) > inner.w { th.font(Font::Small) } else { f };
+        let f = if f.width(label) > inner.w {
+            th.font(Font::Small)
+        } else {
+            f
+        };
         c.text_in(f, inner, label, fg, HAlign::Center);
     }
     c.hit(r, hit);
@@ -339,7 +394,11 @@ impl ButtonStyle {
 
 /// The hue of a color in degrees, and how saturated it is (0 to 255).
 fn hue_sat(c: Rgb) -> (i32, i32) {
-    let (r, g, b) = ((c >> 16 & 255) as i32, (c >> 8 & 255) as i32, (c & 255) as i32);
+    let (r, g, b) = (
+        (c >> 16 & 255) as i32,
+        (c >> 8 & 255) as i32,
+        (c & 255) as i32,
+    );
     let (max, min) = (r.max(g).max(b), r.min(g).min(b));
     let d = max - min;
     if d == 0 {
@@ -384,7 +443,14 @@ fn primary(th: &Theme) -> (Rgb, Option<Rgb>, Rgb) {
 }
 
 /// [`button`] in the colors of `style`.
-pub fn button_styled(c: &mut Canvas, th: &Theme, r: IRect, label: &str, style: ButtonStyle, hit: Hit) {
+pub fn button_styled(
+    c: &mut Canvas,
+    th: &Theme,
+    r: IRect,
+    label: &str,
+    style: ButtonStyle,
+    hit: Hit,
+) {
     let (fill, edge, fg) = style.colors(th);
     button(c, th, r, label, fill, edge, fg, hit);
 }
@@ -410,18 +476,30 @@ pub fn switch(c: &mut Canvas, th: &Theme, r: IRect, on: bool) -> IRect {
     if th.gray {
         // (No phone with a gray screen shows one: a frame and a block.)
         c.frame(track, th.fg);
-        let x = if on { track.right() - inset - knob } else { track.x + inset };
+        let x = if on {
+            track.right() - inset - knob
+        } else {
+            track.x + inset
+        };
         c.fill(IRect::new(x, track.y + inset, knob, knob), th.fg);
         return track;
     }
     if on {
         // On is a fill in the text's color, as a button that is on.
         c.fill_round_aa(track, h / 2, th.fg);
-        c.fill_round_aa(IRect::new(track.right() - inset - knob, track.y + inset, knob, knob), knob / 2, th.bg);
+        c.fill_round_aa(
+            IRect::new(track.right() - inset - knob, track.y + inset, knob, knob),
+            knob / 2,
+            th.bg,
+        );
     } else {
         c.fill_round_aa(track, h / 2, th.sk_edge);
         c.fill_round_aa(track.inset(th.scale), h / 2 - th.scale, th.sk_bg);
-        c.fill_round_aa(IRect::new(track.x + inset, track.y + inset, knob, knob), knob / 2, th.secondary);
+        c.fill_round_aa(
+            IRect::new(track.x + inset, track.y + inset, knob, knob),
+            knob / 2,
+            th.secondary,
+        );
     }
     track
 }
@@ -483,12 +561,30 @@ pub fn softkey_bar(c: &mut Canvas, th: &Theme, labels: &[String; 4]) {
             continue;
         }
         // The label sits in the rectangular part, above the point.
-        let body = if th.gray { IRect { y: r.y + 1, h: r.h - 1, ..r } } else { IRect { y: r.y + 2, h: r.h - 5, ..r } };
+        let body = if th.gray {
+            IRect {
+                y: r.y + 1,
+                h: r.h - 1,
+                ..r
+            }
+        } else {
+            IRect {
+                y: r.y + 2,
+                h: r.h - 5,
+                ..r
+            }
+        };
         if let Some(icon) = label.strip_prefix("icon:").and_then(|n| th.icon(n)) {
             c.icon_in(icon, body, th.sk_fg);
         } else {
             // (On gray the shape is narrow and has no slanted sides.)
-            c.text_in(f, body.inset_xy(if th.gray { 1 } else { 4 }, 0), label, th.sk_fg, HAlign::Center);
+            c.text_in(
+                f,
+                body.inset_xy(if th.gray { 1 } else { 4 }, 0),
+                label,
+                th.sk_fg,
+                HAlign::Center,
+            );
         }
     }
 }
@@ -506,7 +602,10 @@ pub fn loading_bar(c: &mut Canvas, th: &Theme, r: IRect, permille: u32) {
         c.vline(r.right() - 1, r.y + 1, r.h - 2, th.fg);
         // One pixel of background between the outline and the fill.
         let inner = r.inset(2);
-        c.fill(IRect::new(inner.x, inner.y, inner.w * p / 1000, inner.h), th.fg);
+        c.fill(
+            IRect::new(inner.x, inner.y, inner.w * p / 1000, inner.h),
+            th.fg,
+        );
         return;
     }
     let rad = r.h / 2;
@@ -523,7 +622,10 @@ pub fn progress(c: &mut Canvas, th: &Theme, r: IRect, percent: u32) {
     c.frame(r, if th.gray { th.fg } else { th.border });
     let inner = r.inset(2);
     let w = inner.w * percent.min(100) as i32 / 100;
-    c.fill(IRect::new(inner.x, inner.y, w, inner.h), if th.gray { th.fg } else { th.sel_bg });
+    c.fill(
+        IRect::new(inner.x, inner.y, w, inner.h),
+        if th.gray { th.fg } else { th.sel_bg },
+    );
 }
 
 /// A level meter of `max` segments with `level` lit (volume popups).
@@ -572,7 +674,10 @@ pub enum Edit {
 }
 
 fn byte_at(text: &str, cursor: usize) -> usize {
-    text.char_indices().nth(cursor).map(|(i, _)| i).unwrap_or(text.len())
+    text.char_indices()
+        .nth(cursor)
+        .map(|(i, _)| i)
+        .unwrap_or(text.len())
 }
 
 /// Deletes the character before the cursor.
@@ -694,7 +799,13 @@ pub fn text_field(
         let n = text.chars().count();
         text.chars()
             .enumerate()
-            .map(|(i, ch)| if pending && i + 1 == cursor.min(n) { ch } else { '\u{2022}' })
+            .map(|(i, ch)| {
+                if pending && i + 1 == cursor.min(n) {
+                    ch
+                } else {
+                    '\u{2022}'
+                }
+            })
             .collect()
     } else {
         text.to_string()
@@ -714,7 +825,12 @@ pub fn text_field(
             let w = f.width(&shown[prev..cur_byte]);
             c.hline(x - w, y + 2, w, th.fg);
         } else {
-            c.vline(x, inner.y + 1, inner.h - 2, if th.gray { th.fg } else { th.accent });
+            c.vline(
+                x,
+                inner.y + 1,
+                inner.h - 2,
+                if th.gray { th.fg } else { th.accent },
+            );
         }
     }
     c.restore_clip(old);
@@ -732,7 +848,11 @@ pub fn tap_strip(c: &mut Canvas, th: &Theme, r: IRect, tap: &MultiTap, now_ms: u
         return;
     };
     let n = chars.chars().count() as i32;
-    let widest = chars.chars().map(|ch| f.width(ch.encode_utf8(&mut [0; 4]))).max().unwrap_or(0);
+    let widest = chars
+        .chars()
+        .map(|ch| f.width(ch.encode_utf8(&mut [0; 4])))
+        .max()
+        .unwrap_or(0);
     let cell = (widest + 2 * th.pad.max(3)).min(r.w / n.max(1));
     let x0 = r.x + (r.w - n * cell) / 2;
     for (i, ch) in chars.chars().enumerate() {
@@ -750,7 +870,10 @@ pub fn tap_strip(c: &mut Canvas, th: &Theme, r: IRect, tap: &MultiTap, now_ms: u
         if ch == ' ' {
             // The space, as a bracket open at the top.
             let w = (cell - 2 * th.pad.max(3)).max(3);
-            let (x, y) = (box_.x + (cell - w) / 2, box_.y + (r.h - f.height()) / 2 + f.ascent as i32);
+            let (x, y) = (
+                box_.x + (cell - w) / 2,
+                box_.y + (r.h - f.height()) / 2 + f.ascent as i32,
+            );
             let tick = (f.ascent as i32 / 3).max(2);
             c.hline(x, y, w, fg);
             c.vline(x, y - tick, tick, fg);
@@ -763,14 +886,16 @@ pub fn tap_strip(c: &mut Canvas, th: &Theme, r: IRect, tap: &MultiTap, now_ms: u
 
 /// The height of [`symbol_grid`].
 pub fn symbol_grid_h(th: &Theme) -> i32 {
-    let rows = crate::multitap::SYMBOLS.len().div_ceil(crate::multitap::SYMBOL_COLUMNS) as i32;
+    let rows = crate::multitap::SYMBOLS
+        .len()
+        .div_ceil(crate::multitap::SYMBOL_COLUMNS) as i32;
     rows * if th.gray { th.line_h } else { th.row_h }
 }
 
 /// The symbol picker ([`crate::multitap::SymbolPicker`]) across `r`, the
 /// symbol at `sel` highlighted.
 pub fn symbol_grid(c: &mut Canvas, th: &Theme, r: IRect, sel: usize) {
-    use crate::multitap::{SYMBOLS, SYMBOL_COLUMNS};
+    use crate::multitap::{SYMBOL_COLUMNS, SYMBOLS};
     let f = th.font(Font::Normal);
     let cols = SYMBOL_COLUMNS as i32;
     let row_h = if th.gray { th.line_h } else { th.row_h };
@@ -778,7 +903,10 @@ pub fn symbol_grid(c: &mut Canvas, th: &Theme, r: IRect, sel: usize) {
     let x0 = r.x + (r.w - cell_w * cols) / 2;
     if th.gray {
         let rows = SYMBOLS.len().div_ceil(SYMBOL_COLUMNS) as i32;
-        c.frame(IRect::new(x0 - 1, r.y - 1, cell_w * cols + 2, row_h * rows + 2), th.fg);
+        c.frame(
+            IRect::new(x0 - 1, r.y - 1, cell_w * cols + 2, row_h * rows + 2),
+            th.fg,
+        );
     }
     for (i, ch) in SYMBOLS.chars().enumerate() {
         let (col, row) = (i as i32 % cols, i as i32 / cols);
@@ -820,27 +948,63 @@ pub fn text_field_cursor_at(
     let inner = r.inset_xy(th.pad.max(4), 2);
     let n = text.chars().count();
     let shown: String = if matches!(mode, InputMode::Password | InputMode::Pin) {
-        text.chars().enumerate().map(|(i, ch)| if pending && i + 1 == cursor.min(n) { ch } else { '\u{2022}' }).collect()
+        text.chars()
+            .enumerate()
+            .map(|(i, ch)| {
+                if pending && i + 1 == cursor.min(n) {
+                    ch
+                } else {
+                    '\u{2022}'
+                }
+            })
+            .collect()
     } else {
         text.to_string()
     };
     let cur_x = f.width(&shown[..byte_at(&shown, cursor)]);
     let scroll = (cur_x - (inner.w - 2)).max(0);
     let x = x - (inner.x - scroll);
-    (0..=n).min_by_key(|i| (f.width(&shown[..byte_at(&shown, *i)]) - x).abs()).unwrap_or(0)
+    (0..=n)
+        .min_by_key(|i| (f.width(&shown[..byte_at(&shown, *i)]) - x).abs())
+        .unwrap_or(0)
 }
 
 /// Draws `label: value` on one row, value right-aligned.
-pub fn key_value(c: &mut Canvas, th: &Theme, r: IRect, label: &str, value: &str, fg: Rgb, dim: Rgb) {
+pub fn key_value(
+    c: &mut Canvas,
+    th: &Theme,
+    r: IRect,
+    label: &str,
+    value: &str,
+    fg: Rgb,
+    dim: Rgb,
+) {
     let f = th.font(Font::Normal);
     let vw = f.width(value).min(r.w * 2 / 3);
     let (l, v) = r.split_right(vw);
-    c.text_in(f, IRect { w: (l.w - th.pad).max(0), ..l }, label, fg, HAlign::Left);
+    c.text_in(
+        f,
+        IRect {
+            w: (l.w - th.pad).max(0),
+            ..l
+        },
+        label,
+        fg,
+        HAlign::Left,
+    );
     c.text_in(f, v, value, dim, HAlign::Right);
 }
 
 /// The rows area under a title bar: stock's color lists start two pixels
 /// below the title (rows at y 42, 74, ...).
 pub fn body_rows(th: &Theme, body: IRect) -> IRect {
-    if th.gray { body } else { IRect { y: body.y + 2, h: body.h - 2, ..body } }
+    if th.gray {
+        body
+    } else {
+        IRect {
+            y: body.y + 2,
+            h: body.h - 2,
+            ..body
+        }
+    }
 }

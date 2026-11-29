@@ -17,7 +17,8 @@ fn vendor_required() -> bool {
 }
 
 fn d60_ota(dir: &Path) -> Vec<u8> {
-    let eff = std::fs::read(dir.join("D60/2_9_28_D60_firmware.eff")).expect("D60/2_9_28_D60_firmware.eff");
+    let eff = std::fs::read(dir.join("D60/2_9_28_D60_firmware.eff"))
+        .expect("D60/2_9_28_D60_firmware.eff");
     envelope::unpack(&eff).unwrap().1
 }
 
@@ -154,7 +155,10 @@ fn every_vendor_eff_round_trips_byte_for_byte() {
     }
     assert!(models.iter().any(|m| m == "D60"));
     if vendor_required() {
-        assert!(models.iter().any(|m| m == "D40"), "no D40 image: {models:?}");
+        assert!(
+            models.iter().any(|m| m == "D40"),
+            "no D40 image: {models:?}"
+        );
     }
 }
 

@@ -92,7 +92,12 @@ impl Probe {
             }
             (Asked::TopWrite, StorageOutcome::Stored(e)) => format!("top={}", text(&e.value)),
             (Asked::Save, StorageOutcome::Stored(e)) => {
-                format!("saved={} by {} ({})", text(&e.value), e.author_name, e.author_id)
+                format!(
+                    "saved={} by {} ({})",
+                    text(&e.value),
+                    e.author_name,
+                    e.author_id
+                )
             }
             (Asked::Load, StorageOutcome::Entry(e)) => {
                 format!("loaded={:?}", e.map(|e| text(&e.value)))
@@ -132,8 +137,14 @@ impl App for Probe {
         let report = match event {
             Event::Softkey(1) => {
                 let headers = [
-                    Header { name: "X-Digium-Call-Feature".into(), value: "voicemail".into() },
-                    Header { name: "X-Probe".into(), value: "1".into() },
+                    Header {
+                        name: "X-Digium-Call-Feature".into(),
+                        value: "voicemail".into(),
+                    },
+                    Header {
+                        name: "X-Probe".into(),
+                        value: "1".into(),
+                    },
                 ];
                 format!("dial={:?}", calls::dial("8500", Some(1), &headers))
             }
@@ -170,7 +181,12 @@ impl App for Probe {
                 "asked".to_string()
             }
             Event::Softkey(8) => {
-                let id = pending(storage::set(StorageLocation::PbxPrivate, "progress", b"level 5", None));
+                let id = pending(storage::set(
+                    StorageLocation::PbxPrivate,
+                    "progress",
+                    b"level 5",
+                    None,
+                ));
                 self.asked.push((id, Asked::Save));
                 "asked".to_string()
             }

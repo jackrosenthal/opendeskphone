@@ -23,7 +23,11 @@ pub(crate) struct Call {
 
 impl Call {
     fn new(method: &'static str, read: Reader) -> Call {
-        Call { method, parameters: Map::new(), read }
+        Call {
+            method,
+            parameters: Map::new(),
+            read,
+        }
     }
 
     fn with(mut self, name: &str, value: impl Into<Value>) -> Call {
@@ -59,7 +63,9 @@ fn truthy(v: &Value) -> bool {
     match v {
         Value::Bool(b) => *b,
         Value::Number(n) => n.as_u64().is_some_and(|n| n != 0),
-        Value::String(s) => ["1", "true", "yes", "on"].iter().any(|t| s.trim().eq_ignore_ascii_case(t)),
+        Value::String(s) => ["1", "true", "yes", "on"]
+            .iter()
+            .any(|t| s.trim().eq_ignore_ascii_case(t)),
         _ => false,
     }
 }
@@ -276,7 +282,10 @@ fn read_voicemail_folders(r: &Value) -> Option<PbxResult> {
     Some(PbxResult::VoicemailFolders(
         items(&f["folder"])
             .into_iter()
-            .map(|f| VoicemailFolder { name: text(&f["name"]), count: count(&f["count"]).unwrap_or(0) })
+            .map(|f| VoicemailFolder {
+                name: text(&f["name"]),
+                count: count(&f["count"]).unwrap_or(0),
+            })
             .collect(),
     ))
 }
@@ -292,7 +301,10 @@ pub(crate) fn set_presence(option_id: u32, message: String) -> Call {
 }
 
 pub(crate) fn presence_options() -> Call {
-    Call::new("switchvox.users.presence.options.getList", read_presence_options)
+    Call::new(
+        "switchvox.users.presence.options.getList",
+        read_presence_options,
+    )
 }
 
 pub(crate) fn parking_lots() -> Call {
@@ -307,7 +319,9 @@ pub(crate) fn recording(start: bool, line: String, call_id: String) -> Call {
     } else {
         "switchvox.users.currentCalls.stopRecording"
     };
-    Call::new(method, done).with("requested_account_id", line).with("call_id", call_id)
+    Call::new(method, done)
+        .with("requested_account_id", line)
+        .with("call_id", call_id)
 }
 
 pub(crate) fn queues() -> Call {
@@ -315,16 +329,21 @@ pub(crate) fn queues() -> Call {
 }
 
 pub(crate) fn queue_status(queue: String) -> Call {
-    Call::new("switchvox.users.callQueues.getTodaysStatus", read_queue_status)
-        .with("call_queue_account_id", queue)
+    Call::new(
+        "switchvox.users.callQueues.getTodaysStatus",
+        read_queue_status,
+    )
+    .with("call_queue_account_id", queue)
 }
 
 pub(crate) fn queue_login(queue: Option<String>) -> Call {
-    Call::new("switchvox.users.callQueues.login", done).with("call_queue_account_id", queue_id(queue))
+    Call::new("switchvox.users.callQueues.login", done)
+        .with("call_queue_account_id", queue_id(queue))
 }
 
 pub(crate) fn queue_logout(queue: Option<String>) -> Call {
-    Call::new("switchvox.users.callQueues.logout", done).with("call_queue_account_id", queue_id(queue))
+    Call::new("switchvox.users.callQueues.logout", done)
+        .with("call_queue_account_id", queue_id(queue))
 }
 
 pub(crate) fn queue_pause(queue: Option<String>, reason: String) -> Call {
@@ -334,7 +353,8 @@ pub(crate) fn queue_pause(queue: Option<String>, reason: String) -> Call {
 }
 
 pub(crate) fn queue_resume(queue: Option<String>) -> Call {
-    Call::new("switchvox.users.callQueues.resume", done).with("call_queue_account_id", queue_id(queue))
+    Call::new("switchvox.users.callQueues.resume", done)
+        .with("call_queue_account_id", queue_id(queue))
 }
 
 pub(crate) fn add_contact(phonebook: String, extension: String, name: String) -> Call {
@@ -364,7 +384,10 @@ pub(crate) fn voicemail_messages(
 }
 
 pub(crate) fn voicemail_folders() -> Call {
-    Call::new("switchvox.users.voicemail.getFolderList", read_voicemail_folders)
+    Call::new(
+        "switchvox.users.voicemail.getFolderList",
+        read_voicemail_folders,
+    )
 }
 
 pub(crate) fn voicemail_move(source: String, target: String, messages: Vec<String>) -> Call {
@@ -394,7 +417,9 @@ pub(crate) fn voicemail_mark(read: bool, folder: String, messages: Vec<String>) 
     } else {
         "switchvox.users.voicemail.markUnread"
     };
-    Call::new(method, done).with("folder", folder).with("message_ids", ids(messages))
+    Call::new(method, done)
+        .with("folder", folder)
+        .with("message_ids", ids(messages))
 }
 
 pub(crate) fn voicemail_play(folder: String, message: String) -> Call {
@@ -410,7 +435,11 @@ pub(crate) fn server_error(errors: &Value) -> PbxServerError {
     let message = text(&first["message"]);
     PbxServerError {
         code: count(&first["code"]).unwrap_or(0),
-        message: if message.is_empty() { "The server reported an error.".to_string() } else { message.trim().to_string() },
+        message: if message.is_empty() {
+            "The server reported an error.".to_string()
+        } else {
+            message.trim().to_string()
+        },
     }
 }
 
@@ -423,10 +452,19 @@ mod tests {
     fn voicemail_dates() {
         assert_eq!(voicemail_date(&json!("1794607500")), Some(1_794_607_500));
         assert_eq!(voicemail_date(&json!(12)), Some(12));
-        assert_eq!(voicemail_date(&json!("Sat Jan  1 12:00:00 AM UTC 2022")), Some(1_640_995_200));
-        assert_eq!(voicemail_date(&json!("Fri Nov 13 10:05:00 PM UTC 2026")), Some(1_794_607_500));
+        assert_eq!(
+            voicemail_date(&json!("Sat Jan  1 12:00:00 AM UTC 2022")),
+            Some(1_640_995_200)
+        );
+        assert_eq!(
+            voicemail_date(&json!("Fri Nov 13 10:05:00 PM UTC 2026")),
+            Some(1_794_607_500)
+        );
         // A zone the phone cannot place.
-        assert_eq!(voicemail_date(&json!("Fri Nov 13 03:05:00 PM MST 2026")), None);
+        assert_eq!(
+            voicemail_date(&json!("Fri Nov 13 03:05:00 PM MST 2026")),
+            None
+        );
     }
 
     #[test]
@@ -435,19 +473,40 @@ mod tests {
             "total_items": "1", "message": {"id": "INBOX-1", "caller_id_name": "Bob",
             "caller_id_number": 102, "date": "Sat Jan  1 12:00:00 AM UTC 2022",
             "date_UTC": "Sat Jan  1 12:00:00 AM UTC 2022", "duration": "7", "read": "No"}}});
-        let Some(PbxResult::Voicemail(page)) = read_voicemail(&r) else { panic!() };
+        let Some(PbxResult::Voicemail(page)) = read_voicemail(&r) else {
+            panic!()
+        };
         assert_eq!(page.messages.len(), 1);
         let m = &page.messages[0];
-        assert_eq!((m.caller_number.as_str(), m.date, m.duration, m.read), ("102", 1_640_995_200, 7, false));
+        assert_eq!(
+            (m.caller_number.as_str(), m.date, m.duration, m.read),
+            ("102", 1_640_995_200, 7, false)
+        );
         let r = json!({"callQueues": {"callQueue": [
             {"account_id": "sales", "name": "sales", "loggedin_status": "logged_in", "paused_time": "1", "total_members": 3},
             {"account_id": "support", "name": "support", "loggedin_status": "manager"}]}});
-        let Some(PbxResult::Queues(q)) = read_queues(&r) else { panic!() };
-        assert_eq!((q[0].membership, q[0].paused, q[0].members), (QueueMembership::LoggedIn, true, Some(3)));
-        assert_eq!((q[1].membership, q[1].paused, q[1].members), (QueueMembership::Manager, false, None));
+        let Some(PbxResult::Queues(q)) = read_queues(&r) else {
+            panic!()
+        };
+        assert_eq!(
+            (q[0].membership, q[0].paused, q[0].members),
+            (QueueMembership::LoggedIn, true, Some(3))
+        );
+        assert_eq!(
+            (q[1].membership, q[1].paused, q[1].members),
+            (QueueMembership::Manager, false, None)
+        );
         // Not the method's answer.
         assert!(read_queues(&json!({"success": {}})).is_none());
-        let e = server_error(&json!({"error": {"code": 27168, "message": "Your account is not permitted to run this action: mailbox "}}));
-        assert_eq!((e.code, e.message.as_str()), (27168, "Your account is not permitted to run this action: mailbox"));
+        let e = server_error(
+            &json!({"error": {"code": 27168, "message": "Your account is not permitted to run this action: mailbox "}}),
+        );
+        assert_eq!(
+            (e.code, e.message.as_str()),
+            (
+                27168,
+                "Your account is not permitted to run this action: mailbox"
+            )
+        );
     }
 }

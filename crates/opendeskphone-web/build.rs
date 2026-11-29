@@ -50,7 +50,12 @@ fn protos(root: &Path, out: &Path) {
     fs::write(&set, prost::Message::encode_to_vec(&fds)).expect("writing descriptor set");
     let names: Vec<String> = files
         .iter()
-        .map(|f| f.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/"))
+        .map(|f| {
+            f.strip_prefix(root)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/")
+        })
         .collect();
     // No unknown-field storage: the server never re-emits a message it
     // received, and plain struct literals then stay complete.
@@ -78,7 +83,11 @@ fn walk(dir: &Path, base: &Path, into: &mut Vec<(String, PathBuf)>) {
         if p.is_dir() {
             walk(&p, base, into);
         } else {
-            let rel = p.strip_prefix(base).unwrap().to_string_lossy().replace('\\', "/");
+            let rel = p
+                .strip_prefix(base)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
             into.push((format!("/{rel}"), p));
         }
     }
@@ -101,11 +110,16 @@ fn mime(path: &str) -> &'static str {
 }
 
 fn compressible(path: &str) -> bool {
-    !matches!(path.rsplit('.').next().unwrap_or(""), "png" | "woff2" | "ico" | "jpg" | "gz")
+    !matches!(
+        path.rsplit('.').next().unwrap_or(""),
+        "png" | "woff2" | "ico" | "jpg" | "gz"
+    )
 }
 
 fn fnv(data: &[u8]) -> u64 {
-    data.iter().fold(0xcbf29ce484222325u64, |h, b| (h ^ *b as u64).wrapping_mul(0x100000001b3))
+    data.iter().fold(0xcbf29ce484222325u64, |h, b| {
+        (h ^ *b as u64).wrapping_mul(0x100000001b3)
+    })
 }
 
 const PLACEHOLDER: &str = r#"<!doctype html>
@@ -194,7 +208,11 @@ fn crc32(data: &[u8]) -> u32 {
     for b in data {
         crc ^= *b as u32;
         for _ in 0..8 {
-            crc = if crc & 1 != 0 { (crc >> 1) ^ 0xedb88320 } else { crc >> 1 };
+            crc = if crc & 1 != 0 {
+                (crc >> 1) ^ 0xedb88320
+            } else {
+                crc >> 1
+            };
         }
     }
     !crc

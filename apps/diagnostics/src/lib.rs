@@ -2,8 +2,8 @@
 //! phone's subsystems, and its log.
 
 use opendeskphone_app_sdk::canvas::{self, Bitmap, Color, Op, Role, Text};
-use opendeskphone_app_sdk::prelude::*;
 use opendeskphone_app_sdk::diagnostics::{HealthState, Subsystem};
+use opendeskphone_app_sdk::prelude::*;
 use opendeskphone_app_sdk::{Align, Font, diagnostics, input, lamps};
 
 const SK_SELECT: u32 = 1;
@@ -26,7 +26,9 @@ const ITEM_KEYS: usize = 1;
 /// phone without physical buttons has no key test.
 fn menu_items() -> Vec<usize> {
     let keys = ui::get_metrics().keys;
-    (0..ITEMS.len()).filter(|i| keys || *i != ITEM_KEYS).collect()
+    (0..ITEMS.len())
+        .filter(|i| keys || *i != ITEM_KEYS)
+        .collect()
 }
 const LOG_ENTRIES: u32 = 40;
 /// How often a status page is brought up to date.
@@ -92,7 +94,12 @@ impl Info {
         match self {
             Info::Health => diagnostics::health()
                 .into_iter()
-                .map(|h| (subsystem_label(h.subsystem).to_string(), health_text(&h.health)))
+                .map(|h| {
+                    (
+                        subsystem_label(h.subsystem).to_string(),
+                        health_text(&h.health),
+                    )
+                })
                 .collect(),
             Info::Log => diagnostics::log_tail(LOG_ENTRIES)
                 .into_iter()
@@ -241,7 +248,11 @@ fn frame(ops: &mut Vec<Op>, x: i16, y: i16, w: u16, h: u16, color: Color) {
 /// the touchscreen) gets squares of two pixels.
 fn checkerboard(ops: &mut Vec<Op>, w: u16, h: u16) {
     const TILE: u16 = 256;
-    let scale: u16 = if (w as usize).div_ceil(8) * h as usize > 64 << 10 { 2 } else { 1 };
+    let scale: u16 = if (w as usize).div_ceil(8) * h as usize > 64 << 10 {
+        2
+    } else {
+        1
+    };
     let (w, h) = (w.div_ceil(scale), h.div_ceil(scale));
     for top in (0..h).step_by(TILE as usize) {
         for left in (0..w).step_by(TILE as usize) {
@@ -297,7 +308,10 @@ fn pattern(which: u8, w: u16, h: u16, color: bool) -> Vec<Op> {
             };
             let bar = w / bars.len() as u16;
             for (i, c) in bars.iter().enumerate() {
-                ops.push(Op::Fill((Rect::new((i as u16 * bar) as i16, 0, bar + 1, h), *c)));
+                ops.push(Op::Fill((
+                    Rect::new((i as u16 * bar) as i16, 0, bar + 1, h),
+                    *c,
+                )));
             }
         }
         3 => {
@@ -320,7 +334,13 @@ fn pattern(which: u8, w: u16, h: u16, color: bool) -> Vec<Op> {
             // (Touch: below the back button.)
             let m = ui::get_metrics();
             let mut y = if m.keys { 4 } else { m.title_height as i16 };
-            for font in [Font::Small, Font::Normal, Font::Bold, Font::Title, Font::Large] {
+            for font in [
+                Font::Small,
+                Font::Normal,
+                Font::Bold,
+                Font::Title,
+                Font::Large,
+            ] {
                 let size = canvas::text_size(font, SAMPLE);
                 ops.push(Op::Text(Text {
                     box_: Rect::new(4, y, size.width, size.height),
@@ -379,7 +399,10 @@ impl Diagnostics {
         claims.extend((1..=6).map(Key::Digit));
         ui::claim_keys(ROOT, &claims);
         let list = ui::create(WidgetKind::TextList, ROOT, r);
-        let items: Vec<ListItem> = menu_items().into_iter().map(|i| ListItem::new(ITEMS[i])).collect();
+        let items: Vec<ListItem> = menu_items()
+            .into_iter()
+            .map(|i| ListItem::new(ITEMS[i]))
+            .collect();
         ui::set_items(list, &items);
         ui::set_selected(list, self.selected);
         page_softkeys(&[
@@ -563,7 +586,12 @@ impl Diagnostics {
         let text = ui::create(
             WidgetKind::Text,
             ROOT,
-            Rect::new(inset as i16, top + m.line_height as i16, width, m.line_height),
+            Rect::new(
+                inset as i16,
+                top + m.line_height as i16,
+                width,
+                m.line_height,
+            ),
         );
         ui::set_align(text, Align::Center);
         ui::set_text(text, "Cycling all lamps");
@@ -598,7 +626,9 @@ impl Diagnostics {
             2 => self.show_lamps(0),
             3 => {
                 if let Err(e) = audio::play(&tone(), 0) {
-                    opendeskphone_app_sdk::log_warn(&format!("the test tone could not play: {e:?}"));
+                    opendeskphone_app_sdk::log_warn(&format!(
+                        "the test tone could not play: {e:?}"
+                    ));
                 }
             }
             4 => self.show_info(Info::Health),

@@ -178,7 +178,13 @@ mod tests {
             for s in t.sequences {
                 for j in s.jobs {
                     let h = header_words(j.client).expect("known client");
-                    assert_eq!(usize::from(j.frame_words), usize::from(h) + j.body.len(), "{} {}", s.name, j.describe());
+                    assert_eq!(
+                        usize::from(j.frame_words),
+                        usize::from(h) + j.body.len(),
+                        "{} {}",
+                        s.name,
+                        j.describe()
+                    );
                 }
             }
         }
@@ -187,18 +193,44 @@ mod tests {
     #[test]
     fn known_bodies() {
         let boot = NEW_FAMILY.sequence("boot_part1").unwrap();
-        let hec_init = boot.jobs.iter().find(|j| j.client == abi::CLIENT_HEC && j.op == 0).unwrap();
+        let hec_init = boot
+            .jobs
+            .iter()
+            .find(|j| j.client == abi::CLIENT_HEC && j.op == 0)
+            .unwrap();
         assert_eq!(
             hec_init.body,
-            [0, 0, 0, 0, 0x0600, 0, 0xf100, 0, 0x2000, 0, 0x0600, 0xf100, 0, 0x2000, 0x0600, 0x4800, 0x00a0]
+            [
+                0, 0, 0, 0, 0x0600, 0, 0xf100, 0, 0x2000, 0, 0x0600, 0xf100, 0, 0x2000, 0x0600,
+                0x4800, 0x00a0
+            ]
         );
-        let sbaec_init = boot.jobs.iter().find(|j| j.client == abi::CLIENT_SBAEC && j.op == 0).unwrap();
-        assert_eq!((sbaec_init.arg1, sbaec_init.body.len(), sbaec_init.body[0]), (2, 932, 0x04d3));
+        let sbaec_init = boot
+            .jobs
+            .iter()
+            .find(|j| j.client == abi::CLIENT_SBAEC && j.op == 0)
+            .unwrap();
+        assert_eq!(
+            (sbaec_init.arg1, sbaec_init.body.len(), sbaec_init.body[0]),
+            (2, 932, 0x04d3)
+        );
         // queries were cleaned of reply values
-        assert!(boot.jobs.iter().filter(|j| j.is_query()).all(|j| j.arg1 == 0 && j.arg2 == 0));
+        assert!(
+            boot.jobs
+                .iter()
+                .filter(|j| j.is_query())
+                .all(|j| j.arg1 == 0 && j.arg2 == 0)
+        );
         let old = OLD_FAMILY.sequence("boot_module_load_static").unwrap();
         assert!(old.derived_static);
         assert_eq!(old.jobs.len(), 3);
-        assert_eq!((old.jobs[2].arg1, old.jobs[2].body.len(), old.jobs[2].body[0]), (2, 931, 0x04d3));
+        assert_eq!(
+            (
+                old.jobs[2].arg1,
+                old.jobs[2].body.len(),
+                old.jobs[2].body[0]
+            ),
+            (2, 931, 0x04d3)
+        );
     }
 }

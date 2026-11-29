@@ -104,7 +104,10 @@ impl MemNand {
 
     fn with<R>(&self, name: &str, f: impl FnOnce(&mut Part) -> R) -> R {
         let mut g = self.0.lock().unwrap();
-        f(g.parts.iter_mut().find(|p| p.info.name == name).expect("partition"))
+        f(g.parts
+            .iter_mut()
+            .find(|p| p.info.name == name)
+            .expect("partition"))
     }
 
     pub fn contents(&self, name: &str) -> Vec<u8> {
@@ -112,7 +115,13 @@ impl MemNand {
     }
     /// Whole flash, for "nothing changed" comparisons.
     pub fn snapshot(&self) -> Vec<Vec<u8>> {
-        self.0.lock().unwrap().parts.iter().map(|p| p.data.clone()).collect()
+        self.0
+            .lock()
+            .unwrap()
+            .parts
+            .iter()
+            .map(|p| p.data.clone())
+            .collect()
     }
     /// Loads raw contents at the start of a partition, bypassing NAND rules.
     pub fn load(&self, name: &str, data: &[u8]) {
@@ -147,10 +156,18 @@ impl MemNand {
         self.with(name, |p| p.erases.iter().sum())
     }
     pub fn corrupt_writes(&self, name: &str, block: usize) {
-        self.0.lock().unwrap().corrupt_writes.insert((name.to_string(), block));
+        self.0
+            .lock()
+            .unwrap()
+            .corrupt_writes
+            .insert((name.to_string(), block));
     }
     pub fn fail_erases(&self, name: &str, block: usize) {
-        self.0.lock().unwrap().failing_erases.insert((name.to_string(), block));
+        self.0
+            .lock()
+            .unwrap()
+            .failing_erases
+            .insert((name.to_string(), block));
     }
     pub fn ops(&self) -> u64 {
         self.0.lock().unwrap().ops
@@ -173,7 +190,14 @@ impl MemNand {
 
 impl Mtd for MemNand {
     fn partitions(&self) -> Result<Vec<MtdInfo>> {
-        Ok(self.0.lock().unwrap().parts.iter().map(|p| p.info.clone()).collect())
+        Ok(self
+            .0
+            .lock()
+            .unwrap()
+            .parts
+            .iter()
+            .map(|p| p.info.clone())
+            .collect())
     }
     fn open(&mut self, name: &str) -> Result<Box<dyn MtdPartition>> {
         let g = self.0.lock().unwrap();
@@ -183,7 +207,11 @@ impl Mtd for MemNand {
             .enumerate()
             .find(|(_, p)| p.info.name == name)
             .ok_or_else(|| HalError::Unavailable(format!("no MTD partition named {name}")))?;
-        Ok(Box::new(MemPart { nand: self.clone(), idx, info: p.info.clone() }))
+        Ok(Box::new(MemPart {
+            nand: self.clone(),
+            idx,
+            info: p.info.clone(),
+        }))
     }
 }
 
@@ -249,7 +277,10 @@ impl MtdPartition for MemPart {
         let mut g = self.nand.0.lock().unwrap();
         let cut = g.step()?;
         let start = offset as usize;
-        assert!(start + data.len() <= g.parts[self.idx].data.len(), "write past the end");
+        assert!(
+            start + data.len() <= g.parts[self.idx].data.len(),
+            "write past the end"
+        );
         let first = start / BLOCK as usize;
         let last = (start + data.len().max(1) - 1) / BLOCK as usize;
         if (first..=last).any(|b| g.parts[self.idx].bad[b]) {
@@ -275,7 +306,9 @@ impl MtdPartition for MemPart {
             }
             return Err(off());
         }
-        if !data.is_empty() && (first..=last).any(|b| g.corrupt_writes.contains(&(self.info.name.clone(), b))) {
+        if !data.is_empty()
+            && (first..=last).any(|b| g.corrupt_writes.contains(&(self.info.name.clone(), b)))
+        {
             g.parts[self.idx].data[start] ^= 0x10;
         }
         Ok(())

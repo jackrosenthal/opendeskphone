@@ -8,8 +8,15 @@ const SUN: Glyph = opendeskphone_app_sdk::glyph!("glyph/sun.svg");
 #[test]
 fn the_glyph_is_what_the_renderer_makes_of_the_file() {
     let rendered = opendeskphone_svg::glyph(include_bytes!("glyph/sun.svg")).unwrap();
-    let masks: Vec<_> = SUN.masks.iter().map(|m| (m.width, m.height, m.alpha.to_vec())).collect();
-    let expected: Vec<_> = rendered.into_iter().map(|m| (m.width, m.height, m.alpha)).collect();
+    let masks: Vec<_> = SUN
+        .masks
+        .iter()
+        .map(|m| (m.width, m.height, m.alpha.to_vec()))
+        .collect();
+    let expected: Vec<_> = rendered
+        .into_iter()
+        .map(|m| (m.width, m.height, m.alpha))
+        .collect();
     assert_eq!(masks, expected);
     let heights: Vec<u32> = SUN.masks.iter().map(|m| m.height).collect();
     assert_eq!(heights, opendeskphone_svg::GLYPH_HEIGHTS);

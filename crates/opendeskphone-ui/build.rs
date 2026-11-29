@@ -140,8 +140,14 @@ const FMT_RGBA_RLE: u8 = 2;
 const TOUCH_MARK: &[u8] = b"opendeskphone-ui touch skin icons";
 
 fn charset() -> Vec<char> {
-    let mut v: Vec<char> = (32u32..127).chain(160..256).filter_map(char::from_u32).collect();
-    v.extend(['\u{2013}', '\u{2014}', '\u{2018}', '\u{2019}', '\u{201c}', '\u{201d}', '\u{2022}', '\u{2026}']);
+    let mut v: Vec<char> = (32u32..127)
+        .chain(160..256)
+        .filter_map(char::from_u32)
+        .collect();
+    v.extend([
+        '\u{2013}', '\u{2014}', '\u{2018}', '\u{2019}', '\u{201c}', '\u{201d}', '\u{2022}',
+        '\u{2026}',
+    ]);
     v.sort();
     v
 }
@@ -165,10 +171,24 @@ impl Nibbles {
     }
 }
 
-fn gen_font(out: &mut String, blobs: &Path, assets: &Path, name: &str, file: &str, px: f32, digits: bool) {
+fn gen_font(
+    out: &mut String,
+    blobs: &Path,
+    assets: &Path,
+    name: &str,
+    file: &str,
+    px: f32,
+    digits: bool,
+) {
     let data = fs::read(assets.join("fonts").join(file)).expect("font file");
-    let font = fontdue::Font::from_bytes(data, fontdue::FontSettings { scale: px, ..Default::default() })
-        .expect("font parse");
+    let font = fontdue::Font::from_bytes(
+        data,
+        fontdue::FontSettings {
+            scale: px,
+            ..Default::default()
+        },
+    )
+    .expect("font parse");
     let lm = font.horizontal_line_metrics(px).expect("line metrics");
     let ascent = lm.ascent.round() as i32;
     let descent = (-lm.descent).round() as i32;
@@ -212,10 +232,21 @@ fn gen_font(out: &mut String, blobs: &Path, assets: &Path, name: &str, file: &st
 /// rows as in the file, most significant bit first, each row padded to a
 /// byte.  (BDF is a line-oriented text format; the few keywords read here
 /// are all a font needs.)
-fn gen_bitmap_font(out: &mut String, blobs: &Path, assets: &Path, name: &str, file: &str, digits: bool, fallback: Option<&str>) {
+fn gen_bitmap_font(
+    out: &mut String,
+    blobs: &Path,
+    assets: &Path,
+    name: &str,
+    file: &str,
+    digits: bool,
+    fallback: Option<&str>,
+) {
     let path = assets.join("fonts/bitmap").join(file);
     let text = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let num = |w: Option<&str>| -> i32 { w.and_then(|w| w.parse().ok()).unwrap_or_else(|| panic!("{}: bad number", path.display())) };
+    let num = |w: Option<&str>| -> i32 {
+        w.and_then(|w| w.parse().ok())
+            .unwrap_or_else(|| panic!("{}: bad number", path.display()))
+    };
     let (mut px, mut ascent, mut descent) = (0, 0, 0);
     let mut blob: Vec<u8> = Vec::new();
     // (code point, record line)
@@ -230,21 +261,38 @@ fn gen_bitmap_font(out: &mut String, blobs: &Path, assets: &Path, name: &str, fi
             Some("FONT_DESCENT") => descent = num(words.next()),
             Some("ENCODING") => ch = num(words.next()),
             Some("DWIDTH") => adv = num(words.next()),
-            Some("BBX") => bbx = [num(words.next()), num(words.next()), num(words.next()), num(words.next())],
+            Some("BBX") => {
+                bbx = [
+                    num(words.next()),
+                    num(words.next()),
+                    num(words.next()),
+                    num(words.next()),
+                ]
+            }
             Some("BITMAP") => {
                 let [w, h, xoff, yoff] = bbx;
                 let row_bytes = (w as usize).div_ceil(8);
                 let off = blob.len();
                 for _ in 0..h {
-                    let row = lines.next().unwrap_or_else(|| panic!("{}: short bitmap", path.display())).trim();
+                    let row = lines
+                        .next()
+                        .unwrap_or_else(|| panic!("{}: short bitmap", path.display()))
+                        .trim();
                     for i in 0..row_bytes {
-                        let byte = row.get(i * 2..i * 2 + 2).and_then(|b| u8::from_str_radix(b, 16).ok());
-                        blob.push(byte.unwrap_or_else(|| panic!("{}: bad bitmap row {row:?}", path.display())));
+                        let byte = row
+                            .get(i * 2..i * 2 + 2)
+                            .and_then(|b| u8::from_str_radix(b, 16).ok());
+                        blob.push(byte.unwrap_or_else(|| {
+                            panic!("{}: bad bitmap row {row:?}", path.display())
+                        }));
                     }
                 }
                 // (The glyph tables hold code points of the Basic
                 // Multilingual Plane, which is all these fonts have.)
-                let keep = match u16::try_from(ch).ok().and_then(|c| char::from_u32(c as u32)) {
+                let keep = match u16::try_from(ch)
+                    .ok()
+                    .and_then(|c| char::from_u32(c as u32))
+                {
                     // (Code point 0 is some fonts' own "missing" box.)
                     Some(c) if digits => c.is_ascii_digit() || matches!(c, ':' | ' ' | '-'),
                     Some(c) => c >= ' ',
@@ -262,7 +310,11 @@ fn gen_bitmap_font(out: &mut String, blobs: &Path, assets: &Path, name: &str, fi
             _ => {}
         }
     }
-    assert!(px > 0 && !recs.is_empty(), "{}: not a BDF font", path.display());
+    assert!(
+        px > 0 && !recs.is_empty(),
+        "{}: not a BDF font",
+        path.display()
+    );
     recs.sort();
     let recs: String = recs.into_iter().map(|(_, r)| r).collect();
     let blob_path = blobs.join(format!("{name}.bin"));
@@ -277,7 +329,8 @@ fn gen_bitmap_font(out: &mut String, blobs: &Path, assets: &Path, name: &str, fi
 
 fn render_svg(path: &Path, height: Option<u32>, opt: &usvg::Options) -> (u32, u32, Vec<u8>) {
     let data = fs::read(path).unwrap();
-    let tree = usvg::Tree::from_data(&data, opt).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let tree =
+        usvg::Tree::from_data(&data, opt).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     opendeskphone_svg::render(&tree, height)
 }
 
@@ -298,7 +351,11 @@ fn encode(rgba: &[u8], fmt: u8, invert: bool, on_white: bool) -> Vec<u8> {
                 } else {
                     let lum = (p[0] as u32 * 77 + p[1] as u32 * 150 + p[2] as u32 * 29) >> 8;
                     let lum = if invert { 255 - lum } else { lum };
-                    let lum = if on_white { (lum * a + 255 * (255 - a) + 127) / 255 } else { lum };
+                    let lum = if on_white {
+                        (lum * a + 255 * (255 - a) + 127) / 255
+                    } else {
+                        lum
+                    };
                     n.push(((lum * 3 + 127) / 255) as u8);
                 }
             }
@@ -309,7 +366,11 @@ fn encode(rgba: &[u8], fmt: u8, invert: bool, on_white: bool) -> Vec<u8> {
             let mut it = rgba.as_chunks::<4>().0.iter().peekable();
             while let Some(p) = it.next() {
                 let mut run = 1u8;
-                while run < 255 && it.peek().is_some_and(|q| *q == p || (p[3] == 0 && q[3] == 0)) {
+                while run < 255
+                    && it
+                        .peek()
+                        .is_some_and(|q| *q == p || (p[3] == 0 && q[3] == 0))
+                {
                     it.next();
                     run += 1;
                 }
@@ -334,7 +395,9 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed={}", assets.display());
 
-    let mut out = String::from("// Generated by build.rs; do not edit.\nuse crate::font::{FontData, GlyphRec};\nuse crate::icons::IconRec;\n");
+    let mut out = String::from(
+        "// Generated by build.rs; do not edit.\nuse crate::font::{FontData, GlyphRec};\nuse crate::icons::IconRec;\n",
+    );
 
     // The bitmap fonts' fallbacks, once each.
     let mut fallbacks: Vec<(&str, String)> = Vec::new();
@@ -359,7 +422,9 @@ fn main() {
                     let name = format!("FONT_{skin}_{}", done.len());
                     if file.ends_with(".bdf") {
                         let fallback = BITMAP_FALLBACKS.iter().find(|f| f.0 == file).map(|f| f.1);
-                        let fallback = fallback.and_then(|f| fallbacks.iter().find(|n| n.0 == f)).map(|n| n.1.as_str());
+                        let fallback = fallback
+                            .and_then(|f| fallbacks.iter().find(|n| n.0 == f))
+                            .map(|n| n.1.as_str());
                         gen_bitmap_font(&mut out, &out_dir, &assets, &name, file, digits, fallback);
                     } else {
                         gen_font(&mut out, &out_dir, &assets, &name, file, px, digits);
@@ -370,7 +435,12 @@ fn main() {
             };
             names.push(format!("&{name}"));
         }
-        writeln!(out, "pub static FONTS_{skin}: [&FontData; 9] = [{}];", names.join(", ")).unwrap();
+        writeln!(
+            out,
+            "pub static FONTS_{skin}: [&FontData; 9] = [{}];",
+            names.join(", ")
+        )
+        .unwrap();
     }
 
     // Icons and art.
@@ -386,7 +456,11 @@ fn main() {
     for (si, skin) in SKINS.iter().enumerate().filter(|(_, skin)| built(skin)) {
         // (The icons' offsets are counted from the start of the blob,
         // mark and all.)
-        let mut blob: Vec<u8> = if *skin == "TOUCH" { TOUCH_MARK.to_vec() } else { Vec::new() };
+        let mut blob: Vec<u8> = if *skin == "TOUCH" {
+            TOUCH_MARK.to_vec()
+        } else {
+            Vec::new()
+        };
         let mut recs = String::new();
         // (name, file, pixel height or `None` for the file's own, format,
         // invert, blend with white).
@@ -394,7 +468,11 @@ fn main() {
         for (dir, heights, colored, invert) in CLASSES {
             let d = assets.join(dir);
             let Ok(rd) = fs::read_dir(&d) else { continue };
-            let files: Vec<PathBuf> = rd.flatten().map(|f| f.path()).filter(|p| p.extension().is_some_and(|e| e == "svg")).collect();
+            let files: Vec<PathBuf> = rd
+                .flatten()
+                .map(|f| f.path())
+                .filter(|p| p.extension().is_some_and(|e| e == "svg"))
+                .collect();
             for p in &files {
                 let stem = p.file_stem().unwrap().to_string_lossy().into_owned();
                 // A file for one skin: used on that skin only, where it
@@ -402,12 +480,22 @@ fn main() {
                 let (stem, own) = match stem.split_once('.') {
                     Some((base, tag)) if tag == SKIN_FILE_TAGS[si] => (base.to_string(), true),
                     Some(_) => continue,
-                    None if files.iter().any(|q| q.file_name().is_some_and(|n| *n == *format!("{stem}.{}.svg", SKIN_FILE_TAGS[si]))) => continue,
+                    None if files.iter().any(|q| {
+                        q.file_name()
+                            .is_some_and(|n| *n == *format!("{stem}.{}.svg", SKIN_FILE_TAGS[si]))
+                    }) =>
+                    {
+                        continue;
+                    }
                     None => (stem, false),
                 };
                 // App icons get their own namespace: `app-contacts` beside
                 // the monochrome `contacts`.
-                let name = if dir == "icons/app" { format!("app-{stem}") } else { stem };
+                let name = if dir == "icons/app" {
+                    format!("app-{stem}")
+                } else {
+                    stem
+                };
                 let fmt = match (colored, si) {
                     (false, _) => FMT_MASK4,
                     (true, 2 | 3) => FMT_RGBA_RLE,

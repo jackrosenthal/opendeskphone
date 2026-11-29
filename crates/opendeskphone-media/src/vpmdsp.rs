@@ -79,7 +79,11 @@ pub struct VpmDspOptions {
 
 impl Default for VpmDspOptions {
     fn default() -> Self {
-        Self { queries: true, poll_state: true, plc_frame_type_6: false }
+        Self {
+            queries: true,
+            poll_state: true,
+            plc_frame_type_6: false,
+        }
     }
 }
 
@@ -158,7 +162,11 @@ impl<T: Transport + Send> VpmDsp<T> {
     }
 
     fn slot(slot: usize) -> DspResult<usize> {
-        if slot < SLOTS { Ok(slot) } else { Err(Error::Invalid) }
+        if slot < SLOTS {
+            Ok(slot)
+        } else {
+            Err(Error::Invalid)
+        }
     }
 
     fn init_device_band(&mut self, path: AudioPath) -> DspResult<()> {
@@ -183,15 +191,23 @@ impl<T: Transport + Send> VpmDsp<T> {
                 let sb = self.map.sbaec();
                 let reg = sbaec::tone_reg(self.vpm.family());
                 let with = |file: u16, bits: u16| if tone { file | bits } else { file & !bits };
-                let options = with(self.tuning.sbaec[usize::from(sbaec::REG_OPTIONS)], sbaec::OPTIONS_TONE);
+                let options = with(
+                    self.tuning.sbaec[usize::from(sbaec::REG_OPTIONS)],
+                    sbaec::OPTIONS_TONE,
+                );
                 let second = with(self.tuning.sbaec[usize::from(reg)], sbaec::TONE_REG_BIT);
                 self.vpm.sbaec_set_reg(sb, 0, sbaec::REG_OPTIONS, options)?;
                 self.vpm.sbaec_set_reg(sb, 0, reg, second)
             }
             Canceller::Hec(i) => {
                 let file = self.tuning.hec[usize::from(i)][usize::from(hec::REG_OPTIONS)];
-                let options = if tone { file | hec::OPTIONS_TONE } else { file & !hec::OPTIONS_TONE };
-                self.vpm.hec_set_reg(self.map.hec(i), i, hec::REG_OPTIONS, options)
+                let options = if tone {
+                    file | hec::OPTIONS_TONE
+                } else {
+                    file & !hec::OPTIONS_TONE
+                };
+                self.vpm
+                    .hec_set_reg(self.map.hec(i), i, hec::REG_OPTIONS, options)
             }
         }
     }
@@ -220,7 +236,10 @@ impl<T: Transport + Send> Dsp for VpmDsp<T> {
         }
         self.started = false;
         self.codecs = [None; SLOTS];
-        let opts = StartupOptions { queries: self.opts.queries, keep_going: false };
+        let opts = StartupOptions {
+            queries: self.opts.queries,
+            keep_going: false,
+        };
         let mut sent = 0u32;
         let mut failure = None;
         let mut notes = String::new();
@@ -229,7 +248,8 @@ impl<T: Transport + Send> Dsp for VpmDsp<T> {
                 sent += 1;
                 // Canceller jobs answer with two values; anything but the
                 // request's own arguments is worth seeing.
-                if (job.client == opendeskphone_vpm::abi::CLIENT_SBAEC || job.client == opendeskphone_vpm::abi::CLIENT_HEC)
+                if (job.client == opendeskphone_vpm::abi::CLIENT_SBAEC
+                    || job.client == opendeskphone_vpm::abi::CLIENT_HEC)
                     && (reply.value1 != job.arg1 || reply.value2 != job.arg2)
                 {
                     notes.push_str(&format!(
@@ -260,8 +280,16 @@ impl<T: Transport + Send> Dsp for VpmDsp<T> {
         // filter-bank init pair, the receive gain, and the tone mode
         self.init_device_band(path)?;
         match canceller(path) {
-            Canceller::Sbaec => self.vpm.sbaec_set_reg(self.map.sbaec(), 0, sbaec::REG_RX_GAIN, rx_gain_q8 as u16)?,
-            Canceller::Hec(i) => self.vpm.hec_set_reg(self.map.hec(i), i, hec::REG_RX_GAIN, rx_gain_q8 as u16)?,
+            Canceller::Sbaec => self.vpm.sbaec_set_reg(
+                self.map.sbaec(),
+                0,
+                sbaec::REG_RX_GAIN,
+                rx_gain_q8 as u16,
+            )?,
+            Canceller::Hec(i) => {
+                self.vpm
+                    .hec_set_reg(self.map.hec(i), i, hec::REG_RX_GAIN, rx_gain_q8 as u16)?
+            }
         }
         self.tone_mode(path, tone)
     }
@@ -274,8 +302,14 @@ impl<T: Transport + Send> Dsp for VpmDsp<T> {
     fn set_rx_gain(&mut self, path: AudioPath, rx_gain_q8: i16) -> DspResult<()> {
         self.gains[path.index()] = rx_gain_q8;
         match canceller(path) {
-            Canceller::Sbaec => self.vpm.sbaec_set_reg(self.map.sbaec(), 0, sbaec::REG_RX_GAIN, rx_gain_q8 as u16),
-            Canceller::Hec(i) => self.vpm.hec_set_reg(self.map.hec(i), i, hec::REG_RX_GAIN, rx_gain_q8 as u16),
+            Canceller::Sbaec => {
+                self.vpm
+                    .sbaec_set_reg(self.map.sbaec(), 0, sbaec::REG_RX_GAIN, rx_gain_q8 as u16)
+            }
+            Canceller::Hec(i) => {
+                self.vpm
+                    .hec_set_reg(self.map.hec(i), i, hec::REG_RX_GAIN, rx_gain_q8 as u16)
+            }
         }
     }
 
@@ -294,7 +328,13 @@ impl<T: Transport + Send> Dsp for VpmDsp<T> {
             }
             .ok_or(Error::NotOnThisFamily)?;
             pcm_to_bytes(pcm, &mut self.frame[..2 * SWB]);
-            self.vpm.band_split_swb(b.split, b.instance, NB, &self.frame[..2 * SWB], &mut self.out[..hec::FRAME_NEW])?;
+            self.vpm.band_split_swb(
+                b.split,
+                b.instance,
+                NB,
+                &self.frame[..2 * SWB],
+                &mut self.out[..hec::FRAME_NEW],
+            )?;
             out.from_bytes(&self.out[..hec::FRAME_NEW]);
         } else {
             if pcm.len() != WB {
@@ -306,7 +346,12 @@ impl<T: Transport + Send> Dsp for VpmDsp<T> {
         Ok(())
     }
 
-    fn bands_to_speaker(&mut self, path: AudioPath, bands: &BandFrame, pcm: &mut [i16]) -> DspResult<()> {
+    fn bands_to_speaker(
+        &mut self,
+        path: AudioPath,
+        bands: &BandFrame,
+        pcm: &mut [i16],
+    ) -> DspResult<()> {
         if self.new_family() {
             if pcm.len() != SWB {
                 return Err(Error::Invalid);
@@ -317,7 +362,13 @@ impl<T: Transport + Send> Dsp for VpmDsp<T> {
             }
             .ok_or(Error::NotOnThisFamily)?;
             bands.to_bytes(&mut self.frame[..hec::FRAME_NEW]);
-            self.vpm.band_combine_swb(b.combine, b.instance, NB, &self.frame[..hec::FRAME_NEW], &mut self.out[..hec::FRAME_NEW])?;
+            self.vpm.band_combine_swb(
+                b.combine,
+                b.instance,
+                NB,
+                &self.frame[..hec::FRAME_NEW],
+                &mut self.out[..hec::FRAME_NEW],
+            )?;
             // the 32 kHz signal is the third buffer of the result
             bytes_to_pcm(&self.out[2 * (NB + WB)..hec::FRAME_NEW], pcm);
         } else {
@@ -334,12 +385,14 @@ impl<T: Transport + Send> Dsp for VpmDsp<T> {
             Canceller::Hec(i) => {
                 let n = self.vpm.hec_frame_bytes();
                 frame.to_bytes(&mut self.frame[..n]);
-                self.vpm.hec_ingress(self.map.hec(i), i, &mut self.frame[..n])?;
+                self.vpm
+                    .hec_ingress(self.map.hec(i), i, &mut self.frame[..n])?;
                 frame.from_bytes(&self.frame[..n]);
             }
             Canceller::Sbaec => {
                 frame.to_bytes(&mut self.frame[..sbaec::FRAME]);
-                self.vpm.sbaec_ingress(self.map.sbaec(), 0, &mut self.frame[..sbaec::FRAME])?;
+                self.vpm
+                    .sbaec_ingress(self.map.sbaec(), 0, &mut self.frame[..sbaec::FRAME])?;
                 frame.from_bytes(&self.frame[..sbaec::FRAME]);
                 // the part above 8 kHz did not pass the canceller
                 frame.hi2 = [0; SWB];
@@ -353,12 +406,14 @@ impl<T: Transport + Send> Dsp for VpmDsp<T> {
             Canceller::Hec(i) => {
                 let n = self.vpm.hec_frame_bytes();
                 frame.to_bytes(&mut self.frame[..n]);
-                self.vpm.hec_egress(self.map.hec(i), i, &mut self.frame[..n])?;
+                self.vpm
+                    .hec_egress(self.map.hec(i), i, &mut self.frame[..n])?;
                 frame.from_bytes(&self.frame[..n]);
             }
             Canceller::Sbaec => {
                 frame.to_bytes(&mut self.frame[..sbaec::FRAME]);
-                self.vpm.sbaec_egress(self.map.sbaec(), 0, &mut self.frame[..sbaec::FRAME])?;
+                self.vpm
+                    .sbaec_egress(self.map.sbaec(), 0, &mut self.frame[..sbaec::FRAME])?;
                 frame.from_bytes(&self.frame[..sbaec::FRAME]);
             }
         }
@@ -382,7 +437,8 @@ impl<T: Transport + Send> Dsp for VpmDsp<T> {
             Canceller::Sbaec => {
                 let ch = self.map.sbaec();
                 if self.opts.poll_state {
-                    self.vpm.sbaec_get_state(ch, 0, &mut self.last_state[..sbaec::STATE_BYTES])?;
+                    self.vpm
+                        .sbaec_get_state(ch, 0, &mut self.last_state[..sbaec::STATE_BYTES])?;
                 }
                 if second {
                     self.last_stats = self.vpm.sbaec_get_stats(ch, 0)?;
@@ -396,7 +452,13 @@ impl<T: Transport + Send> Dsp for VpmDsp<T> {
         let slot = Self::slot(slot)?;
         if let Some(b) = self.map.stream_band(slot) {
             pcm_to_bytes(wb, &mut self.frame[..2 * WB]);
-            self.vpm.band_split_wb(b.split, b.instance, NB, &self.frame[..2 * WB], &mut self.out[..sbaec::FRAME])?;
+            self.vpm.band_split_wb(
+                b.split,
+                b.instance,
+                NB,
+                &self.frame[..2 * WB],
+                &mut self.out[..sbaec::FRAME],
+            )?;
             out.from_bytes(&self.out[..sbaec::FRAME]);
         } else {
             self.stream_split[slot].run(wb, &mut out.nb, &mut out.hi1);
@@ -409,7 +471,13 @@ impl<T: Transport + Send> Dsp for VpmDsp<T> {
         let slot = Self::slot(slot)?;
         if let Some(b) = self.map.stream_band(slot) {
             bands.to_bytes(&mut self.frame[..sbaec::FRAME]);
-            self.vpm.band_combine_wb(b.combine, b.instance, NB, &self.frame[..sbaec::FRAME], &mut self.out[..sbaec::FRAME])?;
+            self.vpm.band_combine_wb(
+                b.combine,
+                b.instance,
+                NB,
+                &self.frame[..sbaec::FRAME],
+                &mut self.out[..sbaec::FRAME],
+            )?;
             // the 16 kHz signal is the second buffer of the result
             bytes_to_pcm(&self.out[2 * NB..sbaec::FRAME], wb);
         } else {
@@ -425,7 +493,11 @@ impl<T: Transport + Send> Dsp for VpmDsp<T> {
         let inst = slot as u16;
         self.codecs[slot] = None;
         // the order the stock firmware uses at call setup
-        let band = if p.pcm_rate == 16_000 { self.map.stream_band(slot) } else { None };
+        let band = if p.pcm_rate == 16_000 {
+            self.map.stream_band(slot)
+        } else {
+            None
+        };
         if let Some(b) = band {
             self.vpm.band_split_init(b.split, b.instance)?;
         }
@@ -448,9 +520,22 @@ impl<T: Transport + Send> Dsp for VpmDsp<T> {
         }
         let (enc, _) = self.map.pve(slot);
         pcm_to_bytes(pcm, &mut self.frame[..p.pcm_bytes()]);
-        let (n, _status) = self.vpm.pve_encode(enc, slot as u16, p.number, 0, &self.frame[..p.pcm_bytes()], &mut self.out[..512])?;
+        let (n, _status) = self.vpm.pve_encode(
+            enc,
+            slot as u16,
+            p.number,
+            0,
+            &self.frame[..p.pcm_bytes()],
+            &mut self.out[..512],
+        )?;
         if n != p.frame_bytes {
-            return Err(Error::ShortReply { want: p.frame_bytes, got: n, client: 1, channel: enc, opcode: 0 });
+            return Err(Error::ShortReply {
+                want: p.frame_bytes,
+                got: n,
+                client: 1,
+                channel: enc,
+                opcode: 0,
+            });
         }
         out[..n].copy_from_slice(&self.out[..n]);
         swap_pairs(&mut out[..n]);
@@ -466,9 +551,22 @@ impl<T: Transport + Send> Dsp for VpmDsp<T> {
         let (_, dec) = self.map.pve(slot);
         self.frame[..frame.len()].copy_from_slice(frame);
         swap_pairs(&mut self.frame[..frame.len()]);
-        let n = self.vpm.pve_decode(dec, slot as u16, p.number, 1, &self.frame[..frame.len()], &mut self.out[..2 * WB])?;
+        let n = self.vpm.pve_decode(
+            dec,
+            slot as u16,
+            p.number,
+            1,
+            &self.frame[..frame.len()],
+            &mut self.out[..2 * WB],
+        )?;
         if n != p.pcm_bytes() {
-            return Err(Error::ShortReply { want: p.pcm_bytes(), got: n, client: 1, channel: dec, opcode: 1 });
+            return Err(Error::ShortReply {
+                want: p.pcm_bytes(),
+                got: n,
+                client: 1,
+                channel: dec,
+                opcode: 1,
+            });
         }
         bytes_to_pcm(&self.out[..n], pcm);
         Ok(p.frame_samples)
@@ -483,7 +581,9 @@ impl<T: Transport + Send> Dsp for VpmDsp<T> {
         pcm[..p.frame_samples].fill(0);
         if self.opts.plc_frame_type_6 {
             let (_, dec) = self.map.pve(slot);
-            let n = self.vpm.pve_decode(dec, slot as u16, p.number, 6, &[], &mut self.out[..2 * WB])?;
+            let n =
+                self.vpm
+                    .pve_decode(dec, slot as u16, p.number, 6, &[], &mut self.out[..2 * WB])?;
             if n == p.pcm_bytes() {
                 bytes_to_pcm(&self.out[..n], pcm);
             }

@@ -30,18 +30,29 @@ impl Transport for SipTransport {
                 body: message.body.clone(),
             })
             .await?;
-        if (200..300).contains(&code) { Ok(()) } else { Err(format!("the MESSAGE was refused: {code}")) }
+        if (200..300).contains(&code) {
+            Ok(())
+        } else {
+            Err(format!("the MESSAGE was refused: {code}"))
+        }
     }
 }
 
 /// The transport and the incoming stream to pass to [`crate::start`].
-pub fn transport(handle: &SipHandle, mac: &str) -> (Arc<dyn Transport>, mpsc::UnboundedReceiver<Message>) {
+pub fn transport(
+    handle: &SipHandle,
+    mac: &str,
+) -> (Arc<dyn Transport>, mpsc::UnboundedReceiver<Message>) {
     let mut inbox = handle.messages();
     let (tx, rx) = mpsc::unbounded_channel();
     tokio::spawn(async move {
         while let Some(m) = inbox.recv().await {
             let message = Message {
-                headers: m.headers.into_iter().map(|(k, v)| (k, v.into_bytes())).collect(),
+                headers: m
+                    .headers
+                    .into_iter()
+                    .map(|(k, v)| (k, v.into_bytes()))
+                    .collect(),
                 body: m.body,
             };
             if tx.send(message).is_err() {
@@ -50,5 +61,11 @@ pub fn transport(handle: &SipHandle, mac: &str) -> (Arc<dyn Transport>, mpsc::Un
         }
     });
     let mac = mac.to_ascii_lowercase().replace([':', '-'], "");
-    (Arc::new(SipTransport { handle: handle.clone(), mac }), rx)
+    (
+        Arc::new(SipTransport {
+            handle: handle.clone(),
+            mac,
+        }),
+        rx,
+    )
 }

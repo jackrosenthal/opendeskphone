@@ -52,7 +52,11 @@ impl FrameInfo {
         // Its scan-out is upside down to the user: stock rotates it by 180
         // degrees, and so it was seen on the hardware, where the
         // touchscreen's coordinates are of the scan-out too.
-        let format = if model.is_color() { PixelFormat::Xrgb8888 } else { PixelFormat::R8 };
+        let format = if model.is_color() {
+            PixelFormat::Xrgb8888
+        } else {
+            PixelFormat::R8
+        };
         Some(FrameInfo {
             width: size.width,
             height: size.height,
@@ -83,7 +87,12 @@ pub struct Rect {
 
 impl Rect {
     pub const fn new(x: u16, y: u16, width: u16, height: u16) -> Self {
-        Rect { x, y, width, height }
+        Rect {
+            x,
+            y,
+            width,
+            height,
+        }
     }
     /// Clips to a `width` x `height` screen.
     pub fn clip(self, width: u16, height: u16) -> Rect {
@@ -164,7 +173,11 @@ const fn backlight_table(model: Model, screen: Screen) -> [u8; 11] {
 /// The raw backlight level stock uses for a `brightness` (or
 /// `backlight_dim_level`) setting of 0..=10; larger settings count as 10.
 pub const fn backlight_level(model: Model, screen: Screen, setting: u8) -> u8 {
-    let setting = if setting > BRIGHTNESS_SETTING_MAX { BRIGHTNESS_SETTING_MAX } else { setting };
+    let setting = if setting > BRIGHTNESS_SETTING_MAX {
+        BRIGHTNESS_SETTING_MAX
+    } else {
+        setting
+    };
     backlight_table(model, screen)[setting as usize]
 }
 
@@ -208,14 +221,30 @@ mod backlight_tests {
     /// D50, D70) and 2_9_28 (D60, D62, D65).
     #[test]
     fn levels_follow_the_stock_tables() {
-        let levels = |m, s| (0..=10).map(|b| backlight_level(m, s, b)).collect::<Vec<u8>>();
+        let levels = |m, s| {
+            (0..=10)
+                .map(|b| backlight_level(m, s, b))
+                .collect::<Vec<u8>>()
+        };
         for m in [Model::D40, Model::D45, Model::D50] {
-            assert_eq!(levels(m, Screen::Main), [0, 1, 3, 5, 6, 8, 9, 11, 12, 14, 15]);
+            assert_eq!(
+                levels(m, Screen::Main),
+                [0, 1, 3, 5, 6, 8, 9, 11, 12, 14, 15]
+            );
         }
-        assert_eq!(levels(Model::D70, Screen::Main), [0, 1, 4, 6, 9, 11, 13, 15, 17, 19, 21]);
-        assert_eq!(levels(Model::D70, Screen::Side), [0, 1, 3, 4, 6, 7, 9, 12, 14, 17, 16]);
+        assert_eq!(
+            levels(Model::D70, Screen::Main),
+            [0, 1, 4, 6, 9, 11, 13, 15, 17, 19, 21]
+        );
+        assert_eq!(
+            levels(Model::D70, Screen::Side),
+            [0, 1, 3, 4, 6, 7, 9, 12, 14, 17, 16]
+        );
         for m in [Model::D60, Model::D62, Model::D65] {
-            assert_eq!(levels(m, Screen::Main), [0, 2, 6, 10, 14, 17, 20, 23, 26, 29, 32]);
+            assert_eq!(
+                levels(m, Screen::Main),
+                [0, 2, 6, 10, 14, 17, 20, 23, 26, 29, 32]
+            );
         }
         // Above the scale is the top of the scale.
         assert_eq!(backlight_level(Model::D40, Screen::Main, 200), 15);
@@ -237,7 +266,10 @@ mod backlight_tests {
     fn settings_read_back() {
         for m in [Model::D40, Model::D60, Model::D70] {
             for b in 0..=10 {
-                assert_eq!(backlight_setting(m, Screen::Main, backlight_level(m, Screen::Main, b)), b);
+                assert_eq!(
+                    backlight_setting(m, Screen::Main, backlight_level(m, Screen::Main, b)),
+                    b
+                );
             }
             assert_eq!(backlight_setting(m, Screen::Main, 255), 10);
         }

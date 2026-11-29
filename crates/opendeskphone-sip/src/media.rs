@@ -50,10 +50,18 @@ pub struct RingRequest {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MediaEvent {
     /// A telephone event (or in-band digit) arrived.
-    Dtmf { call: CallId, digit: char },
+    Dtmf {
+        call: CallId,
+        digit: char,
+    },
     /// No RTP for the engine's timeout while the stream should receive.
-    RtpTimeout { call: CallId },
-    Stats { call: CallId, stats: MediaStats },
+    RtpTimeout {
+        call: CallId,
+    },
+    Stats {
+        call: CallId,
+        stats: MediaStats,
+    },
 }
 
 /// Call control's view of the audio engine.
@@ -106,7 +114,11 @@ pub struct NullMedia {
 
 impl NullMedia {
     pub fn new(codecs: Vec<Codec>, first_port: u16) -> Self {
-        NullMedia { codecs, next_port: Mutex::new(first_port), log: Mutex::new(Vec::new()) }
+        NullMedia {
+            codecs,
+            next_port: Mutex::new(first_port),
+            log: Mutex::new(Vec::new()),
+        }
     }
     /// Everything asked so far.
     pub fn calls(&self) -> Vec<MediaCall> {
@@ -126,7 +138,10 @@ impl NullMedia {
 
 impl Default for NullMedia {
     fn default() -> Self {
-        NullMedia::new(vec![Codec::Pcmu, Codec::Pcma, Codec::G722, Codec::G726_32], 4000)
+        NullMedia::new(
+            vec![Codec::Pcmu, Codec::Pcma, Codec::G722, Codec::G726_32],
+            4000,
+        )
     }
 }
 

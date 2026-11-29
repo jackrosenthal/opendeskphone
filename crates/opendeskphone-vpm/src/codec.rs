@@ -115,7 +115,9 @@ impl Codec {
 
     /// Codecs usable in a call on this family.
     pub fn supported(family: Family) -> impl Iterator<Item = Codec> {
-        Self::ALL.into_iter().filter(move |c| c.is_supported(family))
+        Self::ALL
+            .into_iter()
+            .filter(move |c| c.is_supported(family))
     }
 }
 
@@ -138,7 +140,10 @@ mod tests {
         for family in [Family::Old, Family::New] {
             let ok: Vec<_> = Codec::supported(family).collect();
             assert_eq!(ok, [Codec::G722, Codec::G726_32]);
-            assert_eq!(Codec::Opus.params(family), Err(Error::Unsupported("init body not captured")));
+            assert_eq!(
+                Codec::Opus.params(family),
+                Err(Error::Unsupported("init body not captured"))
+            );
         }
         assert_eq!(Codec::G722.params(Family::New).unwrap().number, 46);
         assert_eq!(Codec::G722.params(Family::Old).unwrap().number, 40);

@@ -100,7 +100,11 @@ impl Default for Status {
 
 impl Status {
     fn load(&mut self) {
-        Message::show("Status", "Loading...", &keys(&[Softkey::new(SK_EXIT, "Exit")]));
+        Message::show(
+            "Status",
+            "Loading...",
+            &keys(&[Softkey::new(SK_EXIT, "Exit")]),
+        );
         self.screen = Screen::Loading;
         self.list_req = Some(pbx::presence_options());
         self.info_req = Some(pbx::presence_info());

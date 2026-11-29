@@ -2,22 +2,22 @@
 //! verify or obtain a token, fetch and apply the configuration and the
 //! files it names, then stay attached for pushes.
 
-use crate::link::{body_of, DpmaError, Link};
+use crate::link::{DpmaError, Link, body_of};
 use crate::resources;
 use crate::xml::{self, Configurator};
 use crate::{ClientFiles, ConfigSink, DpmaConfig, FirmwareCtl, Input};
-use opendeskphone_config::nvdata::{write_atomic, write_atomic_private};
-use std::sync::atomic::Ordering;
-use opendeskphone_state::{
-    clock, Command, CommandError, DiscoveredServer, DiscoverySource, Envelope, Event, ProvisionPhase,
-    ProvisionUser, Provisioning, Reply, Store, Subsystem,
-};
 use dpma_proto::cert::PhoneIdentity;
 use dpma_proto::message::Incoming;
 use dpma_proto::{errors, headers, types};
 use md5::{Digest, Md5};
+use opendeskphone_config::nvdata::{write_atomic, write_atomic_private};
+use opendeskphone_state::{
+    Command, CommandError, DiscoveredServer, DiscoverySource, Envelope, Event, ProvisionPhase,
+    ProvisionUser, Provisioning, Reply, Store, Subsystem, clock,
+};
 use rsa::pkcs1::{DecodeRsaPrivateKey, EncodeRsaPrivateKey};
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 use tokio::sync::mpsc;
 
@@ -59,7 +59,10 @@ enum Cause {
 /// user before `@`.
 fn shown_address(address: &str) -> &str {
     let a = address.trim();
-    let a = a.strip_prefix("sips:").or_else(|| a.strip_prefix("sip:")).unwrap_or(a);
+    let a = a
+        .strip_prefix("sips:")
+        .or_else(|| a.strip_prefix("sip:"))
+        .unwrap_or(a);
     a.rsplit_once('@').map_or(a, |(_, host)| host)
 }
 
@@ -74,11 +77,24 @@ struct Selection {
 impl From<DpmaError> for Fail {
     fn from(e: DpmaError) -> Fail {
         match e {
-            DpmaError::Server { code, text } => {
-                Fail { reason: text, code: Some(code), retry: code == errors::msg::SESSION_TIMEOUT, cause: Cause::Server }
-            }
-            e @ (DpmaError::Transport(_) | DpmaError::Timeout) => Fail { reason: e.to_string(), code: None, retry: true, cause: Cause::NoAnswer },
-            other => Fail { reason: other.to_string(), code: None, retry: true, cause: Cause::Answer },
+            DpmaError::Server { code, text } => Fail {
+                reason: text,
+                code: Some(code),
+                retry: code == errors::msg::SESSION_TIMEOUT,
+                cause: Cause::Server,
+            },
+            e @ (DpmaError::Transport(_) | DpmaError::Timeout) => Fail {
+                reason: e.to_string(),
+                code: None,
+                retry: true,
+                cause: Cause::NoAnswer,
+            },
+            other => Fail {
+                reason: other.to_string(),
+                code: None,
+                retry: true,
+                cause: Cause::Answer,
+            },
         }
     }
 }
@@ -133,15 +149,25 @@ enum HandshakeForm {
 
 fn sip_uri(address: &str) -> String {
     let a = address.trim();
-    if a.starts_with("sip:") || a.starts_with("sips:") { a.to_string() } else { format!("sip:proxy@{a}") }
+    if a.starts_with("sip:") || a.starts_with("sips:") {
+        a.to_string()
+    } else {
+        format!("sip:proxy@{a}")
+    }
 }
 
 fn md5_hex(data: &[u8]) -> String {
-    Md5::digest(data).iter().map(|b| format!("{b:02x}")).collect()
+    Md5::digest(data)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 fn header_text(m: &Incoming, name: &str) -> String {
-    m.first.header(name).map(|v| String::from_utf8_lossy(v).trim().to_string()).unwrap_or_default()
+    m.first
+        .header(name)
+        .map(|v| String::from_utf8_lossy(v).trim().to_string())
+        .unwrap_or_default()
 }
 
 impl Machine {
@@ -217,7 +243,8 @@ impl Machine {
         let mut full = true;
         let mut retry_at: Option<tokio::time::Instant> = None;
         let mut beat = tokio::time::interval(Duration::from_secs(5));
-        let mut ping_at = tokio::time::Instant::now() + Duration::from_secs(self.cfg.ping_secs.max(1));
+        let mut ping_at =
+            tokio::time::Instant::now() + Duration::from_secs(self.cfg.ping_secs.max(1));
         loop {
             let retry = async {
                 match retry_at {
@@ -338,7 +365,12 @@ impl Machine {
                     self.link.forget();
                     self.attached = false;
                     if let Some(selection) = self.selecting.take() {
-                        let canceled = Fail { reason: "canceled".into(), code: None, retry: false, cause: Cause::NoAnswer };
+                        let canceled = Fail {
+                            reason: "canceled".into(),
+                            code: None,
+                            retry: false,
+                            cause: Cause::NoAnswer,
+                        };
                         self.selected(selection, &Err(canceled));
                     }
                     for env in held {
@@ -349,20 +381,32 @@ impl Machine {
                 match &result {
                     Ok(Outcome::Provisioned) => {
                         self.attached = true;
-                        ping_at = tokio::time::Instant::now() + Duration::from_secs(self.cfg.ping_secs.max(1));
+                        ping_at = tokio::time::Instant::now()
+                            + Duration::from_secs(self.cfg.ping_secs.max(1));
                     }
                     Ok(Outcome::NeedServer) => self.phase(ProvisionPhase::AwaitingServer),
                     Ok(Outcome::NeedUser) => self.phase(ProvisionPhase::AwaitingUser),
                     Err(f) => {
-                        log::warn!("dpma: provisioning failed: {} (code {:?})", f.reason, f.code);
+                        log::warn!(
+                            "dpma: provisioning failed: {} (code {:?})",
+                            f.reason,
+                            f.code
+                        );
                         self.attached = false;
                         let reason = self.advice(f);
                         self.store.update::<Provisioning, _>(|p| {
                             p.attached = false;
-                            p.phase = ProvisionPhase::Failed { reason, code: f.code, detail: f.reason.clone() };
+                            p.phase = ProvisionPhase::Failed {
+                                reason,
+                                code: f.code,
+                                detail: f.reason.clone(),
+                            };
                         });
                         if f.retry {
-                            retry_at = Some(tokio::time::Instant::now() + Duration::from_secs(self.cfg.retry_secs));
+                            retry_at = Some(
+                                tokio::time::Instant::now()
+                                    + Duration::from_secs(self.cfg.retry_secs),
+                            );
                         }
                     }
                 }
@@ -466,7 +510,9 @@ impl Machine {
                 });
                 Ok(Reply::Done)
             }
-            other => Err(CommandError::Invalid(format!("not a provisioning command: {other:?}"))),
+            other => Err(CommandError::Invalid(format!(
+                "not a provisioning command: {other:?}"
+            ))),
         };
         responder.reply(result);
         start
@@ -500,13 +546,22 @@ impl Machine {
                 self.link.set_token(None);
                 self.save_configurator(|c| c.remove("config_server_token"));
             }
-            self.store.emit(Event::Push { name, body: String::from_utf8_lossy(&ev.payload).into_owned() });
+            self.store.emit(Event::Push {
+                name,
+                body: String::from_utf8_lossy(&ev.payload).into_owned(),
+            });
             return Some(false);
         }
         if !name.is_empty() {
-            self.store.emit(Event::Push { name, body: String::from_utf8_lossy(&ev.payload).into_owned() });
+            self.store.emit(Event::Push {
+                name,
+                body: String::from_utf8_lossy(&ev.payload).into_owned(),
+            });
         } else {
-            log::debug!("dpma: unexpected message id {:?}", String::from_utf8_lossy(&ev.id));
+            log::debug!(
+                "dpma: unexpected message id {:?}",
+                String::from_utf8_lossy(&ev.id)
+            );
         }
         None
     }
@@ -526,7 +581,8 @@ impl Machine {
                     c.remove("config_server_user");
                     c.remove("config_user_password");
                 });
-                self.store.update::<Provisioning, _>(|p| p.assigned_user.clear());
+                self.store
+                    .update::<Provisioning, _>(|p| p.assigned_user.clear());
                 Ok(())
             }
             Ok(Outcome::NeedUser) => Err("the PBX needs a PIN for the user".to_string()),
@@ -545,12 +601,16 @@ impl Machine {
             }
             _ => false,
         };
-        self.store.update::<Provisioning, _>(|p| p.selection = Some(outcome));
+        self.store
+            .update::<Provisioning, _>(|p| p.selection = Some(outcome));
         restore
     }
 
     fn configurator(&self) -> Configurator {
-        self.sink.configurator().map(|x| Configurator::parse(&x)).unwrap_or_default()
+        self.sink
+            .configurator()
+            .map(|x| Configurator::parse(&x))
+            .unwrap_or_default()
     }
 
     fn save_configurator(&self, f: impl FnOnce(&mut Configurator)) {
@@ -575,18 +635,35 @@ impl Machine {
     /// the saved server listed first.
     fn pick_server(&self) -> (Option<DiscoveredServer>, Vec<DiscoveredServer>) {
         let mut found = Vec::new();
-        if let Some(o) = self.option66.as_deref().map(str::trim).filter(|o| o.starts_with("sip:") || o.starts_with("sips:")) {
-            found.push(DiscoveredServer { source: DiscoverySource::DhcpOption66, name: o.to_string(), address: o.to_string() });
+        if let Some(o) = self
+            .option66
+            .as_deref()
+            .map(str::trim)
+            .filter(|o| o.starts_with("sip:") || o.starts_with("sips:"))
+        {
+            found.push(DiscoveredServer {
+                source: DiscoverySource::DhcpOption66,
+                name: o.to_string(),
+                address: o.to_string(),
+            });
         }
         found.extend(self.mdns.iter().cloned());
         if let Some(m) = &self.manual {
             // A pick from the list stays what discovery said it was.
             let picked = found.iter().find(|f| f.address == *m).cloned();
-            let server = picked.unwrap_or_else(|| DiscoveredServer { source: DiscoverySource::Manual, name: m.clone(), address: m.clone() });
+            let server = picked.unwrap_or_else(|| DiscoveredServer {
+                source: DiscoverySource::Manual,
+                name: m.clone(),
+                address: m.clone(),
+            });
             return (Some(server), found);
         }
         if let Some(url) = self.configurator().saved_server() {
-            let saved = DiscoveredServer { source: DiscoverySource::Saved, name: url.to_string(), address: url.to_string() };
+            let saved = DiscoveredServer {
+                source: DiscoverySource::Saved,
+                name: url.to_string(),
+                address: url.to_string(),
+            };
             // After a cancel, the saved server is one of the choices.
             if self.choosing {
                 if !found.iter().any(|f| f.address == saved.address) {
@@ -603,14 +680,28 @@ impl Machine {
     /// into `dpma-proto`, and kept under `/nvdata/opendeskphone/`.  Stock's
     /// own `phonekey.pem`/`phonecert.pem` are never touched.
     fn identity(&self) -> Result<PhoneIdentity, Fail> {
-        let fail = |reason: String| Fail { reason, code: None, retry: false, cause: Cause::Identity };
-        if let (Ok(cert), Ok(key)) = (std::fs::read(&self.files.identity_cert), std::fs::read(&self.files.identity_key)) {
-            if let Ok(private_key) = rsa::RsaPrivateKey::from_pkcs1_pem(&String::from_utf8_lossy(&key)) {
-                return Ok(PhoneIdentity { certificate_pem: cert, private_key });
+        let fail = |reason: String| Fail {
+            reason,
+            code: None,
+            retry: false,
+            cause: Cause::Identity,
+        };
+        if let (Ok(cert), Ok(key)) = (
+            std::fs::read(&self.files.identity_cert),
+            std::fs::read(&self.files.identity_key),
+        ) {
+            if let Ok(private_key) =
+                rsa::RsaPrivateKey::from_pkcs1_pem(&String::from_utf8_lossy(&key))
+            {
+                return Ok(PhoneIdentity {
+                    certificate_pem: cert,
+                    private_key,
+                });
             }
             log::warn!("dpma: the saved identity key is unreadable; minting a new identity");
         }
-        let id = PhoneIdentity::generate().map_err(|e| fail(format!("cannot mint an identity: {}", e.message())))?;
+        let id = PhoneIdentity::generate()
+            .map_err(|e| fail(format!("cannot mint an identity: {}", e.message())))?;
         let pem = id
             .private_key
             .to_pkcs1_pem(rsa::pkcs1::LineEnding::LF)
@@ -630,7 +721,11 @@ impl Machine {
     /// whole chain encrypts the common password to the last certificate,
     /// and one that reads only the first to the first: the same key either
     /// way.
-    async fn handshake(&mut self, identity: &PhoneIdentity, server_uri: &str) -> Result<Incoming, Fail> {
+    async fn handshake(
+        &mut self,
+        identity: &PhoneIdentity,
+        server_uri: &str,
+    ) -> Result<Incoming, Fail> {
         let forms: &[HandshakeForm] = if self.legacy_only.as_deref() == Some(server_uri) {
             &[HandshakeForm::Legacy]
         } else {
@@ -654,7 +749,10 @@ impl Machine {
                             if resp.handshake_version.is_empty() {
                                 String::new()
                             } else {
-                                format!(", Handshake-Version {}", String::from_utf8_lossy(&resp.handshake_version))
+                                format!(
+                                    ", Handshake-Version {}",
+                                    String::from_utf8_lossy(&resp.handshake_version)
+                                )
                             }
                         );
                         if *form == HandshakeForm::Legacy && n > 0 {
@@ -664,7 +762,9 @@ impl Machine {
                     return Ok(resp);
                 }
                 Err(DpmaError::Timeout) if n + 1 < forms.len() => {
-                    log::info!("dpma: no answer to the certificate-chain Handshake; sending the single certificate");
+                    log::info!(
+                        "dpma: no answer to the certificate-chain Handshake; sending the single certificate"
+                    );
                 }
                 // A refused certificate gets no HandshakeResponse at all.
                 Err(DpmaError::Timeout) => {
@@ -697,7 +797,8 @@ impl Machine {
                 });
                 return Ok(Outcome::NeedServer);
             };
-            self.store.update::<Provisioning, _>(|p| p.discovered = found);
+            self.store
+                .update::<Provisioning, _>(|p| p.discovered = found);
             let server_uri = sip_uri(&server.address);
             self.link.set_server(&server_uri);
             self.server = Some(server.clone());
@@ -711,14 +812,25 @@ impl Machine {
             self.userlist_reqs.clear();
             let resp = self.handshake(&identity, &server_uri).await?;
             if resp.error != 0 {
-                return Err(Fail { reason: errors::msg_error_text(resp.error).into(), code: Some(resp.error), retry: true, cause: Cause::Server });
+                return Err(Fail {
+                    reason: errors::msg_error_text(resp.error).into(),
+                    code: Some(resp.error),
+                    retry: true,
+                    cause: Cause::Server,
+                });
             }
             self.link.accept_handshake(&resp, &identity.private_key)?;
-            self.token_reqs = header_text(&resp, headers::TOKEN_AUTH_REQUIREMENTS).to_ascii_lowercase();
-            self.userlist_reqs = header_text(&resp, headers::USERLIST_AUTH_REQUIREMENTS).to_ascii_lowercase();
+            self.token_reqs =
+                header_text(&resp, headers::TOKEN_AUTH_REQUIREMENTS).to_ascii_lowercase();
+            self.userlist_reqs =
+                header_text(&resp, headers::USERLIST_AUTH_REQUIREMENTS).to_ascii_lowercase();
             let ua = {
                 let v = header_text(&resp, headers::USER_AGENT);
-                if v.is_empty() { header_text(&resp, "Server") } else { v }
+                if v.is_empty() {
+                    header_text(&resp, "Server")
+                } else {
+                    v
+                }
             };
             self.store.update::<Provisioning, _>(|p| {
                 p.server_user_agent = ua;
@@ -730,17 +842,33 @@ impl Machine {
 
         // Saved state applies only to the server it was saved for.
         let saved = self.configurator();
-        let server_addr = self.server.as_ref().map(|s| s.address.clone()).unwrap_or_default();
-        let same_server = saved.get("config_server_url").is_none_or(|u| sip_uri(u) == sip_uri(&server_addr));
+        let server_addr = self
+            .server
+            .as_ref()
+            .map(|s| s.address.clone())
+            .unwrap_or_default();
+        let same_server = saved
+            .get("config_server_url")
+            .is_none_or(|u| sip_uri(u) == sip_uri(&server_addr));
         // What is saved for the user is the user before's while a
         // `SelectUser` is under way.
         let fresh = self.selecting.is_some();
         if self.user.is_none() && same_server && !fresh {
             self.user = saved.get("config_server_user").map(str::to_string);
         }
-        let saved_user_pass = saved.get("config_user_password").filter(|_| same_server && !fresh).map(str::to_string);
-        let saved_cfg_pass = saved.get("config_server_password").filter(|_| same_server).map(str::to_string);
-        if let (true, true, Some(t)) = (self.link.token().is_none(), same_server && !fresh, saved.get("config_server_token")) {
+        let saved_user_pass = saved
+            .get("config_user_password")
+            .filter(|_| same_server && !fresh)
+            .map(str::to_string);
+        let saved_cfg_pass = saved
+            .get("config_server_password")
+            .filter(|_| same_server)
+            .map(str::to_string);
+        if let (true, true, Some(t)) = (
+            self.link.token().is_none(),
+            same_server && !fresh,
+            saved.get("config_server_token"),
+        ) {
             self.link.set_token(Some(t.as_bytes()));
         }
         let user = self.user.clone().unwrap_or_default();
@@ -749,7 +877,12 @@ impl Machine {
         // the cached one lets us skip the download ("md5sum_match").
         if full && self.link.token().is_some() {
             let u = user.clone();
-            let resp = self.link.request(types::VERIFY_REQUEST, Vec::new(), |r| r.username = u.into_bytes()).await?;
+            let resp = self
+                .link
+                .request(types::VERIFY_REQUEST, Vec::new(), |r| {
+                    r.username = u.into_bytes()
+                })
+                .await?;
             if resp.error == 0 {
                 let md5 = header_text(&resp, headers::MD5);
                 if !md5.is_empty() && self.sink.cached_md5().as_deref() == Some(md5.as_str()) {
@@ -764,9 +897,17 @@ impl Machine {
                     return Ok(Outcome::Provisioned);
                 }
             } else if resp.error == errors::msg::SESSION_TIMEOUT {
-                return Err(Fail { reason: "session timeout".into(), code: Some(resp.error), retry: true, cause: Cause::Server });
+                return Err(Fail {
+                    reason: "session timeout".into(),
+                    code: Some(resp.error),
+                    retry: true,
+                    cause: Cause::Server,
+                });
             } else {
-                log::info!("dpma: the saved token was refused ({}); asking for a new one", resp.error);
+                log::info!(
+                    "dpma: the saved token was refused ({}); asking for a new one",
+                    resp.error
+                );
                 self.link.set_token(None);
             }
         }
@@ -777,7 +918,9 @@ impl Machine {
             let need_cfg = has(&token_reqs, "configpass");
             let pass = self.pin.clone().or(saved_user_pass.clone());
             let cfg_pass = self.pin.clone().or(saved_cfg_pass.clone());
-            let missing = (need_user && user.is_empty()) || (need_pass && pass.is_none()) || (need_cfg && cfg_pass.is_none());
+            let missing = (need_user && user.is_empty())
+                || (need_pass && pass.is_none())
+                || (need_cfg && cfg_pass.is_none());
             if missing {
                 // Offer the user list when the server gives one out.
                 let mut users = Vec::new();
@@ -797,7 +940,9 @@ impl Machine {
                         })
                         .await
                     {
-                        Ok(r) if r.error == 0 => users = parse_users(&body_of(&r), need_pass || need_cfg),
+                        Ok(r) if r.error == 0 => {
+                            users = parse_users(&body_of(&r), need_pass || need_cfg)
+                        }
                         Ok(r) => log::info!("dpma: no user list: error {}", r.error),
                         Err(e) => log::info!("dpma: no user list: {e}"),
                     }
@@ -829,7 +974,12 @@ impl Machine {
                 });
             }
             if resp.config_token.is_empty() {
-                return Err(Fail { reason: "the TokenResponse has no token".into(), code: None, retry: true, cause: Cause::Answer });
+                return Err(Fail {
+                    reason: "the TokenResponse has no token".into(),
+                    code: None,
+                    retry: true,
+                    cause: Cause::Answer,
+                });
             }
             self.link.set_token(Some(&resp.config_token));
             // The PBX took the user: there is no going back to the one
@@ -847,8 +997,22 @@ impl Machine {
             let user_now = self.user.clone().unwrap_or_default();
             let source = self.server.as_ref().map(|s| s.source);
             self.save_configurator(|c| {
-                c.set("config_server_type", if source == Some(DiscoverySource::DhcpOption66) { "boot66" } else { "digium" });
-                c.set("config_server_manual", if source == Some(DiscoverySource::Manual) { "1" } else { "0" });
+                c.set(
+                    "config_server_type",
+                    if source == Some(DiscoverySource::DhcpOption66) {
+                        "boot66"
+                    } else {
+                        "digium"
+                    },
+                );
+                c.set(
+                    "config_server_manual",
+                    if source == Some(DiscoverySource::Manual) {
+                        "1"
+                    } else {
+                        "0"
+                    },
+                );
                 c.set("config_server_url", &server_addr);
                 c.set("config_server_user", &user_now);
                 if need_cfg {
@@ -865,7 +1029,12 @@ impl Machine {
         self.phase(ProvisionPhase::FetchingConfig);
         let user = self.user.clone().unwrap_or_default();
         let u = user.clone();
-        let resp = self.link.request(types::CONFIG_REQUEST, Vec::new(), |r| r.username = u.into_bytes()).await?;
+        let resp = self
+            .link
+            .request(types::CONFIG_REQUEST, Vec::new(), |r| {
+                r.username = u.into_bytes()
+            })
+            .await?;
         if resp.error != 0 {
             if resp.error == errors::msg::INVALID_TOKEN {
                 self.link.set_token(None);
@@ -874,13 +1043,21 @@ impl Machine {
             return Err(Fail {
                 reason: errors::msg_error_text(resp.error).into(),
                 code: Some(resp.error),
-                retry: matches!(resp.error, errors::msg::INVALID_TOKEN | errors::msg::SESSION_TIMEOUT),
+                retry: matches!(
+                    resp.error,
+                    errors::msg::INVALID_TOKEN | errors::msg::SESSION_TIMEOUT
+                ),
                 cause: Cause::Server,
             });
         }
         let config = body_of(&resp);
         if config.is_empty() {
-            return Err(Fail { reason: "the ConfigResponse is empty".into(), code: None, retry: true, cause: Cause::Answer });
+            return Err(Fail {
+                reason: "the ConfigResponse is empty".into(),
+                code: None,
+                retry: true,
+                cause: Cause::Answer,
+            });
         }
         // Stock stores the server's digest verbatim when it sends one, and
         // otherwise the MD5 of the downloaded bytes.
@@ -896,14 +1073,26 @@ impl Machine {
         }
         let ignore = self.firmware.ignore.load(Ordering::SeqCst);
         if ignore && offered.is_some() {
-            log::info!("dpma: ignoring provisioned firmware {} (ignore_provisioned_firmware is set)", offered.as_deref().unwrap_or(""));
+            log::info!(
+                "dpma: ignoring provisioned firmware {} (ignore_provisioned_firmware is set)",
+                offered.as_deref().unwrap_or("")
+            );
         }
-        let content = if ignore { xml::strip_firmware(&config) } else { config.clone() };
+        let content = if ignore {
+            xml::strip_firmware(&config)
+        } else {
+            config.clone()
+        };
         self.store.update::<Provisioning, _>(|p| {
             p.offered_firmware = offered;
             p.phase = ProvisionPhase::Applying;
         });
-        self.sink.apply(&content, &md5).map_err(|e| Fail { reason: format!("cannot apply the configuration: {e}"), code: None, retry: false, cause: Cause::Config })?;
+        self.sink.apply(&content, &md5).map_err(|e| Fail {
+            reason: format!("cannot apply the configuration: {e}"),
+            code: None,
+            retry: false,
+            cause: Cause::Config,
+        })?;
         // Applying tells the integrator, which reports the setting now in
         // effect; `check_firmware` goes by that.
         if !ignore {
@@ -918,7 +1107,9 @@ impl Machine {
         // `Digium <model> <version>`.
         let mut words = self.cfg.user_agent.split_whitespace().skip(1);
         let (model, running) = (words.next().unwrap_or(""), words.next().unwrap_or(""));
-        let mac: Vec<&str> = (0..self.cfg.mac.len() / 2).map(|i| &self.cfg.mac[i * 2..i * 2 + 2]).collect();
+        let mac: Vec<&str> = (0..self.cfg.mac.len() / 2)
+            .map(|i| &self.cfg.mac[i * 2..i * 2 + 2])
+            .collect();
         let mut policy = crate::firmware::Policy::new(model, running, &mac.join(":"));
         policy.mac_in_user_agent = self.cfg.mac_in_user_agent;
         policy
@@ -937,7 +1128,9 @@ impl Machine {
         let wanted = self.sink.wanted_resources();
         // Stock JavaScript apps the server pushes: skipped, and said so.
         resources::log_skipped_apps(&wanted.apps);
-        let Some(files) = self.sink.files() else { return };
+        let Some(files) = self.sink.files() else {
+            return;
+        };
         let sink = self.sink.clone();
         let fetch = Fetcher {
             link: self.link.clone(),
@@ -983,9 +1176,11 @@ impl Machine {
             installer,
             running: self.firmware.running.clone(),
         };
-        let spawned = std::thread::Builder::new().name("firmware".into()).spawn(move || {
-            runner.run(&config);
-        });
+        let spawned = std::thread::Builder::new()
+            .name("firmware".into())
+            .spawn(move || {
+                runner.run(&config);
+            });
         if let Err(e) = spawned {
             log::error!("dpma: cannot start the firmware check: {e}");
         }
@@ -1026,7 +1221,9 @@ impl resources::Fetch for Fetcher {
                 None => e.message,
             })?;
             let mut data = Vec::new();
-            body.take(max as u64 + 1).read_to_end(&mut data).map_err(|e| e.to_string())?;
+            body.take(max as u64 + 1)
+                .read_to_end(&mut data)
+                .map_err(|e| e.to_string())?;
             if data.len() > max {
                 return Err(format!("more than the {max} bytes allowed"));
             }
@@ -1040,7 +1237,9 @@ impl resources::Fetch for Fetcher {
 /// `{"users":[{"extension":"100","name":"Desk","assigned":"0"}]}`;
 /// `assigned` is a string.
 fn parse_users(body: &[u8], needs_pin: bool) -> Vec<ProvisionUser> {
-    let Ok(v) = serde_json::from_slice::<serde_json::Value>(body) else { return Vec::new() };
+    let Ok(v) = serde_json::from_slice::<serde_json::Value>(body) else {
+        return Vec::new();
+    };
     let text = |x: &serde_json::Value| match x {
         serde_json::Value::String(s) => s.clone(),
         serde_json::Value::Number(n) => n.to_string(),
@@ -1052,8 +1251,16 @@ fn parse_users(body: &[u8], needs_pin: bool) -> Vec<ProvisionUser> {
             list.iter()
                 .map(|u| {
                     let id = u.get("extension").map(text).unwrap_or_default();
-                    let name = u.get("name").map(text).filter(|n| !n.is_empty()).unwrap_or_else(|| id.clone());
-                    ProvisionUser { id, name, needs_pin }
+                    let name = u
+                        .get("name")
+                        .map(text)
+                        .filter(|n| !n.is_empty())
+                        .unwrap_or_else(|| id.clone());
+                    ProvisionUser {
+                        id,
+                        name,
+                        needs_pin,
+                    }
                 })
                 .filter(|u| !u.id.is_empty())
                 .collect()
@@ -1069,7 +1276,10 @@ mod tests {
     fn users_json() {
         let u = parse_users(br#"{"users":[{"extension":"100","name":"Desk","assigned":"0"},{"extension":101,"name":""}]}"#, true);
         assert_eq!(u.len(), 2);
-        assert_eq!((u[0].id.as_str(), u[0].name.as_str(), u[0].needs_pin), ("100", "Desk", true));
+        assert_eq!(
+            (u[0].id.as_str(), u[0].name.as_str(), u[0].needs_pin),
+            ("100", "Desk", true)
+        );
         assert_eq!((u[1].id.as_str(), u[1].name.as_str()), ("101", "101"));
         assert!(parse_users(b"not json", false).is_empty());
     }
@@ -1077,6 +1287,9 @@ mod tests {
     #[test]
     fn server_uris() {
         assert_eq!(sip_uri("10.0.0.1:5060"), "sip:proxy@10.0.0.1:5060");
-        assert_eq!(sip_uri("sip:proxy@pbx;transport=tcp"), "sip:proxy@pbx;transport=tcp");
+        assert_eq!(
+            sip_uri("sip:proxy@pbx;transport=tcp"),
+            "sip:proxy@pbx;transport=tcp"
+        );
     }
 }

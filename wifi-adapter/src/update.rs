@@ -33,7 +33,9 @@ pub struct Boot {
     pub trial: bool,
 }
 
-fn booted(flash: &mut FlashStorage<'_>) -> Result<(PartitionEntry, AppPartitionSubType), partitions::Error> {
+fn booted(
+    flash: &mut FlashStorage<'_>,
+) -> Result<(PartitionEntry, AppPartitionSubType), partitions::Error> {
     let mut buf = [0u8; PARTITION_TABLE_MAX_LEN];
     let pt = partitions::read_partition_table(flash, &mut buf)?;
     let entry = pt.booted_partition()?.ok_or(partitions::Error::Invalid)?;
@@ -46,7 +48,11 @@ fn booted(flash: &mut FlashStorage<'_>) -> Result<(PartitionEntry, AppPartitionS
 /// Find out what runs, and take the bootloader's part in a trial.  Restarts
 /// into the slot before when this is a trial's second boot.
 pub fn boot(flash: &mut FlashStorage<'_>) -> Boot {
-    let mut boot = Boot { build: None, updatable: false, trial: false };
+    let mut boot = Boot {
+        build: None,
+        updatable: false,
+        trial: false,
+    };
     let Ok((entry, sub)) = booted(flash) else {
         log::warn!("update: the running app slot is unknown");
         return boot;
@@ -69,14 +75,18 @@ pub fn boot(flash: &mut FlashStorage<'_>) -> Boot {
         if selected == AppPartitionSubType::Factory {
             // Flashed over USB with the OTA data erased.
             ota.ota_data()?.set_current_app_partition(sub)?;
-            return ota.set_current_ota_state(OtaImageState::Valid).map(|()| false);
+            return ota
+                .set_current_ota_state(OtaImageState::Valid)
+                .map(|()| false);
         }
         // The bootloader passed over the selected slot.
         if selected != sub {
             return Ok(false);
         }
         match ota.current_ota_state()? {
-            OtaImageState::New => ota.set_current_ota_state(OtaImageState::PendingVerify).map(|()| true),
+            OtaImageState::New => ota
+                .set_current_ota_state(OtaImageState::PendingVerify)
+                .map(|()| true),
             OtaImageState::PendingVerify => {
                 log::warn!("update: the new firmware restarted before a session; going back");
                 ota.set_current_ota_state(OtaImageState::Aborted)?;
@@ -126,8 +136,10 @@ impl Updater {
     fn begin(&mut self, size: u32, sha256: [u8; 32]) -> Outcome {
         self.job = None;
         let mut buf = [0u8; PARTITION_TABLE_MAX_LEN];
-        let next = OtaUpdater::new(&mut self.flash, &mut buf)
-            .and_then(|mut o| o.next_partition().map(|(region, sub)| (region.partition_size(), sub)));
+        let next = OtaUpdater::new(&mut self.flash, &mut buf).and_then(|mut o| {
+            o.next_partition()
+                .map(|(region, sub)| (region.partition_size(), sub))
+        });
         let Ok((capacity, sub)) = next else {
             return failed(UpdateError::Flash);
         };
@@ -140,7 +152,13 @@ impl Updater {
             return failed(UpdateError::Flash);
         };
         log::info!("update: receiving {size} bytes for {sub:?}");
-        self.job = Some(Job { size, sha256, received: 0, slot, sector: Vec::new() });
+        self.job = Some(Job {
+            size,
+            sha256,
+            received: 0,
+            slot,
+            sector: Vec::new(),
+        });
         status(UpdateState::Receiving, 0)
     }
 
@@ -150,7 +168,10 @@ impl Updater {
         if at == 0 && Build::from_app_image(&job.sector).is_none_or(|b| b.chip != self.chip) {
             return Err(UpdateError::WrongImage);
         }
-        job.slot.as_flash_region(&mut self.flash).write(at, &job.sector).map_err(|_| UpdateError::Flash)?;
+        job.slot
+            .as_flash_region(&mut self.flash)
+            .write(at, &job.sector)
+            .map_err(|_| UpdateError::Flash)?;
         job.sector.clear();
         Ok(())
     }
@@ -184,7 +205,9 @@ impl Updater {
         let mut at = 0;
         while at < job.size {
             let n = (job.size - at).min(buf.len() as u32) as usize;
-            region.read(at, &mut buf[..n]).map_err(|_| UpdateError::Flash)?;
+            region
+                .read(at, &mut buf[..n])
+                .map_err(|_| UpdateError::Flash)?;
             sha.update(&buf[..n]);
             at += n as u32;
         }
@@ -233,7 +256,8 @@ impl Updater {
 
     fn keep(&mut self) {
         let mut buf = [0u8; PARTITION_TABLE_MAX_LEN];
-        match OtaUpdater::new(&mut self.flash, &mut buf).and_then(|mut o| o.set_current_ota_state(OtaImageState::Valid))
+        match OtaUpdater::new(&mut self.flash, &mut buf)
+            .and_then(|mut o| o.set_current_ota_state(OtaImageState::Valid))
         {
             Ok(()) => log::info!("update: the new firmware has a session and is kept"),
             Err(e) => log::warn!("update: keeping the new firmware: {e}"),
@@ -251,10 +275,20 @@ impl Updater {
 
 #[embassy_executor::task]
 pub async fn run(flash: FlashStorage<'static>, chip: u16, mut trial: bool) {
-    let mut u = Updater { flash, chip, job: None };
+    let mut u = Updater {
+        flash,
+        chip,
+        job: None,
+    };
     let trial_until = Instant::now() + TRIAL_TIMEOUT;
     loop {
-        let deadline = async { if trial { Timer::at(trial_until).await } else { core::future::pending().await } };
+        let deadline = async {
+            if trial {
+                Timer::at(trial_until).await
+            } else {
+                core::future::pending().await
+            }
+        };
         let event = select(select(SESSION.wait(), deadline), UPDATES.receive()).await;
         let command = match event {
             Either::First(Either::First(started)) => {
@@ -275,7 +309,10 @@ pub async fn run(flash: FlashStorage<'static>, chip: u16, mut trial: bool) {
             Outcome::Silent => {}
             Outcome::Installed(size) => {
                 log::info!("update: installed; restarting");
-                link::report(UpdateStatus { state: UpdateState::Installed, received: size });
+                link::report(UpdateStatus {
+                    state: UpdateState::Installed,
+                    received: size,
+                });
                 Timer::after(Duration::from_millis(200)).await;
                 esp_hal::system::software_reset();
             }

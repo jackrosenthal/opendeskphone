@@ -67,7 +67,12 @@ pub struct Fit {
 
 impl Fit {
     /// The color skin's screen, which the descriptions are made for.
-    pub const NATIVE: Fit = Fit { w: WIDTH, h: HEIGHT, size: 256, grain: 1 };
+    pub const NATIVE: Fit = Fit {
+        w: WIDTH,
+        h: HEIGHT,
+        size: 256,
+        grain: 1,
+    };
 
     /// A picture of `w` x `h` pixels.
     pub fn new(w: i32, h: i32) -> Fit {
@@ -76,13 +81,21 @@ impl Fit {
             return Fit::NATIVE;
         }
         // The diagonals, in 1/256 pixel.
-        let diagonal = |w: i32, h: i32| ((i64::from(w) * i64::from(w) + i64::from(h) * i64::from(h)) * 65536).isqrt();
+        let diagonal = |w: i32, h: i32| {
+            ((i64::from(w) * i64::from(w) + i64::from(h) * i64::from(h)) * 65536).isqrt()
+        };
         let size = (diagonal(w, h) * 256 / diagonal(WIDTH, HEIGHT)) as i32;
         // The whole number nearest to the lesser of the two ratios of the
         // sides (on the touch skin, 800 / 480: 2, the skin's own scale).
         let least = (i64::from(w) * i64::from(HEIGHT)).min(i64::from(h) * i64::from(WIDTH));
-        let grain = ((2 * least + i64::from(WIDTH * HEIGHT)) / i64::from(2 * WIDTH * HEIGHT)).max(1) as i32;
-        Fit { w, h, size: size.max(1), grain }
+        let grain =
+            ((2 * least + i64::from(WIDTH * HEIGHT)) / i64::from(2 * WIDTH * HEIGHT)).max(1) as i32;
+        Fit {
+            w,
+            h,
+            size: size.max(1),
+            grain,
+        }
     }
 
     /// Whether this is the color skin's screen.
@@ -153,8 +166,14 @@ pub enum Family {
 }
 
 impl Family {
-    pub const ALL: [Family; 6] =
-        [Family::Facets, Family::Gradients, Family::Bubbles, Family::Modern, Family::Classic, Family::Solids];
+    pub const ALL: [Family; 6] = [
+        Family::Facets,
+        Family::Gradients,
+        Family::Bubbles,
+        Family::Modern,
+        Family::Classic,
+        Family::Solids,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -297,7 +316,9 @@ pub struct Wallpaper {
 impl Wallpaper {
     /// The palette of every screen while this wallpaper is selected.
     pub fn palette(&self) -> Palette {
-        let mut p = self.scheme.palette(&Theme::for_skin(opendeskphone_state::Skin::Color).palette());
+        let mut p = self
+            .scheme
+            .palette(&Theme::for_skin(opendeskphone_state::Skin::Color).palette());
         for (role, color) in self.tweaks {
             let known = p.set(role, *color);
             debug_assert!(known, "{}: no role {role}", self.id);
@@ -328,7 +349,11 @@ impl Wallpaper {
             *kept = None;
             let start = std::time::Instant::now();
             *kept = Some((self.id, self.render()));
-            log::debug!("wallpaper {} drawn in {} ms", self.id, start.elapsed().as_millis());
+            log::debug!(
+                "wallpaper {} drawn in {} ms",
+                self.id,
+                start.elapsed().as_millis()
+            );
         }
         f(&kept.as_ref().expect("just set").1)
     }
@@ -400,37 +425,73 @@ impl Wallpaper {
     /// can bring the screen up to this frame without looking at the rest
     /// of the picture.  For a wallpaper that is still: the still picture,
     /// and no frame before.
-    pub fn with_frame_and_changes<R>(&'static self, t_ms: u64, f: impl FnOnce(&[u32], Changes) -> R) -> R {
+    pub fn with_frame_and_changes<R>(
+        &'static self,
+        t_ms: u64,
+        f: impl FnOnce(&[u32], Changes) -> R,
+    ) -> R {
         self.with_frame_and_changes_sized(WIDTH, HEIGHT, t_ms, f)
     }
 
     /// [`Wallpaper::with_frame_and_changes`] on a screen of `w` x `h`
     /// pixels ([`Wallpaper::render_sized`]).  What is kept is kept for one
     /// wallpaper at one size.
-    pub fn with_frame_and_changes_sized<R>(&'static self, w: i32, h: i32, t_ms: u64, f: impl FnOnce(&[u32], Changes) -> R) -> R {
+    pub fn with_frame_and_changes_sized<R>(
+        &'static self,
+        w: i32,
+        h: i32,
+        t_ms: u64,
+        f: impl FnOnce(&[u32], Changes) -> R,
+    ) -> R {
         let fit = Fit::new(w, h);
         let mut moving = MOVING.lock().unwrap_or_else(|p| p.into_inner());
-        if moving.as_ref().is_none_or(|m| m.id != self.id || m.fit != fit) {
+        if moving
+            .as_ref()
+            .is_none_or(|m| m.id != self.id || m.fit != fit)
+        {
             *moving = None;
             *moving = motion::Moving::new(self.id, &self.spec, fit);
         }
         let Some(m) = moving.as_mut() else {
             drop(moving);
-            let still = Changes { serial: motion::next_serial(), before: 0, runs: &[] };
-            return if fit.is_native() { self.with_pixels(|pixels| f(pixels, still)) } else { with_fitted(Backdrop::Builtin(self), w, h, |pixels| f(pixels, still)) };
+            let still = Changes {
+                serial: motion::next_serial(),
+                before: 0,
+                runs: &[],
+            };
+            return if fit.is_native() {
+                self.with_pixels(|pixels| f(pixels, still))
+            } else {
+                with_fitted(Backdrop::Builtin(self), w, h, |pixels| f(pixels, still))
+            };
         };
         let before = m.serial;
         let (frame, runs, serial) = m.frame_and_changes(t_ms);
-        f(frame, Changes { serial, before, runs })
+        f(
+            frame,
+            Changes {
+                serial,
+                before,
+                runs,
+            },
+        )
     }
 
     /// A screen of `w` x `h` pixels that shows frame `serial`
     /// ([`Changes::serial`]) of this wallpaper's motion draws part of
     /// itself again over that frame with this.  The frame is kept only
     /// until the next one is drawn, and after that this returns `None`.
-    pub fn with_drawn_frame_sized<R>(&'static self, w: i32, h: i32, serial: u64, f: impl FnOnce(&[u32]) -> R) -> Option<R> {
+    pub fn with_drawn_frame_sized<R>(
+        &'static self,
+        w: i32,
+        h: i32,
+        serial: u64,
+        f: impl FnOnce(&[u32]) -> R,
+    ) -> Option<R> {
         let moving = MOVING.lock().unwrap_or_else(|p| p.into_inner());
-        let m = moving.as_ref().filter(|m| m.id == self.id && m.fit == Fit::new(w, h) && m.serial == serial)?;
+        let m = moving
+            .as_ref()
+            .filter(|m| m.id == self.id && m.fit == Fit::new(w, h) && m.serial == serial)?;
         Some(f(m.drawn()))
     }
 }
@@ -467,12 +528,23 @@ pub struct Run {
 /// give; else the skin's own, or a light one of the skin's blue when the
 /// file only says `light`.  Then each role it names is set; a name that
 /// is not a role is returned.
-pub fn palette_from(light: bool, primary: Option<Rgb>, surface: Option<Rgb>, roles: &[(&str, Rgb)]) -> (Palette, Vec<String>) {
+pub fn palette_from(
+    light: bool,
+    primary: Option<Rgb>,
+    surface: Option<Rgb>,
+    roles: &[(&str, Rgb)],
+) -> (Palette, Vec<String>) {
     let skin = Theme::for_skin(opendeskphone_state::Skin::Color).palette();
     let scheme = if light {
-        Scheme::Light { primary: primary.unwrap_or(skin.sel_bg), surface: surface.unwrap_or(0xECECEC) }
+        Scheme::Light {
+            primary: primary.unwrap_or(skin.sel_bg),
+            surface: surface.unwrap_or(0xECECEC),
+        }
     } else if primary.is_some() || surface.is_some() {
-        Scheme::Dark { primary: primary.unwrap_or(skin.sel_bg), surface: surface.unwrap_or(skin.bg) }
+        Scheme::Dark {
+            primary: primary.unwrap_or(skin.sel_bg),
+            surface: surface.unwrap_or(skin.bg),
+        }
     } else {
         Scheme::Skin
     };
@@ -482,7 +554,11 @@ pub fn palette_from(light: bool, primary: Option<Rgb>, surface: Option<Rgb>, rol
     if let Some((_, fg)) = roles.iter().find(|(role, _)| *role == "fg") {
         palette.wallpaper_fg = *fg;
     }
-    let unknown = roles.iter().filter(|(role, color)| !palette.set(role, *color)).map(|(role, _)| role.to_string()).collect();
+    let unknown = roles
+        .iter()
+        .filter(|(role, color)| !palette.set(role, *color))
+        .map(|(role, _)| role.to_string())
+        .collect();
     (palette, unknown)
 }
 
@@ -505,7 +581,9 @@ pub struct Picture {
 
 impl std::fmt::Debug for Picture {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Picture").field("palette", &self.palette).finish_non_exhaustive()
+        f.debug_struct("Picture")
+            .field("palette", &self.palette)
+            .finish_non_exhaustive()
     }
 }
 
@@ -513,7 +591,11 @@ impl Picture {
     /// From decoded RGBA pixels of any size: scaled to cover the screen
     /// (the excess cut off evenly), transparent parts over black.
     pub fn new(image: &crate::image::Image, palette: Option<Palette>) -> Picture {
-        Picture { pixels: cover(image, WIDTH, HEIGHT, false), palette, source: image.clone() }
+        Picture {
+            pixels: cover(image, WIDTH, HEIGHT, false),
+            palette,
+            source: image.clone(),
+        }
     }
 
     pub fn pixels(&self) -> &[u32] {
@@ -539,7 +621,10 @@ impl Picture {
 /// it covers (where it covers less than one, that one), or with `smooth`,
 /// where the image is enlarged, between the image's in proportion.
 fn cover(image: &crate::image::Image, sw: i32, sh: i32, smooth: bool) -> Vec<u32> {
-    let (w, h) = (i64::from(image.width.max(1)), i64::from(image.height.max(1)));
+    let (w, h) = (
+        i64::from(image.width.max(1)),
+        i64::from(image.height.max(1)),
+    );
     let (sw, sh) = (i64::from(sw.max(1)), i64::from(sh.max(1)));
     // A channel of a pixel of the image, over black.
     let channel = |sx: i64, sy: i64, i: usize| {
@@ -547,7 +632,11 @@ fn cover(image: &crate::image::Image, sw: i32, sh: i32, smooth: bool) -> Vec<u32
         u64::from(p[i]) * u64::from(p[3]) / 255
     };
     // The source rectangle with the screen's shape, in 1/65536 pixel.
-    let (cw, ch) = if w * sh >= h * sw { (h * sw * 65536 / sh, h * 65536) } else { (w * 65536, w * sh * 65536 / sw) };
+    let (cw, ch) = if w * sh >= h * sw {
+        (h * sw * 65536 / sh, h * 65536)
+    } else {
+        (w * 65536, w * sh * 65536 / sw)
+    };
     let (x0, y0) = ((w * 65536 - cw) / 2, (h * 65536 - ch) / 2);
     let mut pixels = Vec::with_capacity((sw * sh) as usize);
     if smooth && cw < sw * 65536 {
@@ -572,9 +661,15 @@ fn cover(image: &crate::image::Image, sw: i32, sh: i32, smooth: bool) -> Vec<u32
         return pixels;
     }
     for y in 0..sh {
-        let (ya, yb) = ((y0 + y * ch / sh) >> 16, ((y0 + (y + 1) * ch / sh - 1) >> 16).min(h - 1));
+        let (ya, yb) = (
+            (y0 + y * ch / sh) >> 16,
+            ((y0 + (y + 1) * ch / sh - 1) >> 16).min(h - 1),
+        );
         for x in 0..sw {
-            let (xa, xb) = ((x0 + x * cw / sw) >> 16, ((x0 + (x + 1) * cw / sw - 1) >> 16).min(w - 1));
+            let (xa, xb) = (
+                (x0 + x * cw / sw) >> 16,
+                ((x0 + (x + 1) * cw / sw - 1) >> 16).min(w - 1),
+            );
             // The mean of the source pixels this one covers.
             let (mut sum, mut n) = ([0u64; 3], 0u64);
             for sy in ya..=yb.max(ya) {
@@ -585,7 +680,9 @@ fn cover(image: &crate::image::Image, sw: i32, sh: i32, smooth: bool) -> Vec<u32
                     n += 1;
                 }
             }
-            pixels.push(((sum[0] / n) as u32) << 16 | ((sum[1] / n) as u32) << 8 | (sum[2] / n) as u32);
+            pixels.push(
+                ((sum[0] / n) as u32) << 16 | ((sum[1] / n) as u32) << 8 | (sum[2] / n) as u32,
+            );
         }
     }
     pixels
@@ -610,23 +707,37 @@ pub enum Backdrop<'a> {
 pub fn with_fitted<R>(backdrop: Backdrop, w: i32, h: i32, f: impl FnOnce(&[u32]) -> R) -> R {
     static KEPT: Mutex<Option<(String, i32, i32, Vec<u32>)>> = Mutex::new(None);
     let key = match backdrop {
-        Backdrop::Builtin(wallpaper) | Backdrop::Moving(wallpaper, _) => format!("builtin {}", wallpaper.id),
+        Backdrop::Builtin(wallpaper) | Backdrop::Moving(wallpaper, _) => {
+            format!("builtin {}", wallpaper.id)
+        }
         Backdrop::Picture(picture) => {
             // Which picture: where it is, and a sample of what it is.
-            let sample = picture.pixels().iter().step_by(97).fold(0u32, |a, p| a.rotate_left(5) ^ p);
+            let sample = picture
+                .pixels()
+                .iter()
+                .step_by(97)
+                .fold(0u32, |a, p| a.rotate_left(5) ^ p);
             format!("picture {:p} {sample:08x}", picture)
         }
     };
     let mut kept = KEPT.lock().unwrap_or_else(|p| p.into_inner());
-    if kept.as_ref().is_none_or(|(k, kw, kh, _)| *k != key || (*kw, *kh) != (w, h)) {
+    if kept
+        .as_ref()
+        .is_none_or(|(k, kw, kh, _)| *k != key || (*kw, *kh) != (w, h))
+    {
         // The old picture goes before the new one is made.
         *kept = None;
         let start = std::time::Instant::now();
         let fitted = match backdrop {
-            Backdrop::Builtin(wallpaper) | Backdrop::Moving(wallpaper, _) => wallpaper.render_sized(w, h),
+            Backdrop::Builtin(wallpaper) | Backdrop::Moving(wallpaper, _) => {
+                wallpaper.render_sized(w, h)
+            }
             Backdrop::Picture(picture) => picture.pixels_sized(w, h),
         };
-        log::debug!("wallpaper {key} drawn for {w} x {h} in {} ms", start.elapsed().as_millis());
+        log::debug!(
+            "wallpaper {key} drawn for {w} x {h} in {} ms",
+            start.elapsed().as_millis()
+        );
         *kept = Some((key, w, h, fitted));
     }
     f(&kept.as_ref().expect("just set").3)
@@ -670,9 +781,18 @@ enum Grad {
     Solid(Rgb),
     /// Along the direction (`ax`, `ay`), from one corner of the screen to
     /// the opposite one.  `|ax| + |ay|` is at most 8.
-    Linear { ax: i32, ay: i32, stops: Stops },
+    Linear {
+        ax: i32,
+        ay: i32,
+        stops: Stops,
+    },
     /// Outward from (`cx`, `cy`) to radius `r`.
-    Radial { cx: i32, cy: i32, r: i32, stops: Stops },
+    Radial {
+        cx: i32,
+        cy: i32,
+        r: i32,
+        stops: Stops,
+    },
 }
 
 enum Base {
@@ -680,10 +800,19 @@ enum Base {
     /// A field of flat triangles on a jittered grid of `cell` pixels, each
     /// in the gradient's color at its center, lighter or darker by up to
     /// `amp`.
-    Poly { grad: Grad, cell: i32, jitter: i32, seed: u32, amp: i32 },
+    Poly {
+        grad: Grad,
+        cell: i32,
+        jitter: i32,
+        seed: u32,
+        amp: i32,
+    },
     /// A flowing field of color: every point has a position along the
     /// stops, and the flow bends the lines of equal position.
-    Flow { flow: Flow, stops: Stops },
+    Flow {
+        flow: Flow,
+        stops: Stops,
+    },
     /// The first wallpaper this firmware had, pixel for pixel.
     Original,
 }
@@ -694,7 +823,11 @@ enum Base {
 enum Flow {
     /// Bent by waves: (amount, the wave's length in pixels along x and
     /// along y (0: it does not vary that way), phase in 1/256 turn).
-    Ribbons { ax: i32, ay: i32, waves: &'static [(i32, i32, i32, i32)] },
+    Ribbons {
+        ax: i32,
+        ay: i32,
+        waves: &'static [(i32, i32, i32, i32)],
+    },
 }
 
 /// A slanted band: (start, width, opacity at its leading edge, opacity at
@@ -738,28 +871,77 @@ enum Weave {
 enum Layer {
     /// Bands along `x + y * num / den`.  `add`: the color is added, scaled
     /// by the opacity, instead of blended in.
-    Bands { num: i32, den: i32, add: bool, color: Rgb, bands: &'static [Band] },
+    Bands {
+        num: i32,
+        den: i32,
+        add: bool,
+        color: Rgb,
+        bands: &'static [Band],
+    },
     /// A soft-edged spot of color: full `alpha` (of 256) at the center,
     /// none at radius `r`.
-    Glow { cx: i32, cy: i32, r: i32, color: Rgb, alpha: i32 },
+    Glow {
+        cx: i32,
+        cy: i32,
+        r: i32,
+        color: Rgb,
+        alpha: i32,
+    },
     /// Circles.  `soft`: the width of the edge in percent of the radius (0
     /// is a sharp edge).  `rim`: opacity of a thin ring just inside the
     /// edge.
-    Circles { soft: i32, rim: i32, circles: &'static [Circle] },
+    Circles {
+        soft: i32,
+        rim: i32,
+        circles: &'static [Circle],
+    },
     /// `count` circles placed by a generator seeded with `seed`, radii and
     /// opacities drawn from the ranges, colors from the list.
-    Bubbles { seed: u32, count: u32, r: (i32, i32), alpha: (i32, i32), soft: i32, rim: i32, colors: &'static [Rgb] },
+    Bubbles {
+        seed: u32,
+        count: u32,
+        r: (i32, i32),
+        alpha: (i32, i32),
+        soft: i32,
+        rim: i32,
+        colors: &'static [Rgb],
+    },
     Waves(&'static [Wave]),
     /// Contour lines of a smooth random terrain: `scale` pixels per
     /// feature, `levels` lines from the lowest point to the highest, every
     /// `major`th one drawn with `major_alpha`.
-    Contours { seed: u32, scale: i32, levels: i32, color: Rgb, alpha: i32, major: i32, major_alpha: i32 },
+    Contours {
+        seed: u32,
+        scale: i32,
+        levels: i32,
+        color: Rgb,
+        alpha: i32,
+        major: i32,
+        major_alpha: i32,
+    },
     /// A grid of dots `px` by `py` apart with radius `r` in sixteenths of
     /// a pixel; `stagger` shifts every other row by half a step.
-    Dots { px: i32, py: i32, r: i32, stagger: bool, color: Rgb, alpha: i32 },
+    Dots {
+        px: i32,
+        py: i32,
+        r: i32,
+        stagger: bool,
+        color: Rgb,
+        alpha: i32,
+    },
     /// Vertical or horizontal stripes repeating every `repeat` pixels.
-    Stripes { vertical: bool, repeat: i32, stripes: &'static [Stripe] },
-    Weave { kind: Weave, color: Rgb, alpha: i32, color2: Rgb, alpha2: i32 },
+    Stripes {
+        vertical: bool,
+        repeat: i32,
+        stripes: &'static [Stripe],
+    },
+    Weave {
+        kind: Weave,
+        color: Rgb,
+        alpha: i32,
+        color2: Rgb,
+        alpha2: i32,
+    },
 }
 
 /// How a wallpaper moves on the idle screen.  Each motion comes back to
@@ -774,7 +956,10 @@ enum Motion {
     /// around their places, each on a path of its own: at most `reach`
     /// pixels to either side (across, up and down), `turns.0` to
     /// `turns.1` turns in a cycle.
-    Wander { reach: (i32, i32), turns: (i32, i32) },
+    Wander {
+        reach: (i32, i32),
+        turns: (i32, i32),
+    },
     /// The waves of a [`Flow::Ribbons`] run on: for each wave, the turns
     /// in a cycle (negative: the other way).
     Run(&'static [i32]),
@@ -801,12 +986,20 @@ struct Spec {
 type Px = [i32; 3];
 
 const fn px(c: Rgb) -> Px {
-    [((c >> 16) & 255) as i32 * 4, ((c >> 8) & 255) as i32 * 4, (c & 255) as i32 * 4]
+    [
+        ((c >> 16) & 255) as i32 * 4,
+        ((c >> 8) & 255) as i32 * 4,
+        (c & 255) as i32 * 4,
+    ]
 }
 
 #[inline]
 fn unpack(p: u32) -> Px {
-    [(p >> 20) as i32, ((p >> 10) & 1023) as i32, (p & 1023) as i32]
+    [
+        (p >> 20) as i32,
+        ((p >> 10) & 1023) as i32,
+        (p & 1023) as i32,
+    ]
 }
 
 #[inline]
@@ -840,7 +1033,9 @@ fn add(p: &mut u32, c: Px, t: i32) {
 
 /// A well-mixed 32-bit value from a lattice point and a seed.
 fn hash(x: i32, y: i32, seed: u32) -> u32 {
-    let mut h = (x as u32).wrapping_mul(0x9E37_79B1) ^ (y as u32).wrapping_mul(0x85EB_CA77) ^ seed.wrapping_mul(0xC2B2_AE3D);
+    let mut h = (x as u32).wrapping_mul(0x9E37_79B1)
+        ^ (y as u32).wrapping_mul(0x85EB_CA77)
+        ^ seed.wrapping_mul(0xC2B2_AE3D);
     h ^= h >> 15;
     h = h.wrapping_mul(0x2C1B_3C6D);
     h ^= h >> 12;
@@ -857,7 +1052,9 @@ impl Flow {
                 let mut t = straight(ax, ay);
                 for &(amount, px, py, phase) in waves {
                     let (px, py) = (f.size(px), f.size(py));
-                    let turn = if px != 0 { x * 65536 / px } else { 0 } + if py != 0 { y * 65536 / py } else { 0 } + phase * 256;
+                    let turn = if px != 0 { x * 65536 / px } else { 0 }
+                        + if py != 0 { y * 65536 / py } else { 0 }
+                        + phase * 256;
                     t += (amount * sin(turn)) >> 12;
                 }
                 t
@@ -885,7 +1082,11 @@ fn stops_at(stops: Stops, t: i32) -> Px {
     for i in 1..stops.len() {
         if t <= pos(i) {
             let (a, z) = (pos(i - 1), pos(i));
-            return mix(px(stops[i - 1].1), px(stops[i].1), (t - a) * ONE / (z - a).max(1));
+            return mix(
+                px(stops[i - 1].1),
+                px(stops[i].1),
+                (t - a) * ONE / (z - a).max(1),
+            );
         }
     }
     px(stops[stops.len() - 1].1)
@@ -901,7 +1102,11 @@ impl Grad {
                 let lo = 0.min(w).min(h).min(w + h);
                 let hi = 0.max(w).max(h).max(w + h);
                 let p = sx * ax + sy * ay;
-                stops_at(stops, ((i64::from((p - lo).clamp(0, hi - lo)) * i64::from(ONE)) / i64::from(hi - lo)) as i32)
+                stops_at(
+                    stops,
+                    ((i64::from((p - lo).clamp(0, hi - lo)) * i64::from(ONE)) / i64::from(hi - lo))
+                        as i32,
+                )
             }
             Grad::Radial { cx, cy, r, stops } => {
                 let (dx, dy) = (sx - f.x(cx * 16), sy - f.y(cy * 16));
@@ -944,7 +1149,21 @@ fn render_base(base: &Base, f: &Fit) -> Vec<u32> {
                 }
             }
         }
-        Base::Poly { grad, cell, jitter, seed, amp } => poly(&mut buf, f, grad, f.grain(*cell), f.grain(*jitter), *seed, *amp),
+        Base::Poly {
+            grad,
+            cell,
+            jitter,
+            seed,
+            amp,
+        } => poly(
+            &mut buf,
+            f,
+            grad,
+            f.grain(*cell),
+            f.grain(*jitter),
+            *seed,
+            *amp,
+        ),
         Base::Flow { flow, stops } => {
             for y in 0..f.h {
                 for x in 0..f.w {
@@ -969,7 +1188,11 @@ fn render_base(base: &Base, f: &Fit) -> Vec<u32> {
 /// low-discrepancy sequence so that it has no visible grain.
 #[inline]
 fn to_frame(p: u32, x: i32, y: i32, dither: bool) -> u32 {
-    let n = if dither { (((x * 49471 + y * 37345) & 0xFFFF) >> 12) - 8 } else { 0 };
+    let n = if dither {
+        (((x * 49471 + y * 37345) & 0xFFFF) >> 12) - 8
+    } else {
+        0
+    };
     let c = unpack(p).map(|v| ((v + n + 2) >> 2).clamp(0, 255) as u32);
     (c[0] << 16) | (c[1] << 8) | c[2]
 }
@@ -984,18 +1207,66 @@ fn render(spec: &Spec, f: &Fit) -> Vec<u32> {
     let (w, h) = (f.w, f.h);
     for layer in spec.layers {
         match layer {
-            Layer::Bands { num, den, add, color, bands } => draw_bands(&mut buf, f, *num, *den, *add, px(*color), bands),
-            Layer::Glow { cx, cy, r, color, alpha } => glow(&mut buf, f, f.x(*cx), f.y(*cy), f.size(*r), px(*color), *alpha),
+            Layer::Bands {
+                num,
+                den,
+                add,
+                color,
+                bands,
+            } => draw_bands(&mut buf, f, *num, *den, *add, px(*color), bands),
+            Layer::Glow {
+                cx,
+                cy,
+                r,
+                color,
+                alpha,
+            } => glow(
+                &mut buf,
+                f,
+                f.x(*cx),
+                f.y(*cy),
+                f.size(*r),
+                px(*color),
+                *alpha,
+            ),
             Layer::Circles { soft, rim, circles } => {
                 for &circle in *circles {
                     let (cx, cy, r) = f.circle(circle);
-                    disc(&mut buf, f, cx, cy, r, soft_edge(r, *soft), px(circle.3), circle.4, *rim);
+                    disc(
+                        &mut buf,
+                        f,
+                        cx,
+                        cy,
+                        r,
+                        soft_edge(r, *soft),
+                        px(circle.3),
+                        circle.4,
+                        *rim,
+                    );
                 }
             }
-            Layer::Bubbles { seed, count, r, alpha, soft, rim, colors } => {
+            Layer::Bubbles {
+                seed,
+                count,
+                r,
+                alpha,
+                soft,
+                rim,
+                colors,
+            } => {
                 for circle in bubbles(*seed, *count, *r, *alpha, colors) {
                     let (cx, cy, r) = f.circle(circle);
-                    disc(&mut buf, f, cx, cy, r, soft_edge(r, *soft), px(circle.3), circle.4, *rim);
+                    disc(
+                        &mut buf,
+                        f,
+                        cx,
+                        cy,
+                        r,
+                        soft_edge(r, *soft),
+                        px(circle.3),
+                        circle.4,
+                        *rim,
+                    );
                 }
             }
             Layer::Waves(waves) => {
@@ -1003,24 +1274,56 @@ fn render(spec: &Spec, f: &Fit) -> Vec<u32> {
                     wave(&mut buf, f, wv);
                 }
             }
-            Layer::Contours { seed, scale, levels, color, alpha, major, major_alpha } => {
-                contours(&mut buf, f, *seed, f.grain(*scale), *levels, px(*color), *alpha, *major, *major_alpha)
-            }
-            Layer::Dots { px: step_x, py: step_y, r, stagger, color, alpha } => {
+            Layer::Contours {
+                seed,
+                scale,
+                levels,
+                color,
+                alpha,
+                major,
+                major_alpha,
+            } => contours(
+                &mut buf,
+                f,
+                *seed,
+                f.grain(*scale),
+                *levels,
+                px(*color),
+                *alpha,
+                *major,
+                *major_alpha,
+            ),
+            Layer::Dots {
+                px: step_x,
+                py: step_y,
+                r,
+                stagger,
+                color,
+                alpha,
+            } => {
                 let (step_x, step_y, r) = (f.grain(*step_x), f.grain(*step_y), f.grain(*r));
                 let mut row = 0;
                 while row * step_y < h + step_y {
-                    let shift = if *stagger && row % 2 == 1 { step_x / 2 } else { 0 };
+                    let shift = if *stagger && row % 2 == 1 {
+                        step_x / 2
+                    } else {
+                        0
+                    };
                     let mut col = -1;
                     while col * step_x < w + step_x {
-                        let (cx, cy) = (col * step_x + step_x / 2 + shift, row * step_y + step_y / 2);
+                        let (cx, cy) =
+                            (col * step_x + step_x / 2 + shift, row * step_y + step_y / 2);
                         disc(&mut buf, f, cx * 16, cy * 16, r, 20, px(*color), *alpha, 0);
                         col += 1;
                     }
                     row += 1;
                 }
             }
-            Layer::Stripes { vertical, repeat, stripes } => {
+            Layer::Stripes {
+                vertical,
+                repeat,
+                stripes,
+            } => {
                 let repeat = f.grain(*repeat);
                 for y in 0..h {
                     for x in 0..w {
@@ -1033,7 +1336,13 @@ fn render(spec: &Spec, f: &Fit) -> Vec<u32> {
                     }
                 }
             }
-            Layer::Weave { kind, color, alpha, color2, alpha2 } => {
+            Layer::Weave {
+                kind,
+                color,
+                alpha,
+                color2,
+                alpha2,
+            } => {
                 let kind = kind.grained(f);
                 for y in 0..h {
                     for x in 0..w {
@@ -1086,7 +1395,17 @@ fn disc_opacity(d: i32, r: i32, soft: i32, alpha: i32, rim: i32) -> i32 {
     t
 }
 
-fn disc(buf: &mut [u32], f: &Fit, cx: i32, cy: i32, r: i32, soft: i32, color: Px, alpha: i32, rim: i32) {
+fn disc(
+    buf: &mut [u32],
+    f: &Fit,
+    cx: i32,
+    cy: i32,
+    r: i32,
+    soft: i32,
+    color: Px,
+    alpha: i32,
+    rim: i32,
+) {
     let reach = r + soft / 2 + 16;
     let (x0, x1) = (((cx - reach) >> 4).max(0), ((cx + reach) >> 4).min(f.w - 1));
     let (y0, y1) = (((cy - reach) >> 4).max(0), ((cy + reach) >> 4).min(f.h - 1));
@@ -1095,7 +1414,11 @@ fn disc(buf: &mut [u32], f: &Fit, cx: i32, cy: i32, r: i32, soft: i32, color: Px
         for x in x0..=x1 {
             let dx = x * 16 + 8 - cx;
             let d = ((dx * dx + dy * dy) as u32).isqrt() as i32;
-            over(&mut buf[(y * f.w + x) as usize], color, disc_opacity(d, r, soft, alpha, rim));
+            over(
+                &mut buf[(y * f.w + x) as usize],
+                color,
+                disc_opacity(d, r, soft, alpha, rim),
+            );
         }
     }
 }
@@ -1112,13 +1435,25 @@ fn glow(buf: &mut [u32], f: &Fit, cx: i32, cy: i32, r: i32, color: Px, alpha: i3
             if d2 < r2 {
                 // (1 - (d / r)^2)^2: level at the center, and at the edge.
                 let q = ONE - (i64::from(d2) * i64::from(ONE) / i64::from(r2)) as i32;
-                over(&mut buf[(y * f.w + x) as usize], color, (((q * q) >> 12) * alpha) >> 8);
+                over(
+                    &mut buf[(y * f.w + x) as usize],
+                    color,
+                    (((q * q) >> 12) * alpha) >> 8,
+                );
             }
         }
     }
 }
 
-fn draw_bands(buf: &mut [u32], f: &Fit, num: i32, den: i32, additive: bool, color: Px, bands: &[Band]) {
+fn draw_bands(
+    buf: &mut [u32],
+    f: &Fit,
+    num: i32,
+    den: i32,
+    additive: bool,
+    color: Px,
+    bands: &[Band],
+) {
     // Where each band is, and how wide, in sixteenths of a pixel.
     let placed: Vec<(i32, i32, i32, i32)> = bands
         .iter()
@@ -1153,7 +1488,8 @@ fn draw_bands(buf: &mut [u32], f: &Fit, num: i32, den: i32, additive: bool, colo
 /// top of the picture, where the wave rests.
 #[inline]
 fn crest(w: &Wave, f: &Fit, x: i32) -> i32 {
-    let mut edge = f.y(w.y * 16) + ((f.size(w.amp * 16) * sin(x * 65536 / f.size(w.period) + w.phase * 256)) >> 12);
+    let mut edge = f.y(w.y * 16)
+        + ((f.size(w.amp * 16) * sin(x * 65536 / f.size(w.period) + w.phase * 256)) >> 12);
     if w.period2 > 0 {
         edge += (f.size(w.amp2 * 16) * sin(x * 65536 / f.size(w.period2) + w.phase * 613)) >> 12;
     }
@@ -1197,10 +1533,24 @@ fn terrain(seed: u32, sx: i32, sy: i32, scale: i32) -> i32 {
     (octave(seed, scale * 16) * 3 + octave(seed ^ 0x5bd1, scale * 7)) / 4
 }
 
-fn contours(buf: &mut [u32], f: &Fit, seed: u32, scale: i32, levels: i32, color: Px, alpha: i32, major: i32, major_alpha: i32) {
+fn contours(
+    buf: &mut [u32],
+    f: &Fit,
+    seed: u32,
+    scale: i32,
+    levels: i32,
+    color: Px,
+    alpha: i32,
+    major: i32,
+    major_alpha: i32,
+) {
     // The terrain's height in levels (65536 to a level) at the centers of
     // this row's pixels and the next row's, one more than the width.
-    let row = |y: i32| -> Vec<i32> { (0..=f.w).map(|x| terrain(seed, x * 16 + 8, y * 16 + 8, scale) * levels).collect() };
+    let row = |y: i32| -> Vec<i32> {
+        (0..=f.w)
+            .map(|x| terrain(seed, x * 16 + 8, y * 16 + 8, scale) * levels)
+            .collect()
+    };
     // The lines are as wide as the pattern's pixels.
     let grain = f.grain(1);
     let mut here = row(0);
@@ -1218,7 +1568,11 @@ fn contours(buf: &mut [u32], f: &Fit, seed: u32, scale: i32, levels: i32, color:
             let cov = (16 - dist).clamp(0, 16);
             if cov > 0 {
                 let line = (v + 32768) >> 16;
-                let a = if major > 0 && line % major == 0 { major_alpha } else { alpha };
+                let a = if major > 0 && line % major == 0 {
+                    major_alpha
+                } else {
+                    alpha
+                };
                 over(&mut buf[y as usize * f.w as usize + x], color, a * cov);
             }
         }
@@ -1231,10 +1585,22 @@ impl Weave {
     /// ([`Fit::grain`]).
     fn grained(&self, f: &Fit) -> Weave {
         match *self {
-            Weave::Houndstooth { unit } => Weave::Houndstooth { unit: f.grain(unit) },
-            Weave::Herringbone { col, period } => Weave::Herringbone { col: f.grain(col), period: f.grain(period) },
-            Weave::Chevron { px, py } => Weave::Chevron { px: f.grain(px), py: f.grain(py) },
-            Weave::Argyle { w, h, line } => Weave::Argyle { w: f.grain(w), h: f.grain(h), line: f.grain(line) },
+            Weave::Houndstooth { unit } => Weave::Houndstooth {
+                unit: f.grain(unit),
+            },
+            Weave::Herringbone { col, period } => Weave::Herringbone {
+                col: f.grain(col),
+                period: f.grain(period),
+            },
+            Weave::Chevron { px, py } => Weave::Chevron {
+                px: f.grain(px),
+                py: f.grain(py),
+            },
+            Weave::Argyle { w, h, line } => Weave::Argyle {
+                w: f.grain(w),
+                h: f.grain(h),
+                line: f.grain(line),
+            },
         }
     }
 }
@@ -1279,11 +1645,19 @@ fn poly(buf: &mut [u32], f: &Fit, grad: &Grad, cell: i32, jitter: i32, seed: u32
     let vertex = |i: i32, j: i32| {
         let h = hash(i, j, seed);
         let span = 8 * jitter + 1;
-        (i * cell * 4 + (h % span as u32) as i32 - 4 * jitter, j * cell * 4 + ((h >> 12) % span as u32) as i32 - 4 * jitter)
+        (
+            i * cell * 4 + (h % span as u32) as i32 - 4 * jitter,
+            j * cell * 4 + ((h >> 12) % span as u32) as i32 - 4 * jitter,
+        )
     };
     // The two triangles of grid square (i, j): `k` picks one.
     let triangle = |i: i32, j: i32, k: i32| {
-        let (a, b, c, d) = (vertex(i, j), vertex(i + 1, j), vertex(i, j + 1), vertex(i + 1, j + 1));
+        let (a, b, c, d) = (
+            vertex(i, j),
+            vertex(i + 1, j),
+            vertex(i, j + 1),
+            vertex(i + 1, j + 1),
+        );
         match (hash(i, j, seed ^ 0x7f4a) & 1, k) {
             (0, 0) => [a, b, d],
             (0, _) => [a, d, c],
@@ -1297,7 +1671,10 @@ fn poly(buf: &mut [u32], f: &Fit, grad: &Grad, cell: i32, jitter: i32, seed: u32
         (e0 >= 0 && e1 >= 0 && e2 >= 0) || (e0 <= 0 && e1 <= 0 && e2 <= 0)
     };
     let color = |i: i32, j: i32, k: i32, t: &[(i32, i32); 3]| {
-        let (cx, cy) = ((t[0].0 + t[1].0 + t[2].0) * 4 / 3, (t[0].1 + t[1].1 + t[2].1) * 4 / 3);
+        let (cx, cy) = (
+            (t[0].0 + t[1].0 + t[2].0) * 4 / 3,
+            (t[0].1 + t[1].1 + t[2].1) * 4 / 3,
+        );
         let shade = ((hash(i * 2 + k, j, seed ^ 0x1b3) % (2 * amp as u32 + 1)) as i32 - amp) * 4;
         grad.at(f, cx, cy).map(|v| (v + shade).clamp(0, 1020))
     };
@@ -1343,17 +1720,31 @@ fn poly(buf: &mut [u32], f: &Fit, grad: &Grad, cell: i32, jitter: i32, seed: u32
 /// is kept as it was first drawn, in whole steps of the frame buffer.
 fn original() -> impl Iterator<Item = Rgb> {
     // Vertical gradient stops: (row, r, g, b).
-    const STOPS: [(i32, i32, i32, i32); 4] =
-        [(0, 0x15, 0x1E, 0x2C), (56, 0x10, 0x24, 0x44), (150, 0x0D, 0x20, 0x3E), (268, 0x0A, 0x14, 0x26)];
+    const STOPS: [(i32, i32, i32, i32); 4] = [
+        (0, 0x15, 0x1E, 0x2C),
+        (56, 0x10, 0x24, 0x44),
+        (150, 0x0D, 0x20, 0x3E),
+        (268, 0x0A, 0x14, 0x26),
+    ];
     // Facets: (slant: +1 leans right going down, -1 left; start and
     // width along the slanted axis; strength in 1/64).  Each facet is
     // brightest at its leading edge and fades across its width.
-    const FACETS: [(i32, i32, i32, i32); 6] =
-        [(1, 60, 170, 30), (1, 330, 150, 22), (1, 560, 190, 32), (-1, -120, 160, 24), (-1, 130, 140, 18), (-1, 300, 170, 28)];
+    const FACETS: [(i32, i32, i32, i32); 6] = [
+        (1, 60, 170, 30),
+        (1, 330, 150, 22),
+        (1, 560, 190, 32),
+        (-1, -120, 160, 24),
+        (-1, 130, 140, 18),
+        (-1, 300, 170, 28),
+    ];
     (0..HEIGHT).flat_map(|y| {
         let (mut r, mut g, mut b) = (0x20, 0x21, 0x22);
         if y <= 268 {
-            let i = STOPS.iter().rposition(|s| s.0 <= y).unwrap_or(0).min(STOPS.len() - 2);
+            let i = STOPS
+                .iter()
+                .rposition(|s| s.0 <= y)
+                .unwrap_or(0)
+                .min(STOPS.len() - 2);
             let (a, z) = (STOPS[i], STOPS[i + 1]);
             let (t, span) = (y - a.0, z.0 - a.0);
             r = a.1 + (z.1 - a.1) * t / span;
@@ -1376,7 +1767,11 @@ fn original() -> impl Iterator<Item = Rgb> {
                 pg += 0x16 * light / 64;
                 pb += 0x38 * light / 64;
             }
-            crate::gfx::rgb(pr.clamp(0, 255) as u8, pg.clamp(0, 255) as u8, pb.clamp(0, 255) as u8)
+            crate::gfx::rgb(
+                pr.clamp(0, 255) as u8,
+                pg.clamp(0, 255) as u8,
+                pb.clamp(0, 255) as u8,
+            )
         })
     })
 }

@@ -105,14 +105,19 @@ pub fn sync(args: KernelSync) -> Result<()> {
     let tree = args.tree.as_path();
     let kdir = kernel_dir();
 
-    let modified = lines(&git(tree, &["diff", "--name-only", "--no-renames", "HEAD"])?)?;
+    let modified = lines(&git(
+        tree,
+        &["diff", "--name-only", "--no-renames", "HEAD"],
+    )?)?;
     let added = lines(&git(tree, &["ls-files", "--others", "--exclude-standard"])?)?;
 
     // Patches, one per group.
     let mut groups: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for path in &modified {
         if !tree.join(path).exists() {
-            return Err(format!("{path} is deleted in the tree; deletions are not supported").into());
+            return Err(
+                format!("{path} is deleted in the tree; deletions are not supported").into(),
+            );
         }
         groups.entry(group_of(path)).or_default().push(path.clone());
     }

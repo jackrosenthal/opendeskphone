@@ -7,9 +7,9 @@
 //! [`crate::Store::send`] (wait for the result, blocking or async) or
 //! [`crate::Store::post`] (fire and forget).
 
+use crate::Key;
 use crate::sync::{Pop, Queue};
 use crate::types::*;
-use crate::Key;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::future::Future;
@@ -74,97 +74,201 @@ pub enum Command {
     /// Place a call.  `account`: `None` uses the default account.  `path`:
     /// `None` lets the audio policy choose (headset mode, off-hook, else
     /// speaker).  Replies [`Reply::Call`].
-    Dial { target: String, account: Option<AccountId>, path: Option<AudioPath> },
+    Dial {
+        target: String,
+        account: Option<AccountId>,
+        path: Option<AudioPath>,
+    },
     /// Place a call as [`Command::Dial`] does, with extra headers on the
     /// INVITE (an app's `calls.dial`).  Replies [`Reply::Call`].
-    DialWith { target: String, account: Option<AccountId>, headers: Vec<(String, String)> },
-    Answer { call: CallId, path: Option<AudioPath> },
+    DialWith {
+        target: String,
+        account: Option<AccountId>,
+        headers: Vec<(String, String)>,
+    },
+    Answer {
+        call: CallId,
+        path: Option<AudioPath>,
+    },
     /// End a call in any state (rejects a ringing one with 486).
-    Hangup { call: CallId },
+    Hangup {
+        call: CallId,
+    },
     /// Decline a ringing call (`busy`: 486, else 603), or silence it.
-    Reject { call: CallId, busy: bool },
+    Reject {
+        call: CallId,
+        busy: bool,
+    },
     /// Stop the ringer for a ringing call without declining it.
-    Silence { call: CallId },
-    Hold { call: CallId },
-    Resume { call: CallId },
+    Silence {
+        call: CallId,
+    },
+    Hold {
+        call: CallId,
+    },
+    Resume {
+        call: CallId,
+    },
     /// Blind transfer (REFER) to a number or URI.
-    TransferBlind { call: CallId, target: String },
+    TransferBlind {
+        call: CallId,
+        target: String,
+    },
     /// Attended transfer: connect `call` to the party of `consult`.
-    TransferAttended { call: CallId, consult: CallId },
+    TransferAttended {
+        call: CallId,
+        consult: CallId,
+    },
     /// Join two calls into the local three-way conference.
-    Conference { a: CallId, b: CallId },
+    Conference {
+        a: CallId,
+        b: CallId,
+    },
     /// Split the conference back into separate calls (the others held).
-    SplitConference { keep: CallId },
+    SplitConference {
+        keep: CallId,
+    },
     /// Send one DTMF digit (`0-9*#A-D`) on a call, by the negotiated method.
-    Dtmf { call: CallId, digit: char },
+    Dtmf {
+        call: CallId,
+        digit: char,
+    },
     /// Make this the focused call (holding the current one if active).
-    Focus { call: CallId },
+    Focus {
+        call: CallId,
+    },
     /// Send the call to the account's voicemail.
-    SendToVoicemail { call: CallId },
+    SendToVoicemail {
+        call: CallId,
+    },
     /// Park through the PBX (DPMA/feature code, as configured).
-    Park { call: CallId },
+    Park {
+        call: CallId,
+    },
     /// Pick up the call ringing at a BLF entry's contact: stock's pickup
     /// call, the contact's number with `X-Digium-Call-Feature:
     /// feature_pickup`.
-    Pickup { blf_entry: String },
+    Pickup {
+        blf_entry: String,
+    },
     /// Dial the voicemail number of an account.
-    DialVoicemail { account: Option<AccountId> },
+    DialVoicemail {
+        account: Option<AccountId>,
+    },
     /// Redial the last placed call.
     Redial,
-    SetDnd { on: bool },
+    SetDnd {
+        on: bool,
+    },
     /// Empty `target` turns the rule off.
-    SetForward { kind: ForwardKind, target: String, no_answer_secs: Option<u16> },
+    SetForward {
+        kind: ForwardKind,
+        target: String,
+        no_answer_secs: Option<u16>,
+    },
     /// Publish this user's presence.
-    SetPresence { status: PresenceStatus, text: String },
+    SetPresence {
+        status: PresenceStatus,
+        text: String,
+    },
     /// Re-register (all accounts if `None`).
-    Reregister { account: Option<AccountId> },
+    Reregister {
+        account: Option<AccountId>,
+    },
     ClearCallLog,
     /// The user looked at the missed calls.
     MarkMissedSeen,
     /// Show rapid-dial page `page`.
-    SetRapidDialPage { page: u8 },
+    SetRapidDialPage {
+        page: u8,
+    },
 
     // ---- Audio
-    SetAudioPath { path: AudioPath },
+    SetAudioPath {
+        path: AudioPath,
+    },
     /// Mute or unmute the microphone.
-    SetMute { on: bool },
-    SetVolume { target: VolumeTarget, level: u8 },
+    SetMute {
+        on: bool,
+    },
+    SetVolume {
+        target: VolumeTarget,
+        level: u8,
+    },
     /// Step a volume up or down.
-    AdjustVolume { target: VolumeTarget, delta: i8 },
+    AdjustVolume {
+        target: VolumeTarget,
+        delta: i8,
+    },
     /// Latch headset mode on or off.
-    SetHeadsetMode { on: bool },
-    PlayTone { tone: Tone, duration_ms: u32 },
+    SetHeadsetMode {
+        on: bool,
+    },
+    PlayTone {
+        tone: Tone,
+        duration_ms: u32,
+    },
     StopTone,
     /// Play a ringtone by name once (settings preview).
-    PlaySound { name: String },
+    PlaySound {
+        name: String,
+    },
     /// Play one of the alarm clock's tones by name for a few seconds (a
     /// preview, as [`Command::PlaySound`] is for a ringtone).
-    PlayAlarmTone { name: String },
+    PlayAlarmTone {
+        name: String,
+    },
     /// Play a sound once for the app `app`, from `start_secs` in: `sound`
     /// is the content of a sound file, which the app holds in its data.
     /// [`crate::Event::PlaybackStopped`] follows when it ends, is stopped,
     /// or is cut off by the ringer.
-    PlayData { sound: SoundData, start_secs: u32, app: String },
+    PlayData {
+        sound: SoundData,
+        start_secs: u32,
+        app: String,
+    },
     /// Stop a ringtone preview or a sound file.
     StopSound,
 
     // ---- Ui
     /// A key press or release, as if from the keypad (web screen mirror,
     /// SSH diagnostics, tests).
-    InjectKey { key: Key, down: bool },
+    InjectKey {
+        key: Key,
+        down: bool,
+    },
     /// Lift or replace the handset, as if from the hookswitch.
-    InjectHook { off_hook: bool },
+    InjectHook {
+        off_hook: bool,
+    },
     /// A touch of the main screen at pixel (`x`, `y`), as if from the
     /// touchscreen (web screen mirror, SSH diagnostics, tests).  A model
     /// without a touchscreen refuses it.
-    InjectTouch { phase: crate::TouchPhase, x: u16, y: u16 },
+    InjectTouch {
+        phase: crate::TouchPhase,
+        x: u16,
+        y: u16,
+    },
     /// Raise a notice.  Replies [`Reply::Id`].
-    Notify { level: NoticeLevel, title: String, text: String, timeout_ms: u32 },
-    DismissNotice { id: u64 },
-    SetBacklight { level: u8 },
-    SetContrast { level: u8 },
+    Notify {
+        level: NoticeLevel,
+        title: String,
+        text: String,
+        timeout_ms: u32,
+    },
+    DismissNotice {
+        id: u64,
+    },
+    SetBacklight {
+        level: u8,
+    },
+    SetContrast {
+        level: u8,
+    },
     /// Go to a named native screen.
-    ShowScreen { name: String },
+    ShowScreen {
+        name: String,
+    },
     /// Restart the inactivity timer, as a key press does (an app's
     /// `runtime.reset-idle-timer`).
     ResetIdleTimer,
@@ -173,19 +277,28 @@ pub enum Command {
     /// Files under nvdata changed: re-read and re-merge.
     ReloadConfig,
     /// Write settings to the user layer (`id`, `value` pairs), then merge.
-    SetSettings { settings: Vec<(String, String)> },
+    SetSettings {
+        settings: Vec<(String, String)>,
+    },
     /// Choose a built-in theme by its configuration name (one of Open
     /// Desk Phone's own settings, kept with them, and on the PBX for the
     /// phone's user); an empty name drops the choice made on the phone.
-    SetTheme { name: String },
+    SetTheme {
+        name: String,
+    },
     /// Contact lists changed on disk.
     ReloadContacts,
 
     // ---- Provisioning
     /// Start (or restart) provisioning; `server` overrides discovery.
-    StartProvisioning { server: Option<String> },
+    StartProvisioning {
+        server: Option<String>,
+    },
     /// Answer `ProvisionPhase::AwaitingUser`.
-    SelectUser { id: String, pin: String },
+    SelectUser {
+        id: String,
+        pin: String,
+    },
     /// Fetch the configuration again now.
     Reprovision,
     /// Drop the saved server and identity and start over.
@@ -216,21 +329,36 @@ pub enum Command {
         ipv4: crate::WifiIpv4,
     },
     /// Forget a locally saved Wi-Fi network.
-    WifiForget { ssid: String },
+    WifiForget {
+        ssid: String,
+    },
     /// Join a saved network now, if Wi-Fi is the uplink.
-    WifiConnect { ssid: String },
+    WifiConnect {
+        ssid: String,
+    },
 
     // ---- Apps
-    LaunchApp { name: String },
-    CloseApp { name: String },
+    LaunchApp {
+        name: String,
+    },
+    CloseApp {
+        name: String,
+    },
     /// Install a package from a file path.
-    InstallApp { path: String },
-    RemoveApp { name: String },
+    InstallApp {
+        path: String,
+    },
+    RemoveApp {
+        name: String,
+    },
 
     // ---- Update
     /// Install an EFF from a file path.  `allow_stock` must be set to flash
     /// a stock image.
-    InstallFirmware { path: String, allow_stock: bool },
+    InstallFirmware {
+        path: String,
+        allow_stock: bool,
+    },
     /// Declare the running image good (normally automatic).
     ConfirmTrial,
     /// Switch back to the other bank and reboot.
@@ -240,43 +368,65 @@ pub enum Command {
     // ---- Paging
     /// Page a multicast group (`id` of one of `Paging::broadcasts`).  A
     /// call in progress is put on hold first.
-    StartPage { id: String },
+    StartPage {
+        id: String,
+    },
     /// Stop paging, or stop listening to the page that is playing.
     StopPage,
 
     // ---- Bluetooth (addresses as text, `00:1B:DC:0F:A1:02`)
     /// Look for devices (`on`), or stop looking.
-    BluetoothDiscovery { on: bool },
+    BluetoothDiscovery {
+        on: bool,
+    },
     /// Pair with a device and connect to it.
-    BluetoothPair { addr: String },
+    BluetoothPair {
+        addr: String,
+    },
     /// Answer the pairing question in `Bluetooth::pairing`.  `pin` is for a
     /// device that needs one typed in.
-    BluetoothAnswerPairing { addr: String, accept: bool, pin: Option<String> },
+    BluetoothAnswerPairing {
+        addr: String,
+        accept: bool,
+        pin: Option<String>,
+    },
     /// Forget a paired device.
-    BluetoothUnpair { addr: String },
+    BluetoothUnpair {
+        addr: String,
+    },
     /// Connect to a paired headset.
-    BluetoothConnect { addr: String },
+    BluetoothConnect {
+        addr: String,
+    },
     /// Drop the headset connection.
     BluetoothDisconnect,
 
     // ---- Alarms
     /// Add an alarm (`alarm.id` 0; replies [`Reply::Id`] with its new
     /// identifier) or change the alarm with that identifier.
-    SetAlarm { alarm: crate::Alarm },
-    RemoveAlarm { id: u32 },
+    SetAlarm {
+        alarm: crate::Alarm,
+    },
+    RemoveAlarm {
+        id: u32,
+    },
     /// Silence the ringing alarm; it rings again after
     /// [`crate::Alarms::snooze_secs`].
     SnoozeAlarm,
     /// End the ringing alarm, or the snoozed one.
     DismissAlarm,
 
-    Reboot { reason: String },
+    Reboot {
+        reason: String,
+    },
     FactoryReset,
     /// Recovery only (nvdata could not be mounted): erase the nvdata
     /// partition and reboot, so that the next boot mounts it empty.
     EraseNvdata,
     /// Set the wall clock (Unix seconds).
-    SetTime { unix_secs: u64 },
+    SetTime {
+        unix_secs: u64,
+    },
 }
 
 impl Command {
@@ -284,23 +434,65 @@ impl Command {
     pub fn domain(&self) -> Domain {
         use Command::*;
         match self {
-            Dial { .. } | DialWith { .. } | Answer { .. } | Hangup { .. } | Reject { .. } | Silence { .. }
-            | Hold { .. } | Resume { .. } | TransferBlind { .. } | TransferAttended { .. }
-            | Conference { .. } | SplitConference { .. } | Dtmf { .. } | Focus { .. }
-            | SendToVoicemail { .. } | Park { .. } | Pickup { .. } | DialVoicemail { .. }
-            | Redial | SetDnd { .. } | SetForward { .. } | SetPresence { .. }
-            | Reregister { .. } | ClearCallLog | MarkMissedSeen | SetRapidDialPage { .. } => {
-                Domain::Calls
-            }
-            SetAudioPath { .. } | SetMute { .. } | SetVolume { .. } | AdjustVolume { .. }
-            | SetHeadsetMode { .. } | PlayTone { .. } | StopTone | PlaySound { .. } | PlayAlarmTone { .. }
-            | PlayData { .. } | StopSound => Domain::Audio,
-            InjectKey { .. } | InjectHook { .. } | InjectTouch { .. } | Notify { .. } | DismissNotice { .. }
-            | SetBacklight { .. } | SetContrast { .. } | ShowScreen { .. } | ResetIdleTimer => Domain::Ui,
+            Dial { .. }
+            | DialWith { .. }
+            | Answer { .. }
+            | Hangup { .. }
+            | Reject { .. }
+            | Silence { .. }
+            | Hold { .. }
+            | Resume { .. }
+            | TransferBlind { .. }
+            | TransferAttended { .. }
+            | Conference { .. }
+            | SplitConference { .. }
+            | Dtmf { .. }
+            | Focus { .. }
+            | SendToVoicemail { .. }
+            | Park { .. }
+            | Pickup { .. }
+            | DialVoicemail { .. }
+            | Redial
+            | SetDnd { .. }
+            | SetForward { .. }
+            | SetPresence { .. }
+            | Reregister { .. }
+            | ClearCallLog
+            | MarkMissedSeen
+            | SetRapidDialPage { .. } => Domain::Calls,
+            SetAudioPath { .. }
+            | SetMute { .. }
+            | SetVolume { .. }
+            | AdjustVolume { .. }
+            | SetHeadsetMode { .. }
+            | PlayTone { .. }
+            | StopTone
+            | PlaySound { .. }
+            | PlayAlarmTone { .. }
+            | PlayData { .. }
+            | StopSound => Domain::Audio,
+            InjectKey { .. }
+            | InjectHook { .. }
+            | InjectTouch { .. }
+            | Notify { .. }
+            | DismissNotice { .. }
+            | SetBacklight { .. }
+            | SetContrast { .. }
+            | ShowScreen { .. }
+            | ResetIdleTimer => Domain::Ui,
             ReloadConfig | SetSettings { .. } | SetTheme { .. } | ReloadContacts => Domain::Config,
-            StartProvisioning { .. } | SelectUser { .. } | Reprovision | ForgetProvisioning
-            | SkipProvisioning | CancelProvisioning => Domain::Provisioning,
-            RenewDhcp | ReconfigureNetwork | SyncTime | WifiScan | WifiSave { .. } | WifiForget { .. }
+            StartProvisioning { .. }
+            | SelectUser { .. }
+            | Reprovision
+            | ForgetProvisioning
+            | SkipProvisioning
+            | CancelProvisioning => Domain::Provisioning,
+            RenewDhcp
+            | ReconfigureNetwork
+            | SyncTime
+            | WifiScan
+            | WifiSave { .. }
+            | WifiForget { .. }
             | WifiConnect { .. } => Domain::Network,
             LaunchApp { .. } | CloseApp { .. } | InstallApp { .. } | RemoveApp { .. } => {
                 Domain::Apps
@@ -308,8 +500,12 @@ impl Command {
             InstallFirmware { .. } | ConfirmTrial | Rollback => Domain::Update,
             Reboot { .. } | FactoryReset | EraseNvdata | SetTime { .. } => Domain::System,
             StartPage { .. } | StopPage => Domain::Paging,
-            BluetoothDiscovery { .. } | BluetoothPair { .. } | BluetoothAnswerPairing { .. }
-            | BluetoothUnpair { .. } | BluetoothConnect { .. } | BluetoothDisconnect => Domain::Bluetooth,
+            BluetoothDiscovery { .. }
+            | BluetoothPair { .. }
+            | BluetoothAnswerPairing { .. }
+            | BluetoothUnpair { .. }
+            | BluetoothConnect { .. }
+            | BluetoothDisconnect => Domain::Bluetooth,
             SetAlarm { .. } | RemoveAlarm { .. } | SnoozeAlarm | DismissAlarm => Domain::Alarms,
         }
     }
@@ -399,7 +595,9 @@ impl Drop for Envelope {
 
 impl fmt::Debug for Envelope {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Envelope").field("command", &self.command).finish()
+        f.debug_struct("Envelope")
+            .field("command", &self.command)
+            .finish()
     }
 }
 
@@ -476,7 +674,9 @@ enum PendingState {
 
 impl Pending {
     pub(crate) fn ready(r: CommandResult) -> Self {
-        Pending { state: PendingState::Ready(Some(r)) }
+        Pending {
+            state: PendingState::Ready(Some(r)),
+        }
     }
 
     /// Blocks until the handler answers.  Do not call from the handler's
@@ -519,7 +719,9 @@ pub(crate) struct Bus {
 
 impl Bus {
     pub(crate) fn new() -> Self {
-        Bus { handlers: std::sync::Mutex::new(Default::default()) }
+        Bus {
+            handlers: std::sync::Mutex::new(Default::default()),
+        }
     }
 
     pub(crate) fn register(&self, domain: Domain) -> CommandReceiver {
@@ -543,10 +745,15 @@ impl Bus {
             return Pending::ready(Err(CommandError::NoHandler(domain)));
         };
         let reply = want_reply.then(|| Queue::new(1));
-        let env = Envelope { command, reply: reply.clone() };
+        let env = Envelope {
+            command,
+            reply: reply.clone(),
+        };
         match q.push(env) {
             Ok(()) => match reply {
-                Some(r) => Pending { state: PendingState::Waiting(r) },
+                Some(r) => Pending {
+                    state: PendingState::Waiting(r),
+                },
                 None => Pending::ready(Ok(Reply::Done)),
             },
             Err(env) => {

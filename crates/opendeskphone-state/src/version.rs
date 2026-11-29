@@ -26,7 +26,11 @@ const fn parse_const(s: &str) -> FirmwareVersion {
     let (major, i) = parse_u16(b, 0);
     let (minor, i) = parse_u16(b, i + 1);
     let (patch, _) = parse_u16(b, i + 1);
-    FirmwareVersion { major, minor, patch }
+    FirmwareVersion {
+        major,
+        minor,
+        patch,
+    }
 }
 
 impl FirmwareVersion {
@@ -34,7 +38,11 @@ impl FirmwareVersion {
     pub const CURRENT: FirmwareVersion = parse_const(env!("CARGO_PKG_VERSION"));
 
     pub const fn new(major: u16, minor: u16, patch: u16) -> Self {
-        Self { major, minor, patch }
+        Self {
+            major,
+            minor,
+            patch,
+        }
     }
 
     /// `3_0_0`: the form used in the `User-Agent`, the EFF label and inner
@@ -85,7 +93,11 @@ impl FromStr for FirmwareVersion {
         if it.next().is_some() {
             return Err(bad());
         }
-        Ok(Self { major, minor, patch })
+        Ok(Self {
+            major,
+            minor,
+            patch,
+        })
     }
 }
 
@@ -98,12 +110,12 @@ mod tests {
         let v = FirmwareVersion::new(3, 0, 0);
         assert_eq!(v.underscored(), "3_0_0");
         assert_eq!(v.dotted(), "3.0.0");
-        assert_eq!("2_9_28".parse::<FirmwareVersion>().unwrap(), FirmwareVersion::new(2, 9, 28));
+        assert_eq!(
+            "2_9_28".parse::<FirmwareVersion>().unwrap(),
+            FirmwareVersion::new(2, 9, 28)
+        );
         assert!(v > "2_9_28".parse().unwrap());
         assert!("x".parse::<FirmwareVersion>().is_err());
-        assert_eq!(
-            crate::Model::D60.user_agent(&v),
-            "Digium D60 3_0_0"
-        );
+        assert_eq!(crate::Model::D60.user_agent(&v), "Digium D60 3_0_0");
     }
 }

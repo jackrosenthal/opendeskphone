@@ -21,18 +21,31 @@ fn temp() -> tempfile::TempDir {
     if dir.path().as_os_str().len() < 60 {
         return dir;
     }
-    tempfile::Builder::new().prefix("dp").tempdir_in("/tmp").unwrap()
+    tempfile::Builder::new()
+        .prefix("dp")
+        .tempdir_in("/tmp")
+        .unwrap()
 }
 
 fn diag(socket: &Path, args: &[&str]) -> (i32, String) {
-    let out = Command::new(BIN).args(args).env("DPHONE_DIAG_SOCKET", socket).output().unwrap();
-    (out.status.code().unwrap_or(-1), String::from_utf8_lossy(&out.stdout).into_owned())
+    let out = Command::new(BIN)
+        .args(args)
+        .env("DPHONE_DIAG_SOCKET", socket)
+        .output()
+        .unwrap();
+    (
+        out.status.code().unwrap_or(-1),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+    )
 }
 
 fn wait_for(what: &str, mut check: impl FnMut() -> bool) {
     let start = Instant::now();
     while !check() {
-        assert!(start.elapsed() < Duration::from_secs(20), "timed out waiting for {what}");
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "timed out waiting for {what}"
+        );
         std::thread::sleep(Duration::from_millis(50));
     }
 }
@@ -63,10 +76,15 @@ fn ehs_has_the_uart_by_default() {
     let dir = temp();
     let (_main, run) = start(dir.path(), None);
     let socket = run.join("diag.sock");
-    wait_for("the adapter search", || diag(&socket, &["ehs"]).1.contains("uart: claimed"));
+    wait_for("the adapter search", || {
+        diag(&socket, &["ehs"]).1.contains("uart: claimed")
+    });
     let (_, text) = diag(&socket, &["ehs"]);
     // The stock default for the "ehs" setting is auto-detection.
-    assert!(text.contains("mode: Auto") && text.contains("adapter: none detected"), "{text}");
+    assert!(
+        text.contains("mode: Auto") && text.contains("adapter: none detected"),
+        "{text}"
+    );
     // Nothing tells the init role to run a console shell.
     assert!(!run.join("serial-console").exists());
 }
@@ -89,5 +107,9 @@ fn ehs_takes_the_uart_back_from_a_console_the_init_role_granted() {
     std::fs::write(dir.path().join("run/serial-console"), "init\n").unwrap();
     let (_main, run) = start(dir.path(), Some("serial_console: false\n"));
     wait_for("the file to go", || !run.join("serial-console").exists());
-    wait_for("the adapter search", || diag(&run.join("diag.sock"), &["ehs"]).1.contains("uart: claimed"));
+    wait_for("the adapter search", || {
+        diag(&run.join("diag.sock"), &["ehs"])
+            .1
+            .contains("uart: claimed")
+    });
 }

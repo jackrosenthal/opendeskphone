@@ -39,7 +39,10 @@ pub struct FontData {
 impl FontData {
     pub fn glyph(&self, ch: char) -> Option<&GlyphRec> {
         let c = u16::try_from(ch as u32).ok()?;
-        self.glyphs.binary_search_by_key(&c, |g| g.ch).ok().map(|i| &self.glyphs[i])
+        self.glyphs
+            .binary_search_by_key(&c, |g| g.ch)
+            .ok()
+            .map(|i| &self.glyphs[i])
     }
 
     /// The glyph for `ch` and the font that holds it: this font's, else
@@ -59,7 +62,10 @@ impl FontData {
 
     /// Advance width of a string in pixels.
     pub fn width(&self, s: &str) -> i32 {
-        s.chars().filter_map(|c| self.glyph_or_fallback(c)).map(|(_, g)| g.adv as i32).sum()
+        s.chars()
+            .filter_map(|c| self.glyph_or_fallback(c))
+            .map(|(_, g)| g.adv as i32)
+            .sum()
     }
 
     /// What a string paints when drawn with the pen at 0 and the baseline
@@ -70,12 +76,15 @@ impl FontData {
         let (mut pen, mut found) = (0, false);
         let (mut left, mut top, mut right, mut bottom) = (0, 0, 0, 0);
         for c in s.chars() {
-            let Some((_, g)) = self.glyph_or_fallback(c) else { continue };
+            let Some((_, g)) = self.glyph_or_fallback(c) else {
+                continue;
+            };
             if g.w > 0 && g.h > 0 {
                 let (l, t) = (pen + g.xoff as i32, -(g.top as i32));
                 let (r, b) = (l + g.w as i32, t + g.h as i32);
                 if found {
-                    (left, top, right, bottom) = (left.min(l), top.min(t), right.max(r), bottom.max(b));
+                    (left, top, right, bottom) =
+                        (left.min(l), top.min(t), right.max(r), bottom.max(b));
                 } else {
                     (left, top, right, bottom, found) = (l, t, r, b, true);
                 }
@@ -94,7 +103,10 @@ impl FontData {
     pub fn fit(&self, s: &str, max: i32) -> usize {
         let mut w = 0;
         for (i, c) in s.char_indices() {
-            w += self.glyph_or_fallback(c).map(|(_, g)| g.adv as i32).unwrap_or(0);
+            w += self
+                .glyph_or_fallback(c)
+                .map(|(_, g)| g.adv as i32)
+                .unwrap_or(0);
             if w > max {
                 return i;
             }
@@ -118,7 +130,11 @@ impl FontData {
                 let (line, next) = match cut {
                     Some(c) => (&rest[..c], &rest[c + 1..]),
                     None => {
-                        let n = if n == 0 { rest.chars().next().map(|c| c.len_utf8()).unwrap_or(0) } else { n };
+                        let n = if n == 0 {
+                            rest.chars().next().map(|c| c.len_utf8()).unwrap_or(0)
+                        } else {
+                            n
+                        };
                         (&rest[..n], &rest[n..])
                     }
                 };

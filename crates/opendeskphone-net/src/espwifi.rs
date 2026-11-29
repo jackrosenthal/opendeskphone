@@ -20,9 +20,9 @@ use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
 use opendeskphone_espwifi::{
-    self as proto, AdapterHello, Build, Channel, Credits, Decoder, Frame, INITIAL_BAUD, Join, MAX_ENCODED,
-    MAX_ETHERNET, Message, Reason, Security, State, Status, ToAdapter, ToHost, UPDATE_CHUNK, UpdateState, UpdateStatus,
-    capability, channel, chip,
+    self as proto, AdapterHello, Build, Channel, Credits, Decoder, Frame, INITIAL_BAUD, Join,
+    MAX_ENCODED, MAX_ETHERNET, Message, Reason, Security, State, Status, ToAdapter, ToHost,
+    UPDATE_CHUNK, UpdateState, UpdateStatus, capability, channel, chip,
 };
 use sha2::{Digest, Sha256};
 use tokio::sync::{mpsc, watch};
@@ -30,7 +30,9 @@ use tokio::time::{Instant, sleep, sleep_until};
 
 use crate::config::{EspAdapter, WifiNetwork, WifiSecurity};
 use crate::netlink::Netlink;
-use crate::state::{AdapterUpdateFailure, NetState, ScanEntry, ScanSecurity, WifiFailure, WifiState, WifiStatus};
+use crate::state::{
+    AdapterUpdateFailure, NetState, ScanEntry, ScanSecurity, WifiFailure, WifiState, WifiStatus,
+};
 use crate::sys::{self, Fd, MacAddr};
 use crate::wifi::{Command, Event, ssid_text, update};
 
@@ -60,7 +62,9 @@ const BAUD_RETRY: Duration = Duration::from_secs(1);
 const BACKOFF_MIN: Duration = Duration::from_secs(1);
 const BACKOFF_MAX: Duration = Duration::from_secs(60);
 /// Rates tried below the configured highest, fastest first.
-const BAUDS: [u32; 8] = [4_000_000, 3_000_000, 2_000_000, 1_500_000, 1_000_000, 921_600, 460_800, 230_400];
+const BAUDS: [u32; 8] = [
+    4_000_000, 3_000_000, 2_000_000, 1_500_000, 1_000_000, 921_600, 460_800, 230_400,
+];
 /// Firmware updates tried on one adapter while the process runs.
 const UPDATE_ATTEMPTS: u8 = 3;
 const UPDATE_TIMEOUT: Duration = Duration::from_secs(180);
@@ -77,9 +81,18 @@ const LOST_WAIT: Duration = Duration::from_secs(5);
 /// A command to the adapter's station.
 #[derive(Clone)]
 enum Out {
-    Scan { id: u8 },
-    Join { id: u8, net: WifiNetwork, bssid: Option<MacAddr>, freq_mhz: u16 },
-    Leave { id: u8 },
+    Scan {
+        id: u8,
+    },
+    Join {
+        id: u8,
+        net: WifiNetwork,
+        bssid: Option<MacAddr>,
+        freq_mhz: u16,
+    },
+    Leave {
+        id: u8,
+    },
 }
 
 impl Out {
@@ -299,8 +312,15 @@ impl Link {
             "net: Wi-Fi adapter {} on {}: session started{}, firmware {}",
             MacAddr(hello.mac),
             self.name(),
-            if hello.max_baud == 0 { ", no rate to set".to_string() } else { format!(", up to {} baud", hello.max_baud) },
-            hello.build.as_ref().map_or("of the first version".to_string(), describe),
+            if hello.max_baud == 0 {
+                ", no rate to set".to_string()
+            } else {
+                format!(", up to {} baud", hello.max_baud)
+            },
+            hello
+                .build
+                .as_ref()
+                .map_or("of the first version".to_string(), describe),
         );
         let mut s = Session {
             hello,
@@ -319,7 +339,9 @@ impl Link {
         s.asking = self.next_baud(hello).map(|b| (b, now, 3));
         self.session = Some(s);
         self.generation += 1;
-        self.encode(&ToAdapter::Hello { capabilities: CAPABILITIES });
+        self.encode(&ToAdapter::Hello {
+            capabilities: CAPABILITIES,
+        });
         self.send_credits();
     }
 
@@ -363,7 +385,9 @@ impl Link {
     }
 
     fn can_send(&self, ch: u8) -> bool {
-        self.session.as_ref().is_some_and(|s| s.switch.is_none() && s.channels.iter().any(|c| c.id == ch && c.tx.can_send()))
+        self.session.as_ref().is_some_and(|s| {
+            s.switch.is_none() && s.channels.iter().any(|c| c.id == ch && c.tx.can_send())
+        })
     }
 
     fn ignore(&mut self, f: &Frame<'_>, e: proto::Error) {
@@ -382,10 +406,17 @@ impl Link {
         match m {
             Out::Scan { id } => self.encode(&ToAdapter::Scan { id: *id, ssid: &[] }),
             Out::Leave { id } => self.encode(&ToAdapter::Leave { id: *id }),
-            Out::Join { id, net, bssid, freq_mhz } => {
+            Out::Join {
+                id,
+                net,
+                bssid,
+                freq_mhz,
+            } => {
                 let (security, passphrase) = match &net.security {
                     WifiSecurity::Open => (Security::Open, &[][..]),
-                    WifiSecurity::Wpa2Psk { passphrase } => (Security::Wpa2Psk, passphrase.as_bytes()),
+                    WifiSecurity::Wpa2Psk { passphrase } => {
+                        (Security::Wpa2Psk, passphrase.as_bytes())
+                    }
                 };
                 self.encode(&ToAdapter::Join(Join {
                     id: *id,
@@ -412,7 +443,10 @@ impl Link {
             };
             // A copy: the decoder holds the frame's bytes.
             let payload = frame.payload.to_vec();
-            let frame = Frame { payload: &payload, ..frame };
+            let frame = Frame {
+                payload: &payload,
+                ..frame
+            };
             self.on_frame(&frame, tap);
         }
     }
@@ -455,7 +489,9 @@ impl Link {
             {
                 // The adapter missed this side's hello.
                 s.last_rx = Instant::now();
-                self.encode(&ToAdapter::Hello { capabilities: CAPABILITIES });
+                self.encode(&ToAdapter::Hello {
+                    capabilities: CAPABILITIES,
+                });
                 self.send_credits();
                 return;
             }
@@ -496,7 +532,11 @@ impl Link {
         };
         c.tx.on_limit(f.limit);
         if !c.rx.on_frame(f.seq) {
-            log::debug!("net: Wi-Fi adapter: frame {} of channel {} beyond the credits", f.seq, f.channel);
+            log::debug!(
+                "net: Wi-Fi adapter: frame {} of channel {} beyond the credits",
+                f.seq,
+                f.channel
+            );
             return;
         }
         c.rx.release();
@@ -604,7 +644,8 @@ impl Link {
         let Some(s) = &self.session else {
             return;
         };
-        if s.channels.iter().any(|c| c.credit_due()) || now >= s.last_tx + proto::HEARTBEAT_INTERVAL {
+        if s.channels.iter().any(|c| c.credit_due()) || now >= s.last_tx + proto::HEARTBEAT_INTERVAL
+        {
             self.send_credits();
         }
     }
@@ -619,7 +660,10 @@ impl Link {
             match t.stage {
                 Stage::Begin | Stage::End if t.asked.is_some_and(|a| now < a + RESEND) => break,
                 Stage::Begin => {
-                    self.encode(&ToAdapter::UpdateBegin { size: t.image.len() as u32, sha256: t.sha256 });
+                    self.encode(&ToAdapter::UpdateBegin {
+                        size: t.image.len() as u32,
+                        sha256: t.sha256,
+                    });
                     t.asked = Some(now);
                 }
                 Stage::Data if t.next >= t.image.len() => {
@@ -628,7 +672,10 @@ impl Link {
                 }
                 Stage::Data => {
                     let end = (t.next + UPDATE_CHUNK).min(t.image.len());
-                    self.encode(&ToAdapter::UpdateData { offset: t.next as u32, data: &t.image[t.next..end] });
+                    self.encode(&ToAdapter::UpdateData {
+                        offset: t.next as u32,
+                        data: &t.image[t.next..end],
+                    });
                     t.next = end;
                 }
                 Stage::End => {
@@ -644,7 +691,11 @@ impl Link {
     /// When [`Link::pump`] has more to do.
     fn deadline(&self) -> Instant {
         let Some(s) = &self.session else {
-            return if self.port.is_none() { self.reopen_at } else { Instant::now() + Duration::from_secs(3600) };
+            return if self.port.is_none() {
+                self.reopen_at
+            } else {
+                Instant::now() + Duration::from_secs(3600)
+            };
         };
         let mut t = (s.last_tx + proto::HEARTBEAT_INTERVAL).min(s.last_rx + proto::SESSION_TIMEOUT);
         if let Some((_, at)) = s.probation {
@@ -653,7 +704,12 @@ impl Link {
         if let Some((_, at, _)) = s.asking {
             t = t.min(at);
         }
-        if let Some(Transfer { stage: Stage::Begin | Stage::End, asked: Some(at), .. }) = &self.transfer {
+        if let Some(Transfer {
+            stage: Stage::Begin | Stage::End,
+            asked: Some(at),
+            ..
+        }) = &self.transfer
+        {
             t = t.min(*at + RESEND);
         }
         t
@@ -761,7 +817,12 @@ fn shipped(dir: &Path, chip: u16) -> io::Result<Option<Image>> {
             && build.chip == chip
         {
             let sha256 = Sha256::digest(&bytes).into();
-            return Ok(Some(Image { path, bytes, build, sha256 }));
+            return Ok(Some(Image {
+                path,
+                bytes,
+                build,
+                sha256,
+            }));
         }
     }
     Ok(None)
@@ -827,7 +888,10 @@ fn kept(running: &Build, image: &Build, tries: &Tries) -> Option<&'static str> {
 /// The Wi-Fi state of a new session, or of none: the result of the last
 /// update stays.
 fn fresh(w: &WifiState) -> WifiState {
-    WifiState { adapter_update_failure: w.adapter_update_failure, ..WifiState::default() }
+    WifiState {
+        adapter_update_failure: w.adapter_update_failure,
+        ..WifiState::default()
+    }
 }
 
 struct Sta {
@@ -870,8 +934,17 @@ struct Sta {
 /// Hidden networks are left out.
 pub(crate) fn scan_entries(aps: &[Ap]) -> Vec<ScanEntry> {
     let mut best: Vec<ScanEntry> = Vec::new();
-    for a in aps.iter().filter(|a| !a.ssid.is_empty() && a.ssid.iter().any(|&c| c != 0)) {
-        let e = ScanEntry { ssid: a.ssid.clone(), bssid: a.bssid, signal_dbm: a.rssi, freq_mhz: a.freq_mhz, security: a.security };
+    for a in aps
+        .iter()
+        .filter(|a| !a.ssid.is_empty() && a.ssid.iter().any(|&c| c != 0))
+    {
+        let e = ScanEntry {
+            ssid: a.ssid.clone(),
+            bssid: a.bssid,
+            signal_dbm: a.rssi,
+            freq_mhz: a.freq_mhz,
+            security: a.security,
+        };
         match best.iter_mut().find(|x| x.ssid == e.ssid) {
             Some(x) if x.signal_dbm < e.signal_dbm => *x = e,
             Some(_) => {}
@@ -905,7 +978,10 @@ pub(crate) fn candidates(
                 WifiSecurity::Open => ScanSecurity::Open,
                 WifiSecurity::Wpa2Psk { .. } => ScanSecurity::Wpa2Psk,
             };
-            let ap = aps.iter().filter(|a| a.ssid == n.ssid && a.security == want).max_by_key(|a| a.rssi);
+            let ap = aps
+                .iter()
+                .filter(|a| a.ssid == n.ssid && a.security == want)
+                .max_by_key(|a| a.rssi);
             match ap {
                 Some(a) => Some((n.clone(), Some(a.clone()))),
                 None if n.hidden => Some((n.clone(), None)),
@@ -920,7 +996,9 @@ fn failure(s: &Status) -> WifiFailure {
         Reason::WrongPassphrase => WifiFailure::WrongPassphrase,
         Reason::NotFound => WifiFailure::NotFound,
         Reason::Rejected => WifiFailure::Rejected(format!("reason code {}", s.code)),
-        Reason::None | Reason::Left | Reason::Lost => WifiFailure::Other(format!("adapter reason {:?}", s.reason)),
+        Reason::None | Reason::Left | Reason::Lost => {
+            WifiFailure::Other(format!("adapter reason {:?}", s.reason))
+        }
     }
 }
 
@@ -985,7 +1063,11 @@ pub(crate) async fn run(
             continue;
         }
         update(&sta.state, |w| {
-            *w = WifiState { present: true, adapter_update: w.adapter_update, ..fresh(w) };
+            *w = WifiState {
+                present: true,
+                adapter_update: w.adapter_update,
+                ..fresh(w)
+            };
         });
         sta.after_update(&hello);
         sta.pending = sta.due(&hello).await;
@@ -1007,7 +1089,13 @@ pub(crate) async fn run(
         sta.pending = None;
         // An adapter restarting after an update is still there.
         let present = sta.back_by.is_some();
-        update(&sta.state, |w| *w = WifiState { present, adapter_update: w.adapter_update, ..fresh(w) });
+        update(&sta.state, |w| {
+            *w = WifiState {
+                present,
+                adapter_update: w.adapter_update,
+                ..fresh(w)
+            }
+        });
     }
 }
 
@@ -1026,8 +1114,13 @@ impl Sta {
         let mut nl = Netlink::new()?;
         if self.tap.is_none() {
             let fd = Fd::new(sys::open_tap(&self.iface)?)?;
-            let index = sys::if_index(&self.iface).ok_or_else(|| io::Error::from_raw_os_error(libc::ENODEV))?;
-            self.tap = Some(Tap { fd, index, mac: MacAddr::default() });
+            let index = sys::if_index(&self.iface)
+                .ok_or_else(|| io::Error::from_raw_os_error(libc::ENODEV))?;
+            self.tap = Some(Tap {
+                fd,
+                index,
+                mac: MacAddr::default(),
+            });
         }
         let tap = self.tap.as_mut().unwrap();
         tap.carrier(false);
@@ -1048,7 +1141,11 @@ impl Sta {
     }
 
     fn on_status(&mut self, s: &Status) {
-        if self.unacked.as_ref().is_some_and(|(m, _)| m.id() == s.command) {
+        if self
+            .unacked
+            .as_ref()
+            .is_some_and(|(m, _)| m.id() == s.command)
+        {
             self.unacked = None;
         }
         if let Some((id, ..)) = self.scan
@@ -1115,7 +1212,9 @@ impl Sta {
 
     fn resend_at(&self) -> Option<Instant> {
         let a = self.unacked.as_ref().map(|(_, at)| *at + RESEND);
-        let b = self.scan.map(|(_, started, asked)| (asked + SCAN_RESEND).min(started + SCAN_TIMEOUT));
+        let b = self
+            .scan
+            .map(|(_, started, asked)| (asked + SCAN_RESEND).min(started + SCAN_TIMEOUT));
         a.into_iter().chain(b).min()
     }
 
@@ -1164,7 +1263,10 @@ impl Sta {
             Command::NoAddress => {
                 let c = self.current.as_ref()?;
                 log::info!("net: Wi-Fi: no address on {}", ssid_text(&c.ssid));
-                self.status(WifiStatus::Failed { ssid: c.ssid.clone(), failure: WifiFailure::NoAddress });
+                self.status(WifiStatus::Failed {
+                    ssid: c.ssid.clone(),
+                    failure: WifiFailure::NoAddress,
+                });
                 self.last_failed = Some(c.ssid.clone());
                 Some(Abort::NoAddress)
             }
@@ -1182,7 +1284,9 @@ impl Sta {
             }
             self.link.pump();
             match self.serving {
-                Some(g) if g != self.link.generation || self.link.session.is_none() => return Err(Abort::Lost),
+                Some(g) if g != self.link.generation || self.link.session.is_none() => {
+                    return Err(Abort::Lost);
+                }
                 None if self.link.session.is_some() => return Ok(Wake::Session),
                 _ => {}
             }
@@ -1323,11 +1427,18 @@ impl Sta {
         let image = match found {
             Ok(Ok(Some(i))) => i,
             Ok(Ok(None)) => {
-                log::info!("net: Wi-Fi adapter: no firmware image for {} in {}", chip::name(chip), dir.display());
+                log::info!(
+                    "net: Wi-Fi adapter: no firmware image for {} in {}",
+                    chip::name(chip),
+                    dir.display()
+                );
                 return None;
             }
             Ok(Err(e)) => {
-                log::warn!("net: Wi-Fi adapter: the firmware images in {}: {e}", dir.display());
+                log::warn!(
+                    "net: Wi-Fi adapter: the firmware images in {}: {e}",
+                    dir.display()
+                );
                 return None;
             }
             Err(e) => {
@@ -1351,7 +1462,10 @@ impl Sta {
         };
         let took = hello.build.is_some_and(|b| b.id == installed.id);
         if took {
-            log::info!("net: Wi-Fi adapter: firmware updated to {}", describe(&installed));
+            log::info!(
+                "net: Wi-Fi adapter: firmware updated to {}",
+                describe(&installed)
+            );
             tries(hello.mac, |t| *t = Tries::default());
         } else {
             log::warn!(
@@ -1371,7 +1485,9 @@ impl Sta {
     fn gone(&mut self) {
         self.back_by = None;
         if tries(self.mac, |t| t.installed.is_some()) {
-            log::warn!("net: Wi-Fi adapter: no session since the adapter installed the firmware update");
+            log::warn!(
+                "net: Wi-Fi adapter: no session since the adapter installed the firmware update"
+            );
         }
         update(&self.state, |w| {
             if w.adapter_update.is_some() {
@@ -1400,12 +1516,20 @@ impl Sta {
             w.adapter_update_failure = None;
         });
         let build = image.build;
-        self.link.transfer =
-            Some(Transfer { image: image.bytes, sha256: image.sha256, next: 0, stage: Stage::Begin, asked: None });
+        self.link.transfer = Some(Transfer {
+            image: image.bytes,
+            sha256: image.sha256,
+            next: 0,
+            stage: Stage::Begin,
+            asked: None,
+        });
         let until = Instant::now() + UPDATE_TIMEOUT;
         let mut logged = 0;
         let result = loop {
-            match self.next(Some((Instant::now() + PROGRESS_EVERY).min(until))).await {
+            match self
+                .next(Some((Instant::now() + PROGRESS_EVERY).min(until)))
+                .await
+            {
                 Err(Abort::Lost) => break Err(AdapterUpdateFailure::Lost),
                 Err(Abort::Closed) => return Err(Abort::Closed),
                 // Wi-Fi's commands wait for the update.
@@ -1439,7 +1563,9 @@ impl Sta {
         };
         self.link.transfer = None;
         if let Err(why) = result {
-            log::warn!("net: Wi-Fi adapter: the firmware update failed: {why}; the adapter keeps the old firmware");
+            log::warn!(
+                "net: Wi-Fi adapter: the firmware update failed: {why}; the adapter keeps the old firmware"
+            );
             update(&self.state, |w| {
                 w.adapter_update = None;
                 w.adapter_update_failure = Some(why);
@@ -1521,21 +1647,38 @@ impl Sta {
     async fn join_round(&mut self, backoff: &mut Duration) -> Result<(), Abort> {
         self.scan_for_join().await?;
         let prefer = self.prefer.take();
-        let list = candidates(&self.networks, &self.aps, prefer.as_deref(), self.last_failed.as_deref());
+        let list = candidates(
+            &self.networks,
+            &self.aps,
+            prefer.as_deref(),
+            self.last_failed.as_deref(),
+        );
         if list.is_empty() {
             let ssid = prefer.unwrap_or_default();
             if self.networks.is_empty() {
                 self.status(WifiStatus::Disconnected);
             } else {
-                self.status(WifiStatus::Failed { ssid, failure: WifiFailure::NotFound });
+                self.status(WifiStatus::Failed {
+                    ssid,
+                    failure: WifiFailure::NotFound,
+                });
             }
             return Ok(());
         }
         for (net, ap) in list {
             let ssid = net.ssid.clone();
             match &ap {
-                Some(a) => log::info!("net: Wi-Fi: joining {} at {} ({} MHz, {} dBm)", ssid_text(&ssid), a.bssid, a.freq_mhz, a.rssi),
-                None => log::info!("net: Wi-Fi: joining {}, which hides its name", ssid_text(&ssid)),
+                Some(a) => log::info!(
+                    "net: Wi-Fi: joining {} at {} ({} MHz, {} dBm)",
+                    ssid_text(&ssid),
+                    a.bssid,
+                    a.freq_mhz,
+                    a.rssi
+                ),
+                None => log::info!(
+                    "net: Wi-Fi: joining {}, which hides its name",
+                    ssid_text(&ssid)
+                ),
             }
             self.status(WifiStatus::Connecting { ssid: ssid.clone() });
             match self.connect(&net, ap.as_ref()).await {
@@ -1579,7 +1722,12 @@ impl Sta {
     async fn connect(&mut self, net: &WifiNetwork, ap: Option<&Ap>) -> Result<(u8, Status), Stop> {
         let id = self.new_id();
         self.current = Some(net.clone());
-        self.command(Out::Join { id, net: net.clone(), bssid: ap.map(|a| a.bssid), freq_mhz: ap.map_or(0, |a| a.freq_mhz) });
+        self.command(Out::Join {
+            id,
+            net: net.clone(),
+            bssid: ap.map(|a| a.bssid),
+            freq_mhz: ap.map_or(0, |a| a.freq_mhz),
+        });
         let until = Instant::now() + JOIN_TIMEOUT;
         loop {
             match self.next(Some(until)).await? {
@@ -1589,7 +1737,9 @@ impl Sta {
                     State::Disconnected => return Err(Stop::Fail(failure(&s))),
                 },
                 Wake::Timeout => {
-                    return Err(Stop::Fail(WifiFailure::Rejected("no answer from the Wi-Fi adapter".into())));
+                    return Err(Stop::Fail(WifiFailure::Rejected(
+                        "no answer from the Wi-Fi adapter".into(),
+                    )));
                 }
                 _ => {}
             }
@@ -1615,15 +1765,26 @@ mod tests {
     use crate::config::Ipv4Config;
 
     fn ap(ssid: &[u8], last: u8, rssi: i16, security: ScanSecurity) -> Ap {
-        Ap { ssid: ssid.to_vec(), bssid: MacAddr([2, 0, 0, 0, 0, last]), rssi, freq_mhz: 2412, security }
+        Ap {
+            ssid: ssid.to_vec(),
+            bssid: MacAddr([2, 0, 0, 0, 0, last]),
+            rssi,
+            freq_mhz: 2412,
+            security,
+        }
     }
 
     fn net(ssid: &[u8], hidden: bool) -> WifiNetwork {
         WifiNetwork {
             ssid: ssid.to_vec(),
-            security: WifiSecurity::Wpa2Psk { passphrase: "password".into() },
+            security: WifiSecurity::Wpa2Psk {
+                passphrase: "password".into(),
+            },
             hidden,
-            ipv4: Ipv4Config::Dhcp { arp_check: false, requested_ip: None },
+            ipv4: Ipv4Config::Dhcp {
+                arp_check: false,
+                requested_ip: None,
+            },
         }
     }
 
@@ -1635,7 +1796,12 @@ mod tests {
             ap(b"c", 3, -40, ScanSecurity::Open),
             ap(b"", 4, -30, ScanSecurity::Wpa2Psk),
         ];
-        let nets = [net(b"a", false), net(b"b", false), net(b"c", false), net(b"h", true)];
+        let nets = [
+            net(b"a", false),
+            net(b"b", false),
+            net(b"c", false),
+            net(b"h", true),
+        ];
         let got: Vec<_> = candidates(&nets, &aps, None, None)
             .into_iter()
             .map(|(n, a)| (n.ssid, a.map(|a| a.bssid.0[5])))
@@ -1643,13 +1809,20 @@ mod tests {
         // "b" is not in range, "c" is open but saved as WPA2, and "h" hides
         // its name, so it is probed for.
         assert_eq!(got, [(b"a".to_vec(), Some(2)), (b"h".to_vec(), None)]);
-        let got: Vec<_> = candidates(&nets, &aps, Some(b"h"), None).into_iter().map(|(n, _)| n.ssid).collect();
+        let got: Vec<_> = candidates(&nets, &aps, Some(b"h"), None)
+            .into_iter()
+            .map(|(n, _)| n.ssid)
+            .collect();
         assert_eq!(got, [b"h".to_vec(), b"a".to_vec()]);
     }
 
     #[test]
     fn entries_hide_hidden_networks() {
-        let aps = [ap(b"x", 1, -70, ScanSecurity::Open), ap(b"x", 2, -50, ScanSecurity::Open), ap(b"", 3, -20, ScanSecurity::Open)];
+        let aps = [
+            ap(b"x", 1, -70, ScanSecurity::Open),
+            ap(b"x", 2, -50, ScanSecurity::Open),
+            ap(b"", 3, -20, ScanSecurity::Open),
+        ];
         let e = scan_entries(&aps);
         assert_eq!(e.len(), 1);
         assert_eq!(e[0].bssid.0[5], 2);
@@ -1657,7 +1830,13 @@ mod tests {
 
     #[test]
     fn rates() {
-        let link = |max_baud| Link::new(&EspAdapter { tty: "/dev/null".into(), max_baud, firmware: None });
+        let link = |max_baud| {
+            Link::new(&EspAdapter {
+                tty: "/dev/null".into(),
+                max_baud,
+                firmware: None,
+            })
+        };
         let hello = |max_baud| AdapterHello {
             version: 1,
             capabilities: capability::WIFI,
@@ -1677,7 +1856,11 @@ mod tests {
 
     #[test]
     fn a_repeated_hello_keeps_the_session() {
-        let mut link = Link::new(&EspAdapter { tty: "/dev/null".into(), max_baud: 0, firmware: None });
+        let mut link = Link::new(&EspAdapter {
+            tty: "/dev/null".into(),
+            max_baud: 0,
+            firmware: None,
+        });
         let hello = AdapterHello {
             version: proto::VERSION,
             capabilities: capability::WIFI,
@@ -1701,31 +1884,63 @@ mod tests {
         feed(&mut link, &ToHost::Credit(Credits::new(&[])));
         feed(&mut link, &ToHost::Hello(hello));
         assert_eq!(link.generation, generation + 1);
-        feed(&mut link, &ToHost::Hello(AdapterHello { boot_id: 2, ..hello }));
+        feed(
+            &mut link,
+            &ToHost::Hello(AdapterHello {
+                boot_id: 2,
+                ..hello
+            }),
+        );
         assert_eq!(link.generation, generation + 2);
     }
 
     fn build(id: u8) -> Build {
-        Build { chip: chip::ESP32_C3, version: [0; 32], id: [id; 32] }
+        Build {
+            chip: chip::ESP32_C3,
+            version: [0; 32],
+            id: [id; 32],
+        }
     }
 
     #[test]
     fn when_an_update_is_due() {
         let fresh = Tries::default();
-        assert_eq!(kept(&build(1), &build(1), &fresh), Some("the build of the shipped image"));
+        assert_eq!(
+            kept(&build(1), &build(1), &fresh),
+            Some("the build of the shipped image")
+        );
         assert_eq!(kept(&build(1), &build(2), &fresh), None);
-        let tried = Tries { attempts: UPDATE_ATTEMPTS - 1, ..fresh };
+        let tried = Tries {
+            attempts: UPDATE_ATTEMPTS - 1,
+            ..fresh
+        };
         assert_eq!(kept(&build(1), &build(2), &tried), None);
-        let tried = Tries { attempts: UPDATE_ATTEMPTS, ..fresh };
+        let tried = Tries {
+            attempts: UPDATE_ATTEMPTS,
+            ..fresh
+        };
         assert!(kept(&build(1), &build(2), &tried).is_some());
-        let given_up = Tries { attempts: 1, given_up: true, ..fresh };
+        let given_up = Tries {
+            attempts: 1,
+            given_up: true,
+            ..fresh
+        };
         assert!(kept(&build(1), &build(2), &given_up).is_some());
     }
 
     #[test]
     fn transfer_goes_back_to_what_the_adapter_has() {
-        let mut t = Transfer { image: vec![0; 3000], sha256: [0; 32], next: 0, stage: Stage::Begin, asked: None };
-        let receiving = |received| UpdateStatus { state: UpdateState::Receiving, received };
+        let mut t = Transfer {
+            image: vec![0; 3000],
+            sha256: [0; 32],
+            next: 0,
+            stage: Stage::Begin,
+            asked: None,
+        };
+        let receiving = |received| UpdateStatus {
+            state: UpdateState::Receiving,
+            received,
+        };
         t.on_status(receiving(0));
         assert_eq!(t.stage, Stage::Data);
         t.next = 2048;
@@ -1736,10 +1951,19 @@ mod tests {
         t.stage = Stage::End;
         t.on_status(receiving(3000));
         assert_eq!(t.stage, Stage::End);
-        t.on_status(UpdateStatus { state: UpdateState::Failed(proto::UpdateError::BadHash), received: 0 });
-        assert_eq!(t.stage, Stage::Done(UpdateState::Failed(proto::UpdateError::BadHash)));
+        t.on_status(UpdateStatus {
+            state: UpdateState::Failed(proto::UpdateError::BadHash),
+            received: 0,
+        });
+        assert_eq!(
+            t.stage,
+            Stage::Done(UpdateState::Failed(proto::UpdateError::BadHash))
+        );
         // Nothing after the answer changes the stage.
         t.on_status(receiving(0));
-        assert_eq!(t.stage, Stage::Done(UpdateState::Failed(proto::UpdateError::BadHash)));
+        assert_eq!(
+            t.stage,
+            Stage::Done(UpdateState::Failed(proto::UpdateError::BadHash))
+        );
     }
 }

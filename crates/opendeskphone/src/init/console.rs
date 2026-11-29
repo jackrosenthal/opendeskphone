@@ -53,7 +53,11 @@ pub fn run(args: &Args) -> i32 {
 }
 
 fn relay(args: &Args) -> io::Result<()> {
-    let uart = File::options().read(true).write(true).custom_flags(libc::O_NOCTTY).open(&args.tty)?;
+    let uart = File::options()
+        .read(true)
+        .write(true)
+        .custom_flags(libc::O_NOCTTY)
+        .open(&args.tty)?;
     raw_input(&uart)?;
     let pty = crate::ssh::pty::open(80, 24)?;
     let paths = Paths::default();
@@ -134,7 +138,10 @@ fn to_the_shell(mut uart: File, mut shell: File, tty: &Path, hello: &Path) -> io
         match watch.feed(&buf[..n], Instant::now()) {
             Input::Console => shell.write_all(&buf[..n])?,
             Input::Hello if !hello.exists() => {
-                info!("serial console: a Wi-Fi adapter announces itself on {}", tty.display());
+                info!(
+                    "serial console: a Wi-Fi adapter announces itself on {}",
+                    tty.display()
+                );
                 if let Err(e) = std::fs::write(hello, b"") {
                     warn!("{}: {e}", hello.display());
                 }
@@ -164,7 +171,10 @@ struct Watch {
 impl Watch {
     fn feed(&mut self, bytes: &[u8], now: Instant) -> Input {
         self.tail.extend_from_slice(bytes);
-        let found = self.tail.windows(HELLO_MAGIC.len()).any(|w| w == HELLO_MAGIC);
+        let found = self
+            .tail
+            .windows(HELLO_MAGIC.len())
+            .any(|w| w == HELLO_MAGIC);
         let keep = self.tail.len().min(HELLO_MAGIC.len() - 1);
         self.tail.drain(..self.tail.len() - keep);
         if found {
@@ -187,7 +197,10 @@ mod tests {
         let start = Instant::now();
         let mut watch = Watch::default();
         let (a, b) = HELLO_MAGIC.split_at(2);
-        assert_eq!(watch.feed(&[b"ls\r".as_slice(), a].concat(), start), Input::Console);
+        assert_eq!(
+            watch.feed(&[b"ls\r".as_slice(), a].concat(), start),
+            Input::Console
+        );
         assert_eq!(watch.feed(b, start), Input::Hello);
         assert_eq!(watch.feed(b"\x03\x04", start + QUIET / 2), Input::Adapter);
         assert_eq!(watch.feed(b"ls\r", start + QUIET), Input::Console);

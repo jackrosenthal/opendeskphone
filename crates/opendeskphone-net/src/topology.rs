@@ -187,8 +187,16 @@ pub fn plan(cfg: &NetConfig, has_pc: bool, bridge_ok: bool, voice_vid: Option<u1
         // Tagged between the PC jack and the phone; the LAN jack is not a
         // member.
         for (ifname, on_bridge) in [(pc.clone(), false), (names.bridge.clone(), true)] {
-            if !add.iter().any(|e: &VlanEntry| e.ifname == ifname && e.vid == EXPANSION_VID) {
-                add.push(VlanEntry { ifname, vid: EXPANSION_VID, flags: tagged, on_bridge });
+            if !add
+                .iter()
+                .any(|e: &VlanEntry| e.ifname == ifname && e.vid == EXPANSION_VID)
+            {
+                add.push(VlanEntry {
+                    ifname,
+                    vid: EXPANSION_VID,
+                    flags: tagged,
+                    on_bridge,
+                });
             }
         }
         add.retain(|e| !(e.ifname == names.lan && e.vid == EXPANSION_VID));
@@ -204,7 +212,11 @@ pub fn plan(cfg: &NetConfig, has_pc: bool, bridge_ok: bool, voice_vid: Option<u1
         add,
         remove,
         voice_vid,
-        pc_prio: if pc_vlan.is_some() { cfg.pc_qos.min(7) } else { 0 },
+        pc_prio: if pc_vlan.is_some() {
+            cfg.pc_qos.min(7)
+        } else {
+            0
+        },
         expansion_parent: expansion.then(|| names.bridge.clone()),
     }
 }
@@ -284,7 +296,10 @@ pub async fn apply(
             match nl.set_default_prio(name, plan.pc_prio).await {
                 Ok(()) => log::debug!("net: {name}: default priority {}", plan.pc_prio),
                 Err(e) if plan.pc_prio == 0 => log::debug!("net: {name}: default priority 0: {e}"),
-                Err(e) => log::warn!("net: {name}: cannot set default priority {} (pc_qos): {e}", plan.pc_prio),
+                Err(e) => log::warn!(
+                    "net: {name}: cannot set default priority {} (pc_qos): {e}",
+                    plan.pc_prio
+                ),
             }
         }
         nl.set_up(br, true).await?;
@@ -403,17 +418,33 @@ mod tests {
         let p = plan(&c, true, true, None);
         assert!(p.bridge.unwrap().vlan_filtering);
         assert_eq!(p.expansion_parent.as_deref(), Some("br0"));
-        let members: Vec<_> = p.add.iter().filter(|e| e.vid == EXPANSION_VID).map(|e| (e.ifname.as_str(), e.on_bridge)).collect();
+        let members: Vec<_> = p
+            .add
+            .iter()
+            .filter(|e| e.vid == EXPANSION_VID)
+            .map(|e| (e.ifname.as_str(), e.on_bridge))
+            .collect();
         assert_eq!(members, [("pc", false), ("br0", true)]);
-        assert!(p.add.iter().all(|e| e.vid != EXPANSION_VID || e.flags == VlanFlags::default()));
+        assert!(
+            p.add
+                .iter()
+                .all(|e| e.vid != EXPANSION_VID || e.flags == VlanFlags::default())
+        );
         // With a voice VLAN as well, the LAN jack gets that one only.
         let p = plan(&c, true, true, Some(100));
         assert!(p.add.iter().any(|e| e.ifname == "lan" && e.vid == 100));
-        assert!(!p.add.iter().any(|e| e.ifname == "lan" && e.vid == EXPANSION_VID));
+        assert!(
+            !p.add
+                .iter()
+                .any(|e| e.ifname == "lan" && e.vid == EXPANSION_VID)
+        );
         // PC jack not bridged: the port comes up alone and carries the device.
         c.pc_port = PcPort::Disabled;
         let p = plan(&c, true, true, None);
-        assert_eq!((p.bridge, p.pc_up, p.expansion_parent.as_deref()), (None, true, Some("pc")));
+        assert_eq!(
+            (p.bridge, p.pc_up, p.expansion_parent.as_deref()),
+            (None, true, Some("pc"))
+        );
         assert_eq!(p.base_if, "lan");
         // No PC port, or the port switched off: nothing to put it on.
         assert_eq!(plan(&c, false, true, None).expansion_parent, None);

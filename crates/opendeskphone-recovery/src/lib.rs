@@ -63,7 +63,9 @@ pub fn checksum(boot_crc: u32, boot_size: u64, rootfs_crc: u32, rootfs_size: u64
 
 /// The [`checksum`] of a package, from its directory; `None` when the
 /// package has no boot image or no root file system image.
-pub fn package_checksum<R: std::io::Read + std::io::Seek>(archive: &zip::Archive<R>) -> Option<String> {
+pub fn package_checksum<R: std::io::Read + std::io::Seek>(
+    archive: &zip::Archive<R>,
+) -> Option<String> {
     let (boot, rootfs) = (archive.entry(BOOT_ENTRY)?, archive.entry(ROOTFS_ENTRY)?);
     Some(checksum(boot.crc(), boot.size, rootfs.crc(), rootfs.size))
 }

@@ -51,7 +51,10 @@ struct Server {
 static ONE_SERVER: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn server() -> Option<Server> {
-    Some(Server { prefix: test_inputs::input("asterisk")?, modules: test_inputs::input("asterisk-modules")? })
+    Some(Server {
+        prefix: test_inputs::input("asterisk")?,
+        modules: test_inputs::input("asterisk-modules")?,
+    })
 }
 
 /// A temp directory whose paths are short enough for a Unix socket.
@@ -60,7 +63,10 @@ fn temp() -> tempfile::TempDir {
     if dir.path().as_os_str().len() < 60 {
         return dir;
     }
-    tempfile::Builder::new().prefix("da").tempdir_in("/tmp").unwrap()
+    tempfile::Builder::new()
+        .prefix("da")
+        .tempdir_in("/tmp")
+        .unwrap()
 }
 
 struct KillOnDrop(Child);
@@ -79,7 +85,11 @@ impl Drop for ShowOnPanic {
     fn drop(&mut self) {
         if std::thread::panicking() {
             for p in &self.0 {
-                eprintln!("--- {} ---\n{}", p.display(), std::fs::read_to_string(p).unwrap_or_default());
+                eprintln!(
+                    "--- {} ---\n{}",
+                    p.display(),
+                    std::fs::read_to_string(p).unwrap_or_default()
+                );
             }
         }
     }
@@ -115,11 +125,27 @@ const OPENDESKPHONE_OPTIONS: [(&str, &str, &str); 10] = [
     ("opendeskphone_serial_console", "yes", "1"),
     ("opendeskphone_mcp_enabled", "yes", "1"),
     ("opendeskphone_mcp_password", "mcp-secret", "mcp-secret"),
-    ("opendeskphone_static_address", "192.0.2.20/24", "192.0.2.20/24"),
+    (
+        "opendeskphone_static_address",
+        "192.0.2.20/24",
+        "192.0.2.20/24",
+    ),
     ("opendeskphone_static_gateway", "192.0.2.1", "192.0.2.1"),
-    ("opendeskphone_static_dns", "192.0.2.53, 192.0.2.54", "192.0.2.53,192.0.2.54"),
-    ("opendeskphone_disabled_apps", "calendar, parking", "calendar,parking"),
-    ("opendeskphone_idle_softkeys", "call_log,contacts,redial,menu", "call_log,contacts,redial,menu"),
+    (
+        "opendeskphone_static_dns",
+        "192.0.2.53, 192.0.2.54",
+        "192.0.2.53,192.0.2.54",
+    ),
+    (
+        "opendeskphone_disabled_apps",
+        "calendar, parking",
+        "calendar,parking",
+    ),
+    (
+        "opendeskphone_idle_softkeys",
+        "call_log,contacts,redial,menu",
+        "call_log,contacts,redial,menu",
+    ),
 ];
 
 /// The DPMA configuration: one network, and the phone with the simulator's
@@ -136,7 +162,10 @@ const OPENDESKPHONE_OPTIONS: [(&str, &str, &str); 10] = [
 ///
 /// The `opendeskphone_*` options are [`OPENDESKPHONE_OPTIONS`].
 fn dpma_conf(timezone: &str) -> String {
-    let options: String = OPENDESKPHONE_OPTIONS.iter().map(|(option, value, _)| format!("{option}={value}\n")).collect();
+    let options: String = OPENDESKPHONE_OPTIONS
+        .iter()
+        .map(|(option, value, _)| format!("{option}={value}\n"))
+        .collect();
     format!(
         "[general]\nuserlist_auth=disabled\nconfig_auth=mac\nservice_discovery_enabled=no\n\n\
          [everywhere]\ntype=network\nalias=Everywhere\ncidr=0.0.0.0/0\nregistration_address=127.0.0.1\n\
@@ -176,18 +205,34 @@ impl Callee {
                 // The headers a response repeats; the To gets our tag.
                 let mut echo = String::new();
                 for line in text.lines().skip(1).take_while(|l| !l.is_empty()) {
-                    let name = line.split(':').next().unwrap_or("").trim().to_ascii_lowercase();
+                    let name = line
+                        .split(':')
+                        .next()
+                        .unwrap_or("")
+                        .trim()
+                        .to_ascii_lowercase();
                     match name.as_str() {
-                        "via" | "v" | "from" | "f" | "call-id" | "i" | "cseq" => echo.push_str(&format!("{line}\r\n")),
-                        "to" | "t" if line.contains("tag=") => echo.push_str(&format!("{line}\r\n")),
+                        "via" | "v" | "from" | "f" | "call-id" | "i" | "cseq" => {
+                            echo.push_str(&format!("{line}\r\n"))
+                        }
+                        "to" | "t" if line.contains("tag=") => {
+                            echo.push_str(&format!("{line}\r\n"))
+                        }
                         "to" | "t" => echo.push_str(&format!("{line};tag=callee1002\r\n")),
                         _ => {}
                     }
                 }
                 let contact = format!("Contact: <sip:1002@127.0.0.1:{port}>\r\n");
                 let reply = |status: &str, body: &str| {
-                    let kind = if body.is_empty() { "" } else { "Content-Type: application/sdp\r\n" };
-                    format!("SIP/2.0 {status}\r\n{echo}{contact}{kind}Content-Length: {}\r\n\r\n{body}", body.len())
+                    let kind = if body.is_empty() {
+                        ""
+                    } else {
+                        "Content-Type: application/sdp\r\n"
+                    };
+                    format!(
+                        "SIP/2.0 {status}\r\n{echo}{contact}{kind}Content-Length: {}\r\n\r\n{body}",
+                        body.len()
+                    )
                 };
                 if method == "INVITE" {
                     let sdp = format!(
@@ -211,7 +256,9 @@ impl Callee {
 
     /// Answers the ringing call; false when none rings yet.
     fn answer(&self) -> bool {
-        let Some((ok, to)) = self.pending.lock().unwrap().take() else { return false };
+        let Some((ok, to)) = self.pending.lock().unwrap().take() else {
+            return false;
+        };
         self.socket.send_to(ok.as_bytes(), to).unwrap();
         true
     }
@@ -223,7 +270,9 @@ impl Callee {
 fn configure(dir: &Path, server: &Server, callee_port: u16) -> PathBuf {
     let etc = dir.join("etc");
     std::fs::create_dir_all(&etc).unwrap();
-    for entry in std::fs::read_dir(server.prefix.join("etc/asterisk")).expect("the sample configuration") {
+    for entry in
+        std::fs::read_dir(server.prefix.join("etc/asterisk")).expect("the sample configuration")
+    {
         let entry = entry.unwrap();
         if entry.path().is_file() {
             std::fs::copy(entry.path(), etc.join(entry.file_name())).unwrap();
@@ -244,9 +293,27 @@ fn configure(dir: &Path, server: &Server, callee_port: u16) -> PathBuf {
     // that only complain here (hardware, other servers, and the other
     // provisioning module) are left out, as in Open DPMA's test instance.
     let noload = [
-        "chan_unistim", "chan_mgcp", "chan_skinny", "chan_motif", "res_xmpp", "chan_console", "chan_alsa", "chan_oss",
-        "res_hep", "res_hep_pjsip", "res_hep_rtcp", "res_pjsip_phoneprov_provider", "res_phoneprov", "res_smdi",
-        "res_config_ldap", "res_snmp", "cdr_radius", "cel_radius", "chan_dahdi", "res_calendar", "pbx_dundi",
+        "chan_unistim",
+        "chan_mgcp",
+        "chan_skinny",
+        "chan_motif",
+        "res_xmpp",
+        "chan_console",
+        "chan_alsa",
+        "chan_oss",
+        "res_hep",
+        "res_hep_pjsip",
+        "res_hep_rtcp",
+        "res_pjsip_phoneprov_provider",
+        "res_phoneprov",
+        "res_smdi",
+        "res_config_ldap",
+        "res_snmp",
+        "cdr_radius",
+        "cel_radius",
+        "chan_dahdi",
+        "res_calendar",
+        "pbx_dundi",
     ];
     let mut modules_conf = String::from("[modules]\nautoload=yes\n");
     for m in noload {
@@ -272,7 +339,10 @@ fn configure(dir: &Path, server: &Server, callee_port: u16) -> PathBuf {
              [1002]\ntype=aor\ncontact=sip:1002@127.0.0.1:{callee_port}\n"
         ),
     );
-    write(&etc.join("res_digium_phone.conf"), &dpma_conf("America/Denver"));
+    write(
+        &etc.join("res_digium_phone.conf"),
+        &dpma_conf("America/Denver"),
+    );
     for sub in ["lib/keys", "spool", "run", "log", "sbin"] {
         std::fs::create_dir_all(dir.join(sub)).unwrap();
     }
@@ -283,13 +353,27 @@ fn configure(dir: &Path, server: &Server, callee_port: u16) -> PathBuf {
 /// does not answer.
 fn cli(server: &Server, conf: &Path, command: &str) -> Option<String> {
     let asterisk = server.prefix.join("bin/asterisk");
-    let out = Command::new(asterisk).arg("-C").arg(conf).arg("-rx").arg(command).output().unwrap();
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    let out = Command::new(asterisk)
+        .arg("-C")
+        .arg(conf)
+        .arg("-rx")
+        .arg(command)
+        .output()
+        .unwrap();
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 fn diag(socket: &Path, args: &[&str]) -> Option<String> {
-    let out = Command::new(BIN).args(args).env("DPHONE_DIAG_SOCKET", socket).output().unwrap();
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    let out = Command::new(BIN)
+        .args(args)
+        .env("DPHONE_DIAG_SOCKET", socket)
+        .output()
+        .unwrap();
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 /// The `id` of a `BlfEntry` in the store's debug output.
@@ -311,7 +395,12 @@ fn provisions_and_registers_against_asterisk() {
     let phone_log_2 = dir.path().join("phone-2.log");
     // What the phone last said of its watched contacts and keys.
     let blf_dump = dir.path().join("blf.txt");
-    let _show = ShowOnPanic(vec![server_log.clone(), phone_log.clone(), phone_log_2.clone(), blf_dump.clone()]);
+    let _show = ShowOnPanic(vec![
+        server_log.clone(),
+        phone_log.clone(),
+        phone_log_2.clone(),
+        blf_dump.clone(),
+    ]);
 
     // The server, in the foreground without a console.
     let _asterisk = KillOnDrop(
@@ -325,9 +414,14 @@ fn provisions_and_registers_against_asterisk() {
             .spawn()
             .expect("asterisk starts"),
     );
-    wait_for("Asterisk to boot", Duration::from_secs(120), || cli(&server, &conf, "core waitfullybooted"));
+    wait_for("Asterisk to boot", Duration::from_secs(120), || {
+        cli(&server, &conf, "core waitfullybooted")
+    });
     let module = cli(&server, &conf, "module show like res_open_dpma").unwrap();
-    assert!(module.contains("res_open_dpma.so") && module.contains("Running"), "{module}");
+    assert!(
+        module.contains("res_open_dpma.so") && module.contains("Running"),
+        "{module}"
+    );
     let phone = cli(&server, &conf, "digium_phones show phone simphone").unwrap();
     assert!(phone.contains(MAC), "{phone}");
 
@@ -336,7 +430,9 @@ fn provisions_and_registers_against_asterisk() {
     let run = dir.path().join("run");
     write(
         &nv.join("configurator.xml"),
-        &format!("<config>\n    <setting id=\"config_server_url\" value=\"sip:proxy@127.0.0.1:{SIP_PORT}\" />\n</config>\n"),
+        &format!(
+            "<config>\n    <setting id=\"config_server_url\" value=\"sip:proxy@127.0.0.1:{SIP_PORT}\" />\n</config>\n"
+        ),
     );
     let socket = run.join("diag.sock");
     let start_phone = |log: &Path| {
@@ -353,7 +449,9 @@ fn provisions_and_registers_against_asterisk() {
                 .spawn()
                 .unwrap(),
         );
-        wait_for("the diag socket", Duration::from_secs(30), || diag(&socket, &["ping"]).map(|_| ()));
+        wait_for("the diag socket", Duration::from_secs(30), || {
+            diag(&socket, &["ping"]).map(|_| ())
+        });
         phone
     };
     let main = start_phone(&phone_log);
@@ -363,28 +461,43 @@ fn provisions_and_registers_against_asterisk() {
         diag(&socket, &["state", "provisioning"]).filter(|s| s.contains("phase: Provisioned"))
     });
     assert!(provisioning.contains("attached: true"), "{provisioning}");
-    assert!(provisioning.contains(&format!("127.0.0.1:{SIP_PORT}")), "{provisioning}");
+    assert!(
+        provisioning.contains(&format!("127.0.0.1:{SIP_PORT}")),
+        "{provisioning}"
+    );
 
     // What the server sent is on disk in stock's files, with the Open
     // Desk Phone setting the phone section carries.
-    let fetched = std::fs::read_to_string(nv.join("fetched-config.xml")).expect("fetched-config.xml");
+    let fetched =
+        std::fs::read_to_string(nv.join("fetched-config.xml")).expect("fetched-config.xml");
     assert!(fetched.contains("username=\"1001\""), "{fetched}");
     for (option, _, value) in OPENDESKPHONE_OPTIONS {
-        assert!(fetched.contains(&format!("<setting id=\"{option}\" value=\"{value}\"")), "{option}: {fetched}");
+        assert!(
+            fetched.contains(&format!("<setting id=\"{option}\" value=\"{value}\"")),
+            "{option}: {fetched}"
+        );
         let got = diag(&socket, &["config", "get", option]).expect("config get");
         assert!(got.contains(value), "{option}: {got}");
     }
     // The two that the simulator acts on: `/metrics` is off, and the
     // serial console has the UART instead of a headset adapter.
-    for said in ["metrics disabled (metrics_enabled)", "the serial console has the UART (serial_console is on)"] {
-        wait_for(said, Duration::from_secs(30), || diag(&socket, &["log", "-n", "5000"]).filter(|l| l.contains(said)));
+    for said in [
+        "metrics disabled (metrics_enabled)",
+        "the serial console has the UART (serial_console is on)",
+    ] {
+        wait_for(said, Duration::from_secs(30), || {
+            diag(&socket, &["log", "-n", "5000"]).filter(|l| l.contains(said))
+        });
     }
     // Without `active_locale` the server sends no locale setting, where it
     // used to send an empty one.
     assert!(!fetched.contains("id=\"locale\""), "{fetched}");
     assert!(nv.join("md5s/config").exists());
     let configurator = std::fs::read_to_string(nv.join("configurator.xml")).unwrap();
-    assert!(configurator.contains("config_server_token"), "{configurator}");
+    assert!(
+        configurator.contains("config_server_token"),
+        "{configurator}"
+    );
     let zone = diag(&socket, &["config", "get", "time_zone"]).expect("config get");
     assert!(zone.contains("America/Denver"), "{zone}");
 
@@ -403,7 +516,12 @@ fn provisions_and_registers_against_asterisk() {
     // The server's view of the DPMA session.
     let sessions = cli(&server, &conf, "digium_phones show sessions").unwrap();
     assert!(sessions.contains("Total active sessions:1"), "{sessions}");
-    assert!(sessions.to_ascii_lowercase().contains(&format!("mac:{MAC}")), "{sessions}");
+    assert!(
+        sessions
+            .to_ascii_lowercase()
+            .contains(&format!("mac:{MAC}")),
+        "{sessions}"
+    );
 
     // The watched line.  The server's contacts are on the free line keys
     // (the simulator's own line among them), and 1002 has one subscription
@@ -414,34 +532,63 @@ fn provisions_and_registers_against_asterisk() {
             let presence = diag(&socket, &["state", "presence"])?;
             let keys = diag(&socket, &["state", "keys"]).unwrap_or_default();
             write(&blf_dump, &format!("{presence}\n{keys}"));
-            let entry = presence.split("BlfEntry {").find(|e| e.contains("auto_hint_1002@"))?;
-            entry.contains(&format!("state: {want},")).then(|| entry.to_string())
+            let entry = presence
+                .split("BlfEntry {")
+                .find(|e| e.contains("auto_hint_1002@"))?;
+            entry
+                .contains(&format!("state: {want},"))
+                .then(|| entry.to_string())
         })
     };
     let entry = blf("Idle");
-    assert!(entry.contains("number: \"1002\"") && entry.contains("subscribed: true"), "{entry}");
+    assert!(
+        entry.contains("number: \"1002\"") && entry.contains("subscribed: true"),
+        "{entry}"
+    );
     let subscriptions = cli(&server, &conf, "pjsip show subscriptions inbound").unwrap();
-    assert!(subscriptions.contains("auto_hint_1002/presence"), "{subscriptions}");
+    assert!(
+        subscriptions.contains("auto_hint_1002/presence"),
+        "{subscriptions}"
+    );
     assert!(!subscriptions.contains("/dialog"), "{subscriptions}");
     // It is on a key of its own.
     let keys = diag(&socket, &["state", "keys"]).unwrap();
-    assert!(keys.split("LineKey {").any(|k| k.contains("Blf(") && k.contains(&id_of(&entry))), "{keys}");
+    assert!(
+        keys.split("LineKey {")
+            .any(|k| k.contains("Blf(") && k.contains(&id_of(&entry))),
+        "{keys}"
+    );
     // The server calls 1002: it rings, answers, and the server hangs up.
-    cli(&server, &conf, "channel originate PJSIP/1002 application Wait 60").unwrap();
+    cli(
+        &server,
+        &conf,
+        "channel originate PJSIP/1002 application Wait 60",
+    )
+    .unwrap();
     blf("Ringing");
-    wait_for("the call to ring at 1002", Duration::from_secs(10), || callee.answer().then_some(()));
+    wait_for("the call to ring at 1002", Duration::from_secs(10), || {
+        callee.answer().then_some(())
+    });
     blf("InUse");
     cli(&server, &conf, "channel request hangup all").unwrap();
     blf("Idle");
 
     // A push: the phone's configuration changes on the server, the server
     // tells the phone over the session, and the phone fetches it.
-    write(&conf.with_file_name("res_digium_phone.conf"), &dpma_conf("America/Chicago"));
+    write(
+        &conf.with_file_name("res_digium_phone.conf"),
+        &dpma_conf("America/Chicago"),
+    );
     let reloaded = cli(&server, &conf, "module reload res_open_dpma").unwrap();
     assert!(reloaded.contains("reloaded successfully"), "{reloaded}");
-    wait_for("the server to tell the phone", Duration::from_secs(30), || {
-        cli(&server, &conf, "digium_phones reconfigure phone simphone").filter(|s| s.contains("will reconfigure"))
-    });
+    wait_for(
+        "the server to tell the phone",
+        Duration::from_secs(30),
+        || {
+            cli(&server, &conf, "digium_phones reconfigure phone simphone")
+                .filter(|s| s.contains("will reconfigure"))
+        },
+    );
     wait_for("the pushed configuration", Duration::from_secs(60), || {
         diag(&socket, &["config", "get", "time_zone"]).filter(|z| z.contains("America/Chicago"))
     });
@@ -453,18 +600,32 @@ fn provisions_and_registers_against_asterisk() {
     // digest is the cached one, and nothing is fetched.
     let digest = nv.join("md5s/config");
     let written = |p: &Path| std::fs::metadata(p).unwrap().modified().unwrap();
-    let (digest_before, fetched_before) = (written(&digest), written(&nv.join("fetched-config.xml")));
+    let (digest_before, fetched_before) =
+        (written(&digest), written(&nv.join("fetched-config.xml")));
     let cached = std::fs::read_to_string(&digest).unwrap();
     assert_eq!(cached.len(), 32, "{cached}");
     drop(main);
     let _ = std::fs::remove_file(&socket);
     let _main = start_phone(&phone_log_2);
-    let provisioning = wait_for("provisioning after a restart", Duration::from_secs(60), || {
-        diag(&socket, &["state", "provisioning"]).filter(|s| s.contains("phase: Provisioned"))
-    });
-    assert!(provisioning.contains(&format!("config_md5: \"{cached}\"")), "{provisioning}");
-    assert_eq!(written(&digest), digest_before, "the configuration was fetched again");
-    assert_eq!(written(&nv.join("fetched-config.xml")), fetched_before, "the configuration was fetched again");
+    let provisioning = wait_for(
+        "provisioning after a restart",
+        Duration::from_secs(60),
+        || diag(&socket, &["state", "provisioning"]).filter(|s| s.contains("phase: Provisioned")),
+    );
+    assert!(
+        provisioning.contains(&format!("config_md5: \"{cached}\"")),
+        "{provisioning}"
+    );
+    assert_eq!(
+        written(&digest),
+        digest_before,
+        "the configuration was fetched again"
+    );
+    assert_eq!(
+        written(&nv.join("fetched-config.xml")),
+        fetched_before,
+        "the configuration was fetched again"
+    );
     let zone = diag(&socket, &["config", "get", "time_zone"]).expect("config get");
     assert!(zone.contains("America/Chicago"), "{zone}");
 }
@@ -496,7 +657,11 @@ fn staged_guests() -> Option<PathBuf> {
 }
 
 fn free_port() -> u16 {
-    UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+    UdpSocket::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
 }
 
 /// A simulated phone with the test guest `storeprobe` installed.
@@ -514,15 +679,23 @@ impl AppPhone {
     fn start(dir: &Path, mac: &str, role: &str, staged: &Path, log: &Path) -> AppPhone {
         let (nv, run) = (dir.join("nv"), dir.join("run"));
         let colons: Vec<&str> = (0..6).map(|i| &mac[2 * i..2 * i + 2]).collect();
-        write(&nv.join("etc/enet.cfg"), &format!("ENETCFG_MAC={}\n", colons.join(":")));
+        write(
+            &nv.join("etc/enet.cfg"),
+            &format!("ENETCFG_MAC={}\n", colons.join(":")),
+        );
         write(
             &nv.join("configurator.xml"),
-            &format!("<config>\n    <setting id=\"config_server_url\" value=\"sip:proxy@127.0.0.1:{SIP_PORT}\" />\n</config>\n"),
+            &format!(
+                "<config>\n    <setting id=\"config_server_url\" value=\"sip:proxy@127.0.0.1:{SIP_PORT}\" />\n</config>\n"
+            ),
         );
         // A SIP port of the phone's own: three phones run here at once.
         write(
             &nv.join("ui-config.xml"),
-            &format!("<config>\n    <setting id=\"transport_udp_port\" value=\"{}\" />\n</config>\n", free_port()),
+            &format!(
+                "<config>\n    <setting id=\"transport_udp_port\" value=\"{}\" />\n</config>\n",
+                free_port()
+            ),
         );
         let app = nv.join("opendeskphone/wasmapps/storeprobe");
         std::fs::create_dir_all(&app).unwrap();
@@ -531,7 +704,11 @@ impl AppPhone {
                 .unwrap_or_else(|e| panic!("{file} of the staged storeprobe: {e}"));
             // As the phone keeps an installed app: writable, unlike a copy
             // of a file in the Nix store.
-            std::fs::set_permissions(app.join(file), <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o644)).unwrap();
+            std::fs::set_permissions(
+                app.join(file),
+                <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o644),
+            )
+            .unwrap();
         }
         write(&nv.join("appdata/storeprobe/role"), role);
         let main = KillOnDrop(
@@ -549,8 +726,13 @@ impl AppPhone {
                 .unwrap(),
         );
         let socket = run.join("diag.sock");
-        wait_for("the diag socket", Duration::from_secs(30), || diag(&socket, &["ping"]).map(|_| ()));
-        AppPhone { socket, _main: main }
+        wait_for("the diag socket", Duration::from_secs(30), || {
+            diag(&socket, &["ping"]).map(|_| ())
+        });
+        AppPhone {
+            socket,
+            _main: main,
+        }
     }
 
     fn log(&self) -> String {
@@ -560,7 +742,9 @@ impl AppPhone {
     /// Waits until the app has logged `said`.
     fn says(&self, said: &str) {
         let line = format!("storeprobe: {said}");
-        wait_for(&line, Duration::from_secs(90), || self.log().contains(&line).then_some(()));
+        wait_for(&line, Duration::from_secs(90), || {
+            self.log().contains(&line).then_some(())
+        });
     }
 }
 
@@ -576,18 +760,25 @@ fn start_asterisk(server: &Server, conf: &Path) -> KillOnDrop {
             .spawn()
             .expect("asterisk starts"),
     );
-    wait_for("Asterisk to boot", Duration::from_secs(120), || cli(server, conf, "core waitfullybooted"));
+    wait_for("Asterisk to boot", Duration::from_secs(120), || {
+        cli(server, conf, "core waitfullybooted")
+    });
     asterisk
 }
 
 #[test]
 fn an_app_writes_a_value_that_an_app_on_another_phone_reads() {
     let Some(server) = server() else { return };
-    let Some(staged) = staged_guests() else { return };
+    let Some(staged) = staged_guests() else {
+        return;
+    };
     let _one = ONE_SERVER.lock().unwrap_or_else(|e| e.into_inner());
     let dir = temp();
     let conf = configure(&dir.path().join("ast"), &server, 9);
-    write(&conf.with_file_name("res_digium_phone.conf"), &app_data_conf());
+    write(
+        &conf.with_file_name("res_digium_phone.conf"),
+        &app_data_conf(),
+    );
     let log = |name: &str| dir.path().join(format!("{name}.log"));
     let _show = ShowOnPanic(vec![
         dir.path().join("ast/log/messages.log"),
@@ -598,17 +789,32 @@ fn an_app_writes_a_value_that_an_app_on_another_phone_reads() {
     ]);
     let asterisk = start_asterisk(&server, &conf);
     let phone = cli(&server, &conf, "digium_phones show phone alice").unwrap();
-    assert!(phone.contains("Open Desk Phone app data tenant: office"), "{phone}");
+    assert!(
+        phone.contains("Open Desk Phone app data tenant: office"),
+        "{phone}"
+    );
 
     // Bob's phone first: its app reads, finds nothing, and watches.
-    let bob = AppPhone::start(&dir.path().join("bob"), MAC_BOB, "reader", &staged, &log("bob"));
+    let bob = AppPhone::start(
+        &dir.path().join("bob"),
+        MAC_BOB,
+        "reader",
+        &staged,
+        &log("bob"),
+    );
     bob.says("store in reach; the user is Some(\"Bob Watched (bob)\")");
     bob.says("read greeting: not set");
     bob.says("read progress: not set");
 
     // Alice's app writes a shared key and one of her own; the server
     // says who wrote them.
-    let alice = AppPhone::start(&dir.path().join("alice"), MAC_ALICE, "writer", &staged, &log("alice"));
+    let alice = AppPhone::start(
+        &dir.path().join("alice"),
+        MAC_ALICE,
+        "writer",
+        &staged,
+        &log("alice"),
+    );
     alice.says("stored greeting=\"hello from the writer\" by Alice Example");
     alice.says("stored progress=\"level 3\" by Alice Example");
 
@@ -618,11 +824,20 @@ fn an_app_writes_a_value_that_an_app_on_another_phone_reads() {
     bob.says("read greeting=\"hello from the writer\" by Alice Example");
     let said = bob.log();
     assert!(!said.contains("storeprobe: read progress="), "{said}");
-    assert!(!said.contains("changed StorageLocation::PbxPrivate"), "{said}");
+    assert!(
+        !said.contains("changed StorageLocation::PbxPrivate"),
+        "{said}"
+    );
 
     // Carol's phone is of another tenant: for her app there is no such
     // key.
-    let carol = AppPhone::start(&dir.path().join("carol"), MAC_CAROL, "reader", &staged, &log("carol"));
+    let carol = AppPhone::start(
+        &dir.path().join("carol"),
+        MAC_CAROL,
+        "reader",
+        &staged,
+        &log("carol"),
+    );
     carol.says("store in reach; the user is Some(\"Carol Elsewhere (carol)\")");
     carol.says("read greeting: not set");
 
@@ -646,9 +861,17 @@ fn an_app_writes_a_value_that_an_app_on_another_phone_reads() {
     // change, and a killed one may not have.
     let mut asterisk = asterisk;
     cli(&server, &conf, "core stop now");
-    wait_for("Asterisk to stop", Duration::from_secs(60), || asterisk.0.try_wait().unwrap().map(|_| ()));
+    wait_for("Asterisk to stop", Duration::from_secs(60), || {
+        asterisk.0.try_wait().unwrap().map(|_| ())
+    });
     let _asterisk = start_asterisk(&server, &conf);
-    let reset = AppPhone::start(&dir.path().join("alice-reset"), MAC_ALICE, "reader", &staged, &log("alice-reset"));
+    let reset = AppPhone::start(
+        &dir.path().join("alice-reset"),
+        MAC_ALICE,
+        "reader",
+        &staged,
+        &log("alice-reset"),
+    );
     reset.says("store in reach; the user is Some(\"Alice Example (alice)\")");
     reset.says("read progress=\"level 3\" by Alice Example");
     reset.says("read greeting=\"hello from the writer\" by Alice Example");

@@ -24,7 +24,8 @@ fn ok(args: &[&str]) -> String {
 struct Scratch(PathBuf);
 impl Scratch {
     fn new(name: &str) -> Self {
-        let p = std::env::temp_dir().join(format!("opendeskphone-image-{name}-{}", std::process::id()));
+        let p =
+            std::env::temp_dir().join(format!("opendeskphone-image-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&p);
         std::fs::create_dir_all(&p).unwrap();
         Scratch(p)
@@ -184,8 +185,28 @@ fn d80_images_carry_a_zip() {
     let key = concat!(env!("CARGO_MANIFEST_DIR"), "/keys/d80-ota.key.pem");
     // The default key is the one in the tree, so the image is signed
     // without --key, and an explicit --key produces the same bytes.
-    ok(&["eff", "pack", &s.path("update.zip"), &s.path("d80.eff"), "--model", "d80", "--version", "1_12_14"]);
-    ok(&["eff", "pack", &s.path("update.zip"), &s.path("d80b.eff"), "--model", "D80", "--version", "1_12_14", "--key", key]);
+    ok(&[
+        "eff",
+        "pack",
+        &s.path("update.zip"),
+        &s.path("d80.eff"),
+        "--model",
+        "d80",
+        "--version",
+        "1_12_14",
+    ]);
+    ok(&[
+        "eff",
+        "pack",
+        &s.path("update.zip"),
+        &s.path("d80b.eff"),
+        "--model",
+        "D80",
+        "--version",
+        "1_12_14",
+        "--key",
+        key,
+    ]);
     assert_eq!(
         std::fs::read(s.path("d80.eff")).unwrap(),
         std::fs::read(s.path("d80b.eff")).unwrap()
@@ -231,7 +252,16 @@ fn d80_images_carry_a_zip() {
     let mut ota = 0x7d9f_8001u32.to_be_bytes().to_vec();
     ota.extend(&zip[4..]);
     std::fs::write(s.path("x.ota"), &ota).unwrap();
-    let (success, text) = tool(&["eff", "pack", &s.path("x.ota"), &s.path("x.eff"), "--model", "D80", "--version", "1_12_14"]);
+    let (success, text) = tool(&[
+        "eff",
+        "pack",
+        &s.path("x.ota"),
+        &s.path("x.eff"),
+        "--model",
+        "D80",
+        "--version",
+        "1_12_14",
+    ]);
     assert!(!success && text.contains("Android OTA package"), "{text}");
 }
 
@@ -345,7 +375,9 @@ fn refusals() {
 
 #[test]
 fn vendor_references() {
-    let Some(dir) = test_inputs::input("vendor") else { return };
+    let Some(dir) = test_inputs::input("vendor") else {
+        return;
+    };
     let s = Scratch::new("vendor");
     let p = |rel: &str| dir.join(rel).to_str().unwrap().to_owned();
     // Vendor EFF -> OTA -> parts -> OTA -> EFF, byte for byte.

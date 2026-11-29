@@ -68,7 +68,8 @@ impl Paths {
     /// The keys added on the phone, in `opendeskphone/`: the stock firmware
     /// overwrites the stock location with Digium's keys at every boot.
     pub fn authorized_keys(&self) -> PathBuf {
-        self.nvdata.join(opendeskphone_config::nvdata::AUTHORIZED_KEYS_FILE)
+        self.nvdata
+            .join(opendeskphone_config::nvdata::AUTHORIZED_KEYS_FILE)
     }
 
     /// Home directory for shell sessions.

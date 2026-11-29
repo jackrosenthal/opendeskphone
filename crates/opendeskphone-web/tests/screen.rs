@@ -6,7 +6,9 @@
 use buffa::Message;
 use opendeskphone_config::{ConfigStore, Nvdata};
 use opendeskphone_state::{Audio, Model, Store};
-use opendeskphone_web::{pb, MirrorFormat, MirrorFrame, MirrorScreen, ScreenSource, WebOptions, WebServer};
+use opendeskphone_web::{
+    MirrorFormat, MirrorFrame, MirrorScreen, ScreenSource, WebOptions, WebServer, pb,
+};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -31,7 +33,16 @@ impl Panel {
         for (i, p) in pixels.iter_mut().enumerate() {
             *p = (i % 251) as u8;
         }
-        Arc::new(Panel { frame: Mutex::new(MirrorFrame { width, height, stride, format, pixels }), generation: AtomicU64::new(1) })
+        Arc::new(Panel {
+            frame: Mutex::new(MirrorFrame {
+                width,
+                height,
+                stride,
+                format,
+                pixels,
+            }),
+            generation: AtomicU64::new(1),
+        })
     }
 
     /// Changes the picture with `f`, and says it changed.
@@ -43,7 +54,11 @@ impl Panel {
     /// Fills a rectangle with one byte value.
     fn fill(&self, x: usize, y: usize, w: usize, h: usize, v: u8) {
         self.draw(|f| {
-            let bpp = if f.format == MirrorFormat::Gray8 { 1 } else { 4 };
+            let bpp = if f.format == MirrorFormat::Gray8 {
+                1
+            } else {
+                4
+            };
             for row in y..y + h {
                 f.pixels[row * f.stride + x * bpp..row * f.stride + (x + w) * bpp].fill(v);
             }
@@ -94,16 +109,35 @@ impl Drop for Phone {
 async fn phone(model: Model, panel: Arc<Panel>) -> Phone {
     let mut id = [0u8; 8];
     getrandom::fill(&mut id).unwrap();
-    let dir = std::env::temp_dir().join(format!("opendeskphone-web-screen-{}", id.map(|b| format!("{b:02x}")).concat()));
+    let dir = std::env::temp_dir().join(format!(
+        "opendeskphone-web-screen-{}",
+        id.map(|b| format!("{b:02x}")).concat()
+    ));
     let nv = Nvdata::new(dir.join("nvdata"));
     nv.ensure_layout().unwrap();
-    let config = Arc::new(Mutex::new(ConfigStore::open(nv, model.name().parse().unwrap(), dir.join("tmp")).unwrap()));
+    let config = Arc::new(Mutex::new(
+        ConfigStore::open(nv, model.name().parse().unwrap(), dir.join("tmp")).unwrap(),
+    ));
     let store = Store::new(model);
-    let options = WebOptions { http: Some("127.0.0.1:0".parse().unwrap()), https: None, upload_dir: dir.join("upload"), ..Default::default() };
-    let bound = WebServer::new(store.clone(), config, options).with_screen(panel.clone()).bind().await.unwrap();
+    let options = WebOptions {
+        http: Some("127.0.0.1:0".parse().unwrap()),
+        https: None,
+        upload_dir: dir.join("upload"),
+        ..Default::default()
+    };
+    let bound = WebServer::new(store.clone(), config, options)
+        .with_screen(panel.clone())
+        .bind()
+        .await
+        .unwrap();
     let addr = bound.http_addr().unwrap();
     tokio::spawn(bound.serve());
-    Phone { addr, store, panel, dir }
+    Phone {
+        addr,
+        store,
+        panel,
+        dir,
+    }
 }
 
 /// Reads up to the end of an HTTP head; returns it and what came after.
@@ -112,9 +146,15 @@ async fn head(s: &mut TcpStream) -> (String, Vec<u8>) {
     let mut buf = [0u8; 4096];
     loop {
         if let Some(end) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
-            return (String::from_utf8_lossy(&raw[..end]).into_owned(), raw[end + 4..].to_vec());
+            return (
+                String::from_utf8_lossy(&raw[..end]).into_owned(),
+                raw[end + 4..].to_vec(),
+            );
         }
-        let n = tokio::time::timeout(Duration::from_secs(10), s.read(&mut buf)).await.expect("a response").unwrap();
+        let n = tokio::time::timeout(Duration::from_secs(10), s.read(&mut buf))
+            .await
+            .expect("a response")
+            .unwrap();
         assert!(n > 0, "closed: {:?}", String::from_utf8_lossy(&raw));
         raw.extend_from_slice(&buf[..n]);
     }
@@ -132,10 +172,23 @@ async fn login(addr: SocketAddr) -> (String, String) {
     s.write_all(body).await.unwrap();
     let (head, mut rest) = head(&mut s).await;
     s.read_to_end(&mut rest).await.unwrap();
-    let cookie = head.lines().find_map(|l| l.strip_prefix("set-cookie: ").or(l.strip_prefix("Set-Cookie: "))).expect("a cookie");
+    let cookie = head
+        .lines()
+        .find_map(|l| {
+            l.strip_prefix("set-cookie: ")
+                .or(l.strip_prefix("Set-Cookie: "))
+        })
+        .expect("a cookie");
     let body = String::from_utf8_lossy(&rest);
-    let csrf = body.split(r#""csrfToken":""#).nth(1).and_then(|t| t.split('"').next()).expect("a token");
-    (cookie.split(';').next().unwrap().to_owned(), csrf.to_owned())
+    let csrf = body
+        .split(r#""csrfToken":""#)
+        .nth(1)
+        .and_then(|t| t.split('"').next())
+        .expect("a token");
+    (
+        cookie.split(';').next().unwrap().to_owned(),
+        csrf.to_owned(),
+    )
 }
 
 /// A `WatchScreen` stream, message by message.
@@ -150,7 +203,12 @@ struct Watch {
 impl Watch {
     async fn open(p: &Phone, patches: bool) -> Watch {
         let (cookie, csrf) = login(p.addr).await;
-        let msg = pb::WatchScreenRequest { screen: pb::ScreenId::Main.into(), max_fps: 15, patches }.encode_to_vec();
+        let msg = pb::WatchScreenRequest {
+            screen: pb::ScreenId::Main.into(),
+            max_fps: 15,
+            patches,
+        }
+        .encode_to_vec();
         let mut framed = vec![0u8];
         framed.extend((msg.len() as u32).to_be_bytes());
         framed.extend(&msg);
@@ -165,8 +223,16 @@ impl Watch {
         s.write_all(&framed).await.unwrap();
         let (head, raw) = head(&mut s).await;
         assert!(head.starts_with("HTTP/1.1 200"), "{head}");
-        assert!(head.to_ascii_lowercase().contains("transfer-encoding: chunked"), "{head}");
-        Watch { s, raw, data: Vec::new() }
+        assert!(
+            head.to_ascii_lowercase()
+                .contains("transfer-encoding: chunked"),
+            "{head}"
+        );
+        Watch {
+            s,
+            raw,
+            data: Vec::new(),
+        }
     }
 
     /// The next message, if one comes within `wait`.
@@ -176,18 +242,29 @@ impl Watch {
         loop {
             // Whole chunks to data.
             while let Some(eol) = self.raw.windows(2).position(|w| w == b"\r\n") {
-                let len = usize::from_str_radix(std::str::from_utf8(&self.raw[..eol]).unwrap().trim(), 16).unwrap();
+                let len = usize::from_str_radix(
+                    std::str::from_utf8(&self.raw[..eol]).unwrap().trim(),
+                    16,
+                )
+                .unwrap();
                 if self.raw.len() < eol + 2 + len + 2 {
                     break;
                 }
-                self.data.extend_from_slice(&self.raw[eol + 2..eol + 2 + len]);
+                self.data
+                    .extend_from_slice(&self.raw[eol + 2..eol + 2 + len]);
                 self.raw.drain(..eol + 2 + len + 2);
             }
             if self.data.len() >= 5 {
-                assert_eq!(self.data[0], 0, "a message, not the end of the stream: {:?}", String::from_utf8_lossy(&self.data[5..]));
+                assert_eq!(
+                    self.data[0],
+                    0,
+                    "a message, not the end of the stream: {:?}",
+                    String::from_utf8_lossy(&self.data[5..])
+                );
                 let len = u32::from_be_bytes(self.data[1..5].try_into().unwrap()) as usize;
                 if self.data.len() >= 5 + len {
-                    let msg = pb::WatchScreenResponse::decode_from_slice(&self.data[5..5 + len]).unwrap();
+                    let msg =
+                        pb::WatchScreenResponse::decode_from_slice(&self.data[5..5 + len]).unwrap();
                     self.data.drain(..5 + len);
                     return Some(msg);
                 }
@@ -204,7 +281,9 @@ impl Watch {
     }
 
     async fn next(&mut self) -> pb::WatchScreenResponse {
-        self.within(Duration::from_secs(10)).await.expect("a message")
+        self.within(Duration::from_secs(10))
+            .await
+            .expect("a message")
     }
 }
 
@@ -253,7 +332,11 @@ impl Mirrored {
         assert!(msg.patches.is_empty());
         let (w, h, ct, px) = decode(&msg.png);
         assert_eq!((w, h), (msg.width, msg.height));
-        Mirrored { width: w as usize, bpp: if ct == 0 { 1 } else { 3 }, px }
+        Mirrored {
+            width: w as usize,
+            bpp: if ct == 0 { 1 } else { 3 },
+            px,
+        }
     }
 
     fn apply(&mut self, msg: &pb::WatchScreenResponse) {
@@ -271,7 +354,10 @@ impl Mirrored {
 }
 
 fn rects(msg: &pb::WatchScreenResponse) -> Vec<(u32, u32, u32, u32)> {
-    msg.patches.iter().map(|p| (p.x, p.y, p.width, p.height)).collect()
+    msg.patches
+        .iter()
+        .map(|p| (p.x, p.y, p.width, p.height))
+        .collect()
 }
 
 #[tokio::test]
@@ -308,7 +394,11 @@ async fn a_watcher_that_takes_patches_gets_the_whole_screen_and_then_what_change
     p.store.update::<Audio, _>(|a| a.off_hook = true);
     let msg = w.next().await;
     assert!(msg.off_hook);
-    assert!(msg.png.is_empty() && msg.patches.is_empty(), "{:?}", rects(&msg));
+    assert!(
+        msg.png.is_empty() && msg.patches.is_empty(),
+        "{:?}",
+        rects(&msg)
+    );
 
     // Most of the screen: the whole of it again.
     p.panel.fill(0, 0, 800, 700, 0x40);
@@ -357,7 +447,10 @@ async fn patches_drawn_in_order_keep_the_copy_the_screen() {
     };
     for round in 0..40 {
         let (x, y) = (rand(470) as usize, rand(262) as usize);
-        let (cw, ch) = (1 + rand(480 - x as u32) as usize, 1 + rand(272 - y as u32) as usize);
+        let (cw, ch) = (
+            1 + rand(480 - x as u32) as usize,
+            1 + rand(272 - y as u32) as usize,
+        );
         p.panel.fill(x, y, cw.min(60), ch.min(40), rand(256) as u8);
         if round % 3 == 0 {
             continue;

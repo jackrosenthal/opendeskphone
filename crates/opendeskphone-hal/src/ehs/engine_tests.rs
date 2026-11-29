@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use super::jabra;
-use super::plantronics::{encode, Packet, Parser};
+use super::plantronics::{Packet, Parser, encode};
 use super::*;
 use crate::Result;
 
@@ -116,7 +116,9 @@ impl EhsHost for Host {
 
 /// A Jabra headset: acknowledges everything, completes capability
 /// exchanges, and presses a button when `on_command` says so.
-fn jabra_headset(mut on_command: impl FnMut(&mut World, u8) -> Vec<u8>) -> impl FnMut(&mut World, &[u8]) -> Vec<u8> {
+fn jabra_headset(
+    mut on_command: impl FnMut(&mut World, u8) -> Vec<u8>,
+) -> impl FnMut(&mut World, &[u8]) -> Vec<u8> {
     // Inside a capability exchange: bytes still expected, and the payload
     // length to echo back.
     let mut exchange: Option<(usize, usize)> = None;
@@ -163,7 +165,10 @@ fn jabra_headset(mut on_command: impl FnMut(&mut World, u8) -> Vec<u8>) -> impl 
     }
 }
 
-const IDENTITY: Identity = Identity { model_code: [5, 1, 4], firmware: [3, 0, 0] };
+const IDENTITY: Identity = Identity {
+    model_code: [5, 1, 4],
+    firmware: [3, 0, 0],
+};
 
 #[test]
 fn jabra_call_from_ring_to_hang_up() {
@@ -182,11 +187,22 @@ fn jabra_call_from_ring_to_hang_up() {
         }
         _ => vec![],
     });
-    let mut port = FakePort { world: world.clone(), rx: VecDeque::new(), headset };
+    let mut port = FakePort {
+        world: world.clone(),
+        rx: VecDeque::new(),
+        headset,
+    };
     jabra::event_loop(&mut port, IDENTITY, &fast(), &mut Host(world.clone())).unwrap();
 
     let w = world.borrow();
-    assert_eq!(w.actions, [HeadsetAction::ToggleHeadset, HeadsetAction::ToggleMute, HeadsetAction::ToggleHeadset]);
+    assert_eq!(
+        w.actions,
+        [
+            HeadsetAction::ToggleHeadset,
+            HeadsetAction::ToggleMute,
+            HeadsetAction::ToggleHeadset
+        ]
+    );
     // The initialization: INIT, then each capability with its payload.
     let init: Vec<u8> = [
         vec![jabra::INIT],
@@ -203,46 +219,96 @@ fn jabra_call_from_ring_to_hang_up() {
     // mute, mute active, acknowledge on-hook, call inactive.
     assert_eq!(
         &w.written[init.len()..],
-        [jabra::RING, jabra::ACK, jabra::CALL_ACTIVE, jabra::ACK, jabra::MUTE_ACTIVE, jabra::ACK, jabra::CALL_INACTIVE]
+        [
+            jabra::RING,
+            jabra::ACK,
+            jabra::CALL_ACTIVE,
+            jabra::ACK,
+            jabra::MUTE_ACTIVE,
+            jabra::ACK,
+            jabra::CALL_INACTIVE
+        ]
     );
 }
 
 #[test]
 fn jabra_reaction_table() {
-    use jabra::{react, State::*};
     use HeadsetAction::*;
+    use jabra::{State::*, react};
     // Idle: the hook button starts a call; redial also redials.
     let r = react(Disconnected, jabra::EV_GO_OFF_HOOK, false);
-    assert_eq!((r.answer, r.action, r.then, r.state), (Some(jabra::ACK), Some(ToggleHeadset), None, Disconnected));
+    assert_eq!(
+        (r.answer, r.action, r.then, r.state),
+        (Some(jabra::ACK), Some(ToggleHeadset), None, Disconnected)
+    );
     let r = react(Disconnected, jabra::EV_REDIAL, false);
     assert_eq!((r.action, r.then), (Some(ToggleHeadset), Some(Redial)));
     // Ringing: answer or reject.
     let r = react(Ringing, jabra::EV_GO_OFF_HOOK, false);
-    assert_eq!((r.action, r.state), (Some(ToggleHeadset), RingingConnecting));
-    assert_eq!(react(Ringing, jabra::EV_REJECT_CALL, false).action, Some(RejectCall));
-    assert_eq!(react(RingingConnecting, jabra::EV_REJECT_CALL, false).action, Some(RejectCall));
+    assert_eq!(
+        (r.action, r.state),
+        (Some(ToggleHeadset), RingingConnecting)
+    );
+    assert_eq!(
+        react(Ringing, jabra::EV_REJECT_CALL, false).action,
+        Some(RejectCall)
+    );
+    assert_eq!(
+        react(RingingConnecting, jabra::EV_REJECT_CALL, false).action,
+        Some(RejectCall)
+    );
     // In a call: mute toggles only when it changes something.
-    assert_eq!(react(Connected, jabra::EV_MUTE_ON, false).action, Some(ToggleMute));
+    assert_eq!(
+        react(Connected, jabra::EV_MUTE_ON, false).action,
+        Some(ToggleMute)
+    );
     assert_eq!(react(Connected, jabra::EV_MUTE_OFF, false).action, None);
-    assert_eq!(react(ConnectedMuted, jabra::EV_MUTE_OFF, false).action, Some(ToggleMute));
+    assert_eq!(
+        react(ConnectedMuted, jabra::EV_MUTE_OFF, false).action,
+        Some(ToggleMute)
+    );
     assert_eq!(react(ConnectedMuted, jabra::EV_MUTE_ON, false).action, None);
-    assert_eq!(react(Connected, jabra::EV_GO_ON_HOOK, false).action, Some(ToggleHeadset));
-    assert_eq!(react(ConnectedMuted, jabra::EV_GO_ON_HOOK, false).action, Some(ToggleHeadset));
+    assert_eq!(
+        react(Connected, jabra::EV_GO_ON_HOOK, false).action,
+        Some(ToggleHeadset)
+    );
+    assert_eq!(
+        react(ConnectedMuted, jabra::EV_GO_ON_HOOK, false).action,
+        Some(ToggleHeadset)
+    );
     // The ping is acknowledged anywhere.
-    assert_eq!(react(Connected, jabra::TEST, false).answer, Some(jabra::ACK));
+    assert_eq!(
+        react(Connected, jabra::TEST, false).answer,
+        Some(jabra::ACK)
+    );
     // A known event in the wrong state is refused; an unknown byte, or INIT
     // while idle, starts over.
-    assert_eq!(react(Disconnected, jabra::EV_MUTE_ON, false).answer, Some(jabra::NACK));
-    assert_eq!(react(Connected, jabra::EV_REJECT_CALL, false).answer, Some(jabra::NACK));
+    assert_eq!(
+        react(Disconnected, jabra::EV_MUTE_ON, false).answer,
+        Some(jabra::NACK)
+    );
+    assert_eq!(
+        react(Connected, jabra::EV_REJECT_CALL, false).answer,
+        Some(jabra::NACK)
+    );
     assert!(react(Connected, 0x99, false).reinit);
     assert!(react(Disconnected, jabra::INIT, false).reinit);
-    assert_eq!(react(Connected, jabra::INIT, false).answer, Some(jabra::NACK));
+    assert_eq!(
+        react(Connected, jabra::INIT, false).answer,
+        Some(jabra::NACK)
+    );
     // With a Bluetooth headset in control nothing reaches the phone and the
     // adapter is put back on-hook.
     let r = react(Ringing, jabra::EV_GO_OFF_HOOK, true);
-    assert_eq!((r.action, r.send, r.state), (None, Some(jabra::CALL_INACTIVE), Disconnected));
+    assert_eq!(
+        (r.action, r.send, r.state),
+        (None, Some(jabra::CALL_INACTIVE), Disconnected)
+    );
     let r = react(Connected, jabra::EV_MUTE_ON, true);
-    assert_eq!((r.action, r.send, r.state), (None, Some(jabra::CALL_INACTIVE), Disconnected));
+    assert_eq!(
+        (r.action, r.send, r.state),
+        (None, Some(jabra::CALL_INACTIVE), Disconnected)
+    );
 }
 
 #[test]
@@ -267,16 +333,26 @@ fn jabra_silence_is_pinged_and_a_dead_adapter_ends_the_loop() {
         // One ping belongs to initialization; two more are keepalives.
         if pings > 3 { vec![] } else { inner(w, data) }
     };
-    let mut port = FakePort { world: world.clone(), rx: VecDeque::new(), headset };
+    let mut port = FakePort {
+        world: world.clone(),
+        rx: VecDeque::new(),
+        headset,
+    };
     jabra::event_loop(&mut port, IDENTITY, &fast(), &mut Host(world.clone())).unwrap();
     // After the silent pings the daemon tried INIT again, four times.
     let w = world.borrow();
-    assert!(w.written.ends_with(&[jabra::INIT; 4]), "{:02x?}", &w.written[w.written.len() - 10..]);
+    assert!(
+        w.written.ends_with(&[jabra::INIT; 4]),
+        "{:02x?}",
+        &w.written[w.written.len() - 10..]
+    );
 }
 
 /// A Plantronics headset: acknowledges commands and answers the ping, and
 /// lets `on_packet` add packets of its own.
-fn plantronics_headset(mut on_packet: impl FnMut(&mut World, &Packet) -> Vec<Packet>) -> impl FnMut(&mut World, &[u8]) -> Vec<u8> {
+fn plantronics_headset(
+    mut on_packet: impl FnMut(&mut World, &Packet) -> Vec<Packet>,
+) -> impl FnMut(&mut World, &[u8]) -> Vec<u8> {
     let mut parser = Parser::new();
     move |w, data| {
         let mut out = Vec::new();
@@ -300,7 +376,11 @@ fn sent_packets(written: &[u8]) -> Vec<(char, char, String)> {
         .into_iter()
         .map(|p| {
             let p = p.unwrap();
-            (p.header.0 as char, p.header.1 as char, String::from_utf8(p.payload).unwrap())
+            (
+                p.header.0 as char,
+                p.header.1 as char,
+                String::from_utf8(p.payload).unwrap(),
+            )
         })
         .collect()
 }
@@ -311,13 +391,20 @@ fn plantronics_reset_ring_answer_and_queries() {
     world.borrow_mut().status.ringing = true;
     let mut answered = false;
     let headset = plantronics_headset(move |w, p| {
-        let text = |kind: u8, code: u8, payload: &[u8]| Packet { header: (kind, code), payload: payload.to_vec() };
+        let text = |kind: u8, code: u8, payload: &[u8]| Packet {
+            header: (kind, code),
+            payload: payload.to_vec(),
+        };
         match (p.header, &p.payload[..]) {
             // Ringing: the user presses the button, and the headset asks
             // what the phone can do.
             ((b'!', b'A'), b"aRm") if !answered => {
                 answered = true;
-                vec![text(b'!', b'A', b"A"), text(b'?', b'C', b""), text(b'?', b'V', b"")]
+                vec![
+                    text(b'!', b'A', b"A"),
+                    text(b'?', b'C', b""),
+                    text(b'?', b'V', b""),
+                ]
             }
             // The call is on the headset and no longer ringing: done.
             ((b'!', b'A'), b"Arm") => {
@@ -327,16 +414,30 @@ fn plantronics_reset_ring_answer_and_queries() {
             _ => vec![],
         }
     });
-    let mut port = FakePort { world: world.clone(), rx: VecDeque::new(), headset };
+    let mut port = FakePort {
+        world: world.clone(),
+        rx: VecDeque::new(),
+        headset,
+    };
     pehs::event_loop(&mut port, &fast(), &mut Host(world.clone())).unwrap();
 
     let w = world.borrow();
     assert_eq!(w.actions, [HeadsetAction::ToggleHeadset]);
     let sent = sent_packets(&w.written);
-    let have = |kind: char, code: char, payload: &str| sent.iter().position(|p| *p == (kind, code, payload.to_string()));
+    let have = |kind: char, code: char, payload: &str| {
+        sent.iter()
+            .position(|p| *p == (kind, code, payload.to_string()))
+    };
     // Hard reset first: "!!", the ping, then the hook state (which already
     // shows the ringing that began meanwhile).
-    assert_eq!(&sent[..3], [('!', '!', String::new()), ('?', 'P', String::new()), ('!', 'A', "aRm".into())]);
+    assert_eq!(
+        &sent[..3],
+        [
+            ('!', '!', String::new()),
+            ('?', 'P', String::new()),
+            ('!', 'A', "aRm".into())
+        ]
+    );
     // Ringing is reported, the button press acknowledged, and the queries
     // answered with the stock capability and version texts.
     let ring = have('!', 'A', "aRm").expect("ring reported");
@@ -345,14 +446,21 @@ fn plantronics_reset_ring_answer_and_queries() {
     assert!(have('+', 'C', "").unwrap() < have('I', 'C', "0Adimrt").unwrap());
     assert!(have('+', 'V', "").unwrap() < have('I', 'V', "010103").unwrap());
     // Once the phone moved the call to the headset, the audio letter is up.
-    assert!(sent.iter().any(|p| p.0 == '!' && p.1 == 'A' && p.2.starts_with('A')));
+    assert!(
+        sent.iter()
+            .any(|p| p.0 == '!' && p.1 == 'A' && p.2.starts_with('A'))
+    );
 }
 
 #[test]
 fn plantronics_gives_up_after_two_failed_resets() {
     let world: Shared = Rc::default();
     // Nothing answers.
-    let mut port = FakePort { world: world.clone(), rx: VecDeque::new(), headset: |_: &mut World, _: &[u8]| vec![] };
+    let mut port = FakePort {
+        world: world.clone(),
+        rx: VecDeque::new(),
+        headset: |_: &mut World, _: &[u8]| vec![],
+    };
     pehs::event_loop(&mut port, &fast(), &mut Host(world.clone())).unwrap();
     let sent = sent_packets(&world.borrow().written);
     // The hard reset's "!!" went unanswered; the soft reset's ping too.
@@ -370,16 +478,34 @@ fn auto_mode_finds_a_jabra_adapter() {
     });
     // The adapter only understands its own line settings.
     let headset = move |w: &mut World, data: &[u8]| {
-        if w.config == Some(SerialConfig::JABRA) { jabra(w, data) } else { vec![] }
+        if w.config == Some(SerialConfig::JABRA) {
+            jabra(w, data)
+        } else {
+            vec![]
+        }
     };
     world.borrow_mut().status.ringing = true;
-    let mut port = FakePort { world: world.clone(), rx: VecDeque::new(), headset };
-    run(&mut port, EhsMode::Auto, IDENTITY, &fast(), &mut Host(world.clone())).unwrap();
+    let mut port = FakePort {
+        world: world.clone(),
+        rx: VecDeque::new(),
+        headset,
+    };
+    run(
+        &mut port,
+        EhsMode::Auto,
+        IDENTITY,
+        &fast(),
+        &mut Host(world.clone()),
+    )
+    .unwrap();
     let w = world.borrow();
     assert_eq!(w.adapters, [Some(Adapter::Jabra), None]);
     // Plantronics was probed first, three times, at its own settings.
     let probe = encode((b'?', b'P'), b"").unwrap();
-    assert_eq!(&w.written[..probe.len() * 3], [probe.clone(), probe.clone(), probe].concat());
+    assert_eq!(
+        &w.written[..probe.len() * 3],
+        [probe.clone(), probe.clone(), probe].concat()
+    );
 }
 
 #[test]
@@ -405,7 +531,10 @@ impl EhsPort for Announcer {
             return Ok(0);
         }
         let stream = [b"\x00\xff".as_slice(), super::wifi::HELLO_MAGIC].concat();
-        let n = buf.len().min(3).min(stream.len() - self.sent % stream.len());
+        let n = buf
+            .len()
+            .min(3)
+            .min(stream.len() - self.sent % stream.len());
         let at = self.sent % stream.len();
         buf[..n].copy_from_slice(&stream[at..at + n]);
         self.sent += n;
@@ -430,8 +559,18 @@ unsafe impl Send for Announcer {}
 fn auto_mode_hears_a_wifi_adapter_without_writing() {
     let world: Shared = Rc::default();
     world.borrow_mut().wifi = true;
-    let mut port = Announcer { world: world.clone(), sent: 0 };
-    let ended = run(&mut port, EhsMode::Auto, IDENTITY, &fast(), &mut Host(world.clone())).unwrap();
+    let mut port = Announcer {
+        world: world.clone(),
+        sent: 0,
+    };
+    let ended = run(
+        &mut port,
+        EhsMode::Auto,
+        IDENTITY,
+        &fast(),
+        &mut Host(world.clone()),
+    )
+    .unwrap();
     assert_eq!(ended, Ended::WifiAdapter);
     assert!(world.borrow().written.is_empty());
 }

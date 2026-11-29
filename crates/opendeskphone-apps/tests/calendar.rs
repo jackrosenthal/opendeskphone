@@ -18,7 +18,11 @@ const NOV_14_0100_UTC: u64 = 1_794_618_000;
 
 fn rig(model: Model) -> Rig {
     let clock = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(NOV_14_0100_UTC));
-    let config = FakeConfig { utc_offset: -7 * 3600, wall_time: Some(clock), ..Default::default() };
+    let config = FakeConfig {
+        utc_offset: -7 * 3600,
+        wall_time: Some(clock),
+        ..Default::default()
+    };
     let mut r = Rig::with_root(staged(), config, model);
     r.launch(APP);
     r
@@ -63,12 +67,18 @@ fn on_the_touchscreen_a_swipe_or_a_button_turns_the_month() {
     let mut r = rig(Model::D80);
     assert_eq!(month(&r), "November 2026");
     assert_eq!(today(&r).as_deref(), Some("13"));
-    assert!(r.ui.highlighted(APP).is_empty(), "today is a disc, not a highlighted cell");
+    assert!(
+        r.ui.highlighted(APP).is_empty(),
+        "today is a disc, not a highlighted cell"
+    );
     // The back button leaves, and the buttons turn the month: no
     // softkeys in the current month.
     assert_eq!(r.ui.softkeys(APP), [] as [&str; 0]);
     // The weekdays have room for their names.
-    assert_eq!(r.ui.texts(APP)[2..9], ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]);
+    assert_eq!(
+        r.ui.texts(APP)[2..9],
+        ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+    );
 
     // To the left: the next month comes in; to the right, the one before.
     swipe(&mut r, (600, 500), (200, 520));

@@ -74,12 +74,23 @@ fn summary(s: &NetState) -> String {
     let wifi = match &s.wifi.status {
         WifiStatus::Disconnected => "disconnected".to_string(),
         WifiStatus::Connecting { ssid: n } => format!("connecting to {}", ssid(n)),
-        WifiStatus::Connected { ssid: n, bssid, signal_dbm, freq_mhz } => {
-            format!("connected to {} at {bssid}, {signal_dbm} dBm, {freq_mhz} MHz", ssid(n))
+        WifiStatus::Connected {
+            ssid: n,
+            bssid,
+            signal_dbm,
+            freq_mhz,
+        } => {
+            format!(
+                "connected to {} at {bssid}, {signal_dbm} dBm, {freq_mhz} MHz",
+                ssid(n)
+            )
         }
         WifiStatus::Failed { ssid: n, failure } => format!("failed on {}: {failure:?}", ssid(n)),
     };
-    let ipv4 = s.ipv4.as_ref().map(|v| format!("{}/{} via {:?}", v.address, v.prefix_len, v.gateways));
+    let ipv4 = s
+        .ipv4
+        .as_ref()
+        .map(|v| format!("{}/{} via {:?}", v.address, v.prefix_len, v.gateways));
     format!(
         "uplink {:?} on {:?}, ipv4 {}, Wi-Fi {} (adapter {}, scanning {}, {} networks)",
         s.uplink,
@@ -95,7 +106,13 @@ fn summary(s: &NetState) -> String {
 /// One ping; the round trip, or `None` after a second.
 async fn ping(dst: Ipv4Addr, seq: u16) -> Option<Duration> {
     // SAFETY: plain socket(2); the result is checked before being wrapped.
-    let fd = unsafe { libc::socket(libc::AF_INET, libc::SOCK_RAW | libc::SOCK_NONBLOCK, libc::IPPROTO_ICMP) };
+    let fd = unsafe {
+        libc::socket(
+            libc::AF_INET,
+            libc::SOCK_RAW | libc::SOCK_NONBLOCK,
+            libc::IPPROTO_ICMP,
+        )
+    };
     if fd < 0 {
         eprintln!("raw ICMP socket: {}", std::io::Error::last_os_error());
         return None;
@@ -128,13 +145,24 @@ async fn ping(dst: Ipv4Addr, seq: u16) -> Option<Duration> {
         loop {
             let mut g = fd.readable().await.ok()?;
             // SAFETY: the pointer and length describe `buf`.
-            let n = unsafe { libc::recv(g.get_inner().as_raw_fd(), buf.as_mut_ptr().cast(), buf.len(), 0) };
+            let n = unsafe {
+                libc::recv(
+                    g.get_inner().as_raw_fd(),
+                    buf.as_mut_ptr().cast(),
+                    buf.len(),
+                    0,
+                )
+            };
             if n < 0 {
                 g.clear_ready();
                 continue;
             }
             let ihl = (buf[0] & 0xf) as usize * 4;
-            if n as usize >= ihl + 8 && buf[12..16] == dst.octets() && buf[ihl] == 0 && buf[ihl + 6..ihl + 8] == seq.to_be_bytes() {
+            if n as usize >= ihl + 8
+                && buf[12..16] == dst.octets()
+                && buf[ihl] == 0
+                && buf[ihl + 6..ihl + 8] == seq.to_be_bytes()
+            {
                 return Some(start.elapsed());
             }
         }
@@ -151,17 +179,28 @@ fn main() {
     // Before any thread starts: a process with threads cannot enter a new
     // user namespace.
     enter_namespace().expect("entering a new network namespace");
-    println!("joining the namespace: nsenter --target {} --user --net --preserve-credentials", std::process::id());
+    println!(
+        "joining the namespace: nsenter --target {} --user --net --preserve-credentials",
+        std::process::id()
+    );
     let ssid = std::fs::read(&args.ssid_file).expect("reading the SSID");
     let ssid = ssid.strip_suffix(b"\n").unwrap_or(&ssid).to_vec();
     let security = if args.open {
         WifiSecurity::Open
     } else {
         let mut line = String::new();
-        std::io::stdin().lock().read_line(&mut line).expect("reading the passphrase");
-        WifiSecurity::Wpa2Psk { passphrase: line.trim_end_matches(['\r', '\n']).to_string() }
+        std::io::stdin()
+            .lock()
+            .read_line(&mut line)
+            .expect("reading the passphrase");
+        WifiSecurity::Wpa2Psk {
+            passphrase: line.trim_end_matches(['\r', '\n']).to_string(),
+        }
     };
-    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
     rt.block_on(run(args, ssid, security));
 }
 
@@ -169,20 +208,34 @@ async fn run(args: Args, ssid: Vec<u8>, security: WifiSecurity) {
     let mut nl = Netlink::new().unwrap();
     let lo = nl.link_by_name("lo").await.unwrap().unwrap().index;
     nl.set_up(lo, true).await.unwrap();
-    nl.add_veth("eslan", "essw").await.expect("creating the stand-in LAN port");
+    nl.add_veth("eslan", "essw")
+        .await
+        .expect("creating the stand-in LAN port");
     let mut cfg = NetConfig::new("D60", "esp-probe", None);
-    cfg.ifaces = IfaceNames { conduit: None, lan: "eslan".into(), pc: None, bridge: "esbr".into() };
+    cfg.ifaces = IfaceNames {
+        conduit: None,
+        lan: "eslan".into(),
+        pc: None,
+        bridge: "esbr".into(),
+    };
     cfg.ntp.enabled = false;
     cfg.lldp.enabled = false;
     cfg.wifi = Some(WifiConfig {
         iface: "eswl0".into(),
-        adapter: Some(EspAdapter { tty: args.tty.clone(), max_baud: args.max_baud, firmware: None }),
+        adapter: Some(EspAdapter {
+            tty: args.tty.clone(),
+            max_baud: args.max_baud,
+            firmware: None,
+        }),
         ethernet_grace: Duration::from_secs(2),
         networks: vec![WifiNetwork {
             ssid,
             security,
             hidden: args.hidden,
-            ipv4: Ipv4Config::Dhcp { arp_check: true, requested_ip: None },
+            ipv4: Ipv4Config::Dhcp {
+                arp_check: true,
+                requested_ip: None,
+            },
         }],
     });
     let mgr = NetManager::start(cfg).unwrap();
@@ -224,7 +277,10 @@ async fn run(args: Args, ssid: Vec<u8>, security: WifiSecurity) {
             pinged = Some(gw);
             for seq in 1..=5 {
                 match ping(gw, seq).await {
-                    Some(rtt) => println!("        ping {gw}: seq {seq}, {:.1} ms", rtt.as_secs_f64() * 1000.0),
+                    Some(rtt) => println!(
+                        "        ping {gw}: seq {seq}, {:.1} ms",
+                        rtt.as_secs_f64() * 1000.0
+                    ),
                     None => println!("        ping {gw}: seq {seq}, no answer"),
                 }
                 tokio::time::sleep(Duration::from_millis(200)).await;

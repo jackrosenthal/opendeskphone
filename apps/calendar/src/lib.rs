@@ -132,7 +132,9 @@ impl Grid {
     /// Touch: lays the rows of days out for a month of `weeks` weeks, so
     /// that they use the height there is.
     fn fit(&mut self, weeks: u32) {
-        let Some((top, room, col_w)) = self.days else { return };
+        let Some((top, room, col_w)) = self.days else {
+            return;
+        };
         if weeks == self.weeks {
             return;
         }
@@ -163,7 +165,11 @@ impl Calendar {
         // screen's title, between the buttons that turn the month.
         let (title, turn, top) = if m.keys {
             ui::clear(ROOT);
-            let title = ui::create(WidgetKind::Text, ROOT, Rect::new(0, 0, m.width, m.title_height));
+            let title = ui::create(
+                WidgetKind::Text,
+                ROOT,
+                Rect::new(0, 0, m.width, m.title_height),
+            );
             ui::set_font(title, Font::Title);
             ui::set_align(title, Align::Center);
             (title, None, m.title_height)
@@ -171,19 +177,31 @@ impl Calendar {
             let area = screen("Calendar");
             let h = m.row_height;
             let row = Rect::new(GAP as i16, area.y + (GAP / 2) as i16, m.width - 2 * GAP, h);
-            let prev = Button::with_icon(ROOT, Rect::new(row.x, row.y, h, h), Icon::Left, Look::Secondary);
+            let prev = Button::with_icon(
+                ROOT,
+                Rect::new(row.x, row.y, h, h),
+                Icon::Left,
+                Look::Secondary,
+            );
             let next = Button::with_icon(
                 ROOT,
                 Rect::new(row.x + (row.width - h) as i16, row.y, h, h),
                 Icon::Right,
                 Look::Secondary,
             );
-            let title = ui::create(WidgetKind::Text, ROOT, Rect::new(row.x + h as i16, row.y, row.width - 2 * h, h));
+            let title = ui::create(
+                WidgetKind::Text,
+                ROOT,
+                Rect::new(row.x + h as i16, row.y, row.width - 2 * h, h),
+            );
             ui::set_font(title, Font::Title);
             ui::set_align(title, Align::Center);
             (title, Some((prev, next)), area.y as u16 + h + GAP)
         };
-        ui::claim_keys(ROOT, &[Key::Left, Key::Right, Key::Up, Key::Down, Key::Cancel]);
+        ui::claim_keys(
+            ROOT,
+            &[Key::Left, Key::Right, Key::Up, Key::Down, Key::Cancel],
+        );
         // Touch: a swipe turns the month.
         ui::claim_touch(ROOT, !m.keys);
 
@@ -333,7 +351,11 @@ impl Calendar {
         if let Some(disc) = grid.disc {
             Self::draw_disc(disc, disc_at);
             let away = today.is_none();
-            set_keys(&if away { vec![Softkey::new(SK_TODAY, "Today")] } else { Vec::new() });
+            set_keys(&if away {
+                vec![Softkey::new(SK_TODAY, "Today")]
+            } else {
+                Vec::new()
+            });
         }
     }
 
@@ -412,7 +434,10 @@ impl App for Calendar {
                 // A swipe to the left brings the next month in from the
                 // right, as a page is turned.
                 if let Touch::DragEnd((from, to)) = t {
-                    let (dx, dy) = (i32::from(to.x) - i32::from(from.x), i32::from(to.y) - i32::from(from.y));
+                    let (dx, dy) = (
+                        i32::from(to.x) - i32::from(from.x),
+                        i32::from(to.y) - i32::from(from.y),
+                    );
                     if dx.abs() >= SWIPE && dx.abs() > dy.abs() {
                         step = if dx < 0 { 1 } else { -1 };
                     }

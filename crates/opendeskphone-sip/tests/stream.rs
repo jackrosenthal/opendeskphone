@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::{base_config, phone_with, wait, Msg};
+use common::{Msg, base_config, phone_with, wait};
 use opendeskphone_sip::{AccountConfig, TlsConfig};
 use opendeskphone_state::{AccountId, Accounts, Registration, Transport};
 use std::sync::{Arc, Mutex};
@@ -29,18 +29,30 @@ async fn serve<S: AsyncRead + AsyncWrite + Unpin>(mut s: S, log: Arc<Mutex<Vec<M
             let head = String::from_utf8_lossy(&buf[..end + 4]).into_owned();
             let len: usize = head
                 .lines()
-                .find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse().unwrap_or(0)))
+                .find_map(|l| {
+                    l.to_ascii_lowercase()
+                        .strip_prefix("content-length:")
+                        .map(|v| v.trim().parse().unwrap_or(0))
+                })
                 .unwrap_or(0);
             if buf.len() < end + 4 + len {
                 break;
             }
             let text = String::from_utf8_lossy(&buf[..end + 4 + len]).into_owned();
             buf.drain(..end + 4 + len);
-            let Some(m) = Msg::parse(&text, "127.0.0.1:1".parse().unwrap()) else { continue };
+            let Some(m) = Msg::parse(&text, "127.0.0.1:1".parse().unwrap()) else {
+                continue;
+            };
             log.lock().unwrap().push(m.clone());
             if m.is_request() {
-                let extra = m.header("Contact").map(|c| vec![("Contact", c.to_string())]).unwrap_or_default();
-                if s.write_all(m.reply(200, "OK", &extra, "").as_bytes()).await.is_err() {
+                let extra = m
+                    .header("Contact")
+                    .map(|c| vec![("Contact", c.to_string())])
+                    .unwrap_or_default();
+                if s.write_all(m.reply(200, "OK", &extra, "").as_bytes())
+                    .await
+                    .is_err()
+                {
                     return;
                 }
             }
@@ -59,7 +71,12 @@ async fn registered(transport: Transport, port: u16, tls: TlsConfig) -> bool {
     cfg.accounts.push(a);
     let p = phone_with("100", cfg, 4000).await;
     for _ in 0..150 {
-        match p.store.get::<Accounts>().get(AccountId(0)).map(|a| a.registration.clone()) {
+        match p
+            .store
+            .get::<Accounts>()
+            .get(AccountId(0))
+            .map(|a| a.registration.clone())
+        {
             Some(Registration::Registered { .. }) => return true,
             Some(Registration::Failed { code, reason, .. }) => {
                 eprintln!("registration failed: {code} {reason}");
@@ -84,8 +101,19 @@ async fn register_over_tcp() {
     });
     assert!(registered(Transport::Tcp, port, TlsConfig::default()).await);
     let reg = wait("REGISTER", || log.lock().unwrap().first().cloned()).await;
-    assert!(reg.header("Via").unwrap().starts_with("SIP/2.0/TCP "), "{:?}", reg.header("Via"));
-    assert!(reg.header("Contact").unwrap().to_ascii_lowercase().contains(";transport=tcp"), "{:?}", reg.header("Contact"));
+    assert!(
+        reg.header("Via").unwrap().starts_with("SIP/2.0/TCP "),
+        "{:?}",
+        reg.header("Via")
+    );
+    assert!(
+        reg.header("Contact")
+            .unwrap()
+            .to_ascii_lowercase()
+            .contains(";transport=tcp"),
+        "{:?}",
+        reg.header("Contact")
+    );
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -110,25 +138,35 @@ async fn a_new_address_registers_over_a_new_connection() {
     a.mwi_subscribe = false;
     cfg.accounts.push(a);
     let p = phone_with("100", cfg.clone(), 4000).await;
-    let registers_on = |n: usize| conns.lock().unwrap().get(n).is_some_and(|l| l.lock().unwrap().iter().any(|m| m.method() == "REGISTER"));
+    let registers_on = |n: usize| {
+        conns
+            .lock()
+            .unwrap()
+            .get(n)
+            .is_some_and(|l| l.lock().unwrap().iter().any(|m| m.method() == "REGISTER"))
+    };
     wait("a REGISTER", || registers_on(0).then_some(())).await;
     // The old connection could still carry it on loopback; a phone that
     // moved must not count on that.
     cfg.local_ip = std::net::IpAddr::V4(std::net::Ipv4Addr::new(127, 0, 0, 2));
     p.handle.reconfigure(cfg);
-    wait("a REGISTER on a new connection", || registers_on(1).then_some(())).await;
+    wait("a REGISTER on a new connection", || {
+        registers_on(1).then_some(())
+    })
+    .await;
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn register_over_tls() {
     let certs: Vec<_> = rustls_pemfile::certs(&mut &CERT[..]).flatten().collect();
     let key = rustls_pemfile::private_key(&mut &KEY[..]).unwrap().unwrap();
-    let server = rustls::ServerConfig::builder_with_provider(Arc::new(rustls_rustcrypto::provider()))
-        .with_safe_default_protocol_versions()
-        .unwrap()
-        .with_no_client_auth()
-        .with_single_cert(certs, key)
-        .unwrap();
+    let server =
+        rustls::ServerConfig::builder_with_provider(Arc::new(rustls_rustcrypto::provider()))
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(certs, key)
+            .unwrap();
     let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(server));
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -146,23 +184,55 @@ async fn register_over_tls() {
     });
 
     // Checking the certificate against the right root succeeds.
-    let verify = TlsConfig { roots_pem: CA.to_vec(), verify: true, ..Default::default() };
-    assert!(registered(Transport::Tls, port, verify).await, "verified TLS registration");
+    let verify = TlsConfig {
+        roots_pem: CA.to_vec(),
+        verify: true,
+        ..Default::default()
+    };
+    assert!(
+        registered(Transport::Tls, port, verify).await,
+        "verified TLS registration"
+    );
     let reg = wait("REGISTER", || log.lock().unwrap().first().cloned()).await;
-    assert!(reg.header("Via").unwrap().starts_with("SIP/2.0/TLS "), "{:?}", reg.header("Via"));
-    assert!(reg.header("Contact").unwrap().to_ascii_lowercase().contains(";transport=tls"), "{:?}", reg.header("Contact"));
+    assert!(
+        reg.header("Via").unwrap().starts_with("SIP/2.0/TLS "),
+        "{:?}",
+        reg.header("Via")
+    );
+    assert!(
+        reg.header("Contact")
+            .unwrap()
+            .to_ascii_lowercase()
+            .contains(";transport=tls"),
+        "{:?}",
+        reg.header("Contact")
+    );
 
     // Stock's default: no certificate check.
     log.lock().unwrap().clear();
-    assert!(registered(Transport::Tls, port, TlsConfig::default()).await, "unverified TLS registration");
+    assert!(
+        registered(Transport::Tls, port, TlsConfig::default()).await,
+        "unverified TLS registration"
+    );
 
     // Checking with no roots configured cannot connect.
-    assert!(opendeskphone_sip::tls::client_config(&TlsConfig { roots_pem: Vec::new(), verify: true, ..Default::default() }).is_err());
+    assert!(
+        opendeskphone_sip::tls::client_config(&TlsConfig {
+            roots_pem: Vec::new(),
+            verify: true,
+            ..Default::default()
+        })
+        .is_err()
+    );
 }
 
 /// A port nothing listens on right now.
 fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+    std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
 }
 
 const OPTIONS: &str = "OPTIONS sip:100@127.0.0.1 SIP/2.0\r\nVia: SIP/2.0/TCP 127.0.0.1:9;branch=z9hG4bKin1\r\nMax-Forwards: 70\r\n\
@@ -172,13 +242,19 @@ const OPTIONS: &str = "OPTIONS sip:100@127.0.0.1 SIP/2.0\r\nVia: SIP/2.0/TCP 127
 async fn ask<S: AsyncRead + AsyncWrite + Unpin>(mut s: S) -> String {
     s.write_all(OPTIONS.as_bytes()).await.unwrap();
     let mut buf = vec![0u8; 4096];
-    let n = tokio::time::timeout(std::time::Duration::from_secs(5), s.read(&mut buf)).await.expect("an answer").unwrap();
+    let n = tokio::time::timeout(std::time::Duration::from_secs(5), s.read(&mut buf))
+        .await
+        .expect("an answer")
+        .unwrap();
     String::from_utf8_lossy(&buf[..n]).into_owned()
 }
 
 /// A registrar on TCP for the phone to register with (and so to have a
 /// TCP or TLS account at all).
-async fn stream_phone(transport: Transport, configure: impl FnOnce(&mut opendeskphone_sip::SipConfig)) -> common::Phone {
+async fn stream_phone(
+    transport: Transport,
+    configure: impl FnOnce(&mut opendeskphone_sip::SipConfig),
+) -> common::Phone {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     tokio::spawn(async move {
@@ -202,15 +278,24 @@ async fn accepts_connections_over_tcp() {
     let p = stream_phone(Transport::Tcp, |cfg| cfg.tcp_port = Some(port)).await;
     let _ = &p;
     // The PBX's connection is gone; it opens one to the phone.
-    let stream = wait("the TCP listener", || std::net::TcpStream::connect(("127.0.0.1", port)).ok()).await;
+    let stream = wait("the TCP listener", || {
+        std::net::TcpStream::connect(("127.0.0.1", port)).ok()
+    })
+    .await;
     stream.set_nonblocking(true).unwrap();
     let answer = ask(tokio::net::TcpStream::from_std(stream).unwrap()).await;
     assert!(answer.starts_with("SIP/2.0 200"), "{answer}");
     assert!(answer.contains("Call-ID: listener-test"));
     // The Contact we register names the listening port.
     wait("registration", || {
-        matches!(p.store.get::<Accounts>().get(AccountId(0)).map(|a| a.registration.clone()), Some(Registration::Registered { .. }))
-            .then_some(())
+        matches!(
+            p.store
+                .get::<Accounts>()
+                .get(AccountId(0))
+                .map(|a| a.registration.clone()),
+            Some(Registration::Registered { .. })
+        )
+        .then_some(())
     })
     .await;
 }
@@ -218,7 +303,11 @@ async fn accepts_connections_over_tcp() {
 #[tokio::test(flavor = "current_thread")]
 async fn accepts_connections_over_tls() {
     let port = free_port();
-    let cert = rustls_pemfile::certs(&mut &CERT[..]).next().unwrap().unwrap().to_vec();
+    let cert = rustls_pemfile::certs(&mut &CERT[..])
+        .next()
+        .unwrap()
+        .unwrap()
+        .to_vec();
     let key = match rustls_pemfile::private_key(&mut &KEY[..]).unwrap().unwrap() {
         rustls::pki_types::PrivateKeyDer::Pkcs8(k) => k.secret_pkcs8_der().to_vec(),
         other => panic!("the test key is not PKCS#8: {other:?}"),
@@ -235,17 +324,21 @@ async fn accepts_connections_over_tls() {
         cfg.tls.server_key_der = key;
     })
     .await;
-    let tcp = wait("the TLS listener", || std::net::TcpStream::connect(("127.0.0.1", port)).ok()).await;
+    let tcp = wait("the TLS listener", || {
+        std::net::TcpStream::connect(("127.0.0.1", port)).ok()
+    })
+    .await;
     tcp.set_nonblocking(true).unwrap();
     let mut roots = rustls::RootCertStore::empty();
     for c in rustls_pemfile::certs(&mut &CA[..]).flatten() {
         roots.add(c).unwrap();
     }
-    let client = rustls::ClientConfig::builder_with_provider(Arc::new(rustls_rustcrypto::provider()))
-        .with_safe_default_protocol_versions()
-        .unwrap()
-        .with_root_certificates(roots)
-        .with_no_client_auth();
+    let client =
+        rustls::ClientConfig::builder_with_provider(Arc::new(rustls_rustcrypto::provider()))
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_root_certificates(roots)
+            .with_no_client_auth();
     let name = rustls::pki_types::ServerName::try_from("pbx.test").unwrap();
     let tls = tokio_rustls::TlsConnector::from(Arc::new(client))
         .connect(name, tokio::net::TcpStream::from_std(tcp).unwrap())
@@ -253,7 +346,10 @@ async fn accepts_connections_over_tls() {
         .expect("TLS handshake with the phone");
     let answer = ask(tls).await;
     assert!(answer.starts_with("SIP/2.0 200"), "{answer}");
-    assert!(std::net::TcpStream::connect(("127.0.0.1", quiet)).is_err(), "no listener without a certificate");
+    assert!(
+        std::net::TcpStream::connect(("127.0.0.1", quiet)).is_err(),
+        "no listener without a certificate"
+    );
 }
 
 /// Installs a marker that sets a DSCP and records each socket it saw as
@@ -268,8 +364,15 @@ fn marks() -> Marks {
         opendeskphone_sip::set_socket_marker(Arc::new(move |fd| {
             let sock = socket2::SockRef::from(&fd);
             sock.set_tos_v4(26 << 2).expect("DSCP can be set");
-            let port = |a: std::io::Result<socket2::SockAddr>| a.ok().and_then(|a| a.as_socket()).map(|a| a.port()).unwrap_or(0);
-            seen.lock().unwrap().push((port(sock.local_addr()), port(sock.peer_addr())));
+            let port = |a: std::io::Result<socket2::SockAddr>| {
+                a.ok()
+                    .and_then(|a| a.as_socket())
+                    .map(|a| a.port())
+                    .unwrap_or(0)
+            };
+            seen.lock()
+                .unwrap()
+                .push((port(sock.local_addr()), port(sock.peer_addr())));
         }));
         log
     })
@@ -290,20 +393,27 @@ async fn sip_sockets_are_marked() {
     assert!(registered(Transport::Tcp, tcp_port, TlsConfig::default()).await);
     let seen = log.lock().unwrap().clone();
     // The UDP socket (no peer) and our TCP connection to the registrar.
-    assert!(seen.iter().any(|(local, peer)| *local != 0 && *peer == 0), "the UDP socket: {seen:?}");
-    assert!(seen.iter().any(|(_, peer)| *peer == tcp_port), "the TCP connection to the registrar: {seen:?}");
+    assert!(
+        seen.iter().any(|(local, peer)| *local != 0 && *peer == 0),
+        "the UDP socket: {seen:?}"
+    );
+    assert!(
+        seen.iter().any(|(_, peer)| *peer == tcp_port),
+        "the TCP connection to the registrar: {seen:?}"
+    );
     // One connection, used for the challenge-free REGISTER: not one per request.
     assert_eq!(seen.iter().filter(|(_, peer)| *peer == tcp_port).count(), 1);
 
     // TLS toward a registrar: the connector marks before the handshake.
     let certs: Vec<_> = rustls_pemfile::certs(&mut &CERT[..]).flatten().collect();
     let key = rustls_pemfile::private_key(&mut &KEY[..]).unwrap().unwrap();
-    let server = rustls::ServerConfig::builder_with_provider(Arc::new(rustls_rustcrypto::provider()))
-        .with_safe_default_protocol_versions()
-        .unwrap()
-        .with_no_client_auth()
-        .with_single_cert(certs, key)
-        .unwrap();
+    let server =
+        rustls::ServerConfig::builder_with_provider(Arc::new(rustls_rustcrypto::provider()))
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(certs, key)
+            .unwrap();
     let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(server));
     let tls = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let tls_port = tls.local_addr().unwrap().port();
@@ -318,7 +428,13 @@ async fn sip_sockets_are_marked() {
         }
     });
     assert!(registered(Transport::Tls, tls_port, TlsConfig::default()).await);
-    assert!(log.lock().unwrap().iter().any(|(_, peer)| *peer == tls_port), "the TLS connection to the registrar");
+    assert!(
+        log.lock()
+            .unwrap()
+            .iter()
+            .any(|(_, peer)| *peer == tls_port),
+        "the TLS connection to the registrar"
+    );
 }
 
 /// Stock's `tls_allow_wildcard_certs`: with it off, a server that its
@@ -329,14 +445,19 @@ async fn wildcard_certificates_can_be_refused() {
     const WILD_CERT: &[u8] = include_bytes!("data/wild-cert.pem");
     const WILD_KEY: &[u8] = include_bytes!("data/wild-key.pem");
     // The certificate names `*.wild.test` and `exact.wild.test`.
-    let certs: Vec<_> = rustls_pemfile::certs(&mut &WILD_CERT[..]).flatten().collect();
-    let key = rustls_pemfile::private_key(&mut &WILD_KEY[..]).unwrap().unwrap();
-    let server = rustls::ServerConfig::builder_with_provider(Arc::new(rustls_rustcrypto::provider()))
-        .with_safe_default_protocol_versions()
+    let certs: Vec<_> = rustls_pemfile::certs(&mut &WILD_CERT[..])
+        .flatten()
+        .collect();
+    let key = rustls_pemfile::private_key(&mut &WILD_KEY[..])
         .unwrap()
-        .with_no_client_auth()
-        .with_single_cert(certs, key)
         .unwrap();
+    let server =
+        rustls::ServerConfig::builder_with_provider(Arc::new(rustls_rustcrypto::provider()))
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(certs, key)
+            .unwrap();
     let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(server));
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -352,17 +473,52 @@ async fn wildcard_certificates_can_be_refused() {
             });
         }
     });
-    let policy = |refuse: bool| TlsConfig { roots_pem: WILD_CA.to_vec(), verify: true, refuse_wildcard_certs: refuse, ..Default::default() };
+    let policy = |refuse: bool| TlsConfig {
+        roots_pem: WILD_CA.to_vec(),
+        verify: true,
+        refuse_wildcard_certs: refuse,
+        ..Default::default()
+    };
     // Allowed (stock's default): the wildcard covers any host of the domain.
-    assert!(opendeskphone_sip::tls::connect(&policy(false), "pbx.wild.test", addr).await.is_ok());
-    assert!(opendeskphone_sip::tls::connect(&policy(false), "exact.wild.test", addr).await.is_ok());
-    assert!(opendeskphone_sip::tls::connect(&policy(false), "pbx.other.test", addr).await.is_err());
+    assert!(
+        opendeskphone_sip::tls::connect(&policy(false), "pbx.wild.test", addr)
+            .await
+            .is_ok()
+    );
+    assert!(
+        opendeskphone_sip::tls::connect(&policy(false), "exact.wild.test", addr)
+            .await
+            .is_ok()
+    );
+    assert!(
+        opendeskphone_sip::tls::connect(&policy(false), "pbx.other.test", addr)
+            .await
+            .is_err()
+    );
     // Refused: only the name written out in the certificate will do.
-    let e = opendeskphone_sip::tls::connect(&policy(true), "pbx.wild.test", addr).await.err().expect("refused");
+    let e = opendeskphone_sip::tls::connect(&policy(true), "pbx.wild.test", addr)
+        .await
+        .err()
+        .expect("refused");
     assert!(e.contains("TLS handshake"), "{e}");
-    assert!(opendeskphone_sip::tls::connect(&policy(true), "exact.wild.test", addr).await.is_ok());
-    assert!(opendeskphone_sip::tls::connect(&policy(true), "EXACT.wild.test", addr).await.is_ok());
+    assert!(
+        opendeskphone_sip::tls::connect(&policy(true), "exact.wild.test", addr)
+            .await
+            .is_ok()
+    );
+    assert!(
+        opendeskphone_sip::tls::connect(&policy(true), "EXACT.wild.test", addr)
+            .await
+            .is_ok()
+    );
     // Without certificate checking the setting has nothing to act on.
-    let lax = TlsConfig { refuse_wildcard_certs: true, ..Default::default() };
-    assert!(opendeskphone_sip::tls::connect(&lax, "pbx.wild.test", addr).await.is_ok());
+    let lax = TlsConfig {
+        refuse_wildcard_certs: true,
+        ..Default::default()
+    };
+    assert!(
+        opendeskphone_sip::tls::connect(&lax, "pbx.wild.test", addr)
+            .await
+            .is_ok()
+    );
 }

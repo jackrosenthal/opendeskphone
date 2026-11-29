@@ -8,12 +8,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
+use log::{error, info};
 use opendeskphone_config::Config;
 use opendeskphone_hal::{Display, Frame, FrameInfo, Rect, Screen};
 use opendeskphone_state::{HealthStatus, Subsystem};
 use opendeskphone_ui::dialplan::DialPlan;
 use opendeskphone_ui::{Ui, UiConfig, UiHandle};
-use log::{error, info};
 
 use super::SharedConfig;
 use super::hal::SharedHal;
@@ -55,28 +55,57 @@ impl ScreenTap {
     /// [`ScreenTap::WAIT`]: not for a thread that must not block.
     pub fn capture(&self, screen: Screen) -> Option<Frame> {
         let generation = self.generation();
-        let stale = |frames: &mut Vec<(Screen, Frame, u64)>| frames.iter().find(|(s, ..)| *s == screen).is_some_and(|(.., of)| *of < generation);
+        let stale = |frames: &mut Vec<(Screen, Frame, u64)>| {
+            frames
+                .iter()
+                .find(|(s, ..)| *s == screen)
+                .is_some_and(|(.., of)| *of < generation)
+        };
         let mut frames = self.frames.lock().ok()?;
         if let Some(ask) = self.ask.get()
             && stale(&mut frames)
         {
             ask();
-            frames = self.taken.wait_timeout_while(frames, Self::WAIT, stale).ok()?.0;
+            frames = self
+                .taken
+                .wait_timeout_while(frames, Self::WAIT, stale)
+                .ok()?
+                .0;
         }
-        frames.iter().find(|(s, ..)| *s == screen).map(|(_, f, _)| f.clone())
+        frames
+            .iter()
+            .find(|(s, ..)| *s == screen)
+            .map(|(_, f, _)| f.clone())
     }
 
     /// Keeps `frame`, the picture on `screen` when `generation` pictures
     /// had been shown.
     fn keep(&self, screen: Screen, info: FrameInfo, pixels: &[u8], generation: u64) {
-        let Ok(mut frames) = self.frames.lock() else { return };
+        let Ok(mut frames) = self.frames.lock() else {
+            return;
+        };
         match frames.iter_mut().find(|(s, ..)| *s == screen) {
             Some((_, f, of)) if f.pixels.len() == pixels.len() => {
                 f.pixels.copy_from_slice(pixels);
                 (f.info, *of) = (info, generation);
             }
-            Some((_, f, of)) => (*f, *of) = (Frame { info, pixels: pixels.to_vec() }, generation),
-            None => frames.push((screen, Frame { info, pixels: pixels.to_vec() }, generation)),
+            Some((_, f, of)) => {
+                (*f, *of) = (
+                    Frame {
+                        info,
+                        pixels: pixels.to_vec(),
+                    },
+                    generation,
+                )
+            }
+            None => frames.push((
+                screen,
+                Frame {
+                    info,
+                    pixels: pixels.to_vec(),
+                },
+                generation,
+            )),
         }
         self.taken.notify_all();
     }
@@ -124,10 +153,15 @@ impl Display for TapDisplay {
 fn ui_config(ctx: &Context, cfg: Option<&Config>) -> UiConfig {
     // The built-in ringtones, and then the user's own in `/nvdata/ringtones`.
     let ringtones = super::ringtones::all(&ctx.paths.nvdata);
-    let mut out = UiConfig { ringtones, ..UiConfig::for_model(ctx.store.model()) };
+    let mut out = UiConfig {
+        ringtones,
+        ..UiConfig::for_model(ctx.store.model())
+    };
     out.ringtone = out.ringtones.first().cloned().unwrap_or_default();
     let Some(cfg) = cfg else { return out };
-    out.time_24h = cfg.localization_setting("time_short_format").is_some_and(|f| f.contains('H') || f.contains('k'));
+    out.time_24h = cfg
+        .localization_setting("time_short_format")
+        .is_some_and(|f| f.contains('H') || f.contains('k'));
     out.utc_offset_secs = crate::tz::utc_offset(&cfg.time().time_zone, crate::sys::now_secs());
     if let Some(v) = cfg.setting_num::<u8>("brightness") {
         out.brightness = v.min(10);
@@ -151,14 +185,26 @@ fn ui_config(ctx: &Context, cfg: Option<&Config>) -> UiConfig {
     out.idle_softkeys = idle_softkeys(&softkeys.keys);
     // The voicemail app reaches the server with its application account;
     // without one, the Messages key calls the voicemail number.
-    out.voicemail_app_account = cfg.appconfig("voicemail").is_some_and(|app| app.child("account").is_some());
-    out.park = cfg.setting("parking_lot_extension").is_some_and(|p| !p.is_empty());
+    out.voicemail_app_account = cfg
+        .appconfig("voicemail")
+        .is_some_and(|app| app.child("account").is_some());
+    out.park = cfg
+        .setting("parking_lot_extension")
+        .is_some_and(|p| !p.is_empty());
     let network = cfg.network();
     out.network_dhcp = network.dhcp;
     out.vlan_discovery = network.vlan_discovery_mode;
-    super::wallpaper::apply(cfg, &opendeskphone_config::Nvdata::new(&ctx.paths.nvdata), &mut out);
+    super::wallpaper::apply(
+        cfg,
+        &opendeskphone_config::Nvdata::new(&ctx.paths.nvdata),
+        &mut out,
+    );
     let active = cfg.ringtones().active;
-    if let Some(name) = out.ringtones.iter().find(|n| n.eq_ignore_ascii_case(&active)) {
+    if let Some(name) = out
+        .ringtones
+        .iter()
+        .find(|n| n.eq_ignore_ascii_case(&active))
+    {
         out.ringtone = name.clone();
     }
     out.ringtone_locked = cfg.setting_frozen("active_ringtone");
@@ -214,7 +260,9 @@ fn idle_softkeys(keys: &[opendeskphone_config::IdleSoftkey]) -> Vec<opendeskphon
     keys.iter()
         .map(|key| match key {
             IdleSoftkey::Function(IdleFunction::CallLog) => opendeskphone_ui::IdleSoftkey::CallLog,
-            IdleSoftkey::Function(IdleFunction::Contacts) => opendeskphone_ui::IdleSoftkey::Contacts,
+            IdleSoftkey::Function(IdleFunction::Contacts) => {
+                opendeskphone_ui::IdleSoftkey::Contacts
+            }
             IdleSoftkey::Function(IdleFunction::Status) => opendeskphone_ui::IdleSoftkey::Status,
             IdleSoftkey::Function(IdleFunction::Menu) => opendeskphone_ui::IdleSoftkey::Menu,
             IdleSoftkey::Function(IdleFunction::Apps) => opendeskphone_ui::IdleSoftkey::Apps,
@@ -222,7 +270,9 @@ fn idle_softkeys(keys: &[opendeskphone_config::IdleSoftkey]) -> Vec<opendeskphon
             IdleSoftkey::Function(IdleFunction::Forward) => opendeskphone_ui::IdleSoftkey::Forward,
             IdleSoftkey::Function(IdleFunction::Redial) => opendeskphone_ui::IdleSoftkey::Redial,
             IdleSoftkey::Function(IdleFunction::Theme) => opendeskphone_ui::IdleSoftkey::Theme,
-            IdleSoftkey::Function(IdleFunction::Voicemail) => opendeskphone_ui::IdleSoftkey::Voicemail,
+            IdleSoftkey::Function(IdleFunction::Voicemail) => {
+                opendeskphone_ui::IdleSoftkey::Voicemail
+            }
             IdleSoftkey::App(name) => opendeskphone_ui::IdleSoftkey::App(name.clone()),
         })
         .collect()
@@ -245,7 +295,10 @@ pub async fn start(
     ctx.health.require("ui");
     let Some(hal) = hal else {
         error!("ui: no hardware layer; the UI is not started");
-        ctx.store.set_health(Subsystem::Ui, HealthStatus::Failed("no hardware layer".into()));
+        ctx.store.set_health(
+            Subsystem::Ui,
+            HealthStatus::Failed("no hardware layer".into()),
+        );
         return None;
     };
     let tap = Arc::new(ScreenTap::default());
@@ -260,45 +313,66 @@ pub async fn start(
     // must not stall the runtime that SSH and the diagnostics run on.
     let (handle_tx, handle_rx) = tokio::sync::oneshot::channel();
     let thread_tap = tap.clone();
-    let spawned = std::thread::Builder::new().name("ui".into()).spawn(move || {
-        // The UI owns its devices and is not Sync; it lives on this thread.
-        let ui_store = store.clone();
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
-            let mut ui = {
-                let Ok(mut hal) = hal.lock() else { return };
-                let inner = std::mem::replace(&mut hal.display, Box::new(opendeskphone_hal::Null("display")));
-                hal.display = Box::new(TapDisplay { inner, tap: thread_tap.clone() });
-                Ui::from_hal(&mut hal, ui_store, cfg)
+    let spawned = std::thread::Builder::new()
+        .name("ui".into())
+        .spawn(move || {
+            // The UI owns its devices and is not Sync; it lives on this thread.
+            let ui_store = store.clone();
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+                let mut ui = {
+                    let Ok(mut hal) = hal.lock() else { return };
+                    let inner = std::mem::replace(
+                        &mut hal.display,
+                        Box::new(opendeskphone_hal::Null("display")),
+                    );
+                    hal.display = Box::new(TapDisplay {
+                        inner,
+                        tap: thread_tap.clone(),
+                    });
+                    Ui::from_hal(&mut hal, ui_store, cfg)
+                };
+                // The first frame: the panels come on showing it.
+                ui.pump();
+                // From here on a copy of a screen is taken when it is asked
+                // for, by this thread.
+                let handle = ui.handle();
+                let _ = thread_tap
+                    .ask
+                    .set(Box::new(move || handle.capture_screens()));
+                let _ = handle_tx.send(ui.handle());
+                ui.run()
+            }));
+            health.fail("ui");
+            let why = if result.is_err() {
+                "the UI thread panicked"
+            } else {
+                "the UI thread ended"
             };
-            // The first frame: the panels come on showing it.
-            ui.pump();
-            // From here on a copy of a screen is taken when it is asked
-            // for, by this thread.
-            let handle = ui.handle();
-            let _ = thread_tap.ask.set(Box::new(move || handle.capture_screens()));
-            let _ = handle_tx.send(ui.handle());
-            ui.run()
-        }));
-        health.fail("ui");
-        let why = if result.is_err() { "the UI thread panicked" } else { "the UI thread ended" };
-        error!("ui: {why}");
-        store.set_health(Subsystem::Ui, HealthStatus::Failed(why.into()));
-    });
+            error!("ui: {why}");
+            store.set_health(Subsystem::Ui, HealthStatus::Failed(why.into()));
+        });
     if let Err(e) = spawned {
         error!("ui: cannot start the UI thread: {e}");
-        ctx.store.set_health(Subsystem::Ui, HealthStatus::Failed(e.to_string()));
+        ctx.store
+            .set_health(Subsystem::Ui, HealthStatus::Failed(e.to_string()));
         return None;
     }
     let handle = match tokio::time::timeout(Duration::from_secs(20), handle_rx).await {
         Ok(Ok(handle)) => handle,
         Ok(Err(_)) => {
-            ctx.store.set_health(Subsystem::Ui, HealthStatus::Failed("the UI did not start".into()));
+            ctx.store.set_health(
+                Subsystem::Ui,
+                HealthStatus::Failed("the UI did not start".into()),
+            );
             return None;
         }
         Err(_) => {
             error!("ui: the display did not answer within 20 s; continuing without the UI");
             ctx.health.fail("ui");
-            ctx.store.set_health(Subsystem::Ui, HealthStatus::Failed("the display does not answer".into()));
+            ctx.store.set_health(
+                Subsystem::Ui,
+                HealthStatus::Failed("the display does not answer".into()),
+            );
             return None;
         }
     };
@@ -310,7 +384,12 @@ pub async fn start(
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_secs(3)).await;
             if !matches!(
-                ctx.store.get::<opendeskphone_state::Health>().subsystems.iter().find(|s| s.subsystem == Subsystem::Ui).map(|s| &s.status),
+                ctx.store
+                    .get::<opendeskphone_state::Health>()
+                    .subsystems
+                    .iter()
+                    .find(|s| s.subsystem == Subsystem::Ui)
+                    .map(|s| &s.status),
                 Some(HealthStatus::Failed(_))
             ) {
                 ctx.health.satisfy("ui");
@@ -363,7 +442,10 @@ mod tests {
     #[test]
     fn the_tap_copies_a_screen_when_it_is_asked_for() {
         let tap = Arc::new(ScreenTap::default());
-        let mut display = TapDisplay { inner: opendeskphone_hal::Hal::sim(opendeskphone_state::Model::D60).display, tap: tap.clone() };
+        let mut display = TapDisplay {
+            inner: opendeskphone_hal::Hal::sim(opendeskphone_state::Model::D60).display,
+            tap: tap.clone(),
+        };
         assert!(tap.capture(Screen::Main).is_none(), "nothing was shown");
         show(&mut display, 1);
         let first = tap.capture(Screen::Main).expect("the first picture");
@@ -373,11 +455,18 @@ mod tests {
         // The UI runs: a request goes to its thread, which reads the
         // screen back through the display.
         let (asked, requests) = mpsc::channel();
-        assert!(tap.ask.set(Box::new(move || asked.send(()).unwrap())).is_ok());
+        assert!(
+            tap.ask
+                .set(Box::new(move || asked.send(()).unwrap()))
+                .is_ok()
+        );
         show(&mut display, 2);
         show(&mut display, 3);
         assert_eq!(tap.generation(), 3);
-        assert!(requests.try_recv().is_err(), "nobody has asked for the picture");
+        assert!(
+            requests.try_recv().is_err(),
+            "nobody has asked for the picture"
+        );
         let ui = std::thread::spawn(move || {
             requests.recv().unwrap();
             display.capture(Screen::Main).unwrap();
@@ -398,7 +487,10 @@ mod tests {
         }
         let stale = tap.capture(Screen::Main).expect("the last copy");
         assert!(started.elapsed() >= ScreenTap::WAIT);
-        assert!(stale.pixels.iter().all(|b| *b == 3), "the UI did not answer: the copy it took last");
+        assert!(
+            stale.pixels.iter().all(|b| *b == 3),
+            "the UI did not answer: the copy it took last"
+        );
         drop(ui.join().unwrap());
         // A screen this model does not have: nothing, at once.
         let started = std::time::Instant::now();
@@ -428,7 +520,11 @@ mod tests {
     }
 
     fn config(ctx: &Context, xml: &str) -> Config {
-        Config::from_merged(opendeskphone_config::xml::Element::parse(xml).unwrap(), ctx.model.into(), None)
+        Config::from_merged(
+            opendeskphone_config::xml::Element::parse(xml).unwrap(),
+            ctx.model.into(),
+            None,
+        )
     }
 
     #[test]
@@ -439,8 +535,14 @@ mod tests {
             crate::paths::Paths::new(dir.path().join("nvdata"), dir.path().join("run")),
             crate::model::Model::D80,
         );
-        assert_eq!(ui_config(&d80, None).idle_softkeys, IdleSoftkey::touch_defaults());
-        assert_eq!(ui_config(&d80, Some(&config(&d80, "<config/>"))).idle_softkeys, IdleSoftkey::touch_defaults());
+        assert_eq!(
+            ui_config(&d80, None).idle_softkeys,
+            IdleSoftkey::touch_defaults()
+        );
+        assert_eq!(
+            ui_config(&d80, Some(&config(&d80, "<config/>"))).idle_softkeys,
+            IdleSoftkey::touch_defaults()
+        );
     }
 
     /// The UI is told whether the voicemail app can reach the server (it
@@ -452,16 +554,25 @@ mod tests {
             crate::paths::Paths::new(dir.path().join("nvdata"), dir.path().join("run")),
             crate::model::Model::D65,
         );
-        let plain = ui_config(&ctx, Some(&config(&ctx, "<config><appconfig id=\"voicemail\"/></config>")));
+        let plain = ui_config(
+            &ctx,
+            Some(&config(
+                &ctx,
+                "<config><appconfig id=\"voicemail\"/></config>",
+            )),
+        );
         assert!(!plain.voicemail_app_account && !plain.park);
         let set = ui_config(
             &ctx,
-            Some(&config(&ctx, concat!(
-                "<config>",
-                "<setting id=\"parking_lot_extension\" value=\"700\"/>",
-                "<appconfig id=\"voicemail\"><account account_id=\"100\" username=\"u\" password=\"p\"/></appconfig>",
-                "</config>",
-            ))),
+            Some(&config(
+                &ctx,
+                concat!(
+                    "<config>",
+                    "<setting id=\"parking_lot_extension\" value=\"700\"/>",
+                    "<appconfig id=\"voicemail\"><account account_id=\"100\" username=\"u\" password=\"p\"/></appconfig>",
+                    "</config>",
+                ),
+            )),
         );
         assert!(set.voicemail_app_account && set.park);
     }
@@ -473,9 +584,15 @@ mod tests {
             crate::paths::Paths::new(dir.path().join("nvdata"), dir.path().join("run")),
             crate::model::Model::D65,
         );
-        let fallback = config(&ctx, "<config><setting id=\"default_ringtone\" value=\"Solarium\" conflict=\"freeze\"/></config>");
+        let fallback = config(
+            &ctx,
+            "<config><setting id=\"default_ringtone\" value=\"Solarium\" conflict=\"freeze\"/></config>",
+        );
         assert!(!ui_config(&ctx, Some(&fallback)).ringtone_locked);
-        let frozen = config(&ctx, "<config><setting id=\"active_ringtone\" value=\"Digium\" conflict=\"freeze\"/></config>");
+        let frozen = config(
+            &ctx,
+            "<config><setting id=\"active_ringtone\" value=\"Digium\" conflict=\"freeze\"/></config>",
+        );
         assert!(ui_config(&ctx, Some(&frozen)).ringtone_locked);
     }
 }

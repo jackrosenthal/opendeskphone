@@ -9,11 +9,7 @@ fn stock_images() -> Vec<PathBuf> {
         return Vec::new();
     };
     let mut out = Vec::new();
-    for m in std::fs::read_dir(&dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-    {
+    for m in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
         let p = m.path().join("rootfs.jffs2");
         if p.exists() {
             out.push(p);

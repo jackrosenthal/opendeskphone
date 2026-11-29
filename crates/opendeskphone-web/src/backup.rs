@@ -20,7 +20,12 @@ pub trait Backup: Send + Sync {
 /// (`fetched-config.xml`, `configurator.xml`, `md5s/`), identity keys, and
 /// stock-owned files are left out: a restore must not move an identity to
 /// another phone or fight the provisioning server.
-const FILES: &[&str] = &["ui-config.xml", "opendeskphone/settings.txtpb", "blf_items.xml", "netselect.xml"];
+const FILES: &[&str] = &[
+    "ui-config.xml",
+    "opendeskphone/settings.txtpb",
+    "blf_items.xml",
+    "netselect.xml",
+];
 /// Directories whose plain files are included.
 const DIRS: &[&str] = &["contact_lists"];
 const MAX_FILE: usize = 4 << 20;
@@ -32,7 +37,12 @@ fn allowed(name: &str) -> bool {
     DIRS.iter().any(|d| {
         name.strip_prefix(d)
             .and_then(|r| r.strip_prefix('/'))
-            .is_some_and(|file| !file.is_empty() && !file.contains('/') && !file.starts_with('.') && !file.ends_with(".tmp"))
+            .is_some_and(|file| {
+                !file.is_empty()
+                    && !file.contains('/')
+                    && !file.starts_with('.')
+                    && !file.ends_with(".tmp")
+            })
     })
 }
 
@@ -87,8 +97,10 @@ impl Backup for NvdataBackup {
                 return Err(bad(&format!("file too large: {name}")));
             }
             if name.ends_with(".xml") {
-                let text = std::str::from_utf8(data).map_err(|_| bad(&format!("{name} is not text")))?;
-                opendeskphone_config::Element::parse(text).map_err(|e| bad(&format!("{name}: {e}")))?;
+                let text =
+                    std::str::from_utf8(data).map_err(|_| bad(&format!("{name} is not text")))?;
+                opendeskphone_config::Element::parse(text)
+                    .map_err(|e| bad(&format!("{name}: {e}")))?;
             }
         }
         for (name, data) in &entries {
@@ -135,7 +147,9 @@ fn tar_entries(tar: &[u8]) -> Option<Vec<(String, Vec<u8>)>> {
         let field = |r: std::ops::Range<usize>| {
             let f = &h[r];
             let end = f.iter().position(|b| *b == 0).unwrap_or(f.len());
-            std::str::from_utf8(&f[..end]).ok().map(|s| s.trim().to_owned())
+            std::str::from_utf8(&f[..end])
+                .ok()
+                .map(|s| s.trim().to_owned())
         };
         let name = field(0..100)?;
         let size = usize::from_str_radix(&field(124..136)?, 8).ok()?;
@@ -155,7 +169,10 @@ mod tests {
     use super::*;
 
     fn temp() -> (std::path::PathBuf, Nvdata) {
-        let dir = std::env::temp_dir().join(format!("opendeskphone-web-backup-{}", crate::auth::random_token()));
+        let dir = std::env::temp_dir().join(format!(
+            "opendeskphone-web-backup-{}",
+            crate::auth::random_token()
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         let nv = Nvdata::new(&dir);
         (dir, nv)
@@ -164,15 +181,25 @@ mod tests {
     #[test]
     fn round_trip() {
         let (dir, nv) = temp();
-        nv.write("ui-config.xml", b"<config><setting id=\"a\" value=\"1\"/></config>").unwrap();
+        nv.write(
+            "ui-config.xml",
+            b"<config><setting id=\"a\" value=\"1\"/></config>",
+        )
+        .unwrap();
         nv.write("contact_lists/local.xml", b"<contacts/>").unwrap();
         nv.write("fetched-config.xml", b"<config/>").unwrap();
         let archive = NvdataBackup::new(nv.clone()).export().unwrap();
 
         let (dir2, nv2) = temp();
         assert_eq!(NvdataBackup::new(nv2.clone()).import(&archive).unwrap(), 2);
-        assert_eq!(nv2.read("ui-config.xml").unwrap(), nv.read("ui-config.xml").unwrap());
-        assert_eq!(nv2.read("contact_lists/local.xml").unwrap().unwrap(), b"<contacts/>");
+        assert_eq!(
+            nv2.read("ui-config.xml").unwrap(),
+            nv.read("ui-config.xml").unwrap()
+        );
+        assert_eq!(
+            nv2.read("contact_lists/local.xml").unwrap().unwrap(),
+            b"<contacts/>"
+        );
         assert!(nv2.read("fetched-config.xml").unwrap().is_none());
         let _ = std::fs::remove_dir_all(dir);
         let _ = std::fs::remove_dir_all(dir2);
@@ -181,11 +208,19 @@ mod tests {
     #[test]
     fn refuses_other_paths() {
         let (dir, nv) = temp();
-        for name in ["etc/enet.cfg", "../x", "contact_lists/../ui-config.xml", "contact_lists/.hidden"] {
+        for name in [
+            "etc/enet.cfg",
+            "../x",
+            "contact_lists/../ui-config.xml",
+            "contact_lists/.hidden",
+        ] {
             let mut tar = Vec::new();
             tar_entry(&mut tar, name, b"x");
             tar.extend_from_slice(&[0u8; 1024]);
-            assert!(NvdataBackup::new(nv.clone()).import(&gzip(&tar)).is_err(), "{name}");
+            assert!(
+                NvdataBackup::new(nv.clone()).import(&gzip(&tar)).is_err(),
+                "{name}"
+            );
         }
         let mut tar = Vec::new();
         tar_entry(&mut tar, "ui-config.xml", b"<not closed");

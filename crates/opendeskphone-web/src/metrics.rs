@@ -81,21 +81,21 @@
 //! main role starts.  RTP counters grow when a call ends, by that call's
 //! totals.
 
-use crate::rpc::Body;
 use crate::App;
+use crate::rpc::Body;
 use bytes::Bytes;
+use http::{HeaderValue, Request, Response, header};
 use opendeskphone_state::{self as st, Subscription, Subsystem, TopicSet};
-use http::{header, HeaderValue, Request, Response};
 use prometheus_client::collector::Collector;
 use prometheus_client::encoding::{DescriptorEncoder, EncodeMetric};
+use prometheus_client::metrics::MetricType;
 use prometheus_client::metrics::counter::ConstCounter;
 use prometheus_client::metrics::gauge::ConstGauge;
-use prometheus_client::metrics::MetricType;
 use prometheus_client::registry::Registry;
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 /// A rendered body is reused for this long, which caps the work that
@@ -124,8 +124,12 @@ fn cause_index(c: &st::EndCause) -> usize {
         st::EndCause::LocalHangup => 0,
         st::EndCause::RemoteHangup => 1,
         st::EndCause::Rejected => 2,
-        st::EndCause::Canceled { answered_elsewhere: false } => 3,
-        st::EndCause::Canceled { answered_elsewhere: true } => 4,
+        st::EndCause::Canceled {
+            answered_elsewhere: false,
+        } => 3,
+        st::EndCause::Canceled {
+            answered_elsewhere: true,
+        } => 4,
         st::EndCause::Busy => 5,
         st::EndCause::NoAnswer => 6,
         st::EndCause::Transferred => 7,
@@ -163,7 +167,8 @@ impl Metrics {
     }
 
     fn absorb(&self, wake: st::Wake) {
-        self.events_lost.fetch_add(wake.lost_events, Ordering::Relaxed);
+        self.events_lost
+            .fetch_add(wake.lost_events, Ordering::Relaxed);
         for event in wake.events {
             if let st::Event::CallEnded { call } = event {
                 let dir = match call.direction {
@@ -175,9 +180,12 @@ impl Metrics {
                     _ => 9,
                 };
                 self.calls[dir][cause].fetch_add(1, Ordering::Relaxed);
-                self.rtp_rx.fetch_add(call.stats.rx_packets.into(), Ordering::Relaxed);
-                self.rtp_tx.fetch_add(call.stats.tx_packets.into(), Ordering::Relaxed);
-                self.rtp_lost.fetch_add(call.stats.rx_lost.into(), Ordering::Relaxed);
+                self.rtp_rx
+                    .fetch_add(call.stats.rx_packets.into(), Ordering::Relaxed);
+                self.rtp_tx
+                    .fetch_add(call.stats.tx_packets.into(), Ordering::Relaxed);
+                self.rtp_lost
+                    .fetch_add(call.stats.rx_lost.into(), Ordering::Relaxed);
             }
         }
     }
@@ -212,7 +220,10 @@ pub(crate) fn respond<B>(app: &App, req: &Request<B>) -> Response<Body> {
         .is_some_and(|v| v.contains("application/openmetrics-text"));
     let mut resp = Response::new(Body::Empty);
     let h = resp.headers_mut();
-    h.insert(header::CONTENT_TYPE, HeaderValue::from_static(if openmetrics { OPENMETRICS } else { TEXT }));
+    h.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static(if openmetrics { OPENMETRICS } else { TEXT }),
+    );
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     h.insert(header::CONTENT_LENGTH, HeaderValue::from(body.len()));
     if req.method() != http::Method::HEAD {
@@ -232,7 +243,9 @@ pub(crate) fn render(app: &App) -> String {
         state: app.store.snapshot(),
         heartbeats: Subsystem::ALL.map(|s| (s, app.store.last_heartbeat(s))),
         now_mono_ms: st::clock::mono_ms(),
-        calls: std::array::from_fn(|d| std::array::from_fn(|c| m.calls[d][c].load(Ordering::Relaxed))),
+        calls: std::array::from_fn(|d| {
+            std::array::from_fn(|c| m.calls[d][c].load(Ordering::Relaxed))
+        }),
         rtp_rx: m.rtp_rx.load(Ordering::Relaxed),
         rtp_tx: m.rtp_tx.load(Ordering::Relaxed),
         rtp_lost: m.rtp_lost.load(Ordering::Relaxed),
@@ -293,21 +306,34 @@ fn number<T: std::str::FromStr>(path: &Path) -> Option<T> {
 fn hundredths(text: &str) -> Option<f64> {
     let (whole, frac) = text.split_once('.').unwrap_or((text, "0"));
     let whole: u64 = whole.parse().ok()?;
-    let mut digits = frac.bytes().take(2).map(|b| b.is_ascii_digit().then(|| u64::from(b - b'0')));
+    let mut digits = frac
+        .bytes()
+        .take(2)
+        .map(|b| b.is_ascii_digit().then(|| u64::from(b - b'0')));
     let tenths = digits.next().unwrap_or(Some(0))?;
     let hundredths = digits.next().unwrap_or(Some(0))?;
     Some((whole * 100 + tenths * 10 + hundredths) as f64 / 100.0)
 }
 
 fn meminfo(text: &str, key: &str) -> Option<u64> {
-    let rest = text.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix(':'))?;
-    rest.split_whitespace().next()?.parse::<u64>().ok().map(|kib| kib * 1024)
+    let rest = text
+        .lines()
+        .find_map(|l| l.strip_prefix(key)?.strip_prefix(':'))?;
+    rest.split_whitespace()
+        .next()?
+        .parse::<u64>()
+        .ok()
+        .map(|kib| kib * 1024)
 }
 
 /// A flash partition name as a label value: the names come from the boot
 /// loader's `mtdparts=`, so they are kept to a plain, short vocabulary.
 fn partition_label(name: &str) -> String {
-    name.trim().chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.')).take(24).collect()
+    name.trim()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+        .take(24)
+        .collect()
 }
 
 impl Os {
@@ -349,7 +375,9 @@ impl Os {
                 os.start_time = Some(now - age);
             }
         }
-        os.fds = std::fs::read_dir("/proc/self/fd").ok().map(|d| d.count().saturating_sub(1) as u64);
+        os.fds = std::fs::read_dir("/proc/self/fd")
+            .ok()
+            .map(|d| d.count().saturating_sub(1) as u64);
 
         if let Ok(path) = std::ffi::CString::new(nvdata.as_os_str().as_encoded_bytes()) {
             // SAFETY: `path` is a NUL-terminated string and `vfs` is a
@@ -364,7 +392,9 @@ impl Os {
         // The phones have nine partitions; the cap bounds a strange host.
         for n in 0..16 {
             let dir = PathBuf::from(format!("/sys/class/mtd/mtd{n}"));
-            let Some(name) = read(&format!("/sys/class/mtd/mtd{n}/name")) else { break };
+            let Some(name) = read(&format!("/sys/class/mtd/mtd{n}/name")) else {
+                break;
+            };
             os.mtd.push(Mtd {
                 name: partition_label(&name),
                 corrected: number(&dir.join("corrected_bits")),
@@ -433,11 +463,19 @@ impl Family<'_> {
         if labels.is_empty() {
             metric.encode(self.enc.take().ok_or(fmt::Error)?)
         } else {
-            metric.encode(self.enc.as_mut().ok_or(fmt::Error)?.encode_family(&labels)?)
+            metric.encode(
+                self.enc
+                    .as_mut()
+                    .ok_or(fmt::Error)?
+                    .encode_family(&labels)?,
+            )
         }
     }
     fn int(&mut self, labels: Labels<'_>, value: u64) -> fmt::Result {
-        self.put(labels, &ConstGauge::new(i64::try_from(value).unwrap_or(i64::MAX)))
+        self.put(
+            labels,
+            &ConstGauge::new(i64::try_from(value).unwrap_or(i64::MAX)),
+        )
     }
     fn float(&mut self, labels: Labels<'_>, value: f64) -> fmt::Result {
         self.put(labels, &ConstGauge::new(value))
@@ -452,7 +490,13 @@ impl Family<'_> {
         self.put(&[], &ConstCounter::new(value))
     }
     /// One 0/1 series per member of a fixed vocabulary.
-    fn one_of(&mut self, fixed: Labels<'_>, key: &'static str, all: &[&'static str], current: &str) -> fmt::Result {
+    fn one_of(
+        &mut self,
+        fixed: Labels<'_>,
+        key: &'static str,
+        all: &[&'static str],
+        current: &str,
+    ) -> fmt::Result {
         for name in all {
             let mut labels: Vec<(&'static str, &str)> = fixed.to_vec();
             labels.push((key, name));
@@ -462,13 +506,25 @@ impl Family<'_> {
     }
 }
 
-fn gauge<'a>(e: &'a mut DescriptorEncoder<'_>, name: &'static str, help: &'static str) -> Result<Family<'a>, fmt::Error> {
-    Ok(Family { enc: Some(e.encode_descriptor(name, help, None, MetricType::Gauge)?) })
+fn gauge<'a>(
+    e: &'a mut DescriptorEncoder<'_>,
+    name: &'static str,
+    help: &'static str,
+) -> Result<Family<'a>, fmt::Error> {
+    Ok(Family {
+        enc: Some(e.encode_descriptor(name, help, None, MetricType::Gauge)?),
+    })
 }
 
 /// `name` is given without `_total`; the encoder appends it.
-fn counter<'a>(e: &'a mut DescriptorEncoder<'_>, name: &'static str, help: &'static str) -> Result<Family<'a>, fmt::Error> {
-    Ok(Family { enc: Some(e.encode_descriptor(name, help, None, MetricType::Counter)?) })
+fn counter<'a>(
+    e: &'a mut DescriptorEncoder<'_>,
+    name: &'static str,
+    help: &'static str,
+) -> Result<Family<'a>, fmt::Error> {
+    Ok(Family {
+        enc: Some(e.encode_descriptor(name, help, None, MetricType::Counter)?),
+    })
 }
 
 fn secs(ms: u64) -> f64 {
@@ -483,15 +539,39 @@ impl Collector for Scrape {
 
         // ------------------------------------------------------- system
         let version = s.system.version.dotted();
-        gauge(e, "opendeskphone_build_info", "Firmware version and phone model")?
-            .int(&[("version", &version), ("model", s.system.model.name())], 1)?;
+        gauge(
+            e,
+            "opendeskphone_build_info",
+            "Firmware version and phone model",
+        )?
+        .int(
+            &[("version", &version), ("model", s.system.model.name())],
+            1,
+        )?;
         if let Some(up) = self.os.uptime {
-            gauge(e, "opendeskphone_system_uptime_seconds", "Time since the kernel started")?.float(&[], up)?;
+            gauge(
+                e,
+                "opendeskphone_system_uptime_seconds",
+                "Time since the kernel started",
+            )?
+            .float(&[], up)?;
         }
-        gauge(e, "opendeskphone_system_phase", "Where the firmware is in its life")?.one_of(
+        gauge(
+            e,
+            "opendeskphone_system_phase",
+            "Where the firmware is in its life",
+        )?
+        .one_of(
             &[],
             "phase",
-            &["starting", "network_wait", "provisioning", "running", "recovery", "shutting_down"],
+            &[
+                "starting",
+                "network_wait",
+                "provisioning",
+                "running",
+                "recovery",
+                "shutting_down",
+            ],
             match s.system.phase {
                 st::Phase::Starting => "starting",
                 st::Phase::NetworkWait => "network_wait",
@@ -501,12 +581,26 @@ impl Collector for Scrape {
                 st::Phase::ShuttingDown => "shutting_down",
             },
         )?;
-        gauge(e, "opendeskphone_time_synced", "The clock has been set from a time server")?.flag(&[], s.system.time_synced)?;
+        gauge(
+            e,
+            "opendeskphone_time_synced",
+            "The clock has been set from a time server",
+        )?
+        .flag(&[], s.system.time_synced)?;
 
         // ------------------------------------------------------- health
-        gauge(e, "opendeskphone_healthy", "The firmware has declared itself healthy")?.flag(&[], s.health.healthy)?;
+        gauge(
+            e,
+            "opendeskphone_healthy",
+            "The firmware has declared itself healthy",
+        )?
+        .flag(&[], s.health.healthy)?;
         {
-            let mut f = gauge(e, "opendeskphone_subsystem_health", "Declared status of each subsystem")?;
+            let mut f = gauge(
+                e,
+                "opendeskphone_subsystem_health",
+                "Declared status of each subsystem",
+            )?;
             for sub in Subsystem::ALL {
                 let current = match s.health.status(sub) {
                     st::HealthStatus::Stopped => "stopped",
@@ -524,17 +618,29 @@ impl Collector for Scrape {
             }
         }
         {
-            let mut f = gauge(e, "opendeskphone_subsystem_heartbeat_age_seconds", "Time since each subsystem last reported in")?;
+            let mut f = gauge(
+                e,
+                "opendeskphone_subsystem_heartbeat_age_seconds",
+                "Time since each subsystem last reported in",
+            )?;
             for (sub, beat) in &self.heartbeats {
                 if let Some(at) = beat {
-                    f.float(&[("subsystem", subsystem_label(*sub))], secs(now.saturating_sub(*at)))?;
+                    f.float(
+                        &[("subsystem", subsystem_label(*sub))],
+                        secs(now.saturating_sub(*at)),
+                    )?;
                 }
             }
         }
 
         // ------------------------------------------------------ network
         let net = &s.network;
-        gauge(e, "opendeskphone_network_phase", "State of the network connection")?.one_of(
+        gauge(
+            e,
+            "opendeskphone_network_phase",
+            "State of the network connection",
+        )?
+        .one_of(
             &[],
             "phase",
             &["down", "configuring", "up", "failed"],
@@ -547,49 +653,84 @@ impl Collector for Scrape {
         )?;
         let ports = [("lan", &net.lan), ("pc", &net.pc)];
         {
-            let mut f = gauge(e, "opendeskphone_network_link_up", "Ethernet link state of each jack")?;
+            let mut f = gauge(
+                e,
+                "opendeskphone_network_link_up",
+                "Ethernet link state of each jack",
+            )?;
             for (port, link) in ports {
                 f.flag(&[("port", port)], link.up)?;
             }
         }
         {
-            let mut f = gauge(e, "opendeskphone_network_link_speed_bytes", "Negotiated link speed in bytes per second")?;
+            let mut f = gauge(
+                e,
+                "opendeskphone_network_link_speed_bytes",
+                "Negotiated link speed in bytes per second",
+            )?;
             for (port, link) in ports {
                 f.int(&[("port", port)], u64::from(link.speed) * 125_000)?;
             }
         }
         {
-            let mut f = gauge(e, "opendeskphone_network_link_full_duplex", "The link is full duplex")?;
+            let mut f = gauge(
+                e,
+                "opendeskphone_network_link_full_duplex",
+                "The link is full duplex",
+            )?;
             for (port, link) in ports {
                 f.flag(&[("port", port)], link.up && link.full_duplex)?;
             }
         }
         {
-            let mut f = gauge(e, "opendeskphone_network_address_present", "The phone has an address of this family")?;
+            let mut f = gauge(
+                e,
+                "opendeskphone_network_address_present",
+                "The phone has an address of this family",
+            )?;
             f.flag(&[("family", "ipv4")], net.ipv4.address.is_some())?;
             f.flag(&[("family", "ipv6")], !net.ipv6.is_empty())?;
         }
         if net.ipv4.source == st::AddrSource::Dhcp && net.ipv4.address.is_some() {
             let end = net.ipv4.lease_obtained_mono_ms + u64::from(net.ipv4.lease_secs) * 1000;
-            gauge(e, "opendeskphone_network_dhcp_lease_remaining_seconds", "Time left on the DHCP lease")?
-                .float(&[], secs(end.saturating_sub(now)))?;
+            gauge(
+                e,
+                "opendeskphone_network_dhcp_lease_remaining_seconds",
+                "Time left on the DHCP lease",
+            )?
+            .float(&[], secs(end.saturating_sub(now)))?;
         }
         if let Some(at) = net.ntp_synced_mono_ms {
-            gauge(e, "opendeskphone_ntp_last_sync_age_seconds", "Time since the last answer from a time server")?
-                .float(&[], secs(now.saturating_sub(at)))?;
+            gauge(
+                e,
+                "opendeskphone_ntp_last_sync_age_seconds",
+                "Time since the last answer from a time server",
+            )?
+            .float(&[], secs(now.saturating_sub(at)))?;
         }
 
         // ----------------------------------------------------- accounts
         let accounts = &s.accounts.accounts;
-        gauge(e, "opendeskphone_accounts", "Configured SIP accounts")?.int(&[], accounts.len() as u64)?;
+        gauge(e, "opendeskphone_accounts", "Configured SIP accounts")?
+            .int(&[], accounts.len() as u64)?;
         {
-            let mut f = gauge(e, "opendeskphone_account_registration", "Registration state of each SIP account, by account index")?;
+            let mut f = gauge(
+                e,
+                "opendeskphone_account_registration",
+                "Registration state of each SIP account, by account index",
+            )?;
             for a in accounts {
                 let index = a.id.0.to_string();
                 f.one_of(
                     &[("account", &index)],
                     "state",
-                    &["disabled", "unregistered", "registering", "registered", "failed"],
+                    &[
+                        "disabled",
+                        "unregistered",
+                        "registering",
+                        "registered",
+                        "failed",
+                    ],
                     match a.registration {
                         st::Registration::Disabled => "disabled",
                         st::Registration::Unregistered => "unregistered",
@@ -601,11 +742,20 @@ impl Collector for Scrape {
             }
         }
         {
-            let mut f =
-                gauge(e, "opendeskphone_account_registration_expires_seconds", "Time until each account's registration expires")?;
+            let mut f = gauge(
+                e,
+                "opendeskphone_account_registration_expires_seconds",
+                "Time until each account's registration expires",
+            )?;
             for a in accounts {
-                if let st::Registration::Registered { expires_mono_ms, .. } = a.registration {
-                    f.float(&[("account", &a.id.0.to_string())], secs(expires_mono_ms.saturating_sub(now)))?;
+                if let st::Registration::Registered {
+                    expires_mono_ms, ..
+                } = a.registration
+                {
+                    f.float(
+                        &[("account", &a.id.0.to_string())],
+                        secs(expires_mono_ms.saturating_sub(now)),
+                    )?;
                 }
             }
         }
@@ -616,7 +766,9 @@ impl Collector for Scrape {
             let mut jitter = 0u16;
             for c in s.calls.live() {
                 let i = match c.state {
-                    st::CallState::Dialing | st::CallState::Proceeding | st::CallState::Ringback { .. } => 0,
+                    st::CallState::Dialing
+                    | st::CallState::Proceeding
+                    | st::CallState::Ringback { .. } => 0,
                     st::CallState::Ringing => 1,
                     st::CallState::Held { .. } => 3,
                     _ => 2,
@@ -625,21 +777,55 @@ impl Collector for Scrape {
                 jitter = jitter.max(c.stats.jitter_ms);
             }
             let mut f = gauge(e, "opendeskphone_calls_active", "Calls in progress")?;
-            for (name, n) in ["setup", "ringing", "active", "held"].into_iter().zip(by_state) {
+            for (name, n) in ["setup", "ringing", "active", "held"]
+                .into_iter()
+                .zip(by_state)
+            {
                 f.int(&[("state", name)], n)?;
             }
-            let mut f = counter(e, "opendeskphone_calls", "Calls ended since the firmware started")?;
+            let mut f = counter(
+                e,
+                "opendeskphone_calls",
+                "Calls ended since the firmware started",
+            )?;
             for (d, direction) in DIRECTIONS.into_iter().enumerate() {
                 for (c, cause) in CAUSES.into_iter().enumerate() {
-                    f.count(&[("direction", direction), ("cause", cause)], self.calls[d][c])?;
+                    f.count(
+                        &[("direction", direction), ("cause", cause)],
+                        self.calls[d][c],
+                    )?;
                 }
             }
-            counter(e, "opendeskphone_rtp_received_packets", "RTP packets received in ended calls")?.count(&[], self.rtp_rx)?;
-            counter(e, "opendeskphone_rtp_sent_packets", "RTP packets sent in ended calls")?.count(&[], self.rtp_tx)?;
-            counter(e, "opendeskphone_rtp_lost_packets", "RTP packets lost in ended calls")?.count(&[], self.rtp_lost)?;
-            gauge(e, "opendeskphone_rtp_jitter_seconds", "Worst receive jitter among calls in progress")?
-                .float(&[], f64::from(jitter) / 1000.0)?;
-            counter(e, "opendeskphone_events_lost", "Events the call counters missed")?.count(&[], self.events_lost)?;
+            counter(
+                e,
+                "opendeskphone_rtp_received_packets",
+                "RTP packets received in ended calls",
+            )?
+            .count(&[], self.rtp_rx)?;
+            counter(
+                e,
+                "opendeskphone_rtp_sent_packets",
+                "RTP packets sent in ended calls",
+            )?
+            .count(&[], self.rtp_tx)?;
+            counter(
+                e,
+                "opendeskphone_rtp_lost_packets",
+                "RTP packets lost in ended calls",
+            )?
+            .count(&[], self.rtp_lost)?;
+            gauge(
+                e,
+                "opendeskphone_rtp_jitter_seconds",
+                "Worst receive jitter among calls in progress",
+            )?
+            .float(&[], f64::from(jitter) / 1000.0)?;
+            counter(
+                e,
+                "opendeskphone_events_lost",
+                "Events the call counters missed",
+            )?
+            .count(&[], self.events_lost)?;
         }
         gauge(e, "opendeskphone_dsp_status", "State of the voice DSP")?.one_of(
             &[],
@@ -654,7 +840,12 @@ impl Collector for Scrape {
         )?;
 
         // ------------------------------------------------- provisioning
-        gauge(e, "opendeskphone_provisioning_phase", "State of provisioning")?.one_of(
+        gauge(
+            e,
+            "opendeskphone_provisioning_phase",
+            "State of provisioning",
+        )?
+        .one_of(
             &[],
             "phase",
             &[
@@ -682,24 +873,55 @@ impl Collector for Scrape {
                 st::ProvisionPhase::Failed { .. } => "failed",
             },
         )?;
-        gauge(e, "opendeskphone_provisioning_attached", "The provisioning session is up")?.flag(&[], s.provisioning.attached)?;
+        gauge(
+            e,
+            "opendeskphone_provisioning_attached",
+            "The provisioning session is up",
+        )?
+        .flag(&[], s.provisioning.attached)?;
         if let Some(at) = s.provisioning.last_success_unix {
-            gauge(e, "opendeskphone_provisioning_last_success_timestamp_seconds", "When provisioning last succeeded")?
-                .int(&[], at)?;
+            gauge(
+                e,
+                "opendeskphone_provisioning_last_success_timestamp_seconds",
+                "When provisioning last succeeded",
+            )?
+            .int(&[], at)?;
         }
 
         // ------------------------------------------- configuration, flash
-        gauge(e, "opendeskphone_config_generation", "Configuration merges since the firmware started")?
-            .int(&[], s.config.generation)?;
-        gauge(e, "opendeskphone_config_restart_needed", "A setting changed that needs a restart")?
-            .flag(&[], s.config.restart_needed)?;
-        gauge(e, "opendeskphone_config_error", "The last configuration merge failed")?.flag(&[], !s.config.error.is_empty())?;
+        gauge(
+            e,
+            "opendeskphone_config_generation",
+            "Configuration merges since the firmware started",
+        )?
+        .int(&[], s.config.generation)?;
+        gauge(
+            e,
+            "opendeskphone_config_restart_needed",
+            "A setting changed that needs a restart",
+        )?
+        .flag(&[], s.config.restart_needed)?;
+        gauge(
+            e,
+            "opendeskphone_config_error",
+            "The last configuration merge failed",
+        )?
+        .flag(&[], !s.config.error.is_empty())?;
         {
-            let mut f = gauge(e, "opendeskphone_firmware_running_bank", "The flash bank the phone booted from")?;
+            let mut f = gauge(
+                e,
+                "opendeskphone_firmware_running_bank",
+                "The flash bank the phone booted from",
+            )?;
             f.flag(&[("bank", "a")], s.update.running_bank == Some(st::Bank::A))?;
             f.flag(&[("bank", "b")], s.update.running_bank == Some(st::Bank::B))?;
         }
-        gauge(e, "opendeskphone_firmware_update_phase", "State of a firmware update")?.one_of(
+        gauge(
+            e,
+            "opendeskphone_firmware_update_phase",
+            "State of a firmware update",
+        )?
+        .one_of(
             &[],
             "phase",
             &[
@@ -727,7 +949,12 @@ impl Collector for Scrape {
                 st::UpdatePhase::Failed(_) => "failed",
             },
         )?;
-        gauge(e, "opendeskphone_firmware_trial", "Trial-boot state after an update")?.one_of(
+        gauge(
+            e,
+            "opendeskphone_firmware_trial",
+            "Trial-boot state after an update",
+        )?
+        .one_of(
             &[],
             "state",
             &["none", "pending", "rolled_back"],
@@ -739,16 +966,29 @@ impl Collector for Scrape {
         )?;
 
         // ------------------------------------------------ apps, access
-        gauge(e, "opendeskphone_apps_installed", "Installed phone apps")?.int(&[], s.apps.installed.len() as u64)?;
-        gauge(e, "opendeskphone_apps_running", "Running phone apps")?
-            .int(&[], s.apps.installed.iter().filter(|a| a.running).count() as u64)?;
+        gauge(e, "opendeskphone_apps_installed", "Installed phone apps")?
+            .int(&[], s.apps.installed.len() as u64)?;
+        gauge(e, "opendeskphone_apps_running", "Running phone apps")?.int(
+            &[],
+            s.apps.installed.iter().filter(|a| a.running).count() as u64,
+        )?;
         if let Some(listening) = self.ssh_listening {
-            gauge(e, "opendeskphone_ssh_listening", "The SSH server is accepting connections")?.flag(&[], listening)?;
+            gauge(
+                e,
+                "opendeskphone_ssh_listening",
+                "The SSH server is accepting connections",
+            )?
+            .flag(&[], listening)?;
         }
-        gauge(e, "opendeskphone_web_sessions", "Logged-in web sessions")?.int(&[], self.web_sessions)?;
+        gauge(e, "opendeskphone_web_sessions", "Logged-in web sessions")?
+            .int(&[], self.web_sessions)?;
         gauge(e, "opendeskphone_web_shells", "Open web terminals")?.int(&[], self.web_shells)?;
-        counter(e, "opendeskphone_log_lines", "Lines written to the log since the firmware started")?
-            .count(&[], self.log_lines)?;
+        counter(
+            e,
+            "opendeskphone_log_lines",
+            "Lines written to the log since the firmware started",
+        )?
+        .count(&[], self.log_lines)?;
 
         // ------------------------------------------------------- memory
         let os = &self.os;
@@ -756,7 +996,12 @@ impl Collector for Scrape {
             gauge(e, "opendeskphone_memory_total_bytes", "Usable RAM")?.int(&[], v)?;
         }
         if let Some(v) = os.mem_available {
-            gauge(e, "opendeskphone_memory_available_bytes", "RAM available without swapping")?.int(&[], v)?;
+            gauge(
+                e,
+                "opendeskphone_memory_available_bytes",
+                "RAM available without swapping",
+            )?
+            .int(&[], v)?;
         }
         if let Some(v) = os.mem_free {
             gauge(e, "opendeskphone_memory_free_bytes", "Unused RAM")?.int(&[], v)?;
@@ -768,11 +1013,25 @@ impl Collector for Scrape {
             }
         }
         if let Some((size, available)) = os.nvdata {
-            gauge(e, "opendeskphone_nvdata_size_bytes", "Size of the settings file system")?.int(&[], size)?;
-            gauge(e, "opendeskphone_nvdata_available_bytes", "Free space in the settings file system")?.int(&[], available)?;
+            gauge(
+                e,
+                "opendeskphone_nvdata_size_bytes",
+                "Size of the settings file system",
+            )?
+            .int(&[], size)?;
+            gauge(
+                e,
+                "opendeskphone_nvdata_available_bytes",
+                "Free space in the settings file system",
+            )?
+            .int(&[], available)?;
         }
         if os.mtd.iter().any(|m| m.corrected.is_some()) {
-            let mut f = counter(e, "opendeskphone_mtd_ecc_corrected", "Flash bit errors corrected, by partition")?;
+            let mut f = counter(
+                e,
+                "opendeskphone_mtd_ecc_corrected",
+                "Flash bit errors corrected, by partition",
+            )?;
             for m in &os.mtd {
                 if let Some(v) = m.corrected {
                     f.count(&[("partition", &m.name)], v)?;
@@ -780,7 +1039,11 @@ impl Collector for Scrape {
             }
         }
         if os.mtd.iter().any(|m| m.failures.is_some()) {
-            let mut f = counter(e, "opendeskphone_mtd_ecc_failures", "Flash reads with uncorrectable errors, by partition")?;
+            let mut f = counter(
+                e,
+                "opendeskphone_mtd_ecc_failures",
+                "Flash reads with uncorrectable errors, by partition",
+            )?;
             for m in &os.mtd {
                 if let Some(v) = m.failures {
                     f.count(&[("partition", &m.name)], v)?;
@@ -788,7 +1051,11 @@ impl Collector for Scrape {
             }
         }
         if os.mtd.iter().any(|m| m.bad_blocks.is_some()) {
-            let mut f = gauge(e, "opendeskphone_mtd_bad_blocks", "Bad flash blocks, by partition")?;
+            let mut f = gauge(
+                e,
+                "opendeskphone_mtd_bad_blocks",
+                "Bad flash blocks, by partition",
+            )?;
             for m in &os.mtd {
                 if let Some(v) = m.bad_blocks {
                     f.int(&[("partition", &m.name)], v)?;
@@ -798,13 +1065,28 @@ impl Collector for Scrape {
 
         // ------------------------------------------------------ process
         if let Some(v) = os.rss {
-            gauge(e, "process_resident_memory_bytes", "Resident memory of the firmware process")?.int(&[], v)?;
+            gauge(
+                e,
+                "process_resident_memory_bytes",
+                "Resident memory of the firmware process",
+            )?
+            .int(&[], v)?;
         }
         if let Some(v) = os.vsize {
-            gauge(e, "process_virtual_memory_bytes", "Virtual memory of the firmware process")?.int(&[], v)?;
+            gauge(
+                e,
+                "process_virtual_memory_bytes",
+                "Virtual memory of the firmware process",
+            )?
+            .int(&[], v)?;
         }
         if let Some(v) = os.cpu {
-            counter(e, "process_cpu_seconds", "CPU time used by the firmware process")?.count_float(v)?;
+            counter(
+                e,
+                "process_cpu_seconds",
+                "CPU time used by the firmware process",
+            )?
+            .count_float(v)?;
         }
         if let Some(v) = os.threads {
             gauge(e, "process_threads", "Threads in the firmware process")?.int(&[], v)?;
@@ -813,7 +1095,12 @@ impl Collector for Scrape {
             gauge(e, "process_open_fds", "Open file descriptors")?.int(&[], v)?;
         }
         if let Some(v) = os.start_time {
-            gauge(e, "process_start_time_seconds", "When the firmware process started, in Unix time")?.float(&[], v)?;
+            gauge(
+                e,
+                "process_start_time_seconds",
+                "When the firmware process started, in Unix time",
+            )?
+            .float(&[], v)?;
         }
         Ok(())
     }
@@ -856,12 +1143,19 @@ mod tests {
             st::EndCause::LocalHangup,
             st::EndCause::RemoteHangup,
             st::EndCause::Rejected,
-            st::EndCause::Canceled { answered_elsewhere: false },
-            st::EndCause::Canceled { answered_elsewhere: true },
+            st::EndCause::Canceled {
+                answered_elsewhere: false,
+            },
+            st::EndCause::Canceled {
+                answered_elsewhere: true,
+            },
             st::EndCause::Busy,
             st::EndCause::NoAnswer,
             st::EndCause::Transferred,
-            st::EndCause::Failed { code: 486, reason: String::new() },
+            st::EndCause::Failed {
+                code: 486,
+                reason: String::new(),
+            },
             st::EndCause::Error(String::new()),
         ];
         let mut seen: Vec<usize> = causes.iter().map(cause_index).collect();

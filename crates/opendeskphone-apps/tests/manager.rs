@@ -4,8 +4,8 @@
 mod common;
 
 use common::{Rig, staged, temp_dir};
-use opendeskphone_apps::testutil::FakeConfig;
 use opendeskphone_apps::manifest::{self, Manifest};
+use opendeskphone_apps::testutil::FakeConfig;
 use opendeskphone_apps::{InstallError, ManifestError};
 use opendeskphone_state::{Command, Event, Model, Reply};
 use std::path::{Path, PathBuf};
@@ -17,7 +17,12 @@ fn rig() -> Rig {
 /// A rig whose apps get 300 ms for an event, for the tests of the time
 /// limit: with the phone's 2 seconds, each would take seconds longer.
 fn short_limit(config: FakeConfig) -> Rig {
-    Rig::with_budget(staged(), config, Model::D60, std::time::Duration::from_millis(300))
+    Rig::with_budget(
+        staged(),
+        config,
+        Model::D60,
+        std::time::Duration::from_millis(300),
+    )
 }
 
 /// Makes an app file of a staged app under a new name, with its manifest
@@ -38,7 +43,9 @@ fn variant(root: &Path, from: &str, name: &str, edit: impl Fn(&mut Manifest)) ->
 
 /// A data file the test guest `probe` has in its code.
 fn probe_data(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/probe/data").join(name)
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/guests/probe/data")
+        .join(name)
 }
 
 /// A module that holds nothing but this manifest section.
@@ -117,7 +124,10 @@ fn launch_command_and_foreground_state() {
     r.settle();
     assert_eq!(pending.wait(), Ok(Reply::Done));
     assert_eq!(
-        r.store.get::<opendeskphone_state::Apps>().foreground.as_deref(),
+        r.store
+            .get::<opendeskphone_state::Apps>()
+            .foreground
+            .as_deref(),
         Some("hotdesking")
     );
     let pending = r.store.send(Command::LaunchApp {
@@ -143,7 +153,11 @@ fn built_in_variant(root: &Path, from: &str, name: &str, edit: impl Fn(&mut Mani
     std::fs::copy(staged().join(from).join(format!("{from}.cwasm")), &code).unwrap();
     // Writable, as the tests' own build leaves it, unlike a copy of a file
     // in the Nix store.
-    std::fs::set_permissions(&code, <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o644)).unwrap();
+    std::fs::set_permissions(
+        &code,
+        <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o644),
+    )
+    .unwrap();
     let mut record = common::record(from);
     record.name = name.into();
     edit(&mut record);
@@ -157,7 +171,8 @@ fn an_app_gets_only_the_interfaces_in_its_record() {
     // imports, and the app is linked with those alone.  Status uses the
     // PBX: with a record that lacks `pbx` it does not load.
     built_in_variant(&dir.0, "status", "nopbx", |m| {
-        m.capabilities.retain(|c| *c != opendeskphone_apps::Capability::Pbx)
+        m.capabilities
+            .retain(|c| *c != opendeskphone_apps::Capability::Pbx)
     });
     built_in_variant(&dir.0, "status", "full", |_| {});
     let mut r = Rig::with_root(&dir.0, FakeConfig::dasp(), opendeskphone_state::Model::D60);
@@ -197,7 +212,12 @@ fn answer_slowly(
 ) -> std::sync::Arc<std::sync::Mutex<Vec<Command>>> {
     use opendeskphone_state::Domain;
     let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    for domain in [Domain::Calls, Domain::Provisioning, Domain::Alarms, Domain::Audio] {
+    for domain in [
+        Domain::Calls,
+        Domain::Provisioning,
+        Domain::Alarms,
+        Domain::Audio,
+    ] {
         common::answer_commands(&r.store, domain, log.clone(), move |c| {
             std::thread::sleep(delay);
             Ok(match c {
@@ -211,7 +231,11 @@ fn answer_slowly(
 
 /// Asks the test guest `checks` to do something (see the guest).
 fn ask_checks(r: &mut Rig, what: &str, arg: &str) {
-    r.store.emit(Event::App { app: "checks".into(), name: what.into(), payload: arg.into() });
+    r.store.emit(Event::App {
+        app: "checks".into(),
+        name: what.into(),
+        payload: arg.into(),
+    });
     r.settle();
 }
 
@@ -301,7 +325,10 @@ fn an_app_has_a_store_of_keys_and_values() {
     );
     // A key is a file in the app's directory, and nowhere else.
     let dir = r.nvdata.join("appdata/faulty");
-    assert_eq!(opendeskphone_apps::testutil::local_value(&dir, "b").as_deref(), Some(&b"2"[..]));
+    assert_eq!(
+        opendeskphone_apps::testutil::local_value(&dir, "b").as_deref(),
+        Some(&b"2"[..])
+    );
     assert!(!r.nvdata.join("appdata/faulty/a.txt").exists());
     assert!(r.nvdata.join("appdata/faulty").is_dir());
     assert!(!r.nvdata.join("appdata/b.txt").exists());
@@ -311,8 +338,18 @@ fn an_app_has_a_store_of_keys_and_values() {
 /// subsystems do, recording what arrived.
 fn audio_and_ui(r: &Rig) -> std::sync::Arc<std::sync::Mutex<Vec<Command>>> {
     let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    common::answer_commands(&r.store, opendeskphone_state::Domain::Audio, log.clone(), |_| Ok(Reply::Done));
-    common::answer_commands(&r.store, opendeskphone_state::Domain::Ui, log.clone(), |_| Ok(Reply::Done));
+    common::answer_commands(
+        &r.store,
+        opendeskphone_state::Domain::Audio,
+        log.clone(),
+        |_| Ok(Reply::Done),
+    );
+    common::answer_commands(
+        &r.store,
+        opendeskphone_state::Domain::Ui,
+        log.clone(),
+        |_| Ok(Reply::Done),
+    );
     log
 }
 
@@ -325,7 +362,10 @@ fn dial_passes_its_headers() {
     assert!(r.commands().contains(&Command::DialWith {
         target: "8500".into(),
         account: Some(opendeskphone_state::AccountId(1)),
-        headers: vec![("X-Digium-Call-Feature".into(), "voicemail".into()), ("X-Probe".into(), "1".into())],
+        headers: vec![
+            ("X-Digium-Call-Feature".into(), "voicemail".into()),
+            ("X-Probe".into(), "1".into())
+        ],
     }));
 }
 
@@ -338,16 +378,31 @@ fn a_sound_plays_and_reports_where_it_stopped() {
     assert_eq!(r.ui.texts("probe"), ["play=Ok(())"]);
     let played = log.lock().unwrap().clone();
     // The sound is the app's own data, handed over as it is.
-    let [Command::PlayData { sound, start_secs: 3, app }] = &played[..] else { panic!("{played:?}") };
+    let [
+        Command::PlayData {
+            sound,
+            start_secs: 3,
+            app,
+        },
+    ] = &played[..]
+    else {
+        panic!("{played:?}")
+    };
     assert_eq!(app, "probe");
     assert_eq!(sound.0, std::fs::read(probe_data("tone.wav")).unwrap());
 
     // The audio side says where it ended: the app hears about its own
     // file, and not about another app's.
-    r.store.emit(opendeskphone_state::Event::PlaybackStopped { app: "voicemail".into(), position_secs: 9 });
+    r.store.emit(opendeskphone_state::Event::PlaybackStopped {
+        app: "voicemail".into(),
+        position_secs: 9,
+    });
     r.settle();
     assert_eq!(r.ui.texts("probe"), ["play=Ok(())"]);
-    r.store.emit(opendeskphone_state::Event::PlaybackStopped { app: "probe".into(), position_secs: 4 });
+    r.store.emit(opendeskphone_state::Event::PlaybackStopped {
+        app: "probe".into(),
+        position_secs: 4,
+    });
     r.settle();
     assert_eq!(r.ui.texts("probe"), ["stopped=4"]);
 
@@ -363,7 +418,12 @@ fn a_sound_plays_and_reports_where_it_stopped() {
     assert!(
         matches!(
             &tail[..],
-            [Command::PlayData { .. }, Command::StopSound, Command::PlayData { .. }, Command::StopSound]
+            [
+                Command::PlayData { .. },
+                Command::StopSound,
+                Command::PlayData { .. },
+                Command::StopSound
+            ]
         ),
         "{tail:?}"
     );
@@ -375,13 +435,26 @@ fn idle_screen_events_and_the_idle_timer() {
     let log = audio_and_ui(&r);
     r.mgr.autostart();
     r.settle();
-    assert!(r.mgr.is_running("probe"), "an app with an idle window starts by itself");
-    assert_eq!(r.ui.idle_texts("probe"), ["idle=unknown"], "nothing is announced before the idle screen shows");
+    assert!(
+        r.mgr.is_running("probe"),
+        "an app with an idle window starts by itself"
+    );
+    assert_eq!(
+        r.ui.idle_texts("probe"),
+        ["idle=unknown"],
+        "nothing is announced before the idle screen shows"
+    );
     assert_eq!(r.store.get::<opendeskphone_state::Apps>().idle_app, None);
     r.ui.idle_screen("probe", true);
     r.settle();
     assert_eq!(r.ui.idle_texts("probe"), ["idle=shown"]);
-    assert_eq!(r.store.get::<opendeskphone_state::Apps>().idle_app.as_deref(), Some("probe"));
+    assert_eq!(
+        r.store
+            .get::<opendeskphone_state::Apps>()
+            .idle_app
+            .as_deref(),
+        Some("probe")
+    );
     r.ui.idle_screen("probe", false);
     r.settle();
     assert_eq!(r.ui.idle_texts("probe"), ["idle=hidden"]);
@@ -406,7 +479,11 @@ fn an_apps_pictures_reach_the_window_and_the_launcher() {
     assert_eq!(probe.icon, "");
     assert_eq!(&probe.icon_png.0[..], &pic[..]);
     // A built-in's icon is one of the phone's own, by name.
-    let contacts = apps.installed.iter().find(|a| a.name == "contacts").unwrap();
+    let contacts = apps
+        .installed
+        .iter()
+        .find(|a| a.name == "contacts")
+        .unwrap();
     assert_eq!(contacts.icon, "app-contacts");
     assert!(contacts.icon_png.is_empty());
     // Nothing of an app's is unpacked: its directory holds the phone's
@@ -487,7 +564,11 @@ fn install_run_upgrade_and_remove() {
 
     // Upgrading replaces it in place (and stops the running copy first).
     r.mgr.install(&pkg3, Some("mystatus")).unwrap();
-    assert!(r.nvdata.join("opendeskphone/wasmapps/mystatus/app.pb").is_file());
+    assert!(
+        r.nvdata
+            .join("opendeskphone/wasmapps/mystatus/app.pb")
+            .is_file()
+    );
     let leftovers: Vec<_> = std::fs::read_dir(r.nvdata.join("opendeskphone/wasmapps"))
         .unwrap()
         .flatten()
@@ -523,28 +604,42 @@ fn install_refuses_shadowing_javascript_and_what_is_not_an_app() {
     };
 
     // A stock JavaScript package: a ZIP archive with an `app.json`.
-    let err = install(b"PK\x03\x04\x14\0\0\0\0\0demo/app.json{\"name\":\"demo\",\"jsFiles\":[\"demo.js\"]}");
+    let err = install(
+        b"PK\x03\x04\x14\0\0\0\0\0demo/app.json{\"name\":\"demo\",\"jsFiles\":[\"demo.js\"]}",
+    );
     assert!(err.to_string().contains("JavaScript"), "{err}");
     assert_eq!(err.stock_status(), -101);
 
     // Something else altogether, and WebAssembly that is not an app.
     let err = install(b"#!/bin/sh\n");
-    assert!(matches!(err, InstallError::Manifest(ManifestError::NotWasm)), "{err}");
+    assert!(
+        matches!(err, InstallError::Manifest(ManifestError::NotWasm)),
+        "{err}"
+    );
     let err = install(b"\0asm\x01\0\0\0");
-    assert!(matches!(err, InstallError::Manifest(ManifestError::NoManifest)), "{err}");
+    assert!(
+        matches!(err, InstallError::Manifest(ManifestError::NoManifest)),
+        "{err}"
+    );
     assert_eq!(err.stock_status(), -101);
 
     // A manifest for a newer firmware, a bad name, and an icon that is no
     // picture: refused from the manifest alone, before anything is
     // compiled or written.
     let err = install(&bare_module(&[8, 9, 0x12, 1, b'x']));
-    assert!(matches!(err, InstallError::Manifest(ManifestError::Format(9))), "{err}");
+    assert!(
+        matches!(err, InstallError::Manifest(ManifestError::Format(9))),
+        "{err}"
+    );
     let err = install(&bare_module(&[8, 1, 0x12, 3, b'a', b'/', b'b']));
     assert_eq!(err.stock_status(), -102, "{err}");
     let mut m = Manifest::from_wasm(&bare_module(&[8, 1, 0x12, 1, b'x'])).unwrap();
     m.icon_png = b"GIF89a".to_vec();
     let err = install(&bare_module(&m.section()));
-    assert!(matches!(err, InstallError::Manifest(ManifestError::BadIcon(_))), "{err}");
+    assert!(
+        matches!(err, InstallError::Manifest(ManifestError::BadIcon(_))),
+        "{err}"
+    );
     assert!(
         std::fs::read_dir(r.nvdata.join("opendeskphone/wasmapps"))
             .map(|d| d.count())
@@ -600,17 +695,32 @@ fn an_installed_apps_glyph_is_had_as_tall_as_the_status_icons() {
     };
     let glyph = |r: &Rig, name: &str| {
         let apps = r.store.get::<opendeskphone_state::Apps>();
-        apps.installed.iter().find(|a| a.name == name).unwrap().glyph.clone()
+        apps.installed
+            .iter()
+            .find(|a| a.name == name)
+            .unwrap()
+            .glyph
+            .clone()
     };
-    let taller = variant(&dir.0, "probe", "taller", |m| m.glyph = vec![mask(13, 13), mask(44, 44)]);
+    let taller = variant(&dir.0, "probe", "taller", |m| {
+        m.glyph = vec![mask(13, 13), mask(44, 44)]
+    });
     let shorter = variant(&dir.0, "probe", "shorter", |m| m.glyph = vec![mask(13, 13)]);
     r.mgr.install(&taller, None).unwrap();
     r.mgr.install(&shorter, None).unwrap();
     assert_eq!(glyph(&r, "taller"), Some(mask(22, 22)));
     assert_eq!(glyph(&r, "shorter"), None);
     assert_eq!(glyph(&r, "contacts"), None);
-    let record = std::fs::read(r.nvdata.join("opendeskphone/wasmapps/taller").join(manifest::RECORD)).unwrap();
-    assert_eq!(Manifest::from_record(&record).unwrap().glyph, [mask(13, 13), mask(44, 44)]);
+    let record = std::fs::read(
+        r.nvdata
+            .join("opendeskphone/wasmapps/taller")
+            .join(manifest::RECORD),
+    )
+    .unwrap();
+    assert_eq!(
+        Manifest::from_record(&record).unwrap().glyph,
+        [mask(13, 13), mask(44, 44)]
+    );
 }
 
 #[test]
@@ -713,7 +823,10 @@ fn logged() -> &'static std::sync::Mutex<Vec<(log::Level, String)>> {
             true
         }
         fn log(&self, record: &log::Record<'_>) {
-            LINES.lock().unwrap().push((record.level(), record.args().to_string()));
+            LINES
+                .lock()
+                .unwrap()
+                .push((record.level(), record.args().to_string()));
         }
         fn flush(&self) {}
     }
@@ -727,7 +840,11 @@ fn logged() -> &'static std::sync::Mutex<Vec<(log::Level, String)>> {
 
 /// Makes the test guest `probe` panic with `why`.
 fn panic_probe(r: &mut Rig, why: &str) {
-    r.store.emit(Event::App { app: "probe".into(), name: "panic".into(), payload: why.into() });
+    r.store.emit(Event::App {
+        app: "probe".into(),
+        name: "panic".into(),
+        payload: why.into(),
+    });
     r.settle();
 }
 
@@ -758,7 +875,10 @@ fn restart_in(r: &mut Rig) -> Option<std::time::Duration> {
 fn wait_until_running(r: &mut Rig, app: &str) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     while !r.mgr.is_running(app) {
-        assert!(std::time::Instant::now() < deadline, "{app} was not started again");
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{app} was not started again"
+        );
         std::thread::sleep(std::time::Duration::from_millis(20));
         r.mgr.pump();
     }
@@ -782,12 +902,28 @@ fn a_faulted_app_that_starts_with_the_phone_is_started_again_with_backoff() {
     // The first fault: the app is gone, and comes back after the delay.
     panic_probe(&mut r, "first");
     assert!(!r.mgr.is_running("probe"));
-    assert!(!r.store.get::<opendeskphone_state::Apps>().installed.iter().any(|a| a.name == "probe" && a.running));
+    assert!(
+        !r.store
+            .get::<opendeskphone_state::Apps>()
+            .installed
+            .iter()
+            .any(|a| a.name == "probe" && a.running)
+    );
     let wait = restart_in(&mut r).expect("a restart is due");
     assert!(wait <= ms(500), "{wait:?}");
     wait_until_running(&mut r, "probe");
-    assert_eq!(r.ui.idle_texts("probe"), ["idle=unknown"], "a fresh instance, with its idle window");
-    assert!(r.store.get::<opendeskphone_state::Apps>().installed.iter().any(|a| a.name == "probe" && a.running));
+    assert_eq!(
+        r.ui.idle_texts("probe"),
+        ["idle=unknown"],
+        "a fresh instance, with its idle window"
+    );
+    assert!(
+        r.store
+            .get::<opendeskphone_state::Apps>()
+            .installed
+            .iter()
+            .any(|a| a.name == "probe" && a.running)
+    );
 
     // The second fault in a row: twice the delay, up to the most.
     panic_probe(&mut r, "second");

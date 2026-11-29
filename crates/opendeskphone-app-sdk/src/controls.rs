@@ -71,7 +71,11 @@ pub fn columns(row: Rect, n: u16) -> Vec<Rect> {
     (0..n)
         .map(|i| {
             let x = row.x + (i * (w + GAP)) as i16;
-            let width = if i + 1 == n { (row.x + row.width as i16 - x).max(0) as u16 } else { w };
+            let width = if i + 1 == n {
+                (row.x + row.width as i16 - x).max(0) as u16
+            } else {
+                w
+            };
             Rect::new(x, row.y, width, row.height)
         })
         .collect()
@@ -205,7 +209,10 @@ impl Button {
             // stand on one line.
             let below = if self.label.contains(['g', 'j', 'p', 'q', 'y', ',', ';']) {
                 let tall = canvas::text_size(font, "Hd").height;
-                canvas::text_size(font, &self.label).height.saturating_sub(tall) / 2
+                canvas::text_size(font, &self.label)
+                    .height
+                    .saturating_sub(tall)
+                    / 2
             } else {
                 0
             };
@@ -237,17 +244,34 @@ const RADIUS: u16 = 12;
 /// The width of a button's outline.
 const EDGE: u16 = 2;
 
-const WHITE: Color = Color { r: 0xFF, g: 0xFF, b: 0xFF };
+const WHITE: Color = Color {
+    r: 0xFF,
+    g: 0xFF,
+    b: 0xFF,
+};
 const BLACK: Color = Color { r: 0, g: 0, b: 0 };
 /// The phone's colors for an action that stops or erases, and for one
 /// that calls (its softkeys' "stop" and "go").
-const RED: Color = Color { r: 0xB7, g: 0x1C, b: 0x1C };
-const GREEN: Color = Color { r: 0x38, g: 0x8E, b: 0x3C };
+const RED: Color = Color {
+    r: 0xB7,
+    g: 0x1C,
+    b: 0x1C,
+};
+const GREEN: Color = Color {
+    r: 0x38,
+    g: 0x8E,
+    b: 0x3C,
+};
 
 /// `a`, `num`/`den` of the way to `b`.
 fn mix(a: Color, b: Color, num: u16, den: u16) -> Color {
-    let m = |x: u8, y: u8| ((x as i32 * (den - num) as i32 + y as i32 * num as i32) / den as i32) as u8;
-    Color { r: m(a.r, b.r), g: m(a.g, b.g), b: m(a.b, b.b) }
+    let m =
+        |x: u8, y: u8| ((x as i32 * (den - num) as i32 + y as i32 * num as i32) / den as i32) as u8;
+    Color {
+        r: m(a.r, b.r),
+        g: m(a.g, b.g),
+        b: m(a.b, b.b),
+    }
 }
 
 /// The fill, outline, and text of a button.
@@ -264,7 +288,12 @@ fn colors(look: Look, on: bool, pressed: bool, enabled: bool) -> (Color, Color, 
         let c = if pressed { mix(c, BLACK, 1, 4) } else { c };
         (c, c, ink)
     };
-    let selected = || filled(canvas::theme_color(Role::Highlight), canvas::theme_color(Role::HighlightText));
+    let selected = || {
+        filled(
+            canvas::theme_color(Role::Highlight),
+            canvas::theme_color(Role::HighlightText),
+        )
+    };
     match look {
         Look::Primary => selected(),
         Look::Destructive => filled(RED, WHITE),
@@ -280,11 +309,12 @@ fn colors(look: Look, on: bool, pressed: bool, enabled: bool) -> (Color, Color, 
 fn corner_inset(r: u16, i: u16) -> u16 {
     // The first pixel whose middle is in the circle.
     let (r2, dy) = (2 * r as i32, 2 * (r as i32 - i as i32) - 1);
-    (0..r).find(|x| {
-        let dx = 2 * (r as i32 - *x as i32) - 1;
-        dx * dx + dy * dy <= r2 * r2
-    })
-    .unwrap_or(r)
+    (0..r)
+        .find(|x| {
+            let dx = 2 * (r as i32 - *x as i32) - 1;
+            dx * dx + dy * dy <= r2 * r2
+        })
+        .unwrap_or(r)
 }
 
 /// A rounded rectangle at (`x`, `y`) as strips of `color`.
@@ -294,7 +324,10 @@ fn round_rect(ops: &mut Vec<Op>, x: i16, y: i16, w: u16, h: u16, r: u16, color: 
         let inset = corner_inset(r, i);
         let width = w.saturating_sub(2 * inset);
         for row in [y + i as i16, y + (h - 1 - i) as i16] {
-            ops.push(Op::Fill((Rect::new(x + inset as i16, row, width, 1), color)));
+            ops.push(Op::Fill((
+                Rect::new(x + inset as i16, row, width, 1),
+                color,
+            )));
         }
     }
     ops.push(Op::Fill((Rect::new(x, y + r as i16, w, h - 2 * r), color)));
@@ -305,7 +338,15 @@ fn rounded(w: u16, h: u16, r: u16, edge: Color, fill: Color) -> Vec<Op> {
     let mut ops = Vec::new();
     round_rect(&mut ops, 0, 0, w, h, r, edge);
     if edge != fill && w > 2 * EDGE && h > 2 * EDGE {
-        round_rect(&mut ops, EDGE as i16, EDGE as i16, w - 2 * EDGE, h - 2 * EDGE, r.saturating_sub(EDGE), fill);
+        round_rect(
+            &mut ops,
+            EDGE as i16,
+            EDGE as i16,
+            w - 2 * EDGE,
+            h - 2 * EDGE,
+            r.saturating_sub(EDGE),
+            fill,
+        );
     }
     ops
 }
@@ -330,7 +371,15 @@ fn disc_bits(d: u16) -> Vec<u8> {
 /// A filled circle `d` pixels across with its top-left corner at
 /// (`x`, `y`).
 pub fn disc(x: i16, y: i16, d: u16, color: Color) -> Op {
-    Op::Bitmap(Bitmap { x, y, width: d, height: d, scale: 1, color, bits: disc_bits(d) })
+    Op::Bitmap(Bitmap {
+        x,
+        y,
+        width: d,
+        height: d,
+        scale: 1,
+        color,
+        bits: disc_bits(d),
+    })
 }
 
 // ------------------------------------------------------------ switches
@@ -354,7 +403,14 @@ impl Switch {
     pub fn new(parent: Widget, bounds: Rect, on: bool) -> Switch {
         let widget = canvas::create(parent, bounds);
         ui::claim_touch(widget, true);
-        let s = Switch { widget, width: bounds.width, height: bounds.height, on, pressed: false, line: false };
+        let s = Switch {
+            widget,
+            width: bounds.width,
+            height: bounds.height,
+            on,
+            pressed: false,
+            line: false,
+        };
         s.draw();
         s
     }
@@ -401,7 +457,10 @@ impl Switch {
         if self.line {
             // As `widgets::list` draws it: to 16 pixels from the right.
             let w = self.width.saturating_sub(GAP);
-            ops.push(Op::Fill((Rect::new(0, self.height as i16 - 1, w, 1), canvas::theme_color(Role::Border))));
+            ops.push(Op::Fill((
+                Rect::new(0, self.height as i16 - 1, w, 1),
+                canvas::theme_color(Role::Border),
+            )));
         }
         // The track, a pill twice as wide as high, and the knob in it, at
         // the right when the switch is on.
@@ -417,10 +476,17 @@ impl Switch {
         };
         ops.push(disc(x, y, h, track));
         ops.push(disc(x + (w - h) as i16, y, h, track));
-        ops.push(Op::Fill((Rect::new(x + (h / 2) as i16, y, w - h, h), track)));
+        ops.push(Op::Fill((
+            Rect::new(x + (h / 2) as i16, y, w - h, h),
+            track,
+        )));
         let inset = h / 8;
         let knob = h - 2 * inset;
-        let kx = if self.on { x + (w - h + inset) as i16 } else { x + inset as i16 };
+        let kx = if self.on {
+            x + (w - h + inset) as i16
+        } else {
+            x + inset as i16
+        };
         ops.push(disc(kx, y + inset as i16, knob, WHITE));
         let _ = canvas::draw(self.widget, &ops);
     }
@@ -451,15 +517,27 @@ mod tests {
         let p = |x, y| crate::Point { x, y };
         assert_eq!(press(&Touch::Down(p(5, 5)), true, 10, 10), (true, false));
         assert_eq!(press(&Touch::Tap(p(5, 5)), true, 10, 10), (false, true));
-        assert_eq!(press(&Touch::Drag((p(5, 5), p(12, 5))), true, 10, 10), (false, false));
-        assert_eq!(press(&Touch::Drag((p(5, 5), p(6, 5))), true, 10, 10), (true, false));
-        assert_eq!(press(&Touch::DragEnd((p(5, 5), p(6, 5))), true, 10, 10), (false, false));
+        assert_eq!(
+            press(&Touch::Drag((p(5, 5), p(12, 5))), true, 10, 10),
+            (false, false)
+        );
+        assert_eq!(
+            press(&Touch::Drag((p(5, 5), p(6, 5))), true, 10, 10),
+            (true, false)
+        );
+        assert_eq!(
+            press(&Touch::DragEnd((p(5, 5), p(6, 5))), true, 10, 10),
+            (false, false)
+        );
         assert_eq!(press(&Touch::Tap(p(5, 5)), false, 10, 10), (false, false));
     }
 
     #[test]
     fn columns_share_a_row() {
         let c = columns(Rect::new(16, 0, 768, 96), 3);
-        assert_eq!(c.iter().map(|r| (r.x, r.width)).collect::<Vec<_>>(), [(16, 245), (277, 245), (538, 246)]);
+        assert_eq!(
+            c.iter().map(|r| (r.x, r.width)).collect::<Vec<_>>(),
+            [(16, 245), (277, 245), (538, 246)]
+        );
     }
 }

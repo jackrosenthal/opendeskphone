@@ -33,16 +33,20 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use clap::{Parser, Subcommand, ValueEnum};
+use log::{error, info, warn};
 use opendeskphone_hal::{Audio as HalAudioCard, PcmConfig, PcmDevice};
-use opendeskphone_media::engine::{Command as Ec, Engine, EngineOptions, Event as Ee, PayloadCodec, SrtpConfig, StreamConfig};
+use opendeskphone_media::engine::{
+    Command as Ec, Engine, EngineOptions, Event as Ee, PayloadCodec, SrtpConfig, StreamConfig,
+};
 use opendeskphone_media::ring::RingSource;
 use opendeskphone_media::tone::ToneSpec;
-use opendeskphone_media::{AudioDevice, AudioPath as MPath, DtmfMode, GainControl, VpmDsp, VpmDspOptions};
-use opendeskphone_state::{
-    Audio, AudioPath, CallId, Command, CommandError, Domain, DspStatus, HealthStatus, Reply, Store, Subsystem, Tone,
-    VOLUME_MAX, VolumeTarget,
+use opendeskphone_media::{
+    AudioDevice, AudioPath as MPath, DtmfMode, GainControl, VpmDsp, VpmDspOptions,
 };
-use log::{error, info, warn};
+use opendeskphone_state::{
+    Audio, AudioPath, CallId, Command, CommandError, Domain, DspStatus, HealthStatus, Reply, Store,
+    Subsystem, Tone, VOLUME_MAX, VolumeTarget,
+};
 
 use super::contained;
 use super::hal::SharedHal;
@@ -71,12 +75,20 @@ const PREVIEW: Duration = Duration::from_secs(4);
 fn ringtone_preview(source: RingSource, token: u32) -> RingSource {
     let (samples, pause_ms) = match source {
         RingSource::Pcm { samples, pause_ms } => (samples, pause_ms),
-        RingSource::Once { samples, start, .. } => return RingSource::Once { samples, start, token },
+        RingSource::Once { samples, start, .. } => {
+            return RingSource::Once {
+                samples,
+                start,
+                token,
+            };
+        }
     };
     let per_ms = (opendeskphone_media::ring::RING_RATE / 1000) as usize;
     let pass = samples.len();
     let period = (pass + pause_ms as usize * per_ms).max(1);
-    let passes = (PREVIEW.as_millis() as usize * per_ms).div_ceil(period).max(1);
+    let passes = (PREVIEW.as_millis() as usize * per_ms)
+        .div_ceil(period)
+        .max(1);
     let samples = if passes == 1 {
         samples
     } else {
@@ -88,7 +100,11 @@ fn ringtone_preview(source: RingSource, token: u32) -> RingSource {
         all.extend_from_slice(&samples);
         all.into()
     };
-    RingSource::Once { samples, start: 0, token }
+    RingSource::Once {
+        samples,
+        start: 0,
+        token,
+    }
 }
 
 /// A negotiated stream, in this module's own terms.
@@ -107,11 +123,22 @@ pub struct Stream {
 /// What the engine reports about a call's stream.
 #[derive(Clone, Debug)]
 pub enum CallMediaEvent {
-    Dtmf { call: CallId, digit: char },
-    RtpTimeout { call: CallId },
+    Dtmf {
+        call: CallId,
+        digit: char,
+    },
+    RtpTimeout {
+        call: CallId,
+    },
     /// The stream's packet counters, every few seconds.
-    Stats { call: CallId, stats: opendeskphone_state::MediaStats },
-    Failed { call: CallId, error: String },
+    Stats {
+        call: CallId,
+        stats: opendeskphone_state::MediaStats,
+    },
+    Failed {
+        call: CallId,
+        error: String,
+    },
 }
 
 type Listener = Box<dyn Fn(CallMediaEvent) + Send + Sync>;
@@ -220,7 +247,9 @@ fn rx_gain_q8(default_q8: i16, level: u8) -> i16 {
 /// Ringer gain in Q12 for a volume step: unity at step 5, 3 dB a step, off
 /// at 0.  (Table of 10^(dB/20) * 4096, no floating point.)
 fn ring_gain_q12(level: u8) -> i32 {
-    const TABLE: [i32; 11] = [0, 1029, 1453, 2053, 2900, 4096, 5786, 8173, 11544, 16306, 23033];
+    const TABLE: [i32; 11] = [
+        0, 1029, 1453, 2053, 2900, 4096, 5786, 8173, 11544, 16306, 23033,
+    ];
     TABLE[level.min(VOLUME_MAX) as usize]
 }
 
@@ -285,19 +314,30 @@ impl AudioService {
         PayloadCodec::ALL
             .into_iter()
             .filter(|c| c.is_available(inner.family))
-            .filter(|c| inner.dsp_codecs || c.dsp_codec().is_none_or(opendeskphone_media::SoftDsp::runs))
+            .filter(|c| {
+                inner.dsp_codecs || c.dsp_codec().is_none_or(opendeskphone_media::SoftDsp::runs)
+            })
             .collect()
     }
 
     /// Whether the audio engine is running at all.
     pub fn available(&self) -> Result<(), String> {
         let inner = self.inner.lock().unwrap();
-        if inner.engine.is_some() { Ok(()) } else { Err(inner.why_no_engine.clone()) }
+        if inner.engine.is_some() {
+            Ok(())
+        } else {
+            Err(inner.why_no_engine.clone())
+        }
     }
 
     /// The engine's level meters, when it runs.
     pub fn meters(&self) -> Option<Arc<opendeskphone_media::Meters>> {
-        self.inner.lock().unwrap().engine.as_ref().map(|e| e.meters())
+        self.inner
+            .lock()
+            .unwrap()
+            .engine
+            .as_ref()
+            .map(|e| e.meters())
     }
 
     /// The address RTP sockets bind to follows the phone's address.
@@ -321,21 +361,46 @@ impl AudioService {
             return Ok(*port);
         }
         let start = inner.next_port;
-        let pair = opendeskphone_media::net::bind_rtp_pair(IpAddr::V4(Ipv4Addr::UNSPECIFIED), (RTP_PORT_BASE, RTP_PORT_BASE + 2000), start)
-            .map_err(|e| format!("no RTP port: {e}"))?;
+        let pair = opendeskphone_media::net::bind_rtp_pair(
+            IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+            (RTP_PORT_BASE, RTP_PORT_BASE + 2000),
+            start,
+        )
+        .map_err(|e| format!("no RTP port: {e}"))?;
         // Mark media as the network asks (configuration or the switch's
         // LLDP-MED policy): DSCP, and the socket priority that the voice
         // VLAN maps to its 802.1p value.
-        let (dscp, pcp) = self.store.read::<opendeskphone_state::Network, _>(|n| (n.vlan.dscp, n.vlan.voice_priority));
-        let marks = opendeskphone_net::QosMarks { rtp_dscp: dscp, rtp_pcp: pcp, ..Default::default() };
+        let (dscp, pcp) = self
+            .store
+            .read::<opendeskphone_state::Network, _>(|n| (n.vlan.dscp, n.vlan.voice_priority));
+        let marks = opendeskphone_net::QosMarks {
+            rtp_dscp: dscp,
+            rtp_pcp: pcp,
+            ..Default::default()
+        };
         for sock in [&pair.rtp, &pair.rtcp] {
-            if let Err(e) = opendeskphone_net::qos::mark_socket(sock, opendeskphone_net::TrafficClass::Rtp, &marks) {
+            if let Err(e) = opendeskphone_net::qos::mark_socket(
+                sock,
+                opendeskphone_net::TrafficClass::Rtp,
+                &marks,
+            ) {
                 log::warn!("audio: marking the RTP socket: {e}");
             }
         }
         let port = pair.port();
-        inner.next_port = if port + 2 >= RTP_PORT_BASE + 2000 { RTP_PORT_BASE } else { port + 2 };
-        inner.reserved.insert(call, Sockets { rtp: pair.rtp, rtcp: Some(pair.rtcp), port });
+        inner.next_port = if port + 2 >= RTP_PORT_BASE + 2000 {
+            RTP_PORT_BASE
+        } else {
+            port + 2
+        };
+        inner.reserved.insert(
+            call,
+            Sockets {
+                rtp: pair.rtp,
+                rtcp: Some(pair.rtcp),
+                port,
+            },
+        );
         inner.ports.insert(call, port);
         Ok(port)
     }
@@ -346,7 +411,11 @@ impl AudioService {
         let slot = match inner.slots.iter().position(|c| *c == Some(call)) {
             Some(i) => i,
             None => {
-                let free = inner.slots.iter().position(Option::is_none).ok_or("all audio stream slots are in use")?;
+                let free = inner
+                    .slots
+                    .iter()
+                    .position(Option::is_none)
+                    .ok_or("all audio stream slots are in use")?;
                 inner.slots[free] = Some(call);
                 free
             }
@@ -354,14 +423,20 @@ impl AudioService {
         if let Some(socks) = inner.reserved.remove(&call) {
             let mut cfg = StreamConfig::new(s.codec, s.tx_pt, socks.rtp, s.remote);
             cfg.rtcp = socks.rtcp;
-            cfg.remote_rtcp = Some(SocketAddr::new(s.remote.ip(), s.remote.port().wrapping_add(1)));
+            cfg.remote_rtcp = Some(SocketAddr::new(
+                s.remote.ip(),
+                s.remote.port().wrapping_add(1),
+            ));
             cfg.ptime_ms = s.ptime_ms.clamp(10, 60) as u8;
             cfg.dtmf_payload_type = s.dtmf_pt;
             cfg.srtp = s.srtp.clone();
             cfg.send = s.send;
             cfg.recv = s.recv;
             let _ = socks.port;
-            inner.send(Ec::StartStream { id: slot, config: Box::new(cfg) })?;
+            inner.send(Ec::StartStream {
+                id: slot,
+                config: Box::new(cfg),
+            })?;
             inner.started.insert(call, true);
         } else if inner.started.contains_key(&call) {
             // Already running: a re-INVITE changed direction or the remote.
@@ -370,9 +445,16 @@ impl AudioService {
             inner.send(Ec::SetRemote {
                 id: slot,
                 rtp: s.remote,
-                rtcp: Some(SocketAddr::new(s.remote.ip(), s.remote.port().wrapping_add(1))),
+                rtcp: Some(SocketAddr::new(
+                    s.remote.ip(),
+                    s.remote.port().wrapping_add(1),
+                )),
             })?;
-            inner.send(Ec::SetDirection { id: slot, send: s.send, recv: s.recv })?;
+            inner.send(Ec::SetDirection {
+                id: slot,
+                send: s.send,
+                recv: s.recv,
+            })?;
         } else {
             inner.slots[slot] = None;
             return Err("stream started without a reserved socket".into());
@@ -404,7 +486,13 @@ impl AudioService {
     pub fn send_dtmf(&self, call: CallId, digit: char, duration_ms: u32) {
         let inner = self.inner.lock().unwrap();
         if let Some(slot) = inner.slots.iter().position(|c| *c == Some(call)) {
-            let _ = inner.send(Ec::SendDtmf { id: slot, key: digit, duration_ms, mode: DtmfMode::Auto, feedback: true });
+            let _ = inner.send(Ec::SendDtmf {
+                id: slot,
+                key: digit,
+                duration_ms,
+                mode: DtmfMode::Auto,
+                feedback: true,
+            });
         }
     }
 
@@ -529,8 +617,16 @@ impl AudioService {
             inner.alarm = false;
             inner.playbacks = inner.playbacks.wrapping_add(1);
             let token = inner.playbacks;
-            let start = (start_secs as usize).saturating_mul(opendeskphone_media::ring::RING_RATE as usize);
-            inner.send(Ec::PlayRing(Some(RingSource::Once { samples: samples.into(), start, token }), 4096))?;
+            let start =
+                (start_secs as usize).saturating_mul(opendeskphone_media::ring::RING_RATE as usize);
+            inner.send(Ec::PlayRing(
+                Some(RingSource::Once {
+                    samples: samples.into(),
+                    start,
+                    token,
+                }),
+                4096,
+            ))?;
             inner.playback = Some(Playback { token, app });
             inner.sound = true;
         }
@@ -554,7 +650,11 @@ impl AudioService {
             match (playing, sent) {
                 (Some(p), Ok(())) => inner.ended.push(p),
                 (Some(p), Err(_)) => {
-                    self.store.emit(opendeskphone_state::Event::PlaybackStopped { app: p.app, position_secs: 0 });
+                    self.store
+                        .emit(opendeskphone_state::Event::PlaybackStopped {
+                            app: p.app,
+                            position_secs: 0,
+                        });
                 }
                 (None, _) => {}
             }
@@ -588,7 +688,8 @@ impl AudioService {
         }
         if let Some(app) = app {
             let position_secs = (position / opendeskphone_media::ring::RING_RATE as usize) as u32;
-            self.store.emit(opendeskphone_state::Event::PlaybackStopped { app, position_secs });
+            self.store
+                .emit(opendeskphone_state::Event::PlaybackStopped { app, position_secs });
         }
     }
 
@@ -609,11 +710,18 @@ impl AudioService {
     /// has changed, so that the merge of a save does not take back a
     /// volume set while the save was under way.
     pub fn apply_config(&self, cfg: &opendeskphone_config::Config) {
-        let level = |id: &str, now: u8| cfg.setting_num::<u8>(id).map(|v| v.min(VOLUME_MAX)).unwrap_or(now);
+        let level = |id: &str, now: u8| {
+            cfg.setting_num::<u8>(id)
+                .map(|v| v.min(VOLUME_MAX))
+                .unwrap_or(now)
+        };
         let ringer = {
             let mut inner = self.inner.lock().unwrap();
             inner.ringtone = cfg.ringtones().active;
-            let ringer = cfg.setting_num::<u8>("ringer_volume").map(|v| v.min(VOLUME_MAX)).filter(|v| inner.ringer_configured != Some(*v));
+            let ringer = cfg
+                .setting_num::<u8>("ringer_volume")
+                .map(|v| v.min(VOLUME_MAX))
+                .filter(|v| inner.ringer_configured != Some(*v));
             if ringer.is_some() {
                 inner.ringer_configured = ringer;
             }
@@ -631,11 +739,23 @@ impl AudioService {
 
     /// Recompute the path and the conference mask and publish the state.
     fn refresh(&self) {
-        let (off_hook, headset_mode, volumes) =
-            self.store.read::<Audio, _>(|a| (a.off_hook, a.headset_mode, (a.handset_volume, a.headset_volume, a.speaker_volume)));
+        let (off_hook, headset_mode, volumes) = self.store.read::<Audio, _>(|a| {
+            (
+                a.off_hook,
+                a.headset_mode,
+                (a.handset_volume, a.headset_volume, a.speaker_volume),
+            )
+        });
         let mut inner = self.inner.lock().unwrap();
-        let wants_voice = !inner.connected.is_empty() || inner.page.is_some() || inner.tone.is_some() || inner.sound;
-        if inner.release_when_quiet && !wants_voice && !inner.ringing && inner.slots.iter().all(Option::is_none) {
+        let wants_voice = !inner.connected.is_empty()
+            || inner.page.is_some()
+            || inner.tone.is_some()
+            || inner.sound;
+        if inner.release_when_quiet
+            && !wants_voice
+            && !inner.ringing
+            && inner.slots.iter().all(Option::is_none)
+        {
             // The calls are gone and their last tone has ended: a request
             // made for them does not outlive that.
             inner.requested = None;
@@ -661,7 +781,10 @@ impl AudioService {
                     AudioPath::Headset => (inner.default_gain(MPath::Headset), volumes.1),
                     _ => (inner.default_gain(MPath::Speaker), volumes.2),
                 };
-                let _ = inner.send(Ec::SetRxGain { path: mp, gain_q8: rx_gain_q8(default, level) });
+                let _ = inner.send(Ec::SetRxGain {
+                    path: mp,
+                    gain_q8: rx_gain_q8(default, level),
+                });
             }
             let _ = inner.send(Ec::SetPath(to_media(path)));
             inner.path = path;
@@ -708,7 +831,10 @@ impl AudioService {
         {
             let inner = self.inner.lock().unwrap();
             let apply = |mp: MPath| {
-                let _ = inner.send(Ec::SetRxGain { path: mp, gain_q8: rx_gain_q8(inner.default_gain(mp), level) });
+                let _ = inner.send(Ec::SetRxGain {
+                    path: mp,
+                    gain_q8: rx_gain_q8(inner.default_gain(mp), level),
+                });
             };
             match target {
                 VolumeTarget::Handset => apply(MPath::Handset),
@@ -758,7 +884,9 @@ impl AudioService {
             let settings = vec![("ringer_volume".to_owned(), level.to_string())];
             match me.store.send(Command::SetSettings { settings }).await {
                 Ok(_) => {}
-                Err(CommandError::Denied(why)) => info!("audio: the ringer's volume is not saved: {why}"),
+                Err(CommandError::Denied(why)) => {
+                    info!("audio: the ringer's volume is not saved: {why}")
+                }
                 Err(e) => warn!("audio: the ringer's volume was not saved: {e}"),
             }
         });
@@ -770,8 +898,11 @@ impl AudioService {
     /// else happens: see [`AudioService::end_volume_preview`]).  A ring
     /// that is already sounding is left to go on, at the new volume.
     fn volume_preview(&self) {
-        let (calls, off_hook) =
-            (self.store.read::<opendeskphone_state::Calls, _>(|c| !c.is_idle()), self.store.read::<Audio, _>(|a| a.off_hook));
+        let (calls, off_hook) = (
+            self.store
+                .read::<opendeskphone_state::Calls, _>(|c| !c.is_idle()),
+            self.store.read::<Audio, _>(|a| a.off_hook),
+        );
         let (mine, started) = {
             let mut inner = self.inner.lock().unwrap();
             let started = inner.preview == 0;
@@ -823,7 +954,10 @@ impl AudioService {
     fn end_volume_preview(&self, timed_out: Option<u64>) {
         {
             let inner = self.inner.lock().unwrap();
-            if inner.preview == 0 || !inner.preview_is_volume || timed_out.is_some_and(|t| t != inner.preview) {
+            if inner.preview == 0
+                || !inner.preview_is_volume
+                || timed_out.is_some_and(|t| t != inner.preview)
+            {
                 return;
             }
         }
@@ -851,8 +985,12 @@ impl AudioService {
                 }
                 self.refresh();
             }
-            opendeskphone_state::Event::Key { key, down: true, .. }
-                if !matches!(key, opendeskphone_state::Key::VolumeUp | opendeskphone_state::Key::VolumeDown) =>
+            opendeskphone_state::Event::Key {
+                key, down: true, ..
+            } if !matches!(
+                key,
+                opendeskphone_state::Key::VolumeUp | opendeskphone_state::Key::VolumeDown
+            ) =>
             {
                 self.end_volume_preview(None);
             }
@@ -889,7 +1027,10 @@ impl AudioService {
             }
             Command::AdjustVolume { target, delta } => {
                 let now = self.current_level(target) as i16;
-                let which = self.set_volume(target, (now + delta as i16).clamp(0, VOLUME_MAX as i16) as u8);
+                let which = self.set_volume(
+                    target,
+                    (now + delta as i16).clamp(0, VOLUME_MAX as i16) as u8,
+                );
                 // The volume keys (they step the volume in use), on the
                 // ringer's: let the user hear it, even at a limit.
                 if target == VolumeTarget::Current && which == VolumeTarget::Ringer {
@@ -921,7 +1062,10 @@ impl AudioService {
                     inner.playbacks = inner.playbacks.wrapping_add(1);
                     inner.playbacks
                 };
-                self.ring_with(Some(ringtone_preview(super::ringtones::source(&name), token)));
+                self.ring_with(Some(ringtone_preview(
+                    super::ringtones::source(&name),
+                    token,
+                )));
                 {
                     let mut inner = self.inner.lock().unwrap();
                     inner.sound = true;
@@ -953,7 +1097,11 @@ impl AudioService {
                 });
             }
             Command::StopSound => self.stop_sound(),
-            other => return Err(CommandError::Invalid(format!("not an audio command: {other:?}"))),
+            other => {
+                return Err(CommandError::Invalid(format!(
+                    "not an audio command: {other:?}"
+                )));
+            }
         }
         Ok(Reply::Done)
     }
@@ -997,7 +1145,8 @@ struct CardDevice {
 /// Bluetooth voice device.  Set by [`AudioService::bluetooth_voice`].
 static BLUETOOTH_VOICE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// That link carries wide-band speech.
-static BLUETOOTH_WIDEBAND: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static BLUETOOTH_WIDEBAND: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 /// 8 kHz samples to the engine's rate (`factor` times as many), by linear
 /// interpolation from the previous sample.
@@ -1016,7 +1165,10 @@ fn widen(narrow: &[i16], last: &mut i16, factor: usize, out: &mut [i16]) {
 /// The engine's rate to 8 kHz: the mean of each `factor` samples.
 fn narrow(wide: &[i16], factor: usize, out: &mut Vec<i16>) {
     out.clear();
-    out.extend(wide.chunks_exact(factor).map(|c| (c.iter().map(|s| *s as i32).sum::<i32>() / factor as i32) as i16));
+    out.extend(
+        wide.chunks_exact(factor)
+            .map(|c| (c.iter().map(|s| *s as i32).sum::<i32>() / factor as i32) as i16),
+    );
 }
 
 fn pcm_device(path: MPath) -> PcmDevice {
@@ -1038,11 +1190,17 @@ impl AudioDevice for CardDevice {
 
     fn open(&mut self, path: MPath) -> std::io::Result<()> {
         self.close();
-        if path == MPath::Headset && BLUETOOTH_VOICE.load(std::sync::atomic::Ordering::Relaxed) && self.model.is_touch() {
+        if path == MPath::Headset
+            && BLUETOOTH_VOICE.load(std::sync::atomic::Ordering::Relaxed)
+            && self.model.is_touch()
+        {
             // The D80's voice processor exchanges the audio with the
             // Bluetooth module itself: the device is the phone's own, at
             // its own rate, and nothing is converted here.
-            match self.card.open_bluetooth(PcmConfig::voice(self.model), BLUETOOTH_WIDEBAND.load(std::sync::atomic::Ordering::Relaxed)) {
+            match self.card.open_bluetooth(
+                PcmConfig::voice(self.model),
+                BLUETOOTH_WIDEBAND.load(std::sync::atomic::Ordering::Relaxed),
+            ) {
                 Ok(pcm) => {
                     self.pcm = Some(pcm);
                     self.open = Some(path);
@@ -1051,9 +1209,16 @@ impl AudioDevice for CardDevice {
                 // Fall back to the wired headset jack.
                 Err(e) => warn!("audio: Bluetooth voice path: {e}"),
             }
-        } else if path == MPath::Headset && BLUETOOTH_VOICE.load(std::sync::atomic::Ordering::Relaxed) {
+        } else if path == MPath::Headset
+            && BLUETOOTH_VOICE.load(std::sync::atomic::Ordering::Relaxed)
+        {
             let factor = (self.card.rate() / opendeskphone_hal::BLUETOOTH_RATE).max(1) as usize;
-            let config = PcmConfig { period_frames: opendeskphone_hal::BLUETOOTH_RATE / 200, periods: 4, capture: true, playback: true };
+            let config = PcmConfig {
+                period_frames: opendeskphone_hal::BLUETOOTH_RATE / 200,
+                periods: 4,
+                capture: true,
+                playback: true,
+            };
             match self.card.open_bluetooth(config, false) {
                 Ok(pcm) => {
                     self.pcm = Some(pcm);
@@ -1072,14 +1237,19 @@ impl AudioDevice for CardDevice {
         if !self.model.is_touch() {
             match self.card.mixer() {
                 Ok(mut mixer) => {
-                    if let Err(e) = opendeskphone_hal::apply_board_gains(mixer.as_mut(), self.model, device, 0) {
+                    if let Err(e) =
+                        opendeskphone_hal::apply_board_gains(mixer.as_mut(), self.model, device, 0)
+                    {
                         warn!("audio: board gains for {device:?}: {e}");
                     }
                 }
                 Err(e) => warn!("audio: mixer: {e}"),
             }
         }
-        let pcm = self.card.open(device, PcmConfig::voice(self.model)).map_err(io_err)?;
+        let pcm = self
+            .card
+            .open(device, PcmConfig::voice(self.model))
+            .map_err(io_err)?;
         self.pcm = Some(pcm);
         self.open = Some(path);
         Ok(())
@@ -1093,7 +1263,10 @@ impl AudioDevice for CardDevice {
     }
 
     fn read(&mut self, buf: &mut [i16]) -> std::io::Result<()> {
-        let pcm = self.pcm.as_mut().ok_or_else(|| std::io::Error::other("no PCM open"))?;
+        let pcm = self
+            .pcm
+            .as_mut()
+            .ok_or_else(|| std::io::Error::other("no PCM open"))?;
         if let Some(factor) = self.bluetooth {
             self.narrow.resize(buf.len() / factor, 0);
             return match pcm.read(&mut self.narrow) {
@@ -1121,7 +1294,10 @@ impl AudioDevice for CardDevice {
     }
 
     fn write(&mut self, buf: &[i16]) -> std::io::Result<()> {
-        let pcm = self.pcm.as_mut().ok_or_else(|| std::io::Error::other("no PCM open"))?;
+        let pcm = self
+            .pcm
+            .as_mut()
+            .ok_or_else(|| std::io::Error::other("no PCM open"))?;
         if let Some(factor) = self.bluetooth {
             narrow(buf, factor, &mut self.narrow);
             return match pcm.write(&self.narrow) {
@@ -1153,24 +1329,51 @@ type Built = (Box<dyn AudioDevice>, Box<dyn opendeskphone_media::Dsp>);
 
 /// Start the DSP and build the engine's two devices.  Runs on its own
 /// thread: starting the remoteproc loads firmware and can take seconds.
-fn build_phone(card: Box<dyn HalAudioCard>, model: opendeskphone_state::Model) -> Result<Built, String> {
-    let rproc = opendeskphone_vpm::remoteproc::Remoteproc::find().map_err(|e| format!("DSP remoteproc: {e}"))?;
+fn build_phone(
+    card: Box<dyn HalAudioCard>,
+    model: opendeskphone_state::Model,
+) -> Result<Built, String> {
+    let rproc = opendeskphone_vpm::remoteproc::Remoteproc::find()
+        .map_err(|e| format!("DSP remoteproc: {e}"))?;
     // A DSP left running by an earlier main role still holds that run's
     // canceller instances, and a second Init of one never answers (seen on
     // a D60: the start-up stopped at the handset canceller's Init).  Start
     // from a freshly loaded DSP every time.
     rproc.restart().map_err(|e| format!("DSP start: {e}"))?;
-    let device = opendeskphone_vpm::Device::open_default().map_err(|e| format!("/dev/bcmring-vpm: {e}"))?;
+    let device =
+        opendeskphone_vpm::Device::open_default().map_err(|e| format!("/dev/bcmring-vpm: {e}"))?;
     let vpm = opendeskphone_vpm::Vpm::new(device).map_err(|e| format!("DSP info: {e}"))?;
     let dsp = VpmDsp::new(vpm, VpmDspOptions::default());
-    Ok((Box::new(CardDevice { card, model, pcm: None, open: None, bluetooth: None, narrow: Vec::new(), last: 0 }), Box::new(dsp)))
+    Ok((
+        Box::new(CardDevice {
+            card,
+            model,
+            pcm: None,
+            open: None,
+            bluetooth: None,
+            narrow: Vec::new(),
+            last: 0,
+        }),
+        Box::new(dsp),
+    ))
 }
 
 /// The engine's two devices on the D80: its sound card, and in the place
 /// of the DSP it does not have, [`opendeskphone_media::SoftDsp`].
-fn build_phone_without_dsp(card: Box<dyn HalAudioCard>, model: opendeskphone_state::Model) -> Built {
+fn build_phone_without_dsp(
+    card: Box<dyn HalAudioCard>,
+    model: opendeskphone_state::Model,
+) -> Built {
     (
-        Box::new(CardDevice { card, model, pcm: None, open: None, bluetooth: None, narrow: Vec::new(), last: 0 }),
+        Box::new(CardDevice {
+            card,
+            model,
+            pcm: None,
+            open: None,
+            bluetooth: None,
+            narrow: Vec::new(),
+            last: 0,
+        }),
         Box::new(opendeskphone_media::SoftDsp::new()),
     )
 }
@@ -1182,12 +1385,17 @@ fn build_sim(family: opendeskphone_vpm::Family) -> Result<Built, String> {
         s.record = false;
         s.read_delay = Some(Duration::from_millis(10));
     }
-    let vpm = opendeskphone_vpm::Vpm::new(opendeskphone_vpm::MockTransport::new(family)).map_err(|e| e.to_string())?;
-    Ok((Box::new(fake), Box::new(VpmDsp::new(vpm, VpmDspOptions::default()))))
+    let vpm = opendeskphone_vpm::Vpm::new(opendeskphone_vpm::MockTransport::new(family))
+        .map_err(|e| e.to_string())?;
+    Ok((
+        Box::new(fake),
+        Box::new(VpmDsp::new(vpm, VpmDspOptions::default())),
+    ))
 }
 
 pub async fn start(ctx: &Context, hal: Option<SharedHal>) -> AudioService {
-    ctx.store.set_health(Subsystem::Media, HealthStatus::Starting);
+    ctx.store
+        .set_health(Subsystem::Media, HealthStatus::Starting);
     let model = state_model(ctx.model);
     let family = match ctx.model.family() {
         crate::model::Family::Old => opendeskphone_vpm::Family::Old,
@@ -1203,7 +1411,8 @@ pub async fn start(ctx: &Context, hal: Option<SharedHal>) -> AudioService {
     let without_dsp = model.is_touch() && !ctx.sim;
     let service = AudioService::new(ctx.store.clone(), family);
     service.inner.lock().unwrap().dsp_codecs = !without_dsp;
-    ctx.store.update::<Audio, _>(|a| a.dsp = DspStatus::Starting);
+    ctx.store
+        .update::<Audio, _>(|a| a.dsp = DspStatus::Starting);
 
     let built = if ctx.sim {
         build_sim(family)
@@ -1214,13 +1423,18 @@ pub async fn start(ctx: &Context, hal: Option<SharedHal>) -> AudioService {
             if h.missing.iter().any(|(name, _)| *name == "audio") {
                 return None;
             }
-            Some(std::mem::replace(&mut h.audio, Box::new(opendeskphone_hal::Null("audio"))))
+            Some(std::mem::replace(
+                &mut h.audio,
+                Box::new(opendeskphone_hal::Null("audio")),
+            ))
         });
         match card {
             Some(card) if without_dsp => Ok(build_phone_without_dsp(card, model)),
-            Some(card) => contained("dsp-start", Duration::from_secs(30), move || build_phone(card, model))
-                .await
-                .and_then(|r| r),
+            Some(card) => contained("dsp-start", Duration::from_secs(30), move || {
+                build_phone(card, model)
+            })
+            .await
+            .and_then(|r| r),
             None => Err("no sound card".to_string()),
         }
     };
@@ -1242,15 +1456,20 @@ pub async fn start(ctx: &Context, hal: Option<SharedHal>) -> AudioService {
             inner.engine = Some(engine);
             inner.why_no_engine.clear();
             drop(inner);
-            info!("audio: engine running ({family:?} family{})", if ctx.sim { ", simulated devices" } else { "" });
+            info!(
+                "audio: engine running ({family:?} family{})",
+                if ctx.sim { ", simulated devices" } else { "" }
+            );
             ctx.store.update::<Audio, _>(|a| a.dsp = DspStatus::Running);
             ctx.store.set_health(Subsystem::Media, HealthStatus::Ok);
         }
         Err(e) => {
             error!("audio: {e}; the phone runs without audio");
             service.inner.lock().unwrap().why_no_engine = e.clone();
-            ctx.store.update::<Audio, _>(|a| a.dsp = DspStatus::Failed(e.clone()));
-            ctx.store.set_health(Subsystem::Media, HealthStatus::Failed(e));
+            ctx.store
+                .update::<Audio, _>(|a| a.dsp = DspStatus::Failed(e.clone()));
+            ctx.store
+                .set_health(Subsystem::Media, HealthStatus::Failed(e));
         }
     }
 
@@ -1263,10 +1482,23 @@ pub async fn start(ctx: &Context, hal: Option<SharedHal>) -> AudioService {
 }
 
 /// Engine events, on the runtime.
-async fn events(service: AudioService, mut rx: tokio::sync::mpsc::UnboundedReceiver<Ee>, sim: bool) {
+async fn events(
+    service: AudioService,
+    mut rx: tokio::sync::mpsc::UnboundedReceiver<Ee>,
+    sim: bool,
+) {
     let mut restarts = 0u32;
     while let Some(event) = rx.recv().await {
-        let call_of = |id: usize| service.inner.lock().unwrap().slots.get(id).copied().flatten();
+        let call_of = |id: usize| {
+            service
+                .inner
+                .lock()
+                .unwrap()
+                .slots
+                .get(id)
+                .copied()
+                .flatten()
+        };
         let tell = |e: CallMediaEvent| {
             if let Some(l) = service.listener.lock().unwrap().as_ref() {
                 l(e);
@@ -1274,7 +1506,9 @@ async fn events(service: AudioService, mut rx: tokio::sync::mpsc::UnboundedRecei
         };
         match event {
             Ee::Dtmf { id, edge } => {
-                if let (Some(call), opendeskphone_media::dtmf::DtmfEdge::Start(digit)) = (call_of(id), edge) {
+                if let (Some(call), opendeskphone_media::dtmf::DtmfEdge::Start(digit)) =
+                    (call_of(id), edge)
+                {
                     tell(CallMediaEvent::Dtmf { call, digit });
                 }
             }
@@ -1300,31 +1534,55 @@ async fn events(service: AudioService, mut rx: tokio::sync::mpsc::UnboundedRecei
                     tell(CallMediaEvent::Failed { call, error });
                 }
             }
-            Ee::DspError { error, needs_restart } => {
-                error!("audio: DSP: {error}{}", if needs_restart { " (restart needed)" } else { "" });
+            Ee::DspError {
+                error,
+                needs_restart,
+            } => {
+                error!(
+                    "audio: DSP: {error}{}",
+                    if needs_restart {
+                        " (restart needed)"
+                    } else {
+                        ""
+                    }
+                );
                 if needs_restart && !sim {
                     restarts += 1;
                     if restarts > 5 {
-                        service.store.update::<Audio, _>(|a| a.dsp = DspStatus::Failed(format!("{error}; gave up after 5 restarts")));
-                        service.store.set_health(Subsystem::Media, HealthStatus::Failed(error.to_string()));
+                        service.store.update::<Audio, _>(|a| {
+                            a.dsp = DspStatus::Failed(format!("{error}; gave up after 5 restarts"))
+                        });
+                        service
+                            .store
+                            .set_health(Subsystem::Media, HealthStatus::Failed(error.to_string()));
                         continue;
                     }
-                    service.store.update::<Audio, _>(|a| a.dsp = DspStatus::Starting);
+                    service
+                        .store
+                        .update::<Audio, _>(|a| a.dsp = DspStatus::Starting);
                     let result = contained("dsp-restart", Duration::from_secs(30), || {
-                        opendeskphone_vpm::remoteproc::Remoteproc::find().and_then(|r| r.restart()).map_err(|e| e.to_string())
+                        opendeskphone_vpm::remoteproc::Remoteproc::find()
+                            .and_then(|r| r.restart())
+                            .map_err(|e| e.to_string())
                     })
                     .await
                     .and_then(|r| r);
                     match result {
                         Ok(()) => {
                             let _ = service.inner.lock().unwrap().send(Ec::RestartDsp);
-                            service.store.update::<Audio, _>(|a| a.dsp = DspStatus::Running);
+                            service
+                                .store
+                                .update::<Audio, _>(|a| a.dsp = DspStatus::Running);
                             info!("audio: DSP restarted");
                         }
                         Err(e) => {
                             error!("audio: DSP restart: {e}");
-                            service.store.update::<Audio, _>(|a| a.dsp = DspStatus::Failed(e.clone()));
-                            service.store.set_health(Subsystem::Media, HealthStatus::Failed(e));
+                            service
+                                .store
+                                .update::<Audio, _>(|a| a.dsp = DspStatus::Failed(e.clone()));
+                            service
+                                .store
+                                .set_health(Subsystem::Media, HealthStatus::Failed(e));
                         }
                     }
                 }
@@ -1350,14 +1608,19 @@ async fn commands(service: AudioService, store: Store) {
     while let Some(envelope) = rx.next().await {
         let (cmd, responder) = envelope.split();
         match cmd {
-            Command::PlayData { sound, start_secs, app } => {
+            Command::PlayData {
+                sound,
+                start_secs,
+                app,
+            } => {
                 // Decoding what an app hands over is not for this thread.
                 let service = service.clone();
                 tokio::spawn(async move {
                     let loaded = tokio::task::spawn_blocking(move || decode_checked(&sound.0))
                         .await
                         .unwrap_or_else(|e| Err(format!("decoding the sound failed: {e}")));
-                    let result = loaded.and_then(|samples| service.play_file(samples, start_secs, app));
+                    let result =
+                        loaded.and_then(|samples| service.play_file(samples, start_secs, app));
                     responder.reply(result.map(|()| Reply::Done).map_err(CommandError::Failed));
                 });
             }
@@ -1388,7 +1651,12 @@ fn decode_sound(bytes: &[u8]) -> Result<Vec<i16>, String> {
     if bytes.starts_with(b"RIFF") {
         return opendeskphone_media::ring::decode_wav(bytes).map_err(|e| e.to_string());
     }
-    Ok(bytes.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)).collect())
+    Ok(bytes
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|b| i16::from_le_bytes(*b))
+        .collect())
 }
 
 /// Keep `Audio::off_hook` current, move a call between handset and
@@ -1417,7 +1685,11 @@ async fn lamp_watch(service: AudioService, store: Store) {
     loop {
         let calls = store.get::<Calls>();
         let now: Vec<(CallId, bool)> = calls.live().map(|c| (c.id, c.state.is_held())).collect();
-        let changed = now.iter().any(|(id, held)| seen.iter().find(|(s, _)| s == id).is_none_or(|(_, h)| h != held));
+        let changed = now.iter().any(|(id, held)| {
+            seen.iter()
+                .find(|(s, _)| s == id)
+                .is_none_or(|(_, h)| h != held)
+        });
         seen = now;
         if changed && store.read::<Audio, _>(|a| a.muted) {
             let _ = service.command(Command::SetMute { on: false });
@@ -1793,7 +2065,10 @@ mod tests {
     fn sound_file_formats() {
         // Headerless samples, as stock's `.sln16` files are; an odd last
         // byte is dropped.
-        assert_eq!(decode_sound(&[0x20, 0x03, 0x9d, 0x07, 0xff]).unwrap(), [0x0320, 0x079d]);
+        assert_eq!(
+            decode_sound(&[0x20, 0x03, 0x9d, 0x07, 0xff]).unwrap(),
+            [0x0320, 0x079d]
+        );
         // A WAVE file is decoded by its header.
         let mut wav = Vec::new();
         wav.extend_from_slice(b"RIFF\x28\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x80\x3e\0\0\0\x7d\0\0\x02\0\x10\0data\x04\0\0\0");
@@ -1821,14 +2096,20 @@ mod tests {
 #[cfg(test)]
 mod volume_key_tests {
     use super::*;
-    use opendeskphone_state::{AccountId, Call, CallState, Calls, Direction, Event, InputSource, Key, Model, Party};
+    use opendeskphone_state::{
+        AccountId, Call, CallState, Calls, Direction, Event, InputSource, Key, Model, Party,
+    };
 
     fn service() -> AudioService {
         AudioService::new(Store::new(Model::D60), opendeskphone_vpm::Family::New)
     }
 
     fn key(svc: &AudioService, delta: i8) {
-        svc.command(Command::AdjustVolume { target: VolumeTarget::Current, delta }).unwrap();
+        svc.command(Command::AdjustVolume {
+            target: VolumeTarget::Current,
+            delta,
+        })
+        .unwrap();
     }
 
     /// The volume keys' preview in progress, if any.
@@ -1839,7 +2120,10 @@ mod volume_key_tests {
 
     /// (the ringer sounds, the open path) as the rest of the phone sees them.
     fn sounding(svc: &AudioService) -> (bool, AudioPath) {
-        assert_eq!(svc.inner.lock().unwrap().ringing, svc.store.get::<Audio>().ringing);
+        assert_eq!(
+            svc.inner.lock().unwrap().ringing,
+            svc.store.get::<Audio>().ringing
+        );
         svc.store.read::<Audio, _>(|a| (a.ringing, a.path))
     }
 
@@ -1859,14 +2143,24 @@ mod volume_key_tests {
         assert_eq!(sounding(&svc), (false, AudioPath::None));
         key(&svc, 1);
         assert_eq!(svc.store.get::<Audio>().ringer_volume, 6);
-        assert_eq!(sounding(&svc), (true, AudioPath::Speaker), "the ringer, on its own output");
+        assert_eq!(
+            sounding(&svc),
+            (true, AudioPath::Speaker),
+            "the ringer, on its own output"
+        );
         let first = preview(&svc).expect("a preview");
         // It is the ringer's volume that the popup shows and that the
         // next key adjusts, though the speaker is what is open.
         let a = svc.store.get::<Audio>();
-        assert_eq!((a.current_target(), a.volume(VolumeTarget::Current)), (VolumeTarget::Ringer, 6));
+        assert_eq!(
+            (a.current_target(), a.volume(VolumeTarget::Current)),
+            (VolumeTarget::Ringer, 6)
+        );
         // No lamp for it, as for a ring.
-        assert_eq!(opendeskphone_state::audio_lamps(&a, &svc.store.get::<Calls>()).0, opendeskphone_state::LampState::OFF);
+        assert_eq!(
+            opendeskphone_state::audio_lamps(&a, &svc.store.get::<Calls>()).0,
+            opendeskphone_state::LampState::OFF
+        );
 
         // Another key: the same ring goes on, and the time starts again.
         key(&svc, 1);
@@ -1875,27 +2169,52 @@ mod volume_key_tests {
         let a = svc.store.get::<Audio>();
         assert_eq!((a.ringer_volume, a.speaker_volume, a.ringing), (7, 5, true));
         svc.end_volume_preview(Some(first));
-        assert_eq!(sounding(&svc), (true, AudioPath::Speaker), "the first key's time is not the preview's any more");
+        assert_eq!(
+            sounding(&svc),
+            (true, AudioPath::Speaker),
+            "the first key's time is not the preview's any more"
+        );
         svc.end_volume_preview(Some(second));
-        assert_eq!((sounding(&svc), preview(&svc)), ((false, AudioPath::None), None));
+        assert_eq!(
+            (sounding(&svc), preview(&svc)),
+            ((false, AudioPath::None), None)
+        );
 
         // At a limit the volume stays and the ringer still sounds; at 0
         // it "sounds" at no gain.
-        svc.store.update::<Audio, _>(|a| a.ringer_volume = VOLUME_MAX);
+        svc.store
+            .update::<Audio, _>(|a| a.ringer_volume = VOLUME_MAX);
         key(&svc, 1);
-        assert_eq!((svc.store.get::<Audio>().ringer_volume, sounding(&svc).0), (VOLUME_MAX, true));
+        assert_eq!(
+            (svc.store.get::<Audio>().ringer_volume, sounding(&svc).0),
+            (VOLUME_MAX, true)
+        );
         svc.end_volume_preview(None);
         svc.store.update::<Audio, _>(|a| a.ringer_volume = 1);
         key(&svc, -1);
-        assert_eq!((svc.store.get::<Audio>().ringer_volume, sounding(&svc).0), (0, true));
+        assert_eq!(
+            (svc.store.get::<Audio>().ringer_volume, sounding(&svc).0),
+            (0, true)
+        );
         svc.end_volume_preview(None);
         assert_eq!(sounding(&svc), (false, AudioPath::None));
 
         // Setting the ringer's volume some other way (the menu, the web
         // UI) is not the volume keys.
-        svc.command(Command::SetVolume { target: VolumeTarget::Ringer, level: 4 }).unwrap();
-        svc.command(Command::AdjustVolume { target: VolumeTarget::Ringer, delta: 1 }).unwrap();
-        assert_eq!((svc.store.get::<Audio>().ringer_volume, sounding(&svc).0), (5, false));
+        svc.command(Command::SetVolume {
+            target: VolumeTarget::Ringer,
+            level: 4,
+        })
+        .unwrap();
+        svc.command(Command::AdjustVolume {
+            target: VolumeTarget::Ringer,
+            delta: 1,
+        })
+        .unwrap();
+        assert_eq!(
+            (svc.store.get::<Audio>().ringer_volume, sounding(&svc).0),
+            (5, false)
+        );
     }
 
     #[tokio::test]
@@ -1908,7 +2227,10 @@ mod volume_key_tests {
         tokio::time::sleep(VOLUME_PREVIEW * 3 / 4).await;
         assert!(sounding(&svc).0, "the time runs from the last key");
         tokio::time::sleep(VOLUME_PREVIEW / 2).await;
-        assert_eq!((sounding(&svc), preview(&svc)), ((false, AudioPath::None), None));
+        assert_eq!(
+            (sounding(&svc), preview(&svc)),
+            ((false, AudioPath::None), None)
+        );
         assert_eq!(svc.store.get::<Audio>().ringer_volume, 3);
     }
 
@@ -1921,13 +2243,25 @@ mod volume_key_tests {
         key(&svc, 1);
         let a = svc.store.get::<Audio>();
         assert_eq!((a.handset_volume, a.ringer_volume), (6, 5));
-        assert_eq!((sounding(&svc), preview(&svc)), ((false, AudioPath::Handset), None));
+        assert_eq!(
+            (sounding(&svc), preview(&svc)),
+            ((false, AudioPath::Handset), None)
+        );
 
         // A call with no path open (on hold): no ringer over it.
         let svc = service();
-        add_call(&svc, CallState::Held { local: true, remote: false });
+        add_call(
+            &svc,
+            CallState::Held {
+                local: true,
+                remote: false,
+            },
+        );
         key(&svc, 1);
-        assert_eq!((sounding(&svc), preview(&svc)), ((false, AudioPath::None), None));
+        assert_eq!(
+            (sounding(&svc), preview(&svc)),
+            ((false, AudioPath::None), None)
+        );
 
         // Dial tone on the speaker: the keys are the speaker's.
         let svc = service();
@@ -1935,13 +2269,22 @@ mod volume_key_tests {
         key(&svc, 1);
         let a = svc.store.get::<Audio>();
         assert_eq!((a.speaker_volume, a.ringer_volume), (6, 5));
-        assert_eq!((sounding(&svc), preview(&svc)), ((false, AudioPath::Speaker), None));
+        assert_eq!(
+            (sounding(&svc), preview(&svc)),
+            ((false, AudioPath::Speaker), None)
+        );
 
         // The handset off its hook with nothing sounding.
         let svc = service();
-        svc.input_event(&Event::Hook { off_hook: true, source: InputSource::Physical });
+        svc.input_event(&Event::Hook {
+            off_hook: true,
+            source: InputSource::Physical,
+        });
         key(&svc, 1);
-        assert_eq!((sounding(&svc), preview(&svc)), ((false, AudioPath::None), None));
+        assert_eq!(
+            (sounding(&svc), preview(&svc)),
+            ((false, AudioPath::None), None)
+        );
     }
 
     #[tokio::test]
@@ -1953,9 +2296,16 @@ mod volume_key_tests {
         // The ringer's volume changed, and the ring is the call's still:
         // nothing ends it but call control.
         assert_eq!(svc.store.get::<Audio>().ringer_volume, 6);
-        assert_eq!((sounding(&svc), preview(&svc)), ((true, AudioPath::Speaker), None));
+        assert_eq!(
+            (sounding(&svc), preview(&svc)),
+            ((true, AudioPath::Speaker), None)
+        );
         svc.end_volume_preview(None);
-        svc.input_event(&Event::Key { key: Key::Digit(5), down: true, source: InputSource::Physical });
+        svc.input_event(&Event::Key {
+            key: Key::Digit(5),
+            down: true,
+            source: InputSource::Physical,
+        });
         assert_eq!(sounding(&svc), (true, AudioPath::Speaker));
         svc.ring(None);
         assert_eq!(sounding(&svc), (false, AudioPath::None));
@@ -1973,19 +2323,42 @@ mod volume_key_tests {
         };
 
         start(&svc);
-        svc.input_event(&Event::Hook { off_hook: true, source: InputSource::Physical });
+        svc.input_event(&Event::Hook {
+            off_hook: true,
+            source: InputSource::Physical,
+        });
         stopped(&svc, "the handset lifted");
-        assert_eq!(sounding(&svc).1, AudioPath::None, "the ringer's speaker is not a path to move to the handset");
+        assert_eq!(
+            sounding(&svc).1,
+            AudioPath::None,
+            "the ringer's speaker is not a path to move to the handset"
+        );
         assert!(svc.store.get::<Audio>().off_hook);
-        svc.input_event(&Event::Hook { off_hook: false, source: InputSource::Physical });
+        svc.input_event(&Event::Hook {
+            off_hook: false,
+            source: InputSource::Physical,
+        });
 
         // The volume keys themselves and key releases are not "another key".
         start(&svc);
-        for (key, down) in [(Key::VolumeUp, true), (Key::VolumeDown, true), (Key::VolumeUp, false), (Key::Digit(5), false)] {
-            svc.input_event(&Event::Key { key, down, source: InputSource::Physical });
+        for (key, down) in [
+            (Key::VolumeUp, true),
+            (Key::VolumeDown, true),
+            (Key::VolumeUp, false),
+            (Key::Digit(5), false),
+        ] {
+            svc.input_event(&Event::Key {
+                key,
+                down,
+                source: InputSource::Physical,
+            });
             assert!(preview(&svc).is_some(), "{key:?} {down}");
         }
-        svc.input_event(&Event::Key { key: Key::Digit(5), down: true, source: InputSource::Physical });
+        svc.input_event(&Event::Key {
+            key: Key::Digit(5),
+            down: true,
+            source: InputSource::Physical,
+        });
         stopped(&svc, "another key");
 
         start(&svc);
@@ -2009,13 +2382,19 @@ mod volume_key_tests {
         let mine = preview(&svc).unwrap();
         let call = add_call(&svc, CallState::Ringing);
         let _ = svc.open(call);
-        assert_eq!((sounding(&svc), preview(&svc)), ((false, AudioPath::None), None));
+        assert_eq!(
+            (sounding(&svc), preview(&svc)),
+            ((false, AudioPath::None), None)
+        );
         svc.ring(Some("Bell Phone"));
         // The preview's time coming up, or another key, does not stop
         // the call's ring.
         svc.end_volume_preview(Some(mine));
         svc.end_volume_preview(None);
-        assert_eq!((sounding(&svc), preview(&svc)), ((true, AudioPath::Speaker), None));
+        assert_eq!(
+            (sounding(&svc), preview(&svc)),
+            ((true, AudioPath::Speaker), None)
+        );
 
         // The ring itself coming first does the same.
         let svc = service();
@@ -2037,7 +2416,9 @@ mod volume_key_tests {
     }
 
     fn saved(level: u8) -> Command {
-        Command::SetSettings { settings: vec![("ringer_volume".into(), level.to_string())] }
+        Command::SetSettings {
+            settings: vec![("ringer_volume".into(), level.to_string())],
+        }
     }
 
     #[tokio::test]
@@ -2049,7 +2430,10 @@ mod volume_key_tests {
         tokio::time::sleep(VOLUME_PREVIEW / 2).await;
         key(&svc, 1);
         tokio::time::sleep(VOLUME_PREVIEW * 3 / 4).await;
-        assert!(config.try_recv().is_none(), "the time runs from the last key");
+        assert!(
+            config.try_recv().is_none(),
+            "the time runs from the last key"
+        );
         tokio::time::sleep(VOLUME_PREVIEW / 2).await;
         let save = config.try_recv().expect("saved");
         assert_eq!(save.command, saved(7));
@@ -2064,12 +2448,20 @@ mod volume_key_tests {
         assert_eq!(svc.store.get::<Audio>().ringer_volume, 3);
         // Nothing is saved now: the setting holds the volume in use, and
         // the handset's volume is not the ringer's.
-        svc.command(Command::SetVolume { target: VolumeTarget::Handset, level: 2 }).unwrap();
+        svc.command(Command::SetVolume {
+            target: VolumeTarget::Handset,
+            level: 2,
+        })
+        .unwrap();
         tokio::time::sleep(VOLUME_PREVIEW + Duration::from_millis(200)).await;
         assert!(config.try_recv().is_none());
 
         // The Ringer volume screen sets the level, and that is saved too.
-        svc.command(Command::SetVolume { target: VolumeTarget::Ringer, level: 4 }).unwrap();
+        svc.command(Command::SetVolume {
+            target: VolumeTarget::Ringer,
+            level: 4,
+        })
+        .unwrap();
         tokio::time::sleep(VOLUME_PREVIEW + Duration::from_millis(200)).await;
         assert_eq!(config.try_recv().map(|e| e.command.clone()), Some(saved(4)));
     }
@@ -2077,14 +2469,21 @@ mod volume_key_tests {
     #[tokio::test]
     async fn a_ringtone_tried_in_the_settings_is_left_alone() {
         let svc = service();
-        svc.command(Command::PlaySound { name: "Bell Phone".into() }).unwrap();
+        svc.command(Command::PlaySound {
+            name: "Bell Phone".into(),
+        })
+        .unwrap();
         assert!(sounding(&svc).0);
         key(&svc, 1);
         // Its volume changes; it stays the settings' preview, which
         // another key does not end.
         assert_eq!(svc.store.get::<Audio>().ringer_volume, 6);
         assert_eq!(preview(&svc), None);
-        svc.input_event(&Event::Key { key: Key::Down, down: true, source: InputSource::Physical });
+        svc.input_event(&Event::Key {
+            key: Key::Down,
+            down: true,
+            source: InputSource::Physical,
+        });
         assert!(sounding(&svc).0);
         svc.command(Command::StopSound).unwrap();
         assert_eq!(sounding(&svc), (false, AudioPath::None));
@@ -2108,8 +2507,18 @@ mod ringtone_preview_tests {
 
     /// What the preview of a ringtone of this pass and pause plays.
     fn preview(pass_ms: usize, pause_ms: u32) -> Vec<i16> {
-        match ringtone_preview(RingSource::Pcm { samples: sound(pass_ms).into(), pause_ms }, 7) {
-            RingSource::Once { samples, start: 0, token: 7 } => samples.to_vec(),
+        match ringtone_preview(
+            RingSource::Pcm {
+                samples: sound(pass_ms).into(),
+                pause_ms,
+            },
+            7,
+        ) {
+            RingSource::Once {
+                samples,
+                start: 0,
+                token: 7,
+            } => samples.to_vec(),
             other => panic!("{other:?}"),
         }
     }
@@ -2122,18 +2531,39 @@ mod ringtone_preview_tests {
     #[test]
     fn a_short_ringtone_is_heard_in_the_whole_passes_that_begin_within_four_seconds() {
         // Passes begin at 0 and 3 s; the second plays on to its end.
-        assert_eq!(preview(2000, 1000), [sound(2000), silence(1000), sound(2000)].concat());
+        assert_eq!(
+            preview(2000, 1000),
+            [sound(2000), silence(1000), sound(2000)].concat()
+        );
         // At 0, 1.5, and 3 s.
-        assert_eq!(preview(1000, 500), [sound(1000), silence(500), sound(1000), silence(500), sound(1000)].concat());
+        assert_eq!(
+            preview(1000, 500),
+            [
+                sound(1000),
+                silence(500),
+                sound(1000),
+                silence(500),
+                sound(1000)
+            ]
+            .concat()
+        );
     }
 
     #[test]
     fn it_ends_when_its_sound_has_played_out() {
         let svc = AudioService::new(Store::new(Model::D60), opendeskphone_vpm::Family::New);
         let sounding = |svc: &AudioService| svc.store.read::<Audio, _>(|a| (a.ringing, a.path));
-        svc.command(Command::PlaySound { name: "Crazy Dream".into() }).unwrap();
+        svc.command(Command::PlaySound {
+            name: "Crazy Dream".into(),
+        })
+        .unwrap();
         assert_eq!(sounding(&svc), (true, AudioPath::Speaker));
-        let token = svc.inner.lock().unwrap().preview_sound.expect("a ringtone preview");
+        let token = svc
+            .inner
+            .lock()
+            .unwrap()
+            .preview_sound
+            .expect("a ringtone preview");
         svc.sound_ended(token, 0);
         assert_eq!(sounding(&svc), (false, AudioPath::None));
     }

@@ -78,7 +78,10 @@ impl std::fmt::Display for KernelProblem {
                 s.start, s.end
             ),
             KernelProblem::TooLong { span, available } => {
-                write!(f, "kernel load span is {span} bytes but only {available} are stored")
+                write!(
+                    f,
+                    "kernel load span is {span} bytes but only {available} are stored"
+                )
             }
         }
     }
@@ -87,7 +90,10 @@ impl std::fmt::Display for KernelProblem {
 /// Checks a kernel image's first bytes the way boot2 will, plus the safety
 /// bounds boot2 does not check.  `available` is how many bytes of kernel
 /// are (or will be) stored.
-pub fn check_kernel_header(head: &[u8], available: u64) -> std::result::Result<KernelSpan, KernelProblem> {
+pub fn check_kernel_header(
+    head: &[u8],
+    available: u64,
+) -> std::result::Result<KernelSpan, KernelProblem> {
     if head.len() < KERNEL_HEADER_LEN {
         return Err(KernelProblem::NotZimage);
     }
@@ -95,7 +101,10 @@ pub fn check_kernel_header(head: &[u8], available: u64) -> std::result::Result<K
     if word(0x24) != ZIMAGE_MAGIC {
         return Err(KernelProblem::NotZimage);
     }
-    let span = KernelSpan { start: word(0x28), end: word(0x2c) };
+    let span = KernelSpan {
+        start: word(0x28),
+        end: word(0x2c),
+    };
     if span.start >= span.end {
         return Err(KernelProblem::EmptySpan);
     }
@@ -107,7 +116,10 @@ pub fn check_kernel_header(head: &[u8], available: u64) -> std::result::Result<K
         return Err(KernelProblem::UnsafeSpan(span));
     }
     if span.len() as u64 > available {
-        return Err(KernelProblem::TooLong { span: span.len(), available });
+        return Err(KernelProblem::TooLong {
+            span: span.len(),
+            available,
+        });
     }
     Ok(span)
 }
@@ -124,7 +136,9 @@ pub struct Boot {
 }
 
 /// Checks the kernel stored in a partition as boot2 would load it.
-pub fn check_stored_kernel(part: &mut dyn MtdPartition) -> Result<std::result::Result<KernelSpan, KernelProblem>> {
+pub fn check_stored_kernel(
+    part: &mut dyn MtdPartition,
+) -> Result<std::result::Result<KernelSpan, KernelProblem>> {
     let (available, _) = flash::capacity(part)?;
     let mut head = [0u8; KERNEL_HEADER_LEN];
     if !flash::read_skip_bad(part, &mut head)? {
@@ -139,12 +153,19 @@ pub fn simulate(mtd: &mut dyn Mtd) -> Result<Boot> {
     let scan = ctrl::scan(mtd.open(CTRL_PART)?.as_mut())?;
     let side = bank::from_index(ctrl::boot_side(&scan)).unwrap_or(Bank::A);
     let kernel = check_stored_kernel(mtd.open(bank::kernel_part(side))?.as_mut())?;
-    Ok(Boot { ctrl: scan, side, kernel })
+    Ok(Boot {
+        ctrl: scan,
+        side,
+        kernel,
+    })
 }
 
 /// The bytes boot2 would copy to RAM for a side (for tests and for
 /// `dphone update status --verify`).
-pub fn load_kernel(mtd: &mut dyn Mtd, side: Bank) -> Result<std::result::Result<Vec<u8>, KernelProblem>> {
+pub fn load_kernel(
+    mtd: &mut dyn Mtd,
+    side: Bank,
+) -> Result<std::result::Result<Vec<u8>, KernelProblem>> {
     let mut part = mtd.open(bank::kernel_part(side))?;
     let span = match check_stored_kernel(part.as_mut())? {
         Ok(s) => s,
@@ -152,7 +173,10 @@ pub fn load_kernel(mtd: &mut dyn Mtd, side: Bank) -> Result<std::result::Result<
     };
     let mut image = vec![0u8; span.len() as usize];
     if !flash::read_skip_bad(part.as_mut(), &mut image)? {
-        return Ok(Err(KernelProblem::TooLong { span: span.len(), available: 0 }));
+        return Ok(Err(KernelProblem::TooLong {
+            span: span.len(),
+            available: 0,
+        }));
     }
     Ok(Ok(image))
 }
@@ -175,14 +199,22 @@ mod tests {
         assert!(check_kernel_header(&header(0x0d00_0000, 0x0d1d_f000), 0x1df000).is_ok());
         assert!(check_kernel_header(&header(0x0d00_0000, 0x0d15_f1e0), 0x15f1e0).is_ok());
         // Ours.
-        assert!(check_kernel_header(&header(0x0200_0000, 0x0200_0000 + 1_760_488), 1_760_488).is_ok());
+        assert!(
+            check_kernel_header(&header(0x0200_0000, 0x0200_0000 + 1_760_488), 1_760_488).is_ok()
+        );
         // An unpatched mainline zImage: start 0.
         assert!(matches!(
             check_kernel_header(&header(0, 1_760_488), 1_760_488),
             Err(KernelProblem::UnsafeSpan(_))
         ));
-        assert_eq!(check_kernel_header(&header(0x0200_0000, 0x0200_0000), 100), Err(KernelProblem::EmptySpan));
-        assert_eq!(check_kernel_header(&header(0x0200_0010, 0x0200_0000), 100), Err(KernelProblem::EmptySpan));
+        assert_eq!(
+            check_kernel_header(&header(0x0200_0000, 0x0200_0000), 100),
+            Err(KernelProblem::EmptySpan)
+        );
+        assert_eq!(
+            check_kernel_header(&header(0x0200_0010, 0x0200_0000), 100),
+            Err(KernelProblem::EmptySpan)
+        );
         assert!(matches!(
             check_kernel_header(&header(0x0200_0000, 0x0200_1000), 0xfff),
             Err(KernelProblem::TooLong { .. })
@@ -191,7 +223,13 @@ mod tests {
             check_kernel_header(&header(0x0700_0000, 0x0790_0000), 0x90_0000),
             Err(KernelProblem::UnsafeSpan(_))
         ));
-        assert_eq!(check_kernel_header(&[0u8; 0x30], 100), Err(KernelProblem::NotZimage));
-        assert_eq!(check_kernel_header(&[0u8; 8], 100), Err(KernelProblem::NotZimage));
+        assert_eq!(
+            check_kernel_header(&[0u8; 0x30], 100),
+            Err(KernelProblem::NotZimage)
+        );
+        assert_eq!(
+            check_kernel_header(&[0u8; 8], 100),
+            Err(KernelProblem::NotZimage)
+        );
     }
 }

@@ -88,7 +88,11 @@ impl Kind {
 
     /// As the keys and the files name it: `7x7-easy`.
     pub fn name(self) -> String {
-        format!("{0}x{0}-{1}", self.side, self.difficulty.name().to_lowercase())
+        format!(
+            "{0}x{0}-{1}",
+            self.side,
+            self.difficulty.name().to_lowercase()
+        )
     }
 
     pub fn named(name: &str) -> Option<Kind> {

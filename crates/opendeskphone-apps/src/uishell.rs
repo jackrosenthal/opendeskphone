@@ -354,8 +354,12 @@ impl AppWindow for UiWindow {
                     touch: match touch {
                         tk::Touch::Down { x, y } => Touch::Down(point(x, y)),
                         tk::Touch::Tap { x, y } => Touch::Tap(point(x, y)),
-                        tk::Touch::Drag { x0, y0, x, y } => Touch::Drag((point(x0, y0), point(x, y))),
-                        tk::Touch::DragEnd { x0, y0, x, y } => Touch::DragEnd((point(x0, y0), point(x, y))),
+                        tk::Touch::Drag { x0, y0, x, y } => {
+                            Touch::Drag((point(x0, y0), point(x, y)))
+                        }
+                        tk::Touch::DragEnd { x0, y0, x, y } => {
+                            Touch::DragEnd((point(x0, y0), point(x, y)))
+                        }
                     },
                 },
                 AppEvent::CloseRequested => WindowEvent::CloseRequested,
@@ -430,7 +434,14 @@ mod tests {
         // icons too (an app names the app icon, e.g., `app-calendar`), nor
         // the Timer's icon, which the phone finds by the app's name, nor
         // the X of the phone's title bars.
-        let twins = ["boxpusher", "calendar", "desksparrow", "diagnostics", "lightup", "timer"];
+        let twins = [
+            "boxpusher",
+            "calendar",
+            "desksparrow",
+            "diagnostics",
+            "lightup",
+            "timer",
+        ];
         let mut phone: Vec<&str> = opendeskphone_ui::icons::names()
             .into_iter()
             .filter(|n| !["splash", "app-timer", "close"].contains(n) && !twins.contains(n))

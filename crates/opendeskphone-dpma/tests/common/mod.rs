@@ -3,10 +3,10 @@
 //! in-memory transport, and the client's files in a temporary directory.
 #![allow(dead_code)]
 
-use opendeskphone_dpma::resources::{Files, Wanted};
-use opendeskphone_dpma::{ClientFiles, ConfigSink, Message, Transport};
 use dpma_proto::message::{Outgoing, SendContext, Sender, Transactions};
 use dpma_proto::{cert, crypto, errors, headers, types};
+use opendeskphone_dpma::resources::{Files, Wanted};
+use opendeskphone_dpma::{ClientFiles, ConfigSink, Message, Transport};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc;
@@ -91,16 +91,24 @@ impl FakeServer {
     /// phone (stock firmware).
     pub fn issue_token(&mut self, phone: &str, mac: &[u8]) -> Vec<u8> {
         self.last_mac.insert(phone.to_string(), mac.to_vec());
-        format!("{phone}/{}/2090090897/2090090897", String::from_utf8_lossy(mac)).into_bytes()
+        format!(
+            "{phone}/{}/2090090897/2090090897",
+            String::from_utf8_lossy(mac)
+        )
+        .into_bytes()
     }
 
     /// The real server's token check: the token must begin with
     /// `<phone>/<the phone's last MAC>`, byte for byte; a token that
     /// passes moves the phone's last MAC to the presenting request's.
     pub fn present_token(&mut self, token: &[u8], mac: &[u8]) -> bool {
-        let Some(slash) = token.iter().position(|&c| c == b'/').filter(|&i| i > 0) else { return false };
+        let Some(slash) = token.iter().position(|&c| c == b'/').filter(|&i| i > 0) else {
+            return false;
+        };
         let phone = String::from_utf8_lossy(&token[..slash]).into_owned();
-        let Some(last) = self.last_mac.get(&phone) else { return false };
+        let Some(last) = self.last_mac.get(&phone) else {
+            return false;
+        };
         let mut candidate = token[..=slash].to_vec();
         candidate.extend_from_slice(last);
         if !token.starts_with(&candidate) {
@@ -115,7 +123,11 @@ impl FakeServer {
     fn digest_header(&self) -> Vec<u8> {
         if self.md5_of_document {
             use md5::{Digest, Md5};
-            return Md5::digest(&self.config).iter().map(|b| format!("{b:02x}")).collect::<String>().into_bytes();
+            return Md5::digest(&self.config)
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>()
+                .into_bytes();
         }
         self.md5.clone().unwrap_or_default().into_bytes()
     }
@@ -139,7 +151,12 @@ impl FakeServer {
     }
 
     fn ctx<'a>(s: &'a ServerSession, id: &'a [u8]) -> SendContext<'a> {
-        SendContext { password: &s.password, session_id: id, origination_network: b"", chain_certificate: s.chain }
+        SendContext {
+            password: &s.password,
+            session_id: id,
+            origination_network: b"",
+            chain_certificate: s.chain,
+        }
     }
 
     fn newest(&self) -> Option<(&Vec<u8>, &ServerSession)> {
@@ -148,15 +165,27 @@ impl FakeServer {
 
     /// A push to the newest session.
     pub fn event(&self, name: &str, body: &[u8]) -> Vec<Message> {
-        let Some((id, s)) = self.newest() else { return Vec::new() };
-        let out = Outgoing { event_name: name.into(), body: body.to_vec(), ..Default::default() };
+        let Some((id, s)) = self.newest() else {
+            return Vec::new();
+        };
+        let out = Outgoing {
+            event_name: name.into(),
+            body: body.to_vec(),
+            ..Default::default()
+        };
         out.encode(&Self::ctx(s, id)).unwrap()
     }
 
     /// `digium.assignment.update` as it goes out: ID `bootcReset`, -398.
     pub fn reassign(&self) -> Vec<Message> {
-        let Some((id, s)) = self.newest() else { return Vec::new() };
-        let out = Outgoing { id: b"bootcReset".to_vec(), error: errors::msg::SESSION_TIMEOUT, ..Default::default() };
+        let Some((id, s)) = self.newest() else {
+            return Vec::new();
+        };
+        let out = Outgoing {
+            id: b"bootcReset".to_vec(),
+            error: errors::msg::SESSION_TIMEOUT,
+            ..Default::default()
+        };
         out.encode(&Self::ctx(s, id)).unwrap()
     }
 
@@ -165,11 +194,17 @@ impl FakeServer {
         self.clock += 1;
         let raw = m.clone();
         let sid = m.header(headers::SESSION).unwrap_or_default().to_vec();
-        let Some((sid, parts)) = self.transactions.add(m, (), self.clock, sid) else { return Vec::new() };
+        let Some((sid, parts)) = self.transactions.add(m, (), self.clock, sid) else {
+            return Vec::new();
+        };
         let password = self.sessions.get(&sid).map(|s| s.password.clone());
-        let id = raw.header(headers::APPSERVER_ID).unwrap_or_default().to_vec();
+        let id = raw
+            .header(headers::APPSERVER_ID)
+            .unwrap_or_default()
+            .to_vec();
         if let Some(s) = self.sessions.get(&sid).filter(|s| s.broken) {
-            let t = String::from_utf8_lossy(raw.header(headers::REQUEST_TYPE).unwrap_or_default()).into_owned();
+            let t = String::from_utf8_lossy(raw.header(headers::REQUEST_TYPE).unwrap_or_default())
+                .into_owned();
             self.log.push(format!("{t}(failed check)"));
             let out = Outgoing {
                 error: errors::msg::SESSION_TIMEOUT,
@@ -179,14 +214,26 @@ impl FakeServer {
             };
             return out.encode(&Self::ctx(s, &sid)).unwrap();
         }
-        let raw_type = String::from_utf8_lossy(raw.header(headers::REQUEST_TYPE).unwrap_or_default()).into_owned();
+        let raw_type =
+            String::from_utf8_lossy(raw.header(headers::REQUEST_TYPE).unwrap_or_default())
+                .into_owned();
         let request = match parts.decode(Sender::Phone, password.as_deref()) {
-            Ok(r) if raw_type.eq_ignore_ascii_case(types::HANDSHAKE) || password.is_some() || !types::needs_session(&raw_type) => r,
+            Ok(r)
+                if raw_type.eq_ignore_ascii_case(types::HANDSHAKE)
+                    || password.is_some()
+                    || !types::needs_session(&raw_type) =>
+            {
+                r
+            }
             _ => {
                 // Unknown session: the real server answers with a
                 // plaintext HandshakeResponse carrying Error-ID -398.
                 self.log.push(format!("{raw_type}(no session)"));
-                let stranger = ServerSession { password: Vec::new(), chain: false, broken: false };
+                let stranger = ServerSession {
+                    password: Vec::new(),
+                    chain: false,
+                    broken: false,
+                };
                 let out = Outgoing {
                     error: errors::msg::SESSION_TIMEOUT,
                     id,
@@ -204,17 +251,25 @@ impl FakeServer {
         self.macs.push(request.mac.clone());
         let mut reply = Outgoing::new();
         reply.id = request.id.clone();
-        reply.response_type = types::response_type_for(&request_type).unwrap_or("Error").into();
+        reply.response_type = types::response_type_for(&request_type)
+            .unwrap_or("Error")
+            .into();
 
         if request_type.eq_ignore_ascii_case(types::HANDSHAKE) {
             let certificates = cert::restore_pem_newlines(&request.body);
-            let count = String::from_utf8_lossy(&certificates).matches("-----BEGIN CERTIFICATE-----").count();
+            let count = String::from_utf8_lossy(&certificates)
+                .matches("-----BEGIN CERTIFICATE-----")
+                .count();
             self.handshake_certificates.push(count);
             if self.refuse_chain && count > 1 {
                 self.log.push("Handshake(chain unanswered)".into());
                 return Vec::new();
             }
-            let info = cert::ClientInfo { contact: b"test", mac: Some(&request.mac), user_agent: b"" };
+            let info = cert::ClientInfo {
+                contact: b"test",
+                mac: Some(&request.mac),
+                user_agent: b"",
+            };
             let Ok(client) = cert::verify_client_chain(&self.ca, certificates, &info) else {
                 // A refused certificate gets no answer.
                 self.log.push("Handshake(refused)".into());
@@ -222,27 +277,39 @@ impl FakeServer {
             };
             let key = client.public_key.as_ref().expect("an RSA key");
             let password = crypto::new_common_password().unwrap();
-            reply.password = crypto::encrypt_common_password(key, &password).unwrap().into_bytes();
+            reply.password = crypto::encrypt_common_password(key, &password)
+                .unwrap()
+                .into_bytes();
             reply.token_auth_requirements = self.token_reqs.clone().into_bytes();
             reply.userlist_auth_requirements = self.userlist_reqs.clone().into_bytes();
             reply.append(cert::DEFAULT_APPSERVER_CERTIFICATE);
             let sid = self.next_session.to_string().into_bytes();
             self.next_session += 1;
-            let session = ServerSession { password, chain: client.intermediate_serial != 0, broken: false };
+            let session = ServerSession {
+                password,
+                chain: client.intermediate_serial != 0,
+                broken: false,
+            };
             let out = reply.encode(&Self::ctx(&session, &sid)).unwrap();
             self.sessions.insert(sid, session);
             return out;
         }
 
-        let carries_token =
-            [types::VERIFY_REQUEST, types::CONFIG_REQUEST, types::APP_DATA_REQUEST].contains(&request_type.as_str());
+        let carries_token = [
+            types::VERIFY_REQUEST,
+            types::CONFIG_REQUEST,
+            types::APP_DATA_REQUEST,
+        ]
+        .contains(&request_type.as_str());
         let token_ok = carries_token && self.present_token(&request.config_token, &request.mac);
         match request_type.as_str() {
             types::USERLIST_REQUEST => {
                 let users: Vec<String> = self
                     .users
                     .iter()
-                    .map(|(e, n, _)| format!("{{\"extension\":\"{e}\",\"name\":\"{n}\",\"assigned\":\"0\"}}"))
+                    .map(|(e, n, _)| {
+                        format!("{{\"extension\":\"{e}\",\"name\":\"{n}\",\"assigned\":\"0\"}}")
+                    })
                     .collect();
                 reply.append_str(&format!("{{\"users\":[{}]}}", users.join(",")));
             }
@@ -254,10 +321,17 @@ impl FakeServer {
                     String::from_utf8_lossy(&request.config_password).into_owned(),
                 ));
                 let by_mac = !self.token_reqs.contains("user");
-                let found = self.users.iter().find(|(e, _, _)| *e == user || by_mac).cloned();
+                let found = self
+                    .users
+                    .iter()
+                    .find(|(e, _, _)| *e == user || by_mac)
+                    .cloned();
                 match found {
                     None => reply.error = errors::msg::USER_NOT_FOUND,
-                    Some((_, _, pin)) if self.token_reqs.contains("pass") && request.password != pin.as_bytes() => {
+                    Some((_, _, pin))
+                        if self.token_reqs.contains("pass")
+                            && request.password != pin.as_bytes() =>
+                    {
                         reply.error = errors::msg::INVALID_PASSWORD
                     }
                     Some((ext, _, _)) => {
@@ -282,7 +356,13 @@ impl FakeServer {
                 }
             }
             types::FILE_REQUEST => {
-                let name = String::from_utf8_lossy(request.body.strip_prefix(b"file://").unwrap_or(&request.body)).into_owned();
+                let name = String::from_utf8_lossy(
+                    request
+                        .body
+                        .strip_prefix(b"file://")
+                        .unwrap_or(&request.body),
+                )
+                .into_owned();
                 self.file_requests.push(name.clone());
                 if let Some(data) = self.files.get(&name) {
                     reply.append(data);
@@ -293,24 +373,45 @@ impl FakeServer {
                 }
             }
             types::APP_DATA_REQUEST => {
-                use dpma_proto::appdata::{store, ErrorCode, Op, Response, User};
+                use dpma_proto::appdata::{ErrorCode, Op, Response, User, store};
                 // The phone is the one the token names, as on the real
                 // server; these phones have no tenant key.
-                let phone = String::from_utf8_lossy(&request.config_token).split('/').next().unwrap_or_default().to_string();
-                let name = self.users.iter().find(|(e, _, _)| *e == phone).map(|(_, n, _)| n.clone()).unwrap_or_default();
-                let user = User { id: phone.clone(), name, extension: phone.clone() };
+                let phone = String::from_utf8_lossy(&request.config_token)
+                    .split('/')
+                    .next()
+                    .unwrap_or_default()
+                    .to_string();
+                let name = self
+                    .users
+                    .iter()
+                    .find(|(e, _, _)| *e == phone)
+                    .map(|(_, n, _)| n.clone())
+                    .unwrap_or_default();
+                let user = User {
+                    id: phone.clone(),
+                    name,
+                    extension: phone.clone(),
+                };
                 if !token_ok {
                     reply.error = errors::msg::INVALID_TOKEN;
                 } else {
                     let response = match Op::decode(&request.body) {
                         Err(why) => Response::error(ErrorCode::Invalid, why),
                         Ok(op) => {
-                            let who = store::Who { tenant: b"", phone: phone.as_bytes(), user: &user };
+                            let who = store::Who {
+                                tenant: b"",
+                                phone: phone.as_bytes(),
+                                user: &user,
+                            };
                             if let Op::Hello { watch } = &op {
                                 store::set_watch(&mut self.app_data, phone.as_bytes(), watch);
                             }
-                            let (outcome, _) = store::apply(&mut self.app_data, &who, &op, 1_794_607_500);
-                            Response { user: Some(user.clone()), outcome }
+                            let (outcome, _) =
+                                store::apply(&mut self.app_data, &who, &op, 1_794_607_500);
+                            Response {
+                                user: Some(user.clone()),
+                                outcome,
+                            }
                         }
                     };
                     reply.append(&response.encode());
@@ -369,7 +470,10 @@ impl Default for TempFiles {
     fn default() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let files = ClientFiles::in_dir(dir.path());
-        TempFiles { _dir: Arc::new(dir), files }
+        TempFiles {
+            _dir: Arc::new(dir),
+            files,
+        }
     }
 }
 
@@ -396,7 +500,10 @@ impl MemFiles {
         self.0.lock().unwrap().get(rel).cloned()
     }
     pub fn put(&self, rel: &str, data: &[u8]) {
-        self.0.lock().unwrap().insert(rel.to_string(), data.to_vec());
+        self.0
+            .lock()
+            .unwrap()
+            .insert(rel.to_string(), data.to_vec());
     }
 }
 
@@ -470,10 +577,15 @@ impl ConfigSink for MemSink {
         self.wanted.lock().unwrap().clone()
     }
     fn files(&self) -> Option<Arc<dyn Files>> {
-        self.files.lock().unwrap().clone().map(|f| f as Arc<dyn Files>)
+        self.files
+            .lock()
+            .unwrap()
+            .clone()
+            .map(|f| f as Arc<dyn Files>)
     }
     fn resources_changed(&self) {
-        self.resource_changes.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.resource_changes
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }
     fn forget(&self) -> Result<(), String> {
         *self.configurator.lock().unwrap() = None;

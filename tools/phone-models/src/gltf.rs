@@ -50,7 +50,14 @@ impl Bin {
     /// A normalized integer attribute: `vals` holds `dims` components per
     /// vertex, each `size` bytes (1: signed byte, 2: signed or unsigned
     /// short), and each vertex is padded to a multiple of 4 bytes.
-    fn ints(&mut self, vals: &[i32], dims: usize, size: usize, signed: bool, bounds: bool) -> usize {
+    fn ints(
+        &mut self,
+        vals: &[i32],
+        dims: usize,
+        size: usize,
+        signed: bool,
+        bounds: bool,
+    ) -> usize {
         let count = vals.len() / dims;
         let stride = (dims * size).next_multiple_of(4);
         let mut bytes = Vec::with_capacity(count * stride);
@@ -87,12 +94,17 @@ impl Bin {
 
     fn indices(&mut self, idx: &[u32], vertices: usize) -> usize {
         let (bytes, ty): (Vec<u8>, u32) = if vertices <= u16::MAX as usize {
-            (idx.iter().flat_map(|&i| (i as u16).to_le_bytes()).collect(), 5123)
+            (
+                idx.iter().flat_map(|&i| (i as u16).to_le_bytes()).collect(),
+                5123,
+            )
         } else {
             (idx.iter().flat_map(|i| i.to_le_bytes()).collect(), 5125)
         };
         let view = self.view(&bytes, Some(34963));
-        self.accessors.push(json!({"bufferView": view, "componentType": ty, "count": idx.len(), "type": "SCALAR"}));
+        self.accessors.push(
+            json!({"bufferView": view, "componentType": ty, "count": idx.len(), "type": "SCALAR"}),
+        );
         self.accessors.len() - 1
     }
 }
@@ -104,7 +116,10 @@ pub fn write(model: &Model, name: &str) -> Glb {
         merged[*m].append(&mesh.clone().map(|v| gl(to_world(v))));
     }
     let desk_y = model.desk_z * 0.001;
-    let (mut lo, mut hi) = (v3(f64::MAX, f64::MAX, f64::MAX), v3(f64::MIN, f64::MIN, f64::MIN));
+    let (mut lo, mut hi) = (
+        v3(f64::MAX, f64::MAX, f64::MAX),
+        v3(f64::MIN, f64::MIN, f64::MIN),
+    );
     for p in merged.iter().flat_map(|m| &m.pos) {
         lo = v3(lo.x.min(p.x), lo.y.min(p.y), lo.z.min(p.z));
         hi = v3(hi.x.max(p.x), hi.y.max(p.y), hi.z.max(p.z));
@@ -123,7 +138,10 @@ pub fn write(model: &Model, name: &str) -> Glb {
 
     // Positions in [-1, 1] of the model's largest half-extent, around the
     // box's middle; the node scales them back.
-    let (mut lo, mut hi) = (v3(f64::MAX, f64::MAX, f64::MAX), v3(f64::MIN, f64::MIN, f64::MIN));
+    let (mut lo, mut hi) = (
+        v3(f64::MAX, f64::MAX, f64::MAX),
+        v3(f64::MIN, f64::MIN, f64::MIN),
+    );
     for p in merged.iter().flat_map(|m| &m.pos) {
         lo = v3(lo.x.min(p.x), lo.y.min(p.y), lo.z.min(p.z));
         hi = v3(hi.x.max(p.x), hi.y.max(p.y), hi.z.max(p.z));
@@ -141,17 +159,34 @@ pub fn write(model: &Model, name: &str) -> Glb {
         }
         let mat = &model.materials[i];
         let n = mesh.pos.len();
-        let pos: Vec<i32> = mesh.pos.iter().flat_map(|&p| {
-            let q = (p - middle) * (1.0 / extent);
-            [q16(q.x), q16(q.y), q16(q.z)]
-        }).collect();
-        let nrm: Vec<i32> = mesh.nrm.iter().flat_map(|n| [q8(n.x), q8(n.y), q8(n.z)]).collect();
+        let pos: Vec<i32> = mesh
+            .pos
+            .iter()
+            .flat_map(|&p| {
+                let q = (p - middle) * (1.0 / extent);
+                [q16(q.x), q16(q.y), q16(q.z)]
+            })
+            .collect();
+        let nrm: Vec<i32> = mesh
+            .nrm
+            .iter()
+            .flat_map(|n| [q8(n.x), q8(n.y), q8(n.z)])
+            .collect();
         let mut attributes = json!({
             "POSITION": bin.ints(&pos, 3, 2, true, true),
             "NORMAL": bin.ints(&nrm, 3, 1, true, false),
         });
         if mat.base_texture.is_some() || mat.emissive_texture.is_some() {
-            let uv: Vec<i32> = mesh.uv.iter().flat_map(|&(u, v)| [(u.clamp(0.0, 1.0) * 65535.0).round() as i32, (v.clamp(0.0, 1.0) * 65535.0).round() as i32]).collect();
+            let uv: Vec<i32> = mesh
+                .uv
+                .iter()
+                .flat_map(|&(u, v)| {
+                    [
+                        (u.clamp(0.0, 1.0) * 65535.0).round() as i32,
+                        (v.clamp(0.0, 1.0) * 65535.0).round() as i32,
+                    ]
+                })
+                .collect();
             attributes["TEXCOORD_0"] = json!(bin.ints(&uv, 2, 2, false, false));
         }
         let indices = bin.indices(&mesh.idx, n);
@@ -163,7 +198,9 @@ pub fn write(model: &Model, name: &str) -> Glb {
         let view = bin.view(png, None);
         images.push(json!({"bufferView": view, "mimeType": "image/png"}));
     }
-    let textures: Vec<Value> = (0..images.len()).map(|i| json!({"source": i, "sampler": 0})).collect();
+    let textures: Vec<Value> = (0..images.len())
+        .map(|i| json!({"source": i, "sampler": 0}))
+        .collect();
 
     let mut used = Vec::new();
     let materials: Vec<Value> = model
@@ -183,14 +220,20 @@ pub fn write(model: &Model, name: &str) -> Glb {
             if m.emissive != [0.0; 3] {
                 v["emissiveFactor"] = json!(m.emissive);
                 if m.emissive_strength != 1.0 {
-                    ext.insert("KHR_materials_emissive_strength".into(), json!({"emissiveStrength": m.emissive_strength}));
+                    ext.insert(
+                        "KHR_materials_emissive_strength".into(),
+                        json!({"emissiveStrength": m.emissive_strength}),
+                    );
                 }
             }
             if let Some(t) = m.emissive_texture {
                 v["emissiveTexture"] = json!({"index": t});
             }
             if m.coat > 0.0 {
-                ext.insert("KHR_materials_clearcoat".into(), json!({"clearcoatFactor": m.coat, "clearcoatRoughnessFactor": 0.05}));
+                ext.insert(
+                    "KHR_materials_clearcoat".into(),
+                    json!({"clearcoatFactor": m.coat, "clearcoatRoughnessFactor": 0.05}),
+                );
             }
             if m.alpha < 1.0 || m.name == "legends" {
                 v["alphaMode"] = json!("BLEND");
@@ -227,7 +270,8 @@ pub fn write(model: &Model, name: &str) -> Glb {
     if !images.is_empty() {
         doc["images"] = json!(images);
         doc["textures"] = json!(textures);
-        doc["samplers"] = json!([{"magFilter": 9729, "minFilter": 9987, "wrapS": 33071, "wrapT": 33071}]);
+        doc["samplers"] =
+            json!([{"magFilter": 9729, "minFilter": 9987, "wrapS": 33071, "wrapT": 33071}]);
     }
     used.push("KHR_mesh_quantization".into());
     doc["extensionsUsed"] = json!(used);
@@ -247,5 +291,10 @@ pub fn write(model: &Model, name: &str) -> Glb {
     out.extend((bin.data.len() as u32).to_le_bytes());
     out.extend(b"BIN\0");
     out.extend(&bin.data);
-    Glb { bytes: out, radius, height, bounds }
+    Glb {
+        bytes: out,
+        radius,
+        height,
+        bounds,
+    }
 }

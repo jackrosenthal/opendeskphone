@@ -13,7 +13,10 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::mpsc;
 
-use super::{EXIT_UNAVAILABLE, EXIT_USAGE, FRAME_EXIT, FRAME_REQUEST, FRAME_STDERR, FRAME_STDOUT, MAX_FRAME, encode_frame};
+use super::{
+    EXIT_UNAVAILABLE, EXIT_USAGE, FRAME_EXIT, FRAME_REQUEST, FRAME_STDERR, FRAME_STDOUT, MAX_FRAME,
+    encode_frame,
+};
 
 type BoxFuture = Pin<Box<dyn Future<Output = i32> + Send>>;
 type Handler = Arc<dyn Fn(Vec<String>, Output) -> BoxFuture + Send + Sync>;
@@ -109,7 +112,10 @@ impl Registry {
 
     /// The names of the registered commands, sorted.
     pub fn names(&self) -> Vec<String> {
-        self.commands.lock().map(|c| c.keys().cloned().collect()).unwrap_or_default()
+        self.commands
+            .lock()
+            .map(|c| c.keys().cloned().collect())
+            .unwrap_or_default()
     }
 
     fn handler(&self, name: &str) -> Option<Handler> {
@@ -129,7 +135,10 @@ impl Registry {
             // whose subsystem has not registered it: not started (yet), or
             // not part of this phone.
             None => {
-                out.err(&format!("dphone {name}: not available: nothing in the running main role answers it\n")).await;
+                out.err(&format!(
+                    "dphone {name}: not available: nothing in the running main role answers it\n"
+                ))
+                .await;
                 EXIT_UNAVAILABLE
             }
         }
@@ -212,7 +221,10 @@ async fn handle(stream: UnixStream, registry: Registry) -> std::io::Result<()> {
     rd.read_exact(&mut head).await?;
     let len = u32::from_be_bytes([head[1], head[2], head[3], head[4]]) as usize;
     if head[0] != FRAME_REQUEST || len > MAX_FRAME {
-        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "bad request frame"));
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "bad request frame",
+        ));
     }
     let mut payload = vec![0u8; len];
     rd.read_exact(&mut payload).await?;
@@ -253,7 +265,8 @@ async fn handle(stream: UnixStream, registry: Registry) -> std::io::Result<()> {
     };
     match status {
         Some(status) => {
-            wr.write_all(&encode_frame(FRAME_EXIT, &(status as u32).to_be_bytes())).await?;
+            wr.write_all(&encode_frame(FRAME_EXIT, &(status as u32).to_be_bytes()))
+                .await?;
             wr.shutdown().await?;
         }
         None => {
@@ -289,7 +302,9 @@ mod tests {
     /// standard error.
     async fn dispatch(registry: &Registry, words: &[&str]) -> (i32, String, String) {
         let (out, mut rx) = Output::channel(64);
-        let status = registry.dispatch(words.iter().map(|w| w.to_string()).collect(), out).await;
+        let status = registry
+            .dispatch(words.iter().map(|w| w.to_string()).collect(), out)
+            .await;
         let (mut stdout, mut stderr) = (String::new(), String::new());
         while let Some(frame) = rx.recv().await {
             let text = String::from_utf8_lossy(&frame[5..]).into_owned();
@@ -311,8 +326,14 @@ mod tests {
         registry.register_unavailable::<AbsentCommand>("its subsystem did not start");
         assert_eq!(registry.names(), ["absent", "say"]);
 
-        assert_eq!(dispatch(&registry, &["say", "hey"]).await, (7, "hey".into(), String::new()));
-        assert_eq!(dispatch(&registry, &["say", "--times", "3", "ho"]).await, (7, "hohoho".into(), String::new()));
+        assert_eq!(
+            dispatch(&registry, &["say", "hey"]).await,
+            (7, "hey".into(), String::new())
+        );
+        assert_eq!(
+            dispatch(&registry, &["say", "--times", "3", "ho"]).await,
+            (7, "hohoho".into(), String::new())
+        );
 
         // Mistakes and help are clap's, under the name the client shows.
         let (status, stdout, stderr) = dispatch(&registry, &["say"]).await;
@@ -323,16 +344,27 @@ mod tests {
         assert!(stderr.contains("invalid value 'many'"), "{stderr}");
         let (status, stdout, stderr) = dispatch(&registry, &["say", "--help"]).await;
         assert_eq!((status, stderr.as_str()), (0, ""));
-        assert!(stdout.starts_with("Say something\n") && stdout.contains("Usage: dphone say [OPTIONS] <WORD>"), "{stdout}");
+        assert!(
+            stdout.starts_with("Say something\n")
+                && stdout.contains("Usage: dphone say [OPTIONS] <WORD>"),
+            "{stdout}"
+        );
 
         // A command nothing answers, and why when that is known.
         assert_eq!(
             dispatch(&registry, &["absent"]).await,
-            (EXIT_UNAVAILABLE, String::new(), "dphone absent: its subsystem did not start\n".into())
+            (
+                EXIT_UNAVAILABLE,
+                String::new(),
+                "dphone absent: its subsystem did not start\n".into()
+            )
         );
         let (status, _, stderr) = dispatch(&registry, &["later"]).await;
         assert_eq!(status, EXIT_UNAVAILABLE);
-        assert!(stderr.starts_with("dphone later: not available"), "{stderr}");
+        assert!(
+            stderr.starts_with("dphone later: not available"),
+            "{stderr}"
+        );
         assert_eq!(dispatch(&registry, &[]).await.0, EXIT_USAGE);
 
         // A subsystem takes a placeholder over.

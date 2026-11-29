@@ -79,13 +79,23 @@ impl Material {
 /// A color written as #rrggbb, in linear values.
 pub fn srgb(h: &str) -> [f64; 3] {
     let c = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).unwrap() as f64 / 255.0;
-    [c(1), c(3), c(5)].map(|v| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) })
+    [c(1), c(3), c(5)].map(|v| {
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    })
 }
 
 /// A linear color as sRGB bytes.
 pub fn srgb_bytes(c: [f64; 3]) -> [u8; 3] {
     c.map(|v| {
-        let s = if v <= 0.0031308 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 };
+        let s = if v <= 0.0031308 {
+            v * 12.92
+        } else {
+            1.055 * v.powf(1.0 / 2.4) - 0.055
+        };
         (s.clamp(0.0, 1.0) * 255.0).round() as u8
     })
 }
@@ -201,7 +211,14 @@ impl Builder<'_> {
         let pts = if k.arch > 0.0 {
             self.face(&geom::arched(x, y, k.w, k.h, k.r, k.arch, 12))
         } else {
-            self.face(&geom::rrect(x, y, k.w, k.h, [k.r.min(k.h / 2.0 - 0.01); 4], 5))
+            self.face(&geom::rrect(
+                x,
+                y,
+                k.w,
+                k.h,
+                [k.r.min(k.h / 2.0 - 0.01); 4],
+                5,
+            ))
         };
         self.prism(pts, base - 0.5, base + KEY_H, m, 0.45, 2);
     }
@@ -219,7 +236,11 @@ impl Builder<'_> {
             let x = x0 + (x1 - x0) * i as f64 / nx as f64;
             let u = (2.0 * i as f64 / nx as f64 - 1.0).abs();
             let e = (x - x0).min(x1 - x);
-            let half = if e >= rad { hh } else { hh - rad + (rad * rad - (rad - e).powi(2)).max(0.0).sqrt() };
+            let half = if e >= rad {
+                hh
+            } else {
+                hh - rad + (rad * rad - (rad - e).powi(2)).max(0.0).sqrt()
+            };
             let z = z_mid + (z_end - z_mid) * u;
             cols.push(
                 (0..=ny)
@@ -234,7 +255,12 @@ impl Builder<'_> {
         for i in 0..nx {
             for j in 0..ny {
                 // The panel's y runs down the face: this order faces out.
-                top.quad(cols[i][j], cols[i][j + 1], cols[i + 1][j + 1], cols[i + 1][j]);
+                top.quad(
+                    cols[i][j],
+                    cols[i][j + 1],
+                    cols[i + 1][j + 1],
+                    cols[i + 1][j],
+                );
             }
         }
         top.smooth_normals();
@@ -252,7 +278,9 @@ impl Builder<'_> {
         walls.idx.truncate(cap_from);
         for p in walls.pos.iter_mut() {
             if (p.z - z_mid).abs() < 1e-9
-                && let Some(r) = ring.iter().find(|r| (r.x - p.x).abs() < 1e-9 && (r.y - p.y).abs() < 1e-9)
+                && let Some(r) = ring
+                    .iter()
+                    .find(|r| (r.x - p.x).abs() < 1e-9 && (r.y - p.y).abs() < 1e-9)
             {
                 p.z = r.z;
             }
@@ -277,7 +305,10 @@ impl Builder<'_> {
         for i in 0..=rings {
             let t = i as f64 / rings as f64;
             let e = t.min(1.0 - t);
-            let cap = (1.0 - (1.0 - (e / 0.07).min(1.0)).powi(2)).max(0.0).sqrt().max(0.02);
+            let cap = (1.0 - (1.0 - (e / 0.07).min(1.0)).powi(2))
+                .max(0.0)
+                .sqrt()
+                .max(0.02);
             let half = hw * self.k / 2.0 * (0.3 + 0.7 * cap);
             let bot = WING_Z + 0.3 + HANDSET_BOW * (PI * t).sin();
             let (zc, b) = (bot + HANDSET_T / 2.0, HANDSET_T / 2.0 * (0.25 + 0.75 * cap));
@@ -302,7 +333,12 @@ impl Builder<'_> {
         for i in 0..rings {
             for j in 0..around {
                 let k = (j + 1) % around;
-                let (a, b, c, d) = (i * around + j, i * around + k, (i + 1) * around + k, (i + 1) * around + j);
+                let (a, b, c, d) = (
+                    i * around + j,
+                    i * around + k,
+                    (i + 1) * around + k,
+                    (i + 1) * around + j,
+                );
                 mesh.quad(a as u32, b as u32, c as u32, d as u32);
             }
         }
@@ -330,7 +366,11 @@ impl Builder<'_> {
                 let (a, b) = (base + j, base + k);
                 // Wind each fan to face along `normal`.
                 let (pa, pb) = (mesh.pos[a as usize], mesh.pos[b as usize]);
-                if (pa - centre).cross(pb - centre).dot(normal) > 0.0 { mesh.tri(c, a, b) } else { mesh.tri(c, b, a) }
+                if (pa - centre).cross(pb - centre).dot(normal) > 0.0 {
+                    mesh.tri(c, a, b)
+                } else {
+                    mesh.tri(c, b, a)
+                }
             }
         }
         self.add(m_handset, mesh);
@@ -359,7 +399,8 @@ impl Builder<'_> {
         let v = d.cross(u);
         let (w, t) = (width / 2.0, thick / 2.0);
         let rect = [(-w, -t), (w, -t), (w, t), (-w, t)];
-        let mesh = geom::prism(&rect, 0.0, (to - from).length(), bevel, 3).map(|p| from + u * p.x + v * p.y + d * p.z);
+        let mesh = geom::prism(&rect, 0.0, (to - from).length(), bevel, 3)
+            .map(|p| from + u * p.x + v * p.y + d * p.z);
         self.add(m, mesh);
     }
 
@@ -374,7 +415,15 @@ impl Builder<'_> {
     fn pad(&mut self, m: usize, at: V3, desk_z: f64, long: f64, wide: f64, high: f64) {
         let along = to_model(v3(0.0, 1.0, 0.0));
         let c = to_model(v3(at.x, at.y, desk_z + high / 2.0));
-        self.bar(m, c - along * (long / 2.0), c + along * (long / 2.0), v3(1.0, 0.0, 0.0), wide, high, 0.8);
+        self.bar(
+            m,
+            c - along * (long / 2.0),
+            c + along * (long / 2.0),
+            v3(1.0, 0.0, 0.0),
+            wide,
+            high,
+            0.8,
+        );
     }
 
     /// The stand of the D60, D65, and D80: one bent sheet in the shape of a
@@ -401,24 +450,62 @@ impl Builder<'_> {
         // The front plate, in the face's frame: the rail, the side bars
         // around the window, and the solid upper part.
         let wy1 = y0 + 0.30 * h;
-        self.slab(m, [cx - half, y0 + 1.0, cx + half, y0 + 1.0 + BAR], 2.0, outer, inner);
-        self.slab(m, [cx - half, y0 + BAR, cx - half + BAR, wy1 + 1.0], 0.5, outer, inner);
-        self.slab(m, [cx + half - BAR, y0 + BAR, cx + half, wy1 + 1.0], 0.5, outer, inner);
+        self.slab(
+            m,
+            [cx - half, y0 + 1.0, cx + half, y0 + 1.0 + BAR],
+            2.0,
+            outer,
+            inner,
+        );
+        self.slab(
+            m,
+            [cx - half, y0 + BAR, cx - half + BAR, wy1 + 1.0],
+            0.5,
+            outer,
+            inner,
+        );
+        self.slab(
+            m,
+            [cx + half - BAR, y0 + BAR, cx + half, wy1 + 1.0],
+            0.5,
+            outer,
+            inner,
+        );
         self.slab(m, [cx - half, wy1, cx + half, ridge], 2.0, outer, inner);
         // The slots: dark lines through the plate.
         for sx in [-1.0, 1.0] {
             let x = cx + sx * 0.4 * half;
-            self.add(m_pad, geom::prism(&face_box(x - 1.2, wy1 + 0.03 * h, x + 1.2, ridge - 0.05 * h, 0.5), outer - 0.1, outer + 1.0, 0.0, 0));
+            self.add(
+                m_pad,
+                geom::prism(
+                    &face_box(x - 1.2, wy1 + 0.03 * h, x + 1.2, ridge - 0.05 * h, 0.5),
+                    outer - 0.1,
+                    outer + 1.0,
+                    0.0,
+                    0,
+                ),
+            );
         }
         // The ridge: the sheet folds over in a round.
         let (ry, rz) = (ridge - 1.0, -BODY_T - T * 0.5 - 0.4);
-        let fold = geom::prism(&geom::circle(0.0, 0.0, T * 0.8, 20), cx - half, cx + half, 0.6, 2).map(|p| v3(p.z, ry + p.x, rz + p.y));
+        let fold = geom::prism(
+            &geom::circle(0.0, 0.0, T * 0.8, 20),
+            cx - half,
+            cx + half,
+            0.6,
+            2,
+        )
+        .map(|p| v3(p.z, ry + p.x, rz + p.y));
         self.add(m, fold);
         // The back plate: from the ridge down to the desk behind, at 40
         // degrees from the desk.  Drawn in the plate's own frame: x across,
         // y from the desk's rail up to the ridge, z through the sheet.
         let top = to_world(v3(cx, ry, rz));
-        let bottom = v3(top.x, top.y + (top.z - desk_z - T / 2.0) / 40f64.to_radians().tan(), desk_z + T / 2.0);
+        let bottom = v3(
+            top.x,
+            top.y + (top.z - desk_z - T / 2.0) / 40f64.to_radians().tan(),
+            desk_z + T / 2.0,
+        );
         let (top_m, bottom_m) = (to_model(top), to_model(bottom));
         let length = (top_m - bottom_m).length();
         let (u, v) = (v3(1.0, 0.0, 0.0), (top_m - bottom_m).normalized());
@@ -438,8 +525,22 @@ impl Builder<'_> {
         for sx in [-1.0, 1.0] {
             let x = cx + sx * (half - BAR / 2.0);
             let front = to_world(v3(x, y0 + 2.0, -BODY_T - T * 0.5));
-            self.pad(m_pad, front + v3(0.0, 6.0, 0.0), desk_z, 12.0, BAR + 1.0, 2.5);
-            self.pad(m_pad, v3(x, bottom.y - 4.0, desk_z), desk_z, 12.0, BAR + 1.0, 2.5);
+            self.pad(
+                m_pad,
+                front + v3(0.0, 6.0, 0.0),
+                desk_z,
+                12.0,
+                BAR + 1.0,
+                2.5,
+            );
+            self.pad(
+                m_pad,
+                v3(x, bottom.y - 4.0, desk_z),
+                desk_z,
+                12.0,
+                BAR + 1.0,
+                2.5,
+            );
         }
     }
 
@@ -478,12 +579,22 @@ impl Builder<'_> {
         // The back frame: from the ridge down to the base, at 65 degrees
         // from the base.
         let ridge = to_world(v3(cx - fw / 2.0, yt - BAR / 2.0, zf));
-        let foot = v3(ridge.x, ridge.y + (ridge.z - top) / 65f64.to_radians().tan(), top + THICK / 2.0);
+        let foot = v3(
+            ridge.x,
+            ridge.y + (ridge.z - top) / 65f64.to_radians().tan(),
+            top + THICK / 2.0,
+        );
         let (rm, fm) = (to_model(ridge), to_model(foot));
         self.frame(m, fm, v3(fw, 0.0, 0.0), rm - fm, BAR, THICK);
         // The ridge: a round along the top, where the frames meet.
-        let fold = geom::prism(&geom::circle(0.0, 0.0, THICK * 0.6, 16), cx - fw / 2.0, cx + fw / 2.0, 0.6, 2)
-            .map(|p| v3(p.z, rm.y + p.x, rm.z + p.y));
+        let fold = geom::prism(
+            &geom::circle(0.0, 0.0, THICK * 0.6, 16),
+            cx - fw / 2.0,
+            cx + fw / 2.0,
+            0.6,
+            2,
+        )
+        .map(|p| v3(p.z, rm.y + p.x, rm.z + p.y));
         self.add(m, fold);
         // The base, drawn in the world's (x, y) and extruded up from the
         // desk: from behind the body's lower edge to behind the back
@@ -545,18 +656,25 @@ impl Builder<'_> {
         ] {
             ctrl.push(local(x, y, lo + dz));
         }
-        ctrl.extend([jack + down * 30.0, jack + down * 14.0, jack + down * 1.0, jack - down * 6.0]);
+        ctrl.extend([
+            jack + down * 30.0,
+            jack + down * 14.0,
+            jack + down * 1.0,
+            jack - down * 6.0,
+        ]);
         let step = PITCH / 32.0;
         let base = by_length(&bspline(&ctrl, 200), step);
         let n = base.len();
         let total = (n - 1) as f64 * step;
         let offset = |i: usize| {
             let s = i as f64 * step;
-            COIL * smoothstep(3.0, LEAD_HANDSET - 5.0, s) * (1.0 - smoothstep(total - LEAD_JACK + 4.0, total - 2.0, s))
+            COIL * smoothstep(3.0, LEAD_HANDSET - 5.0, s)
+                * (1.0 - smoothstep(total - LEAD_JACK + 4.0, total - 2.0, s))
         };
         let winding = |i: usize| {
             let s = i as f64 * step;
-            smoothstep(LEAD_HANDSET, LEAD_HANDSET + TURN_IN, s) * (1.0 - smoothstep(total - LEAD_JACK - TURN_IN, total - LEAD_JACK, s))
+            smoothstep(LEAD_HANDSET, LEAD_HANDSET + TURN_IN, s)
+                * (1.0 - smoothstep(total - LEAD_JACK - TURN_IN, total - LEAD_JACK, s))
         };
         // The coil rests on the desk: lift the path by the wire's distance
         // from the path, and by less, gradually, where the path is already
@@ -576,7 +694,9 @@ impl Builder<'_> {
             }
         }
         // A frame carried along the path without twist.
-        let tans: Vec<V3> = (0..n).map(|i| (path[(i + 1).min(n - 1)] - path[i.saturating_sub(1)]).normalized()).collect();
+        let tans: Vec<V3> = (0..n)
+            .map(|i| (path[(i + 1).min(n - 1)] - path[i.saturating_sub(1)]).normalized())
+            .collect();
         let mut sides = vec![tans[0].cross(up).normalized()];
         for i in 1..n {
             let s = sides[i - 1];
@@ -586,7 +706,9 @@ impl Builder<'_> {
         // the lead reaches the first turn.
         let i0 = (LEAD_HANDSET / step).round() as usize;
         let under = -(up - tans[i0] * up.dot(tans[i0])).normalized();
-        let mut angle = under.dot(tans[i0].cross(sides[i0])).atan2(under.dot(sides[i0]));
+        let mut angle = under
+            .dot(tans[i0].cross(sides[i0]))
+            .atan2(under.dot(sides[i0]));
         let mut pts = Vec::with_capacity(n);
         for i in 0..n {
             if i > 0 {
@@ -644,13 +766,27 @@ fn by_length(pts: &[V3], step: f64) -> Vec<V3> {
 
 pub fn build(p: &Panel, tex: Textures) -> Model {
     let new = p.is_new();
-    let mut b = Builder { p, k: p.unit_mm, cx: p.center.0, cy: p.center.1, materials: Vec::new(), images: Vec::new(), parts: Vec::new() };
+    let mut b = Builder {
+        p,
+        k: p.unit_mm,
+        cx: p.center.0,
+        cy: p.center.1,
+        materials: Vec::new(),
+        images: Vec::new(),
+        parts: Vec::new(),
+    };
     let panel_z = if new { 0.6 } else { 0.0 };
 
     let (body, handset) = if new {
-        (mat("body", [0.022, 0.023, 0.025], 0.52), mat("handset", [0.026, 0.027, 0.030], 0.48))
+        (
+            mat("body", [0.022, 0.023, 0.025], 0.52),
+            mat("handset", [0.026, 0.027, 0.030], 0.48),
+        )
     } else {
-        (mat("body", srgb("#34373c"), 0.55), mat("handset", srgb("#303338"), 0.5))
+        (
+            mat("body", srgb("#34373c"), 0.55),
+            mat("handset", srgb("#303338"), 0.5),
+        )
     };
     let m_body = b.material(body);
     let m_handset = b.material(handset);
@@ -659,7 +795,15 @@ pub fn build(p: &Panel, tex: Textures) -> Model {
     let m_key = b.material(mat("black key", [0.012, 0.012, 0.014], 0.38));
     let m_cup = b.material(mat("cradle cup", [0.010, 0.010, 0.011], 0.6));
     let m_tick = b.material(mat("print", [0.16, 0.17, 0.18], 0.6));
-    let m_cord = b.material(mat("cord", if new { [0.02, 0.02, 0.022] } else { srgb("#2c2f33") }, 0.45));
+    let m_cord = b.material(mat(
+        "cord",
+        if new {
+            [0.02, 0.02, 0.022]
+        } else {
+            srgb("#2c2f33")
+        },
+        0.45,
+    ));
     let fill = |b: &mut Builder, f: Fill| -> usize {
         b.material(match f {
             Fill::Silver => mat("silver key", [0.66, 0.68, 0.70], 0.30).metal(0.35),
@@ -686,7 +830,13 @@ pub fn build(p: &Panel, tex: Textures) -> Model {
             let pts = b.rrect(x0, y0, x1 - x0, y1 - y0, [22.0; 4]);
             b.prism(pts, -BODY_T, 0.0, m_body, 2.2, 4);
             let [wx0, wy0, wx1, wy1] = p.wing;
-            let pts = b.rrect(wx0, wy0, wx1 - wx0 + 20.0, wy1 - wy0, [26.0, 0.0, 0.0, 26.0]);
+            let pts = b.rrect(
+                wx0,
+                wy0,
+                wx1 - wx0 + 20.0,
+                wy1 - wy0,
+                [26.0, 0.0, 0.0, 26.0],
+            );
             b.prism(pts, -BODY_T + 1.5, WING_Z, m_body, 2.0, 4);
             for &([x, y, w, h], r) in &p.cups {
                 let pts = b.rrect(x, y, w, h, r);
@@ -695,12 +845,20 @@ pub fn build(p: &Panel, tex: Textures) -> Model {
             let split = n.split;
             let pts = b.rrect(x0, y0, x1 - x0, split - y0 - 0.8, [22.0, 22.0, 0.0, 0.0]);
             b.prism(pts, -1.0, panel_z, m_gloss, 0.5, 3);
-            let pts = b.rrect(x0, split + 0.8, x1 - x0, y1 - split - 0.8, [0.0, 0.0, 22.0, 22.0]);
+            let pts = b.rrect(
+                x0,
+                split + 0.8,
+                x1 - x0,
+                y1 - split - 0.8,
+                [0.0, 0.0, 22.0, 22.0],
+            );
             b.prism(pts, -1.0, panel_z, m_matte, 0.5, 3);
             let m_screen = screen(&mut b, "screen", tex.screen.clone(), 1.0);
             b.plane(p.display, panel_z + 0.03, m_screen);
             let [mx, my, mw, mh] = n.mwi;
-            let m_mwi = b.material(mat("message lamp", [0.5, 0.02, 0.02], 0.25).emit([1.0, 0.07, 0.04], 2.2));
+            let m_mwi = b.material(
+                mat("message lamp", [0.5, 0.02, 0.02], 0.25).emit([1.0, 0.07, 0.04], 2.2),
+            );
             let pts = b.rrect(mx, my - 2.2, mw, mh + 3.5, [1.5; 4]);
             b.prism(pts, -3.5, panel_z + 0.25, m_mwi, 0.3, 3);
             for k in p.keys.iter().filter(|k| !k.bare) {
@@ -714,7 +872,14 @@ pub fn build(p: &Panel, tex: Textures) -> Model {
                 m.base_texture = Some(b.images.len() - 1);
                 let m = b.material(m);
                 let m_side = fill(&mut b, Fill::Silver);
-                b.rocker(page, panel_z - 0.5, panel_z + KEY_H - 0.45, panel_z + KEY_H + 0.15, m, m_side);
+                b.rocker(
+                    page,
+                    panel_z - 0.5,
+                    panel_z + KEY_H - 0.45,
+                    panel_z + KEY_H + 0.15,
+                    m,
+                    m_side,
+                );
             }
             bars(&mut b, panel_z, m_key, m_tick);
             let [ncx, ncy, nr] = n.nav_disc;
@@ -739,12 +904,20 @@ pub fn build(p: &Panel, tex: Textures) -> Model {
                 b.prism(pts, WING_Z - 0.2, WING_Z + 0.15, m_cup, 0.0, 0);
             }
             let i = t.glass_inset;
-            let pts = b.rrect(x0 + i, y0 + i, x1 - x0 - 2.0 * i, y1 - y0 - 2.0 * i, [r - i; 4]);
+            let pts = b.rrect(
+                x0 + i,
+                y0 + i,
+                x1 - x0 - 2.0 * i,
+                y1 - y0 - 2.0 * i,
+                [r - i; 4],
+            );
             b.prism(pts, -1.0, panel_z, m_gloss, 0.5, 3);
             let m_screen = screen(&mut b, "screen", tex.screen.clone(), 1.0);
             b.plane(p.display, panel_z + 0.03, m_screen);
             let [mx, my, mw, mh] = t.mwi;
-            let m_mwi = b.material(mat("message lamp", [0.5, 0.02, 0.02], 0.25).emit([1.0, 0.07, 0.04], 2.2));
+            let m_mwi = b.material(
+                mat("message lamp", [0.5, 0.02, 0.02], 0.25).emit([1.0, 0.07, 0.04], 2.2),
+            );
             let pts = b.rrect(mx, my - 2.2, mw, mh + 3.5, [1.5; 4]);
             b.prism(pts, -3.5, panel_z + 0.25, m_mwi, 0.3, 3);
             (top, bottom, left, right) = (y0, y1, x0, x1);
@@ -764,10 +937,18 @@ pub fn build(p: &Panel, tex: Textures) -> Model {
             b.prism(pts, WING_Z - 0.2, WING_Z + 1.2, m_cup, 0.3, 3);
             // The housing: a block whose back reaches into the body, and
             // whose top stands above the body's top edge.
-            let m_housing = b.material(mat("display housing", srgb("#c9ccd0"), 0.26).metal(0.55).coat(0.6));
+            let m_housing = b.material(
+                mat("display housing", srgb("#c9ccd0"), 0.26)
+                    .metal(0.55)
+                    .coat(0.6),
+            );
             let pts = b.face(&o.housing);
             b.prism(pts, -12.0, HOUSING_Z, m_housing, 1.6, 4);
-            let m_lens = b.material(mat("message lens", [0.06, 0.01, 0.01], 0.15).coat(1.0).emit([0.9, 0.05, 0.03], 0.35));
+            let m_lens = b.material(
+                mat("message lens", [0.06, 0.01, 0.01], 0.15)
+                    .coat(1.0)
+                    .emit([0.9, 0.05, 0.03], 0.35),
+            );
             let pts = b.face(&o.mwi);
             b.prism(pts, HOUSING_Z - 1.2, HOUSING_Z + 0.08, m_lens, 0.3, 3);
             let m_bezel = b.material(mat("display bezel", srgb("#2b2d2f"), 0.35).coat(0.4));
@@ -779,7 +960,11 @@ pub fn build(p: &Panel, tex: Textures) -> Model {
             let m_screen = screen(&mut b, "screen", tex.screen.clone(), 0.85);
             b.plane(p.display, HOUSING_Z + 0.23, m_screen);
             for k in &p.keys {
-                let base = if k.id.starts_with("line") || k.id.starts_with("sk") { HOUSING_Z } else { panel_z };
+                let base = if k.id.starts_with("line") || k.id.starts_with("sk") {
+                    HOUSING_Z
+                } else {
+                    panel_z
+                };
                 let m = fill(&mut b, k.fill);
                 b.key(k, base, m);
             }
@@ -791,13 +976,24 @@ pub fn build(p: &Panel, tex: Textures) -> Model {
             let hb = o.housing_box;
             let m_line = b.material(mat("line print", srgb("#8b9097"), 0.5));
             for &[lx0, ly0, lx1, ly1] in &p.lines {
-                let z = if hb[1] <= ly0 && ly0 <= hb[3] && lx0 <= hb[2] { HOUSING_Z } else { panel_z };
+                let z = if hb[1] <= ly0 && ly0 <= hb[3] && lx0 <= hb[2] {
+                    HOUSING_Z
+                } else {
+                    panel_z
+                };
                 let pts = if ly0 == ly1 {
                     b.rrect(lx0.min(lx1), ly0 - 0.6, (lx1 - lx0).abs(), 1.2, [0.0; 4])
                 } else {
                     b.rrect(lx0 - 0.6, ly0.min(ly1), 1.2, (ly1 - ly0).abs(), [0.0; 4])
                 };
-                b.prism(pts, z - 0.2, z + 0.03, if z > 0.0 { m_line } else { m_tick }, 0.0, 0);
+                b.prism(
+                    pts,
+                    z - 0.2,
+                    z + 0.03,
+                    if z > 0.0 { m_line } else { m_tick },
+                    0.0,
+                    0,
+                );
             }
             if let Some([fx0, fy0, fw, fh, fr]) = o.side_frame {
                 let m_frame = b.material(mat("window frame", [0.008, 0.008, 0.009], 0.3).coat(0.5));
@@ -820,7 +1016,12 @@ pub fn build(p: &Panel, tex: Textures) -> Model {
                 }
             }
             if let Some(side) = p.side {
-                let m = screen(&mut b, "side screen", tex.side_screen.clone().expect("the side display's picture"), 0.85);
+                let m = screen(
+                    &mut b,
+                    "side screen",
+                    tex.side_screen.clone().expect("the side display's picture"),
+                    0.85,
+                );
                 b.plane(side, panel_z + 0.28, m);
             }
             let (lo, hi) = crate::panel::x_range(&o.body);
@@ -829,13 +1030,21 @@ pub fn build(p: &Panel, tex: Textures) -> Model {
     }
 
     // The legends, as one print floating on the key tops.
-    if let Some(Print { png, at: [ex0, ey0, ex1, ey1] }) = tex.legends {
+    if let Some(Print {
+        png,
+        at: [ex0, ey0, ex1, ey1],
+    }) = tex.legends
+    {
         b.images.push(png);
         let mut legends = mat("legends", [1.0; 3], 0.6);
         legends.base_texture = Some(b.images.len() - 1);
         legends.casts_shadow = false;
         let m_legends = b.material(legends);
-        b.plane([ex0, ey0, ex1 - ex0, ey1 - ey0], panel_z + KEY_H + 0.04, m_legends);
+        b.plane(
+            [ex0, ey0, ex1 - ex0, ey1 - ey0],
+            panel_z + KEY_H + 0.04,
+            m_legends,
+        );
     }
 
     let mouth = b.handset(m_handset, m_cup);
@@ -854,7 +1063,12 @@ pub fn build(p: &Panel, tex: Textures) -> Model {
     }
 
     b.cord(mouth, desk_z, m_cord);
-    Model { materials: b.materials, images: b.images, parts: b.parts, desk_z }
+    Model {
+        materials: b.materials,
+        images: b.images,
+        parts: b.parts,
+        desk_z,
+    }
 }
 
 /// The joined bars (the volume keys, and on the new family the select and
@@ -866,7 +1080,14 @@ fn bars(b: &mut Builder, panel_z: f64, m_key: usize, m_tick: usize) {
     }
     for &[sx, sy0, sy1] in &b.p.bar_splits.clone() {
         let pts = b.rrect(sx - 0.5, sy0, 1.0, sy1 - sy0, [0.0; 4]);
-        b.prism(pts, panel_z + KEY_H - 0.1, panel_z + KEY_H + 0.03, m_tick, 0.0, 0);
+        b.prism(
+            pts,
+            panel_z + KEY_H - 0.1,
+            panel_z + KEY_H + 0.03,
+            m_tick,
+            0.0,
+            0,
+        );
     }
 }
 

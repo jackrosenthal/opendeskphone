@@ -92,7 +92,10 @@ impl log::Log for Logger {
 
 fn parse_prefix(s: &str) -> Result<(Ipv4Addr, u8), String> {
     let (a, l) = s.split_once('/').ok_or("expected ADDRESS/LENGTH")?;
-    Ok((a.parse().map_err(|e| format!("{e}"))?, l.parse().map_err(|e| format!("{e}"))?))
+    Ok((
+        a.parse().map_err(|e| format!("{e}"))?,
+        l.parse().map_err(|e| format!("{e}"))?,
+    ))
 }
 
 const STAND_IN: &str = "wtlan";
@@ -102,9 +105,17 @@ const LINK: &str = "wtlink";
 const NO_LINK: &str = "wtpc";
 
 async fn give_link(nl: &mut Netlink, lan: &str, vid: u16, bridge: u32) -> std::io::Result<()> {
-    let lan = nl.link_by_name(lan).await?.ok_or(std::io::ErrorKind::NotFound)?.index;
+    let lan = nl
+        .link_by_name(lan)
+        .await?
+        .ok_or(std::io::ErrorKind::NotFound)?
+        .index;
     nl.add_vlan(LINK, lan, vid, &[], &[]).await?;
-    let link = nl.link_by_name(LINK).await?.ok_or(std::io::ErrorKind::NotFound)?.index;
+    let link = nl
+        .link_by_name(LINK)
+        .await?
+        .ok_or(std::io::ErrorKind::NotFound)?
+        .index;
     nl.set_master(link, Some(bridge)).await?;
     nl.set_up(link, true).await
 }
@@ -114,12 +125,23 @@ fn summary(s: &NetState) -> String {
     let wifi = match &s.wifi.status {
         WifiStatus::Disconnected => "disconnected".to_string(),
         WifiStatus::Connecting { ssid: n } => format!("connecting to {}", ssid(n)),
-        WifiStatus::Connected { ssid: n, bssid, signal_dbm, freq_mhz } => {
-            format!("connected to {} at {bssid}, {signal_dbm} dBm, {freq_mhz} MHz", ssid(n))
+        WifiStatus::Connected {
+            ssid: n,
+            bssid,
+            signal_dbm,
+            freq_mhz,
+        } => {
+            format!(
+                "connected to {} at {bssid}, {signal_dbm} dBm, {freq_mhz} MHz",
+                ssid(n)
+            )
         }
         WifiStatus::Failed { ssid: n, failure } => format!("failed on {}: {failure:?}", ssid(n)),
     };
-    let ipv4 = s.ipv4.as_ref().map(|v| format!("{}/{} via {:?}", v.address, v.prefix_len, v.gateways));
+    let ipv4 = s
+        .ipv4
+        .as_ref()
+        .map(|v| format!("{}/{} via {:?}", v.address, v.prefix_len, v.gateways));
     format!(
         "uplink {:?} on {:?}, phase {:?}, lan link {}, ipv4 {}, dns {:?}, Wi-Fi {} (present {}, scanning {}, {} networks)",
         s.uplink,
@@ -147,24 +169,42 @@ struct Target {
 impl Target {
     fn of(s: &NetState) -> Option<Self> {
         let v4 = s.ipv4.as_ref()?;
-        Some(Self { iface: s.interface.clone(), src: v4.address, gateway: *v4.gateways.first()? })
+        Some(Self {
+            iface: s.interface.clone(),
+            src: v4.address,
+            gateway: *v4.gateways.first()?,
+        })
     }
 }
 
 fn open_icmp(t: &Target) -> std::io::Result<OwnedFd> {
     // SAFETY: plain socket calls on a descriptor owned here.
     unsafe {
-        let fd = libc::socket(libc::AF_INET, libc::SOCK_RAW | libc::SOCK_CLOEXEC, libc::IPPROTO_ICMP);
+        let fd = libc::socket(
+            libc::AF_INET,
+            libc::SOCK_RAW | libc::SOCK_CLOEXEC,
+            libc::IPPROTO_ICMP,
+        );
         if fd < 0 {
             return Err(std::io::Error::last_os_error());
         }
         let fd = OwnedFd::from_raw_fd(fd);
         let raw = fd.as_raw_fd();
         let name = t.iface.as_bytes();
-        if libc::setsockopt(raw, libc::SOL_SOCKET, libc::SO_BINDTODEVICE, name.as_ptr().cast(), name.len() as u32) < 0 {
+        if libc::setsockopt(
+            raw,
+            libc::SOL_SOCKET,
+            libc::SO_BINDTODEVICE,
+            name.as_ptr().cast(),
+            name.len() as u32,
+        ) < 0
+        {
             return Err(std::io::Error::last_os_error());
         }
-        let tv = libc::timeval { tv_sec: 0, tv_usec: 5000 };
+        let tv = libc::timeval {
+            tv_sec: 0,
+            tv_usec: 5000,
+        };
         libc::setsockopt(
             raw,
             libc::SOL_SOCKET,
@@ -173,7 +213,12 @@ fn open_icmp(t: &Target) -> std::io::Result<OwnedFd> {
             size_of::<libc::timeval>() as u32,
         );
         let sa = sockaddr(t.src);
-        if libc::bind(raw, (&sa as *const libc::sockaddr_in).cast(), size_of::<libc::sockaddr_in>() as u32) < 0 {
+        if libc::bind(
+            raw,
+            (&sa as *const libc::sockaddr_in).cast(),
+            size_of::<libc::sockaddr_in>() as u32,
+        ) < 0
+        {
             return Err(std::io::Error::last_os_error());
         }
         Ok(fd)
@@ -184,7 +229,9 @@ fn sockaddr(a: Ipv4Addr) -> libc::sockaddr_in {
     libc::sockaddr_in {
         sin_family: libc::AF_INET as libc::sa_family_t,
         sin_port: 0,
-        sin_addr: libc::in_addr { s_addr: u32::from(a).to_be() },
+        sin_addr: libc::in_addr {
+            s_addr: u32::from(a).to_be(),
+        },
         sin_zero: [0; 8],
     }
 }
@@ -194,7 +241,10 @@ fn echo_request(id: u16, seq: u16) -> [u8; 16] {
     p[0] = 8;
     p[4..6].copy_from_slice(&id.to_be_bytes());
     p[6..8].copy_from_slice(&seq.to_be_bytes());
-    let mut sum: u32 = p.chunks(2).map(|c| u16::from_be_bytes([c[0], c[1]]) as u32).sum();
+    let mut sum: u32 = p
+        .chunks(2)
+        .map(|c| u16::from_be_bytes([c[0], c[1]]) as u32)
+        .sum();
     while sum > 0xffff {
         sum = (sum & 0xffff) + (sum >> 16);
     }
@@ -253,7 +303,9 @@ fn pinger(target: Arc<Mutex<Option<Target>>>, stop: Arc<AtomicBool>, start: Inst
         let p = &buf[..n as usize];
         let ihl = (p[0] & 0x0f) as usize * 4;
         let src = Ipv4Addr::new(p[12], p[13], p[14], p[15]);
-        let Some(icmp) = p.get(ihl..ihl + 8) else { continue };
+        let Some(icmp) = p.get(ihl..ihl + 8) else {
+            continue;
+        };
         if icmp[0] != 0 || u16::from_be_bytes([icmp[4], icmp[5]]) != id || src != t.gateway {
             continue;
         }
@@ -282,7 +334,9 @@ fn arp_sysctls(ifname: &str) -> Vec<(String, String)> {
         .iter()
         .filter_map(|k| {
             let path = format!("/proc/sys/net/ipv4/conf/{ifname}/{k}");
-            std::fs::read_to_string(&path).ok().map(|v| (path, v.trim().to_string()))
+            std::fs::read_to_string(&path)
+                .ok()
+                .map(|v| (path, v.trim().to_string()))
         })
         .collect()
 }
@@ -298,19 +352,35 @@ async fn main() {
         WifiSecurity::Open
     } else {
         let mut line = String::new();
-        std::io::stdin().lock().read_line(&mut line).expect("reading the passphrase");
-        WifiSecurity::Wpa2Psk { passphrase: line.trim_end_matches(['\r', '\n']).to_string() }
+        std::io::stdin()
+            .lock()
+            .read_line(&mut line)
+            .expect("reading the passphrase");
+        WifiSecurity::Wpa2Psk {
+            passphrase: line.trim_end_matches(['\r', '\n']).to_string(),
+        }
     };
 
     let mut nl = Netlink::new().unwrap();
     let mut defaults = Vec::new();
     for v6 in [false, true] {
         let routes = nl.routes(v6).await.unwrap_or_default();
-        defaults.extend(routes.into_iter().filter(|r| r.dst_len == 0 && r.table == 254 && r.gateway.is_some()));
+        defaults.extend(
+            routes
+                .into_iter()
+                .filter(|r| r.dst_len == 0 && r.table == 254 && r.gateway.is_some()),
+        );
     }
-    let saved_sysctls: Vec<_> = [&args.main_bridge, &args.iface].iter().flat_map(|i| arp_sysctls(i)).collect();
+    let saved_sysctls: Vec<_> = [&args.main_bridge, &args.iface]
+        .iter()
+        .flat_map(|i| arp_sysctls(i))
+        .collect();
     for (path, _) in &saved_sysctls {
-        let v = if path.ends_with("arp_ignore") { "1" } else { "2" };
+        let v = if path.ends_with("arp_ignore") {
+            "1"
+        } else {
+            "2"
+        };
         std::fs::write(path, v).expect("setting ARP sysctls");
     }
     for name in [LINK, NO_LINK, STAND_IN] {
@@ -318,23 +388,41 @@ async fn main() {
             let _ = nl.del_link(l.index).await;
         }
     }
-    nl.add_bridge(STAND_IN, &BridgeOpts::default()).await.expect("creating the stand-in LAN port");
+    nl.add_bridge(STAND_IN, &BridgeOpts::default())
+        .await
+        .expect("creating the stand-in LAN port");
     let br = nl.link_by_name(STAND_IN).await.unwrap().unwrap().index;
     nl.set_mac(br, STAND_IN_MAC).await.unwrap();
-    let pc = nl.link_by_name(&args.pc).await.unwrap().expect("the PC port").index;
+    let pc = nl
+        .link_by_name(&args.pc)
+        .await
+        .unwrap()
+        .expect("the PC port")
+        .index;
     nl.add_vlan(NO_LINK, pc, 3998, &[], &[]).await.unwrap();
     let no_link = nl.link_by_name(NO_LINK).await.unwrap().unwrap().index;
     nl.set_master(no_link, Some(br)).await.unwrap();
     nl.set_up(no_link, true).await.unwrap();
 
     let mut cfg = NetConfig::new("D80", "wifi-probe", None);
-    cfg.ifaces = IfaceNames { conduit: None, lan: STAND_IN.into(), pc: None, bridge: "wtbr".into() };
+    cfg.ifaces = IfaceNames {
+        conduit: None,
+        lan: STAND_IN.into(),
+        pc: None,
+        bridge: "wtbr".into(),
+    };
     cfg.lldp.enabled = args.lldp;
     if args.lldp {
         cfg.vlan = VlanDiscovery::Lldp;
     }
     if let Some((address, prefix_len)) = args.ethernet_static {
-        cfg.ipv4 = Ipv4Config::Static { address, prefix_len, gateways: vec![address], dns: Vec::new(), domain: None };
+        cfg.ipv4 = Ipv4Config::Static {
+            address,
+            prefix_len,
+            gateways: vec![address],
+            dns: Vec::new(),
+            domain: None,
+        };
     }
     cfg.ipv6 = Ipv6Config::Disabled;
     cfg.ntp.set_clock = false;
@@ -346,7 +434,10 @@ async fn main() {
             ssid,
             security,
             hidden: args.hidden,
-            ipv4: Ipv4Config::Dhcp { arp_check: true, requested_ip: None },
+            ipv4: Ipv4Config::Dhcp {
+                arp_check: true,
+                requested_ip: None,
+            },
         }],
     });
     let mgr = NetManager::start(cfg).unwrap();
@@ -406,9 +497,15 @@ async fn main() {
         if let Some(wait) = args.flap {
             let after = Some(tokio::time::Instant::now() + Duration::from_secs(wait));
             match flap_stage {
-                0 if s.uplink == Uplink::Wifi && s.ipv4.is_some() => (flap_at, flap_stage) = (after, 1),
-                2 if s.uplink == Uplink::Ethernet && s.ipv4.is_some() => (flap_at, flap_stage) = (after, 3),
-                4 if s.uplink == Uplink::Wifi && s.ipv4.is_some() => (flap_at, flap_stage) = (after, 5),
+                0 if s.uplink == Uplink::Wifi && s.ipv4.is_some() => {
+                    (flap_at, flap_stage) = (after, 1)
+                }
+                2 if s.uplink == Uplink::Ethernet && s.ipv4.is_some() => {
+                    (flap_at, flap_stage) = (after, 3)
+                }
+                4 if s.uplink == Uplink::Wifi && s.ipv4.is_some() => {
+                    (flap_at, flap_stage) = (after, 5)
+                }
                 _ => {}
             }
         }

@@ -59,7 +59,9 @@ pub enum De {
     Other,
 }
 
-const BASE_UUID_TAIL: [u8; 12] = [0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0x80, 0x5f, 0x9b, 0x34, 0xfb];
+const BASE_UUID_TAIL: [u8; 12] = [
+    0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0x80, 0x5f, 0x9b, 0x34, 0xfb,
+];
 
 impl De {
     pub fn uuid16(v: u16) -> De {
@@ -138,8 +140,14 @@ impl De {
         let (len, rest) = match size_index {
             0..=4 => (1usize << size_index, rest),
             5 => (*rest.first()? as usize, &rest[1..]),
-            6 => (u16::from_be_bytes(rest.get(..2)?.try_into().ok()?) as usize, &rest[2..]),
-            _ => (u32::from_be_bytes(rest.get(..4)?.try_into().ok()?) as usize, &rest[4..]),
+            6 => (
+                u16::from_be_bytes(rest.get(..2)?.try_into().ok()?) as usize,
+                &rest[2..],
+            ),
+            _ => (
+                u32::from_be_bytes(rest.get(..4)?.try_into().ok()?) as usize,
+                &rest[4..],
+            ),
         };
         let body = rest.get(..len)?;
         let rest = &rest[len..];
@@ -193,7 +201,10 @@ impl Record {
     fn new(handle: u32, class: u16, profile: u16, version: u16, channel: u8, name: &str) -> Record {
         let attrs = vec![
             (ATTR_HANDLE, De::U32(handle)),
-            (ATTR_CLASS_LIST, De::Seq(vec![De::uuid16(class), De::uuid16(uuid::GENERIC_AUDIO)])),
+            (
+                ATTR_CLASS_LIST,
+                De::Seq(vec![De::uuid16(class), De::uuid16(uuid::GENERIC_AUDIO)]),
+            ),
             (
                 ATTR_PROTOCOL_LIST,
                 De::Seq(vec![
@@ -201,8 +212,14 @@ impl Record {
                     De::Seq(vec![De::uuid16(uuid::RFCOMM), De::U8(channel)]),
                 ]),
             ),
-            (ATTR_BROWSE_GROUPS, De::Seq(vec![De::uuid16(uuid::PUBLIC_BROWSE_GROUP)])),
-            (ATTR_PROFILE_LIST, De::Seq(vec![De::Seq(vec![De::uuid16(profile), De::U16(version)])])),
+            (
+                ATTR_BROWSE_GROUPS,
+                De::Seq(vec![De::uuid16(uuid::PUBLIC_BROWSE_GROUP)]),
+            ),
+            (
+                ATTR_PROFILE_LIST,
+                De::Seq(vec![De::Seq(vec![De::uuid16(profile), De::U16(version)])]),
+            ),
             (ATTR_NAME, De::Text(name.as_bytes().to_vec())),
         ];
         Record { handle, attrs }
@@ -212,19 +229,40 @@ impl Record {
     /// wide-band speech 1.6, the version that has it.
     pub fn handsfree_ag(channel: u8, wideband: bool) -> Record {
         let version = if wideband { 0x0106 } else { 0x0105 };
-        let mut r = Record::new(0x0001_0001, uuid::HANDSFREE_AG, uuid::HANDSFREE, version, channel, "Voice Gateway");
+        let mut r = Record::new(
+            0x0001_0001,
+            uuid::HANDSFREE_AG,
+            uuid::HANDSFREE,
+            version,
+            channel,
+            "Voice Gateway",
+        );
         // Network: 1 = the gateway can reject a call.
         r.attrs.push((ATTR_NETWORK, De::U8(1)));
         // None of the optional features the attribute's first five bits
         // name (three-way calling, echo control, voice recognition, an
         // in-band ring tone, voice tags).
-        r.attrs.push((ATTR_FEATURES, De::U16(if wideband { crate::hfp::SDP_WIDEBAND_SPEECH } else { 0 })));
+        r.attrs.push((
+            ATTR_FEATURES,
+            De::U16(if wideband {
+                crate::hfp::SDP_WIDEBAND_SPEECH
+            } else {
+                0
+            }),
+        ));
         r
     }
 
     /// The Headset audio gateway record (profile version 1.2).
     pub fn headset_ag(channel: u8) -> Record {
-        Record::new(0x0001_0002, uuid::HEADSET_AG, uuid::HEADSET, 0x0102, channel, "Headset Gateway")
+        Record::new(
+            0x0001_0002,
+            uuid::HEADSET_AG,
+            uuid::HEADSET,
+            0x0102,
+            channel,
+            "Headset Gateway",
+        )
     }
 
     fn matches(&self, pattern: &[De]) -> bool {
@@ -255,7 +293,13 @@ fn be16(p: &[u8]) -> Option<(u16, &[u8])> {
 
 fn uuid_pattern(de: De) -> Option<Vec<De>> {
     match de {
-        De::Seq(items) if items.iter().all(|i| matches!(i, De::Uuid(_) | De::Uuid128(_))) => Some(items),
+        De::Seq(items)
+            if items
+                .iter()
+                .all(|i| matches!(i, De::Uuid(_) | De::Uuid128(_))) =>
+        {
+            Some(items)
+        }
         _ => None,
     }
 }
@@ -330,8 +374,12 @@ pub fn serve(records: &[Record], request: &[u8], mtu: usize) -> Option<Vec<u8>> 
                 if continuation(p) != Some(0) {
                     return Err(ERR_INVALID_CONTINUATION);
                 }
-                let handles: Vec<u32> =
-                    records.iter().filter(|r| r.matches(&pattern)).map(|r| r.handle).take(max as usize).collect();
+                let handles: Vec<u32> = records
+                    .iter()
+                    .filter(|r| r.matches(&pattern))
+                    .map(|r| r.handle)
+                    .take(max as usize)
+                    .collect();
                 let mut body = Vec::new();
                 body.extend_from_slice(&(handles.len() as u16).to_be_bytes());
                 body.extend_from_slice(&(handles.len() as u16).to_be_bytes());
@@ -342,14 +390,24 @@ pub fn serve(records: &[Record], request: &[u8], mtu: usize) -> Option<Vec<u8>> 
                 Ok(response(pdu::SEARCH_RSP, tid, &body))
             }
             pdu::ATTR_REQ => {
-                let handle = u32::from_be_bytes(params.get(..4).ok_or(ERR_INVALID_SYNTAX)?.try_into().unwrap());
+                let handle = u32::from_be_bytes(
+                    params
+                        .get(..4)
+                        .ok_or(ERR_INVALID_SYNTAX)?
+                        .try_into()
+                        .unwrap(),
+                );
                 let (max, p) = be16(&params[4..]).ok_or(ERR_INVALID_SYNTAX)?;
                 let (ids, p) = De::decode(p).ok_or(ERR_INVALID_SYNTAX)?;
                 let ids = id_ranges(ids).ok_or(ERR_INVALID_SYNTAX)?;
                 let offset = continuation(p).ok_or(ERR_INVALID_CONTINUATION)?;
-                let record = records.iter().find(|r| r.handle == handle).ok_or(ERR_INVALID_HANDLE)?;
+                let record = records
+                    .iter()
+                    .find(|r| r.handle == handle)
+                    .ok_or(ERR_INVALID_HANDLE)?;
                 let full = record.attribute_list(&ids).to_bytes();
-                let body = chunk(&full, offset, (max as usize).min(room)).ok_or(ERR_INVALID_CONTINUATION)?;
+                let body = chunk(&full, offset, (max as usize).min(room))
+                    .ok_or(ERR_INVALID_CONTINUATION)?;
                 Ok(response(pdu::ATTR_RSP, tid, &body))
             }
             pdu::SEARCH_ATTR_REQ => {
@@ -359,10 +417,14 @@ pub fn serve(records: &[Record], request: &[u8], mtu: usize) -> Option<Vec<u8>> 
                 let (ids, p) = De::decode(p).ok_or(ERR_INVALID_SYNTAX)?;
                 let ids = id_ranges(ids).ok_or(ERR_INVALID_SYNTAX)?;
                 let offset = continuation(p).ok_or(ERR_INVALID_CONTINUATION)?;
-                let lists: Vec<De> =
-                    records.iter().filter(|r| r.matches(&pattern)).map(|r| r.attribute_list(&ids)).collect();
+                let lists: Vec<De> = records
+                    .iter()
+                    .filter(|r| r.matches(&pattern))
+                    .map(|r| r.attribute_list(&ids))
+                    .collect();
                 let full = De::Seq(lists).to_bytes();
-                let body = chunk(&full, offset, (max as usize).min(room)).ok_or(ERR_INVALID_CONTINUATION)?;
+                let body = chunk(&full, offset, (max as usize).min(room))
+                    .ok_or(ERR_INVALID_CONTINUATION)?;
                 Ok(response(pdu::SEARCH_ATTR_RSP, tid, &body))
             }
             _ => Err(ERR_INVALID_SYNTAX),
@@ -406,11 +468,15 @@ pub fn parse_search_attr_response(tid: u16, packet: &[u8]) -> Option<(&[u8], &[u
 /// The RFCOMM channel in the first record of an assembled search-attribute
 /// result.
 pub fn rfcomm_channel(attribute_lists: &[u8]) -> Option<u8> {
-    let (De::Seq(records), _) = De::decode(attribute_lists)? else { return None };
+    let (De::Seq(records), _) = De::decode(attribute_lists)? else {
+        return None;
+    };
     for record in records {
         let De::Seq(attrs) = record else { continue };
         for pair in attrs.chunks(2) {
-            let [De::U16(ATTR_PROTOCOL_LIST), De::Seq(protocols)] = pair else { continue };
+            let [De::U16(ATTR_PROTOCOL_LIST), De::Seq(protocols)] = pair else {
+                continue;
+            };
             for protocol in protocols {
                 if let De::Seq(parts) = protocol
                     && let [De::Uuid(u), De::U8(channel), ..] = parts.as_slice()
@@ -505,7 +571,12 @@ mod tests {
             De::Seq(vec![De::U32(0x0000_ffff)]).encode(&mut body);
             body.push(cont.len() as u8);
             body.extend_from_slice(&cont);
-            let reply = serve(&records(), &response(pdu::SEARCH_ATTR_REQ, round, &body), 672).unwrap();
+            let reply = serve(
+                &records(),
+                &response(pdu::SEARCH_ATTR_REQ, round, &body),
+                672,
+            )
+            .unwrap();
             let (bytes, next) = parse_search_attr_response(round, &reply).unwrap();
             assert!(bytes.len() <= 20);
             assembled.extend_from_slice(bytes);
@@ -532,7 +603,10 @@ mod tests {
             list,
             De::Seq(vec![
                 De::U16(ATTR_CLASS_LIST),
-                De::Seq(vec![De::uuid16(uuid::HEADSET_AG), De::uuid16(uuid::GENERIC_AUDIO)]),
+                De::Seq(vec![
+                    De::uuid16(uuid::HEADSET_AG),
+                    De::uuid16(uuid::GENERIC_AUDIO)
+                ]),
             ])
         );
     }
@@ -547,8 +621,14 @@ mod tests {
             serve(&records(), &response(pdu::ATTR_REQ, 9, &body), 672).unwrap()
         };
         assert_eq!(bad_handle, error(9, ERR_INVALID_HANDLE));
-        assert_eq!(serve(&records(), &[pdu::SEARCH_REQ, 0, 4, 0, 1, 0xff], 672).unwrap(), error(4, ERR_INVALID_SYNTAX));
-        assert_eq!(serve(&records(), &[0x55, 0, 5, 0, 0], 672).unwrap(), error(5, ERR_INVALID_SYNTAX));
+        assert_eq!(
+            serve(&records(), &[pdu::SEARCH_REQ, 0, 4, 0, 1, 0xff], 672).unwrap(),
+            error(4, ERR_INVALID_SYNTAX)
+        );
+        assert_eq!(
+            serve(&records(), &[0x55, 0, 5, 0, 0], 672).unwrap(),
+            error(5, ERR_INVALID_SYNTAX)
+        );
         assert!(serve(&records(), &[pdu::SEARCH_REQ, 0], 672).is_none());
     }
 }

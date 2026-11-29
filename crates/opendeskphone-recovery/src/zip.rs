@@ -48,9 +48,16 @@ impl<R: Read + Seek> Archive<R> {
         file.read_exact(&mut tail).map_err(io)?;
         let eocd = (0..tail.len().saturating_sub(21))
             .rev()
-            .find(|at| &tail[*at..*at + 4] == EOCD_MARK && at + 22 + u16_at(&tail, at + 20) as usize == tail.len())
+            .find(|at| {
+                &tail[*at..*at + 4] == EOCD_MARK
+                    && at + 22 + u16_at(&tail, at + 20) as usize == tail.len()
+            })
             .ok_or("not a zip archive (no directory at its end)")?;
-        let (count, size, start) = (u16_at(&tail, eocd + 10), u32_at(&tail, eocd + 12), u32_at(&tail, eocd + 16));
+        let (count, size, start) = (
+            u16_at(&tail, eocd + 10),
+            u32_at(&tail, eocd + 12),
+            u32_at(&tail, eocd + 16),
+        );
         if start + size > len || size > 64 << 20 {
             return Err("the archive's directory is not inside it".into());
         }
@@ -64,8 +71,14 @@ impl<R: Read + Seek> Archive<R> {
                 return Err("the archive's directory is damaged".into());
             }
             let d = &directory[at..];
-            let (name_len, extra, comment) = (u16_at(d, 28) as usize, u16_at(d, 30) as usize, u16_at(d, 32) as usize);
-            let name = d.get(46..46 + name_len).ok_or("the archive's directory is damaged")?;
+            let (name_len, extra, comment) = (
+                u16_at(d, 28) as usize,
+                u16_at(d, 30) as usize,
+                u16_at(d, 32) as usize,
+            );
+            let name = d
+                .get(46..46 + name_len)
+                .ok_or("the archive's directory is damaged")?;
             entries.push(Entry {
                 name: String::from_utf8_lossy(name).into_owned(),
                 method: u16_at(d, 10) as u16,
@@ -87,9 +100,15 @@ impl<R: Read + Seek> Archive<R> {
     /// against the archive's CRC of it.
     pub fn read(&mut self, name: &str, limit: usize) -> Result<Vec<u8>, String> {
         let io = |e: std::io::Error| format!("{name}: {e}");
-        let e = self.entry(name).ok_or_else(|| format!("the package has no {name}"))?.clone();
+        let e = self
+            .entry(name)
+            .ok_or_else(|| format!("the package has no {name}"))?
+            .clone();
         if e.size > limit as u64 || e.compressed > limit as u64 + 1024 {
-            return Err(format!("{name} is {} bytes, more than the {limit} it may be", e.size));
+            return Err(format!(
+                "{name} is {} bytes, more than the {limit} it may be",
+                e.size
+            ));
         }
         let mut local = [0u8; 30];
         self.file.seek(SeekFrom::Start(e.header)).map_err(io)?;
@@ -105,10 +124,16 @@ impl<R: Read + Seek> Archive<R> {
             0 => data,
             8 => miniz_oxide::inflate::decompress_to_vec_with_limit(&data, e.size as usize)
                 .map_err(|_| format!("{name}: its compressed data is damaged"))?,
-            other => return Err(format!("{name}: compressed in a way (method {other}) that is not read here")),
+            other => {
+                return Err(format!(
+                    "{name}: compressed in a way (method {other}) that is not read here"
+                ));
+            }
         };
         if data.len() as u64 != e.size || !eff::crc::crc(&data) != e.crc {
-            return Err(format!("{name}: its contents do not fit the archive's checksum of them"));
+            return Err(format!(
+                "{name}: its contents do not fit the archive's checksum of them"
+            ));
         }
         Ok(data)
     }
@@ -129,7 +154,11 @@ pub fn write(entries: &[FileEntry]) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     let mut directory = Vec::new();
     for e in entries {
-        let (len, name_len, offset) = (u32::try_from(e.data.len()), u16::try_from(e.name.len()), u32::try_from(out.len()));
+        let (len, name_len, offset) = (
+            u32::try_from(e.data.len()),
+            u16::try_from(e.name.len()),
+            u32::try_from(out.len()),
+        );
         let (Ok(len), Ok(name_len), Ok(offset)) = (len, name_len, offset) else {
             return Err(format!("{}: too large for a zip archive", e.name));
         };
@@ -162,7 +191,11 @@ pub fn write(entries: &[FileEntry]) -> Result<Vec<u8>, String> {
         directory.extend_from_slice(&offset.to_le_bytes());
         directory.extend_from_slice(e.name.as_bytes());
     }
-    let (count, start, size) = (u16::try_from(entries.len()), u32::try_from(out.len()), u32::try_from(directory.len()));
+    let (count, start, size) = (
+        u16::try_from(entries.len()),
+        u32::try_from(out.len()),
+        u32::try_from(directory.len()),
+    );
     let (Ok(count), Ok(start), Ok(size)) = (count, start, size) else {
         return Err("too large for a zip archive".into());
     };
@@ -187,8 +220,16 @@ mod tests {
     #[test]
     fn a_zip_has_its_files_stored() {
         let z = write(&[
-            FileEntry { name: "a/b", data: b"123456789", executable: true },
-            FileEntry { name: "c", data: b"", executable: false },
+            FileEntry {
+                name: "a/b",
+                data: b"123456789",
+                executable: true,
+            },
+            FileEntry {
+                name: "c",
+                data: b"",
+                executable: false,
+            },
         ])
         .unwrap();
         assert_eq!(&z[..4], b"PK\x03\x04");
@@ -204,14 +245,37 @@ mod tests {
         assert_eq!(&z[directory..directory + 4], b"PK\x01\x02");
         assert_eq!(word(&z, directory + 38) >> 16, 0o100755);
         // The same input makes the same archive.
-        assert_eq!(z, write(&[FileEntry { name: "a/b", data: b"123456789", executable: true }, FileEntry { name: "c", data: b"", executable: false }]).unwrap());
+        assert_eq!(
+            z,
+            write(&[
+                FileEntry {
+                    name: "a/b",
+                    data: b"123456789",
+                    executable: true
+                },
+                FileEntry {
+                    name: "c",
+                    data: b"",
+                    executable: false
+                }
+            ])
+            .unwrap()
+        );
     }
 
     #[test]
     fn files_are_read_back_stored_or_deflated() {
         let mut z = write(&[
-            FileEntry { name: "a/b", data: b"123456789", executable: true },
-            FileEntry { name: "c", data: b"", executable: false },
+            FileEntry {
+                name: "a/b",
+                data: b"123456789",
+                executable: true,
+            },
+            FileEntry {
+                name: "c",
+                data: b"",
+                executable: false,
+            },
         ])
         .unwrap();
         let len = z.len() as u64;
@@ -227,7 +291,13 @@ mod tests {
         assert!(Archive::open(std::io::Cursor::new(&z), len).is_ok());
         // A damaged file does not fit its checksum.
         z[33] ^= 1;
-        assert!(Archive::open(std::io::Cursor::new(&z), len).unwrap().read("a/b", 9).unwrap_err().contains("checksum"));
+        assert!(
+            Archive::open(std::io::Cursor::new(&z), len)
+                .unwrap()
+                .read("a/b", 9)
+                .unwrap_err()
+                .contains("checksum")
+        );
 
         // One deflated file, as another tool writes it.
         let data = b"abcabcabcabcabcabcabcabcabcabc".repeat(20);
@@ -237,7 +307,11 @@ mod tests {
         for w in [20u16, 0, 8, 0, 33] {
             common.extend_from_slice(&w.to_le_bytes());
         }
-        for w in [!eff::crc::crc(&data), packed.len() as u32, data.len() as u32] {
+        for w in [
+            !eff::crc::crc(&data),
+            packed.len() as u32,
+            data.len() as u32,
+        ] {
             common.extend_from_slice(&w.to_le_bytes());
         }
         common.extend_from_slice(&[1, 0, 4, 0]);
@@ -256,6 +330,12 @@ mod tests {
         z.extend_from_slice(&start.to_le_bytes());
         z.extend_from_slice(&[0, 0]);
         let len = z.len() as u64;
-        assert_eq!(Archive::open(std::io::Cursor::new(&z), len).unwrap().read("f", 1000).unwrap(), data);
+        assert_eq!(
+            Archive::open(std::io::Cursor::new(&z), len)
+                .unwrap()
+                .read("f", 1000)
+                .unwrap(),
+            data
+        );
     }
 }

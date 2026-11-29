@@ -107,7 +107,9 @@ impl Capability {
     /// `opendeskphone:app/ui@3.1.1`.
     pub fn of_import(import: &str) -> Result<Option<Capability>, ManifestError> {
         let unknown = || ManifestError::UnknownImport(import.to_string());
-        let interface = import.strip_prefix("opendeskphone:app/").ok_or_else(unknown)?;
+        let interface = import
+            .strip_prefix("opendeskphone:app/")
+            .ok_or_else(unknown)?;
         let interface = interface.split('@').next().unwrap_or(interface);
         match interface {
             "runtime" | "types" => Ok(None),
@@ -406,13 +408,19 @@ fn read_mask(b: &[u8]) -> Result<Mask, ManifestError> {
         Ok(())
     })?;
     if !(1..=128).contains(&height) {
-        return Err(ManifestError::BadGlyph("a mask is not 1 to 128 pixels tall"));
+        return Err(ManifestError::BadGlyph(
+            "a mask is not 1 to 128 pixels tall",
+        ));
     }
     if width > 2 * height {
-        return Err(ManifestError::BadGlyph("a mask is more than twice as wide as it is tall"));
+        return Err(ManifestError::BadGlyph(
+            "a mask is more than twice as wide as it is tall",
+        ));
     }
     if alpha.len() as u64 != (width * height).div_ceil(2) {
-        return Err(ManifestError::BadGlyph("a mask's coverage is not ceil(width * height / 2) bytes"));
+        return Err(ManifestError::BadGlyph(
+            "a mask's coverage is not ceil(width * height / 2) bytes",
+        ));
     }
     Ok(Mask {
         width: width as u16,
@@ -424,14 +432,27 @@ fn read_mask(b: &[u8]) -> Result<Mask, ManifestError> {
 /// Scales `mask` down to `height` pixels tall and keeps its proportions.
 /// Each new pixel is the average of the pixels that it covers.
 fn reduce(mask: &Mask, height: u16) -> Mask {
-    let (w, h, nh) = (u32::from(mask.width), u32::from(mask.height), u32::from(height));
-    let nw = if w == 0 { 0 } else { ((w * nh + h / 2) / h).max(1) };
+    let (w, h, nh) = (
+        u32::from(mask.width),
+        u32::from(mask.height),
+        u32::from(height),
+    );
+    let nw = if w == 0 {
+        0
+    } else {
+        ((w * nh + h / 2) / h).max(1)
+    };
     let at = |x: u32, y: u32| {
         let n = (y * w + x) as usize;
         let byte = mask.alpha[n / 2];
-        u32::from(if n.is_multiple_of(2) { byte >> 4 } else { byte & 15 })
+        u32::from(if n.is_multiple_of(2) {
+            byte >> 4
+        } else {
+            byte & 15
+        })
     };
-    let span = |i: u32, from: u32, to: u32| (i * from / to, ((i + 1) * from / to).max(i * from / to + 1));
+    let span =
+        |i: u32, from: u32, to: u32| (i * from / to, ((i + 1) * from / to).max(i * from / to + 1));
     let mut alpha = vec![0u8; (nw * nh).div_ceil(2) as usize];
     for y in 0..nh {
         let (y0, y1) = span(y, h, nh);
@@ -575,7 +596,11 @@ impl Manifest {
         if let Some(m) = self.glyph.iter().find(|m| m.height == height) {
             return Some(m.clone());
         }
-        let taller = self.glyph.iter().filter(|m| m.height > height).min_by_key(|m| m.height)?;
+        let taller = self
+            .glyph
+            .iter()
+            .filter(|m| m.height > height)
+            .min_by_key(|m| m.height)?;
         Some(reduce(taller, height))
     }
 
@@ -705,7 +730,9 @@ impl Manifest {
         put_number(&mut out, 7, u64::from(self.has_idle));
         put_number(&mut out, 8, u64::from(self.hidden));
         put_number(&mut out, 10, u64::from(self.memory_kib));
-        let icon = crate::view::ICONS.iter().position(|i| crate::view::icon_name(*i) == self.icon);
+        let icon = crate::view::ICONS
+            .iter()
+            .position(|i| crate::view::icon_name(*i) == self.icon);
         put_number(&mut out, 13, icon.map_or(0, |n| n as u64 + 1));
         if !self.icon_png.is_empty() {
             put_bytes(&mut out, 11, &self.icon_png);
@@ -713,7 +740,10 @@ impl Manifest {
         for (model, png) in &self.icons_for {
             let mut i = Vec::new();
             put_bytes(&mut i, 2, png);
-            let n = MODELS.iter().position(|m| m == model).map_or(0, |n| n as u64 + 1);
+            let n = MODELS
+                .iter()
+                .position(|m| m == model)
+                .map_or(0, |n| n as u64 + 1);
             put_number(&mut i, 3, n);
             put_bytes(&mut out, 12, &i);
         }
@@ -731,7 +761,10 @@ impl Manifest {
             put_bytes(&mut out, 14, &glyph);
         }
         for c in &self.capabilities {
-            let n = Capability::ALL.iter().position(|a| a == c).map_or(0, |n| n as u64 + 1);
+            let n = Capability::ALL
+                .iter()
+                .position(|a| a == c)
+                .map_or(0, |n| n as u64 + 1);
             put_number(&mut out, 16, n);
         }
         out
@@ -928,7 +961,10 @@ mod tests {
         m.glyph = vec![flat(44, 44, 15), flat(13, 13, 7), flat(30, 15, 3)];
         let back = Manifest::from_wasm(&module_with(&m.record())).unwrap();
         assert_eq!(back.glyph, m.glyph);
-        assert_eq!(Manifest::from_record(&back.record()).unwrap().glyph, m.glyph);
+        assert_eq!(
+            Manifest::from_record(&back.record()).unwrap().glyph,
+            m.glyph
+        );
         assert_eq!(back.glyph_for(13), Some(flat(13, 13, 7)));
         assert_eq!(back.glyph_for(14), Some(flat(28, 14, 3)));
         assert_eq!(back.glyph_for(22), Some(flat(22, 22, 15)));
@@ -964,10 +1000,22 @@ mod tests {
             other => panic!("{other:?}"),
         };
         assert!(read((1..=8).map(|h| flat(h, h, 1)).collect()).is_ok());
-        assert_eq!(refused((1..=9).map(|h| flat(h, h, 1)).collect()), "bad app glyph: more than 8 masks");
-        assert_eq!(refused(vec![flat(4, 4, 1), flat(6, 4, 1)]), "bad app glyph: two masks of one height");
-        assert_eq!(refused(vec![flat(0, 0, 0)]), "bad app glyph: a mask is not 1 to 128 pixels tall");
-        assert_eq!(refused(vec![flat(129, 129, 1)]), "bad app glyph: a mask is not 1 to 128 pixels tall");
+        assert_eq!(
+            refused((1..=9).map(|h| flat(h, h, 1)).collect()),
+            "bad app glyph: more than 8 masks"
+        );
+        assert_eq!(
+            refused(vec![flat(4, 4, 1), flat(6, 4, 1)]),
+            "bad app glyph: two masks of one height"
+        );
+        assert_eq!(
+            refused(vec![flat(0, 0, 0)]),
+            "bad app glyph: a mask is not 1 to 128 pixels tall"
+        );
+        assert_eq!(
+            refused(vec![flat(129, 129, 1)]),
+            "bad app glyph: a mask is not 1 to 128 pixels tall"
+        );
         assert_eq!(
             refused(vec![flat(9, 4, 1)]),
             "bad app glyph: a mask is more than twice as wide as it is tall"
@@ -988,7 +1036,10 @@ mod tests {
             Capability::of_import("opendeskphone:app/ui@3.1.1"),
             Ok(Some(Capability::Ui))
         );
-        assert_eq!(Capability::of_import("opendeskphone:app/runtime@3.1.1"), Ok(None));
+        assert_eq!(
+            Capability::of_import("opendeskphone:app/runtime@3.1.1"),
+            Ok(None)
+        );
         assert!(Capability::of_import("wasi:io/streams@0.2.0").is_err());
         assert!(Capability::of_import("opendeskphone:app/root@3.1.1").is_err());
     }

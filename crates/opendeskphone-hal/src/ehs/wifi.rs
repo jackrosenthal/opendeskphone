@@ -17,11 +17,20 @@ pub const HELLO_MAGIC: &[u8] = &opendeskphone_espwifi::MAGIC;
 impl SerialConfig {
     /// The Wi-Fi adapter's hello: 115200 baud, 8 data bits, no parity, one
     /// stop bit.
-    pub const WIFI_HELLO: SerialConfig = SerialConfig { baud: 115_200, data_bits: 8, parity: super::Parity::None, stop_bits: 1 };
+    pub const WIFI_HELLO: SerialConfig = SerialConfig {
+        baud: 115_200,
+        data_bits: 8,
+        parity: super::Parity::None,
+        stop_bits: 1,
+    };
 }
 
 /// Listens for [`Timing::wifi_listen`]; true once a hello has been heard.
-pub(super) fn heard(port: &mut dyn EhsPort, timing: &Timing, host: &mut dyn EhsHost) -> Result<bool> {
+pub(super) fn heard(
+    port: &mut dyn EhsPort,
+    timing: &Timing,
+    host: &mut dyn EhsHost,
+) -> Result<bool> {
     port.configure(SerialConfig::WIFI_HELLO)?;
     let end = Instant::now() + timing.wifi_listen;
     let mut window: Vec<u8> = Vec::with_capacity(HELLO_MAGIC.len() + 64);

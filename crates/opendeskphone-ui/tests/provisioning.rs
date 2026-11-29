@@ -17,7 +17,11 @@ struct Rig {
 }
 
 fn server(n: u8) -> DiscoveredServer {
-    DiscoveredServer { source: DiscoverySource::Mdns, name: format!("PBX {n}"), address: format!("sip:proxy@10.0.0.{n}:5060") }
+    DiscoveredServer {
+        source: DiscoverySource::Mdns,
+        name: format!("PBX {n}"),
+        address: format!("sip:proxy@10.0.0.{n}:5060"),
+    }
 }
 
 impl Rig {
@@ -32,10 +36,22 @@ impl Rig {
             p.discovered = found;
         });
         let provisioning = store.handle(Domain::Provisioning);
-        let mut ui = Ui::from_hal(&mut hal, store.clone(), UiConfig { backlight_timeout_secs: 0, ..Default::default() });
+        let mut ui = Ui::from_hal(
+            &mut hal,
+            store.clone(),
+            UiConfig {
+                backlight_timeout_secs: 0,
+                ..Default::default()
+            },
+        );
         ui.set_fixed_time(Some((T0, UNIX)));
         ui.pump();
-        Rig { store, ui, sim, provisioning }
+        Rig {
+            store,
+            ui,
+            sim,
+            provisioning,
+        }
     }
     /// Moves the clock to `ms` after [`T0`].
     fn at(&mut self, ms: u64) {
@@ -47,7 +63,8 @@ impl Rig {
         self.ui.pump();
     }
     fn found(&mut self, found: Vec<DiscoveredServer>) {
-        self.store.update::<Provisioning, _>(|p| p.discovered = found);
+        self.store
+            .update::<Provisioning, _>(|p| p.discovered = found);
         self.ui.pump();
     }
     fn commands(&self) -> Vec<Command> {
@@ -64,7 +81,9 @@ impl Rig {
 }
 
 fn pick(n: u8) -> Vec<Command> {
-    vec![Command::StartProvisioning { server: Some(server(n).address) }]
+    vec![Command::StartProvisioning {
+        server: Some(server(n).address),
+    }]
 }
 
 #[test]
@@ -74,14 +93,21 @@ fn a_lone_server_is_selected_after_six_seconds() {
         // The menu is on the display before anything is selected.
         assert_eq!(r.ui.screen_name(), "provisioning", "{model:?}");
         let mut frames = vec![r.frame()];
-        assert!(frames[0].iter().any(|p| *p != frames[0][0]), "{model:?}: blank menu");
+        assert!(
+            frames[0].iter().any(|p| *p != frames[0][0]),
+            "{model:?}: blank menu"
+        );
         // 5, 4, 3, 2, 1, 0: the number changes every second, and nothing
         // is selected while it counts.
         for s in 1..=5 {
             r.at(s * 1000);
             assert!(r.commands().is_empty(), "{model:?}: selected after {s} s");
             let f = r.frame();
-            assert_ne!(&f, frames.last().unwrap(), "{model:?}: the count did not change at {s} s");
+            assert_ne!(
+                &f,
+                frames.last().unwrap(),
+                "{model:?}: the count did not change at {s} s"
+            );
             frames.push(f);
         }
         r.at(5999);
@@ -144,7 +170,10 @@ fn select_picks_at_once() {
     r.tap(Key::Select);
     assert_eq!(r.commands(), pick(5));
     r.at(60_000);
-    assert!(r.commands().is_empty(), "the count does not select a second time");
+    assert!(
+        r.commands().is_empty(),
+        "the count does not select a second time"
+    );
 }
 
 #[test]
@@ -176,9 +205,16 @@ fn the_count_starts_over_when_the_menu_is_shown_again() {
     assert_eq!(r.commands(), pick(5));
     // The server refuses; the phone is later told to forget it and waits
     // for a server again (stock: `choosePbx.show` once more).
-    r.store.update::<Provisioning, _>(|p| p.phase = ProvisionPhase::Failed { reason: "no answer".into(), code: None, detail: String::new() });
+    r.store.update::<Provisioning, _>(|p| {
+        p.phase = ProvisionPhase::Failed {
+            reason: "no answer".into(),
+            code: None,
+            detail: String::new(),
+        }
+    });
     r.at(10_000);
-    r.store.update::<Provisioning, _>(|p| p.phase = ProvisionPhase::AwaitingServer);
+    r.store
+        .update::<Provisioning, _>(|p| p.phase = ProvisionPhase::AwaitingServer);
     r.at(10_001);
     r.at(16_000);
     assert!(r.commands().is_empty());
@@ -191,7 +227,8 @@ fn the_count_starts_over_when_the_menu_is_shown_again() {
 #[test]
 fn setup_shows_before_the_client_has_started() {
     let mut r = Rig::new(Model::D40, Vec::new());
-    r.store.update::<Provisioning, _>(|p| p.phase = ProvisionPhase::Idle);
+    r.store
+        .update::<Provisioning, _>(|p| p.phase = ProvisionPhase::Idle);
     r.at(1000);
     assert_eq!(r.ui.screen_name(), "provisioning");
     r.at(120_000);
@@ -216,7 +253,8 @@ fn setup_shows_before_the_client_has_started() {
 fn setup_with_no_network_is_not_a_trap() {
     for model in [Model::D40, Model::D60] {
         let mut r = Rig::new(model, Vec::new());
-        r.store.update::<Provisioning, _>(|p| p.phase = ProvisionPhase::Idle);
+        r.store
+            .update::<Provisioning, _>(|p| p.phase = ProvisionPhase::Idle);
         r.at(1000);
         assert_eq!(r.ui.screen_name(), "provisioning", "{model:?}");
 
@@ -235,7 +273,8 @@ fn setup_with_no_network_is_not_a_trap() {
         // Skip: use without a server.
         r.tap(Key::Soft(3));
         assert_eq!(r.commands(), vec![Command::SkipProvisioning], "{model:?}");
-        r.store.update::<Provisioning, _>(|p| p.phase = ProvisionPhase::Standalone);
+        r.store
+            .update::<Provisioning, _>(|p| p.phase = ProvisionPhase::Standalone);
         r.at(2000);
         assert_eq!(r.ui.screen_name(), "idle", "{model:?}");
     }

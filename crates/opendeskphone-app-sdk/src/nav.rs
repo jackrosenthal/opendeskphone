@@ -2,7 +2,9 @@
 //! labeled-input form, and a question before an action.
 
 use crate::controls::{self, Button, Look};
-use crate::{Align, InputMode, ROOT, Rect, Skin, Softkey, Touch, Widget, WidgetKind, row_height, screen, ui};
+use crate::{
+    Align, InputMode, ROOT, Rect, Skin, Softkey, Touch, Widget, WidgetKind, row_height, screen, ui,
+};
 
 /// The space these screens leave around what they show, in pixels: at the
 /// sides of the window, above and below a text, between the rows of a
@@ -54,8 +56,13 @@ pub fn note(area: Rect, text: &str) -> Widget {
         // Room for the lines the text takes, about: a character is about
         // half as wide as a line is high.
         let per_line = (inner.width / (m.line_height / 2).max(1)).max(1) as usize;
-        let lines = text.lines().map(|l| l.chars().count().div_ceil(per_line).max(1)).sum::<usize>() as u16;
-        let height = (area.height / 4).max((lines + 1) * m.line_height).min(inner.height);
+        let lines = text
+            .lines()
+            .map(|l| l.chars().count().div_ceil(per_line).max(1))
+            .sum::<usize>() as u16;
+        let height = (area.height / 4)
+            .max((lines + 1) * m.line_height)
+            .min(inner.height);
         let top = (area.height / 4).saturating_sub(height / 2);
         Rect::new(inner.x, area.y + top as i16, inner.width, height)
     };
@@ -93,7 +100,10 @@ pub fn focus_list(list: Widget) {
 /// ```
 pub fn softkeys(keys: &[Softkey], for_keys: &[u32]) -> Vec<Softkey> {
     let has_keys = ui::get_metrics().keys;
-    keys.iter().filter(|k| has_keys || !for_keys.contains(&k.id)).cloned().collect()
+    keys.iter()
+        .filter(|k| has_keys || !for_keys.contains(&k.id))
+        .cloned()
+        .collect()
 }
 
 /// A full-screen wrapped message (loading, error, confirmation text).
@@ -166,12 +176,21 @@ impl Form {
         let mut inputs = Vec::new();
         for (i, (label, mode, value)) in fields.iter().enumerate() {
             let y = r.y + (i as u16 * (h + s.row_gap) + s.edge) as i16;
-            let l = ui::create(WidgetKind::Text, ROOT, Rect::new(s.side as i16, y, label_w, h));
+            let l = ui::create(
+                WidgetKind::Text,
+                ROOT,
+                Rect::new(s.side as i16, y, label_w, h),
+            );
             ui::set_text(l, label);
             let inp = ui::create(
                 WidgetKind::Input,
                 ROOT,
-                Rect::new(input_x as i16, y, r.width.saturating_sub(input_x + s.side), h),
+                Rect::new(
+                    input_x as i16,
+                    y,
+                    r.width.saturating_sub(input_x + s.side),
+                    h,
+                ),
             );
             ui::set_input_mode(inp, *mode);
             ui::set_value(inp, value);

@@ -9,10 +9,10 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 
-use opendeskphone_config::view::LogSettings;
-use opendeskphone_config::Config;
-use opendeskphone_state::Topic;
 use log::{info, warn};
+use opendeskphone_config::Config;
+use opendeskphone_config::view::LogSettings;
+use opendeskphone_state::Topic;
 use tokio::sync::watch;
 
 use super::net::NetHandle;
@@ -23,11 +23,17 @@ async fn resolve(net: &NetHandle, host: &str) -> Option<IpAddr> {
         return Some(ip);
     }
     let resolver = net.resolver()?;
-    resolver.lookup_ipv4(host).await.ok()?.first().map(|ip| IpAddr::V4(*ip))
+    resolver
+        .lookup_ipv4(host)
+        .await
+        .ok()?
+        .first()
+        .map(|ip| IpAddr::V4(*ip))
 }
 
 fn local_address(ctx: &Context) -> Option<std::net::Ipv4Addr> {
-    ctx.store.read::<opendeskphone_state::Network, _>(|n| n.ipv4.address)
+    ctx.store
+        .read::<opendeskphone_state::Network, _>(|n| n.ipv4.address)
 }
 
 async fn run(ctx: Context, net: NetHandle, mut settings: watch::Receiver<LogSettings>) {
@@ -110,5 +116,7 @@ pub fn start(ctx: &Context, net: NetHandle, config: Option<&Config>) -> Syslog {
     });
     let (tx, rx) = watch::channel(initial);
     tokio::spawn(run(ctx.clone(), net, rx));
-    Syslog { settings: Arc::new(tx) }
+    Syslog {
+        settings: Arc::new(tx),
+    }
 }

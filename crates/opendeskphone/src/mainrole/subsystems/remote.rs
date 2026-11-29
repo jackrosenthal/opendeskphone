@@ -30,13 +30,18 @@ fn netpbm(frame: &opendeskphone_hal::Frame) -> Vec<u8> {
         PixelFormat::R8 => {
             out.extend_from_slice(format!("P5\n{w} {h}\n255\n").as_bytes());
             for y in 0..h {
-                out.extend_from_slice(&frame.pixels[y * frame.info.stride..y * frame.info.stride + w]);
+                out.extend_from_slice(
+                    &frame.pixels[y * frame.info.stride..y * frame.info.stride + w],
+                );
             }
         }
         PixelFormat::Xrgb8888 => {
             out.extend_from_slice(format!("P6\n{w} {h}\n255\n").as_bytes());
             for y in 0..h {
-                for px in frame.pixels[y * frame.info.stride..y * frame.info.stride + w * 4].as_chunks::<4>().0 {
+                for px in frame.pixels[y * frame.info.stride..y * frame.info.stride + w * 4]
+                    .as_chunks::<4>()
+                    .0
+                {
                     out.extend_from_slice(&[px[2], px[1], px[0]]);
                 }
             }
@@ -206,13 +211,21 @@ pub fn register(ctx: &Context, tap: Option<Arc<ScreenTap>>) {
         async move {
             let model = store.model();
             if !model.is_touch() {
-                out.err(&format!("dphone touch: the {model} has no touchscreen\n")).await;
+                out.err(&format!("dphone touch: the {model} has no touchscreen\n"))
+                    .await;
                 return 1;
             }
             let size = model.main_screen();
             let events = args.events();
-            if let Some((_, x, y)) = events.iter().find(|(_, x, y)| *x >= size.width || *y >= size.height) {
-                out.err(&format!("dphone touch: ({x}, {y}) is not on the {}x{} screen\n", size.width, size.height)).await;
+            if let Some((_, x, y)) = events
+                .iter()
+                .find(|(_, x, y)| *x >= size.width || *y >= size.height)
+            {
+                out.err(&format!(
+                    "dphone touch: ({x}, {y}) is not on the {}x{} screen\n",
+                    size.width, size.height
+                ))
+                .await;
                 return 1;
             }
             for (phase, x, y) in events {
@@ -222,7 +235,11 @@ pub fn register(ctx: &Context, tap: Option<Arc<ScreenTap>>) {
                 }
                 // About a finger's pace: a tap is lifted well before a long
                 // press, and a drag moves every 20 ms.
-                let pause = if phase == TouchPhase::Down && args.to.is_none() { 60 } else { 20 };
+                let pause = if phase == TouchPhase::Down && args.to.is_none() {
+                    60
+                } else {
+                    20
+                };
                 tokio::time::sleep(Duration::from_millis(pause)).await;
             }
             0
@@ -233,7 +250,14 @@ pub fn register(ctx: &Context, tap: Option<Arc<ScreenTap>>) {
     ctx.diag.register(move |args: HookCommand, out: Output| {
         let store = store.clone();
         async move {
-            match send(&store, Command::InjectHook { off_hook: args.state == HookState::Off }).await {
+            match send(
+                &store,
+                Command::InjectHook {
+                    off_hook: args.state == HookState::Off,
+                },
+            )
+            .await
+            {
                 Ok(_) => 0,
                 Err(e) => {
                     out.err(&format!("dphone hook: {e}\n")).await;
@@ -249,9 +273,28 @@ pub fn register(ctx: &Context, tap: Option<Arc<ScreenTap>>) {
         async move {
             let calls = store.get::<opendeskphone_state::Calls>();
             let result = match args.action.unwrap_or(CallAction::List) {
-                CallAction::Dial { number } => send(&store, Command::Dial { target: number, account: None, path: None }).await,
+                CallAction::Dial { number } => {
+                    send(
+                        &store,
+                        Command::Dial {
+                            target: number,
+                            account: None,
+                            path: None,
+                        },
+                    )
+                    .await
+                }
                 CallAction::Answer => match calls.calls.first() {
-                    Some(c) => send(&store, Command::Answer { call: c.id, path: None }).await,
+                    Some(c) => {
+                        send(
+                            &store,
+                            Command::Answer {
+                                call: c.id,
+                                path: None,
+                            },
+                        )
+                        .await
+                    }
                     None => Err("no call".into()),
                 },
                 CallAction::Hangup => {
@@ -287,7 +330,14 @@ pub fn register(ctx: &Context, tap: Option<Arc<ScreenTap>>) {
                     .get::<opendeskphone_state::Apps>()
                     .installed
                     .iter()
-                    .map(|a| format!("{:<12} {}{}\n", a.name, a.display_name, if a.running { " (running)" } else { "" }))
+                    .map(|a| {
+                        format!(
+                            "{:<12} {}{}\n",
+                            a.name,
+                            a.display_name,
+                            if a.running { " (running)" } else { "" }
+                        )
+                    })
                     .collect()),
             };
             match result {
@@ -303,33 +353,44 @@ pub fn register(ctx: &Context, tap: Option<Arc<ScreenTap>>) {
         }
     });
 
-    ctx.diag.register(move |args: ScreenshotCommand, out: Output| {
-        let tap = tap.clone();
-        async move {
-            let screen = match args.screen {
-                ScreenArg::Main => Screen::Main,
-                ScreenArg::Side => Screen::Side,
-            };
-            // (The copy is taken by the UI's thread, which may take a
-            // moment.)
-            let frame = tokio::task::spawn_blocking(move || tap.as_ref().and_then(|t| t.capture(screen))).await.ok().flatten();
-            let Some(frame) = frame else {
-                out.err("dphone screenshot: nothing has been drawn on that screen\n").await;
-                return 1;
-            };
-            let file = args.file.display();
-            match std::fs::write(&args.file, netpbm(&frame)) {
-                Ok(()) => {
-                    out.out(&format!("{}x{} written to {file}\n", frame.info.width, frame.info.height)).await;
-                    0
-                }
-                Err(e) => {
-                    out.err(&format!("dphone screenshot: {file}: {e}\n")).await;
-                    1
+    ctx.diag
+        .register(move |args: ScreenshotCommand, out: Output| {
+            let tap = tap.clone();
+            async move {
+                let screen = match args.screen {
+                    ScreenArg::Main => Screen::Main,
+                    ScreenArg::Side => Screen::Side,
+                };
+                // (The copy is taken by the UI's thread, which may take a
+                // moment.)
+                let frame = tokio::task::spawn_blocking(move || {
+                    tap.as_ref().and_then(|t| t.capture(screen))
+                })
+                .await
+                .ok()
+                .flatten();
+                let Some(frame) = frame else {
+                    out.err("dphone screenshot: nothing has been drawn on that screen\n")
+                        .await;
+                    return 1;
+                };
+                let file = args.file.display();
+                match std::fs::write(&args.file, netpbm(&frame)) {
+                    Ok(()) => {
+                        out.out(&format!(
+                            "{}x{} written to {file}\n",
+                            frame.info.width, frame.info.height
+                        ))
+                        .await;
+                        0
+                    }
+                    Err(e) => {
+                        out.err(&format!("dphone screenshot: {file}: {e}\n")).await;
+                        1
+                    }
                 }
             }
-        }
-    });
+        });
 }
 
 #[cfg(test)]
@@ -343,10 +404,19 @@ mod tests {
 
     #[test]
     fn a_touch_is_a_tap_or_a_drag_in_steps() {
-        assert_eq!(touch(&["400", "640"]).events(), [(Down, 400, 640), (Up, 400, 640)]);
+        assert_eq!(
+            touch(&["400", "640"]).events(),
+            [(Down, 400, 640), (Up, 400, 640)]
+        );
         assert_eq!(
             touch(&["10", "1000", "--to", "20", "400", "--steps", "3"]).events(),
-            [(Down, 10, 1000), (Move, 13, 800), (Move, 16, 600), (Move, 20, 400), (Up, 20, 400)]
+            [
+                (Down, 10, 1000),
+                (Move, 13, 800),
+                (Move, 16, 600),
+                (Move, 20, 400),
+                (Up, 20, 400)
+            ]
         );
         // Ten moves unless told.
         assert_eq!(touch(&["0", "0", "--to", "0", "100"]).events().len(), 12);

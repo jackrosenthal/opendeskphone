@@ -26,11 +26,16 @@ impl Drop for Phone {
 async fn phone(prepare: impl FnOnce(&Store)) -> Phone {
     let mut id = [0u8; 8];
     getrandom::fill(&mut id).unwrap();
-    let dir = std::env::temp_dir().join(format!("opendeskphone-metrics-test-{}", id.map(|b| format!("{b:02x}")).concat()));
+    let dir = std::env::temp_dir().join(format!(
+        "opendeskphone-metrics-test-{}",
+        id.map(|b| format!("{b:02x}")).concat()
+    ));
     std::fs::create_dir_all(dir.join("nvdata")).unwrap();
     let nv = Nvdata::new(dir.join("nvdata"));
     nv.ensure_layout().unwrap();
-    let config = Arc::new(Mutex::new(ConfigStore::open(nv, opendeskphone_config::Model::D60, dir.join("tmp")).unwrap()));
+    let config = Arc::new(Mutex::new(
+        ConfigStore::open(nv, opendeskphone_config::Model::D60, dir.join("tmp")).unwrap(),
+    ));
     let store = Store::new(Model::D60);
     prepare(&store);
     let options = WebOptions {
@@ -39,7 +44,10 @@ async fn phone(prepare: impl FnOnce(&Store)) -> Phone {
         upload_dir: dir.join("upload"),
         ..Default::default()
     };
-    let bound = WebServer::new(store.clone(), config, options).bind().await.unwrap();
+    let bound = WebServer::new(store.clone(), config, options)
+        .bind()
+        .await
+        .unwrap();
     let addr = bound.http_addr().unwrap();
     tokio::spawn(bound.serve());
     Phone { addr, store, dir }
@@ -53,34 +61,62 @@ struct Resp {
 
 impl Resp {
     fn header(&self, name: &str) -> Option<&str> {
-        self.headers.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
+        self.headers
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
     }
 }
 
 async fn request(addr: SocketAddr, method: &str, path: &str, headers: &[(&str, &str)]) -> Resp {
     let mut s = TcpStream::connect(addr).await.unwrap();
-    let mut head = format!("{method} {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\nContent-Length: 0\r\n");
+    let mut head = format!(
+        "{method} {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\nContent-Length: 0\r\n"
+    );
     for (n, v) in headers {
         head.push_str(&format!("{n}: {v}\r\n"));
     }
     head.push_str("\r\n");
     s.write_all(head.as_bytes()).await.unwrap();
     let mut raw = Vec::new();
-    tokio::time::timeout(Duration::from_secs(10), s.read_to_end(&mut raw)).await.expect("response").unwrap();
-    let split = raw.windows(4).position(|w| w == b"\r\n\r\n").expect("header end");
+    tokio::time::timeout(Duration::from_secs(10), s.read_to_end(&mut raw))
+        .await
+        .expect("response")
+        .unwrap();
+    let split = raw
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .expect("header end");
     let head = String::from_utf8_lossy(&raw[..split]).into_owned();
     let mut lines = head.split("\r\n");
-    let status = lines.next().unwrap().split(' ').nth(1).unwrap().parse().unwrap();
-    let headers =
-        lines.filter_map(|l| l.split_once(':').map(|(n, v)| (n.trim().to_owned(), v.trim().to_owned()))).collect();
-    Resp { status, headers, body: String::from_utf8(raw[split + 4..].to_vec()).expect("UTF-8 body") }
+    let status = lines
+        .next()
+        .unwrap()
+        .split(' ')
+        .nth(1)
+        .unwrap()
+        .parse()
+        .unwrap();
+    let headers = lines
+        .filter_map(|l| {
+            l.split_once(':')
+                .map(|(n, v)| (n.trim().to_owned(), v.trim().to_owned()))
+        })
+        .collect();
+    Resp {
+        status,
+        headers,
+        body: String::from_utf8(raw[split + 4..].to_vec()).expect("UTF-8 body"),
+    }
 }
 
 // ------------------------------------------------- a strict format check
 
 fn is_name(s: &str) -> bool {
     let mut chars = s.chars();
-    chars.next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_' || c == ':')
+    chars
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_' || c == ':')
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == ':')
 }
 
@@ -88,12 +124,16 @@ fn is_name(s: &str) -> bool {
 fn parse_labels(mut s: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
     while !s.is_empty() {
-        let (name, rest) = s.split_once("=\"").unwrap_or_else(|| panic!("label without a value: {s:?}"));
+        let (name, rest) = s
+            .split_once("=\"")
+            .unwrap_or_else(|| panic!("label without a value: {s:?}"));
         assert!(is_name(name) && !name.contains(':'), "label name {name:?}");
         let mut value = String::new();
         let mut chars = rest.char_indices();
         let end = loop {
-            let (i, c) = chars.next().unwrap_or_else(|| panic!("unterminated label value: {rest:?}"));
+            let (i, c) = chars
+                .next()
+                .unwrap_or_else(|| panic!("unterminated label value: {rest:?}"));
             match c {
                 '"' => break i,
                 '\\' => match chars.next().map(|(_, c)| c) {
@@ -139,25 +179,37 @@ fn parse(body: &str) -> Vec<Sample> {
         }
         if let Some(rest) = line.strip_prefix("# ") {
             let mut it = rest.splitn(3, ' ');
-            let (kind, family, text) = (it.next().unwrap(), it.next().expect("family"), it.next().expect("text"));
+            let (kind, family, text) = (
+                it.next().unwrap(),
+                it.next().expect("family"),
+                it.next().expect("text"),
+            );
             assert!(is_name(family), "family name {family:?}");
             if current.as_deref() != Some(family) {
                 if let Some(done) = current.replace(family.to_owned()) {
                     finished.insert(done);
                 }
-                assert!(!finished.contains(family), "family {family} is not contiguous");
+                assert!(
+                    !finished.contains(family),
+                    "family {family} is not contiguous"
+                );
             }
             match kind {
                 "HELP" => assert!(help.insert(family.to_owned()), "second HELP for {family}"),
                 "TYPE" => {
                     assert!(matches!(text, "gauge" | "counter"), "type {text:?}");
-                    assert!(types.insert(family.to_owned(), text.to_owned()).is_none(), "second TYPE for {family}");
+                    assert!(
+                        types.insert(family.to_owned(), text.to_owned()).is_none(),
+                        "second TYPE for {family}"
+                    );
                 }
                 other => panic!("unexpected comment {other:?}"),
             }
             continue;
         }
-        let (name_labels, value) = line.rsplit_once(' ').unwrap_or_else(|| panic!("no value: {line:?}"));
+        let (name_labels, value) = line
+            .rsplit_once(' ')
+            .unwrap_or_else(|| panic!("no value: {line:?}"));
         let (name, labels) = match name_labels.split_once('{') {
             Some((name, rest)) => {
                 let labels = parse_labels(rest.strip_suffix('}').expect("closing brace"));
@@ -167,9 +219,15 @@ fn parse(body: &str) -> Vec<Sample> {
             None => (name_labels, Vec::new()),
         };
         assert!(is_name(name), "metric name {name:?}");
-        let family = current.as_deref().unwrap_or_else(|| panic!("sample before any family: {line:?}"));
+        let family = current
+            .as_deref()
+            .unwrap_or_else(|| panic!("sample before any family: {line:?}"));
         match types.get(family).map(String::as_str) {
-            Some("counter") => assert_eq!(name, format!("{family}_total"), "counter samples end in _total"),
+            Some("counter") => assert_eq!(
+                name,
+                format!("{family}_total"),
+                "counter samples end in _total"
+            ),
             Some("gauge") => assert_eq!(name, family),
             other => panic!("sample {name} in family {family} of type {other:?}"),
         }
@@ -183,8 +241,14 @@ fn parse(body: &str) -> Vec<Sample> {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), labels.len(), "repeated label in {line:?}");
-        assert!(series.insert(name_labels.to_owned()), "duplicate series {name_labels}");
-        assert!(name.starts_with("opendeskphone_") || name.starts_with("process_"), "prefix of {name}");
+        assert!(
+            series.insert(name_labels.to_owned()),
+            "duplicate series {name_labels}"
+        );
+        assert!(
+            name.starts_with("opendeskphone_") || name.starts_with("process_"),
+            "prefix of {name}"
+        );
         samples.push((name.to_owned(), labels, value));
     }
     samples
@@ -194,7 +258,11 @@ fn value(samples: &[Sample], name: &str, labels: &[(&str, &str)]) -> f64 {
     let found: Vec<&Sample> = samples
         .iter()
         .filter(|(n, l, _)| {
-            n == name && labels.iter().all(|(k, v)| l.iter().any(|(lk, lv)| lk == k && lv == v)) && l.len() == labels.len()
+            n == name
+                && labels
+                    .iter()
+                    .all(|(k, v)| l.iter().any(|(lk, lv)| lk == k && lv == v))
+                && l.len() == labels.len()
         })
         .collect();
     assert_eq!(found.len(), 1, "{name}{labels:?}: {} matches", found.len());
@@ -230,14 +298,21 @@ fn fabricate(store: &Store) {
     });
     store.update::<st::Network, _>(|n| {
         n.phase = st::NetPhase::Up;
-        n.lan = st::PortLink { up: true, speed: 100, full_duplex: true };
+        n.lan = st::PortLink {
+            up: true,
+            speed: 100,
+            full_duplex: true,
+        };
         n.ipv4.source = st::AddrSource::Dhcp;
         n.ipv4.address = Some("198.18.15.87".parse().unwrap());
         n.ipv4.gateway = Some("198.18.15.1".parse().unwrap());
         n.ipv4.lease_secs = 3600;
         n.ipv4.lease_obtained_mono_ms = st::clock::mono_ms();
         n.domain = "pbx.example.net".into();
-        n.lldp = Some(st::LldpNeighbor { system_name: "switch-closet-7".into(), ..Default::default() });
+        n.lldp = Some(st::LldpNeighbor {
+            system_name: "switch-closet-7".into(),
+            ..Default::default()
+        });
     });
     store.update::<st::Accounts, _>(|a| {
         let mut one = st::Account::new(st::AccountId(0));
@@ -250,16 +325,37 @@ fn fabricate(store: &Store) {
         };
         let mut two = st::Account::new(st::AccountId(1));
         two.user = "4155550123".into();
-        two.registration = st::Registration::Failed { code: 403, reason: "Forbidden sipsecretuser".into(), retry_mono_ms: 0 };
+        two.registration = st::Registration::Failed {
+            code: 403,
+            reason: "Forbidden sipsecretuser".into(),
+            retry_mono_ms: 0,
+        };
         a.accounts = vec![one, two];
     });
     store.update::<st::Calls, _>(|c| {
-        let far = st::Party { name: "Jordan Marlowe".into(), number: "2125550188".into(), uri: "sip:jordan@far.example.org".into() };
-        let mut active = st::Call::new(st::CallId(7), st::AccountId(0), st::Direction::Incoming, far.clone());
+        let far = st::Party {
+            name: "Jordan Marlowe".into(),
+            number: "2125550188".into(),
+            uri: "sip:jordan@far.example.org".into(),
+        };
+        let mut active = st::Call::new(
+            st::CallId(7),
+            st::AccountId(0),
+            st::Direction::Incoming,
+            far.clone(),
+        );
         active.state = st::CallState::Active;
         active.stats.jitter_ms = 12;
-        let mut held = st::Call::new(st::CallId(8), st::AccountId(0), st::Direction::Outgoing, far);
-        held.state = st::CallState::Held { local: true, remote: false };
+        let mut held = st::Call::new(
+            st::CallId(8),
+            st::AccountId(0),
+            st::Direction::Outgoing,
+            far,
+        );
+        held.state = st::CallState::Held {
+            local: true,
+            remote: false,
+        };
         c.calls = vec![active, held];
     });
     store.update::<st::Provisioning, _>(|p| {
@@ -275,16 +371,32 @@ fn fabricate(store: &Store) {
     });
     store.update::<st::Update, _>(|u| u.running_bank = Some(st::Bank::B));
     store.set_health(st::Subsystem::Sip, st::HealthStatus::Ok);
-    store.set_health(st::Subsystem::Media, st::HealthStatus::Failed("DSP: Jordan Marlowe".into()));
+    store.set_health(
+        st::Subsystem::Media,
+        st::HealthStatus::Failed("DSP: Jordan Marlowe".into()),
+    );
     store.heartbeat(st::Subsystem::Sip);
-    store.log_line(st::Level::Info, "sip", "call from Jordan Marlowe 2125550188".into());
+    store.log_line(
+        st::Level::Info,
+        "sip",
+        "call from Jordan Marlowe 2125550188".into(),
+    );
 }
 
 fn ended(store: &Store, id: u32, direction: st::Direction, cause: st::EndCause, rx: u32) {
-    let far = st::Party { name: "Jordan Marlowe".into(), number: "2125550188".into(), uri: String::new() };
+    let far = st::Party {
+        name: "Jordan Marlowe".into(),
+        number: "2125550188".into(),
+        uri: String::new(),
+    };
     let mut call = st::Call::new(st::CallId(id), st::AccountId(0), direction, far);
     call.state = st::CallState::Ended(cause);
-    call.stats = st::MediaStats { rx_packets: rx, tx_packets: rx + 1, rx_lost: 2, jitter_ms: 3 };
+    call.stats = st::MediaStats {
+        rx_packets: rx,
+        tx_packets: rx + 1,
+        rx_lost: 2,
+        jitter_ms: 3,
+    };
     store.emit(st::Event::CallEnded { call });
 }
 
@@ -297,17 +409,30 @@ async fn open_to_scrapers_and_nothing_else_is() {
     // No credentials, no cookie, no CSRF token.
     let r = request(p.addr, "GET", "/metrics", &[]).await;
     assert_eq!(r.status, 200);
-    assert_eq!(r.header("content-type"), Some("text/plain; version=0.0.4; charset=utf-8"));
+    assert_eq!(
+        r.header("content-type"),
+        Some("text/plain; version=0.0.4; charset=utf-8")
+    );
     assert_eq!(r.header("cache-control"), Some("no-store"));
     assert!(r.header("set-cookie").is_none() && r.header("www-authenticate").is_none());
-    assert_eq!(r.header("content-length").unwrap().parse::<usize>().unwrap(), r.body.len());
+    assert_eq!(
+        r.header("content-length")
+            .unwrap()
+            .parse::<usize>()
+            .unwrap(),
+        r.body.len()
+    );
     parse(&r.body);
 
     // What Prometheus sends.
-    let accept = "application/openmetrics-text;version=1.0.0;q=0.5,text/plain;version=0.0.4;q=0.3,*/*;q=0.1";
+    let accept =
+        "application/openmetrics-text;version=1.0.0;q=0.5,text/plain;version=0.0.4;q=0.3,*/*;q=0.1";
     let r = request(p.addr, "GET", "/metrics", &[("Accept", accept)]).await;
     assert_eq!(r.status, 200);
-    assert_eq!(r.header("content-type"), Some("application/openmetrics-text; version=1.0.0; charset=utf-8"));
+    assert_eq!(
+        r.header("content-type"),
+        Some("application/openmetrics-text; version=1.0.0; charset=utf-8")
+    );
     parse(&r.body);
 
     let r = request(p.addr, "HEAD", "/metrics", &[]).await;
@@ -330,7 +455,13 @@ async fn open_to_scrapers_and_nothing_else_is() {
         "/upload/firmware",
         "/upload/app",
     ] {
-        let r = request(p.addr, "POST", path, &[("Content-Type", "application/json")]).await;
+        let r = request(
+            p.addr,
+            "POST",
+            path,
+            &[("Content-Type", "application/json")],
+        )
+        .await;
         assert_eq!(r.status, 401, "{path}: {}", r.body);
         assert!(r.body.contains("unauthenticated"), "{path}: {}", r.body);
     }
@@ -342,40 +473,185 @@ async fn values_follow_the_state() {
     let r = request(p.addr, "GET", "/metrics", &[]).await;
     let m = parse(&r.body);
 
-    assert_eq!(value(&m, "opendeskphone_build_info", &[("version", "3.1.1"), ("model", "D60")]), 1.0);
-    assert_eq!(value(&m, "opendeskphone_system_phase", &[("phase", "running")]), 1.0);
-    assert_eq!(value(&m, "opendeskphone_system_phase", &[("phase", "starting")]), 0.0);
+    assert_eq!(
+        value(
+            &m,
+            "opendeskphone_build_info",
+            &[("version", "3.1.1"), ("model", "D60")]
+        ),
+        1.0
+    );
+    assert_eq!(
+        value(&m, "opendeskphone_system_phase", &[("phase", "running")]),
+        1.0
+    );
+    assert_eq!(
+        value(&m, "opendeskphone_system_phase", &[("phase", "starting")]),
+        0.0
+    );
     assert_eq!(value(&m, "opendeskphone_time_synced", &[]), 1.0);
-    assert_eq!(value(&m, "opendeskphone_subsystem_health", &[("subsystem", "sip"), ("status", "ok")]), 1.0);
-    assert_eq!(value(&m, "opendeskphone_subsystem_health", &[("subsystem", "media"), ("status", "failed")]), 1.0);
-    assert_eq!(value(&m, "opendeskphone_subsystem_health", &[("subsystem", "media"), ("status", "ok")]), 0.0);
-    assert_eq!(value(&m, "opendeskphone_subsystem_health", &[("subsystem", "dpma"), ("status", "stopped")]), 1.0);
-    assert!(value(&m, "opendeskphone_subsystem_heartbeat_age_seconds", &[("subsystem", "sip")]) < 10.0);
-    assert_eq!(value(&m, "opendeskphone_network_phase", &[("phase", "up")]), 1.0);
-    assert_eq!(value(&m, "opendeskphone_network_link_up", &[("port", "lan")]), 1.0);
-    assert_eq!(value(&m, "opendeskphone_network_link_up", &[("port", "pc")]), 0.0);
-    assert_eq!(value(&m, "opendeskphone_network_link_speed_bytes", &[("port", "lan")]), 12_500_000.0);
-    assert_eq!(value(&m, "opendeskphone_network_address_present", &[("family", "ipv4")]), 1.0);
-    assert_eq!(value(&m, "opendeskphone_network_address_present", &[("family", "ipv6")]), 0.0);
-    let lease = value(&m, "opendeskphone_network_dhcp_lease_remaining_seconds", &[]);
+    assert_eq!(
+        value(
+            &m,
+            "opendeskphone_subsystem_health",
+            &[("subsystem", "sip"), ("status", "ok")]
+        ),
+        1.0
+    );
+    assert_eq!(
+        value(
+            &m,
+            "opendeskphone_subsystem_health",
+            &[("subsystem", "media"), ("status", "failed")]
+        ),
+        1.0
+    );
+    assert_eq!(
+        value(
+            &m,
+            "opendeskphone_subsystem_health",
+            &[("subsystem", "media"), ("status", "ok")]
+        ),
+        0.0
+    );
+    assert_eq!(
+        value(
+            &m,
+            "opendeskphone_subsystem_health",
+            &[("subsystem", "dpma"), ("status", "stopped")]
+        ),
+        1.0
+    );
+    assert!(
+        value(
+            &m,
+            "opendeskphone_subsystem_heartbeat_age_seconds",
+            &[("subsystem", "sip")]
+        ) < 10.0
+    );
+    assert_eq!(
+        value(&m, "opendeskphone_network_phase", &[("phase", "up")]),
+        1.0
+    );
+    assert_eq!(
+        value(&m, "opendeskphone_network_link_up", &[("port", "lan")]),
+        1.0
+    );
+    assert_eq!(
+        value(&m, "opendeskphone_network_link_up", &[("port", "pc")]),
+        0.0
+    );
+    assert_eq!(
+        value(
+            &m,
+            "opendeskphone_network_link_speed_bytes",
+            &[("port", "lan")]
+        ),
+        12_500_000.0
+    );
+    assert_eq!(
+        value(
+            &m,
+            "opendeskphone_network_address_present",
+            &[("family", "ipv4")]
+        ),
+        1.0
+    );
+    assert_eq!(
+        value(
+            &m,
+            "opendeskphone_network_address_present",
+            &[("family", "ipv6")]
+        ),
+        0.0
+    );
+    let lease = value(
+        &m,
+        "opendeskphone_network_dhcp_lease_remaining_seconds",
+        &[],
+    );
     assert!((3500.0..=3600.0).contains(&lease), "{lease}");
     assert_eq!(value(&m, "opendeskphone_accounts", &[]), 2.0);
-    assert_eq!(value(&m, "opendeskphone_account_registration", &[("account", "0"), ("state", "registered")]), 1.0);
-    assert_eq!(value(&m, "opendeskphone_account_registration", &[("account", "1"), ("state", "failed")]), 1.0);
-    assert_eq!(value(&m, "opendeskphone_account_registration", &[("account", "1"), ("state", "registered")]), 0.0);
-    let expires = value(&m, "opendeskphone_account_registration_expires_seconds", &[("account", "0")]);
+    assert_eq!(
+        value(
+            &m,
+            "opendeskphone_account_registration",
+            &[("account", "0"), ("state", "registered")]
+        ),
+        1.0
+    );
+    assert_eq!(
+        value(
+            &m,
+            "opendeskphone_account_registration",
+            &[("account", "1"), ("state", "failed")]
+        ),
+        1.0
+    );
+    assert_eq!(
+        value(
+            &m,
+            "opendeskphone_account_registration",
+            &[("account", "1"), ("state", "registered")]
+        ),
+        0.0
+    );
+    let expires = value(
+        &m,
+        "opendeskphone_account_registration_expires_seconds",
+        &[("account", "0")],
+    );
     assert!((200.0..=300.0).contains(&expires), "{expires}");
-    assert_eq!(value(&m, "opendeskphone_calls_active", &[("state", "active")]), 1.0);
-    assert_eq!(value(&m, "opendeskphone_calls_active", &[("state", "held")]), 1.0);
-    assert_eq!(value(&m, "opendeskphone_calls_active", &[("state", "ringing")]), 0.0);
+    assert_eq!(
+        value(&m, "opendeskphone_calls_active", &[("state", "active")]),
+        1.0
+    );
+    assert_eq!(
+        value(&m, "opendeskphone_calls_active", &[("state", "held")]),
+        1.0
+    );
+    assert_eq!(
+        value(&m, "opendeskphone_calls_active", &[("state", "ringing")]),
+        0.0
+    );
     assert_eq!(value(&m, "opendeskphone_rtp_jitter_seconds", &[]), 0.012);
-    assert_eq!(value(&m, "opendeskphone_calls_total", &[("direction", "incoming"), ("cause", "remote_hangup")]), 0.0);
-    assert_eq!(value(&m, "opendeskphone_provisioning_phase", &[("phase", "provisioned")]), 1.0);
+    assert_eq!(
+        value(
+            &m,
+            "opendeskphone_calls_total",
+            &[("direction", "incoming"), ("cause", "remote_hangup")]
+        ),
+        0.0
+    );
+    assert_eq!(
+        value(
+            &m,
+            "opendeskphone_provisioning_phase",
+            &[("phase", "provisioned")]
+        ),
+        1.0
+    );
     assert_eq!(value(&m, "opendeskphone_provisioning_attached", &[]), 1.0);
-    assert_eq!(value(&m, "opendeskphone_provisioning_last_success_timestamp_seconds", &[]), 1_800_000_000.0);
-    assert_eq!(value(&m, "opendeskphone_firmware_running_bank", &[("bank", "b")]), 1.0);
-    assert_eq!(value(&m, "opendeskphone_firmware_running_bank", &[("bank", "a")]), 0.0);
-    assert_eq!(value(&m, "opendeskphone_firmware_trial", &[("state", "none")]), 1.0);
+    assert_eq!(
+        value(
+            &m,
+            "opendeskphone_provisioning_last_success_timestamp_seconds",
+            &[]
+        ),
+        1_800_000_000.0
+    );
+    assert_eq!(
+        value(&m, "opendeskphone_firmware_running_bank", &[("bank", "b")]),
+        1.0
+    );
+    assert_eq!(
+        value(&m, "opendeskphone_firmware_running_bank", &[("bank", "a")]),
+        0.0
+    );
+    assert_eq!(
+        value(&m, "opendeskphone_firmware_trial", &[("state", "none")]),
+        1.0
+    );
     assert_eq!(value(&m, "opendeskphone_web_sessions", &[]), 0.0);
     assert!(value(&m, "opendeskphone_log_lines_total", &[]) >= 1.0);
     assert!(value(&m, "process_resident_memory_bytes", &[]) > 0.0);
@@ -384,48 +660,141 @@ async fn values_follow_the_state() {
     assert!(value(&m, "opendeskphone_nvdata_size_bytes", &[]) > 0.0);
 
     // Calls are counted as they end, whether or not anyone is scraping.
-    ended(&p.store, 20, st::Direction::Incoming, st::EndCause::RemoteHangup, 1000);
-    ended(&p.store, 21, st::Direction::Incoming, st::EndCause::RemoteHangup, 500);
-    ended(&p.store, 22, st::Direction::Outgoing, st::EndCause::Failed { code: 486, reason: "Busy Here".into() }, 0);
-    ended(&p.store, 23, st::Direction::Incoming, st::EndCause::Canceled { answered_elsewhere: true }, 0);
+    ended(
+        &p.store,
+        20,
+        st::Direction::Incoming,
+        st::EndCause::RemoteHangup,
+        1000,
+    );
+    ended(
+        &p.store,
+        21,
+        st::Direction::Incoming,
+        st::EndCause::RemoteHangup,
+        500,
+    );
+    ended(
+        &p.store,
+        22,
+        st::Direction::Outgoing,
+        st::EndCause::Failed {
+            code: 486,
+            reason: "Busy Here".into(),
+        },
+        0,
+    );
+    ended(
+        &p.store,
+        23,
+        st::Direction::Incoming,
+        st::EndCause::Canceled {
+            answered_elsewhere: true,
+        },
+        0,
+    );
     p.store.update::<st::Calls, _>(|c| c.calls.clear());
     tokio::time::sleep(Duration::from_millis(1100)).await;
     let r = request(p.addr, "GET", "/metrics", &[]).await;
     let m = parse(&r.body);
-    assert_eq!(value(&m, "opendeskphone_calls_total", &[("direction", "incoming"), ("cause", "remote_hangup")]), 2.0);
-    assert_eq!(value(&m, "opendeskphone_calls_total", &[("direction", "outgoing"), ("cause", "failed")]), 1.0);
-    assert_eq!(value(&m, "opendeskphone_calls_total", &[("direction", "incoming"), ("cause", "answered_elsewhere")]), 1.0);
-    assert_eq!(value(&m, "opendeskphone_calls_total", &[("direction", "outgoing"), ("cause", "remote_hangup")]), 0.0);
-    assert_eq!(value(&m, "opendeskphone_rtp_received_packets_total", &[]), 1500.0);
-    assert_eq!(value(&m, "opendeskphone_rtp_sent_packets_total", &[]), 1504.0);
+    assert_eq!(
+        value(
+            &m,
+            "opendeskphone_calls_total",
+            &[("direction", "incoming"), ("cause", "remote_hangup")]
+        ),
+        2.0
+    );
+    assert_eq!(
+        value(
+            &m,
+            "opendeskphone_calls_total",
+            &[("direction", "outgoing"), ("cause", "failed")]
+        ),
+        1.0
+    );
+    assert_eq!(
+        value(
+            &m,
+            "opendeskphone_calls_total",
+            &[("direction", "incoming"), ("cause", "answered_elsewhere")]
+        ),
+        1.0
+    );
+    assert_eq!(
+        value(
+            &m,
+            "opendeskphone_calls_total",
+            &[("direction", "outgoing"), ("cause", "remote_hangup")]
+        ),
+        0.0
+    );
+    assert_eq!(
+        value(&m, "opendeskphone_rtp_received_packets_total", &[]),
+        1500.0
+    );
+    assert_eq!(
+        value(&m, "opendeskphone_rtp_sent_packets_total", &[]),
+        1504.0
+    );
     assert_eq!(value(&m, "opendeskphone_rtp_lost_packets_total", &[]), 8.0);
-    assert_eq!(value(&m, "opendeskphone_calls_active", &[("state", "active")]), 0.0);
+    assert_eq!(
+        value(&m, "opendeskphone_calls_active", &[("state", "active")]),
+        0.0
+    );
     assert_eq!(value(&m, "opendeskphone_events_lost_total", &[]), 0.0);
 }
 
 #[tokio::test]
 async fn nothing_that_identifies_anyone() {
     let p = phone(fabricate).await;
-    ended(&p.store, 30, st::Direction::Incoming, st::EndCause::Error("Jordan Marlowe hung up".into()), 10);
+    ended(
+        &p.store,
+        30,
+        st::Direction::Incoming,
+        st::EndCause::Error("Jordan Marlowe hung up".into()),
+        10,
+    );
     let r = request(p.addr, "GET", "/metrics", &[]).await;
     let lower = r.body.to_lowercase();
     for secret in SECRETS {
-        assert!(!lower.contains(&secret.to_lowercase()), "{secret:?} is in the metrics");
+        assert!(
+            !lower.contains(&secret.to_lowercase()),
+            "{secret:?} is in the metrics"
+        );
     }
     for forbidden in ["198.18.15.", "forbidden", "example", "admin", "sip:"] {
-        assert!(!lower.contains(forbidden), "{forbidden:?} is in the metrics");
+        assert!(
+            !lower.contains(forbidden),
+            "{forbidden:?} is in the metrics"
+        );
     }
     // Every label comes from a fixed vocabulary.
     let allowed: HashSet<&str> = [
-        "version", "model", "phase", "subsystem", "status", "port", "family", "account", "state", "direction",
-        "cause", "bank", "window", "partition",
+        "version",
+        "model",
+        "phase",
+        "subsystem",
+        "status",
+        "port",
+        "family",
+        "account",
+        "state",
+        "direction",
+        "cause",
+        "bank",
+        "window",
+        "partition",
     ]
     .into();
     for (name, labels, _) in parse(&r.body) {
         for (label, value) in labels {
             assert!(allowed.contains(label.as_str()), "{name} has label {label}");
             assert!(
-                value.len() <= 24 && value.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-')),
+                value.len() <= 24
+                    && value
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-')),
                 "{name}{{{label}={value:?}}}"
             );
         }

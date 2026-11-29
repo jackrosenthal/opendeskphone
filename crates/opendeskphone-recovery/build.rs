@@ -37,13 +37,23 @@ mod art {
         let tree = resvg::usvg::Tree::from_data(svg, opt).expect("an SVG document");
         let size = tree.size().to_int_size();
         let mut pixmap = resvg::tiny_skia::Pixmap::new(size.width(), size.height()).unwrap();
-        resvg::render(&tree, resvg::tiny_skia::Transform::identity(), &mut pixmap.as_mut());
+        resvg::render(
+            &tree,
+            resvg::tiny_skia::Transform::identity(),
+            &mut pixmap.as_mut(),
+        );
         let (w, h) = (size.width() as usize, size.height() as usize);
         let data = pixmap.data();
         let alpha = |x: usize, y: usize| data[4 * (y * w + x) + 3];
-        let rows: Vec<usize> = (0..h).filter(|y| (0..w).any(|x| alpha(x, *y) != 0)).collect();
-        let columns: Vec<usize> = (0..w).filter(|x| (0..h).any(|y| alpha(*x, y) != 0)).collect();
-        let (Some(top), Some(bottom), Some(left), Some(right)) = (rows.first(), rows.last(), columns.first(), columns.last()) else {
+        let rows: Vec<usize> = (0..h)
+            .filter(|y| (0..w).any(|x| alpha(x, *y) != 0))
+            .collect();
+        let columns: Vec<usize> = (0..w)
+            .filter(|x| (0..h).any(|y| alpha(*x, y) != 0))
+            .collect();
+        let (Some(top), Some(bottom), Some(left), Some(right)) =
+            (rows.first(), rows.last(), columns.first(), columns.last())
+        else {
             panic!("a picture with nothing in it");
         };
         let mut out = Vec::new();
@@ -61,7 +71,8 @@ mod art {
         println!("cargo:rerun-if-changed={}", fonts.display());
         for file in std::fs::read_dir(&fonts).unwrap().flatten() {
             if file.path().extension().is_some_and(|e| e == "ttf") {
-                opt.fontdb_mut().load_font_data(std::fs::read(file.path()).unwrap());
+                opt.fontdb_mut()
+                    .load_font_data(std::fs::read(file.path()).unwrap());
             }
         }
 

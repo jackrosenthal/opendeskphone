@@ -2,9 +2,9 @@
 //! crate reads: the two are written by hand against the same
 //! `manifest.proto`, and this holds them to each other.
 
-use opendeskphone_apps::manifest::{AppType, Manifest};
 use opendeskphone_app_sdk::manifest::{AppKind, Glyph, GlyphMask, Manifest as Written};
 use opendeskphone_app_sdk::{Icon, PhoneModel};
+use opendeskphone_apps::manifest::{AppType, Manifest};
 
 /// A module that holds nothing but the section.
 fn module(section: &[u8]) -> Vec<u8> {
@@ -28,8 +28,16 @@ const PNG: &[u8] = b"\x89PNG\r\n\x1a\nthe rest of a picture";
 const COLOR: &[u8] = b"\x89PNG\r\n\x1a\na picture in color";
 const GLYPH: Glyph = Glyph {
     masks: &[
-        GlyphMask { width: 3, height: 2, alpha: &[0x0f, 0x80, 0x7f] },
-        GlyphMask { width: 1, height: 1, alpha: &[0xf0] },
+        GlyphMask {
+            width: 3,
+            height: 2,
+            alpha: &[0x0f, 0x80, 0x7f],
+        },
+        GlyphMask {
+            width: 1,
+            height: 1,
+            alpha: &[0xf0],
+        },
     ],
 };
 
@@ -64,7 +72,11 @@ fn every_field_arrives() {
     assert_eq!(m.icon_for("D60"), COLOR);
     assert_eq!(m.icon_for("D65"), COLOR);
     assert_eq!(m.icon_for("D40"), PNG);
-    let masks: Vec<_> = m.glyph.iter().map(|g| (g.width, g.height, g.alpha.to_vec())).collect();
+    let masks: Vec<_> = m
+        .glyph
+        .iter()
+        .map(|g| (g.width, g.height, g.alpha.to_vec()))
+        .collect();
     assert_eq!(masks, [(3, 2, vec![0x0f, 0x80, 0x7f]), (1, 1, vec![0xf0])]);
     assert_eq!(m.memory_kib, 8192);
     assert_eq!(m.wasm, "probe.wasm");

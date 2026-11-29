@@ -194,19 +194,48 @@ pub struct Info {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MgmtEvent {
     /// A command finished.  `status` 0 is success.
-    Complete { opcode: u16, status: u8, params: Vec<u8> },
+    Complete {
+        opcode: u16,
+        status: u8,
+        params: Vec<u8>,
+    },
     IndexAdded,
     IndexRemoved,
     NewSettings(u32),
-    NewLinkKey { store: bool, key: LinkKey },
-    Connected { addr: Addr, name: Option<String> },
-    Disconnected { addr: Addr },
-    ConnectFailed { addr: Addr, status: u8 },
-    PinRequest { addr: Addr },
+    NewLinkKey {
+        store: bool,
+        key: LinkKey,
+    },
+    Connected {
+        addr: Addr,
+        name: Option<String>,
+    },
+    Disconnected {
+        addr: Addr,
+    },
+    ConnectFailed {
+        addr: Addr,
+        status: u8,
+    },
+    PinRequest {
+        addr: Addr,
+    },
     /// `hint`: the kernel only wants a yes or no (no number to compare).
-    ConfirmRequest { addr: Addr, hint: bool, value: u32 },
-    AuthFailed { addr: Addr, status: u8 },
-    Found { addr: Addr, rssi: i8, name: Option<String>, class: Option<u32> },
+    ConfirmRequest {
+        addr: Addr,
+        hint: bool,
+        value: u32,
+    },
+    AuthFailed {
+        addr: Addr,
+        status: u8,
+    },
+    Found {
+        addr: Addr,
+        rssi: i8,
+        name: Option<String>,
+        class: Option<u32>,
+    },
     Discovering(bool),
     Other(u16),
 }
@@ -236,7 +265,11 @@ pub fn parse_event(packet: &[u8]) -> Option<(u16, MgmtEvent)> {
             status: *p.get(2)?,
             params: p[3..].to_vec(),
         },
-        ev::CMD_STATUS => MgmtEvent::Complete { opcode: le16(p, 0)?, status: *p.get(2)?, params: Vec::new() },
+        ev::CMD_STATUS => MgmtEvent::Complete {
+            opcode: le16(p, 0)?,
+            status: *p.get(2)?,
+            params: Vec::new(),
+        },
         ev::INDEX_ADDED => MgmtEvent::IndexAdded,
         ev::INDEX_REMOVED => MgmtEvent::IndexRemoved,
         ev::NEW_SETTINGS => MgmtEvent::NewSettings(le32(p, 0)?),
@@ -252,19 +285,35 @@ pub fn parse_event(packet: &[u8]) -> Option<(u16, MgmtEvent)> {
         ev::DEVICE_CONNECTED => {
             let eir_len = le16(p, 11)? as usize;
             let eir = Eir::parse(p.get(13..13 + eir_len)?);
-            MgmtEvent::Connected { addr: addr_at(p)?, name: eir.name }
+            MgmtEvent::Connected {
+                addr: addr_at(p)?,
+                name: eir.name,
+            }
         }
         ev::DEVICE_DISCONNECTED => MgmtEvent::Disconnected { addr: addr_at(p)? },
-        ev::CONNECT_FAILED => MgmtEvent::ConnectFailed { addr: addr_at(p)?, status: *p.get(7)? },
+        ev::CONNECT_FAILED => MgmtEvent::ConnectFailed {
+            addr: addr_at(p)?,
+            status: *p.get(7)?,
+        },
         ev::PIN_CODE_REQUEST => MgmtEvent::PinRequest { addr: addr_at(p)? },
-        ev::USER_CONFIRM_REQUEST => {
-            MgmtEvent::ConfirmRequest { addr: addr_at(p)?, hint: *p.get(7)? != 0, value: le32(p, 8)? }
-        }
-        ev::AUTH_FAILED => MgmtEvent::AuthFailed { addr: addr_at(p)?, status: *p.get(7)? },
+        ev::USER_CONFIRM_REQUEST => MgmtEvent::ConfirmRequest {
+            addr: addr_at(p)?,
+            hint: *p.get(7)? != 0,
+            value: le32(p, 8)?,
+        },
+        ev::AUTH_FAILED => MgmtEvent::AuthFailed {
+            addr: addr_at(p)?,
+            status: *p.get(7)?,
+        },
         ev::DEVICE_FOUND => {
             let eir_len = le16(p, 12)? as usize;
             let eir = Eir::parse(p.get(14..14 + eir_len)?);
-            MgmtEvent::Found { addr: addr_at(p)?, rssi: *p.get(7)? as i8, name: eir.name, class: eir.class }
+            MgmtEvent::Found {
+                addr: addr_at(p)?,
+                rssi: *p.get(7)? as i8,
+                name: eir.name,
+                class: eir.class,
+            }
         }
         ev::DISCOVERING => MgmtEvent::Discovering(*p.get(1)? != 0),
         other => MgmtEvent::Other(other),
@@ -334,8 +383,14 @@ mod tests {
 
     #[test]
     fn command_header() {
-        assert_eq!(set_mode(op::SET_POWERED, 0, 1), [0x05, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01]);
-        assert_eq!(command(op::READ_INDEX_LIST, INDEX_NONE, &[]), [0x03, 0x00, 0xff, 0xff, 0x00, 0x00]);
+        assert_eq!(
+            set_mode(op::SET_POWERED, 0, 1),
+            [0x05, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01]
+        );
+        assert_eq!(
+            command(op::READ_INDEX_LIST, INDEX_NONE, &[]),
+            [0x03, 0x00, 0xff, 0xff, 0x00, 0x00]
+        );
     }
 
     #[test]
@@ -359,7 +414,12 @@ mod tests {
 
     #[test]
     fn link_keys_round_trip_through_the_event() {
-        let key = LinkKey { addr: "00:1B:DC:0F:A1:02".parse().unwrap(), key_type: 4, value: [7; 16], pin_len: 0 };
+        let key = LinkKey {
+            addr: "00:1B:DC:0F:A1:02".parse().unwrap(),
+            key_type: 4,
+            value: [7; 16],
+            pin_len: 0,
+        };
         let load = load_link_keys(0, std::slice::from_ref(&key));
         assert_eq!(load.len(), 6 + 3 + 25);
         assert_eq!(&load[6..9], [0, 1, 0]);
@@ -378,11 +438,21 @@ mod tests {
         p.push(0); // BR/EDR
         p.push(0xc4); // rssi -60
         p.extend_from_slice(&0u32.to_le_bytes());
-        let eir = [4, 0x0d, 0x04, 0x04, 0x20, 8, 0x09, b'H', b'e', b'a', b'd', b's', b'e', b't'];
+        let eir = [
+            4, 0x0d, 0x04, 0x04, 0x20, 8, 0x09, b'H', b'e', b'a', b'd', b's', b'e', b't',
+        ];
         p.extend_from_slice(&(eir.len() as u16).to_le_bytes());
         p.extend_from_slice(&eir);
         let (_, ev) = parse_event(&event(0x0012, 0, &p)).unwrap();
-        assert_eq!(ev, MgmtEvent::Found { addr, rssi: -60, name: Some("Headset".into()), class: Some(0x200404) });
+        assert_eq!(
+            ev,
+            MgmtEvent::Found {
+                addr,
+                rssi: -60,
+                name: Some("Headset".into()),
+                class: Some(0x200404)
+            }
+        );
     }
 
     #[test]
@@ -393,7 +463,14 @@ mod tests {
         p.extend_from_slice(&123456u32.to_le_bytes());
         let packet = event(0x000f, 0, &p);
         let (_, ev) = parse_event(&packet).unwrap();
-        assert_eq!(ev, MgmtEvent::ConfirmRequest { addr, hint: true, value: 123456 });
+        assert_eq!(
+            ev,
+            MgmtEvent::ConfirmRequest {
+                addr,
+                hint: true,
+                value: 123456
+            }
+        );
         assert!(parse_event(&packet[..packet.len() - 1]).is_none());
     }
 

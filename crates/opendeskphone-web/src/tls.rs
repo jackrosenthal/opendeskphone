@@ -1,8 +1,8 @@
 //! HTTPS: a device-generated self-signed certificate (P-256, pure Rust)
 //! and the rustls server configuration on the RustCrypto provider.
 
-use opendeskphone_config::nvdata::{TLS_CERT_FILE, TLS_KEY_FILE};
 use opendeskphone_config::Nvdata;
+use opendeskphone_config::nvdata::{TLS_CERT_FILE, TLS_KEY_FILE};
 use p256::ecdsa::{DerSignature, SigningKey};
 use p256::pkcs8::{DecodePrivateKey, EncodePrivateKey};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
@@ -11,10 +11,10 @@ use std::str::FromStr;
 use std::sync::Arc;
 use std::time::Duration;
 use x509_cert::builder::{Builder, CertificateBuilder, Profile};
-use x509_cert::der::asn1::{Ia5String, UtcTime};
 use x509_cert::der::Encode;
-use x509_cert::ext::pkix::name::GeneralName;
+use x509_cert::der::asn1::{Ia5String, UtcTime};
 use x509_cert::ext::pkix::SubjectAltName;
+use x509_cert::ext::pkix::name::GeneralName;
 use x509_cert::name::Name;
 use x509_cert::serial_number::SerialNumber;
 use x509_cert::spki::SubjectPublicKeyInfoOwned;
@@ -48,14 +48,25 @@ fn self_signed(key: &SigningKey, hostname: &str) -> io::Result<Vec<u8>> {
         .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_'))
         .take(60)
         .collect();
-    let cn = if cn.is_empty() { "opendeskphone".to_owned() } else { cn };
+    let cn = if cn.is_empty() {
+        "opendeskphone".to_owned()
+    } else {
+        cn
+    };
     let subject = Name::from_str(&format!("CN={cn},O=Open Desk Phone")).map_err(err)?;
     let mut serial = [0u8; 16];
     getrandom::fill(&mut serial).map_err(err)?;
     serial[0] &= 0x7f;
     serial[0] |= 0x01;
-    let time = |secs| UtcTime::from_unix_duration(Duration::from_secs(secs)).map(Time::UtcTime).map_err(err);
-    let validity = Validity { not_before: time(NOT_BEFORE)?, not_after: time(NOT_AFTER)? };
+    let time = |secs| {
+        UtcTime::from_unix_duration(Duration::from_secs(secs))
+            .map(Time::UtcTime)
+            .map_err(err)
+    };
+    let validity = Validity {
+        not_before: time(NOT_BEFORE)?,
+        not_after: time(NOT_AFTER)?,
+    };
     let spki = SubjectPublicKeyInfoOwned::from_key(*key.verifying_key()).map_err(err)?;
     let profile = Profile::Leaf {
         issuer: subject.clone(),
@@ -63,10 +74,18 @@ fn self_signed(key: &SigningKey, hostname: &str) -> io::Result<Vec<u8>> {
         enable_key_encipherment: false,
         include_subject_key_identifier: true,
     };
-    let mut builder =
-        CertificateBuilder::new(profile, SerialNumber::new(&serial).map_err(err)?, validity, subject, spki, key)
-            .map_err(err)?;
-    let san = SubjectAltName(vec![GeneralName::DnsName(Ia5String::new(&cn).map_err(err)?)]);
+    let mut builder = CertificateBuilder::new(
+        profile,
+        SerialNumber::new(&serial).map_err(err)?,
+        validity,
+        subject,
+        spki,
+        key,
+    )
+    .map_err(err)?;
+    let san = SubjectAltName(vec![GeneralName::DnsName(
+        Ia5String::new(&cn).map_err(err)?,
+    )]);
     builder.add_extension(&san).map_err(err)?;
     let cert = builder.build::<DerSignature>().map_err(err)?;
     cert.to_der().map_err(err)
@@ -99,7 +118,10 @@ pub(crate) fn server_config(nv: &Nvdata, hostname: &str) -> io::Result<Arc<rustl
         .with_safe_default_protocol_versions()
         .map_err(err)?
         .with_no_client_auth()
-        .with_single_cert(vec![CertificateDer::from(cert)], PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key)))
+        .with_single_cert(
+            vec![CertificateDer::from(cert)],
+            PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key)),
+        )
         .map_err(err)?;
     cfg.alpn_protocols = vec![b"http/1.1".to_vec()];
     Ok(Arc::new(cfg))
@@ -125,11 +147,23 @@ mod tests {
         // The certificate parses and names the host.
         use x509_cert::der::Decode;
         let cert = x509_cert::Certificate::from_der(&c1).unwrap();
-        assert!(cert.tbs_certificate.subject.to_string().contains("d60-test"));
+        assert!(
+            cert.tbs_certificate
+                .subject
+                .to_string()
+                .contains("d60-test")
+        );
         server_config(&nv, "d60-test").unwrap();
         // Only root may read the key.
         use std::os::unix::fs::PermissionsExt;
-        assert_eq!(std::fs::metadata(nv.path(TLS_KEY_FILE)).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(
+            std::fs::metadata(nv.path(TLS_KEY_FILE))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
     }
 
     #[test]

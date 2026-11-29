@@ -96,7 +96,9 @@ fn parse_model(name: &str) -> Result<Model, String> {
 impl Options {
     /// Where SSH listens, if the command line says.
     pub fn ssh_address(&self) -> Option<SocketAddr> {
-        self.ssh_listen.or(self.ssh_port.map(|port| SocketAddr::from(([0, 0, 0, 0], port))))
+        self.ssh_listen.or(self
+            .ssh_port
+            .map(|port| SocketAddr::from(([0, 0, 0, 0], port))))
     }
 }
 
@@ -167,7 +169,11 @@ impl Context {
     pub fn request_shutdown(&self, kind: Shutdown, reason: &str) {
         info!("{kind:?} requested: {reason}");
         if self.recovery.is_none() && (self.sim || crate::paths::stock_writes_allowed()) {
-            let _ = crate::paths::write_atomic(&self.paths.reboot_reason(), format!("{reason}\n").as_bytes(), 0o644);
+            let _ = crate::paths::write_atomic(
+                &self.paths.reboot_reason(),
+                format!("{reason}\n").as_bytes(),
+                0o644,
+            );
         }
         if self.sim || !self.supervised {
             self.request_exit(0);
@@ -187,7 +193,11 @@ impl Context {
 
 /// Entry point of `dphone main`.  Returns the process exit status.
 pub fn run(opts: Options) -> i32 {
-    let level = if opts.verbose { log::LevelFilter::Debug } else { log::LevelFilter::Info };
+    let level = if opts.verbose {
+        log::LevelFilter::Debug
+    } else {
+        log::LevelFilter::Info
+    };
     crate::logging::init_ring(level, true);
     // A panic anywhere is logged with its location before the thread (or
     // task) unwinds; the default hook's output would miss the log ring.
@@ -195,7 +205,10 @@ pub fn run(opts: Options) -> i32 {
         log::error!("panic: {info}");
     }));
 
-    let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+    let runtime = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
         Ok(rt) => rt,
         Err(e) => {
             error!("cannot start the async runtime: {e}");
@@ -237,18 +250,24 @@ fn move_stock_authorized_keys(paths: &Paths) {
             "ssh: moved {n} key(s) from {STOCK_AUTHORIZED_KEYS_FILE} to {AUTHORIZED_KEYS_FILE}, without the stock firmware's keys"
         ),
         Ok(None) => {}
-        Err(e) => warn!("ssh: cannot move the keys of {STOCK_AUTHORIZED_KEYS_FILE} to {AUTHORIZED_KEYS_FILE}: {e}"),
+        Err(e) => warn!(
+            "ssh: cannot move the keys of {STOCK_AUTHORIZED_KEYS_FILE} to {AUTHORIZED_KEYS_FILE}: {e}"
+        ),
     }
 }
 
 async fn run_async(opts: Options) -> i32 {
     let mut paths = Paths::new(
-        opts.nvdata.clone().unwrap_or_else(|| PathBuf::from(crate::paths::NVDATA)),
-        opts.run_dir.clone().unwrap_or_else(|| match (&opts.nvdata, opts.sim) {
-            // Simulator default: keep the runtime directory beside nvdata.
-            (Some(nv), true) => nv.join(".run"),
-            _ => PathBuf::from(crate::paths::RUN_DIR),
-        }),
+        opts.nvdata
+            .clone()
+            .unwrap_or_else(|| PathBuf::from(crate::paths::NVDATA)),
+        opts.run_dir
+            .clone()
+            .unwrap_or_else(|| match (&opts.nvdata, opts.sim) {
+                // Simulator default: keep the runtime directory beside nvdata.
+                (Some(nv), true) => nv.join(".run"),
+                _ => PathBuf::from(crate::paths::RUN_DIR),
+            }),
     );
     if let Some(dir) = &opts.ringtones {
         paths.ringtones = dir.clone();
@@ -262,7 +281,9 @@ async fn run_async(opts: Options) -> i32 {
     // touch skin (the feature `d80`), and has nothing to draw a D80's
     // screen with.
     if model.family() == crate::model::Family::Touch && !cfg!(feature = "d80") {
-        error!("this dphone is built for the D40 thru D70 (without the feature `d80`): it cannot run as a {model}");
+        error!(
+            "this dphone is built for the D40 thru D70 (without the feature `d80`): it cannot run as a {model}"
+        );
         return 1;
     }
     let recovery = opts.recovery.clone().filter(|v| !v.is_empty());
@@ -294,7 +315,11 @@ async fn run_async(opts: Options) -> i32 {
         crate::VERSION,
         ctx.model,
         if ctx.sim { ", simulator" } else { "" },
-        if ctx.recovery.is_some() { ", RECOVERY (nvdata not mounted)" } else { "" },
+        if ctx.recovery.is_some() {
+            ", RECOVERY (nvdata not mounted)"
+        } else {
+            ""
+        },
     );
     for dir in [ctx.paths.run.clone(), ctx.paths.own_dir()] {
         if let Err(e) = std::fs::create_dir_all(&dir) {
@@ -327,11 +352,17 @@ async fn run_async(opts: Options) -> i32 {
     if let Some(listen) = crate::ssh::listen_address(&ctx, &opts) {
         match crate::ssh::start(&ctx, listen).await {
             Ok(()) => {
-                ctx.store.set_health(opendeskphone_state::Subsystem::Ssh, opendeskphone_state::HealthStatus::Ok);
+                ctx.store.set_health(
+                    opendeskphone_state::Subsystem::Ssh,
+                    opendeskphone_state::HealthStatus::Ok,
+                );
             }
             Err(e) => {
                 error!("ssh: {e}");
-                ctx.store.set_health(opendeskphone_state::Subsystem::Ssh, opendeskphone_state::HealthStatus::Failed(e.to_string()));
+                ctx.store.set_health(
+                    opendeskphone_state::Subsystem::Ssh,
+                    opendeskphone_state::HealthStatus::Failed(e.to_string()),
+                );
             }
         }
     } else {
@@ -383,9 +414,11 @@ async fn heartbeat(fd: i32, health: Health, safe: bool) {
 
 async fn signals(ctx: Context) {
     use tokio::signal::unix::{SignalKind, signal};
-    let (Ok(mut term), Ok(mut int), Ok(mut hup)) =
-        (signal(SignalKind::terminate()), signal(SignalKind::interrupt()), signal(SignalKind::hangup()))
-    else {
+    let (Ok(mut term), Ok(mut int), Ok(mut hup)) = (
+        signal(SignalKind::terminate()),
+        signal(SignalKind::interrupt()),
+        signal(SignalKind::hangup()),
+    ) else {
         error!("cannot install signal handlers");
         return;
     };
@@ -415,7 +448,16 @@ mod tests {
 
     #[test]
     fn options() {
-        let o = parse(&["--sim", "--model", "d40", "--nvdata", "/tmp/nv", "--ssh-port", "2222"]).unwrap();
+        let o = parse(&[
+            "--sim",
+            "--model",
+            "d40",
+            "--nvdata",
+            "/tmp/nv",
+            "--ssh-port",
+            "2222",
+        ])
+        .unwrap();
         assert_eq!(o.model, Some(Model::D40));
         assert_eq!(o.ssh_address(), Some("0.0.0.0:2222".parse().unwrap()));
         let o = parse(&["--ssh-listen", "127.0.0.1:2022", "-v"]).unwrap();

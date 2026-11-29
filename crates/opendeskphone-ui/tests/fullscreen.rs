@@ -18,7 +18,11 @@ fn a_full_screen_view_has_the_display_and_no_softkeys() {
         let (screen, area) = (model.main_screen(), model.app_content_area());
         // A marker that covers the whole screen, softkey bar included.
         let marker = Color::Rgb(255, 255, 255);
-        let all = view.create(WidgetKind::Group, None, Rect::new(0, 0, screen.width, screen.height));
+        let all = view.create(
+            WidgetKind::Group,
+            None,
+            Rect::new(0, 0, screen.width, screen.height),
+        );
         view.set_colors(all, Color::Default, marker);
         view.set_softkeys(None, vec![Softkey::new(7, "Go")]);
         ui.handle().open_app(view.clone());
@@ -29,7 +33,9 @@ fn a_full_screen_view_has_the_display_and_no_softkeys() {
 
         // As every app: the content area, and the softkey bar below it.
         assert_eq!(view.metrics().height, area.height);
-        let bar: Vec<u32> = (0..screen.width as i32).map(|x| ui.canvas().pixel(x, last - 2)).collect();
+        let bar: Vec<u32> = (0..screen.width as i32)
+            .map(|x| ui.canvas().pixel(x, last - 2))
+            .collect();
         assert!(bar.iter().any(|p| *p != white), "{model:?}: a softkey bar");
         sim.tap(Key::Soft(1));
         ui.pump();
@@ -39,9 +45,15 @@ fn a_full_screen_view_has_the_display_and_no_softkeys() {
         // height in the metrics, and no softkey to press.
         view.set_full_screen(true);
         ui.pump();
-        assert_eq!((view.metrics().width, view.metrics().height), (screen.width, screen.height));
+        assert_eq!(
+            (view.metrics().width, view.metrics().height),
+            (screen.width, screen.height)
+        );
         for y in [0, area.height as i32, last] {
-            assert!((0..screen.width as i32).all(|x| ui.canvas().pixel(x, y) == white), "{model:?}: row {y}");
+            assert!(
+                (0..screen.width as i32).all(|x| ui.canvas().pixel(x, y) == white),
+                "{model:?}: row {y}"
+            );
         }
         sim.tap(Key::Soft(1));
         ui.pump();
@@ -50,7 +62,13 @@ fn a_full_screen_view_has_the_display_and_no_softkeys() {
         view.set_window_key_claims(KeyClaims::keys([Key::Soft(1)]));
         sim.tap(Key::Soft(1));
         ui.pump();
-        assert_eq!(events.try_recv(), Some(AppEvent::Key { widget: None, key: Key::Soft(1) }));
+        assert_eq!(
+            events.try_recv(),
+            Some(AppEvent::Key {
+                widget: None,
+                key: Key::Soft(1)
+            })
+        );
         // Cancel, unclaimed, still asks the app to close.
         sim.tap(Key::Cancel);
         ui.pump();

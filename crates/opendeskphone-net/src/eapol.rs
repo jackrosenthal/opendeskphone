@@ -42,7 +42,11 @@ pub fn classify(frame: &[u8]) -> Option<Seen> {
     if !mac.is_valid_unicast() {
         return None;
     }
-    Some(if frame[15] == EAPOL_TYPE_LOGOFF { Seen::LoggedOff(mac) } else { Seen::Supplicant(mac) })
+    Some(if frame[15] == EAPOL_TYPE_LOGOFF {
+        Seen::LoggedOff(mac)
+    } else {
+        Seen::Supplicant(mac)
+    })
 }
 
 /// An EAPOL-Logoff frame from `supplicant` to the PAE group address.
@@ -122,7 +126,12 @@ mod tests {
         let pc = MacAddr([0x02, 0, 0, 0, 0, 0x77]);
         let f = logoff_frame(pc);
         assert_eq!(f.len(), 60);
-        assert_eq!(&f[..18], &[0x01, 0x80, 0xc2, 0, 0, 0x03, 0x02, 0, 0, 0, 0, 0x77, 0x88, 0x8e, 1, 2, 0, 0]);
+        assert_eq!(
+            &f[..18],
+            &[
+                0x01, 0x80, 0xc2, 0, 0, 0x03, 0x02, 0, 0, 0, 0, 0x77, 0x88, 0x8e, 1, 2, 0, 0
+            ]
+        );
         assert_eq!(classify(&f), Some(Seen::LoggedOff(pc)));
     }
 

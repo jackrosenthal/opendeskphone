@@ -59,14 +59,17 @@ mod atlas {
 
 pub use appview::{AppEvent, AppEvents, AppView};
 pub use touch::{Gesture, Hit};
-pub use ui::{IdleSoftkey, Ui, UiConfig, UiHandle, TRIAL_COVER_MAX_SECS};
+pub use ui::{IdleSoftkey, TRIAL_COVER_MAX_SECS, Ui, UiConfig, UiHandle};
 
 /// Size in pixels of the area on the idle screen offered to an app's idle
 /// view ([`UiHandle::add_idle_view`]).  Widget rectangles in that view are
 /// relative to this area, not to the app content area.
 pub fn idle_app_area(model: opendeskphone_state::Model) -> opendeskphone_state::Size {
     let th = skin::Theme::for_model(model);
-    opendeskphone_state::Size::new(screens::idle::idle_app_w(th) as u16, screens::idle::idle_app_h(th) as u16)
+    opendeskphone_state::Size::new(
+        screens::idle::idle_app_w(th) as u16,
+        screens::idle::idle_app_h(th) as u16,
+    )
 }
 
 /// Returns the height in pixels at which `model` draws an app's glyph

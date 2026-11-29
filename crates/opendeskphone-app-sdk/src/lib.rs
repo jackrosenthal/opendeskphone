@@ -45,19 +45,19 @@ pub mod manifest;
 pub mod nav;
 pub mod xml;
 
+pub use bindings::opendeskphone::app::l10n::TimeStyle;
 pub use bindings::opendeskphone::app::types::{
     AccountInfo, Align, CallInfo, CallQueue, CallState, Error, Event, ExpansionKey, Font, Header,
-    HttpResponse, Icon, Image, InputMode, Key, LineState, ListItem, Metrics, Mwi,
-    ParkedCall, ParkingLot, PbxError, PbxPresence, PbxPresenceOption, PbxPresenceState, PbxResult,
-    PbxServerError, PbxUser, PhoneModel, Point, Presence, PresenceStatus, Push, PushMethod, QueueCaller,
-    QueueMember, QueueMembership, QueueStatus, Rect, Size, Skin, Softkey, StorageChange, StorageEntry,
-    StorageLocation, StorageOutcome, StorageReply, Touch, VoicemailFolder, VoicemailMessage,
-    VoicemailPage, VoicemailSort, WidgetEvent, WidgetKind,
+    HttpResponse, Icon, Image, InputMode, Key, LineState, ListItem, Metrics, Mwi, ParkedCall,
+    ParkingLot, PbxError, PbxPresence, PbxPresenceOption, PbxPresenceState, PbxResult,
+    PbxServerError, PbxUser, PhoneModel, Point, Presence, PresenceStatus, Push, PushMethod,
+    QueueCaller, QueueMember, QueueMembership, QueueStatus, Rect, Size, Skin, Softkey,
+    StorageChange, StorageEntry, StorageLocation, StorageOutcome, StorageReply, Touch,
+    VoicemailFolder, VoicemailMessage, VoicemailPage, VoicemailSort, WidgetEvent, WidgetKind,
 };
-pub use bindings::opendeskphone::app::l10n::TimeStyle;
 pub use bindings::opendeskphone::app::{
-    alarms, audio, calls, canvas, config, diagnostics, events, hotdesk, http, input, l10n, lamps, pbx,
-    presence, runtime, storage, timers, ui,
+    alarms, audio, calls, canvas, config, diagnostics, events, hotdesk, http, input, l10n, lamps,
+    pbx, presence, runtime, storage, timers, ui,
 };
 
 /// A widget handle.

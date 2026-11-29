@@ -11,11 +11,18 @@ pub struct Configurator {
 }
 
 fn unescape(s: &str) -> String {
-    s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
+    s.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&")
 }
 
 fn escape(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
 
 /// The value of attribute `name` in a start tag's text.
@@ -44,7 +51,10 @@ pub fn tags<'a>(xml: &'a str, name: &str) -> Vec<&'a str> {
     let mut rest = xml;
     while let Some(i) = rest.find(&open) {
         let after = &rest[i + open.len()..];
-        let boundary = after.chars().next().is_some_and(|c| c.is_whitespace() || c == '>' || c == '/');
+        let boundary = after
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_whitespace() || c == '>' || c == '/');
         let Some(end) = after.find('>') else { break };
         if boundary {
             out.push(after[..end].trim_end_matches('/'));
@@ -65,7 +75,11 @@ impl Configurator {
     }
 
     pub fn get(&self, id: &str) -> Option<&str> {
-        self.settings.iter().find(|(k, _)| k == id).map(|(_, v)| v.as_str()).filter(|v| !v.is_empty() && *v != "null")
+        self.settings
+            .iter()
+            .find(|(k, _)| k == id)
+            .map(|(_, v)| v.as_str())
+            .filter(|v| !v.is_empty() && *v != "null")
     }
 
     /// The DPMA server this file saves, if any: `config_server_url`, which
@@ -74,7 +88,11 @@ impl Configurator {
     /// provisioning, which is not the DPMA client's business.
     pub fn saved_server(&self) -> Option<&str> {
         let url = self.get("config_server_url")?;
-        matches!(self.get("config_server_type"), Some("digium") | Some("boot66") | None).then_some(url)
+        matches!(
+            self.get("config_server_type"),
+            Some("digium") | Some("boot66") | None
+        )
+        .then_some(url)
     }
 
     pub fn set(&mut self, id: &str, value: &str) {
@@ -92,7 +110,11 @@ impl Configurator {
     pub fn render(&self) -> Vec<u8> {
         let mut s = String::from("<config>\n");
         for (k, v) in &self.settings {
-            s.push_str(&format!("    <setting id=\"{}\" value=\"{}\" />\n", escape(k), escape(v)));
+            s.push_str(&format!(
+                "    <setting id=\"{}\" value=\"{}\" />\n",
+                escape(k),
+                escape(v)
+            ));
         }
         s.push_str("</config>\n");
         s.into_bytes()
@@ -102,7 +124,10 @@ impl Configurator {
 /// The firmware version a fetched configuration asks for, if any.
 pub fn offered_firmware(config: &[u8]) -> Option<String> {
     let text = String::from_utf8_lossy(config);
-    tags(&text, "firmware").into_iter().find_map(|t| attr(t, "version")).filter(|v| !v.is_empty())
+    tags(&text, "firmware")
+        .into_iter()
+        .find_map(|t| attr(t, "version"))
+        .filter(|v| !v.is_empty())
 }
 
 /// Removes the `<firmwares>` and `<public_firmwares>` sections, so the
@@ -131,9 +156,10 @@ pub fn strip_firmware(config: &[u8]) -> Vec<u8> {
 /// (`<option id="delete_token" value="true"/>`).
 pub fn deletes_token(body: &[u8]) -> bool {
     let text = String::from_utf8_lossy(body);
-    tags(&text, "option")
-        .into_iter()
-        .any(|t| attr(t, "id").as_deref() == Some("delete_token") && attr(t, "value").as_deref() == Some("true"))
+    tags(&text, "option").into_iter().any(|t| {
+        attr(t, "id").as_deref() == Some("delete_token")
+            && attr(t, "value").as_deref() == Some("true")
+    })
 }
 
 #[cfg(test)]
@@ -161,7 +187,10 @@ mod tests {
         assert_eq!(offered_firmware(cfg).as_deref(), Some("2_9_28"));
         let stripped = String::from_utf8(strip_firmware(cfg)).unwrap();
         assert!(!stripped.contains("firmware"), "{stripped}");
-        assert!(stripped.contains("<setting id=\"a\" value=\"1\"/>") && stripped.contains("<accounts/>"));
+        assert!(
+            stripped.contains("<setting id=\"a\" value=\"1\"/>")
+                && stripped.contains("<accounts/>")
+        );
         assert_eq!(offered_firmware(b"<config/>"), None);
     }
 

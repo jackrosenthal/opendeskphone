@@ -33,7 +33,12 @@ pub enum Parity {
 
 impl Default for SerialConfig {
     fn default() -> Self {
-        SerialConfig { baud: 9600, data_bits: 8, parity: Parity::None, stop_bits: 1 }
+        SerialConfig {
+            baud: 9600,
+            data_bits: 8,
+            parity: Parity::None,
+            stop_bits: 1,
+        }
     }
 }
 
@@ -56,11 +61,19 @@ pub trait Ehs: Send {
 
 impl SerialConfig {
     /// Plantronics adapters: 9600 baud, 8 data bits, no parity, one stop bit.
-    pub const PLANTRONICS: SerialConfig =
-        SerialConfig { baud: 9600, data_bits: 8, parity: Parity::None, stop_bits: 1 };
+    pub const PLANTRONICS: SerialConfig = SerialConfig {
+        baud: 9600,
+        data_bits: 8,
+        parity: Parity::None,
+        stop_bits: 1,
+    };
     /// Jabra adapters: 2400 baud, 8 data bits, no parity, two stop bits.
-    pub const JABRA: SerialConfig =
-        SerialConfig { baud: 2400, data_bits: 8, parity: Parity::None, stop_bits: 2 };
+    pub const JABRA: SerialConfig = SerialConfig {
+        baud: 2400,
+        data_bits: 8,
+        parity: Parity::None,
+        stop_bits: 2,
+    };
 }
 
 /// Plantronics EHS framing, as recovered from the stock `ehs` daemon:
@@ -181,9 +194,10 @@ pub mod plantronics {
                 let header = (frame[3], frame[4]);
                 let payload = &frame[5..total - 3];
                 match unhex2(&frame[total - 3..total - 1]) {
-                    Some(c) if c == checksum(header, payload) => {
-                        out.push(Ok(Packet { header, payload: payload.to_vec() }))
-                    }
+                    Some(c) if c == checksum(header, payload) => out.push(Ok(Packet {
+                        header,
+                        payload: payload.to_vec(),
+                    })),
                     _ => out.push(Err(FrameError::BadChecksum)),
                 }
             }
@@ -216,7 +230,13 @@ pub mod plantronics {
             for chunk in frame.chunks(3) {
                 got.extend(p.feed(chunk));
             }
-            assert_eq!(got, vec![Ok(Packet { header: DETECT, payload: b"\x02ab\x03".to_vec() })]);
+            assert_eq!(
+                got,
+                vec![Ok(Packet {
+                    header: DETECT,
+                    payload: b"\x02ab\x03".to_vec()
+                })]
+            );
 
             let mut bad = encode((1, 2), b"xyz").unwrap();
             let n = bad.len();
@@ -230,7 +250,13 @@ pub mod plantronics {
             stream.extend(encode((9, 8), b"").unwrap());
             assert_eq!(
                 p.feed(&stream),
-                vec![Err(FrameError::BadLength), Ok(Packet { header: (9, 8), payload: vec![] })]
+                vec![
+                    Err(FrameError::BadLength),
+                    Ok(Packet {
+                        header: (9, 8),
+                        payload: vec![]
+                    })
+                ]
             );
             // Lower-case hex is accepted.
             let mut lower = encode((0xf0, 0x20), &[0xff; 5]).unwrap();
@@ -241,11 +267,13 @@ pub mod plantronics {
     }
 }
 
-mod link;
 pub mod jabra;
+mod link;
 pub mod pehs;
 pub mod wifi;
-pub use link::{run, Adapter, EhsHost, EhsMode, Ended, HeadsetAction, Identity, PhoneStatus, Timing};
+pub use link::{
+    Adapter, EhsHost, EhsMode, Ended, HeadsetAction, Identity, PhoneStatus, Timing, run,
+};
 
 #[cfg(test)]
 mod engine_tests;

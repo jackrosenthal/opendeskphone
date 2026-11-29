@@ -78,7 +78,11 @@ impl SoftDsp {
     }
 
     fn slot(slot: usize) -> DspResult<usize> {
-        if slot < SLOTS { Ok(slot) } else { Err(Error::Invalid) }
+        if slot < SLOTS {
+            Ok(slot)
+        } else {
+            Err(Error::Invalid)
+        }
     }
 }
 
@@ -117,7 +121,12 @@ impl Dsp for SoftDsp {
         Ok(())
     }
 
-    fn mic_to_bands(&mut self, _path: AudioPath, pcm: &[i16], out: &mut BandFrame) -> DspResult<()> {
+    fn mic_to_bands(
+        &mut self,
+        _path: AudioPath,
+        pcm: &[i16],
+        out: &mut BandFrame,
+    ) -> DspResult<()> {
         if pcm.len() != WB {
             return Err(Error::Invalid);
         }
@@ -126,7 +135,12 @@ impl Dsp for SoftDsp {
         Ok(())
     }
 
-    fn bands_to_speaker(&mut self, path: AudioPath, bands: &BandFrame, pcm: &mut [i16]) -> DspResult<()> {
+    fn bands_to_speaker(
+        &mut self,
+        path: AudioPath,
+        bands: &BandFrame,
+        pcm: &mut [i16],
+    ) -> DspResult<()> {
         if pcm.len() != WB {
             return Err(Error::Invalid);
         }
@@ -164,7 +178,9 @@ impl Dsp for SoftDsp {
         let slot = Self::slot(slot)?;
         self.g722[slot] = None;
         if !Self::runs(codec) {
-            return Err(Error::Unsupported("a codec other than G.711 and G.722 on a phone without the DSP"));
+            return Err(Error::Unsupported(
+                "a codec other than G.711 and G.722 on a phone without the DSP",
+            ));
         }
         // 64 kbit/s, the one mode RTP carries.
         self.g722[slot] = Some(Box::new((G722Encoder::new(), G722Decoder::new())));
@@ -174,7 +190,9 @@ impl Dsp for SoftDsp {
     }
 
     fn encode(&mut self, slot: usize, pcm: &[i16], out: &mut [u8]) -> DspResult<usize> {
-        let coder = self.g722[Self::slot(slot)?].as_mut().ok_or(Error::Invalid)?;
+        let coder = self.g722[Self::slot(slot)?]
+            .as_mut()
+            .ok_or(Error::Invalid)?;
         if pcm.len() != G722_SAMPLES || out.len() < G722_BYTES {
             return Err(Error::Invalid);
         }
@@ -185,7 +203,9 @@ impl Dsp for SoftDsp {
     }
 
     fn decode(&mut self, slot: usize, frame: &[u8], pcm: &mut [i16]) -> DspResult<usize> {
-        let coder = self.g722[Self::slot(slot)?].as_mut().ok_or(Error::Invalid)?;
+        let coder = self.g722[Self::slot(slot)?]
+            .as_mut()
+            .ok_or(Error::Invalid)?;
         if frame.len() != G722_BYTES || pcm.len() < G722_SAMPLES {
             return Err(Error::Invalid);
         }
@@ -224,7 +244,11 @@ mod tests {
     /// path's receive gain.
     #[test]
     fn audio_passes_at_the_receive_gain() {
-        let tone: Vec<i16> = (0..4 * WB).map(|n| (8000.0 * (n as f64 * 2.0 * std::f64::consts::PI * 1000.0 / 16000.0).sin()) as i16).collect();
+        let tone: Vec<i16> = (0..4 * WB)
+            .map(|n| {
+                (8000.0 * (n as f64 * 2.0 * std::f64::consts::PI * 1000.0 / 16000.0).sin()) as i16
+            })
+            .collect();
         for (db, factor) in [(0i16, 1.0f64), (-6, 0.5012)] {
             let mut dsp = SoftDsp::new();
             dsp.start(false).unwrap();
@@ -232,17 +256,22 @@ mod tests {
             let mut out = Vec::new();
             for block in tone.as_chunks::<WB>().0 {
                 let mut bands = BandFrame::default();
-                dsp.mic_to_bands(AudioPath::Speaker, block, &mut bands).unwrap();
+                dsp.mic_to_bands(AudioPath::Speaker, block, &mut bands)
+                    .unwrap();
                 dsp.ingress(AudioPath::Speaker, &mut bands).unwrap();
                 dsp.egress(AudioPath::Speaker, &mut bands).unwrap();
                 let mut pcm = [0i16; WB];
-                dsp.bands_to_speaker(AudioPath::Speaker, &bands, &mut pcm).unwrap();
+                dsp.bands_to_speaker(AudioPath::Speaker, &bands, &mut pcm)
+                    .unwrap();
                 out.extend_from_slice(&pcm);
             }
             for n in WB..3 * WB {
                 let want = f64::from(tone[n]) * factor;
                 let got = f64::from(out[n + BANK_DELAY]);
-                assert!((got - want).abs() < 12.0, "{db} dB, sample {n}: {got} for {want}");
+                assert!(
+                    (got - want).abs() < 12.0,
+                    "{db} dB, sample {n}: {got} for {want}"
+                );
             }
         }
     }
@@ -255,7 +284,11 @@ mod tests {
         assert!(SoftDsp::runs(Codec::G722) && !SoftDsp::runs(Codec::G726_32));
         assert!(dsp.encode(0, &[0; WB], &mut [0; 80]).is_err());
         dsp.codec_open(0, Codec::G722).unwrap();
-        let tone: Vec<i16> = (0..20 * WB).map(|n| (8000.0 * (n as f64 * 2.0 * std::f64::consts::PI * 1000.0 / 16000.0).sin()) as i16).collect();
+        let tone: Vec<i16> = (0..20 * WB)
+            .map(|n| {
+                (8000.0 * (n as f64 * 2.0 * std::f64::consts::PI * 1000.0 / 16000.0).sin()) as i16
+            })
+            .collect();
         let mut back = Vec::new();
         for block in tone.as_chunks::<WB>().0 {
             let mut coded = [0u8; 80];
@@ -264,12 +297,18 @@ mod tests {
             assert_eq!(dsp.decode(0, &coded, &mut pcm).unwrap(), WB);
             back.extend_from_slice(&pcm);
         }
-        let rms = |x: &[i16]| (x.iter().map(|s| f64::from(*s).powi(2)).sum::<f64>() / x.len() as f64).sqrt();
+        let rms = |x: &[i16]| {
+            (x.iter().map(|s| f64::from(*s).powi(2)).sum::<f64>() / x.len() as f64).sqrt()
+        };
         let (sent, got) = (rms(&tone[4 * WB..]), rms(&back[4 * WB..]));
         assert!((got / sent - 1.0).abs() < 0.1, "level {got} for {sent}");
         // The tone is still at 1 kHz: 16 samples a cycle, so a sample and
         // the one a cycle later agree.
-        let apart = back[4 * WB..].windows(17).map(|w| f64::from(w[16] - w[0]).abs()).sum::<f64>() / (16 * WB) as f64;
+        let apart = back[4 * WB..]
+            .windows(17)
+            .map(|w| f64::from(w[16] - w[0]).abs())
+            .sum::<f64>()
+            / (16 * WB) as f64;
         assert!(apart < 400.0, "not periodic: {apart}");
         // A lost frame is silence; another slot has no coder; a wrong
         // length is refused.
@@ -287,6 +326,9 @@ mod tests {
         assert_eq!(dsp.family().device_rate(), 16_000);
         // A wrong frame length is refused, as by the other DSP.
         let mut bands = BandFrame::default();
-        assert!(dsp.mic_to_bands(AudioPath::Handset, &[0; 320], &mut bands).is_err());
+        assert!(
+            dsp.mic_to_bands(AudioPath::Handset, &[0; 320], &mut bands)
+                .is_err()
+        );
     }
 }

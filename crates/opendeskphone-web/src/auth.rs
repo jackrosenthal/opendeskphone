@@ -63,7 +63,10 @@ pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 
 impl Sessions {
     pub fn new(idle: Duration) -> Self {
-        Sessions { inner: Mutex::new(Inner::default()), idle }
+        Sessions {
+            inner: Mutex::new(Inner::default()),
+            idle,
+        }
     }
 
     /// Opens a session for `user`.
@@ -71,14 +74,25 @@ impl Sessions {
         let mut g = self.inner.lock().unwrap();
         let now = Instant::now();
         let idle = self.idle;
-        g.sessions.retain(|_, s| now.duration_since(s.last_seen) < idle);
+        g.sessions
+            .retain(|_, s| now.duration_since(s.last_seen) < idle);
         while g.sessions.len() >= MAX_SESSIONS {
-            let Some(oldest) = g.sessions.values().min_by_key(|s| s.last_seen).map(|s| s.token.clone()) else {
+            let Some(oldest) = g
+                .sessions
+                .values()
+                .min_by_key(|s| s.last_seen)
+                .map(|s| s.token.clone())
+            else {
                 break;
             };
             g.sessions.remove(&oldest);
         }
-        let s = Session { token: random_token(), csrf: random_token(), user: user.to_owned(), last_seen: now };
+        let s = Session {
+            token: random_token(),
+            csrf: random_token(),
+            user: user.to_owned(),
+            last_seen: now,
+        };
         g.sessions.insert(s.token.clone(), s.clone());
         s
     }
@@ -105,7 +119,10 @@ impl Sessions {
     pub fn count(&self) -> usize {
         let g = self.inner.lock().unwrap();
         let now = Instant::now();
-        g.sessions.values().filter(|s| now.duration_since(s.last_seen) < self.idle).count()
+        g.sessions
+            .values()
+            .filter(|s| now.duration_since(s.last_seen) < self.idle)
+            .count()
     }
 
     pub fn remove(&self, token: &str) {
@@ -126,21 +143,33 @@ impl Sessions {
     pub fn locked_for(&self, client: IpAddr) -> Option<Duration> {
         let g = self.inner.lock().unwrap();
         let until = g.clients.get(&client)?.locked_until?;
-        until.checked_duration_since(Instant::now()).filter(|d| !d.is_zero())
+        until
+            .checked_duration_since(Instant::now())
+            .filter(|d| !d.is_zero())
     }
 
     /// Records a failed login; returns the lockout that now applies.
     pub fn record_failure(&self, client: IpAddr) -> Option<Duration> {
         let mut g = self.inner.lock().unwrap();
         let now = Instant::now();
-        g.clients.retain(|_, c| now.duration_since(c.last_failure) < FORGET_AFTER);
+        g.clients
+            .retain(|_, c| now.duration_since(c.last_failure) < FORGET_AFTER);
         if g.clients.len() >= MAX_CLIENTS && !g.clients.contains_key(&client) {
             // Full table (many addresses guessing): drop the stalest entry.
-            if let Some(old) = g.clients.iter().min_by_key(|(_, c)| c.last_failure).map(|(k, _)| *k) {
+            if let Some(old) = g
+                .clients
+                .iter()
+                .min_by_key(|(_, c)| c.last_failure)
+                .map(|(k, _)| *k)
+            {
                 g.clients.remove(&old);
             }
         }
-        let c = g.clients.entry(client).or_insert(Client { failures: 0, locked_until: None, last_failure: now });
+        let c = g.clients.entry(client).or_insert(Client {
+            failures: 0,
+            locked_until: None,
+            last_failure: now,
+        });
         c.failures += 1;
         c.last_failure = now;
         if c.failures >= FREE_FAILURES {
@@ -168,7 +197,10 @@ pub fn cookie_token(header: &str) -> Option<&str> {
 
 /// The `Set-Cookie` value for a new session.
 pub fn set_cookie(token: &str, secure: bool) -> String {
-    format!("{COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict{}", if secure { "; Secure" } else { "" })
+    format!(
+        "{COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict{}",
+        if secure { "; Secure" } else { "" }
+    )
 }
 
 /// The `Set-Cookie` value that removes the cookie.
@@ -231,7 +263,10 @@ mod tests {
 
     #[test]
     fn cookies() {
-        assert_eq!(cookie_token("a=b; opendeskphone_session=abc; c=d"), Some("abc"));
+        assert_eq!(
+            cookie_token("a=b; opendeskphone_session=abc; c=d"),
+            Some("abc")
+        );
         assert_eq!(cookie_token("a=b"), None);
         assert!(set_cookie("t", true).ends_with("; Secure"));
         assert!(constant_time_eq(b"abc", b"abc"));

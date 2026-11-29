@@ -15,7 +15,10 @@
 
 use super::*;
 use crate::gfx::{Rgb, mix};
-use opendeskphone_state::{NetPhase, Network, Skin, Uplink, Wifi, WifiAp, WifiFailure, WifiIpv4, WifiSaved, WifiSecurity, WifiSource, WifiStatus};
+use opendeskphone_state::{
+    NetPhase, Network, Skin, Uplink, Wifi, WifiAp, WifiFailure, WifiIpv4, WifiSaved, WifiSecurity,
+    WifiSource, WifiStatus,
+};
 use std::net::Ipv4Addr;
 use std::sync::{Arc, Mutex};
 
@@ -34,7 +37,12 @@ pub(crate) fn bars(dbm: i16) -> usize {
 
 /// A signal in a word: "Good".
 fn signal_word(dbm: i16) -> &'static str {
-    [tr::WIFI_WEAK, tr::WIFI_FAIR, tr::WIFI_GOOD, tr::WIFI_EXCELLENT][bars(dbm) - 1]
+    [
+        tr::WIFI_WEAK,
+        tr::WIFI_FAIR,
+        tr::WIFI_GOOD,
+        tr::WIFI_EXCELLENT,
+    ][bars(dbm) - 1]
 }
 
 /// A signal in words: "Good (-61 dBm)".
@@ -47,7 +55,9 @@ pub(crate) fn failure_text(f: &WifiFailure) -> String {
     match f {
         WifiFailure::WrongPassphrase => tr::WIFI_WRONG_PASSPHRASE.into(),
         WifiFailure::NotFound => tr::WIFI_NOT_FOUND.into(),
-        WifiFailure::Rejected { detail } if !detail.is_empty() => format!("{} ({detail})", tr::WIFI_REJECTED),
+        WifiFailure::Rejected { detail } if !detail.is_empty() => {
+            format!("{} ({detail})", tr::WIFI_REJECTED)
+        }
         WifiFailure::Rejected { .. } => tr::WIFI_REJECTED.into(),
         WifiFailure::NoAddress => tr::WIFI_NO_ADDRESS.into(),
         WifiFailure::Other { detail } if !detail.is_empty() => bluetooth::sentence(detail),
@@ -57,7 +67,11 @@ pub(crate) fn failure_text(f: &WifiFailure) -> String {
 
 /// The failure of joining `ssid` (if it has one), as a line.
 fn failed_text(ssid: &str, f: &WifiFailure) -> String {
-    if ssid.is_empty() { failure_text(f) } else { format!("{ssid}: {}", failure_text(f)) }
+    if ssid.is_empty() {
+        failure_text(f)
+    } else {
+        format!("{ssid}: {}", failure_text(f))
+    }
 }
 
 /// What the boot screen says about Wi-Fi while the phone waits for the
@@ -65,7 +79,9 @@ fn failed_text(ssid: &str, f: &WifiFailure) -> String {
 pub(crate) fn boot_text(w: &Wifi) -> Option<String> {
     match &w.status {
         WifiStatus::Disconnected => Some(tr::WIFI_NO_NETWORK.into()),
-        WifiStatus::Connecting { ssid } => Some(format!("{} {ssid}\u{2026}", tr::WIFI_CONNECTING_TO)),
+        WifiStatus::Connecting { ssid } => {
+            Some(format!("{} {ssid}\u{2026}", tr::WIFI_CONNECTING_TO))
+        }
         WifiStatus::Failed { ssid, failure } => Some(failed_text(ssid, failure)),
         WifiStatus::Connected { .. } => None,
     }
@@ -91,7 +107,9 @@ pub(crate) fn link_up(n: &Network) -> bool {
     match n.uplink {
         Uplink::Ethernet => n.lan.up,
         Uplink::Wifi => {
-            matches!(n.wifi.status, WifiStatus::Connected { .. }) || n.phase == NetPhase::Up || n.ipv4.address.is_some()
+            matches!(n.wifi.status, WifiStatus::Connected { .. })
+                || n.phase == NetPhase::Up
+                || n.ipv4.address.is_some()
         }
     }
 }
@@ -163,8 +181,17 @@ impl<'a> Row<'a> {
 /// The rows in the order shown: the saved networks (in the order they are
 /// tried), the others found (strongest first), and "Add hidden network".
 fn rows(w: &Wifi) -> Vec<Row<'_>> {
-    let mut v: Vec<Row> = w.saved.iter().map(|s| Row::Saved(s, w.scan.iter().find(|a| a.ssid == s.ssid))).collect();
-    v.extend(w.scan.iter().filter(|a| !a.ssid.is_empty() && saved(w, &a.ssid).is_none()).map(Row::Found));
+    let mut v: Vec<Row> = w
+        .saved
+        .iter()
+        .map(|s| Row::Saved(s, w.scan.iter().find(|a| a.ssid == s.ssid)))
+        .collect();
+    v.extend(
+        w.scan
+            .iter()
+            .filter(|a| !a.ssid.is_empty() && saved(w, &a.ssid).is_none())
+            .map(Row::Found),
+    );
     v.push(Row::Hidden);
     v
 }
@@ -188,7 +215,11 @@ fn lines(w: &Wifi, rows: &[Row]) -> Vec<Line> {
     v.push(Line::Heading(tr::WIFI_FOUND));
     let found = rows.len() - 1 - saved;
     if found == 0 {
-        v.push(Line::Note(if w.scanning { tr::WIFI_LOOKING } else { tr::WIFI_NONE_FOUND }));
+        v.push(Line::Note(if w.scanning {
+            tr::WIFI_LOOKING
+        } else {
+            tr::WIFI_NONE_FOUND
+        }));
     }
     v.extend((saved..rows.len()).map(Line::Row));
     v
@@ -196,7 +227,11 @@ fn lines(w: &Wifi, rows: &[Row]) -> Vec<Line> {
 
 /// Touch: the height of a row (its name, and its state under it).
 fn row_h(th: &Theme) -> i32 {
-    if th.touch() { th.row_h + th.px(12) } else { th.row_h }
+    if th.touch() {
+        th.row_h + th.px(12)
+    } else {
+        th.row_h
+    }
 }
 
 fn line_h(th: &Theme, line: &Line) -> i32 {
@@ -209,12 +244,20 @@ fn line_h(th: &Theme, line: &Line) -> i32 {
 
 /// The first line in view at the end of a list `h` pixels high.
 fn last_line(th: &Theme, lines: &[Line], h: i32) -> usize {
-    (0..lines.len()).find(|t| lines[*t..].iter().map(|l| line_h(th, l)).sum::<i32>() <= h).unwrap_or(0)
+    (0..lines.len())
+        .find(|t| lines[*t..].iter().map(|l| line_h(th, l)).sum::<i32>() <= h)
+        .unwrap_or(0)
 }
 
 /// The Wi-Fi screen.
 pub(crate) fn screen() -> Box<dyn Screen> {
-    Box::new(WifiScreen { opened: false, selected: None, index: 0, st: ListState::default(), list_h: 0 })
+    Box::new(WifiScreen {
+        opened: false,
+        selected: None,
+        index: 0,
+        st: ListState::default(),
+        list_h: 0,
+    })
 }
 
 struct WifiScreen {
@@ -234,19 +277,25 @@ struct WifiScreen {
 
 /// The entry of the passphrase of `ssid`, which joins it.
 fn passphrase_entry(ssid: String, hidden: bool, ipv4: WifiIpv4) -> Box<dyn Screen> {
-    EditScreen::boxed("wifi-passphrase", format!("{} {ssid}", tr::WIFI_PASSPHRASE_FOR), "", InputMode::Password, move |cx, text| {
-        if !passphrase_ok(text) {
-            return Nav::Stay;
-        }
-        cx.post(Command::WifiSave {
-            ssid: ssid.clone(),
-            security: WifiSecurity::Wpa2Personal,
-            passphrase: Some(text.to_string()),
-            hidden,
-            ipv4: ipv4.clone(),
-        });
-        Nav::Pop
-    })
+    EditScreen::boxed(
+        "wifi-passphrase",
+        format!("{} {ssid}", tr::WIFI_PASSPHRASE_FOR),
+        "",
+        InputMode::Password,
+        move |cx, text| {
+            if !passphrase_ok(text) {
+                return Nav::Stay;
+            }
+            cx.post(Command::WifiSave {
+                ssid: ssid.clone(),
+                security: WifiSecurity::Wpa2Personal,
+                passphrase: Some(text.to_string()),
+                hidden,
+                ipv4: ipv4.clone(),
+            });
+            Nav::Pop
+        },
+    )
     .action(tr::WIFI_JOIN)
     .hint(tr::WIFI_PASSPHRASE_HINT)
 }
@@ -265,7 +314,9 @@ fn join(cx: &Cx, a: &WifiAp) -> Nav {
             });
             Nav::Stay
         }
-        WifiSecurity::Wpa2Personal => Nav::Push(passphrase_entry(a.ssid.clone(), false, WifiIpv4::Dhcp)),
+        WifiSecurity::Wpa2Personal => {
+            Nav::Push(passphrase_entry(a.ssid.clone(), false, WifiIpv4::Dhcp))
+        }
         WifiSecurity::Unsupported => Nav::Stay,
     }
 }
@@ -273,7 +324,9 @@ fn join(cx: &Cx, a: &WifiAp) -> Nav {
 impl WifiScreen {
     fn current(&self, rows: &[Row]) -> usize {
         let Some(key) = &self.selected else { return 0 };
-        rows.iter().position(|r| r.key() == key).unwrap_or(self.index.min(rows.len() - 1))
+        rows.iter()
+            .position(|r| r.key() == key)
+            .unwrap_or(self.index.min(rows.len() - 1))
     }
 
     fn highlight(&mut self, rows: &[Row], i: usize) {
@@ -295,35 +348,71 @@ impl WifiScreen {
     fn draw_status(&self, cx: &Cx, c: &mut Canvas, body: IRect) -> IRect {
         let th = cx.th;
         let n = &cx.st.network;
-        let (icon, text, tint, signal): (&str, String, Rgb, Option<i16>) = match (n.uplink, &n.wifi.status) {
-            (Uplink::Ethernet, _) => ("network", tr::WIFI_ON_ETHERNET.into(), th.secondary, None),
-            (Uplink::Wifi, WifiStatus::Connected { ssid, signal_dbm, .. }) => {
-                ("ok", format!("{} {ssid}", tr::WIFI_CONNECTED_TO), th.good, Some(*signal_dbm))
-            }
-            (Uplink::Wifi, WifiStatus::Connecting { ssid }) => {
-                ("network", format!("{} {ssid}\u{2026}", tr::WIFI_CONNECTING_TO), th.accent, None)
-            }
-            (Uplink::Wifi, WifiStatus::Failed { ssid, failure }) => ("warning", failed_text(ssid, failure), th.warn, None),
-            (Uplink::Wifi, WifiStatus::Disconnected) => ("network", tr::WIFI_NOT_CONNECTED.into(), th.secondary, None),
-        };
+        let (icon, text, tint, signal): (&str, String, Rgb, Option<i16>) =
+            match (n.uplink, &n.wifi.status) {
+                (Uplink::Ethernet, _) => {
+                    ("network", tr::WIFI_ON_ETHERNET.into(), th.secondary, None)
+                }
+                (
+                    Uplink::Wifi,
+                    WifiStatus::Connected {
+                        ssid, signal_dbm, ..
+                    },
+                ) => (
+                    "ok",
+                    format!("{} {ssid}", tr::WIFI_CONNECTED_TO),
+                    th.good,
+                    Some(*signal_dbm),
+                ),
+                (Uplink::Wifi, WifiStatus::Connecting { ssid }) => (
+                    "network",
+                    format!("{} {ssid}\u{2026}", tr::WIFI_CONNECTING_TO),
+                    th.accent,
+                    None,
+                ),
+                (Uplink::Wifi, WifiStatus::Failed { ssid, failure }) => {
+                    ("warning", failed_text(ssid, failure), th.warn, None)
+                }
+                (Uplink::Wifi, WifiStatus::Disconnected) => {
+                    ("network", tr::WIFI_NOT_CONNECTED.into(), th.secondary, None)
+                }
+            };
         let f = th.font(Font::Normal);
         let inner = body.inset_xy(th.title_pad, 0);
         let (icon_r, text_r) = inner.split_left(th.icon + th.pad);
-        let bars_w = if signal.is_some() { bars_size(th).0 + th.pad } else { 0 };
+        let bars_w = if signal.is_some() {
+            bars_size(th).0 + th.pad
+        } else {
+            0
+        };
         let text_w = text_r.w - bars_w;
         let lines = f.wrap(&text, text_w).len().clamp(1, 2) as i32;
         let pad = if th.gray { 1 } else { th.px(8) };
         let (band, rest) = body.split_top(lines * th.line_h + 2 * pad);
         let mid = band.y + band.h / 2;
         if let Some(i) = th.icon(icon) {
-            c.icon_in(i, IRect::new(icon_r.x, mid - th.line_h / 2, th.icon, th.line_h), tint);
+            c.icon_in(
+                i,
+                IRect::new(icon_r.x, mid - th.line_h / 2, th.icon, th.line_h),
+                tint,
+            );
         }
-        let fg = if tint == th.secondary { th.secondary } else { th.fg };
+        let fg = if tint == th.secondary {
+            th.secondary
+        } else {
+            th.fg
+        };
         let text_box = IRect::new(text_r.x, band.y + pad, text_w, lines * th.line_h);
         c.text_wrapped(f, text_box, &text, fg, HAlign::Left, th.line_h);
         if let Some(dbm) = signal {
             let (w, h) = bars_size(th);
-            draw_bars(c, th, IRect::new(text_r.right() - w, mid - h / 2, w, h), dbm, th.fg);
+            draw_bars(
+                c,
+                th,
+                IRect::new(text_r.right() - w, mid - h / 2, w, h),
+                dbm,
+                th.fg,
+            );
         }
         c.hline(band.x, band.bottom() - 1, band.w, th.border);
         rest
@@ -334,7 +423,11 @@ impl WifiScreen {
         let w = &cx.st.network.wifi;
         let lines = lines(w, rows);
         let height = |l: &Line| line_h(th, l);
-        let current = if th.touch() { None } else { Some(self.current(rows)) };
+        let current = if th.touch() {
+            None
+        } else {
+            Some(self.current(rows))
+        };
         if let Some(i) = current {
             self.index = i;
         }
@@ -345,8 +438,15 @@ impl WifiScreen {
             // Scroll so that the highlighted row is in view, with its
             // group's heading when there is room, and no room is left
             // below the end.
-            let sel = lines.iter().position(|l| Some(*l) == current.map(Line::Row)).unwrap_or(0);
-            let first = if sel > 0 && matches!(lines[sel - 1], Line::Heading(_)) { sel - 1 } else { sel };
+            let sel = lines
+                .iter()
+                .position(|l| Some(*l) == current.map(Line::Row))
+                .unwrap_or(0);
+            let first = if sel > 0 && matches!(lines[sel - 1], Line::Heading(_)) {
+                sel - 1
+            } else {
+                sel
+            };
             let top = &mut self.st.top;
             *top = (*top).min(first).min(lines.len().saturating_sub(1));
             while *top < sel && lines[*top..=sel].iter().map(height).sum::<i32>() > body.h {
@@ -357,7 +457,11 @@ impl WifiScreen {
             }
         }
         let total: i32 = lines.iter().map(height).sum();
-        let width = if total > body.h { body.w - th.scroll_w } else { body.w };
+        let width = if total > body.h {
+            body.w - th.scroll_w
+        } else {
+            body.w
+        };
         let old = c.push_clip(body);
         let st = self.st;
         for (k, y) in widgets::rows_shown(body, &st, lines.len(), |k| height(&lines[k])) {
@@ -370,14 +474,32 @@ impl WifiScreen {
                 Line::Heading(text) => {
                     let small = th.font(Font::Small);
                     let descent = small.height() - small.ascent as i32;
-                    c.text(small, r.x + th.title_pad, r.bottom() - descent - if th.gray { 1 } else { th.px(6) }, text, th.secondary);
+                    c.text(
+                        small,
+                        r.x + th.title_pad,
+                        r.bottom() - descent - if th.gray { 1 } else { th.px(6) },
+                        text,
+                        th.secondary,
+                    );
                 }
                 Line::Note(text) => {
-                    c.text_in(th.font(Font::Normal), r.inset_xy(th.title_pad, 0), text, th.secondary, HAlign::Left);
+                    c.text_in(
+                        th.font(Font::Normal),
+                        r.inset_xy(th.title_pad, 0),
+                        text,
+                        th.secondary,
+                        HAlign::Left,
+                    );
                 }
                 Line::Row(i) => {
                     if th.touch() {
-                        c.hit(r, Hit::Row { list: 0, row: i as u32 });
+                        c.hit(
+                            r,
+                            Hit::Row {
+                                list: 0,
+                                row: i as u32,
+                            },
+                        );
                     }
                     draw_row(cx, c, r, rows[i], Some(i) == current);
                 }
@@ -391,7 +513,11 @@ impl WifiScreen {
 
 /// The size of the signal bars.
 fn bars_size(th: &Theme) -> (i32, i32) {
-    if th.gray { (11, 8) } else { (th.px(20), th.px(14)) }
+    if th.gray {
+        (11, 8)
+    } else {
+        (th.px(20), th.px(14))
+    }
 }
 
 /// The signal bars of `dbm` in `r`: four bars, each taller than the last,
@@ -414,20 +540,42 @@ fn draw_row(cx: &Cx, c: &mut Canvas, r: IRect, row: Row, selected: bool) {
     let th = cx.th;
     let w = &cx.st.network.wifi;
     if selected {
-        c.fill(if th.gray { r } else { IRect { h: r.h - 1, ..r } }, th.sel_bg);
+        c.fill(
+            if th.gray {
+                r
+            } else {
+                IRect { h: r.h - 1, ..r }
+            },
+            th.sel_bg,
+        );
     }
     let fg = if selected { th.sel_fg } else { th.fg };
     let (state, tint): (&str, Rgb) = match row {
-        Row::Saved(s, _) if matches!(&w.status, WifiStatus::Connected { ssid, .. } if *ssid == s.ssid) => (tr::WIFI_CONNECTED, th.good),
-        Row::Saved(s, _) if matches!(&w.status, WifiStatus::Connecting { ssid } if *ssid == s.ssid) => (tr::WIFI_CONNECTING, th.accent),
-        Row::Saved(s, _) if matches!(&w.status, WifiStatus::Failed { ssid, .. } if *ssid == s.ssid) => (tr::WIFI_FAILED, th.warn),
+        Row::Saved(s, _) if matches!(&w.status, WifiStatus::Connected { ssid, .. } if *ssid == s.ssid) => {
+            (tr::WIFI_CONNECTED, th.good)
+        }
+        Row::Saved(s, _) if matches!(&w.status, WifiStatus::Connecting { ssid } if *ssid == s.ssid) => {
+            (tr::WIFI_CONNECTING, th.accent)
+        }
+        Row::Saved(s, _) if matches!(&w.status, WifiStatus::Failed { ssid, .. } if *ssid == s.ssid) => {
+            (tr::WIFI_FAILED, th.warn)
+        }
         Row::Saved(_, None) => (tr::WIFI_OUT_OF_RANGE, th.secondary),
-        Row::Found(a) if a.security == WifiSecurity::Unsupported => (tr::WIFI_UNSUPPORTED, th.secondary),
+        Row::Found(a) if a.security == WifiSecurity::Unsupported => {
+            (tr::WIFI_UNSUPPORTED, th.secondary)
+        }
         _ => ("", th.secondary),
     };
-    let name_fg = if row.choosable() || selected { fg } else { th.secondary };
+    let name_fg = if row.choosable() || selected {
+        fg
+    } else {
+        th.secondary
+    };
     let (icon, rest) = r.split_left(th.icon + 2 * th.pad);
-    let rest = IRect { w: rest.w - th.pad, ..rest };
+    let rest = IRect {
+        w: rest.w - th.pad,
+        ..rest
+    };
     let name = match row {
         Row::Hidden => tr::WIFI_ADD_HIDDEN,
         r => r.key(),
@@ -441,17 +589,45 @@ fn draw_row(cx: &Cx, c: &mut Canvas, r: IRect, row: Row, selected: bool) {
     let (bw, bh) = bars_size(th);
     let mut right = rest.right();
     if let Some(dbm) = row.signal() {
-        draw_bars(c, th, IRect::new(right - bw, r.y + (r.h - bh) / 2, bw, bh), dbm, if selected { fg } else { th.fg });
+        draw_bars(
+            c,
+            th,
+            IRect::new(right - bw, r.y + (r.h - bh) / 2, bw, bh),
+            dbm,
+            if selected { fg } else { th.fg },
+        );
         right -= bw + th.pad * 2;
     }
-    let text = IRect { w: right - rest.x, ..rest };
+    let text = IRect {
+        w: right - rest.x,
+        ..rest
+    };
     let dim = if selected || th.gray { fg } else { tint };
     if state.is_empty() {
         c.text_in(th.font(Font::Normal), text, name, name_fg, HAlign::Left);
     } else if th.touch() {
         let (top, under) = text.split_top(r.h / 2 + th.px(4));
-        c.text_in(th.font(Font::Normal), IRect { y: top.bottom() - th.line_h, h: th.line_h, ..top }, name, name_fg, HAlign::Left);
-        c.text_in(th.font(Font::Small), IRect { h: th.line_h, ..under }, state, dim, HAlign::Left);
+        c.text_in(
+            th.font(Font::Normal),
+            IRect {
+                y: top.bottom() - th.line_h,
+                h: th.line_h,
+                ..top
+            },
+            name,
+            name_fg,
+            HAlign::Left,
+        );
+        c.text_in(
+            th.font(Font::Small),
+            IRect {
+                h: th.line_h,
+                ..under
+            },
+            state,
+            dim,
+            HAlign::Left,
+        );
     } else {
         widgets::key_value(c, th, text, name, state, name_fg, dim);
     }
@@ -495,10 +671,18 @@ impl Screen for WifiScreen {
         if !n.wifi.present {
             return Vec::new();
         }
-        let scan = if n.wifi.scanning { blank() } else { soft(SK_SCAN, tr::WIFI_SCAN) };
+        let scan = if n.wifi.scanning {
+            blank()
+        } else {
+            soft(SK_SCAN, tr::WIFI_SCAN)
+        };
         let rows = rows(&n.wifi);
         match rows[self.current(&rows)] {
-            Row::Saved(s, _) if can_connect(n, &s.ssid) => vec![soft(SK_CHOOSE, tr::SELECT), scan, soft(SK_CONNECT, tr::CONNECT)],
+            Row::Saved(s, _) if can_connect(n, &s.ssid) => vec![
+                soft(SK_CHOOSE, tr::SELECT),
+                scan,
+                soft(SK_CONNECT, tr::CONNECT),
+            ],
             Row::Saved(..) | Row::Hidden => vec![soft(SK_CHOOSE, tr::SELECT), scan],
             Row::Found(a) if a.security == WifiSecurity::Unsupported => vec![blank(), scan],
             Row::Found(_) => vec![soft(SK_CHOOSE, tr::WIFI_JOIN), scan],
@@ -515,7 +699,11 @@ impl Screen for WifiScreen {
         match (id, row) {
             (SK_CHOOSE, row) => return self.choose(cx, row),
             (SK_SCAN, _) if !n.wifi.scanning => cx.post(Command::WifiScan),
-            (SK_CONNECT, Row::Saved(s, _)) if can_connect(n, &s.ssid) => cx.post(Command::WifiConnect { ssid: s.ssid.clone() }),
+            (SK_CONNECT, Row::Saved(s, _)) if can_connect(n, &s.ssid) => {
+                cx.post(Command::WifiConnect {
+                    ssid: s.ssid.clone(),
+                })
+            }
             _ => {}
         }
         Nav::Stay
@@ -526,7 +714,10 @@ impl Screen for WifiScreen {
         match key {
             Key::Up | Key::Down if w.present => {
                 let rows = rows(w);
-                let mut st = ListState { selected: self.current(&rows), ..Default::default() };
+                let mut st = ListState {
+                    selected: self.current(&rows),
+                    ..Default::default()
+                };
                 st.step(if key == Key::Up { -1 } else { 1 }, rows.len(), true);
                 self.highlight(&rows, st.selected);
                 Nav::Stay
@@ -539,10 +730,14 @@ impl Screen for WifiScreen {
     }
 
     fn tap(&mut self, cx: &Cx, hit: Hit, _x: i32, _y: i32) -> Nav {
-        let Hit::Row { row, .. } = hit else { return Nav::Ignored };
+        let Hit::Row { row, .. } = hit else {
+            return Nav::Ignored;
+        };
         let w = &cx.st.network.wifi;
         let rows = rows(w);
-        let Some(r) = rows.get(row as usize).copied() else { return Nav::Stay };
+        let Some(r) = rows.get(row as usize).copied() else {
+            return Nav::Stay;
+        };
         self.highlight(&rows, row as usize);
         self.choose(cx, r)
     }
@@ -561,13 +756,28 @@ impl Screen for WifiScreen {
         let w = &cx.st.network.wifi;
         c.fill(body, th.bg);
         if !w.present {
-            let (text, hint) = if th.touch() { (tr::WIFI_UNAVAILABLE, tr::WIFI_UNAVAILABLE_HINT) } else { (tr::WIFI_UNAVAILABLE, "") };
+            let (text, hint) = if th.touch() {
+                (tr::WIFI_UNAVAILABLE, tr::WIFI_UNAVAILABLE_HINT)
+            } else {
+                (tr::WIFI_UNAVAILABLE, "")
+            };
             return bluetooth::message(c, th, body, text, hint);
         }
         if th.touch() {
             let (rest, buttons) = menus::bottom_buttons(th, body, 1);
-            let (text, hit) = if w.scanning { (tr::WIFI_SCANNING_BUTTON, Hit::Nothing) } else { (tr::WIFI_SCAN_NETWORKS, Hit::Soft(SK_SCAN)) };
-            widgets::button_styled(c, th, buttons[0], text, widgets::ButtonStyle::Secondary, hit);
+            let (text, hit) = if w.scanning {
+                (tr::WIFI_SCANNING_BUTTON, Hit::Nothing)
+            } else {
+                (tr::WIFI_SCAN_NETWORKS, Hit::Soft(SK_SCAN))
+            };
+            widgets::button_styled(
+                c,
+                th,
+                buttons[0],
+                text,
+                widgets::ButtonStyle::Secondary,
+                hit,
+            );
             body = rest;
         }
         let list = self.draw_status(cx, c, body);
@@ -576,7 +786,11 @@ impl Screen for WifiScreen {
     }
 
     fn deadline(&self, cx: &Cx) -> Option<u64> {
-        cx.st.network.wifi.scanning.then(|| bluetooth::pulse_deadline(cx.now_ms))
+        cx.st
+            .network
+            .wifi
+            .scanning
+            .then(|| bluetooth::pulse_deadline(cx.now_ms))
     }
 }
 
@@ -588,9 +802,11 @@ impl Screen for WifiScreen {
 /// is no longer saved.
 pub(crate) fn saved_screen(ssid: String) -> Box<dyn Screen> {
     let name = ssid.clone();
-    let menu = Menu::boxed("wifi-network", ssid.clone(), move |cx| match saved(&cx.st.network.wifi, &name) {
-        Some(s) => saved_items(cx, s),
-        None => Vec::new(),
+    let menu = Menu::boxed("wifi-network", ssid.clone(), move |cx| {
+        match saved(&cx.st.network.wifi, &name) {
+            Some(s) => saved_items(cx, s),
+            None => Vec::new(),
+        }
     });
     Box::new(SavedScreen { ssid, menu })
 }
@@ -610,10 +826,22 @@ fn saved_items(cx: &Cx, s: &WifiSaved) -> Vec<Item> {
     let n = &cx.st.network;
     let state = match &n.wifi.status {
         // The small gray screen has no room for the dBm.
-        WifiStatus::Connected { ssid, signal_dbm, .. } if *ssid == s.ssid && cx.th.skin == Skin::SmallGray => {
-            format!("{} \u{2013} {}", tr::WIFI_CONNECTED, signal_word(*signal_dbm))
+        WifiStatus::Connected {
+            ssid, signal_dbm, ..
+        } if *ssid == s.ssid && cx.th.skin == Skin::SmallGray => {
+            format!(
+                "{} \u{2013} {}",
+                tr::WIFI_CONNECTED,
+                signal_word(*signal_dbm)
+            )
         }
-        WifiStatus::Connected { ssid, signal_dbm, .. } if *ssid == s.ssid => format!("{} \u{2013} {}", tr::WIFI_CONNECTED, signal_text(*signal_dbm)),
+        WifiStatus::Connected {
+            ssid, signal_dbm, ..
+        } if *ssid == s.ssid => format!(
+            "{} \u{2013} {}",
+            tr::WIFI_CONNECTED,
+            signal_text(*signal_dbm)
+        ),
         WifiStatus::Connecting { ssid } if *ssid == s.ssid => tr::WIFI_CONNECTING.into(),
         WifiStatus::Failed { ssid, failure } if *ssid == s.ssid => failure_text(failure),
         _ => tr::BT_NOT_CONNECTED.into(),
@@ -630,11 +858,22 @@ fn saved_items(cx: &Cx, s: &WifiSaved) -> Vec<Item> {
     let local = s.source == WifiSource::Local;
     if local && s.security == WifiSecurity::Wpa2Personal {
         let (ssid, hidden, ipv4) = (ssid.clone(), s.hidden, s.ipv4.clone());
-        v.push(Item::new(tr::WIFI_CHANGE_PASSPHRASE, move |_| Nav::Push(passphrase_entry(ssid.clone(), hidden, ipv4.clone()))));
+        v.push(Item::new(tr::WIFI_CHANGE_PASSPHRASE, move |_| {
+            Nav::Push(passphrase_entry(ssid.clone(), hidden, ipv4.clone()))
+        }));
     }
-    let addressing = if matches!(s.ipv4, WifiIpv4::Dhcp) { tr::DHCP } else { tr::STATIC };
+    let addressing = if matches!(s.ipv4, WifiIpv4::Dhcp) {
+        tr::DHCP
+    } else {
+        tr::STATIC
+    };
     let draft = IpDraft::new(s, n);
-    v.push(Item::new(tr::WIFI_IP_SETTINGS, move |_| Nav::Push(ip_menu(ssid.clone(), draft.clone(), !local))).value(addressing));
+    v.push(
+        Item::new(tr::WIFI_IP_SETTINGS, move |_| {
+            Nav::Push(ip_menu(ssid.clone(), draft.clone(), !local))
+        })
+        .value(addressing),
+    );
     if !local {
         v.push(Item::new(tr::WIFI_FROM_SERVER, |_| Nav::Stay));
         return v;
@@ -717,14 +956,23 @@ impl IpDraft {
     fn new(s: &WifiSaved, n: &Network) -> IpDraft {
         let ip = |a: Option<&Ipv4Addr>| a.map(|a| a.to_string()).unwrap_or_default();
         match &s.ipv4 {
-            WifiIpv4::Static { address, prefix_len, gateway, dns } => IpDraft {
+            WifiIpv4::Static {
+                address,
+                prefix_len,
+                gateway,
+                dns,
+            } => IpDraft {
                 dhcp: false,
                 address: address.to_string(),
                 mask: menus::prefix_to_mask(*prefix_len),
                 gateway: ip(gateway.as_ref()),
                 dns: [ip(dns.first()), ip(dns.get(1))],
             },
-            WifiIpv4::Dhcp if n.uplink == Uplink::Wifi && joined(&n.wifi, &s.ssid) && n.ipv4.address.is_some() => {
+            WifiIpv4::Dhcp
+                if n.uplink == Uplink::Wifi
+                    && joined(&n.wifi, &s.ssid)
+                    && n.ipv4.address.is_some() =>
+            {
                 let v4 = n.dns.iter().filter_map(|a| match a {
                     std::net::IpAddr::V4(a) => Some(*a),
                     std::net::IpAddr::V6(_) => None,
@@ -738,7 +986,10 @@ impl IpDraft {
                     dns: [ip(dns.first()), ip(dns.get(1))],
                 }
             }
-            WifiIpv4::Dhcp => IpDraft { dhcp: true, ..Default::default() },
+            WifiIpv4::Dhcp => IpDraft {
+                dhcp: true,
+                ..Default::default()
+            },
         }
     }
 
@@ -750,7 +1001,11 @@ impl IpDraft {
         }
         let opt = |s: &str| -> Option<Option<Ipv4Addr>> {
             let s = s.trim();
-            if s.is_empty() { Some(None) } else { s.parse().ok().map(Some) }
+            if s.is_empty() {
+                Some(None)
+            } else {
+                s.parse().ok().map(Some)
+            }
         };
         let address = opt(&self.address)??;
         let prefix_len = mask_to_prefix(self.mask.trim())?;
@@ -759,7 +1014,12 @@ impl IpDraft {
         for d in &self.dns {
             dns.extend(opt(d)?);
         }
-        Some(WifiIpv4::Static { address, prefix_len, gateway, dns })
+        Some(WifiIpv4::Static {
+            address,
+            prefix_len,
+            gateway,
+            dns,
+        })
     }
 }
 
@@ -779,14 +1039,16 @@ fn ip_menu(ssid: String, draft: IpDraft, locked: bool) -> Box<dyn Screen> {
         let d = draft.lock().unwrap_or_else(|p| p.into_inner()).clone();
         let dhcp = d.dhcp;
         let toggle = draft.clone();
-        let mut v = vec![Item::new(tr::ADDRESSING, move |_| {
-            if !locked {
-                let mut d = toggle.lock().unwrap_or_else(|p| p.into_inner());
-                d.dhcp = !d.dhcp;
-            }
-            Nav::Stay
-        })
-        .value(if dhcp { tr::DHCP } else { tr::STATIC })];
+        let mut v = vec![
+            Item::new(tr::ADDRESSING, move |_| {
+                if !locked {
+                    let mut d = toggle.lock().unwrap_or_else(|p| p.into_inner());
+                    d.dhcp = !d.dhcp;
+                }
+                Nav::Stay
+            })
+            .value(if dhcp { tr::DHCP } else { tr::STATIC }),
+        ];
         if !dhcp {
             type Field = fn(&mut IpDraft) -> &mut String;
             let fields: [(&'static str, Field); 5] = [
@@ -804,12 +1066,20 @@ fn ip_menu(ssid: String, draft: IpDraft, locked: bool) -> Box<dyn Screen> {
                         if locked {
                             return Nav::Stay;
                         }
-                        let current = field(&mut draft.lock().unwrap_or_else(|p| p.into_inner())).clone();
+                        let current =
+                            field(&mut draft.lock().unwrap_or_else(|p| p.into_inner())).clone();
                         let draft = draft.clone();
-                        Nav::Push(EditScreen::boxed("wifi-ip-edit", label, &current, InputMode::Numeric, move |_, text| {
-                            *field(&mut draft.lock().unwrap_or_else(|p| p.into_inner())) = text.trim().to_string();
-                            Nav::Pop
-                        }))
+                        Nav::Push(EditScreen::boxed(
+                            "wifi-ip-edit",
+                            label,
+                            &current,
+                            InputMode::Numeric,
+                            move |_, text| {
+                                *field(&mut draft.lock().unwrap_or_else(|p| p.into_inner())) =
+                                    text.trim().to_string();
+                                Nav::Pop
+                            },
+                        ))
                     })
                     .value(value),
                 );
@@ -822,11 +1092,23 @@ fn ip_menu(ssid: String, draft: IpDraft, locked: bool) -> Box<dyn Screen> {
         let ipv4 = d.ipv4();
         let ssid = ssid.clone();
         let save = Item::new(tr::SAVE, move |cx| {
-            let (Some(ipv4), Some(s)) = (ipv4.clone(), saved(&cx.st.network.wifi, &ssid)) else { return Nav::Stay };
-            cx.post(Command::WifiSave { ssid: s.ssid.clone(), security: s.security, passphrase: None, hidden: s.hidden, ipv4 });
+            let (Some(ipv4), Some(s)) = (ipv4.clone(), saved(&cx.st.network.wifi, &ssid)) else {
+                return Nav::Stay;
+            };
+            cx.post(Command::WifiSave {
+                ssid: s.ssid.clone(),
+                security: s.security,
+                passphrase: None,
+                hidden: s.hidden,
+                ipv4,
+            });
             Nav::Pop
         });
-        v.push(if d.ipv4().is_some() { save } else { save.value(tr::WIFI_CHECK_ADDRESSES) });
+        v.push(if d.ipv4().is_some() {
+            save
+        } else {
+            save.value(tr::WIFI_CHECK_ADDRESSES)
+        });
         v
     })
 }
@@ -857,33 +1139,66 @@ impl HiddenDraft {
 /// The form of a hidden network: its name, its security, its passphrase,
 /// and the item that joins it.
 fn hidden_form() -> Box<dyn Screen> {
-    let draft = Arc::new(Mutex::new(HiddenDraft { ssid: String::new(), secured: true, passphrase: String::new() }));
-    let edit = |draft: &Arc<Mutex<HiddenDraft>>, title: &'static str, mode: InputMode, field: fn(&mut HiddenDraft) -> &mut String| {
+    let draft = Arc::new(Mutex::new(HiddenDraft {
+        ssid: String::new(),
+        secured: true,
+        passphrase: String::new(),
+    }));
+    let edit = |draft: &Arc<Mutex<HiddenDraft>>,
+                title: &'static str,
+                mode: InputMode,
+                field: fn(&mut HiddenDraft) -> &mut String| {
         let draft = draft.clone();
         move |_: &Cx| {
             let current = field(&mut draft.lock().unwrap_or_else(|p| p.into_inner())).clone();
             let draft = draft.clone();
-            Nav::Push(EditScreen::boxed("wifi-hidden-edit", title, &current, mode, move |_, text| {
-                *field(&mut draft.lock().unwrap_or_else(|p| p.into_inner())) = text.to_string();
-                Nav::Pop
-            }))
+            Nav::Push(EditScreen::boxed(
+                "wifi-hidden-edit",
+                title,
+                &current,
+                mode,
+                move |_, text| {
+                    *field(&mut draft.lock().unwrap_or_else(|p| p.into_inner())) = text.to_string();
+                    Nav::Pop
+                },
+            ))
         }
     };
     Menu::boxed("wifi-hidden", tr::WIFI_ADD_HIDDEN, move |_| {
         let d = draft.lock().unwrap_or_else(|p| p.into_inner()).clone();
         let toggle = draft.clone();
         let mut v = vec![
-            Item::new(tr::WIFI_NAME, edit(&draft, tr::WIFI_NAME, InputMode::Text, |d| &mut d.ssid)).value(d.ssid.clone()),
+            Item::new(
+                tr::WIFI_NAME,
+                edit(&draft, tr::WIFI_NAME, InputMode::Text, |d| &mut d.ssid),
+            )
+            .value(d.ssid.clone()),
             Item::new(tr::WIFI_SECURITY, move |_| {
                 let mut d = toggle.lock().unwrap_or_else(|p| p.into_inner());
                 d.secured = !d.secured;
                 Nav::Stay
             })
-            .value(if d.secured { tr::WIFI_WPA2 } else { tr::WIFI_OPEN }),
+            .value(if d.secured {
+                tr::WIFI_WPA2
+            } else {
+                tr::WIFI_OPEN
+            }),
         ];
         if d.secured {
-            let shown = if d.passphrase.is_empty() { tr::WIFI_NOT_SET.to_string() } else { "\u{2022}".repeat(d.passphrase.chars().count()) };
-            v.push(Item::new(tr::WIFI_PASSPHRASE, edit(&draft, tr::WIFI_PASSPHRASE, InputMode::Password, |d| &mut d.passphrase)).value(shown));
+            let shown = if d.passphrase.is_empty() {
+                tr::WIFI_NOT_SET.to_string()
+            } else {
+                "\u{2022}".repeat(d.passphrase.chars().count())
+            };
+            v.push(
+                Item::new(
+                    tr::WIFI_PASSPHRASE,
+                    edit(&draft, tr::WIFI_PASSPHRASE, InputMode::Password, |d| {
+                        &mut d.passphrase
+                    }),
+                )
+                .value(shown),
+            );
         }
         let problem = d.problem();
         let join = Item::new(tr::WIFI_JOIN_NETWORK, move |cx| {
@@ -892,7 +1207,11 @@ fn hidden_form() -> Box<dyn Screen> {
             }
             cx.post(Command::WifiSave {
                 ssid: d.ssid.clone(),
-                security: if d.secured { WifiSecurity::Wpa2Personal } else { WifiSecurity::Open },
+                security: if d.secured {
+                    WifiSecurity::Wpa2Personal
+                } else {
+                    WifiSecurity::Open
+                },
                 passphrase: d.secured.then(|| d.passphrase.clone()),
                 hidden: true,
                 ipv4: WifiIpv4::Dhcp,
@@ -918,24 +1237,53 @@ mod tests {
         store.update::<Network, _>(|n| {
             n.uplink = uplink;
             n.wifi.present = true;
-            n.wifi.saved = vec![WifiSaved { ssid: "Home".into(), security: WifiSecurity::Wpa2Personal, source, ..Default::default() }];
+            n.wifi.saved = vec![WifiSaved {
+                ssid: "Home".into(),
+                security: WifiSecurity::Wpa2Personal,
+                source,
+                ..Default::default()
+            }];
         });
         let st = store.snapshot();
         let cfg = UiConfig::default();
-        let cx = Cx { store: &store, st: &st, th: Theme::for_model(model), model, cfg: &cfg, now_ms: 0, unix: 0, off_hook: false, idle_view: None };
-        saved_items(&cx, &st.network.wifi.saved[0]).into_iter().map(|i| i.label).collect()
+        let cx = Cx {
+            store: &store,
+            st: &st,
+            th: Theme::for_model(model),
+            model,
+            cfg: &cfg,
+            now_ms: 0,
+            unix: 0,
+            off_hook: false,
+            idle_view: None,
+        };
+        saved_items(&cx, &st.network.wifi.saved[0])
+            .into_iter()
+            .map(|i| i.label)
+            .collect()
     }
 
     #[test]
     fn only_a_local_network_is_forgotten_and_only_wifi_connects() {
         let local = saved_labels(WifiSource::Local, Uplink::Wifi);
-        assert!(local.iter().any(|l| l == tr::WIFI_FORGET) && local.iter().any(|l| l == tr::WIFI_CHANGE_PASSPHRASE));
+        assert!(
+            local.iter().any(|l| l == tr::WIFI_FORGET)
+                && local.iter().any(|l| l == tr::WIFI_CHANGE_PASSPHRASE)
+        );
         assert!(!local.iter().any(|l| l == tr::WIFI_FROM_SERVER));
         let provisioned = saved_labels(WifiSource::Provisioned, Uplink::Wifi);
-        assert!(!provisioned.iter().any(|l| l == tr::WIFI_FORGET || l == tr::WIFI_CHANGE_PASSPHRASE));
+        assert!(
+            !provisioned
+                .iter()
+                .any(|l| l == tr::WIFI_FORGET || l == tr::WIFI_CHANGE_PASSPHRASE)
+        );
         assert!(provisioned.iter().any(|l| l == tr::WIFI_FROM_SERVER));
         assert!(local.iter().any(|l| l == tr::WIFI_CONNECT_NOW));
-        assert!(!saved_labels(WifiSource::Local, Uplink::Ethernet).iter().any(|l| l == tr::WIFI_CONNECT_NOW));
+        assert!(
+            !saved_labels(WifiSource::Local, Uplink::Ethernet)
+                .iter()
+                .any(|l| l == tr::WIFI_CONNECT_NOW)
+        );
     }
 
     #[test]
@@ -959,12 +1307,20 @@ mod tests {
 
     #[test]
     fn a_static_address_needs_an_address_and_a_mask() {
-        let mut d = IpDraft { dhcp: false, ..Default::default() };
+        let mut d = IpDraft {
+            dhcp: false,
+            ..Default::default()
+        };
         assert_eq!(d.ipv4(), None);
         d.address = "10.0.0.9".into();
         assert_eq!(d.ipv4(), None);
         d.mask = "255.255.255.0".into();
-        let want = WifiIpv4::Static { address: Ipv4Addr::new(10, 0, 0, 9), prefix_len: 24, gateway: None, dns: vec![] };
+        let want = WifiIpv4::Static {
+            address: Ipv4Addr::new(10, 0, 0, 9),
+            prefix_len: 24,
+            gateway: None,
+            dns: vec![],
+        };
         assert_eq!(d.ipv4(), Some(want));
         d.dns[1] = "10.0.0.1".into();
         d.gateway = "10.0.0".into();

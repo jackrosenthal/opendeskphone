@@ -74,7 +74,8 @@ pub struct PaletteFile {
 /// `#RRGGBB` as `0x00RRGGBB`.
 pub fn parse_color(s: &str) -> Option<u32> {
     let hex = s.trim().strip_prefix('#')?;
-    (hex.len() == 6 && hex.bytes().all(|c| c.is_ascii_hexdigit())).then(|| u32::from_str_radix(hex, 16).ok())?
+    (hex.len() == 6 && hex.bytes().all(|c| c.is_ascii_hexdigit()))
+        .then(|| u32::from_str_radix(hex, 16).ok())?
 }
 
 impl PaletteFile {
@@ -83,11 +84,18 @@ impl PaletteFile {
     /// fields and malformed colors are skipped and listed in `skipped`.
     pub fn parse(text: &str) -> Result<PaletteFile, String> {
         if text.len() > MAX_PALETTE_FILE {
-            return Err(format!("{} bytes, and {MAX_PALETTE_FILE} are allowed", text.len()));
+            return Err(format!(
+                "{} bytes, and {MAX_PALETTE_FILE} are allowed",
+                text.len()
+            ));
         }
         let mut msg = PaletteMessage::default();
-        msg.merge_text(&mut TextDecoder::new(text)).map_err(|e| e.to_string())?;
-        let mut out = PaletteFile { light: msg.light.unwrap_or(false), ..PaletteFile::default() };
+        msg.merge_text(&mut TextDecoder::new(text))
+            .map_err(|e| e.to_string())?;
+        let mut out = PaletteFile {
+            light: msg.light.unwrap_or(false),
+            ..PaletteFile::default()
+        };
         // The top-level field names, for the ones this firmware skips.
         let mut dec = TextDecoder::new(text);
         while let Some(name) = dec.read_field_name().map_err(|e| e.to_string())? {
@@ -100,7 +108,8 @@ impl PaletteFile {
             let value = value.as_deref()?;
             let c = parse_color(value);
             if c.is_none() {
-                out.skipped.push(format!("{name}: {value:?} is not a color (\"#RRGGBB\")"));
+                out.skipped
+                    .push(format!("{name}: {value:?} is not a color (\"#RRGGBB\")"));
             }
             c
         };
@@ -137,7 +146,10 @@ impl PaletteFile {
         ];
         out.primary = primary;
         out.surface = surface;
-        out.roles = roles.into_iter().filter_map(|(name, c)| Some((name, c?))).collect();
+        out.roles = roles
+            .into_iter()
+            .filter_map(|(name, c)| Some((name, c?)))
+            .collect();
         Ok(out)
     }
 }
@@ -150,7 +162,9 @@ mod tests {
     fn colors() {
         assert_eq!(parse_color("#1F6E4E"), Some(0x1F6E4E));
         assert_eq!(parse_color(" #a0b0c0 "), Some(0xA0B0C0));
-        for bad in ["", "1F6E4E", "#1F6E4", "#1F6E4E0", "#GGGGGG", "#+12345", "red"] {
+        for bad in [
+            "", "1F6E4E", "#1F6E4", "#1F6E4E0", "#GGGGGG", "#+12345", "red",
+        ] {
             assert_eq!(parse_color(bad), None, "{bad:?}");
         }
     }
@@ -176,18 +190,35 @@ mod tests {
 
     #[test]
     fn every_role_is_a_field() {
-        let text: String = ROLES.iter().enumerate().map(|(i, r)| format!("{r}: \"#0000{i:02X}\"\n")).collect();
+        let text: String = ROLES
+            .iter()
+            .enumerate()
+            .map(|(i, r)| format!("{r}: \"#0000{i:02X}\"\n"))
+            .collect();
         let f = PaletteFile::parse(&text).unwrap();
-        assert_eq!(f.roles, ROLES.iter().enumerate().map(|(i, r)| (*r, i as u32)).collect::<Vec<_>>());
+        assert_eq!(
+            f.roles,
+            ROLES
+                .iter()
+                .enumerate()
+                .map(|(i, r)| (*r, i as u32))
+                .collect::<Vec<_>>()
+        );
         assert!(f.skipped.is_empty() && f.primary.is_none() && f.surface.is_none() && !f.light);
     }
 
     #[test]
     fn partial_and_empty_files() {
         assert_eq!(PaletteFile::parse("").unwrap(), PaletteFile::default());
-        assert_eq!(PaletteFile::parse("# nothing\n").unwrap(), PaletteFile::default());
+        assert_eq!(
+            PaletteFile::parse("# nothing\n").unwrap(),
+            PaletteFile::default()
+        );
         let f = PaletteFile::parse("light: true\nsurface: \"#ECE9E4\"\n").unwrap();
-        assert_eq!((f.light, f.primary, f.surface, f.roles.len()), (true, None, Some(0xECE9E4), 0));
+        assert_eq!(
+            (f.light, f.primary, f.surface, f.roles.len()),
+            (true, None, Some(0xECE9E4), 0)
+        );
     }
 
     #[test]
@@ -211,7 +242,14 @@ mod tests {
 
     #[test]
     fn malformed_files_are_refused() {
-        for bad in ["bg: \"#101010", "bg = \"#101010\"", "<palette/>", "bg: 5", "light: \"yes\"", "\u{0}\u{1}PNG"] {
+        for bad in [
+            "bg: \"#101010",
+            "bg = \"#101010\"",
+            "<palette/>",
+            "bg: 5",
+            "light: \"yes\"",
+            "\u{0}\u{1}PNG",
+        ] {
             assert!(PaletteFile::parse(bad).is_err(), "{bad:?}");
         }
         assert!(PaletteFile::parse(&"# x\n".repeat(MAX_PALETTE_FILE)).is_err());

@@ -28,7 +28,11 @@ pub fn mtd_index(proc_mtd: &str, name: &str) -> Option<u32> {
     let quoted = format!("\"{name}\"");
     proc_mtd.lines().find_map(|line| {
         let (dev, rest) = line.split_once(':')?;
-        if rest.trim_end().ends_with(&quoted) { dev.strip_prefix("mtd")?.parse().ok() } else { None }
+        if rest.trim_end().ends_with(&quoted) {
+            dev.strip_prefix("mtd")?.parse().ok()
+        } else {
+            None
+        }
     })
 }
 
@@ -146,8 +150,12 @@ mod tests {
 
     #[test]
     fn sees_nvdata_handed_over_mounted() {
-        assert!(is_mounted("/dev/root / jffs2 ro,relatime 0 0\nmtd:nvdata /nvdata jffs2 rw,nosuid,nodev,noatime 0 0\n"));
-        assert!(!is_mounted("/dev/root / jffs2 ro,relatime 0 0\nproc /proc proc rw 0 0\n"));
+        assert!(is_mounted(
+            "/dev/root / jffs2 ro,relatime 0 0\nmtd:nvdata /nvdata jffs2 rw,nosuid,nodev,noatime 0 0\n"
+        ));
+        assert!(!is_mounted(
+            "/dev/root / jffs2 ro,relatime 0 0\nproc /proc proc rw 0 0\n"
+        ));
         assert!(!is_mounted("tmpfs /nvdata tmpfs rw 0 0\n"));
     }
 

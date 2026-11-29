@@ -10,9 +10,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use clap::{Parser, Subcommand, ValueEnum};
+use log::{error, info, warn};
 use opendeskphone_hal::{Hal, Lamp, LampColor, PixelFormat, Screen};
 use opendeskphone_state::{HealthStatus, Subsystem};
-use log::{error, info, warn};
 
 use super::contained;
 use crate::diag::Output;
@@ -55,15 +55,22 @@ pub async fn start(ctx: &Context) -> Option<SharedHal> {
     // Device opens can block or (in a driver nobody has run yet) misbehave;
     // do them off the runtime and give up after a while.
     let built = contained("hal-open", Duration::from_secs(20), move || {
-        if sim { Hal::sim(model) } else { Hal::phone(model) }
+        if sim {
+            Hal::sim(model)
+        } else {
+            Hal::phone(model)
+        }
     })
     .await;
     let mut hal = match built {
         Ok(hal) => hal,
         Err(e) => {
             error!("hal: {e}; continuing without hardware access");
-            ctx.store.set_health(Subsystem::Core, HealthStatus::Degraded(format!("hal: {e}")));
-            ctx.diag.register_unavailable::<HalCommand>("the hardware layer did not open; see 'dphone log'");
+            ctx.store
+                .set_health(Subsystem::Core, HealthStatus::Degraded(format!("hal: {e}")));
+            ctx.diag.register_unavailable::<HalCommand>(
+                "the hardware layer did not open; see 'dphone log'",
+            );
             return None;
         }
     };
@@ -96,7 +103,9 @@ pub async fn start(ctx: &Context) -> Option<SharedHal> {
         let inventory = inventory.clone();
         async move {
             // Hardware calls are short but blocking (SPI flush, sysfs).
-            let result = tokio::task::spawn_blocking(move || command(&handle, &inventory, args.action)).await;
+            let result =
+                tokio::task::spawn_blocking(move || command(&handle, &inventory, args.action))
+                    .await;
             match result {
                 Ok((code, text, err)) => {
                     if !text.is_empty() {
@@ -216,7 +225,9 @@ fn pattern(hal: &mut Hal, screen: Screen, kind: Pattern) -> Result<(), String> {
     }
     // On, for a panel nobody has turned on yet (that shows the pattern);
     // the flush is for one that was on already.
-    hal.display.set_power(screen, true).map_err(|e| e.to_string())?;
+    hal.display
+        .set_power(screen, true)
+        .map_err(|e| e.to_string())?;
     hal.display.flush(screen, &[]).map_err(|e| e.to_string())
 }
 
@@ -234,10 +245,16 @@ fn parse_lamps(name: &str) -> Result<Lamps, String> {
             _ => None,
         },
     };
-    lamp.map(Lamps::One).ok_or_else(|| "not a lamp (lineN, blfN, message, mute, headset, speaker, or all)".to_string())
+    lamp.map(Lamps::One).ok_or_else(|| {
+        "not a lamp (lineN, blfN, message, mute, headset, speaker, or all)".to_string()
+    })
 }
 
-fn command(handle: &SharedHal, inventory: &str, action: Option<HalAction>) -> (i32, String, String) {
+fn command(
+    handle: &SharedHal,
+    inventory: &str,
+    action: Option<HalAction>,
+) -> (i32, String, String) {
     let Ok(mut hal) = handle.lock() else {
         return (1, String::new(), "dphone hal: lock poisoned\n".into());
     };
@@ -245,7 +262,15 @@ fn command(handle: &SharedHal, inventory: &str, action: Option<HalAction>) -> (i
     let fail = |e: String| (1, String::new(), format!("dphone hal: {e}\n"));
     match action.unwrap_or(HalAction::Status) {
         HalAction::Status => {
-            let mut text = format!("model {:?}{}\n", hal.model, if hal.sim.is_some() { " (simulator)" } else { "" });
+            let mut text = format!(
+                "model {:?}{}\n",
+                hal.model,
+                if hal.sim.is_some() {
+                    " (simulator)"
+                } else {
+                    ""
+                }
+            );
             text.push_str(inventory);
             if hal.display.screens().is_empty() {
                 text.push_str("(the UI owns the display, keys, and lamps; lamp, backlight, and pattern act only before it starts)\n");

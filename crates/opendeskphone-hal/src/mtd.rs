@@ -43,7 +43,9 @@ pub trait Mtd: Send {
 
 fn check_block_aligned(info: &MtdInfo, offset: u64) -> Result<()> {
     if !offset.is_multiple_of(info.erase_size as u64) {
-        return Err(HalError::Invalid(format!("offset {offset:#x} is not erase-block aligned")));
+        return Err(HalError::Invalid(format!(
+            "offset {offset:#x} is not erase-block aligned"
+        )));
     }
     Ok(())
 }
@@ -113,7 +115,10 @@ pub fn read_skip_bad(part: &mut dyn MtdPartition, start: u64, buf: &mut [u8]) ->
     let mut done = 0;
     while done < buf.len() {
         if off >= info.size {
-            return Err(HalError::Invalid(format!("read past the end of {}", info.name)));
+            return Err(HalError::Invalid(format!(
+                "read past the end of {}",
+                info.name
+            )));
         }
         if part.is_bad(off)? {
             off += bs as u64;

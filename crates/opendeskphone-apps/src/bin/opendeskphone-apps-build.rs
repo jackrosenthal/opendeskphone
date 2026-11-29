@@ -111,8 +111,8 @@ fn stage(wasm_dir: &Path, out: &Path, target: Target, keep_wasm: bool) -> Res<()
         // The app file, made as `wasm-tools component new` makes it for an
         // app that is installed; a built-in app is in the image as the
         // phone would keep it, with the code compiled here.
-        let app =
-            opendeskphone_apps::build::build(&module).map_err(|e| format!("{}: {e}", path.display()))?;
+        let app = opendeskphone_apps::build::build(&module)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
         let m = &app.manifest;
         let code = engine
             .precompile(&app.component)
@@ -143,7 +143,11 @@ fn stage(wasm_dir: &Path, out: &Path, target: Target, keep_wasm: bool) -> Res<()
 
 fn run(cli: Cli) -> Res<()> {
     match cli {
-        Cli::Precompile { component, output, target } => {
+        Cli::Precompile {
+            component,
+            output,
+            target,
+        } => {
             let engine = AppEngine::new(target.into()).map_err(|e| e.to_string())?;
             let code = engine
                 .precompile(&read(&component)?)

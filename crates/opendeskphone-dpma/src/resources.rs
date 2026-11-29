@@ -75,7 +75,11 @@ const SINGLE: [(Kind, &str, &str); 4] = [
     (Kind::BlfItems, "blf_items.xml", "blf_items"),
     (Kind::Datasets, "datasets.xml", "datasets"),
     (Kind::Wallpaper, "user_wallpaper.png", "wallpaper_file"),
-    (Kind::Palette, "opendeskphone/wallpaper_palette.txtpb", "opendeskphone_palette_file"),
+    (
+        Kind::Palette,
+        "opendeskphone/wallpaper_palette.txtpb",
+        "opendeskphone_palette_file",
+    ),
 ];
 
 /// The most a palette file may be (a complete one is under 1 KiB).
@@ -155,21 +159,28 @@ pub fn file_name(id: &str) -> String {
 }
 
 fn md5_hex(data: &[u8]) -> String {
-    Md5::digest(data).iter().map(|b| format!("{b:02x}")).collect()
+    Md5::digest(data)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 impl Resource {
     /// Whether stock would act on the entry: contact lists and ringtones
     /// need an `id`, and everything needs a URL.
     fn usable(&self) -> bool {
-        !self.url.is_empty() && (!self.id.is_empty() || !matches!(self.kind, Kind::ContactList | Kind::Ringtone))
+        !self.url.is_empty()
+            && (!self.id.is_empty() || !matches!(self.kind, Kind::ContactList | Kind::Ringtone))
     }
 
     /// The name of the digest in `md5s/`.
     pub fn digest_name(&self) -> String {
         match self.kind {
             Kind::ContactList | Kind::Ringtone => file_name(&self.id),
-            kind => SINGLE.iter().find(|s| s.0 == kind).map_or_else(String::new, |s| s.2.into()),
+            kind => SINGLE
+                .iter()
+                .find(|s| s.0 == kind)
+                .map_or_else(String::new, |s| s.2.into()),
         }
     }
 
@@ -178,7 +189,10 @@ impl Resource {
         match self.kind {
             Kind::ContactList => format!("contact_lists/{}", file_name(&self.id)),
             Kind::Ringtone => format!("ringtones/{}.sln16", file_name(&self.id)),
-            kind => SINGLE.iter().find(|s| s.0 == kind).map_or_else(String::new, |s| s.1.into()),
+            kind => SINGLE
+                .iter()
+                .find(|s| s.0 == kind)
+                .map_or_else(String::new, |s| s.1.into()),
         }
     }
 }
@@ -186,7 +200,10 @@ impl Resource {
 const KEPT_CONTACT_LISTS: [&str; 2] = ["local_contacts.xml", "serialized_contacts.xml"];
 
 fn digest(files: &dyn Files, name: &str) -> Option<String> {
-    files.read(&format!("md5s/{name}")).map(|d| String::from_utf8_lossy(&d).trim().to_string()).filter(|d| !d.is_empty())
+    files
+        .read(&format!("md5s/{name}"))
+        .map(|d| String::from_utf8_lossy(&d).trim().to_string())
+        .filter(|d| !d.is_empty())
 }
 
 /// What earlier passes downloaded and the configuration no longer names:
@@ -223,15 +240,23 @@ fn stale(wanted: &[&Resource], files: &dyn Files) -> Vec<(String, String)> {
 }
 
 /// Runs a flash operation off the async threads.
-async fn blocking<T: Send + 'static>(files: &Arc<dyn Files>, f: impl FnOnce(&dyn Files) -> T + Send + 'static) -> Result<T, String> {
+async fn blocking<T: Send + 'static>(
+    files: &Arc<dyn Files>,
+    f: impl FnOnce(&dyn Files) -> T + Send + 'static,
+) -> Result<T, String> {
     let files = files.clone();
-    tokio::task::spawn_blocking(move || f(files.as_ref())).await.map_err(|e| e.to_string())
+    tokio::task::spawn_blocking(move || f(files.as_ref()))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 async fn download(r: &Resource, fetch: &dyn Fetch, max: usize) -> Result<Vec<u8>, String> {
     let lower = r.url.to_ascii_lowercase();
     let data = if lower.starts_with("file://") {
-        fetch.file(&r.url["file://".len()..]).await.map_err(|e| e.to_string())?
+        fetch
+            .file(&r.url["file://".len()..])
+            .await
+            .map_err(|e| e.to_string())?
     } else if lower.starts_with("http://") || lower.starts_with("https://") {
         fetch.http(&r.url, max).await?
     } else {
@@ -301,15 +326,20 @@ pub async fn sync(wanted: &Wanted, files: &Arc<dyn Files>, fetch: &dyn Fetch) ->
         done.push(path.clone());
         let on_disk = files_ref.read(&path);
         let cached = digest(files_ref, &name);
-        if let (Some(want), Some(have), true) = (r.md5.as_deref().filter(|m| !m.is_empty()), cached.as_deref(), on_disk.is_some())
-            && want.eq_ignore_ascii_case(have)
+        if let (Some(want), Some(have), true) = (
+            r.md5.as_deref().filter(|m| !m.is_empty()),
+            cached.as_deref(),
+            on_disk.is_some(),
+        ) && want.eq_ignore_ascii_case(have)
         {
             log::debug!("dpma: {path}: the digest matches; not downloaded");
             report.matched += 1;
             continue;
         }
         let max = match r.kind {
-            Kind::Ringtone => RINGTONE_BUDGET.saturating_sub(ringtone_bytes(files_ref, &path)).min(MAX_RESOURCE),
+            Kind::Ringtone => RINGTONE_BUDGET
+                .saturating_sub(ringtone_bytes(files_ref, &path))
+                .min(MAX_RESOURCE),
             Kind::Palette => MAX_PALETTE,
             _ => MAX_RESOURCE,
         };
@@ -325,7 +355,10 @@ pub async fn sync(wanted: &Wanted, files: &Arc<dyn Files>, fetch: &dyn Fetch) ->
         let (sum, len) = (md5_hex(&data), data.len());
         if on_disk.as_deref() != Some(data.as_slice()) {
             let to = path.clone();
-            if let Err(e) = blocking(files, move |f| f.write(&to, &data)).await.and_then(|r| r) {
+            if let Err(e) = blocking(files, move |f| f.write(&to, &data))
+                .await
+                .and_then(|r| r)
+            {
                 log::warn!("dpma: cannot write {path}: {e}");
                 report.failed += 1;
                 continue;
@@ -335,7 +368,10 @@ pub async fn sync(wanted: &Wanted, files: &Arc<dyn Files>, fetch: &dyn Fetch) ->
         }
         if cached.as_deref() != Some(sum.as_str()) {
             let to = format!("md5s/{name}");
-            if let Err(e) = blocking(files, move |f| f.write(&to, sum.as_bytes())).await.and_then(|r| r) {
+            if let Err(e) = blocking(files, move |f| f.write(&to, sum.as_bytes()))
+                .await
+                .and_then(|r| r)
+            {
                 log::warn!("dpma: cannot write md5s/{name}: {e}");
             }
         }
@@ -351,18 +387,44 @@ mod tests {
     fn names_as_stock_spells_them() {
         assert_eq!(file_name("0"), "0");
         assert_eq!(file_name("a.b/c%d"), "a%2Eb%2Fc%25d");
-        let r = |kind, id: &str| Resource { kind, id: id.into(), url: "file://x".into(), md5: None };
+        let r = |kind, id: &str| Resource {
+            kind,
+            id: id.into(),
+            url: "file://x".into(),
+            md5: None,
+        };
         assert_eq!(r(Kind::ContactList, "0").path(), "contact_lists/0");
-        assert_eq!(r(Kind::ContactList, "team.xml").path(), "contact_lists/team%2Exml");
+        assert_eq!(
+            r(Kind::ContactList, "team.xml").path(),
+            "contact_lists/team%2Exml"
+        );
         assert_eq!(r(Kind::ContactList, "team.xml").digest_name(), "team%2Exml");
         assert_eq!(r(Kind::Ringtone, "Chimes").path(), "ringtones/Chimes.sln16");
         assert_eq!(r(Kind::Ringtone, "Chimes").digest_name(), "Chimes");
-        assert_eq!((r(Kind::BlfItems, "").path(), r(Kind::BlfItems, "").digest_name()), ("blf_items.xml".into(), "blf_items".into()));
-        assert_eq!((r(Kind::Datasets, "").path(), r(Kind::Datasets, "").digest_name()), ("datasets.xml".into(), "datasets".into()));
+        assert_eq!(
+            (
+                r(Kind::BlfItems, "").path(),
+                r(Kind::BlfItems, "").digest_name()
+            ),
+            ("blf_items.xml".into(), "blf_items".into())
+        );
+        assert_eq!(
+            (
+                r(Kind::Datasets, "").path(),
+                r(Kind::Datasets, "").digest_name()
+            ),
+            ("datasets.xml".into(), "datasets".into())
+        );
         assert!(!r(Kind::ContactList, "").usable());
         assert!(r(Kind::BlfItems, "").usable());
         // The wallpaper picture has stock's name.
-        assert_eq!((r(Kind::Wallpaper, "").path(), r(Kind::Wallpaper, "").digest_name()), ("user_wallpaper.png".into(), "wallpaper_file".into()));
+        assert_eq!(
+            (
+                r(Kind::Wallpaper, "").path(),
+                r(Kind::Wallpaper, "").digest_name()
+            ),
+            ("user_wallpaper.png".into(), "wallpaper_file".into())
+        );
         assert!(r(Kind::Wallpaper, "").usable() && r(Kind::Palette, "").usable());
     }
 
@@ -382,7 +444,14 @@ mod tests {
         }
         fn list(&self, dir: &str) -> Vec<String> {
             let prefix = format!("{dir}/");
-            self.0.lock().unwrap().keys().filter_map(|k| k.strip_prefix(&prefix)).filter(|n| !n.contains('/')).map(str::to_string).collect()
+            self.0
+                .lock()
+                .unwrap()
+                .keys()
+                .filter_map(|k| k.strip_prefix(&prefix))
+                .filter(|n| !n.contains('/'))
+                .map(str::to_string)
+                .collect()
         }
     }
 
@@ -398,12 +467,21 @@ mod tests {
     impl Fetch for Server {
         async fn file(&self, name: &str) -> Result<Vec<u8>, DpmaError> {
             self.asked.lock().unwrap().push(name.into());
-            self.files.lock().unwrap().get(name).cloned().ok_or_else(|| DpmaError::Protocol(format!("no file {name}")))
+            self.files
+                .lock()
+                .unwrap()
+                .get(name)
+                .cloned()
+                .ok_or_else(|| DpmaError::Protocol(format!("no file {name}")))
         }
         async fn http(&self, url: &str, max: usize) -> Result<Vec<u8>, String> {
             self.asked.lock().unwrap().push(url.into());
             let data = self.files.lock().unwrap().get(url).cloned().ok_or("404")?;
-            if data.len() > max { Err(format!("more than {max} bytes")) } else { Ok(data) }
+            if data.len() > max {
+                Err(format!("more than {max} bytes"))
+            } else {
+                Ok(data)
+            }
         }
     }
 
@@ -411,32 +489,77 @@ mod tests {
     async fn a_wallpaper_picture_and_its_palette_file() {
         let files: Arc<dyn Files> = Arc::new(Mem::default());
         let server = Server::default();
-        let serve = |name: &str, data: &[u8]| server.files.lock().unwrap().insert(name.into(), data.to_vec());
+        let serve = |name: &str, data: &[u8]| {
+            server
+                .files
+                .lock()
+                .unwrap()
+                .insert(name.into(), data.to_vec())
+        };
         let has = |rel: &str| files.read(rel);
         serve("wall.png", b"\x89PNG picture");
         serve("http://pbx/files/wall.txtpb", b"primary: \"#1F6E4E\"\n");
-        let r = |kind, url: &str, md5: Option<&str>| Resource { kind, id: String::new(), url: url.into(), md5: md5.map(str::to_string) };
+        let r = |kind, url: &str, md5: Option<&str>| Resource {
+            kind,
+            id: String::new(),
+            url: url.into(),
+            md5: md5.map(str::to_string),
+        };
         let both = Wanted {
-            resources: vec![r(Kind::Wallpaper, "file://wall.png", None), r(Kind::Palette, "http://pbx/files/wall.txtpb", None)],
+            resources: vec![
+                r(Kind::Wallpaper, "file://wall.png", None),
+                r(Kind::Palette, "http://pbx/files/wall.txtpb", None),
+            ],
             apps: vec![],
         };
         // Fetched, kept where they belong, with their digests.
         let report = sync(&both, &files, &server).await;
-        assert_eq!((report.fetched, report.failed, report.removed, report.changed), (2, 0, 0, true));
-        assert_eq!(has("user_wallpaper.png").as_deref(), Some(&b"\x89PNG picture"[..]));
-        assert_eq!(has("opendeskphone/wallpaper_palette.txtpb").as_deref(), Some(&b"primary: \"#1F6E4E\"\n"[..]));
-        assert_eq!(has("md5s/wallpaper_file").unwrap(), md5_hex(b"\x89PNG picture").into_bytes());
-        assert_eq!(has("md5s/opendeskphone_palette_file").unwrap(), md5_hex(b"primary: \"#1F6E4E\"\n").into_bytes());
+        assert_eq!(
+            (
+                report.fetched,
+                report.failed,
+                report.removed,
+                report.changed
+            ),
+            (2, 0, 0, true)
+        );
+        assert_eq!(
+            has("user_wallpaper.png").as_deref(),
+            Some(&b"\x89PNG picture"[..])
+        );
+        assert_eq!(
+            has("opendeskphone/wallpaper_palette.txtpb").as_deref(),
+            Some(&b"primary: \"#1F6E4E\"\n"[..])
+        );
+        assert_eq!(
+            has("md5s/wallpaper_file").unwrap(),
+            md5_hex(b"\x89PNG picture").into_bytes()
+        );
+        assert_eq!(
+            has("md5s/opendeskphone_palette_file").unwrap(),
+            md5_hex(b"primary: \"#1F6E4E\"\n").into_bytes()
+        );
         // Without `md5` they are asked for again each pass; the same
         // content changes nothing.
         let report = sync(&both, &files, &server).await;
         assert_eq!((report.fetched, report.changed), (2, false));
         // With a matching `md5` they are not asked for.
-        let (png_md5, palette_md5) = (md5_hex(b"\x89PNG picture"), md5_hex(b"primary: \"#1F6E4E\"\n"));
+        let (png_md5, palette_md5) = (
+            md5_hex(b"\x89PNG picture"),
+            md5_hex(b"primary: \"#1F6E4E\"\n"),
+        );
         let pinned = Wanted {
             resources: vec![
-                r(Kind::Wallpaper, "file://wall.png", Some(&png_md5.to_uppercase())),
-                r(Kind::Palette, "http://pbx/files/wall.txtpb", Some(&palette_md5)),
+                r(
+                    Kind::Wallpaper,
+                    "file://wall.png",
+                    Some(&png_md5.to_uppercase()),
+                ),
+                r(
+                    Kind::Palette,
+                    "http://pbx/files/wall.txtpb",
+                    Some(&palette_md5),
+                ),
             ],
             apps: vec![],
         };
@@ -448,24 +571,42 @@ mod tests {
         serve("http://pbx/files/wall.txtpb", b"light: true\n");
         let report = sync(&both, &files, &server).await;
         assert!(report.changed);
-        assert_eq!(has("opendeskphone/wallpaper_palette.txtpb").as_deref(), Some(&b"light: true\n"[..]));
+        assert_eq!(
+            has("opendeskphone/wallpaper_palette.txtpb").as_deref(),
+            Some(&b"light: true\n"[..])
+        );
         // A palette file over its limit is refused; the one on the phone
         // stays.
         serve("http://pbx/files/wall.txtpb", &vec![b'#'; MAX_PALETTE + 1]);
         let report = sync(&both, &files, &server).await;
         assert_eq!((report.fetched, report.failed), (1, 1));
-        assert_eq!(has("opendeskphone/wallpaper_palette.txtpb").as_deref(), Some(&b"light: true\n"[..]));
+        assert_eq!(
+            has("opendeskphone/wallpaper_palette.txtpb").as_deref(),
+            Some(&b"light: true\n"[..])
+        );
         // The palette file is no longer named: it goes, with its digest;
         // the picture stays.
-        let picture_only = Wanted { resources: vec![r(Kind::Wallpaper, "file://wall.png", None)], apps: vec![] };
+        let picture_only = Wanted {
+            resources: vec![r(Kind::Wallpaper, "file://wall.png", None)],
+            apps: vec![],
+        };
         let report = sync(&picture_only, &files, &server).await;
         assert_eq!((report.removed, report.changed), (1, true));
-        assert_eq!((has("opendeskphone/wallpaper_palette.txtpb"), has("md5s/opendeskphone_palette_file")), (None, None));
+        assert_eq!(
+            (
+                has("opendeskphone/wallpaper_palette.txtpb"),
+                has("md5s/opendeskphone_palette_file")
+            ),
+            (None, None)
+        );
         assert!(has("user_wallpaper.png").is_some());
         // Neither is named: the picture goes too.
         let report = sync(&Wanted::default(), &files, &server).await;
         assert_eq!(report.removed, 1);
-        assert_eq!((has("user_wallpaper.png"), has("md5s/wallpaper_file")), (None, None));
+        assert_eq!(
+            (has("user_wallpaper.png"), has("md5s/wallpaper_file")),
+            (None, None)
+        );
         // A picture that this mechanism did not download (it has no
         // digest: a stock firmware's upload, say) is left alone.
         files.write("user_wallpaper.png", b"someone's own").unwrap();
@@ -476,7 +617,13 @@ mod tests {
 
     #[test]
     fn pushed_apps_are_named_in_the_log() {
-        let notice = skipped_app_notice(&PushedApp { id: "queues".into(), url: "file://queues.zip".into() });
-        assert!(notice.contains("\"queues\"") && notice.contains("file://queues.zip"), "{notice}");
+        let notice = skipped_app_notice(&PushedApp {
+            id: "queues".into(),
+            url: "file://queues.zip".into(),
+        });
+        assert!(
+            notice.contains("\"queues\"") && notice.contains("file://queues.zip"),
+            "{notice}"
+        );
     }
 }

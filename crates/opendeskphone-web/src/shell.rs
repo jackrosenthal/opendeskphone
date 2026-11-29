@@ -14,8 +14,8 @@ use std::path::PathBuf;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tokio::io::unix::AsyncFd;
 use tokio::io::Interest;
+use tokio::io::unix::AsyncFd;
 use tokio::sync::Notify;
 
 /// Shells that may be open at once.
@@ -40,12 +40,26 @@ pub struct ShellSize {
 impl ShellSize {
     /// Clamps a requested size to something a program can live with.
     pub fn clamped(cols: u32, rows: u32) -> Self {
-        let pick = |v: u32, default: u16, max: u32| if v == 0 { default } else { v.clamp(2, max) as u16 };
-        ShellSize { cols: pick(cols, 80, 500), rows: pick(rows, 24, 200) }
+        let pick = |v: u32, default: u16, max: u32| {
+            if v == 0 {
+                default
+            } else {
+                v.clamp(2, max) as u16
+            }
+        };
+        ShellSize {
+            cols: pick(cols, 80, 500),
+            rows: pick(rows, 24, 200),
+        }
     }
 
     fn winsize(self) -> libc::winsize {
-        libc::winsize { ws_row: self.rows, ws_col: self.cols, ws_xpixel: 0, ws_ypixel: 0 }
+        libc::winsize {
+            ws_row: self.rows,
+            ws_col: self.cols,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        }
     }
 }
 
@@ -76,14 +90,24 @@ impl Default for PtyShellHost {
     /// `$HOME` as the working directory.
     fn default() -> Self {
         let programs = vec!["/bin/brush".into(), "/bin/sh".into()];
-        PtyShellHost { programs, clear_env: false, env: Vec::new(), dir: std::env::var_os("HOME").map(PathBuf::from) }
+        PtyShellHost {
+            programs,
+            clear_env: false,
+            env: Vec::new(),
+            dir: std::env::var_os("HOME").map(PathBuf::from),
+        }
     }
 }
 
 impl PtyShellHost {
     /// Runs `program`.
     pub fn new(program: impl Into<PathBuf>) -> Self {
-        PtyShellHost { programs: vec![program.into()], clear_env: false, env: Vec::new(), dir: None }
+        PtyShellHost {
+            programs: vec![program.into()],
+            clear_env: false,
+            env: Vec::new(),
+            dir: None,
+        }
     }
 
     /// Starts from an empty environment instead of the server's.
@@ -97,8 +121,12 @@ impl PtyShellHost {
         self
     }
 
-    pub fn envs<K: Into<OsString>, V: Into<OsString>>(mut self, vars: impl IntoIterator<Item = (K, V)>) -> Self {
-        self.env.extend(vars.into_iter().map(|(k, v)| (k.into(), v.into())));
+    pub fn envs<K: Into<OsString>, V: Into<OsString>>(
+        mut self,
+        vars: impl IntoIterator<Item = (K, V)>,
+    ) -> Self {
+        self.env
+            .extend(vars.into_iter().map(|(k, v)| (k.into(), v.into())));
         self
     }
 
@@ -123,7 +151,13 @@ impl ShellHost for PtyShellHost {
         }
         cmd.env("TERM", "xterm-256color");
         cmd.envs(self.env.iter().map(|(k, v)| (k, v)));
-        cmd.current_dir(self.dir.as_ref().filter(|d| d.is_dir()).cloned().unwrap_or_else(|| "/".into()));
+        cmd.current_dir(
+            self.dir
+                .as_ref()
+                .filter(|d| d.is_dir())
+                .cloned()
+                .unwrap_or_else(|| "/".into()),
+        );
         cmd.stdin(Stdio::from(slave.try_clone()?));
         cmd.stdout(Stdio::from(slave.try_clone()?));
         cmd.stderr(Stdio::from(slave));
@@ -162,7 +196,15 @@ fn open_pty(size: ShellSize) -> io::Result<(OwnedFd, OwnedFd)> {
     let mut slave = -1;
     let ws = size.winsize();
     // SAFETY: plain libc call with valid out-pointers.
-    let r = unsafe { libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null(), &ws) };
+    let r = unsafe {
+        libc::openpty(
+            &mut master,
+            &mut slave,
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            &ws,
+        )
+    };
     if r < 0 {
         return Err(io::Error::last_os_error());
     }
@@ -214,11 +256,18 @@ pub(crate) struct ShellExit {
 
 impl ShellExit {
     fn from_status(status: ExitStatus) -> Self {
-        ShellExit { code: status.code().unwrap_or(0), signal: status.signal().unwrap_or(0), reason: None }
+        ShellExit {
+            code: status.code().unwrap_or(0),
+            signal: status.signal().unwrap_or(0),
+            reason: None,
+        }
     }
 
     pub fn ended(reason: EndReason) -> Self {
-        ShellExit { reason: Some(reason), ..Default::default() }
+        ShellExit {
+            reason: Some(reason),
+            ..Default::default()
+        }
     }
 }
 
@@ -243,7 +292,11 @@ impl Session {
             let r = guard.try_io(|fd| {
                 // SAFETY: reading into a buffer we own.
                 let n = unsafe { libc::read(fd.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len()) };
-                if n < 0 { Err(io::Error::last_os_error()) } else { Ok(n as usize) }
+                if n < 0 {
+                    Err(io::Error::last_os_error())
+                } else {
+                    Ok(n as usize)
+                }
             });
             match r {
                 Ok(Ok(n)) => return Ok(n),
@@ -276,14 +329,18 @@ impl Session {
         while !data.is_empty() {
             // SAFETY: writing from a buffer we borrow; the descriptor is
             // non-blocking.
-            let n = unsafe { libc::write(self.master.as_raw_fd(), data.as_ptr().cast(), data.len()) };
+            let n =
+                unsafe { libc::write(self.master.as_raw_fd(), data.as_ptr().cast(), data.len()) };
             if n > 0 {
                 data = &data[n as usize..];
                 continue;
             }
             if n < 0 {
                 let e = io::Error::last_os_error();
-                if !matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted) {
+                if !matches!(
+                    e.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+                ) {
                     return Err(e);
                 }
             }
@@ -302,7 +359,11 @@ impl Session {
         let ws = size.winsize();
         // SAFETY: ioctl with a valid winsize on a descriptor we own.
         let r = unsafe { libc::ioctl(self.master.as_raw_fd(), libc::TIOCSWINSZ as _, &ws) };
-        if r < 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
+        if r < 0 {
+            Err(io::Error::last_os_error())
+        } else {
+            Ok(())
+        }
     }
 
     /// Asks the stream task to end the session.
@@ -393,13 +454,22 @@ fn signal_session(leader: libc::pid_t, signal: libc::c_int) {
     unsafe {
         libc::kill(-leader, signal);
     }
-    let Ok(entries) = std::fs::read_dir("/proc") else { return };
+    let Ok(entries) = std::fs::read_dir("/proc") else {
+        return;
+    };
     for pid in entries.filter_map(|e| e.ok()?.file_name().to_str()?.parse::<libc::pid_t>().ok()) {
         // "PID (COMM) STATE PPID PGRP SESSION ..."; COMM may hold spaces and
         // parentheses, so the fields are counted from its last ')'.
-        let session = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok().and_then(|stat| {
-            stat.rsplit_once(')')?.1.split_ascii_whitespace().nth(3)?.parse::<libc::pid_t>().ok()
-        });
+        let session = std::fs::read_to_string(format!("/proc/{pid}/stat"))
+            .ok()
+            .and_then(|stat| {
+                stat.rsplit_once(')')?
+                    .1
+                    .split_ascii_whitespace()
+                    .nth(3)?
+                    .parse::<libc::pid_t>()
+                    .ok()
+            });
         if session == Some(leader) {
             // SAFETY: kill on a process of the session we started.
             unsafe {
@@ -423,7 +493,10 @@ pub(crate) enum OpenError {
 
 impl Shells {
     pub fn new(host: Arc<dyn ShellHost>) -> Self {
-        Shells { host, sessions: Mutex::new(HashMap::new()) }
+        Shells {
+            host,
+            sessions: Mutex::new(HashMap::new()),
+        }
     }
 
     /// Open terminals.
@@ -463,7 +536,12 @@ impl Shells {
 
     /// The session with this id, if `owner` opened it.
     pub fn get(&self, id: &str, owner: &str) -> Option<Arc<Session>> {
-        self.sessions.lock().unwrap().get(id).filter(|s| s.owner == owner).cloned()
+        self.sessions
+            .lock()
+            .unwrap()
+            .get(id)
+            .filter(|s| s.owner == owner)
+            .cloned()
     }
 
     pub fn remove(&self, id: &str) {

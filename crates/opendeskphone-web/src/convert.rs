@@ -41,7 +41,8 @@ pub fn system(s: &st::System, uptime_secs: u64) -> pb::SystemInfo {
             st::Phase::Running => pb::SystemPhase::Running,
             st::Phase::Recovery => pb::SystemPhase::Recovery,
             st::Phase::ShuttingDown => pb::SystemPhase::ShuttingDown,
-        }.into(),
+        }
+        .into(),
         mac: s.mac_string(),
         hostname: s.hostname.clone(),
         time_synced: s.time_synced,
@@ -59,12 +60,19 @@ pub fn system(s: &st::System, uptime_secs: u64) -> pb::SystemInfo {
 }
 
 fn link(l: &st::PortLink) -> pb::PortLink {
-    pb::PortLink { up: l.up, speed: l.speed as u32, full_duplex: l.full_duplex }
+    pb::PortLink {
+        up: l.up,
+        speed: l.speed as u32,
+        full_duplex: l.full_duplex,
+    }
 }
 
 /// A prefix length as a dotted subnet mask.
 pub fn subnet_mask(prefix_len: u8) -> std::net::Ipv4Addr {
-    u32::MAX.checked_shl(32 - u32::from(prefix_len.min(32))).unwrap_or(0).into()
+    u32::MAX
+        .checked_shl(32 - u32::from(prefix_len.min(32)))
+        .unwrap_or(0)
+        .into()
 }
 
 pub fn wifi_security(s: st::WifiSecurity) -> pb::WifiSecurity {
@@ -77,8 +85,16 @@ pub fn wifi_security(s: st::WifiSecurity) -> pb::WifiSecurity {
 
 fn wifi_ipv4(a: &st::WifiIpv4) -> pb::WifiIpv4 {
     match a {
-        st::WifiIpv4::Dhcp => pb::WifiIpv4 { dhcp: true, ..Default::default() },
-        st::WifiIpv4::Static { address, prefix_len, gateway, dns } => pb::WifiIpv4 {
+        st::WifiIpv4::Dhcp => pb::WifiIpv4 {
+            dhcp: true,
+            ..Default::default()
+        },
+        st::WifiIpv4::Static {
+            address,
+            prefix_len,
+            gateway,
+            dns,
+        } => pb::WifiIpv4 {
             dhcp: false,
             static_ip: address.to_string(),
             subnet_mask: subnet_mask(*prefix_len).to_string(),
@@ -104,7 +120,9 @@ fn wifi(w: &st::Wifi) -> pb::WifiStatus {
                 security: wifi_security(ap.security).into(),
             })
             .collect(),
-        scan_age_secs: w.last_scan_mono_ms.map(|t| (mono_ms().saturating_sub(t) / 1000).min(u32::MAX as u64) as u32),
+        scan_age_secs: w
+            .last_scan_mono_ms
+            .map(|t| (mono_ms().saturating_sub(t) / 1000).min(u32::MAX as u64) as u32),
         saved: w
             .saved
             .iter()
@@ -124,7 +142,12 @@ fn wifi(w: &st::Wifi) -> pb::WifiStatus {
             out.ssid = ssid.clone();
             pb::WifiState::Connecting
         }
-        st::WifiStatus::Connected { ssid, bssid, signal_dbm, freq_mhz } => {
+        st::WifiStatus::Connected {
+            ssid,
+            bssid,
+            signal_dbm,
+            freq_mhz,
+        } => {
             out.ssid = ssid.clone();
             out.bssid = bssid.clone();
             out.signal_dbm = (*signal_dbm).into();
@@ -136,7 +159,9 @@ fn wifi(w: &st::Wifi) -> pb::WifiStatus {
             let (failure, detail) = match failure {
                 st::WifiFailure::WrongPassphrase => (pb::WifiFailure::WrongPassphrase, ""),
                 st::WifiFailure::NotFound => (pb::WifiFailure::NotFound, ""),
-                st::WifiFailure::Rejected { detail } => (pb::WifiFailure::Rejected, detail.as_str()),
+                st::WifiFailure::Rejected { detail } => {
+                    (pb::WifiFailure::Rejected, detail.as_str())
+                }
                 st::WifiFailure::NoAddress => (pb::WifiFailure::NoAddress, ""),
                 st::WifiFailure::Other { detail } => (pb::WifiFailure::Other, detail.as_str()),
             };
@@ -158,7 +183,8 @@ pub fn network(n: &st::Network, system: &st::System) -> pb::NetworkStatus {
             st::NetPhase::Configuring => pb::NetPhase::Configuring,
             st::NetPhase::Up => pb::NetPhase::Up,
             st::NetPhase::Failed => pb::NetPhase::Failed,
-        }.into(),
+        }
+        .into(),
         detail: n.detail.clone(),
         lan: Some(link(&n.lan)).into(),
         pc: Some(link(&n.pc)).into(),
@@ -167,7 +193,9 @@ pub fn network(n: &st::Network, system: &st::System) -> pb::NetworkStatus {
         ipv4_source: match n.ipv4.source {
             st::AddrSource::Dhcp => pb::Ipv4Source::Dhcp,
             st::AddrSource::Static => pb::Ipv4Source::Static,
-            st::AddrSource::None | st::AddrSource::Slaac | st::AddrSource::Dhcp6 => pb::Ipv4Source::Unspecified,
+            st::AddrSource::None | st::AddrSource::Slaac | st::AddrSource::Dhcp6 => {
+                pb::Ipv4Source::Unspecified
+            }
         }
         .into(),
         ipv4_address: opt(n.ipv4.address),
@@ -178,12 +206,25 @@ pub fn network(n: &st::Network, system: &st::System) -> pb::NetworkStatus {
         ipv6_addresses: n
             .ipv6
             .iter()
-            .map(|a| pb::Ipv6Address { address: a.address.to_string(), prefix_len: a.prefix_len as u32 })
+            .map(|a| pb::Ipv6Address {
+                address: a.address.to_string(),
+                prefix_len: a.prefix_len as u32,
+            })
             .collect(),
-        dns_servers: n.dns.iter().map(|a| pb::DnsServer { address: a.to_string() }).collect(),
+        dns_servers: n
+            .dns
+            .iter()
+            .map(|a| pb::DnsServer {
+                address: a.to_string(),
+            })
+            .collect(),
         domain: n.domain.clone(),
         dhcp_tftp_server: n.dhcp_tftp_server.clone(),
-        ntp_servers: n.ntp_servers.iter().map(|host| pb::NtpServer { host: host.clone() }).collect(),
+        ntp_servers: n
+            .ntp_servers
+            .iter()
+            .map(|host| pb::NtpServer { host: host.clone() })
+            .collect(),
         ntp_synced: n.ntp_synced_mono_ms.is_some(),
         vlan_source: match n.vlan.source {
             st::VlanSource::None => pb::VlanSource::Unspecified,
@@ -239,7 +280,11 @@ pub fn provisioning(p: &st::Provisioning) -> pb::ProvisioningStatus {
         st::ProvisionPhase::Standalone => (P::Standalone, String::new(), None),
         // Whoever reads the web page set the phone up: the technical
         // line too.
-        st::ProvisionPhase::Failed { reason, code, detail } if !detail.is_empty() => (P::Failed, format!("{reason} ({detail})"), *code),
+        st::ProvisionPhase::Failed {
+            reason,
+            code,
+            detail,
+        } if !detail.is_empty() => (P::Failed, format!("{reason} ({detail})"), *code),
         st::ProvisionPhase::Failed { reason, code, .. } => (P::Failed, reason.clone(), *code),
     };
     pb::ProvisioningStatus {
@@ -252,7 +297,11 @@ pub fn provisioning(p: &st::Provisioning) -> pb::ProvisioningStatus {
         users: p
             .users
             .iter()
-            .map(|u| pb::ProvisionUser { id: u.id.clone(), name: u.name.clone(), needs_pin: u.needs_pin })
+            .map(|u| pb::ProvisionUser {
+                id: u.id.clone(),
+                name: u.name.clone(),
+                needs_pin: u.needs_pin,
+            })
             .collect(),
         assigned_user: p.assigned_user.clone(),
         attached: p.attached,
@@ -277,7 +326,11 @@ pub fn accounts(a: &st::Accounts) -> Vec<pb::AccountStatus> {
             use pb::RegistrationState as R;
             let mut out = pb::AccountStatus {
                 index: acc.id.0 as u32,
-                label: if acc.label.is_empty() { acc.user.clone() } else { acc.label.clone() },
+                label: if acc.label.is_empty() {
+                    acc.user.clone()
+                } else {
+                    acc.label.clone()
+                },
                 user: acc.user.clone(),
                 server: acc.server.clone(),
                 dpma: acc.dpma,
@@ -289,25 +342,37 @@ pub fn accounts(a: &st::Accounts) -> Vec<pb::AccountStatus> {
                 st::Registration::Disabled => R::Disabled,
                 st::Registration::Unregistered => R::Unregistered,
                 st::Registration::Registering => R::Registering,
-                st::Registration::Registered { host, expires_mono_ms } => {
+                st::Registration::Registered {
+                    host,
+                    expires_mono_ms,
+                } => {
                     out.on_alternate_host = *host == st::ActiveHost::Alternate;
                     out.expires_in_secs = secs_until(*expires_mono_ms);
                     R::Registered
                 }
-                st::Registration::Failed { code, reason, retry_mono_ms } => {
+                st::Registration::Failed {
+                    code,
+                    reason,
+                    retry_mono_ms,
+                } => {
                     out.code = *code as u32;
                     out.reason = reason.clone();
                     out.retry_in_secs = secs_until(*retry_mono_ms);
                     R::Failed
                 }
-            }.into();
+            }
+            .into();
             out
         })
         .collect()
 }
 
 pub fn party(p: &st::Party) -> pb::Party {
-    pb::Party { name: p.name.clone(), number: p.number.clone(), uri: p.uri.clone() }
+    pb::Party {
+        name: p.name.clone(),
+        number: p.number.clone(),
+        uri: p.uri.clone(),
+    }
 }
 
 pub fn audio_path(p: st::AudioPath) -> pb::AudioPath {
@@ -351,8 +416,12 @@ fn end_cause(c: &st::EndCause) -> (pb::EndCause, u32, String) {
         st::EndCause::LocalHangup => (E::LocalHangup, 0, String::new()),
         st::EndCause::RemoteHangup => (E::RemoteHangup, 0, String::new()),
         st::EndCause::Rejected => (E::Rejected, 0, String::new()),
-        st::EndCause::Canceled { answered_elsewhere: true } => (E::AnsweredElsewhere, 0, String::new()),
-        st::EndCause::Canceled { answered_elsewhere: false } => (E::Canceled, 0, String::new()),
+        st::EndCause::Canceled {
+            answered_elsewhere: true,
+        } => (E::AnsweredElsewhere, 0, String::new()),
+        st::EndCause::Canceled {
+            answered_elsewhere: false,
+        } => (E::Canceled, 0, String::new()),
         st::EndCause::Busy => (E::Busy, 0, String::new()),
         st::EndCause::NoAnswer => (E::NoAnswer, 0, String::new()),
         st::EndCause::Transferred => (E::Transferred, 0, String::new()),
@@ -388,7 +457,8 @@ pub fn call(c: &st::Call, focused: bool) -> pb::Call {
         direction: match c.direction {
             st::Direction::Incoming => pb::CallDirection::Incoming,
             st::Direction::Outgoing => pb::CallDirection::Outgoing,
-        }.into(),
+        }
+        .into(),
         state: state.into(),
         remote: Some(party(&c.remote)).into(),
         started_unix: c.started_unix,
@@ -435,7 +505,12 @@ pub fn audio(a: &st::Audio) -> pb::AudioStatus {
 
 pub fn calls_snapshot(s: &st::State) -> pb::CallsSnapshot {
     pb::CallsSnapshot {
-        calls: s.calls.calls.iter().map(|c| call(c, s.calls.focused == Some(c.id))).collect(),
+        calls: s
+            .calls
+            .calls
+            .iter()
+            .map(|c| call(c, s.calls.focused == Some(c.id)))
+            .collect(),
         audio: Some(audio(&s.audio)).into(),
         features: Some(pb::FeatureStatus {
             dnd: s.features.dnd,
@@ -443,7 +518,8 @@ pub fn calls_snapshot(s: &st::State) -> pb::CallsSnapshot {
             forward_busy: s.features.forward.busy.clone(),
             forward_no_answer: s.features.forward.no_answer.clone(),
             forward_no_answer_secs: s.features.forward.no_answer_secs as u32,
-        }).into(),
+        })
+        .into(),
         mwi: s
             .mwi
             .accounts
@@ -468,7 +544,8 @@ pub fn call_log(l: &st::CallLog) -> Vec<pb::CallLogEntry> {
                 st::CallLogKind::Missed => pb::CallLogKind::Missed,
                 st::CallLogKind::Received => pb::CallLogKind::Received,
                 st::CallLogKind::Placed => pb::CallLogKind::Placed,
-            }.into(),
+            }
+            .into(),
             party: Some(party(&e.party)).into(),
             account: e.account.0 as u32,
             start_unix: e.start_unix,
@@ -493,7 +570,9 @@ pub fn firmware(u: &st::Update, version: &st::FirmwareVersion) -> pb::FirmwareSt
     };
     let (trial, trial_boots_left, rollback_reason) = match &u.trial {
         st::TrialBoot::None => (pb::TrialBoot::Unspecified, 0, String::new()),
-        st::TrialBoot::Pending { boots_left } => (pb::TrialBoot::Pending, *boots_left as u32, String::new()),
+        st::TrialBoot::Pending { boots_left } => {
+            (pb::TrialBoot::Pending, *boots_left as u32, String::new())
+        }
         st::TrialBoot::RolledBack { reason } => (pb::TrialBoot::RolledBack, 0, reason.clone()),
     };
     pb::FirmwareStatus {
@@ -544,7 +623,11 @@ pub fn health(h: &st::Health) -> Vec<pb::SubsystemHealth> {
                 st::HealthStatus::Degraded(d) => (H::Degraded, d.clone()),
                 st::HealthStatus::Failed(d) => (H::Failed, d.clone()),
             };
-            pb::SubsystemHealth { subsystem: subsystem(*s).into(), state: state.into(), detail }
+            pb::SubsystemHealth {
+                subsystem: subsystem(*s).into(),
+                state: state.into(),
+                detail,
+            }
         })
         .collect()
 }
@@ -561,8 +644,12 @@ fn app_kind(kind: st::AppKind) -> pb::AppKind {
 pub fn apps(a: &st::Apps) -> pb::AppsSnapshot {
     // One list by name, so that an app keeps its place when it is switched
     // on or off.
-    let mut all: Vec<(&st::AppInfo, bool)> =
-        a.installed.iter().map(|i| (i, false)).chain(a.disabled.iter().map(|i| (i, true))).collect();
+    let mut all: Vec<(&st::AppInfo, bool)> = a
+        .installed
+        .iter()
+        .map(|i| (i, false))
+        .chain(a.disabled.iter().map(|i| (i, true)))
+        .collect();
     all.sort_by(|x, y| x.0.name.cmp(&y.0.name));
     pb::AppsSnapshot {
         apps: all
@@ -570,7 +657,11 @@ pub fn apps(a: &st::Apps) -> pb::AppsSnapshot {
             .map(|(i, disabled)| pb::App {
                 name: i.name.clone(),
                 id: i.id.clone(),
-                display_name: if i.display_name.is_empty() { i.name.clone() } else { i.display_name.clone() },
+                display_name: if i.display_name.is_empty() {
+                    i.name.clone()
+                } else {
+                    i.display_name.clone()
+                },
                 description: i.description.clone(),
                 kind: app_kind(i.kind).into(),
                 has_idle: i.has_idle,
@@ -660,7 +751,11 @@ pub fn key(k: st::Key) -> pb::Key {
         st::Key::Expansion { module, key } => (K::Expansion, u32::from(key), u32::from(module)),
         st::Key::Unknown(code) => (K::Raw, u32::from(code), 0),
     };
-    pb::Key { kind: kind.into(), index, module }
+    pb::Key {
+        kind: kind.into(),
+        index,
+        module,
+    }
 }
 
 /// The key a message names; `None` for one that no phone has (an
@@ -700,13 +795,20 @@ pub fn key_from(k: &pb::Key) -> Option<st::Key> {
         K::Contacts => st::Key::Contacts,
         K::Apps => st::Key::Apps,
         K::Menu => st::Key::Menu,
-        K::Expansion => st::Key::Expansion { module: u8::try_from(k.module).ok()?, key: u8::try_from(k.index).ok()? },
+        K::Expansion => st::Key::Expansion {
+            module: u8::try_from(k.module).ok()?,
+            key: u8::try_from(k.index).ok()?,
+        },
         K::Raw => st::Key::Unknown(u16::try_from(k.index).ok()?),
     })
 }
 
 fn bluetooth_device(d: &st::BluetoothDevice) -> pb::BluetoothDevice {
-    pb::BluetoothDevice { address: d.addr.clone(), name: d.name.clone(), rssi: d.rssi as i32 }
+    pb::BluetoothDevice {
+        address: d.addr.clone(),
+        name: d.name.clone(),
+        rssi: d.rssi as i32,
+    }
 }
 
 pub fn bluetooth(b: &st::Bluetooth) -> pb::BluetoothSnapshot {
@@ -735,15 +837,32 @@ pub fn bluetooth(b: &st::Bluetooth) -> pb::BluetoothSnapshot {
 }
 
 fn page_group(g: &st::PageGroup) -> pb::PageGroup {
-    pb::PageGroup { id: g.id.clone(), name: g.name.clone(), address: g.addr.clone(), port: g.port as u32 }
+    pb::PageGroup {
+        id: g.id.clone(),
+        name: g.name.clone(),
+        address: g.addr.clone(),
+        port: g.port as u32,
+    }
 }
 
 pub fn paging(p: &st::Paging) -> pb::PagingSnapshot {
     let (activity, group, name) = match &p.activity {
         st::PageActivity::Idle => (pb::PageActivity::PAGE_ACTIVITY_IDLE, "", ""),
-        st::PageActivity::Receiving { group, name } => (pb::PageActivity::PAGE_ACTIVITY_RECEIVING, group.as_str(), name.as_str()),
-        st::PageActivity::Blocked { group, name } => (pb::PageActivity::PAGE_ACTIVITY_BLOCKED, group.as_str(), name.as_str()),
-        st::PageActivity::Sending { group, name } => (pb::PageActivity::PAGE_ACTIVITY_SENDING, group.as_str(), name.as_str()),
+        st::PageActivity::Receiving { group, name } => (
+            pb::PageActivity::PAGE_ACTIVITY_RECEIVING,
+            group.as_str(),
+            name.as_str(),
+        ),
+        st::PageActivity::Blocked { group, name } => (
+            pb::PageActivity::PAGE_ACTIVITY_BLOCKED,
+            group.as_str(),
+            name.as_str(),
+        ),
+        st::PageActivity::Sending { group, name } => (
+            pb::PageActivity::PAGE_ACTIVITY_SENDING,
+            group.as_str(),
+            name.as_str(),
+        ),
     };
     pb::PagingSnapshot {
         listeners: p.listeners.iter().map(page_group).collect(),
@@ -767,7 +886,10 @@ pub fn alarm(a: &st::Alarm) -> pb::Alarm {
 }
 
 pub fn alarms(a: &st::Alarms) -> pb::AlarmsSnapshot {
-    let time = |t: Option<(u32, u64)>| t.map(|(id, unix_secs)| pb::AlarmTime { id, unix_secs }).into();
+    let time = |t: Option<(u32, u64)>| {
+        t.map(|(id, unix_secs)| pb::AlarmTime { id, unix_secs })
+            .into()
+    };
     pb::AlarmsSnapshot {
         alarms: a.alarms.iter().map(alarm).collect(),
         tones: a.tones.clone(),
@@ -803,18 +925,48 @@ mod tests {
     #[test]
     fn keys_round_trip() {
         let keys = [
-            st::Key::Digit(0), st::Key::Digit(9), st::Key::Star, st::Key::Pound, st::Key::Up, st::Key::Down,
-            st::Key::Left, st::Key::Right, st::Key::Select, st::Key::Cancel, st::Key::VolumeUp,
-            st::Key::VolumeDown, st::Key::Soft(1), st::Key::Soft(4), st::Key::Line(6), st::Key::Blf(10),
-            st::Key::Mute, st::Key::Speaker, st::Key::Headset, st::Key::Hold, st::Key::Transfer,
-            st::Key::Redial, st::Key::Messages, st::Key::Conference, st::Key::Info, st::Key::BlfPageLeft,
-            st::Key::BlfPageRight, st::Key::Status, st::Key::Contacts, st::Key::Apps, st::Key::Menu,
-            st::Key::Expansion { module: 1, key: 17 }, st::Key::Unknown(700),
+            st::Key::Digit(0),
+            st::Key::Digit(9),
+            st::Key::Star,
+            st::Key::Pound,
+            st::Key::Up,
+            st::Key::Down,
+            st::Key::Left,
+            st::Key::Right,
+            st::Key::Select,
+            st::Key::Cancel,
+            st::Key::VolumeUp,
+            st::Key::VolumeDown,
+            st::Key::Soft(1),
+            st::Key::Soft(4),
+            st::Key::Line(6),
+            st::Key::Blf(10),
+            st::Key::Mute,
+            st::Key::Speaker,
+            st::Key::Headset,
+            st::Key::Hold,
+            st::Key::Transfer,
+            st::Key::Redial,
+            st::Key::Messages,
+            st::Key::Conference,
+            st::Key::Info,
+            st::Key::BlfPageLeft,
+            st::Key::BlfPageRight,
+            st::Key::Status,
+            st::Key::Contacts,
+            st::Key::Apps,
+            st::Key::Menu,
+            st::Key::Expansion { module: 1, key: 17 },
+            st::Key::Unknown(700),
         ];
         for k in keys {
             assert_eq!(key_from(&key(k)), Some(k), "{k:?}");
         }
-        let kind = |kind: pb::key::Kind, index: u32| pb::Key { kind: kind.into(), index, module: 0 };
+        let kind = |kind: pb::key::Kind, index: u32| pb::Key {
+            kind: kind.into(),
+            index,
+            module: 0,
+        };
         for bad in [
             pb::Key::default(),
             kind(pb::key::Kind::KIND_DIGIT, 10),

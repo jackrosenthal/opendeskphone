@@ -29,7 +29,9 @@ fn main() {
     let mut compiler = protox::Compiler::new([&root]).expect("proto include path");
     compiler.include_imports(true);
     for name in names {
-        compiler.open_file(name).unwrap_or_else(|e| panic!("compiling {name}: {e}"));
+        compiler
+            .open_file(name)
+            .unwrap_or_else(|e| panic!("compiling {name}: {e}"));
     }
     let fds = compiler.file_descriptor_set();
     let bytes = prost::Message::encode_to_vec(&fds);
@@ -44,7 +46,8 @@ fn main() {
     // by `settings.rs` instead.
     config.preserve_unknown_fields = false;
     config.file_per_package = true;
-    let files = buffa_codegen::generate(&fds.file, &names.map(str::to_owned), &config).expect("buffa-codegen");
+    let files = buffa_codegen::generate(&fds.file, &names.map(str::to_owned), &config)
+        .expect("buffa-codegen");
     for f in files {
         fs::write(out.join(&f.name), f.content).expect("writing generated code");
     }

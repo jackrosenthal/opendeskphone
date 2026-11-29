@@ -16,13 +16,13 @@ mod status;
 mod system;
 mod wifi;
 
-use crate::rpc::{self, Code, ConnectError, Sink};
-use connectrpc::{RequestContext, ServiceRequest, ServiceResult, ServiceStream};
-use std::sync::Arc;
 use crate::http::Ctx;
-use crate::{pb, App, FirmwareInfo};
+use crate::rpc::{self, Code, ConnectError, Sink};
+use crate::{App, FirmwareInfo, pb};
+use connectrpc::{RequestContext, ServiceRequest, ServiceResult, ServiceStream};
 use opendeskphone_config::{ConfigError, ConfigStore};
 use opendeskphone_state::{Command, CommandError, Reply, Store, TopicSet};
+use std::sync::Arc;
 use std::time::Duration;
 
 /// How long a command may take before the RPC gives up.
@@ -39,7 +39,10 @@ const REFRESH: Duration = Duration::from_secs(20);
 pub(crate) struct Rpc;
 
 fn ctx_of(rc: &RequestContext) -> Result<Ctx, ConnectError> {
-    rc.extensions().get::<Ctx>().cloned().ok_or_else(|| ConnectError::internal("request context missing"))
+    rc.extensions()
+        .get::<Ctx>()
+        .cloned()
+        .ok_or_else(|| ConnectError::internal("request context missing"))
 }
 
 macro_rules! service {
@@ -290,9 +293,9 @@ pub(crate) fn config_error(e: ConfigError) -> ConnectError {
     {
         let code = match &e {
             ConfigError::Io(_) => Code::Internal,
-            ConfigError::Parse(_) | ConfigError::NotAStockSetting(_) | ConfigError::TooManyAccounts { .. } => {
-                Code::InvalidArgument
-            }
+            ConfigError::Parse(_)
+            | ConfigError::NotAStockSetting(_)
+            | ConfigError::TooManyAccounts { .. } => Code::InvalidArgument,
             ConfigError::Frozen(_) | ConfigError::ReadOnlyLayer(_) => Code::FailedPrecondition,
         };
         ConnectError::new(code, e.to_string())
@@ -310,7 +313,11 @@ pub(crate) async fn command(store: &Store, cmd: Command) -> Result<Reply, Connec
 /// Runs a configuration operation off the reactor thread (writes fsync on
 /// flash).  After a write, pass `changed = true` so the configuration
 /// owner republishes.
-pub(crate) async fn with_config<R, F>(app: &std::sync::Arc<App>, changed: bool, f: F) -> Result<R, ConnectError>
+pub(crate) async fn with_config<R, F>(
+    app: &std::sync::Arc<App>,
+    changed: bool,
+    f: F,
+) -> Result<R, ConnectError>
 where
     R: Send + 'static,
     F: FnOnce(&mut ConfigStore) -> Result<R, ConnectError> + Send + 'static,
@@ -349,9 +356,10 @@ where
     let mut last: Option<Res> = None;
     loop {
         if let Some(t) = &token
-            && app.sessions.touch(t).is_none() {
-                return Err(ConnectError::new(Code::Unauthenticated, "session ended"));
-            }
+            && app.sessions.touch(t).is_none()
+        {
+            return Err(ConnectError::new(Code::Unauthenticated, "session ended"));
+        }
         let msg = make(&app);
         if always_refresh || last.as_ref() != Some(&msg) {
             sink.send(&msg).await?;
@@ -367,13 +375,23 @@ where
 }
 
 /// The message describing an uploaded firmware image.
-pub(crate) fn uploaded_firmware(app: &App, id: &str, size: u64, info: &FirmwareInfo) -> pb::UploadedFirmware {
+pub(crate) fn uploaded_firmware(
+    app: &App,
+    id: &str,
+    size: u64,
+    info: &FirmwareInfo,
+) -> pb::UploadedFirmware {
     let model = app.store.model();
     pb::UploadedFirmware {
         upload_id: id.to_owned(),
         size,
         version: info.version.clone(),
-        model: info.model.parse().map(crate::convert::model).unwrap_or_default().into(),
+        model: info
+            .model
+            .parse()
+            .map(crate::convert::model)
+            .unwrap_or_default()
+            .into(),
         is_stock: info.is_stock,
         model_matches: info.model.is_empty() || info.model.eq_ignore_ascii_case(model.name()),
     }

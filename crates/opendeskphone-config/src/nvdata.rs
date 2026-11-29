@@ -59,7 +59,10 @@ impl EnetCfg {
     }
 
     pub fn get(&self, key: &str) -> Option<&str> {
-        self.entries.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
+        self.entries
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.as_str())
     }
 
     pub fn set(&mut self, key: &str, value: &str) {
@@ -120,8 +123,9 @@ pub struct SavedTime {
     pub second: u32,
 }
 
-const MONTHS: [&str; 12] =
-    ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTHS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
 
 impl SavedTime {
     pub fn parse(text: &str) -> Option<Self> {
@@ -134,7 +138,14 @@ impl SavedTime {
         let minute = hms.next()?.parse().ok()?;
         let second = hms.next()?.parse().ok()?;
         let year = f.next()?.parse().ok()?;
-        let t = SavedTime { year, month, day, hour, minute, second };
+        let t = SavedTime {
+            year,
+            month,
+            day,
+            hour,
+            minute,
+            second,
+        };
         (year >= 1970 && (1..=31).contains(&day) && hour < 24 && minute < 60 && second < 61)
             .then_some(t)
     }
@@ -177,7 +188,14 @@ impl SavedTime {
         let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
         let month = (if mp < 10 { mp + 3 } else { mp - 9 }) as u32;
         let year = (yoe + era * 400 + i64::from(month <= 2)) as u32;
-        SavedTime { year, month, day, hour: rem / 3600, minute: rem % 3600 / 60, second: rem % 60 }
+        SavedTime {
+            year,
+            month,
+            day,
+            hour: rem / 3600,
+            minute: rem % 3600 / 60,
+            second: rem % 60,
+        }
     }
 }
 
@@ -187,7 +205,9 @@ fn hex(bytes: &[u8]) -> String {
 
 /// The htdigest hash: `MD5(user:realm:password)` in lowercase hex.
 pub fn htdigest_ha1(user: &str, realm: &str, password: &str) -> String {
-    hex(&Md5::digest(format!("{user}:{realm}:{password}").as_bytes()))
+    hex(&Md5::digest(
+        format!("{user}:{realm}:{password}").as_bytes(),
+    ))
 }
 
 /// MD5 of arbitrary data in lowercase hex, the form of the `md5s/` cache.
@@ -204,7 +224,10 @@ pub(crate) fn valid_name(name: &str) -> bool {
 }
 
 pub(crate) fn bad_name(name: &str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidInput, format!("invalid name {name:?}"))
+    io::Error::new(
+        io::ErrorKind::InvalidInput,
+        format!("invalid name {name:?}"),
+    )
 }
 
 impl Nvdata {
@@ -259,7 +282,9 @@ impl Nvdata {
     }
 
     pub fn read_string(&self, rel: &str) -> io::Result<Option<String>> {
-        Ok(self.read(rel)?.map(|v| String::from_utf8_lossy(&v).into_owned()))
+        Ok(self
+            .read(rel)?
+            .map(|v| String::from_utf8_lossy(&v).into_owned()))
     }
 
     /// Atomic write: temp file in the same directory, `fsync`, rename,
@@ -329,7 +354,9 @@ impl Nvdata {
     // ---- etc/enet.cfg ----------------------------------------------------
 
     pub fn enet_cfg(&self) -> io::Result<Option<EnetCfg>> {
-        Ok(self.read_string("etc/enet.cfg")?.map(|t| EnetCfg::parse(&t)))
+        Ok(self
+            .read_string("etc/enet.cfg")?
+            .map(|t| EnetCfg::parse(&t)))
     }
 
     pub fn write_enet_cfg(&self, cfg: &EnetCfg) -> io::Result<()> {
@@ -345,7 +372,9 @@ impl Nvdata {
 
     /// Stored HA1 for a web user, if the digest file has one.
     pub fn web_ha1(&self, user: &str) -> io::Result<Option<String>> {
-        let Some(text) = self.read_string("etc/.passwd")? else { return Ok(None) };
+        let Some(text) = self.read_string("etc/.passwd")? else {
+            return Ok(None);
+        };
         for line in text.lines() {
             let mut f = line.trim().splitn(3, ':');
             if f.next() == Some(user) && f.next() == Some(WEB_REALM) {
@@ -362,7 +391,11 @@ impl Nvdata {
             let ours = htdigest_ha1(user, WEB_REALM, password);
             // Constant-time comparison.
             ours.len() == ha1.len()
-                && ours.bytes().zip(ha1.bytes()).fold(0u8, |d, (a, b)| d | (a ^ b)) == 0
+                && ours
+                    .bytes()
+                    .zip(ha1.bytes())
+                    .fold(0u8, |d, (a, b)| d | (a ^ b))
+                    == 0
         }))
     }
 
@@ -370,7 +403,10 @@ impl Nvdata {
     /// form stock writes: one `user:realm:hash` line, no trailing newline,
     /// mode 0755.
     pub fn set_web_password(&self, user: &str, password: &str) -> io::Result<()> {
-        let line = format!("{user}:{WEB_REALM}:{}", htdigest_ha1(user, WEB_REALM, password));
+        let line = format!(
+            "{user}:{WEB_REALM}:{}",
+            htdigest_ha1(user, WEB_REALM, password)
+        );
         self.write("etc/.passwd", line.as_bytes())?;
         #[cfg(unix)]
         {
@@ -383,7 +419,9 @@ impl Nvdata {
     // ---- small state files -----------------------------------------------
 
     pub fn systime(&self) -> io::Result<Option<SavedTime>> {
-        Ok(self.read_string("systime")?.and_then(|t| SavedTime::parse(&t)))
+        Ok(self
+            .read_string("systime")?
+            .and_then(|t| SavedTime::parse(&t)))
     }
 
     pub fn write_systime(&self, t: &SavedTime) -> io::Result<()> {
@@ -391,7 +429,9 @@ impl Nvdata {
     }
 
     pub fn reboot_reason(&self) -> io::Result<Option<String>> {
-        Ok(self.read_string("reboot_reason")?.map(|s| s.trim().to_owned()))
+        Ok(self
+            .read_string("reboot_reason")?
+            .map(|s| s.trim().to_owned()))
     }
 
     /// Stock's form is `<who>: <reason>\n`.
@@ -435,7 +475,10 @@ impl Nvdata {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(self.path(AUTHORIZED_KEYS_FILE), fs::Permissions::from_mode(0o600))?;
+            fs::set_permissions(
+                self.path(AUTHORIZED_KEYS_FILE),
+                fs::Permissions::from_mode(0o600),
+            )?;
         }
         Ok(())
     }
@@ -450,7 +493,9 @@ impl Nvdata {
         if self.exists(AUTHORIZED_KEYS_FILE) {
             return Ok(None);
         }
-        let Some(text) = self.read_string(STOCK_AUTHORIZED_KEYS_FILE)? else { return Ok(None) };
+        let Some(text) = self.read_string(STOCK_AUTHORIZED_KEYS_FILE)? else {
+            return Ok(None);
+        };
         let mut kept = String::with_capacity(text.len());
         let mut moved = 0;
         for line in text.split_inclusive('\n') {
@@ -475,10 +520,15 @@ impl Nvdata {
     /// ([`parse_authorized_key`] accepts it).
     pub fn add_authorized_key(&self, line: &str) -> io::Result<bool> {
         let line = line.trim();
-        let key = parse_authorized_key(line)
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "not an authorized_keys line"))?;
+        let key = parse_authorized_key(line).ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidInput, "not an authorized_keys line")
+        })?;
         let mut text = self.read_string(AUTHORIZED_KEYS_FILE)?.unwrap_or_default();
-        if text.lines().filter_map(parse_authorized_key).any(|k| k.blob == key.blob) {
+        if text
+            .lines()
+            .filter_map(parse_authorized_key)
+            .any(|k| k.blob == key.blob)
+        {
             return Ok(false);
         }
         if !text.is_empty() && !text.ends_with('\n') {
@@ -494,7 +544,9 @@ impl Nvdata {
     /// key with this base64 blob; every other line is kept exactly as it
     /// is.  Returns whether a line was removed.
     pub fn remove_authorized_key(&self, blob: &str) -> io::Result<bool> {
-        let Some(text) = self.read_string(AUTHORIZED_KEYS_FILE)? else { return Ok(false) };
+        let Some(text) = self.read_string(AUTHORIZED_KEYS_FILE)? else {
+            return Ok(false);
+        };
         let mut kept = String::with_capacity(text.len());
         let mut removed = false;
         for line in text.split_inclusive('\n') {
@@ -517,7 +569,9 @@ impl Nvdata {
         if !valid_name(name) {
             return Err(bad_name(name));
         }
-        Ok(self.read_string(&format!("md5s/{name}"))?.map(|s| s.trim().to_owned()))
+        Ok(self
+            .read_string(&format!("md5s/{name}"))?
+            .map(|s| s.trim().to_owned()))
     }
 
     pub fn write_cached_md5(&self, name: &str, md5: &str) -> io::Result<()> {
@@ -568,7 +622,11 @@ impl Nvdata {
         Ok(self
             .ringtone_names()?
             .into_iter()
-            .filter_map(|n| n.strip_suffix(RINGTONE_SUFFIX).filter(|id| !id.is_empty()).map(str::to_owned))
+            .filter_map(|n| {
+                n.strip_suffix(RINGTONE_SUFFIX)
+                    .filter(|id| !id.is_empty())
+                    .map(str::to_owned)
+            })
             .collect())
     }
 
@@ -614,13 +672,16 @@ fn reset_dir(dir: &Path, keep: &[PathBuf], is_root: bool) -> io::Result<bool> {
         let p = ent.path();
         let ft = ent.file_type()?;
         if ft.is_dir() {
-            if keep.iter().any(|k| k.starts_with(&p)) || (is_root && p.file_name() == Some("etc".as_ref())) {
+            if keep.iter().any(|k| k.starts_with(&p))
+                || (is_root && p.file_name() == Some("etc".as_ref()))
+            {
                 reset_dir(&p, keep, false)?;
                 empty = false;
             } else {
                 fs::remove_dir_all(&p)?;
             }
-        } else if keep.contains(&p) || (is_root && p.file_name() == Some("factory-reset".as_ref())) {
+        } else if keep.contains(&p) || (is_root && p.file_name() == Some("factory-reset".as_ref()))
+        {
             empty = false;
         } else {
             fs::remove_file(&p)?;
@@ -649,9 +710,14 @@ pub fn write_atomic_private(path: &Path, data: &[u8]) -> io::Result<()> {
 }
 
 fn write_atomic_with(path: &Path, data: &[u8], mut options: OpenOptions) -> io::Result<()> {
-    let dir = path.parent().ok_or_else(|| io::Error::other("path has no parent"))?;
+    let dir = path
+        .parent()
+        .ok_or_else(|| io::Error::other("path has no parent"))?;
     fs::create_dir_all(dir)?;
-    let mut name = path.file_name().ok_or_else(|| io::Error::other("path has no file name"))?.to_owned();
+    let mut name = path
+        .file_name()
+        .ok_or_else(|| io::Error::other("path has no file name"))?
+        .to_owned();
     name.push(format!(".{}.tmp", std::process::id()));
     let tmp = dir.join(name);
     let result = (|| {
@@ -708,7 +774,9 @@ pub struct AuthorizedKey<'a> {
 
 fn looks_like_key_type(token: &str) -> bool {
     (token.starts_with("ssh-") || token.starts_with("ecdsa-sha2-") || token.starts_with("sk-"))
-        && token.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'@' | b'.'))
+        && token
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'@' | b'.'))
 }
 
 /// Splits an `authorized_keys` line into its parts.  `None` for blank
@@ -751,27 +819,43 @@ pub fn parse_authorized_key(line: &str) -> Option<AuthorizedKey<'_>> {
         Some((b, c)) => (b, c.trim()),
         None => (rest, ""),
     };
-    if blob.is_empty() || !blob.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=')) {
+    if blob.is_empty()
+        || !blob
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
+    {
         return None;
     }
-    Some(AuthorizedKey { options, key_type, blob, comment })
+    Some(AuthorizedKey {
+        options,
+        key_type,
+        blob,
+        comment,
+    })
 }
 
 #[cfg(test)]
 mod authorized_keys_tests {
     use super::*;
 
-    const ED: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGtq1fDCKW2XS1T4BqRrJ2tR5Yx0b6Hq0c9cJm0C1b2D a@b";
+    const ED: &str =
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGtq1fDCKW2XS1T4BqRrJ2tR5Yx0b6Hq0c9cJm0C1b2D a@b";
     const RSA: &str = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAAAgQC7 old key";
 
     #[test]
     fn line_parts() {
         let k = parse_authorized_key(ED).unwrap();
-        assert_eq!((k.options, k.key_type, k.comment), ("", "ssh-ed25519", "a@b"));
+        assert_eq!(
+            (k.options, k.key_type, k.comment),
+            ("", "ssh-ed25519", "a@b")
+        );
         let with_options = format!("from=\"10.0.0.1, 10.0.0.2\",no-pty {RSA}");
         let k = parse_authorized_key(&with_options).unwrap();
         assert_eq!(k.options, "from=\"10.0.0.1, 10.0.0.2\",no-pty");
-        assert_eq!((k.key_type, k.blob, k.comment), ("ssh-rsa", "AAAAB3NzaC1yc2EAAAADAQABAAAAgQC7", "old key"));
+        assert_eq!(
+            (k.key_type, k.blob, k.comment),
+            ("ssh-rsa", "AAAAB3NzaC1yc2EAAAADAQABAAAAgQC7", "old key")
+        );
         assert!(parse_authorized_key("# comment").is_none());
         assert!(parse_authorized_key("").is_none());
         assert!(parse_authorized_key("ssh-ed25519").is_none());
@@ -789,12 +873,21 @@ mod authorized_keys_tests {
         fs::write(&file, &original).unwrap();
 
         assert!(nv.add_authorized_key(ED).unwrap());
-        assert!(!nv.add_authorized_key(ED).unwrap(), "a duplicate is not added");
-        assert_eq!(fs::read_to_string(&file).unwrap(), format!("{original}{ED}\n"));
+        assert!(
+            !nv.add_authorized_key(ED).unwrap(),
+            "a duplicate is not added"
+        );
+        assert_eq!(
+            fs::read_to_string(&file).unwrap(),
+            format!("{original}{ED}\n")
+        );
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+            assert_eq!(
+                fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
         }
 
         let blob = parse_authorized_key(ED).unwrap().blob;
@@ -810,10 +903,14 @@ mod authorized_keys_tests {
     /// firmware's keys, and the stock file stays as it was.
     #[test]
     fn stock_file_keys_move_once_without_the_stock_keys() {
-        let dir = std::env::temp_dir().join(format!("opendeskphone-ak-move-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("opendeskphone-ak-move-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let nv = Nvdata::new(&dir);
-        let (new, stock) = (dir.join(AUTHORIZED_KEYS_FILE), dir.join(STOCK_AUTHORIZED_KEYS_FILE));
+        let (new, stock) = (
+            dir.join(AUTHORIZED_KEYS_FILE),
+            dir.join(STOCK_AUTHORIZED_KEYS_FILE),
+        );
         fs::create_dir_all(stock.parent().unwrap()).unwrap();
 
         // No stock file: nothing to move, and no file is created.
@@ -829,19 +926,31 @@ mod authorized_keys_tests {
         );
         fs::write(&stock, &stock_text).unwrap();
         assert_eq!(nv.move_stock_authorized_keys().unwrap(), Some(2));
-        assert_eq!(fs::read_to_string(&new).unwrap(), format!("{ED}\n# mine\n{RSA}\n"));
+        assert_eq!(
+            fs::read_to_string(&new).unwrap(),
+            format!("{ED}\n# mine\n{RSA}\n")
+        );
         assert_eq!(nv.authorized_keys().unwrap(), [ED, RSA]);
-        assert_eq!(fs::read_to_string(&stock).unwrap(), stock_text, "the stock file is not changed");
+        assert_eq!(
+            fs::read_to_string(&stock).unwrap(),
+            stock_text,
+            "the stock file is not changed"
+        );
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            assert_eq!(fs::metadata(&new).unwrap().permissions().mode() & 0o777, 0o600);
+            assert_eq!(
+                fs::metadata(&new).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
         }
 
         // Once only: the new file exists, so the stock file is not read again,
         // even after every key was removed.
-        nv.remove_authorized_key(parse_authorized_key(ED).unwrap().blob).unwrap();
-        nv.remove_authorized_key(parse_authorized_key(RSA).unwrap().blob).unwrap();
+        nv.remove_authorized_key(parse_authorized_key(ED).unwrap().blob)
+            .unwrap();
+        nv.remove_authorized_key(parse_authorized_key(RSA).unwrap().blob)
+            .unwrap();
         assert_eq!(nv.move_stock_authorized_keys().unwrap(), None);
         assert!(nv.authorized_keys().unwrap().is_empty());
 

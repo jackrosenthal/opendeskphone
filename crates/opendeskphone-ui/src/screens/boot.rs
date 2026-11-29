@@ -16,14 +16,21 @@
 
 use super::*;
 use crate::gfx::Rgb;
-use opendeskphone_state::{Health, HealthStatus, NetPhase, Phase, ProvisionPhase, Skin, Subsystem, UpdatePhase, Uplink, WifiStatus};
+use opendeskphone_state::{
+    Health, HealthStatus, NetPhase, Phase, ProvisionPhase, Skin, Subsystem, UpdatePhase, Uplink,
+    WifiStatus,
+};
 
 /// The title band of a base screen: [`widgets::title_bar`], without the
 /// way back (the touch skin's back button, the other skins' X).  (Also the
 /// ringing alarm's: there it is the alarm's buttons that take it down.)
 pub(crate) fn title_band(c: &mut Canvas, th: &Theme, r: IRect, title: &str) {
     c.fill(r, th.title_bg);
-    let text = IRect { x: r.x + th.title_pad, w: r.w - 2 * th.title_pad, ..r };
+    let text = IRect {
+        x: r.x + th.title_pad,
+        w: r.w - 2 * th.title_pad,
+        ..r
+    };
     c.text_in(th.font(Font::Title), text, title, th.title_fg, HAlign::Left);
 }
 
@@ -33,7 +40,17 @@ pub(crate) fn title_band(c: &mut Canvas, th: &Theme, r: IRect, title: &str) {
 /// `detail` (the other skins show none), and a bar filled `percent`, each
 /// where it is given.
 #[allow(clippy::too_many_arguments)]
-fn notice(c: &mut Canvas, th: &Theme, area: IRect, icon: &str, tint: Rgb, title: &str, text: &str, detail: &str, percent: Option<u32>) {
+fn notice(
+    c: &mut Canvas,
+    th: &Theme,
+    area: IRect,
+    icon: &str,
+    tint: Rgb,
+    title: &str,
+    text: &str,
+    detail: &str,
+    percent: Option<u32>,
+) {
     if !th.touch() {
         return splash(c, th, area, title, text, percent);
     }
@@ -44,38 +61,93 @@ fn notice(c: &mut Canvas, th: &Theme, area: IRect, icon: &str, tint: Rgb, title:
     let gap = th.px(12);
     let bar_h = th.px(8);
     let icon = th.icon(icon);
-    let lines = if text.is_empty() { 0 } else { f.wrap(text, inner.w).len() as i32 };
-    let detail_lines = if detail.is_empty() { 0 } else { small.wrap(detail, inner.w).len() as i32 };
+    let lines = if text.is_empty() {
+        0
+    } else {
+        f.wrap(text, inner.w).len() as i32
+    };
+    let detail_lines = if detail.is_empty() {
+        0
+    } else {
+        small.wrap(detail, inner.w).len() as i32
+    };
     let block = icon.map_or(0, |i| i.height() + 2 * gap)
         + if title.is_empty() { 0 } else { th.line_h + gap }
         + lines * th.line_h
-        + if detail_lines > 0 { gap + detail_lines * small_h } else { 0 }
-        + if percent.is_some() { 2 * gap + bar_h } else { 0 };
+        + if detail_lines > 0 {
+            gap + detail_lines * small_h
+        } else {
+            0
+        }
+        + if percent.is_some() {
+            2 * gap + bar_h
+        } else {
+            0
+        };
     let mut y = area.y + ((area.h - block) / 2).max(0);
     if let Some(i) = icon {
         c.icon(i, inner.x + (inner.w - i.width()) / 2, y, tint);
         y += i.height() + 2 * gap;
     }
     if !title.is_empty() {
-        c.text_in(th.font(Font::Title), IRect::new(inner.x, y, inner.w, th.line_h), title, th.fg, HAlign::Center);
+        c.text_in(
+            th.font(Font::Title),
+            IRect::new(inner.x, y, inner.w, th.line_h),
+            title,
+            th.fg,
+            HAlign::Center,
+        );
         y += th.line_h + gap;
     }
-    let (body_fg, detail_fg) = if detail.is_empty() { (th.secondary, th.secondary) } else { (th.fg, th.secondary) };
-    y += c.text_wrapped(f, IRect::new(inner.x, y, inner.w, lines * th.line_h), text, body_fg, HAlign::Center, th.line_h);
+    let (body_fg, detail_fg) = if detail.is_empty() {
+        (th.secondary, th.secondary)
+    } else {
+        (th.fg, th.secondary)
+    };
+    y += c.text_wrapped(
+        f,
+        IRect::new(inner.x, y, inner.w, lines * th.line_h),
+        text,
+        body_fg,
+        HAlign::Center,
+        th.line_h,
+    );
     if detail_lines > 0 {
         y += gap;
-        y += c.text_wrapped(small, IRect::new(inner.x, y, inner.w, detail_lines * small_h), detail, detail_fg, HAlign::Center, small_h);
+        y += c.text_wrapped(
+            small,
+            IRect::new(inner.x, y, inner.w, detail_lines * small_h),
+            detail,
+            detail_fg,
+            HAlign::Center,
+            small_h,
+        );
     }
     if let Some(p) = percent {
         let w = area.w * 2 / 3;
-        widgets::loading_bar(c, th, IRect::new(area.x + (area.w - w) / 2, y + 2 * gap, w, bar_h), p.min(100) * 10);
+        widgets::loading_bar(
+            c,
+            th,
+            IRect::new(area.x + (area.w - w) / 2, y + 2 * gap, w, bar_h),
+            p.min(100) * 10,
+        );
     }
 }
 
 /// The Wi-Fi adapter's firmware update, `percent` done, over all of `area`.
 pub(crate) fn adapter_update(c: &mut Canvas, th: &Theme, area: IRect, percent: u8) {
     c.fill(area, th.bg);
-    notice(c, th, area, "app-update", th.accent, tr::UPDATE_TITLE, tr::ADAPTER_UPDATING, "", Some(percent.into()));
+    notice(
+        c,
+        th,
+        area,
+        "app-update",
+        th.accent,
+        tr::UPDATE_TITLE,
+        tr::ADAPTER_UPDATING,
+        "",
+        Some(percent.into()),
+    );
 }
 
 /// The start-up stages the loading bar follows, in the order the main
@@ -141,7 +213,10 @@ impl Boot {
         cx.st.system.phase == Phase::NetworkWait
             && super::wifi::available(cx.st)
             && n.uplink == Uplink::Wifi
-            && matches!(n.wifi.status, WifiStatus::Disconnected | WifiStatus::Failed { .. })
+            && matches!(
+                n.wifi.status,
+                WifiStatus::Disconnected | WifiStatus::Failed { .. }
+            )
             && self.seen.as_ref() != Some(&n.wifi.status)
     }
 }
@@ -163,8 +238,17 @@ impl Screen for Boot {
         if cx.st.system.phase != Phase::NetworkWait || cx.th.touch() {
             return Vec::new();
         }
-        let wifi = if super::wifi::available(cx.st) { soft(BOOT_WIFI, tr::WIFI) } else { soft(0, "") };
-        vec![soft(BOOT_NETWORK, tr::NETWORK), wifi, soft(0, ""), soft(BOOT_ABOUT, tr::STATUS)]
+        let wifi = if super::wifi::available(cx.st) {
+            soft(BOOT_WIFI, tr::WIFI)
+        } else {
+            soft(0, "")
+        };
+        vec![
+            soft(BOOT_NETWORK, tr::NETWORK),
+            wifi,
+            soft(0, ""),
+            soft(BOOT_ABOUT, tr::STATUS),
+        ]
     }
     fn softkey_bar(&self, cx: &Cx) -> bool {
         !self.softkeys(cx).is_empty()
@@ -192,7 +276,11 @@ impl Screen for Boot {
         self.wifi_due(cx).then_some(cx.now_ms)
     }
     fn tick(&mut self, cx: &Cx) -> Nav {
-        if self.wifi_due(cx) { Nav::Push(super::wifi::screen()) } else { Nav::Stay }
+        if self.wifi_due(cx) {
+            Nav::Push(super::wifi::screen())
+        } else {
+            Nav::Stay
+        }
     }
     fn draw(&mut self, cx: &Cx, c: &mut Canvas, area: IRect) {
         let th = cx.th;
@@ -203,11 +291,32 @@ impl Screen for Boot {
             let wifi = super::wifi::available(cx.st);
             let (rest, buttons) = menus::bottom_buttons(th, area, if wifi { 2 } else { 1 });
             if wifi {
-                widgets::button_styled(c, th, buttons[0], tr::WIFI, widgets::ButtonStyle::Secondary, Hit::Soft(BOOT_WIFI));
+                widgets::button_styled(
+                    c,
+                    th,
+                    buttons[0],
+                    tr::WIFI,
+                    widgets::ButtonStyle::Secondary,
+                    Hit::Soft(BOOT_WIFI),
+                );
             }
             let (left, right) = menus::halves(th, buttons[buttons.len() - 1]);
-            widgets::button_styled(c, th, left, tr::NETWORK_SETTINGS, widgets::ButtonStyle::Secondary, Hit::Soft(BOOT_NETWORK));
-            widgets::button_styled(c, th, right, tr::ABOUT_PHONE, widgets::ButtonStyle::Secondary, Hit::Soft(BOOT_ABOUT));
+            widgets::button_styled(
+                c,
+                th,
+                left,
+                tr::NETWORK_SETTINGS,
+                widgets::ButtonStyle::Secondary,
+                Hit::Soft(BOOT_NETWORK),
+            );
+            widgets::button_styled(
+                c,
+                th,
+                right,
+                tr::ABOUT_PHONE,
+                widgets::ButtonStyle::Secondary,
+                Hit::Soft(BOOT_ABOUT),
+            );
             rest
         } else {
             area
@@ -218,9 +327,15 @@ impl Screen for Boot {
         let text = match cx.st.system.phase {
             Phase::ShuttingDown => tr::SHUTTING_DOWN.to_string(),
             Phase::NetworkWait => {
-                let wifi = if net.uplink == Uplink::Wifi { super::wifi::boot_text(&net.wifi) } else { None };
+                let wifi = if net.uplink == Uplink::Wifi {
+                    super::wifi::boot_text(&net.wifi)
+                } else {
+                    None
+                };
                 match net.phase {
-                    NetPhase::Failed if !net.detail.is_empty() => format!("{}: {}", tr::NETWORK_FAILED, net.detail),
+                    NetPhase::Failed if !net.detail.is_empty() => {
+                        format!("{}: {}", tr::NETWORK_FAILED, net.detail)
+                    }
                     NetPhase::Failed => tr::NETWORK_FAILED.to_string(),
                     _ if wifi.is_some() => wifi.unwrap_or_default(),
                     _ if net.uplink == Uplink::Ethernet && !net.lan.up => tr::NO_LINK.to_string(),
@@ -244,7 +359,11 @@ impl Screen for Boot {
         let name_font = th.font(Font::Large);
         let (icon_w, icon_h) = icon.map_or((0, 0), |i| (i.width(), i.height()));
         let name_gap = icon_w / 4;
-        let logo_w = if th.gray { icon_w + name_gap + name_font.width(tr::PRODUCT) } else { icon_w };
+        let logo_w = if th.gray {
+            icon_w + name_gap + name_font.width(tr::PRODUCT)
+        } else {
+            icon_w
+        };
         let block_h = icon_h + gap_bar + bar_h + gap_text + th.line_h;
         let mut y = area.y + ((area.h - block_h) / 2).max(0);
         let x = area.x + (area.w - logo_w) / 2;
@@ -259,12 +378,22 @@ impl Screen for Boot {
         // The bar is for starting up, not for shutting down.
         if cx.st.system.phase != Phase::ShuttingDown {
             let w = area.w / 2;
-            widgets::loading_bar(c, th, IRect::new(area.x + (area.w - w) / 2, y, w, bar_h), self.shown);
+            widgets::loading_bar(
+                c,
+                th,
+                IRect::new(area.x + (area.w - w) / 2, y, w, bar_h),
+                self.shown,
+            );
         }
         y += bar_h + gap_text;
         c.text_wrapped(
             th.font(Font::Normal),
-            IRect::new(area.x + th.pad, y, area.w - 2 * th.pad, (area.bottom() - y).max(th.line_h)),
+            IRect::new(
+                area.x + th.pad,
+                y,
+                area.w - 2 * th.pad,
+                (area.bottom() - y).max(th.line_h),
+            ),
             &text,
             if th.gray { th.fg } else { th.secondary },
             HAlign::Center,
@@ -285,14 +414,21 @@ impl Screen for Recovery {
         if cx.th.touch() {
             return Vec::new();
         }
-        vec![soft(1, tr::STATUS), soft(2, tr::NETWORK), soft(0, ""), soft(4, tr::REBOOT)]
+        vec![
+            soft(1, tr::STATUS),
+            soft(2, tr::NETWORK),
+            soft(0, ""),
+            soft(4, tr::REBOOT),
+        ]
     }
     fn softkey(&mut self, cx: &Cx, id: u32) -> Nav {
         match id {
             1 => Nav::Push(menus::about()),
             2 => Nav::Push(menus::network_status()),
             4 => Nav::Push(menus::ask(cx, menus::restart_ask(), |cx| {
-                cx.post(Command::Reboot { reason: "recovery screen".into() });
+                cx.post(Command::Reboot {
+                    reason: "recovery screen".into(),
+                });
                 Nav::Pop
             })),
             _ => Nav::Stay,
@@ -309,9 +445,30 @@ impl Screen for Recovery {
         let area = if th.touch() {
             let (rest, buttons) = menus::bottom_buttons(th, area, 2);
             let (left, right) = menus::halves(th, buttons[0]);
-            widgets::button_styled(c, th, left, tr::ABOUT_PHONE, widgets::ButtonStyle::Secondary, Hit::Soft(1));
-            widgets::button_styled(c, th, right, tr::NETWORK_STATUS, widgets::ButtonStyle::Secondary, Hit::Soft(2));
-            widgets::button_styled(c, th, buttons[1], tr::RESTART_PHONE, widgets::ButtonStyle::Primary, Hit::Soft(4));
+            widgets::button_styled(
+                c,
+                th,
+                left,
+                tr::ABOUT_PHONE,
+                widgets::ButtonStyle::Secondary,
+                Hit::Soft(1),
+            );
+            widgets::button_styled(
+                c,
+                th,
+                right,
+                tr::NETWORK_STATUS,
+                widgets::ButtonStyle::Secondary,
+                Hit::Soft(2),
+            );
+            widgets::button_styled(
+                c,
+                th,
+                buttons[1],
+                tr::RESTART_PHONE,
+                widgets::ButtonStyle::Primary,
+                Hit::Soft(4),
+            );
             rest
         } else {
             area
@@ -321,12 +478,22 @@ impl Screen for Recovery {
         let mut text = tr::RECOVERY_TEXT.to_string();
         if let Some(ip) = cx.st.network.ipv4.address {
             // (Touch: the address on a line of its own.)
-            text = format!("{text}{}http://{ip}/", if th.touch() { "\n\n" } else { " " });
+            text = format!(
+                "{text}{}http://{ip}/",
+                if th.touch() { "\n\n" } else { " " }
+            );
         }
         let f = th.font(if th.gray { Font::Small } else { Font::Normal });
         let lh = if th.gray { th.line_h - 3 } else { th.line_h };
         let inset = if th.touch() { th.title_pad } else { th.pad };
-        c.text_wrapped(f, body.inset_xy(inset, if th.touch() { th.pad } else { 2 }), &text, th.fg, HAlign::Left, lh);
+        c.text_wrapped(
+            f,
+            body.inset_xy(inset, if th.touch() { th.pad } else { 2 }),
+            &text,
+            th.fg,
+            HAlign::Left,
+            lh,
+        );
     }
 }
 
@@ -417,7 +584,9 @@ fn more(skip: bool) -> Box<dyn Screen> {
                 Nav::Pop
             }));
         }
-        v.push(Item::new(tr::NETWORK_SETTINGS, |_| Nav::Push(menus::network_menu())));
+        v.push(Item::new(tr::NETWORK_SETTINGS, |_| {
+            Nav::Push(menus::network_menu())
+        }));
         v.push(Item::new(tr::ABOUT_PHONE, |_| Nav::Push(menus::about())));
         v
     })
@@ -427,7 +596,13 @@ fn more(skip: bool) -> Box<dyn Screen> {
 /// `r`, and what is left of `r` under it.
 fn instruction(c: &mut Canvas, th: &Theme, r: IRect, text: &str) -> IRect {
     let (line, rest) = r.split_top(th.line_h + th.pad * 2);
-    c.text_in(th.font(Font::Normal), line.inset_xy(th.title_pad, 0), text, th.secondary, HAlign::Left);
+    c.text_in(
+        th.font(Font::Normal),
+        line.inset_xy(th.title_pad, 0),
+        text,
+        th.secondary,
+        HAlign::Left,
+    );
     rest
 }
 
@@ -440,17 +615,31 @@ fn two_lines(c: &mut Canvas, th: &Theme, r: IRect, first: &str, second: &str, fg
     }
     let (top, bottom) = r.inset_xy(0, th.pad / 2).split_top((r.h - th.pad) / 2);
     c.text_in(th.font(Font::Normal), top, first, fg, HAlign::Left);
-    c.text_in(th.font(Font::Small), bottom, second, th.secondary, HAlign::Left);
+    c.text_in(
+        th.font(Font::Small),
+        bottom,
+        second,
+        th.secondary,
+        HAlign::Left,
+    );
 }
 
 fn manual_server() -> Box<dyn Screen> {
-    EditScreen::boxed("provision-server", tr::PROV_ENTER_SERVER, "", InputMode::Text, |cx, text| {
-        let t = text.trim();
-        if !t.is_empty() {
-            cx.post(Command::StartProvisioning { server: Some(t.to_string()) });
-        }
-        Nav::Pop
-    })
+    EditScreen::boxed(
+        "provision-server",
+        tr::PROV_ENTER_SERVER,
+        "",
+        InputMode::Text,
+        |cx, text| {
+            let t = text.trim();
+            if !t.is_empty() {
+                cx.post(Command::StartProvisioning {
+                    server: Some(t.to_string()),
+                });
+            }
+            Nav::Pop
+        },
+    )
     .action(tr::CONNECT)
 }
 
@@ -465,7 +654,13 @@ impl Provision {
     fn shown_users(&self, cx: &Cx) -> Vec<usize> {
         let f = self.filter.trim().to_lowercase();
         let users = &cx.st.provisioning.users;
-        (0..users.len()).filter(|i| f.is_empty() || users[*i].id.to_lowercase().contains(&f) || users[*i].name.to_lowercase().contains(&f)).collect()
+        (0..users.len())
+            .filter(|i| {
+                f.is_empty()
+                    || users[*i].id.to_lowercase().contains(&f)
+                    || users[*i].name.to_lowercase().contains(&f)
+            })
+            .collect()
     }
     /// Follows the list: called at each draw, so the count runs only for a
     /// list that has been painted.
@@ -497,7 +692,9 @@ impl Provision {
         let i = self.servers.selected;
         if let Some(s) = d.get(i) {
             self.canceled = false;
-            cx.post(Command::StartProvisioning { server: Some(s.address.clone()) });
+            cx.post(Command::StartProvisioning {
+                server: Some(s.address.clone()),
+            });
             Nav::Stay
         } else if i == d.len() {
             Nav::Push(manual_server())
@@ -508,15 +705,32 @@ impl Provision {
     }
     fn pick_user(&self, cx: &Cx) -> Nav {
         let shown = self.shown_users(cx);
-        let Some(u) = shown.get(self.users.selected).and_then(|i| cx.st.provisioning.users.get(*i)) else { return Nav::Stay };
+        let Some(u) = shown
+            .get(self.users.selected)
+            .and_then(|i| cx.st.provisioning.users.get(*i))
+        else {
+            return Nav::Stay;
+        };
         let id = u.id.clone();
         if u.needs_pin {
-            Nav::Push(EditScreen::boxed("provision-pin", tr::PROV_ENTER_PIN, "", InputMode::Pin, move |cx, pin| {
-                cx.post(Command::SelectUser { id: id.clone(), pin: pin.to_string() });
-                Nav::Pop
-            }))
+            Nav::Push(EditScreen::boxed(
+                "provision-pin",
+                tr::PROV_ENTER_PIN,
+                "",
+                InputMode::Pin,
+                move |cx, pin| {
+                    cx.post(Command::SelectUser {
+                        id: id.clone(),
+                        pin: pin.to_string(),
+                    });
+                    Nav::Pop
+                },
+            ))
         } else {
-            cx.post(Command::SelectUser { id, pin: String::new() });
+            cx.post(Command::SelectUser {
+                id,
+                pin: String::new(),
+            });
             Nav::Stay
         }
     }
@@ -537,7 +751,12 @@ impl Screen for Provision {
             // `choosePbx.js` and `noAvahiServers.js`); Cancel there comes
             // back here.
             ProvisionPhase::AwaitingServer | ProvisionPhase::AwaitingUser => {
-                vec![soft(SK_SELECT, tr::SELECT), soft(SK_NETWORK, tr::NETWORK), soft(0, ""), soft(SK_ABOUT, tr::STATUS)]
+                vec![
+                    soft(SK_SELECT, tr::SELECT),
+                    soft(SK_NETWORK, tr::NETWORK),
+                    soft(0, ""),
+                    soft(SK_ABOUT, tr::STATUS),
+                ]
             }
             ProvisionPhase::Failed { .. } => {
                 vec![
@@ -549,7 +768,12 @@ impl Screen for Provision {
                 ]
             }
             ProvisionPhase::Idle | ProvisionPhase::Discovering => {
-                vec![soft(SK_MANUAL, tr::MANUAL), soft(SK_NETWORK, tr::NETWORK), soft(SK_SKIP, tr::SKIP), soft(SK_ABOUT, tr::STATUS)]
+                vec![
+                    soft(SK_MANUAL, tr::MANUAL),
+                    soft(SK_NETWORK, tr::NETWORK),
+                    soft(SK_SKIP, tr::SKIP),
+                    soft(SK_ABOUT, tr::STATUS),
+                ]
             }
             _ => Vec::new(),
         }
@@ -568,7 +792,10 @@ impl Screen for Provision {
                 Nav::Stay
             }
             SK_NETWORK => Nav::Push(menus::network_menu()),
-            SK_MORE => Nav::Push(more(matches!(cx.st.provisioning.phase, ProvisionPhase::Failed { .. }))),
+            SK_MORE => Nav::Push(more(matches!(
+                cx.st.provisioning.phase,
+                ProvisionPhase::Failed { .. }
+            ))),
             SK_CANCEL => {
                 self.canceled = true;
                 cx.post(Command::CancelProvisioning);
@@ -590,9 +817,14 @@ impl Screen for Provision {
     fn tick(&mut self, cx: &Cx) -> Nav {
         if let Countdown::Since(t) = self.countdown {
             let p = &cx.st.provisioning;
-            if p.phase == ProvisionPhase::AwaitingServer && p.discovered.len() == 1 && cx.now_ms >= t + AUTO_SELECT_MS {
+            if p.phase == ProvisionPhase::AwaitingServer
+                && p.discovered.len() == 1
+                && cx.now_ms >= t + AUTO_SELECT_MS
+            {
                 self.countdown = Countdown::Stopped;
-                cx.post(Command::StartProvisioning { server: Some(p.discovered[0].address.clone()) });
+                cx.post(Command::StartProvisioning {
+                    server: Some(p.discovered[0].address.clone()),
+                });
             }
         }
         Nav::Stay
@@ -628,16 +860,34 @@ impl Screen for Provision {
                 Nav::Stay
             }
             Hit::Custom(HIT_FILTER) => {
-                let at = widgets::text_field_cursor_at(cx.th, self.filter_field, &self.filter, self.filter_cursor as usize, InputMode::Text, false, Font::Normal, x);
-                self.filter_cursor = if self.keyboard.is_some() { at as u16 } else { self.filter.chars().count() as u16 };
-                self.keyboard.get_or_insert(crate::osk::Keyboard::new(InputMode::Text));
+                let at = widgets::text_field_cursor_at(
+                    cx.th,
+                    self.filter_field,
+                    &self.filter,
+                    self.filter_cursor as usize,
+                    InputMode::Text,
+                    false,
+                    Font::Normal,
+                    x,
+                );
+                self.filter_cursor = if self.keyboard.is_some() {
+                    at as u16
+                } else {
+                    self.filter.chars().count() as u16
+                };
+                self.keyboard
+                    .get_or_insert(crate::osk::Keyboard::new(InputMode::Text));
                 Nav::Stay
             }
             hit if crate::osk::Keyboard::owns(hit) => {
-                let Some(kb) = self.keyboard.as_mut() else { return Nav::Stay };
+                let Some(kb) = self.keyboard.as_mut() else {
+                    return Nav::Stay;
+                };
                 match kb.edit(hit, &mut self.filter, &mut self.filter_cursor, FILTER_MAX) {
                     Some(crate::osk::Press::Done) => self.keyboard = None,
-                    Some(crate::osk::Press::Char(_) | crate::osk::Press::Backspace) => self.users = ListState::default(),
+                    Some(crate::osk::Press::Char(_) | crate::osk::Press::Backspace) => {
+                        self.users = ListState::default()
+                    }
                     _ => {}
                 }
                 Nav::Stay
@@ -695,32 +945,63 @@ impl Screen for Provision {
             let (t, body) = area.split_top(th.title_h);
             title_band(c, th, t, title);
             let body = widgets::body_rows(th, body);
-            widgets::list(c, th, body, rows.len(), st, th.row_h, true, |c, r, i, _, fg| {
-                c.text_in(f, r.inset_xy(th.pad * 2, 0), &rows[i], fg, HAlign::Left);
-            });
+            widgets::list(
+                c,
+                th,
+                body,
+                rows.len(),
+                st,
+                th.row_h,
+                true,
+                |c, r, i, _, fg| {
+                    c.text_in(f, r.inset_xy(th.pad * 2, 0), &rows[i], fg, HAlign::Left);
+                },
+            );
         };
         match &p.phase {
             ProvisionPhase::AwaitingServer => {
                 let mut rows: Vec<String> = p
                     .discovered
                     .iter()
-                    .map(|s| if s.name.is_empty() { s.address.clone() } else { format!("{} ({})", s.name, s.address) })
+                    .map(|s| {
+                        if s.name.is_empty() {
+                            s.address.clone()
+                        } else {
+                            format!("{} ({})", s.name, s.address)
+                        }
+                    })
                     .collect();
                 rows.push(tr::PROV_ENTER_MANUALLY.into());
                 rows.push(tr::PROV_NO_SERVER.into());
                 listing(c, tr::PROV_SELECT_SERVER, rows, &mut self.servers);
                 if let Some(n) = counting {
                     // The last line of the body, below the three rows.
-                    let line = IRect { y: area.bottom() - th.line_h, h: th.line_h, ..area };
+                    let line = IRect {
+                        y: area.bottom() - th.line_h,
+                        h: th.line_h,
+                        ..area
+                    };
                     c.fill(line, th.bg);
-                    c.text_in(f, line, &format!("{}{n}", AUTO_SELECTING), th.fg, HAlign::Center);
+                    c.text_in(
+                        f,
+                        line,
+                        &format!("{}{n}", AUTO_SELECTING),
+                        th.fg,
+                        HAlign::Center,
+                    );
                 }
             }
             ProvisionPhase::AwaitingUser => {
                 let rows = p
                     .users
                     .iter()
-                    .map(|u| if u.name.is_empty() || u.name == u.id { u.id.clone() } else { format!("{}  {}", u.id, u.name) })
+                    .map(|u| {
+                        if u.name.is_empty() || u.name == u.id {
+                            u.id.clone()
+                        } else {
+                            format!("{}  {}", u.id, u.name)
+                        }
+                    })
                     .collect();
                 listing(c, tr::PROV_SELECT_USER, rows, &mut self.users);
             }
@@ -729,9 +1010,29 @@ impl Screen for Provision {
                     Some(code) => format!("{reason} ({code})"),
                     None => reason.clone(),
                 };
-                notice(c, th, area, "warning", th.warn, tr::PROV_FAILED, &text, "", None);
+                notice(
+                    c,
+                    th,
+                    area,
+                    "warning",
+                    th.warn,
+                    tr::PROV_FAILED,
+                    &text,
+                    "",
+                    None,
+                );
             }
-            other => notice(c, th, area, "app-network", th.accent, "", &progress_text(p, other), "", None),
+            other => notice(
+                c,
+                th,
+                area,
+                "app-network",
+                th.accent,
+                "",
+                &progress_text(p, other),
+                "",
+                None,
+            ),
         }
     }
 }
@@ -741,11 +1042,17 @@ fn progress_text(p: &opendeskphone_state::Provisioning, phase: &ProvisionPhase) 
     let text = match phase {
         ProvisionPhase::Handshaking => tr::PROV_CONTACTING,
         ProvisionPhase::FetchingConfig => tr::PROV_FETCHING,
-        ProvisionPhase::Applying | ProvisionPhase::Provisioned | ProvisionPhase::Standalone => tr::PROV_APPLYING,
+        ProvisionPhase::Applying | ProvisionPhase::Provisioned | ProvisionPhase::Standalone => {
+            tr::PROV_APPLYING
+        }
         _ => tr::PROV_DISCOVERING,
     };
     let server = p.server.as_ref().map(|s| s.address.as_str()).unwrap_or("");
-    if server.is_empty() { text.to_string() } else { format!("{text}\n{server}") }
+    if server.is_empty() {
+        text.to_string()
+    } else {
+        format!("{text}\n{server}")
+    }
 }
 
 impl Provision {
@@ -753,13 +1060,18 @@ impl Provision {
     fn draw_touch(&mut self, cx: &Cx, c: &mut Canvas, area: IRect) {
         let th = cx.th;
         let p = &cx.st.provisioning;
-        let button = |c: &mut Canvas, r: IRect, label: &str, role: widgets::ButtonStyle, id: u32| {
-            widgets::button_styled(c, th, r, label, role, Hit::Soft(id));
-        };
+        let button =
+            |c: &mut Canvas, r: IRect, label: &str, role: widgets::ButtonStyle, id: u32| {
+                widgets::button_styled(c, th, r, label, role, Hit::Soft(id));
+            };
         match &p.phase {
             ProvisionPhase::AwaitingServer => self.draw_servers(cx, c, area),
             ProvisionPhase::AwaitingUser => self.draw_users(cx, c, area),
-            ProvisionPhase::Failed { reason, code, detail } => {
+            ProvisionPhase::Failed {
+                reason,
+                code,
+                detail,
+            } => {
                 // What to do, and under it, small, what happened.
                 let detail = match (detail.as_str(), code) {
                     ("", Some(code)) => format!("{} {code}", tr::PROV_ERROR),
@@ -767,25 +1079,107 @@ impl Provision {
                     (d, None) => d.to_string(),
                 };
                 let (rest, b) = menus::bottom_buttons(th, area, 3);
-                button(c, b[0], tr::TRY_AGAIN, widgets::ButtonStyle::Primary, SK_RETRY);
-                button(c, b[1], tr::PROV_OTHER_ADDRESS, widgets::ButtonStyle::Secondary, SK_MANUAL);
-                button(c, b[2], tr::MORE_CHOICES, widgets::ButtonStyle::Secondary, SK_MORE);
-                notice(c, th, rest, "warning", th.warn, tr::PROV_FAILED, reason, &detail, None);
+                button(
+                    c,
+                    b[0],
+                    tr::TRY_AGAIN,
+                    widgets::ButtonStyle::Primary,
+                    SK_RETRY,
+                );
+                button(
+                    c,
+                    b[1],
+                    tr::PROV_OTHER_ADDRESS,
+                    widgets::ButtonStyle::Secondary,
+                    SK_MANUAL,
+                );
+                button(
+                    c,
+                    b[2],
+                    tr::MORE_CHOICES,
+                    widgets::ButtonStyle::Secondary,
+                    SK_MORE,
+                );
+                notice(
+                    c,
+                    th,
+                    rest,
+                    "warning",
+                    th.warn,
+                    tr::PROV_FAILED,
+                    reason,
+                    &detail,
+                    None,
+                );
             }
             ProvisionPhase::Idle | ProvisionPhase::Discovering => {
                 let (rest, b) = menus::bottom_buttons(th, area, 2);
-                button(c, b[0], tr::PROV_ENTER_MANUALLY, widgets::ButtonStyle::Secondary, SK_MANUAL);
+                button(
+                    c,
+                    b[0],
+                    tr::PROV_ENTER_MANUALLY,
+                    widgets::ButtonStyle::Secondary,
+                    SK_MANUAL,
+                );
                 let (skip, more) = menus::halves(th, b[1]);
-                button(c, skip, tr::PROV_NO_SERVER, widgets::ButtonStyle::Secondary, SK_SKIP);
-                button(c, more, tr::MORE_CHOICES, widgets::ButtonStyle::Secondary, SK_MORE);
-                notice(c, th, rest, "app-network", th.accent, "", &progress_text(p, &p.phase), "", None);
+                button(
+                    c,
+                    skip,
+                    tr::PROV_NO_SERVER,
+                    widgets::ButtonStyle::Secondary,
+                    SK_SKIP,
+                );
+                button(
+                    c,
+                    more,
+                    tr::MORE_CHOICES,
+                    widgets::ButtonStyle::Secondary,
+                    SK_MORE,
+                );
+                notice(
+                    c,
+                    th,
+                    rest,
+                    "app-network",
+                    th.accent,
+                    "",
+                    &progress_text(p, &p.phase),
+                    "",
+                    None,
+                );
             }
             ProvisionPhase::Handshaking => {
                 let (rest, b) = menus::bottom_buttons(th, area, 1);
-                button(c, b[0], tr::CANCEL, widgets::ButtonStyle::Secondary, SK_CANCEL);
-                notice(c, th, rest, "app-network", th.accent, "", &progress_text(p, &p.phase), "", None);
+                button(
+                    c,
+                    b[0],
+                    tr::CANCEL,
+                    widgets::ButtonStyle::Secondary,
+                    SK_CANCEL,
+                );
+                notice(
+                    c,
+                    th,
+                    rest,
+                    "app-network",
+                    th.accent,
+                    "",
+                    &progress_text(p, &p.phase),
+                    "",
+                    None,
+                );
             }
-            other => notice(c, th, area, "app-network", th.accent, "", &progress_text(p, other), "", None),
+            other => notice(
+                c,
+                th,
+                area,
+                "app-network",
+                th.accent,
+                "",
+                &progress_text(p, other),
+                "",
+                None,
+            ),
         }
     }
 
@@ -800,25 +1194,58 @@ impl Provision {
         c.hit(body, Hit::Custom(HIT_ELSEWHERE));
         let (body, b) = menus::bottom_buttons(th, body, 1);
         let (skip, more) = menus::halves(th, b[0]);
-        widgets::button_styled(c, th, skip, tr::PROV_NO_SERVER, widgets::ButtonStyle::Secondary, Hit::Soft(SK_SKIP));
-        widgets::button_styled(c, th, more, tr::MORE_CHOICES, widgets::ButtonStyle::Secondary, Hit::Soft(SK_MORE));
+        widgets::button_styled(
+            c,
+            th,
+            skip,
+            tr::PROV_NO_SERVER,
+            widgets::ButtonStyle::Secondary,
+            Hit::Soft(SK_SKIP),
+        );
+        widgets::button_styled(
+            c,
+            th,
+            more,
+            tr::MORE_CHOICES,
+            widgets::ButtonStyle::Secondary,
+            Hit::Soft(SK_MORE),
+        );
         let body = instruction(c, th, body, tr::PROV_SELECT_SERVER_HINT);
         // There is no cursor, but the server the count will choose is
         // shown chosen.
         let counting = self.seconds_left(cx);
         let found = &p.discovered;
-        let shown = widgets::list(c, th, body, found.len() + 1, &mut self.servers, th.row_h, counting.is_some(), |c, r, i, _, fg| {
-            match found.get(i) {
-                Some(s) if s.name.is_empty() || s.name == s.address => two_lines(c, th, r, &s.address, "", fg),
+        let shown = widgets::list(
+            c,
+            th,
+            body,
+            found.len() + 1,
+            &mut self.servers,
+            th.row_h,
+            counting.is_some(),
+            |c, r, i, _, fg| match found.get(i) {
+                Some(s) if s.name.is_empty() || s.name == s.address => {
+                    two_lines(c, th, r, &s.address, "", fg)
+                }
                 Some(s) => two_lines(c, th, r, &s.name, &s.address, fg),
                 None => two_lines(c, th, r, tr::PROV_ENTER_MANUALLY, "", fg),
-            }
-        });
+            },
+        );
         if let Some(n) = counting {
             // Right below the rows, where the eye is.
             let end = body.y + shown.min(found.len() + 1) as i32 * th.row_h;
-            let line = IRect { y: (end + th.pad).min(body.bottom() - th.line_h), h: th.line_h, ..body };
-            c.text_in(th.font(Font::Normal), line, &format!("{}{n}", AUTO_SELECTING), th.fg, HAlign::Center);
+            let line = IRect {
+                y: (end + th.pad).min(body.bottom() - th.line_h),
+                h: th.line_h,
+                ..body
+            };
+            c.text_in(
+                th.font(Font::Normal),
+                line,
+                &format!("{}{n}", AUTO_SELECTING),
+                th.fg,
+                HAlign::Center,
+            );
         }
     }
 
@@ -839,7 +1266,14 @@ impl Provision {
             }
             None => {
                 let (rest, b) = menus::bottom_buttons(th, body, 1);
-                widgets::button_styled(c, th, b[0], tr::MORE_CHOICES, widgets::ButtonStyle::Secondary, Hit::Soft(SK_MORE));
+                widgets::button_styled(
+                    c,
+                    th,
+                    b[0],
+                    tr::MORE_CHOICES,
+                    widgets::ButtonStyle::Secondary,
+                    Hit::Soft(SK_MORE),
+                );
                 rest
             }
         };
@@ -847,20 +1281,40 @@ impl Provision {
         let (field, body) = body.split_top(th.touch_min + th.pad * 2);
         self.filter_field = field.inset_xy(th.pad * 2, th.pad);
         let focused = self.keyboard.is_some();
-        widgets::text_field(c, th, self.filter_field, &self.filter, self.filter_cursor as usize, InputMode::Text, focused, false, tr::PROV_FILTER, Font::Normal);
+        widgets::text_field(
+            c,
+            th,
+            self.filter_field,
+            &self.filter,
+            self.filter_cursor as usize,
+            InputMode::Text,
+            focused,
+            false,
+            tr::PROV_FILTER,
+            Font::Normal,
+        );
         c.hit(self.filter_field, Hit::Custom(HIT_FILTER));
         let shown = self.shown_users(cx);
         if shown.is_empty() && !users.is_empty() {
             return menus::empty_state(c, th, body, tr::PROV_NO_MATCH, tr::PROV_NO_MATCH_HINT);
         }
-        widgets::list(c, th, body, shown.len(), &mut self.users, th.row_h, false, |c, r, i, _, fg| {
-            let u = &users[shown[i]];
-            if u.name.is_empty() || u.name == u.id {
-                two_lines(c, th, r, &u.id, "", fg);
-            } else {
-                two_lines(c, th, r, &u.name, &u.id, fg);
-            }
-        });
+        widgets::list(
+            c,
+            th,
+            body,
+            shown.len(),
+            &mut self.users,
+            th.row_h,
+            false,
+            |c, r, i, _, fg| {
+                let u = &users[shown[i]];
+                if u.name.is_empty() || u.name == u.id {
+                    two_lines(c, th, r, &u.id, "", fg);
+                } else {
+                    two_lines(c, th, r, &u.name, &u.id, fg);
+                }
+            },
+        );
     }
 }
 
@@ -895,17 +1349,33 @@ pub(crate) fn update_progress(p: &UpdatePhase) -> (&'static str, Option<u32>) {
 
 impl Screen for UpdateScreen {
     fn name(&self) -> String {
-        if self.finishing { "update-trial".into() } else { "update".into() }
+        if self.finishing {
+            "update-trial".into()
+        } else {
+            "update".into()
+        }
     }
     fn key(&mut self, _cx: &Cx, _key: Key) -> Nav {
-        if self.finishing { Nav::Ignored } else { Nav::Stay }
+        if self.finishing {
+            Nav::Ignored
+        } else {
+            Nav::Stay
+        }
     }
     fn hook(&mut self, _cx: &Cx, _off: bool) -> Nav {
-        if self.finishing { Nav::Ignored } else { Nav::Stay }
+        if self.finishing {
+            Nav::Ignored
+        } else {
+            Nav::Stay
+        }
     }
     fn draw(&mut self, cx: &Cx, c: &mut Canvas, area: IRect) {
         let u = &cx.st.update;
-        let (label, pct) = if self.finishing { (tr::UPD_TRIAL, None) } else { update_progress(&u.phase) };
+        let (label, pct) = if self.finishing {
+            (tr::UPD_TRIAL, None)
+        } else {
+            update_progress(&u.phase)
+        };
         let mut text = label.to_string();
         if !self.finishing && !u.incoming_version.is_empty() {
             text = format!("{text} ({})", u.incoming_version);
@@ -913,6 +1383,16 @@ impl Screen for UpdateScreen {
         if !matches!(u.phase, UpdatePhase::Complete) {
             text = format!("{text}\n{}", tr::UPDATE_WARNING);
         }
-        notice(c, cx.th, area, "app-update", cx.th.accent, tr::UPDATE_TITLE, &text, "", pct);
+        notice(
+            c,
+            cx.th,
+            area,
+            "app-update",
+            cx.th.accent,
+            tr::UPDATE_TITLE,
+            &text,
+            "",
+            pct,
+        );
     }
 }

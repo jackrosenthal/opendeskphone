@@ -43,7 +43,9 @@ pub enum CallState {
     #[default]
     Idle,
     /// A call is alerting; `number` is the caller, if known.
-    Incoming { number: Option<String> },
+    Incoming {
+        number: Option<String>,
+    },
     /// An outgoing call is being set up.
     Dialing,
     /// The far end of an outgoing call is ringing.
@@ -152,7 +154,12 @@ impl Gateway {
 
     /// The feature bits of this gateway's `+BRSF`.
     pub fn features(&self) -> u16 {
-        AG_FEATURES | if self.wideband { AG_CODEC_NEGOTIATION } else { 0 }
+        AG_FEATURES
+            | if self.wideband {
+                AG_CODEC_NEGOTIATION
+            } else {
+                0
+            }
     }
 
     /// Whether a codec is agreed on before each voice connection: when
@@ -163,7 +170,11 @@ impl Gateway {
 
     /// The best codec both sides have.
     pub fn best_codec(&self) -> Codec {
-        if self.negotiates() && self.hf_msbc { Codec::Msbc } else { Codec::Cvsd }
+        if self.negotiates() && self.hf_msbc {
+            Codec::Msbc
+        } else {
+            Codec::Cvsd
+        }
     }
 
     /// Offers the headset a codec for the voice connection (`+BCS`).  Its
@@ -214,7 +225,9 @@ impl Gateway {
     fn ring(&mut self) {
         self.send("RING");
         if self.clip
-            && let CallState::Incoming { number: Some(number) } = &self.state
+            && let CallState::Incoming {
+                number: Some(number),
+            } = &self.state
         {
             // Type 129: unknown numbering plan; the number is a dial string.
             let number: String = number.chars().filter(|c| *c != '"').collect();
@@ -314,7 +327,10 @@ impl Gateway {
         }
 
         if let Some(v) = body.strip_prefix("+BRSF=") {
-            self.hf_negotiates = v.trim().parse::<u32>().is_ok_and(|f| f & HF_CODEC_NEGOTIATION != 0);
+            self.hf_negotiates = v
+                .trim()
+                .parse::<u32>()
+                .is_ok_and(|f| f & HF_CODEC_NEGOTIATION != 0);
             self.send(&format!("+BRSF: {}", self.features()));
             self.ok();
         } else if let Some(list) = body.strip_prefix("+BAC=").filter(|_| self.wideband) {
@@ -325,7 +341,10 @@ impl Gateway {
         } else if body == "+BCC" && self.negotiates() {
             self.ok();
             self.actions.push(Action::OpenAudio);
-        } else if let Some(v) = body.strip_prefix("+BCS=").filter(|_| self.offered.is_some()) {
+        } else if let Some(v) = body
+            .strip_prefix("+BCS=")
+            .filter(|_| self.offered.is_some())
+        {
             match self.offered.take() {
                 Some(codec) if v.trim().parse() == Ok(codec as u8) => {
                     self.ok();
@@ -350,7 +369,10 @@ impl Gateway {
         } else if let Some(v) = body.strip_prefix("+CLIP=") {
             self.clip = v.trim() == "1";
             self.ok();
-        } else if ["+CCWA=", "+CMEE=", "+BIA=", "+COPS="].iter().any(|p| body.starts_with(p)) {
+        } else if ["+CCWA=", "+CMEE=", "+BIA=", "+COPS="]
+            .iter()
+            .any(|p| body.starts_with(p))
+        {
             // Settings with nothing to act on here: accepted.
             self.ok();
         } else if body == "+COPS?" {
@@ -384,7 +406,9 @@ impl Gateway {
             // has no meaning here.
             let number = rest.trim_end_matches(';').trim();
             let valid = !number.is_empty()
-                && number.chars().all(|c| c.is_ascii_digit() || matches!(c, '+' | '*' | '#' | 'A'..='D'));
+                && number
+                    .chars()
+                    .all(|c| c.is_ascii_digit() || matches!(c, '+' | '*' | '#' | 'A'..='D'));
             if valid && rest.ends_with(';') {
                 self.ok();
                 self.actions.push(Action::Dial(number.to_string()));
@@ -427,7 +451,11 @@ mod tests {
     }
 
     fn lines(g: &mut Gateway) -> Vec<String> {
-        text(g).split("\r\n").filter(|l| !l.is_empty()).map(str::to_string).collect()
+        text(g)
+            .split("\r\n")
+            .filter(|l| !l.is_empty())
+            .map(str::to_string)
+            .collect()
     }
 
     fn connect(g: &mut Gateway) {
@@ -441,7 +469,15 @@ mod tests {
         connect(&mut g);
         assert_eq!(
             lines(&mut g),
-            ["+BRSF: 32", "OK", CIND_TEST, "OK", "+CIND: 1,0,0,0,5,0,5", "OK", "OK"]
+            [
+                "+BRSF: 32",
+                "OK",
+                CIND_TEST,
+                "OK",
+                "+CIND: 1,0,0,0,5,0,5",
+                "OK",
+                "OK"
+            ]
         );
         assert!(g.is_connected());
         assert_eq!(g.take_actions(), [Action::Connected]);
@@ -463,7 +499,12 @@ mod tests {
         g.take_output();
         g.take_actions();
 
-        g.set_call_state(t0, CallState::Incoming { number: Some("1234".into()) });
+        g.set_call_state(
+            t0,
+            CallState::Incoming {
+                number: Some("1234".into()),
+            },
+        );
         assert_eq!(lines(&mut g), ["+CIEV: 3,1", "RING", "+CLIP: \"1234\",129"]);
         assert_eq!(g.deadline(), Some(t0 + RING_INTERVAL));
 
@@ -496,7 +537,10 @@ mod tests {
         g.set_call_state(t0, CallState::Dialing);
         g.set_call_state(t0, CallState::Alerting);
         g.set_call_state(t0, CallState::Active);
-        assert_eq!(lines(&mut g), ["+CIEV: 3,2", "+CIEV: 3,3", "+CIEV: 2,1", "+CIEV: 3,0"]);
+        assert_eq!(
+            lines(&mut g),
+            ["+CIEV: 3,2", "+CIEV: 3,3", "+CIEV: 2,1", "+CIEV: 3,0"]
+        );
     }
 
     #[test]
@@ -518,8 +562,13 @@ mod tests {
         connect(&mut g);
         g.take_output();
         g.take_actions();
-        g.receive(b"ATD5551234;\rAT+BLDN\rAT+VTS=5\rAT+VGS=11\rAT+VGM=3\rAT+VGS=16\rATD>1;\rATD123\r");
-        assert_eq!(lines(&mut g), ["OK", "OK", "OK", "OK", "OK", "ERROR", "ERROR", "ERROR"]);
+        g.receive(
+            b"ATD5551234;\rAT+BLDN\rAT+VTS=5\rAT+VGS=11\rAT+VGM=3\rAT+VGS=16\rATD>1;\rATD123\r",
+        );
+        assert_eq!(
+            lines(&mut g),
+            ["OK", "OK", "OK", "OK", "OK", "ERROR", "ERROR", "ERROR"]
+        );
         assert_eq!(
             g.take_actions(),
             [
@@ -557,7 +606,12 @@ mod tests {
         let t0 = Instant::now();
         let mut g = Gateway::new(Dialect::Headset);
         assert!(g.is_connected());
-        g.set_call_state(t0, CallState::Incoming { number: Some("1234".into()) });
+        g.set_call_state(
+            t0,
+            CallState::Incoming {
+                number: Some("1234".into()),
+            },
+        );
         assert_eq!(lines(&mut g), ["RING"]);
         g.receive(b"AT+CKPD=200\rAT+VGS=7\rAT+BRSF=0\r");
         assert_eq!(lines(&mut g), ["OK", "OK", "ERROR"]);
@@ -587,7 +641,10 @@ mod tests {
         // Another codec than the one offered is refused; the offer is
         // then over.
         g.receive(b"AT+BCS=1\r");
-        assert_eq!((lines(&mut g), g.take_actions()), (vec!["ERROR".to_string()], vec![]));
+        assert_eq!(
+            (lines(&mut g), g.take_actions()),
+            (vec!["ERROR".to_string()], vec![])
+        );
         g.offer_codec(Codec::Msbc);
         g.receive(b"AT+BCS=2\r");
         assert_eq!(lines(&mut g), ["+BCS: 2", "OK"]);
@@ -612,6 +669,10 @@ mod tests {
         assert_eq!(lines(&mut g), ["+BRSF: 32", "OK", "ERROR", "ERROR"]);
         assert!(!g.negotiates());
         // The Headset profile has no such dialogue.
-        assert!(!Gateway::new(Dialect::Headset).with_wideband(true).negotiates());
+        assert!(
+            !Gateway::new(Dialect::Headset)
+                .with_wideband(true)
+                .negotiates()
+        );
     }
 }

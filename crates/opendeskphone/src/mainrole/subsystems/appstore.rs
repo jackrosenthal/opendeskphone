@@ -12,13 +12,13 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use log::{debug, info};
 use opendeskphone_apps::services::{
     Completion, PbxStore, StoreEntry, StoreOp, StoreReply, StoreScope, StoreSignal, StoreUser,
 };
 use opendeskphone_dpma::appdata::{self, Entry, Op, Outcome, Scope};
 use opendeskphone_dpma::{DpmaError, DpmaHandle};
 use opendeskphone_state::{Event, ProvisionPhase, Provisioning, Store, Topic};
-use log::{debug, info};
 
 use super::telephony::Telephony;
 
@@ -74,16 +74,56 @@ fn entry(e: Entry) -> StoreEntry {
 }
 
 fn user(u: appdata::User) -> StoreUser {
-    StoreUser { id: u.id, name: u.name, extension: u.extension }
+    StoreUser {
+        id: u.id,
+        name: u.name,
+        extension: u.extension,
+    }
 }
 
 /// The request document for an app's request.
 fn op(request: StoreOp) -> Op {
     match request {
-        StoreOp::Get { app, scope: s, key } => Op::Get { app, scope: scope(s), key },
-        StoreOp::List { app, scope: s, prefix, after } => Op::List { app, scope: scope(s), prefix, after },
-        StoreOp::Set { app, scope: s, key, value, expect } => Op::Set { app, scope: scope(s), key, value, expect },
-        StoreOp::Remove { app, scope: s, key, expect } => Op::Remove { app, scope: scope(s), key, expect },
+        StoreOp::Get { app, scope: s, key } => Op::Get {
+            app,
+            scope: scope(s),
+            key,
+        },
+        StoreOp::List {
+            app,
+            scope: s,
+            prefix,
+            after,
+        } => Op::List {
+            app,
+            scope: scope(s),
+            prefix,
+            after,
+        },
+        StoreOp::Set {
+            app,
+            scope: s,
+            key,
+            value,
+            expect,
+        } => Op::Set {
+            app,
+            scope: scope(s),
+            key,
+            value,
+            expect,
+        },
+        StoreOp::Remove {
+            app,
+            scope: s,
+            key,
+            expect,
+        } => Op::Remove {
+            app,
+            scope: scope(s),
+            key,
+            expect,
+        },
     }
 }
 
@@ -91,7 +131,9 @@ fn op(request: StoreOp) -> Op {
 fn reply(outcome: Outcome) -> StoreReply {
     match outcome {
         Outcome::Entry(e) => StoreReply::Entry(e.map(entry)),
-        Outcome::Entries { entries, more } => StoreReply::Entries(entries.into_iter().map(entry).collect(), more),
+        Outcome::Entries { entries, more } => {
+            StoreReply::Entries(entries.into_iter().map(entry).collect(), more)
+        }
         Outcome::Stored(e) => StoreReply::Stored(entry(e)),
         Outcome::Removed => StoreReply::Removed,
         Outcome::Conflict(e) => StoreReply::Conflict(e.map(entry)),
@@ -110,7 +152,12 @@ fn unreachable(e: &DpmaError) -> String {
 
 impl AppStore {
     pub fn new(telephony: Telephony, runtime: tokio::runtime::Handle) -> AppStore {
-        AppStore { telephony, runtime, state: Arc::new(Mutex::new(State::default())), reached: Arc::default() }
+        AppStore {
+            telephony,
+            runtime,
+            state: Arc::new(Mutex::new(State::default())),
+            reached: Arc::default(),
+        }
     }
 
     /// Notified each time the store comes into reach (the first answer
@@ -121,7 +168,12 @@ impl AppStore {
     }
 
     fn dpma(&self) -> Option<DpmaHandle> {
-        self.telephony.dpma.lock().unwrap().clone().filter(DpmaHandle::attached)
+        self.telephony
+            .dpma
+            .lock()
+            .unwrap()
+            .clone()
+            .filter(DpmaHandle::attached)
     }
 
     fn signal(&self, signal: StoreSignal) {
@@ -140,8 +192,14 @@ impl AppStore {
     async fn hello(&self, dpma: &DpmaHandle) -> Result<(), String> {
         let watch = self.state.lock().unwrap().watch.clone();
         let result = match dpma.app_data(&Op::Hello { watch }).await {
-            Ok(appdata::Response { user: Some(u), outcome: Outcome::Hello }) => Ok(user(u)),
-            Ok(appdata::Response { outcome: Outcome::Error { message, .. }, .. }) => Err(message),
+            Ok(appdata::Response {
+                user: Some(u),
+                outcome: Outcome::Hello,
+            }) => Ok(user(u)),
+            Ok(appdata::Response {
+                outcome: Outcome::Error { message, .. },
+                ..
+            }) => Err(message),
             Ok(_) => Err("the PBX's answer was not understood".to_string()),
             Err(e) => Err(unreachable(&e)),
         };
@@ -164,7 +222,10 @@ impl AppStore {
         };
         match &result {
             Ok(u) if came_online => {
-                info!("app data: the PBX's store is in reach; the user is {} ({})", u.name, u.id);
+                info!(
+                    "app data: the PBX's store is in reach; the user is {} ({})",
+                    u.name, u.id
+                );
                 self.reached.notify_one();
                 self.signal(StoreSignal::Online);
             }
@@ -222,8 +283,9 @@ impl AppStore {
             let mut retry = HELLO_RETRY;
             let mut next_try = None;
             loop {
-                let (attached, provisioned) = store
-                    .read::<Provisioning, _>(|p| (p.attached, p.phase == ProvisionPhase::Provisioned));
+                let (attached, provisioned) = store.read::<Provisioning, _>(|p| {
+                    (p.attached, p.phase == ProvisionPhase::Provisioned)
+                });
                 let due = next_try.is_some_and(|at| Instant::now() >= at);
                 if !attached {
                     this.offline();
@@ -260,7 +322,11 @@ impl AppStore {
                             Scope::Shared => StoreScope::Shared,
                             Scope::User => StoreScope::User,
                         };
-                        this.signal(StoreSignal::Changed { app: change.app, scope, key: change.key });
+                        this.signal(StoreSignal::Changed {
+                            app: change.app,
+                            scope,
+                            key: change.key,
+                        });
                     }
                 }
             }
@@ -271,7 +337,8 @@ impl AppStore {
 impl PbxStore for AppStore {
     fn request(&self, request: StoreOp, done: Completion<StoreReply>) {
         let this = self.clone();
-        self.runtime.spawn(async move { done.complete(this.run(request).await) });
+        self.runtime
+            .spawn(async move { done.complete(this.run(request).await) });
     }
 
     fn user(&self) -> Option<StoreUser> {
@@ -310,23 +377,65 @@ mod tests {
 
     #[test]
     fn answers_as_the_app_gets_them() {
-        let e = Entry { key: "k".into(), value: b"v".to_vec(), version: 3, modified: 9, author_id: "101".into(), author_name: "Alice".into() };
-        let StoreReply::Stored(s) = reply(Outcome::Stored(e.clone())) else { panic!() };
-        assert_eq!((s.key.as_str(), s.value.as_slice(), s.version, s.modified), ("k", &b"v"[..], 3, 9));
-        assert_eq!((s.author_id.as_str(), s.author_name.as_str()), ("101", "Alice"));
-        assert_eq!(reply(Outcome::Conflict(None)), StoreReply::Conflict(None));
-        assert_eq!(reply(Outcome::Entries { entries: vec![e], more: true }), StoreReply::Entries(vec![s], true));
+        let e = Entry {
+            key: "k".into(),
+            value: b"v".to_vec(),
+            version: 3,
+            modified: 9,
+            author_id: "101".into(),
+            author_name: "Alice".into(),
+        };
+        let StoreReply::Stored(s) = reply(Outcome::Stored(e.clone())) else {
+            panic!()
+        };
         assert_eq!(
-            reply(Outcome::Error { code: appdata::ErrorCode::Limit, message: "full".into() }),
+            (s.key.as_str(), s.value.as_slice(), s.version, s.modified),
+            ("k", &b"v"[..], 3, 9)
+        );
+        assert_eq!(
+            (s.author_id.as_str(), s.author_name.as_str()),
+            ("101", "Alice")
+        );
+        assert_eq!(reply(Outcome::Conflict(None)), StoreReply::Conflict(None));
+        assert_eq!(
+            reply(Outcome::Entries {
+                entries: vec![e],
+                more: true
+            }),
+            StoreReply::Entries(vec![s], true)
+        );
+        assert_eq!(
+            reply(Outcome::Error {
+                code: appdata::ErrorCode::Limit,
+                message: "full".into()
+            }),
             StoreReply::Refused("full".into())
         );
         assert!(unreachable(&DpmaError::Timeout).contains("did not answer"));
-        assert_eq!(unreachable(&DpmaError::NotAttached), "not attached to a DPMA server");
+        assert_eq!(
+            unreachable(&DpmaError::NotAttached),
+            "not attached to a DPMA server"
+        );
     }
 
     #[test]
     fn requests_as_the_server_reads_them() {
-        let o = op(StoreOp::Set { app: "game".into(), scope: StoreScope::User, key: "k".into(), value: vec![1], expect: Some(0) });
-        assert_eq!(o, Op::Set { app: "game".into(), scope: Scope::User, key: "k".into(), value: vec![1], expect: Some(0) });
+        let o = op(StoreOp::Set {
+            app: "game".into(),
+            scope: StoreScope::User,
+            key: "k".into(),
+            value: vec![1],
+            expect: Some(0),
+        });
+        assert_eq!(
+            o,
+            Op::Set {
+                app: "game".into(),
+                scope: Scope::User,
+                key: "k".into(),
+                value: vec![1],
+                expect: Some(0)
+            }
+        );
     }
 }

@@ -72,7 +72,11 @@ pub struct Osc {
 
 impl Osc {
     pub fn new(freq_hz: u32, rate: u32, amp: i32) -> Self {
-        Self { phase: 0, step: ((u64::from(freq_hz) << 32) / u64::from(rate)) as u32, amp }
+        Self {
+            phase: 0,
+            step: ((u64::from(freq_hz) << 32) / u64::from(rate)) as u32,
+            amp,
+        }
     }
 
     #[inline]
@@ -124,7 +128,12 @@ pub struct ToneSpec {
 impl ToneSpec {
     pub const fn continuous(f1: u16, f2: u16, dbm0: i32) -> Self {
         let a = amplitude_dbm0(dbm0);
-        Self { freqs: [f1, f2], amps: [a, if f2 == 0 { 0 } else { a }], cadence: [(1000, 0), (0, 0), (0, 0), (0, 0)], repeat: true }
+        Self {
+            freqs: [f1, f2],
+            amps: [a, if f2 == 0 { 0 } else { a }],
+            cadence: [(1000, 0), (0, 0), (0, 0), (0, 0)],
+            repeat: true,
+        }
     }
 
     pub const fn cadenced(f1: u16, f2: u16, dbm0: i32, on_ms: u16, off_ms: u16) -> Self {
@@ -160,7 +169,12 @@ impl ToneSpec {
     pub fn dtmf(key: char, dbm0: i32) -> Option<Self> {
         const ROWS: [u16; 4] = [697, 770, 852, 941];
         const COLS: [u16; 4] = [1209, 1336, 1477, 1633];
-        const KEYS: [[char; 4]; 4] = [['1', '2', '3', 'A'], ['4', '5', '6', 'B'], ['7', '8', '9', 'C'], ['*', '0', '#', 'D']];
+        const KEYS: [[char; 4]; 4] = [
+            ['1', '2', '3', 'A'],
+            ['4', '5', '6', 'B'],
+            ['7', '8', '9', 'C'],
+            ['*', '0', '#', 'D'],
+        ];
         let key = key.to_ascii_uppercase();
         for (r, row) in KEYS.iter().enumerate() {
             if let Some(c) = row.iter().position(|&k| k == key) {
@@ -226,7 +240,11 @@ impl ToneGen {
             let forever = off == 0 && self.last_segment() && self.spec.repeat;
             let sounding = forever || self.pos < on;
             // ramp down just before the end of the on time
-            let target = if sounding && (forever || on - self.pos > RAMP as u32) { RAMP } else { 0 };
+            let target = if sounding && (forever || on - self.pos > RAMP as u32) {
+                RAMP
+            } else {
+                0
+            };
             self.env += (target - self.env).signum();
             if self.env > 0 {
                 let mut s = i32::from(self.osc[0].next());

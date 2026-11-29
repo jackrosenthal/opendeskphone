@@ -53,19 +53,35 @@ struct SockaddrSco {
 }
 
 fn cvt(ret: libc::c_int) -> io::Result<libc::c_int> {
-    if ret < 0 { Err(io::Error::last_os_error()) } else { Ok(ret) }
+    if ret < 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(ret)
+    }
 }
 
 fn socket(kind: libc::c_int, proto: libc::c_int) -> io::Result<OwnedFd> {
     // SAFETY: plain socket(2); the result is checked before it is owned.
-    let fd = cvt(unsafe { libc::socket(AF_BLUETOOTH, kind | libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK, proto) })?;
+    let fd = cvt(unsafe {
+        libc::socket(
+            AF_BLUETOOTH,
+            kind | libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK,
+            proto,
+        )
+    })?;
     // SAFETY: `fd` is a new descriptor that nothing else owns.
     Ok(unsafe { OwnedFd::from_raw_fd(fd) })
 }
 
 fn bind<T>(fd: &OwnedFd, addr: &T) -> io::Result<()> {
     // SAFETY: `addr` is a live sockaddr structure of the stated size.
-    cvt(unsafe { libc::bind(fd.as_raw_fd(), (addr as *const T).cast(), size_of::<T>() as libc::socklen_t) })?;
+    cvt(unsafe {
+        libc::bind(
+            fd.as_raw_fd(),
+            (addr as *const T).cast(),
+            size_of::<T>() as libc::socklen_t,
+        )
+    })?;
     Ok(())
 }
 
@@ -73,7 +89,13 @@ fn bind<T>(fd: &OwnedFd, addr: &T) -> io::Result<()> {
 /// writable when the connection is up or has failed (see [`take_error`]).
 fn connect<T>(fd: &OwnedFd, addr: &T) -> io::Result<()> {
     // SAFETY: as in `bind`.
-    let r = unsafe { libc::connect(fd.as_raw_fd(), (addr as *const T).cast(), size_of::<T>() as libc::socklen_t) };
+    let r = unsafe {
+        libc::connect(
+            fd.as_raw_fd(),
+            (addr as *const T).cast(),
+            size_of::<T>() as libc::socklen_t,
+        )
+    };
     if r < 0 {
         let e = io::Error::last_os_error();
         if e.raw_os_error() != Some(libc::EINPROGRESS) {
@@ -93,7 +115,15 @@ fn listen(fd: &OwnedFd) -> io::Result<()> {
 fn require_pairing(fd: &OwnedFd) -> io::Result<()> {
     let sec: [u8; 2] = [BT_SECURITY_MEDIUM, 0];
     // SAFETY: `struct bt_security` is two bytes: level and key size.
-    cvt(unsafe { libc::setsockopt(fd.as_raw_fd(), SOL_BLUETOOTH, BT_SECURITY, sec.as_ptr().cast(), 2) })?;
+    cvt(unsafe {
+        libc::setsockopt(
+            fd.as_raw_fd(),
+            SOL_BLUETOOTH,
+            BT_SECURITY,
+            sec.as_ptr().cast(),
+            2,
+        )
+    })?;
     Ok(())
 }
 
@@ -102,8 +132,20 @@ pub fn take_error(fd: RawFd) -> io::Result<()> {
     let mut err: libc::c_int = 0;
     let mut len = size_of::<libc::c_int>() as libc::socklen_t;
     // SAFETY: `err` and `len` are valid for the call.
-    cvt(unsafe { libc::getsockopt(fd, libc::SOL_SOCKET, libc::SO_ERROR, (&mut err as *mut libc::c_int).cast(), &mut len) })?;
-    if err == 0 { Ok(()) } else { Err(io::Error::from_raw_os_error(err)) }
+    cvt(unsafe {
+        libc::getsockopt(
+            fd,
+            libc::SOL_SOCKET,
+            libc::SO_ERROR,
+            (&mut err as *mut libc::c_int).cast(),
+            &mut len,
+        )
+    })?;
+    if err == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::from_raw_os_error(err))
+    }
 }
 
 /// Read once; `Ok(None)` when nothing is waiting, `Ok(Some(0))` at end of
@@ -143,7 +185,14 @@ pub fn write(fd: RawFd, data: &[u8]) -> io::Result<()> {
 /// The management interface (all controllers).
 pub fn mgmt() -> io::Result<OwnedFd> {
     let fd = socket(libc::SOCK_RAW, BTPROTO_HCI)?;
-    bind(&fd, &SockaddrHci { family: AF_BLUETOOTH as _, dev: HCI_DEV_NONE, channel: HCI_CHANNEL_CONTROL })?;
+    bind(
+        &fd,
+        &SockaddrHci {
+            family: AF_BLUETOOTH as _,
+            dev: HCI_DEV_NONE,
+            channel: HCI_CHANNEL_CONTROL,
+        },
+    )?;
     Ok(fd)
 }
 
@@ -153,7 +202,14 @@ pub fn mgmt() -> io::Result<OwnedFd> {
 /// while the controller is otherwise idle.
 pub fn send_hci_command(index: u16, opcode: u16, params: &[u8]) -> io::Result<()> {
     let fd = socket(libc::SOCK_RAW, BTPROTO_HCI)?;
-    bind(&fd, &SockaddrHci { family: AF_BLUETOOTH as _, dev: index, channel: HCI_CHANNEL_RAW })?;
+    bind(
+        &fd,
+        &SockaddrHci {
+            family: AF_BLUETOOTH as _,
+            dev: index,
+            channel: HCI_CHANNEL_RAW,
+        },
+    )?;
     let mut packet = vec![0x01]; // HCI command packet
     packet.extend_from_slice(&opcode.to_le_bytes());
     packet.push(params.len() as u8);
@@ -162,7 +218,13 @@ pub fn send_hci_command(index: u16, opcode: u16, params: &[u8]) -> io::Result<()
 }
 
 fn l2(addr: Addr, psm: u16) -> SockaddrL2 {
-    SockaddrL2 { family: AF_BLUETOOTH as _, psm: psm.to_le(), bdaddr: addr.0, cid: 0, bdaddr_type: 0 }
+    SockaddrL2 {
+        family: AF_BLUETOOTH as _,
+        psm: psm.to_le(),
+        bdaddr: addr.0,
+        cid: 0,
+        bdaddr_type: 0,
+    }
 }
 
 /// Listen for L2CAP connections on `psm` (service discovery: no pairing).
@@ -183,7 +245,14 @@ pub fn l2cap_connect(addr: Addr, psm: u16) -> io::Result<OwnedFd> {
 pub fn rfcomm_listen(channel: u8) -> io::Result<OwnedFd> {
     let fd = socket(libc::SOCK_STREAM, BTPROTO_RFCOMM)?;
     require_pairing(&fd)?;
-    bind(&fd, &SockaddrRc { family: AF_BLUETOOTH as _, bdaddr: [0; 6], channel })?;
+    bind(
+        &fd,
+        &SockaddrRc {
+            family: AF_BLUETOOTH as _,
+            bdaddr: [0; 6],
+            channel,
+        },
+    )?;
     listen(&fd)?;
     Ok(fd)
 }
@@ -191,14 +260,27 @@ pub fn rfcomm_listen(channel: u8) -> io::Result<OwnedFd> {
 pub fn rfcomm_connect(addr: Addr, channel: u8) -> io::Result<OwnedFd> {
     let fd = socket(libc::SOCK_STREAM, BTPROTO_RFCOMM)?;
     require_pairing(&fd)?;
-    connect(&fd, &SockaddrRc { family: AF_BLUETOOTH as _, bdaddr: addr.0, channel })?;
+    connect(
+        &fd,
+        &SockaddrRc {
+            family: AF_BLUETOOTH as _,
+            bdaddr: addr.0,
+            channel,
+        },
+    )?;
     Ok(fd)
 }
 
 /// Listen for voice (SCO) connections.
 pub fn sco_listen() -> io::Result<OwnedFd> {
     let fd = socket(libc::SOCK_SEQPACKET, BTPROTO_SCO)?;
-    bind(&fd, &SockaddrSco { family: AF_BLUETOOTH as _, bdaddr: [0; 6] })?;
+    bind(
+        &fd,
+        &SockaddrSco {
+            family: AF_BLUETOOTH as _,
+            bdaddr: [0; 6],
+        },
+    )?;
     listen(&fd)?;
     Ok(fd)
 }
@@ -216,9 +298,23 @@ pub fn sco_connect(addr: Addr, transparent: bool) -> io::Result<OwnedFd> {
     let fd = socket(libc::SOCK_SEQPACKET, BTPROTO_SCO)?;
     if transparent {
         // SAFETY: `struct bt_voice` is one 16-bit setting.
-        cvt(unsafe { libc::setsockopt(fd.as_raw_fd(), SOL_BLUETOOTH, BT_VOICE, (&BT_VOICE_TRANSPARENT as *const u16).cast(), 2) })?;
+        cvt(unsafe {
+            libc::setsockopt(
+                fd.as_raw_fd(),
+                SOL_BLUETOOTH,
+                BT_VOICE,
+                (&BT_VOICE_TRANSPARENT as *const u16).cast(),
+                2,
+            )
+        })?;
     }
-    connect(&fd, &SockaddrSco { family: AF_BLUETOOTH as _, bdaddr: addr.0 })?;
+    connect(
+        &fd,
+        &SockaddrSco {
+            family: AF_BLUETOOTH as _,
+            bdaddr: addr.0,
+        },
+    )?;
     Ok(fd)
 }
 
@@ -230,7 +326,12 @@ pub fn accept(listener: RawFd, l2cap: bool) -> io::Result<Option<(OwnedFd, Addr)
     let mut len = storage.len() as libc::socklen_t;
     // SAFETY: `storage` is valid for `len` bytes.
     let fd = unsafe {
-        libc::accept4(listener, storage.as_mut_ptr().cast(), &mut len, libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK)
+        libc::accept4(
+            listener,
+            storage.as_mut_ptr().cast(),
+            &mut len,
+            libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK,
+        )
     };
     if fd < 0 {
         let e = io::Error::last_os_error();
@@ -273,15 +374,30 @@ mod tests {
         use crate::mgmt::{self, MgmtEvent, op};
 
         let fd = mgmt().expect("management socket");
-        write(fd.as_raw_fd(), &mgmt::command(op::READ_INDEX_LIST, mgmt::INDEX_NONE, &[])).unwrap();
-        let mut pfd = libc::pollfd { fd: fd.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+        write(
+            fd.as_raw_fd(),
+            &mgmt::command(op::READ_INDEX_LIST, mgmt::INDEX_NONE, &[]),
+        )
+        .unwrap();
+        let mut pfd = libc::pollfd {
+            fd: fd.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
         // SAFETY: one valid pollfd.
         assert_eq!(unsafe { libc::poll(&mut pfd, 1, 2000) }, 1);
         let mut buf = [0u8; 512];
         let n = read(fd.as_raw_fd(), &mut buf).unwrap().unwrap();
         let (index, event) = mgmt::parse_event(&buf[..n]).unwrap();
         assert_eq!(index, mgmt::INDEX_NONE);
-        let MgmtEvent::Complete { opcode, status, params } = event else { panic!("{event:?}") };
+        let MgmtEvent::Complete {
+            opcode,
+            status,
+            params,
+        } = event
+        else {
+            panic!("{event:?}")
+        };
         assert_eq!((opcode, status), (op::READ_INDEX_LIST, 0));
         let list = mgmt::parse_index_list(&params).unwrap();
         println!("controllers: {list:?}");

@@ -22,8 +22,8 @@
 use boxpusher_game::draw::{Layout, Op, Painter, Palette, Rgb};
 use boxpusher_game::progress::{Known, Progress};
 use boxpusher_game::{Dir, Game, LEVELS, Level, Step};
-use opendeskphone_app_sdk::prelude::*;
 use opendeskphone_app_sdk::StorageLocation::{Local, PbxPrivate};
+use opendeskphone_app_sdk::prelude::*;
 use opendeskphone_app_sdk::{Align, Font, canvas, log_warn, read_string};
 
 /// The least length of a swipe, in pixels.
@@ -247,7 +247,12 @@ impl BoxPusher {
         if now == self.known.progress {
             return;
         }
-        let reply = storage::set(PbxPrivate, PROGRESS, now.text().as_bytes(), Some(self.known.version));
+        let reply = storage::set(
+            PbxPrivate,
+            PROGRESS,
+            now.text().as_bytes(),
+            Some(self.known.version),
+        );
         let StorageReply::Pending(id) = reply else {
             return;
         };
@@ -455,7 +460,12 @@ impl BoxPusher {
             let board = Board {
                 pieces,
                 moves: text(part(x + level as i16, count), Font::Normal, Align::Left, ""),
-                pushes: text(part(x + (level + count) as i16, count), Font::Normal, Align::Left, ""),
+                pushes: text(
+                    part(x + (level + count) as i16, count),
+                    Font::Normal,
+                    Align::Left,
+                    "",
+                ),
             };
             // There are no keys: a finger moves the figure, anywhere in
             // the window.
@@ -473,7 +483,8 @@ impl BoxPusher {
             let gap = (l.tile / 2) as i16;
             let (x, width) = (l.panel_x + gap, l.panel_width - gap as u16);
             let top = (m.height.saturating_sub(3 * m.line_height) / 2) as i16;
-            let line = |n: u16| Rect::new(x, top + (n * m.line_height) as i16, width, m.line_height);
+            let line =
+                |n: u16| Rect::new(x, top + (n * m.line_height) as i16, width, m.line_height);
             text(line(0), Font::Bold, Align::Left, &format!("Level {number}"));
             Board {
                 pieces,
@@ -677,7 +688,10 @@ impl App for BoxPusher {
             }
             Event::Touch((_, Touch::Tap(at))) if self.screen == Screen::Play => self.touched(at),
             Event::Touch((_, Touch::DragEnd((from, to)))) if self.screen == Screen::Play => {
-                let (dx, dy) = (i32::from(to.x) - i32::from(from.x), i32::from(to.y) - i32::from(from.y));
+                let (dx, dy) = (
+                    i32::from(to.x) - i32::from(from.x),
+                    i32::from(to.y) - i32::from(from.y),
+                );
                 if let Some(dir) = toward(dx, dy, SWIPE) {
                     self.step(dir);
                 }

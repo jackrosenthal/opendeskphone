@@ -60,9 +60,10 @@ fn modified(meta: &std::fs::Metadata) -> u64 {
 /// The version and the value in a key's file.
 fn split<'a>(bytes: &'a [u8], meta: &std::fs::Metadata) -> (u64, &'a [u8]) {
     match bytes.split_first_chunk::<HEADER>() {
-        Some((head, value)) if head[..4] == MAGIC => {
-            (u64::from_le_bytes(head[4..].try_into().unwrap()).max(1), value)
-        }
+        Some((head, value)) if head[..4] == MAGIC => (
+            u64::from_le_bytes(head[4..].try_into().unwrap()).max(1),
+            value,
+        ),
         _ => (modified(meta).max(1), bytes),
     }
 }
@@ -109,7 +110,9 @@ impl LocalStore {
             Err(e) => return Err(e.to_string()),
         };
         if meta.file_type().is_symlink() {
-            return Err("the key's file is a symbolic link, which the phone does not follow".into());
+            return Err(
+                "the key's file is a symbolic link, which the phone does not follow".into(),
+            );
         }
         if !meta.is_file() || meta.len() > (HEADER + VALUE_MAX) as u64 {
             return Ok(None);
@@ -184,13 +187,18 @@ impl LocalStore {
         };
         let mut out: Vec<StoreEntry> = Vec::new();
         let mut bytes = 0;
-        for key in keys.iter().filter(|k| k.starts_with(prefix) && k.as_str() > after) {
+        for key in keys
+            .iter()
+            .filter(|k| k.starts_with(prefix) && k.as_str() > after)
+        {
             let entry = match self.read(key) {
                 Ok(Some(entry)) => entry,
                 Ok(None) => continue,
                 Err(why) => return StoreReply::Unreachable(why),
             };
-            if out.len() >= LIST_MAX || (!out.is_empty() && bytes + entry.value.len() > LIST_BYTES_MAX) {
+            if out.len() >= LIST_MAX
+                || (!out.is_empty() && bytes + entry.value.len() > LIST_BYTES_MAX)
+            {
                 return StoreReply::Entries(out, true);
             }
             bytes += entry.value.len();
@@ -222,7 +230,8 @@ impl LocalStore {
         }
         // Replacing a value takes only what the new one needs more.
         let had = old.as_ref().map_or(0, |e| HEADER + e.value.len());
-        if (HEADER + value.len()).saturating_sub(had) as u64 > crate::host::usable_space(&self.dir) {
+        if (HEADER + value.len()).saturating_sub(had) as u64 > crate::host::usable_space(&self.dir)
+        {
             return full();
         }
         let version = self.seq().max(old.map_or(0, |e| e.version)) + 1;
@@ -260,7 +269,11 @@ impl LocalStore {
         };
         // The removed version stays known, for the next write.
         let seq = self.seq().max(old.version);
-        let kept = write_atomic(&self.dir, &self.dir.join(SEQ), &[seq.to_string().as_bytes()]);
+        let kept = write_atomic(
+            &self.dir,
+            &self.dir.join(SEQ),
+            &[seq.to_string().as_bytes()],
+        );
         if let Err(e) = kept.and_then(|()| std::fs::remove_file(self.dir.join(key))) {
             return StoreReply::Unreachable(e.to_string());
         }
@@ -321,7 +334,9 @@ mod tests {
         let mut s = LocalStore::new(s.dir.clone());
         let c = stored(s.set("a", b"3", Some(0))).version;
         assert!(c > b);
-        let StoreReply::Entry(Some(e)) = s.get("a") else { panic!() };
+        let StoreReply::Entry(Some(e)) = s.get("a") else {
+            panic!()
+        };
         assert_eq!((e.value.as_slice(), e.version), (&b"3"[..], c));
         assert!(e.modified > 0 && e.author_id.is_empty());
     }
@@ -330,9 +345,14 @@ mod tests {
     fn conditional_writes() {
         let (_dir, mut s) = store();
         let v = stored(s.set("k", b"1", Some(0))).version;
-        let StoreReply::Conflict(Some(e)) = s.set("k", b"2", Some(0)) else { panic!() };
+        let StoreReply::Conflict(Some(e)) = s.set("k", b"2", Some(0)) else {
+            panic!()
+        };
         assert_eq!(e.version, v);
-        assert!(matches!(s.set("k", b"2", Some(v + 1)), StoreReply::Conflict(Some(_))));
+        assert!(matches!(
+            s.set("k", b"2", Some(v + 1)),
+            StoreReply::Conflict(Some(_))
+        ));
         let w = stored(s.set("k", b"2", Some(v))).version;
         assert!(matches!(s.remove("k", Some(v)), StoreReply::Conflict(Some(e)) if e.version == w));
         assert_eq!(s.remove("k", Some(w)), StoreReply::Removed);
@@ -347,10 +367,14 @@ mod tests {
             stored(s.set(&format!("n.{i:03}"), b"v", None));
         }
         stored(s.set("other", b"v", None));
-        let StoreReply::Entries(first, true) = s.list("n.", "") else { panic!() };
+        let StoreReply::Entries(first, true) = s.list("n.", "") else {
+            panic!()
+        };
         assert_eq!(first.len(), 64);
         assert_eq!(first[0].key, "n.000");
-        let StoreReply::Entries(rest, false) = s.list("n.", &first[63].key) else { panic!() };
+        let StoreReply::Entries(rest, false) = s.list("n.", &first[63].key) else {
+            panic!()
+        };
         assert_eq!(rest.len(), 6);
         assert_eq!(rest[5].key, "n.069");
         // About 16 KiB of values, and always one entry.
@@ -358,11 +382,15 @@ mod tests {
         for k in ["big.a", "big.b", "big.c"] {
             stored(s.set(k, &big, None));
         }
-        let StoreReply::Entries(piece, true) = s.list("big.", "") else { panic!() };
+        let StoreReply::Entries(piece, true) = s.list("big.", "") else {
+            panic!()
+        };
         assert_eq!(piece.len(), 1);
         let huge = vec![0; VALUE_MAX];
         stored(s.set("huge", &huge, None));
-        let StoreReply::Entries(one, false) = s.list("huge", "") else { panic!() };
+        let StoreReply::Entries(one, false) = s.list("huge", "") else {
+            panic!()
+        };
         assert_eq!(one[0].value.len(), VALUE_MAX);
     }
 
@@ -371,12 +399,18 @@ mod tests {
         let (_dir, mut s) = store();
         std::fs::create_dir_all(&s.dir).unwrap();
         std::fs::write(s.dir.join("seed"), "42").unwrap();
-        let StoreReply::Entry(Some(e)) = s.get("seed") else { panic!() };
+        let StoreReply::Entry(Some(e)) = s.get("seed") else {
+            panic!()
+        };
         assert_eq!(e.value, b"42");
         assert!(e.version > 1);
         let w = stored(s.set("seed", b"43", Some(e.version))).version;
         assert!(w > e.version);
-        assert!(std::fs::read(s.dir.join("seed")).unwrap().starts_with(&MAGIC));
+        assert!(
+            std::fs::read(s.dir.join("seed"))
+                .unwrap()
+                .starts_with(&MAGIC)
+        );
     }
 
     #[test]
@@ -384,7 +418,10 @@ mod tests {
         let (_dir, mut s) = store();
         assert!(matches!(s.set("a/b", b"x", None), StoreReply::Refused(_)));
         assert!(matches!(s.get(".seq"), StoreReply::Refused(_)));
-        assert!(matches!(s.set("k", &vec![0; VALUE_MAX + 1], None), StoreReply::Refused(_)));
+        assert!(matches!(
+            s.set("k", &vec![0; VALUE_MAX + 1], None),
+            StoreReply::Refused(_)
+        ));
         assert_eq!(s.get("k"), StoreReply::Entry(None));
         assert_eq!(s.list("", ""), StoreReply::Entries(Vec::new(), false));
     }

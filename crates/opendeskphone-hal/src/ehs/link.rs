@@ -178,7 +178,13 @@ pub(super) fn drain(port: &mut dyn EhsPort) {
 /// as the adapter answers; then the next protocol; then a pause.  With
 /// [`EhsHost::wifi_adapter`], each round first listens for a Wi-Fi adapter,
 /// whatever the mode, and returns when one is heard.
-pub fn run(port: &mut dyn EhsPort, mode: EhsMode, identity: Identity, timing: &Timing, host: &mut dyn EhsHost) -> Result<Ended> {
+pub fn run(
+    port: &mut dyn EhsPort,
+    mode: EhsMode,
+    identity: Identity,
+    timing: &Timing,
+    host: &mut dyn EhsHost,
+) -> Result<Ended> {
     loop {
         if host.wifi_adapter() && super::wifi::heard(port, timing, host)? {
             log::info!("ehs: Wi-Fi adapter detected");

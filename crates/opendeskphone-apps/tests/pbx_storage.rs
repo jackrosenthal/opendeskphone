@@ -19,7 +19,13 @@ fn two_phones() -> (Rig, Rig) {
     (alice, bob)
 }
 
-fn set(store: &FakeStore, scope: StoreScope, key: &str, value: &str, expect: Option<u64>) -> StoreReply {
+fn set(
+    store: &FakeStore,
+    scope: StoreScope,
+    key: &str,
+    value: &str,
+    expect: Option<u64>,
+) -> StoreReply {
     store.run(StoreOp::Set {
         app: "probe".into(),
         scope,
@@ -44,12 +50,18 @@ fn a_shared_key_written_on_one_phone_is_read_on_another() {
     bob.softkey("probe", "Top");
     assert_eq!(bob.ui.texts("probe"), ["top=Alice,Bob"]);
     assert_eq!(
-        alice.app_data.value("probe", StoreScope::Shared, "best/top").as_deref(),
+        alice
+            .app_data
+            .value("probe", StoreScope::Shared, "best/top")
+            .as_deref(),
         Some(&b"Alice,Bob"[..])
     );
     // The list names who wrote each entry.
     alice.softkey("probe", "Board");
-    assert_eq!(alice.ui.texts("probe"), ["board=best/top:Alice,Bob@Bob more=false"]);
+    assert_eq!(
+        alice.ui.texts("probe"),
+        ["board=best/top:Alice,Bob@Bob more=false"]
+    );
 }
 
 #[test]
@@ -110,7 +122,11 @@ fn an_app_that_meets_a_conflict_writes_again_over_the_newer_entry() {
             _ => None,
         })
         .collect();
-    assert_eq!(writes.len(), 2, "one refused write and one over the newer entry");
+    assert_eq!(
+        writes.len(),
+        2,
+        "one refused write and one over the newer entry"
+    );
     assert_eq!(writes[0], Some(0));
     assert!(writes[1].is_some_and(|v| v > 0));
 }
@@ -174,7 +190,10 @@ fn a_watching_app_hears_of_another_phones_change() {
     bob.softkey("probe", "Top");
     assert_eq!(bob.ui.texts("probe"), ["top=Bob"]);
     alice.settle();
-    assert_eq!(alice.ui.texts("probe"), ["changed=StorageLocation::PbxShared:best/top"]);
+    assert_eq!(
+        alice.ui.texts("probe"),
+        ["changed=StorageLocation::PbxShared:best/top"]
+    );
 
     // An app that has stopped watches no longer.
     alice.mgr.close("probe");
@@ -199,19 +218,31 @@ fn a_phone_of_another_tenant_has_another_store() {
 fn an_app_is_told_when_the_pbx_cannot_be_reached_and_when_it_can_again() {
     let (mut alice, _bob) = two_phones();
     alice.softkey("probe", "Who");
-    assert_eq!(alice.ui.texts("probe"), ["who=Some(\"101/Alice/101\") online=true"]);
+    assert_eq!(
+        alice.ui.texts("probe"),
+        ["who=Some(\"101/Alice/101\") online=true"]
+    );
 
     alice.app_data.set_online(false);
     alice.softkey("probe", "Who");
     // Who the user is, the phone learned when it last reached the PBX.
-    assert_eq!(alice.ui.texts("probe"), ["who=Some(\"101/Alice/101\") online=false"]);
+    assert_eq!(
+        alice.ui.texts("probe"),
+        ["who=Some(\"101/Alice/101\") online=false"]
+    );
     alice.softkey("probe", "Save");
-    assert_eq!(alice.ui.texts("probe"), ["unreachable=not attached to a DPMA server"]);
+    assert_eq!(
+        alice.ui.texts("probe"),
+        ["unreachable=not attached to a DPMA server"]
+    );
     // Nothing was kept to send later.
     alice.app_data.set_online(true);
     alice.settle();
     assert_eq!(alice.ui.texts("probe"), ["online"]);
-    assert_eq!(alice.app_data.value("probe", StoreScope::User, "progress"), None);
+    assert_eq!(
+        alice.app_data.value("probe", StoreScope::User, "progress"),
+        None
+    );
     // The app writes again.
     alice.softkey("probe", "Save");
     assert_eq!(alice.ui.texts("probe"), ["saved=level 5 by Alice (101)"]);

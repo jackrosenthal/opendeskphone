@@ -1,6 +1,7 @@
 //! Native screens and the generic building blocks they share (menu, text
 //! entry, information list, confirmation, level adjuster).
 
+use crate::UiConfig;
 use crate::appview::{Font, InputMode};
 use crate::gfx::{Canvas, HAlign, IRect};
 use crate::multitap::{MultiTap, Pick, SymbolPicker};
@@ -8,7 +9,6 @@ use crate::skin::Theme;
 use crate::strings as tr;
 use crate::touch::Hit;
 use crate::widgets::{self, Edit, ListState};
-use crate::UiConfig;
 use opendeskphone_hal::Lamp;
 use opendeskphone_state::{Command, Key, LampColor, Model, State, Store};
 
@@ -269,7 +269,14 @@ pub(crate) struct Item {
 
 impl Item {
     pub fn new(label: impl Into<String>, act: impl Fn(&Cx) -> Nav + Send + 'static) -> Item {
-        Item { icon: None, label: label.into(), value: String::new(), act: Box::new(act), switch: None, destructive: false }
+        Item {
+            icon: None,
+            label: label.into(),
+            value: String::new(),
+            act: Box::new(act),
+            switch: None,
+            destructive: false,
+        }
     }
     /// A setting that is on or off.  On the touch skin the item has a
     /// switch at its right ([`widgets::switch`]) in place of its value,
@@ -308,10 +315,24 @@ pub(crate) struct Menu {
 }
 
 impl Menu {
-    pub fn new(name: &'static str, title: impl Into<String>, build: impl Fn(&Cx) -> Vec<Item> + Send + 'static) -> Menu {
-        Menu { name, title: title.into(), build: Box::new(build), st: ListState::default(), numbered: true }
+    pub fn new(
+        name: &'static str,
+        title: impl Into<String>,
+        build: impl Fn(&Cx) -> Vec<Item> + Send + 'static,
+    ) -> Menu {
+        Menu {
+            name,
+            title: title.into(),
+            build: Box::new(build),
+            st: ListState::default(),
+            numbered: true,
+        }
     }
-    pub fn boxed(name: &'static str, title: impl Into<String>, build: impl Fn(&Cx) -> Vec<Item> + Send + 'static) -> Box<dyn Screen> {
+    pub fn boxed(
+        name: &'static str,
+        title: impl Into<String>,
+        build: impl Fn(&Cx) -> Vec<Item> + Send + 'static,
+    ) -> Box<dyn Screen> {
         Box::new(Self::new(name, title, build))
     }
     fn activate(&mut self, cx: &Cx, idx: usize) -> Nav {
@@ -372,7 +393,11 @@ impl Screen for Menu {
             Key::Cancel | Key::Left => Nav::Pop,
             Key::Digit(d) if self.numbered => {
                 let idx = if d == 0 { 9 } else { d as usize - 1 };
-                if idx < len { self.activate(cx, idx) } else { Nav::Stay }
+                if idx < len {
+                    self.activate(cx, idx)
+                } else {
+                    Nav::Stay
+                }
             }
             _ => Nav::Ignored,
         }
@@ -395,29 +420,67 @@ impl Screen for Menu {
             th.pad
         };
         let f = th.font(Font::Normal);
-        widgets::list(c, th, widgets::body_rows(th, body), items.len(), &mut self.st, th.row_h, !th.touch(), |c, r, i, sel, fg| {
-            let it = &items[i];
-            let (num, rest) = r.split_left(num_w);
-            if let Some(icon) = it.icon.and_then(|n| th.icon(n)) {
-                c.icon_in(icon, num, fg);
-            } else if numbered && i < 10 {
-                let n = if i == 9 { 0 } else { i + 1 };
-                c.text_in(f, num, &n.to_string(), if sel { fg } else { th.secondary }, HAlign::Center);
-            }
-            let mut rest = IRect { w: rest.w - th.pad, ..rest };
-            // Touch: the switch says the state, in place of the value.
-            let switched = it.switch.filter(|_| th.touch());
-            if let Some(on) = switched {
-                let sw = widgets::switch(c, th, IRect { w: rest.w - th.pad, ..rest }, on);
-                rest.w = sw.x - th.pad - rest.x;
-            }
-            let label_fg = if it.destructive && !th.gray && !sel { th.error } else { fg };
-            if it.value.is_empty() || switched.is_some() {
-                c.text_in(f, rest, &it.label, label_fg, HAlign::Left);
-            } else {
-                widgets::key_value(c, th, rest, &it.label, &it.value, label_fg, if sel { fg } else { th.secondary });
-            }
-        });
+        widgets::list(
+            c,
+            th,
+            widgets::body_rows(th, body),
+            items.len(),
+            &mut self.st,
+            th.row_h,
+            !th.touch(),
+            |c, r, i, sel, fg| {
+                let it = &items[i];
+                let (num, rest) = r.split_left(num_w);
+                if let Some(icon) = it.icon.and_then(|n| th.icon(n)) {
+                    c.icon_in(icon, num, fg);
+                } else if numbered && i < 10 {
+                    let n = if i == 9 { 0 } else { i + 1 };
+                    c.text_in(
+                        f,
+                        num,
+                        &n.to_string(),
+                        if sel { fg } else { th.secondary },
+                        HAlign::Center,
+                    );
+                }
+                let mut rest = IRect {
+                    w: rest.w - th.pad,
+                    ..rest
+                };
+                // Touch: the switch says the state, in place of the value.
+                let switched = it.switch.filter(|_| th.touch());
+                if let Some(on) = switched {
+                    let sw = widgets::switch(
+                        c,
+                        th,
+                        IRect {
+                            w: rest.w - th.pad,
+                            ..rest
+                        },
+                        on,
+                    );
+                    rest.w = sw.x - th.pad - rest.x;
+                }
+                let label_fg = if it.destructive && !th.gray && !sel {
+                    th.error
+                } else {
+                    fg
+                };
+                if it.value.is_empty() || switched.is_some() {
+                    c.text_in(f, rest, &it.label, label_fg, HAlign::Left);
+                } else {
+                    widgets::key_value(
+                        c,
+                        th,
+                        rest,
+                        &it.label,
+                        &it.value,
+                        label_fg,
+                        if sel { fg } else { th.secondary },
+                    );
+                }
+            },
+        );
     }
 }
 
@@ -542,20 +605,58 @@ impl EditScreen {
         let th = cx.th;
         let (top, keys) = body.split_bottom(crate::osk::Keyboard::height(th));
         let inset = th.pad * 2;
-        self.field = IRect::new(top.x + inset, top.bottom() - inset - th.touch_min, top.w - 2 * inset, th.touch_min);
+        self.field = IRect::new(
+            top.x + inset,
+            top.bottom() - inset - th.touch_min,
+            top.w - 2 * inset,
+            th.touch_min,
+        );
         if self.masked() {
             let w = th.touch_min * 2;
-            let button = IRect { x: self.field.right() - w, w, ..self.field };
-            widgets::button_styled(c, th, button, self.reveal_label(), widgets::ButtonStyle::Secondary, Hit::Custom(EDIT_REVEAL));
+            let button = IRect {
+                x: self.field.right() - w,
+                w,
+                ..self.field
+            };
+            widgets::button_styled(
+                c,
+                th,
+                button,
+                self.reveal_label(),
+                widgets::ButtonStyle::Secondary,
+                Hit::Custom(EDIT_REVEAL),
+            );
             self.field.w -= w + th.pad;
         }
         let pending = self.tap.pending(cx.now_ms);
         let mode = self.shown_mode();
-        widgets::text_field(c, th, self.field, &self.text, self.cursor as usize, mode, true, pending, "", Font::Normal);
+        widgets::text_field(
+            c,
+            th,
+            self.field,
+            &self.text,
+            self.cursor as usize,
+            mode,
+            true,
+            pending,
+            "",
+            Font::Normal,
+        );
         // (A touch in the field moves the cursor: nothing is pressed.)
         c.hit_quiet(self.field, Hit::Custom(EDIT_FIELD));
-        let above = IRect::new(self.field.x, self.field.y - th.pad - th.line_h, self.field.w, th.line_h);
-        c.text_in(th.font(Font::Normal), above, self.hint, th.secondary, HAlign::Left);
+        let above = IRect::new(
+            self.field.x,
+            self.field.y - th.pad - th.line_h,
+            self.field.w,
+            th.line_h,
+        );
+        c.text_in(
+            th.font(Font::Normal),
+            above,
+            self.hint,
+            th.secondary,
+            HAlign::Left,
+        );
         self.kb.draw(c, th, keys);
     }
 }
@@ -574,17 +675,40 @@ impl Screen for EditScreen {
             return Vec::new();
         }
         if self.picker.is_open() {
-            return vec![soft(1, tr::SELECT), soft(0, ""), soft(0, ""), soft(4, tr::BACK)];
+            return vec![
+                soft(1, tr::SELECT),
+                soft(0, ""),
+                soft(0, ""),
+                soft(4, tr::BACK),
+            ];
         }
-        let reveal = if self.masked() { soft(2, self.reveal_label()) } else { soft(0, "") };
-        vec![soft(1, tr::OK), reveal, soft(3, tr::DELETE), soft(4, tr::CANCEL)]
+        let reveal = if self.masked() {
+            soft(2, self.reveal_label())
+        } else {
+            soft(0, "")
+        };
+        vec![
+            soft(1, tr::OK),
+            reveal,
+            soft(3, tr::DELETE),
+            soft(4, tr::CANCEL),
+        ]
     }
     fn tap(&mut self, cx: &Cx, hit: Hit, x: i32, _y: i32) -> Nav {
         if hit == Hit::Custom(EDIT_FIELD) {
             let pending = self.tap.pending(cx.now_ms);
             self.tap.reset();
             let mode = self.shown_mode();
-            let at = widgets::text_field_cursor_at(cx.th, self.field, &self.text, self.cursor as usize, mode, pending, Font::Normal, x);
+            let at = widgets::text_field_cursor_at(
+                cx.th,
+                self.field,
+                &self.text,
+                self.cursor as usize,
+                mode,
+                pending,
+                Font::Normal,
+                x,
+            );
             self.cursor = at as u16;
             return Nav::Stay;
         }
@@ -592,7 +716,10 @@ impl Screen for EditScreen {
             self.revealed = !self.revealed;
             return Nav::Stay;
         }
-        match self.kb.edit(hit, &mut self.text, &mut self.cursor, self.max_len) {
+        match self
+            .kb
+            .edit(hit, &mut self.text, &mut self.cursor, self.max_len)
+        {
             Some(crate::osk::Press::Done) => (self.done)(cx, &self.text),
             Some(_) => {
                 self.tap.reset();
@@ -638,7 +765,15 @@ impl Screen for EditScreen {
                 self.picker.open();
                 Nav::Stay
             }
-            _ => match widgets::edit_key(&mut self.text, &mut self.cursor, self.mode, self.max_len, &mut self.tap, key, cx.now_ms) {
+            _ => match widgets::edit_key(
+                &mut self.text,
+                &mut self.cursor,
+                self.mode,
+                self.max_len,
+                &mut self.tap,
+                key,
+                cx.now_ms,
+            ) {
                 Edit::Ignored => Nav::Ignored,
                 _ => Nav::Stay,
             },
@@ -658,18 +793,45 @@ impl Screen for EditScreen {
             (false, true) => 2 * (th.pad + th.line_h),
             (false, false) => 0,
         };
-        let r = IRect::new(body.x + th.pad * 2, body.y + (body.h - h - under) / 2, body.w - th.pad * 4, h);
+        let r = IRect::new(
+            body.x + th.pad * 2,
+            body.y + (body.h - h - under) / 2,
+            body.w - th.pad * 4,
+            h,
+        );
         let mode = self.shown_mode();
-        widgets::text_field(c, th, r, &self.text, self.cursor as usize, mode, true, self.tap.pending(cx.now_ms), "", Font::Normal);
+        widgets::text_field(
+            c,
+            th,
+            r,
+            &self.text,
+            self.cursor as usize,
+            mode,
+            true,
+            self.tap.pending(cx.now_ms),
+            "",
+            Font::Normal,
+        );
         let mut below = IRect::new(r.x, r.bottom() + th.pad, r.w, th.line_h);
         if self.picker.is_open() {
-            return widgets::symbol_grid(c, th, IRect { h: grid_h, ..below }, self.picker.selected());
+            return widgets::symbol_grid(
+                c,
+                th,
+                IRect { h: grid_h, ..below },
+                self.picker.selected(),
+            );
         }
         if self.multitap() {
             widgets::tap_strip(c, th, below, &self.tap, cx.now_ms, tr::TYPING_HINT);
             below.y += th.line_h + th.pad;
         }
-        c.text_in(th.font(Font::Normal), below, self.hint, th.secondary, HAlign::Center);
+        c.text_in(
+            th.font(Font::Normal),
+            below,
+            self.hint,
+            th.secondary,
+            HAlign::Center,
+        );
     }
     fn deadline(&self, cx: &Cx) -> Option<u64> {
         self.tap.deadline_ms().filter(|d| *d > cx.now_ms)
@@ -688,8 +850,17 @@ pub(crate) struct Info {
 }
 
 impl Info {
-    pub fn boxed(name: &'static str, title: impl Into<String>, build: impl Fn(&Cx) -> Vec<(String, String)> + Send + 'static) -> Box<dyn Screen> {
-        Box::new(Info { name, title: title.into(), build: Box::new(build), st: ListState::default() })
+    pub fn boxed(
+        name: &'static str,
+        title: impl Into<String>,
+        build: impl Fn(&Cx) -> Vec<(String, String)> + Send + 'static,
+    ) -> Box<dyn Screen> {
+        Box::new(Info {
+            name,
+            title: title.into(),
+            build: Box::new(build),
+            st: ListState::default(),
+        })
     }
 }
 
@@ -739,8 +910,16 @@ impl Screen for Info {
         let rows = (self.build)(cx);
         // Stock (color): 32-pixel rows from y 42 with a hairline under
         // each, text inset 15 pixels.
-        let (row_h, top, inset) = if th.gray { (th.line_h, 0, th.pad + 2) } else { (Self::row_h(th), 2, th.title_pad) };
-        let area = IRect { y: body.y + top, h: body.h - top, ..body };
+        let (row_h, top, inset) = if th.gray {
+            (th.line_h, 0, th.pad + 2)
+        } else {
+            (Self::row_h(th), 2, th.title_pad)
+        };
+        let area = IRect {
+            y: body.y + top,
+            h: body.h - top,
+            ..body
+        };
         let visible = (area.h / row_h).max(1) as usize;
         self.st.scroll_within(rows.len(), visible);
         let bar = rows.len() > visible;
@@ -765,7 +944,14 @@ impl Screen for Info {
         }
         c.restore_clip(old);
         let at = self.st.top as i32 * row_h + self.st.drag;
-        widgets::scroll_bar(c, th, body, rows.len() as i32 * row_h, visible as i32 * row_h, at);
+        widgets::scroll_bar(
+            c,
+            th,
+            body,
+            rows.len() as i32 * row_h,
+            visible as i32 * row_h,
+            at,
+        );
     }
     fn deadline(&self, cx: &Cx) -> Option<u64> {
         Some(cx.now_ms + 1000)
@@ -794,8 +980,17 @@ pub(crate) struct Confirm {
 impl Confirm {
     /// A question with no title, whose action is labeled "OK" on the
     /// touch skin.
-    pub fn boxed(text: impl Into<String>, yes: impl Fn(&Cx) -> Nav + Send + 'static) -> Box<Confirm> {
-        Box::new(Confirm { title: String::new(), text: text.into(), action: tr::OK.into(), destructive: false, yes: Box::new(yes) })
+    pub fn boxed(
+        text: impl Into<String>,
+        yes: impl Fn(&Cx) -> Nav + Send + 'static,
+    ) -> Box<Confirm> {
+        Box::new(Confirm {
+            title: String::new(),
+            text: text.into(),
+            action: tr::OK.into(),
+            destructive: false,
+            yes: Box::new(yes),
+        })
     }
     /// Touch: the title of the card ("Factory reset").
     pub fn title(mut self: Box<Self>, title: impl Into<String>) -> Box<Confirm> {
@@ -821,30 +1016,73 @@ impl Confirm {
         let pad = th.pad * 2;
         let w = area.w - 2 * th.px(20);
         let inner_w = w - 2 * pad;
-        let title_h = if self.title.is_empty() { 0 } else { th.line_h + th.pad };
+        let title_h = if self.title.is_empty() {
+            0
+        } else {
+            th.line_h + th.pad
+        };
         let lines = f.wrap(&self.text, inner_w).len().max(1) as i32;
         let text_h = lines * th.line_h;
         let button_h = th.row_h;
         let h = pad + title_h + text_h + pad + button_h + pad;
-        let card = IRect::new(area.x + (area.w - w) / 2, area.y + ((area.h - h) / 2).max(0), w, h);
+        let card = IRect::new(
+            area.x + (area.w - w) / 2,
+            area.y + ((area.h - h) / 2).max(0),
+            w,
+            h,
+        );
         c.fill_round_aa(card.inset(-th.scale), th.px(9), th.sk_edge);
         c.fill_round_aa(card, th.px(8), th.modal_bg);
         let inner = card.inset(pad);
         let mut y = inner.y;
         if !self.title.is_empty() {
-            c.text_in(th.font(Font::Title), IRect::new(inner.x, y, inner.w, th.line_h), &self.title, th.fg, HAlign::Left);
+            c.text_in(
+                th.font(Font::Title),
+                IRect::new(inner.x, y, inner.w, th.line_h),
+                &self.title,
+                th.fg,
+                HAlign::Left,
+            );
             y += title_h;
         }
-        c.text_wrapped(f, IRect::new(inner.x, y, inner.w, text_h), &self.text, th.fg, HAlign::Left, th.line_h);
+        c.text_wrapped(
+            f,
+            IRect::new(inner.x, y, inner.w, text_h),
+            &self.text,
+            th.fg,
+            HAlign::Left,
+            th.line_h,
+        );
         // Cancel at the left, the action at the right, and room between
         // them for a finger to miss.  (The action's region is the first,
         // as its softkey is on the other skins.)
         let gap = th.px(12);
         let bw = (inner.w - gap) / 2;
         let row = IRect::new(inner.x, inner.bottom() - button_h, bw, button_h);
-        let style = if self.destructive { widgets::ButtonStyle::Destructive } else { widgets::ButtonStyle::Primary };
-        widgets::button_styled(c, th, IRect { x: inner.right() - bw, ..row }, &self.action, style, Hit::Soft(1));
-        widgets::button_styled(c, th, row, tr::CANCEL, widgets::ButtonStyle::Secondary, Hit::Soft(4));
+        let style = if self.destructive {
+            widgets::ButtonStyle::Destructive
+        } else {
+            widgets::ButtonStyle::Primary
+        };
+        widgets::button_styled(
+            c,
+            th,
+            IRect {
+                x: inner.right() - bw,
+                ..row
+            },
+            &self.action,
+            style,
+            Hit::Soft(1),
+        );
+        widgets::button_styled(
+            c,
+            th,
+            row,
+            tr::CANCEL,
+            widgets::ButtonStyle::Secondary,
+            Hit::Soft(4),
+        );
     }
 }
 
@@ -879,7 +1117,14 @@ impl Screen for Confirm {
         let inner = area.inset(th.pad * 2);
         let lines = f.wrap(&self.text, inner.w).len() as i32;
         let y = inner.y + ((inner.h - lines * th.line_h) / 2).max(0);
-        c.text_wrapped(f, IRect::new(inner.x, y, inner.w, inner.bottom() - y), &self.text, th.fg, HAlign::Center, th.line_h);
+        c.text_wrapped(
+            f,
+            IRect::new(inner.x, y, inner.w, inner.bottom() - y),
+            &self.text,
+            th.fg,
+            HAlign::Center,
+            th.line_h,
+        );
     }
 }
 
@@ -950,11 +1195,30 @@ impl Level {
     fn draw_touch(&mut self, cx: &Cx, c: &mut Canvas, body: IRect, level: u8) {
         let th = cx.th;
         let b = th.touch_min;
-        let row = IRect::new(body.x + th.pad * 2, body.y + (body.h - b) / 2, body.w - th.pad * 4, b);
+        let row = IRect::new(
+            body.x + th.pad * 2,
+            body.y + (body.h - b) / 2,
+            body.w - th.pad * 4,
+            b,
+        );
         let (minus, rest) = row.split_left(b);
         let (rest, plus) = rest.split_right(b);
-        widgets::button_styled(c, th, minus, "\u{2013}", widgets::ButtonStyle::Secondary, Hit::Custom(LEVEL_MINUS));
-        widgets::button_styled(c, th, plus, "+", widgets::ButtonStyle::Secondary, Hit::Custom(LEVEL_PLUS));
+        widgets::button_styled(
+            c,
+            th,
+            minus,
+            "\u{2013}",
+            widgets::ButtonStyle::Secondary,
+            Hit::Custom(LEVEL_MINUS),
+        );
+        widgets::button_styled(
+            c,
+            th,
+            plus,
+            "+",
+            widgets::ButtonStyle::Secondary,
+            Hit::Custom(LEVEL_PLUS),
+        );
         // The slider: a bar with round ends, filled to the level, and a
         // round knob at the level; the knob's middle goes from one end of
         // the track to the other.
@@ -965,14 +1229,27 @@ impl Level {
         let bar = IRect::new(slider.x, slider.y + (slider.h - bar_h) / 2, slider.w, bar_h);
         let at = self.track.x + self.track.w * level as i32 / self.max.max(1) as i32;
         c.fill_round_aa(bar, bar_h / 2, th.border);
-        c.fill_round_aa(IRect { w: at - bar.x, ..bar }, bar_h / 2, th.sel_bg);
+        c.fill_round_aa(
+            IRect {
+                w: at - bar.x,
+                ..bar
+            },
+            bar_h / 2,
+            th.sel_bg,
+        );
         let k = IRect::new(at - knob / 2, slider.y + (slider.h - knob) / 2, knob, knob);
         c.fill_round_aa(k, knob / 2, th.accent);
         // (The slider follows the finger: that is what it shows of it.)
         c.hit_quiet(rest, Hit::Custom(LEVEL_TRACK));
         // The level, large, above it.
         let text = IRect::new(body.x, row.y - th.pad * 2 - th.px(40), body.w, th.px(40));
-        c.text_in(th.font(Font::Large), text, &level.to_string(), th.fg, HAlign::Center);
+        c.text_in(
+            th.font(Font::Large),
+            text,
+            &level.to_string(),
+            th.fg,
+            HAlign::Center,
+        );
         c.text_in(
             th.font(Font::Normal),
             IRect::new(body.x, row.bottom() + th.pad, body.w, th.line_h),
@@ -1048,7 +1325,12 @@ impl Screen for Level {
             return self.draw_touch(cx, c, body, level);
         }
         let h = if th.gray { 10 } else { th.px(22) };
-        let r = IRect::new(body.x + th.pad * 3, body.y + (body.h - h) / 2, body.w - th.pad * 6, h);
+        let r = IRect::new(
+            body.x + th.pad * 3,
+            body.y + (body.h - h) / 2,
+            body.w - th.pad * 6,
+            h,
+        );
         widgets::progress(c, th, r, level as u32 * 100 / self.max.max(1) as u32);
         c.text_in(
             th.font(Font::Normal),
@@ -1067,15 +1349,33 @@ impl Screen for Level {
 
 /// A full-area centered message with an optional progress bar
 /// (provisioning progress, update).
-pub(crate) fn splash(c: &mut Canvas, th: &Theme, area: IRect, title: &str, text: &str, percent: Option<u32>) {
+pub(crate) fn splash(
+    c: &mut Canvas,
+    th: &Theme,
+    area: IRect,
+    title: &str,
+    text: &str,
+    percent: Option<u32>,
+) {
     let mut y = area.y + (area.h - 3 * th.line_h) / 2;
     if !title.is_empty() {
-        c.text_in(th.font(Font::Title), IRect::new(area.x + th.pad, y, area.w - 2 * th.pad, th.line_h), title, th.fg, HAlign::Center);
+        c.text_in(
+            th.font(Font::Title),
+            IRect::new(area.x + th.pad, y, area.w - 2 * th.pad, th.line_h),
+            title,
+            th.fg,
+            HAlign::Center,
+        );
         y += th.line_h;
     }
     let used = c.text_wrapped(
         th.font(Font::Normal),
-        IRect::new(area.x + th.pad, y, area.w - 2 * th.pad, (area.bottom() - y).max(th.line_h)),
+        IRect::new(
+            area.x + th.pad,
+            y,
+            area.w - 2 * th.pad,
+            (area.bottom() - y).max(th.line_h),
+        ),
         text,
         if th.gray { th.fg } else { th.secondary },
         HAlign::Center,
@@ -1085,7 +1385,12 @@ pub(crate) fn splash(c: &mut Canvas, th: &Theme, area: IRect, title: &str, text:
     if let Some(p) = percent {
         let h = if th.gray { 8 } else { th.px(14) };
         if y + h <= area.bottom() {
-            widgets::progress(c, th, IRect::new(area.x + area.w / 6, y, area.w * 2 / 3, h), p);
+            widgets::progress(
+                c,
+                th,
+                IRect::new(area.x + area.w / 6, y, area.w * 2 / 3, h),
+                p,
+            );
         }
     }
 }
@@ -1103,7 +1408,17 @@ mod tests {
         let st = store.snapshot();
         let cfg = UiConfig::default();
         let th = Theme::for_model(Model::D80);
-        let cx = Cx { store: &store, st: &st, th, model: Model::D80, cfg: &cfg, now_ms: 0, unix: 0, off_hook: false, idle_view: None };
+        let cx = Cx {
+            store: &store,
+            st: &st,
+            th,
+            model: Model::D80,
+            cfg: &cfg,
+            now_ms: 0,
+            unix: 0,
+            off_hook: false,
+            idle_view: None,
+        };
         let mut c = Canvas::new(th.width as u16, th.height as u16, false);
         c.set_nav(crate::gfx::NavCx { back: true });
         let area = c.bounds();
@@ -1121,10 +1436,16 @@ mod tests {
             let th = cx.th;
             let got = Arc::new(Mutex::new(None));
             let sink = got.clone();
-            let mut s = EditScreen::boxed("edit", "Server address", "ab", InputMode::Text, move |_, text| {
-                *sink.lock().unwrap() = Some(text.to_string());
-                Nav::Pop
-            })
+            let mut s = EditScreen::boxed(
+                "edit",
+                "Server address",
+                "ab",
+                InputMode::Text,
+                move |_, text| {
+                    *sink.lock().unwrap() = Some(text.to_string());
+                    Nav::Pop
+                },
+            )
             .action("Connect");
             // No softkeys, and no buttons of its own: the keyboard's
             // action key is the one control, and says what it does.
@@ -1136,10 +1457,16 @@ mod tests {
             // than from the sides of the screen.
             let keys_y = area.bottom() - Keyboard::height(th);
             let field = c.hit_rect(Hit::Custom(EDIT_FIELD)).unwrap();
-            assert!(field.bottom() <= keys_y && keys_y - field.bottom() <= field.x, "{field:?}");
+            assert!(
+                field.bottom() <= keys_y && keys_y - field.bottom() <= field.x,
+                "{field:?}"
+            );
             assert!(field.h >= th.touch_min);
             // The title bar's back button is the way out without the text.
-            assert_eq!(c.hit_rect(Hit::Key(Key::Cancel)), Some(IRect::new(0, 0, th.back_w, th.title_h)));
+            assert_eq!(
+                c.hit_rect(Hit::Key(Key::Cancel)),
+                Some(IRect::new(0, 0, th.back_w, th.title_h))
+            );
             assert!(matches!(s.key(cx, Key::Cancel), Nav::Pop));
             assert_eq!(*got.lock().unwrap(), None);
             // Typed, and taken by the action key.
@@ -1152,7 +1479,8 @@ mod tests {
     #[test]
     fn a_whole_number_has_a_pad_without_a_point_and_is_shown() {
         with_cx(|cx, c, area| {
-            let mut s = EditScreen::boxed("edit", "Timeout", "60", InputMode::Digits, |_, _| Nav::Pop);
+            let mut s =
+                EditScreen::boxed("edit", "Timeout", "60", InputMode::Digits, |_, _| Nav::Pop);
             redraw(&mut *s, cx, c, area);
             assert!(c.hit_rect(Cap::Char('5').hit()).is_some());
             assert!(c.hit_rect(Cap::Char('.').hit()).is_none());
@@ -1167,7 +1495,18 @@ mod tests {
         let field = IRect::new(0, 0, 400, 96);
         let draw = |mode: InputMode| {
             let mut c = Canvas::new(400, 96, false);
-            widgets::text_field(&mut c, th, field, "60", 2, mode, true, false, "", Font::Normal);
+            widgets::text_field(
+                &mut c,
+                th,
+                field,
+                "60",
+                2,
+                mode,
+                true,
+                false,
+                "",
+                Font::Normal,
+            );
             c.pixels().to_vec()
         };
         assert!(draw(InputMode::Digits) == draw(InputMode::Numeric));
@@ -1183,12 +1522,18 @@ mod tests {
             let action = c.hit_rect(Hit::Soft(1)).unwrap();
             assert_eq!(c.pixel(action.x + 12, action.y + 12), th.sel_bg);
             let without_title = c.pixels().to_vec();
-            let mut s = Confirm::boxed("This erases every setting, and the phone starts again.", |_| Nav::Home)
-                .title("Factory reset")
-                .action("Erase and restart")
-                .destructive();
+            let mut s = Confirm::boxed(
+                "This erases every setting, and the phone starts again.",
+                |_| Nav::Home,
+            )
+            .title("Factory reset")
+            .action("Erase and restart")
+            .destructive();
             redraw(&mut *s, cx, c, area);
-            let (action, cancel) = (c.hit_rect(Hit::Soft(1)).unwrap(), c.hit_rect(Hit::Soft(4)).unwrap());
+            let (action, cancel) = (
+                c.hit_rect(Hit::Soft(1)).unwrap(),
+                c.hit_rect(Hit::Soft(4)).unwrap(),
+            );
             // The action is red, at the right; Cancel is not.
             assert_eq!(c.pixel(action.x + 12, action.y + 12), th.sk_stop);
             assert_eq!(c.pixel(cancel.x + 12, cancel.y + 12), th.sk_bg);
@@ -1237,7 +1582,9 @@ mod tests {
             let r1 = c.hit_rect(row(1)).unwrap();
             assert_eq!(c.pixel(track.x + h / 2, r1.y + r1.h / 2), th.bg);
             let r2 = c.hit_rect(row(2)).unwrap();
-            let has = |r: IRect, color| (r.y..r.bottom()).any(|y| (r.x..r.x + 300).any(|x| c.pixel(x, y) == color));
+            let has = |r: IRect, color| {
+                (r.y..r.bottom()).any(|y| (r.x..r.x + 300).any(|x| c.pixel(x, y) == color))
+            };
             assert!(has(r2, th.error) && !has(r1, th.error));
         });
     }

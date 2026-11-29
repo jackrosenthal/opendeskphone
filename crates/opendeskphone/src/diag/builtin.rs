@@ -32,7 +32,12 @@ pub struct HealthCommand {}
 #[command(name = "log")]
 pub struct LogCommand {
     /// Show the last COUNT entries
-    #[arg(short = 'n', long = "lines", value_name = "COUNT", default_value_t = 200)]
+    #[arg(
+        short = 'n',
+        long = "lines",
+        value_name = "COUNT",
+        default_value_t = 200
+    )]
     count: usize,
     /// Keep showing entries as they are logged
     #[arg(short, long)]
@@ -65,7 +70,11 @@ pub fn register(ctx: &Context) {
                     crate::stock_version(),
                     ctx.model,
                     if ctx.sim { " simulator" } else { "" },
-                    if ctx.recovery.is_some() { " RECOVERY" } else { "" },
+                    if ctx.recovery.is_some() {
+                        " RECOVERY"
+                    } else {
+                        ""
+                    },
                     ctx.started.elapsed().as_secs(),
                 ))
                 .await;
@@ -81,9 +90,16 @@ pub fn register(ctx: &Context) {
             async move {
                 let mut text = String::new();
                 for (name, ok) in health.status() {
-                    text.push_str(&format!("{name:<12} {}\n", if ok { "ok" } else { "waiting" }));
+                    text.push_str(&format!(
+                        "{name:<12} {}\n",
+                        if ok { "ok" } else { "waiting" }
+                    ));
                 }
-                text.push_str(if health.is_healthy() { "healthy\n" } else { "not healthy\n" });
+                text.push_str(if health.is_healthy() {
+                    "healthy\n"
+                } else {
+                    "not healthy\n"
+                });
                 out.out(&text).await;
                 if health.is_healthy() { 0 } else { 1 }
             }

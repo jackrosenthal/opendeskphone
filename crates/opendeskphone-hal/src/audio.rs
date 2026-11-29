@@ -214,7 +214,10 @@ pub fn apply_board_gains(
     let ch = g.channel;
     let port = if g.port_b { 'B' } else { 'A' };
     mixer.set(&format!("CH{ch} Mic Capture Volume"), &[g.mic_db as i32])?;
-    mixer.set(&format!("CH{ch} Digital Capture Volume"), &[DIGITAL_GAIN_OFFSET])?;
+    mixer.set(
+        &format!("CH{ch} Digital Capture Volume"),
+        &[DIGITAL_GAIN_OFFSET],
+    )?;
     mixer.set(
         &format!("CH{ch} Digital Playback Volume"),
         &[DIGITAL_GAIN_OFFSET + g.playback_digital_db as i32],
@@ -225,7 +228,10 @@ pub fn apply_board_gains(
     )?;
     match g.sidetone_db {
         Some(db) => {
-            mixer.set(&format!("CH{ch} Sidetone Volume"), &[DIGITAL_GAIN_OFFSET + db as i32])?;
+            mixer.set(
+                &format!("CH{ch} Sidetone Volume"),
+                &[DIGITAL_GAIN_OFFSET + db as i32],
+            )?;
             mixer.set(&format!("CH{ch} Sidetone Switch"), &[1])?;
         }
         None => mixer.set(&format!("CH{ch} Sidetone Switch"), &[0])?,

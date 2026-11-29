@@ -33,7 +33,7 @@
 use crate::appview::{Color, Font, ThemeColor};
 use crate::atlas;
 use crate::font::FontData;
-use crate::gfx::{rgb, IRect, Rgb, GRAY};
+use crate::gfx::{GRAY, IRect, Rgb, rgb};
 use crate::icons::{Icon, IconRec};
 use opendeskphone_state::{Model, Skin};
 
@@ -247,9 +247,21 @@ const fn gray_theme(skin: Skin) -> Theme {
         scale: 1,
         touch_min: 0,
         back_w: 0,
-        fonts: if large { &atlas::FONTS_LARGE_GRAY } else { &atlas::FONTS_SMALL_GRAY },
-        icons: if large { atlas::ICONS_LARGE_GRAY } else { atlas::ICONS_SMALL_GRAY },
-        icon_data: if large { atlas::ICON_DATA_LARGE_GRAY } else { atlas::ICON_DATA_SMALL_GRAY },
+        fonts: if large {
+            &atlas::FONTS_LARGE_GRAY
+        } else {
+            &atlas::FONTS_SMALL_GRAY
+        },
+        icons: if large {
+            atlas::ICONS_LARGE_GRAY
+        } else {
+            atlas::ICONS_SMALL_GRAY
+        },
+        icon_data: if large {
+            atlas::ICON_DATA_LARGE_GRAY
+        } else {
+            atlas::ICON_DATA_SMALL_GRAY
+        },
         width: if large { 320 } else { 240 },
         height: if large { 160 } else { 120 },
         softkey_h: if large { 20 } else { 18 },
@@ -428,7 +440,11 @@ pub fn contrast(a: Rgb, b: Rgb) -> f32 {
     fn luminance(c: Rgb) -> f32 {
         let lin = |v: u32| {
             let v = (v & 255) as f32 / 255.0;
-            if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
         };
         0.2126 * lin(c >> 16) + 0.7152 * lin(c >> 8) + 0.0722 * lin(c)
     }
@@ -465,28 +481,118 @@ impl Palette {
         const GRAPHIC: f32 = GRAPHIC_CONTRAST;
         vec![
             ("text (fg) on the background (bg)", self.fg, self.bg, TEXT),
-            ("secondary text on the background (bg)", self.secondary, self.bg, TEXT),
-            ("title (title_fg) on the title bar (title_bg)", self.title_fg, self.title_bg, TEXT),
-            ("selected row (sel_fg on sel_bg)", self.sel_fg, self.sel_bg, TEXT),
-            ("text (fg) in a dialog (modal_bg)", self.fg, self.modal_bg, TEXT),
+            (
+                "secondary text on the background (bg)",
+                self.secondary,
+                self.bg,
+                TEXT,
+            ),
+            (
+                "title (title_fg) on the title bar (title_bg)",
+                self.title_fg,
+                self.title_bg,
+                TEXT,
+            ),
+            (
+                "selected row (sel_fg on sel_bg)",
+                self.sel_fg,
+                self.sel_bg,
+                TEXT,
+            ),
+            (
+                "text (fg) in a dialog (modal_bg)",
+                self.fg,
+                self.modal_bg,
+                TEXT,
+            ),
             ("text (fg) in an input", self.fg, self.input_bg(), TEXT),
-            ("placeholder (secondary) in an input", self.secondary, self.input_bg(), TEXT),
-            ("softkey label (sk_fg on sk_bg)", self.sk_fg, self.sk_bg, TEXT),
+            (
+                "placeholder (secondary) in an input",
+                self.secondary,
+                self.input_bg(),
+                TEXT,
+            ),
+            (
+                "softkey label (sk_fg on sk_bg)",
+                self.sk_fg,
+                self.sk_bg,
+                TEXT,
+            ),
             // Stock's own green softkey is 3.5 under its label.
-            ("label of the green softkey (sk_fg on sk_go)", self.sk_fg, self.sk_go, GRAPHIC),
-            ("label of the red softkey (sk_fg on sk_stop)", self.sk_fg, self.sk_stop, TEXT),
-            ("line-key label (tab_fg on tab_bg)", self.tab_fg, self.tab_bg, TEXT),
+            (
+                "label of the green softkey (sk_fg on sk_go)",
+                self.sk_fg,
+                self.sk_go,
+                GRAPHIC,
+            ),
+            (
+                "label of the red softkey (sk_fg on sk_stop)",
+                self.sk_fg,
+                self.sk_stop,
+                TEXT,
+            ),
+            (
+                "line-key label (tab_fg on tab_bg)",
+                self.tab_fg,
+                self.tab_bg,
+                TEXT,
+            ),
             ("active call card (fg on card)", self.fg, self.card, TEXT),
-            ("ringing call card (fg on card_ringing)", self.fg, self.card_ringing, TEXT),
-            ("held call card (fg on card_held)", self.fg, self.card_held, TEXT),
-            ("dark part of a call card (fg on card_dark)", self.fg, self.card_dark, TEXT),
-            ("error text on the background (bg)", self.error, self.bg, TEXT),
-            ("error icon in a dialog (modal_bg)", self.error, self.modal_bg, GRAPHIC),
-            ("warning icon (warn) in a dialog (modal_bg)", self.warn, self.modal_bg, GRAPHIC),
-            ("information icon (accent) in a dialog (modal_bg)", self.accent, self.modal_bg, GRAPHIC),
+            (
+                "ringing call card (fg on card_ringing)",
+                self.fg,
+                self.card_ringing,
+                TEXT,
+            ),
+            (
+                "held call card (fg on card_held)",
+                self.fg,
+                self.card_held,
+                TEXT,
+            ),
+            (
+                "dark part of a call card (fg on card_dark)",
+                self.fg,
+                self.card_dark,
+                TEXT,
+            ),
+            (
+                "error text on the background (bg)",
+                self.error,
+                self.bg,
+                TEXT,
+            ),
+            (
+                "error icon in a dialog (modal_bg)",
+                self.error,
+                self.modal_bg,
+                GRAPHIC,
+            ),
+            (
+                "warning icon (warn) in a dialog (modal_bg)",
+                self.warn,
+                self.modal_bg,
+                GRAPHIC,
+            ),
+            (
+                "information icon (accent) in a dialog (modal_bg)",
+                self.accent,
+                self.modal_bg,
+                GRAPHIC,
+            ),
             ("good on the background (bg)", self.good, self.bg, GRAPHIC),
-            ("focus ring (accent) on the background (bg)", self.accent, self.bg, GRAPHIC),
-            ("scroll thumb (secondary) on its track (border)", self.secondary, self.border, GRAPHIC),
+            (
+                "focus ring (accent) on the background (bg)",
+                self.accent,
+                self.bg,
+                GRAPHIC,
+            ),
+            (
+                "scroll thumb (secondary) on its track (border)",
+                self.secondary,
+                self.border,
+                GRAPHIC,
+            ),
         ]
     }
 
@@ -614,15 +720,23 @@ impl Theme {
     /// This skin (the color skin's, or the touch skin's, own theme) in
     /// the palette of a built-in wallpaper; the skin's own theme when the
     /// palette is the skin's own.  A gray skin has no palettes: itself.
-    pub fn in_wallpaper(&'static self, wallpaper: &'static crate::wallpaper::Wallpaper) -> &'static Theme {
-        static THEMES: [std::sync::OnceLock<Vec<Theme>>; 2] = [std::sync::OnceLock::new(), std::sync::OnceLock::new()];
+    pub fn in_wallpaper(
+        &'static self,
+        wallpaper: &'static crate::wallpaper::Wallpaper,
+    ) -> &'static Theme {
+        static THEMES: [std::sync::OnceLock<Vec<Theme>>; 2] =
+            [std::sync::OnceLock::new(), std::sync::OnceLock::new()];
         let (base, slot): (&'static Theme, usize) = match self.skin {
             Skin::Color => (&COLOR, 0),
             Skin::Touch => (Self::for_skin(Skin::Touch), 1),
             Skin::SmallGray | Skin::LargeGray => return self,
         };
         let all = crate::wallpaper::all();
-        let themes = THEMES[slot].get_or_init(|| all.iter().map(|w| base.with_palette(&w.palette())).collect());
+        let themes = THEMES[slot].get_or_init(|| {
+            all.iter()
+                .map(|w| base.with_palette(&w.palette()))
+                .collect()
+        });
         match all.iter().position(|w| w.id == wallpaper.id) {
             Some(i) if themes[i].palette() != base.palette() => &themes[i],
             _ => base,
@@ -647,7 +761,10 @@ impl Theme {
             Skin::SmallGray | Skin::LargeGray => return self,
         };
         let mut made = MADE.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some(th) = made.iter().find(|th| th.skin == base.skin && th.palette() == *palette) {
+        if let Some(th) = made
+            .iter()
+            .find(|th| th.skin == base.skin && th.palette() == *palette)
+        {
             return th;
         }
         let th: &'static Theme = Box::leak(Box::new(base.with_palette(palette)));
@@ -718,7 +835,10 @@ impl Theme {
 
     pub fn icon(&self, name: &str) -> Option<Icon> {
         let i = self.icons.binary_search_by(|r| r.name.cmp(name)).ok()?;
-        Some(Icon { rec: &self.icons[i], data: self.icon_data })
+        Some(Icon {
+            rec: &self.icons[i],
+            data: self.icon_data,
+        })
     }
 
     pub fn theme_color(&self, c: ThemeColor) -> Rgb {
@@ -756,7 +876,11 @@ impl Theme {
     #[inline(always)]
     pub const fn px(&self, color_px: i32) -> i32 {
         // (Without the touch skin, every skin's scale is 1.)
-        if cfg!(feature = "touch") { color_px * self.scale } else { color_px }
+        if cfg!(feature = "touch") {
+            color_px * self.scale
+        } else {
+            color_px
+        }
     }
 
     /// How many rows of buttons `n` softkeys take on the touch skin: up
@@ -779,13 +903,22 @@ impl Theme {
         // The rows before the last have `per` each.
         let per = n.div_ceil(rows);
         let row = i / per;
-        let in_row = (if row + 1 == rows { n - per * (rows - 1) } else { per }) as i32;
+        let in_row = (if row + 1 == rows {
+            n - per * (rows - 1)
+        } else {
+            per
+        }) as i32;
         let col = (i % per) as i32;
         // The space at the sides and between the buttons is the same.
         let gap = self.soft_x0;
         let x0 = gap + col * (self.width - gap) / in_row;
         let x1 = gap + (col + 1) * (self.width - gap) / in_row;
-        IRect::new(x0, self.soft_y - (rows - 1 - row) as i32 * self.softkey_h, x1 - x0 - gap, self.soft_h)
+        IRect::new(
+            x0,
+            self.soft_y - (rows - 1 - row) as i32 * self.softkey_h,
+            x1 - x0 - gap,
+            self.soft_h,
+        )
     }
 
     /// The app content area on the main screen.
@@ -796,7 +929,12 @@ impl Theme {
     /// The outline of softkey shape `i` (0..4): the rectangle that holds
     /// it, including the pointed part on the color skin.
     pub fn softkey_rect(&self, i: usize) -> IRect {
-        IRect::new(self.soft_x0 + i as i32 * self.soft_pitch, self.soft_y, self.soft_w, self.soft_h)
+        IRect::new(
+            self.soft_x0 + i as i32 * self.soft_pitch,
+            self.soft_y,
+            self.soft_w,
+            self.soft_h,
+        )
     }
 
     /// Line-key tab `i` (0 = beside line key 1), border included.

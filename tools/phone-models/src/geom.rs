@@ -19,7 +19,11 @@ impl V3 {
     }
 
     pub fn cross(self, o: V3) -> V3 {
-        v3(self.y * o.z - self.z * o.y, self.z * o.x - self.x * o.z, self.x * o.y - self.y * o.x)
+        v3(
+            self.y * o.z - self.z * o.y,
+            self.z * o.x - self.x * o.z,
+            self.x * o.y - self.y * o.x,
+        )
     }
 
     pub fn length(self) -> f64 {
@@ -120,7 +124,11 @@ impl Mesh {
     pub fn smooth_normals(&mut self) {
         let mut acc = vec![V3::default(); self.pos.len()];
         for t in self.idx.as_chunks::<3>().0 {
-            let (a, b, c) = (self.pos[t[0] as usize], self.pos[t[1] as usize], self.pos[t[2] as usize]);
+            let (a, b, c) = (
+                self.pos[t[0] as usize],
+                self.pos[t[1] as usize],
+                self.pos[t[2] as usize],
+            );
             let n = (b - a).cross(c - a);
             for &i in t {
                 acc[i as usize] = acc[i as usize] + n;
@@ -143,7 +151,9 @@ fn area2(pts: &[P2]) -> f64 {
 pub fn ccw(pts: &[P2]) -> Vec<P2> {
     let mut o: Vec<P2> = Vec::with_capacity(pts.len());
     for &p in pts {
-        if o.last().is_none_or(|q: &P2| (q.0 - p.0).hypot(q.1 - p.1) > 1e-7) {
+        if o.last()
+            .is_none_or(|q: &P2| (q.0 - p.0).hypot(q.1 - p.1) > 1e-7)
+        {
             o.push(p);
         }
     }
@@ -161,7 +171,9 @@ pub fn triangulate(pts: &[P2]) -> Vec<[usize; 3]> {
     let mut idx: Vec<usize> = (0..pts.len()).collect();
     let mut out = Vec::with_capacity(pts.len().saturating_sub(2));
     let cross = |a: P2, b: P2, c: P2| (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
-    let inside = |p: P2, a: P2, b: P2, c: P2| cross(a, b, p) >= -1e-12 && cross(b, c, p) >= -1e-12 && cross(c, a, p) >= -1e-12;
+    let inside = |p: P2, a: P2, b: P2, c: P2| {
+        cross(a, b, p) >= -1e-12 && cross(b, c, p) >= -1e-12 && cross(c, a, p) >= -1e-12
+    };
     let mut stuck = 0;
     let mut i = 0;
     while idx.len() > 3 {
@@ -175,7 +187,10 @@ pub fn triangulate(pts: &[P2]) -> Vec<[usize; 3]> {
                     let p = pts[j];
                     // A point on the ear's corner (a repeated position) does
                     // not block the ear.
-                    !inside(p, a, b, c) || [a, b, c].iter().any(|q| (q.0 - p.0).hypot(q.1 - p.1) < 1e-9)
+                    !inside(p, a, b, c)
+                        || [a, b, c]
+                            .iter()
+                            .any(|q| (q.0 - p.0).hypot(q.1 - p.1) < 1e-9)
                 }
             });
         // A degenerate corner (no area) is dropped, and when nothing is an
@@ -255,15 +270,30 @@ pub fn arched(x: f64, y: f64, w: f64, h: f64, r: f64, a: f64, n: usize) -> Vec<P
         (u, top(u))
     }));
     pts.push((x + w - r, top(x + w - r)));
-    pts.extend(quad_pts((x + w - r, top(x + w - r)), (x + w, y + a), (x + w, y + a + r), 6));
+    pts.extend(quad_pts(
+        (x + w - r, top(x + w - r)),
+        (x + w, y + a),
+        (x + w, y + a + r),
+        6,
+    ));
     pts.push((x + w, y + h - a - r));
-    pts.extend(quad_pts((x + w, y + h - a - r), (x + w, y + h - a), (x + w - r, bot(x + w - r)), 6));
+    pts.extend(quad_pts(
+        (x + w, y + h - a - r),
+        (x + w, y + h - a),
+        (x + w - r, bot(x + w - r)),
+        6,
+    ));
     pts.extend((1..n).map(|i| {
         let u = x + w - r - (w - 2.0 * r) * i as f64 / n as f64;
         (u, bot(u))
     }));
     pts.push((x + r, bot(x + r)));
-    pts.extend(quad_pts((x + r, bot(x + r)), (x, y + h - a), (x, y + h - a - r), 6));
+    pts.extend(quad_pts(
+        (x + r, bot(x + r)),
+        (x, y + h - a),
+        (x, y + h - a - r),
+        6,
+    ));
     pts
 }
 
@@ -278,7 +308,10 @@ pub fn prism(pts: &[P2], z0: f64, z1: f64, bevel: f64, segs: usize) -> Mesh {
         lo = (lo.0.min(p.0), lo.1.min(p.1));
         hi = (hi.0.max(p.0), hi.1.max(p.1));
     }
-    let b = bevel.min((z1 - z0) * 0.49).min((hi.0 - lo.0).min(hi.1 - lo.1) * 0.45).max(0.0);
+    let b = bevel
+        .min((z1 - z0) * 0.49)
+        .min((hi.0 - lo.0).min(hi.1 - lo.1) * 0.45)
+        .max(0.0);
     let segs = if b > 0.0 { segs.max(1) } else { 0 };
 
     // Each corner: the outward normal of the edge before and after, and the
@@ -303,7 +336,12 @@ pub fn prism(pts: &[P2], z0: f64, z1: f64, bevel: f64, segs: usize) -> Mesh {
             let m = if ml > 1e-9 { (mx / ml, my / ml) } else { a };
             let cos_half = (m.0 * a.0 + m.1 * a.1).max(0.25);
             let split = a.0 * c.0 + a.1 * c.1 < 40f64.to_radians().cos();
-            Corner { n_in: a, n_out: c, miter: (m.0 / cos_half, m.1 / cos_half), split }
+            Corner {
+                n_in: a,
+                n_out: c,
+                miter: (m.0 / cos_half, m.1 / cos_half),
+                split,
+            }
         })
         .collect();
 
@@ -316,7 +354,12 @@ pub fn prism(pts: &[P2], z0: f64, z1: f64, bevel: f64, segs: usize) -> Mesh {
     } else {
         for k in 0..=segs {
             let f = std::f64::consts::FRAC_PI_2 * k as f64 / segs as f64;
-            rings.push((b * (1.0 - f.sin()), z0 + b * (1.0 - f.cos()), f.sin(), -f.cos()));
+            rings.push((
+                b * (1.0 - f.sin()),
+                z0 + b * (1.0 - f.cos()),
+                f.sin(),
+                -f.cos(),
+            ));
         }
         for k in 0..=segs {
             let f = std::f64::consts::FRAC_PI_2 * k as f64 / segs as f64;
@@ -325,7 +368,12 @@ pub fn prism(pts: &[P2], z0: f64, z1: f64, bevel: f64, segs: usize) -> Mesh {
     }
 
     let mut m = Mesh::default();
-    let at = |i: usize, inset: f64| (pts[i].0 - corners[i].miter.0 * inset, pts[i].1 - corners[i].miter.1 * inset);
+    let at = |i: usize, inset: f64| {
+        (
+            pts[i].0 - corners[i].miter.0 * inset,
+            pts[i].1 - corners[i].miter.1 * inset,
+        )
+    };
     // Per ring, per corner: the vertex that the edge into the corner uses,
     // and the one that the edge out of the corner uses.
     let mut cols: Vec<Vec<(u32, u32)>> = Vec::with_capacity(rings.len());
@@ -350,7 +398,12 @@ pub fn prism(pts: &[P2], z0: f64, z1: f64, bevel: f64, segs: usize) -> Mesh {
     for k in 0..rings.len() - 1 {
         for i in 0..n {
             let j = (i + 1) % n;
-            m.quad(cols[k][i].1, cols[k][j].0, cols[k + 1][j].0, cols[k + 1][i].1);
+            m.quad(
+                cols[k][i].1,
+                cols[k][j].0,
+                cols[k + 1][j].0,
+                cols[k + 1][i].1,
+            );
         }
     }
     // The caps.
@@ -378,7 +431,11 @@ pub fn tube(path: &[V3], r: f64, sides: usize) -> Mesh {
     let mut m = Mesh::default();
     let tangent = |i: usize| (path[(i + 1).min(n - 1)] - path[i.saturating_sub(1)]).normalized();
     let t0 = tangent(0);
-    let helper = if t0.z.abs() < 0.9 { v3(0.0, 0.0, 1.0) } else { v3(1.0, 0.0, 0.0) };
+    let helper = if t0.z.abs() < 0.9 {
+        v3(0.0, 0.0, 1.0)
+    } else {
+        v3(1.0, 0.0, 0.0)
+    };
     let mut side = t0.cross(helper).normalized();
     for (i, &p) in path.iter().enumerate() {
         let t = tangent(i);
@@ -394,7 +451,12 @@ pub fn tube(path: &[V3], r: f64, sides: usize) -> Mesh {
         for k in 0..sides {
             let k1 = (k + 1) % sides;
             let s = sides as u32;
-            let (a, b, c, d) = (i as u32 * s + k as u32, i as u32 * s + k1 as u32, (i as u32 + 1) * s + k1 as u32, (i as u32 + 1) * s + k as u32);
+            let (a, b, c, d) = (
+                i as u32 * s + k as u32,
+                i as u32 * s + k1 as u32,
+                (i as u32 + 1) * s + k1 as u32,
+                (i as u32 + 1) * s + k as u32,
+            );
             m.quad(a, b, c, d);
         }
     }

@@ -21,7 +21,7 @@ mod sysfs;
 
 pub use alsa::AlsaAudio;
 pub use drm::DrmDisplay;
-pub use evdev::{key_from_code, EvdevInput};
+pub use evdev::{EvdevInput, key_from_code};
 pub use misc::{PhoneEhs, PhoneRng, PhoneWatchdog};
 pub use mtd::PhoneMtd;
 pub use sysfs::{SysBacklight, SysLamps};
@@ -53,7 +53,11 @@ pub fn build(model: Model) -> Hal {
     let audio = dev!("audio", dyn Audio, AlsaAudio::open(model));
     // The D80's storage is an eMMC: it has no MTD partitions, and their
     // absence is not a fault to report.
-    let mtd = if model.is_touch() { Box::new(Null("mtd")) as Box<dyn Mtd> } else { dev!("mtd", dyn Mtd, PhoneMtd::open()) };
+    let mtd = if model.is_touch() {
+        Box::new(Null("mtd")) as Box<dyn Mtd>
+    } else {
+        dev!("mtd", dyn Mtd, PhoneMtd::open())
+    };
     let rng = dev!("rng", dyn Rng, PhoneRng::open());
     Hal {
         model,

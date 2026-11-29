@@ -152,9 +152,19 @@ pub enum WifiFailure {
 pub enum WifiStatus {
     #[default]
     Disconnected,
-    Connecting { ssid: Vec<u8> },
-    Connected { ssid: Vec<u8>, bssid: MacAddr, signal_dbm: i16, freq_mhz: u16 },
-    Failed { ssid: Vec<u8>, failure: WifiFailure },
+    Connecting {
+        ssid: Vec<u8>,
+    },
+    Connected {
+        ssid: Vec<u8>,
+        bssid: MacAddr,
+        signal_dbm: i16,
+        freq_mhz: u16,
+    },
+    Failed {
+        ssid: Vec<u8>,
+        failure: WifiFailure,
+    },
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -203,7 +213,9 @@ impl std::fmt::Display for AdapterUpdateFailure {
         f.write_str(match self {
             AdapterUpdateFailure::Lost => "the adapter stopped answering during the transfer",
             AdapterUpdateFailure::BadHash => "the image the adapter wrote has the wrong SHA-256",
-            AdapterUpdateFailure::TooLarge => "the image is larger than the adapter's free app slot",
+            AdapterUpdateFailure::TooLarge => {
+                "the image is larger than the adapter's free app slot"
+            }
             AdapterUpdateFailure::WrongImage => "the image is not for the adapter's chip",
             AdapterUpdateFailure::Flash => "the adapter could not write to flash",
             AdapterUpdateFailure::Dropped => "the adapter ended the update",

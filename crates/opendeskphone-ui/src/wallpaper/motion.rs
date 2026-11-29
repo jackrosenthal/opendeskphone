@@ -45,7 +45,8 @@ fn turn_at(t_ms: u64, turns: i32) -> i32 {
 /// turns a cycle goes in `ms` milliseconds, in the same parts, rounded up:
 /// a turn's fastest is 2 pi times its reach.
 fn fastest(reach: i32, turns: i32, ms: u64) -> u64 {
-    (u64::from(reach.unsigned_abs()) * u64::from(turns.unsigned_abs()) * 6_284 * ms).div_ceil(CYCLE_MS * 1000)
+    (u64::from(reach.unsigned_abs()) * u64::from(turns.unsigned_abs()) * 6_284 * ms)
+        .div_ceil(CYCLE_MS * 1000)
 }
 
 /// The farthest the colors of a flow go between two of a row's turns
@@ -54,8 +55,11 @@ fn fastest(reach: i32, turns: i32, ms: u64) -> u64 {
 /// positions run across the screen (`whole` along `ax`).  A bound: its
 /// waves at their fastest, all at once.
 fn flow_step(waves: impl Iterator<Item = (i32, i32)>, whole: i32, ax: i32, every: u64) -> u64 {
-    let positions: u64 = waves.map(|(amount, turns)| fastest(amount * 16, turns, FIELDS * every)).sum();
-    (positions * u64::from(whole.unsigned_abs())).div_ceil(u64::from((ONE * ax.max(1)).unsigned_abs()))
+    let positions: u64 = waves
+        .map(|(amount, turns)| fastest(amount * 16, turns, FIELDS * every))
+        .sum();
+    (positions * u64::from(whole.unsigned_abs()))
+        .div_ceil(u64::from((ONE * ax.max(1)).unsigned_abs()))
 }
 
 /// The shortest time from one frame to the next, in milliseconds: twenty
@@ -88,16 +92,33 @@ pub(super) fn every_ms(spec: &Spec, fit: &Fit) -> Option<u32> {
                 if bob.iter().any(|&(r, ..)| reach(r) + 8 > ABOVE) {
                     return None;
                 }
-                Some(bob.iter().map(|&(r, turns, _)| fastest(reach(r), turns, every)).max().unwrap_or(0))
+                Some(
+                    bob.iter()
+                        .map(|&(r, turns, _)| fastest(reach(r), turns, every))
+                        .max()
+                        .unwrap_or(0),
+                )
             }
             (Motion::Wander { reach, turns }, _) => {
                 // As `Disc::new` has its speed, at the most reach and the
                 // most turns.
-                let (a, b) = (fastest(fit.size(reach.0 * 16), turns.1, every), fastest(fit.size(reach.1 * 16), turns.1, every));
+                let (a, b) = (
+                    fastest(fit.size(reach.0 * 16), turns.1, every),
+                    fastest(fit.size(reach.1 * 16), turns.1, every),
+                );
                 Some(a.max(b) + a.min(b).div_ceil(2))
             }
-            (Motion::Run(turns), Base::Flow { flow: Flow::Ribbons { ax, ay, waves }, .. }) if (fit.w as usize).is_multiple_of(KNOT) => {
-                let waves = waves.iter().enumerate().map(|(i, &(amount, ..))| (amount, turns.get(i).copied().unwrap_or(0)));
+            (
+                Motion::Run(turns),
+                Base::Flow {
+                    flow: Flow::Ribbons { ax, ay, waves },
+                    ..
+                },
+            ) if (fit.w as usize).is_multiple_of(KNOT) => {
+                let waves = waves
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &(amount, ..))| (amount, turns.get(i).copied().unwrap_or(0)));
                 Some(flow_step(waves, fit.w * ax + fit.h * ay, *ax, every))
             }
             (Motion::Run(_), _) => None,
@@ -106,7 +127,9 @@ pub(super) fn every_ms(spec: &Spec, fit: &Fit) -> Option<u32> {
     // The whole parts of the description's time that a cycle has a whole
     // number of pairs of (the rows of a flow take turns), longest first.
     let every = moves.every_ms;
-    let times = (1..=every / SHORTEST.min(every)).filter(|k| every % k == 0).map(|k| every / k);
+    let times = (1..=every / SHORTEST.min(every))
+        .filter(|k| every % k == 0)
+        .map(|k| every / k);
     let mut chosen = every;
     for time in times.filter(|t| CYCLE_MS.is_multiple_of(2 * u64::from(*t))) {
         chosen = time;
@@ -158,7 +181,11 @@ const FLAT: [u32; 16] = [2 * EACH; 16];
 /// A packed color within the limits as the frame buffer's `0x00RRGGBB`.
 #[inline]
 fn shown(p: u32, noise: u32, dither: bool) -> u32 {
-    to_frame_buffer(p.wrapping_add(if dither { NOISE[((noise >> 12) & 15) as usize] } else { FLAT[0] }))
+    to_frame_buffer(p.wrapping_add(if dither {
+        NOISE[((noise >> 12) & 15) as usize]
+    } else {
+        FLAT[0]
+    }))
 }
 
 /// A packed color, its rounding and dither added, as the frame buffer's
@@ -171,7 +198,11 @@ fn to_frame_buffer(q: u32) -> u32 {
 /// Blends `c` into the packed color with opacity `t` of [`ONE`].
 #[inline]
 fn blend(p: u32, c: Px, t: i32) -> u32 {
-    let (r, g, b) = ((p >> 20) as i32, ((p >> 10) & 1023) as i32, (p & 1023) as i32);
+    let (r, g, b) = (
+        (p >> 20) as i32,
+        ((p >> 10) & 1023) as i32,
+        (p & 1023) as i32,
+    );
     let r = r + (((c[0] - r) * t + ONE / 2) >> 12);
     let g = g + (((c[1] - g) * t + ONE / 2) >> 12);
     let b = b + (((c[2] - b) * t + ONE / 2) >> 12);
@@ -211,7 +242,11 @@ pub(super) fn next_serial() -> u64 {
 /// Adds the pixels `x0..=x1` of row `y` to the runs.
 #[inline]
 fn run(changed: &mut Vec<Run>, y: usize, x0: usize, x1: usize) {
-    changed.push(Run { y: y as u16, x0: x0 as u16, x1: x1 as u16 + 1 });
+    changed.push(Run {
+        y: y as u16,
+        x0: x0 as u16,
+        x1: x1 as u16 + 1,
+    });
 }
 
 enum Kind {
@@ -228,14 +263,23 @@ impl Moving {
         let every = u64::from(every_ms(spec, &fit)?);
         let base: Vec<u32> = match spec.base {
             Base::Flow { .. } => Vec::new(),
-            _ => render_base(&spec.base, &fit).into_iter().map(|p| pack(limit(unpack(p)))).collect(),
+            _ => render_base(&spec.base, &fit)
+                .into_iter()
+                .map(|p| pack(limit(unpack(p))))
+                .collect(),
         };
         let kind = match (&moves.motion, &spec.base) {
             (Motion::Bob(bob), _) => Kind::Waves(Waves::new(spec.layers, bob, fit)?),
-            (Motion::Wander { reach, turns }, _) => Kind::Discs(Discs::new(spec.layers, *reach, *turns, every, &base, fit)),
-            (Motion::Run(turns), Base::Flow { flow: Flow::Ribbons { ax, ay, waves }, stops }) => {
-                Kind::Flow(Stream::new(*ax, *ay, waves, turns, stops, every, fit)?)
+            (Motion::Wander { reach, turns }, _) => {
+                Kind::Discs(Discs::new(spec.layers, *reach, *turns, every, &base, fit))
             }
+            (
+                Motion::Run(turns),
+                Base::Flow {
+                    flow: Flow::Ribbons { ax, ay, waves },
+                    stops,
+                },
+            ) => Kind::Flow(Stream::new(*ax, *ay, waves, turns, stops, every, fit)?),
             (Motion::Run(_), _) => return None,
         };
         Some(Moving {
@@ -281,7 +325,12 @@ impl Moving {
                 })
                 .max()
                 .unwrap_or(0),
-            Kind::Flow(s) => flow_step(s.waves.iter().map(|&((amount, ..), turns)| (amount, turns)), s.whole, s.ax, every),
+            Kind::Flow(s) => flow_step(
+                s.waves.iter().map(|&((amount, ..), turns)| (amount, turns)),
+                s.whole,
+                s.ax,
+                every,
+            ),
         }
     }
 
@@ -302,8 +351,22 @@ impl Moving {
         self.serial = next_serial();
         self.changed.clear();
         match &mut self.kind {
-            Kind::Waves(w) => w.frame(t_ms, first, &self.base, &mut self.out, self.dither, &mut self.changed),
-            Kind::Discs(d) => d.frame(t_ms, first, &self.base, &mut self.out, self.dither, &mut self.changed),
+            Kind::Waves(w) => w.frame(
+                t_ms,
+                first,
+                &self.base,
+                &mut self.out,
+                self.dither,
+                &mut self.changed,
+            ),
+            Kind::Discs(d) => d.frame(
+                t_ms,
+                first,
+                &self.base,
+                &mut self.out,
+                self.dither,
+                &mut self.changed,
+            ),
             Kind::Flow(s) => s.frame(t_ms, &mut self.out, self.dither, &mut self.changed),
         }
         (&self.out, &self.changed, self.serial)
@@ -370,8 +433,13 @@ struct Waves {
 
 impl Waves {
     fn new(layers: &'static [Layer], bob: &'static [(i32, i32, i32)], fit: Fit) -> Option<Waves> {
-        let [Layer::Waves(list)] = layers else { return None };
-        let bob: Vec<(i32, i32, i32)> = bob.iter().map(|&(reach, turns, begin)| (fit.size(reach), turns, begin)).collect();
+        let [Layer::Waves(list)] = layers else {
+            return None;
+        };
+        let bob: Vec<(i32, i32, i32)> = bob
+            .iter()
+            .map(|&(reach, turns, begin)| (fit.size(reach), turns, begin))
+            .collect();
         if list.len() != bob.len() || bob.iter().any(|(reach, ..)| reach.abs() + 8 > ABOVE) {
             return None;
         }
@@ -384,14 +452,32 @@ impl Waves {
                 let deepest = if fade > 0 { fade } else { -ABOVE };
                 let fill = (-ABOVE..=deepest)
                     .map(|depth| {
-                        let a = if fade > 0 { w.alpha * (fade - depth).max(0) / fade } else { w.alpha };
+                        let a = if fade > 0 {
+                            w.alpha * (fade - depth).max(0) / fade
+                        } else {
+                            w.alpha
+                        };
                         (a * 16).clamp(0, ONE) as u16
                     })
                     .collect();
-                Swell { color: limit(px(w.color)), fill, hides: w.alpha >= 256 && w.fade == 0, edge: shape.clone(), before: shape.clone(), shape, span: (0, 0) }
+                Swell {
+                    color: limit(px(w.color)),
+                    fill,
+                    hides: w.alpha >= 256 && w.fade == 0,
+                    edge: shape.clone(),
+                    before: shape.clone(),
+                    shape,
+                    span: (0, 0),
+                }
             })
             .collect();
-        Some(Waves { waves, bob, line: vec![0; fit.w as usize], w: fit.w, h: fit.h })
+        Some(Waves {
+            waves,
+            bob,
+            line: vec![0; fit.w as usize],
+            w: fit.w,
+            h: fit.h,
+        })
     }
 
     /// The color of the pixel in column `x` whose center is at height
@@ -417,7 +503,15 @@ impl Waves {
         p
     }
 
-    fn frame(&mut self, t_ms: u64, first: bool, base: &[u32], out: &mut [u32], dither: bool, changed: &mut Vec<Run>) {
+    fn frame(
+        &mut self,
+        t_ms: u64,
+        first: bool,
+        base: &[u32],
+        out: &mut [u32],
+        dither: bool,
+        changed: &mut Vec<Run>,
+    ) {
         let w = self.w as usize;
         let height = self.h;
         // The crests of this frame, and of the frame before.
@@ -474,7 +568,10 @@ impl Waves {
         for i in 0..self.waves.len() {
             let rows = |x: usize| {
                 let (now, old) = (self.waves[i].edge[x], self.waves[i].before[x]);
-                ((now.min(old) >> 4).max(0), ((now.max(old) - 1) >> 4).min(height - 1))
+                (
+                    (now.min(old) >> 4).max(0),
+                    ((now.max(old) - 1) >> 4).min(height - 1),
+                )
             };
             for nth in 0.. {
                 // The run of pixels being drawn: its row, and where it began.
@@ -493,7 +590,11 @@ impl Waves {
                     }
                     any = true;
                     let at = y as usize * w + x;
-                    out[at] = shown(self.pixel(base[at], x, y * 16 + 8), noise_at(x as i32, y), dither);
+                    out[at] = shown(
+                        self.pixel(base[at], x, y * 16 + 8),
+                        noise_at(x as i32, y),
+                        dither,
+                    );
                     open.get_or_insert((y, x));
                 }
                 if let Some((row, x0)) = open {
@@ -558,7 +659,17 @@ impl Disc {
     /// Circle number `index` of a wallpaper, on a screen of `fit`
     /// (`base` is what is under the circles there); `reach` is in pixels
     /// of the description.
-    fn new(index: u32, circle: Circle, soft: i32, rim: i32, reach: (i32, i32), turns: (i32, i32), every_ms: u64, base: &[u32], fit: &Fit) -> Disc {
+    fn new(
+        index: u32,
+        circle: Circle,
+        soft: i32,
+        rim: i32,
+        reach: (i32, i32),
+        turns: (i32, i32),
+        every_ms: u64,
+        base: &[u32],
+        fit: &Fit,
+    ) -> Disc {
         let (cx, cy, r) = fit.circle(circle);
         let (color, alpha) = (circle.3, circle.4);
         let soft = soft_edge(r, soft);
@@ -584,7 +695,13 @@ impl Disc {
         // A step of the table, as a distance, at each of the two radii.
         let table = |radius: i32| (1 << shift) / (2 * radius.max(1)) + 2;
         let far = (edge >> 4) + 2;
-        let half = |radius: i32, dy: i32| if dy < radius { ((radius * radius - dy * dy) as u32).isqrt() as i32 } else { 0 };
+        let half = |radius: i32, dy: i32| {
+            if dy < radius {
+                ((radius * radius - dy * dy) as u32).isqrt() as i32
+            } else {
+                0
+            }
+        };
         let outer: Vec<u16> = (0..=far).map(|dy| (half(far, dy) + 1) as u16).collect();
         // Each circle has a path of its own, the same every time: the
         // turns across and up and down differ, so the path is not a line.
@@ -593,16 +710,26 @@ impl Disc {
         let across = turns.0 + (h[0] % span) as i32;
         let mut up = turns.0 + ((h[0] >> 8) % span) as i32;
         if up == across && span > 1 {
-            up = if across == turns.1 { turns.0 } else { across + 1 };
+            up = if across == turns.1 {
+                turns.0
+            } else {
+                across + 1
+            };
         }
         // Between half of the reach and all of it.
         let go = |reach: i32, h: u32| reach * (128 + (h >> 20) as i32 % 129) / 256;
-        let path = [(go(reach.0, h[0]), across, (h[1] & 0xFFFF) as i32), (go(reach.1, h[1]), up, ((h[1] >> 4) & 0xFFFF) as i32)];
+        let path = [
+            (go(reach.0, h[0]), across, (h[1] & 0xFFFF) as i32),
+            (go(reach.1, h[1]), up, ((h[1] >> 4) & 0xFFFF) as i32),
+        ];
         // How many frames to a step.  The fastest the circle goes, in
         // sixteenths of a pixel a second, rounded up (a turn's fastest is
         // 2 pi times its reach; the two ways are seldom at their fastest
         // together):
-        let fastest = |(far, turns, _): (i32, i32, i32)| (u64::from(far.unsigned_abs()) * u64::from(turns.unsigned_abs()) * 6_284).div_ceil(CYCLE_MS);
+        let fastest = |(far, turns, _): (i32, i32, i32)| {
+            (u64::from(far.unsigned_abs()) * u64::from(turns.unsigned_abs()) * 6_284)
+                .div_ceil(CYCLE_MS)
+        };
         let (a, b) = (fastest(path[0]), fastest(path[1]));
         let speed = a.max(b) + a.min(b).div_ceil(2);
         // The most a channel changes where the circle moves by a pixel,
@@ -610,16 +737,27 @@ impl Disc {
         // half again as steep in the middle as on average), and of its
         // rim (which rises over 20 sixteenths), by how far its color is
         // from what is under its center.
-        let under = unpack(base[((cy >> 4).clamp(0, fit.h - 1) * fit.w + (cx >> 4).clamp(0, fit.w - 1)) as usize]);
-        let contrast = i64::from((0..3).map(|i| (px(color)[i] - under[i]).abs()).max().unwrap_or(0) / 4);
-        let steep = contrast * i64::from(alpha) * if soft > 32 { 24 } else { 16 } / i64::from(soft) + contrast * i64::from(rim) * 16 / 20;
+        let under = unpack(
+            base[((cy >> 4).clamp(0, fit.h - 1) * fit.w + (cx >> 4).clamp(0, fit.w - 1)) as usize],
+        );
+        let contrast = i64::from(
+            (0..3)
+                .map(|i| (px(color)[i] - under[i]).abs())
+                .max()
+                .unwrap_or(0)
+                / 4,
+        );
+        let steep = contrast * i64::from(alpha) * if soft > 32 { 24 } else { 16 } / i64::from(soft)
+            + contrast * i64::from(rim) * 16 / 20;
         // The change in a step of `frames` frames is `steep` / 256 a
         // sixteenth of a pixel, for `speed` * `frames` * `every_ms` / 1000
         // of them.  The steps are a whole number to a cycle, and none is
         // farther than the ring that is drawn again allows.
         let fits = |frames: u64| {
             let moved = (speed * frames * every_ms).div_ceil(1000) as i64;
-            (CYCLE_MS / every_ms).is_multiple_of(frames) && moved <= i64::from(MARGIN) && steep * moved <= STEP * 256 * 16
+            (CYCLE_MS / every_ms).is_multiple_of(frames)
+                && moved <= i64::from(MARGIN)
+                && steep * moved <= STEP * 256 * 16
         };
         let frames = (1..=WAIT).rev().find(|f| fits(*f)).unwrap_or(1);
         let step = (frames * every_ms, u64::from(index) % frames * every_ms);
@@ -641,8 +779,12 @@ impl Disc {
         // The time of its last step.
         let t = t_ms % CYCLE_MS + CYCLE_MS;
         let t = t - (t + self.step.1) % self.step.0;
-        let go = |(far, turns, begin): (i32, i32, i32)| (far * sin(turn_at(t, turns) + begin)) >> 12;
-        (self.home.0 + go(self.path[0]), self.home.1 + go(self.path[1]))
+        let go =
+            |(far, turns, begin): (i32, i32, i32)| (far * sin(turn_at(t, turns) + begin)) >> 12;
+        (
+            self.home.0 + go(self.path[0]),
+            self.home.1 + go(self.path[1]),
+        )
     }
 
     /// The columns of row `y` the circle reaches when its center is in
@@ -659,7 +801,13 @@ impl Disc {
     /// crosses the part where the opacity is level) two, the second of
     /// them `None` otherwise.
     #[inline]
-    fn changed(&self, at: (i32, i32), moved: i32, ring: bool, y: i32) -> Option<((i32, i32), Option<(i32, i32)>)> {
+    fn changed(
+        &self,
+        at: (i32, i32),
+        moved: i32,
+        ring: bool,
+        y: i32,
+    ) -> Option<((i32, i32), Option<(i32, i32)>)> {
         let dy = y * 16 + 8 - at.1;
         let reach = self.edge + moved;
         if dy.abs() >= reach {
@@ -692,22 +840,60 @@ struct Discs {
 
 impl Discs {
     /// The circles of the layers, in the order they are drawn.
-    fn new(layers: &'static [Layer], reach: (i32, i32), turns: (i32, i32), every_ms: u64, base: &[u32], fit: Fit) -> Discs {
+    fn new(
+        layers: &'static [Layer],
+        reach: (i32, i32),
+        turns: (i32, i32),
+        every_ms: u64,
+        base: &[u32],
+        fit: Fit,
+    ) -> Discs {
         let mut discs = Vec::new();
         for layer in layers {
             let (soft, rim, circles) = match layer {
                 Layer::Circles { soft, rim, circles } => (*soft, *rim, circles.to_vec()),
-                Layer::Bubbles { seed, count, r, alpha, soft, rim, colors } => (*soft, *rim, bubbles(*seed, *count, *r, *alpha, colors)),
+                Layer::Bubbles {
+                    seed,
+                    count,
+                    r,
+                    alpha,
+                    soft,
+                    rim,
+                    colors,
+                } => (*soft, *rim, bubbles(*seed, *count, *r, *alpha, colors)),
                 _ => continue,
             };
             for circle in circles {
-                discs.push(Disc::new(discs.len() as u32, circle, soft, rim, reach, turns, every_ms, base, &fit));
+                discs.push(Disc::new(
+                    discs.len() as u32,
+                    circle,
+                    soft,
+                    rim,
+                    reach,
+                    turns,
+                    every_ms,
+                    base,
+                    &fit,
+                ));
             }
         }
-        Discs { discs, line: vec![0; fit.w as usize], w: fit.w, h: fit.h }
+        Discs {
+            discs,
+            line: vec![0; fit.w as usize],
+            w: fit.w,
+            h: fit.h,
+        }
     }
 
-    fn frame(&mut self, t_ms: u64, first: bool, base: &[u32], out: &mut [u32], dither: bool, changed: &mut Vec<Run>) {
+    fn frame(
+        &mut self,
+        t_ms: u64,
+        first: bool,
+        base: &[u32],
+        out: &mut [u32],
+        dither: bool,
+        changed: &mut Vec<Run>,
+    ) {
         let (width, height) = (self.w, self.h);
         let w = width as usize;
         // The circles that moved: which, where its center is, how far it
@@ -726,13 +912,19 @@ impl Discs {
                 // (Not farther than this, in a straight line.)
                 let by = dx.max(dy) + dx.min(dy) / 2 + 1;
                 moved.push((i, at, by, true));
-                (top, bottom) = (top.min((at.1 >> 4) - far - 2), bottom.max((at.1 >> 4) + far + 2));
+                (top, bottom) = (
+                    top.min((at.1 >> 4) - far - 2),
+                    bottom.max((at.1 >> 4) + far + 2),
+                );
             } else {
                 // It jumped (a frame was skipped): where it was, and
                 // where it is, whole.
                 moved.push((i, d.at, 0, false));
                 moved.push((i, at, 0, false));
-                (top, bottom) = (top.min((at.1.min(d.at.1) >> 4) - far), bottom.max((at.1.max(d.at.1) >> 4) + far));
+                (top, bottom) = (
+                    top.min((at.1.min(d.at.1) >> 4) - far),
+                    bottom.max((at.1.max(d.at.1) >> 4) + far),
+                );
             }
             d.at = at;
         }
@@ -749,7 +941,9 @@ impl Discs {
                 spans.push((0, width - 1));
             } else {
                 for &(i, at, by, ring) in &moved {
-                    let Some((one, two)) = self.discs[i].changed(at, by, ring, y) else { continue };
+                    let Some((one, two)) = self.discs[i].changed(at, by, ring, y) else {
+                        continue;
+                    };
                     spans.push(one);
                     spans.extend(two);
                 }
@@ -774,13 +968,16 @@ impl Discs {
             }
             let row = y as usize * w;
             for &(x0, x1) in &spans {
-                line[x0 as usize..=x1 as usize].copy_from_slice(&base[row + x0 as usize..=row + x1 as usize]);
+                line[x0 as usize..=x1 as usize]
+                    .copy_from_slice(&base[row + x0 as usize..=row + x1 as usize]);
             }
             // Every circle on this row, in order, where the row is drawn
             // again.
             let yc = y * 16 + 8;
             for d in &self.discs {
-                let Some((d0, d1)) = d.row(d.at.0 >> 4, d.at.1 >> 4, y) else { continue };
+                let Some((d0, d1)) = d.row(d.at.0 >> 4, d.at.1 >> 4, y) else {
+                    continue;
+                };
                 let dy = yc - d.at.1;
                 let dy2 = dy * dy;
                 for &(s0, s1) in &spans {
@@ -891,7 +1088,15 @@ const FIELDS: u64 = 2;
 
 impl Stream {
     /// `None` for a screen whose width is not a whole number of knots.
-    fn new(ax: i32, ay: i32, waves: &'static [(i32, i32, i32, i32)], turns: &'static [i32], stops: Stops, every: u64, fit: Fit) -> Option<Stream> {
+    fn new(
+        ax: i32,
+        ay: i32,
+        waves: &'static [(i32, i32, i32, i32)],
+        turns: &'static [i32],
+        stops: Stops,
+        every: u64,
+        fit: Fit,
+    ) -> Option<Stream> {
         if !(fit.w as usize).is_multiple_of(KNOT) {
             return None;
         }
@@ -900,13 +1105,30 @@ impl Stream {
         let waves: Vec<((i32, i32, i32, i32), i32)> = waves
             .iter()
             .enumerate()
-            .map(|(i, &(amount, px, py, phase))| ((amount, fit.size(px), fit.size(py), phase), turns.get(i).copied().unwrap_or(0)))
+            .map(|(i, &(amount, px, py, phase))| {
+                (
+                    (amount, fit.size(px), fit.size(py), phase),
+                    turns.get(i).copied().unwrap_or(0),
+                )
+            })
             .collect();
         let mut across = Vec::with_capacity(waves.len() * knot_count);
         let mut swing = Vec::new();
         for &((amount, px, py, _), _) in &waves {
-            across.extend((0..knot_count as i32).map(|k| if px != 0 { k * KNOT as i32 * 65536 / px } else { 0 }));
-            swing.push(if px != 0 && py != 0 { (0..4096).map(|k| ((amount * FINE * sin(k * 16 + 8)) >> 12) as i16).collect() } else { Vec::new() });
+            across.extend((0..knot_count as i32).map(|k| {
+                if px != 0 {
+                    k * KNOT as i32 * 65536 / px
+                } else {
+                    0
+                }
+            }));
+            swing.push(if px != 0 && py != 0 {
+                (0..4096)
+                    .map(|k| ((amount * FINE * sin(k * 16 + 8)) >> 12) as i16)
+                    .collect()
+            } else {
+                Vec::new()
+            });
         }
         Some(Stream {
             ax,
@@ -918,7 +1140,9 @@ impl Stream {
             every,
             waves,
             straight: (0..=whole).map(|v| v * ONE * FINE / whole).collect(),
-            colors: Box::new(std::array::from_fn(|t| pack(limit(stops_at(stops, t as i32))))),
+            colors: Box::new(std::array::from_fn(|t| {
+                pack(limit(stops_at(stops, t as i32)))
+            })),
             across,
             swing,
             knots: vec![0; knot_count],
@@ -935,7 +1159,9 @@ impl Stream {
         // The time each of the rows' turns shows: turn `n` is drawn every
         // `FIELDS` frames, `n` frames after the first.
         let t = t_ms % CYCLE_MS + CYCLE_MS;
-        let times: [u64; FIELDS as usize] = std::array::from_fn(|n| (t - (t - n as u64 * self.every) % (FIELDS * self.every)) % CYCLE_MS);
+        let times: [u64; FIELDS as usize] = std::array::from_fn(|n| {
+            (t - (t - n as u64 * self.every) % (FIELDS * self.every)) % CYCLE_MS
+        });
         let table = if dither { &NOISE } else { &FLAT };
         // Of the waves that vary both ways: the table, the turns at the
         // knots, and the turn at the start of the row.
@@ -959,7 +1185,8 @@ impl Stream {
                 columns.resize(knots, 0);
             }
             for (i, &((amount, px, py, phase), turns)) in self.waves.iter().enumerate() {
-                let turn = if py != 0 { y * 65536 / py } else { 0 } + phase * 256 + turn_at(time, turns);
+                let turn =
+                    if py != 0 { y * 65536 / py } else { 0 } + phase * 256 + turn_at(time, turns);
                 let across = &self.across[i * knots..(i + 1) * knots];
                 if px == 0 {
                     rows += (amount * FINE * sin(turn)) >> 12;
@@ -987,8 +1214,13 @@ impl Stream {
             for start in (0..knots - 1).step_by(KNOTS_PAINTED) {
                 let end = (start + KNOTS_PAINTED).min(knots - 1);
                 let (x0, x1) = (start * KNOT, end * KNOT);
-                let mut stretches =
-                    paint_row(&mut out[row + x0..row + x1], &self.knots[start..=end], &self.colors, table, noise_at(x0 as i32, y));
+                let mut stretches = paint_row(
+                    &mut out[row + x0..row + x1],
+                    &self.knots[start..=end],
+                    &self.colors,
+                    table,
+                    noise_at(x0 as i32, y),
+                );
                 // The pixels that changed, in runs of stretches.  (Most
                 // pixels are what they were when the row was last drawn:
                 // the colors move slowly, and there are stretches of one
@@ -996,7 +1228,12 @@ impl Stream {
                 while stretches != 0 {
                     let first = stretches.trailing_zeros();
                     let count = (!(stretches >> first)).trailing_zeros();
-                    run(changed, y as usize, x0 + first as usize * KNOT, x0 + (first + count) as usize * KNOT - 1);
+                    run(
+                        changed,
+                        y as usize,
+                        x0 + first as usize * KNOT,
+                        x0 + (first + count) as usize * KNOT - 1,
+                    );
                     stretches &= !((u64::MAX >> (64 - count)) << first);
                 }
             }
@@ -1015,10 +1252,22 @@ impl Stream {
 /// frame, where [`shown`] chooses for each pixel: together a fifth fewer
 /// instructions a frame (counted under `qemu-arm` for an ARM1176).
 #[inline(never)]
-fn paint_row(out: &mut [u32], knots: &[i32], colors: &Colors, table: &[u32; 16], mut noise: u32) -> u64 {
+fn paint_row(
+    out: &mut [u32],
+    knots: &[i32],
+    colors: &Colors,
+    table: &[u32; 16],
+    mut noise: u32,
+) -> u64 {
     debug_assert!(out.len() / KNOT <= KNOTS_PAINTED);
     let mut changed = 0;
-    for (k, (o, ends)) in out.as_chunks_mut::<KNOT>().0.iter_mut().zip(knots.windows(2)).enumerate() {
+    for (k, (o, ends)) in out
+        .as_chunks_mut::<KNOT>()
+        .0
+        .iter_mut()
+        .zip(knots.windows(2))
+        .enumerate()
+    {
         // In 1/256 of a position.
         let mut t = ends[0] * (256 / FINE);
         let step = (ends[1] - ends[0]) * (256 / FINE) / KNOT as i32;
@@ -1028,7 +1277,10 @@ fn paint_row(out: &mut [u32], knots: &[i32], colors: &Colors, table: &[u32; 16],
             // noise than the dither of the color has.  (Never beyond the
             // last: the positions are within the stops.)
             let at = ((t + ((noise >> 4) & 255) as i32) >> 8) as u32;
-            let p = to_frame_buffer(colors[at.min(ONE as u32) as usize].wrapping_add(table[((noise >> 12) & 15) as usize]));
+            let p = to_frame_buffer(
+                colors[at.min(ONE as u32) as usize]
+                    .wrapping_add(table[((noise >> 12) & 15) as usize]),
+            );
             differ |= p ^ *o;
             *o = p;
             t += step;

@@ -15,7 +15,12 @@ pub struct Pty {
 /// Open a master/slave pair with the given window size.
 pub fn open(cols: u16, rows: u16) -> io::Result<Pty> {
     // SAFETY: plain open(2) on a constant path; the result is checked.
-    let fd = unsafe { libc::open(c"/dev/ptmx".as_ptr(), libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC) };
+    let fd = unsafe {
+        libc::open(
+            c"/dev/ptmx".as_ptr(),
+            libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC,
+        )
+    };
     if fd < 0 {
         return Err(io::Error::last_os_error());
     }
@@ -27,7 +32,12 @@ pub fn open(cols: u16, rows: u16) -> io::Result<Pty> {
     sys::ioctl_int(&master, libc::TIOCGPTN as libc::c_ulong, &mut number)?;
     let path = sys::cstring(format!("/dev/pts/{number}"))?;
     // SAFETY: path is a valid C string.
-    let sfd = unsafe { libc::open(path.as_ptr(), libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC) };
+    let sfd = unsafe {
+        libc::open(
+            path.as_ptr(),
+            libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC,
+        )
+    };
     if sfd < 0 {
         return Err(io::Error::last_os_error());
     }
@@ -38,7 +48,12 @@ pub fn open(cols: u16, rows: u16) -> io::Result<Pty> {
 }
 
 pub fn set_size(fd: RawFd, cols: u16, rows: u16) -> io::Result<()> {
-    let ws = libc::winsize { ws_row: rows.max(1), ws_col: cols.max(1), ws_xpixel: 0, ws_ypixel: 0 };
+    let ws = libc::winsize {
+        ws_row: rows.max(1),
+        ws_col: cols.max(1),
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    };
     // SAFETY: ws is a valid winsize for TIOCSWINSZ.
     if unsafe { libc::ioctl(fd, libc::TIOCSWINSZ as _, &ws) } < 0 {
         return Err(io::Error::last_os_error());
@@ -56,7 +71,9 @@ impl AsyncMaster {
         sys::set_nonblocking(master.as_raw_fd(), true)?;
         // SAFETY: the descriptor is owned by the AsyncFd for its whole life
         // and is closed only when it is dropped.
-        Ok(AsyncMaster { fd: unsafe { AsyncFd::register(master)? } })
+        Ok(AsyncMaster {
+            fd: unsafe { AsyncFd::register(master)? },
+        })
     }
 
     pub fn raw(&self) -> RawFd {
@@ -69,8 +86,18 @@ impl AsyncMaster {
             let mut guard = self.fd.readable().await?;
             let result = guard.try_io(|fd| {
                 // SAFETY: buf is writable for its length.
-                let n = unsafe { libc::read(fd.as_raw_fd(), buf.as_mut_ptr() as *mut libc::c_void, buf.len()) };
-                if n < 0 { Err(io::Error::last_os_error()) } else { Ok(n as usize) }
+                let n = unsafe {
+                    libc::read(
+                        fd.as_raw_fd(),
+                        buf.as_mut_ptr() as *mut libc::c_void,
+                        buf.len(),
+                    )
+                };
+                if n < 0 {
+                    Err(io::Error::last_os_error())
+                } else {
+                    Ok(n as usize)
+                }
             });
             match result {
                 Ok(r) => return r,
@@ -84,8 +111,18 @@ impl AsyncMaster {
             let mut guard = self.fd.writable().await?;
             let result = guard.try_io(|fd| {
                 // SAFETY: data is readable for its length.
-                let n = unsafe { libc::write(fd.as_raw_fd(), data.as_ptr() as *const libc::c_void, data.len()) };
-                if n < 0 { Err(io::Error::last_os_error()) } else { Ok(n as usize) }
+                let n = unsafe {
+                    libc::write(
+                        fd.as_raw_fd(),
+                        data.as_ptr() as *const libc::c_void,
+                        data.len(),
+                    )
+                };
+                if n < 0 {
+                    Err(io::Error::last_os_error())
+                } else {
+                    Ok(n as usize)
+                }
             });
             match result {
                 Ok(Ok(n)) => data = &data[n..],

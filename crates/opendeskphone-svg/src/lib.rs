@@ -19,7 +19,11 @@ pub fn render(tree: &usvg::Tree, height: Option<u32>) -> (u32, u32, Vec<u8>) {
     let scale = height as f32 / size.height();
     let width = (size.width() * scale).round().max(1.0) as u32;
     let mut pm = tiny_skia::Pixmap::new(width, height).unwrap();
-    resvg::render(tree, tiny_skia::Transform::from_scale(scale, scale), &mut pm.as_mut());
+    resvg::render(
+        tree,
+        tiny_skia::Transform::from_scale(scale, scale),
+        &mut pm.as_mut(),
+    );
     let mut px = pm.take();
     for p in px.as_chunks_mut::<4>().0 {
         let a = p[3] as u32;
@@ -57,17 +61,25 @@ pub struct Mask {
 /// Renders the content of an SVG file at each of [`GLYPH_HEIGHTS`], or
 /// says why the file cannot be a glyph.
 pub fn glyph(svg: &[u8]) -> Result<Vec<Mask>, String> {
-    let text = std::str::from_utf8(svg).map_err(|_| "is not an SVG file: it is not UTF-8 text".to_string())?;
-    let xml = usvg::roxmltree::ParsingOptions { allow_dtd: true, ..Default::default() };
-    let doc = usvg::roxmltree::Document::parse_with_options(text, xml).map_err(|e| format!("is not an SVG file: {e}"))?;
+    let text = std::str::from_utf8(svg)
+        .map_err(|_| "is not an SVG file: it is not UTF-8 text".to_string())?;
+    let xml = usvg::roxmltree::ParsingOptions {
+        allow_dtd: true,
+        ..Default::default()
+    };
+    let doc = usvg::roxmltree::Document::parse_with_options(text, xml)
+        .map_err(|e| format!("is not an SVG file: {e}"))?;
     for node in doc.descendants().filter(|n| n.is_element()) {
         match node.tag_name().name() {
-            "text" => return Err("has text, and a glyph has none: convert the text to paths".into()),
+            "text" => {
+                return Err("has text, and a glyph has none: convert the text to paths".into());
+            }
             "image" => return Err("has an image, and a glyph has none: draw it with paths".into()),
             _ => {}
         }
     }
-    let tree = usvg::Tree::from_xmltree(&doc, &usvg::Options::default()).map_err(|e| format!("is not an SVG file: {e}"))?;
+    let tree = usvg::Tree::from_xmltree(&doc, &usvg::Options::default())
+        .map_err(|e| format!("is not an SVG file: {e}"))?;
     let mut colors = Vec::new();
     paints(tree.root(), &mut colors)?;
     if let [a, b, ..] = colors[..] {
@@ -82,13 +94,19 @@ pub fn glyph(svg: &[u8]) -> Result<Vec<Mask>, String> {
     for h in GLYPH_HEIGHTS {
         let (width, height, rgba) = render(&tree, Some(h));
         if width > 2 * height {
-            return Err(format!("is {width} by {height} pixels, and a glyph is at most twice as wide as it is tall"));
+            return Err(format!(
+                "is {width} by {height} pixels, and a glyph is at most twice as wide as it is tall"
+            ));
         }
         let alpha = mask4(&rgba);
         if alpha.iter().all(|a| *a == 0) {
             return Err(format!("renders empty at {height} pixels"));
         }
-        masks.push(Mask { width, height, alpha });
+        masks.push(Mask {
+            width,
+            height,
+            alpha,
+        });
     }
     Ok(masks)
 }
@@ -100,11 +118,21 @@ fn paints(group: &usvg::Group, colors: &mut Vec<usvg::Color>) -> Result<(), Stri
         match node {
             usvg::Node::Group(g) => paints(g, colors)?,
             usvg::Node::Path(p) => {
-                for paint in p.fill().map(|f| f.paint()).into_iter().chain(p.stroke().map(|s| s.paint())) {
+                for paint in p
+                    .fill()
+                    .map(|f| f.paint())
+                    .into_iter()
+                    .chain(p.stroke().map(|s| s.paint()))
+                {
                     match paint {
                         usvg::Paint::Color(c) if !colors.contains(c) => colors.push(*c),
                         usvg::Paint::Color(_) => {}
-                        _ => return Err("paints with a gradient or a pattern, and a glyph is one color".into()),
+                        _ => {
+                            return Err(
+                                "paints with a gradient or a pattern, and a glyph is one color"
+                                    .into(),
+                            );
+                        }
                     }
                 }
             }
@@ -119,14 +147,20 @@ mod tests {
     use super::*;
 
     fn svg(body: &str) -> String {
-        format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">{body}</svg>"#)
+        format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">{body}</svg>"#
+        )
     }
 
     /// Returns the coverage of the pixel at (`x`, `y`) of a mask.
     fn at(m: &Mask, x: u32, y: u32) -> u8 {
         let n = (y * m.width + x) as usize;
         let byte = m.alpha[n / 2];
-        if n.is_multiple_of(2) { byte >> 4 } else { byte & 15 }
+        if n.is_multiple_of(2) {
+            byte >> 4
+        } else {
+            byte & 15
+        }
     }
 
     #[test]
@@ -137,9 +171,13 @@ mod tests {
 
     #[test]
     fn a_glyph_has_a_mask_at_every_height() {
-        let ring = svg(r##"<circle cx="12" cy="12" r="8" fill="none" stroke="#000" stroke-width="4"/>"##);
+        let ring =
+            svg(r##"<circle cx="12" cy="12" r="8" fill="none" stroke="#000" stroke-width="4"/>"##);
         let masks = glyph(ring.as_bytes()).unwrap();
-        assert_eq!(masks.iter().map(|m| m.height).collect::<Vec<_>>(), GLYPH_HEIGHTS);
+        assert_eq!(
+            masks.iter().map(|m| m.height).collect::<Vec<_>>(),
+            GLYPH_HEIGHTS
+        );
         for m in &masks {
             assert_eq!(m.width, m.height);
             assert_eq!(m.alpha.len(), (m.width * m.height).div_ceil(2) as usize);
@@ -166,20 +204,42 @@ mod tests {
     fn what_is_not_a_glyph_is_refused_with_why() {
         let refused = |body: &str| glyph(svg(body).as_bytes()).unwrap_err();
         assert!(refused(r#"<text x="2" y="20">A</text>"#).starts_with("has text"));
-        assert!(refused(r#"<image href="data:image/png;base64," width="24" height="24"/>"#).starts_with("has an image"));
+        assert!(
+            refused(r#"<image href="data:image/png;base64," width="24" height="24"/>"#)
+                .starts_with("has an image")
+        );
         assert_eq!(
-            refused(r##"<rect width="10" height="10" fill="#000"/><rect x="12" width="10" height="10" fill="#ff0000"/>"##),
+            refused(
+                r##"<rect width="10" height="10" fill="#000"/><rect x="12" width="10" height="10" fill="#ff0000"/>"##
+            ),
             "paints in more than one color (#000000 and #ff0000), and a glyph is one color: leave a hole where the other color would be"
         );
-        assert!(refused(r##"<path d="M2 2h20v20z" fill="#000" stroke="#00f"/>"##).starts_with("paints in more than one color"));
+        assert!(
+            refused(r##"<path d="M2 2h20v20z" fill="#000" stroke="#00f"/>"##)
+                .starts_with("paints in more than one color")
+        );
         assert!(
             refused(r##"<linearGradient id="g"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient><rect width="24" height="24" fill="url(#g)"/>"##)
                 .starts_with("paints with a gradient")
         );
-        assert_eq!(refused(r#"<rect width="24" height="24" fill="none"/>"#), "renders empty at 13 pixels");
-        assert!(glyph(b"<svg").unwrap_err().starts_with("is not an SVG file"));
-        assert!(glyph(b"\xff\xfe").unwrap_err().starts_with("is not an SVG file"));
+        assert_eq!(
+            refused(r#"<rect width="24" height="24" fill="none"/>"#),
+            "renders empty at 13 pixels"
+        );
+        assert!(
+            glyph(b"<svg")
+                .unwrap_err()
+                .starts_with("is not an SVG file")
+        );
+        assert!(
+            glyph(b"\xff\xfe")
+                .unwrap_err()
+                .starts_with("is not an SVG file")
+        );
         let wide = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 50 24"><rect width="50" height="24" fill="#000"/></svg>"##;
-        assert_eq!(glyph(wide.as_bytes()).unwrap_err(), "is 27 by 13 pixels, and a glyph is at most twice as wide as it is tall");
+        assert_eq!(
+            glyph(wide.as_bytes()).unwrap_err(),
+            "is 27 by 13 pixels, and a glyph is at most twice as wide as it is tall"
+        );
     }
 }

@@ -17,13 +17,21 @@ fn storage_report() -> String {
         StorageReply::Pending(_) => panic!("a local request is answered at once"),
     };
     let set = |key: &str, value: &[u8]| {
-        matches!(done(storage::set(Local, key, value, None)), StorageOutcome::Stored(_))
+        matches!(
+            done(storage::set(Local, key, value, None)),
+            StorageOutcome::Stored(_)
+        )
     };
     let get = |key: &str| match done(storage::get(Local, key)) {
         StorageOutcome::Entry(e) => e.map(|e| e.value),
         _ => None,
     };
-    let remove = |key: &str| matches!(done(storage::remove(Local, key, None)), StorageOutcome::Removed);
+    let remove = |key: &str| {
+        matches!(
+            done(storage::remove(Local, key, None)),
+            StorageOutcome::Removed
+        )
+    };
     let keys = || match done(storage::list(Local, "", "")) {
         StorageOutcome::Entries((entries, _)) => entries.into_iter().map(|e| e.key).collect(),
         _ => Vec::new(),

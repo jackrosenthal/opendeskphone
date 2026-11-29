@@ -97,7 +97,10 @@ impl MasterKey {
     }
 
     fn from_raw(raw: &[u8; KEY_LEN + SALT_LEN]) -> Self {
-        let mut k = Self { key: [0; KEY_LEN], salt: [0; SALT_LEN] };
+        let mut k = Self {
+            key: [0; KEY_LEN],
+            salt: [0; SALT_LEN],
+        };
         k.key.copy_from_slice(&raw[..KEY_LEN]);
         k.salt.copy_from_slice(&raw[KEY_LEN..]);
         k
@@ -108,7 +111,8 @@ impl MasterKey {
     pub fn from_sdes_inline(text: &str) -> Result<Self, SrtpError> {
         let b64 = text.split('|').next().unwrap_or("").trim();
         let raw = base64_decode(b64).ok_or(SrtpError::Key)?;
-        let raw: &[u8; KEY_LEN + SALT_LEN] = raw.as_slice().try_into().map_err(|_| SrtpError::Key)?;
+        let raw: &[u8; KEY_LEN + SALT_LEN] =
+            raw.as_slice().try_into().map_err(|_| SrtpError::Key)?;
         Ok(Self::from_raw(raw))
     }
 
@@ -126,11 +130,21 @@ const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012
 pub fn base64_encode(data: &[u8]) -> String {
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
     for c in data.chunks(3) {
-        let v = u32::from(c[0]) << 16 | u32::from(*c.get(1).unwrap_or(&0)) << 8 | u32::from(*c.get(2).unwrap_or(&0));
+        let v = u32::from(c[0]) << 16
+            | u32::from(*c.get(1).unwrap_or(&0)) << 8
+            | u32::from(*c.get(2).unwrap_or(&0));
         out.push(B64[(v >> 18) as usize & 63] as char);
         out.push(B64[(v >> 12) as usize & 63] as char);
-        out.push(if c.len() > 1 { B64[(v >> 6) as usize & 63] as char } else { '=' });
-        out.push(if c.len() > 2 { B64[v as usize & 63] as char } else { '=' });
+        out.push(if c.len() > 1 {
+            B64[(v >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        out.push(if c.len() > 2 {
+            B64[v as usize & 63] as char
+        } else {
+            '='
+        });
     }
     out
 }
@@ -240,7 +254,11 @@ impl Replay {
     fn update(&mut self, index: u64) {
         if !self.started || index > self.top {
             let shift = if self.started { index - self.top } else { 64 };
-            self.mask = if shift >= 64 { 1 } else { (self.mask << shift) | 1 };
+            self.mask = if shift >= 64 {
+                1
+            } else {
+                (self.mask << shift) | 1
+            };
             self.top = index;
             self.started = true;
         } else {
@@ -333,7 +351,11 @@ impl SrtpContext {
         let v = if !self.started {
             self.roc
         } else if self.s_l < 0x8000 {
-            if seq > self.s_l && seq - self.s_l > 0x8000 { self.roc.wrapping_sub(1) } else { self.roc }
+            if seq > self.s_l && seq - self.s_l > 0x8000 {
+                self.roc.wrapping_sub(1)
+            } else {
+                self.roc
+            }
         } else if self.s_l - 0x8000 > seq {
             self.roc.wrapping_add(1)
         } else {
@@ -407,20 +429,27 @@ mod tests {
 
     fn hex(s: &str) -> Vec<u8> {
         let s: String = s.chars().filter(|c| !c.is_whitespace()).collect();
-        (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
+        (0..s.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+            .collect()
     }
 
     /// RFC 3711 appendix B.2: AES-CM keystream.
     #[test]
     fn rfc3711_keystream() {
-        let cipher = Aes128::new(GenericArray::from_slice(&hex("2B7E151628AED2A6ABF7158809CF4F3C")));
+        let cipher = Aes128::new(GenericArray::from_slice(&hex(
+            "2B7E151628AED2A6ABF7158809CF4F3C",
+        )));
         let mut iv = [0u8; 16];
         iv[..14].copy_from_slice(&hex("F0F1F2F3F4F5F6F7F8F9FAFBFCFD"));
         let mut ks = [0u8; 48];
         aes_cm(&cipher, &iv, &mut ks);
         assert_eq!(
             ks.to_vec(),
-            hex("E03EAD0935C95E80E166B16DD92B4EB4 D23513162B02D0F72A43A2FE4A5F97AB 41E95B3BB0A2E8DD477901E4FCA894C0")
+            hex(
+                "E03EAD0935C95E80E166B16DD92B4EB4 D23513162B02D0F72A43A2FE4A5F97AB 41E95B3BB0A2E8DD477901E4FCA894C0"
+            )
         );
     }
 
@@ -441,9 +470,11 @@ mod tests {
         derive(&master, 1, &mut auth);
         assert_eq!(
             auth.to_vec(),
-            hex("CEBE321F6FF7716B6FD4AB49AF256A15 6D38BAA48F0A0ACF3C34E2359E6CDBCE
+            hex(
+                "CEBE321F6FF7716B6FD4AB49AF256A15 6D38BAA48F0A0ACF3C34E2359E6CDBCE
                  E049646C43D9327AD175578EF7227098 6371C10C9A369AC2F94A8C5FBCDDDC25
-                 6D6E919A48B610EF17C2041E47403576 6B68642C59BBFC2F34DB60DBDFB2")
+                 6D6E919A48B610EF17C2041E47403576 6B68642C59BBFC2F34DB60DBDFB2"
+            )
         );
     }
 
@@ -457,7 +488,8 @@ mod tests {
     }
 
     fn pair(suite: Suite) -> (SrtpContext, SrtpContext) {
-        let key = MasterKey::from_sdes_inline("WVNfX19zZW1jdGwgKCkgewkyMjA7fQp9CnVubGVz|2^20|1:4").unwrap();
+        let key = MasterKey::from_sdes_inline("WVNfX19zZW1jdGwgKCkgewkyMjA7fQp9CnVubGVz|2^20|1:4")
+            .unwrap();
         (SrtpContext::new(suite, &key), SrtpContext::new(suite, &key))
     }
 
@@ -542,6 +574,9 @@ mod tests {
         assert_eq!(MasterKey::from_sdes_inline("AAAA"), Err(SrtpError::Key));
         assert_eq!(base64_encode(b"hi"), "aGk=");
         assert_eq!(base64_decode("aGk=").unwrap(), b"hi");
-        assert_eq!(Suite::from_sdp_name("AES_CM_128_HMAC_SHA1_32"), Some(Suite::AesCm128HmacSha1_32));
+        assert_eq!(
+            Suite::from_sdp_name("AES_CM_128_HMAC_SHA1_32"),
+            Some(Suite::AesCm128HmacSha1_32)
+        );
     }
 }

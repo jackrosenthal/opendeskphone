@@ -328,13 +328,25 @@ pub struct Column {
 
 impl Column {
     pub const fn px(w: u16) -> Column {
-        Column { width: ColumnWidth::Px(w), align: Align::Left, font: Font::Normal }
+        Column {
+            width: ColumnWidth::Px(w),
+            align: Align::Left,
+            font: Font::Normal,
+        }
     }
     pub const fn percent(p: u8) -> Column {
-        Column { width: ColumnWidth::Percent(p), align: Align::Left, font: Font::Normal }
+        Column {
+            width: ColumnWidth::Percent(p),
+            align: Align::Left,
+            font: Font::Normal,
+        }
     }
     pub const fn rest() -> Column {
-        Column { width: ColumnWidth::Rest, align: Align::Left, font: Font::Normal }
+        Column {
+            width: ColumnWidth::Rest,
+            align: Align::Left,
+            font: Font::Normal,
+        }
     }
     pub const fn align(mut self, a: Align) -> Column {
         self.align = a;
@@ -376,7 +388,11 @@ pub enum ImageSource {
     Icon(String),
     /// Raw pixels, row-major RGBA, `width * height * 4` bytes.  Gray skins
     /// convert to four levels by luminance.
-    Rgba { width: u16, height: u16, pixels: Arc<[u8]> },
+    Rgba {
+        width: u16,
+        height: u16,
+        pixels: Arc<[u8]>,
+    },
 }
 
 /// One drawing operation of a [`WidgetKind::Canvas`].  Coordinates are
@@ -389,11 +405,24 @@ pub enum DrawOp {
     /// padded to whole bytes, the leftmost pixel in the highest bit.  Each
     /// set bit is drawn as a `scale` x `scale` square; clear bits are not
     /// drawn.  A picture with too few `bits` for its size draws nothing.
-    Bitmap { x: i16, y: i16, width: u16, height: u16, scale: u8, color: Color, bits: Arc<[u8]> },
+    Bitmap {
+        x: i16,
+        y: i16,
+        width: u16,
+        height: u16,
+        scale: u8,
+        color: Color,
+        bits: Arc<[u8]>,
+    },
     /// One line of text in a font of the skin.  What its glyphs paint is
     /// centered in `rect`, both ways (not the line: a digit sits in the
     /// middle of a square), and clipped to it.
-    Text { rect: Rect, font: Font, color: Color, text: String },
+    Text {
+        rect: Rect,
+        font: Font,
+        color: Color,
+        text: String,
+    },
 }
 
 /// Text entry modes.
@@ -428,7 +457,11 @@ pub struct Softkey {
 
 impl Softkey {
     pub fn new(id: u32, label: impl Into<String>) -> Softkey {
-        Softkey { id, label: label.into(), icon: None }
+        Softkey {
+            id,
+            label: label.into(),
+            icon: None,
+        }
     }
 }
 
@@ -447,7 +480,11 @@ impl KeyClaims {
         Self::default()
     }
     pub fn keys(keys: impl IntoIterator<Item = Key>) -> Self {
-        KeyClaims { keys: keys.into_iter().collect(), digits: false, all: false }
+        KeyClaims {
+            keys: keys.into_iter().collect(),
+            digits: false,
+            all: false,
+        }
     }
     pub fn claims(&self, key: Key) -> bool {
         self.all || (self.digits && matches!(key, Key::Digit(_))) || self.keys.contains(&key)
@@ -499,7 +536,10 @@ pub enum AppEvent {
     /// Focus moved (by the user) to this widget.
     Focused { widget: WidgetId },
     /// A finger on a widget that takes touches (`None`: the window).
-    Touch { widget: Option<WidgetId>, touch: Touch },
+    Touch {
+        widget: Option<WidgetId>,
+        touch: Touch,
+    },
     /// Unclaimed `Cancel`.
     CloseRequested,
 }
@@ -708,7 +748,10 @@ impl Tree {
 
     /// Destroys the children of a widget, keeping the widget.
     pub fn clear_children(&mut self, id: WidgetId) {
-        let children = self.node(id).map(|n| n.children.clone()).unwrap_or_default();
+        let children = self
+            .node(id)
+            .map(|n| n.children.clone())
+            .unwrap_or_default();
         for c in children {
             self.destroy(c);
         }
@@ -770,7 +813,11 @@ impl Tree {
     /// content area again.  [`Tree::metrics`] follows.
     pub fn set_full_screen(&mut self, on: bool) {
         self.full_screen = on;
-        self.metrics.height = if on { self.model.main_screen().height } else { self.model.app_content_area().height };
+        self.metrics.height = if on {
+            self.model.main_screen().height
+        } else {
+            self.model.app_content_area().height
+        };
     }
     pub fn full_screen(&self) -> bool {
         self.full_screen
@@ -867,12 +914,13 @@ impl Tree {
     }
     pub fn list_remove_row(&mut self, id: WidgetId, row: u32) {
         if let Some(n) = self.node_mut(id)
-            && (row as usize) < n.rows.len() {
-                n.rows.remove(row as usize);
-                let max = n.rows.len().saturating_sub(1) as u32;
-                n.selected = n.selected.min(max);
-                n.top_row = n.top_row.min(max);
-            }
+            && (row as usize) < n.rows.len()
+        {
+            n.rows.remove(row as usize);
+            let max = n.rows.len().saturating_sub(1) as u32;
+            n.selected = n.selected.min(max);
+            n.top_row = n.top_row.min(max);
+        }
     }
     pub fn list_len(&self, id: WidgetId) -> Option<u32> {
         self.node(id).map(|n| n.rows.len() as u32)
@@ -898,7 +946,9 @@ impl Tree {
         }
     }
     pub fn list_selected(&self, id: WidgetId) -> Option<u32> {
-        self.node(id).filter(|n| !n.rows.is_empty()).map(|n| n.selected)
+        self.node(id)
+            .filter(|n| !n.rows.is_empty())
+            .map(|n| n.selected)
     }
     /// Row height in pixels (default: the skin's row height).
     pub fn list_set_row_height(&mut self, id: WidgetId, h: u16) {
@@ -1097,7 +1147,11 @@ impl AppView {
     /// Creates the view for app `name` (the manifest name) and its event
     /// receiver.
     pub fn new(name: &str, model: Model) -> (AppView, AppEvents) {
-        AppView::with_theme(name, model, Arc::new(Mutex::new(crate::skin::Theme::for_model(model))))
+        AppView::with_theme(
+            name,
+            model,
+            Arc::new(Mutex::new(crate::skin::Theme::for_model(model))),
+        )
     }
 
     /// A view whose theme is the one in `theme`, whatever is put there.
@@ -1116,7 +1170,12 @@ impl AppView {
             event_waker: Mutex::new(None),
             ui_waker: Mutex::new(None),
         });
-        (AppView { inner: inner.clone() }, AppEvents { inner })
+        (
+            AppView {
+                inner: inner.clone(),
+            },
+            AppEvents { inner },
+        )
     }
 
     pub fn name(&self) -> &str {
@@ -1133,7 +1192,10 @@ impl AppView {
 
     /// Locks the tree for several changes painted together.
     pub fn batch(&self) -> Batch<'_> {
-        Batch { tree: self.inner.tree.lock().unwrap_or_else(|e| e.into_inner()), view: self }
+        Batch {
+            tree: self.inner.tree.lock().unwrap_or_else(|e| e.into_inner()),
+            view: self,
+        }
     }
 
     forward! {
@@ -1189,8 +1251,13 @@ impl AppView {
     /// The width and height of what `text` paints in a font of this skin:
     /// the pixels of its glyphs, as [`DrawOp::Text`] centers them.
     pub fn text_ink(&self, font: Font, text: &str) -> (u16, u16) {
-        let (_, _, w, h) = crate::skin::Theme::for_model(self.inner.model).font(font).ink(text);
-        (w.clamp(0, u16::MAX as i32) as u16, h.clamp(0, u16::MAX as i32) as u16)
+        let (_, _, w, h) = crate::skin::Theme::for_model(self.inner.model)
+            .font(font)
+            .ink(text);
+        (
+            w.clamp(0, u16::MAX as i32) as u16,
+            h.clamp(0, u16::MAX as i32) as u16,
+        )
     }
 
     /// Pixel width of `text` in a font of this skin, for layout.
@@ -1203,7 +1270,12 @@ impl AppView {
     /// The palette can change while the app runs; an app in the foreground
     /// then gets [`AppEvent::Foreground`] again.
     pub fn theme_color(&self, color: ThemeColor) -> (u8, u8, u8) {
-        let c = self.inner.theme.lock().unwrap_or_else(|p| p.into_inner()).theme_color(color);
+        let c = self
+            .inner
+            .theme
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .theme_color(color);
         ((c >> 16) as u8, (c >> 8) as u8, c as u8)
     }
 
@@ -1228,12 +1300,19 @@ impl AppView {
         if self.inner.held.load(Ordering::Acquire) {
             self.inner.held_dirty.store(true, Ordering::Release);
             // Released between the two: the mark is not lost.
-            if self.inner.held.load(Ordering::Acquire) || !self.inner.held_dirty.swap(false, Ordering::AcqRel) {
+            if self.inner.held.load(Ordering::Acquire)
+                || !self.inner.held_dirty.swap(false, Ordering::AcqRel)
+            {
                 return;
             }
         }
         self.inner.dirty.store(true, Ordering::Release);
-        if let Some(w) = &*self.inner.ui_waker.lock().unwrap_or_else(|e| e.into_inner()) {
+        if let Some(w) = &*self
+            .inner
+            .ui_waker
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+        {
             w();
         }
     }
@@ -1243,7 +1322,11 @@ impl AppView {
     }
 
     pub(crate) fn set_ui_waker(&self, w: Option<Waker>) {
-        *self.inner.ui_waker.lock().unwrap_or_else(|e| e.into_inner()) = w;
+        *self
+            .inner
+            .ui_waker
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = w;
     }
 
     /// Queues an event for the app.  Used by the toolkit; also public so a
@@ -1252,9 +1335,18 @@ impl AppView {
         if self.inner.closed.load(Ordering::Acquire) {
             return;
         }
-        self.inner.queue.lock().unwrap_or_else(|e| e.into_inner()).push_back(ev);
+        self.inner
+            .queue
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push_back(ev);
         self.inner.cond.notify_all();
-        if let Some(w) = &*self.inner.event_waker.lock().unwrap_or_else(|e| e.into_inner()) {
+        if let Some(w) = &*self
+            .inner
+            .event_waker
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+        {
             w();
         }
     }
@@ -1317,7 +1409,11 @@ pub struct AppEvents {
 impl AppEvents {
     /// Next event without waiting.
     pub fn try_recv(&self) -> Option<AppEvent> {
-        self.inner.queue.lock().unwrap_or_else(|e| e.into_inner()).pop_front()
+        self.inner
+            .queue
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .pop_front()
     }
     /// Waits for the next event.
     pub fn recv(&self) -> Option<AppEvent> {
@@ -1342,7 +1438,11 @@ impl AppEvents {
     /// Calls `f` (from the UI thread; keep it cheap, e.g., wake a task or
     /// write to a pipe) whenever an event is queued.
     pub fn set_waker(&self, f: impl Fn() + Send + Sync + 'static) {
-        *self.inner.event_waker.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(f));
+        *self
+            .inner
+            .event_waker
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(Box::new(f));
     }
 }
 
@@ -1411,7 +1511,10 @@ mod tests {
         view.hold_changes(true);
         view.set_text(text, "one");
         view.set_text(text, "two");
-        assert!(!view.is_dirty(), "nothing is marked while the changes are held");
+        assert!(
+            !view.is_dirty(),
+            "nothing is marked while the changes are held"
+        );
         assert_eq!(marks.load(Ordering::SeqCst), 0);
         // The tree is not locked meanwhile, and has what was set.
         assert_eq!(view.text(text).as_deref(), Some("two"));

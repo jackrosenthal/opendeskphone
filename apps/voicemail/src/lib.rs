@@ -172,7 +172,11 @@ impl Voicemail {
     }
 
     fn loading(&mut self) {
-        Message::show("Voicemail", "Loading...", &keys(&[Softkey::new(SK_EXIT, "Exit")]));
+        Message::show(
+            "Voicemail",
+            "Loading...",
+            &keys(&[Softkey::new(SK_EXIT, "Exit")]),
+        );
         self.screen = Screen::Loading;
     }
 
@@ -191,9 +195,15 @@ impl Voicemail {
         }
         // Touch: the message whose row is open.
         if !has_keys() {
-            return self.expanded.as_ref().and_then(|id| self.messages.iter().find(|m| m.id == *id)).cloned();
+            return self
+                .expanded
+                .as_ref()
+                .and_then(|id| self.messages.iter().find(|m| m.id == *id))
+                .cloned();
         }
-        self.messages.get(ui::selected(self.list)? as usize).cloned()
+        self.messages
+            .get(ui::selected(self.list)? as usize)
+            .cloned()
     }
 
     /// The message a softkey is for: the one on the screen, or else the
@@ -312,11 +322,19 @@ impl Voicemail {
             m.duration % 60,
             if playing { "\n\nConnecting..." } else { "" }
         );
-        Message::show(if playing { "Playing" } else { "Message" }, &text, &[Softkey::new(SK_STOP, "Stop")]);
+        Message::show(
+            if playing { "Playing" } else { "Message" },
+            &text,
+            &[Softkey::new(SK_STOP, "Stop")],
+        );
         if playing {
             ui::claim_keys(ROOT, &[Key::Cancel, Key::Star, Key::Pound, Key::Digit(0)]);
         }
-        self.screen = if playing { Screen::Playing } else { Screen::Message };
+        self.screen = if playing {
+            Screen::Playing
+        } else {
+            Screen::Message
+        };
     }
 
     /// Ends the playback call, if there is one, for a softkey that does
@@ -523,7 +541,9 @@ impl App for Voicemail {
                 (Key::Pound, Screen::Playing) => self.control("#"),
                 (Key::Digit(0), Screen::Playing) => self.control("0"),
                 (Key::Cancel, Screen::Playing) => self.stop_playing(),
-                (Key::Cancel, Screen::Folders | Screen::MoveTo | Screen::ConfirmDelete) => self.back(),
+                (Key::Cancel, Screen::Folders | Screen::MoveTo | Screen::ConfirmDelete) => {
+                    self.back()
+                }
                 (Key::Cancel, Screen::Message) => {
                     self.current = None;
                     self.draw_list()
@@ -537,7 +557,9 @@ impl App for Voicemail {
                 }
             }
             // Touch: a message's row is opened, or closed.
-            Event::Widget((w, WidgetEvent::Activated(i))) if !has_keys() && self.screen == Screen::List => {
+            Event::Widget((w, WidgetEvent::Activated(i)))
+                if !has_keys() && self.screen == Screen::List =>
+            {
                 self.row_touched(w, i)
             }
             Event::Touch((w, t)) => self.touched(w, &t),
@@ -580,11 +602,20 @@ impl App for Voicemail {
                     self.hang_up();
                     let question = format!("Delete the message from {}?", m.who());
                     if has_keys() {
-                        Message::show("Delete", &question, &[Softkey::new(SK_YES, "Yes"), Softkey::new(SK_NO, "No")]);
+                        Message::show(
+                            "Delete",
+                            &question,
+                            &[Softkey::new(SK_YES, "Yes"), Softkey::new(SK_NO, "No")],
+                        );
                     } else {
                         self.from_list = self.screen == Screen::List;
                         self.touch = touch::Touched::default();
-                        self.touch.confirm = Some(nav::Confirm::show("Delete", &question, "Delete", Look::Destructive));
+                        self.touch.confirm = Some(nav::Confirm::show(
+                            "Delete",
+                            &question,
+                            "Delete",
+                            Look::Destructive,
+                        ));
                     }
                     self.current = Some(m);
                     self.screen = Screen::ConfirmDelete;

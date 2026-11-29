@@ -9,8 +9,8 @@ pub use crate::host::bindings::opendeskphone::app::canvas::{
     Bitmap, Color, Op as DrawOp, Role as ColorRole,
 };
 pub use crate::host::bindings::opendeskphone::app::types::{
-    Align, Font, Icon, Image, InputMode, ListItem, Metrics, Point, Rect, Size, Skin, Softkey, Touch,
-    WidgetKind,
+    Align, Font, Icon, Image, InputMode, ListItem, Metrics, Point, Rect, Size, Skin, Softkey,
+    Touch, WidgetKind,
 };
 use opendeskphone_state::{Key, LampColor, Model};
 use std::sync::Arc;

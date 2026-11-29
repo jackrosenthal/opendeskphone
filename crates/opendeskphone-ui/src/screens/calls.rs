@@ -17,7 +17,8 @@ use super::dialpad::Look;
 use super::*;
 use crate::gfx::Rgb;
 use opendeskphone_state::{
-    AccountId, AudioPath, Call, CallId, CallState, Direction, EndCause, LampColor, Tone, VolumeTarget, VOLUME_MAX,
+    AccountId, AudioPath, Call, CallId, CallState, Direction, EndCause, LampColor, Tone,
+    VOLUME_MAX, VolumeTarget,
 };
 
 /// Why the dialer is open.
@@ -43,14 +44,31 @@ pub(crate) struct Dialer {
 
 impl Dialer {
     pub fn new(purpose: Purpose, account: Option<AccountId>) -> Dialer {
-        Dialer { purpose, text: String::new(), account, live: None, last_key_ms: 0, tone: false }
+        Dialer {
+            purpose,
+            text: String::new(),
+            account,
+            live: None,
+            last_key_ms: 0,
+            tone: false,
+        }
     }
 
     /// A dialer opened by lifting the handset or pressing speaker/headset.
     pub fn off_hook(cx: &Cx, path: AudioPath, account: Option<AccountId>) -> Dialer {
         cx.post(Command::SetAudioPath { path });
-        cx.post(Command::PlayTone { tone: Tone::Dial, duration_ms: 0 });
-        Dialer { purpose: Purpose::Call, text: String::new(), account, live: Some(path), last_key_ms: cx.now_ms, tone: true }
+        cx.post(Command::PlayTone {
+            tone: Tone::Dial,
+            duration_ms: 0,
+        });
+        Dialer {
+            purpose: Purpose::Call,
+            text: String::new(),
+            account,
+            live: Some(path),
+            last_key_ms: cx.now_ms,
+            tone: true,
+        }
     }
 
     fn stop_tone(&mut self, cx: &Cx) {
@@ -67,14 +85,19 @@ impl Dialer {
         }
         self.last_key_ms = cx.now_ms;
         if self.live.is_some() {
-            cx.post(Command::PlayTone { tone: Tone::Dtmf(ch), duration_ms: 100 });
+            cx.post(Command::PlayTone {
+                tone: Tone::Dtmf(ch),
+                duration_ms: 100,
+            });
         }
     }
 
     fn close_live(&mut self, cx: &Cx) {
         self.stop_tone(cx);
         if self.live.take().is_some() && cx.st.calls.is_idle() {
-            cx.post(Command::SetAudioPath { path: AudioPath::None });
+            cx.post(Command::SetAudioPath {
+                path: AudioPath::None,
+            });
         }
     }
 
@@ -138,7 +161,11 @@ impl Dialer {
         self.live = None;
         match self.purpose {
             Purpose::Transfer(call) => cx.post(Command::TransferBlind { call, target }),
-            _ => cx.post(Command::Dial { target, account: self.account, path }),
+            _ => cx.post(Command::Dial {
+                target,
+                account: self.account,
+                path,
+            }),
         }
         Nav::Pop
     }
@@ -160,9 +187,21 @@ impl Screen for Dialer {
             return Vec::new();
         }
         match self.purpose {
-            Purpose::Transfer(_) => vec![soft(1, tr::TRANSFER), soft(2, tr::CONSULT), soft(3, tr::DELETE), soft(4, tr::CANCEL)],
+            Purpose::Transfer(_) => vec![
+                soft(1, tr::TRANSFER),
+                soft(2, tr::CONSULT),
+                soft(3, tr::DELETE),
+                soft(4, tr::CANCEL),
+            ],
             _ => vec![
-                soft(1, if self.text.is_empty() { tr::REDIAL } else { tr::DIAL }),
+                soft(
+                    1,
+                    if self.text.is_empty() {
+                        tr::REDIAL
+                    } else {
+                        tr::DIAL
+                    },
+                ),
                 soft(5, tr::CONTACTS),
                 soft(3, tr::DELETE),
                 soft(4, tr::CANCEL),
@@ -179,7 +218,11 @@ impl Screen for Dialer {
                 if target.is_empty() {
                     return Nav::Stay;
                 }
-                cx.post(Command::Dial { target, account: self.account, path: None });
+                cx.post(Command::Dial {
+                    target,
+                    account: self.account,
+                    path: None,
+                });
                 Nav::Pop
             }
             3 => {
@@ -192,7 +235,9 @@ impl Screen for Dialer {
                 Nav::Pop
             }
             5 => {
-                cx.post(Command::LaunchApp { name: "contacts".into() });
+                cx.post(Command::LaunchApp {
+                    name: "contacts".into(),
+                });
                 Nav::Stay
             }
             _ => Nav::Stay,
@@ -219,18 +264,27 @@ impl Screen for Dialer {
                 self.close_live(cx);
                 Nav::Pop
             }
-            Key::Speaker if self.live != Some(AudioPath::Speaker) => self.dial_or_switch(cx, AudioPath::Speaker),
-            Key::Headset if self.live != Some(AudioPath::Headset) => self.dial_or_switch(cx, AudioPath::Headset),
+            Key::Speaker if self.live != Some(AudioPath::Speaker) => {
+                self.dial_or_switch(cx, AudioPath::Speaker)
+            }
+            Key::Headset if self.live != Some(AudioPath::Headset) => {
+                self.dial_or_switch(cx, AudioPath::Headset)
+            }
             Key::Speaker | Key::Headset => {
                 // The key that opened the dialer closes it again.
                 self.close_live(cx);
                 Nav::Pop
             }
             Key::Line(n) => {
-                let acct = cx.st.keys.line_keys.get(n as usize - 1).and_then(|k| match k.binding {
-                    opendeskphone_state::LineKeyBinding::Account(a) => Some(a),
-                    _ => None,
-                });
+                let acct = cx
+                    .st
+                    .keys
+                    .line_keys
+                    .get(n as usize - 1)
+                    .and_then(|k| match k.binding {
+                        opendeskphone_state::LineKeyBinding::Account(a) => Some(a),
+                        _ => None,
+                    });
                 if acct.is_some() {
                     self.account = acct;
                     if !self.text.is_empty() {
@@ -250,7 +304,9 @@ impl Screen for Dialer {
             // A recent number: entered, for the user to say how it is
             // transferred to.
             Hit::Custom(n) if (HIT_RECENT..HIT_ACCOUNT).contains(&n) => {
-                if let Some((_, number)) = self.recent(cx).into_iter().nth((n - HIT_RECENT) as usize) {
+                if let Some((_, number)) =
+                    self.recent(cx).into_iter().nth((n - HIT_RECENT) as usize)
+                {
                     self.text = number;
                     self.last_key_ms = cx.now_ms;
                 }
@@ -281,10 +337,15 @@ impl Screen for Dialer {
             if self.text.is_empty() {
                 // Lifted with nothing typed: become a live dialer.
                 if self.live.is_none() {
-                    cx.post(Command::PlayTone { tone: Tone::Dial, duration_ms: 0 });
+                    cx.post(Command::PlayTone {
+                        tone: Tone::Dial,
+                        duration_ms: 0,
+                    });
                     self.tone = true;
                 }
-                cx.post(Command::SetAudioPath { path: AudioPath::Handset });
+                cx.post(Command::SetAudioPath {
+                    path: AudioPath::Handset,
+                });
                 self.live = Some(AudioPath::Handset);
                 self.last_key_ms = cx.now_ms;
                 Nav::Stay
@@ -318,7 +379,13 @@ impl Screen for Dialer {
             .and_then(|id| cx.st.accounts.get(id))
             .or(cx.st.accounts.accounts.first());
         let via = match (cx.st.accounts.accounts.len() > 1, acct) {
-            (true, Some(a)) => if a.label.is_empty() { a.user.clone() } else { a.label.clone() },
+            (true, Some(a)) => {
+                if a.label.is_empty() {
+                    a.user.clone()
+                } else {
+                    a.label.clone()
+                }
+            }
             _ => String::new(),
         };
         let card = Card {
@@ -359,7 +426,9 @@ const HIT_ACCOUNT: u32 = 100;
 
 /// The newest call the user placed, from the call log.
 pub(crate) fn last_placed<'a>(cx: &'a Cx) -> Option<&'a opendeskphone_state::CallLogEntry> {
-    let placed = |e: &&opendeskphone_state::CallLogEntry| e.kind == opendeskphone_state::CallLogKind::Placed && !e.party.number.is_empty();
+    let placed = |e: &&opendeskphone_state::CallLogEntry| {
+        e.kind == opendeskphone_state::CallLogKind::Placed && !e.party.number.is_empty()
+    };
     cx.st.call_log.entries.iter().find(placed)
 }
 
@@ -390,7 +459,11 @@ pub(crate) fn redial(cx: &Cx) {
     }
     if let Some(e) = last_placed(cx) {
         let account = cx.st.accounts.get(e.account).map(|a| a.id);
-        cx.post(Command::Dial { target: e.party.number.clone(), account, path: None });
+        cx.post(Command::Dial {
+            target: e.party.number.clone(),
+            account,
+            path: None,
+        });
     }
 }
 
@@ -400,7 +473,12 @@ impl Dialer {
     fn title(&self, cx: &Cx) -> String {
         match self.purpose {
             Purpose::Transfer(id) if cx.th.touch() => match cx.st.calls.get(id) {
-                Some(call) => format!("{} {} {}", tr::TRANSFER, party_name_or_number(call), tr::TRANSFER_WHOM_TO),
+                Some(call) => format!(
+                    "{} {} {}",
+                    tr::TRANSFER,
+                    party_name_or_number(call),
+                    tr::TRANSFER_WHOM_TO
+                ),
                 None => tr::TRANSFER_TO.to_string(),
             },
             Purpose::Transfer(_) => tr::TRANSFER_TO.to_string(),
@@ -413,8 +491,15 @@ impl Dialer {
     /// the call log, each once, without the party being transferred.  The
     /// name to show (the number, where there is none) and the number.
     fn recent(&self, cx: &Cx) -> Vec<(String, String)> {
-        let Purpose::Transfer(id) = self.purpose else { return Vec::new() };
-        let own = cx.st.calls.get(id).map(|c| c.remote.number.as_str()).unwrap_or("");
+        let Purpose::Transfer(id) = self.purpose else {
+            return Vec::new();
+        };
+        let own = cx
+            .st
+            .calls
+            .get(id)
+            .map(|c| c.remote.number.as_str())
+            .unwrap_or("");
         let mut v: Vec<(String, String)> = Vec::new();
         for e in &cx.st.call_log.entries {
             let number = &e.party.number;
@@ -422,7 +507,14 @@ impl Dialer {
                 continue;
             }
             let name = e.party.display();
-            v.push((if name.is_empty() { number.clone() } else { name.to_string() }, number.clone()));
+            v.push((
+                if name.is_empty() {
+                    number.clone()
+                } else {
+                    name.to_string()
+                },
+                number.clone(),
+            ));
             if v.len() == 3 {
                 break;
             }
@@ -437,7 +529,12 @@ impl Dialer {
     fn draw_touch(&mut self, cx: &Cx, c: &mut Canvas, body: IRect) {
         let th = cx.th;
         let m = dialpad::MARGIN;
-        let inner = IRect::new(body.x + m, body.y + th.pad, body.w - 2 * m, body.h - th.pad - m);
+        let inner = IRect::new(
+            body.x + m,
+            body.y + th.pad,
+            body.w - 2 * m,
+            body.h - th.pad - m,
+        );
         let transfer = matches!(self.purpose, Purpose::Transfer(_));
 
         // The account the call goes out on, when there is one to choose
@@ -451,10 +548,30 @@ impl Dialer {
         let mut y = inner.y;
         if accounts.len() > 1 && !transfer {
             let row = IRect::new(inner.x, y, inner.w, th.touch_min);
-            for (i, (a, r)) in accounts.iter().zip(dialpad::columns(row, accounts.len(), th.px(6))).enumerate() {
-                let label = if a.label.is_empty() { &a.user } else { &a.label };
-                let look = if Some(a.id) == chosen { Look::On } else { Look::Plain };
-                dialpad::control(c, th, r, "", label, look, Hit::Custom(HIT_ACCOUNT + i as u32));
+            for (i, (a, r)) in accounts
+                .iter()
+                .zip(dialpad::columns(row, accounts.len(), th.px(6)))
+                .enumerate()
+            {
+                let label = if a.label.is_empty() {
+                    &a.user
+                } else {
+                    &a.label
+                };
+                let look = if Some(a.id) == chosen {
+                    Look::On
+                } else {
+                    Look::Plain
+                };
+                dialpad::control(
+                    c,
+                    th,
+                    r,
+                    "",
+                    label,
+                    look,
+                    Hit::Custom(HIT_ACCOUNT + i as u32),
+                );
             }
             y = row.bottom() + th.pad;
         }
@@ -463,27 +580,61 @@ impl Dialer {
         // right; beside it, the contacts.
         let row = IRect::new(inner.x, y, inner.w, th.px(64));
         let (field, contacts) = row.split_right(th.px(76));
-        let field = IRect { w: field.w - th.pad, ..field };
-        dialpad::control(c, th, contacts, "contacts", tr::CONTACTS, Look::Plain, Hit::Soft(5));
+        let field = IRect {
+            w: field.w - th.pad,
+            ..field
+        };
+        dialpad::control(
+            c,
+            th,
+            contacts,
+            "contacts",
+            tr::CONTACTS,
+            Look::Plain,
+            Hit::Soft(5),
+        );
         c.fill_round_aa(field, th.px(6), th.card);
         let (text, del) = field.split_right(th.px(52));
-        let text = IRect { x: text.x + th.pad, w: text.w - th.pad, ..text };
+        let text = IRect {
+            x: text.x + th.pad,
+            w: text.w - th.pad,
+            ..text
+        };
         // The large digits while they fit, then the smaller ones, and then
         // the end of the number.
-        let f = if th.font(Font::Large).width(&self.text) < text.w - th.px(4) { th.font(Font::Large) } else { th.number_font() };
+        let f = if th.font(Font::Large).width(&self.text) < text.w - th.px(4) {
+            th.font(Font::Large)
+        } else {
+            th.number_font()
+        };
         let mut shown: &str = &self.text;
         while f.width(shown) > text.w - th.px(4) && !shown.is_empty() {
             shown = &shown[shown.chars().next().map(|c| c.len_utf8()).unwrap_or(1)..];
         }
         let base = text.y + (text.h - f.height()) / 2 + f.ascent as i32;
         let w = c.text(f, text.x, base, shown, th.fg);
-        c.fill(IRect::new(text.x + w + th.px(1), text.y + text.h / 4, th.px(1), text.h / 2), th.fg);
+        c.fill(
+            IRect::new(
+                text.x + w + th.px(1),
+                text.y + text.h / 4,
+                th.px(1),
+                text.h / 2,
+            ),
+            th.fg,
+        );
         if let Some(icon) = th.icon("backspace") {
             let dim = crate::gfx::mix(th.card, th.fg, 3);
             c.icon_in(icon, del, if self.text.is_empty() { dim } else { th.fg });
         }
         if !self.text.is_empty() {
-            c.hit(IRect { x: del.x - th.px(4), w: del.w + th.px(4), ..del }, Hit::Custom(HIT_DELETE));
+            c.hit(
+                IRect {
+                    x: del.x - th.px(4),
+                    w: del.w + th.px(4),
+                    ..del
+                },
+                Hit::Custom(HIT_DELETE),
+            );
         }
         let mut top = row.bottom() + th.pad;
 
@@ -491,8 +642,20 @@ impl Dialer {
         let recent = self.recent(cx);
         if !recent.is_empty() {
             let row = IRect::new(inner.x, top, inner.w, th.touch_min);
-            for (i, ((name, _), r)) in recent.iter().zip(dialpad::columns(row, recent.len(), th.px(6))).enumerate() {
-                dialpad::control(c, th, r, "", name, Look::Plain, Hit::Custom(HIT_RECENT + i as u32));
+            for (i, ((name, _), r)) in recent
+                .iter()
+                .zip(dialpad::columns(row, recent.len(), th.px(6)))
+                .enumerate()
+            {
+                dialpad::control(
+                    c,
+                    th,
+                    r,
+                    "",
+                    name,
+                    Look::Plain,
+                    Hit::Custom(HIT_RECENT + i as u32),
+                );
             }
             top = row.bottom() + th.pad;
         }
@@ -508,10 +671,28 @@ impl Dialer {
             Purpose::Transfer(_) => {
                 let cols = dialpad::columns(actions, 2, gap);
                 let look = if empty { Look::Off } else { Look::Plain };
-                dialpad::control(c, th, cols[0], "phone-out", tr::ASK_FIRST, look, Hit::Soft(2));
-                dialpad::control(c, th, cols[1], "transfer", tr::TRANSFER_NOW, go(!empty), Hit::Soft(1));
+                dialpad::control(
+                    c,
+                    th,
+                    cols[0],
+                    "phone-out",
+                    tr::ASK_FIRST,
+                    look,
+                    Hit::Soft(2),
+                );
+                dialpad::control(
+                    c,
+                    th,
+                    cols[1],
+                    "transfer",
+                    tr::TRANSFER_NOW,
+                    go(!empty),
+                    Hit::Soft(1),
+                );
             }
-            Purpose::Conference(_) => dialpad::control(c, th, actions, "phone", tr::DIAL, go(!empty), Hit::Soft(1)),
+            Purpose::Conference(_) => {
+                dialpad::control(c, th, actions, "phone", tr::DIAL, go(!empty), Hit::Soft(1))
+            }
             Purpose::Call => {
                 // Speaker and headset are the keys: with a number they
                 // call it there, and without one they go off-hook there.
@@ -519,9 +700,31 @@ impl Dialer {
                 let (speaker, rest) = actions.split_left(side);
                 let (call, headset) = rest.split_right(side);
                 let call = call.inset_xy(gap, 0);
-                let look = |path| if self.live == Some(path) { Look::On } else { Look::Plain };
-                dialpad::control(c, th, speaker, "speaker", tr::VOL_SPEAKER, look(AudioPath::Speaker), Hit::Key(Key::Speaker));
-                dialpad::control(c, th, headset, "headset", tr::VOL_HEADSET, look(AudioPath::Headset), Hit::Key(Key::Headset));
+                let look = |path| {
+                    if self.live == Some(path) {
+                        Look::On
+                    } else {
+                        Look::Plain
+                    }
+                };
+                dialpad::control(
+                    c,
+                    th,
+                    speaker,
+                    "speaker",
+                    tr::VOL_SPEAKER,
+                    look(AudioPath::Speaker),
+                    Hit::Key(Key::Speaker),
+                );
+                dialpad::control(
+                    c,
+                    th,
+                    headset,
+                    "headset",
+                    tr::VOL_HEADSET,
+                    look(AudioPath::Headset),
+                    Hit::Key(Key::Headset),
+                );
                 // With no number, the last one again, if there is one.
                 let (label, look) = match (empty, last_placed(cx).is_some()) {
                     (true, true) => (tr::REDIAL, Look::Go),
@@ -534,13 +737,20 @@ impl Dialer {
         let space = IRect::new(inner.x, top, inner.w, actions.y - gap - top);
         let key_h = ((space.h - 3 * th.pad) / 4).min(th.px(84));
         let h = dialpad::pad_h(th, key_h);
-        dialpad::pad(c, th, IRect::new(space.x, space.y + (space.h - h) / 2, space.w, h));
+        dialpad::pad(
+            c,
+            th,
+            IRect::new(space.x, space.y + (space.h - h) / 2, space.w, h),
+        );
     }
 
     fn dial_or_switch(&mut self, cx: &Cx, path: AudioPath) -> Nav {
         if self.text.is_empty() {
             if self.live.is_none() {
-                cx.post(Command::PlayTone { tone: Tone::Dial, duration_ms: 0 });
+                cx.post(Command::PlayTone {
+                    tone: Tone::Dial,
+                    duration_ms: 0,
+                });
                 self.tone = true;
             }
             cx.post(Command::SetAudioPath { path });
@@ -559,17 +769,35 @@ impl Dialer {
 /// The parts of a call's status: state label (stock wording), icon, and
 /// the running timer once connected.
 pub(crate) fn call_parts(call: &Call, now_ms: u64) -> (String, &'static str, Option<String>) {
-    let timer = call.duration_secs(now_ms).filter(|_| !call.state.is_ended()).map(crate::time::duration);
+    let timer = call
+        .duration_secs(now_ms)
+        .filter(|_| !call.state.is_ended())
+        .map(crate::time::duration);
     let (label, icon): (String, &'static str) = match &call.state {
         CallState::Dialing | CallState::Proceeding => (tr::CALLING.into(), "phone-out"),
         CallState::Ringback { .. } => (tr::RINGING.into(), "phone-out"),
-        CallState::Ringing => (if call.paging { tr::PAGING.into() } else { tr::INCOMING_CALL.into() }, "phone-in"),
+        CallState::Ringing => (
+            if call.paging {
+                tr::PAGING.into()
+            } else {
+                tr::INCOMING_CALL.into()
+            },
+            "phone-in",
+        ),
         CallState::Active if call.in_conference => (tr::IN_CONFERENCE.into(), "conference"),
         CallState::Active if call.paging => (tr::PAGING.into(), "page"),
-        CallState::Active => {
-            (tr::CONNECTED.into(), if call.direction == Direction::Outgoing { "phone-out" } else { "phone-in" })
-        }
-        CallState::Held { local: false, remote: true } => (tr::HELD_BY_REMOTE.into(), "hold"),
+        CallState::Active => (
+            tr::CONNECTED.into(),
+            if call.direction == Direction::Outgoing {
+                "phone-out"
+            } else {
+                "phone-in"
+            },
+        ),
+        CallState::Held {
+            local: false,
+            remote: true,
+        } => (tr::HELD_BY_REMOTE.into(), "hold"),
         CallState::Held { .. } => (tr::ON_HOLD.into(), "hold"),
         CallState::Transferring => (tr::TRANSFERRING.into(), "transfer"),
         CallState::Ended(cause) => (
@@ -577,7 +805,9 @@ pub(crate) fn call_parts(call: &Call, now_ms: u64) -> (String, &'static str, Opt
                 EndCause::Busy => tr::BUSY.into(),
                 EndCause::NoAnswer => tr::NO_ANSWER.into(),
                 EndCause::Rejected => tr::REJECTED.into(),
-                EndCause::Failed { code, reason } => format!("{}: {} {}", tr::CALL_FAILED, code, reason),
+                EndCause::Failed { code, reason } => {
+                    format!("{}: {} {}", tr::CALL_FAILED, code, reason)
+                }
                 EndCause::Error(e) => format!("{}: {}", tr::CALL_FAILED, e),
                 _ => tr::CALL_ENDED.into(),
             },
@@ -613,7 +843,11 @@ fn call_header_in(cx: &Cx, c: &mut Canvas, r: IRect, text: &str, flags: &[&str])
         c.hline(r.x, r.bottom(), r.w, 0x000001);
         c.text_in(
             th.font(Font::Bold),
-            IRect { x: r.x + th.title_pad, w: r.w - 2 * th.title_pad, ..r },
+            IRect {
+                x: r.x + th.title_pad,
+                w: r.w - 2 * th.title_pad,
+                ..r
+            },
             text,
             th.title_fg,
             HAlign::Left,
@@ -659,9 +893,19 @@ pub(crate) fn max_cards(th: &Theme) -> usize {
 pub(crate) fn card_rect(th: &Theme, idx: usize) -> IRect {
     let r = th.header_rect();
     if th.gray {
-        IRect::new(0, th.header_h + 1 + idx as i32 * card_pitch(th), r.w, card_pitch(th))
+        IRect::new(
+            0,
+            th.header_h + 1 + idx as i32 * card_pitch(th),
+            r.w,
+            card_pitch(th),
+        )
     } else {
-        IRect::new(0, th.header_h + 1 + idx as i32 * card_pitch(th), r.w, card_pitch(th) - 1)
+        IRect::new(
+            0,
+            th.header_h + 1 + idx as i32 * card_pitch(th),
+            r.w,
+            card_pitch(th) - 1,
+        )
     }
 }
 
@@ -674,12 +918,21 @@ pub(crate) fn call_card(cx: &Cx, c: &mut Canvas, idx: usize, card: &Card) {
         // Stock gray layout: icon at the left, number then name, the timer
         // at the right of the first line.
         let f = th.font(Font::Normal);
-        let (ic, text) = r.split_left(if th.skin == opendeskphone_state::Skin::LargeGray { 26 } else { 22 });
+        let (ic, text) = r.split_left(if th.skin == opendeskphone_state::Skin::LargeGray {
+            26
+        } else {
+            22
+        });
         if card.marked {
             c.fill(IRect::new(r.x, r.y, 2, r.h - 2), th.fg);
         }
         if let Some(i) = icon {
-            c.icon(i, ic.x + (ic.w - i.width()) / 2 + 1, r.y + (th.line_h - i.height()) / 2, th.fg);
+            c.icon(
+                i,
+                ic.x + (ic.w - i.width()) / 2 + 1,
+                r.y + (th.line_h - i.height()) / 2,
+                th.fg,
+            );
         }
         let tw = f.width(card.right);
         let l1 = IRect::new(text.x + 6, r.y, text.w - 4 - th.pad - tw - 4, th.line_h);
@@ -688,8 +941,20 @@ pub(crate) fn call_card(cx: &Cx, c: &mut Canvas, idx: usize, card: &Card) {
             let x = l1.x + f.width(card.line1).min(l1.w) + 1;
             c.vline(x, l1.y + 2, l1.h - 4, th.fg);
         }
-        c.text_in(f, IRect::new(text.right() - th.pad - tw, r.y, tw, th.line_h), card.right, th.fg, HAlign::Left);
-        c.text_in(f, IRect::new(text.x + 6, r.y + th.line_h, text.w - 6 - th.pad, th.line_h), card.line2, th.fg, HAlign::Left);
+        c.text_in(
+            f,
+            IRect::new(text.right() - th.pad - tw, r.y, tw, th.line_h),
+            card.right,
+            th.fg,
+            HAlign::Left,
+        );
+        c.text_in(
+            f,
+            IRect::new(text.x + 6, r.y + th.line_h, text.w - 6 - th.pad, th.line_h),
+            card.line2,
+            th.fg,
+            HAlign::Left,
+        );
         return;
     }
     // The colored part ends in a slanted edge with a light stripe; the
@@ -700,7 +965,10 @@ pub(crate) fn call_card(cx: &Cx, c: &mut Canvas, idx: usize, card: &Card) {
     let (light, mid) = match card.fill {
         0x01579B => (0x67B4F1, 0x3592CA),
         0x2A6B2D => (0x78E27D, 0x388E3C),
-        fill => (crate::gfx::mix(fill, 0xFFFFFF, 4), crate::gfx::mix(fill, 0xFFFFFF, 2)),
+        fill => (
+            crate::gfx::mix(fill, 0xFFFFFF, 4),
+            crate::gfx::mix(fill, 0xFFFFFF, 2),
+        ),
     };
     for j in 0..r.h {
         let y = r.y + j;
@@ -727,8 +995,18 @@ pub(crate) fn call_card(cx: &Cx, c: &mut Canvas, idx: usize, card: &Card) {
         c.vline(r.x + 10 + w + 1, r.y + 9, 16, th.fg);
     }
     c.restore_clip(old);
-    let f2 = th.font(if card.line2_bold { Font::Bold } else { Font::Normal });
-    c.text_in(f2, IRect::new(r.x + 10, r.y + 49 - f2.ascent as i32, text_w, f2.height()), card.line2, th.fg, HAlign::Left);
+    let f2 = th.font(if card.line2_bold {
+        Font::Bold
+    } else {
+        Font::Normal
+    });
+    c.text_in(
+        f2,
+        IRect::new(r.x + 10, r.y + 49 - f2.ascent as i32, text_w, f2.height()),
+        card.line2,
+        th.fg,
+        HAlign::Left,
+    );
     if let Some(i) = icon {
         // Stock: a 17x18 glyph at x 264, 8 rows into the card.
         c.icon(i, 272 - i.width() / 2, r.y + 17 - i.height() / 2, th.fg);
@@ -740,7 +1018,11 @@ pub(crate) fn call_card(cx: &Cx, c: &mut Canvas, idx: usize, card: &Card) {
 
 fn party_name(call: &Call) -> String {
     let d = call.remote.display();
-    if d.is_empty() { tr::UNKNOWN_CALLER.to_string() } else { d.to_string() }
+    if d.is_empty() {
+        tr::UNKNOWN_CALLER.to_string()
+    } else {
+        d.to_string()
+    }
 }
 
 #[derive(Default)]
@@ -819,7 +1101,10 @@ impl CallScreen {
 
     /// Another established call, for join and attended transfer.
     fn other<'a>(&self, cx: &'a Cx, this: CallId) -> Option<&'a Call> {
-        cx.st.calls.live().find(|c| c.id != this && c.state.is_established())
+        cx.st
+            .calls
+            .live()
+            .find(|c| c.id != this && c.state.is_established())
     }
 
     fn step(&mut self, cx: &Cx, d: i32) {
@@ -827,12 +1112,19 @@ impl CallScreen {
         if live.is_empty() {
             return;
         }
-        let cur = self.selected(cx).and_then(|c| live.iter().position(|i| *i == c.id)).unwrap_or(0) as i32;
+        let cur = self
+            .selected(cx)
+            .and_then(|c| live.iter().position(|i| *i == c.id))
+            .unwrap_or(0) as i32;
         self.sel = Some(live[(cur + d).rem_euclid(live.len() as i32) as usize]);
     }
 
     fn answer_path(cx: &Cx) -> Option<AudioPath> {
-        if cx.off_hook { Some(AudioPath::Handset) } else { None }
+        if cx.off_hook {
+            Some(AudioPath::Handset)
+        } else {
+            None
+        }
     }
 }
 
@@ -848,45 +1140,92 @@ impl Screen for CallScreen {
         if cx.th.touch() {
             return Vec::new();
         }
-        let Some(call) = self.selected(cx) else { return Vec::new() };
+        let Some(call) = self.selected(cx) else {
+            return Vec::new();
+        };
         let other = self.other(cx, call.id).is_some();
         match &call.state {
             // The sets and positions follow stock: End Call is always the
             // fourth key; Hold and Transfer also have hard keys; Cancel
             // declines a ringing call.
-            CallState::Ringing => vec![soft(1, tr::ANSWER), soft(2, tr::IGNORE), soft(5, tr::TRANSFER), soft(0, "")],
-            CallState::Dialing | CallState::Proceeding | CallState::Ringback { .. } | CallState::Transferring => {
-                vec![soft(0, ""), soft(0, ""), soft(0, ""), soft(10, tr::END_CALL)]
+            CallState::Ringing => vec![
+                soft(1, tr::ANSWER),
+                soft(2, tr::IGNORE),
+                soft(5, tr::TRANSFER),
+                soft(0, ""),
+            ],
+            CallState::Dialing
+            | CallState::Proceeding
+            | CallState::Ringback { .. }
+            | CallState::Transferring => {
+                vec![
+                    soft(0, ""),
+                    soft(0, ""),
+                    soft(0, ""),
+                    soft(10, tr::END_CALL),
+                ]
             }
             CallState::Active if call.in_conference => {
-                vec![soft(6, tr::HOLD), soft(13, tr::SPLIT), soft(0, ""), soft(10, tr::END_CALL)]
+                vec![
+                    soft(6, tr::HOLD),
+                    soft(13, tr::SPLIT),
+                    soft(0, ""),
+                    soft(10, tr::END_CALL),
+                ]
             }
             CallState::Active | CallState::Held { .. } if other => {
-                vec![soft(12, tr::JOIN), soft(14, tr::SWAP), soft(8, tr::TRANSFER), soft(10, tr::END_CALL)]
+                vec![
+                    soft(12, tr::JOIN),
+                    soft(14, tr::SWAP),
+                    soft(8, tr::TRANSFER),
+                    soft(10, tr::END_CALL),
+                ]
             }
             CallState::Held { .. } => {
-                vec![soft(7, tr::RESUME), soft(15, tr::NEW_CALL), soft(0, ""), soft(10, tr::END_CALL)]
+                vec![
+                    soft(7, tr::RESUME),
+                    soft(15, tr::NEW_CALL),
+                    soft(0, ""),
+                    soft(10, tr::END_CALL),
+                ]
             }
-            CallState::Active => vec![soft(9, tr::CONFERENCE), soft(0, ""), soft(0, ""), soft(10, tr::END_CALL)],
+            CallState::Active => vec![
+                soft(9, tr::CONFERENCE),
+                soft(0, ""),
+                soft(0, ""),
+                soft(10, tr::END_CALL),
+            ],
             CallState::Ended(_) => Vec::new(),
         }
     }
     fn softkey(&mut self, cx: &Cx, id: u32) -> Nav {
-        let Some(call) = self.selected(cx) else { return Nav::Stay };
+        let Some(call) = self.selected(cx) else {
+            return Nav::Stay;
+        };
         let cid = call.id;
         let account = Some(call.account);
         match id {
-            1 => cx.post(Command::Answer { call: cid, path: Self::answer_path(cx) }),
+            1 => cx.post(Command::Answer {
+                call: cid,
+                path: Self::answer_path(cx),
+            }),
             2 => cx.post(Command::Silence { call: cid }),
-            3 => cx.post(Command::Reject { call: cid, busy: true }),
+            3 => cx.post(Command::Reject {
+                call: cid,
+                busy: true,
+            }),
             4 => cx.post(Command::SendToVoicemail { call: cid }),
             5 | 8 => {
                 // With a second call up, Transfer connects the two.
                 if id == 8
-                    && let Some(o) = self.other(cx, cid) {
-                        cx.post(Command::TransferAttended { call: o.id, consult: cid });
-                        return Nav::Stay;
-                    }
+                    && let Some(o) = self.other(cx, cid)
+                {
+                    cx.post(Command::TransferAttended {
+                        call: o.id,
+                        consult: cid,
+                    });
+                    return Nav::Stay;
+                }
                 self.transfer = Some(cid);
                 return Nav::Push(Box::new(Dialer::new(Purpose::Transfer(cid), account)));
             }
@@ -917,19 +1256,27 @@ impl Screen for CallScreen {
             self.mute_key_ms = Some(cx.now_ms);
             return Nav::Ignored;
         }
-        let Some(call) = self.selected(cx) else { return Nav::Ignored };
+        let Some(call) = self.selected(cx) else {
+            return Nav::Ignored;
+        };
         let cid = call.id;
         match key {
             Key::Up => self.step(cx, -1),
             Key::Down => self.step(cx, 1),
             // Stock: on the call screen Select accepts and Cancel rejects.
             Key::Select => match call.state {
-                CallState::Ringing => cx.post(Command::Answer { call: cid, path: Self::answer_path(cx) }),
+                CallState::Ringing => cx.post(Command::Answer {
+                    call: cid,
+                    path: Self::answer_path(cx),
+                }),
                 CallState::Held { local: true, .. } => cx.post(Command::Resume { call: cid }),
                 _ => {}
             },
             Key::Cancel => match call.state {
-                CallState::Ringing => cx.post(Command::Reject { call: cid, busy: true }),
+                CallState::Ringing => cx.post(Command::Reject {
+                    call: cid,
+                    busy: true,
+                }),
                 CallState::Dialing | CallState::Proceeding | CallState::Ringback { .. } => {
                     cx.post(Command::Hangup { call: cid })
                 }
@@ -973,7 +1320,10 @@ impl Screen for CallScreen {
             // on the screen.
             Hit::Custom(n @ (HIT_VOLUME_DOWN | HIT_VOLUME_UP)) => {
                 let delta = if n == HIT_VOLUME_UP { 1 } else { -1 };
-                cx.post(Command::AdjustVolume { target: VolumeTarget::Current, delta });
+                cx.post(Command::AdjustVolume {
+                    target: VolumeTarget::Current,
+                    delta,
+                });
                 Nav::Stay
             }
             // The two calls, connected: the other one to the party of
@@ -982,14 +1332,19 @@ impl Screen for CallScreen {
                 if let Some(sel) = self.heard(cx)
                     && let Some(o) = self.other(cx, sel.id)
                 {
-                    cx.post(Command::TransferAttended { call: o.id, consult: sel.id });
+                    cx.post(Command::TransferAttended {
+                        call: o.id,
+                        consult: sel.id,
+                    });
                 }
                 Nav::Stay
             }
             // One call's regions.
             Hit::Custom(n) if n >= HIT_CARD => {
                 let id = CallId(n & HIT_CALL);
-                let Some(call) = cx.st.calls.live().find(|c| c.id == id) else { return Nav::Stay };
+                let Some(call) = cx.st.calls.live().find(|c| c.id == id) else {
+                    return Nav::Stay;
+                };
                 match n & !HIT_CALL {
                     // Its card: the call to hear from now on.  One on
                     // hold is taken back, which holds the others.
@@ -1002,15 +1357,26 @@ impl Screen for CallScreen {
                         self.dtmf.clear();
                     }
                     HIT_END => cx.post(Command::Hangup { call: id }),
-                    HIT_ANSWER => cx.post(Command::Answer { call: id, path: Self::answer_path(cx) }),
+                    HIT_ANSWER => cx.post(Command::Answer {
+                        call: id,
+                        path: Self::answer_path(cx),
+                    }),
                     HIT_SILENCE => {
                         cx.post(Command::Silence { call: id });
                         if !self.silenced.contains(&id) {
                             self.silenced.push(id);
                         }
                     }
-                    HIT_DECLINE => cx.post(Command::Reject { call: id, busy: true }),
-                    HIT_SEND_TO => return Nav::Push(Box::new(Dialer::new(Purpose::Transfer(id), Some(call.account)))),
+                    HIT_DECLINE => cx.post(Command::Reject {
+                        call: id,
+                        busy: true,
+                    }),
+                    HIT_SEND_TO => {
+                        return Nav::Push(Box::new(Dialer::new(
+                            Purpose::Transfer(id),
+                            Some(call.account),
+                        )));
+                    }
                     HIT_TO_VOICEMAIL => cx.post(Command::SendToVoicemail { call: id }),
                     _ => {}
                 }
@@ -1049,7 +1415,11 @@ impl Screen for CallScreen {
             let name = party_name(call);
             // Stock: the number on the first line, the name in bold on
             // the second; a call with no name shows the number alone.
-            let number = if call.remote.number.is_empty() { name.clone() } else { call.remote.number.clone() };
+            let number = if call.remote.number.is_empty() {
+                name.clone()
+            } else {
+                call.remote.number.clone()
+            };
             let second = if name == number { String::new() } else { name };
             let fill = match call.state {
                 CallState::Ringing => th.card_ringing,
@@ -1073,11 +1443,22 @@ impl Screen for CallScreen {
             let f = th.font(Font::Small);
             let s = format!("+{}", calls.len() - fit);
             let w = f.width(&s);
-            c.text_in(f, IRect::new(r.right() - w - th.pad, r.y, w, r.h), &s, th.title_fg, HAlign::Left);
+            c.text_in(
+                f,
+                IRect::new(r.right() - w - th.pad, r.y, w, r.h),
+                &s,
+                th.title_fg,
+                HAlign::Left,
+            );
         }
     }
     fn deadline(&self, cx: &Cx) -> Option<u64> {
-        let timer = cx.st.calls.live().any(|c| c.connected_mono_ms.is_some()).then(|| cx.now_ms + 1000 - cx.now_ms % 1000);
+        let timer = cx
+            .st
+            .calls
+            .live()
+            .any(|c| c.connected_mono_ms.is_some())
+            .then(|| cx.now_ms + 1000 - cx.now_ms % 1000);
         // Touch: and when the note that the microphone is on again goes.
         let note = self.unmuted_ms.map(|at| at + MIC_NOTE_MS);
         match (timer, note) {
@@ -1092,7 +1473,11 @@ impl Screen for CallScreen {
 /// the number alone).
 fn card_lines(call: &Call) -> (String, String) {
     let name = party_name(call);
-    let number = if call.remote.number.is_empty() { name.clone() } else { call.remote.number.clone() };
+    let number = if call.remote.number.is_empty() {
+        name.clone()
+    } else {
+        call.remote.number.clone()
+    };
     let second = if name == number { String::new() } else { name };
     (number, second)
 }
@@ -1116,7 +1501,10 @@ fn card_fill(th: &Theme, call: &Call) -> Rgb {
 /// than `w` (the smallest, if it fits in none).
 fn name_font(th: &Theme, s: &str, w: i32) -> &'static crate::font::FontData {
     let fonts = [th.font(Font::Large), th.date_font(), th.number_font()];
-    fonts.into_iter().find(|f| f.width(s) <= w).unwrap_or(th.font(Font::Normal))
+    fonts
+        .into_iter()
+        .find(|f| f.width(s) <= w)
+        .unwrap_or(th.font(Font::Normal))
 }
 
 /// Touch: a mark in `r` that the microphone is muted: the warning color,
@@ -1131,7 +1519,13 @@ fn muted_mark(c: &mut Canvas, th: &Theme, r: IRect) {
     if let Some(i) = icon {
         c.icon(i, x, r.y + (r.h - i.height()) / 2, fg);
     }
-    c.text_in(f, IRect::new(x + iw, r.y, r.right() - x - iw, r.h), tr::MUTED, fg, HAlign::Left);
+    c.text_in(
+        f,
+        IRect::new(x + iw, r.y, r.right() - x - iw, r.h),
+        tr::MUTED,
+        fg,
+        HAlign::Left,
+    );
 }
 
 /// Touch: what the card of the call that is heard says under its state.
@@ -1175,7 +1569,13 @@ impl CallScreen {
         }
         let mut y = inner.y + ((inner.h - block) / 2).max(0);
         let line = |c: &mut Canvas, y: &mut i32, f: &'static crate::font::FontData, s: &str| {
-            c.text_in(f, IRect::new(inner.x, *y, inner.w, f.height()), s, th.fg, HAlign::Center);
+            c.text_in(
+                f,
+                IRect::new(inner.x, *y, inner.w, f.height()),
+                s,
+                th.fg,
+                HAlign::Center,
+            );
             *y += f.height();
         };
         line(c, &mut y, big, first);
@@ -1194,7 +1594,13 @@ impl CallScreen {
                 let w = th.font(Font::Bold).width(tr::MUTED) + th.icon + 4 * th.pad;
                 muted_mark(c, th, IRect::new(inner.x + (inner.w - w) / 2, y, w, mark_h));
             }
-            MicNote::OnAgain => c.text_in(state, IRect::new(inner.x, y, inner.w, mark_h), tr::MIC_ON_AGAIN, th.fg, HAlign::Center),
+            MicNote::OnAgain => c.text_in(
+                state,
+                IRect::new(inner.x, y, inner.w, mark_h),
+                tr::MIC_ON_AGAIN,
+                th.fg,
+                HAlign::Center,
+            ),
         }
     }
 
@@ -1205,7 +1611,16 @@ impl CallScreen {
     /// the card goes to that call (it is taken back from hold, and the
     /// others are held).
     #[allow(clippy::too_many_arguments)]
-    fn card(&self, cx: &Cx, c: &mut Canvas, r: IRect, call: &Call, heard: bool, end: bool, mic: MicNote) {
+    fn card(
+        &self,
+        cx: &Cx,
+        c: &mut Canvas,
+        r: IRect,
+        call: &Call,
+        heard: bool,
+        end: bool,
+        mic: MicNote,
+    ) {
         let th = cx.th;
         let fill = card_fill(th, call);
         let rad = th.px(6);
@@ -1217,14 +1632,29 @@ impl CallScreen {
         }
         let (label, icon, timer) = call_parts(call, cx.now_ms);
         let silenced = self.silenced.contains(&call.id);
-        let label = if silenced { tr::RINGER_SILENCED.to_string() } else { label };
+        let label = if silenced {
+            tr::RINGER_SILENCED.to_string()
+        } else {
+            label
+        };
         let mut body = r.inset_xy(th.pad, th.px(6));
         // (The card is touched beside its button.)
         let mut touched = r;
         if end {
             let (rest, button) = body.split_right(th.px(60));
-            dialpad::control(c, th, button, "", tr::END, Look::Plain, Hit::Custom(HIT_END | call.id.0));
-            body = IRect { w: rest.w - th.pad, ..rest };
+            dialpad::control(
+                c,
+                th,
+                button,
+                "",
+                tr::END,
+                Look::Plain,
+                Hit::Custom(HIT_END | call.id.0),
+            );
+            body = IRect {
+                w: rest.w - th.pad,
+                ..rest
+            };
             touched.w = button.x - th.pad / 2 - r.x;
         }
         if call.state != CallState::Ringing {
@@ -1250,13 +1680,26 @@ impl CallScreen {
         };
         let side_w = small.width(&label).max(below).min(rest.w * 3 / 5);
         let (text, side) = rest.split_right(side_w);
-        let text = IRect { x: text.x + th.px(4), w: text.w - th.pad - th.px(4), ..text };
+        let text = IRect {
+            x: text.x + th.px(4),
+            w: text.w - th.pad - th.px(4),
+            ..text
+        };
         let (top, bottom) = side.split_top(side.h / 2);
         match (mic, &timer) {
             (MicNote::Muted, _) => {
                 c.text_in(small, top, &label, th.fg, HAlign::Right);
                 let h = th.px(24);
-                muted_mark(c, th, IRect::new(bottom.right() - mark_w.min(bottom.w), bottom.y + (bottom.h - h) / 2, mark_w.min(bottom.w), h));
+                muted_mark(
+                    c,
+                    th,
+                    IRect::new(
+                        bottom.right() - mark_w.min(bottom.w),
+                        bottom.y + (bottom.h - h) / 2,
+                        mark_w.min(bottom.w),
+                        h,
+                    ),
+                );
             }
             (MicNote::OnAgain, _) => {
                 c.text_in(small, top, &label, th.fg, HAlign::Right);
@@ -1269,15 +1712,31 @@ impl CallScreen {
             (MicNote::None, None) => c.text_in(small, side, &label, th.fg, HAlign::Right),
         }
         let (number, name) = card_lines(call);
-        let big = if th.font(Font::Large).width(&number) <= text.w { th.font(Font::Large) } else { th.number_font() };
+        let big = if th.font(Font::Large).width(&number) <= text.w {
+            th.font(Font::Large)
+        } else {
+            th.number_font()
+        };
         if name.is_empty() {
             c.text_in(big, text, &number, th.fg, HAlign::Left);
         } else {
             let bold = th.font(Font::Bold);
             let block = big.height() + bold.height();
             let top = text.y + (text.h - block) / 2;
-            c.text_in(big, IRect::new(text.x, top, text.w, big.height()), &number, th.fg, HAlign::Left);
-            c.text_in(bold, IRect::new(text.x, top + big.height(), text.w, bold.height()), &name, th.fg, HAlign::Left);
+            c.text_in(
+                big,
+                IRect::new(text.x, top, text.w, big.height()),
+                &number,
+                th.fg,
+                HAlign::Left,
+            );
+            c.text_in(
+                bold,
+                IRect::new(text.x, top + big.height(), text.w, bold.height()),
+                &name,
+                th.fg,
+                HAlign::Left,
+            );
         }
     }
 
@@ -1289,22 +1748,55 @@ impl CallScreen {
         c.fill_round_aa(r, th.px(6), card_fill(th, call));
         let (top, buttons) = r.split_bottom(th.touch_min + th.pad);
         self.card(cx, c, top, call, false, false, MicNote::None);
-        let row = IRect::new(buttons.x + th.pad, buttons.y, buttons.w - 2 * th.pad, th.touch_min);
+        let row = IRect::new(
+            buttons.x + th.pad,
+            buttons.y,
+            buttons.w - 2 * th.pad,
+            th.touch_min,
+        );
         let id = call.id.0;
         let silenced = self.silenced.contains(&call.id);
         let cols = dialpad::columns(row, if silenced { 2 } else { 3 }, th.pad);
         let mut cols = cols.into_iter();
         if !silenced {
-            dialpad::control(c, th, cols.next().unwrap_or_default(), "", tr::SILENCE, Look::Plain, Hit::Custom(HIT_SILENCE | id));
+            dialpad::control(
+                c,
+                th,
+                cols.next().unwrap_or_default(),
+                "",
+                tr::SILENCE,
+                Look::Plain,
+                Hit::Custom(HIT_SILENCE | id),
+            );
         }
-        dialpad::control(c, th, cols.next().unwrap_or_default(), "", tr::DECLINE, Look::Stop, Hit::Custom(HIT_DECLINE | id));
-        dialpad::control(c, th, cols.next().unwrap_or_default(), "phone", tr::ANSWER, Look::Go, Hit::Custom(HIT_ANSWER | id));
+        dialpad::control(
+            c,
+            th,
+            cols.next().unwrap_or_default(),
+            "",
+            tr::DECLINE,
+            Look::Stop,
+            Hit::Custom(HIT_DECLINE | id),
+        );
+        dialpad::control(
+            c,
+            th,
+            cols.next().unwrap_or_default(),
+            "phone",
+            tr::ANSWER,
+            Look::Go,
+            Hit::Custom(HIT_ANSWER | id),
+        );
     }
 
     /// Touch: the height of a call's card among several, and of one that
     /// rings while there are others.
     fn card_h(th: &Theme, call: &Call) -> i32 {
-        if call.state == CallState::Ringing { th.px(72) + th.touch_min + th.pad } else { th.px(72) }
+        if call.state == CallState::Ringing {
+            th.px(72) + th.touch_min + th.pad
+        } else {
+            th.px(72)
+        }
     }
 
     /// Touch: the cards of `calls` from `y` down, as many as end above
@@ -1313,13 +1805,35 @@ impl CallScreen {
     /// the last first, and the header says how many (`+2`).  Returns
     /// where the cards end, and how many calls were left out.
     #[allow(clippy::too_many_arguments)]
-    fn cards(&self, cx: &Cx, c: &mut Canvas, x: i32, w: i32, y: i32, bottom: i32, calls: &[&Call], heard: &Call, mic: MicNote) -> (i32, usize) {
+    fn cards(
+        &self,
+        cx: &Cx,
+        c: &mut Canvas,
+        x: i32,
+        w: i32,
+        y: i32,
+        bottom: i32,
+        calls: &[&Call],
+        heard: &Call,
+        mic: MicNote,
+    ) -> (i32, usize) {
         let th = cx.th;
         let gap = th.px(6);
         let mut shown: Vec<&Call> = calls.to_vec();
-        let height = |shown: &[&Call]| shown.iter().map(|call| Self::card_h(th, call) + gap).sum::<i32>() - gap;
+        let height = |shown: &[&Call]| {
+            shown
+                .iter()
+                .map(|call| Self::card_h(th, call) + gap)
+                .sum::<i32>()
+                - gap
+        };
         while y + height(&shown) > bottom {
-            let Some(i) = shown.iter().rposition(|call| call.state != CallState::Ringing && call.id != heard.id) else { break };
+            let Some(i) = shown
+                .iter()
+                .rposition(|call| call.state != CallState::Ringing && call.id != heard.id)
+            else {
+                break;
+            };
             shown.remove(i);
         }
         // Each call has its own button that ends it, so that the large
@@ -1332,7 +1846,15 @@ impl CallScreen {
                 self.waiting_card(cx, c, r, call);
             } else {
                 let is_heard = call.id == heard.id;
-                self.card(cx, c, r, call, is_heard && end, end, if is_heard { mic } else { MicNote::None });
+                self.card(
+                    cx,
+                    c,
+                    r,
+                    call,
+                    is_heard && end,
+                    end,
+                    if is_heard { mic } else { MicNote::None },
+                );
             }
             y = r.bottom() + gap;
         }
@@ -1363,8 +1885,18 @@ impl CallScreen {
         let st = cx.st;
         let m = dialpad::MARGIN;
         let (header, body) = area.split_top(th.header_h);
-        let title = if call.paging { tr::PAGING } else { tr::INCOMING_CALL_TITLE };
-        call_header_in(cx, c, header, title, if call.srtp { &["lock"] } else { &[] });
+        let title = if call.paging {
+            tr::PAGING
+        } else {
+            tr::INCOMING_CALL_TITLE
+        };
+        call_header_in(
+            cx,
+            c,
+            header,
+            title,
+            if call.srtp { &["lock"] } else { &[] },
+        );
         let inner = IRect::new(body.x + m, body.y, body.w - 2 * m, body.h - m);
         let gap = th.pad;
         let id = call.id.0;
@@ -1373,14 +1905,46 @@ impl CallScreen {
         // Silence and Decline, apart; Decline alone once silenced.
         let row = IRect::new(inner.x, inner.bottom() - th.row_h, inner.w, th.row_h);
         if silenced {
-            dialpad::control(c, th, row, "", tr::DECLINE, Look::Stop, Hit::Custom(HIT_DECLINE | id));
+            dialpad::control(
+                c,
+                th,
+                row,
+                "",
+                tr::DECLINE,
+                Look::Stop,
+                Hit::Custom(HIT_DECLINE | id),
+            );
         } else {
             let cols = dialpad::columns(row, 2, th.px(12));
-            dialpad::control(c, th, cols[0], "", tr::SILENCE, Look::Plain, Hit::Custom(HIT_SILENCE | id));
-            dialpad::control(c, th, cols[1], "", tr::DECLINE, Look::Stop, Hit::Custom(HIT_DECLINE | id));
+            dialpad::control(
+                c,
+                th,
+                cols[0],
+                "",
+                tr::SILENCE,
+                Look::Plain,
+                Hit::Custom(HIT_SILENCE | id),
+            );
+            dialpad::control(
+                c,
+                th,
+                cols[1],
+                "",
+                tr::DECLINE,
+                Look::Stop,
+                Hit::Custom(HIT_DECLINE | id),
+            );
         }
         let answer = IRect::new(inner.x, row.y - gap - th.px(80), inner.w, th.px(80));
-        dialpad::control(c, th, answer, "phone", Self::answer_label(cx), Look::Go, Hit::Custom(HIT_ANSWER | id));
+        dialpad::control(
+            c,
+            th,
+            answer,
+            "phone",
+            Self::answer_label(cx),
+            Look::Go,
+            Hit::Custom(HIT_ANSWER | id),
+        );
 
         // The small buttons: to another number, to voicemail (where the
         // account has a number for it), and the other way to answer (the
@@ -1392,13 +1956,37 @@ impl CallScreen {
         } else {
             None
         };
-        let voicemail = st.accounts.get(call.account).is_some_and(|a| !a.voicemail_number.is_empty());
-        let small = IRect::new(inner.x, answer.y - gap - th.touch_min, inner.w, th.touch_min);
+        let voicemail = st
+            .accounts
+            .get(call.account)
+            .is_some_and(|a| !a.voicemail_number.is_empty());
+        let small = IRect::new(
+            inner.x,
+            answer.y - gap - th.touch_min,
+            inner.w,
+            th.touch_min,
+        );
         let n = 1 + usize::from(voicemail) + usize::from(other.is_some());
         let mut cols = dialpad::columns(small, n.max(2), gap).into_iter();
-        dialpad::control(c, th, cols.next().unwrap_or_default(), "transfer", tr::SEND_TO, Look::Plain, Hit::Custom(HIT_SEND_TO | id));
+        dialpad::control(
+            c,
+            th,
+            cols.next().unwrap_or_default(),
+            "transfer",
+            tr::SEND_TO,
+            Look::Plain,
+            Hit::Custom(HIT_SEND_TO | id),
+        );
         if voicemail {
-            dialpad::control(c, th, cols.next().unwrap_or_default(), "voicemail", tr::TO_VOICEMAIL, Look::Plain, Hit::Custom(HIT_TO_VOICEMAIL | id));
+            dialpad::control(
+                c,
+                th,
+                cols.next().unwrap_or_default(),
+                "voicemail",
+                tr::TO_VOICEMAIL,
+                Look::Plain,
+                Hit::Custom(HIT_TO_VOICEMAIL | id),
+            );
         }
         if let Some((icon, label, key)) = other {
             let r = cols.last().unwrap_or_default();
@@ -1406,10 +1994,27 @@ impl CallScreen {
         }
 
         // Other calls that ring: their cards, above the buttons.
-        let others: Vec<&Call> = calls.iter().copied().filter(|other| other.id != call.id).collect();
-        let cards_h: i32 = others.iter().map(|other| Self::card_h(th, other) + th.px(6)).sum();
+        let others: Vec<&Call> = calls
+            .iter()
+            .copied()
+            .filter(|other| other.id != call.id)
+            .collect();
+        let cards_h: i32 = others
+            .iter()
+            .map(|other| Self::card_h(th, other) + th.px(6))
+            .sum();
         let top = small.y - gap - cards_h;
-        self.cards(cx, c, inner.x, inner.w, top, small.y - gap, &others, call, MicNote::None);
+        self.cards(
+            cx,
+            c,
+            inner.x,
+            inner.w,
+            top,
+            small.y - gap,
+            &others,
+            call,
+            MicNote::None,
+        );
 
         // The caller: the name, large, over the number; the number alone,
         // large, where there is no name.
@@ -1428,15 +2033,33 @@ impl CallScreen {
             block += gap + note.height();
         }
         let mut y = space.y + ((space.h - block) / 2).max(0);
-        c.text_in(big, IRect::new(space.x, y, space.w, big.height()), first, fg, HAlign::Center);
+        c.text_in(
+            big,
+            IRect::new(space.x, y, space.w, big.height()),
+            first,
+            fg,
+            HAlign::Center,
+        );
         y += big.height();
         if !name.is_empty() {
             y += th.px(4);
-            c.text_in(sub, IRect::new(space.x, y, space.w, sub.height()), &number, fg, HAlign::Center);
+            c.text_in(
+                sub,
+                IRect::new(space.x, y, space.w, sub.height()),
+                &number,
+                fg,
+                HAlign::Center,
+            );
             y += sub.height();
         }
         if silenced {
-            c.text_in(note, IRect::new(space.x, y + gap, space.w, note.height()), tr::RINGER_SILENCED, fg, HAlign::Center);
+            c.text_in(
+                note,
+                IRect::new(space.x, y + gap, space.w, note.height()),
+                tr::RINGER_SILENCED,
+                fg,
+                HAlign::Center,
+            );
         }
     }
 
@@ -1454,8 +2077,15 @@ impl CallScreen {
         let m = dialpad::MARGIN;
         let Some(sel) = self.heard(cx) else { return };
         let calls: Vec<&Call> = st.calls.live().collect();
-        self.silenced.retain(|id| calls.iter().any(|call| call.id == *id && call.state == CallState::Ringing));
-        if self.transfer.is_some_and(|id| !calls.iter().any(|call| call.id == id)) {
+        self.silenced.retain(|id| {
+            calls
+                .iter()
+                .any(|call| call.id == *id && call.state == CallState::Ringing)
+        });
+        if self
+            .transfer
+            .is_some_and(|id| !calls.iter().any(|call| call.id == id))
+        {
             self.transfer = None;
         }
         let state = &sel.state;
@@ -1466,7 +2096,9 @@ impl CallScreen {
         // taken back; the card says so while the call is on hold and for
         // a moment after.
         let muted = st.audio.muted || sel.muted;
-        let by_button = self.mute_key_ms.is_some_and(|at| cx.now_ms.saturating_sub(at) < 1500);
+        let by_button = self
+            .mute_key_ms
+            .is_some_and(|at| cx.now_ms.saturating_sub(at) < 1500);
         if self.muted && !muted && !by_button {
             self.unmuted_ms = Some(cx.now_ms);
         }
@@ -1496,20 +2128,32 @@ impl CallScreen {
         }
         let (header, body) = area.split_top(th.header_h);
         call_header_in(cx, c, header, &label, &flags);
-        let inner = IRect::new(body.x + m, body.y + th.px(4), body.w - 2 * m, body.h - th.px(4) - m);
+        let inner = IRect::new(
+            body.x + m,
+            body.y + th.px(4),
+            body.w - 2 * m,
+            body.h - th.px(4) - m,
+        );
         let gap = th.pad;
         let established = state.is_established();
         let can_type = state.has_media() || held;
         // (A call that rings takes the dial pad's place: it has to be
         // seen, and its buttons are on its card.)
-        let keypad = self.keypad && can_type && !calls.iter().any(|call| call.state == CallState::Ringing);
+        let keypad =
+            self.keypad && can_type && !calls.iter().any(|call| call.state == CallState::Ringing);
         let left_out = |c: &mut Canvas, n: usize| {
             if n > 0 {
                 let f = th.font(Font::Small);
                 let s = format!("+{n}");
                 let w = f.width(&s);
                 let x = header.right() - m - w - flags.len() as i32 * (th.icon + th.pad);
-                c.text_in(f, IRect::new(x, header.y, w, header.h), &s, th.title_fg, HAlign::Left);
+                c.text_in(
+                    f,
+                    IRect::new(x, header.y, w, header.h),
+                    &s,
+                    th.title_fg,
+                    HAlign::Left,
+                );
             }
         };
 
@@ -1527,16 +2171,49 @@ impl CallScreen {
                 shown = &shown[1..];
             }
             c.text_in(f, sent, shown, th.wallpaper_fg, HAlign::Center);
-            let space = IRect::new(inner.x, sent.bottom(), inner.w, bottom.y - gap - sent.bottom());
+            let space = IRect::new(
+                inner.x,
+                sent.bottom(),
+                inner.w,
+                bottom.y - gap - sent.bottom(),
+            );
             let key_h = ((space.h - 3 * th.pad) / 4).min(th.px(84));
             let h = dialpad::pad_h(th, key_h);
-            dialpad::pad(c, th, IRect::new(space.x, space.y + (space.h - h) / 2, space.w, h));
+            dialpad::pad(
+                c,
+                th,
+                IRect::new(space.x, space.y + (space.h - h) / 2, space.w, h),
+            );
             let cols = dialpad::columns(bottom, 2, gap);
-            dialpad::control(c, th, cols[0], dialpad::KEYPAD, tr::HIDE_KEYPAD, Look::Plain, Hit::Custom(HIT_KEYPAD));
-            dialpad::control(c, th, cols[1], "phone", tr::END_CALL, Look::Stop, Hit::Soft(10));
+            dialpad::control(
+                c,
+                th,
+                cols[0],
+                dialpad::KEYPAD,
+                tr::HIDE_KEYPAD,
+                Look::Plain,
+                Hit::Custom(HIT_KEYPAD),
+            );
+            dialpad::control(
+                c,
+                th,
+                cols[1],
+                "phone",
+                tr::END_CALL,
+                Look::Stop,
+                Hit::Soft(10),
+            );
             return;
         }
-        dialpad::control(c, th, bottom, "phone", tr::END_CALL, Look::Stop, Hit::Soft(10));
+        dialpad::control(
+            c,
+            th,
+            bottom,
+            "phone",
+            tr::END_CALL,
+            Look::Stop,
+            Hit::Soft(10),
+        );
         let mut top = bottom.y - gap;
 
         // With another call up, the two can be connected: the end of a
@@ -1547,10 +2224,32 @@ impl CallScreen {
         if let Some(o) = other {
             let r = IRect::new(inner.x, top - th.row_h, inner.w, th.row_h);
             if self.transfer == Some(o.id) {
-                dialpad::control(c, th, r, "transfer", tr::COMPLETE_TRANSFER, Look::Go, Hit::Custom(HIT_COMPLETE));
+                dialpad::control(
+                    c,
+                    th,
+                    r,
+                    "transfer",
+                    tr::COMPLETE_TRANSFER,
+                    Look::Go,
+                    Hit::Custom(HIT_COMPLETE),
+                );
             } else {
-                let label = format!("{} {} {} {}", tr::TRANSFER, party_name_or_number(o), tr::TRANSFER_WHOM_TO, party_name_or_number(sel));
-                dialpad::control(c, th, r, "transfer", &label, Look::Plain, Hit::Custom(HIT_COMPLETE));
+                let label = format!(
+                    "{} {} {} {}",
+                    tr::TRANSFER,
+                    party_name_or_number(o),
+                    tr::TRANSFER_WHOM_TO,
+                    party_name_or_number(sel)
+                );
+                dialpad::control(
+                    c,
+                    th,
+                    r,
+                    "transfer",
+                    &label,
+                    Look::Plain,
+                    Hit::Custom(HIT_COMPLETE),
+                );
             }
             top = r.y - gap;
         }
@@ -1567,31 +2266,97 @@ impl CallScreen {
         };
         let active = *state == CallState::Active;
         let mut buttons: Vec<(&str, &str, Look, Hit)> = vec![
-            if muted { ("mute", tr::MUTED, Look::Warn, Hit::Key(Key::Mute)) } else { ("mute", tr::MUTE, Look::Plain, Hit::Key(Key::Mute)) },
-            (dialpad::KEYPAD, tr::KEYPAD, look(false, can_type), Hit::Custom(HIT_KEYPAD)),
-            ("speaker", tr::VOL_SPEAKER, look(speaker.color != LampColor::Off, true), Hit::Key(Key::Speaker)),
-            ("headset", tr::VOL_HEADSET, look(headset.color != LampColor::Off, true), Hit::Key(Key::Headset)),
-            ("hold", if held { tr::RESUME } else { tr::HOLD }, look(held, held || active), Hit::Key(Key::Hold)),
-            ("phone-out", tr::NEW_CALL, look(false, established), Hit::Soft(15)),
+            if muted {
+                ("mute", tr::MUTED, Look::Warn, Hit::Key(Key::Mute))
+            } else {
+                ("mute", tr::MUTE, Look::Plain, Hit::Key(Key::Mute))
+            },
+            (
+                dialpad::KEYPAD,
+                tr::KEYPAD,
+                look(false, can_type),
+                Hit::Custom(HIT_KEYPAD),
+            ),
+            (
+                "speaker",
+                tr::VOL_SPEAKER,
+                look(speaker.color != LampColor::Off, true),
+                Hit::Key(Key::Speaker),
+            ),
+            (
+                "headset",
+                tr::VOL_HEADSET,
+                look(headset.color != LampColor::Off, true),
+                Hit::Key(Key::Headset),
+            ),
+            (
+                "hold",
+                if held { tr::RESUME } else { tr::HOLD },
+                look(held, held || active),
+                Hit::Key(Key::Hold),
+            ),
+            (
+                "phone-out",
+                tr::NEW_CALL,
+                look(false, established),
+                Hit::Soft(15),
+            ),
             // (With another call up, the button above is the transfer.)
-            ("transfer", tr::TRANSFER, look(false, established && other.is_none()), Hit::Key(Key::Transfer)),
+            (
+                "transfer",
+                tr::TRANSFER,
+                look(false, established && other.is_none()),
+                Hit::Key(Key::Transfer),
+            ),
         ];
         if sel.in_conference && active {
             buttons.push(("conference", tr::SPLIT, Look::Plain, Hit::Soft(13)));
         } else {
-            let label = if other.is_some() { tr::JOIN } else { tr::CONFERENCE };
-            buttons.push(("conference", label, look(false, established), Hit::Key(Key::Conference)));
+            let label = if other.is_some() {
+                tr::JOIN
+            } else {
+                tr::CONFERENCE
+            };
+            buttons.push((
+                "conference",
+                label,
+                look(false, established),
+                Hit::Key(Key::Conference),
+            ));
         }
         if cx.cfg.park {
-            buttons.push(("park", tr::PARK, look(false, active && !sel.in_conference), Hit::Soft(11)));
+            buttons.push((
+                "park",
+                tr::PARK,
+                look(false, active && !sel.in_conference),
+                Hit::Soft(11),
+            ));
         }
         let per_row = if buttons.len() > 8 { 3 } else { 4 };
         let cell_h = th.px(58);
         let rows = buttons.len().div_ceil(per_row) as i32;
-        let grid = IRect::new(inner.x, top - rows * cell_h - (rows - 1) * gap, inner.w, rows * cell_h + (rows - 1) * gap);
+        let grid = IRect::new(
+            inner.x,
+            top - rows * cell_h - (rows - 1) * gap,
+            inner.w,
+            rows * cell_h + (rows - 1) * gap,
+        );
         for (i, (icon, label, look, hit)) in buttons.into_iter().enumerate() {
-            let row = IRect::new(grid.x, grid.y + (i / per_row) as i32 * (cell_h + gap), grid.w, cell_h);
-            dialpad::control(c, th, dialpad::columns(row, per_row, gap)[i % per_row], icon, label, look, hit);
+            let row = IRect::new(
+                grid.x,
+                grid.y + (i / per_row) as i32 * (cell_h + gap),
+                grid.w,
+                cell_h,
+            );
+            dialpad::control(
+                c,
+                th,
+                dialpad::columns(row, per_row, gap)[i % per_row],
+                icon,
+                label,
+                look,
+                hit,
+            );
         }
         top = grid.y - gap;
 
@@ -1602,8 +2367,24 @@ impl CallScreen {
             let row = IRect::new(inner.x, top - th.touch_min, inner.w, th.touch_min);
             let (minus, rest) = row.split_left(th.px(52));
             let (rest, plus) = rest.split_right(th.px(52));
-            dialpad::control(c, th, minus, "", "\u{2013}", Look::Plain, Hit::Custom(HIT_VOLUME_DOWN));
-            dialpad::control(c, th, plus, "", "+", Look::Plain, Hit::Custom(HIT_VOLUME_UP));
+            dialpad::control(
+                c,
+                th,
+                minus,
+                "",
+                "\u{2013}",
+                Look::Plain,
+                Hit::Custom(HIT_VOLUME_DOWN),
+            );
+            dialpad::control(
+                c,
+                th,
+                plus,
+                "",
+                "+",
+                Look::Plain,
+                Hit::Custom(HIT_VOLUME_UP),
+            );
             let icon = match st.audio.current_target() {
                 VolumeTarget::Handset => "handset",
                 VolumeTarget::Headset => "headset",
@@ -1616,7 +2397,13 @@ impl CallScreen {
             }
             let h = th.px(18);
             let level = st.audio.volume(VolumeTarget::Current) as u32;
-            widgets::meter(c, th, IRect::new(meter.x, meter.y + (meter.h - h) / 2, meter.w, h), level, VOLUME_MAX as u32);
+            widgets::meter(
+                c,
+                th,
+                IRect::new(meter.x, meter.y + (meter.h - h) / 2, meter.w, h),
+                level,
+                VOLUME_MAX as u32,
+            );
             top = row.y - gap;
         }
 

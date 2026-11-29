@@ -30,9 +30,9 @@ pub mod engine;
 mod host;
 pub mod install;
 mod localstore;
-mod pbxapi;
 pub mod manager;
 pub mod manifest;
+mod pbxapi;
 mod prepare;
 pub mod services;
 pub mod view;
@@ -44,13 +44,13 @@ pub mod uishell;
 
 pub use engine::{AppEngine, EngineError};
 pub use install::{AppFile, InstallError, Installer};
-pub use prepare::{MAX_COMPONENT, capabilities};
 pub use manager::{AppManager, ManagerConfig};
 pub use manifest::{Capability, Manifest, ManifestError};
+pub use prepare::{MAX_COMPONENT, capabilities};
 pub use services::{
-    AppAccount, Completion, ConfigSource, HttpClient, HttpReply, HttpRequest, NoStore,
-    PbxRequest, PbxRequests, PbxStore, Services, StoreEntry, StoreOp, StoreReply, StoreScope,
-    StoreSignal, StoreUser,
+    AppAccount, Completion, ConfigSource, HttpClient, HttpReply, HttpRequest, NoStore, PbxRequest,
+    PbxRequests, PbxStore, Services, StoreEntry, StoreOp, StoreReply, StoreScope, StoreSignal,
+    StoreUser,
 };
 pub use view::{
     Align, AppWindow, Bitmap, Color, ColorRole, DrawOp, Font, InputMode, Lamp, ListItem, Metrics,

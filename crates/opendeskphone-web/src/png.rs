@@ -41,7 +41,10 @@ pub fn bytes_per_pixel(format: MirrorFormat) -> usize {
 pub fn sound(frame: &MirrorFrame) -> bool {
     let (w, h) = (frame.width as usize, frame.height as usize);
     let bpp = bytes_per_pixel(frame.format);
-    w > 0 && h > 0 && frame.stride >= w * bpp && frame.pixels.len() >= frame.stride * (h - 1) + w * bpp
+    w > 0
+        && h > 0
+        && frame.stride >= w * bpp
+        && frame.pixels.len() >= frame.stride * (h - 1) + w * bpp
 }
 
 fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
@@ -57,7 +60,15 @@ fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
 /// Encodes a frame.  Returns `None` if the frame's buffer is too short for
 /// its stated geometry.
 pub fn encode(frame: &MirrorFrame) -> Option<Vec<u8>> {
-    encode_rect(frame, Rect { x: 0, y: 0, w: frame.width as usize, h: frame.height as usize })
+    encode_rect(
+        frame,
+        Rect {
+            x: 0,
+            y: 0,
+            w: frame.width as usize,
+            h: frame.height as usize,
+        },
+    )
 }
 
 /// Encodes a rectangle of a frame.  Returns `None` if the frame's buffer
@@ -69,7 +80,11 @@ pub fn encode_rect(frame: &MirrorFrame, r: Rect) -> Option<Vec<u8>> {
         MirrorFormat::Xrgb8888 => (3, 2u8),
         MirrorFormat::Gray8 => (1, 0u8),
     };
-    if !sound(frame) || r.area() == 0 || r.x + r.w > frame.width as usize || r.y + r.h > frame.height as usize {
+    if !sound(frame)
+        || r.area() == 0
+        || r.x + r.w > frame.width as usize
+        || r.y + r.h > frame.height as usize
+    {
         return None;
     }
     let (w, h) = (r.w, r.h);
@@ -94,7 +109,11 @@ pub fn encode_rect(frame: &MirrorFrame, r: Rect) -> Option<Vec<u8>> {
     ihdr.extend((h as u32).to_be_bytes());
     ihdr.extend([8, color_type, 0, 0, 0]);
     chunk(&mut out, b"IHDR", &ihdr);
-    chunk(&mut out, b"IDAT", &miniz_oxide::deflate::compress_to_vec_zlib(&raw, LEVEL));
+    chunk(
+        &mut out,
+        b"IDAT",
+        &miniz_oxide::deflate::compress_to_vec_zlib(&raw, LEVEL),
+    );
     chunk(&mut out, b"IEND", &[]);
     Some(out)
 }
@@ -132,7 +151,13 @@ mod tests {
 
     #[test]
     fn gray() {
-        let f = MirrorFrame { width: 3, height: 2, stride: 4, format: MirrorFormat::Gray8, pixels: vec![1, 2, 3, 9, 4, 5, 6, 9] };
+        let f = MirrorFrame {
+            width: 3,
+            height: 2,
+            stride: 4,
+            format: MirrorFormat::Gray8,
+            pixels: vec![1, 2, 3, 9, 4, 5, 6, 9],
+        };
         let (w, h, ct, data) = decode_idat(&encode(&f).unwrap());
         assert_eq!((w, h, ct), (3, 2, 0));
         assert_eq!(data, [0, 1, 2, 3, 0, 4, 5, 6]);
@@ -140,7 +165,13 @@ mod tests {
 
     #[test]
     fn color_swaps_to_rgb() {
-        let f = MirrorFrame { width: 1, height: 1, stride: 4, format: MirrorFormat::Xrgb8888, pixels: vec![10, 20, 30, 0] };
+        let f = MirrorFrame {
+            width: 1,
+            height: 1,
+            stride: 4,
+            format: MirrorFormat::Xrgb8888,
+            pixels: vec![10, 20, 30, 0],
+        };
         let (w, h, ct, data) = decode_idat(&encode(&f).unwrap());
         assert_eq!((w, h, ct), (1, 1, 2));
         assert_eq!(data, [0, 30, 20, 10]);
@@ -156,21 +187,88 @@ mod tests {
             format: MirrorFormat::Gray8,
             pixels: vec![0, 1, 2, 3, 9, 10, 11, 12, 13, 9, 20, 21, 22, 23, 9],
         };
-        let (w, h, ct, data) = decode_idat(&encode_rect(&f, Rect { x: 1, y: 1, w: 2, h: 2 }).unwrap());
+        let (w, h, ct, data) = decode_idat(
+            &encode_rect(
+                &f,
+                Rect {
+                    x: 1,
+                    y: 1,
+                    w: 2,
+                    h: 2,
+                },
+            )
+            .unwrap(),
+        );
         assert_eq!((w, h, ct), (2, 2, 0));
         assert_eq!(data, [0, 11, 12, 0, 21, 22]);
-        let f = MirrorFrame { width: 2, height: 1, stride: 8, format: MirrorFormat::Xrgb8888, pixels: vec![1, 2, 3, 0, 4, 5, 6, 0] };
-        let (.., data) = decode_idat(&encode_rect(&f, Rect { x: 1, y: 0, w: 1, h: 1 }).unwrap());
+        let f = MirrorFrame {
+            width: 2,
+            height: 1,
+            stride: 8,
+            format: MirrorFormat::Xrgb8888,
+            pixels: vec![1, 2, 3, 0, 4, 5, 6, 0],
+        };
+        let (.., data) = decode_idat(
+            &encode_rect(
+                &f,
+                Rect {
+                    x: 1,
+                    y: 0,
+                    w: 1,
+                    h: 1,
+                },
+            )
+            .unwrap(),
+        );
         assert_eq!(data, [0, 6, 5, 4]);
         // Not within the frame, or empty.
-        assert!(encode_rect(&f, Rect { x: 1, y: 0, w: 2, h: 1 }).is_none());
-        assert!(encode_rect(&f, Rect { x: 0, y: 1, w: 1, h: 1 }).is_none());
-        assert!(encode_rect(&f, Rect { x: 0, y: 0, w: 0, h: 1 }).is_none());
+        assert!(
+            encode_rect(
+                &f,
+                Rect {
+                    x: 1,
+                    y: 0,
+                    w: 2,
+                    h: 1
+                }
+            )
+            .is_none()
+        );
+        assert!(
+            encode_rect(
+                &f,
+                Rect {
+                    x: 0,
+                    y: 1,
+                    w: 1,
+                    h: 1
+                }
+            )
+            .is_none()
+        );
+        assert!(
+            encode_rect(
+                &f,
+                Rect {
+                    x: 0,
+                    y: 0,
+                    w: 0,
+                    h: 1
+                }
+            )
+            .is_none()
+        );
     }
 
     #[test]
     fn short_buffer() {
-        let f = MirrorFrame { width: 4, height: 4, stride: 4, format: MirrorFormat::Gray8, pixels: vec![0; 8] };
+        let f = MirrorFrame {
+            width: 4,
+            height: 4,
+            stride: 4,
+            format: MirrorFormat::Gray8,
+            pixels: vec![0; 8],
+        };
         assert!(encode(&f).is_none());
     }
 }

@@ -97,8 +97,7 @@ pub const GETTING_ADDRESS: &str = "Getting an address\u{2026}";
 pub const NETWORK_FAILED: &str = "Network setup failed";
 pub const SHUTTING_DOWN: &str = "Restarting\u{2026}";
 pub const RECOVERY_TITLE: &str = "Recovery";
-pub const RECOVERY_TEXT: &str =
-    "The settings storage could not be mounted. Nothing was erased. Use the web page to repair or reset it.";
+pub const RECOVERY_TEXT: &str = "The settings storage could not be mounted. Nothing was erased. Use the web page to repair or reset it.";
 pub const PROV_TITLE: &str = "Setup";
 pub const PROV_DISCOVERING: &str = "Looking for a server\u{2026}";
 pub const PROV_SELECT_SERVER: &str = "Select a server";
@@ -226,11 +225,14 @@ pub const FACTORY_RESET_Q: &str = "Erase all settings and restart?";
 pub const FORGET_SERVER_Q: &str = "Forget the server and set up again?";
 /// Touch: what the questions' actions do, and their buttons.
 pub const RESTART_SENTENCE: &str = "Any call in progress ends, and the phone starts again.";
-pub const FORGET_SERVER_SENTENCE: &str = "The phone forgets its server and the settings the server gave it, and its setup starts again.";
-pub const FACTORY_RESET_SENTENCE: &str = "Every setting on this phone is erased, and it restarts as it was new.";
+pub const FORGET_SERVER_SENTENCE: &str =
+    "The phone forgets its server and the settings the server gave it, and its setup starts again.";
+pub const FACTORY_RESET_SENTENCE: &str =
+    "Every setting on this phone is erased, and it restarts as it was new.";
 pub const ERASE_AND_RESTART: &str = "Erase and restart";
 pub const ROLLBACK_TITLE: &str = "Roll back firmware";
-pub const ROLLBACK_SENTENCE: &str = "The phone goes back to the firmware it had before, and restarts.";
+pub const ROLLBACK_SENTENCE: &str =
+    "The phone goes back to the firmware it had before, and restarts.";
 pub const MODEL: &str = "Model";
 pub const VERSION: &str = "Version";
 pub const MAC: &str = "MAC";
@@ -261,7 +263,8 @@ pub const PAGE_BLOCKED: &str = "Page waiting";
 pub const PAGE_STOP: &str = "Stop";
 pub const NO_PAGE_GROUPS: &str = "No page groups";
 /// Touch: under [`NO_PAGE_GROUPS`].
-pub const NO_PAGE_GROUPS_HINT: &str = "Page groups are set up by your administrator, on the phone system.";
+pub const NO_PAGE_GROUPS_HINT: &str =
+    "Page groups are set up by your administrator, on the phone system.";
 
 // Volume.
 pub const VOL_HANDSET: &str = "Handset";
@@ -285,22 +288,33 @@ pub const UPD_FAILED: &str = "Update failed";
 pub const UPD_TRIAL: &str = "Firmware update in progress...";
 pub const ADAPTER_UPDATING: &str = "Updating Wi-Fi adapter firmware...";
 pub const ADAPTER_UPDATE_FAILED: &str = "Wi-Fi adapter update failed";
-pub const ADAPTER_LOST: &str = "The adapter stopped answering during the update. The adapter keeps the old firmware.";
-pub const ADAPTER_BAD_HASH: &str = "The new firmware arrived damaged. The adapter keeps the old firmware.";
-pub const ADAPTER_TOO_LARGE: &str = "The new firmware does not fit in the adapter's flash. The adapter keeps the old firmware.";
-pub const ADAPTER_WRONG_IMAGE: &str = "The new firmware is for another kind of adapter. The adapter keeps the old firmware.";
-pub const ADAPTER_FLASH: &str = "The adapter could not write the new firmware to flash. The adapter keeps the old firmware.";
-pub const ADAPTER_DROPPED: &str = "The adapter stopped the update. The adapter keeps the old firmware.";
-pub const ADAPTER_TIMED_OUT: &str = "The update took longer than three minutes. The adapter keeps the old firmware.";
-pub const ADAPTER_NO_RESTART: &str = "The adapter did not restart into the new firmware. The adapter keeps the old firmware.";
-pub const ADAPTER_ROLLED_BACK: &str = "The new firmware did not start, so the adapter went back to the old firmware.";
-pub const ADAPTER_NO_RETURN: &str = "The adapter did not answer after restarting into the new firmware.";
+pub const ADAPTER_LOST: &str =
+    "The adapter stopped answering during the update. The adapter keeps the old firmware.";
+pub const ADAPTER_BAD_HASH: &str =
+    "The new firmware arrived damaged. The adapter keeps the old firmware.";
+pub const ADAPTER_TOO_LARGE: &str =
+    "The new firmware does not fit in the adapter's flash. The adapter keeps the old firmware.";
+pub const ADAPTER_WRONG_IMAGE: &str =
+    "The new firmware is for another kind of adapter. The adapter keeps the old firmware.";
+pub const ADAPTER_FLASH: &str =
+    "The adapter could not write the new firmware to flash. The adapter keeps the old firmware.";
+pub const ADAPTER_DROPPED: &str =
+    "The adapter stopped the update. The adapter keeps the old firmware.";
+pub const ADAPTER_TIMED_OUT: &str =
+    "The update took longer than three minutes. The adapter keeps the old firmware.";
+pub const ADAPTER_NO_RESTART: &str =
+    "The adapter did not restart into the new firmware. The adapter keeps the old firmware.";
+pub const ADAPTER_ROLLED_BACK: &str =
+    "The new firmware did not start, so the adapter went back to the old firmware.";
+pub const ADAPTER_NO_RETURN: &str =
+    "The adapter did not answer after restarting into the new firmware.";
 pub const TRIAL_PENDING: &str = "New firmware on trial";
 pub const ROLLED_BACK: &str = "Firmware was rolled back";
 
 pub const WEEKDAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-pub const MONTHS: [&str; 12] =
-    ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+pub const MONTHS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
 
 // Bluetooth.
 pub const BLUETOOTH: &str = "Bluetooth";
@@ -326,8 +340,10 @@ pub const BT_TYPE_PIN: &str = "Type the headset's PIN, which is often 0000.";
 /// Touch: the empty states, the search's button, and a paired headset's
 /// screen.
 pub const BT_NO_CONTROLLER_TOUCH: &str = "Bluetooth is not available";
-pub const BT_NO_CONTROLLER_HINT: &str = "The phone did not find its Bluetooth controller. Restart the phone to try again.";
-pub const BT_PAIRING_MODE_TAP: &str = "Put the headset in pairing mode, then tap Search for devices.";
+pub const BT_NO_CONTROLLER_HINT: &str =
+    "The phone did not find its Bluetooth controller. Restart the phone to try again.";
+pub const BT_PAIRING_MODE_TAP: &str =
+    "Put the headset in pairing mode, then tap Search for devices.";
 pub const BT_SEARCH_DEVICES: &str = "Search for devices";
 pub const BT_SEARCHING_BUTTON: &str = "Searching\u{2026}";
 pub const BT_ADDRESS: &str = "Address";
@@ -343,7 +359,8 @@ pub const CONNECTION: &str = "Connection";
 pub const WIFI_NETWORK: &str = "Wi-Fi network";
 pub const SIGNAL: &str = "Signal";
 pub const WIFI_UNAVAILABLE: &str = "Wi-Fi is not available";
-pub const WIFI_UNAVAILABLE_HINT: &str = "The phone did not find its Wi-Fi hardware. Restart the phone to try again.";
+pub const WIFI_UNAVAILABLE_HINT: &str =
+    "The phone did not find its Wi-Fi hardware. Restart the phone to try again.";
 pub const WIFI_SCANNING: &str = "Scanning";
 pub const WIFI_SCAN: &str = "Scan";
 /// Touch: the scan's button.
@@ -355,7 +372,8 @@ pub const WIFI_LOOKING: &str = "Looking for networks\u{2026}";
 pub const WIFI_NONE_FOUND: &str = "No networks found";
 pub const WIFI_ADD_HIDDEN: &str = "Add hidden network";
 pub const WIFI_JOIN: &str = "Join";
-pub const WIFI_ON_ETHERNET: &str = "Using Ethernet. Saved networks are used when the cable is unplugged.";
+pub const WIFI_ON_ETHERNET: &str =
+    "Using Ethernet. Saved networks are used when the cable is unplugged.";
 pub const WIFI_NOT_CONNECTED: &str = "Not connected. Choose a network to join.";
 /// Followed by the network's name.
 pub const WIFI_CONNECTED_TO: &str = "Connected to";
@@ -391,7 +409,8 @@ pub const WIFI_CHECK_ADDRESSES: &str = "Check addresses";
 pub const WIFI_FORGET: &str = "Forget network";
 pub const WIFI_FORGET_TITLE: &str = "Forget network";
 /// After the network's name.
-pub const WIFI_FORGET_SENTENCE: &str = "is removed from this phone. To use it again, join it again.";
+pub const WIFI_FORGET_SENTENCE: &str =
+    "is removed from this phone. To use it again, join it again.";
 pub const WIFI_EXCELLENT: &str = "Excellent";
 pub const WIFI_GOOD: &str = "Good";
 pub const WIFI_FAIR: &str = "Fair";

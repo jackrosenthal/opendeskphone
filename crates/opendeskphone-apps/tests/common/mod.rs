@@ -56,7 +56,12 @@ pub fn staged() -> &'static Path {
 /// The phone's record of a staged app.
 #[allow(dead_code)]
 pub fn record(app: &str) -> opendeskphone_apps::Manifest {
-    let bytes = std::fs::read(staged().join(app).join(opendeskphone_apps::manifest::RECORD)).unwrap();
+    let bytes = std::fs::read(
+        staged()
+            .join(app)
+            .join(opendeskphone_apps::manifest::RECORD),
+    )
+    .unwrap();
     opendeskphone_apps::Manifest::from_record(&bytes).unwrap()
 }
 
@@ -131,14 +136,24 @@ pub fn recorded(log: &Mutex<Vec<Command>>, n: usize) -> Vec<Command> {
 }
 
 /// [`recorded`], of the commands that `of` picks.
-pub fn recorded_of(log: &Mutex<Vec<Command>>, n: usize, of: impl Fn(&Command) -> bool) -> Vec<Command> {
+pub fn recorded_of(
+    log: &Mutex<Vec<Command>>,
+    n: usize,
+    of: impl Fn(&Command) -> bool,
+) -> Vec<Command> {
     use std::time::{Duration, Instant};
     if n == 0 {
         std::thread::sleep(Duration::from_millis(30));
     }
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
-        let got: Vec<Command> = log.lock().unwrap().iter().filter(|c| of(c)).cloned().collect();
+        let got: Vec<Command> = log
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|c| of(c))
+            .cloned()
+            .collect();
         if got.len() >= n || Instant::now() >= deadline {
             return got;
         }
@@ -179,7 +194,13 @@ impl Rig {
     /// `FakeStore::phone` of another rig's, a second phone of the same
     /// PBX.
     pub fn on_pbx(app_data: FakeStore) -> Rig {
-        Rig::with_app_data(staged(), FakeConfig::default(), Model::D60, phone_budget(), app_data)
+        Rig::with_app_data(
+            staged(),
+            FakeConfig::default(),
+            Model::D60,
+            phone_budget(),
+            app_data,
+        )
     }
 
     /// A rig with other services than the fakes: `change` gets the
@@ -188,14 +209,30 @@ impl Rig {
         change: impl FnOnce(opendeskphone_apps::Services) -> opendeskphone_apps::Services,
     ) -> Rig {
         let config = FakeConfig::default();
-        Rig::build(staged(), config, Model::D60, phone_budget(), FakeStore::default(), change, |_| {})
+        Rig::build(
+            staged(),
+            config,
+            Model::D60,
+            phone_budget(),
+            FakeStore::default(),
+            change,
+            |_| {},
+        )
     }
 
     /// A rig whose manager has other settings than a test's usual ones:
     /// `edit` changes them.
     pub fn with_manager(edit: impl FnOnce(&mut ManagerConfig)) -> Rig {
         let config = FakeConfig::default();
-        Rig::build(staged(), config, Model::D60, phone_budget(), FakeStore::default(), |s| s, edit)
+        Rig::build(
+            staged(),
+            config,
+            Model::D60,
+            phone_budget(),
+            FakeStore::default(),
+            |s| s,
+            edit,
+        )
     }
 
     pub fn with_app_data(
@@ -205,7 +242,15 @@ impl Rig {
         budget: std::time::Duration,
         app_data: FakeStore,
     ) -> Rig {
-        Rig::build(root, config, model, budget, app_data, |services| services, |_| {})
+        Rig::build(
+            root,
+            config,
+            model,
+            budget,
+            app_data,
+            |services| services,
+            |_| {},
+        )
     }
 
     fn build(
@@ -259,7 +304,10 @@ impl Rig {
         // app's code compiled again) is waited for.
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
         while self.mgr.compiling() {
-            assert!(std::time::Instant::now() < deadline, "the compiler thread did not finish");
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the compiler thread did not finish"
+            );
             std::thread::sleep(std::time::Duration::from_millis(5));
             self.mgr.pump();
         }
@@ -330,16 +378,26 @@ pub fn labels(r: &Rig, app: &str) -> Vec<String> {
 /// The button labeled `label`.  Panics when there is none.
 pub fn button(r: &Rig, app: &str, label: &str) -> Drawn {
     let all = buttons(r, app);
-    all.iter().find(|b| b.label == label).cloned().unwrap_or_else(|| {
-        panic!("no button {label:?}; have {:?}", all.iter().map(|b| &b.label).collect::<Vec<_>>())
-    })
+    all.iter()
+        .find(|b| b.label == label)
+        .cloned()
+        .unwrap_or_else(|| {
+            panic!(
+                "no button {label:?}; have {:?}",
+                all.iter().map(|b| &b.label).collect::<Vec<_>>()
+            )
+        })
 }
 
 /// A finger touches the middle of the button labeled `label`, which is in
 /// the window (not in another widget).
 pub fn press(r: &mut Rig, app: &str, label: &str) {
     let at = button(r, app, label).at;
-    r.ui.tap(app, at.x as i32 + at.width as i32 / 2, at.y as i32 + at.height as i32 / 2);
+    r.ui.tap(
+        app,
+        at.x as i32 + at.width as i32 / 2,
+        at.y as i32 + at.height as i32 / 2,
+    );
     r.settle();
 }
 
@@ -347,15 +405,27 @@ pub fn press(r: &mut Rig, app: &str, label: &str) {
 /// `theme_color`): the selection's, for a button that is chosen or the
 /// screen's main action.
 pub fn highlight() -> opendeskphone_apps::Color {
-    opendeskphone_apps::Color { r: 48, g: 48, b: 48 }
+    opendeskphone_apps::Color {
+        r: 48,
+        g: 48,
+        b: 48,
+    }
 }
 
 /// The red of a button that deletes.
 pub fn red() -> opendeskphone_apps::Color {
-    opendeskphone_apps::Color { r: 0xB7, g: 0x1C, b: 0x1C }
+    opendeskphone_apps::Color {
+        r: 0xB7,
+        g: 0x1C,
+        b: 0x1C,
+    }
 }
 
 /// The green of a button that calls.
 pub fn green() -> opendeskphone_apps::Color {
-    opendeskphone_apps::Color { r: 0x38, g: 0x8E, b: 0x3C }
+    opendeskphone_apps::Color {
+        r: 0x38,
+        g: 0x8E,
+        b: 0x3C,
+    }
 }

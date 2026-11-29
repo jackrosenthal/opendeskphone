@@ -29,8 +29,8 @@ pub mod sftp;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use log::{debug, info, warn};
@@ -53,7 +53,10 @@ pub const MAX_CHANNELS: usize = 8;
 /// firmware's file), and the keys a provisioning server supplied.  Either
 /// may be absent.
 pub fn authorized_key_files(paths: &crate::paths::Paths) -> Vec<PathBuf> {
-    vec![paths.authorized_keys(), paths.own_dir().join("provisioned_authorized_keys")]
+    vec![
+        paths.authorized_keys(),
+        paths.own_dir().join("provisioned_authorized_keys"),
+    ]
 }
 
 /// Decide where SSH listens.  `None` only in the simulator without an
@@ -82,7 +85,14 @@ fn switch() -> &'static watch::Sender<bool> {
 /// server was never started, and callable from any thread.
 pub fn set_enabled(enabled: bool) {
     if switch().send_replace(enabled) != enabled {
-        info!("ssh: {}", if enabled { "enabled" } else { "disabled; established sessions stay" });
+        info!(
+            "ssh: {}",
+            if enabled {
+                "enabled"
+            } else {
+                "disabled; established sessions stay"
+            }
+        );
     }
 }
 
@@ -107,7 +117,10 @@ fn server_config(host_key: russh::keys::PrivateKey) -> Config {
         nodelay: true,
         // No compression: nothing to gain on a LAN, and inflating attacker
         // input before authentication is a memory risk on a 128 MiB phone.
-        preferred: Preferred { compression: std::borrow::Cow::Borrowed(&[russh::compression::NONE]), ..Preferred::default() },
+        preferred: Preferred {
+            compression: std::borrow::Cow::Borrowed(&[russh::compression::NONE]),
+            ..Preferred::default()
+        },
         ..Config::default()
     }
 }
@@ -133,7 +146,8 @@ pub async fn start(ctx: &Context, listen: SocketAddr) -> std::io::Result<()> {
     }
     let ctx = ctx.clone();
     let active = Arc::new(AtomicUsize::new(0));
-    let serve: Serve = Arc::new(move |socket, peer| connection(&ctx, &config, &active, socket, peer));
+    let serve: Serve =
+        Arc::new(move |socket, peer| connection(&ctx, &config, &active, socket, peer));
     tokio::spawn(supervise(None, listen, serve));
     Ok(())
 }
@@ -191,7 +205,13 @@ async fn supervise(listener: Option<TcpListener>, mut addr: SocketAddr, serve: S
 }
 
 /// Serve one accepted connection on a task of its own, within the cap.
-fn connection(ctx: &Context, config: &Arc<Config>, active: &Arc<AtomicUsize>, socket: TcpStream, peer: SocketAddr) {
+fn connection(
+    ctx: &Context,
+    config: &Arc<Config>,
+    active: &Arc<AtomicUsize>,
+    socket: TcpStream,
+    peer: SocketAddr,
+) {
     if active.load(Ordering::Relaxed) >= MAX_CONNECTIONS {
         warn!("ssh: too many connections; refusing {peer}");
         return;

@@ -72,7 +72,10 @@ impl Saved {
                     tone: a.tone,
                     enabled: a.enabled,
                 };
-                Some(Entry { alarm, since: a.since })
+                Some(Entry {
+                    alarm,
+                    since: a.since,
+                })
             })
             .collect();
         let pending = f.pending.into_option().map(|p| Pending {
@@ -80,7 +83,11 @@ impl Saved {
             until: p.until,
             unattended: u8::try_from(p.unattended).unwrap_or(u8::MAX),
         });
-        Saved { alarms, last_id: f.last_id, pending }
+        Saved {
+            alarms,
+            last_id: f.last_id,
+            pending,
+        }
     }
 
     fn to_file(&self) -> file::Alarms {
@@ -99,7 +106,14 @@ impl Saved {
                 })
                 .collect(),
             last_id: self.last_id,
-            pending: self.pending.map(|p| file::PendingAlarm { id: p.id, until: p.until, unattended: p.unattended.into() }).into(),
+            pending: self
+                .pending
+                .map(|p| file::PendingAlarm {
+                    id: p.id,
+                    until: p.until,
+                    unattended: p.unattended.into(),
+                })
+                .into(),
         }
     }
 }
@@ -192,7 +206,12 @@ impl Engine {
             }
             None => Saved::default(),
         };
-        Engine { saved, ringing: None, effects: Effects::default(), looked: None }
+        Engine {
+            saved,
+            ringing: None,
+            effects: Effects::default(),
+            looked: None,
+        }
     }
 
     /// What to keep across restarts.
@@ -224,7 +243,12 @@ impl Engine {
         }
         match tones.iter().find(|t| t.eq_ignore_ascii_case(&alarm.tone)) {
             Some(t) => alarm.tone = t.clone(),
-            None => return Err(format!("the phone has no alarm tone named {:?}", alarm.tone)),
+            None => {
+                return Err(format!(
+                    "the phone has no alarm tone named {:?}",
+                    alarm.tone
+                ));
+            }
         }
         let id = if alarm.id == 0 {
             if self.saved.alarms.len() >= Alarms::MAX {
@@ -281,7 +305,9 @@ impl Engine {
     /// Silences the ringing alarm until [`SNOOZE_SECS`] from now.  One
     /// that snoozes itself (`by_user` false) too often in a row gives up.
     pub fn snooze(&mut self, now: u64, by_user: bool) -> bool {
-        let Some(r) = self.ringing.take() else { return false };
+        let Some(r) = self.ringing.take() else {
+            return false;
+        };
         let unattended = if by_user { 0 } else { r.unattended + 1 };
         self.saved.pending = (unattended <= UNATTENDED_SNOOZES).then_some(Pending {
             id: r.id,
@@ -310,8 +336,16 @@ impl Engine {
     fn ring(&mut self, id: u32, now: u64, unattended: u8) {
         let Some(e) = self.entry(id) else { return };
         self.effects.sound = Some(Sound::Ring(e.alarm.tone.clone()));
-        self.ringing = Some(Ringing { id, started: now, unattended });
-        self.saved.pending = Some(Pending { id, until: now, unattended });
+        self.ringing = Some(Ringing {
+            id,
+            started: now,
+            unattended,
+        });
+        self.saved.pending = Some(Pending {
+            id,
+            until: now,
+            unattended,
+        });
         self.effects.save = true;
     }
 
@@ -370,7 +404,9 @@ impl Engine {
             }
             let a = &e.alarm;
             // A one-time alarm whose time passed too long ago to ring.
-            if a.days == 0 && next_occurrence(a.hour, a.minute, 0, e.since, offset) + LATE_SECS < now {
+            if a.days == 0
+                && next_occurrence(a.hour, a.minute, 0, e.since, offset) + LATE_SECS < now
+            {
                 e.alarm.enabled = false;
                 self.effects.save = true;
                 continue;
@@ -392,11 +428,15 @@ impl Engine {
 
     /// The state to publish.
     pub fn state(&self, now: u64, tones: &[String], offset: Offset) -> Alarms {
-        let ringing = self.ringing.as_ref().and_then(|r| self.entry(r.id)).map(|e| AlarmRinging {
-            id: e.alarm.id,
-            hour: e.alarm.hour,
-            minute: e.alarm.minute,
-        });
+        let ringing = self
+            .ringing
+            .as_ref()
+            .and_then(|r| self.entry(r.id))
+            .map(|e| AlarmRinging {
+                id: e.alarm.id,
+                hour: e.alarm.hour,
+                minute: e.alarm.minute,
+            });
         let snoozed = match (&ringing, self.saved.pending) {
             (None, Some(p)) => Some((p.id, p.until)),
             _ => None,
@@ -408,12 +448,16 @@ impl Engine {
             .filter(|e| e.alarm.enabled)
             .map(|e| {
                 let a = &e.alarm;
-                (next_occurrence(a.hour, a.minute, a.days, Self::from(e, now), offset), a.id)
+                (
+                    next_occurrence(a.hour, a.minute, a.days, Self::from(e, now), offset),
+                    a.id,
+                )
             })
             .chain(snoozed.map(|(id, until)| (until, id)))
             .min()
             .map(|(at, id)| (id, at));
-        let upcoming = ringing.is_some() || next.is_some_and(|(_, at)| at <= now + Alarms::UPCOMING_SECS);
+        let upcoming =
+            ringing.is_some() || next.is_some_and(|(_, at)| at <= now + Alarms::UPCOMING_SECS);
         // An alarm kept with a tone the phone does not have (any more)
         // has the first tone, which is also what it rings with.
         let known = |a: &Alarm| {
@@ -461,7 +505,14 @@ mod tests {
     }
 
     fn alarm(hour: u8, minute: u8, days: u8) -> Alarm {
-        Alarm { id: 0, hour, minute, days, tone: "Buzzer".into(), enabled: true }
+        Alarm {
+            id: 0,
+            hour,
+            minute,
+            days,
+            tone: "Buzzer".into(),
+            enabled: true,
+        }
     }
 
     /// An engine with a clock that the test moves.
@@ -477,7 +528,14 @@ mod tests {
 
     impl Rig {
         fn new(zone_name: &'static str, now: u64) -> Rig {
-            Rig { e: Engine::load(None), now, busy: false, offset: Box::new(zone(zone_name)), sounds: Vec::new(), saves: 0 }
+            Rig {
+                e: Engine::load(None),
+                now,
+                busy: false,
+                offset: Box::new(zone(zone_name)),
+                sounds: Vec::new(),
+                saves: 0,
+            }
         }
         fn collect(&mut self) {
             let fx = self.e.take_effects();
@@ -528,7 +586,10 @@ mod tests {
         // Monday 2026-11-16, 07:00 PST (15:00 UTC).
         let now = utc(2026, 11, 16, 15, 0);
         assert_eq!(next_occurrence(8, 0, 0, now, &la), utc(2026, 11, 16, 16, 0));
-        assert_eq!(next_occurrence(6, 30, 0, now, &la), utc(2026, 11, 17, 14, 30));
+        assert_eq!(
+            next_occurrence(6, 30, 0, now, &la),
+            utc(2026, 11, 17, 14, 30)
+        );
         // Exactly at its time, an alarm's next occurrence is tomorrow's.
         assert_eq!(next_occurrence(7, 0, 0, now, &la), utc(2026, 11, 17, 15, 0));
         assert_eq!(next_occurrence(7, 0, Alarm::EVERY_DAY, now - 1, &la), now);
@@ -544,7 +605,14 @@ mod tests {
             t = next_occurrence(8, 0, MON, t, &la);
             seen.push(t);
         }
-        assert_eq!(seen, [utc(2026, 11, 16, 16, 0), utc(2026, 11, 23, 16, 0), utc(2026, 11, 30, 16, 0)]);
+        assert_eq!(
+            seen,
+            [
+                utc(2026, 11, 16, 16, 0),
+                utc(2026, 11, 23, 16, 0),
+                utc(2026, 11, 30, 16, 0)
+            ]
+        );
         // Monday, Wednesday, and Friday, from Monday after the alarm.
         let mut t = utc(2026, 11, 16, 17, 0);
         let mut seen = Vec::new();
@@ -554,13 +622,24 @@ mod tests {
         }
         assert_eq!(
             seen,
-            [utc(2026, 11, 18, 16, 0), utc(2026, 11, 20, 16, 0), utc(2026, 11, 23, 16, 0), utc(2026, 11, 25, 16, 0)]
+            [
+                utc(2026, 11, 18, 16, 0),
+                utc(2026, 11, 20, 16, 0),
+                utc(2026, 11, 23, 16, 0),
+                utc(2026, 11, 25, 16, 0)
+            ]
         );
         // The day is the local one: Sunday 23:30 in Los Angeles is Monday in UTC.
-        assert_eq!(next_occurrence(23, 30, SUN, utc(2026, 11, 16, 15, 0), &la), utc(2026, 11, 23, 7, 30));
+        assert_eq!(
+            next_occurrence(23, 30, SUN, utc(2026, 11, 16, 15, 0), &la),
+            utc(2026, 11, 23, 7, 30)
+        );
         // East of UTC, likewise: Monday 06:00 in Sydney is Sunday in UTC.
         let sydney = zone("Australia/Sydney");
-        assert_eq!(next_occurrence(6, 0, MON, utc(2026, 11, 16, 15, 0), &sydney), utc(2026, 11, 22, 19, 0));
+        assert_eq!(
+            next_occurrence(6, 0, MON, utc(2026, 11, 16, 15, 0), &sydney),
+            utc(2026, 11, 22, 19, 0)
+        );
     }
 
     #[test]
@@ -574,17 +653,26 @@ mod tests {
         // They go back on Sunday 2027-11-07 at 02:00 PDT (09:00 UTC).
         let sat = next_occurrence(8, 0, Alarm::EVERY_DAY, utc(2027, 11, 6, 0, 0), &la);
         assert_eq!(sat, utc(2027, 11, 6, 15, 0));
-        assert_eq!(next_occurrence(8, 0, Alarm::EVERY_DAY, sat, &la), utc(2027, 11, 7, 16, 0));
+        assert_eq!(
+            next_occurrence(8, 0, Alarm::EVERY_DAY, sat, &la),
+            utc(2027, 11, 7, 16, 0)
+        );
         // Europe changes at 01:00 UTC, on other days.
         let berlin = zone("Europe/Berlin");
         let sat = next_occurrence(7, 0, Alarm::EVERY_DAY, utc(2027, 3, 27, 0, 0), &berlin);
         assert_eq!(sat, utc(2027, 3, 27, 6, 0));
-        assert_eq!(next_occurrence(7, 0, Alarm::EVERY_DAY, sat, &berlin), utc(2027, 3, 28, 5, 0));
+        assert_eq!(
+            next_occurrence(7, 0, Alarm::EVERY_DAY, sat, &berlin),
+            utc(2027, 3, 28, 5, 0)
+        );
         // South of the equator the clocks go forward in October.
         let sydney = zone("Australia/Sydney");
         let sat = next_occurrence(7, 0, Alarm::EVERY_DAY, utc(2027, 10, 1, 14, 0), &sydney);
         assert_eq!(sat, utc(2027, 10, 1, 21, 0));
-        assert_eq!(next_occurrence(7, 0, Alarm::EVERY_DAY, sat, &sydney), utc(2027, 10, 2, 20, 0));
+        assert_eq!(
+            next_occurrence(7, 0, Alarm::EVERY_DAY, sat, &sydney),
+            utc(2027, 10, 2, 20, 0)
+        );
     }
 
     #[test]
@@ -595,7 +683,10 @@ mod tests {
         assert_eq!(sat, utc(2027, 3, 13, 10, 30));
         let sun = next_occurrence(2, 30, Alarm::EVERY_DAY, sat, &la);
         assert_eq!(sun, utc(2027, 3, 14, 10, 30));
-        assert_eq!(next_occurrence(2, 30, Alarm::EVERY_DAY, sun, &la), utc(2027, 3, 15, 9, 30));
+        assert_eq!(
+            next_occurrence(2, 30, Alarm::EVERY_DAY, sun, &la),
+            utc(2027, 3, 15, 9, 30)
+        );
     }
 
     #[test]
@@ -604,9 +695,15 @@ mod tests {
         // 01:30 comes twice on 2027-11-07: at 08:30 UTC (PDT) and 09:30 UTC (PST).
         let first = next_occurrence(1, 30, Alarm::EVERY_DAY, utc(2027, 11, 7, 0, 0), &la);
         assert_eq!(first, utc(2027, 11, 7, 8, 30));
-        assert_eq!(next_occurrence(1, 30, Alarm::EVERY_DAY, first, &la), utc(2027, 11, 8, 9, 30));
+        assert_eq!(
+            next_occurrence(1, 30, Alarm::EVERY_DAY, first, &la),
+            utc(2027, 11, 8, 9, 30)
+        );
         // Between the two, it is not due again that day either.
-        assert_eq!(next_occurrence(1, 30, Alarm::EVERY_DAY, utc(2027, 11, 7, 9, 0), &la), utc(2027, 11, 8, 9, 30));
+        assert_eq!(
+            next_occurrence(1, 30, Alarm::EVERY_DAY, utc(2027, 11, 7, 9, 0), &la),
+            utc(2027, 11, 8, 9, 30)
+        );
     }
 
     #[test]
@@ -623,7 +720,10 @@ mod tests {
         assert_eq!(r.sounds.last(), Some(&Sound::Silence));
         let st = r.state();
         assert!(!st.alarms[0].enabled);
-        assert_eq!((st.next, st.ringing, st.snoozed, st.icon), (None, None, None, false));
+        assert_eq!(
+            (st.next, st.ringing, st.snoozed, st.icon),
+            (None, None, None, false)
+        );
         // Not the next day either.
         r.run(2 * 86_400);
         assert_eq!(r.sounds.len(), 2);
@@ -642,7 +742,14 @@ mod tests {
                 r.dismiss();
             }
         }
-        assert_eq!(rang, [utc(2026, 11, 16, 16, 0), utc(2026, 11, 18, 16, 0), utc(2026, 11, 23, 16, 0)]);
+        assert_eq!(
+            rang,
+            [
+                utc(2026, 11, 16, 16, 0),
+                utc(2026, 11, 18, 16, 0),
+                utc(2026, 11, 23, 16, 0)
+            ]
+        );
         assert!(r.state().alarms[0].enabled);
         assert_eq!(r.state().next, Some((id, utc(2026, 11, 25, 16, 0))));
     }
@@ -657,7 +764,10 @@ mod tests {
         r.snooze();
         let again = r.now + SNOOZE_SECS;
         let st = r.state();
-        assert_eq!((st.ringing, st.snoozed, st.next), (None, Some((id, again)), Some((id, again))));
+        assert_eq!(
+            (st.ringing, st.snoozed, st.next),
+            (None, Some((id, again)), Some((id, again)))
+        );
         assert!(st.icon);
         r.run_to(again - 1);
         assert_eq!(r.ringing(), None);
@@ -672,7 +782,12 @@ mod tests {
         r.run(3600);
         assert_eq!(
             r.sounds,
-            [Sound::Ring("Buzzer".into()), Sound::Silence, Sound::Ring("Buzzer".into()), Sound::Silence]
+            [
+                Sound::Ring("Buzzer".into()),
+                Sound::Silence,
+                Sound::Ring("Buzzer".into()),
+                Sound::Silence
+            ]
         );
     }
 
@@ -693,8 +808,9 @@ mod tests {
         }
         // A minute of ringing, ten minutes of quiet, four times in all.
         let period = RING_SECS + SNOOZE_SECS;
-        let want: Vec<(u64, bool)> =
-            (0..=u64::from(UNATTENDED_SNOOZES)).flat_map(|i| [(i * period, true), (i * period + RING_SECS, false)]).collect();
+        let want: Vec<(u64, bool)> = (0..=u64::from(UNATTENDED_SNOOZES))
+            .flat_map(|i| [(i * period, true), (i * period + RING_SECS, false)])
+            .collect();
         assert_eq!(rings, want);
         assert_eq!(r.state().snoozed, None);
     }
@@ -729,12 +845,25 @@ mod tests {
     fn alarms_and_a_snooze_outlast_a_restart() {
         let mut r = Rig::new("America/Los_Angeles", utc(2026, 11, 16, 15, 0));
         let daily = r.add(alarm(8, 0, Alarm::EVERY_DAY));
-        let once = r.add(Alarm { tone: "beep".into(), ..alarm(9, 0, 0) });
+        let once = r.add(Alarm {
+            tone: "beep".into(),
+            ..alarm(9, 0, 0)
+        });
         r.collect();
         r.restart(utc(2026, 11, 16, 15, 30));
         let st = r.state();
         assert_eq!(st.alarms.len(), 2);
-        assert_eq!(st.alarms[1], Alarm { id: once, hour: 9, minute: 0, days: 0, tone: "Beep".into(), enabled: true });
+        assert_eq!(
+            st.alarms[1],
+            Alarm {
+                id: once,
+                hour: 9,
+                minute: 0,
+                days: 0,
+                tone: "Beep".into(),
+                enabled: true
+            }
+        );
         // It rings after the restart, without anything else being done.
         r.run_to(utc(2026, 11, 16, 16, 0));
         assert_eq!(r.ringing(), Some(daily));
@@ -810,10 +939,27 @@ mod tests {
         r.run(1);
         assert!(r.state().icon);
         // Switched off, there is no upcoming alarm.
-        r.e.set(Alarm { id, enabled: false, ..alarm(8, 0, WED) }, r.now, &tones()).unwrap();
+        r.e.set(
+            Alarm {
+                id,
+                enabled: false,
+                ..alarm(8, 0, WED)
+            },
+            r.now,
+            &tones(),
+        )
+        .unwrap();
         assert!(!r.state().icon);
         assert_eq!(r.state().next, None);
-        r.e.set(Alarm { id, ..alarm(8, 0, WED) }, r.now, &tones()).unwrap();
+        r.e.set(
+            Alarm {
+                id,
+                ..alarm(8, 0, WED)
+            },
+            r.now,
+            &tones(),
+        )
+        .unwrap();
         assert!(r.state().icon);
     }
 
@@ -841,22 +987,64 @@ mod tests {
         assert!(e.set(alarm(24, 0, 0), 0, &t).is_err());
         assert!(e.set(alarm(0, 60, 0), 0, &t).is_err());
         assert!(e.set(alarm(0, 0, 0x80), 0, &t).is_err());
-        assert!(e.set(Alarm { tone: "Nope".into(), ..alarm(1, 0, 0) }, 0, &t).is_err());
-        assert!(e.set(Alarm { id: 7, ..alarm(1, 0, 0) }, 0, &t).is_err());
+        assert!(
+            e.set(
+                Alarm {
+                    tone: "Nope".into(),
+                    ..alarm(1, 0, 0)
+                },
+                0,
+                &t
+            )
+            .is_err()
+        );
+        assert!(
+            e.set(
+                Alarm {
+                    id: 7,
+                    ..alarm(1, 0, 0)
+                },
+                0,
+                &t
+            )
+            .is_err()
+        );
         assert!(e.remove(7).is_err());
         // An alarm without a tone gets the phone's first.
-        let id = e.set(Alarm { tone: String::new(), ..alarm(1, 0, 0) }, 0, &t).unwrap();
+        let id = e
+            .set(
+                Alarm {
+                    tone: String::new(),
+                    ..alarm(1, 0, 0)
+                },
+                0,
+                &t,
+            )
+            .unwrap();
         assert_eq!(e.state(0, &t, &|_| 0).get(id).unwrap().tone, "Beep");
         for _ in 1..Alarms::MAX {
             e.set(alarm(1, 0, 0), 0, &t).unwrap();
         }
         assert!(e.set(alarm(1, 0, 0), 0, &t).is_err());
         // Changing one is still possible, and removing one makes room.
-        e.set(Alarm { id, ..alarm(2, 0, MON) }, 0, &t).unwrap();
+        e.set(
+            Alarm {
+                id,
+                ..alarm(2, 0, MON)
+            },
+            0,
+            &t,
+        )
+        .unwrap();
         e.remove(id).unwrap();
         e.set(alarm(1, 0, 0), 0, &t).unwrap();
         // Text that is not the saved alarms is no alarms.
-        assert!(Engine::load(Some("alarms {")).state(0, &t, &|_| 0).alarms.is_empty());
+        assert!(
+            Engine::load(Some("alarms {"))
+                .state(0, &t, &|_| 0)
+                .alarms
+                .is_empty()
+        );
     }
 
     #[test]

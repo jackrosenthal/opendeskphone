@@ -64,7 +64,11 @@ pub fn record_path(own_dir: &Path) -> PathBuf {
 
 impl TrialRecord {
     pub fn new(previous_bank: u8) -> Self {
-        TrialRecord { previous_bank, boots: 0, max_boots: DEFAULT_MAX_BOOTS }
+        TrialRecord {
+            previous_bank,
+            boots: 0,
+            max_boots: DEFAULT_MAX_BOOTS,
+        }
     }
 
     pub fn parse(text: &str) -> Option<Self> {
@@ -72,7 +76,9 @@ impl TrialRecord {
         let mut record = TrialRecord::new(0);
         let mut have_bank = false;
         for line in text.lines() {
-            let Some((key, value)) = line.split_once('=') else { continue };
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
             let value = value.trim();
             match key.trim() {
                 "pending" => pending = value == "1",
@@ -141,11 +147,16 @@ pub fn count_boot(own_dir: &Path) -> Option<TrialRecord> {
 /// The D80 has one installed firmware and no banks: its root file system
 /// partition ([`super::nvdata::D80_ROOT`]) counts as the installed one.
 pub fn root_is_a_bank(cmdline: &str, proc_mtd: &str) -> bool {
-    if cmdline.split_ascii_whitespace().any(|w| w.strip_prefix("root=") == Some(super::nvdata::D80_ROOT)) {
+    if cmdline
+        .split_ascii_whitespace()
+        .any(|w| w.strip_prefix("root=") == Some(super::nvdata::D80_ROOT))
+    {
         return true;
     }
     opendeskphone_update::bank::root_mtd_index(cmdline).is_some_and(|index| {
-        ["root0", "root1"].iter().any(|name| super::nvdata::mtd_index(proc_mtd, name) == Some(index))
+        ["root0", "root1"]
+            .iter()
+            .any(|name| super::nvdata::mtd_index(proc_mtd, name) == Some(index))
     })
 }
 
@@ -169,15 +180,27 @@ mod tests {
                    mtd6: 02d00000 00020000 \"root0\"\n\
                    mtd7: 02d00000 00020000 \"root1\"\n\
                    mtd8: 01000000 00020000 \"userdata\"\n";
-        assert!(root_is_a_bank("console=ttyAMA0 root=/dev/mtdblock6 rootfstype=jffs2 ro", mtd));
+        assert!(root_is_a_bank(
+            "console=ttyAMA0 root=/dev/mtdblock6 rootfstype=jffs2 ro",
+            mtd
+        ));
         assert!(root_is_a_bank("root=/dev/mtdblock7 ro", mtd));
         // A root in userdata, and the RAM root of 'dphone ramboot'.
         assert!(!root_is_a_bank("root=/dev/mtdblock8 ro", mtd));
-        assert!(!root_is_a_bank("root=mtd:ramroot rootfstype=jffs2 ro phram.phram=ramroot,0x6ec0000,0x1140000,0x20000", mtd));
+        assert!(!root_is_a_bank(
+            "root=mtd:ramroot rootfstype=jffs2 ro phram.phram=ramroot,0x6ec0000,0x1140000,0x20000",
+            mtd
+        ));
         assert!(!root_is_a_bank("", mtd));
         // The D80: its one root file system partition, and no MTD table.
-        assert!(root_is_a_bank("console=ttymxc0,115200 root=/dev/mmcblk0p5 rootfstype=squashfs ro rootwait", ""));
-        assert!(!root_is_a_bank("console=ttymxc0,115200 root=/dev/mmcblk0p4 ro", ""));
+        assert!(root_is_a_bank(
+            "console=ttymxc0,115200 root=/dev/mmcblk0p5 rootfstype=squashfs ro rootwait",
+            ""
+        ));
+        assert!(!root_is_a_bank(
+            "console=ttymxc0,115200 root=/dev/mmcblk0p4 ro",
+            ""
+        ));
         // With the RAM device registered first, the flash partitions count
         // from one: the bank is still found by name.
         let shifted = "mtd0: 01140000 00020000 \"ramroot\"\nmtd7: 02d00000 00020000 \"root0\"\nmtd8: 02d00000 00020000 \"root1\"\n";
@@ -201,9 +224,15 @@ mod tests {
         assert!(!is_about(&r, Some(1)));
         assert!(!is_about(&r, None));
         // The early stage decides the same.
-        let t = opendeskphone_ctrl::trial::Trial { previous_bank: 1, trial_bank: None, boots: 0, max_boots: 3 };
+        let t = opendeskphone_ctrl::trial::Trial {
+            previous_bank: 1,
+            trial_bank: None,
+            boots: 0,
+            max_boots: 3,
+        };
         for running in [Some(0), Some(1), None] {
-            let counted = opendeskphone_ctrl::boot::step(running, Some(t)) != opendeskphone_ctrl::boot::Step::Boot;
+            let counted = opendeskphone_ctrl::boot::step(running, Some(t))
+                != opendeskphone_ctrl::boot::Step::Boot;
             assert_eq!(counted, is_about(&r, running));
         }
     }
@@ -232,7 +261,14 @@ mod tests {
         assert_eq!(TrialRecord::parse("pending=1\n"), None);
         assert_eq!(TrialRecord::parse("pending=1\nprevious_bank=7\n"), None);
         let r = TrialRecord::parse("pending=1\nprevious_bank=0\nboots=2\nmax_boots=4\n").unwrap();
-        assert_eq!(r, TrialRecord { previous_bank: 0, boots: 2, max_boots: 4 });
+        assert_eq!(
+            r,
+            TrialRecord {
+                previous_bank: 0,
+                boots: 2,
+                max_boots: 4
+            }
+        );
         assert_eq!(TrialRecord::parse(&r.to_text()), Some(r));
     }
 }

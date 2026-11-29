@@ -5,18 +5,30 @@
 
 mod common;
 
-use common::{base_config, phone_with, wait, Msg, Server};
+use common::{Msg, Server, base_config, phone_with, wait};
 use opendeskphone_sip::{AccountConfig, BlfConfig, HostConfig, OutMessage};
 use opendeskphone_state::{
-    AccountId, Accounts, ActiveHost, BlfState, Command, Keys, Mwi, Presence, PresenceStatus, Registration,
+    AccountId, Accounts, ActiveHost, BlfState, Command, Keys, Mwi, Presence, PresenceStatus,
+    Registration,
 };
 
 /// Presence documents as Asterisk sent them (see `bodies.rs`).
 const RINGING: &str = include_str!("data/presence/ringing.xml");
 const READY_AWAY: &str = include_str!("data/presence/ready-away-lunch.xml");
 
-fn notify(sub: &Msg, server: std::net::SocketAddr, event: &str, ctype: &str, body: &str, seq: u32) -> String {
-    let contact = sub.header("Contact").unwrap().trim_matches(|c| c == '<' || c == '>').to_string();
+fn notify(
+    sub: &Msg,
+    server: std::net::SocketAddr,
+    event: &str,
+    ctype: &str,
+    body: &str,
+    seq: u32,
+) -> String {
+    let contact = sub
+        .header("Contact")
+        .unwrap()
+        .trim_matches(|c| c == '<' || c == '>')
+        .to_string();
     format!(
         "NOTIFY {contact} SIP/2.0\r\nVia: SIP/2.0/UDP {server};branch=z9hG4bKsrv{seq}{}\r\nMax-Forwards: 70\r\n\
          From: {};tag=srv\r\nTo: {}\r\nCall-ID: {}\r\nCSeq: {seq} NOTIFY\r\nEvent: {event}\r\n\
@@ -32,7 +44,10 @@ fn notify(sub: &Msg, server: std::net::SocketAddr, event: &str, ctype: &str, bod
 #[tokio::test(flavor = "current_thread")]
 async fn register_failover_subscribe_message() {
     // The primary refuses service; the alternate challenges and accepts.
-    let bad = Server::start(Box::new(|m: &Msg| vec![m.reply(503, "Service Unavailable", &[], "")])).await;
+    let bad = Server::start(Box::new(|m: &Msg| {
+        vec![m.reply(503, "Service Unavailable", &[], "")]
+    }))
+    .await;
     let good_addr = std::sync::Arc::new(std::sync::Mutex::new(None::<std::net::SocketAddr>));
     let ga = good_addr.clone();
     let good = Server::start(Box::new(move |m: &Msg| {
@@ -42,24 +57,50 @@ async fn register_failover_subscribe_message() {
                 // The digest itself is the stack's; the server only needs
                 // to see that credentials for the challenge came back.
                 Some(auth) if auth.contains("nonce=\"abc123\"") && auth.contains("response=") => {
-                    vec![m.reply(200, "OK", &[("Contact", m.header("Contact").unwrap().to_string())], "")]
+                    vec![m.reply(
+                        200,
+                        "OK",
+                        &[("Contact", m.header("Contact").unwrap().to_string())],
+                        "",
+                    )]
                 }
                 _ => vec![m.reply(
                     401,
                     "Unauthorized",
-                    &[("WWW-Authenticate", "Digest realm=\"test\", nonce=\"abc123\", qop=\"auth\"".into())],
+                    &[(
+                        "WWW-Authenticate",
+                        "Digest realm=\"test\", nonce=\"abc123\", qop=\"auth\"".into(),
+                    )],
                     "",
                 )],
             },
             "SUBSCRIBE" => {
                 let event = m.header("Event").unwrap_or("").to_string();
-                let ok = m.reply(200, "OK", &[("Expires", "600".into()), ("Contact", format!("<sip:{me}>"))], "");
+                let ok = m.reply(
+                    200,
+                    "OK",
+                    &[
+                        ("Expires", "600".into()),
+                        ("Contact", format!("<sip:{me}>")),
+                    ],
+                    "",
+                );
                 if event == "message-summary" {
-                    let n = notify(m, me, "message-summary", "application/simple-message-summary", "Messages-Waiting: yes\r\nVoice-Message: 2/8 (0/0)\r\n", 1);
+                    let n = notify(
+                        m,
+                        me,
+                        "message-summary",
+                        "application/simple-message-summary",
+                        "Messages-Waiting: yes\r\nVoice-Message: 2/8 (0/0)\r\n",
+                        1,
+                    );
                     vec![ok, n]
                 } else {
                     // The first NOTIFY may overtake the 200: send it first.
-                    vec![notify(m, me, &event, "application/pidf+xml", RINGING, 1), ok]
+                    vec![
+                        notify(m, me, &event, "application/pidf+xml", RINGING, 1),
+                        ok,
+                    ]
                 }
             }
             "ACK" => vec![],
@@ -97,8 +138,14 @@ async fn register_failover_subscribe_message() {
 
     wait("registration on the alternate", || {
         matches!(
-            p.store.get::<Accounts>().get(AccountId(0)).map(|a| a.registration.clone()),
-            Some(Registration::Registered { host: ActiveHost::Alternate, .. })
+            p.store
+                .get::<Accounts>()
+                .get(AccountId(0))
+                .map(|a| a.registration.clone()),
+            Some(Registration::Registered {
+                host: ActiveHost::Alternate,
+                ..
+            })
         )
         .then_some(())
     })
@@ -108,18 +155,44 @@ async fn register_failover_subscribe_message() {
     assert!(regs.len() >= 2, "challenge, then credentials");
     let auth = regs[1].header("Authorization").expect("credentials");
     assert!(auth.contains("username=\"auth100\""), "{auth}");
-    assert!(regs[1].header("Contact").unwrap().contains(&format!("sip:100@127.0.0.1:{}", p.handle.local_port())));
+    assert!(
+        regs[1]
+            .header("Contact")
+            .unwrap()
+            .contains(&format!("sip:100@127.0.0.1:{}", p.handle.local_port()))
+    );
 
-    wait("MWI", || p.store.get::<Mwi>().accounts.first().filter(|m| m.new == 2 && m.old == 8 && m.waiting).map(|_| ())).await;
+    wait("MWI", || {
+        p.store
+            .get::<Mwi>()
+            .accounts
+            .first()
+            .filter(|m| m.new == 2 && m.old == 8 && m.waiting)
+            .map(|_| ())
+    })
+    .await;
     // BLF from the presence NOTIFY: the line rings; the user's status is
     // the Digium element's, not the `on-the-phone` activity.
-    wait("BLF", || p.store.get::<Presence>().get("c101").filter(|e| e.state == BlfState::Ringing).map(|_| ())).await;
+    wait("BLF", || {
+        p.store
+            .get::<Presence>()
+            .get("c101")
+            .filter(|e| e.state == BlfState::Ringing)
+            .map(|_| ())
+    })
+    .await;
     let entry = p.store.get::<Presence>().get("c101").cloned().unwrap();
-    assert_eq!((entry.status, entry.status_text.as_str()), (PresenceStatus::Available, ""));
+    assert_eq!(
+        (entry.status, entry.status_text.as_str()),
+        (PresenceStatus::Available, "")
+    );
     assert!(entry.subscribed && entry.pickup_ringing);
     let keys = p.store.get::<Keys>();
     // A D60 has no rapid-dial strip: the item is on the free line key.
-    assert_eq!(keys.line_keys[1].binding, opendeskphone_state::LineKeyBinding::Blf("c101".into()));
+    assert_eq!(
+        keys.line_keys[1].binding,
+        opendeskphone_state::LineKeyBinding::Blf("c101".into())
+    );
     // The contact has one subscription: `presence`, with stock's Accept
     // and expiry.
     let subs = good.requests("SUBSCRIBE");
@@ -127,34 +200,85 @@ async fn register_failover_subscribe_message() {
         let mut dialogs: Vec<(String, String)> = subs
             .iter()
             .filter(|s| s.start.starts_with(uri))
-            .map(|s| (s.header("Call-ID").unwrap().to_string(), s.header("Event").unwrap().to_string()))
+            .map(|s| {
+                (
+                    s.header("Call-ID").unwrap().to_string(),
+                    s.header("Event").unwrap().to_string(),
+                )
+            })
             .collect();
         dialogs.sort();
         dialogs.dedup();
         dialogs.into_iter().map(|d| d.1).collect()
     };
-    assert_eq!(events("SUBSCRIBE sip:auto_hint_101@127.0.0.1"), ["presence"]);
+    assert_eq!(
+        events("SUBSCRIBE sip:auto_hint_101@127.0.0.1"),
+        ["presence"]
+    );
     assert_eq!(events("SUBSCRIBE sip:100@127.0.0.1"), ["message-summary"]);
-    let sub = subs.iter().find(|s| s.header("Event") == Some("presence")).unwrap();
-    assert_eq!(sub.header("Accept"), Some("application/pidf+xml, application/xpidf+xml"));
+    let sub = subs
+        .iter()
+        .find(|s| s.header("Event") == Some("presence"))
+        .unwrap();
+    assert_eq!(
+        sub.header("Accept"),
+        Some("application/pidf+xml, application/xpidf+xml")
+    );
     assert_eq!(sub.header("Expires"), Some("600"));
 
     // A press on the ringing contact's key is a pickup, since the contact
     // allows it: a call to the contact's number (not to the subscription
     // target) marked with stock's header.
-    assert!(p.store.send(Command::Pickup { blf_entry: "c101".into() }).await.is_ok());
+    assert!(
+        p.store
+            .send(Command::Pickup {
+                blf_entry: "c101".into()
+            })
+            .await
+            .is_ok()
+    );
     let invite = wait("the pickup INVITE", || good.requests("INVITE").pop()).await;
-    assert!(invite.start.starts_with("INVITE sip:101@127.0.0.1"), "{}", invite.start);
-    assert_eq!(invite.header("X-Digium-Call-Feature"), Some("feature_pickup"));
+    assert!(
+        invite.start.starts_with("INVITE sip:101@127.0.0.1"),
+        "{}",
+        invite.start
+    );
+    assert_eq!(
+        invite.header("X-Digium-Call-Feature"),
+        Some("feature_pickup")
+    );
 
     // A later NOTIFY belongs to the established dialog (it carries the
     // tags both sides now know) and updates the same entry: idle, and the
     // user away with a message.
-    let idle = notify(sub, good.addr, "presence", "application/pidf+xml", READY_AWAY, 2);
-    good.socket.send_to(idle.as_bytes(), format!("127.0.0.1:{}", p.handle.local_port())).await.unwrap();
-    wait("BLF idle", || p.store.get::<Presence>().get("c101").filter(|e| e.state == BlfState::Idle).map(|_| ())).await;
+    let idle = notify(
+        sub,
+        good.addr,
+        "presence",
+        "application/pidf+xml",
+        READY_AWAY,
+        2,
+    );
+    good.socket
+        .send_to(
+            idle.as_bytes(),
+            format!("127.0.0.1:{}", p.handle.local_port()),
+        )
+        .await
+        .unwrap();
+    wait("BLF idle", || {
+        p.store
+            .get::<Presence>()
+            .get("c101")
+            .filter(|e| e.state == BlfState::Idle)
+            .map(|_| ())
+    })
+    .await;
     let entry = p.store.get::<Presence>().get("c101").cloned().unwrap();
-    assert_eq!((entry.status, entry.status_text.as_str()), (PresenceStatus::Away, "Back at 1"));
+    assert_eq!(
+        (entry.status, entry.status_text.as_str()),
+        (PresenceStatus::Away, "Back at 1")
+    );
 
     // MESSAGE out (as DPMA sends it: from the MAC at the phone's address).
     let code = p
@@ -170,10 +294,20 @@ async fn register_failover_subscribe_message() {
         .await
         .expect("MESSAGE answered");
     assert_eq!(code, 200);
-    let sent = good.requests("MESSAGE").pop().expect("server saw the MESSAGE");
-    assert_eq!(sent.header("X-Digium-AppServer-RequestType"), Some("Handshake"));
+    let sent = good
+        .requests("MESSAGE")
+        .pop()
+        .expect("server saw the MESSAGE");
+    assert_eq!(
+        sent.header("X-Digium-AppServer-RequestType"),
+        Some("Handshake")
+    );
     assert_eq!(sent.body, "hello");
-    assert!(sent.header("From").unwrap().contains("sip:000fd3aabbcc@127.0.0.1"));
+    assert!(
+        sent.header("From")
+            .unwrap()
+            .contains("sip:000fd3aabbcc@127.0.0.1")
+    );
 
     let phone_addr = format!("127.0.0.1:{}", p.handle.local_port());
     let incoming = format!(
@@ -182,15 +316,36 @@ async fn register_failover_subscribe_message() {
          X-Digium-AppServer-ResponseType: HandshakeResponse\r\nContent-Type: text/plain\r\nContent-Length: 4\r\n\r\nbody",
         good.addr, good.addr
     );
-    good.socket.send_to(incoming.as_bytes(), &phone_addr).await.unwrap();
-    let got = tokio::time::timeout(std::time::Duration::from_secs(5), inbox.recv()).await.expect("in time").expect("message");
+    good.socket
+        .send_to(incoming.as_bytes(), &phone_addr)
+        .await
+        .unwrap();
+    let got = tokio::time::timeout(std::time::Duration::from_secs(5), inbox.recv())
+        .await
+        .expect("in time")
+        .expect("message");
     assert_eq!(got.body, b"body");
-    assert!(got.headers.iter().any(|(k, v)| k == "X-Digium-AppServer-ResponseType" && v == "HandshakeResponse"));
+    assert!(
+        got.headers
+            .iter()
+            .any(|(k, v)| k == "X-Digium-AppServer-ResponseType" && v == "HandshakeResponse")
+    );
     wait("200 to the incoming MESSAGE", || {
-        good.log.lock().unwrap().iter().any(|m| m.start.starts_with("SIP/2.0 200") && m.header("Call-ID") == Some("in1@srv")).then_some(())
+        good.log
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|m| m.start.starts_with("SIP/2.0 200") && m.header("Call-ID") == Some("in1@srv"))
+            .then_some(())
     })
     .await;
 
     p.handle.shutdown().await;
-    wait("un-REGISTER", || good.requests("REGISTER").iter().any(|r| r.header("Expires") == Some("0")).then_some(())).await;
+    wait("un-REGISTER", || {
+        good.requests("REGISTER")
+            .iter()
+            .any(|r| r.header("Expires") == Some("0"))
+            .then_some(())
+    })
+    .await;
 }

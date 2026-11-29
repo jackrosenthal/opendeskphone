@@ -219,7 +219,10 @@ mod tests {
 
     #[test]
     fn ssid() {
-        assert_eq!(parse(&format!("ssid={}", "x".repeat(32))), Some(open(&"x".repeat(32))));
+        assert_eq!(
+            parse(&format!("ssid={}", "x".repeat(32))),
+            Some(open(&"x".repeat(32)))
+        );
         assert_eq!(parse(&format!("ssid={}", "x".repeat(33))), None);
         assert_eq!(parse("ssid=a\x07"), None);
         assert_eq!(wifi_network(b"ssid=\xff", yes_no), None);
@@ -231,8 +234,14 @@ mod tests {
         let with = |p: &str| parse(&format!("ssid=x passphrase=\"{p}\"")).map(|n| n.passphrase);
         assert_eq!(with("1234567"), None);
         assert_eq!(with("12345678"), Some(Some(b"12345678".to_vec())));
-        assert_eq!(with(&"~".repeat(63)), Some(Some("~".repeat(63).into_bytes())));
-        assert_eq!(with(&"a".repeat(64)), Some(Some("a".repeat(64).into_bytes())));
+        assert_eq!(
+            with(&"~".repeat(63)),
+            Some(Some("~".repeat(63).into_bytes()))
+        );
+        assert_eq!(
+            with(&"a".repeat(64)),
+            Some(Some("a".repeat(64).into_bytes()))
+        );
         assert_eq!(with(&"g".repeat(64)), None);
         assert_eq!(with("tab\there!"), None);
         assert_eq!(with("café latte"), None);

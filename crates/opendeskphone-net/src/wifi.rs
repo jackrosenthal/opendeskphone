@@ -62,9 +62,22 @@ impl Station {
         let (ev_tx, events) = mpsc::channel(4);
         let task = match adapter.clone() {
             None => tokio::spawn(run(iface.clone(), networks, state, cmd_rx, ev_tx)),
-            Some(a) => tokio::spawn(crate::espwifi::run(iface.clone(), a, networks, state, cmd_rx, ev_tx)),
+            Some(a) => tokio::spawn(crate::espwifi::run(
+                iface.clone(),
+                a,
+                networks,
+                state,
+                cmd_rx,
+                ev_tx,
+            )),
         };
-        Self { iface, adapter, cmd, events, task }
+        Self {
+            iface,
+            adapter,
+            cmd,
+            events,
+            task,
+        }
     }
 
     pub fn send(&self, c: Command) {
@@ -155,7 +168,10 @@ pub(crate) fn ssid_text(ssid: &[u8]) -> String {
 pub(crate) fn scan_entries(bss: &[Bss]) -> Vec<ScanEntry> {
     let mut best: Vec<ScanEntry> = Vec::new();
     for b in bss {
-        let Some(ssid) = b.ssid().filter(|s| !s.is_empty() && s.iter().any(|&c| c != 0)) else {
+        let Some(ssid) = b
+            .ssid()
+            .filter(|s| !s.is_empty() && s.iter().any(|&c| c != 0))
+        else {
             continue;
         };
         let e = ScanEntry {
@@ -219,8 +235,12 @@ async fn run(
         // Wait for the interface; the driver may still be loading.
         let found = async {
             let mut nl = Nl80211::new().await?;
-            let index = sys::if_index(&iface).ok_or_else(|| io::Error::from_raw_os_error(libc::ENODEV))?;
-            let i = nl.interface(index).await?.ok_or_else(|| io::Error::from_raw_os_error(libc::ENODEV))?;
+            let index =
+                sys::if_index(&iface).ok_or_else(|| io::Error::from_raw_os_error(libc::ENODEV))?;
+            let i = nl
+                .interface(index)
+                .await?
+                .ok_or_else(|| io::Error::from_raw_os_error(libc::ENODEV))?;
             io::Result::Ok((nl, i))
         }
         .await;
@@ -391,7 +411,10 @@ impl Sta {
             Command::NoAddress => {
                 let c = self.current.as_ref()?;
                 log::info!("net: Wi-Fi: no address on {}", ssid_text(&c.ssid));
-                self.status(WifiStatus::Failed { ssid: c.ssid.clone(), failure: WifiFailure::NoAddress });
+                self.status(WifiStatus::Failed {
+                    ssid: c.ssid.clone(),
+                    failure: WifiFailure::NoAddress,
+                });
                 self.last_failed = Some(c.ssid.clone());
                 Some(Abort::NoAddress)
             }
@@ -468,7 +491,11 @@ impl Sta {
     /// Start a scan, probing for the hidden saved networks when `hidden`.
     async fn start_scan(&mut self, hidden: bool) {
         let ssids: Vec<Vec<u8>> = if hidden {
-            self.networks.iter().filter(|n| n.hidden).map(|n| n.ssid.clone()).collect()
+            self.networks
+                .iter()
+                .filter(|n| n.hidden)
+                .map(|n| n.ssid.clone())
+                .collect()
         } else {
             Vec::new()
         };
@@ -498,7 +525,10 @@ impl Sta {
         self.update(|w| {
             w.scanning = false;
             w.scan = entries;
-            if let WifiStatus::Connected { bssid, signal_dbm, .. } = &mut w.status {
+            if let WifiStatus::Connected {
+                bssid, signal_dbm, ..
+            } = &mut w.status
+            {
                 if let Some(b) = bss.iter().find(|b| b.bssid == *bssid) {
                     *signal_dbm = b.signal_dbm();
                 }
@@ -539,19 +569,33 @@ impl Sta {
     async fn join_round(&mut self, backoff: &mut Duration) -> Result<(), Abort> {
         self.scan_for_join().await?;
         let prefer = self.prefer.take();
-        let list = candidates(&self.networks, &self.bss, prefer.as_deref(), self.last_failed.as_deref());
+        let list = candidates(
+            &self.networks,
+            &self.bss,
+            prefer.as_deref(),
+            self.last_failed.as_deref(),
+        );
         if list.is_empty() {
             let ssid = prefer.unwrap_or_default();
             if self.networks.is_empty() {
                 self.status(WifiStatus::Disconnected);
             } else {
-                self.status(WifiStatus::Failed { ssid, failure: WifiFailure::NotFound });
+                self.status(WifiStatus::Failed {
+                    ssid,
+                    failure: WifiFailure::NotFound,
+                });
             }
             return Ok(());
         }
         for (net, bss) in list {
             let ssid = net.ssid.clone();
-            log::info!("net: Wi-Fi: joining {} at {} ({} MHz, {} dBm)", ssid_text(&ssid), bss.bssid, bss.freq_mhz, bss.signal_dbm());
+            log::info!(
+                "net: Wi-Fi: joining {} at {} ({} MHz, {} dBm)",
+                ssid_text(&ssid),
+                bss.bssid,
+                bss.freq_mhz,
+                bss.signal_dbm()
+            );
             self.status(WifiStatus::Connecting { ssid: ssid.clone() });
             match self.connect(&net, &bss).await {
                 Ok(mut sup) => {
@@ -598,7 +642,9 @@ impl Sta {
         let mut sup = match &net.security {
             WifiSecurity::Open => None,
             WifiSecurity::Wpa2Psk { passphrase } => {
-                let pmk = self.pmk(&net.ssid, passphrase).ok_or(Stop::Fail(WifiFailure::WrongPassphrase))?;
+                let pmk = self
+                    .pmk(&net.ssid, passphrase)
+                    .ok_or(Stop::Fail(WifiFailure::WrongPassphrase))?;
                 let rsn = bss.rsn_element().unwrap_or_default();
                 let s = Supplicant::new(pmk, bss.bssid, self.mac, rsn, wpa::random_nonce)
                     .ok_or_else(|| Stop::Fail(WifiFailure::Other("unsupported security".into())))?;
@@ -606,9 +652,14 @@ impl Sta {
             }
         };
         if sup.is_some() {
-            self.eapol = Some(PacketSocket::new(self.ifindex, ETH_P_PAE).map_err(|e| Stop::Fail(WifiFailure::Other(format!("EAPOL socket: {e}"))))?);
+            self.eapol = Some(
+                PacketSocket::new(self.ifindex, ETH_P_PAE)
+                    .map_err(|e| Stop::Fail(WifiFailure::Other(format!("EAPOL socket: {e}"))))?,
+            );
         }
-        let own_rsn = sup.as_ref().map(|s| (s.own_rsn().to_vec(), s.group_cipher()));
+        let own_rsn = sup
+            .as_ref()
+            .map(|s| (s.own_rsn().to_vec(), s.group_cipher()));
         let params = ConnectParams {
             ssid: &net.ssid,
             bssid: bss.bssid,
@@ -627,17 +678,29 @@ impl Sta {
         loop {
             match self.next(Some(until)).await? {
                 Wake::Nl(nl80211::Event::Connect { status: 0, .. }) => break,
-                Wake::Nl(nl80211::Event::Connect { timed_out: true, .. }) => {
-                    return Err(Stop::Fail(WifiFailure::Rejected("no response from the access point".into())));
+                Wake::Nl(nl80211::Event::Connect {
+                    timed_out: true, ..
+                }) => {
+                    return Err(Stop::Fail(WifiFailure::Rejected(
+                        "no response from the access point".into(),
+                    )));
                 }
                 Wake::Nl(nl80211::Event::Connect { status, .. }) => {
-                    return Err(Stop::Fail(WifiFailure::Rejected(format!("status code {status}"))));
+                    return Err(Stop::Fail(WifiFailure::Rejected(format!(
+                        "status code {status}"
+                    ))));
                 }
                 Wake::Nl(nl80211::Event::Disconnect { reason, .. }) => {
-                    return Err(Stop::Fail(WifiFailure::Rejected(format!("reason code {reason}"))));
+                    return Err(Stop::Fail(WifiFailure::Rejected(format!(
+                        "reason code {reason}"
+                    ))));
                 }
                 Wake::Eapol(f, src) => early.push((f, src)),
-                Wake::Timeout => return Err(Stop::Fail(WifiFailure::Rejected("no response from the access point".into()))),
+                Wake::Timeout => {
+                    return Err(Stop::Fail(WifiFailure::Rejected(
+                        "no response from the access point".into(),
+                    )));
+                }
                 Wake::Nl(_) => {}
             }
         }
@@ -649,12 +712,21 @@ impl Sta {
     }
 
     /// Run the 4-way handshake to completion.
-    async fn handshake(&mut self, s: &mut Supplicant, bssid: MacAddr, early: Vec<(Vec<u8>, MacAddr)>) -> Result<(), Stop> {
+    async fn handshake(
+        &mut self,
+        s: &mut Supplicant,
+        bssid: MacAddr,
+        early: Vec<(Vec<u8>, MacAddr)>,
+    ) -> Result<(), Stop> {
         let mut answered = false;
         let mut early = early.into_iter();
         let until = Instant::now() + HANDSHAKE_TIMEOUT;
         let failure = |answered: bool, what: String| {
-            Stop::Fail(if answered { WifiFailure::WrongPassphrase } else { WifiFailure::Rejected(what) })
+            Stop::Fail(if answered {
+                WifiFailure::WrongPassphrase
+            } else {
+                WifiFailure::Rejected(what)
+            })
         };
         loop {
             let wake = match early.next() {
@@ -670,7 +742,12 @@ impl Sta {
                 Wake::Nl(nl80211::Event::Disconnect { reason, .. }) => {
                     return Err(failure(answered, format!("reason code {reason}")));
                 }
-                Wake::Timeout => return Err(failure(answered, "no key handshake from the access point".into())),
+                Wake::Timeout => {
+                    return Err(failure(
+                        answered,
+                        "no key handshake from the access point".into(),
+                    ));
+                }
                 _ => {}
             }
         }
@@ -678,7 +755,12 @@ impl Sta {
 
     /// Handle an EAPOL frame: `Some(true)` when the 4-way handshake
     /// completed, `Some(false)` when another frame was answered.
-    async fn on_eapol(&mut self, s: &mut Supplicant, bssid: MacAddr, f: &[u8]) -> Result<Option<bool>, Stop> {
+    async fn on_eapol(
+        &mut self,
+        s: &mut Supplicant,
+        bssid: MacAddr,
+        f: &[u8],
+    ) -> Result<Option<bool>, Stop> {
         let step = match s.on_frame(f) {
             Ok(step) => step,
             Err(Reject::Mic) => {
@@ -695,12 +777,19 @@ impl Sta {
                 log::warn!("net: Wi-Fi: sending EAPOL: {e}");
             }
         }
-        let fail = |what: &str, e: io::Error| Stop::Fail(WifiFailure::Other(format!("{what}: {e}")));
+        let fail =
+            |what: &str, e: io::Error| Stop::Fail(WifiFailure::Other(format!("{what}: {e}")));
         if let Some(tk) = step.pairwise {
-            self.nl.new_key(self.ifindex, 0, Some(bssid), wpa::CIPHER_CCMP, &tk, &[]).await.map_err(|e| fail("pairwise key", e))?;
+            self.nl
+                .new_key(self.ifindex, 0, Some(bssid), wpa::CIPHER_CCMP, &tk, &[])
+                .await
+                .map_err(|e| fail("pairwise key", e))?;
         }
         if let Some(g) = &step.group {
-            self.nl.new_key(self.ifindex, g.index, None, g.cipher, &g.key, &g.rsc).await.map_err(|e| fail("group key", e))?;
+            self.nl
+                .new_key(self.ifindex, g.index, None, g.cipher, &g.key, &g.rsc)
+                .await
+                .map_err(|e| fail("group key", e))?;
         }
         if step.complete {
             if let Err(e) = self.nl.authorize(self.ifindex, bssid).await {
@@ -712,11 +801,18 @@ impl Sta {
     }
 
     /// Stay associated, answering rekeys, until the association ends.
-    async fn stay(&mut self, bssid: MacAddr, mut sup: Option<&mut Supplicant>) -> Result<(), Abort> {
+    async fn stay(
+        &mut self,
+        bssid: MacAddr,
+        mut sup: Option<&mut Supplicant>,
+    ) -> Result<(), Abort> {
         loop {
             match self.next(None).await? {
                 Wake::Nl(nl80211::Event::Disconnect { reason, by_ap, .. }) => {
-                    log::info!("net: Wi-Fi: disconnected, reason code {reason}{}", if by_ap { ", by the access point" } else { "" });
+                    log::info!(
+                        "net: Wi-Fi: disconnected, reason code {reason}{}",
+                        if by_ap { ", by the access point" } else { "" }
+                    );
                     return Ok(());
                 }
                 Wake::Eapol(f, src) if src == bssid => {
@@ -760,31 +856,67 @@ mod tests {
     fn net(ssid: &[u8], psk: bool) -> WifiNetwork {
         WifiNetwork {
             ssid: ssid.to_vec(),
-            security: if psk { WifiSecurity::Wpa2Psk { passphrase: "password".into() } } else { WifiSecurity::Open },
+            security: if psk {
+                WifiSecurity::Wpa2Psk {
+                    passphrase: "password".into(),
+                }
+            } else {
+                WifiSecurity::Open
+            },
             hidden: false,
-            ipv4: Ipv4Config::Dhcp { arp_check: false, requested_ip: None },
+            ipv4: Ipv4Config::Dhcp {
+                arp_check: false,
+                requested_ip: None,
+            },
         }
     }
 
     #[test]
     fn one_entry_per_ssid() {
-        let list = [bss(b"a", 1, -70, true), bss(b"b", 2, -50, false), bss(b"a", 3, -60, true), bss(b"", 4, -40, true)];
+        let list = [
+            bss(b"a", 1, -70, true),
+            bss(b"b", 2, -50, false),
+            bss(b"a", 3, -60, true),
+            bss(b"", 4, -40, true),
+        ];
         let e = scan_entries(&list);
-        let got: Vec<_> = e.iter().map(|e| (e.ssid.as_slice(), e.bssid.0[5], e.signal_dbm)).collect();
+        let got: Vec<_> = e
+            .iter()
+            .map(|e| (e.ssid.as_slice(), e.bssid.0[5], e.signal_dbm))
+            .collect();
         assert_eq!(got, [(&b"b"[..], 2, -50), (&b"a"[..], 3, -60)]);
     }
 
     #[test]
     fn candidate_order() {
-        let list = [bss(b"a", 1, -70, true), bss(b"a", 2, -60, true), bss(b"b", 3, -50, true), bss(b"c", 4, -40, false)];
-        let nets = [net(b"a", true), net(b"b", true), net(b"c", true), net(b"d", true)];
+        let list = [
+            bss(b"a", 1, -70, true),
+            bss(b"a", 2, -60, true),
+            bss(b"b", 3, -50, true),
+            bss(b"c", 4, -40, false),
+        ];
+        let nets = [
+            net(b"a", true),
+            net(b"b", true),
+            net(b"c", true),
+            net(b"d", true),
+        ];
         let order = |prefer: Option<&[u8]>, failed: Option<&[u8]>| -> Vec<(Vec<u8>, u8)> {
-            candidates(&nets, &list, prefer, failed).into_iter().map(|(n, b)| (n.ssid, b.bssid.0[5])).collect()
+            candidates(&nets, &list, prefer, failed)
+                .into_iter()
+                .map(|(n, b)| (n.ssid, b.bssid.0[5]))
+                .collect()
         };
         // Saved order, the strongest access point of each, and "c" left
         // out: it is open, but saved as WPA2.
         assert_eq!(order(None, None), [(b"a".to_vec(), 2), (b"b".to_vec(), 3)]);
-        assert_eq!(order(None, Some(b"a")), [(b"b".to_vec(), 3), (b"a".to_vec(), 2)]);
-        assert_eq!(order(Some(b"b"), None), [(b"b".to_vec(), 3), (b"a".to_vec(), 2)]);
+        assert_eq!(
+            order(None, Some(b"a")),
+            [(b"b".to_vec(), 3), (b"a".to_vec(), 2)]
+        );
+        assert_eq!(
+            order(Some(b"b"), None),
+            [(b"b".to_vec(), 3), (b"a".to_vec(), 2)]
+        );
     }
 }

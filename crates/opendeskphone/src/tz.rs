@@ -102,7 +102,11 @@ impl Change {
                 // 1970-01-01 was a Thursday (4).
                 let weekday = (first + 4).rem_euclid(7);
                 let mut day = first + (d as i64 - weekday).rem_euclid(7) + (w as i64 - 1) * 7;
-                let next_month = if m == 12 { days_from_civil(year + 1, 1, 1) } else { days_from_civil(year, m as i64 + 1, 1) };
+                let next_month = if m == 12 {
+                    days_from_civil(year + 1, 1, 1)
+                } else {
+                    days_from_civil(year, m as i64 + 1, 1)
+                };
                 while day >= next_month {
                     day -= 7;
                 }
@@ -204,20 +208,38 @@ impl Rule {
             return Some(Rule { std, dst: None });
         }
         p.name()?;
-        let dst = if p.0.starts_with(',') || p.0.is_empty() { std + 3600 } else { -p.time()? };
+        let dst = if p.0.starts_with(',') || p.0.is_empty() {
+            std + 3600
+        } else {
+            -p.time()?
+        };
         if p.0.is_empty() {
             // No rule given: the United States rule, as POSIX libraries assume.
-            let start = Change { day: Day::MonthWeek(3, 2, 0), time: 7200 };
-            let end = Change { day: Day::MonthWeek(11, 1, 0), time: 7200 };
-            return Some(Rule { std, dst: Some((dst, start, end)) });
+            let start = Change {
+                day: Day::MonthWeek(3, 2, 0),
+                time: 7200,
+            };
+            let end = Change {
+                day: Day::MonthWeek(11, 1, 0),
+                time: 7200,
+            };
+            return Some(Rule {
+                std,
+                dst: Some((dst, start, end)),
+            });
         }
         let start = p.change()?;
         let end = p.change()?;
-        Some(Rule { std, dst: Some((dst, start, end)) })
+        Some(Rule {
+            std,
+            dst: Some((dst, start, end)),
+        })
     }
 
     fn offset_at(&self, unix: i64) -> i32 {
-        let Some((dst, start, end)) = self.dst else { return self.std };
+        let Some((dst, start, end)) = self.dst else {
+            return self.std;
+        };
         let year = year_of(unix + self.std as i64);
         // Changes are given in the local time in force before them.
         let start_utc = start.local_secs(year) - self.std as i64;
@@ -274,8 +296,14 @@ mod tests {
 
     #[test]
     fn table() {
-        assert_eq!(rule_for("America/Los_Angeles"), Some("PST8PDT,M3.2.0,M11.1.0"));
-        assert_eq!(utc_offset("America/Denver", at(2026, 11, 13, 12)), -7 * 3600);
+        assert_eq!(
+            rule_for("America/Los_Angeles"),
+            Some("PST8PDT,M3.2.0,M11.1.0")
+        );
+        assert_eq!(
+            utc_offset("America/Denver", at(2026, 11, 13, 12)),
+            -7 * 3600
+        );
         assert!(rule_for("No/Such_Zone").is_none());
         // Every rule in the table parses.
         for line in TABLE.lines() {

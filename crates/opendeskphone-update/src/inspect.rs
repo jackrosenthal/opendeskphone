@@ -3,8 +3,8 @@
 
 use std::path::Path;
 
-use opendeskphone_hal::Mtd;
 use eff::ota::AppHeader;
+use opendeskphone_hal::Mtd;
 
 use crate::bank::{self, Bank};
 use crate::boot2::{self, KernelProblem, KernelSpan};
@@ -61,7 +61,10 @@ pub struct Status {
 /// `2_9_28_D60_firmware.bin` -> `2_9_28`.
 pub fn version_from_image_name(name: &str) -> Option<String> {
     let (version, _) = name.split_once("_D")?;
-    let ok = !version.is_empty() && version.split('_').all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
+    let ok = !version.is_empty()
+        && version
+            .split('_')
+            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
     ok.then(|| version.to_string())
 }
 
@@ -73,7 +76,10 @@ pub fn inspect(mtd: &mut dyn Mtd, cmdline: &str, own_dir: Option<&Path>) -> Resu
     let record = scan.effective().copied();
     let mut banks = Vec::with_capacity(2);
     for b in [Bank::A, Bank::B] {
-        let header = scan.record.as_ref().and_then(|r| r.sides[bank::index(b)].header());
+        let header = scan
+            .record
+            .as_ref()
+            .and_then(|r| r.sides[bank::index(b)].header());
         let mut kpart = mtd.open(bank::kernel_part(b))?;
         let kernel = boot2::check_stored_kernel(kpart.as_mut())?;
         let (_, kernel_bad_blocks) = flash::capacity(kpart.as_mut())?;
@@ -92,7 +98,10 @@ pub fn inspect(mtd: &mut dyn Mtd, cmdline: &str, own_dir: Option<&Path>) -> Resu
     }
     Ok(Status {
         running: bank::running_bank(cmdline, &parts),
-        active: scan.record.as_ref().and_then(|r| bank::from_index(r.active)),
+        active: scan
+            .record
+            .as_ref()
+            .and_then(|r| bank::from_index(r.active)),
         next_boot: bank::from_index(record.map_or(0, |r| r.boot_side())).unwrap_or(Bank::A),
         ctrl_valid: scan.record.is_some(),
         ctrl_copies: (scan.valid_copies, scan.good_blocks, scan.bad_blocks),
@@ -107,7 +116,11 @@ pub fn inspect(mtd: &mut dyn Mtd, cmdline: &str, own_dir: Option<&Path>) -> Resu
 /// the updater does before it selects a bank.  `Ok(Err(why))` when the
 /// contents are not the image the header describes (boot2 checks none of
 /// this: it would boot the bank all the same).
-pub fn verify_bank(mtd: &mut dyn Mtd, bank: Bank, header: &AppHeader) -> Result<std::result::Result<(), String>> {
+pub fn verify_bank(
+    mtd: &mut dyn Mtd,
+    bank: Bank,
+    header: &AppHeader,
+) -> Result<std::result::Result<(), String>> {
     let mut kpart = mtd.open(bank::kernel_part(bank))?;
     let mut rpart = mtd.open(bank::rootfs_part(bank))?;
     match flash::verify_image(kpart.as_mut(), rpart.as_mut(), header, |_| {}) {
@@ -123,8 +136,14 @@ mod tests {
 
     #[test]
     fn versions() {
-        assert_eq!(version_from_image_name("2_9_28_D60_firmware.bin").as_deref(), Some("2_9_28"));
-        assert_eq!(version_from_image_name("3_0_0_D40_firmware.bin").as_deref(), Some("3_0_0"));
+        assert_eq!(
+            version_from_image_name("2_9_28_D60_firmware.bin").as_deref(),
+            Some("2_9_28")
+        );
+        assert_eq!(
+            version_from_image_name("3_0_0_D40_firmware.bin").as_deref(),
+            Some("3_0_0")
+        );
         assert_eq!(version_from_image_name("firmware.bin"), None);
         assert_eq!(version_from_image_name("x_D60"), None);
     }

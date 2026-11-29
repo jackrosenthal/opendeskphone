@@ -72,7 +72,10 @@ mod tests {
         h.satisfy("net");
         assert!(h.is_healthy());
         h.require("net");
-        assert!(h.is_healthy(), "require does not reset a satisfied condition");
+        assert!(
+            h.is_healthy(),
+            "require does not reset a satisfied condition"
+        );
         h.fail("net");
         assert!(!h.is_healthy());
     }

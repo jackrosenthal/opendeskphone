@@ -24,9 +24,9 @@
 
 use std::io::Read;
 
-use opendeskphone_state::Model;
 use eff::ota::OtaReader;
 use eff::{EffHeader, EffReader};
+use opendeskphone_state::Model;
 
 use crate::boot2::{self, KernelSpan, RAM_ALIAS};
 use crate::error::{Result, UpdateError};
@@ -100,7 +100,10 @@ pub fn open<R: Read>(reader: R, phone: Model) -> Result<Opened<R>> {
     let header = eff.header().clone();
     let phone = phone.to_string();
     if !header.model.trim().eq_ignore_ascii_case(&phone) {
-        return Err(UpdateError::WrongModel { image: header.model, phone });
+        return Err(UpdateError::WrongModel {
+            image: header.model,
+            phone,
+        });
     }
     if is_stock_version(&header.version) {
         return refused(format!(
@@ -133,7 +136,9 @@ impl<R: Read> Opened<R> {
     /// Bytes `kexec_load` will be handed (page-rounded, as the kernel
     /// counts them).
     pub fn segment_bytes(&self) -> u64 {
-        round_up(self.kernel_size() as u64, PAGE as u64) + PAGE as u64 + root_len(self.rootfs_size())
+        round_up(self.kernel_size() as u64, PAGE as u64)
+            + PAGE as u64
+            + root_len(self.rootfs_size())
     }
 
     /// Free memory needed to load the image: once in this process and once
@@ -178,12 +183,14 @@ impl<R: Read> Opened<R> {
         let mut c = self.ota.next_component().expect("kernel component");
         c.read_exact(&mut kernel)?;
         c.finish()?;
-        let span =
-            boot2::check_kernel_header(&kernel, app.kernel_size as u64).map_err(|p| UpdateError::Image(p.to_string()))?;
+        let span = boot2::check_kernel_header(&kernel, app.kernel_size as u64)
+            .map_err(|p| UpdateError::Image(p.to_string()))?;
         // What boot2 would copy, and so what runs: nothing past the span.
         kernel.truncate(span.len() as usize);
         let Some(bootargs) = appended_dtb_bootargs(&kernel) else {
-            return bad("the kernel carries no devicetree at its end (not an Open Desk Phone kernel image)");
+            return bad(
+                "the kernel carries no devicetree at its end (not an Open Desk Phone kernel image)",
+            );
         };
 
         // 0xff to the end of the last erase block, as erased flash reads.
@@ -195,7 +202,13 @@ impl<R: Read> Opened<R> {
         if rootfs[..2] != [0x85, 0x19] {
             return bad("the root file system is not a little-endian JFFS2 image");
         }
-        Ok(Image { version, kernel, span, dtb_bootargs: bootargs, rootfs })
+        Ok(Image {
+            version,
+            kernel,
+            span,
+            dtb_bootargs: bootargs,
+            rootfs,
+        })
     }
 }
 
@@ -219,7 +232,10 @@ pub struct Image {
 /// A reader for this one property rather than a devicetree crate: the
 /// workspace has none, and nothing else here needs one.
 pub fn appended_dtb_bootargs(kernel: &[u8]) -> Option<String> {
-    let be = |b: &[u8], o: usize| b.get(o..o + 4).map(|w| u32::from_be_bytes(w.try_into().unwrap()));
+    let be = |b: &[u8], o: usize| {
+        b.get(o..o + 4)
+            .map(|w| u32::from_be_bytes(w.try_into().unwrap()))
+    };
     // The devicetree starts on a word boundary and runs to the end of the
     // image, up to three bytes of padding aside.  Take the last such one.
     let mut found = None;
@@ -295,24 +311,39 @@ pub struct Ram {
 
 /// Finds main memory in the text of `/proc/iomem` (as root sees it).
 pub fn system_ram(iomem: &str) -> Result<Ram> {
-    let mut ranges = iomem.lines().filter(|l| !l.starts_with(' ')).filter_map(|l| {
-        let (range, name) = l.split_once(" : ")?;
-        if name.trim() != "System RAM" {
-            return None;
-        }
-        let (a, b) = range.trim().split_once('-')?;
-        Some((u64::from_str_radix(a, 16).ok()?, u64::from_str_radix(b, 16).ok()?))
-    });
+    let mut ranges = iomem
+        .lines()
+        .filter(|l| !l.starts_with(' '))
+        .filter_map(|l| {
+            let (range, name) = l.split_once(" : ")?;
+            if name.trim() != "System RAM" {
+                return None;
+            }
+            let (a, b) = range.trim().split_once('-')?;
+            Some((
+                u64::from_str_radix(a, 16).ok()?,
+                u64::from_str_radix(b, 16).ok()?,
+            ))
+        });
     let (Some((start, last)), None) = (ranges.next(), ranges.next()) else {
-        return Err(UpdateError::Layout("expected exactly one System RAM range in /proc/iomem".into()));
+        return Err(UpdateError::Layout(
+            "expected exactly one System RAM range in /proc/iomem".into(),
+        ));
     };
     if start == 0 && last == 0 {
-        return Err(UpdateError::Layout("/proc/iomem hides addresses (not root?)".into()));
+        return Err(UpdateError::Layout(
+            "/proc/iomem hides addresses (not root?)".into(),
+        ));
     }
     if last <= start || last >= u32::MAX as u64 {
-        return Err(UpdateError::Layout(format!("unusable System RAM range {start:#x}-{last:#x}")));
+        return Err(UpdateError::Layout(format!(
+            "unusable System RAM range {start:#x}-{last:#x}"
+        )));
     }
-    Ok(Ram { start: start as u32, end: last as u32 + 1 })
+    Ok(Ram {
+        start: start as u32,
+        end: last as u32 + 1,
+    })
 }
 
 /// A value of `/proc/meminfo` in bytes.
@@ -337,7 +368,10 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Options { max_uptime: Some(DEFAULT_MAX_UPTIME), append: String::new() }
+        Options {
+            max_uptime: Some(DEFAULT_MAX_UPTIME),
+            append: String::new(),
+        }
     }
 }
 
@@ -377,14 +411,24 @@ impl Plan {
     /// The segments, in address order.
     pub fn segments<'a>(&'a self, image: &'a Image) -> [Segment<'a>; 3] {
         [
-            Segment { name: "tag list", data: &self.atags, mem: self.atags_at, memsz: PAGE },
+            Segment {
+                name: "tag list",
+                data: &self.atags,
+                mem: self.atags_at,
+                memsz: PAGE,
+            },
             Segment {
                 name: "kernel",
                 data: &image.kernel,
                 mem: self.kernel_at,
                 memsz: round_up(image.kernel.len() as u64, PAGE as u64) as u32,
             },
-            Segment { name: "root file system", data: &image.rootfs, mem: self.root_at, memsz: self.root_len },
+            Segment {
+                name: "root file system",
+                data: &image.rootfs,
+                mem: self.root_at,
+                memsz: self.root_len,
+            },
         ]
     }
 }
@@ -394,13 +438,24 @@ impl Plan {
 fn build_atags(mem_start: u32, mem_size: u32, cmdline: &str) -> Vec<u8> {
     let text_words = (cmdline.len() + 1).div_ceil(4);
     let mut words: Vec<u32> = vec![
-        5, ATAG_CORE, 0, PAGE, 0, // flags, page size, root device
-        4, ATAG_MEM, mem_size, mem_start,
-        2 + text_words as u32, ATAG_CMDLINE,
+        5,
+        ATAG_CORE,
+        0,
+        PAGE,
+        0, // flags, page size, root device
+        4,
+        ATAG_MEM,
+        mem_size,
+        mem_start,
+        2 + text_words as u32,
+        ATAG_CMDLINE,
     ];
     let mut text = cmdline.as_bytes().to_vec();
     text.resize(text_words * 4, 0);
-    words.extend(text.chunks(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())));
+    words.extend(
+        text.chunks(4)
+            .map(|c| u32::from_le_bytes(c.try_into().unwrap())),
+    );
     words.extend([0, 0]); // ATAG_NONE
     words.iter().flat_map(|w| w.to_le_bytes()).collect()
 }
@@ -409,9 +464,25 @@ fn build_atags(mem_start: u32, mem_size: u32, cmdline: &str) -> Vec<u8> {
 /// boot2 passed: `mtdparts=`, the board, and so on) without what names the
 /// root or belongs to an earlier RAM boot, without what the image's
 /// devicetree already says, and with the RAM root and the options added.
-pub fn build_cmdline(running: &str, dtb_bootargs: &str, root_at: u32, root_len: u32, options: &Options) -> String {
-    const DROP_KEYS: &[&str] =
-        &["root", "rootfstype", "rootflags", "rootwait", "rootdelay", "ro", "rw", "phram.phram", "bcmring.coldsim", "dphone.max_uptime"];
+pub fn build_cmdline(
+    running: &str,
+    dtb_bootargs: &str,
+    root_at: u32,
+    root_len: u32,
+    options: &Options,
+) -> String {
+    const DROP_KEYS: &[&str] = &[
+        "root",
+        "rootfstype",
+        "rootflags",
+        "rootwait",
+        "rootdelay",
+        "ro",
+        "rw",
+        "phram.phram",
+        "bcmring.coldsim",
+        "dphone.max_uptime",
+    ];
     let from_dtb: Vec<&str> = dtb_bootargs.split_ascii_whitespace().collect();
     let mut out: Vec<String> = running
         .split_ascii_whitespace()
@@ -422,7 +493,9 @@ pub fn build_cmdline(running: &str, dtb_bootargs: &str, root_at: u32, root_len: 
     out.push(format!("root=mtd:{ROOT_MTD}"));
     out.push("rootfstype=jffs2".into());
     out.push("ro".into());
-    out.push(format!("phram.phram={ROOT_MTD},{root_at:#x},{root_len:#x},{ERASE_BLOCK:#x}"));
+    out.push(format!(
+        "phram.phram={ROOT_MTD},{root_at:#x},{root_len:#x},{ERASE_BLOCK:#x}"
+    ));
     // A kernel entered from a running system inherits its hardware state;
     // this makes the kernel put the peripherals back as a reset leaves
     // them before any driver looks (mach-bcmring).  Every RAM boot of the
@@ -438,12 +511,18 @@ pub fn build_cmdline(running: &str, dtb_bootargs: &str, root_at: u32, root_len: 
 /// Lays the image out in memory.  `ram` is the running kernel's main
 /// memory and `running_cmdline` its command line.
 pub fn plan(image: &Image, ram: Ram, running_cmdline: &str, options: &Options) -> Result<Plan> {
-    if options.append.bytes().any(|b| b == b'"' || !(b == b' ' || b.is_ascii_graphic())) {
+    if options
+        .append
+        .bytes()
+        .any(|b| b == b'"' || !(b == b' ' || b.is_ascii_graphic()))
+    {
         return refused("extra kernel arguments must be printable ASCII without quotes");
     }
     // The root file system: whole erase blocks, ending where memory ends.
     let root_len = image.rootfs.len() as u64;
-    if !root_len.is_multiple_of(ERASE_BLOCK as u64) || root_len < (MIN_ROOT_BLOCKS * ERASE_BLOCK) as u64 {
+    if !root_len.is_multiple_of(ERASE_BLOCK as u64)
+        || root_len < (MIN_ROOT_BLOCKS * ERASE_BLOCK) as u64
+    {
         return bad("root file system is not padded to whole erase blocks");
     }
     let top = ram.end as u64 & !(PAGE as u64 - 1);
@@ -470,9 +549,13 @@ pub fn plan(image: &Image, ram: Ram, running_cmdline: &str, options: &Options) -
     let kernel_at = image.span.start & (RAM_ALIAS - 1);
     let kernel_end = kernel_at as u64 + round_up(image.kernel.len() as u64, PAGE as u64);
     if !kernel_at.is_multiple_of(PAGE) {
-        return bad(format!("kernel load address {kernel_at:#x} is not page-aligned"));
+        return bad(format!(
+            "kernel load address {kernel_at:#x} is not page-aligned"
+        ));
     }
-    if (kernel_at as u64) < ram.start as u64 + KEXEC_ZIMAGE_OFFSET as u64 || kernel_end > root_at as u64 {
+    if (kernel_at as u64) < ram.start as u64 + KEXEC_ZIMAGE_OFFSET as u64
+        || kernel_end > root_at as u64
+    {
         return refused(format!(
             "the kernel's load range {kernel_at:#x}..{kernel_end:#x} does not fit this system's memory \
              ({:#x}..{root_at:#x} once the root file system is placed)",
@@ -481,7 +564,13 @@ pub fn plan(image: &Image, ram: Ram, running_cmdline: &str, options: &Options) -
     }
     let atags_at = kernel_at - KEXEC_ZIMAGE_OFFSET + KEXEC_ATAGS_OFFSET;
 
-    let cmdline = build_cmdline(running_cmdline, &image.dtb_bootargs, root_at, root_len as u32, options);
+    let cmdline = build_cmdline(
+        running_cmdline,
+        &image.dtb_bootargs,
+        root_at,
+        root_len as u32,
+        options,
+    );
     // "bootargs cmdline\0" must fit, with one byte the kernel's check keeps.
     if image.dtb_bootargs.len() + 1 + cmdline.len() + 2 >= COMMAND_LINE_SIZE {
         return refused(format!(
@@ -494,7 +583,16 @@ pub fn plan(image: &Image, ram: Ram, running_cmdline: &str, options: &Options) -
     let mut atags = build_atags(ram.start, mem_size, &cmdline);
     debug_assert!(atags.len() <= PAGE as usize);
     atags.resize(PAGE as usize, 0);
-    Ok(Plan { entry: kernel_at, kernel_at, atags_at, root_at, root_len: root_len as u32, mem_start: ram.start, atags, cmdline })
+    Ok(Plan {
+        entry: kernel_at,
+        kernel_at,
+        atags_at,
+        root_at,
+        root_len: root_len as u32,
+        mem_start: ram.start,
+        atags,
+        cmdline,
+    })
 }
 
 #[cfg(test)]
@@ -562,7 +660,18 @@ mod tests {
         let off_strings = off_struct + s.len() as u32;
         let total = off_strings + strings.len() as u32;
         let mut out = Vec::new();
-        for w in [FDT_MAGIC, total, off_struct, off_strings, 40, 17, 16, 0, strings.len() as u32, s.len() as u32] {
+        for w in [
+            FDT_MAGIC,
+            total,
+            off_struct,
+            off_strings,
+            40,
+            17,
+            16,
+            0,
+            strings.len() as u32,
+            s.len() as u32,
+        ] {
             out.extend(w.to_be_bytes());
         }
         out.extend(s);
@@ -574,7 +683,9 @@ mod tests {
     /// header words, the devicetree, padding to a word.
     fn kernel(body: usize, bootargs: Option<&str>) -> Vec<u8> {
         // The zImage ends on a word boundary; the devicetree need not.
-        let mut k: Vec<u8> = (0..body.div_ceil(4) * 4).map(|i| (i * 7 + 3) as u8).collect();
+        let mut k: Vec<u8> = (0..body.div_ceil(4) * 4)
+            .map(|i| (i * 7 + 3) as u8)
+            .collect();
         // A stray magic in the body must not be taken for the devicetree.
         k[0x100..0x104].copy_from_slice(&FDT_MAGIC.to_be_bytes());
         k.extend(dtb(bootargs));
@@ -601,13 +712,19 @@ mod tests {
     }
 
     fn d60_image() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
-        let (k, r) = (kernel(300_000, Some(DTB_ARGS)), rootfs(6 * ERASE_BLOCK as usize + 1234));
+        let (k, r) = (
+            kernel(300_000, Some(DTB_ARGS)),
+            rootfs(6 * ERASE_BLOCK as usize + 1234),
+        );
         let eff = eff_of("D60", "3_0_0", &k, &r);
         (eff, k, r)
     }
 
     fn loaded() -> Image {
-        open(&d60_image().0[..], Model::D60).unwrap().load().unwrap()
+        open(&d60_image().0[..], Model::D60)
+            .unwrap()
+            .load()
+            .unwrap()
     }
 
     fn message<T>(r: Result<T>) -> String {
@@ -619,10 +736,19 @@ mod tests {
 
     #[test]
     fn reads_bootargs_from_the_appended_devicetree() {
-        assert_eq!(appended_dtb_bootargs(&kernel(5000, Some(DTB_ARGS))).as_deref(), Some(DTB_ARGS));
-        assert_eq!(appended_dtb_bootargs(&kernel(5001, Some("a=1"))).as_deref(), Some("a=1"));
+        assert_eq!(
+            appended_dtb_bootargs(&kernel(5000, Some(DTB_ARGS))).as_deref(),
+            Some(DTB_ARGS)
+        );
+        assert_eq!(
+            appended_dtb_bootargs(&kernel(5001, Some("a=1"))).as_deref(),
+            Some("a=1")
+        );
         // A devicetree without the property: present, empty.
-        assert_eq!(appended_dtb_bootargs(&kernel(5000, None)).as_deref(), Some(""));
+        assert_eq!(
+            appended_dtb_bootargs(&kernel(5000, None)).as_deref(),
+            Some("")
+        );
         // No devicetree at the end: a bare zImage, or one cut short.
         let bare: Vec<u8> = vec![0x55; 5000];
         assert_eq!(appended_dtb_bootargs(&bare), None);
@@ -641,10 +767,19 @@ mod tests {
         let (eff, k, r) = d60_image();
         let opened = open(&eff[..], Model::D60).unwrap();
         assert_eq!(opened.version(), "3_0_0");
-        assert_eq!((opened.kernel_size() as usize, opened.rootfs_size() as usize), (k.len(), r.len()));
+        assert_eq!(
+            (opened.kernel_size() as usize, opened.rootfs_size() as usize),
+            (k.len(), r.len())
+        );
         let image = opened.load().unwrap();
         assert_eq!(image.kernel, k);
-        assert_eq!(image.span, KernelSpan { start: 0x0200_0000, end: 0x0200_0000 + k.len() as u32 });
+        assert_eq!(
+            image.span,
+            KernelSpan {
+                start: 0x0200_0000,
+                end: 0x0200_0000 + k.len() as u32
+            }
+        );
         assert_eq!(image.dtb_bootargs, DTB_ARGS);
         // The root file system fills whole erase blocks, 0xff after its end.
         assert_eq!(image.rootfs.len(), 7 * ERASE_BLOCK as usize);
@@ -661,16 +796,25 @@ mod tests {
 
     #[test]
     fn refuses_another_models_image() {
-        let (k, r) = (kernel(300_000, Some(DTB_ARGS)), rootfs(ERASE_BLOCK as usize));
+        let (k, r) = (
+            kernel(300_000, Some(DTB_ARGS)),
+            rootfs(ERASE_BLOCK as usize),
+        );
         let eff = eff_of("D40", "3_0_0", &k, &r);
         let e = open(&eff[..], Model::D60).err().unwrap();
         assert!(matches!(e, UpdateError::WrongModel { .. }), "{e}");
-        assert_eq!(e.to_string(), "firmware image is for the D40, this phone is a D60");
+        assert_eq!(
+            e.to_string(),
+            "firmware image is for the D40, this phone is a D60"
+        );
     }
 
     #[test]
     fn refuses_stock_firmware() {
-        let (k, r) = (kernel(300_000, Some(DTB_ARGS)), rootfs(ERASE_BLOCK as usize));
+        let (k, r) = (
+            kernel(300_000, Some(DTB_ARGS)),
+            rootfs(ERASE_BLOCK as usize),
+        );
         let eff = eff_of("D60", "2_9_28", &k, &r);
         let m = message(open(&eff[..], Model::D60));
         assert!(m.contains("stock firmware"), "{m}");
@@ -710,7 +854,8 @@ mod tests {
         // No zImage magic.
         let mut k = kernel(300_000, Some(DTB_ARGS));
         k[0x24] ^= 1;
-        let m = message(open(&eff_of("D60", "3_0_0", &k, &r)[..], Model::D60).and_then(Opened::load));
+        let m =
+            message(open(&eff_of("D60", "3_0_0", &k, &r)[..], Model::D60).and_then(Opened::load));
         assert!(m.contains("not a zImage"), "{m}");
         // Header not patched with a load address (a zImage straight from
         // a kernel build).
@@ -718,18 +863,26 @@ mod tests {
         let len = k.len() as u32;
         k[0x28..0x2c].copy_from_slice(&0u32.to_le_bytes());
         k[0x2c..0x30].copy_from_slice(&len.to_le_bytes());
-        let m = message(open(&eff_of("D60", "3_0_0", &k, &r)[..], Model::D60).and_then(Opened::load));
+        let m =
+            message(open(&eff_of("D60", "3_0_0", &k, &r)[..], Model::D60).and_then(Opened::load));
         assert!(m.contains("load span"), "{m}");
         // No devicetree appended.
         let mut k: Vec<u8> = vec![0x11; 300_000];
         k[0x24..0x28].copy_from_slice(&boot2::ZIMAGE_MAGIC.to_le_bytes());
         k[0x28..0x2c].copy_from_slice(&0x0200_0000u32.to_le_bytes());
         k[0x2c..0x30].copy_from_slice(&(0x0200_0000u32 + 300_000).to_le_bytes());
-        let m = message(open(&eff_of("D60", "3_0_0", &k, &r)[..], Model::D60).and_then(Opened::load));
+        let m =
+            message(open(&eff_of("D60", "3_0_0", &k, &r)[..], Model::D60).and_then(Opened::load));
         assert!(m.contains("no devicetree"), "{m}");
         // A root file system that is not JFFS2.
         let k = kernel(300_000, Some(DTB_ARGS));
-        let m = message(open(&eff_of("D60", "3_0_0", &k, &vec![0x33; 70_000])[..], Model::D60).and_then(Opened::load));
+        let m = message(
+            open(
+                &eff_of("D60", "3_0_0", &k, &vec![0x33; 70_000])[..],
+                Model::D60,
+            )
+            .and_then(Opened::load),
+        );
         assert!(m.contains("JFFS2"), "{m}");
     }
 
@@ -740,7 +893,11 @@ mod tests {
         let seg = (k.len() as u64).div_ceil(4096) * 4096 + 4096 + 7 * ERASE_BLOCK as u64;
         assert_eq!(opened.segment_bytes(), seg);
         assert_eq!(opened.memory_needed(), 2 * seg + LOAD_HEADROOM);
-        assert!(opened.check_memory(2 * seg + LOAD_HEADROOM, 120 << 20).is_ok());
+        assert!(
+            opened
+                .check_memory(2 * seg + LOAD_HEADROOM, 120 << 20)
+                .is_ok()
+        );
         let m = message(opened.check_memory(2 * seg + LOAD_HEADROOM - 1, 120 << 20));
         assert!(m.contains("not enough free memory"), "{m}");
         // The kernel's own bound: half of memory.
@@ -750,16 +907,36 @@ mod tests {
 
     #[test]
     fn finds_main_memory() {
-        assert_eq!(system_ram(D60_IOMEM).unwrap(), Ram { start: 0x0040_0000, end: 0x0800_0000 });
+        assert_eq!(
+            system_ram(D60_IOMEM).unwrap(),
+            Ram {
+                start: 0x0040_0000,
+                end: 0x0800_0000
+            }
+        );
         let d40 = "00200000-07ffffff : System RAM\n  00208000-006a9fff : Kernel code\n";
-        assert_eq!(system_ram(d40).unwrap(), Ram { start: 0x0020_0000, end: 0x0800_0000 });
+        assert_eq!(
+            system_ram(d40).unwrap(),
+            Ram {
+                start: 0x0020_0000,
+                end: 0x0800_0000
+            }
+        );
         // A system that was itself started from RAM has less.
         let nested = "00400000-06ebffff : System RAM\n";
-        assert_eq!(system_ram(nested).unwrap(), Ram { start: 0x0040_0000, end: 0x06ec_0000 });
+        assert_eq!(
+            system_ram(nested).unwrap(),
+            Ram {
+                start: 0x0040_0000,
+                end: 0x06ec_0000
+            }
+        );
         // Not root: the kernel prints zeros.
         assert!(system_ram("00000000-00000000 : System RAM\n").is_err());
         assert!(system_ram("30200000-30200fff : dma\n").is_err());
-        assert!(system_ram("00400000-03ffffff : System RAM\n04000000-07ffffff : System RAM\n").is_err());
+        assert!(
+            system_ram("00400000-03ffffff : System RAM\n04000000-07ffffff : System RAM\n").is_err()
+        );
     }
 
     #[test]
@@ -773,7 +950,13 @@ mod tests {
 
     #[test]
     fn command_line_for_a_d60() {
-        let line = build_cmdline(D60_CMDLINE, DTB_ARGS, 0x06ec_0000, 0x0114_0000, &Options::default());
+        let line = build_cmdline(
+            D60_CMDLINE,
+            DTB_ARGS,
+            0x06ec_0000,
+            0x0114_0000,
+            &Options::default(),
+        );
         assert_eq!(
             line,
             "vmalloc=256m digium_board=D60 digium_boot_rev=3 mtdparts=bcm_umi-nand:0x00020000(boot1),0x00080000(boot2),\
@@ -782,15 +965,30 @@ mod tests {
              phram.phram=ramroot,0x6ec0000,0x1140000,0x20000 bcmring.coldsim dphone.max_uptime=900"
         );
         // The started system is from neither bank by the updater's rule.
-        assert_eq!(crate::bank::root_mtd_index(&format!("{DTB_ARGS} {line}")), None);
+        assert_eq!(
+            crate::bank::root_mtd_index(&format!("{DTB_ARGS} {line}")),
+            None
+        );
     }
 
     #[test]
     fn command_line_options_and_a_second_ram_boot() {
-        let options = Options { max_uptime: None, append: " amba_pl011.console_output=1   panic=30 ".into() };
+        let options = Options {
+            max_uptime: None,
+            append: " amba_pl011.console_output=1   panic=30 ".into(),
+        };
         // The line of a system that was itself started from RAM: its root,
         // its RAM device, and its limit must not be passed on.
-        let first = format!("{DTB_ARGS} {}", build_cmdline(D60_CMDLINE, DTB_ARGS, 0x06ec_0000, 0x0114_0000, &Options::default()));
+        let first = format!(
+            "{DTB_ARGS} {}",
+            build_cmdline(
+                D60_CMDLINE,
+                DTB_ARGS,
+                0x06ec_0000,
+                0x0114_0000,
+                &Options::default()
+            )
+        );
         let line = build_cmdline(&first, DTB_ARGS, 0x05d8_0000, 0x0114_0000, &options);
         assert_eq!(line.matches("phram.phram=").count(), 1);
         assert_eq!(line.matches("root=").count(), 1);
@@ -798,10 +996,19 @@ mod tests {
         assert!(line.contains("phram.phram=ramroot,0x5d80000,0x1140000,0x20000"));
         assert!(!line.contains("dphone.max_uptime"));
         assert!(!line.contains("earlycon"));
-        assert!(line.ends_with(" bcmring.coldsim amba_pl011.console_output=1 panic=30"), "{line}");
+        assert!(
+            line.ends_with(" bcmring.coldsim amba_pl011.console_output=1 panic=30"),
+            "{line}"
+        );
         assert!(line.contains(" mtdparts=bcm_umi-nand:") && line.contains(" bootmemheap "));
         // A devicetree with other arguments: the running line's are kept.
-        let line = build_cmdline(D60_CMDLINE, "panic=5", 0x06ec_0000, 0x0114_0000, &Options::default());
+        let line = build_cmdline(
+            D60_CMDLINE,
+            "panic=5",
+            0x06ec_0000,
+            0x0114_0000,
+            &Options::default(),
+        );
         assert!(line.starts_with("console=ttyAMA0,115200n8 earlycon=pl011,0x80012000 panic=10 console=ttyAMA0,115200n8 vmalloc=256m "));
     }
 
@@ -811,15 +1018,30 @@ mod tests {
         let ram = system_ram(D60_IOMEM).unwrap();
         let plan = plan(&image, ram, D60_CMDLINE, &Options::default()).unwrap();
         // Seven erase blocks of root file system end where memory ends.
-        assert_eq!((plan.root_at, plan.root_len), (0x0800_0000 - 0xe_0000, 0xe_0000));
-        assert_eq!((plan.mem_start, plan.mem_size()), (0x0040_0000, 0x0800_0000 - 0xe_0000 - 0x0040_0000));
+        assert_eq!(
+            (plan.root_at, plan.root_len),
+            (0x0800_0000 - 0xe_0000, 0xe_0000)
+        );
+        assert_eq!(
+            (plan.mem_start, plan.mem_size()),
+            (0x0040_0000, 0x0800_0000 - 0xe_0000 - 0x0040_0000)
+        );
         // The kernel where boot2 loads it; the tag list where the running
         // kernel points register 2.
-        assert_eq!((plan.entry, plan.kernel_at, plan.atags_at), (0x0200_0000, 0x0200_0000, 0x01ff_9000));
-        assert!(plan.cmdline.contains("phram.phram=ramroot,0x7f20000,0xe0000,0x20000"));
+        assert_eq!(
+            (plan.entry, plan.kernel_at, plan.atags_at),
+            (0x0200_0000, 0x0200_0000, 0x01ff_9000)
+        );
+        assert!(
+            plan.cmdline
+                .contains("phram.phram=ramroot,0x7f20000,0xe0000,0x20000")
+        );
 
         let segs = plan.segments(&image);
-        assert_eq!(segs.map(|s| s.name), ["tag list", "kernel", "root file system"]);
+        assert_eq!(
+            segs.map(|s| s.name),
+            ["tag list", "kernel", "root file system"]
+        );
         // Page-aligned, in order, not overlapping, inside memory, and no
         // segment begins with the devicetree magic (the kernel would hand
         // that one over in place of the tag list).
@@ -832,21 +1054,33 @@ mod tests {
             assert_ne!(&s.data[..4], &FDT_MAGIC.to_be_bytes(), "{}", s.name);
         }
         assert_eq!(last_end, ram.end as u64);
-        assert_eq!(segs[1].memsz as usize, image.kernel.len().div_ceil(4096) * 4096);
+        assert_eq!(
+            segs[1].memsz as usize,
+            image.kernel.len().div_ceil(4096) * 4096
+        );
         assert_eq!(segs[2].data.len(), segs[2].memsz as usize);
     }
 
     #[test]
     fn tag_list_is_what_the_decompressor_reads() {
         let image = loaded();
-        let plan = plan(&image, system_ram(D60_IOMEM).unwrap(), D60_CMDLINE, &Options::default()).unwrap();
+        let plan = plan(
+            &image,
+            system_ram(D60_IOMEM).unwrap(),
+            D60_CMDLINE,
+            &Options::default(),
+        )
+        .unwrap();
         assert_eq!(plan.atags.len(), PAGE as usize);
         let w = |i: usize| u32::from_le_bytes(plan.atags[4 * i..4 * i + 4].try_into().unwrap());
         // ATAG_CORE, five words (arch/arm/boot/compressed/atags_to_fdt.c
         // accepts 5 or 2).
         assert_eq!((w(0), w(1), w(3)), (5, 0x5441_0001, 4096));
         // ATAG_MEM: size, then start.
-        assert_eq!((w(5), w(6), w(7), w(8)), (4, 0x5441_0002, plan.mem_size(), 0x0040_0000));
+        assert_eq!(
+            (w(5), w(6), w(7), w(8)),
+            (4, 0x5441_0002, plan.mem_size(), 0x0040_0000)
+        );
         // ATAG_CMDLINE: NUL-terminated, padded to a word.
         assert_eq!(w(10), 0x5441_0009);
         let text = &plan.atags[44..];
@@ -863,11 +1097,20 @@ mod tests {
     fn refuses_when_the_started_system_would_have_too_little_memory() {
         let image = loaded();
         // 64 MiB of memory: less would be left.
-        let small = Ram { start: 0x0040_0000, end: 0x0440_0000 };
+        let small = Ram {
+            start: 0x0040_0000,
+            end: 0x0440_0000,
+        };
         let m = message(plan(&image, small, D60_CMDLINE, &Options::default()));
-        assert!(m.contains("not enough memory") && m.contains("needs 64 MiB"), "{m}");
+        assert!(
+            m.contains("not enough memory") && m.contains("needs 64 MiB"),
+            "{m}"
+        );
         // Exactly enough.
-        let enough = Ram { start: 0x0040_0000, end: 0x0440_0000 + 0xe_0000 };
+        let enough = Ram {
+            start: 0x0040_0000,
+            end: 0x0440_0000 + 0xe_0000,
+        };
         assert!(plan(&image, enough, D60_CMDLINE, &Options::default()).is_ok());
         // From a system that was itself started from RAM, the message says so.
         let nested = format!("{D60_CMDLINE} phram.phram=ramroot,0x6ec0000,0x1140000,0x20000");
@@ -879,12 +1122,23 @@ mod tests {
     fn refuses_a_kernel_that_does_not_fit_memory() {
         let mut image = loaded();
         // RAM that begins above the load address.
-        let high = Ram { start: 0x0200_0000, end: 0x0800_0000 };
+        let high = Ram {
+            start: 0x0200_0000,
+            end: 0x0800_0000,
+        };
         let m = message(plan(&image, high, D60_CMDLINE, &Options::default()));
         assert!(m.contains("load range"), "{m}");
         // A load address that would put the kernel into the root file system.
-        image.span = KernelSpan { start: 0x07f6_0000, end: 0x07f6_0000 + image.kernel.len() as u32 };
-        let m = message(plan(&image, system_ram(D60_IOMEM).unwrap(), D60_CMDLINE, &Options::default()));
+        image.span = KernelSpan {
+            start: 0x07f6_0000,
+            end: 0x07f6_0000 + image.kernel.len() as u32,
+        };
+        let m = message(plan(
+            &image,
+            system_ram(D60_IOMEM).unwrap(),
+            D60_CMDLINE,
+            &Options::default(),
+        ));
         assert!(m.contains("load range"), "{m}");
     }
 
@@ -892,14 +1146,26 @@ mod tests {
     fn refuses_a_command_line_the_kernel_would_drop() {
         let image = loaded();
         let ram = system_ram(D60_IOMEM).unwrap();
-        let base = plan(&image, ram, D60_CMDLINE, &Options::default()).unwrap().cmdline.len();
+        let base = plan(&image, ram, D60_CMDLINE, &Options::default())
+            .unwrap()
+            .cmdline
+            .len();
         let room = COMMAND_LINE_SIZE - 2 - DTB_ARGS.len() - 1 - base - 1;
-        let fits = Options { append: "x".repeat(room - 1), ..Options::default() };
+        let fits = Options {
+            append: "x".repeat(room - 1),
+            ..Options::default()
+        };
         assert!(plan(&image, ram, D60_CMDLINE, &fits).is_ok());
-        let too_long = Options { append: "x".repeat(room), ..Options::default() };
+        let too_long = Options {
+            append: "x".repeat(room),
+            ..Options::default()
+        };
         let m = message(plan(&image, ram, D60_CMDLINE, &too_long));
         assert!(m.contains("command line would be"), "{m}");
-        let quoted = Options { append: "a=\"b c\"".into(), ..Options::default() };
+        let quoted = Options {
+            append: "a=\"b c\"".into(),
+            ..Options::default()
+        };
         assert!(plan(&image, ram, D60_CMDLINE, &quoted).is_err());
     }
 
@@ -908,8 +1174,17 @@ mod tests {
         // Not reachable through `open` (stock is refused), but the layout
         // follows boot2 for any header it accepts.
         let mut image = loaded();
-        image.span = KernelSpan { start: 0x0d00_0000, end: 0x0d00_0000 + image.kernel.len() as u32 };
-        let plan = plan(&image, system_ram(D60_IOMEM).unwrap(), D60_CMDLINE, &Options::default()).unwrap();
+        image.span = KernelSpan {
+            start: 0x0d00_0000,
+            end: 0x0d00_0000 + image.kernel.len() as u32,
+        };
+        let plan = plan(
+            &image,
+            system_ram(D60_IOMEM).unwrap(),
+            D60_CMDLINE,
+            &Options::default(),
+        )
+        .unwrap();
         assert_eq!((plan.kernel_at, plan.atags_at), (0x0500_0000, 0x04ff_9000));
     }
 }

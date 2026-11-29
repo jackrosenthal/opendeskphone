@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::{wait, FakeServer, MemSink, TempFiles};
+use common::{FakeServer, MemSink, TempFiles, wait};
 use opendeskphone_dpma::{DpmaConfig, Message};
 use opendeskphone_sip::{NullMedia, OutMessage, SipConfig};
 use opendeskphone_state::{Model, ProvisionPhase, Provisioning, Store};
@@ -15,7 +15,9 @@ async fn endpoint() -> (Store, opendeskphone_sip::SipHandle) {
     let store = Store::new(Model::D60);
     let mut cfg = SipConfig::new(Model::D60, IpAddr::V4(Ipv4Addr::LOCALHOST));
     cfg.local_port = 0;
-    let handle = opendeskphone_sip::start(store.clone(), cfg, Arc::new(NullMedia::default()), None).await.unwrap();
+    let handle = opendeskphone_sip::start(store.clone(), cfg, Arc::new(NullMedia::default()), None)
+        .await
+        .unwrap();
     (store, handle)
 }
 
@@ -29,7 +31,10 @@ async fn provision_over_sip_messages() {
     // Big enough that the ConfigResponse needs several MESSAGEs.
     let mut config = String::from("<config>\n");
     for i in 0..120 {
-        config.push_str(&format!("<setting id=\"filler_{i}\" value=\"{}\" />\n", "x".repeat(20)));
+        config.push_str(&format!(
+            "<setting id=\"filler_{i}\" value=\"{}\" />\n",
+            "x".repeat(20)
+        ));
     }
     config.push_str("</config>");
     fake.config = config.clone().into_bytes();
@@ -41,7 +46,11 @@ async fn provision_over_sip_messages() {
         tokio::spawn(async move {
             while let Some(m) = inbox.recv().await {
                 let message = Message {
-                    headers: m.headers.iter().map(|(k, v)| (k.clone(), v.clone().into_bytes())).collect(),
+                    headers: m
+                        .headers
+                        .iter()
+                        .map(|(k, v)| (k.clone(), v.clone().into_bytes()))
+                        .collect(),
                     body: m.body.clone(),
                 };
                 let out = fake.lock().unwrap().handle(message);
@@ -50,7 +59,11 @@ async fn provision_over_sip_messages() {
                         account: None,
                         to: m.contact_uri.clone(),
                         from_user: Some("proxy".into()),
-                        headers: o.headers.iter().map(|(k, v)| (k.clone(), String::from_utf8_lossy(v).into_owned())).collect(),
+                        headers: o
+                            .headers
+                            .iter()
+                            .map(|(k, v)| (k.clone(), String::from_utf8_lossy(v).into_owned()))
+                            .collect(),
                         content_type: "text/plain".into(),
                         body: o.body.clone(),
                     };
@@ -77,9 +90,20 @@ async fn provision_over_sip_messages() {
     // DHCP option 66 names the server, and the user picks it.
     let server_uri = format!("sip:proxy@127.0.0.1:{}", server_sip.local_port());
     dpma.network(true, Some(server_uri.clone()), Vec::new());
-    store.send(opendeskphone_state::Command::StartProvisioning { server: Some(server_uri) }).await.unwrap();
-    wait("provisioned over SIP", || (store.get::<Provisioning>().phase == ProvisionPhase::Provisioned).then_some(())).await;
+    store
+        .send(opendeskphone_state::Command::StartProvisioning {
+            server: Some(server_uri),
+        })
+        .await
+        .unwrap();
+    wait("provisioned over SIP", || {
+        (store.get::<Provisioning>().phase == ProvisionPhase::Provisioned).then_some(())
+    })
+    .await;
     assert_eq!(sink.applied.lock().unwrap()[0], config.into_bytes());
-    assert_eq!(fake.lock().unwrap().log, ["Handshake", "TokenRequest", "ConfigRequest"]);
+    assert_eq!(
+        fake.lock().unwrap().log,
+        ["Handshake", "TokenRequest", "ConfigRequest"]
+    );
     assert_eq!(dpma.file("ringtone1").await.unwrap(), b"RIFFdata");
 }

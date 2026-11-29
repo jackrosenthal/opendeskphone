@@ -74,7 +74,10 @@ const TWINS: [(&str, &str); 21] = [
 /// the glyph on the app icon's tile, e.g., `alarm` for `app-alarms`.  Any
 /// other name has no twin.
 pub fn twin(app_icon: &str) -> Option<&'static str> {
-    TWINS.iter().find(|(app, _)| *app == app_icon).map(|(_, twin)| *twin)
+    TWINS
+        .iter()
+        .find(|(app, _)| *app == app_icon)
+        .map(|(_, twin)| *twin)
 }
 
 #[cfg(test)]
@@ -104,7 +107,11 @@ mod tests {
     #[test]
     fn every_app_icon_has_a_one_color_twin_in_every_skin() {
         for (icons, _) in SKINS {
-            let apps: Vec<&str> = icons.iter().map(|r| r.name).filter(|n| n.starts_with("app-")).collect();
+            let apps: Vec<&str> = icons
+                .iter()
+                .map(|r| r.name)
+                .filter(|n| n.starts_with("app-"))
+                .collect();
             assert_eq!(apps.len(), TWINS.len());
             for app in apps {
                 let one = icons.iter().find(|r| Some(r.name) == twin(app));

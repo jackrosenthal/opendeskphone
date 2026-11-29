@@ -14,7 +14,8 @@ use opendeskphone_config::{ConfigStore, Nvdata};
 use opendeskphone_hal::{Display, Hal, InputEvent, PixelFormat, Rect, Screen};
 use opendeskphone_state::{self as st, Command, CommandError, Domain, Key, Model, Reply, Store};
 use opendeskphone_web::{
-    FileFirmwareSink, FirmwareInfo, MirrorFormat, MirrorFrame, MirrorScreen, ScreenSource, WebOptions, WebServer,
+    FileFirmwareSink, FirmwareInfo, MirrorFormat, MirrorFrame, MirrorScreen, ScreenSource,
+    WebOptions, WebServer,
 };
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -74,14 +75,20 @@ struct Painter {
 
 impl Painter {
     fn fill(&mut self, screen: Screen, r: Rect, rgb: (u8, u8, u8)) {
-        let Some(info) = self.display.info(screen) else { return };
+        let Some(info) = self.display.info(screen) else {
+            return;
+        };
         let r = r.clip(info.width, info.height);
-        let Ok(buf) = self.display.frame(screen) else { return };
+        let Ok(buf) = self.display.frame(screen) else {
+            return;
+        };
         for y in r.y..r.y + r.height {
             for x in r.x..r.x + r.width {
                 let o = y as usize * info.stride + x as usize * info.format.bytes_per_pixel();
                 match info.format {
-                    PixelFormat::Xrgb8888 => buf[o..o + 4].copy_from_slice(&[rgb.2, rgb.1, rgb.0, 0]),
+                    PixelFormat::Xrgb8888 => {
+                        buf[o..o + 4].copy_from_slice(&[rgb.2, rgb.1, rgb.0, 0])
+                    }
                     PixelFormat::R8 => {
                         buf[o] = ((rgb.0 as u16 * 3 + rgb.1 as u16 * 6 + rgb.2 as u16) / 10) as u8;
                     }
@@ -96,7 +103,11 @@ impl Painter {
             for (row, bits) in glyph(c).iter().enumerate() {
                 for col in 0..3u16 {
                     if bits & (4 >> col) != 0 {
-                        self.fill(screen, Rect::new(cx + col * scale, y + row as u16 * scale, scale, scale), rgb);
+                        self.fill(
+                            screen,
+                            Rect::new(cx + col * scale, y + row as u16 * scale, scale, scale),
+                            rgb,
+                        );
                     }
                 }
             }
@@ -111,13 +122,29 @@ impl Painter {
         let size = model.main_screen();
         let bar = model.softkey_bar_height();
         let scale = if model.is_color() { 4 } else { 2 };
-        self.fill(Screen::Main, Rect::new(0, 0, size.width, size.height), (245, 247, 250));
-        self.fill(Screen::Main, Rect::new(0, 0, size.width, bar), (13, 148, 136));
+        self.fill(
+            Screen::Main,
+            Rect::new(0, 0, size.width, size.height),
+            (245, 247, 250),
+        );
+        self.fill(
+            Screen::Main,
+            Rect::new(0, 0, size.width, bar),
+            (13, 148, 136),
+        );
         if off_hook {
-            self.fill(Screen::Main, Rect::new(size.width - bar, 2, bar - 4, bar - 4), (250, 204, 21));
+            self.fill(
+                Screen::Main,
+                Rect::new(size.width - bar, 2, bar - 4, bar - 4),
+                (250, 204, 21),
+            );
         }
         self.text(Screen::Main, 8, bar + 12, scale, dial, (15, 23, 42));
-        self.fill(Screen::Main, Rect::new(0, size.height - bar, size.width, bar), (30, 41, 59));
+        self.fill(
+            Screen::Main,
+            Rect::new(0, size.height - bar, size.width, bar),
+            (30, 41, 59),
+        );
         for i in 0..4u16 {
             let lit = held == Some(Key::Soft(i as u8 + 1));
             let w = size.width / 4;
@@ -129,15 +156,38 @@ impl Painter {
         }
         if let Some((x, y, down)) = self.finger {
             let rgb = if down { (225, 29, 72) } else { (148, 163, 184) };
-            self.fill(Screen::Main, Rect::new(x.saturating_sub(24), y.saturating_sub(2), 49, 5), rgb);
-            self.fill(Screen::Main, Rect::new(x.saturating_sub(2), y.saturating_sub(24), 5, 49), rgb);
+            self.fill(
+                Screen::Main,
+                Rect::new(x.saturating_sub(24), y.saturating_sub(2), 49, 5),
+                rgb,
+            );
+            self.fill(
+                Screen::Main,
+                Rect::new(x.saturating_sub(2), y.saturating_sub(24), 5, 49),
+                rgb,
+            );
         }
         let _ = self.display.flush(Screen::Main, &[]);
         if let Some(side) = model.side_screen() {
-            self.fill(Screen::Side, Rect::new(0, 0, side.width, side.height), (255, 255, 255));
+            self.fill(
+                Screen::Side,
+                Rect::new(0, 0, side.width, side.height),
+                (255, 255, 255),
+            );
             for i in 0..10u16 {
-                self.fill(Screen::Side, Rect::new(4, 6 + i * 35, side.width - 8, 2), (60, 60, 60));
-                self.text(Screen::Side, 8, 14 + i * 35, 2, &format!("{}", 100 + i), (0, 0, 0));
+                self.fill(
+                    Screen::Side,
+                    Rect::new(4, 6 + i * 35, side.width - 8, 2),
+                    (60, 60, 60),
+                );
+                self.text(
+                    Screen::Side,
+                    8,
+                    14 + i * 35,
+                    2,
+                    &format!("{}", 100 + i),
+                    (0, 0, 0),
+                );
             }
             let _ = self.display.flush(Screen::Side, &[]);
         }
@@ -158,10 +208,24 @@ fn fabricate(store: &Store, model: Model) {
     });
     store.update::<st::Network, _>(|n| {
         n.phase = st::NetPhase::Up;
-        n.lan = st::PortLink { up: true, speed: if model.gigabit() { 1000 } else { 100 }, full_duplex: true };
-        n.pc = st::PortLink { up: false, speed: 0, full_duplex: false };
+        n.lan = st::PortLink {
+            up: true,
+            speed: if model.gigabit() { 1000 } else { 100 },
+            full_duplex: true,
+        };
+        n.pc = st::PortLink {
+            up: false,
+            speed: 0,
+            full_duplex: false,
+        };
         n.pc_port_enabled = true;
-        n.vlan = st::VlanState { source: st::VlanSource::Lldp, voice_id: Some(20), voice_priority: 5, dscp: 46, pc_id: None };
+        n.vlan = st::VlanState {
+            source: st::VlanSource::Lldp,
+            voice_id: Some(20),
+            voice_priority: 5,
+            dscp: 46,
+            pc_id: None,
+        };
         n.ipv4 = st::Ipv4State {
             source: st::AddrSource::Dhcp,
             address: Some("10.10.20.57".parse().unwrap()),
@@ -193,7 +257,11 @@ fn fabricate(store: &Store, model: Model) {
         };
         p.discovered = vec![
             server.clone(),
-            st::DiscoveredServer { source: st::DiscoverySource::Mdns, name: "Lab PBX".into(), address: "10.10.20.9:5060".into() },
+            st::DiscoveredServer {
+                source: st::DiscoverySource::Mdns,
+                name: "Lab PBX".into(),
+                address: "10.10.20.9:5060".into(),
+            },
         ];
         p.server = Some(server);
         p.server_user_agent = "Asterisk PBX 22.4.0".into();
@@ -209,8 +277,10 @@ fn fabricate(store: &Store, model: Model) {
         one.user = "100".into();
         one.server = "pbx.example.test".into();
         one.dpma = true;
-        one.registration =
-            st::Registration::Registered { host: st::ActiveHost::Primary, expires_mono_ms: st::clock::mono_ms() + 240_000 };
+        one.registration = st::Registration::Registered {
+            host: st::ActiveHost::Primary,
+            expires_mono_ms: st::clock::mono_ms() + 240_000,
+        };
         let mut two = st::Account::new(st::AccountId(1));
         two.label = "Support".into();
         two.user = "8100".into();
@@ -229,8 +299,15 @@ fn fabricate(store: &Store, model: Model) {
         k.line_keys = (0..model.lines())
             .map(|i| st::LineKey {
                 index: i,
-                binding: if i < 2 { st::LineKeyBinding::Account(st::AccountId(i)) } else { st::LineKeyBinding::Unused },
-                label: ["100", "Support"].get(i as usize).unwrap_or(&"").to_string(),
+                binding: if i < 2 {
+                    st::LineKeyBinding::Account(st::AccountId(i))
+                } else {
+                    st::LineKeyBinding::Unused
+                },
+                label: ["100", "Support"]
+                    .get(i as usize)
+                    .unwrap_or(&"")
+                    .to_string(),
                 lamp: match i {
                     0 => st::LampState::solid(st::LampColor::Green),
                     1 => st::LampState::blinking(st::LampColor::Red, st::Blink::Slow),
@@ -246,14 +323,24 @@ fn fabricate(store: &Store, model: Model) {
                 entry: format!("c{i}"),
                 label: format!("Ext {}", 101 + i as u16),
                 number: format!("{}", 101 + i as u16),
-                lamp: if i == 2 { st::LampState::solid(st::LampColor::Red) } else { st::LampState::OFF },
+                lamp: if i == 2 {
+                    st::LampState::solid(st::LampColor::Red)
+                } else {
+                    st::LampState::OFF
+                },
             })
             .collect();
         k.message_lamp = st::LampState::blinking(st::LampColor::Red, st::Blink::Wink);
     });
     store.update::<st::Mwi, _>(|m| {
-        m.accounts =
-            vec![st::MwiAccount { account: st::AccountId(0), waiting: true, new: 2, old: 5, urgent_new: 0, urgent_old: 0 }];
+        m.accounts = vec![st::MwiAccount {
+            account: st::AccountId(0),
+            waiting: true,
+            new: 2,
+            old: 5,
+            urgent_new: 0,
+            urgent_old: 0,
+        }];
     });
     store.update::<st::CallLog, _>(|l| {
         let now = st::clock::unix_secs();
@@ -269,7 +356,11 @@ fn fabricate(store: &Store, model: Model) {
             l.push(st::CallLogEntry {
                 id: 0,
                 kind,
-                party: st::Party { name: name.into(), number: number.into(), uri: String::new() },
+                party: st::Party {
+                    name: name.into(),
+                    number: number.into(),
+                    uri: String::new(),
+                },
                 account: st::AccountId(0),
                 start_unix: now - 7200 + i as u64 * 900,
                 duration_secs: dur,
@@ -321,7 +412,14 @@ fn fabricate(store: &Store, model: Model) {
     store.update::<st::Health, _>(|h| h.healthy = true);
 
     store.update::<st::Alarms, _>(|a| {
-        let alarm = |id, hour, minute, days, tone: &str, enabled| st::Alarm { id, hour, minute, days, tone: tone.into(), enabled };
+        let alarm = |id, hour, minute, days, tone: &str, enabled| st::Alarm {
+            id,
+            hour,
+            minute,
+            days,
+            tone: tone.into(),
+            enabled,
+        };
         a.alarms = vec![
             alarm(1, 6, 30, 0b0111110, "Osmium", true),
             alarm(2, 8, 0, 0b0000010, "Beep-Beep-Beep", true),
@@ -330,10 +428,45 @@ fn fabricate(store: &Store, model: Model) {
         ];
         // The phone's alarm tones (`alarmtones::ALL` in the main role).
         a.tones = [
-            "Beep-Beep-Beep", "Argon", "Argon JP", "Awaken", "Barium", "BeeBeep", "Bounce", "Buzzer", "Carbon", "Carbon JP",
-            "Cesium", "Copernicium", "Curium", "Drip", "Fermium", "Gallop", "Hassium", "Helium", "Helium JP", "Krypton",
-            "Neon", "Neptunium", "Nobelium", "Nudge", "Orbit", "Osmium", "Osmium Classic", "Oxygen", "Piezo", "Platinum",
-            "Plutonium", "Promethium", "Rise", "Rooster 1", "Rooster 2", "Scandium", "Sway", "Timer", "Wag",
+            "Beep-Beep-Beep",
+            "Argon",
+            "Argon JP",
+            "Awaken",
+            "Barium",
+            "BeeBeep",
+            "Bounce",
+            "Buzzer",
+            "Carbon",
+            "Carbon JP",
+            "Cesium",
+            "Copernicium",
+            "Curium",
+            "Drip",
+            "Fermium",
+            "Gallop",
+            "Hassium",
+            "Helium",
+            "Helium JP",
+            "Krypton",
+            "Neon",
+            "Neptunium",
+            "Nobelium",
+            "Nudge",
+            "Orbit",
+            "Osmium",
+            "Osmium Classic",
+            "Oxygen",
+            "Piezo",
+            "Platinum",
+            "Plutonium",
+            "Promethium",
+            "Rise",
+            "Rooster 1",
+            "Rooster 2",
+            "Scandium",
+            "Sway",
+            "Timer",
+            "Wag",
         ]
         .map(String::from)
         .to_vec();
@@ -356,8 +489,18 @@ fn fabricate(store: &Store, model: Model) {
         store.update::<st::Expansion, _>(|e| {
             e.enabled = true;
             e.modules = vec![
-                st::ExpansionModule { node: 0, addr: "192.168.218.2".into(), version: "EXP150 1_2_0".into(), page: 0 },
-                st::ExpansionModule { node: 1, addr: "192.168.218.3".into(), version: "EXP150 1_2_0".into(), page: 1 },
+                st::ExpansionModule {
+                    node: 0,
+                    addr: "192.168.218.2".into(),
+                    version: "EXP150 1_2_0".into(),
+                    page: 0,
+                },
+                st::ExpansionModule {
+                    node: 1,
+                    addr: "192.168.218.3".into(),
+                    version: "EXP150 1_2_0".into(),
+                    page: 1,
+                },
             ];
         });
     }
@@ -378,7 +521,11 @@ fn fabricate(store: &Store, model: Model) {
             b.present = true;
             b.powered = true;
             b.address = "00:0F:D3:65:00:01".into();
-            b.paired = vec![st::BluetoothDevice { addr: "00:1B:DC:0F:A1:02".into(), name: "Voyager 5200".into(), rssi: 0 }];
+            b.paired = vec![st::BluetoothDevice {
+                addr: "00:1B:DC:0F:A1:02".into(),
+                name: "Voyager 5200".into(),
+                rssi: 0,
+            }];
             b.connected = "00:1B:DC:0F:A1:02".into();
         });
     }
@@ -396,7 +543,13 @@ fn wifi_scan() -> Vec<st::WifiAp> {
         ap("Office", 0x10, -48, 5180, st::WifiSecurity::Wpa2Personal),
         ap("Guest", 0x11, -61, 2437, st::WifiSecurity::Open),
         ap("Lab 5G", 0x12, -67, 5745, st::WifiSecurity::Wpa2Personal),
-        ap("Badge Printer", 0x13, -72, 2412, st::WifiSecurity::Unsupported),
+        ap(
+            "Badge Printer",
+            0x13,
+            -72,
+            2412,
+            st::WifiSecurity::Unsupported,
+        ),
         ap("Corner Café", 0x14, -84, 2462, st::WifiSecurity::Open),
     ]
 }
@@ -406,7 +559,9 @@ fn wifi_join(store: &Store, ssid: &str) {
     if store.get::<st::Network>().uplink != st::Uplink::Wifi {
         return;
     }
-    store.update::<st::Network, _>(|n| n.wifi.status = st::WifiStatus::Connecting { ssid: ssid.into() });
+    store.update::<st::Network, _>(|n| {
+        n.wifi.status = st::WifiStatus::Connecting { ssid: ssid.into() }
+    });
     let s = store.clone();
     let ssid = ssid.to_owned();
     std::thread::spawn(move || {
@@ -427,7 +582,11 @@ fn wifi_join(store: &Store, ssid: &str) {
 }
 
 /// Runs a handler thread for one command domain.
-fn handle(store: &Store, domain: Domain, mut f: impl FnMut(&Store, &Command) -> Result<Reply, CommandError> + Send + 'static) {
+fn handle(
+    store: &Store,
+    domain: Domain,
+    mut f: impl FnMut(&Store, &Command) -> Result<Reply, CommandError> + Send + 'static,
+) {
     let rx = store.handle(domain);
     let store = store.clone();
     std::thread::spawn(move || {
@@ -440,13 +599,18 @@ fn handle(store: &Store, domain: Domain, mut f: impl FnMut(&Store, &Command) -> 
 }
 
 fn unsupported(c: &Command) -> Result<Reply, CommandError> {
-    Err(CommandError::Invalid(format!("the simulator does not implement {c:?}")))
+    Err(CommandError::Invalid(format!(
+        "the simulator does not implement {c:?}"
+    )))
 }
 
 fn spawn_handlers(store: &Store, hal: Hal, config: Arc<Mutex<ConfigStore>>) {
     let model = hal.model;
     let sim = hal.sim.clone().expect("sim backend");
-    let painter = Arc::new(Mutex::new(Painter { display: hal.display, finger: None }));
+    let painter = Arc::new(Mutex::new(Painter {
+        display: hal.display,
+        finger: None,
+    }));
     painter.lock().unwrap().paint(model, "", None, false);
 
     // Ui: keys go to the simulated keypad and onto the picture.
@@ -455,7 +619,10 @@ fn spawn_handlers(store: &Store, hal: Hal, config: Arc<Mutex<ConfigStore>>) {
     let mut held: Option<Key> = None;
     handle(store, Domain::Ui, move |store, c| match c {
         Command::InjectKey { key, down } => {
-            sim2.inject(InputEvent::Key { key: *key, down: *down });
+            sim2.inject(InputEvent::Key {
+                key: *key,
+                down: *down,
+            });
             held = down.then_some(*key);
             if *down {
                 store.update::<st::Ui, _>(|u| match key {
@@ -464,47 +631,80 @@ fn spawn_handlers(store: &Store, hal: Hal, config: Arc<Mutex<ConfigStore>>) {
                     }
                     k => {
                         if let Some(ch) = k.dial_char()
-                            && u.dial_buffer.len() < 24 {
-                                u.dial_buffer.push(ch);
-                            }
+                            && u.dial_buffer.len() < 24
+                        {
+                            u.dial_buffer.push(ch);
+                        }
                     }
                 });
             }
             let ui = store.get::<st::Ui>();
-            p.lock().unwrap().paint(model, &ui.dial_buffer, held, store.get::<st::Audio>().off_hook);
+            p.lock().unwrap().paint(
+                model,
+                &ui.dial_buffer,
+                held,
+                store.get::<st::Audio>().off_hook,
+            );
             Ok(Reply::Done)
         }
         Command::InjectHook { off_hook } => {
             sim2.set_hook(*off_hook);
             store.update::<st::Audio, _>(|a| {
                 a.off_hook = *off_hook;
-                a.path = if *off_hook { st::AudioPath::Handset } else { st::AudioPath::None };
+                a.path = if *off_hook {
+                    st::AudioPath::Handset
+                } else {
+                    st::AudioPath::None
+                };
             });
             let ui = store.get::<st::Ui>();
-            p.lock().unwrap().paint(model, &ui.dial_buffer, held, *off_hook);
+            p.lock()
+                .unwrap()
+                .paint(model, &ui.dial_buffer, held, *off_hook);
             Ok(Reply::Done)
         }
         // Touches go to the simulated touchscreen, and the picture marks
         // where the finger is.
         Command::InjectTouch { phase, x, y } => {
             if !model.is_touch() {
-                return Err(CommandError::Invalid(format!("the {model} has no touchscreen")));
+                return Err(CommandError::Invalid(format!(
+                    "the {model} has no touchscreen"
+                )));
             }
             sim2.touch(*phase, *x, *y);
             let mut p = p.lock().unwrap();
-            p.finger = Some((*x, *y, matches!(phase, st::TouchPhase::Down | st::TouchPhase::Move)));
-            p.paint(model, &store.get::<st::Ui>().dial_buffer, held, store.get::<st::Audio>().off_hook);
+            p.finger = Some((
+                *x,
+                *y,
+                matches!(phase, st::TouchPhase::Down | st::TouchPhase::Move),
+            ));
+            p.paint(
+                model,
+                &store.get::<st::Ui>().dial_buffer,
+                held,
+                store.get::<st::Audio>().off_hook,
+            );
             Ok(Reply::Done)
         }
         other => unsupported(other),
     });
 
     handle(store, Domain::Calls, |store, c| match c {
-        Command::Dial { target, account, .. } => {
+        Command::Dial {
+            target, account, ..
+        } => {
             let id = store.next_call_id();
-            let party = st::Party { number: target.clone(), ..Default::default() };
+            let party = st::Party {
+                number: target.clone(),
+                ..Default::default()
+            };
             store.update::<st::Calls, _>(|calls| {
-                calls.calls.push(st::Call::new(id, account.unwrap_or(st::AccountId(0)), st::Direction::Outgoing, party));
+                calls.calls.push(st::Call::new(
+                    id,
+                    account.unwrap_or(st::AccountId(0)),
+                    st::Direction::Outgoing,
+                    party,
+                ));
                 calls.focused = Some(id);
             });
             let s = store.clone();
@@ -556,7 +756,14 @@ fn spawn_handlers(store: &Store, hal: Hal, config: Arc<Mutex<ConfigStore>>) {
             let hold = matches!(c, Command::Hold { .. });
             store.update::<st::Calls, _>(|calls| {
                 if let Some(c) = calls.get_mut(*call) {
-                    c.state = if hold { st::CallState::Held { local: true, remote: false } } else { st::CallState::Active };
+                    c.state = if hold {
+                        st::CallState::Held {
+                            local: true,
+                            remote: false,
+                        }
+                    } else {
+                        st::CallState::Active
+                    };
                 }
             });
             Ok(Reply::Done)
@@ -566,7 +773,11 @@ fn spawn_handlers(store: &Store, hal: Hal, config: Arc<Mutex<ConfigStore>>) {
             store.update::<st::Features, _>(|f| f.dnd = *on);
             Ok(Reply::Done)
         }
-        Command::SetForward { kind, target, no_answer_secs } => {
+        Command::SetForward {
+            kind,
+            target,
+            no_answer_secs,
+        } => {
             store.update::<st::Features, _>(|f| {
                 match kind {
                     st::ForwardKind::Always => f.forward.always = target.clone(),
@@ -601,9 +812,12 @@ fn spawn_handlers(store: &Store, hal: Hal, config: Arc<Mutex<ConfigStore>>) {
             // Built-in apps follow `disabled_apps`, as the app runtime does.
             let off = merged.disabled_apps().value;
             store.update::<st::Apps, _>(|a| {
-                let mut all: Vec<st::AppInfo> = a.installed.drain(..).chain(a.disabled.drain(..)).collect();
+                let mut all: Vec<st::AppInfo> =
+                    a.installed.drain(..).chain(a.disabled.drain(..)).collect();
                 all.sort_by(|x, y| x.name.cmp(&y.name));
-                (a.disabled, a.installed) = all.into_iter().partition(|i| i.builtin && off.contains(&i.name));
+                (a.disabled, a.installed) = all
+                    .into_iter()
+                    .partition(|i| i.builtin && off.contains(&i.name));
             });
             store.update::<st::ConfigInfo, _>(|i| {
                 i.generation = generation;
@@ -620,14 +834,18 @@ fn spawn_handlers(store: &Store, hal: Hal, config: Arc<Mutex<ConfigStore>>) {
 
     handle(store, Domain::Provisioning, |store, c| {
         match c {
-            Command::ForgetProvisioning | Command::SkipProvisioning => store.update::<st::Provisioning, _>(|p| {
-                p.phase = st::ProvisionPhase::Standalone;
-                p.server = None;
-                p.attached = false;
-            }),
-            Command::CancelProvisioning => store.update::<st::Provisioning, _>(|p| p.phase = st::ProvisionPhase::AwaitingServer),
+            Command::ForgetProvisioning | Command::SkipProvisioning => store
+                .update::<st::Provisioning, _>(|p| {
+                    p.phase = st::ProvisionPhase::Standalone;
+                    p.server = None;
+                    p.attached = false;
+                }),
+            Command::CancelProvisioning => store
+                .update::<st::Provisioning, _>(|p| p.phase = st::ProvisionPhase::AwaitingServer),
             _ => {
-                store.update::<st::Provisioning, _>(|p| p.phase = st::ProvisionPhase::FetchingConfig);
+                store.update::<st::Provisioning, _>(|p| {
+                    p.phase = st::ProvisionPhase::FetchingConfig
+                });
                 let s = store.clone();
                 std::thread::spawn(move || {
                     std::thread::sleep(Duration::from_secs(2));
@@ -646,7 +864,12 @@ fn spawn_handlers(store: &Store, hal: Hal, config: Arc<Mutex<ConfigStore>>) {
     // connecting joins the network while Wi-Fi is the uplink (`--wifi`).
     handle(store, Domain::Network, |store, c| {
         let provisioned = |ssid: &str| {
-            store.get::<st::Network>().wifi.saved.iter().any(|n| n.ssid == ssid && n.source == st::WifiSource::Provisioned)
+            store
+                .get::<st::Network>()
+                .wifi
+                .saved
+                .iter()
+                .any(|n| n.ssid == ssid && n.source == st::WifiSource::Provisioned)
         };
         match c {
             Command::WifiScan => {
@@ -661,9 +884,17 @@ fn spawn_handlers(store: &Store, hal: Hal, config: Arc<Mutex<ConfigStore>>) {
                     });
                 });
             }
-            Command::WifiSave { ssid, security, passphrase: _, hidden, ipv4 } => {
+            Command::WifiSave {
+                ssid,
+                security,
+                passphrase: _,
+                hidden,
+                ipv4,
+            } => {
                 if provisioned(ssid) {
-                    return Err(CommandError::Denied("the provisioning server set this network".into()));
+                    return Err(CommandError::Denied(
+                        "the provisioning server set this network".into(),
+                    ));
                 }
                 let saved = st::WifiSaved {
                     ssid: ssid.clone(),
@@ -672,14 +903,16 @@ fn spawn_handlers(store: &Store, hal: Hal, config: Arc<Mutex<ConfigStore>>) {
                     ipv4: ipv4.clone(),
                     source: st::WifiSource::Local,
                 };
-                let new = store.update::<st::Network, _>(|n| match n.wifi.saved.iter_mut().find(|x| &x.ssid == ssid) {
-                    Some(x) => {
-                        *x = saved;
-                        false
-                    }
-                    None => {
-                        n.wifi.saved.insert(0, saved);
-                        true
+                let new = store.update::<st::Network, _>(|n| {
+                    match n.wifi.saved.iter_mut().find(|x| &x.ssid == ssid) {
+                        Some(x) => {
+                            *x = saved;
+                            false
+                        }
+                        None => {
+                            n.wifi.saved.insert(0, saved);
+                            true
+                        }
                     }
                 });
                 if new {
@@ -688,12 +921,15 @@ fn spawn_handlers(store: &Store, hal: Hal, config: Arc<Mutex<ConfigStore>>) {
             }
             Command::WifiForget { ssid } => {
                 if provisioned(ssid) {
-                    return Err(CommandError::Denied("the provisioning server set this network".into()));
+                    return Err(CommandError::Denied(
+                        "the provisioning server set this network".into(),
+                    ));
                 }
                 store.update::<st::Network, _>(|n| {
                     n.wifi.saved.retain(|x| &x.ssid != ssid);
                     let joined = match &n.wifi.status {
-                        st::WifiStatus::Connecting { ssid: s } | st::WifiStatus::Connected { ssid: s, .. } => s == ssid,
+                        st::WifiStatus::Connecting { ssid: s }
+                        | st::WifiStatus::Connected { ssid: s, .. } => s == ssid,
                         _ => false,
                     };
                     if joined {
@@ -711,7 +947,10 @@ fn spawn_handlers(store: &Store, hal: Hal, config: Arc<Mutex<ConfigStore>>) {
         match c {
             Command::StartPage { id } => store.update::<st::Paging, _>(|p| {
                 if let Some(g) = p.broadcasts.iter().find(|g| &g.id == id) {
-                    p.activity = st::PageActivity::Sending { group: g.id.clone(), name: g.name.clone() };
+                    p.activity = st::PageActivity::Sending {
+                        group: g.id.clone(),
+                        name: g.name.clone(),
+                    };
                 }
             }),
             _ => store.update::<st::Paging, _>(|p| p.activity = st::PageActivity::Idle),
@@ -726,7 +965,10 @@ fn spawn_handlers(store: &Store, hal: Hal, config: Arc<Mutex<ConfigStore>>) {
         store.update::<st::Alarms, _>(|a| match c {
             Command::SetAlarm { alarm } if alarm.id == 0 => {
                 last_alarm += 1;
-                a.alarms.push(st::Alarm { id: last_alarm, ..alarm.clone() });
+                a.alarms.push(st::Alarm {
+                    id: last_alarm,
+                    ..alarm.clone()
+                });
                 reply = Ok(Reply::Id(last_alarm.into()));
             }
             Command::SetAlarm { alarm } => {
@@ -754,8 +996,16 @@ fn spawn_handlers(store: &Store, hal: Hal, config: Arc<Mutex<ConfigStore>>) {
     handle(store, Domain::Bluetooth, |store, c| {
         let found = || {
             vec![
-                st::BluetoothDevice { addr: "70:BF:92:11:22:33".into(), name: "Evolve2 65".into(), rssi: -48 },
-                st::BluetoothDevice { addr: "00:16:94:AA:BB:CC".into(), name: String::new(), rssi: -71 },
+                st::BluetoothDevice {
+                    addr: "70:BF:92:11:22:33".into(),
+                    name: "Evolve2 65".into(),
+                    rssi: -48,
+                },
+                st::BluetoothDevice {
+                    addr: "00:16:94:AA:BB:CC".into(),
+                    name: String::new(),
+                    rssi: -71,
+                },
             ]
         };
         match c {
@@ -774,7 +1024,12 @@ fn spawn_handlers(store: &Store, hal: Hal, config: Arc<Mutex<ConfigStore>>) {
                 }
             }
             Command::BluetoothPair { addr } => store.update::<st::Bluetooth, _>(|b| {
-                let name = b.found.iter().find(|d| &d.addr == addr).map(|d| d.name.clone()).unwrap_or_default();
+                let name = b
+                    .found
+                    .iter()
+                    .find(|d| &d.addr == addr)
+                    .map(|d| d.name.clone())
+                    .unwrap_or_default();
                 let legacy = name.is_empty();
                 b.discovering = false;
                 b.pairing = Some(st::BluetoothPairing {
@@ -785,7 +1040,11 @@ fn spawn_handlers(store: &Store, hal: Hal, config: Arc<Mutex<ConfigStore>>) {
                 });
             }),
             Command::BluetoothAnswerPairing { addr, accept, pin } => {
-                let wrong_pin = store.get::<st::Bluetooth>().pairing.as_ref().is_some_and(|p| p.pin_needed)
+                let wrong_pin = store
+                    .get::<st::Bluetooth>()
+                    .pairing
+                    .as_ref()
+                    .is_some_and(|p| p.pin_needed)
                     && *accept
                     && pin.as_deref() != Some("0000");
                 store.update::<st::Bluetooth, _>(|b| {
@@ -795,7 +1054,11 @@ fn spawn_handlers(store: &Store, hal: Hal, config: Arc<Mutex<ConfigStore>>) {
                         b.error = "Pairing failed: wrong PIN".into();
                     } else if *accept && &p.addr == addr {
                         b.found.retain(|d| d.addr != p.addr);
-                        b.paired.push(st::BluetoothDevice { addr: p.addr.clone(), name: p.name, rssi: 0 });
+                        b.paired.push(st::BluetoothDevice {
+                            addr: p.addr.clone(),
+                            name: p.name,
+                            rssi: 0,
+                        });
                         b.connected = p.addr;
                     }
                 });
@@ -806,8 +1069,12 @@ fn spawn_handlers(store: &Store, hal: Hal, config: Arc<Mutex<ConfigStore>>) {
                     b.connected.clear();
                 }
             }),
-            Command::BluetoothConnect { addr } => store.update::<st::Bluetooth, _>(|b| b.connected = addr.clone()),
-            Command::BluetoothDisconnect => store.update::<st::Bluetooth, _>(|b| b.connected.clear()),
+            Command::BluetoothConnect { addr } => {
+                store.update::<st::Bluetooth, _>(|b| b.connected = addr.clone())
+            }
+            Command::BluetoothDisconnect => {
+                store.update::<st::Bluetooth, _>(|b| b.connected.clear())
+            }
             other => return unsupported(other),
         }
         Ok(Reply::Done)
@@ -842,23 +1109,37 @@ fn spawn_handlers(store: &Store, hal: Hal, config: Arc<Mutex<ConfigStore>>) {
                 a.installed.retain(|i| i.builtin || &i.name != name);
                 before != a.installed.len()
             });
-            if removed { Ok(Reply::Done) } else { Err(CommandError::Denied("built-in apps cannot be removed".into())) }
+            if removed {
+                Ok(Reply::Done)
+            } else {
+                Err(CommandError::Denied(
+                    "built-in apps cannot be removed".into(),
+                ))
+            }
         }
         other => unsupported(other),
     });
 
     handle(store, Domain::Update, |store, c| match c {
         Command::InstallFirmware { path, allow_stock } => {
-            let stock = std::fs::read(path).map(|d| d.starts_with(b"STOCK")).unwrap_or(false);
+            let stock = std::fs::read(path)
+                .map(|d| d.starts_with(b"STOCK"))
+                .unwrap_or(false);
             if stock && !allow_stock {
-                return Err(CommandError::Denied("stock image without allow_stock".into()));
+                return Err(CommandError::Denied(
+                    "stock image without allow_stock".into(),
+                ));
             }
             let s = store.clone();
             let path = path.clone();
             std::thread::spawn(move || {
                 let set = |p: st::UpdatePhase| s.update::<st::Update, _>(|u| u.phase = p);
                 s.update::<st::Update, _>(|u| {
-                    u.incoming_version = if stock { "2_9_28".into() } else { "3_0_1".into() };
+                    u.incoming_version = if stock {
+                        "2_9_28".into()
+                    } else {
+                        "3_0_1".into()
+                    };
                     u.incoming_is_stock = stock;
                 });
                 set(st::UpdatePhase::Checking);
@@ -905,7 +1186,9 @@ fn spawn_handlers(store: &Store, hal: Hal, config: Arc<Mutex<ConfigStore>>) {
         }
         Command::EraseNvdata => {
             if store.get::<st::System>().phase != st::Phase::Recovery {
-                return Err(CommandError::Denied("nvdata is mounted; use a factory reset instead".into()));
+                return Err(CommandError::Denied(
+                    "nvdata is mounted; use a factory reset instead".into(),
+                ));
             }
             log::warn!("simulated nvdata erase; nothing happens");
             Ok(Reply::Done)
@@ -956,7 +1239,9 @@ fn main() -> std::io::Result<()> {
     let store = Store::new(model);
     let _ = store.install_logger(log::LevelFilter::Debug, false);
 
-    let nv_root = args.nvdata.unwrap_or_else(|| std::env::temp_dir().join(format!("opendeskphone-web-sim-{}", model.name())));
+    let nv_root = args.nvdata.unwrap_or_else(|| {
+        std::env::temp_dir().join(format!("opendeskphone-web-sim-{}", model.name()))
+    });
     std::fs::create_dir_all(&nv_root)?;
     let nv = Nvdata::new(&nv_root);
     nv.ensure_layout()?;
@@ -981,7 +1266,8 @@ fn main() -> std::io::Result<()> {
         Model::D70 => opendeskphone_config::Model::D70,
         Model::D80 => opendeskphone_config::Model::D80,
     };
-    let config = ConfigStore::open(nv, cfg_model, std::env::temp_dir()).map_err(|e| std::io::Error::other(e.to_string()))?;
+    let config = ConfigStore::open(nv, cfg_model, std::env::temp_dir())
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
     let config = Arc::new(Mutex::new(config));
 
     fabricate(&store, model);
@@ -1002,7 +1288,11 @@ fn main() -> std::io::Result<()> {
     if args.wifi && model.any_wifi() {
         store.update::<st::Network, _>(|n| {
             n.wifi.present = true;
-            n.lan = st::PortLink { up: false, speed: 0, full_duplex: false };
+            n.lan = st::PortLink {
+                up: false,
+                speed: 0,
+                full_duplex: false,
+            };
             n.lldp = None;
             n.vlan = st::VlanState::default();
             n.uplink = st::Uplink::Wifi;
@@ -1015,8 +1305,14 @@ fn main() -> std::io::Result<()> {
         });
     }
     if args.failing {
-        store.set_health(st::Subsystem::Sip, st::HealthStatus::Failed("no configuration".into()));
-        store.set_health(st::Subsystem::Dpma, st::HealthStatus::Degraded("not responding".into()));
+        store.set_health(
+            st::Subsystem::Sip,
+            st::HealthStatus::Failed("no configuration".into()),
+        );
+        store.set_health(
+            st::Subsystem::Dpma,
+            st::HealthStatus::Degraded("not responding".into()),
+        );
         store.set_health(st::Subsystem::Ssh, st::HealthStatus::Stopped);
         store.update::<st::Health, _>(|h| h.healthy = false);
     }
@@ -1035,14 +1331,19 @@ fn main() -> std::io::Result<()> {
             std::thread::sleep(Duration::from_secs(3));
             n += 1;
             match n % 5 {
-                0 => log::warn!(target: "opendeskphone_sip::register", "account 2: 403 Forbidden; retry in 20 s"),
-                1 => log::info!(target: "opendeskphone_net::dhcp", "lease renewed for 10.10.20.57/24"),
+                0 => {
+                    log::warn!(target: "opendeskphone_sip::register", "account 2: 403 Forbidden; retry in 20 s")
+                }
+                1 => {
+                    log::info!(target: "opendeskphone_net::dhcp", "lease renewed for 10.10.20.57/24")
+                }
                 _ => log::debug!(target: "opendeskphone_sip::options", "keepalive {n} answered"),
             }
         }
     });
 
-    let upload_dir = std::env::temp_dir().join(format!("opendeskphone-web-sim-upload-{}", model.name()));
+    let upload_dir =
+        std::env::temp_dir().join(format!("opendeskphone-web-sim-upload-{}", model.name()));
     let options = WebOptions {
         http: Some(SocketAddr::from(([127, 0, 0, 1], args.http))),
         https: (args.https != 0).then(|| SocketAddr::from(([127, 0, 0, 1], args.https))),
@@ -1056,11 +1357,22 @@ fn main() -> std::io::Result<()> {
         use std::io::Read;
         let n = std::fs::File::open(path)?.read(&mut head)?;
         if head[..n].starts_with(b"STOCK") {
-            Ok(FirmwareInfo { version: "2_9_28".into(), model: model.name().into(), is_stock: true })
+            Ok(FirmwareInfo {
+                version: "2_9_28".into(),
+                model: model.name().into(),
+                is_stock: true,
+            })
         } else if head[..n].starts_with(b"OPEN") {
-            Ok(FirmwareInfo { version: "3_0_1".into(), model: model.name().into(), is_stock: false })
+            Ok(FirmwareInfo {
+                version: "3_0_1".into(),
+                model: model.name().into(),
+                is_stock: false,
+            })
         } else {
-            Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "no EFF label"))
+            Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "no EFF label",
+            ))
         }
     });
     let mut server = WebServer::new(store, config, options)
@@ -1071,13 +1383,18 @@ fn main() -> std::io::Result<()> {
         server = server.with_shell(Arc::new(opendeskphone_web::PtyShellHost::new(shell)));
     }
 
-    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
     rt.block_on(async move {
         let bound = server.bind().await?;
         eprintln!(
             "Open Desk Phone web simulator ({model}): http://{}/{}  (admin / 789), nvdata {}",
             bound.http_addr().map(|a| a.to_string()).unwrap_or_default(),
-            bound.https_addr().map(|a| format!("  https://{a}/")).unwrap_or_default(),
+            bound
+                .https_addr()
+                .map(|a| format!("  https://{a}/"))
+                .unwrap_or_default(),
             nv_root.display(),
         );
         bound.serve().await

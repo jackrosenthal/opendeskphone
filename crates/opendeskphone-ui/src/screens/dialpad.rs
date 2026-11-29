@@ -43,16 +43,33 @@ pub(crate) fn pad(c: &mut Canvas, th: &Theme, r: IRect) {
     let small = th.font(Font::Small);
     let rad = th.px(6);
     for (i, (key, digit, letters)) in KEYS.iter().enumerate() {
-        let k = IRect::new(r.x + (i % 3) as i32 * (kw + gap), r.y + (i / 3) as i32 * (kh + gap), kw, kh);
+        let k = IRect::new(
+            r.x + (i % 3) as i32 * (kw + gap),
+            r.y + (i / 3) as i32 * (kh + gap),
+            kw,
+            kh,
+        );
         c.fill_round_aa(k, rad, th.sk_edge);
         c.fill_round_aa(k.inset(2), rad - 2, th.sk_bg);
         // The digit sits a little above the middle, over where the
         // letters are (or would be), so that the digits of a row line up.
         let block = big.height() + small.height() - th.px(4);
         let top = k.y + (k.h - block) / 2;
-        c.text_in(big, IRect::new(k.x, top, k.w, big.height()), digit, th.sk_fg, HAlign::Center);
+        c.text_in(
+            big,
+            IRect::new(k.x, top, k.w, big.height()),
+            digit,
+            th.sk_fg,
+            HAlign::Center,
+        );
         if !letters.is_empty() {
-            c.text_in(small, IRect::new(k.x, top + block - small.height(), k.w, small.height()), letters, th.secondary, HAlign::Center);
+            c.text_in(
+                small,
+                IRect::new(k.x, top + block - small.height(), k.w, small.height()),
+                letters,
+                th.secondary,
+                HAlign::Center,
+            );
         }
         c.hit(k, Hit::Key(*key));
     }
@@ -69,8 +86,15 @@ fn keypad_icon(c: &mut Canvas, th: &Theme, x: i32, y: i32, fg: Rgb) {
     let dot = size * 2 / 11;
     let pitch = (size - dot) / 3;
     let left = x + (size - 2 * pitch - dot) / 2;
-    for (col, row) in (0..3).flat_map(|row| (0..3).map(move |col| (col, row))).chain([(1, 3)]) {
-        c.fill_round_aa(IRect::new(left + col * pitch, y + row * pitch, dot, dot), dot / 2, fg);
+    for (col, row) in (0..3)
+        .flat_map(|row| (0..3).map(move |col| (col, row)))
+        .chain([(1, 3)])
+    {
+        c.fill_round_aa(
+            IRect::new(left + col * pitch, y + row * pitch, dot, dot),
+            dot / 2,
+            fg,
+        );
     }
 }
 
@@ -112,7 +136,15 @@ impl<'a> From<&'a str> for Glyph<'a> {
 /// where the button is tall enough for both and beside it where it is not.
 /// A button with an empty label shows only its icon.  The button is a
 /// region that is `hit` unless its look is [`Look::Off`].
-pub(crate) fn control<'a>(c: &mut Canvas, th: &Theme, r: IRect, icon: impl Into<Glyph<'a>>, label: &str, look: Look, hit: Hit) {
+pub(crate) fn control<'a>(
+    c: &mut Canvas,
+    th: &Theme,
+    r: IRect,
+    icon: impl Into<Glyph<'a>>,
+    label: &str,
+    look: Look,
+    hit: Hit,
+) {
     let dim = crate::gfx::mix(th.sk_bg, th.sk_fg, 3);
     let (fill, edge, fg): (Rgb, Option<Rgb>, Rgb) = match look {
         // (The roles of every screen's buttons.)
@@ -121,7 +153,11 @@ pub(crate) fn control<'a>(c: &mut Canvas, th: &Theme, r: IRect, icon: impl Into<
         Look::Go => widgets::ButtonStyle::Call.colors(th),
         Look::Stop => widgets::ButtonStyle::Destructive.colors(th),
         Look::Warn => (th.warn, None, idle::on_warn(th)),
-        Look::Off => (th.sk_bg, Some(crate::gfx::mix(th.sk_bg, th.sk_edge, 3)), dim),
+        Look::Off => (
+            th.sk_bg,
+            Some(crate::gfx::mix(th.sk_bg, th.sk_edge, 3)),
+            dim,
+        ),
     };
     let rad = th.px(6);
     match edge {
@@ -135,7 +171,11 @@ pub(crate) fn control<'a>(c: &mut Canvas, th: &Theme, r: IRect, icon: impl Into<
     // The smaller font for a label the usual one has no room for.
     let font_for = |w: i32| {
         let f = th.font(Font::Bold);
-        if f.width(label) > w { th.font(Font::Small) } else { f }
+        if f.width(label) > w {
+            th.font(Font::Small)
+        } else {
+            f
+        }
     };
     let icon = icon.into();
     let size: Option<(i32, i32)> = match icon {
@@ -159,7 +199,13 @@ pub(crate) fn control<'a>(c: &mut Canvas, th: &Theme, r: IRect, icon: impl Into<
             let block = h + th.px(2) + f.height();
             let top = r.y + (r.h - block) / 2;
             draw(c, r.x + (r.w - w) / 2, top);
-            c.text_in(f, IRect::new(inner.x, top + block - f.height(), inner.w, f.height()), label, fg, HAlign::Center);
+            c.text_in(
+                f,
+                IRect::new(inner.x, top + block - f.height(), inner.w, f.height()),
+                label,
+                fg,
+                HAlign::Center,
+            );
         }
         Some((w, h)) => {
             let gap = th.pad;
@@ -167,7 +213,13 @@ pub(crate) fn control<'a>(c: &mut Canvas, th: &Theme, r: IRect, icon: impl Into<
             let all = (w + gap + f.width(label)).min(inner.w);
             let x = inner.x + (inner.w - all) / 2;
             draw(c, x, r.y + (r.h - h) / 2);
-            c.text_in(f, IRect::new(x + w + gap, r.y, all - w - gap, r.h), label, fg, HAlign::Left);
+            c.text_in(
+                f,
+                IRect::new(x + w + gap, r.y, all - w - gap, r.h),
+                label,
+                fg,
+                HAlign::Left,
+            );
         }
         None => c.text_in(font_for(inner.w), inner, label, fg, HAlign::Center),
     }
@@ -180,5 +232,7 @@ pub(crate) fn control<'a>(c: &mut Canvas, th: &Theme, r: IRect, icon: impl Into<
 pub(crate) fn columns(r: IRect, n: usize, gap: i32) -> Vec<IRect> {
     let n = n.max(1) as i32;
     let w = (r.w - (n - 1) * gap) / n;
-    (0..n).map(|i| IRect::new(r.x + i * (w + gap), r.y, w, r.h)).collect()
+    (0..n)
+        .map(|i| IRect::new(r.x + i * (w + gap), r.y, w, r.h))
+        .collect()
 }

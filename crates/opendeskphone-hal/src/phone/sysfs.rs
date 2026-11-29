@@ -53,7 +53,11 @@ const fn contrast_table(model: Model, screen: Screen) -> (u32, u32) {
 /// The raw controller value for a contrast level (0..=10).
 pub const fn contrast_raw(model: Model, screen: Screen, level: u8) -> u32 {
     let (first, step) = contrast_table(model, screen);
-    let level = if level > CONTRAST_LEVELS { CONTRAST_LEVELS } else { level };
+    let level = if level > CONTRAST_LEVELS {
+        CONTRAST_LEVELS
+    } else {
+        level
+    };
     first + step * level as u32
 }
 
@@ -61,7 +65,11 @@ pub const fn contrast_raw(model: Model, screen: Screen, level: u8) -> u32 {
 pub const fn contrast_level(model: Model, screen: Screen, raw: u32) -> u8 {
     let (first, step) = contrast_table(model, screen);
     let level = (raw.saturating_sub(first) + step / 2) / step;
-    if level > CONTRAST_LEVELS as u32 { CONTRAST_LEVELS } else { level as u8 }
+    if level > CONTRAST_LEVELS as u32 {
+        CONTRAST_LEVELS
+    } else {
+        level as u8
+    }
 }
 
 impl SysBacklight {
@@ -72,8 +80,14 @@ impl SysBacklight {
             model,
             main_bl: bls.iter().find(|p| file_name(p) != SIDE_BACKLIGHT).cloned(),
             side_bl: bls.iter().find(|p| file_name(p) == SIDE_BACKLIGHT).cloned(),
-            main_lcd: lcds.iter().find(|p| !file_name(p).ends_with("-dss")).cloned(),
-            side_lcd: lcds.iter().find(|p| file_name(p).ends_with("-dss")).cloned(),
+            main_lcd: lcds
+                .iter()
+                .find(|p| !file_name(p).ends_with("-dss"))
+                .cloned(),
+            side_lcd: lcds
+                .iter()
+                .find(|p| file_name(p).ends_with("-dss"))
+                .cloned(),
         };
         if b.main_bl.is_none() {
             return Err(HalError::Unavailable("no backlight class device".into()));
@@ -105,14 +119,18 @@ fn write_value(path: &Path, v: u32) -> Result<()> {
 impl Backlight for SysBacklight {
     fn max_brightness(&self, screen: Screen) -> u8 {
         match self.bl(screen) {
-            Ok(p) => read_u32(&p.join("max_brightness")).map(|v| v.min(255) as u8).unwrap_or(0),
+            Ok(p) => read_u32(&p.join("max_brightness"))
+                .map(|v| v.min(255) as u8)
+                .unwrap_or(0),
             Err(_) => 0,
         }
     }
 
     fn brightness(&self, screen: Screen) -> Result<u8> {
         let p = self.bl(screen)?.join("brightness");
-        read_u32(&p).map(|v| v.min(255) as u8).map_err(|e| HalError::io(p.display().to_string(), e))
+        read_u32(&p)
+            .map(|v| v.min(255) as u8)
+            .map_err(|e| HalError::io(p.display().to_string(), e))
     }
 
     fn set_brightness(&mut self, screen: Screen, level: u8) -> Result<()> {
@@ -132,7 +150,11 @@ impl Backlight for SysBacklight {
     /// Contrast is the stock setting's level (0..=10), mapped to the raw
     /// controller value by the stock tables (see [`contrast_raw`]).
     fn max_contrast(&self, screen: Screen) -> u8 {
-        if self.lcd(screen).is_ok() { CONTRAST_LEVELS } else { 0 }
+        if self.lcd(screen).is_ok() {
+            CONTRAST_LEVELS
+        } else {
+            0
+        }
     }
 
     fn contrast(&self, screen: Screen) -> Result<u8> {
@@ -200,14 +222,23 @@ impl SysLamps {
     pub fn open() -> Result<SysLamps> {
         let mut lamps: Vec<SysLamp> = Vec::new();
         for dir in class_entries("leds") {
-            let Some((lamp, red)) = parse_led_name(file_name(&dir)) else { continue };
-            let Ok(f) = std::fs::OpenOptions::new().write(true).open(dir.join("brightness")) else {
+            let Some((lamp, red)) = parse_led_name(file_name(&dir)) else {
+                continue;
+            };
+            let Ok(f) = std::fs::OpenOptions::new()
+                .write(true)
+                .open(dir.join("brightness"))
+            else {
                 continue;
             };
             let idx = match lamps.iter().position(|l| l.lamp == lamp) {
                 Some(i) => i,
                 None => {
-                    lamps.push(SysLamp { lamp, red: None, green: None });
+                    lamps.push(SysLamp {
+                        lamp,
+                        red: None,
+                        green: None,
+                    });
                     lamps.len() - 1
                 }
             };
@@ -218,7 +249,9 @@ impl SysLamps {
             }
         }
         if lamps.is_empty() {
-            return Err(HalError::Unavailable("no phone lamps under /sys/class/leds".into()));
+            return Err(HalError::Unavailable(
+                "no phone lamps under /sys/class/leds".into(),
+            ));
         }
         lamps.sort_by_key(|l| l.lamp);
         Ok(SysLamps { lamps })
@@ -228,7 +261,8 @@ impl SysLamps {
 fn led_write(f: &mut Option<File>, on: bool) -> Result<()> {
     if let Some(f) = f {
         // The LED core clamps to max_brightness; these lamps are on/off.
-        f.write_all(if on { b"255" } else { b"0" }).map_err(|e| HalError::io("LED brightness", e))?;
+        f.write_all(if on { b"255" } else { b"0" })
+            .map_err(|e| HalError::io("LED brightness", e))?;
     }
     Ok(())
 }
@@ -239,7 +273,9 @@ impl Lamps for SysLamps {
     }
 
     fn set(&mut self, lamp: Lamp, color: LampColor) -> Result<()> {
-        let Some(l) = self.lamps.iter_mut().find(|l| l.lamp == lamp) else { return Ok(()) };
+        let Some(l) = self.lamps.iter_mut().find(|l| l.lamp == lamp) else {
+            return Ok(());
+        };
         let (red, green) = match color {
             LampColor::Off => (false, false),
             LampColor::Red => (true, false),
@@ -258,22 +294,41 @@ mod tests {
     /// The stock tables, as read from `/app/bin/phone` of 2_9_26.
     #[test]
     fn contrast_levels_follow_the_stock_tables() {
-        let small: Vec<u32> = (0..=10).map(|l| contrast_raw(Model::D40, Screen::Main, l)).collect();
-        assert_eq!(small, [240, 242, 244, 246, 248, 250, 252, 254, 256, 258, 260]);
+        let small: Vec<u32> = (0..=10)
+            .map(|l| contrast_raw(Model::D40, Screen::Main, l))
+            .collect();
+        assert_eq!(
+            small,
+            [240, 242, 244, 246, 248, 250, 252, 254, 256, 258, 260]
+        );
         for m in [Model::D45, Model::D50] {
             assert_eq!(contrast_raw(m, Screen::Main, 5), 250);
         }
-        let large: Vec<u32> = (0..=10).map(|l| contrast_raw(Model::D70, Screen::Main, l)).collect();
-        assert_eq!(large, [324, 328, 332, 336, 340, 344, 348, 352, 356, 360, 364]);
-        let side: Vec<u32> = (0..=10).map(|l| contrast_raw(Model::D70, Screen::Side, l)).collect();
-        assert_eq!(side, [120, 122, 124, 126, 128, 130, 132, 134, 136, 138, 140]);
+        let large: Vec<u32> = (0..=10)
+            .map(|l| contrast_raw(Model::D70, Screen::Main, l))
+            .collect();
+        assert_eq!(
+            large,
+            [324, 328, 332, 336, 340, 344, 348, 352, 356, 360, 364]
+        );
+        let side: Vec<u32> = (0..=10)
+            .map(|l| contrast_raw(Model::D70, Screen::Side, l))
+            .collect();
+        assert_eq!(
+            side,
+            [120, 122, 124, 126, 128, 130, 132, 134, 136, 138, 140]
+        );
         // Above the scale is the top of the scale, never a larger raw value.
         assert_eq!(contrast_raw(Model::D40, Screen::Main, 200), 260);
     }
 
     #[test]
     fn contrast_levels_read_back() {
-        for (m, s) in [(Model::D40, Screen::Main), (Model::D70, Screen::Main), (Model::D70, Screen::Side)] {
+        for (m, s) in [
+            (Model::D40, Screen::Main),
+            (Model::D70, Screen::Main),
+            (Model::D70, Screen::Side),
+        ] {
             for l in 0..=10 {
                 assert_eq!(contrast_level(m, s, contrast_raw(m, s, l)), l);
             }
@@ -294,7 +349,10 @@ mod tests {
         assert_eq!(parse_led_name("red:blf-9"), Some((Lamp::Blf(9), true)));
         assert_eq!(parse_led_name("green:mail"), Some((Lamp::Message, false)));
         assert_eq!(parse_led_name("red:mute"), Some((Lamp::Mute, true)));
-        assert_eq!(parse_led_name("green:headset"), Some((Lamp::Headset, false)));
+        assert_eq!(
+            parse_led_name("green:headset"),
+            Some((Lamp::Headset, false))
+        );
         assert_eq!(parse_led_name("red:speaker"), Some((Lamp::Speaker, true)));
         assert_eq!(parse_led_name("red:status"), Some((Lamp::Message, true)));
         assert_eq!(parse_led_name("green:status"), Some((Lamp::Message, false)));

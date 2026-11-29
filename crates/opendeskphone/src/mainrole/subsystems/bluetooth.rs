@@ -19,12 +19,12 @@
 
 use std::path::PathBuf;
 
+use log::{info, warn};
 use opendeskphone_bt::{Addr, CallState as BtCall, Command as Bt, Event as BtEvent};
 use opendeskphone_state::{
-    Audio, AudioPath, BluetoothDevice, BluetoothPairing, CallState, Calls, Command, CommandError, Direction, Domain, HeadsetKind,
-    Reply, Topic, VolumeTarget,
+    Audio, AudioPath, BluetoothDevice, BluetoothPairing, CallState, Calls, Command, CommandError,
+    Direction, Domain, HeadsetKind, Reply, Topic, VolumeTarget,
 };
-use log::{info, warn};
 use tokio::sync::mpsc;
 
 use super::audio::AudioService;
@@ -39,7 +39,9 @@ const HEADSET_STEPS: u32 = 15;
 /// then a call being set up, then a connected one.
 pub fn headset_call_state(calls: &Calls) -> BtCall {
     let live = || calls.calls.iter().filter(|c| !c.state.is_ended());
-    if let Some(c) = live().find(|c| c.state == CallState::Ringing && c.direction == Direction::Incoming) {
+    if let Some(c) =
+        live().find(|c| c.state == CallState::Ringing && c.direction == Direction::Incoming)
+    {
         let number = Some(c.remote.number.clone()).filter(|n| !n.is_empty());
         return BtCall::Incoming { number };
     }
@@ -49,7 +51,12 @@ pub fn headset_call_state(calls: &Calls) -> BtCall {
     if live().any(|c| matches!(c.state, CallState::Dialing | CallState::Proceeding)) {
         return BtCall::Dialing;
     }
-    if live().any(|c| matches!(c.state, CallState::Active | CallState::Held { .. } | CallState::Transferring)) {
+    if live().any(|c| {
+        matches!(
+            c.state,
+            CallState::Active | CallState::Held { .. } | CallState::Transferring
+        )
+    }) {
         return BtCall::Active;
     }
     BtCall::Idle
@@ -65,7 +72,11 @@ pub fn from_headset_volume(level: u8, max: u8) -> u8 {
 }
 
 fn device(addr: Addr, name: &str, rssi: i8) -> BluetoothDevice {
-    BluetoothDevice { addr: addr.to_string(), name: name.to_string(), rssi }
+    BluetoothDevice {
+        addr: addr.to_string(),
+        name: name.to_string(),
+        rssi,
+    }
 }
 
 struct Service {
@@ -85,8 +96,11 @@ impl Service {
     }
 
     fn publish_paired(&self) {
-        let paired: Vec<BluetoothDevice> =
-            opendeskphone_bt::store::Store::open(&self.dir).devices().iter().map(|d| device(d.key.addr, &d.name, 0)).collect();
+        let paired: Vec<BluetoothDevice> = opendeskphone_bt::store::Store::open(&self.dir)
+            .devices()
+            .iter()
+            .map(|d| device(d.key.addr, &d.name, 0))
+            .collect();
         self.update(|s| s.paired = paired);
     }
 
@@ -94,19 +108,37 @@ impl Service {
         let text = addr.to_string();
         self.ctx
             .store
-            .read::<State, _>(|s| s.found.iter().chain(s.paired.iter()).find(|d| d.addr == text).map(|d| d.name.clone()))
+            .read::<State, _>(|s| {
+                s.found
+                    .iter()
+                    .chain(s.paired.iter())
+                    .find(|d| d.addr == text)
+                    .map(|d| d.name.clone())
+            })
             .unwrap_or_default()
     }
 
     fn on_event(&mut self, event: BtEvent) {
         let store = &self.ctx.store;
         match event {
-            BtEvent::Adapter { present, powered, address } => {
-                info!("bluetooth: controller {}{}", if present { "present" } else { "absent" }, if powered { ", on" } else { "" });
+            BtEvent::Adapter {
+                present,
+                powered,
+                address,
+            } => {
+                info!(
+                    "bluetooth: controller {}{}",
+                    if present { "present" } else { "absent" },
+                    if powered { ", on" } else { "" }
+                );
                 self.update(|s| {
                     s.present = present;
                     s.powered = powered;
-                    s.address = if present { address.to_string() } else { String::new() };
+                    s.address = if present {
+                        address.to_string()
+                    } else {
+                        String::new()
+                    };
                     if !powered {
                         s.discovering = false;
                         s.connected.clear();
@@ -115,7 +147,9 @@ impl Service {
                 });
             }
             BtEvent::Discovering(on) => self.update(|s| s.discovering = on),
-            BtEvent::DeviceFound { addr, name, rssi, .. } => self.update(|s| {
+            BtEvent::DeviceFound {
+                addr, name, rssi, ..
+            } => self.update(|s| {
                 let text = addr.to_string();
                 match s.found.iter_mut().find(|d| d.addr == text) {
                     Some(d) => {
@@ -124,20 +158,40 @@ impl Service {
                             d.name = name;
                         }
                     }
-                    None => s.found.push(device(addr, name.as_deref().unwrap_or(""), rssi)),
+                    None => s
+                        .found
+                        .push(device(addr, name.as_deref().unwrap_or(""), rssi)),
                 }
                 s.found.sort_by_key(|d| std::cmp::Reverse(d.rssi));
             }),
             BtEvent::PairingConfirm { addr, passkey } => {
                 let name = self.name_of(addr);
-                self.update(|s| s.pairing = Some(BluetoothPairing { addr: addr.to_string(), name, passkey, pin_needed: false }));
+                self.update(|s| {
+                    s.pairing = Some(BluetoothPairing {
+                        addr: addr.to_string(),
+                        name,
+                        passkey,
+                        pin_needed: false,
+                    })
+                });
                 // The question is for the user: bring it to the screen.
-                store.post(Command::ShowScreen { name: "bluetooth".into() });
+                store.post(Command::ShowScreen {
+                    name: "bluetooth".into(),
+                });
             }
             BtEvent::PinRequest { addr } => {
                 let name = self.name_of(addr);
-                self.update(|s| s.pairing = Some(BluetoothPairing { addr: addr.to_string(), name, passkey: None, pin_needed: true }));
-                store.post(Command::ShowScreen { name: "bluetooth".into() });
+                self.update(|s| {
+                    s.pairing = Some(BluetoothPairing {
+                        addr: addr.to_string(),
+                        name,
+                        passkey: None,
+                        pin_needed: true,
+                    })
+                });
+                store.post(Command::ShowScreen {
+                    name: "bluetooth".into(),
+                });
             }
             BtEvent::Paired { addr, name } => {
                 info!("bluetooth: paired with {addr} '{name}'");
@@ -151,7 +205,11 @@ impl Service {
             BtEvent::PairFailed { addr } => {
                 warn!("bluetooth: pairing with {addr} failed");
                 let name = self.name_of(addr);
-                let who = if name.is_empty() { addr.to_string() } else { name };
+                let who = if name.is_empty() {
+                    addr.to_string()
+                } else {
+                    name
+                };
                 self.update(|s| {
                     s.pairing = None;
                     s.pairing_with.clear();
@@ -194,17 +252,32 @@ impl Service {
             BtEvent::HangUp => self.hang_up(),
             BtEvent::Button => {
                 // The one button of a Headset-profile device.
-                if store.read::<Calls, _>(|c| c.ringing().next().is_some()) { self.answer() } else { self.hang_up() }
+                if store.read::<Calls, _>(|c| c.ringing().next().is_some()) {
+                    self.answer()
+                } else {
+                    self.hang_up()
+                }
             }
             BtEvent::Dial(number) => {
-                store.post(Command::Dial { target: number, account: None, path: Some(AudioPath::Headset) });
+                store.post(Command::Dial {
+                    target: number,
+                    account: None,
+                    path: Some(AudioPath::Headset),
+                });
             }
             BtEvent::Redial => {
-                store.post(Command::SetAudioPath { path: AudioPath::Headset });
+                store.post(Command::SetAudioPath {
+                    path: AudioPath::Headset,
+                });
                 store.post(Command::Redial);
             }
             BtEvent::Dtmf(digit) => {
-                if let Some(call) = store.read::<Calls, _>(|c| c.calls.iter().find(|c| c.state == CallState::Active).map(|c| c.id)) {
+                if let Some(call) = store.read::<Calls, _>(|c| {
+                    c.calls
+                        .iter()
+                        .find(|c| c.state == CallState::Active)
+                        .map(|c| c.id)
+                }) {
                     store.post(Command::Dtmf { call, digit });
                 }
             }
@@ -212,7 +285,10 @@ impl Service {
                 let level = from_headset_volume(level, opendeskphone_state::VOLUME_MAX);
                 // Not echoed back to the headset.
                 self.told_volume = Some(to_headset_volume(level, opendeskphone_state::VOLUME_MAX));
-                store.post(Command::SetVolume { target: VolumeTarget::Headset, level });
+                store.post(Command::SetVolume {
+                    target: VolumeTarget::Headset,
+                    level,
+                });
             }
             // The headset's own microphone gain; the phone has nothing to set.
             BtEvent::MicVolume(_) => {}
@@ -220,9 +296,15 @@ impl Service {
     }
 
     fn answer(&self) {
-        let ringing = self.ctx.store.read::<Calls, _>(|c| c.ringing().next().map(|c| c.id));
+        let ringing = self
+            .ctx
+            .store
+            .read::<Calls, _>(|c| c.ringing().next().map(|c| c.id));
         if let Some(call) = ringing {
-            self.ctx.store.post(Command::Answer { call, path: Some(AudioPath::Headset) });
+            self.ctx.store.post(Command::Answer {
+                call,
+                path: Some(AudioPath::Headset),
+            });
         }
     }
 
@@ -231,7 +313,12 @@ impl Service {
     fn hang_up(&self) {
         let target = self.ctx.store.read::<Calls, _>(|c| {
             let ringing = c.ringing().next().map(|c| (c.id, true));
-            ringing.or_else(|| c.focused().filter(|c| !c.state.is_ended()).or_else(|| c.live().next()).map(|c| (c.id, false)))
+            ringing.or_else(|| {
+                c.focused()
+                    .filter(|c| !c.state.is_ended())
+                    .or_else(|| c.live().next())
+                    .map(|c| (c.id, false))
+            })
         });
         match target {
             Some((call, true)) => self.ctx.store.post(Command::Reject { call, busy: false }),
@@ -246,12 +333,18 @@ impl Service {
         if !connected {
             return;
         }
-        let (call, live) = self.ctx.store.read::<Calls, _>(|c| (headset_call_state(c), c.live().next().is_some()));
+        let (call, live) = self
+            .ctx
+            .store
+            .read::<Calls, _>(|c| (headset_call_state(c), c.live().next().is_some()));
         if call != self.told_call {
             self.bt.send(Bt::SetCallState(call.clone()));
             self.told_call = call;
         }
-        let (on_headset, volume) = self.ctx.store.read::<Audio, _>(|a| (a.path == AudioPath::Headset, a.headset_volume));
+        let (on_headset, volume) = self
+            .ctx
+            .store
+            .read::<Audio, _>(|a| (a.path == AudioPath::Headset, a.headset_volume));
         let audio = live && on_headset;
         if audio != self.told_audio {
             self.bt.send(Bt::SetAudio(audio));
@@ -265,7 +358,10 @@ impl Service {
     }
 
     fn command(&mut self, cmd: Command) -> Result<Reply, CommandError> {
-        let addr = |text: &str| text.parse::<Addr>().map_err(|()| CommandError::Invalid(format!("'{text}' is not a Bluetooth address")));
+        let addr = |text: &str| {
+            text.parse::<Addr>()
+                .map_err(|()| CommandError::Invalid(format!("'{text}' is not a Bluetooth address")))
+        };
         match cmd {
             Command::BluetoothDiscovery { on } => {
                 // A new search starts afresh: the devices of the last one
@@ -276,7 +372,11 @@ impl Service {
                         s.error.clear();
                     });
                 }
-                self.bt.send(if on { Bt::StartDiscovery } else { Bt::StopDiscovery });
+                self.bt.send(if on {
+                    Bt::StartDiscovery
+                } else {
+                    Bt::StopDiscovery
+                });
             }
             Command::BluetoothPair { addr: a } => {
                 let a = addr(&a)?;
@@ -286,19 +386,30 @@ impl Service {
                 });
                 self.bt.send(Bt::Pair(a));
             }
-            Command::BluetoothAnswerPairing { addr: a, accept, pin } => {
+            Command::BluetoothAnswerPairing {
+                addr: a,
+                accept,
+                pin,
+            } => {
                 let a = addr(&a)?;
                 let question = self.ctx.store.read::<State, _>(|s| s.pairing.clone());
                 match question {
                     Some(q) if q.addr == a.to_string() => {
                         self.bt.send(if q.pin_needed {
-                            Bt::Pin { addr: a, pin: if accept { pin } else { None } }
+                            Bt::Pin {
+                                addr: a,
+                                pin: if accept { pin } else { None },
+                            }
                         } else {
                             Bt::ConfirmPairing { addr: a, accept }
                         });
                         self.update(|s| s.pairing = None);
                     }
-                    _ => return Err(CommandError::Invalid("no pairing is waiting for that device".into())),
+                    _ => {
+                        return Err(CommandError::Invalid(
+                            "no pairing is waiting for that device".into(),
+                        ));
+                    }
                 }
             }
             Command::BluetoothUnpair { addr: a } => self.bt.send(Bt::Unpair(addr(&a)?)),
@@ -312,7 +423,10 @@ impl Service {
 
 async fn run(mut service: Service, mut events: mpsc::UnboundedReceiver<BtEvent>) {
     let commands = service.ctx.store.handle(Domain::Bluetooth);
-    let changes = service.ctx.store.subscribe(opendeskphone_state::TopicSet::of(Topic::Calls).with(Topic::Audio));
+    let changes = service
+        .ctx
+        .store
+        .subscribe(opendeskphone_state::TopicSet::of(Topic::Calls).with(Topic::Audio));
     loop {
         tokio::select! {
             Some(event) = events.recv() => service.on_event(event),
@@ -339,7 +453,10 @@ pub fn start(ctx: &Context, audio: AudioService) {
         return;
     }
     if ctx.sim {
-        tokio::spawn(refuse(ctx.clone(), "the simulator has no Bluetooth controller"));
+        tokio::spawn(refuse(
+            ctx.clone(),
+            "the simulator has no Bluetooth controller",
+        ));
         return;
     }
     let dir = ctx.paths.own_dir().join("bluetooth");
@@ -370,7 +487,15 @@ pub fn start(ctx: &Context, audio: AudioService) {
             return;
         }
     };
-    let service = Service { ctx: ctx.clone(), audio, bt, dir, told_call: BtCall::Idle, told_audio: false, told_volume: None };
+    let service = Service {
+        ctx: ctx.clone(),
+        audio,
+        bt,
+        dir,
+        told_call: BtCall::Idle,
+        told_audio: false,
+        told_volume: None,
+    };
     service.publish_paired();
     tokio::spawn(run(service, rx));
 }
@@ -383,7 +508,15 @@ mod tests {
     fn calls(states: &[(CallState, Direction)]) -> Calls {
         let mut c = Calls::default();
         for (i, (state, direction)) in states.iter().enumerate() {
-            let mut call = Call::new(CallId(i as u32 + 1), AccountId(0), *direction, Party { number: "1002".into(), ..Default::default() });
+            let mut call = Call::new(
+                CallId(i as u32 + 1),
+                AccountId(0),
+                *direction,
+                Party {
+                    number: "1002".into(),
+                    ..Default::default()
+                },
+            );
             call.state = state.clone();
             c.calls.push(call);
         }
@@ -394,15 +527,46 @@ mod tests {
     fn call_state_for_the_headset() {
         use Direction::*;
         assert_eq!(headset_call_state(&calls(&[])), BtCall::Idle);
-        assert_eq!(headset_call_state(&calls(&[(CallState::Ringing, Incoming)])), BtCall::Incoming { number: Some("1002".into()) });
-        assert_eq!(headset_call_state(&calls(&[(CallState::Dialing, Outgoing)])), BtCall::Dialing);
-        assert_eq!(headset_call_state(&calls(&[(CallState::Ringback { early_media: false }, Outgoing)])), BtCall::Alerting);
-        assert_eq!(headset_call_state(&calls(&[(CallState::Active, Outgoing)])), BtCall::Active);
-        assert_eq!(headset_call_state(&calls(&[(CallState::Held { local: true, remote: false }, Outgoing)])), BtCall::Active);
+        assert_eq!(
+            headset_call_state(&calls(&[(CallState::Ringing, Incoming)])),
+            BtCall::Incoming {
+                number: Some("1002".into())
+            }
+        );
+        assert_eq!(
+            headset_call_state(&calls(&[(CallState::Dialing, Outgoing)])),
+            BtCall::Dialing
+        );
+        assert_eq!(
+            headset_call_state(&calls(&[(
+                CallState::Ringback { early_media: false },
+                Outgoing
+            )])),
+            BtCall::Alerting
+        );
+        assert_eq!(
+            headset_call_state(&calls(&[(CallState::Active, Outgoing)])),
+            BtCall::Active
+        );
+        assert_eq!(
+            headset_call_state(&calls(&[(
+                CallState::Held {
+                    local: true,
+                    remote: false
+                },
+                Outgoing
+            )])),
+            BtCall::Active
+        );
         // A second call ringing in wins over the one in conversation.
         assert_eq!(
-            headset_call_state(&calls(&[(CallState::Active, Outgoing), (CallState::Ringing, Incoming)])),
-            BtCall::Incoming { number: Some("1002".into()) }
+            headset_call_state(&calls(&[
+                (CallState::Active, Outgoing),
+                (CallState::Ringing, Incoming)
+            ])),
+            BtCall::Incoming {
+                number: Some("1002".into())
+            }
         );
     }
 

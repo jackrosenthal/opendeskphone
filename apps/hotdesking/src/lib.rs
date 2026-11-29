@@ -64,7 +64,10 @@ impl HotDesk {
         if user.is_empty() {
             // (Touch: "Log in" is a button.)
             let softkeys = if has_keys() {
-                vec![Softkey::new(SK_LOGIN, "Log In"), Softkey::new(SK_EXIT, "Cancel")]
+                vec![
+                    Softkey::new(SK_LOGIN, "Log In"),
+                    Softkey::new(SK_EXIT, "Cancel"),
+                ]
             } else {
                 Vec::new()
             };
@@ -85,7 +88,10 @@ impl HotDesk {
                 "Hot Desking",
                 &format!("Logged in as {user}."),
                 &if has_keys() {
-                    vec![Softkey::new(SK_LOGOUT, "Log Out"), Softkey::new(SK_EXIT, "Exit")]
+                    vec![
+                        Softkey::new(SK_LOGOUT, "Log Out"),
+                        Softkey::new(SK_EXIT, "Exit"),
+                    ]
                 } else {
                     Vec::new()
                 },
@@ -146,10 +152,19 @@ impl HotDesk {
     fn ask_logout(&mut self) {
         let question = format!("Log {} out of this phone?", hotdesk::current_user());
         if has_keys() {
-            Message::show("Log Out", &question, &keys(&[Softkey::new(SK_YES, "Yes"), Softkey::new(SK_NO, "No")]));
+            Message::show(
+                "Log Out",
+                &question,
+                &keys(&[Softkey::new(SK_YES, "Yes"), Softkey::new(SK_NO, "No")]),
+            );
         } else {
             self.button = None;
-            self.confirm = Some(nav::Confirm::show("Log Out", &question, "Log out", Look::Primary));
+            self.confirm = Some(nav::Confirm::show(
+                "Log Out",
+                &question,
+                "Log out",
+                Look::Primary,
+            ));
         }
         self.screen = Screen::Confirm;
     }
@@ -159,7 +174,10 @@ impl HotDesk {
         if let Some(yes) = self.confirm.as_mut().and_then(|c| c.touched(w, t)) {
             return self.handle(Event::Softkey(if yes { SK_YES } else { SK_NO }));
         }
-        let tapped = self.button.as_mut().and_then(|(b, id)| b.touched(w, t).then_some(*id));
+        let tapped = self
+            .button
+            .as_mut()
+            .and_then(|(b, id)| b.touched(w, t).then_some(*id));
         if let Some(id) = tapped {
             self.handle(Event::Softkey(id));
         }

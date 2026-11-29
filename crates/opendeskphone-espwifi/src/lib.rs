@@ -249,7 +249,11 @@ impl Build {
     }
 
     pub fn version(&self) -> &str {
-        let n = self.version.iter().position(|&b| b == 0).unwrap_or(self.version.len());
+        let n = self
+            .version
+            .iter()
+            .position(|&b| b == 0)
+            .unwrap_or(self.version.len());
         core::str::from_utf8(&self.version[..n]).unwrap_or("?")
     }
 }
@@ -426,22 +430,35 @@ pub enum ToAdapter<'a> {
     /// A heartbeat and the credits of every channel.
     Credit(Credits),
     /// Starts a session; the version is [`VERSION`].
-    Hello { capabilities: u32 },
+    Hello {
+        capabilities: u32,
+    },
     /// The adapter answers with [`ToHost::BaudAck`], then changes its rate.
     SetBaud(u32),
     /// List the networks in range, or with an SSID, probe for that one.
-    Scan { id: u8, ssid: &'a [u8] },
+    Scan {
+        id: u8,
+        ssid: &'a [u8],
+    },
     Join(Join<'a>),
-    Leave { id: u8 },
+    Leave {
+        id: u8,
+    },
     Ethernet(&'a [u8]),
     /// Replace the inactive app slot with an image of `size` bytes whose
     /// SHA-256 is `sha256`, which [`ToAdapter::UpdateData`] carries.  Starts
     /// over an update under way.
-    UpdateBegin { size: u32, sha256: [u8; 32] },
+    UpdateBegin {
+        size: u32,
+        sha256: [u8; 32],
+    },
     /// The image's bytes from `offset`, which must be the adapter's
     /// [`UpdateStatus::received`]; the adapter drops others and answers
     /// with the adapter's status.
-    UpdateData { offset: u32, data: &'a [u8] },
+    UpdateData {
+        offset: u32,
+        data: &'a [u8],
+    },
     /// The whole image is sent: check the image, and with
     /// [`UpdateState::Installed`] restart into the image.
     UpdateEnd,
@@ -525,7 +542,9 @@ impl Message for ToAdapter<'_> {
             ToAdapter::Credit(_) | ToAdapter::Hello { .. } | ToAdapter::SetBaud(_) => channel::LINK,
             ToAdapter::Scan { .. } | ToAdapter::Join(_) | ToAdapter::Leave { .. } => channel::WIFI,
             ToAdapter::Ethernet(_) => channel::ETHERNET,
-            ToAdapter::UpdateBegin { .. } | ToAdapter::UpdateData { .. } | ToAdapter::UpdateEnd => channel::UPDATE,
+            ToAdapter::UpdateBegin { .. } | ToAdapter::UpdateData { .. } | ToAdapter::UpdateEnd => {
+                channel::UPDATE
+            }
         }
     }
 
@@ -663,14 +682,19 @@ impl Message for ToHost<'_> {
 /// When `out` is too small for the frame.
 pub fn encode(msg: &impl Message, seq: u16, limit: u16, out: &mut [u8]) -> usize {
     out[0] = 0;
-    let mut sink = Sink { cobs: CobsEncoder::new(&mut out[1..]), crc: CRC.digest() };
+    let mut sink = Sink {
+        cobs: CobsEncoder::new(&mut out[1..]),
+        crc: CRC.digest(),
+    };
     sink.u8(msg.channel());
     sink.u8(msg.kind());
     sink.u16(seq);
     sink.u16(limit);
     msg.write(&mut SinkRef(&mut sink));
     let crc = sink.crc.finalize();
-    sink.cobs.push(&crc.to_le_bytes()).expect("frame buffer too small");
+    sink.cobs
+        .push(&crc.to_le_bytes())
+        .expect("frame buffer too small");
     let n = sink.cobs.finalize() + 1;
     out[n] = 0;
     n + 1
@@ -734,13 +758,21 @@ impl<'a> Reader<'a> {
         let mut version = [0u8; 32];
         let n = v.len().min(version.len());
         version[..n].copy_from_slice(&v[..n]);
-        Ok(Build { chip, version, id: self.take(32)?.try_into().unwrap() })
+        Ok(Build {
+            chip,
+            version,
+            id: self.take(32)?.try_into().unwrap(),
+        })
     }
 
     fn credits(&mut self) -> Result<Credits, Error> {
         let mut c = Credits::default();
         while !self.0.is_empty() {
-            let e = Credit { channel: self.u8()?, next: self.u16()?, limit: self.u16()? };
+            let e = Credit {
+                channel: self.u8()?,
+                next: self.u16()?,
+                limit: self.u16()?,
+            };
             if (c.len as usize) < Credits::MAX {
                 c.entries[c.len as usize] = e;
                 c.len += 1;
@@ -762,10 +794,15 @@ impl<'a> Frame<'a> {
             (channel::LINK, kind::HOST_HELLO) => {
                 r.magic()?;
                 r.u8()?;
-                ToAdapter::Hello { capabilities: r.u32()? }
+                ToAdapter::Hello {
+                    capabilities: r.u32()?,
+                }
             }
             (channel::LINK, kind::SET_BAUD) => ToAdapter::SetBaud(r.u32()?),
-            (channel::WIFI, kind::SCAN) => ToAdapter::Scan { id: r.u8()?, ssid: r.bytes()? },
+            (channel::WIFI, kind::SCAN) => ToAdapter::Scan {
+                id: r.u8()?,
+                ssid: r.bytes()?,
+            },
             (channel::WIFI, kind::JOIN) => {
                 let id = r.u8()?;
                 let flags = r.u8()?;
@@ -790,10 +827,14 @@ impl<'a> Frame<'a> {
             }
             (channel::WIFI, kind::LEAVE) => ToAdapter::Leave { id: r.u8()? },
             (channel::ETHERNET, kind::FRAME) => ToAdapter::Ethernet(self.payload),
-            (channel::UPDATE, kind::UPDATE_BEGIN) => {
-                ToAdapter::UpdateBegin { size: r.u32()?, sha256: r.take(32)?.try_into().unwrap() }
-            }
-            (channel::UPDATE, kind::UPDATE_DATA) => ToAdapter::UpdateData { offset: r.u32()?, data: r.0 },
+            (channel::UPDATE, kind::UPDATE_BEGIN) => ToAdapter::UpdateBegin {
+                size: r.u32()?,
+                sha256: r.take(32)?.try_into().unwrap(),
+            },
+            (channel::UPDATE, kind::UPDATE_DATA) => ToAdapter::UpdateData {
+                offset: r.u32()?,
+                data: r.0,
+            },
             (channel::UPDATE, kind::UPDATE_END) => ToAdapter::UpdateEnd,
             (channel::LINK | channel::WIFI | channel::ETHERNET | channel::UPDATE, k) => {
                 return Err(Error::UnknownKind(k));
@@ -814,7 +855,11 @@ impl<'a> Frame<'a> {
                     mac: r.mac()?,
                     max_baud: r.u32()?,
                     boot_id: r.u32()?,
-                    build: if r.0.is_empty() { None } else { Some(r.build()?) },
+                    build: if r.0.is_empty() {
+                        None
+                    } else {
+                        Some(r.build()?)
+                    },
                 })
             }
             (channel::LINK, kind::BAUD_ACK) => ToHost::BaudAck(r.u32()?),
@@ -842,9 +887,10 @@ impl<'a> Frame<'a> {
                 code: r.u16()?,
             }),
             (channel::ETHERNET, kind::FRAME) => ToHost::Ethernet(self.payload),
-            (channel::UPDATE, kind::UPDATE_STATUS) => {
-                ToHost::UpdateStatus(UpdateStatus { state: UpdateState::from_byte(r.u8()?)?, received: r.u32()? })
-            }
+            (channel::UPDATE, kind::UPDATE_STATUS) => ToHost::UpdateStatus(UpdateStatus {
+                state: UpdateState::from_byte(r.u8()?)?,
+                received: r.u32()?,
+            }),
             (channel::LINK | channel::WIFI | channel::ETHERNET | channel::UPDATE, k) => {
                 return Err(Error::UnknownKind(k));
             }
@@ -880,7 +926,12 @@ impl<const N: usize> Default for Decoder<N> {
 
 impl<const N: usize> Decoder<N> {
     pub const fn new() -> Self {
-        Self { state: DecoderState::Idle, buf: [0; N], len: 0, skip: false }
+        Self {
+            state: DecoderState::Idle,
+            buf: [0; N],
+            len: 0,
+            skip: false,
+        }
     }
 
     /// Forget a partly received frame, e.g., after a rate change.
@@ -1009,7 +1060,11 @@ pub struct RxWindow {
 
 impl RxWindow {
     pub const fn new(slots: u16) -> Self {
-        Self { next: 0, slots, held: 0 }
+        Self {
+            next: 0,
+            slots,
+            held: 0,
+        }
     }
 
     pub fn slots(&self) -> u16 {
@@ -1059,17 +1114,27 @@ pub struct Channel {
 
 impl Channel {
     pub const fn new(id: u8, slots: u16) -> Self {
-        Self { id, tx: TxWindow::new(), rx: RxWindow::new(slots), advertised: 0 }
+        Self {
+            id,
+            tx: TxWindow::new(),
+            rx: RxWindow::new(slots),
+            advertised: 0,
+        }
     }
 
     pub fn credit(&self) -> Credit {
-        Credit { channel: self.id, next: self.tx.next(), limit: self.rx.limit() }
+        Credit {
+            channel: self.id,
+            next: self.tx.next(),
+            limit: self.rx.limit(),
+        }
     }
 
     /// Half the slots were freed since the limit was last sent.  Never for
     /// a channel without slots.
     pub fn credit_due(&self) -> bool {
-        self.rx.slots() > 0 && self.rx.limit().wrapping_sub(self.advertised) >= self.rx.slots().div_ceil(2)
+        self.rx.slots() > 0
+            && self.rx.limit().wrapping_sub(self.advertised) >= self.rx.slots().div_ceil(2)
     }
 
     /// Take a [`Credits`] entry for this channel.
@@ -1125,7 +1190,10 @@ mod tests {
     /// `check` of each good frame in `bytes`.
     fn decoded<T>(bytes: &[u8], mut check: impl FnMut(Frame<'_>) -> T) -> Vec<T> {
         let mut d = Decoder::<MAX_FRAME>::new();
-        bytes.iter().filter_map(|&b| d.feed(b).and_then(|r| r.ok()).map(&mut check)).collect()
+        bytes
+            .iter()
+            .filter_map(|&b| d.feed(b).and_then(|r| r.ok()).map(&mut check))
+            .collect()
     }
 
     #[test]
@@ -1136,7 +1204,10 @@ mod tests {
         assert_eq!(bytes[0], 0);
         assert_eq!(*bytes.last().unwrap(), 0);
         assert!(!bytes[1..bytes.len() - 1].contains(&0));
-        assert_eq!(frames(&bytes), [Ok((channel::ETHERNET, kind::FRAME, 0xfffe, 3, eth))]);
+        assert_eq!(
+            frames(&bytes),
+            [Ok((channel::ETHERNET, kind::FRAME, 0xfffe, 3, eth))]
+        );
     }
 
     #[test]
@@ -1148,7 +1219,10 @@ mod tests {
                 let mut bytes = good.clone();
                 bytes[i] ^= 1 << bit;
                 let got = frames(&bytes);
-                assert!(got.iter().all(|r| r.is_err()), "byte {i} bit {bit}: {got:?}");
+                assert!(
+                    got.iter().all(|r| r.is_err()),
+                    "byte {i} bit {bit}: {got:?}"
+                );
                 crc_errors += got.contains(&Err(DecodeError::Crc)) as u32;
             }
         }
@@ -1165,7 +1239,16 @@ mod tests {
         stream.extend_from_slice(&a[a.len() - 2..]);
         stream.extend_from_slice(&b);
         let got = frames(&stream);
-        assert_eq!(got.last(), Some(&Ok((channel::LINK, kind::BAUD_ACK, 0, 0, 3_000_000u32.to_le_bytes().to_vec()))));
+        assert_eq!(
+            got.last(),
+            Some(&Ok((
+                channel::LINK,
+                kind::BAUD_ACK,
+                0,
+                0,
+                3_000_000u32.to_le_bytes().to_vec()
+            )))
+        );
         assert!(got[..got.len() - 1].iter().all(|r| r.is_err()));
     }
 
@@ -1175,7 +1258,10 @@ mod tests {
         let mut stream = wire(&ToHost::Ethernet(&big), 0, 0);
         stream.extend(wire(&ToHost::Credit(Credits::default()), 5, 6));
         let mut d = Decoder::<40>::new();
-        let got: Vec<_> = stream.iter().filter_map(|&b| d.feed(b).map(|r| r.map(|f| f.seq))).collect();
+        let got: Vec<_> = stream
+            .iter()
+            .filter_map(|&b| d.feed(b).map(|r| r.map(|f| f.seq)))
+            .collect();
         assert_eq!(got, [Err(DecodeError::TooLong), Ok(5)]);
     }
 
@@ -1191,24 +1277,49 @@ mod tests {
             freq_mhz: 2437,
         };
         let credits = Credits::new(&[
-            Credit { channel: channel::WIFI, next: 1, limit: 2 },
-            Credit { channel: channel::ETHERNET, next: 0xffff, limit: 4 },
+            Credit {
+                channel: channel::WIFI,
+                next: 1,
+                limit: 2,
+            },
+            Credit {
+                channel: channel::ETHERNET,
+                next: 0xffff,
+                limit: 4,
+            },
         ]);
         let to_adapter = [
             ToAdapter::Credit(credits),
-            ToAdapter::Hello { capabilities: capability::WIFI },
+            ToAdapter::Hello {
+                capabilities: capability::WIFI,
+            },
             ToAdapter::SetBaud(2_000_000),
             ToAdapter::Scan { id: 1, ssid: b"" },
             ToAdapter::Join(join),
-            ToAdapter::Join(Join { security: Security::Open, passphrase: b"", hidden: false, bssid: None, ..join }),
+            ToAdapter::Join(Join {
+                security: Security::Open,
+                passphrase: b"",
+                hidden: false,
+                bssid: None,
+                ..join
+            }),
             ToAdapter::Leave { id: 8 },
             ToAdapter::Ethernet(&[0xff; 60]),
-            ToAdapter::UpdateBegin { size: 498_240, sha256: [0xa5; 32] },
-            ToAdapter::UpdateData { offset: 4096, data: &[0; UPDATE_CHUNK] },
+            ToAdapter::UpdateBegin {
+                size: 498_240,
+                sha256: [0xa5; 32],
+            },
+            ToAdapter::UpdateData {
+                offset: 4096,
+                data: &[0; UPDATE_CHUNK],
+            },
             ToAdapter::UpdateEnd,
         ];
         for m in to_adapter {
-            assert_eq!(decoded(&wire(&m, 0, 0), |f| f.to_adapter() == Ok(m)), [true]);
+            assert_eq!(
+                decoded(&wire(&m, 0, 0), |f| f.to_adapter() == Ok(m)),
+                [true]
+            );
         }
         let to_host = [
             ToHost::Credit(credits),
@@ -1248,8 +1359,14 @@ mod tests {
                 code: 15,
             }),
             ToHost::Ethernet(&[0; 14]),
-            ToHost::UpdateStatus(UpdateStatus { state: UpdateState::Receiving, received: 1024 }),
-            ToHost::UpdateStatus(UpdateStatus { state: UpdateState::Failed(UpdateError::BadHash), received: 9 }),
+            ToHost::UpdateStatus(UpdateStatus {
+                state: UpdateState::Receiving,
+                received: 1024,
+            }),
+            ToHost::UpdateStatus(UpdateStatus {
+                state: UpdateState::Failed(UpdateError::BadHash),
+                received: 9,
+            }),
         ];
         for m in to_host {
             assert_eq!(decoded(&wire(&m, 0, 0), |f| f.to_host() == Ok(m)), [true]);
@@ -1259,17 +1376,51 @@ mod tests {
     #[test]
     fn bad_payloads_are_errors() {
         fn parse(channel: u8, kind: u8, payload: &[u8]) -> Result<ToHost<'_>, Error> {
-            Frame { channel, kind, seq: 0, limit: 0, payload }.to_host()
+            Frame {
+                channel,
+                kind,
+                seq: 0,
+                limit: 0,
+                payload,
+            }
+            .to_host()
         }
-        assert_eq!(parse(channel::WIFI, kind::STATUS, &[1, 2]), Err(Error::Truncated));
-        assert_eq!(parse(channel::LINK, kind::ADAPTER_HELLO, b"hello, world, and more"), Err(Error::BadMagic));
-        assert_eq!(parse(channel::WIFI, 0x7f, &[]), Err(Error::UnknownKind(0x7f)));
-        assert_eq!(parse(channel::HCI, 0x01, &[]), Err(Error::UnknownChannel(channel::HCI)));
-        assert_eq!(parse(0x40, kind::FRAME, &[]), Err(Error::UnknownChannel(0x40)));
+        assert_eq!(
+            parse(channel::WIFI, kind::STATUS, &[1, 2]),
+            Err(Error::Truncated)
+        );
+        assert_eq!(
+            parse(
+                channel::LINK,
+                kind::ADAPTER_HELLO,
+                b"hello, world, and more"
+            ),
+            Err(Error::BadMagic)
+        );
+        assert_eq!(
+            parse(channel::WIFI, 0x7f, &[]),
+            Err(Error::UnknownKind(0x7f))
+        );
+        assert_eq!(
+            parse(channel::HCI, 0x01, &[]),
+            Err(Error::UnknownChannel(channel::HCI))
+        );
+        assert_eq!(
+            parse(0x40, kind::FRAME, &[]),
+            Err(Error::UnknownChannel(0x40))
+        );
         let join = |sec: u8| {
             let mut p = [0u8; 13];
             p[2] = sec;
-            Frame { channel: channel::WIFI, kind: kind::JOIN, seq: 0, limit: 0, payload: &p }.to_adapter().map(|_| ())
+            Frame {
+                channel: channel::WIFI,
+                kind: kind::JOIN,
+                seq: 0,
+                limit: 0,
+                payload: &p,
+            }
+            .to_adapter()
+            .map(|_| ())
         };
         assert!(join(1).is_ok());
         assert_eq!(join(2), Err(Error::BadValue));
@@ -1277,7 +1428,13 @@ mod tests {
 
     #[test]
     fn credits_hold_at_most_their_capacity() {
-        let many: Vec<Credit> = (0..20).map(|c| Credit { channel: c, next: 0, limit: 0 }).collect();
+        let many: Vec<Credit> = (0..20)
+            .map(|c| Credit {
+                channel: c,
+                next: 0,
+                limit: 0,
+            })
+            .collect();
         let w = wire(&ToHost::Credit(Credits::new(&many)), 0, 0);
         let got = decoded(&w, |f| match f.to_host() {
             Ok(ToHost::Credit(c)) => c.iter().count(),
@@ -1301,8 +1458,16 @@ mod tests {
         assert_eq!(find_hello(&port), Some(hello));
         assert_eq!(find_hello(b"\0root\0\0\x01\x02\x03\0"), None);
         // Neither side takes its own hello, echoed, for the other's.
-        assert_eq!(find_hello(&wire(&ToAdapter::Hello { capabilities: 1 }, 0, 0)), None);
-        assert_eq!(decoded(&wire(&ToHost::Hello(hello), 0, 0), |f| f.to_adapter().is_ok()), [false]);
+        assert_eq!(
+            find_hello(&wire(&ToAdapter::Hello { capabilities: 1 }, 0, 0)),
+            None
+        );
+        assert_eq!(
+            decoded(&wire(&ToHost::Hello(hello), 0, 0), |f| f
+                .to_adapter()
+                .is_ok()),
+            [false]
+        );
         // The magic is on the wire as it is.
         let w = wire(&ToHost::Hello(hello), 0, 0);
         assert!(w.windows(MAGIC.len()).any(|x| x == MAGIC));
@@ -1311,7 +1476,11 @@ mod tests {
     fn build() -> Build {
         let mut version = [0; 32];
         version[..5].copy_from_slice(b"3.1.0");
-        Build { chip: chip::ESP32_C3, version, id: [0x11; 32] }
+        Build {
+            chip: chip::ESP32_C3,
+            version,
+            id: [0x11; 32],
+        }
     }
 
     #[test]
@@ -1324,18 +1493,42 @@ mod tests {
         p.extend([2, 0, 0, 0, 0, 1]);
         p.extend(3_000_000u32.to_le_bytes());
         p.extend(9u32.to_le_bytes());
-        let f = Frame { channel: channel::LINK, kind: kind::ADAPTER_HELLO, seq: 0, limit: 0, payload: &p };
-        let Ok(ToHost::Hello(h)) = f.to_host() else { panic!() };
+        let f = Frame {
+            channel: channel::LINK,
+            kind: kind::ADAPTER_HELLO,
+            seq: 0,
+            limit: 0,
+            payload: &p,
+        };
+        let Ok(ToHost::Hello(h)) = f.to_host() else {
+            panic!()
+        };
         assert_eq!((h.boot_id, h.build), (9, None));
         // A build cut short is an error, and fields after the build are
         // skipped.
         let mut cut = p.clone();
         cut.extend(chip::ESP32_C3.to_le_bytes());
-        assert_eq!(Frame { payload: &cut, ..f }.to_host(), Err(Error::Truncated));
-        let mut more = wire(&ToHost::Hello(AdapterHello { build: Some(build()), ..h }), 0, 0);
+        assert_eq!(
+            Frame { payload: &cut, ..f }.to_host(),
+            Err(Error::Truncated)
+        );
+        let mut more = wire(
+            &ToHost::Hello(AdapterHello {
+                build: Some(build()),
+                ..h
+            }),
+            0,
+            0,
+        );
         more = decoded(&more, |f| f.payload.to_vec()).remove(0);
         more.extend([1, 2, 3]);
-        let Ok(ToHost::Hello(h)) = (Frame { payload: &more, ..f }).to_host() else { panic!() };
+        let Ok(ToHost::Hello(h)) = (Frame {
+            payload: &more,
+            ..f
+        })
+        .to_host() else {
+            panic!()
+        };
         assert_eq!(h.build, Some(build()));
         assert_eq!(h.build.unwrap().version(), "3.1.0");
     }
@@ -1412,8 +1605,15 @@ mod tests {
 
     #[test]
     fn credits_wrap() {
-        let mut tx = TxWindow { next: u16::MAX - 1, limit: u16::MAX - 1 };
-        let mut rx = RxWindow { next: u16::MAX - 1, slots: 4, held: 0 };
+        let mut tx = TxWindow {
+            next: u16::MAX - 1,
+            limit: u16::MAX - 1,
+        };
+        let mut rx = RxWindow {
+            next: u16::MAX - 1,
+            slots: 4,
+            held: 0,
+        };
         for _ in 0..10 {
             tx.on_limit(rx.limit());
             assert!(tx.can_send());
@@ -1425,8 +1625,14 @@ mod tests {
 
     #[test]
     fn channels_have_their_own_credits() {
-        let mut ours = [Channel::new(channel::WIFI, 2), Channel::new(channel::ETHERNET, 2)];
-        let mut theirs = [Channel::new(channel::WIFI, 2), Channel::new(channel::ETHERNET, 2)];
+        let mut ours = [
+            Channel::new(channel::WIFI, 2),
+            Channel::new(channel::ETHERNET, 2),
+        ];
+        let mut theirs = [
+            Channel::new(channel::WIFI, 2),
+            Channel::new(channel::ETHERNET, 2),
+        ];
         for (o, t) in ours.iter_mut().zip(&theirs) {
             o.on_credit(&t.credit());
         }

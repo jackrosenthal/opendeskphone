@@ -83,7 +83,11 @@ impl Crypto {
     pub fn generate(tag: u32, suite: SrtpSuite) -> Result<Crypto, String> {
         let mut key_salt = [0u8; 30];
         getrandom::fill(&mut key_salt).map_err(|e| format!("no entropy for an SRTP key: {e}"))?;
-        Ok(Crypto { tag, suite, key_salt })
+        Ok(Crypto {
+            tag,
+            suite,
+            key_salt,
+        })
     }
 }
 
@@ -169,7 +173,9 @@ impl Sdp {
         let mut other_media = Vec::new();
         for line in text.lines() {
             let line = line.trim_end();
-            let Some((kind, value)) = line.split_once('=') else { continue };
+            let Some((kind, value)) = line.split_once('=') else {
+                continue;
+            };
             match kind {
                 "o" => {
                     let mut f = value.split_whitespace();
@@ -177,9 +183,10 @@ impl Sdp {
                     version = f.next().and_then(|v| v.parse().ok()).unwrap_or(0);
                 }
                 "c" => {
-                    let ip = value.split_whitespace().nth(2).and_then(|a| {
-                        a.split('/').next().unwrap_or(a).parse::<IpAddr>().ok()
-                    });
+                    let ip = value
+                        .split_whitespace()
+                        .nth(2)
+                        .and_then(|a| a.split('/').next().unwrap_or(a).parse::<IpAddr>().ok());
                     if !seen_media {
                         session_addr = ip;
                     } else if in_audio {
@@ -208,7 +215,12 @@ impl Sdp {
                                 .iter()
                                 .map(|&pt| {
                                     let (name, clock) = static_format(pt).unwrap_or(("", 0));
-                                    Format { pt, name: name.into(), clock, fmtp: String::new() }
+                                    Format {
+                                        pt,
+                                        name: name.into(),
+                                        clock,
+                                        fmtp: String::new(),
+                                    }
                                 })
                                 .collect(),
                             direction: Direction::SendRecv,
@@ -216,7 +228,9 @@ impl Sdp {
                             crypto: Vec::new(),
                             other_media: Vec::new(),
                         });
-                        if !proto.eq_ignore_ascii_case("RTP/AVP") && !proto.eq_ignore_ascii_case("RTP/SAVP") {
+                        if !proto.eq_ignore_ascii_case("RTP/AVP")
+                            && !proto.eq_ignore_ascii_case("RTP/SAVP")
+                        {
                             return Err(format!("unsupported media protocol {proto}"));
                         }
                     } else {
@@ -249,8 +263,12 @@ impl Sdp {
                     let Some(a) = audio.as_mut() else { continue };
                     match attr {
                         "rtpmap" => {
-                            let Some((pt, enc)) = arg.split_once(' ') else { continue };
-                            let Ok(pt) = pt.trim().parse::<u8>() else { continue };
+                            let Some((pt, enc)) = arg.split_once(' ') else {
+                                continue;
+                            };
+                            let Ok(pt) = pt.trim().parse::<u8>() else {
+                                continue;
+                            };
                             let mut e = enc.trim().split('/');
                             let name = e.next().unwrap_or("").to_string();
                             let clock = e.next().and_then(|c| c.parse().ok()).unwrap_or(8000);
@@ -260,8 +278,12 @@ impl Sdp {
                             }
                         }
                         "fmtp" => {
-                            let Some((pt, p)) = arg.split_once(' ') else { continue };
-                            let Ok(pt) = pt.trim().parse::<u8>() else { continue };
+                            let Some((pt, p)) = arg.split_once(' ') else {
+                                continue;
+                            };
+                            let Ok(pt) = pt.trim().parse::<u8>() else {
+                                continue;
+                            };
                             if let Some(f) = a.formats.iter_mut().find(|f| f.pt == pt) {
                                 f.fmtp = p.trim().to_string();
                             }
@@ -271,16 +293,26 @@ impl Sdp {
                             let mut f = arg.split_whitespace();
                             let tag = f.next().and_then(|t| t.parse().ok());
                             let suite = f.next().and_then(SrtpSuite::from_name);
-                            let key = f.next().and_then(|k| k.strip_prefix("inline:")).and_then(|k| {
-                                let k = k.split('|').next().unwrap_or(k);
-                                base64::engine::general_purpose::STANDARD
-                                    .decode(k)
-                                    .or_else(|_| base64::engine::general_purpose::STANDARD_NO_PAD.decode(k))
-                                    .ok()
-                            });
+                            let key =
+                                f.next()
+                                    .and_then(|k| k.strip_prefix("inline:"))
+                                    .and_then(|k| {
+                                        let k = k.split('|').next().unwrap_or(k);
+                                        base64::engine::general_purpose::STANDARD
+                                            .decode(k)
+                                            .or_else(|_| {
+                                                base64::engine::general_purpose::STANDARD_NO_PAD
+                                                    .decode(k)
+                                            })
+                                            .ok()
+                                    });
                             if let (Some(tag), Some(suite), Some(key)) = (tag, suite, key) {
                                 if let Ok(key_salt) = <[u8; 30]>::try_from(key.as_slice()) {
-                                    a.crypto.push(Crypto { tag, suite, key_salt });
+                                    a.crypto.push(Crypto {
+                                        tag,
+                                        suite,
+                                        key_salt,
+                                    });
                                 }
                             }
                         }
@@ -295,7 +327,11 @@ impl Sdp {
             // A session-level direction applies unless the media overrides
             // it; an explicit media-level sendrecv is indistinguishable
             // here and rare.
-            if !text.lines().skip_while(|l| !l.starts_with("m=audio")).any(|l| l.trim_end() == "a=sendrecv") {
+            if !text
+                .lines()
+                .skip_while(|l| !l.starts_with("m=audio"))
+                .any(|l| l.trim_end() == "a=sendrecv")
+            {
                 a.direction = d;
             }
         }
@@ -315,7 +351,12 @@ impl Sdp {
             "v=0\r\no=- {} {} IN {fam} {}\r\ns=Open Desk Phone\r\nc=IN {fam} {}\r\nt=0 0\r\n",
             self.session_id, self.version, self.addr, self.addr
         );
-        let _ = write!(s, "m=audio {} {}", self.port, if self.secure { "RTP/SAVP" } else { "RTP/AVP" });
+        let _ = write!(
+            s,
+            "m=audio {} {}",
+            self.port,
+            if self.secure { "RTP/SAVP" } else { "RTP/AVP" }
+        );
         for f in &self.formats {
             let _ = write!(s, " {}", f.pt);
         }
@@ -328,7 +369,13 @@ impl Sdp {
         }
         for c in &self.crypto {
             let key = base64::engine::general_purpose::STANDARD.encode(c.key_salt);
-            let _ = write!(s, "a=crypto:{} {} inline:{}\r\n", c.tag, c.suite.name(), key);
+            let _ = write!(
+                s,
+                "a=crypto:{} {} inline:{}\r\n",
+                c.tag,
+                c.suite.name(),
+                key
+            );
         }
         if let Some(p) = self.ptime {
             let _ = write!(s, "a=ptime:{p}\r\n");
@@ -398,7 +445,12 @@ pub struct Negotiated {
 }
 
 fn dtmf_format(pt: u8) -> Format {
-    Format { pt, name: "telephone-event".into(), clock: 8000, fmtp: "0-16".into() }
+    Format {
+        pt,
+        name: "telephone-event".into(),
+        clock: 8000,
+        fmtp: "0-16".into(),
+    }
 }
 
 fn find_dtmf(sdp: &Sdp) -> Option<u8> {
@@ -415,7 +467,12 @@ pub fn offer(local: &Local, key: Option<&Crypto>) -> Sdp {
         .iter()
         .map(|&c| {
             let (pt, name, clock) = codec_format(c);
-            Format { pt, name: name.into(), clock, fmtp: String::new() }
+            Format {
+                pt,
+                name: name.into(),
+                clock,
+                fmtp: String::new(),
+            }
         })
         .collect();
     formats.push(dtmf_format(DTMF_PT));
@@ -438,23 +495,45 @@ pub fn offer(local: &Local, key: Option<&Crypto>) -> Sdp {
 
 /// Answers `offer`.  Returns our answer and what was agreed.  The codec is
 /// the first of *our* preference order that the offer contains.
-pub fn answer(remote: &Sdp, local: &Local, key: Option<&Crypto>) -> Result<(Sdp, Negotiated), String> {
+pub fn answer(
+    remote: &Sdp,
+    local: &Local,
+    key: Option<&Crypto>,
+) -> Result<(Sdp, Negotiated), String> {
     if remote.port == 0 {
         return Err("the audio stream is disabled".into());
     }
     let (codec, their) = local
         .codecs
         .iter()
-        .find_map(|&c| remote.formats.iter().find(|f| codec_of(f) == Some(c)).map(|f| (c, f)))
+        .find_map(|&c| {
+            remote
+                .formats
+                .iter()
+                .find(|f| codec_of(f) == Some(c))
+                .map(|f| (c, f))
+        })
         .ok_or("no common codec")?;
     let srtp = match (local.srtp, remote.secure) {
         (SrtpPolicy::Off, false) => None,
-        (SrtpPolicy::Off, true) => return Err("SRTP offered but not enabled for this account".into()),
+        (SrtpPolicy::Off, true) => {
+            return Err("SRTP offered but not enabled for this account".into());
+        }
         (SrtpPolicy::Sdes, false) => return Err("SRTP is required for this account".into()),
         (SrtpPolicy::Sdes, true) => {
-            let theirs = remote.crypto.first().ok_or("RTP/SAVP offer without a usable crypto line")?;
+            let theirs = remote
+                .crypto
+                .first()
+                .ok_or("RTP/SAVP offer without a usable crypto line")?;
             let ours = key.ok_or("no local SRTP key")?;
-            Some((theirs.clone(), Crypto { tag: theirs.tag, suite: theirs.suite, key_salt: ours.key_salt }))
+            Some((
+                theirs.clone(),
+                Crypto {
+                    tag: theirs.tag,
+                    suite: theirs.suite,
+                    key_salt: ours.key_salt,
+                },
+            ))
         }
     };
     let direction = remote.direction.answer(local.direction);
@@ -468,7 +547,10 @@ pub fn answer(remote: &Sdp, local: &Local, key: Option<&Crypto>) -> Result<(Sdp,
     if let Some(pt) = dtmf {
         formats.push(dtmf_format(pt));
     }
-    let ptime = remote.ptime.filter(|p| *p >= 10 && *p <= 60).unwrap_or(local.ptime);
+    let ptime = remote
+        .ptime
+        .filter(|p| *p >= 10 && *p <= 60)
+        .unwrap_or(local.ptime);
     let ans = Sdp {
         session_id: local.session_id,
         version: local.version,
@@ -489,7 +571,11 @@ pub fn answer(remote: &Sdp, local: &Local, key: Option<&Crypto>) -> Result<(Sdp,
         dtmf_tx_pt: dtmf,
         dtmf_rx_pt: dtmf,
         ptime,
-        srtp: srtp.map(|(theirs, ours)| SrtpKeys { suite: theirs.suite, tx: ours.key_salt, rx: theirs.key_salt }),
+        srtp: srtp.map(|(theirs, ours)| SrtpKeys {
+            suite: theirs.suite,
+            tx: ours.key_salt,
+            rx: theirs.key_salt,
+        }),
         send: direction.sends() && !remote.addr.is_unspecified(),
         recv: direction.receives(),
     };
@@ -522,7 +608,11 @@ pub fn accept(ours: &Sdp, remote: &Sdp) -> Result<Negotiated, String> {
             .find(|c| c.tag == k.tag)
             .or(remote.crypto.first())
             .ok_or("the answer has no crypto line")?;
-        Some(SrtpKeys { suite: r.suite, tx: k.key_salt, rx: r.key_salt })
+        Some(SrtpKeys {
+            suite: r.suite,
+            tx: k.key_salt,
+            rx: r.key_salt,
+        })
     } else if remote.secure {
         return Err("the answer uses SRTP but the offer did not".into());
     } else {
@@ -536,7 +626,11 @@ pub fn accept(ours: &Sdp, remote: &Sdp) -> Result<Negotiated, String> {
         remote: SocketAddr::new(remote.addr, remote.port),
         dtmf_tx_pt: find_dtmf(remote),
         dtmf_rx_pt: find_dtmf(ours),
-        ptime: remote.ptime.filter(|p| *p >= 10 && *p <= 60).or(ours.ptime).unwrap_or(20),
+        ptime: remote
+            .ptime
+            .filter(|p| *p >= 10 && *p <= 60)
+            .or(ours.ptime)
+            .unwrap_or(20),
         srtp,
         // Their "recvonly" means we may send.
         send: dir.receives() && ours.direction.sends() && !remote.addr.is_unspecified(),
@@ -572,7 +666,12 @@ mod tests {
         assert_eq!(offer.port, 10000);
         assert_eq!(offer.formats.len(), 4);
         assert_eq!(offer.other_media.len(), 1);
-        let (ans, neg) = answer(&offer, &local(&[Codec::Pcmu, Codec::G722], SrtpPolicy::Off), None).unwrap();
+        let (ans, neg) = answer(
+            &offer,
+            &local(&[Codec::Pcmu, Codec::G722], SrtpPolicy::Off),
+            None,
+        )
+        .unwrap();
         assert_eq!(neg.codec, Codec::Pcmu, "our preference order wins");
         assert_eq!(neg.dtmf_tx_pt, Some(101));
         assert_eq!(neg.remote, "198.51.100.1:10000".parse().unwrap());
@@ -586,11 +685,18 @@ mod tests {
 
     #[test]
     fn offer_accept_round_trip() {
-        let l = local(&[Codec::G722, Codec::Pcmu, Codec::Pcma, Codec::G726_32], SrtpPolicy::Off);
+        let l = local(
+            &[Codec::G722, Codec::Pcmu, Codec::Pcma, Codec::G726_32],
+            SrtpPolicy::Off,
+        );
         let o = offer(&l, None);
         let text = o.render();
         assert!(text.contains("a=rtpmap:2 G726-32/8000"));
-        let remote_local = Local { addr: "192.0.2.20".parse().unwrap(), port: 5000, ..local(&[Codec::Pcma], SrtpPolicy::Off) };
+        let remote_local = Local {
+            addr: "192.0.2.20".parse().unwrap(),
+            port: 5000,
+            ..local(&[Codec::Pcma], SrtpPolicy::Off)
+        };
         let (ans, n1) = answer(&Sdp::parse(&text).unwrap(), &remote_local, None).unwrap();
         let n2 = accept(&o, &Sdp::parse(&ans.render()).unwrap()).unwrap();
         assert_eq!(n1.codec, Codec::Pcma);
@@ -622,8 +728,16 @@ mod tests {
     #[test]
     fn sdes() {
         let l = local(&[Codec::Pcmu], SrtpPolicy::Sdes);
-        let k1 = Crypto { tag: 1, suite: SrtpSuite::AesCm128HmacSha1_80, key_salt: [1; 30] };
-        let k2 = Crypto { tag: 1, suite: SrtpSuite::AesCm128HmacSha1_80, key_salt: [2; 30] };
+        let k1 = Crypto {
+            tag: 1,
+            suite: SrtpSuite::AesCm128HmacSha1_80,
+            key_salt: [1; 30],
+        };
+        let k2 = Crypto {
+            tag: 1,
+            suite: SrtpSuite::AesCm128HmacSha1_80,
+            key_salt: [2; 30],
+        };
         let o = offer(&l, Some(&k1));
         let text = o.render();
         assert!(text.contains("RTP/SAVP"));
@@ -637,7 +751,14 @@ mod tests {
         assert_eq!(s2.rx, s1.tx);
         // Policy mismatches fail.
         assert!(answer(&Sdp::parse(ASTERISK).unwrap(), &l, Some(&k2)).is_err());
-        assert!(answer(&Sdp::parse(&text).unwrap(), &local(&[Codec::Pcmu], SrtpPolicy::Off), None).is_err());
+        assert!(
+            answer(
+                &Sdp::parse(&text).unwrap(),
+                &local(&[Codec::Pcmu], SrtpPolicy::Off),
+                None
+            )
+            .is_err()
+        );
     }
 
     #[test]

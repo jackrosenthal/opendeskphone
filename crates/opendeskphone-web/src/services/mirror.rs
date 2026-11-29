@@ -11,8 +11,8 @@
 //! a moving wallpaper change about 150 of the 4000 squares from one
 //! frame to the next, and a call's timer two or three.
 
-use crate::png::{self, Rect};
 use crate::MirrorFrame;
+use crate::png::{self, Rect};
 
 /// The side of the squares the frames are compared in, in pixels.
 const TILE: usize = 16;
@@ -49,7 +49,10 @@ impl Mirror {
     /// A watcher's mirror; with `patches`, a change after the first
     /// picture is sent as the rectangles that changed.
     pub fn new(patches: bool) -> Mirror {
-        Mirror { patches, last: None }
+        Mirror {
+            patches,
+            last: None,
+        }
     }
 
     /// What to send for `frame`: `None` when it is the picture last sent,
@@ -64,7 +67,12 @@ impl Mirror {
         let last = self.last.replace(frame);
         let frame = self.last.as_ref().expect("just kept");
         let rects = match &last {
-            Some(last) if (last.width, last.height, last.format) == (frame.width, frame.height, frame.format) => changed(last, frame),
+            Some(last)
+                if (last.width, last.height, last.format)
+                    == (frame.width, frame.height, frame.format) =>
+            {
+                changed(last, frame)
+            }
             _ => return png::encode(frame).map(Picture::Whole),
         };
         if rects.is_empty() {
@@ -76,7 +84,10 @@ impl Mirror {
         if 2 * area > frame.width as usize * frame.height as usize {
             return png::encode(frame).map(Picture::Whole);
         }
-        let patches = rects.into_iter().map(|r| png::encode_rect(frame, r).map(|png| (r, png))).collect::<Option<Vec<_>>>();
+        let patches = rects
+            .into_iter()
+            .map(|r| png::encode_rect(frame, r).map(|png| (r, png)))
+            .collect::<Option<Vec<_>>>();
         if patches.is_none() {
             // Cannot happen (the rectangles are within the frame); if it
             // did, the watcher would be left without the change, so the
@@ -107,7 +118,10 @@ fn changed(a: &MirrorFrame, b: &MirrorFrame) -> Vec<Rect> {
             continue;
         }
         let line = &mut dirty[y / TILE * cols..][..cols];
-        for (d, (sa, sb)) in line.iter_mut().zip(ra.chunks(TILE * bpp).zip(rb.chunks(TILE * bpp))) {
+        for (d, (sa, sb)) in line
+            .iter_mut()
+            .zip(ra.chunks(TILE * bpp).zip(rb.chunks(TILE * bpp)))
+        {
             *d = *d || sa != sb;
         }
     }
@@ -128,13 +142,21 @@ fn changed(a: &MirrorFrame, b: &MirrorFrame) -> Vec<Rect> {
             while tx < cols && line[tx] {
                 tx += 1;
             }
-            match above.iter().find(|&&i| boxes[i].x == start && boxes[i].w == tx - start) {
+            match above
+                .iter()
+                .find(|&&i| boxes[i].x == start && boxes[i].w == tx - start)
+            {
                 Some(&i) => {
                     boxes[i].h += 1;
                     here.push(i);
                 }
                 None => {
-                    boxes.push(Rect { x: start, y: ty, w: tx - start, h: 1 });
+                    boxes.push(Rect {
+                        x: start,
+                        y: ty,
+                        w: tx - start,
+                        h: 1,
+                    });
                     here.push(boxes.len() - 1);
                 }
             }
@@ -142,14 +164,25 @@ fn changed(a: &MirrorFrame, b: &MirrorFrame) -> Vec<Rect> {
         above = here;
     }
     if boxes.len() > MAX_RUNS {
-        boxes = vec![boxes.iter().copied().reduce(|u, r| union(&u, &r)).expect("more than none")];
+        boxes = vec![
+            boxes
+                .iter()
+                .copied()
+                .reduce(|u, r| union(&u, &r))
+                .expect("more than none"),
+        ];
     }
     merge(&mut boxes);
     boxes
         .into_iter()
         .map(|s| {
             let (x, y) = (s.x * TILE, s.y * TILE);
-            let r = Rect { x, y, w: (s.w * TILE).min(w - x), h: (s.h * TILE).min(h - y) };
+            let r = Rect {
+                x,
+                y,
+                w: (s.w * TILE).min(w - x),
+                h: (s.h * TILE).min(h - y),
+            };
             narrow(a, b, r)
         })
         .collect()
@@ -157,7 +190,12 @@ fn changed(a: &MirrorFrame, b: &MirrorFrame) -> Vec<Rect> {
 
 fn union(a: &Rect, b: &Rect) -> Rect {
     let (x, y) = (a.x.min(b.x), a.y.min(b.y));
-    Rect { x, y, w: (a.x + a.w).max(b.x + b.w) - x, h: (a.y + a.h).max(b.y + b.h) - y }
+    Rect {
+        x,
+        y,
+        w: (a.x + a.w).max(b.x + b.w) - x,
+        h: (a.y + a.h).max(b.y + b.h) - y,
+    }
 }
 
 /// Merges the rectangles, the pair that costs least first, while a merge
@@ -167,7 +205,8 @@ fn merge(boxes: &mut Vec<Rect>) {
         let mut best: Option<(isize, usize, usize)> = None;
         for i in 0..boxes.len() {
             for j in i + 1..boxes.len() {
-                let extra = union(&boxes[i], &boxes[j]).area() as isize - (boxes[i].area() + boxes[j].area()) as isize;
+                let extra = union(&boxes[i], &boxes[j]).area() as isize
+                    - (boxes[i].area() + boxes[j].area()) as isize;
                 if best.is_none_or(|(e, ..)| extra < e) {
                     best = Some((extra, i, j));
                 }
@@ -201,7 +240,12 @@ fn narrow(a: &MirrorFrame, b: &MirrorFrame, r: Rect) -> Rect {
         y1 = y;
     }
     debug_assert!(y0 <= y1, "no pixel differs in {r:?}");
-    Rect { x: r.x + x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 }
+    Rect {
+        x: r.x + x0,
+        y: y0,
+        w: x1 - x0 + 1,
+        h: y1 - y0 + 1,
+    }
 }
 
 #[cfg(test)]
@@ -210,7 +254,13 @@ mod tests {
     use crate::MirrorFormat;
 
     fn gray(w: u16, h: u16) -> MirrorFrame {
-        MirrorFrame { width: w, height: h, stride: w as usize + 3, format: MirrorFormat::Gray8, pixels: vec![7; (w as usize + 3) * h as usize] }
+        MirrorFrame {
+            width: w,
+            height: h,
+            stride: w as usize + 3,
+            format: MirrorFormat::Gray8,
+            pixels: vec![7; (w as usize + 3) * h as usize],
+        }
     }
 
     fn set(f: &mut MirrorFrame, x: usize, y: usize) {
@@ -232,7 +282,15 @@ mod tests {
         assert!(m.next(f.clone()).is_none(), "the same picture again");
         set(&mut f, 40, 30);
         set(&mut f, 42, 33);
-        assert_eq!(rects(m.next(f.clone())), [Rect { x: 40, y: 30, w: 3, h: 4 }]);
+        assert_eq!(
+            rects(m.next(f.clone())),
+            [Rect {
+                x: 40,
+                y: 30,
+                w: 3,
+                h: 4
+            }]
+        );
         // The padding at the end of a row is not the picture.
         f.pixels[f.stride - 1] = 1;
         assert!(m.next(f.clone()).is_none());
@@ -248,19 +306,63 @@ mod tests {
         for (x, y) in [(10, 10), (30, 25), (700, 1200), (730, 1210)] {
             set(&mut f, x, y);
         }
-        assert_eq!(rects(m.next(f.clone())), [Rect { x: 10, y: 10, w: 21, h: 16 }, Rect { x: 700, y: 1200, w: 31, h: 11 }]);
+        assert_eq!(
+            rects(m.next(f.clone())),
+            [
+                Rect {
+                    x: 10,
+                    y: 10,
+                    w: 21,
+                    h: 16
+                },
+                Rect {
+                    x: 700,
+                    y: 1200,
+                    w: 31,
+                    h: 11
+                }
+            ]
+        );
         // Seven squares apart in a row, one patch; eleven apart, two.
         set(&mut f, 100, 100);
         set(&mut f, 230, 101);
-        assert_eq!(rects(m.next(f.clone())), [Rect { x: 100, y: 100, w: 131, h: 2 }]);
+        assert_eq!(
+            rects(m.next(f.clone())),
+            [Rect {
+                x: 100,
+                y: 100,
+                w: 131,
+                h: 2
+            }]
+        );
         set(&mut f, 100, 300);
         set(&mut f, 300, 301);
-        assert_eq!(rects(m.next(f.clone())), [Rect { x: 100, y: 300, w: 1, h: 1 }, Rect { x: 300, y: 301, w: 1, h: 1 }]);
+        assert_eq!(
+            rects(m.next(f.clone())),
+            [
+                Rect {
+                    x: 100,
+                    y: 300,
+                    w: 1,
+                    h: 1
+                },
+                Rect {
+                    x: 300,
+                    y: 301,
+                    w: 1,
+                    h: 1
+                }
+            ]
+        );
     }
 
     /// Whether every pixel of `points` is in one of `rects`.
     fn covered(rects: &[Rect], points: &[(usize, usize)]) -> bool {
-        points.iter().all(|&(x, y)| rects.iter().any(|r| (r.x..r.x + r.w).contains(&x) && (r.y..r.y + r.h).contains(&y)))
+        points.iter().all(|&(x, y)| {
+            rects
+                .iter()
+                .any(|r| (r.x..r.x + r.w).contains(&x) && (r.y..r.y + r.h).contains(&y))
+        })
     }
 
     #[test]
@@ -276,10 +378,20 @@ mod tests {
                 set(&mut f, tx * TILE + 3, ty * TILE + 5);
             }
         }
-        assert_eq!(rects(m.next(f.clone())), [Rect { x: 3, y: 5, w: 48 * TILE + 1, h: 28 * TILE + 1 }]);
+        assert_eq!(
+            rects(m.next(f.clone())),
+            [Rect {
+                x: 3,
+                y: 5,
+                w: 48 * TILE + 1,
+                h: 28 * TILE + 1
+            }]
+        );
         // 40 pixels ten squares apart: too far apart to merge for their
         // cost, but more than MAX_PATCHES.
-        let points: Vec<(usize, usize)> = (0..40).map(|i| (i % 5 * 10 * TILE + 3, i / 5 * 10 * TILE + 5)).collect();
+        let points: Vec<(usize, usize)> = (0..40)
+            .map(|i| (i % 5 * 10 * TILE + 3, i / 5 * 10 * TILE + 5))
+            .collect();
         for &(x, y) in &points {
             set(&mut f, x, y);
         }
@@ -333,10 +445,24 @@ mod tests {
     #[test]
     fn color_frames_compare_whole_pixels() {
         let mut m = Mirror::new(true);
-        let mut f = MirrorFrame { width: 40, height: 40, stride: 160, format: MirrorFormat::Xrgb8888, pixels: vec![0; 160 * 40] };
+        let mut f = MirrorFrame {
+            width: 40,
+            height: 40,
+            stride: 160,
+            format: MirrorFormat::Xrgb8888,
+            pixels: vec![0; 160 * 40],
+        };
         m.next(f.clone());
         // The red byte of pixel (20, 30).
         f.pixels[30 * 160 + 20 * 4 + 2] = 200;
-        assert_eq!(rects(m.next(f.clone())), [Rect { x: 20, y: 30, w: 1, h: 1 }]);
+        assert_eq!(
+            rects(m.next(f.clone())),
+            [Rect {
+                x: 20,
+                y: 30,
+                w: 1,
+                h: 1
+            }]
+        );
     }
 }

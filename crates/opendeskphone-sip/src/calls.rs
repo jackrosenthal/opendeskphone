@@ -13,9 +13,9 @@ use crate::sdp::{self, Crypto, Direction as SdpDir, Sdp, SrtpPolicy, SrtpSuite};
 use crate::timer;
 use crate::util::{self, NameAddr, SipUri};
 use opendeskphone_state::{
-    clock, AccountId, AudioPath, Call, CallId, CallLog, CallLogEntry, CallLogKind, CallState, Calls, Command,
-    CommandError, CommandResult, Direction, EndCause, Envelope, Event, Features, ForwardKind, Keys, Party,
-    Presence, Reply, Tone,
+    AccountId, AudioPath, Call, CallId, CallLog, CallLogEntry, CallLogKind, CallState, Calls,
+    Command, CommandError, CommandResult, Direction, EndCause, Envelope, Event, Features,
+    ForwardKind, Keys, Party, Presence, Reply, Tone, clock,
 };
 use rsipstack::dialog::dialog::{Dialog, DialogState, TerminatedReason, TransactionHandle};
 use rsipstack::dialog::invitation::InviteOption;
@@ -49,14 +49,23 @@ impl Core {
 
     fn local_media(&self, c: &CallRt, direction: SdpDir) -> sdp::Local {
         let available = self.media.codecs();
-        let codecs: Vec<_> = self.cfg.codecs.iter().filter(|p| available.contains(&p.codec)).collect();
+        let codecs: Vec<_> = self
+            .cfg
+            .codecs
+            .iter()
+            .filter(|p| available.contains(&p.codec))
+            .collect();
         let srtp = self.acct(c.acct).is_some_and(|a| a.cfg.host(c.alt).srtp);
         sdp::Local {
             addr: self.cfg.local_ip,
             port: c.rtp_port,
             codecs: codecs.iter().map(|p| p.codec).collect(),
             ptime: codecs.first().map(|p| p.ptime).unwrap_or(20),
-            srtp: if srtp { SrtpPolicy::Sdes } else { SrtpPolicy::Off },
+            srtp: if srtp {
+                SrtpPolicy::Sdes
+            } else {
+                SrtpPolicy::Off
+            },
             direction,
             session_id: c.session_id,
             version: c.sdp_version,
@@ -76,7 +85,11 @@ impl Core {
             ptime_ms: n.ptime,
             dtmf_tx_pt: n.dtmf_tx_pt,
             dtmf_rx_pt: n.dtmf_rx_pt,
-            srtp: n.srtp.as_ref().map(|k| StreamSrtp { suite: k.suite, tx_key: k.tx, rx_key: k.rx }),
+            srtp: n.srtp.as_ref().map(|k| StreamSrtp {
+                suite: k.suite,
+                tx_key: k.tx,
+                rx_key: k.rx,
+            }),
             send: n.send && !c.local_hold,
             recv: n.recv && !c.local_hold,
         };
@@ -93,7 +106,10 @@ impl Core {
     /// Tells the media engine which streams feed the audio path.
     fn refresh_connect(&self) {
         let calls = self.store.get::<Calls>();
-        let live = |id: &CallId| self.call(*id).is_some_and(|c| !c.ended && c.neg.is_some() && !c.local_hold);
+        let live = |id: &CallId| {
+            self.call(*id)
+                .is_some_and(|c| !c.ended && c.neg.is_some() && !c.local_hold)
+        };
         let list: Vec<CallId> = if self.conference.len() >= 2 {
             self.conference.iter().copied().filter(live).collect()
         } else {
@@ -104,7 +120,10 @@ impl Core {
 
     fn held_state(c: &CallRt) -> CallState {
         if c.local_hold || c.remote_hold {
-            CallState::Held { local: c.local_hold, remote: c.remote_hold }
+            CallState::Held {
+                local: c.local_hold,
+                remote: c.remote_hold,
+            }
         } else {
             CallState::Active
         }
@@ -116,7 +135,9 @@ impl Core {
 
     /// Our SRTP key for a call, made on first use.
     fn ensure_key(&mut self, id: CallId) {
-        let srtp = self.call(id).is_some_and(|c| self.acct(c.acct).is_some_and(|a| a.cfg.host(c.alt).srtp));
+        let srtp = self
+            .call(id)
+            .is_some_and(|c| self.acct(c.acct).is_some_and(|a| a.cfg.host(c.alt).srtp));
         if let Some(c) = self.call_mut(id) {
             if srtp && c.key_material.is_none() {
                 c.key_material = Crypto::generate(1, SrtpSuite::AesCm128HmacSha1_80).ok();
@@ -149,7 +170,9 @@ impl Core {
         self.media.ring(None);
         match cause {
             EndCause::Busy => self.media.tone(Some(Tone::Busy)),
-            EndCause::Failed { .. } if outgoing && !answered => self.media.tone(Some(Tone::Reorder)),
+            EndCause::Failed { .. } if outgoing && !answered => {
+                self.media.tone(Some(Tone::Reorder))
+            }
             _ => self.media.tone(None),
         }
         if self.conference.contains(&id) {
@@ -195,8 +218,10 @@ impl Core {
                 (false, true) => CallLogKind::Received,
                 (false, false) => CallLogKind::Missed,
             };
-            let duration =
-                call.connected_mono_ms.map(|c| (clock::mono_ms().saturating_sub(c) / 1000) as u32).unwrap_or(0);
+            let duration = call
+                .connected_mono_ms
+                .map(|c| (clock::mono_ms().saturating_sub(c) / 1000) as u32)
+                .unwrap_or(0);
             self.store.update::<CallLog, _>(|log| {
                 log.push(CallLogEntry {
                     id: 0,
@@ -209,13 +234,27 @@ impl Core {
             });
             self.store.emit(Event::CallEnded { call });
         }
-        self.after(Duration::from_secs(self.cfg.ended_linger_secs as u64), Timer::Linger { call: id });
+        self.after(
+            Duration::from_secs(self.cfg.ended_linger_secs as u64),
+            Timer::Linger { call: id },
+        );
         // If the user was left with other calls ringing, keep them ringing.
         let ringing = self.store.get::<Calls>().ringing().next().map(|c| c.id);
         if let Some(r) = ringing {
-            let alert_info = self.call(r).map(|c| c.alert_info.clone()).unwrap_or_default();
-            let busy = self.store.get::<Calls>().live().any(|c| c.id != r && c.state.is_established());
-            self.media.ring(Some(RingRequest { call: r, alert_info, call_waiting: busy }));
+            let alert_info = self
+                .call(r)
+                .map(|c| c.alert_info.clone())
+                .unwrap_or_default();
+            let busy = self
+                .store
+                .get::<Calls>()
+                .live()
+                .any(|c| c.id != r && c.state.is_established());
+            self.media.ring(Some(RingRequest {
+                call: r,
+                alert_info,
+                call_waiting: busy,
+            }));
         }
         self.refresh_connect();
         self.sync_keys();
@@ -244,7 +283,10 @@ impl Core {
 
     fn pick_account(&self, wanted: Option<AccountId>) -> Result<AccountId, CommandError> {
         match wanted {
-            Some(id) => self.acct(id).map(|a| a.cfg.id).ok_or_else(|| invalid("no such account")),
+            Some(id) => self
+                .acct(id)
+                .map(|a| a.cfg.id)
+                .ok_or_else(|| invalid("no such account")),
             None => self
                 .accts
                 .iter()
@@ -262,11 +304,15 @@ impl Core {
             return Err(invalid("nothing to dial"));
         }
         if target.starts_with("sip:") || target.starts_with("sips:") {
-            return SipUri::parse(target).map(|_| target.to_string()).ok_or_else(|| invalid("bad SIP URI"));
+            return SipUri::parse(target)
+                .map(|_| target.to_string())
+                .ok_or_else(|| invalid("bad SIP URI"));
         }
         let a = self.acct(acct).ok_or_else(|| invalid("no such account"))?;
         let digits: String = target.chars().filter(|c| !c.is_whitespace()).collect();
-        let user = util::percent_encode(&digits).replace("%2A", "*").replace("%2B", "+");
+        let user = util::percent_encode(&digits)
+            .replace("%2A", "*")
+            .replace("%2B", "+");
         Ok(format!("sip:{user}@{}", a.cfg.host(a.alt).server))
     }
 
@@ -291,7 +337,11 @@ impl Core {
         self.hold_others(None);
         let a = self.acct(acct).expect("picked account exists");
         let (alt, srtp) = (a.alt, a.cfg.host(a.alt).srtp);
-        let key_material = if srtp { Crypto::generate(1, SrtpSuite::AesCm128HmacSha1_80).ok() } else { None };
+        let key_material = if srtp {
+            Crypto::generate(1, SrtpSuite::AesCm128HmacSha1_80).ok()
+        } else {
+            None
+        };
         // The layer creates the dialog from the INVITE, and the INVITE
         // carries the offer, so the offer is built before the call record.
         let session_id = clock::unix_secs();
@@ -300,16 +350,27 @@ impl Core {
             port: rtp_port,
             codecs: {
                 let available = self.media.codecs();
-                self.cfg.codecs.iter().filter(|p| available.contains(&p.codec)).map(|p| p.codec).collect()
+                self.cfg
+                    .codecs
+                    .iter()
+                    .filter(|p| available.contains(&p.codec))
+                    .map(|p| p.codec)
+                    .collect()
             },
             ptime: self.cfg.codecs.first().map(|p| p.ptime).unwrap_or(20),
-            srtp: if srtp { SrtpPolicy::Sdes } else { SrtpPolicy::Off },
+            srtp: if srtp {
+                SrtpPolicy::Sdes
+            } else {
+                SrtpPolicy::Off
+            },
             direction: SdpDir::SendRecv,
             session_id,
             version: 1,
         };
         let offer = sdp::offer(&probe, key_material.as_ref());
-        let number = SipUri::parse(&uri).map(|u| util::percent_decode(&u.user)).unwrap_or_default();
+        let number = SipUri::parse(&uri)
+            .map(|u| util::percent_decode(&u.user))
+            .unwrap_or_default();
         let pending = PendingCall {
             acct,
             session_secs: self.cfg.session_expires_secs,
@@ -325,7 +386,16 @@ impl Core {
             }
         };
         let did = dialog.id();
-        let mut call = Call::new(id, acct, Direction::Outgoing, Party { name: String::new(), number, uri: uri.clone() });
+        let mut call = Call::new(
+            id,
+            acct,
+            Direction::Outgoing,
+            Party {
+                name: String::new(),
+                number,
+                uri: uri.clone(),
+            },
+        );
         call.sip_call_id = did.call_id.clone();
         self.calls.push(CallRt {
             id,
@@ -376,7 +446,13 @@ impl Core {
 
     /// Starts an INVITE through the dialog layer; its end is reported as
     /// [`Ev::InviteDone`].
-    fn invite_for(&mut self, id: CallId, p: &PendingCall, uri: &str, offer: &Sdp) -> Result<InviteDialog, String> {
+    fn invite_for(
+        &mut self,
+        id: CallId,
+        p: &PendingCall,
+        uri: &str,
+        offer: &Sdp,
+    ) -> Result<InviteDialog, String> {
         let a = self.acct(p.acct).ok_or("no such account")?;
         let (dest, transport) = self.request_dest(a, uri)?;
         let mut headers = vec![Core::allow(), self.supported()];
@@ -424,7 +500,10 @@ impl Core {
         }
         let mut early = false;
         if !resp.body.is_empty() {
-            if let (Some(offer), Ok(remote)) = (c.offer.clone(), Sdp::parse(&String::from_utf8_lossy(&resp.body))) {
+            if let (Some(offer), Ok(remote)) = (
+                c.offer.clone(),
+                Sdp::parse(&String::from_utf8_lossy(&resp.body)),
+            ) {
                 if let Ok(n) = sdp::accept(&offer, &remote) {
                     c.neg = Some(n);
                     early = true;
@@ -440,7 +519,9 @@ impl Core {
         }
         let has_media = self.call(id).is_some_and(|c| c.neg.is_some());
         self.set_call(id, |call| {
-            call.state = CallState::Ringback { early_media: has_media };
+            call.state = CallState::Ringback {
+                early_media: has_media,
+            };
             if call.remote.name.is_empty() {
                 call.remote.name = name.display.clone();
             }
@@ -480,7 +561,9 @@ impl Core {
         }
         let refer = c.refer_from.clone();
         c.peer_update = allows_update(resp);
-        c.session = timers.then(|| timer::from_response(util::header(&resp.headers, "Session-Expires"))).flatten();
+        c.session = timers
+            .then(|| timer::from_response(util::header(&resp.headers, "Session-Expires")))
+            .flatten();
         self.arm_session(id);
         self.media.tone(None);
         self.apply_media(id);
@@ -517,9 +600,13 @@ impl Core {
         // Two answers are followed once: a redirect (to its first Contact),
         // and 422 Session Interval Too Small (same target, their Min-SE).
         let retry = if (300..400).contains(&code) {
-            util::header(&resp.headers, "Contact").map(|c| NameAddr::parse(c).uri).filter(|c| SipUri::parse(c).is_some())
+            util::header(&resp.headers, "Contact")
+                .map(|c| NameAddr::parse(c).uri)
+                .filter(|c| SipUri::parse(c).is_some())
         } else if code == 422 {
-            match util::header(&resp.headers, "Min-SE").and_then(|m| m.split(';').next()?.trim().parse::<u32>().ok()) {
+            match util::header(&resp.headers, "Min-SE")
+                .and_then(|m| m.split(';').next()?.trim().parse::<u32>().ok())
+            {
                 Some(min) => {
                     c.session_secs = min.max(c.session_secs);
                     Some(c.peer.clone())
@@ -550,7 +637,10 @@ impl Core {
                 return;
             }
         }
-        let reason = resp.reason_phrase().map(str::to_string).unwrap_or_else(|| resp.status_code.to_string());
+        let reason = resp
+            .reason_phrase()
+            .map(str::to_string)
+            .unwrap_or_else(|| resp.status_code.to_string());
         let cause = match code {
             486 | 600 => EndCause::Busy,
             487 => EndCause::LocalHangup,
@@ -568,21 +658,37 @@ impl Core {
     pub fn on_invite(&mut self, tx: Transaction) {
         let req = tx.original.clone();
         let from = NameAddr::parse(util::header(&req.headers, "From").unwrap_or(""));
-        if NameAddr::parse(util::header(&req.headers, "To").unwrap_or("")).tag().is_some() {
+        if NameAddr::parse(util::header(&req.headers, "To").unwrap_or(""))
+            .tag()
+            .is_some()
+        {
             return self.reply(tx, 481, Vec::new());
         }
-        let Some(acct) = self.account_for(&req) else { return self.reply(tx, 404, Vec::new()) };
+        let Some(acct) = self.account_for(&req) else {
+            return self.reply(tx, 404, Vec::new());
+        };
         let session_answer = match self.session_answer(&req) {
             timer::Answer::TooSmall { min_se } => {
                 return self.reply(tx, 422, vec![Header::MinSE(min_se.to_string().into())]);
             }
-            timer::Answer::Use { header, require, agreed } => Some((header, require, agreed)),
+            timer::Answer::Use {
+                header,
+                require,
+                agreed,
+            } => Some((header, require, agreed)),
             timer::Answer::None => None,
         };
         let features = self.store.get::<Features>();
-        let host = self.acct(acct).map(|a| a.cfg.host(a.alt).server.clone()).unwrap_or_default();
+        let host = self
+            .acct(acct)
+            .map(|a| a.cfg.host(a.alt).server.clone())
+            .unwrap_or_default();
         let redirect = |target: &str| {
-            let uri = if target.starts_with("sip:") { target.to_string() } else { format!("sip:{target}@{host}") };
+            let uri = if target.starts_with("sip:") {
+                target.to_string()
+            } else {
+                format!("sip:{target}@{host}")
+            };
             vec![Header::Contact(format!("<{uri}>").into())]
         };
         // A replacement (attended transfer, pickup) bypasses DND and busy.
@@ -590,7 +696,10 @@ impl Core {
             let mut parts = r.split(';');
             let cid = parts.next()?.trim().to_string();
             let params: Vec<(String, String)> = parts
-                .filter_map(|p| p.split_once('=').map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim().to_string())))
+                .filter_map(|p| {
+                    p.split_once('=')
+                        .map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim().to_string()))
+                })
                 .collect();
             let get = |k: &str| params.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
             let (to_tag, from_tag) = (get("to-tag")?, get("from-tag")?);
@@ -598,7 +707,10 @@ impl Core {
                 .iter()
                 .find(|c| {
                     let d = c.dialog.id();
-                    !c.ended && d.call_id == cid && d.local_tag == to_tag && d.remote_tag == from_tag
+                    !c.ended
+                        && d.call_id == cid
+                        && d.local_tag == to_tag
+                        && d.remote_tag == from_tag
                 })
                 .map(|c| c.id)
         });
@@ -617,7 +729,9 @@ impl Core {
                 return self.reply(tx, 486, Vec::new());
             }
             let live = self.calls.iter().filter(|c| !c.ended).count();
-            if live > 0 && (!self.cfg.call_waiting || !features.call_waiting || live >= self.cfg.max_calls) {
+            if live > 0
+                && (!self.cfg.call_waiting || !features.call_waiting || live >= self.cfg.max_calls)
+            {
                 return if features.forward.busy.is_empty() {
                     self.reply(tx, 486, Vec::new())
                 } else {
@@ -646,16 +760,30 @@ impl Core {
         };
         let a = self.acct(acct).expect("account_for returned it");
         let (alt, srtp) = (a.alt, a.cfg.host(a.alt).srtp);
-        let key_material = if srtp { Crypto::generate(1, SrtpSuite::AesCm128HmacSha1_80).ok() } else { None };
+        let key_material = if srtp {
+            Crypto::generate(1, SrtpSuite::AesCm128HmacSha1_80).ok()
+        } else {
+            None
+        };
         // Refuse now what cannot be answered later.
         if let Some(offer) = &remote_offer {
             let available = self.media.codecs();
             let probe = sdp::Local {
                 addr: self.cfg.local_ip,
                 port: rtp_port,
-                codecs: self.cfg.codecs.iter().filter(|p| available.contains(&p.codec)).map(|p| p.codec).collect(),
+                codecs: self
+                    .cfg
+                    .codecs
+                    .iter()
+                    .filter(|p| available.contains(&p.codec))
+                    .map(|p| p.codec)
+                    .collect(),
                 ptime: 20,
-                srtp: if srtp { SrtpPolicy::Sdes } else { SrtpPolicy::Off },
+                srtp: if srtp {
+                    SrtpPolicy::Sdes
+                } else {
+                    SrtpPolicy::Off
+                },
                 direction: SdpDir::SendRecv,
                 session_id: 0,
                 version: 0,
@@ -685,8 +813,12 @@ impl Core {
         if let Err(e) = dialog.ringing(None, None) {
             log::debug!("sip: ringing: {e}");
         }
-        let alert_info = util::header(&req.headers, "Alert-Info").unwrap_or("").to_string();
-        let call_info = util::header(&req.headers, "Call-Info").unwrap_or("").to_ascii_lowercase();
+        let alert_info = util::header(&req.headers, "Alert-Info")
+            .unwrap_or("")
+            .to_string();
+        let call_info = util::header(&req.headers, "Call-Info")
+            .unwrap_or("")
+            .to_ascii_lowercase();
         let lower_alert = alert_info.to_ascii_lowercase();
         let wants_auto = action == Some(crate::config::EventAction::AutoAnswer)
             || call_info.contains("answer-after=0")
@@ -697,7 +829,11 @@ impl Core {
         let did = dialog.id();
         let pai = util::header(&req.headers, "P-Asserted-Identity").map(NameAddr::parse);
         let who = pai.as_ref().unwrap_or(&from);
-        let party = Party { name: who.display.clone(), number: util::percent_decode(&who.user()), uri: who.uri.clone() };
+        let party = Party {
+            name: who.display.clone(),
+            number: util::percent_decode(&who.user()),
+            uri: who.uri.clone(),
+        };
         let mut call = Call::new(id, acct, Direction::Incoming, party);
         call.sip_call_id = did.call_id.clone();
         call.auto_answer = wants_auto && self.cfg.allow_auto_answer;
@@ -770,11 +906,21 @@ impl Core {
             let _ = self.answer(id, Some(AudioPath::Speaker));
             return;
         }
-        self.media.ring(Some(RingRequest { call: id, alert_info, call_waiting: others }));
+        self.media.ring(Some(RingRequest {
+            call: id,
+            alert_info,
+            call_waiting: others,
+        }));
         if !features.forward.no_answer.is_empty() {
-            let secs =
-                if features.forward.no_answer_secs > 0 { features.forward.no_answer_secs } else { self.cfg.no_answer_secs };
-            self.after(Duration::from_secs(secs as u64), Timer::NoAnswer { call: id });
+            let secs = if features.forward.no_answer_secs > 0 {
+                features.forward.no_answer_secs
+            } else {
+                self.cfg.no_answer_secs
+            };
+            self.after(
+                Duration::from_secs(secs as u64),
+                Timer::NoAnswer { call: id },
+            );
         }
     }
 
@@ -792,12 +938,23 @@ impl Core {
     /// response finds the transaction already completed).
     fn redirect_call(&mut self, id: CallId, target: &str, cause: EndCause) {
         let Some(c) = self.call_mut(id) else { return };
-        let Some((tu, req)) = c.server.take() else { return };
+        let Some((tu, req)) = c.server.take() else {
+            return;
+        };
         let dialog = c.dialog.clone();
         let acct = c.acct;
-        let host = self.acct(acct).map(|a| a.cfg.host(a.alt).server.clone()).unwrap_or_default();
-        let uri = if target.starts_with("sip:") { target.to_string() } else { format!("sip:{target}@{host}") };
-        let mut resp = self.inner.make_response(&req, StatusCode::MovedTemporarily, None);
+        let host = self
+            .acct(acct)
+            .map(|a| a.cfg.host(a.alt).server.clone())
+            .unwrap_or_default();
+        let uri = if target.starts_with("sip:") {
+            target.to_string()
+        } else {
+            format!("sip:{target}@{host}")
+        };
+        let mut resp = self
+            .inner
+            .make_response(&req, StatusCode::MovedTemporarily, None);
         let tag = dialog.id().local_tag;
         for h in resp.headers.iter_mut() {
             if let Header::To(to) = h {
@@ -808,7 +965,8 @@ impl Core {
                 break;
             }
         }
-        resp.headers.push(Header::Contact(format!("<{uri}>").into()));
+        resp.headers
+            .push(Header::Contact(format!("<{uri}>").into()));
         let _ = tu.send(TransactionEvent::Respond(resp));
         let _ = dialog.reject(None, None);
         self.end_call(id, cause);
@@ -819,7 +977,8 @@ impl Core {
         if c.answered || c.outgoing || c.ended {
             return Err(invalid("the call is not ringing"));
         }
-        flatten(c.dialog.reject(Some(StatusCode::from(code)), None)).map_err(CommandError::Failed)?;
+        flatten(c.dialog.reject(Some(StatusCode::from(code)), None))
+            .map_err(CommandError::Failed)?;
         self.end_call(id, EndCause::Rejected);
         Ok(Reply::Done)
     }
@@ -832,7 +991,8 @@ impl Core {
         let local = self.local_media(c, SdpDir::SendRecv);
         let (body, neg, offer) = match &c.remote_offer {
             Some(remote) => {
-                let (ans, neg) = sdp::answer(remote, &local, c.key_material.as_ref()).map_err(CommandError::Failed)?;
+                let (ans, neg) = sdp::answer(remote, &local, c.key_material.as_ref())
+                    .map_err(CommandError::Failed)?;
                 (ans.render(), Some(neg), None)
             }
             // An INVITE without SDP: we offer, the ACK answers.
@@ -846,7 +1006,8 @@ impl Core {
         if let Some((header, require, _)) = &session {
             headers.extend(session_reply_headers(header, *require));
         }
-        flatten(c.dialog.accept(Some(headers), Some(body.into_bytes()))).map_err(CommandError::Failed)?;
+        flatten(c.dialog.accept(Some(headers), Some(body.into_bytes())))
+            .map_err(CommandError::Failed)?;
         self.hold_others(Some(id));
         let c = self.call_mut(id).expect("checked above");
         c.session = session.map(|(_, _, agreed)| agreed);
@@ -893,7 +1054,11 @@ impl Core {
     /// Everything the dialog layer reports.
     pub fn on_dialog(&mut self, state: DialogState) {
         let did = state.id().clone();
-        let Some(id) = self.calls.iter().find(|c| c.key.0 == did.call_id && c.key.1 == did.local_tag).map(|c| c.id)
+        let Some(id) = self
+            .calls
+            .iter()
+            .find(|c| c.key.0 == did.call_id && c.key.1 == did.local_tag)
+            .map(|c| c.id)
         else {
             return self.on_sub_dialog(state);
         };
@@ -919,21 +1084,32 @@ impl Core {
             DialogState::Updated(_, req, handle) => self.on_reoffer(id, req, handle),
             DialogState::Info(_, req, handle) => {
                 let body = String::from_utf8_lossy(&req.body);
-                let ctype = util::header(&req.headers, "Content-Type").unwrap_or("").to_ascii_lowercase();
+                let ctype = util::header(&req.headers, "Content-Type")
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
                 if ctype.contains("dtmf") {
                     let digit = body
                         .lines()
-                        .find_map(|l| l.trim().strip_prefix("Signal=").map(|s| s.trim().to_string()))
+                        .find_map(|l| {
+                            l.trim()
+                                .strip_prefix("Signal=")
+                                .map(|s| s.trim().to_string())
+                        })
                         .or_else(|| Some(body.trim().to_string()))
                         .and_then(|s| s.chars().next());
                     if let Some(d) = digit.filter(|d| "0123456789*#ABCDabcd".contains(*d)) {
-                        self.store.emit(Event::DtmfReceived { call: id, digit: d.to_ascii_uppercase() });
+                        self.store.emit(Event::DtmfReceived {
+                            call: id,
+                            digit: d.to_ascii_uppercase(),
+                        });
                     }
                 }
                 self.emit_push(&req, "INFO", id);
                 self.respond(handle, 200, Vec::new(), None);
             }
-            DialogState::Options(_, _, handle) => self.respond(handle, 200, vec![Core::allow()], None),
+            DialogState::Options(_, _, handle) => {
+                self.respond(handle, 200, vec![Core::allow()], None)
+            }
             DialogState::Message(_, req, handle) => {
                 self.deliver_message(&req);
                 self.respond(handle, 200, Vec::new(), None);
@@ -957,9 +1133,13 @@ impl Core {
                         let mut seen = self.elsewhere.lock().unwrap();
                         let before = seen.len();
                         seen.retain(|id| *id != did.call_id);
-                        EndCause::Canceled { answered_elsewhere: seen.len() != before }
+                        EndCause::Canceled {
+                            answered_elsewhere: seen.len() != before,
+                        }
                     }
-                    TerminatedReason::Timeout => EndCause::Error("the far end stopped answering".into()),
+                    TerminatedReason::Timeout => {
+                        EndCause::Error("the far end stopped answering".into())
+                    }
                     other => EndCause::Error(format!("{other:?}")),
                 };
                 self.end_call(id, cause);
@@ -970,7 +1150,9 @@ impl Core {
     /// Dialog events that are not about a call: our subscriptions.
     fn on_sub_dialog(&mut self, state: DialogState) {
         let did = state.id().clone();
-        let Some(idx) = self.subs.iter().position(|s| s.call_id == did.call_id) else { return };
+        let Some(idx) = self.subs.iter().position(|s| s.call_id == did.call_id) else {
+            return;
+        };
         match state {
             DialogState::Notify(_, req, handle) => self.on_sub_notify(idx, req, handle),
             DialogState::Message(_, _, handle) | DialogState::Refer(_, _, handle) => {
@@ -987,7 +1169,11 @@ impl Core {
         c.sdp_version += 1;
         let c = self.call(id).ok_or("no such call")?;
         let remote = Sdp::parse(&String::from_utf8_lossy(body))?;
-        let dir = if c.local_hold { SdpDir::SendOnly } else { SdpDir::SendRecv };
+        let dir = if c.local_hold {
+            SdpDir::SendOnly
+        } else {
+            SdpDir::SendRecv
+        };
         let (ans, neg) = sdp::answer(&remote, &self.local_media(c, dir), c.key_material.as_ref())?;
         let remote_hold = !remote.direction.receives();
         let c = self.call_mut(id).ok_or("no such call")?;
@@ -1011,9 +1197,18 @@ impl Core {
         if self.call(id).is_some_and(|c| c.answered) {
             match self.session_answer(&req) {
                 timer::Answer::TooSmall { min_se } => {
-                    return self.respond(handle, 422, vec![Header::MinSE(min_se.to_string().into())], None);
+                    return self.respond(
+                        handle,
+                        422,
+                        vec![Header::MinSE(min_se.to_string().into())],
+                        None,
+                    );
                 }
-                timer::Answer::Use { header, require, agreed } => {
+                timer::Answer::Use {
+                    header,
+                    require,
+                    agreed,
+                } => {
                     extra = session_reply_headers(&header, require);
                     if let Some(c) = self.call_mut(id) {
                         c.session = Some(agreed);
@@ -1047,7 +1242,11 @@ impl Core {
         let Some(c) = self.call_mut(id) else { return };
         c.sdp_version += 1;
         let c = self.call(id).expect("exists");
-        let dir = if c.local_hold { SdpDir::SendOnly } else { SdpDir::SendRecv };
+        let dir = if c.local_hold {
+            SdpDir::SendOnly
+        } else {
+            SdpDir::SendRecv
+        };
         let offer = sdp::offer(&self.local_media(c, dir), c.key_material.as_ref());
         let body = offer.render().into_bytes();
         if let Some(c) = self.call_mut(id) {
@@ -1056,9 +1255,16 @@ impl Core {
         let post = self.tx.clone();
         tokio::spawn(async move {
             extra.push(sdp_type());
-            if handle.respond(StatusCode::OK, Some(extra), Some(body)).await.is_ok() {
+            if handle
+                .respond(StatusCode::OK, Some(extra), Some(body))
+                .await
+                .is_ok()
+            {
                 if let Ok(ack) = handle.wait_ack().await {
-                    let _ = post.send(Ev::AckBody { call: id, body: ack.body });
+                    let _ = post.send(Ev::AckBody {
+                        call: id,
+                        body: ack.body,
+                    });
                 }
             }
         });
@@ -1069,18 +1275,36 @@ impl Core {
         let Some(refer_to) = util::header(&req.headers, "Refer-To").map(NameAddr::parse) else {
             return self.respond(handle, 400, Vec::new(), None);
         };
-        let Some(uri) = SipUri::parse(&refer_to.uri) else { return self.respond(handle, 400, Vec::new(), None) };
+        let Some(uri) = SipUri::parse(&refer_to.uri) else {
+            return self.respond(handle, 400, Vec::new(), None);
+        };
         let replaces = uri
             .headers
             .split('&')
-            .find_map(|h| h.strip_prefix("Replaces=").or_else(|| h.strip_prefix("replaces=")))
+            .find_map(|h| {
+                h.strip_prefix("Replaces=")
+                    .or_else(|| h.strip_prefix("replaces="))
+            })
             .map(util::percent_decode);
-        let target = refer_to.uri.split('?').next().unwrap_or(&refer_to.uri).to_string();
+        let target = refer_to
+            .uri
+            .split('?')
+            .next()
+            .unwrap_or(&refer_to.uri)
+            .to_string();
         let referred_by = util::header(&req.headers, "Referred-By").map(str::to_string);
         let acct = self.call(id).map(|c| c.acct);
         self.respond(handle, 202, Vec::new(), None);
         self.notify_refer(id, 100, false);
-        if let Err(e) = self.dial(&target, acct, None, replaces, referred_by, Some(ReferFrom { call: id }), Vec::new()) {
+        if let Err(e) = self.dial(
+            &target,
+            acct,
+            None,
+            replaces,
+            referred_by,
+            Some(ReferFrom { call: id }),
+            Vec::new(),
+        ) {
             log::warn!("sip: cannot follow REFER: {e}");
             self.notify_refer(id, 503, true);
         }
@@ -1088,9 +1312,15 @@ impl Core {
 
     /// Reports the progress of a REFER we are following.
     fn notify_refer(&mut self, id: CallId, code: u16, last: bool) {
-        let Some(c) = self.call(id).filter(|c| !c.ended) else { return };
+        let Some(c) = self.call(id).filter(|c| !c.ended) else {
+            return;
+        };
         let dialog = c.dialog.clone();
-        let state = if last { "terminated;reason=noresource" } else { "active;expires=60" };
+        let state = if last {
+            "terminated;reason=noresource"
+        } else {
+            "active;expires=60"
+        };
         tokio::spawn(async move {
             if let Err(e) = dialog.notify_refer(StatusCode::from(code), state).await {
                 log::debug!("sip: NOTIFY: {e}");
@@ -1100,17 +1330,31 @@ impl Core {
 
     /// Progress of a transfer we asked for.
     fn on_call_notify(&mut self, id: CallId, req: &Request) {
-        let event = util::header(&req.headers, "Event").unwrap_or("").to_ascii_lowercase();
+        let event = util::header(&req.headers, "Event")
+            .unwrap_or("")
+            .to_ascii_lowercase();
         if !event.starts_with("refer") {
             return;
         }
-        let Some(code) = bodies::parse_sipfrag(&String::from_utf8_lossy(&req.body)) else { return };
-        let transferring = self.store.get::<Calls>().get(id).is_some_and(|c| c.state == CallState::Transferring);
+        let Some(code) = bodies::parse_sipfrag(&String::from_utf8_lossy(&req.body)) else {
+            return;
+        };
+        let transferring = self
+            .store
+            .get::<Calls>()
+            .get(id)
+            .is_some_and(|c| c.state == CallState::Transferring);
         if !transferring || code < 200 {
             return;
         }
         if code < 300 {
-            let consult = self.store.get::<Calls>().calls.iter().find(|c| c.transfer_of == Some(id)).map(|c| c.id);
+            let consult = self
+                .store
+                .get::<Calls>()
+                .calls
+                .iter()
+                .find(|c| c.transfer_of == Some(id))
+                .map(|c| c.id);
             self.hangup_dialog(id);
             self.end_call(id, EndCause::Transferred);
             if let Some(c) = consult {
@@ -1154,7 +1398,11 @@ impl Core {
         }
         c.sdp_version += 1;
         let c = self.call(id).expect("exists");
-        let dir = if hold { SdpDir::SendOnly } else { SdpDir::SendRecv };
+        let dir = if hold {
+            SdpDir::SendOnly
+        } else {
+            SdpDir::SendRecv
+        };
         let offer = sdp::offer(&self.local_media(c, dir), c.key_material.as_ref());
         let body = offer.render().into_bytes();
         let (dialog, post) = (c.dialog.clone(), self.tx.clone());
@@ -1162,8 +1410,14 @@ impl Core {
         headers.extend(self.session_request_headers(c));
         tokio::spawn(async move {
             // The layer retries glare (491) with the RFC 3261 back-off.
-            let result = dialog.reinvite_with_glare_retry(Some(headers), Some(body), 3).await;
-            let _ = post.send(Ev::ReinviteDone { call: id, hold, result: result.map_err(|e| e.to_string()) });
+            let result = dialog
+                .reinvite_with_glare_retry(Some(headers), Some(body), 3)
+                .await;
+            let _ = post.send(Ev::ReinviteDone {
+                call: id,
+                hold,
+                result: result.map_err(|e| e.to_string()),
+            });
         });
         let c = self.call_mut(id).expect("exists");
         c.offer = Some(offer);
@@ -1172,7 +1426,12 @@ impl Core {
         Ok(())
     }
 
-    pub fn on_reinvite_done(&mut self, id: CallId, hold: bool, result: Result<Option<Response>, String>) {
+    pub fn on_reinvite_done(
+        &mut self,
+        id: CallId,
+        hold: bool,
+        result: Result<Option<Response>, String>,
+    ) {
         let (timers, ip) = (self.cfg.session_timers, self.cfg.local_ip);
         let Some(c) = self.call_mut(id) else { return };
         c.reinvite_busy = false;
@@ -1195,7 +1454,9 @@ impl Core {
                     c.neg = Some(n);
                 }
                 c.local_hold = hold;
-                c.session = timers.then(|| timer::from_response(util::header(&resp.headers, "Session-Expires"))).flatten();
+                c.session = timers
+                    .then(|| timer::from_response(util::header(&resp.headers, "Session-Expires")))
+                    .flatten();
                 self.arm_session(id);
                 let Some(c) = self.call(id) else { return };
                 let state = Self::held_state(c);
@@ -1211,7 +1472,11 @@ impl Core {
                 self.hangup_dialog(id);
                 return self.end_call(id, EndCause::Error("the far end stopped answering".into()));
             }
-            Ok(Some(resp)) => log::warn!("sip: call {}: re-INVITE refused with {}", id.0, resp.status_code),
+            Ok(Some(resp)) => log::warn!(
+                "sip: call {}: re-INVITE refused with {}",
+                id.0,
+                resp.status_code
+            ),
             // The dialog was not ready for a re-INVITE (our 200 not yet
             // acknowledged): try once more shortly.
             Ok(None) => {
@@ -1242,8 +1507,16 @@ impl Core {
             moved.push((c.id, c.key.0.clone(), c.acct, c.alt));
         }
         for (id, call_id, acct, alt) in moved {
-            let t = self.acct(acct).map_or(opendeskphone_state::Transport::Udp, |a| a.cfg.host(alt).transport);
-            let host = rsipstack::transport::SipAddr::from(std::net::SocketAddr::new(self.cfg.local_ip, self.port_for(t))).addr;
+            let t = self
+                .acct(acct)
+                .map_or(opendeskphone_state::Transport::Udp, |a| {
+                    a.cfg.host(alt).transport
+                });
+            let host = rsipstack::transport::SipAddr::from(std::net::SocketAddr::new(
+                self.cfg.local_ip,
+                self.port_for(t),
+            ))
+            .addr;
             self.moved.lock().unwrap().insert(call_id, host);
             self.on_hold_retry(id);
         }
@@ -1268,7 +1541,15 @@ impl Core {
     // ---------------------------------------------------- session timer
 
     fn supported(&self) -> Header {
-        Header::Supported(if self.cfg.session_timers { "replaces, timer" } else { "replaces" }.to_string().into())
+        Header::Supported(
+            if self.cfg.session_timers {
+                "replaces, timer"
+            } else {
+                "replaces"
+            }
+            .to_string()
+            .into(),
+        )
     }
 
     /// What the 2xx to a request of theirs says about the session timer.
@@ -1299,9 +1580,16 @@ impl Core {
         let header = match c.session {
             Some(a) => timer::SessionExpires {
                 secs: a.secs.max(c.session_secs.min(a.secs)),
-                refresher: Some(if a.we_refresh { timer::Refresher::Uac } else { timer::Refresher::Uas }),
+                refresher: Some(if a.we_refresh {
+                    timer::Refresher::Uac
+                } else {
+                    timer::Refresher::Uas
+                }),
             },
-            None => timer::SessionExpires { secs: c.session_secs, refresher: None },
+            None => timer::SessionExpires {
+                secs: c.session_secs,
+                refresher: None,
+            },
         };
         vec![
             self.supported(),
@@ -1316,8 +1604,20 @@ impl Core {
         c.session_gen += 1;
         let generation = c.session_gen;
         match c.session {
-            Some(a) if a.we_refresh => self.after(a.refresh_after(), Timer::SessionRefresh { call: id, generation }),
-            Some(a) => self.after(a.expire_after(), Timer::SessionExpire { call: id, generation }),
+            Some(a) if a.we_refresh => self.after(
+                a.refresh_after(),
+                Timer::SessionRefresh {
+                    call: id,
+                    generation,
+                },
+            ),
+            Some(a) => self.after(
+                a.expire_after(),
+                Timer::SessionExpire {
+                    call: id,
+                    generation,
+                },
+            ),
             None => {}
         }
     }
@@ -1331,7 +1631,13 @@ impl Core {
         }
         if c.reinvite_busy {
             // A re-INVITE of ours is in flight; its answer refreshes too.
-            return self.after(Duration::from_secs(5), Timer::SessionRefresh { call: id, generation });
+            return self.after(
+                Duration::from_secs(5),
+                Timer::SessionRefresh {
+                    call: id,
+                    generation,
+                },
+            );
         }
         if !c.peer_update {
             let hold = c.local_hold;
@@ -1341,12 +1647,24 @@ impl Core {
         let headers = self.session_request_headers(c);
         let (dialog, post) = (c.dialog.clone(), self.tx.clone());
         tokio::spawn(async move {
-            let result = dialog.update(Some(headers), None).await.map_err(|e| e.to_string());
-            let _ = post.send(Ev::RefreshDone { call: id, generation, result });
+            let result = dialog
+                .update(Some(headers), None)
+                .await
+                .map_err(|e| e.to_string());
+            let _ = post.send(Ev::RefreshDone {
+                call: id,
+                generation,
+                result,
+            });
         });
     }
 
-    pub fn on_refresh_done(&mut self, id: CallId, generation: u64, result: Result<Option<Response>, String>) {
+    pub fn on_refresh_done(
+        &mut self,
+        id: CallId,
+        generation: u64,
+        result: Result<Option<Response>, String>,
+    ) {
         let enabled = self.cfg.session_timers;
         let Some(c) = self.call_mut(id) else { return };
         if c.session_gen != generation || c.ended {
@@ -1354,11 +1672,14 @@ impl Core {
         }
         match result {
             Ok(Some(resp)) if (200..300).contains(&resp.status_code.code()) => {
-                c.session = enabled.then(|| timer::from_response(util::header(&resp.headers, "Session-Expires"))).flatten();
+                c.session = enabled
+                    .then(|| timer::from_response(util::header(&resp.headers, "Session-Expires")))
+                    .flatten();
                 self.arm_session(id);
             }
             Ok(Some(resp)) if resp.status_code.code() == 422 => {
-                let min = util::header(&resp.headers, "Min-SE").and_then(|m| m.split(';').next()?.trim().parse::<u32>().ok());
+                let min = util::header(&resp.headers, "Min-SE")
+                    .and_then(|m| m.split(';').next()?.trim().parse::<u32>().ok());
                 match (min, c.session.as_mut()) {
                     (Some(min), Some(a)) if min > a.secs => {
                         a.secs = min;
@@ -1374,7 +1695,11 @@ impl Core {
                 self.on_session_refresh(id, generation);
             }
             Ok(Some(resp)) if !matches!(resp.status_code.code(), 408 | 481) => {
-                log::warn!("sip: call {}: session refresh answered {}", id.0, resp.status_code);
+                log::warn!(
+                    "sip: call {}: session refresh answered {}",
+                    id.0,
+                    resp.status_code
+                );
             }
             _ => {
                 self.hangup_dialog(id);
@@ -1392,7 +1717,9 @@ impl Core {
         log::warn!("sip: call {}: the session timer ran out; hanging up", id.0);
         let dialog = c.dialog.clone();
         tokio::spawn(async move {
-            let _ = dialog.bye_with_reason("SIP;cause=408;text=\"Session expired\"".to_string()).await;
+            let _ = dialog
+                .bye_with_reason("SIP;cause=408;text=\"Session expired\"".to_string())
+                .await;
         });
         self.end_call(id, EndCause::Error("the session was not refreshed".into()));
     }
@@ -1404,7 +1731,9 @@ impl Core {
         if !c.answered || c.ended {
             return Err(invalid("the call is not connected"));
         }
-        let a = self.acct(c.acct).ok_or_else(|| invalid("no such account"))?;
+        let a = self
+            .acct(c.acct)
+            .ok_or_else(|| invalid("no such account"))?;
         let me = format!("<sip:{}@{}>", a.cfg.user, a.cfg.host(c.alt).server);
         let (dialog, post) = (c.dialog.clone(), self.tx.clone());
         tokio::spawn(async move {
@@ -1450,25 +1779,43 @@ impl Core {
 
     fn command(&mut self, command: Command) -> CommandResult {
         match command {
-            Command::Dial { target, account, path } => {
+            Command::Dial {
+                target,
+                account,
+                path,
+            } => {
                 self.last_dialed = Some((target.clone(), account));
-                self.dial(&target, account, path, None, None, None, Vec::new()).map(Reply::Call)
+                self.dial(&target, account, path, None, None, None, Vec::new())
+                    .map(Reply::Call)
             }
-            Command::DialWith { target, account, headers } => {
+            Command::DialWith {
+                target,
+                account,
+                headers,
+            } => {
                 check_extra_headers(&headers)?;
-                self.dial(&target, account, None, None, None, None, headers).map(Reply::Call)
+                self.dial(&target, account, None, None, None, None, headers)
+                    .map(Reply::Call)
             }
             Command::Redial => {
-                let (target, account) = self.last_dialed.clone().ok_or_else(|| invalid("nothing to redial"))?;
-                self.dial(&target, account, None, None, None, None, Vec::new()).map(Reply::Call)
+                let (target, account) = self
+                    .last_dialed
+                    .clone()
+                    .ok_or_else(|| invalid("nothing to redial"))?;
+                self.dial(&target, account, None, None, None, None, Vec::new())
+                    .map(Reply::Call)
             }
             Command::DialVoicemail { account } => {
                 let acct = self.pick_account(account)?;
-                let vm = self.acct(acct).map(|a| a.cfg.voicemail_number.clone()).unwrap_or_default();
+                let vm = self
+                    .acct(acct)
+                    .map(|a| a.cfg.voicemail_number.clone())
+                    .unwrap_or_default();
                 if vm.is_empty() {
                     return Err(invalid("no voicemail number is configured"));
                 }
-                self.dial(&vm, Some(acct), None, None, None, None, Vec::new()).map(Reply::Call)
+                self.dial(&vm, Some(acct), None, None, None, None, Vec::new())
+                    .map(Reply::Call)
             }
             Command::Answer { call, path } => self.answer(call, path),
             Command::Hangup { call } => self.hangup(call),
@@ -1509,8 +1856,10 @@ impl Core {
                 // party, replacing our consultation dialog.
                 let k = self.established(consult)?;
                 let d = k.dialog.id();
-                let replaces =
-                    util::percent_encode(&format!("{};to-tag={};from-tag={}", d.call_id, d.remote_tag, d.local_tag));
+                let replaces = util::percent_encode(&format!(
+                    "{};to-tag={};from-tag={}",
+                    d.call_id, d.remote_tag, d.local_tag
+                ));
                 let base = k.peer.split('?').next().unwrap_or(&k.peer).to_string();
                 self.established(call)?;
                 self.refer(call, format!("<{base}?Replaces={replaces}>"), Some(consult))
@@ -1534,7 +1883,10 @@ impl Core {
             }
             Command::SendToVoicemail { call } => {
                 let c = self.call(call).ok_or_else(|| invalid("no such call"))?;
-                let vm = self.acct(c.acct).map(|a| a.cfg.voicemail_number.clone()).unwrap_or_default();
+                let vm = self
+                    .acct(c.acct)
+                    .map(|a| a.cfg.voicemail_number.clone())
+                    .unwrap_or_default();
                 if c.answered {
                     if vm.is_empty() {
                         return Err(invalid("no voicemail number is configured"));
@@ -1557,7 +1909,10 @@ impl Core {
                 self.conference = vec![a, b];
                 for id in [a, b] {
                     self.set_call(id, |c| c.in_conference = true);
-                    if self.call(id).is_some_and(|c| c.local_hold || c.hold_wanted == Some(true)) {
+                    if self
+                        .call(id)
+                        .is_some_and(|c| c.local_hold || c.hold_wanted == Some(true))
+                    {
                         self.send_reinvite(id, false)?;
                     }
                 }
@@ -1586,7 +1941,9 @@ impl Core {
                     return Err(invalid("not a DTMF digit"));
                 }
                 let c = self.call(call).ok_or_else(|| invalid("no such call"))?;
-                let Some(n) = &c.neg else { return Err(invalid("the call has no media")) };
+                let Some(n) = &c.neg else {
+                    return Err(invalid("the call has no media"));
+                };
                 if n.dtmf_tx_pt.is_some() {
                     self.media.send_dtmf(call, digit, 100);
                 } else {
@@ -1594,7 +1951,9 @@ impl Core {
                     let dialog = c.dialog.clone();
                     let body = format!("Signal={digit}\r\nDuration=100\r\n").into_bytes();
                     tokio::spawn(async move {
-                        let headers = vec![Header::ContentType("application/dtmf-relay".to_string().into())];
+                        let headers = vec![Header::ContentType(
+                            "application/dtmf-relay".to_string().into(),
+                        )];
                         let _ = dialog.info(Some(headers), Some(body)).await;
                     });
                 }
@@ -1611,14 +1970,22 @@ impl Core {
                 // Stock's implicit pickup action: the contact's primary
                 // dial action with one more header.  The PBX's dialplan
                 // turns the marked call into a pickup.
-                let headers = vec![("X-Digium-Call-Feature".to_string(), "feature_pickup".to_string())];
-                self.dial(&b.number, Some(b.account), None, None, None, None, headers).map(Reply::Call)
+                let headers = vec![(
+                    "X-Digium-Call-Feature".to_string(),
+                    "feature_pickup".to_string(),
+                )];
+                self.dial(&b.number, Some(b.account), None, None, None, None, headers)
+                    .map(Reply::Call)
             }
             Command::SetDnd { on } => {
                 self.store.update::<Features, _>(|f| f.dnd = on);
                 Ok(Reply::Done)
             }
-            Command::SetForward { kind, target, no_answer_secs } => {
+            Command::SetForward {
+                kind,
+                target,
+                no_answer_secs,
+            } => {
                 self.store.update::<Features, _>(|f| {
                     match kind {
                         ForwardKind::Always => f.forward.always = target,
@@ -1677,7 +2044,10 @@ impl Core {
                 self.page_changes += 1;
                 if page != 0 && self.cfg.blf_page_return_secs > 0 {
                     let generation = self.page_changes;
-                    self.after(Duration::from_secs(self.cfg.blf_page_return_secs as u64), Timer::PageReturn { generation });
+                    self.after(
+                        Duration::from_secs(self.cfg.blf_page_return_secs as u64),
+                        Timer::PageReturn { generation },
+                    );
                 }
                 Ok(Reply::Done)
             }
@@ -1702,10 +2072,14 @@ impl Core {
 
     pub fn on_media(&mut self, ev: MediaEvent) {
         match ev {
-            MediaEvent::Dtmf { call, digit } => self.store.emit(Event::DtmfReceived { call, digit }),
+            MediaEvent::Dtmf { call, digit } => {
+                self.store.emit(Event::DtmfReceived { call, digit })
+            }
             MediaEvent::Stats { call, stats } => self.set_call(call, |c| c.stats = stats),
             MediaEvent::RtpTimeout { call } => {
-                let dead = self.call(call).is_some_and(|c| c.answered && !c.ended && !c.local_hold && !c.remote_hold);
+                let dead = self
+                    .call(call)
+                    .is_some_and(|c| c.answered && !c.ended && !c.local_hold && !c.remote_hold);
                 if dead {
                     log::warn!("sip: call {}: no media; hanging up", call.0);
                     self.hangup_dialog(call);
@@ -1730,9 +2104,30 @@ struct PendingCall {
 /// Headers of the INVITE that the stack or call control writes; an app
 /// may not add its own.
 const RESERVED_HEADERS: [&str; 24] = [
-    "via", "from", "to", "call-id", "cseq", "contact", "max-forwards", "content-type", "content-length", "route",
-    "record-route", "authorization", "proxy-authorization", "session-expires", "min-se", "supported", "require",
-    "allow", "replaces", "referred-by", "user-agent", "expires", "www-authenticate", "proxy-authenticate",
+    "via",
+    "from",
+    "to",
+    "call-id",
+    "cseq",
+    "contact",
+    "max-forwards",
+    "content-type",
+    "content-length",
+    "route",
+    "record-route",
+    "authorization",
+    "proxy-authorization",
+    "session-expires",
+    "min-se",
+    "supported",
+    "require",
+    "allow",
+    "replaces",
+    "referred-by",
+    "user-agent",
+    "expires",
+    "www-authenticate",
+    "proxy-authenticate",
 ];
 
 /// Checks the extra INVITE headers an app asked for: header names must be
@@ -1745,13 +2140,20 @@ fn check_extra_headers(headers: &[(String, String)]) -> Result<(), CommandError>
     for (name, value) in headers {
         let token = !name.is_empty()
             && name.len() <= 64
-            && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"-.!%*_+`'~".contains(&b));
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-.!%*_+`'~".contains(&b));
         // Compact forms (one letter) are the stack's headers under another name.
-        if !token || name.len() == 1 || RESERVED_HEADERS.contains(&name.to_ascii_lowercase().as_str()) {
+        if !token
+            || name.len() == 1
+            || RESERVED_HEADERS.contains(&name.to_ascii_lowercase().as_str())
+        {
             return Err(invalid(format!("the header {name:?} cannot be set")));
         }
         if value.len() > 512 || value.chars().any(|c| c.is_control()) {
-            return Err(invalid(format!("the value of {name} is not a single line of at most 512 bytes")));
+            return Err(invalid(format!(
+                "the value of {name} is not a single line of at most 512 bytes"
+            )));
         }
     }
     Ok(())
@@ -1759,7 +2161,12 @@ fn check_extra_headers(headers: &[(String, String)]) -> Result<(), CommandError>
 
 /// Whether a message's `Allow` lists UPDATE.
 fn allows_update(msg: &impl rsipstack::sip::HasHeaders) -> bool {
-    util::headers_all(msg.headers(), "Allow").into_iter().any(|a| a.split(',').any(|m| m.trim().eq_ignore_ascii_case("UPDATE")))
+    util::headers_all(msg.headers(), "Allow")
+        .into_iter()
+        .any(|a| {
+            a.split(',')
+                .any(|m| m.trim().eq_ignore_ascii_case("UPDATE"))
+        })
 }
 
 /// The session-timer headers of a 2xx.

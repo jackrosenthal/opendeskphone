@@ -9,13 +9,13 @@
 mod common;
 
 use common::{Rig, staged};
-use opendeskphone_apps::testutil::{FakeConfig, FakeStore, local_value};
-use opendeskphone_apps::{DrawOp, StoreOp, StoreScope};
-use opendeskphone_state::{Key, Model};
 use lightup_game::generate::{Difficulty, Params, SIZES, generate};
 use lightup_game::scores::{Kind, Table, Win};
 use lightup_game::solver::{Outcome, Solve, Techniques};
 use lightup_game::{Act, Game, Grid};
+use opendeskphone_apps::testutil::{FakeConfig, FakeStore, local_value};
+use opendeskphone_apps::{DrawOp, StoreOp, StoreScope};
+use opendeskphone_state::{Key, Model};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
@@ -35,7 +35,9 @@ fn storage(nvdata: &Path) -> PathBuf {
 
 /// The value of one of the app's keys on the phone, or "".
 fn local(nvdata: &Path, key: &str) -> String {
-    local_value(&storage(nvdata), key).map(|v| String::from_utf8(v).unwrap()).unwrap_or_default()
+    local_value(&storage(nvdata), key)
+        .map(|v| String::from_utf8(v).unwrap())
+        .unwrap_or_default()
 }
 
 /// A rig whose app makes its puzzles from this seed on.
@@ -220,9 +222,7 @@ fn a_puzzle_from_new_to_solved_with_every_key() {
     // 1 and Select put a light, or take it off a cell that has one; 3
     // puts a no-light mark, or takes it off.  7, 9, 0, star, and pound do
     // nothing.  Each key draws again what it changed, and nothing else.
-    let white = (0..puzzle.cells())
-        .find(|i| !puzzle.is_black(*i))
-        .unwrap();
+    let white = (0..puzzle.cells()).find(|i| !puzzle.is_black(*i)).unwrap();
     let at = |r: &mut Rig, game: &mut Game, i: usize| {
         let to = (i % 7, i / 7);
         keys(r, &path(game.cursor(), to, i.is_multiple_of(2)));
@@ -355,23 +355,21 @@ const WRONG: &str = "size=7\ndifficulty=hard\nelapsed=125000\ncursor=3,1\n\
 #[test]
 fn it_is_drawn_in_color_or_in_the_gray_screens_black_and_white() {
     // The fake screen's foreground and background colors.
-    let ink = |c: &opendeskphone_apps::Color| {
-        [(32, 32, 32), (16, 16, 16)].contains(&(c.r, c.g, c.b))
-    };
+    let ink =
+        |c: &opendeskphone_apps::Color| [(32, 32, 32), (16, 16, 16)].contains(&(c.r, c.g, c.b));
     for model in [Model::D60, Model::D40] {
         let mut r = rig_with(model, WRONG);
         r.launch(APP);
-        let colors: Vec<opendeskphone_apps::Color> = r
-            .ui
-            .drawings(APP)
-            .into_iter()
-            .flat_map(|(_, ops)| ops)
-            .map(|op| match op {
-                DrawOp::Fill((_, color)) => color,
-                DrawOp::Bitmap(b) => b.color,
-                DrawOp::Text(t) => t.color,
-            })
-            .collect();
+        let colors: Vec<opendeskphone_apps::Color> =
+            r.ui.drawings(APP)
+                .into_iter()
+                .flat_map(|(_, ops)| ops)
+                .map(|op| match op {
+                    DrawOp::Fill((_, color)) => color,
+                    DrawOp::Bitmap(b) => b.color,
+                    DrawOp::Text(t) => t.color,
+                })
+                .collect();
         assert!(!colors.is_empty(), "{model:?}");
         // The game's own colors on the color display; the screen's two,
         // and no others, on the gray one.
@@ -805,7 +803,13 @@ fn at_t() -> FakeConfig {
 /// puzzle file.
 fn rig_on(app_data: FakeStore, puzzle: &str) -> Rig {
     listen();
-    let r = Rig::with_app_data(staged(), at_t(), Model::D60, common::phone_budget(), app_data);
+    let r = Rig::with_app_data(
+        staged(),
+        at_t(),
+        Model::D60,
+        common::phone_budget(),
+        app_data,
+    );
     put_puzzle(&r, puzzle);
     r
 }
@@ -875,7 +879,8 @@ fn pass(r: &mut Rig, time: Duration) {
 }
 
 fn seconds(time: &str) -> u64 {
-    time.split(':').fold(0, |s, n| s * 60 + n.parse::<u64>().unwrap())
+    time.split(':')
+        .fold(0, |s, n| s * 60 + n.parse::<u64>().unwrap())
 }
 
 #[test]
@@ -913,7 +918,10 @@ fn the_time_spent_is_shown_and_runs_while_the_puzzle_is_on_the_screen() {
     let mut r = rig_with(Model::D60, &almost(7, Difficulty::Easy, 5, 59_000));
     solve(&mut r);
     let texts = r.ui.texts(APP);
-    assert!(texts[1] == "Time 0:59" || texts[1] == "Time 1:00", "{texts:?}");
+    assert!(
+        texts[1] == "Time 0:59" || texts[1] == "Time 1:00",
+        "{texts:?}"
+    );
 }
 
 #[test]
@@ -931,10 +939,7 @@ fn a_solved_puzzles_time_is_on_every_phones_table_with_who_solved_it() {
     bob.launch(APP);
     assert!(bob.app_data.watched().is_empty());
     bob.softkey(APP, "Scores");
-    assert_eq!(
-        bob.ui.texts(APP),
-        ["Best times: 7x7 Easy", "No times yet."]
-    );
+    assert_eq!(bob.ui.texts(APP), ["Best times: 7x7 Easy", "No times yet."]);
     assert_eq!(bob.app_data.watched(), [APP]);
 
     // Alice solves hers, at T.
@@ -1035,7 +1040,10 @@ fn a_solved_puzzles_time_is_on_every_phones_table_with_who_solved_it() {
     );
     alice.softkey(APP, "Scores");
     assert_eq!(
-        listed(&alice).iter().map(|i| i.0.as_str()).collect::<Vec<_>>(),
+        listed(&alice)
+            .iter()
+            .map(|i| i.0.as_str())
+            .collect::<Vec<_>>(),
         ["1. Alice", "2. Alice", "3. Bob", "4. Alice"]
     );
     // Her best line is in the selection's colors; up and down move them,
@@ -1084,7 +1092,9 @@ fn two_phones_that_finish_at_once_are_both_on_the_table() {
     // They did meet: three writes, one of them refused.
     let writes = |r: &Rig| {
         let ops = r.app_data.ops();
-        ops.iter().filter(|op| matches!(op, StoreOp::Set { .. })).count()
+        ops.iter()
+            .filter(|op| matches!(op, StoreOp::Set { .. }))
+            .count()
     };
     assert_eq!(writes(&carol) + writes(&dan), 3);
     assert_eq!(waiting(&carol), "");
@@ -1099,14 +1109,22 @@ fn two_wins_in_the_very_same_time_are_two_rows() {
     let pbx = FakeStore::default();
     let easy = Kind::new(7, Difficulty::Easy);
     let mut first = Table::default();
-    first.add(Win { ms: 83_000, when: T }, "101", "Alice");
-    pbx.phone("101", "Alice").run(opendeskphone_apps::StoreOp::Set {
-        app: APP.into(),
-        scope: StoreScope::Shared,
-        key: easy.key(),
-        value: first.to_bytes(),
-        expect: None,
-    });
+    first.add(
+        Win {
+            ms: 83_000,
+            when: T,
+        },
+        "101",
+        "Alice",
+    );
+    pbx.phone("101", "Alice")
+        .run(opendeskphone_apps::StoreOp::Set {
+            app: APP.into(),
+            scope: StoreScope::Shared,
+            key: easy.key(),
+            value: first.to_bytes(),
+            expect: None,
+        });
     let mut alice = rig_on(pbx.phone("101", "Alice"), "");
     let times = format!("7x7-easy 83000 {T}\n7x7-easy 83000 {}\n", T + 3600);
     std::fs::write(storage(&alice.nvdata).join("times"), times).unwrap();
@@ -1141,21 +1159,35 @@ fn a_time_set_out_of_reach_is_kept_and_written_when_the_store_is_in_reach() {
     );
     // Bob's time is on the PBX, which Alice's phone cannot reach.
     let mut theirs = Table::default();
-    theirs.add(Win { ms: 70_000, when: 1_794_579_300 }, "102", "Bob");
-    pbx.phone("102", "Bob").run(opendeskphone_apps::StoreOp::Set {
-        app: APP.into(),
-        scope: StoreScope::Shared,
-        key: easy.key(),
-        value: theirs.to_bytes(),
-        expect: None,
-    });
+    theirs.add(
+        Win {
+            ms: 70_000,
+            when: 1_794_579_300,
+        },
+        "102",
+        "Bob",
+    );
+    pbx.phone("102", "Bob")
+        .run(opendeskphone_apps::StoreOp::Set {
+            app: APP.into(),
+            scope: StoreScope::Shared,
+            key: easy.key(),
+            value: theirs.to_bytes(),
+            expect: None,
+        });
     alice.app_data.set_online(false);
     solve(&mut alice);
-    let time = alice.ui.texts(APP)[1].strip_prefix("Time ").unwrap().to_string();
+    let time = alice.ui.texts(APP)[1]
+        .strip_prefix("Time ")
+        .unwrap()
+        .to_string();
     assert_eq!(seconds(&time), 83);
     // The time waits on the phone.
     let kept = waiting(&alice);
-    assert!(kept.starts_with("7x7-easy 83") && kept.ends_with('\n'), "{kept}");
+    assert!(
+        kept.starts_with("7x7-easy 83") && kept.ends_with('\n'),
+        "{kept}"
+    );
     // The table says so, and has the time on this phone.
     alice.softkey(APP, "Scores");
     assert_eq!(alice.ui.texts(APP)[0], "Offline: 7x7 Easy");
@@ -1197,7 +1229,12 @@ fn a_time_set_out_of_reach_is_kept_and_written_when_the_store_is_in_reach() {
     for (side, seed, elapsed) in [(7, 6, 60_000), (7, 7, 95_000), (10, 8, 400_000)] {
         put_puzzle(&alice, &almost(side, Difficulty::Easy, seed, elapsed));
         solve(&mut alice);
-        times.push(alice.ui.texts(APP)[1].strip_prefix("Time ").unwrap().to_string());
+        times.push(
+            alice.ui.texts(APP)[1]
+                .strip_prefix("Time ")
+                .unwrap()
+                .to_string(),
+        );
         if seed == 7 {
             // The table on this phone has both times that wait.
             alice.softkey(APP, "Scores");
@@ -1264,16 +1301,27 @@ fn a_phone_without_a_pbx_store_plays_as_ever_and_keeps_its_times() {
 /// window and its side.  It is the canvas made after the rows.
 fn board(r: &Rig, side: usize) -> (i32, i32, i32) {
     let (bounds, ops) = r.ui.drawings(APP)[side].clone();
-    assert!(ops.is_empty(), "nothing is drawn over the board: there is no cursor");
+    assert!(
+        ops.is_empty(),
+        "nothing is drawn over the board: there is no cursor"
+    );
     assert_eq!(bounds.width, bounds.height);
-    (i32::from(bounds.x), i32::from(bounds.y), i32::from(bounds.width))
+    (
+        i32::from(bounds.x),
+        i32::from(bounds.y),
+        i32::from(bounds.width),
+    )
 }
 
 /// A touch in the middle of a cell.
 fn touch(r: &mut Rig, side: usize, cell: (usize, usize)) {
     let (x, y, width) = board(r, side);
     let pitch = (width - 1) / side as i32;
-    r.ui.tap(APP, x + cell.0 as i32 * pitch + pitch / 2, y + cell.1 as i32 * pitch + pitch / 2);
+    r.ui.tap(
+        APP,
+        x + cell.0 as i32 * pitch + pitch / 2,
+        y + cell.1 as i32 * pitch + pitch / 2,
+    );
     r.settle();
 }
 
@@ -1285,7 +1333,17 @@ fn on_the_touchscreen_a_puzzle_is_played_by_touching_its_cells() {
     // a cell of that would be 57 pixels, too small for a finger.
     assert_eq!(r.ui.texts(APP), ["New puzzle"]);
     let kinds: Vec<String> = r.ui.items(APP).into_iter().map(|i| i.0).collect();
-    assert_eq!(kinds, ["7x7 Easy", "7x7 Medium", "7x7 Hard", "10x10 Easy", "10x10 Medium", "10x10 Hard"]);
+    assert_eq!(
+        kinds,
+        [
+            "7x7 Easy",
+            "7x7 Medium",
+            "7x7 Hard",
+            "10x10 Easy",
+            "10x10 Medium",
+            "10x10 Hard"
+        ]
+    );
     r.ui.tap_row(APP, 0);
     r.settle();
     wait(&mut r);
@@ -1300,11 +1358,18 @@ fn on_the_touchscreen_a_puzzle_is_played_by_touching_its_cells() {
     let (x, y, width) = board(&r, 7);
     assert_eq!((x, y, width), (0, 96, 7 * 114 + 1));
     assert!(!r.ui.takes_touches(APP, 0));
-    assert_eq!(r.ui.drawings(APP).len(), 7 + 1, "the rows and what is touched");
+    assert_eq!(
+        r.ui.drawings(APP).len(),
+        7 + 1,
+        "the rows and what is touched"
+    );
     let texts = beside(&r);
     assert_eq!(texts.len(), 3, "{texts:?}");
     assert!(texts[0].starts_with("Touch a cell"), "{texts:?}");
-    assert!(!texts.concat().chars().any(|c| c.is_ascii_digit()), "{texts:?}");
+    assert!(
+        !texts.concat().chars().any(|c| c.is_ascii_digit()),
+        "{texts:?}"
+    );
     // Four softkeys, so that there is no "More" page.
     assert_eq!(r.ui.softkeys(APP), ["Undo", "Auto", "New", "Help"]);
 
@@ -1386,9 +1451,16 @@ fn on_the_touchscreen_the_other_screens_name_no_key_and_fit() {
         let texts = r.ui.texts(APP);
         assert_eq!(texts[0], format!("How to play ({}/{})", n + 1, PAGES.len()));
         assert_eq!(texts[1], page.words(false));
-        assert!(!texts[1].chars().any(|c| c.is_ascii_digit() && c != '0'), "{}", texts[1]);
+        assert!(
+            !texts[1].chars().any(|c| c.is_ascii_digit() && c != '0'),
+            "{}",
+            texts[1]
+        );
         let (picture, _) = r.ui.drawings(APP)[0].clone();
-        assert!(picture.y >= 96 && picture.x > 0 && picture.x as u16 + picture.width < 800, "{picture:?}");
+        assert!(
+            picture.y >= 96 && picture.x > 0 && picture.x as u16 + picture.width < 800,
+            "{picture:?}"
+        );
         r.softkey(APP, "Next");
     }
     assert_eq!(r.ui.texts(APP)[1], PAGES[0].words(false));
@@ -1401,9 +1473,17 @@ fn on_the_touchscreen_the_other_screens_name_no_key_and_fit() {
     // the puzzle; from them the list, and from that the puzzle again.
     r.softkey(APP, "New");
     r.softkey(APP, "Scores");
-    assert!(r.ui.texts(APP)[0].contains("7x7 Hard"), "{:?}", r.ui.texts(APP));
+    assert!(
+        r.ui.texts(APP)[0].contains("7x7 Hard"),
+        "{:?}",
+        r.ui.texts(APP)
+    );
     r.softkey(APP, "Size");
-    assert!(r.ui.texts(APP)[0].contains("10x10 Hard"), "{:?}", r.ui.texts(APP));
+    assert!(
+        r.ui.texts(APP)[0].contains("10x10 Hard"),
+        "{:?}",
+        r.ui.texts(APP)
+    );
     assert_eq!(r.ui.softkeys(APP), ["Size", "Level"]);
     r.key(APP, Key::Cancel);
     assert_eq!(r.ui.texts(APP), ["New puzzle"]);
@@ -1431,7 +1511,10 @@ fn on_the_touchscreen_the_other_screens_name_no_key_and_fit() {
 
 /// A puzzle file of a puzzle nobody has played yet.
 fn fresh(side: usize, seed: u64) -> String {
-    format!("size={side}\ndifficulty=easy\nelapsed=65000\ncursor=0,0\n{}", native(side, Difficulty::Easy, seed).to_text())
+    format!(
+        "size={side}\ndifficulty=easy\nelapsed=65000\ncursor=0,0\n{}",
+        native(side, Difficulty::Easy, seed).to_text()
+    )
 }
 
 /// A simulated D80 with the phone's own UI, which the app draws on and a
@@ -1457,7 +1540,10 @@ impl Phone {
         let mut hal = opendeskphone_hal::Hal::sim(model);
         let sim = hal.sim.clone().unwrap();
         let store = Store::new(model);
-        let config = opendeskphone_ui::UiConfig { backlight_timeout_secs: 0, ..Default::default() };
+        let config = opendeskphone_ui::UiConfig {
+            backlight_timeout_secs: 0,
+            ..Default::default()
+        };
         let ui = opendeskphone_ui::Ui::from_hal(&mut hal, store.clone(), config);
         store.update::<System, _>(|s| {
             s.phase = Phase::Running;
@@ -1466,11 +1552,23 @@ impl Phone {
         let shell = opendeskphone_apps::uishell::UiShell::new(ui.handle(), model);
         let mut cfg = opendeskphone_apps::ManagerConfig::rooted(staged(), &nvdata);
         cfg.target = opendeskphone_apps::engine::Target::Pulley64;
-        let services = services_with_store(&FakePbx::default(), FakeConfig::default(), &FakeStore::default());
+        let services = services_with_store(
+            &FakePbx::default(),
+            FakeConfig::default(),
+            &FakeStore::default(),
+        );
         let mut mgr =
-            opendeskphone_apps::AppManager::new(cfg, store.clone(), Box::new(shell), services).expect("engine");
+            opendeskphone_apps::AppManager::new(cfg, store.clone(), Box::new(shell), services)
+                .expect("engine");
         mgr.scan();
-        let mut phone = Phone { store, ui, sim, mgr, nvdata, _dir: dir };
+        let mut phone = Phone {
+            store,
+            ui,
+            sim,
+            mgr,
+            nvdata,
+            _dir: dir,
+        };
         phone.settle();
         phone.mgr.launch(APP).unwrap();
         phone.settle();
@@ -1494,7 +1592,11 @@ impl Phone {
     /// Touches a softkey button: they are the four softkey keys, by
     /// their places.
     fn softkey(&mut self, n: u8) {
-        let r = self.ui.canvas().hit_rect(opendeskphone_ui::Hit::Key(Key::Soft(n))).expect("a softkey button");
+        let r = self
+            .ui
+            .canvas()
+            .hit_rect(opendeskphone_ui::Hit::Key(Key::Soft(n)))
+            .expect("a softkey button");
         self.tap(r.x + r.w / 2, r.y + r.h / 2);
     }
 
@@ -1514,7 +1616,9 @@ impl Phone {
                 rgb.extend_from_slice(&[(p >> 16) as u8, (p >> 8) as u8, p as u8]);
             }
         }
-        let file = std::io::BufWriter::new(std::fs::File::create(dir.join(format!("D80-{name}.png"))).unwrap());
+        let file = std::io::BufWriter::new(
+            std::fs::File::create(dir.join(format!("D80-{name}.png"))).unwrap(),
+        );
         let mut enc = png::Encoder::new(file, w as u32, h as u32);
         enc.set_color(png::ColorType::Rgb);
         enc.set_depth(png::BitDepth::Eight);
@@ -1525,7 +1629,9 @@ impl Phone {
     /// for a moment, at which the app writes its puzzle down.
     fn state(&mut self) -> Grid {
         self.settle();
-        let p = self.store.send(opendeskphone_state::Command::ShowScreen { name: "menu".into() });
+        let p = self.store.send(opendeskphone_state::Command::ShowScreen {
+            name: "menu".into(),
+        });
         self.settle();
         assert_eq!(p.wait(), Ok(opendeskphone_state::Reply::Done));
         self.mgr.launch(APP).unwrap();
@@ -1553,7 +1659,11 @@ fn on_a_d80_the_game_is_drawn_and_touched_on_the_phones_own_screen() {
         // left edge of the board (a row over the limits of a canvas
         // would be missing).
         for row in 0..side as i32 {
-            assert_ne!(p.pixel(x0, 96 + row * pitch + pitch / 2), bg, "{side}: row {row}");
+            assert_ne!(
+                p.pixel(x0, 96 + row * pitch + pitch / 2),
+                bg,
+                "{side}: row {row}"
+            );
         }
         // A touch on an empty white cell puts a light there.
         let i = (0..side * side)

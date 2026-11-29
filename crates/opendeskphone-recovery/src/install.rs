@@ -60,7 +60,13 @@ pub struct Bar {
 
 impl Default for Bar {
     fn default() -> Self {
-        Bar { start: 0.0, size: 0.0, fraction: 0.0, seconds: 0.0, since: Instant::now() }
+        Bar {
+            start: 0.0,
+            size: 0.0,
+            fraction: 0.0,
+            seconds: 0.0,
+            since: Instant::now(),
+        }
     }
 }
 
@@ -81,7 +87,9 @@ impl Bar {
 
     pub fn position(&self, now: Instant) -> f32 {
         let fraction = if self.seconds > 0.0 {
-            (now.saturating_duration_since(self.since).as_secs_f32() / self.seconds).min(1.0).max(self.fraction)
+            (now.saturating_duration_since(self.since).as_secs_f32() / self.seconds)
+                .min(1.0)
+                .max(self.fraction)
         } else {
             self.fraction
         };
@@ -117,8 +125,10 @@ pub fn install(package: &Path, tmp: &Path, ui: &mut dyn Ui, log: &Log) -> Result
     let mut archive = crate::zip::Archive::open(file, len)?;
     let program = tmp.join("update_binary");
     let _ = std::fs::remove_file(&program);
-    std::fs::write(&program, archive.read(UPDATE_BINARY, 16 << 20)?).map_err(|e| format!("{}: {e}", program.display()))?;
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).map_err(|e| format!("{}: {e}", program.display()))?;
+    std::fs::write(&program, archive.read(UPDATE_BINARY, 16 << 20)?)
+        .map_err(|e| format!("{}: {e}", program.display()))?;
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755))
+        .map_err(|e| format!("{}: {e}", program.display()))?;
     drop(archive);
 
     let (from_program, to_recovery) = pipe().map_err(|e| format!("a pipe: {e}"))?;
@@ -126,15 +136,32 @@ pub fn install(package: &Path, tmp: &Path, ui: &mut dyn Ui, log: &Log) -> Result
     let fd = to_recovery.as_raw_fd();
     let mut command = Command::new(&program);
     command.arg("3").arg(fd.to_string()).arg(package);
-    command.env_clear().env("PATH", "/sbin:/bin").current_dir("/");
+    command
+        .env_clear()
+        .env("PATH", "/sbin:/bin")
+        .current_dir("/");
     command.stdin(Stdio::null());
-    command.stdout(program_output.try_clone().map_err(|e| format!("a pipe: {e}"))?).stderr(program_output);
+    command
+        .stdout(
+            program_output
+                .try_clone()
+                .map_err(|e| format!("a pipe: {e}"))?,
+        )
+        .stderr(program_output);
     // SAFETY: `fcntl` is all that runs between fork and exec; it leaves
     // the pipe's end open in the program.
     unsafe {
-        command.pre_exec(move || if libc::fcntl(fd, libc::F_SETFD, 0) == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) });
+        command.pre_exec(move || {
+            if libc::fcntl(fd, libc::F_SETFD, 0) == 0 {
+                Ok(())
+            } else {
+                Err(std::io::Error::last_os_error())
+            }
+        });
     }
-    let mut child = command.spawn().map_err(|e| format!("{}: {e}", program.display()))?;
+    let mut child = command
+        .spawn()
+        .map_err(|e| format!("{}: {e}", program.display()))?;
     // The program's ends of the pipes, which `command` held.
     drop(command);
     drop(to_recovery);
@@ -159,7 +186,14 @@ pub fn install(package: &Path, tmp: &Path, ui: &mut dyn Ui, log: &Log) -> Result
             let mut line = Vec::new();
             let mut pipe = BufReader::new(File::from(from_program));
             while pipe.read_until(b'\n', &mut line).is_ok_and(|n| n > 0) {
-                if send.send(String::from_utf8_lossy(&line).trim_end_matches(['\n', '\r']).to_string()).is_err() {
+                if send
+                    .send(
+                        String::from_utf8_lossy(&line)
+                            .trim_end_matches(['\n', '\r'])
+                            .to_string(),
+                    )
+                    .is_err()
+                {
                     break;
                 }
                 line.clear();
@@ -171,17 +205,24 @@ pub fn install(package: &Path, tmp: &Path, ui: &mut dyn Ui, log: &Log) -> Result
         match lines.recv_timeout(std::time::Duration::from_millis(100)) {
             Ok(line) => {
                 let (word, rest) = line.split_once(' ').unwrap_or((&line, ""));
-                let mut numbers = rest.split_ascii_whitespace().map(|n| n.parse::<f32>().unwrap_or(0.0));
+                let mut numbers = rest
+                    .split_ascii_whitespace()
+                    .map(|n| n.parse::<f32>().unwrap_or(0.0));
                 match word {
                     "progress" => {
-                        let (portion, seconds) = (numbers.next().unwrap_or(0.0), numbers.next().unwrap_or(0.0));
+                        let (portion, seconds) =
+                            (numbers.next().unwrap_or(0.0), numbers.next().unwrap_or(0.0));
                         bar.show(portion, seconds, Instant::now());
                     }
                     "set_progress" => bar.set(numbers.next().unwrap_or(0.0)),
                     "ui_print" => ui.print(rest),
-                    "wipe_cache" => log("the package asks for /cache to be erased, which this recovery does not do"),
+                    "wipe_cache" => log(
+                        "the package asks for /cache to be erased, which this recovery does not do",
+                    ),
                     "clear_display" => {}
-                    other => log(&format!("unknown command from the package's program: {other}")),
+                    other => log(&format!(
+                        "unknown command from the package's program: {other}"
+                    )),
                 }
             }
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
@@ -189,7 +230,9 @@ pub fn install(package: &Path, tmp: &Path, ui: &mut dyn Ui, log: &Log) -> Result
         }
         ui.progress(bar.position(Instant::now()));
     }
-    let status = child.wait().map_err(|e| format!("{}: {e}", program.display()))?;
+    let status = child
+        .wait()
+        .map_err(|e| format!("{}: {e}", program.display()))?;
     let _ = printed.join();
     let _ = std::io::stdout().flush();
     if !status.success() {
@@ -232,8 +275,16 @@ mod tests {
     /// nothing but the shell: a build sandbox has little else.
     fn package(dir: &Path, script: &str) -> std::path::PathBuf {
         let zip = crate::zip::write(&[
-            FileEntry { name: UPDATE_BINARY, data: script.as_bytes(), executable: true },
-            FileEntry { name: "payload", data: b"the payload\n", executable: false },
+            FileEntry {
+                name: UPDATE_BINARY,
+                data: script.as_bytes(),
+                executable: true,
+            },
+            FileEntry {
+                name: "payload",
+                data: b"the payload\n",
+                executable: false,
+            },
         ])
         .unwrap();
         let path = dir.join("update.zip");
@@ -270,15 +321,40 @@ mod tests {
         let (result, seen, log, dir) = run(script);
         assert_eq!(result, Ok(()));
         let package = dir.path().join("update.zip");
-        assert_eq!(std::fs::read_to_string(dir.path().join("ran")).unwrap().trim(), package.to_str().unwrap());
-        assert!(seen.printed.iter().any(|l| l == "Open Desk Phone"), "{:?}", seen.printed);
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("ran"))
+                .unwrap()
+                .trim(),
+            package.to_str().unwrap()
+        );
+        assert!(
+            seen.printed.iter().any(|l| l == "Open Desk Phone"),
+            "{:?}",
+            seen.printed
+        );
         // The bar never goes back, and ends full: the program's parts are
         // shares of the whole.
-        assert!(seen.positions.windows(2).all(|w| w[0] <= w[1]), "{:?}", seen.positions);
+        assert!(
+            seen.positions.windows(2).all(|w| w[0] <= w[1]),
+            "{:?}",
+            seen.positions
+        );
         assert_eq!(seen.positions.last(), Some(&1.0));
-        assert!(seen.positions.iter().any(|p| (p - 0.8).abs() < 1e-6), "{:?}", seen.positions);
-        assert!(seen.positions.iter().any(|p| (p - 0.8 * 0.5).abs() < 1e-6), "{:?}", seen.positions);
-        assert!(log.iter().any(|l| l == &format!("said on stdout: {}", package.display())), "{log:?}");
+        assert!(
+            seen.positions.iter().any(|p| (p - 0.8).abs() < 1e-6),
+            "{:?}",
+            seen.positions
+        );
+        assert!(
+            seen.positions.iter().any(|p| (p - 0.8 * 0.5).abs() < 1e-6),
+            "{:?}",
+            seen.positions
+        );
+        assert!(
+            log.iter()
+                .any(|l| l == &format!("said on stdout: {}", package.display())),
+            "{log:?}"
+        );
         assert!(log.iter().any(|l| l == "said on stderr"));
     }
 

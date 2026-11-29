@@ -31,7 +31,9 @@ use std::path::PathBuf;
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 
 use crate::cmds::SystemCommand;
-use crate::diag::builtin::{HealthCommand, LogCommand, PingCommand, RestartCommand, VersionCommand};
+use crate::diag::builtin::{
+    HealthCommand, LogCommand, PingCommand, RestartCommand, VersionCommand,
+};
 use crate::init;
 use crate::mainrole::subsystems::{
     ConfigCommand, StateCommand,
@@ -130,7 +132,11 @@ pub enum Remote {
 
 /// Which commands need the main role, for the end of `dphone --help`.
 fn where_commands_run() -> String {
-    let names = |cmd: clap::Command| cmd.get_subcommands().map(|c| c.get_name().to_string()).collect::<Vec<_>>();
+    let names = |cmd: clap::Command| {
+        cmd.get_subcommands()
+            .map(|c| c.get_name().to_string())
+            .collect::<Vec<_>>()
+    };
     let remote = names(Remote::augment_subcommands(clap::Command::new("dphone")));
     let mut local = names(Command::augment_subcommands(clap::Command::new("dphone")));
     local.retain(|name| !remote.contains(name));
@@ -182,7 +188,9 @@ struct Supervise {
 /// Hooks other crates supply to the init role.  The updater's rollback
 /// function is added here when that crate is wired in.
 fn init_hooks() -> init::Hooks {
-    init::Hooks { rollback: Some(crate::update_cli::rollback_hook) }
+    init::Hooks {
+        rollback: Some(crate::update_cli::rollback_hook),
+    }
 }
 
 /// The whole command tree, e.g., for a front end that shows help.
@@ -194,9 +202,17 @@ pub fn command() -> clap::Command {
 /// under it, by clap_complete.  The root of the tree is the multicall
 /// root, which nobody runs, so the script is made from `dphone`'s part.
 fn completion_script() -> Vec<u8> {
-    let mut dphone = command().find_subcommand("dphone").expect("'dphone' is a name of the tree").clone();
+    let mut dphone = command()
+        .find_subcommand("dphone")
+        .expect("'dphone' is a name of the tree")
+        .clone();
     let mut script = Vec::new();
-    clap_complete::generate(clap_complete::shells::Bash, &mut dphone, "dphone", &mut script);
+    clap_complete::generate(
+        clap_complete::shells::Bash,
+        &mut dphone,
+        "dphone",
+        &mut script,
+    );
     script
 }
 
@@ -213,7 +229,10 @@ pub fn run(args: Vec<OsString>) -> i32 {
         other => other,
     };
     match invocation {
-        Ok(Invocation::Dphone { diag_socket, command }) => match command {
+        Ok(Invocation::Dphone {
+            diag_socket,
+            command,
+        }) => match command {
             Command::Main(options) => crate::mainrole::run(options),
             Command::Supervise(s) => init::run_supervisor_test(init::TestOptions {
                 paths: crate::paths::Paths::new(s.nvdata, s.run_dir),
@@ -233,7 +252,11 @@ pub fn run(args: Vec<OsString>) -> i32 {
             Command::System(command) => crate::cmds::run(command),
             // Checked here; parsed again, into the handler's type, there.
             Command::Remote(_) => {
-                let words: Vec<String> = args.iter().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
+                let words: Vec<String> = args
+                    .iter()
+                    .skip(1)
+                    .map(|a| a.to_string_lossy().into_owned())
+                    .collect();
                 let socket = diag_socket.unwrap_or_else(crate::paths::default_diag_socket);
                 crate::diag::client::run(&socket, &without_diag_socket(words))
             }
@@ -303,13 +326,25 @@ mod tests {
     #[test]
     fn the_diag_socket_is_not_forwarded() {
         let words = |w: &[&str]| w.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert_eq!(without_diag_socket(words(&["--diag-socket", "/s", "net", "status"])), words(&["net", "status"]));
-        assert_eq!(without_diag_socket(words(&["--diag-socket=/s", "ping"])), words(&["ping"]));
+        assert_eq!(
+            without_diag_socket(words(&["--diag-socket", "/s", "net", "status"])),
+            words(&["net", "status"])
+        );
+        assert_eq!(
+            without_diag_socket(words(&["--diag-socket=/s", "ping"])),
+            words(&["ping"])
+        );
         // After the command, the word is the command's.
-        assert_eq!(without_diag_socket(words(&["say", "--diag-socket"])), words(&["say", "--diag-socket"]));
+        assert_eq!(
+            without_diag_socket(words(&["say", "--diag-socket"])),
+            words(&["say", "--diag-socket"])
+        );
         assert!(matches!(
             parse(&["dphone", "--diag-socket", "/s", "ping"]),
-            Ok(Invocation::Dphone { diag_socket: Some(_), command: Command::Remote(_) })
+            Ok(Invocation::Dphone {
+                diag_socket: Some(_),
+                command: Command::Remote(_)
+            })
         ));
     }
 
@@ -371,7 +406,16 @@ mod tests {
         let ok = |words: &[&str]| {
             let mut all = vec!["dphone"];
             all.extend(words);
-            assert!(matches!(parse(&all), Ok(Invocation::Dphone { command: Command::Remote(_), .. })), "{words:?}");
+            assert!(
+                matches!(
+                    parse(&all),
+                    Ok(Invocation::Dphone {
+                        command: Command::Remote(_),
+                        ..
+                    })
+                ),
+                "{words:?}"
+            );
         };
         let bad = |words: &[&str]| {
             let mut all = vec!["dphone"];

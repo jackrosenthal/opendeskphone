@@ -9,11 +9,11 @@
 //! uses too: the two write the record in exactly the same way.  This module
 //! puts the updater's types around them.
 
+use eff::ctrl::{CtrlRecord, Side};
 use opendeskphone_ctrl::Flash;
 pub use opendeskphone_ctrl::Replication;
 use opendeskphone_hal::{HalError, MtdPartition};
 use opendeskphone_state::Family;
-use eff::ctrl::{CtrlRecord, Side};
 
 use crate::error::{Result, UpdateError};
 
@@ -42,7 +42,11 @@ impl Flash for Part<'_> {
     type Error = HalError;
     fn geometry(&self) -> opendeskphone_ctrl::Geometry {
         let info = self.0.info();
-        opendeskphone_ctrl::Geometry { size: info.size, erase_size: info.erase_size, write_size: info.write_size }
+        opendeskphone_ctrl::Geometry {
+            size: info.size,
+            erase_size: info.erase_size,
+            write_size: info.write_size,
+        }
     }
     fn is_bad(&mut self, offset: u64) -> std::result::Result<bool, HalError> {
         self.0.is_bad(offset)
@@ -88,7 +92,14 @@ impl CtrlScan {
 fn unchecked(b: &[u8]) -> CtrlRecord {
     CtrlRecord {
         active: u32::from_be_bytes(b[0..4].try_into().unwrap()),
-        sides: [Side { raw: b[4..152].try_into().unwrap() }, Side { raw: b[152..300].try_into().unwrap() }],
+        sides: [
+            Side {
+                raw: b[4..152].try_into().unwrap(),
+            },
+            Side {
+                raw: b[152..300].try_into().unwrap(),
+            },
+        ],
     }
 }
 
@@ -109,7 +120,9 @@ pub fn scan(part: &mut dyn MtdPartition) -> Result<CtrlScan> {
 
 /// The record boot2 would use; an error when no copy is valid.
 pub fn read(part: &mut dyn MtdPartition) -> Result<CtrlRecord> {
-    scan(part)?.record.ok_or_else(|| UpdateError::Ctrl("no valid copy in the ctrl partition".into()))
+    scan(part)?
+        .record
+        .ok_or_else(|| UpdateError::Ctrl("no valid copy in the ctrl partition".into()))
 }
 
 /// Writes `record` to every good block of `ctrl`, one block at a time, and
@@ -130,10 +143,13 @@ pub fn write(part: &mut dyn MtdPartition, record: &CtrlRecord, repl: Replication
             "ctrl geometry (page {}, block {}) cannot hold the record",
             info.write_size, info.erase_size
         ))),
-        Err(WriteError::BadActive) => {
-            Err(UpdateError::Refused(format!("active side {} is not 0 or 1", record.active)))
+        Err(WriteError::BadActive) => Err(UpdateError::Refused(format!(
+            "active side {} is not 0 or 1",
+            record.active
+        ))),
+        Err(WriteError::NoBlockWritten) => {
+            Err(UpdateError::Ctrl("no ctrl block could be written".into()))
         }
-        Err(WriteError::NoBlockWritten) => Err(UpdateError::Ctrl("no ctrl block could be written".into())),
         Err(WriteError::NotReadBack { failed, good }) => Err(UpdateError::Ctrl(format!(
             "after writing, boot2 would not read the new record ({failed} of {good} good blocks failed)"
         ))),

@@ -13,9 +13,9 @@
 
 use std::sync::{Arc, OnceLock};
 
+use log::{info, warn};
 use opendeskphone_config::trust::BASE_BUNDLE_PATH;
 use opendeskphone_config::{Config, Nvdata};
-use log::{info, warn};
 use tokio::sync::Notify;
 
 use super::SharedConfig;
@@ -44,7 +44,11 @@ fn base_bundle() -> Option<&'static [u8]> {
 pub fn roots(nv: &Nvdata, cfg: &Config) -> Vec<u8> {
     let base = base_bundle();
     // The file matters only where there is no base bundle.
-    let on_disk = if base.is_none() { nv.trust_bundle().ok().flatten() } else { None };
+    let on_disk = if base.is_none() {
+        nv.trust_bundle().ok().flatten()
+    } else {
+        None
+    };
     opendeskphone_config::trust::roots(cfg, base, on_disk.as_deref())
 }
 

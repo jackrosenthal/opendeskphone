@@ -47,7 +47,11 @@ impl Reply {
     /// if it is plausible, otherwise what the transport carried.
     pub fn bytes(&self, max: usize) -> usize {
         let n = self.stored(max);
-        if self.len_field != 0 && usize::from(self.len_field) <= n { usize::from(self.len_field) } else { n }
+        if self.len_field != 0 && usize::from(self.len_field) <= n {
+            usize::from(self.len_field)
+        } else {
+            n
+        }
     }
 }
 
@@ -86,7 +90,13 @@ impl Transport for Device {
     fn info(&mut self) -> Result<Info> {
         let mut info = Info::default();
         // SAFETY: the ioctl writes one `Info` to the pointer.
-        let r = unsafe { libc::ioctl(self.file.as_raw_fd(), abi::IOC_INFO as _, &mut info as *mut Info) };
+        let r = unsafe {
+            libc::ioctl(
+                self.file.as_raw_fd(),
+                abi::IOC_INFO as _,
+                &mut info as *mut Info,
+            )
+        };
         if r < 0 {
             return Err(Error::last_os());
         }
@@ -107,16 +117,35 @@ impl Transport for Device {
             reply_max: reply.len() as u32,
             reply_len: 0,
             timeout_ms: req.timeout_ms,
-            body: if req.body.is_empty() { 0 } else { req.body.as_ptr() as usize as u64 },
-            reply: if reply.is_empty() { 0 } else { reply.as_mut_ptr() as usize as u64 },
+            body: if req.body.is_empty() {
+                0
+            } else {
+                req.body.as_ptr() as usize as u64
+            },
+            reply: if reply.is_empty() {
+                0
+            } else {
+                reply.as_mut_ptr() as usize as u64
+            },
         };
         // SAFETY: the pointers in `job` are valid for the lengths given for
         // the duration of the call.
-        let r = unsafe { libc::ioctl(self.file.as_raw_fd(), abi::IOC_JOB as _, &mut job as *mut Job) };
+        let r = unsafe {
+            libc::ioctl(
+                self.file.as_raw_fd(),
+                abi::IOC_JOB as _,
+                &mut job as *mut Job,
+            )
+        };
         if r < 0 {
             return Err(Error::last_os());
         }
-        Ok(Reply { value1: job.arg1, value2: job.arg2, len_field: job.reply_len_field, len: job.reply_len as usize })
+        Ok(Reply {
+            value1: job.arg1,
+            value2: job.arg2,
+            len_field: job.reply_len_field,
+            len: job.reply_len as usize,
+        })
     }
 }
 
@@ -154,10 +183,21 @@ pub struct MockTransport {
 
 impl MockTransport {
     pub fn new(family: Family) -> Self {
-        Self { family, state: abi::STATE_ONLINE, jobs: Vec::new(), keep: 0, handler: None, count: 0, sbaec_flags: [0; 2] }
+        Self {
+            family,
+            state: abi::STATE_ONLINE,
+            jobs: Vec::new(),
+            keep: 0,
+            handler: None,
+            count: 0,
+            sbaec_flags: [0; 2],
+        }
     }
 
-    pub fn with_handler(family: Family, handler: impl FnMut(&Request<'_>, &mut [u8]) -> Result<Reply> + Send + 'static) -> Self {
+    pub fn with_handler(
+        family: Family,
+        handler: impl FnMut(&Request<'_>, &mut [u8]) -> Result<Reply> + Send + 'static,
+    ) -> Self {
         let mut t = Self::new(family);
         t.handler = Some(Box::new(handler));
         t
@@ -166,7 +206,12 @@ impl MockTransport {
     /// The default answers, usable from a custom handler as a fallback.
     pub fn default_answer(family: Family, req: &Request<'_>, reply: &mut [u8]) -> Result<Reply> {
         let new = family == Family::New;
-        let mut r = Reply { value1: req.arg1, value2: req.arg2, len_field: 0, len: 0 };
+        let mut r = Reply {
+            value1: req.arg1,
+            value2: req.arg2,
+            len_field: 0,
+            len: 0,
+        };
         let mut fill = |data: &[u8]| {
             let n = data.len().min(reply.len());
             reply[..n].copy_from_slice(&data[..n]);
@@ -188,7 +233,13 @@ impl MockTransport {
                 r.len = fill(&out);
             }
             (abi::CLIENT_PVE, 5) => {
-                let valid = if new { usize::from(req.arg2) } else if req.codec == 4 { 20 } else { 80 };
+                let valid = if new {
+                    usize::from(req.arg2)
+                } else if req.codec == 4 {
+                    20
+                } else {
+                    80
+                };
                 let valid = valid.min(req.body.len());
                 let mut out = Vec::with_capacity(valid * 4);
                 for &b in &req.body[..valid] {
@@ -263,7 +314,10 @@ impl MockTransport {
         if req.client != abi::CLIENT_SBAEC {
             return answer;
         }
-        let regs = [sbaec::ingress_flags_reg(self.family), sbaec::egress_flags_reg(self.family)];
+        let regs = [
+            sbaec::ingress_flags_reg(self.family),
+            sbaec::egress_flags_reg(self.family),
+        ];
         match req.opcode {
             sbaec::SET_REG => {
                 for (flag, reg) in self.sbaec_flags.iter_mut().zip(regs) {
@@ -273,9 +327,16 @@ impl MockTransport {
                 }
             }
             sbaec::INIT | sbaec::SET_REGS => {
-                let first = if req.opcode == sbaec::INIT { 0 } else { usize::from(req.arg1) };
+                let first = if req.opcode == sbaec::INIT {
+                    0
+                } else {
+                    usize::from(req.arg1)
+                };
                 for (flag, reg) in self.sbaec_flags.iter_mut().zip(regs) {
-                    if let Some(word) = usize::from(reg).checked_sub(first).and_then(|i| req.body.get(2 * i..2 * i + 2)) {
+                    if let Some(word) = usize::from(reg)
+                        .checked_sub(first)
+                        .and_then(|i| req.body.get(2 * i..2 * i + 2))
+                    {
                         *flag = u16::from_le_bytes([word[0], word[1]]);
                     }
                 }
@@ -310,7 +371,11 @@ impl Transport for MockTransport {
 
     fn job(&mut self, req: &Request<'_>, reply: &mut [u8]) -> Result<Reply> {
         if self.state != abi::STATE_ONLINE {
-            return Err(if self.state == abi::STATE_FAILED { Error::Failed } else { Error::NotStarted });
+            return Err(if self.state == abi::STATE_FAILED {
+                Error::Failed
+            } else {
+                Error::NotStarted
+            });
         }
         self.count = self.count.wrapping_add(1);
         if self.keep != 0 && self.jobs.len() >= self.keep {

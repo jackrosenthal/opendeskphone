@@ -17,7 +17,9 @@ use opendeskphone_apps::testutil::{FakeConfig, FakePbx, services};
 use opendeskphone_apps::uishell::UiShell;
 use opendeskphone_apps::{AppManager, ManagerConfig};
 use opendeskphone_hal::{Hal, Screen};
-use opendeskphone_state::{Alarm, Alarms, Command, CommandError, Domain, Key, Model, Phase, Reply, Store, System};
+use opendeskphone_state::{
+    Alarm, Alarms, Command, CommandError, Domain, Key, Model, Phase, Reply, Store, System,
+};
 use opendeskphone_ui::{Ui, UiConfig};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -41,14 +43,21 @@ fn alarm_clock(store: &Store) -> Arc<Mutex<Vec<Command>>> {
             let mut reply = Ok(Reply::Done);
             store.update::<Alarms, _>(|a| match &cmd {
                 Command::SetAlarm { alarm } if alarm.id == 0 && a.alarms.len() >= Alarms::MAX => {
-                    reply = Err(CommandError::Invalid(format!("the phone keeps at most {} alarms", Alarms::MAX)));
+                    reply = Err(CommandError::Invalid(format!(
+                        "the phone keeps at most {} alarms",
+                        Alarms::MAX
+                    )));
                 }
                 Command::SetAlarm { alarm } if alarm.id == 0 => {
                     last += 1;
-                    a.alarms.push(Alarm { id: last, ..alarm.clone() });
+                    a.alarms.push(Alarm {
+                        id: last,
+                        ..alarm.clone()
+                    });
                     reply = Ok(Reply::Id(last.into()));
                 }
-                Command::SetAlarm { alarm } => match a.alarms.iter_mut().find(|x| x.id == alarm.id) {
+                Command::SetAlarm { alarm } => match a.alarms.iter_mut().find(|x| x.id == alarm.id)
+                {
                     Some(x) => *x = alarm.clone(),
                     None => reply = Err(CommandError::Invalid("no such alarm".into())),
                 },
@@ -70,7 +79,14 @@ fn rig() -> (Rig, Arc<Mutex<Vec<Command>>>) {
 }
 
 fn alarm(hour: u8, minute: u8, days: u8, tone: &str) -> Alarm {
-    Alarm { id: 0, hour, minute, days, tone: tone.into(), enabled: true }
+    Alarm {
+        id: 0,
+        hour,
+        minute,
+        days,
+        tone: tone.into(),
+        enabled: true,
+    }
 }
 
 fn rows(r: &Rig) -> Vec<(String, String)> {
@@ -98,7 +114,10 @@ fn an_alarm_is_added_with_a_time_days_and_a_tone() {
     r.softkey(APP, "New");
     assert_eq!(r.ui.texts(APP), ["New Alarm"]);
     let fields = rows(&r);
-    assert_eq!(fields.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), ["Time", "Repeat", "Tone"]);
+    assert_eq!(
+        fields.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(),
+        ["Time", "Repeat", "Tone"]
+    );
     assert_eq!(fields[1..], [row("Repeat", "Once"), row("Tone", "Beep")]);
     assert_eq!(r.ui.softkeys(APP), ["Save", "Cancel"]);
 
@@ -109,7 +128,11 @@ fn an_alarm_is_added_with_a_time_days_and_a_tone() {
     assert_eq!(rows(&r).len(), 3, "the fields are still there");
     assert_eq!(r.ui.softkeys(APP), ["OK", "AM/PM", "Delete", "Cancel"]);
     type_digits(&mut r, "063");
-    assert!(r.ui.texts(APP).iter().any(|t| t.starts_with("06:3_")), "{:?}", r.ui.texts(APP));
+    assert!(
+        r.ui.texts(APP).iter().any(|t| t.starts_with("06:3_")),
+        "{:?}",
+        r.ui.texts(APP)
+    );
     // Not a time yet: OK does nothing.
     r.softkey(APP, "OK");
     assert_eq!(r.ui.softkeys(APP)[0], "OK");
@@ -147,7 +170,10 @@ fn an_alarm_is_added_with_a_time_days_and_a_tone() {
     r.key(APP, Key::Down);
     r.key(APP, Key::Select);
     assert_eq!(r.ui.texts(APP), ["New Alarm", "Tone"]);
-    assert_eq!(rows(&r), [row("Beep", ""), row("Buzzer", ""), row("Osmium", "")]);
+    assert_eq!(
+        rows(&r),
+        [row("Beep", ""), row("Buzzer", ""), row("Osmium", "")]
+    );
     assert_eq!(r.ui.softkeys(APP), ["Select", "Play", "Cancel"]);
     r.key(APP, Key::Down);
     r.key(APP, Key::Down);
@@ -155,9 +181,17 @@ fn an_alarm_is_added_with_a_time_days_and_a_tone() {
     assert_eq!(rows(&r)[2], row("Tone", "Osmium"));
 
     r.softkey(APP, "Save");
-    assert_eq!(*log.lock().unwrap(), [Command::SetAlarm { alarm: alarm(6, 30, WEEKDAYS, "Osmium") }]);
+    assert_eq!(
+        *log.lock().unwrap(),
+        [Command::SetAlarm {
+            alarm: alarm(6, 30, WEEKDAYS, "Osmium")
+        }]
+    );
     assert_eq!(rows(&r), [row("6:30 AM", "Weekdays")]);
-    assert_eq!(r.ui.softkeys(APP), ["New", "Edit", "Disable", "Delete", "Exit"]);
+    assert_eq!(
+        r.ui.softkeys(APP),
+        ["New", "Edit", "Disable", "Delete", "Exit"]
+    );
 }
 
 #[test]
@@ -174,7 +208,15 @@ fn the_tone_dialog_plays_a_tone_and_stops_it() {
     r.softkey(APP, "Play");
     r.softkey(APP, "Cancel");
     // Both are posted, not waited for.
-    assert_eq!(common::recorded(&audio, 2), [Command::PlayAlarmTone { name: "Buzzer".into() }, Command::StopSound]);
+    assert_eq!(
+        common::recorded(&audio, 2),
+        [
+            Command::PlayAlarmTone {
+                name: "Buzzer".into()
+            },
+            Command::StopSound
+        ]
+    );
     // Cancel did not take the tone.
     assert_eq!(rows(&r)[2], row("Tone", "Beep"));
 }
@@ -198,10 +240,20 @@ fn alarms_are_changed_switched_and_deleted() {
 
     // Select edits the highlighted alarm; Cancel leaves it as it was.
     r.key(APP, Key::Down);
-    assert_eq!(r.ui.softkeys(APP), ["New", "Edit", "Disable", "Delete", "Exit"]);
+    assert_eq!(
+        r.ui.softkeys(APP),
+        ["New", "Edit", "Disable", "Delete", "Exit"]
+    );
     r.key(APP, Key::Select);
     assert_eq!(r.ui.texts(APP), ["Edit Alarm"]);
-    assert_eq!(rows(&r), [row("Time", "1:15 PM"), row("Repeat", "Once"), row("Tone", "Buzzer")]);
+    assert_eq!(
+        rows(&r),
+        [
+            row("Time", "1:15 PM"),
+            row("Repeat", "Once"),
+            row("Tone", "Buzzer")
+        ]
+    );
     r.key(APP, Key::Select);
     assert!(r.ui.shows(APP, "01:15 PM"));
     // Cancel closes the dialog, not the alarm's fields.
@@ -226,17 +278,40 @@ fn alarms_are_changed_switched_and_deleted() {
     // Deleted.
     r.softkey(APP, "Delete");
     assert_eq!(rows(&r), [row("8:00 AM", "Mon")]);
-    assert_eq!(r.ui.softkeys(APP), ["New", "Edit", "Disable", "Delete", "Exit"]);
+    assert_eq!(
+        r.ui.softkeys(APP),
+        ["New", "Edit", "Disable", "Delete", "Exit"]
+    );
 
     let sent = log.lock().unwrap().clone();
-    let on = Alarm { id: 1, ..alarm(8, 0, 0b0000010, "Beep") };
+    let on = Alarm {
+        id: 1,
+        ..alarm(8, 0, 0b0000010, "Beep")
+    };
     assert_eq!(
         sent,
         [
-            Command::SetAlarm { alarm: Alarm { enabled: false, ..on.clone() } },
+            Command::SetAlarm {
+                alarm: Alarm {
+                    enabled: false,
+                    ..on.clone()
+                }
+            },
             Command::SetAlarm { alarm: on },
-            Command::SetAlarm { alarm: Alarm { id: 2, enabled: false, ..alarm(13, 15, 0, "Buzzer") } },
-            Command::SetAlarm { alarm: Alarm { id: 2, enabled: false, ..alarm(13, 20, 0, "Buzzer") } },
+            Command::SetAlarm {
+                alarm: Alarm {
+                    id: 2,
+                    enabled: false,
+                    ..alarm(13, 15, 0, "Buzzer")
+                }
+            },
+            Command::SetAlarm {
+                alarm: Alarm {
+                    id: 2,
+                    enabled: false,
+                    ..alarm(13, 20, 0, "Buzzer")
+                }
+            },
             Command::RemoveAlarm { id: 2 },
         ]
     );
@@ -251,19 +326,33 @@ fn the_list_follows_changes_made_elsewhere() {
     r.launch(APP);
     assert_eq!(rows(&r), []);
     // From the web interface.
-    r.store.send(Command::SetAlarm { alarm: alarm(7, 5, 0x7f, "Osmium") }).wait().unwrap();
+    r.store
+        .send(Command::SetAlarm {
+            alarm: alarm(7, 5, 0x7f, "Osmium"),
+        })
+        .wait()
+        .unwrap();
     r.settle();
     assert_eq!(rows(&r), [row("7:05 AM", "Every day")]);
     // It rang and was snoozed: the list says so, and can end the snooze.
-    r.store.update::<Alarms, _>(|a| a.snoozed = Some((1, 1_800_000_000)));
+    r.store
+        .update::<Alarms, _>(|a| a.snoozed = Some((1, 1_800_000_000)));
     r.settle();
     assert_eq!(rows(&r)[0], row("7:05 AM", "Snoozed"));
-    assert_eq!(r.ui.softkeys(APP), ["New", "Edit", "Disable", "Dismiss", "Delete", "Exit"]);
+    assert_eq!(
+        r.ui.softkeys(APP),
+        ["New", "Edit", "Disable", "Dismiss", "Delete", "Exit"]
+    );
     r.softkey(APP, "Dismiss");
     assert_eq!(rows(&r)[0], row("7:05 AM", "Every day"));
     // An alarm that is being edited is not swept away by a change.
     r.softkey(APP, "Edit");
-    r.store.send(Command::SetAlarm { alarm: alarm(9, 0, 0, "Osmium") }).wait().unwrap();
+    r.store
+        .send(Command::SetAlarm {
+            alarm: alarm(9, 0, 0, "Osmium"),
+        })
+        .wait()
+        .unwrap();
     r.settle();
     assert_eq!(r.ui.texts(APP), ["Edit Alarm"]);
     r.softkey(APP, "Cancel");
@@ -274,22 +363,66 @@ fn the_list_follows_changes_made_elsewhere() {
 fn a_refusal_of_the_alarm_clock_is_shown() {
     let (mut r, _log) = rig();
     for _ in 0..Alarms::MAX {
-        r.store.send(Command::SetAlarm { alarm: alarm(8, 0, 0, "Beep") }).wait().unwrap();
+        r.store
+            .send(Command::SetAlarm {
+                alarm: alarm(8, 0, 0, "Beep"),
+            })
+            .wait()
+            .unwrap();
     }
     r.launch(APP);
     r.softkey(APP, "New");
     r.softkey(APP, "Save");
-    assert!(r.ui.shows(APP, "The phone keeps at most 16 alarms."), "{:?}", r.ui.texts(APP));
+    assert!(
+        r.ui.shows(APP, "The phone keeps at most 16 alarms."),
+        "{:?}",
+        r.ui.texts(APP)
+    );
     r.softkey(APP, "OK");
     assert_eq!(rows(&r).len(), Alarms::MAX);
 }
 
 /// The phone's alarm tones, in its order.
 const TONES: [&str; 39] = [
-    "Beep-Beep-Beep", "Argon", "Argon JP", "Awaken", "Barium", "BeeBeep", "Bounce", "Buzzer", "Carbon", "Carbon JP",
-    "Cesium", "Copernicium", "Curium", "Drip", "Fermium", "Gallop", "Hassium", "Helium", "Helium JP", "Krypton",
-    "Neon", "Neptunium", "Nobelium", "Nudge", "Orbit", "Osmium", "Osmium Classic", "Oxygen", "Piezo", "Platinum",
-    "Plutonium", "Promethium", "Rise", "Rooster 1", "Rooster 2", "Scandium", "Sway", "Timer", "Wag",
+    "Beep-Beep-Beep",
+    "Argon",
+    "Argon JP",
+    "Awaken",
+    "Barium",
+    "BeeBeep",
+    "Bounce",
+    "Buzzer",
+    "Carbon",
+    "Carbon JP",
+    "Cesium",
+    "Copernicium",
+    "Curium",
+    "Drip",
+    "Fermium",
+    "Gallop",
+    "Hassium",
+    "Helium",
+    "Helium JP",
+    "Krypton",
+    "Neon",
+    "Neptunium",
+    "Nobelium",
+    "Nudge",
+    "Orbit",
+    "Osmium",
+    "Osmium Classic",
+    "Oxygen",
+    "Piezo",
+    "Platinum",
+    "Plutonium",
+    "Promethium",
+    "Rise",
+    "Rooster 1",
+    "Rooster 2",
+    "Scandium",
+    "Sway",
+    "Timer",
+    "Wag",
 ];
 
 /// A simulated phone with the app on screen, drawn by the phone UI.
@@ -310,7 +443,10 @@ impl Phone {
             &[
                 alarm(6, 30, WEEKDAYS, "Osmium"),
                 alarm(8, 0, 0b0000010, "Beep"),
-                Alarm { enabled: false, ..alarm(9, 30, 0b1000001, "Buzzer") },
+                Alarm {
+                    enabled: false,
+                    ..alarm(9, 30, 0b1000001, "Buzzer")
+                },
                 alarm(14, 45, 0, "Beep"),
             ],
         )
@@ -332,7 +468,10 @@ impl Phone {
         let audio = Arc::new(Mutex::new(Vec::new()));
         common::answer_commands(&store, Domain::Audio, audio.clone(), |_| Ok(Reply::Done));
         for a in alarms {
-            store.send(Command::SetAlarm { alarm: a.clone() }).wait().unwrap();
+            store
+                .send(Command::SetAlarm { alarm: a.clone() })
+                .wait()
+                .unwrap();
         }
         let mut cfg = ManagerConfig::rooted(staged(), &dir.0.join("nvdata"));
         cfg.target = Target::Pulley64;
@@ -344,7 +483,14 @@ impl Phone {
         )
         .expect("engine");
         mgr.scan();
-        let mut phone = Phone { model, ui, audio, sim, mgr, _dir: dir };
+        let mut phone = Phone {
+            model,
+            ui,
+            audio,
+            sim,
+            mgr,
+            _dir: dir,
+        };
         phone.settle();
         phone.mgr.launch(APP).unwrap();
         phone.settle();
@@ -369,10 +515,18 @@ impl Phone {
 
     /// The tones played so far, once `n` have been.
     fn previews(&self, n: usize) -> Vec<String> {
-        common::recorded_of(&self.audio, n, |c| matches!(c, Command::PlayAlarmTone { .. }))
-            .into_iter()
-            .filter_map(|c| if let Command::PlayAlarmTone { name } = c { Some(name) } else { None })
-            .collect()
+        common::recorded_of(&self.audio, n, |c| {
+            matches!(c, Command::PlayAlarmTone { .. })
+        })
+        .into_iter()
+        .filter_map(|c| {
+            if let Command::PlayAlarmTone { name } = c {
+                Some(name)
+            } else {
+                None
+            }
+        })
+        .collect()
     }
 
     /// Writes the frame as a PNG (the gray ones doubled in size), and
@@ -448,10 +602,21 @@ fn the_screens_on_every_kind_of_display() {
         p.tap(&[Key::Up; 38]);
         let first = p.shot("7-tone-first");
         p.tap(&[Key::Soft(2)]);
-        assert!(last != tones && first != tones && first != last, "{model:?}");
-        assert_eq!(p.previews(3), ["Osmium", "Wag", "Beep-Beep-Beep"], "{model:?}");
+        assert!(
+            last != tones && first != tones && first != last,
+            "{model:?}"
+        );
+        assert_eq!(
+            p.previews(3),
+            ["Osmium", "Wag", "Beep-Beep-Beep"],
+            "{model:?}"
+        );
         p.tap(&[Key::Cancel]);
-        assert_eq!(p.shot("8-closed")[..width * 12], edit[..width * 12], "{model:?}");
+        assert_eq!(
+            p.shot("8-closed")[..width * 12],
+            edit[..width * 12],
+            "{model:?}"
+        );
         assert_eq!(p.ui.screen_name(), "app:alarms");
     }
 }
@@ -490,8 +655,17 @@ fn touch_switch(r: &mut Rig, row: i32) {
 /// Touches the `n`-th of the buttons labeled `label` (the days have two
 /// of "S" and two of "T").
 fn press_nth(r: &mut Rig, label: &str, n: usize) {
-    let at = common::buttons(r, APP).into_iter().filter(|b| b.label == label).nth(n).expect(label).at;
-    r.ui.tap(APP, at.x as i32 + at.width as i32 / 2, at.y as i32 + at.height as i32 / 2);
+    let at = common::buttons(r, APP)
+        .into_iter()
+        .filter(|b| b.label == label)
+        .nth(n)
+        .expect(label)
+        .at;
+    r.ui.tap(
+        APP,
+        at.x as i32 + at.width as i32 / 2,
+        at.y as i32 + at.height as i32 / 2,
+    );
     r.settle();
 }
 
@@ -510,18 +684,31 @@ fn on_the_touchscreen_an_alarm_is_set_by_touch() {
     r.launch(APP);
     // No alarms: a sentence that says so, and the button that sets one,
     // across the bottom.  The back button leaves: there are no softkeys.
-    assert!(r.ui.shows(APP, "There are no alarms."), "{:?}", r.ui.texts(APP));
+    assert!(
+        r.ui.shows(APP, "There are no alarms."),
+        "{:?}",
+        r.ui.texts(APP)
+    );
     assert_eq!(common::labels(&r, APP), ["+ New alarm"]);
-    assert_eq!(common::button(&r, APP, "+ New alarm").fill, common::highlight());
+    assert_eq!(
+        common::button(&r, APP, "+ New alarm").fill,
+        common::highlight()
+    );
     assert_eq!(r.ui.softkeys(APP), [] as [&str; 0]);
     common::press(&mut r, APP, "+ New alarm");
     assert_eq!(r.ui.texts(APP)[0], "New Alarm");
     let fields = rows(&r);
-    assert_eq!(fields.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), ["Time", "Tone"]);
+    assert_eq!(
+        fields.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(),
+        ["Time", "Tone"]
+    );
     assert_eq!(fields[1], row("Tone", "Beep"));
     // The days are buttons, all off: the alarm rings once.  A new alarm
     // has nothing to delete.
-    assert_eq!(common::labels(&r, APP), ["S", "M", "T", "W", "T", "F", "S", "Save"]);
+    assert_eq!(
+        common::labels(&r, APP),
+        ["S", "M", "T", "W", "T", "F", "S", "Save"]
+    );
     assert!(r.ui.shows(APP, "Once"));
 
     // The time: touching its row opens a number pad, on which it is typed
@@ -530,12 +717,17 @@ fn on_the_touchscreen_an_alarm_is_set_by_touch() {
     assert_eq!(r.ui.texts(APP)[0], "Time");
     assert_eq!(
         common::labels(&r, APP),
-        ["Set time", "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "AM", "PM"]
+        [
+            "Set time", "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "AM", "PM"
+        ]
     );
     pad(&mut r, "073");
     assert!(r.ui.shows(APP, "07:3_"), "{:?}", r.ui.texts(APP));
     // Not a time yet: "Set time" is dim, and does nothing.
-    assert_ne!(common::button(&r, APP, "Set time").fill, common::highlight());
+    assert_ne!(
+        common::button(&r, APP, "Set time").fill,
+        common::highlight()
+    );
     common::press(&mut r, APP, "Set time");
     assert_eq!(r.ui.texts(APP)[0], "Time");
     pad(&mut r, "0");
@@ -571,14 +763,23 @@ fn on_the_touchscreen_an_alarm_is_set_by_touch() {
     assert_eq!(
         common::recorded(&audio, 3),
         [
-            Command::PlayAlarmTone { name: "Buzzer".into() },
-            Command::PlayAlarmTone { name: "Osmium".into() },
+            Command::PlayAlarmTone {
+                name: "Buzzer".into()
+            },
+            Command::PlayAlarmTone {
+                name: "Osmium".into()
+            },
             Command::StopSound
         ]
     );
 
     common::press(&mut r, APP, "Save");
-    assert_eq!(*log.lock().unwrap(), [Command::SetAlarm { alarm: alarm(19, 30, 0b0100010, "Osmium") }]);
+    assert_eq!(
+        *log.lock().unwrap(),
+        [Command::SetAlarm {
+            alarm: alarm(19, 30, 0b0100010, "Osmium")
+        }]
+    );
     assert_eq!(rows(&r), [row("7:30 PM", "Mon Fri")]);
     assert_eq!(common::labels(&r, APP), ["+ New alarm"]);
     assert_eq!(r.ui.softkeys(APP), [] as [&str; 0]);
@@ -596,11 +797,21 @@ fn on_the_touchscreen_an_alarm_is_switched_on_its_row_and_deleted_on_its_screen(
     // The switch at the end of the second row turns it off, and on.
     touch_switch(&mut r, 1);
     let set = common::recorded(&log, 1);
-    assert!(matches!(&set[..], [Command::SetAlarm { alarm }] if !alarm.enabled && alarm.hour == 13), "{set:?}");
-    assert_eq!(rows(&r), [row("8:00 AM", "Mon"), row("1:15 PM", "Once")], "the row stays as it was");
+    assert!(
+        matches!(&set[..], [Command::SetAlarm { alarm }] if !alarm.enabled && alarm.hour == 13),
+        "{set:?}"
+    );
+    assert_eq!(
+        rows(&r),
+        [row("8:00 AM", "Mon"), row("1:15 PM", "Once")],
+        "the row stays as it was"
+    );
     touch_switch(&mut r, 1);
     let set = common::recorded(&log, 2);
-    assert!(matches!(&set[1], Command::SetAlarm { alarm } if alarm.enabled && alarm.hour == 13), "{set:?}");
+    assert!(
+        matches!(&set[1], Command::SetAlarm { alarm } if alarm.enabled && alarm.hour == 13),
+        "{set:?}"
+    );
     assert_eq!(r.ui.texts(APP)[0], "Alarms", "the switch opens nothing");
 
     // Touching the row opens the alarm, with "Delete alarm" in red, apart
@@ -610,8 +821,14 @@ fn on_the_touchscreen_an_alarm_is_switched_on_its_row_and_deleted_on_its_screen(
     assert_eq!(rows(&r)[0], row("Time", "1:15 PM"));
     let delete = common::button(&r, APP, "Delete alarm");
     let save = common::button(&r, APP, "Save");
-    assert_eq!((delete.fill, save.fill), (common::red(), common::highlight()));
-    assert!(save.at.y - (delete.at.y + delete.at.height as i16) > 200, "{delete:?} {save:?}");
+    assert_eq!(
+        (delete.fill, save.fill),
+        (common::red(), common::highlight())
+    );
+    assert!(
+        save.at.y - (delete.at.y + delete.at.height as i16) > 200,
+        "{delete:?} {save:?}"
+    );
     // The time's screen opens on the alarm's time; the back button
     // leaves it without taking what was typed, then the alarm without
     // saving it.
@@ -655,7 +872,12 @@ fn the_screens_on_the_touchscreen() {
     let time = p.shot("3-time");
     assert!(time != edit);
     // 0, 7, 4, and 5.
-    for (x, y) in [(400, 920 + 56), (138, 792 + 56), (138, 664 + 56), (400, 664 + 56)] {
+    for (x, y) in [
+        (400, 920 + 56),
+        (138, 792 + 56),
+        (138, 664 + 56),
+        (400, 664 + 56),
+    ] {
         touch(&mut p, x, y);
     }
     // "PM".
@@ -666,7 +888,10 @@ fn the_screens_on_the_touchscreen() {
     touch(&mut p, 400, 1048 + 48);
     let edited = p.shot("5-edited");
     assert!(edited != edit, "the new time shows");
-    assert!(edited[..width * 96] == edit[..width * 96], "the title is as it was");
+    assert!(
+        edited[..width * 96] == edit[..width * 96],
+        "the title is as it was"
+    );
     // Saturday on, and Monday off.
     touch(&mut p, 688 + 48, 356 + 48);
     touch(&mut p, 128 + 48, 356 + 48);
@@ -693,5 +918,8 @@ fn the_empty_list_on_the_touchscreen() {
     // down the space above the button.
     let ground = c.pixel(400, 700);
     assert_ne!(c.pixel(400, 1048 + 10), ground, "the button");
-    assert!((0..800).any(|x| c.pixel(x, 96 + 952 / 4) != ground), "the sentence");
+    assert!(
+        (0..800).any(|x| c.pixel(x, 96 + 952 / 4) != ground),
+        "the sentence"
+    );
 }

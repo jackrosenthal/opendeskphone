@@ -27,13 +27,17 @@
 
 // Nested `if let` chains read better than `&&`-joined let-chains in the
 // long protocol handlers here.
-#![allow(clippy::collapsible_if, clippy::large_enum_variant, clippy::type_complexity)]
+#![allow(
+    clippy::collapsible_if,
+    clippy::large_enum_variant,
+    clippy::type_complexity
+)]
 
 pub mod bodies;
 mod calls;
 pub mod config;
-pub mod keys;
 mod core;
+pub mod keys;
 pub mod media;
 mod reg;
 pub mod sdp;
@@ -42,15 +46,18 @@ pub mod timer;
 pub mod tls;
 pub mod util;
 
-pub use config::{AccountConfig, ActivityLamps, BlfConfig, BlfLocation, CodecPref, EventAction, HostConfig, SipConfig, TlsConfig};
+pub use config::{
+    AccountConfig, ActivityLamps, BlfConfig, BlfLocation, CodecPref, EventAction, HostConfig,
+    SipConfig, TlsConfig,
+};
 pub use media::{MediaControl, MediaEvent, NullMedia, RingRequest, StreamParams, StreamSrtp};
 
 use crate::core::{Core, Ev, Timer};
 use opendeskphone_state::{AccountId, Domain, Features, Store, Transport};
-use rsipstack::transport::udp::UdpConnection;
-use rsipstack::transport::SipAddr;
 use rsipstack::EndpointBuilder;
 use rsipstack::dialog::dialog_layer::DialogLayer;
+use rsipstack::transport::SipAddr;
+use rsipstack::transport::udp::UdpConnection;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
@@ -116,14 +123,24 @@ pub(crate) fn mark(socket: &impl std::os::fd::AsFd) {
 pub trait Resolver: Send + Sync + 'static {
     /// The address to use for `host`.  `port` is what the configuration or
     /// URI said (the transport default when it said nothing).
-    async fn resolve(&self, host: &str, port: u16, transport: Transport) -> Result<SocketAddr, String>;
+    async fn resolve(
+        &self,
+        host: &str,
+        port: u16,
+        transport: Transport,
+    ) -> Result<SocketAddr, String>;
 }
 
 struct SystemResolver;
 
 #[async_trait::async_trait]
 impl Resolver for SystemResolver {
-    async fn resolve(&self, host: &str, port: u16, _transport: Transport) -> Result<SocketAddr, String> {
+    async fn resolve(
+        &self,
+        host: &str,
+        port: u16,
+        _transport: Transport,
+    ) -> Result<SocketAddr, String> {
         tokio::net::lookup_host((host, port))
             .await
             .map_err(|e| format!("cannot resolve {host}: {e}"))?
@@ -142,11 +159,27 @@ impl rsipstack::transport::transport_layer::DomainResolver for StackResolver {
             Some(rsipstack::sip::Transport::Tls) => Transport::Tls,
             _ => Transport::Udp,
         };
-        let default = if transport == Transport::Tls { 5061 } else { 5060 };
-        let port = target.addr.port.as_ref().map(|p| u16::from(*p)).unwrap_or(default);
+        let default = if transport == Transport::Tls {
+            5061
+        } else {
+            5060
+        };
+        let port = target
+            .addr
+            .port
+            .as_ref()
+            .map(|p| u16::from(*p))
+            .unwrap_or(default);
         let host = target.addr.host.to_string();
-        let addr = self.0.resolve(&host, port, transport).await.map_err(rsipstack::Error::Error)?;
-        Ok(SipAddr { r#type: target.r#type, addr: addr.into() })
+        let addr = self
+            .0
+            .resolve(&host, port, transport)
+            .await
+            .map_err(rsipstack::Error::Error)?;
+        Ok(SipAddr {
+            r#type: target.r#type,
+            addr: addr.into(),
+        })
     }
 }
 
@@ -187,8 +220,11 @@ impl SipHandle {
     /// Sends an out-of-dialog MESSAGE and waits for its final status code.
     pub async fn send_message(&self, msg: OutMessage) -> Result<u16, String> {
         let (reply, rx) = oneshot::channel();
-        self.tx.send(Ev::SendMessage { msg, reply }).map_err(|_| "the SIP service has stopped".to_string())?;
-        rx.await.map_err(|_| "the MESSAGE could not be sent".to_string())?
+        self.tx
+            .send(Ev::SendMessage { msg, reply })
+            .map_err(|_| "the SIP service has stopped".to_string())?;
+        rx.await
+            .map_err(|_| "the MESSAGE could not be sent".to_string())?
     }
 
     /// Incoming application MESSAGEs (those with `X-Digium-AppServer-*` or
@@ -223,7 +259,10 @@ pub async fn start(
     let moved = Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
     let streams = Arc::new(std::sync::Mutex::new(crate::core::Streams::default()));
     let endpoint = EndpointBuilder::new()
-        .with_inspector(Box::new(crate::core::Inspector { elsewhere: elsewhere.clone(), moved: moved.clone() }))
+        .with_inspector(Box::new(crate::core::Inspector {
+            elsewhere: elsewhere.clone(),
+            moved: moved.clone(),
+        }))
         .with_transport_inspector(Box::new(crate::core::StreamWatch(streams.clone())))
         .with_user_agent(&cfg.user_agent())
         .with_domain_resolver(Box::new(StackResolver(resolver.clone())))
@@ -234,17 +273,26 @@ pub async fn start(
     };
     // Loopback configurations (tests, the simulator) bind loopback so two
     // instances on one machine stay apart.
-    let bind_ip = if cfg.local_ip.is_loopback() { cfg.local_ip } else { any };
+    let bind_ip = if cfg.local_ip.is_loopback() {
+        cfg.local_ip
+    } else {
+        any
+    };
     // The socket is made here, not by the stack, so it can be marked.
     let socket = tokio::net::UdpSocket::bind(SocketAddr::new(bind_ip, cfg.local_port))
         .await
         .map_err(|e| format!("cannot bind the SIP port {}: {e}", cfg.local_port))?;
     mark(&socket);
     let socket = Arc::new(socket);
-    let local_port = socket.local_addr().map(|a| a.port()).unwrap_or(cfg.local_port);
+    let local_port = socket
+        .local_addr()
+        .map(|a| a.port())
+        .unwrap_or(cfg.local_port);
     let udp = udp_transport(socket.clone(), cfg.local_ip, local_port).await?;
     endpoint.inner.transport_layer.add_transport(udp.into());
-    let mut incoming = endpoint.incoming_transactions().map_err(|e| e.to_string())?;
+    let mut incoming = endpoint
+        .incoming_transactions()
+        .map_err(|e| e.to_string())?;
     let inner = endpoint.inner.clone();
     {
         let inner = inner.clone();
@@ -334,11 +382,19 @@ pub async fn start(
             }
         }
     });
-    Ok(SipHandle { tx, local_port, address })
+    Ok(SipHandle {
+        tx,
+        local_port,
+        address,
+    })
 }
 
 /// The UDP transport on `socket`, advertising `ip`.
-pub(crate) async fn udp_transport(socket: Arc<tokio::net::UdpSocket>, ip: IpAddr, port: u16) -> Result<UdpConnection, String> {
+pub(crate) async fn udp_transport(
+    socket: Arc<tokio::net::UdpSocket>,
+    ip: IpAddr,
+    port: u16,
+) -> Result<UdpConnection, String> {
     UdpConnection::from_socket(socket, Some(SocketAddr::new(ip, port)), None)
         .await
         .map_err(|e| format!("cannot use the SIP socket: {e}"))
@@ -353,10 +409,22 @@ impl Core {
             Ev::InviteDone { call, result } => self.on_invite_done(call, result),
             Ev::ReinviteDone { call, hold, result } => self.on_reinvite_done(call, hold, result),
             Ev::ReferDone { call, result } => self.on_refer_done(call, result),
-            Ev::RefreshDone { call, generation, result } => self.on_refresh_done(call, generation, result),
+            Ev::RefreshDone {
+                call,
+                generation,
+                result,
+            } => self.on_refresh_done(call, generation, result),
             Ev::AckBody { call, body } => self.on_ack_body(call, &body),
-            Ev::Registered { acct, generation, outcome } => self.on_registered(acct, generation, outcome),
-            Ev::Subscribed { sub, generation, result } => self.on_subscribed(sub, generation, result),
+            Ev::Registered {
+                acct,
+                generation,
+                outcome,
+            } => self.on_registered(acct, generation, outcome),
+            Ev::Subscribed {
+                sub,
+                generation,
+                result,
+            } => self.on_subscribed(sub, generation, result),
             Ev::Timer(t) => match t {
                 Timer::Register { acct, generation } => self.on_register_timer(acct, generation),
                 Timer::Keepalive { acct, generation } => self.on_keepalive_timer(acct, generation),
@@ -365,13 +433,18 @@ impl Core {
                 Timer::Linger { call } => self.on_linger(call),
                 Timer::PageReturn { generation } => {
                     if generation == self.page_changes {
-                        self.store.update::<opendeskphone_state::Keys, _>(|k| k.rapid_page = 0);
+                        self.store
+                            .update::<opendeskphone_state::Keys, _>(|k| k.rapid_page = 0);
                         self.sync_keys();
                     }
                 }
                 Timer::HoldRetry { call } => self.on_hold_retry(call),
-                Timer::SessionRefresh { call, generation } => self.on_session_refresh(call, generation),
-                Timer::SessionExpire { call, generation } => self.on_session_expire(call, generation),
+                Timer::SessionRefresh { call, generation } => {
+                    self.on_session_refresh(call, generation)
+                }
+                Timer::SessionExpire { call, generation } => {
+                    self.on_session_expire(call, generation)
+                }
                 Timer::Heartbeat => {
                     self.heartbeat();
                     self.after(Duration::from_secs(5), Timer::Heartbeat);
@@ -391,7 +464,8 @@ impl Core {
         #[cfg(feature = "tls")]
         tls::install(cfg.tls.clone());
         self.park_extension = cfg.park_extension.clone();
-        self.store.update::<Features, _>(|f| f.call_waiting = cfg.call_waiting);
+        self.store
+            .update::<Features, _>(|f| f.call_waiting = cfg.call_waiting);
         if cfg.local_ip != self.cfg.local_ip {
             if let Err(e) = self.readdress(cfg.local_ip).await {
                 log::error!("sip: cannot move to {}: {e}", cfg.local_ip);
@@ -416,7 +490,10 @@ impl Core {
                 self.reply(tx, 200, Vec::new());
             }
             M::Options => {
-                let headers = vec![Core::allow(), rsipstack::sip::Header::Accept("application/sdp".to_string().into())];
+                let headers = vec![
+                    Core::allow(),
+                    rsipstack::sip::Header::Accept("application/sdp".to_string().into()),
+                ];
                 self.reply(tx, 200, headers);
             }
             M::Bye | M::Update | M::Info | M::Refer => self.reply(tx, 481, Vec::new()),
@@ -426,7 +503,12 @@ impl Core {
     }
 
     async fn shutdown(&mut self) {
-        let live: Vec<_> = self.calls.iter().filter(|c| !c.ended).map(|c| c.id).collect();
+        let live: Vec<_> = self
+            .calls
+            .iter()
+            .filter(|c| !c.ended)
+            .map(|c| c.id)
+            .collect();
         for id in live {
             let _ = self.hangup(id);
         }

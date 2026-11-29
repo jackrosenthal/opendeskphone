@@ -56,7 +56,11 @@ pub fn area(properties: &[(&str, &str)]) -> Result<Vec<u8>, String> {
     let mut data = Vec::new();
     node(&mut data, b"");
     for (name, value) in properties {
-        if name.is_empty() || name.len() > 31 || value.len() >= VALUE_MAX || name.split('.').any(str::is_empty) {
+        if name.is_empty()
+            || name.len() > 31
+            || value.len() >= VALUE_MAX
+            || name.split('.').any(str::is_empty)
+        {
             return Err(format!("{name}: not a property that Android could hold"));
         }
         let mut current = 0;
@@ -114,7 +118,10 @@ mod tests {
     /// (`find_property` and `__system_property_read` in
     /// `system_properties.c`).
     fn find(area: &[u8], name: &str) -> Option<String> {
-        assert_eq!((get(area, 8) as u32, get(area, 12) as u32), (MAGIC, VERSION));
+        assert_eq!(
+            (get(area, 8) as u32, get(area, 12) as u32),
+            (MAGIC, VERSION)
+        );
         let data = &area[HEADER..];
         let mut current = 0;
         for part in name.split('.').map(str::as_bytes) {
@@ -157,7 +164,12 @@ mod tests {
         for (name, value) in all {
             assert_eq!(find(&area, name).as_deref(), Some(value), "{name}");
         }
-        for missing in ["ro.product", "ro.product.devic", "ro.product.device.x", "persist.x"] {
+        for missing in [
+            "ro.product",
+            "ro.product.devic",
+            "ro.product.device.x",
+            "persist.x",
+        ] {
             assert_eq!(find(&area, missing), None, "{missing}");
         }
     }

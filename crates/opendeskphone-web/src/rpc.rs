@@ -29,7 +29,11 @@ pub enum Body {
 
 impl From<Bytes> for Body {
     fn from(b: Bytes) -> Self {
-        if b.is_empty() { Body::Empty } else { Body::Full(b) }
+        if b.is_empty() {
+            Body::Empty
+        } else {
+            Body::Full(b)
+        }
     }
 }
 impl From<Vec<u8>> for Body {
@@ -90,7 +94,10 @@ impl http_body::Body for Body {
 
 /// An error as an HTTP response, in the shape the request's protocol and
 /// framing call for.
-pub fn error_response(err: ConnectError, request_headers: &http::HeaderMap) -> http::Response<Body> {
+pub fn error_response(
+    err: ConnectError,
+    request_headers: &http::HeaderMap,
+) -> http::Response<Body> {
     err.into_http_response(request_headers).map(Body::Rpc)
 }
 

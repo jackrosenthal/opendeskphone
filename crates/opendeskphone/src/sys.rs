@@ -7,7 +7,8 @@ use std::os::fd::{AsRawFd, RawFd};
 use std::path::Path;
 
 pub fn cstring(s: impl AsRef<[u8]>) -> io::Result<CString> {
-    CString::new(s.as_ref()).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in string"))
+    CString::new(s.as_ref())
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in string"))
 }
 
 pub fn path_cstring(p: &Path) -> io::Result<CString> {
@@ -16,19 +17,45 @@ pub fn path_cstring(p: &Path) -> io::Result<CString> {
 }
 
 fn check(ret: libc::c_long) -> io::Result<libc::c_long> {
-    if ret < 0 { Err(io::Error::last_os_error()) } else { Ok(ret) }
+    if ret < 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(ret)
+    }
 }
 
 /// `mount(2)`.
-pub fn mount(source: &str, target: &str, fstype: &str, flags: libc::c_ulong, data: &str) -> io::Result<()> {
+pub fn mount(
+    source: &str,
+    target: &str,
+    fstype: &str,
+    flags: libc::c_ulong,
+    data: &str,
+) -> io::Result<()> {
     let source = cstring(source)?;
     let target = cstring(target)?;
     let fstype = cstring(fstype)?;
     let data_c = cstring(data)?;
-    let data_ptr = if data.is_empty() { std::ptr::null() } else { data_c.as_ptr() as *const libc::c_void };
-    let fstype_ptr = if fstype.as_bytes().is_empty() { std::ptr::null() } else { fstype.as_ptr() };
+    let data_ptr = if data.is_empty() {
+        std::ptr::null()
+    } else {
+        data_c.as_ptr() as *const libc::c_void
+    };
+    let fstype_ptr = if fstype.as_bytes().is_empty() {
+        std::ptr::null()
+    } else {
+        fstype.as_ptr()
+    };
     // SAFETY: all pointers are valid NUL-terminated strings or null.
-    check(unsafe { libc::mount(source.as_ptr(), target.as_ptr(), fstype_ptr, flags, data_ptr) } as libc::c_long)?;
+    check(unsafe {
+        libc::mount(
+            source.as_ptr(),
+            target.as_ptr(),
+            fstype_ptr,
+            flags,
+            data_ptr,
+        )
+    } as libc::c_long)?;
     Ok(())
 }
 
@@ -109,14 +136,30 @@ pub unsafe fn kexec_load(entry: usize, segments: &[KexecSegment]) -> io::Result<
     const KEXEC_ARCH_ARM: libc::c_ulong = 40 << 16;
     // SAFETY: the segment array is valid for its length; the caller
     // vouches for the buffers.
-    check(unsafe { libc::syscall(libc::SYS_kexec_load, entry, segments.len(), segments.as_ptr(), KEXEC_ARCH_ARM) })?;
+    check(unsafe {
+        libc::syscall(
+            libc::SYS_kexec_load,
+            entry,
+            segments.len(),
+            segments.as_ptr(),
+            KEXEC_ARCH_ARM,
+        )
+    })?;
     Ok(())
 }
 
 /// Drop a loaded kernel image.
 pub fn kexec_unload() {
     // SAFETY: no segments, no pointers.
-    unsafe { libc::syscall(libc::SYS_kexec_load, 0usize, 0usize, std::ptr::null::<KexecSegment>(), 0 as libc::c_ulong) };
+    unsafe {
+        libc::syscall(
+            libc::SYS_kexec_load,
+            0usize,
+            0usize,
+            std::ptr::null::<KexecSegment>(),
+            0 as libc::c_ulong,
+        )
+    };
 }
 
 /// The signal that asks PID 1 for [`Shutdown::Kexec`]: `SIGRTMIN+6`, the
@@ -152,7 +195,10 @@ pub fn set_clock(secs: i64) -> io::Result<()> {
     }
     #[cfg(not(target_pointer_width = "32"))]
     {
-        let ts = libc::timespec { tv_sec: secs as libc::time_t, tv_nsec: 0 };
+        let ts = libc::timespec {
+            tv_sec: secs as libc::time_t,
+            tv_nsec: 0,
+        };
         // SAFETY: ts is a valid timespec.
         check(unsafe { libc::clock_settime(libc::CLOCK_REALTIME, &ts) } as libc::c_long)?;
         Ok(())
@@ -179,9 +225,16 @@ pub fn getpid() -> libc::pid_t {
 }
 
 /// `ioctl` with an integer argument passed by pointer.
-pub fn ioctl_int(fd: &impl AsRawFd, request: libc::c_ulong, value: &mut libc::c_int) -> io::Result<()> {
+pub fn ioctl_int(
+    fd: &impl AsRawFd,
+    request: libc::c_ulong,
+    value: &mut libc::c_int,
+) -> io::Result<()> {
     // SAFETY: value points to a live c_int.
-    check(unsafe { libc::ioctl(fd.as_raw_fd(), request as _, value as *mut libc::c_int) } as libc::c_long)?;
+    check(
+        unsafe { libc::ioctl(fd.as_raw_fd(), request as _, value as *mut libc::c_int) }
+            as libc::c_long,
+    )?;
     Ok(())
 }
 
@@ -189,7 +242,11 @@ pub fn ioctl_int(fd: &impl AsRawFd, request: libc::c_ulong, value: &mut libc::c_
 pub fn set_nonblocking(fd: RawFd, on: bool) -> io::Result<()> {
     // SAFETY: fcntl on a caller-owned descriptor.
     let flags = check(unsafe { libc::fcntl(fd, libc::F_GETFL) } as libc::c_long)? as libc::c_int;
-    let flags = if on { flags | libc::O_NONBLOCK } else { flags & !libc::O_NONBLOCK };
+    let flags = if on {
+        flags | libc::O_NONBLOCK
+    } else {
+        flags & !libc::O_NONBLOCK
+    };
     // SAFETY: as above.
     check(unsafe { libc::fcntl(fd, libc::F_SETFL, flags) } as libc::c_long)?;
     Ok(())
@@ -201,12 +258,24 @@ pub fn read_kernel_log(clear: bool) -> io::Result<Vec<u8>> {
     const SYSLOG_ACTION_READ_CLEAR: libc::c_int = 4;
     const SYSLOG_ACTION_SIZE_BUFFER: libc::c_int = 10;
     // SAFETY: size query takes no buffer.
-    let size = check(unsafe { libc::klogctl(SYSLOG_ACTION_SIZE_BUFFER, std::ptr::null_mut(), 0) } as libc::c_long)?;
+    let size = check(
+        unsafe { libc::klogctl(SYSLOG_ACTION_SIZE_BUFFER, std::ptr::null_mut(), 0) }
+            as libc::c_long,
+    )?;
     let mut buf = vec![0u8; size.max(4096) as usize];
-    let action = if clear { SYSLOG_ACTION_READ_CLEAR } else { SYSLOG_ACTION_READ_ALL };
+    let action = if clear {
+        SYSLOG_ACTION_READ_CLEAR
+    } else {
+        SYSLOG_ACTION_READ_ALL
+    };
     // SAFETY: buf is writable for its whole length.
-    let n = check(unsafe { libc::klogctl(action, buf.as_mut_ptr() as *mut libc::c_char, buf.len() as libc::c_int) }
-        as libc::c_long)?;
+    let n = check(unsafe {
+        libc::klogctl(
+            action,
+            buf.as_mut_ptr() as *mut libc::c_char,
+            buf.len() as libc::c_int,
+        )
+    } as libc::c_long)?;
     buf.truncate(n as usize);
     Ok(buf)
 }
@@ -219,7 +288,9 @@ pub fn kernel_release() -> String {
         if libc::uname(&mut u) != 0 {
             return String::new();
         }
-        CStr::from_ptr(u.release.as_ptr()).to_string_lossy().into_owned()
+        CStr::from_ptr(u.release.as_ptr())
+            .to_string_lossy()
+            .into_owned()
     }
 }
 
@@ -275,9 +346,16 @@ pub fn stdio_to_console(on: bool) {
     let path = if on { c"/dev/console" } else { c"/dev/null" };
     // SAFETY: plain descriptor calls on a path literal.
     unsafe {
-        let fd = libc::open(path.as_ptr(), libc::O_WRONLY | libc::O_NOCTTY | libc::O_CLOEXEC);
+        let fd = libc::open(
+            path.as_ptr(),
+            libc::O_WRONLY | libc::O_NOCTTY | libc::O_CLOEXEC,
+        );
         if fd < 0 {
-            log::warn!("{}: {}", path.to_string_lossy(), std::io::Error::last_os_error());
+            log::warn!(
+                "{}: {}",
+                path.to_string_lossy(),
+                std::io::Error::last_os_error()
+            );
             return;
         }
         libc::dup2(fd, 1);

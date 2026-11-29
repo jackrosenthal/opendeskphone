@@ -2,7 +2,7 @@
 //! buffer, and damage-tracked presentation to a HAL display.
 
 use crate::font::FontData;
-use crate::icons::{Icon, FMT_GRAY2, FMT_MASK4};
+use crate::icons::{FMT_GRAY2, FMT_MASK4, Icon};
 use opendeskphone_hal::{Display, PixelFormat, Screen};
 
 /// A color as `0x00RRGGBB`.
@@ -42,34 +42,83 @@ impl IRect {
         let y = self.y.max(o.y);
         let r = self.right().min(o.right());
         let b = self.bottom().min(o.bottom());
-        IRect { x, y, w: (r - x).max(0), h: (b - y).max(0) }
+        IRect {
+            x,
+            y,
+            w: (r - x).max(0),
+            h: (b - y).max(0),
+        }
     }
     /// Shrinks by `d` on every side.
     pub fn inset(&self, d: i32) -> IRect {
-        IRect { x: self.x + d, y: self.y + d, w: (self.w - 2 * d).max(0), h: (self.h - 2 * d).max(0) }
+        IRect {
+            x: self.x + d,
+            y: self.y + d,
+            w: (self.w - 2 * d).max(0),
+            h: (self.h - 2 * d).max(0),
+        }
     }
     pub fn inset_xy(&self, dx: i32, dy: i32) -> IRect {
-        IRect { x: self.x + dx, y: self.y + dy, w: (self.w - 2 * dx).max(0), h: (self.h - 2 * dy).max(0) }
+        IRect {
+            x: self.x + dx,
+            y: self.y + dy,
+            w: (self.w - 2 * dx).max(0),
+            h: (self.h - 2 * dy).max(0),
+        }
     }
     /// Splits off the top `h` pixels: (top, rest).
     pub fn split_top(&self, h: i32) -> (IRect, IRect) {
         let h = h.clamp(0, self.h);
-        (IRect { h, ..*self }, IRect { y: self.y + h, h: self.h - h, ..*self })
+        (
+            IRect { h, ..*self },
+            IRect {
+                y: self.y + h,
+                h: self.h - h,
+                ..*self
+            },
+        )
     }
     /// Splits off the bottom `h` pixels: (rest, bottom).
     pub fn split_bottom(&self, h: i32) -> (IRect, IRect) {
         let h = h.clamp(0, self.h);
-        (IRect { h: self.h - h, ..*self }, IRect { y: self.bottom() - h, h, ..*self })
+        (
+            IRect {
+                h: self.h - h,
+                ..*self
+            },
+            IRect {
+                y: self.bottom() - h,
+                h,
+                ..*self
+            },
+        )
     }
     /// Splits off the left `w` pixels: (left, rest).
     pub fn split_left(&self, w: i32) -> (IRect, IRect) {
         let w = w.clamp(0, self.w);
-        (IRect { w, ..*self }, IRect { x: self.x + w, w: self.w - w, ..*self })
+        (
+            IRect { w, ..*self },
+            IRect {
+                x: self.x + w,
+                w: self.w - w,
+                ..*self
+            },
+        )
     }
     /// Splits off the right `w` pixels: (rest, right).
     pub fn split_right(&self, w: i32) -> (IRect, IRect) {
         let w = w.clamp(0, self.w);
-        (IRect { w: self.w - w, ..*self }, IRect { x: self.right() - w, w, ..*self })
+        (
+            IRect {
+                w: self.w - w,
+                ..*self
+            },
+            IRect {
+                x: self.right() - w,
+                w,
+                ..*self
+            },
+        )
     }
 }
 
@@ -138,7 +187,9 @@ impl Overlay {
                 } else {
                     // The difference is the same in every channel, but for
                     // the rounding.
-                    let ch = |shift: u32| ((white >> shift) & 255).saturating_sub((black >> shift) & 255);
+                    let ch = |shift: u32| {
+                        ((white >> shift) & 255).saturating_sub((black >> shift) & 255)
+                    };
                     (ch(16) + ch(8) + ch(0) + 1) / 3
                 };
                 *o = (shows << 24) | black;
@@ -239,7 +290,15 @@ fn nibbles(w: i32, h: i32, data: &[u8]) -> impl Iterator<Item = (i32, i32, u32)>
     let pixels = (0..h).flat_map(move |row| (0..w).map(move |col| (col, row)));
     pixels.zip(0usize..).map(move |((col, row), n)| {
         let byte = data[n / 2];
-        (col, row, u32::from(if n.is_multiple_of(2) { byte >> 4 } else { byte & 15 }))
+        (
+            col,
+            row,
+            u32::from(if n.is_multiple_of(2) {
+                byte >> 4
+            } else {
+                byte & 15
+            }),
+        )
     })
 }
 
@@ -320,7 +379,8 @@ impl Canvas {
     fn rows(&self, r: IRect) -> impl Iterator<Item = std::ops::Range<usize>> + use<> {
         let r = r.intersect(&self.bounds());
         let w = self.w as usize;
-        (r.y as usize..r.bottom() as usize).map(move |y| y * w + r.x as usize..y * w + r.right() as usize)
+        (r.y as usize..r.bottom() as usize)
+            .map(move |y| y * w + r.x as usize..y * w + r.right() as usize)
     }
 
     /// The pixels of `r` become what `over` puts over `frame`, a frame of
@@ -338,7 +398,11 @@ impl Canvas {
     }
 
     fn color(&self, c: Rgb) -> Rgb {
-        if self.gray { quantize(c) } else { c & 0xFF_FFFF }
+        if self.gray {
+            quantize(c)
+        } else {
+            c & 0xFF_FFFF
+        }
     }
 
     pub fn fill(&mut self, r: IRect, c: Rgb) {
@@ -435,7 +499,12 @@ impl Canvas {
 
     #[inline]
     fn put_blend(&mut self, x: i32, y: i32, c: Rgb, a: u32, max: u32) {
-        if a == 0 || x < self.paint.x || y < self.paint.y || x >= self.paint.right() || y >= self.paint.bottom() {
+        if a == 0
+            || x < self.paint.x
+            || y < self.paint.y
+            || x >= self.paint.right()
+            || y >= self.paint.bottom()
+        {
             return;
         }
         let i = (y * self.w + x) as usize;
@@ -449,7 +518,9 @@ impl Canvas {
         let c = self.color(c);
         let mut pen = x;
         for ch in s.chars() {
-            let Some((font, g)) = font.glyph_or_fallback(ch) else { continue };
+            let Some((font, g)) = font.glyph_or_fallback(ch) else {
+                continue;
+            };
             let gx = pen + g.xoff as i32;
             let gy = y - g.top as i32;
             pen += g.adv as i32;
@@ -480,7 +551,11 @@ impl Canvas {
             for row in 0..g.h as i32 {
                 for col in 0..g.w as i32 {
                     let byte = data[n / 2];
-                    let a = if n.is_multiple_of(2) { byte >> 4 } else { byte & 15 };
+                    let a = if n.is_multiple_of(2) {
+                        byte >> 4
+                    } else {
+                        byte & 15
+                    };
                     n += 1;
                     self.put_blend(gx + col, gy + row, c, a as u32, 15);
                 }
@@ -519,7 +594,15 @@ impl Canvas {
     }
 
     /// Word-wrapped text from the top of `r`; returns the height used.
-    pub fn text_wrapped(&mut self, font: &FontData, r: IRect, s: &str, c: Rgb, align: HAlign, line_h: i32) -> i32 {
+    pub fn text_wrapped(
+        &mut self,
+        font: &FontData,
+        r: IRect,
+        s: &str,
+        c: Rgb,
+        align: HAlign,
+        line_h: i32,
+    ) -> i32 {
         let lines = font.wrap(s, r.w);
         let mut y = r.y;
         for line in &lines {
@@ -568,7 +651,12 @@ impl Canvas {
 
     /// Draws an icon centered in `r`.
     pub fn icon_in(&mut self, icon: Icon, r: IRect, tint: Rgb) {
-        self.icon(icon, r.x + (r.w - icon.width()) / 2, r.y + (r.h - icon.height()) / 2, tint);
+        self.icon(
+            icon,
+            r.x + (r.w - icon.width()) / 2,
+            r.y + (r.h - icon.height()) / 2,
+            tint,
+        );
     }
 
     /// Draws a mask of `w` by `h` pixels in `tint`, with its top-left at
@@ -606,7 +694,9 @@ impl Canvas {
             return;
         }
         // Rows and columns outside the clip are not visited.
-        let clip = self.paint.intersect(&IRect::new(x, y, w * scale, h * scale));
+        let clip = self
+            .paint
+            .intersect(&IRect::new(x, y, w * scale, h * scale));
         if clip.is_empty() {
             return;
         }
@@ -625,7 +715,15 @@ impl Canvas {
                 while col <= col1 && line[col as usize / 8] & (0x80 >> (col % 8)) != 0 {
                     col += 1;
                 }
-                self.fill(IRect::new(x + start * scale, y + row * scale, (col - start) * scale, scale), c);
+                self.fill(
+                    IRect::new(
+                        x + start * scale,
+                        y + row * scale,
+                        (col - start) * scale,
+                        scale,
+                    ),
+                    c,
+                );
             }
         }
     }
@@ -643,12 +741,20 @@ impl Canvas {
         let rows = lim.y as usize..lim.bottom() as usize;
         // Pixel by pixel (a comparison of the slices is one of their
         // bytes, one at a time, in the phone's C library).
-        let differs = |y: usize| self.pix[y * w + x0..y * w + x1].iter().zip(&self.front[y * w + x0..y * w + x1]).any(|(a, b)| a != b);
+        let differs = |y: usize| {
+            self.pix[y * w + x0..y * w + x1]
+                .iter()
+                .zip(&self.front[y * w + x0..y * w + x1])
+                .any(|(a, b)| a != b)
+        };
         let top = rows.clone().find(|&y| differs(y))?;
         let bottom = (top..rows.end).rev().find(|&y| differs(y)).unwrap_or(top);
         let (mut left, mut right) = (x1, x0);
         for y in top..=bottom {
-            let (a, b) = (&self.pix[y * w..(y + 1) * w], &self.front[y * w..(y + 1) * w]);
+            let (a, b) = (
+                &self.pix[y * w..(y + 1) * w],
+                &self.front[y * w..(y + 1) * w],
+            );
             if let Some(l) = (x0..left).find(|&x| a[x] != b[x]) {
                 left = l;
             }
@@ -656,14 +762,27 @@ impl Canvas {
                 right = r + 1;
             }
         }
-        Some(IRect::new(left as i32, top as i32, (right.max(left + 1) - left) as i32, (bottom - top + 1) as i32))
+        Some(IRect::new(
+            left as i32,
+            top as i32,
+            (right.max(left + 1) - left) as i32,
+            (bottom - top + 1) as i32,
+        ))
     }
 
     /// Copies the damaged area to the display and flushes it.  Returns the
     /// damage, or `None` when nothing changed (no flush happens).
-    pub fn present(&mut self, display: &mut dyn Display, screen: Screen) -> opendeskphone_hal::Result<Option<IRect>> {
-        let Some(all) = self.damage() else { return Ok(None) };
-        let Some(info) = display.info(screen) else { return Ok(None) };
+    pub fn present(
+        &mut self,
+        display: &mut dyn Display,
+        screen: Screen,
+    ) -> opendeskphone_hal::Result<Option<IRect>> {
+        let Some(all) = self.damage() else {
+            return Ok(None);
+        };
+        let Some(info) = display.info(screen) else {
+            return Ok(None);
+        };
         let d = all.intersect(&IRect::new(0, 0, info.width as i32, info.height as i32));
         if d.is_empty() {
             return Ok(None);
@@ -675,7 +794,10 @@ impl Canvas {
                 let src = &self.pix[y * w + d.x as usize..y * w + d.right() as usize];
                 let row = y * info.stride;
                 match info.format {
-                    PixelFormat::Xrgb8888 => put_xrgb(&mut frame[row + d.x as usize * 4..row + d.right() as usize * 4], src),
+                    PixelFormat::Xrgb8888 => put_xrgb(
+                        &mut frame[row + d.x as usize * 4..row + d.right() as usize * 4],
+                        src,
+                    ),
                     PixelFormat::R8 => {
                         let dst = &mut frame[row + d.x as usize..row + d.right() as usize];
                         for (o, p) in dst.iter_mut().zip(src) {
@@ -688,7 +810,9 @@ impl Canvas {
         }
         display.flush(
             screen,
-            &[opendeskphone_hal::Rect::new(d.x as u16, d.y as u16, d.w as u16, d.h as u16)],
+            &[opendeskphone_hal::Rect::new(
+                d.x as u16, d.y as u16, d.w as u16, d.h as u16,
+            )],
         )?;
         if self.presented {
             // Nothing outside the damage differs.
@@ -725,8 +849,13 @@ impl Canvas {
         if self.gray || !self.presented || frame.len() != n || over.px.len() != n {
             return Ok(false);
         }
-        let Some(info) = display.info(screen) else { return Ok(false) };
-        if info.format != PixelFormat::Xrgb8888 || info.width as i32 != self.w || info.height as i32 != self.h {
+        let Some(info) = display.info(screen) else {
+            return Ok(false);
+        };
+        if info.format != PixelFormat::Xrgb8888
+            || info.width as i32 != self.w
+            || info.height as i32 != self.h
+        {
             return Ok(false);
         }
         let w = self.w as usize;
@@ -735,7 +864,11 @@ impl Canvas {
         {
             let fb = display.frame(screen)?;
             for run in runs {
-                let (y, x0, x1) = (usize::from(run.y), usize::from(run.x0), usize::from(run.x1).min(w));
+                let (y, x0, x1) = (
+                    usize::from(run.y),
+                    usize::from(run.x0),
+                    usize::from(run.x1).min(w),
+                );
                 if y >= self.h as usize || x0 >= x1 {
                     continue;
                 }
@@ -755,7 +888,10 @@ impl Canvas {
                 }
                 let (mut first, mut last) = (usize::MAX, 0);
                 let span = row + x0..row + x1;
-                let pixels = self.pix[span.clone()].iter_mut().zip(&frame[span.clone()]).zip(&over.px[span]);
+                let pixels = self.pix[span.clone()]
+                    .iter_mut()
+                    .zip(&frame[span.clone()])
+                    .zip(&over.px[span]);
                 for (x, ((pix, &wall), &o)) in pixels.enumerate() {
                     let p = Overlay::over(o, wall);
                     if p != *pix {
@@ -770,7 +906,10 @@ impl Canvas {
                 let (first, last) = (row + x0 + first, row + x0 + last);
                 self.front[first..=last].copy_from_slice(&self.pix[first..=last]);
                 let at = y * info.stride + (first - row) * 4;
-                put_xrgb(&mut fb[at..at + (last + 1 - first) * 4], &self.pix[first..=last]);
+                put_xrgb(
+                    &mut fb[at..at + (last + 1 - first) * 4],
+                    &self.pix[first..=last],
+                );
                 (top, bottom) = (top.min(y), bottom.max(y));
                 (left, right) = (left.min(first - row), right.max(last - row));
             }
@@ -778,7 +917,12 @@ impl Canvas {
         if top != usize::MAX {
             display.flush(
                 screen,
-                &[opendeskphone_hal::Rect::new(left as u16, top as u16, (right + 1 - left) as u16, (bottom + 1 - top) as u16)],
+                &[opendeskphone_hal::Rect::new(
+                    left as u16,
+                    top as u16,
+                    (right + 1 - left) as u16,
+                    (bottom + 1 - top) as u16,
+                )],
             )?;
         }
         Ok(true)
@@ -810,7 +954,11 @@ impl Canvas {
     /// there.
     pub fn hit_at(&self, x: i32, y: i32) -> Option<crate::touch::Hit> {
         let within = |r: &IRect| x >= r.x && x < r.right() && y >= r.y && y < r.bottom();
-        self.hits.iter().rev().find(|(r, _)| within(r)).map(|(_, hit)| *hit)
+        self.hits
+            .iter()
+            .rev()
+            .find(|(r, _)| within(r))
+            .map(|(_, hit)| *hit)
     }
 
     /// Every region, in the order registered (tests and tools).
@@ -859,7 +1007,8 @@ impl Canvas {
     /// shows the region under the finger as pressed,
     /// [`Canvas::show_press`].)
     pub fn pressed_in(&self, r: IRect) -> bool {
-        self.press.is_some_and(|(x, y)| x >= r.x && x < r.right() && y >= r.y && y < r.bottom())
+        self.press
+            .is_some_and(|(x, y)| x >= r.x && x < r.right() && y >= r.y && y < r.bottom())
     }
 
     /// Says what the screen about to be drawn is told of its place among
@@ -893,11 +1042,21 @@ impl Canvas {
     /// that must be mixed the same way each time; `None` chooses by the
     /// region's pixels.  Returns the way taken, or `None` when nothing
     /// was shown.
-    pub fn show_press(&mut self, expect: crate::touch::Hit, to_white: Option<bool>) -> Option<bool> {
+    pub fn show_press(
+        &mut self,
+        expect: crate::touch::Hit,
+        to_white: Option<bool>,
+    ) -> Option<bool> {
         use crate::touch::Hit;
         let (x, y) = self.press?;
         let within = |r: &IRect| x >= r.x && x < r.right() && y >= r.y && y < r.bottom();
-        let (i, (r, hit)) = self.hits.iter().copied().enumerate().rev().find(|(_, (r, _))| within(r))?;
+        let (i, (r, hit)) = self
+            .hits
+            .iter()
+            .copied()
+            .enumerate()
+            .rev()
+            .find(|(_, (r, _))| within(r))?;
         if hit != expect
             || matches!(hit, Hit::Nothing | Hit::Dismiss)
             || self.quiet.contains(&i)
@@ -919,7 +1078,10 @@ impl Canvas {
             let mut sum: u64 = 0;
             for yy in r.y..r.bottom() {
                 let row = (yy * self.w) as usize;
-                sum += self.pix[row + r.x as usize..row + r.right() as usize].iter().map(|p| u64::from(lum(*p))).sum::<u64>();
+                sum += self.pix[row + r.x as usize..row + r.right() as usize]
+                    .iter()
+                    .map(|p| u64::from(lum(*p)))
+                    .sum::<u64>();
             }
             sum / (r.w as u64 * r.h as u64) < 140 * 256
         });
@@ -938,7 +1100,10 @@ impl Canvas {
             } else {
                 0
             };
-            let (x0, x1) = ((shape.x + inset).max(paint.x), (shape.right() - inset).min(paint.right()));
+            let (x0, x1) = (
+                (shape.x + inset).max(paint.x),
+                (shape.right() - inset).min(paint.right()),
+            );
             let row = (yy * self.w) as usize;
             for xx in x0..x1 {
                 let px = &mut self.pix[row + xx as usize];
@@ -978,10 +1143,15 @@ impl Canvas {
                 }
             };
             if let Backdrop::Moving(wallpaper, t_ms) = backdrop {
-                return Some(wallpaper.with_frame_and_changes_sized(w, h, t_ms, |frame, changes| {
-                    copy(frame);
-                    changes.serial
-                }));
+                return Some(wallpaper.with_frame_and_changes_sized(
+                    w,
+                    h,
+                    t_ms,
+                    |frame, changes| {
+                        copy(frame);
+                        changes.serial
+                    },
+                ));
             }
             crate::wallpaper::with_fitted(backdrop, w, h, copy);
             return None;
@@ -1043,12 +1213,14 @@ impl Canvas {
         // bottom of `r`.  The length of a slanted edge's direction vector
         // (w, 2 * POINT), in fixed point, turns its line equation into a
         // distance.
-        let slant_len = ((r.w * r.w + 4 * POINT * POINT) as u32 * (ONE * ONE) as u32).isqrt() as i32;
+        let slant_len =
+            ((r.w * r.w + 4 * POINT * POINT) as u32 * (ONE * ONE) as u32).isqrt() as i32;
         // Two edges that meet at a corner, rounded: where both distances
         // are within the radius, the distance is from the corner's circle.
         let round = |a: i32, b: i32| {
             if a > -RADIUS && b > -RADIUS {
-                (((a + RADIUS) * (a + RADIUS) + (b + RADIUS) * (b + RADIUS)) as u32).isqrt() as i32 - RADIUS
+                (((a + RADIUS) * (a + RADIUS) + (b + RADIUS) * (b + RADIUS)) as u32).isqrt() as i32
+                    - RADIUS
             } else {
                 a.max(b)
             }
@@ -1059,7 +1231,8 @@ impl Canvas {
         // How much of each pixel is inside the outline, and inside its
         // border: worked out once for a size (the softkeys are all one
         // size, and they are drawn with every frame).
-        static COVERAGE: std::sync::Mutex<Option<((i32, i32), Vec<(u16, u16)>)>> = std::sync::Mutex::new(None);
+        static COVERAGE: std::sync::Mutex<Option<((i32, i32), Vec<(u16, u16)>)>> =
+            std::sync::Mutex::new(None);
         let mut kept = COVERAGE.lock().unwrap_or_else(|p| p.into_inner());
         if kept.as_ref().is_none_or(|(size, _)| *size != (r.w, r.h)) {
             let mut table = Vec::with_capacity((r.w * r.h) as usize);
@@ -1085,7 +1258,13 @@ impl Canvas {
             for x in 0..r.w {
                 let (outer, inner) = table[(j * r.w + x) as usize];
                 if outer != 0 {
-                    self.put_blend(r.x + x, r.y + j, blend(edge, fill, u32::from(inner), u32::from(outer)), u32::from(outer), ONE as u32);
+                    self.put_blend(
+                        r.x + x,
+                        r.y + j,
+                        blend(edge, fill, u32::from(inner), u32::from(outer)),
+                        u32::from(outer),
+                        ONE as u32,
+                    );
                 }
             }
         }

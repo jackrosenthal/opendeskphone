@@ -33,11 +33,11 @@ mod board;
 mod game;
 
 use board::Row;
+use game::{Game, Pipe, Rules};
+use opendeskphone_app_sdk::StorageLocation::{Local, PbxShared};
 use opendeskphone_app_sdk::canvas::{self, Bitmap, Color, Op, Role};
 use opendeskphone_app_sdk::prelude::*;
-use opendeskphone_app_sdk::StorageLocation::{Local, PbxShared};
 use opendeskphone_app_sdk::{Align, Font};
-use game::{Game, Pipe, Rules};
 
 /// The keys that start a game and flap: Select and the keypad.  Claimed,
 /// so that a digit does not start a number to dial behind the game.
@@ -585,7 +585,11 @@ impl Screen {
     /// the middle.
     fn button_rect(&self, board: bool) -> Option<Rect> {
         let (_, w, h) = self.button?;
-        let p = if board { &self.board.plate } else { &self.plate };
+        let p = if board {
+            &self.board.plate
+        } else {
+            &self.plate
+        };
         Some(Rect::new(
             p.x + (p.width as i16 - w as i16) / 2,
             p.y + (p.height + h / 3) as i16,
@@ -615,7 +619,14 @@ impl Screen {
             if let Some(at) = self.button_rect(title.is_some()) {
                 ui::set_bounds(label, at);
             }
-            ui::set_text(label, if title.is_some() { BACK_BUTTON } else { BOARD_BUTTON });
+            ui::set_text(
+                label,
+                if title.is_some() {
+                    BACK_BUTTON
+                } else {
+                    BOARD_BUTTON
+                },
+            );
             ui::set_visible(label, !matches!(panel, Panel::None));
         }
         if let Some(title) = title {
@@ -812,11 +823,17 @@ impl Sparrow {
                 },
                 &rows,
             ),
-            State::Ready if screen.look.touch => Panel::Lines(["Desk Sparrow", TOUCH_START_HINT, ""]),
+            State::Ready if screen.look.touch => {
+                Panel::Lines(["Desk Sparrow", TOUCH_START_HINT, ""])
+            }
             State::Ready => Panel::Lines(["Desk Sparrow", START_HINT, BOARD_HINT]),
             State::Over(_) => {
                 over = format!("Score {}   Best {}", self.game.score, self.best);
-                let hint = if screen.look.touch { TOUCH_AGAIN_HINT } else { BOARD_HINT };
+                let hint = if screen.look.touch {
+                    TOUCH_AGAIN_HINT
+                } else {
+                    BOARD_HINT
+                };
                 Panel::Lines(["Game over", &over, hint])
             }
         };
@@ -866,7 +883,10 @@ impl Sparrow {
         let button = self.screen.as_ref().and_then(|s| s.button_rect(viewing));
         self.on_button = self.state != State::Flying
             && button.is_some_and(|b| {
-                let (x, y) = (i32::from(at.x) - i32::from(b.x), i32::from(at.y) - i32::from(b.y));
+                let (x, y) = (
+                    i32::from(at.x) - i32::from(b.x),
+                    i32::from(at.y) - i32::from(b.y),
+                );
                 x >= 0 && y >= 0 && x < i32::from(b.width) && y < i32::from(b.height)
             });
         if !self.on_button {
@@ -885,7 +905,11 @@ impl Sparrow {
     fn keep_waiting(&mut self, waiting: Vec<Row>) {
         if waiting != self.waiting {
             self.waiting = waiting;
-            keep(WAITING_FILE, &board::format(&self.waiting), "a score for the leaderboard");
+            keep(
+                WAITING_FILE,
+                &board::format(&self.waiting),
+                "a score for the leaderboard",
+            );
         }
     }
 
@@ -893,9 +917,7 @@ impl Sparrow {
     /// phone knows it, waits to be written there with the date and time
     /// of now.  Says whether it does.
     fn note_score(&mut self) -> bool {
-        let (id, name) = storage::user()
-            .map(|u| (u.id, u.name))
-            .unwrap_or_default();
+        let (id, name) = storage::user().map(|u| (u.id, u.name)).unwrap_or_default();
         let row = Row::new(self.game.score, &id, &name, Some(timers::wall_time()));
         let waiting = board::unsettled(&self.board, &board::merge(&self.waiting, &[row]));
         let changed = waiting != self.waiting;
@@ -977,7 +999,11 @@ impl Sparrow {
     fn keep_best(&mut self) {
         if self.game.score > self.best {
             self.best = self.game.score;
-            keep(BEST_FILE, self.best.to_string().as_bytes(), "the best score");
+            keep(
+                BEST_FILE,
+                self.best.to_string().as_bytes(),
+                "the best score",
+            );
         }
     }
 

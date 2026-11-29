@@ -89,10 +89,12 @@ struct Environment {
 
 impl Environment {
     fn read() -> Environment {
-        <Environment as clap::Parser>::try_parse_from(std::iter::empty::<&str>()).unwrap_or_else(|e| {
-            warn!("environment: {e}");
-            Environment::default()
-        })
+        <Environment as clap::Parser>::try_parse_from(std::iter::empty::<&str>()).unwrap_or_else(
+            |e| {
+                warn!("environment: {e}");
+                Environment::default()
+            },
+        )
     }
 }
 
@@ -130,7 +132,10 @@ const SERIAL_CONSOLES: &[&str] = &["/dev/ttyAMA0", "/dev/ttymxc0"];
 
 /// The serial console's device on this phone.
 fn serial_console() -> Option<&'static str> {
-    SERIAL_CONSOLES.iter().copied().find(|p| Path::new(p).exists())
+    SERIAL_CONSOLES
+        .iter()
+        .copied()
+        .find(|p| Path::new(p).exists())
 }
 /// Shells for the serial console and SSH, in order of preference.
 pub const SHELLS: &[&str] = &["/bin/brush", "/bin/sh"];
@@ -161,7 +166,9 @@ pub struct TestOptions {
 static TEST_ROLLBACK_MARKER: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
 fn test_rollback_hook(record: &TrialRecord) -> std::io::Result<()> {
-    let path = TEST_ROLLBACK_MARKER.get().ok_or_else(|| std::io::Error::other("no rollback marker"))?;
+    let path = TEST_ROLLBACK_MARKER
+        .get()
+        .ok_or_else(|| std::io::Error::other("no rollback marker"))?;
     std::fs::write(path, record.previous_bank.to_string())
 }
 
@@ -180,7 +187,10 @@ pub fn run(hooks: Hooks) -> ! {
         // The D80's boot loader does not name the model: its devicetree
         // is the one source.
         Some(d) if d.model.family() == model::Family::Touch => info!("model {}", d.model),
-        Some(d) => warn!("model {} (command line and devicetree do not both confirm it)", d.model),
+        Some(d) => warn!(
+            "model {} (command line and devicetree do not both confirm it)",
+            d.model
+        ),
         None => error!("model unknown: no digium_board= and no digium compatible"),
     }
     wd.feed();
@@ -210,7 +220,9 @@ pub fn run(hooks: Hooks) -> ! {
     sup.recovery = nv_state == NvdataState::Recovery;
     sup.from_ram = trial::started_from_ram();
     if sup.from_ram {
-        info!("started from RAM: the root file system is not a firmware bank; a reboot returns to the installed firmware");
+        info!(
+            "started from RAM: the root file system is not a firmware bank; a reboot returns to the installed firmware"
+        );
     }
     // Count the boot against a pending trial before anything that touches
     // more hardware: a driver that stalls the phone while its module loads
@@ -297,7 +309,13 @@ struct Supervisor {
 }
 
 impl Supervisor {
-    fn new(hooks: Hooks, paths: Paths, wd: Watchdog, main_command: Vec<String>, real: bool) -> Self {
+    fn new(
+        hooks: Hooks,
+        paths: Paths,
+        wd: Watchdog,
+        main_command: Vec<String>,
+        real: bool,
+    ) -> Self {
         Supervisor {
             hooks,
             paths,
@@ -307,9 +325,12 @@ impl Supervisor {
             model: None,
             recovery: false,
             from_ram: false,
-            max_uptime: std::fs::read_to_string("/proc/cmdline")
-                .ok()
-                .and_then(|c| c.split_ascii_whitespace().find_map(|w| w.strip_prefix("dphone.max_uptime=").and_then(|v| v.parse().ok()))),
+            max_uptime: std::fs::read_to_string("/proc/cmdline").ok().and_then(|c| {
+                c.split_ascii_whitespace().find_map(|w| {
+                    w.strip_prefix("dphone.max_uptime=")
+                        .and_then(|v| v.parse().ok())
+                })
+            }),
             sigfd: -1,
             main: None,
             next_start: 0,
@@ -335,7 +356,9 @@ impl Supervisor {
         }
         if self.from_ram {
             if trial::load(&self.paths.own_dir()).is_some() {
-                info!("a trial boot is pending; this system was started from RAM and leaves the record alone");
+                info!(
+                    "a trial boot is pending; this system was started from RAM and leaves the record alone"
+                );
             }
             return;
         }
@@ -346,16 +369,23 @@ impl Supervisor {
             // know that a trial is on: to confirm it, or to go back when
             // the main role keeps failing.
             let read = |p: &str| std::fs::read_to_string(p).unwrap_or_default();
-            let running = opendeskphone_ctrl::boot::running_bank(&read("/proc/cmdline"), &read("/proc/mtd"));
+            let running =
+                opendeskphone_ctrl::boot::running_bank(&read("/proc/cmdline"), &read("/proc/mtd"));
             self.trial = trial::load(&self.paths.own_dir()).filter(|r| trial::is_about(r, running));
             if let Some(record) = &self.trial {
-                info!("trial boot {} of {} (previous bank {})", record.boots, record.max_boots, record.previous_bank);
+                info!(
+                    "trial boot {} of {} (previous bank {})",
+                    record.boots, record.max_boots, record.previous_bank
+                );
             }
             return;
         }
         self.trial = trial::count_boot(&self.paths.own_dir());
         if let Some(record) = self.trial.clone() {
-            info!("trial boot {} of {} (previous bank {})", record.boots, record.max_boots, record.previous_bank);
+            info!(
+                "trial boot {} of {} (previous bank {})",
+                record.boots, record.max_boots, record.previous_bank
+            );
             if record.exhausted() {
                 self.roll_back("trial boots used up");
             }
@@ -366,7 +396,9 @@ impl Supervisor {
     /// hook is missing or fails, the trial is abandoned so the phone does not
     /// loop here, and the current bank keeps running.
     fn roll_back(&mut self, why: &str) {
-        let Some(record) = self.trial.take() else { return };
+        let Some(record) = self.trial.take() else {
+            return;
+        };
         let own_dir = self.paths.own_dir();
         match self.hooks.rollback {
             Some(hook) => match hook(&record) {
@@ -375,10 +407,16 @@ impl Supervisor {
                     let _ = trial::clear(&own_dir);
                     self.shutdown(
                         Shutdown::Reboot,
-                        Some(&format!("init: {why}, reverted to bank {}", record.previous_bank)),
+                        Some(&format!(
+                            "init: {why}, reverted to bank {}",
+                            record.previous_bank
+                        )),
                     );
                 }
-                Err(e) => error!("{why}: rollback to bank {} failed: {e}; staying on this bank", record.previous_bank),
+                Err(e) => error!(
+                    "{why}: rollback to bank {} failed: {e}; staying on this bank",
+                    record.previous_bank
+                ),
             },
             None => error!("{why}: no rollback hook in this build; staying on this bank"),
         }
@@ -391,9 +429,15 @@ impl Supervisor {
         unsafe {
             let mut set: libc::sigset_t = std::mem::zeroed();
             libc::sigemptyset(&mut set);
-            for sig in
-                [libc::SIGCHLD, libc::SIGTERM, libc::SIGUSR1, libc::SIGUSR2, libc::SIGINT, libc::SIGHUP, sys::kexec_signal()]
-            {
+            for sig in [
+                libc::SIGCHLD,
+                libc::SIGTERM,
+                libc::SIGUSR1,
+                libc::SIGUSR2,
+                libc::SIGINT,
+                libc::SIGHUP,
+                sys::kexec_signal(),
+            ] {
                 libc::sigaddset(&mut set, sig);
             }
             libc::sigprocmask(libc::SIG_BLOCK, &set, std::ptr::null_mut());
@@ -421,8 +465,16 @@ impl Supervisor {
 
     fn wait_for_events(&self) {
         let mut fds = [
-            libc::pollfd { fd: self.sigfd, events: libc::POLLIN, revents: 0 },
-            libc::pollfd { fd: self.main.as_ref().map_or(-1, |m| m.beat.as_raw_fd()), events: libc::POLLIN, revents: 0 },
+            libc::pollfd {
+                fd: self.sigfd,
+                events: libc::POLLIN,
+                revents: 0,
+            },
+            libc::pollfd {
+                fd: self.main.as_ref().map_or(-1, |m| m.beat.as_raw_fd()),
+                events: libc::POLLIN,
+                revents: 0,
+            },
         ];
         // SAFETY: fds is a valid array of two pollfd.  Negative descriptors
         // are ignored by poll.
@@ -442,7 +494,13 @@ impl Supervisor {
             let mut info = [0u8; 128];
             // SAFETY: info is writable for 128 bytes, the size of
             // signalfd_siginfo.
-            let n = unsafe { libc::read(self.sigfd, info.as_mut_ptr() as *mut libc::c_void, info.len()) };
+            let n = unsafe {
+                libc::read(
+                    self.sigfd,
+                    info.as_mut_ptr() as *mut libc::c_void,
+                    info.len(),
+                )
+            };
             if n != info.len() as isize {
                 return;
             }
@@ -478,7 +536,9 @@ impl Supervisor {
     }
 
     fn main_exited(&mut self, status: libc::c_int) {
-        let Some(mut proc_) = self.main.take() else { return };
+        let Some(mut proc_) = self.main.take() else {
+            return;
+        };
         let now = sys::monotonic_secs();
         // Take any last beats (a healthy report just before exit still counts).
         let was = (proc_.healthy, proc_.safe_up);
@@ -492,16 +552,24 @@ impl Supervisor {
         let ran = now.saturating_sub(proc_.started);
         let clean = libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0;
         if libc::WIFSIGNALED(status) {
-            error!("main role killed by signal {} after {ran} s", libc::WTERMSIG(status));
+            error!(
+                "main role killed by signal {} after {ran} s",
+                libc::WTERMSIG(status)
+            );
         } else if clean {
             info!("main role exited cleanly after {ran} s; restarting");
         } else {
-            error!("main role exited with status {} after {ran} s", libc::WEXITSTATUS(status));
+            error!(
+                "main role exited with status {} after {ran} s",
+                libc::WEXITSTATUS(status)
+            );
         }
         if proc_.is_override && !clean && ran < OVERRIDE_QUICK_FAIL_SECS {
             self.override_failures += 1;
             if self.override_failures == OVERRIDE_MAX_FAILURES {
-                warn!("{MAIN_OVERRIDE} failed {OVERRIDE_MAX_FAILURES} times; using the built-in main role");
+                warn!(
+                    "{MAIN_OVERRIDE} failed {OVERRIDE_MAX_FAILURES} times; using the built-in main role"
+                );
             }
         } else if proc_.is_override {
             self.override_failures = 0;
@@ -520,7 +588,10 @@ impl Supervisor {
         self.crashes += 1;
         let backoff = (1u64 << (self.crashes - 1).min(6)).min(MAX_BACKOFF_SECS);
         self.next_start = now + backoff;
-        info!("restarting main role in {backoff} s (failure {} in a row)", self.crashes);
+        info!(
+            "restarting main role in {backoff} s (failure {} in a row)",
+            self.crashes
+        );
         self.roll_back_if_failing();
     }
 
@@ -553,7 +624,9 @@ impl Supervisor {
     }
 
     fn read_beats(&mut self, now: u64) {
-        let Some(proc_) = self.main.as_mut() else { return };
+        let Some(proc_) = self.main.as_mut() else {
+            return;
+        };
         let was = (proc_.healthy, proc_.safe_up);
         Self::drain_beats(proc_, now);
         if proc_.last_beat == Some(now) {
@@ -610,13 +683,19 @@ impl Supervisor {
         }
         let hold = self.paths.run.join("no-reboot").exists();
         if !hold && now.saturating_sub(self.last_alive) > self.unhealthy_reboot {
-            error!("no heartbeat from the main role for {} s; rebooting", self.unhealthy_reboot);
+            error!(
+                "no heartbeat from the main role for {} s; rebooting",
+                self.unhealthy_reboot
+            );
             self.shutdown(Shutdown::Reboot, Some("init: main role not running"));
         }
     }
 
     fn main_program(&self) -> (Vec<String>, bool) {
-        if self.real && self.override_failures < OVERRIDE_MAX_FAILURES && is_executable(Path::new(MAIN_OVERRIDE)) {
+        if self.real
+            && self.override_failures < OVERRIDE_MAX_FAILURES
+            && is_executable(Path::new(MAIN_OVERRIDE))
+        {
             return (vec![MAIN_OVERRIDE.to_string(), "main".to_string()], true);
         }
         (self.main_command.clone(), false)
@@ -655,7 +734,10 @@ impl Supervisor {
         // has to show that its full main role works, and one that keeps
         // failing is rolled back instead (`roll_back_if_failing`).
         if self.crashes >= SAFE_MODE_AFTER_CRASHES && self.trial.is_none() {
-            warn!("main role failed {} times in a row; starting it in safe mode", self.crashes);
+            warn!(
+                "main role failed {} times in a row; starting it in safe mode",
+                self.crashes
+            );
             cmd.arg("--safe");
         }
         cmd.stdin(std::process::Stdio::null());
@@ -693,7 +775,16 @@ impl Supervisor {
                 // handle does not wait.
                 drop(child);
                 info!("started main role: {} (pid {pid})", argv.join(" "));
-                self.main = Some(MainProc { pid, beat, started: now, last_beat: None, healthy: false, safe_up: false, is_override, killed: false });
+                self.main = Some(MainProc {
+                    pid,
+                    beat,
+                    started: now,
+                    last_beat: None,
+                    healthy: false,
+                    safe_up: false,
+                    is_override,
+                    killed: false,
+                });
             }
             Err(e) => {
                 error!("cannot start main role {program}: {e}");
@@ -741,9 +832,14 @@ impl Supervisor {
             }
             None if granted && now >= self.console_next => {
                 self.console_next = now + 10;
-                let Some(shell) = SHELLS.iter().find(|s| Path::new(s).exists()) else { return };
+                let Some(shell) = SHELLS.iter().find(|s| Path::new(s).exists()) else {
+                    return;
+                };
                 let Some(tty) = serial_console() else { return };
-                let spawned = if self.model.is_some_and(|m| opendeskphone_state::Model::from(m).wifi_adapter()) {
+                let spawned = if self
+                    .model
+                    .is_some_and(|m| opendeskphone_state::Model::from(m).wifi_adapter())
+                {
                     spawn_relay(shell, tty).or_else(|e| {
                         warn!("serial console relay: {e}; the shell runs on {tty} without it");
                         spawn_console(shell, tty, &self.paths)
@@ -771,7 +867,9 @@ impl Supervisor {
             && now >= limit
             && !Path::new(crate::paths::RUN_DIR).join("stay").exists()
         {
-            warn!("dphone.max_uptime={limit} reached: syncing and letting the watchdog reset the phone");
+            warn!(
+                "dphone.max_uptime={limit} reached: syncing and letting the watchdog reset the phone"
+            );
             self.max_uptime = None;
             sys::sync();
             self.wd.starve();
@@ -780,9 +878,15 @@ impl Supervisor {
         // that an image whose main role runs but cannot be reached (e.g., no
         // network) still uses up its boots and is rolled back.
         if self.real && self.trial.is_some() && now >= trial::TRIAL_HEALTHY_SECS {
-            error!("trial boot not healthy after {} s; rebooting", trial::TRIAL_HEALTHY_SECS);
+            error!(
+                "trial boot not healthy after {} s; rebooting",
+                trial::TRIAL_HEALTHY_SECS
+            );
             self.trial = None;
-            self.shutdown(Shutdown::Reboot, Some("init: trial boot did not become healthy"));
+            self.shutdown(
+                Shutdown::Reboot,
+                Some("init: trial boot did not become healthy"),
+            );
         }
         if now.saturating_sub(self.last_clock_save) >= CLOCK_SAVE_SECS {
             self.last_clock_save = now;
@@ -831,7 +935,11 @@ impl Supervisor {
         info!("shutting down ({kind:?})");
         let may_write = !self.recovery && !(self.real && !crate::paths::stock_writes_allowed());
         if let (Some(reason), true) = (reason, may_write) {
-            let _ = crate::paths::write_atomic(&self.paths.reboot_reason(), format!("{reason}\n").as_bytes(), 0o644);
+            let _ = crate::paths::write_atomic(
+                &self.paths.reboot_reason(),
+                format!("{reason}\n").as_bytes(),
+                0o644,
+            );
         }
         if let Some(proc_) = self.main.as_ref() {
             let _ = sys::kill(proc_.pid, libc::SIGTERM);
@@ -918,7 +1026,11 @@ fn is_executable(path: &Path) -> bool {
 /// Environment for interactive shells on the phone.
 pub fn shell_environment(paths: &Paths, shell: &str) -> Vec<(String, String)> {
     let home = paths.home();
-    let home = if home.is_dir() { home.to_string_lossy().into_owned() } else { "/".to_string() };
+    let home = if home.is_dir() {
+        home.to_string_lossy().into_owned()
+    } else {
+        "/".to_string()
+    };
     vec![
         ("PATH".into(), "/sbin:/usr/sbin:/bin:/usr/bin".into()),
         ("HOME".into(), home),

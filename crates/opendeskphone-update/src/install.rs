@@ -46,11 +46,11 @@
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
-use opendeskphone_hal::Mtd;
-use opendeskphone_state::{Model, Store, Update, UpdatePhase};
+use eff::EffReader;
 use eff::ctrl::{CtrlRecord, Side};
 use eff::ota::{AppHeader, OtaReader};
-use eff::EffReader;
+use opendeskphone_hal::Mtd;
+use opendeskphone_state::{Model, Store, Update, UpdatePhase};
 
 use crate::bank::{self, Bank};
 use crate::boot2;
@@ -145,17 +145,23 @@ pub fn check_eff<R: Read>(reader: R, model: Model) -> Result<String> {
     let header = eff.header().clone();
     let phone = model.to_string();
     if !header.model.trim().eq_ignore_ascii_case(&phone) {
-        return Err(UpdateError::WrongModel { image: header.model, phone });
+        return Err(UpdateError::WrongModel {
+            image: header.model,
+            phone,
+        });
     }
     let mut ota = OtaReader::new(eff)?;
     let app = ota.header().app;
     if app.kernel_size == 0 || app.rootfs_size == 0 {
-        return Err(UpdateError::Image("empty kernel or root file system".into()));
+        return Err(UpdateError::Image(
+            "empty kernel or root file system".into(),
+        ));
     }
     let mut kernel = ota.next_component().expect("kernel component");
     let mut head = vec![0u8; (app.kernel_size as usize).min(boot2::KERNEL_HEADER_LEN)];
     kernel.read_exact(&mut head)?;
-    boot2::check_kernel_header(&head, app.kernel_size as u64).map_err(|p| UpdateError::Image(p.to_string()))?;
+    boot2::check_kernel_header(&head, app.kernel_size as u64)
+        .map_err(|p| UpdateError::Image(p.to_string()))?;
     std::io::copy(&mut kernel, &mut std::io::sink())?;
     kernel.finish()?;
     let mut rootfs = ota.next_component().expect("rootfs component");
@@ -168,7 +174,11 @@ pub fn check_eff<R: Read>(reader: R, model: Model) -> Result<String> {
 /// Whether a version string (`2_9_28`, `3_0_0`, `3.0.0`) is a stock
 /// release: stock stopped at 2.x, Open Desk Phone starts at 3.
 pub fn is_stock_version(version: &str) -> bool {
-    let major: String = version.trim().chars().take_while(char::is_ascii_digit).collect();
+    let major: String = version
+        .trim()
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect();
     major.parse::<u32>().map_or(true, |m| m < 3)
 }
 
@@ -264,7 +274,9 @@ impl<'a> Updater<'a> {
                 return Err(UpdateError::Refused(D80_NOT_HERE.into()));
             }
             if self.options.target.is_some() || self.options.allow_unbootable_other {
-                return Err(UpdateError::Refused("a D80 has no firmware banks to choose between".into()));
+                return Err(UpdateError::Refused(
+                    "a D80 has no firmware banks to choose between".into(),
+                ));
             }
             return lock::acquire(&self.own_dir);
         }
@@ -348,7 +360,9 @@ impl<'a> Updater<'a> {
             let _lock = self.begin()?;
             match staged.target {
                 #[cfg(feature = "d80")]
-                Target::Recovery { package_len, .. } => self.commit_for_recovery(staged, package_len),
+                Target::Recovery { package_len, .. } => {
+                    self.commit_for_recovery(staged, package_len)
+                }
                 _ => self.commit_staged(staged, true),
             }
         })();
@@ -372,7 +386,12 @@ impl<'a> Updater<'a> {
                 u.incoming_is_stock = is_stock;
             });
         }
-        log::info!("firmware update: {} {}{}", model.trim(), version, if is_stock { " (stock firmware)" } else { "" });
+        log::info!(
+            "firmware update: {} {}{}",
+            model.trim(),
+            version,
+            if is_stock { " (stock firmware)" } else { "" }
+        );
     }
 
     #[cfg(feature = "d80")]
@@ -388,7 +407,9 @@ impl<'a> Updater<'a> {
         let incoming = self.incoming(reader)?;
         let (version, is_stock) = (incoming.version.clone(), incoming.is_stock);
         let places = self.places.clone();
-        let left = crate::d80::leave_for_recovery(incoming, &places, &mut |p: &UpdatePhase| self.phase(p.clone()))?;
+        let left = crate::d80::leave_for_recovery(incoming, &places, &mut |p: &UpdatePhase| {
+            self.phase(p.clone())
+        })?;
         Ok(left_for_recovery(version, is_stock, left))
     }
 
@@ -397,15 +418,33 @@ impl<'a> Updater<'a> {
         let incoming = self.incoming(reader)?;
         let (version, is_stock) = (incoming.version.clone(), incoming.is_stock);
         let places = self.places.clone();
-        let package_len = crate::d80::stage(incoming, &places, &mut |p: &UpdatePhase| self.phase(p.clone()))?;
-        Ok(Staged { version, is_stock, target: Target::Recovery { recovery_written: false, package_len } })
+        let package_len = crate::d80::stage(incoming, &places, &mut |p: &UpdatePhase| {
+            self.phase(p.clone())
+        })?;
+        Ok(Staged {
+            version,
+            is_stock,
+            target: Target::Recovery {
+                recovery_written: false,
+                package_len,
+            },
+        })
     }
 
     #[cfg(feature = "d80")]
     fn commit_for_recovery(&mut self, staged: &Staged, package_len: u64) -> Result<Installed> {
         let places = self.places.clone();
-        let left = crate::d80::commit(package_len, staged.is_stock, &places, &mut |p: &UpdatePhase| self.phase(p.clone()))?;
-        Ok(left_for_recovery(staged.version.clone(), staged.is_stock, left))
+        let left = crate::d80::commit(
+            package_len,
+            staged.is_stock,
+            &places,
+            &mut |p: &UpdatePhase| self.phase(p.clone()),
+        )?;
+        Ok(left_for_recovery(
+            staged.version.clone(),
+            staged.is_stock,
+            left,
+        ))
     }
 
     fn stage<R: Read>(&mut self, reader: R) -> Result<Staged> {
@@ -414,7 +453,10 @@ impl<'a> Updater<'a> {
         let header = eff.header().clone();
         let phone = self.model.to_string();
         if !header.model.trim().eq_ignore_ascii_case(&phone) {
-            return Err(UpdateError::WrongModel { image: header.model, phone });
+            return Err(UpdateError::WrongModel {
+                image: header.model,
+                phone,
+            });
         }
         let is_stock = is_stock_version(&header.version);
         self.note_incoming(&header.model, &header.version, is_stock);
@@ -424,7 +466,9 @@ impl<'a> Updater<'a> {
         let mut ota = OtaReader::new(eff)?;
         let app = ota.header().app;
         if app.kernel_size == 0 || app.rootfs_size == 0 {
-            return Err(UpdateError::Image("empty kernel or root file system".into()));
+            return Err(UpdateError::Image(
+                "empty kernel or root file system".into(),
+            ));
         }
 
         // Where things are, by name; nothing here knows an offset.
@@ -435,7 +479,9 @@ impl<'a> Updater<'a> {
         let mut rec = ctrl::read(ctrl_part.as_mut())?;
         let target = match (self.options.target, running) {
             (Some(t), Some(r)) if t == r => {
-                return Err(UpdateError::Refused(format!("bank {t:?} holds the running system")));
+                return Err(UpdateError::Refused(format!(
+                    "bank {t:?} holds the running system"
+                )));
             }
             (Some(t), _) => t,
             (None, Some(r)) => r.other(),
@@ -456,7 +502,9 @@ impl<'a> Updater<'a> {
             }
             let mut other_k = self.mtd.open(bank::kernel_part(keep))?;
             if let Err(p) = boot2::check_stored_kernel(other_k.as_mut())? {
-                return Err(UpdateError::Refused(format!("bank {keep:?} is not bootable: {p}")));
+                return Err(UpdateError::Refused(format!(
+                    "bank {keep:?} is not bootable: {p}"
+                )));
             }
         }
 
@@ -488,8 +536,11 @@ impl<'a> Updater<'a> {
         boot2::check_kernel_header(&head, app.kernel_size as u64)
             .map_err(|p| UpdateError::Image(p.to_string()))?;
 
-        let on_failure =
-            if self.options.mark_bad_on_failure { OnBlockFailure::MarkBad } else { OnBlockFailure::Fail };
+        let on_failure = if self.options.mark_bad_on_failure {
+            OnBlockFailure::MarkBad
+        } else {
+            OnBlockFailure::Fail
+        };
 
         // Step 2: from here on the target is invalid until committed.
         rec.sides[ti] = Side::INVALID;
@@ -497,28 +548,50 @@ impl<'a> Updater<'a> {
         ctrl::write(ctrl_part.as_mut(), &rec, repl)?;
         let now = ctrl::read(ctrl_part.as_mut())?;
         if now.sides[ti].is_valid() || (now.sides[ki].is_valid() && now.boot_side() != ki as u32) {
-            return Err(UpdateError::Ctrl("target bank is still selectable after invalidation".into()));
+            return Err(UpdateError::Ctrl(
+                "target bank is still selectable after invalidation".into(),
+            ));
         }
 
         // Step 3: kernel.
         self.phase(UpdatePhase::Erasing { percent: 0 });
         flash::erase_all(kpart.as_mut(), on_failure, |_, _| {})?;
         self.phase(UpdatePhase::WritingKernel { percent: 0 });
-        let kskipped = flash::program(kpart.as_mut(), &head, &mut kernel, app.kernel_size as u64, on_failure, |d, t| {
-            self.phase(UpdatePhase::WritingKernel { percent: flash::percent(d, t) })
-        })?;
+        let kskipped = flash::program(
+            kpart.as_mut(),
+            &head,
+            &mut kernel,
+            app.kernel_size as u64,
+            on_failure,
+            |d, t| {
+                self.phase(UpdatePhase::WritingKernel {
+                    percent: flash::percent(d, t),
+                })
+            },
+        )?;
         drop(head);
         kernel.finish()?;
 
         // Root file system.
         let mut rootfs = ota.next_component().expect("rootfs component");
         flash::erase_all(rpart.as_mut(), on_failure, |d, t| {
-            self.phase(UpdatePhase::Erasing { percent: flash::percent(d, t) })
+            self.phase(UpdatePhase::Erasing {
+                percent: flash::percent(d, t),
+            })
         })?;
         self.phase(UpdatePhase::WritingRootfs { percent: 0 });
-        let rskipped = flash::program(rpart.as_mut(), &[], &mut rootfs, app.rootfs_size as u64, on_failure, |d, t| {
-            self.phase(UpdatePhase::WritingRootfs { percent: flash::percent(d, t) })
-        })?;
+        let rskipped = flash::program(
+            rpart.as_mut(),
+            &[],
+            &mut rootfs,
+            app.rootfs_size as u64,
+            on_failure,
+            |d, t| {
+                self.phase(UpdatePhase::WritingRootfs {
+                    percent: flash::percent(d, t),
+                })
+            },
+        )?;
         rootfs.finish()?;
 
         // Step 4: the stream must end here (this also checks the EFF's
@@ -529,7 +602,12 @@ impl<'a> Updater<'a> {
         Ok(Staged {
             version,
             is_stock,
-            target: Target::Bank { bank: target, previous: keep, header: app, bad_blocks: (kbad.max(kskipped), rbad.max(rskipped)) },
+            target: Target::Bank {
+                bank: target,
+                previous: keep,
+                header: app,
+                bad_blocks: (kbad.max(kskipped), rbad.max(rskipped)),
+            },
         })
     }
 
@@ -539,19 +617,31 @@ impl<'a> Updater<'a> {
         let mut kpart = self.mtd.open(bank::kernel_part(target))?;
         let mut rpart = self.mtd.open(bank::rootfs_part(target))?;
         self.phase(UpdatePhase::Verifying { percent: 0 });
-        flash::verify_image(kpart.as_mut(), rpart.as_mut(), app, |p| self.phase(UpdatePhase::Verifying { percent: p }))
+        flash::verify_image(kpart.as_mut(), rpart.as_mut(), app, |p| {
+            self.phase(UpdatePhase::Verifying { percent: p })
+        })
     }
 
     /// Step 5.  With `reverify`, the bank is read back again first.
     fn commit_staged(&mut self, staged: &Staged, reverify: bool) -> Result<Installed> {
-        let Target::Bank { bank: target, previous: keep, header, .. } = &staged.target else {
-            return Err(UpdateError::Refused("the image is not staged in a bank".into()));
+        let Target::Bank {
+            bank: target,
+            previous: keep,
+            header,
+            ..
+        } = &staged.target
+        else {
+            return Err(UpdateError::Refused(
+                "the image is not staged in a bank".into(),
+            ));
         };
         let (target, keep) = (*target, *keep);
         let (ti, ki) = (bank::index(target), bank::index(keep));
         let parts = self.mtd.partitions()?;
         if bank::running_bank(&self.cmdline, &parts) == Some(target) {
-            return Err(UpdateError::Refused(format!("bank {target:?} holds the running system")));
+            return Err(UpdateError::Refused(format!(
+                "bank {target:?} holds the running system"
+            )));
         }
         if reverify {
             self.read_back(target, header)?;
@@ -559,7 +649,9 @@ impl<'a> Updater<'a> {
         let mut ctrl_part = self.mtd.open(CTRL_PART)?;
         let mut rec = ctrl::read(ctrl_part.as_mut())?;
         if !self.options.allow_unbootable_other && !rec.sides[ki].is_valid() {
-            return Err(UpdateError::Refused(format!("bank {keep:?} has no valid header in ctrl")));
+            return Err(UpdateError::Refused(format!(
+                "bank {keep:?} has no valid header in ctrl"
+            )));
         }
         self.phase(UpdatePhase::Committing);
         // The trial record first: should the power fail between the two,
@@ -567,16 +659,26 @@ impl<'a> Updater<'a> {
         // return to is the one running is not counted.  The other order
         // could leave the new image selected with nothing to go back by.
         if !staged.is_stock {
-            trial::record(&self.own_dir, keep, target)
-                .map_err(|e| UpdateError::Io(std::io::Error::new(e.kind(), format!("recording the trial boot: {e}"))))?;
+            trial::record(&self.own_dir, keep, target).map_err(|e| {
+                UpdateError::Io(std::io::Error::new(
+                    e.kind(),
+                    format!("recording the trial boot: {e}"),
+                ))
+            })?;
         }
         rec.sides[ti] = Side::from_header(header);
         rec.active = ti as u32;
         let committed = (|| {
-            ctrl::write(ctrl_part.as_mut(), &rec, ctrl::replication_for(self.model.family()))?;
+            ctrl::write(
+                ctrl_part.as_mut(),
+                &rec,
+                ctrl::replication_for(self.model.family()),
+            )?;
             let now = ctrl::read(ctrl_part.as_mut())?;
             if now != rec || now.boot_side() != ti as u32 {
-                return Err(UpdateError::Ctrl("committed record does not read back".into()));
+                return Err(UpdateError::Ctrl(
+                    "committed record does not read back".into(),
+                ));
             }
             Ok(())
         })();
@@ -593,8 +695,15 @@ impl<'a> Updater<'a> {
             // counted against whatever Open Desk Phone image comes next.
             let _ = trial::clear(&self.own_dir);
         }
-        log::info!("firmware update: bank {target:?} written and selected ({})", staged.version);
-        Ok(Installed { version: staged.version.clone(), is_stock: staged.is_stock, target: staged.target.clone() })
+        log::info!(
+            "firmware update: bank {target:?} written and selected ({})",
+            staged.version
+        );
+        Ok(Installed {
+            version: staged.version.clone(),
+            is_stock: staged.is_stock,
+            target: staged.target.clone(),
+        })
     }
 }
 
@@ -603,9 +712,20 @@ fn left_for_recovery(version: String, is_stock: bool, left: crate::d80::Left) ->
     log::info!(
         "firmware update: {version} is left for the recovery ({} bytes{}); it is installed at the next restart",
         left.package_len,
-        if left.recovery_written { ", recovery image written" } else { "" }
+        if left.recovery_written {
+            ", recovery image written"
+        } else {
+            ""
+        }
     );
-    Installed { version, is_stock, target: Target::Recovery { recovery_written: left.recovery_written, package_len: left.package_len } }
+    Installed {
+        version,
+        is_stock,
+        target: Target::Recovery {
+            recovery_written: left.recovery_written,
+            package_len: left.package_len,
+        },
+    }
 }
 
 /// Makes `bank` the next boot without writing any image: sets the active
@@ -618,16 +738,26 @@ pub fn select_bank(mtd: &mut dyn Mtd, model: Model, bank: Bank) -> Result<()> {
     let mut rec = ctrl::read(ctrl_part.as_mut())?;
     let i = bank::index(bank);
     if !rec.sides[i].is_valid() {
-        return Err(UpdateError::Refused(format!("bank {bank:?} has no valid header in ctrl")));
+        return Err(UpdateError::Refused(format!(
+            "bank {bank:?} has no valid header in ctrl"
+        )));
     }
     if let Err(p) = boot2::check_stored_kernel(mtd.open(bank::kernel_part(bank))?.as_mut())? {
-        return Err(UpdateError::Refused(format!("bank {bank:?} is not bootable: {p}")));
+        return Err(UpdateError::Refused(format!(
+            "bank {bank:?} is not bootable: {p}"
+        )));
     }
     rec.active = i as u32;
-    ctrl::write(ctrl_part.as_mut(), &rec, ctrl::replication_for(model.family()))?;
+    ctrl::write(
+        ctrl_part.as_mut(),
+        &rec,
+        ctrl::replication_for(model.family()),
+    )?;
     let now = ctrl::read(ctrl_part.as_mut())?;
     if now.boot_side() != i as u32 {
-        return Err(UpdateError::Ctrl("bank selection does not read back".into()));
+        return Err(UpdateError::Ctrl(
+            "bank selection does not read back".into(),
+        ));
     }
     Ok(())
 }
@@ -638,7 +768,9 @@ pub fn select_bank(mtd: &mut dyn Mtd, model: Model, bank: Bank) -> Result<()> {
 /// must be restarted if it is running the image given up.
 pub fn abandon(mtd: &mut dyn Mtd, model: Model, own_dir: &Path) -> Result<Option<Bank>> {
     let _lock = lock::acquire(own_dir)?;
-    let Some(t) = trial::load(own_dir) else { return Ok(None) };
+    let Some(t) = trial::load(own_dir) else {
+        return Ok(None);
+    };
     let rec: CtrlRecord = ctrl::read(mtd.open(CTRL_PART)?.as_mut())?;
     if rec.boot_side() != bank::index(t.previous_bank) as u32 {
         select_bank(mtd, model, t.previous_bank)?;

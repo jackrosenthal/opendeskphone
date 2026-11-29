@@ -852,10 +852,13 @@ impl Netlink {
     /// interface is not a switch port that can do this.
     pub async fn set_default_prio(&mut self, ifname: &str, prio: u8) -> io::Result<()> {
         let prio = prio.min(7);
-        self.dcb_default_prio_entry(DCB_CMD_IEEE_SET, ifname, prio).await?;
+        self.dcb_default_prio_entry(DCB_CMD_IEEE_SET, ifname, prio)
+            .await?;
         for other in (0..8).filter(|p| *p != prio) {
             // Absent entries answer "no such entry".
-            let _ = self.dcb_default_prio_entry(DCB_CMD_IEEE_DEL, ifname, other).await;
+            let _ = self
+                .dcb_default_prio_entry(DCB_CMD_IEEE_DEL, ifname, other)
+                .await;
         }
         Ok(())
     }
@@ -1147,7 +1150,10 @@ fn dcb_default_prio_msg(cmd: u8, ifname: &str, prio: u8) -> Msg {
     let ieee = m.nest_start(DCB_ATTR_IEEE);
     let table = m.nest_start(DCB_ATTR_IEEE_APP_TABLE);
     // struct dcb_app: selector, priority, protocol.
-    m.attr(DCB_ATTR_IEEE_APP, &[IEEE_8021QAZ_APP_SEL_ETHERTYPE, prio, 0, 0]);
+    m.attr(
+        DCB_ATTR_IEEE_APP,
+        &[IEEE_8021QAZ_APP_SEL_ETHERTYPE, prio, 0, 0],
+    );
     m.nest_end(table);
     m.nest_end(ieee);
     m
@@ -1157,7 +1163,8 @@ fn dcb_default_prio_msg(cmd: u8, ifname: &str, prio: u8) -> Msg {
 /// in a one-byte attribute: 0, or the low byte of a negative errno.
 /// Returns the errno as a positive number.
 fn dcb_reply_status(payload: &[u8]) -> Option<i32> {
-    let (_, data) = attrs(payload.get(4..)?).find(|(ty, _)| *ty & !NLA_F_NESTED == DCB_ATTR_IEEE)?;
+    let (_, data) =
+        attrs(payload.get(4..)?).find(|(ty, _)| *ty & !NLA_F_NESTED == DCB_ATTR_IEEE)?;
     let code = *data.first()?;
     Some(if code == 0 { 0 } else { 256 - code as i32 })
 }
@@ -1178,7 +1185,10 @@ mod tests {
         let (ty, table) = attrs(top[1].1).next().unwrap();
         assert_eq!(ty & !NLA_F_NESTED, DCB_ATTR_IEEE_APP_TABLE);
         // selector 1 (EtherType), priority 3, protocol 0: the default priority.
-        assert_eq!(attrs(table).next().unwrap(), (DCB_ATTR_IEEE_APP, &[1u8, 3, 0, 0][..]));
+        assert_eq!(
+            attrs(table).next().unwrap(),
+            (DCB_ATTR_IEEE_APP, &[1u8, 3, 0, 0][..])
+        );
     }
 
     #[test]
@@ -1192,8 +1202,14 @@ mod tests {
             v
         };
         assert_eq!(dcb_reply_status(&reply(0)), Some(0));
-        assert_eq!(dcb_reply_status(&reply((-(libc::EOPNOTSUPP) as i8) as u8)), Some(libc::EOPNOTSUPP));
-        assert_eq!(dcb_reply_status(&reply((-(libc::ENOENT) as i8) as u8)), Some(libc::ENOENT));
+        assert_eq!(
+            dcb_reply_status(&reply((-(libc::EOPNOTSUPP) as i8) as u8)),
+            Some(libc::EOPNOTSUPP)
+        );
+        assert_eq!(
+            dcb_reply_status(&reply((-(libc::ENOENT) as i8) as u8)),
+            Some(libc::ENOENT)
+        );
         assert_eq!(dcb_reply_status(&[0, 0, 0, 0]), None);
     }
 

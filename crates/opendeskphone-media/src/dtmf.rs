@@ -42,7 +42,12 @@ impl EventPayload {
         if p.len() < EVENT_LEN {
             return None;
         }
-        Some(Self { event: p[0], end: p[1] & 0x80 != 0, volume: p[1] & 0x3f, duration: u16::from_be_bytes([p[2], p[3]]) })
+        Some(Self {
+            event: p[0],
+            end: p[1] & 0x80 != 0,
+            volume: p[1] & 0x3f,
+            duration: u16::from_be_bytes([p[2], p[3]]),
+        })
     }
 
     pub fn write(&self, out: &mut [u8]) {
@@ -76,7 +81,9 @@ impl DtmfReceiver {
     /// event whose end packets were lost, then the start of the next).
     pub fn packet(&mut self, ts: u32, p: &EventPayload) -> [Option<DtmfEdge>; 2] {
         let mut out = [None, None];
-        let Some(key) = event_key(p.event) else { return out };
+        let Some(key) = event_key(p.event) else {
+            return out;
+        };
         if self.ended == Some(ts) {
             return out;
         }
@@ -148,7 +155,14 @@ pub struct EventPacket {
 
 impl DtmfSender {
     pub fn new(key: char, ts: u32, duration_ms: u32) -> Option<Self> {
-        Some(Self { event: event_code(key)?, ts, duration: 0, total: duration_ms.clamp(40, 8000) * 8, ends_left: 3, first: true })
+        Some(Self {
+            event: event_code(key)?,
+            ts,
+            duration: 0,
+            total: duration_ms.clamp(40, 8000) * 8,
+            ends_left: 3,
+            first: true,
+        })
     }
 
     /// The packet for the next interval of `interval_ts` timestamp units,
@@ -165,9 +179,19 @@ impl DtmfSender {
             self.ends_left -= 1;
         }
         let mut payload = [0u8; EVENT_LEN];
-        EventPayload { event: self.event, end, volume: 10, duration: self.duration.min(0xffff) as u16 }.write(&mut payload);
+        EventPayload {
+            event: self.event,
+            end,
+            volume: 10,
+            duration: self.duration.min(0xffff) as u16,
+        }
+        .write(&mut payload);
         let marker = std::mem::take(&mut self.first);
-        Some(EventPacket { marker, ts: self.ts, payload })
+        Some(EventPacket {
+            marker,
+            ts: self.ts,
+            payload,
+        })
     }
 
     /// Timestamp units the event occupies on the sender's clock.
@@ -202,25 +226,51 @@ mod tests {
         assert_eq!(pkts.len(), 7);
         assert!(pkts[0].marker && pkts[1..].iter().all(|p| !p.marker));
         assert!(pkts.iter().all(|p| p.ts == 1000));
-        let pl: Vec<_> = pkts.iter().map(|p| EventPayload::parse(&p.payload).unwrap()).collect();
-        assert_eq!(pl.iter().map(|p| p.duration).collect::<Vec<_>>(), [160, 320, 480, 640, 800, 800, 800]);
-        assert_eq!(pl.iter().map(|p| p.end).collect::<Vec<_>>(), [false, false, false, false, true, true, true]);
+        let pl: Vec<_> = pkts
+            .iter()
+            .map(|p| EventPayload::parse(&p.payload).unwrap())
+            .collect();
+        assert_eq!(
+            pl.iter().map(|p| p.duration).collect::<Vec<_>>(),
+            [160, 320, 480, 640, 800, 800, 800]
+        );
+        assert_eq!(
+            pl.iter().map(|p| p.end).collect::<Vec<_>>(),
+            [false, false, false, false, true, true, true]
+        );
         assert!(pl.iter().all(|p| p.event == 5 && p.volume == 10));
     }
 
     #[test]
     fn receiver_dedups() {
         let mut r = DtmfReceiver::default();
-        let p = |end, duration| EventPayload { event: 11, end, volume: 10, duration };
-        assert_eq!(r.packet(500, &p(false, 160)), [None, Some(DtmfEdge::Start('#'))]);
+        let p = |end, duration| EventPayload {
+            event: 11,
+            end,
+            volume: 10,
+            duration,
+        };
+        assert_eq!(
+            r.packet(500, &p(false, 160)),
+            [None, Some(DtmfEdge::Start('#'))]
+        );
         assert_eq!(r.packet(500, &p(false, 320)), [None, None]);
-        assert_eq!(r.packet(500, &p(true, 800)), [Some(DtmfEdge::End('#', 100)), None]);
+        assert_eq!(
+            r.packet(500, &p(true, 800)),
+            [Some(DtmfEdge::End('#', 100)), None]
+        );
         assert_eq!(r.packet(500, &p(true, 800)), [None, None]);
         assert_eq!(r.packet(500, &p(false, 480)), [None, None]);
         // a whole event in one end packet
-        assert_eq!(r.packet(900, &p(true, 400)), [Some(DtmfEdge::Start('#')), Some(DtmfEdge::End('#', 50))]);
+        assert_eq!(
+            r.packet(900, &p(true, 400)),
+            [Some(DtmfEdge::Start('#')), Some(DtmfEdge::End('#', 50))]
+        );
         // an event whose end is lost times out
-        assert_eq!(r.packet(2000, &p(false, 160)), [None, Some(DtmfEdge::Start('#'))]);
+        assert_eq!(
+            r.packet(2000, &p(false, 160)),
+            [None, Some(DtmfEdge::Start('#'))]
+        );
         let mut ended = None;
         for _ in 0..12 {
             ended = ended.or(r.tick());

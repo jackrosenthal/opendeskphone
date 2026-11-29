@@ -165,7 +165,11 @@ impl<T: Transport> Vpm<T> {
             return Err(Error::AbiVersion(info.abi_version));
         }
         let family = Family::from_abi(info.family).ok_or(Error::Invalid)?;
-        Ok(Self { transport, info, family })
+        Ok(Self {
+            transport,
+            info,
+            family,
+        })
     }
 
     pub fn family(&self) -> Family {
@@ -220,33 +224,96 @@ impl<T: Transport> Vpm<T> {
     fn exact(&mut self, c: &Call<'_>, reply: &mut [u8], want: usize) -> Result<Reply> {
         let r = self.job(c, reply)?;
         if r.len < want {
-            return Err(Error::ShortReply { want, got: r.len, client: c.client, channel: c.channel, opcode: c.opcode });
+            return Err(Error::ShortReply {
+                want,
+                got: r.len,
+                client: c.client,
+                channel: c.channel,
+                opcode: c.opcode,
+            });
         }
         Ok(r)
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn ctl(&mut self, client: u16, channel: u16, instance: u16, opcode: u16, arg1: u16, arg2: u16, words: &[u16]) -> Result<Reply> {
+    fn ctl(
+        &mut self,
+        client: u16,
+        channel: u16,
+        instance: u16,
+        opcode: u16,
+        arg1: u16,
+        arg2: u16,
+        words: &[u16],
+    ) -> Result<Reply> {
         let body = words_to_bytes(words);
-        self.job(&Call { channel, client, instance, opcode, arg1, arg2, body: &body, ..Call::default() }, &mut [])
+        self.job(
+            &Call {
+                channel,
+                client,
+                instance,
+                opcode,
+                arg1,
+                arg2,
+                body: &body,
+                ..Call::default()
+            },
+            &mut [],
+        )
     }
 
     /// A frame job done in place: `frame` goes in and is replaced by the
     /// result.  Now and then the DSP returns 6 more bytes than it was given
     /// (seen on canceller ingress jobs); they are dropped.
-    fn frame(&mut self, client: u16, channel: u16, instance: u16, opcode: u16, arg1: u16, frame: &mut [u8]) -> Result<()> {
+    fn frame(
+        &mut self,
+        client: u16,
+        channel: u16,
+        instance: u16,
+        opcode: u16,
+        arg1: u16,
+        frame: &mut [u8],
+    ) -> Result<()> {
         let mut out = [0u8; hec::FRAME_NEW + 8];
         let want = frame.len();
         if want > hec::FRAME_NEW {
             return Err(Error::TooLong);
         }
-        self.exact(&Call { channel, client, instance, opcode, arg1, body: frame, ..Call::default() }, &mut out[..want + 8], want)?;
+        self.exact(
+            &Call {
+                channel,
+                client,
+                instance,
+                opcode,
+                arg1,
+                body: frame,
+                ..Call::default()
+            },
+            &mut out[..want + 8],
+            want,
+        )?;
         frame.copy_from_slice(&out[..want]);
         Ok(())
     }
 
-    fn fetch(&mut self, client: u16, channel: u16, instance: u16, opcode: u16, out: &mut [u8]) -> Result<usize> {
-        let r = self.job(&Call { channel, client, instance, opcode, ..Call::default() }, out)?;
+    fn fetch(
+        &mut self,
+        client: u16,
+        channel: u16,
+        instance: u16,
+        opcode: u16,
+        out: &mut [u8],
+    ) -> Result<usize> {
+        let r = self.job(
+            &Call {
+                channel,
+                client,
+                instance,
+                opcode,
+                ..Call::default()
+            },
+            out,
+        )?;
         Ok(r.stored(out.len()))
     }
 
@@ -255,43 +322,118 @@ impl<T: Transport> Vpm<T> {
     /// Op 7 with codec 0, sent by the vendor on a stream's decode channel:
     /// the firmware's own codec list.  Returns (entries, bytes stored); 76
     /// entries on the new family and 60 on the old, 4 bytes per entry.
-    pub fn pve_query_rate_codes(&mut self, channel: u16, instance: u16, list: &mut [u8]) -> Result<(u16, usize)> {
+    pub fn pve_query_rate_codes(
+        &mut self,
+        channel: u16,
+        instance: u16,
+        list: &mut [u8],
+    ) -> Result<(u16, usize)> {
         let r = self.job(
-            &Call { channel, client: abi::CLIENT_PVE, instance, opcode: pve::QUERY_RATE_CODE, ..Call::default() },
+            &Call {
+                channel,
+                client: abi::CLIENT_PVE,
+                instance,
+                opcode: pve::QUERY_RATE_CODE,
+                ..Call::default()
+            },
             list,
         )?;
         Ok((r.value1, r.stored(list.len())))
     }
 
     /// Op 6: codec properties (536 bytes, mostly not decoded).
-    pub fn pve_query_codec(&mut self, channel: u16, instance: u16, codec: u16, props: &mut [u8]) -> Result<usize> {
+    pub fn pve_query_codec(
+        &mut self,
+        channel: u16,
+        instance: u16,
+        codec: u16,
+        props: &mut [u8],
+    ) -> Result<usize> {
         let r = self.job(
-            &Call { channel, client: abi::CLIENT_PVE, instance, opcode: pve::QUERY_CODEC, codec, ..Call::default() },
+            &Call {
+                channel,
+                client: abi::CLIENT_PVE,
+                instance,
+                opcode: pve::QUERY_CODEC,
+                codec,
+                ..Call::default()
+            },
             props,
         )?;
         Ok(r.stored(props.len()))
     }
 
     /// Op 0 on the encode channel; `cfg` is three words.
-    pub fn pve_enc_init(&mut self, channel: u16, instance: u16, codec: u16, cfg: &[u16; 3]) -> Result<()> {
+    pub fn pve_enc_init(
+        &mut self,
+        channel: u16,
+        instance: u16,
+        codec: u16,
+        cfg: &[u16; 3],
+    ) -> Result<()> {
         let body = words_to_bytes(cfg);
-        self.job(&Call { channel, client: abi::CLIENT_PVE, instance, opcode: pve::ENC_INIT, codec, body: &body, ..Call::default() }, &mut [])?;
+        self.job(
+            &Call {
+                channel,
+                client: abi::CLIENT_PVE,
+                instance,
+                opcode: pve::ENC_INIT,
+                codec,
+                body: &body,
+                ..Call::default()
+            },
+            &mut [],
+        )?;
         Ok(())
     }
 
     /// Op 3 on the decode channel; `cfg` is two words.
-    pub fn pve_dec_init(&mut self, channel: u16, instance: u16, codec: u16, cfg: &[u16; 2]) -> Result<()> {
+    pub fn pve_dec_init(
+        &mut self,
+        channel: u16,
+        instance: u16,
+        codec: u16,
+        cfg: &[u16; 2],
+    ) -> Result<()> {
         let body = words_to_bytes(cfg);
-        self.job(&Call { channel, client: abi::CLIENT_PVE, instance, opcode: pve::DEC_INIT, codec, body: &body, ..Call::default() }, &mut [])?;
+        self.job(
+            &Call {
+                channel,
+                client: abi::CLIENT_PVE,
+                instance,
+                opcode: pve::DEC_INIT,
+                codec,
+                body: &body,
+                ..Call::default()
+            },
+            &mut [],
+        )?;
         Ok(())
     }
 
     /// Op 2: one frame of PCM in, one encoded frame out, in the DSP's word
     /// order.  `flags` is argument 1 (0 for G.722 and G.726).  Returns the
     /// encoded length and the status (1 in every frame seen).
-    pub fn pve_encode(&mut self, channel: u16, instance: u16, codec: u16, flags: u16, pcm: &[u8], out: &mut [u8]) -> Result<(usize, u16)> {
+    pub fn pve_encode(
+        &mut self,
+        channel: u16,
+        instance: u16,
+        codec: u16,
+        flags: u16,
+        pcm: &[u8],
+        out: &mut [u8],
+    ) -> Result<(usize, u16)> {
         let r = self.job(
-            &Call { channel, client: abi::CLIENT_PVE, instance, opcode: pve::ENCODE, codec, arg1: flags, body: pcm, ..Call::default() },
+            &Call {
+                channel,
+                client: abi::CLIENT_PVE,
+                instance,
+                opcode: pve::ENCODE,
+                codec,
+                arg1: flags,
+                body: pcm,
+                ..Call::default()
+            },
             out,
         )?;
         Ok((r.bytes(out.len()), r.value1))
@@ -301,10 +443,22 @@ impl<T: Transport> Vpm<T> {
     /// `frame_type` is argument 1 (1 for a normal frame; 6 was seen once,
     /// meaning unknown).  The request body is the family's fixed buffer with
     /// the frame at its start; only the new family passes the valid length.
-    pub fn pve_decode(&mut self, channel: u16, instance: u16, codec: u16, frame_type: u16, frame: &[u8], pcm: &mut [u8]) -> Result<usize> {
+    pub fn pve_decode(
+        &mut self,
+        channel: u16,
+        instance: u16,
+        codec: u16,
+        frame_type: u16,
+        frame: &[u8],
+        pcm: &mut [u8],
+    ) -> Result<usize> {
         let mut buf = [0u8; pve::DEC_BUF_NEW];
         let new = self.is_new_family();
-        let body_len = if new { pve::DEC_BUF_NEW } else { pve::DEC_BUF_OLD };
+        let body_len = if new {
+            pve::DEC_BUF_NEW
+        } else {
+            pve::DEC_BUF_OLD
+        };
         if frame.len() > body_len {
             return Err(Error::TooLong);
         }
@@ -329,25 +483,57 @@ impl<T: Transport> Vpm<T> {
     // ---- client 4: HEC ----------------------------------------------------
 
     pub fn hec_frame_bytes(&self) -> usize {
-        if self.is_new_family() { hec::FRAME_NEW } else { hec::FRAME_OLD }
+        if self.is_new_family() {
+            hec::FRAME_NEW
+        } else {
+            hec::FRAME_OLD
+        }
     }
 
     /// The Init body is a register file (17 words); arguments 0, 0.
     pub fn hec_init(&mut self, channel: u16, instance: u16, regs: &[u16]) -> Result<()> {
-        self.ctl(abi::CLIENT_HEC, channel, instance, hec::INIT, 0, 0, regs).map(drop)
+        self.ctl(abi::CLIENT_HEC, channel, instance, hec::INIT, 0, 0, regs)
+            .map(drop)
     }
 
     pub fn hec_enable(&mut self, channel: u16, instance: u16, on: bool) -> Result<()> {
-        self.ctl(abi::CLIENT_HEC, channel, instance, hec::ENABLE, on as u16, 0, &[]).map(drop)
+        self.ctl(
+            abi::CLIENT_HEC,
+            channel,
+            instance,
+            hec::ENABLE,
+            on as u16,
+            0,
+            &[],
+        )
+        .map(drop)
     }
 
     /// Whole register file; arguments 0, 0 as captured.
     pub fn hec_set_regs(&mut self, channel: u16, instance: u16, regs: &[u16]) -> Result<()> {
-        self.ctl(abi::CLIENT_HEC, channel, instance, hec::SET_REGS, 0, 0, regs).map(drop)
+        self.ctl(
+            abi::CLIENT_HEC,
+            channel,
+            instance,
+            hec::SET_REGS,
+            0,
+            0,
+            regs,
+        )
+        .map(drop)
     }
 
     pub fn hec_set_reg(&mut self, channel: u16, instance: u16, reg: u16, value: u16) -> Result<()> {
-        self.ctl(abi::CLIENT_HEC, channel, instance, hec::SET_REG, reg, value, &[]).map(drop)
+        self.ctl(
+            abi::CLIENT_HEC,
+            channel,
+            instance,
+            hec::SET_REG,
+            reg,
+            value,
+            &[],
+        )
+        .map(drop)
     }
 
     /// Microphone side, in place; `frame` is [`Self::hec_frame_bytes`] long.
@@ -361,41 +547,109 @@ impl<T: Transport> Vpm<T> {
     }
 
     /// 48-byte state block, not decoded; the vendor polls it every frame.
-    pub fn hec_get_state(&mut self, channel: u16, instance: u16, state: &mut [u8]) -> Result<usize> {
+    pub fn hec_get_state(
+        &mut self,
+        channel: u16,
+        instance: u16,
+        state: &mut [u8],
+    ) -> Result<usize> {
         self.fetch(abi::CLIENT_HEC, channel, instance, hec::GET_STATE, state)
     }
 
     /// Internal statistics (6 bytes seen), sent by the vendor once a second.
-    pub fn hec_get_stats(&mut self, channel: u16, instance: u16, stats: &mut [u8]) -> Result<usize> {
+    pub fn hec_get_stats(
+        &mut self,
+        channel: u16,
+        instance: u16,
+        stats: &mut [u8],
+    ) -> Result<usize> {
         self.fetch(abi::CLIENT_HEC, channel, instance, hec::GET_STATS, stats)
     }
 
     // ---- client 3: SBAEC --------------------------------------------------
 
     pub fn sbaec_num_regs(&self) -> usize {
-        if self.is_new_family() { sbaec::NUM_REGS_NEW } else { sbaec::NUM_REGS_OLD }
+        if self.is_new_family() {
+            sbaec::NUM_REGS_NEW
+        } else {
+            sbaec::NUM_REGS_OLD
+        }
     }
 
     /// The Init body is a register file; `arg1` is 2 in the vendor's code.
-    pub fn sbaec_init(&mut self, channel: u16, instance: u16, arg1: u16, regs: &[u16]) -> Result<()> {
-        self.ctl(abi::CLIENT_SBAEC, channel, instance, sbaec::INIT, arg1, 0, regs).map(drop)
+    pub fn sbaec_init(
+        &mut self,
+        channel: u16,
+        instance: u16,
+        arg1: u16,
+        regs: &[u16],
+    ) -> Result<()> {
+        self.ctl(
+            abi::CLIENT_SBAEC,
+            channel,
+            instance,
+            sbaec::INIT,
+            arg1,
+            0,
+            regs,
+        )
+        .map(drop)
     }
 
     pub fn sbaec_enable(&mut self, channel: u16, instance: u16, on: bool) -> Result<()> {
-        self.ctl(abi::CLIENT_SBAEC, channel, instance, sbaec::ENABLE, on as u16, 0, &[]).map(drop)
+        self.ctl(
+            abi::CLIENT_SBAEC,
+            channel,
+            instance,
+            sbaec::ENABLE,
+            on as u16,
+            0,
+            &[],
+        )
+        .map(drop)
     }
 
-    pub fn sbaec_set_reg(&mut self, channel: u16, instance: u16, reg: u16, value: u16) -> Result<()> {
-        self.ctl(abi::CLIENT_SBAEC, channel, instance, sbaec::SET_REG, reg, value, &[]).map(drop)
+    pub fn sbaec_set_reg(
+        &mut self,
+        channel: u16,
+        instance: u16,
+        reg: u16,
+        value: u16,
+    ) -> Result<()> {
+        self.ctl(
+            abi::CLIENT_SBAEC,
+            channel,
+            instance,
+            sbaec::SET_REG,
+            reg,
+            value,
+            &[],
+        )
+        .map(drop)
     }
 
     /// Registers `first..first + regs.len()`; arguments are first and last.
-    pub fn sbaec_set_regs(&mut self, channel: u16, instance: u16, first: u16, regs: &[u16]) -> Result<()> {
+    pub fn sbaec_set_regs(
+        &mut self,
+        channel: u16,
+        instance: u16,
+        first: u16,
+        regs: &[u16],
+    ) -> Result<()> {
         if regs.is_empty() {
             return Err(Error::Invalid);
         }
         let last = first + regs.len() as u16 - 1;
-        self.ctl(abi::CLIENT_SBAEC, channel, instance, sbaec::SET_REGS, first, last, regs).map(drop)
+        self.ctl(
+            abi::CLIENT_SBAEC,
+            channel,
+            instance,
+            sbaec::SET_REGS,
+            first,
+            last,
+            regs,
+        )
+        .map(drop)
     }
 
     /// Microphone side, in place; `frame` is [`sbaec::FRAME`] bytes.
@@ -405,23 +659,57 @@ impl<T: Transport> Vpm<T> {
     /// bit 0 of the direction's flag register is set (see
     /// [`sbaec::FLAG_BOTH_BANDS`]); the start-up sequence sets it.
     pub fn sbaec_ingress(&mut self, channel: u16, instance: u16, frame: &mut [u8]) -> Result<()> {
-        self.frame(abi::CLIENT_SBAEC, channel, instance, sbaec::INGRESS, sbaec::FRAME_SAMPLES, frame)
+        self.frame(
+            abi::CLIENT_SBAEC,
+            channel,
+            instance,
+            sbaec::INGRESS,
+            sbaec::FRAME_SAMPLES,
+            frame,
+        )
     }
 
     /// Loudspeaker side, in place; as [`Self::sbaec_ingress`].
     pub fn sbaec_egress(&mut self, channel: u16, instance: u16, frame: &mut [u8]) -> Result<()> {
-        self.frame(abi::CLIENT_SBAEC, channel, instance, sbaec::EGRESS, sbaec::FRAME_SAMPLES, frame)
+        self.frame(
+            abi::CLIENT_SBAEC,
+            channel,
+            instance,
+            sbaec::EGRESS,
+            sbaec::FRAME_SAMPLES,
+            frame,
+        )
     }
 
     /// 40-byte state block, not decoded.
-    pub fn sbaec_get_state(&mut self, channel: u16, instance: u16, state: &mut [u8]) -> Result<usize> {
-        self.fetch(abi::CLIENT_SBAEC, channel, instance, sbaec::GET_STATE, state)
+    pub fn sbaec_get_state(
+        &mut self,
+        channel: u16,
+        instance: u16,
+        state: &mut [u8],
+    ) -> Result<usize> {
+        self.fetch(
+            abi::CLIENT_SBAEC,
+            channel,
+            instance,
+            sbaec::GET_STATE,
+            state,
+        )
     }
 
     /// Two signed result values, meaning not established (levels, by the
     /// look); the vendor asks once a second.
     pub fn sbaec_get_stats(&mut self, channel: u16, instance: u16) -> Result<(i16, i16)> {
-        let r = self.job(&Call { channel, client: abi::CLIENT_SBAEC, instance, opcode: sbaec::GET_STATS, ..Call::default() }, &mut [])?;
+        let r = self.job(
+            &Call {
+                channel,
+                client: abi::CLIENT_SBAEC,
+                instance,
+                opcode: sbaec::GET_STATS,
+                ..Call::default()
+            },
+            &mut [],
+        )?;
         Ok((r.value1 as i16, r.value2 as i16))
     }
 
@@ -440,20 +728,55 @@ impl<T: Transport> Vpm<T> {
     /// Op 0 on a split channel; carries nothing.
     pub fn band_split_init(&mut self, channel: u16, instance: u16) -> Result<()> {
         self.band_ok(1)?;
-        self.ctl(abi::CLIENT_BAND, channel, instance, band::SPLIT_INIT, 0, 0, &[]).map(drop)
+        self.ctl(
+            abi::CLIENT_BAND,
+            channel,
+            instance,
+            band::SPLIT_INIT,
+            0,
+            0,
+            &[],
+        )
+        .map(drop)
     }
 
     /// Op 3 on a combine channel; carries nothing.
     pub fn band_combine_init(&mut self, channel: u16, instance: u16) -> Result<()> {
         self.band_ok(1)?;
-        self.ctl(abi::CLIENT_BAND, channel, instance, band::COMBINE_INIT, 0, 0, &[]).map(drop)
+        self.ctl(
+            abi::CLIENT_BAND,
+            channel,
+            instance,
+            band::COMBINE_INIT,
+            0,
+            0,
+            &[],
+        )
+        .map(drop)
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn band_job(&mut self, channel: u16, instance: u16, opcode: u16, n: usize, input: &[u8], out: &mut [u8], want: usize) -> Result<usize> {
+    fn band_job(
+        &mut self,
+        channel: u16,
+        instance: u16,
+        opcode: u16,
+        n: usize,
+        input: &[u8],
+        out: &mut [u8],
+        want: usize,
+    ) -> Result<usize> {
         self.band_ok(n)?;
         let r = self.exact(
-            &Call { channel, client: abi::CLIENT_BAND, instance, opcode, arg1: n as u16, body: input, ..Call::default() },
+            &Call {
+                channel,
+                client: abi::CLIENT_BAND,
+                instance,
+                opcode,
+                arg1: n as u16,
+                body: input,
+                ..Call::default()
+            },
             out,
             want.min(out.len()),
         )?;
@@ -464,25 +787,85 @@ impl<T: Transport> Vpm<T> {
     /// 32 kHz PCM.  Out: 14n bytes, three buffers: 2n (0 to 4 kHz at 8 kHz),
     /// 4n (the 4 to 8 kHz part, at 16 kHz), 8n (the part above 8 kHz, at
     /// 32 kHz).
-    pub fn band_split_swb(&mut self, channel: u16, instance: u16, n: usize, input: &[u8], out: &mut [u8]) -> Result<usize> {
-        self.band_job(channel, instance, band::SPLIT_SWB, n, &input[..8 * n], out, 14 * n)
+    pub fn band_split_swb(
+        &mut self,
+        channel: u16,
+        instance: u16,
+        n: usize,
+        input: &[u8],
+        out: &mut [u8],
+    ) -> Result<usize> {
+        self.band_job(
+            channel,
+            instance,
+            band::SPLIT_SWB,
+            n,
+            &input[..8 * n],
+            out,
+            14 * n,
+        )
     }
 
     /// In: 4n bytes of 16 kHz PCM.  Out: 6n bytes, two buffers.
-    pub fn band_split_wb(&mut self, channel: u16, instance: u16, n: usize, input: &[u8], out: &mut [u8]) -> Result<usize> {
-        self.band_job(channel, instance, band::SPLIT_WB, n, &input[..4 * n], out, 6 * n)
+    pub fn band_split_wb(
+        &mut self,
+        channel: u16,
+        instance: u16,
+        n: usize,
+        input: &[u8],
+        out: &mut [u8],
+    ) -> Result<usize> {
+        self.band_job(
+            channel,
+            instance,
+            band::SPLIT_WB,
+            n,
+            &input[..4 * n],
+            out,
+            6 * n,
+        )
     }
 
     /// In: the three band buffers (14n bytes).  Out: 14n bytes again; the
     /// 32 kHz signal is in the third buffer and the 16 kHz signal in the
     /// second (read off the traces: both hold full-band audio in results).
-    pub fn band_combine_swb(&mut self, channel: u16, instance: u16, n: usize, input: &[u8], out: &mut [u8]) -> Result<usize> {
-        self.band_job(channel, instance, band::COMBINE_SWB, n, &input[..14 * n], out, 14 * n)
+    pub fn band_combine_swb(
+        &mut self,
+        channel: u16,
+        instance: u16,
+        n: usize,
+        input: &[u8],
+        out: &mut [u8],
+    ) -> Result<usize> {
+        self.band_job(
+            channel,
+            instance,
+            band::COMBINE_SWB,
+            n,
+            &input[..14 * n],
+            out,
+            14 * n,
+        )
     }
 
     /// In: two band buffers (6n bytes).  Out: 6n bytes again; the 16 kHz
     /// signal is in the second buffer (it is what the encoder is then given).
-    pub fn band_combine_wb(&mut self, channel: u16, instance: u16, n: usize, input: &[u8], out: &mut [u8]) -> Result<usize> {
-        self.band_job(channel, instance, band::COMBINE_WB, n, &input[..6 * n], out, 6 * n)
+    pub fn band_combine_wb(
+        &mut self,
+        channel: u16,
+        instance: u16,
+        n: usize,
+        input: &[u8],
+        out: &mut [u8],
+    ) -> Result<usize> {
+        self.band_job(
+            channel,
+            instance,
+            band::COMBINE_WB,
+            n,
+            &input[..6 * n],
+            out,
+            6 * n,
+        )
     }
 }

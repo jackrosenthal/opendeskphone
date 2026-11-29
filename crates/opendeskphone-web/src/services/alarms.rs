@@ -4,15 +4,20 @@
 use super::{command, watch};
 use crate::http::Ctx;
 use crate::rpc::{ConnectError, Sink};
-use crate::{convert, pb, App};
+use crate::{App, convert, pb};
 use opendeskphone_state::{self as st, Command, Reply, Topic};
 
 fn snapshot(app: &App) -> pb::AlarmsSnapshot {
     convert::alarms(&app.store.get::<st::Alarms>())
 }
 
-pub async fn get_alarms(ctx: Ctx, _req: pb::GetAlarmsRequest) -> Result<pb::GetAlarmsResponse, ConnectError> {
-    Ok(pb::GetAlarmsResponse { snapshot: Some(snapshot(&ctx.app)).into() })
+pub async fn get_alarms(
+    ctx: Ctx,
+    _req: pb::GetAlarmsRequest,
+) -> Result<pb::GetAlarmsResponse, ConnectError> {
+    Ok(pb::GetAlarmsResponse {
+        snapshot: Some(snapshot(&ctx.app)).into(),
+    })
 }
 
 pub async fn watch_alarms(
@@ -20,7 +25,12 @@ pub async fn watch_alarms(
     _req: pb::WatchAlarmsRequest,
     sink: Sink<pb::WatchAlarmsResponse>,
 ) -> Result<(), ConnectError> {
-    watch(ctx, Topic::Alarms, sink, false, |app| pb::WatchAlarmsResponse { snapshot: Some(snapshot(app)).into() }).await
+    watch(ctx, Topic::Alarms, sink, false, |app| {
+        pb::WatchAlarmsResponse {
+            snapshot: Some(snapshot(app)).into(),
+        }
+    })
+    .await
 }
 
 /// The alarm of a request, with what cannot be an alarm refused here: the
@@ -28,10 +38,14 @@ pub async fn watch_alarms(
 fn alarm(a: Option<&pb::Alarm>) -> Result<st::Alarm, ConnectError> {
     let a = a.ok_or_else(|| ConnectError::invalid_argument("An alarm is required."))?;
     if a.hour > 23 || a.minute > 59 {
-        return Err(ConnectError::invalid_argument("Time must be between 00:00 and 23:59."));
+        return Err(ConnectError::invalid_argument(
+            "Time must be between 00:00 and 23:59.",
+        ));
     }
     if a.days > st::Alarm::EVERY_DAY.into() {
-        return Err(ConnectError::invalid_argument("Days must be days of the week."));
+        return Err(ConnectError::invalid_argument(
+            "Days must be days of the week.",
+        ));
     }
     Ok(st::Alarm {
         id: a.id,
@@ -43,7 +57,10 @@ fn alarm(a: Option<&pb::Alarm>) -> Result<st::Alarm, ConnectError> {
     })
 }
 
-pub async fn set_alarm(ctx: Ctx, req: pb::SetAlarmRequest) -> Result<pb::SetAlarmResponse, ConnectError> {
+pub async fn set_alarm(
+    ctx: Ctx,
+    req: pb::SetAlarmRequest,
+) -> Result<pb::SetAlarmResponse, ConnectError> {
     let alarm = alarm(req.alarm.as_option())?;
     let alarms = ctx.app.store.get::<st::Alarms>();
     if alarm.id != 0 && alarms.get(alarm.id).is_none() {
@@ -62,7 +79,10 @@ pub async fn set_alarm(ctx: Ctx, req: pb::SetAlarmRequest) -> Result<pb::SetAlar
     }
 }
 
-pub async fn remove_alarm(ctx: Ctx, req: pb::RemoveAlarmRequest) -> Result<pb::RemoveAlarmResponse, ConnectError> {
+pub async fn remove_alarm(
+    ctx: Ctx,
+    req: pb::RemoveAlarmRequest,
+) -> Result<pb::RemoveAlarmResponse, ConnectError> {
     if ctx.app.store.get::<st::Alarms>().get(req.id).is_none() {
         return Err(ConnectError::not_found("no such alarm"));
     }
@@ -70,12 +90,18 @@ pub async fn remove_alarm(ctx: Ctx, req: pb::RemoveAlarmRequest) -> Result<pb::R
     Ok(pb::RemoveAlarmResponse {})
 }
 
-pub async fn snooze_alarm(ctx: Ctx, _req: pb::SnoozeAlarmRequest) -> Result<pb::SnoozeAlarmResponse, ConnectError> {
+pub async fn snooze_alarm(
+    ctx: Ctx,
+    _req: pb::SnoozeAlarmRequest,
+) -> Result<pb::SnoozeAlarmResponse, ConnectError> {
     command(&ctx.app.store, Command::SnoozeAlarm).await?;
     Ok(pb::SnoozeAlarmResponse {})
 }
 
-pub async fn dismiss_alarm(ctx: Ctx, _req: pb::DismissAlarmRequest) -> Result<pb::DismissAlarmResponse, ConnectError> {
+pub async fn dismiss_alarm(
+    ctx: Ctx,
+    _req: pb::DismissAlarmRequest,
+) -> Result<pb::DismissAlarmResponse, ConnectError> {
     command(&ctx.app.store, Command::DismissAlarm).await?;
     Ok(pb::DismissAlarmResponse {})
 }

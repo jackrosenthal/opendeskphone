@@ -15,7 +15,9 @@ mod common;
 
 use common::{Rig, staged, temp_dir};
 use opendeskphone_apps::engine::Target;
-use opendeskphone_apps::testutil::{FakeConfig, FakePbx, FakeStore, local_value, services_with_store};
+use opendeskphone_apps::testutil::{
+    FakeConfig, FakePbx, FakeStore, local_value, services_with_store,
+};
 use opendeskphone_apps::uishell::UiShell;
 use opendeskphone_apps::{
     AppManager, AppWindow, Color, ColorRole, DrawOp, ManagerConfig, Rect, Shell, StoreOp,
@@ -539,7 +541,12 @@ impl AppWindow for WatchedWindow {
     fn metrics(&self) -> opendeskphone_apps::Metrics {
         self.inner.metrics()
     }
-    fn create(&mut self, kind: opendeskphone_apps::WidgetKind, parent: Option<u32>, bounds: Rect) -> u32 {
+    fn create(
+        &mut self,
+        kind: opendeskphone_apps::WidgetKind,
+        parent: Option<u32>,
+        bounds: Rect,
+    ) -> u32 {
         let w = self.inner.create(kind, parent, bounds);
         if kind == opendeskphone_apps::WidgetKind::Text {
             let label = Label {
@@ -684,7 +691,14 @@ impl Phone {
         let store = Store::new(model);
         // The first theme, whose palette is the color skin's own: the
         // colors this test names are that palette's.
-        let ui = Ui::from_hal(&mut hal, store.clone(), UiConfig { theme: "harbor".into(), ..UiConfig::default() });
+        let ui = Ui::from_hal(
+            &mut hal,
+            store.clone(),
+            UiConfig {
+                theme: "harbor".into(),
+                ..UiConfig::default()
+            },
+        );
         store.update::<System, _>(|s| {
             s.phase = Phase::Running;
             s.time_synced = true;
@@ -1002,13 +1016,19 @@ fn it_is_played_by_touch_where_there_are_no_keys() {
     assert!(r.ui.full_screen(APP));
     assert!(r.ui.takes_touches(APP, 0));
     let (bounds, ops) = r.ui.drawings(APP).remove(0);
-    assert_eq!((bounds.x, bounds.y, bounds.width, bounds.height), (0, 0, 800, 1280));
+    assert_eq!(
+        (bounds.x, bounds.y, bounds.width, bounds.height),
+        (0, 0, 800, 1280)
+    );
     assert_eq!(r.mgr.pump(), None, "no timer on the start screen");
     // The button is large enough to touch, under the plate, and clear of
     // the corner where the phone has its back button.
     let b = button(&ops);
     assert!(b.width >= 88 && b.height >= 88, "{b:?}");
-    assert!(b.x > 96 && b.y > 96 && b.x as u16 + b.width <= 800 && b.y as u16 + b.height <= 1248, "{b:?}");
+    assert!(
+        b.x > 96 && b.y > 96 && b.x as u16 + b.width <= 800 && b.y as u16 + b.height <= 1248,
+        "{b:?}"
+    );
     let on_button = (i32::from(b.x) + 10, i32::from(b.y) + 10);
 
     // The button shows the leaderboard, and takes it away again.
@@ -1073,7 +1093,15 @@ fn it_is_played_by_touch_where_there_are_no_keys() {
     while !game_over(&r) {
         next_tick(&mut r);
     }
-    assert_eq!(r.ui.texts(APP), ["Game over", "Score 0   Best 0", "Touch to play again.", "Leaderboard"]);
+    assert_eq!(
+        r.ui.texts(APP),
+        [
+            "Game over",
+            "Score 0   Best 0",
+            "Touch to play again.",
+            "Leaderboard"
+        ]
+    );
     assert_eq!(button(&drawing(&r)), b);
     // A touch after a moment is the next game.
     std::thread::sleep(Duration::from_millis(750));
@@ -1102,7 +1130,10 @@ fn drawn_on_the_touchscreen() {
     let floor = start[1279 * 800];
     assert!(start[1278 * 800..].iter().all(|c| *c == floor));
     // The phone's back button is in its corner, over the game.
-    let back = p.ui.canvas().hit_rect(opendeskphone_ui::Hit::Key(Key::Cancel)).expect("a back button");
+    let back =
+        p.ui.canvas()
+            .hit_rect(opendeskphone_ui::Hit::Key(Key::Cancel))
+            .expect("a back button");
     assert_eq!((back.x, back.y, back.w, back.h), (0, 0, 96, 96));
 
     // The button under the plate: the leaderboard, and back.
@@ -1131,7 +1162,10 @@ fn drawn_on_the_touchscreen() {
         if player.flaps(&ops) {
             touch(&mut p, 400, 1000);
         }
-        let ahead = openings(&ops, m).iter().map(|o| o.0).find(|x| x + m.pipe_w as i16 > m.bird_x);
+        let ahead = openings(&ops, m)
+            .iter()
+            .map(|o| o.0)
+            .find(|x| x + m.pipe_w as i16 > m.bird_x);
         if let (Some(before), Some(now)) = (ahead_before, ahead)
             && now > before
         {
@@ -1190,7 +1224,13 @@ fn on_clock(clock: &Clock) -> FakeConfig {
 /// A phone whose PBX store of app data is `app_data`, as `Rig::on_pbx`
 /// makes one, with `clock` for its wall clock.
 fn on_pbx_with(app_data: FakeStore, clock: &Clock) -> Rig {
-    Rig::with_app_data(staged(), on_clock(clock), Model::D60, common::phone_budget(), app_data)
+    Rig::with_app_data(
+        staged(),
+        on_clock(clock),
+        Model::D60,
+        common::phone_budget(),
+        app_data,
+    )
 }
 
 /// The leaderboard's value on the PBX, as text.

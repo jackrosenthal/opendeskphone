@@ -38,7 +38,10 @@ impl Env {
     /// would then use its own).
     pub fn parse(block: &[u8]) -> Result<Env, String> {
         if block.len() != SIZE {
-            return Err(format!("the environment block is {} bytes, not {SIZE}", block.len()));
+            return Err(format!(
+                "the environment block is {} bytes, not {SIZE}",
+                block.len()
+            ));
         }
         let stored = u32::from_le_bytes(block[..4].try_into().unwrap());
         if stored != crc(&block[4..]) {
@@ -58,19 +61,29 @@ impl Env {
     }
 
     pub fn get(&self, name: &str) -> Option<String> {
-        self.0.iter().find(|(n, _)| n == name.as_bytes()).map(|(_, v)| String::from_utf8_lossy(v).into_owned())
+        self.0
+            .iter()
+            .find(|(n, _)| n == name.as_bytes())
+            .map(|(_, v)| String::from_utf8_lossy(v).into_owned())
     }
 
     /// Sets a variable where it is, or adds it after the others.
     pub fn set(&mut self, name: &str, value: &str) {
         match self.0.iter_mut().find(|(n, _)| n == name.as_bytes()) {
             Some((_, v)) => *v = value.as_bytes().to_vec(),
-            None => self.0.push((name.as_bytes().to_vec(), value.as_bytes().to_vec())),
+            None => self
+                .0
+                .push((name.as_bytes().to_vec(), value.as_bytes().to_vec())),
         }
     }
 
     pub fn names(&self) -> impl Iterator<Item = (String, String)> + '_ {
-        self.0.iter().map(|(n, v)| (String::from_utf8_lossy(n).into_owned(), String::from_utf8_lossy(v).into_owned()))
+        self.0.iter().map(|(n, v)| {
+            (
+                String::from_utf8_lossy(n).into_owned(),
+                String::from_utf8_lossy(v).into_owned(),
+            )
+        })
     }
 
     /// The block to write.
@@ -97,7 +110,8 @@ impl Env {
 pub fn read(disk: &Path) -> Result<Env, String> {
     let file = std::fs::File::open(disk).map_err(|e| format!("{}: {e}", disk.display()))?;
     let mut block = vec![0u8; SIZE];
-    file.read_exact_at(&mut block, OFFSET).map_err(|e| format!("{}: {e}", disk.display()))?;
+    file.read_exact_at(&mut block, OFFSET)
+        .map_err(|e| format!("{}: {e}", disk.display()))?;
     Env::parse(&block)
 }
 
@@ -107,7 +121,11 @@ pub fn read(disk: &Path) -> Result<Env, String> {
 /// not written: U-Boot does not use it.
 pub fn set_bootcmd(disk: &Path, command: &str) -> Result<bool, String> {
     let at = |e: std::io::Error| format!("{}: {e}", disk.display());
-    let file = OpenOptions::new().read(true).write(true).open(disk).map_err(at)?;
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(disk)
+        .map_err(at)?;
     let mut block = vec![0u8; SIZE];
     file.read_exact_at(&mut block, OFFSET).map_err(at)?;
     let mut env = Env::parse(&block)?;
@@ -120,7 +138,10 @@ pub fn set_bootcmd(disk: &Path, command: &str) -> Result<bool, String> {
     file.sync_all().map_err(at)?;
     file.read_exact_at(&mut block, OFFSET).map_err(at)?;
     if block != new {
-        return Err(format!("{}: the environment read back is not the one written", disk.display()));
+        return Err(format!(
+            "{}: the environment read back is not the one written",
+            disk.display()
+        ));
     }
     Ok(true)
 }
@@ -144,7 +165,10 @@ mod tests {
         let block = stock();
         // CRC-32 as zlib computes it, of a known string.
         assert_eq!(crc(b"123456789"), 0xcbf4_3926);
-        assert_eq!(u32::from_le_bytes(block[..4].try_into().unwrap()), crc(&block[4..]));
+        assert_eq!(
+            u32::from_le_bytes(block[..4].try_into().unwrap()),
+            crc(&block[4..])
+        );
         assert_eq!(&block[4..16], b"bootdelay=3\0");
     }
 
@@ -154,7 +178,10 @@ mod tests {
         env.set("bootcmd", BOOT_RECOVERY);
         let again = Env::parse(&env.block().unwrap()).unwrap();
         assert_eq!(again.get("bootcmd").as_deref(), Some(BOOT_RECOVERY));
-        assert_eq!(again.names().map(|(n, _)| n).collect::<Vec<_>>(), ["bootdelay", "bootargs", "bootcmd"]);
+        assert_eq!(
+            again.names().map(|(n, _)| n).collect::<Vec<_>>(),
+            ["bootdelay", "bootargs", "bootcmd"]
+        );
     }
 
     #[test]
@@ -174,10 +201,18 @@ mod tests {
         std::fs::write(&disk, &image).unwrap();
         assert_eq!(set_bootcmd(&disk, BOOT_SYSTEM), Ok(false));
         assert_eq!(set_bootcmd(&disk, BOOT_RECOVERY), Ok(true));
-        assert_eq!(read(&disk).unwrap().get("bootcmd").as_deref(), Some(BOOT_RECOVERY));
+        assert_eq!(
+            read(&disk).unwrap().get("bootcmd").as_deref(),
+            Some(BOOT_RECOVERY)
+        );
         // Nothing around the block is touched.
         let after = std::fs::read(&disk).unwrap();
-        assert!(after[..OFFSET as usize].iter().chain(&after[OFFSET as usize + SIZE..]).all(|b| *b == 0xa5));
+        assert!(
+            after[..OFFSET as usize]
+                .iter()
+                .chain(&after[OFFSET as usize + SIZE..])
+                .all(|b| *b == 0xa5)
+        );
         // A block U-Boot would not use is left as it is.
         image[OFFSET as usize + 9] ^= 1;
         std::fs::write(&disk, &image).unwrap();

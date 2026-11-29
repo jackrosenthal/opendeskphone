@@ -102,7 +102,13 @@ impl RxStats {
     /// Accounts for a packet.  `arrival` is local time in timestamp units.
     pub fn update(&mut self, h: &RtpHeader, arrival: u32) {
         if !self.started || h.ssrc != self.ssrc {
-            *self = Self { started: true, ssrc: h.ssrc, base_seq: u32::from(h.seq), max_seq: h.seq, ..Self::default() };
+            *self = Self {
+                started: true,
+                ssrc: h.ssrc,
+                base_seq: u32::from(h.seq),
+                max_seq: h.seq,
+                ..Self::default()
+            };
             self.last_transit = arrival.wrapping_sub(h.ts) as i32;
         } else {
             let delta = h.seq.wrapping_sub(self.max_seq);
@@ -118,7 +124,10 @@ impl RxStats {
         let d = transit.wrapping_sub(self.last_transit).unsigned_abs();
         self.last_transit = transit;
         // J += (|D| - J) / 16, kept in Q4
-        self.jitter_q4 = self.jitter_q4.wrapping_add(d).wrapping_sub((self.jitter_q4 + 8) >> 4);
+        self.jitter_q4 = self
+            .jitter_q4
+            .wrapping_add(d)
+            .wrapping_sub((self.jitter_q4 + 8) >> 4);
     }
 
     pub fn jitter(&self) -> u32 {
@@ -130,7 +139,13 @@ impl RxStats {
     }
 
     pub fn expected(&self) -> u32 {
-        if !self.started { 0 } else { self.highest_seq().wrapping_sub(self.base_seq).wrapping_add(1) }
+        if !self.started {
+            0
+        } else {
+            self.highest_seq()
+                .wrapping_sub(self.base_seq)
+                .wrapping_add(1)
+        }
     }
 
     pub fn lost(&self) -> i32 {
@@ -145,7 +160,14 @@ impl RxStats {
         self.expected_prior = expected;
         self.received_prior = self.received;
         let lost_int = exp_int as i32 - rec_int as i32;
-        let fraction_lost = if exp_int == 0 || lost_int <= 0 { 0 } else { ((lost_int as u32) << 8).checked_div(exp_int).unwrap_or(0).min(255) as u8 };
+        let fraction_lost = if exp_int == 0 || lost_int <= 0 {
+            0
+        } else {
+            ((lost_int as u32) << 8)
+                .checked_div(exp_int)
+                .unwrap_or(0)
+                .min(255) as u8
+        };
         let dlsr = if self.last_sr_ntp_mid == 0 {
             0
         } else {
@@ -208,7 +230,14 @@ pub struct SenderInfo {
 /// Builds a compound packet into `out` (cleared first): a sender report (or
 /// a receiver report when `sender` is `None`), an SDES with the CNAME, and
 /// optionally a BYE.
-pub fn build_report(out: &mut Vec<u8>, ssrc: u32, sender: Option<&SenderInfo>, block: Option<&ReportBlock>, cname: &str, bye: bool) {
+pub fn build_report(
+    out: &mut Vec<u8>,
+    ssrc: u32,
+    sender: Option<&SenderInfo>,
+    block: Option<&ReportBlock>,
+    cname: &str,
+    bye: bool,
+) {
     out.clear();
     let rc = u8::from(block.is_some());
     match sender {
@@ -238,9 +267,18 @@ pub fn build_report(out: &mut Vec<u8>, ssrc: u32, sender: Option<&SenderInfo>, b
 /// One packet of a compound RTCP packet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RtcpItem {
-    SenderReport { ssrc: u32, info: SenderInfo, block: Option<ReportBlock> },
-    ReceiverReport { ssrc: u32, block: Option<ReportBlock> },
-    Bye { ssrc: u32 },
+    SenderReport {
+        ssrc: u32,
+        info: SenderInfo,
+        block: Option<ReportBlock>,
+    },
+    ReceiverReport {
+        ssrc: u32,
+        block: Option<ReportBlock>,
+    },
+    Bye {
+        ssrc: u32,
+    },
     Other(u8),
 }
 
@@ -251,7 +289,15 @@ fn get_block(b: &[u8]) -> Option<ReportBlock> {
     let w = |o: usize| u32::from_be_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
     // sign-extend the 24-bit loss count
     let lost = ((w(4) << 8) as i32) >> 8;
-    Some(ReportBlock { ssrc: w(0), fraction_lost: b[4], lost, highest_seq: w(8), jitter: w(12), lsr: w(16), dlsr: w(20) })
+    Some(ReportBlock {
+        ssrc: w(0),
+        fraction_lost: b[4],
+        lost,
+        highest_seq: w(8),
+        jitter: w(12),
+        lsr: w(16),
+        dlsr: w(20),
+    })
 }
 
 /// Walks a compound RTCP packet.  Malformed input ends the walk.
@@ -267,10 +313,18 @@ pub fn parse_rtcp(mut pkt: &[u8], mut each: impl FnMut(RtcpItem)) {
         match p[1] {
             RTCP_SR if len >= 28 => each(RtcpItem::SenderReport {
                 ssrc: w(4),
-                info: SenderInfo { ntp: (u64::from(w(8)) << 32) | u64::from(w(12)), rtp_ts: w(16), packets: w(20), octets: w(24) },
+                info: SenderInfo {
+                    ntp: (u64::from(w(8)) << 32) | u64::from(w(12)),
+                    rtp_ts: w(16),
+                    packets: w(20),
+                    octets: w(24),
+                },
                 block: if rc > 0 { get_block(&p[28..]) } else { None },
             }),
-            RTCP_RR if len >= 8 => each(RtcpItem::ReceiverReport { ssrc: w(4), block: if rc > 0 { get_block(&p[8..]) } else { None } }),
+            RTCP_RR if len >= 8 => each(RtcpItem::ReceiverReport {
+                ssrc: w(4),
+                block: if rc > 0 { get_block(&p[8..]) } else { None },
+            }),
             RTCP_BYE if len >= 8 => each(RtcpItem::Bye { ssrc: w(4) }),
             other => each(RtcpItem::Other(other)),
         }
@@ -280,7 +334,9 @@ pub fn parse_rtcp(mut pkt: &[u8], mut each: impl FnMut(RtcpItem)) {
 
 /// NTP time now (seconds since 1900 in the high 32 bits).
 pub fn ntp_now() -> u64 {
-    let d = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    let d = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
     ((d.as_secs() + 2_208_988_800) << 32) | ((u64::from(d.subsec_nanos()) << 32) / 1_000_000_000)
 }
 
@@ -290,7 +346,13 @@ mod tests {
 
     #[test]
     fn header_round_trip() {
-        let h = RtpHeader { marker: true, pt: 9, seq: 0xfffe, ts: 0x1234_5678, ssrc: 0xdead_beef };
+        let h = RtpHeader {
+            marker: true,
+            pt: 9,
+            seq: 0xfffe,
+            ts: 0x1234_5678,
+            ssrc: 0xdead_beef,
+        };
         let mut pkt = [0u8; 16];
         write_header(&mut pkt, &h);
         pkt[12..].copy_from_slice(&[1, 2, 3, 4]);
@@ -320,7 +382,16 @@ mod tests {
         let mut now = 0u32;
         let mut feed = |s: &mut RxStats, seq: u16| {
             now += 160;
-            s.update(&RtpHeader { marker: false, pt: 0, seq, ts: now, ssrc: 7 }, now + 5);
+            s.update(
+                &RtpHeader {
+                    marker: false,
+                    pt: 0,
+                    seq,
+                    ts: now,
+                    ssrc: 7,
+                },
+                now + 5,
+            );
         };
         for seq in [65533u16, 65534, 65535, 0, 1, 3, 4] {
             feed(&mut s, seq);
@@ -337,20 +408,53 @@ mod tests {
 
     #[test]
     fn rtcp_round_trip() {
-        let block = ReportBlock { ssrc: 5, fraction_lost: 3, lost: -2, highest_seq: 99, jitter: 4, lsr: 6, dlsr: 7 };
-        let info = SenderInfo { ntp: 0x0102_0304_0506_0708, rtp_ts: 11, packets: 12, octets: 13 };
+        let block = ReportBlock {
+            ssrc: 5,
+            fraction_lost: 3,
+            lost: -2,
+            highest_seq: 99,
+            jitter: 4,
+            lsr: 6,
+            dlsr: 7,
+        };
+        let info = SenderInfo {
+            ntp: 0x0102_0304_0506_0708,
+            rtp_ts: 11,
+            packets: 12,
+            octets: 13,
+        };
         let mut out = Vec::new();
-        build_report(&mut out, 42, Some(&info), Some(&block), "phone@example", true);
+        build_report(
+            &mut out,
+            42,
+            Some(&info),
+            Some(&block),
+            "phone@example",
+            true,
+        );
         assert_eq!(out.len() % 4, 0);
         let mut items = Vec::new();
         parse_rtcp(&out, |i| items.push(i));
         assert_eq!(items.len(), 3);
-        assert_eq!(items[0], RtcpItem::SenderReport { ssrc: 42, info, block: Some(block) });
+        assert_eq!(
+            items[0],
+            RtcpItem::SenderReport {
+                ssrc: 42,
+                info,
+                block: Some(block)
+            }
+        );
         assert_eq!(items[1], RtcpItem::Other(RTCP_SDES));
         assert_eq!(items[2], RtcpItem::Bye { ssrc: 42 });
         build_report(&mut out, 42, None, None, "x", false);
         let mut items = Vec::new();
         parse_rtcp(&out, |i| items.push(i));
-        assert_eq!(items[0], RtcpItem::ReceiverReport { ssrc: 42, block: None });
+        assert_eq!(
+            items[0],
+            RtcpItem::ReceiverReport {
+                ssrc: 42,
+                block: None
+            }
+        );
     }
 }

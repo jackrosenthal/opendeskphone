@@ -16,11 +16,22 @@ struct Rig {
 }
 
 fn ap(ssid: &str, dbm: i16, security: WifiSecurity) -> WifiAp {
-    WifiAp { ssid: ssid.into(), bssid: "02:00:00:00:00:01".into(), signal_dbm: dbm, freq_mhz: 2437, security }
+    WifiAp {
+        ssid: ssid.into(),
+        bssid: "02:00:00:00:00:01".into(),
+        signal_dbm: dbm,
+        freq_mhz: 2437,
+        security,
+    }
 }
 
 fn home(source: WifiSource) -> WifiSaved {
-    WifiSaved { ssid: "Home".into(), security: WifiSecurity::Wpa2Personal, source, ..Default::default() }
+    WifiSaved {
+        ssid: "Home".into(),
+        security: WifiSecurity::Wpa2Personal,
+        source,
+        ..Default::default()
+    }
 }
 
 impl Rig {
@@ -36,10 +47,22 @@ impl Rig {
             n.wifi.present = true;
         });
         let network = store.handle(Domain::Network);
-        let mut ui = Ui::from_hal(&mut hal, store.clone(), UiConfig { backlight_timeout_secs: 0, ..Default::default() });
+        let mut ui = Ui::from_hal(
+            &mut hal,
+            store.clone(),
+            UiConfig {
+                backlight_timeout_secs: 0,
+                ..Default::default()
+            },
+        );
         ui.set_fixed_time(Some((5_000_000, 1_794_607_087)));
         ui.pump();
-        Rig { store, ui, sim, network }
+        Rig {
+            store,
+            ui,
+            sim,
+            network,
+        }
     }
     /// The state changed, and the UI has had its turn after it (a screen
     /// that opens on a change does so at the deadline its draw set).
@@ -49,7 +72,9 @@ impl Rig {
         self.ui.pump();
     }
     fn show(&mut self, screen: &str) {
-        let p = self.store.send(Command::ShowScreen { name: screen.into() });
+        let p = self.store.send(Command::ShowScreen {
+            name: screen.into(),
+        });
         self.ui.pump();
         assert_eq!(p.wait(), Ok(Reply::Done), "{screen}");
     }
@@ -64,8 +89,13 @@ impl Rig {
         }
     }
     fn touch(&mut self, hit: Hit) {
-        let r = self.ui.canvas().hit_rect(hit).unwrap_or_else(|| panic!("no region {hit:?} on {}", self.screen()));
-        self.sim.touch_tap((r.x + r.w / 2) as u16, (r.y + r.h / 2) as u16);
+        let r = self
+            .ui
+            .canvas()
+            .hit_rect(hit)
+            .unwrap_or_else(|| panic!("no region {hit:?} on {}", self.screen()));
+        self.sim
+            .touch_tap((r.x + r.w / 2) as u16, (r.y + r.h / 2) as u16);
         self.ui.pump();
         self.ui.pump();
     }
@@ -85,7 +115,15 @@ impl Rig {
 
 /// The keys that type an address in a numeric field (`*` is the point).
 fn address_keys(a: &str) -> Vec<Key> {
-    a.chars().map(|c| if c == '.' { Key::Star } else { Key::Digit(c.to_digit(10).unwrap() as u8) }).collect()
+    a.chars()
+        .map(|c| {
+            if c == '.' {
+                Key::Star
+            } else {
+                Key::Digit(c.to_digit(10).unwrap() as u8)
+            }
+        })
+        .collect()
 }
 
 #[test]
@@ -115,7 +153,13 @@ fn choosing_a_network_joins_what_the_phone_can_join() {
     r.tap(Key::Select);
     assert_eq!(
         r.sent(),
-        vec![Command::WifiSave { ssid: "Guest".into(), security: WifiSecurity::Open, passphrase: None, hidden: false, ipv4: WifiIpv4::Dhcp }]
+        vec![Command::WifiSave {
+            ssid: "Guest".into(),
+            security: WifiSecurity::Open,
+            passphrase: None,
+            hidden: false,
+            ipv4: WifiIpv4::Dhcp
+        }]
     );
     assert_eq!(r.screen(), "wifi");
     // A secured one: its passphrase first, which an empty one is not.
@@ -197,8 +241,17 @@ fn a_saved_network_connects_only_over_wifi() {
         n.lan.up = false;
     });
     r.tap(Key::Soft(3));
-    assert_eq!(r.sent(), vec![Command::WifiConnect { ssid: "Home".into() }]);
-    r.wifi(|n| n.wifi.status = WifiStatus::Connecting { ssid: "Home".into() });
+    assert_eq!(
+        r.sent(),
+        vec![Command::WifiConnect {
+            ssid: "Home".into()
+        }]
+    );
+    r.wifi(|n| {
+        n.wifi.status = WifiStatus::Connecting {
+            ssid: "Home".into(),
+        }
+    });
     r.tap(Key::Soft(3));
     assert_eq!(r.sent(), vec![]);
 }
@@ -230,14 +283,24 @@ fn a_saved_network_takes_static_addresses_and_is_forgotten() {
             security: WifiSecurity::Wpa2Personal,
             passphrase: None,
             hidden: false,
-            ipv4: WifiIpv4::Static { address: Ipv4Addr::new(10, 1, 2, 30), prefix_len: 24, gateway: None, dns: vec![] },
+            ipv4: WifiIpv4::Static {
+                address: Ipv4Addr::new(10, 1, 2, 30),
+                prefix_len: 24,
+                gateway: None,
+                dns: vec![]
+            },
         }]
     );
     assert_eq!(r.screen(), "wifi-network");
     r.tap(Key::Digit(4));
     assert_eq!(r.screen(), "confirm");
     r.tap(Key::Soft(1));
-    assert_eq!(r.sent(), vec![Command::WifiForget { ssid: "Home".into() }]);
+    assert_eq!(
+        r.sent(),
+        vec![Command::WifiForget {
+            ssid: "Home".into()
+        }]
+    );
     // Gone: back to the list.
     r.wifi(|n| n.wifi.saved.clear());
     assert_eq!(r.screen(), "wifi");
@@ -261,14 +324,21 @@ fn a_hidden_network_is_joined_by_name() {
     r.touch(Hit::Row { list: 0, row: 2 });
     assert_eq!(
         r.sent(),
-        vec![Command::WifiSave { ssid: "lab".into(), security: WifiSecurity::Open, passphrase: None, hidden: true, ipv4: WifiIpv4::Dhcp }]
+        vec![Command::WifiSave {
+            ssid: "lab".into(),
+            security: WifiSecurity::Open,
+            passphrase: None,
+            hidden: true,
+            ipv4: WifiIpv4::Dhcp
+        }]
     );
     assert_eq!(r.screen(), "wifi");
 }
 
 /// The phone waiting for its network over Wi-Fi, which is in `status`.
 fn waiting(r: &mut Rig, status: WifiStatus) {
-    r.store.update::<System, _>(|s| s.phase = Phase::NetworkWait);
+    r.store
+        .update::<System, _>(|s| s.phase = Phase::NetworkWait);
     r.wifi(|n| {
         n.phase = NetPhase::Down;
         n.lan.up = false;
@@ -279,14 +349,22 @@ fn waiting(r: &mut Rig, status: WifiStatus) {
 
 #[test]
 fn the_boot_screen_opens_wifi_when_no_network_is_joined() {
-    let failed = WifiStatus::Failed { ssid: "Home".into(), failure: WifiFailure::WrongPassphrase };
+    let failed = WifiStatus::Failed {
+        ssid: "Home".into(),
+        failure: WifiFailure::WrongPassphrase,
+    };
     for status in [WifiStatus::Disconnected, failed] {
         let mut r = Rig::new(Model::D65);
         waiting(&mut r, status);
         assert_eq!(r.screen(), "wifi");
     }
     let mut r = Rig::new(Model::D65);
-    waiting(&mut r, WifiStatus::Connecting { ssid: "Home".into() });
+    waiting(
+        &mut r,
+        WifiStatus::Connecting {
+            ssid: "Home".into(),
+        },
+    );
     assert_eq!(r.screen(), "boot");
     // On Ethernet (its cable just out), the boot screen stays.
     r.wifi(|n| {
@@ -297,7 +375,8 @@ fn the_boot_screen_opens_wifi_when_no_network_is_joined() {
     // Without the Wi-Fi interface, the boot screen has no way to it.
     let mut r = Rig::new(Model::D65);
     r.wifi(|n| n.wifi.present = false);
-    r.store.update::<System, _>(|s| s.phase = Phase::NetworkWait);
+    r.store
+        .update::<System, _>(|s| s.phase = Phase::NetworkWait);
     r.wifi(|n| n.lan.up = false);
     r.tap(Key::Soft(2));
     assert_eq!(r.screen(), "boot");
@@ -317,13 +396,30 @@ fn wifi_left_stays_closed_until_something_changes() {
     assert_eq!(r.screen(), "wifi");
     r.tap(Key::Cancel);
     // A try at a saved network that fails: open again.
-    r.wifi(|n| n.wifi.status = WifiStatus::Connecting { ssid: "Home".into() });
+    r.wifi(|n| {
+        n.wifi.status = WifiStatus::Connecting {
+            ssid: "Home".into(),
+        }
+    });
     assert_eq!(r.screen(), "boot");
-    r.wifi(|n| n.wifi.status = WifiStatus::Failed { ssid: "Home".into(), failure: WifiFailure::NotFound });
+    r.wifi(|n| {
+        n.wifi.status = WifiStatus::Failed {
+            ssid: "Home".into(),
+            failure: WifiFailure::NotFound,
+        }
+    });
     assert_eq!(r.screen(), "wifi");
     // Joined, and the network up: setup goes on.
-    r.wifi(|n| n.wifi.status = WifiStatus::Connected { ssid: "Home".into(), bssid: String::new(), signal_dbm: -50, freq_mhz: 2437 });
-    r.store.update::<System, _>(|s| s.phase = Phase::Provisioning);
+    r.wifi(|n| {
+        n.wifi.status = WifiStatus::Connected {
+            ssid: "Home".into(),
+            bssid: String::new(),
+            signal_dbm: -50,
+            freq_mhz: 2437,
+        }
+    });
+    r.store
+        .update::<System, _>(|s| s.phase = Phase::Provisioning);
     r.wifi(|n| n.phase = NetPhase::Up);
     assert_eq!(r.screen(), "provisioning");
 }
@@ -354,8 +450,13 @@ fn the_adapter_update_covers_the_screen_until_it_ends() {
         // A call goes over the notice.
         let id = r.store.next_call_id();
         r.store.update::<Calls, _>(|c| {
-            let caller = Party { name: "Ada".into(), number: "201".into(), uri: String::new() };
-            c.calls.push(Call::new(id, AccountId(0), Direction::Incoming, caller));
+            let caller = Party {
+                name: "Ada".into(),
+                number: "201".into(),
+                uri: String::new(),
+            };
+            c.calls
+                .push(Call::new(id, AccountId(0), Direction::Incoming, caller));
         });
         r.ui.pump();
         assert_ne!(r.screen(), "adapter-update");
@@ -374,10 +475,16 @@ fn the_adapter_update_covers_the_screen_until_it_ends() {
             n.wifi.adapter_update_failure = Some(AdapterUpdateFailure::BadHash);
         });
         let notices = r.store.get::<opendeskphone_state::Ui>().notices.clone();
-        let shown: Vec<_> = notices.iter().map(|n| (n.title.as_str(), n.text.as_str())).collect();
+        let shown: Vec<_> = notices
+            .iter()
+            .map(|n| (n.title.as_str(), n.text.as_str()))
+            .collect();
         assert_eq!(
             shown,
-            [("Wi-Fi adapter update failed", "The new firmware arrived damaged. The adapter keeps the old firmware.")]
+            [(
+                "Wi-Fi adapter update failed",
+                "The new firmware arrived damaged. The adapter keeps the old firmware."
+            )]
         );
     }
 }

@@ -54,7 +54,9 @@ impl SessionExpires {
 
 /// Whether a `Supported` or `Require` value lists the `timer` extension.
 pub fn lists_timer(value: &str) -> bool {
-    value.split(',').any(|t| t.trim().eq_ignore_ascii_case("timer"))
+    value
+        .split(',')
+        .any(|t| t.trim().eq_ignore_ascii_case("timer"))
 }
 
 /// What the two sides agreed on.
@@ -83,7 +85,10 @@ impl Agreed {
 /// timer.  A missing `refresher` means the sender of the request.
 pub fn from_response(session_expires: Option<&str>) -> Option<Agreed> {
     let se = SessionExpires::parse(session_expires?)?;
-    Some(Agreed { secs: se.secs, we_refresh: se.refresher != Some(Refresher::Uas) })
+    Some(Agreed {
+        secs: se.secs,
+        we_refresh: se.refresher != Some(Refresher::Uas),
+    })
 }
 
 /// What to do with a request of theirs.
@@ -95,7 +100,11 @@ pub enum Answer {
     TooSmall { min_se: u32 },
     /// Put this `Session-Expires` in the 2xx (with `Require: timer` when
     /// `require`).
-    Use { header: SessionExpires, require: bool, agreed: Agreed },
+    Use {
+        header: SessionExpires,
+        require: bool,
+        agreed: Agreed,
+    },
 }
 
 /// The receiver's side of RFC 4028 section 9.
@@ -116,7 +125,9 @@ pub fn answer(
     our_secs: u32,
     our_min: u32,
 ) -> Answer {
-    let their_min = min_se.and_then(|m| m.split(';').next()?.trim().parse::<u32>().ok()).unwrap_or(0);
+    let their_min = min_se
+        .and_then(|m| m.split(';').next()?.trim().parse::<u32>().ok())
+        .unwrap_or(0);
     let floor = our_min.max(their_min);
     match session_expires.and_then(SessionExpires::parse) {
         Some(se) => {
@@ -124,21 +135,37 @@ pub fn answer(
                 return Answer::TooSmall { min_se: our_min };
             }
             let secs = se.secs.max(floor);
-            let refresher = se.refresher.unwrap_or(if peer_supports { Refresher::Uac } else { Refresher::Uas });
+            let refresher = se.refresher.unwrap_or(if peer_supports {
+                Refresher::Uac
+            } else {
+                Refresher::Uas
+            });
             Answer::Use {
-                header: SessionExpires { secs, refresher: Some(refresher) },
+                header: SessionExpires {
+                    secs,
+                    refresher: Some(refresher),
+                },
                 // `Require: timer` only when they are the one refreshing
                 // (and so must understand it).
                 require: peer_supports && refresher == Refresher::Uac,
-                agreed: Agreed { secs, we_refresh: refresher == Refresher::Uas },
+                agreed: Agreed {
+                    secs,
+                    we_refresh: refresher == Refresher::Uas,
+                },
             }
         }
         None if peer_supports => {
             let secs = our_secs.max(floor);
             Answer::Use {
-                header: SessionExpires { secs, refresher: Some(Refresher::Uas) },
+                header: SessionExpires {
+                    secs,
+                    refresher: Some(Refresher::Uas),
+                },
                 require: false,
-                agreed: Agreed { secs, we_refresh: true },
+                agreed: Agreed {
+                    secs,
+                    we_refresh: true,
+                },
             }
         }
         None => Answer::None,
@@ -151,9 +178,21 @@ mod tests {
 
     #[test]
     fn header_forms() {
-        assert_eq!(SessionExpires::parse("1800"), Some(SessionExpires { secs: 1800, refresher: None }));
+        assert_eq!(
+            SessionExpires::parse("1800"),
+            Some(SessionExpires {
+                secs: 1800,
+                refresher: None
+            })
+        );
         let se = SessionExpires::parse(" 600 ; Refresher=UAS ").unwrap();
-        assert_eq!(se, SessionExpires { secs: 600, refresher: Some(Refresher::Uas) });
+        assert_eq!(
+            se,
+            SessionExpires {
+                secs: 600,
+                refresher: Some(Refresher::Uas)
+            }
+        );
         assert_eq!(se.render(), "600;refresher=uas");
         assert_eq!(SessionExpires::parse("soon"), None);
         assert!(lists_timer("replaces, Timer"));
@@ -162,20 +201,48 @@ mod tests {
 
     #[test]
     fn timing() {
-        let a = Agreed { secs: 1800, we_refresh: true };
+        let a = Agreed {
+            secs: 1800,
+            we_refresh: true,
+        };
         assert_eq!(a.refresh_after(), Duration::from_secs(900));
         assert_eq!(a.expire_after(), Duration::from_secs(1768));
         // Short sessions give up a third early, not 32 seconds.
-        assert_eq!(Agreed { secs: 90, we_refresh: false }.expire_after(), Duration::from_secs(60));
+        assert_eq!(
+            Agreed {
+                secs: 90,
+                we_refresh: false
+            }
+            .expire_after(),
+            Duration::from_secs(60)
+        );
     }
 
     #[test]
     fn our_request() {
         assert_eq!(from_response(None), None);
-        assert_eq!(from_response(Some("1800;refresher=uac")), Some(Agreed { secs: 1800, we_refresh: true }));
-        assert_eq!(from_response(Some("300;refresher=uas")), Some(Agreed { secs: 300, we_refresh: false }));
+        assert_eq!(
+            from_response(Some("1800;refresher=uac")),
+            Some(Agreed {
+                secs: 1800,
+                we_refresh: true
+            })
+        );
+        assert_eq!(
+            from_response(Some("300;refresher=uas")),
+            Some(Agreed {
+                secs: 300,
+                we_refresh: false
+            })
+        );
         // No refresher parameter: the sender of the request refreshes.
-        assert_eq!(from_response(Some("300")), Some(Agreed { secs: 300, we_refresh: true }));
+        assert_eq!(
+            from_response(Some("300")),
+            Some(Agreed {
+                secs: 300,
+                we_refresh: true
+            })
+        );
     }
 
     #[test]
@@ -184,32 +251,69 @@ mod tests {
         assert_eq!(
             answer(Some("1800;refresher=uac"), Some("90"), true, 1800, 90),
             Answer::Use {
-                header: SessionExpires { secs: 1800, refresher: Some(Refresher::Uac) },
+                header: SessionExpires {
+                    secs: 1800,
+                    refresher: Some(Refresher::Uac)
+                },
                 require: true,
-                agreed: Agreed { secs: 1800, we_refresh: false },
+                agreed: Agreed {
+                    secs: 1800,
+                    we_refresh: false
+                },
             }
         );
         // They ask and choose us.
         assert!(matches!(
             answer(Some("600;refresher=uas"), None, true, 1800, 90),
-            Answer::Use { require: false, agreed: Agreed { secs: 600, we_refresh: true }, .. }
+            Answer::Use {
+                require: false,
+                agreed: Agreed {
+                    secs: 600,
+                    we_refresh: true
+                },
+                ..
+            }
         ));
         // They ask without choosing: they refresh, since they can.
         assert!(matches!(
             answer(Some("600"), None, true, 1800, 90),
-            Answer::Use { require: true, agreed: Agreed { secs: 600, we_refresh: false }, .. }
+            Answer::Use {
+                require: true,
+                agreed: Agreed {
+                    secs: 600,
+                    we_refresh: false
+                },
+                ..
+            }
         ));
         // Too small: refused if they can act on a 422, raised if not.
-        assert_eq!(answer(Some("30"), None, true, 1800, 90), Answer::TooSmall { min_se: 90 });
+        assert_eq!(
+            answer(Some("30"), None, true, 1800, 90),
+            Answer::TooSmall { min_se: 90 }
+        );
         assert!(matches!(
             answer(Some("30"), None, false, 1800, 90),
-            Answer::Use { require: false, agreed: Agreed { secs: 90, we_refresh: true }, .. }
+            Answer::Use {
+                require: false,
+                agreed: Agreed {
+                    secs: 90,
+                    we_refresh: true
+                },
+                ..
+            }
         ));
         // They support timers but did not ask: we ask and refresh, never
         // below their Min-SE.
         assert!(matches!(
             answer(None, Some("3600"), true, 1800, 90),
-            Answer::Use { require: false, agreed: Agreed { secs: 3600, we_refresh: true }, .. }
+            Answer::Use {
+                require: false,
+                agreed: Agreed {
+                    secs: 3600,
+                    we_refresh: true
+                },
+                ..
+            }
         ));
         // Neither: nothing.
         assert_eq!(answer(None, None, false, 1800, 90), Answer::None);

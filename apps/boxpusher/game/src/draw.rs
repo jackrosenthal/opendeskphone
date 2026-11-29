@@ -223,7 +223,9 @@ impl Sprites {
         // A diamond around the middle of the square: `reach` is twice the
         // distance from the middle to a point, so that odd and even sizes
         // both come out symmetric.
-        let diamond = |reach: i32| move |x: i32, y: i32| (2 * x + 1 - t).abs() + (2 * y + 1 - t).abs() <= reach;
+        let diamond = |reach: i32| {
+            move |x: i32, y: i32| (2 * x + 1 - t).abs() + (2 * y + 1 - t).abs() <= reach
+        };
         let line = (t / 16).max(1);
 
         // Two courses of bricks, the joints of one over the middle of the
@@ -243,11 +245,19 @@ impl Sprites {
         let border = (t + 6) / 10;
         let outline = |bits: &mut Bits| {
             bits.rect(true, m, m, t - m, t - m);
-            bits.rect(false, m + border, m + border, t - m - border, t - m - border);
+            bits.rect(
+                false,
+                m + border,
+                m + border,
+                t - m - border,
+                t - m - border,
+            );
         };
         let mut crate_lines = Bits::new(tile);
         let arm = t / 20;
-        crate_lines.paint(true, |x, y| (x - y).abs() <= arm || (x + y - (t - 1)).abs() <= arm);
+        crate_lines.paint(true, |x, y| {
+            (x - y).abs() <= arm || (x + y - (t - 1)).abs() <= arm
+        });
         crate_lines.paint(false, |x, y| x < m || y < m || x >= t - m || y >= t - m);
         let mut frame = Bits::new(tile);
         outline(&mut frame);
@@ -416,21 +426,36 @@ mod tests {
 
         fn set(&mut self, x: i32, y: i32, color: Rgb) {
             let height = (self.pixels.len() / self.width) as i32;
-            assert!(x >= 0 && y >= 0 && x < self.width as i32 && y < height, "drawn outside the board");
+            assert!(
+                x >= 0 && y >= 0 && x < self.width as i32 && y < height,
+                "drawn outside the board"
+            );
             self.pixels[y as usize * self.width + x as usize] = color;
         }
 
         fn paint(&mut self, ops: &[Op]) {
             for op in ops {
                 match op {
-                    Op::Fill { x, y, width, height, color } => {
+                    Op::Fill {
+                        x,
+                        y,
+                        width,
+                        height,
+                        color,
+                    } => {
                         for py in 0..*height as i32 {
                             for px in 0..*width as i32 {
                                 self.set(*x as i32 + px, *y as i32 + py, *color);
                             }
                         }
                     }
-                    Op::Bitmap { x, y, size, bits, color } => {
+                    Op::Bitmap {
+                        x,
+                        y,
+                        size,
+                        bits,
+                        color,
+                    } => {
                         let stride = (*size as usize).div_ceil(8);
                         assert_eq!(bits.len(), stride * *size as usize);
                         for py in 0..*size as usize {
@@ -458,7 +483,10 @@ mod tests {
 
     #[test]
     fn the_board_and_the_panel_share_the_window() {
-        let tiles: Vec<u16> = WINDOWS.iter().map(|(w, h)| Layout::new(*w, *h).tile).collect();
+        let tiles: Vec<u16> = WINDOWS
+            .iter()
+            .map(|(w, h)| Layout::new(*w, *h).tile)
+            .collect();
         assert_eq!(tiles, [14, 20, 32]);
         for (w, h) in WINDOWS {
             let l = Layout::new(w, h);
@@ -503,10 +531,25 @@ mod tests {
             picture.paint(&painter.pieces(&game));
             // The level is nine squares wide and three high, in the middle.
             let (left, row) = ((MAX_WIDTH - 9) / 2, (MAX_HEIGHT - 3) / 2 + 1);
-            let names = ["wall", "target", "floor", "box", "floor", "floor", "figure", "box on a target", "wall"];
-            let squares: Vec<Vec<Rgb>> = (0..9).map(|c| picture.square(layout.tile, left + c, row)).collect();
+            let names = [
+                "wall",
+                "target",
+                "floor",
+                "box",
+                "floor",
+                "floor",
+                "figure",
+                "box on a target",
+                "wall",
+            ];
+            let squares: Vec<Vec<Rgb>> = (0..9)
+                .map(|c| picture.square(layout.tile, left + c, row))
+                .collect();
             assert_eq!(squares[2], squares[4]);
-            assert!(squares[2].iter().all(|p| *p == WHITE), "floor is the background");
+            assert!(
+                squares[2].iter().all(|p| *p == WHITE),
+                "floor is the background"
+            );
             let area = layout.tile as usize * layout.tile as usize;
             for a in 0..9 {
                 // Every picture is black and white only, and bold: at
@@ -515,7 +558,12 @@ mod tests {
                 let ink = squares[a].iter().filter(|p| **p == BLACK).count();
                 assert!(squares[a].iter().all(|p| *p == BLACK || *p == WHITE));
                 if names[a] != "floor" {
-                    assert!(ink * 8 >= area && ink < area, "{}: {ink} of {area} at {}", names[a], layout.tile);
+                    assert!(
+                        ink * 8 >= area && ink < area,
+                        "{}: {ink} of {area} at {}",
+                        names[a],
+                        layout.tile
+                    );
                 }
                 for b in a + 1..9 {
                     if names[a] == names[b] {
@@ -523,8 +571,18 @@ mod tests {
                     }
                     // Different things differ in at least a seventh of
                     // their pixels.
-                    let differ = squares[a].iter().zip(&squares[b]).filter(|(p, q)| p != q).count();
-                    assert!(differ * 7 >= area, "{} and {}: {differ} of {area} at {}", names[a], names[b], layout.tile);
+                    let differ = squares[a]
+                        .iter()
+                        .zip(&squares[b])
+                        .filter(|(p, q)| p != q)
+                        .count();
+                    assert!(
+                        differ * 7 >= area,
+                        "{} and {}: {differ} of {area} at {}",
+                        names[a],
+                        names[b],
+                        layout.tile
+                    );
                 }
             }
         }

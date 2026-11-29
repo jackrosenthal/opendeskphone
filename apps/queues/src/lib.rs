@@ -7,8 +7,8 @@
 //! resume, and refresh across the bottom.  The phone's back button goes
 //! back to the list.
 
-use opendeskphone_app_sdk::prelude::*;
 use opendeskphone_app_sdk::controls::{self, Button, GAP, Look};
+use opendeskphone_app_sdk::prelude::*;
 use opendeskphone_app_sdk::{Align, InputMode, QueueMembership, QueueStatus, nav};
 
 const SK_LOGIN: u32 = 1;
@@ -56,7 +56,10 @@ impl Queue {
         }
     }
     fn member(&self) -> bool {
-        matches!(self.status, QueueMembership::LoggedIn | QueueMembership::Permanent)
+        matches!(
+            self.status,
+            QueueMembership::LoggedIn | QueueMembership::Permanent
+        )
     }
     /// Touch: where the user stands in the queue, in a sentence.
     fn sentence(&self) -> &str {
@@ -230,7 +233,10 @@ impl Queues {
             Some(s) => {
                 let figures = [
                     ("Callers waiting", s.callers_waiting.to_string()),
-                    ("Members logged in", format!("{} of {}", s.members_logged_in, s.members)),
+                    (
+                        "Members logged in",
+                        format!("{} of {}", s.members_logged_in, s.members),
+                    ),
                     ("Members on calls", s.members_on_call.to_string()),
                     ("Calls today", s.calls.to_string()),
                     ("Completed", s.completed_calls.to_string()),
@@ -262,7 +268,8 @@ impl Queues {
         }
         let places = controls::columns(bottom, acts.len() as u16);
         for (place, (label, look, id)) in places.into_iter().zip(acts) {
-            self.buttons.push((Button::new(ROOT, place, label, look), id));
+            self.buttons
+                .push((Button::new(ROOT, place, label, look), id));
         }
         ui::set_softkeys(ROOT, &[]);
     }
@@ -332,7 +339,10 @@ impl Queues {
                         })
                         .collect();
                     // Do not pull the user out of a detail or input screen.
-                    if matches!(self.screen, Screen::Loading | Screen::List | Screen::Empty | Screen::Error) {
+                    if matches!(
+                        self.screen,
+                        Screen::Loading | Screen::List | Screen::Empty | Screen::Error
+                    ) {
                         self.draw_list();
                     }
                 }
@@ -353,7 +363,9 @@ impl Queues {
             if matches!(self.screen, Screen::Details) {
                 match outcome {
                     Ok(PbxResult::QueueStatus(s)) => self.draw_details(&s),
-                    Ok(_) => self.error(&PbxError::Transport("the server's reply was not the method's".into())),
+                    Ok(_) => self.error(&PbxError::Transport(
+                        "the server's reply was not the method's".into(),
+                    )),
                     Err(e) => self.error(&e),
                 }
             }
@@ -372,7 +384,11 @@ impl App for Queues {
             Event::Foreground => {
                 self.shown = true;
                 if self.queues.is_empty() {
-                    Message::show("Queues", "Loading...", &keys(&[Softkey::new(SK_EXIT, "Exit")]));
+                    Message::show(
+                        "Queues",
+                        "Loading...",
+                        &keys(&[Softkey::new(SK_EXIT, "Exit")]),
+                    );
                     self.screen = Screen::Loading;
                 } else {
                     self.draw_list();
@@ -392,11 +408,15 @@ impl App for Queues {
                 }
             }
             Event::Pbx((id, outcome)) => self.on_pbx(id, outcome),
-            Event::Widget((_, WidgetEvent::Highlighted(i))) if matches!(self.screen, Screen::List) => {
+            Event::Widget((_, WidgetEvent::Highlighted(i)))
+                if matches!(self.screen, Screen::List) =>
+            {
                 self.selected = i as usize;
                 ui::set_softkeys(ROOT, &self.softkeys());
             }
-            Event::Widget((_, WidgetEvent::Activated(i))) if matches!(self.screen, Screen::List) => {
+            Event::Widget((_, WidgetEvent::Activated(i)))
+                if matches!(self.screen, Screen::List) =>
+            {
                 self.selected = i as usize;
                 self.show_details();
             }

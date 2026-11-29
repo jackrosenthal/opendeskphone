@@ -28,13 +28,23 @@ fn idle(model: Model, accounts: u8) -> Ui {
         for i in 0..accounts {
             let mut acct = Account::new(AccountId(i));
             acct.label = format!("10{i}");
-            acct.registration = Registration::Registered { host: ActiveHost::Primary, expires_mono_ms: u64::MAX };
+            acct.registration = Registration::Registered {
+                host: ActiveHost::Primary,
+                expires_mono_ms: u64::MAX,
+            };
             a.accounts.push(acct);
         }
     });
     // The first theme: its palette is the color skin's own, which is the
     // one measured from stock.
-    let mut ui = Ui::from_hal(&mut hal, store, UiConfig { theme: "harbor".into(), ..UiConfig::default() });
+    let mut ui = Ui::from_hal(
+        &mut hal,
+        store,
+        UiConfig {
+            theme: "harbor".into(),
+            ..UiConfig::default()
+        },
+    );
     ui.set_fixed_time(Some((5_000_000, UNIX)));
     ui.pump();
     ui
@@ -53,22 +63,42 @@ fn measured_geometry_per_skin() {
         (Model::D62, (296, 184), 40, 40, (244, 25), (14, 116, 104)),
         (Model::D65, (296, 184), 40, 40, (244, 25), (14, 116, 104)),
     ];
-    for (model, (tab_x, tab_w), pitch, header, (soft_y, soft_h), (x0, soft_pitch, soft_w)) in table {
+    for (model, (tab_x, tab_w), pitch, header, (soft_y, soft_h), (x0, soft_pitch, soft_w)) in table
+    {
         let th = Theme::for_model(model);
         for i in 0..model.line_keys() as usize {
             // Tab i starts at i * pitch from the very top of the screen.
-            assert_eq!(th.tab_rect(i), IRect::new(tab_x, i as i32 * pitch, tab_w, pitch), "{model} tab {i}");
+            assert_eq!(
+                th.tab_rect(i),
+                IRect::new(tab_x, i as i32 * pitch, tab_w, pitch),
+                "{model} tab {i}"
+            );
             // Every line key's tab fits above the softkeys.
             assert!(th.tab_rect(i).bottom() <= soft_y, "{model} tab {i}");
         }
-        assert_eq!(tab_x + tab_w, th.width, "{model}: tabs reach the right edge");
+        assert_eq!(
+            tab_x + tab_w,
+            th.width,
+            "{model}: tabs reach the right edge"
+        );
         assert_eq!(th.header_rect().h, header, "{model}");
         for i in 0..4 {
-            assert_eq!(th.softkey_rect(i), IRect::new(x0 + i as i32 * soft_pitch, soft_y, soft_w, soft_h), "{model} softkey {i}");
+            assert_eq!(
+                th.softkey_rect(i),
+                IRect::new(x0 + i as i32 * soft_pitch, soft_y, soft_w, soft_h),
+                "{model} softkey {i}"
+            );
         }
-        assert!(th.softkey_rect(3).right() <= th.width && soft_y + soft_h <= th.height, "{model}");
+        assert!(
+            th.softkey_rect(3).right() <= th.width && soft_y + soft_h <= th.height,
+            "{model}"
+        );
         // The app content area is the stock one.
-        assert_eq!(th.content_h() as u16, model.app_content_area().height, "{model}");
+        assert_eq!(
+            th.content_h() as u16,
+            model.app_content_area().height,
+            "{model}"
+        );
     }
 }
 
@@ -83,8 +113,16 @@ fn color_idle_matches_stock_rows() {
         for y in [top, top + 20, top + 35] {
             assert_eq!(c.pixel(296, y), 0x000001, "left edge at y {y}");
             assert_eq!(c.pixel(297, y), th.tab_bg, "fill at y {y}");
-            assert_eq!(c.pixel(479, y), th.tab_bg, "fill reaches the right edge at y {y}");
-            assert_ne!(c.pixel(295, y), th.tab_bg, "nothing left of the tab at y {y}");
+            assert_eq!(
+                c.pixel(479, y),
+                th.tab_bg,
+                "fill reaches the right edge at y {y}"
+            );
+            assert_ne!(
+                c.pixel(295, y),
+                th.tab_bg,
+                "nothing left of the tab at y {y}"
+            );
         }
         assert_eq!(c.pixel(400, top + 39), 0x000001, "bottom edge");
         // The lower-left corner is cut.
@@ -102,16 +140,40 @@ fn color_idle_matches_stock_rows() {
         assert_eq!(c.pixel(x, 250), th.sk_edge, "key {i} left edge");
         assert_eq!(c.pixel(x + 103, 250), th.sk_edge, "key {i} right edge");
         assert_eq!(c.pixel(x + 1, 247), th.sk_bg, "key {i} fill");
-        assert_ne!(c.pixel(x - 1, 250), th.sk_edge, "key {i}: nothing left of it");
-        assert_ne!(c.pixel(x + 104, 250), th.sk_edge, "key {i}: nothing right of it");
+        assert_ne!(
+            c.pixel(x - 1, 250),
+            th.sk_edge,
+            "key {i}: nothing left of it"
+        );
+        assert_ne!(
+            c.pixel(x + 104, 250),
+            th.sk_edge,
+            "key {i}: nothing right of it"
+        );
         assert_eq!(c.pixel(x + 50, 244), th.sk_edge, "key {i} top edge");
-        assert_ne!(c.pixel(x + 50, 243), th.sk_edge, "key {i}: nothing above it");
+        assert_ne!(
+            c.pixel(x + 50, 243),
+            th.sk_edge,
+            "key {i}: nothing above it"
+        );
         // The point: filled at the center two rows above the tip, empty
         // at the same row near the corner, and nothing below y 268.
         assert_eq!(c.pixel(x + 52, 266), th.sk_bg, "key {i} point");
-        assert_ne!(c.pixel(x + 52, 268), c.pixel(x + 52, 270), "key {i} tip at y 268");
-        assert_ne!(c.pixel(x + 5, 266), th.sk_bg, "key {i}: the corner is cut away");
-        assert_eq!(c.pixel(x + 52, 269), c.pixel(x - 2, 269), "key {i}: nothing below the tip");
+        assert_ne!(
+            c.pixel(x + 52, 268),
+            c.pixel(x + 52, 270),
+            "key {i} tip at y 268"
+        );
+        assert_ne!(
+            c.pixel(x + 5, 266),
+            th.sk_bg,
+            "key {i}: the corner is cut away"
+        );
+        assert_eq!(
+            c.pixel(x + 52, 269),
+            c.pixel(x - 2, 269),
+            "key {i}: nothing below the tip"
+        );
     }
 
     // The clock: stock digits occupy x 68..222, y 89..152; the date
@@ -128,7 +190,12 @@ fn color_idle_matches_stock_rows() {
         (l, t, r, b)
     };
     let close = |got: (i32, i32, i32, i32), want: (i32, i32, i32, i32), what: &str| {
-        for (g, w) in [(got.0, want.0), (got.1, want.1), (got.2, want.2), (got.3, want.3)] {
+        for (g, w) in [
+            (got.0, want.0),
+            (got.1, want.1),
+            (got.2, want.2),
+            (got.3, want.3),
+        ] {
             assert!((g - w).abs() <= 3, "{what}: got {got:?}, stock {want:?}");
         }
     };
@@ -147,7 +214,11 @@ fn color_idle_matches_stock_rows() {
 /// side).
 #[test]
 fn gray_idle_rows() {
-    for (model, tab_x, soft_y, pitch) in [(Model::D40, 114, 103, 60), (Model::D50, 114, 103, 60), (Model::D70, 160, 141, 80)] {
+    for (model, tab_x, soft_y, pitch) in [
+        (Model::D40, 114, 103, 60),
+        (Model::D50, 114, 103, 60),
+        (Model::D70, 160, 141, 80),
+    ] {
         let ui = idle(model, 2);
         let c = ui.canvas();
         let (w, h) = (c.width(), c.height());
@@ -207,12 +278,23 @@ fn boot_screen_has_a_loading_bar_and_no_softkeys() {
         // No softkey shapes: where the idle screen has them, the boot
         // screen has only its background.
         let mid = bar.y + bar.h / 2;
-        let background = if th.gray { 0xFFFFFF } else { ui.canvas().pixel(bar.x - 6, mid) };
+        let background = if th.gray {
+            0xFFFFFF
+        } else {
+            ui.canvas().pixel(bar.x - 6, mid)
+        };
         for i in 0..4 {
             let r = th.softkey_rect(i);
-            for (x, y) in [(r.x + r.w / 2, r.y + 3), (r.x + 2, r.y + 3), (r.x + r.w / 2, r.y)] {
+            for (x, y) in [
+                (r.x + r.w / 2, r.y + 3),
+                (r.x + 2, r.y + 3),
+                (r.x + r.w / 2, r.y),
+            ] {
                 let p = ui.canvas().pixel(x, y);
-                assert!(p != th.sk_bg && p != th.sk_edge, "{model} softkey {i} at {x},{y}: {p:06x}");
+                assert!(
+                    p != th.sk_bg && p != th.sk_edge,
+                    "{model} softkey {i} at {x},{y}: {p:06x}"
+                );
                 if th.gray {
                     assert_eq!(p, background, "{model} softkey {i} at {x},{y}");
                 }
@@ -227,12 +309,32 @@ fn boot_screen_has_a_loading_bar_and_no_softkeys() {
         };
         assert!(!filled(&ui, 50), "{model}");
         if th.gray {
-            assert_eq!(ui.canvas().pixel(bar.x + bar.w / 2, bar.y), th.fg, "{model}");
-            assert_eq!(ui.canvas().pixel(bar.x, bar.y), background, "{model}: the corner pixel is left out");
-            assert_eq!(ui.canvas().pixel(bar.x + bar.w / 2, bar.y + 1), background, "{model}");
+            assert_eq!(
+                ui.canvas().pixel(bar.x + bar.w / 2, bar.y),
+                th.fg,
+                "{model}"
+            );
+            assert_eq!(
+                ui.canvas().pixel(bar.x, bar.y),
+                background,
+                "{model}: the corner pixel is left out"
+            );
+            assert_eq!(
+                ui.canvas().pixel(bar.x + bar.w / 2, bar.y + 1),
+                background,
+                "{model}"
+            );
         } else {
-            assert_eq!(ui.canvas().pixel(bar.x + bar.w / 2, mid), th.load_track, "{model}");
-            assert_ne!(ui.canvas().pixel(bar.x, bar.y), th.load_track, "{model}: the end is round");
+            assert_eq!(
+                ui.canvas().pixel(bar.x + bar.w / 2, mid),
+                th.load_track,
+                "{model}"
+            );
+            assert_ne!(
+                ui.canvas().pixel(bar.x, bar.y),
+                th.load_track,
+                "{model}: the end is round"
+            );
         }
 
         // It advances as the stages complete, in the main role's order.
@@ -272,7 +374,13 @@ fn gray_text_is_bitmap_with_a_fallback_font() {
     use opendeskphone_ui::appview::Font;
     for model in [Model::D40, Model::D70] {
         let th = Theme::for_model(model);
-        for role in [Font::Normal, Font::Bold, Font::Small, Font::Title, Font::Large] {
+        for role in [
+            Font::Normal,
+            Font::Bold,
+            Font::Small,
+            Font::Title,
+            Font::Large,
+        ] {
             let f = th.font(role);
             assert_eq!(f.bits, 1, "{model} {role:?}: a bitmap font");
             // Latin text with accents comes from the face itself.
@@ -285,15 +393,27 @@ fn gray_text_is_bitmap_with_a_fallback_font() {
             let fallback = f.fallback.expect("a fallback font");
             for ch in "Жанна Ωέγα".chars().filter(|c| *c != ' ') {
                 let (from, g) = f.glyph_or_fallback(ch).unwrap();
-                assert!(std::ptr::eq(from, fallback) && g.ch as u32 == ch as u32, "{model} {role:?}: {ch:?}");
+                assert!(
+                    std::ptr::eq(from, fallback) && g.ch as u32 == ch as u32,
+                    "{model} {role:?}: {ch:?}"
+                );
             }
             let (from, g) = f.glyph_or_fallback('漢').unwrap();
-            assert!(std::ptr::eq(from, fallback) && g.ch == 0xFFFD, "{model} {role:?}");
+            assert!(
+                std::ptr::eq(from, fallback) && g.ch == 0xFFFD,
+                "{model} {role:?}"
+            );
             // The fallback's line fits in the face's.
-            assert!(fallback.ascent <= f.ascent && fallback.descent <= f.descent, "{model} {role:?}");
+            assert!(
+                fallback.ascent <= f.ascent && fallback.descent <= f.descent,
+                "{model} {role:?}"
+            );
             // Digits have one width.
             let w = f.width("0");
-            assert!("123456789".chars().all(|d| f.width(&d.to_string()) == w), "{model} {role:?}");
+            assert!(
+                "123456789".chars().all(|d| f.width(&d.to_string()) == w),
+                "{model} {role:?}"
+            );
         }
         assert_eq!(th.clock_font().bits, 1, "{model}");
     }

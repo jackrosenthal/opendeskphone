@@ -7,8 +7,8 @@
 
 use std::time::{Duration, Instant};
 
-use super::link::{nap, EhsHost, HeadsetAction, Identity, PhoneStatus, Timing};
 use super::EhsPort;
+use super::link::{EhsHost, HeadsetAction, Identity, PhoneStatus, Timing, nap};
 use crate::Result;
 
 // Framing and answers.
@@ -78,7 +78,17 @@ pub enum State {
 /// Events the daemon accepts from a headset; anything else forces a new
 /// initialization.
 fn known_event(b: u8) -> bool {
-    matches!(b, EV_REJECT_CALL | EV_MUTE_OFF | TEST | INIT | EV_MUTE_ON | EV_REDIAL | EV_GO_OFF_HOOK | EV_GO_ON_HOOK)
+    matches!(
+        b,
+        EV_REJECT_CALL
+            | EV_MUTE_OFF
+            | TEST
+            | INIT
+            | EV_MUTE_ON
+            | EV_REDIAL
+            | EV_GO_OFF_HOOK
+            | EV_GO_ON_HOOK
+    )
 }
 
 /// The answer to a headset event, from the stock event loop's table.
@@ -103,7 +113,14 @@ pub struct Reaction {
 pub fn react(state: State, event: u8, bluetooth: bool) -> Reaction {
     use HeadsetAction::*;
     use State::*;
-    let mut r = Reaction { answer: Some(ACK), action: None, then: None, send: None, state, reinit: false };
+    let mut r = Reaction {
+        answer: Some(ACK),
+        action: None,
+        then: None,
+        send: None,
+        state,
+        reinit: false,
+    };
     let hang_up = |r: &mut Reaction| {
         r.send = Some(CALL_INACTIVE);
         r.state = Disconnected;
@@ -217,7 +234,11 @@ impl Line<'_> {
     fn send(&mut self, cmd: u8) -> Result<bool> {
         for _ in 0..ATTEMPTS {
             self.put(cmd)?;
-            let wanted: &[u8] = if cmd == INIT { &[INIT_ACK] } else { &[ACK, NACK] };
+            let wanted: &[u8] = if cmd == INIT {
+                &[INIT_ACK]
+            } else {
+                &[ACK, NACK]
+            };
             match self.response(wanted, self.response)? {
                 Some(INIT_ACK) | Some(ACK) => return Ok(true),
                 _ => {}
@@ -271,7 +292,12 @@ impl Line<'_> {
 
 /// Probes for a Jabra adapter: a ping with the detection timeout.
 pub fn detect(port: &mut dyn EhsPort, timing: &Timing) -> Result<bool> {
-    Line { port, response: timing.jabra_response, last_rx: Instant::now() }.ping(timing.jabra_detect)
+    Line {
+        port,
+        response: timing.jabra_response,
+        last_rx: Instant::now(),
+    }
+    .ping(timing.jabra_detect)
 }
 
 struct Engine<'a> {
@@ -303,7 +329,9 @@ impl Engine<'_> {
                 if self.state == Connected {
                     self.step(MUTE_ACTIVE, ConnectedMuted)?;
                 }
-            } else if !(before_call && self.step(CALL_ACTIVE, Connected)?) && self.state == ConnectedMuted {
+            } else if !(before_call && self.step(CALL_ACTIVE, Connected)?)
+                && self.state == ConnectedMuted
+            {
                 self.step(MUTE_INACTIVE, Connected)?;
             }
         } else if self.state != Disconnected {
@@ -348,7 +376,12 @@ impl Engine<'_> {
 
     /// `INIT` and the capability exchanges.  `Ok(false)` when the adapter
     /// does not answer `INIT`, or the host asked to stop.
-    fn init(&mut self, identity: Identity, timing: &Timing, host: &mut dyn EhsHost) -> Result<bool> {
+    fn init(
+        &mut self,
+        identity: Identity,
+        timing: &Timing,
+        host: &mut dyn EhsHost,
+    ) -> Result<bool> {
         loop {
             if host.stop() || !self.line.send(INIT)? {
                 return Ok(false);
@@ -361,7 +394,9 @@ impl Engine<'_> {
                 if !nap(host, timing.jabra_after_caps) {
                     return Ok(false);
                 }
-                if self.line.ping(timing.jabra_response)? && self.line.exchange(CAP_RES, &CAP_RES_PAYLOAD)? {
+                if self.line.ping(timing.jabra_response)?
+                    && self.line.exchange(CAP_RES, &CAP_RES_PAYLOAD)?
+                {
                     return Ok(true);
                 }
             }
@@ -371,9 +406,22 @@ impl Engine<'_> {
 
 /// Runs the protocol with a detected adapter until it stops answering or
 /// the host asks to stop.
-pub fn event_loop(port: &mut dyn EhsPort, identity: Identity, timing: &Timing, host: &mut dyn EhsHost) -> Result<()> {
-    let line = Line { port, response: timing.jabra_response, last_rx: Instant::now() };
-    let mut e = Engine { line, state: State::Disconnected, seen: PhoneStatus::default() };
+pub fn event_loop(
+    port: &mut dyn EhsPort,
+    identity: Identity,
+    timing: &Timing,
+    host: &mut dyn EhsHost,
+) -> Result<()> {
+    let line = Line {
+        port,
+        response: timing.jabra_response,
+        last_rx: Instant::now(),
+    };
+    let mut e = Engine {
+        line,
+        state: State::Disconnected,
+        seen: PhoneStatus::default(),
+    };
     let mut needs_init = true;
     loop {
         if host.stop() {

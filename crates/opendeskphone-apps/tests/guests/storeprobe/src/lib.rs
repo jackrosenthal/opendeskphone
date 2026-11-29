@@ -39,9 +39,19 @@ impl StoreProbe {
         log_info(&format!("store in reach; the user is {who:?}"));
         match self.role.as_str() {
             "writer" => {
-                let id = pending(storage::set(StorageLocation::PbxShared, "greeting", GREETING, None));
+                let id = pending(storage::set(
+                    StorageLocation::PbxShared,
+                    "greeting",
+                    GREETING,
+                    None,
+                ));
                 self.asked.push((id, "greeting"));
-                let id = pending(storage::set(StorageLocation::PbxPrivate, "progress", PROGRESS, None));
+                let id = pending(storage::set(
+                    StorageLocation::PbxPrivate,
+                    "progress",
+                    PROGRESS,
+                    None,
+                ));
                 self.asked.push((id, "progress"));
             }
             "reader" => self.read(),
@@ -83,7 +93,9 @@ impl App for StoreProbe {
                 }
             }
             Event::Storage((id, outcome)) => {
-                let Some(at) = self.asked.iter().position(|(i, _)| *i == id) else { return };
+                let Some(at) = self.asked.iter().position(|(i, _)| *i == id) else {
+                    return;
+                };
                 let (_, key) = self.asked.remove(at);
                 let text = |value: &[u8]| String::from_utf8_lossy(value).into_owned();
                 let said = match outcome {

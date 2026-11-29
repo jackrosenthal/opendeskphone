@@ -114,7 +114,10 @@ fn close(fd: isize) {
 
 fn write_all(fd: isize, mut data: &[u8]) -> bool {
     while !data.is_empty() {
-        let n = sys(SYS_WRITE, [fd as usize, data.as_ptr() as usize, data.len(), 0, 0]);
+        let n = sys(
+            SYS_WRITE,
+            [fd as usize, data.as_ptr() as usize, data.len(), 0, 0],
+        );
         if n <= 0 {
             return false;
         }
@@ -127,7 +130,16 @@ fn write_all(fd: isize, mut data: &[u8]) -> bool {
 fn read_some(fd: isize, buf: &mut [u8]) -> Option<usize> {
     let mut n = 0;
     while n < buf.len() {
-        let k = sys(SYS_READ, [fd as usize, buf[n..].as_mut_ptr() as usize, buf.len() - n, 0, 0]);
+        let k = sys(
+            SYS_READ,
+            [
+                fd as usize,
+                buf[n..].as_mut_ptr() as usize,
+                buf.len() - n,
+                0,
+                0,
+            ],
+        );
         if k < 0 {
             return None;
         }
@@ -151,7 +163,16 @@ fn read_text<'a>(path: &str, buf: &'a mut [u8]) -> &'a str {
 }
 
 fn mount(source: &CStr<64>, target: &str, fstype: Option<&CStr<64>>, flags: usize) -> isize {
-    sys(SYS_MOUNT, [source.ptr(), c(target).ptr(), fstype.map_or(0, |f| f.ptr()), flags, 0])
+    sys(
+        SYS_MOUNT,
+        [
+            source.ptr(),
+            c(target).ptr(),
+            fstype.map_or(0, |f| f.ptr()),
+            flags,
+            0,
+        ],
+    )
 }
 
 fn sleep(seconds: usize) {
@@ -243,18 +264,30 @@ impl CtrlDev {
             return None;
         }
         let mut info = MtdInfoUser::default();
-        if sys(SYS_IOCTL, [fd as usize, MEMGETINFO, &mut info as *mut _ as usize, 0, 0]) < 0 {
+        if sys(
+            SYS_IOCTL,
+            [fd as usize, MEMGETINFO, &mut info as *mut _ as usize, 0, 0],
+        ) < 0
+        {
             close(fd);
             return None;
         }
         Some(CtrlDev {
             fd,
-            geometry: Geometry { size: info.size as u64, erase_size: info.erasesize, write_size: info.writesize.max(1) },
+            geometry: Geometry {
+                size: info.size as u64,
+                erase_size: info.erasesize,
+                write_size: info.writesize.max(1),
+            },
         })
     }
 
     fn seek(&mut self, offset: u64) -> Result<(), ()> {
-        if sys(SYS_LSEEK, [self.fd as usize, offset as usize, 0, 0, 0]) < 0 { Err(()) } else { Ok(()) }
+        if sys(SYS_LSEEK, [self.fd as usize, offset as usize, 0, 0, 0]) < 0 {
+            Err(())
+        } else {
+            Ok(())
+        }
     }
 }
 
@@ -267,7 +300,16 @@ impl Flash for CtrlDev {
 
     fn is_bad(&mut self, offset: u64) -> Result<bool, ()> {
         let mut off = offset as i64;
-        match sys(SYS_IOCTL, [self.fd as usize, MEMGETBADBLOCK, &mut off as *mut _ as usize, 0, 0]) {
+        match sys(
+            SYS_IOCTL,
+            [
+                self.fd as usize,
+                MEMGETBADBLOCK,
+                &mut off as *mut _ as usize,
+                0,
+                0,
+            ],
+        ) {
             r if r < 0 => Err(()),
             r => Ok(r > 0),
         }
@@ -275,12 +317,24 @@ impl Flash for CtrlDev {
 
     fn read(&mut self, offset: u64, buf: &mut [u8]) -> Result<(), ()> {
         self.seek(offset)?;
-        if read_some(self.fd, buf) == Some(buf.len()) { Ok(()) } else { Err(()) }
+        if read_some(self.fd, buf) == Some(buf.len()) {
+            Ok(())
+        } else {
+            Err(())
+        }
     }
 
     fn erase(&mut self, offset: u64) -> Result<(), ()> {
         let mut e = [offset as u32, self.geometry.erase_size];
-        if sys(SYS_IOCTL, [self.fd as usize, MEMERASE, e.as_mut_ptr() as usize, 0, 0]) < 0 { Err(()) } else { Ok(()) }
+        if sys(
+            SYS_IOCTL,
+            [self.fd as usize, MEMERASE, e.as_mut_ptr() as usize, 0, 0],
+        ) < 0
+        {
+            Err(())
+        } else {
+            Ok(())
+        }
     }
 
     /// Whole pages only, which is all the `ctrl` writer asks for.
@@ -289,7 +343,11 @@ impl Flash for CtrlDev {
             return Err(());
         }
         self.seek(offset)?;
-        if write_all(self.fd, data) { Ok(()) } else { Err(()) }
+        if write_all(self.fd, data) {
+            Ok(())
+        } else {
+            Err(())
+        }
     }
 }
 
@@ -328,7 +386,11 @@ fn store(trial: &Trial) -> bool {
 /// all there is to boot.
 fn go_back(t: &mut OnTrial, why: &str) {
     let previous = t.trial.previous_bank as usize;
-    say(&[why, ": going back to bank ", if previous == 0 { "A" } else { "B" }]);
+    say(&[
+        why,
+        ": going back to bank ",
+        if previous == 0 { "A" } else { "B" },
+    ]);
     let Ok(scan) = opendeskphone_ctrl::scan(&mut t.ctrl) else {
         say(&["ctrl cannot be read"]);
         return;
@@ -367,7 +429,11 @@ fn give_up(trial: &mut Option<OnTrial>, why: &str) -> ! {
 /// Entered from the C library's start-up code with the kernel's arguments
 /// and environment.
 #[unsafe(no_mangle)]
-unsafe extern "C" fn main(argc: i32, argv: *const *const c_char, envp: *const *const c_char) -> i32 {
+unsafe extern "C" fn main(
+    argc: i32,
+    argv: *const *const c_char,
+    envp: *const *const c_char,
+) -> i32 {
     let argc = argc.max(0) as usize;
 
     mount(&c("proc"), "/proc", Some(&c("proc")), 0);
@@ -385,7 +451,12 @@ unsafe extern "C" fn main(argc: i32, argv: *const *const c_char, envp: *const *c
     let mut nvdata = false;
     let running = boot::running_bank(cmdline, proc_mtd);
     if running.is_some() {
-        nvdata = mount(&c("mtd:nvdata"), NVDATA, Some(&c("jffs2")), MS_NOATIME | MS_NOSUID | MS_NODEV) == 0;
+        nvdata = mount(
+            &c("mtd:nvdata"),
+            NVDATA,
+            Some(&c("jffs2")),
+            MS_NOATIME | MS_NOSUID | MS_NODEV,
+        ) == 0;
         if !nvdata {
             say(&["nvdata does not mount; the trial record cannot be read"]);
         }
@@ -408,7 +479,11 @@ unsafe extern "C" fn main(argc: i32, argv: *const *const c_char, envp: *const *c
             }
             match CtrlDev::open(proc_mtd) {
                 Some(ctrl) => {
-                    let mut t = OnTrial { trial, ctrl, repl: boot::replication(cmdline) };
+                    let mut t = OnTrial {
+                        trial,
+                        ctrl,
+                        repl: boot::replication(cmdline),
+                    };
                     if used_up {
                         go_back(&mut t, "trial boots used up");
                     }
@@ -423,8 +498,13 @@ unsafe extern "C" fn main(argc: i32, argv: *const *const c_char, envp: *const *c
     let Some(root) = boot::param(cmdline, "root=").and_then(|r| CStr::<64>::new(&[r])) else {
         give_up(&mut on_trial, "no root= on the command line")
     };
-    let fstype = CStr::<64>::new(&[boot::param(cmdline, "rootfstype=").unwrap_or("jffs2")]).unwrap_or(c("jffs2"));
-    let flags = if boot::read_only(cmdline) { MS_RDONLY } else { 0 };
+    let fstype = CStr::<64>::new(&[boot::param(cmdline, "rootfstype=").unwrap_or("jffs2")])
+        .unwrap_or(c("jffs2"));
+    let flags = if boot::read_only(cmdline) {
+        MS_RDONLY
+    } else {
+        0
+    };
     if mount(&root, "/root", Some(&fstype), flags) != 0 {
         give_up(&mut on_trial, "the root file system does not mount");
     }
@@ -438,7 +518,12 @@ unsafe extern "C" fn main(argc: i32, argv: *const *const c_char, envp: *const *c
     }
 
     // nvdata goes along, mounted; the init role finds it at /nvdata.
-    if nvdata && sys(SYS_MOUNT, [c(NVDATA).ptr(), c("/root/nvdata").ptr(), 0, MS_MOVE, 0]) != 0 {
+    if nvdata
+        && sys(
+            SYS_MOUNT,
+            [c(NVDATA).ptr(), c("/root/nvdata").ptr(), 0, MS_MOVE, 0],
+        ) != 0
+    {
         sys(SYS_UMOUNT2, [c(NVDATA).ptr(), 0, 0, 0, 0]);
     }
     sys(SYS_UMOUNT2, [c("/proc").ptr(), MNT_DETACH, 0, 0, 0]);
@@ -473,9 +558,21 @@ unsafe extern "C" fn main(argc: i32, argv: *const *const c_char, envp: *const *c
         env[n] = unsafe { *envp.add(n - 1) };
         n += 1;
     }
-    sys(SYS_EXECVE, [init_path.ptr(), args.as_ptr() as usize, env.as_ptr() as usize, 0, 0]);
+    sys(
+        SYS_EXECVE,
+        [
+            init_path.ptr(),
+            args.as_ptr() as usize,
+            env.as_ptr() as usize,
+            0,
+            0,
+        ],
+    );
     // Still here: the init could not be executed.  /dev is gone with the
     // old root; `ctrl` and the kernel log were opened before.
     sys(SYS_MKDIR, [c("/nvdata").ptr(), 0, 0, 0, 0]);
-    give_up(&mut on_trial, "the root file system's init cannot be executed")
+    give_up(
+        &mut on_trial,
+        "the root file system's init cannot be executed",
+    )
 }

@@ -24,9 +24,15 @@ fn walk(base: &Path, dir: &Path, out: &mut Vec<(String, String)>) -> Result<()> 
             continue;
         }
         // The footer is the last line: "\n<rule>\n".
-        let Some(body) = data.strip_suffix(b"\n") else { continue };
-        let Some(start) = body.iter().rposition(|b| *b == b'\n') else { continue };
-        let Ok(rule) = std::str::from_utf8(&body[start + 1..]) else { continue };
+        let Some(body) = data.strip_suffix(b"\n") else {
+            continue;
+        };
+        let Some(start) = body.iter().rposition(|b| *b == b'\n') else {
+            continue;
+        };
+        let Ok(rule) = std::str::from_utf8(&body[start + 1..]) else {
+            continue;
+        };
         if rule.is_empty() {
             continue;
         }

@@ -21,7 +21,10 @@ pub struct UpdateLock(#[allow(dead_code)] File);
 pub fn acquire(own_dir: &Path) -> Result<UpdateLock> {
     let _ = std::fs::create_dir_all(own_dir);
     let dir = File::open(own_dir).map_err(|e| {
-        UpdateError::Io(std::io::Error::new(e.kind(), format!("{} (for the update lock): {e}", own_dir.display())))
+        UpdateError::Io(std::io::Error::new(
+            e.kind(),
+            format!("{} (for the update lock): {e}", own_dir.display()),
+        ))
     })?;
     // SAFETY: `dir` is an open descriptor for the whole call.
     if unsafe { libc::flock(dir.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {

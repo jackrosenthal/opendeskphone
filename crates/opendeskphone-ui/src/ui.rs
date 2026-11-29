@@ -4,21 +4,23 @@ use crate::appview::{AppEvent, AppView};
 use crate::gfx::{Canvas, HAlign, IRect};
 use crate::screens::app::AppScreen;
 use crate::screens::calls::{CallScreen, Dialer, Purpose};
-use crate::screens::{boot, draw_screen, idle, menus, side, Cx, Nav, Screen, Soft, Tag};
+use crate::screens::{Cx, Nav, Screen, Soft, Tag, boot, draw_screen, idle, menus, side};
 use crate::skin::Theme;
-use crate::wallpaper::{self, Backdrop};
 use crate::strings as tr;
 use crate::touch::{Gesture, Hit, Recognizer};
+use crate::wallpaper::{self, Backdrop};
 use crate::widgets;
-use opendeskphone_hal::{Backlight, Blinker, Display, Hal, Input, InputEvent, Lamp, Lamps, Null, BLINK_TICK_MS};
-use opendeskphone_state::{
-    self as ds, clock, AudioPath, BlfState, CallId, CallState, Command, CommandError, Domain, Envelope, Event,
-    InputSource, Key, LampState, LineKeyBinding, Model, Notice, Phase, ProvisionPhase, Reply, Store,
-    Subsystem, Topic, TopicSet, TouchPhase, UpdatePhase, VolumeTarget,
+use opendeskphone_hal::{
+    BLINK_TICK_MS, Backlight, Blinker, Display, Hal, Input, InputEvent, Lamp, Lamps, Null,
 };
+use opendeskphone_state::{
+    self as ds, AudioPath, BlfState, CallId, CallState, Command, CommandError, Domain, Envelope,
+    Event, InputSource, Key, LampState, LineKeyBinding, Model, Notice, Phase, ProvisionPhase,
+    Reply, Store, Subsystem, Topic, TopicSet, TouchPhase, UpdatePhase, VolumeTarget, clock,
+};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::Arc;
 use std::time::Duration;
 
 use crate::dialplan::DialPlan;
@@ -173,7 +175,9 @@ impl IdleSoftkey {
     /// of the keys the phone does not have.
     pub fn touch_defaults() -> Vec<IdleSoftkey> {
         use IdleSoftkey::*;
-        vec![CallLog, Contacts, Voicemail, Redial, Dnd, Forward, Apps, Menu]
+        vec![
+            CallLog, Contacts, Voicemail, Redial, Dnd, Forward, Apps, Menu,
+        ]
     }
 }
 
@@ -186,7 +190,10 @@ fn configured_theme(model: opendeskphone_state::Model, cfg: &UiConfig) -> &'stat
         return skin;
     }
     match &cfg.wallpaper_picture {
-        Some(picture) => picture.palette.as_ref().map_or(skin, |p| skin.in_palette(p)),
+        Some(picture) => picture
+            .palette
+            .as_ref()
+            .map_or(skin, |p| skin.in_palette(p)),
         None => skin.in_wallpaper(wallpaper::find_or_default(&cfg.theme)),
     }
 }
@@ -267,9 +274,22 @@ impl MotionCost {
     /// wallpaper to draw its frame, the rest to bring what the frame
     /// changed to the display), or, with `drawing` `None`, with the screen
     /// drawn whole.
-    fn frame(&mut self, id: &'static str, every: u64, started: u64, drawing: Option<Duration>, time: Duration) {
+    fn frame(
+        &mut self,
+        id: &'static str,
+        every: u64,
+        started: u64,
+        drawing: Option<Duration>,
+        time: Duration,
+    ) {
         if self.id != id {
-            *self = MotionCost { id, first: time, since: started, last: started, ..MotionCost::default() };
+            *self = MotionCost {
+                id,
+                first: time,
+                since: started,
+                last: started,
+                ..MotionCost::default()
+            };
             return;
         }
         if self.frames >= Self::FRAMES {
@@ -408,7 +428,10 @@ pub const TRIAL_COVER_MAX_SECS: u64 = 300;
 /// How far the Wi-Fi adapter's firmware update is while the update covers
 /// the screen.  A call goes over the update.
 fn adapter_cover(st: &ds::State) -> Option<u8> {
-    st.network.wifi.adapter_update.filter(|_| st.calls.is_idle())
+    st.network
+        .wifi
+        .adapter_update
+        .filter(|_| st.calls.is_idle())
 }
 
 fn adapter_failure_text(f: ds::AdapterUpdateFailure) -> &'static str {
@@ -487,7 +510,12 @@ const REPEAT_MS: u64 = 80;
 /// label.  More than four actions page three at a time behind "More".
 fn soft_slots(keys: &[Soft], page: u8) -> [(u32, String); 4] {
     const MORE: u32 = u32::MAX;
-    let mut out = [(0, String::new()), (0, String::new()), (0, String::new()), (0, String::new())];
+    let mut out = [
+        (0, String::new()),
+        (0, String::new()),
+        (0, String::new()),
+        (0, String::new()),
+    ];
     if keys.len() <= 4 {
         for (i, k) in keys.iter().enumerate() {
             out[i] = k.clone();
@@ -508,7 +536,10 @@ fn soft_slots(keys: &[Soft], page: u8) -> [(u32, String); 4] {
 /// leave empty (a screen puts "Back" at the fourth key), and all of them:
 /// they take as many rows as they need, and there is no "More".
 fn touch_soft_slots(keys: &[Soft]) -> Vec<Soft> {
-    keys.iter().filter(|(id, label)| *id != 0 && !label.is_empty()).cloned().collect()
+    keys.iter()
+        .filter(|(id, label)| *id != 0 && !label.is_empty())
+        .cloned()
+        .collect()
 }
 
 impl Stack {
@@ -536,15 +567,23 @@ impl Stack {
     fn wanted(&mut self, st: &ds::State, now_ms: u64) -> BaseKind {
         let kind = base_kind(st);
         let covered = matches!(st.update.trial, ds::TrialBoot::Pending { .. })
-            && now_ms < *self.cover_until.get_or_insert(now_ms + TRIAL_COVER_MAX_SECS * 1000);
-        if covered && matches!(kind, BaseKind::Idle | BaseKind::Provision) { BaseKind::Finishing } else { kind }
+            && now_ms
+                < *self
+                    .cover_until
+                    .get_or_insert(now_ms + TRIAL_COVER_MAX_SECS * 1000);
+        if covered && matches!(kind, BaseKind::Idle | BaseKind::Provision) {
+            BaseKind::Finishing
+        } else {
+            kind
+        }
     }
 
     /// Whether going off-hook with no call opens the dialer: on the idle
     /// screen, and on the trial cover when the idle screen is what it
     /// covers (the cover never stands between the user and a call).
     fn dial_base(&self, st: &ds::State) -> bool {
-        self.kind == BaseKind::Idle || (self.kind == BaseKind::Finishing && base_kind(st) == BaseKind::Idle)
+        self.kind == BaseKind::Idle
+            || (self.kind == BaseKind::Finishing && base_kind(st) == BaseKind::Idle)
     }
 
     fn top(&mut self) -> &mut Box<dyn Screen> {
@@ -593,7 +632,12 @@ impl Stack {
             Nav::Pop => self.pop(cx),
             Nav::Home => {
                 // Back to the base, but never hide a live call.
-                let keep = self.stack.iter().position(|s| s.tag() == Tag::Call).map(|i| i + 1).unwrap_or(0);
+                let keep = self
+                    .stack
+                    .iter()
+                    .position(|s| s.tag() == Tag::Call)
+                    .map(|i| i + 1)
+                    .unwrap_or(0);
                 self.truncate(cx, keep);
             }
         }
@@ -685,7 +729,11 @@ impl Stack {
     }
 
     fn open_app(&mut self, cx: &Cx, view: AppView) {
-        if let Some(i) = self.stack.iter().position(|s| s.app_name() == Some(view.name())) {
+        if let Some(i) = self
+            .stack
+            .iter()
+            .position(|s| s.app_name() == Some(view.name()))
+        {
             let mut s = self.stack.remove(i);
             s.leave(cx);
         }
@@ -708,13 +756,25 @@ impl Stack {
         let e = cx.st.presence.get(entry);
         // As stock: a press dials the contact whatever its state, unless
         // the contact is one whose ringing calls this phone may pick up.
-        if e.is_some_and(|e| e.pickup_ringing && matches!(e.state, BlfState::Ringing | BlfState::OnHoldRinging)) {
-            cx.post(Command::Pickup { blf_entry: entry.to_string() });
+        if e.is_some_and(|e| {
+            e.pickup_ringing && matches!(e.state, BlfState::Ringing | BlfState::OnHoldRinging)
+        }) {
+            cx.post(Command::Pickup {
+                blf_entry: entry.to_string(),
+            });
             return;
         }
-        let number = if number.is_empty() { e.map(|e| e.number.as_str()).unwrap_or("") } else { number };
+        let number = if number.is_empty() {
+            e.map(|e| e.number.as_str()).unwrap_or("")
+        } else {
+            number
+        };
         if !number.is_empty() {
-            cx.post(Command::Dial { target: number.to_string(), account: e.and_then(|e| e.account), path: None });
+            cx.post(Command::Dial {
+                target: number.to_string(),
+                account: e.and_then(|e| e.account),
+                path: None,
+            });
         }
     }
 
@@ -724,21 +784,35 @@ impl Stack {
         let calls = &st.calls;
         let live = !calls.is_idle();
         let ringing = calls.ringing().next().map(|c| c.id);
-        let focused = calls.focused().filter(|c| !c.state.is_ended()).or_else(|| calls.live().next());
+        let focused = calls
+            .focused()
+            .filter(|c| !c.state.is_ended())
+            .or_else(|| calls.live().next());
         let idle_base = self.kind == BaseKind::Idle;
         let dial_base = self.dial_base(st);
         match key {
-            Key::Mute if live => cx.post(Command::SetMute { on: !st.audio.muted }),
+            Key::Mute if live => cx.post(Command::SetMute {
+                on: !st.audio.muted,
+            }),
             Key::Speaker | Key::Headset => {
-                let path = if key == Key::Speaker { AudioPath::Speaker } else { AudioPath::Headset };
+                let path = if key == Key::Speaker {
+                    AudioPath::Speaker
+                } else {
+                    AudioPath::Headset
+                };
                 if let Some(call) = ringing {
-                    cx.post(Command::Answer { call, path: Some(path) });
+                    cx.post(Command::Answer {
+                        call,
+                        path: Some(path),
+                    });
                 } else if let (true, Some(call)) = (live, focused) {
                     if st.audio.path == path {
                         // Leaving the path: back to the handset if it is
                         // lifted, else the call ends.
                         if cx.off_hook {
-                            cx.post(Command::SetAudioPath { path: AudioPath::Handset });
+                            cx.post(Command::SetAudioPath {
+                                path: AudioPath::Handset,
+                            });
                         } else {
                             cx.post(Command::Hangup { call: call.id });
                         }
@@ -753,7 +827,9 @@ impl Stack {
                     let d = Dialer::off_hook(cx, path, None);
                     self.push(cx, Box::new(d));
                 } else if key == Key::Headset {
-                    cx.post(Command::SetHeadsetMode { on: !st.audio.headset_mode });
+                    cx.post(Command::SetHeadsetMode {
+                        on: !st.audio.headset_mode,
+                    });
                 }
             }
             Key::Hold | Key::Transfer | Key::Conference if live => {
@@ -778,10 +854,13 @@ impl Stack {
                         if let Some(call) = k.calls.first() {
                             let c = calls.get(*call);
                             match c.map(|c| &c.state) {
-                                Some(CallState::Ringing) => {
-                                    cx.post(Command::Answer { call: *call, path: cx.off_hook.then_some(AudioPath::Handset) })
+                                Some(CallState::Ringing) => cx.post(Command::Answer {
+                                    call: *call,
+                                    path: cx.off_hook.then_some(AudioPath::Handset),
+                                }),
+                                Some(CallState::Held { .. }) => {
+                                    cx.post(Command::Resume { call: *call })
                                 }
-                                Some(CallState::Held { .. }) => cx.post(Command::Resume { call: *call }),
                                 _ => cx.post(Command::Focus { call: *call }),
                             }
                             self.raise_call_screen(cx);
@@ -797,7 +876,10 @@ impl Stack {
                             self.apply(cx, Nav::Home);
                             self.push(cx, Box::new(d));
                         } else if live {
-                            let mut d = Dialer::new(Purpose::Conference(focused.map(|c| c.id).unwrap_or(CallId(0))), Some(*a));
+                            let mut d = Dialer::new(
+                                Purpose::Conference(focused.map(|c| c.id).unwrap_or(CallId(0))),
+                                Some(*a),
+                            );
                             d.text.clear();
                             self.push(cx, Box::new(d));
                         }
@@ -808,7 +890,12 @@ impl Stack {
             }
             Key::Blf(n) => {
                 let page = st.keys.rapid_page;
-                if let Some(k) = st.keys.rapid_dial.iter().find(|k| k.index + 1 == n && k.page == page) {
+                if let Some(k) = st
+                    .keys
+                    .rapid_dial
+                    .iter()
+                    .find(|k| k.index + 1 == n && k.page == page)
+                {
                     self.blf_press(cx, &k.entry, &k.number);
                 }
             }
@@ -820,7 +907,9 @@ impl Stack {
             }
             Key::Menu if idle_base => self.push(cx, menus::main_menu()),
             Key::Apps if idle_base => self.push(cx, menus::launcher()),
-            Key::Contacts => cx.post(Command::LaunchApp { name: "contacts".into() }),
+            Key::Contacts => cx.post(Command::LaunchApp {
+                name: "contacts".into(),
+            }),
             Key::Status | Key::Info if idle_base => self.push(cx, menus::about()),
             Key::Cancel => self.pop(cx),
             _ => {}
@@ -837,9 +926,14 @@ impl Stack {
         let calls = &cx.st.calls;
         if off_hook {
             if let Some(call) = calls.ringing().next() {
-                cx.post(Command::Answer { call: call.id, path: Some(AudioPath::Handset) });
+                cx.post(Command::Answer {
+                    call: call.id,
+                    path: Some(AudioPath::Handset),
+                });
             } else if !calls.is_idle() {
-                cx.post(Command::SetAudioPath { path: AudioPath::Handset });
+                cx.post(Command::SetAudioPath {
+                    path: AudioPath::Handset,
+                });
             } else if self.dial_base(cx.st) {
                 let d = Dialer::off_hook(cx, AudioPath::Handset, None);
                 self.push(cx, Box::new(d));
@@ -850,14 +944,22 @@ impl Stack {
             if matches!(path, AudioPath::Handset | AudioPath::None) {
                 let target = calls
                     .focused()
-                    .filter(|c| !c.state.is_ended() && c.state != CallState::Ringing && !c.state.is_held())
-                    .or_else(|| calls.live().find(|c| c.state != CallState::Ringing && !c.state.is_held()));
+                    .filter(|c| {
+                        !c.state.is_ended() && c.state != CallState::Ringing && !c.state.is_held()
+                    })
+                    .or_else(|| {
+                        calls
+                            .live()
+                            .find(|c| c.state != CallState::Ringing && !c.state.is_held())
+                    });
                 if let Some(c) = target {
                     cx.post(Command::Hangup { call: c.id });
                 }
             }
         } else if path == AudioPath::Handset {
-            cx.post(Command::SetAudioPath { path: AudioPath::None });
+            cx.post(Command::SetAudioPath {
+                path: AudioPath::None,
+            });
         }
     }
 }
@@ -975,12 +1077,17 @@ impl Ui {
         let th = configured_theme(model, &cfg);
         let size = model.main_screen();
         let main = Canvas::new(size.width, size.height, th.gray);
-        let side = model.side_screen().map(|s| Canvas::new(s.width, s.height, th.gray));
+        let side = model
+            .side_screen()
+            .map(|s| Canvas::new(s.width, s.height, th.gray));
         cfg.contrast_max = backlight.max_contrast(opendeskphone_hal::Screen::Main);
         let (tx, rx) = mpsc::channel();
         let state_pending = Arc::new(AtomicBool::new(false));
         // Everything except our own topic and the log.
-        let topics: TopicSet = Topic::ALL.into_iter().filter(|t| !matches!(t, Topic::Ui | Topic::Log)).collect();
+        let topics: TopicSet = Topic::ALL
+            .into_iter()
+            .filter(|t| !matches!(t, Topic::Ui | Topic::Log))
+            .collect();
         let guard = {
             let tx = tx.clone();
             let pending = state_pending.clone();
@@ -1057,7 +1164,10 @@ impl Ui {
 
     /// A handle for other threads.
     pub fn handle(&self) -> UiHandle {
-        UiHandle { tx: self.tx.clone(), theme: self.theme_cell.clone() }
+        UiHandle {
+            tx: self.tx.clone(),
+            theme: self.theme_cell.clone(),
+        }
     }
 
     /// Freezes the clock the screens see (snapshot tests): monotonic
@@ -1106,7 +1216,8 @@ impl Ui {
     }
 
     fn now(&self) -> (u64, u64) {
-        self.fixed_time.unwrap_or_else(|| (clock::mono_ms(), clock::unix_secs()))
+        self.fixed_time
+            .unwrap_or_else(|| (clock::mono_ms(), clock::unix_secs()))
     }
 
     /// Runs `f` with a screen context and the navigation stack.
@@ -1137,7 +1248,8 @@ impl Ui {
     /// The raw level of a screen's backlight for a brightness setting,
     /// by the stock table of the model.
     fn hw_level(&self, screen: opendeskphone_hal::Screen, brightness: u8) -> u8 {
-        opendeskphone_hal::backlight_level(self.model, screen, brightness).min(self.backlight.max_brightness(screen))
+        opendeskphone_hal::backlight_level(self.model, screen, brightness)
+            .min(self.backlight.max_brightness(screen))
     }
 
     /// The raw level a screen's backlight has while lit: a level set by
@@ -1188,7 +1300,9 @@ impl Ui {
         self.lit = true;
         if self.cfg.contrast_max > 0 {
             let c = self.cfg.contrast.min(self.cfg.contrast_max);
-            let _ = self.backlight.set_contrast(opendeskphone_hal::Screen::Main, c);
+            let _ = self
+                .backlight
+                .set_contrast(opendeskphone_hal::Screen::Main, c);
         }
         self.apply_light(self.light);
         for s in self.display.screens() {
@@ -1207,7 +1321,8 @@ impl Ui {
 
     fn light_deadline(&self) -> Option<u64> {
         let t = self.cfg.backlight_timeout_secs as u64;
-        (t > 0 && self.cfg.dim_backlight && self.light == Light::On).then(|| self.last_activity_ms + t * 1000)
+        (t > 0 && self.cfg.dim_backlight && self.light == Light::On)
+            .then(|| self.last_activity_ms + t * 1000)
     }
 
     fn check_light(&mut self) {
@@ -1217,9 +1332,10 @@ impl Ui {
             return;
         }
         if let Some(d) = self.light_deadline()
-            && clock::mono_ms() >= d {
-                self.apply_light(Light::Dim);
-            }
+            && clock::mono_ms() >= d
+        {
+            self.apply_light(Light::Dim);
+        }
     }
 
     // ------------------------------------------------------------ input
@@ -1234,10 +1350,16 @@ impl Ui {
         if self.nav.kind == BaseKind::Update || adapter_cover(&self.store.snapshot()).is_some() {
             return;
         }
-        let key = if key == Key::Line(1) && self.with_cx(|nav, cx| nav.close_x(cx)) { Key::Cancel } else { key };
+        let key = if key == Key::Line(1) && self.with_cx(|nav, cx| nav.close_x(cx)) {
+            Key::Cancel
+        } else {
+            key
+        };
         // A notice on screen takes Select, Cancel, and the softkeys.
         if matches!(key, Key::Select | Key::Cancel | Key::Soft(_)) {
-            let top = self.store.read::<ds::Ui, _>(|u| u.notices.last().map(|n| n.id));
+            let top = self
+                .store
+                .read::<ds::Ui, _>(|u| u.notices.last().map(|n| n.id));
             if let Some(id) = top {
                 self.dismiss_notice(id);
                 return;
@@ -1253,18 +1375,25 @@ impl Ui {
         }
         if !captures && matches!(key, Key::VolumeUp | Key::VolumeDown) {
             let delta = if key == Key::VolumeUp { 1 } else { -1 };
-            self.store.post(Command::AdjustVolume { target: VolumeTarget::Current, delta });
+            self.store.post(Command::AdjustVolume {
+                target: VolumeTarget::Current,
+                delta,
+            });
             // (Touch: long enough to reach for the popup's own buttons.)
             // (Touch: not over the call screen, which shows the level
             // between its own two buttons.)
             if !(self.th.touch() && self.nav.top_ref().tag() == Tag::Call) {
-                self.popup = Some(Popup { until_ms: self.now().0 + if self.th.touch() { 4000 } else { 2000 } });
+                self.popup = Some(Popup {
+                    until_ms: self.now().0 + if self.th.touch() { 4000 } else { 2000 },
+                });
             }
             self.needs_draw = true;
             return;
         }
         self.with_cx(|nav, cx| {
-            if let (Key::Soft(n @ 1..=4), None, false) = (key, nav.top_ref().raw_softkeys(cx), captures) {
+            if let (Key::Soft(n @ 1..=4), None, false) =
+                (key, nav.top_ref().raw_softkeys(cx), captures)
+            {
                 let keys = nav.top_ref().softkeys(cx);
                 let (id, _) = soft_slots(&keys, nav.soft_page)[n as usize - 1].clone();
                 if id == u32::MAX {
@@ -1316,7 +1445,12 @@ impl Ui {
     /// [`Hit`] says, through the same paths as keys; a drag goes to the
     /// top screen.
     pub fn touch(&mut self, phase: TouchPhase, x: u16, y: u16, source: InputSource) {
-        self.store.emit(Event::Touch { phase, x, y, source });
+        self.store.emit(Event::Touch {
+            phase,
+            x,
+            y,
+            source,
+        });
         if !self.th.touch() {
             return;
         }
@@ -1330,7 +1464,11 @@ impl Ui {
         // What the finger is on looks pressed until the finger is lifted
         // (or drags: `gesture`).
         let press = (phase != TouchPhase::Up && phase != TouchPhase::Cancel)
-            .then_some(if phase == TouchPhase::Down { Some((x, y)) } else { self.press })
+            .then_some(if phase == TouchPhase::Down {
+                Some((x, y))
+            } else {
+                self.press
+            })
             .flatten()
             .filter(|_| !self.touch_wakes && self.nav.kind != BaseKind::Update);
         if press != self.press {
@@ -1378,7 +1516,9 @@ impl Ui {
             }
             // A drag is the top screen's, unless the finger came down on
             // something that is not the screen's (a softkey, a dialog).
-            Gesture::Drag { x, y, dx, dy } if matches!(hit, None | Some(Hit::Row { .. } | Hit::Custom(_))) => {
+            Gesture::Drag { x, y, dx, dy }
+                if matches!(hit, None | Some(Hit::Row { .. } | Hit::Custom(_))) =>
+            {
                 let whole = self.needs_draw;
                 let part = self.with_cx(|nav, cx| {
                     let mut r = nav.top().drag_at(cx, hit, x, y, dx, dy);
@@ -1388,18 +1528,25 @@ impl Ui {
                         list.drag(dy, cx.th.row_h, len);
                         r = Nav::Stay;
                     }
-                    let part = if matches!(r, Nav::Stay) { nav.top().scrolled() } else { None };
+                    let part = if matches!(r, Nav::Stay) {
+                        nav.top().scrolled()
+                    } else {
+                        None
+                    };
                     nav.apply(cx, r);
                     part
                 });
                 // When only a list moved, its part of the screen is drawn
                 // again, unless something else has the screen drawn whole.
-                if let Some(part) = part.filter(|p| !whole && self.scrolled.is_none_or(|s| s == *p)) {
+                if let Some(part) = part.filter(|p| !whole && self.scrolled.is_none_or(|s| s == *p))
+                {
                     self.needs_draw = false;
                     self.scrolled = Some(part);
                 }
             }
-            Gesture::DragEnd { .. } if matches!(hit, None | Some(Hit::Row { .. } | Hit::Custom(_))) => {
+            Gesture::DragEnd { .. }
+                if matches!(hit, None | Some(Hit::Row { .. } | Hit::Custom(_))) =>
+            {
                 self.with_cx(|nav, cx| {
                     let r = nav.top().drag_end(cx, hit);
                     nav.apply(cx, r);
@@ -1414,7 +1561,9 @@ impl Ui {
         match hit {
             None | Some(Hit::Nothing) => {}
             Some(Hit::Dismiss) => {
-                let notice = self.store.read::<ds::Ui, _>(|u| u.notices.last().map(|n| n.id));
+                let notice = self
+                    .store
+                    .read::<ds::Ui, _>(|u| u.notices.last().map(|n| n.id));
                 match notice {
                     Some(id) => self.dismiss_notice(id),
                     None => self.popup = None,
@@ -1432,7 +1581,11 @@ impl Ui {
             }),
             Some(hit @ (Hit::Row { .. } | Hit::Custom(_))) => {
                 let select = self.with_cx(|nav, cx| {
-                    let mut r = if long { nav.top().long_press(cx, hit, x, y) } else { Nav::Ignored };
+                    let mut r = if long {
+                        nav.top().long_press(cx, hit, x, y)
+                    } else {
+                        Nav::Ignored
+                    };
                     if matches!(r, Nav::Ignored) {
                         r = nav.top().tap(cx, hit, x, y);
                     }
@@ -1468,22 +1621,36 @@ impl Ui {
     // --------------------------------------------------------- commands
 
     fn dismiss_notice(&mut self, id: u64) {
-        self.store.update::<ds::Ui, _>(|u| u.notices.retain(|n| n.id != id));
+        self.store
+            .update::<ds::Ui, _>(|u| u.notices.retain(|n| n.id != id));
         self.notice_deadlines.retain(|(i, _)| *i != id);
         self.needs_draw = true;
     }
 
-    fn notify(&mut self, level: ds::NoticeLevel, title: String, text: String, timeout_ms: u32) -> u64 {
+    fn notify(
+        &mut self,
+        level: ds::NoticeLevel,
+        title: String,
+        text: String,
+        timeout_ms: u32,
+    ) -> u64 {
         let id = self.store.next_notice_id();
         self.store.update::<ds::Ui, _>(|u| {
-            u.notices.push(Notice { id, level, title, text, timeout_ms });
+            u.notices.push(Notice {
+                id,
+                level,
+                title,
+                text,
+                timeout_ms,
+            });
             // Bound the backlog.
             if u.notices.len() > 8 {
                 u.notices.remove(0);
             }
         });
         if timeout_ms > 0 {
-            self.notice_deadlines.push((id, self.now().0 + timeout_ms as u64));
+            self.notice_deadlines
+                .push((id, self.now().0 + timeout_ms as u64));
         }
         self.activity();
         self.needs_draw = true;
@@ -1506,16 +1673,27 @@ impl Ui {
                     self.touch(phase, x, y, InputSource::Injected);
                     Ok(Reply::Done)
                 } else {
-                    Err(CommandError::Invalid(format!("the {} has no touchscreen", self.model)))
+                    Err(CommandError::Invalid(format!(
+                        "the {} has no touchscreen",
+                        self.model
+                    )))
                 }
             }
-            Command::Notify { level, title, text, timeout_ms } => Ok(Reply::Id(self.notify(level, title, text, timeout_ms))),
+            Command::Notify {
+                level,
+                title,
+                text,
+                timeout_ms,
+            } => Ok(Reply::Id(self.notify(level, title, text, timeout_ms))),
             Command::DismissNotice { id } => {
                 self.dismiss_notice(id);
                 Ok(Reply::Done)
             }
             Command::SetBacklight { level } => {
-                self.level = level.min(self.backlight.max_brightness(opendeskphone_hal::Screen::Main));
+                self.level = level.min(
+                    self.backlight
+                        .max_brightness(opendeskphone_hal::Screen::Main),
+                );
                 self.last_activity_ms = clock::mono_ms();
                 self.apply_light(Light::On);
                 Ok(Reply::Done)
@@ -1526,7 +1704,10 @@ impl Ui {
             }
             Command::SetContrast { level } => {
                 let level = level.min(self.cfg.contrast_max);
-                match self.backlight.set_contrast(opendeskphone_hal::Screen::Main, level) {
+                match self
+                    .backlight
+                    .set_contrast(opendeskphone_hal::Screen::Main, level)
+                {
                     Ok(()) => {
                         self.store.update::<ds::Ui, _>(|u| u.contrast = level);
                         Ok(Reply::Done)
@@ -1538,7 +1719,9 @@ impl Ui {
             // keys (the touch skin's idle screen has a button for it).
             Command::ShowScreen { name } if name == "volume" => {
                 self.activity();
-                self.popup = Some(Popup { until_ms: self.now().0 + 4000 });
+                self.popup = Some(Popup {
+                    until_ms: self.now().0 + 4000,
+                });
                 self.needs_draw = true;
                 Ok(Reply::Done)
             }
@@ -1580,7 +1763,9 @@ impl Ui {
                     }
                 }
             }
-            other => Err(CommandError::Invalid(format!("not a UI command: {other:?}"))),
+            other => Err(CommandError::Invalid(format!(
+                "not a UI command: {other:?}"
+            ))),
         };
         responder.reply(result);
     }
@@ -1596,9 +1781,11 @@ impl Ui {
                 Some((_, color)) => Some(LampState::solid(*color)),
                 None => match lamp {
                     Lamp::Line(i) => keys.line_keys.iter().find(|k| k.index == i).map(|k| k.lamp),
-                    Lamp::Blf(i) => {
-                        keys.rapid_dial.iter().find(|k| k.index == i && k.page == keys.rapid_page).map(|k| k.lamp)
-                    }
+                    Lamp::Blf(i) => keys
+                        .rapid_dial
+                        .iter()
+                        .find(|k| k.index == i && k.page == keys.rapid_page)
+                        .map(|k| k.lamp),
                     Lamp::Message => Some(keys.message_lamp),
                     Lamp::Mute => Some(keys.mute_lamp),
                     Lamp::Headset => Some(keys.headset_lamp),
@@ -1641,7 +1828,9 @@ impl Ui {
         let bounds = c.bounds();
         // What the screen is told as it draws: whether there is a screen
         // to go back to, and where a finger is down.
-        c.set_nav(crate::gfx::NavCx { back: !self.nav.stack.is_empty() });
+        c.set_nav(crate::gfx::NavCx {
+            back: !self.nav.stack.is_empty(),
+        });
         c.set_press(self.press);
         let pressed = self.touched.filter(|_| self.press.is_some());
         let mut press_to_white = None;
@@ -1666,7 +1855,9 @@ impl Ui {
         // one when its time has come.
         let started = clock::mono_ms();
         let mut frame_ms = None;
-        let motion_time = self.motion_time.or(self.fixed_time.is_none().then_some(now_ms));
+        let motion_time = self
+            .motion_time
+            .or(self.fixed_time.is_none().then_some(now_ms));
         let cover = adapter_cover(&st);
         if let (Backdrop::Builtin(wallpaper), Some(t)) = (backdrop, motion_time)
             && cover.is_none()
@@ -1684,7 +1875,9 @@ impl Ui {
         // screen shows it, still or in the frame of its motion now on the
         // screen, or else the screen is drawn whole.
         let moving = match (backdrop, self.moving) {
-            (Backdrop::Moving(wallpaper, _), Some(m)) if std::ptr::eq(wallpaper, m.wallpaper) => Some(m),
+            (Backdrop::Moving(wallpaper, _), Some(m)) if std::ptr::eq(wallpaper, m.wallpaper) => {
+                Some(m)
+            }
             _ => None,
         };
         if part.is_some() && (frame_ms.is_some() || self.moving.is_some()) && moving.is_none() {
@@ -1738,7 +1931,10 @@ impl Ui {
                         None => {
                             let keys = touch_soft_slots(&top.softkeys(&cx));
                             let rows = th.soft_rows(keys.len());
-                            (keys.into_iter().map(|(id, l)| (Hit::Soft(id), l)).collect(), rows)
+                            (
+                                keys.into_iter().map(|(id, l)| (Hit::Soft(id), l)).collect(),
+                                rows,
+                            )
                         }
                     };
                     let (area, _) = bounds.split_bottom(rows * th.softkey_h);
@@ -1774,7 +1970,11 @@ impl Ui {
                     VolumeTarget::Speaker => (tr::VOL_SPEAKER, "speaker"),
                     VolumeTarget::Ringer | VolumeTarget::Current => (tr::VOL_RINGER, "ring"),
                 };
-                let (w, h) = if th.gray { (bounds.w * 3 / 4, th.line_h * 2 + 12) } else { (th.px(300), th.px(84)) };
+                let (w, h) = if th.gray {
+                    (bounds.w * 3 / 4, th.line_h * 2 + 12)
+                } else {
+                    (th.px(300), th.px(84))
+                };
                 // Touch: a touch beside the popup takes it down, and one
                 // on it does nothing.
                 if th.touch() {
@@ -1789,14 +1989,30 @@ impl Ui {
                 if let Some(i) = th.icon(icon) {
                     c.icon_in(i, IRect { w: th.icon, ..ic }, th.fg);
                 }
-                c.text_in(th.font(crate::appview::Font::Bold), text, label, th.fg, HAlign::Left);
+                c.text_in(
+                    th.font(crate::appview::Font::Bold),
+                    text,
+                    label,
+                    th.fg,
+                    HAlign::Left,
+                );
                 let mh = if th.gray { 8 } else { th.px(18) };
                 // Touch: the volume keys, at the two ends of the meter.
                 let rest = if th.touch() {
                     let (minus, rest) = rest.split_left(th.touch_min);
                     let (rest, plus) = rest.split_right(th.touch_min);
-                    for (r, label, key) in [(minus, "\u{2013}", Key::VolumeDown), (plus, "+", Key::VolumeUp)] {
-                        widgets::button_styled(c, th, r, label, widgets::ButtonStyle::Secondary, Hit::Key(key));
+                    for (r, label, key) in [
+                        (minus, "\u{2013}", Key::VolumeDown),
+                        (plus, "+", Key::VolumeUp),
+                    ] {
+                        widgets::button_styled(
+                            c,
+                            th,
+                            r,
+                            label,
+                            widgets::ButtonStyle::Secondary,
+                            Hit::Key(key),
+                        );
                     }
                     rest.inset_xy(th.pad, 0)
                 } else {
@@ -1833,7 +2049,13 @@ impl Ui {
                 if let Some(i) = th.icon(icon) {
                     c.icon_in(i, IRect { w: th.icon, ..ic }, tint);
                 }
-                c.text_in(th.font(crate::appview::Font::Bold), text, &n.title, th.fg, HAlign::Left);
+                c.text_in(
+                    th.font(crate::appview::Font::Bold),
+                    text,
+                    &n.title,
+                    th.fg,
+                    HAlign::Left,
+                );
                 c.text_wrapped(f, rest, &n.text, th.fg, HAlign::Left, th.line_h);
             }
             // What the finger is on is shown as pressed (the same way in
@@ -1850,7 +2072,11 @@ impl Ui {
         if let Some(part) = part {
             let over = &self.over;
             let shown = moving.is_none_or(|m| {
-                m.wallpaper.with_drawn_frame_sized(bounds.w, bounds.h, m.serial, |frame| c.compose(part, frame, over)).is_some()
+                m.wallpaper
+                    .with_drawn_frame_sized(bounds.w, bounds.h, m.serial, |frame| {
+                        c.compose(part, frame, over)
+                    })
+                    .is_some()
             });
             if shown {
                 self.parts_drawn += 1;
@@ -1871,7 +2097,11 @@ impl Ui {
         let name = top.name();
         let dial = top.dial_buffer().unwrap_or("").to_string();
         self.moving = match (backdrop, frame_ms, serial) {
-            (Backdrop::Moving(wallpaper, _), Some(every), Some(serial)) => Some(Moving { wallpaper, every, serial }),
+            (Backdrop::Moving(wallpaper, _), Some(every), Some(serial)) => Some(Moving {
+                wallpaper,
+                every,
+                serial,
+            }),
             _ => None,
         };
 
@@ -1896,7 +2126,13 @@ impl Ui {
         });
         self.motion_due = false;
         if let Some(moving) = self.moving {
-            self.motion_cost.frame(moving.wallpaper.id, moving.every, started, None, begun.elapsed());
+            self.motion_cost.frame(
+                moving.wallpaper.id,
+                moving.every,
+                started,
+                None,
+                begun.elapsed(),
+            );
         }
         self.store.update::<ds::Ui, _>(|u| {
             if u.screen != name {
@@ -1916,35 +2152,58 @@ impl Ui {
     fn motion_frame(&mut self) {
         self.motion_due = false;
         let (now_ms, _) = self.now();
-        let (Some(moving), Some(t)) = (self.moving, self.motion_time.or(self.fixed_time.is_none().then_some(now_ms))) else {
+        let (Some(moving), Some(t)) = (
+            self.moving,
+            self.motion_time
+                .or(self.fixed_time.is_none().then_some(now_ms)),
+        ) else {
             return self.draw(None);
         };
         let started = clock::mono_ms();
         let begun = std::time::Instant::now();
         let (c, over, display) = (&mut self.main, &self.over, self.display.as_mut());
         let mut drawn = Duration::ZERO;
-        let serial = moving.wallpaper.with_frame_and_changes_sized(c.width(), c.height(), t, |frame, changes| {
-            drawn = begun.elapsed();
-            // Another user of the wallpaper may have drawn a frame since
-            // (the changes are then from a frame this screen never had).
-            if changes.before != moving.serial {
-                return None;
-            }
-            match c.patch(frame, changes.runs, over, display, opendeskphone_hal::Screen::Main) {
-                Ok(true) => Some(changes.serial),
-                Ok(false) => None,
-                Err(e) => {
-                    log::warn!("display: {e}");
-                    None
+        let serial = moving.wallpaper.with_frame_and_changes_sized(
+            c.width(),
+            c.height(),
+            t,
+            |frame, changes| {
+                drawn = begun.elapsed();
+                // Another user of the wallpaper may have drawn a frame since
+                // (the changes are then from a frame this screen never had).
+                if changes.before != moving.serial {
+                    return None;
                 }
-            }
-        });
-        let Some(serial) = serial else { return self.draw(None) };
+                match c.patch(
+                    frame,
+                    changes.runs,
+                    over,
+                    display,
+                    opendeskphone_hal::Screen::Main,
+                ) {
+                    Ok(true) => Some(changes.serial),
+                    Ok(false) => None,
+                    Err(e) => {
+                        log::warn!("display: {e}");
+                        None
+                    }
+                }
+            },
+        );
+        let Some(serial) = serial else {
+            return self.draw(None);
+        };
         self.moving = Some(Moving { serial, ..moving });
         self.motion_frames += 1;
         let done = clock::mono_ms();
         self.motion_deadline = Some((started + moving.every).max(done + moving.every / 2));
-        self.motion_cost.frame(moving.wallpaper.id, moving.every, started, Some(drawn), begun.elapsed());
+        self.motion_cost.frame(
+            moving.wallpaper.id,
+            moving.every,
+            started,
+            Some(drawn),
+            begun.elapsed(),
+        );
     }
 
     // ------------------------------------------------------------- loop
@@ -2006,11 +2265,17 @@ impl Ui {
                     self.apply_light(self.light);
                 } else if dimming_changed {
                     // Dimming switched off lights a dimmed backlight again.
-                    self.apply_light(if self.cfg.dim_backlight { self.light } else { Light::On });
+                    self.apply_light(if self.cfg.dim_backlight {
+                        self.light
+                    } else {
+                        Light::On
+                    });
                 }
                 if contrast_changed && self.cfg.contrast_max > 0 {
                     let c = self.cfg.contrast.min(self.cfg.contrast_max);
-                    let _ = self.backlight.set_contrast(opendeskphone_hal::Screen::Main, c);
+                    let _ = self
+                        .backlight
+                        .set_contrast(opendeskphone_hal::Screen::Main, c);
                     self.store.update::<ds::Ui, _>(|u| u.contrast = c);
                 }
                 self.needs_draw = true;
@@ -2039,7 +2304,9 @@ impl Ui {
             (None, true) => self.last_failed_update = false,
             _ => {}
         }
-        let adapter_failure = self.store.read::<ds::Network, _>(|n| n.wifi.adapter_update_failure);
+        let adapter_failure = self
+            .store
+            .read::<ds::Network, _>(|n| n.wifi.adapter_update_failure);
         if let Some(f) = adapter_failure
             && adapter_failure != self.last_adapter_failure
         {
@@ -2051,9 +2318,13 @@ impl Ui {
             );
         }
         self.last_adapter_failure = adapter_failure;
-        let ringing = self.store.read::<ds::Calls, _>(|c| c.ringing().next().is_some());
+        let ringing = self
+            .store
+            .read::<ds::Calls, _>(|c| c.ringing().next().is_some());
         // An alarm that begins to ring lights the screen, as a call does.
-        let alarm = self.store.read::<ds::Alarms, _>(|a| a.ringing.as_ref().map(|r| r.id));
+        let alarm = self
+            .store
+            .read::<ds::Alarms, _>(|a| a.ringing.as_ref().map(|r| r.id));
         if ringing || (alarm.is_some() && alarm != self.nav.alarm_shown) {
             self.activity();
         }
@@ -2069,7 +2340,12 @@ impl Ui {
             self.popup = None;
             self.needs_draw = true;
         }
-        let expired: Vec<u64> = self.notice_deadlines.iter().filter(|(_, d)| real_now >= *d).map(|(i, _)| *i).collect();
+        let expired: Vec<u64> = self
+            .notice_deadlines
+            .iter()
+            .filter(|(_, d)| real_now >= *d)
+            .map(|(i, _)| *i)
+            .collect();
         for id in expired {
             self.dismiss_notice(id);
         }
@@ -2083,7 +2359,8 @@ impl Ui {
             });
         }
         // The trial cover has had its time.
-        if self.nav.kind == BaseKind::Finishing && self.nav.cover_until.is_some_and(|t| now_ms >= t) {
+        if self.nav.kind == BaseKind::Finishing && self.nav.cover_until.is_some_and(|t| now_ms >= t)
+        {
             self.with_cx(|nav, cx| nav.sync(cx));
         }
         if self.nav.top_ref().dirty() {
@@ -2099,7 +2376,12 @@ impl Ui {
         // And one that stays on the keyboard's backspace key: again.
         if self.repeat.is_some_and(|t| now_ms >= t) {
             self.repeat = Some(now_ms + REPEAT_MS);
-            if self.finger.touching() && self.main.hit_at(self.press.map_or(-1, |p| p.0), self.press.map_or(-1, |p| p.1)) == self.touched {
+            if self.finger.touching()
+                && self.main.hit_at(
+                    self.press.map_or(-1, |p| p.0),
+                    self.press.map_or(-1, |p| p.1),
+                ) == self.touched
+            {
                 self.tapped(self.touched, 0, 0, false, InputSource::Physical);
             } else {
                 self.repeat = None;
@@ -2196,7 +2478,11 @@ impl Ui {
         if !current_ok || due {
             // The current view goes to the back of the line; the first
             // view with something to show is next (it may be the same one).
-            let next = if cycle == 0 { None } else { self.idle_views.iter().position(has_widgets) };
+            let next = if cycle == 0 {
+                None
+            } else {
+                self.idle_views.iter().position(has_widgets)
+            };
             let next = next.map(|i| self.idle_views.remove(i));
             if let Some(v) = &next {
                 self.idle_views.push(v.clone());
@@ -2221,7 +2507,11 @@ impl Ui {
         let shown = self.nav.kind == BaseKind::Idle && self.nav.stack.is_empty();
         if shown != self.idle_shown {
             self.idle_shown = shown;
-            view.push_event(if shown { AppEvent::Foreground } else { AppEvent::Background });
+            view.push_event(if shown {
+                AppEvent::Foreground
+            } else {
+                AppEvent::Background
+            });
         }
     }
 
@@ -2244,37 +2534,47 @@ impl Ui {
     pub fn run(mut self) {
         if let Some(mut input) = self.input.take() {
             let tx = self.tx.clone();
-            let _ = std::thread::Builder::new().name("ui-input".into()).stack_size(64 * 1024).spawn(move || loop {
-                match input.next_event(None) {
-                    Ok(Some(ev)) => {
-                        if tx.send(Msg::Input(ev)).is_err() {
-                            break;
+            let _ = std::thread::Builder::new()
+                .name("ui-input".into())
+                .stack_size(64 * 1024)
+                .spawn(move || {
+                    loop {
+                        match input.next_event(None) {
+                            Ok(Some(ev)) => {
+                                if tx.send(Msg::Input(ev)).is_err() {
+                                    break;
+                                }
+                            }
+                            Ok(None) => {}
+                            Err(e) => {
+                                log::error!("input: {e}");
+                                std::thread::sleep(Duration::from_secs(5));
+                            }
                         }
                     }
-                    Ok(None) => {}
-                    Err(e) => {
-                        log::error!("input: {e}");
-                        std::thread::sleep(Duration::from_secs(5));
-                    }
-                }
-            });
+                });
         }
         if let Some(commands) = self.commands.take() {
             let tx = self.tx.clone();
-            let _ = std::thread::Builder::new().name("ui-commands".into()).stack_size(64 * 1024).spawn(move || {
-                while let Some(env) = commands.recv() {
-                    if tx.send(Msg::Command(env)).is_err() {
-                        break;
+            let _ = std::thread::Builder::new()
+                .name("ui-commands".into())
+                .stack_size(64 * 1024)
+                .spawn(move || {
+                    while let Some(env) = commands.recv() {
+                        if tx.send(Msg::Command(env)).is_err() {
+                            break;
+                        }
                     }
-                }
-            });
+                });
         }
         self.state_changed();
         self.finish_turn();
         while !self.quit {
             let now = clock::mono_ms();
             // Wake at least every 10 s for the heartbeat.
-            let wait = self.next_deadline().map_or(10_000, |d| d.saturating_sub(now).min(10_000));
+            let wait = self
+                .next_deadline()
+                .map_or(10_000, |d| d.saturating_sub(now).min(10_000));
             match self.rx.recv_timeout(Duration::from_millis(wait.max(1))) {
                 Ok(msg) => {
                     self.on_msg(msg);
@@ -2287,7 +2587,8 @@ impl Ui {
             }
             self.finish_turn();
         }
-        self.store.set_health(Subsystem::Ui, ds::HealthStatus::Stopped);
+        self.store
+            .set_health(Subsystem::Ui, ds::HealthStatus::Stopped);
     }
 
     /// The main canvas (tests and tools).

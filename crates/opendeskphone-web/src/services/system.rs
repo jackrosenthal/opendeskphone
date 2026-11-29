@@ -4,9 +4,9 @@
 use super::mirror::{Mirror, Picture};
 use super::ssh::{locked, setting_source};
 use super::{command, config_error, watch, with_config};
-use crate::rpc::{Code, ConnectError, Sink};
 use crate::http::Ctx;
-use crate::{convert, pb, App, MirrorScreen};
+use crate::rpc::{Code, ConnectError, Sink};
+use crate::{App, MirrorScreen, convert, pb};
 use opendeskphone_state::{self as st, Command, CommandError, Key, Topic};
 use std::sync::Arc;
 use std::time::Duration;
@@ -17,8 +17,13 @@ fn apps_snapshot(app: &App) -> pb::AppsSnapshot {
     convert::apps(&app.store.get::<st::Apps>())
 }
 
-pub async fn list_apps(ctx: Ctx, _req: pb::ListAppsRequest) -> Result<pb::ListAppsResponse, ConnectError> {
-    Ok(pb::ListAppsResponse { snapshot: Some(apps_snapshot(&ctx.app)).into() })
+pub async fn list_apps(
+    ctx: Ctx,
+    _req: pb::ListAppsRequest,
+) -> Result<pb::ListAppsResponse, ConnectError> {
+    Ok(pb::ListAppsResponse {
+        snapshot: Some(apps_snapshot(&ctx.app)).into(),
+    })
 }
 
 pub async fn watch_apps(
@@ -26,15 +31,24 @@ pub async fn watch_apps(
     _req: pb::WatchAppsRequest,
     sink: Sink<pb::WatchAppsResponse>,
 ) -> Result<(), ConnectError> {
-    watch(ctx, Topic::Apps, sink, false, |app| pb::WatchAppsResponse { snapshot: Some(apps_snapshot(app)).into() }).await
+    watch(ctx, Topic::Apps, sink, false, |app| pb::WatchAppsResponse {
+        snapshot: Some(apps_snapshot(app)).into(),
+    })
+    .await
 }
 
-pub async fn launch_app(ctx: Ctx, req: pb::LaunchAppRequest) -> Result<pb::LaunchAppResponse, ConnectError> {
+pub async fn launch_app(
+    ctx: Ctx,
+    req: pb::LaunchAppRequest,
+) -> Result<pb::LaunchAppResponse, ConnectError> {
     command(&ctx.app.store, Command::LaunchApp { name: req.name }).await?;
     Ok(pb::LaunchAppResponse {})
 }
 
-pub async fn close_app(ctx: Ctx, req: pb::CloseAppRequest) -> Result<pb::CloseAppResponse, ConnectError> {
+pub async fn close_app(
+    ctx: Ctx,
+    req: pb::CloseAppRequest,
+) -> Result<pb::CloseAppResponse, ConnectError> {
     command(&ctx.app.store, Command::CloseApp { name: req.name }).await?;
     Ok(pb::CloseAppResponse {})
 }
@@ -43,7 +57,10 @@ pub async fn close_app(ctx: Ctx, req: pb::CloseAppRequest) -> Result<pb::CloseAp
 /// component the phone accepts, behind another one.
 const INSTALL_APP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(600);
 
-pub async fn install_app(ctx: Ctx, req: pb::InstallAppRequest) -> Result<pb::InstallAppResponse, ConnectError> {
+pub async fn install_app(
+    ctx: Ctx,
+    req: pb::InstallAppRequest,
+) -> Result<pb::InstallAppResponse, ConnectError> {
     let upload = {
         let mut uploads = ctx.app.uploads.lock().unwrap();
         match uploads.get(&req.upload_id) {
@@ -58,21 +75,30 @@ pub async fn install_app(ctx: Ctx, req: pb::InstallAppRequest) -> Result<pb::Ins
     let sent = ctx.app.store.send(Command::InstallApp { path });
     let result = match tokio::time::timeout(INSTALL_APP_TIMEOUT, sent).await {
         Ok(r) => r.map_err(super::command_error),
-        Err(_) => Err(super::command_error(opendeskphone_state::CommandError::Timeout)),
+        Err(_) => Err(super::command_error(
+            opendeskphone_state::CommandError::Timeout,
+        )),
     };
     let _ = std::fs::remove_file(&upload.path);
     result?;
     Ok(pb::InstallAppResponse {})
 }
 
-pub async fn remove_app(ctx: Ctx, req: pb::RemoveAppRequest) -> Result<pb::RemoveAppResponse, ConnectError> {
+pub async fn remove_app(
+    ctx: Ctx,
+    req: pb::RemoveAppRequest,
+) -> Result<pb::RemoveAppResponse, ConnectError> {
     command(&ctx.app.store, Command::RemoveApp { name: req.name }).await?;
     Ok(pb::RemoveAppResponse {})
 }
 
 fn disabled_apps(r: opendeskphone_config::Resolved<Vec<String>>) -> pb::DisabledApps {
     pb::DisabledApps {
-        apps: r.value.into_iter().map(|name| crate::proto::opendeskphone::settings::v1::App { name }).collect(),
+        apps: r
+            .value
+            .into_iter()
+            .map(|name| crate::proto::opendeskphone::settings::v1::App { name })
+            .collect(),
         source: setting_source(r.source).into(),
         locked: r.locked,
     }
@@ -82,8 +108,13 @@ pub async fn get_disabled_apps(
     ctx: Ctx,
     _req: pb::GetDisabledAppsRequest,
 ) -> Result<pb::GetDisabledAppsResponse, ConnectError> {
-    let setting = with_config(&ctx.app, false, |c| Ok(disabled_apps(c.config().disabled_apps()))).await?;
-    Ok(pb::GetDisabledAppsResponse { disabled_apps: Some(setting).into() })
+    let setting = with_config(&ctx.app, false, |c| {
+        Ok(disabled_apps(c.config().disabled_apps()))
+    })
+    .await?;
+    Ok(pb::GetDisabledAppsResponse {
+        disabled_apps: Some(setting).into(),
+    })
 }
 
 pub async fn set_app_enabled(
@@ -91,7 +122,12 @@ pub async fn set_app_enabled(
     req: pb::SetAppEnabledRequest,
 ) -> Result<pb::SetAppEnabledResponse, ConnectError> {
     let apps = ctx.app.store.get::<st::Apps>();
-    if !apps.installed.iter().chain(&apps.disabled).any(|a| a.builtin && a.name == req.name) {
+    if !apps
+        .installed
+        .iter()
+        .chain(&apps.disabled)
+        .any(|a| a.builtin && a.name == req.name)
+    {
         return Err(ConnectError::not_found("no built-in app of that name"));
     }
     let (name, enabled) = (req.name.clone(), req.enabled);
@@ -108,20 +144,37 @@ pub async fn set_app_enabled(
         // With nothing switched off and nothing provisioned, the setting
         // goes back to its default; an empty list overrides a provisioned
         // one.
-        let provisioned = c.config().setting(opendeskphone_config::settings::PROVISIONED_DISABLED_APPS).is_some();
+        let provisioned = c
+            .config()
+            .setting(opendeskphone_config::settings::PROVISIONED_DISABLED_APPS)
+            .is_some();
         let list = (!names.is_empty() || provisioned).then_some(names);
-        let config = c.update_opendeskphone_settings(|s| s.set_disabled_apps(list.as_deref())).map_err(config_error)?;
+        let config = c
+            .update_opendeskphone_settings(|s| s.set_disabled_apps(list.as_deref()))
+            .map_err(config_error)?;
         Ok(disabled_apps(config.disabled_apps()))
     })
     .await?;
-    log::info!("app {} switched {} from the web UI ({})", req.name, if enabled { "on" } else { "off" }, ctx.peer);
-    Ok(pb::SetAppEnabledResponse { disabled_apps: Some(setting).into() })
+    log::info!(
+        "app {} switched {} from the web UI ({})",
+        req.name,
+        if enabled { "on" } else { "off" },
+        ctx.peer
+    );
+    Ok(pb::SetAppEnabledResponse {
+        disabled_apps: Some(setting).into(),
+    })
 }
 
 // -------------------------------------------------------------- firmware
 
-pub async fn get_firmware(ctx: Ctx, _req: pb::GetFirmwareRequest) -> Result<pb::GetFirmwareResponse, ConnectError> {
-    Ok(pb::GetFirmwareResponse { status: Some(super::status::firmware_status(&ctx.app)).into() })
+pub async fn get_firmware(
+    ctx: Ctx,
+    _req: pb::GetFirmwareRequest,
+) -> Result<pb::GetFirmwareResponse, ConnectError> {
+    Ok(pb::GetFirmwareResponse {
+        status: Some(super::status::firmware_status(&ctx.app)).into(),
+    })
 }
 
 pub async fn watch_firmware(
@@ -129,8 +182,10 @@ pub async fn watch_firmware(
     _req: pb::WatchFirmwareRequest,
     sink: Sink<pb::WatchFirmwareResponse>,
 ) -> Result<(), ConnectError> {
-    watch(ctx, Topic::Update, sink, false, |app| pb::WatchFirmwareResponse {
-        status: Some(super::status::firmware_status(app)).into(),
+    watch(ctx, Topic::Update, sink, false, |app| {
+        pb::WatchFirmwareResponse {
+            status: Some(super::status::firmware_status(app)).into(),
+        }
     })
     .await
 }
@@ -165,9 +220,16 @@ pub async fn install_firmware(
     log::warn!(
         "firmware install requested from {} ({})",
         ctx.peer,
-        if is_stock { "stock image" } else { "Open Desk Phone image" }
+        if is_stock {
+            "stock image"
+        } else {
+            "Open Desk Phone image"
+        }
     );
-    let sent = ctx.app.store.send(Command::InstallFirmware { path, allow_stock: req.allow_stock });
+    let sent = ctx.app.store.send(Command::InstallFirmware {
+        path,
+        allow_stock: req.allow_stock,
+    });
     // The updater may answer only when the flash is written, which takes
     // minutes; progress then shows through WatchFirmware.
     match tokio::time::timeout(Duration::from_secs(5), sent).await {
@@ -182,7 +244,10 @@ pub async fn install_firmware(
     Ok(pb::InstallFirmwareResponse {})
 }
 
-pub async fn discard_upload(ctx: Ctx, req: pb::DiscardUploadRequest) -> Result<pb::DiscardUploadResponse, ConnectError> {
+pub async fn discard_upload(
+    ctx: Ctx,
+    req: pb::DiscardUploadRequest,
+) -> Result<pb::DiscardUploadResponse, ConnectError> {
     if let Some(u) = ctx.app.uploads.lock().unwrap().remove(&req.upload_id) {
         if u.firmware.is_some() {
             ctx.app.firmware.discard(&u.path);
@@ -193,12 +258,18 @@ pub async fn discard_upload(ctx: Ctx, req: pb::DiscardUploadRequest) -> Result<p
     Ok(pb::DiscardUploadResponse {})
 }
 
-pub async fn confirm_trial(ctx: Ctx, _req: pb::ConfirmTrialRequest) -> Result<pb::ConfirmTrialResponse, ConnectError> {
+pub async fn confirm_trial(
+    ctx: Ctx,
+    _req: pb::ConfirmTrialRequest,
+) -> Result<pb::ConfirmTrialResponse, ConnectError> {
     command(&ctx.app.store, Command::ConfirmTrial).await?;
     Ok(pb::ConfirmTrialResponse {})
 }
 
-pub async fn rollback(ctx: Ctx, _req: pb::RollbackRequest) -> Result<pb::RollbackResponse, ConnectError> {
+pub async fn rollback(
+    ctx: Ctx,
+    _req: pb::RollbackRequest,
+) -> Result<pb::RollbackResponse, ConnectError> {
     log::warn!("firmware rollback requested from {}", ctx.peer);
     command(&ctx.app.store, Command::Rollback).await?;
     Ok(pb::RollbackResponse {})
@@ -216,7 +287,10 @@ fn level_from(l: buffa::EnumValue<pb::LogLevel>) -> st::Level {
     }
 }
 
-pub async fn get_logs(ctx: Ctx, req: pb::GetLogsRequest) -> Result<pb::GetLogsResponse, ConnectError> {
+pub async fn get_logs(
+    ctx: Ctx,
+    req: pb::GetLogsRequest,
+) -> Result<pb::GetLogsResponse, ConnectError> {
     let min = level_from(req.min_level);
     let mut entries: Vec<pb::LogEntry> = ctx
         .app
@@ -245,19 +319,36 @@ pub async fn tail_logs(
     let token = ctx.session.as_ref().map(|s| s.token.clone());
     let min = level_from(req.min_level);
     let sub = app.store.subscribe(Topic::Log);
-    let backlog = if req.backlog == 0 { 200 } else { req.backlog.min(5000) } as usize;
+    let backlog = if req.backlog == 0 {
+        200
+    } else {
+        req.backlog.min(5000)
+    } as usize;
     let mut pending: Vec<st::LogEntry> = app.store.log().tail(backlog);
-    let mut last = pending.last().map(|e| e.seq).unwrap_or_else(|| app.store.log().last_seq());
+    let mut last = pending
+        .last()
+        .map(|e| e.seq)
+        .unwrap_or_else(|| app.store.log().last_seq());
     // An empty first message tells the page the stream is up.
     let mut first = true;
     loop {
-        let entries: Vec<pb::LogEntry> = pending.iter().filter(|e| e.level <= min).map(convert::log_entry).collect();
+        let entries: Vec<pb::LogEntry> = pending
+            .iter()
+            .filter(|e| e.level <= min)
+            .map(convert::log_entry)
+            .collect();
         if first && entries.is_empty() {
-            sink.send(&pb::TailLogsResponse { entries: Vec::new() }).await?;
+            sink.send(&pb::TailLogsResponse {
+                entries: Vec::new(),
+            })
+            .await?;
         }
         first = false;
         for batch in entries.chunks(LOG_BATCH) {
-            sink.send(&pb::TailLogsResponse { entries: batch.to_vec() }).await?;
+            sink.send(&pb::TailLogsResponse {
+                entries: batch.to_vec(),
+            })
+            .await?;
         }
         tokio::select! {
             _ = sub.changed() => tokio::time::sleep(Duration::from_millis(150)).await,
@@ -266,9 +357,10 @@ pub async fn tail_logs(
         }
         let _ = sub.try_take();
         if let Some(t) = &token
-            && app.sessions.touch(t).is_none() {
-                return Err(ConnectError::new(Code::Unauthenticated, "session ended"));
-            }
+            && app.sessions.touch(t).is_none()
+        {
+            return Err(ConnectError::new(Code::Unauthenticated, "session ended"));
+        }
         pending = app.store.log().since(last);
         if let Some(e) = pending.last() {
             last = e.seq;
@@ -286,7 +378,14 @@ fn model_keys(model: st::Model) -> Vec<pb::Key> {
     }
     let mut keys: Vec<Key> = (1..=model.line_keys()).map(Key::Line).collect();
     keys.extend((1..=4).map(Key::Soft));
-    keys.extend([Key::Up, Key::Down, Key::Left, Key::Right, Key::Select, Key::Cancel]);
+    keys.extend([
+        Key::Up,
+        Key::Down,
+        Key::Left,
+        Key::Right,
+        Key::Select,
+        Key::Cancel,
+    ]);
     keys.extend((1..=9).map(Key::Digit));
     keys.extend([Key::Star, Key::Digit(0), Key::Pound]);
     keys.extend([
@@ -305,9 +404,14 @@ fn model_keys(model: st::Model) -> Vec<pb::Key> {
     }
     keys.extend((1..=model.blf_keys()).map(Key::Blf));
     match model {
-        st::Model::D70 => {
-            keys.extend([Key::BlfPageLeft, Key::BlfPageRight, Key::Status, Key::Contacts, Key::Apps, Key::Menu])
-        }
+        st::Model::D70 => keys.extend([
+            Key::BlfPageLeft,
+            Key::BlfPageRight,
+            Key::Status,
+            Key::Contacts,
+            Key::Apps,
+            Key::Menu,
+        ]),
         st::Model::D65 => keys.extend([Key::BlfPageLeft, Key::BlfPageRight]),
         _ => {}
     }
@@ -382,7 +486,11 @@ pub async fn watch_screen(
     if which == MirrorScreen::Side && app.store.model().side_screen().is_none() {
         return Err(ConnectError::not_found("this model has no side display"));
     }
-    let fps = if req.max_fps == 0 { 5 } else { req.max_fps.clamp(1, 15) };
+    let fps = if req.max_fps == 0 {
+        5
+    } else {
+        req.max_fps.clamp(1, 15)
+    };
     let period = Duration::from_millis(1000 / fps as u64);
     let sub = app.store.subscribe([Topic::Keys, Topic::Ui, Topic::Audio]);
     let mut last_gen: Option<u64> = None;
@@ -391,7 +499,11 @@ pub async fn watch_screen(
     // What this watcher was last sent of the screen.
     let mut mirror = Mirror::new(req.patches);
     loop {
-        let meta = (lamps(&app), app.store.get::<st::Ui>().backlight_on, app.store.get::<st::Audio>().off_hook);
+        let meta = (
+            lamps(&app),
+            app.store.get::<st::Ui>().backlight_on,
+            app.store.get::<st::Audio>().off_hook,
+        );
         let generation = app.screen.as_ref().map(|s| s.generation());
         let mut picture = None;
         if generation.is_some() && generation != last_gen {
@@ -428,7 +540,13 @@ pub async fn watch_screen(
                     Picture::Patches(patches) => {
                         msg.patches = patches
                             .into_iter()
-                            .map(|(r, png)| pb::ScreenPatch { x: r.x as u32, y: r.y as u32, width: r.w as u32, height: r.h as u32, png })
+                            .map(|(r, png)| pb::ScreenPatch {
+                                x: r.x as u32,
+                                y: r.y as u32,
+                                width: r.w as u32,
+                                height: r.h as u32,
+                                png,
+                            })
                             .collect()
                     }
                 }
@@ -444,15 +562,23 @@ pub async fn watch_screen(
         if since_touch.elapsed() > Duration::from_secs(15) {
             since_touch = std::time::Instant::now();
             if let Some(t) = &token
-                && app.sessions.touch(t).is_none() {
-                    return Err(ConnectError::new(Code::Unauthenticated, "session ended"));
-                }
+                && app.sessions.touch(t).is_none()
+            {
+                return Err(ConnectError::new(Code::Unauthenticated, "session ended"));
+            }
         }
     }
 }
 
-pub async fn press_key(ctx: Ctx, req: pb::PressKeyRequest) -> Result<pb::PressKeyResponse, ConnectError> {
-    let key = req.key.as_option().and_then(convert::key_from).ok_or_else(|| ConnectError::invalid_argument("no such key"))?;
+pub async fn press_key(
+    ctx: Ctx,
+    req: pb::PressKeyRequest,
+) -> Result<pb::PressKeyResponse, ConnectError> {
+    let key = req
+        .key
+        .as_option()
+        .and_then(convert::key_from)
+        .ok_or_else(|| ConnectError::invalid_argument("no such key"))?;
     let store = &ctx.app.store;
     match req.action.as_known().unwrap_or(pb::KeyAction::Tap) {
         pb::KeyAction::Down => {
@@ -473,7 +599,10 @@ pub async fn press_key(ctx: Ctx, req: pb::PressKeyRequest) -> Result<pb::PressKe
 pub async fn touch(ctx: Ctx, req: pb::TouchRequest) -> Result<pb::TouchResponse, ConnectError> {
     let model = ctx.app.store.model();
     if !model.is_touch() {
-        return Err(ConnectError::new(Code::FailedPrecondition, format!("the {model} has no touchscreen")));
+        return Err(ConnectError::new(
+            Code::FailedPrecondition,
+            format!("the {model} has no touchscreen"),
+        ));
     }
     let size = model.main_screen();
     if req.x >= u32::from(size.width) || req.y >= u32::from(size.height) {
@@ -491,7 +620,15 @@ pub async fn touch(ctx: Ctx, req: pb::TouchRequest) -> Result<pb::TouchResponse,
         pb::TouchAction::Cancel => st::TouchPhase::Cancel,
         pb::TouchAction::Tap | pb::TouchAction::Unspecified => {
             // Lifted well before a long press.
-            command(store, Command::InjectTouch { phase: st::TouchPhase::Down, x, y }).await?;
+            command(
+                store,
+                Command::InjectTouch {
+                    phase: st::TouchPhase::Down,
+                    x,
+                    y,
+                },
+            )
+            .await?;
             tokio::time::sleep(Duration::from_millis(60)).await;
             st::TouchPhase::Up
         }
@@ -500,8 +637,17 @@ pub async fn touch(ctx: Ctx, req: pb::TouchRequest) -> Result<pb::TouchResponse,
     Ok(pb::TouchResponse {})
 }
 
-pub async fn set_hook(ctx: Ctx, req: pb::SetHookRequest) -> Result<pb::SetHookResponse, ConnectError> {
-    command(&ctx.app.store, Command::InjectHook { off_hook: req.off_hook }).await?;
+pub async fn set_hook(
+    ctx: Ctx,
+    req: pb::SetHookRequest,
+) -> Result<pb::SetHookResponse, ConnectError> {
+    command(
+        &ctx.app.store,
+        Command::InjectHook {
+            off_hook: req.off_hook,
+        },
+    )
+    .await?;
     Ok(pb::SetHookResponse {})
 }
 
@@ -509,36 +655,63 @@ pub async fn set_hook(ctx: Ctx, req: pb::SetHookRequest) -> Result<pb::SetHookRe
 
 pub async fn reboot(ctx: Ctx, _req: pb::RebootRequest) -> Result<pb::RebootResponse, ConnectError> {
     log::warn!("reboot requested from {}", ctx.peer);
-    command(&ctx.app.store, Command::Reboot { reason: "web interface".into() }).await?;
+    command(
+        &ctx.app.store,
+        Command::Reboot {
+            reason: "web interface".into(),
+        },
+    )
+    .await?;
     Ok(pb::RebootResponse {})
 }
 
-pub async fn factory_reset(ctx: Ctx, req: pb::FactoryResetRequest) -> Result<pb::FactoryResetResponse, ConnectError> {
+pub async fn factory_reset(
+    ctx: Ctx,
+    req: pb::FactoryResetRequest,
+) -> Result<pb::FactoryResetResponse, ConnectError> {
     let model = ctx.app.store.model();
     if !req.confirm.trim().eq_ignore_ascii_case(model.name()) {
-        return Err(ConnectError::invalid_argument(format!("type {} to confirm the factory reset", model.name())));
+        return Err(ConnectError::invalid_argument(format!(
+            "type {} to confirm the factory reset",
+            model.name()
+        )));
     }
     log::warn!("factory reset requested from {}", ctx.peer);
     command(&ctx.app.store, Command::FactoryReset).await?;
     Ok(pb::FactoryResetResponse {})
 }
 
-pub async fn erase_nvdata(ctx: Ctx, req: pb::EraseNvdataRequest) -> Result<pb::EraseNvdataResponse, ConnectError> {
+pub async fn erase_nvdata(
+    ctx: Ctx,
+    req: pb::EraseNvdataRequest,
+) -> Result<pb::EraseNvdataResponse, ConnectError> {
     let model = ctx.app.store.model();
     if !req.confirm.trim().eq_ignore_ascii_case(model.name()) {
-        return Err(ConnectError::invalid_argument(format!("type {} to confirm erasing nvdata", model.name())));
+        return Err(ConnectError::invalid_argument(format!(
+            "type {} to confirm erasing nvdata",
+            model.name()
+        )));
     }
     log::warn!("erasing nvdata requested from {}", ctx.peer);
     command(&ctx.app.store, Command::EraseNvdata).await?;
     Ok(pb::EraseNvdataResponse {})
 }
 
-pub async fn set_time(ctx: Ctx, req: pb::SetTimeRequest) -> Result<pb::SetTimeResponse, ConnectError> {
+pub async fn set_time(
+    ctx: Ctx,
+    req: pb::SetTimeRequest,
+) -> Result<pb::SetTimeResponse, ConnectError> {
     // 2020-01-01 to 2100-01-01: anything else is a mistake.
     if !(1_577_836_800..4_102_444_800).contains(&req.unix_secs) {
         return Err(ConnectError::invalid_argument("Invalid time."));
     }
-    command(&ctx.app.store, Command::SetTime { unix_secs: req.unix_secs }).await?;
+    command(
+        &ctx.app.store,
+        Command::SetTime {
+            unix_secs: req.unix_secs,
+        },
+    )
+    .await?;
     Ok(pb::SetTimeResponse {})
 }
 
@@ -552,7 +725,10 @@ async fn blocking<R: Send + 'static>(
         .map_err(|e| ConnectError::internal(format!("task failed: {e}")))
 }
 
-pub async fn create_backup(ctx: Ctx, _req: pb::CreateBackupRequest) -> Result<pb::CreateBackupResponse, ConnectError> {
+pub async fn create_backup(
+    ctx: Ctx,
+    _req: pb::CreateBackupRequest,
+) -> Result<pb::CreateBackupResponse, ConnectError> {
     let archive = blocking(&ctx.app, |app| {
         // Hold the configuration lock so a write cannot interleave.
         let _g = app.config.lock().unwrap_or_else(|p| p.into_inner());
@@ -571,7 +747,10 @@ pub async fn create_backup(ctx: Ctx, _req: pb::CreateBackupRequest) -> Result<pb
     Ok(pb::CreateBackupResponse { filename, archive })
 }
 
-pub async fn restore_backup(ctx: Ctx, req: pb::RestoreBackupRequest) -> Result<pb::RestoreBackupResponse, ConnectError> {
+pub async fn restore_backup(
+    ctx: Ctx,
+    req: pb::RestoreBackupRequest,
+) -> Result<pb::RestoreBackupResponse, ConnectError> {
     if req.archive.is_empty() {
         return Err(ConnectError::invalid_argument("No backup file."));
     }
@@ -580,13 +759,20 @@ pub async fn restore_backup(ctx: Ctx, req: pb::RestoreBackupRequest) -> Result<p
         let mut g = app.config.lock().unwrap_or_else(|p| p.into_inner());
         let n = app.backup.import(&archive)?;
         // Merge what was just written.
-        g.reload().map_err(|e| std::io::Error::other(e.to_string()))?;
+        g.reload()
+            .map_err(|e| std::io::Error::other(e.to_string()))?;
         Ok(n)
     })
     .await?
     .map_err(|e| ConnectError::invalid_argument(format!("Restore failed: {e}")))?;
-    log::warn!("configuration restored from a backup ({files} files) by {}", ctx.peer);
+    log::warn!(
+        "configuration restored from a backup ({files} files) by {}",
+        ctx.peer
+    );
     ctx.app.store.post(Command::ReloadConfig);
     ctx.app.store.post(Command::ReloadContacts);
-    Ok(pb::RestoreBackupResponse { files, restart_needed: true })
+    Ok(pb::RestoreBackupResponse {
+        files,
+        restart_needed: true,
+    })
 }

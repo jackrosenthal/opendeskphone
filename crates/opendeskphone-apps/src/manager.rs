@@ -16,8 +16,8 @@ use crate::prepare::{self, Job, Prepared};
 use crate::services::Services;
 use crate::view::{Shell, WindowEvent, WindowKind};
 use opendeskphone_state::{
-    AppInfo, Apps, Command, CommandError, CommandReceiver, Domain, Event, Reply, Responder,
-    Store, Subscription, Subsystem, Topic,
+    AppInfo, Apps, Command, CommandError, CommandReceiver, Domain, Event, Reply, Responder, Store,
+    Subscription, Subsystem, Topic,
 };
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -201,12 +201,17 @@ impl AppManager {
         let inbox = Arc::new(Inbox::default());
         {
             let inbox = inbox.clone();
-            services
-                .store
-                .subscribe(Box::new(move |signal| inbox.push(Inbound::StoreSignal(signal))));
+            services.store.subscribe(Box::new(move |signal| {
+                inbox.push(Inbound::StoreSignal(signal))
+            }));
         }
         Ok(AppManager {
-            last_calls: store.get::<opendeskphone_state::Calls>().calls.iter().map(host::call_info).collect(),
+            last_calls: store
+                .get::<opendeskphone_state::Calls>()
+                .calls
+                .iter()
+                .map(host::call_info)
+                .collect(),
             hidden_calls: HashMap::new(),
             last_mwi: store.get::<opendeskphone_state::Mwi>(),
             last_presence: store.get::<opendeskphone_state::Presence>(),
@@ -619,8 +624,14 @@ impl AppManager {
             Ok(app) => {
                 hold_changes(store.data_mut(), false);
                 let started_ms = opendeskphone_state::clock::mono_ms();
-                self.running
-                    .insert(name.to_string(), Running { store, app, started_ms });
+                self.running.insert(
+                    name.to_string(),
+                    Running {
+                        store,
+                        app,
+                        started_ms,
+                    },
+                );
                 log::info!("app {name}: started");
                 // What the app asked for in `start` may be for another
                 // app, which sees who is running in the published list.
@@ -790,8 +801,7 @@ impl AppManager {
 
     /// Tells the PBX's store which apps watch it, when that has changed.
     fn sync_store_watch(&mut self) {
-        let watching =
-            self.apps_where(|c| c.store_watch && c.has(Capability::Storage));
+        let watching = self.apps_where(|c| c.store_watch && c.has(Capability::Storage));
         if watching != self.store_watch {
             self.services.store.watch(&watching);
             self.store_watch = watching;
@@ -861,7 +871,12 @@ impl AppManager {
         if waiting.is_empty() {
             return;
         }
-        let Some(result) = self.store.get::<opendeskphone_state::Provisioning>().selection.clone() else {
+        let Some(result) = self
+            .store
+            .get::<opendeskphone_state::Provisioning>()
+            .selection
+            .clone()
+        else {
             return;
         };
         for name in waiting {
@@ -1043,18 +1058,33 @@ impl AppManager {
             // What an app sees of a call, but for the duration, which
             // counts on without a change.
             fn seen(c: &wit::CallInfo) -> (u32, u8, bool, wit::CallState, &str, &str) {
-                (c.id, c.account, c.incoming, c.state, &c.remote_name, &c.remote_number)
+                (
+                    c.id,
+                    c.account,
+                    c.incoming,
+                    c.state,
+                    &c.remote_name,
+                    &c.remote_number,
+                )
             }
-            let calls: Vec<wit::CallInfo> =
-                self.store.get::<opendeskphone_state::Calls>().calls.iter().map(host::call_info).collect();
+            let calls: Vec<wit::CallInfo> = self
+                .store
+                .get::<opendeskphone_state::Calls>()
+                .calls
+                .iter()
+                .map(host::call_info)
+                .collect();
             // The end of a call comes with `Event::CallEnded`, once.
             let changed: Vec<wit::CallInfo> = calls
                 .iter()
                 .filter(|c| c.state != wit::CallState::Ended)
-                .filter(|c| self.last_calls.iter().find(|o| o.id == c.id).map(seen) != Some(seen(c)))
+                .filter(|c| {
+                    self.last_calls.iter().find(|o| o.id == c.id).map(seen) != Some(seen(c))
+                })
                 .cloned()
                 .collect();
-            self.hidden_calls.retain(|id, _| calls.iter().any(|c| c.id == *id));
+            self.hidden_calls
+                .retain(|id, _| calls.iter().any(|c| c.id == *id));
             self.last_calls = calls;
             if !changed.is_empty() {
                 for name in self.apps_where(|c| c.observe_calls && c.has(Capability::Calls)) {
@@ -1127,9 +1157,21 @@ impl AppManager {
                     };
                     self.on_push(record)
                 }
-                Event::CallPush { name: push, kind, data, method, call } => {
+                Event::CallPush {
+                    name: push,
+                    kind,
+                    data,
+                    method,
+                    call,
+                } => {
                     let method = host::push_method(&method);
-                    let record = wit::Push { name: push, kind, data, method, call: Some(call.0) };
+                    let record = wit::Push {
+                        name: push,
+                        kind,
+                        data,
+                        method,
+                        call: Some(call.0),
+                    };
                     self.on_push(record)
                 }
                 Event::App {
@@ -1465,6 +1507,9 @@ mod tests {
         let secs = |count| restart_delay(&cfg, count).as_secs();
         assert_eq!([secs(1), secs(2), secs(3), secs(4)], [10, 20, 40, 80]);
         // 10 * 2^8 is 2,560 seconds; the next would be over the hour.
-        assert_eq!([secs(9), secs(10), secs(11), secs(40), secs(u32::MAX)], [2560, 3600, 3600, 3600, 3600]);
+        assert_eq!(
+            [secs(9), secs(10), secs(11), secs(40), secs(u32::MAX)],
+            [2560, 3600, 3600, 3600, 3600]
+        );
     }
 }

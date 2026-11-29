@@ -2,10 +2,10 @@
 //! reassembly, and the application-request API.
 
 use crate::{DpmaConfig, Message, Transport};
-use opendeskphone_state::clock;
 use dpma_proto::client::Session;
 use dpma_proto::message::{Incoming, Request, Sender, Transactions};
 use dpma_proto::{appdata, documents, errors, framing, headers, types};
+use opendeskphone_state::clock;
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::{Arc, Mutex};
@@ -21,7 +21,10 @@ pub enum DpmaError {
     /// No application-level reply in time.
     Timeout,
     /// The server answered with an envelope error (`-398` and friends).
-    Server { code: i32, text: String },
+    Server {
+        code: i32,
+        text: String,
+    },
     Protocol(String),
 }
 
@@ -77,12 +80,21 @@ pub(crate) struct Link {
 }
 
 impl Link {
-    pub fn new(cfg: DpmaConfig, transport: Arc<dyn Transport>, events: mpsc::UnboundedSender<Incoming>) -> Link {
+    pub fn new(
+        cfg: DpmaConfig,
+        transport: Arc<dyn Transport>,
+        events: mpsc::UnboundedSender<Incoming>,
+    ) -> Link {
         let session = Session::new(wire_mac(&cfg.mac).into_bytes());
         Link {
             cfg,
             transport,
-            state: Mutex::new(State { session, server: String::new(), waiting: HashMap::new(), next: 0 }),
+            state: Mutex::new(State {
+                session,
+                server: String::new(),
+                waiting: HashMap::new(),
+                next: 0,
+            }),
             events,
         }
     }
@@ -101,14 +113,24 @@ impl Link {
 
     pub fn set_token(&self, token: Option<&[u8]>) {
         let mut st = self.state.lock().unwrap();
-        st.session.set_config_token(token.unwrap_or_default().to_vec());
+        st.session
+            .set_config_token(token.unwrap_or_default().to_vec());
     }
 
     pub fn token(&self) -> Option<Vec<u8>> {
-        self.state.lock().unwrap().session.config_token().map(<[u8]>::to_vec)
+        self.state
+            .lock()
+            .unwrap()
+            .session
+            .config_token()
+            .map(<[u8]>::to_vec)
     }
 
-    pub fn accept_handshake(&self, resp: &Incoming, key: &rsa::RsaPrivateKey) -> Result<(), DpmaError> {
+    pub fn accept_handshake(
+        &self,
+        resp: &Incoming,
+        key: &rsa::RsaPrivateKey,
+    ) -> Result<(), DpmaError> {
         self.state
             .lock()
             .unwrap()
@@ -133,7 +155,9 @@ impl Link {
         if types::needs_session(request_type) && !self.has_session() {
             return Err(DpmaError::NotAttached);
         }
-        let resp = self.exchange(|s| s.request(request_type, body), customize).await?;
+        let resp = self
+            .exchange(|s| s.request(request_type, body), customize)
+            .await?;
         if resp.error == errors::msg::SESSION_TIMEOUT {
             // The server no longer knows the session: tell the state
             // machine so it handshakes again.
@@ -168,7 +192,10 @@ impl Link {
         };
         let result = async {
             for m in &messages {
-                self.transport.send(&server, m).await.map_err(DpmaError::Transport)?;
+                self.transport
+                    .send(&server, m)
+                    .await
+                    .map_err(DpmaError::Transport)?;
             }
             match tokio::time::timeout(self.cfg.timeout, rx).await {
                 Ok(Ok(resp)) => Ok(resp),
@@ -184,19 +211,29 @@ impl Link {
     }
 
     /// An AsteriskRequest or HTTPRequest for an app.
-    pub async fn app(&self, kind: &str, credentials: Option<&str>, document: &[u8]) -> Result<AppResponse, DpmaError> {
+    pub async fn app(
+        &self,
+        kind: &str,
+        credentials: Option<&str>,
+        document: &[u8],
+    ) -> Result<AppResponse, DpmaError> {
         let body = match credentials {
             Some(c) => documents::with_digest_auth(c, document),
             None => document.to_vec(),
         };
         let resp = self.request(kind, body, |_| {}).await?;
         if resp.error != 0 {
-            return Err(DpmaError::Server { code: resp.error, text: errors::msg_error_text(resp.error).to_string() });
+            return Err(DpmaError::Server {
+                code: resp.error,
+                text: errors::msg_error_text(resp.error).to_string(),
+            });
         }
-        let header_status = resp
-            .first
-            .header(headers::HTTP_STATUS)
-            .and_then(|s| String::from_utf8_lossy(s).split_whitespace().next().and_then(|c| c.parse::<u16>().ok()));
+        let header_status = resp.first.header(headers::HTTP_STATUS).and_then(|s| {
+            String::from_utf8_lossy(s)
+                .split_whitespace()
+                .next()
+                .and_then(|c| c.parse::<u16>().ok())
+        });
         Ok(split_http(&resp.body, header_status))
     }
 
@@ -204,17 +241,27 @@ impl Link {
     /// The request carries the configuration token, which tells the
     /// server whose phone this is.
     pub async fn app_data(&self, op: &appdata::Op) -> Result<appdata::Response, DpmaError> {
-        let resp = self.request(types::APP_DATA_REQUEST, op.encode(), |_| {}).await?;
+        let resp = self
+            .request(types::APP_DATA_REQUEST, op.encode(), |_| {})
+            .await?;
         if resp.error != 0 {
-            return Err(DpmaError::Server { code: resp.error, text: errors::msg_error_text(resp.error).to_string() });
+            return Err(DpmaError::Server {
+                code: resp.error,
+                text: errors::msg_error_text(resp.error).to_string(),
+            });
         }
         appdata::Response::decode(&resp.body).map_err(DpmaError::Protocol)
     }
 
     pub async fn file(&self, name: &str) -> Result<Vec<u8>, DpmaError> {
-        let resp = self.request(types::FILE_REQUEST, documents::file_request(name), |_| {}).await?;
+        let resp = self
+            .request(types::FILE_REQUEST, documents::file_request(name), |_| {})
+            .await?;
         if resp.error != 0 {
-            return Err(DpmaError::Server { code: resp.error, text: errors::msg_error_text(resp.error).to_string() });
+            return Err(DpmaError::Server {
+                code: resp.error,
+                text: errors::msg_error_text(resp.error).to_string(),
+            });
         }
         Ok(body_of(&resp))
     }
@@ -233,10 +280,18 @@ pub(crate) fn body_of(resp: &Incoming) -> Vec<u8> {
 /// the document that follows.
 pub(crate) fn split_http(body: &[u8], header_status: Option<u16>) -> AppResponse {
     if body == framing::EMPTY_BODY.as_bytes() {
-        return AppResponse { status: header_status.unwrap_or(200), headers: Vec::new(), body: Vec::new() };
+        return AppResponse {
+            status: header_status.unwrap_or(200),
+            headers: Vec::new(),
+            body: Vec::new(),
+        };
     }
     if !body.starts_with(b"HTTP/") {
-        return AppResponse { status: header_status.unwrap_or(200), headers: Vec::new(), body: body.to_vec() };
+        return AppResponse {
+            status: header_status.unwrap_or(200),
+            headers: Vec::new(),
+            body: body.to_vec(),
+        };
     }
     let (head_end, sep) = match (find(body, b"\r\n\r\n"), find(body, b"\n\n")) {
         (Some(a), Some(b)) if b < a => (b, 2),
@@ -253,9 +308,16 @@ pub(crate) fn split_http(body: &[u8], header_status: Option<u16>) -> AppResponse
         .or(header_status)
         .unwrap_or(200);
     let headers = lines
-        .filter_map(|l| l.split_once(':').map(|(k, v)| (k.trim().to_string(), v.trim().to_string())))
+        .filter_map(|l| {
+            l.split_once(':')
+                .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
+        })
         .collect();
-    AppResponse { status, headers, body: body[(head_end + sep).min(body.len())..].to_vec() }
+    AppResponse {
+        status,
+        headers,
+        body: body[(head_end + sep).min(body.len())..].to_vec(),
+    }
 }
 
 fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
@@ -270,7 +332,9 @@ pub(crate) async fn pump(link: Arc<Link>, mut incoming: mpsc::UnboundedReceiver<
         let now = (clock::mono_ms() / 1000) as i64;
         // The server gives up on partial transactions after 40 seconds.
         transactions.prune(now, 40);
-        let Some(((), parts)) = transactions.add(message, (), now, ()) else { continue };
+        let Some(((), parts)) = transactions.add(message, (), now, ()) else {
+            continue;
+        };
         // `decode_reply` falls back to the plaintext envelope when an
         // error reply cannot be decrypted: a request that names a session
         // the server holds but fails its check, and the reassignment push,
@@ -304,9 +368,15 @@ mod tests {
 
     #[test]
     fn http_preamble() {
-        let r = split_http(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{\"response\":{}}", None);
+        let r = split_http(
+            b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{\"response\":{}}",
+            None,
+        );
         assert_eq!(r.status, 200);
-        assert_eq!(r.headers, vec![("Content-Type".to_string(), "application/json".to_string())]);
+        assert_eq!(
+            r.headers,
+            vec![("Content-Type".to_string(), "application/json".to_string())]
+        );
         assert_eq!(r.body, b"{\"response\":{}}");
         let r = split_http(b"HTTP/1.0 404 Not Found\n\n", None);
         assert_eq!((r.status, r.body.len()), (404, 0));

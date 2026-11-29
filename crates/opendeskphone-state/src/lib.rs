@@ -64,30 +64,30 @@ mod logring;
 mod model;
 mod store;
 mod sync;
+mod themes;
 mod types;
 mod version;
-mod themes;
 
 pub use command::{
-    Command, CommandError, CommandReceiver, CommandResult, Domain, Envelope, ForwardKind,
-    Pending, Reply, Responder, SoundData,
+    Command, CommandError, CommandReceiver, CommandResult, Domain, Envelope, ForwardKind, Pending,
+    Reply, Responder, SoundData,
 };
 pub use event::{Event, InputSource};
 pub use key::{Key, TouchPhase};
 pub use logring::{Level, LogEntry, LogRing};
 pub use model::{Family, Model, Size, Skin, Soc, UnknownModel};
 pub use store::{CallbackGuard, Changed, Store, Subscription, Wake};
+pub use themes::{DEFAULT_THEME, THEMES, ThemeName};
 pub use types::*;
 pub use version::{BadVersion, FirmwareVersion};
-pub use themes::{ThemeName, DEFAULT_THEME, THEMES};
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::future::Future;
     use std::pin::pin;
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::task::{Context, Poll, Wake as TaskWake, Waker};
     use std::time::Duration;
 
@@ -141,7 +141,12 @@ mod tests {
         let add = |new| {
             store.update::<Mwi, _>(|m| {
                 m.accounts = vec![MwiAccount {
-                    account: AccountId(0), waiting: true, new, old: 0, urgent_new: 0, urgent_old: 0,
+                    account: AccountId(0),
+                    waiting: true,
+                    new,
+                    old: 0,
+                    urgent_new: 0,
+                    urgent_old: 0,
                 }]
             })
         };
@@ -161,7 +166,11 @@ mod tests {
         let s2 = store.clone();
         let t = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(20));
-            s2.emit(Event::Key { key: Key::Soft(1), down: true, source: InputSource::Physical });
+            s2.emit(Event::Key {
+                key: Key::Soft(1),
+                down: true,
+                source: InputSource::Physical,
+            });
         });
         let w = block_on(sub.changed());
         t.join().unwrap();
@@ -212,15 +221,27 @@ mod tests {
             }
             handled
         });
-        assert_eq!(store.send(Command::SetMute { on: true }).wait(), Ok(Reply::Done));
-        assert!(store.get::<Audio>().muted);
-        assert_eq!(block_on(store.send(Command::StopTone)), Err(CommandError::Dropped));
         assert_eq!(
-            store.send(Command::StopSound).wait_timeout(Duration::from_secs(5)),
+            store.send(Command::SetMute { on: true }).wait(),
+            Ok(Reply::Done)
+        );
+        assert!(store.get::<Audio>().muted);
+        assert_eq!(
+            block_on(store.send(Command::StopTone)),
+            Err(CommandError::Dropped)
+        );
+        assert_eq!(
+            store
+                .send(Command::StopSound)
+                .wait_timeout(Duration::from_secs(5)),
             Ok(Reply::Text("later".into()))
         );
         assert!(matches!(
-            store.send(Command::SetAudioPath { path: AudioPath::Speaker }).wait(),
+            store
+                .send(Command::SetAudioPath {
+                    path: AudioPath::Speaker
+                })
+                .wait(),
             Err(CommandError::Invalid(_))
         ));
         assert!(store.post(Command::SetHeadsetMode { on: true }));
@@ -238,7 +259,9 @@ mod tests {
         let store = Store::new(Model::D60);
         let _rx = store.handle(Domain::System);
         assert_eq!(
-            store.send(Command::FactoryReset).wait_timeout(Duration::from_millis(10)),
+            store
+                .send(Command::FactoryReset)
+                .wait_timeout(Duration::from_millis(10)),
             Err(CommandError::Timeout)
         );
     }
@@ -256,7 +279,10 @@ mod tests {
         store.set_health(Subsystem::Net, HealthStatus::Degraded("no ntp".into()));
         let h = store.get::<Health>();
         assert_eq!(h.subsystems.len(), 1);
-        assert_eq!(*h.status(Subsystem::Net), HealthStatus::Degraded("no ntp".into()));
+        assert_eq!(
+            *h.status(Subsystem::Net),
+            HealthStatus::Degraded("no ntp".into())
+        );
         assert_eq!(*h.status(Subsystem::Web), HealthStatus::Stopped);
     }
 
@@ -289,7 +315,10 @@ mod tests {
         store.update::<Calls, _>(|c| {
             let mut call = Call::new(id, AccountId(1), Direction::Incoming, Party::default());
             assert_eq!(call.state, CallState::Ringing);
-            call.state = CallState::Held { local: true, remote: false };
+            call.state = CallState::Held {
+                local: true,
+                remote: false,
+            };
             c.calls.push(call);
             c.focused = Some(id);
         });
@@ -299,8 +328,12 @@ mod tests {
         let mut log = CallLog::default();
         for _ in 0..150 {
             log.push(CallLogEntry {
-                id: 0, kind: CallLogKind::Missed, party: Party::default(),
-                account: AccountId(0), start_unix: 0, duration_secs: 0,
+                id: 0,
+                kind: CallLogKind::Missed,
+                party: Party::default(),
+                account: AccountId(0),
+                start_unix: 0,
+                duration_secs: 0,
             });
         }
         assert_eq!(log.entries.len(), CallLog::CAPACITY);

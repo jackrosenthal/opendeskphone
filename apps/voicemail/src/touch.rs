@@ -29,7 +29,14 @@ fn when(date: u64) -> String {
     let offset = i64::from(l10n::utc_offset());
     let day = |t: i64| (t + offset).div_euclid(86_400);
     let today = day(date as i64) == day(timers::wall_time() as i64);
-    l10n::format_time(date, if today { TimeStyle::Time } else { TimeStyle::Date })
+    l10n::format_time(
+        date,
+        if today {
+            TimeStyle::Time
+        } else {
+            TimeStyle::Date
+        },
+    )
 }
 
 /// The controls of the screen on the touchscreen.
@@ -70,7 +77,13 @@ impl Voicemail {
         let r = screen(&title);
         if self.messages.is_empty() {
             nav::note(r, &format!("There are no messages in {title}."));
-            ui::set_softkeys(ROOT, &[Softkey::new(SK_FOLDERS, "Folders"), Softkey::new(SK_REFRESH, "Refresh")]);
+            ui::set_softkeys(
+                ROOT,
+                &[
+                    Softkey::new(SK_FOLDERS, "Folders"),
+                    Softkey::new(SK_REFRESH, "Refresh"),
+                ],
+            );
             self.list = 0;
             return;
         }
@@ -78,8 +91,16 @@ impl Voicemail {
         // lists are as high as their rows, in a scroll widget.
         let m = ui::get_metrics();
         let scroll = ui::create(WidgetKind::Scroll, ROOT, r);
-        let above = ui::create(WidgetKind::TextList, scroll, Rect::new(0, 0, m.width, m.row_height));
-        let below = ui::create(WidgetKind::TextList, scroll, Rect::new(0, 0, m.width, m.row_height));
+        let above = ui::create(
+            WidgetKind::TextList,
+            scroll,
+            Rect::new(0, 0, m.width, m.row_height),
+        );
+        let below = ui::create(
+            WidgetKind::TextList,
+            scroll,
+            Rect::new(0, 0, m.width, m.row_height),
+        );
         let strip = Rect::new(GAP as i16, 0, m.width - 2 * GAP, m.row_height);
         let looks = [
             ("Play", Look::Primary, SK_PLAY),
@@ -87,7 +108,9 @@ impl Voicemail {
             ("Delete", Look::Destructive, SK_DELETE),
         ];
         for (place, (label, look, id)) in controls::columns(strip, 3).into_iter().zip(looks) {
-            self.touch.buttons.push((Button::new(scroll, place, label, look), id));
+            self.touch
+                .buttons
+                .push((Button::new(scroll, place, label, look), id));
         }
         self.touch.scroll = scroll;
         self.touch.lists = (above, below);
@@ -110,7 +133,11 @@ impl Voicemail {
             .map(|msg| ListItem {
                 text: msg.who().to_string(),
                 detail: when(msg.date),
-                icon: Some(if msg.read { no_icon() } else { Image::Icon(Icon::Voicemail) }),
+                icon: Some(if msg.read {
+                    no_icon()
+                } else {
+                    Image::Icon(Icon::Voicemail)
+                }),
             })
             .collect();
         let (above, below) = self.touch.lists;
@@ -120,7 +147,10 @@ impl Voicemail {
         let strip_h = if open.is_some() { h + GAP } else { 0 };
         let strip = Rect::new(GAP as i16, (top + GAP / 2) as i16, m.width - 2 * GAP, h);
         let number = open.is_some_and(|i| !self.messages[i].number.is_empty());
-        for (place, (b, id)) in controls::columns(strip, 3).into_iter().zip(&mut self.touch.buttons) {
+        for (place, (b, id)) in controls::columns(strip, 3)
+            .into_iter()
+            .zip(&mut self.touch.buttons)
+        {
             b.place(place);
             b.set_visible(open.is_some());
             if *id == SK_CALL {
@@ -128,7 +158,10 @@ impl Voicemail {
             }
         }
         ui::set_items(below, &items[split..]);
-        ui::set_bounds(below, Rect::new(0, (top + strip_h) as i16, m.width, (n - split) as u16 * h));
+        ui::set_bounds(
+            below,
+            Rect::new(0, (top + strip_h) as i16, m.width, (n - split) as u16 * h),
+        );
         ui::set_visible(below, split < n);
         // No row is highlighted.  The buttons of an open row come into
         // view (the scroll widget follows the focus, once, when it moves).
@@ -147,8 +180,14 @@ impl Voicemail {
             (_, below) if w == below => split + row as usize,
             _ => return,
         };
-        let Some(id) = self.messages.get(i).map(|m| m.id.clone()) else { return };
-        self.expanded = if self.expanded.as_ref() == Some(&id) { None } else { Some(id) };
+        let Some(id) = self.messages.get(i).map(|m| m.id.clone()) else {
+            return;
+        };
+        self.expanded = if self.expanded.as_ref() == Some(&id) {
+            None
+        } else {
+            Some(id)
+        };
         self.lay_out_list();
     }
 
@@ -172,8 +211,20 @@ impl Voicemail {
             text(next(line), Font::Normal, &msg.number);
         }
         let when = l10n::format_time(msg.date, TimeStyle::DateAndTime);
-        text(next(line), Font::Normal, &format!("{when} \u{b7} {}:{:02}", msg.duration / 60, msg.duration % 60));
-        self.touch.status = Some(text(next(line), Font::Normal, if playing { "Connecting\u{2026}" } else { "" }));
+        text(
+            next(line),
+            Font::Normal,
+            &format!(
+                "{when} \u{b7} {}:{:02}",
+                msg.duration / 60,
+                msg.duration % 60
+            ),
+        );
+        self.touch.status = Some(text(
+            next(line),
+            Font::Normal,
+            if playing { "Connecting\u{2026}" } else { "" },
+        ));
 
         let row = |y: &mut i16| {
             let at = Rect::new(x, *y + GAP as i16, width, h);
@@ -184,7 +235,11 @@ impl Voicemail {
         let first = row(&mut y);
         if playing {
             // What `*`, `0`, and `#` do on a phone that has them.
-            let keys = [("Rewind", SK_REWIND), ("Pause", SK_PAUSE), ("Skip", SK_SKIP)];
+            let keys = [
+                ("Rewind", SK_REWIND),
+                ("Pause", SK_PAUSE),
+                ("Skip", SK_SKIP),
+            ];
             for (place, (label, id)) in controls::columns(first, 3).into_iter().zip(keys) {
                 buttons.push((Button::new(ROOT, place, label, Look::Secondary), id));
             }
@@ -192,18 +247,28 @@ impl Voicemail {
             buttons.push((Button::new(ROOT, first, "Play", Look::Primary), SK_PLAY));
         }
         if !msg.number.is_empty() {
-            buttons.push((Button::new(ROOT, row(&mut y), "Call back", Look::Call), SK_CALL));
+            buttons.push((
+                Button::new(ROOT, row(&mut y), "Call back", Look::Call),
+                SK_CALL,
+            ));
         }
         let mark = if msg.read { "Mark unread" } else { "Mark read" };
         let pair = controls::columns(row(&mut y), 2);
         buttons.push((Button::new(ROOT, pair[0], "Move", Look::Secondary), SK_MOVE));
         buttons.push((Button::new(ROOT, pair[1], mark, Look::Secondary), SK_MARK));
-        buttons.push((Button::new(ROOT, bottom, "Delete", Look::Destructive), SK_DELETE));
+        buttons.push((
+            Button::new(ROOT, bottom, "Delete", Look::Destructive),
+            SK_DELETE,
+        ));
         self.touch.buttons = buttons;
         if playing {
             ui::claim_keys(ROOT, &[Key::Cancel, Key::Star, Key::Pound, Key::Digit(0)]);
         }
-        self.screen = if playing { Screen::Playing } else { Screen::Message };
+        self.screen = if playing {
+            Screen::Playing
+        } else {
+            Screen::Message
+        };
     }
 
     /// The playback call was answered: the message plays.
@@ -219,8 +284,14 @@ impl Voicemail {
         self.screen = Screen::NoAccount;
         let area = screen("Voicemail");
         let (rest, bottom) = controls::split_bottom(area);
-        nav::note(rest, "Your messages cannot be listed on this phone.  Call voicemail to listen to them.");
-        self.touch.buttons.push((Button::new(ROOT, bottom, "Call voicemail", Look::Call), SK_VOICEMAIL));
+        nav::note(
+            rest,
+            "Your messages cannot be listed on this phone.  Call voicemail to listen to them.",
+        );
+        self.touch.buttons.push((
+            Button::new(ROOT, bottom, "Call voicemail", Look::Call),
+            SK_VOICEMAIL,
+        ));
     }
 
     /// What a finger did on a widget that takes touches: the controls do

@@ -39,7 +39,10 @@ fn contact_groups(nv: &Nvdata) -> Vec<ContactGroup> {
             groups.extend(found);
         }
     }
-    let unnamed = groups.iter_mut().flat_map(|g| &mut g.contacts).filter(|c| c.id.is_empty());
+    let unnamed = groups
+        .iter_mut()
+        .flat_map(|g| &mut g.contacts)
+        .filter(|c| c.id.is_empty());
     for (n, c) in unnamed.enumerate() {
         c.id = format!("_digiumContactsUniqueId{n}");
     }
@@ -61,12 +64,20 @@ fn blank(location: BlfLocation, index: u8, paging: bool) -> BlfConfig {
     }
 }
 
-fn of_contact(c: &Contact, account: AccountId, location: BlfLocation, index: u8, paging: bool) -> Option<BlfConfig> {
+fn of_contact(
+    c: &Contact,
+    account: AccountId,
+    location: BlfLocation,
+    index: u8,
+    paging: bool,
+) -> Option<BlfConfig> {
     let number = c.primary_number()?;
     let subscribe = c.subscribe_to.clone().unwrap_or_default();
     Some(BlfConfig {
         id: c.id.clone(),
-        label: format!("{} {}", c.first_name, c.last_name).trim().to_string(),
+        label: format!("{} {}", c.first_name, c.last_name)
+            .trim()
+            .to_string(),
         number: number.dial.clone(),
         subscribe,
         account,
@@ -80,10 +91,20 @@ fn of_contact(c: &Contact, account: AccountId, location: BlfLocation, index: u8,
 
 /// The contacts of the BLF contact group on the keys the accounts leave
 /// free: per page the line keys, then (old family) the strip.
-fn from_group(contacts: &[&Contact], model: Model, accounts: usize, page_line_keys: bool, account: AccountId) -> Vec<BlfConfig> {
+fn from_group(
+    contacts: &[&Contact],
+    model: Model,
+    accounts: usize,
+    page_line_keys: bool,
+    account: AccountId,
+) -> Vec<BlfConfig> {
     let keys = model.lines() as usize;
     let first = accounts.clamp(1, keys);
-    let strip = if model.family() == Family::Old { model.blf_keys() as usize } else { 0 };
+    let strip = if model.family() == Family::Old {
+        model.blf_keys() as usize
+    } else {
+        0
+    };
     let pages = model.blf_pages().max(1) as usize;
     let mut next = contacts.iter();
     let mut out = Vec::new();
@@ -106,7 +127,14 @@ fn from_group(contacts: &[&Contact], model: Model, accounts: usize, page_line_ke
 }
 
 /// The items for `model` with `accounts` accounts in use.
-pub fn items(cfg: &Config, nv: &Nvdata, model: Model, accounts: usize, page_line_keys: bool, account: AccountId) -> Vec<BlfConfig> {
+pub fn items(
+    cfg: &Config,
+    nv: &Nvdata,
+    model: Model,
+    accounts: usize,
+    page_line_keys: bool,
+    account: AccountId,
+) -> Vec<BlfConfig> {
     // The local `/nvdata/blf_items.xml` when there is one, else the merged
     // configuration's items, as on stock.
     let configured = opendeskphone_config::ConfigStore::blf_items_from(nv, cfg);
@@ -115,8 +143,11 @@ pub fn items(cfg: &Config, nv: &Nvdata, model: Model, accounts: usize, page_line
         let group = cfg.setting("blf_contact_group").filter(|g| !g.is_empty());
         match group {
             Some(group) if cfg.setting_bool("enable_blf_on_unused_line_keys", true) => {
-                let contacts: Vec<&Contact> =
-                    groups.iter().filter(|g| g.id == group || g.group_name == group).flat_map(|g| &g.contacts).collect();
+                let contacts: Vec<&Contact> = groups
+                    .iter()
+                    .filter(|g| g.id == group || g.group_name == group)
+                    .flat_map(|g| &g.contacts)
+                    .collect();
                 from_group(&contacts, model, accounts, page_line_keys, account)
             }
             _ => Vec::new(),
@@ -132,12 +163,19 @@ pub fn items(cfg: &Config, nv: &Nvdata, model: Model, accounts: usize, page_line
                     _ => return None,
                 };
                 let index = i.index.min(255) as u8;
-                let id = i.contact_id.as_deref().or(i.app_id.as_deref()).filter(|id| !id.is_empty());
+                let id = i
+                    .contact_id
+                    .as_deref()
+                    .or(i.app_id.as_deref())
+                    .filter(|id| !id.is_empty());
                 if !i.blank && id.is_none() {
                     return None;
                 }
                 let contact = match (&i.contact_id, i.blank) {
-                    (Some(id), false) => groups.iter().flat_map(|g| &g.contacts).find(|c| &c.id == id),
+                    (Some(id), false) => groups
+                        .iter()
+                        .flat_map(|g| &g.contacts)
+                        .find(|c| &c.id == id),
                     _ => None,
                 };
                 Some(
@@ -184,9 +222,14 @@ mod tests {
     fn setup(config: &str) -> (tempfile::TempDir, Nvdata, Config) {
         let dir = tempfile::tempdir().unwrap();
         let nv = Nvdata::new(dir.path());
-        nv.write_contact_list("all.xml", CONTACTS.as_bytes()).unwrap();
+        nv.write_contact_list("all.xml", CONTACTS.as_bytes())
+            .unwrap();
         let root = Element::parse(config).unwrap();
-        (dir, nv, Config::from_merged(root, opendeskphone_config::Model::D60, None))
+        (
+            dir,
+            nv,
+            Config::from_merged(root, opendeskphone_config::Model::D60, None),
+        )
     }
 
     #[test]
@@ -206,7 +249,18 @@ mod tests {
         type Brief<'a> = (BlfLocation, u8, bool, bool, &'a str, &'a str, &'a str, bool);
         let brief: Vec<Brief> = got
             .iter()
-            .map(|b| (b.location, b.index, b.paging, b.blank, b.id.as_str(), b.number.as_str(), b.subscribe.as_str(), b.pickup_ringing))
+            .map(|b| {
+                (
+                    b.location,
+                    b.index,
+                    b.paging,
+                    b.blank,
+                    b.id.as_str(),
+                    b.number.as_str(),
+                    b.subscribe.as_str(),
+                    b.pickup_ringing,
+                )
+            })
             .collect();
         use BlfLocation::{Expansion, Main, Side};
         assert_eq!(
@@ -222,7 +276,10 @@ mod tests {
                 (Expansion, 0, true, false, "103", "5551234", "", false),
             ]
         );
-        assert_eq!((got[0].label.as_str(), got[1].label.as_str()), ("Bo", "Ann Lee"));
+        assert_eq!(
+            (got[0].label.as_str(), got[1].label.as_str()),
+            ("Bo", "Ann Lee")
+        );
     }
 
     /// The contacts a DPMA server makes of its lines carry no `id`.
@@ -237,10 +294,16 @@ mod tests {
             <numbers><number dial="1002" label="Extension" primary="1" /></numbers></contact>
             </contacts>"#;
         nv.write_contact_list("0", list.as_bytes()).unwrap();
-        let root = Element::parse(r#"<config><setting id="blf_contact_group" value="Internal Extensions"/></config>"#).unwrap();
+        let root = Element::parse(
+            r#"<config><setting id="blf_contact_group" value="Internal Extensions"/></config>"#,
+        )
+        .unwrap();
         let cfg = Config::from_merged(root, opendeskphone_config::Model::D65, None);
         let got = items(&cfg, &nv, Model::D65, 1, true, AccountId(0));
-        let brief: Vec<(&str, &str, &str)> = got.iter().map(|b| (b.id.as_str(), b.label.as_str(), b.subscribe.as_str())).collect();
+        let brief: Vec<(&str, &str, &str)> = got
+            .iter()
+            .map(|b| (b.id.as_str(), b.label.as_str(), b.subscribe.as_str()))
+            .collect();
         assert_eq!(
             brief,
             [
@@ -262,31 +325,51 @@ mod tests {
         let got = items(&cfg, &nv, Model::D65, 1, true, AccountId(0));
         let subs: Vec<&str> = got.iter().map(|b| b.subscribe.as_str()).collect();
         assert_eq!(subs, ["auto_hint_101", "", "auto_hint_101"]);
-        assert_eq!(got[1].number, "102", "the second contact is still a rapid dial");
+        assert_eq!(
+            got[1].number, "102",
+            "the second contact is still a rapid dial"
+        );
     }
 
     #[test]
     fn the_contact_group_fills_free_keys_when_nothing_is_configured() {
-        let config = |extra: &str| format!(r#"<config><setting id="blf_contact_group" value="all"/>{extra}</config>"#);
+        let config = |extra: &str| {
+            format!(r#"<config><setting id="blf_contact_group" value="all"/>{extra}</config>"#)
+        };
         let (_dir, nv, cfg) = setup(&config(""));
         let place = |got: &[BlfConfig]| -> Vec<(BlfLocation, u8, String)> {
-            got.iter().map(|b| (b.location, b.index, b.id.clone())).collect()
+            got.iter()
+                .map(|b| (b.location, b.index, b.id.clone()))
+                .collect()
         };
         use BlfLocation::{Main, Side};
         // D60 with one account: one free line key.
-        assert_eq!(place(&items(&cfg, &nv, Model::D60, 1, false, AccountId(0))), [(Main, 1, "101".to_string())]);
+        assert_eq!(
+            place(&items(&cfg, &nv, Model::D60, 1, false, AccountId(0))),
+            [(Main, 1, "101".to_string())]
+        );
         // D65 with four accounts: two keys a page.
         assert_eq!(
             place(&items(&cfg, &nv, Model::D65, 4, true, AccountId(0))),
-            [(Main, 4, "101".to_string()), (Main, 5, "102".to_string()), (Main, 4, "103".to_string())]
+            [
+                (Main, 4, "101".to_string()),
+                (Main, 5, "102".to_string()),
+                (Main, 4, "103".to_string())
+            ]
         );
         // D50 with all four accounts: the strip.
         assert_eq!(
             place(&items(&cfg, &nv, Model::D50, 4, false, AccountId(0))),
-            [(Side, 0, "101".to_string()), (Side, 1, "102".to_string()), (Side, 2, "103".to_string())]
+            [
+                (Side, 0, "101".to_string()),
+                (Side, 1, "102".to_string()),
+                (Side, 2, "103".to_string())
+            ]
         );
         // Switched off, or no group named: nothing.
-        let (_d, nv2, off) = setup(&config(r#"<setting id="enable_blf_on_unused_line_keys" value="0"/>"#));
+        let (_d, nv2, off) = setup(&config(
+            r#"<setting id="enable_blf_on_unused_line_keys" value="0"/>"#,
+        ));
         assert!(items(&off, &nv2, Model::D60, 1, false, AccountId(0)).is_empty());
         let (_d, nv3, none) = setup("<config/>");
         assert!(items(&none, &nv3, Model::D60, 1, false, AccountId(0)).is_empty());

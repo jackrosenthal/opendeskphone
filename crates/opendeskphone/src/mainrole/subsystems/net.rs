@@ -41,13 +41,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use clap::{Parser, Subcommand};
-use opendeskphone_net::{
-    AddressSource, EspAdapter, Ipv4Config, Ipv6Config, MacAddr, NetConfig, NetManager, NetState, PcPort, Phase,
-    PortMode, Uplink, VlanDiscovery, WifiConfig,
-};
-use opendeskphone_config::SettingSource;
-use opendeskphone_state::{CommandError, HealthStatus, Subsystem, Topic};
 use log::{error, info, warn};
+use opendeskphone_config::SettingSource;
+use opendeskphone_net::{
+    AddressSource, EspAdapter, Ipv4Config, Ipv6Config, MacAddr, NetConfig, NetManager, NetState,
+    PcPort, Phase, PortMode, Uplink, VlanDiscovery, WifiConfig,
+};
+use opendeskphone_state::{CommandError, HealthStatus, Subsystem, Topic};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 
@@ -120,11 +120,18 @@ enum Cmd {
     /// The merged configuration changed.
     Changed,
     Show(oneshot::Sender<String>),
-    Bridge { on: bool, save: bool, reply: oneshot::Sender<String> },
+    Bridge {
+        on: bool,
+        save: bool,
+        reply: oneshot::Sender<String>,
+    },
     Plain(oneshot::Sender<String>),
     Configured(oneshot::Sender<String>),
     SyncTime,
-    Browse(Duration, oneshot::Sender<Vec<opendeskphone_net::mdns::Service>>),
+    Browse(
+        Duration,
+        oneshot::Sender<Vec<opendeskphone_net::mdns::Service>>,
+    ),
     WifiScan,
     WifiConnect(String),
     /// A Wi-Fi adapter announced itself on UART A; called when its session
@@ -181,7 +188,9 @@ impl NetHandle {
     /// until its session ends (it stops answering, or never answers), and
     /// then `ended` is called.  Not for async code.
     pub fn wifi_adapter_heard_blocking(&self, ended: impl FnOnce() + Send + 'static) {
-        if let Err(mpsc::error::SendError(Cmd::AdapterHeard(ended))) = self.tx.blocking_send(Cmd::AdapterHeard(Box::new(ended))) {
+        if let Err(mpsc::error::SendError(Cmd::AdapterHeard(ended))) =
+            self.tx.blocking_send(Cmd::AdapterHeard(Box::new(ended)))
+        {
             ended();
         }
     }
@@ -211,7 +220,11 @@ impl NetHandle {
     }
 }
 
-pub fn start(ctx: &Context, config: Option<SharedConfig>, hub: &super::system::ConfigHub) -> NetHandle {
+pub fn start(
+    ctx: &Context,
+    config: Option<SharedConfig>,
+    hub: &super::system::ConfigHub,
+) -> NetHandle {
     start_with_fallback(ctx, config, hub, Duration::from_secs(FALLBACK_SECS))
 }
 
@@ -228,7 +241,8 @@ pub fn start_with_fallback(
     if let Some(m) = mac {
         info!("net: MAC {}", m.bare_hex());
     }
-    ctx.store.update::<opendeskphone_state::System, _>(|s| s.mac = mac.map(|m| m.0));
+    ctx.store
+        .update::<opendeskphone_state::System, _>(|s| s.mac = mac.map(|m| m.0));
 
     let (tx, rx) = mpsc::channel::<Cmd>(8);
     register_diag(ctx, tx.clone());
@@ -245,7 +259,15 @@ pub fn start_with_fallback(
         return handle;
     }
     ctx.health.require("net");
-    tokio::spawn(run(ctx.clone(), config, hub.clone(), mac, rx, handle.clone(), fallback));
+    tokio::spawn(run(
+        ctx.clone(),
+        config,
+        hub.clone(),
+        mac,
+        rx,
+        handle.clone(),
+        fallback,
+    ));
     tokio::spawn(follow_calls(ctx.clone()));
     handle
 }
@@ -255,7 +277,10 @@ pub fn start_with_fallback(
 async fn follow_calls(ctx: Context) {
     let sub = ctx.store.subscribe(Topic::Calls);
     loop {
-        opendeskphone_net::set_in_call(!ctx.store.read::<opendeskphone_state::Calls, _>(|c| c.is_idle()));
+        opendeskphone_net::set_in_call(
+            !ctx.store
+                .read::<opendeskphone_state::Calls, _>(|c| c.is_idle()),
+        );
         sub.changed().await;
     }
 }
@@ -266,19 +291,30 @@ async fn follow_calls(ctx: Context) {
 async fn sim_task(ctx: Context, config: Option<SharedConfig>, mut rx: mpsc::Receiver<Cmd>) {
     use opendeskphone_state as st;
     let has_wifi = crate::mainrole::state_model(ctx.model).wifi();
-    let saved = || config.as_ref().map(|c| c.lock().unwrap().config().wifi_networks()).unwrap_or_default();
+    let saved = || {
+        config
+            .as_ref()
+            .map(|c| c.lock().unwrap().config().wifi_networks())
+            .unwrap_or_default()
+    };
     if has_wifi {
-        ctx.store.update::<st::Network, _>(|n| n.wifi.present = true);
+        ctx.store
+            .update::<st::Network, _>(|n| n.wifi.present = true);
     }
     publish_saved(&ctx, config.as_ref(), has_wifi);
     let connect = |ssid: String| {
         let store = ctx.store.clone();
         tokio::spawn(async move {
-            store.update::<st::Network, _>(|n| n.wifi.status = st::WifiStatus::Connecting { ssid: ssid.clone() });
+            store.update::<st::Network, _>(|n| {
+                n.wifi.status = st::WifiStatus::Connecting { ssid: ssid.clone() }
+            });
             tokio::time::sleep(Duration::from_secs(1)).await;
             store.update::<st::Network, _>(|n| {
                 if n.wifi.status == (st::WifiStatus::Connecting { ssid: ssid.clone() }) {
-                    let ap = SIM_SCAN.iter().position(|(name, ..)| *name == ssid).unwrap_or(SIM_SCAN.len());
+                    let ap = SIM_SCAN
+                        .iter()
+                        .position(|(name, ..)| *name == ssid)
+                        .unwrap_or(SIM_SCAN.len());
                     n.wifi.status = st::WifiStatus::Connected {
                         bssid: sim_bssid(ap),
                         signal_dbm: SIM_SCAN.get(ap).map_or(-60, |a| a.2),
@@ -304,7 +340,8 @@ async fn sim_task(ctx: Context, config: Option<SharedConfig>, mut rx: mpsc::Rece
                 let saved = saved();
                 ctx.store.update::<st::Network, _>(|n| {
                     let ssid = match &n.wifi.status {
-                        st::WifiStatus::Connecting { ssid } | st::WifiStatus::Connected { ssid, .. } => ssid,
+                        st::WifiStatus::Connecting { ssid }
+                        | st::WifiStatus::Connected { ssid, .. } => ssid,
                         _ => return,
                     };
                     if !saved.iter().any(|s| s.ssid == *ssid) {
@@ -315,7 +352,8 @@ async fn sim_task(ctx: Context, config: Option<SharedConfig>, mut rx: mpsc::Rece
             }
             Cmd::Browse(_, reply) => drop(reply.send(Vec::new())),
             Cmd::WifiScan if has_wifi => {
-                ctx.store.update::<st::Network, _>(|n| n.wifi.scanning = true);
+                ctx.store
+                    .update::<st::Network, _>(|n| n.wifi.scanning = true);
                 let store = ctx.store.clone();
                 tokio::spawn(async move {
                     tokio::time::sleep(Duration::from_secs(2)).await;
@@ -336,7 +374,9 @@ async fn sim_task(ctx: Context, config: Option<SharedConfig>, mut rx: mpsc::Rece
                     });
                 });
             }
-            Cmd::WifiConnect(ssid) if has_wifi && saved().iter().any(|s| s.ssid == ssid) => connect(ssid),
+            Cmd::WifiConnect(ssid) if has_wifi && saved().iter().any(|s| s.ssid == ssid) => {
+                connect(ssid)
+            }
             Cmd::WifiScan | Cmd::WifiConnect(_) | Cmd::AdapterHeard(_) => {}
             Cmd::AdapterRelease(reply) => drop(reply.send(())),
         }
@@ -386,12 +426,14 @@ fn read_mac(ctx: &Context, config: Option<&SharedConfig>) -> Option<MacAddr> {
         }
     };
     // The simulator needs an identity too (DPMA is keyed by MAC).
-    mac.or(ctx.sim.then_some(MacAddr([0x00, 0x0f, 0xd3, 0x00, 0x00, 0x01])))
+    mac.or(ctx
+        .sim
+        .then_some(MacAddr([0x00, 0x0f, 0xd3, 0x00, 0x00, 0x01])))
 }
 
 fn enet_cfg_mac(ctx: &Context, config: Option<&SharedConfig>) -> Option<MacAddr> {
-    if let Some(mac) = config
-        .and_then(|c| c.lock().ok().and_then(|s| s.nvdata().mac().ok().flatten()))
+    if let Some(mac) =
+        config.and_then(|c| c.lock().ok().and_then(|s| s.nvdata().mac().ok().flatten()))
     {
         return Some(MacAddr(mac));
     }
@@ -415,7 +457,10 @@ fn plain_config(ctx: &Context, mac: Option<MacAddr>) -> NetConfig {
     // command line names a plain Ethernet interface to use in place of the
     // switch (no conduit, no PC jack).
     let cmdline = std::fs::read_to_string("/proc/cmdline").unwrap_or_default();
-    if let Some(name) = cmdline.split_ascii_whitespace().find_map(|w| w.strip_prefix("dphone.lan=")) {
+    if let Some(name) = cmdline
+        .split_ascii_whitespace()
+        .find_map(|w| w.strip_prefix("dphone.lan="))
+    {
         cfg.ifaces.conduit = None;
         cfg.ifaces.pc = None;
         cfg.ifaces.lan = name.to_string();
@@ -455,21 +500,30 @@ fn map_config(
     // Stock's switch always forwards between the jacks; its one way to
     // turn the PC jack off is `pc_port_mode` "off", which the topology
     // honors.
-    cfg.pc_port = if hold_bridge_off { PcPort::Disabled } else { PcPort::Bridged };
+    cfg.pc_port = if hold_bridge_off {
+        PcPort::Disabled
+    } else {
+        PcPort::Bridged
+    };
     cfg.pc_vlan_id = n.pc_vlan_id.filter(|v| (1..=4094).contains(v));
     cfg.pc_qos = n.pc_qos.min(7);
     // Stock, new family only: an expansion module takes the PC VLAN away,
     // and the phone joins the modules' private VLAN.
     if new_family && merged.setting_bool("expansion_enable", false) {
         cfg.pc_vlan_id = None;
-        cfg.expansion_address = Some(opendeskphone_hal::expansion::private_address(mac.map(|m| m.0).unwrap_or([0; 6])));
+        cfg.expansion_address = Some(opendeskphone_hal::expansion::private_address(
+            mac.map(|m| m.0).unwrap_or([0; 6]),
+        ));
     }
     cfg.eapol_passthrough = n.dot1x_passthrough;
     // Stock enables the logoff together with pass-through, and has a
     // setting of its own for it as well.
     cfg.eapol_logoff = n.dot1x_passthrough || n.dot1x_eapol_on_disconnect;
     cfg.vlan = match n.vlan_discovery_mode.to_ascii_uppercase().as_str() {
-        "MANUAL" => n.vlan_id.map(VlanDiscovery::Manual).unwrap_or(VlanDiscovery::None),
+        "MANUAL" => n
+            .vlan_id
+            .map(VlanDiscovery::Manual)
+            .unwrap_or(VlanDiscovery::None),
         "LLDP" => VlanDiscovery::Lldp,
         _ => VlanDiscovery::None,
     };
@@ -488,10 +542,18 @@ fn map_config(
             domain: s.domain,
         },
         (None, false) => {
-            warn!("net: static addressing configured without a usable address and mask; using DHCP");
-            Ipv4Config::Dhcp { arp_check: !n.disable_arping, requested_ip: None }
+            warn!(
+                "net: static addressing configured without a usable address and mask; using DHCP"
+            );
+            Ipv4Config::Dhcp {
+                arp_check: !n.disable_arping,
+                requested_ip: None,
+            }
         }
-        (None, true) => Ipv4Config::Dhcp { arp_check: !n.disable_arping, requested_ip: last_address },
+        (None, true) => Ipv4Config::Dhcp {
+            arp_check: !n.disable_arping,
+            requested_ip: last_address,
+        },
     };
     cfg.ipv6 = match (n.ipv6_enabled, n.dhcp) {
         (false, _) => Ipv6Config::Disabled,
@@ -500,8 +562,16 @@ fn map_config(
         (true, false) => match n.ipv6_static.as_deref().and_then(|a| a.trim().parse().ok()) {
             Some(address) => Ipv6Config::Static {
                 address,
-                prefix_len: n.ipv6_mask.as_deref().and_then(|m| m.trim().trim_start_matches('/').parse().ok()).filter(|p| *p <= 128).unwrap_or(64),
-                gateway: n.ipv6_gateway.as_deref().and_then(|g| g.trim().parse().ok()),
+                prefix_len: n
+                    .ipv6_mask
+                    .as_deref()
+                    .and_then(|m| m.trim().trim_start_matches('/').parse().ok())
+                    .filter(|p| *p <= 128)
+                    .unwrap_or(64),
+                gateway: n
+                    .ipv6_gateway
+                    .as_deref()
+                    .and_then(|g| g.trim().parse().ok()),
             },
             None => Ipv6Config::Disabled,
         },
@@ -520,19 +590,31 @@ fn map_config(
 /// every arrangement, the plain one included, carries the same Wi-Fi.
 fn wifi_config(ctx: &Context, config: Option<&SharedConfig>, adapter: bool) -> Option<WifiConfig> {
     let merged = config.and_then(|c| c.lock().ok().map(|s| s.config()));
-    wifi_for(crate::mainrole::state_model(ctx.model), adapter, merged.map(|m| map_wifi(&m)).unwrap_or_default())
+    wifi_for(
+        crate::mainrole::state_model(ctx.model),
+        adapter,
+        merged.map(|m| map_wifi(&m)).unwrap_or_default(),
+    )
 }
 
 /// `wifi` through a Wi-Fi adapter on UART A once one has announced itself
 /// (`adapter`), or through built-in Wi-Fi; else none.
-fn wifi_for(model: opendeskphone_state::Model, adapter: bool, wifi: WifiConfig) -> Option<WifiConfig> {
+fn wifi_for(
+    model: opendeskphone_state::Model,
+    adapter: bool,
+    wifi: WifiConfig,
+) -> Option<WifiConfig> {
     if adapter && model.wifi_adapter() {
         let adapter = EspAdapter {
             tty: opendeskphone_hal::UART_A.into(),
             max_baud: ADAPTER_MAX_BAUD,
             firmware: Some(ADAPTER_FIRMWARE.into()),
         };
-        Some(WifiConfig { iface: ADAPTER_IFACE.into(), adapter: Some(adapter), ..wifi })
+        Some(WifiConfig {
+            iface: ADAPTER_IFACE.into(),
+            adapter: Some(adapter),
+            ..wifi
+        })
     } else if model.wifi() {
         Some(wifi)
     } else {
@@ -575,18 +657,35 @@ fn map_wifi(merged: &opendeskphone_config::Config) -> WifiConfig {
             ssid: n.ssid.into_bytes(),
             security: match n.security {
                 WifiSecurity::Open => opendeskphone_net::WifiSecurity::Open,
-                WifiSecurity::Wpa2Personal => opendeskphone_net::WifiSecurity::Wpa2Psk { passphrase: n.passphrase },
+                WifiSecurity::Wpa2Personal => opendeskphone_net::WifiSecurity::Wpa2Psk {
+                    passphrase: n.passphrase,
+                },
             },
             hidden: n.hidden,
             ipv4: match n.ipv4 {
-                WifiIpv4::Dhcp => Ipv4Config::Dhcp { arp_check, requested_ip: None },
-                WifiIpv4::Static { address, prefix_len, gateway, dns } => {
-                    Ipv4Config::Static { address, prefix_len, gateways: gateway.into_iter().collect(), dns, domain: None }
-                }
+                WifiIpv4::Dhcp => Ipv4Config::Dhcp {
+                    arp_check,
+                    requested_ip: None,
+                },
+                WifiIpv4::Static {
+                    address,
+                    prefix_len,
+                    gateway,
+                    dns,
+                } => Ipv4Config::Static {
+                    address,
+                    prefix_len,
+                    gateways: gateway.into_iter().collect(),
+                    dns,
+                    domain: None,
+                },
             },
         })
         .collect();
-    WifiConfig { networks, ..WifiConfig::default() }
+    WifiConfig {
+        networks,
+        ..WifiConfig::default()
+    }
 }
 
 /// The network `Command::WifiSave` asks for, checked against the rules of
@@ -619,13 +718,32 @@ pub fn wifi_to_save(
             .into_iter()
             .find(|n| n.ssid == ssid && n.security == WifiSecurity::Wpa2Personal)
             .map(|n| n.passphrase)
-            .ok_or_else(|| CommandError::Invalid(format!("{ssid:?} has no saved passphrase; give one")))?,
+            .ok_or_else(|| {
+                CommandError::Invalid(format!("{ssid:?} has no saved passphrase; give one"))
+            })?,
     };
     let ipv4 = match ipv4 {
         st::WifiIpv4::Dhcp => WifiIpv4::Dhcp,
-        st::WifiIpv4::Static { address, prefix_len, gateway, dns } => WifiIpv4::Static { address, prefix_len, gateway, dns },
+        st::WifiIpv4::Static {
+            address,
+            prefix_len,
+            gateway,
+            dns,
+        } => WifiIpv4::Static {
+            address,
+            prefix_len,
+            gateway,
+            dns,
+        },
     };
-    let network = WifiNetwork { ssid, security, passphrase, hidden, ipv4, source: SettingSource::Local };
+    let network = WifiNetwork {
+        ssid,
+        security,
+        passphrase,
+        hidden,
+        ipv4,
+        source: SettingSource::Local,
+    };
     match network.problem() {
         Some(problem) => Err(CommandError::Invalid(problem)),
         None => Ok(network),
@@ -633,13 +751,18 @@ pub fn wifi_to_save(
 }
 
 fn with_wifi(cfg: &NetConfig, wifi: &Option<WifiConfig>) -> NetConfig {
-    NetConfig { wifi: wifi.clone(), ..cfg.clone() }
+    NetConfig {
+        wifi: wifi.clone(),
+        ..cfg.clone()
+    }
 }
 
 /// Whether `active` has the provisioning server's static address: the one
 /// that counts only once the server has answered the phone there.
 fn awaits_server(active: &NetConfig, config: Option<&SharedConfig>) -> bool {
-    let Ipv4Config::Static { address, .. } = &active.ipv4 else { return false };
+    let Ipv4Config::Static { address, .. } = &active.ipv4 else {
+        return false;
+    };
     config
         .and_then(|c| c.lock().ok().and_then(|s| s.config().static_ipv4()))
         .is_some_and(|s| s.source == SettingSource::Provisioned && s.address == *address)
@@ -649,7 +772,8 @@ fn awaits_server(active: &NetConfig, config: Option<&SharedConfig>) -> bool {
 /// DHCP server for the same one.  Read only.
 fn last_address(ctx: &Context) -> Option<Ipv4Addr> {
     let text = std::fs::read_to_string(ctx.paths.nvdata.join("etc/ip-addr-eth0")).ok()?;
-    text.split(|c: char| !(c.is_ascii_digit() || c == '.')).find_map(|w| w.parse().ok())
+    text.split(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .find_map(|w| w.parse().ok())
 }
 
 fn set_hostname(name: &str) {
@@ -670,18 +794,30 @@ async fn run(
     handle: NetHandle,
     fallback: Duration,
 ) {
-    let NetHandle { tx, resolver: resolver_slot, qos: qos_slot } = handle;
+    let NetHandle {
+        tx,
+        resolver: resolver_slot,
+        qos: qos_slot,
+    } = handle;
     // This task must not keep its own command channel open.
     drop(tx);
     let fallback_secs = fallback.as_secs();
     let plain = plain_config(&ctx, mac);
     // Safe mode goes straight to the plain configuration.
-    let wanted = if ctx.safe { plain.clone() } else { configured(&ctx, config.as_ref(), mac) };
+    let wanted = if ctx.safe {
+        plain.clone()
+    } else {
+        configured(&ctx, config.as_ref(), mac)
+    };
     if !ctx.safe && bridge_hold_flag(&ctx).exists() {
-        warn!("net: {} exists; the PC jack is held off", bridge_hold_flag(&ctx).display());
+        warn!(
+            "net: {} exists; the PC jack is held off",
+            bridge_hold_flag(&ctx).display()
+        );
     }
     set_hostname(&wanted.hostname);
-    ctx.store.update::<opendeskphone_state::System, _>(|s| s.hostname = wanted.hostname.clone());
+    ctx.store
+        .update::<opendeskphone_state::System, _>(|s| s.hostname = wanted.hostname.clone());
     let mut wifi = wifi_config(&ctx, config.as_ref(), false);
     publish_saved(&ctx, config.as_ref(), wifi.is_some());
     let mut esp: Option<Attached> = None;
@@ -692,18 +828,26 @@ async fn run(
             Ok(m) => break Arc::new(m),
             Err(e) => {
                 error!("net: cannot start the network manager: {e}; retrying");
-                ctx.store.set_health(Subsystem::Net, HealthStatus::Failed(e.to_string()));
+                ctx.store
+                    .set_health(Subsystem::Net, HealthStatus::Failed(e.to_string()));
                 tokio::time::sleep(Duration::from_secs(10)).await;
             }
         }
     };
     if wanted.ifaces.conduit.is_none() {
-        warn!("net: using interface {} in place of the switch (dphone.lan= on the command line)", wanted.ifaces.lan);
+        warn!(
+            "net: using interface {} in place of the switch (dphone.lan= on the command line)",
+            wanted.ifaces.lan
+        );
     }
     info!(
         "net: manager started ({}{})",
         describe(&wanted),
-        if wanted == plain { "" } else { "; falls back to plain DHCP on lan if no address" }
+        if wanted == plain {
+            ""
+        } else {
+            "; falls back to plain DHCP on lan if no address"
+        }
     );
 
     *resolver_slot.lock().unwrap() = Some(manager.resolver());
@@ -737,13 +881,18 @@ async fn run(
     let mut static_failed = false;
     loop {
         // The server's answer, looked at after every event.
-        let attached = ctx.store.read::<opendeskphone_state::Provisioning, _>(|p| p.attached);
+        let attached = ctx
+            .store
+            .read::<opendeskphone_state::Provisioning, _>(|p| p.attached);
         if !attached {
             seen_detached = true;
         } else if seen_detached && address.is_some() && !confirmed {
             confirmed = true;
             if active != plain && awaits_server(&active, config.as_ref()) {
-                info!("net: the provisioning server answers at the static address ({})", describe(&active));
+                info!(
+                    "net: the provisioning server answers at the static address ({})",
+                    describe(&active)
+                );
                 deadline = None;
                 if fb == Fallback::Retrying {
                     fb = Fallback::None;
@@ -1111,7 +1260,11 @@ async fn run(
 fn describe(cfg: &NetConfig) -> String {
     let ip = match &cfg.ipv4 {
         Ipv4Config::Dhcp { .. } => "DHCP".to_string(),
-        Ipv4Config::Static { address, prefix_len, .. } => format!("static {address}/{prefix_len}"),
+        Ipv4Config::Static {
+            address,
+            prefix_len,
+            ..
+        } => format!("static {address}/{prefix_len}"),
     };
     let vlan = match cfg.vlan {
         VlanDiscovery::None => "no VLAN".to_string(),
@@ -1141,11 +1294,19 @@ fn show(
     static_failed: bool,
 ) -> String {
     let mut t = String::new();
-    t.push_str(&format!("config:    {}{}\n", describe(active), if active == plain { " (plain)" } else { "" }));
+    t.push_str(&format!(
+        "config:    {}{}\n",
+        describe(active),
+        if active == plain { " (plain)" } else { "" }
+    ));
     let on_wifi = state.uplink == Uplink::Wifi;
     match answered.filter(|_| !on_wifi) {
-        Some(true) => t.push_str("static:    from the provisioning server, which answers at this address\n"),
-        Some(false) => t.push_str("static:    from the provisioning server, which has not answered at this address yet\n"),
+        Some(true) => {
+            t.push_str("static:    from the provisioning server, which answers at this address\n")
+        }
+        Some(false) => t.push_str(
+            "static:    from the provisioning server, which has not answered at this address yet\n",
+        ),
         None => {}
     }
     if on_wifi && (active != plain || fb != Fallback::None) {
@@ -1153,11 +1314,17 @@ fn show(
     } else if let Some(d) = deadline {
         let left = d.saturating_duration_since(Instant::now()).as_secs();
         if active == plain {
-            t.push_str(&format!("fallback:  back to the settings in {left} s unless an address arrives\n"));
+            t.push_str(&format!(
+                "fallback:  back to the settings in {left} s unless an address arrives\n"
+            ));
         } else if answered == Some(false) && state.has_address() {
-            t.push_str(&format!("fallback:  to plain in {left} s unless the provisioning server answers\n"));
+            t.push_str(&format!(
+                "fallback:  to plain in {left} s unless the provisioning server answers\n"
+            ));
         } else {
-            t.push_str(&format!("fallback:  to plain in {left} s unless an address arrives\n"));
+            t.push_str(&format!(
+                "fallback:  to plain in {left} s unless an address arrives\n"
+            ));
         }
     }
     match (fb, static_failed) {
@@ -1195,17 +1362,29 @@ fn show(
     if let Some(wifi) = wifi {
         t.push_str(&show_wifi(state, wifi));
     }
-    t.push_str(&format!("interface: {}{}\n", state.interface, if state.bridged { " (bridged)" } else { "" }));
+    t.push_str(&format!(
+        "interface: {}{}\n",
+        state.interface,
+        if state.bridged { " (bridged)" } else { "" }
+    ));
     if let Some(v) = state.vlan_id {
         t.push_str(&format!("vlan:      {v} ({})\n", words(&state.vlan_source)));
     }
     match &state.ipv4 {
         Some(v) => {
-            t.push_str(&format!("ipv4:      {}/{} ({})\n", v.address, v.prefix_len, words(&v.source)));
+            t.push_str(&format!(
+                "ipv4:      {}/{} ({})\n",
+                v.address,
+                v.prefix_len,
+                words(&v.source)
+            ));
             let gw: Vec<String> = v.gateways.iter().map(|g| g.to_string()).collect();
             t.push_str(&format!("gateway:   {}\n", gw.join(" ")));
             if let Some(s) = v.dhcp_server {
-                t.push_str(&format!("dhcp:      server {s}, lease {} s\n", v.lease_secs.unwrap_or(0)));
+                t.push_str(&format!(
+                    "dhcp:      server {s}, lease {} s\n",
+                    v.lease_secs.unwrap_or(0)
+                ));
             }
         }
         None => t.push_str("ipv4:      none\n"),
@@ -1228,7 +1407,10 @@ fn show(
     if let Some(s) = &state.tftp_server {
         t.push_str(&format!("option 66: {s}\n"));
     }
-    t.push_str(&format!("time sync: {}\n", if state.time_synced { "yes" } else { "no" }));
+    t.push_str(&format!(
+        "time sync: {}\n",
+        if state.time_synced { "yes" } else { "no" }
+    ));
     for n in &state.lldp_neighbors {
         t.push_str(&format!(
             "lldp:      {} {}\n",
@@ -1250,10 +1432,20 @@ fn show_wifi(state: &NetState, wifi: &WifiConfig) -> String {
         _ if !w.present => format!("no interface {}", wifi.iface),
         WifiStatus::Disconnected => "not connected".to_string(),
         WifiStatus::Connecting { ssid } => format!("connecting to {}", name(ssid)),
-        WifiStatus::Connected { ssid, bssid, signal_dbm, freq_mhz } => {
-            format!("connected to {} ({bssid}, {signal_dbm} dBm, {freq_mhz} MHz)", name(ssid))
+        WifiStatus::Connected {
+            ssid,
+            bssid,
+            signal_dbm,
+            freq_mhz,
+        } => {
+            format!(
+                "connected to {} ({bssid}, {signal_dbm} dBm, {freq_mhz} MHz)",
+                name(ssid)
+            )
         }
-        WifiStatus::Failed { ssid, failure } => format!("could not join {}: {failure:?}", name(ssid)),
+        WifiStatus::Failed { ssid, failure } => {
+            format!("could not join {}: {failure:?}", name(ssid))
+        }
     };
     let mut t = format!("wifi:      {status}\n");
     t.push_str(&format!(
@@ -1264,7 +1456,14 @@ fn show_wifi(state: &NetState, wifi: &WifiConfig) -> String {
         }
     ));
     let saved: Vec<String> = wifi.networks.iter().map(|n| name(&n.ssid)).collect();
-    t.push_str(&format!("saved:     {}\n", if saved.is_empty() { "none".to_string() } else { saved.join(" ") }));
+    t.push_str(&format!(
+        "saved:     {}\n",
+        if saved.is_empty() {
+            "none".to_string()
+        } else {
+            saved.join(" ")
+        }
+    ));
     let found = if w.scanning { " (scanning)" } else { "" };
     t.push_str(&format!("scan:      {} network(s){found}\n", w.scan.len()));
     if let Some(p) = w.adapter_update {
@@ -1278,7 +1477,10 @@ fn show_wifi(state: &NetState, wifi: &WifiConfig) -> String {
 fn publish_saved(ctx: &Context, config: Option<&SharedConfig>, has_wifi: bool) {
     use opendeskphone_config::{WifiIpv4, WifiSecurity};
     use opendeskphone_state as st;
-    let networks = match config.filter(|_| has_wifi).and_then(|c| c.lock().ok().map(|s| s.config())) {
+    let networks = match config
+        .filter(|_| has_wifi)
+        .and_then(|c| c.lock().ok().map(|s| s.config()))
+    {
         Some(merged) => merged.wifi_networks(),
         None => Vec::new(),
     };
@@ -1293,7 +1495,17 @@ fn publish_saved(ctx: &Context, config: Option<&SharedConfig>, has_wifi: bool) {
             hidden: n.hidden,
             ipv4: match n.ipv4 {
                 WifiIpv4::Dhcp => st::WifiIpv4::Dhcp,
-                WifiIpv4::Static { address, prefix_len, gateway, dns } => st::WifiIpv4::Static { address, prefix_len, gateway, dns },
+                WifiIpv4::Static {
+                    address,
+                    prefix_len,
+                    gateway,
+                    dns,
+                } => st::WifiIpv4::Static {
+                    address,
+                    prefix_len,
+                    gateway,
+                    dns,
+                },
             },
             source: match n.source {
                 SettingSource::Provisioned => st::WifiSource::Provisioned,
@@ -1313,7 +1525,11 @@ fn publish(ctx: &Context, state: &NetState, active: &NetConfig) {
     use opendeskphone_state as st;
     let port = |p: &opendeskphone_net::PortState| st::PortLink {
         up: p.present && p.link,
-        speed: if p.link { p.speed.unwrap_or(0).min(u16::MAX as u32) as u16 } else { 0 },
+        speed: if p.link {
+            p.speed.unwrap_or(0).min(u16::MAX as u32) as u16
+        } else {
+            0
+        },
         full_duplex: p.link && p.full_duplex.unwrap_or(false),
     };
     let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
@@ -1321,13 +1537,16 @@ fn publish(ctx: &Context, state: &NetState, active: &NetConfig) {
     ctx.store.update::<st::Network, _>(|n| {
         n.phase = match state.phase {
             Phase::Up => st::NetPhase::Up,
-            Phase::Starting | Phase::WaitingForInterfaces | Phase::WaitingForLink => st::NetPhase::Down,
+            Phase::Starting | Phase::WaitingForInterfaces | Phase::WaitingForLink => {
+                st::NetPhase::Down
+            }
             Phase::LldpDiscovery | Phase::AcquiringAddress => st::NetPhase::Configuring,
         };
         n.detail = state.last_error.clone().unwrap_or_default();
         n.lan = port(&state.lan);
         n.pc = port(&state.pc);
-        n.pc_port_enabled = active.pc_port == PcPort::Bridged && active.pc_port_mode != PortMode::Off;
+        n.pc_port_enabled =
+            active.pc_port == PcPort::Bridged && active.pc_port_mode != PortMode::Off;
         n.vlan.voice_id = state.vlan_id;
         n.vlan.source = match state.vlan_source {
             Some(opendeskphone_net::VlanSource::Manual) => st::VlanSource::Config,
@@ -1349,7 +1568,11 @@ fn publish(ctx: &Context, state: &NetState, active: &NetConfig) {
                     prefix_len: v.prefix_len,
                     gateway: v.gateways.first().copied(),
                     lease_secs: v.lease_secs.unwrap_or(0),
-                    lease_obtained_mono_ms: if keep { n.ipv4.lease_obtained_mono_ms } else { st::clock::mono_ms() },
+                    lease_obtained_mono_ms: if keep {
+                        n.ipv4.lease_obtained_mono_ms
+                    } else {
+                        st::clock::mono_ms()
+                    },
                     dhcp_server: v.dhcp_server,
                 }
             }
@@ -1358,7 +1581,11 @@ fn publish(ctx: &Context, state: &NetState, active: &NetConfig) {
         n.ipv6 = state
             .ipv6
             .iter()
-            .map(|a| st::Ipv6Address { address: *a, prefix_len: 64, source: st::AddrSource::Slaac })
+            .map(|a| st::Ipv6Address {
+                address: *a,
+                prefix_len: 64,
+                source: st::AddrSource::Slaac,
+            })
             .collect();
         n.dns = state.dns.clone();
         n.domain = state.domain.clone().unwrap_or_default();
@@ -1430,7 +1657,12 @@ fn publish_wifi(to: &mut opendeskphone_state::Wifi, w: &opendeskphone_net::WifiS
     to.status = match &w.status {
         WifiStatus::Disconnected => st::WifiStatus::Disconnected,
         WifiStatus::Connecting { ssid } => st::WifiStatus::Connecting { ssid: text(ssid) },
-        WifiStatus::Connected { ssid, bssid, signal_dbm, freq_mhz } => st::WifiStatus::Connected {
+        WifiStatus::Connected {
+            ssid,
+            bssid,
+            signal_dbm,
+            freq_mhz,
+        } => st::WifiStatus::Connected {
             ssid: text(ssid),
             bssid: bssid.to_string(),
             signal_dbm: *signal_dbm,
@@ -1441,9 +1673,13 @@ fn publish_wifi(to: &mut opendeskphone_state::Wifi, w: &opendeskphone_net::WifiS
             failure: match failure {
                 WifiFailure::WrongPassphrase => st::WifiFailure::WrongPassphrase,
                 WifiFailure::NotFound => st::WifiFailure::NotFound,
-                WifiFailure::Rejected(detail) => st::WifiFailure::Rejected { detail: detail.clone() },
+                WifiFailure::Rejected(detail) => st::WifiFailure::Rejected {
+                    detail: detail.clone(),
+                },
                 WifiFailure::NoAddress => st::WifiFailure::NoAddress,
-                WifiFailure::Other(detail) => st::WifiFailure::Other { detail: detail.clone() },
+                WifiFailure::Other(detail) => st::WifiFailure::Other {
+                    detail: detail.clone(),
+                },
             },
         },
     };
@@ -1488,7 +1724,11 @@ fn register_diag(ctx: &Context, tx: mpsc::Sender<Cmd>) {
             let (reply_tx, reply_rx) = oneshot::channel();
             let cmd = match args.action.unwrap_or(NetAction::Status) {
                 NetAction::Status => Cmd::Show(reply_tx),
-                NetAction::Bridge { state, save } => Cmd::Bridge { on: state.is_on(), save, reply: reply_tx },
+                NetAction::Bridge { state, save } => Cmd::Bridge {
+                    on: state.is_on(),
+                    save,
+                    reply: reply_tx,
+                },
                 NetAction::Plain => Cmd::Plain(reply_tx),
                 NetAction::Configured => Cmd::Configured(reply_tx),
                 NetAction::SyncTime => {
@@ -1498,7 +1738,8 @@ fn register_diag(ctx: &Context, tx: mpsc::Sender<Cmd>) {
                 }
             };
             if tx.send(cmd).await.is_err() {
-                out.err("dphone net: the network task is not running\n").await;
+                out.err("dphone net: the network task is not running\n")
+                    .await;
                 return 1;
             }
             match tokio::time::timeout(Duration::from_secs(10), reply_rx).await {
@@ -1507,7 +1748,8 @@ fn register_diag(ctx: &Context, tx: mpsc::Sender<Cmd>) {
                     0
                 }
                 _ => {
-                    out.err("dphone net: no answer from the network task (still starting?)\n").await;
+                    out.err("dphone net: no answer from the network task (still starting?)\n")
+                        .await;
                     1
                 }
             }
@@ -1594,15 +1836,27 @@ mod tests {
         let mut store = ConfigStore::open(nv, Model::D60, dir.path().join("tmp")).unwrap();
         let cfg = mapped(&store);
         assert_eq!(cfg.pc_port, PcPort::Bridged);
-        assert_eq!((cfg.pc_port_mode, cfg.pc_vlan_id, cfg.pc_qos), (PortMode::Auto, None, 1));
+        assert_eq!(
+            (cfg.pc_port_mode, cfg.pc_vlan_id, cfg.pc_qos),
+            (PortMode::Auto, None, 1)
+        );
         assert!(!cfg.eapol_passthrough && !cfg.eapol_logoff);
         let plan = topology::plan(&cfg, true, true, None);
-        assert_eq!(plan.bridge.map(|b| (b.vlan_filtering, b.group_fwd_mask)), Some((false, 0)));
+        assert_eq!(
+            plan.bridge.map(|b| (b.vlan_filtering, b.group_fwd_mask)),
+            Some((false, 0))
+        );
         assert!(plan.pc_up);
         assert_eq!(describe(&cfg), "DHCP, VLAN from LLDP, PC jack bridged");
 
         // 802.1X pass-through, the PC VLAN, and its priority.
-        store.set_many(&[("8021x_passthrough", "1"), ("pc_vlan_id", "20"), ("pc_qos", "5")]).unwrap();
+        store
+            .set_many(&[
+                ("8021x_passthrough", "1"),
+                ("pc_vlan_id", "20"),
+                ("pc_qos", "5"),
+            ])
+            .unwrap();
         let cfg = mapped(&store);
         assert!(cfg.eapol_passthrough && cfg.eapol_logoff);
         assert_eq!((cfg.pc_vlan_id, cfg.pc_qos), (Some(20), 5));
@@ -1618,12 +1872,22 @@ mod tests {
         let cfg = mapped(&store);
         let plan = topology::plan(&cfg, true, true, None);
         assert_eq!((plan.bridge, plan.pc_up), (None, false));
-        assert_eq!(describe(&cfg), "DHCP, VLAN from LLDP, PC jack off (pc_port_mode)");
+        assert_eq!(
+            describe(&cfg),
+            "DHCP, VLAN from LLDP, PC jack off (pc_port_mode)"
+        );
         store.set("pc_port_mode", "auto").unwrap();
 
         // The bring-up hold wins over the settings.
         let mac = MacAddr::parse("00:0f:d3:01:02:03");
-        let held = map_config(NetConfig::new("D60", "3_0_0", mac), &store.config(), true, mac, true, None);
+        let held = map_config(
+            NetConfig::new("D60", "3_0_0", mac),
+            &store.config(),
+            true,
+            mac,
+            true,
+            None,
+        );
         assert_eq!(held.pc_port, PcPort::Disabled);
         assert_eq!(topology::plan(&held, true, true, None).bridge, None);
     }
@@ -1637,14 +1901,21 @@ mod tests {
         let before = mapped(&store);
         let generation = store.config().generation();
         let selected = store.set_ip(Some(Ipv4Addr::new(198, 18, 15, 87))).unwrap();
-        assert_ne!(selected.generation(), generation, "the lease should select the profile");
+        assert_ne!(
+            selected.generation(),
+            generation,
+            "the lease should select the profile"
+        );
         let after = mapped(&store);
         // The profile's settings took effect...
         assert_eq!(after.ntp.server.as_deref(), Some("0.pool.ntp.org"));
         assert_eq!((after.qos.rtp_dscp, after.qos.sip_dscp), (Some(0), Some(0)));
         // pc_qos is the one that used to force a restart: it changes from
         // the default to the profile's value, with no PC VLAN to apply to.
-        assert_eq!((before.pc_qos, after.pc_qos, after.pc_vlan_id), (1, 0, None));
+        assert_eq!(
+            (before.pc_qos, after.pc_qos, after.pc_vlan_id),
+            (1, 0, None)
+        );
         assert_ne!(before, after);
         // ...and all of them are ones a running session adopts.
         assert_eq!(before.restart_reasons(&after), Vec::<&str>::new());
@@ -1661,10 +1932,18 @@ mod tests {
 <setting id="opendeskphone_static_dns" value="198.18.14.1,198.18.14.2" />
 </config>"#;
         let (_dir, mut store) = store();
-        store.set_many(&[("network_enable_dhcp", "1"), ("network_static_ip_address", ""), ("network_subnet_mask", "")]).unwrap();
+        store
+            .set_many(&[
+                ("network_enable_dhcp", "1"),
+                ("network_static_ip_address", ""),
+                ("network_subnet_mask", ""),
+            ])
+            .unwrap();
         let dhcp = mapped(&store);
         assert!(matches!(dhcp.ipv4, Ipv4Config::Dhcp { .. }));
-        store.apply_fetched(&FETCHED.replace("</config>", STATIC)).unwrap();
+        store
+            .apply_fetched(&FETCHED.replace("</config>", STATIC))
+            .unwrap();
         let fixed = mapped(&store);
         assert_eq!(
             fixed.ipv4,
@@ -1676,7 +1955,10 @@ mod tests {
                 domain: None,
             }
         );
-        assert_eq!(describe(&fixed), "static 198.18.14.120/23, VLAN from LLDP, PC jack bridged");
+        assert_eq!(
+            describe(&fixed),
+            "static 198.18.14.120/23, VLAN from LLDP, PC jack bridged"
+        );
         assert_eq!(dhcp.restart_reasons(&fixed), ["IPv4 addressing"]);
         let shared: SharedConfig = Arc::new(std::sync::Mutex::new(store));
         assert!(awaits_server(&fixed, Some(&shared)));
@@ -1687,10 +1969,17 @@ mod tests {
         // applies it.
         let mut store = shared.lock().unwrap();
         store
-            .set_many(&[("network_enable_dhcp", "0"), ("network_static_ip_address", "192.168.7.9"), ("network_subnet_mask", "255.255.255.0")])
+            .set_many(&[
+                ("network_enable_dhcp", "0"),
+                ("network_static_ip_address", "192.168.7.9"),
+                ("network_subnet_mask", "255.255.255.0"),
+            ])
             .unwrap();
         let local = mapped(&store);
-        assert_eq!(describe(&local), "static 192.168.7.9/24, VLAN from LLDP, PC jack bridged");
+        assert_eq!(
+            describe(&local),
+            "static 192.168.7.9/24, VLAN from LLDP, PC jack bridged"
+        );
         drop(store);
         assert!(!awaits_server(&local, Some(&shared)));
         let mut store = shared.lock().unwrap();
@@ -1715,23 +2004,75 @@ mod tests {
             .unwrap();
         let cfg = store.config();
         let save = |ssid: &str, security, passphrase: Option<&str>| {
-            wifi_to_save(&cfg, ssid.into(), security, passphrase.map(str::to_owned), false, WifiIpv4::Dhcp)
+            wifi_to_save(
+                &cfg,
+                ssid.into(),
+                security,
+                passphrase.map(str::to_owned),
+                false,
+                WifiIpv4::Dhcp,
+            )
         };
         let invalid = |r: Result<_, CommandError>| matches!(r, Err(CommandError::Invalid(_)));
 
         // No passphrase keeps the saved one.
-        assert_eq!(save("Office", WifiSecurity::Wpa2Personal, None).unwrap().passphrase, "provisioned");
+        assert_eq!(
+            save("Office", WifiSecurity::Wpa2Personal, None)
+                .unwrap()
+                .passphrase,
+            "provisioned"
+        );
         assert!(invalid(save("Lab", WifiSecurity::Wpa2Personal, None)));
-        assert!(invalid(save("Lab", WifiSecurity::Wpa2Personal, Some("short"))));
-        assert_eq!(save("Lab", WifiSecurity::Wpa2Personal, Some("long enough")).unwrap().passphrase, "long enough");
+        assert!(invalid(save(
+            "Lab",
+            WifiSecurity::Wpa2Personal,
+            Some("short")
+        )));
+        assert_eq!(
+            save("Lab", WifiSecurity::Wpa2Personal, Some("long enough"))
+                .unwrap()
+                .passphrase,
+            "long enough"
+        );
         // An open network keeps no passphrase.
-        assert_eq!(save("Cafe", WifiSecurity::Open, Some("ignored")).unwrap().passphrase, "");
+        assert_eq!(
+            save("Cafe", WifiSecurity::Open, Some("ignored"))
+                .unwrap()
+                .passphrase,
+            ""
+        );
         assert!(invalid(save("", WifiSecurity::Open, None)));
         assert!(invalid(save(&"x".repeat(33), WifiSecurity::Open, None)));
-        assert!(invalid(save("Old", WifiSecurity::Unsupported, Some("12345678"))));
-        let static_net = |address: &str| WifiIpv4::Static { address: address.parse().unwrap(), prefix_len: 24, gateway: None, dns: vec![] };
-        assert!(invalid(wifi_to_save(&cfg, "Lab".into(), WifiSecurity::Open, None, false, static_net("10.0.0.255"))));
-        assert!(wifi_to_save(&cfg, "Lab".into(), WifiSecurity::Open, None, false, static_net("10.0.0.20")).is_ok());
+        assert!(invalid(save(
+            "Old",
+            WifiSecurity::Unsupported,
+            Some("12345678")
+        )));
+        let static_net = |address: &str| WifiIpv4::Static {
+            address: address.parse().unwrap(),
+            prefix_len: 24,
+            gateway: None,
+            dns: vec![],
+        };
+        assert!(invalid(wifi_to_save(
+            &cfg,
+            "Lab".into(),
+            WifiSecurity::Open,
+            None,
+            false,
+            static_net("10.0.0.255")
+        )));
+        assert!(
+            wifi_to_save(
+                &cfg,
+                "Lab".into(),
+                WifiSecurity::Open,
+                None,
+                false,
+                static_net("10.0.0.20")
+            )
+            .is_ok()
+        );
     }
 
     #[test]
@@ -1746,14 +2087,23 @@ mod tests {
         assert_eq!(before.restart_reasons(&after), ["expansion modules"]);
         // Old-family phones have no expansion modules.
         let mac = MacAddr::parse("00:0f:d3:01:02:03");
-        let old = map_config(NetConfig::new("D40", "3_0_0", mac), &store.config(), false, mac, false, None);
+        let old = map_config(
+            NetConfig::new("D40", "3_0_0", mac),
+            &store.config(),
+            false,
+            mac,
+            false,
+            None,
+        );
         assert_eq!(old.expansion_address, None);
     }
 
     #[test]
     fn wifi_is_the_adapter_or_built_in() {
         use opendeskphone_state::Model;
-        let tap = |m, adapter| wifi_for(m, adapter, WifiConfig::default()).map(|w| (w.iface, w.adapter.is_some()));
+        let tap = |m, adapter| {
+            wifi_for(m, adapter, WifiConfig::default()).map(|w| (w.iface, w.adapter.is_some()))
+        };
         assert_eq!(tap(Model::D40, false), None);
         assert_eq!(tap(Model::D40, true), Some((ADAPTER_IFACE.into(), true)));
         assert_eq!(tap(Model::D65, false), None);
@@ -1776,20 +2126,59 @@ mod tests {
             ..Default::default()
         };
         let step = |before: &NetState, now: &NetState| seen(judged(before), judged(now));
-        let (eth, eth_up) = (state(Uplink::Ethernet, false), state(Uplink::Ethernet, true));
+        let (eth, eth_up) = (
+            state(Uplink::Ethernet, false),
+            state(Uplink::Ethernet, true),
+        );
         let (wifi, wifi_up) = (state(Uplink::Wifi, false), state(Uplink::Wifi, true));
         // An address over Wi-Fi, or its loss, is not Ethernet's.
         assert_eq!(step(&wifi, &wifi_up), Seen::default());
         assert_eq!(step(&wifi_up, &wifi), Seen::default());
         // Wi-Fi taking the uplink stops the time; the address Ethernet had
         // is not counted as lost.
-        assert_eq!(step(&eth, &wifi), Seen { ethernet: Some(false), address: None });
-        assert_eq!(step(&eth_up, &wifi), Seen { ethernet: Some(false), address: None });
+        assert_eq!(
+            step(&eth, &wifi),
+            Seen {
+                ethernet: Some(false),
+                address: None
+            }
+        );
+        assert_eq!(
+            step(&eth_up, &wifi),
+            Seen {
+                ethernet: Some(false),
+                address: None
+            }
+        );
         // Ethernet readied beside Wi-Fi takes the uplink with its address.
-        assert_eq!(step(&wifi_up, &eth_up), Seen { ethernet: Some(true), address: Some(true) });
+        assert_eq!(
+            step(&wifi_up, &eth_up),
+            Seen {
+                ethernet: Some(true),
+                address: Some(true)
+            }
+        );
         // Ethernet brought up anew after Wi-Fi, e.g., the adapter lost.
-        assert_eq!(step(&wifi_up, &eth), Seen { ethernet: Some(true), address: None });
-        assert_eq!(step(&eth, &eth_up), Seen { ethernet: None, address: Some(true) });
-        assert_eq!(step(&eth_up, &eth), Seen { ethernet: None, address: Some(false) });
+        assert_eq!(
+            step(&wifi_up, &eth),
+            Seen {
+                ethernet: Some(true),
+                address: None
+            }
+        );
+        assert_eq!(
+            step(&eth, &eth_up),
+            Seen {
+                ethernet: None,
+                address: Some(true)
+            }
+        );
+        assert_eq!(
+            step(&eth_up, &eth),
+            Seen {
+                ethernet: None,
+                address: Some(false)
+            }
+        );
     }
 }

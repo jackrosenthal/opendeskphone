@@ -47,13 +47,28 @@ fn parse_line(line: &str) -> Option<Device> {
     let value = unhex16(parts.next()?)?;
     let pin_len = parts.next()?.parse().ok()?;
     let name = parts.next().unwrap_or("").to_string();
-    Some(Device { key: LinkKey { addr, key_type, value, pin_len }, name })
+    Some(Device {
+        key: LinkKey {
+            addr,
+            key_type,
+            value,
+            pin_len,
+        },
+        name,
+    })
 }
 
 fn format_line(d: &Device) -> String {
     // A name is one line.
     let name: String = d.name.chars().filter(|c| !c.is_control()).collect();
-    format!("{} {} {} {} {}\n", d.key.addr, d.key.key_type, hex(&d.key.value), d.key.pin_len, name)
+    format!(
+        "{} {} {} {} {}\n",
+        d.key.addr,
+        d.key.key_type,
+        hex(&d.key.value),
+        d.key.pin_len,
+        name
+    )
 }
 
 impl Store {
@@ -61,7 +76,9 @@ impl Store {
     /// that do not parse are dropped.
     pub fn open(dir: &Path) -> Store {
         let path = dir.join("devices");
-        let devices = fs::read_to_string(&path).map(|t| t.lines().filter_map(parse_line).collect()).unwrap_or_default();
+        let devices = fs::read_to_string(&path)
+            .map(|t| t.lines().filter_map(parse_line).collect())
+            .unwrap_or_default();
         Store { path, devices }
     }
 
@@ -87,7 +104,10 @@ impl Store {
                     d.name = name;
                 }
             }
-            None => self.devices.push(Device { key, name: name.unwrap_or_default() }),
+            None => self.devices.push(Device {
+                key,
+                name: name.unwrap_or_default(),
+            }),
         }
         self.save()
     }
@@ -132,11 +152,17 @@ mod tests {
     use super::*;
 
     fn key(last: u8) -> LinkKey {
-        LinkKey { addr: Addr([last, 2, 3, 4, 5, 6]), key_type: 4, value: [last; 16], pin_len: 0 }
+        LinkKey {
+            addr: Addr([last, 2, 3, 4, 5, 6]),
+            key_type: 4,
+            value: [last; 16],
+            pin_len: 0,
+        }
     }
 
     fn temp_dir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("opendeskphone-bt-{tag}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("opendeskphone-bt-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         dir
     }
@@ -156,7 +182,13 @@ mod tests {
 
         let s = Store::open(&dir);
         assert_eq!(s.devices().len(), 2);
-        assert_eq!(s.get(key(1).addr).unwrap(), &Device { key: newer, name: "Jabra Evolve 65".into() });
+        assert_eq!(
+            s.get(key(1).addr).unwrap(),
+            &Device {
+                key: newer,
+                name: "Jabra Evolve 65".into()
+            }
+        );
         assert_eq!(s.get(key(2).addr).unwrap().name, "PlantronicsVoyager");
         assert_eq!(s.keys().len(), 2);
 

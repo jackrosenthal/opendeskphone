@@ -46,8 +46,13 @@ impl Rig {
             };
         });
         let handle = |d| store.handle(d);
-        let (calls, config, audio, apps, provisioning) =
-            (handle(Domain::Calls), handle(Domain::Config), handle(Domain::Audio), handle(Domain::Apps), handle(Domain::Provisioning));
+        let (calls, config, audio, apps, provisioning) = (
+            handle(Domain::Calls),
+            handle(Domain::Config),
+            handle(Domain::Audio),
+            handle(Domain::Apps),
+            handle(Domain::Provisioning),
+        );
         let system = handle(Domain::System);
         let cfg = UiConfig {
             backlight_timeout_secs: 0,
@@ -58,10 +63,22 @@ impl Rig {
         let mut ui = Ui::from_hal(&mut hal, store.clone(), cfg);
         ui.set_fixed_time(Some((5_000_000, 1_794_607_087)));
         ui.pump();
-        Rig { store, ui, sim, calls, config, audio, apps, provisioning, system }
+        Rig {
+            store,
+            ui,
+            sim,
+            calls,
+            config,
+            audio,
+            apps,
+            provisioning,
+            system,
+        }
     }
     fn show(&mut self, screen: &str) {
-        let p = self.store.send(Command::ShowScreen { name: screen.into() });
+        let p = self.store.send(Command::ShowScreen {
+            name: screen.into(),
+        });
         self.ui.pump();
         assert_eq!(p.wait(), Ok(Reply::Done), "{screen}");
     }
@@ -70,7 +87,10 @@ impl Rig {
     }
     /// The region registered with `hit` in the picture on the screen.
     fn region(&self, hit: Hit) -> IRect {
-        self.ui.canvas().hit_rect(hit).unwrap_or_else(|| panic!("no region {hit:?} on {}", self.screen()))
+        self.ui
+            .canvas()
+            .hit_rect(hit)
+            .unwrap_or_else(|| panic!("no region {hit:?} on {}", self.screen()))
     }
     fn tap_at(&mut self, x: i32, y: i32) {
         self.sim.touch_tap(x as u16, y as u16);
@@ -90,7 +110,18 @@ impl Rig {
     }
     /// The rows of list 0 on the screen.
     fn rows(&self) -> Vec<u32> {
-        self.ui.canvas().hits().iter().filter_map(|(_, h)| if let Hit::Row { list: 0, row } = h { Some(*row) } else { None }).collect()
+        self.ui
+            .canvas()
+            .hits()
+            .iter()
+            .filter_map(|(_, h)| {
+                if let Hit::Row { list: 0, row } = h {
+                    Some(*row)
+                } else {
+                    None
+                }
+            })
+            .collect()
     }
     fn regions(&self) -> Vec<(IRect, Hit)> {
         self.ui.canvas().hits().to_vec()
@@ -134,7 +165,11 @@ fn shown_th() -> &'static Theme {
 /// Every region at least `touch_min` both ways.
 fn all_large(r: &Rig) {
     for (rect, hit) in r.regions() {
-        assert!(rect.w >= th().touch_min && rect.h >= th().touch_min, "{}: {hit:?} is {rect:?}", r.screen());
+        assert!(
+            rect.w >= th().touch_min && rect.h >= th().touch_min,
+            "{}: {hit:?} is {rect:?}",
+            r.screen()
+        );
     }
 }
 
@@ -152,9 +187,19 @@ fn a_setting_is_edited_with_the_number_pad_from_the_menu() {
     assert_eq!(r.screen(), "setting_edit");
     // No softkeys, no cursor keys, and no buttons by the field: the field
     // and the pad, all large; the pad is at the bottom of the screen.
-    assert!(r.ui.canvas().hits().iter().all(|(_, h)| !matches!(h, Hit::Soft(_))));
+    assert!(
+        r.ui.canvas()
+            .hits()
+            .iter()
+            .all(|(_, h)| !matches!(h, Hit::Soft(_)))
+    );
     all_large(&r);
-    assert!(r.ui.canvas().hits().iter().all(|(_, h)| !matches!(h, Hit::Key(k) if *k != Key::Cancel)));
+    assert!(
+        r.ui.canvas()
+            .hits()
+            .iter()
+            .all(|(_, h)| !matches!(h, Hit::Key(k) if *k != Key::Cancel))
+    );
     let done = r.region(Cap::Done.hit());
     assert_eq!(done.bottom(), th().height - th().px(4));
     // A pad of numbers has no letters.
@@ -166,7 +211,12 @@ fn a_setting_is_edited_with_the_number_pad_from_the_menu() {
     assert!(taken(&r.config).is_empty());
     // The pad's action key takes the text.
     r.tap(Cap::Done.hit());
-    assert_eq!(taken(&r.config), vec![Command::SetSettings { settings: vec![("network_static_ip_address".into(), "10.0.0.5".into())] }]);
+    assert_eq!(
+        taken(&r.config),
+        vec![Command::SetSettings {
+            settings: vec![("network_static_ip_address".into(), "10.0.0.5".into())]
+        }]
+    );
     assert_eq!(r.screen(), "network");
 
     // The back button leaves the setting as it was.
@@ -180,12 +230,21 @@ fn a_setting_is_edited_with_the_number_pad_from_the_menu() {
 #[test]
 fn text_takes_capitals_symbols_and_a_finger_that_places_the_cursor() {
     let mut r = Rig::new();
-    r.store.update::<System, _>(|s| s.phase = Phase::Provisioning);
+    r.store
+        .update::<System, _>(|s| s.phase = Phase::Provisioning);
     r.store.update::<Provisioning, _>(|p| {
         p.phase = ProvisionPhase::AwaitingServer;
         p.discovered = vec![
-            DiscoveredServer { source: DiscoverySource::Mdns, name: "Office PBX".into(), address: "198.18.15.2:5060".into() },
-            DiscoveredServer { source: DiscoverySource::Mdns, name: "Lab PBX".into(), address: "198.18.15.3:5060".into() },
+            DiscoveredServer {
+                source: DiscoverySource::Mdns,
+                name: "Office PBX".into(),
+                address: "198.18.15.2:5060".into(),
+            },
+            DiscoveredServer {
+                source: DiscoverySource::Mdns,
+                name: "Lab PBX".into(),
+                address: "198.18.15.3:5060".into(),
+            },
         ];
     });
     r.ui.pump();
@@ -195,7 +254,10 @@ fn text_takes_capitals_symbols_and_a_finger_that_places_the_cursor() {
     // The letters are as wide as ten in a row allow, and tall enough.
     for (rect, hit) in r.regions() {
         if matches!(hit, Hit::Custom(_)) {
-            assert!(rect.h >= th().touch_min && rect.w >= 70, "{hit:?} is {rect:?}");
+            assert!(
+                rect.h >= th().touch_min && rect.w >= 70,
+                "{hit:?} is {rect:?}"
+            );
         }
     }
     r.tap(Cap::Shift.hit());
@@ -213,18 +275,35 @@ fn text_takes_capitals_symbols_and_a_finger_that_places_the_cursor() {
     r.type_keys("x");
     r.tap(Cap::Backspace.hit());
     r.tap(Cap::Done.hit());
-    assert_eq!(taken(&r.provisioning), vec![Command::StartProvisioning { server: Some("Pbx.example:5060".into()) }]);
+    assert_eq!(
+        taken(&r.provisioning),
+        vec![Command::StartProvisioning {
+            server: Some("Pbx.example:5060".into())
+        }]
+    );
 }
 
 #[test]
 fn the_call_log_has_tabs_details_and_clear() {
     let mut r = Rig::new();
     r.store.update::<CallLog, _>(|l| {
-        for (i, kind) in [CallLogKind::Placed, CallLogKind::Missed, CallLogKind::Received, CallLogKind::Missed].into_iter().enumerate() {
+        for (i, kind) in [
+            CallLogKind::Placed,
+            CallLogKind::Missed,
+            CallLogKind::Received,
+            CallLogKind::Missed,
+        ]
+        .into_iter()
+        .enumerate()
+        {
             l.entries.push_back(CallLogEntry {
                 id: i as u64,
                 kind,
-                party: Party { name: format!("Party {i}"), number: format!("20{i}"), uri: String::new() },
+                party: Party {
+                    name: format!("Party {i}"),
+                    number: format!("20{i}"),
+                    uri: String::new(),
+                },
                 account: AccountId(0),
                 start_unix: 1_794_600_000,
                 duration_secs: 10,
@@ -243,7 +322,14 @@ fn the_call_log_has_tabs_details_and_clear() {
     r.tap(Hit::Custom(0x1_0000 + 1));
     assert_eq!(r.screen(), "call_log_entry");
     r.tap(Hit::Soft(1));
-    assert_eq!(taken(&r.calls), vec![Command::Dial { target: "203".into(), account: Some(AccountId(0)), path: None }]);
+    assert_eq!(
+        taken(&r.calls),
+        vec![Command::Dial {
+            target: "203".into(),
+            account: Some(AccountId(0)),
+            path: None
+        }]
+    );
     assert_eq!(r.screen(), "idle");
 
     // A tap on an entry dials it.
@@ -251,7 +337,14 @@ fn the_call_log_has_tabs_details_and_clear() {
     r.tap(Hit::Custom(3));
     assert_eq!(r.rows(), vec![0]);
     r.tap(row(0));
-    assert_eq!(taken(&r.calls), vec![Command::Dial { target: "202".into(), account: Some(AccountId(0)), path: None }]);
+    assert_eq!(
+        taken(&r.calls),
+        vec![Command::Dial {
+            target: "202".into(),
+            account: Some(AccountId(0)),
+            path: None
+        }]
+    );
 
     // Clear asks first.
     r.show("call_log");
@@ -266,17 +359,30 @@ fn an_app_is_launched_from_the_grid_and_the_grid_scrolls() {
     let mut r = Rig::new();
     r.store.update::<Apps, _>(|a| {
         for i in 0..20 {
-            a.installed.push(AppInfo { name: format!("app{i}"), display_name: format!("App {i}"), ..Default::default() });
+            a.installed.push(AppInfo {
+                name: format!("app{i}"),
+                display_name: format!("App {i}"),
+                ..Default::default()
+            });
         }
     });
     r.show("apps");
     all_large(&r);
     // Three to a row, the second row under the first.
-    let (a, b, d) = (r.region(Hit::Custom(0)), r.region(Hit::Custom(1)), r.region(Hit::Custom(3)));
+    let (a, b, d) = (
+        r.region(Hit::Custom(0)),
+        r.region(Hit::Custom(1)),
+        r.region(Hit::Custom(3)),
+    );
     assert_eq!(a.y, b.y);
     assert!(b.x > a.x && d.x == a.x && d.y > a.y);
     r.tap(Hit::Custom(4));
-    assert_eq!(taken(&r.apps), vec![Command::LaunchApp { name: "app4".into() }]);
+    assert_eq!(
+        taken(&r.apps),
+        vec![Command::LaunchApp {
+            name: "app4".into()
+        }]
+    );
     // A finger goes up the screen, and the rows follow it by the pixel
     // until the first row goes and the last one comes.
     assert!(r.ui.canvas().hit_rect(Hit::Custom(19)).is_none());
@@ -312,7 +418,8 @@ fn pair(id: &str, value: &str) -> (String, String) {
 fn check(r: &Rig, i: u32) -> bool {
     let at = r.region(row(i));
     let th = shown_th();
-    (at.x..at.x + th.back_w).any(|x| (at.y..at.bottom()).any(|y| r.ui.canvas().pixel(x, y) == th.accent))
+    (at.x..at.x + th.back_w)
+        .any(|x| (at.y..at.bottom()).any(|y| r.ui.canvas().pixel(x, y) == th.accent))
 }
 
 #[test]
@@ -328,12 +435,28 @@ fn a_ringtone_is_heard_and_chosen_by_a_tap() {
     assert!(r.regions().iter().all(|(_, h)| !matches!(h, Hit::Soft(_))));
     assert!(check(&r, 0) && !check(&r, 1));
     r.tap(row(1));
-    assert_eq!(taken(&r.audio), vec![Command::PlaySound { name: "Acheron".into() }]);
-    assert_eq!(setting(taken(&r.config)), vec![pair("active_ringtone", "Acheron")]);
+    assert_eq!(
+        taken(&r.audio),
+        vec![Command::PlaySound {
+            name: "Acheron".into()
+        }]
+    );
+    assert_eq!(
+        setting(taken(&r.config)),
+        vec![pair("active_ringtone", "Acheron")]
+    );
     assert!(check(&r, 1) && !check(&r, 0));
     r.tap(row(2));
-    assert_eq!(taken(&r.audio), vec![Command::PlaySound { name: "Andromeda".into() }]);
-    assert_eq!(setting(taken(&r.config)), vec![pair("active_ringtone", "Andromeda")]);
+    assert_eq!(
+        taken(&r.audio),
+        vec![Command::PlaySound {
+            name: "Andromeda".into()
+        }]
+    );
+    assert_eq!(
+        setting(taken(&r.config)),
+        vec![pair("active_ringtone", "Andromeda")]
+    );
     // The back button stops the sound and keeps the ringtone.
     r.tap(Hit::Key(Key::Cancel));
     assert_eq!(taken(&r.audio), vec![Command::StopSound]);
@@ -357,27 +480,44 @@ fn a_frozen_ringtone_is_heard_and_not_chosen_by_a_tap() {
     r.tap(row(0));
     assert_eq!(r.screen(), "ringtones");
     r.tap(row(1));
-    assert_eq!(taken(&r.audio), vec![Command::PlaySound { name: "Acheron".into() }]);
+    assert_eq!(
+        taken(&r.audio),
+        vec![Command::PlaySound {
+            name: "Acheron".into()
+        }]
+    );
     assert!(taken(&r.config).is_empty());
-    assert!(check(&r, 0) && !check(&r, 1), "the check mark stays on the ringtone in use");
+    assert!(
+        check(&r, 0) && !check(&r, 1),
+        "the check mark stays on the ringtone in use"
+    );
 }
 
 #[test]
 fn a_level_is_set_with_its_buttons_and_slider() {
     let mut r = Rig::new();
-    r.store.update::<opendeskphone_state::Audio, _>(|a| a.ringer_volume = 5);
+    r.store
+        .update::<opendeskphone_state::Audio, _>(|a| a.ringer_volume = 5);
     r.show("menu");
     r.tap(row(MENU_SETTINGS));
     r.tap(row(SETTINGS_SOUNDS));
     r.tap(row(1));
     assert_eq!(r.screen(), "level");
     all_large(&r);
-    assert!(r.ui.canvas().hits().iter().all(|(_, h)| !matches!(h, Hit::Soft(_))));
+    assert!(
+        r.ui.canvas()
+            .hits()
+            .iter()
+            .all(|(_, h)| !matches!(h, Hit::Soft(_)))
+    );
     let level = |r: &Rig| -> Vec<u8> {
         taken(&r.audio)
             .into_iter()
             .map(|c| match c {
-                Command::SetVolume { target: VolumeTarget::Ringer, level } => level,
+                Command::SetVolume {
+                    target: VolumeTarget::Ringer,
+                    level,
+                } => level,
                 other => panic!("{other:?}"),
             })
             .collect()
@@ -396,7 +536,11 @@ fn a_level_is_set_with_its_buttons_and_slider() {
     let mid = (track.x + track.w / 2, track.y + track.h / 2);
     r.tap_at(mid.0, mid.1);
     assert_eq!(level(&r), vec![5]);
-    r.sim.touch_drag((mid.0 as u16, mid.1 as u16), ((mid.0 - track.w * 3 / 10) as u16, mid.1 as u16), 10);
+    r.sim.touch_drag(
+        (mid.0 as u16, mid.1 as u16),
+        ((mid.0 - track.w * 3 / 10) as u16, mid.1 as u16),
+        10,
+    );
     r.ui.pump();
     let steps = level(&r);
     assert_eq!(steps.last(), Some(&2), "{steps:?}");
@@ -421,7 +565,11 @@ fn a_theme_is_chosen_and_shown_by_a_tap() {
     // The idle screen above the sheet is only to be looked at: its lines
     // are not line keys here.
     let line = th().tab_rect(0);
-    assert_eq!(r.ui.canvas().hit_at(line.x + line.w / 2, line.y + line.h / 2), Some(Hit::Nothing));
+    assert_eq!(
+        r.ui.canvas()
+            .hit_at(line.x + line.w / 2, line.y + line.h / 2),
+        Some(Hit::Nothing)
+    );
     // The theme in use is the second row shown: the first is another.
     let shown = r.rows();
     let other = shown[0];
@@ -430,9 +578,15 @@ fn a_theme_is_chosen_and_shown_by_a_tap() {
     r.tap(row(other));
     assert_eq!(r.screen(), "theme");
     let after = r.ui.canvas().pixel(title.right() + 4, title.y + 4);
-    assert_ne!(before, after, "the sheet's title bar is not in the theme touched");
+    assert_ne!(
+        before, after,
+        "the sheet's title bar is not in the theme touched"
+    );
     let id = opendeskphone_ui::wallpaper::all()[other as usize].id;
-    assert_eq!(taken(&r.config), vec![Command::SetTheme { name: id.into() }]);
+    assert_eq!(
+        taken(&r.config),
+        vec![Command::SetTheme { name: id.into() }]
+    );
     r.tap(Hit::Key(Key::Cancel));
     assert_eq!(r.screen(), "display");
     assert!(taken(&r.config).is_empty());
@@ -455,8 +609,14 @@ fn a_finger_moves_the_themes_by_the_pixel_and_chooses_none() {
         // This finds the rows with the check mark at their left.
         let checked = |r: &Rig| -> Vec<u32> {
             let th = shown_th();
-            let mark = |at: IRect| (at.x..at.x + th.back_w).any(|x| (at.y..at.bottom()).any(|y| r.ui.canvas().pixel(x, y) == th.accent));
-            r.rows().into_iter().filter(|i| mark(r.region(row(*i)))).collect()
+            let mark = |at: IRect| {
+                (at.x..at.x + th.back_w)
+                    .any(|x| (at.y..at.bottom()).any(|y| r.ui.canvas().pixel(x, y) == th.accent))
+            };
+            r.rows()
+                .into_iter()
+                .filter(|i| mark(r.region(row(*i))))
+                .collect()
         };
         let shown = r.rows();
         let before: Vec<IRect> = shown.iter().map(|i| r.region(row(*i))).collect();
@@ -465,7 +625,10 @@ fn a_finger_moves_the_themes_by_the_pixel_and_chooses_none() {
         // The finger goes up by 40 pixels from the middle of the second row,
         // and the screen is drawn after each movement.  The first movement
         // draws it whole, because the row no longer looks pressed.
-        let (x, y) = (before[1].x as u16 + before[1].w as u16 / 2, before[1].y as u16 + before[1].h as u16 / 2);
+        let (x, y) = (
+            before[1].x as u16 + before[1].w as u16 / 2,
+            before[1].y as u16 + before[1].h as u16 / 2,
+        );
         for (phase, y) in [(TouchPhase::Down, y), (TouchPhase::Move, y - 20)] {
             r.sim.touch(phase, x, y);
             r.ui.pump();
@@ -473,18 +636,41 @@ fn a_finger_moves_the_themes_by_the_pixel_and_chooses_none() {
         let parts = r.ui.parts_drawn();
         r.sim.touch(TouchPhase::Move, x, y - 40);
         r.ui.pump();
-        assert_eq!(r.ui.parts_drawn(), parts + 1, "only the sheet's rows are drawn again");
+        assert_eq!(
+            r.ui.parts_drawn(),
+            parts + 1,
+            "only the sheet's rows are drawn again"
+        );
         let part = r.ui.canvas().pixels().to_vec();
         r.sim.touch(TouchPhase::Up, x, y - 40);
         r.ui.pump();
         // Every row is 40 pixels higher, the first is cut off at the top of
         // the rows, and 40 pixels of the next row show under the last.
-        assert_eq!(r.region(row(shown[0])), IRect { h: before[0].h - 40, ..before[0] });
+        assert_eq!(
+            r.region(row(shown[0])),
+            IRect {
+                h: before[0].h - 40,
+                ..before[0]
+            }
+        );
         for (i, at) in shown.iter().zip(&before).skip(1) {
-            assert_eq!(r.region(row(*i)), IRect { y: at.y - 40, ..*at });
+            assert_eq!(
+                r.region(row(*i)),
+                IRect {
+                    y: at.y - 40,
+                    ..*at
+                }
+            );
         }
         let last = before[before.len() - 1];
-        assert_eq!(r.region(row(shown[shown.len() - 1] + 1)), IRect { y: last.bottom() - 40, h: 40, ..last });
+        assert_eq!(
+            r.region(row(shown[shown.len() - 1] + 1)),
+            IRect {
+                y: last.bottom() - 40,
+                h: 40,
+                ..last
+            }
+        );
         // Nothing was chosen, and the check mark moved with its row.
         assert!(taken(&r.config).is_empty());
         assert_eq!(checked(&r), mark);
@@ -512,7 +698,11 @@ fn a_finger_scrolls_a_status_page_by_the_pixel() {
     r.tap(row(2));
     assert_eq!(r.screen(), "accounts");
     // This finds the hairlines under the rows, down the middle of the page.
-    let lines = |r: &Rig| -> Vec<i32> { (0..th().height).filter(|y| r.ui.canvas().pixel(400, *y) == shown_th().border).collect() };
+    let lines = |r: &Rig| -> Vec<i32> {
+        (0..th().height)
+            .filter(|y| r.ui.canvas().pixel(400, *y) == shown_th().border)
+            .collect()
+    };
     let before = lines(&r);
     assert!(before.len() > 10, "{before:?}");
     r.sim.touch_drag((400, 900), (400, 860), 2);
@@ -525,7 +715,8 @@ fn a_finger_scrolls_a_status_page_by_the_pixel() {
 #[test]
 fn forwarding_is_switched_and_keeps_its_number() {
     let mut r = Rig::new();
-    r.store.update::<Features, _>(|f| f.forward.always = "1099".into());
+    r.store
+        .update::<Features, _>(|f| f.forward.always = "1099".into());
     r.show("menu");
     r.tap(row(MENU_FORWARD));
     assert_eq!(r.screen(), "forward");
@@ -533,7 +724,11 @@ fn forwarding_is_switched_and_keeps_its_number() {
     // Always (on), its number under it, When busy, No answer: no Do Not
     // Disturb.
     assert_eq!(r.rows(), vec![0, 1, 2, 3]);
-    let fwd = |kind, target: &str| Command::SetForward { kind, target: target.into(), no_answer_secs: None };
+    let fwd = |kind, target: &str| Command::SetForward {
+        kind,
+        target: target.into(),
+        no_answer_secs: None,
+    };
     // Off, and on again to the same number.
     r.tap(row(0));
     assert_eq!(taken(&r.calls), vec![fwd(ForwardKind::Always, "")]);
@@ -562,7 +757,8 @@ fn forwarding_is_switched_and_keeps_its_number() {
     r.tap(row(0));
     assert_eq!(taken(&r.calls), vec![fwd(ForwardKind::Always, "2000")]);
     // That of a rule that is on is forwarded to at once.
-    r.store.update::<Features, _>(|f| f.forward.always = "2000".into());
+    r.store
+        .update::<Features, _>(|f| f.forward.always = "2000".into());
     r.ui.pump();
     r.tap(row(1));
     r.type_keys("1");
@@ -586,7 +782,10 @@ fn display_settings_are_switched_and_chosen() {
     r.tap(Hit::Custom(2));
     assert!(taken(&r.config).is_empty());
     r.tap(Hit::Key(Key::Cancel));
-    assert_eq!(setting(taken(&r.config)), vec![pair("backlight_dim_level", "3")]);
+    assert_eq!(
+        setting(taken(&r.config)),
+        vec![pair("backlight_dim_level", "3")]
+    );
     assert_eq!(r.screen(), "display");
     // The backlight's timeout: a choice of five, a tap choosing.
     r.tap(row(3));
@@ -594,9 +793,15 @@ fn display_settings_are_switched_and_chosen() {
     all_large(&r);
     assert_eq!(r.rows(), vec![0, 1, 2, 3, 4]);
     r.tap(row(3));
-    assert_eq!(setting(taken(&r.config)), vec![pair("backlight_timeout", "300")]);
+    assert_eq!(
+        setting(taken(&r.config)),
+        vec![pair("backlight_timeout", "300")]
+    );
     r.tap(row(4));
-    assert_eq!(setting(taken(&r.config)), vec![pair("backlight_timeout", "0")]);
+    assert_eq!(
+        setting(taken(&r.config)),
+        vec![pair("backlight_timeout", "0")]
+    );
     r.tap(Hit::Key(Key::Cancel));
     assert_eq!(r.screen(), "display");
 }
@@ -608,17 +813,31 @@ fn addressing_and_vlan_show_their_settings_and_turn_them() {
     r.show("network");
     // DHCP, and in use: a tap asks for a static address.
     r.tap(row(0));
-    assert_eq!(setting(taken(&r.config)), vec![pair("network_enable_dhcp", "0")]);
+    assert_eq!(
+        setting(taken(&r.config)),
+        vec![pair("network_enable_dhcp", "0")]
+    );
     // The configuration says so (the network has yet to be applied): the
     // next tap is back to DHCP.
-    let cfg = UiConfig { network_dhcp: false, vlan_discovery: "LLDP".into(), backlight_timeout_secs: 0, ..Default::default() };
+    let cfg = UiConfig {
+        network_dhcp: false,
+        vlan_discovery: "LLDP".into(),
+        backlight_timeout_secs: 0,
+        ..Default::default()
+    };
     r.ui.handle().set_config(cfg);
     r.ui.pump();
     r.tap(row(0));
-    assert_eq!(setting(taken(&r.config)), vec![pair("network_enable_dhcp", "1")]);
+    assert_eq!(
+        setting(taken(&r.config)),
+        vec![pair("network_enable_dhcp", "1")]
+    );
     // VLAN discovery by LLDP: next, manual.
     r.tap(row(6));
-    assert_eq!(setting(taken(&r.config)), vec![pair("network_vlan_discovery_mode", "MANUAL")]);
+    assert_eq!(
+        setting(taken(&r.config)),
+        vec![pair("network_vlan_discovery_mode", "MANUAL")]
+    );
     // The VLAN ID is a whole number, not a secret: the pad of digits,
     // with no point, and the digits are shown.
     r.tap(row(7));
@@ -639,7 +858,8 @@ fn factory_reset_is_last_apart_and_red() {
     r.tap(row(3));
     assert_eq!(r.screen(), "reset");
     let at = r.region(row(4));
-    let red = (at.x..at.right()).any(|x| (at.y..at.bottom()).any(|y| r.ui.canvas().pixel(x, y) == shown_th().error));
+    let red = (at.x..at.right())
+        .any(|x| (at.y..at.bottom()).any(|y| r.ui.canvas().pixel(x, y) == shown_th().error));
     assert!(red, "Factory reset is not red");
     r.tap(row(4));
     assert_eq!(r.screen(), "confirm");
@@ -656,7 +876,11 @@ fn the_call_log_is_today_s_times_a_wide_clear_and_a_green_call() {
             l.entries.push_back(CallLogEntry {
                 id: i as u64,
                 kind: CallLogKind::Received,
-                party: Party { name: format!("Party {i}"), number: format!("20{i}"), uri: String::new() },
+                party: Party {
+                    name: format!("Party {i}"),
+                    number: format!("20{i}"),
+                    uri: String::new(),
+                },
                 account: AccountId(0),
                 start_unix: start,
                 duration_secs: 75,
@@ -673,17 +897,35 @@ fn the_call_log_is_today_s_times_a_wide_clear_and_a_green_call() {
     let leftmost = |r: &Rig, i: u32| {
         let at = r.region(row(i));
         let details = r.region(Hit::Custom(0x1_0000 + i));
-        (at.x + at.w / 2..details.x).find(|x| (at.y..at.bottom()).any(|y| r.ui.canvas().pixel(*x, y) == th.secondary)).expect("a time")
+        (at.x + at.w / 2..details.x)
+            .find(|x| (at.y..at.bottom()).any(|y| r.ui.canvas().pixel(*x, y) == th.secondary))
+            .expect("a time")
     };
-    assert!(leftmost(&r, 0) > leftmost(&r, 1) + th.px(40), "{} {}", leftmost(&r, 0), leftmost(&r, 1));
+    assert!(
+        leftmost(&r, 0) > leftmost(&r, 1) + th.px(40),
+        "{} {}",
+        leftmost(&r, 0),
+        leftmost(&r, 1)
+    );
     // The details: a green button across the bottom calls the number.
     r.tap(Hit::Custom(0x1_0000));
     assert_eq!(r.screen(), "call_log_entry");
     let call = r.region(Hit::Soft(1));
     assert!(call.w >= th.width * 9 / 10);
-    assert_eq!(r.ui.canvas().pixel(call.x + th.pad, call.y + call.h / 2), th.sk_go, "Call is not green");
+    assert_eq!(
+        r.ui.canvas().pixel(call.x + th.pad, call.y + call.h / 2),
+        th.sk_go,
+        "Call is not green"
+    );
     r.tap(Hit::Soft(1));
-    assert_eq!(taken(&r.calls), vec![Command::Dial { target: "200".into(), account: Some(AccountId(0)), path: None }]);
+    assert_eq!(
+        taken(&r.calls),
+        vec![Command::Dial {
+            target: "200".into(),
+            account: Some(AccountId(0)),
+            path: None
+        }]
+    );
     // Empty: a sentence, and no Clear.
     r.store.update::<CallLog, _>(|l| l.entries.clear());
     r.show("call_log");
@@ -695,7 +937,14 @@ fn the_call_log_is_today_s_times_a_wide_clear_and_a_green_call() {
 fn every_menu_is_operated_by_touch_alone() {
     let mut r = Rig::new();
     r.store.update::<CallLog, _>(|l| {
-        l.entries.push_back(CallLogEntry { id: 1, kind: CallLogKind::Missed, party: Party::default(), account: AccountId(0), start_unix: 0, duration_secs: 0 });
+        l.entries.push_back(CallLogEntry {
+            id: 1,
+            kind: CallLogKind::Missed,
+            party: Party::default(),
+            account: AccountId(0),
+            start_unix: 0,
+            duration_secs: 0,
+        });
     });
     // Each screen of the menus, reached by touch from the menu (rows that
     // do something at once left out): what it shows is large enough to
@@ -736,16 +985,30 @@ fn every_menu_is_operated_by_touch_alone() {
         assert!(!r.regions().is_empty(), "{name}");
         for (rect, hit) in r.regions() {
             // (The keyboard's letters are as wide as ten in a row allow.)
-            let w = if matches!(hit, Hit::Custom(id) if id >= opendeskphone_ui::osk::HIT_BASE) { 70 } else { th().touch_min };
-            assert!(rect.w >= w && rect.h >= th().touch_min, "{name}: {hit:?} is {rect:?}");
+            let w = if matches!(hit, Hit::Custom(id) if id >= opendeskphone_ui::osk::HIT_BASE) {
+                70
+            } else {
+                th().touch_min
+            };
+            assert!(
+                rect.w >= w && rect.h >= th().touch_min,
+                "{name}: {hit:?} is {rect:?}"
+            );
             assert!(rect.bottom() <= th().height && rect.right() <= th().width);
         }
-        r.tap(if name == "confirm" { Hit::Soft(4) } else { Hit::Key(Key::Cancel) });
+        r.tap(if name == "confirm" {
+            Hit::Soft(4)
+        } else {
+            Hit::Key(Key::Cancel)
+        });
         assert_eq!(r.screen(), names[names.len() - 2], "{walk:?}: {names:?}");
     }
     // Nothing was done along the way.
     for rx in [&r.calls, &r.config, &r.audio, &r.apps] {
-        let cmds: Vec<Command> = taken(rx).into_iter().filter(|c| *c != Command::MarkMissedSeen).collect();
+        let cmds: Vec<Command> = taken(rx)
+            .into_iter()
+            .filter(|c| *c != Command::MarkMissedSeen)
+            .collect();
         assert!(cmds.is_empty(), "{cmds:?}");
     }
 }

@@ -11,12 +11,15 @@
 //! forwarding) or cannot call (no network, no account), and what was
 //! missed (calls, voicemail).
 
-use super::*;
-use crate::gfx::Rgb;
 use super::dialpad::{Glyph, Look};
+use super::*;
 use crate::IdleSoftkey;
+use crate::gfx::Rgb;
 use opendeskphone_hal::Blinker;
-use opendeskphone_state::{AccountId, Accounts, BlfState, Blink, LampColor, LampState, LineKeyBinding, Network, Registration};
+use opendeskphone_state::{
+    AccountId, Accounts, BlfState, Blink, LampColor, LampState, LineKeyBinding, Network,
+    Registration,
+};
 
 pub(crate) struct Idle;
 
@@ -36,7 +39,14 @@ pub(crate) fn line_tabs(cx: &Cx) -> Vec<Tab> {
         let label = if !label.is_empty() {
             label.to_string()
         } else {
-            acct.map(|a| if a.label.is_empty() { a.user.clone() } else { a.label.clone() }).unwrap_or_default()
+            acct.map(|a| {
+                if a.label.is_empty() {
+                    a.user.clone()
+                } else {
+                    a.label.clone()
+                }
+            })
+            .unwrap_or_default()
         };
         Tab {
             label,
@@ -50,7 +60,12 @@ pub(crate) fn line_tabs(cx: &Cx) -> Vec<Tab> {
         }
     };
     if st.keys.line_keys.is_empty() {
-        return st.accounts.accounts.iter().map(|a| account_tab(a.id, "", false)).collect();
+        return st
+            .accounts
+            .accounts
+            .iter()
+            .map(|a| account_tab(a.id, "", false))
+            .collect();
     }
     st.keys
         .line_keys
@@ -62,7 +77,11 @@ pub(crate) fn line_tabs(cx: &Cx) -> Vec<Tab> {
                 let e = st.presence.get(entry);
                 let state = e.map(|e| e.state).unwrap_or_default();
                 Tab {
-                    label: if k.label.is_empty() { e.map(|e| e.label.clone()).unwrap_or_default() } else { k.label.clone() },
+                    label: if k.label.is_empty() {
+                        e.map(|e| e.label.clone()).unwrap_or_default()
+                    } else {
+                        k.label.clone()
+                    },
                     icon: match state {
                         BlfState::Ringing | BlfState::OnHoldRinging => "ring",
                         BlfState::InUse => "phone",
@@ -72,7 +91,10 @@ pub(crate) fn line_tabs(cx: &Cx) -> Vec<Tab> {
                     },
                 }
             }
-            LineKeyBinding::Unused => Tab { label: String::new(), icon: "" },
+            LineKeyBinding::Unused => Tab {
+                label: String::new(),
+                icon: "",
+            },
         })
         .collect()
 }
@@ -127,7 +149,11 @@ pub(crate) fn service_icon(network: &Network, accounts: &Accounts) -> Option<&'s
     if !super::wifi::link_up(network) {
         return Some("net-down");
     }
-    let mut enabled = accounts.accounts.iter().filter(|a| a.registration != Registration::Disabled).peekable();
+    let mut enabled = accounts
+        .accounts
+        .iter()
+        .filter(|a| a.registration != Registration::Disabled)
+        .peekable();
     if enabled.peek().is_some() && !enabled.any(|a| a.registration.is_registered()) {
         return Some("phone-unregistered");
     }
@@ -140,7 +166,11 @@ pub(crate) fn draw_status_icons(cx: &Cx, c: &mut Canvas, r: IRect, fg: Rgb) {
     let f = th.font(Font::Normal);
     // Stock: the first icon starts at x 8 (color); the count follows 8
     // pixels after it.
-    let (start, gap, after) = if th.gray { (3, 2, 5) } else { (th.px(8), th.px(8), th.px(12)) };
+    let (start, gap, after) = if th.gray {
+        (3, 2, 5)
+    } else {
+        (th.px(8), th.px(8), th.px(12))
+    };
     let mut x = r.x + start;
     let old = c.push_clip(r);
     for (name, count) in status_icons(cx) {
@@ -206,7 +236,11 @@ pub(crate) fn draw_tabs(cx: &Cx, c: &mut Canvas, x: i32) {
                 c.span(y, r.x + off + run, r.right(), th.tab_bg);
             }
         }
-        let (left, right) = if th.gray { (6, 5) } else { (th.px(14), th.px(9)) };
+        let (left, right) = if th.gray {
+            (6, 5)
+        } else {
+            (th.px(14), th.px(9))
+        };
         let mut text = IRect::new(r.x + left, r.y, r.w - left - right, r.h - 1);
         if let Some(icon) = th.icon(tab.icon) {
             let ir = IRect::new(r.right() - right - icon.width(), r.y, icon.width(), r.h - 1);
@@ -225,7 +259,11 @@ pub(crate) fn gray_header(cx: &Cx, c: &mut Canvas, r: IRect, text: Option<&str>)
     match text {
         Some(t) => c.text_in(
             th.font(Font::Normal),
-            IRect { x: r.x + th.title_pad, w: r.w - 2 * th.title_pad, ..r },
+            IRect {
+                x: r.x + th.title_pad,
+                w: r.w - 2 * th.title_pad,
+                ..r
+            },
             t,
             th.title_fg,
             HAlign::Left,
@@ -248,13 +286,22 @@ pub(crate) struct ClockLayout {
 
 pub(crate) fn clock_layout(th: &Theme, area: IRect) -> ClockLayout {
     if !th.gray {
-        return ClockLayout { time_right: 228, time_base: 152, mer_x: 240, date_cx: 148, date_base: 196 };
+        return ClockLayout {
+            time_right: 228,
+            time_base: 152,
+            mer_x: 240,
+            date_cx: 148,
+            date_base: 196,
+        };
     }
     // Gray: no stock clock to match (stock shows a logo with a small time
     // line under it), so the block is centered in the area left of the
     // tabs.
     let big = th.clock_font();
-    let digits = big.glyph('0').map(|g| g.top as i32).unwrap_or(big.ascent as i32);
+    let digits = big
+        .glyph('0')
+        .map(|g| g.top as i32)
+        .unwrap_or(big.ascent as i32);
     let block = digits + 4 + th.line_h;
     let top = area.y + ((area.h - block) / 2).max(0);
     let cx = area.x + area.w / 2;
@@ -343,13 +390,15 @@ pub(crate) fn lines(cx: &Cx) -> Vec<Line> {
     keys.filter_map(|(k, tab)| {
         let mut free = None;
         let status = match &k.binding {
-            LineKeyBinding::Account(id) => match k.calls.first().and_then(|call| st.calls.get(*call)) {
-                Some(call) => calls::call_parts(call, cx.now_ms).0,
-                None => {
-                    free = k.calls.is_empty().then_some(*id);
-                    registration(*id).to_string()
+            LineKeyBinding::Account(id) => {
+                match k.calls.first().and_then(|call| st.calls.get(*call)) {
+                    Some(call) => calls::call_parts(call, cx.now_ms).0,
+                    None => {
+                        free = k.calls.is_empty().then_some(*id);
+                        registration(*id).to_string()
+                    }
                 }
-            },
+            }
             LineKeyBinding::Blf(entry) => {
                 let e = st.presence.get(entry);
                 match e.map(|e| e.state).unwrap_or_default() {
@@ -365,7 +414,14 @@ pub(crate) fn lines(cx: &Cx) -> Vec<Line> {
             }
             LineKeyBinding::Unused => return None,
         };
-        Some(Line { n: k.index + 1, label: tab.label, status, icon: tab.icon, lamp: k.lamp, free })
+        Some(Line {
+            n: k.index + 1,
+            label: tab.label,
+            status,
+            icon: tab.icon,
+            lamp: k.lamp,
+            free,
+        })
     })
     .collect()
 }
@@ -412,18 +468,54 @@ fn lamp_bar(cx: &Cx, c: &mut Canvas, r: IRect, lamp: LampState) {
 fn line_tile(cx: &Cx, c: &mut Canvas, r: IRect, line: &Line) {
     let th = cx.th;
     c.fill_round_aa(r, th.px(6), th.tab_bg);
-    lamp_bar(cx, c, IRect::new(r.x + th.px(5), r.y + th.pad, th.px(4), r.h - 2 * th.pad), line.lamp);
-    let mut text = IRect::new(r.x + th.px(14), r.y + th.px(6), r.w - th.px(14) - th.pad, r.h - th.px(12));
+    lamp_bar(
+        cx,
+        c,
+        IRect::new(r.x + th.px(5), r.y + th.pad, th.px(4), r.h - 2 * th.pad),
+        line.lamp,
+    );
+    let mut text = IRect::new(
+        r.x + th.px(14),
+        r.y + th.px(6),
+        r.w - th.px(14) - th.pad,
+        r.h - th.px(12),
+    );
     if let Some(icon) = th.icon(line.icon) {
         let (ic, rest) = text.split_left(icon.width() + th.pad);
-        c.icon_in(icon, IRect { w: icon.width(), ..ic }, th.tab_fg);
+        c.icon_in(
+            icon,
+            IRect {
+                w: icon.width(),
+                ..ic
+            },
+            th.tab_fg,
+        );
         text = rest;
     }
     let (top, bottom) = text.split_top(text.h / 2);
-    c.text_in(th.font(Font::Bold), top, &line.label, th.tab_fg, HAlign::Left);
-    c.text_in(th.font(Font::Small), bottom, &line.status, th.secondary, HAlign::Left);
+    c.text_in(
+        th.font(Font::Bold),
+        top,
+        &line.label,
+        th.tab_fg,
+        HAlign::Left,
+    );
+    c.text_in(
+        th.font(Font::Small),
+        bottom,
+        &line.status,
+        th.secondary,
+        HAlign::Left,
+    );
     let free = line.free.is_some() && cx.st.calls.is_idle() && !cx.off_hook;
-    c.hit(r, if free { Hit::Custom(HIT_LINE + u32::from(line.n)) } else { Hit::Key(Key::Line(line.n)) });
+    c.hit(
+        r,
+        if free {
+            Hit::Custom(HIT_LINE + u32::from(line.n))
+        } else {
+            Hit::Key(Key::Line(line.n))
+        },
+    );
 }
 
 /// The Messages key, and the touch skin's voicemail button and card: the
@@ -434,13 +526,25 @@ fn line_tile(cx: &Cx, c: &mut Canvas, r: IRect, line: &Line) {
 pub(crate) fn open_voicemail(cx: &Cx) {
     let st = cx.st;
     if cx.cfg.voicemail_app_account && st.apps.installed.iter().any(|a| a.name == "voicemail") {
-        cx.post(Command::LaunchApp { name: "voicemail".into() });
+        cx.post(Command::LaunchApp {
+            name: "voicemail".into(),
+        });
         return;
     }
-    let has_number = |id: &AccountId| st.accounts.get(*id).is_some_and(|a| !a.voicemail_number.is_empty());
-    let account = st.accounts.default_account.filter(has_number).or_else(|| st.accounts.accounts.iter().map(|a| a.id).find(has_number));
+    let has_number = |id: &AccountId| {
+        st.accounts
+            .get(*id)
+            .is_some_and(|a| !a.voicemail_number.is_empty())
+    };
+    let account = st
+        .accounts
+        .default_account
+        .filter(has_number)
+        .or_else(|| st.accounts.accounts.iter().map(|a| a.id).find(has_number));
     match account {
-        Some(account) => cx.post(Command::DialVoicemail { account: Some(account) }),
+        Some(account) => cx.post(Command::DialVoicemail {
+            account: Some(account),
+        }),
         None if calls::no_account_notice(cx) => {}
         None => cx.post(Command::Notify {
             level: opendeskphone_state::NoticeLevel::Info,
@@ -479,7 +583,11 @@ fn softkey_label(cx: &Cx, key: &IdleSoftkey) -> Option<String> {
             // An app the phone does not have, or one that is
             // switched off, has no softkey.
             let app = cx.st.apps.installed.iter().find(|a| a.name == *name)?;
-            if app.display_name.is_empty() { name } else { &app.display_name }
+            if app.display_name.is_empty() {
+                name
+            } else {
+                &app.display_name
+            }
         }
     };
     Some(label.to_string())
@@ -518,7 +626,13 @@ fn app_glyph<'a>(cx: &'a Cx, name: &str) -> Glyph<'a> {
     }
     let named = app.map(|a| crate::icons::twin(&a.icon).unwrap_or(&a.icon));
     let by_name = crate::icons::twin(&format!("app-{name}"));
-    Glyph::Icon(named.into_iter().chain(by_name).find(|n| cx.th.icon(n).is_some()).unwrap_or("apps"))
+    Glyph::Icon(
+        named
+            .into_iter()
+            .chain(by_name)
+            .find(|n| cx.th.icon(n).is_some())
+            .unwrap_or("apps"),
+    )
 }
 
 /// Touch: the rows the home buttons are in, and how many are in each: at
@@ -571,7 +685,11 @@ enum Note {
 /// read better on the theme's warning color.
 pub(crate) fn on_warn(th: &Theme) -> Rgb {
     let (black, white) = (0x000001, 0xFFFFFF);
-    if crate::skin::contrast(th.warn, black) >= crate::skin::contrast(th.warn, white) { black } else { white }
+    if crate::skin::contrast(th.warn, black) >= crate::skin::contrast(th.warn, white) {
+        black
+    } else {
+        white
+    }
 }
 
 impl Idle {
@@ -581,33 +699,64 @@ impl Idle {
         let st = cx.st;
         let mut v = Vec::new();
         if !super::wifi::link_up(&st.network) {
-            let text = if st.network.uplink == opendeskphone_state::Uplink::Wifi { tr::WIFI_NO_NETWORK } else { tr::NO_LINK };
+            let text = if st.network.uplink == opendeskphone_state::Uplink::Wifi {
+                tr::WIFI_NO_NETWORK
+            } else {
+                tr::NO_LINK
+            };
             v.push(Note::Down("net-down", text.to_string()));
         }
         if st.features.dnd {
             v.push(Note::Quiet("dnd", tr::DND_IS_ON.to_string(), HIT_DND_OFF));
         }
         if !st.features.forward.always.is_empty() {
-            v.push(Note::Quiet("forward", format!("{} {}", tr::FORWARDING_ALL_TO, st.features.forward.always), HIT_FORWARD_OFF));
+            v.push(Note::Quiet(
+                "forward",
+                format!("{} {}", tr::FORWARDING_ALL_TO, st.features.forward.always),
+                HIT_FORWARD_OFF,
+            ));
         }
         let missed = st.call_log.missed_unseen;
         if missed > 0 {
-            let what = if missed == 1 { tr::ONE_MISSED_CALL.to_string() } else { format!("{missed} {}", tr::N_MISSED_CALLS) };
+            let what = if missed == 1 {
+                tr::ONE_MISSED_CALL.to_string()
+            } else {
+                format!("{missed} {}", tr::N_MISSED_CALLS)
+            };
             // Who called last, and when: the time alone for a call of
             // today.
-            let last = st.call_log.entries.iter().find(|e| e.kind == opendeskphone_state::CallLogKind::Missed);
+            let last = st
+                .call_log
+                .entries
+                .iter()
+                .find(|e| e.kind == opendeskphone_state::CallLogKind::Missed);
             let more = last.map(|e| {
-                let (now, then) = (cx.civil(), crate::time::Civil::from_unix(e.start_unix, cx.cfg.utc_offset_secs));
+                let (now, then) = (
+                    cx.civil(),
+                    crate::time::Civil::from_unix(e.start_unix, cx.cfg.utc_offset_secs),
+                );
                 let h24 = cx.cfg.time_24h;
                 let when = if (now.year, now.month, now.day) == (then.year, then.month, then.day) {
-                    format!("{} {}", then.time(h24), then.meridiem(h24)).trim_end().to_string()
+                    format!("{} {}", then.time(h24), then.meridiem(h24))
+                        .trim_end()
+                        .to_string()
                 } else {
                     then.short(h24)
                 };
-                let who = if e.party.display().is_empty() { tr::UNKNOWN_CALLER } else { e.party.display() };
+                let who = if e.party.display().is_empty() {
+                    tr::UNKNOWN_CALLER
+                } else {
+                    e.party.display()
+                };
                 format!("{who}, {when}")
             });
-            v.push(Note::Missed("phone-missed", true, what, more.unwrap_or_default(), Hit::Custom(HIT_MISSED)));
+            v.push(Note::Missed(
+                "phone-missed",
+                true,
+                what,
+                more.unwrap_or_default(),
+                Hit::Custom(HIT_MISSED),
+            ));
         }
         if st.mwi.any_waiting() {
             let what = match st.mwi.total_new() {
@@ -615,7 +764,13 @@ impl Idle {
                 1 => tr::ONE_NEW_VOICEMAIL.to_string(),
                 n => format!("{n} {}", tr::N_NEW_VOICEMAILS),
             };
-            v.push(Note::Missed("voicemail", false, what, tr::TAP_TO_LISTEN.to_string(), Hit::Key(Key::Messages)));
+            v.push(Note::Missed(
+                "voicemail",
+                false,
+                what,
+                tr::TAP_TO_LISTEN.to_string(),
+                Hit::Key(Key::Messages),
+            ));
         }
         v
     }
@@ -624,7 +779,12 @@ impl Idle {
     fn draw_note(cx: &Cx, c: &mut Canvas, r: IRect, note: &Note) {
         let th = cx.th;
         let rad = th.px(6);
-        let (ic, rest) = IRect { x: r.x + th.pad, w: r.w - 2 * th.pad, ..r }.split_left(th.icon + th.pad);
+        let (ic, rest) = IRect {
+            x: r.x + th.pad,
+            w: r.w - 2 * th.pad,
+            ..r
+        }
+        .split_left(th.icon + th.pad);
         let ic = IRect { w: th.icon, ..ic };
         match note {
             Note::Down(icon, text) | Note::Quiet(icon, text, _) => {
@@ -639,11 +799,26 @@ impl Idle {
                     // the banner, so that it is not missed.
                     let w = th.font(Font::Bold).width(tr::TURN_OFF) + 2 * th.title_pad;
                     let (left, button) = r.split_right(w);
-                    dialpad::control(c, th, button.inset(th.px(2)), "", tr::TURN_OFF, Look::Plain, Hit::Custom(*hit));
-                    text_r = IRect { w: left.right() - th.pad - rest.x, ..rest };
+                    dialpad::control(
+                        c,
+                        th,
+                        button.inset(th.px(2)),
+                        "",
+                        tr::TURN_OFF,
+                        Look::Plain,
+                        Hit::Custom(*hit),
+                    );
+                    text_r = IRect {
+                        w: left.right() - th.pad - rest.x,
+                        ..rest
+                    };
                 }
                 // The larger type while it fits.
-                let f = if th.font(Font::Title).width(text) <= text_r.w { th.font(Font::Title) } else { th.font(Font::Normal) };
+                let f = if th.font(Font::Title).width(text) <= text_r.w {
+                    th.font(Font::Title)
+                } else {
+                    th.font(Font::Normal)
+                };
                 c.text_in(f, text_r, text, fg, HAlign::Left);
             }
             Note::Missed(icon, red, what, more, hit) => {
@@ -655,13 +830,22 @@ impl Idle {
                 if let Some(i) = th.icon("right") {
                     c.icon_in(i, chevron, th.secondary);
                 }
-                let text = IRect { w: text.w - th.pad, ..text.inset_xy(0, th.px(4)) };
+                let text = IRect {
+                    w: text.w - th.pad,
+                    ..text.inset_xy(0, th.px(4))
+                };
                 if more.is_empty() {
                     c.text_in(th.font(Font::Bold), text, what, th.tab_fg, HAlign::Left);
                 } else {
                     let (top, bottom) = text.split_top(text.h / 2);
                     c.text_in(th.font(Font::Bold), top, what, th.tab_fg, HAlign::Left);
-                    c.text_in(th.font(Font::Small), bottom, more, th.secondary, HAlign::Left);
+                    c.text_in(
+                        th.font(Font::Small),
+                        bottom,
+                        more,
+                        th.secondary,
+                        HAlign::Left,
+                    );
                 }
                 c.hit(r, *hit);
             }
@@ -678,8 +862,18 @@ impl Idle {
 
         // The status icons, and at their right the ringer's volume: the
         // volume keys' popup, on a phone with no volume keys.
-        let volume = IRect::new(area.right() - th.px(6) - th.back_w, area.y, th.back_w, th.header_h);
-        draw_status_icons(cx, c, IRect::new(inner.x - th.px(8), area.y, volume.x - inner.x, th.header_h), th.wallpaper_fg);
+        let volume = IRect::new(
+            area.right() - th.px(6) - th.back_w,
+            area.y,
+            th.back_w,
+            th.header_h,
+        );
+        draw_status_icons(
+            cx,
+            c,
+            IRect::new(inner.x - th.px(8), area.y, volume.x - inner.x, th.header_h),
+            th.wallpaper_fg,
+        );
         if let Some(icon) = th.icon("speaker") {
             c.icon_in(icon, volume, th.wallpaper_fg);
         }
@@ -688,7 +882,10 @@ impl Idle {
         // The clock's and the date's height, and the lines'.
         let big = th.clock_font();
         let sub = th.date_font();
-        let digits = big.glyph('0').map(|g| g.top as i32).unwrap_or(big.ascent as i32);
+        let digits = big
+            .glyph('0')
+            .map(|g| g.top as i32)
+            .unwrap_or(big.ascent as i32);
         let block = digits + th.pad + sub.height();
         let clock_top = area.y + th.header_h;
         let lines = lines(cx);
@@ -714,7 +911,10 @@ impl Idle {
             // wider than an even share of the row has the width it
             // needs, and the others share the rest.
             let row: Vec<&(u32, &IdleSoftkey, String)> = next.by_ref().take(*n).collect();
-            let needs: Vec<i32> = row.iter().map(|(_, _, label)| th.font(Font::Bold).width(label) + 2 * th.pad).collect();
+            let needs: Vec<i32> = row
+                .iter()
+                .map(|(_, _, label)| th.font(Font::Bold).width(label) + 2 * th.pad)
+                .collect();
             for (cell, (id, key, label)) in home_columns(r, &needs, gap).into_iter().zip(row) {
                 let (icon, look) = home_button(cx, key);
                 dialpad::control(c, th, cell, icon, label, look, Hit::Soft(HOME + *id));
@@ -725,7 +925,15 @@ impl Idle {
         }
 
         let call = IRect::new(inner.x, bottom - call_h, inner.w, call_h);
-        dialpad::control(c, th, call, dialpad::KEYPAD, tr::NEW_CALL, Look::Go, Hit::Custom(HIT_NEW_CALL));
+        dialpad::control(
+            c,
+            th,
+            call,
+            dialpad::KEYPAD,
+            tr::NEW_CALL,
+            Look::Go,
+            Hit::Custom(HIT_NEW_CALL),
+        );
         bottom = call.y - gap;
 
         if !lines.is_empty() {
@@ -735,7 +943,17 @@ impl Idle {
             let w = (inner.w - tile_gap) / 2;
             for (i, line) in lines.iter().enumerate() {
                 let (col, row) = ((i % 2) as i32, (i / 2) as i32);
-                line_tile(cx, c, IRect::new(inner.x + col * (w + tile_gap), top + row * (tile_h + tile_gap), w, tile_h), line);
+                line_tile(
+                    cx,
+                    c,
+                    IRect::new(
+                        inner.x + col * (w + tile_gap),
+                        top + row * (tile_h + tile_gap),
+                        w,
+                        tile_h,
+                    ),
+                    line,
+                );
             }
             bottom = top - gap;
         } else if cx.st.accounts.accounts.is_empty() {
@@ -743,7 +961,12 @@ impl Idle {
             // the way to its setup.
             let r = IRect::new(inner.x, bottom - tile_h, inner.w, tile_h);
             c.fill_round_aa(r, th.px(6), th.tab_bg);
-            let (ic, rest) = IRect { x: r.x + th.pad, w: r.w - 2 * th.pad, ..r }.split_left(th.icon + th.pad);
+            let (ic, rest) = IRect {
+                x: r.x + th.pad,
+                w: r.w - 2 * th.pad,
+                ..r
+            }
+            .split_left(th.icon + th.pad);
             if let Some(i) = th.icon("warning") {
                 c.icon_in(i, IRect { w: th.icon, ..ic }, th.warn);
             }
@@ -751,15 +974,34 @@ impl Idle {
             if let Some(i) = th.icon("right") {
                 c.icon_in(i, chevron, th.secondary);
             }
-            let (first, second) = text.inset_xy(0, th.px(6)).split_top((tile_h - th.px(12)) / 2);
-            c.text_in(th.font(Font::Bold), first, tr::NO_PHONE_ACCOUNT, th.tab_fg, HAlign::Left);
-            c.text_in(th.font(Font::Small), second, tr::TAP_TO_SET_UP, th.secondary, HAlign::Left);
+            let (first, second) = text
+                .inset_xy(0, th.px(6))
+                .split_top((tile_h - th.px(12)) / 2);
+            c.text_in(
+                th.font(Font::Bold),
+                first,
+                tr::NO_PHONE_ACCOUNT,
+                th.tab_fg,
+                HAlign::Left,
+            );
+            c.text_in(
+                th.font(Font::Small),
+                second,
+                tr::TAP_TO_SET_UP,
+                th.secondary,
+                HAlign::Left,
+            );
             c.hit(r, Hit::Custom(HIT_NO_ACCOUNT));
             bottom = r.y - gap;
         }
 
         if let Some(view) = cx.idle_view {
-            let app = IRect::new(area.x + (area.w - idle_app_w(th)) / 2, bottom - idle_app_h(th), idle_app_w(th), idle_app_h(th));
+            let app = IRect::new(
+                area.x + (area.w - idle_app_w(th)) / 2,
+                bottom - idle_app_h(th),
+                idle_app_w(th),
+                idle_app_h(th),
+            );
             let mut tree = view.batch_quiet();
             crate::appview_impl::render_over(&mut tree, c, th, app, cx.now_ms, th.wallpaper_fg);
             bottom = app.y;
@@ -773,7 +1015,17 @@ impl Idle {
         let shown = &notes[..notes.len().min(room)];
         let top = bottom - shown.len() as i32 * (note_h + tile_gap);
         for (i, note) in shown.iter().enumerate() {
-            Self::draw_note(cx, c, IRect::new(inner.x, top + i as i32 * (note_h + tile_gap), inner.w, note_h), note);
+            Self::draw_note(
+                cx,
+                c,
+                IRect::new(
+                    inner.x,
+                    top + i as i32 * (note_h + tile_gap),
+                    inner.w,
+                    note_h,
+                ),
+                note,
+            );
         }
         if !shown.is_empty() {
             bottom = top - gap + tile_gap;
@@ -783,13 +1035,25 @@ impl Idle {
         // status icons.
         let civil = cx.civil();
         let clock_set = cx.st.system.time_synced || cx.unix > 1_600_000_000;
-        let time = if clock_set { civil.time(cx.cfg.time_24h) } else { "--:--".to_string() };
-        let mer = if clock_set { civil.meridiem(cx.cfg.time_24h) } else { "" };
+        let time = if clock_set {
+            civil.time(cx.cfg.time_24h)
+        } else {
+            "--:--".to_string()
+        };
+        let mer = if clock_set {
+            civil.meridiem(cx.cfg.time_24h)
+        } else {
+            ""
+        };
         let base = clock_top + ((bottom - clock_top - block) / 2).max(0) + digits;
         let mid = area.x + area.w / 2;
         let gap = th.px(4);
         let tw = big.width(&time);
-        let mw = if mer.is_empty() { 0 } else { th.meridiem_font().width(mer) + gap };
+        let mw = if mer.is_empty() {
+            0
+        } else {
+            th.meridiem_font().width(mer) + gap
+        };
         let x = mid - (tw + mw) / 2;
         c.text(big, x, base, &time, th.wallpaper_fg);
         if !mer.is_empty() {
@@ -797,7 +1061,13 @@ impl Idle {
         }
         if clock_set {
             let date = civil.date();
-            c.text(sub, mid - sub.width(&date) / 2, base + th.pad + sub.ascent as i32, &date, th.wallpaper_fg);
+            c.text(
+                sub,
+                mid - sub.width(&date) / 2,
+                base + th.pad + sub.ascent as i32,
+                &date,
+                th.wallpaper_fg,
+            );
         }
     }
 
@@ -806,7 +1076,8 @@ impl Idle {
     /// its label.
     fn keys<'a>(&self, cx: &'a Cx) -> Vec<(u32, &'a IdleSoftkey, String)> {
         let keys = cx.cfg.idle_softkeys.iter().enumerate();
-        keys.filter_map(|(i, key)| Some((i as u32 + 1, key, softkey_label(cx, key)?))).collect()
+        keys.filter_map(|(i, key)| Some((i as u32 + 1, key, softkey_label(cx, key)?)))
+            .collect()
     }
 }
 
@@ -827,28 +1098,40 @@ impl Screen for Idle {
         if cx.th.touch() {
             return Vec::new();
         }
-        self.keys(cx).into_iter().map(|(id, _, label)| (id, label)).collect()
+        self.keys(cx)
+            .into_iter()
+            .map(|(id, _, label)| (id, label))
+            .collect()
     }
     fn softkey(&mut self, cx: &Cx, id: u32) -> Nav {
         let id = if id > HOME { id - HOME } else { id };
-        let Some(key) = (id as usize).checked_sub(1).and_then(|i| cx.cfg.idle_softkeys.get(i)) else {
+        let Some(key) = (id as usize)
+            .checked_sub(1)
+            .and_then(|i| cx.cfg.idle_softkeys.get(i))
+        else {
             return Nav::Stay;
         };
         let touch = cx.th.touch();
         match key {
             // Touch: with missed calls not yet looked at, the log opens
             // on them.
-            IdleSoftkey::CallLog if touch && cx.st.call_log.missed_unseen > 0 => Nav::Push(menus::call_log_missed()),
+            IdleSoftkey::CallLog if touch && cx.st.call_log.missed_unseen > 0 => {
+                Nav::Push(menus::call_log_missed())
+            }
             IdleSoftkey::CallLog => Nav::Push(menus::call_log()),
             IdleSoftkey::Contacts => {
-                cx.post(Command::LaunchApp { name: "contacts".into() });
+                cx.post(Command::LaunchApp {
+                    name: "contacts".into(),
+                });
                 Nav::Stay
             }
             IdleSoftkey::Status => Nav::Push(menus::about()),
             IdleSoftkey::Menu => Nav::Push(menus::main_menu()),
             IdleSoftkey::Apps => Nav::Push(menus::launcher()),
             IdleSoftkey::Dnd => {
-                cx.post(Command::SetDnd { on: !cx.st.features.dnd });
+                cx.post(Command::SetDnd {
+                    on: !cx.st.features.dnd,
+                });
                 Nav::Stay
             }
             IdleSoftkey::Forward => Nav::Push(menus::forward_menu()),
@@ -881,7 +1164,8 @@ impl Screen for Idle {
         }
     }
     fn tap(&mut self, cx: &Cx, hit: Hit, _x: i32, _y: i32) -> Nav {
-        let dialer = |account| Nav::Push(Box::new(calls::Dialer::new(calls::Purpose::Call, account)));
+        let dialer =
+            |account| Nav::Push(Box::new(calls::Dialer::new(calls::Purpose::Call, account)));
         match hit {
             // The dialer, with nothing off-hook: the number is typed and
             // then called.
@@ -889,7 +1173,9 @@ impl Screen for Idle {
             // The volume keys' popup: the ringer's volume, while nothing
             // else sounds.
             Hit::Custom(HIT_VOLUME) => {
-                cx.post(Command::ShowScreen { name: "volume".into() });
+                cx.post(Command::ShowScreen {
+                    name: "volume".into(),
+                });
                 Nav::Stay
             }
             Hit::Custom(HIT_DND_OFF) => {
@@ -898,7 +1184,11 @@ impl Screen for Idle {
             }
             Hit::Custom(HIT_FORWARD_OFF) => {
                 let kind = opendeskphone_state::ForwardKind::Always;
-                cx.post(Command::SetForward { kind, target: String::new(), no_answer_secs: None });
+                cx.post(Command::SetForward {
+                    kind,
+                    target: String::new(),
+                    no_answer_secs: None,
+                });
                 Nav::Stay
             }
             Hit::Custom(HIT_MISSED) => Nav::Push(menus::call_log_missed()),
@@ -914,8 +1204,11 @@ impl Screen for Idle {
             }
             // A free line: the dialer, for that line's account.
             Hit::Custom(n) if n > HIT_LINE => {
-                let line = lines(cx).into_iter().find(|l| u32::from(l.n) == n - HIT_LINE);
-                line.and_then(|l| l.free).map_or(Nav::Stay, |account| dialer(Some(account)))
+                let line = lines(cx)
+                    .into_iter()
+                    .find(|l| u32::from(l.n) == n - HIT_LINE);
+                line.and_then(|l| l.free)
+                    .map_or(Nav::Stay, |account| dialer(Some(account)))
             }
             _ => Nav::Ignored,
         }
@@ -935,7 +1228,12 @@ impl Screen for Idle {
         draw_tabs(cx, c, th.idle_tab_x);
 
         // The clock area: left of the tabs, below the header band.
-        let mut main = IRect::new(area.x, th.header_h, th.idle_tab_x - area.x, area.bottom() - th.header_h);
+        let mut main = IRect::new(
+            area.x,
+            th.header_h,
+            th.idle_tab_x - area.x,
+            area.bottom() - th.header_h,
+        );
         if let Some(view) = cx.idle_view {
             let (rest, app) = main.split_bottom(idle_app_h(th));
             let mut tree = view.batch_quiet();
@@ -953,12 +1251,24 @@ impl Screen for Idle {
         let big = th.clock_font();
         let sub = th.date_font();
         let clock_set = cx.st.system.time_synced || cx.unix > 1_600_000_000;
-        let time = if clock_set { civil.time(cx.cfg.time_24h) } else { "--:--".to_string() };
-        let mer = if clock_set { civil.meridiem(cx.cfg.time_24h) } else { "" };
+        let time = if clock_set {
+            civil.time(cx.cfg.time_24h)
+        } else {
+            "--:--".to_string()
+        };
+        let mer = if clock_set {
+            civil.meridiem(cx.cfg.time_24h)
+        } else {
+            ""
+        };
         let lay = clock_layout(th, main);
         let tw = big.width(&time);
         if th.gray {
-            let mw = if mer.is_empty() { 0 } else { sub.width(mer) + 3 };
+            let mw = if mer.is_empty() {
+                0
+            } else {
+                sub.width(mer) + 3
+            };
             let x = lay.date_cx - (tw + mw) / 2;
             c.text(big, x, lay.time_base, &time, th.wallpaper_fg);
             if !mer.is_empty() {
@@ -967,15 +1277,31 @@ impl Screen for Idle {
         } else {
             // With a meridiem the time ends where stock's does; without
             // one it is centered over the date.
-            let x = if mer.is_empty() { lay.date_cx - tw / 2 } else { lay.time_right - tw };
+            let x = if mer.is_empty() {
+                lay.date_cx - tw / 2
+            } else {
+                lay.time_right - tw
+            };
             c.text(big, x, lay.time_base, &time, th.wallpaper_fg);
             if !mer.is_empty() {
-                c.text(th.meridiem_font(), lay.mer_x, lay.time_base, mer, th.wallpaper_fg);
+                c.text(
+                    th.meridiem_font(),
+                    lay.mer_x,
+                    lay.time_base,
+                    mer,
+                    th.wallpaper_fg,
+                );
             }
         }
         if clock_set {
             let date = civil.date();
-            c.text(sub, lay.date_cx - sub.width(&date) / 2, lay.date_base, &date, th.wallpaper_fg);
+            c.text(
+                sub,
+                lay.date_cx - sub.width(&date) / 2,
+                lay.date_base,
+                &date,
+                th.wallpaper_fg,
+            );
         }
     }
     fn deadline(&self, cx: &Cx) -> Option<u64> {
@@ -983,7 +1309,11 @@ impl Screen for Idle {
         let into = cx.unix % 60;
         let minute = cx.now_ms + (60 - into) * 1000 + 50;
         // Touch: and when a line's lamp next blinks.
-        let lamps = if cx.th.touch() { lamps_deadline(&lines(cx), cx.now_ms) } else { None };
+        let lamps = if cx.th.touch() {
+            lamps_deadline(&lines(cx), cx.now_ms)
+        } else {
+            None
+        };
         Some(lamps.map_or(minute, |at| at.min(minute)))
     }
 }
@@ -994,7 +1324,15 @@ mod tests {
     use opendeskphone_state::{Account, ActiveHost, NetPhase, PortLink};
 
     fn network(link: bool, phase: NetPhase) -> Network {
-        Network { phase, lan: PortLink { up: link, speed: if link { 100 } else { 0 }, full_duplex: link }, ..Default::default() }
+        Network {
+            phase,
+            lan: PortLink {
+                up: link,
+                speed: if link { 100 } else { 0 },
+                full_duplex: link,
+            },
+            ..Default::default()
+        }
     }
 
     fn accounts(regs: &[Registration]) -> Accounts {
@@ -1008,18 +1346,40 @@ mod tests {
     }
 
     fn registered() -> Registration {
-        Registration::Registered { host: ActiveHost::Primary, expires_mono_ms: u64::MAX }
+        Registration::Registered {
+            host: ActiveHost::Primary,
+            expires_mono_ms: u64::MAX,
+        }
     }
 
     fn failed() -> Registration {
-        Registration::Failed { code: 403, reason: "Forbidden".into(), retry_mono_ms: 0 }
+        Registration::Failed {
+            code: 403,
+            reason: "Forbidden".into(),
+            retry_mono_ms: 0,
+        }
     }
 
     #[test]
     fn link_down_shows_only_network_down() {
-        for regs in [vec![], vec![Registration::Unregistered], vec![failed()], vec![registered()], vec![Registration::Disabled]] {
-            for phase in [NetPhase::Down, NetPhase::Configuring, NetPhase::Up, NetPhase::Failed] {
-                assert_eq!(service_icon(&network(false, phase), &accounts(&regs)), Some("net-down"), "{regs:?} {phase:?}");
+        for regs in [
+            vec![],
+            vec![Registration::Unregistered],
+            vec![failed()],
+            vec![registered()],
+            vec![Registration::Disabled],
+        ] {
+            for phase in [
+                NetPhase::Down,
+                NetPhase::Configuring,
+                NetPhase::Up,
+                NetPhase::Failed,
+            ] {
+                assert_eq!(
+                    service_icon(&network(false, phase), &accounts(&regs)),
+                    Some("net-down"),
+                    "{regs:?} {phase:?}"
+                );
             }
         }
     }
@@ -1029,11 +1389,23 @@ mod tests {
         let regs = accounts(&[registered()]);
         let wifi = |phase, address: Option<std::net::Ipv4Addr>| Network {
             uplink: opendeskphone_state::Uplink::Wifi,
-            ipv4: opendeskphone_state::Ipv4State { address, ..Default::default() },
+            ipv4: opendeskphone_state::Ipv4State {
+                address,
+                ..Default::default()
+            },
             ..network(false, phase)
         };
-        assert_eq!(service_icon(&wifi(NetPhase::Up, Some(std::net::Ipv4Addr::new(10, 0, 0, 23))), &regs), None);
-        assert_eq!(service_icon(&wifi(NetPhase::Down, None), &regs), Some("net-down"));
+        assert_eq!(
+            service_icon(
+                &wifi(NetPhase::Up, Some(std::net::Ipv4Addr::new(10, 0, 0, 23))),
+                &regs
+            ),
+            None
+        );
+        assert_eq!(
+            service_icon(&wifi(NetPhase::Down, None), &regs),
+            Some("net-down")
+        );
     }
 
     #[test]
@@ -1041,7 +1413,12 @@ mod tests {
         // No address yet (the link is up; DHCP or discovery is running), an
         // address that failed, and an address with the registration not
         // (yet) made or refused.
-        for phase in [NetPhase::Down, NetPhase::Configuring, NetPhase::Failed, NetPhase::Up] {
+        for phase in [
+            NetPhase::Down,
+            NetPhase::Configuring,
+            NetPhase::Failed,
+            NetPhase::Up,
+        ] {
             for regs in [
                 vec![Registration::Unregistered],
                 vec![Registration::Registering],
@@ -1049,7 +1426,11 @@ mod tests {
                 vec![failed(), Registration::Unregistered],
                 vec![Registration::Disabled, Registration::Registering],
             ] {
-                assert_eq!(service_icon(&network(true, phase), &accounts(&regs)), Some("phone-unregistered"), "{regs:?} {phase:?}");
+                assert_eq!(
+                    service_icon(&network(true, phase), &accounts(&regs)),
+                    Some("phone-unregistered"),
+                    "{regs:?} {phase:?}"
+                );
             }
         }
     }
@@ -1058,15 +1439,24 @@ mod tests {
     fn one_registered_account_shows_neither() {
         let up = network(true, NetPhase::Up);
         assert_eq!(service_icon(&up, &accounts(&[registered()])), None);
-        assert_eq!(service_icon(&up, &accounts(&[failed(), registered()])), None);
-        assert_eq!(service_icon(&up, &accounts(&[Registration::Disabled, registered()])), None);
+        assert_eq!(
+            service_icon(&up, &accounts(&[failed(), registered()])),
+            None
+        );
+        assert_eq!(
+            service_icon(&up, &accounts(&[Registration::Disabled, registered()])),
+            None
+        );
     }
 
     #[test]
     fn nothing_to_register_shows_neither_with_the_link_up() {
         for phase in [NetPhase::Configuring, NetPhase::Up] {
             assert_eq!(service_icon(&network(true, phase), &accounts(&[])), None);
-            assert_eq!(service_icon(&network(true, phase), &accounts(&[Registration::Disabled])), None);
+            assert_eq!(
+                service_icon(&network(true, phase), &accounts(&[Registration::Disabled])),
+                None
+            );
         }
     }
 }

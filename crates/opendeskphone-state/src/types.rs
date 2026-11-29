@@ -479,10 +479,14 @@ pub enum WifiFailure {
     /// No saved network is in range.
     NotFound,
     /// The access point refused authentication or association.
-    Rejected { detail: String },
+    Rejected {
+        detail: String,
+    },
     /// Associated, but no address was obtained.
     NoAddress,
-    Other { detail: String },
+    Other {
+        detail: String,
+    },
 }
 
 /// Where Wi-Fi stands.
@@ -491,9 +495,19 @@ pub enum WifiStatus {
     /// Not joined to any network.
     #[default]
     Disconnected,
-    Connecting { ssid: String },
-    Connected { ssid: String, bssid: String, signal_dbm: i16, freq_mhz: u16 },
-    Failed { ssid: String, failure: WifiFailure },
+    Connecting {
+        ssid: String,
+    },
+    Connected {
+        ssid: String,
+        bssid: String,
+        signal_dbm: i16,
+        freq_mhz: u16,
+    },
+    Failed {
+        ssid: String,
+        failure: WifiFailure,
+    },
 }
 
 /// Wi-Fi.  Owner: `opendeskphone-net`.
@@ -785,9 +799,15 @@ pub struct LampState {
 }
 
 impl LampState {
-    pub const OFF: LampState = LampState { color: LampColor::Off, blink: Blink::Solid };
+    pub const OFF: LampState = LampState {
+        color: LampColor::Off,
+        blink: Blink::Solid,
+    };
     pub const fn solid(color: LampColor) -> Self {
-        LampState { color, blink: Blink::Solid }
+        LampState {
+            color,
+            blink: Blink::Solid,
+        }
     }
     pub const fn blinking(color: LampColor, blink: Blink) -> Self {
         LampState { color, blink }
@@ -803,12 +823,21 @@ impl LampState {
 pub fn audio_lamps(audio: &Audio, calls: &Calls) -> (LampState, LampState, LampState) {
     // The path is open for the ringer only: nothing but alerting calls,
     // and no tone of ours.
-    let ringer_only =
-        audio.ringing && audio.tone.is_none() && calls.calls.iter().all(|c| c.state == CallState::Ringing);
+    let ringer_only = audio.ringing
+        && audio.tone.is_none()
+        && calls.calls.iter().all(|c| c.state == CallState::Ringing);
     let lit = |path: AudioPath| {
-        if audio.path == path && !ringer_only { LampState::solid(LampColor::Green) } else { LampState::OFF }
+        if audio.path == path && !ringer_only {
+            LampState::solid(LampColor::Green)
+        } else {
+            LampState::OFF
+        }
     };
-    let mute = if audio.muted { LampState::solid(LampColor::Red) } else { LampState::OFF };
+    let mute = if audio.muted {
+        LampState::solid(LampColor::Red)
+    } else {
+        LampState::OFF
+    };
     (lit(AudioPath::Speaker), lit(AudioPath::Headset), mute)
 }
 
@@ -885,13 +914,18 @@ pub enum EndCause {
     /// We declined an incoming call.
     Rejected,
     /// The caller gave up, or the call was answered elsewhere.
-    Canceled { answered_elsewhere: bool },
+    Canceled {
+        answered_elsewhere: bool,
+    },
     Busy,
     NoAnswer,
     /// Completed transfer.
     Transferred,
     /// SIP failure response.
-    Failed { code: u16, reason: String },
+    Failed {
+        code: u16,
+        reason: String,
+    },
     /// Transport or media failure.
     Error(String),
 }
@@ -912,12 +946,17 @@ pub enum CallState {
     Proceeding,
     /// Outgoing: 180/183.  With `early_media` the far end's audio plays
     /// instead of local ringback.
-    Ringback { early_media: bool },
+    Ringback {
+        early_media: bool,
+    },
     /// Incoming and alerting.
     Ringing,
     Active,
     /// On hold.  Either side, or both, may hold.
-    Held { local: bool, remote: bool },
+    Held {
+        local: bool,
+        remote: bool,
+    },
     /// A transfer of this call is in progress (REFER sent).
     Transferring,
     /// Finished; the entry lingers briefly so screens can show the cause,
@@ -931,14 +970,20 @@ impl CallState {
     }
     /// Media is (or may be) flowing: active or early media.
     pub fn has_media(&self) -> bool {
-        matches!(self, CallState::Active | CallState::Ringback { early_media: true })
+        matches!(
+            self,
+            CallState::Active | CallState::Ringback { early_media: true }
+        )
     }
     pub fn is_held(&self) -> bool {
         matches!(self, CallState::Held { .. })
     }
     /// Answered at some point (connected), as opposed to still setting up.
     pub fn is_established(&self) -> bool {
-        matches!(self, CallState::Active | CallState::Held { .. } | CallState::Transferring)
+        matches!(
+            self,
+            CallState::Active | CallState::Held { .. } | CallState::Transferring
+        )
     }
 }
 
@@ -955,7 +1000,11 @@ pub struct Party {
 impl Party {
     /// The name if present, else the number.
     pub fn display(&self) -> &str {
-        if self.name.is_empty() { &self.number } else { &self.name }
+        if self.name.is_empty() {
+            &self.number
+        } else {
+            &self.name
+        }
     }
 }
 
@@ -1062,7 +1111,8 @@ impl Call {
 
     /// Seconds since answer, for the call timer.
     pub fn duration_secs(&self, now_mono_ms: u64) -> Option<u64> {
-        self.connected_mono_ms.map(|c| now_mono_ms.saturating_sub(c) / 1000)
+        self.connected_mono_ms
+            .map(|c| now_mono_ms.saturating_sub(c) / 1000)
     }
 }
 
@@ -1092,7 +1142,9 @@ impl Calls {
     }
     /// Calls alerting the user (an app's hidden call does not).
     pub fn ringing(&self) -> impl Iterator<Item = &Call> {
-        self.calls.iter().filter(|c| c.state == CallState::Ringing && !c.hidden)
+        self.calls
+            .iter()
+            .filter(|c| c.state == CallState::Ringing && !c.hidden)
     }
     /// Live calls the user sees (all but apps' hidden calls).
     pub fn visible(&self) -> impl Iterator<Item = &Call> {
@@ -1508,12 +1560,22 @@ impl Bank {
 pub enum UpdatePhase {
     #[default]
     Idle,
-    Receiving { percent: u8 },
+    Receiving {
+        percent: u8,
+    },
     Checking,
-    Erasing { percent: u8 },
-    WritingKernel { percent: u8 },
-    WritingRootfs { percent: u8 },
-    Verifying { percent: u8 },
+    Erasing {
+        percent: u8,
+    },
+    WritingKernel {
+        percent: u8,
+    },
+    WritingRootfs {
+        percent: u8,
+    },
+    Verifying {
+        percent: u8,
+    },
     Committing,
     /// Written and committed; a reboot starts the trial.
     Complete,
@@ -1953,7 +2015,12 @@ mod tests {
     use super::*;
 
     fn call(id: u32, state: CallState) -> Call {
-        let mut c = Call::new(CallId(id), AccountId(0), Direction::Incoming, Party::default());
+        let mut c = Call::new(
+            CallId(id),
+            AccountId(0),
+            Direction::Incoming,
+            Party::default(),
+        );
         c.state = state;
         c
     }
@@ -1997,7 +2064,11 @@ mod tests {
 
         // On-hook dialing: dial tone on the speaker, no call yet.
         let calls = Calls::default();
-        let audio = Audio { path: AudioPath::Speaker, tone: Some(Tone::Dial), ..Audio::default() };
+        let audio = Audio {
+            path: AudioPath::Speaker,
+            tone: Some(Tone::Dial),
+            ..Audio::default()
+        };
         assert_eq!(audio_lamps(&audio, &calls), (green, off, off));
     }
 
@@ -2006,9 +2077,18 @@ mod tests {
         assert_eq!(BlfState::Idle.lamp(), LampState::OFF);
         assert_eq!(BlfState::Unknown.lamp(), LampState::OFF);
         assert_eq!(BlfState::Unavailable.lamp(), LampState::OFF);
-        assert_eq!(BlfState::Ringing.lamp(), LampState::blinking(LampColor::Green, Blink::Fast));
+        assert_eq!(
+            BlfState::Ringing.lamp(),
+            LampState::blinking(LampColor::Green, Blink::Fast)
+        );
         assert_eq!(BlfState::InUse.lamp(), LampState::solid(LampColor::Green));
-        assert_eq!(BlfState::OnHold.lamp(), LampState::blinking(LampColor::Red, Blink::Slow));
-        assert_eq!(BlfState::OnHoldRinging.lamp(), LampState::blinking(LampColor::Red, Blink::Fast));
+        assert_eq!(
+            BlfState::OnHold.lamp(),
+            LampState::blinking(LampColor::Red, Blink::Slow)
+        );
+        assert_eq!(
+            BlfState::OnHoldRinging.lamp(),
+            LampState::blinking(LampColor::Red, Blink::Fast)
+        );
     }
 }

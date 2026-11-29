@@ -29,9 +29,9 @@
 
 use crate::xml;
 use opendeskphone_config::nvdata::write_atomic;
-use std::path::{Path, PathBuf};
 use opendeskphone_state::{Calls, Command, NoticeLevel, Store, Update, UpdatePhase};
 use std::io::Read;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -43,7 +43,12 @@ pub use dpma_proto::firmware::ImageChecksum;
 
 /// The checksum of the image whose OTA header (or `ctrl` record) is `h`.
 pub fn checksum_of(h: &eff::AppHeader) -> ImageChecksum {
-    ImageChecksum { kernel_crc: h.kernel_crc, kernel_size: h.kernel_size, rootfs_crc: h.rootfs_crc, rootfs_size: h.rootfs_size }
+    ImageChecksum {
+        kernel_crc: h.kernel_crc,
+        kernel_size: h.kernel_size,
+        rootfs_crc: h.rootfs_crc,
+        rootfs_size: h.rootfs_size,
+    }
 }
 
 /// One `<firmware>` or `<public_firmware>` element.
@@ -85,11 +90,26 @@ pub struct Provisioned {
     pub urls: Vec<String>,
 }
 
-pub fn select(firmwares: &[FirmwareEntry], public: &[FirmwareEntry], model: &str) -> Option<Provisioned> {
-    let f = firmwares.iter().find(|f| f.model == model && !f.version.is_empty() && !f.url.is_empty())?;
+pub fn select(
+    firmwares: &[FirmwareEntry],
+    public: &[FirmwareEntry],
+    model: &str,
+) -> Option<Provisioned> {
+    let f = firmwares
+        .iter()
+        .find(|f| f.model == model && !f.version.is_empty() && !f.url.is_empty())?;
     let mut urls = vec![f.url.clone()];
-    urls.extend(public.iter().filter(|p| p.model == model && !p.url.is_empty()).map(|p| p.url.clone()));
-    Some(Provisioned { version: f.version.clone(), checksum: f.checksum, urls })
+    urls.extend(
+        public
+            .iter()
+            .filter(|p| p.model == model && !p.url.is_empty())
+            .map(|p| p.url.clone()),
+    );
+    Some(Provisioned {
+        version: f.version.clone(),
+        checksum: f.checksum,
+        urls,
+    })
 }
 
 /// The start of an image: who it is for and what it contains.
@@ -105,7 +125,11 @@ pub struct ImageInfo {
 /// stream, which ends the transfer.
 pub fn peek(stream: &mut dyn Read) -> Result<ImageInfo, String> {
     let image = dpma_proto::firmware::Image::read(stream)?;
-    Ok(ImageInfo { model: image.model, version: image.version, sum: image.checksum })
+    Ok(ImageInfo {
+        model: image.model,
+        version: image.version,
+        sum: image.checksum,
+    })
 }
 
 /// Why a download could not start.
@@ -219,12 +243,24 @@ impl Attempt {
         let mut first = lines.next()?.split_whitespace();
         let sum = first.next()?.parse().ok()?;
         let installed = first.next()? == "installed";
-        Some(Attempt { sum, installed, note: lines.next().unwrap_or("").to_string() })
+        Some(Attempt {
+            sum,
+            installed,
+            note: lines.next().unwrap_or("").to_string(),
+        })
     }
 
     fn save(&self, file: &Path) {
-        let text =
-            format!("{} {}\n{}\n", self.sum, if self.installed { "installed" } else { "failed" }, self.note);
+        let text = format!(
+            "{} {}\n{}\n",
+            self.sum,
+            if self.installed {
+                "installed"
+            } else {
+                "failed"
+            },
+            self.note
+        );
         if let Err(e) = write_atomic(file, text.as_bytes()) {
             log::warn!("dpma: cannot record the firmware attempt: {e}");
         }
@@ -282,7 +318,9 @@ impl Runner {
     /// the reboot.  Blocks: run it on its own thread.
     pub fn run(&self, config: &[u8]) -> Outcome {
         let (firmwares, public) = entries(config);
-        let Some(provisioned) = select(&firmwares, &public, &self.policy.model) else { return Outcome::Keep };
+        let Some(provisioned) = select(&firmwares, &public, &self.policy.model) else {
+            return Outcome::Keep;
+        };
         if self.running.swap(true, Ordering::SeqCst) {
             return Outcome::Unknown("a firmware check is already running".into());
         }
@@ -306,7 +344,10 @@ impl Runner {
                 // Stock waits and retries a server that says 503.
                 Err(e) if e.status == Some(503) && tries < p.busy_retries => {
                     tries += 1;
-                    log::info!("dpma: firmware server busy; retry {tries} in {:?}", p.busy_retry);
+                    log::info!(
+                        "dpma: firmware server busy; retry {tries} in {:?}",
+                        p.busy_retry
+                    );
                     std::thread::sleep(p.busy_retry);
                 }
                 Err(e) => return Err(e.message),
@@ -326,7 +367,9 @@ impl Runner {
         let p = &self.policy;
         let running = match self.installer.running_image() {
             Ok(sum) => sum,
-            Err(e) => return Outcome::Unknown(format!("the running image's checksum is not known: {e}")),
+            Err(e) => {
+                return Outcome::Unknown(format!("the running image's checksum is not known: {e}"));
+            }
         };
         // A checksum in the entry settles "same" without touching the URL.
         if provisioned.checksum == Some(running) {
@@ -345,7 +388,9 @@ impl Runner {
             };
             if info.sum == running {
                 if provisioned.checksum.is_some() {
-                    log::warn!("dpma: the entry's checksum does not describe the image at {url}; the image is the running one");
+                    log::warn!(
+                        "dpma: the entry's checksum does not describe the image at {url}; the image is the running one"
+                    );
                 }
                 return self.same();
             }
@@ -353,23 +398,28 @@ impl Runner {
                 let why = if a.installed {
                     format!(
                         "provisioned firmware {} ({}) was installed but did not become the running image; not installing it again",
-                        provisioned.version,
-                        info.sum
+                        provisioned.version, info.sum
                     )
                 } else {
                     format!(
                         "provisioned firmware {} ({}) failed to install before ({}); not trying it again",
-                        provisioned.version,
-                        info.sum,
-                        a.note
+                        provisioned.version, info.sum, a.note
                     )
                 };
                 return Outcome::GaveUp(why);
             }
             if info.model != p.model {
-                let note = format!("the image is for the {}, this phone is a {}", info.model, p.model);
+                let note = format!(
+                    "the image is for the {}, this phone is a {}",
+                    info.model, p.model
+                );
                 log::error!("dpma: firmware at {url} refused: {note}");
-                Attempt { sum: info.sum, installed: false, note: note.clone() }.save(&self.attempt_file);
+                Attempt {
+                    sum: info.sum,
+                    installed: false,
+                    note: note.clone(),
+                }
+                .save(&self.attempt_file);
                 return Outcome::GaveUp(note);
             }
             log::info!(
@@ -380,7 +430,9 @@ impl Runner {
             );
             return self.install(&url, &provisioned.version, &info);
         }
-        Outcome::Unknown(format!("the provisioned image's checksum is not known: {last}"))
+        Outcome::Unknown(format!(
+            "the provisioned image's checksum is not known: {last}"
+        ))
     }
 
     fn install(&self, url: &str, version: &str, info: &ImageInfo) -> Outcome {
@@ -397,14 +449,21 @@ impl Runner {
             }
             std::thread::sleep(p.call_poll);
         }
-        self.notice(NoticeLevel::Info, &format!("Updating firmware to {version}.  Do not unplug the phone."));
+        self.notice(
+            NoticeLevel::Info,
+            &format!("Updating firmware to {version}.  Do not unplug the phone."),
+        );
         self.store.update::<Update, _>(|u| {
             u.incoming_version = info.version.clone();
             u.phase = UpdatePhase::Receiving { percent: 0 };
         });
         let fail = |message: String| {
-            self.store.update::<Update, _>(|u| u.phase = UpdatePhase::Failed(message.clone()));
-            self.notice(NoticeLevel::Error, &format!("Firmware update to {version} failed: {message}."));
+            self.store
+                .update::<Update, _>(|u| u.phase = UpdatePhase::Failed(message.clone()));
+            self.notice(
+                NoticeLevel::Error,
+                &format!("Firmware update to {version} failed: {message}."),
+            );
         };
         let mut stream = match self.open(url) {
             Ok(s) => s,
@@ -413,13 +472,23 @@ impl Runner {
                 return Outcome::Failed(e);
             }
         };
-        let mut tracked = Tracked { inner: &mut stream, broke: false };
+        let mut tracked = Tracked {
+            inner: &mut stream,
+            broke: false,
+        };
         match self.installer.install(&mut tracked) {
             Ok(()) => {
-                Attempt { sum: info.sum, installed: true, note: String::new() }.save(&self.attempt_file);
+                Attempt {
+                    sum: info.sum,
+                    installed: true,
+                    note: String::new(),
+                }
+                .save(&self.attempt_file);
                 log::info!("dpma: firmware {version} installed; rebooting");
                 std::thread::sleep(p.reboot_delay);
-                self.store.post(Command::Reboot { reason: format!("firmware updated to {version} by provisioning") });
+                self.store.post(Command::Reboot {
+                    reason: format!("firmware updated to {version} by provisioning"),
+                });
                 Outcome::Installed(info.sum)
             }
             Err(e) => {
@@ -431,7 +500,12 @@ impl Runner {
                     return Outcome::Failed(message);
                 }
                 log::error!("dpma: firmware from {url} was not installed: {message}");
-                Attempt { sum: info.sum, installed: false, note: message.clone() }.save(&self.attempt_file);
+                Attempt {
+                    sum: info.sum,
+                    installed: false,
+                    note: message.clone(),
+                }
+                .save(&self.attempt_file);
                 Outcome::GaveUp(message)
             }
         }
@@ -442,7 +516,11 @@ impl Runner {
             level,
             title: "Firmware".into(),
             text: text.to_string(),
-            timeout_ms: if level == NoticeLevel::Info { 0 } else { 30_000 },
+            timeout_ms: if level == NoticeLevel::Info {
+                0
+            } else {
+                30_000
+            },
         });
     }
 }
@@ -452,23 +530,45 @@ mod tests {
     use super::*;
 
     fn fw(model: &str, version: &str, url: &str) -> FirmwareEntry {
-        FirmwareEntry { model: model.into(), version: version.into(), url: url.into(), checksum: None }
+        FirmwareEntry {
+            model: model.into(),
+            version: version.into(),
+            url: url.into(),
+            checksum: None,
+        }
     }
 
     #[test]
     fn parses_entries_and_checksum() {
         let cfg = b"<config><firmwares>\n<firmware model=\"D60\" version=\"2_9_28\" url=\"http://pbx/a.eff\" network_id=\"n\" checksum=\"0a1b2c3d-1500000-ffffffff-39321600\" />\n<firmware model=\"D40\" version=\"2_9_26\" url=\"http://pbx/b.eff\" checksum=\"junk\"/></firmwares>\n<public_firmwares><public_firmware model=\"D60\" version=\"2_9_28\" url=\"http://dl/a.eff\"/></public_firmwares></config>";
         let (f, p) = entries(cfg);
-        let sum = ImageChecksum { kernel_crc: 0x0a1b2c3d, kernel_size: 1_500_000, rootfs_crc: 0xffff_ffff, rootfs_size: 39_321_600 };
+        let sum = ImageChecksum {
+            kernel_crc: 0x0a1b2c3d,
+            kernel_size: 1_500_000,
+            rootfs_crc: 0xffff_ffff,
+            rootfs_size: 39_321_600,
+        };
         assert_eq!(f[0].checksum, Some(sum));
-        assert_eq!(f[1].checksum, None, "a malformed checksum is as good as none");
+        assert_eq!(
+            f[1].checksum, None,
+            "a malformed checksum is as good as none"
+        );
         assert_eq!(p, vec![fw("D60", "2_9_28", "http://dl/a.eff")]);
     }
 
     #[test]
     fn selection_follows_stock() {
-        let f = [fw("D40", "9", "http://x/d40"), fw("D60", "", "http://x/noversion"), fw("D60", "2_9_28", "http://x/d60"), fw("D60", "9", "http://x/later")];
-        let p = [fw("D60", "2_9_28", "http://pub/1"), fw("D40", "2_9_28", "http://pub/no"), fw("D60", "2_9_28", "")];
+        let f = [
+            fw("D40", "9", "http://x/d40"),
+            fw("D60", "", "http://x/noversion"),
+            fw("D60", "2_9_28", "http://x/d60"),
+            fw("D60", "9", "http://x/later"),
+        ];
+        let p = [
+            fw("D60", "2_9_28", "http://pub/1"),
+            fw("D40", "2_9_28", "http://pub/no"),
+            fw("D60", "2_9_28", ""),
+        ];
         let s = select(&f, &p, "D60").unwrap();
         assert_eq!(s.version, "2_9_28");
         assert_eq!(s.urls, ["http://x/d60", "http://pub/1"]);

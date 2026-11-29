@@ -30,10 +30,17 @@ fn main() {
     let args = Args::parse();
     let model = args
         .model
-        .or_else(|| std::fs::read_to_string("/proc/cmdline").ok().and_then(|c| Model::from_cmdline(&c)))
+        .or_else(|| {
+            std::fs::read_to_string("/proc/cmdline")
+                .ok()
+                .and_then(|c| Model::from_cmdline(&c))
+        })
         .or_else(|| {
             let compatible = std::fs::read("/proc/device-tree/compatible").ok()?;
-            compatible.split(|b| *b == 0).filter_map(|s| std::str::from_utf8(s).ok()).find_map(Model::from_compatible)
+            compatible
+                .split(|b| *b == 0)
+                .filter_map(|s| std::str::from_utf8(s).ok())
+                .find_map(Model::from_compatible)
         })
         .unwrap_or(Model::D60);
     println!("model: {model}");
@@ -44,7 +51,10 @@ fn main() {
 
     for s in hal.display.screens() {
         let info = hal.display.info(s).unwrap();
-        println!("display {s:?}: {}x{} stride {} {:?}", info.width, info.height, info.stride, info.format);
+        println!(
+            "display {s:?}: {}x{} stride {} {:?}",
+            info.width, info.height, info.stride, info.format
+        );
         if args.draw {
             let bpp = info.format.bytes_per_pixel();
             let fb = hal.display.frame(s).unwrap();
@@ -74,7 +84,12 @@ fn main() {
     println!("lamps: {:?}", hal.lamps.lamps());
     if args.lamps {
         for lamp in hal.lamps.lamps() {
-            for c in [LampColor::Red, LampColor::Green, LampColor::Amber, LampColor::Off] {
+            for c in [
+                LampColor::Red,
+                LampColor::Green,
+                LampColor::Amber,
+                LampColor::Off,
+            ] {
                 let r = hal.lamps.set(lamp, c);
                 if r.is_err() {
                     println!("  {lamp:?} {c:?}: {r:?}");
@@ -98,7 +113,10 @@ fn main() {
     match hal.mtd.partitions() {
         Ok(parts) => {
             for p in parts {
-                println!("mtd{} {:>8} {:#010x} erase {:#x}", p.index, p.name, p.size, p.erase_size);
+                println!(
+                    "mtd{} {:>8} {:#010x} erase {:#x}",
+                    p.index, p.name, p.size, p.erase_size
+                );
             }
         }
         Err(e) => println!("mtd: {e}"),
@@ -110,7 +128,10 @@ fn main() {
             Ok(ctls) => {
                 for c in ctls {
                     let v = m.get(&c.name);
-                    println!("  control {:?} {:?} {}..{} x{} = {:?} {:?}", c.name, c.kind, c.min, c.max, c.count, v, c.items);
+                    println!(
+                        "  control {:?} {:?} {}..{} x{} = {:?} {:?}",
+                        c.name, c.kind, c.min, c.max, c.count, v, c.items
+                    );
                 }
             }
             Err(e) => println!("mixer controls: {e}"),
@@ -129,7 +150,13 @@ fn main() {
             // 1 kHz square-ish wave from a small integer table.
             let period = (rate / 1000) as usize;
             let buf: Vec<i16> = (0..pcm.config().period_frames as usize)
-                .map(|i| if (i % period) < period / 2 { 6000 } else { -6000 })
+                .map(|i| {
+                    if (i % period) < period / 2 {
+                        6000
+                    } else {
+                        -6000
+                    }
+                })
                 .collect();
             for _ in 0..(rate / pcm.config().period_frames) {
                 pcm.write(&buf)?;

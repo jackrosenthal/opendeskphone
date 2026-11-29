@@ -1,8 +1,8 @@
 //! Transient events: things that happen rather than things that are.  They
 //! are delivered to subscriptions that asked for events and are not stored.
 
-use crate::types::*;
 use crate::Key;
+use crate::types::*;
 use serde::{Deserialize, Serialize};
 
 /// Where an input event came from.
@@ -21,12 +21,21 @@ pub enum InputSource {
 pub enum Event {
     /// A key went down or up.  Emitted by the input owner (`opendeskphone-ui`
     /// reads the HAL and re-emits, so every listener sees one stream).
-    Key { key: Key, down: bool, source: InputSource },
+    Key {
+        key: Key,
+        down: bool,
+        source: InputSource,
+    },
     /// The handset was lifted (`off_hook`) or replaced.
     Hook { off_hook: bool, source: InputSource },
     /// The touchscreen was touched at pixel (`x`, `y`) of the main screen
     /// (D80).  Emitted by the input owner, as keys are.
-    Touch { phase: crate::TouchPhase, x: u16, y: u16, source: InputSource },
+    Touch {
+        phase: crate::TouchPhase,
+        x: u16,
+        y: u16,
+        source: InputSource,
+    },
     /// A new incoming call started alerting.
     IncomingCall { call: CallId },
     /// A call ended; carries its final snapshot (for the call log, screens,
@@ -40,13 +49,28 @@ pub enum Event {
     /// A server event that arrived on a call's INVITE or on an INFO in
     /// the call's dialog, for apps: `kind` is `X-Event-Type`, `data` the
     /// event's data, and `method` the SIP method that carried it.
-    CallPush { name: String, kind: String, data: String, method: String, call: CallId },
+    CallPush {
+        name: String,
+        kind: String,
+        data: String,
+        method: String,
+        call: CallId,
+    },
     /// A SIP MESSAGE that is not DPMA traffic.
-    Message { account: AccountId, from: Party, content_type: String, body: String },
+    Message {
+        account: AccountId,
+        from: Party,
+        content_type: String,
+        body: String,
+    },
     /// A configuration merge finished (`generation` as in `ConfigInfo`).
     ConfigApplied { generation: u64 },
     /// An event addressed to one app (from another subsystem or app).
-    App { app: String, name: String, payload: String },
+    App {
+        app: String,
+        name: String,
+        payload: String,
+    },
     /// A sound an app started (`Command::PlayData`) is no longer playing;
     /// `position_secs` is how far into the sound it got.
     PlaybackStopped { app: String, position_secs: u32 },

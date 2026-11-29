@@ -37,7 +37,11 @@ pub fn boot_list(family: Family) -> Vec<String> {
         list.extend(OLD_FAMILY_DISPLAY.iter().map(|s| s.to_string()));
     }
     // The D80 is not a BCMRING phone: none of those modules is its.
-    let rest = if family == Family::Touch { TOUCH } else { ALL_MODELS };
+    let rest = if family == Family::Touch {
+        TOUCH
+    } else {
+        ALL_MODELS
+    };
     list.extend(rest.iter().map(|s| s.to_string()));
     list
 }
@@ -47,7 +51,12 @@ pub fn boot_list(family: Family) -> Vec<String> {
 /// What each needs loaded before it comes from the image's `modules.dep`.
 /// The voice processor's driver loads `zl38040.fw` as it starts, so the
 /// firmware path is set first.
-const TOUCH: &[&str] = &["snd-soc-imx-audmux", "snd-soc-fsl-ssi", "snd-soc-zl38040", "snd-soc-simple-card"];
+const TOUCH: &[&str] = &[
+    "snd-soc-imx-audmux",
+    "snd-soc-fsl-ssi",
+    "snd-soc-zl38040",
+    "snd-soc-simple-card",
+];
 
 /// The D80's Bluetooth: the AP6212 module's controller on UART4, which
 /// `hci_uart` drives with the Broadcom protocol (and loads its patch file,
@@ -139,7 +148,9 @@ impl Index {
             if depth_guard > 10_000 {
                 break;
             }
-            let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                continue;
+            };
             for entry in entries.flatten() {
                 let path = entry.path();
                 let Ok(ft) = entry.file_type() else { continue };
@@ -163,7 +174,9 @@ impl Index {
     /// Parse `modules.dep` text: `path/to/a.ko: path/to/b.ko path/to/c.ko`.
     pub fn add_dep_file(&mut self, text: &str) {
         for line in text.lines() {
-            let Some((module, deps)) = line.split_once(':') else { continue };
+            let Some((module, deps)) = line.split_once(':') else {
+                continue;
+            };
             let deps = deps.split_ascii_whitespace().map(normalize).collect();
             self.deps.insert(normalize(module.trim()), deps);
         }
@@ -208,8 +221,15 @@ pub fn loaded() -> HashSet<String> {
 /// Load one module file.  "Already loaded" counts as success.
 pub fn insmod(path: &Path, params: &str) -> io::Result<()> {
     let file = File::open(path)?;
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let flags = if name.ends_with(".ko") { 0 } else { sys::MODULE_INIT_COMPRESSED_FILE };
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let flags = if name.ends_with(".ko") {
+        0
+    } else {
+        sys::MODULE_INIT_COMPRESSED_FILE
+    };
     match sys::finit_module(file.as_raw_fd(), params, flags) {
         Ok(()) => Ok(()),
         Err(e) if e.raw_os_error() == Some(libc::EEXIST) => Ok(()),
@@ -228,7 +248,10 @@ pub fn modprobe(index: &Index, name: &str, params: &str) -> io::Result<Vec<Strin
         }
         let Some(path) = index.path(&module) else {
             if module == target {
-                return Err(io::Error::new(io::ErrorKind::NotFound, format!("module {name} not found")));
+                return Err(io::Error::new(
+                    io::ErrorKind::NotFound,
+                    format!("module {name} not found"),
+                ));
             }
             // A dependency with no file is built in or missing; the kernel
             // will say which when the dependent module loads.
@@ -245,8 +268,15 @@ pub fn modprobe(index: &Index, name: &str, params: &str) -> io::Result<Vec<Strin
 /// and Bluetooth and Wi-Fi on the D80.
 pub fn model_list(model: Model) -> Vec<String> {
     match model {
-        Model::D65 => opendeskphone_bt::KERNEL_MODULES.iter().map(|s| s.to_string()).collect(),
-        Model::D80 => TOUCH_BLUETOOTH.iter().chain(TOUCH_WIFI).map(|s| s.to_string()).collect(),
+        Model::D65 => opendeskphone_bt::KERNEL_MODULES
+            .iter()
+            .map(|s| s.to_string())
+            .collect(),
+        Model::D80 => TOUCH_BLUETOOTH
+            .iter()
+            .chain(TOUCH_WIFI)
+            .map(|s| s.to_string())
+            .collect(),
         _ => Vec::new(),
     }
 }
@@ -285,7 +315,10 @@ mod tests {
     #[test]
     fn names() {
         assert_eq!(normalize("kernel/drivers/dma/dw/dw_dmac.ko"), "dw_dmac");
-        assert_eq!(normalize("snd-soc-bcmring-apm.ko.xz"), "snd_soc_bcmring_apm");
+        assert_eq!(
+            normalize("snd-soc-bcmring-apm.ko.xz"),
+            "snd_soc_bcmring_apm"
+        );
         assert_eq!(normalize("spi-pl022"), "spi_pl022");
     }
 
@@ -324,7 +357,10 @@ mod tests {
 
     #[test]
     fn list_file() {
-        assert_eq!(parse_list("# comment\ndw_dmac\n\n  bcmring_vpm # dsp\n"), ["dw_dmac", "bcmring_vpm"]);
+        assert_eq!(
+            parse_list("# comment\ndw_dmac\n\n  bcmring_vpm # dsp\n"),
+            ["dw_dmac", "bcmring_vpm"]
+        );
     }
 
     /// The D80's lists are its own, and the dependencies of the built
@@ -332,9 +368,16 @@ mod tests {
     #[test]
     fn the_d80_loads_its_sound_card_bluetooth_and_wifi() {
         let family: Vec<String> = TOUCH.iter().map(|s| s.to_string()).collect();
-        assert!(!family.iter().any(|m| m.contains("bcmring") || m.contains("dw_dmac")));
+        assert!(
+            !family
+                .iter()
+                .any(|m| m.contains("bcmring") || m.contains("dw_dmac"))
+        );
         assert!(family.contains(&"snd-soc-zl38040".to_string()));
-        assert_eq!(model_list(Model::D80), ["rfcomm", "hci_uart", "brcmfmac-cyw"]);
+        assert_eq!(
+            model_list(Model::D80),
+            ["rfcomm", "hci_uart", "brcmfmac-cyw"]
+        );
         let mut index = Index::default();
         index.add_dep_file(
             "kernel/drivers/bluetooth/hci_uart.ko: kernel/drivers/bluetooth/btbcm.ko kernel/net/bluetooth/bluetooth.ko kernel/lib/crypto/libaes.ko kernel/crypto/ecdh_generic.ko kernel/crypto/ecc.ko\n\
@@ -342,7 +385,17 @@ mod tests {
              kernel/net/bluetooth/bluetooth.ko: kernel/lib/crypto/libaes.ko kernel/crypto/ecdh_generic.ko kernel/crypto/ecc.ko\n\
              kernel/crypto/ecdh_generic.ko: kernel/crypto/ecc.ko\n",
         );
-        assert_eq!(index.load_order("hci_uart"), ["ecc", "ecdh_generic", "libaes", "bluetooth", "btbcm", "hci_uart"]);
+        assert_eq!(
+            index.load_order("hci_uart"),
+            [
+                "ecc",
+                "ecdh_generic",
+                "libaes",
+                "bluetooth",
+                "btbcm",
+                "hci_uart"
+            ]
+        );
     }
 
     /// The D60 shares the D65's family but has no Bluetooth.

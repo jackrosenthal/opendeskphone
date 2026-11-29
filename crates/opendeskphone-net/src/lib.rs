@@ -48,8 +48,8 @@ mod wifi;
 pub mod wpa;
 
 pub use config::{
-    DEFAULT_ETHERNET_GRACE, EspAdapter, IfaceNames, Ipv4Config, Ipv6Config, LldpConfig, NetConfig, NtpConfig, PcPort,
-    QosConfig, VlanDiscovery, WifiConfig, WifiNetwork, WifiSecurity,
+    DEFAULT_ETHERNET_GRACE, EspAdapter, IfaceNames, Ipv4Config, Ipv6Config, LldpConfig, NetConfig,
+    NtpConfig, PcPort, QosConfig, VlanDiscovery, WifiConfig, WifiNetwork, WifiSecurity,
 };
 pub use dns::Resolver;
 pub use espwifi::set_in_call;
@@ -57,7 +57,7 @@ pub use ethtool::PortMode;
 pub use manager::NetManager;
 pub use qos::{QosMarks, TrafficClass};
 pub use state::{
-    AdapterUpdateFailure, AddressSource, Ipv4State, NetState, Phase, PortState, ScanEntry, ScanSecurity, Uplink,
-    VlanSource, WifiFailure, WifiState, WifiStatus,
+    AdapterUpdateFailure, AddressSource, Ipv4State, NetState, Phase, PortState, ScanEntry,
+    ScanSecurity, Uplink, VlanSource, WifiFailure, WifiState, WifiStatus,
 };
 pub use sys::{MacAddr, if_index, parse_enet_cfg_mac, set_realtime_clock};

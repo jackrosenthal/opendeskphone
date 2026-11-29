@@ -148,9 +148,17 @@ impl Phone {
         assert_eq!(all.len(), Lamp::for_model(self.model).len());
         let fitted = opendeskphone_apps::Lamp::for_model(self.model).len();
         let unfitted = all.len() - fitted;
-        let lamps: Vec<_> =
-            all.iter().filter(|(l, _)| !matches!(l, Lamp::Line(i) if *i >= self.model.line_keys())).collect();
-        assert_eq!((lamps.len(), unfitted), (fitted, (self.model.line_lamps() - self.model.line_keys()) as usize));
+        let lamps: Vec<_> = all
+            .iter()
+            .filter(|(l, _)| !matches!(l, Lamp::Line(i) if *i >= self.model.line_keys()))
+            .collect();
+        assert_eq!(
+            (lamps.len(), unfitted),
+            (
+                fitted,
+                (self.model.line_lamps() - self.model.line_keys()) as usize
+            )
+        );
         assert!(lamps.iter().all(|(_, c)| *c == lamps[0].1), "{lamps:?}");
         lamps[0].1
     }
@@ -198,7 +206,9 @@ fn display_test(model: Model) {
     p.shot("display-3-bars");
     let (px, _) = p.pixels();
     let bars: Vec<u32> = if model.is_color() {
-        vec![0xFF_0000, 0x00_FF00, 0x00_00FF, 0xFF_FF00, 0x00_FFFF, 0xFF_00FF, WHITE, BLACK]
+        vec![
+            0xFF_0000, 0x00_FF00, 0x00_00FF, 0xFF_FF00, 0x00_FFFF, 0xFF_00FF, WHITE, BLACK,
+        ]
     } else {
         vec![BLACK, 0x55_5555, 0xAA_AAAA, WHITE]
     };
@@ -215,7 +225,11 @@ fn display_test(model: Model) {
     let (px, _) = p.pixels();
     for y in 0..h {
         for x in 0..w {
-            let want = if x % 2 == 0 && y % 2 == 0 { BLACK } else { WHITE };
+            let want = if x % 2 == 0 && y % 2 == 0 {
+                BLACK
+            } else {
+                WHITE
+            };
             assert_eq!(px[y * w + x], want, "{x},{y}");
         }
     }
@@ -223,7 +237,10 @@ fn display_test(model: Model) {
     p.shot("display-5-frame");
     let (px, _) = p.pixels();
     let at = |x: usize, y: usize| px[y * w + x];
-    assert_eq!([at(0, 0), at(w - 1, h - 1), at(0, h - 1), at(w - 1, 0)], [BLACK; 4]);
+    assert_eq!(
+        [at(0, 0), at(w - 1, h - 1), at(0, h - 1), at(w - 1, 0)],
+        [BLACK; 4]
+    );
     assert_eq!([at(1, 1), at(w - 2, h - 2)], [WHITE; 2]);
     assert_eq!([at(4, 4), at(w - 5, h - 5), at(4, h - 5)], [0x55_5555; 3]);
     assert_eq!([at(w / 2, 2), at(2, h / 2)], [BLACK; 2]);
@@ -256,7 +273,16 @@ fn key_test(model: Model) {
     let mut p = Phone::new(model);
     p.tap(&[Key::Digit(2)]);
     let empty = p.pixels().0;
-    p.tap(&[Key::Line(1), Key::VolumeUp, Key::VolumeDown, Key::Speaker, Key::Soft(1), Key::Digit(5), Key::Cancel, Key::Hold]);
+    p.tap(&[
+        Key::Line(1),
+        Key::VolumeUp,
+        Key::VolumeDown,
+        Key::Speaker,
+        Key::Soft(1),
+        Key::Digit(5),
+        Key::Cancel,
+        Key::Hold,
+    ]);
     p.hook(true);
     p.hook(false);
     p.shot("keys");
@@ -279,21 +305,33 @@ fn lamp_test(model: Model) {
     p.tap(&[Key::Digit(3)]);
     p.shot("lamps");
     assert_eq!(p.lamps(), LampColor::Red);
-    for color in [LampColor::Green, LampColor::Amber, LampColor::Off, LampColor::Red, LampColor::Green] {
+    for color in [
+        LampColor::Green,
+        LampColor::Amber,
+        LampColor::Off,
+        LampColor::Red,
+        LampColor::Green,
+    ] {
         p.timer();
         assert_eq!(p.lamps(), color);
     }
     // Left with Select: the phone's lamps.
     p.tap(&[Key::Select]);
     assert_eq!(p.ui.screen_name(), "app:diagnostics");
-    assert_eq!((p.sim.lamp(Lamp::Message), p.sim.lamp(Lamp::Line(0))), (LampColor::Red, LampColor::Off));
+    assert_eq!(
+        (p.sim.lamp(Lamp::Message), p.sim.lamp(Lamp::Line(0))),
+        (LampColor::Red, LampColor::Off)
+    );
     // The app left in the middle of the test (line key 1): the same.
     p.tap(&[Key::Digit(3)]);
     p.timer();
     assert_eq!(p.lamps(), LampColor::Green);
     p.tap(&[Key::Line(1)]);
     assert_eq!(p.ui.screen_name(), "idle");
-    assert_eq!((p.sim.lamp(Lamp::Message), p.sim.lamp(Lamp::Line(0))), (LampColor::Red, LampColor::Off));
+    assert_eq!(
+        (p.sim.lamp(Lamp::Message), p.sim.lamp(Lamp::Line(0))),
+        (LampColor::Red, LampColor::Off)
+    );
     p.settle();
     assert!(!p.mgr.is_running(APP));
 }
@@ -342,32 +380,54 @@ fn the_display_test_on_the_touchscreen() {
     // drawn over, each with its place.
     let rest = |p: &Phone| -> Vec<(usize, usize, u32)> {
         let (px, _) = p.pixels();
-        (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).filter(|(x, y)| *x >= CORNER || *y >= CORNER).map(|(x, y)| (x, y, px[y * w + x])).collect()
+        (0..h)
+            .flat_map(|y| (0..w).map(move |x| (x, y)))
+            .filter(|(x, y)| *x >= CORNER || *y >= CORNER)
+            .map(|(x, y)| (x, y, px[y * w + x]))
+            .collect()
     };
     p.shot("menu");
     let menu = p.pixels().0;
     // The first row of the menu, under the title.
     p.touch(400, 96 + 48);
     p.shot("display-1-white");
-    assert!(rest(&p).iter().all(|(_, _, c)| *c == WHITE), "the whole display, the softkey buttons' part too");
+    assert!(
+        rest(&p).iter().all(|(_, _, c)| *c == WHITE),
+        "the whole display, the softkey buttons' part too"
+    );
     // The back button is over the pattern's corner, on a round button of
     // its own: it shows on white, with dark and light of its own, as it
     // does on black.
     let corner = |p: &Phone| -> (bool, bool) {
         let (px, _) = p.pixels();
         let green = |c: &u32| (c >> 8) & 0xFF;
-        let corner: Vec<u32> = (0..CORNER).flat_map(|y| px[y * w..y * w + CORNER].to_vec()).collect();
-        (corner.iter().any(|c| green(c) < 0x60), corner.iter().any(|c| green(c) > 0xA0))
+        let corner: Vec<u32> = (0..CORNER)
+            .flat_map(|y| px[y * w..y * w + CORNER].to_vec())
+            .collect();
+        (
+            corner.iter().any(|c| green(c) < 0x60),
+            corner.iter().any(|c| green(c) > 0xA0),
+        )
     };
-    assert_eq!(corner(&p), (true, true), "the button and its arrow on white");
+    assert_eq!(
+        corner(&p),
+        (true, true),
+        "the button and its arrow on white"
+    );
     // A touch anywhere shows the next pattern.
     p.touch(700, 1200);
     p.shot("display-2-black");
     assert!(rest(&p).iter().all(|(_, _, c)| *c == BLACK));
-    assert_eq!(corner(&p), (true, true), "the button and its arrow on black");
+    assert_eq!(
+        corner(&p),
+        (true, true),
+        "the button and its arrow on black"
+    );
     p.touch(10, 600);
     p.shot("display-3-bars");
-    let bars = [0xFF_0000, 0x00_FF00, 0x00_00FF, 0xFF_FF00, 0x00_FFFF, 0xFF_00FF, WHITE, BLACK];
+    let bars = [
+        0xFF_0000, 0x00_FF00, 0x00_00FF, 0xFF_FF00, 0x00_FFFF, 0xFF_00FF, WHITE, BLACK,
+    ];
     let bar = w / bars.len();
     let (px, _) = p.pixels();
     for (i, color) in bars.iter().enumerate() {
@@ -380,7 +440,11 @@ fn the_display_test_on_the_touchscreen() {
     p.touch(400, 400);
     p.shot("display-4-pixels");
     for (x, y, c) in rest(&p) {
-        let want = if (x / 2) % 2 == 0 && (y / 2) % 2 == 0 { BLACK } else { WHITE };
+        let want = if (x / 2) % 2 == 0 && (y / 2) % 2 == 0 {
+            BLACK
+        } else {
+            WHITE
+        };
         assert_eq!(c, want, "{x},{y}");
     }
     p.touch(400, 400);
@@ -395,7 +459,11 @@ fn the_display_test_on_the_touchscreen() {
     let fonts = p.pixels().0;
     // The sample lines begin under the back button, not behind it.
     let background = fonts[w - 1];
-    assert!((0..CORNER).all(|y| fonts[y * w + CORNER..(y + 1) * w].iter().all(|c| *c == background)));
+    assert!((0..CORNER).all(|y| {
+        fonts[y * w + CORNER..(y + 1) * w]
+            .iter()
+            .all(|c| *c == background)
+    }));
     // A touch after the last pattern: the menu.
     p.touch(400, 400);
     assert_eq!(p.pixels().0, menu);
@@ -416,7 +484,16 @@ fn the_menu_on_the_touchscreen_has_no_key_test() {
     let mut r = common::Rig::with_root(staged(), FakeConfig::default(), Model::D80);
     r.launch(APP);
     let items: Vec<String> = r.ui.items(APP).into_iter().map(|i| i.0).collect();
-    assert_eq!(items, ["Display test", "Lamp test", "Tone test", "Subsystems", "Log"]);
+    assert_eq!(
+        items,
+        [
+            "Display test",
+            "Lamp test",
+            "Tone test",
+            "Subsystems",
+            "Log"
+        ]
+    );
     // A row is touched, and the back button goes back: no softkeys.
     assert_eq!(r.ui.softkeys(APP), [""; 0]);
     // The second row is the lamp test, not the key test: nothing takes

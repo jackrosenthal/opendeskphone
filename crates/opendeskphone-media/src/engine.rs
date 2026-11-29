@@ -145,7 +145,12 @@ impl PayloadCodec {
         self.dsp_codec().is_none_or(|c| c.is_supported(family))
     }
 
-    pub const ALL: [PayloadCodec; 4] = [PayloadCodec::G722, PayloadCodec::Pcmu, PayloadCodec::Pcma, PayloadCodec::G726_32];
+    pub const ALL: [PayloadCodec; 4] = [
+        PayloadCodec::G722,
+        PayloadCodec::Pcmu,
+        PayloadCodec::Pcma,
+        PayloadCodec::G726_32,
+    ];
 }
 
 #[derive(Clone, Debug)]
@@ -187,7 +192,12 @@ pub struct StreamConfig {
 
 impl StreamConfig {
     /// A two-way stream with the usual defaults.
-    pub fn new(codec: PayloadCodec, payload_type: u8, rtp: UdpSocket, remote_rtp: SocketAddr) -> Self {
+    pub fn new(
+        codec: PayloadCodec,
+        payload_type: u8,
+        rtp: UdpSocket,
+        remote_rtp: SocketAddr,
+    ) -> Self {
         Self {
             codec,
             payload_type,
@@ -220,20 +230,42 @@ pub enum DtmfMode {
 
 #[derive(Debug)]
 pub enum Command {
-    StartStream { id: usize, config: Box<StreamConfig> },
-    StopStream { id: usize },
+    StartStream {
+        id: usize,
+        config: Box<StreamConfig>,
+    },
+    StopStream {
+        id: usize,
+    },
     /// Hold and resume, and one-way streams.
-    SetDirection { id: usize, send: bool, recv: bool },
+    SetDirection {
+        id: usize,
+        send: bool,
+        recv: bool,
+    },
     /// Re-point a stream (re-INVITE with a new address).
-    SetRemote { id: usize, rtp: SocketAddr, rtcp: Option<SocketAddr> },
+    SetRemote {
+        id: usize,
+        rtp: SocketAddr,
+        rtcp: Option<SocketAddr>,
+    },
     /// Streams (bit per id) that hear each other besides the phone's user.
-    SetConference { mask: u8 },
+    SetConference {
+        mask: u8,
+    },
     /// Opens the audio device on a path (and its canceller), or closes it.
     SetPath(Option<AudioPath>),
     /// Receive gain of a path in dB * 256, applied by the canceller.
-    SetRxGain { path: AudioPath, gain_q8: i16 },
+    SetRxGain {
+        path: AudioPath,
+        gain_q8: i16,
+    },
     /// A front-end mixer control.
-    SetDeviceGain { path: AudioPath, control: GainControl, value: i32 },
+    SetDeviceGain {
+        path: AudioPath,
+        control: GainControl,
+        value: i32,
+    },
     MuteMic(bool),
     /// Plays a tone to the user (replacing any other); `None` stops it.
     PlayTone(Option<ToneSpec>),
@@ -246,7 +278,13 @@ pub enum Command {
     /// ring goes on from where it is.  Nothing if there is no ring.
     SetRingGain(i32),
     /// Sends a digit on a stream, optionally with a tone to the user.
-    SendDtmf { id: usize, key: char, duration_ms: u32, mode: DtmfMode, feedback: bool },
+    SendDtmf {
+        id: usize,
+        key: char,
+        duration_ms: u32,
+        mode: DtmfMode,
+        feedback: bool,
+    },
     /// The DSP is about to be restarted: send it nothing until
     /// [`Command::RestartDsp`].  A freshly loaded DSP that gets frame jobs
     /// before its start-up sequence does not answer the sequence's Init
@@ -273,27 +311,51 @@ pub struct StreamStats {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     /// A digit from the far end began or ended.
-    Dtmf { id: usize, edge: DtmfEdge },
+    Dtmf {
+        id: usize,
+        edge: DtmfEdge,
+    },
     /// No RTP for the configured time.
-    RtpTimeout { id: usize },
-    Stats { id: usize, stats: StreamStats },
+    RtpTimeout {
+        id: usize,
+    },
+    Stats {
+        id: usize,
+        stats: StreamStats,
+    },
     /// A stream could not be started or failed for good.
-    StreamError { id: usize, error: String },
+    StreamError {
+        id: usize,
+        error: String,
+    },
     /// A DSP job failed.  After a fatal one (`needs_restart`), restart the
     /// DSP and send [`Command::RestartDsp`].
-    DspError { error: opendeskphone_vpm::Error, needs_restart: bool },
+    DspError {
+        error: opendeskphone_vpm::Error,
+        needs_restart: bool,
+    },
     /// The DSP start-up configuration was sent; `summary` says how it went.
-    DspStartup { summary: String },
-    AudioError { kind: io::ErrorKind },
+    DspStartup {
+        summary: String,
+    },
+    AudioError {
+        kind: io::ErrorKind,
+    },
     /// The audio thread asked for `SCHED_FIFO` at `priority` and the kernel
     /// refused with this error number; the thread runs on at its ordinary
     /// priority.
-    RealtimeRefused { priority: i32, errno: i32 },
+    RealtimeRefused {
+        priority: i32,
+        errno: i32,
+    },
     /// A non-repeating tone finished.
     ToneEnded,
     /// A [`RingSource::Once`] sound played to its end, or was stopped or
     /// replaced; `position` is the 16 kHz sample it reached.
-    SoundEnded { token: u32, position: usize },
+    SoundEnded {
+        token: u32,
+        position: usize,
+    },
 }
 
 type EventSink = Box<dyn FnMut(Event) + Send>;
@@ -483,7 +545,10 @@ impl EngineCore {
 
     /// Whether anything needs ticks: an open device, a stream, or a sound.
     pub fn is_active(&self) -> bool {
-        self.device_open || self.streams.iter().any(Option::is_some) || self.tone.is_some() || self.ring.is_some()
+        self.device_open
+            || self.streams.iter().any(Option::is_some)
+            || self.tone.is_some()
+            || self.ring.is_some()
     }
 
     pub fn ticks(&self) -> u32 {
@@ -504,10 +569,16 @@ impl EngineCore {
         if self.tick.is_multiple_of(100) {
             let w = std::mem::take(&mut self.window);
             let mean = |sum: u64| sum.checked_div(w.samples).unwrap_or(0) as u32;
-            self.meters.speaker_peak.store(w.spk_peak, Ordering::Relaxed);
-            self.meters.speaker_mean.store(mean(w.spk_sum), Ordering::Relaxed);
+            self.meters
+                .speaker_peak
+                .store(w.spk_peak, Ordering::Relaxed);
+            self.meters
+                .speaker_mean
+                .store(mean(w.spk_sum), Ordering::Relaxed);
             self.meters.mic_peak.store(w.mic_peak, Ordering::Relaxed);
-            self.meters.mic_mean.store(mean(w.mic_sum), Ordering::Relaxed);
+            self.meters
+                .mic_mean
+                .store(mean(w.mic_sum), Ordering::Relaxed);
         }
     }
 
@@ -521,7 +592,10 @@ impl EngineCore {
         let fatal = e.is_fatal();
         // one report per failure burst, not one per tick
         if (fatal && !self.dsp_failed) || (!fatal && self.dsp_errors % 100 == 1) {
-            self.emit(Event::DspError { error: e, needs_restart: fatal });
+            self.emit(Event::DspError {
+                error: e,
+                needs_restart: fatal,
+            });
         }
         self.dsp_failed |= fatal;
     }
@@ -558,9 +632,10 @@ impl EngineCore {
             self.audio.close();
             self.device_open = false;
             if !self.dsp_failed
-                && let Err(e) = self.dsp.detach(path) {
-                    self.dsp_error(e);
-                }
+                && let Err(e) = self.dsp.detach(path)
+            {
+                self.dsp_error(e);
+            }
         }
     }
 
@@ -573,9 +648,10 @@ impl EngineCore {
         }
         self.tone_mode = tone;
         if let (Some(path), false) = (self.path, self.dsp_failed)
-            && let Err(e) = self.dsp.set_tone_mode(path, tone) {
-                self.dsp_error(e);
-            }
+            && let Err(e) = self.dsp.set_tone_mode(path, tone)
+        {
+            self.dsp_error(e);
+        }
     }
 
     /// Applies a command.  [`Command::Shutdown`] closes everything.
@@ -614,12 +690,18 @@ impl EngineCore {
             }
             Command::SetRxGain { path, gain_q8 } => {
                 self.rx_gain[path.index()] = gain_q8;
-                if self.path == Some(path) && !self.dsp_failed
-                    && let Err(e) = self.dsp.set_rx_gain(path, gain_q8) {
-                        self.dsp_error(e);
-                    }
+                if self.path == Some(path)
+                    && !self.dsp_failed
+                    && let Err(e) = self.dsp.set_rx_gain(path, gain_q8)
+                {
+                    self.dsp_error(e);
+                }
             }
-            Command::SetDeviceGain { path, control, value } => {
+            Command::SetDeviceGain {
+                path,
+                control,
+                value,
+            } => {
                 if let Err(e) = self.audio.set_gain(path, control, value) {
                     self.emit(Event::AudioError { kind: e.kind() });
                 }
@@ -640,15 +722,21 @@ impl EngineCore {
                     ring.set_gain_q12(gain_q12);
                 }
             }
-            Command::SendDtmf { id, key, duration_ms, mode, feedback } => {
-                if feedback
-                    && let Some(spec) = ToneSpec::dtmf(key, -20) {
-                        self.feedback = Some((ToneGen::new(spec), duration_ms.clamp(40, 8000) / 10));
-                    }
+            Command::SendDtmf {
+                id,
+                key,
+                duration_ms,
+                mode,
+                feedback,
+            } => {
+                if feedback && let Some(spec) = ToneSpec::dtmf(key, -20) {
+                    self.feedback = Some((ToneGen::new(spec), duration_ms.clamp(40, 8000) / 10));
+                }
                 if let Some(Some(s)) = self.streams.get_mut(id)
-                    && s.dtmf_queue.len() < s.dtmf_queue.capacity() {
-                        s.dtmf_queue.push_back((key, duration_ms, mode));
-                    }
+                    && s.dtmf_queue.len() < s.dtmf_queue.capacity()
+                {
+                    s.dtmf_queue.push_back((key, duration_ms, mode));
+                }
             }
             Command::HoldDsp => self.dsp_failed = true,
             Command::RestartDsp => {
@@ -663,7 +751,11 @@ impl EngineCore {
                             self.attach_dsp(path);
                         }
                         for id in 0..MAX_STREAMS {
-                            let Some(codec) = self.streams[id].as_ref().and_then(|s| s.codec.dsp_codec()) else { continue };
+                            let Some(codec) =
+                                self.streams[id].as_ref().and_then(|s| s.codec.dsp_codec())
+                            else {
+                                continue;
+                            };
                             let ok = match self.dsp.codec_open(id, codec) {
                                 Ok(()) => true,
                                 Err(e) => {
@@ -692,13 +784,23 @@ impl EngineCore {
 
     fn start_stream(&mut self, id: usize, c: StreamConfig) {
         if id >= MAX_STREAMS {
-            self.emit(Event::StreamError { id, error: "no such stream slot".into() });
+            self.emit(Event::StreamError {
+                id,
+                error: "no such stream slot".into(),
+            });
             return;
         }
         self.stop_stream(id);
         let units = usize::from(c.ptime_ms / 10).clamp(1, MAX_UNITS);
-        if let Err(e) = c.rtp.set_nonblocking(true).and(c.rtcp.as_ref().map_or(Ok(()), |s| s.set_nonblocking(true))) {
-            self.emit(Event::StreamError { id, error: format!("socket: {e}") });
+        if let Err(e) = c
+            .rtp
+            .set_nonblocking(true)
+            .and(c.rtcp.as_ref().map_or(Ok(()), |s| s.set_nonblocking(true)))
+        {
+            self.emit(Event::StreamError {
+                id,
+                error: format!("socket: {e}"),
+            });
             return;
         }
         let mut dsp_ready = true;
@@ -707,7 +809,10 @@ impl EngineCore {
                 dsp_ready = false;
             } else if let Err(e) = self.dsp.codec_open(id, codec) {
                 if !e.is_fatal() {
-                    self.emit(Event::StreamError { id, error: format!("codec: {e}") });
+                    self.emit(Event::StreamError {
+                        id,
+                        error: format!("codec: {e}"),
+                    });
                     return;
                 }
                 self.dsp_error(e);
@@ -720,7 +825,10 @@ impl EngineCore {
             _ => None,
         };
         let (srtp_tx, srtp_rx) = match &c.srtp {
-            Some(s) => (Some(SrtpContext::new(s.suite, &s.tx)), Some(SrtpContext::new(s.suite, &s.rx))),
+            Some(s) => (
+                Some(SrtpContext::new(s.suite, &s.tx)),
+                Some(SrtpContext::new(s.suite, &s.rx)),
+            ),
             None => (None, None),
         };
         self.streams[id] = Some(Box::new(Stream {
@@ -767,7 +875,9 @@ impl EngineCore {
     }
 
     fn stop_stream(&mut self, id: usize) {
-        let Some(mut s) = self.streams.get_mut(id).and_then(Option::take) else { return };
+        let Some(mut s) = self.streams.get_mut(id).and_then(Option::take) else {
+            return;
+        };
         self.send_rtcp(&mut s, true);
         drop(s);
         self.conference &= !(1 << id);
@@ -795,10 +905,11 @@ impl EngineCore {
                     }
                     // try to get the device back, once a second
                     if self.audio_errors.is_multiple_of(100)
-                        && let Some(path) = self.path {
-                            self.audio.close();
-                            self.device_open = self.audio.open(path).is_ok();
-                        }
+                        && let Some(path) = self.path
+                    {
+                        self.audio.close();
+                        self.device_open = self.audio.open(path).is_ok();
+                    }
                 }
             }
         } else if self.path.is_some() && self.tick.is_multiple_of(100) {
@@ -811,7 +922,9 @@ impl EngineCore {
         // 2. and 3. network in, decode
         self.far.clear();
         for id in 0..MAX_STREAMS {
-            let Some(mut s) = self.streams[id].take() else { continue };
+            let Some(mut s) = self.streams[id].take() else {
+                continue;
+            };
             self.receive(id, &mut s);
             self.decode_tick(id, &mut s);
             if s.recv {
@@ -827,7 +940,10 @@ impl EngineCore {
         if let (Some(path), true) = (self.path, self.device_open) {
             let mut played = false;
             if dsp_ok {
-                let r = self.dsp.egress(path, &mut self.far).and_then(|()| self.dsp.bands_to_speaker(path, &self.far, &mut self.spk_pcm[..n]));
+                let r = self.dsp.egress(path, &mut self.far).and_then(|()| {
+                    self.dsp
+                        .bands_to_speaker(path, &self.far, &mut self.spk_pcm[..n])
+                });
                 match r {
                     Ok(()) => played = true,
                     Err(e) => self.dsp_error(e),
@@ -867,15 +983,19 @@ impl EngineCore {
 
         // 6. encode and send
         for id in 0..MAX_STREAMS {
-            let Some(mut s) = self.streams[id].take() else { continue };
+            let Some(mut s) = self.streams[id].take() else {
+                continue;
+            };
             self.scratch.clone_from(&self.mic);
             if self.conference & (1 << id) != 0 {
                 for other in 0..MAX_STREAMS {
-                    if other != id && self.conference & (1 << other) != 0
+                    if other != id
+                        && self.conference & (1 << other) != 0
                         && let Some(o) = &self.streams[other]
-                            && o.recv {
-                                self.scratch.mix(&o.rx_bands);
-                            }
+                        && o.recv
+                    {
+                        self.scratch.mix(&o.rx_bands);
+                    }
                 }
             }
             self.encode_tick(id, &mut s);
@@ -896,10 +1016,11 @@ impl EngineCore {
     /// Tones and ringing into the far-end mix.
     fn local_sounds(&mut self) {
         if let Some(t) = &mut self.tone
-            && !t.mix_into(&mut self.far.nb) {
-                self.tone = None;
-                self.emit(Event::ToneEnded);
-            }
+            && !t.mix_into(&mut self.far.nb)
+        {
+            self.tone = None;
+            self.emit(Event::ToneEnded);
+        }
         if let Some((t, left)) = &mut self.feedback {
             t.mix_into(&mut self.far.nb);
             *left = left.saturating_sub(1);
@@ -931,7 +1052,12 @@ impl EngineCore {
             }
         }
         // A sound file that has played out.
-        if self.ring.as_ref().and_then(RingPlayer::one_shot).is_some_and(|(_, _, ended)| ended) {
+        if self
+            .ring
+            .as_ref()
+            .and_then(RingPlayer::one_shot)
+            .is_some_and(|(_, _, ended)| ended)
+        {
             self.end_sound();
         }
     }
@@ -983,7 +1109,9 @@ impl EngineCore {
         }
         if let Some(rtcp) = &s.rtcp {
             for _ in 0..4 {
-                let Ok((len, _)) = rtcp.recv_from(&mut self.pkt) else { break };
+                let Ok((len, _)) = rtcp.recv_from(&mut self.pkt) else {
+                    break;
+                };
                 let len = match &mut s.srtp_rx {
                     Some(ctx) => match ctx.unprotect_rtcp(&mut self.pkt[..len]) {
                         Ok(n) => n,
@@ -1033,7 +1161,11 @@ impl EngineCore {
                 let r = match s.codec {
                     PayloadCodec::G722 => {
                         let mut wb = [0i16; WB];
-                        let r = if lost { self.dsp.decode_lost(id, &mut wb) } else { self.dsp.decode(id, &unit[..80], &mut wb) };
+                        let r = if lost {
+                            self.dsp.decode_lost(id, &mut wb)
+                        } else {
+                            self.dsp.decode(id, &unit[..80], &mut wb)
+                        };
                         r.and_then(|_| self.dsp.wb_to_bands(id, &wb, &mut s.rx_bands))
                     }
                     _ => {
@@ -1041,7 +1173,11 @@ impl EngineCore {
                         let mut r = Ok(0);
                         for half in 0..2 {
                             let out = &mut s.rx_bands.nb[40 * half..40 * half + 40];
-                            r = if lost { self.dsp.decode_lost(id, out) } else { self.dsp.decode(id, &unit[20 * half..20 * half + 20], out) };
+                            r = if lost {
+                                self.dsp.decode_lost(id, out)
+                            } else {
+                                self.dsp.decode(id, &unit[20 * half..20 * half + 20], out)
+                            };
                             if r.is_err() {
                                 break;
                             }
@@ -1083,9 +1219,14 @@ impl EngineCore {
                 let r = match s.codec {
                     PayloadCodec::G722 => {
                         let mut wb = [0i16; WB];
-                        self.dsp.bands_to_wb(id, &self.scratch, &mut wb).and_then(|()| self.dsp.encode(id, &wb, out))
+                        self.dsp
+                            .bands_to_wb(id, &self.scratch, &mut wb)
+                            .and_then(|()| self.dsp.encode(id, &wb, out))
                     }
-                    _ => self.dsp.encode(id, &self.scratch.nb[..40], &mut out[..20]).and_then(|_| self.dsp.encode(id, &self.scratch.nb[40..], &mut out[20..])),
+                    _ => self
+                        .dsp
+                        .encode(id, &self.scratch.nb[..40], &mut out[..20])
+                        .and_then(|_| self.dsp.encode(id, &self.scratch.nb[40..], &mut out[20..])),
                 };
                 if let Err(e) = r {
                     self.dsp_error(e);
@@ -1122,7 +1263,13 @@ impl EngineCore {
         if let (Some(tx), Some(pt)) = (&mut s.dtmf_tx, s.dtmf_pt) {
             match tx.next(interval) {
                 Some(ev) => {
-                    let h = RtpHeader { marker: ev.marker, pt, seq: s.seq, ts: ev.ts, ssrc: s.ssrc };
+                    let h = RtpHeader {
+                        marker: ev.marker,
+                        pt,
+                        seq: s.seq,
+                        ts: ev.ts,
+                        ssrc: s.ssrc,
+                    };
                     let mut pkt = [0u8; rtp::RTP_HEADER + 4 + SRTP_MAX_OVERHEAD];
                     rtp::write_header(&mut pkt, &h);
                     pkt[rtp::RTP_HEADER..rtp::RTP_HEADER + 4].copy_from_slice(&ev.payload);
@@ -1168,12 +1315,26 @@ impl EngineCore {
 
     fn send_rtcp(&mut self, s: &mut Stream, bye: bool) {
         let Some(sock) = &s.rtcp else { return };
-        let remote = s.remote_rtcp.unwrap_or_else(|| SocketAddr::new(s.remote_rtp.ip(), s.remote_rtp.port().wrapping_add(1)));
+        let remote = s.remote_rtcp.unwrap_or_else(|| {
+            SocketAddr::new(s.remote_rtp.ip(), s.remote_rtp.port().wrapping_add(1))
+        });
         let now_ts = self.tick.wrapping_mul(TS_PER_TICK);
         let block = (s.rx_stats.received > 0).then(|| s.rx_stats.report(now_ts));
-        let info = SenderInfo { ntp: rtp::ntp_now(), rtp_ts: s.ts, packets: s.packets_sent, octets: s.octets_sent };
+        let info = SenderInfo {
+            ntp: rtp::ntp_now(),
+            rtp_ts: s.ts,
+            packets: s.packets_sent,
+            octets: s.octets_sent,
+        };
         let sender = std::mem::take(&mut s.sent_since_report).then_some(&info);
-        rtp::build_report(&mut self.rtcp_buf, s.ssrc, sender, block.as_ref(), &s.cname, bye);
+        rtp::build_report(
+            &mut self.rtcp_buf,
+            s.ssrc,
+            sender,
+            block.as_ref(),
+            &s.cname,
+            bye,
+        );
         let mut len = self.rtcp_buf.len();
         if let Some(ctx) = &mut s.srtp_tx {
             self.rtcp_buf.resize(len + SRTCP_OVERHEAD, 0);
@@ -1186,7 +1347,11 @@ impl EngineCore {
     }
 
     fn housekeeping(&mut self, id: usize, s: &mut Stream) {
-        if s.recv && s.timeout_ticks != 0 && !s.timed_out && self.tick.wrapping_sub(s.last_rx_tick) > s.timeout_ticks {
+        if s.recv
+            && s.timeout_ticks != 0
+            && !s.timed_out
+            && self.tick.wrapping_sub(s.last_rx_tick) > s.timeout_ticks
+        {
             s.timed_out = true;
             self.emit(Event::RtpTimeout { id });
         }
@@ -1217,7 +1382,10 @@ pub struct EngineOptions {
 
 impl Default for EngineOptions {
     fn default() -> Self {
-        Self { rt_priority: Some(50), queue: 64 }
+        Self {
+            rt_priority: Some(50),
+            queue: 64,
+        }
     }
 }
 
@@ -1273,19 +1441,25 @@ impl Engine {
         let (tx, rx) = sync_channel(opts.queue.max(1));
         let meters = Arc::new(Meters::default());
         let core_meters = meters.clone();
-        let thread = std::thread::Builder::new().name("audio".into()).spawn(move || {
-            let mut events = events;
-            if let Some(priority) = opts.rt_priority
-                && let Err(errno) = set_realtime(priority)
-            {
-                events(Event::RealtimeRefused { priority, errno });
-            }
-            let mut core = EngineCore::new(audio, dsp, Box::new(events));
-            core.meters = core_meters;
-            core.start();
-            run(&mut core, &rx);
-        })?;
-        Ok(Self { tx, thread: Some(thread), meters })
+        let thread = std::thread::Builder::new()
+            .name("audio".into())
+            .spawn(move || {
+                let mut events = events;
+                if let Some(priority) = opts.rt_priority
+                    && let Err(errno) = set_realtime(priority)
+                {
+                    events(Event::RealtimeRefused { priority, errno });
+                }
+                let mut core = EngineCore::new(audio, dsp, Box::new(events));
+                core.meters = core_meters;
+                core.start();
+                run(&mut core, &rx);
+            })?;
+        Ok(Self {
+            tx,
+            thread: Some(thread),
+            meters,
+        })
     }
 
     /// The level meters; see [`Meters`].

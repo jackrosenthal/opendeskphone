@@ -29,9 +29,24 @@ impl Rig {
         let audio = store.handle(Domain::Audio);
         let apps = store.handle(Domain::Apps);
         let config = store.handle(Domain::Config);
-        let mut ui = Ui::from_hal(&mut hal, store.clone(), UiConfig { backlight_timeout_secs: 0, ..Default::default() });
+        let mut ui = Ui::from_hal(
+            &mut hal,
+            store.clone(),
+            UiConfig {
+                backlight_timeout_secs: 0,
+                ..Default::default()
+            },
+        );
         ui.pump();
-        Rig { store, ui, sim, calls, audio, apps, config }
+        Rig {
+            store,
+            ui,
+            sim,
+            calls,
+            audio,
+            apps,
+            config,
+        }
     }
     fn tap(&mut self, key: Key) {
         self.sim.tap(key);
@@ -58,7 +73,15 @@ impl Rig {
     fn add_call(&mut self, state: CallState) -> CallId {
         let id = self.store.next_call_id();
         self.store.update::<Calls, _>(|c| {
-            let mut call = Call::new(id, AccountId(0), Direction::Incoming, Party { number: "1002".into(), ..Default::default() });
+            let mut call = Call::new(
+                id,
+                AccountId(0),
+                Direction::Incoming,
+                Party {
+                    number: "1002".into(),
+                    ..Default::default()
+                },
+            );
             call.state = state;
             c.calls.push(call);
             c.focused = Some(id);
@@ -85,7 +108,14 @@ fn on_hook_dialing() {
     assert!(r.call_cmds().is_empty());
     r.tap(Key::Left); // backspace
     r.tap(Key::Soft(1)); // Dial
-    assert_eq!(r.call_cmds(), vec![Command::Dial { target: "100".into(), account: None, path: None }]);
+    assert_eq!(
+        r.call_cmds(),
+        vec![Command::Dial {
+            target: "100".into(),
+            account: None,
+            path: None
+        }]
+    );
     assert_eq!(r.screen(), "idle");
     assert_eq!(r.store.get::<opendeskphone_state::Ui>().screen, "idle");
     // Events were re-emitted for other listeners.
@@ -99,15 +129,26 @@ fn off_hook_dialing_times_out_into_a_call() {
     assert_eq!(
         r.audio_cmds(),
         vec![
-            Command::SetAudioPath { path: AudioPath::Handset },
-            Command::PlayTone { tone: Tone::Dial, duration_ms: 0 }
+            Command::SetAudioPath {
+                path: AudioPath::Handset
+            },
+            Command::PlayTone {
+                tone: Tone::Dial,
+                duration_ms: 0
+            }
         ]
     );
     r.ui.set_fixed_time(Some((1_000_000, 1_794_607_087)));
     r.tap(Key::Digit(7));
     let a = r.audio_cmds();
     assert_eq!(a[0], Command::StopTone);
-    assert_eq!(a[1], Command::PlayTone { tone: Tone::Dtmf('7'), duration_ms: 100 });
+    assert_eq!(
+        a[1],
+        Command::PlayTone {
+            tone: Tone::Dtmf('7'),
+            duration_ms: 100
+        }
+    );
     // Before the inter-digit timeout nothing is dialed.
     r.ui.set_fixed_time(Some((1_003_000, 1_794_607_090)));
     r.ui.pump();
@@ -116,7 +157,11 @@ fn off_hook_dialing_times_out_into_a_call() {
     r.ui.pump();
     assert_eq!(
         r.call_cmds(),
-        vec![Command::Dial { target: "7".into(), account: None, path: Some(AudioPath::Handset) }]
+        vec![Command::Dial {
+            target: "7".into(),
+            account: None,
+            path: Some(AudioPath::Handset)
+        }]
     );
     assert_eq!(r.screen(), "idle");
 }
@@ -168,7 +213,11 @@ fn the_dial_plan_starts_the_call_at_the_last_digit() {
         type_digits(&mut r, &number[number.len() - 1..]);
         assert_eq!(
             r.call_cmds(),
-            vec![Command::Dial { target: number.into(), account: None, path: Some(AudioPath::Handset) }],
+            vec![Command::Dial {
+                target: number.into(),
+                account: None,
+                path: Some(AudioPath::Handset)
+            }],
             "{number}"
         );
         assert_eq!(r.screen(), "idle");
@@ -176,7 +225,14 @@ fn the_dial_plan_starts_the_call_at_the_last_digit() {
     // Digits no alternative can match are dialed at once (stock).
     let (mut r, _) = off_hook_with_plan(PBX_DIAL_PLAN);
     type_digits(&mut r, "11");
-    assert_eq!(r.call_cmds(), vec![Command::Dial { target: "11".into(), account: None, path: Some(AudioPath::Handset) }]);
+    assert_eq!(
+        r.call_cmds(),
+        vec![Command::Dial {
+            target: "11".into(),
+            account: None,
+            path: Some(AudioPath::Handset)
+        }]
+    );
 }
 
 #[test]
@@ -195,7 +251,11 @@ fn eleven_digits_with_the_provisioned_plan() {
     r.ui.pump();
     assert_eq!(
         r.call_cmds(),
-        vec![Command::Dial { target: "18004377950".into(), account: None, path: Some(AudioPath::Handset) }]
+        vec![Command::Dial {
+            target: "18004377950".into(),
+            account: None,
+            path: Some(AudioPath::Handset)
+        }]
     );
     assert_eq!(r.screen(), "idle");
 
@@ -206,7 +266,11 @@ fn eleven_digits_with_the_provisioned_plan() {
     type_digits(&mut r, "0");
     assert_eq!(
         r.call_cmds(),
-        vec![Command::Dial { target: "18004377950".into(), account: None, path: Some(AudioPath::Handset) }]
+        vec![Command::Dial {
+            target: "18004377950".into(),
+            account: None,
+            path: Some(AudioPath::Handset)
+        }]
     );
 }
 
@@ -225,7 +289,11 @@ fn dial_plan_timers_dial_after_their_seconds() {
         r.ui.pump();
         assert_eq!(
             r.call_cmds(),
-            vec![Command::Dial { target: digits.into(), account: None, path: Some(AudioPath::Handset) }],
+            vec![Command::Dial {
+                target: digits.into(),
+                account: None,
+                path: Some(AudioPath::Handset)
+            }],
             "{digits}"
         );
     }
@@ -244,13 +312,22 @@ fn the_dial_plan_does_not_dial_on_hook_digits() {
 
 #[test]
 fn speaker_and_headset_keys_go_off_hook_on_their_path() {
-    for (key, path) in [(Key::Speaker, AudioPath::Speaker), (Key::Headset, AudioPath::Headset)] {
+    for (key, path) in [
+        (Key::Speaker, AudioPath::Speaker),
+        (Key::Headset, AudioPath::Headset),
+    ] {
         let mut r = Rig::new(Model::D60);
         r.tap(key);
         assert_eq!(r.screen(), "dialer", "{key:?}");
         assert_eq!(
             r.audio_cmds(),
-            vec![Command::SetAudioPath { path }, Command::PlayTone { tone: Tone::Dial, duration_ms: 0 }],
+            vec![
+                Command::SetAudioPath { path },
+                Command::PlayTone {
+                    tone: Tone::Dial,
+                    duration_ms: 0
+                }
+            ],
             "{key:?}"
         );
     }
@@ -263,7 +340,15 @@ fn hanging_up_an_empty_dialer_closes_it() {
     r.audio_cmds();
     r.hook(false);
     assert_eq!(r.screen(), "idle");
-    assert_eq!(r.audio_cmds(), vec![Command::StopTone, Command::SetAudioPath { path: AudioPath::None }]);
+    assert_eq!(
+        r.audio_cmds(),
+        vec![
+            Command::StopTone,
+            Command::SetAudioPath {
+                path: AudioPath::None
+            }
+        ]
+    );
 }
 
 #[test]
@@ -277,11 +362,29 @@ fn incoming_call_keys() {
     r.tap(Key::Soft(2)); // Ignore
     assert_eq!(r.call_cmds(), vec![Command::Silence { call: id }]);
     r.tap(Key::Cancel); // stock: Cancel rejects
-    assert_eq!(r.call_cmds(), vec![Command::Reject { call: id, busy: true }]);
+    assert_eq!(
+        r.call_cmds(),
+        vec![Command::Reject {
+            call: id,
+            busy: true
+        }]
+    );
     r.tap(Key::Speaker);
-    assert_eq!(r.call_cmds(), vec![Command::Answer { call: id, path: Some(AudioPath::Speaker) }]);
+    assert_eq!(
+        r.call_cmds(),
+        vec![Command::Answer {
+            call: id,
+            path: Some(AudioPath::Speaker)
+        }]
+    );
     r.hook(true);
-    assert_eq!(r.call_cmds(), vec![Command::Answer { call: id, path: Some(AudioPath::Handset) }]);
+    assert_eq!(
+        r.call_cmds(),
+        vec![Command::Answer {
+            call: id,
+            path: Some(AudioPath::Handset)
+        }]
+    );
     // Stock layout: Answer, Ignore, Transfer, and an empty fourth key.
     r.tap(Key::Soft(4));
     assert!(r.call_cmds().is_empty());
@@ -319,31 +422,68 @@ fn active_call_keys() {
     r.call_cmds();
     r.audio_cmds();
     r.tap(Key::Digit(5));
-    assert_eq!(r.call_cmds(), vec![Command::Dtmf { call: id, digit: '5' }]);
+    assert_eq!(
+        r.call_cmds(),
+        vec![Command::Dtmf {
+            call: id,
+            digit: '5'
+        }]
+    );
     r.tap(Key::Hold);
     assert_eq!(r.call_cmds(), vec![Command::Hold { call: id }]);
     r.tap(Key::Mute);
     assert_eq!(r.audio_cmds(), vec![Command::SetMute { on: true }]);
     r.tap(Key::VolumeUp);
-    assert_eq!(r.audio_cmds(), vec![Command::AdjustVolume { target: VolumeTarget::Current, delta: 1 }]);
+    assert_eq!(
+        r.audio_cmds(),
+        vec![Command::AdjustVolume {
+            target: VolumeTarget::Current,
+            delta: 1
+        }]
+    );
     r.tap(Key::Speaker);
-    assert_eq!(r.audio_cmds(), vec![Command::SetAudioPath { path: AudioPath::Speaker }]);
+    assert_eq!(
+        r.audio_cmds(),
+        vec![Command::SetAudioPath {
+            path: AudioPath::Speaker
+        }]
+    );
     // Transfer opens the transfer dialer; its first softkey is a blind
     // transfer.
     r.tap(Key::Transfer);
     assert_eq!(r.screen(), "dialer");
     r.tap(Key::Digit(9));
     r.tap(Key::Soft(1));
-    assert_eq!(r.call_cmds(), vec![Command::TransferBlind { call: id, target: "9".into() }]);
+    assert_eq!(
+        r.call_cmds(),
+        vec![Command::TransferBlind {
+            call: id,
+            target: "9".into()
+        }]
+    );
     assert_eq!(r.screen(), "call");
     // With a second call, the Conference key joins them.
     let second = r.add_call(CallState::Active);
-    r.store.update::<Calls, _>(|c| c.get_mut(id).unwrap().state = CallState::Held { local: true, remote: false });
+    r.store.update::<Calls, _>(|c| {
+        c.get_mut(id).unwrap().state = CallState::Held {
+            local: true,
+            remote: false,
+        }
+    });
     r.ui.pump();
     r.tap(Key::Conference);
-    assert_eq!(r.call_cmds(), vec![Command::Conference { a: second, b: id }]);
+    assert_eq!(
+        r.call_cmds(),
+        vec![Command::Conference { a: second, b: id }]
+    );
     r.tap(Key::Transfer);
-    assert_eq!(r.call_cmds(), vec![Command::TransferAttended { call: id, consult: second }]);
+    assert_eq!(
+        r.call_cmds(),
+        vec![Command::TransferAttended {
+            call: id,
+            consult: second
+        }]
+    );
     // Hanging up the handset ends the call on the handset.
     r.hook(false);
     assert_eq!(r.call_cmds(), vec![Command::Hangup { call: second }]);
@@ -373,24 +513,57 @@ fn idle_softkeys_follow_the_configuration() {
     // A configured list: functions and apps.  An app the phone does not
     // have (absent, or switched off) gets no softkey, so four keys are
     // left, and there is no "More..." page.
-    r.store.update::<Apps, _>(|a| a.installed.push(AppInfo { name: "parking".into(), ..Default::default() }));
+    r.store.update::<Apps, _>(|a| {
+        a.installed.push(AppInfo {
+            name: "parking".into(),
+            ..Default::default()
+        })
+    });
     let app = |name: &str| IdleSoftkey::App(name.into());
-    let keys = vec![app("parking"), app("calendar"), IdleSoftkey::Redial, IdleSoftkey::Dnd, IdleSoftkey::Menu];
-    r.ui.handle().set_config(UiConfig { backlight_timeout_secs: 0, idle_softkeys: keys, ..Default::default() });
+    let keys = vec![
+        app("parking"),
+        app("calendar"),
+        IdleSoftkey::Redial,
+        IdleSoftkey::Dnd,
+        IdleSoftkey::Menu,
+    ];
+    r.ui.handle().set_config(UiConfig {
+        backlight_timeout_secs: 0,
+        idle_softkeys: keys,
+        ..Default::default()
+    });
     r.ui.pump();
     r.tap(Key::Soft(1));
-    assert_eq!(Rig::drain(&r.apps), vec![Command::LaunchApp { name: "parking".into() }]);
+    assert_eq!(
+        Rig::drain(&r.apps),
+        vec![Command::LaunchApp {
+            name: "parking".into()
+        }]
+    );
     r.tap(Key::Soft(2));
     r.tap(Key::Soft(3));
-    assert_eq!(r.call_cmds(), vec![Command::Redial, Command::SetDnd { on: true }]);
+    assert_eq!(
+        r.call_cmds(),
+        vec![Command::Redial, Command::SetDnd { on: true }]
+    );
     r.tap(Key::Soft(4));
     assert_eq!(r.screen(), "menu");
     r.tap(Key::Cancel);
     // The app arrives: its softkey is second, and the five page.
-    r.store.update::<Apps, _>(|a| a.installed.push(AppInfo { name: "calendar".into(), ..Default::default() }));
+    r.store.update::<Apps, _>(|a| {
+        a.installed.push(AppInfo {
+            name: "calendar".into(),
+            ..Default::default()
+        })
+    });
     r.ui.pump();
     r.tap(Key::Soft(2));
-    assert_eq!(Rig::drain(&r.apps), vec![Command::LaunchApp { name: "calendar".into() }]);
+    assert_eq!(
+        Rig::drain(&r.apps),
+        vec![Command::LaunchApp {
+            name: "calendar".into()
+        }]
+    );
     r.tap(Key::Soft(4));
     r.tap(Key::Soft(2));
     assert_eq!(r.screen(), "menu");
@@ -415,7 +588,11 @@ fn menu_shortcuts_and_settings() {
     r.tap(Key::Select);
     assert_eq!(
         r.call_cmds(),
-        vec![Command::SetForward { kind: ForwardKind::Always, target: "1099".into(), no_answer_secs: None }]
+        vec![Command::SetForward {
+            kind: ForwardKind::Always,
+            target: "1099".into(),
+            no_answer_secs: None
+        }]
     );
     assert_eq!(r.screen(), "forward");
     r.tap(Key::Cancel);
@@ -427,9 +604,16 @@ fn menu_shortcuts_and_settings() {
     r.tap(Key::Digit(1)); // Network
     r.tap(Key::Digit(1)); // Addressing: DHCP -> static
     let cmds = Rig::drain(&r.config);
-    assert_eq!(cmds, vec![Command::SetSettings { settings: vec![("network_enable_dhcp".into(), "0".into())] }]);
+    assert_eq!(
+        cmds,
+        vec![Command::SetSettings {
+            settings: vec![("network_enable_dhcp".into(), "0".into())]
+        }]
+    );
     // Brightness adjusts live and is persisted when the screen closes.
-    let p = r.store.send(Command::ShowScreen { name: "settings".into() });
+    let p = r.store.send(Command::ShowScreen {
+        name: "settings".into(),
+    });
     r.ui.pump();
     p.wait().unwrap();
     r.tap(Key::Digit(3));
@@ -439,7 +623,12 @@ fn menu_shortcuts_and_settings() {
     assert_eq!(r.sim.brightness(Screen::Main), Some(20)); // the stock level of brightness 6
     assert!(Rig::drain(&r.config).is_empty());
     r.tap(Key::Cancel);
-    assert_eq!(Rig::drain(&r.config), vec![Command::SetSettings { settings: vec![("brightness".into(), "6".into())] }]);
+    assert_eq!(
+        Rig::drain(&r.config),
+        vec![Command::SetSettings {
+            settings: vec![("brightness".into(), "6".into())]
+        }]
+    );
 }
 
 #[test]
@@ -453,7 +642,9 @@ fn a_ringtone_is_chosen_unless_it_is_frozen() {
             ringtone_locked: locked,
             ..Default::default()
         });
-        let p = r.store.send(Command::ShowScreen { name: "settings".into() });
+        let p = r.store.send(Command::ShowScreen {
+            name: "settings".into(),
+        });
         r.ui.pump();
         p.wait().unwrap();
         r.tap(Key::Digit(4)); // Sounds
@@ -461,14 +652,24 @@ fn a_ringtone_is_chosen_unless_it_is_frozen() {
         assert_eq!(r.screen(), "ringtones");
         r.tap(Key::Down);
         r.tap(Key::Soft(2));
-        assert_eq!(r.audio_cmds(), vec![Command::PlaySound { name: "Acheron".into() }]);
+        assert_eq!(
+            r.audio_cmds(),
+            vec![Command::PlaySound {
+                name: "Acheron".into()
+            }]
+        );
         r.tap(Key::Soft(1));
         if locked {
             r.tap(Key::Select);
             assert!(Rig::drain(&r.config).is_empty());
             assert_eq!(r.screen(), "ringtones");
         } else {
-            assert_eq!(Rig::drain(&r.config), vec![Command::SetSettings { settings: vec![("active_ringtone".into(), "Acheron".into())] }]);
+            assert_eq!(
+                Rig::drain(&r.config),
+                vec![Command::SetSettings {
+                    settings: vec![("active_ringtone".into(), "Acheron".into())]
+                }]
+            );
             assert_eq!(r.screen(), "sounds");
         }
     }
@@ -478,13 +679,22 @@ fn a_ringtone_is_chosen_unless_it_is_frozen() {
 fn injected_keys_and_events() {
     let mut r = Rig::new(Model::D60);
     let sub = r.store.subscribe_events(TopicSet::NONE);
-    let p = r.store.send(Command::InjectKey { key: Key::Digit(4), down: true });
+    let p = r.store.send(Command::InjectKey {
+        key: Key::Digit(4),
+        down: true,
+    });
     r.ui.pump();
     assert_eq!(p.wait(), Ok(Reply::Done));
     assert_eq!(r.screen(), "dialer");
     let wake = sub.try_take().unwrap();
-    assert!(wake.events.contains(&Event::Key { key: Key::Digit(4), down: true, source: InputSource::Injected }));
-    let p = r.store.send(Command::ShowScreen { name: "nonsense".into() });
+    assert!(wake.events.contains(&Event::Key {
+        key: Key::Digit(4),
+        down: true,
+        source: InputSource::Injected
+    }));
+    let p = r.store.send(Command::ShowScreen {
+        name: "nonsense".into(),
+    });
     r.ui.pump();
     assert!(matches!(p.wait(), Err(CommandError::Invalid(_))));
 }
@@ -501,18 +711,43 @@ fn messages_key_opens_the_voicemail_app_or_calls_the_voicemail_number() {
     let notices = r.store.get::<opendeskphone_state::Ui>().notices.clone();
     assert_eq!(notices.len(), 1, "no voicemail number: {notices:?}");
     r.tap(Key::Select);
-    r.store.update::<Accounts, _>(|a| a.accounts[0].voicemail_number = "*97".into());
+    r.store
+        .update::<Accounts, _>(|a| a.accounts[0].voicemail_number = "*97".into());
     r.tap(Key::Messages);
-    assert_eq!(r.call_cmds(), vec![Command::DialVoicemail { account: Some(AccountId(0)) }]);
+    assert_eq!(
+        r.call_cmds(),
+        vec![Command::DialVoicemail {
+            account: Some(AccountId(0))
+        }]
+    );
     // The app without its account cannot reach the server: the number.
-    r.store.update::<Apps, _>(|a| a.installed.push(AppInfo { name: "voicemail".into(), ..Default::default() }));
+    r.store.update::<Apps, _>(|a| {
+        a.installed.push(AppInfo {
+            name: "voicemail".into(),
+            ..Default::default()
+        })
+    });
     r.tap(Key::Messages);
-    assert_eq!(r.call_cmds(), vec![Command::DialVoicemail { account: Some(AccountId(0)) }]);
+    assert_eq!(
+        r.call_cmds(),
+        vec![Command::DialVoicemail {
+            account: Some(AccountId(0))
+        }]
+    );
     assert!(Rig::drain(&r.apps).is_empty());
-    r.ui.handle().set_config(UiConfig { backlight_timeout_secs: 0, voicemail_app_account: true, ..Default::default() });
+    r.ui.handle().set_config(UiConfig {
+        backlight_timeout_secs: 0,
+        voicemail_app_account: true,
+        ..Default::default()
+    });
     r.ui.pump();
     r.tap(Key::Messages);
-    assert_eq!(Rig::drain(&r.apps), vec![Command::LaunchApp { name: "voicemail".into() }]);
+    assert_eq!(
+        Rig::drain(&r.apps),
+        vec![Command::LaunchApp {
+            name: "voicemail".into()
+        }]
+    );
     assert!(r.call_cmds().is_empty());
 }
 
@@ -537,7 +772,12 @@ fn dialing_with_no_account_raises_a_notice() {
 fn rapid_dial_keys_dial_or_pick_up() {
     let mut r = Rig::new(Model::D70);
     r.store.update::<Presence, _>(|p| {
-        p.entries.push(BlfEntry { id: "a".into(), number: "201".into(), state: BlfState::Idle, ..Default::default() });
+        p.entries.push(BlfEntry {
+            id: "a".into(),
+            number: "201".into(),
+            state: BlfState::Idle,
+            ..Default::default()
+        });
         // Both ring; only "b" is a contact whose calls may be picked up.
         p.entries.push(BlfEntry {
             id: "b".into(),
@@ -546,7 +786,12 @@ fn rapid_dial_keys_dial_or_pick_up() {
             pickup_ringing: true,
             ..Default::default()
         });
-        p.entries.push(BlfEntry { id: "c".into(), number: "203".into(), state: BlfState::Ringing, ..Default::default() });
+        p.entries.push(BlfEntry {
+            id: "c".into(),
+            number: "203".into(),
+            state: BlfState::Ringing,
+            ..Default::default()
+        });
     });
     r.store.update::<Keys, _>(|k| {
         k.rapid_pages = 2;
@@ -569,9 +814,19 @@ fn rapid_dial_keys_dial_or_pick_up() {
     assert_eq!(
         r.call_cmds(),
         vec![
-            Command::Dial { target: "201".into(), account: None, path: None },
-            Command::Pickup { blf_entry: "b".into() },
-            Command::Dial { target: "203".into(), account: None, path: None },
+            Command::Dial {
+                target: "201".into(),
+                account: None,
+                path: None
+            },
+            Command::Pickup {
+                blf_entry: "b".into()
+            },
+            Command::Dial {
+                target: "203".into(),
+                account: None,
+                path: None
+            },
             Command::SetRapidDialPage { page: 1 },
         ]
     );
@@ -600,7 +855,8 @@ fn lamps_follow_key_state() {
     assert_eq!(r.sim.lamp(Lamp::Message), LampColor::Red);
     assert_eq!(r.sim.lamp(Lamp::Mute), LampColor::Red);
     assert_eq!(r.sim.lamp(Lamp::Speaker), LampColor::Off);
-    r.store.update::<Keys, _>(|k| k.message_lamp = LampState::OFF);
+    r.store
+        .update::<Keys, _>(|k| k.message_lamp = LampState::OFF);
     r.ui.pump();
     assert_eq!(r.sim.lamp(Lamp::Message), LampColor::Off);
 }
@@ -611,12 +867,34 @@ fn app_view_contract() {
     let (view, events) = AppView::new("demo", Model::D60);
     let m = view.metrics();
     assert_eq!((m.width, m.height, m.row_height), (480, 243, 32));
-    let group = view.create(WidgetKind::Group, None, av::Rect::new(0, 0, m.width, m.height));
-    let list = view.create(WidgetKind::List, Some(group), av::Rect::new(0, 0, m.width, 100));
-    view.list_set_rows(list, (0..5).map(|i| vec![av::Cell::text(format!("row {i}"))]).collect());
-    let input = view.create(WidgetKind::Input, Some(group), av::Rect::new(0, 110, m.width, 36));
+    let group = view.create(
+        WidgetKind::Group,
+        None,
+        av::Rect::new(0, 0, m.width, m.height),
+    );
+    let list = view.create(
+        WidgetKind::List,
+        Some(group),
+        av::Rect::new(0, 0, m.width, 100),
+    );
+    view.list_set_rows(
+        list,
+        (0..5)
+            .map(|i| vec![av::Cell::text(format!("row {i}"))])
+            .collect(),
+    );
+    let input = view.create(
+        WidgetKind::Input,
+        Some(group),
+        av::Rect::new(0, 110, m.width, 36),
+    );
     view.focus(Some(list));
-    view.set_softkeys(None, (1..=6).map(|i| av::Softkey::new(i, format!("A{i}"))).collect());
+    view.set_softkeys(
+        None,
+        (1..=6)
+            .map(|i| av::Softkey::new(i, format!("A{i}")))
+            .collect(),
+    );
     view.set_softkeys(Some(group), vec![av::Softkey::new(100, "Group")]);
     r.ui.handle().open_app(view.clone());
     r.ui.pump();
@@ -627,8 +905,20 @@ fn app_view_contract() {
     // List navigation and activation.
     r.tap(Key::Down);
     r.tap(Key::Select);
-    assert_eq!(events.try_recv(), Some(AppEvent::ListSelected { widget: list, row: 1 }));
-    assert_eq!(events.try_recv(), Some(AppEvent::ListActivated { widget: list, row: 1 }));
+    assert_eq!(
+        events.try_recv(),
+        Some(AppEvent::ListSelected {
+            widget: list,
+            row: 1
+        })
+    );
+    assert_eq!(
+        events.try_recv(),
+        Some(AppEvent::ListActivated {
+            widget: list,
+            row: 1
+        })
+    );
     r.tap(Key::Up);
     r.tap(Key::Up); // wraps
     assert_eq!(view.list_selected(list), Some(4));
@@ -648,11 +938,26 @@ fn app_view_contract() {
 
     // Claims: the group claims Right; the window claims the digits.
     view.set_key_claims(group, KeyClaims::keys([Key::Right]));
-    view.set_window_key_claims(KeyClaims { digits: true, ..Default::default() });
+    view.set_window_key_claims(KeyClaims {
+        digits: true,
+        ..Default::default()
+    });
     r.tap(Key::Right);
     r.tap(Key::Digit(3));
-    assert_eq!(events.try_recv(), Some(AppEvent::Key { widget: Some(group), key: Key::Right }));
-    assert_eq!(events.try_recv(), Some(AppEvent::Key { widget: None, key: Key::Digit(3) }));
+    assert_eq!(
+        events.try_recv(),
+        Some(AppEvent::Key {
+            widget: Some(group),
+            key: Key::Right
+        })
+    );
+    assert_eq!(
+        events.try_recv(),
+        Some(AppEvent::Key {
+            widget: None,
+            key: Key::Digit(3)
+        })
+    );
     view.set_window_key_claims(KeyClaims::none());
 
     // Input: multi-tap text, softkey 3 deletes, Select submits.
@@ -673,12 +978,30 @@ fn app_view_contract() {
     assert_eq!(
         got,
         vec![
-            AppEvent::InputChanged { widget: input, value: "a".into() },
-            AppEvent::InputChanged { widget: input, value: "b".into() },
-            AppEvent::InputChanged { widget: input, value: "bd".into() },
-            AppEvent::InputChanged { widget: input, value: "b".into() },
-            AppEvent::InputChanged { widget: input, value: "b\"".into() },
-            AppEvent::InputSubmitted { widget: input, value: "b\"".into() },
+            AppEvent::InputChanged {
+                widget: input,
+                value: "a".into()
+            },
+            AppEvent::InputChanged {
+                widget: input,
+                value: "b".into()
+            },
+            AppEvent::InputChanged {
+                widget: input,
+                value: "bd".into()
+            },
+            AppEvent::InputChanged {
+                widget: input,
+                value: "b".into()
+            },
+            AppEvent::InputChanged {
+                widget: input,
+                value: "b\"".into()
+            },
+            AppEvent::InputSubmitted {
+                widget: input,
+                value: "b\"".into()
+            },
         ]
     );
     // Up from the input moves focus to the list.
@@ -691,7 +1014,13 @@ fn app_view_contract() {
     assert_eq!(events.try_recv(), Some(AppEvent::CloseRequested));
     r.tap(Key::VolumeDown);
     assert_eq!(events.try_recv(), None);
-    assert_eq!(r.audio_cmds(), vec![Command::AdjustVolume { target: VolumeTarget::Current, delta: -1 }]);
+    assert_eq!(
+        r.audio_cmds(),
+        vec![Command::AdjustVolume {
+            target: VolumeTarget::Current,
+            delta: -1
+        }]
+    );
 
     // An incoming call covers the app; ending it brings the app back.
     let _ = r.add_call(CallState::Ringing);
@@ -727,7 +1056,12 @@ fn damage_is_tracked() {
     assert!(r.sim.frame_generation() > g0);
     // The gray panel only ever receives the four levels.
     let frame = r.sim.frame(Screen::Main).unwrap();
-    assert!(frame.pixels.iter().all(|p| matches!(p, 0x00 | 0x55 | 0xAA | 0xFF)));
+    assert!(
+        frame
+            .pixels
+            .iter()
+            .all(|p| matches!(p, 0x00 | 0x55 | 0xAA | 0xFF))
+    );
 }
 
 #[test]
@@ -737,7 +1071,15 @@ fn backlight_dims_and_wakes() {
     let sim = hal.sim.clone().unwrap();
     let store = Store::new(model);
     store.update::<System, _>(|s| s.phase = Phase::Running);
-    let mut ui = Ui::from_hal(&mut hal, store.clone(), UiConfig { backlight_timeout_secs: 1, brightness: 10, ..Default::default() });
+    let mut ui = Ui::from_hal(
+        &mut hal,
+        store.clone(),
+        UiConfig {
+            backlight_timeout_secs: 1,
+            brightness: 10,
+            ..Default::default()
+        },
+    );
     ui.pump();
     assert_eq!(sim.brightness(Screen::Main), Some(32));
     assert!(store.get::<opendeskphone_state::Ui>().backlight_on);
@@ -748,24 +1090,43 @@ fn backlight_dims_and_wakes() {
     ui.pump();
     assert_eq!(sim.brightness(Screen::Main), Some(32));
     // Dim level 0 is off.
-    ui.handle().set_config(UiConfig { backlight_timeout_secs: 1, brightness: 10, backlight_dim_level: 0, ..Default::default() });
+    ui.handle().set_config(UiConfig {
+        backlight_timeout_secs: 1,
+        brightness: 10,
+        backlight_dim_level: 0,
+        ..Default::default()
+    });
     ui.pump();
     std::thread::sleep(std::time::Duration::from_millis(1100));
     ui.pump();
     assert_eq!(sim.brightness(Screen::Main), Some(0));
     assert!(!store.get::<opendeskphone_state::Ui>().backlight_on);
     // With dimming off the backlight is lit again, as in stock.
-    ui.handle().set_config(UiConfig { backlight_timeout_secs: 1, brightness: 10, dim_backlight: false, ..Default::default() });
+    ui.handle().set_config(UiConfig {
+        backlight_timeout_secs: 1,
+        brightness: 10,
+        dim_backlight: false,
+        ..Default::default()
+    });
     ui.pump();
     assert_eq!(sim.brightness(Screen::Main), Some(32));
     // A ringing call wakes a dimmed backlight.
-    ui.handle().set_config(UiConfig { backlight_timeout_secs: 1, brightness: 10, ..Default::default() });
+    ui.handle().set_config(UiConfig {
+        backlight_timeout_secs: 1,
+        brightness: 10,
+        ..Default::default()
+    });
     ui.pump();
     std::thread::sleep(std::time::Duration::from_millis(1100));
     ui.pump();
     assert_eq!(sim.brightness(Screen::Main), Some(6));
     store.update::<Calls, _>(|c| {
-        let mut call = Call::new(CallId(1), AccountId(0), Direction::Incoming, Party::default());
+        let mut call = Call::new(
+            CallId(1),
+            AccountId(0),
+            Direction::Incoming,
+            Party::default(),
+        );
         call.state = CallState::Ringing;
         c.calls.push(call);
     });
@@ -809,18 +1170,33 @@ fn run_loop_on_its_own_thread() {
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        panic!("screen never became {want:?}: {:?}", store.get::<opendeskphone_state::Ui>().screen);
+        panic!(
+            "screen never became {want:?}: {:?}",
+            store.get::<opendeskphone_state::Ui>().screen
+        );
     };
     wait_screen("idle");
     // A physical key through the blocking input thread.
     sim.tap(Key::Digit(1));
     wait_screen("dialer");
     // A command through the command thread.
-    assert_eq!(store.send(Command::ShowScreen { name: "menu".into() }).wait(), Ok(Reply::Done));
+    assert_eq!(
+        store
+            .send(Command::ShowScreen {
+                name: "menu".into()
+            })
+            .wait(),
+        Ok(Reply::Done)
+    );
     wait_screen("menu");
     // A state change.
     store.update::<Calls, _>(|c| {
-        let mut call = Call::new(CallId(7), AccountId(0), Direction::Incoming, Party::default());
+        let mut call = Call::new(
+            CallId(7),
+            AccountId(0),
+            Direction::Incoming,
+            Party::default(),
+        );
         call.state = CallState::Ringing;
         c.calls.push(call);
     });
@@ -835,22 +1211,39 @@ fn paging_screen_pages_a_group_and_stops_a_page() {
     let mut r = Rig::new(Model::D60);
     let paging = r.store.handle(Domain::Paging);
     r.store.update::<Paging, _>(|p| {
-        p.broadcasts = vec![PageGroup { id: "dock".into(), name: "Loading dock".into(), addr: "239.1.1.1".into(), port: 5000 }];
+        p.broadcasts = vec![PageGroup {
+            id: "dock".into(),
+            name: "Loading dock".into(),
+            addr: "239.1.1.1".into(),
+            port: 5000,
+        }];
     });
-    let shown = r.store.send(Command::ShowScreen { name: "paging".into() });
+    let shown = r.store.send(Command::ShowScreen {
+        name: "paging".into(),
+    });
     r.ui.pump();
     assert_eq!(shown.wait(), Ok(Reply::Done));
     assert_eq!(r.screen(), "paging");
     // Selecting the group pages it.
     r.tap(Key::Select);
-    assert_eq!(Rig::drain(&paging), [Command::StartPage { id: "dock".into() }]);
+    assert_eq!(
+        Rig::drain(&paging),
+        [Command::StartPage { id: "dock".into() }]
+    );
     // While a page is in progress the first row stops it, whether this
     // phone is paging or listening.
     for activity in [
-        PageActivity::Sending { group: "dock".into(), name: "Loading dock".into() },
-        PageActivity::Receiving { group: "1".into(), name: "Everyone".into() },
+        PageActivity::Sending {
+            group: "dock".into(),
+            name: "Loading dock".into(),
+        },
+        PageActivity::Receiving {
+            group: "1".into(),
+            name: "Everyone".into(),
+        },
     ] {
-        r.store.update::<Paging, _>(|p| p.activity = activity.clone());
+        r.store
+            .update::<Paging, _>(|p| p.activity = activity.clone());
         r.ui.pump();
         r.tap(Key::Select);
         assert_eq!(Rig::drain(&paging), [Command::StopPage]);
@@ -867,7 +1260,9 @@ fn bluetooth_rig(f: impl FnOnce(&mut Bluetooth)) -> (Rig, CommandReceiver) {
         b.present = true;
         f(b);
     });
-    let shown = r.store.send(Command::ShowScreen { name: "bluetooth".into() });
+    let shown = r.store.send(Command::ShowScreen {
+        name: "bluetooth".into(),
+    });
     r.ui.pump();
     assert_eq!(shown.wait(), Ok(Reply::Done));
     assert_eq!(r.screen(), "bluetooth");
@@ -876,7 +1271,11 @@ fn bluetooth_rig(f: impl FnOnce(&mut Bluetooth)) -> (Rig, CommandReceiver) {
 }
 
 fn bt_device(addr: &str, name: &str) -> BluetoothDevice {
-    BluetoothDevice { addr: addr.into(), name: name.into(), rssi: -60 }
+    BluetoothDevice {
+        addr: addr.into(),
+        name: name.into(),
+        rssi: -60,
+    }
 }
 
 const HEADSET: &str = "00:1B:DC:0F:A1:02";
@@ -886,7 +1285,9 @@ fn bluetooth_application_searches_when_opened() {
     let mut r = Rig::new(Model::D65);
     let bt = r.store.handle(Domain::Bluetooth);
     r.store.update::<Bluetooth, _>(|b| b.present = true);
-    let shown = r.store.send(Command::ShowScreen { name: "bluetooth".into() });
+    let shown = r.store.send(Command::ShowScreen {
+        name: "bluetooth".into(),
+    });
     r.ui.pump();
     assert_eq!(shown.wait(), Ok(Reply::Done));
     assert_eq!(Rig::drain(&bt), [Command::BluetoothDiscovery { on: true }]);
@@ -902,28 +1303,56 @@ fn bluetooth_application_searches_again_with_the_search_softkey() {
 
 #[test]
 fn bluetooth_application_pairs_with_the_device_selected() {
-    let (mut r, bt) = bluetooth_rig(|b| b.found = vec![bt_device("5C:F3:70:11:22:33", "Voyager"), bt_device(HEADSET, "Evolve")]);
+    let (mut r, bt) = bluetooth_rig(|b| {
+        b.found = vec![
+            bt_device("5C:F3:70:11:22:33", "Voyager"),
+            bt_device(HEADSET, "Evolve"),
+        ]
+    });
     r.tap(Key::Down);
     r.tap(Key::Select);
-    assert_eq!(Rig::drain(&bt), [Command::BluetoothDiscovery { on: false }, Command::BluetoothPair { addr: HEADSET.into() }]);
+    assert_eq!(
+        Rig::drain(&bt),
+        [
+            Command::BluetoothDiscovery { on: false },
+            Command::BluetoothPair {
+                addr: HEADSET.into()
+            }
+        ]
+    );
 }
 
 #[test]
 fn bluetooth_highlight_stays_on_its_device_as_others_are_found() {
     let (mut r, bt) = bluetooth_rig(|b| b.found = vec![bt_device(HEADSET, "Evolve")]);
     // A stronger device comes first.
-    r.store.update::<Bluetooth, _>(|b| b.found.insert(0, bt_device("5C:F3:70:11:22:33", "Voyager")));
+    r.store
+        .update::<Bluetooth, _>(|b| b.found.insert(0, bt_device("5C:F3:70:11:22:33", "Voyager")));
     r.ui.pump();
     r.tap(Key::Select);
-    assert_eq!(Rig::drain(&bt), [Command::BluetoothDiscovery { on: false }, Command::BluetoothPair { addr: HEADSET.into() }]);
+    assert_eq!(
+        Rig::drain(&bt),
+        [
+            Command::BluetoothDiscovery { on: false },
+            Command::BluetoothPair {
+                addr: HEADSET.into()
+            }
+        ]
+    );
 }
 
 #[test]
 fn bluetooth_application_connects_and_disconnects_a_paired_headset() {
     let (mut r, bt) = bluetooth_rig(|b| b.paired = vec![bt_device(HEADSET, "Evolve")]);
     r.tap(Key::Select);
-    assert_eq!(Rig::drain(&bt), [Command::BluetoothConnect { addr: HEADSET.into() }]);
-    r.store.update::<Bluetooth, _>(|b| b.connected = HEADSET.into());
+    assert_eq!(
+        Rig::drain(&bt),
+        [Command::BluetoothConnect {
+            addr: HEADSET.into()
+        }]
+    );
+    r.store
+        .update::<Bluetooth, _>(|b| b.connected = HEADSET.into());
     r.ui.pump();
     r.tap(Key::Select);
     assert_eq!(Rig::drain(&bt), [Command::BluetoothDisconnect]);
@@ -935,24 +1364,53 @@ fn bluetooth_application_forgets_a_paired_headset_once_confirmed() {
     r.tap(Key::Soft(3)); // Forget
     assert_eq!(r.screen(), "confirm");
     r.tap(Key::Soft(1)); // Yes
-    assert_eq!(Rig::drain(&bt), [Command::BluetoothUnpair { addr: HEADSET.into() }]);
+    assert_eq!(
+        Rig::drain(&bt),
+        [Command::BluetoothUnpair {
+            addr: HEADSET.into()
+        }]
+    );
     assert_eq!(r.screen(), "bluetooth");
 }
 
 #[test]
 fn bluetooth_pairing_question_is_answered_with_select_or_cancel() {
     // A headset asks to pair, with six digits to compare.
-    let question = BluetoothPairing { addr: HEADSET.into(), name: "Evolve".into(), passkey: Some(42), pin_needed: false };
+    let question = BluetoothPairing {
+        addr: HEADSET.into(),
+        name: "Evolve".into(),
+        passkey: Some(42),
+        pin_needed: false,
+    };
     let (mut r, bt) = bluetooth_rig(|b| b.pairing = Some(question));
     r.tap(Key::Select);
-    assert_eq!(Rig::drain(&bt), [Command::BluetoothAnswerPairing { addr: HEADSET.into(), accept: true, pin: None }]);
+    assert_eq!(
+        Rig::drain(&bt),
+        [Command::BluetoothAnswerPairing {
+            addr: HEADSET.into(),
+            accept: true,
+            pin: None
+        }]
+    );
     r.tap(Key::Cancel);
-    assert_eq!(Rig::drain(&bt), [Command::BluetoothAnswerPairing { addr: HEADSET.into(), accept: false, pin: None }]);
+    assert_eq!(
+        Rig::drain(&bt),
+        [Command::BluetoothAnswerPairing {
+            addr: HEADSET.into(),
+            accept: false,
+            pin: None
+        }]
+    );
 }
 
 #[test]
 fn bluetooth_pin_is_typed_for_a_device_that_needs_one() {
-    let question = BluetoothPairing { addr: HEADSET.into(), name: "Evolve".into(), passkey: None, pin_needed: true };
+    let question = BluetoothPairing {
+        addr: HEADSET.into(),
+        name: "Evolve".into(),
+        passkey: None,
+        pin_needed: true,
+    };
     let (mut r, bt) = bluetooth_rig(|b| b.pairing = Some(question));
     for d in [1, 2, 3, 5] {
         r.tap(Key::Digit(d));
@@ -960,13 +1418,24 @@ fn bluetooth_pin_is_typed_for_a_device_that_needs_one() {
     r.tap(Key::Left);
     r.tap(Key::Digit(4));
     r.tap(Key::Select);
-    assert_eq!(Rig::drain(&bt), [Command::BluetoothAnswerPairing { addr: HEADSET.into(), accept: true, pin: Some("1234".into()) }]);
+    assert_eq!(
+        Rig::drain(&bt),
+        [Command::BluetoothAnswerPairing {
+            addr: HEADSET.into(),
+            accept: true,
+            pin: Some("1234".into())
+        }]
+    );
 }
 
 /// A view with one text widget, for the idle screen.
 fn idle_view(name: &str, model: Model) -> (opendeskphone_ui::AppView, opendeskphone_ui::AppEvents) {
     let (view, events) = opendeskphone_ui::AppView::new(name, model);
-    let line = view.create(opendeskphone_ui::appview::WidgetKind::Text, None, opendeskphone_ui::appview::Rect::new(0, 0, 100, 16));
+    let line = view.create(
+        opendeskphone_ui::appview::WidgetKind::Text,
+        None,
+        opendeskphone_ui::appview::Rect::new(0, 0, 100, 16),
+    );
     view.set_text(line, name);
     (view, events)
 }
@@ -982,7 +1451,11 @@ fn idle_views_are_told_when_the_idle_screen_shows_and_hides() {
     let (view, events) = idle_view("status", Model::D60);
     r.ui.handle().add_idle_view(view.clone());
     r.ui.pump();
-    assert_eq!(lifecycle(&events), [Foreground], "the idle screen is showing");
+    assert_eq!(
+        lifecycle(&events),
+        [Foreground],
+        "the idle screen is showing"
+    );
     // A menu covers the idle screen; leaving it uncovers it.
     r.tap(Key::Menu);
     assert_eq!(lifecycle(&events), [Background]);
@@ -992,12 +1465,18 @@ fn idle_views_are_told_when_the_idle_screen_shows_and_hides() {
     // So does a call.
     let call = r.add_call(CallState::Ringing);
     assert_eq!(lifecycle(&events), [Background]);
-    r.store.update::<Calls, _>(|c| c.calls.retain(|x| x.id != call));
+    r.store
+        .update::<Calls, _>(|c| c.calls.retain(|x| x.id != call));
     r.ui.pump();
     assert_eq!(lifecycle(&events), [Foreground]);
     // An app's hidden call has no screen: the idle screen stays.
     r.store.update::<Calls, _>(|c| {
-        let mut hidden = Call::new(CallId(900), AccountId(0), Direction::Incoming, Party::default());
+        let mut hidden = Call::new(
+            CallId(900),
+            AccountId(0),
+            Direction::Incoming,
+            Party::default(),
+        );
         hidden.hidden = true;
         c.calls.push(hidden);
     });
@@ -1020,7 +1499,11 @@ fn several_idle_views_take_turns() {
     let mut hal = Hal::sim(model);
     let store = Store::new(model);
     store.update::<System, _>(|s| s.phase = Phase::Running);
-    let cfg = UiConfig { backlight_timeout_secs: 0, idle_cycle_secs: 1, ..Default::default() };
+    let cfg = UiConfig {
+        backlight_timeout_secs: 0,
+        idle_cycle_secs: 1,
+        ..Default::default()
+    };
     let mut ui = Ui::from_hal(&mut hal, store.clone(), cfg.clone());
     ui.pump();
     let (a, a_events) = idle_view("a", model);
@@ -1030,18 +1513,37 @@ fn several_idle_views_take_turns() {
     ui.handle().add_idle_view(empty);
     ui.handle().add_idle_view(b);
     ui.pump();
-    assert_eq!((lifecycle(&a_events), lifecycle(&b_events)), (vec![Foreground], vec![]));
+    assert_eq!(
+        (lifecycle(&a_events), lifecycle(&b_events)),
+        (vec![Foreground], vec![])
+    );
     std::thread::sleep(std::time::Duration::from_millis(1100));
     ui.pump();
-    assert_eq!((lifecycle(&a_events), lifecycle(&b_events)), (vec![Background], vec![Foreground]));
+    assert_eq!(
+        (lifecycle(&a_events), lifecycle(&b_events)),
+        (vec![Background], vec![Foreground])
+    );
     std::thread::sleep(std::time::Duration::from_millis(1100));
     ui.pump();
-    assert_eq!((lifecycle(&a_events), lifecycle(&b_events)), (vec![Foreground], vec![Background]));
+    assert_eq!(
+        (lifecycle(&a_events), lifecycle(&b_events)),
+        (vec![Foreground], vec![Background])
+    );
     // A cycle time of 0 shows no idle view at all.
-    ui.handle().set_config(UiConfig { idle_cycle_secs: 0, ..cfg });
+    ui.handle().set_config(UiConfig {
+        idle_cycle_secs: 0,
+        ..cfg
+    });
     ui.pump();
-    assert_eq!((lifecycle(&a_events), lifecycle(&b_events)), (vec![Background], vec![]));
-    assert_eq!(lifecycle(&empty_events), [], "a view without widgets never shows");
+    assert_eq!(
+        (lifecycle(&a_events), lifecycle(&b_events)),
+        (vec![Background], vec![])
+    );
+    assert_eq!(
+        lifecycle(&empty_events),
+        [],
+        "a view without widgets never shows"
+    );
 }
 
 #[test]
@@ -1051,13 +1553,25 @@ fn an_app_can_keep_the_backlight_on() {
     let sim = hal.sim.clone().unwrap();
     let store = Store::new(model);
     store.update::<System, _>(|s| s.phase = Phase::Running);
-    let mut ui = Ui::from_hal(&mut hal, store.clone(), UiConfig { backlight_timeout_secs: 1, brightness: 10, ..Default::default() });
+    let mut ui = Ui::from_hal(
+        &mut hal,
+        store.clone(),
+        UiConfig {
+            backlight_timeout_secs: 1,
+            brightness: 10,
+            ..Default::default()
+        },
+    );
     ui.pump();
     for _ in 0..3 {
         std::thread::sleep(std::time::Duration::from_millis(600));
         store.post(Command::ResetIdleTimer);
         ui.pump();
-        assert_eq!(sim.brightness(Screen::Main), Some(32), "kept awake past the 1 s timeout");
+        assert_eq!(
+            sim.brightness(Screen::Main),
+            Some(32),
+            "kept awake past the 1 s timeout"
+        );
     }
     std::thread::sleep(std::time::Duration::from_millis(1100));
     ui.pump();
@@ -1085,7 +1599,17 @@ fn a_capturing_app_gets_every_key_and_the_hook() {
     assert!(matches!(r.audio_cmds()[..], [Command::AdjustVolume { .. }]));
 
     view.set_capture(true);
-    for k in [Key::VolumeUp, Key::Line(1), Key::Mute, Key::Speaker, Key::Soft(1), Key::Digit(5), Key::Cancel, Key::Cancel, Key::Hold] {
+    for k in [
+        Key::VolumeUp,
+        Key::Line(1),
+        Key::Mute,
+        Key::Speaker,
+        Key::Soft(1),
+        Key::Digit(5),
+        Key::Cancel,
+        Key::Cancel,
+        Key::Hold,
+    ] {
         r.tap(k);
         assert_eq!(events.try_recv(), key(k));
     }
@@ -1094,7 +1618,11 @@ fn a_capturing_app_gets_every_key_and_the_hook() {
     r.hook(false);
     assert_eq!(events.try_recv(), Some(AppEvent::Hook { off_hook: false }));
     assert_eq!(r.screen(), "app:diagnostics");
-    assert_eq!((r.audio_cmds(), r.call_cmds()), (vec![], vec![]), "the phone did nothing with them");
+    assert_eq!(
+        (r.audio_cmds(), r.call_cmds()),
+        (vec![], vec![]),
+        "the phone did nothing with them"
+    );
 
     // Cancel, Cancel, Cancel: the third leaves the app.
     r.tap(Key::Cancel);
@@ -1131,7 +1659,8 @@ fn an_app_sets_lamps_while_it_is_on_screen() {
     use opendeskphone_hal::Lamp;
     use opendeskphone_state::{Keys, LampColor, LampState};
     let mut r = Rig::new(Model::D60);
-    r.store.update::<Keys, _>(|k| k.message_lamp = LampState::solid(LampColor::Red));
+    r.store
+        .update::<Keys, _>(|k| k.message_lamp = LampState::solid(LampColor::Red));
     r.ui.pump();
     assert_eq!(r.sim.lamp(Lamp::Message), LampColor::Red);
 
@@ -1139,11 +1668,18 @@ fn an_app_sets_lamps_while_it_is_on_screen() {
     view.set_lamp(Lamp::Message, LampColor::Green);
     view.set_lamp(Lamp::Line(0), LampColor::Amber);
     r.ui.pump();
-    assert_eq!(r.sim.lamp(Lamp::Message), LampColor::Red, "the view is not on screen");
+    assert_eq!(
+        r.sim.lamp(Lamp::Message),
+        LampColor::Red,
+        "the view is not on screen"
+    );
 
     r.ui.handle().open_app(view.clone());
     r.ui.pump();
-    assert_eq!((r.sim.lamp(Lamp::Message), r.sim.lamp(Lamp::Line(0))), (LampColor::Green, LampColor::Amber));
+    assert_eq!(
+        (r.sim.lamp(Lamp::Message), r.sim.lamp(Lamp::Line(0))),
+        (LampColor::Green, LampColor::Amber)
+    );
     assert_eq!(r.sim.lamp(Lamp::Speaker), LampColor::Off);
     // A change shows without a key.
     view.set_lamp(Lamp::Line(0), LampColor::Off);
@@ -1178,7 +1714,13 @@ fn volume_popup_while_the_ringer_sounds() {
     let mut r = rig();
     let idle = shot(&r);
     r.tap(Key::VolumeUp);
-    assert_eq!(r.audio_cmds(), vec![Command::AdjustVolume { target: VolumeTarget::Current, delta: 1 }]);
+    assert_eq!(
+        r.audio_cmds(),
+        vec![Command::AdjustVolume {
+            target: VolumeTarget::Current,
+            delta: 1
+        }]
+    );
     let popup = shot(&r);
     assert_ne!(popup, idle);
     // The audio subsystem sounds the ringer, on the speaker, for the user
@@ -1189,7 +1731,10 @@ fn volume_popup_while_the_ringer_sounds() {
     });
     r.ui.pump();
     assert_eq!(r.store.get::<Audio>().volume(VolumeTarget::Current), 3);
-    assert!(shot(&r) == popup, "the ringer's popup while the ringer sounds");
+    assert!(
+        shot(&r) == popup,
+        "the ringer's popup while the ringer sounds"
+    );
     // The speaker open for anything else is the speaker's volume.
     r.store.update::<Audio, _>(|a| a.ringing = false);
     r.ui.pump();
@@ -1209,7 +1754,10 @@ fn volume_popup_while_the_ringer_sounds() {
     let mut plain = rig();
     plain.hook(true);
     assert_eq!(r.screen(), plain.screen());
-    assert!(shot(&r) == shot(&plain), "the hookswitch takes the popup down");
+    assert!(
+        shot(&r) == shot(&plain),
+        "the hookswitch takes the popup down"
+    );
 }
 
 // ------------------------------------------------------- the trial cover
@@ -1229,9 +1777,24 @@ fn rig_with(model: Model, f: impl FnOnce(&Store)) -> Rig {
     let audio = store.handle(Domain::Audio);
     let apps = store.handle(Domain::Apps);
     let config = store.handle(Domain::Config);
-    let mut ui = Ui::from_hal(&mut hal, store.clone(), UiConfig { backlight_timeout_secs: 0, ..Default::default() });
+    let mut ui = Ui::from_hal(
+        &mut hal,
+        store.clone(),
+        UiConfig {
+            backlight_timeout_secs: 0,
+            ..Default::default()
+        },
+    );
     ui.pump();
-    Rig { store, ui, sim, calls, audio, apps, config }
+    Rig {
+        store,
+        ui,
+        sim,
+        calls,
+        audio,
+        apps,
+        config,
+    }
 }
 
 fn on_trial(store: &Store) {
@@ -1244,7 +1807,11 @@ fn confirm_trial(r: &mut Rig) {
 }
 
 fn main_frame(r: &Rig) -> Vec<u8> {
-    r.sim.frame(Screen::Main).expect("main frame").pixels.clone()
+    r.sim
+        .frame(Screen::Main)
+        .expect("main frame")
+        .pixels
+        .clone()
 }
 
 #[test]
@@ -1252,9 +1819,20 @@ fn a_pending_trial_covers_the_idle_screen_until_it_is_confirmed() {
     for model in [Model::D40, Model::D60] {
         let mut r = rig_with(model, on_trial);
         assert_eq!(r.screen(), "update-trial");
-        assert_eq!(r.store.get::<opendeskphone_state::Ui>().screen, "update-trial");
+        assert_eq!(
+            r.store.get::<opendeskphone_state::Ui>().screen,
+            "update-trial"
+        );
         // Nothing on the cover leads into the menus.
-        for key in [Key::Select, Key::Menu, Key::Soft(1), Key::Soft(4), Key::Digit(5), Key::Up, Key::Cancel] {
+        for key in [
+            Key::Select,
+            Key::Menu,
+            Key::Soft(1),
+            Key::Soft(4),
+            Key::Digit(5),
+            Key::Up,
+            Key::Cancel,
+        ] {
             r.tap(key);
             assert_eq!(r.screen(), "update-trial", "{model:?} {key:?}");
         }
@@ -1283,7 +1861,10 @@ fn the_idle_screen_has_no_trial_icon() {
         r.ui.set_fixed_time(Some(LATER));
         r.ui.pump();
         assert_eq!(r.screen(), "idle");
-        assert!(main_frame(&r) == main_frame(&plain), "{model:?}: the idle screen shows the trial");
+        assert!(
+            main_frame(&r) == main_frame(&plain),
+            "{model:?}: the idle screen shows the trial"
+        );
     }
 }
 
@@ -1311,7 +1892,10 @@ fn the_trial_cover_ends_by_itself_after_its_time() {
     ui.pump();
     assert_eq!(ui.screen_name(), "idle");
     // The trial is still there for the reset menu and the web interface.
-    assert_eq!(store.get::<Update>().trial, TrialBoot::Pending { boots_left: 2 });
+    assert_eq!(
+        store.get::<Update>().trial,
+        TrialBoot::Pending { boots_left: 2 }
+    );
     // And the cover does not come back.
     store.update::<Update, _>(|u| u.trial = TrialBoot::Pending { boots_left: 1 });
     ui.pump();
@@ -1324,8 +1908,15 @@ fn an_incoming_call_shows_over_the_trial_cover() {
     let id = r.add_call(CallState::Ringing);
     assert_eq!(r.screen(), "call");
     r.hook(true);
-    assert_eq!(r.call_cmds(), vec![Command::Answer { call: id, path: Some(AudioPath::Handset) }]);
-    r.store.update::<Calls, _>(|c| c.calls[0].state = CallState::Active);
+    assert_eq!(
+        r.call_cmds(),
+        vec![Command::Answer {
+            call: id,
+            path: Some(AudioPath::Handset)
+        }]
+    );
+    r.store
+        .update::<Calls, _>(|c| c.calls[0].state = CallState::Active);
     r.ui.pump();
     assert_eq!(r.screen(), "call");
     // The trial is confirmed during the call: the call screen stays.
@@ -1352,8 +1943,13 @@ fn lifting_the_handset_on_the_trial_cover_gives_a_dial_tone() {
     assert_eq!(
         r.audio_cmds(),
         vec![
-            Command::SetAudioPath { path: AudioPath::Handset },
-            Command::PlayTone { tone: Tone::Dial, duration_ms: 0 }
+            Command::SetAudioPath {
+                path: AudioPath::Handset
+            },
+            Command::PlayTone {
+                tone: Tone::Dial,
+                duration_ms: 0
+            }
         ]
     );
     r.tap(Key::Digit(1));
@@ -1412,7 +2008,8 @@ fn the_trial_cover_leaves_start_up_and_installing_alone() {
     assert_eq!(r.screen(), "update-trial");
     // Another image arrives during the trial: the installing screen, on
     // which the handset does nothing.
-    r.store.update::<Update, _>(|u| u.phase = UpdatePhase::WritingKernel { percent: 10 });
+    r.store
+        .update::<Update, _>(|u| u.phase = UpdatePhase::WritingKernel { percent: 10 });
     r.ui.pump();
     assert_eq!(r.screen(), "update");
     r.hook(true);
@@ -1421,7 +2018,13 @@ fn the_trial_cover_leaves_start_up_and_installing_alone() {
 }
 
 fn ring_alarm(r: &mut Rig, id: Option<u32>) {
-    r.store.update::<Alarms, _>(|a| a.ringing = id.map(|id| AlarmRinging { id, hour: 8, minute: 0 }));
+    r.store.update::<Alarms, _>(|a| {
+        a.ringing = id.map(|id| AlarmRinging {
+            id,
+            hour: 8,
+            minute: 0,
+        })
+    });
     r.ui.pump();
 }
 
@@ -1468,13 +2071,27 @@ fn a_ringing_alarm_shows_on_every_model_and_lights_the_screen() {
         let sim = hal.sim.clone().unwrap();
         let store = Store::new(model);
         store.update::<System, _>(|s| s.phase = Phase::Running);
-        let mut ui = Ui::from_hal(&mut hal, store.clone(), UiConfig { backlight_timeout_secs: 1, brightness: 10, ..Default::default() });
+        let mut ui = Ui::from_hal(
+            &mut hal,
+            store.clone(),
+            UiConfig {
+                backlight_timeout_secs: 1,
+                brightness: 10,
+                ..Default::default()
+            },
+        );
         ui.pump();
         let lit = sim.brightness(Screen::Main);
         std::thread::sleep(std::time::Duration::from_millis(1100));
         ui.pump();
         assert_ne!(sim.brightness(Screen::Main), lit, "{model:?}: dimmed");
-        store.update::<Alarms, _>(|a| a.ringing = Some(AlarmRinging { id: 1, hour: 6, minute: 30 }));
+        store.update::<Alarms, _>(|a| {
+            a.ringing = Some(AlarmRinging {
+                id: 1,
+                hour: 6,
+                minute: 30,
+            })
+        });
         ui.pump();
         assert_eq!(ui.screen_name(), "alarm", "{model:?}");
         assert_eq!(sim.brightness(Screen::Main), lit, "{model:?}: lit again");
@@ -1509,13 +2126,22 @@ fn a_screen_shown_as_the_state_changes_stays() {
     for model in [Model::D60, Model::D80] {
         let mut hal = Hal::sim(model);
         let store = Store::new(model);
-        let mut ui = Ui::from_hal(&mut hal, store.clone(), UiConfig { backlight_timeout_secs: 0, ..Default::default() });
+        let mut ui = Ui::from_hal(
+            &mut hal,
+            store.clone(),
+            UiConfig {
+                backlight_timeout_secs: 0,
+                ..Default::default()
+            },
+        );
         ui.pump();
         assert_ne!(ui.screen_name(), "idle");
         // The phone is running, and the menu is asked for, before the UI
         // has its next turn.
         store.update::<System, _>(|s| s.phase = Phase::Running);
-        let shown = store.send(Command::ShowScreen { name: "menu".into() });
+        let shown = store.send(Command::ShowScreen {
+            name: "menu".into(),
+        });
         ui.pump();
         assert_eq!(shown.wait(), Ok(Reply::Done));
         assert_eq!(ui.screen_name(), "menu", "{model:?}");

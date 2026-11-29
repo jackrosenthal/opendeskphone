@@ -32,13 +32,20 @@ impl Watchdog {
     /// Open and arm `/dev/watchdog`.  When the device is missing (driver not
     /// loaded yet) the handle stays empty and [`Watchdog::feed`] retries.
     pub fn open() -> Self {
-        let mut w = Watchdog { dev: None, warned: false, disabled: false };
+        let mut w = Watchdog {
+            dev: None,
+            warned: false,
+            disabled: false,
+        };
         w.try_open();
         w
     }
 
     fn try_open(&mut self) {
-        match std::fs::OpenOptions::new().write(true).open("/dev/watchdog") {
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .open("/dev/watchdog")
+        {
             Ok(f) => {
                 let mut timeout = TIMEOUT_SECS;
                 match sys::ioctl_int(&f, WDIOC_SETTIMEOUT, &mut timeout) {
@@ -58,7 +65,11 @@ impl Watchdog {
 
     /// A handle that never opens the device (host test mode).
     pub fn never() -> Self {
-        Watchdog { dev: None, warned: true, disabled: true }
+        Watchdog {
+            dev: None,
+            warned: true,
+            disabled: true,
+        }
     }
 
     /// Try to stop the watchdog (magic close).  Works only when the driver
@@ -80,7 +91,9 @@ impl Watchdog {
     /// Change the timeout of the armed watchdog and feed it.  Returns
     /// whether the driver took it.
     pub fn set_timeout(&mut self, secs: libc::c_int) -> bool {
-        let Some(f) = self.dev.as_ref() else { return false };
+        let Some(f) = self.dev.as_ref() else {
+            return false;
+        };
         let mut timeout = secs;
         sys::ioctl_int(f, WDIOC_SETTIMEOUT, &mut timeout).is_ok()
     }

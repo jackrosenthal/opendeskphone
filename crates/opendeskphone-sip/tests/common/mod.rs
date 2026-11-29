@@ -45,11 +45,22 @@ pub async fn phone(user: &str, rtp: u16) -> Phone {
 pub async fn phone_with(user: &str, cfg: SipConfig, rtp: u16) -> Phone {
     let store = Store::new(Model::D60);
     let media = Arc::new(NullMedia::new(
-        vec![opendeskphone_state::Codec::Pcmu, opendeskphone_state::Codec::Pcma, opendeskphone_state::Codec::G722],
+        vec![
+            opendeskphone_state::Codec::Pcmu,
+            opendeskphone_state::Codec::Pcma,
+            opendeskphone_state::Codec::G722,
+        ],
         rtp,
     ));
-    let handle = opendeskphone_sip::start(store.clone(), cfg, media.clone(), None).await.expect("start");
-    Phone { store, handle, media, user: user.to_string() }
+    let handle = opendeskphone_sip::start(store.clone(), cfg, media.clone(), None)
+        .await
+        .expect("start");
+    Phone {
+        store,
+        handle,
+        media,
+        user: user.to_string(),
+    }
 }
 
 /// Polls until `f` returns `Some`, or panics with `what` after 8 seconds.
@@ -78,9 +89,17 @@ impl Msg {
         let mut lines = head.split("\r\n");
         let start = lines.next()?.to_string();
         let headers = lines
-            .filter_map(|l| l.split_once(':').map(|(k, v)| (k.trim().to_string(), v.trim().to_string())))
+            .filter_map(|l| {
+                l.split_once(':')
+                    .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
+            })
             .collect();
-        Some(Msg { start, headers, body: body.to_string(), from })
+        Some(Msg {
+            start,
+            headers,
+            body: body.to_string(),
+            from,
+        })
     }
     pub fn method(&self) -> &str {
         self.start.split(' ').next().unwrap_or("")
@@ -89,7 +108,10 @@ impl Msg {
         !self.start.starts_with("SIP/2.0")
     }
     pub fn header(&self, name: &str) -> Option<&str> {
-        self.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
+        self.headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
     }
     /// A response that echoes the transaction headers.
     pub fn reply(&self, code: u16, reason: &str, extra: &[(&str, String)], body: &str) -> String {
@@ -99,7 +121,11 @@ impl Msg {
             if k_l == "via" || k_l == "from" || k_l == "call-id" || k_l == "cseq" {
                 s.push_str(&format!("{k}: {v}\r\n"));
             } else if k_l == "to" {
-                let v = if v.contains("tag=") || code == 100 { v.clone() } else { format!("{v};tag=srv") };
+                let v = if v.contains("tag=") || code == 100 {
+                    v.clone()
+                } else {
+                    format!("{v};tag=srv")
+                };
                 s.push_str(&format!("To: {v}\r\n"));
             }
         }
@@ -131,9 +157,13 @@ impl Server {
         tokio::spawn(async move {
             let mut buf = vec![0u8; 16384];
             loop {
-                let Ok((n, from)) = s.recv_from(&mut buf).await else { break };
+                let Ok((n, from)) = s.recv_from(&mut buf).await else {
+                    break;
+                };
                 let text = String::from_utf8_lossy(&buf[..n]).into_owned();
-                let Some(msg) = Msg::parse(&text, from) else { continue };
+                let Some(msg) = Msg::parse(&text, from) else {
+                    continue;
+                };
                 l.lock().unwrap().push(msg.clone());
                 if msg.is_request() {
                     for out in handler(&msg) {
@@ -146,6 +176,12 @@ impl Server {
     }
 
     pub fn requests(&self, method: &str) -> Vec<Msg> {
-        self.log.lock().unwrap().iter().filter(|m| m.is_request() && m.method() == method).cloned().collect()
+        self.log
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|m| m.is_request() && m.method() == method)
+            .cloned()
+            .collect()
     }
 }

@@ -3,11 +3,14 @@
 
 use super::*;
 use opendeskphone_state::{
-    AddrSource, AudioPath, CallLogKind, DspStatus, ForwardKind, Registration, TrialBoot, VolumeTarget,
+    AddrSource, AudioPath, CallLogKind, DspStatus, ForwardKind, Registration, TrialBoot,
+    VolumeTarget,
 };
 
 fn set(cx: &Cx, id: &str, value: impl Into<String>) {
-    cx.post(Command::SetSettings { settings: vec![(id.to_string(), value.into())] });
+    cx.post(Command::SetSettings {
+        settings: vec![(id.to_string(), value.into())],
+    });
 }
 
 pub(crate) fn main_menu() -> Box<dyn Screen> {
@@ -18,10 +21,15 @@ pub(crate) fn main_menu() -> Box<dyn Screen> {
         let dnd = cx.st.features.dnd;
         let mut v = vec![
             Item::new(tr::CALL_LOG, |_| Nav::Push(call_log())).icon("calllog"),
-            Item::new(if touch { tr::APPS } else { tr::APPLICATIONS }, |_| Nav::Push(launcher())).icon("apps"),
+            Item::new(if touch { tr::APPS } else { tr::APPLICATIONS }, |_| {
+                Nav::Push(launcher())
+            })
+            .icon("apps"),
             Item::new(tr::CALL_FORWARD, |_| Nav::Push(forward_menu())).icon("forward"),
             Item::new(tr::DO_NOT_DISTURB, |cx| {
-                cx.post(Command::SetDnd { on: !cx.st.features.dnd });
+                cx.post(Command::SetDnd {
+                    on: !cx.st.features.dnd,
+                });
                 Nav::Stay
             })
             .value(if dnd { tr::ON } else { tr::OFF })
@@ -29,10 +37,17 @@ pub(crate) fn main_menu() -> Box<dyn Screen> {
             .icon("dnd"),
             Item::new(tr::PAGING_TITLE, |_| Nav::Push(paging())).icon("page"),
             Item::new(tr::SETTINGS, |_| Nav::Push(settings())).icon("settings"),
-            Item::new(if touch { tr::PHONE_STATUS } else { tr::STATUS }, move |_| Nav::Push(status_menu(touch))).icon("info"),
+            Item::new(
+                if touch { tr::PHONE_STATUS } else { tr::STATUS },
+                move |_| Nav::Push(status_menu(touch)),
+            )
+            .icon("info"),
         ];
         if cx.st.system.model.bluetooth() {
-            v.insert(5, Item::new(tr::BLUETOOTH, |_| Nav::Push(bluetooth::screen())).icon("headset"));
+            v.insert(
+                5,
+                Item::new(tr::BLUETOOTH, |_| Nav::Push(bluetooth::screen())).icon("headset"),
+            );
         }
         v
     })
@@ -54,17 +69,29 @@ struct CallLogScreen {
 }
 
 pub(crate) fn call_log() -> Box<dyn Screen> {
-    Box::new(CallLogScreen { filter: None, st: ListState::default(), seen: false })
+    Box::new(CallLogScreen {
+        filter: None,
+        st: ListState::default(),
+        seen: false,
+    })
 }
 
 /// The call log, opened on its missed calls.
 pub(crate) fn call_log_missed() -> Box<dyn Screen> {
-    Box::new(CallLogScreen { filter: Some(CallLogKind::Missed), st: ListState::default(), seen: false })
+    Box::new(CallLogScreen {
+        filter: Some(CallLogKind::Missed),
+        st: ListState::default(),
+        seen: false,
+    })
 }
 
 /// The filters, in the order Left and Right step through them.
-const LOG_FILTERS: [Option<CallLogKind>; 4] =
-    [None, Some(CallLogKind::Missed), Some(CallLogKind::Received), Some(CallLogKind::Placed)];
+const LOG_FILTERS: [Option<CallLogKind>; 4] = [
+    None,
+    Some(CallLogKind::Missed),
+    Some(CallLogKind::Received),
+    Some(CallLogKind::Placed),
+];
 
 /// Touch: the regions of the call log: the tab of filter `i` is
 /// `LOG_TAB + i`, the details button of entry `i` `LOG_DETAILS + i`.
@@ -97,7 +124,11 @@ fn no_calls(filter: Option<CallLogKind>) -> &'static str {
 /// The time of day of `civil`, with AM or PM in 12-hour mode (`5:11 PM`).
 fn time_of_day(civil: &crate::time::Civil, h24: bool) -> String {
     let m = civil.meridiem(h24);
-    if m.is_empty() { civil.time(h24) } else { format!("{} {m}", civil.time(h24)) }
+    if m.is_empty() {
+        civil.time(h24)
+    } else {
+        format!("{} {m}", civil.time(h24))
+    }
 }
 
 /// The question asked before the log is cleared.
@@ -126,7 +157,12 @@ fn dial_entry(cx: &Cx, e: &opendeskphone_state::CallLogEntry) -> Nav {
 
 impl CallLogScreen {
     fn rows<'a>(&self, cx: &'a Cx) -> Vec<&'a opendeskphone_state::CallLogEntry> {
-        cx.st.call_log.entries.iter().filter(|e| self.filter.is_none_or(|k| e.kind == k)).collect()
+        cx.st
+            .call_log
+            .entries
+            .iter()
+            .filter(|e| self.filter.is_none_or(|k| e.kind == k))
+            .collect()
     }
     fn dial(&self, cx: &Cx) -> Nav {
         match self.rows(cx).get(self.st.selected) {
@@ -150,7 +186,13 @@ impl CallLogScreen {
             if on {
                 c.fill(IRect::new(tab.x, tab.bottom() - bar, tab.w, bar), th.accent);
             }
-            c.text_in(f, tab, filter_name(*filter), if on { th.accent } else { th.secondary }, HAlign::Center);
+            c.text_in(
+                f,
+                tab,
+                filter_name(*filter),
+                if on { th.accent } else { th.secondary },
+                HAlign::Center,
+            );
             c.hit(tab, Hit::Custom(LOG_TAB + i as u32));
         }
     }
@@ -201,7 +243,9 @@ impl Screen for CallLogScreen {
         match id {
             1 => self.dial(cx),
             2 => {
-                let Some(e) = self.rows(cx).get(self.st.selected).map(|e| (*e).clone()) else { return Nav::Stay };
+                let Some(e) = self.rows(cx).get(self.st.selected).map(|e| (*e).clone()) else {
+                    return Nav::Stay;
+                };
                 let touch = cx.th.touch();
                 let dial = e.clone();
                 let info = Info::boxed("call_log_entry", tr::DETAILS, move |cx| {
@@ -218,7 +262,10 @@ impl Screen for CallLogScreen {
                             .to_string(),
                             format!("{} {}", civil.date(), time_of_day(&civil, cx.cfg.time_24h)),
                         ),
-                        (tr::DURATION.to_string(), crate::time::duration(e.duration_secs as u64)),
+                        (
+                            tr::DURATION.to_string(),
+                            crate::time::duration(e.duration_secs as u64),
+                        ),
                     ]
                 });
                 if touch {
@@ -245,7 +292,12 @@ impl Screen for CallLogScreen {
             }
             Key::Left | Key::Right => {
                 // Cycle All -> Missed -> Received -> Placed.
-                let order = [None, Some(CallLogKind::Missed), Some(CallLogKind::Received), Some(CallLogKind::Placed)];
+                let order = [
+                    None,
+                    Some(CallLogKind::Missed),
+                    Some(CallLogKind::Received),
+                    Some(CallLogKind::Placed),
+                ];
                 let i = order.iter().position(|f| *f == self.filter).unwrap_or(0) as i32;
                 let d = if key == Key::Left { -1 } else { 1 };
                 self.filter = order[(i + d).rem_euclid(4) as usize];
@@ -260,7 +312,11 @@ impl Screen for CallLogScreen {
     fn hook(&mut self, cx: &Cx, off_hook: bool) -> Nav {
         // Lifting the handset dials the selected entry.  (Touch: there is
         // no selected entry to see; the phone does what it does anywhere.)
-        if off_hook && !self.rows(cx).is_empty() && !cx.th.touch() { self.dial(cx) } else { Nav::Ignored }
+        if off_hook && !self.rows(cx).is_empty() && !cx.th.touch() {
+            self.dial(cx)
+        } else {
+            Nav::Ignored
+        }
     }
     fn draw(&mut self, cx: &Cx, c: &mut Canvas, mut body: IRect) {
         if !self.seen {
@@ -278,7 +334,14 @@ impl Screen for CallLogScreen {
             // The log is cleared from any tab, while it has anything.
             if !cx.st.call_log.entries.is_empty() {
                 let (rest, buttons) = bottom_buttons(th, body, 1);
-                widgets::button_styled(c, th, buttons[0], tr::CLEAR_LOG, widgets::ButtonStyle::Secondary, Hit::Soft(LOG_CLEAR));
+                widgets::button_styled(
+                    c,
+                    th,
+                    buttons[0],
+                    tr::CLEAR_LOG,
+                    widgets::ButtonStyle::Secondary,
+                    Hit::Soft(LOG_CLEAR),
+                );
                 body = rest;
             }
         }
@@ -287,7 +350,13 @@ impl Screen for CallLogScreen {
             if th.touch() {
                 empty_state(c, th, body, no_calls(self.filter), tr::NO_CALLS_HINT);
             } else {
-                c.text_in(th.font(Font::Normal), body, tr::NO_CALLS, th.secondary, HAlign::Center);
+                c.text_in(
+                    th.font(Font::Normal),
+                    body,
+                    tr::NO_CALLS,
+                    th.secondary,
+                    HAlign::Center,
+                );
             }
             return;
         }
@@ -295,33 +364,66 @@ impl Screen for CallLogScreen {
         let off = cx.cfg.utc_offset_secs;
         if th.touch() {
             let today = cx.civil();
-            widgets::list(c, th, body, rows.len(), &mut self.st, th.row_h, false, |c, r, i, _, fg| {
-                touch_log_row(c, th, r, rows[i], i, fg, h24, off, &today);
-            });
+            widgets::list(
+                c,
+                th,
+                body,
+                rows.len(),
+                &mut self.st,
+                th.row_h,
+                false,
+                |c, r, i, _, fg| {
+                    touch_log_row(c, th, r, rows[i], i, fg, h24, off, &today);
+                },
+            );
             return;
         }
-        widgets::list(c, th, widgets::body_rows(th, body), rows.len(), &mut self.st, th.row_h, true, |c, r, i, sel, fg| {
-            let e = rows[i];
-            let (ic, rest) = r.split_left(th.icon + 2 * th.pad);
-            let icon = match e.kind {
-                CallLogKind::Missed => "phone-missed",
-                CallLogKind::Received => "phone-in",
-                CallLogKind::Placed => "phone-out",
-            };
-            if let Some(ico) = th.icon(icon) {
-                let tint = if sel || th.gray {
-                    fg
-                } else if e.kind == CallLogKind::Missed {
-                    th.error
-                } else {
-                    th.secondary
+        widgets::list(
+            c,
+            th,
+            widgets::body_rows(th, body),
+            rows.len(),
+            &mut self.st,
+            th.row_h,
+            true,
+            |c, r, i, sel, fg| {
+                let e = rows[i];
+                let (ic, rest) = r.split_left(th.icon + 2 * th.pad);
+                let icon = match e.kind {
+                    CallLogKind::Missed => "phone-missed",
+                    CallLogKind::Received => "phone-in",
+                    CallLogKind::Placed => "phone-out",
                 };
-                c.icon_in(ico, ic, tint);
-            }
-            let when = crate::time::Civil::from_unix(e.start_unix, off).short(h24);
-            let name = if e.party.display().is_empty() { tr::UNKNOWN_CALLER } else { e.party.display() };
-            widgets::key_value(c, th, IRect { w: rest.w - th.pad, ..rest }, name, &when, fg, if sel { fg } else { th.secondary });
-        });
+                if let Some(ico) = th.icon(icon) {
+                    let tint = if sel || th.gray {
+                        fg
+                    } else if e.kind == CallLogKind::Missed {
+                        th.error
+                    } else {
+                        th.secondary
+                    };
+                    c.icon_in(ico, ic, tint);
+                }
+                let when = crate::time::Civil::from_unix(e.start_unix, off).short(h24);
+                let name = if e.party.display().is_empty() {
+                    tr::UNKNOWN_CALLER
+                } else {
+                    e.party.display()
+                };
+                widgets::key_value(
+                    c,
+                    th,
+                    IRect {
+                        w: rest.w - th.pad,
+                        ..rest
+                    },
+                    name,
+                    &when,
+                    fg,
+                    if sel { fg } else { th.secondary },
+                );
+            },
+        );
     }
 }
 
@@ -351,7 +453,15 @@ fn touch_log_row(
     let (ic, rest) = r.split_left(th.back_w);
     let (text, details) = rest.split_right(th.back_w);
     if let Some(ico) = th.icon(log_icon(e.kind)) {
-        c.icon_in(ico, ic, if e.kind == CallLogKind::Missed { th.error } else { th.secondary });
+        c.icon_in(
+            ico,
+            ic,
+            if e.kind == CallLogKind::Missed {
+                th.error
+            } else {
+                th.secondary
+            },
+        );
     }
     if let Some(ico) = th.icon("info") {
         c.icon_in(ico, details, th.secondary);
@@ -359,20 +469,37 @@ fn touch_log_row(
     c.hit(details, Hit::Custom(LOG_DETAILS + i as u32));
     let civil = crate::time::Civil::from_unix(e.start_unix, off);
     let same_day = (civil.year, civil.month, civil.day) == (today.year, today.month, today.day);
-    let when = if same_day { time_of_day(&civil, h24) } else { civil.short(h24) };
+    let when = if same_day {
+        time_of_day(&civil, h24)
+    } else {
+        civil.short(h24)
+    };
     let name = e.party.display();
     // The name over the number; the number alone (or "Unknown") where
     // there is no name.
     let (first, second) = if name.is_empty() || name == e.party.number {
-        (if e.party.number.is_empty() { tr::UNKNOWN_CALLER } else { e.party.number.as_str() }, "")
+        (
+            if e.party.number.is_empty() {
+                tr::UNKNOWN_CALLER
+            } else {
+                e.party.number.as_str()
+            },
+            "",
+        )
     } else {
         (name, e.party.number.as_str())
     };
     let small = th.font(Font::Small);
-    let text = IRect { w: text.w - th.pad, ..text };
+    let text = IRect {
+        w: text.w - th.pad,
+        ..text
+    };
     let when_w = small.width(&when).min(text.w / 2);
     let (left, right) = text.split_right(when_w);
-    let left = IRect { w: left.w - th.pad, ..left };
+    let left = IRect {
+        w: left.w - th.pad,
+        ..left
+    };
     if second.is_empty() {
         c.text_in(th.font(Font::Normal), left, first, fg, HAlign::Left);
     } else {
@@ -402,7 +529,11 @@ impl Screen for EntryDetails {
         self.info.name()
     }
     fn softkey(&mut self, cx: &Cx, id: u32) -> Nav {
-        if id == DETAILS_CALL { dial_entry(cx, &self.entry) } else { Nav::Stay }
+        if id == DETAILS_CALL {
+            dial_entry(cx, &self.entry)
+        } else {
+            Nav::Stay
+        }
     }
     fn key(&mut self, cx: &Cx, key: Key) -> Nav {
         self.info.key(cx, key)
@@ -417,7 +548,14 @@ impl Screen for EntryDetails {
         }
         let (rest, buttons) = bottom_buttons(cx.th, area, 1);
         self.info.draw(cx, c, rest);
-        widgets::button_styled(c, cx.th, buttons[0], &format!("{} {number}", tr::CALL), widgets::ButtonStyle::Call, Hit::Soft(DETAILS_CALL));
+        widgets::button_styled(
+            c,
+            cx.th,
+            buttons[0],
+            &format!("{} {number}", tr::CALL),
+            widgets::ButtonStyle::Call,
+            Hit::Soft(DETAILS_CALL),
+        );
     }
     fn deadline(&self, cx: &Cx) -> Option<u64> {
         self.info.deadline(cx)
@@ -430,11 +568,17 @@ struct Launcher {
     st: ListState,
     /// Apps' own icons already decoded, by app, with the picture each was
     /// decoded from (`None`: unusable).
-    files: std::collections::HashMap<String, (opendeskphone_state::Picture, Option<crate::image::Image>)>,
+    files: std::collections::HashMap<
+        String,
+        (opendeskphone_state::Picture, Option<crate::image::Image>),
+    >,
 }
 
 pub(crate) fn launcher() -> Box<dyn Screen> {
-    Box::new(Launcher { st: ListState::default(), files: std::collections::HashMap::new() })
+    Box::new(Launcher {
+        st: ListState::default(),
+        files: std::collections::HashMap::new(),
+    })
 }
 
 /// The largest icon decoded for the launcher.
@@ -478,11 +622,19 @@ impl Launcher {
     /// own app icons), else one of the phone's.
     fn app_icon(&mut self, th: &Theme, app: &opendeskphone_state::AppInfo) -> Option<AppIcon<'_>> {
         if !app.icon_png.is_empty() {
-            let (w, h) = th.icon("app-app").map(|i| (i.width() as u16, i.height() as u16)).unwrap_or((48, 48));
+            let (w, h) = th
+                .icon("app-app")
+                .map(|i| (i.width() as u16, i.height() as u16))
+                .unwrap_or((48, 48));
             // Decoded once, and again when the app is replaced by one with
             // another icon.
-            if self.files.get(&app.name).is_none_or(|(of, _)| *of != app.icon_png) {
-                let image = (app.icon_png.0.len() <= ICON_FILE_MAX).then(|| crate::image::decode_png(&app.icon_png.0));
+            if self
+                .files
+                .get(&app.name)
+                .is_none_or(|(of, _)| *of != app.icon_png)
+            {
+                let image = (app.icon_png.0.len() <= ICON_FILE_MAX)
+                    .then(|| crate::image::decode_png(&app.icon_png.0));
                 let image = match image {
                     Some(Ok(i)) => Some(i.fit(w, h)),
                     Some(Err(e)) => {
@@ -491,10 +643,15 @@ impl Launcher {
                     }
                     None => None,
                 };
-                self.files.insert(app.name.clone(), (app.icon_png.clone(), image));
+                self.files
+                    .insert(app.name.clone(), (app.icon_png.clone(), image));
             }
             if self.files.get(&app.name).is_some_and(|(_, i)| i.is_some()) {
-                return self.files.get(&app.name).and_then(|(_, i)| i.as_ref()).map(AppIcon::File);
+                return self
+                    .files
+                    .get(&app.name)
+                    .and_then(|(_, i)| i.as_ref())
+                    .map(AppIcon::File);
             }
         }
         builtin_app_icon(th, app).map(AppIcon::Builtin)
@@ -503,11 +660,19 @@ impl Launcher {
 
 impl Launcher {
     fn columns(th: &Theme) -> usize {
-        if th.gray { 1 } else if th.touch() { 3 } else { 4 }
+        if th.gray {
+            1
+        } else if th.touch() {
+            3
+        } else {
+            4
+        }
     }
     fn launch(&self, cx: &Cx) -> Nav {
         if let Some(a) = visible_apps(cx).get(self.st.selected) {
-            cx.post(Command::LaunchApp { name: a.name.clone() });
+            cx.post(Command::LaunchApp {
+                name: a.name.clone(),
+            });
         }
         Nav::Stay
     }
@@ -515,7 +680,10 @@ impl Launcher {
     /// Touch: the height of a cell of the grid: the icon, with its name
     /// under it.
     fn touch_cell_h(th: &Theme) -> i32 {
-        let icon = th.icon("app-app").map(|i| i.height()).unwrap_or(th.touch_min);
+        let icon = th
+            .icon("app-app")
+            .map(|i| i.height())
+            .unwrap_or(th.touch_min);
         th.pad * 2 + icon + th.pad + th.line_h + th.pad
     }
 
@@ -541,22 +709,46 @@ impl Launcher {
                 let cell = IRect::new(body.x + col * cell_w, y, cell_w, cell_h);
                 if let Some(icon) = self.app_icon(th, app) {
                     let (iw, ih) = icon.size();
-                    icon.draw(c, cell.x + (cell.w - iw) / 2, cell.y + th.pad * 2 + (icon_h - ih).max(0) / 2, th.fg);
+                    icon.draw(
+                        c,
+                        cell.x + (cell.w - iw) / 2,
+                        cell.y + th.pad * 2 + (icon_h - ih).max(0) / 2,
+                        th.fg,
+                    );
                 }
-                let label = IRect::new(cell.x + th.pad, cell.y + th.pad * 3 + icon_h, cell.w - th.pad * 2, th.line_h);
+                let label = IRect::new(
+                    cell.x + th.pad,
+                    cell.y + th.pad * 3 + icon_h,
+                    cell.w - th.pad * 2,
+                    th.line_h,
+                );
                 c.text_in(f, label, &app.display_name, th.fg, HAlign::Center);
                 c.hit(cell, Hit::Custom(i as u32));
             }
         }
         c.restore_clip(old);
         let at = st.top as i32 * cell_h + st.drag;
-        widgets::scroll_bar(c, th, body, total_rows as i32 * cell_h, visible_rows as i32 * cell_h, at);
+        widgets::scroll_bar(
+            c,
+            th,
+            body,
+            total_rows as i32 * cell_h,
+            visible_rows as i32 * cell_h,
+            at,
+        );
     }
 }
 
 impl Screen for Launcher {
     fn title_bar(&self, cx: &Cx) -> Option<String> {
-        Some(if cx.th.touch() { tr::APPS } else { tr::APPLICATIONS }.into())
+        Some(
+            if cx.th.touch() {
+                tr::APPS
+            } else {
+                tr::APPLICATIONS
+            }
+            .into(),
+        )
     }
     fn name(&self) -> String {
         "apps".into()
@@ -622,7 +814,13 @@ impl Screen for Launcher {
             if th.touch() {
                 empty_state(c, th, body, tr::NO_APPS_TOUCH, tr::NO_APPS_HINT);
             } else {
-                c.text_in(th.font(Font::Normal), body, tr::NO_APPS, th.secondary, HAlign::Center);
+                c.text_in(
+                    th.font(Font::Normal),
+                    body,
+                    tr::NO_APPS,
+                    th.secondary,
+                    HAlign::Center,
+                );
             }
             return;
         }
@@ -635,18 +833,37 @@ impl Screen for Launcher {
             let row_h = (th.row_h).max(24 + 2).min(body.h / 3);
             let f = th.font(Font::Normal);
             let mut st = self.st;
-            widgets::list(c, th, widgets::body_rows(th, body), apps.len(), &mut st, row_h, true, |c, r, i, sel, fg| {
-                let (ic, rest) = r.split_left(row_h + 6);
-                if let Some(icon) = self.app_icon(th, apps[i]) {
-                    let (iw, ih) = icon.size();
-                    // The gray app icons are opaque four-level bitmaps.
-                    if sel {
-                        c.fill(IRect::new(ic.x + 2, ic.y + 1, iw + 2, r.h - 2), th.bg);
+            widgets::list(
+                c,
+                th,
+                widgets::body_rows(th, body),
+                apps.len(),
+                &mut st,
+                row_h,
+                true,
+                |c, r, i, sel, fg| {
+                    let (ic, rest) = r.split_left(row_h + 6);
+                    if let Some(icon) = self.app_icon(th, apps[i]) {
+                        let (iw, ih) = icon.size();
+                        // The gray app icons are opaque four-level bitmaps.
+                        if sel {
+                            c.fill(IRect::new(ic.x + 2, ic.y + 1, iw + 2, r.h - 2), th.bg);
+                        }
+                        icon.draw(c, ic.x + 3, ic.y + (r.h - ih) / 2, fg);
                     }
-                    icon.draw(c, ic.x + 3, ic.y + (r.h - ih) / 2, fg);
-                }
-                c.text_in(f, IRect { x: rest.x + 4, w: rest.w - 4, ..rest }, &apps[i].display_name, fg, HAlign::Left);
-            });
+                    c.text_in(
+                        f,
+                        IRect {
+                            x: rest.x + 4,
+                            w: rest.w - 4,
+                            ..rest
+                        },
+                        &apps[i].display_name,
+                        fg,
+                        HAlign::Left,
+                    );
+                },
+            );
             self.st = st;
             return;
         }
@@ -664,9 +881,19 @@ impl Screen for Launcher {
         }
         let f = th.font(Font::Small);
         let old = c.push_clip(body);
-        for (i, app) in apps.iter().enumerate().skip(self.st.top * cols).take(visible_rows * cols) {
+        for (i, app) in apps
+            .iter()
+            .enumerate()
+            .skip(self.st.top * cols)
+            .take(visible_rows * cols)
+        {
             let (cx_, cy) = ((i % cols) as i32, (i / cols - self.st.top) as i32);
-            let cell = IRect::new(body.x + cx_ * cell_w, body.y + cy * cell_h + 2, cell_w, cell_h - 2);
+            let cell = IRect::new(
+                body.x + cx_ * cell_w,
+                body.y + cy * cell_h + 2,
+                cell_w,
+                cell_h - 2,
+            );
             let sel = i == self.st.selected;
             if sel {
                 c.fill_round(cell.inset_xy(4, 1), 8, th.sel_bg);
@@ -674,21 +901,42 @@ impl Screen for Launcher {
             if let Some(icon) = self.app_icon(th, app) {
                 let (iw, ih) = icon.size();
                 // A smaller picture sits in the middle of the icon's box.
-                icon.draw(c, cell.x + (cell.w - iw) / 2, cell.y + 6 + (48 - ih).max(0) / 2, th.fg);
+                icon.draw(
+                    c,
+                    cell.x + (cell.w - iw) / 2,
+                    cell.y + 6 + (48 - ih).max(0) / 2,
+                    th.fg,
+                );
             }
-            c.text_in(f, IRect::new(cell.x + 6, cell.y + 56, cell.w - 12, th.line_h - 4), &app.display_name, if sel { th.sel_fg } else { th.fg }, HAlign::Center);
+            c.text_in(
+                f,
+                IRect::new(cell.x + 6, cell.y + 56, cell.w - 12, th.line_h - 4),
+                &app.display_name,
+                if sel { th.sel_fg } else { th.fg },
+                HAlign::Center,
+            );
         }
         c.restore_clip(old);
         let total_rows = apps.len().div_ceil(cols);
-        widgets::scroll_bar(c, th, body, total_rows as i32, visible_rows as i32, self.st.top as i32);
+        widgets::scroll_bar(
+            c,
+            th,
+            body,
+            total_rows as i32,
+            visible_rows as i32,
+            self.st.top as i32,
+        );
     }
 }
 
 // --------------------------------------------------------------- forward
 
 /// The forward rules, in the order shown.
-const FORWARD_RULES: [(ForwardKind, &str); 3] =
-    [(ForwardKind::Always, tr::FWD_ALWAYS), (ForwardKind::Busy, tr::FWD_BUSY), (ForwardKind::NoAnswer, tr::FWD_NO_ANSWER)];
+const FORWARD_RULES: [(ForwardKind, &str); 3] = [
+    (ForwardKind::Always, tr::FWD_ALWAYS),
+    (ForwardKind::Busy, tr::FWD_BUSY),
+    (ForwardKind::NoAnswer, tr::FWD_NO_ANSWER),
+];
 
 /// The number a forward rule forwards to now (empty: off).
 fn forward_target(f: &opendeskphone_state::Forward, kind: ForwardKind) -> &str {
@@ -709,7 +957,11 @@ fn forward_target(f: &opendeskphone_state::Forward, kind: ForwardKind) -> &str {
 /// rule with no number asks for one first.  (Do Not Disturb is in the
 /// menu, and on the home screen.)
 pub(crate) fn forward_menu() -> Box<dyn Screen> {
-    Box::new(ForwardScreen { keys: keyed_forward_menu(), numbers: Default::default(), st: ListState::default() })
+    Box::new(ForwardScreen {
+        keys: keyed_forward_menu(),
+        numbers: Default::default(),
+        st: ListState::default(),
+    })
 }
 
 struct ForwardScreen {
@@ -762,14 +1014,24 @@ impl ForwardScreen {
         let (kind, label) = FORWARD_RULES[i];
         let numbers = self.numbers.clone();
         let current = numbers.lock().unwrap_or_else(|p| p.into_inner())[i].clone();
-        EditScreen::boxed("forward_edit", format!("{}: {}", tr::FWD_NUMBER, label), &current, InputMode::Dial, move |cx, text| {
-            let text = text.trim().to_string();
-            numbers.lock().unwrap_or_else(|p| p.into_inner())[i] = text.clone();
-            if switching_on || !forward_target(&cx.st.features.forward, kind).is_empty() {
-                cx.post(Command::SetForward { kind, target: text, no_answer_secs: None });
-            }
-            Nav::Pop
-        })
+        EditScreen::boxed(
+            "forward_edit",
+            format!("{}: {}", tr::FWD_NUMBER, label),
+            &current,
+            InputMode::Dial,
+            move |cx, text| {
+                let text = text.trim().to_string();
+                numbers.lock().unwrap_or_else(|p| p.into_inner())[i] = text.clone();
+                if switching_on || !forward_target(&cx.st.features.forward, kind).is_empty() {
+                    cx.post(Command::SetForward {
+                        kind,
+                        target: text,
+                        no_answer_secs: None,
+                    });
+                }
+                Nav::Pop
+            },
+        )
     }
 
     /// Touch: rule `i` switched the other way.
@@ -777,9 +1039,17 @@ impl ForwardScreen {
         let kind = FORWARD_RULES[i].0;
         let number = self.numbers(cx)[i].clone();
         if !forward_target(&cx.st.features.forward, kind).is_empty() {
-            cx.post(Command::SetForward { kind, target: String::new(), no_answer_secs: None });
+            cx.post(Command::SetForward {
+                kind,
+                target: String::new(),
+                no_answer_secs: None,
+            });
         } else if !number.is_empty() {
-            cx.post(Command::SetForward { kind, target: number, no_answer_secs: None });
+            cx.post(Command::SetForward {
+                kind,
+                target: number,
+                no_answer_secs: None,
+            });
         } else {
             return Nav::Push(self.entry(i, true));
         }
@@ -789,13 +1059,21 @@ impl ForwardScreen {
 
 impl Screen for ForwardScreen {
     fn title_bar(&self, cx: &Cx) -> Option<String> {
-        if cx.th.touch() { Some(tr::CALL_FORWARD.into()) } else { self.keys.title_bar(cx) }
+        if cx.th.touch() {
+            Some(tr::CALL_FORWARD.into())
+        } else {
+            self.keys.title_bar(cx)
+        }
     }
     fn name(&self) -> String {
         "forward".into()
     }
     fn softkeys(&self, cx: &Cx) -> Vec<Soft> {
-        if cx.th.touch() { Vec::new() } else { self.keys.softkeys(cx) }
+        if cx.th.touch() {
+            Vec::new()
+        } else {
+            self.keys.softkeys(cx)
+        }
     }
     fn softkey(&mut self, cx: &Cx, id: u32) -> Nav {
         self.keys.softkey(cx, id)
@@ -804,7 +1082,11 @@ impl Screen for ForwardScreen {
         if !cx.th.touch() {
             return self.keys.key(cx, key);
         }
-        if key == Key::Cancel { Nav::Pop } else { Nav::Ignored }
+        if key == Key::Cancel {
+            Nav::Pop
+        } else {
+            Nav::Ignored
+        }
     }
     fn list_state(&mut self, cx: &Cx) -> Option<(&mut ListState, usize)> {
         if !cx.th.touch() {
@@ -817,7 +1099,9 @@ impl Screen for ForwardScreen {
         if !cx.th.touch() {
             return self.keys.tap(cx, hit, x, y);
         }
-        let Hit::Row { row, .. } = hit else { return Nav::Ignored };
+        let Hit::Row { row, .. } = hit else {
+            return Nav::Ignored;
+        };
         match self.rows(cx).get(row as usize) {
             Some(ForwardRow::Rule(i)) => self.toggle(cx, *i),
             Some(ForwardRow::Number(i)) => Nav::Push(self.entry(*i, false)),
@@ -834,22 +1118,64 @@ impl Screen for ForwardScreen {
         let numbers = self.numbers(cx);
         let f = th.font(Font::Normal);
         let fwd = &cx.st.features.forward;
-        widgets::list(c, th, widgets::body_rows(th, body), rows.len(), &mut self.st, th.row_h, false, |c, r, i, _, fg| {
-            let r = IRect { x: r.x + th.title_pad, w: r.w - th.title_pad - th.pad, ..r };
-            match rows[i] {
-                ForwardRow::Rule(k) => {
-                    let (kind, label) = FORWARD_RULES[k];
-                    // (Where a menu's switch is.)
-                    let at = widgets::switch(c, th, IRect { w: r.w - th.pad, ..r }, !forward_target(fwd, kind).is_empty());
-                    c.text_in(f, IRect { w: at.x - th.pad - r.x, ..r }, label, fg, HAlign::Left);
+        widgets::list(
+            c,
+            th,
+            widgets::body_rows(th, body),
+            rows.len(),
+            &mut self.st,
+            th.row_h,
+            false,
+            |c, r, i, _, fg| {
+                let r = IRect {
+                    x: r.x + th.title_pad,
+                    w: r.w - th.title_pad - th.pad,
+                    ..r
+                };
+                match rows[i] {
+                    ForwardRow::Rule(k) => {
+                        let (kind, label) = FORWARD_RULES[k];
+                        // (Where a menu's switch is.)
+                        let at = widgets::switch(
+                            c,
+                            th,
+                            IRect {
+                                w: r.w - th.pad,
+                                ..r
+                            },
+                            !forward_target(fwd, kind).is_empty(),
+                        );
+                        c.text_in(
+                            f,
+                            IRect {
+                                w: at.x - th.pad - r.x,
+                                ..r
+                            },
+                            label,
+                            fg,
+                            HAlign::Left,
+                        );
+                    }
+                    // Under its rule, set in.
+                    ForwardRow::Number(k) => {
+                        let r = IRect {
+                            x: r.x + th.title_pad,
+                            w: r.w - th.title_pad,
+                            ..r
+                        };
+                        widgets::key_value(
+                            c,
+                            th,
+                            r,
+                            tr::FWD_CHANGE_NUMBER,
+                            &numbers[k],
+                            fg,
+                            th.secondary,
+                        );
+                    }
                 }
-                // Under its rule, set in.
-                ForwardRow::Number(k) => {
-                    let r = IRect { x: r.x + th.title_pad, w: r.w - th.title_pad, ..r };
-                    widgets::key_value(c, th, r, tr::FWD_CHANGE_NUMBER, &numbers[k], fg, th.secondary);
-                }
-            }
-        });
+            },
+        );
     }
 }
 
@@ -857,12 +1183,26 @@ fn keyed_forward_menu() -> Box<dyn Screen> {
     fn rule(label: &'static str, kind: ForwardKind, current: &str) -> Item {
         let cur = current.to_string();
         Item::new(label, move |_| {
-            Nav::Push(EditScreen::boxed("forward_edit", format!("{}: {}", tr::FWD_NUMBER, label), &cur, InputMode::Dial, move |cx, text| {
-                cx.post(Command::SetForward { kind, target: text.trim().to_string(), no_answer_secs: None });
-                Nav::Pop
-            }))
+            Nav::Push(EditScreen::boxed(
+                "forward_edit",
+                format!("{}: {}", tr::FWD_NUMBER, label),
+                &cur,
+                InputMode::Dial,
+                move |cx, text| {
+                    cx.post(Command::SetForward {
+                        kind,
+                        target: text.trim().to_string(),
+                        no_answer_secs: None,
+                    });
+                    Nav::Pop
+                },
+            ))
         })
-        .value(if current.is_empty() { tr::OFF.to_string() } else { current.to_string() })
+        .value(if current.is_empty() {
+            tr::OFF.to_string()
+        } else {
+            current.to_string()
+        })
     }
     Menu::boxed("forward", tr::CALL_FORWARD, |cx| {
         let f = &cx.st.features.forward;
@@ -871,7 +1211,9 @@ fn keyed_forward_menu() -> Box<dyn Screen> {
             rule(tr::FWD_BUSY, ForwardKind::Busy, &f.busy),
             rule(tr::FWD_NO_ANSWER, ForwardKind::NoAnswer, &f.no_answer),
             Item::new(tr::DO_NOT_DISTURB, |cx| {
-                cx.post(Command::SetDnd { on: !cx.st.features.dnd });
+                cx.post(Command::SetDnd {
+                    on: !cx.st.features.dnd,
+                });
                 Nav::Stay
             })
             .value(if cx.st.features.dnd { tr::ON } else { tr::OFF }),
@@ -888,7 +1230,9 @@ fn keyed_forward_menu() -> Box<dyn Screen> {
 /// Touch: with none of those, a sentence says so and where groups come
 /// from.
 pub(crate) fn paging() -> Box<dyn Screen> {
-    Box::new(PagingScreen { menu: paging_menu() })
+    Box::new(PagingScreen {
+        menu: paging_menu(),
+    })
 }
 
 struct PagingScreen {
@@ -921,7 +1265,12 @@ impl Screen for PagingScreen {
         self.menu.draw(cx, c, area);
         let p = &cx.st.paging;
         let idle = p.activity == opendeskphone_state::PageActivity::Idle;
-        if cx.th.touch() && idle && p.broadcasts.is_empty() && p.error.is_empty() && !cx.st.calls.live().any(|c| c.paging) {
+        if cx.th.touch()
+            && idle
+            && p.broadcasts.is_empty()
+            && p.error.is_empty()
+            && !cx.st.calls.live().any(|c| c.paging)
+        {
             empty_state(c, cx.th, area, tr::NO_PAGE_GROUPS, tr::NO_PAGE_GROUPS_HINT);
         }
     }
@@ -962,7 +1311,10 @@ fn paging_menu() -> Box<dyn Screen> {
             }
         }
         for c in cx.st.calls.live().filter(|c| c.paging) {
-            items.push(Item::new(c.remote.display().to_string(), |_| Nav::Stay).value(calls::call_status(c, cx.now_ms).0));
+            items.push(
+                Item::new(c.remote.display().to_string(), |_| Nav::Stay)
+                    .value(calls::call_status(c, cx.now_ms).0),
+            );
         }
         if !paging.error.is_empty() {
             items.push(Item::new(paging.error.clone(), |_| Nav::Stay));
@@ -992,10 +1344,16 @@ pub(crate) fn settings() -> Box<dyn Screen> {
 fn edit_setting(label: &'static str, id: &'static str, current: String, mode: InputMode) -> Item {
     let cur = current.clone();
     Item::new(label, move |_| {
-        Nav::Push(EditScreen::boxed("setting_edit", label, &cur, mode, move |cx, text| {
-            set(cx, id, text.trim());
-            Nav::Pop
-        }))
+        Nav::Push(EditScreen::boxed(
+            "setting_edit",
+            label,
+            &cur,
+            mode,
+            move |cx, text| {
+                set(cx, id, text.trim());
+                Nav::Pop
+            },
+        ))
     })
     .value(current)
 }
@@ -1009,7 +1367,11 @@ pub(crate) fn network_menu() -> Box<dyn Screen> {
         let n = &cx.st.network;
         let dhcp = cx.cfg.network_dhcp;
         let ip = n.ipv4.address.map(|a| a.to_string()).unwrap_or_default();
-        let mask = if n.ipv4.address.is_some() { prefix_to_mask(n.ipv4.prefix_len) } else { String::new() };
+        let mask = if n.ipv4.address.is_some() {
+            prefix_to_mask(n.ipv4.prefix_len)
+        } else {
+            String::new()
+        };
         let gw = n.ipv4.gateway.map(|a| a.to_string()).unwrap_or_default();
         let dns = |i: usize| n.dns.get(i).map(|a| a.to_string()).unwrap_or_default();
         // Stock's vocabulary; anything but these two is no VLAN.
@@ -1019,16 +1381,43 @@ pub(crate) fn network_menu() -> Box<dyn Screen> {
             "LLDP" => tr::VLAN_LLDP,
             _ => tr::VLAN_NONE,
         };
-        let mut v = vec![Item::new(tr::ADDRESSING, move |cx| {
-            set(cx, "network_enable_dhcp", if dhcp { "0" } else { "1" });
-            Nav::Stay
-        })
-        .value(if dhcp { tr::DHCP } else { tr::STATIC })];
-        v.push(edit_setting(tr::IP_ADDRESS, "network_static_ip_address", ip, InputMode::Numeric));
-        v.push(edit_setting(tr::SUBNET_MASK, "network_subnet_mask", mask, InputMode::Numeric));
-        v.push(edit_setting(tr::GATEWAY, "network_default_gateway", gw, InputMode::Numeric));
-        v.push(edit_setting(tr::DNS1, "network_primary_dns_server", dns(0), InputMode::Numeric));
-        v.push(edit_setting(tr::DNS2, "network_secondary_dns_server", dns(1), InputMode::Numeric));
+        let mut v = vec![
+            Item::new(tr::ADDRESSING, move |cx| {
+                set(cx, "network_enable_dhcp", if dhcp { "0" } else { "1" });
+                Nav::Stay
+            })
+            .value(if dhcp { tr::DHCP } else { tr::STATIC }),
+        ];
+        v.push(edit_setting(
+            tr::IP_ADDRESS,
+            "network_static_ip_address",
+            ip,
+            InputMode::Numeric,
+        ));
+        v.push(edit_setting(
+            tr::SUBNET_MASK,
+            "network_subnet_mask",
+            mask,
+            InputMode::Numeric,
+        ));
+        v.push(edit_setting(
+            tr::GATEWAY,
+            "network_default_gateway",
+            gw,
+            InputMode::Numeric,
+        ));
+        v.push(edit_setting(
+            tr::DNS1,
+            "network_primary_dns_server",
+            dns(0),
+            InputMode::Numeric,
+        ));
+        v.push(edit_setting(
+            tr::DNS2,
+            "network_secondary_dns_server",
+            dns(1),
+            InputMode::Numeric,
+        ));
         v.push(
             Item::new(tr::VLAN_MODE, move |cx| {
                 // Cycle NONE -> LLDP -> MANUAL (the stock vocabulary).
@@ -1052,26 +1441,44 @@ pub(crate) fn network_menu() -> Box<dyn Screen> {
             cx.post(Command::ReconfigureNetwork);
             Nav::Pop
         }));
-        v.push(Item::new(if cx.th.touch() { tr::NETWORK_STATUS } else { tr::STATUS }, |_| Nav::Push(network_status())));
+        v.push(Item::new(
+            if cx.th.touch() {
+                tr::NETWORK_STATUS
+            } else {
+                tr::STATUS
+            },
+            |_| Nav::Push(network_status()),
+        ));
         if wifi::available(cx.st) {
             let joined = match &n.wifi.status {
                 opendeskphone_state::WifiStatus::Connected { ssid, .. } => ssid.clone(),
                 _ => String::new(),
             };
-            v.insert(0, Item::new(tr::WIFI, |_| Nav::Push(wifi::screen())).value(joined));
+            v.insert(
+                0,
+                Item::new(tr::WIFI, |_| Nav::Push(wifi::screen())).value(joined),
+            );
         }
         v
     })
 }
 
 pub(crate) fn prefix_to_mask(prefix: u8) -> String {
-    let bits: u32 = if prefix == 0 { 0 } else { u32::MAX << (32 - prefix.min(32) as u32) };
+    let bits: u32 = if prefix == 0 {
+        0
+    } else {
+        u32::MAX << (32 - prefix.min(32) as u32)
+    };
     std::net::Ipv4Addr::from(bits).to_string()
 }
 
 fn link_text(l: &opendeskphone_state::PortLink) -> String {
     if l.up {
-        format!("{} Mb/s {}", l.speed, if l.full_duplex { "full" } else { "half" })
+        format!(
+            "{} Mb/s {}",
+            l.speed,
+            if l.full_duplex { "full" } else { "half" }
+        )
     } else {
         tr::LINK_DOWN.to_string()
     }
@@ -1082,16 +1489,30 @@ pub(crate) fn network_status() -> Box<dyn Screen> {
         let n = &cx.st.network;
         let mut v = Vec::new();
         if wifi::available(cx.st) {
-            let uplink = if n.uplink == opendeskphone_state::Uplink::Wifi { tr::WIFI } else { tr::ETHERNET };
+            let uplink = if n.uplink == opendeskphone_state::Uplink::Wifi {
+                tr::WIFI
+            } else {
+                tr::ETHERNET
+            };
             v.push((tr::CONNECTION.to_string(), uplink.to_string()));
-            if let opendeskphone_state::WifiStatus::Connected { ssid, signal_dbm, .. } = &n.wifi.status {
+            if let opendeskphone_state::WifiStatus::Connected {
+                ssid, signal_dbm, ..
+            } = &n.wifi.status
+            {
                 v.push((tr::WIFI_NETWORK.to_string(), ssid.clone()));
                 v.push((tr::SIGNAL.to_string(), wifi::signal_text(*signal_dbm)));
             }
         }
         v.extend([
             (tr::LINK.to_string(), link_text(&n.lan)),
-            (tr::PC_PORT.to_string(), if n.pc_port_enabled { link_text(&n.pc) } else { tr::DISABLED.to_string() }),
+            (
+                tr::PC_PORT.to_string(),
+                if n.pc_port_enabled {
+                    link_text(&n.pc)
+                } else {
+                    tr::DISABLED.to_string()
+                },
+            ),
             (
                 tr::ADDRESSING.to_string(),
                 match n.ipv4.source {
@@ -1103,22 +1524,40 @@ pub(crate) fn network_status() -> Box<dyn Screen> {
             ),
             (
                 tr::IP_ADDRESS.to_string(),
-                n.ipv4.address.map(|a| format!("{a}/{}", n.ipv4.prefix_len)).unwrap_or_else(|| tr::NOT_SET.into()),
+                n.ipv4
+                    .address
+                    .map(|a| format!("{a}/{}", n.ipv4.prefix_len))
+                    .unwrap_or_else(|| tr::NOT_SET.into()),
             ),
-            (tr::GATEWAY.to_string(), n.ipv4.gateway.map(|a| a.to_string()).unwrap_or_else(|| tr::NOT_SET.into())),
+            (
+                tr::GATEWAY.to_string(),
+                n.ipv4
+                    .gateway
+                    .map(|a| a.to_string())
+                    .unwrap_or_else(|| tr::NOT_SET.into()),
+            ),
         ]);
         for d in &n.dns {
             v.push((tr::DNS.to_string(), d.to_string()));
         }
         for a in &n.ipv6 {
-            v.push(("IPv6".to_string(), format!("{}/{}", a.address, a.prefix_len)));
+            v.push((
+                "IPv6".to_string(),
+                format!("{}/{}", a.address, a.prefix_len),
+            ));
         }
         v.push((
             tr::VLAN.to_string(),
-            n.vlan.voice_id.map(|v| v.to_string()).unwrap_or_else(|| tr::VLAN_NONE.to_string()),
+            n.vlan
+                .voice_id
+                .map(|v| v.to_string())
+                .unwrap_or_else(|| tr::VLAN_NONE.to_string()),
         ));
         if let Some(l) = &n.lldp {
-            v.push(("LLDP".to_string(), format!("{} {}", l.system_name, l.port_id)));
+            v.push((
+                "LLDP".to_string(),
+                format!("{} {}", l.system_name, l.port_id),
+            ));
         }
         v.push((tr::MAC.to_string(), cx.st.system.mac_string()));
         if !n.detail.is_empty() {
@@ -1132,7 +1571,14 @@ pub(crate) fn accounts() -> Box<dyn Screen> {
     Info::boxed("accounts", tr::ACCOUNTS, |cx| {
         let mut v = Vec::new();
         for a in &cx.st.accounts.accounts {
-            v.push((if a.label.is_empty() { a.user.clone() } else { a.label.clone() }, String::new()));
+            v.push((
+                if a.label.is_empty() {
+                    a.user.clone()
+                } else {
+                    a.label.clone()
+                },
+                String::new(),
+            ));
             v.push((tr::USER.to_string(), a.user.clone()));
             v.push((tr::SERVER.to_string(), format!("{}:{}", a.server, a.port)));
             v.push((
@@ -1157,28 +1603,43 @@ fn display_menu() -> Box<dyn Screen> {
     Menu::boxed("display", tr::DISPLAY, |cx| {
         // The setting and the raw level are related by the stock table.
         let model = cx.model;
-        let setting = move |raw: u8| opendeskphone_hal::backlight_setting(model, opendeskphone_hal::Screen::Main, raw);
-        let mut v = vec![Item::new(tr::BRIGHTNESS, move |_| {
-            Nav::Push(
-                Level::boxed(
-                    tr::BRIGHTNESS,
-                    opendeskphone_hal::BRIGHTNESS_SETTING_MAX,
-                    move |cx| setting(cx.st.ui.backlight_level),
-                    move |cx, v| {
-                        cx.post(Command::SetBacklight { level: opendeskphone_hal::backlight_level(model, opendeskphone_hal::Screen::Main, v) })
-                    },
+        let setting = move |raw: u8| {
+            opendeskphone_hal::backlight_setting(model, opendeskphone_hal::Screen::Main, raw)
+        };
+        let mut v = vec![
+            Item::new(tr::BRIGHTNESS, move |_| {
+                Nav::Push(
+                    Level::boxed(
+                        tr::BRIGHTNESS,
+                        opendeskphone_hal::BRIGHTNESS_SETTING_MAX,
+                        move |cx| setting(cx.st.ui.backlight_level),
+                        move |cx, v| {
+                            cx.post(Command::SetBacklight {
+                                level: opendeskphone_hal::backlight_level(
+                                    model,
+                                    opendeskphone_hal::Screen::Main,
+                                    v,
+                                ),
+                            })
+                        },
+                    )
+                    .with_commit(|cx, v| set(cx, "brightness", v.to_string())),
                 )
-                .with_commit(|cx, v| set(cx, "brightness", v.to_string())),
-            )
-        })
-        .value(format!("{}", setting(cx.st.ui.backlight_level)))];
+            })
+            .value(format!("{}", setting(cx.st.ui.backlight_level))),
+        ];
         if cx.th.gray {
             let cmax = cx.cfg.contrast_max.max(1);
             v.push(
                 Item::new(tr::CONTRAST, move |_| {
                     Nav::Push(
-                        Level::boxed(tr::CONTRAST, cmax, |cx| cx.st.ui.contrast, |cx, v| cx.post(Command::SetContrast { level: v }))
-                            .with_commit(|cx, v| set(cx, "contrast", v.to_string())),
+                        Level::boxed(
+                            tr::CONTRAST,
+                            cmax,
+                            |cx| cx.st.ui.contrast,
+                            |cx, v| cx.post(Command::SetContrast { level: v }),
+                        )
+                        .with_commit(|cx, v| set(cx, "contrast", v.to_string())),
                     )
                 })
                 .value(cx.st.ui.contrast.to_string()),
@@ -1196,8 +1657,13 @@ fn display_menu() -> Box<dyn Screen> {
         v.push(
             Item::new(tr::DIM_LEVEL, |_| {
                 Nav::Push(
-                    Level::boxed(tr::DIM_LEVEL, opendeskphone_hal::BRIGHTNESS_SETTING_MAX, |cx| cx.cfg.backlight_dim_level, |_, _| {})
-                        .with_commit(|cx, v| set(cx, "backlight_dim_level", v.to_string())),
+                    Level::boxed(
+                        tr::DIM_LEVEL,
+                        opendeskphone_hal::BRIGHTNESS_SETTING_MAX,
+                        |cx| cx.cfg.backlight_dim_level,
+                        |_, _| {},
+                    )
+                    .with_commit(|cx, v| set(cx, "backlight_dim_level", v.to_string())),
                 )
             })
             .value(cx.cfg.backlight_dim_level.to_string()),
@@ -1205,9 +1671,17 @@ fn display_menu() -> Box<dyn Screen> {
         // Touch: a choice of a few times; the other skins type the seconds.
         let timeout = cx.cfg.backlight_timeout_secs;
         if cx.th.touch() {
-            v.push(Item::new(tr::BACKLIGHT_TIMEOUT, |_| Nav::Push(backlight_timeouts())).value(timeout_text(timeout)));
+            v.push(
+                Item::new(tr::BACKLIGHT_TIMEOUT, |_| Nav::Push(backlight_timeouts()))
+                    .value(timeout_text(timeout)),
+            );
         } else {
-            v.push(edit_setting(tr::BACKLIGHT_TIMEOUT, "backlight_timeout", timeout.to_string(), InputMode::Digits));
+            v.push(edit_setting(
+                tr::BACKLIGHT_TIMEOUT,
+                "backlight_timeout",
+                timeout.to_string(),
+                InputMode::Digits,
+            ));
         }
         // Gray screens have no themes.
         if !cx.th.gray {
@@ -1238,8 +1712,15 @@ fn backlight_timeouts() -> Box<dyn Screen> {
     Box::new(Choices {
         name: "backlight_timeout",
         title: tr::BACKLIGHT_TIMEOUT,
-        choices: BACKLIGHT_TIMEOUTS.iter().map(|s| timeout_text(*s)).collect(),
-        current: Box::new(|cx| BACKLIGHT_TIMEOUTS.iter().position(|s| *s == cx.cfg.backlight_timeout_secs)),
+        choices: BACKLIGHT_TIMEOUTS
+            .iter()
+            .map(|s| timeout_text(*s))
+            .collect(),
+        current: Box::new(|cx| {
+            BACKLIGHT_TIMEOUTS
+                .iter()
+                .position(|s| *s == cx.cfg.backlight_timeout_secs)
+        }),
         choose: Box::new(|cx, i| set(cx, "backlight_timeout", BACKLIGHT_TIMEOUTS[i].to_string())),
         chosen: None,
         st: ListState::default(),
@@ -1282,7 +1763,11 @@ impl Screen for Choices {
         }
     }
     fn key(&mut self, _cx: &Cx, key: Key) -> Nav {
-        if key == Key::Cancel { Nav::Pop } else { Nav::Ignored }
+        if key == Key::Cancel {
+            Nav::Pop
+        } else {
+            Nav::Ignored
+        }
     }
     fn draw(&mut self, cx: &Cx, c: &mut Canvas, body: IRect) {
         let th = cx.th;
@@ -1290,15 +1775,24 @@ impl Screen for Choices {
         let checked = self.chosen.or_else(|| (self.current)(cx));
         let f = th.font(Font::Normal);
         let choices = &self.choices;
-        widgets::list(c, th, widgets::body_rows(th, body), choices.len(), &mut self.st, th.row_h, false, |c, r, i, _, fg| {
-            let (mark, rest) = r.split_left(th.back_w);
-            if Some(i) == checked
-                && let Some(icon) = th.icon("ok")
-            {
-                c.icon_in(icon, mark, th.accent);
-            }
-            c.text_in(f, rest, &choices[i], fg, HAlign::Left);
-        });
+        widgets::list(
+            c,
+            th,
+            widgets::body_rows(th, body),
+            choices.len(),
+            &mut self.st,
+            th.row_h,
+            false,
+            |c, r, i, _, fg| {
+                let (mark, rest) = r.split_left(th.back_w);
+                if Some(i) == checked
+                    && let Some(icon) = th.icon("ok")
+                {
+                    c.icon_in(icon, mark, th.accent);
+                }
+                c.text_in(f, rest, &choices[i], fg, HAlign::Left);
+            },
+        );
     }
 }
 
@@ -1334,8 +1828,16 @@ struct Themes {
 /// The theme selector, with the theme in use selected.
 pub(crate) fn themes(cfg: &crate::UiConfig) -> Box<dyn Screen> {
     let current = crate::wallpaper::find_or_default(&cfg.theme).id;
-    let selected = crate::wallpaper::all().iter().position(|w| w.id == current).unwrap_or(0);
-    Box::new(Themes { selected, st: ListState::default(), rows: IRect::default(), follow: true })
+    let selected = crate::wallpaper::all()
+        .iter()
+        .position(|w| w.id == current)
+        .unwrap_or(0);
+    Box::new(Themes {
+        selected,
+        st: ListState::default(),
+        rows: IRect::default(),
+        follow: true,
+    })
 }
 
 /// Touch: how many themes the selector's sheet shows at once.
@@ -1367,7 +1869,14 @@ impl Themes {
         let all = crate::wallpaper::all();
         let (preview, sheet) = area.split_bottom(th.title_h + THEME_ROWS * th.row_h);
         let old = c.push_clip(preview);
-        idle::Idle.draw(&Cx { idle_view: None, ..*cx }, c, preview);
+        idle::Idle.draw(
+            &Cx {
+                idle_view: None,
+                ..*cx
+            },
+            c,
+            preview,
+        );
         c.restore_clip(old);
         // The idle screen is to be looked at only: its lines are not the
         // line keys here.
@@ -1381,22 +1890,38 @@ impl Themes {
             // The selection second from the top, with the theme before it
             // above it.
             self.follow = false;
-            self.st.top = self.selected.saturating_sub(1).min(all.len().saturating_sub(THEME_ROWS as usize));
+            self.st.top = self
+                .selected
+                .saturating_sub(1)
+                .min(all.len().saturating_sub(THEME_ROWS as usize));
             self.st.drag = 0;
         }
         // The theme touched last is the one in use (or, fixed by the
         // server, the one shown); there is no highlight to move.
-        let checked = if cx.cfg.theme_locked { crate::wallpaper::find_or_default(&cx.cfg.theme).id } else { self.selected().id };
+        let checked = if cx.cfg.theme_locked {
+            crate::wallpaper::find_or_default(&cx.cfg.theme).id
+        } else {
+            self.selected().id
+        };
         let f = th.font(Font::Normal);
-        widgets::list(c, th, rows, all.len(), &mut self.st, th.row_h, false, |c, r, i, _, fg| {
-            let (mark, rest) = r.split_left(th.back_w);
-            if all[i].id == checked
-                && let Some(icon) = th.icon("ok")
-            {
-                c.icon_in(icon, mark, th.accent);
-            }
-            c.text_in(f, rest, all[i].name, fg, HAlign::Left);
-        });
+        widgets::list(
+            c,
+            th,
+            rows,
+            all.len(),
+            &mut self.st,
+            th.row_h,
+            false,
+            |c, r, i, _, fg| {
+                let (mark, rest) = r.split_left(th.back_w);
+                if all[i].id == checked
+                    && let Some(icon) = th.icon("ok")
+                {
+                    c.icon_in(icon, mark, th.accent);
+                }
+                c.text_in(f, rest, all[i].name, fg, HAlign::Left);
+            },
+        );
     }
 }
 
@@ -1419,7 +1944,11 @@ impl Screen for Themes {
             return Vec::new();
         }
         // A theme the provisioning server fixed can be looked at only.
-        let select = if cx.cfg.theme_locked { soft(0, "") } else { soft(1, tr::SELECT) };
+        let select = if cx.cfg.theme_locked {
+            soft(0, "")
+        } else {
+            soft(1, tr::SELECT)
+        };
         vec![select, soft(0, ""), soft(0, ""), soft(4, tr::BACK)]
     }
     fn list_state(&mut self, _cx: &Cx) -> Option<(&mut ListState, usize)> {
@@ -1437,7 +1966,9 @@ impl Screen for Themes {
             Hit::Row { row, .. } if (row as usize) < crate::wallpaper::all().len() => {
                 self.selected = row as usize;
                 if !cx.cfg.theme_locked {
-                    cx.post(Command::SetTheme { name: self.selected().id.into() });
+                    cx.post(Command::SetTheme {
+                        name: self.selected().id.into(),
+                    });
                 }
                 Nav::Stay
             }
@@ -1447,7 +1978,9 @@ impl Screen for Themes {
     fn softkey(&mut self, cx: &Cx, id: u32) -> Nav {
         match id {
             1 if !cx.cfg.theme_locked => {
-                cx.post(Command::SetTheme { name: self.selected().id.into() });
+                cx.post(Command::SetTheme {
+                    name: self.selected().id.into(),
+                });
                 Nav::Pop
             }
             4 => Nav::Pop,
@@ -1472,7 +2005,14 @@ impl Screen for Themes {
         }
         // The idle screen, by its own code (without an app's idle view,
         // where the bubble is).
-        idle::Idle.draw(&Cx { idle_view: None, ..*cx }, c, area);
+        idle::Idle.draw(
+            &Cx {
+                idle_view: None,
+                ..*cx
+            },
+            c,
+            area,
+        );
         // The bubble: a bar with round ends in the softkeys' colors, the
         // name in the middle, an arrow at each end.
         let r = theme_bubble(th);
@@ -1484,11 +2024,27 @@ impl Screen for Themes {
             // Each row of an arrow is as long as it is far from the tip.
             let run = arrow_w - (j - arrow_h / 2).abs() * arrow_w / (arrow_h / 2 + 1);
             let y = mid - arrow_h / 2 + j;
-            c.span(y, r.x + inset + arrow_w - run, r.x + inset + arrow_w, th.sk_fg);
-            c.span(y, r.right() - inset - arrow_w, r.right() - inset - arrow_w + run, th.sk_fg);
+            c.span(
+                y,
+                r.x + inset + arrow_w - run,
+                r.x + inset + arrow_w,
+                th.sk_fg,
+            );
+            c.span(
+                y,
+                r.right() - inset - arrow_w,
+                r.right() - inset - arrow_w + run,
+                th.sk_fg,
+            );
         }
         let text = r.inset_xy(inset + arrow_w + th.pad, 0);
-        c.text_in(th.font(Font::Bold), text, self.selected().name, th.sk_fg, HAlign::Center);
+        c.text_in(
+            th.font(Font::Bold),
+            text,
+            self.selected().name,
+            th.sk_fg,
+            HAlign::Center,
+        );
     }
     fn deadline(&self, cx: &Cx) -> Option<u64> {
         // The clock goes on, as on the idle screen.
@@ -1505,7 +2061,12 @@ fn sounds_menu() -> Box<dyn Screen> {
                     tr::RINGER_VOLUME,
                     opendeskphone_state::VOLUME_MAX,
                     |cx| cx.st.audio.ringer_volume,
-                    |cx, v| cx.post(Command::SetVolume { target: VolumeTarget::Ringer, level: v }),
+                    |cx, v| {
+                        cx.post(Command::SetVolume {
+                            target: VolumeTarget::Ringer,
+                            level: v,
+                        })
+                    },
                 ))
             })
             .value(cx.st.audio.ringer_volume.to_string()),
@@ -1526,7 +2087,10 @@ struct Ringtones {
 }
 
 fn ringtones() -> Box<dyn Screen> {
-    Box::new(Ringtones { st: ListState::default(), picked: None })
+    Box::new(Ringtones {
+        st: ListState::default(),
+        picked: None,
+    })
 }
 
 impl Screen for Ringtones {
@@ -1544,7 +2108,11 @@ impl Screen for Ringtones {
         if cx.th.touch() {
             return Vec::new();
         }
-        let select = if cx.cfg.ringtone_locked { soft(0, "") } else { soft(1, tr::SELECT) };
+        let select = if cx.cfg.ringtone_locked {
+            soft(0, "")
+        } else {
+            soft(1, tr::SELECT)
+        };
         vec![select, soft(2, tr::PLAY)]
     }
     fn tap(&mut self, cx: &Cx, hit: Hit, _x: i32, _y: i32) -> Nav {
@@ -1602,19 +2170,33 @@ impl Screen for Ringtones {
         // Touch: no highlight (there is no cursor), and the check mark on
         // the ringtone tapped last.
         let touch = th.touch();
-        let mark_w = if touch { th.back_w } else { th.icon + 2 * th.pad };
+        let mark_w = if touch {
+            th.back_w
+        } else {
+            th.icon + 2 * th.pad
+        };
         let checked = |i: usize| match self.picked {
             Some(p) if touch && !cx.cfg.ringtone_locked => p == i,
             _ => tones[i] == cx.cfg.ringtone,
         };
-        widgets::list(c, th, widgets::body_rows(th, body), tones.len(), &mut self.st, th.row_h, !touch, |c, r, i, _, fg| {
-            let (mark, rest) = r.split_left(mark_w);
-            if checked(i)
-                && let Some(icon) = th.icon("ok") {
+        widgets::list(
+            c,
+            th,
+            widgets::body_rows(th, body),
+            tones.len(),
+            &mut self.st,
+            th.row_h,
+            !touch,
+            |c, r, i, _, fg| {
+                let (mark, rest) = r.split_left(mark_w);
+                if checked(i)
+                    && let Some(icon) = th.icon("ok")
+                {
                     c.icon_in(icon, mark, if touch { th.accent } else { fg });
                 }
-            c.text_in(f, rest, &tones[i], fg, HAlign::Left);
-        });
+                c.text_in(f, rest, &tones[i], fg, HAlign::Left);
+            },
+        );
     }
     fn leave(&mut self, cx: &Cx) {
         cx.post(Command::StopSound);
@@ -1637,7 +2219,9 @@ fn reset_menu() -> Box<dyn Screen> {
     Menu::boxed("reset", tr::RESET, |cx| {
         let mut v = vec![Item::new(tr::RESTART_PHONE, |cx| {
             Nav::Push(ask(cx, restart_ask(), |cx| {
-                cx.post(Command::Reboot { reason: "menu".into() });
+                cx.post(Command::Reboot {
+                    reason: "menu".into(),
+                });
                 Nav::Home
             }))
         })];
@@ -1703,14 +2287,18 @@ fn reset_menu() -> Box<dyn Screen> {
 // ---------------------------------------------------------------- status
 
 fn status_menu(touch: bool) -> Box<dyn Screen> {
-    Menu::boxed("status", if touch { tr::PHONE_STATUS } else { tr::STATUS }, |_| {
-        vec![
-            Item::new(tr::ABOUT, |_| Nav::Push(about())).icon("info"),
-            Item::new(tr::NETWORK, |_| Nav::Push(network_status())).icon("network"),
-            Item::new(tr::ACCOUNTS, |_| Nav::Push(accounts())).icon("contacts"),
-            Item::new(tr::HEALTH, |_| Nav::Push(diag::health())).icon("ok"),
-        ]
-    })
+    Menu::boxed(
+        "status",
+        if touch { tr::PHONE_STATUS } else { tr::STATUS },
+        |_| {
+            vec![
+                Item::new(tr::ABOUT, |_| Nav::Push(about())).icon("info"),
+                Item::new(tr::NETWORK, |_| Nav::Push(network_status())).icon("network"),
+                Item::new(tr::ACCOUNTS, |_| Nav::Push(accounts())).icon("contacts"),
+                Item::new(tr::HEALTH, |_| Nav::Push(diag::health())).icon("ok"),
+            ]
+        },
+    )
 }
 
 pub(crate) fn about() -> Box<dyn Screen> {
@@ -1723,12 +2311,23 @@ pub(crate) fn about() -> Box<dyn Screen> {
             (tr::VERSION.to_string(), s.version.to_string()),
             (
                 tr::IP_ADDRESS.to_string(),
-                cx.st.network.ipv4.address.map(|a| a.to_string()).unwrap_or_else(|| tr::NOT_SET.into()),
+                cx.st
+                    .network
+                    .ipv4
+                    .address
+                    .map(|a| a.to_string())
+                    .unwrap_or_else(|| tr::NOT_SET.into()),
             ),
             (tr::MAC.to_string(), s.mac_string()),
         ];
         if wifi::available(cx.st) {
-            v.insert(3, (tr::CONNECTION.to_string(), wifi::uplink_text(&cx.st.network)));
+            v.insert(
+                3,
+                (
+                    tr::CONNECTION.to_string(),
+                    wifi::uplink_text(&cx.st.network),
+                ),
+            );
         }
         if !s.hostname.is_empty() {
             v.push((tr::HOSTNAME.to_string(), s.hostname.clone()));
@@ -1753,9 +2352,15 @@ pub(crate) fn about() -> Box<dyn Screen> {
                 DspStatus::Failed(e) => format!("failed: {e}"),
             },
         ));
-        v.push((tr::UPTIME.to_string(), crate::time::duration(cx.now_ms / 1000)));
+        v.push((
+            tr::UPTIME.to_string(),
+            crate::time::duration(cx.now_ms / 1000),
+        ));
         if s.mem_total_kib > 0 {
-            v.push((tr::MEMORY.to_string(), format!("{} MiB", s.mem_total_kib / 1024)));
+            v.push((
+                tr::MEMORY.to_string(),
+                format!("{} MiB", s.mem_total_kib / 1024),
+            ));
         }
         if !s.last_reboot_reason.is_empty() {
             v.push((tr::LAST_REBOOT.to_string(), s.last_reboot_reason.clone()));
@@ -1775,7 +2380,16 @@ pub(crate) fn bottom_buttons(th: &Theme, area: IRect, n: usize) -> (IRect, Vec<I
     let n = n as i32;
     let band = n * th.row_h + (n - 1).max(0) * gap + below + gap;
     let (rest, band) = area.split_bottom(band);
-    let rects = (0..n).map(|i| IRect::new(band.x + side, band.y + gap + i * (th.row_h + gap), band.w - 2 * side, th.row_h)).collect();
+    let rects = (0..n)
+        .map(|i| {
+            IRect::new(
+                band.x + side,
+                band.y + gap + i * (th.row_h + gap),
+                band.w - 2 * side,
+                th.row_h,
+            )
+        })
+        .collect();
     (rest, rects)
 }
 
@@ -1783,7 +2397,14 @@ pub(crate) fn bottom_buttons(th: &Theme, area: IRect, n: usize) -> (IRect, Vec<I
 pub(crate) fn halves(th: &Theme, r: IRect) -> (IRect, IRect) {
     let gap = th.pad;
     let (left, right) = r.split_left((r.w - gap) / 2);
-    (left, IRect { x: right.x + gap, w: right.w - gap, ..right })
+    (
+        left,
+        IRect {
+            x: right.x + gap,
+            w: right.w - gap,
+            ..right
+        },
+    )
 }
 
 /// Touch: a list with nothing in it, said in `r`: what is not there, and
@@ -1792,11 +2413,26 @@ pub(crate) fn halves(th: &Theme, r: IRect) -> (IRect, IRect) {
 pub(crate) fn empty_state(c: &mut Canvas, th: &Theme, r: IRect, title: &str, hint: &str) {
     let f = th.font(Font::Normal);
     let inner = r.inset_xy(th.pad * 3, 0);
-    let hint_lines = if hint.is_empty() { 0 } else { f.wrap(hint, inner.w).len() as i32 };
+    let hint_lines = if hint.is_empty() {
+        0
+    } else {
+        f.wrap(hint, inner.w).len() as i32
+    };
     let block = th.line_h + th.pad + hint_lines * th.line_h;
     let y = r.y + (r.h / 3 - block / 2).max(th.pad * 2);
-    c.text_in(th.font(Font::Bold), IRect::new(inner.x, y, inner.w, th.line_h), title, th.fg, HAlign::Center);
-    let hint_r = IRect::new(inner.x, y + th.line_h + th.pad, inner.w, hint_lines * th.line_h);
+    c.text_in(
+        th.font(Font::Bold),
+        IRect::new(inner.x, y, inner.w, th.line_h),
+        title,
+        th.fg,
+        HAlign::Center,
+    );
+    let hint_r = IRect::new(
+        inner.x,
+        y + th.line_h + th.pad,
+        inner.w,
+        hint_lines * th.line_h,
+    );
     c.text_wrapped(f, hint_r, hint, th.secondary, HAlign::Center, th.line_h);
 }
 
@@ -1822,6 +2458,12 @@ pub(crate) fn ask(cx: &Cx, a: Ask, yes: impl Fn(&Cx) -> Nav + Send + 'static) ->
     if !cx.th.touch() {
         return Confirm::boxed(a.question, yes);
     }
-    let confirm = Confirm::boxed(a.sentence, yes).title(a.title).action(a.action);
-    if a.destructive { confirm.destructive() } else { confirm }
+    let confirm = Confirm::boxed(a.sentence, yes)
+        .title(a.title)
+        .action(a.action);
+    if a.destructive {
+        confirm.destructive()
+    } else {
+        confirm
+    }
 }

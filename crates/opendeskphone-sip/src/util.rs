@@ -17,13 +17,18 @@ pub fn token(n: usize) -> String {
             *b = x as u8;
         }
     }
-    buf.iter().map(|b| ALPHABET[(*b as usize) % ALPHABET.len()] as char).collect()
+    buf.iter()
+        .map(|b| ALPHABET[(*b as usize) % ALPHABET.len()] as char)
+        .collect()
 }
 
 /// The value of the first header called `name` (case-insensitive; the
 /// stack has already expanded compact forms it knows).
 pub fn header<'a>(headers: &'a Headers, name: &str) -> Option<&'a str> {
-    headers.iter().find(|h| h.name().eq_ignore_ascii_case(name)).map(|h| h.value())
+    headers
+        .iter()
+        .find(|h| h.name().eq_ignore_ascii_case(name))
+        .map(|h| h.value())
 }
 
 /// Every value of the headers called `name`, in order.
@@ -37,7 +42,10 @@ pub fn headers_all<'a>(headers: &'a Headers, name: &str) -> Vec<&'a str> {
 
 /// `(name, value)` of every header, for callers outside the stack.
 pub fn header_pairs(headers: &Headers) -> Vec<(String, String)> {
-    headers.iter().map(|h: &Header| (h.name().to_string(), h.value().to_string())).collect()
+    headers
+        .iter()
+        .map(|h: &Header| (h.name().to_string(), h.value().to_string()))
+        .collect()
 }
 
 /// A parsed `name-addr` or `addr-spec` header value (From, To, Contact,
@@ -70,15 +78,25 @@ impl NameAddr {
             .split(';')
             .filter(|p| !p.trim().is_empty())
             .map(|p| match p.split_once('=') {
-                Some((k, v)) => (k.trim().to_ascii_lowercase(), v.trim().trim_matches('"').to_string()),
+                Some((k, v)) => (
+                    k.trim().to_ascii_lowercase(),
+                    v.trim().trim_matches('"').to_string(),
+                ),
                 None => (p.trim().to_ascii_lowercase(), String::new()),
             })
             .collect();
-        NameAddr { display, uri: uri.trim().to_string(), params }
+        NameAddr {
+            display,
+            uri: uri.trim().to_string(),
+            params,
+        }
     }
 
     pub fn param(&self, name: &str) -> Option<&str> {
-        self.params.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
+        self.params
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
     }
 
     pub fn tag(&self) -> Option<&str> {
@@ -144,7 +162,9 @@ impl SipUri {
             .collect();
         let (host, port) = if let Some(end) = hostport.strip_prefix('[').and_then(|h| h.find(']')) {
             let host = hostport[..end + 2].to_string();
-            let port = hostport[end + 2..].strip_prefix(':').and_then(|p| p.parse().ok());
+            let port = hostport[end + 2..]
+                .strip_prefix(':')
+                .and_then(|p| p.parse().ok());
             (host, port)
         } else {
             match hostport.rsplit_once(':') {
@@ -155,11 +175,21 @@ impl SipUri {
         if host.is_empty() {
             return None;
         }
-        Some(SipUri { secure, user, host, port, params, headers })
+        Some(SipUri {
+            secure,
+            user,
+            host,
+            port,
+            params,
+            headers,
+        })
     }
 
     pub fn param(&self, name: &str) -> Option<&str> {
-        self.params.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
+        self.params
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
     }
 }
 
@@ -236,7 +266,10 @@ mod tests {
     fn uri_forms() {
         let u = SipUri::parse("sips:100:pw@pbx.example:5061;transport=tls?Replaces=a%40b").unwrap();
         assert!(u.secure);
-        assert_eq!((u.user.as_str(), u.host.as_str(), u.port), ("100", "pbx.example", Some(5061)));
+        assert_eq!(
+            (u.user.as_str(), u.host.as_str(), u.port),
+            ("100", "pbx.example", Some(5061))
+        );
         assert_eq!(u.param("transport"), Some("tls"));
         assert_eq!(u.headers, "Replaces=a%40b");
         let u = SipUri::parse("sip:[2001:db8::1]:5060").unwrap();
