@@ -484,6 +484,22 @@ impl Config {
         settings::resolve(self.settings.metrics_enabled, p, frozen, true)
     }
 
+    /// Whether the MCP server is served at `/mcp` (default off).
+    /// Independent of `web_ui_enabled`.
+    pub fn mcp_enabled(&self) -> Resolved<bool> {
+        let (p, frozen) = self.provisioned_bool(settings::PROVISIONED_MCP_ENABLED);
+        settings::resolve(self.settings.mcp_enabled, p, frozen, false)
+    }
+
+    /// The password MCP clients must send; empty (the default) when they
+    /// need none.  A provisioned empty value counts as not provisioned.
+    pub fn mcp_password(&self) -> Resolved<String> {
+        let id = settings::PROVISIONED_MCP_PASSWORD;
+        let provisioned = self.setting(id).filter(|v| !v.is_empty()).map(str::to_owned);
+        let frozen = provisioned.is_some() && self.setting_frozen(id);
+        settings::resolve(self.settings.mcp_password.clone(), provisioned, frozen, String::new())
+    }
+
     /// The idle screen's softkeys.  The sources combine as for the other
     /// Open Desk Phone settings: a frozen provisioned list wins, then the local
     /// list, then an ordinary provisioned list; with none of those, the

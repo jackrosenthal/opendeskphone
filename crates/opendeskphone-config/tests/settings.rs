@@ -228,6 +228,24 @@ fn provisioned_settings_precedence_and_source() {
     let c = s.update_opendeskphone_settings(|d| d.metrics_enabled = None).unwrap();
     assert_eq!(c.metrics_enabled(), Resolved { value: true, source: Default, locked: false });
 
+    // An empty provisioned MCP password counts as none provisioned, even
+    // frozen; a local empty password means no password.
+    let none = |source| Resolved { value: String::new(), source, locked: false };
+    let c = s
+        .apply_fetched(&provisioned(r#"<setting id="opendeskphone_mcp_password" value="" conflict="freeze"/>"#))
+        .unwrap();
+    assert_eq!(c.mcp_password(), none(Default));
+    let c = s.update_opendeskphone_settings(|d| d.mcp_password = Some("hunter22".into())).unwrap();
+    assert_eq!(c.mcp_password().value, "hunter22");
+    let c = s.apply_fetched(&provisioned(r#"<setting id="opendeskphone_mcp_password" value="pbx-pass"/>"#)).unwrap();
+    assert_eq!(c.mcp_password().value, "hunter22");
+    let c = s.update_opendeskphone_settings(|d| d.mcp_password = Some(String::new())).unwrap();
+    assert_eq!(c.mcp_password(), none(Local));
+    let c = s
+        .apply_fetched(&provisioned(r#"<setting id="opendeskphone_mcp_password" value="pbx-pass" conflict="freeze"/>"#))
+        .unwrap();
+    assert_eq!(c.mcp_password(), Resolved { value: "pbx-pass".into(), source: Provisioned, locked: true });
+
     // The provisioned IDs cannot be written through the generic path into
     // ui-config.xml.
     assert!(s.set("opendeskphone_metrics_enabled", "0").is_err());

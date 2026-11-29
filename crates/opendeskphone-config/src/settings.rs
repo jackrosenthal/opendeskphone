@@ -47,6 +47,8 @@ pub(crate) const KNOWN_FIELDS: &[&str] = &[
     "theme",
     "theme_sync",
     "wifi_networks",
+    "mcp_enabled",
+    "mcp_password",
 ];
 
 const HEADER: &str = "# Open Desk Phone settings (opendeskphone.settings.v1.OpenDeskPhoneSettings, protobuf text format).\n\
@@ -93,6 +95,8 @@ pub const PROVISIONED_METRICS_ENABLED: &str = "opendeskphone_metrics_enabled";
 pub const PROVISIONED_IDLE_SOFTKEYS: &str = "opendeskphone_idle_softkeys";
 pub const PROVISIONED_DISABLED_APPS: &str = "opendeskphone_disabled_apps";
 pub const PROVISIONED_THEME: &str = "opendeskphone_theme";
+pub const PROVISIONED_MCP_ENABLED: &str = "opendeskphone_mcp_enabled";
+pub const PROVISIONED_MCP_PASSWORD: &str = "opendeskphone_mcp_password";
 
 /// What the theme of a color model is.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -629,6 +633,8 @@ mod tests {
             theme: Some("dusk".into()),
             theme_sync: Some(ThemeSync::default()).into(),
             wifi_networks: vec![pb::WifiNetwork { ssid: "x".into(), ..Default::default() }],
+            mcp_enabled: Some(true),
+            mcp_password: Some("x".into()),
         };
         let text = encode_to_string_pretty(&all);
         // The top-level lines, `name: value` and `name {`; the encoder

@@ -112,6 +112,14 @@ message OpenDeskPhoneSettings {
   // A provisioned network cannot be forgotten on the phone; it goes when
   // the server stops sending it, or the phone forgets the server.
   repeated WifiNetwork wifi_networks = 9;
+  // Serve the MCP (Model Context Protocol) server at /mcp, through which an
+  // MCP client reads and changes the alarms and the phone's settings.
+  // Default: false.  Independent of the stock web_ui_enabled setting.
+  optional bool mcp_enabled = 10;
+  // The password an MCP client sends, as `Authorization: Bearer
+  // <password>`.  Empty: the server takes clients without one.  Default:
+  // empty.
+  optional string mcp_password = 11;
 }
 
 // A saved Wi-Fi network.
