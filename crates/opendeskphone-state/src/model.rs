@@ -280,13 +280,14 @@ impl Model {
         matches!(self, Model::D65 | Model::D80)
     }
 
+    /// Built-in Wi-Fi.
     pub const fn wifi(self) -> bool {
-        // The D65: a BCM43341 (Wi-Fi and Bluetooth).  The D80: an AP6212.
-        matches!(self, Model::D65 | Model::D80)
+        // The D80: an AP6212.  The D65's BCM43341 is out of reach: the
+        // BCM11188 has no working SDIO controller.
+        matches!(self, Model::D80)
     }
 
-    /// Takes a serial Wi-Fi adapter (an ESP32-C3) on the EHS header.  On a
-    /// D65, an adapter goes before the built-in Wi-Fi.
+    /// Takes a serial Wi-Fi adapter (an ESP32-C3) on the EHS header.
     pub const fn wifi_adapter(self) -> bool {
         !self.is_touch()
     }

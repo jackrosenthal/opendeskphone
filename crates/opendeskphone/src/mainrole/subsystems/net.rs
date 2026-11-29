@@ -524,8 +524,7 @@ fn wifi_config(ctx: &Context, config: Option<&SharedConfig>, adapter: bool) -> O
 }
 
 /// `wifi` through a Wi-Fi adapter on UART A once one has announced itself
-/// (`adapter`), which goes before built-in Wi-Fi; else through the built-in
-/// Wi-Fi; else none.
+/// (`adapter`), or through built-in Wi-Fi; else none.
 fn wifi_for(model: opendeskphone_state::Model, adapter: bool, wifi: WifiConfig) -> Option<WifiConfig> {
     if adapter && model.wifi_adapter() {
         let adapter = EspAdapter {
@@ -1752,12 +1751,12 @@ mod tests {
     }
 
     #[test]
-    fn an_adapter_goes_before_built_in_wifi() {
+    fn wifi_is_the_adapter_or_built_in() {
         use opendeskphone_state::Model;
         let tap = |m, adapter| wifi_for(m, adapter, WifiConfig::default()).map(|w| (w.iface, w.adapter.is_some()));
         assert_eq!(tap(Model::D40, false), None);
         assert_eq!(tap(Model::D40, true), Some((ADAPTER_IFACE.into(), true)));
-        assert_eq!(tap(Model::D65, false), Some(("wlan0".into(), false)));
+        assert_eq!(tap(Model::D65, false), None);
         assert_eq!(tap(Model::D65, true), Some((ADAPTER_IFACE.into(), true)));
         assert_eq!(tap(Model::D80, true), Some(("wlan0".into(), false)));
     }
