@@ -1,4 +1,4 @@
-# Linux v7.3.5 with the ports to the phones: kernel/patches applied in
+# Linux v7.3.6 with the ports to the phones: kernel/patches applied in
 # name order, kernel/files copied over the tree, configured from
 # kernel/configs.  The one source tree has both ports, and this file builds
 # one kernel of it; nix/default.nix calls it once for each:
@@ -69,7 +69,7 @@
   depmod ? false,
 }:
 let
-  version = "7.3.5";
+  version = "7.3.6";
   cross = pkgsCross.arm-embedded.buildPackages;
   patchDir = kernelSrc + "/patches";
   patches = map (n: patchDir + "/${n}") (
@@ -92,7 +92,7 @@ let
   ];
   src = fetchurl {
     url = "mirror://kernel/linux/kernel/v7.x/linux-${version}.tar.xz";
-    hash = "sha256-jyk/g9VPC3ub5Whj68Xk6nnXPlMLSuVcVyvpfvOfCZA=";
+    hash = "sha256-gYPUdadqD6/6ktbNUAr0IfWJ39AwCg8QYLuHXhHUVyM=";
   };
 
   applyPort = ''
@@ -100,8 +100,8 @@ let
     cp ${kernelSrc + "/configs"}/* arch/arm/configs/
   '';
 
-  # The v7.3.5 tree with the ports applied and nothing built: what a developer
-  # copies over a git checkout of v7.3.5 to work on them (kernel/README.md).
+  # The v7.3.6 tree with the ports applied and nothing built: what a developer
+  # copies over a git checkout of v7.3.6 to work on them (kernel/README.md).
   source = stdenv.mkDerivation {
     pname = "linux-opendeskphone-source";
     inherit version src patches;

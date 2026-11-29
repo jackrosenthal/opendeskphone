@@ -32,7 +32,7 @@ diff --git a/Documentation/devicetree/bindings/vendor-prefixes.yaml b/Documentat
 index ba2002969373433b1f48118872c46cf7bcfff276..82ce671717637b3a1ad21e17ebc9d47f8db0f9b5 100644
 --- a/Documentation/devicetree/bindings/vendor-prefixes.yaml
 +++ b/Documentation/devicetree/bindings/vendor-prefixes.yaml
-@@ -439,6 +439,8 @@ patternProperties:
+@@ -443,6 +443,8 @@ patternProperties:
      description: Digi International Inc.
    "^digilent,.*":
      description: Diglent, Inc.
