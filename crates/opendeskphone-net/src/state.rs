@@ -99,6 +99,122 @@ pub struct NetState {
     pub expansion: Option<Ipv4Addr>,
     /// The most recent problem worth showing a user, if any.
     pub last_error: Option<String>,
+    /// The link `interface`, the addresses, and the resolvers belong to.
+    pub uplink: Uplink,
+    pub wifi: WifiState,
+}
+
+/// The link that carries the phone's IP traffic.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Uplink {
+    #[default]
+    Ethernet,
+    /// Taken when the LAN port has been without link for the Ethernet
+    /// grace period, and kept until Ethernet has an IPv4 address again.
+    Wifi,
+}
+
+/// How a scanned network is secured.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScanSecurity {
+    Open,
+    Wpa2Psk,
+    /// WEP, WPA with TKIP only, WPA3-only, Enterprise, or management frame
+    /// protection required.
+    Unsupported,
+}
+
+/// One network found by a scan: its strongest access point.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScanEntry {
+    pub ssid: Vec<u8>,
+    pub bssid: MacAddr,
+    pub signal_dbm: i16,
+    pub freq_mhz: u16,
+    pub security: ScanSecurity,
+}
+
+/// Why joining failed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WifiFailure {
+    WrongPassphrase,
+    /// No saved network is in range.  The status's `ssid` is the one asked
+    /// for with [`crate::NetManager::wifi_connect`], or empty.
+    NotFound,
+    /// Authentication or association refused.
+    Rejected(String),
+    /// Associated, but no address was obtained.
+    NoAddress,
+    Other(String),
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum WifiStatus {
+    #[default]
+    Disconnected,
+    Connecting { ssid: Vec<u8> },
+    Connected { ssid: Vec<u8>, bssid: MacAddr, signal_dbm: i16, freq_mhz: u16 },
+    Failed { ssid: Vec<u8>, failure: WifiFailure },
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WifiState {
+    /// The Wi-Fi interface exists.
+    pub present: bool,
+    pub status: WifiStatus,
+    pub scanning: bool,
+    /// From the last scan, one entry per SSID, strongest first.
+    pub scan: Vec<ScanEntry>,
+    /// An update of the Wi-Fi adapter's firmware is under way: how much of
+    /// the image the adapter has, in percent.
+    pub adapter_update: Option<u8>,
+    /// Why the last update of the adapter's firmware failed.
+    pub adapter_update_failure: Option<AdapterUpdateFailure>,
+}
+
+/// Why an update of the Wi-Fi adapter's firmware failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AdapterUpdateFailure {
+    /// The adapter stopped answering during the transfer.
+    Lost,
+    /// The image the adapter wrote has another SHA-256 than the phone's.
+    BadHash,
+    /// The image is larger than the adapter's free app slot.
+    TooLarge,
+    /// The image is not for the adapter's chip.
+    WrongImage,
+    /// The adapter could not write to flash.
+    Flash,
+    /// The adapter ended the update without a reason.
+    Dropped,
+    /// The transfer took longer than three minutes.
+    TimedOut,
+    /// The adapter installed the image, but did not restart.
+    NoRestart,
+    /// The adapter restarted with the old firmware: the new firmware did
+    /// not start.
+    RolledBack,
+    /// The adapter did not answer after restarting.
+    NoReturn,
+}
+
+impl std::fmt::Display for AdapterUpdateFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            AdapterUpdateFailure::Lost => "the adapter stopped answering during the transfer",
+            AdapterUpdateFailure::BadHash => "the image the adapter wrote has the wrong SHA-256",
+            AdapterUpdateFailure::TooLarge => "the image is larger than the adapter's free app slot",
+            AdapterUpdateFailure::WrongImage => "the image is not for the adapter's chip",
+            AdapterUpdateFailure::Flash => "the adapter could not write to flash",
+            AdapterUpdateFailure::Dropped => "the adapter ended the update",
+            AdapterUpdateFailure::TimedOut => "the transfer took longer than three minutes",
+            AdapterUpdateFailure::NoRestart => "the adapter did not restart into the new firmware",
+            AdapterUpdateFailure::RolledBack => {
+                "the new firmware did not start, and the adapter went back to the old firmware"
+            }
+            AdapterUpdateFailure::NoReturn => "the adapter did not answer after restarting",
+        })
+    }
 }
 
 impl NetState {

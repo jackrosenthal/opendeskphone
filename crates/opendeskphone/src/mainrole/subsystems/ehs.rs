@@ -12,6 +12,16 @@
 //! the init role runs its shell there
 //! ([`crate::paths::Paths::serial_console`]).
 //!
+//! On a model that takes one, a Wi-Fi adapter that announces itself gets
+//! the port: the network runs Wi-Fi through it until its session ends.
+//! Whatever `ehs` says, detection listens for the adapter along with the
+//! headset adapters, and starts again after the session, so either kind of
+//! adapter can be plugged in next.  With the console on, the init role's
+//! relay in front of the console's shell listens
+//! ([`crate::init::console`]) and reports a hello in
+//! [`crate::paths::Paths::wifi_adapter_hello`]; after the session the
+//! console gets the port back.
+//!
 //! The protocols are in `opendeskphone_hal`.  This file is the phone's side:
 //! the adapter is told when the phone rings and when call audio is on the
 //! headset, and its buttons press the headset and mute keys, reject the
@@ -21,17 +31,22 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
-use opendeskphone_hal::{Adapter, EhsHost, EhsMode, HeadsetAction, Identity, PhoneStatus, SerialConfig, Timing};
+use opendeskphone_hal::{Adapter, EhsHost, EhsMode, Ended, HeadsetAction, Identity, PhoneStatus, SerialConfig, Timing};
 use opendeskphone_state::{Audio, AudioPath, CallState, Calls, Command, Direction, HeadsetKind, Key, Store};
 use log::{info, warn};
 
 use super::hal::SharedHal;
+use super::net::NetHandle;
 use crate::diag::Output;
 use crate::mainrole::Context;
 
-/// How long the init role gets to take its console shell off the UART
-/// after the console loses it (it looks about once a second).
+/// How long the init role gets to take its console shell (or the relay in
+/// front of it) off the UART after the console loses it (it looks about
+/// once a second).
 const CONSOLE_HANDOVER: Duration = Duration::from_millis(2500);
+
+/// How often the console's relay is checked for a Wi-Fi adapter's hello.
+const CONSOLE_HELLO_POLL: Duration = Duration::from_millis(500);
 
 /// Who the configuration gives the UART to.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -51,6 +66,8 @@ struct Shared {
     adapter: Mutex<Option<Adapter>>,
     /// The serial console has the UART right now.
     console: AtomicBool,
+    /// A Wi-Fi adapter has the UART right now.
+    wifi: AtomicBool,
 }
 
 /// Handle for configuration changes.
@@ -96,6 +113,7 @@ struct Host {
     store: Store,
     shared: Arc<Shared>,
     mode: EhsMode,
+    wifi: bool,
 }
 
 impl EhsHost for Host {
@@ -152,6 +170,34 @@ impl EhsHost for Host {
     fn stop(&mut self) -> bool {
         *self.shared.wanted.lock().unwrap() != Wanted::Ehs(self.mode)
     }
+
+    fn wifi_adapter(&self) -> bool {
+        self.wifi
+    }
+}
+
+/// UART A is a Wi-Fi adapter's until its session ends or the configuration
+/// no longer asks for `wanted_now`.
+fn wifi_session(net: &NetHandle, shared: &Arc<Shared>, wanted_now: Wanted) {
+    shared.wifi.store(true, Ordering::Relaxed);
+    let ended = shared.clone();
+    net.wifi_adapter_heard_blocking(move || {
+        let _wanted = ended.wanted.lock().unwrap();
+        ended.wifi.store(false, Ordering::Relaxed);
+        ended.changed.notify_all();
+    });
+    let mut wanted = shared.wanted.lock().unwrap();
+    while shared.wifi.load(Ordering::Relaxed) && *wanted == wanted_now {
+        wanted = shared.changed.wait(wanted).unwrap();
+    }
+    drop(wanted);
+    if shared.wifi.swap(false, Ordering::Relaxed) {
+        net.wifi_adapter_release_blocking();
+    } else if wanted_now == Wanted::Console {
+        info!("ehs: the Wi-Fi adapter's session ended; the serial console gets the UART back");
+    } else {
+        info!("ehs: the Wi-Fi adapter's session ended; looking for an adapter again");
+    }
 }
 
 fn identity(ctx: &Context) -> Identity {
@@ -166,6 +212,9 @@ fn identity(ctx: &Context) -> Identity {
 /// copies go to it, and the init role, seeing the file, runs its shell
 /// there.
 fn give_console(ctx: &Context, shared: &Shared) {
+    // A hello from before is no sign that the adapter is still there: the
+    // relay writes the file again while the adapter announces itself.
+    let _ = std::fs::remove_file(ctx.paths.wifi_adapter_hello());
     if let Err(e) = std::fs::write(ctx.paths.serial_console(), b"main\n") {
         warn!("ehs: cannot hand the UART to the console: {e}");
     }
@@ -189,31 +238,45 @@ fn take_uart(ctx: &Context, shared: &Shared) -> bool {
     had
 }
 
-fn worker(ctx: Context, hal: SharedHal, shared: Arc<Shared>) {
+fn worker(ctx: Context, hal: SharedHal, net: NetHandle, shared: Arc<Shared>) {
     let mut ehs = {
         let mut hal = hal.lock().unwrap();
         std::mem::replace(&mut hal.ehs, Box::new(opendeskphone_hal::Null("ehs")))
     };
     let identity = identity(&ctx);
+    let wifi = crate::mainrole::state_model(ctx.model).wifi_adapter();
     // The UART is ours: nothing else may be written to it.
     let mut ours = false;
     loop {
-        // Wait until EHS is wanted; meanwhile the console may be.
+        // Wait until EHS is wanted, or a Wi-Fi adapter announces itself to
+        // the console (`None`); meanwhile the console may be wanted.
         let mode = {
             let mut wanted = shared.wanted.lock().unwrap();
             loop {
                 match *wanted {
-                    Wanted::Ehs(mode) => break mode,
-                    Wanted::Console => {
-                        if !shared.console.load(Ordering::Relaxed) {
-                            give_console(&ctx, &shared);
-                            ours = false;
-                        }
+                    Wanted::Ehs(mode) => break Some(mode),
+                    Wanted::Console if !shared.console.load(Ordering::Relaxed) => {
+                        give_console(&ctx, &shared);
+                        ours = false;
                     }
-                    Wanted::Undecided => {}
+                    Wanted::Console if wifi && ctx.paths.wifi_adapter_hello().exists() => break None,
+                    _ => {}
                 }
-                wanted = shared.changed.wait(wanted).unwrap();
+                wanted = if wifi && *wanted == Wanted::Console {
+                    shared.changed.wait_timeout(wanted, CONSOLE_HELLO_POLL).unwrap().0
+                } else {
+                    shared.changed.wait(wanted).unwrap()
+                };
             }
+        };
+        let Some(mode) = mode else {
+            info!("ehs: a Wi-Fi adapter announced itself to the serial console; the adapter gets the UART");
+            if take_uart(&ctx, &shared) && !ctx.sim {
+                std::thread::sleep(CONSOLE_HANDOVER);
+            }
+            ours = true;
+            wifi_session(&net, &shared, Wanted::Console);
+            continue;
         };
         if !ours {
             if take_uart(&ctx, &shared) && !ctx.sim {
@@ -221,14 +284,21 @@ fn worker(ctx: Context, hal: SharedHal, shared: Arc<Shared>) {
             }
             ours = true;
         }
-        let mut host = Host { store: ctx.store.clone(), shared: shared.clone(), mode };
+        let mut host = Host { store: ctx.store.clone(), shared: shared.clone(), mode, wifi };
         match ehs.open(SerialConfig::PLANTRONICS) {
             Ok(mut port) => {
                 info!("ehs: looking for an adapter ({mode:?})");
-                if let Err(e) = opendeskphone_hal::run(port.as_mut(), mode, identity, &Timing::STOCK, &mut host) {
-                    warn!("ehs: {e}");
-                }
+                let ended = opendeskphone_hal::run(port.as_mut(), mode, identity, &Timing::STOCK, &mut host);
                 host.adapter(None);
+                drop(port);
+                match ended {
+                    Ok(Ended::WifiAdapter) => {
+                        wifi_session(&net, &shared, Wanted::Ehs(mode));
+                        continue;
+                    }
+                    Ok(Ended::Stopped) => {}
+                    Err(e) => warn!("ehs: {e}"),
+                }
             }
             Err(e) => warn!("ehs: cannot open the UART: {e}"),
         }
@@ -243,12 +313,12 @@ fn worker(ctx: Context, hal: SharedHal, shared: Arc<Shared>) {
 
 /// Start the subsystem.  It leaves the UART as it is until a configuration
 /// is applied.
-pub fn start(ctx: &Context, hal: Option<SharedHal>) -> Ehs {
+pub fn start(ctx: &Context, hal: Option<SharedHal>, net: NetHandle) -> Ehs {
     let shared = Arc::new(Shared::default());
     match hal {
         Some(hal) => {
             let (ctx2, shared2) = (ctx.clone(), shared.clone());
-            if let Err(e) = std::thread::Builder::new().name("ehs".into()).spawn(move || worker(ctx2, hal, shared2)) {
+            if let Err(e) = std::thread::Builder::new().name("ehs".into()).spawn(move || worker(ctx2, hal, net, shared2)) {
                 warn!("ehs: cannot start: {e}");
             }
         }
@@ -262,7 +332,13 @@ pub fn start(ctx: &Context, hal: Option<SharedHal>) -> Ehs {
             let adapter = *status.adapter.lock().unwrap();
             let text = match wanted {
                 Wanted::Undecided => "waiting for the configuration\n".to_string(),
+                Wanted::Console if status.wifi.load(Ordering::Relaxed) => {
+                    "off: serial_console is on\nuart: the Wi-Fi adapter's until its session ends\n".to_string()
+                }
                 Wanted::Console => "off: the serial console has UART A (serial_console is on)\n".to_string(),
+                Wanted::Ehs(mode) if status.wifi.load(Ordering::Relaxed) => {
+                    format!("mode: {mode:?}\nuart: the Wi-Fi adapter's\n")
+                }
                 Wanted::Ehs(mode) => format!(
                     "mode: {mode:?}\nuart: {}\nadapter: {}\n",
                     if status.console.load(Ordering::Relaxed) { "still the console's" } else { "claimed" },

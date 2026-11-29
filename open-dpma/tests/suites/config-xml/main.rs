@@ -198,7 +198,9 @@ fn migration(ctx: &mut Ctx) -> Result<()> {
 /// the two acceptable keys of the six configured (a duplicate, a private
 /// key header, a line with options, and a short blob are left out).  Each
 /// setting is frozen, so that a value set on the phone does not go before
-/// the configuration's.
+/// the configuration's.  The Wi-Fi networks follow the keys: three of the
+/// six configured (a repeated SSID, a short passphrase, and a gateway
+/// without an address are left out).
 const OPENDESKPHONE_SETTINGS: &str = concat!(
     "<setting id=\"opendeskphone_ssh_enabled\" value=\"0\" conflict=\"freeze\" />\n",
     "<setting id=\"opendeskphone_ignore_provisioned_firmware\" value=\"1\" conflict=\"freeze\" />\n",
@@ -216,6 +218,11 @@ const OPENDESKPHONE_KEYS: &str = concat!(
     "<key id=\"1\" value=\"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa alice@laptop\" />\n",
     "<key id=\"2\" value=\"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb bob &lt;desk&gt; &amp; co\" />\n",
     "</opendeskphone_ssh_authorized_keys>\n",
+    "<opendeskphone_wifi_networks>\n",
+    "<network id=\"1\" ssid=\"Office\" security=\"wpa2\" passphrase=\"correct horse\" />\n",
+    "<network id=\"2\" ssid=\"Lab &quot;B&quot; &amp; &lt;co&gt;\" security=\"open\" hidden=\"1\" address=\"10.0.0.20/24\" gateway=\"10.0.0.1\" dns=\"10.0.0.1,10.0.0.2\" />\n",
+    "<network id=\"3\" ssid=\"a;b,c=d\" security=\"wpa2\" passphrase=\"semi;colon\" />\n",
+    "</opendeskphone_wifi_networks>\n",
     "</config>\n",
 );
 
@@ -238,7 +245,7 @@ fn opendeskphone_options(ctx: &mut Ctx) -> Result<()> {
         "",
     );
     ctx.c.check(
-        "fullphone: Open Desk Phone SSH keys",
+        "fullphone: Open Desk Phone SSH keys and Wi-Fi networks",
         doc.contains_str(plain(OPENDESKPHONE_KEYS)) && !doc.contains_str("PRIVATE KEY"),
         "",
     );

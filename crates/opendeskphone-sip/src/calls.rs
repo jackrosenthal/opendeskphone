@@ -225,6 +225,7 @@ impl Core {
         if self.call(id).is_some_and(|c| c.ended) {
             if let Some(c) = self.call(id) {
                 self.layer.remove_dialog(&c.dialog.id());
+                self.moved.lock().unwrap().remove(&c.key.0);
             }
             self.calls.retain(|c| c.id != id);
             let mut idle = false;
@@ -344,6 +345,7 @@ impl Core {
             local_hold: false,
             remote_hold: false,
             reinvite_busy: false,
+            reoffer: false,
             hold_wanted: None,
             answered: false,
             ended: false,
@@ -720,6 +722,7 @@ impl Core {
             local_hold: false,
             remote_hold: false,
             reinvite_busy: false,
+            reoffer: false,
             hold_wanted: None,
             answered: false,
             ended: false,
@@ -1170,13 +1173,18 @@ impl Core {
     }
 
     pub fn on_reinvite_done(&mut self, id: CallId, hold: bool, result: Result<Option<Response>, String>) {
-        let timers = self.cfg.session_timers;
+        let (timers, ip) = (self.cfg.session_timers, self.cfg.local_ip);
         let Some(c) = self.call_mut(id) else { return };
         c.reinvite_busy = false;
         if c.ended {
             return;
         }
         let offer = c.offer.take();
+        // The peer was offered the address in use (`Ok(None)`: the request
+        // never left).
+        if !matches!(result, Ok(None)) && offer.as_ref().is_some_and(|o| o.addr == ip) {
+            c.reoffer = false;
+        }
         match result {
             Ok(Some(resp)) if (200..300).contains(&resp.status_code.code()) => {
                 let neg = match (offer, Sdp::parse(&String::from_utf8_lossy(&resp.body))) {
@@ -1215,13 +1223,29 @@ impl Core {
         self.on_hold_retry(id);
     }
 
-    /// Sends a hold change that was waiting for a re-INVITE to finish.
+    /// Sends a hold change, or a new address, that was waiting for a
+    /// re-INVITE to finish.
     pub fn on_hold_retry(&mut self, id: CallId) {
         let Some(c) = self.call_mut(id) else { return };
-        if let Some(want) = c.hold_wanted.take() {
-            if want != c.local_hold && !c.reinvite_busy {
-                let _ = self.send_reinvite(id, want);
-            }
+        let want = c.hold_wanted.take().unwrap_or(c.local_hold);
+        if (want != c.local_hold || c.reoffer) && !c.reinvite_busy {
+            let _ = self.send_reinvite(id, want);
+        }
+    }
+
+    /// The local address changed: connected calls offer the new one, and
+    /// their requests and responses name it in Contact from now on.
+    pub(crate) fn follow_calls(&mut self) {
+        let mut moved = Vec::new();
+        for c in self.calls.iter_mut().filter(|c| !c.ended && c.answered) {
+            c.reoffer = true;
+            moved.push((c.id, c.key.0.clone(), c.acct, c.alt));
+        }
+        for (id, call_id, acct, alt) in moved {
+            let t = self.acct(acct).map_or(opendeskphone_state::Transport::Udp, |a| a.cfg.host(alt).transport);
+            let host = rsipstack::transport::SipAddr::from(std::net::SocketAddr::new(self.cfg.local_ip, self.port_for(t))).addr;
+            self.moved.lock().unwrap().insert(call_id, host);
+            self.on_hold_retry(id);
         }
     }
 

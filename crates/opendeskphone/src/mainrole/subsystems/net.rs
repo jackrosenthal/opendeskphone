@@ -31,6 +31,10 @@
 //!   static address is tried again after the same time, in turns, since
 //!   nothing is lost by it.  A static address set on the phone itself is
 //!   applied as stock applies it, without any of this.
+//! - The fallback judges the Ethernet settings, so it judges by Ethernet
+//!   alone.  While Wi-Fi is the uplink its time stops, and an address or
+//!   the server's answer over Wi-Fi counts for nothing.  When Ethernet takes
+//!   the uplink back, the time starts over.
 
 use std::net::Ipv4Addr;
 use std::sync::Arc;
@@ -38,11 +42,11 @@ use std::time::Duration;
 
 use clap::{Parser, Subcommand};
 use opendeskphone_net::{
-    AddressSource, Ipv4Config, Ipv6Config, MacAddr, NetConfig, NetManager, NetState, PcPort, Phase, PortMode,
-    VlanDiscovery,
+    AddressSource, EspAdapter, Ipv4Config, Ipv6Config, MacAddr, NetConfig, NetManager, NetState, PcPort, Phase,
+    PortMode, Uplink, VlanDiscovery, WifiConfig,
 };
 use opendeskphone_config::SettingSource;
-use opendeskphone_state::{HealthStatus, Subsystem, Topic};
+use opendeskphone_state::{CommandError, HealthStatus, Subsystem, Topic};
 use log::{error, info, warn};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
@@ -54,6 +58,16 @@ use crate::model::Family;
 
 /// Seconds without an address before falling back to the plain configuration.
 pub const FALLBACK_SECS: u64 = 150;
+
+/// The TAP interface of a Wi-Fi adapter on UART A.
+const ADAPTER_IFACE: &str = "esp0";
+/// The fastest the adapter's link is raised to.  UART A's clock (PLL1 / 14,
+/// in the device tree) divides 3 Mbaud to within 0.25%.
+const ADAPTER_MAX_BAUD: u32 = 3_000_000;
+/// How long a Wi-Fi adapter has to answer once the network has UART A.
+const ADAPTER_ANSWER: Duration = Duration::from_secs(20);
+/// The adapter firmware images of the root file system (nix/image.nix).
+const ADAPTER_FIRMWARE: &str = "/lib/firmware/opendeskphone";
 
 /// Flag file: keep the PC jack off (not bridged), whatever the settings say.
 pub fn bridge_hold_flag(ctx: &Context) -> std::path::PathBuf {
@@ -76,6 +90,32 @@ enum Fallback {
     Final,
 }
 
+/// What the fallback judges by: whether Ethernet has an address, or `None`
+/// while Wi-Fi is the uplink.
+fn judged(state: &NetState) -> Option<bool> {
+    (state.uplink == Uplink::Ethernet).then(|| state.has_address())
+}
+
+/// What a state update means to the fallback.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Seen {
+    /// Ethernet took the uplink back (`Some(true)`), or Wi-Fi took it.
+    ethernet: Option<bool>,
+    /// Ethernet gained (`Some(true)`) or lost its address.
+    address: Option<bool>,
+}
+
+fn seen(before: Option<bool>, now: Option<bool>) -> Seen {
+    Seen {
+        ethernet: (before.is_some() != now.is_some()).then_some(now.is_some()),
+        address: match (before, now) {
+            (None | Some(false), Some(true)) => Some(true),
+            (Some(true), Some(false)) => Some(false),
+            _ => None,
+        },
+    }
+}
+
 enum Cmd {
     /// The merged configuration changed.
     Changed,
@@ -85,6 +125,13 @@ enum Cmd {
     Configured(oneshot::Sender<String>),
     SyncTime,
     Browse(Duration, oneshot::Sender<Vec<opendeskphone_net::mdns::Service>>),
+    WifiScan,
+    WifiConnect(String),
+    /// A Wi-Fi adapter announced itself on UART A; called when its session
+    /// ends.
+    AdapterHeard(Box<dyn FnOnce() + Send>),
+    /// UART A is taken back; the reply comes once the network has let go.
+    AdapterRelease(oneshot::Sender<()>),
 }
 
 /// Handle for the rest of the main role.
@@ -117,6 +164,35 @@ impl NetHandle {
 
     pub fn sync_time(&self) {
         let _ = self.tx.try_send(Cmd::SyncTime);
+    }
+
+    pub fn wifi_scan(&self) {
+        let _ = self.tx.try_send(Cmd::WifiScan);
+    }
+
+    /// Join the saved network `ssid` now, if Wi-Fi is the uplink.  Sent
+    /// after [`NetHandle::config_changed`], it acts on the configuration
+    /// that change brought.
+    pub fn wifi_connect(&self, ssid: String) {
+        let _ = self.tx.try_send(Cmd::WifiConnect(ssid));
+    }
+
+    /// A Wi-Fi adapter announced itself on UART A: Wi-Fi runs through it
+    /// until its session ends (it stops answering, or never answers), and
+    /// then `ended` is called.  Not for async code.
+    pub fn wifi_adapter_heard_blocking(&self, ended: impl FnOnce() + Send + 'static) {
+        if let Err(mpsc::error::SendError(Cmd::AdapterHeard(ended))) = self.tx.blocking_send(Cmd::AdapterHeard(Box::new(ended))) {
+            ended();
+        }
+    }
+
+    /// Takes UART A back from a Wi-Fi adapter, and returns once the network
+    /// has let go of the port.  Not for async code.
+    pub fn wifi_adapter_release_blocking(&self) {
+        let (reply, rx) = oneshot::channel();
+        if self.tx.blocking_send(Cmd::AdapterRelease(reply)).is_ok() {
+            let _ = rx.blocking_recv();
+        }
     }
 
     /// The resolver that follows the network's DNS servers; `None` until the
@@ -165,24 +241,124 @@ pub fn start_with_fallback(
     if ctx.sim {
         info!("net: simulator; the host's network is left alone");
         ctx.store.set_health(Subsystem::Net, HealthStatus::Stopped);
-        tokio::spawn(sim_task(rx));
+        tokio::spawn(sim_task(ctx.clone(), config, rx));
         return handle;
     }
     ctx.health.require("net");
     tokio::spawn(run(ctx.clone(), config, hub.clone(), mac, rx, handle.clone(), fallback));
+    tokio::spawn(follow_calls(ctx.clone()));
     handle
 }
 
-async fn sim_task(mut rx: mpsc::Receiver<Cmd>) {
+/// Tell the network whether the phone has a call, which an update of the
+/// Wi-Fi adapter's firmware waits for the end of.
+async fn follow_calls(ctx: Context) {
+    let sub = ctx.store.subscribe(Topic::Calls);
+    loop {
+        opendeskphone_net::set_in_call(!ctx.store.read::<opendeskphone_state::Calls, _>(|c| c.is_idle()));
+        sub.changed().await;
+    }
+}
+
+/// The simulator leaves the host's network alone.  On a model with Wi-Fi
+/// it has a pretend Wi-Fi: scans find [`SIM_SCAN`], and joining a saved
+/// network always succeeds.
+async fn sim_task(ctx: Context, config: Option<SharedConfig>, mut rx: mpsc::Receiver<Cmd>) {
+    use opendeskphone_state as st;
+    let has_wifi = crate::mainrole::state_model(ctx.model).wifi();
+    let saved = || config.as_ref().map(|c| c.lock().unwrap().config().wifi_networks()).unwrap_or_default();
+    if has_wifi {
+        ctx.store.update::<st::Network, _>(|n| n.wifi.present = true);
+    }
+    publish_saved(&ctx, config.as_ref(), has_wifi);
+    let connect = |ssid: String| {
+        let store = ctx.store.clone();
+        tokio::spawn(async move {
+            store.update::<st::Network, _>(|n| n.wifi.status = st::WifiStatus::Connecting { ssid: ssid.clone() });
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            store.update::<st::Network, _>(|n| {
+                if n.wifi.status == (st::WifiStatus::Connecting { ssid: ssid.clone() }) {
+                    let ap = SIM_SCAN.iter().position(|(name, ..)| *name == ssid).unwrap_or(SIM_SCAN.len());
+                    n.wifi.status = st::WifiStatus::Connected {
+                        bssid: sim_bssid(ap),
+                        signal_dbm: SIM_SCAN.get(ap).map_or(-60, |a| a.2),
+                        freq_mhz: SIM_SCAN.get(ap).map_or(2437, |a| a.3),
+                        ssid,
+                    };
+                    n.uplink = st::Uplink::Wifi;
+                }
+            });
+        });
+    };
+    if let Some(first) = saved().into_iter().next().filter(|_| has_wifi) {
+        connect(first.ssid);
+    }
     while let Some(cmd) = rx.recv().await {
         let text = "network not managed in the simulator\n".to_string();
         match cmd {
             Cmd::Show(r) | Cmd::Plain(r) | Cmd::Configured(r) => drop(r.send(text)),
             Cmd::Bridge { reply, .. } => drop(reply.send(text)),
-            Cmd::SyncTime | Cmd::Changed => {}
+            Cmd::SyncTime => {}
+            Cmd::Changed => {
+                publish_saved(&ctx, config.as_ref(), has_wifi);
+                let saved = saved();
+                ctx.store.update::<st::Network, _>(|n| {
+                    let ssid = match &n.wifi.status {
+                        st::WifiStatus::Connecting { ssid } | st::WifiStatus::Connected { ssid, .. } => ssid,
+                        _ => return,
+                    };
+                    if !saved.iter().any(|s| s.ssid == *ssid) {
+                        n.wifi.status = st::WifiStatus::Disconnected;
+                        n.uplink = st::Uplink::Ethernet;
+                    }
+                });
+            }
             Cmd::Browse(_, reply) => drop(reply.send(Vec::new())),
+            Cmd::WifiScan if has_wifi => {
+                ctx.store.update::<st::Network, _>(|n| n.wifi.scanning = true);
+                let store = ctx.store.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                    store.update::<st::Network, _>(|n| {
+                        n.wifi.scanning = false;
+                        n.wifi.last_scan_mono_ms = Some(st::clock::mono_ms());
+                        n.wifi.scan = SIM_SCAN
+                            .iter()
+                            .enumerate()
+                            .map(|(i, (ssid, security, signal_dbm, freq_mhz))| st::WifiAp {
+                                ssid: ssid.to_string(),
+                                bssid: sim_bssid(i),
+                                signal_dbm: *signal_dbm,
+                                freq_mhz: *freq_mhz,
+                                security: *security,
+                            })
+                            .collect();
+                    });
+                });
+            }
+            Cmd::WifiConnect(ssid) if has_wifi && saved().iter().any(|s| s.ssid == ssid) => connect(ssid),
+            Cmd::WifiScan | Cmd::WifiConnect(_) | Cmd::AdapterHeard(_) => {}
+            Cmd::AdapterRelease(reply) => drop(reply.send(())),
         }
     }
+}
+
+/// The simulator's networks: SSID, security, signal (dBm), and frequency
+/// (MHz), strongest first.
+const SIM_SCAN: [(&str, opendeskphone_state::WifiSecurity, i16, u16); 6] = {
+    use opendeskphone_state::WifiSecurity::*;
+    [
+        ("Office", Wpa2Personal, -42, 5180),
+        ("Office Guest", Open, -48, 2412),
+        ("Lab 5G", Wpa2Personal, -57, 5745),
+        ("Coffee Shop", Open, -66, 2437),
+        ("Legacy Printer", Unsupported, -71, 2462),
+        ("Corp 802.1X", Unsupported, -79, 5500),
+    ]
+};
+
+fn sim_bssid(index: usize) -> String {
+    MacAddr([0x02, 0x00, 0x5e, 0x10, 0x00, index as u8]).to_string()
 }
 
 /// The D40 thru D70 store their MAC address in nvdata's `etc/enet.cfg`,
@@ -339,6 +515,128 @@ fn map_config(
     cfg
 }
 
+/// Wi-Fi with the saved networks, on a model that has it now.  Kept apart
+/// from [`configured`]: the fallback is about the Ethernet settings, and
+/// every arrangement, the plain one included, carries the same Wi-Fi.
+fn wifi_config(ctx: &Context, config: Option<&SharedConfig>, adapter: bool) -> Option<WifiConfig> {
+    let merged = config.and_then(|c| c.lock().ok().map(|s| s.config()));
+    wifi_for(crate::mainrole::state_model(ctx.model), adapter, merged.map(|m| map_wifi(&m)).unwrap_or_default())
+}
+
+/// `wifi` through a Wi-Fi adapter on UART A once one has announced itself
+/// (`adapter`), which goes before built-in Wi-Fi; else through the built-in
+/// Wi-Fi; else none.
+fn wifi_for(model: opendeskphone_state::Model, adapter: bool, wifi: WifiConfig) -> Option<WifiConfig> {
+    if adapter && model.wifi_adapter() {
+        let adapter = EspAdapter {
+            tty: opendeskphone_hal::UART_A.into(),
+            max_baud: ADAPTER_MAX_BAUD,
+            firmware: Some(ADAPTER_FIRMWARE.into()),
+        };
+        Some(WifiConfig { iface: ADAPTER_IFACE.into(), adapter: Some(adapter), ..wifi })
+    } else if model.wifi() {
+        Some(wifi)
+    } else {
+        None
+    }
+}
+
+/// A Wi-Fi adapter that has the port.
+struct Attached {
+    ended: Box<dyn FnOnce() + Send>,
+    /// It has answered since it got the port.
+    answered: bool,
+    /// When it is given up on, if it has not answered.
+    deadline: Instant,
+}
+
+/// Ends a Wi-Fi adapter's session: Wi-Fi goes back to what the model has
+/// built in, if anything.
+async fn end_adapter(
+    ctx: &Context,
+    config: Option<&SharedConfig>,
+    manager: &NetManager,
+    active: &NetConfig,
+    wifi: &mut Option<WifiConfig>,
+    attached: Attached,
+) {
+    *wifi = wifi_config(ctx, config, false);
+    publish_saved(ctx, config, wifi.is_some());
+    manager.reconfigure(with_wifi(active, wifi)).await;
+    (attached.ended)();
+}
+
+fn map_wifi(merged: &opendeskphone_config::Config) -> WifiConfig {
+    use opendeskphone_config::{WifiIpv4, WifiSecurity};
+    let arp_check = !merged.network().disable_arping;
+    let networks = merged
+        .wifi_networks()
+        .into_iter()
+        .map(|n| opendeskphone_net::WifiNetwork {
+            ssid: n.ssid.into_bytes(),
+            security: match n.security {
+                WifiSecurity::Open => opendeskphone_net::WifiSecurity::Open,
+                WifiSecurity::Wpa2Personal => opendeskphone_net::WifiSecurity::Wpa2Psk { passphrase: n.passphrase },
+            },
+            hidden: n.hidden,
+            ipv4: match n.ipv4 {
+                WifiIpv4::Dhcp => Ipv4Config::Dhcp { arp_check, requested_ip: None },
+                WifiIpv4::Static { address, prefix_len, gateway, dns } => {
+                    Ipv4Config::Static { address, prefix_len, gateways: gateway.into_iter().collect(), dns, domain: None }
+                }
+            },
+        })
+        .collect();
+    WifiConfig { networks, ..WifiConfig::default() }
+}
+
+/// The network `Command::WifiSave` asks for, checked against the rules of
+/// a saved network.  `passphrase` `None` keeps the passphrase of the saved
+/// WPA2 network with that SSID.
+pub fn wifi_to_save(
+    merged: &opendeskphone_config::Config,
+    ssid: String,
+    security: opendeskphone_state::WifiSecurity,
+    passphrase: Option<String>,
+    hidden: bool,
+    ipv4: opendeskphone_state::WifiIpv4,
+) -> Result<opendeskphone_config::WifiNetwork, CommandError> {
+    use opendeskphone_config::{WifiIpv4, WifiNetwork, WifiSecurity};
+    use opendeskphone_state as st;
+    let security = match security {
+        st::WifiSecurity::Open => WifiSecurity::Open,
+        st::WifiSecurity::Wpa2Personal => WifiSecurity::Wpa2Personal,
+        st::WifiSecurity::Unsupported => {
+            return Err(CommandError::Invalid(
+                "the phone joins open and WPA2-Personal networks only".into(),
+            ));
+        }
+    };
+    let passphrase = match (security, passphrase) {
+        (WifiSecurity::Open, _) => String::new(),
+        (WifiSecurity::Wpa2Personal, Some(p)) => p,
+        (WifiSecurity::Wpa2Personal, None) => merged
+            .wifi_networks()
+            .into_iter()
+            .find(|n| n.ssid == ssid && n.security == WifiSecurity::Wpa2Personal)
+            .map(|n| n.passphrase)
+            .ok_or_else(|| CommandError::Invalid(format!("{ssid:?} has no saved passphrase; give one")))?,
+    };
+    let ipv4 = match ipv4 {
+        st::WifiIpv4::Dhcp => WifiIpv4::Dhcp,
+        st::WifiIpv4::Static { address, prefix_len, gateway, dns } => WifiIpv4::Static { address, prefix_len, gateway, dns },
+    };
+    let network = WifiNetwork { ssid, security, passphrase, hidden, ipv4, source: SettingSource::Local };
+    match network.problem() {
+        Some(problem) => Err(CommandError::Invalid(problem)),
+        None => Ok(network),
+    }
+}
+
+fn with_wifi(cfg: &NetConfig, wifi: &Option<WifiConfig>) -> NetConfig {
+    NetConfig { wifi: wifi.clone(), ..cfg.clone() }
+}
+
 /// Whether `active` has the provisioning server's static address: the one
 /// that counts only once the server has answered the phone there.
 fn awaits_server(active: &NetConfig, config: Option<&SharedConfig>) -> bool {
@@ -385,10 +683,13 @@ async fn run(
     }
     set_hostname(&wanted.hostname);
     ctx.store.update::<opendeskphone_state::System, _>(|s| s.hostname = wanted.hostname.clone());
+    let mut wifi = wifi_config(&ctx, config.as_ref(), false);
+    publish_saved(&ctx, config.as_ref(), wifi.is_some());
+    let mut esp: Option<Attached> = None;
 
     // Start the manager; retry for as long as it takes.
     let manager = loop {
-        match NetManager::start(wanted.clone()) {
+        match NetManager::start(with_wifi(&wanted, &wifi)) {
             Ok(m) => break Arc::new(m),
             Err(e) => {
                 error!("net: cannot start the network manager: {e}; retrying");
@@ -419,6 +720,7 @@ async fn run(
     let mut pc_override: Option<PcPort> = None;
     let mut deadline = (active != plain).then(|| Instant::now() + fallback);
     let mut was_up = false;
+    let mut ethernet = Some(false);
     // The provisioning server's answer, for a static address it gave (see
     // the module documentation).  `confirmed`: the DPMA session was seen
     // detached and then attached since the present address came up.  The
@@ -427,6 +729,7 @@ async fn run(
     // never taken for an answer at this one; a detachment missed here
     // leaves the address unconfirmed, which errs toward the fallback.
     let prov_sub = ctx.store.subscribe(Topic::Provisioning);
+    // Ethernet's address only: the fallback takes no answer over Wi-Fi.
     let mut address: Option<Ipv4Addr> = None;
     let mut seen_detached = false;
     let mut confirmed = false;
@@ -462,10 +765,11 @@ async fn run(
                         describe(&active)
                     );
                     deadline = Some(Instant::now() + fallback);
-                    manager.reconfigure(active.clone()).await;
+                    manager.reconfigure(with_wifi(&active, &wifi)).await;
                 }
             }
         }
+        let unanswered = esp.as_ref().filter(|a| !a.answered).map(|a| a.deadline);
         tokio::select! {
             _ = prov_sub.changed() => {}
             changed = state_rx.changed() => {
@@ -478,8 +782,18 @@ async fn run(
                 let state = state_rx.borrow_and_update().clone();
                 *qos_slot.lock().unwrap() = state.qos;
                 publish(&ctx, &state, &active);
+                if let Some(a) = esp.as_mut() {
+                    if state.wifi.present && !a.answered {
+                        info!("net: the Wi-Fi adapter answers");
+                        a.answered = true;
+                    } else if !state.wifi.present && a.answered {
+                        warn!("net: the Wi-Fi adapter stopped answering; UART A goes back to detection or the serial console");
+                        let a = esp.take().unwrap();
+                        end_adapter(&ctx, config.as_ref(), &manager, &active, &mut wifi, a).await;
+                    }
+                }
                 let up = state.has_address();
-                let now_address = state.ipv4.as_ref().map(|v| v.address);
+                let now_address = state.ipv4.as_ref().filter(|_| state.uplink == Uplink::Ethernet).map(|v| v.address);
                 if now_address != address {
                     // Another address (or none): the server has not
                     // answered at it yet.
@@ -512,53 +826,78 @@ async fn run(
                     info!("net: up on {} {addr}", state.interface);
                     ctx.health.satisfy("net");
                     ctx.store.set_health(Subsystem::Net, HealthStatus::Ok);
-                    // The server's static address has more to show than
-                    // being there: its time keeps running.
-                    let awaited = active != plain && awaits_server(&active, config.as_ref());
-                    if !awaited {
-                        deadline = None;
-                    } else if deadline.is_none() {
-                        deadline = Some(Instant::now() + fallback);
-                    }
-                    match fb {
-                        // After a static address the server did not answer
-                        // at, the second try waits for the server.
-                        Fallback::Waiting if static_failed => {}
-                        Fallback::Waiting if !ctx.safe => {
-                            // The network answers: the outage may have
-                            // been its fault, not the settings'.
-                            active = configured(&ctx, config.as_ref(), mac);
-                            last_configured = active.clone();
-                            if active == plain {
-                                fb = Fallback::None;
-                            } else {
-                                fb = Fallback::Retrying;
-                                info!(
-                                    "net: the plain arrangement has an address, so the network answers; trying the settings once more ({})",
-                                    describe(&active)
-                                );
-                                deadline = Some(Instant::now() + fallback);
-                                manager.reconfigure(active.clone()).await;
-                            }
-                        }
-                        Fallback::Retrying if active != plain && !awaited => {
-                            info!("net: the settings have an address again ({})", describe(&active));
-                            fb = Fallback::None;
-                            static_failed = false;
-                        }
-                        _ => {}
-                    }
                 } else if !up && was_up {
                     warn!("net: address lost");
-                    if active != plain {
-                        deadline = Some(Instant::now() + fallback);
-                    }
                 }
                 was_up = up;
+                let now_judged = judged(&state);
+                let change = seen(ethernet, now_judged);
+                ethernet = now_judged;
+                match change.ethernet {
+                    Some(true) => {
+                        deadline = (active != plain || (fb == Fallback::Waiting && static_failed))
+                            .then(|| Instant::now() + fallback);
+                    }
+                    Some(false) => {
+                        if deadline.is_some() || fb != Fallback::None {
+                            info!("net: Wi-Fi is the uplink; the fallback waits for Ethernet");
+                        }
+                        deadline = None;
+                    }
+                    None => {}
+                }
+                match change.address {
+                    Some(true) => {
+                        // The server's static address has more to show than
+                        // being there: its time keeps running.
+                        let awaited = active != plain && awaits_server(&active, config.as_ref());
+                        if !awaited {
+                            deadline = None;
+                        } else if deadline.is_none() {
+                            deadline = Some(Instant::now() + fallback);
+                        }
+                        match fb {
+                            // After a static address the server did not answer
+                            // at, the second try waits for the server.
+                            Fallback::Waiting if static_failed => {}
+                            Fallback::Waiting if !ctx.safe => {
+                                // The network answers: the outage may have
+                                // been its fault, not the settings'.
+                                active = configured(&ctx, config.as_ref(), mac);
+                                last_configured = active.clone();
+                                if active == plain {
+                                    fb = Fallback::None;
+                                } else {
+                                    fb = Fallback::Retrying;
+                                    info!(
+                                        "net: the plain arrangement has an address, so the network answers; trying the settings once more ({})",
+                                        describe(&active)
+                                    );
+                                    deadline = Some(Instant::now() + fallback);
+                                    manager.reconfigure(with_wifi(&active, &wifi)).await;
+                                }
+                            }
+                            Fallback::Retrying if active != plain && !awaited => {
+                                info!("net: the settings have an address again ({})", describe(&active));
+                                fb = Fallback::None;
+                                static_failed = false;
+                            }
+                            _ => {}
+                        }
+                    }
+                    Some(false) if active != plain => deadline = Some(Instant::now() + fallback),
+                    _ => {}
+                }
             }
             _ = async { tokio::time::sleep_until(deadline.unwrap_or_else(Instant::now)).await }, if deadline.is_some() => {
                 deadline = None;
-                let has_address = manager.snapshot().has_address();
+                let snapshot = manager.snapshot();
+                // Wi-Fi took the uplink; the state update that says so has
+                // yet to come.
+                if snapshot.uplink == Uplink::Wifi {
+                    continue;
+                }
+                let has_address = snapshot.has_address();
                 if active == plain {
                     // Armed on the plain arrangement only after a static
                     // address the server did not answer at.  Nothing
@@ -574,7 +913,7 @@ async fn run(
                                 describe(&active)
                             );
                             deadline = Some(Instant::now() + fallback);
-                            manager.reconfigure(active.clone()).await;
+                            manager.reconfigure(with_wifi(&active, &wifi)).await;
                         }
                     }
                     continue;
@@ -608,16 +947,43 @@ async fn run(
                 }
                 active = plain.clone();
                 pc_override = None;
-                manager.reconfigure(active.clone()).await;
+                manager.reconfigure(with_wifi(&active, &wifi)).await;
+            }
+            _ = async { tokio::time::sleep_until(unanswered.unwrap_or_else(Instant::now)).await }, if unanswered.is_some() => {
+                warn!("net: the Wi-Fi adapter did not answer in {} s; UART A goes back to detection or the serial console", ADAPTER_ANSWER.as_secs());
+                if let Some(a) = esp.take() {
+                    end_adapter(&ctx, config.as_ref(), &manager, &active, &mut wifi, a).await;
+                }
             }
             cmd = cmds.recv() => {
                 let Some(cmd) = cmd else { return };
                 match cmd {
+                    Cmd::AdapterHeard(ended) => {
+                        info!("net: a Wi-Fi adapter on {}; Wi-Fi runs through it", opendeskphone_hal::UART_A);
+                        let before = esp.replace(Attached { ended, answered: false, deadline: Instant::now() + ADAPTER_ANSWER });
+                        wifi = wifi_config(&ctx, config.as_ref(), true);
+                        publish_saved(&ctx, config.as_ref(), wifi.is_some());
+                        manager.reconfigure(with_wifi(&active, &wifi)).await;
+                        if let Some(before) = before {
+                            (before.ended)();
+                        }
+                    }
+                    Cmd::AdapterRelease(reply) => {
+                        if esp.take().is_some() {
+                            info!("net: UART A is taken back from the Wi-Fi adapter");
+                            wifi = wifi_config(&ctx, config.as_ref(), false);
+                            publish_saved(&ctx, config.as_ref(), wifi.is_some());
+                            manager.reconfigure(with_wifi(&active, &wifi)).await;
+                        }
+                        let _ = reply.send(());
+                    }
                     Cmd::Show(reply) => {
                         let awaited = active != plain && awaits_server(&active, config.as_ref());
-                        let _ = reply.send(show(&manager.snapshot(), &active, &plain, deadline, fb, awaited.then_some(confirmed), static_failed));
+                        let _ = reply.send(show(&manager.snapshot(), &active, wifi.as_ref(), &plain, deadline, fb, awaited.then_some(confirmed), static_failed));
                     }
                     Cmd::SyncTime => manager.sync_time().await,
+                    Cmd::WifiScan => manager.wifi_scan().await,
+                    Cmd::WifiConnect(ssid) => manager.wifi_connect(ssid.into_bytes()).await,
                     Cmd::Browse(window, reply) => {
                         // Off this task: the browse takes its whole window.
                         let manager = manager.clone();
@@ -632,10 +998,14 @@ async fn run(
                         fb = Fallback::None;
                         static_failed = false;
                         deadline = None;
-                        manager.reconfigure(active.clone()).await;
+                        manager.reconfigure(with_wifi(&active, &wifi)).await;
                         let _ = reply.send("plain configuration applied\n".into());
                     }
                     Cmd::Changed => {
+                        let now_wifi = wifi_config(&ctx, config.as_ref(), esp.is_some());
+                        let wifi_changed = now_wifi != wifi;
+                        wifi = now_wifi;
+                        publish_saved(&ctx, config.as_ref(), wifi.is_some());
                         let mut now = configured(&ctx, config.as_ref(), mac);
                         if let Some(pc) = pc_override {
                             now.pc_port = pc;
@@ -655,7 +1025,13 @@ async fn run(
                             }
                             let reasons = active.restart_reasons(&now);
                             let restart = !reasons.is_empty();
-                            if restart {
+                            if restart && ethernet.is_none() && active.wifi_restart_reasons(&now).is_empty() {
+                                info!(
+                                    "net: network settings changed ({}); Ethernet is brought up with {} when it takes the uplink back",
+                                    reasons.join(", "),
+                                    describe(&now)
+                                );
+                            } else if restart {
                                 info!(
                                     "net: network settings changed ({}); bringing the network up again with {}",
                                     reasons.join(", "),
@@ -669,7 +1045,10 @@ async fn run(
                             if restart {
                                 deadline = (active != plain).then(|| Instant::now() + fallback);
                             }
-                            manager.reconfigure(active.clone()).await;
+                            manager.reconfigure(with_wifi(&active, &wifi)).await;
+                        } else if wifi_changed {
+                            info!("net: the saved Wi-Fi networks changed");
+                            manager.reconfigure(with_wifi(&active, &wifi)).await;
                         }
                     }
                     Cmd::Configured(reply) => {
@@ -679,7 +1058,7 @@ async fn run(
                         fb = Fallback::None;
                         static_failed = false;
                         deadline = (active != plain).then(|| Instant::now() + fallback);
-                        manager.reconfigure(active.clone()).await;
+                        manager.reconfigure(with_wifi(&active, &wifi)).await;
                         let _ = reply.send(format!("applied: {}\n", describe(&active)));
                     }
                     Cmd::Bridge { on, save, reply } => {
@@ -716,7 +1095,7 @@ async fn run(
                         fb = Fallback::None;
                         static_failed = false;
                         deadline = (active != plain).then(|| Instant::now() + fallback);
-                        manager.reconfigure(active.clone()).await;
+                        manager.reconfigure(with_wifi(&active, &wifi)).await;
                         text.push_str(&format!(
                             "bridging {}; this session may drop while the network is rearranged{}\n",
                             if on { "on" } else { "off" },
@@ -751,9 +1130,11 @@ fn describe(cfg: &NetConfig) -> String {
 /// `answered`: for the provisioning server's static address, whether the
 /// server has answered the phone there; `None` for any other arrangement.
 /// `static_failed`: the fallback followed such an address without an answer.
+#[allow(clippy::too_many_arguments)]
 fn show(
     state: &NetState,
     active: &NetConfig,
+    wifi: Option<&WifiConfig>,
     plain: &NetConfig,
     deadline: Option<Instant>,
     fb: Fallback,
@@ -762,12 +1143,15 @@ fn show(
 ) -> String {
     let mut t = String::new();
     t.push_str(&format!("config:    {}{}\n", describe(active), if active == plain { " (plain)" } else { "" }));
-    match answered {
+    let on_wifi = state.uplink == Uplink::Wifi;
+    match answered.filter(|_| !on_wifi) {
         Some(true) => t.push_str("static:    from the provisioning server, which answers at this address\n"),
         Some(false) => t.push_str("static:    from the provisioning server, which has not answered at this address yet\n"),
         None => {}
     }
-    if let Some(d) = deadline {
+    if on_wifi && (active != plain || fb != Fallback::None) {
+        t.push_str("fallback:  waits while Wi-Fi is the uplink\n");
+    } else if let Some(d) = deadline {
         let left = d.saturating_duration_since(Instant::now()).as_secs();
         if active == plain {
             t.push_str(&format!("fallback:  back to the settings in {left} s unless an address arrives\n"));
@@ -809,6 +1193,9 @@ fn show(
     };
     t.push_str(&format!("lan:       {}\n", port(&state.lan)));
     t.push_str(&format!("pc:        {}\n", port(&state.pc)));
+    if let Some(wifi) = wifi {
+        t.push_str(&show_wifi(state, wifi));
+    }
     t.push_str(&format!("interface: {}{}\n", state.interface, if state.bridged { " (bridged)" } else { "" }));
     if let Some(v) = state.vlan_id {
         t.push_str(&format!("vlan:      {v} ({})\n", words(&state.vlan_source)));
@@ -854,6 +1241,72 @@ fn show(
         t.push_str(&format!("last error: {e}\n"));
     }
     t
+}
+
+fn show_wifi(state: &NetState, wifi: &WifiConfig) -> String {
+    use opendeskphone_net::{Uplink, WifiStatus};
+    let w = &state.wifi;
+    let name = |ssid: &[u8]| format!("{:?}", String::from_utf8_lossy(ssid));
+    let status = match &w.status {
+        _ if !w.present => format!("no interface {}", wifi.iface),
+        WifiStatus::Disconnected => "not connected".to_string(),
+        WifiStatus::Connecting { ssid } => format!("connecting to {}", name(ssid)),
+        WifiStatus::Connected { ssid, bssid, signal_dbm, freq_mhz } => {
+            format!("connected to {} ({bssid}, {signal_dbm} dBm, {freq_mhz} MHz)", name(ssid))
+        }
+        WifiStatus::Failed { ssid, failure } => format!("could not join {}: {failure:?}", name(ssid)),
+    };
+    let mut t = format!("wifi:      {status}\n");
+    t.push_str(&format!(
+        "uplink:    {}\n",
+        match state.uplink {
+            Uplink::Ethernet => "Ethernet",
+            Uplink::Wifi => "Wi-Fi",
+        }
+    ));
+    let saved: Vec<String> = wifi.networks.iter().map(|n| name(&n.ssid)).collect();
+    t.push_str(&format!("saved:     {}\n", if saved.is_empty() { "none".to_string() } else { saved.join(" ") }));
+    let found = if w.scanning { " (scanning)" } else { "" };
+    t.push_str(&format!("scan:      {} network(s){found}\n", w.scan.len()));
+    if let Some(p) = w.adapter_update {
+        t.push_str(&format!("adapter:   updating the firmware, {p}%\n"));
+    }
+    t
+}
+
+/// Put the saved Wi-Fi networks, without their passphrases, in the state
+/// store.
+fn publish_saved(ctx: &Context, config: Option<&SharedConfig>, has_wifi: bool) {
+    use opendeskphone_config::{WifiIpv4, WifiSecurity};
+    use opendeskphone_state as st;
+    let networks = match config.filter(|_| has_wifi).and_then(|c| c.lock().ok().map(|s| s.config())) {
+        Some(merged) => merged.wifi_networks(),
+        None => Vec::new(),
+    };
+    let saved: Vec<st::WifiSaved> = networks
+        .into_iter()
+        .map(|n| st::WifiSaved {
+            ssid: n.ssid,
+            security: match n.security {
+                WifiSecurity::Open => st::WifiSecurity::Open,
+                WifiSecurity::Wpa2Personal => st::WifiSecurity::Wpa2Personal,
+            },
+            hidden: n.hidden,
+            ipv4: match n.ipv4 {
+                WifiIpv4::Dhcp => st::WifiIpv4::Dhcp,
+                WifiIpv4::Static { address, prefix_len, gateway, dns } => st::WifiIpv4::Static { address, prefix_len, gateway, dns },
+            },
+            source: match n.source {
+                SettingSource::Provisioned => st::WifiSource::Provisioned,
+                SettingSource::Local | SettingSource::Default => st::WifiSource::Local,
+            },
+        })
+        .collect();
+    ctx.store.update::<st::Network, _>(|n| {
+        if n.wifi.saved != saved {
+            n.wifi.saved = saved;
+        }
+    });
 }
 
 /// Copy the manager's state into the state store.
@@ -921,10 +1374,80 @@ fn publish(ctx: &Context, state: &NetState, active: &NetConfig) {
             system_name: l.system_name.clone().unwrap_or_default(),
             port_description: l.port_description.clone().unwrap_or_default(),
         });
+        n.uplink = match state.uplink {
+            opendeskphone_net::Uplink::Ethernet => st::Uplink::Ethernet,
+            opendeskphone_net::Uplink::Wifi => st::Uplink::Wifi,
+        };
+        publish_wifi(&mut n.wifi, &state.wifi);
     });
     if synced {
         ctx.store.update::<st::System, _>(|s| s.time_synced = true);
     }
+}
+
+fn publish_wifi(to: &mut opendeskphone_state::Wifi, w: &opendeskphone_net::WifiState) {
+    use opendeskphone_net::{ScanSecurity, WifiFailure, WifiStatus};
+    use opendeskphone_state as st;
+    let text = |ssid: &[u8]| String::from_utf8_lossy(ssid).into_owned();
+    let scan: Vec<st::WifiAp> = w
+        .scan
+        .iter()
+        .map(|e| st::WifiAp {
+            ssid: text(&e.ssid),
+            bssid: e.bssid.to_string(),
+            signal_dbm: e.signal_dbm,
+            freq_mhz: e.freq_mhz,
+            security: match e.security {
+                ScanSecurity::Open => st::WifiSecurity::Open,
+                ScanSecurity::Wpa2Psk => st::WifiSecurity::Wpa2Personal,
+                ScanSecurity::Unsupported => st::WifiSecurity::Unsupported,
+            },
+        })
+        .collect();
+    // A scan that ended, or new results without the start of the scan
+    // ever seen here.
+    if (to.scanning && !w.scanning) || (!w.scanning && scan != to.scan) {
+        to.last_scan_mono_ms = Some(st::clock::mono_ms());
+    }
+    to.present = w.present;
+    to.scanning = w.scanning;
+    to.scan = scan;
+    to.adapter_update = w.adapter_update;
+    to.adapter_update_failure = w.adapter_update_failure.map(|f| {
+        use opendeskphone_net::AdapterUpdateFailure as F;
+        match f {
+            F::Lost => st::AdapterUpdateFailure::Lost,
+            F::BadHash => st::AdapterUpdateFailure::BadHash,
+            F::TooLarge => st::AdapterUpdateFailure::TooLarge,
+            F::WrongImage => st::AdapterUpdateFailure::WrongImage,
+            F::Flash => st::AdapterUpdateFailure::Flash,
+            F::Dropped => st::AdapterUpdateFailure::Dropped,
+            F::TimedOut => st::AdapterUpdateFailure::TimedOut,
+            F::NoRestart => st::AdapterUpdateFailure::NoRestart,
+            F::RolledBack => st::AdapterUpdateFailure::RolledBack,
+            F::NoReturn => st::AdapterUpdateFailure::NoReturn,
+        }
+    });
+    to.status = match &w.status {
+        WifiStatus::Disconnected => st::WifiStatus::Disconnected,
+        WifiStatus::Connecting { ssid } => st::WifiStatus::Connecting { ssid: text(ssid) },
+        WifiStatus::Connected { ssid, bssid, signal_dbm, freq_mhz } => st::WifiStatus::Connected {
+            ssid: text(ssid),
+            bssid: bssid.to_string(),
+            signal_dbm: *signal_dbm,
+            freq_mhz: *freq_mhz,
+        },
+        WifiStatus::Failed { ssid, failure } => st::WifiStatus::Failed {
+            ssid: text(ssid),
+            failure: match failure {
+                WifiFailure::WrongPassphrase => st::WifiFailure::WrongPassphrase,
+                WifiFailure::NotFound => st::WifiFailure::NotFound,
+                WifiFailure::Rejected(detail) => st::WifiFailure::Rejected { detail: detail.clone() },
+                WifiFailure::NoAddress => st::WifiFailure::NoAddress,
+                WifiFailure::Other(detail) => st::WifiFailure::Other { detail: detail.clone() },
+            },
+        },
+    };
 }
 
 /// The network: status, and the PC port's bridge
@@ -1182,6 +1705,37 @@ mod tests {
     }
 
     #[test]
+    fn wifi_save_checks_its_input() {
+        use opendeskphone_state::{WifiIpv4, WifiSecurity};
+        let (_dir, mut store) = store();
+        store
+            .apply_fetched(&FETCHED.replace(
+                "</config>",
+                r#"<opendeskphone_wifi_networks><network id="1" ssid="Office" security="wpa2" passphrase="provisioned"/></opendeskphone_wifi_networks></config>"#,
+            ))
+            .unwrap();
+        let cfg = store.config();
+        let save = |ssid: &str, security, passphrase: Option<&str>| {
+            wifi_to_save(&cfg, ssid.into(), security, passphrase.map(str::to_owned), false, WifiIpv4::Dhcp)
+        };
+        let invalid = |r: Result<_, CommandError>| matches!(r, Err(CommandError::Invalid(_)));
+
+        // No passphrase keeps the saved one.
+        assert_eq!(save("Office", WifiSecurity::Wpa2Personal, None).unwrap().passphrase, "provisioned");
+        assert!(invalid(save("Lab", WifiSecurity::Wpa2Personal, None)));
+        assert!(invalid(save("Lab", WifiSecurity::Wpa2Personal, Some("short"))));
+        assert_eq!(save("Lab", WifiSecurity::Wpa2Personal, Some("long enough")).unwrap().passphrase, "long enough");
+        // An open network keeps no passphrase.
+        assert_eq!(save("Cafe", WifiSecurity::Open, Some("ignored")).unwrap().passphrase, "");
+        assert!(invalid(save("", WifiSecurity::Open, None)));
+        assert!(invalid(save(&"x".repeat(33), WifiSecurity::Open, None)));
+        assert!(invalid(save("Old", WifiSecurity::Unsupported, Some("12345678"))));
+        let static_net = |address: &str| WifiIpv4::Static { address: address.parse().unwrap(), prefix_len: 24, gateway: None, dns: vec![] };
+        assert!(invalid(wifi_to_save(&cfg, "Lab".into(), WifiSecurity::Open, None, false, static_net("10.0.0.255"))));
+        assert!(wifi_to_save(&cfg, "Lab".into(), WifiSecurity::Open, None, false, static_net("10.0.0.20")).is_ok());
+    }
+
+    #[test]
     fn expansion_enable_asks_for_the_interface() {
         let (_dir, mut store) = store();
         store.set_ip(Some(Ipv4Addr::new(198, 18, 15, 87))).unwrap();
@@ -1195,5 +1749,48 @@ mod tests {
         let mac = MacAddr::parse("00:0f:d3:01:02:03");
         let old = map_config(NetConfig::new("D40", "3_0_0", mac), &store.config(), false, mac, false, None);
         assert_eq!(old.expansion_address, None);
+    }
+
+    #[test]
+    fn an_adapter_goes_before_built_in_wifi() {
+        use opendeskphone_state::Model;
+        let tap = |m, adapter| wifi_for(m, adapter, WifiConfig::default()).map(|w| (w.iface, w.adapter.is_some()));
+        assert_eq!(tap(Model::D40, false), None);
+        assert_eq!(tap(Model::D40, true), Some((ADAPTER_IFACE.into(), true)));
+        assert_eq!(tap(Model::D65, false), Some(("wlan0".into(), false)));
+        assert_eq!(tap(Model::D65, true), Some((ADAPTER_IFACE.into(), true)));
+        assert_eq!(tap(Model::D80, true), Some(("wlan0".into(), false)));
+    }
+
+    #[test]
+    fn the_fallback_judges_ethernet_alone() {
+        let state = |uplink, address: bool| NetState {
+            uplink,
+            ipv4: address.then(|| opendeskphone_net::Ipv4State {
+                address: Ipv4Addr::new(10, 10, 15, 45),
+                prefix_len: 23,
+                gateways: Vec::new(),
+                source: AddressSource::Dhcp,
+                dhcp_server: None,
+                lease_secs: None,
+            }),
+            ..Default::default()
+        };
+        let step = |before: &NetState, now: &NetState| seen(judged(before), judged(now));
+        let (eth, eth_up) = (state(Uplink::Ethernet, false), state(Uplink::Ethernet, true));
+        let (wifi, wifi_up) = (state(Uplink::Wifi, false), state(Uplink::Wifi, true));
+        // An address over Wi-Fi, or its loss, is not Ethernet's.
+        assert_eq!(step(&wifi, &wifi_up), Seen::default());
+        assert_eq!(step(&wifi_up, &wifi), Seen::default());
+        // Wi-Fi taking the uplink stops the time; the address Ethernet had
+        // is not counted as lost.
+        assert_eq!(step(&eth, &wifi), Seen { ethernet: Some(false), address: None });
+        assert_eq!(step(&eth_up, &wifi), Seen { ethernet: Some(false), address: None });
+        // Ethernet readied beside Wi-Fi takes the uplink with its address.
+        assert_eq!(step(&wifi_up, &eth_up), Seen { ethernet: Some(true), address: Some(true) });
+        // Ethernet brought up anew after Wi-Fi, e.g., the adapter lost.
+        assert_eq!(step(&wifi_up, &eth), Seen { ethernet: Some(true), address: None });
+        assert_eq!(step(&eth, &eth_up), Seen { ethernet: None, address: Some(true) });
+        assert_eq!(step(&eth_up, &eth), Seen { ethernet: None, address: Some(false) });
     }
 }

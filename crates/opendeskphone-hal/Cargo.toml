@@ -9,6 +9,7 @@ publish = false
 
 [dependencies]
 opendeskphone-state = { path = "../opendeskphone-state" }
+opendeskphone-espwifi = { path = "../opendeskphone-espwifi" }
 log = "0.4"
 libc = "0.2"
 

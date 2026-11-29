@@ -227,6 +227,9 @@ pub struct Phone {
     /// Open Desk Phone: each `opendeskphone_ssh_authorized_key`, a public key
     /// line.
     pub opendeskphone_ssh_authorized_keys: Vec<Vec<u8>>,
+    /// Open Desk Phone: each `opendeskphone_wifi_network`, with distinct
+    /// SSIDs.
+    pub opendeskphone_wifi_networks: Vec<dpma_proto::opendeskphone::WifiNetwork>,
     pub multicastpages: Vec<Vec<u8>>,
     /// (model, file) from the `<model>_logo_file` options.
     pub logos: Vec<(Vec<u8>, Vec<u8>)>,
@@ -408,6 +411,7 @@ impl Phone {
             opendeskphone_palette_file: Vec::new(),
             opendeskphone_app_data_tenant: Vec::new(),
             opendeskphone_ssh_authorized_keys: Vec::new(),
+            opendeskphone_wifi_networks: Vec::new(),
             multicastpages: Vec::new(),
             logos: Vec::new(),
             codecs: Vec::new(),

@@ -1,4 +1,4 @@
-//! End-to-end tests of the Bluetooth, paging, expansion, and alarms services and
+//! End-to-end tests of the Bluetooth, Wi-Fi, paging, expansion, and alarms services and
 //! the serial console switch: the real server on a loopback port, driven
 //! over raw HTTP/1.1 with the JSON codec.
 
@@ -39,7 +39,7 @@ async fn phone(model: Model) -> Phone {
     let config = Arc::new(Mutex::new(ConfigStore::open(nv, cfg_model, dir.join("tmp")).unwrap()));
     let store = Store::new(model);
     let seen = Arc::new(Mutex::new(Vec::new()));
-    for domain in [Domain::Bluetooth, Domain::Paging, Domain::Alarms] {
+    for domain in [Domain::Bluetooth, Domain::Network, Domain::Paging, Domain::Alarms] {
         let rx = store.handle(domain);
         let seen = seen.clone();
         std::thread::spawn(move || {
@@ -48,6 +48,7 @@ async fn phone(model: Model) -> Phone {
                     Command::BluetoothConnect { .. } => Err(CommandError::Failed("the headset did not answer".into())),
                     Command::SetAlarm { alarm } if alarm.id == 0 => Ok(Reply::Id(5)),
                     Command::SnoozeAlarm => Err(CommandError::Invalid("no alarm is ringing".into())),
+                    Command::WifiForget { .. } => Err(CommandError::Denied("set by the provisioning server".into())),
                     _ => Ok(Reply::Done),
                 };
                 seen.lock().unwrap().push(env.command.clone());
@@ -170,6 +171,111 @@ async fn first(p: &Phone, l: &Login, method: &str) -> Value {
 
 fn last_command(p: &Phone) -> Command {
     p.seen.lock().unwrap().last().cloned().expect("a command")
+}
+
+#[tokio::test]
+async fn wifi() {
+    let p = phone(Model::D65).await;
+    let l = login(p.addr).await;
+    p.store.update::<st::Network, _>(|n| {
+        n.uplink = st::Uplink::Wifi;
+        n.wifi.present = true;
+        n.wifi.status = st::WifiStatus::Failed {
+            ssid: "Office".into(),
+            failure: st::WifiFailure::Rejected { detail: "status 17".into() },
+        };
+        n.wifi.saved = vec![st::WifiSaved {
+            ssid: "Office".into(),
+            security: st::WifiSecurity::Wpa2Personal,
+            hidden: false,
+            ipv4: st::WifiIpv4::Static {
+                address: "10.0.0.9".parse().unwrap(),
+                prefix_len: 22,
+                gateway: None,
+                dns: vec!["10.0.0.1".parse().unwrap()],
+            },
+            source: st::WifiSource::Local,
+        }];
+    });
+    let (status, v) = call(&p, &l, "NetworkService/GetNetwork", json!({})).await;
+    assert_eq!(status, 200);
+    assert_eq!(v["status"]["uplink"], "UPLINK_WIFI");
+    assert_eq!(
+        v["status"]["wifi"],
+        json!({
+            "present": true,
+            "state": "WIFI_STATE_FAILED",
+            "ssid": "Office",
+            "failure": "WIFI_FAILURE_REJECTED",
+            "failureDetail": "status 17",
+            "saved": [{
+                "ssid": "Office",
+                "security": "WIFI_SECURITY_WPA2_PERSONAL",
+                "ipv4": { "staticIp": "10.0.0.9", "subnetMask": "255.255.252.0", "primaryDns": "10.0.0.1" },
+            }],
+        })
+    );
+
+    let save = |ssid: &str, security: st::WifiSecurity, passphrase: Option<&str>, ipv4: st::WifiIpv4| Command::WifiSave {
+        ssid: ssid.into(),
+        security,
+        passphrase: passphrase.map(Into::into),
+        hidden: false,
+        ipv4,
+    };
+    let cases: Vec<(Value, Command)> = vec![
+        (
+            json!({ "ssid": "Guest", "security": "WIFI_SECURITY_OPEN", "passphrase": "ignored", "ipv4": { "dhcp": true } }),
+            save("Guest", st::WifiSecurity::Open, None, st::WifiIpv4::Dhcp),
+        ),
+        // A saved network keeps its passphrase.
+        (
+            json!({
+                "ssid": "Office",
+                "security": "WIFI_SECURITY_WPA2_PERSONAL",
+                "ipv4": { "staticIp": "10.0.0.9", "subnetMask": "255.255.255.0", "gateway": "10.0.0.1", "secondaryDns": "1.1.1.1" },
+            }),
+            save(
+                "Office",
+                st::WifiSecurity::Wpa2Personal,
+                None,
+                st::WifiIpv4::Static {
+                    address: "10.0.0.9".parse().unwrap(),
+                    prefix_len: 24,
+                    gateway: Some("10.0.0.1".parse().unwrap()),
+                    dns: vec!["1.1.1.1".parse().unwrap()],
+                },
+            ),
+        ),
+        (
+            json!({ "ssid": "Lab", "security": "WIFI_SECURITY_WPA2_PERSONAL", "passphrase": "a".repeat(64) }),
+            save("Lab", st::WifiSecurity::Wpa2Personal, Some(&"a".repeat(64)), st::WifiIpv4::Dhcp),
+        ),
+    ];
+    for (body, command) in cases {
+        let (status, v) = call(&p, &l, "NetworkService/SaveWifiNetwork", body).await;
+        assert_eq!(status, 200, "{v}");
+        assert_eq!(format!("{:?}", last_command(&p)), format!("{command:?}"));
+    }
+
+    let sent = p.seen.lock().unwrap().len();
+    for body in [
+        json!({ "ssid": "", "security": "WIFI_SECURITY_OPEN" }),
+        json!({ "ssid": "x".repeat(33), "security": "WIFI_SECURITY_OPEN" }),
+        json!({ "ssid": "Cafe", "security": "WIFI_SECURITY_UNSUPPORTED" }),
+        json!({ "ssid": "Cafe", "security": "WIFI_SECURITY_WPA2_PERSONAL" }),
+        json!({ "ssid": "Cafe", "security": "WIFI_SECURITY_WPA2_PERSONAL", "passphrase": "short" }),
+        json!({ "ssid": "Cafe", "security": "WIFI_SECURITY_WPA2_PERSONAL", "passphrase": "g".repeat(64) }),
+        json!({ "ssid": "Guest", "security": "WIFI_SECURITY_OPEN", "ipv4": { "staticIp": "10.0.0.9" } }),
+        json!({ "ssid": "Guest", "security": "WIFI_SECURITY_OPEN", "ipv4": { "staticIp": "10.0.0.9", "subnetMask": "255.0.255.0" } }),
+    ] {
+        let (status, v) = call(&p, &l, "NetworkService/SaveWifiNetwork", body.clone()).await;
+        assert_eq!((status, v["code"].as_str()), (400, Some("invalid_argument")), "{body}");
+    }
+    assert_eq!(p.seen.lock().unwrap().len(), sent);
+
+    let (status, v) = call(&p, &l, "NetworkService/ForgetWifiNetwork", json!({ "ssid": "Office" })).await;
+    assert_eq!((status, v["code"].as_str()), (403, Some("permission_denied")));
 }
 
 #[tokio::test]

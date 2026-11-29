@@ -29,7 +29,9 @@
   applets,
   sed,
   dspFirmware,
+  wifiAdapter,
   cacert,
+  wireless-regdb,
   apps ? null,
   version, # e.g., "3.1.1"
 }:
@@ -190,7 +192,8 @@ let
   # The root file system tree of the D40 thru D70.  It is the same for
   # every one of them: both DSP firmware variants are present, each in its
   # family's directory, and the init role points the kernel's firmware
-  # loader at the right one.
+  # loader at the right one.  The Wi-Fi adapter's app image is what `dphone`
+  # keeps an adapter on (crates/opendeskphone-net/src/espwifi.rs).
   rootfsTree = tree {
     name = "opendeskphone-rootfs-tree-${version}";
     dphone = opendeskphone;
@@ -205,6 +208,8 @@ let
     firmware = ''
       install -D -m 0644 ${dspFirmware.old} $out/lib/firmware/old-family/dspapp1107_lcc.bin
       install -D -m 0644 ${dspFirmware.new} $out/lib/firmware/new-family/dspapp1107_lcc.bin
+      install -D -m 0644 ${wifiAdapter}/opendeskphone-wifi-adapter.bin \
+        $out/lib/firmware/opendeskphone/wifi-adapter-esp32c3.bin
     '';
   };
 
@@ -250,6 +255,7 @@ let
         install -D -m 0644 ${d80Firmware.wifi} $out/lib/firmware/brcm/brcmfmac43430a0-sdio.bin
         install -D -m 0644 ${d80Firmware.wifiNvram} $out/lib/firmware/brcm/brcmfmac43430a0-sdio.txt
         install -D -m 0644 ${d80Firmware.bluetooth} $out/lib/firmware/brcm/BCM4343A0.hcd
+        install -D -m 0644 -t $out/lib/firmware ${wireless-regdb}/lib/firmware/regulatory.db{,.p7s}
       '';
     };
 

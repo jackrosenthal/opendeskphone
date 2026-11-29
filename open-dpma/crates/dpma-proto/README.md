@@ -30,6 +30,8 @@ framing, and URI parsing) can also serve a phone-side client.
 - `appdata`: the app data of Open Desk Phone phones, which the official DPMA
   does not have: the requests and responses, and what a server does with
   them.
+- `opendeskphone`: the values of the `opendeskphone_*` options that are
+  checked as the phone checks them, e.g., a Wi-Fi network.
 
 ## How a session works
 

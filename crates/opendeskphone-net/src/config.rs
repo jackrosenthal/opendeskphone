@@ -176,6 +176,65 @@ pub fn stock_power_mw(model: &str) -> u32 {
     }
 }
 
+/// How a Wi-Fi network is secured.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WifiSecurity {
+    Open,
+    /// WPA2-Personal with CCMP.  The passphrase is 8 to 63 characters, or
+    /// 64 hexadecimal digits for the PSK itself.
+    Wpa2Psk { passphrase: String },
+}
+
+/// A saved Wi-Fi network.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WifiNetwork {
+    /// 1 to 32 bytes.
+    pub ssid: Vec<u8>,
+    pub security: WifiSecurity,
+    /// Probe for the network by name: it does not broadcast its SSID.
+    pub hidden: bool,
+    /// Addressing on this network, independent of [`NetConfig::ipv4`].
+    pub ipv4: Ipv4Config,
+}
+
+/// The time the LAN port may go without link, counted from when bring-up
+/// sets the port up, before the phone turns to Wi-Fi.
+pub const DEFAULT_ETHERNET_GRACE: Duration = Duration::from_secs(8);
+
+/// A Wi-Fi adapter on a serial port: an ESP32-C3 that carries Ethernet
+/// frames between the port and its Wi-Fi station.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EspAdapter {
+    /// The serial port, e.g., `/dev/ttyAMA0`.
+    pub tty: std::path::PathBuf,
+    /// The highest rate to raise the link to, in bits per second.
+    pub max_baud: u32,
+    /// A directory of adapter firmware images (`espflash save-image`).  An
+    /// adapter that runs another build than the image for the adapter's
+    /// chip gets that image.
+    pub firmware: Option<std::path::PathBuf>,
+}
+
+/// Wi-Fi, on a model that has it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WifiConfig {
+    /// The Wi-Fi interface: the kernel's, or with `adapter`, the TAP
+    /// interface the manager creates for it.
+    pub iface: String,
+    /// `None`: the kernel's driver, through nl80211.
+    pub adapter: Option<EspAdapter>,
+    /// See [`DEFAULT_ETHERNET_GRACE`].
+    pub ethernet_grace: Duration,
+    /// Saved networks, in the order they are tried.
+    pub networks: Vec<WifiNetwork>,
+}
+
+impl Default for WifiConfig {
+    fn default() -> Self {
+        Self { iface: "wlan0".into(), adapter: None, ethernet_grace: DEFAULT_ETHERNET_GRACE, networks: Vec::new() }
+    }
+}
+
 /// Everything the network manager needs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NetConfig {
@@ -227,6 +286,8 @@ pub struct NetConfig {
     pub link_wait: Duration,
     /// Passive LLDP listening time before the VLAN decision (stock: 5 s).
     pub lldp_wait: Duration,
+    /// `None` on a model without Wi-Fi.
+    pub wifi: Option<WifiConfig>,
 }
 
 impl NetConfig {
@@ -271,6 +332,7 @@ impl NetConfig {
             },
             link_wait: Duration::from_secs(20),
             lldp_wait: Duration::from_secs(5),
+            wifi: None,
         }
     }
 
@@ -289,41 +351,65 @@ impl NetConfig {
     /// Settings that have no effect in either configuration do not count:
     /// `pc_qos` only applies together with a PC VLAN.
     pub fn restart_reasons(&self, new: &NetConfig) -> Vec<&'static str> {
+        self.changes(new).into_iter().map(|(name, _)| name).collect()
+    }
+
+    /// The [`NetConfig::restart_reasons`] that a Wi-Fi uplink is brought up
+    /// again for.  While Wi-Fi is the uplink, the others wait for the next
+    /// Ethernet bring-up, and Wi-Fi stays connected.
+    pub fn wifi_restart_reasons(&self, new: &NetConfig) -> Vec<&'static str> {
+        self.changes(new).into_iter().filter(|(_, wifi)| *wifi).map(|(name, _)| name).collect()
+    }
+
+    /// The changed settings that need a restart, each with whether a Wi-Fi
+    /// uplink needs one too.
+    fn changes(&self, new: &NetConfig) -> Vec<(&'static str, bool)> {
         let pc_vlan = |c: &NetConfig| c.pc_vlan_id.filter(|v| (1..=4094).contains(v));
         let ipv4_same = match (&self.ipv4, &new.ipv4) {
             (Ipv4Config::Dhcp { arp_check: a, .. }, Ipv4Config::Dhcp { arp_check: b, .. }) => a == b,
             (a, b) => a == b,
         };
+        // Wi-Fi has IPv6 only by router advertisements and DHCPv6.
+        let ipv6_auto = |c: &NetConfig| c.ipv6 == Ipv6Config::Auto;
+        // `(name, unchanged, a Wi-Fi uplink needs a restart too)`.  The
+        // model and version reach Wi-Fi only in the DHCP vendor class,
+        // which its next join picks up.
         let checks = [
-            ("interface names", self.ifaces == new.ifaces),
-            ("MAC address", self.mac == new.mac),
-            ("model", self.model == new.model),
-            ("version", self.version == new.version),
-            ("host name", self.hostname == new.hostname),
-            ("lan_port_mode", self.lan_port_mode == new.lan_port_mode),
-            ("pc_port_mode", self.pc_port_mode == new.pc_port_mode),
-            ("PC port bridging", self.pc_port == new.pc_port),
-            ("pc_vlan_id", pc_vlan(self) == pc_vlan(new)),
-            ("pc_qos", self.pc_qos.min(7) == new.pc_qos.min(7) || (pc_vlan(self).is_none() && pc_vlan(new).is_none())),
-            ("802.1X pass-through", self.eapol_passthrough == new.eapol_passthrough),
-            ("EAPOL logoff", self.eapol_logoff == new.eapol_logoff),
-            ("expansion modules", self.expansion_address == new.expansion_address),
-            ("voice VLAN", self.vlan == new.vlan),
-            ("IPv4 addressing", ipv4_same),
-            ("IPv6 addressing", self.ipv6 == new.ipv6),
-            ("LLDP", self.lldp == new.lldp),
-            ("link wait", self.link_wait == new.link_wait && self.lldp_wait == new.lldp_wait),
+            ("interface names", self.ifaces == new.ifaces, true),
+            ("MAC address", self.mac == new.mac, false),
+            ("model", self.model == new.model, false),
+            ("version", self.version == new.version, false),
+            ("host name", self.hostname == new.hostname, false),
+            ("lan_port_mode", self.lan_port_mode == new.lan_port_mode, false),
+            ("pc_port_mode", self.pc_port_mode == new.pc_port_mode, false),
+            ("PC port bridging", self.pc_port == new.pc_port, false),
+            ("pc_vlan_id", pc_vlan(self) == pc_vlan(new), false),
+            (
+                "pc_qos",
+                self.pc_qos.min(7) == new.pc_qos.min(7) || (pc_vlan(self).is_none() && pc_vlan(new).is_none()),
+                false,
+            ),
+            ("802.1X pass-through", self.eapol_passthrough == new.eapol_passthrough, false),
+            ("EAPOL logoff", self.eapol_logoff == new.eapol_logoff, false),
+            ("expansion modules", self.expansion_address == new.expansion_address, false),
+            ("voice VLAN", self.vlan == new.vlan, false),
+            ("IPv4 addressing", ipv4_same, false),
+            ("IPv6 addressing", self.ipv6 == new.ipv6, ipv6_auto(self) != ipv6_auto(new)),
+            ("LLDP", self.lldp == new.lldp, false),
+            ("link wait", self.link_wait == new.link_wait && self.lldp_wait == new.lldp_wait, false),
         ];
         // Not listed, because a running session adopts them: `qos`, `ntp`,
-        // `ipv6_preferred`, `dns_fallback`, and the DHCP `requested_ip`.
+        // `ipv6_preferred`, `dns_fallback`, the DHCP `requested_ip`, and
+        // `wifi`.
         // The destructuring makes a new field a compile error here until
         // it is put on one side or the other.
         let NetConfig {
             ifaces: _, mac: _, model: _, version: _, hostname: _, lan_port_mode: _, pc_port_mode: _, pc_port: _,
             pc_vlan_id: _, pc_qos: _, eapol_passthrough: _, eapol_logoff: _, expansion_address: _, vlan: _, qos: _,
             ipv4: _, ipv6: _, ipv6_preferred: _, dns_fallback: _, ntp: _, lldp: _, link_wait: _, lldp_wait: _,
+            wifi: _,
         } = self;
-        checks.into_iter().filter(|(_, same)| !same).map(|(name, _)| name).collect()
+        checks.into_iter().filter(|(_, same, _)| !same).map(|(name, _, wifi)| (name, wifi)).collect()
     }
 
     /// The stock DHCP vendor class, e.g., `digium_D60_3_0_0`.
@@ -380,6 +466,34 @@ mod tests {
         hard.vlan = VlanDiscovery::Manual(100);
         hard.ipv4 = Ipv4Config::Dhcp { arp_check: false, requested_ip: None };
         assert_eq!(base.restart_reasons(&hard), ["expansion modules", "voice VLAN", "IPv4 addressing"]);
+    }
+
+    #[test]
+    fn what_a_wifi_uplink_restarts_for() {
+        let base = NetConfig::new("D60", "3_0_0", MacAddr::parse("00:0f:d3:01:02:03"));
+        // Ethernet's arrangement and addressing wait for Ethernet.
+        let mut ethernet = base.clone();
+        ethernet.mac = MacAddr::parse("00:0f:d3:01:02:04");
+        ethernet.hostname = "desk".into();
+        ethernet.lan_port_mode = PortMode::Full100;
+        ethernet.pc_port = PcPort::Disabled;
+        ethernet.vlan = VlanDiscovery::Lldp;
+        ethernet.lldp.enabled = false;
+        ethernet.ipv4 = Ipv4Config::Static {
+            address: Ipv4Addr::new(10, 10, 14, 120),
+            prefix_len: 23,
+            gateways: vec![Ipv4Addr::new(10, 10, 14, 1)],
+            dns: Vec::new(),
+            domain: None,
+        };
+        ethernet.ipv6 = Ipv6Config::Static { address: "2001:db8::5".parse().unwrap(), prefix_len: 64, gateway: None };
+        assert_eq!(base.restart_reasons(&ethernet).len(), 8);
+        assert_eq!(base.wifi_restart_reasons(&ethernet), Vec::<&str>::new());
+        // Wi-Fi follows IPv6 autoconfiguration and the interface names.
+        let mut both = base.clone();
+        both.ipv6 = Ipv6Config::Auto;
+        both.ifaces.lan = "eth1".into();
+        assert_eq!(base.wifi_restart_reasons(&both), ["interface names", "IPv6 addressing"]);
     }
 
     #[test]

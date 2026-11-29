@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file opendeskphone/v1/network.proto.
  */
 export const file_opendeskphone_v1_network: GenFile = /*@__PURE__*/
-  fileDesc("Ch5vcGVuZGVza3Bob25lL3YxL25ldHdvcmsucHJvdG8SEG9wZW5kZXNrcGhvbmUudjEiOgoIUG9ydExpbmsSCgoCdXAYASABKAgSDQoFc3BlZWQYAiABKA0SEwoLZnVsbF9kdXBsZXgYAyABKAgiMgoLSXB2NkFkZHJlc3MSDwoHYWRkcmVzcxgBIAEoCRISCgpwcmVmaXhfbGVuGAIgASgNIhwKCURuc1NlcnZlchIPCgdhZGRyZXNzGAEgASgJIhkKCU50cFNlcnZlchIMCgRob3N0GAEgASgJIuwGCg1OZXR3b3JrU3RhdHVzEikKBXBoYXNlGAEgASgOMhoub3BlbmRlc2twaG9uZS52MS5OZXRQaGFzZRIOCgZkZXRhaWwYAiABKAkSJwoDbGFuGAMgASgLMhoub3BlbmRlc2twaG9uZS52MS5Qb3J0TGluaxImCgJwYxgEIAEoCzIaLm9wZW5kZXNrcGhvbmUudjEuUG9ydExpbmsSFwoPcGNfcG9ydF9lbmFibGVkGAUgASgIEgsKA21hYxgGIAEoCRIxCgtpcHY0X3NvdXJjZRgHIAEoDjIcLm9wZW5kZXNrcGhvbmUudjEuSXB2NFNvdXJjZRIUCgxpcHY0X2FkZHJlc3MYCCABKAkSFwoPaXB2NF9wcmVmaXhfbGVuGAkgASgNEhQKDGlwdjRfZ2F0ZXdheRgKIAEoCRISCgpsZWFzZV9zZWNzGAsgASgNEhMKC2RoY3Bfc2VydmVyGAwgASgJEjUKDmlwdjZfYWRkcmVzc2VzGA0gAygLMh0ub3BlbmRlc2twaG9uZS52MS5JcHY2QWRkcmVzcxIwCgtkbnNfc2VydmVycxgOIAMoCzIbLm9wZW5kZXNrcGhvbmUudjEuRG5zU2VydmVyEg4KBmRvbWFpbhgPIAEoCRIYChBkaGNwX3RmdHBfc2VydmVyGBAgASgJEjAKC250cF9zZXJ2ZXJzGBEgAygLMhsub3BlbmRlc2twaG9uZS52MS5OdHBTZXJ2ZXISEgoKbnRwX3N5bmNlZBgSIAEoCBIxCgt2bGFuX3NvdXJjZRgTIAEoDjIcLm9wZW5kZXNrcGhvbmUudjEuVmxhblNvdXJjZRIXCgp2b2ljZV92bGFuGBQgASgNSACIAQESFAoHcGNfdmxhbhgVIAEoDUgBiAEBEhUKDXZsYW5fcHJpb3JpdHkYFiABKA0SDAoEZHNjcBgXIAEoDRIUCgxsbGRwX3ByZXNlbnQYGCABKAgSGAoQbGxkcF9zeXN0ZW1fbmFtZRgZIAEoCRIUCgxsbGRwX3BvcnRfaWQYGiABKAkSFwoPbGxkcF9jaGFzc2lzX2lkGBsgASgJEh0KFWxsZHBfcG9ydF9kZXNjcmlwdGlvbhgcIAEoCRIPCgdwcm9maWxlGB0gASgJQg0KC192b2ljZV92bGFuQgoKCF9wY192bGFuIpsECg9OZXR3b3JrU2V0dGluZ3MSHgoWYWRkcmVzc2luZ19wcm92aXNpb25lZBgWIAEoCBIMCgRkaGNwGAEgASgIEhEKCXN0YXRpY19pcBgCIAEoCRITCgtzdWJuZXRfbWFzaxgDIAEoCRIPCgdnYXRld2F5GAQgASgJEhMKC3ByaW1hcnlfZG5zGAUgASgJEhUKDXNlY29uZGFyeV9kbnMYBiABKAkSDgoGZG9tYWluGAcgASgJEkAKE3ZsYW5fZGlzY292ZXJ5X21vZGUYCCABKA4yIy5vcGVuZGVza3Bob25lLnYxLlZsYW5EaXNjb3ZlcnlNb2RlEhQKB3ZsYW5faWQYCSABKA1IAIgBARIXCgpwY192bGFuX2lkGAogASgNSAGIAQESDgoGcGNfcW9zGAsgASgNEhQKDHBjX3BvcnRfbW9kZRgMIAEoCRIVCg1sYW5fcG9ydF9tb2RlGA0gASgJEhAKCHNpcF9kc2NwGA4gASgNEhAKCHJ0cF9kc2NwGA8gASgNEg8KB3NpcF9xb3MYECABKA0SDwoHcnRwX3FvcxgRIAEoDRIZChFkb3QxeF9wYXNzdGhyb3VnaBgSIAEoCBISCgpudHBfc2VydmVyGBMgASgJEhEKCXRpbWVfem9uZRgUIAEoCRIUCgxpcHY2X2VuYWJsZWQYFSABKAhCCgoIX3ZsYW5faWRCDQoLX3BjX3ZsYW5faWQiEwoRR2V0TmV0d29ya1JlcXVlc3QiegoSR2V0TmV0d29ya1Jlc3BvbnNlEi8KBnN0YXR1cxgBIAEoCzIfLm9wZW5kZXNrcGhvbmUudjEuTmV0d29ya1N0YXR1cxIzCghzZXR0aW5ncxgCIAEoCzIhLm9wZW5kZXNrcGhvbmUudjEuTmV0d29ya1NldHRpbmdzIhUKE1dhdGNoTmV0d29ya1JlcXVlc3QiRwoUV2F0Y2hOZXR3b3JrUmVzcG9uc2USLwoGc3RhdHVzGAEgASgLMh8ub3BlbmRlc2twaG9uZS52MS5OZXR3b3JrU3RhdHVzIl8KGVNldE5ldHdvcmtTZXR0aW5nc1JlcXVlc3QSMwoIc2V0dGluZ3MYASABKAsyIS5vcGVuZGVza3Bob25lLnYxLk5ldHdvcmtTZXR0aW5ncxINCgVhcHBseRgCIAEoCCIcChpTZXROZXR3b3JrU2V0dGluZ3NSZXNwb25zZSISChBSZW5ld0RoY3BSZXF1ZXN0IhMKEVJlbmV3RGhjcFJlc3BvbnNlIhEKD1N5bmNUaW1lUmVxdWVzdCISChBTeW5jVGltZVJlc3BvbnNlKnwKCE5ldFBoYXNlEhkKFU5FVF9QSEFTRV9VTlNQRUNJRklFRBAAEhIKDk5FVF9QSEFTRV9ET1dOEAESGQoVTkVUX1BIQVNFX0NPTkZJR1VSSU5HEAISEAoMTkVUX1BIQVNFX1VQEAMSFAoQTkVUX1BIQVNFX0ZBSUxFRBAEKlcKCklwdjRTb3VyY2USGwoXSVBWNF9TT1VSQ0VfVU5TUEVDSUZJRUQQABIUChBJUFY0X1NPVVJDRV9ESENQEAESFgoSSVBWNF9TT1VSQ0VfU1RBVElDEAIqbQoKVmxhblNvdXJjZRIbChdWTEFOX1NPVVJDRV9VTlNQRUNJRklFRBAAEhYKElZMQU5fU09VUkNFX0NPTkZJRxABEhQKEFZMQU5fU09VUkNFX0xMRFAQAhIUChBWTEFOX1NPVVJDRV9ESENQEAMqlAEKEVZsYW5EaXNjb3ZlcnlNb2RlEiMKH1ZMQU5fRElTQ09WRVJZX01PREVfVU5TUEVDSUZJRUQQABIcChhWTEFOX0RJU0NPVkVSWV9NT0RFX05PTkUQARIeChpWTEFOX0RJU0NPVkVSWV9NT0RFX01BTlVBTBACEhwKGFZMQU5fRElTQ09WRVJZX01PREVfTExEUBADMuQDCg5OZXR3b3JrU2VydmljZRJXCgpHZXROZXR3b3JrEiMub3BlbmRlc2twaG9uZS52MS5HZXROZXR3b3JrUmVxdWVzdBokLm9wZW5kZXNrcGhvbmUudjEuR2V0TmV0d29ya1Jlc3BvbnNlEl8KDFdhdGNoTmV0d29yaxIlLm9wZW5kZXNrcGhvbmUudjEuV2F0Y2hOZXR3b3JrUmVxdWVzdBomLm9wZW5kZXNrcGhvbmUudjEuV2F0Y2hOZXR3b3JrUmVzcG9uc2UwARJvChJTZXROZXR3b3JrU2V0dGluZ3MSKy5vcGVuZGVza3Bob25lLnYxLlNldE5ldHdvcmtTZXR0aW5nc1JlcXVlc3QaLC5vcGVuZGVza3Bob25lLnYxLlNldE5ldHdvcmtTZXR0aW5nc1Jlc3BvbnNlElQKCVJlbmV3RGhjcBIiLm9wZW5kZXNrcGhvbmUudjEuUmVuZXdEaGNwUmVxdWVzdBojLm9wZW5kZXNrcGhvbmUudjEuUmVuZXdEaGNwUmVzcG9uc2USUQoIU3luY1RpbWUSIS5vcGVuZGVza3Bob25lLnYxLlN5bmNUaW1lUmVxdWVzdBoiLm9wZW5kZXNrcGhvbmUudjEuU3luY1RpbWVSZXNwb25zZWIGcHJvdG8z");
+  fileDesc("Ch5vcGVuZGVza3Bob25lL3YxL25ldHdvcmsucHJvdG8SEG9wZW5kZXNrcGhvbmUudjEiOgoIUG9ydExpbmsSCgoCdXAYASABKAgSDQoFc3BlZWQYAiABKA0SEwoLZnVsbF9kdXBsZXgYAyABKAgiMgoLSXB2NkFkZHJlc3MSDwoHYWRkcmVzcxgBIAEoCRISCgpwcmVmaXhfbGVuGAIgASgNIhwKCURuc1NlcnZlchIPCgdhZGRyZXNzGAEgASgJIhkKCU50cFNlcnZlchIMCgRob3N0GAEgASgJIoYBCg9XaWZpQWNjZXNzUG9pbnQSDAoEc3NpZBgBIAEoCRINCgVic3NpZBgCIAEoCRISCgpzaWduYWxfZGJtGAMgASgREhAKCGZyZXFfbWh6GAQgASgNEjAKCHNlY3VyaXR5GAUgASgOMh4ub3BlbmRlc2twaG9uZS52MS5XaWZpU2VjdXJpdHkifQoIV2lmaUlwdjQSDAoEZGhjcBgBIAEoCBIRCglzdGF0aWNfaXAYAiABKAkSEwoLc3VibmV0X21hc2sYAyABKAkSDwoHZ2F0ZXdheRgEIAEoCRITCgtwcmltYXJ5X2RucxgFIAEoCRIVCg1zZWNvbmRhcnlfZG5zGAYgASgJIqEBChBXaWZpU2F2ZWROZXR3b3JrEgwKBHNzaWQYASABKAkSMAoIc2VjdXJpdHkYAiABKA4yHi5vcGVuZGVza3Bob25lLnYxLldpZmlTZWN1cml0eRIOCgZoaWRkZW4YAyABKAgSKAoEaXB2NBgEIAEoCzIaLm9wZW5kZXNrcGhvbmUudjEuV2lmaUlwdjQSEwoLcHJvdmlzaW9uZWQYBSABKAgi+QIKCldpZmlTdGF0dXMSDwoHcHJlc2VudBgBIAEoCBIqCgVzdGF0ZRgCIAEoDjIbLm9wZW5kZXNrcGhvbmUudjEuV2lmaVN0YXRlEgwKBHNzaWQYAyABKAkSDQoFYnNzaWQYBCABKAkSEgoKc2lnbmFsX2RibRgFIAEoERIQCghmcmVxX21oehgGIAEoDRIuCgdmYWlsdXJlGAcgASgOMh0ub3BlbmRlc2twaG9uZS52MS5XaWZpRmFpbHVyZRIWCg5mYWlsdXJlX2RldGFpbBgIIAEoCRIQCghzY2FubmluZxgJIAEoCBIwCgVmb3VuZBgKIAMoCzIhLm9wZW5kZXNrcGhvbmUudjEuV2lmaUFjY2Vzc1BvaW50EhoKDXNjYW5fYWdlX3NlY3MYCyABKA1IAIgBARIxCgVzYXZlZBgMIAMoCzIiLm9wZW5kZXNrcGhvbmUudjEuV2lmaVNhdmVkTmV0d29ya0IQCg5fc2Nhbl9hZ2Vfc2VjcyLCBwoNTmV0d29ya1N0YXR1cxIpCgVwaGFzZRgBIAEoDjIaLm9wZW5kZXNrcGhvbmUudjEuTmV0UGhhc2USDgoGZGV0YWlsGAIgASgJEicKA2xhbhgDIAEoCzIaLm9wZW5kZXNrcGhvbmUudjEuUG9ydExpbmsSJgoCcGMYBCABKAsyGi5vcGVuZGVza3Bob25lLnYxLlBvcnRMaW5rEhcKD3BjX3BvcnRfZW5hYmxlZBgFIAEoCBILCgNtYWMYBiABKAkSMQoLaXB2NF9zb3VyY2UYByABKA4yHC5vcGVuZGVza3Bob25lLnYxLklwdjRTb3VyY2USFAoMaXB2NF9hZGRyZXNzGAggASgJEhcKD2lwdjRfcHJlZml4X2xlbhgJIAEoDRIUCgxpcHY0X2dhdGV3YXkYCiABKAkSEgoKbGVhc2Vfc2VjcxgLIAEoDRITCgtkaGNwX3NlcnZlchgMIAEoCRI1Cg5pcHY2X2FkZHJlc3NlcxgNIAMoCzIdLm9wZW5kZXNrcGhvbmUudjEuSXB2NkFkZHJlc3MSMAoLZG5zX3NlcnZlcnMYDiADKAsyGy5vcGVuZGVza3Bob25lLnYxLkRuc1NlcnZlchIOCgZkb21haW4YDyABKAkSGAoQZGhjcF90ZnRwX3NlcnZlchgQIAEoCRIwCgtudHBfc2VydmVycxgRIAMoCzIbLm9wZW5kZXNrcGhvbmUudjEuTnRwU2VydmVyEhIKCm50cF9zeW5jZWQYEiABKAgSMQoLdmxhbl9zb3VyY2UYEyABKA4yHC5vcGVuZGVza3Bob25lLnYxLlZsYW5Tb3VyY2USFwoKdm9pY2VfdmxhbhgUIAEoDUgAiAEBEhQKB3BjX3ZsYW4YFSABKA1IAYgBARIVCg12bGFuX3ByaW9yaXR5GBYgASgNEgwKBGRzY3AYFyABKA0SFAoMbGxkcF9wcmVzZW50GBggASgIEhgKEGxsZHBfc3lzdGVtX25hbWUYGSABKAkSFAoMbGxkcF9wb3J0X2lkGBogASgJEhcKD2xsZHBfY2hhc3Npc19pZBgbIAEoCRIdChVsbGRwX3BvcnRfZGVzY3JpcHRpb24YHCABKAkSDwoHcHJvZmlsZRgdIAEoCRIoCgZ1cGxpbmsYHiABKA4yGC5vcGVuZGVza3Bob25lLnYxLlVwbGluaxIqCgR3aWZpGB8gASgLMhwub3BlbmRlc2twaG9uZS52MS5XaWZpU3RhdHVzQg0KC192b2ljZV92bGFuQgoKCF9wY192bGFuIpsECg9OZXR3b3JrU2V0dGluZ3MSHgoWYWRkcmVzc2luZ19wcm92aXNpb25lZBgWIAEoCBIMCgRkaGNwGAEgASgIEhEKCXN0YXRpY19pcBgCIAEoCRITCgtzdWJuZXRfbWFzaxgDIAEoCRIPCgdnYXRld2F5GAQgASgJEhMKC3ByaW1hcnlfZG5zGAUgASgJEhUKDXNlY29uZGFyeV9kbnMYBiABKAkSDgoGZG9tYWluGAcgASgJEkAKE3ZsYW5fZGlzY292ZXJ5X21vZGUYCCABKA4yIy5vcGVuZGVza3Bob25lLnYxLlZsYW5EaXNjb3ZlcnlNb2RlEhQKB3ZsYW5faWQYCSABKA1IAIgBARIXCgpwY192bGFuX2lkGAogASgNSAGIAQESDgoGcGNfcW9zGAsgASgNEhQKDHBjX3BvcnRfbW9kZRgMIAEoCRIVCg1sYW5fcG9ydF9tb2RlGA0gASgJEhAKCHNpcF9kc2NwGA4gASgNEhAKCHJ0cF9kc2NwGA8gASgNEg8KB3NpcF9xb3MYECABKA0SDwoHcnRwX3FvcxgRIAEoDRIZChFkb3QxeF9wYXNzdGhyb3VnaBgSIAEoCBISCgpudHBfc2VydmVyGBMgASgJEhEKCXRpbWVfem9uZRgUIAEoCRIUCgxpcHY2X2VuYWJsZWQYFSABKAhCCgoIX3ZsYW5faWRCDQoLX3BjX3ZsYW5faWQiEwoRR2V0TmV0d29ya1JlcXVlc3QiegoSR2V0TmV0d29ya1Jlc3BvbnNlEi8KBnN0YXR1cxgBIAEoCzIfLm9wZW5kZXNrcGhvbmUudjEuTmV0d29ya1N0YXR1cxIzCghzZXR0aW5ncxgCIAEoCzIhLm9wZW5kZXNrcGhvbmUudjEuTmV0d29ya1NldHRpbmdzIhUKE1dhdGNoTmV0d29ya1JlcXVlc3QiRwoUV2F0Y2hOZXR3b3JrUmVzcG9uc2USLwoGc3RhdHVzGAEgASgLMh8ub3BlbmRlc2twaG9uZS52MS5OZXR3b3JrU3RhdHVzIl8KGVNldE5ldHdvcmtTZXR0aW5nc1JlcXVlc3QSMwoIc2V0dGluZ3MYASABKAsyIS5vcGVuZGVza3Bob25lLnYxLk5ldHdvcmtTZXR0aW5ncxINCgVhcHBseRgCIAEoCCIcChpTZXROZXR3b3JrU2V0dGluZ3NSZXNwb25zZSISChBSZW5ld0RoY3BSZXF1ZXN0IhMKEVJlbmV3RGhjcFJlc3BvbnNlIhEKD1N5bmNUaW1lUmVxdWVzdCISChBTeW5jVGltZVJlc3BvbnNlIhEKD1NjYW5XaWZpUmVxdWVzdCISChBTY2FuV2lmaVJlc3BvbnNlIroBChZTYXZlV2lmaU5ldHdvcmtSZXF1ZXN0EgwKBHNzaWQYASABKAkSMAoIc2VjdXJpdHkYAiABKA4yHi5vcGVuZGVza3Bob25lLnYxLldpZmlTZWN1cml0eRIXCgpwYXNzcGhyYXNlGAMgASgJSACIAQESDgoGaGlkZGVuGAQgASgIEigKBGlwdjQYBSABKAsyGi5vcGVuZGVza3Bob25lLnYxLldpZmlJcHY0Qg0KC19wYXNzcGhyYXNlIhkKF1NhdmVXaWZpTmV0d29ya1Jlc3BvbnNlIigKGEZvcmdldFdpZmlOZXR3b3JrUmVxdWVzdBIMCgRzc2lkGAEgASgJIhsKGUZvcmdldFdpZmlOZXR3b3JrUmVzcG9uc2UiKQoZQ29ubmVjdFdpZmlOZXR3b3JrUmVxdWVzdBIMCgRzc2lkGAEgASgJIhwKGkNvbm5lY3RXaWZpTmV0d29ya1Jlc3BvbnNlKnwKCE5ldFBoYXNlEhkKFU5FVF9QSEFTRV9VTlNQRUNJRklFRBAAEhIKDk5FVF9QSEFTRV9ET1dOEAESGQoVTkVUX1BIQVNFX0NPTkZJR1VSSU5HEAISEAoMTkVUX1BIQVNFX1VQEAMSFAoQTkVUX1BIQVNFX0ZBSUxFRBAEKlcKCklwdjRTb3VyY2USGwoXSVBWNF9TT1VSQ0VfVU5TUEVDSUZJRUQQABIUChBJUFY0X1NPVVJDRV9ESENQEAESFgoSSVBWNF9TT1VSQ0VfU1RBVElDEAIqbQoKVmxhblNvdXJjZRIbChdWTEFOX1NPVVJDRV9VTlNQRUNJRklFRBAAEhYKElZMQU5fU09VUkNFX0NPTkZJRxABEhQKEFZMQU5fU09VUkNFX0xMRFAQAhIUChBWTEFOX1NPVVJDRV9ESENQEAMqlAEKEVZsYW5EaXNjb3ZlcnlNb2RlEiMKH1ZMQU5fRElTQ09WRVJZX01PREVfVU5TUEVDSUZJRUQQABIcChhWTEFOX0RJU0NPVkVSWV9NT0RFX05PTkUQARIeChpWTEFOX0RJU0NPVkVSWV9NT0RFX01BTlVBTBACEhwKGFZMQU5fRElTQ09WRVJZX01PREVfTExEUBADKkYKBlVwbGluaxIWChJVUExJTktfVU5TUEVDSUZJRUQQABITCg9VUExJTktfRVRIRVJORVQQARIPCgtVUExJTktfV0lGSRACKoUBCgxXaWZpU2VjdXJpdHkSHQoZV0lGSV9TRUNVUklUWV9VTlNQRUNJRklFRBAAEhYKEldJRklfU0VDVVJJVFlfT1BFThABEh8KG1dJRklfU0VDVVJJVFlfV1BBMl9QRVJTT05BTBACEh0KGVdJRklfU0VDVVJJVFlfVU5TVVBQT1JURUQQAyqQAQoJV2lmaVN0YXRlEhoKFldJRklfU1RBVEVfVU5TUEVDSUZJRUQQABIbChdXSUZJX1NUQVRFX0RJU0NPTk5FQ1RFRBABEhkKFVdJRklfU1RBVEVfQ09OTkVDVElORxACEhgKFFdJRklfU1RBVEVfQ09OTkVDVEVEEAMSFQoRV0lGSV9TVEFURV9GQUlMRUQQBCq6AQoLV2lmaUZhaWx1cmUSHAoYV0lGSV9GQUlMVVJFX1VOU1BFQ0lGSUVEEAASIQodV0lGSV9GQUlMVVJFX1dST05HX1BBU1NQSFJBU0UQARIaChZXSUZJX0ZBSUxVUkVfTk9UX0ZPVU5EEAISGQoVV0lGSV9GQUlMVVJFX1JFSkVDVEVEEAMSGwoXV0lGSV9GQUlMVVJFX05PX0FERFJFU1MQBBIWChJXSUZJX0ZBSUxVUkVfT1RIRVIQBTL+BgoOTmV0d29ya1NlcnZpY2USVwoKR2V0TmV0d29yaxIjLm9wZW5kZXNrcGhvbmUudjEuR2V0TmV0d29ya1JlcXVlc3QaJC5vcGVuZGVza3Bob25lLnYxLkdldE5ldHdvcmtSZXNwb25zZRJfCgxXYXRjaE5ldHdvcmsSJS5vcGVuZGVza3Bob25lLnYxLldhdGNoTmV0d29ya1JlcXVlc3QaJi5vcGVuZGVza3Bob25lLnYxLldhdGNoTmV0d29ya1Jlc3BvbnNlMAESbwoSU2V0TmV0d29ya1NldHRpbmdzEisub3BlbmRlc2twaG9uZS52MS5TZXROZXR3b3JrU2V0dGluZ3NSZXF1ZXN0Giwub3BlbmRlc2twaG9uZS52MS5TZXROZXR3b3JrU2V0dGluZ3NSZXNwb25zZRJUCglSZW5ld0RoY3ASIi5vcGVuZGVza3Bob25lLnYxLlJlbmV3RGhjcFJlcXVlc3QaIy5vcGVuZGVza3Bob25lLnYxLlJlbmV3RGhjcFJlc3BvbnNlElEKCFN5bmNUaW1lEiEub3BlbmRlc2twaG9uZS52MS5TeW5jVGltZVJlcXVlc3QaIi5vcGVuZGVza3Bob25lLnYxLlN5bmNUaW1lUmVzcG9uc2USUQoIU2NhbldpZmkSIS5vcGVuZGVza3Bob25lLnYxLlNjYW5XaWZpUmVxdWVzdBoiLm9wZW5kZXNrcGhvbmUudjEuU2NhbldpZmlSZXNwb25zZRJmCg9TYXZlV2lmaU5ldHdvcmsSKC5vcGVuZGVza3Bob25lLnYxLlNhdmVXaWZpTmV0d29ya1JlcXVlc3QaKS5vcGVuZGVza3Bob25lLnYxLlNhdmVXaWZpTmV0d29ya1Jlc3BvbnNlEmwKEUZvcmdldFdpZmlOZXR3b3JrEioub3BlbmRlc2twaG9uZS52MS5Gb3JnZXRXaWZpTmV0d29ya1JlcXVlc3QaKy5vcGVuZGVza3Bob25lLnYxLkZvcmdldFdpZmlOZXR3b3JrUmVzcG9uc2USbwoSQ29ubmVjdFdpZmlOZXR3b3JrEisub3BlbmRlc2twaG9uZS52MS5Db25uZWN0V2lmaU5ldHdvcmtSZXF1ZXN0Giwub3BlbmRlc2twaG9uZS52MS5Db25uZWN0V2lmaU5ldHdvcmtSZXNwb25zZWIGcHJvdG8z");
 
 /**
  * @generated from message opendeskphone.v1.PortLink
@@ -96,6 +96,222 @@ export type NtpServer = Message<"opendeskphone.v1.NtpServer"> & {
  */
 export const NtpServerSchema: GenMessage<NtpServer> = /*@__PURE__*/
   messageDesc(file_opendeskphone_v1_network, 3);
+
+/**
+ * A network found by a scan: its strongest access point.
+ *
+ * @generated from message opendeskphone.v1.WifiAccessPoint
+ */
+export type WifiAccessPoint = Message<"opendeskphone.v1.WifiAccessPoint"> & {
+  /**
+   * @generated from field: string ssid = 1;
+   */
+  ssid: string;
+
+  /**
+   * "aa:bb:cc:dd:ee:ff"
+   *
+   * @generated from field: string bssid = 2;
+   */
+  bssid: string;
+
+  /**
+   * @generated from field: sint32 signal_dbm = 3;
+   */
+  signalDbm: number;
+
+  /**
+   * @generated from field: uint32 freq_mhz = 4;
+   */
+  freqMhz: number;
+
+  /**
+   * @generated from field: opendeskphone.v1.WifiSecurity security = 5;
+   */
+  security: WifiSecurity;
+};
+
+/**
+ * Describes the message opendeskphone.v1.WifiAccessPoint.
+ * Use `create(WifiAccessPointSchema)` to create a new message.
+ */
+export const WifiAccessPointSchema: GenMessage<WifiAccessPoint> = /*@__PURE__*/
+  messageDesc(file_opendeskphone_v1_network, 4);
+
+/**
+ * IPv4 addressing on one Wi-Fi network, separate from the Ethernet
+ * settings.  The fields match those of NetworkSettings; the others are
+ * empty when `dhcp` is set.
+ *
+ * @generated from message opendeskphone.v1.WifiIpv4
+ */
+export type WifiIpv4 = Message<"opendeskphone.v1.WifiIpv4"> & {
+  /**
+   * @generated from field: bool dhcp = 1;
+   */
+  dhcp: boolean;
+
+  /**
+   * @generated from field: string static_ip = 2;
+   */
+  staticIp: string;
+
+  /**
+   * @generated from field: string subnet_mask = 3;
+   */
+  subnetMask: string;
+
+  /**
+   * @generated from field: string gateway = 4;
+   */
+  gateway: string;
+
+  /**
+   * @generated from field: string primary_dns = 5;
+   */
+  primaryDns: string;
+
+  /**
+   * @generated from field: string secondary_dns = 6;
+   */
+  secondaryDns: string;
+};
+
+/**
+ * Describes the message opendeskphone.v1.WifiIpv4.
+ * Use `create(WifiIpv4Schema)` to create a new message.
+ */
+export const WifiIpv4Schema: GenMessage<WifiIpv4> = /*@__PURE__*/
+  messageDesc(file_opendeskphone_v1_network, 5);
+
+/**
+ * A saved network.  The passphrase is never sent.
+ *
+ * @generated from message opendeskphone.v1.WifiSavedNetwork
+ */
+export type WifiSavedNetwork = Message<"opendeskphone.v1.WifiSavedNetwork"> & {
+  /**
+   * @generated from field: string ssid = 1;
+   */
+  ssid: string;
+
+  /**
+   * @generated from field: opendeskphone.v1.WifiSecurity security = 2;
+   */
+  security: WifiSecurity;
+
+  /**
+   * The network does not broadcast its SSID.
+   *
+   * @generated from field: bool hidden = 3;
+   */
+  hidden: boolean;
+
+  /**
+   * @generated from field: opendeskphone.v1.WifiIpv4 ipv4 = 4;
+   */
+  ipv4?: WifiIpv4 | undefined;
+
+  /**
+   * Sent by the provisioning server; it cannot be forgotten or changed.
+   *
+   * @generated from field: bool provisioned = 5;
+   */
+  provisioned: boolean;
+};
+
+/**
+ * Describes the message opendeskphone.v1.WifiSavedNetwork.
+ * Use `create(WifiSavedNetworkSchema)` to create a new message.
+ */
+export const WifiSavedNetworkSchema: GenMessage<WifiSavedNetwork> = /*@__PURE__*/
+  messageDesc(file_opendeskphone_v1_network, 6);
+
+/**
+ * @generated from message opendeskphone.v1.WifiStatus
+ */
+export type WifiStatus = Message<"opendeskphone.v1.WifiStatus"> & {
+  /**
+   * The Wi-Fi interface exists.
+   *
+   * @generated from field: bool present = 1;
+   */
+  present: boolean;
+
+  /**
+   * @generated from field: opendeskphone.v1.WifiState state = 2;
+   */
+  state: WifiState;
+
+  /**
+   * The network being joined, joined, or that failed.
+   *
+   * @generated from field: string ssid = 3;
+   */
+  ssid: string;
+
+  /**
+   * While connected: the access point.
+   *
+   * @generated from field: string bssid = 4;
+   */
+  bssid: string;
+
+  /**
+   * @generated from field: sint32 signal_dbm = 5;
+   */
+  signalDbm: number;
+
+  /**
+   * @generated from field: uint32 freq_mhz = 6;
+   */
+  freqMhz: number;
+
+  /**
+   * While failed.
+   *
+   * @generated from field: opendeskphone.v1.WifiFailure failure = 7;
+   */
+  failure: WifiFailure;
+
+  /**
+   * @generated from field: string failure_detail = 8;
+   */
+  failureDetail: string;
+
+  /**
+   * @generated from field: bool scanning = 9;
+   */
+  scanning: boolean;
+
+  /**
+   * Networks found by the last scan, strongest first.
+   *
+   * @generated from field: repeated opendeskphone.v1.WifiAccessPoint found = 10;
+   */
+  found: WifiAccessPoint[];
+
+  /**
+   * Seconds since the last scan; unset before the first.
+   *
+   * @generated from field: optional uint32 scan_age_secs = 11;
+   */
+  scanAgeSecs?: number | undefined;
+
+  /**
+   * In the order the phone tries them.
+   *
+   * @generated from field: repeated opendeskphone.v1.WifiSavedNetwork saved = 12;
+   */
+  saved: WifiSavedNetwork[];
+};
+
+/**
+ * Describes the message opendeskphone.v1.WifiStatus.
+ * Use `create(WifiStatusSchema)` to create a new message.
+ */
+export const WifiStatusSchema: GenMessage<WifiStatus> = /*@__PURE__*/
+  messageDesc(file_opendeskphone_v1_network, 7);
 
 /**
  * @generated from message opendeskphone.v1.NetworkStatus
@@ -245,6 +461,20 @@ export type NetworkStatus = Message<"opendeskphone.v1.NetworkStatus"> & {
    * @generated from field: string profile = 29;
    */
   profile: string;
+
+  /**
+   * The link `phase` and the address fields describe.
+   *
+   * @generated from field: opendeskphone.v1.Uplink uplink = 30;
+   */
+  uplink: Uplink;
+
+  /**
+   * Unset on a model without Wi-Fi.
+   *
+   * @generated from field: opendeskphone.v1.WifiStatus wifi = 31;
+   */
+  wifi?: WifiStatus | undefined;
 };
 
 /**
@@ -252,7 +482,7 @@ export type NetworkStatus = Message<"opendeskphone.v1.NetworkStatus"> & {
  * Use `create(NetworkStatusSchema)` to create a new message.
  */
 export const NetworkStatusSchema: GenMessage<NetworkStatus> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_network, 4);
+  messageDesc(file_opendeskphone_v1_network, 8);
 
 /**
  * The stored settings (stock setting IDs underneath).
@@ -380,7 +610,7 @@ export type NetworkSettings = Message<"opendeskphone.v1.NetworkSettings"> & {
  * Use `create(NetworkSettingsSchema)` to create a new message.
  */
 export const NetworkSettingsSchema: GenMessage<NetworkSettings> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_network, 5);
+  messageDesc(file_opendeskphone_v1_network, 9);
 
 /**
  * @generated from message opendeskphone.v1.GetNetworkRequest
@@ -393,7 +623,7 @@ export type GetNetworkRequest = Message<"opendeskphone.v1.GetNetworkRequest"> & 
  * Use `create(GetNetworkRequestSchema)` to create a new message.
  */
 export const GetNetworkRequestSchema: GenMessage<GetNetworkRequest> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_network, 6);
+  messageDesc(file_opendeskphone_v1_network, 10);
 
 /**
  * @generated from message opendeskphone.v1.GetNetworkResponse
@@ -415,7 +645,7 @@ export type GetNetworkResponse = Message<"opendeskphone.v1.GetNetworkResponse"> 
  * Use `create(GetNetworkResponseSchema)` to create a new message.
  */
 export const GetNetworkResponseSchema: GenMessage<GetNetworkResponse> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_network, 7);
+  messageDesc(file_opendeskphone_v1_network, 11);
 
 /**
  * @generated from message opendeskphone.v1.WatchNetworkRequest
@@ -428,7 +658,7 @@ export type WatchNetworkRequest = Message<"opendeskphone.v1.WatchNetworkRequest"
  * Use `create(WatchNetworkRequestSchema)` to create a new message.
  */
 export const WatchNetworkRequestSchema: GenMessage<WatchNetworkRequest> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_network, 8);
+  messageDesc(file_opendeskphone_v1_network, 12);
 
 /**
  * @generated from message opendeskphone.v1.WatchNetworkResponse
@@ -445,7 +675,7 @@ export type WatchNetworkResponse = Message<"opendeskphone.v1.WatchNetworkRespons
  * Use `create(WatchNetworkResponseSchema)` to create a new message.
  */
 export const WatchNetworkResponseSchema: GenMessage<WatchNetworkResponse> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_network, 9);
+  messageDesc(file_opendeskphone_v1_network, 13);
 
 /**
  * @generated from message opendeskphone.v1.SetNetworkSettingsRequest
@@ -469,7 +699,7 @@ export type SetNetworkSettingsRequest = Message<"opendeskphone.v1.SetNetworkSett
  * Use `create(SetNetworkSettingsRequestSchema)` to create a new message.
  */
 export const SetNetworkSettingsRequestSchema: GenMessage<SetNetworkSettingsRequest> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_network, 10);
+  messageDesc(file_opendeskphone_v1_network, 14);
 
 /**
  * @generated from message opendeskphone.v1.SetNetworkSettingsResponse
@@ -482,7 +712,7 @@ export type SetNetworkSettingsResponse = Message<"opendeskphone.v1.SetNetworkSet
  * Use `create(SetNetworkSettingsResponseSchema)` to create a new message.
  */
 export const SetNetworkSettingsResponseSchema: GenMessage<SetNetworkSettingsResponse> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_network, 11);
+  messageDesc(file_opendeskphone_v1_network, 15);
 
 /**
  * @generated from message opendeskphone.v1.RenewDhcpRequest
@@ -495,7 +725,7 @@ export type RenewDhcpRequest = Message<"opendeskphone.v1.RenewDhcpRequest"> & {
  * Use `create(RenewDhcpRequestSchema)` to create a new message.
  */
 export const RenewDhcpRequestSchema: GenMessage<RenewDhcpRequest> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_network, 12);
+  messageDesc(file_opendeskphone_v1_network, 16);
 
 /**
  * @generated from message opendeskphone.v1.RenewDhcpResponse
@@ -508,7 +738,7 @@ export type RenewDhcpResponse = Message<"opendeskphone.v1.RenewDhcpResponse"> & 
  * Use `create(RenewDhcpResponseSchema)` to create a new message.
  */
 export const RenewDhcpResponseSchema: GenMessage<RenewDhcpResponse> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_network, 13);
+  messageDesc(file_opendeskphone_v1_network, 17);
 
 /**
  * @generated from message opendeskphone.v1.SyncTimeRequest
@@ -521,7 +751,7 @@ export type SyncTimeRequest = Message<"opendeskphone.v1.SyncTimeRequest"> & {
  * Use `create(SyncTimeRequestSchema)` to create a new message.
  */
 export const SyncTimeRequestSchema: GenMessage<SyncTimeRequest> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_network, 14);
+  messageDesc(file_opendeskphone_v1_network, 18);
 
 /**
  * @generated from message opendeskphone.v1.SyncTimeResponse
@@ -534,7 +764,150 @@ export type SyncTimeResponse = Message<"opendeskphone.v1.SyncTimeResponse"> & {
  * Use `create(SyncTimeResponseSchema)` to create a new message.
  */
 export const SyncTimeResponseSchema: GenMessage<SyncTimeResponse> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_network, 15);
+  messageDesc(file_opendeskphone_v1_network, 19);
+
+/**
+ * @generated from message opendeskphone.v1.ScanWifiRequest
+ */
+export type ScanWifiRequest = Message<"opendeskphone.v1.ScanWifiRequest"> & {
+};
+
+/**
+ * Describes the message opendeskphone.v1.ScanWifiRequest.
+ * Use `create(ScanWifiRequestSchema)` to create a new message.
+ */
+export const ScanWifiRequestSchema: GenMessage<ScanWifiRequest> = /*@__PURE__*/
+  messageDesc(file_opendeskphone_v1_network, 20);
+
+/**
+ * @generated from message opendeskphone.v1.ScanWifiResponse
+ */
+export type ScanWifiResponse = Message<"opendeskphone.v1.ScanWifiResponse"> & {
+};
+
+/**
+ * Describes the message opendeskphone.v1.ScanWifiResponse.
+ * Use `create(ScanWifiResponseSchema)` to create a new message.
+ */
+export const ScanWifiResponseSchema: GenMessage<ScanWifiResponse> = /*@__PURE__*/
+  messageDesc(file_opendeskphone_v1_network, 21);
+
+/**
+ * @generated from message opendeskphone.v1.SaveWifiNetworkRequest
+ */
+export type SaveWifiNetworkRequest = Message<"opendeskphone.v1.SaveWifiNetworkRequest"> & {
+  /**
+   * 1 to 32 bytes.
+   *
+   * @generated from field: string ssid = 1;
+   */
+  ssid: string;
+
+  /**
+   * Open or WPA2-Personal.
+   *
+   * @generated from field: opendeskphone.v1.WifiSecurity security = 2;
+   */
+  security: WifiSecurity;
+
+  /**
+   * For WPA2-Personal: 8 to 63 characters, or 64 hexadecimal digits.  Unset
+   * keeps the passphrase of the saved network with this SSID.
+   *
+   * @generated from field: optional string passphrase = 3;
+   */
+  passphrase?: string | undefined;
+
+  /**
+   * @generated from field: bool hidden = 4;
+   */
+  hidden: boolean;
+
+  /**
+   * @generated from field: opendeskphone.v1.WifiIpv4 ipv4 = 5;
+   */
+  ipv4?: WifiIpv4 | undefined;
+};
+
+/**
+ * Describes the message opendeskphone.v1.SaveWifiNetworkRequest.
+ * Use `create(SaveWifiNetworkRequestSchema)` to create a new message.
+ */
+export const SaveWifiNetworkRequestSchema: GenMessage<SaveWifiNetworkRequest> = /*@__PURE__*/
+  messageDesc(file_opendeskphone_v1_network, 22);
+
+/**
+ * @generated from message opendeskphone.v1.SaveWifiNetworkResponse
+ */
+export type SaveWifiNetworkResponse = Message<"opendeskphone.v1.SaveWifiNetworkResponse"> & {
+};
+
+/**
+ * Describes the message opendeskphone.v1.SaveWifiNetworkResponse.
+ * Use `create(SaveWifiNetworkResponseSchema)` to create a new message.
+ */
+export const SaveWifiNetworkResponseSchema: GenMessage<SaveWifiNetworkResponse> = /*@__PURE__*/
+  messageDesc(file_opendeskphone_v1_network, 23);
+
+/**
+ * @generated from message opendeskphone.v1.ForgetWifiNetworkRequest
+ */
+export type ForgetWifiNetworkRequest = Message<"opendeskphone.v1.ForgetWifiNetworkRequest"> & {
+  /**
+   * @generated from field: string ssid = 1;
+   */
+  ssid: string;
+};
+
+/**
+ * Describes the message opendeskphone.v1.ForgetWifiNetworkRequest.
+ * Use `create(ForgetWifiNetworkRequestSchema)` to create a new message.
+ */
+export const ForgetWifiNetworkRequestSchema: GenMessage<ForgetWifiNetworkRequest> = /*@__PURE__*/
+  messageDesc(file_opendeskphone_v1_network, 24);
+
+/**
+ * @generated from message opendeskphone.v1.ForgetWifiNetworkResponse
+ */
+export type ForgetWifiNetworkResponse = Message<"opendeskphone.v1.ForgetWifiNetworkResponse"> & {
+};
+
+/**
+ * Describes the message opendeskphone.v1.ForgetWifiNetworkResponse.
+ * Use `create(ForgetWifiNetworkResponseSchema)` to create a new message.
+ */
+export const ForgetWifiNetworkResponseSchema: GenMessage<ForgetWifiNetworkResponse> = /*@__PURE__*/
+  messageDesc(file_opendeskphone_v1_network, 25);
+
+/**
+ * @generated from message opendeskphone.v1.ConnectWifiNetworkRequest
+ */
+export type ConnectWifiNetworkRequest = Message<"opendeskphone.v1.ConnectWifiNetworkRequest"> & {
+  /**
+   * @generated from field: string ssid = 1;
+   */
+  ssid: string;
+};
+
+/**
+ * Describes the message opendeskphone.v1.ConnectWifiNetworkRequest.
+ * Use `create(ConnectWifiNetworkRequestSchema)` to create a new message.
+ */
+export const ConnectWifiNetworkRequestSchema: GenMessage<ConnectWifiNetworkRequest> = /*@__PURE__*/
+  messageDesc(file_opendeskphone_v1_network, 26);
+
+/**
+ * @generated from message opendeskphone.v1.ConnectWifiNetworkResponse
+ */
+export type ConnectWifiNetworkResponse = Message<"opendeskphone.v1.ConnectWifiNetworkResponse"> & {
+};
+
+/**
+ * Describes the message opendeskphone.v1.ConnectWifiNetworkResponse.
+ * Use `create(ConnectWifiNetworkResponseSchema)` to create a new message.
+ */
+export const ConnectWifiNetworkResponseSchema: GenMessage<ConnectWifiNetworkResponse> = /*@__PURE__*/
+  messageDesc(file_opendeskphone_v1_network, 27);
 
 /**
  * @generated from enum opendeskphone.v1.NetPhase
@@ -682,6 +1055,157 @@ export const VlanDiscoveryModeSchema: GenEnum<VlanDiscoveryMode> = /*@__PURE__*/
   enumDesc(file_opendeskphone_v1_network, 3);
 
 /**
+ * The link that carries the phone's IP traffic.
+ *
+ * @generated from enum opendeskphone.v1.Uplink
+ */
+export enum Uplink {
+  /**
+   * @generated from enum value: UPLINK_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: UPLINK_ETHERNET = 1;
+   */
+  ETHERNET = 1,
+
+  /**
+   * The LAN port has had no link for a grace period.
+   *
+   * @generated from enum value: UPLINK_WIFI = 2;
+   */
+  WIFI = 2,
+}
+
+/**
+ * Describes the enum opendeskphone.v1.Uplink.
+ */
+export const UplinkSchema: GenEnum<Uplink> = /*@__PURE__*/
+  enumDesc(file_opendeskphone_v1_network, 4);
+
+/**
+ * @generated from enum opendeskphone.v1.WifiSecurity
+ */
+export enum WifiSecurity {
+  /**
+   * @generated from enum value: WIFI_SECURITY_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: WIFI_SECURITY_OPEN = 1;
+   */
+  OPEN = 1,
+
+  /**
+   * WPA2-Personal: a passphrase.
+   *
+   * @generated from enum value: WIFI_SECURITY_WPA2_PERSONAL = 2;
+   */
+  WPA2_PERSONAL = 2,
+
+  /**
+   * A network the phone cannot join: WEP, WPA (TKIP only), WPA3-only, or
+   * Enterprise.
+   *
+   * @generated from enum value: WIFI_SECURITY_UNSUPPORTED = 3;
+   */
+  UNSUPPORTED = 3,
+}
+
+/**
+ * Describes the enum opendeskphone.v1.WifiSecurity.
+ */
+export const WifiSecuritySchema: GenEnum<WifiSecurity> = /*@__PURE__*/
+  enumDesc(file_opendeskphone_v1_network, 5);
+
+/**
+ * @generated from enum opendeskphone.v1.WifiState
+ */
+export enum WifiState {
+  /**
+   * @generated from enum value: WIFI_STATE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: WIFI_STATE_DISCONNECTED = 1;
+   */
+  DISCONNECTED = 1,
+
+  /**
+   * @generated from enum value: WIFI_STATE_CONNECTING = 2;
+   */
+  CONNECTING = 2,
+
+  /**
+   * @generated from enum value: WIFI_STATE_CONNECTED = 3;
+   */
+  CONNECTED = 3,
+
+  /**
+   * @generated from enum value: WIFI_STATE_FAILED = 4;
+   */
+  FAILED = 4,
+}
+
+/**
+ * Describes the enum opendeskphone.v1.WifiState.
+ */
+export const WifiStateSchema: GenEnum<WifiState> = /*@__PURE__*/
+  enumDesc(file_opendeskphone_v1_network, 6);
+
+/**
+ * Why joining failed.
+ *
+ * @generated from enum opendeskphone.v1.WifiFailure
+ */
+export enum WifiFailure {
+  /**
+   * @generated from enum value: WIFI_FAILURE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: WIFI_FAILURE_WRONG_PASSPHRASE = 1;
+   */
+  WRONG_PASSPHRASE = 1,
+
+  /**
+   * No saved network is in range.
+   *
+   * @generated from enum value: WIFI_FAILURE_NOT_FOUND = 2;
+   */
+  NOT_FOUND = 2,
+
+  /**
+   * The access point refused authentication or association.
+   *
+   * @generated from enum value: WIFI_FAILURE_REJECTED = 3;
+   */
+  REJECTED = 3,
+
+  /**
+   * Joined, but no address was obtained.
+   *
+   * @generated from enum value: WIFI_FAILURE_NO_ADDRESS = 4;
+   */
+  NO_ADDRESS = 4,
+
+  /**
+   * @generated from enum value: WIFI_FAILURE_OTHER = 5;
+   */
+  OTHER = 5,
+}
+
+/**
+ * Describes the enum opendeskphone.v1.WifiFailure.
+ */
+export const WifiFailureSchema: GenEnum<WifiFailure> = /*@__PURE__*/
+  enumDesc(file_opendeskphone_v1_network, 7);
+
+/**
  * @generated from service opendeskphone.v1.NetworkService
  */
 export const NetworkService: GenService<{
@@ -724,6 +1248,53 @@ export const NetworkService: GenService<{
     methodKind: "unary";
     input: typeof SyncTimeRequestSchema;
     output: typeof SyncTimeResponseSchema;
+  },
+  /**
+   * Wi-Fi: built in on the D65 and the D80, and on the other models
+   * through a Wi-Fi adapter on the EHS port.  The phone uses Wi-Fi only
+   * while the LAN port has no link.
+   *
+   * Scans for networks; the results arrive in NetworkStatus.wifi.
+   *
+   * @generated from rpc opendeskphone.v1.NetworkService.ScanWifi
+   */
+  scanWifi: {
+    methodKind: "unary";
+    input: typeof ScanWifiRequestSchema;
+    output: typeof ScanWifiResponseSchema;
+  },
+  /**
+   * Saves a network.  A saved network with the same SSID is replaced and
+   * keeps its place in the order the phone tries them; a new network goes
+   * first, and the phone joins it at once if Wi-Fi is the uplink.
+   *
+   * @generated from rpc opendeskphone.v1.NetworkService.SaveWifiNetwork
+   */
+  saveWifiNetwork: {
+    methodKind: "unary";
+    input: typeof SaveWifiNetworkRequestSchema;
+    output: typeof SaveWifiNetworkResponseSchema;
+  },
+  /**
+   * Forgets a network saved on the phone.  A network from the provisioning
+   * server is refused with PERMISSION_DENIED.
+   *
+   * @generated from rpc opendeskphone.v1.NetworkService.ForgetWifiNetwork
+   */
+  forgetWifiNetwork: {
+    methodKind: "unary";
+    input: typeof ForgetWifiNetworkRequestSchema;
+    output: typeof ForgetWifiNetworkResponseSchema;
+  },
+  /**
+   * Joins a saved network now, if Wi-Fi is the uplink.
+   *
+   * @generated from rpc opendeskphone.v1.NetworkService.ConnectWifiNetwork
+   */
+  connectWifiNetwork: {
+    methodKind: "unary";
+    input: typeof ConnectWifiNetworkRequestSchema;
+    output: typeof ConnectWifiNetworkResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_opendeskphone_v1_network, 0);

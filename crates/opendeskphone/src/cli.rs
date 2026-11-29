@@ -5,7 +5,7 @@
 //! | PID 1 (as `/sbin/init`) | init role |
 //! | `dphone main [options]` | main role |
 //! | `dphone mount ...`, or a symlink named `mount`, etc. | system command |
-//! | `dphone update ...`, `dphone ramboot ...`, `dphone supervise ...` | run in the calling process |
+//! | `dphone update ...`, `dphone ramboot ...`, `dphone supervise ...`, `dphone console-relay ...` | run in the calling process |
 //! | `dphone <anything else>` | diagnostic command sent to the main role |
 //!
 //! There is one command tree, [`Invocation`].  The commands that run in
@@ -77,6 +77,10 @@ enum Command {
     ///
     /// The init role proper runs only as PID 1.
     Supervise(Supervise),
+    /// Run the serial console's shell behind a relay that listens for the
+    /// Wi-Fi adapter (the init role starts it)
+    #[command(hide = true)]
+    ConsoleRelay(init::console::Args),
     /// Firmware: show the banks, install an image, select a bank
     Update {
         #[command(subcommand)]
@@ -219,6 +223,7 @@ pub fn run(args: Vec<OsString>) -> i32 {
                 unhealthy_reboot: s.unhealthy_reboot,
                 rollback_marker: s.rollback_marker,
             }),
+            Command::ConsoleRelay(args) => init::console::run(&args),
             Command::Update { command } => crate::update_cli::run(command),
             Command::Ramboot(ramboot) => crate::ramboot_cli::run(&ramboot),
             Command::Completion => {

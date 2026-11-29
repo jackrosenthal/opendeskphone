@@ -16,7 +16,7 @@
 
 use super::*;
 use crate::gfx::Rgb;
-use opendeskphone_state::{Health, HealthStatus, NetPhase, Phase, ProvisionPhase, Skin, Subsystem, UpdatePhase};
+use opendeskphone_state::{Health, HealthStatus, NetPhase, Phase, ProvisionPhase, Skin, Subsystem, UpdatePhase, Uplink, WifiStatus};
 
 /// The title band of a base screen: [`widgets::title_bar`], without the
 /// way back (the touch skin's back button, the other skins' X).  (Also the
@@ -72,6 +72,12 @@ fn notice(c: &mut Canvas, th: &Theme, area: IRect, icon: &str, tint: Rgb, title:
     }
 }
 
+/// The Wi-Fi adapter's firmware update, `percent` done, over all of `area`.
+pub(crate) fn adapter_update(c: &mut Canvas, th: &Theme, area: IRect, percent: u8) {
+    c.fill(area, th.bg);
+    notice(c, th, area, "app-update", th.accent, tr::UPDATE_TITLE, tr::ADAPTER_UPDATING, "", Some(percent.into()));
+}
+
 /// The start-up stages the loading bar follows, in the order the main
 /// role starts them: the subsystem whose health reports the stage, its
 /// share of the bar in thousandths, and the text shown while it starts.
@@ -108,10 +114,36 @@ pub(crate) fn boot_progress(health: &Health) -> (u32, &'static str) {
 /// Boot and shutdown progress: the product's mark and name (the only
 /// screen with them), the loading bar, and what is going on.  No key does
 /// anything while the phone starts, so there are no softkey shapes.
+///
+/// While the phone waits for the network over Wi-Fi with no network
+/// joined, the Wi-Fi screen opens by itself, and opens again when Wi-Fi's
+/// state changes after the user left it.
 #[derive(Default)]
 pub(crate) struct Boot {
     /// The furthest the bar has been drawn: it never moves backward.
     shown: u32,
+    /// The Wi-Fi state the user last left this screen's covers in.
+    seen: Option<WifiStatus>,
+    covered: bool,
+}
+
+/// The softkey of the network's settings, and of the Wi-Fi screen.
+const BOOT_NETWORK: u32 = 1;
+const BOOT_WIFI: u32 = 2;
+const BOOT_ABOUT: u32 = 4;
+
+impl Boot {
+    /// The Wi-Fi screen is to open by itself: the phone waits for the
+    /// network over Wi-Fi with no network joined or being joined, and the
+    /// user has not left the Wi-Fi screen in this state.
+    fn wifi_due(&self, cx: &Cx) -> bool {
+        let n = &cx.st.network;
+        cx.st.system.phase == Phase::NetworkWait
+            && super::wifi::available(cx.st)
+            && n.uplink == Uplink::Wifi
+            && matches!(n.wifi.status, WifiStatus::Disconnected | WifiStatus::Failed { .. })
+            && self.seen.as_ref() != Some(&n.wifi.status)
+    }
 }
 
 impl Screen for Boot {
@@ -127,35 +159,55 @@ impl Screen for Boot {
         Some(crate::wallpaper::first())
     }
     fn softkeys(&self, cx: &Cx) -> Vec<Soft> {
-        // (Touch: the screen draws its two buttons itself.)
-        if cx.st.system.phase == Phase::NetworkWait && !cx.th.touch() {
-            vec![soft(1, tr::NETWORK), soft(0, ""), soft(0, ""), soft(4, tr::STATUS)]
-        } else {
-            Vec::new()
+        // (Touch: the screen draws its buttons itself.)
+        if cx.st.system.phase != Phase::NetworkWait || cx.th.touch() {
+            return Vec::new();
         }
+        let wifi = if super::wifi::available(cx.st) { soft(BOOT_WIFI, tr::WIFI) } else { soft(0, "") };
+        vec![soft(BOOT_NETWORK, tr::NETWORK), wifi, soft(0, ""), soft(BOOT_ABOUT, tr::STATUS)]
     }
     fn softkey_bar(&self, cx: &Cx) -> bool {
         !self.softkeys(cx).is_empty()
     }
-    fn softkey(&mut self, _cx: &Cx, id: u32) -> Nav {
+    fn softkey(&mut self, cx: &Cx, id: u32) -> Nav {
         match id {
-            1 => Nav::Push(menus::network_menu()),
-            4 => Nav::Push(menus::about()),
+            BOOT_NETWORK => Nav::Push(menus::network_menu()),
+            BOOT_WIFI if super::wifi::available(cx.st) => Nav::Push(super::wifi::screen()),
+            BOOT_ABOUT => Nav::Push(menus::about()),
             _ => Nav::Stay,
         }
     }
     fn key(&mut self, _cx: &Cx, _key: Key) -> Nav {
         Nav::Ignored
     }
+    fn leave(&mut self, _cx: &Cx) {
+        self.covered = true;
+    }
+    fn enter(&mut self, cx: &Cx) {
+        if std::mem::take(&mut self.covered) {
+            self.seen = Some(cx.st.network.wifi.status.clone());
+        }
+    }
+    fn deadline(&self, cx: &Cx) -> Option<u64> {
+        self.wifi_due(cx).then_some(cx.now_ms)
+    }
+    fn tick(&mut self, cx: &Cx) -> Nav {
+        if self.wifi_due(cx) { Nav::Push(super::wifi::screen()) } else { Nav::Stay }
+    }
     fn draw(&mut self, cx: &Cx, c: &mut Canvas, area: IRect) {
         let th = cx.th;
-        // Touch, waiting for the network: the network's settings and the
-        // phone's details, side by side across the bottom.
+        // Touch, waiting for the network: Wi-Fi, and the network's
+        // settings and the phone's details side by side, across the
+        // bottom.
         let area = if th.touch() && cx.st.system.phase == Phase::NetworkWait {
-            let (rest, buttons) = menus::bottom_buttons(th, area, 1);
-            let (left, right) = menus::halves(th, buttons[0]);
-            widgets::button_styled(c, th, left, tr::NETWORK_SETTINGS, widgets::ButtonStyle::Secondary, Hit::Soft(1));
-            widgets::button_styled(c, th, right, tr::ABOUT_PHONE, widgets::ButtonStyle::Secondary, Hit::Soft(4));
+            let wifi = super::wifi::available(cx.st);
+            let (rest, buttons) = menus::bottom_buttons(th, area, if wifi { 2 } else { 1 });
+            if wifi {
+                widgets::button_styled(c, th, buttons[0], tr::WIFI, widgets::ButtonStyle::Secondary, Hit::Soft(BOOT_WIFI));
+            }
+            let (left, right) = menus::halves(th, buttons[buttons.len() - 1]);
+            widgets::button_styled(c, th, left, tr::NETWORK_SETTINGS, widgets::ButtonStyle::Secondary, Hit::Soft(BOOT_NETWORK));
+            widgets::button_styled(c, th, right, tr::ABOUT_PHONE, widgets::ButtonStyle::Secondary, Hit::Soft(BOOT_ABOUT));
             rest
         } else {
             area
@@ -165,13 +217,17 @@ impl Screen for Boot {
         self.shown = self.shown.max(progress);
         let text = match cx.st.system.phase {
             Phase::ShuttingDown => tr::SHUTTING_DOWN.to_string(),
-            Phase::NetworkWait => match net.phase {
-                NetPhase::Failed if !net.detail.is_empty() => format!("{}: {}", tr::NETWORK_FAILED, net.detail),
-                NetPhase::Failed => tr::NETWORK_FAILED.to_string(),
-                _ if !net.lan.up => tr::NO_LINK.to_string(),
-                NetPhase::Configuring => tr::GETTING_ADDRESS.to_string(),
-                _ => tr::WAITING_NETWORK.to_string(),
-            },
+            Phase::NetworkWait => {
+                let wifi = if net.uplink == Uplink::Wifi { super::wifi::boot_text(&net.wifi) } else { None };
+                match net.phase {
+                    NetPhase::Failed if !net.detail.is_empty() => format!("{}: {}", tr::NETWORK_FAILED, net.detail),
+                    NetPhase::Failed => tr::NETWORK_FAILED.to_string(),
+                    _ if wifi.is_some() => wifi.unwrap_or_default(),
+                    _ if net.uplink == Uplink::Ethernet && !net.lan.up => tr::NO_LINK.to_string(),
+                    NetPhase::Configuring => tr::GETTING_ADDRESS.to_string(),
+                    _ => tr::WAITING_NETWORK.to_string(),
+                }
+            }
             _ => stage.to_string(),
         };
         // One block, centered: the mark and name, the bar, and the text.

@@ -8,6 +8,7 @@ use crate::util::{scan_i32, scan_u32, truncate};
 use dpma_ast::dpma_bytes::ByteSlice;
 use dpma_ast::util::{ast_false, ast_true};
 use dpma_ast::{bformat, dpma_log};
+use dpma_proto::opendeskphone::{host_ipv4, static_address, wifi_network};
 
 type Res = Result<(), ()>;
 
@@ -66,35 +67,6 @@ fn access_opt(field: &mut Vec<u8>, value: &[u8]) -> Res {
         *field = b"0".to_vec();
     }
     res
-}
-
-/// A host's IPv4 address in dotted form: not the unspecified address, and
-/// not a loopback, multicast, reserved, or broadcast one.
-fn host_ipv4(value: &[u8]) -> Option<std::net::Ipv4Addr> {
-    let a: std::net::Ipv4Addr = std::str::from_utf8(value).ok()?.parse().ok()?;
-    let first = a.octets()[0];
-    (first != 0 && first != 127 && first < 224).then_some(a)
-}
-
-/// `address/prefix length` for a host on a network: the prefix length is 1
-/// to 30, and the address is neither the network's own nor its broadcast
-/// address.  Returns the value as it is to be sent.
-pub(super) fn static_address(value: &[u8]) -> Option<Vec<u8>> {
-    let slash = value.iter().position(|c| *c == b'/')?;
-    let address = host_ipv4(&value[..slash])?;
-    let digits = &value[slash + 1..];
-    if digits.is_empty() || digits.len() > 2 || !digits.iter().all(u8::is_ascii_digit) {
-        return None;
-    }
-    let prefix: u32 = std::str::from_utf8(digits).ok()?.parse().ok()?;
-    if !(1..=30).contains(&prefix) {
-        return None;
-    }
-    let host = u32::from(address) & (u32::MAX >> prefix);
-    if host == 0 || host == u32::MAX >> prefix {
-        return None;
-    }
-    Some(format!("{address}/{prefix}").into_bytes())
 }
 
 /// Adds the addresses of a comma-separated list to `list`, each once.
@@ -315,6 +287,23 @@ pub fn set_user_option(ctx: &mut UserCtx, phone: &mut Phone, name: &[u8], value:
             }
             None => return Err(()),
         },
+        b"opendeskphone_wifi_network" => {
+            let on_off = |v: &[u8]| {
+                if ast_true(v) {
+                    Some(true)
+                } else if ast_false(v) {
+                    Some(false)
+                } else {
+                    None
+                }
+            };
+            let network = wifi_network(value, on_off).ok_or(())?;
+            let networks = &mut phone.opendeskphone_wifi_networks;
+            if networks.iter().any(|n| n.ssid == network.ssid) {
+                return Err(());
+            }
+            networks.push(network);
+        }
         b"accept_local_calls" => phone.accept_local_calls = s,
         b"name_format" => phone.name_format = s,
         b"ntp_resync" => return u32_opt(&mut phone.ntp_resync, value),

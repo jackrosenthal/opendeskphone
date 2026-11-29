@@ -396,6 +396,9 @@ fn show_phone(a: &CliArgs) -> CliResult {
         "Open Desk Phone SSH authorized keys: {}",
         p.opendeskphone_ssh_authorized_keys.len()
     );
+    for n in &p.opendeskphone_wifi_networks {
+        bwriteln!(o, "Open Desk Phone Wi-Fi network: {}", n.ssid);
+    }
     bwriteln!(o, "Logout enabled: {}", yes_no(p.logout_enabled));
     bwriteln!(o, "MAC: {}", or(&p.mac, "<none>"));
     for x in &p.multicastpages {

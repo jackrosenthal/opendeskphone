@@ -56,6 +56,7 @@ rec {
   #   bins:      executables to install into $out/bin (may be empty).
   #   artifacts: other files to install into $out: shell globs relative to
   #              the release output directory (e.g., "*.wasm").
+  #   postInstall: shell commands after the installation, in `cargoRoot`.
   buildCargo =
     {
       pname,
@@ -69,6 +70,7 @@ rec {
       env ? { },
       nativeBuildInputs ? [ ],
       preBuild ? "",
+      postInstall ? "",
       cargoRoot ? null,
       meta ? { },
     }:
@@ -119,6 +121,7 @@ rec {
           # the output, and the image it goes into, depend on the toolchain.
           # The hash in those paths is overwritten, as crane does for the
           # workspace's own binaries; nothing changes size.
+          ${postInstall}
           find $out -type f -exec remove-references-to -t ${rustToolchain} {} +
           runHook postInstall
         '';

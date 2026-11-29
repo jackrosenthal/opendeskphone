@@ -14,6 +14,7 @@ mod shell;
 mod ssh;
 mod status;
 mod system;
+mod wifi;
 
 use crate::rpc::{self, Code, ConnectError, Sink};
 use connectrpc::{RequestContext, ServiceRequest, ServiceResult, ServiceStream};
@@ -84,6 +85,10 @@ service!(NetworkService {
     unary set_network_settings(SetNetworkSettingsRequest) -> SetNetworkSettingsResponse = config::set_network_settings;
     unary renew_dhcp(RenewDhcpRequest) -> RenewDhcpResponse = status::renew_dhcp;
     unary sync_time(SyncTimeRequest) -> SyncTimeResponse = status::sync_time;
+    unary scan_wifi(ScanWifiRequest) -> ScanWifiResponse = wifi::scan_wifi;
+    unary save_wifi_network(SaveWifiNetworkRequest) -> SaveWifiNetworkResponse = wifi::save_wifi_network;
+    unary forget_wifi_network(ForgetWifiNetworkRequest) -> ForgetWifiNetworkResponse = wifi::forget_wifi_network;
+    unary connect_wifi_network(ConnectWifiNetworkRequest) -> ConnectWifiNetworkResponse = wifi::connect_wifi_network;
 });
 
 service!(ProvisioningService {

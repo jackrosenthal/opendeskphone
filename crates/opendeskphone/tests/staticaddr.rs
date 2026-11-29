@@ -220,7 +220,7 @@ async fn phone(nvdata: PathBuf) {
     cfg.retry_secs = 2;
     let sink = Arc::new(Sink { config: config.clone(), hub: hub.clone(), store: ctx.store.clone() });
     let dpma = opendeskphone_dpma::start(ctx.store.clone(), cfg, transport, incoming, opendeskphone_dpma::ClientFiles::in_dir(&nvdata.join("opendeskphone")), sink);
-    provisioning::start_discovery(&ctx, &handle, &dpma);
+    provisioning::start_discovery(&ctx, &handle, &dpma, sip.address());
 
     // Follow the address, as `telephony` does.
     loop {

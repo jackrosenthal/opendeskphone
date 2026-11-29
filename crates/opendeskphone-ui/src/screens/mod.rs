@@ -3,7 +3,7 @@
 
 use crate::appview::{Font, InputMode};
 use crate::gfx::{Canvas, HAlign, IRect};
-use crate::multitap::MultiTap;
+use crate::multitap::{MultiTap, Pick, SymbolPicker};
 use crate::skin::Theme;
 use crate::strings as tr;
 use crate::touch::Hit;
@@ -22,6 +22,7 @@ pub(crate) mod dialpad;
 pub(crate) mod idle;
 pub(crate) mod menus;
 pub(crate) mod side;
+pub(crate) mod wifi;
 
 /// What every screen sees.
 pub(crate) struct Cx<'a> {
@@ -430,6 +431,13 @@ impl Screen for Menu {
 /// this screen ([`EditScreen::action`]; "Done" otherwise); the title
 /// bar's back button is the way out without it.  A tap in the field puts
 /// the cursor there.
+///
+/// With keys, a multi-tap field has a line under it that shows the
+/// characters of the pending key, or how typing works, and `*` opens the
+/// symbol picker in place of that line.
+///
+/// The second softkey (touch: the button beside the field) shows a
+/// masked field (a passphrase, a PIN) in the clear, and masks it again.
 pub(crate) struct EditScreen {
     name: &'static str,
     title: String,
@@ -438,15 +446,23 @@ pub(crate) struct EditScreen {
     mode: InputMode,
     max_len: usize,
     tap: MultiTap,
+    picker: SymbolPicker,
+    /// A masked field is shown in the clear.
+    revealed: bool,
     done: Box<dyn Fn(&Cx, &str) -> Nav + Send>,
     /// Touch: the keyboard.
     kb: crate::osk::Keyboard,
     /// Touch: where the field was drawn.
     field: IRect,
+    /// A line by the field on what it takes ([`EditScreen::hint`]).
+    hint: &'static str,
 }
 
 /// Touch: the region of [`EditScreen`]'s field.
 const EDIT_FIELD: u32 = 1;
+/// Touch: the region of [`EditScreen`]'s button that shows or hides a
+/// masked field.
+const EDIT_REVEAL: u32 = 2;
 
 impl EditScreen {
     pub fn boxed(
@@ -464,10 +480,19 @@ impl EditScreen {
             mode,
             max_len: 127,
             tap: MultiTap::default(),
+            picker: SymbolPicker::default(),
+            revealed: false,
             done: Box::new(done),
             kb: crate::osk::Keyboard::new(mode),
             field: IRect::default(),
+            hint: "",
         })
+    }
+
+    /// A line by the field on what it takes ("8 to 63 characters").
+    pub fn hint(mut self: Box<Self>, hint: &'static str) -> Box<EditScreen> {
+        self.hint = hint;
+        self
     }
 
     /// Touch: what the keyboard's action key says: what taking the text
@@ -477,16 +502,60 @@ impl EditScreen {
         self
     }
 
+    fn masked(&self) -> bool {
+        matches!(self.mode, InputMode::Password | InputMode::Pin)
+    }
+
+    fn multitap(&self) -> bool {
+        matches!(self.mode, InputMode::Text | InputMode::Password)
+    }
+
+    /// The mode the field is drawn in.
+    fn shown_mode(&self) -> InputMode {
+        match self.mode {
+            InputMode::Password if self.revealed => InputMode::Text,
+            InputMode::Pin if self.revealed => InputMode::Digits,
+            m => m,
+        }
+    }
+
+    fn reveal_label(&self) -> &'static str {
+        if self.revealed { tr::HIDE } else { tr::SHOW }
+    }
+
+    /// What a key did in the open symbol picker; `None` when the key goes
+    /// on to the field.
+    fn pick(&mut self, key: Key) -> Option<Nav> {
+        match self.picker.key(key) {
+            Pick::Stay | Pick::Closed => Some(Nav::Stay),
+            Pick::Ignored => Some(Nav::Ignored),
+            Pick::Char(ch) => {
+                widgets::edit_insert(&mut self.text, &mut self.cursor, self.max_len, ch);
+                Some(Nav::Stay)
+            }
+            Pick::Pass => None,
+        }
+    }
+
     /// Touch: the keyboard, and the field right above it.
     fn draw_touch(&mut self, cx: &Cx, c: &mut Canvas, body: IRect) {
         let th = cx.th;
         let (top, keys) = body.split_bottom(crate::osk::Keyboard::height(th));
         let inset = th.pad * 2;
         self.field = IRect::new(top.x + inset, top.bottom() - inset - th.touch_min, top.w - 2 * inset, th.touch_min);
+        if self.masked() {
+            let w = th.touch_min * 2;
+            let button = IRect { x: self.field.right() - w, w, ..self.field };
+            widgets::button_styled(c, th, button, self.reveal_label(), widgets::ButtonStyle::Secondary, Hit::Custom(EDIT_REVEAL));
+            self.field.w -= w + th.pad;
+        }
         let pending = self.tap.pending(cx.now_ms);
-        widgets::text_field(c, th, self.field, &self.text, self.cursor as usize, self.mode, true, pending, "", Font::Normal);
+        let mode = self.shown_mode();
+        widgets::text_field(c, th, self.field, &self.text, self.cursor as usize, mode, true, pending, "", Font::Normal);
         // (A touch in the field moves the cursor: nothing is pressed.)
         c.hit_quiet(self.field, Hit::Custom(EDIT_FIELD));
+        let above = IRect::new(self.field.x, self.field.y - th.pad - th.line_h, self.field.w, th.line_h);
+        c.text_in(th.font(Font::Normal), above, self.hint, th.secondary, HAlign::Left);
         self.kb.draw(c, th, keys);
     }
 }
@@ -504,14 +573,23 @@ impl Screen for EditScreen {
         if cx.th.touch() {
             return Vec::new();
         }
-        vec![soft(1, tr::OK), soft(0, ""), soft(3, tr::DELETE), soft(4, tr::CANCEL)]
+        if self.picker.is_open() {
+            return vec![soft(1, tr::SELECT), soft(0, ""), soft(0, ""), soft(4, tr::BACK)];
+        }
+        let reveal = if self.masked() { soft(2, self.reveal_label()) } else { soft(0, "") };
+        vec![soft(1, tr::OK), reveal, soft(3, tr::DELETE), soft(4, tr::CANCEL)]
     }
     fn tap(&mut self, cx: &Cx, hit: Hit, x: i32, _y: i32) -> Nav {
         if hit == Hit::Custom(EDIT_FIELD) {
             let pending = self.tap.pending(cx.now_ms);
             self.tap.reset();
-            let at = widgets::text_field_cursor_at(cx.th, self.field, &self.text, self.cursor as usize, self.mode, pending, Font::Normal, x);
+            let mode = self.shown_mode();
+            let at = widgets::text_field_cursor_at(cx.th, self.field, &self.text, self.cursor as usize, mode, pending, Font::Normal, x);
             self.cursor = at as u16;
+            return Nav::Stay;
+        }
+        if hit == Hit::Custom(EDIT_REVEAL) {
+            self.revealed = !self.revealed;
             return Nav::Stay;
         }
         match self.kb.edit(hit, &mut self.text, &mut self.cursor, self.max_len) {
@@ -529,8 +607,15 @@ impl Screen for EditScreen {
         Nav::Stay
     }
     fn softkey(&mut self, cx: &Cx, id: u32) -> Nav {
+        if self.picker.is_open() {
+            return self.pick(Key::Soft(id as u8)).unwrap_or(Nav::Stay);
+        }
         match id {
             1 => (self.done)(cx, &self.text),
+            2 => {
+                self.revealed = !self.revealed;
+                Nav::Stay
+            }
             3 => {
                 widgets::edit_backspace(&mut self.text, &mut self.cursor, &mut self.tap);
                 Nav::Stay
@@ -540,9 +625,19 @@ impl Screen for EditScreen {
         }
     }
     fn key(&mut self, cx: &Cx, key: Key) -> Nav {
+        if self.picker.is_open()
+            && let Some(nav) = self.pick(key)
+        {
+            return nav;
+        }
         match key {
             Key::Select => (self.done)(cx, &self.text),
             Key::Cancel => Nav::Pop,
+            Key::Star if self.multitap() && !cx.th.touch() => {
+                self.tap.reset();
+                self.picker.open();
+                Nav::Stay
+            }
             _ => match widgets::edit_key(&mut self.text, &mut self.cursor, self.mode, self.max_len, &mut self.tap, key, cx.now_ms) {
                 Edit::Ignored => Nav::Ignored,
                 _ => Nav::Stay,
@@ -556,8 +651,25 @@ impl Screen for EditScreen {
             return self.draw_touch(cx, c, body);
         }
         let h = if th.gray { th.line_h + 4 } else { th.px(40) };
-        let r = IRect::new(body.x + th.pad * 2, body.y + (body.h - h) / 2, body.w - th.pad * 4, h);
-        widgets::text_field(c, th, r, &self.text, self.cursor as usize, self.mode, true, self.tap.pending(cx.now_ms), "", Font::Normal);
+        let grid_h = widgets::symbol_grid_h(th);
+        // (The field of a mode without multi-tap stays in the middle.)
+        let under = match (self.picker.is_open(), self.multitap()) {
+            (true, _) => th.pad + grid_h,
+            (false, true) => 2 * (th.pad + th.line_h),
+            (false, false) => 0,
+        };
+        let r = IRect::new(body.x + th.pad * 2, body.y + (body.h - h - under) / 2, body.w - th.pad * 4, h);
+        let mode = self.shown_mode();
+        widgets::text_field(c, th, r, &self.text, self.cursor as usize, mode, true, self.tap.pending(cx.now_ms), "", Font::Normal);
+        let mut below = IRect::new(r.x, r.bottom() + th.pad, r.w, th.line_h);
+        if self.picker.is_open() {
+            return widgets::symbol_grid(c, th, IRect { h: grid_h, ..below }, self.picker.selected());
+        }
+        if self.multitap() {
+            widgets::tap_strip(c, th, below, &self.tap, cx.now_ms, tr::TYPING_HINT);
+            below.y += th.line_h + th.pad;
+        }
+        c.text_in(th.font(Font::Normal), below, self.hint, th.secondary, HAlign::Center);
     }
     fn deadline(&self, cx: &Cx) -> Option<u64> {
         self.tap.deadline_ms().filter(|d| *d > cx.now_ms)

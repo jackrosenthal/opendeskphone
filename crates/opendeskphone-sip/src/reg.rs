@@ -74,7 +74,10 @@ impl Core {
         let wanted: Vec<AccountConfig> = self.cfg.accounts.iter().take(max).cloned().collect();
         let mut keep = Vec::new();
         for a in std::mem::take(&mut self.accts) {
-            if wanted.contains(&a.cfg) {
+            if wanted.contains(&a.cfg) && moved {
+                // What the old network's registrar saw is gone with it.
+                keep.push(Acct { generation: a.generation, served_by_alt: a.served_by_alt, ..self.new_acct(a.cfg) });
+            } else if wanted.contains(&a.cfg) {
                 keep.push(a);
             } else {
                 if a.registered {
@@ -132,7 +135,43 @@ impl Core {
             }
         }
         self.ensure_listeners();
+        if moved {
+            self.follow_calls();
+        }
         self.sync_keys();
+    }
+
+    /// Moves the transports to `ip`: the stack writes its Via (and, over
+    /// UDP, the REGISTER Contact) from its listeners' addresses, and the
+    /// stream connections were made from the old address.
+    pub async fn readdress(&mut self, ip: std::net::IpAddr) -> Result<(), String> {
+        let layer = &self.inner.transport_layer;
+        // The listeners' entries are replaced in their order: the first
+        // one is the stack's default.  The new entries only carry the
+        // address and are not served: the old entries' tasks keep
+        // receiving, on the same UDP socket and TCP port.
+        for addr in layer.get_listen_addrs() {
+            layer.del_transport(&addr);
+        }
+        layer.add_transport(crate::udp_transport(self.udp.clone(), ip, self.local_port).await?.into());
+        if let Some(port) = self.tcp_listening {
+            use rsipstack::transport::tcp_listener::TcpListenerConnection;
+            let external = std::net::SocketAddr::new(ip, port);
+            let listener = TcpListenerConnection::new(external, Some(external)).await.map_err(|e| e.to_string())?;
+            layer.add_transport(rsipstack::transport::SipConnection::TcpListener(listener));
+        }
+        let open = {
+            let mut streams = self.streams.lock().unwrap();
+            streams.ours.clear();
+            std::mem::take(&mut streams.open)
+        };
+        for conn in open {
+            layer.remove_connection(&conn);
+            tokio::spawn(async move {
+                let _ = conn.close().await;
+            });
+        }
+        Ok(())
     }
 
     /// Starts accepting connections over TCP and TLS once an account uses
@@ -293,7 +332,7 @@ impl Core {
                 };
                 if let Ok(addr) = resolver.resolve(&target.0, target.1, transport).await {
                     let key = rsipstack::transport::SipAddr { r#type: Some(rsipstack::sip::Transport::Tcp), addr: addr.into() }.to_string();
-                    if !streams.lock().unwrap().contains(&key) {
+                    if !streams.lock().unwrap().ours.contains(&key) {
                         let dial = tokio::time::timeout(Duration::from_secs(10), tokio::net::TcpStream::connect(addr)).await;
                         if let Ok(Ok(stream)) = dial {
                             crate::mark(&stream);
@@ -304,7 +343,7 @@ impl Core {
                             };
                             if let Ok(conn) = rsipstack::transport::tcp::TcpConnection::from_stream(stream, local, None) {
                                 inner.transport_layer.add_connection(rsipstack::transport::SipConnection::Tcp(conn));
-                                streams.lock().unwrap().insert(key);
+                                streams.lock().unwrap().ours.insert(key);
                             }
                         }
                     }

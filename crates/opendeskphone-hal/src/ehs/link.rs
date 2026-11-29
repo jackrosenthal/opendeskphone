@@ -74,6 +74,15 @@ pub enum Adapter {
     Jabra,
 }
 
+/// Why [`run`] returned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ended {
+    /// The host asked to stop.
+    Stopped,
+    /// A Wi-Fi adapter announced itself: the port is the network's now.
+    WifiAdapter,
+}
+
 /// The engines' view of the phone.
 pub trait EhsHost {
     /// The current phone state.  Called often; must be cheap.
@@ -85,6 +94,10 @@ pub trait EhsHost {
     /// True when the engine should return (shutdown, or the UART goes back
     /// to the console).
     fn stop(&mut self) -> bool;
+    /// Detection also listens for a Wi-Fi adapter's hello.
+    fn wifi_adapter(&self) -> bool {
+        false
+    }
 }
 
 /// Protocol timing.  [`Timing::STOCK`] holds the recovered values; tests
@@ -110,6 +123,8 @@ pub struct Timing {
     pub plantronics_response: Duration,
     /// Plantronics: silence after which the adapter is queried (stock: 8 s).
     pub plantronics_keepalive: Duration,
+    /// How long each round listens for a Wi-Fi adapter's hello (not stock).
+    pub wifi_listen: Duration,
 }
 
 impl Timing {
@@ -123,6 +138,7 @@ impl Timing {
         jabra_after_caps: Duration::from_millis(160),
         plantronics_response: Duration::from_millis(500),
         plantronics_keepalive: Duration::from_secs(8),
+        wifi_listen: Duration::from_millis(1500),
     };
 }
 
@@ -159,13 +175,22 @@ pub(super) fn drain(port: &mut dyn EhsPort) {
 /// Runs EHS on an open port until the host asks to stop, as the stock main
 /// loop does.  Each round sets the line for one protocol, waits,
 /// probes for the adapter, and runs that protocol's event loop for as long
-/// as the adapter answers; then the next protocol; then a pause.
-pub fn run(port: &mut dyn EhsPort, mode: EhsMode, identity: Identity, timing: &Timing, host: &mut dyn EhsHost) -> Result<()> {
+/// as the adapter answers; then the next protocol; then a pause.  With
+/// [`EhsHost::wifi_adapter`], each round first listens for a Wi-Fi adapter,
+/// whatever the mode, and returns when one is heard.
+pub fn run(port: &mut dyn EhsPort, mode: EhsMode, identity: Identity, timing: &Timing, host: &mut dyn EhsHost) -> Result<Ended> {
     loop {
+        if host.wifi_adapter() && super::wifi::heard(port, timing, host)? {
+            log::info!("ehs: Wi-Fi adapter detected");
+            return Ok(Ended::WifiAdapter);
+        }
+        if host.stop() {
+            return Ok(Ended::Stopped);
+        }
         if matches!(mode, EhsMode::Plantronics | EhsMode::Auto) {
             port.configure(SerialConfig::PLANTRONICS)?;
             if !nap(host, timing.settle) {
-                return Ok(());
+                return Ok(Ended::Stopped);
             }
             drain(port);
             if super::pehs::detect(port, timing, host)? {
@@ -177,12 +202,12 @@ pub fn run(port: &mut dyn EhsPort, mode: EhsMode, identity: Identity, timing: &T
             }
         }
         if host.stop() {
-            return Ok(());
+            return Ok(Ended::Stopped);
         }
         if matches!(mode, EhsMode::Jabra | EhsMode::Auto) {
             port.configure(SerialConfig::JABRA)?;
             if !nap(host, timing.settle) {
-                return Ok(());
+                return Ok(Ended::Stopped);
             }
             drain(port);
             if super::jabra::detect(port, timing)? {
@@ -194,7 +219,7 @@ pub fn run(port: &mut dyn EhsPort, mode: EhsMode, identity: Identity, timing: &T
             }
         }
         if !nap(host, timing.round_pause) {
-            return Ok(());
+            return Ok(Ended::Stopped);
         }
     }
 }

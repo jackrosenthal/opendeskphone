@@ -8,6 +8,21 @@ service NetworkService {
   rpc SetNetworkSettings(SetNetworkSettingsRequest) returns (SetNetworkSettingsResponse);
   rpc RenewDhcp(RenewDhcpRequest) returns (RenewDhcpResponse);
   rpc SyncTime(SyncTimeRequest) returns (SyncTimeResponse);
+  // Wi-Fi: built in on the D65 and the D80, and on the other models
+  // through a Wi-Fi adapter on the EHS port.  The phone uses Wi-Fi only
+  // while the LAN port has no link.
+  //
+  // Scans for networks; the results arrive in NetworkStatus.wifi.
+  rpc ScanWifi(ScanWifiRequest) returns (ScanWifiResponse);
+  // Saves a network.  A saved network with the same SSID is replaced and
+  // keeps its place in the order the phone tries them; a new network goes
+  // first, and the phone joins it at once if Wi-Fi is the uplink.
+  rpc SaveWifiNetwork(SaveWifiNetworkRequest) returns (SaveWifiNetworkResponse);
+  // Forgets a network saved on the phone.  A network from the provisioning
+  // server is refused with PERMISSION_DENIED.
+  rpc ForgetWifiNetwork(ForgetWifiNetworkRequest) returns (ForgetWifiNetworkResponse);
+  // Joins a saved network now, if Wi-Fi is the uplink.
+  rpc ConnectWifiNetwork(ConnectWifiNetworkRequest) returns (ConnectWifiNetworkResponse);
 }
 
 enum NetPhase {
@@ -49,6 +64,45 @@ enum VlanDiscoveryMode {
   VLAN_DISCOVERY_MODE_LLDP = 3;
 }
 
+// The link that carries the phone's IP traffic.
+enum Uplink {
+  UPLINK_UNSPECIFIED = 0;
+  UPLINK_ETHERNET = 1;
+  // The LAN port has had no link for a grace period.
+  UPLINK_WIFI = 2;
+}
+
+enum WifiSecurity {
+  WIFI_SECURITY_UNSPECIFIED = 0;
+  WIFI_SECURITY_OPEN = 1;
+  // WPA2-Personal: a passphrase.
+  WIFI_SECURITY_WPA2_PERSONAL = 2;
+  // A network the phone cannot join: WEP, WPA (TKIP only), WPA3-only, or
+  // Enterprise.
+  WIFI_SECURITY_UNSUPPORTED = 3;
+}
+
+enum WifiState {
+  WIFI_STATE_UNSPECIFIED = 0;
+  WIFI_STATE_DISCONNECTED = 1;
+  WIFI_STATE_CONNECTING = 2;
+  WIFI_STATE_CONNECTED = 3;
+  WIFI_STATE_FAILED = 4;
+}
+
+// Why joining failed.
+enum WifiFailure {
+  WIFI_FAILURE_UNSPECIFIED = 0;
+  WIFI_FAILURE_WRONG_PASSPHRASE = 1;
+  // No saved network is in range.
+  WIFI_FAILURE_NOT_FOUND = 2;
+  // The access point refused authentication or association.
+  WIFI_FAILURE_REJECTED = 3;
+  // Joined, but no address was obtained.
+  WIFI_FAILURE_NO_ADDRESS = 4;
+  WIFI_FAILURE_OTHER = 5;
+}
+
 message PortLink {
   bool up = 1;
   uint32 speed = 2;
@@ -67,6 +121,61 @@ message DnsServer {
 message NtpServer {
   // An address or a host name.
   string host = 1;
+}
+
+// A network found by a scan: its strongest access point.
+message WifiAccessPoint {
+  string ssid = 1;
+  // "aa:bb:cc:dd:ee:ff"
+  string bssid = 2;
+  sint32 signal_dbm = 3;
+  uint32 freq_mhz = 4;
+  WifiSecurity security = 5;
+}
+
+// IPv4 addressing on one Wi-Fi network, separate from the Ethernet
+// settings.  The fields match those of NetworkSettings; the others are
+// empty when `dhcp` is set.
+message WifiIpv4 {
+  bool dhcp = 1;
+  string static_ip = 2;
+  string subnet_mask = 3;
+  string gateway = 4;
+  string primary_dns = 5;
+  string secondary_dns = 6;
+}
+
+// A saved network.  The passphrase is never sent.
+message WifiSavedNetwork {
+  string ssid = 1;
+  WifiSecurity security = 2;
+  // The network does not broadcast its SSID.
+  bool hidden = 3;
+  WifiIpv4 ipv4 = 4;
+  // Sent by the provisioning server; it cannot be forgotten or changed.
+  bool provisioned = 5;
+}
+
+message WifiStatus {
+  // The Wi-Fi interface exists.
+  bool present = 1;
+  WifiState state = 2;
+  // The network being joined, joined, or that failed.
+  string ssid = 3;
+  // While connected: the access point.
+  string bssid = 4;
+  sint32 signal_dbm = 5;
+  uint32 freq_mhz = 6;
+  // While failed.
+  WifiFailure failure = 7;
+  string failure_detail = 8;
+  bool scanning = 9;
+  // Networks found by the last scan, strongest first.
+  repeated WifiAccessPoint found = 10;
+  // Seconds since the last scan; unset before the first.
+  optional uint32 scan_age_secs = 11;
+  // In the order the phone tries them.
+  repeated WifiSavedNetwork saved = 12;
 }
 
 message NetworkStatus {
@@ -99,6 +208,10 @@ message NetworkStatus {
   string lldp_chassis_id = 27;
   string lldp_port_description = 28;
   string profile = 29;
+  // The link `phase` and the address fields describe.
+  Uplink uplink = 30;
+  // Unset on a model without Wi-Fi.
+  WifiStatus wifi = 31;
 }
 
 // The stored settings (stock setting IDs underneath).
@@ -158,3 +271,33 @@ message RenewDhcpResponse {}
 message SyncTimeRequest {}
 
 message SyncTimeResponse {}
+
+message ScanWifiRequest {}
+
+message ScanWifiResponse {}
+
+message SaveWifiNetworkRequest {
+  // 1 to 32 bytes.
+  string ssid = 1;
+  // Open or WPA2-Personal.
+  WifiSecurity security = 2;
+  // For WPA2-Personal: 8 to 63 characters, or 64 hexadecimal digits.  Unset
+  // keeps the passphrase of the saved network with this SSID.
+  optional string passphrase = 3;
+  bool hidden = 4;
+  WifiIpv4 ipv4 = 5;
+}
+
+message SaveWifiNetworkResponse {}
+
+message ForgetWifiNetworkRequest {
+  string ssid = 1;
+}
+
+message ForgetWifiNetworkResponse {}
+
+message ConnectWifiNetworkRequest {
+  string ssid = 1;
+}
+
+message ConnectWifiNetworkResponse {}

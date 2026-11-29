@@ -4,6 +4,7 @@
 //! configuration would leave it, and the discovery inputs (DHCP option 66
 //! and mDNS), kept current.
 
+use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -12,6 +13,7 @@ use opendeskphone_dpma::DpmaHandle;
 use opendeskphone_dpma::resources::{Files, Kind, PushedApp, Resource, Wanted};
 use opendeskphone_state::{DiscoveredServer, DiscoverySource, ProvisionPhase, Provisioning, Topic};
 use log::info;
+use tokio::sync::watch;
 
 use super::net::NetHandle;
 use crate::mainrole::Context;
@@ -152,21 +154,23 @@ const BROWSE_EVERY: Duration = Duration::from_secs(30);
 
 /// Keeps the DPMA client's discovery inputs current: whether the network
 /// is up, DHCP option 66 (whenever it changes, not only with the address),
-/// and the servers announced over mDNS.  The network is browsed when it
-/// comes up and, while the phone waits for a server, every
+/// and the servers announced over mDNS.  The network is browsed when the
+/// address changes and, while the phone waits for a server, every
 /// [`BROWSE_EVERY`]; the last result is passed along with every report.
 ///
 /// Another address is another network to the client: it is told that the
 /// network went down and came up, whether or not the time without an
 /// address was seen here, so the session is made anew from the address the
 /// phone has now.  (The network subsystem takes the new session as the
-/// server's answer at a static address the server gave.)
-pub async fn feed_discovery(ctx: Context, net: NetHandle, dpma: DpmaHandle) {
+/// server's answer at a static address the server gave.)  A new address
+/// is reported only once SIP (`sip_address`, from
+/// [`opendeskphone_sip::SipHandle::address`]) has it, so the client's
+/// messages leave from it.
+pub async fn feed_discovery(ctx: Context, net: NetHandle, dpma: DpmaHandle, mut sip_address: watch::Receiver<IpAddr>) {
     let sub = ctx.store.subscribe([Topic::Network, Topic::Provisioning]);
     let mut mdns: Vec<DiscoveredServer> = Vec::new();
     let mut told: Option<(bool, Option<String>, Vec<DiscoveredServer>)> = None;
     let mut told_address: Option<std::net::Ipv4Addr> = None;
-    let mut was_up = false;
     let mut browse_at = tokio::time::Instant::now();
     loop {
         let (address, option66) = if ctx.sim {
@@ -174,13 +178,24 @@ pub async fn feed_discovery(ctx: Context, net: NetHandle, dpma: DpmaHandle) {
         } else {
             ctx.store.read::<opendeskphone_state::Network, _>(|n| (n.ipv4.address, Some(n.dhcp_tftp_server.clone()).filter(|s| !s.is_empty())))
         };
+        if address.is_some_and(|a| *sip_address.borrow_and_update() != IpAddr::V4(a)) {
+            tokio::select! {
+                _ = sub.changed() => {}
+                Ok(()) = sip_address.changed() => {}
+            }
+            continue;
+        }
         let up = ctx.sim || address.is_some();
         let waiting = ctx.store.read::<Provisioning, _>(|p| p.phase == ProvisionPhase::AwaitingServer);
         let now = tokio::time::Instant::now();
-        let browse = up && !ctx.sim && (!was_up || (waiting && now >= browse_at));
-        was_up = up;
+        // The servers heard belong to the network they were heard on.
+        let moved = address != told_address;
+        if moved {
+            mdns.clear();
+        }
+        let browse = up && !ctx.sim && (moved || (waiting && now >= browse_at));
         let report = (up, option66, mdns.clone());
-        if up && address != told_address && told.as_ref().is_some_and(|t| t.0) {
+        if up && moved && told.as_ref().is_some_and(|t| t.0) {
             info!("dpma: the phone's address changed; the session starts over");
             dpma.network(false, report.1.clone(), report.2.clone());
             told = None;
@@ -372,8 +387,8 @@ impl EarlyCommands {
 }
 
 /// Starts [`feed_discovery`].
-pub fn start_discovery(ctx: &Context, net: &NetHandle, dpma: &DpmaHandle) {
-    tokio::spawn(feed_discovery(ctx.clone(), net.clone(), dpma.clone()));
+pub fn start_discovery(ctx: &Context, net: &NetHandle, dpma: &DpmaHandle, sip_address: watch::Receiver<IpAddr>) {
+    tokio::spawn(feed_discovery(ctx.clone(), net.clone(), dpma.clone(), sip_address));
 }
 
 #[cfg(test)]

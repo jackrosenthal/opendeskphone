@@ -30,7 +30,7 @@ The compiled kernel is the same for all seven BCMRING models, and only the devic
 
 ## Constraints to know about
 
-- **The kernel partition is 2 MiB.**  The kernel and the device tree together must fit in it, and the build fails if they do not.  This is why several drivers (the grayscale display, the sound drivers, the DMA controller driver, and the voice processor driver) are built as modules and stored in the root file system.  The firmware loads them when it starts, from the list in `crates/opendeskphone/src/init/modules.rs`.
+- **The kernel partition is 2 MiB.**  The kernel and the device tree together must fit in it, and the build fails if they do not.  This is why several drivers (the grayscale display, the sound drivers, the DMA controller driver, the voice processor driver, and TUN/TAP) are built as modules and stored in the root file system.  The firmware loads them when it starts, from the list in `crates/opendeskphone/src/init/modules.rs`.
 - **The kernel image carries the early-boot stage.**  The build puts one program, `crates/opendeskphone-early`, into the kernel as its initramfs (`CONFIG_INITRAMFS_SOURCE`, from `crates/opendeskphone-early/initramfs.list`).  It is the first program the kernel runs: it counts trial boots after a firmware update, selects the previous firmware bank when the new one does not come up, and otherwise mounts the root file system named by `root=` and runs its `/sbin/init`.  The kernel does not mount the root file system by itself any more.  A kernel configured without `CONFIG_INITRAMFS_SOURCE` (a developer's own build) mounts the root file system as before.
 - **The boot loader needs a prepared image.**  The phone's boot loader reads the address to load the kernel at, and the length to load, from two words in the header of the kernel image.  A mainline `zImage` does not have these values.  The `kernel-<model>` outputs do: they hold the `zImage` followed by the model's device tree, with the two header words filled in by `opendeskphone-image` (`crates/opendeskphone-image/src/kernel.rs`).
 - **The boot loader adds its own kernel command line.**  The command line starts with the `bootargs` property of the device tree (`files/arch/arm/boot/dts/broadcom/bcmring-digium-common.dtsi`).  The boot loader then appends the flash partition table (`mtdparts=`), the root file system (`root=`), and a few more words, and those cannot be changed.  To add a kernel parameter, add it to `bootargs`.
@@ -59,7 +59,7 @@ The kernel has no early-boot stage.  The D80 has one kernel and one root file sy
 
 The recovery image has the same kernel.  Its ramdisk has an `/init`, the recovery program (`crates/opendeskphone-recovery`), which the kernel runs in place of mounting the root file system.  The ramdisk is an XZ-compressed archive (`CONFIG_RD_XZ`).  The build fails if the image does not fit the 8 MiB recovery partition, so a larger kernel leaves less room for the ramdisk.
 
-The firmware loads the sound and Bluetooth modules when it starts, from the lists in `crates/opendeskphone/src/init/modules.rs`.  It loads no Wi-Fi module: the firmware does not use Wi-Fi.
+The firmware loads the sound, Bluetooth, and Wi-Fi modules when it starts, from the lists in `crates/opendeskphone/src/init/modules.rs`.  For Wi-Fi, the list names `brcmfmac-cyw`, the module for the chip's firmware vendor: `brcmfmac` asks the kernel to load that module with `request_module`, which fails because the image has no `/sbin/modprobe`.
 
 ### Constraints to know about
 
@@ -71,8 +71,10 @@ The firmware loads the sound and Bluetooth modules when it starts, from the list
   | Device | File |
   | --- | --- |
   | ZL38040 voice processor | `zl38040.fw`: the stock firmware (`ZLS38040App_v2.2.2.s3`, built into the stock kernel), in the form that the kernel's `ihex2fw -j` gives it.  `opendeskphone-image d80 zl38040-firmware` makes it from the stock boot image.  The driver does not start without it. |
-  | Wi-Fi (BCM43430 revision 0, in the AP6212 module) | `brcm/brcmfmac43430a0-sdio.bin` and the board's NVRAM file, `brcm/brcmfmac43430a0-sdio.txt` |
+  | Wi-Fi (BCM43430 revision 0, in the AP6212 module) | `brcm/brcmfmac43430a0-sdio.bin` and the board's NVRAM file, `brcm/brcmfmac43430a0-sdio.txt`.  The firmware (version 7.10.226.49, from 2014) predates CLM blobs and has its regulatory data built in, so the driver's message that it found no `clm_blob` is harmless. |
   | Bluetooth (in the same module) | `brcm/BCM4343A0.hcd` |
+
+  `cfg80211` also loads `regulatory.db` and its signature, `regulatory.db.p7s`, which the image build takes from nixpkgs' `wireless-regdb`.
 
 - **Sound is one PCM device, and a mixer control selects the path.**  The control `Audio Path` of the ZL38040 driver selects `Speaker`, `Handset`, `Headset`, or `Bluetooth`.  `Master Playback Volume` is 0 to 10 and starts at 0, which is silence.  The PCM device is stereo at 8 or 16 kHz, with the voice in the left channel in both directions.
 - **The panel is mounted upside down.**  The first line of the frame buffer is at the bottom of the screen as the phone is viewed, and the device tree says so (`rotation = <180>`).  The kernel does not rotate the picture, and the touchscreen reports positions in the frame buffer's coordinates.

@@ -22,6 +22,7 @@ fn fast() -> Timing {
         jabra_after_caps: ms(1),
         plantronics_response: ms(30),
         plantronics_keepalive: ms(80),
+        wifi_listen: ms(30),
     }
 }
 
@@ -31,6 +32,8 @@ struct World {
     actions: Vec<HeadsetAction>,
     adapters: Vec<Option<Adapter>>,
     stop: bool,
+    /// The host listens for a Wi-Fi adapter.
+    wifi: bool,
     /// Every byte the phone wrote.
     written: Vec<u8>,
     config: Option<SerialConfig>,
@@ -105,6 +108,9 @@ impl EhsHost for Host {
     }
     fn stop(&mut self) -> bool {
         self.0.borrow().stop
+    }
+    fn wifi_adapter(&self) -> bool {
+        self.0.borrow().wifi
     }
 }
 
@@ -382,4 +388,50 @@ fn modes_from_the_stock_setting() {
     assert_eq!(EhsMode::from_setting("Jabra_IQ"), EhsMode::Jabra);
     assert_eq!(EhsMode::from_setting("auto"), EhsMode::Auto);
     assert_eq!(EhsMode::from_setting(""), EhsMode::Auto);
+}
+
+/// A Wi-Fi adapter: at its hello's line settings it sends noise, then the
+/// hello, a few bytes per read, whatever the phone writes.
+struct Announcer {
+    world: Shared,
+    sent: usize,
+}
+
+impl EhsPort for Announcer {
+    fn read(&mut self, buf: &mut [u8], _timeout: Duration) -> Result<usize> {
+        let mut w = self.world.borrow_mut();
+        if w.config != Some(SerialConfig::WIFI_HELLO) {
+            w.stop = w.written.len() > 64;
+            return Ok(0);
+        }
+        let stream = [b"\x00\xff".as_slice(), super::wifi::HELLO_MAGIC].concat();
+        let n = buf.len().min(3).min(stream.len() - self.sent % stream.len());
+        let at = self.sent % stream.len();
+        buf[..n].copy_from_slice(&stream[at..at + n]);
+        self.sent += n;
+        Ok(n)
+    }
+    fn write(&mut self, data: &[u8]) -> Result<()> {
+        self.world.borrow_mut().written.extend_from_slice(data);
+        Ok(())
+    }
+    fn configure(&mut self, config: SerialConfig) -> Result<()> {
+        self.world.borrow_mut().config = Some(config);
+        Ok(())
+    }
+    fn set_lines(&mut self, _: bool, _: bool) -> Result<()> {
+        Ok(())
+    }
+}
+
+unsafe impl Send for Announcer {}
+
+#[test]
+fn auto_mode_hears_a_wifi_adapter_without_writing() {
+    let world: Shared = Rc::default();
+    world.borrow_mut().wifi = true;
+    let mut port = Announcer { world: world.clone(), sent: 0 };
+    let ended = run(&mut port, EhsMode::Auto, IDENTITY, &fast(), &mut Host(world.clone())).unwrap();
+    assert_eq!(ended, Ended::WifiAdapter);
+    assert!(world.borrow().written.is_empty());
 }

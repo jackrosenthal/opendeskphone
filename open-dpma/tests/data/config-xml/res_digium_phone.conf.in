@@ -220,6 +220,12 @@ opendeskphone_ssh_authorized_key=ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAaaaaaaaaa
 opendeskphone_ssh_authorized_key=-----BEGIN OPENSSH PRIVATE KEY-----
 opendeskphone_ssh_authorized_key=command="sh" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 opendeskphone_ssh_authorized_key=ssh-ed25519 short
+opendeskphone_wifi_network=ssid=Office passphrase="correct horse"
+opendeskphone_wifi_network=ssid="Lab \"B\" & <co>" hidden=yes address=10.0.0.20/24 gateway=10.0.0.1 dns=10.0.0.1,10.0.0.2
+opendeskphone_wifi_network=ssid=Office
+opendeskphone_wifi_network=ssid=Short passphrase=1234567
+opendeskphone_wifi_network=ssid=Gateway gateway=10.0.0.1
+opendeskphone_wifi_network=ssid=a\;b,c=d passphrase="semi\;colon"
 accept_local_calls=host
 name_format=last_first
 lan_port_mode=1000

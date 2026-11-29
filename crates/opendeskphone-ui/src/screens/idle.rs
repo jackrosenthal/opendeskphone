@@ -111,11 +111,12 @@ pub(crate) fn status_icons(cx: &Cx) -> Vec<(&'static str, u32)> {
 
 /// The status icon for why the phone cannot take calls, if it cannot.
 ///
-/// `net-down` means the Ethernet link itself is down: no carrier on the
-/// LAN jack.  `phone-unregistered` (a handset with a cross through it)
-/// means the link is up, the phone has accounts, and none of them is
-/// registered, whatever the reason (no address yet, the server does not
-/// answer, the registration was refused).  With the link down only
+/// `net-down` means the link the phone uses is down: no carrier on the
+/// LAN jack, or on Wi-Fi no network joined.  `phone-unregistered` (a
+/// handset with a cross through it) means the link is up, the phone has
+/// accounts, and none of them is registered, whatever the reason (no
+/// address yet, the server does not answer, the registration was
+/// refused).  With the link down only
 /// `net-down` shows, since nothing can register without it.
 ///
 /// A phone with no accounts (one used without a server), or with every
@@ -123,7 +124,7 @@ pub(crate) fn status_icons(cx: &Cx) -> Vec<(&'static str, u32)> {
 /// to register, so "not registered" would report a fault that is not one.
 /// The line-key tabs show each account's own registration.
 pub(crate) fn service_icon(network: &Network, accounts: &Accounts) -> Option<&'static str> {
-    if !network.lan.up {
+    if !super::wifi::link_up(network) {
         return Some("net-down");
     }
     let mut enabled = accounts.accounts.iter().filter(|a| a.registration != Registration::Disabled).peekable();
@@ -579,8 +580,9 @@ impl Idle {
     fn notes(cx: &Cx) -> Vec<Note> {
         let st = cx.st;
         let mut v = Vec::new();
-        if !st.network.lan.up {
-            v.push(Note::Down("net-down", tr::NO_LINK.to_string()));
+        if !super::wifi::link_up(&st.network) {
+            let text = if st.network.uplink == opendeskphone_state::Uplink::Wifi { tr::WIFI_NO_NETWORK } else { tr::NO_LINK };
+            v.push(Note::Down("net-down", text.to_string()));
         }
         if st.features.dnd {
             v.push(Note::Quiet("dnd", tr::DND_IS_ON.to_string(), HIT_DND_OFF));
@@ -1020,6 +1022,18 @@ mod tests {
                 assert_eq!(service_icon(&network(false, phase), &accounts(&regs)), Some("net-down"), "{regs:?} {phase:?}");
             }
         }
+    }
+
+    #[test]
+    fn on_wifi_the_lan_port_is_not_the_link() {
+        let regs = accounts(&[registered()]);
+        let wifi = |phase, address: Option<std::net::Ipv4Addr>| Network {
+            uplink: opendeskphone_state::Uplink::Wifi,
+            ipv4: opendeskphone_state::Ipv4State { address, ..Default::default() },
+            ..network(false, phase)
+        };
+        assert_eq!(service_icon(&wifi(NetPhase::Up, Some(std::net::Ipv4Addr::new(10, 0, 0, 23))), &regs), None);
+        assert_eq!(service_icon(&wifi(NetPhase::Down, None), &regs), Some("net-down"));
     }
 
     #[test]

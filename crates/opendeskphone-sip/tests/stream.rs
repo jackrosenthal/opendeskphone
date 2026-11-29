@@ -89,6 +89,37 @@ async fn register_over_tcp() {
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn a_new_address_registers_over_a_new_connection() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    type Log = Arc<Mutex<Vec<Msg>>>;
+    // What arrived, connection by connection.
+    let conns: Arc<Mutex<Vec<Log>>> = Arc::default();
+    let c = conns.clone();
+    tokio::spawn(async move {
+        while let Ok((s, _)) = listener.accept().await {
+            let log = Arc::new(Mutex::new(Vec::new()));
+            c.lock().unwrap().push(log.clone());
+            tokio::spawn(serve(s, log));
+        }
+    });
+    let mut cfg = base_config();
+    let mut a = AccountConfig::new(AccountId(0), "100", "secret", "127.0.0.1");
+    a.primary.port = port;
+    a.primary.transport = Transport::Tcp;
+    a.mwi_subscribe = false;
+    cfg.accounts.push(a);
+    let p = phone_with("100", cfg.clone(), 4000).await;
+    let registers_on = |n: usize| conns.lock().unwrap().get(n).is_some_and(|l| l.lock().unwrap().iter().any(|m| m.method() == "REGISTER"));
+    wait("a REGISTER", || registers_on(0).then_some(())).await;
+    // The old connection could still carry it on loopback; a phone that
+    // moved must not count on that.
+    cfg.local_ip = std::net::IpAddr::V4(std::net::Ipv4Addr::new(127, 0, 0, 2));
+    p.handle.reconfigure(cfg);
+    wait("a REGISTER on a new connection", || registers_on(1).then_some(())).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn register_over_tls() {
     let certs: Vec<_> = rustls_pemfile::certs(&mut &CERT[..]).flatten().collect();
     let key = rustls_pemfile::private_key(&mut &KEY[..]).unwrap().unwrap();

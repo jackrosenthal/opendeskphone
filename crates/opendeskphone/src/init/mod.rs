@@ -51,6 +51,7 @@
 //! address, and the SSH keys are there).  `dphone.max_uptime=` on the
 //! command line ends the run by itself (see `Supervisor::periodic`).
 
+pub mod console;
 pub mod modules;
 pub mod mounts;
 pub mod nvdata;
@@ -82,13 +83,16 @@ use self::watchdog::Watchdog;
 struct Environment {
     /// Set by the early-boot stage: this boot has been counted against a
     /// pending trial already
-    #[arg(long, env = "DPHONE_EARLY")]
+    #[arg(long, env = "DPHONE_EARLY", value_parser = clap::builder::BoolishValueParser::new())]
     early: bool,
 }
 
 impl Environment {
     fn read() -> Environment {
-        <Environment as clap::Parser>::try_parse_from(std::iter::empty::<&str>()).unwrap_or_default()
+        <Environment as clap::Parser>::try_parse_from(std::iter::empty::<&str>()).unwrap_or_else(|e| {
+            warn!("environment: {e}");
+            Environment::default()
+        })
     }
 }
 
@@ -721,7 +725,9 @@ impl Supervisor {
     /// Serial console shell on the UART, while the console has it.  By
     /// default it does not: the UART is the EHS headset adapter's, and
     /// nothing may be written to it.  The main role says otherwise through
-    /// [`Paths::serial_console`] (the `serial_console` setting).
+    /// [`Paths::serial_console`] (the `serial_console` setting).  On a
+    /// model that takes the Wi-Fi adapter, the shell runs behind
+    /// [`console`], which listens for the adapter.
     fn check_console(&mut self, now: u64) {
         if !self.real {
             return;
@@ -737,7 +743,15 @@ impl Supervisor {
                 self.console_next = now + 10;
                 let Some(shell) = SHELLS.iter().find(|s| Path::new(s).exists()) else { return };
                 let Some(tty) = serial_console() else { return };
-                match spawn_console(shell, tty, &self.paths) {
+                let spawned = if self.model.is_some_and(|m| opendeskphone_state::Model::from(m).wifi_adapter()) {
+                    spawn_relay(shell, tty).or_else(|e| {
+                        warn!("serial console relay: {e}; the shell runs on {tty} without it");
+                        spawn_console(shell, tty, &self.paths)
+                    })
+                } else {
+                    spawn_console(shell, tty, &self.paths)
+                };
+                match spawned {
                     Ok(pid) => self.console = Some(pid),
                     Err(e) => warn!("serial console: {e}"),
                 }
@@ -914,6 +928,37 @@ pub fn shell_environment(paths: &Paths, shell: &str) -> Vec<(String, String)> {
     ]
 }
 
+/// `dphone console-relay` ([`console`]), which runs the shell.
+fn spawn_relay(shell: &str, tty: &str) -> std::io::Result<libc::pid_t> {
+    let mut cmd = Command::new(std::env::current_exe()?);
+    cmd.arg0("dphone");
+    cmd.args(["console-relay", "--tty", tty, "--shell", shell]);
+    cmd.stdin(std::process::Stdio::null());
+    // SAFETY: only async-signal-safe calls between fork and exec.
+    unsafe {
+        cmd.pre_exec(|| {
+            let mut set: libc::sigset_t = std::mem::zeroed();
+            libc::sigemptyset(&mut set);
+            libc::sigprocmask(libc::SIG_SETMASK, &set, std::ptr::null_mut());
+            libc::setsid();
+            Ok(())
+        });
+    }
+    Ok(cmd.spawn()?.id() as libc::pid_t)
+}
+
+/// Sets the serial console's line, 115200 8N1, in `t`: the EHS adapters
+/// and the Wi-Fi adapter's session leave UART A at their speeds.
+pub fn console_line(t: &mut libc::termios) {
+    // SAFETY: cfset*speed only write into `t`; both are async-signal-safe.
+    unsafe {
+        libc::cfsetispeed(t, libc::B115200);
+        libc::cfsetospeed(t, libc::B115200);
+    }
+    t.c_cflag &= !(libc::CSIZE | libc::PARENB | libc::CSTOPB | libc::CRTSCTS);
+    t.c_cflag |= libc::CS8 | libc::CREAD | libc::CLOCAL;
+}
+
 fn spawn_console(shell: &str, tty: &str, paths: &Paths) -> std::io::Result<libc::pid_t> {
     let tty = CString::new(tty).map_err(|_| std::io::Error::other("bad tty path"))?;
     let mut cmd = Command::new(shell);
@@ -933,6 +978,11 @@ fn spawn_console(shell: &str, tty: &str, paths: &Paths) -> std::io::Result<libc:
                 return Err(std::io::Error::last_os_error());
             }
             libc::ioctl(fd, libc::TIOCSCTTY as _, 1);
+            let mut t: libc::termios = std::mem::zeroed();
+            if libc::tcgetattr(fd, &mut t) == 0 {
+                console_line(&mut t);
+                libc::tcsetattr(fd, libc::TCSANOW, &t);
+            }
             libc::dup2(fd, 0);
             libc::dup2(fd, 1);
             libc::dup2(fd, 2);

@@ -17,9 +17,14 @@ use opendeskphone_net::dns;
 use opendeskphone_net::lldp;
 use opendeskphone_net::netlink::{BridgeOpts, Netlink, VlanFlags};
 use opendeskphone_net::packet::PacketSocket;
-use opendeskphone_net::{Ipv4Config, MacAddr, NetConfig, NetManager, Phase, VlanDiscovery, VlanSource};
+use opendeskphone_net::{
+    AdapterUpdateFailure, EspAdapter, IfaceNames, Ipv4Config, MacAddr, NetConfig, NetManager, Phase, ScanSecurity,
+    Uplink, VlanDiscovery, VlanSource, WifiConfig, WifiFailure, WifiNetwork, WifiSecurity, WifiStatus,
+};
 use tokio::net::UdpSocket;
 use tokio::time::{sleep, timeout};
+
+mod espadapter;
 
 const PHONE_MAC: &str = "00:0f:d3:01:02:03";
 const SERVER_IP: Ipv4Addr = Ipv4Addr::new(10, 99, 0, 1);
@@ -84,6 +89,12 @@ fn main() {
         } else {
             test_inputs::unavailable(&format!("netns: manager test: the host kernel lacks bridge or 802.1Q support: {caps:?}"));
             manager_without_bridge().await;
+        }
+        if std::path::Path::new("/dev/net/tun").exists() {
+            esp_adapter().await;
+            esp_adapter_update().await;
+        } else {
+            test_inputs::unavailable("netns: Wi-Fi adapter test: no /dev/net/tun");
         }
     });
     println!("netns: ok");
@@ -544,6 +555,18 @@ async fn wait_for(
     match r {
         Ok(s) => s,
         Err(_) => panic!("timed out waiting for {what}; state: {:#?}", mgr.snapshot()),
+    }
+}
+
+/// Assert that `f` holds for every state for `d`.
+async fn holds(mgr: &NetManager, what: &str, d: Duration, f: impl Fn(&opendeskphone_net::NetState) -> bool) {
+    let mut rx = mgr.state();
+    let end = tokio::time::Instant::now() + d;
+    loop {
+        assert!(f(&rx.borrow_and_update()), "lost {what}; state: {:#?}", mgr.snapshot());
+        if tokio::time::timeout_at(end, rx.changed()).await.is_err() {
+            return;
+        }
     }
 }
 
@@ -1044,4 +1067,325 @@ async fn manager_without_bridge() {
     assert_eq!(st.interface, "lan");
     mgr.shutdown().await;
     server.abort();
+}
+
+/// Send pings to `dst` until one is answered.
+async fn ping(dst: Ipv4Addr) -> bool {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    // SAFETY: plain socket(2); the result is checked before being wrapped.
+    let fd = unsafe { libc::socket(libc::AF_INET, libc::SOCK_RAW | libc::SOCK_NONBLOCK, libc::IPPROTO_ICMP) };
+    assert!(fd >= 0, "raw ICMP socket: {}", std::io::Error::last_os_error());
+    // SAFETY: `fd` is a fresh descriptor that nothing else owns, and the
+    // `AsyncFd` neither closes nor replaces it while registered.
+    let fd = unsafe { tokio::io::unix::AsyncFd::register(OwnedFd::from_raw_fd(fd)) }.unwrap();
+    let mut echo = [8u8, 0, 0, 0, 0x0d, 0x9e, 0, 1, b'p', b'i', b'n', b'g'];
+    let sum = opendeskphone_net::packet::checksum(&echo, 0);
+    echo[2..4].copy_from_slice(&sum.to_be_bytes());
+    // SAFETY: zero is a valid `sockaddr_in`.
+    let mut to: libc::sockaddr_in = unsafe { std::mem::zeroed() };
+    to.sin_family = libc::AF_INET as libc::sa_family_t;
+    to.sin_addr.s_addr = u32::from(dst).to_be();
+    for _ in 0..10 {
+        // SAFETY: the pointers and lengths describe `echo` and `to`.
+        unsafe {
+            libc::sendto(
+                fd.as_raw_fd(),
+                echo.as_ptr().cast(),
+                echo.len(),
+                0,
+                (&raw const to).cast(),
+                std::mem::size_of::<libc::sockaddr_in>() as libc::socklen_t,
+            )
+        };
+        let reply = timeout(Duration::from_millis(500), async {
+            let mut buf = [0u8; 256];
+            loop {
+                let mut g = fd.readable().await.unwrap();
+                // SAFETY: the pointer and length describe `buf`.
+                let n = unsafe { libc::recv(g.get_inner().as_raw_fd(), buf.as_mut_ptr().cast(), buf.len(), 0) };
+                if n < 0 {
+                    g.clear_ready();
+                    continue;
+                }
+                let ihl = (buf[0] & 0xf) as usize * 4;
+                if n as usize >= ihl + 8 && buf[12..16] == dst.octets() && buf[ihl] == 0 {
+                    return;
+                }
+            }
+        })
+        .await;
+        if reply.is_ok() {
+            return true;
+        }
+    }
+    false
+}
+
+/// The start of an adapter firmware image, as espflash makes one, padded
+/// to `len` bytes.
+fn adapter_image(version: &str, id: u8, len: usize) -> Vec<u8> {
+    let mut image: Vec<u8> = (0..len).map(|i| (i * 7 % 251) as u8).collect();
+    image[0] = 0xE9;
+    image[12..14].copy_from_slice(&opendeskphone_espwifi::chip::ESP32_C3.to_le_bytes());
+    image[32..36].copy_from_slice(&0xABCD_5432u32.to_le_bytes());
+    image[48..80].fill(0);
+    image[48..48 + version.len()].copy_from_slice(version.as_bytes());
+    image[176..208].fill(id);
+    image
+}
+
+/// A directory with an adapter firmware image, as the root file system has.
+fn adapter_firmware(dir: &std::path::Path, image: &[u8]) -> std::path::PathBuf {
+    let firmware = dir.join("firmware");
+    std::fs::create_dir_all(&firmware).unwrap();
+    std::fs::write(firmware.join("wifi-adapter-esp32c3.bin"), image).unwrap();
+    firmware
+}
+
+/// The manager on Wi-Fi through an ESP32-C3 adapter on a serial port,
+/// with a stand-in adapter on a pseudo-terminal.  The adapter's hello is
+/// that of the first firmware, which takes no updates.
+async fn esp_adapter() {
+    use espadapter::{GATEWAY, LEASED, PASSPHRASE, SSID};
+    let mut nl = Netlink::new().unwrap();
+    // A LAN port without link, so that the manager turns to Wi-Fi.
+    nl.add_veth("elan", "esw").await.unwrap();
+    let dir = std::env::temp_dir().join(format!("netns-esp-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let firmware = adapter_firmware(&dir, &adapter_image("9.9.9", 0x99, 8192));
+    let tty = dir.join("adapter");
+    let shared = Arc::new(Mutex::new(espadapter::Shared::default()));
+    let adapter = tokio::spawn(espadapter::run(espadapter::Pty::open(&tty).unwrap(), shared.clone()));
+
+    let network = |passphrase: &str| WifiNetwork {
+        ssid: SSID.to_vec(),
+        security: WifiSecurity::Wpa2Psk { passphrase: passphrase.into() },
+        hidden: false,
+        ipv4: Ipv4Config::Dhcp { arp_check: false, requested_ip: None },
+    };
+    let mut cfg = test_config();
+    cfg.ifaces = IfaceNames { conduit: None, lan: "elan".into(), pc: None, bridge: "ebr".into() };
+    cfg.lldp.enabled = false;
+    cfg.ntp.enabled = false;
+    cfg.wifi = Some(WifiConfig {
+        iface: "wl0".into(),
+        adapter: Some(EspAdapter { tty: tty.clone(), max_baud: 3_000_000, firmware: Some(firmware) }),
+        ethernet_grace: Duration::from_secs(1),
+        networks: vec![network("wrong horse")],
+    });
+    let mgr = NetManager::start(cfg.clone()).unwrap();
+
+    // --- A scan, and a wrong passphrase -----------------------------------
+    let st = wait_for(&mgr, "a wrong passphrase", Duration::from_secs(20), |s| {
+        matches!(&s.wifi.status, WifiStatus::Failed { failure: WifiFailure::WrongPassphrase, .. })
+    })
+    .await;
+    assert!(st.wifi.present);
+    assert_eq!(st.uplink, Uplink::Wifi);
+    let scan: Vec<_> = st.wifi.scan.iter().map(|e| (e.ssid.as_slice(), e.signal_dbm, e.freq_mhz, e.security)).collect();
+    assert_eq!(
+        scan,
+        [
+            (SSID, -45, 2437, ScanSecurity::Wpa2Psk),
+            (&b"wpa3only"[..], -50, 2462, ScanSecurity::Unsupported),
+            (&b"cafe"[..], -60, 2412, ScanSecurity::Open),
+        ]
+    );
+    let wl0 = nl.link_by_name("wl0").await.unwrap().expect("the TAP interface");
+    assert_eq!(wl0.mac, Some(MacAddr(espadapter::MAC)));
+    assert_eq!(shared.lock().unwrap().set_baud.first(), Some(&3_000_000));
+    println!("netns: Wi-Fi adapter: scan and wrong passphrase ok");
+
+    // --- Join, DHCP, and a ping to the gateway ----------------------------
+    let mut right = cfg.clone();
+    right.wifi.as_mut().unwrap().networks = vec![network(PASSPHRASE)];
+    mgr.reconfigure(right.clone()).await;
+    let leased = |s: &opendeskphone_net::NetState| s.ipv4.as_ref().is_some_and(|v| v.address == LEASED);
+    let st = wait_for(&mgr, "a lease over the adapter", Duration::from_secs(30), leased).await;
+    assert_eq!(st.interface, "wl0");
+    assert!(matches!(st.wifi.status, WifiStatus::Connected { signal_dbm: -45, freq_mhz: 2437, .. }), "{:?}", st.wifi);
+    assert_eq!(st.ipv4.as_ref().unwrap().gateways, [GATEWAY]);
+    assert!(ping(GATEWAY).await, "no answer from the gateway");
+    assert!(shared.lock().unwrap().pings > 0);
+    println!("netns: Wi-Fi adapter: join, DHCP, and ping ok");
+
+    // --- Unplugged, and plugged in again ----------------------------------
+    shared.lock().unwrap().silent = true;
+    let t = tokio::time::Instant::now();
+    wait_for(&mgr, "the adapter to be gone", Duration::from_secs(5), |s| !s.wifi.present && s.ipv4.is_none()).await;
+    let gone = t.elapsed();
+    shared.lock().unwrap().silent = false;
+    wait_for(&mgr, "a lease after the adapter returned", Duration::from_secs(30), leased).await;
+    assert!(ping(GATEWAY).await);
+    println!("netns: Wi-Fi adapter: unplugged (gone after {gone:.1?}) and back ok");
+
+    // --- Reset ------------------------------------------------------------
+    let (sessions, joins) = {
+        let mut sh = shared.lock().unwrap();
+        sh.reboot = true;
+        (sh.sessions, sh.joins.len())
+    };
+    let t = tokio::time::Instant::now();
+    wait_for(&mgr, "the adapter's new session", Duration::from_secs(5), |_| shared.lock().unwrap().sessions > sessions).await;
+    let back = t.elapsed();
+    wait_for(&mgr, "a lease after the reset", Duration::from_secs(30), |s| {
+        leased(s) && shared.lock().unwrap().joins.len() > joins
+    })
+    .await;
+    assert!(ping(GATEWAY).await);
+    println!("netns: Wi-Fi adapter: reset (new session after {back:.1?}) ok");
+
+    // --- Ethernet settings change on Wi-Fi, and the cable comes back -------
+    // The settings wait for Ethernet: the one unplugged, and the one being
+    // readied beside Wi-Fi.
+    let joins = shared.lock().unwrap().joins.len();
+    let mut vlan = right.clone();
+    vlan.vlan = VlanDiscovery::Manual(20);
+    vlan.lldp.enabled = true;
+    mgr.reconfigure(vlan.clone()).await;
+    holds(&mgr, "the lease over the adapter", Duration::from_secs(3), leased).await;
+    let esw = idx(&mut nl, "esw").await;
+    nl.set_up(esw, true).await.unwrap();
+    // Nobody answers DHCP on the cable.
+    let end = tokio::time::Instant::now() + Duration::from_secs(10);
+    while nl.link_by_name("elan.20").await.unwrap().is_none() {
+        assert!(tokio::time::Instant::now() < end, "Ethernet was not readied on VLAN 20");
+        sleep(Duration::from_millis(100)).await;
+    }
+    let address = Ipv4Addr::new(10, 97, 0, 60);
+    let mut fixed = vlan.clone();
+    fixed.ipv4 = Ipv4Config::Static { address, prefix_len: 24, gateways: Vec::new(), dns: Vec::new(), domain: None };
+    mgr.reconfigure(fixed).await;
+    let st = wait_for(&mgr, "Ethernet to take the uplink", Duration::from_secs(15), |s| s.uplink == Uplink::Ethernet).await;
+    assert_eq!(st.interface, "elan.20");
+    assert_eq!(st.ipv4.as_ref().map(|v| v.address), Some(address));
+    assert_eq!(shared.lock().unwrap().joins.len(), joins, "Wi-Fi was left and joined again");
+    println!("netns: Wi-Fi adapter: Ethernet settings changed on Wi-Fi, applied to Ethernet ok");
+    assert_eq!(shared.lock().unwrap().updates_begun, 0);
+
+    mgr.shutdown().await;
+    adapter.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Updates of the stand-in adapter's firmware: not due, cut off partway, a
+/// bad hash, put off by a call, installed, and an adapter back from an
+/// update with the old build.
+async fn esp_adapter_update() {
+    use espadapter::{LEASED, PASSPHRASE, SSID};
+    use opendeskphone_espwifi::Build;
+    let mut nl = Netlink::new().unwrap();
+    nl.add_veth("ulan", "usw").await.unwrap();
+    let dir = std::env::temp_dir().join(format!("netns-espu-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let image = adapter_image("9.9.9", 0x99, 40_000);
+    let shipped = Build::from_app_image(&image).unwrap();
+    let old = Build::from_app_image(&adapter_image("3.1.0", 0x11, 256)).unwrap();
+    let firmware = adapter_firmware(&dir, &image);
+    let tty = dir.join("adapter");
+    let shared = Arc::new(Mutex::new(espadapter::Shared { build: Some(shipped), ..Default::default() }));
+    let adapter = tokio::spawn(espadapter::run(espadapter::Pty::open(&tty).unwrap(), shared.clone()));
+
+    let mut cfg = test_config();
+    cfg.ifaces = IfaceNames { conduit: None, lan: "ulan".into(), pc: None, bridge: "ubr".into() };
+    cfg.lldp.enabled = false;
+    cfg.ntp.enabled = false;
+    cfg.wifi = Some(WifiConfig {
+        iface: "uwl0".into(),
+        adapter: Some(EspAdapter { tty: tty.clone(), max_baud: 3_000_000, firmware: Some(firmware) }),
+        ethernet_grace: Duration::from_secs(1),
+        networks: vec![WifiNetwork {
+            ssid: SSID.to_vec(),
+            security: WifiSecurity::Wpa2Psk { passphrase: PASSPHRASE.into() },
+            hidden: false,
+            ipv4: Ipv4Config::Dhcp { arp_check: false, requested_ip: None },
+        }],
+    });
+    let mgr = NetManager::start(cfg).unwrap();
+    let leased = |s: &opendeskphone_net::NetState| s.ipv4.as_ref().is_some_and(|v| v.address == LEASED);
+    let restart = |f: &dyn Fn(&mut espadapter::Shared)| {
+        let mut sh = shared.lock().unwrap();
+        f(&mut sh);
+        sh.reboot = true;
+        sh.silent = false;
+    };
+    let begun = || shared.lock().unwrap().updates_begun;
+
+    // --- Not due: the adapter runs the shipped build ----------------------
+    wait_for(&mgr, "a lease", Duration::from_secs(30), leased).await;
+    assert_eq!(begun(), 0);
+    println!("netns: Wi-Fi adapter update: not due ok");
+
+    // --- Cut off partway ------------------------------------------------
+    restart(&|sh| {
+        sh.build = Some(old);
+        sh.cut_at = Some(16 * 1024);
+    });
+    wait_for(&mgr, "the update's progress", Duration::from_secs(10), |s| s.wifi.adapter_update.is_some()).await;
+    let st = wait_for(&mgr, "the update to fail", Duration::from_secs(10), |s| s.wifi.adapter_update_failure.is_some())
+        .await;
+    assert_eq!(st.wifi.adapter_update_failure, Some(AdapterUpdateFailure::Lost));
+    assert_eq!(st.wifi.adapter_update, None);
+    assert_eq!((begun(), shared.lock().unwrap().installed), (1, 0));
+    println!("netns: Wi-Fi adapter update: cut off ok");
+
+    // --- A bad hash: the adapter keeps the old firmware, and Wi-Fi works
+    restart(&|sh| sh.corrupt = true);
+    wait_for(&mgr, "a lease after a bad hash", Duration::from_secs(30), |s| {
+        leased(s) && begun() == 2 && s.wifi.adapter_update_failure == Some(AdapterUpdateFailure::BadHash)
+    })
+    .await;
+    assert_eq!(shared.lock().unwrap().installed, 0);
+    println!("netns: Wi-Fi adapter update: bad hash ok");
+
+    // --- Put off by a call, then installed ------------------------------
+    opendeskphone_net::set_in_call(true);
+    let sessions = shared.lock().unwrap().sessions;
+    restart(&|sh| sh.corrupt = false);
+    wait_for(&mgr, "a lease during a call", Duration::from_secs(30), |s| {
+        leased(s) && shared.lock().unwrap().sessions > sessions
+    })
+    .await;
+    sleep(Duration::from_secs(1)).await;
+    assert_eq!(begun(), 2);
+    opendeskphone_net::set_in_call(false);
+    let t = tokio::time::Instant::now();
+    wait_for(&mgr, "the update to be installed", Duration::from_secs(30), |s| {
+        leased(s)
+            && s.wifi.adapter_update.is_none()
+            && s.wifi.adapter_update_failure.is_none()
+            && shared.lock().unwrap().installed == 1
+    })
+    .await;
+    let took = t.elapsed();
+    let st = mgr.snapshot();
+    assert_eq!(st.wifi.adapter_update_failure, None);
+    assert_eq!(shared.lock().unwrap().build, Some(shipped));
+    assert_eq!(begun(), 3);
+    println!("netns: Wi-Fi adapter update: put off by a call, then installed in {took:.1?} ok");
+
+    // --- An adapter back from an update with the old build: no retry ----
+    restart(&|sh| {
+        sh.build = Some(Build { id: [0x22; 32], ..old });
+        sh.roll_back = true;
+    });
+    wait_for(&mgr, "a lease after the adapter came back with the old build", Duration::from_secs(30), |s| {
+        leased(s)
+            && s.wifi.adapter_update_failure == Some(AdapterUpdateFailure::RolledBack)
+            && shared.lock().unwrap().installed == 2
+    })
+    .await;
+    let sessions = shared.lock().unwrap().sessions;
+    restart(&|_| {});
+    wait_for(&mgr, "a lease after another restart", Duration::from_secs(30), |s| {
+        leased(s) && shared.lock().unwrap().sessions > sessions
+    })
+    .await;
+    sleep(Duration::from_secs(1)).await;
+    assert_eq!(begun(), 4);
+    println!("netns: Wi-Fi adapter update: no second try ok");
+
+    mgr.shutdown().await;
+    adapter.abort();
+    let _ = std::fs::remove_dir_all(&dir);
 }

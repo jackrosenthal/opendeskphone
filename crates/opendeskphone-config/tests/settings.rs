@@ -3,7 +3,7 @@
 mod common;
 
 use common::TempDir;
-use opendeskphone_config::{ConfigStore, OpenDeskPhoneSettings, IdleSoftkey, Model, Nvdata, Resolved, SettingSource};
+use opendeskphone_config::{ConfigStore, IdleSoftkey, Model, Nvdata, OpenDeskPhoneSettings, Resolved, SettingSource, WifiIpv4, WifiNetwork, WifiSecurity};
 
 const FILE: &str = "opendeskphone/settings.txtpb";
 
@@ -525,4 +525,83 @@ fn theme_sources() {
     assert_eq!(c.theme(), picture(Provisioned, true, ""));
     assert!(c.palette_file_named());
     assert_eq!(c.setting_attr("opendeskphone_palette_file", "url"), Some("file://wall.txtpb"));
+}
+
+fn wifi(ssid: &str, security: WifiSecurity, passphrase: &str, source: SettingSource) -> WifiNetwork {
+    WifiNetwork { ssid: ssid.into(), security, passphrase: passphrase.into(), hidden: false, ipv4: WifiIpv4::Dhcp, source }
+}
+
+fn ssids(c: &opendeskphone_config::Config) -> Vec<(String, SettingSource)> {
+    c.wifi_networks().into_iter().map(|n| (n.ssid, n.source)).collect()
+}
+
+#[test]
+fn provisioned_wifi_networks_skip_what_the_phone_cannot_join() {
+    let (_d, _nv, mut s) = store();
+    let hex = "0123456789abcdef".repeat(4);
+    let long = "x".repeat(33);
+    let c = s
+        .apply_fetched(&provisioned(&format!(
+            r#"<opendeskphone_wifi_networks>
+<network id="1" ssid="Office" security="wpa2" passphrase="correct horse"/>
+<network id="2" ssid="Lab" hidden="1" address="10.0.0.20/24" gateway="10.0.0.1" dns="10.0.0.1, 10.0.0.2"/>
+<network id="3" ssid="Hex" security="wpa2" passphrase="{hex}"/>
+<network id="4" ssid="Short" security="wpa2" passphrase="1234567"/>
+<network id="5" ssid="Old" security="wep" passphrase="12345"/>
+<network id="6" ssid="{long}"/>
+<network id="7" ssid=""/>
+<network id="8" ssid="Net" address="10.0.0.0/24"/>
+<network id="9" ssid="Gw" address="10.0.0.20/24" gateway="lan"/>
+<network id="10" ssid="Office" security="open"/>
+</opendeskphone_wifi_networks>"#
+        )))
+        .unwrap();
+    let p = SettingSource::Provisioned;
+    assert_eq!(
+        c.provisioned_wifi_networks(),
+        [
+            wifi("Office", WifiSecurity::Wpa2Personal, "correct horse", p),
+            WifiNetwork {
+                hidden: true,
+                ipv4: WifiIpv4::Static {
+                    address: "10.0.0.20".parse().unwrap(),
+                    prefix_len: 24,
+                    gateway: Some("10.0.0.1".parse().unwrap()),
+                    dns: vec!["10.0.0.1".parse().unwrap(), "10.0.0.2".parse().unwrap()],
+                },
+                ..wifi("Lab", WifiSecurity::Open, "", p)
+            },
+            wifi("Hex", WifiSecurity::Wpa2Personal, &hex, p),
+        ]
+    );
+}
+
+#[test]
+fn wifi_networks_saved_on_the_phone_come_first() {
+    use SettingSource::{Local, Provisioned};
+    let (dir, nv, mut s) = store();
+    s.apply_fetched(&provisioned(
+        r#"<opendeskphone_wifi_networks><network id="1" ssid="A" security="wpa2" passphrase="aaaaaaaa"/>
+<network id="2" ssid="B"/><network id="3" ssid="C"/></opendeskphone_wifi_networks>"#,
+    ))
+    .unwrap();
+    s.update_opendeskphone_settings(|d| assert!(d.save_wifi_network(&wifi("C", WifiSecurity::Wpa2Personal, "cccccccc", Local)))).unwrap();
+    let c = s.update_opendeskphone_settings(|d| assert!(d.save_wifi_network(&wifi("D", WifiSecurity::Open, "", Local)))).unwrap();
+    let order = |list: &[(&str, SettingSource)]| list.iter().map(|(n, s)| (n.to_string(), *s)).collect::<Vec<_>>();
+    assert_eq!(ssids(&c), order(&[("D", Local), ("C", Local), ("A", Provisioned), ("B", Provisioned)]));
+    assert_eq!(c.wifi_networks()[1].passphrase, "cccccccc");
+
+    // Saving a network again changes it in its place.
+    let c = s.update_opendeskphone_settings(|d| assert!(!d.save_wifi_network(&wifi("C", WifiSecurity::Open, "", Local)))).unwrap();
+    assert_eq!(ssids(&c), order(&[("D", Local), ("C", Local), ("A", Provisioned), ("B", Provisioned)]));
+    assert_eq!(c.wifi_networks()[1].security, WifiSecurity::Open);
+    assert_eq!(ssids(&reopen(&dir, &nv).config()), ssids(&c));
+
+    // Forgotten, the local C gives way to the provisioned one again.
+    let c = s.update_opendeskphone_settings(|d| assert!(d.forget_wifi_network("C"))).unwrap();
+    assert_eq!(ssids(&c), order(&[("D", Local), ("A", Provisioned), ("B", Provisioned), ("C", Provisioned)]));
+
+    // Forgetting the server keeps the local networks.
+    let c = s.remove_layer(opendeskphone_config::Layer::Fetched).unwrap();
+    assert_eq!(ssids(&c), order(&[("D", Local)]));
 }

@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 350" width="680" height="350" role="img" font-family="sans-serif" font-size="13" text-anchor="middle">
+  <title>Wiring a Seeed Studio XIAO ESP32C3 to the phone's EHS port</title>
+  <desc>The board from the top, with the USB port up, and the EHS port as you face the port.  Black wire: board GND to pin 1.  Red wire: board 3V3 to pin 4.  Blue wire: board D4 (GPIO6) to pin 2.  Yellow wire: board D5 (GPIO7) to pin 5.</desc>
+  <defs>
+    <linearGradient id="metal" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f4f4f5"/><stop offset="0.5" stop-color="#d4d4d8"/><stop offset="1" stop-color="#a1a1aa"/></linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f3d28a"/><stop offset="1" stop-color="#c8961e"/></linearGradient>
+  </defs>
+  <rect x="0" y="0" width="680" height="350" rx="8" fill="#f8fafc" stroke="#cbd5e1"/>
+  <g transform="translate(36 0)">
+  <text x="169" y="24" font-weight="700" fill="#0f172a">Seeed Studio XIAO ESP32C3</text>
+  <text x="530" y="24" font-weight="700" fill="#0f172a">Phone&apos;s EHS port</text>
+  <!-- The board, drawn from Seeed's photo at 10 px per mm. -->
+  <rect x="80" y="70" width="178" height="198" rx="14" fill="#141414" stroke="#3f3f46"/>
+  <rect x="78" y="84.5" width="20" height="17" rx="4" fill="url(#gold)"/>
+  <circle cx="86" cy="93.0" r="5" fill="#2b2b2b" stroke="#b8860b" stroke-width="1"/>
+  <rect x="240" y="84.5" width="20" height="17" rx="4" fill="url(#gold)"/>
+  <circle cx="252" cy="93.0" r="5" fill="#2b2b2b" stroke="#b8860b" stroke-width="1"/>
+  <rect x="78" y="109.1" width="20" height="17" rx="4" fill="url(#gold)"/>
+  <circle cx="86" cy="117.6" r="5" fill="#2b2b2b" stroke="#b8860b" stroke-width="1"/>
+  <rect x="240" y="109.1" width="20" height="17" rx="4" fill="url(#gold)"/>
+  <circle cx="252" cy="117.6" r="5" fill="#2b2b2b" stroke="#b8860b" stroke-width="1"/>
+  <rect x="78" y="133.7" width="20" height="17" rx="4" fill="url(#gold)"/>
+  <circle cx="86" cy="142.2" r="5" fill="#2b2b2b" stroke="#b8860b" stroke-width="1"/>
+  <rect x="240" y="133.7" width="20" height="17" rx="4" fill="url(#gold)"/>
+  <circle cx="252" cy="142.2" r="5" fill="#2b2b2b" stroke="#b8860b" stroke-width="1"/>
+  <rect x="78" y="158.3" width="20" height="17" rx="4" fill="url(#gold)"/>
+  <circle cx="86" cy="166.8" r="5" fill="#2b2b2b" stroke="#b8860b" stroke-width="1"/>
+  <rect x="240" y="158.3" width="20" height="17" rx="4" fill="url(#gold)"/>
+  <circle cx="252" cy="166.8" r="5" fill="#2b2b2b" stroke="#b8860b" stroke-width="1"/>
+  <rect x="78" y="182.9" width="20" height="17" rx="4" fill="url(#gold)"/>
+  <circle cx="86" cy="191.4" r="5" fill="#2b2b2b" stroke="#b8860b" stroke-width="1"/>
+  <rect x="240" y="182.9" width="20" height="17" rx="4" fill="url(#gold)"/>
+  <circle cx="252" cy="191.4" r="5" fill="#2b2b2b" stroke="#b8860b" stroke-width="1"/>
+  <rect x="78" y="207.5" width="20" height="17" rx="4" fill="url(#gold)"/>
+  <circle cx="86" cy="216.0" r="5" fill="#2b2b2b" stroke="#b8860b" stroke-width="1"/>
+  <rect x="240" y="207.5" width="20" height="17" rx="4" fill="url(#gold)"/>
+  <circle cx="252" cy="216.0" r="5" fill="#2b2b2b" stroke="#b8860b" stroke-width="1"/>
+  <rect x="78" y="232.1" width="20" height="17" rx="4" fill="url(#gold)"/>
+  <circle cx="86" cy="240.6" r="5" fill="#2b2b2b" stroke="#b8860b" stroke-width="1"/>
+  <rect x="240" y="232.1" width="20" height="17" rx="4" fill="url(#gold)"/>
+  <circle cx="252" cy="240.6" r="5" fill="#2b2b2b" stroke="#b8860b" stroke-width="1"/>
+  <rect x="130" y="49" width="85" height="78" rx="9" fill="url(#metal)" stroke="#71717a"/>
+  <rect x="136" y="46" width="73" height="6" rx="3" fill="#3f3f46"/>
+  <ellipse cx="160" cy="100" rx="5" ry="3" fill="#71717a"/>
+  <ellipse cx="185" cy="100" rx="5" ry="3" fill="#71717a"/>
+  <rect x="140" y="122" width="4" height="9" fill="#d4d4d8"/>
+  <rect x="148" y="122" width="4" height="9" fill="#d4d4d8"/>
+  <rect x="156" y="122" width="4" height="9" fill="#d4d4d8"/>
+  <rect x="164" y="122" width="4" height="9" fill="#d4d4d8"/>
+  <rect x="172" y="122" width="4" height="9" fill="#d4d4d8"/>
+  <rect x="180" y="122" width="4" height="9" fill="#d4d4d8"/>
+  <rect x="188" y="122" width="4" height="9" fill="#d4d4d8"/>
+  <rect x="196" y="122" width="4" height="9" fill="#d4d4d8"/>
+  <rect x="204" y="122" width="4" height="9" fill="#d4d4d8"/>
+  <rect x="223" y="80" width="8" height="5" rx="1" fill="#e5e7eb"/>
+  <text x="227" y="98" font-size="9" fill="#e5e7eb">CH</text>
+  <rect x="104" y="136" width="130" height="100" rx="4" fill="url(#metal)" stroke="#9ca3af"/>
+  <text x="169" y="172" font-size="15" font-weight="700" fill="#18181b">seeed studio</text>
+  <text x="169" y="190" font-size="9" fill="#3f3f46">Model:XIAO-ESP32-C3</text>
+  <rect x="114" y="244" width="24" height="16" rx="2" fill="#e5e7eb" stroke="#a1a1aa"/>
+  <circle cx="126" cy="252" r="5" fill="#1e293b"/>
+  <rect x="200" y="244" width="24" height="16" rx="2" fill="#e5e7eb" stroke="#a1a1aa"/>
+  <circle cx="212" cy="252" r="5" fill="#1e293b"/>
+  <circle cx="169" cy="252" r="9" fill="url(#gold)" stroke="#a16207"/>
+  <circle cx="169" cy="252" r="4" fill="#e5e7eb"/>
+  <text x="100" y="264" font-size="9" fill="#e5e7eb">B</text>
+  <text x="238" y="264" font-size="9" fill="#e5e7eb">R</text>
+  <text x="46" y="97.0" font-size="11" text-anchor="end" fill="#64748b">D0</text>
+  <text x="46" y="121.6" font-size="11" text-anchor="end" fill="#64748b">D1</text>
+  <text x="46" y="146.2" font-size="11" text-anchor="end" fill="#64748b">D2</text>
+  <text x="46" y="170.8" font-size="11" text-anchor="end" fill="#64748b">D3</text>
+  <text x="46" y="195.4" font-size="11" text-anchor="end" font-weight="700" fill="#0f172a">D4 (GPIO6)</text>
+  <text x="46" y="220.0" font-size="11" text-anchor="end" font-weight="700" fill="#0f172a">D5 (GPIO7)</text>
+  <text x="46" y="244.6" font-size="11" text-anchor="end" fill="#64748b">D6</text>
+  <text x="268" y="97.0" font-size="11" text-anchor="start" fill="#64748b">5V</text>
+  <text x="268" y="109.6" font-size="11" text-anchor="start" font-weight="700" fill="#0f172a">GND</text>
+  <text x="268" y="134.2" font-size="11" text-anchor="start" font-weight="700" fill="#0f172a">3V3</text>
+  <text x="268" y="170.8" font-size="11" text-anchor="start" fill="#64748b">D10</text>
+  <text x="268" y="195.4" font-size="11" text-anchor="start" fill="#64748b">D9</text>
+  <text x="268" y="220.0" font-size="11" text-anchor="start" fill="#64748b">D8</text>
+  <text x="268" y="244.6" font-size="11" text-anchor="start" fill="#64748b">D7</text>
+  <!-- Each wire over a wider gray line, so that crossings and the black wire show. -->
+  <g fill="none" stroke-linecap="round">
+    <path d="M86 216.0 L78 216.0 Q68 216.0 68 226.0 L68 300 Q68 310 78 310 L512 310 Q522 310 522 300 L522 195" stroke="#64748b" stroke-width="9"/>
+    <path d="M86 216.0 L78 216.0 Q68 216.0 68 226.0 L68 300 Q68 310 78 310 L512 310 Q522 310 522 300 L522 195" stroke="#facc15" stroke-width="6"/>
+    <path d="M86 191.4 L66 191.4 Q56 191.4 56 201.4 L56 316 Q56 326 66 326 L610 326 Q620 326 620 316 L620 105 Q620 95 610 95 L532 95 Q522 95 522 105 L522 145" stroke="#64748b" stroke-width="9"/>
+    <path d="M86 191.4 L66 191.4 Q56 191.4 56 201.4 L56 316 Q56 326 66 326 L610 326 Q620 326 620 316 L620 105 Q620 95 610 95 L532 95 Q522 95 522 105 L522 145" stroke="#2563eb" stroke-width="6"/>
+    <path d="M252 142.2 C350 142.2, 380 195, 467 195" stroke="#64748b" stroke-width="9"/>
+    <path d="M252 142.2 C350 142.2, 380 195, 467 195" stroke="#dc2626" stroke-width="6"/>
+    <path d="M252 117.6 C350 117.6, 380 145, 467 145" stroke="#64748b" stroke-width="9"/>
+    <path d="M252 117.6 C350 117.6, 380 145, 467 145" stroke="#111111" stroke-width="6"/>
+  </g>
+  <rect x="440" y="118" width="164" height="104" rx="6" fill="#e2e8f0" stroke="#94a3b8"/>
+  <rect x="452" y="130" width="30" height="30" rx="3" fill="#fbbf24"/>
+  <rect x="507" y="130" width="30" height="30" rx="3" fill="#fbbf24"/>
+  <rect x="452" y="180" width="30" height="30" rx="3" fill="#fbbf24"/>
+  <rect x="507" y="180" width="30" height="30" rx="3" fill="#fbbf24"/>
+  <rect x="562" y="180" width="30" height="30" rx="3" fill="#fbbf24"/>
+  <rect x="562" y="130" width="30" height="30" rx="3" fill="none" stroke="#94a3b8" stroke-dasharray="4 4"/>
+  <text x="467" y="150" font-weight="700" fill="#0f172a">1</text>
+  <text x="522" y="150" font-weight="700" fill="#0f172a">2</text>
+  <text x="467" y="200" font-weight="700" fill="#0f172a">4</text>
+  <text x="522" y="200" font-weight="700" fill="#0f172a">5</text>
+  <text x="577" y="200" font-weight="700" fill="#0f172a">6</text>
+  <text x="577" y="150" font-size="10" fill="#475569">key</text>
+  </g>
+</svg>

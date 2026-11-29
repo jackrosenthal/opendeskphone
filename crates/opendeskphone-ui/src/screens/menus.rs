@@ -1053,11 +1053,18 @@ pub(crate) fn network_menu() -> Box<dyn Screen> {
             Nav::Pop
         }));
         v.push(Item::new(if cx.th.touch() { tr::NETWORK_STATUS } else { tr::STATUS }, |_| Nav::Push(network_status())));
+        if wifi::available(cx.st) {
+            let joined = match &n.wifi.status {
+                opendeskphone_state::WifiStatus::Connected { ssid, .. } => ssid.clone(),
+                _ => String::new(),
+            };
+            v.insert(0, Item::new(tr::WIFI, |_| Nav::Push(wifi::screen())).value(joined));
+        }
         v
     })
 }
 
-fn prefix_to_mask(prefix: u8) -> String {
+pub(crate) fn prefix_to_mask(prefix: u8) -> String {
     let bits: u32 = if prefix == 0 { 0 } else { u32::MAX << (32 - prefix.min(32) as u32) };
     std::net::Ipv4Addr::from(bits).to_string()
 }
@@ -1073,7 +1080,16 @@ fn link_text(l: &opendeskphone_state::PortLink) -> String {
 pub(crate) fn network_status() -> Box<dyn Screen> {
     Info::boxed("network_status", tr::NETWORK, |cx| {
         let n = &cx.st.network;
-        let mut v = vec![
+        let mut v = Vec::new();
+        if wifi::available(cx.st) {
+            let uplink = if n.uplink == opendeskphone_state::Uplink::Wifi { tr::WIFI } else { tr::ETHERNET };
+            v.push((tr::CONNECTION.to_string(), uplink.to_string()));
+            if let opendeskphone_state::WifiStatus::Connected { ssid, signal_dbm, .. } = &n.wifi.status {
+                v.push((tr::WIFI_NETWORK.to_string(), ssid.clone()));
+                v.push((tr::SIGNAL.to_string(), wifi::signal_text(*signal_dbm)));
+            }
+        }
+        v.extend([
             (tr::LINK.to_string(), link_text(&n.lan)),
             (tr::PC_PORT.to_string(), if n.pc_port_enabled { link_text(&n.pc) } else { tr::DISABLED.to_string() }),
             (
@@ -1090,7 +1106,7 @@ pub(crate) fn network_status() -> Box<dyn Screen> {
                 n.ipv4.address.map(|a| format!("{a}/{}", n.ipv4.prefix_len)).unwrap_or_else(|| tr::NOT_SET.into()),
             ),
             (tr::GATEWAY.to_string(), n.ipv4.gateway.map(|a| a.to_string()).unwrap_or_else(|| tr::NOT_SET.into())),
-        ];
+        ]);
         for d in &n.dns {
             v.push((tr::DNS.to_string(), d.to_string()));
         }
@@ -1711,6 +1727,9 @@ pub(crate) fn about() -> Box<dyn Screen> {
             ),
             (tr::MAC.to_string(), s.mac_string()),
         ];
+        if wifi::available(cx.st) {
+            v.insert(3, (tr::CONNECTION.to_string(), wifi::uplink_text(&cx.st.network)));
+        }
         if !s.hostname.is_empty() {
             v.push((tr::HOSTNAME.to_string(), s.hostname.clone()));
         }

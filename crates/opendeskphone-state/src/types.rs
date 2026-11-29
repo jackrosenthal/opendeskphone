@@ -394,6 +394,153 @@ pub struct Network {
     pub lldp: Option<LldpNeighbor>,
     /// Name of the selected network profile (`netselect.xml`).
     pub profile: String,
+    /// The link that carries the phone's IP traffic.  `phase`, `ipv4`,
+    /// `ipv6`, `dns`, and `domain` describe this link.
+    pub uplink: Uplink,
+    pub wifi: Wifi,
+}
+
+/// The link that carries the phone's IP traffic.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Uplink {
+    #[default]
+    Ethernet,
+    /// The LAN port has had no link for longer than the Ethernet grace
+    /// period, and the phone has Wi-Fi.  A LAN link that comes up moves the
+    /// phone back to Ethernet.
+    Wifi,
+}
+
+/// How a Wi-Fi network is secured.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum WifiSecurity {
+    #[default]
+    Open,
+    /// WPA2-Personal (a passphrase, CCMP).
+    Wpa2Personal,
+    /// Anything the phone cannot join: WEP, WPA (TKIP only), WPA3-only,
+    /// and Enterprise networks.
+    Unsupported,
+}
+
+/// IPv4 addressing on a Wi-Fi network.  Separate from the Ethernet
+/// settings.
+#[derive(Clone, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum WifiIpv4 {
+    #[default]
+    Dhcp,
+    Static {
+        address: std::net::Ipv4Addr,
+        prefix_len: u8,
+        gateway: Option<std::net::Ipv4Addr>,
+        dns: Vec<std::net::Ipv4Addr>,
+    },
+}
+
+/// A network found by a scan.
+#[derive(Clone, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct WifiAp {
+    /// The network name, lossily decoded as UTF-8.
+    pub ssid: String,
+    /// `aa:bb:cc:dd:ee:ff`.
+    pub bssid: String,
+    pub signal_dbm: i16,
+    pub freq_mhz: u16,
+    pub security: WifiSecurity,
+}
+
+/// Where a saved Wi-Fi network came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum WifiSource {
+    /// Added on the phone or in the web interface.
+    #[default]
+    Local,
+    /// Sent by the provisioning server; cannot be forgotten on the phone.
+    Provisioned,
+}
+
+/// A saved Wi-Fi network.  The passphrase is never in the state.
+#[derive(Clone, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct WifiSaved {
+    pub ssid: String,
+    pub security: WifiSecurity,
+    /// Joined without seeing it in a scan (the network does not broadcast
+    /// its name).
+    pub hidden: bool,
+    pub ipv4: WifiIpv4,
+    pub source: WifiSource,
+}
+
+/// Why joining a Wi-Fi network failed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WifiFailure {
+    /// The 4-way handshake failed: the passphrase is wrong.
+    WrongPassphrase,
+    /// No saved network is in range.
+    NotFound,
+    /// The access point refused authentication or association.
+    Rejected { detail: String },
+    /// Associated, but no address was obtained.
+    NoAddress,
+    Other { detail: String },
+}
+
+/// Where Wi-Fi stands.
+#[derive(Clone, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum WifiStatus {
+    /// Not joined to any network.
+    #[default]
+    Disconnected,
+    Connecting { ssid: String },
+    Connected { ssid: String, bssid: String, signal_dbm: i16, freq_mhz: u16 },
+    Failed { ssid: String, failure: WifiFailure },
+}
+
+/// Wi-Fi.  Owner: `opendeskphone-net`.
+#[derive(Clone, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Wifi {
+    /// This model has Wi-Fi and its interface exists.
+    pub present: bool,
+    pub status: WifiStatus,
+    /// A scan is in progress.
+    pub scanning: bool,
+    /// Networks found by the last scan, one entry per SSID (its strongest
+    /// access point), strongest first.
+    pub scan: Vec<WifiAp>,
+    pub last_scan_mono_ms: Option<u64>,
+    /// Saved networks, in the order they are tried.
+    pub saved: Vec<WifiSaved>,
+    /// The Wi-Fi adapter's firmware is being updated: how much of the image
+    /// the adapter has, in percent.
+    pub adapter_update: Option<u8>,
+    /// Why the last update of the adapter's firmware failed.
+    pub adapter_update_failure: Option<AdapterUpdateFailure>,
+}
+
+/// Why an update of the Wi-Fi adapter's firmware failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AdapterUpdateFailure {
+    /// The adapter stopped answering during the transfer.
+    Lost,
+    /// The image the adapter wrote has another SHA-256 than the phone's.
+    BadHash,
+    /// The image is larger than the adapter's free app slot.
+    TooLarge,
+    /// The image is not for the adapter's chip.
+    WrongImage,
+    /// The adapter could not write to flash.
+    Flash,
+    /// The adapter ended the update without a reason.
+    Dropped,
+    /// The transfer took longer than three minutes.
+    TimedOut,
+    /// The adapter installed the image, but did not restart.
+    NoRestart,
+    /// The adapter restarted with the old firmware: the new firmware did
+    /// not start.
+    RolledBack,
+    /// The adapter did not answer after restarting.
+    NoReturn,
 }
 
 impl Network {

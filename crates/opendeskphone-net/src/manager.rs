@@ -5,6 +5,11 @@
 //! the switch ports up, wait for carrier, listen for LLDP-MED, decide the
 //! voice VLAN, arrange bridge and VLANs, then address the chosen interface
 //! by DHCP or statically, and keep DNS and the clock current.
+//!
+//! On a model with Wi-Fi, a LAN port without link for the Ethernet grace
+//! period hands the uplink to a saved Wi-Fi network.  When the port has
+//! link again, Ethernet is brought up beside Wi-Fi, and takes the uplink
+//! back once it has an IPv4 address.
 
 use std::future::pending;
 use std::io;
@@ -14,28 +19,39 @@ use std::time::Duration;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::{Instant, sleep, sleep_until};
 
-use crate::config::{Ipv4Config, Ipv6Config, NetConfig, VlanDiscovery};
+use crate::config::{Ipv4Config, Ipv6Config, NetConfig, VlanDiscovery, WifiNetwork};
 use crate::dns::Resolver;
 use crate::ethtool::{self, PortMode};
 use crate::lldp::{self, LocalInfo};
 use crate::netlink::{self, Link, Monitor, Netlink, RTPROT_DHCP, RTPROT_STATIC};
 use crate::qos::{QosMarks, SKB_PRIORITY_RTP, SKB_PRIORITY_SIP};
-use crate::state::{AddressSource, Ipv4State, NetState, Phase, PortState, VlanSource};
+use crate::state::{AddressSource, Ipv4State, NetState, Phase, PortState, Uplink, VlanSource, WifiState};
 use crate::sys::MacAddr;
+use crate::wifi::{self, Station};
 use crate::{dhcp4, dhcp6, eapol, mdns, sntp, topology};
 
 const IFA_F_TENTATIVE: u32 = 0x40;
 const IFA_F_DEPRECATED: u32 = 0x20;
+/// How long a Wi-Fi network may go without giving an address.
+const WIFI_ADDRESS_WAIT: Duration = Duration::from_secs(30);
 
 enum Cmd {
     Reconfigure(Box<NetConfig>),
     SyncTime,
+    WifiScan,
+    WifiConnect(Vec<u8>),
     Shutdown(oneshot::Sender<()>),
 }
 
 /// Why a session ended.
 enum Next {
     Reconfigure(Box<NetConfig>),
+    /// The LAN port has been without link for the Ethernet grace period.
+    Wifi,
+    /// Wi-Fi cannot carry on: bring Ethernet up now.
+    Ethernet,
+    /// Ethernet, readied beside Wi-Fi, has taken the uplink.
+    Switch(Box<Session>),
     Shutdown(Option<oneshot::Sender<()>>),
 }
 
@@ -68,6 +84,8 @@ impl NetManager {
             cmd: crx,
             live_pending: false,
             live_ntp: false,
+            wifi: None,
+            standby: false,
         };
         let task = tokio::spawn(runner.run());
         Ok(Self {
@@ -93,8 +111,11 @@ impl NetManager {
         self.resolver.clone()
     }
 
-    /// Apply a new configuration.  A configuration equal to the current
-    /// one is ignored; anything else restarts bring-up.
+    /// Apply a new configuration.  Settings a running session can adopt
+    /// apply in place.  While Wi-Fi is the uplink, so do the settings only
+    /// Ethernet uses: they wait for the next Ethernet bring-up, which
+    /// includes readying Ethernet beside Wi-Fi.  Anything else restarts
+    /// bring-up.
     pub async fn reconfigure(&self, cfg: NetConfig) {
         let _ = self.cmd.send(Cmd::Reconfigure(Box::new(cfg))).await;
     }
@@ -102,6 +123,16 @@ impl NetManager {
     /// Ask for a time synchronization now.
     pub async fn sync_time(&self) {
         let _ = self.cmd.send(Cmd::SyncTime).await;
+    }
+
+    /// Scan for Wi-Fi networks now.  Works whichever link is the uplink.
+    pub async fn wifi_scan(&self) {
+        let _ = self.cmd.send(Cmd::WifiScan).await;
+    }
+
+    /// Join the saved network `ssid` now, if Wi-Fi is the uplink.
+    pub async fn wifi_connect(&self, ssid: Vec<u8>) {
+        let _ = self.cmd.send(Cmd::WifiConnect(ssid)).await;
     }
 
     /// Wait until an address is configured, or `limit` passes.
@@ -192,6 +223,13 @@ fn ipv6_sysctl(ifname: &str, key: &str, value: &str) {
     write_sysctl(&format!("/proc/sys/net/ipv6/conf/{ifname}/{key}"), value);
 }
 
+/// Wi-Fi and Ethernet can be on one subnet: answer ARP only for the
+/// addresses of the interface asked on, and ask from them.
+fn arp_own_addresses(ifname: &str) {
+    write_sysctl(&format!("/proc/sys/net/ipv4/conf/{ifname}/arp_ignore"), "1");
+    write_sysctl(&format!("/proc/sys/net/ipv4/conf/{ifname}/arp_announce"), "2");
+}
+
 async fn recv_opt<T>(rx: Option<&mut mpsc::Receiver<T>>) -> Option<T> {
     match rx {
         Some(r) => r.recv().await,
@@ -223,6 +261,57 @@ struct Session {
     voice_vid: Option<u16>,
     /// The LLDP-MED policy the markings came from, if any.
     voice_policy: Option<lldp::VoicePolicy>,
+    /// On Ethernet: when to turn to Wi-Fi, while the LAN port has no link.
+    wifi_due: Option<Instant>,
+    /// Present when Wi-Fi is the uplink.
+    wifi: Option<WifiSession>,
+}
+
+struct WifiSession {
+    /// When to give up on the network in use for want of an address.
+    address_due: Option<Instant>,
+    /// Ethernet being readied while the LAN port has link.
+    ethernet: Option<Standby>,
+}
+
+/// An Ethernet bring-up beside the Wi-Fi uplink, in a runner of its own
+/// whose state is not published.  The runner holds back what would draw
+/// traffic from Wi-Fi: IPv6, and the IPv4 address with its routes.
+struct Standby {
+    /// Dropped to stop the bring-up.
+    stop: mpsc::Sender<Cmd>,
+    done: oneshot::Receiver<Box<Ready>>,
+    task: tokio::task::JoinHandle<()>,
+    cfg: NetConfig,
+}
+
+/// A readied Ethernet session, and the lease to commit, or `None` for the
+/// static address.
+struct Ready {
+    session: Session,
+    state: NetState,
+    lease: Option<dhcp4::Lease>,
+}
+
+impl Standby {
+    fn spawn(cfg: &NetConfig) -> io::Result<Self> {
+        let (stop, cmd) = mpsc::channel(1);
+        let (tx, done) = oneshot::channel();
+        let runner = Runner {
+            cfg: cfg.clone(),
+            state: watch::channel(NetState::default()).0,
+            resolver: Resolver::new(),
+            nl: Netlink::new()?,
+            monitor: Monitor::new()?,
+            cmd,
+            live_pending: false,
+            live_ntp: false,
+            wifi: None,
+            standby: true,
+        };
+        let task = tokio::spawn(runner.ready_ethernet(tx));
+        Ok(Self { stop, done, task, cfg: cfg.clone() })
+    }
 }
 
 struct Runner {
@@ -237,6 +326,9 @@ struct Runner {
     live_pending: bool,
     /// The pending live change includes the time settings.
     live_ntp: bool,
+    wifi: Option<Station>,
+    /// This runner readies Ethernet for [`Standby`].
+    standby: bool,
 }
 
 impl Runner {
@@ -255,18 +347,42 @@ impl Runner {
     }
 
     async fn run(mut self) {
+        self.sync_station();
+        let mut on_wifi = false;
+        let mut ready = None;
         loop {
-            let (next, session) = match self.bring_up().await {
+            let up = match ready.take() {
+                Some(session) => Ok(session),
+                None if on_wifi => self.wifi_up().await,
+                None => self.bring_up().await,
+            };
+            let (next, session) = match up {
                 Ok(mut session) => {
                     let next = self.serve(&mut session).await;
                     (next, Some(session))
                 }
                 Err(next) => (next, None),
             };
+            if let Next::Switch(mut eth) = next {
+                if let Some(wifi) = session {
+                    self.close(wifi, false).await;
+                }
+                let mac = self.mac_of(eth.ip_index).await;
+                self.start_ipv6(&mut eth, mac).await;
+                ready = Some(*eth);
+                on_wifi = false;
+                continue;
+            }
             self.tear_down(session, matches!(next, Next::Shutdown(_)))
                 .await;
             match next {
-                Next::Reconfigure(cfg) => self.cfg = *cfg,
+                Next::Reconfigure(cfg) => {
+                    self.cfg = *cfg;
+                    self.sync_station();
+                    on_wifi = false;
+                }
+                Next::Wifi => on_wifi = true,
+                Next::Ethernet | Next::Switch(_) => on_wifi = false,
                 Next::Shutdown(ack) => {
                     if let Some(ack) = ack {
                         let _ = ack.send(());
@@ -284,17 +400,40 @@ impl Runner {
     /// replaces `cfg` and is applied by [`Runner::apply_live`].  This
     /// matters at every boot, because selecting the network profile by the
     /// leased address changes such settings just after the lease arrives.
+    /// While Wi-Fi is the uplink, neither do settings only Ethernet uses.
     fn interrupt(&mut self, c: Option<Cmd>) -> Option<Next> {
         match c {
             Some(Cmd::Reconfigure(cfg)) if *cfg == self.cfg => None,
-            Some(Cmd::Reconfigure(cfg)) if !self.cfg.needs_restart(&cfg) => {
-                log::info!("net: settings changed that apply without a restart");
+            Some(Cmd::Reconfigure(cfg)) => {
+                let reasons = self.cfg.restart_reasons(&cfg);
+                if reasons.is_empty() {
+                    log::info!("net: settings changed that apply without a restart");
+                } else if self.state.borrow().uplink == Uplink::Wifi && self.cfg.wifi_restart_reasons(&cfg).is_empty() {
+                    log::info!(
+                        "net: Ethernet settings changed ({}); they apply when Ethernet is brought up, and Wi-Fi stays the uplink",
+                        reasons.join(", ")
+                    );
+                } else {
+                    return Some(Next::Reconfigure(cfg));
+                }
                 self.live_ntp |= cfg.ntp != self.cfg.ntp;
                 self.cfg = *cfg;
+                self.sync_station();
                 self.live_pending = true;
                 None
             }
-            Some(Cmd::Reconfigure(cfg)) => Some(Next::Reconfigure(cfg)),
+            Some(Cmd::WifiScan) => {
+                if let Some(w) = &self.wifi {
+                    w.send(wifi::Command::Scan);
+                }
+                None
+            }
+            Some(Cmd::WifiConnect(ssid)) => {
+                if let (Some(w), Uplink::Wifi) = (&self.wifi, self.state.borrow().uplink) {
+                    w.send(wifi::Command::Prefer(ssid));
+                }
+                None
+            }
             Some(Cmd::SyncTime) => None,
             Some(Cmd::Shutdown(ack)) => Some(Next::Shutdown(Some(ack))),
             None => Some(Next::Shutdown(None)),
@@ -314,6 +453,36 @@ impl Runner {
                 }
             }
         }
+    }
+
+    /// Start, replace, stop, or update the Wi-Fi station to match `cfg`.
+    fn sync_station(&mut self) {
+        let Some(w) = &self.cfg.wifi else {
+            if self.wifi.take().is_some() {
+                self.update(|s| s.wifi = WifiState::default());
+            }
+            return;
+        };
+        match &self.wifi {
+            Some(st) if st.iface == w.iface && st.adapter == w.adapter => {
+                st.send(wifi::Command::Networks(w.networks.clone()))
+            }
+            _ => {
+                self.wifi =
+                    Some(Station::spawn(w.iface.clone(), w.adapter.clone(), w.networks.clone(), self.state.clone()))
+            }
+        }
+    }
+
+    fn ethernet_grace(&self) -> Option<Duration> {
+        self.cfg.wifi.as_ref().map(|w| w.ethernet_grace)
+    }
+
+    /// Wi-Fi can take over: the interface exists and a network is saved.
+    fn wifi_ready(&self) -> bool {
+        self.wifi.is_some()
+            && self.state.borrow().wifi.present
+            && self.cfg.wifi.as_ref().is_some_and(|w| !w.networks.is_empty())
     }
 
     async fn port_state(&mut self, index: Option<u32>) -> PortState {
@@ -366,6 +535,7 @@ impl Runner {
                 phase: Phase::WaitingForInterfaces,
                 mac: cfg.mac,
                 interface: String::new(),
+                wifi: std::mem::take(&mut s.wifi),
                 ..Default::default()
             };
         });
@@ -492,6 +662,7 @@ impl Runner {
             s.bridged = bridged;
             s.phase = Phase::WaitingForLink;
         });
+        let wifi_due = self.ethernet_grace().map(|g| Instant::now() + g);
 
         // Wait for carrier, as stock does, then carry on regardless.
         let deadline = Instant::now() + cfg.link_wait;
@@ -506,6 +677,10 @@ impl Runner {
             if st.link {
                 lan_link = true;
                 break;
+            }
+            if wifi_due.is_some_and(|t| Instant::now() >= t) && self.wifi_ready() {
+                log::info!("net: no link on {}; turning to Wi-Fi", names.lan);
+                return Err(Next::Wifi);
             }
             if Instant::now() >= deadline {
                 log::info!(
@@ -669,28 +844,20 @@ impl Runner {
             local_info = Some(info);
         }
 
-        // IPv6 lives only on the IP interface.
+        // IPv6 lives only on the IP interface, and waits for the switch
+        // when readying.
         for name in [&names.lan, &names.bridge]
             .into_iter()
             .chain(names.pc.iter())
         {
-            if *name != ip_if {
+            if *name != ip_if || self.standby {
                 ipv6_sysctl(name, "disable_ipv6", "1");
             }
         }
-        match &cfg.ipv6 {
-            Ipv6Config::Disabled => ipv6_sysctl(&ip_if, "disable_ipv6", "1"),
-            Ipv6Config::Auto => {
-                ipv6_sysctl(&ip_if, "accept_ra", "1");
-                ipv6_sysctl(&ip_if, "autoconf", "1");
-                ipv6_sysctl(&ip_if, "disable_ipv6", "0");
-            }
-            Ipv6Config::Static { .. } => {
-                ipv6_sysctl(&ip_if, "accept_ra", "0");
-                ipv6_sysctl(&ip_if, "autoconf", "0");
-                ipv6_sysctl(&ip_if, "disable_ipv6", "0");
-            }
+        if self.standby {
+            ipv6_sysctl(&ip_if, "disable_ipv6", "1");
         }
+        arp_own_addresses(&ip_if);
 
         let mut session = Session {
             lan: lan.index,
@@ -713,6 +880,8 @@ impl Runner {
             logoff: None,
             voice_vid,
             voice_policy,
+            wifi_due: if lan_link { None } else { wifi_due },
+            wifi: None,
         };
         if let (true, true, true, Some(pc)) = (cfg.eapol_passthrough, cfg.eapol_logoff, plan.bridge.is_some(), pc.as_ref()) {
             match eapol::LogoffProxy::spawn(pc.index, lan.index) {
@@ -734,15 +903,72 @@ impl Runner {
             .route_flush(Some(ip_link.index), false, &[RTPROT_DHCP, RTPROT_STATIC])
             .await;
         let dhcp_mac = ip_link.mac.or(actual_mac).unwrap_or_default();
-        match &cfg.ipv4 {
+        if !self.standby || matches!(cfg.ipv4, Ipv4Config::Dhcp { .. }) {
+            self.start_ipv4(&mut session, &cfg.ipv4, dhcp_mac).await;
+        }
+        if !self.standby {
+            self.start_ipv6(&mut session, dhcp_mac).await;
+        }
+        self.refresh_dns(&session);
+        Ok(session)
+    }
+
+    async fn start_ipv6(&mut self, s: &mut Session, mac: MacAddr) {
+        let ip_if = s.ip_if.clone();
+        match self.cfg.ipv6.clone() {
+            Ipv6Config::Disabled => ipv6_sysctl(&ip_if, "disable_ipv6", "1"),
+            Ipv6Config::Auto => {
+                ipv6_sysctl(&ip_if, "accept_ra", "1");
+                ipv6_sysctl(&ip_if, "autoconf", "1");
+                ipv6_sysctl(&ip_if, "disable_ipv6", "0");
+                self.start_dhcp6(s, mac);
+            }
+            Ipv6Config::Static {
+                address,
+                prefix_len,
+                gateway,
+            } => {
+                ipv6_sysctl(&ip_if, "accept_ra", "0");
+                ipv6_sysctl(&ip_if, "autoconf", "0");
+                ipv6_sysctl(&ip_if, "disable_ipv6", "0");
+                match self
+                    .nl
+                    .addr_add(s.ip_index, IpAddr::V6(address), prefix_len)
+                    .await
+                {
+                    Ok(()) => {
+                        if let Some(gw) = gateway {
+                            if let Err(e) = self
+                                .nl
+                                .route_add_default(s.ip_index, IpAddr::V6(gw), 1024, RTPROT_STATIC)
+                                .await
+                            {
+                                self.fail("setting the IPv6 default route", &e);
+                            }
+                        }
+                    }
+                    Err(e) => self.fail("setting the static IPv6 address", &e),
+                }
+            }
+        }
+    }
+
+    async fn mac_of(&mut self, index: u32) -> MacAddr {
+        let mac = self.nl.link_by_index(index).await.ok().flatten().and_then(|l| l.mac);
+        mac.or(self.state.borrow().mac).unwrap_or_default()
+    }
+
+    /// Address the IP interface by DHCP or statically.
+    async fn start_ipv4(&mut self, s: &mut Session, ipv4: &Ipv4Config, mac: MacAddr) {
+        match ipv4 {
             Ipv4Config::Dhcp {
                 arp_check,
                 requested_ip,
             } => {
-                session.dhcp4 = Some(dhcp4::Client::spawn(dhcp4::Config {
-                    ifname: ip_if.clone(),
-                    mac: dhcp_mac,
-                    vendor_class: cfg.vendor_class(),
+                s.dhcp4 = Some(dhcp4::Client::spawn(dhcp4::Config {
+                    ifname: s.ip_if.clone(),
+                    mac,
+                    vendor_class: self.cfg.vendor_class(),
                     hostname: None,
                     requested_ip: *requested_ip,
                     arp_check: *arp_check,
@@ -756,16 +982,16 @@ impl Runner {
                 dns,
                 domain,
             } => {
-                session.static_dns = dns.iter().map(|d| IpAddr::V4(*d)).collect();
-                session.static_domain = domain.clone();
+                s.static_dns = dns.iter().map(|d| IpAddr::V4(*d)).collect();
+                s.static_domain = domain.clone();
                 match self
                     .nl
-                    .addr_add(ip_link.index, IpAddr::V4(*address), *prefix_len)
+                    .addr_add(s.ip_index, IpAddr::V4(*address), *prefix_len)
                     .await
                 {
                     Ok(()) => {
                         self.install_routes(
-                            ip_link.index,
+                            s.ip_index,
                             *address,
                             *prefix_len,
                             gateways,
@@ -780,57 +1006,24 @@ impl Runner {
                             dhcp_server: None,
                             lease_secs: None,
                         };
-                        self.update(|s| {
-                            s.ipv4 = Some(v4);
-                            s.phase = Phase::Up;
+                        self.update(|st| {
+                            st.ipv4 = Some(v4);
+                            st.phase = Phase::Up;
                         });
-                        session.sntp_due = Some(Instant::now());
+                        s.sntp_due = Some(Instant::now());
                     }
                     Err(e) => self.fail("setting the static address", &e),
                 }
             }
         }
-        match &cfg.ipv6 {
-            Ipv6Config::Disabled => {}
-            Ipv6Config::Auto => {
-                session.dhcp6 = Some(dhcp6::Client::spawn(dhcp6::Config {
-                    ifname: ip_if.clone(),
-                    mac: dhcp_mac,
-                    user_class: cfg.vendor_class(),
-                }));
-            }
-            Ipv6Config::Static {
-                address,
-                prefix_len,
-                gateway,
-            } => {
-                match self
-                    .nl
-                    .addr_add(ip_link.index, IpAddr::V6(*address), *prefix_len)
-                    .await
-                {
-                    Ok(()) => {
-                        if let Some(gw) = gateway {
-                            if let Err(e) = self
-                                .nl
-                                .route_add_default(
-                                    ip_link.index,
-                                    IpAddr::V6(*gw),
-                                    1024,
-                                    RTPROT_STATIC,
-                                )
-                                .await
-                            {
-                                self.fail("setting the IPv6 default route", &e);
-                            }
-                        }
-                    }
-                    Err(e) => self.fail("setting the static IPv6 address", &e),
-                }
-            }
-        }
-        self.refresh_dns(&session);
-        Ok(session)
+    }
+
+    fn start_dhcp6(&self, s: &mut Session, mac: MacAddr) {
+        s.dhcp6 = Some(dhcp6::Client::spawn(dhcp6::Config {
+            ifname: s.ip_if.clone(),
+            mac,
+            user_class: self.cfg.vendor_class(),
+        }));
     }
 
     /// Create the VLAN device the expansion subsystem waits for, with the
@@ -1002,6 +1195,9 @@ impl Runner {
         );
         let first = s.lease4.is_none();
         s.lease4 = Some(lease.clone());
+        if let Some(w) = s.wifi.as_mut() {
+            w.address_due = None;
+        }
         self.update(|st| {
             st.ipv4 = Some(v4);
             st.ntp_servers = lease.ntp.iter().map(|a| IpAddr::V4(*a)).collect();
@@ -1072,7 +1268,7 @@ impl Runner {
         self.refresh_dns(s);
     }
 
-    async fn on_netlink(&mut self, s: &mut Session, ev: netlink::Event) {
+    async fn on_netlink(&mut self, s: &mut Session, ev: netlink::Event) -> Option<Next> {
         match ev {
             netlink::Event::Link(l) if l.index == s.lan => {
                 let st = Self::port_state_of(&l);
@@ -1084,6 +1280,10 @@ impl Runner {
                         l.name,
                         if st.link { "up" } else { "down" }
                     );
+                    if s.wifi.is_some() {
+                        return self.follow_lan(s, st.link).await;
+                    }
+                    s.wifi_due = if st.link { None } else { self.ethernet_grace().map(|g| Instant::now() + g) };
                     if let Some(c) = &s.dhcp4 {
                         c.command(if st.link {
                             dhcp4::Command::LinkUp
@@ -1144,9 +1344,13 @@ impl Runner {
                     state.pc = pc;
                 });
                 self.refresh_ipv6(s).await;
+                if s.wifi.is_some() {
+                    return self.follow_lan(s, lan.link).await;
+                }
             }
             _ => {}
         }
+        None
     }
 
     async fn refresh_ipv6(&mut self, s: &mut Session) {
@@ -1197,10 +1401,19 @@ impl Runner {
             st.lan = lan;
             st.pc = pc;
         });
-        if !lan.link {
+        if s.wifi.is_some() {
+            if let Some(next) = self.follow_lan(s, lan.link).await {
+                return next;
+            }
+        } else if !lan.link {
             if let Some(c) = &s.dhcp4 {
                 c.command(dhcp4::Command::LinkDown).await;
             }
+            if s.wifi_due.is_none() {
+                s.wifi_due = self.ethernet_grace().map(|g| Instant::now() + g);
+            }
+        } else {
+            s.wifi_due = None;
         }
         loop {
             if self.live_pending {
@@ -1220,9 +1433,32 @@ impl Runner {
                     None => pending().await,
                 }
             };
+            let wifi_due = async {
+                match s.wifi_due {
+                    Some(t) => sleep_until(t).await,
+                    None => pending().await,
+                }
+            };
+            let address_due = s.wifi.as_ref().and_then(|w| w.address_due);
+            let address_due = async {
+                match address_due {
+                    Some(t) => sleep_until(t).await,
+                    None => pending().await,
+                }
+            };
+            let ethernet_ready = async {
+                match s.wifi.as_mut().and_then(|w| w.ethernet.as_mut()) {
+                    Some(e) => (&mut e.done).await,
+                    None => pending().await,
+                }
+            };
             tokio::select! {
                 ev = self.monitor.next() => match ev {
-                    Ok(ev) => self.on_netlink(s, ev).await,
+                    Ok(ev) => {
+                        if let Some(next) = self.on_netlink(s, ev).await {
+                            return next;
+                        }
+                    }
                     Err(e) => {
                         log::warn!("net: link monitor: {e}");
                         sleep(Duration::from_secs(1)).await;
@@ -1244,6 +1480,45 @@ impl Runner {
                     Some(dhcp6::Event::Lost) => self.apply_lease6(s, None).await,
                     None => s.dhcp6 = None,
                 },
+                ev = recv_opt(self.wifi.as_mut().map(|w| &mut w.events)) => match ev {
+                    Some(wifi::Event::Up(net)) if s.wifi.is_some() => self.wifi_address(s, net).await,
+                    Some(wifi::Event::Down) if s.wifi.is_some() => self.wifi_unaddress(s).await,
+                    Some(_) => {}
+                    None => {
+                        log::warn!("net: the Wi-Fi station stopped");
+                        self.wifi = None;
+                        self.update(|st| st.wifi = WifiState::default());
+                        if s.wifi.is_some() {
+                            return Next::Ethernet;
+                        }
+                    }
+                },
+                _ = wifi_due => {
+                    if self.wifi_ready() {
+                        log::info!("net: no link on {}; turning to Wi-Fi", self.cfg.ifaces.lan);
+                        return Next::Wifi;
+                    }
+                    s.wifi_due = Some(Instant::now() + Duration::from_secs(1));
+                }
+                r = ethernet_ready => {
+                    let cfg = s.wifi.as_mut().and_then(|w| w.ethernet.take()).map(|e| e.cfg);
+                    match (r, cfg) {
+                        (Ok(ready), Some(cfg)) => {
+                            if let Some(eth) = self.take_over(*ready, &cfg).await {
+                                return Next::Switch(Box::new(eth));
+                            }
+                        }
+                        _ => log::warn!("net: readying Ethernet stopped; staying on Wi-Fi"),
+                    }
+                }
+                _ = address_due => {
+                    if let Some(w) = s.wifi.as_mut() {
+                        w.address_due = None;
+                    }
+                    if let (Some(st), false) = (&self.wifi, self.state.borrow().has_address()) {
+                        st.send(wifi::Command::NoAddress);
+                    }
+                }
                 ok = lldp_changed => {
                     if ok {
                         let n = s.lldp.as_ref().map(|a| a.neighbors.borrow().clone()).unwrap_or_default();
@@ -1304,6 +1579,17 @@ impl Runner {
     /// old ones in its priority map.
     async fn apply_live(&mut self, s: &mut Session) -> Option<Next> {
         self.live_pending = false;
+        if s.wifi.is_some() && self.wifi.as_ref().map(|w| &w.iface) != Some(&s.ip_if) {
+            return Some(Next::Reconfigure(Box::new(self.cfg.clone())));
+        }
+        let stale = s.wifi.as_mut().and_then(|w| w.ethernet.take_if(|e| e.cfg.needs_restart(&self.cfg)));
+        if let Some(e) = stale {
+            log::info!("net: readying Ethernet again with the new settings");
+            self.cancel(e).await;
+            if let Some(next) = self.follow_lan(s, s.lan_link).await {
+                return Some(next);
+            }
+        }
         let qos = effective_qos(&self.cfg, s.voice_policy.as_ref());
         let old = self.state.borrow().qos;
         if qos != old {
@@ -1325,28 +1611,15 @@ impl Runner {
     }
 
     async fn tear_down(&mut self, session: Option<Session>, release: bool) {
-        if let Some(mut s) = session {
-            if let Some(c) = s.dhcp4.take() {
-                if release {
-                    c.release().await
-                } else {
-                    c.abort()
-                }
-            }
-            drop(s.dhcp6.take());
-            drop(s.lldp.take());
-            let _ = self.nl.addr_flush_v4(s.ip_index).await;
-            let _ = self.nl.addr_flush_v6_global(s.ip_index).await;
-            let _ = self
-                .nl
-                .route_flush(Some(s.ip_index), false, &[RTPROT_DHCP, RTPROT_STATIC])
-                .await;
-            let _ = self
-                .nl
-                .route_flush(Some(s.ip_index), true, &[RTPROT_STATIC])
-                .await;
+        if let Some(s) = session {
+            self.close(s, release).await;
         }
         topology::teardown(&mut self.nl, &self.cfg).await;
+        if release {
+            if let Some(w) = self.wifi.take() {
+                w.stop().await;
+            }
+        }
         self.resolver.set_servers(&[]);
         self.update(|st| {
             st.ipv4 = None;
@@ -1355,6 +1628,272 @@ impl Runner {
             st.expansion = None;
             st.phase = Phase::Starting;
         });
+    }
+
+    /// Stop a session's clients and remove its addresses and routes,
+    /// leaving the state alone.
+    async fn close(&mut self, mut s: Session, release: bool) {
+        if let Some(e) = s.wifi.as_mut().and_then(|w| w.ethernet.take()) {
+            self.cancel(e).await;
+        }
+        if let Some(c) = s.dhcp4.take() {
+            if release {
+                c.release().await
+            } else {
+                c.abort()
+            }
+        }
+        drop(s.dhcp6.take());
+        drop(s.lldp.take());
+        let _ = self.nl.addr_flush_v4(s.ip_index).await;
+        let _ = self.nl.addr_flush_v6_global(s.ip_index).await;
+        let _ = self
+            .nl
+            .route_flush(Some(s.ip_index), false, &[RTPROT_DHCP, RTPROT_STATIC])
+            .await;
+        let _ = self
+            .nl
+            .route_flush(Some(s.ip_index), true, &[RTPROT_STATIC])
+            .await;
+        if s.wifi.is_some() {
+            if let Some(w) = &self.wifi {
+                w.send(wifi::Command::Leave);
+            }
+            ipv6_sysctl(&s.ip_if, "disable_ipv6", "1");
+        }
+    }
+
+    /// On Wi-Fi: ready Ethernet while the LAN port has link, and stop when
+    /// it loses link first.
+    async fn follow_lan(&mut self, s: &mut Session, link: bool) -> Option<Next> {
+        let w = s.wifi.as_mut()?;
+        match (link, w.ethernet.take()) {
+            (true, None) => match Standby::spawn(&self.cfg) {
+                Ok(e) => {
+                    log::info!("net: readying Ethernet; Wi-Fi stays the uplink until Ethernet has an address");
+                    w.ethernet = Some(e);
+                }
+                Err(e) => {
+                    self.fail("readying Ethernet beside Wi-Fi", &e);
+                    return Some(Next::Ethernet);
+                }
+            },
+            (false, Some(e)) => {
+                log::info!("net: {} lost link before Ethernet was ready; staying on Wi-Fi", self.cfg.ifaces.lan);
+                self.cancel(e).await;
+            }
+            (_, e) => w.ethernet = e,
+        }
+        None
+    }
+
+    /// Stop readying Ethernet, and remove what it set up.
+    async fn cancel(&mut self, e: Standby) {
+        let Standby { stop, done, mut task, .. } = e;
+        drop(stop);
+        if tokio::time::timeout(Duration::from_secs(5), &mut task).await.is_err() {
+            task.abort();
+        }
+        // A session readied just now is dropped here, which stops its
+        // clients; it has no addresses to remove.
+        drop(done);
+        topology::teardown(&mut self.nl, &self.cfg).await;
+    }
+
+    /// Give the uplink to readied Ethernet: commit its IPv4 address and
+    /// routes, which replace Wi-Fi's default routes, and publish its state
+    /// in one change.  `None`, with Wi-Fi still the uplink, if the address
+    /// cannot be set.
+    async fn take_over(&mut self, ready: Ready, cfg: &NetConfig) -> Option<Session> {
+        let Ready { session: mut eth, state, lease } = ready;
+        let mac = state.mac.unwrap_or_default();
+        // Until published, the commit's state changes go to the readied state.
+        let live = std::mem::replace(&mut self.state, watch::channel(state).0);
+        match lease {
+            Some(l) => self.apply_lease4(&mut eth, l).await,
+            None => self.start_ipv4(&mut eth, &cfg.ipv4, mac).await,
+        }
+        if self.state.borrow().ipv4.is_some() {
+            self.refresh_dns(&eth);
+        }
+        let staged = std::mem::replace(&mut self.state, live).borrow().clone();
+        if staged.ipv4.is_none() {
+            log::warn!("net: could not address {}; staying on Wi-Fi", eth.ip_if);
+            self.close(eth, false).await;
+            topology::teardown(&mut self.nl, &self.cfg).await;
+            return None;
+        }
+        self.state.send_modify(|st| {
+            let wifi = std::mem::take(&mut st.wifi);
+            let time_synced = st.time_synced;
+            *st = staged;
+            st.wifi = wifi;
+            st.time_synced = time_synced;
+        });
+        self.live_pending |= *cfg != self.cfg;
+        log::info!("net: Ethernet takes the uplink from Wi-Fi on {}", eth.ip_if);
+        Some(eth)
+    }
+
+    /// The body of [`Standby`]: bring Ethernet up to its IPv4 address, and
+    /// hand it over.
+    async fn ready_ethernet(mut self, done: oneshot::Sender<Box<Ready>>) {
+        let mut s = match self.bring_up().await {
+            Ok(s) => s,
+            Err(_) => return self.tear_down(None, false).await,
+        };
+        let lease = loop {
+            if !matches!(self.cfg.ipv4, Ipv4Config::Dhcp { .. }) {
+                break None;
+            }
+            let lldp_changed = async {
+                match s.lldp.as_mut() {
+                    Some(a) => a.neighbors.changed().await.is_ok(),
+                    None => pending().await,
+                }
+            };
+            tokio::select! {
+                ev = recv_opt(s.dhcp4.as_mut().map(|c| &mut c.events)) => match ev {
+                    Some(dhcp4::Event::Bound(l)) => break Some(l),
+                    Some(dhcp4::Event::Conflict(ip)) => {
+                        log::warn!("net: address {ip} offered by DHCP is already in use");
+                    }
+                    Some(_) => {}
+                    None => s.dhcp4 = None,
+                },
+                ok = lldp_changed => {
+                    if ok {
+                        let n = s.lldp.as_ref().map(|a| a.neighbors.borrow().clone()).unwrap_or_default();
+                        self.update(|st| st.lldp_neighbors = n);
+                    } else {
+                        s.lldp = None;
+                    }
+                }
+                _ = self.cmd.recv() => return self.tear_down(Some(s), false).await,
+            }
+        };
+        let state = self.state.borrow().clone();
+        if let Err(r) = done.send(Box::new(Ready { session: s, state, lease })) {
+            self.tear_down(Some(r.session), false).await;
+        }
+    }
+
+    /// Make Wi-Fi the uplink: the station joins a saved network, and each
+    /// association is addressed by [`Runner::wifi_address`].
+    async fn wifi_up(&mut self) -> Result<Session, Next> {
+        let cfg = self.cfg.clone();
+        let Some(w) = &cfg.wifi else {
+            return Err(Next::Ethernet);
+        };
+        let names = &cfg.ifaces;
+        let lan = self.nl.link_by_name(&names.lan).await.ok().flatten();
+        let wl = self.nl.link_by_name(&w.iface).await.ok().flatten();
+        let (Some(lan), Some(wl)) = (lan, wl) else {
+            return Err(Next::Ethernet);
+        };
+        // The port stays up so that its link is seen.
+        if !lan.is_admin_up() {
+            let _ = self.nl.set_up(lan.index, true).await;
+        }
+        for name in [&names.lan, &names.bridge].into_iter().chain(names.pc.iter()) {
+            ipv6_sysctl(name, "disable_ipv6", "1");
+        }
+        if cfg.ipv6 == Ipv6Config::Auto {
+            ipv6_sysctl(&w.iface, "accept_ra", "1");
+            ipv6_sysctl(&w.iface, "autoconf", "1");
+            ipv6_sysctl(&w.iface, "disable_ipv6", "0");
+        } else {
+            ipv6_sysctl(&w.iface, "disable_ipv6", "1");
+        }
+        arp_own_addresses(&w.iface);
+        let _ = self.nl.addr_flush_v4(wl.index).await;
+        let _ = self.nl.route_flush(Some(wl.index), false, &[RTPROT_DHCP, RTPROT_STATIC]).await;
+        let qos = effective_qos(&cfg, None);
+        self.update(|s| {
+            s.uplink = Uplink::Wifi;
+            s.interface = w.iface.clone();
+            s.bridged = false;
+            s.vlan_id = None;
+            s.vlan_source = None;
+            s.qos = qos;
+            s.lldp_neighbors.clear();
+            s.phase = Phase::WaitingForLink;
+        });
+        if let Some(st) = self.wifi.as_mut() {
+            // Left over from an earlier Wi-Fi session.
+            while st.events.try_recv().is_ok() {}
+            st.send(wifi::Command::Join);
+        }
+        Ok(Session {
+            lan: lan.index,
+            pc: None,
+            ip_if: w.iface.clone(),
+            ip_index: wl.index,
+            dhcp4: None,
+            dhcp6: None,
+            lldp: None,
+            lease4: None,
+            lease6: None,
+            rdnss: Vec::new(),
+            static_dns: Vec::new(),
+            static_domain: None,
+            lan_link: false,
+            sntp_due: None,
+            sntp_running: false,
+            local_info: None,
+            pc_link: false,
+            logoff: None,
+            voice_vid: None,
+            voice_policy: None,
+            wifi_due: None,
+            wifi: Some(WifiSession { address_due: None, ethernet: None }),
+        })
+    }
+
+    /// Address `wlan0` for the network just joined.
+    async fn wifi_address(&mut self, s: &mut Session, net: WifiNetwork) {
+        self.wifi_unaddress(s).await;
+        self.update(|st| st.phase = Phase::AcquiringAddress);
+        let mac = self.nl.link_by_index(s.ip_index).await.ok().flatten().and_then(|l| l.mac).unwrap_or_default();
+        self.start_ipv4(s, &net.ipv4, mac).await;
+        if self.cfg.ipv6 == Ipv6Config::Auto {
+            self.start_dhcp6(s, mac);
+        }
+        let waiting = self.state.borrow().ipv4.is_none();
+        if let Some(w) = s.wifi.as_mut() {
+            w.address_due = waiting.then(|| Instant::now() + WIFI_ADDRESS_WAIT);
+        }
+        self.refresh_dns(s);
+    }
+
+    /// Remove what [`Runner::wifi_address`] set up.
+    async fn wifi_unaddress(&mut self, s: &mut Session) {
+        if let Some(c) = s.dhcp4.take() {
+            c.abort();
+        }
+        drop(s.dhcp6.take());
+        let _ = self.nl.addr_flush_v4(s.ip_index).await;
+        let _ = self.nl.addr_flush_v6_global(s.ip_index).await;
+        let _ = self.nl.route_flush(Some(s.ip_index), false, &[RTPROT_DHCP, RTPROT_STATIC]).await;
+        let _ = self.nl.route_flush(Some(s.ip_index), true, &[RTPROT_STATIC]).await;
+        s.lease4 = None;
+        s.lease6 = None;
+        s.rdnss.clear();
+        s.static_dns.clear();
+        s.static_domain = None;
+        if let Some(w) = s.wifi.as_mut() {
+            w.address_due = None;
+        }
+        self.update(|st| {
+            st.ipv4 = None;
+            st.ipv6.clear();
+            st.ntp_servers.clear();
+            st.tftp_server = None;
+            st.bootfile = None;
+            st.dhcp_options.clear();
+            st.phase = Phase::WaitingForLink;
+        });
+        self.refresh_dns(s);
     }
 }
 

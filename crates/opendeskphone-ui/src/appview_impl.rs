@@ -2,6 +2,7 @@
 
 use crate::appview::*;
 use crate::gfx::{Canvas, HAlign, IRect, Rgb};
+use crate::multitap::Pick;
 use crate::skin::Theme;
 use crate::strings as tr;
 use crate::widgets::{self, Edit, ListState};
@@ -30,6 +31,11 @@ fn softkey_set(tree: &Tree) -> &[Softkey] {
 
 fn focused_input(tree: &Tree) -> Option<WidgetId> {
     tree.focus.filter(|f| tree.node(*f).is_some_and(|n| n.kind == WidgetKind::Input))
+}
+
+/// The focused input, if it takes multi-tap text.
+fn multitap_input(tree: &Tree) -> Option<WidgetId> {
+    focused_input(tree).filter(|f| tree.node(*f).is_some_and(|n| matches!(n.mode, InputMode::Text | InputMode::Password)))
 }
 
 /// The four softkey positions for the current focus and page.
@@ -109,6 +115,9 @@ pub(crate) fn press_rect(tree: &Tree, x: i32, y: i32) -> Option<IRect> {
 }
 
 pub(crate) fn softkey_labels(tree: &Tree) -> [String; 4] {
+    if tree.picker.is_open() {
+        return [tr::SELECT.into(), String::new(), String::new(), tr::BACK.into()];
+    }
     softkey_slots(tree).map(|s| match s {
         Slot::Empty => String::new(),
         Slot::Action(_, l) => l,
@@ -355,6 +364,31 @@ fn draw_node(tree: &mut Tree, c: &mut Canvas, th: &Theme, id: WidgetId, ox: i32,
     c.restore_clip(old);
 }
 
+/// With keys: over the view drawn in `area`, the symbol picker while
+/// open, or else the characters of a pending key by the focused input.
+pub(crate) fn typing_aids(tree: &Tree, c: &mut Canvas, th: &Theme, area: IRect, now_ms: u64) {
+    let Some(r) = multitap_input(tree).and_then(|id| widget_rect(tree, id)) else { return };
+    let r = IRect { x: r.x + area.x, y: r.y + area.y, ..r };
+    if tree.picker.is_open() {
+        // Under the input, or at the bottom of the view.  (The box's
+        // place is two pixels taller than the box: `widgets::modal`.)
+        let h = widgets::symbol_grid_h(th) + 2 * th.pad + 2;
+        let y = if r.bottom() + h <= area.bottom() { r.bottom() } else { area.bottom() - h };
+        let inner = widgets::modal(c, th, IRect { y, h, ..area }, area.w, h);
+        return widgets::symbol_grid(c, th, inner, tree.picker.selected());
+    }
+    if tree.multitap.cycling(now_ms).is_none() {
+        return;
+    }
+    // Under the input, or over it where the view has no room under it.
+    let h = th.line_h + 2;
+    let y = if r.bottom() + h <= area.bottom() { r.bottom() } else { r.y - h };
+    let band = IRect::new(area.x, y, area.w, h);
+    c.fill(band, th.modal_bg);
+    c.frame(band, th.border);
+    widgets::tap_strip(c, th, band.inset_xy(th.pad, 1), &tree.multitap, now_ms, "");
+}
+
 /// Paints the tree into `area` (the app content area).
 pub(crate) fn render(tree: &mut Tree, c: &mut Canvas, th: &Theme, area: IRect, now_ms: u64) {
     let bg = th.resolve(tree.background, Some(th.bg)).unwrap_or(th.bg);
@@ -480,27 +514,31 @@ fn mode_takes(mode: InputMode, ch: char) -> bool {
 }
 
 pub(crate) fn type_text(view: &AppView, text: &str) -> bool {
-    with_tree(view, |tree, events| {
-        let Some(id) = focused_input(tree) else { return false };
-        tree.multitap.reset();
-        let Some(n) = tree.node_mut(id) else { return false };
-        let mut changed = false;
-        for ch in text.chars().filter(|ch| mode_takes(n.mode, *ch)) {
-            let len = n.text.chars().count();
-            if len >= n.max_len as usize {
-                break;
-            }
-            let cur = (n.cursor as usize).min(len);
-            let at = n.text.char_indices().nth(cur).map_or(n.text.len(), |(i, _)| i);
-            n.text.insert(at, ch);
-            n.cursor = (cur + 1) as u16;
-            changed = true;
+    with_tree(view, |tree, events| insert_text(tree, events, text))
+}
+
+/// Types `text` into the focused input.  Returns whether an input has the
+/// focus.
+fn insert_text(tree: &mut Tree, events: &mut Vec<AppEvent>, text: &str) -> bool {
+    let Some(id) = focused_input(tree) else { return false };
+    tree.multitap.reset();
+    let Some(n) = tree.node_mut(id) else { return false };
+    let mut changed = false;
+    for ch in text.chars().filter(|ch| mode_takes(n.mode, *ch)) {
+        let len = n.text.chars().count();
+        if len >= n.max_len as usize {
+            break;
         }
-        if changed {
-            events.push(AppEvent::InputChanged { widget: id, value: n.text.clone() });
-        }
-        true
-    })
+        let cur = (n.cursor as usize).min(len);
+        let at = n.text.char_indices().nth(cur).map_or(n.text.len(), |(i, _)| i);
+        n.text.insert(at, ch);
+        n.cursor = (cur + 1) as u16;
+        changed = true;
+    }
+    if changed {
+        events.push(AppEvent::InputChanged { widget: id, value: n.text.clone() });
+    }
+    true
 }
 
 // ----------------------------------------------------------------- touch
@@ -710,6 +748,19 @@ fn dispatch_locked(tree: &mut Tree, key: Key, now_ms: u64, events: &mut Vec<AppE
         events.push(AppEvent::Key { widget: None, key });
         return Dispatch::Consumed;
     }
+    if multitap_input(tree).is_none() {
+        tree.picker.close();
+    }
+    if tree.picker.is_open() {
+        match tree.picker.key(key) {
+            Pick::Stay | Pick::Closed => return Dispatch::Consumed,
+            Pick::Char(ch) => {
+                insert_text(tree, events, ch.encode_utf8(&mut [0; 4]));
+                return Dispatch::Consumed;
+            }
+            Pick::Pass | Pick::Ignored => {}
+        }
+    }
     match key {
         Key::Line(1) => return Dispatch::Background,
         Key::VolumeUp | Key::VolumeDown | Key::Mute | Key::Speaker | Key::Headset => return Dispatch::Ignored,
@@ -788,6 +839,11 @@ fn dispatch_locked(tree: &mut Tree, key: Key, now_ms: u64, events: &mut Vec<AppE
                 }
             }
             Some(WidgetKind::Input) => match key {
+                Key::Star if !crate::skin::is_touch(tree.model) && multitap_input(tree).is_some() => {
+                    tree.multitap.reset();
+                    tree.picker.open();
+                    return Dispatch::Consumed;
+                }
                 Key::Select => {
                     tree.multitap.reset();
                     let value = tree.node(id).map(|n| n.text.clone()).unwrap_or_default();

@@ -500,6 +500,18 @@ fn all_screens(model: Model) {
     r.store.update::<Update, _>(|u| u.trial = TrialBoot::None);
     r.ui.pump();
     assert_eq!(r.ui.screen_name(), "idle");
+    if model.wifi_adapter() {
+        r.store.update::<Network, _>(|n| n.wifi.adapter_update = Some(42));
+        r.shot("34-adapter-update");
+        assert_eq!(r.ui.screen_name(), "adapter-update");
+        r.store.update::<Network, _>(|n| {
+            n.wifi.adapter_update = None;
+            n.wifi.adapter_update_failure = Some(AdapterUpdateFailure::Lost);
+        });
+        r.shot("35-adapter-update-failed");
+        r.tap(Key::Select);
+        assert_eq!(r.ui.screen_name(), "idle");
+    }
 
     // Apps.
     let (view, _events) = sample_app(model);
@@ -1103,4 +1115,199 @@ fn alarm_clock_d80() {
     r.ui.pump();
     assert_eq!(r.ui.screen_name(), "alarm");
     r.shot("71-alarm-ringing");
+}
+
+/// Wi-Fi (D65 and D80) in each of its states: scanning, on Ethernet with
+/// networks found, connected, connecting, failed, and not connected; the
+/// entry of a passphrase (empty, mid-typing, the symbol picker, and shown
+/// in the clear), a saved network's screen (local and provisioned), its
+/// IP settings, a hidden network's form, the boot screen that waits for
+/// Wi-Fi, the network status, and no Wi-Fi.
+fn wifi_shots(model: Model) {
+    use opendeskphone_ui::Hit;
+    let mut r = Rig::new(model);
+    r.running();
+    r.store.update::<CallLog, _>(|l| l.missed_unseen = 0);
+    r.ui.pump();
+    let touch_skin = model == Model::D80;
+    // Row `n` of the list chosen: touched, or highlighted and selected.
+    let choose = |r: &mut Rig, n: u32| {
+        if touch_skin {
+            touch(r, Hit::Row { list: 0, row: n });
+        } else {
+            for _ in 0..n {
+                r.tap(Key::Down);
+            }
+            r.tap(Key::Select);
+        }
+    };
+    let back = |r: &mut Rig| {
+        if touch_skin {
+            touch(r, Hit::Key(Key::Cancel));
+        } else {
+            r.tap(Key::Cancel);
+        }
+    };
+    let ap = |ssid: &str, dbm: i16, security: WifiSecurity| WifiAp {
+        ssid: ssid.into(),
+        bssid: "02:00:00:00:00:01".into(),
+        signal_dbm: dbm,
+        freq_mhz: 2437,
+        security,
+    };
+    r.store.update::<Network, _>(|n| {
+        n.wifi.present = true;
+        n.wifi.scanning = true;
+    });
+    r.show("wifi");
+    r.shot("a0-wifi-scanning");
+    r.store.update::<Network, _>(|n| {
+        n.wifi.scanning = false;
+        n.wifi.scan = vec![
+            ap("Office", -48, WifiSecurity::Wpa2Personal),
+            ap("Guest", -60, WifiSecurity::Open),
+            ap("Corp-Secure", -66, WifiSecurity::Unsupported),
+            ap("Neighbor's Wi-Fi", -82, WifiSecurity::Wpa2Personal),
+        ];
+    });
+    r.shot("a1-wifi-ethernet");
+    choose(&mut r, 0);
+    assert_eq!(r.ui.screen_name(), "wifi-passphrase");
+    r.shot("a2-wifi-passphrase");
+    // "pal", the "l" still cycling (the clock stands still).
+    for key in [Key::Digit(7), Key::Digit(2), Key::Digit(5), Key::Digit(5), Key::Digit(5)] {
+        r.tap(key);
+    }
+    if touch_skin {
+        touch(&mut r, Hit::Custom(2));
+        r.shot("a2a-wifi-passphrase-shown");
+    } else {
+        r.shot("a2a-wifi-passphrase-typing");
+        r.tap(Key::Star);
+        for key in [Key::Down, Key::Right, Key::Right, Key::Right] {
+            r.tap(key);
+        }
+        r.shot("a2b-wifi-passphrase-symbols");
+        r.tap(Key::Select);
+        r.tap(Key::Soft(2));
+        r.shot("a2c-wifi-passphrase-shown");
+    }
+    back(&mut r);
+    r.store.update::<Network, _>(|n| {
+        n.uplink = Uplink::Wifi;
+        n.lan.up = false;
+        n.wifi.saved = vec![
+            WifiSaved { ssid: "Office".into(), security: WifiSecurity::Wpa2Personal, ..Default::default() },
+            WifiSaved {
+                ssid: "Branch".into(),
+                security: WifiSecurity::Wpa2Personal,
+                source: WifiSource::Provisioned,
+                ipv4: WifiIpv4::Static {
+                    address: Ipv4Addr::new(10, 1, 2, 30),
+                    prefix_len: 24,
+                    gateway: Some(Ipv4Addr::new(10, 1, 2, 1)),
+                    dns: vec![Ipv4Addr::new(10, 1, 2, 1)],
+                },
+                ..Default::default()
+            },
+        ];
+        n.wifi.status = WifiStatus::Connected { ssid: "Office".into(), bssid: "02:00:00:00:00:01".into(), signal_dbm: -48, freq_mhz: 2437 };
+    });
+    r.show("wifi");
+    r.shot("a3-wifi-connected");
+    r.store.update::<Network, _>(|n| n.wifi.status = WifiStatus::Connecting { ssid: "Office".into() });
+    r.shot("a4-wifi-connecting");
+    r.store.update::<Network, _>(|n| n.wifi.status = WifiStatus::Failed { ssid: "Office".into(), failure: WifiFailure::WrongPassphrase });
+    r.shot("a5-wifi-failed");
+    r.store.update::<Network, _>(|n| n.wifi.status = WifiStatus::Disconnected);
+    r.shot("a6-wifi-disconnected");
+    r.store.update::<Network, _>(|n| {
+        n.wifi.status = WifiStatus::Connected { ssid: "Office".into(), bssid: "02:00:00:00:00:01".into(), signal_dbm: -48, freq_mhz: 2437 }
+    });
+    choose(&mut r, 0);
+    assert_eq!(r.ui.screen_name(), "wifi-network");
+    r.shot("a7-wifi-saved");
+    back(&mut r);
+    r.show("wifi");
+    choose(&mut r, 1);
+    assert_eq!(r.ui.screen_name(), "wifi-network");
+    r.shot("a8-wifi-provisioned");
+    // Its IP settings: the second item after the state (it cannot be
+    // joined now: it is out of range, and joined is another).
+    if touch_skin {
+        touch(&mut r, Hit::Row { list: 0, row: 2 });
+    } else {
+        r.tap(Key::Digit(3));
+    }
+    assert_eq!(r.ui.screen_name(), "wifi-ip");
+    r.shot("a9-wifi-ip");
+    r.show("wifi");
+    // "Add hidden network", the last row: after the two saved and the
+    // three others found.
+    if touch_skin {
+        r.sim.touch_drag((400, 1000), (400, 300), 8);
+        r.ui.pump();
+    }
+    choose(&mut r, 5);
+    assert_eq!(r.ui.screen_name(), "wifi-hidden");
+    r.shot("b0-wifi-hidden");
+    r.show("network");
+    r.shot("b1-wifi-network-menu");
+    r.store.update::<Network, _>(|n| n.ipv4.source = AddrSource::Dhcp);
+    r.show("home");
+    r.shot("b2-wifi-idle");
+    // The boot screen, waiting for the network over Wi-Fi: the Wi-Fi
+    // screen opens by itself, and the boot screen is under it.
+    r.store.update::<Network, _>(|n| {
+        n.phase = NetPhase::Down;
+        n.ipv4 = Default::default();
+        n.wifi.status = WifiStatus::Failed { ssid: "Office".into(), failure: WifiFailure::WrongPassphrase };
+    });
+    r.store.update::<System, _>(|s| s.phase = Phase::NetworkWait);
+    r.ui.pump();
+    r.ui.pump();
+    assert_eq!(r.ui.screen_name(), "wifi");
+    r.shot("b3-wifi-boot-opened");
+    back(&mut r);
+    assert_eq!(r.ui.screen_name(), "boot");
+    r.shot("b4-wifi-boot");
+    r.store.update::<System, _>(|s| s.phase = Phase::Running);
+    r.store.update::<Network, _>(|n| {
+        n.phase = NetPhase::Up;
+        n.ipv4 = Ipv4State { source: AddrSource::Dhcp, address: Some(Ipv4Addr::new(10, 0, 0, 23)), prefix_len: 24, ..Default::default() };
+        n.wifi.status = WifiStatus::Connected { ssid: "Office".into(), bssid: "02:00:00:00:00:01".into(), signal_dbm: -61, freq_mhz: 5180 };
+    });
+    r.ui.pump();
+    r.show("network");
+    if touch_skin {
+        touch(&mut r, Hit::Row { list: 0, row: 10 });
+    } else {
+        r.tap(Key::Up);
+        r.tap(Key::Select);
+    }
+    assert_eq!(r.ui.screen_name(), "network_status");
+    r.shot("b5-wifi-network-status");
+    r.store.update::<Network, _>(|n| n.wifi = Wifi::default());
+    r.show("wifi");
+    r.shot("b6-wifi-unavailable");
+}
+
+#[test]
+fn wifi() {
+    wifi_shots(Model::D65);
+}
+
+#[test]
+fn wifi_d80() {
+    wifi_shots(Model::D80);
+}
+
+#[test]
+fn wifi_d40() {
+    wifi_shots(Model::D40);
+}
+
+#[test]
+fn wifi_d70() {
+    wifi_shots(Model::D70);
 }

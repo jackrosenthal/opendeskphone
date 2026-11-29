@@ -134,6 +134,113 @@ impl Fd {
     }
 }
 
+impl Fd {
+    pub(crate) async fn read(&self, buf: &mut [u8]) -> io::Result<usize> {
+        self.read_with(|fd| {
+            // SAFETY: the pointer and length describe `buf`.
+            cvt_size(unsafe { libc::read(fd, buf.as_mut_ptr() as *mut libc::c_void, buf.len()) })
+        })
+        .await
+    }
+
+    /// Write what the descriptor takes now, without waiting.
+    pub(crate) fn try_write(&self, buf: &[u8]) -> io::Result<usize> {
+        // SAFETY: the pointer and length describe `buf`.
+        cvt_size(unsafe { libc::write(self.raw(), buf.as_ptr() as *const libc::c_void, buf.len()) })
+    }
+
+    pub(crate) async fn writable(&self) -> io::Result<()> {
+        self.0.writable().await?.clear_ready();
+        Ok(())
+    }
+}
+
+/// Open a serial port without making it the controlling terminal.
+pub(crate) fn open_tty(path: &std::path::Path) -> io::Result<OwnedFd> {
+    use std::os::unix::ffi::OsStrExt;
+    let c = std::ffi::CString::new(path.as_os_str().as_bytes()).map_err(|_| io::Error::from_raw_os_error(libc::EINVAL))?;
+    // SAFETY: `c` is a valid NUL-terminated string.
+    let fd = cvt(unsafe {
+        libc::open(c.as_ptr(), libc::O_RDWR | libc::O_NOCTTY | libc::O_NONBLOCK | libc::O_CLOEXEC)
+    })?;
+    // SAFETY: `fd` is a freshly opened descriptor that nothing else owns.
+    Ok(unsafe { OwnedFd::from_raw_fd(fd) })
+}
+
+/// Make a serial port raw (8N1, no flow control, no echo or line editing)
+/// at any rate, through `termios2`.
+pub(crate) fn set_tty_raw(fd: RawFd, baud: u32) -> io::Result<()> {
+    // SAFETY: zero is a valid bit pattern for `termios2`, which the call
+    // fills.
+    let mut t: libc::termios2 = unsafe { mem::zeroed() };
+    // SAFETY: TCGETS2 writes a `termios2`.
+    cvt(unsafe { libc::ioctl(fd, libc::TCGETS2 as _, &mut t) })?;
+    t.c_iflag &= !(libc::IGNBRK
+        | libc::BRKINT
+        | libc::PARMRK
+        | libc::ISTRIP
+        | libc::INLCR
+        | libc::IGNCR
+        | libc::ICRNL
+        | libc::IXON
+        | libc::IXOFF
+        | libc::IXANY);
+    t.c_oflag &= !libc::OPOST;
+    t.c_lflag &= !(libc::ECHO | libc::ECHONL | libc::ICANON | libc::ISIG | libc::IEXTEN);
+    t.c_cflag &= !(libc::CSIZE | libc::PARENB | libc::CSTOPB | libc::CRTSCTS | libc::CBAUD | (libc::CBAUD << libc::IBSHIFT));
+    t.c_cflag |= libc::CS8 | libc::CREAD | libc::CLOCAL | libc::BOTHER | (libc::BOTHER << libc::IBSHIFT);
+    t.c_ispeed = baud;
+    t.c_ospeed = baud;
+    t.c_cc[libc::VMIN] = 1;
+    t.c_cc[libc::VTIME] = 0;
+    // SAFETY: TCSETS2 reads a `termios2`.
+    cvt(unsafe { libc::ioctl(fd, libc::TCSETS2 as _, &t) })?;
+    Ok(())
+}
+
+/// Wait until the port has sent everything written to it.  Blocks for as
+/// long as that takes.
+pub(crate) fn tty_drain(fd: RawFd) -> io::Result<()> {
+    // SAFETY: plain tcdrain(3) on an open descriptor.
+    cvt(unsafe { libc::tcdrain(fd) })?;
+    Ok(())
+}
+
+/// Discard what the port has received and not yet been read.
+pub(crate) fn tty_flush_input(fd: RawFd) {
+    // SAFETY: plain tcflush(3) on an open descriptor.
+    unsafe { libc::tcflush(fd, libc::TCIFLUSH) };
+}
+
+/// Create a TAP interface, Ethernet frames without a packet header, that
+/// lives while the descriptor is open.
+pub(crate) fn open_tap(name: &str) -> io::Result<OwnedFd> {
+    if name.len() >= libc::IFNAMSIZ {
+        return Err(io::Error::from_raw_os_error(libc::EINVAL));
+    }
+    // SAFETY: the path is a valid NUL-terminated string.
+    let fd = cvt(unsafe { libc::open(c"/dev/net/tun".as_ptr(), libc::O_RDWR | libc::O_NONBLOCK | libc::O_CLOEXEC) })?;
+    // SAFETY: `fd` is a freshly opened descriptor that nothing else owns.
+    let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+    // SAFETY: zero is a valid bit pattern for `ifreq`.
+    let mut req: libc::ifreq = unsafe { mem::zeroed() };
+    for (d, s) in req.ifr_name.iter_mut().zip(name.bytes()) {
+        *d = s as libc::c_char;
+    }
+    req.ifr_ifru.ifru_flags = (libc::IFF_TAP | libc::IFF_NO_PI) as libc::c_short;
+    // SAFETY: TUNSETIFF reads and writes an `ifreq`.
+    cvt(unsafe { libc::ioctl(fd.as_raw_fd(), libc::TUNSETIFF as _, &mut req) })?;
+    Ok(fd)
+}
+
+/// Report link on a TAP interface, or none.
+pub(crate) fn set_tap_carrier(fd: RawFd, on: bool) -> io::Result<()> {
+    let v: libc::c_int = on.into();
+    // SAFETY: TUNSETCARRIER reads an `int`.
+    cvt(unsafe { libc::ioctl(fd, libc::TUNSETCARRIER as _, &v) })?;
+    Ok(())
+}
+
 /// Set the wall clock.  Uses the 64-bit time system call directly on 32-bit
 /// targets so the result does not depend on the C library's `time_t` width.
 pub fn set_realtime_clock(secs: i64, nanos: u32) -> io::Result<()> {

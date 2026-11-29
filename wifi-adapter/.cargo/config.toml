@@ -1,0 +1,13 @@
+[build]
+target = "riscv32imc-unknown-none-elf"
+
+[target.riscv32imc-unknown-none-elf]
+# The partition table has two app slots; the OTA data is erased so that
+# the bootloader starts the image just flashed.
+runner = "espflash flash --monitor --partition-table partitions.csv --erase-parts otadata"
+rustflags = ["-C", "link-arg=-Tlinkall.x", "-C", "force-frame-pointers"]
+
+[env]
+ESP_LOG = "info"
+# Whole Ethernet frames, with the 14-byte header.
+ESP_RADIO_CONFIG_WIFI_MTU = "1514"

@@ -361,6 +361,18 @@ fn fabricate(store: &Store, model: Model) {
             ];
         });
     }
+    if model.wifi() {
+        store.update::<st::Network, _>(|n| {
+            n.wifi.present = true;
+            n.wifi.saved = vec![st::WifiSaved {
+                ssid: "Office".into(),
+                security: st::WifiSecurity::Wpa2Personal,
+                hidden: false,
+                ipv4: st::WifiIpv4::Dhcp,
+                source: st::WifiSource::Provisioned,
+            }];
+        });
+    }
     if model.bluetooth() {
         store.update::<st::Bluetooth, _>(|b| {
             b.present = true;
@@ -370,6 +382,48 @@ fn fabricate(store: &Store, model: Model) {
             b.connected = "00:1B:DC:0F:A1:02".into();
         });
     }
+}
+
+fn wifi_scan() -> Vec<st::WifiAp> {
+    let ap = |ssid: &str, last: u8, signal_dbm, freq_mhz, security| st::WifiAp {
+        ssid: ssid.into(),
+        bssid: format!("a4:2b:b0:3c:5d:{last:02x}"),
+        signal_dbm,
+        freq_mhz,
+        security,
+    };
+    vec![
+        ap("Office", 0x10, -48, 5180, st::WifiSecurity::Wpa2Personal),
+        ap("Guest", 0x11, -61, 2437, st::WifiSecurity::Open),
+        ap("Lab 5G", 0x12, -67, 5745, st::WifiSecurity::Wpa2Personal),
+        ap("Badge Printer", 0x13, -72, 2412, st::WifiSecurity::Unsupported),
+        ap("Corner Café", 0x14, -84, 2462, st::WifiSecurity::Open),
+    ]
+}
+
+/// Joins `ssid` after a second, if Wi-Fi is the uplink.
+fn wifi_join(store: &Store, ssid: &str) {
+    if store.get::<st::Network>().uplink != st::Uplink::Wifi {
+        return;
+    }
+    store.update::<st::Network, _>(|n| n.wifi.status = st::WifiStatus::Connecting { ssid: ssid.into() });
+    let s = store.clone();
+    let ssid = ssid.to_owned();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(1));
+        s.update::<st::Network, _>(|n| {
+            if n.wifi.status != (st::WifiStatus::Connecting { ssid: ssid.clone() }) {
+                return;
+            }
+            let ap = n.wifi.scan.iter().find(|ap| ap.ssid == ssid);
+            n.wifi.status = st::WifiStatus::Connected {
+                bssid: ap.map_or_else(|| "a4:2b:b0:3c:5d:20".into(), |ap| ap.bssid.clone()),
+                signal_dbm: ap.map_or(-58, |ap| ap.signal_dbm),
+                freq_mhz: ap.map_or(2437, |ap| ap.freq_mhz),
+                ssid,
+            };
+        });
+    });
 }
 
 /// Runs a handler thread for one command domain.
@@ -588,7 +642,70 @@ fn spawn_handlers(store: &Store, hal: Hal, config: Arc<Mutex<ConfigStore>>) {
         Ok(Reply::Done)
     });
 
-    handle(store, Domain::Network, |_, _| Ok(Reply::Done));
+    // Wi-Fi: a scan finds a few made-up networks.  Saving a new network or
+    // connecting joins the network while Wi-Fi is the uplink (`--wifi`).
+    handle(store, Domain::Network, |store, c| {
+        let provisioned = |ssid: &str| {
+            store.get::<st::Network>().wifi.saved.iter().any(|n| n.ssid == ssid && n.source == st::WifiSource::Provisioned)
+        };
+        match c {
+            Command::WifiScan => {
+                store.update::<st::Network, _>(|n| n.wifi.scanning = true);
+                let s = store.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(1500));
+                    s.update::<st::Network, _>(|n| {
+                        n.wifi.scanning = false;
+                        n.wifi.scan = wifi_scan();
+                        n.wifi.last_scan_mono_ms = Some(st::clock::mono_ms());
+                    });
+                });
+            }
+            Command::WifiSave { ssid, security, passphrase: _, hidden, ipv4 } => {
+                if provisioned(ssid) {
+                    return Err(CommandError::Denied("the provisioning server set this network".into()));
+                }
+                let saved = st::WifiSaved {
+                    ssid: ssid.clone(),
+                    security: *security,
+                    hidden: *hidden,
+                    ipv4: ipv4.clone(),
+                    source: st::WifiSource::Local,
+                };
+                let new = store.update::<st::Network, _>(|n| match n.wifi.saved.iter_mut().find(|x| &x.ssid == ssid) {
+                    Some(x) => {
+                        *x = saved;
+                        false
+                    }
+                    None => {
+                        n.wifi.saved.insert(0, saved);
+                        true
+                    }
+                });
+                if new {
+                    wifi_join(store, ssid);
+                }
+            }
+            Command::WifiForget { ssid } => {
+                if provisioned(ssid) {
+                    return Err(CommandError::Denied("the provisioning server set this network".into()));
+                }
+                store.update::<st::Network, _>(|n| {
+                    n.wifi.saved.retain(|x| &x.ssid != ssid);
+                    let joined = match &n.wifi.status {
+                        st::WifiStatus::Connecting { ssid: s } | st::WifiStatus::Connected { ssid: s, .. } => s == ssid,
+                        _ => false,
+                    };
+                    if joined {
+                        n.wifi.status = st::WifiStatus::Disconnected;
+                    }
+                });
+            }
+            Command::WifiConnect { ssid } => wifi_join(store, ssid),
+            _ => {}
+        }
+        Ok(Reply::Done)
+    });
 
     handle(store, Domain::Paging, |store, c| {
         match c {
@@ -825,6 +942,9 @@ struct Args {
     /// Start with failed and stopped subsystems and a failed provisioning
     #[arg(long)]
     failing: bool,
+    /// Start with no LAN link, on Wi-Fi (built in, or through an adapter)
+    #[arg(long)]
+    wifi: bool,
     /// The web terminal's shell [default: /bin/brush, else /bin/sh]
     #[arg(long, value_name = "PROGRAM", env = "DPHONE_SHELL")]
     shell: Option<PathBuf>,
@@ -877,6 +997,21 @@ fn main() -> std::io::Result<()> {
             n.ipv4.gateway = addr.gateway;
             n.ipv4.lease_secs = 0;
             n.ipv4.dhcp_server = None;
+        });
+    }
+    if args.wifi && model.any_wifi() {
+        store.update::<st::Network, _>(|n| {
+            n.wifi.present = true;
+            n.lan = st::PortLink { up: false, speed: 0, full_duplex: false };
+            n.lldp = None;
+            n.vlan = st::VlanState::default();
+            n.uplink = st::Uplink::Wifi;
+            n.wifi.status = st::WifiStatus::Connected {
+                ssid: "Office".into(),
+                bssid: "a4:2b:b0:3c:5d:10".into(),
+                signal_dbm: -48,
+                freq_mhz: 5180,
+            };
         });
     }
     if args.failing {
