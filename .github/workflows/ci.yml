@@ -310,8 +310,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Rust 1.99
-        run: rustup toolchain install 1.99 --profile minimal --component rustfmt && rustup default 1.99
+      - name: Rust 1.100
+        run: rustup toolchain install 1.100 --profile minimal --component rustfmt && rustup default 1.100
 
       - name: cargo fmt --check
         run: |
@@ -330,8 +330,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Rust 1.99
-        run: rustup toolchain install 1.99 --profile minimal && rustup default 1.99
+      - name: Rust 1.100
+        run: rustup toolchain install 1.100 --profile minimal && rustup default 1.100
 
       - id: pins
         working-directory: open-dpma
@@ -361,10 +361,10 @@ jobs:
       # Rust runs only the xtask on the runner; the build and the tests run
       # in the test container.  (rustup is installed first where the
       # runner image has none.)
-      - name: Rust 1.99
+      - name: Rust 1.100
         run: |
           command -v rustup || { curl --proto '=https' -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none && echo "$HOME/.cargo/bin" >> "$GITHUB_PATH" && export PATH="$HOME/.cargo/bin:$PATH"; }
-          rustup toolchain install 1.99 --profile minimal && rustup default 1.99
+          rustup toolchain install 1.100 --profile minimal && rustup default 1.100
 
       # Keyed by what the image's tag covers (image_tag in
       # open-dpma/tools/src/container.rs), so that the xtask finds the image and

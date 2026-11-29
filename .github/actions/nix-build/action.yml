@@ -44,7 +44,7 @@ runs:
     # and each may use all of them.  The two directories are binary caches
     # of unsigned paths: earlier jobs' and earlier runs'.  A path that
     # cannot be taken from them after all is built instead.
-    - uses: cachix/install-nix-action@v31
+    - uses: cachix/install-nix-action@v32
       with:
         extra_nix_config: |
           extra-substituters = file://${{ runner.temp }}/nix/in?trusted=1 file://${{ runner.temp }}/nix/cache?trusted=1
