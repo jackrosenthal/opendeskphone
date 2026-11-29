@@ -121,17 +121,17 @@ in
 
   brush = crate {
     pname = "brush-shell";
-    version = "0.4.0";
-    srcHash = "sha256-XkwEa86Rn7WACUxD+BrgoiEG/CBjYyh2giTAhqyJOsU=";
-    vendorHash = "sha256-7VtzTLqnPp7zdXEcCZRTqDyUh3iXhiATb/uAadF6tx0=";
+    version = "0.5.0";
+    srcHash = "sha256-khsju0Da5Ajjjj4x+I72ktJh7ksjesEo5ZqOdrobM4U=";
+    vendorHash = "sha256-XCTtR7dkF/OL6r+bfEWW/55HCfUh0OCiHWJdOY5Klu0=";
     bin = "brush";
   };
 
   coreutils = crate {
     pname = "coreutils";
-    version = "0.12.0";
-    srcHash = "sha256-PLeCAp+Lat2LhL66B9FM9j7/pf77Qheb9wFB9LIWmyw=";
-    vendorHash = "sha256-LROC0h9frPGNPeIIAC5Y4iy34Igb7lTVw2jcT79zuzo=";
+    version = "0.13.0";
+    srcHash = "sha256-PGkm6I+rY7yOHQzIMgFEh6WhpKwhqcIRLoTzvnhE1PA=";
+    vendorHash = "sha256-GoZxP1s2eZf94NVzG9QphvPcq9sLSbudLX6PtAD1vDA=";
     cargoArgs = [
       "--no-default-features"
       "--features"
