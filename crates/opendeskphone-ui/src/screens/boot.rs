@@ -19,12 +19,9 @@ use crate::gfx::Rgb;
 use opendeskphone_state::{Health, HealthStatus, NetPhase, Phase, ProvisionPhase, Skin, Subsystem, UpdatePhase, Uplink, WifiStatus};
 
 /// The title band of a base screen: [`widgets::title_bar`], without the
-/// back button it has on the touch skin.  (Also the ringing alarm's: there
-/// it is the alarm's buttons that take it down.)
+/// way back (the touch skin's back button, the other skins' X).  (Also the
+/// ringing alarm's: there it is the alarm's buttons that take it down.)
 pub(crate) fn title_band(c: &mut Canvas, th: &Theme, r: IRect, title: &str) {
-    if !th.touch() {
-        return widgets::title_bar(c, th, r, title);
-    }
     c.fill(r, th.title_bg);
     let text = IRect { x: r.x + th.title_pad, w: r.w - 2 * th.title_pad, ..r };
     c.text_in(th.font(Font::Title), text, title, th.title_fg, HAlign::Left);

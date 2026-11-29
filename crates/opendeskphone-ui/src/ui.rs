@@ -4,7 +4,7 @@ use crate::appview::{AppEvent, AppView};
 use crate::gfx::{Canvas, HAlign, IRect};
 use crate::screens::app::AppScreen;
 use crate::screens::calls::{CallScreen, Dialer, Purpose};
-use crate::screens::{boot, idle, menus, side, Cx, Nav, Screen, Soft, Tag};
+use crate::screens::{boot, draw_screen, idle, menus, side, Cx, Nav, Screen, Soft, Tag};
 use crate::skin::Theme;
 use crate::wallpaper::{self, Backdrop};
 use crate::strings as tr;
@@ -552,6 +552,11 @@ impl Stack {
     }
     fn top_ref(&self) -> &dyn Screen {
         self.stack.last().unwrap_or(&self.base).as_ref()
+    }
+    /// Whether the top screen's title bar ends in an X, which line key 1
+    /// presses.
+    fn close_x(&self, cx: &Cx) -> bool {
+        !cx.th.touch() && !self.stack.is_empty() && self.top_ref().title_bar(cx).is_some()
     }
 
     fn push(&mut self, cx: &Cx, s: Box<dyn Screen>) {
@@ -1228,6 +1233,7 @@ impl Ui {
         if self.nav.kind == BaseKind::Update || adapter_cover(&self.store.snapshot()).is_some() {
             return;
         }
+        let key = if key == Key::Line(1) && self.with_cx(|nav, cx| nav.close_x(cx)) { Key::Cancel } else { key };
         // A notice on screen takes Select, Cancel, and the softkeys.
         if matches!(key, Key::Select | Key::Cancel | Key::Soft(_)) {
             let top = self.store.read::<ds::Ui, _>(|u| u.notices.last().map(|n| n.id));
@@ -1634,6 +1640,7 @@ impl Ui {
         c.set_press(self.press);
         let pressed = self.touched.filter(|_| self.press.is_some());
         let mut press_to_white = None;
+        let close_x = self.nav.close_x(&cx);
         let top = self.nav.stack.last_mut().unwrap_or(&mut self.nav.base);
         // The configured wallpaper and palette, unless the screen is shown
         // with a wallpaper of its own (the boot screen, and the theme
@@ -1697,7 +1704,7 @@ impl Ui {
             // The regions to touch are those of this picture.
             c.clear_hits();
             if top.full_screen() {
-                top.draw(&cx, c, bounds);
+                draw_screen(&mut **top, &cx, c, bounds, close_x);
             } else {
                 // The whole frame gets a background first: the softkey shapes
                 // and the line-key tabs sit on it.
@@ -1730,18 +1737,18 @@ impl Ui {
                         }
                     };
                     let (area, _) = bounds.split_bottom(rows * th.softkey_h);
-                    top.draw(&cx, c, area);
+                    draw_screen(&mut **top, &cx, c, area, close_x);
                     widgets::soft_buttons(c, th, &keys);
                 } else if top.softkey_bar(&cx) {
                     let (area, _) = bounds.split_bottom(th.softkey_h);
-                    top.draw(&cx, c, area);
+                    draw_screen(&mut **top, &cx, c, area, close_x);
                     let labels = match top.raw_softkeys(&cx) {
                         Some(l) => l,
                         None => soft_slots(&top.softkeys(&cx), self.nav.soft_page).map(|(_, l)| l),
                     };
                     widgets::softkey_bar(c, th, &labels);
                 } else {
-                    top.draw(&cx, c, bounds);
+                    draw_screen(&mut **top, &cx, c, bounds, close_x);
                 }
             }
 

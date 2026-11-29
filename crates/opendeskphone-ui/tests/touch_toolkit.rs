@@ -270,7 +270,7 @@ fn the_main_button_is_not_green_or_red_on_any_theme() {
             changed.push(w.id);
             let mut c = Canvas::new(800, 1280, false);
             c.clear(th.bg);
-            widgets::title_bar(&mut c, th, IRect::new(0, 0, 800, th.title_h), w.name);
+            widgets::title_bar(&mut c, th, IRect::new(0, 0, 800, th.title_h), w.name, false);
             let styles = [ButtonStyle::Secondary, ButtonStyle::Primary, ButtonStyle::Call, ButtonStyle::Destructive, ButtonStyle::On];
             for (i, style) in styles.into_iter().enumerate() {
                 widgets::button_styled(&mut c, th, IRect::new(40, 140 + i as i32 * 120, 400, 96), &format!("{style:?}"), style, Hit::Nothing);

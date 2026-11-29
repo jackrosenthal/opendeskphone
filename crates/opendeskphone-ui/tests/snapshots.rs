@@ -1145,7 +1145,7 @@ fn wifi_shots(model: Model) {
         if touch_skin {
             touch(r, Hit::Key(Key::Cancel));
         } else {
-            r.tap(Key::Soft(4));
+            r.tap(Key::Cancel);
         }
     };
     let ap = |ssid: &str, dbm: i16, security: WifiSecurity| WifiAp {

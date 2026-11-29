@@ -89,6 +89,16 @@ pub(crate) trait Screen: Send {
     fn tag(&self) -> Tag {
         Tag::Plain
     }
+    /// The title of the title bar that the navigator draws above the
+    /// screen ([`draw_screen`]), if the screen has one.  On the phones with
+    /// keys, the bar of a screen with a screen to go back to ends in an X,
+    /// and line key 1, beside the X, is [`Key::Cancel`].
+    fn title_bar(&self, _cx: &Cx) -> Option<String> {
+        None
+    }
+    /// Draws in the title bar, over `free`, the part that the bar's title
+    /// begins in and that its buttons and X leave.
+    fn draw_in_title_bar(&mut self, _cx: &Cx, _c: &mut Canvas, _free: IRect) {}
     /// The softkey actions (any number; the navigator pages beyond four).
     fn softkeys(&self, _cx: &Cx) -> Vec<Soft> {
         Vec::new()
@@ -227,6 +237,20 @@ pub(crate) trait Screen: Send {
     }
 }
 
+/// Draws `s` in `area`, under its title bar ([`Screen::title_bar`]), if it
+/// has one, which ends in an X when `close_x` says so.
+pub(crate) fn draw_screen(s: &mut dyn Screen, cx: &Cx, c: &mut Canvas, area: IRect, close_x: bool) {
+    match s.title_bar(cx) {
+        Some(title) => {
+            let (bar, body) = area.split_top(cx.th.title_h);
+            let free = widgets::title_bar(c, cx.th, bar, &title, close_x);
+            s.draw_in_title_bar(cx, c, free);
+            s.draw(cx, c, body);
+        }
+        None => s.draw(cx, c, area),
+    }
+}
+
 // ------------------------------------------------------------------ menu
 
 pub(crate) type Action = Box<dyn Fn(&Cx) -> Nav + Send>;
@@ -303,20 +327,22 @@ impl Menu {
 }
 
 impl Screen for Menu {
+    fn title_bar(&self, _cx: &Cx) -> Option<String> {
+        Some(self.title.clone())
+    }
     fn name(&self) -> String {
         self.name.into()
     }
     fn softkeys(&self, cx: &Cx) -> Vec<Soft> {
-        // Touch: an item is touched, and the title bar has the way back.
+        // Touch: an item is touched.
         if cx.th.touch() {
             return Vec::new();
         }
-        vec![soft(1, tr::SELECT), soft(0, ""), soft(0, ""), soft(4, tr::BACK)]
+        vec![soft(1, tr::SELECT)]
     }
     fn softkey(&mut self, cx: &Cx, id: u32) -> Nav {
         match id {
             1 => self.activate(cx, self.st.selected),
-            4 => Nav::Pop,
             _ => Nav::Stay,
         }
     }
@@ -351,18 +377,16 @@ impl Screen for Menu {
             _ => Nav::Ignored,
         }
     }
-    fn draw(&mut self, cx: &Cx, c: &mut Canvas, area: IRect) {
+    fn draw(&mut self, cx: &Cx, c: &mut Canvas, body: IRect) {
         let th = cx.th;
-        c.fill(area, th.bg);
-        let (title, body) = area.split_top(th.title_h);
-        widgets::title_bar(c, th, title, &self.title);
+        c.fill(body, th.bg);
         let items = (self.build)(cx);
         // Touch: no row is the selected one (there is no cursor), and the
         // rows have no numbers (there are no digit keys): an icon, or the
         // title's inset.
         let numbered = self.numbered && !th.touch();
         let num_w = if numbered {
-            if th.gray { 15 } else { area.w / 10 }
+            if th.gray { 15 } else { body.w / 10 }
         } else if th.touch() && items.iter().any(|it| it.icon.is_some()) {
             th.back_w
         } else if th.touch() {
@@ -537,6 +561,9 @@ impl EditScreen {
 }
 
 impl Screen for EditScreen {
+    fn title_bar(&self, _cx: &Cx) -> Option<String> {
+        Some(self.title.clone())
+    }
     fn name(&self) -> String {
         self.name.into()
     }
@@ -617,11 +644,9 @@ impl Screen for EditScreen {
             },
         }
     }
-    fn draw(&mut self, cx: &Cx, c: &mut Canvas, area: IRect) {
+    fn draw(&mut self, cx: &Cx, c: &mut Canvas, body: IRect) {
         let th = cx.th;
-        c.fill(area, th.bg);
-        let (title, body) = area.split_top(th.title_h);
-        widgets::title_bar(c, th, title, &self.title);
+        c.fill(body, th.bg);
         if th.touch() {
             return self.draw_touch(cx, c, body);
         }
@@ -683,18 +708,11 @@ impl Info {
 }
 
 impl Screen for Info {
+    fn title_bar(&self, _cx: &Cx) -> Option<String> {
+        Some(self.title.clone())
+    }
     fn name(&self) -> String {
         self.name.into()
-    }
-    fn softkeys(&self, cx: &Cx) -> Vec<Soft> {
-        // Touch: the title bar has the way back.
-        if cx.th.touch() {
-            return Vec::new();
-        }
-        vec![soft(0, ""), soft(0, ""), soft(0, ""), soft(4, tr::BACK)]
-    }
-    fn softkey(&mut self, _cx: &Cx, _id: u32) -> Nav {
-        Nav::Pop
     }
     fn drag(&mut self, cx: &Cx, _from: Option<Hit>, _dx: i32, dy: i32) -> Nav {
         let len = (self.build)(cx).len();
@@ -715,11 +733,9 @@ impl Screen for Info {
             _ => Nav::Ignored,
         }
     }
-    fn draw(&mut self, cx: &Cx, c: &mut Canvas, area: IRect) {
+    fn draw(&mut self, cx: &Cx, c: &mut Canvas, body: IRect) {
         let th = cx.th;
-        c.fill(area, th.bg);
-        let (title, body) = area.split_top(th.title_h);
-        widgets::title_bar(c, th, title, &self.title);
+        c.fill(body, th.bg);
         let rows = (self.build)(cx);
         // Stock (color): 32-pixel rows from y 42 with a hairline under
         // each, text inset 15 pixels.
@@ -968,16 +984,18 @@ impl Level {
 }
 
 impl Screen for Level {
+    fn title_bar(&self, _cx: &Cx) -> Option<String> {
+        Some(self.title.clone())
+    }
     fn name(&self) -> String {
         "level".into()
     }
     fn softkeys(&self, cx: &Cx) -> Vec<Soft> {
-        // Touch: the buttons are by the slider, and the title bar has the
-        // way back.
+        // Touch: the buttons are by the slider.
         if cx.th.touch() {
             return Vec::new();
         }
-        vec![soft(1, "\u{2013}"), soft(2, "+"), soft(0, ""), soft(4, tr::BACK)]
+        vec![soft(1, "\u{2013}"), soft(2, "+")]
     }
     fn tap(&mut self, cx: &Cx, hit: Hit, x: i32, _y: i32) -> Nav {
         match hit {
@@ -1009,7 +1027,7 @@ impl Screen for Level {
         match id {
             1 => self.adjust(cx, -1),
             2 => self.adjust(cx, 1),
-            _ => return Nav::Pop,
+            _ => {}
         }
         Nav::Stay
     }
@@ -1022,11 +1040,9 @@ impl Screen for Level {
         }
         Nav::Stay
     }
-    fn draw(&mut self, cx: &Cx, c: &mut Canvas, area: IRect) {
+    fn draw(&mut self, cx: &Cx, c: &mut Canvas, body: IRect) {
         let th = cx.th;
-        c.fill(area, th.bg);
-        let (title, body) = area.split_top(th.title_h);
-        widgets::title_bar(c, th, title, &self.title);
+        c.fill(body, th.bg);
         let level = self.shown.unwrap_or_else(|| (self.get)(cx));
         if th.touch() {
             return self.draw_touch(cx, c, body, level);
@@ -1096,7 +1112,7 @@ mod tests {
 
     fn redraw(s: &mut dyn Screen, cx: &Cx, c: &mut Canvas, area: IRect) {
         c.clear_hits();
-        s.draw(cx, c, area);
+        draw_screen(s, cx, c, area, false);
     }
 
     #[test]

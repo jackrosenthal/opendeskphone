@@ -22,7 +22,6 @@ use std::sync::{Arc, Mutex};
 const SK_CHOOSE: u32 = 1;
 const SK_SCAN: u32 = 2;
 const SK_CONNECT: u32 = 3;
-const SK_BACK: u32 = 4;
 
 /// The signal bars at the right of a row: their number, and the signal
 /// in dBm each one needs to be lit.
@@ -462,6 +461,15 @@ fn draw_row(cx: &Cx, c: &mut Canvas, r: IRect, row: Row, selected: bool) {
 }
 
 impl Screen for WifiScreen {
+    fn title_bar(&self, _cx: &Cx) -> Option<String> {
+        Some(tr::WIFI.into())
+    }
+    fn draw_in_title_bar(&mut self, cx: &Cx, c: &mut Canvas, free: IRect) {
+        let w = &cx.st.network.wifi;
+        if w.present && w.scanning {
+            bluetooth::searching(c, cx.th, free, cx.now_ms, tr::WIFI_SCANNING);
+        }
+    }
     fn name(&self) -> String {
         "wifi".into()
     }
@@ -477,32 +485,28 @@ impl Screen for WifiScreen {
     }
 
     fn softkeys(&self, cx: &Cx) -> Vec<Soft> {
-        // Touch: the rows are touched, the scan has the button across the
-        // bottom, and the title bar the way back.
+        // Touch: the rows are touched, and the scan has the button across
+        // the bottom.
         if cx.th.touch() {
             return Vec::new();
         }
         let n = &cx.st.network;
         let blank = || soft(0, "");
-        let back = soft(SK_BACK, tr::BACK);
         if !n.wifi.present {
-            return vec![blank(), blank(), blank(), back];
+            return Vec::new();
         }
         let scan = if n.wifi.scanning { blank() } else { soft(SK_SCAN, tr::WIFI_SCAN) };
         let rows = rows(&n.wifi);
         match rows[self.current(&rows)] {
-            Row::Saved(s, _) if can_connect(n, &s.ssid) => vec![soft(SK_CHOOSE, tr::SELECT), scan, soft(SK_CONNECT, tr::CONNECT), back],
-            Row::Saved(..) | Row::Hidden => vec![soft(SK_CHOOSE, tr::SELECT), scan, blank(), back],
-            Row::Found(a) if a.security == WifiSecurity::Unsupported => vec![blank(), scan, blank(), back],
-            Row::Found(_) => vec![soft(SK_CHOOSE, tr::WIFI_JOIN), scan, blank(), back],
+            Row::Saved(s, _) if can_connect(n, &s.ssid) => vec![soft(SK_CHOOSE, tr::SELECT), scan, soft(SK_CONNECT, tr::CONNECT)],
+            Row::Saved(..) | Row::Hidden => vec![soft(SK_CHOOSE, tr::SELECT), scan],
+            Row::Found(a) if a.security == WifiSecurity::Unsupported => vec![blank(), scan],
+            Row::Found(_) => vec![soft(SK_CHOOSE, tr::WIFI_JOIN), scan],
         }
     }
 
     fn softkey(&mut self, cx: &Cx, id: u32) -> Nav {
         let n = &cx.st.network;
-        if id == SK_BACK {
-            return Nav::Pop;
-        }
         if !n.wifi.present {
             return Nav::Stay;
         }
@@ -552,18 +556,13 @@ impl Screen for WifiScreen {
         Nav::Stay
     }
 
-    fn draw(&mut self, cx: &Cx, c: &mut Canvas, area: IRect) {
+    fn draw(&mut self, cx: &Cx, c: &mut Canvas, mut body: IRect) {
         let th = cx.th;
         let w = &cx.st.network.wifi;
-        c.fill(area, th.bg);
-        let (title, mut body) = area.split_top(th.title_h);
-        widgets::title_bar(c, th, title, tr::WIFI);
+        c.fill(body, th.bg);
         if !w.present {
             let (text, hint) = if th.touch() { (tr::WIFI_UNAVAILABLE, tr::WIFI_UNAVAILABLE_HINT) } else { (tr::WIFI_UNAVAILABLE, "") };
             return bluetooth::message(c, th, body, text, hint);
-        }
-        if w.scanning {
-            bluetooth::searching(c, th, title, cx.now_ms, tr::WIFI_SCANNING);
         }
         if th.touch() {
             let (rest, buttons) = menus::bottom_buttons(th, body, 1);
@@ -667,6 +666,9 @@ fn forget_action(ssid: String) -> impl Fn(&Cx) -> Nav + Send + 'static {
 }
 
 impl Screen for SavedScreen {
+    fn title_bar(&self, cx: &Cx) -> Option<String> {
+        self.menu.title_bar(cx)
+    }
     fn name(&self) -> String {
         self.menu.name()
     }
