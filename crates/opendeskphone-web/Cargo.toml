@@ -38,7 +38,7 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["tls12"
 x509-cert = { version = "0.3", default-features = false, features = ["builder", "pem", "std"] }
 p256 = { version = "0.14", default-features = false, features = ["ecdsa", "pkcs8", "pem", "std"] }
 sha2 = { version = "0.11", default-features = false }
-base64 = { version = "0.22", default-features = false, features = ["std"] }
+base64 = { version = "0.23", default-features = false, features = ["std"] }
 # `/metrics`: the Prometheus project's own client library, used for its
 # OpenMetrics text encoder (measured at about 12 KiB on the ARM target).
 prometheus-client = "0.24"

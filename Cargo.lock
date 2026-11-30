@@ -1364,7 +1364,7 @@ name = "dpma-proto"
 version = "3.1.1"
 dependencies = [
  "aes 0.9.4",
- "base64 0.22.1",
+ "base64 0.23.1",
  "cbc 0.2.1",
  "dpma-bytes",
  "getrandom 0.4.3",
@@ -1394,7 +1394,7 @@ name = "dpma-tests"
 version = "3.1.1"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
+ "base64 0.23.1",
  "bstr",
  "clap",
  "dpma-proto",
@@ -3253,7 +3253,7 @@ name = "opendeskphone-sip"
 version = "3.1.1"
 dependencies = [
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "bytes",
  "getrandom 0.4.3",
  "log",
@@ -3325,7 +3325,7 @@ dependencies = [
 name = "opendeskphone-web"
 version = "3.1.1"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "brotli",
  "buffa",
  "buffa-codegen",
