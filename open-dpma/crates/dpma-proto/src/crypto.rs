@@ -678,7 +678,7 @@ mod tests {
 
     #[test]
     fn rsa_common_password() {
-        use rand::SeedableRng;
+        use rand_chacha::rand_core::SeedableRng;
         use rsa::traits::PublicKeyParts;
         let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(7);
         for bits in [512, 1024, 2048] {

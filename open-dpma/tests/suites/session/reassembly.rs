@@ -14,7 +14,6 @@ use dpma_proto::headers::{
 };
 use dpma_tests::harness::Ctx;
 use dpma_tests::sim::Phone;
-use rand::Rng;
 
 /// A hand-made chunk: sequence, finished, body.
 type Part<'a> = (u32, bool, &'a str);
@@ -61,7 +60,7 @@ pub fn run(ctx: &mut Ctx) -> Result<()> {
     // No X-Digium-User-Agent (the test identify routes the chunks).
     opts.digium_ua_header = false;
     let phone = Phone::start(opts)?;
-    let base: u32 = rand::thread_rng().gen_range(100000..900000);
+    let base: u32 = rand::random_range(100000..900000);
     let c = &mut ctx.c;
     let some = |s: &str| Some(BString::from(s));
 

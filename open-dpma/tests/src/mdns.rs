@@ -16,7 +16,6 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Result};
-use rand::Rng;
 use socket2::{Domain, Protocol, Socket, Type};
 
 /// The mDNS group.
@@ -267,7 +266,7 @@ pub fn query(name: &str, qtype: u16, iface: Ipv4Addr, wait: Duration) -> Result<
     s.set_multicast_ttl_v4(255)?;
     s.bind(&SocketAddr::V4(SocketAddrV4::new(iface, 0)).into())?;
     let s: UdpSocket = s.into();
-    let id: u16 = rand::thread_rng().gen();
+    let id: u16 = rand::random();
     s.send_to(
         &build_query(name, qtype, id),
         SocketAddrV4::new(GROUP, PORT),

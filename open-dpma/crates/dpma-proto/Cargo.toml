@@ -27,5 +27,4 @@ x509-cert = { workspace = true, features = ["builder", "hazmat", "pem"] }
 # For the examples, which run the protocol over a SIP stack.
 rsipstack = "0.8.4"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
-rand.workspace = true
 rand_chacha.workspace = true

@@ -9,7 +9,6 @@ use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context, Result};
 use bstr::{BString, ByteSlice};
-use rand::Rng;
 use rsa::RsaPrivateKey;
 use serde_json::json;
 
@@ -256,7 +255,7 @@ impl Phone {
         let state = State {
             session: client::Session::new(opts.mac.as_bytes()),
             key: None,
-            next_id: rand::thread_rng().gen_range(1..=50000),
+            next_id: rand::random_range(1..=50000),
         };
         Phone {
             shared: Arc::new(Shared {

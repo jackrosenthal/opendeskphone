@@ -30,7 +30,7 @@ pub fn wait_until(timeout: Duration, interval: Duration, mut f: impl FnMut() -> 
 /// `n` random bytes as lowercase hex.
 pub fn token_hex(n: usize) -> String {
     let mut b = vec![0u8; n];
-    rand::RngCore::fill_bytes(&mut rand::thread_rng(), &mut b);
+    rand::fill(&mut b[..]);
     hex::encode(b)
 }
 
