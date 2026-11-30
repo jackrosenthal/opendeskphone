@@ -1402,7 +1402,7 @@ dependencies = [
  "libc",
  "rand 0.10.4",
  "regex",
- "roxmltree 0.21.2",
+ "roxmltree",
  "rsa 0.10.0",
  "rsipstack",
  "serde_json",
@@ -3130,7 +3130,7 @@ dependencies = [
  "md-5",
  "prost",
  "protox",
- "roxmltree 0.20.0",
+ "roxmltree",
  "serde_json",
  "test-inputs",
 ]
@@ -4251,12 +4251,6 @@ dependencies = [
  "serde_json",
  "syn 3.0.10",
 ]
-
-[[package]]
-name = "roxmltree"
-version = "0.20.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6c20b6793b5c2fa6553b250154b78d6d0db37e72700ae35fad9387a46f487c97"
 
 [[package]]
 name = "roxmltree"
@@ -5558,7 +5552,7 @@ dependencies = [
  "kurbo",
  "log",
  "pico-args",
- "roxmltree 0.21.2",
+ "roxmltree",
  "simplecss",
  "siphasher",
  "skrifa",
