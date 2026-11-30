@@ -12,7 +12,7 @@ clap = { version = "4", features = ["derive", "env"] }
 eff = { path = "../eff" }
 jffs2-image = { path = "../jffs2-image" }
 md-5 = "0.11"
-miniz_oxide = "0.8"
+miniz_oxide = "0.9"
 opendeskphone-recovery = { path = "../opendeskphone-recovery" }
 sha1 = "0.11"
 

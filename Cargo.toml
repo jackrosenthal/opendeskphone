@@ -77,7 +77,7 @@ aes = "0.9"
 cbc = { version = "0.2", features = ["alloc", "block-padding"] }
 getrandom = { version = "0.4", features = ["sys_rng"] }
 md-5 = { version = "0.11", features = ["oid"] }
-miniz_oxide = "0.8"
+miniz_oxide = "0.9"
 rand = "0.10"
 rand_chacha = "0.10"
 rsa = { version = "0.10", features = ["sha1", "pkcs1v15", "hazmat"] }

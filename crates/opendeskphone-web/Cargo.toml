@@ -30,7 +30,7 @@ tower-service = "0.3"
 serde = "1"
 serde_json = "1"
 getrandom = "0.4"
-miniz_oxide = "0.8"
+miniz_oxide = "0.9"
 crc32fast = { version = "1", default-features = false, features = ["std"] }
 rustls = { version = "0.23", default-features = false, features = ["std", "tls12"] }
 rustls-rustcrypto = { version = "0.1.0-pre.0", default-features = false, features = ["std", "tls12"] }
@@ -54,8 +54,8 @@ protox = "0.10"
 prost = "0.14"
 connectrpc-build = "0.9"
 buffa-codegen = "0.9"
-miniz_oxide = "0.8"
-brotli = { version = "8", default-features = false, features = ["std"] }
+miniz_oxide = "0.9"
+brotli = { version = "9", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 # The command lines of the examples.
