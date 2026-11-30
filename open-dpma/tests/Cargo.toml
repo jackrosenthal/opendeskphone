@@ -20,7 +20,7 @@ rsipstack = "0.8.4"
 rsa.workspace = true
 roxmltree = "0.21"
 serde_json.workspace = true
-socket2 = { version = "0.5", features = ["all"] }
+socket2 = { version = "0.6", features = ["all"] }
 tokio = { version = "1", features = ["rt-multi-thread", "time", "sync", "net"] }
 tokio-util = "0.7"
 ureq = { version = "3", default-features = false }
