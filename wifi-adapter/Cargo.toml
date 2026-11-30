@@ -5,7 +5,7 @@ resolver = "3"
 
 [package]
 name = "opendeskphone-wifi-adapter"
-version = "3.1.1"
+version = "3.2.0"
 edition = "2024"
 license = "GPL-2.0-or-later"
 authors = ["Jack Rosenthal <jack@rosenth.al>"]

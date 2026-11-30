@@ -104,7 +104,7 @@ impl Capability {
     /// The capability an import of a component stands for: `Ok(None)` for
     /// the interfaces every app has, an error for something that is not
     /// an interface of the phone.  `import` is the import's name, e.g.,
-    /// `opendeskphone:app/ui@3.1.1`.
+    /// `opendeskphone:app/ui@3.2.0`.
     pub fn of_import(import: &str) -> Result<Option<Capability>, ManifestError> {
         let unknown = || ManifestError::UnknownImport(import.to_string());
         let interface = import

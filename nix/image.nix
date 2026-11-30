@@ -33,10 +33,10 @@
   cacert,
   wireless-regdb,
   apps ? null,
-  version, # e.g., "3.1.1"
+  version, # e.g., "3.2.0"
 }:
 let
-  # Stock-style version string: 3_1_1.
+  # Stock-style version string: 3_2_0.
   wireVersion = lib.replaceStrings [ "." ] [ "_" ] version;
 
   models = {

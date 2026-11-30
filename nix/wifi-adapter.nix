@@ -18,7 +18,7 @@ let
 in
 (rust.buildCargo {
   pname = "opendeskphone-wifi-adapter";
-  version = "3.1.1";
+  version = "3.2.0";
   src = lib.fileset.toSource {
     inherit root;
     fileset = lib.fileset.unions [

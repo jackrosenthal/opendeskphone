@@ -450,7 +450,7 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
 name = "opendeskphone-espwifi"
-version = "3.1.1"
+version = "3.2.0"
 dependencies = [
  "cobs",
  "crc",
@@ -458,7 +458,7 @@ dependencies = [
 
 [[package]]
 name = "opendeskphone-hal"
-version = "3.1.1"
+version = "3.2.0"
 dependencies = [
  "libc",
  "log",
@@ -468,7 +468,7 @@ dependencies = [
 
 [[package]]
 name = "opendeskphone-state"
-version = "3.1.1"
+version = "3.2.0"
 dependencies = [
  "log",
  "serde",
@@ -476,14 +476,14 @@ dependencies = [
 
 [[package]]
 name = "opendeskphone-svg"
-version = "3.1.1"
+version = "3.2.0"
 dependencies = [
  "resvg",
 ]
 
 [[package]]
 name = "opendeskphone-ui"
-version = "3.1.1"
+version = "3.2.0"
 dependencies = [
  "bytemuck",
  "fontdue",
@@ -496,7 +496,7 @@ dependencies = [
 
 [[package]]
 name = "phone-models"
-version = "3.1.1"
+version = "3.2.0"
 dependencies = [
  "clap",
  "opendeskphone-hal",
