@@ -690,8 +690,7 @@ impl Machine {
             std::fs::read(&self.files.identity_cert),
             std::fs::read(&self.files.identity_key),
         ) {
-            if let Ok(private_key) =
-                rsa::RsaPrivateKey::from_pkcs1_pem(&String::from_utf8_lossy(&key))
+            if let Ok(private_key) = rsa::PrivateKey::from_pkcs1_pem(&String::from_utf8_lossy(&key))
             {
                 return Ok(PhoneIdentity {
                     certificate_pem: cert,

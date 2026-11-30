@@ -72,7 +72,7 @@
 //!    signed with the key of the next one in the chain: RSA PKCS#1 v1.5
 //!    with SHA-1 or SHA-256 (sha1WithRSAEncryption or
 //!    sha256WithRSAEncryption), the same algorithm in the signed part as
-//!    outside it, and an RSA key of 512 to 4096 bits (the `rsa` crate's
+//!    outside it, and an RSA key of 512 to 8192 bits (the `rsa` crate's
 //!    limit).  Anything else is "certificate signature failure".  The trust
 //!    anchor's own signature is not checked.
 //!
@@ -155,10 +155,10 @@ impl Certificate {
         let mut reader = SliceReader::new(der).ok()?;
         Header::decode(&mut reader).ok()?;
         let tbs = reader.tlv_bytes().ok()?.to_vec();
-        let t = &cert.tbs_certificate;
-        let basic_constraints = t.get::<BasicConstraints>().ok()?.map(|(_, e)| e);
-        let key_usage = t.get::<KeyUsage>().ok()?.map(|(_, e)| e);
-        let key = decode_key(&t.subject_public_key_info);
+        let t = cert.tbs_certificate();
+        let basic_constraints = t.get_extension::<BasicConstraints>().ok()?.map(|(_, e)| e);
+        let key_usage = t.get_extension::<KeyUsage>().ok()?.map(|(_, e)| e);
+        let key = decode_key(t.subject_public_key_info());
         Some(Certificate {
             der: der.to_vec(),
             tbs,
@@ -183,7 +183,7 @@ impl Certificate {
     /// `strtoll(BN_bn2dec(serial))` (so a value too large saturates), or
     /// None when it is negative.
     fn serial(&self) -> Option<i64> {
-        let b = self.cert.tbs_certificate.serial_number.as_bytes();
+        let b = self.cert.tbs_certificate().serial_number().as_bytes();
         if b.first().is_some_and(|&x| x & 0x80 != 0) {
             return None;
         }
@@ -197,10 +197,8 @@ impl Certificate {
 
     /// Does the subject match the issuer name?
     fn self_issued(&self) -> bool {
-        names_match(
-            &self.cert.tbs_certificate.subject,
-            &self.cert.tbs_certificate.issuer,
-        )
+        let t = self.cert.tbs_certificate();
+        names_match(t.subject(), t.issuer())
     }
 }
 
@@ -213,10 +211,10 @@ fn names_match(a: &Name, b: &Name) -> bool {
         )
         .then(|| v.value())
     }
-    a.0.len() == b.0.len()
-        && a.0.iter().zip(&b.0).all(|(x, y)| {
-            x.0.len() == y.0.len()
-                && x.0.iter().zip(y.0.iter()).all(|(v, w)| {
+    a.len() == b.len()
+        && a.iter_rdn().zip(b.iter_rdn()).all(|(x, y)| {
+            x.len() == y.len()
+                && x.iter().zip(y.iter()).all(|(v, w)| {
                     v.oid == w.oid
                         && match (text(&v.value), text(&w.value)) {
                             (Some(s), Some(t)) => s == t,
@@ -231,7 +229,7 @@ fn decode_key(spki: &x509_cert::spki::SubjectPublicKeyInfoOwned) -> Option<Publi
     if spki.algorithm.oid != rsa::pkcs1::ALGORITHM_OID {
         return Some(PublicKey::Other);
     }
-    let k = rsa::pkcs1::RsaPublicKey::from_der(spki.subject_public_key.as_bytes()?).ok()?;
+    let k = rsa::pkcs1::RsaPublicKeyRef::from_der(spki.subject_public_key.as_bytes()?).ok()?;
     Some(PublicKey::Rsa(RsaKey::from_be_bytes(
         k.modulus.as_bytes(),
         k.public_exponent.as_bytes(),

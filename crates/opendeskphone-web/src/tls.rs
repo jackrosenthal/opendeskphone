@@ -10,14 +10,20 @@ use std::io;
 use std::str::FromStr;
 use std::sync::Arc;
 use std::time::Duration;
-use x509_cert::builder::{Builder, CertificateBuilder, Profile};
+use x509_cert::builder::profile::BuilderProfile;
+use x509_cert::builder::{self, Builder, CertificateBuilder};
+use x509_cert::certificate::TbsCertificate;
 use x509_cert::der::Encode;
 use x509_cert::der::asn1::{Ia5String, UtcTime};
-use x509_cert::ext::pkix::SubjectAltName;
 use x509_cert::ext::pkix::name::GeneralName;
+use x509_cert::ext::pkix::{
+    AuthorityKeyIdentifier, BasicConstraints, KeyUsage, KeyUsages, SubjectAltName,
+    SubjectKeyIdentifier,
+};
+use x509_cert::ext::{Extension, ToExtension};
 use x509_cert::name::Name;
 use x509_cert::serial_number::SerialNumber;
-use x509_cert::spki::SubjectPublicKeyInfoOwned;
+use x509_cert::spki::{SubjectPublicKeyInfoOwned, SubjectPublicKeyInfoRef};
 use x509_cert::time::{Time, Validity};
 
 // The phone has no clock until SNTP answers, so the certificate's validity
@@ -39,6 +45,47 @@ fn new_key() -> io::Result<SigningKey> {
         }
     }
     Err(err("could not generate a key"))
+}
+
+/// The profile of the certificate: a self-signed leaf for `name`.
+struct Leaf {
+    subject: Name,
+    name: Ia5String,
+}
+
+impl BuilderProfile for Leaf {
+    fn get_issuer(&self, subject: &Name) -> Name {
+        subject.clone()
+    }
+
+    fn get_subject(&self) -> Name {
+        self.subject.clone()
+    }
+
+    fn build_extensions(
+        &self,
+        spk: SubjectPublicKeyInfoRef<'_>,
+        issuer_spk: SubjectPublicKeyInfoRef<'_>,
+        tbs: &TbsCertificate,
+    ) -> builder::Result<Vec<Extension>> {
+        let subject = tbs.subject();
+        let mut extensions = Vec::new();
+        extensions.push(SubjectKeyIdentifier::try_from(spk)?.to_extension(subject, &extensions)?);
+        extensions.push(
+            AuthorityKeyIdentifier::try_from(issuer_spk)?.to_extension(subject, &extensions)?,
+        );
+        let basic = BasicConstraints {
+            ca: false,
+            path_len_constraint: None,
+        };
+        extensions.push(basic.to_extension(subject, &extensions)?);
+        let usage =
+            KeyUsages::DigitalSignature | KeyUsages::NonRepudiation | KeyUsages::KeyAgreement;
+        extensions.push(KeyUsage(usage).to_extension(subject, &extensions)?);
+        let san = SubjectAltName(vec![GeneralName::DnsName(self.name.clone())]);
+        extensions.push(san.to_extension(subject, &extensions)?);
+        Ok(extensions)
+    }
 }
 
 /// Makes a self-signed certificate for `key`.
@@ -63,31 +110,20 @@ fn self_signed(key: &SigningKey, hostname: &str) -> io::Result<Vec<u8>> {
             .map(Time::UtcTime)
             .map_err(err)
     };
-    let validity = Validity {
-        not_before: time(NOT_BEFORE)?,
-        not_after: time(NOT_AFTER)?,
+    let validity = Validity::new(time(NOT_BEFORE)?, time(NOT_AFTER)?);
+    let spki = SubjectPublicKeyInfoOwned::from_key(key.verifying_key()).map_err(err)?;
+    let profile = Leaf {
+        subject,
+        name: Ia5String::new(&cn).map_err(err)?,
     };
-    let spki = SubjectPublicKeyInfoOwned::from_key(*key.verifying_key()).map_err(err)?;
-    let profile = Profile::Leaf {
-        issuer: subject.clone(),
-        enable_key_agreement: true,
-        enable_key_encipherment: false,
-        include_subject_key_identifier: true,
-    };
-    let mut builder = CertificateBuilder::new(
+    let builder = CertificateBuilder::new(
         profile,
         SerialNumber::new(&serial).map_err(err)?,
         validity,
-        subject,
         spki,
-        key,
     )
     .map_err(err)?;
-    let san = SubjectAltName(vec![GeneralName::DnsName(
-        Ia5String::new(&cn).map_err(err)?,
-    )]);
-    builder.add_extension(&san).map_err(err)?;
-    let cert = builder.build::<DerSignature>().map_err(err)?;
+    let cert = builder.build::<_, DerSignature>(key).map_err(err)?;
     cert.to_der().map_err(err)
 }
 
@@ -148,8 +184,8 @@ mod tests {
         use x509_cert::der::Decode;
         let cert = x509_cert::Certificate::from_der(&c1).unwrap();
         assert!(
-            cert.tbs_certificate
-                .subject
+            cert.tbs_certificate()
+                .subject()
                 .to_string()
                 .contains("d60-test")
         );

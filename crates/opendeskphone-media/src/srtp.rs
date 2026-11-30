@@ -5,7 +5,7 @@
 //! driver for it.  No MKI, no key lifetime, key derivation rate 0.
 
 use aes::Aes128;
-use aes::cipher::{BlockEncrypt, KeyInit, generic_array::GenericArray};
+use aes::cipher::{BlockCipherEncrypt, KeyInit};
 use hmac::{Hmac, Mac};
 use sha1::Sha1;
 
@@ -171,7 +171,7 @@ fn aes_cm(cipher: &Aes128, iv: &[u8; 16], data: &mut [u8]) {
     let mut ctr = *iv;
     for (i, chunk) in data.chunks_mut(16).enumerate() {
         ctr[14..16].copy_from_slice(&(i as u16).to_be_bytes());
-        let mut block = GenericArray::clone_from_slice(&ctr);
+        let mut block = ctr.into();
         cipher.encrypt_block(&mut block);
         for (d, k) in chunk.iter_mut().zip(block.iter()) {
             *d ^= k;
@@ -181,7 +181,7 @@ fn aes_cm(cipher: &Aes128, iv: &[u8; 16], data: &mut [u8]) {
 
 /// The SRTP key derivation function with index 0 (derivation rate 0).
 fn derive(master: &MasterKey, label: u8, out: &mut [u8]) {
-    let cipher = Aes128::new(GenericArray::from_slice(&master.key));
+    let cipher = Aes128::new(&master.key.into());
     let mut iv = [0u8; 16];
     iv[..SALT_LEN].copy_from_slice(&master.salt);
     iv[7] ^= label;
@@ -204,9 +204,9 @@ impl Keys {
         derive(master, first_label + 1, &mut auth);
         derive(master, first_label + 2, &mut salt);
         Self {
-            cipher: Aes128::new(GenericArray::from_slice(&key)),
+            cipher: Aes128::new(&key.into()),
             salt,
-            mac: <HmacSha1 as Mac>::new_from_slice(&auth).expect("HMAC takes any key length"),
+            mac: <HmacSha1 as KeyInit>::new_from_slice(&auth).expect("HMAC takes any key length"),
         }
     }
 
@@ -438,9 +438,7 @@ mod tests {
     /// RFC 3711 appendix B.2: AES-CM keystream.
     #[test]
     fn rfc3711_keystream() {
-        let cipher = Aes128::new(GenericArray::from_slice(&hex(
-            "2B7E151628AED2A6ABF7158809CF4F3C",
-        )));
+        let cipher = Aes128::new_from_slice(&hex("2B7E151628AED2A6ABF7158809CF4F3C")).unwrap();
         let mut iv = [0u8; 16];
         iv[..14].copy_from_slice(&hex("F0F1F2F3F4F5F6F7F8F9FAFBFCFD"));
         let mut ks = [0u8; 48];

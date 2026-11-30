@@ -2,14 +2,16 @@
 //! a phone's key.
 
 use crate::{ProtoError, Result};
-use rsa::rand_core::OsRng;
-use rsa::traits::PublicKeyParts;
-use rsa::{BigUint, Pkcs1v15Encrypt, RsaPublicKey};
+use getrandom::SysRng;
+use rsa::{BoxedUint, Pkcs1v15Encrypt, PublicKey};
+use std::ops::RangeInclusive;
 
 /// An RSA public key (modulus and exponent, as decoded: any values).
 #[derive(Clone, PartialEq, Eq)]
 pub struct RsaKey {
-    key: RsaPublicKey,
+    /// Big endian, without leading zeros.
+    n: Vec<u8>,
+    e: Vec<u8>,
 }
 
 impl std::fmt::Debug for RsaKey {
@@ -23,23 +25,24 @@ impl RsaKey {
     /// allowed, as `BN_bin2bn` reads them).
     pub fn from_be_bytes(n: &[u8], e: &[u8]) -> RsaKey {
         RsaKey {
-            key: RsaPublicKey::new_unchecked(BigUint::from_bytes_be(n), BigUint::from_bytes_be(e)),
+            n: trimmed(n),
+            e: trimmed(e),
         }
     }
 
     /// The modulus, big endian, without leading zeros.
     pub fn n(&self) -> Vec<u8> {
-        trimmed(&self.key.n().to_bytes_be())
+        self.n.clone()
     }
 
     /// The public exponent, big endian, without leading zeros.
     pub fn e(&self) -> Vec<u8> {
-        trimmed(&self.key.e().to_bytes_be())
+        self.e.clone()
     }
 
     /// The length of the modulus in bits.
     pub fn bits(&self) -> usize {
-        self.key.n().bits()
+        BoxedUint::from_be_slice_vartime(&self.n).bit_width_vartime() as usize
     }
 
     /// The modulus length in octets.
@@ -47,11 +50,18 @@ impl RsaKey {
         self.bits().div_ceil(8)
     }
 
+    /// The key as `rsa` takes it.  Fails when the values make no key, or
+    /// the modulus has a size outside `bits`.
+    pub(crate) fn public_key(&self, bits: RangeInclusive<usize>) -> rsa::Result<PublicKey> {
+        let uint = BoxedUint::from_be_slice_vartime;
+        PublicKey::new_with_size_limits(uint(&self.n), uint(&self.e), bits)
+    }
+
     /// PKCS#1 v1.5 (type 2) encryption of `from`.  Fails when the key is
     /// unusable or `from` is too long for it.
     pub(crate) fn encrypt_pkcs1(&self, from: &[u8]) -> Result<Vec<u8>> {
-        self.key
-            .encrypt(&mut OsRng, Pkcs1v15Encrypt, from)
+        self.public_key(0..=usize::MAX)
+            .and_then(|key| key.encrypt(&mut SysRng, Pkcs1v15Encrypt, from))
             .map_err(|e| ProtoError::Crypto(e.to_string()))
     }
 }

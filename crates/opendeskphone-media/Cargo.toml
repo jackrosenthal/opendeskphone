@@ -10,9 +10,9 @@ publish = false
 [dependencies]
 opendeskphone-vpm = { path = "../opendeskphone-vpm" }
 libc = "0.2"
-aes = "0.8"
-hmac = "0.12"
-sha1 = "0.10"
+aes = "0.9"
+hmac = "0.13"
+sha1 = "0.11"
 # G.711 for every model, and G.722 for the D80, which has no DSP to run it.
 # Without its default features: no G.729 and no Opus, and so none of their
 # dependencies.

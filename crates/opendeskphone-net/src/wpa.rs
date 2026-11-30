@@ -2,7 +2,7 @@
 //! and group key handshakes of IEEE 802.11-2020 12.7, with CCMP as the
 //! pairwise cipher.
 
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use sha1::Sha1;
 
 use crate::state::ScanSecurity;
@@ -231,9 +231,9 @@ fn unwrap_key_data(kek: &[u8; 16], data: &[u8]) -> Option<Vec<u8>> {
     if data.len() < 24 || !data.len().is_multiple_of(8) {
         return None;
     }
-    let kw = aes_kw::KekAes128::from(*kek);
+    let kw = aes_kw::KwAes128::new(kek.into());
     let mut out = vec![0u8; data.len() - 8];
-    kw.unwrap(data, &mut out).ok()?;
+    kw.unwrap_key(data, &mut out).ok()?;
     Some(out)
 }
 
@@ -790,9 +790,9 @@ mod tests {
         let mut kd = hex("dd16000fac010200");
         kd.extend_from_slice(&[0x42; 16]);
         kd.extend_from_slice(&[0xdd, 0, 0, 0, 0, 0, 0, 0]);
-        let kw = aes_kw::KekAes128::from(ptk.kek);
+        let kw = aes_kw::KwAes128::new(&ptk.kek.into());
         let mut wrapped = vec![0u8; kd.len() + 8];
-        kw.wrap(&kd, &mut wrapped).unwrap();
+        kw.wrap_key(&kd, &mut wrapped).unwrap();
         let mut f = build_key(
             KI_VERSION_AES | KI_ACK | KI_MIC | KI_SECURE | KI_ENCRYPTED,
             3,

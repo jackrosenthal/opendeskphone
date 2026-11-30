@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context, Result};
 use bstr::{BString, ByteSlice};
-use rsa::RsaPrivateKey;
+use rsa::PrivateKey;
 use serde_json::json;
 
 use dpma_proto::headers as h;
@@ -169,7 +169,7 @@ pub enum SessionChoice {
 
 struct State {
     session: client::Session,
-    key: Option<RsaPrivateKey>,
+    key: Option<PrivateKey>,
     next_id: u32,
 }
 
@@ -865,7 +865,7 @@ impl Phone {
         Ok(())
     }
 
-    fn finish_handshake(&self, ex: &mut Exchange, key: RsaPrivateKey) {
+    fn finish_handshake(&self, ex: &mut Exchange, key: PrivateKey) {
         let Some(r) = ex.reply.as_mut() else { return };
         if !r.is_response("HandshakeResponse") {
             r.problems.push("expected a HandshakeResponse".into());
@@ -977,7 +977,7 @@ pub struct RequestBuilder<'p> {
     rtype: String,
     body: Vec<u8>,
     form: Option<Form>,
-    handshake: Option<(Vec<u8>, RsaPrivateKey)>,
+    handshake: Option<(Vec<u8>, PrivateKey)>,
     auth: Option<BString>,
     o: ReqOpts,
 }
@@ -1137,7 +1137,7 @@ impl<'p> RequestBuilder<'p> {
 
     /// Handshake: sends this certificate chain and recovers the common
     /// password with `key`, instead of the phone's identity.
-    pub fn handshake_body(mut self, body: impl AsRef<[u8]>, key: RsaPrivateKey) -> Self {
+    pub fn handshake_body(mut self, body: impl AsRef<[u8]>, key: PrivateKey) -> Self {
         self.handshake = Some((body.as_ref().to_vec(), key));
         self
     }

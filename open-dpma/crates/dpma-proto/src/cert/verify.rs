@@ -2,8 +2,9 @@
 //! with OpenSSL's error texts (`X509_verify_cert_error_string`).
 
 use super::{names_match, Certificate, PublicKey};
-use rsa::{BigUint, Pkcs1v15Sign, RsaPublicKey};
+use rsa::Pkcs1v15Sign;
 use sha2::Digest;
+use std::ops::RangeInclusive;
 use x509_cert::certificate::Version;
 use x509_cert::der::oid::ObjectIdentifier;
 
@@ -37,8 +38,8 @@ const HANDLED: [ObjectIdentifier; 9] = [
 const SHA1_WITH_RSA: ObjectIdentifier = oid("1.2.840.113549.1.1.5");
 const SHA256_WITH_RSA: ObjectIdentifier = oid("1.2.840.113549.1.1.11");
 
-/// The smallest RSA key that verifies signatures, in bits.
-const MIN_RSA_BITS: usize = 512;
+/// The sizes of the RSA keys that verify signatures, in bits.
+const RSA_BITS: RangeInclusive<usize> = 512..=rsa::PublicKey::MAX_SIZE;
 
 /// Verify `leaf` against the store, with `untrusted` the certificates the
 /// phone sent (which may include `leaf`).  Err holds the error text.
@@ -80,8 +81,8 @@ fn build_chain<'a>(
         }
         let issues_x = |c: &&Certificate| {
             names_match(
-                &c.cert.tbs_certificate.subject,
-                &x.cert.tbs_certificate.issuer,
+                c.cert.tbs_certificate().subject(),
+                x.cert.tbs_certificate().issuer(),
             ) && !chain.iter().any(|d| d.der == c.der)
         };
         let issuer = match store.iter().find(issues_x) {
@@ -104,9 +105,9 @@ fn build_chain<'a>(
 /// keyUsage.
 fn check_extensions(chain: &[&Certificate]) -> Result<(), &'static str> {
     for (i, c) in chain.iter().enumerate() {
-        let t = &c.cert.tbs_certificate;
-        if t.extensions
-            .iter()
+        let t = c.cert.tbs_certificate();
+        if t.extensions()
+            .into_iter()
             .flatten()
             .any(|e| e.critical && !HANDLED.contains(&e.extn_id))
         {
@@ -115,7 +116,7 @@ fn check_extensions(chain: &[&Certificate]) -> Result<(), &'static str> {
         if i == 0 {
             continue;
         }
-        let v1_anchor = i == chain.len() - 1 && t.version == Version::V1;
+        let v1_anchor = i == chain.len() - 1 && t.version() == Version::V1;
         match &c.basic_constraints {
             Some(bc) if bc.ca => {}
             None if v1_anchor => {}
@@ -143,17 +144,14 @@ fn signed_by(c: &Certificate, issuer: &Certificate) -> bool {
     let Some(PublicKey::Rsa(k)) = &issuer.key else {
         return false;
     };
-    let Ok(key) = RsaPublicKey::new(
-        BigUint::from_bytes_be(&k.n()),
-        BigUint::from_bytes_be(&k.e()),
-    ) else {
+    let Ok(key) = k.public_key(RSA_BITS) else {
         return false;
     };
-    let alg = &c.cert.signature_algorithm;
-    let Some(sig) = c.cert.signature.as_bytes() else {
+    let alg = c.cert.signature_algorithm();
+    let Some(sig) = c.cert.signature().as_bytes() else {
         return false;
     };
-    if k.bits() < MIN_RSA_BITS || *alg != c.cert.tbs_certificate.signature {
+    if alg != c.cert.tbs_certificate().signature() {
         return false;
     }
     let verified = if alg.oid == SHA1_WITH_RSA {

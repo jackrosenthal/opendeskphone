@@ -1,7 +1,7 @@
 //! A phone's side of a session with a server: what it keeps from the
 //! handshake and the requests built from that.
 
-use rsa::RsaPrivateKey;
+use rsa::PrivateKey;
 
 use crate::message::{Incoming, Message, Request};
 use crate::{crypto, types, ProtoError, Result};
@@ -132,7 +132,7 @@ impl Session {
     pub fn accept_handshake_response(
         &mut self,
         response: &Incoming,
-        private_key: &RsaPrivateKey,
+        private_key: &PrivateKey,
     ) -> Result<()> {
         let invalid = |what: &str| Err(ProtoError::Invalid(what.into()));
         if !response

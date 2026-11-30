@@ -18,7 +18,7 @@
 
 use eff::{EffHeader, EffWriter};
 use rsa::pkcs8::{DecodePrivateKey, DecodePublicKey};
-use rsa::{Pkcs1v15Sign, RsaPrivateKey, RsaPublicKey};
+use rsa::{Pkcs1v15Sign, PrivateKey, PublicKey};
 use sha1::{Digest, Sha1};
 use sha2::Sha256;
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -132,7 +132,7 @@ pub fn sign(zip: &[u8], key: &str, cert: &str) -> Result<Vec<u8>, String> {
         return Err("the archive to sign does not end with a directory that has no comment".into());
     };
 
-    let key = RsaPrivateKey::from_pkcs8_pem(key).map_err(|e| format!("the signing key: {e}"))?;
+    let key = PrivateKey::from_pkcs8_pem(key).map_err(|e| format!("the signing key: {e}"))?;
     let (label, cert) = rsa::pkcs8::Document::from_pem(cert)
         .map_err(|e| format!("the signing certificate: {e}"))?;
     let cert = crate::der::Certificate::parse(cert.as_bytes())
@@ -143,7 +143,7 @@ pub fn sign(zip: &[u8], key: &str, cert: &str) -> Result<Vec<u8>, String> {
     let signature = key
         .sign(Pkcs1v15Sign::new::<Sha1>(), &digest)
         .map_err(|e| format!("signing: {e}"))?;
-    let public = RsaPublicKey::from_public_key_der(cert.key)
+    let public = PublicKey::from_public_key_der(cert.key)
         .map_err(|e| format!("the signing certificate's key: {e}"))?;
     if public
         .verify(Pkcs1v15Sign::new::<Sha1>(), &digest, &signature)
@@ -226,7 +226,7 @@ pub fn sign_eff(
     if package.len() < 4 || package[..4] != *b"PK\x03\x04" {
         return Err("the payload of a D80 EFF must be an Android OTA package (zip)".into());
     }
-    let key = RsaPrivateKey::from_pkcs8_pem(key).map_err(|e| format!("the signing key: {e}"))?;
+    let key = PrivateKey::from_pkcs8_pem(key).map_err(|e| format!("the signing key: {e}"))?;
     // The signature covers the decrypted image minus the signature
     // itself.
     let mut signed = Vec::with_capacity(eff::envelope::INNER_LEN + package.len());
@@ -316,7 +316,7 @@ mod tests {
                 .windows(cert.as_bytes().len())
                 .any(|w| w == cert.as_bytes())
         );
-        let public = RsaPublicKey::from_public_key_der(
+        let public = PublicKey::from_public_key_der(
             crate::der::Certificate::parse(cert.as_bytes()).unwrap().key,
         )
         .unwrap();
@@ -404,8 +404,8 @@ mod tests {
 
         // openssl dgst -sha256 -verify, against the image and against one
         // byte of it changed.
-        let key = RsaPrivateKey::from_pkcs8_pem(KEY).unwrap();
-        let public = RsaPublicKey::from(&key);
+        let key = PrivateKey::from_pkcs8_pem(KEY).unwrap();
+        let public = PublicKey::from(&key);
         public
             .verify(
                 Pkcs1v15Sign::new::<Sha256>(),

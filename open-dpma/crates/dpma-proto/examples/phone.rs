@@ -28,7 +28,7 @@ async fn main() -> Result<(), Error> {
     let mac = args.next().unwrap_or_else(|| "0004f2aabbcc".into());
     let server: SocketAddr = server.parse()?;
     let certificates = std::fs::read(certificates)?;
-    let private_key = rsa::RsaPrivateKey::from_pkcs1_pem(&std::fs::read_to_string(key)?)?;
+    let private_key = rsa::PrivateKey::from_pkcs1_pem(&std::fs::read_to_string(key)?)?;
 
     let mut sip = Sip::start("127.0.0.1:0".parse()?).await?;
     let (server, me) = (uri("dpma", server), uri(&mac, sip.addr()));

@@ -20,7 +20,7 @@
 
 use crate::cbuf::c_bytes;
 use crate::{ProtoError, Result};
-use aes::cipher::{BlockDecryptMut, BlockEncryptMut, KeyIvInit};
+use aes::cipher::{BlockModeDecrypt, BlockModeEncrypt, KeyIvInit};
 use dpma_bytes::bformat;
 
 pub use crate::cert::PublicKey;
@@ -194,7 +194,7 @@ impl Encryptor {
         let whole = self.buf.len() / BLOCK_LEN * BLOCK_LEN;
         let mut out: Vec<u8> = self.buf.drain(..whole).collect();
         for block in out.as_chunks_mut::<BLOCK_LEN>().0 {
-            self.cipher.encrypt_block_mut(block.into());
+            self.cipher.encrypt_block(block.into());
         }
         Ok(out)
     }
@@ -202,10 +202,10 @@ impl Encryptor {
     /// Finish the stream: the last block, PKCS#7 padded.
     pub fn finish(mut self) -> Result<Vec<u8>> {
         let n = BLOCK_LEN - self.buf.len();
-        let mut block = std::mem::take(&mut self.buf);
-        block.resize(BLOCK_LEN, n as u8);
-        self.cipher.encrypt_block_mut(block.as_mut_slice().into());
-        Ok(block)
+        let mut block = [n as u8; BLOCK_LEN];
+        block[..self.buf.len()].copy_from_slice(&self.buf);
+        self.cipher.encrypt_block((&mut block).into());
+        Ok(block.to_vec())
     }
 }
 
@@ -230,7 +230,7 @@ pub fn decrypt(password: &[u8], salt: &[u8; SALT_LEN], cipher: &[u8]) -> Result<
     }
     let mut out = cipher.to_vec();
     for block in out.as_chunks_mut::<BLOCK_LEN>().0 {
-        dec.decrypt_block_mut(block.into());
+        dec.decrypt_block(block.into());
     }
     let n = usize::from(out[out.len() - 1]);
     if n == 0 || n > BLOCK_LEN {
@@ -332,7 +332,7 @@ pub fn encrypt_common_password(phone_key: &PublicKey, password: &[u8]) -> Result
 /// The phone's side of the handshake: recover the common password from
 /// `X-Digium-AppServer-Password` with the phone's private key.
 pub fn decrypt_common_password(
-    phone_key: &rsa::RsaPrivateKey,
+    phone_key: &rsa::PrivateKey,
     password_b64: impl AsRef<[u8]>,
 ) -> Result<Vec<u8>> {
     let cipher = base64_decode(password_b64);
@@ -426,7 +426,7 @@ pub fn base64_decode_max(text: impl AsRef<[u8]>, max: usize) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use aes::cipher::BlockEncryptMut;
+    use aes::cipher::BlockModeEncrypt;
 
     const PASS40: &[u8] = b"test-common-password-0123456789abcdefghi";
 
@@ -602,7 +602,7 @@ mod tests {
             let mut block = [0u8; 16];
             block[16 - last.len()..].copy_from_slice(last);
             let mut enc = Aes128CbcEnc::new(&key.into(), &iv.into());
-            enc.encrypt_block_mut((&mut block).into());
+            enc.encrypt_block((&mut block).into());
             block.to_vec()
         };
         for last in [&[2u8, 3][..], &[17], &[0]] {
@@ -614,7 +614,7 @@ mod tests {
             let (key, iv) = derive_key_iv(b"", &[2; 8]);
             let mut block = *b"empty\x0b\x0b\x0b\x0b\x0b\x0b\x0b\x0b\x0b\x0b\x0b";
             let mut enc = Aes128CbcEnc::new(&key.into(), &iv.into());
-            enc.encrypt_block_mut((&mut block).into());
+            enc.encrypt_block((&mut block).into());
             block
         };
         assert_eq!(decrypt(b"", &[2; 8], &c).unwrap(), b"empty");
@@ -682,10 +682,10 @@ mod tests {
         use rsa::traits::PublicKeyParts;
         let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(7);
         for bits in [512, 1024, 2048] {
-            let private = rsa::RsaPrivateKey::new(&mut rng, bits).unwrap();
+            let private = rsa::PrivateKey::new_unchecked(&mut rng, bits).unwrap();
             let public = PublicKey::Rsa(crate::rsakey::RsaKey::from_be_bytes(
-                &private.n().to_bytes_be(),
-                &private.e().to_bytes_be(),
+                &private.n_bytes(),
+                &private.e_bytes(),
             ));
             let pass = new_common_password().unwrap();
             assert_eq!(pass.len(), COMMON_PASSWORD_LEN);

@@ -13,20 +13,26 @@
 use std::sync::OnceLock;
 
 use base64::Engine;
+use getrandom::SysRng;
 use rsa::pkcs1v15::SigningKey;
 use rsa::pkcs8::DecodePrivateKey;
-use rsa::rand_core::OsRng;
 use rsa::traits::PublicKeyParts;
-use rsa::RsaPrivateKey;
+use rsa::PrivateKey;
 use x509_cert::attr::AttributeTypeAndValue;
-use x509_cert::builder::{Builder, CertificateBuilder, Profile};
+use x509_cert::builder::profile::BuilderProfile;
+use x509_cert::builder::{self, Builder, CertificateBuilder};
+use x509_cert::certificate::TbsCertificate;
 use x509_cert::der::asn1::{Any, PrintableStringRef, SetOfVec, Utf8StringRef};
 use x509_cert::der::oid::ObjectIdentifier;
 use x509_cert::der::pem::LineEnding;
 use x509_cert::der::EncodePem;
+use x509_cert::ext::pkix::{
+    AuthorityKeyIdentifier, BasicConstraints, KeyUsage, KeyUsages, SubjectKeyIdentifier,
+};
+use x509_cert::ext::{Extension, ToExtension};
 use x509_cert::name::{Name, RdnSequence, RelativeDistinguishedName};
 use x509_cert::serial_number::SerialNumber;
-use x509_cert::spki::SubjectPublicKeyInfoOwned;
+use x509_cert::spki::{SubjectPublicKeyInfoOwned, SubjectPublicKeyInfoRef};
 use x509_cert::time::{Time, Validity};
 
 use crate::{ProtoError, Result};
@@ -38,10 +44,10 @@ use super::{base64_text, pem_certificate_blocks, Certificate, DEFAULT_PHONE_CA};
 pub const DEFAULT_PHONE_CA_KEY: &[u8] = include_bytes!("../trust/cakey.pem");
 
 /// The provisioning CA private key of [`DEFAULT_PHONE_CA_KEY`].
-pub fn phone_ca_key() -> &'static RsaPrivateKey {
-    static KEY: OnceLock<RsaPrivateKey> = OnceLock::new();
+pub fn phone_ca_key() -> &'static PrivateKey {
+    static KEY: OnceLock<PrivateKey> = OnceLock::new();
     KEY.get_or_init(|| {
-        RsaPrivateKey::from_pkcs8_pem(
+        PrivateKey::from_pkcs8_pem(
             std::str::from_utf8(DEFAULT_PHONE_CA_KEY).expect("the embedded phone CA key is UTF-8"),
         )
         .expect("the embedded phone CA key parses")
@@ -66,8 +72,8 @@ pub fn phone_ca_certificate_pem() -> &'static [u8] {
             }
             let not_before = cert
                 .cert
-                .tbs_certificate
-                .validity
+                .tbs_certificate()
+                .validity()
                 .not_before
                 .to_unix_duration();
             if best.as_ref().is_none_or(|(t, _)| not_before > *t) {
@@ -87,8 +93,8 @@ pub fn phone_ca_subject() -> &'static Name {
         block_certificate(phone_ca_certificate_pem())
             .expect("the phone CA certificate parses")
             .cert
-            .tbs_certificate
-            .subject
+            .tbs_certificate()
+            .subject()
             .clone()
     })
 }
@@ -100,7 +106,7 @@ pub struct PhoneIdentity {
     /// The certificate, PEM (the Handshake body of the legacy form).
     pub certificate_pem: Vec<u8>,
     /// The private key of the certificate.
-    pub private_key: RsaPrivateKey,
+    pub private_key: PrivateKey,
 }
 
 impl PhoneIdentity {
@@ -121,14 +127,14 @@ impl PhoneIdentity {
     pub fn generate_with(
         not_before: std::time::SystemTime,
         not_after: std::time::SystemTime,
-        issuer: Option<(&RsaPrivateKey, &Name)>,
+        issuer: Option<(&PrivateKey, &Name)>,
     ) -> Result<PhoneIdentity> {
-        let key = RsaPrivateKey::new(&mut OsRng, 512)
+        let key = PrivateKey::new_unchecked(&mut SysRng, 512)
             .map_err(|e| ProtoError::Invalid(format!("RSA key generation failed: {}", e)))?;
-        let validity = Validity {
-            not_before: Time::try_from(not_before).map_err(|e| invalid("notBefore", e))?,
-            not_after: Time::try_from(not_after).map_err(|e| invalid("notAfter", e))?,
-        };
+        let validity = Validity::new(
+            Time::try_from(not_before).map_err(|e| invalid("notBefore", e))?,
+            Time::try_from(not_after).map_err(|e| invalid("notAfter", e))?,
+        );
         Ok(PhoneIdentity {
             certificate_pem: mint_certificate(&key, SerialNumber::from(0x55u64), validity, issuer)?,
             private_key: key,
@@ -185,23 +191,62 @@ pub(crate) fn phone_subject() -> Result<Name> {
                 .map_err(|e| invalid(oid, e))?,
         )
     };
-    Ok(RdnSequence(vec![
+    Ok(Name::hazmat_from_rdn_sequence(RdnSequence::from(vec![
         printable("2.5.4.6", "US")?,
         utf8("2.5.4.8", "CA")?,
         utf8("2.5.4.10", "Digium, Inc")?,
         utf8("2.5.4.3", "Digium Appserver")?,
-    ]))
+    ])))
+}
+
+/// The profile of the minted certificates.
+struct Leaf {
+    issuer: Name,
+    subject: Name,
+}
+
+impl BuilderProfile for Leaf {
+    fn get_issuer(&self, _subject: &Name) -> Name {
+        self.issuer.clone()
+    }
+
+    fn get_subject(&self) -> Name {
+        self.subject.clone()
+    }
+
+    fn build_extensions(
+        &self,
+        spk: SubjectPublicKeyInfoRef<'_>,
+        issuer_spk: SubjectPublicKeyInfoRef<'_>,
+        tbs: &TbsCertificate,
+    ) -> builder::Result<Vec<Extension>> {
+        let subject = tbs.subject();
+        let mut extensions = Vec::new();
+        extensions.push(SubjectKeyIdentifier::try_from(spk)?.to_extension(subject, &extensions)?);
+        extensions.push(
+            AuthorityKeyIdentifier::try_from(issuer_spk)?.to_extension(subject, &extensions)?,
+        );
+        let basic = BasicConstraints {
+            ca: false,
+            path_len_constraint: None,
+        };
+        extensions.push(basic.to_extension(subject, &extensions)?);
+        let usage =
+            KeyUsages::DigitalSignature | KeyUsages::NonRepudiation | KeyUsages::KeyEncipherment;
+        extensions.push(KeyUsage(usage).to_extension(subject, &extensions)?);
+        Ok(extensions)
+    }
 }
 
 /// Mints a `CERTIFICATE` PEM for `key`'s public key, signed with SHA-1 by
 /// `issuer`'s key (or by `key` itself, with its subject as the issuer,
-/// when `issuer` is `None`), with `serial` and `validity`, and the leaf
-/// profile's extensions.
+/// when `issuer` is `None`), with `serial` and `validity`, and the
+/// [`Leaf`] profile's extensions.
 pub(crate) fn mint_certificate(
-    key: &RsaPrivateKey,
+    key: &PrivateKey,
     serial: SerialNumber,
     validity: Validity,
-    issuer: Option<(&RsaPrivateKey, &Name)>,
+    issuer: Option<(&PrivateKey, &Name)>,
 ) -> Result<Vec<u8>> {
     let subject = phone_subject()?;
     let (signer_key, issuer_name) = match issuer {
@@ -209,24 +254,16 @@ pub(crate) fn mint_certificate(
         Some((k, n)) => (k, n.clone()),
     };
     let signer = SigningKey::<sha1::Sha1>::new(signer_key.clone());
-    let spki = SubjectPublicKeyInfoOwned::from_key(key.to_public_key())
+    let spki = SubjectPublicKeyInfoOwned::from_key(key.as_public_key())
         .map_err(|e| invalid("subject public key info", e))?;
-    let b = CertificateBuilder::new(
-        Profile::Leaf {
-            issuer: issuer_name,
-            enable_key_agreement: false,
-            enable_key_encipherment: true,
-            include_subject_key_identifier: true,
-        },
-        serial,
-        validity,
+    let profile = Leaf {
+        issuer: issuer_name,
         subject,
-        spki,
-        &signer,
-    )
-    .map_err(|e| invalid("certificate builder", e))?;
+    };
+    let b = CertificateBuilder::new(profile, serial, validity, spki)
+        .map_err(|e| invalid("certificate builder", e))?;
     let cert = b
-        .build::<rsa::pkcs1v15::Signature>()
+        .build::<_, rsa::pkcs1v15::Signature>(&signer)
         .map_err(|e| invalid("certificate", e))?;
     cert.to_pem(LineEnding::LF)
         .map(String::into_bytes)
@@ -234,8 +271,8 @@ pub(crate) fn mint_certificate(
 }
 
 /// Whether `cert` carries the public key of `ca_key`.
-fn has_ca_public_key(cert: &Certificate, ca_key: &RsaPrivateKey) -> bool {
-    let k = super::RsaKey::from_be_bytes(&ca_key.n().to_bytes_be(), &ca_key.e().to_bytes_be());
+fn has_ca_public_key(cert: &Certificate, ca_key: &PrivateKey) -> bool {
+    let k = super::RsaKey::from_be_bytes(&ca_key.n_bytes(), &ca_key.e_bytes());
     cert.public_key() == Some(&super::PublicKey::Rsa(k))
 }
 

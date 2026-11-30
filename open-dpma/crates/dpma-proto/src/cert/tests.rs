@@ -175,7 +175,7 @@ fn embedded_trust_material() {
     }
     let versions: Vec<_> = certs
         .iter()
-        .map(|c| c.cert.tbs_certificate.version)
+        .map(|c| c.cert.tbs_certificate().version())
         .collect();
     assert_eq!(versions, [Version::V3, Version::V1, Version::V3]);
     let ca: Vec<_> = certs
@@ -202,7 +202,7 @@ fn embedded_trust_material() {
         .map(Option::unwrap)
         .collect();
     assert_eq!(app.len(), 1);
-    assert_eq!(app[0].cert.tbs_certificate.version, Version::V1);
+    assert_eq!(app[0].cert.tbs_certificate().version(), Version::V1);
     assert_eq!(app[0].public_key().unwrap().rsa().unwrap().bits(), 512);
     let v = verify(&store, DEFAULT_APPSERVER_CERTIFICATE).unwrap();
     assert!(v.legacy);

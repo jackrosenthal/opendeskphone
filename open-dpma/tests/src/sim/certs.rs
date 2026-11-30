@@ -6,7 +6,7 @@ use std::sync::{Mutex, OnceLock};
 
 use anyhow::{Context, Result};
 use dpma_proto::cert::PhoneIdentity;
-use rsa::RsaPrivateKey;
+use rsa::PrivateKey;
 
 use super::phone::Form;
 
@@ -27,7 +27,7 @@ impl Identity {
     }
 
     /// The private key of the phone's certificate.
-    pub fn key(&self) -> RsaPrivateKey {
+    pub fn key(&self) -> PrivateKey {
         self.phone.private_key.clone()
     }
 }

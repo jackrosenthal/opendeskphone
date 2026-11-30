@@ -129,7 +129,7 @@ impl Link {
     pub fn accept_handshake(
         &self,
         resp: &Incoming,
-        key: &rsa::RsaPrivateKey,
+        key: &rsa::PrivateKey,
     ) -> Result<(), DpmaError> {
         self.state
             .lock()

@@ -17,7 +17,7 @@
 //! that the phone sees whether it already runs the image without fetching
 //! it.  [`Image::read`] reads them, for the phone and the server alike.
 
-use aes::cipher::{block_padding::NoPadding, BlockDecryptMut, KeyIvInit};
+use aes::cipher::{block_padding::NoPadding, BlockModeDecrypt, KeyIvInit};
 use md5::{Digest, Md5};
 use std::io::Read;
 
@@ -161,7 +161,7 @@ fn derive(passphrase: &[u8], salt: &[u8]) -> ([u8; 32], [u8; 16]) {
 /// Decrypts whole blocks in place.
 fn decrypt(key: &[u8; 32], iv: &[u8; 16], data: &mut [u8]) {
     cbc::Decryptor::<aes::Aes256>::new(key.into(), iv.into())
-        .decrypt_padded_mut::<NoPadding>(data)
+        .decrypt_padded::<NoPadding>(data)
         .expect("whole blocks");
 }
 
@@ -280,7 +280,7 @@ impl std::fmt::Display for ImageChecksum {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use aes::cipher::BlockEncryptMut;
+    use aes::cipher::BlockModeEncrypt;
 
     /// The start of an image for `model` whose update starts with `update`.
     fn image(model: &str, update: &[u8]) -> Vec<u8> {
@@ -299,7 +299,7 @@ mod tests {
         plain[INNER_LEN..].copy_from_slice(update);
         let len = plain.len();
         cbc::Encryptor::<aes::Aes256>::new(&key.into(), &iv.into())
-            .encrypt_padded_mut::<NoPadding>(&mut plain, len)
+            .encrypt_padded::<NoPadding>(&mut plain, len)
             .unwrap();
         let mut out = vec![0u8; LABEL_LEN];
         out[..10].copy_from_slice(format!("{model} 9_9_99").as_bytes());

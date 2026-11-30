@@ -24,7 +24,7 @@
 
 use crate::{Error, Result, bad};
 use aes::Aes256;
-use aes::cipher::{BlockDecrypt, BlockEncrypt, KeyInit, generic_array::GenericArray};
+use aes::cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
 use md5::{Digest, Md5};
 use std::io::{Read, Write};
 
@@ -223,7 +223,7 @@ impl<R: Read> EffReader<R> {
         let (key, iv) = derive(passphrase, &salt);
         let mut r = EffReader {
             inner,
-            cipher: Aes256::new(GenericArray::from_slice(&key)),
+            cipher: Aes256::new(&key.into()),
             prev: iv,
             header: EffHeader {
                 model: String::new(),
@@ -301,8 +301,7 @@ impl<R: Read> EffReader<R> {
         };
         for block in self.buf[..usable].as_chunks_mut::<BS>().0 {
             let ct: [u8; BS] = *block;
-            self.cipher
-                .decrypt_block(GenericArray::from_mut_slice(&mut block[..]));
+            self.cipher.decrypt_block(block.into());
             for (b, p) in block.iter_mut().zip(self.prev.iter()) {
                 *b ^= p;
             }
@@ -386,7 +385,7 @@ impl<W: Write> EffWriter<W> {
         inner.write_all(&salt)?;
         let mut w = EffWriter {
             inner,
-            cipher: Aes256::new(GenericArray::from_slice(&key)),
+            cipher: Aes256::new(&key.into()),
             prev: iv,
             pending: Vec::with_capacity(CHUNK + BS),
         };
@@ -399,8 +398,7 @@ impl<W: Write> EffWriter<W> {
             for (b, p) in block.iter_mut().zip(self.prev.iter()) {
                 *b ^= p;
             }
-            self.cipher
-                .encrypt_block(GenericArray::from_mut_slice(&mut block[..]));
+            self.cipher.encrypt_block(block.into());
             self.prev = *block;
         }
         self.inner.write_all(&self.pending[..upto])?;
