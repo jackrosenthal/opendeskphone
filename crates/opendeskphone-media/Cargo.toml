@@ -17,4 +17,4 @@ sha1 = "0.10"
 # Without its default features: no G.729 and no Opus, and so none of their
 # dependencies.
 audio-codec = { version = "0.4.14", default-features = false }
-getrandom = "0.2"
+getrandom = "0.4"

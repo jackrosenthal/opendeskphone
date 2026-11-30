@@ -29,7 +29,7 @@ futures-util = { version = "0.3", default-features = false }
 tower-service = "0.3"
 serde = "1"
 serde_json = "1"
-getrandom = "0.3"
+getrandom = "0.4"
 miniz_oxide = "0.8"
 crc32fast = { version = "1", default-features = false, features = ["std"] }
 rustls = { version = "0.23", default-features = false, features = ["std", "tls12"] }
@@ -68,4 +68,4 @@ opendeskphone-hal = { path = "../opendeskphone-hal" }
 tokio = { version = "1", features = ["rt", "net", "time", "sync", "macros", "io-util"] }
 buffa = { version = "0.9", default-features = false, features = ["std", "json"] }
 serde_json = "1"
-getrandom = "0.3"
+getrandom = "0.4"

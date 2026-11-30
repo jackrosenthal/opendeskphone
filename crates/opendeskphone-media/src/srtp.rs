@@ -92,7 +92,7 @@ impl MasterKey {
     /// A fresh random key.
     pub fn generate() -> Result<Self, SrtpError> {
         let mut raw = [0u8; KEY_LEN + SALT_LEN];
-        getrandom::getrandom(&mut raw).map_err(|_| SrtpError::Key)?;
+        getrandom::fill(&mut raw).map_err(|_| SrtpError::Key)?;
         Ok(Self::from_raw(&raw))
     }
 

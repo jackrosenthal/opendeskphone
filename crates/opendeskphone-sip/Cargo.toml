@@ -18,7 +18,7 @@ rsipstack = { version = "0.8.4", default-features = false, features = ["platform
 tokio = { version = "1", features = ["rt", "net", "time", "sync", "macros", "io-util"] }
 async-trait = "0.1"
 log = "0.4"
-getrandom = "0.3"
+getrandom = "0.4"
 base64 = "0.22"
 tokio-rustls = { version = "0.26", default-features = false, features = ["tls12"], optional = true }
 rustls = { version = "0.23", default-features = false, features = ["std", "tls12"], optional = true }

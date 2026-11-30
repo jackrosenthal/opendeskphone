@@ -52,7 +52,7 @@ fn fail(msg: &str) -> ProtoError {
 
 /// Fill `buf` from the operating system's random source.
 pub(crate) fn random_bytes(buf: &mut [u8]) -> Result<()> {
-    getrandom::getrandom(buf)
+    getrandom::fill(buf)
         .map_err(|e| ProtoError::Crypto(format!("random number generation failed: {}", e)))
 }
 

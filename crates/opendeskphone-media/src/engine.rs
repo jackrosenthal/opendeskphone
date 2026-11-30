@@ -488,7 +488,7 @@ pub struct EngineCore {
 fn random_u32() -> u32 {
     let mut b = [0u8; 4];
     // A failing random source only makes SSRCs predictable.
-    let _ = getrandom::getrandom(&mut b);
+    let _ = getrandom::fill(&mut b);
     u32::from_ne_bytes(b)
 }
 
