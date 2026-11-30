@@ -50,7 +50,7 @@ jobs:
   # toolchain, which comes from the public binary cache.
   build:
     name: ${{ matrix.name }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -101,7 +101,7 @@ jobs:
   rootfs:
     name: rootfs
     needs: build
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -140,7 +140,7 @@ jobs:
   d80:
     name: d80
     needs: build
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -172,7 +172,7 @@ jobs:
   model:
     name: ${{ matrix.model }}
     needs: rootfs
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -205,7 +205,7 @@ jobs:
   tests:
     name: tests
     needs: build
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -220,7 +220,7 @@ jobs:
   clippy:
     name: clippy
     needs: build
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -236,7 +236,7 @@ jobs:
   jffs2-mount:
     name: jffs2-mount
     needs: rootfs
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -252,7 +252,7 @@ jobs:
   checks:
     name: checks
     needs: [rootfs, d80, tests, clippy, jffs2-mount]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -274,7 +274,7 @@ jobs:
     name: cache
     needs: [build, rootfs, d80, tests, clippy, jffs2-mount]
     if: ${{ !cancelled() }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -305,7 +305,7 @@ jobs:
   # wallpaper.rs includes with include!.
   fmt:
     name: rustfmt
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
@@ -323,7 +323,7 @@ jobs:
 
   open-dpma-versions:
     name: Pinned Asterisk versions
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     outputs:
       majors: ${{ steps.pins.outputs.majors }}
@@ -349,9 +349,9 @@ jobs:
         arch: [x86_64, aarch64]
         include:
           - arch: x86_64
-            runner: ubuntu-24.04
+            runner: ubuntu-26.04
           - arch: aarch64
-            runner: ubuntu-24.04-arm
+            runner: ubuntu-26.04-arm
     env:
       # The runners have both; the image cache below is docker's.
       DPMA_ENGINE: docker
@@ -415,7 +415,7 @@ jobs:
     name: GitHub Release
     needs: [rootfs, model, d80, checks, fmt, open-dpma-test]
     if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: write
@@ -483,7 +483,7 @@ jobs:
     name: Publish to crates.io
     needs: release
     if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: read
