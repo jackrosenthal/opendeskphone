@@ -37,7 +37,7 @@ log = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rustix = { version = "1", features = ["fs", "process", "thread"] }
-wasmtime = { version = "50", default-features = false, features = ["runtime", "component-model", "std"] }
+wasmtime = { version = "51", default-features = false, features = ["runtime", "component-model", "std"] }
 # Makes a component of the module cargo builds for a built-in app; the
 # phone binary does not have it.
 wit-component = { version = "0.263", optional = true }
