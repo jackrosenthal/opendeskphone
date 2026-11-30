@@ -1,13 +1,4 @@
 //! The dialog-info scenario (the dialog-info supplement) and its checks.
-//!
-//! Asterisk bug #2186 ("extstate: Include causing device channel details
-//! in legacy callbacks"): the new extension state API of 22.11.0, 23.5.0,
-//! and 24.0.0-rc1 leaves the ringing channel out of the extension state
-//! data, so the supplement finds none ("Bail.  No Channel") and adds
-//! nothing.  It is fixed in 22.12.0, 23.6.0, and 24.0.0-rc2.  On releases
-//! with the bug (detected by the release number, from `asterisk -V`) the
-//! checks expect exactly that; on the others, the supplement for the
-//! Digium subscriber only.
 
 use anyhow::Result;
 use dpma_tests::harness::{fixtures, Ctx};
@@ -16,11 +7,6 @@ use crate::{restart, transcript_dir, Scenario, DIGIUM_UA};
 
 /// What the supplement adds for the restricted caller.
 const ANON: &str = "<remote><target uri=\"sip:anonymous@anonymous.invalid\" />";
-
-/// Whether `release` has Asterisk bug #2186.
-pub fn has_bug_2186(release: &str) -> bool {
-    release.starts_with("22.11.") || release.starts_with("23.5.") || release == "24.0.0-rc1"
-}
 
 pub fn run(ctx: &mut Ctx) -> Result<()> {
     restart(ctx)?;
@@ -49,43 +35,22 @@ pub fn run(ctx: &mut Ctx) -> Result<()> {
             .collect::<Vec<_>>()
             .join("\n")
     };
-    if has_bug_2186(&version) {
-        ctx.c.note(format!(
-            "Asterisk {version} has bug #2186 (fixed in 22.12.0, 23.6.0, and 24.0.0-rc2): \
-             no ringing channel, so nothing is supplemented"
-        ));
-        let ok = !notify.iter().any(|l| l.contains("anonymous.invalid"));
-        ctx.c.check(
-            "dialog-info: no NOTIFY supplemented (bug #2186: no ringing channel)",
-            ok,
-            detail(ok),
-        );
-        let ok = lines
-            .iter()
-            .any(|l| l.starts_with("  log: ") && l.contains("Bail.  No Channel"));
-        ctx.c.check(
-            "dialog-info: \"Bail.  No Channel\" for the Digium subscriber (bug #2186)",
-            ok,
-            detail(ok),
-        );
-    } else {
-        let ok = notify
-            .iter()
-            .any(|l| l.starts_with("  digium: ") && l.contains(ANON));
-        ctx.c.check(
-            "dialog-info: the Digium subscriber's NOTIFY supplemented",
-            ok,
-            detail(ok),
-        );
-        let ok = !notify
-            .iter()
-            .any(|l| l.starts_with("  other: ") && l.contains("anonymous.invalid"));
-        ctx.c.check(
-            "dialog-info: the other subscriber's NOTIFY not supplemented",
-            ok,
-            detail(ok),
-        );
-    }
+    let ok = notify
+        .iter()
+        .any(|l| l.starts_with("  digium: ") && l.contains(ANON));
+    ctx.c.check(
+        "dialog-info: the Digium subscriber's NOTIFY supplemented",
+        ok,
+        detail(ok),
+    );
+    let ok = !notify
+        .iter()
+        .any(|l| l.starts_with("  other: ") && l.contains("anonymous.invalid"));
+    ctx.c.check(
+        "dialog-info: the other subscriber's NOTIFY not supplemented",
+        ok,
+        detail(ok),
+    );
     res
 }
 
