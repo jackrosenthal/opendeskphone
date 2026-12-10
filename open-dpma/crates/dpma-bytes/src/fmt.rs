@@ -31,17 +31,38 @@
 //! string itself is not escaped; it would have to contain such a
 //! character literally.)
 
-use std::borrow::Cow;
-use std::cell::Cell;
-use std::fmt::{self, Write as _};
+use alloc::borrow::Cow;
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::fmt::{self, Write as _};
 
 /// First character of the escape range: byte `b` travels as
 /// U+10FF00 + `b`.
 const ESC_BASE: u32 = 0x10_FF00;
 
-thread_local! {
+#[cfg(feature = "std")]
+std::thread_local! {
     /// How many byte sinks are writing on this thread.
-    static SINKS: Cell<usize> = const { Cell::new(0) };
+    static SINKS: core::cell::Cell<usize> = const { core::cell::Cell::new(0) };
+}
+
+/// How many byte sinks are writing.  Without `std` there are no threads to
+/// tell apart, so the count is global.
+#[cfg(not(feature = "std"))]
+static SINKS: Sinks = Sinks(core::sync::atomic::AtomicUsize::new(0));
+
+#[cfg(not(feature = "std"))]
+struct Sinks(core::sync::atomic::AtomicUsize);
+
+#[cfg(not(feature = "std"))]
+impl Sinks {
+    fn get(&self) -> usize {
+        self.0.load(core::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn set(&self, n: usize) {
+        self.0.store(n, core::sync::atomic::Ordering::Relaxed)
+    }
 }
 
 fn esc(b: u8) -> char {
@@ -269,7 +290,7 @@ forward!(Display, Debug, LowerHex, UpperHex, Octal, Binary, LowerExp, UpperExp, 
 #[macro_export]
 macro_rules! bformat {
     ($($t:tt)*) => {{
-        let mut __dpma_out = ::std::vec::Vec::<u8>::new();
+        let mut __dpma_out = $crate::__alloc::vec::Vec::<u8>::new();
         $crate::bwrite!(__dpma_out, $($t)*);
         __dpma_out
     }};
@@ -280,14 +301,14 @@ macro_rules! bformat {
 #[macro_export]
 macro_rules! bwrite {
     ($out:expr, $fmt:literal $(,)?) => {
-        $crate::fmt::write_to(&mut $out, ::std::format_args!($fmt))
+        $crate::fmt::write_to(&mut $out, ::core::format_args!($fmt))
     };
     ($out:expr, $fmt:literal, $($arg:expr),+ $(,)?) => {{
         #[allow(unused_imports)]
         use $crate::fmt::{BytesArg as _, DisplayArg as _};
         $crate::fmt::write_to(
             &mut $out,
-            ::std::format_args!($fmt, $((&&$crate::fmt::Arg(&$arg)).dpma_fmt_arg()),+),
+            ::core::format_args!($fmt, $((&&$crate::fmt::Arg(&$arg)).dpma_fmt_arg()),+),
         )
     }};
 }
@@ -303,7 +324,7 @@ macro_rules! bwriteln {
 
 #[cfg(test)]
 mod tests {
-    use std::borrow::Cow;
+    use alloc::borrow::Cow;
 
     #[test]
     fn bytes_pass_through() {

@@ -7,5 +7,9 @@ license.workspace = true
 repository.workspace = true
 edition = "2021"
 
+[features]
+default = ["std"]
+std = ["bstr/std"]
+
 [dependencies]
-bstr.workspace = true
+bstr = { workspace = true, features = ["alloc"] }

@@ -6,6 +6,6 @@ license.workspace = true
 edition = "2021"
 
 [dependencies]
-dpma-bytes.workspace = true
+dpma-bytes = { workspace = true, features = ["std"] }
 dpma-sys.workspace = true
 libc.workspace = true

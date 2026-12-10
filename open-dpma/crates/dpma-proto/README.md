@@ -33,6 +33,13 @@ framing, and URI parsing) can also serve a phone-side client.
 - `opendeskphone`: the values of the `opendeskphone_*` options that are
   checked as the phone checks them, e.g., a Wi-Fi network.
 
+## Without `std`
+
+With `default-features = false` the crate is `no_std` with `alloc`, for a
+phone-side client on bare metal: `appdata`, `documents`, `firmware`, `json`,
+and `opendeskphone` are left out, and the random source for salts and
+passwords is the function given to `crypto::set_random_source`.
+
 ## How a session works
 
 Phones and the server exchange SIP MESSAGEs whose headers are the

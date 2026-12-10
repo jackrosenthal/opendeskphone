@@ -16,6 +16,13 @@
 //! - the C library's string functions with the semantics the official DPMA
 //!   gets from them in the C locale ([`mod@c`]).
 
+#![cfg_attr(not(feature = "std"), no_std)]
+
+extern crate alloc;
+
+#[doc(hidden)]
+pub extern crate alloc as __alloc;
+
 pub mod c;
 pub mod fmt;
 

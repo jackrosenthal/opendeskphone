@@ -10,25 +10,42 @@
 //! The official DPMA logs from inside several of the functions ported here.
 //! Those messages go to the [`log`] crate, so they appear wherever the
 //! application's logger puts them.
+//!
+//! Without the default `std` feature the crate is `no_std` with `alloc`:
+//! what a phone needs to provision (the client session, messages, framing,
+//! encryption, certificates, and phone identities) stays, and the modules
+//! that need an operating system are left out.
 
+#![cfg_attr(not(feature = "std"), no_std)]
+
+extern crate alloc;
+
+#[cfg(feature = "std")]
 pub mod appdata;
 pub mod cert;
 pub mod client;
 pub mod crypto;
+#[cfg(feature = "std")]
 pub mod documents;
 pub mod errors;
+#[cfg(feature = "std")]
 pub mod firmware;
 pub mod framing;
 pub mod headers;
+#[cfg(feature = "std")]
 pub mod json;
 pub mod message;
+#[cfg(feature = "std")]
 pub mod opendeskphone;
 pub mod types;
 pub mod uri;
 pub mod xml;
 
 mod cbuf;
+mod prelude;
 mod rsakey;
+
+use prelude::*;
 
 /// Errors from this crate.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,8 +66,8 @@ impl ProtoError {
     }
 }
 
-impl std::fmt::Display for ProtoError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Display for ProtoError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             ProtoError::Invalid(s) => write!(f, "invalid: {}", s),
             ProtoError::Crypto(s) => write!(f, "crypto: {}", s),
@@ -58,9 +75,10 @@ impl std::fmt::Display for ProtoError {
     }
 }
 
+#[cfg(feature = "std")]
 impl std::error::Error for ProtoError {}
 
-pub type Result<T> = std::result::Result<T, ProtoError>;
+pub type Result<T> = core::result::Result<T, ProtoError>;
 
 /// Log a message that the official DPMA logs, as a warning.  The message
 /// can carry bytes from a phone that are not UTF-8, which are replaced.

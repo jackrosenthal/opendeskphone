@@ -2,6 +2,8 @@
 //! `configurator.xml` settings file, and scanning a fetched configuration
 //! for firmware entries.
 
+pub use dpma_proto::xml::{attr, tags};
+
 /// `/nvdata/configurator.xml`: a flat list of `<setting id value>`.
 /// Unknown settings are preserved in order, so stock finds its own values
 /// intact after a flash back.
@@ -10,58 +12,11 @@ pub struct Configurator {
     pub settings: Vec<(String, String)>,
 }
 
-fn unescape(s: &str) -> String {
-    s.replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&apos;", "'")
-        .replace("&amp;", "&")
-}
-
 fn escape(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('"', "&quot;")
-}
-
-/// The value of attribute `name` in a start tag's text.
-pub fn attr(tag: &str, name: &str) -> Option<String> {
-    let mut rest = tag;
-    while let Some(i) = rest.find(name) {
-        let before_ok = i == 0 || rest[..i].ends_with(char::is_whitespace);
-        let after = rest[i + name.len()..].trim_start();
-        if before_ok && after.starts_with('=') {
-            let v = after[1..].trim_start();
-            let q = v.chars().next()?;
-            if q == '"' || q == '\'' {
-                let end = v[1..].find(q)?;
-                return Some(unescape(&v[1..1 + end]));
-            }
-        }
-        rest = &rest[i + name.len()..];
-    }
-    None
-}
-
-/// Every start tag called `name`, as its inner text.
-pub fn tags<'a>(xml: &'a str, name: &str) -> Vec<&'a str> {
-    let mut out = Vec::new();
-    let open = format!("<{name}");
-    let mut rest = xml;
-    while let Some(i) = rest.find(&open) {
-        let after = &rest[i + open.len()..];
-        let boundary = after
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_whitespace() || c == '>' || c == '/');
-        let Some(end) = after.find('>') else { break };
-        if boundary {
-            out.push(after[..end].trim_end_matches('/'));
-        }
-        rest = &after[end..];
-    }
-    out
 }
 
 impl Configurator {
@@ -152,16 +107,6 @@ pub fn strip_firmware(config: &[u8]) -> Vec<u8> {
     text.into_bytes()
 }
 
-/// Whether a `digium.config.update` body asks to drop the token
-/// (`<option id="delete_token" value="true"/>`).
-pub fn deletes_token(body: &[u8]) -> bool {
-    let text = String::from_utf8_lossy(body);
-    tags(&text, "option").into_iter().any(|t| {
-        attr(t, "id").as_deref() == Some("delete_token")
-            && attr(t, "value").as_deref() == Some("true")
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -192,11 +137,5 @@ mod tests {
                 && stripped.contains("<accounts/>")
         );
         assert_eq!(offered_firmware(b"<config/>"), None);
-    }
-
-    #[test]
-    fn delete_token_option() {
-        assert!(deletes_token(b"<config>\t<section id=\"all\"/>\t<option id=\"delete_token\" value=\"true\"/></config>"));
-        assert!(!deletes_token(b"<config></config>"));
     }
 }

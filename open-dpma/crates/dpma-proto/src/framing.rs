@@ -46,6 +46,7 @@
 //! variables.
 
 use crate::crypto::{self, Encryptor, SALT_LEN};
+use crate::prelude::*;
 use crate::Result;
 use dpma_bytes::{bformat, ByteSlice};
 

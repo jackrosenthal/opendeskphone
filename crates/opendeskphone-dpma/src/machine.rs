@@ -7,6 +7,7 @@ use crate::resources;
 use crate::xml::{self, Configurator};
 use crate::{ClientFiles, ConfigSink, DpmaConfig, FirmwareCtl, Input};
 use dpma_proto::cert::PhoneIdentity;
+use dpma_proto::client::{deletes_token, sip_uri};
 use dpma_proto::message::Incoming;
 use dpma_proto::{errors, headers, types};
 use md5::{Digest, Md5};
@@ -145,15 +146,6 @@ enum HandshakeForm {
     /// The phone's certificate alone, as stock firmware sends it (seen in
     /// the D60's 2_9_28: the body is its `phonecert.pem`).
     Legacy,
-}
-
-fn sip_uri(address: &str) -> String {
-    let a = address.trim();
-    if a.starts_with("sip:") || a.starts_with("sips:") {
-        a.to_string()
-    } else {
-        format!("sip:proxy@{a}")
-    }
 }
 
 fn md5_hex(data: &[u8]) -> String {
@@ -542,7 +534,7 @@ impl Machine {
             return Some(true);
         }
         if name == types::events::CONFIG_UPDATE {
-            if xml::deletes_token(&ev.payload) {
+            if deletes_token(&ev.payload) {
                 self.link.set_token(None);
                 self.save_configurator(|c| c.remove("config_server_token"));
             }
@@ -1281,14 +1273,5 @@ mod tests {
         );
         assert_eq!((u[1].id.as_str(), u[1].name.as_str()), ("101", "101"));
         assert!(parse_users(b"not json", false).is_empty());
-    }
-
-    #[test]
-    fn server_uris() {
-        assert_eq!(sip_uri("10.0.0.1:5060"), "sip:proxy@10.0.0.1:5060");
-        assert_eq!(
-            sip_uri("sip:proxy@pbx;transport=tcp"),
-            "sip:proxy@pbx;transport=tcp"
-        );
     }
 }

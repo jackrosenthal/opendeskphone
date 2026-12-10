@@ -3,8 +3,8 @@
 //! letters have a case (`tolower` and `toupper` leave every other byte,
 //! 0x80 and up included, alone).
 
-use std::cmp::Ordering;
-use std::ffi::CString;
+use alloc::ffi::CString;
+use core::cmp::Ordering;
 
 /// The C string in `s`: everything before the first NUL.
 pub fn c_view(s: &[u8]) -> &[u8] {

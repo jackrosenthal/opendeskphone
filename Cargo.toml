@@ -62,27 +62,27 @@ dpma-ast = { path = "open-dpma/crates/dpma-ast" }
 dpma-sys = { path = "open-dpma/crates/dpma-sys" }
 # dpma-proto is published with this requirement.  It is exact, so that cargo
 # refuses to build when it is not the version above.
-dpma-bytes = { path = "open-dpma/crates/dpma-bytes", version = "=3.2.0" }
+dpma-bytes = { path = "open-dpma/crates/dpma-bytes", version = "=3.2.0", default-features = false }
 dpma-proto = { path = "open-dpma/crates/dpma-proto" }
-bstr = { version = "1.13", default-features = false, features = ["std"] }
+bstr = { version = "1.13", default-features = false }
 bindgen = "0.73"
 serde_json = { version = "1.0", features = ["preserve_order"] }
 libc = "0.2"
 serde = "1.0"
-base64 = "0.23"
+base64 = { version = "0.23", default-features = false, features = ["alloc"] }
 log = "0.4"
 hex = "0.4"
 # Cryptography (RustCrypto).
 aes = "0.9"
 cbc = { version = "0.2", features = ["alloc", "block-padding"] }
 getrandom = { version = "0.4", features = ["sys_rng"] }
-md-5 = { version = "0.11", features = ["oid"] }
-miniz_oxide = "0.9"
+md-5 = { version = "0.11", default-features = false, features = ["oid"] }
+miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
 rand = "0.10"
 rand_chacha = "0.10"
-rsa = { version = "0.10", features = ["sha1", "pkcs1v15", "hazmat"] }
-sha1 = { version = "0.11", features = ["oid"] }
-sha2 = { version = "0.11", features = ["oid"] }
+rsa = { version = "0.10", default-features = false, features = ["sha1", "pkcs1v15", "hazmat", "encoding"] }
+sha1 = { version = "0.11", default-features = false, features = ["oid"] }
+sha2 = { version = "0.11", default-features = false, features = ["oid"] }
 x509-cert = { version = "0.3", default-features = false }
 
 [profile.dev]

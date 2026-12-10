@@ -75,7 +75,7 @@ use base64::Engine;
 use serde_json::{json, Map, Value};
 
 /// The request type.
-pub const REQUEST: &str = "AppDataRequest";
+pub const REQUEST: &str = crate::types::APP_DATA_REQUEST;
 /// The response type.
 pub const RESPONSE: &str = "AppDataResponse";
 /// The event sent to watching phones when a shared key changes.

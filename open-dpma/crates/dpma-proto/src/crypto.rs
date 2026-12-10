@@ -19,8 +19,10 @@
 //! hook) and return the same text in [`ProtoError::Crypto`].
 
 use crate::cbuf::c_bytes;
+use crate::prelude::*;
 use crate::{ProtoError, Result};
 use aes::cipher::{BlockModeDecrypt, BlockModeEncrypt, KeyIvInit};
+use core::sync::atomic::{AtomicPtr, Ordering};
 use dpma_bytes::bformat;
 
 pub use crate::cert::PublicKey;
@@ -50,11 +52,56 @@ fn fail(msg: &str) -> ProtoError {
     ProtoError::Crypto(msg.to_string())
 }
 
-/// Fill `buf` from the operating system's random source.
-pub(crate) fn random_bytes(buf: &mut [u8]) -> Result<()> {
-    getrandom::fill(buf)
-        .map_err(|e| ProtoError::Crypto(format!("random number generation failed: {}", e)))
+static RANDOM_SOURCE: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mut());
+
+/// Sets the random source for salts, common passwords, and RSA padding,
+/// in place of the operating system's.  Without `std` there is no other,
+/// and those operations fail until one is set.  `fill` must be
+/// cryptographically secure.
+pub fn set_random_source(fill: fn(&mut [u8])) {
+    RANDOM_SOURCE.store(fill as *mut (), Ordering::Release);
 }
+
+/// Fill `buf` from the random source.
+pub(crate) fn random_bytes(buf: &mut [u8]) -> Result<()> {
+    let f = RANDOM_SOURCE.load(Ordering::Acquire);
+    if !f.is_null() {
+        // SAFETY: only set_random_source stores, and it stores a `fn(&mut [u8])`.
+        let fill: fn(&mut [u8]) = unsafe { core::mem::transmute::<*mut (), fn(&mut [u8])>(f) };
+        fill(buf);
+        return Ok(());
+    }
+    #[cfg(feature = "std")]
+    return getrandom::fill(buf)
+        .map_err(|e| ProtoError::Crypto(format!("random number generation failed: {}", e)));
+    #[cfg(not(feature = "std"))]
+    Err(ProtoError::Crypto("no random source".into()))
+}
+
+/// The random source as a `rand_core` generator, for the RSA operations.
+/// Panics where [`random_bytes`] would fail.
+pub(crate) struct Rng;
+
+impl rsa::rand_core::TryRng for Rng {
+    type Error = rsa::rand_core::Infallible;
+
+    fn try_next_u32(&mut self) -> core::result::Result<u32, Self::Error> {
+        rsa::rand_core::utils::next_word_via_fill(self)
+    }
+
+    fn try_next_u64(&mut self) -> core::result::Result<u64, Self::Error> {
+        rsa::rand_core::utils::next_word_via_fill(self)
+    }
+
+    fn try_fill_bytes(&mut self, dest: &mut [u8]) -> core::result::Result<(), Self::Error> {
+        if let Err(e) = random_bytes(dest) {
+            panic!("{e}");
+        }
+        Ok(())
+    }
+}
+
+impl rsa::rand_core::TryCryptoRng for Rng {}
 
 /// Generate a new common password: 40 random bytes.
 pub fn new_common_password() -> Result<Vec<u8>> {

@@ -14,9 +14,9 @@ pub const CONFIG_REQUEST: &str = "ConfigRequest";
 pub const FILE_REQUEST: &str = "FileRequest";
 pub const VERIFY_REQUEST: &str = "VerifyRequest";
 pub const PING_REQUEST: &str = "PingRequest";
-/// Open Desk Phone's app data ([`crate::appdata`]); not a request of the
+/// Open Desk Phone's app data (`appdata`); not a request of the
 /// official DPMA.
-pub const APP_DATA_REQUEST: &str = crate::appdata::REQUEST;
+pub const APP_DATA_REQUEST: &str = "AppDataRequest";
 
 /// (request type, response type, requires session), in the order
 /// the official DPMA registers them, then Open Desk Phone's.
@@ -31,7 +31,7 @@ pub const REQUESTS: &[(&str, &str, bool)] = &[
     (FILE_REQUEST, "FileResponse", true),
     (VERIFY_REQUEST, "VerifyResponse", true),
     (PING_REQUEST, "PingResponse", true),
-    (APP_DATA_REQUEST, crate::appdata::RESPONSE, true),
+    (APP_DATA_REQUEST, "AppDataResponse", true),
 ];
 
 /// The response type that answers `request` (case insensitive), as used

@@ -1,6 +1,7 @@
 //! XML text helpers.
 
 use crate::cbuf::c_bytes;
+use crate::prelude::*;
 
 /// The entity for a character that escaping replaces.
 fn entity(c: u8) -> Option<&'static [u8]> {
@@ -93,6 +94,55 @@ pub fn attr_value(s: &[u8]) -> Vec<u8> {
             b'&' if !continues_reference(&s[i + 1..]) => out.extend_from_slice(b"&amp;"),
             _ => out.push(c),
         }
+    }
+    out
+}
+
+fn unescape(s: &str) -> String {
+    s.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&")
+}
+
+/// The value of attribute `name` in a start tag's text, as [`tags`] gives
+/// it.
+pub fn attr(tag: &str, name: &str) -> Option<String> {
+    let mut rest = tag;
+    while let Some(i) = rest.find(name) {
+        let before_ok = i == 0 || rest[..i].ends_with(char::is_whitespace);
+        let after = rest[i + name.len()..].trim_start();
+        if before_ok && after.starts_with('=') {
+            let v = after[1..].trim_start();
+            let q = v.chars().next()?;
+            if q == '"' || q == '\'' {
+                let end = v[1..].find(q)?;
+                return Some(unescape(&v[1..1 + end]));
+            }
+        }
+        rest = &rest[i + name.len()..];
+    }
+    None
+}
+
+/// Every start tag called `name` in `xml`, as the text between the name
+/// and the closing `>` or `/>`.
+pub fn tags<'a>(xml: &'a str, name: &str) -> Vec<&'a str> {
+    let mut out = Vec::new();
+    let open = format!("<{name}");
+    let mut rest = xml;
+    while let Some(i) = rest.find(&open) {
+        let after = &rest[i + open.len()..];
+        let boundary = after
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_whitespace() || c == '>' || c == '/');
+        let Some(end) = after.find('>') else { break };
+        if boundary {
+            out.push(after[..end].trim_end_matches('/'));
+        }
+        rest = &after[end..];
     }
     out
 }

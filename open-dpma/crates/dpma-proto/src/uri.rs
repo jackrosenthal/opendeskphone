@@ -9,6 +9,7 @@
 //! chan_sip's versions, this copy logs its warnings at the `DPMA` level.
 
 use crate::cbuf::{c_bytes, contains_ignore_case, eq_ignore_case, CBuf, EMPTY};
+use crate::prelude::*;
 use dpma_bytes::bformat;
 
 /// `sip_reqresp_parser_init`: nothing to do; kept so the
@@ -784,7 +785,7 @@ fn sockaddr_parse(s: &[u8]) -> Option<SockAddr> {
         Some(i) => (&host[..i], Some(&host[i + 1..])),
         None => (host, None),
     };
-    let a: std::net::Ipv6Addr = std::str::from_utf8(addr).ok()?.parse().ok()?;
+    let a: core::net::Ipv6Addr = core::str::from_utf8(addr).ok()?.parse().ok()?;
     let scope = match scope {
         None => 0,
         Some(sc) => {

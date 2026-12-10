@@ -1371,6 +1371,7 @@ dependencies = [
  "log",
  "md-5",
  "miniz_oxide 0.9.1",
+ "once_cell",
  "rand_chacha 0.10.0",
  "rsa 0.10.0",
  "rsipstack",

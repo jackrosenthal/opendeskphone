@@ -9,7 +9,7 @@ publish = false
 [dependencies]
 anyhow = "1"
 base64.workspace = true
-bstr.workspace = true
+bstr = { workspace = true, features = ["std"] }
 clap = { version = "4", features = ["derive"] }
 dpma-proto.workspace = true
 hex.workspace = true

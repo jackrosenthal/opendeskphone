@@ -1,10 +1,10 @@
 //! RSA public keys, and PKCS#1 v1.5 encryption of the common password to
 //! a phone's key.
 
+use crate::prelude::*;
 use crate::{ProtoError, Result};
-use getrandom::SysRng;
+use core::ops::RangeInclusive;
 use rsa::{BoxedUint, Pkcs1v15Encrypt, PublicKey};
-use std::ops::RangeInclusive;
 
 /// An RSA public key (modulus and exponent, as decoded: any values).
 #[derive(Clone, PartialEq, Eq)]
@@ -14,8 +14,8 @@ pub struct RsaKey {
     e: Vec<u8>,
 }
 
-impl std::fmt::Debug for RsaKey {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for RsaKey {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         write!(f, "RsaKey({} bits)", self.bits())
     }
 }
@@ -61,7 +61,7 @@ impl RsaKey {
     /// unusable or `from` is too long for it.
     pub(crate) fn encrypt_pkcs1(&self, from: &[u8]) -> Result<Vec<u8>> {
         self.public_key(0..=usize::MAX)
-            .and_then(|key| key.encrypt(&mut SysRng, Pkcs1v15Encrypt, from))
+            .and_then(|key| key.encrypt(&mut crate::crypto::Rng, Pkcs1v15Encrypt, from))
             .map_err(|e| ProtoError::Crypto(e.to_string()))
     }
 }

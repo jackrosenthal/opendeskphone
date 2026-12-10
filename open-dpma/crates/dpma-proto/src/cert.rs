@@ -86,6 +86,7 @@
 //! The [`phone`] module is the phone's side: the provisioning CA key and
 //! the identities minted from it.
 
+use crate::prelude::*;
 pub mod phone;
 
 mod verify;
@@ -286,7 +287,7 @@ pub(crate) fn base64_text(block: &[u8]) -> Vec<u8> {
 /// official DPMA.
 pub fn verify_appserver_certificate(
     pem: impl AsRef<[u8]>,
-) -> std::result::Result<VerifiedClient, CertError> {
+) -> core::result::Result<VerifiedClient, CertError> {
     let info = ClientInfo {
         contact: b"appserver",
         mac: None,
@@ -415,8 +416,8 @@ impl CertError {
     }
 }
 
-impl std::fmt::Display for CertError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Display for CertError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let msg = self.log_message(b"");
         f.write_str(
             String::from_utf8_lossy(&msg)
@@ -426,6 +427,7 @@ impl std::fmt::Display for CertError {
     }
 }
 
+#[cfg(feature = "std")]
 impl std::error::Error for CertError {}
 
 /// Restore the line breaks at PEM boundaries that a Handshake body lost
@@ -499,7 +501,7 @@ pub fn verify_client_chain(
     store: &CaStore,
     pem: impl AsRef<[u8]>,
     client: &ClientInfo,
-) -> std::result::Result<VerifiedClient, CertError> {
+) -> core::result::Result<VerifiedClient, CertError> {
     let who = || {
         let mac: &[u8] = client.mac.unwrap_or(b"(null)");
         bformat!(

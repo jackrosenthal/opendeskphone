@@ -17,8 +17,9 @@
 //!   cut into base64 chunks.
 
 use crate::framing::{self, Reassembly};
+use crate::prelude::*;
 use crate::{crypto, headers as h, ProtoError, Result};
-use std::sync::atomic::{AtomicI32, Ordering};
+use core::sync::atomic::{AtomicI32, Ordering};
 
 /// One SIP MESSAGE of the protocol: the headers that carry it, and its body.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -487,7 +488,7 @@ impl<M> Collector<M> {
     pub fn add(&mut self, mut m: Message, meta: M) {
         let sequence = m.header(h::MESSAGE_SEQUENCE).map(<[u8]>::to_vec);
         let finished = m.header(h::MESSAGE_FINISHED).is_some_and(|f| !f.is_empty());
-        let body = std::mem::take(&mut m.body);
+        let body = core::mem::take(&mut m.body);
         self.parts
             .add_part(sequence.as_deref(), finished, body, (m, meta));
     }
@@ -799,7 +800,7 @@ impl<D, M> Transactions<D, M> {
     /// Drop the transactions that were last added to more than `max_age`
     /// before `now`; their data.
     pub fn prune(&mut self, now: i64, max_age: i64) -> Vec<D> {
-        let (old, keep) = std::mem::take(&mut self.entries)
+        let (old, keep) = core::mem::take(&mut self.entries)
             .into_iter()
             .partition(|e| now - e.updated > max_age);
         self.entries = keep;
@@ -823,7 +824,7 @@ impl<D, M> Transactions<D, M> {
 
     /// Drop every transaction.
     pub fn clear(&mut self) -> Vec<D> {
-        std::mem::take(&mut self.entries)
+        core::mem::take(&mut self.entries)
             .into_iter()
             .map(|e| e.data)
             .collect()

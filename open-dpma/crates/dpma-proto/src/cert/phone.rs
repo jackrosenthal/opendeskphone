@@ -10,22 +10,26 @@
 //! CA.  Minted identities verify against [`super::DEFAULT_PHONE_CA`]
 //! exactly as genuine phones' do.
 
-use std::sync::OnceLock;
+use crate::prelude::*;
+use core::time::Duration;
 
 use base64::Engine;
-use getrandom::SysRng;
+use once_cell::race::OnceBox;
 use rsa::pkcs1v15::SigningKey;
 use rsa::pkcs8::DecodePrivateKey;
+use rsa::rand_core::TryCryptoRng;
 use rsa::traits::PublicKeyParts;
 use rsa::PrivateKey;
 use x509_cert::attr::AttributeTypeAndValue;
 use x509_cert::builder::profile::BuilderProfile;
 use x509_cert::builder::{self, Builder, CertificateBuilder};
 use x509_cert::certificate::TbsCertificate;
-use x509_cert::der::asn1::{Any, PrintableStringRef, SetOfVec, Utf8StringRef};
+use x509_cert::der::asn1::{
+    Any, GeneralizedTime, PrintableStringRef, SetOfVec, UtcTime, Utf8StringRef,
+};
 use x509_cert::der::oid::ObjectIdentifier;
 use x509_cert::der::pem::LineEnding;
-use x509_cert::der::EncodePem;
+use x509_cert::der::{DateTime, EncodePem};
 use x509_cert::ext::pkix::{
     AuthorityKeyIdentifier, BasicConstraints, KeyUsage, KeyUsages, SubjectKeyIdentifier,
 };
@@ -45,12 +49,15 @@ pub const DEFAULT_PHONE_CA_KEY: &[u8] = include_bytes!("../trust/cakey.pem");
 
 /// The provisioning CA private key of [`DEFAULT_PHONE_CA_KEY`].
 pub fn phone_ca_key() -> &'static PrivateKey {
-    static KEY: OnceLock<PrivateKey> = OnceLock::new();
+    static KEY: OnceBox<PrivateKey> = OnceBox::new();
     KEY.get_or_init(|| {
-        PrivateKey::from_pkcs8_pem(
-            std::str::from_utf8(DEFAULT_PHONE_CA_KEY).expect("the embedded phone CA key is UTF-8"),
+        Box::new(
+            PrivateKey::from_pkcs8_pem(
+                core::str::from_utf8(DEFAULT_PHONE_CA_KEY)
+                    .expect("the embedded phone CA key is UTF-8"),
+            )
+            .expect("the embedded phone CA key parses"),
         )
-        .expect("the embedded phone CA key parses")
     })
 }
 
@@ -59,10 +66,10 @@ pub fn phone_ca_key() -> &'static PrivateKey {
 /// that key in [`super::DEFAULT_PHONE_CA`] with the latest `notBefore`.
 /// A `CERTIFICATE` PEM block.
 pub fn phone_ca_certificate_pem() -> &'static [u8] {
-    static PEM: OnceLock<&'static [u8]> = OnceLock::new();
+    static PEM: OnceBox<&'static [u8]> = OnceBox::new();
     PEM.get_or_init(|| {
         let ca_key = phone_ca_key();
-        let mut best: Option<(std::time::Duration, &'static [u8])> = None;
+        let mut best: Option<(Duration, &'static [u8])> = None;
         for block in pem_certificate_blocks(DEFAULT_PHONE_CA) {
             let Some(cert) = block_certificate(block) else {
                 continue;
@@ -80,22 +87,26 @@ pub fn phone_ca_certificate_pem() -> &'static [u8] {
                 best = Some((not_before, block));
             }
         }
-        best.map(|(_, b)| b)
-            .expect("the phone CA certificate is in the built-in store")
+        Box::new(
+            best.map(|(_, b)| b)
+                .expect("the phone CA certificate is in the built-in store"),
+        )
     })
 }
 
 /// The subject name of [`phone_ca_certificate_pem`], as the minted
 /// certificates name their issuer.
 pub fn phone_ca_subject() -> &'static Name {
-    static NAME: OnceLock<Name> = OnceLock::new();
+    static NAME: OnceBox<Name> = OnceBox::new();
     NAME.get_or_init(|| {
-        block_certificate(phone_ca_certificate_pem())
-            .expect("the phone CA certificate parses")
-            .cert
-            .tbs_certificate()
-            .subject()
-            .clone()
+        Box::new(
+            block_certificate(phone_ca_certificate_pem())
+                .expect("the phone CA certificate parses")
+                .cert
+                .tbs_certificate()
+                .subject()
+                .clone(),
+        )
     })
 }
 
@@ -110,30 +121,37 @@ pub struct PhoneIdentity {
 }
 
 impl PhoneIdentity {
-    /// Mints a fresh identity; see the module documentation for what the
-    /// certificate contains.
+    /// Mints a fresh identity, valid from now; see the module documentation
+    /// for what the certificate contains.
+    #[cfg(feature = "std")]
     pub fn generate() -> Result<PhoneIdentity> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
         Self::generate_with(
-            std::time::SystemTime::now(),
-            std::time::SystemTime::now() + std::time::Duration::from_secs(946_080_000),
+            &mut crate::crypto::Rng,
+            now,
+            now + VALIDITY,
             Some((phone_ca_key(), phone_ca_subject())),
         )
     }
 
-    /// Like [`generate`], but valid from `not_before` to `not_after`, and
+    /// Like [`generate`](Self::generate), but with key material from `rng`,
+    /// valid from `not_before` to `not_after` (since the Unix epoch), and
     /// issued by `issuer`'s key with its name as the issuer name (or
     /// self-signed, with the phones' subject as the issuer name, when
     /// `issuer` is `None`).
     pub fn generate_with(
-        not_before: std::time::SystemTime,
-        not_after: std::time::SystemTime,
+        rng: &mut impl TryCryptoRng,
+        not_before: Duration,
+        not_after: Duration,
         issuer: Option<(&PrivateKey, &Name)>,
     ) -> Result<PhoneIdentity> {
-        let key = PrivateKey::new_unchecked(&mut SysRng, 512)
+        let key = PrivateKey::new_unchecked(rng, 512)
             .map_err(|e| ProtoError::Invalid(format!("RSA key generation failed: {}", e)))?;
         let validity = Validity::new(
-            Time::try_from(not_before).map_err(|e| invalid("notBefore", e))?,
-            Time::try_from(not_after).map_err(|e| invalid("notAfter", e))?,
+            certificate_time(not_before).map_err(|e| invalid("notBefore", e))?,
+            certificate_time(not_after).map_err(|e| invalid("notAfter", e))?,
         );
         Ok(PhoneIdentity {
             certificate_pem: mint_certificate(&key, SerialNumber::from(0x55u64), validity, issuer)?,
@@ -165,6 +183,19 @@ impl PhoneIdentity {
         ]
         .concat()
     }
+}
+
+/// How long a phone's certificate is valid: 30 years of 365 days.
+pub const VALIDITY: Duration = Duration::from_secs(946_080_000);
+
+/// `UTCTime` through 2049 and `GeneralizedTime` after, as RFC 5280 asks.
+fn certificate_time(since_epoch: Duration) -> x509_cert::der::Result<Time> {
+    let t = DateTime::from_unix_duration(since_epoch)?;
+    Ok(if t.year() < 2050 {
+        Time::UtcTime(UtcTime::from_date_time(t)?)
+    } else {
+        Time::GeneralTime(GeneralizedTime::from_date_time(t))
+    })
 }
 
 /// The static subject of the phones' certificates.
@@ -295,7 +326,7 @@ fn pem_certificate_der(pem: &[u8]) -> Result<Vec<u8>> {
         .map_err(|e| ProtoError::Invalid(format!("unreadable PEM certificate: {}", e)))
 }
 
-fn invalid(what: &str, e: impl std::fmt::Display) -> ProtoError {
+fn invalid(what: &str, e: impl core::fmt::Display) -> ProtoError {
     ProtoError::Invalid(format!("certificate {what}: {e}"))
 }
 

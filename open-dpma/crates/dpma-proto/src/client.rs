@@ -1,6 +1,7 @@
 //! A phone's side of a session with a server: what it keeps from the
 //! handshake and the requests built from that.
 
+use crate::prelude::*;
 use rsa::PrivateKey;
 
 use crate::message::{Incoming, Message, Request};
@@ -158,5 +159,46 @@ impl Session {
         self.handshake_version = response.handshake_version.clone();
         self.config_token.clear();
         Ok(())
+    }
+}
+
+/// A server address as a SIP URI: as it is when it is one, else
+/// `sip:proxy@<address>`.
+pub fn sip_uri(address: &str) -> String {
+    let a = address.trim();
+    if a.starts_with("sip:") || a.starts_with("sips:") {
+        a.to_string()
+    } else {
+        format!("sip:proxy@{a}")
+    }
+}
+
+/// Whether a `digium.config.update` body asks to drop the token
+/// (`<option id="delete_token" value="true"/>`).
+pub fn deletes_token(body: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(body);
+    crate::xml::tags(&text, "option").into_iter().any(|t| {
+        crate::xml::attr(t, "id").as_deref() == Some("delete_token")
+            && crate::xml::attr(t, "value").as_deref() == Some("true")
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn server_uris() {
+        assert_eq!(sip_uri("10.0.0.1:5060"), "sip:proxy@10.0.0.1:5060");
+        assert_eq!(
+            sip_uri("sip:proxy@pbx;transport=tcp"),
+            "sip:proxy@pbx;transport=tcp"
+        );
+    }
+
+    #[test]
+    fn delete_token_option() {
+        assert!(deletes_token(b"<config>\t<section id=\"all\"/>\t<option id=\"delete_token\" value=\"true\"/></config>"));
+        assert!(!deletes_token(b"<config></config>"));
     }
 }

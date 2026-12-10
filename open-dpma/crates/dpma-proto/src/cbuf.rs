@@ -5,6 +5,7 @@
 //! static empty string.  Results are read with [`CBuf::get`] after all
 //! writes, exactly as the C callers read them after the call returns.
 
+use crate::prelude::*;
 /// A "pointer" to a static `""`.
 pub(crate) const EMPTY: usize = usize::MAX;
 
