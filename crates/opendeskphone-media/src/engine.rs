@@ -39,7 +39,7 @@ use crate::dtmf::{DtmfEdge, DtmfReceiver, DtmfSender, EventPayload};
 use crate::jitter::{JitterBuffer, JitterStats, Pop, UNIT_MAX};
 use crate::ring::{RingPlayer, RingSource};
 use crate::rtp::{self, RtcpItem, RtpHeader, RxStats, SenderInfo, TS_PER_TICK};
-use crate::srtp::{MasterKey, SRTCP_OVERHEAD, SRTP_MAX_OVERHEAD, SrtpContext, Suite};
+use crate::srtp::{MasterKey, SRTCP_OVERHEAD, SRTP_MAX_OVERHEAD, SrtpSession, Suite};
 use crate::tone::{ToneGen, ToneSpec};
 
 /// Voice streams: the DSP has three (the stock firmware opens three).  A
@@ -402,8 +402,7 @@ struct Stream {
     dtmf_gap: u32,
     inband: Option<(ToneGen, u32)>,
 
-    srtp_tx: Option<SrtpContext>,
-    srtp_rx: Option<SrtpContext>,
+    srtp: Option<SrtpSession>,
     dsp_ready: bool,
 }
 
@@ -824,13 +823,10 @@ impl EngineCore {
             PayloadCodec::Pcma => Some(Law::A),
             _ => None,
         };
-        let (srtp_tx, srtp_rx) = match &c.srtp {
-            Some(s) => (
-                Some(SrtpContext::new(s.suite, &s.tx)),
-                Some(SrtpContext::new(s.suite, &s.rx)),
-            ),
-            None => (None, None),
-        };
+        let srtp = c
+            .srtp
+            .as_ref()
+            .map(|s| SrtpSession::new(s.suite, &s.tx, &s.rx));
         self.streams[id] = Some(Box::new(Stream {
             codec: c.codec,
             law,
@@ -868,8 +864,7 @@ impl EngineCore {
             dtmf_queue: VecDeque::with_capacity(32),
             dtmf_gap: 0,
             inband: None,
-            srtp_tx,
-            srtp_rx,
+            srtp,
             dsp_ready,
         }));
     }
@@ -1072,7 +1067,7 @@ impl EngineCore {
             if !s.recv {
                 continue;
             }
-            let len = match &mut s.srtp_rx {
+            let len = match &mut s.srtp {
                 Some(ctx) => match ctx.unprotect(&mut self.pkt[..len]) {
                     Ok(n) => n,
                     Err(_) => {
@@ -1112,7 +1107,7 @@ impl EngineCore {
                 let Ok((len, _)) = rtcp.recv_from(&mut self.pkt) else {
                     break;
                 };
-                let len = match &mut s.srtp_rx {
+                let len = match &mut s.srtp {
                     Some(ctx) => match ctx.unprotect_rtcp(&mut self.pkt[..len]) {
                         Ok(n) => n,
                         Err(_) => continue,
@@ -1297,7 +1292,7 @@ impl EngineCore {
 
     fn send_packet(s: &mut Stream, buf: &mut [u8], len: usize) {
         s.seq = s.seq.wrapping_add(1);
-        let len = match &mut s.srtp_tx {
+        let len = match &mut s.srtp {
             Some(ctx) => match ctx.protect(buf, len) {
                 Ok(n) => n,
                 Err(_) => return,
@@ -1336,7 +1331,7 @@ impl EngineCore {
             bye,
         );
         let mut len = self.rtcp_buf.len();
-        if let Some(ctx) = &mut s.srtp_tx {
+        if let Some(ctx) = &mut s.srtp {
             self.rtcp_buf.resize(len + SRTCP_OVERHEAD, 0);
             match ctx.protect_rtcp(&mut self.rtcp_buf, len) {
                 Ok(n) => len = n,

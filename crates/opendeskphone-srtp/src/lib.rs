@@ -1,8 +1,23 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! SRTP and SRTCP (RFC 3711) with SDES keys (RFC 4568):
-//! AES_CM_128_HMAC_SHA1_80 and AES_CM_128_HMAC_SHA1_32, on RustCrypto.  The
-//! stock firmware used the SoC's crypto engine for this; the port has no
-//! driver for it.  No MKI, no key lifetime, key derivation rate 0.
+//! AES_CM_128_HMAC_SHA1_80 and AES_CM_128_HMAC_SHA1_32, on RustCrypto.  No
+//! MKI, no key lifetime, key derivation rate 0.
+//!
+//! [`SrtpContext`] is one direction of one stream (one SSRC).
+//! [`SrtpSession`] is a call's SRTP: both directions, with one context for
+//! each SSRC seen.
+
+#![no_std]
+
+extern crate alloc;
+
+mod session;
+
+pub use session::{MAX_STREAMS, SrtpSession};
+
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::fmt;
 
 use aes::Aes128;
 use aes::cipher::{BlockCipherEncrypt, KeyInit};
@@ -60,20 +75,23 @@ pub enum SrtpError {
     Replay,
     /// Malformed key material.
     Key,
+    /// More SSRCs than [`SrtpSession`] tracks in one direction.
+    TooManyStreams,
 }
 
-impl std::fmt::Display for SrtpError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Display for SrtpError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             SrtpError::Short => "packet too short for SRTP",
             SrtpError::Auth => "SRTP authentication failed",
             SrtpError::Replay => "SRTP replay",
             SrtpError::Key => "malformed SRTP key",
+            SrtpError::TooManyStreams => "too many SRTP streams",
         })
     }
 }
 
-impl std::error::Error for SrtpError {}
+impl core::error::Error for SrtpError {}
 
 /// Master key and salt, as carried in an SDES `inline:` parameter.
 #[derive(Clone, PartialEq, Eq)]
@@ -82,21 +100,23 @@ pub struct MasterKey {
     pub salt: [u8; SALT_LEN],
 }
 
-impl std::fmt::Debug for MasterKey {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for MasterKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("MasterKey(..)")
     }
 }
 
 impl MasterKey {
     /// A fresh random key.
+    #[cfg(feature = "getrandom")]
     pub fn generate() -> Result<Self, SrtpError> {
         let mut raw = [0u8; KEY_LEN + SALT_LEN];
         getrandom::fill(&mut raw).map_err(|_| SrtpError::Key)?;
         Ok(Self::from_raw(&raw))
     }
 
-    fn from_raw(raw: &[u8; KEY_LEN + SALT_LEN]) -> Self {
+    /// Key, then salt.
+    pub fn from_raw(raw: &[u8; KEY_LEN + SALT_LEN]) -> Self {
         let mut k = Self {
             key: [0; KEY_LEN],
             salt: [0; SALT_LEN],
@@ -189,6 +209,8 @@ fn derive(master: &MasterKey, label: u8, out: &mut [u8]) {
     aes_cm(&cipher, &iv, out);
 }
 
+/// The session keys of one direction of SRTP or SRTCP.
+#[derive(Clone)]
 struct Keys {
     cipher: Aes128,
     salt: [u8; SALT_LEN],
@@ -196,6 +218,7 @@ struct Keys {
 }
 
 impl Keys {
+    /// SRTP's keys with `first_label` 0, SRTCP's with 3.
     fn new(master: &MasterKey, first_label: u8) -> Self {
         let mut key = [0u8; KEY_LEN];
         let mut auth = [0u8; 20];
@@ -222,6 +245,14 @@ impl Keys {
         iv
     }
 
+    /// Encrypts or decrypts `data` of the packet from `ssrc` (as in the
+    /// header) with the 48-bit SRTP or 31-bit SRTCP `index`.
+    fn crypt(&self, ssrc: [u8; 4], index: u64, data: &mut [u8]) {
+        aes_cm(&self.cipher, &self.iv(&ssrc, index), data);
+    }
+
+    /// The full HMAC-SHA1 of `data` and `trailer`; the suite says how much
+    /// of the start of it a packet carries.
     fn tag(&self, data: &[u8], trailer: &[u8]) -> [u8; 20] {
         let mut mac = self.mac.clone();
         mac.update(data);
@@ -230,8 +261,26 @@ impl Keys {
     }
 }
 
+/// Compares without an early exit on the first differing byte.
 fn tags_equal(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+/// RFC 3711 section 3.3.1: the rollover counter of a packet with `seq`,
+/// given the stream's rollover counter `roc` and highest sequence number
+/// `s_l`.
+fn guess_roc(roc: u32, s_l: u16, seq: u16) -> u32 {
+    if s_l < 0x8000 {
+        if seq > s_l && seq - s_l > 0x8000 {
+            roc.wrapping_sub(1)
+        } else {
+            roc
+        }
+    } else if s_l - 0x8000 > seq {
+        roc.wrapping_add(1)
+    } else {
+        roc
+    }
 }
 
 /// A 64-packet replay window over a growing index.
@@ -243,6 +292,7 @@ struct Replay {
 }
 
 impl Replay {
+    /// `index` was not seen yet and is not too old.
     fn check(&self, index: u64) -> bool {
         if !self.started || index > self.top {
             return true;
@@ -267,6 +317,10 @@ impl Replay {
     }
 }
 
+fn ssrc_at(pkt: &[u8], at: usize) -> [u8; 4] {
+    pkt[at..at + 4].try_into().expect("4 bytes")
+}
+
 /// One direction of an SRTP session (one SSRC).
 pub struct SrtpContext {
     suite: Suite,
@@ -283,10 +337,19 @@ pub struct SrtpContext {
 
 impl SrtpContext {
     pub fn new(suite: Suite, master: &MasterKey) -> Self {
+        Self::with_keys(suite, Keys::new(master, 0), Keys::new(master, 3))
+    }
+
+    /// A context for another SSRC under the same keys.
+    fn fresh(&self) -> Self {
+        Self::with_keys(self.suite, self.rtp.clone(), self.rtcp.clone())
+    }
+
+    fn with_keys(suite: Suite, rtp: Keys, rtcp: Keys) -> Self {
         Self {
             suite,
-            rtp: Keys::new(master, 0),
-            rtcp: Keys::new(master, 3),
+            rtp,
+            rtcp,
             roc: 0,
             s_l: 0,
             started: false,
@@ -330,8 +393,8 @@ impl SrtpContext {
         self.started = true;
         self.s_l = seq;
         let index = u64::from(self.roc) << 16 | u64::from(seq);
-        let iv = self.rtp.iv(&buf[8..12], index);
-        aes_cm(&self.rtp.cipher, &iv, &mut buf[hdr..len]);
+        let ssrc = ssrc_at(buf, 8);
+        self.rtp.crypt(ssrc, index, &mut buf[hdr..len]);
         let tag = self.rtp.tag(&buf[..len], &self.roc.to_be_bytes());
         buf[len..len + tag_len].copy_from_slice(&tag[..tag_len]);
         Ok(len + tag_len)
@@ -347,17 +410,8 @@ impl SrtpContext {
         let len = pkt.len() - tag_len;
         let hdr = Self::header_len(&pkt[..len]).ok_or(SrtpError::Short)?;
         let seq = u16::from_be_bytes([pkt[2], pkt[3]]);
-        // RFC 3711 section 3.3.1: guess the rollover counter
-        let v = if !self.started {
-            self.roc
-        } else if self.s_l < 0x8000 {
-            if seq > self.s_l && seq - self.s_l > 0x8000 {
-                self.roc.wrapping_sub(1)
-            } else {
-                self.roc
-            }
-        } else if self.s_l - 0x8000 > seq {
-            self.roc.wrapping_add(1)
+        let v = if self.started {
+            guess_roc(self.roc, self.s_l, seq)
         } else {
             self.roc
         };
@@ -369,9 +423,8 @@ impl SrtpContext {
         if !tags_equal(&tag[..tag_len], &pkt[len..]) {
             return Err(SrtpError::Auth);
         }
-        let iv = self.rtp.iv(&pkt[8..12], index);
-        let (head, _) = pkt.split_at_mut(len);
-        aes_cm(&self.rtp.cipher, &iv, &mut head[hdr..]);
+        let ssrc = ssrc_at(pkt, 8);
+        self.rtp.crypt(ssrc, index, &mut pkt[hdr..len]);
         self.replay.update(index);
         if !self.started || index > (u64::from(self.roc) << 16 | u64::from(self.s_l)) {
             self.roc = v;
@@ -389,8 +442,8 @@ impl SrtpContext {
         }
         let index = self.rtcp_index & 0x7fff_ffff;
         self.rtcp_index = self.rtcp_index.wrapping_add(1);
-        let iv = self.rtcp.iv(&buf[4..8], u64::from(index));
-        aes_cm(&self.rtcp.cipher, &iv, &mut buf[8..len]);
+        let ssrc = ssrc_at(buf, 4);
+        self.rtcp.crypt(ssrc, u64::from(index), &mut buf[8..len]);
         buf[len..len + 4].copy_from_slice(&(index | 0x8000_0000).to_be_bytes());
         let tag = self.rtcp.tag(&buf[..len + 4], &[]);
         buf[len + 4..len + 14].copy_from_slice(&tag[..10]);
@@ -414,9 +467,8 @@ impl SrtpContext {
             return Err(SrtpError::Auth);
         }
         if word & 0x8000_0000 != 0 {
-            let iv = self.rtcp.iv(&pkt[4..8], index);
-            let (head, _) = pkt.split_at_mut(len);
-            aes_cm(&self.rtcp.cipher, &iv, &mut head[8..]);
+            let ssrc = ssrc_at(pkt, 4);
+            self.rtcp.crypt(ssrc, index, &mut pkt[8..len]);
         }
         self.rtcp_replay.update(index);
         Ok(len)
@@ -426,6 +478,7 @@ impl SrtpContext {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use alloc::vec;
 
     fn hex(s: &str) -> Vec<u8> {
         let s: String = s.chars().filter(|c| !c.is_whitespace()).collect();
@@ -473,6 +526,43 @@ mod tests {
                  E049646C43D9327AD175578EF7227098 6371C10C9A369AC2F94A8C5FBCDDDC25
                  6D6E919A48B610EF17C2041E47403576 6B68642C59BBFC2F34DB60DBDFB2"
             )
+        );
+    }
+
+    /// libsrtp's reference packets, from `srtp_validate()` in
+    /// `test/srtp_driver.c`, with the B.3 master key.  The _32 suite's tag
+    /// is the same HMAC truncated to 4 bytes (RFC 3711 section 4.2).
+    #[test]
+    fn libsrtp_vectors() {
+        let master = MasterKey::from_raw(
+            &hex("E1F97A0D3E018BE0D64FA32C06DE4139 0EC675AD498AFEEBB6960B3AABE6")
+                .try_into()
+                .unwrap(),
+        );
+        let mut plain = hex("800f1234decafbadcafebabe");
+        plain.extend([0xab; 16]);
+        let srtp_80 =
+            hex("800f1234decafbadcafebabe 4e55dc4ce79978d88ca4d215949d2402 b78d6acc 99ea179b8dbb");
+        for (suite, want) in [
+            (Suite::AesCm128HmacSha1_80, &srtp_80[..]),
+            (Suite::AesCm128HmacSha1_32, &srtp_80[..srtp_80.len() - 6]),
+        ] {
+            let mut ctx = SrtpContext::new(suite, &master);
+            let mut buf = plain.clone();
+            buf.resize(plain.len() + SRTP_MAX_OVERHEAD, 0);
+            let n = ctx.protect(&mut buf, plain.len()).unwrap();
+            assert_eq!(&buf[..n], want, "{suite:?}");
+        }
+        // libsrtp numbers its first SRTCP packet 1, and RFC 3711 numbers
+        // it 0; the index travels in the packet, so only receiving is
+        // compared.
+        let mut ctx = SrtpContext::new(Suite::AesCm128HmacSha1_80, &master);
+        let mut srtcp =
+            hex("81c8000bcafebabe 7128035be487b9bdbef89041f977a5a8 80000001 993e08cd54d6c1230798");
+        let n = ctx.unprotect_rtcp(&mut srtcp).unwrap();
+        assert_eq!(
+            srtcp[..n],
+            hex("81c8000bcafebabe abababababababababababababababab")
         );
     }
 
@@ -548,8 +638,8 @@ mod tests {
     #[test]
     fn rtcp_round_trip() {
         let (mut tx, mut rx) = pair(Suite::AesCm128HmacSha1_32);
-        let mut plain = Vec::new();
-        crate::rtp::build_report(&mut plain, 77, None, None, "a@b", false);
+        // A receiver report with no blocks and an SDES CNAME.
+        let plain = hex("81c90001 0000004d 81ca0003 0000004d 01036140 62000000");
         for _ in 0..3 {
             let mut buf = plain.clone();
             buf.resize(plain.len() + SRTCP_OVERHEAD, 0);
@@ -565,7 +655,7 @@ mod tests {
 
     #[test]
     fn sdes_keys() {
-        let k = MasterKey::generate().unwrap();
+        let k = MasterKey::from_raw(&core::array::from_fn(|i| i as u8));
         let text = k.to_sdes_inline();
         assert_eq!(text.len(), 40);
         assert_eq!(MasterKey::from_sdes_inline(&text).unwrap(), k);

@@ -3324,13 +3324,11 @@ dependencies = [
 name = "opendeskphone-media"
 version = "3.2.0"
 dependencies = [
- "aes 0.9.4",
  "audio-codec",
  "getrandom 0.4.3",
- "hmac 0.13.0",
  "libc",
+ "opendeskphone-srtp",
  "opendeskphone-vpm",
- "sha1 0.11.0",
 ]
 
 [[package]]
@@ -3395,6 +3393,16 @@ name = "opendeskphone-sip-core"
 version = "3.2.0"
 dependencies = [
  "serde",
+]
+
+[[package]]
+name = "opendeskphone-srtp"
+version = "3.2.0"
+dependencies = [
+ "aes 0.9.4",
+ "getrandom 0.4.3",
+ "hmac 0.13.0",
+ "sha1 0.11.0",
 ]
 
 [[package]]

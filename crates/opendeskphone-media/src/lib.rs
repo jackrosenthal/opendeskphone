@@ -73,7 +73,7 @@ pub mod net;
 pub mod ring;
 pub mod rtp;
 pub mod softdsp;
-pub mod srtp;
+pub use opendeskphone_srtp as srtp;
 pub mod tone;
 pub mod vpmdsp;
 
