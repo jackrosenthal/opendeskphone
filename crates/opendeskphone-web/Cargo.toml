@@ -16,6 +16,7 @@ client = []
 opendeskphone-state = { path = "../opendeskphone-state" }
 opendeskphone-config = { path = "../opendeskphone-config" }
 opendeskphone-web-auth = { path = "../opendeskphone-web-auth" }
+opendeskphone-logs = { path = "../opendeskphone-logs", features = ["json", "views"] }
 log = "0.4"
 bytes = "1"
 http = "1"
@@ -54,6 +55,8 @@ libc = "0.2"
 protox = "0.10"
 prost = "0.14"
 connectrpc-build = "0.9"
+connectrpc-codegen = "0.9"
+buffa = { version = "0.9", default-features = false, features = ["std"] }
 buffa-codegen = "0.9"
 miniz_oxide = "0.9"
 brotli = { version = "9", default-features = false, features = ["std"] }

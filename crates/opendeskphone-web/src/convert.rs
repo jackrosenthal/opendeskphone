@@ -682,27 +682,6 @@ pub fn apps(a: &st::Apps) -> pb::AppsSnapshot {
     }
 }
 
-pub fn log_level(l: st::Level) -> pb::LogLevel {
-    match l {
-        st::Level::Error => pb::LogLevel::Error,
-        st::Level::Warn => pb::LogLevel::Warn,
-        st::Level::Info => pb::LogLevel::Info,
-        st::Level::Debug => pb::LogLevel::Debug,
-        st::Level::Trace => pb::LogLevel::Trace,
-    }
-}
-
-pub fn log_entry(e: &st::LogEntry) -> pb::LogEntry {
-    pb::LogEntry {
-        seq: e.seq,
-        unix_ms: e.unix_ms,
-        mono_ms: e.mono_ms,
-        level: log_level(e.level).into(),
-        target: e.target.clone(),
-        message: e.message.clone(),
-    }
-}
-
 pub fn lamp_color(c: st::LampColor) -> pb::LampColor {
     match c {
         st::LampColor::Off => pb::LampColor::Off,

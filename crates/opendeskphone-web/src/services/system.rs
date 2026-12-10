@@ -277,38 +277,12 @@ pub async fn rollback(
 
 // ------------------------------------------------------------------ logs
 
-fn level_from(l: buffa::EnumValue<pb::LogLevel>) -> st::Level {
-    match l.as_known().unwrap_or(pb::LogLevel::Unspecified) {
-        pb::LogLevel::Error => st::Level::Error,
-        pb::LogLevel::Warn => st::Level::Warn,
-        pb::LogLevel::Info => st::Level::Info,
-        pb::LogLevel::Debug => st::Level::Debug,
-        pb::LogLevel::Trace | pb::LogLevel::Unspecified => st::Level::Trace,
-    }
-}
-
 pub async fn get_logs(
     ctx: Ctx,
     req: pb::GetLogsRequest,
 ) -> Result<pb::GetLogsResponse, ConnectError> {
-    let min = level_from(req.min_level);
-    let mut entries: Vec<pb::LogEntry> = ctx
-        .app
-        .store
-        .log()
-        .since(req.after_seq)
-        .iter()
-        .filter(|e| e.level <= min)
-        .map(convert::log_entry)
-        .collect();
-    if req.limit > 0 && entries.len() > req.limit as usize {
-        entries.drain(..entries.len() - req.limit as usize);
-    }
-    Ok(pb::GetLogsResponse { entries })
+    Ok(opendeskphone_logs::get_logs(ctx.app.store.log(), &req))
 }
-
-/// Entries per stream message, so one message stays small.
-const LOG_BATCH: usize = 200;
 
 pub async fn tail_logs(
     ctx: Ctx,
@@ -317,38 +291,11 @@ pub async fn tail_logs(
 ) -> Result<(), ConnectError> {
     let app = ctx.app.clone();
     let token = ctx.session.as_ref().map(|s| s.token.clone());
-    let min = level_from(req.min_level);
     let sub = app.store.subscribe(Topic::Log);
-    let backlog = if req.backlog == 0 {
-        200
-    } else {
-        req.backlog.min(5000)
-    } as usize;
-    let mut pending: Vec<st::LogEntry> = app.store.log().tail(backlog);
-    let mut last = pending
-        .last()
-        .map(|e| e.seq)
-        .unwrap_or_else(|| app.store.log().last_seq());
-    // An empty first message tells the page the stream is up.
-    let mut first = true;
+    let mut tail = opendeskphone_logs::Tail::new(&req);
     loop {
-        let entries: Vec<pb::LogEntry> = pending
-            .iter()
-            .filter(|e| e.level <= min)
-            .map(convert::log_entry)
-            .collect();
-        if first && entries.is_empty() {
-            sink.send(&pb::TailLogsResponse {
-                entries: Vec::new(),
-            })
-            .await?;
-        }
-        first = false;
-        for batch in entries.chunks(LOG_BATCH) {
-            sink.send(&pb::TailLogsResponse {
-                entries: batch.to_vec(),
-            })
-            .await?;
+        for msg in tail.messages(app.store.log()) {
+            sink.send(&msg).await?;
         }
         tokio::select! {
             _ = sub.changed() => tokio::time::sleep(Duration::from_millis(150)).await,
@@ -360,10 +307,6 @@ pub async fn tail_logs(
             && app.sessions.touch(t).is_none()
         {
             return Err(ConnectError::new(Code::Unauthenticated, "session ended"));
-        }
-        pending = app.store.log().since(last);
-        if let Some(e) = pending.last() {
-            last = e.seq;
         }
     }
 }

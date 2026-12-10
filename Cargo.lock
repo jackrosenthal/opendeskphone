@@ -3323,8 +3323,13 @@ dependencies = [
 name = "opendeskphone-logs"
 version = "3.2.0"
 dependencies = [
+ "buffa",
+ "buffa-codegen",
  "critical-section",
  "log",
+ "prost",
+ "protox",
+ "serde",
 ]
 
 [[package]]
@@ -3483,6 +3488,7 @@ dependencies = [
  "clap",
  "connectrpc",
  "connectrpc-build",
+ "connectrpc-codegen",
  "crc32fast",
  "futures-util",
  "getrandom 0.4.3",
@@ -3497,6 +3503,7 @@ dependencies = [
  "miniz_oxide 0.9.1",
  "opendeskphone-config",
  "opendeskphone-hal",
+ "opendeskphone-logs",
  "opendeskphone-state",
  "opendeskphone-web-auth",
  "p256 0.14.0",

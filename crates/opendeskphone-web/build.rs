@@ -3,7 +3,9 @@
 //! 1. Compiles `proto/opendeskphone/v1/*.proto`, and the settings file's types
 //!    they use, with protox (a pure-Rust protobuf compiler, so no `protoc`
 //!    is needed), and generates buffa message types and the Connect
-//!    service traits with connectrpc-build.
+//!    service traits with connectrpc-build.  The log messages come from
+//!    opendeskphone-logs, so `LogsService` alone is generated against
+//!    that crate's types.
 //! 2. Embeds the built frontend (`web/dist`) precompressed with gzip and
 //!    brotli.  Without `web/dist`, a placeholder page is embedded, so the
 //!    crate builds on machines without node.
@@ -56,6 +58,7 @@ fn protos(root: &Path, out: &Path) {
                 .to_string_lossy()
                 .replace('\\', "/")
         })
+        .filter(|n| n != LOGS)
         .collect();
     // No unknown-field storage: the server never re-emits a message it
     // received, and plain struct literals then stay complete.
@@ -73,6 +76,33 @@ fn protos(root: &Path, out: &Path) {
         .include_file("_connectrpc.rs")
         .compile()
         .expect("connectrpc-build");
+    logs_service(&set, out);
+}
+
+const LOGS: &str = "opendeskphone/v1/logs.proto";
+
+/// Writes `logs/opendeskphone.v1.rs`: the `LogsService` trait over the
+/// message types of opendeskphone-logs.
+fn logs_service(set: &Path, out: &Path) {
+    use buffa::Message as _;
+    let bytes = fs::read(set).expect("reading descriptor set");
+    let fds = buffa_codegen::generated::descriptor::FileDescriptorSet::decode_from_slice(&bytes)
+        .expect("decoding descriptor set");
+    let mut options = connectrpc_codegen::codegen::Options::default();
+    options.buffa.preserve_unknown_fields = false;
+    options.buffa.file_per_package = true;
+    options.buffa.extern_paths.push((
+        ".opendeskphone.v1".into(),
+        "::opendeskphone_logs::pb".into(),
+    ));
+    options.gate_client_feature = true;
+    let files = connectrpc_codegen::codegen::generate_services(&fds.file, &[LOGS.into()], &options)
+        .expect("connectrpc-codegen");
+    let dir = out.join("logs");
+    fs::create_dir_all(&dir).expect("creating logs/");
+    for f in files {
+        fs::write(dir.join(&f.name), f.content).expect("writing generated code");
+    }
 }
 
 fn walk(dir: &Path, base: &Path, into: &mut Vec<(String, PathBuf)>) {

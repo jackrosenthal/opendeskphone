@@ -81,7 +81,19 @@ pub mod proto {
     connectrpc::include_generated!();
 }
 /// The `opendeskphone.v1` package.
-pub use proto::opendeskphone::v1 as pb;
+pub mod pb {
+    pub use crate::proto::opendeskphone::v1::*;
+    pub use logs::*;
+    pub use opendeskphone_logs::pb::{
+        GetLogsRequest, GetLogsResponse, LogEntry, LogLevel, TailLogsRequest, TailLogsResponse,
+    };
+
+    /// `LogsService`, over the message types of opendeskphone-logs.
+    #[allow(clippy::all, missing_docs, unused_qualifications, dead_code)]
+    mod logs {
+        include!(concat!(env!("OUT_DIR"), "/logs/opendeskphone.v1.rs"));
+    }
+}
 
 pub use backup::{Backup, NvdataBackup};
 pub use shell::{PtyShellHost, ShellHost, ShellProcess, ShellSize};

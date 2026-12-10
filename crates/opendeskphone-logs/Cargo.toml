@@ -1,15 +1,30 @@
 [package]
 name = "opendeskphone-logs"
-description = "Open Desk Phone: the log ring, without std"
+description = "Open Desk Phone: the log ring and LogsService, without std"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
 publish = false
+build = "build.rs"
+
+[features]
+# The message types' JSON and zero-copy view impls, which Connect servers
+# with the JSON codec need.
+json = ["buffa/json", "dep:serde"]
+views = []
 
 [dependencies]
+buffa = { version = "0.9", default-features = false }
 critical-section = "1.2"
 log = { version = "0.4", default-features = false }
+serde = { version = "1", default-features = false, features = ["alloc", "derive"], optional = true }
+
+[build-dependencies]
+buffa = { version = "0.9", default-features = false, features = ["std"] }
+buffa-codegen = "0.9"
+prost = "0.14"
+protox = "0.10"
 
 [dev-dependencies]
 critical-section = { version = "1.2", features = ["std"] }
