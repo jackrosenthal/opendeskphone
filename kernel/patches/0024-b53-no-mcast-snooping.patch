@@ -1,0 +1,29 @@
+net: dsa: b53: let the bus glue skip the IGMP and MLD copy-to-CPU setup
+
+b53_setup() sets the IGMP and MLD copy-to-CPU bits of 02:50 (upstream
+3362cb822ea7).  A bus glue sets no_mcast_snooping to leave that register
+as found, for a switch core whose 02:50 has not been checked.
+
+--- a/drivers/net/dsa/b53/b53_common.c
++++ b/drivers/net/dsa/b53/b53_common.c
+@@ -847,6 +847,9 @@
+ 	    is5397_98(dev) || is63xx(dev))
+ 		return 0;
+ 
++	if (dev->no_mcast_snooping)
++		return 0;
++
+ 	/* IGMPv2 and MLDv1 reports use the group's destination MAC. Once
+ 	 * the first listener is offloaded, ordinary multicast forwarding
+ 	 * can keep subsequent reports from reaching the bridge CPU.
+--- a/drivers/net/dsa/b53/b53_priv.h
++++ b/drivers/net/dsa/b53/b53_priv.h
+@@ -156,6 +156,8 @@
+ 	u8 num_arl_bins;
+ 	u16 num_arl_buckets;
+ 	enum dsa_tag_protocol tag_protocol;
++	/* leave B53_HL_PRTC_CTRL as found, set by the bus glue */
++	bool no_mcast_snooping;
+ 
+ 	/* used ports mask */
+ 	u16 enabled_ports;

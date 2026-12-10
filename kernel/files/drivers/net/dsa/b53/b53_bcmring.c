@@ -723,6 +723,12 @@ static int b53_bcmring_probe(struct platform_device *pdev)
 	platform_set_drvdata(pdev, bdev);
 
 	/*
+	 * b53's setup sets the IGMP and MLD copy-to-CPU bits of 02:50.  That
+	 * register has not been checked on this core, so it is left as found.
+	 */
+	bdev->no_mcast_snooping = true;
+
+	/*
 	 * The core's own ID (0x1107 on a BCM11189) is not in b53's chip
 	 * table; report what was read and which entry is used instead.
 	 *
