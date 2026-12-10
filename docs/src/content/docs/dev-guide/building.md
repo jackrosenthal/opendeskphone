@@ -21,7 +21,7 @@ Each model has a flake output `eff-<model>`, where the model is `d40`, `d45`, `d
 nix build .#eff-d60
 ```
 
-The `result` link points to the image in the Nix store, named `<version>_<model>_firmware.eff`, e.g., `3_0_0_D60_firmware.eff`.  The version is the workspace version in the root `Cargo.toml`.  `nix build .#all` builds the images of the D40 thru D70 into one directory.
+The `result` link points to the image in the Nix store, named `<version>_<model>_firmware.eff`, e.g., `3_0_0_D60_firmware.eff`.  The version is the workspace version in the root `Cargo.toml`.  `nix build .#all` builds every image into one directory.
 
 :::note[Nix builds only what git tracks]
 A flake in a git repository sees only the files that git tracks, including uncommitted changes to those files.  A new file is invisible to the build until `git add`.

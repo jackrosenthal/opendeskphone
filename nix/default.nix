@@ -36,8 +36,10 @@
 #   ota-d80                the D80's image as the Android OTA package (a
 #                          zip, signed with the key in the repository) that
 #                          its EFF carries
-#   all                    the seven EFFs of the D40 thru D70 in one
-#                          directory
+#   all                    everything a release ships, in one directory:
+#                          every EFF and the Wi-Fi adapter's firmware
+#   ci-cache-roots         the EFFs of the D40 thru D70: with the checks,
+#                          the outputs whose build closures CI's cache keeps
 {
   pkgs,
   lib,
@@ -216,6 +218,15 @@ let
   };
 
   effs = lib.mapAttrs' (m: v: lib.nameValuePair "eff-${m}" v) image.effs;
+  # Outputs in one directory, each under its own name.
+  farm =
+    name: paths:
+    pkgs.linkFarm name (
+      map (v: {
+        name = v.name;
+        path = v;
+      }) paths
+    );
   kernels = lib.mapAttrs' (m: v: lib.nameValuePair "kernel-${m}" v) image.kernelImages;
 in
 {
@@ -243,12 +254,14 @@ in
     asterisk-modules = asterisk.modules;
     rootfs-tree = image.rootfsTree;
     inherit (image) rootfs;
-    all = pkgs.linkFarm "opendeskphone-${workspace.version}" (
-      lib.mapAttrsToList (m: v: {
-        name = v.name;
-        path = v;
-      }) image.effs
+    all = farm "opendeskphone-${workspace.version}" (
+      lib.attrValues image.effs
+      ++ [
+        image.d80.eff
+        wifiAdapter
+      ]
     );
+    ci-cache-roots = farm "ci-cache-roots" (lib.attrValues image.effs);
     default = image.effs.d60;
     inherit web;
     wifi-adapter = wifiAdapter;
