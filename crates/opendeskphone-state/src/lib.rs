@@ -20,6 +20,12 @@
 //! Everything works from plain threads (blocking calls) and from any
 //! async runtime (the futures here need no particular executor).
 //!
+//! Without the default `std` feature the crate is `no_std` with `alloc`.
+//! The blocking calls and the logger are left out, the locks are critical
+//! sections, and the firmware gives the wall clock to
+//! [`clock::set_wall_clock`].  Monotonic time is embassy-time's with or
+//! without `std`.
+//!
 //! ```
 //! use opendeskphone_state::*;
 //!
@@ -56,12 +62,16 @@
 //! assert_eq!(store.get::<Calls>().calls.len(), 1);
 //! ```
 
+#![cfg_attr(not(feature = "std"), no_std)]
+
+extern crate alloc;
+
 pub mod clock;
 mod command;
 mod event;
 mod key;
-mod logring;
 mod model;
+mod prelude;
 mod store;
 mod sync;
 mod themes;
@@ -74,20 +84,20 @@ pub use command::{
 };
 pub use event::{Event, InputSource};
 pub use key::{Key, TouchPhase};
-pub use logring::{Level, LogEntry, LogRing};
 pub use model::{Family, Model, Size, Skin, Soc, UnknownModel};
+pub use opendeskphone_logs::{Level, LogEntry, LogRing};
 pub use store::{CallbackGuard, Changed, Store, Subscription, Wake};
+pub use sync::Queue;
 pub use themes::{DEFAULT_THEME, THEMES, ThemeName};
 pub use types::*;
 pub use version::{BadVersion, FirmwareVersion};
 
-#[cfg(test)]
+#[cfg(all(test, feature = "std"))]
 mod tests {
     use super::*;
     use std::future::Future;
     use std::pin::pin;
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::task::{Context, Poll, Wake as TaskWake, Waker};
     use std::time::Duration;
 
@@ -111,6 +121,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "phone")]
     #[test]
     fn update_notifies_only_on_change() {
         let store = Store::new(Model::D40);
@@ -129,8 +140,10 @@ mod tests {
         assert!(sub.wait_timeout(Duration::from_millis(10)).is_none());
     }
 
+    #[cfg(feature = "phone")]
     #[test]
     fn callbacks() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
         let store = Store::new(Model::D70);
         let n = Arc::new(AtomicUsize::new(0));
         let n2 = n.clone();
@@ -190,6 +203,7 @@ mod tests {
         assert_eq!(w.lost_events, 44);
     }
 
+    #[cfg(feature = "phone")]
     #[test]
     fn commands_sync_and_async() {
         let store = Store::new(Model::D60);
@@ -298,15 +312,9 @@ mod tests {
         assert_eq!(store.log().since(all[0].seq).len(), 1);
         assert_eq!(store.log().tail(1)[0].message, "two");
         assert_eq!(store.log().last_seq(), 2);
-        let ring = LogRing::new(3, 1 << 20);
-        for i in 0..10 {
-            ring.push(Level::Debug, "x", format!("{i}"));
-        }
-        let t = ring.since(0);
-        assert_eq!(t.len(), 3);
-        assert_eq!(t[0].message, "7");
     }
 
+    #[cfg(feature = "phone")]
     #[test]
     fn call_helpers_and_json() {
         let store = Store::new(Model::D65);

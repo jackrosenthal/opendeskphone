@@ -8,14 +8,16 @@
 //! [`crate::Store::post`] (fire and forget).
 
 use crate::Key;
-use crate::sync::{Pop, Queue};
+use crate::prelude::*;
+use crate::sync::{Mutex, Pop, Queue};
 use crate::types::*;
+use alloc::sync::Arc;
+use core::fmt;
+use core::future::Future;
+use core::pin::Pin;
+use core::task::{Context, Poll};
 use serde::{Deserialize, Serialize};
-use std::fmt;
-use std::future::Future;
-use std::pin::Pin;
-use std::sync::Arc;
-use std::task::{Context, Poll};
+#[cfg(feature = "std")]
 use std::time::Duration;
 
 /// Who handles a command.
@@ -61,8 +63,8 @@ pub enum ForwardKind {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SoundData(pub Vec<u8>);
 
-impl std::fmt::Debug for SoundData {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for SoundData {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         write!(f, "SoundData({} bytes)", self.0.len())
     }
 }
@@ -276,7 +278,7 @@ pub enum Command {
     // ---- Config
     /// Files under nvdata changed: re-read and re-merge.
     ReloadConfig,
-    /// Write settings to the user layer (`id`, `value` pairs), then merge.
+    /// Set settings on the phone, as (path, value) pairs.
     SetSettings {
         settings: Vec<(String, String)>,
     },
@@ -551,7 +553,7 @@ impl fmt::Display for CommandError {
         }
     }
 }
-impl std::error::Error for CommandError {}
+impl core::error::Error for CommandError {}
 
 /// Result of a command.
 pub type CommandResult = Result<Reply, CommandError>;
@@ -580,7 +582,7 @@ impl Envelope {
     /// answer later.
     pub fn split(mut self) -> (Command, Responder) {
         let reply = self.reply.take();
-        let command = std::mem::replace(&mut self.command, Command::Redial);
+        let command = core::mem::replace(&mut self.command, Command::Redial);
         (command, Responder { reply })
     }
 }
@@ -635,10 +637,12 @@ impl CommandReceiver {
         self.domain
     }
     /// Blocks for the next command.  `None`: replaced by a newer handler.
+    #[cfg(feature = "std")]
     pub fn recv(&self) -> Option<Envelope> {
         self.queue.pop(None)
     }
     /// Blocks up to `timeout`.
+    #[cfg(feature = "std")]
     pub fn recv_timeout(&self, timeout: Duration) -> Option<Envelope> {
         self.queue.pop(Some(timeout))
     }
@@ -681,6 +685,7 @@ impl Pending {
 
     /// Blocks until the handler answers.  Do not call from the handler's
     /// own thread, or from an async task (use `.await`).
+    #[cfg(feature = "std")]
     pub fn wait(self) -> CommandResult {
         match self.state {
             PendingState::Ready(r) => r.unwrap_or(Err(CommandError::Dropped)),
@@ -689,6 +694,7 @@ impl Pending {
     }
 
     /// Blocks up to `timeout`.
+    #[cfg(feature = "std")]
     pub fn wait_timeout(self, timeout: Duration) -> CommandResult {
         match self.state {
             PendingState::Ready(r) => r.unwrap_or(Err(CommandError::Dropped)),
@@ -714,19 +720,21 @@ impl Future for Pending {
 }
 
 pub(crate) struct Bus {
-    handlers: std::sync::Mutex<[Option<Arc<Queue<Envelope>>>; Domain::COUNT]>,
+    handlers: Mutex<[Option<Arc<Queue<Envelope>>>; Domain::COUNT]>,
 }
 
 impl Bus {
     pub(crate) fn new() -> Self {
         Bus {
-            handlers: std::sync::Mutex::new(Default::default()),
+            handlers: Mutex::new(Default::default()),
         }
     }
 
     pub(crate) fn register(&self, domain: Domain) -> CommandReceiver {
         let queue = Queue::new(256);
-        let old = self.handlers.lock().unwrap()[domain as usize].replace(queue.clone());
+        let old = self
+            .handlers
+            .lock(|h| h[domain as usize].replace(queue.clone()));
         if let Some(old) = old {
             old.close();
         }
@@ -734,14 +742,13 @@ impl Bus {
     }
 
     pub(crate) fn has_handler(&self, domain: Domain) -> bool {
-        self.handlers.lock().unwrap()[domain as usize]
-            .as_ref()
-            .is_some_and(|q| !q.is_closed())
+        self.handlers
+            .lock(|h| h[domain as usize].as_ref().is_some_and(|q| !q.is_closed()))
     }
 
     pub(crate) fn send(&self, command: Command, want_reply: bool) -> Pending {
         let domain = command.domain();
-        let Some(q) = self.handlers.lock().unwrap()[domain as usize].clone() else {
+        let Some(q) = self.handlers.lock(|h| h[domain as usize].clone()) else {
             return Pending::ready(Err(CommandError::NoHandler(domain)));
         };
         let reply = want_reply.then(|| Queue::new(1));

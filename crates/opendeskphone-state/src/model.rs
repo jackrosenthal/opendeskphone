@@ -1,8 +1,9 @@
 //! Model identity and the per-model facts every subsystem needs.
 
+use crate::prelude::*;
+use core::fmt;
+use core::str::FromStr;
 use serde::{Deserialize, Serialize};
-use std::fmt;
-use std::str::FromStr;
 
 /// The supported phones.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -75,7 +76,7 @@ impl fmt::Display for UnknownModel {
         write!(f, "unknown phone model {:?}", self.0)
     }
 }
-impl std::error::Error for UnknownModel {}
+impl core::error::Error for UnknownModel {}
 
 impl Model {
     /// Every model, in numeric order.

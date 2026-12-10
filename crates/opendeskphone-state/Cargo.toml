@@ -7,6 +7,19 @@ license.workspace = true
 authors.workspace = true
 publish = false
 
+[features]
+default = ["std", "phone"]
+# What only a phone has: the keys, calls, audio, presence, contacts, apps,
+# call log, and Wi-Fi topics, and the like.
+phone = []
+# Blocking waits, the `log` backend, and the operating system's clocks.
+# Without it the crate is `no_std` with `alloc`.
+std = ["log/std", "critical-section/std", "embassy-time/std", "serde/std"]
+
 [dependencies]
-log = { version = "0.4", features = ["std"] }
-serde = { version = "1", features = ["derive", "rc"] }
+opendeskphone-sip-core = { path = "../opendeskphone-sip-core", features = ["serde"] }
+log = { version = "0.4", default-features = false }
+opendeskphone-logs = { path = "../opendeskphone-logs" }
+critical-section = "1.2"
+embassy-time = { version = "0.5", default-features = false }
+serde = { version = "1", default-features = false, features = ["alloc", "derive", "rc"] }

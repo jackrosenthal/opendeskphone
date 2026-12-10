@@ -931,10 +931,8 @@ fn diagnostics_menu_tests_and_status_pages() {
     assert_eq!(r.ui.softkeys("diagnostics"), ["Select", "", "", "Back"]);
 
     // The log, newest first.
-    r.store.log().push(Level::Info, "test::first", "one".into());
-    r.store
-        .log()
-        .push(Level::Warn, "test::second", "two".into());
+    r.store.log_line(Level::Info, "test::first", "one".into());
+    r.store.log_line(Level::Warn, "test::second", "two".into());
     r.key("diagnostics", Key::Digit(6));
     let texts = r.ui.texts("diagnostics");
     assert_eq!(texts[0], "Log");

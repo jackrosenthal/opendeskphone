@@ -1,8 +1,9 @@
 //! Firmware version in the stock forms.
 
+use crate::prelude::*;
+use core::fmt;
+use core::str::FromStr;
 use serde::{Deserialize, Serialize};
-use std::fmt;
-use std::str::FromStr;
 
 /// A firmware version.  Ours are `3.x`; stock releases are `2.9.x`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -76,7 +77,7 @@ impl fmt::Display for BadVersion {
         write!(f, "bad firmware version {:?}", self.0)
     }
 }
-impl std::error::Error for BadVersion {}
+impl core::error::Error for BadVersion {}
 
 impl FromStr for FirmwareVersion {
     type Err = BadVersion;

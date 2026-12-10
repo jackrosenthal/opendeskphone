@@ -1,6 +1,7 @@
 //! Model-independent keys.  `opendeskphone-hal` maps evdev codes to these; the
 //! UI, apps, and the web screen mirror all speak this vocabulary.
 
+use crate::prelude::*;
 use serde::{Deserialize, Serialize};
 
 /// A front-panel key.  The hookswitch is not a key; see

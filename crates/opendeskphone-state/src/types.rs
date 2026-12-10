@@ -8,11 +8,12 @@
 //! - All types are `Clone + PartialEq + Serialize` so a snapshot can be
 //!   compared, dumped as JSON, and streamed.
 
+use crate::prelude::*;
 use crate::{FirmwareVersion, Model};
+use alloc::collections::VecDeque;
+use alloc::sync::Arc;
+use core::net::IpAddr;
 use serde::{Deserialize, Serialize};
-use std::collections::VecDeque;
-use std::net::IpAddr;
-use std::sync::Arc;
 
 /// The topics of the store.  Subscriptions select by topic.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -128,22 +129,36 @@ pub struct State {
     pub network: Arc<Network>,
     pub provisioning: Arc<Provisioning>,
     pub accounts: Arc<Accounts>,
+    #[cfg(feature = "phone")]
     pub keys: Arc<Keys>,
+    #[cfg(feature = "phone")]
     pub calls: Arc<Calls>,
+    #[cfg(feature = "phone")]
     pub audio: Arc<Audio>,
+    #[cfg(feature = "phone")]
     pub presence: Arc<Presence>,
+    #[cfg(feature = "phone")]
     pub mwi: Arc<Mwi>,
+    #[cfg(feature = "phone")]
     pub call_log: Arc<CallLog>,
+    #[cfg(feature = "phone")]
     pub features: Arc<Features>,
+    #[cfg(feature = "phone")]
     pub contacts: Arc<Contacts>,
     pub config: Arc<ConfigInfo>,
     pub update: Arc<Update>,
+    #[cfg(feature = "phone")]
     pub apps: Arc<Apps>,
     pub health: Arc<Health>,
+    #[cfg(feature = "phone")]
     pub ui: Arc<Ui>,
+    #[cfg(feature = "phone")]
     pub paging: Arc<Paging>,
+    #[cfg(feature = "phone")]
     pub expansion: Arc<Expansion>,
+    #[cfg(feature = "phone")]
     pub bluetooth: Arc<Bluetooth>,
+    #[cfg(feature = "phone")]
     pub alarms: Arc<Alarms>,
 }
 
@@ -154,22 +169,36 @@ impl State {
             network: Default::default(),
             provisioning: Default::default(),
             accounts: Default::default(),
+            #[cfg(feature = "phone")]
             keys: Default::default(),
+            #[cfg(feature = "phone")]
             calls: Default::default(),
+            #[cfg(feature = "phone")]
             audio: Default::default(),
+            #[cfg(feature = "phone")]
             presence: Default::default(),
+            #[cfg(feature = "phone")]
             mwi: Default::default(),
+            #[cfg(feature = "phone")]
             call_log: Default::default(),
+            #[cfg(feature = "phone")]
             features: Default::default(),
+            #[cfg(feature = "phone")]
             contacts: Default::default(),
             config: Default::default(),
             update: Default::default(),
+            #[cfg(feature = "phone")]
             apps: Default::default(),
             health: Default::default(),
+            #[cfg(feature = "phone")]
             ui: Default::default(),
+            #[cfg(feature = "phone")]
             paging: Default::default(),
+            #[cfg(feature = "phone")]
             expansion: Default::default(),
+            #[cfg(feature = "phone")]
             bluetooth: Default::default(),
+            #[cfg(feature = "phone")]
             alarms: Default::default(),
         }
     }
@@ -203,22 +232,36 @@ topic_state!(System, System, system);
 topic_state!(Network, Network, network);
 topic_state!(Provisioning, Provisioning, provisioning);
 topic_state!(Accounts, Accounts, accounts);
+#[cfg(feature = "phone")]
 topic_state!(Keys, Keys, keys);
+#[cfg(feature = "phone")]
 topic_state!(Calls, Calls, calls);
+#[cfg(feature = "phone")]
 topic_state!(Audio, Audio, audio);
+#[cfg(feature = "phone")]
 topic_state!(Presence, Presence, presence);
+#[cfg(feature = "phone")]
 topic_state!(Mwi, Mwi, mwi);
+#[cfg(feature = "phone")]
 topic_state!(CallLog, CallLog, call_log);
+#[cfg(feature = "phone")]
 topic_state!(Features, Features, features);
+#[cfg(feature = "phone")]
 topic_state!(Contacts, Contacts, contacts);
 topic_state!(ConfigInfo, Config, config);
 topic_state!(Update, Update, update);
+#[cfg(feature = "phone")]
 topic_state!(Apps, Apps, apps);
 topic_state!(Health, Health, health);
+#[cfg(feature = "phone")]
 topic_state!(Ui, Ui, ui);
+#[cfg(feature = "phone")]
 topic_state!(Paging, Paging, paging);
+#[cfg(feature = "phone")]
 topic_state!(Expansion, Expansion, expansion);
+#[cfg(feature = "phone")]
 topic_state!(Bluetooth, Bluetooth, bluetooth);
+#[cfg(feature = "phone")]
 topic_state!(Alarms, Alarms, alarms);
 
 // ---------------------------------------------------------------- System
@@ -334,18 +377,18 @@ pub enum VlanSource {
 #[derive(Clone, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Ipv4State {
     pub source: AddrSource,
-    pub address: Option<std::net::Ipv4Addr>,
+    pub address: Option<core::net::Ipv4Addr>,
     pub prefix_len: u8,
-    pub gateway: Option<std::net::Ipv4Addr>,
+    pub gateway: Option<core::net::Ipv4Addr>,
     /// Seconds of DHCP lease, and when it was obtained.
     pub lease_secs: u32,
     pub lease_obtained_mono_ms: u64,
-    pub dhcp_server: Option<std::net::Ipv4Addr>,
+    pub dhcp_server: Option<core::net::Ipv4Addr>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ipv6Address {
-    pub address: std::net::Ipv6Addr,
+    pub address: core::net::Ipv6Addr,
     pub prefix_len: u8,
     pub source: AddrSource,
 }
@@ -397,6 +440,7 @@ pub struct Network {
     /// The link that carries the phone's IP traffic.  `phase`, `ipv4`,
     /// `ipv6`, `dns`, and `domain` describe this link.
     pub uplink: Uplink,
+    #[cfg(feature = "phone")]
     pub wifi: Wifi,
 }
 
@@ -430,10 +474,10 @@ pub enum WifiIpv4 {
     #[default]
     Dhcp,
     Static {
-        address: std::net::Ipv4Addr,
+        address: core::net::Ipv4Addr,
         prefix_len: u8,
-        gateway: Option<std::net::Ipv4Addr>,
-        dns: Vec<std::net::Ipv4Addr>,
+        gateway: Option<core::net::Ipv4Addr>,
+        dns: Vec<core::net::Ipv4Addr>,
     },
 }
 
@@ -648,17 +692,7 @@ pub struct Provisioning {
 
 // -------------------------------------------------------------- Accounts
 
-/// Index of a SIP account: 0-based, below `Model::max_accounts`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct AccountId(pub u8);
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub enum Transport {
-    #[default]
-    Udp,
-    Tcp,
-    Tls,
-}
+pub use opendeskphone_sip_core::{AccountId, Transport};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum ActiveHost {
@@ -896,9 +930,7 @@ pub struct Keys {
 
 // ----------------------------------------------------------------- Calls
 
-/// Identifies a call for its whole life; never reused within a boot.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct CallId(pub u32);
+pub use opendeskphone_sip_core::call::CallId;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Direction {
@@ -906,29 +938,7 @@ pub enum Direction {
     Outgoing,
 }
 
-/// Why a call ended.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum EndCause {
-    LocalHangup,
-    RemoteHangup,
-    /// We declined an incoming call.
-    Rejected,
-    /// The caller gave up, or the call was answered elsewhere.
-    Canceled {
-        answered_elsewhere: bool,
-    },
-    Busy,
-    NoAnswer,
-    /// Completed transfer.
-    Transferred,
-    /// SIP failure response.
-    Failed {
-        code: u16,
-        reason: String,
-    },
-    /// Transport or media failure.
-    Error(String),
-}
+pub use opendeskphone_sip_core::call::EndCause;
 
 /// The call state machine.
 ///
@@ -1008,35 +1018,7 @@ impl Party {
     }
 }
 
-/// Voice codecs (plan section 8).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum Codec {
-    Pcmu,
-    Pcma,
-    G722,
-    G726_32,
-    G729,
-    Ilbc,
-    Opus,
-    L16,
-    L16Wide,
-}
-
-impl Codec {
-    pub const fn name(self) -> &'static str {
-        match self {
-            Codec::Pcmu => "PCMU",
-            Codec::Pcma => "PCMA",
-            Codec::G722 => "G722",
-            Codec::G726_32 => "G726-32",
-            Codec::G729 => "G729",
-            Codec::Ilbc => "iLBC",
-            Codec::Opus => "opus",
-            Codec::L16 => "L16",
-            Codec::L16Wide => "L16-256",
-        }
-    }
-}
+pub use opendeskphone_sip_core::Codec;
 
 /// Receive-side media quality, updated a few times per second at most.
 #[derive(Clone, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -1619,8 +1601,8 @@ impl Picture {
     }
 }
 
-impl std::fmt::Debug for Picture {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for Picture {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         write!(f, "Picture({} bytes)", self.0.len())
     }
 }
@@ -1636,8 +1618,8 @@ pub struct Mask {
     pub alpha: Arc<[u8]>,
 }
 
-impl std::fmt::Debug for Mask {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for Mask {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         write!(f, "Mask({}x{})", self.width, self.height)
     }
 }
@@ -1748,8 +1730,8 @@ impl Subsystem {
     }
 }
 
-impl std::fmt::Display for Subsystem {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Display for Subsystem {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str(self.label())
     }
 }

@@ -2,6 +2,7 @@
 //! are delivered to subscriptions that asked for events and are not stored.
 
 use crate::Key;
+use crate::prelude::*;
 use crate::types::*;
 use serde::{Deserialize, Serialize};
 
