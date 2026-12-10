@@ -4,6 +4,8 @@
 //! those rules.  Only the current rule of each zone is known, which is what
 //! a phone showing the present time needs.
 
+#![no_std]
+
 /// `Zone/Name<TAB>POSIX-TZ` lines.
 const TABLE: &str = include_str!("tzdata.tsv");
 
@@ -30,7 +32,13 @@ pub struct Zone(Option<Rule>);
 impl Zone {
     /// The zone of a setting value, as [`utc_offset`] takes it.
     pub fn new(setting: &str) -> Zone {
-        Zone(Rule::parse(rule_for(setting).unwrap_or(setting.trim())))
+        Zone::parse(setting).unwrap_or(Zone(None))
+    }
+
+    /// The zone of a setting value; `None` when the value is neither a
+    /// known zone name nor a POSIX TZ rule.
+    pub fn parse(setting: &str) -> Option<Zone> {
+        Rule::parse(rule_for(setting).unwrap_or(setting.trim())).map(|r| Zone(Some(r)))
     }
 
     /// Seconds east of UTC at `unix`.

@@ -26,6 +26,7 @@ members = [
     "crates/opendeskphone-sip-core",
     "crates/opendeskphone-state",
     "crates/opendeskphone-svg",
+    "crates/opendeskphone-tz",
     "crates/opendeskphone-ui",
     "crates/opendeskphone-update",
     "crates/opendeskphone-vpm",

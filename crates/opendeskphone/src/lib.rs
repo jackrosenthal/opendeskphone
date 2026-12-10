@@ -30,7 +30,7 @@ pub mod paths;
 pub mod ramboot_cli;
 pub mod ssh;
 pub mod sys;
-pub mod tz;
+pub use opendeskphone_tz as tz;
 pub mod update_cli;
 
 /// Crate version, `3.0.0` form.

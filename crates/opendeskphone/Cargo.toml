@@ -43,6 +43,7 @@ opendeskphone-ctrl = { path = "../opendeskphone-ctrl" }
 eff = { path = "../eff" }
 opendeskphone-sip = { path = "../opendeskphone-sip" }
 opendeskphone-dpma = { path = "../opendeskphone-dpma" }
+opendeskphone-tz = { path = "../opendeskphone-tz" }
 async-trait = "0.1"
 opendeskphone-apps = { path = "../opendeskphone-apps", features = ["ui", "compile"] }
 opendeskphone-web = { path = "../opendeskphone-web", optional = true }

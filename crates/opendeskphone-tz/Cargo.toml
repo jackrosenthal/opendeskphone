@@ -1,0 +1,10 @@
+[package]
+name = "opendeskphone-tz"
+description = "Open Desk Phone: IANA zone names to POSIX TZ rules, and the UTC offsets those rules give"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]

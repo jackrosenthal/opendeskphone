@@ -3156,6 +3156,7 @@ dependencies = [
  "opendeskphone-net",
  "opendeskphone-sip",
  "opendeskphone-state",
+ "opendeskphone-tz",
  "opendeskphone-ui",
  "opendeskphone-update",
  "opendeskphone-vpm",
@@ -3410,6 +3411,10 @@ version = "3.2.0"
 dependencies = [
  "resvg",
 ]
+
+[[package]]
+name = "opendeskphone-tz"
+version = "3.2.0"
 
 [[package]]
 name = "opendeskphone-ui"
