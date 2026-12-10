@@ -863,6 +863,7 @@ impl api::config::Host for AppCtx {
             opendeskphone_state::Model::D65 => M::D65,
             opendeskphone_state::Model::D70 => M::D70,
             opendeskphone_state::Model::D80 => M::D80,
+            m => unreachable!("apps run on a phone, not on the {m}"),
         }
     }
     fn firmware_version(&mut self) -> String {

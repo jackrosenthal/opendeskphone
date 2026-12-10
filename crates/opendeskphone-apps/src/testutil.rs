@@ -201,7 +201,7 @@ pub struct FakeUi {
 
 fn metrics_for(model: opendeskphone_state::Model) -> Metrics {
     let area = model.app_content_area();
-    let (skin, line, title, off, row, sb, color) = match model.skin() {
+    let (skin, line, title, off, row, sb, color) = match model.skin().expect("a phone") {
         opendeskphone_state::Skin::SmallGray => (Skin::SmallGray, 15, 15, 1, 15, 4, false),
         opendeskphone_state::Skin::LargeGray => (Skin::LargeGray, 17, 17, 1, 17, 4, false),
         opendeskphone_state::Skin::Color => (Skin::Color, 25, 40, 4, 32, 8, true),

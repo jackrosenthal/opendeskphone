@@ -1097,7 +1097,7 @@ mod tests {
 
     #[test]
     fn display_flush_and_capture() {
-        for model in Model::ALL {
+        for model in Model::PHONES {
             let mut hal = Hal::sim(model);
             let sim = hal.sim.clone().unwrap();
             let info = hal.display.info(Screen::Main).unwrap();

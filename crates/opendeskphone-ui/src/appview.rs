@@ -213,7 +213,7 @@ pub struct Metrics {
 impl Metrics {
     pub const fn for_model(model: Model) -> Metrics {
         let area = model.app_content_area();
-        let skin = model.skin();
+        let skin = model.skin().expect("the UI runs on a phone");
         let (line, title, off, row, sb, color, back) = match skin {
             Skin::SmallGray => (15, 15, 1, 15, 4, false, 0),
             Skin::LargeGray => (17, 17, 1, 17, 4, false, 0),

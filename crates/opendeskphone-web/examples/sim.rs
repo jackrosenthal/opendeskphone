@@ -1265,6 +1265,9 @@ fn main() -> std::io::Result<()> {
         Model::D65 => opendeskphone_config::Model::D65,
         Model::D70 => opendeskphone_config::Model::D70,
         Model::D80 => opendeskphone_config::Model::D80,
+        Model::Ht502 | Model::Ht503 | Model::Gxw4004 | Model::Gxw4008 => {
+            return Err(std::io::Error::other(format!("the {model} is not a phone")));
+        }
     };
     let config = ConfigStore::open(nv, cfg_model, std::env::temp_dir())
         .map_err(|e| std::io::Error::other(e.to_string()))?;

@@ -1568,7 +1568,7 @@ fn the_shared_record_code_agrees_with_the_typed_record() {
     assert!(!record::valid(&[0u8; 304]));
     assert!(!record::valid(&[0u8; 100]));
     // The layout the early stage takes from `digium_board=` is the family's.
-    for model in Model::ALL {
+    for model in Model::PHONES {
         let cmdline = format!("console=ttyAMA0 digium_board={model} root=/dev/mtdblock6 ro");
         assert_eq!(
             opendeskphone_ctrl::boot::replication(&cmdline),

@@ -36,6 +36,10 @@ const modelNames: Record<number, string> = {
   [Model.D65]: "D65",
   [Model.D70]: "D70",
   [Model.D80]: "D80",
+  [Model.HT502]: "HT502",
+  [Model.HT503]: "HT503",
+  [Model.GXW4004]: "GXW4004",
+  [Model.GXW4008]: "GXW4008",
 };
 
 /// A model's name ("D60"); empty for none.

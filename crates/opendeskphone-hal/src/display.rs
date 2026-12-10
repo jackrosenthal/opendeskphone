@@ -167,6 +167,8 @@ const fn backlight_table(model: Model, screen: Screen) -> [u8; 11] {
         // Not stock's, which is not yet known (the D80's phone application
         // is an Android one): even steps of its backlight's range, 0..=248.
         (Model::D80, _) => [0, 25, 50, 74, 99, 124, 149, 174, 198, 223, 248],
+        // No backlight.
+        (Model::Ht502 | Model::Ht503 | Model::Gxw4004 | Model::Gxw4008, _) => [0; 11],
     }
 }
 

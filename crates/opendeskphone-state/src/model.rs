@@ -5,7 +5,7 @@ use core::fmt;
 use core::str::FromStr;
 use serde::{Deserialize, Serialize};
 
-/// The supported phones.
+/// The supported phones and analog telephone adapters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Model {
     D40,
@@ -16,16 +16,23 @@ pub enum Model {
     D65,
     D70,
     D80,
+    Ht502,
+    Ht503,
+    Gxw4004,
+    Gxw4008,
 }
 
 /// Hardware family.  Old: grayscale, 16 kHz audio.  New: color, 32 kHz audio.
 /// Touch: the D80, which has a touchscreen and no keys, and is not built on
-/// the processors of the other two: color, 16 kHz audio.
+/// the processors of the other two: color, 16 kHz audio.  Ata: the
+/// Grandstream adapters on the ADM5120, without a screen or keys: 8 kHz
+/// audio on the VINETIC.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Family {
     Old,
     New,
     Touch,
+    Ata,
 }
 
 /// UI skin class (plan section 10).
@@ -65,6 +72,7 @@ pub enum Soc {
     /// NXP i.MX 6DualLite, two Cortex-A9 cores: the D80's, by the marking
     /// on its processor (`MCIMX6U5DVM10AC`) and the JTAG ID of its SJC.
     Imx6DualLite,
+    Adm5120,
 }
 
 /// Error from parsing a model name.
@@ -79,8 +87,24 @@ impl fmt::Display for UnknownModel {
 impl core::error::Error for UnknownModel {}
 
 impl Model {
-    /// Every model, in numeric order.
-    pub const ALL: [Model; 8] = [
+    /// Every model: the phones, then the adapters.
+    pub const ALL: [Model; 12] = [
+        Model::D40,
+        Model::D45,
+        Model::D50,
+        Model::D60,
+        Model::D62,
+        Model::D65,
+        Model::D70,
+        Model::D80,
+        Model::Ht502,
+        Model::Ht503,
+        Model::Gxw4004,
+        Model::Gxw4008,
+    ];
+
+    /// The phones, in numeric order.
+    pub const PHONES: [Model; 8] = [
         Model::D40,
         Model::D45,
         Model::D50,
@@ -92,7 +116,7 @@ impl Model {
     ];
 
     /// The name as it appears in `digium_board=`, the EFF label, and the
-    /// `User-Agent` (`D60`).
+    /// `User-Agent` (`D60`, `HT502`).
     pub const fn name(self) -> &'static str {
         match self {
             Model::D40 => "D40",
@@ -103,6 +127,10 @@ impl Model {
             Model::D65 => "D65",
             Model::D70 => "D70",
             Model::D80 => "D80",
+            Model::Ht502 => "HT502",
+            Model::Ht503 => "HT503",
+            Model::Gxw4004 => "GXW4004",
+            Model::Gxw4008 => "GXW4008",
         }
     }
 
@@ -126,16 +154,28 @@ impl Model {
             Model::D40 | Model::D45 | Model::D50 | Model::D70 => Family::Old,
             Model::D60 | Model::D62 | Model::D65 => Family::New,
             Model::D80 => Family::Touch,
+            Model::Ht502 | Model::Ht503 | Model::Gxw4004 | Model::Gxw4008 => Family::Ata,
         }
     }
 
-    pub const fn skin(self) -> Skin {
+    /// The phones' skins; `None` for the adapters, which have no screen.
+    pub const fn skin(self) -> Option<Skin> {
         match self {
-            Model::D40 | Model::D45 | Model::D50 => Skin::SmallGray,
-            Model::D70 => Skin::LargeGray,
-            Model::D60 | Model::D62 | Model::D65 => Skin::Color,
-            Model::D80 => Skin::Touch,
+            Model::D40 | Model::D45 | Model::D50 => Some(Skin::SmallGray),
+            Model::D70 => Some(Skin::LargeGray),
+            Model::D60 | Model::D62 | Model::D65 => Some(Skin::Color),
+            Model::D80 => Some(Skin::Touch),
+            Model::Ht502 | Model::Ht503 | Model::Gxw4004 | Model::Gxw4008 => None,
         }
+    }
+
+    pub const fn is_phone(self) -> bool {
+        self.skin().is_some()
+    }
+
+    /// A screen to show menus on.
+    pub const fn has_screen(self) -> bool {
+        self.skin().is_some()
     }
 
     pub const fn soc(self) -> Soc {
@@ -145,27 +185,29 @@ impl Model {
             Model::D60 => Soc::Bcm11189,
             Model::D62 | Model::D65 => Soc::Bcm11188,
             Model::D80 => Soc::Imx6DualLite,
+            Model::Ht502 | Model::Ht503 | Model::Gxw4004 | Model::Gxw4008 => Soc::Adm5120,
         }
     }
 
     /// True for a color panel (XRGB8888); false for gray (R8, four levels).
     pub const fn is_color(self) -> bool {
-        matches!(self.skin(), Skin::Color | Skin::Touch)
+        matches!(self.skin(), Some(Skin::Color | Skin::Touch))
     }
 
     /// True for the model whose screen is a touchscreen, and which has no
     /// keys: the D80.
     pub const fn is_touch(self) -> bool {
-        matches!(self.skin(), Skin::Touch)
+        matches!(self.skin(), Some(Skin::Touch))
     }
 
-    /// Main display size.
+    /// Main display size; 0 by 0 without a screen.
     pub const fn main_screen(self) -> Size {
         match self.skin() {
-            Skin::SmallGray => Size::new(240, 120),
-            Skin::LargeGray => Size::new(320, 160),
-            Skin::Color => Size::new(480, 272),
-            Skin::Touch => Size::new(800, 1280),
+            Some(Skin::SmallGray) => Size::new(240, 120),
+            Some(Skin::LargeGray) => Size::new(320, 160),
+            Some(Skin::Color) => Size::new(480, 272),
+            Some(Skin::Touch) => Size::new(800, 1280),
+            None => Size::new(0, 0),
         }
     }
 
@@ -181,10 +223,11 @@ impl Model {
     /// touchscreen: of one row of softkey buttons.
     pub const fn softkey_bar_height(self) -> u16 {
         match self.skin() {
-            Skin::SmallGray => 18,
-            Skin::LargeGray => 20,
-            Skin::Color => 29,
-            Skin::Touch => 120,
+            Some(Skin::SmallGray) => 18,
+            Some(Skin::LargeGray) => 20,
+            Some(Skin::Color) => 29,
+            Some(Skin::Touch) => 120,
+            None => 0,
         }
     }
 
@@ -194,13 +237,14 @@ impl Model {
         Size::new(s.width, s.height - self.softkey_bar_height())
     }
 
-    /// Number of line keys beside the screen.  The D80 has none.
+    /// Number of line keys beside the screen.  The D80 and the adapters
+    /// have none.
     pub const fn line_keys(self) -> u8 {
         match self {
             Model::D40 | Model::D45 | Model::D60 | Model::D62 => 2,
             Model::D50 => 4,
             Model::D65 | Model::D70 => 6,
-            Model::D80 => 0,
+            Model::D80 | Model::Ht502 | Model::Ht503 | Model::Gxw4004 | Model::Gxw4008 => 0,
         }
     }
 
@@ -208,13 +252,18 @@ impl Model {
     /// the D80, which has no line keys, the lines drawn on its screen
     /// (touching one does what the line key of a model that has it does:
     /// [`crate::Key::Line`]).  The call core's key table
-    /// ([`crate::Keys::line_keys`]) has this many positions.
+    /// ([`crate::Keys::line_keys`]) has this many positions.  On an
+    /// adapter: its FXS ports.
     ///
     /// The D80's number is a choice, not a fact of the hardware, and is to
     /// be settled with the hardware.
     pub const fn lines(self) -> u8 {
         match self {
             Model::D80 => 6,
+            Model::Ht502 => 2,
+            Model::Ht503 => 1,
+            Model::Gxw4004 => 4,
+            Model::Gxw4008 => 8,
             _ => self.line_keys(),
         }
     }
@@ -255,6 +304,7 @@ impl Model {
             // red and a green LED (by the stock kernel's board file),
             // whose functions are not yet known.
             Model::D80 => 0,
+            Model::Ht502 | Model::Ht503 | Model::Gxw4004 | Model::Gxw4008 => 0,
         }
     }
 
@@ -293,7 +343,7 @@ impl Model {
 
     /// Takes a serial Wi-Fi adapter (an ESP32-C3) on the EHS header.
     pub const fn wifi_adapter(self) -> bool {
-        !self.is_touch()
+        matches!(self.family(), Family::Old | Family::New)
     }
 
     /// Can have Wi-Fi: built in, or through an adapter.
@@ -318,6 +368,7 @@ impl Model {
             // 16 kHz played on the speaker and was recorded by its
             // microphone.  (8 kHz is untried.)
             Family::Touch => 16_000,
+            Family::Ata => 8_000,
         }
     }
 
@@ -329,6 +380,7 @@ impl Model {
             // The D80's PWM backlight: `max_brightness` is 248 in the
             // stock kernel's platform data.
             Family::Touch => 248,
+            Family::Ata => 0,
         }
     }
 
@@ -340,6 +392,7 @@ impl Model {
             // The D80: two 4 Gbit DDR3 packages on its board, and stock
             // U-Boot reports `DRAM: 1 GB`.
             Model::D80 => 1024,
+            Model::Ht502 | Model::Ht503 | Model::Gxw4004 | Model::Gxw4008 => 16,
         }
     }
 

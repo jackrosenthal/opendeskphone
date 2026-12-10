@@ -788,7 +788,7 @@ impl Theme {
         }
     }
     pub fn for_model(model: Model) -> &'static Theme {
-        Self::for_skin(model.skin())
+        Self::for_skin(model.skin().expect("the UI runs on a phone"))
     }
 
     /// The touch skin: the screen is touched, and there are no keys.

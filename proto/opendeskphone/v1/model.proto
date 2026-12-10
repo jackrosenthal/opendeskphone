@@ -14,6 +14,14 @@ enum Model {
   MODEL_D65 = 6;
   MODEL_D70 = 7;
   MODEL_D80 = 8;
+  // Grandstream HT502 analog telephone adapter.
+  MODEL_HT502 = 9;
+  // Grandstream HT503 analog telephone adapter.
+  MODEL_HT503 = 10;
+  // Grandstream GXW4004 analog gateway.
+  MODEL_GXW4004 = 11;
+  // Grandstream GXW4008 analog gateway.
+  MODEL_GXW4008 = 12;
 }
 
 // The kind of screen a model has, which its user interface is drawn for.
