@@ -10,10 +10,11 @@ publish = false
 [features]
 default = ["tls"]
 # SIP over TLS through rustls with the RustCrypto provider (no C).
-tls = ["dep:tokio-rustls", "dep:rustls", "dep:rustls-rustcrypto", "dep:rustls-pki-types", "dep:rustls-pemfile", "dep:rustls-webpki", "dep:tokio-util", "dep:bytes"]
+tls = ["dep:tokio-rustls", "dep:rustls", "dep:rustls-rustcrypto", "dep:rustls-pki-types", "dep:opendeskphone-tls", "dep:tokio-util", "dep:bytes"]
 
 [dependencies]
 opendeskphone-state = { path = "../opendeskphone-state" }
+opendeskphone-tls = { path = "../opendeskphone-tls", optional = true }
 rsipstack = { version = "0.8.4", default-features = false, features = ["platform-tokio"] }
 tokio = { version = "1", features = ["rt", "net", "time", "sync", "macros", "io-util"] }
 async-trait = "0.1"
@@ -24,9 +25,6 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["tls12"
 rustls = { version = "0.23", default-features = false, features = ["std", "tls12"], optional = true }
 rustls-rustcrypto = { version = "0.1.0-pre.0", optional = true }
 rustls-pki-types = { version = "1", optional = true }
-rustls-pemfile = { version = "2", optional = true }
-# The certificate's names, for the wildcard rule (the version rustls uses).
-rustls-webpki = { version = "0.103", default-features = false, features = ["std"], optional = true }
 tokio-util = { version = "0.7", default-features = false, features = ["codec"], optional = true }
 bytes = { version = "1", optional = true }
 

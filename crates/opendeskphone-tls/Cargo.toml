@@ -1,0 +1,28 @@
+[package]
+name = "opendeskphone-tls"
+description = "Open Desk Phone: the TLS client policy and the web server's self-signed certificate, without std"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[features]
+# The P-256 self-signed certificate and the web server's configuration.
+certificate = ["dep:const-oid", "dep:der", "dep:p256", "dep:rustls-rustcrypto", "dep:x509-cert"]
+
+[dependencies]
+const-oid = { version = "0.10", default-features = false, features = ["db"], optional = true }
+der = { version = "0.8", default-features = false, features = ["alloc"], optional = true }
+log = { version = "0.4", default-features = false }
+p256 = { version = "0.14", default-features = false, features = ["alloc", "ecdsa", "pkcs8"], optional = true }
+rustls = { version = "0.23.48", default-features = false, features = ["tls12"] }
+rustls-rustcrypto = { version = "0.1.0-pre.0", default-features = false, features = ["alloc", "tls12"], optional = true }
+# The certificate's names, for the wildcard rule (the version rustls uses).
+rustls-webpki = { version = "0.103", default-features = false, features = ["alloc"] }
+x509-cert = { version = "0.3.1", default-features = false, features = ["builder"], optional = true }
+
+[dev-dependencies]
+der = { version = "0.8", default-features = false, features = ["pem"] }
+rustls = { version = "0.23.48", default-features = false, features = ["std", "tls12"] }
+rustls-rustcrypto = { version = "0.1.0-pre.0", default-features = false, features = ["std", "tls12"] }

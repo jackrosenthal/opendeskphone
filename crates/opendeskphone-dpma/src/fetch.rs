@@ -130,90 +130,31 @@ fn err(message: impl Into<String>) -> FetchError {
 #[cfg(feature = "https")]
 mod tls {
     use super::Trust;
-    use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
-    use rustls::crypto::CryptoProvider;
-    use rustls::pki_types::pem::PemObject;
-    use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
-    use rustls::{
-        ClientConfig, ClientConnection, DigitallySignedStruct, RootCertStore, SignatureScheme,
-        StreamOwned,
-    };
+    use opendeskphone_tls::Verify;
+    use rustls::pki_types::ServerName;
+    use rustls::time_provider::DefaultTimeProvider;
+    use rustls::{ClientConnection, StreamOwned};
     use std::net::TcpStream;
     use std::sync::Arc;
-
-    /// `curl --insecure`: any certificate, but a real handshake.
-    #[derive(Debug)]
-    struct Insecure(Arc<CryptoProvider>);
-
-    impl ServerCertVerifier for Insecure {
-        fn verify_server_cert(
-            &self,
-            _: &CertificateDer<'_>,
-            _: &[CertificateDer<'_>],
-            _: &ServerName<'_>,
-            _: &[u8],
-            _: UnixTime,
-        ) -> Result<ServerCertVerified, rustls::Error> {
-            Ok(ServerCertVerified::assertion())
-        }
-        fn verify_tls12_signature(
-            &self,
-            m: &[u8],
-            c: &CertificateDer<'_>,
-            d: &DigitallySignedStruct,
-        ) -> Result<HandshakeSignatureValid, rustls::Error> {
-            rustls::crypto::verify_tls12_signature(
-                m,
-                c,
-                d,
-                &self.0.signature_verification_algorithms,
-            )
-        }
-        fn verify_tls13_signature(
-            &self,
-            m: &[u8],
-            c: &CertificateDer<'_>,
-            d: &DigitallySignedStruct,
-        ) -> Result<HandshakeSignatureValid, rustls::Error> {
-            rustls::crypto::verify_tls13_signature(
-                m,
-                c,
-                d,
-                &self.0.signature_verification_algorithms,
-            )
-        }
-        fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-            self.0.signature_verification_algorithms.supported_schemes()
-        }
-    }
 
     pub fn wrap(
         host: &str,
         tcp: TcpStream,
         trust: &Trust,
     ) -> Result<StreamOwned<ClientConnection, TcpStream>, String> {
-        let provider = Arc::new(rustls_rustcrypto::provider());
-        let builder = ClientConfig::builder_with_provider(provider.clone())
-            .with_safe_default_protocol_versions()
-            .map_err(|e| e.to_string())?;
-        let config = match trust {
-            Trust::Any => builder
-                .dangerous()
-                .with_custom_certificate_verifier(Arc::new(Insecure(provider)))
-                .with_no_client_auth(),
-            Trust::Roots(pem) => {
-                let mut roots = RootCertStore::empty();
-                for cert in CertificateDer::pem_slice_iter(pem).flatten() {
-                    let _ = roots.add(cert);
-                }
-                if roots.is_empty() {
-                    return Err(
-                        "certificate checking is on but no trusted roots are configured".into(),
-                    );
-                }
-                builder.with_root_certificates(roots).with_no_client_auth()
-            }
+        let verify = match trust {
+            Trust::Any => Verify::Any,
+            Trust::Roots(pem) => Verify::Roots {
+                roots: &[pem],
+                wildcards: true,
+            },
         };
+        let config = opendeskphone_tls::client_config(
+            Arc::new(rustls_rustcrypto::provider()),
+            Arc::new(DefaultTimeProvider),
+            verify,
+        )
+        .map_err(|e| e.to_string())?;
         let name = ServerName::try_from(host.to_string())
             .or_else(|_| {
                 tcp.peer_addr()

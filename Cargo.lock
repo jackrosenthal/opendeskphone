@@ -3321,6 +3321,7 @@ dependencies = [
  "opendeskphone-hal",
  "opendeskphone-sip",
  "opendeskphone-state",
+ "opendeskphone-tls",
  "opendeskphone-update",
  "rsa 0.10.0",
  "rustls",
@@ -3438,12 +3439,12 @@ dependencies = [
  "getrandom 0.4.3",
  "log",
  "opendeskphone-state",
+ "opendeskphone-tls",
  "rsipstack",
  "rustls",
  "rustls-pemfile",
  "rustls-pki-types",
  "rustls-rustcrypto",
- "rustls-webpki",
  "serde_json",
  "socket2",
  "tokio",
@@ -3485,6 +3486,20 @@ name = "opendeskphone-svg"
 version = "3.2.0"
 dependencies = [
  "resvg",
+]
+
+[[package]]
+name = "opendeskphone-tls"
+version = "3.2.0"
+dependencies = [
+ "const-oid 0.10.3",
+ "der 0.8.3",
+ "log",
+ "p256 0.14.0",
+ "rustls",
+ "rustls-rustcrypto",
+ "rustls-webpki",
+ "x509-cert",
 ]
 
 [[package]]
@@ -3556,8 +3571,8 @@ dependencies = [
  "opendeskphone-hal",
  "opendeskphone-logs",
  "opendeskphone-state",
+ "opendeskphone-tls",
  "opendeskphone-web-auth",
- "p256 0.14.0",
  "prometheus-client",
  "prost",
  "protox",
@@ -3571,7 +3586,6 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tower-service",
- "x509-cert",
 ]
 
 [[package]]
@@ -4018,7 +4032,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5c9f42978c78a00e3d68f69fc03e57a234debae69da4020a4fb588fcdcd07b06"
 dependencies = [
  "elliptic-curve 0.14.3",
- "once_cell",
  "primefield",
  "serdect",
  "wnaf",
@@ -4700,9 +4713,9 @@ dependencies = [
 
 [[package]]
 name = "rustls"
-version = "0.23.46"
+version = "0.23.48"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "48e13bd8c0e9365c43cfa5c9e8f9ad49d3c8444926c9aac819e0e4dc503c8fdf"
+checksum = "86c8de8f13bac4bb046743409c751e2343621c0293a805c143ede57c5c95c3f8"
 dependencies = [
  "log",
  "once_cell",

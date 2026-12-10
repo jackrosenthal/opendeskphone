@@ -14,7 +14,7 @@ update = ["dep:opendeskphone-update", "dep:opendeskphone-hal"]
 # Provisioned firmware on a D80 (opendeskphone-update's `d80`).
 d80 = ["update", "opendeskphone-update/d80"]
 # Downloads over https (rustls with the RustCrypto provider).
-https = ["dep:rustls", "dep:rustls-rustcrypto"]
+https = ["dep:opendeskphone-tls", "dep:rustls", "dep:rustls-rustcrypto"]
 # Adapter that carries DPMA over opendeskphone-sip's out-of-dialog MESSAGE.
 sip = ["dep:opendeskphone-sip"]
 
@@ -22,6 +22,7 @@ sip = ["dep:opendeskphone-sip"]
 opendeskphone-state = { path = "../opendeskphone-state" }
 opendeskphone-config = { path = "../opendeskphone-config" }
 opendeskphone-sip = { path = "../opendeskphone-sip", optional = true }
+opendeskphone-tls = { path = "../opendeskphone-tls", optional = true }
 dpma-proto.workspace = true
 eff = { path = "../eff" }
 opendeskphone-update = { path = "../opendeskphone-update", optional = true }

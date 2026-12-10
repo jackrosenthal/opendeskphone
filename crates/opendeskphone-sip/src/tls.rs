@@ -9,11 +9,11 @@
 //! own stream framing.
 
 use crate::config::TlsConfig;
+use opendeskphone_tls::Verify;
 use rsipstack::platform::tls::{TlsClientConfig, TlsConnector, TlsStream};
-use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
-use rustls::crypto::CryptoProvider;
-use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
-use rustls::{ClientConfig, DigitallySignedStruct, RootCertStore, SignatureScheme};
+use rustls::ClientConfig;
+use rustls::pki_types::{CertificateDer, ServerName};
+use rustls::time_provider::DefaultTimeProvider;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, OnceLock};
 use tokio::io::{AsyncReadExt, AsyncWriteExt, ReadHalf, WriteHalf};
@@ -37,152 +37,22 @@ fn err(e: impl std::fmt::Display) -> rsipstack::Error {
     rsipstack::Error::Error(format!("tls: {e}"))
 }
 
-/// Accepts any server certificate but still checks the handshake
-/// signature, like stock's default of not validating the PBX.
-#[derive(Debug)]
-struct NoVerify(Arc<CryptoProvider>);
-
-impl ServerCertVerifier for NoVerify {
-    fn verify_server_cert(
-        &self,
-        _end_entity: &CertificateDer<'_>,
-        _intermediates: &[CertificateDer<'_>],
-        _server_name: &ServerName<'_>,
-        _ocsp: &[u8],
-        _now: UnixTime,
-    ) -> Result<ServerCertVerified, rustls::Error> {
-        Ok(ServerCertVerified::assertion())
-    }
-    fn verify_tls12_signature(
-        &self,
-        message: &[u8],
-        cert: &CertificateDer<'_>,
-        dss: &DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls12_signature(
-            message,
-            cert,
-            dss,
-            &self.0.signature_verification_algorithms,
-        )
-    }
-    fn verify_tls13_signature(
-        &self,
-        message: &[u8],
-        cert: &CertificateDer<'_>,
-        dss: &DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls13_signature(
-            message,
-            cert,
-            dss,
-            &self.0.signature_verification_algorithms,
-        )
-    }
-    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        self.0.signature_verification_algorithms.supported_schemes()
-    }
-}
-
-/// The usual checks, and then stock's wildcard rule: the server's name
-/// must be one of the certificate's names as written, not the match of a
-/// wildcard name.  Stock's SIP stack makes the same decision after the
-/// handshake: with `tls_allow_wildcard_certs` off, a certificate whose
-/// name is `*.domain` is refused with a note that RFC 5922 section 7.2 does
-/// not allow it.
-#[derive(Debug)]
-struct NoWildcards(Arc<dyn ServerCertVerifier>);
-
-/// Whether `cert` names `server` without a wildcard.
-fn names_exactly(cert: &CertificateDer<'_>, server: &ServerName<'_>) -> bool {
-    let ServerName::DnsName(server) = server else {
-        // An address is never matched by a wildcard.
-        return true;
-    };
-    let Ok(cert) = webpki::EndEntityCert::try_from(cert) else {
-        return false;
-    };
-    let server = server.as_ref().trim_end_matches('.');
-    cert.valid_dns_names()
-        .any(|name| name.trim_end_matches('.').eq_ignore_ascii_case(server))
-}
-
-impl ServerCertVerifier for NoWildcards {
-    fn verify_server_cert(
-        &self,
-        end_entity: &CertificateDer<'_>,
-        intermediates: &[CertificateDer<'_>],
-        server_name: &ServerName<'_>,
-        ocsp: &[u8],
-        now: UnixTime,
-    ) -> Result<ServerCertVerified, rustls::Error> {
-        let ok = self
-            .0
-            .verify_server_cert(end_entity, intermediates, server_name, ocsp, now)?;
-        if !names_exactly(end_entity, server_name) {
-            log::warn!(
-                "sip: tls: the server's certificate names it only by a wildcard, which RFC 5922 (section 7.2) does not allow and `tls_allow_wildcard_certs` is off"
-            );
-            return Err(rustls::Error::InvalidCertificate(
-                rustls::CertificateError::NotValidForName,
-            ));
-        }
-        Ok(ok)
-    }
-    fn verify_tls12_signature(
-        &self,
-        message: &[u8],
-        cert: &CertificateDer<'_>,
-        dss: &DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        self.0.verify_tls12_signature(message, cert, dss)
-    }
-    fn verify_tls13_signature(
-        &self,
-        message: &[u8],
-        cert: &CertificateDer<'_>,
-        dss: &DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        self.0.verify_tls13_signature(message, cert, dss)
-    }
-    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        self.0.supported_verify_schemes()
-    }
-}
-
 /// Builds the rustls client configuration for a policy.
 pub fn client_config(policy: &TlsConfig) -> Result<ClientConfig, String> {
-    let provider = Arc::new(rustls_rustcrypto::provider());
-    let builder = ClientConfig::builder_with_provider(provider.clone())
-        .with_safe_default_protocol_versions()
-        .map_err(|e| e.to_string())?;
-    if policy.verify {
-        let mut roots = RootCertStore::empty();
-        for cert in rustls_pemfile::certs(&mut &policy.roots_pem[..]).flatten() {
-            let _ = roots.add(cert);
+    let verify = if policy.verify {
+        Verify::Roots {
+            roots: &[&policy.roots_pem],
+            wildcards: !policy.refuse_wildcard_certs,
         }
-        if roots.is_empty() {
-            return Err("certificate checking is on but no trusted roots are configured".into());
-        }
-        if policy.refuse_wildcard_certs {
-            let usual = rustls::client::WebPkiServerVerifier::builder_with_provider(
-                Arc::new(roots),
-                provider,
-            )
-            .build()
-            .map_err(|e| e.to_string())?;
-            return Ok(builder
-                .dangerous()
-                .with_custom_certificate_verifier(Arc::new(NoWildcards(usual)))
-                .with_no_client_auth());
-        }
-        Ok(builder.with_root_certificates(roots).with_no_client_auth())
     } else {
-        Ok(builder
-            .dangerous()
-            .with_custom_certificate_verifier(Arc::new(NoVerify(provider)))
-            .with_no_client_auth())
-    }
+        Verify::Any
+    };
+    opendeskphone_tls::client_config(
+        Arc::new(rustls_rustcrypto::provider()),
+        Arc::new(DefaultTimeProvider),
+        verify,
+    )
+    .map_err(|e| e.to_string())
 }
 
 /// The connector the SIP stack calls for `transport=tls` targets.
