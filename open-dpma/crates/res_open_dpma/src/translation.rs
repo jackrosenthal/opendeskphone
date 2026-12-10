@@ -1,8 +1,8 @@
 //! Voicemail folder translation tables (`type=translation` sections).
 
+use crate::server_config::{Loaded, Source};
 use crate::util::NamedMap;
 use dpma_ast::cli::{complete_from, CliArgs, CliCommand, CliResult, CompleteArgs};
-use dpma_ast::config::{self, LoadResult};
 use dpma_ast::{bformat, dpma_log};
 use std::sync::{Arc, RwLock};
 
@@ -15,12 +15,32 @@ pub struct Table {
 
 static TABLES: RwLock<Option<Arc<NamedMap<Arc<Table>>>>> = RwLock::new(None);
 
-fn load_tables(filename: &str) -> Option<NamedMap<Arc<Table>>> {
-    let cats = match config::load(filename, crate::MODULE_NAME, 0) {
-        LoadResult::Loaded(c) => c,
+fn load_tables() -> Option<NamedMap<Arc<Table>>> {
+    let source = match crate::server_config::load(0) {
+        Loaded::Ok(s) => s,
         _ => return None,
     };
     let mut tables = NamedMap::new(31);
+    let cats = match &*source {
+        Source::Conf(cats) => cats,
+        Source::Txtpb(t) => {
+            for table in &t.config.translation {
+                let entries = table
+                    .folder
+                    .iter()
+                    .map(|f| (f.folder.as_bytes().to_vec(), f.name.as_bytes().to_vec()))
+                    .collect();
+                tables.insert(
+                    table.name.as_bytes(),
+                    Arc::new(Table {
+                        name: table.name.as_bytes().to_vec(),
+                        entries,
+                    }),
+                );
+            }
+            return Some(tables);
+        }
+    };
     for cat in cats
         .iter()
         .filter(|c| !c.name.eq_ignore_ascii_case(b"general"))
@@ -49,15 +69,15 @@ fn load_tables(filename: &str) -> Option<NamedMap<Arc<Table>>> {
 }
 
 /// Load the translation tables.  Fails when the file cannot be read.
-pub fn load(filename: &str) -> Result<(), ()> {
-    let t = load_tables(filename).ok_or(())?;
+pub fn load() -> Result<(), ()> {
+    let t = load_tables().ok_or(())?;
     *TABLES.write().unwrap() = Some(Arc::new(t));
     Ok(())
 }
 
 /// Reload; the previous tables stay in place when the file cannot be read.
-pub fn reload(filename: &str) -> Result<(), ()> {
-    let t = load_tables(filename).ok_or(())?;
+pub fn reload() -> Result<(), ()> {
+    let t = load_tables().ok_or(())?;
     *TABLES.write().unwrap() = Some(Arc::new(t));
     Ok(())
 }

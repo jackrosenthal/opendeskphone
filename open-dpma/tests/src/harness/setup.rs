@@ -22,7 +22,11 @@ pub const CONFIG_XML_CONF: &str = include_str!("../../data/config-xml/res_digium
 
 /// The files the configuration document test configuration refers to, by
 /// their path under its `file_directory`.
-pub const CONFIG_XML_FILES: [(&str, &[u8]); 7] = [
+pub const CONFIG_XML_FILES: [(&str, &[u8]); 8] = [
+    (
+        "blf.xml",
+        include_bytes!("../../data/config-xml/digium_phones/blf.xml"),
+    ),
     (
         "cfgphone.xml",
         include_bytes!("../../data/config-xml/digium_phones/cfgphone.xml"),
@@ -70,6 +74,20 @@ pub fn config_xml(inst: &Instance) -> Result<()> {
         write_file(&files.join(name), data)?;
     }
     Ok(())
+}
+
+/// The equivalent of [`CONFIG_XML_CONF`] (with the simulator's phones) as
+/// open_dpma.txtpb: `@INSTANCE@` stands for the instance directory.
+pub const CONFIG_TXTPB: &str = include_str!("../../data/config-xml/open_dpma.txtpb.in");
+
+/// Installs open_dpma.txtpb, the equivalent of the configuration document
+/// test setup ([`config_xml`], which installs the files it refers to).
+pub fn config_txtpb(inst: &Instance) -> Result<()> {
+    let dir = inst.dir.to_string_lossy();
+    write_file(
+        &inst.conf("open_dpma.txtpb"),
+        CONFIG_TXTPB.replace("@INSTANCE@", &dir).as_bytes(),
+    )
 }
 
 /// Writes `data` to `path` (creating its directory) through a temporary

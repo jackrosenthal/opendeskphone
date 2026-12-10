@@ -85,6 +85,12 @@ pub fn unload() {
     identifier::unload();
 }
 
+/// Applies the reloaded `pjsip_message_context` of open_dpma.txtpb, as the
+/// config hook does for res_digium_phone.conf.
+pub fn reload_context() {
+    identifier::reload_context();
+}
+
 /// `dpma_process_config_handlers`, run by every processing pass of the
 /// phone configuration (`users::load::process`): the PJSIP lines pass, if
 /// registered, with the list's write lock held as the official DPMA does.

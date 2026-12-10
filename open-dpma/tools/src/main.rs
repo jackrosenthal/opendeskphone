@@ -36,10 +36,11 @@ enum Cmd {
     /// test image (built first if needed), several at a time.
     ///
     /// Suites (default, or "all": all of these, in this order): session
-    /// config-xml users-runtime methods-vm methods-calls pjsip-helpers
-    /// request-handlers ami apps-discovery app-data.  Each suite's output
-    /// goes to target/container/<release>/logs/<suite>.log.  Exit status 0
-    /// when every suite passes.
+    /// config-xml config-proto config-txtpb users-runtime methods-vm
+    /// methods-calls pjsip-helpers request-handlers ami apps-discovery
+    /// app-data.  Each suite's output goes to
+    /// target/container/<release>/logs/<suite>.log.  Exit status 0 when
+    /// every suite passes.
     Test {
         /// The Asterisk release: a major version or a pinned release
         /// (default: the newest).

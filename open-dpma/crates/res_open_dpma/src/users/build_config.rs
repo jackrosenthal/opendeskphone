@@ -6,12 +6,18 @@
 //! one append per `ast_str_append` of the official DPMA, in the same order
 //! and under the same conditions.  The only libxml2 round trip is the one
 //! the official DPMA makes to merge a `contacts_display_rules` file.
+//!
+//! The settings that the devices' schema has come from the phone's
+//! configuration (`build_proto`), which carries the settings of a phone of
+//! open_dpma.txtpb, so the document of a phone of either file is the same.
+//! A value that the stock setting table cannot convert is left out.
 
 use super::*;
 use crate::xmlutil;
 use dpma_ast::dpma_bytes::{ByteSlice, ByteVec};
 use dpma_ast::xml::Doc;
 use dpma_ast::{bformat, dpma_log};
+use dpma_proto::config::{self as pb, stock, Fields};
 
 /// Size of the official DPMA's escape buffers.
 const ESC_BUF: usize = 0x100;
@@ -89,14 +95,6 @@ fn file_value<'a>(url: &'a [u8], value: &'a [u8]) -> &'a [u8] {
     }
 }
 
-fn or<'a, D: AsRef<[u8]> + ?Sized>(s: &'a [u8], default: &'a D) -> &'a [u8] {
-    if s.is_empty() {
-        default.as_ref()
-    } else {
-        s
-    }
-}
-
 /// `phone_user_get_primary_line`: the line object named by the phone's
 /// first line slot.
 pub fn primary_line<'a>(reg: &'a Registry, phone: &Phone) -> Option<&'a Line> {
@@ -142,6 +140,90 @@ pub fn application_settings<'a>(
     None
 }
 
+/// The text of an optional string of the configuration ("" when absent).
+fn text(v: &Option<String>) -> &[u8] {
+    v.as_deref().unwrap_or("").as_bytes()
+}
+
+/// The stock value of setting `id` (`dpma_proto::config::stock`) in
+/// `config`.
+pub(super) fn stock_value(config: &pb::Config, id: &str) -> Option<String> {
+    let s = stock::find(id)?;
+    s.to_stock(&config.get_path(s.path).ok()??).ok()
+}
+
+/// Is the setting at `path` in one of `locked`, or under one?
+fn is_locked<'a>(mut locked: impl Iterator<Item = &'a pb::LockedPath>, path: &str) -> bool {
+    locked.any(|l| pb::path_covers(&l.path, path))
+}
+
+/// The settings of the document that the devices' schema has, from the
+/// phone's configuration (`build_proto::build`).
+struct Settings<'a> {
+    phone: &'a pb::PhoneConfig,
+    server_uuid: &'a [u8],
+}
+
+impl<'a> Settings<'a> {
+    fn base(&self) -> &'a pb::Config {
+        &self.phone.config
+    }
+
+    /// The stock value of `id` in the base configuration.
+    fn get(&self, id: &str) -> Option<String> {
+        stock_value(self.base(), id)
+    }
+
+    /// The stock value of `id` on a network: the network's, or else the
+    /// base configuration's.
+    fn on(&self, profile: &pb::NetworkProfile, id: &str) -> Option<String> {
+        stock_value(&profile.config, id).or_else(|| self.get(id))
+    }
+
+    fn locked(&self, profile: Option<&pb::NetworkProfile>, id: &str) -> bool {
+        let path = stock::find(id).map_or(id, |s| s.path);
+        let network = profile.into_iter().flat_map(|n| n.locked.iter());
+        is_locked(self.phone.locked.iter().chain(network), path)
+    }
+
+    /// A text setting of the base configuration by path.
+    fn path(&self, path: &str) -> Option<String> {
+        self.base().get_path(path).ok().flatten()
+    }
+
+    /// A flag of the base configuration by path, as "1" or "0".
+    fn flag(&self, path: &str) -> Option<&'static str> {
+        self.path(path).map(|v| if v == "true" { "1" } else { "0" })
+    }
+}
+
+/// `<setting id="id" value="value" />`, frozen when `locked`, on
+/// `network` when given.
+fn setting(o: &mut Out, id: &str, value: &str, locked: bool, network: Option<&str>) {
+    let freeze = if locked { " conflict=\"freeze\"" } else { "" };
+    let network = network.map_or(Vec::new(), |n| bformat!(" network_id=\"{}\"", val(n)));
+    ap!(
+        o,
+        "<setting id=\"{}\" value=\"{}\"{}{} />\n",
+        id,
+        val(value),
+        freeze,
+        network
+    );
+}
+
+/// A setting of the phone's preferences, which the phone's user may change
+/// unless it is locked.
+fn preference(o: &mut Out, id: &str, value: &str, locked: bool) {
+    ap!(
+        o,
+        "<setting id=\"{}\" value=\"{}\" conflict=\"{}\" />\n",
+        id,
+        val(value),
+        if locked { "freeze" } else { "replace" }
+    );
+}
+
 /// The `<account .../>` element of the phone's applications.
 fn app_account(o: &mut Out, server_uuid: &[u8], account_id: &[u8], phone: &Phone, net: &Network) {
     ap!(o, "<account ");
@@ -164,99 +246,92 @@ fn networks<'a>(reg: &'a Registry, phone: &'a Phone) -> impl Iterator<Item = &'a
 }
 
 /// `parking_lot_extension` and the parking transfer type.
-fn parking_settings(o: &mut Out, phone: &Phone) {
-    if phone.parking_exten.is_empty() {
+fn parking_settings(o: &mut Out, s: &Settings) {
+    let Some(exten) = s.get("parking_lot_extension") else {
         return;
-    }
+    };
     ap!(
         o,
         "<setting id=\"parking_lot_extension\" value=\"{}\" />\n",
-        val(&phone.parking_exten)
+        val(exten)
     );
-    match phone.parking_transfer_type {
-        ParkingTransfer::Blind => ap!(
-            o,
-            "<setting id=\"parking_lot_enable_blind_transfer\" value=\"1\" />\n"
-        ),
-        ParkingTransfer::Attended => ap!(
-            o,
-            "<setting id=\"parking_lot_enable_blind_transfer\" value=\"0\" />\n"
-        ),
-        ParkingTransfer::Default => {}
-    }
-}
-
-/// The registration timer attributes of `<host_primary>` and
-/// `<host_alternate>`.
-fn registration_timers(o: &mut Out, line: &Line) {
-    if line.reregistration_timeout != 0 {
-        ap!(o, "reregister=\"{}\" ", line.reregistration_timeout as u32);
-    }
-    if line.registration_retry_interval != 0 {
-        ap!(o, "retry=\"{}\" ", line.registration_retry_interval as u32);
-    }
-    if line.registration_max_retries != 0 {
+    if let Some(blind) = s.get("parking_lot_enable_blind_transfer") {
         ap!(
             o,
-            "num_retries=\"{}\" ",
-            line.registration_max_retries as u32
+            "<setting id=\"parking_lot_enable_blind_transfer\" value=\"{}\" />\n",
+            blind
         );
     }
 }
 
-/// The outbound proxy attributes of a line account.
-fn outbound_proxy(o: &mut Out, line: &Line) {
-    if line.outboundproxy_address.is_empty() {
-        return;
-    }
-    ap!(
-        o,
-        "outbound_proxy=\"{}\"\n",
-        esc(&line.outboundproxy_address)
-    );
-    let port = if line.outboundproxy_port.is_empty() {
-        b"5060".to_vec()
-    } else {
-        esc(&line.outboundproxy_port)
+/// `<host_primary>` or `<host_alternate>`.
+fn host(o: &mut Out, element: &str, h: &pb::Host) {
+    ap!(o, "<{} server=\"{}\" ", element, esc(text(&h.server)));
+    let port = h.port.map_or(Vec::new(), |p| p.to_string().into_bytes());
+    ap!(o, "port=\"{}\" ", esc(&port));
+    let transport = match h.transport.and_then(|t| t.as_known()) {
+        Some(pb::Transport::TRANSPORT_TCP) => "tcp",
+        Some(pb::Transport::TRANSPORT_TLS) => "tls",
+        _ => "udp",
     };
-    ap!(o, "outbound_port=\"{}\"\n", port);
+    ap!(o, "transport=\"{}\" ", transport);
+    if let Some(e) = super::build_proto::media_encryption_name(h.media_encryption) {
+        ap!(o, "media_encryption=\"{}\" ", e);
+    }
+    if let Some(v) = h.reregister_seconds {
+        ap!(o, "reregister=\"{}\" ", v);
+    }
+    if let Some(v) = h.retry_seconds {
+        ap!(o, "retry=\"{}\" ", v);
+    }
+    if let Some(v) = h.retries {
+        ap!(o, "num_retries=\"{}\" ", v);
+    }
+    ap!(o, "/>\n");
 }
 
-/// `add_internal_line_account`.  Returns the line, whose CustomPresence
-/// state the caller initializes (the official DPMA does it here).
+/// The outbound proxy attributes of a line account.
+fn outbound_proxy(o: &mut Out, a: &pb::Account) {
+    let Some(proxy) = &a.outbound_proxy else {
+        return;
+    };
+    ap!(o, "outbound_proxy=\"{}\"\n", esc(proxy.as_bytes()));
+    ap!(o, "outbound_port=\"{}\"\n", a.outbound_port.unwrap_or(5060));
+}
+
+/// `add_internal_line_account`: account `a` of `line`.
 fn add_internal_line_account(
     o: &mut Out,
+    s: &Settings,
     phone: &Phone,
     line: &Line,
+    a: &pb::Account,
     net: &Network,
     index: i32,
-    server_uuid: &[u8],
 ) {
     ap!(o, "<account \n");
-    if !server_uuid.is_empty() {
-        ap!(o, "server_uuid=\"{}\" ", val(server_uuid));
+    if !s.server_uuid.is_empty() {
+        ap!(o, "server_uuid=\"{}\" ", val(s.server_uuid));
     }
     ap!(o, "network_id=\"{}\"\n", val(&net.name));
     ap!(o, "index=\"{}\"\n", index);
-    if index == 0 {
-        if line.voicemail_uri.is_empty() {
-            if !line.mailbox.is_empty() {
-                ap!(o, "visual_voicemail=\"1\"\n");
-            }
-        } else {
+    match a.visual_voicemail {
+        Some(true) => ap!(o, "visual_voicemail=\"1\"\n"),
+        Some(false) => {
             ap!(o, "visual_voicemail=\"0\"\n");
-            ap!(o, "voicemail=\"{}\"\n", val(&line.voicemail_uri));
+            ap!(o, "voicemail=\"{}\"\n", val(text(&a.voicemail)));
         }
+        None => {}
     }
-    ap!(o, "account_id=\"{}\"\n", esc(&line.name));
-    ap!(o, "username=\"{}\"\n", esc(&line.name));
-    ap!(o, "password=\"{}\"\n", esc(&line.secret));
-    ap!(o, "passcode=\"{}\"\n", esc(&line.secret));
-    ap!(o, "caller_id=\"{}\"\n", esc(&line.callerid));
-    ap!(o, "number=\"{}\"\n", esc(&line.name));
-    ap!(o, "server=\"{}\"\n", esc(&net.registration_address));
-    ap!(o, "dial_plan=\"{}\"\n", esc(&line.digit_map));
-    ap!(o, "display=\"{}\"\n", esc(&line.name));
+    ap!(o, "account_id=\"{}\"\n", esc(text(&a.account_id)));
+    ap!(o, "username=\"{}\"\n", esc(text(&a.username)));
+    ap!(o, "password=\"{}\"\n", esc(text(&a.password)));
+    ap!(o, "passcode=\"{}\"\n", esc(text(&a.passcode)));
+    ap!(o, "caller_id=\"{}\"\n", esc(text(&a.caller_id)));
+    ap!(o, "number=\"{}\"\n", esc(text(&a.number)));
+    ap!(o, "server=\"{}\"\n", esc(text(&a.primary.server)));
+    ap!(o, "dial_plan=\"{}\"\n", esc(text(&a.dial_plan)));
+    ap!(o, "display=\"{}\"\n", esc(text(&a.display)));
     ap!(o, "first_name=\"{}\"\n", esc(&line.first_name));
     ap!(o, "last_name=\"{}\"\n", esc(&line.last_name));
     ap!(o, "title=\"{}\"\n", esc(&line.title));
@@ -264,66 +339,22 @@ fn add_internal_line_account(
     ap!(o, "type=\"{}\"\n", "sip");
     ap!(o, "type_display=\"{}\"\n", "SIP Extension");
     ap!(o, "location=\"{}\"\n", esc(&line.location));
-    ap!(o, "authname=\"{}\"\n", esc(or(&line.authname, &line.name)));
+    ap!(o, "authname=\"{}\"\n", esc(text(&a.authname)));
+    ap!(o, "line_label=\"{}\"\n", esc(text(&a.line_label)));
     ap!(
         o,
-        "line_label=\"{}\"\n",
-        esc(or(&line.line_label, &line.name))
+        "subscription_extension=\"{}\"\n",
+        esc(text(&a.subscription_extension))
     );
-    ap!(
-        o,
-        "subscription_extension=\"{}{}\"\n",
-        "auto_hint_",
-        esc(&line.name)
-    );
-    outbound_proxy(o, line);
-    ap!(o, "plar_number=\"{}\"\n", esc(&line.plar_number));
-    ap!(o, "register=\"{}\"", i32::from(!line.no_register));
+    outbound_proxy(o, a);
+    ap!(o, "plar_number=\"{}\"\n", esc(text(&a.plar_number)));
+    ap!(o, "register=\"{}\"", i32::from(a.register.unwrap_or(true)));
     ap!(o, ">\n");
-
-    ap!(
-        o,
-        "<host_primary server=\"{}\" ",
-        esc(&net.registration_address)
-    );
-    let transport = if line.transport == Transport::Unset {
-        net.transport
-    } else {
-        line.transport
-    };
-    ap!(o, "port=\"{}\" ", esc(net.registration_port_for(transport)));
-    ap!(o, "transport=\"{}\" ", transport.string());
-    if !line.media_encryption.is_empty() {
-        ap!(o, "media_encryption=\"{}\" ", val(&line.media_encryption));
+    host(o, "host_primary", &a.primary);
+    if a.alternate.is_set() {
+        host(o, "host_alternate", &a.alternate);
     }
-    registration_timers(o, line);
-    ap!(o, "/>\n");
-
-    if !net.alternate_registration_address.is_empty() {
-        ap!(
-            o,
-            "<host_alternate server=\"{}\" ",
-            esc(&net.alternate_registration_address)
-        );
-        ap!(o, "port=\"{}\" ", esc(&net.alternate_registration_port));
-        let transport = if line.secondary_server_transport == Transport::Unset {
-            net.alternate_transport
-        } else {
-            line.secondary_server_transport
-        };
-        ap!(o, "transport=\"{}\" ", transport.string());
-        if !line.secondary_media_encryption.is_empty() {
-            ap!(
-                o,
-                "media_encryption=\"{}\" ",
-                val(&line.secondary_media_encryption)
-            );
-        }
-        registration_timers(o, line);
-        ap!(o, "/>\n");
-    }
-
-    parking_settings(o, phone);
+    parking_settings(o, s);
     ap!(
         o,
         "<permission id=\"use_voicemail\" value=\"{}\" />\n",
@@ -342,38 +373,22 @@ fn add_internal_line_account(
     ap!(o, "</account>\n");
 }
 
-/// `add_external_line_account`.
-fn add_external_line_account(o: &mut Out, line: &Line, net: &Network, index: i32) {
+/// `add_external_line_account`: account `a` of `line`.
+fn add_external_line_account(o: &mut Out, line: &Line, a: &pb::Account, net: &Network, index: i32) {
     ap!(o, "<account \n");
     ap!(o, "network_id=\"{}\"\n", val(&net.name));
     ap!(o, "index=\"{}\"\n", index);
     ap!(o, "visual_voicemail=\"0\"\n");
-    ap!(o, "voicemail=\"{}\"\n", val(&line.voicemail_uri));
-    ap!(o, "username=\"{}\"\n", esc(or(&line.userid, &line.name)));
-    let authname = if !line.authname.is_empty() {
-        &line.authname
-    } else if !line.userid.is_empty() {
-        &line.userid
-    } else {
-        &line.name
-    };
-    ap!(o, "authname=\"{}\"\n", esc(authname));
-    ap!(o, "caller_id=\"{}\"\n", esc(&line.callerid));
-    let label = if !line.line_label.is_empty() {
-        &line.line_label
-    } else if !line.exten.is_empty() {
-        &line.exten
-    } else if !line.userid.is_empty() {
-        &line.userid
-    } else {
-        &line.name
-    };
-    ap!(o, "line_label=\"{}\"\n", esc(label));
-    ap!(o, "password=\"{}\"\n", esc(&line.secret));
-    ap!(o, "passcode=\"{}\"\n", esc(&line.secret));
-    ap!(o, "number=\"{}\"\n", esc(or(&line.exten, &line.name)));
-    ap!(o, "dial_plan=\"{}\"\n", esc(&line.digit_map));
-    ap!(o, "display=\"{}\"\n", esc(&line.name));
+    ap!(o, "voicemail=\"{}\"\n", val(text(&a.voicemail)));
+    ap!(o, "username=\"{}\"\n", esc(text(&a.username)));
+    ap!(o, "authname=\"{}\"\n", esc(text(&a.authname)));
+    ap!(o, "caller_id=\"{}\"\n", esc(text(&a.caller_id)));
+    ap!(o, "line_label=\"{}\"\n", esc(text(&a.line_label)));
+    ap!(o, "password=\"{}\"\n", esc(text(&a.password)));
+    ap!(o, "passcode=\"{}\"\n", esc(text(&a.passcode)));
+    ap!(o, "number=\"{}\"\n", esc(text(&a.number)));
+    ap!(o, "dial_plan=\"{}\"\n", esc(text(&a.dial_plan)));
+    ap!(o, "display=\"{}\"\n", esc(text(&a.display)));
     ap!(o, "first_name=\"{}\"\n", esc(&line.first_name));
     ap!(o, "last_name=\"{}\"\n", esc(&line.last_name));
     ap!(o, "title=\"{}\"\n", esc(&line.title));
@@ -381,41 +396,13 @@ fn add_external_line_account(o: &mut Out, line: &Line, net: &Network, index: i32
     ap!(o, "type=\"{}\"\n", "sip | external");
     ap!(o, "type_display=\"{}\"\n", "SIP Extension");
     ap!(o, "location=\"{}\"\n", esc(&line.location));
-    outbound_proxy(o, line);
-    ap!(o, "register=\"{}\" ", i32::from(!line.no_register));
-    ap!(o, "plar_number=\"{}\"\n", esc(&line.plar_number));
+    outbound_proxy(o, a);
+    ap!(o, "register=\"{}\" ", i32::from(a.register.unwrap_or(true)));
+    ap!(o, "plar_number=\"{}\"\n", esc(text(&a.plar_number)));
     ap!(o, ">\n");
-
-    ap!(o, "<host_primary server=\"{}\" ", esc(&line.server_address));
-    ap!(o, "port=\"{}\" ", esc(&line.server_port));
-    ap!(o, "transport=\"{}\" ", line.transport.string());
-    if !line.media_encryption.is_empty() {
-        ap!(o, "media_encryption=\"{}\" ", val(&line.media_encryption));
-    }
-    registration_timers(o, line);
-    ap!(o, "/>\n");
-
-    if !line.secondary_server_address.is_empty() {
-        ap!(
-            o,
-            "<host_alternate server=\"{}\" ",
-            esc(&line.secondary_server_address)
-        );
-        ap!(o, "port=\"{}\" ", esc(&line.secondary_server_port));
-        ap!(
-            o,
-            "transport=\"{}\" ",
-            line.secondary_server_transport.string()
-        );
-        if !line.secondary_media_encryption.is_empty() {
-            ap!(
-                o,
-                "media_encryption=\"{}\" ",
-                val(&line.secondary_media_encryption)
-            );
-        }
-        registration_timers(o, line);
-        ap!(o, "/>\n");
+    host(o, "host_primary", &a.primary);
+    if a.alternate.is_set() {
+        host(o, "host_alternate", &a.alternate);
     }
     ap!(o, "<setting id=\"parking_lot_extension\" value=\"\" />\n");
     ap!(o, "</account>\n");
@@ -423,71 +410,101 @@ fn add_external_line_account(o: &mut Out, line: &Line, net: &Network, index: i32
 
 /// `add_firmware_settings` (with `add_option_firmware_settings` and the
 /// firmware package fallback).
-fn add_firmware_settings(o: &mut Out, reg: &Registry, phone: &Phone) {
-    // Where the files that the networks' URL prefixes serve are kept.
-    let file_dir = crate::util::truncate(&crate::config::get().file_directory, 0x1000);
+fn add_firmware_settings(o: &mut Out, reg: &Registry, phone: &Phone, nets: &[Net]) {
     for net_name in &phone.networks {
-        let Some(net) = reg.networks.get(net_name) else {
+        if !reg.networks.contains(net_name) {
             dpma_log!("Failed to find network '{}'", net_name);
-            continue;
-        };
+        }
+    }
+    for (net, profile) in nets {
         if phone.firmware.is_empty() {
             crate::firmware::no_option_settings(&mut |s| o.ap(s), &net.file_url_prefix, &net.name);
             continue;
         }
-        ap!(o, "<firmwares>\n");
         for fw_name in &phone.firmware {
-            let Some(fw) = reg.firmware.get(fw_name) else {
+            if !reg.firmware.contains(fw_name) {
                 dpma_log!(
                     "Could not find firmware profile '{}' for phone '{}'",
                     fw_name,
                     phone.name
                 );
-                continue;
-            };
-            if !net.file_url_prefix.is_empty() && !fw.version.is_empty() && !fw.file.is_empty() {
+            }
+        }
+        for (element, public) in [("firmware", false), ("public_firmware", true)] {
+            ap!(o, "<{}s>\n", element);
+            for fw in &profile.config.firmwares.items {
+                if fw.public.unwrap_or(false) != public {
+                    continue;
+                }
+                let checksum = fw
+                    .checksum
+                    .as_ref()
+                    .map_or(Vec::new(), |c| bformat!(" checksum=\"{}\"", val(c)));
                 ap!(
                     o,
-                    "<firmware model=\"{}\" version=\"{}\" url=\"{}{}\" network_id=\"{}\"{} />\n",
-                    val(&fw.model),
-                    val(&fw.version),
-                    val(url_prefix(&fw.file, &net.file_url_prefix)),
-                    val(&fw.file),
+                    "<{} model=\"{}\" version=\"{}\" url=\"{}\" network_id=\"{}\"{} />\n",
+                    element,
+                    val(text(&fw.model)),
+                    val(text(&fw.version)),
+                    val(text(&fw.url)),
                     val(&net.name),
-                    crate::firmware::checksum_attr(&file_dir, &fw.file)
+                    checksum
                 );
             }
+            ap!(o, "</{}s>\n", element);
         }
-        ap!(o, "</firmwares>\n");
-        ap!(o, "<public_firmwares>\n");
-        for fw_name in &phone.firmware {
-            let Some(fw) = reg.firmware.get(fw_name) else {
-                dpma_log!(
-                    "Could not find firmware profile '{}' for phone '{}'",
-                    fw_name,
-                    phone.name
-                );
-                continue;
-            };
-            if fw.public_firmware && !fw.version.is_empty() && !fw.file.is_empty() {
-                let prefix = or(
-                    &net.public_firmware_url_prefix,
-                    "http://dphone.dl.digium.com/firmware/asterisk/",
-                );
-                ap!(
-                    o,
-                    "<public_firmware model=\"{}\" version=\"{}\" url=\"{}{}/{}_{}_firmware.eff\" network_id=\"{}\" />\n",
-                    val(&fw.model),
-                    val(&fw.version),
-                    val(prefix),
-                    val(&fw.version),
-                    val(&fw.version),
-                    val(&fw.model),
-                    val(&net.name)
-                );
-            }
+    }
+}
+
+/// A network of the phone with its profile in the phone's configuration.
+type Net<'a> = (&'a Network, &'a pb::NetworkProfile);
+
+/// A file setting of the configuration (`display.wallpaper` or
+/// `display.palette`): a file of the file directory (`file://`) once,
+/// otherwise each network's URL.
+fn image(
+    o: &mut Out,
+    s: &Settings,
+    nets: &[Net],
+    id: &str,
+    path: &str,
+    resource: impl Fn(&pb::Config) -> Option<&str>,
+) {
+    let mut any = false;
+    for (net, profile) in nets {
+        let Some(url) = resource(&profile.config) else {
+            continue;
+        };
+        any = true;
+        if url.starts_with("file://") {
+            ap!(
+                o,
+                "<setting id=\"{}\" value=\"user\" url=\"{}\" path=\"{}\" conflict=\"freeze\" />\n",
+                id,
+                val(url),
+                path
+            );
+            return;
         }
-        ap!(o, "</public_firmwares>\n");
+        ap!(
+            o,
+            "<setting id=\"{}\" value=\"user\" url=\"{}\" path=\"{}\" conflict=\"freeze\" network_id=\"{}\" />\n",
+            id,
+            val(url),
+            path,
+            val(&net.name)
+        );
+    }
+    if !any {
+        if let Some(url) = resource(s.base()) {
+            ap!(
+                o,
+                "<setting id=\"{}\" value=\"user\" url=\"{}\" path=\"{}\" conflict=\"freeze\" />\n",
+                id,
+                val(url),
+                path
+            );
+        }
     }
 }
 
@@ -536,9 +553,11 @@ fn user_image(
     }
 }
 
-/// `phone_user_build_config`.  Returns the internal lines whose
-/// CustomPresence state must be initialized, which the official DPMA does
-/// while adding their accounts.
+/// `phone_user_build_config`.  What the devices' schema has comes from
+/// the phone's configuration (`build_proto::build`); the rest, which only
+/// the stock firmware reads, from the phone's options.  Returns the
+/// internal lines whose CustomPresence state must be initialized, which
+/// the official DPMA does while adding their accounts.
 fn build_config(
     reg: &Registry,
     phone: &Phone,
@@ -548,21 +567,38 @@ fn build_config(
     migration: Migration<'_>,
 ) -> Vec<Vec<u8>> {
     let p = phone;
+    let general = crate::config::get();
+    let uuid = general.server_uuid.as_slice();
+    let built = super::build_proto::build(reg, p, dir, model);
+    let s = Settings {
+        phone: &built,
+        server_uuid: uuid,
+    };
+    let nets: Vec<Net> = networks(reg, p).zip(&built.networks).collect();
     out.clear();
     let mut o = Out {
         s: out,
         cap: INITIAL_BUF,
     };
-    let general = crate::config::get();
-    let uuid = general.server_uuid.as_slice();
     let has_queue = has_queue(reg, p);
     let primary = primary_line(reg, p);
+    // What only the stock firmware reads follows `lock_preferences`.
     let conflict = if p.lock_preferences {
         "freeze"
     } else {
         "replace"
     };
     let slot0 = p.lines.first().map_or(&b""[..], |l| l.name.as_slice());
+    let base_setting = |o: &mut Out, id: &str| {
+        if let Some(v) = s.get(id) {
+            setting(o, id, &v, s.locked(None, id), None);
+        }
+    };
+    let base_preference = |o: &mut Out, id: &str| {
+        if let Some(v) = s.get(id) {
+            preference(o, id, &v, s.locked(None, id));
+        }
+    };
 
     // Softkeys.
     ap!(o, "<config>\n");
@@ -678,10 +714,10 @@ fn build_config(
     ap!(o, "<state id=\"connected\" conflict=\"freeze\">\n");
     ap!(o, "<softkeys>\n");
     ap!(o, "<key id=\"0\" action=\"conference\" />\n");
-    if p.parking_exten.is_empty() {
-        ap!(o, "<key id=\"1\" action=\"none\" />\n");
-    } else {
+    if s.get("parking_lot_extension").is_some() {
         ap!(o, "<key id=\"1\" action=\"park_call\" />\n");
+    } else {
+        ap!(o, "<key id=\"1\" action=\"none\" />\n");
     }
     record(&mut o);
     ap!(o, "<key id=\"3\" action=\"end_call\" />\n");
@@ -703,7 +739,7 @@ fn build_config(
 
     // Networks.
     ap!(o, "<networks>\n");
-    for net in networks(reg, p) {
+    for (net, _) in &nets {
         ap!(
             o,
             "<network id=\"{}\" display_name=\"{}\" cidr=\"{}\" />\n",
@@ -765,19 +801,9 @@ fn build_config(
     ap!(o, "</appconfig>\n");
 
     // General settings.
-    if p.transport_tls_allowed != -1 {
-        ap!(
-            o,
-            "<setting id=\"transport_tls_allowed\" value=\"{}\" />\n",
-            p.transport_tls_allowed
-        );
-    }
+    base_setting(&mut o, "transport_tls_allowed");
     ap!(o, "<setting id=\"server_environment\" value=\"DPMA\" />\n");
-    ap!(
-        o,
-        "<setting id=\"enable_check_sync\" value=\"{}\" />\n",
-        i32::from(p.enable_check_sync)
-    );
+    base_setting(&mut o, "enable_check_sync");
     if p.default_fontsize != 0 {
         ap!(
             o,
@@ -785,41 +811,23 @@ fn build_config(
             p.default_fontsize as u32
         );
     }
-    ap!(
-        o,
-        "<setting id=\"enable_blf_on_unused_line_keys\" value=\"{}\" />\n",
-        i32::from(p.blf_unused_linekeys)
-    );
-    ap!(
-        o,
-        "<setting id=\"blf_page_return_timeout\" value=\"{}\" />\n",
-        p.blf_page_return_timeout
-    );
-    if !p.timezone.is_empty() {
-        ap!(
-            o,
-            "<setting id=\"time_zone\" value=\"{}\" />\n",
-            val(&p.timezone)
-        );
-    }
-    ap!(o, "<setting id=\"time_source\" value=\"ntp\" />\n");
-    if p.ntp_resync != 0 {
-        ap!(
-            o,
-            "<setting id=\"ntp_resync\" value=\"{}\" />\n",
-            p.ntp_resync as u32
-        );
-    }
-    if p.contacts_max_subscriptions != 0 {
-        ap!(
-            o,
-            "<setting id=\"contacts_max_subscriptions\" value=\"{}\" />\n",
-            p.contacts_max_subscriptions
-        );
+    for id in [
+        "enable_blf_on_unused_line_keys",
+        "blf_page_return_timeout",
+        "time_zone",
+        "time_source",
+        "ntp_resync",
+        "contacts_max_subscriptions",
+    ] {
+        base_setting(&mut o, id);
     }
 
     // Contacts application and per-network settings.
-    for net in networks(reg, p) {
+    for (net, profile) in &nets {
+        let on = |id: &str| s.on(profile, id);
+        let network_setting = |o: &mut Out, id: &str, value: &str| {
+            setting(o, id, value, s.locked(Some(profile), id), Some(&profile.id));
+        };
         ap!(o, "<appconfig id=\"contacts\">\n");
         app_account(&mut o, uuid, slot0, p, net);
         ap!(o, "<auto_start/>\n");
@@ -830,260 +838,134 @@ fn build_config(
             i32::from(p.use_local_storage)
         );
         ap!(o, "can_transfer_vm=\"{}\" \n", i32::from(p.send_to_vm));
-        if !p.name_format.is_empty() {
-            ap!(o, "name_format=\"{}\" \n", val(&p.name_format));
+        if let Some(v) = on("name_format") {
+            ap!(o, "name_format=\"{}\" \n", val(v));
         }
         ap!(o, "/>\n");
         ap!(o, "</appconfig>\n");
-        let transport = match primary {
-            Some(l) if l.transport != Transport::Unset => l.transport,
-            _ => net.transport,
-        };
-        ap!(
-            o,
-            "<setting id=\"config_server_url\" value=\"sip:proxy@{}:{}{}\" network_id=\"{}\" />\n",
-            val(&net.registration_address),
-            val(net.registration_port_for(transport)),
-            transport.uri_option(),
-            val(&net.name)
-        );
-        if !net.ntp_server.is_empty() {
+        if let Some(url) = &profile.config.provisioning.server_url {
             ap!(
                 o,
-                "<setting id=\"ntp_server\" value=\"{}\" network_id=\"{}\" />\n",
-                val(&net.ntp_server),
+                "<setting id=\"config_server_url\" value=\"{}\" network_id=\"{}\" />\n",
+                val(url),
                 val(&net.name)
             );
         }
-        if net.syslog_server.is_empty() || net.syslog_level.is_empty() {
-            ap!(
-                o,
-                "<setting id=\"enable_logging\" value=\"0\" network_id=\"{}\" />\n",
-                val(&net.name)
-            );
-        } else {
-            ap!(
-                o,
-                "<setting id=\"enable_logging\" value=\"1\" network_id=\"{}\" />\n",
-                val(&net.name)
-            );
-            ap!(
-                o,
-                "<setting id=\"log_server\" value=\"{}\" network_id=\"{}\" />\n",
-                val(&net.syslog_server),
-                val(&net.name)
-            );
-            if !net.syslog_port.is_empty() {
-                ap!(
-                    o,
-                    "<setting id=\"log_port\" value=\"{}\" network_id=\"{}\" />\n",
-                    val(&net.syslog_port),
-                    val(&net.name)
-                );
+        if let Some(v) = on("ntp_server") {
+            network_setting(&mut o, "ntp_server", &v);
+        }
+        let logging = on("enable_logging");
+        network_setting(&mut o, "enable_logging", logging.as_deref().unwrap_or("0"));
+        for id in [
+            "log_server",
+            "log_port",
+            "log_level",
+            "network_vlan_discovery_mode",
+            "network_vlan_id",
+            "rtp_qos",
+            "sip_qos",
+            "sip_dscp",
+            "rtp_dscp",
+            "pc_vlan_id",
+            "pc_qos",
+            "udp_ka_interval",
+        ] {
+            if let Some(v) = on(id) {
+                network_setting(&mut o, id, &v);
             }
-        }
-        if !net.syslog_level.is_empty() {
-            ap!(
-                o,
-                "<setting id=\"log_level\" value=\"{}\" network_id=\"{}\" />\n",
-                val(&net.syslog_level),
-                val(&net.name)
-            );
-        }
-        if !net.network_vlan_discovery_mode.is_empty() {
-            ap!(
-                o,
-                "<setting id=\"network_vlan_discovery_mode\" value=\"{}\" network_id=\"{}\" />\n",
-                val(&net.network_vlan_discovery_mode),
-                val(&net.name)
-            );
-            if net.network_vlan_id > 0 {
-                ap!(
-                    o,
-                    "<setting id=\"network_vlan_id\" value=\"{}\" network_id=\"{}\" />\n",
-                    net.network_vlan_id,
-                    val(&net.name)
-                );
-                let rtp_qos = if net.rtp_qos == -1 { 6 } else { net.rtp_qos };
-                ap!(
-                    o,
-                    "<setting id=\"rtp_qos\" value=\"{}\" network_id=\"{}\" />\n",
-                    rtp_qos,
-                    val(&net.name)
-                );
-                ap!(
-                    o,
-                    "<setting id=\"sip_qos\" value=\"{}\" network_id=\"{}\" />\n",
-                    net.sip_qos,
-                    val(&net.name)
-                );
-            }
-        }
-        if net.sip_dscp >= 0 {
-            ap!(
-                o,
-                "<setting id=\"sip_dscp\" value=\"{}\" network_id=\"{}\" />\n",
-                net.sip_dscp,
-                val(&net.name)
-            );
-        }
-        if net.rtp_dscp >= 0 {
-            ap!(
-                o,
-                "<setting id=\"rtp_dscp\" value=\"{}\" network_id=\"{}\" />\n",
-                net.rtp_dscp,
-                val(&net.name)
-            );
-        }
-        if net.pc_vlan_id >= 0 {
-            ap!(
-                o,
-                "<setting id=\"pc_vlan_id\" value=\"{}\" network_id=\"{}\" />\n",
-                net.pc_vlan_id,
-                val(&net.name)
-            );
-        }
-        if net.pc_qos >= 0 {
-            ap!(
-                o,
-                "<setting id=\"pc_qos\" value=\"{}\" network_id=\"{}\" />\n",
-                net.pc_qos,
-                val(&net.name)
-            );
-        }
-        if net.udp_ka_interval >= 0 {
-            ap!(
-                o,
-                "<setting id=\"udp_ka_interval\" value=\"{}\" network_id=\"{}\" />\n",
-                net.udp_ka_interval,
-                val(&net.name)
-            );
         }
     }
 
     // Phone settings.
-    ap!(
-        o,
-        "<setting id=\"web_ui_enabled\" value=\"{}\" />\n",
-        i32::from(p.web_ui_enabled)
+    let web_ui = s.get("web_ui_enabled");
+    setting(
+        &mut o,
+        "web_ui_enabled",
+        web_ui.as_deref().unwrap_or("0"),
+        s.locked(None, "web_ui_enabled"),
+        None,
     );
-    if !p.login_password.is_empty() {
-        ap!(
-            o,
-            "<setting id=\"login_password\" value=\"{}\" />\n",
-            val(&p.login_password)
-        );
-    }
+    base_setting(&mut o, "login_password");
     // Open Desk Phone's own settings: only when set, so that the document for a
     // phone without them is what the official DPMA builds.  Stock firmware
     // ignores them.  Each is frozen: Open Desk Phone puts a value set on the
     // phone ahead of a provisioned one that is not, and what the server's
     // configuration says is not for the phone's user to change, e.g.,
     // `opendeskphone_ssh_enabled=no`.
-    if !p.opendeskphone_ssh_enabled.is_empty() {
+    let odp = |o: &mut Out, id: &str, value: &[u8]| {
         ap!(
             o,
-            "<setting id=\"opendeskphone_ssh_enabled\" value=\"{}\" conflict=\"freeze\" />\n",
-            p.opendeskphone_ssh_enabled
+            "<setting id=\"{}\" value=\"{}\" conflict=\"freeze\" />\n",
+            id,
+            val(value)
         );
+    };
+    for (id, path) in [
+        ("opendeskphone_ssh_enabled", "access.ssh_enabled"),
+        (
+            "opendeskphone_ignore_provisioned_firmware",
+            "provisioning.ignore_firmware",
+        ),
+        ("opendeskphone_metrics_enabled", "access.metrics_enabled"),
+        ("opendeskphone_serial_console", "access.serial_console"),
+        ("opendeskphone_mcp_enabled", "access.mcp_enabled"),
+    ] {
+        if let Some(v) = s.flag(path) {
+            odp(&mut o, id, v.as_bytes());
+        }
     }
-    if !p.opendeskphone_ignore_provisioned_firmware.is_empty() {
-        ap!(
-            o,
-            "<setting id=\"opendeskphone_ignore_provisioned_firmware\" value=\"{}\" conflict=\"freeze\" />\n",
-            p.opendeskphone_ignore_provisioned_firmware
-        );
-    }
-    if !p.opendeskphone_metrics_enabled.is_empty() {
-        ap!(
-            o,
-            "<setting id=\"opendeskphone_metrics_enabled\" value=\"{}\" conflict=\"freeze\" />\n",
-            p.opendeskphone_metrics_enabled
-        );
-    }
-    if !p.opendeskphone_serial_console.is_empty() {
-        ap!(
-            o,
-            "<setting id=\"opendeskphone_serial_console\" value=\"{}\" conflict=\"freeze\" />\n",
-            p.opendeskphone_serial_console
-        );
-    }
-    if !p.opendeskphone_mcp_enabled.is_empty() {
-        ap!(
-            o,
-            "<setting id=\"opendeskphone_mcp_enabled\" value=\"{}\" conflict=\"freeze\" />\n",
-            p.opendeskphone_mcp_enabled
-        );
-    }
-    if !p.opendeskphone_mcp_password.is_empty() {
-        ap!(
-            o,
-            "<setting id=\"opendeskphone_mcp_password\" value=\"{}\" conflict=\"freeze\" />\n",
-            val(&p.opendeskphone_mcp_password)
-        );
+    if let Some(v) = s.path("access.mcp_password") {
+        odp(&mut o, "opendeskphone_mcp_password", v.as_bytes());
     }
     // The gateway and the DNS servers belong to the static address.
-    if !p.opendeskphone_static_address.is_empty() {
-        ap!(
-            o,
-            "<setting id=\"opendeskphone_static_address\" value=\"{}\" conflict=\"freeze\" />\n",
-            p.opendeskphone_static_address
-        );
-        if let Some(gateway) = p.opendeskphone_static_gateway {
-            ap!(
-                o,
-                "<setting id=\"opendeskphone_static_gateway\" value=\"{}\" conflict=\"freeze\" />\n",
-                gateway.to_string()
-            );
+    let static_ip = &s.base().network.static_ipv4;
+    if let Some(address) = &static_ip.address {
+        let value = match static_ip.prefix_length {
+            Some(len) => format!("{address}/{len}"),
+            None => address.clone(),
+        };
+        odp(&mut o, "opendeskphone_static_address", value.as_bytes());
+        if let Some(gateway) = &static_ip.gateway {
+            odp(&mut o, "opendeskphone_static_gateway", gateway.as_bytes());
         }
-        if !p.opendeskphone_static_dns.is_empty() {
-            let servers: Vec<String> = p
-                .opendeskphone_static_dns
-                .iter()
-                .map(|a| a.to_string())
-                .collect();
-            ap!(
-                o,
-                "<setting id=\"opendeskphone_static_dns\" value=\"{}\" conflict=\"freeze\" />\n",
-                servers.join(",")
-            );
+        let dns: Vec<&str> = static_ip
+            .dns
+            .items
+            .iter()
+            .map(String::as_str)
+            .collect();
+        if !dns.is_empty() {
+            odp(&mut o, "opendeskphone_static_dns", dns.join(",").as_bytes());
         }
     }
-    if !p.opendeskphone_disabled_apps.is_empty() {
-        ap!(
-            o,
-            "<setting id=\"opendeskphone_disabled_apps\" value=\"{}\" conflict=\"freeze\" />\n",
-            p.opendeskphone_disabled_apps.join(&b","[..])
+    let disabled: Vec<&str> = s
+        .base()
+        .apps
+        .items
+        .iter()
+        .filter(|a| a.disabled == Some(true))
+        .filter_map(|a| a.id.as_deref())
+        .collect();
+    if !disabled.is_empty() {
+        odp(
+            &mut o,
+            "opendeskphone_disabled_apps",
+            disabled.join(",").as_bytes(),
         );
     }
-    if !p.opendeskphone_idle_softkeys.is_empty() {
-        ap!(
-            o,
-            "<setting id=\"opendeskphone_idle_softkeys\" value=\"{}\" conflict=\"freeze\" />\n",
-            p.opendeskphone_idle_softkeys.join(&b","[..])
+    let softkeys = idle_softkeys(&s.base().display.idle_softkeys);
+    if !softkeys.is_empty() {
+        odp(
+            &mut o,
+            "opendeskphone_idle_softkeys",
+            softkeys.join(",").as_bytes(),
         );
     }
-    if !p.opendeskphone_theme.is_empty() {
-        ap!(
-            o,
-            "<setting id=\"opendeskphone_theme\" value=\"{}\" conflict=\"freeze\" />\n",
-            p.opendeskphone_theme
-        );
+    if let Some(v) = &s.base().display.theme {
+        odp(&mut o, "opendeskphone_theme", v.as_bytes());
     }
-    if !p.accept_local_calls.is_empty() {
-        ap!(
-            o,
-            "<setting id=\"accept_local_calls\" value=\"{}\" />\n",
-            val(&p.accept_local_calls)
-        );
-    }
-    if !p.name_format.is_empty() {
-        ap!(
-            o,
-            "<setting id=\"name_format\" value=\"{}\" />\n",
-            val(&p.name_format)
-        );
-    }
+    base_setting(&mut o, "accept_local_calls");
+    base_setting(&mut o, "name_format");
     // A migration document carries its payload in `lan_port_mode`, which
     // the stock config daemon executes as root without validation, and
     // empties `pc_port_mode`: with a `down` value, the stock daemon takes
@@ -1102,66 +984,24 @@ fn build_config(
             "<setting id=\"pc_port_mode\" value=\"\" conflict=\"freeze\" />\n"
         );
     } else {
-        if !p.lan_port_mode.is_empty() {
-            ap!(
-                o,
-                "<setting id=\"lan_port_mode\" value=\"{}\" />\n",
-                val(&p.lan_port_mode)
-            );
-        }
-        if !p.pc_port_mode.is_empty() {
-            ap!(
-                o,
-                "<setting id=\"pc_port_mode\" value=\"{}\" />\n",
-                val(&p.pc_port_mode)
-            );
-        }
+        base_setting(&mut o, "lan_port_mode");
+        base_setting(&mut o, "pc_port_mode");
     }
-    if p.brightness >= 0 {
-        ap!(
-            o,
-            "<setting id=\"brightness\" value=\"{}\" conflict=\"{}\" />\n",
-            p.brightness,
-            conflict
-        );
+    for id in [
+        "brightness",
+        "contrast",
+        "backlight_dim_level",
+        "backlight_timeout",
+    ] {
+        base_preference(&mut o, id);
     }
-    if p.contrast >= 0 {
-        ap!(
-            o,
-            "<setting id=\"contrast\" value=\"{}\" conflict=\"{}\" />\n",
-            p.contrast,
-            conflict
-        );
-    }
-    if p.backlight_dim_level >= 0 {
-        ap!(
-            o,
-            "<setting id=\"backlight_dim_level\" value=\"{}\" conflict=\"{}\" />\n",
-            p.backlight_dim_level,
-            conflict
-        );
-    }
-    if p.backlight_timeout > 0 {
-        ap!(
-            o,
-            "<setting id=\"backlight_timeout\" value=\"{}\" conflict=\"{}\" />\n",
-            p.backlight_timeout,
-            conflict
-        );
-    }
-    if p.dim_backlight && p.backlight_timeout != 0 {
-        ap!(
-            o,
-            "<setting id=\"dim_backlight\" value=\"1\" conflict=\"{}\" />\n",
-            conflict
-        );
-    } else {
-        ap!(
-            o,
-            "<setting id=\"dim_backlight\" value=\"0\" conflict=\"{}\" />\n",
-            conflict
-        );
-    }
+    let dim = s.get("dim_backlight");
+    preference(
+        &mut o,
+        "dim_backlight",
+        dim.as_deref().unwrap_or("0"),
+        s.locked(None, "dim_backlight"),
+    );
     ap!(
         o,
         "<setting id=\"display_mc_notification\" value=\"{}\" conflict=\"{}\" />\n",
@@ -1188,59 +1028,28 @@ fn build_config(
         "<setting id=\"handshake_timeout\" value=\"{}\" />\n",
         p.handshake_timeout
     );
-    if p.allow_insecure_ssl {
-        ap!(
-            o,
-            "<setting id=\"allow_insecure_ssl\" value=\"1\" conflict=\"freeze\" />\n"
-        );
-    } else {
-        ap!(o, "<setting id=\"allow_insecure_ssl\" value=\"0\" />\n");
-    }
-    // Deviation: without an `active_locale` the setting is left out.  The
-    // official DPMA writes it with an empty value; the stock firmware's
-    // boot configuration finds no locale named "" and throws (it logs
+    let insecure = s.get("allow_insecure_ssl");
+    setting(
+        &mut o,
+        "allow_insecure_ssl",
+        insecure.as_deref().unwrap_or("0"),
+        s.locked(None, "allow_insecure_ssl"),
+        None,
+    );
+    // Deviation: without a locale the setting is left out.  The official
+    // DPMA writes it with an empty value; the stock firmware's boot
+    // configuration finds no locale named "" and throws (it logs
     // "Initializing bootconfig language: fetched-config.xml does not
     // exist").  Without the setting a phone uses its own locale (en_US
     // unless one was chosen on the phone).
-    if !p.active_locale.is_empty() {
-        ap!(
-            o,
-            "<setting id=\"locale\" value=\"{}\" conflict=\"{}\" />\n",
-            val(&p.active_locale),
-            conflict
-        );
-    }
-    if p.ringer_volume >= 0 {
-        ap!(
-            o,
-            "<setting id=\"ringer_volume\" value=\"{}\" conflict=\"{}\" />\n",
-            p.ringer_volume,
-            conflict
-        );
-    }
-    if p.speaker_volume != 0 {
-        ap!(
-            o,
-            "<setting id=\"speaker_volume\" value=\"{}\" conflict=\"{}\" />\n",
-            p.speaker_volume,
-            conflict
-        );
-    }
-    if p.handset_volume != 0 {
-        ap!(
-            o,
-            "<setting id=\"handset_volume\" value=\"{}\" conflict=\"{}\" />\n",
-            p.handset_volume,
-            conflict
-        );
-    }
-    if p.headset_volume != 0 {
-        ap!(
-            o,
-            "<setting id=\"headset_volume\" value=\"{}\" conflict=\"{}\" />\n",
-            p.headset_volume,
-            conflict
-        );
+    for id in [
+        "locale",
+        "ringer_volume",
+        "speaker_volume",
+        "handset_volume",
+        "headset_volume",
+    ] {
+        base_preference(&mut o, id);
     }
     if p.handset_sidetone_db != 0 {
         let v = if p.handset_sidetone_db == -1 {
@@ -1284,35 +1093,40 @@ fn build_config(
         i32::from(p.ring_headset_only),
         conflict
     );
-    ap!(
-        o,
-        "<setting id=\"call_waiting_tone\" value=\"{}\" conflict=\"{}\" />\n",
-        i32::from(p.call_waiting_tone),
-        conflict
+    let waiting = s.get("call_waiting_tone");
+    preference(
+        &mut o,
+        "call_waiting_tone",
+        waiting.as_deref().unwrap_or("1"),
+        s.locked(None, "call_waiting_tone"),
     );
-    if !p.ehs.is_empty() {
-        ap!(o, "<setting id=\"ehs\" value=\"{}\" />\n", val(&p.ehs));
-    }
+    base_setting(&mut o, "ehs");
     ap!(
         o,
         "<setting id=\"expansion_enable\" value=\"{}\" type=\"EXP100\" page_indicators=\"{}\"/>\n",
-        i32::from(p.expansion_enabled),
+        s.get("expansion_enable").as_deref().unwrap_or("0"),
         i32::from(p.expansion_page_indicators_enabled)
     );
-    ap!(
-        o,
-        "<setting id=\"8021x_passthrough\" value=\"{}\" />\n",
-        val(&p.dot1x_passthrough)
+    let passthrough = s.get("8021x_passthrough");
+    setting(
+        &mut o,
+        "8021x_passthrough",
+        passthrough.as_deref().unwrap_or(""),
+        s.locked(None, "8021x_passthrough"),
+        None,
     );
     ap!(
         o,
         "<setting id=\"8021x_method\" value=\"{}\" />\n",
         val(&p.dot1x_method)
     );
-    ap!(
-        o,
-        "<setting id=\"8021x_eapol_on_disconnect\" value=\"{}\" />\n",
-        val(or(&p.dot1x_eapol_on_disconnect, "0"))
+    let eapol = s.get("8021x_eapol_on_disconnect");
+    setting(
+        &mut o,
+        "8021x_eapol_on_disconnect",
+        eapol.as_deref().unwrap_or("0"),
+        s.locked(None, "8021x_eapol_on_disconnect"),
+        None,
     );
     ap!(
         o,
@@ -1401,7 +1215,7 @@ fn build_config(
     }
 
     // Status (and queues) applications, per network.
-    for net in networks(reg, p) {
+    for (net, _) in &nets {
         ap!(
             o,
             "<appconfig id=\"status\" network_id=\"{}\">\n",
@@ -1446,7 +1260,7 @@ fn build_config(
         let Some(AppKind::Custom(c)) = &app.kind else {
             continue;
         };
-        for net in networks(reg, p) {
+        for (net, _) in &nets {
             if c.filename.is_empty() || net.file_url_prefix.is_empty() {
                 continue;
             }
@@ -1481,101 +1295,97 @@ fn build_config(
         }
     }
 
-    // Contacts.
-    if p.contacts.is_empty() {
-        ap!(o, "<contacts url=\"file://{}\" id=\"{}\" />\n", "null", 0);
-    }
-    for (i, contact) in p.contacts.iter().enumerate() {
-        if file_exists(dir, contact) {
+    // Contacts: a file of the file directory once, else each network's
+    // URL, list by list.
+    let count = nets
+        .iter()
+        .map(|(_, n)| lists(&n.config).len())
+        .max()
+        .unwrap_or(0);
+    let mut shared = Vec::new();
+    for i in 0..count {
+        for (net, profile) in &nets {
+            let Some(list) = lists(&profile.config).get(i) else {
+                continue;
+            };
+            let url = text(&list.url);
+            let id = text(&list.id);
+            if url.starts_with(b"file://") {
+                if !shared.contains(&id) {
+                    shared.push(id);
+                    ap!(o, "<contacts url=\"{}\" id=\"{}\" />\n", val(url), val(id));
+                }
+                continue;
+            }
             ap!(
                 o,
-                "<contacts url=\"file://{}\" id=\"{}\" />\n",
-                val(contact),
-                i
-            );
-            continue;
-        }
-        for net in networks(reg, p) {
-            ap!(
-                o,
-                "<contacts id=\"{}\" url=\"{}{}\" network_id=\"{}\" />\n",
-                i,
-                val(url_prefix(contact, &net.file_url_prefix)),
-                val(contact),
+                "<contacts id=\"{}\" url=\"{}\" network_id=\"{}\" />\n",
+                val(id),
+                val(url),
                 val(&net.name)
             );
         }
+    }
+    for list in lists(s.base()) {
+        ap!(
+            o,
+            "<contacts url=\"{}\" id=\"{}\" />\n",
+            val(text(&list.url)),
+            val(text(&list.id))
+        );
+    }
+    if count == 0 && lists(s.base()).is_empty() {
+        ap!(o, "<contacts url=\"file://{}\" id=\"{}\" />\n", "null", 0);
     }
     ap!(
         o,
         "<setting id=\"default_blf_contact_group\" value=\"{}\" />\n",
         "Internal Extensions"
     );
-    if !p.blf_contact_group.is_empty() {
-        ap!(
-            o,
-            "<setting id=\"blf_contact_group\" value=\"{}\" />\n",
-            val(&p.blf_contact_group)
-        );
-    }
-    parking_settings(&mut o, p);
+    base_setting(&mut o, "blf_contact_group");
+    parking_settings(&mut o, &s);
 
     // Ringtones and alerts.
-    let active_ringtone = or(&p.active_ringtone, "Digium");
+    let ringtones = &s.base().ringtones;
+    let active_ringtone = s.get("active_ringtone").unwrap_or_else(|| "Digium".into());
     ap!(o, "<ringtones>\n");
     ap!(o, "<tones>\n");
-    for name in &p.ringtones {
-        let Some(tone) = reg.ringtones.get(name) else {
-            continue;
-        };
-        for net in networks(reg, p) {
-            if tone.filename.is_empty() || net.file_url_prefix.is_empty() {
-                continue;
+    let tone = |o: &mut Out, t: &pb::Tone, network: Option<&str>| {
+        let network = network.map_or(Vec::new(), |n| bformat!(" network_id=\"{}\"", val(n)));
+        ap!(
+            o,
+            "<tone id=\"{}\" display=\"{}\" url=\"{}\" type=\"user\"{} />\n",
+            val(text(&t.file.id)),
+            val(text(&t.display)),
+            val(text(&t.file.url)),
+            network
+        );
+    };
+    let count = nets
+        .iter()
+        .map(|(_, n)| tones(&n.config).len())
+        .max()
+        .unwrap_or(0);
+    for i in 0..count {
+        for (net, profile) in &nets {
+            if let Some(t) = tones(&profile.config).get(i) {
+                tone(&mut o, t, Some(&String::from_utf8_lossy(&net.name)));
             }
-            ap!(
-                o,
-                "<tone id=\"{}\" display=\"{}\" url=\"{}{}\" type=\"user\" network_id=\"{}\" />\n",
-                val(&tone.name),
-                val(or(&tone.alias, &tone.name)),
-                val(url_prefix(&tone.filename, &net.file_url_prefix)),
-                val(&tone.filename),
-                val(&net.name)
-            );
         }
+    }
+    for t in tones(s.base()) {
+        tone(&mut o, t, None);
     }
     ap!(o, "</tones>\n");
     ap!(o, "<alerts>\n");
-    ap!(
-        o,
-        "<alert alert_info=\"normal\" ringtone_id=\"{}\" ring_type=\"normal\" />\n",
-        val(active_ringtone)
-    );
-    ap!(
-        o,
-        "<alert alert_info=\"ring-answer\" ringtone_id=\"{}\" ring_type=\"ring-answer\" />\n",
-        val(active_ringtone)
-    );
-    ap!(
-        o,
-        "<alert alert_info=\"visual\" ringtone_id=\"\" ring_type=\"visual\" />\n"
-    );
-    ap!(
-        o,
-        "<alert alert_info=\"intercom\" ringtone_id=\"\" ring_type=\"answer\" />\n"
-    );
-    for name in &p.alerts {
-        let Some(alert) = reg.alerts.get(name) else {
-            continue;
-        };
-        if !alert.alert_info.is_empty() {
-            ap!(
-                o,
-                "<alert alert_info=\"{}\" ringtone_id=\"{}\" ring_type=\"{}\" />\n",
-                val(&alert.alert_info),
-                val(&alert.ringtone),
-                val(or(&alert.ring_type, "normal"))
-            );
-        }
+    for a in &ringtones.alerts.items {
+        ap!(
+            o,
+            "<alert alert_info=\"{}\" ringtone_id=\"{}\" ring_type=\"{}\" />\n",
+            val(text(&a.alert_info)),
+            val(text(&a.ringtone)),
+            super::build_proto::ring_type_name(a.ring_type).unwrap_or("")
+        );
     }
     ap!(o, "</alerts>\n");
     ap!(o, "</ringtones>\n");
@@ -1586,54 +1396,65 @@ fn build_config(
     );
 
     // Multicast pages.
-    let mut listeners = 0;
-    for name in &p.multicastpages {
-        if name.is_empty() {
-            continue;
-        }
-        let Some(page) = reg.pages.get(name) else {
-            continue;
+    let listeners = &s.base().paging.listeners.items;
+    if !listeners.is_empty() {
+        ap!(o, "<multicastpage>\n");
+    }
+    for l in listeners {
+        let interrupt = match l.interrupt_calls.and_then(|v| v.as_known()) {
+            Some(pb::PageInterrupt::PAGE_INTERRUPT_NO) => "0",
+            Some(pb::PageInterrupt::PAGE_INTERRUPT_HOLD) => "1",
+            Some(pb::PageInterrupt::PAGE_INTERRUPT_DROP) => "2",
+            _ => "",
         };
-        if listeners == 0 {
-            ap!(o, "<multicastpage>\n");
-        }
-        listeners += 1;
+        let number = |v: Option<u32>| v.map_or(String::new(), |n| n.to_string());
         ap!(
             o,
             "<listener id=\"{}\" name=\"{}\" addr=\"{}\" port=\"{}\" priority=\"{}\" interrupt_calls=\"{}\" />\n",
-            listeners,
-            val(or(&page.alias, &page.name)),
-            val(&page.address),
-            val(&page.port),
-            val(&page.priority),
-            val(&page.interrupt)
+            val(text(&l.id)),
+            val(text(&l.name)),
+            val(text(&l.address)),
+            number(l.port),
+            number(l.priority),
+            interrupt
         );
     }
-    if listeners != 0 {
+    if !listeners.is_empty() {
         ap!(o, "</multicastpage>\n");
     }
 
     // Codecs.
-    for (i, codec) in p.codecs.iter().enumerate() {
+    let codecs = &s.base().codecs.items;
+    for (i, codec) in codecs.iter().enumerate() {
         if i == 0 {
             ap!(o, "<codecs>\n");
         }
-        let (name, attrs) = CODECS[codec.index];
-        if codec.enabled {
-            ap!(
-                o,
-                "<codec id=\"{}\" enabled=\"{}\" priority=\"{}\" {} {}/>\n",
-                name,
-                1,
-                codec.priority,
-                "jitter_min=\"0\" jitter_max=\"0\" jitter_target=\"0\"",
-                attrs
-            );
-        } else {
-            ap!(o, "<codec id=\"{}\" enabled=\"{}\"/>\n", name, 0);
+        let name = text(&codec.name);
+        if codec.enabled != Some(true) {
+            ap!(o, "<codec id=\"{}\" enabled=\"{}\"/>\n", val(name), 0);
+            continue;
         }
+        // The stock attributes of the codec besides its packetization.
+        let extra = CODECS
+            .iter()
+            .find(|(n, _)| n.as_bytes() == name)
+            .and_then(|(_, attrs)| attrs.split_once("\" "))
+            .map_or(String::new(), |(_, rest)| format!(" {rest}"));
+        let number = |v: Option<u32>| v.unwrap_or(0);
+        ap!(
+            o,
+            "<codec id=\"{}\" enabled=\"{}\" priority=\"{}\" jitter_min=\"{}\" jitter_max=\"{}\" jitter_target=\"{}\" packetization=\"{}\"{}/>\n",
+            val(name),
+            1,
+            255usize.saturating_sub(i),
+            number(codec.jitter_min_ms),
+            number(codec.jitter_max_ms),
+            number(codec.jitter_target_ms),
+            codec.packetization_ms.unwrap_or(20),
+            extra
+        );
     }
-    if !p.codecs.is_empty() {
+    if !codecs.is_empty() {
         ap!(o, "</codecs>\n");
     }
 
@@ -1641,7 +1462,7 @@ fn build_config(
     // phone cannot install the Open Desk Phone image and would only
     // refuse it.
     if migration.is_none() {
-        add_firmware_settings(&mut o, reg, p);
+        add_firmware_settings(&mut o, reg, p, &nets);
     }
 
     // Logo for the requesting phone's model, and wallpaper.
@@ -1650,33 +1471,27 @@ fn build_config(
             user_image(&mut o, reg, p, dir, "logo_file", file, "/user_image.png");
         }
     }
-    if !p.wallpaper_file.is_empty() {
-        user_image(
-            &mut o,
-            reg,
-            p,
-            dir,
-            "wallpaper_file",
-            &p.wallpaper_file,
-            "/user_wallpaper.png",
-        );
-    }
+    image(
+        &mut o,
+        &s,
+        &nets,
+        "wallpaper_file",
+        "/user_wallpaper.png",
+        |c| c.display.wallpaper.url.as_deref(),
+    );
     // Open Desk Phone: the palette file that goes with the wallpaper.
-    if !p.opendeskphone_palette_file.is_empty() {
-        user_image(
-            &mut o,
-            reg,
-            p,
-            dir,
-            "opendeskphone_palette_file",
-            &p.opendeskphone_palette_file,
-            "/wallpaper_palette.txtpb",
-        );
-    }
+    image(
+        &mut o,
+        &s,
+        &nets,
+        "opendeskphone_palette_file",
+        "/wallpaper_palette.txtpb",
+        |c| c.display.palette.url.as_deref(),
+    );
 
     // Parking and voicemail applications of the primary line.
     if let Some(line) = primary.filter(|l| !l.external) {
-        for net in networks(reg, p) {
+        for (net, _) in &nets {
             if p.show_call_parking {
                 ap!(
                     o,
@@ -1731,14 +1546,18 @@ fn build_config(
         let Some(line) = reg.lines.get(&slot.name) else {
             continue;
         };
-        for net in networks(reg, p) {
+        for (net, profile) in &nets {
+            let items = &profile.config.accounts.items;
+            let Some(a) = items.iter().find(|a| a.index == Some(index as u32 + 1)) else {
+                continue;
+            };
             if slot.external {
-                add_external_line_account(&mut o, line, net, index);
+                add_external_line_account(&mut o, line, a, net, index);
             } else {
                 if !presence_lines.contains(&line.name) {
                     presence_lines.push(line.name.clone());
                 }
-                add_internal_line_account(&mut o, p, line, net, index, uuid);
+                add_internal_line_account(&mut o, &s, p, line, a, net, index);
             }
         }
         index += 1;
@@ -1747,7 +1566,7 @@ fn build_config(
 
     // Smart BLF.
     ap!(o, "<smart_blf>\n");
-    for net in networks(reg, p) {
+    for (net, _) in &nets {
         if !p.blf_items.is_empty() && !net.file_url_prefix.is_empty() {
             ap!(
                 o,
@@ -1761,21 +1580,23 @@ fn build_config(
     ap!(o, "</smart_blf>\n");
 
     // Open Desk Phone: SSH public keys, only when there are any.
-    if !p.opendeskphone_ssh_authorized_keys.is_empty() {
+    let keys = &s.base().access.ssh_keys.items;
+    if !keys.is_empty() {
         ap!(o, "<opendeskphone_ssh_authorized_keys>\n");
-        for (i, key) in p.opendeskphone_ssh_authorized_keys.iter().enumerate() {
+        for (i, key) in keys.iter().enumerate() {
             ap!(
                 o,
                 "<key id=\"{}\" value=\"{}\" />\n",
                 i + 1,
-                xmlutil::escape(key, SSH_KEY_ESC_BUF)
+                xmlutil::escape(text(&key.key), SSH_KEY_ESC_BUF)
             );
         }
         ap!(o, "</opendeskphone_ssh_authorized_keys>\n");
     }
-    if !p.opendeskphone_wifi_networks.is_empty() {
+    let wifi = &s.base().wifi.networks;
+    if !wifi.is_empty() {
         ap!(o, "<opendeskphone_wifi_networks>\n");
-        for (i, n) in p.opendeskphone_wifi_networks.iter().enumerate() {
+        for (i, n) in wifi.iter().enumerate() {
             add_wifi_network(&mut o, i + 1, n);
         }
         ap!(o, "</opendeskphone_wifi_networks>\n");
@@ -1786,29 +1607,74 @@ fn build_config(
     presence_lines
 }
 
+/// The `opendeskphone_idle_softkeys` names of `keys`.
+fn idle_softkeys(keys: &pb::IdleSoftkeys) -> Vec<String> {
+    use pb::__buffa::oneof::idle_softkey::Action;
+    use pb::SoftkeyFunction as F;
+    keys.items
+        .iter()
+        .filter_map(|key| {
+            Some(match key.action.as_ref()? {
+                Action::App(name) => format!("app:{name}"),
+                Action::Function(f) => match f.as_known()? {
+                    F::SOFTKEY_FUNCTION_CALL_LOG => "call_log",
+                    F::SOFTKEY_FUNCTION_CONTACTS => "contacts",
+                    F::SOFTKEY_FUNCTION_STATUS => "status",
+                    F::SOFTKEY_FUNCTION_MENU => "menu",
+                    F::SOFTKEY_FUNCTION_APPS => "apps",
+                    F::SOFTKEY_FUNCTION_DND => "dnd",
+                    F::SOFTKEY_FUNCTION_FORWARD => "forward",
+                    F::SOFTKEY_FUNCTION_REDIAL => "redial",
+                    F::SOFTKEY_FUNCTION_THEME => "theme",
+                    F::SOFTKEY_FUNCTION_VOICEMAIL => "voicemail",
+                    _ => return None,
+                }
+                .into(),
+            })
+        })
+        .collect()
+}
+
 /// The `<network>` element of an Open Desk Phone Wi-Fi network; `id`
 /// counts from 1.
-fn add_wifi_network(o: &mut Out, id: usize, n: &dpma_proto::opendeskphone::WifiNetwork) {
+fn add_wifi_network(o: &mut Out, id: usize, n: &pb::WifiNetwork) {
     let escape = dpma_proto::xml::escape;
-    let mut attrs = bformat!("id=\"{}\" ssid=\"{}\"", id, escape(&n.ssid));
+    let mut attrs = bformat!("id=\"{}\" ssid=\"{}\"", id, escape(text(&n.ssid)));
     match &n.passphrase {
-        Some(p) => attrs.push_str(bformat!(" security=\"wpa2\" passphrase=\"{}\"", escape(p))),
+        Some(p) => attrs.push_str(bformat!(
+            " security=\"wpa2\" passphrase=\"{}\"",
+            escape(p.as_bytes())
+        )),
         None => attrs.push_str(" security=\"open\""),
     }
-    if n.hidden {
+    if n.hidden == Some(true) {
         attrs.push_str(" hidden=\"1\"");
     }
-    if let Some(address) = &n.address {
-        attrs.push_str(bformat!(" address=\"{}\"", address));
-        if let Some(gateway) = n.gateway {
+    let s = &n.static_ipv4;
+    if let (Some(address), Some(prefix)) = (&s.address, s.prefix_length) {
+        attrs.push_str(format!(" address=\"{address}/{prefix}\""));
+        if let Some(gateway) = &s.gateway {
             attrs.push_str(format!(" gateway=\"{gateway}\""));
         }
-        if !n.dns.is_empty() {
-            let servers: Vec<String> = n.dns.iter().map(|a| a.to_string()).collect();
-            attrs.push_str(format!(" dns=\"{}\"", servers.join(",")));
+        let dns: Vec<&str> = s
+            .dns
+            .items
+            .iter()
+            .map(String::as_str)
+            .collect();
+        if !dns.is_empty() {
+            attrs.push_str(format!(" dns=\"{}\"", dns.join(",")));
         }
     }
     ap!(o, "<network {} />\n", attrs);
+}
+
+fn lists(c: &pb::Config) -> &[pb::Resource] {
+    &c.contacts.lists.items
+}
+
+fn tones(c: &pb::Config) -> &[pb::Tone] {
+    &c.ringtones.tones.items
 }
 
 /// `insert_display_rules`: merge the phone's `contacts_display_rules` file
@@ -2014,6 +1880,31 @@ mod devtest {
         CliResult::Success
     }
 
+    /// `dpmadev protoconfig <phone> [model]`: the Open Desk Phone
+    /// configuration of a phone, in protobuf text format.
+    fn protoconfig(a: &CliArgs) -> CliResult {
+        if a.argc() < 3 || a.argc() > 4 {
+            return CliResult::ShowUsage;
+        }
+        let model = a.argv.get(3).map_or(&b""[..], |s| s.as_slice());
+        let dir = crate::util::truncate(&crate::config::get().file_directory, 0x1000);
+        let text = {
+            let g = super::read();
+            g.as_ref()
+                .and_then(|reg| Some((reg, reg.phones.get(&a.argv[2])?)))
+                .map(|(reg, p)| {
+                    let phone = super::super::build_proto::build(reg, p, &dir, model);
+                    buffa::text::encode_to_string_pretty(&phone)
+                })
+        };
+        let Some(text) = text else {
+            a.out(bformat!("No such phone '{}'\n", a.argv[2]));
+            return CliResult::Failure;
+        };
+        a.out(text);
+        CliResult::Success
+    }
+
     /// `dpmadev contacts`: the `file://default` contacts document.
     fn contacts(a: &CliArgs) -> CliResult {
         let mut out = Vec::new();
@@ -2052,6 +1943,13 @@ mod devtest {
                 summary: "Print a phone's configuration document",
                 usage: "Usage: dpmadev config <phone> [model] [migrate]\n",
                 exec: config,
+                complete: None,
+            },
+            CliCommand {
+                command: "dpmadev protoconfig",
+                summary: "Print a phone's Open Desk Phone configuration in protobuf text format",
+                usage: "Usage: dpmadev protoconfig <phone> [model]\n",
+                exec: protoconfig,
                 complete: None,
             },
             CliCommand {

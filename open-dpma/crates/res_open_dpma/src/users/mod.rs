@@ -1,11 +1,12 @@
 //! Phones, lines, and the other objects configured in
-//! res_digium_phone.conf.
+//! res_digium_phone.conf or open_dpma.txtpb.
 //!
 //! All objects live in one `Registry` behind a global lock.  Objects refer
 //! to each other by name, exactly as in the official DPMA, so a reload can
 //! replace any of them independently.
 
 pub mod build_config;
+pub mod build_proto;
 pub mod cli;
 pub mod contacts;
 pub mod load;
@@ -14,10 +15,11 @@ pub mod options;
 pub mod presence;
 pub mod runtime;
 pub mod status;
+pub mod txtpb;
 pub mod userlist;
 
 use crate::util::NamedMap;
-use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 /// Registrar used for every dialplan object this module creates.
 pub const REGISTRAR: &str = "DIGIUM_PHONE_USERS";
@@ -294,6 +296,10 @@ pub struct Phone {
     pub expansion_enabled: bool,
     pub expansion_page_indicators_enabled: bool,
 
+    /// The settings of a phone of open_dpma.txtpb; `None` for a phone of
+    /// res_digium_phone.conf.
+    pub overrides: Option<Arc<crate::server_config::Overrides>>,
+
     /// `pin=voicemail`: use the voicemail password of the primary line.
     pub pin_is_voicemail: bool,
 
@@ -467,6 +473,7 @@ impl Phone {
             logout_enabled: false,
             expansion_enabled: false,
             expansion_page_indicators_enabled: false,
+            overrides: None,
             pin_is_voicemail: false,
             last_mac: Vec::new(),
             last_uri: Vec::new(),
@@ -626,6 +633,8 @@ pub struct Network {
     pub udp_ka_interval: i32,
     pub transport: Transport,
     pub alternate_transport: Transport,
+    /// As [`Phone::overrides`].
+    pub overrides: Option<Arc<crate::server_config::Overrides>>,
     pub delme: bool,
 }
 
@@ -658,6 +667,7 @@ impl Network {
             udp_ka_interval: -1,
             transport: Transport::Unset,
             alternate_transport: Transport::Unset,
+            overrides: None,
             delme: false,
         }
     }

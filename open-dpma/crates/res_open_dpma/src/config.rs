@@ -1,8 +1,11 @@
-//! The `[general]` section of res_digium_phone.conf.
+//! The `[general]` section of res_digium_phone.conf (`general` of
+//! open_dpma.txtpb).
 
-use dpma_ast::config::{self, LoadResult};
+use crate::server_config::{Loaded, Source};
+use dpma_ast::config::Category;
 use dpma_ast::log::{LOG_ERROR, LOG_WARNING};
 use dpma_ast::{ast_log, bformat, dpma_log};
+use dpma_proto::config::server as srv;
 use std::sync::{Arc, RwLock};
 
 /// Authentication flags (shared with the session layer).
@@ -199,142 +202,27 @@ fn parse_i64(value: &[u8]) -> Option<i64> {
     std::str::from_utf8(value.trim_ascii()).ok()?.parse().ok()
 }
 
-/// Load (or reload) the general configuration.  Returns the previous
-/// configuration, if any, so callers can react to changes.
+/// Load (or reload) the general configuration, after reading the
+/// configuration file again (`server_config::reload`).  Returns the
+/// previous configuration, if any, so callers can react to changes.
 pub fn load() -> Result<(Option<Arc<General>>, Arc<General>), ()> {
-    let cats = match config::load(crate::CONFIG_FILE, crate::MODULE_NAME, 0) {
-        LoadResult::Loaded(c) => c,
-        LoadResult::Missing => {
-            dpma_log!("'{}' is missing.", crate::CONFIG_FILE);
+    let source = match crate::server_config::reload() {
+        Loaded::Ok(s) => s,
+        Loaded::Missing => {
+            dpma_log!("'{}' is missing.", crate::server_config::file());
             return Err(());
         }
-        LoadResult::Invalid | LoadResult::Unchanged => {
-            dpma_log!("'{}' is invalid.", crate::CONFIG_FILE);
+        Loaded::Invalid => {
+            dpma_log!("'{}' is invalid.", crate::server_config::file());
             return Err(());
         }
     };
-
     let mut g = General::defaults();
-    let mut mdns_port_set = false;
-
-    if let Some(cat) = cats
-        .iter()
-        .find(|c| c.name.eq_ignore_ascii_case(b"general"))
-    {
-        for v in &cat.vars {
-            let name = v.name.to_ascii_lowercase();
-            let value = v.value.as_slice();
-            match name.as_slice() {
-                b"globalpin" => g.globalpin = value.into(),
-                b"userlist_auth" => {
-                    if value.eq_ignore_ascii_case(b"disabled") {
-                        g.auth_flags &= !auth::USERLIST_GLOBALPIN;
-                    } else if value.eq_ignore_ascii_case(b"globalpin") {
-                        g.auth_flags |= auth::USERLIST_GLOBALPIN;
-                    } else {
-                        ast_log!(
-                            LOG_ERROR,
-                            "Invalid value '{}' for userlist_auth at line {} of {}: user list requests are refused until the value is disabled or globalpin",
-                            value,
-                            v.lineno,
-                            crate::CONFIG_FILE
-                        );
-                        g.invalid_userlist_auth.get_or_insert(InvalidAuth {
-                            value: value.into(),
-                            lineno: v.lineno,
-                        });
-                    }
-                }
-                b"mdns_address" => g.mdns_address = value.into(),
-                b"mdns_port" => {
-                    g.mdns_port = value.into();
-                    mdns_port_set = true;
-                }
-                b"mdns_transport" => g.mdns_transport = value.into(),
-                b"registration_address" => {
-                    g.registration_address = value.into();
-                    if g.mdns_address.is_empty() {
-                        g.mdns_address = value.into();
-                    }
-                }
-                b"registration_port" => {
-                    g.registration_port = value.into();
-                    if !mdns_port_set {
-                        g.mdns_port = value.into();
-                    }
-                }
-                b"service_name" => g.service_name = value.into(),
-                b"service_discovery_enabled" => {
-                    g.discovery_enabled = dpma_ast::util::ast_true(value)
-                }
-                b"config_auth" => {
-                    let mode = value.to_ascii_lowercase();
-                    match mode.as_slice() {
-                        b"mac_pin" => g.auth_flags |= auth::USER | auth::PIN | auth::MAC,
-                        b"mac_globalpin" => {
-                            g.auth_flags |= auth::USER | auth::GLOBALPIN | auth::MAC
-                        }
-                        b"mac" => g.auth_flags = (g.auth_flags & !auth::USER) | auth::MAC,
-                        b"pin" => g.auth_flags |= auth::USER | auth::PIN,
-                        b"globalpin" => g.auth_flags |= auth::USER | auth::GLOBALPIN,
-                        b"disabled" => g.auth_flags |= auth::USER,
-                        _ => {
-                            ast_log!(
-                                LOG_ERROR,
-                                "Invalid value '{}' for config_auth at line {} of {}: configuration token requests are refused until the value is disabled, mac, pin, globalpin, mac_pin, or mac_globalpin",
-                                value,
-                                v.lineno,
-                                crate::CONFIG_FILE
-                            );
-                            g.invalid_config_auth.get_or_insert(InvalidAuth {
-                                value: value.into(),
-                                lineno: v.lineno,
-                            });
-                        }
-                    }
-                }
-                b"file_directory" => g.file_directory = value.into(),
-                b"firmware_url_prefix" => g.firmware_url_prefix = value.into(),
-                b"firmware_package_directory" => {
-                    let sep = if value.ends_with(b"/") { "" } else { "/" };
-                    g.firmware_package_directory = bformat!("{}{}", value, sep);
-                    g.firmware_package_file =
-                        bformat!("{}{}{}", value, sep, crate::firmware::PACKAGE_CONFIG_FILE);
-                }
-                b"server_uuid" => g.server_uuid = value.into(),
-                b"pjsip_message_context" => g.pjsip_message_context = value.into(),
-                b"transaction_max_threads" => match parse_i64(value) {
-                    Some(n) if n >= 1 => g.max_threads = n as u32,
-                    _ => {
-                        dpma_log!(
-                            "transaction_max_threads must be numerical value >= 1. Forcing to default value ({}).",
-                            DEFAULT_MAX_THREADS
-                        );
-                        g.max_threads = DEFAULT_MAX_THREADS;
-                    }
-                },
-                b"transaction_initial_threads" => match parse_i64(value) {
-                    Some(n) if n >= 1 => g.initial_threads = n as u32,
-                    _ => {
-                        dpma_log!(
-                            "transaction_initial_threads must be numerical value >= 1. Forcing to default value ({}).",
-                            DEFAULT_INITIAL_THREADS
-                        );
-                        g.initial_threads = DEFAULT_INITIAL_THREADS;
-                    }
-                },
-                b"message_delay" => {
-                    if let Some(n) = parse_uint("message_delay", value) {
-                        g.message_delay = n;
-                    }
-                }
-                // Additions of this implementation.
-                b"appserver_certificate" => g.appserver_certificate = value.into(),
-                b"phone_ca_file" => g.phone_ca_file = value.into(),
-                b"d80_stock_firmware_migration" => {
-                    g.d80_stock_firmware_migration = dpma_ast::util::ast_true(value)
-                }
-                _ => dpma_log!("Unknown configuration parameter '{}'", v.name),
+    match &*source {
+        Source::Conf(cats) => from_conf(&mut g, cats),
+        Source::Txtpb(t) => {
+            if let Some(general) = t.config.general.as_option() {
+                from_txtpb(&mut g, general);
             }
         }
     }
@@ -432,4 +320,207 @@ pub fn settings() -> Option<Settings> {
 /// "<astvarlibdir>/digium_phones", cut to 0x1000 bytes.
 pub fn default_file_dir() -> Vec<u8> {
     cut(&bformat!("{}/digium_phones", dpma_ast::var_dir()), 0x1000)
+}
+
+/// The `[general]` section of res_digium_phone.conf.
+fn from_conf(g: &mut General, cats: &[Category]) {
+    let mut mdns_port_set = false;
+    if let Some(cat) = cats
+        .iter()
+        .find(|c| c.name.eq_ignore_ascii_case(b"general"))
+    {
+        for v in &cat.vars {
+            let name = v.name.to_ascii_lowercase();
+            let value = v.value.as_slice();
+            match name.as_slice() {
+                b"globalpin" => g.globalpin = value.into(),
+                b"userlist_auth" => {
+                    if value.eq_ignore_ascii_case(b"disabled") {
+                        g.auth_flags &= !auth::USERLIST_GLOBALPIN;
+                    } else if value.eq_ignore_ascii_case(b"globalpin") {
+                        g.auth_flags |= auth::USERLIST_GLOBALPIN;
+                    } else {
+                        ast_log!(
+                            LOG_ERROR,
+                            "Invalid value '{}' for userlist_auth at line {} of {}: user list requests are refused until the value is disabled or globalpin",
+                            value,
+                            v.lineno,
+                            crate::server_config::file()
+                        );
+                        g.invalid_userlist_auth.get_or_insert(InvalidAuth {
+                            value: value.into(),
+                            lineno: v.lineno,
+                        });
+                    }
+                }
+                b"mdns_address" => g.mdns_address = value.into(),
+                b"mdns_port" => {
+                    g.mdns_port = value.into();
+                    mdns_port_set = true;
+                }
+                b"mdns_transport" => g.mdns_transport = value.into(),
+                b"registration_address" => {
+                    g.registration_address = value.into();
+                    if g.mdns_address.is_empty() {
+                        g.mdns_address = value.into();
+                    }
+                }
+                b"registration_port" => {
+                    g.registration_port = value.into();
+                    if !mdns_port_set {
+                        g.mdns_port = value.into();
+                    }
+                }
+                b"service_name" => g.service_name = value.into(),
+                b"service_discovery_enabled" => {
+                    g.discovery_enabled = dpma_ast::util::ast_true(value)
+                }
+                b"config_auth" => {
+                    let mode = value.to_ascii_lowercase();
+                    match mode.as_slice() {
+                        b"mac_pin" => g.auth_flags |= auth::USER | auth::PIN | auth::MAC,
+                        b"mac_globalpin" => {
+                            g.auth_flags |= auth::USER | auth::GLOBALPIN | auth::MAC
+                        }
+                        b"mac" => g.auth_flags = (g.auth_flags & !auth::USER) | auth::MAC,
+                        b"pin" => g.auth_flags |= auth::USER | auth::PIN,
+                        b"globalpin" => g.auth_flags |= auth::USER | auth::GLOBALPIN,
+                        b"disabled" => g.auth_flags |= auth::USER,
+                        _ => {
+                            ast_log!(
+                                LOG_ERROR,
+                                "Invalid value '{}' for config_auth at line {} of {}: configuration token requests are refused until the value is disabled, mac, pin, globalpin, mac_pin, or mac_globalpin",
+                                value,
+                                v.lineno,
+                                crate::server_config::file()
+                            );
+                            g.invalid_config_auth.get_or_insert(InvalidAuth {
+                                value: value.into(),
+                                lineno: v.lineno,
+                            });
+                        }
+                    }
+                }
+                b"file_directory" => g.file_directory = value.into(),
+                b"firmware_url_prefix" => g.firmware_url_prefix = value.into(),
+                b"firmware_package_directory" => set_package_directory(g, value),
+                b"server_uuid" => g.server_uuid = value.into(),
+                b"pjsip_message_context" => g.pjsip_message_context = value.into(),
+                b"transaction_max_threads" => match parse_i64(value) {
+                    Some(n) if n >= 1 => g.max_threads = n as u32,
+                    _ => {
+                        dpma_log!(
+                            "transaction_max_threads must be numerical value >= 1. Forcing to default value ({}).",
+                            DEFAULT_MAX_THREADS
+                        );
+                        g.max_threads = DEFAULT_MAX_THREADS;
+                    }
+                },
+                b"transaction_initial_threads" => match parse_i64(value) {
+                    Some(n) if n >= 1 => g.initial_threads = n as u32,
+                    _ => {
+                        dpma_log!(
+                            "transaction_initial_threads must be numerical value >= 1. Forcing to default value ({}).",
+                            DEFAULT_INITIAL_THREADS
+                        );
+                        g.initial_threads = DEFAULT_INITIAL_THREADS;
+                    }
+                },
+                b"message_delay" => {
+                    if let Some(n) = parse_uint("message_delay", value) {
+                        g.message_delay = n;
+                    }
+                }
+                // Additions of this implementation.
+                b"appserver_certificate" => g.appserver_certificate = value.into(),
+                b"phone_ca_file" => g.phone_ca_file = value.into(),
+                b"d80_stock_firmware_migration" => {
+                    g.d80_stock_firmware_migration = dpma_ast::util::ast_true(value)
+                }
+                _ => dpma_log!("Unknown configuration parameter '{}'", v.name),
+            }
+        }
+    }
+}
+
+/// `general` of open_dpma.txtpb.
+fn from_txtpb(g: &mut General, t: &srv::General) {
+    use srv::{ConfigAuth as C, UserlistAuth as U};
+    let text = |v: &Option<String>| v.as_deref().map(|s| s.as_bytes().to_vec());
+    let port = |v: Option<u32>| v.map(|p| p.to_string().into_bytes());
+    if let Some(v) = text(&t.globalpin) {
+        g.globalpin = v;
+    }
+    match t.userlist_auth.and_then(|v| v.as_known()) {
+        Some(U::USERLIST_AUTH_DISABLED) => g.auth_flags &= !auth::USERLIST_GLOBALPIN,
+        Some(U::USERLIST_AUTH_GLOBALPIN) => g.auth_flags |= auth::USERLIST_GLOBALPIN,
+        _ => {}
+    }
+    match t.config_auth.and_then(|v| v.as_known()) {
+        Some(C::CONFIG_AUTH_MAC_PIN) => g.auth_flags |= auth::USER | auth::PIN | auth::MAC,
+        Some(C::CONFIG_AUTH_MAC_GLOBALPIN) => {
+            g.auth_flags |= auth::USER | auth::GLOBALPIN | auth::MAC
+        }
+        Some(C::CONFIG_AUTH_MAC) => g.auth_flags = (g.auth_flags & !auth::USER) | auth::MAC,
+        Some(C::CONFIG_AUTH_PIN) => g.auth_flags |= auth::USER | auth::PIN,
+        Some(C::CONFIG_AUTH_GLOBALPIN) => g.auth_flags |= auth::USER | auth::GLOBALPIN,
+        Some(C::CONFIG_AUTH_DISABLED) => g.auth_flags |= auth::USER,
+        _ => {}
+    }
+    if let Some(v) = t.service_discovery_enabled {
+        g.discovery_enabled = v;
+    }
+    if let Some(v) = text(&t.service_name) {
+        g.service_name = v;
+    }
+    if let Some(v) = text(&t.registration.server) {
+        g.registration_address = v;
+    }
+    if let Some(v) = port(t.registration.port) {
+        g.registration_port = v;
+    }
+    g.mdns_address = text(&t.mdns.server).unwrap_or_else(|| g.registration_address.clone());
+    g.mdns_port = port(t.mdns.port).unwrap_or_else(|| g.registration_port.clone());
+    if let Some(v) = t.mdns.transport.and_then(|v| v.as_known()) {
+        g.mdns_transport = crate::users::Transport::from(v).type_str().into();
+    }
+    if let Some(v) = text(&t.server_uuid) {
+        g.server_uuid = v;
+    }
+    if let Some(v) = text(&t.file_directory) {
+        g.file_directory = v;
+    }
+    if let Some(v) = text(&t.firmware_url_prefix) {
+        g.firmware_url_prefix = v;
+    }
+    if let Some(v) = &t.firmware_package_directory {
+        set_package_directory(g, v.as_bytes());
+    }
+    if let Some(v) = text(&t.pjsip_message_context) {
+        g.pjsip_message_context = v;
+    }
+    if let Some(n) = t.transaction_initial_threads {
+        g.initial_threads = if n >= 1 { n } else { DEFAULT_INITIAL_THREADS };
+    }
+    if let Some(n) = t.transaction_max_threads {
+        g.max_threads = if n >= 1 { n } else { DEFAULT_MAX_THREADS };
+    }
+    if let Some(n) = t.message_delay {
+        g.message_delay = n;
+    }
+    if let Some(v) = text(&t.appserver_certificate) {
+        g.appserver_certificate = v;
+    }
+    if let Some(v) = text(&t.phone_ca_file) {
+        g.phone_ca_file = v;
+    }
+    if let Some(v) = t.d80_stock_firmware_migration {
+        g.d80_stock_firmware_migration = v;
+    }
+}
+
+fn set_package_directory(g: &mut General, value: &[u8]) {
+    let sep = if value.ends_with(b"/") { "" } else { "/" };
+    g.firmware_package_directory = bformat!("{}{}", value, sep);
+    g.firmware_package_file = bformat!("{}{}{}", value, sep, crate::firmware::PACKAGE_CONFIG_FILE);
 }

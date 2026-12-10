@@ -710,10 +710,9 @@ fn variable_retrieve<'a>(cfg: &'a [Category], category: &str, name: &str) -> Opt
 
 /// `set_endpoint_context`: the DPMA endpoint's context is
 /// res_digium_phone.conf's `pjsip_message_context`.
-fn set_endpoint_context(cfg: &[Category]) {
+fn set_endpoint_context(context: Option<&[u8]>) {
     const FUNC: &str = "set_endpoint_context";
     let endpoint = endpoint_ref();
-    let context = variable_retrieve(cfg, "general", "pjsip_message_context");
     if endpoint.is_null() {
         log!(
             LOG_ERROR,
@@ -754,7 +753,26 @@ fn set_endpoint_context(cfg: &[Category]) {
 /// The config hook on res_digium_phone.conf (`dpma_pjsip_hook`).
 fn config_hook(cfg: Option<Vec<Category>>) {
     if let Some(cfg) = cfg {
-        set_endpoint_context(&cfg);
+        set_endpoint_context(variable_retrieve(&cfg, "general", "pjsip_message_context"));
+    }
+}
+
+/// Sets the endpoint's context from the configuration in use.
+pub(super) fn reload_context() {
+    use crate::server_config::{Loaded, Source};
+    if let Loaded::Ok(source) = crate::server_config::load(dpma_ast::config::CONFIG_FLAG_NOCACHE) {
+        match &*source {
+            Source::Conf(cats) => {
+                set_endpoint_context(variable_retrieve(cats, "general", "pjsip_message_context"))
+            }
+            Source::Txtpb(t) => set_endpoint_context(
+                t.config
+                    .general
+                    .pjsip_message_context
+                    .as_deref()
+                    .map(str::as_bytes),
+            ),
+        }
     }
 }
 
@@ -811,13 +829,7 @@ unsafe fn register() -> Result<(), (i32, &'static str)> {
             "Unable to register endpoint identifier for DPMA\n",
         ));
     }
-    if let dpma_ast::config::LoadResult::Loaded(cfg) = dpma_ast::config::load(
-        crate::CONFIG_FILE,
-        crate::MODULE_NAME,
-        dpma_ast::config::CONFIG_FLAG_NOCACHE,
-    ) {
-        set_endpoint_context(&cfg);
-    }
+    reload_context();
     if !dpma_ast::hooks::register(HOOK, crate::CONFIG_FILE, crate::MODULE_NAME, config_hook) {
         return Err((LOG_ERROR, "Unable to register hook for pjsip DPMA\n"));
     }

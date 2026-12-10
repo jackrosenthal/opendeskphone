@@ -61,7 +61,7 @@ The module keeps answering an address that the list shows with `Blocking: Yes`. 
 
 ## Configuration changes
 
-`module reload res_open_dpma.so` rereads `res_digium_phone.conf`.  A reload notifies running phones only when a phone section's lines changed, when the voicemail password behind `pin=voicemail` changed, or when a phone section was removed.  For any other change, reconfigure the phones:
+`module reload res_open_dpma.so` rereads `res_digium_phone.conf` or [`open_dpma.txtpb`](txtpb.md).  A reload notifies running phones only when a phone section's lines changed, when the voicemail password behind `pin=voicemail` changed, or when a phone section was removed.  For any other change, reconfigure the phones:
 
 | Interface | Command or action | Effect |
 | --- | --- | --- |
@@ -201,7 +201,7 @@ The module stores state in four families of the Asterisk database:
 | `OpenDPMATokens` | The key for [configuration tokens](#configuration-tokens), and the phone sections issued a token made with the key. | The phones keep working.  For each phone section, the server accepts a token without the key's values until a phone requests a token for the section. |
 
 - **Treat database backups as secrets.**  The session passwords in `DigiumPhoneSessions` are encrypted with a passphrase that is the same in every copy of Open DPMA and of the original module, which only prevents casual reading.  The key in `OpenDPMATokens` can mint a configuration token for any phone section.
-- **Back up the module's files with the Asterisk configuration:** `res_digium_phone.conf`, which contains PINs and the passwords of external lines, the contents of `file_directory`, and the files named by `appserver_certificate` and `phone_ca_file`.
+- **Back up the module's files with the Asterisk configuration:** `res_digium_phone.conf` or `open_dpma.txtpb`, which contains PINs and the passwords of external lines, the contents of `file_directory`, and the files named by `appserver_certificate` and `phone_ca_file`.
 
 ## Upgrades
 

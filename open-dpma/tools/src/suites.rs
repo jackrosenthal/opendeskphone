@@ -30,9 +30,11 @@ use crate::container::{Run, DPMA, OUT};
 use crate::run;
 
 /// The suites, in order: a default run (or `all`) runs them all.
-pub const SUITES: [&str; 10] = [
+pub const SUITES: [&str; 12] = [
     "session",
     "config-xml",
+    "config-proto",
+    "config-txtpb",
     "users-runtime",
     "methods-vm",
     "methods-calls",

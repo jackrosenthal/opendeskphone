@@ -1,4 +1,5 @@
-//! Loading and reloading res_digium_phone.conf, plus the related settings
+//! Loading and reloading res_digium_phone.conf or open_dpma.txtpb
+//! (`crate::server_config`), plus the related settings
 //! read from voicemail.conf and users.conf (app_voicemail's `hasvoicemail`
 //! users) (`phone_users_process_phone_config`).
 //!
@@ -21,6 +22,7 @@
 
 use super::options::{self, UserCtx};
 use super::*;
+use crate::server_config::{Loaded, Source};
 use dpma_ast::config::{self, Category, LoadResult};
 use dpma_ast::dpma_bytes::ByteSlice;
 use dpma_ast::log::LOG_ERROR;
@@ -37,8 +39,8 @@ type Cfg = Option<Arc<Vec<Category>>>;
 /// module reloads them.
 #[derive(Default, Clone)]
 struct Sources {
-    /// res_digium_phone.conf
-    phones: Cfg,
+    /// res_digium_phone.conf or open_dpma.txtpb
+    phones: Option<Arc<Source>>,
     /// voicemail.conf
     voicemail: Cfg,
     /// users.conf, as seen by app_voicemail
@@ -114,14 +116,14 @@ pub fn load(filename: &[u8]) -> Result<(), ()> {
     reload(filename)
 }
 
-/// `phone_users_reload`: re-read res_digium_phone.conf and reprocess.
+/// `phone_users_reload`: re-read the configuration and reprocess.
 pub fn reload(filename: &[u8]) -> Result<(), ()> {
-    let cats = match config::load(filename, crate::MODULE_NAME, 0) {
-        LoadResult::Loaded(c) => Some(c),
+    let source = match crate::server_config::load(0) {
+        Loaded::Ok(s) => Some(s),
         _ => None,
     };
     if let Some(src) = SOURCES.lock().unwrap().as_mut() {
-        src.phones = cats.map(Arc::new);
+        src.phones = source;
     }
     let res = process(filename);
     // phone_user_load_config: the default contacts document is rebuilt on
@@ -263,14 +265,26 @@ pub fn line_mailboxes(line: &[u8]) -> Vec<(Vec<u8>, Vec<u8>)> {
 }
 
 /// `phone_users_process_line`, second part: apply the res_digium_phone.conf
-/// `[line]` and `[external_line]` sections named after `line` again.
-/// Unlike a full pass, nothing is reset first.
+/// `[line]` and `[external_line]` sections (or the lines of
+/// open_dpma.txtpb) named after `line` again.  Unlike a full pass, the
+/// line keeps its settings from before.
 pub fn apply_line_sections(line: &mut Line) {
     let Some(phones) = sources().and_then(|s| s.phones) else {
         return;
     };
     let name = line.name.clone();
-    for cat in phones.iter().filter(|c| c.name.eq_ignore_ascii_case(&name)) {
+    let cats = match &*phones {
+        Source::Conf(cats) => cats,
+        Source::Txtpb(t) => {
+            for (l, _) in t.lines() {
+                if l.name.as_bytes().eq_ignore_ascii_case(&name) {
+                    super::txtpb::apply_line(line, l);
+                }
+            }
+            return;
+        }
+    };
+    for cat in cats.iter().filter(|c| c.name.eq_ignore_ascii_case(&name)) {
         match cat.get("type") {
             None => dpma_log!("No type set for {}", cat.name),
             Some(t)
@@ -384,20 +398,38 @@ pub fn process(trigger: &[u8]) -> Result<(), ()> {
         }
 
         // ---- phones ----
-        for cat in phones_cfg
-            .iter()
-            .filter(|c| !c.name.eq_ignore_ascii_case(b"general"))
-        {
-            match cat.get("type") {
-                None => dpma_log!("No type set for {}", cat.name),
-                Some(t) if t.eq_ignore_ascii_case(b"phone") => {
-                    build_phone(reg, cat, &general, &mut fx);
+        match &*phones_cfg {
+            Source::Conf(cats) => {
+                for cat in sections(cats) {
+                    match cat.get("type") {
+                        None => dpma_log!("No type set for {}", cat.name),
+                        Some(t) if t.eq_ignore_ascii_case(b"phone") => {
+                            build_phone(reg, &cat.name, &general, &mut fx, |ctx, phone| {
+                                conf_phone(ctx, phone, cat)
+                            });
+                        }
+                        Some(t)
+                            if KNOWN_TYPES
+                                .iter()
+                                .any(|k| k.as_bytes().eq_ignore_ascii_case(t)) => {}
+                        Some(t) => {
+                            dpma_log!("Unknown type \"{}\" for entry \"{}\"", t, cat.name)
+                        }
+                    }
                 }
-                Some(t)
-                    if KNOWN_TYPES
+            }
+            Source::Txtpb(t) => {
+                let external = |name: &str| {
+                    t.config
+                        .external_line
                         .iter()
-                        .any(|k| k.as_bytes().eq_ignore_ascii_case(t)) => {}
-                Some(t) => dpma_log!("Unknown type \"{}\" for entry \"{}\"", t, cat.name),
+                        .any(|l| l.name.eq_ignore_ascii_case(name))
+                };
+                for (p, o) in t.config.phone.iter().zip(&t.phones) {
+                    build_phone(reg, p.name.as_bytes(), &general, &mut fx, |ctx, phone| {
+                        super::txtpb::apply_phone(ctx, phone, p, o, external)
+                    });
+                }
             }
         }
     }
@@ -422,19 +454,27 @@ pub fn process(trigger: &[u8]) -> Result<(), ()> {
         };
 
         // ---- [line] / [external_line] sections (`process_lines_dp`) ----
-        for cat in phones_cfg
-            .iter()
-            .filter(|c| !c.name.eq_ignore_ascii_case(b"general"))
-        {
-            if cat.get("type").is_none() {
-                dpma_log!("No type set for {}", cat.name);
-                continue;
+        match &*phones_cfg {
+            Source::Conf(cats) => {
+                for cat in sections(cats) {
+                    if cat.get("type").is_none() {
+                        dpma_log!("No type set for {}", cat.name);
+                        continue;
+                    }
+                    if !(is_type(cat, "line") || is_type(cat, "external_line")) {
+                        continue;
+                    }
+                    if let Some(line) = reg.lines.get_mut(&cat.name) {
+                        apply_section(cat, line);
+                    }
+                }
             }
-            if !(is_type(cat, "line") || is_type(cat, "external_line")) {
-                continue;
-            }
-            if let Some(line) = reg.lines.get_mut(&cat.name) {
-                apply_section(cat, line);
+            Source::Txtpb(t) => {
+                for (l, _) in t.lines() {
+                    if let Some(line) = reg.lines.get_mut(l.name.as_bytes()) {
+                        super::txtpb::apply_line(line, l);
+                    }
+                }
             }
         }
 
@@ -469,9 +509,14 @@ pub fn process(trigger: &[u8]) -> Result<(), ()> {
             }
         }
 
-        process_applications(reg, &phones_cfg);
-        process_networks(reg, &phones_cfg);
-        process_simple(reg, &phones_cfg);
+        match &*phones_cfg {
+            Source::Conf(cats) => {
+                process_applications(reg, cats);
+                process_networks(reg, cats);
+                process_simple(reg, cats);
+            }
+            Source::Txtpb(t) => process_txtpb(reg, t),
+        }
 
         // ---- sweep ----
         reg.pages.retain(|p| !p.delme);
@@ -541,14 +586,55 @@ pub fn process(trigger: &[u8]) -> Result<(), ()> {
     Ok(())
 }
 
-/// `build_user`.
+/// The sections of a res_digium_phone.conf other than `[general]`.
+fn sections(cats: &[Category]) -> impl Iterator<Item = &Category> {
+    cats.iter()
+        .filter(|c| !c.name.eq_ignore_ascii_case(b"general"))
+}
+
+/// The options of a `type=phone` section.
+fn conf_phone(ctx: &mut UserCtx, phone: &mut Phone, cat: &Category) {
+    for v in &cat.vars {
+        if options::set_user_option(ctx, phone, &v.name, &v.value).is_err() {
+            dpma_log!(
+                "Invalid option '{}' at line {} is not supported by phone module.",
+                v.name,
+                v.lineno
+            );
+            if options::is_access_option(&v.name) {
+                ast_log!(
+                    LOG_ERROR,
+                    "Invalid value '{}' for {} at line {} of {}: phone '{}' is sent {}=no",
+                    v.value,
+                    v.name,
+                    v.lineno,
+                    crate::CONFIG_FILE,
+                    phone.name,
+                    v.name
+                );
+            } else if v.name.eq_ignore_ascii_case(b"opendeskphone_mcp_password") {
+                // The value is a secret, so it stays out of the log.
+                ast_log!(
+                    LOG_ERROR,
+                    "Invalid value for {} at line {} of {}: phone '{}' is sent opendeskphone_mcp_enabled=no",
+                    v.name,
+                    v.lineno,
+                    crate::CONFIG_FILE,
+                    phone.name
+                );
+            }
+        }
+    }
+}
+
+/// `build_user`: phone `name`, with `apply` setting its options.
 fn build_phone(
     reg: &mut Registry,
-    cat: &Category,
+    name: &[u8],
     general: &crate::config::General,
     fx: &mut Effects,
+    apply: impl FnOnce(&mut UserCtx, &mut Phone),
 ) {
-    let name = cat.name.as_slice();
     let mut phone = match reg.phones.get_mut(name) {
         Some(p) => std::mem::replace(p, Phone::new(name)),
         None => Phone::new(name),
@@ -567,37 +653,7 @@ fn build_phone(
             lines: &mut reg.lines,
             networks: &mut reg.networks,
         };
-        for v in &cat.vars {
-            if options::set_user_option(&mut ctx, &mut phone, &v.name, &v.value).is_err() {
-                dpma_log!(
-                    "Invalid option '{}' at line {} is not supported by phone module.",
-                    v.name,
-                    v.lineno
-                );
-                if options::is_access_option(&v.name) {
-                    ast_log!(
-                        LOG_ERROR,
-                        "Invalid value '{}' for {} at line {} of {}: phone '{}' is sent {}=no",
-                        v.value,
-                        v.name,
-                        v.lineno,
-                        crate::CONFIG_FILE,
-                        phone.name,
-                        v.name
-                    );
-                } else if v.name.eq_ignore_ascii_case(b"opendeskphone_mcp_password") {
-                    // The value is a secret, so it stays out of the log.
-                    ast_log!(
-                        LOG_ERROR,
-                        "Invalid value for {} at line {} of {}: phone '{}' is sent opendeskphone_mcp_enabled=no",
-                        v.name,
-                        v.lineno,
-                        crate::CONFIG_FILE,
-                        phone.name
-                    );
-                }
-            }
-        }
+        apply(&mut ctx, &mut phone);
     }
     for l in reg.lines.values() {
         if !l.external && !lines_before.iter().any(|b| b.eq_ignore_ascii_case(&l.name)) {
@@ -680,14 +736,8 @@ fn set_voicemail_pin(reg: &mut Registry, mailbox: &[u8], context: &[u8], value: 
 }
 
 /// `process_applications`.
-fn process_applications(reg: &mut Registry, cfg: &[Category]) {
-    for cat in cfg
-        .iter()
-        .filter(|c| !c.name.eq_ignore_ascii_case(b"general"))
-    {
-        if !is_type(cat, "application") {
-            continue;
-        }
+fn process_applications(reg: &mut Registry, cats: &[Category]) {
+    for cat in sections(cats).filter(|c| is_type(c, "application")) {
         let Some(kind) = cat.get("application") else {
             dpma_log!("No application type set for {}", cat.name);
             continue;
@@ -705,36 +755,36 @@ fn process_applications(reg: &mut Registry, cfg: &[Category]) {
             }
         }
         let ok = options::app_post_setup(&data, &cat.name).is_ok();
-        if !ok {
-            dpma_log!("Application setup failed for {}.", cat.name);
+        set_application(reg, &cat.name, data, ok);
+    }
+}
+
+/// An application of the file; one that failed its checks (`!ok`) only
+/// replaces the data of an application from before.
+fn set_application(reg: &mut Registry, name: &[u8], data: AppKind, ok: bool) {
+    if !ok {
+        dpma_log!("Application setup failed for {}.", name);
+    }
+    match reg.applications.get_mut(name) {
+        Some(app) => {
+            app.delme = false;
+            app.kind = Some(data);
         }
-        match reg.applications.get_mut(&cat.name) {
-            Some(app) => {
-                app.delme = false;
-                app.kind = Some(data);
-            }
-            None if ok => reg.applications.insert(
-                &cat.name,
-                Application {
-                    name: cat.name.clone(),
-                    kind: Some(data),
-                    delme: false,
-                },
-            ),
-            None => {}
-        }
+        None if ok => reg.applications.insert(
+            name,
+            Application {
+                name: name.to_vec(),
+                kind: Some(data),
+                delme: false,
+            },
+        ),
+        None => {}
     }
 }
 
 /// `process_networks`.
-fn process_networks(reg: &mut Registry, cfg: &[Category]) {
-    for cat in cfg
-        .iter()
-        .filter(|c| !c.name.eq_ignore_ascii_case(b"general"))
-    {
-        if !is_type(cat, "network") {
-            continue;
-        }
+fn process_networks(reg: &mut Registry, cats: &[Category]) {
+    for cat in sections(cats).filter(|c| is_type(c, "network")) {
         let (net, _) = reg
             .networks
             .get_or_insert_with(&cat.name, || Network::new(&cat.name));
@@ -752,10 +802,7 @@ fn process_networks(reg: &mut Registry, cfg: &[Category]) {
 
 /// Ringtones, firmware profiles, alerts, and multicast pages.
 fn process_simple(reg: &mut Registry, cfg: &[Category]) {
-    let sections = || {
-        cfg.iter()
-            .filter(|c| !c.name.eq_ignore_ascii_case(b"general"))
-    };
+    let sections = || sections(cfg);
     let opts = |cat: &Category| {
         cat.vars
             .iter()
@@ -835,6 +882,38 @@ fn process_simple(reg: &mut Registry, cfg: &[Category]) {
                 _ => dpma_log!("Unknown multicast page option '{}'", v.name),
             }
         }
+    }
+}
+
+/// The applications, networks, ringtones, firmware profiles, alerts, and
+/// multicast pages of open_dpma.txtpb.
+fn process_txtpb(reg: &mut Registry, t: &crate::server_config::Txtpb) {
+    let c = &t.config;
+    for a in &c.application {
+        match super::txtpb::application(a) {
+            Some((data, ok)) => set_application(reg, a.name.as_bytes(), data, ok),
+            None => dpma_log!("No application type set for {}", a.name),
+        }
+    }
+    for (n, o) in c.network.iter().zip(&t.networks) {
+        let name = n.name.as_bytes();
+        let (net, _) = reg.networks.get_or_insert_with(name, || Network::new(name));
+        net.reset_for_section();
+        super::txtpb::apply_network(net, n, o);
+    }
+    for r in &c.ringtone {
+        reg.ringtones
+            .insert(r.name.as_bytes(), super::txtpb::ringtone(r));
+    }
+    for f in &c.firmware {
+        reg.firmware
+            .insert(f.name.as_bytes(), super::txtpb::firmware(f));
+    }
+    for a in &c.alert {
+        reg.alerts.insert(a.name.as_bytes(), super::txtpb::alert(a));
+    }
+    for p in &c.multicastpage {
+        reg.pages.insert(p.name.as_bytes(), super::txtpb::page(p));
     }
 }
 

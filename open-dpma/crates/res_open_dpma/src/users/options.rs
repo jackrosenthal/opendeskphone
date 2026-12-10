@@ -74,7 +74,7 @@ fn access_opt(field: &mut Vec<u8>, value: &[u8]) -> Res {
 const MCP_PASSWORD_MAX: usize = 128;
 
 /// Is `value` an acceptable `opendeskphone_mcp_password` (empty: not set)?
-fn mcp_password_valid(value: &[u8]) -> bool {
+pub(crate) fn mcp_password_valid(value: &[u8]) -> bool {
     value.len() <= MCP_PASSWORD_MAX && !value.iter().any(u8::is_ascii_control)
 }
 
@@ -110,19 +110,22 @@ const IDLE_SOFTKEYS: [&[u8]; 10] = [
     b"voicemail",
 ];
 
+/// Is `name` an app name: letters, digits, `_`, `-`, and `.`?
+pub(crate) fn app_name(name: &[u8]) -> bool {
+    !name.is_empty()
+        && name
+            .iter()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.'))
+}
+
 /// Adds the softkeys of a comma-separated list to `list` in order, each
 /// once.  Nothing is added when one of them is neither a function nor
-/// `app:<name>` with an app name (letters, digits, `_`, `-`, and `.`).
+/// `app:<name>` with an [`app_name`].
 fn add_idle_softkeys(list: &mut Vec<Vec<u8>>, value: &[u8]) -> Res {
     let mut found = Vec::new();
     for item in value.split(|c| *c == b',') {
         let key = item.trim_ascii();
-        let app = key.strip_prefix(b"app:").is_some_and(|name| {
-            !name.is_empty()
-                && name
-                    .iter()
-                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.'))
-        });
+        let app = key.strip_prefix(b"app:").is_some_and(app_name);
         if !app && !IDLE_SOFTKEYS.contains(&key) {
             return Err(());
         }
@@ -137,17 +140,12 @@ fn add_idle_softkeys(list: &mut Vec<Vec<u8>>, value: &[u8]) -> Res {
 }
 
 /// Adds the app names of a comma-separated list to `list`, each once.
-/// Nothing is added when one of them is not an app name (letters, digits,
-/// `_`, `-`, and `.`).
+/// Nothing is added when one of them is not an [`app_name`].
 fn add_app_names(list: &mut Vec<Vec<u8>>, value: &[u8]) -> Res {
     let mut found = Vec::new();
     for item in value.split(|c| *c == b',') {
         let name = item.trim_ascii();
-        if name.is_empty()
-            || !name
-                .iter()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.'))
-        {
+        if !app_name(name) {
             return Err(());
         }
         found.push(name.to_vec());
@@ -164,7 +162,7 @@ fn add_app_names(list: &mut Vec<Vec<u8>>, value: &[u8]) -> Res {
 /// firmware reads names: 1 to 32 letters, digits, `_`, and `-`.  Which
 /// names there are is the firmware's to say; a phone shows the default
 /// theme for a name that the phone does not have.
-pub(super) fn theme_name(value: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn theme_name(value: &[u8]) -> Option<Vec<u8>> {
     let name = value.trim_ascii();
     let valid = (1..=32).contains(&name.len())
         && name
@@ -180,7 +178,7 @@ const SSH_KEY_LINE_MAX: usize = 0x2000;
 /// between its fields, or `None` when `value` is not one.  Lines that
 /// start with options are not accepted, and neither is anything else that
 /// is not a public key, such as a private key.
-pub(super) fn ssh_public_key_line(value: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn ssh_public_key_line(value: &[u8]) -> Option<Vec<u8>> {
     if value.len() > SSH_KEY_LINE_MAX || value.iter().any(|c| c.is_ascii_control() && *c != b'\t') {
         return None;
     }
@@ -223,30 +221,14 @@ pub fn set_user_option(ctx: &mut UserCtx, phone: &mut Phone, name: &[u8], value:
     let n = name.to_ascii_lowercase();
     let s = value.to_vec();
     match n.as_slice() {
-        b"mac" => phone.mac = value.replace(":", ""),
+        b"mac" => set_mac(phone, value),
         b"group_pin" => phone.group_pin = s,
-        b"pin" => {
-            if value.eq_ignore_ascii_case(b"voicemail") {
-                phone.pin_is_voicemail = true;
-            } else {
-                phone.pin_is_voicemail = false;
-                phone.pin = s.clone();
-                phone.applied_pin = s;
-            }
-        }
+        b"pin" => set_pin(phone, value),
         b"full_name" => phone.full_name = s,
         b"line" | b"external_line" => add_line(ctx, phone, value, n == b"external_line"),
         b"contact" => phone.contacts.push(truncate(value, 0x400)),
         b"network" => phone.networks.push(truncate(value, 0x80)),
-        b"ringtone" => {
-            if BUILTIN_RINGTONES.iter().any(|r| r.as_bytes() == value) {
-                if phone.active_ringtone.is_empty() {
-                    phone.active_ringtone = s;
-                }
-            } else {
-                phone.ringtones.push(truncate(value, 0x80));
-            }
-        }
+        b"ringtone" => add_ringtone(phone, value),
         b"firmware" => phone.firmware.push(truncate(value, 0x80)),
         b"alert" => phone.alerts.push(truncate(value, 0x80)),
         b"multicastpage" => phone.multicastpages.push(truncate(value, 0x80)),
@@ -373,15 +355,7 @@ pub fn set_user_option(ctx: &mut UserCtx, phone: &mut Phone, name: &[u8], value:
             None => return Err(()),
         },
         b"opendeskphone_palette_file" => phone.opendeskphone_palette_file = s,
-        b"opendeskphone_app_data_tenant" => {
-            // A value that cannot be a key is kept, and reported: the
-            // phone then has no app data at all (`crate::appdata`), not
-            // the data of the phones without a key.
-            phone.opendeskphone_app_data_tenant = truncate(value, 0x80);
-            if !value.is_empty() && !dpma_proto::appdata::store::valid_tenant(value) {
-                return Err(());
-            }
-        }
+        b"opendeskphone_app_data_tenant" => return set_app_data_tenant(phone, value),
         b"ehs" => phone.ehs = s,
         b"8021x_passthrough" => phone.dot1x_passthrough = s,
         b"8021x_method" => phone.dot1x_method = s,
@@ -441,17 +415,60 @@ pub fn set_user_option(ctx: &mut UserCtx, phone: &mut Phone, name: &[u8], value:
             if model.is_empty() {
                 return Err(());
             }
-            phone
-                .logos
-                .push((truncate(model, 0x80), truncate(value, 0x200)));
+            add_logo(phone, model, value);
         }
         _ => return Err(()),
     }
     Ok(())
 }
 
+/// `mac`, without colons.
+pub(super) fn set_mac(phone: &mut Phone, value: &[u8]) {
+    phone.mac = value.replace(":", "");
+}
+
+/// `pin`: `voicemail` for the voicemail password of the first line.
+pub(super) fn set_pin(phone: &mut Phone, value: &[u8]) {
+    if value.eq_ignore_ascii_case(b"voicemail") {
+        phone.pin_is_voicemail = true;
+    } else {
+        phone.pin_is_voicemail = false;
+        phone.pin = value.to_vec();
+        phone.applied_pin = value.to_vec();
+    }
+}
+
+/// `ringtone`: a ringtone object, or a built-in ringtone that becomes the
+/// active ringtone unless one is set.
+pub(super) fn add_ringtone(phone: &mut Phone, value: &[u8]) {
+    if BUILTIN_RINGTONES.iter().any(|r| r.as_bytes() == value) {
+        if phone.active_ringtone.is_empty() {
+            phone.active_ringtone = value.to_vec();
+        }
+    } else {
+        phone.ringtones.push(truncate(value, 0x80));
+    }
+}
+
+/// The app data tenant.  A value that cannot be a key is kept, and is an
+/// error: the phone then has no app data at all (`crate::appdata`), not
+/// the data of the phones without a key.
+pub(super) fn set_app_data_tenant(phone: &mut Phone, value: &[u8]) -> Res {
+    phone.opendeskphone_app_data_tenant = truncate(value, 0x80);
+    if !value.is_empty() && !dpma_proto::appdata::store::valid_tenant(value) {
+        return Err(());
+    }
+    Ok(())
+}
+
+pub(super) fn add_logo(phone: &mut Phone, model: &[u8], file: &[u8]) {
+    phone
+        .logos
+        .push((truncate(model, 0x80), truncate(file, 0x200)));
+}
+
 /// `line=` / `external_line=` on a phone.
-fn add_line(ctx: &mut UserCtx, phone: &mut Phone, name: &[u8], external: bool) {
+pub(super) fn add_line(ctx: &mut UserCtx, phone: &mut Phone, name: &[u8], external: bool) {
     let (line, _) = ctx
         .lines
         .get_or_insert_with(name, || Line::new(name, external));
@@ -603,17 +620,19 @@ pub fn set_line_mailbox(line: &mut Line, value: &[u8]) {
     }
 }
 
+/// A URL prefix, ending in a slash unless empty.
+pub(super) fn with_slash(v: &[u8]) -> Vec<u8> {
+    if v.is_empty() || v.ends_with(b"/") {
+        v.to_vec()
+    } else {
+        bformat!("{}/", v)
+    }
+}
+
 /// `set_network_option`.
 pub fn set_network_option(net: &mut Network, name: &[u8], value: &[u8]) -> Res {
     let n = name.to_ascii_lowercase();
     let s = value.to_vec();
-    let with_slash = |v: &[u8]| {
-        if v.is_empty() || v.ends_with(b"/") {
-            v.to_vec()
-        } else {
-            bformat!("{}/", v)
-        }
-    };
     match n.as_slice() {
         b"alias" => net.alias = s,
         b"cidr" => net.cidr = s,
@@ -695,21 +714,45 @@ pub fn set_firmware_opt_option(fw: &mut FirmwareOpt, name: &[u8], value: &[u8]) 
 /// functions).
 pub fn app_init(kind: &[u8]) -> Option<AppKind> {
     Some(match kind.to_ascii_lowercase().as_slice() {
-        b"queue" => AppKind::Queue(QueueApp {
-            queue: Vec::new(),
-            membername: Vec::new(),
-            location: Vec::new(),
-            login_exten: Vec::new(),
-            logout_exten: Vec::new(),
-            member: true,
-            permission: QueuePermission::Status,
-        }),
+        b"queue" => AppKind::Queue(queue_app()),
         b"status" => AppKind::Status(StatusApp::default()),
         b"parking" => AppKind::Parking(ParkingApp::default()),
         b"voicemail" => AppKind::Voicemail(VoicemailApp::default()),
         b"custom" => AppKind::Custom(CustomApp::default()),
         _ => return None,
     })
+}
+
+pub(super) fn queue_app() -> QueueApp {
+    QueueApp {
+        queue: Vec::new(),
+        membername: Vec::new(),
+        location: Vec::new(),
+        login_exten: Vec::new(),
+        logout_exten: Vec::new(),
+        member: true,
+        permission: QueuePermission::Status,
+    }
+}
+
+/// A status application's `status`, a presence state.
+pub(super) fn set_status(st: &mut StatusApp, value: &[u8]) -> Res {
+    let v = dpma_ast::presence::state_val(value);
+    st.status = v;
+    if v == dpma_ast::presence::NOT_SET || v == dpma_ast::presence::INVALID || v < 0 {
+        dpma_log!("Status '{}' is not a valid presence state.", value);
+        return Err(());
+    }
+    Ok(())
+}
+
+pub(super) fn set_translation(vm: &mut VoicemailApp, value: &[u8]) {
+    if crate::translation::exists(value) {
+        vm.translation = Some(value.to_vec());
+    } else {
+        dpma_log!("Unknown translation table {}", value);
+        vm.translation = None;
+    }
 }
 
 /// Apply one option to an application.
@@ -738,15 +781,7 @@ pub fn set_app_option(app: &mut AppKind, name: &[u8], value: &[u8]) -> Res {
             _ => return Err(()),
         },
         AppKind::Status(st) => match n.as_slice() {
-            b"status" => {
-                let v = dpma_ast::presence::state_val(value);
-                if v == dpma_ast::presence::NOT_SET || v == dpma_ast::presence::INVALID || v < 0 {
-                    dpma_log!("Status '{}' is not a valid presence state.", value);
-                    st.status = v;
-                    return Err(());
-                }
-                st.status = v;
-            }
+            b"status" => return set_status(st, value),
             b"substatus" => st.substatuses.push(s),
             b"send486" => {
                 if ast_true(value) {
@@ -772,14 +807,7 @@ pub fn set_app_option(app: &mut AppKind, name: &[u8], value: &[u8]) -> Res {
             _ => return Err(()),
         },
         AppKind::Voicemail(vm) => match n.as_slice() {
-            b"translation" => {
-                if crate::translation::exists(value) {
-                    vm.translation = Some(s);
-                } else {
-                    dpma_log!("Unknown translation table {}", value);
-                    vm.translation = None;
-                }
-            }
+            b"translation" => set_translation(vm, value),
             b"require_password" => vm.require_password = ast_true(value),
             _ => return Err(()),
         },

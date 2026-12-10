@@ -134,6 +134,8 @@ several cannot share it, so each suite prepares the instance itself.
 |---|---|
 | `session` | Sessions and the phone protocol, with the phone simulator |
 | `config-xml` | The configuration, contacts, and user list documents |
+| `config-proto` | The protobuf configuration and contact lists of Open Desk Phone devices, and the XML of the phones that do not ask for them |
+| `config-txtpb` | open_dpma.txtpb in place of res_digium_phone.conf: the same phones get the same configurations and stock documents |
 | `users-runtime` | Tokens, lookups, presence, and auth incidents |
 | `methods-vm` | The voicemail methods |
 | `methods-calls` | The queue, parking, recording, phonebook, and echo methods |

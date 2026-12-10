@@ -64,7 +64,11 @@ messages.log => notice,warning,error,dpma
 ## Configuration
 
 Configure it as the official DPMA, in `res_digium_phone.conf`; the
-official DPMA's documentation and sample configuration apply.
+official DPMA's documentation and sample configuration apply.  In place of
+`res_digium_phone.conf`, `open_dpma.txtpb` configures the same objects in
+protobuf text format (`dpma_proto::config::server`), with phone settings
+in the schema that Open Desk Phone devices keep; see the Open DPMA
+documentation's "Protobuf text configuration" page.
 
 These differ from the official DPMA:
 

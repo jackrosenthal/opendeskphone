@@ -11,7 +11,7 @@ anyhow = "1"
 base64.workspace = true
 bstr = { workspace = true, features = ["std"] }
 clap = { version = "4", features = ["derive"] }
-dpma-proto.workspace = true
+dpma-proto = { workspace = true, features = ["config"] }
 hex.workspace = true
 libc.workspace = true
 rand.workspace = true
@@ -24,6 +24,10 @@ socket2 = { version = "0.6", features = ["all"] }
 tokio = { version = "1", features = ["rt-multi-thread", "time", "sync", "net"] }
 tokio-util = "0.7"
 ureq = { version = "3", default-features = false }
+
+[dev-dependencies]
+# The config-txtpb suite's differences between configurations.
+similar = "2"
 
 [lib]
 path = "src/lib.rs"
@@ -39,6 +43,16 @@ harness = false
 [[test]]
 name = "config-xml"
 path = "suites/config-xml/main.rs"
+harness = false
+
+[[test]]
+name = "config-proto"
+path = "suites/config-proto/main.rs"
+harness = false
+
+[[test]]
+name = "config-txtpb"
+path = "suites/config-txtpb/main.rs"
 harness = false
 
 [[test]]

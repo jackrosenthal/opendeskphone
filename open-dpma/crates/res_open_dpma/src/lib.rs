@@ -24,6 +24,7 @@ pub mod method_api;
 pub mod phone_main;
 pub mod pjsip;
 pub mod request;
+pub mod server_config;
 pub mod session;
 pub mod settings_cli;
 pub mod translation;
@@ -162,13 +163,13 @@ fn load_full() -> Result<Full, ()> {
     if session::load(CONFIG_FILE.as_bytes()).is_err() {
         return fail("Failed to load phone message");
     }
-    if translation::load(CONFIG_FILE).is_err() {
+    if translation::load().is_err() {
         return fail("Failed to load phone translation");
     }
-    if users::load::load(CONFIG_FILE.as_bytes()).is_err() {
+    if users::load::load(server_config::file().as_bytes()).is_err() {
         // A missing or invalid res_digium_phone.conf is reported by the
         // config layer; the module still loads, as the official DPMA does.
-        dpma_log!("No phones configured from {}", CONFIG_FILE);
+        dpma_log!("No phones configured from {}", server_config::file());
     }
     if firmware::load().is_err() {
         return fail("Failed to load phone firmware");
@@ -344,8 +345,11 @@ unsafe extern "C" fn reload_module() -> c_int {
         }
         let mut failed = false;
         failed |= load_config().is_err();
-        failed |= translation::reload(CONFIG_FILE).is_err();
-        failed |= users::load::reload(CONFIG_FILE.as_bytes()).is_err();
+        failed |= translation::reload().is_err();
+        failed |= users::load::reload(server_config::file().as_bytes()).is_err();
+        if server_config::txtpb() {
+            pjsip::reload_context();
+        }
         failed |= session::reload(CONFIG_FILE.as_bytes()).is_err();
         failed |= firmware::reload().is_err();
         avahi::reload();

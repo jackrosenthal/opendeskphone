@@ -6,6 +6,7 @@ use crate::session::{Outgoing, Transaction};
 use crate::users;
 use dpma_ast::dpma_bytes::ByteSlice;
 use dpma_ast::{astxml, bformat, dpma_debug, dpma_log, json};
+use dpma_proto::config::{wire, ContactList};
 use dpma_proto::errors;
 use dpma_proto::message::md5_hex;
 use std::io::Read;
@@ -231,14 +232,31 @@ fn file_reply(tx: &Transaction) {
         .iter()
         .position(|&c| c == b'\r' || c == b'\n')
         .unwrap_or(rest.len())];
+    let format = config_format(tx);
     if name.eq_ignore_ascii_case(b"default") {
-        let mut buf = Vec::with_capacity(0x400);
-        crate::users::contacts::default_contacts_xml(&mut buf);
-        append(tx, &buf);
+        match format {
+            Some(format) => append_settings(
+                tx,
+                format,
+                &wire::encode_contact_list(&crate::users::contacts::default_contacts_proto()),
+            ),
+            None => {
+                let mut buf = Vec::with_capacity(0x400);
+                crate::users::contacts::default_contacts_xml(&mut buf);
+                append(tx, &buf);
+            }
+        }
         return;
     }
     if name.eq_ignore_ascii_case(b"null") {
-        append(tx, NULL_CONTACTS.as_bytes());
+        match format {
+            Some(format) => append_settings(
+                tx,
+                format,
+                &wire::encode_contact_list(&ContactList::default()),
+            ),
+            None => append(tx, NULL_CONTACTS.as_bytes()),
+        }
         return;
     }
     if escapes_file_dir(name) {
@@ -265,13 +283,39 @@ fn file_reply(tx: &Transaction) {
     };
     // fread in 2047-byte pieces until the end of the file or an error (a
     // directory opens but reads nothing); every byte is kept.
+    let mut data = Vec::new();
     let mut chunk = [0u8; 0x7ff];
     loop {
         match f.read(&mut chunk) {
             Ok(0) | Err(_) => break,
-            Ok(n) => append(tx, &chunk[..n]),
+            Ok(n) => data.extend_from_slice(&chunk[..n]),
         }
     }
+    let contacts = format.and_then(|format| {
+        Some((
+            format,
+            crate::users::contacts::contact_list_from_xml(&data)?,
+        ))
+    });
+    match contacts {
+        Some((format, list)) => append_settings(tx, format, &wire::encode_contact_list(&list)),
+        None => append(tx, &data),
+    }
+}
+
+/// Answer with `body`, settings in the format `format`, which the reply
+/// names.
+fn append_settings(tx: &Transaction, format: &'static str, body: &[u8]) {
+    append(tx, body);
+    with_out(tx, |o| o.config_format = format.as_bytes().to_vec());
+}
+
+/// The settings format of an Open Desk Phone device: the first of the
+/// formats its request names that this module writes
+/// (`dpma_proto::config::wire`).  `None` for a phone of the stock
+/// firmware, which gets XML.
+fn config_format(tx: &Transaction) -> Option<&'static str> {
+    wire::choose(&tx.var(dpma_proto::headers::CONFIG_FORMAT)?)
 }
 
 /// True for a FileRequest name with a `..` component, the only kind that
@@ -325,23 +369,48 @@ fn migration_document(tx: &Transaction, phone: &[u8]) -> Vec<u8> {
     buf
 }
 
-/// State the digest of configuration document `doc` in the reply's
-/// `X-Digium-AppServer-MD5`.  No document, no digest: a phone then
-/// downloads.
-fn set_digest(tx: &Transaction, doc: &[u8]) {
-    if !doc.is_empty() {
-        with_out(tx, |o| o.md5 = md5_hex(doc));
+/// The configuration of `phone` for the transaction's device: settings in
+/// the format its request names (see [`config_format`]), or else the stock
+/// firmware's document.
+fn configuration(tx: &Transaction, phone: &[u8]) -> (Vec<u8>, Option<&'static str>) {
+    match config_format(tx) {
+        Some(format) => {
+            let dir = config_file_dir(b"");
+            let config = crate::users::build_proto::get_phone_config(phone, &dir, &tx.model)
+                .unwrap_or_default();
+            (wire::encode_phone_config(&config), Some(format))
+        }
+        None => (config_document(tx, phone), None),
     }
 }
 
-/// Answer with the configuration document of the phone the `Config-Token`
-/// belongs to (built for the model in the request's user agent); error -192
+/// State the digest of configuration `doc` in the reply's
+/// `X-Digium-AppServer-MD5`, and its settings format, if any, in
+/// `X-Digium-AppServer-Config-Format`.  No configuration, no digest: a
+/// phone then downloads.
+fn set_digest(tx: &Transaction, doc: &[u8], format: Option<&'static str>) {
+    with_out(tx, |o| {
+        if !doc.is_empty() {
+            o.md5 = md5_hex(doc);
+        }
+        if let Some(format) = format {
+            o.config_format = format.as_bytes().to_vec();
+        }
+    });
+}
+
+/// Answer with the configuration of the phone the `Config-Token` belongs
+/// to (built for the model in the request's user agent); error -192
 /// (Invalid Token) when the token does not match.  A successful answer
 /// marks the session configured.
 ///
-/// Deviation: the answer states the document's digest in
+/// Deviation: the answer states the configuration's digest in
 /// `X-Digium-AppServer-MD5` (see `handle_verify`).  The official DPMA
 /// never sets the header.
+///
+/// Deviation: an Open Desk Phone device that names a settings format it
+/// reads in `X-Digium-AppServer-Config-Format` gets its settings in that
+/// format (`users::build_proto`), and the answer names the format.
 ///
 /// Deviation (migration): when the firmware package contains an Open
 /// Desk Phone image, a phone running stock firmware receives the
@@ -351,10 +420,13 @@ pub fn handle_config(tx: Arc<Transaction>) -> i32 {
     match phone_for_token(&tx) {
         None => set_error(&tx, errors::msg::INVALID_TOKEN),
         Some(phone) => {
-            let migrating = crate::d80_migrate::plan(&tx);
-            let doc = match &migrating {
-                Some(_) => migration_document(&tx, &phone),
-                None => config_document(&tx, &phone),
+            let migrating = config_format(&tx)
+                .is_none()
+                .then(|| crate::d80_migrate::plan(&tx))
+                .flatten();
+            let (doc, format) = match &migrating {
+                Some(_) => (migration_document(&tx, &phone), None),
+                None => configuration(&tx, &phone),
             };
             // The file must be on the phone before the document that
             // runs it arrives, so the upload (a POST to the phone's web
@@ -369,7 +441,7 @@ pub fn handle_config(tx: Arc<Transaction>) -> i32 {
                 }
             }
             append(&tx, &doc);
-            set_digest(&tx, &doc);
+            set_digest(&tx, &doc, format);
             tx.configured.store(true, Ordering::SeqCst);
         }
     }
@@ -382,8 +454,8 @@ pub fn handle_config(tx: Arc<Transaction>) -> i32 {
 /// was presented, even one that does not match (as in the official DPMA).
 ///
 /// Deviation: an accepted token is answered with the digest of the phone's
-/// configuration document as a ConfigRequest would get it now, in
-/// `X-Digium-AppServer-MD5`.  A phone compares the value with the one it
+/// configuration as a ConfigRequest would get it now (in the same format),
+/// in `X-Digium-AppServer-MD5`.  A phone compares the value with the one it
 /// kept from its last download (the header of that ConfigResponse, or
 /// without one the MD5 of the document's bytes, which is the same value)
 /// and downloads the configuration only when they differ.  The official
@@ -405,8 +477,9 @@ pub fn handle_verify(tx: Arc<Transaction>) -> i32 {
             // download is what uploads the migration file, and a phone
             // whose installation failed has the migration document
             // already.
-            if crate::d80_migrate::plan(&tx).is_none() {
-                set_digest(&tx, &config_document(&tx, &phone));
+            if config_format(&tx).is_some() || crate::d80_migrate::plan(&tx).is_none() {
+                let (doc, format) = configuration(&tx, &phone);
+                set_digest(&tx, &doc, format);
             }
         }
     }
@@ -468,7 +541,7 @@ fn token_reply(tx: &Transaction) {
         dpma_log!(
             "Token request refused: config_auth at line {} of {} has the invalid value '{}'",
             bad.lineno,
-            crate::CONFIG_FILE,
+            crate::server_config::file(),
             bad.value
         );
         return;
@@ -557,7 +630,7 @@ fn userlist_reply(tx: &Transaction) {
         dpma_log!(
             "Userlist request refused: userlist_auth at line {} of {} has the invalid value '{}'",
             bad.lineno,
-            crate::CONFIG_FILE,
+            crate::server_config::file(),
             bad.value
         );
         tx.unconfigured.store(true, Ordering::SeqCst);

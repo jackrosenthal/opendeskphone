@@ -1,0 +1,8 @@
+<config>
+<smart_blf>
+<blf_items>
+<blf_item location="main" index="2" paging="0" contact_id="full101"/>
+<blf_item location="side" index="1" blank="1"/>
+</blf_items>
+</smart_blf>
+</config>

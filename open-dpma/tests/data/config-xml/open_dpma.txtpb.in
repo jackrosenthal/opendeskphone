@@ -1,0 +1,504 @@
+# The equivalent of res_digium_phone.conf.in, with the simulator's phones
+# of res_digium_phone_sim.conf, for the config-txtpb suite.  Installed as
+# open_dpma.txtpb (@INSTANCE@ is the instance directory) by
+# dpma_tests::harness::setup::config_txtpb.  Values that
+# res_digium_phone.conf.in has only to show that they are refused are
+# left out.
+
+general {
+  globalpin: "344486"
+  userlist_auth: USERLIST_AUTH_GLOBALPIN
+  config_auth: CONFIG_AUTH_MAC_GLOBALPIN
+  service_discovery_enabled: false
+  server_uuid: "1b9c3a5e-0000-4000-8000-123456789abc"
+  file_directory: "@INSTANCE@/var/lib/asterisk/digium_phones"
+  registration { server: "192.0.2.10" port: 5070 }
+  firmware_url_prefix: "http://192.0.2.10/fw"
+  firmware_package_directory: "@INSTANCE@/var/lib/asterisk/digium_phones/firmware"
+}
+
+phone {
+  name: "fullphone"
+  network: ["network1", "network2", "nosuchnet", "network3"]
+  mac: "01:23:45:67:89:ab"
+  pin: "1234&<5>"
+  group_pin: "777"
+  firmware: ["firmware-D40_1_1", "nosuchfw", "firmware-D65", "firmware-noversion"]
+  line: ["full101", "nosuchline", "ext1234", "full102"]
+  application: ["queue-app", "status-app", "parking-app", "vm-app", "custom-app", "custom-nofile", "nosuchapp"]
+  full_name: "Full \"Phone\" & Co"
+  contact: ["contacts-local.xml", "contacts-remote.xml", "/abs/contacts.xml", "http://example.com/c.xml"]
+  ringtone: ["fancytone", "GuitarStrum", "plaintone", "urltone", "notone", "nosuchtone"]
+  alert: ["alert-fancytone", "alert-default-type", "alert-noinfo", "nosuchalert"]
+  multicastpage: ["everyone2", "noalias", "nosuchpage"]
+  wallpaper_file: "wall.png"
+  palette_file: "wall.txtpb"
+  blf_items: "blf.xml"
+  send_to_vm: true
+  use_local_storage: true
+  show_call_parking: true
+  config {
+    network {
+      dhcp: false
+      static_ipv4 {
+        address: "192.0.2.20"
+        prefix_length: 23
+        gateway: "192.0.2.1"
+        dns {
+          items: ["192.0.2.1", "192.0.2.2", "192.0.2.4"]
+        }
+      }
+      pc_port_mode: PORT_MODE_AUTO
+      dot1x { passthrough: true eapol_on_disconnect: true }
+    }
+    time {
+      time_zone: "America/Los_Angeles"
+      ntp_resync_seconds: 86400
+    }
+    sip {
+      tls_enabled: true
+      allow_insecure_tls: true
+      accept_local_calls: ACCEPT_LOCAL_CALLS_HOST
+      check_sync: true
+    }
+    codecs {
+      items { name: "PCMU" enabled: true packetization_ms: 20 jitter_min_ms: 0 jitter_max_ms: 0 jitter_target_ms: 0 }
+      items { name: "PCMA" enabled: false }
+      items { name: "G722" enabled: true packetization_ms: 20 jitter_min_ms: 0 jitter_max_ms: 0 jitter_target_ms: 0 }
+      items { name: "G7221" enabled: true packetization_ms: 20 jitter_min_ms: 0 jitter_max_ms: 0 jitter_target_ms: 0 }
+      items { name: "G726-32" enabled: true packetization_ms: 20 jitter_min_ms: 0 jitter_max_ms: 0 jitter_target_ms: 0 }
+      items { name: "opus" enabled: true packetization_ms: 20 jitter_min_ms: 0 jitter_max_ms: 0 jitter_target_ms: 0 }
+      items { name: "G729" enabled: false }
+      items { name: "iLBC" enabled: true packetization_ms: 30 jitter_min_ms: 0 jitter_max_ms: 0 jitter_target_ms: 0 }
+      items { name: "L16" enabled: true packetization_ms: 20 jitter_min_ms: 0 jitter_max_ms: 0 jitter_target_ms: 0 }
+      items { name: "L16-256" enabled: true packetization_ms: 20 jitter_min_ms: 0 jitter_max_ms: 0 jitter_target_ms: 0 }
+    }
+    access {
+      web_ui_enabled: true
+      admin_password: "9876"
+      ssh_enabled: false
+      ssh_keys {
+        items { key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa alice@laptop" }
+        items { key: "ssh-ed25519   AAAAC3NzaC1lZDI1NTE5AAAAIBbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  bob <desk> & co" }
+      }
+      metrics_enabled: false
+      mcp_enabled: true
+      mcp_password: "mcp & <pw> \"x\""
+      serial_console: true
+    }
+    provisioning { ignore_firmware: true }
+    audio {
+      ringer_volume: 4
+      handset_volume: 2
+      speaker_volume: 3
+      headset_volume: 1
+      call_waiting_tone: false
+    }
+    display {
+      brightness: 5
+      contrast: 7
+      backlight_timeout_seconds: 30
+      dim_backlight: true
+      backlight_dim_level: 2
+      locale: "de_DE"
+      theme: "Deep-Sea"
+      idle_softkeys {
+        items { function: SOFTKEY_FUNCTION_CALL_LOG }
+        items { app: "parking" }
+        items { function: SOFTKEY_FUNCTION_MENU }
+        items { function: SOFTKEY_FUNCTION_DND }
+        items { function: SOFTKEY_FUNCTION_VOICEMAIL }
+      }
+    }
+    contacts {
+      name_format: NAME_FORMAT_LAST_FIRST
+      blf_contact_group: "RapidDial"
+      max_subscriptions: 40
+    }
+    blf {
+      unused_line_keys: true
+      page_return_seconds: 15
+    }
+    parking { extension: "700" blind_transfer: true }
+    apps {
+      items { id: "calendar" disabled: true }
+      items { id: "parking" disabled: true }
+      items { id: "queues" disabled: true }
+    }
+    wifi {
+      networks {
+        ssid: "Office"
+        security: WIFI_SECURITY_WPA2_PERSONAL
+        passphrase: "correct horse"
+      }
+      networks {
+        ssid: "Lab \"B\" & <co>"
+        security: WIFI_SECURITY_OPEN
+        hidden: true
+        static_ipv4 {
+          address: "10.0.0.20"
+          prefix_length: 24
+          gateway: "10.0.0.1"
+          dns {
+            items: ["10.0.0.1", "10.0.0.2"]
+          }
+        }
+      }
+      networks {
+        ssid: "a;b,c=d"
+        security: WIFI_SECURITY_WPA2_PERSONAL
+        passphrase: "semi;colon"
+      }
+    }
+    expansion { enabled: true module: "EXP100" }
+  }
+  locked: "display.brightness"
+  locked: "display.contrast"
+  locked: "display.backlight_dim_level"
+  locked: "display.backlight_timeout_seconds"
+  locked: "display.dim_backlight"
+  locked: "audio.ringer_volume"
+  locked: "audio.speaker_volume"
+  locked: "audio.handset_volume"
+  locked: "audio.headset_volume"
+  locked: "audio.call_waiting_tone"
+  locked: "display.locale"
+  locked: "sip.allow_insecure_tls"
+  locked: "access.ssh_enabled"
+  locked: "provisioning.ignore_firmware"
+  locked: "access.metrics_enabled"
+  locked: "access.serial_console"
+  locked: "access.mcp_enabled"
+  locked: "access.mcp_password"
+  locked: "display.theme"
+  locked: "network.dhcp"
+  locked: "network.static_ipv4"
+  locked: "apps.calendar.disabled"
+  locked: "apps.parking.disabled"
+  locked: "apps.queues.disabled"
+  locked: "display.idle_softkeys"
+  stock {
+    show_call_log: true
+    can_forward_calls: true
+    record_own_calls: true
+    logout_enabled: true
+    lock_preferences: true
+    default_fontsize: 12
+    display_mc_notification: false
+    idle_company_text: "ACME <Corp> & \"Sons\" R&amp;D"
+    small_clock: true
+    handshake_timeout: 3600
+    handset_sidetone_db: -10
+    headset_sidetone_db: -5
+    reset_call_volume: true
+    headset_answer: true
+    ring_headset_only: true
+    expansion_page_indicators_enabled: true
+    contacts_display_rules: "rules.xml"
+    logo { model: "d40" file: "d40_logo.png" }
+    logo { model: "d65" file: "d65_logo.png" }
+    dot1x {
+      method: "EAP-TLS"
+      identity: "me"
+      anonymous_identity: "anon"
+      password: "secret"
+      client_cert_url: "http://x/certs/client.pem"
+      root_cert_url: "http://x/certs/root.pem"
+      root_cert_value: "explicit-root"
+      debug: "1"
+    }
+    openvpn {
+      enable: true
+      config_file_url: "http://x/vpn/client.conf"
+      root_cert_url: "noslash"
+      client_cert_url: "http://x/vpn/c.crt"
+      client_cert_value: "cval"
+      client_key_url: "http://x/vpn/c.key"
+      logging: "verbose"
+    }
+  }
+}
+
+phone {
+  name: "minphone"
+  line: "min200"
+  pin: "1111"
+  group_pin: "777"
+}
+
+phone {
+  name: "altphone"
+  network: "network1"
+  line: "alt300"
+  show_call_parking: false
+  send_to_vm: false
+  contact: "contacts-local.xml"
+  application: ["status-app", "custom-app"]
+  full_name: "Alt"
+  config {
+    codecs {
+      items { name: "G722" enabled: true packetization_ms: 20 jitter_min_ms: 0 jitter_max_ms: 0 jitter_target_ms: 0 }
+    }
+    display { dim_backlight: false }
+    parking { extension: "701" blind_transfer: false }
+  }
+  stock {
+    show_call_log: false
+    can_forward_calls: false
+    record_own_calls: false
+    handset_sidetone_db: 0
+    contacts_display_rules: "rules.xml"
+  }
+}
+
+phone {
+  name: "cfgphone"
+  config_file: "cfgphone.xml"
+  line: "cfg400"
+}
+
+phone {
+  name: "nolinephone"
+  network: "network2"
+  full_name: "Nobody"
+}
+
+phone {
+  name: "portphone"
+  network: ["port-udp", "port-udp-set", "port-tcp", "port-tcp-set", "port-tls", "port-tls-set", "port-none"]
+  line: "port500"
+}
+
+phone {
+  name: "porttlsphone"
+  network: ["port-udp", "port-udp-set", "port-none"]
+  line: "port600"
+}
+
+phone {
+  name: "porttcpphone"
+  network: ["port-tls", "port-tls-set"]
+  line: "port700"
+}
+
+phone {
+  name: "simphone"
+  mac: "000fd3000001"
+  pin: "1234"
+  line: "1001"
+  full_name: "Sim Phone"
+}
+
+phone {
+  name: "simphone2"
+  mac: "000fd3000002"
+  pin: "5678"
+  line: "1002"
+  full_name: "Sim Phone Two"
+}
+
+line {
+  name: "full101"
+  secret: "s3cr&t<>"
+  callerid: "\"Full One\" <101>"
+  mailbox: "101@default"
+  exten: "1101"
+  first_name: "Fûll"
+  last_name: "O'Neil"
+  title: "Boss & Co"
+  line_label: "Main"
+  location: "HQ"
+  digit_map: "[0-8]xx|9."
+  outboundproxy_address: "proxy.example.com"
+  authname: "auth101"
+  plar_number: "911"
+  register: false
+  primary {
+    transport: TRANSPORT_TCP
+    media_encryption: MEDIA_ENCRYPTION_SDES
+    reregister_seconds: 300
+    retry_seconds: 30
+    retries: 5
+  }
+  alternate { transport: TRANSPORT_TLS }
+}
+
+line {
+  name: "full102"
+  secret: "two"
+  mailbox: "102"
+  voicemail_uri: "sip:vm@example.com"
+  outboundproxy_address: "proxy2"
+  outboundproxy_port: 5099
+}
+
+line { name: "min200" secret: "minsecret" }
+line { name: "alt300" secret: "alt" mailbox: "300@other" exten: "1300" }
+line { name: "cfg400" }
+line { name: "port500" }
+line { name: "port600" primary { transport: TRANSPORT_TLS } }
+line { name: "port700" primary { transport: TRANSPORT_TCP } }
+line { name: "1001" }
+line { name: "1002" }
+
+external_line {
+  name: "ext1234"
+  userid: "bob1234"
+  authname: "bob4321"
+  secret: "mymagicalpassword"
+  callerid: "BOb Jones <555-1234>"
+  exten: "5551234"
+  voicemail_uri: "sip:*97@otherpbx"
+  outboundproxy_address: "op.mycompany.com"
+  plar_number: "0"
+  primary {
+    server: "otherpbx.mycompany.com"
+    port: 5080
+    transport: TRANSPORT_UDP
+    media_encryption: MEDIA_ENCRYPTION_SDES
+    reregister_seconds: 120
+    retries: 3
+  }
+  alternate {
+    server: "otherpbx2.mycompany.com"
+    transport: TRANSPORT_TCP
+    media_encryption: MEDIA_ENCRYPTION_SDES
+  }
+}
+
+network {
+  name: "network1"
+  alias: "My Default Network"
+  cidr: "10.10.10.0/24"
+  registration { server: "10.10.10.10" port: 5060 transport: TRANSPORT_UDP }
+  alternate_registration { server: "10.10.10.12" port: 5061 transport: TRANSPORT_TCP }
+  file_url_prefix: "http://10.10.10.10/digium_phones_files"
+  public_firmware_url_prefix: "http://10.10.10.10/public"
+  config {
+    network {
+      vlan { discovery: VLAN_DISCOVERY_MANUAL id: 4 pc_id: 6 pc_priority: 2 }
+      qos { sip_dscp: 24 rtp_dscp: 46 sip_priority: 3 rtp_priority: 5 }
+    }
+    time { ntp_server: "0.digium.pool.ntp.org" }
+    sip { udp_keepalive_seconds: 60 }
+    logging {
+      enabled: true
+      server: "10.1.2.3"
+      port: 514
+      level: LOG_LEVEL_ERROR
+    }
+  }
+}
+
+network {
+  name: "network2"
+  alias: "Remote & <Other>"
+  cidr: "0.0.0.0/0"
+  registration { server: "pbx.example.com" port: 5061 transport: TRANSPORT_TLS }
+  file_url_prefix: "https://files.example.com/dp"
+  config {
+    network { vlan { discovery: VLAN_DISCOVERY_LLDP } }
+  }
+}
+
+network {
+  name: "network3"
+  alias: "VLAN no qos"
+  cidr: "172.16.0.0/12"
+  registration { server: "172.16.0.1" port: 5060 }
+  config {
+    network {
+      vlan { discovery: VLAN_DISCOVERY_MANUAL id: 7 }
+      qos { sip_priority: 0 rtp_priority: 4 }
+    }
+    logging { level: LOG_LEVEL_DEBUG }
+  }
+}
+
+network { name: "port-udp" cidr: "10.20.1.0/24" registration { server: "10.20.1.1" transport: TRANSPORT_UDP } }
+network { name: "port-udp-set" cidr: "10.20.2.0/24" registration { server: "10.20.2.1" port: 5071 transport: TRANSPORT_UDP } }
+network { name: "port-tcp" cidr: "10.20.3.0/24" registration { server: "10.20.3.1" transport: TRANSPORT_TCP } }
+network { name: "port-tcp-set" cidr: "10.20.4.0/24" registration { server: "10.20.4.1" port: 5072 transport: TRANSPORT_TCP } }
+network { name: "port-tls" cidr: "10.20.5.0/24" registration { server: "10.20.5.1" transport: TRANSPORT_TLS } }
+network { name: "port-tls-set" cidr: "10.20.6.0/24" registration { server: "10.20.6.1" port: 5073 transport: TRANSPORT_TLS } }
+network { name: "port-none" cidr: "10.20.7.0/24" registration { server: "10.20.7.1" } }
+
+ringtone { name: "fancytone" tone { display: "FancyTone" file { url: "FancyTone.wav" } } }
+ringtone { name: "plaintone" tone { file { url: "/abs/Plain.wav" } } }
+ringtone { name: "urltone" tone { display: "URL Tone" file { url: "http://elsewhere/tone.wav" } } }
+ringtone { name: "notone" tone { display: "No file" } }
+
+firmware {
+  name: "firmware-D40_1_1"
+  firmware {
+    model: "d40"
+    version: "1_1_0_0_48178"
+    url: "1_1_0_0_48178_D40_firmware.eff"
+    public: true
+  }
+}
+firmware {
+  name: "firmware-D65"
+  firmware {
+    model: "D65"
+    version: "2_9_17"
+    url: "http://fw.example.com/2_9_17_D65_firmware.eff"
+  }
+}
+firmware { name: "firmware-noversion" firmware { model: "D80" url: "x.eff" public: true } }
+
+alert { name: "alert-fancytone" alert { alert_info: "ai-FancyTone" ring_type: RING_TYPE_RING_ANSWER ringtone: "fancytone" } }
+alert { name: "alert-default-type" alert { alert_info: "ai-plain" ringtone: "Chimes" } }
+alert { name: "alert-noinfo" alert { ring_type: RING_TYPE_VISUAL ringtone: "Chimes" } }
+
+multicastpage {
+  name: "everyone2"
+  listener {
+    name: "AllPage"
+    address: "237.0.0.101"
+    port: 32000
+    priority: 5
+    interrupt_calls: PAGE_INTERRUPT_HOLD
+  }
+}
+multicastpage { name: "noalias" listener { address: "237.0.0.102" port: 32002 priority: 2 } }
+
+application {
+  name: "queue-app"
+  queue {
+    queue: "sales-queue"
+    membername: "Bob Jones"
+    member: true
+    permission: QUEUE_PERMISSION_DETAILS
+    login_exten: "*451234@ext-queue"
+    logout_exten: "*459999@ext-queue"
+  }
+}
+application {
+  name: "status-app"
+  status { status: "away" substatus: "Out to Lunch" send486: true }
+}
+application {
+  name: "vm-app"
+  voicemail { require_password: true }
+}
+application {
+  name: "parking-app"
+  parking { parkinglot: ["parkinglot_london", "parkinglot_dublin"] }
+}
+application {
+  name: "custom-app"
+  custom {
+    name: "MyApp"
+    filename: "myapp.zip"
+    md5sum: "abcdef"
+    autostart: true
+    idlescreen_softkey: true
+    setting { name: "favorite_color" value: "blue" }
+    setting { name: "Size" value: "10" }
+  }
+}
+application {
+  name: "custom-nofile"
+  custom { name: "NoFile" idlescreen_softkey: true }
+}

@@ -106,38 +106,35 @@ pub fn all() -> Vec<Package> {
 type ChecksumCache = HashMap<PathBuf, (Option<SystemTime>, u64, Option<String>)>;
 static CHECKSUMS: Mutex<Option<ChecksumCache>> = Mutex::new(None);
 
-/// The `checksum` attribute for a `<firmware>` entry whose file is `file`
-/// in the local directory `dir`, with its leading space, or nothing.
+/// The checksum of the firmware image `file` in the local directory `dir`,
+/// for a `<firmware>` entry.
 ///
-/// The attribute identifies the image (see [`dpma_proto::firmware`]), so
-/// that a phone which
-/// compares firmware by checksum sees that it already runs the image
-/// without fetching it.  The official DPMA has no such attribute, and the
-/// stock firmware does not read it.
+/// The checksum identifies the image (see [`dpma_proto::firmware`]), so
+/// that a phone which compares firmware by checksum sees that it already
+/// runs the image without fetching it.  The official DPMA has no such
+/// attribute, and the stock firmware does not read it.
 ///
-/// It is only given when the file can be found here: `file` must be a
+/// There is one only when the file can be found here: `file` must be a
 /// plain relative name (not a URL or an absolute path) of a readable
 /// firmware image in `dir`.  Otherwise the entry is as the official DPMA
 /// writes it.  The image is read once for each change of the file.
-pub fn checksum_attr(dir: &[u8], file: &[u8]) -> Vec<u8> {
+pub fn checksum(dir: &[u8], file: &[u8]) -> Option<String> {
     if dir.is_empty() || file.is_empty() || file.starts_with(b"/") || file.contains_str("//") {
-        return Vec::new();
+        return None;
     }
     let path = crate::util::path(&crate::util::truncate(
         &bformat!("{}/{}", dir, file),
         0x1000,
     ))
     .to_path_buf();
-    let Ok(meta) = std::fs::metadata(&path) else {
-        return Vec::new();
-    };
+    let meta = std::fs::metadata(&path).ok()?;
     if !meta.is_file() {
-        return Vec::new();
+        return None;
     }
     let stamp = (meta.modified().ok(), meta.len());
     let mut g = CHECKSUMS.lock().unwrap();
     let cache = g.get_or_insert_with(HashMap::new);
-    let sum = match cache.get(&path) {
+    match cache.get(&path) {
         Some((mtime, len, sum)) if (*mtime, *len) == stamp => sum.clone(),
         _ => {
             let sum = std::fs::File::open(&path)
@@ -153,42 +150,84 @@ pub fn checksum_attr(dir: &[u8], file: &[u8]) -> Vec<u8> {
             cache.insert(path, (stamp.0, stamp.1, sum.clone()));
             sum
         }
-    };
-    match sum {
+    }
+}
+
+/// The `checksum` attribute of [`checksum`], with its leading space, or
+/// nothing.
+pub fn checksum_attr(dir: &[u8], file: &[u8]) -> Vec<u8> {
+    match checksum(dir, file) {
         Some(sum) => bformat!(" checksum=\"{}\"", sum),
         None => Vec::new(),
     }
 }
 
-/// The `<firmwares>` element of a phone configuration document for a
-/// phone without `firmware=` options, listing every package for network
-/// `network` with URLs under `url_prefix` (the network's
-/// `file_url_prefix`), and the checksum of each package file found in the
-/// package directory (see [`checksum_attr`]).  Each piece goes through
-/// `append`, one call per piece, as in the official DPMA.
-/// Nothing is emitted when the packages were never loaded.
-pub fn no_option_settings(append: &mut dyn FnMut(&[u8]), url_prefix: &[u8], network: &[u8]) {
+/// A package offered to a phone without `firmware=` options.
+pub struct Offer {
+    pub model: Vec<u8>,
+    pub version: Vec<u8>,
+    /// What goes before `file` in the URL: the network's URL prefix, or
+    /// nothing for a file that is a URL or an absolute path.
+    pub prefix: Vec<u8>,
+    pub file: Vec<u8>,
+    pub checksum: Option<String>,
+}
+
+/// The packages offered to a phone without `firmware=` options on a
+/// network whose `file_url_prefix` is `url_prefix`, with the checksum of
+/// each package file found in the package directory (see [`checksum`]).
+/// None when the packages were never loaded.
+pub fn offers(url_prefix: &[u8]) -> Option<Vec<Offer>> {
     let package_dir = crate::config::get().firmware_package_directory.clone();
-    let g = PACKAGES.read().unwrap();
-    let Some(map) = g.as_ref() else { return };
+    let packages: Vec<Package> = PACKAGES
+        .read()
+        .unwrap()
+        .as_ref()?
+        .values()
+        .cloned()
+        .collect();
+    let offers = packages
+        .into_iter()
+        .filter(|p| !p.version.is_empty() && !p.file.is_empty())
+        .map(|p| Offer {
+            prefix: if p.file.starts_with(b"/") || p.file.contains_str("//") {
+                Vec::new()
+            } else {
+                url_prefix.to_vec()
+            },
+            checksum: checksum(&package_dir, &p.file),
+            model: p.model,
+            version: p.version,
+            file: p.file,
+        })
+        .collect();
+    Some(offers)
+}
+
+/// The `<firmwares>` element of a phone configuration document for a
+/// phone without `firmware=` options: the [`offers`] for network
+/// `network`.  Each piece goes through `append`, one call per piece, as in
+/// the official DPMA.  Nothing is emitted when the packages were never
+/// loaded.
+pub fn no_option_settings(append: &mut dyn FnMut(&[u8]), url_prefix: &[u8], network: &[u8]) {
+    let Some(offers) = offers(url_prefix) else {
+        return;
+    };
+    let attr = dpma_proto::xml::attr_value;
     append(b"<firmwares>\n");
-    for p in map.values() {
-        if p.version.is_empty() || p.file.is_empty() {
-            continue;
-        }
-        let prefix = if p.file.starts_with(b"/") || p.file.contains_str("//") {
-            b""
-        } else {
-            url_prefix
-        };
+    for o in offers {
+        let checksum = o
+            .checksum
+            .map(|sum| bformat!(" checksum=\"{}\"", sum))
+            .unwrap_or_default();
         append(&bformat!(
             "<firmware model=\"{}\" version=\"{}\" url=\"{}{}\" network_id=\"{}\"{} />\n",
-            dpma_proto::xml::attr_value(&p.model),
-            dpma_proto::xml::attr_value(&p.version),
-            dpma_proto::xml::attr_value(prefix),
-            dpma_proto::xml::attr_value(&p.file),
-            dpma_proto::xml::attr_value(network),
-            checksum_attr(&package_dir, &p.file)
+            attr(&o.model),
+            attr(&o.version),
+            attr(&o.prefix),
+            attr(&o.file),
+            attr(network),
+            checksum
         ));
     }
     append(b"</firmwares>\n");

@@ -305,7 +305,7 @@ fn opendeskphone_options(ctx: &mut Ctx) -> Result<()> {
             .collect::<Vec<_>>()
             .join(" | "),
     );
-    for phone in ["minphone", "altphone", "nolinephone"] {
+    for phone in ["minphone", "nolinephone"] {
         let doc = document(ctx, &format!("dpmadev config {phone} D65"))?;
         ctx.c.check(
             format!("{phone}: no Open Desk Phone options"),
@@ -313,6 +313,16 @@ fn opendeskphone_options(ctx: &mut Ctx) -> Result<()> {
             "",
         );
     }
+    // show_call_parking=no disables the parking app.
+    let doc = plain(document(ctx, "dpmadev config altphone D65")?);
+    ctx.c.check(
+        "altphone: only the parking app disabled",
+        doc.find_iter("opendeskphone_").count() == 1
+            && doc.contains_str(plain(
+                "<setting id=\"opendeskphone_disabled_apps\" value=\"parking\" conflict=\"freeze\" />",
+            )),
+        "",
+    );
     Ok(())
 }
 

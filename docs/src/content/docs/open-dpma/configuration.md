@@ -2,7 +2,7 @@
 title: "Configuration reference"
 ---
 
-Open DPMA reads `res_digium_phone.conf` from the Asterisk configuration directory.
+Open DPMA reads `res_digium_phone.conf` from the Asterisk configuration directory, unless the directory has [`open_dpma.txtpb`](txtpb.md).
 
 ## File format
 
