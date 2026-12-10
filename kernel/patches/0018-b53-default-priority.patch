@@ -1,6 +1,6 @@
 --- a/drivers/net/dsa/b53/b53_common.c
 +++ b/drivers/net/dsa/b53/b53_common.c
-@@ -870,6 +870,18 @@
+@@ -923,6 +923,18 @@
  	b53_write8(dev, B53_MGMT_PAGE, B53_GLOBAL_CONFIG, gc);
  }
  
@@ -19,7 +19,7 @@
  static u16 b53_default_pvid(struct b53_device *dev)
  {
  	return 0;
-@@ -932,8 +944,7 @@
+@@ -985,8 +997,7 @@
  		vl.members |= BIT(i);
  		if (!b53_vlan_port_needs_forced_tagged(ds, i))
  			vl.untag = vl.members;
@@ -29,7 +29,7 @@
  	}
  	b53_set_vlan_entry(dev, def_vid, &vl);
  
-@@ -953,9 +964,7 @@
+@@ -1006,9 +1017,7 @@
  
  		b53_for_each_port(dev, i) {
  			if (!dsa_is_cpu_port(ds, i))
@@ -40,7 +40,7 @@
  		}
  	}
  
-@@ -1758,8 +1767,7 @@
+@@ -1828,8 +1837,7 @@
  	b53_fast_age_vlan(dev, vlan->vid);
  
  	if (!dsa_is_cpu_port(ds, port) && new_pvid != old_pvid) {
@@ -50,7 +50,7 @@
  		b53_fast_age_vlan(dev, old_pvid);
  	}
  
-@@ -1797,7 +1805,7 @@
+@@ -1867,7 +1875,7 @@
  	b53_set_vlan_entry(dev, vlan->vid, vl);
  	b53_fast_age_vlan(dev, vlan->vid);
  
@@ -59,7 +59,7 @@
  	b53_fast_age_vlan(dev, pvid);
  
  	return 0;
-@@ -2698,6 +2706,33 @@
+@@ -2889,6 +2897,33 @@
  	.mac_link_up	= b53_phylink_mac_link_up,
  };
  
@@ -93,7 +93,7 @@
  static const struct dsa_switch_ops b53_switch_ops = {
  	.get_tag_protocol	= b53_get_tag_protocol,
  	.setup			= b53_setup,
-@@ -2733,6 +2768,8 @@
+@@ -2924,6 +2959,8 @@
  	.port_mdb_del		= b53_mdb_del,
  	.port_max_mtu		= b53_get_max_mtu,
  	.port_change_mtu	= b53_change_mtu,
@@ -104,8 +104,8 @@
  static const struct b53_arl_ops b53_arl_ops_25 = {
 --- a/drivers/net/dsa/b53/b53_priv.h
 +++ b/drivers/net/dsa/b53/b53_priv.h
-@@ -121,6 +121,7 @@
- struct b53_port {
+@@ -123,6 +123,7 @@
+ 	unsigned int mirror_count[2];
  	u16		vlan_ctl_mask;
  	u16		pvid;
 +	u8		def_prio;
