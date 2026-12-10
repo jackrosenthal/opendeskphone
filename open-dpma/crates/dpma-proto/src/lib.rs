@@ -30,7 +30,6 @@ pub mod crypto;
 #[cfg(feature = "std")]
 pub mod documents;
 pub mod errors;
-#[cfg(feature = "std")]
 pub mod firmware;
 pub mod framing;
 pub mod headers;

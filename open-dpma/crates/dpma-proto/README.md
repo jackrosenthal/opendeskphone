@@ -43,9 +43,10 @@ framing, and URI parsing) can also serve a phone-side client.
 ## Without `std`
 
 With `default-features = false` the crate is `no_std` with `alloc`, for a
-phone-side client on bare metal: `appdata`, `documents`, `firmware`, `json`,
-and `opendeskphone` are left out, and the random source for salts and
-passwords is the function given to `crypto::set_random_source`.
+phone-side client on bare metal: `appdata`, `documents`, `json`,
+`opendeskphone`, and the reading of images in `firmware` are left out, and
+the random source for salts and passwords is the function given to
+`crypto::set_random_source`.
 
 ## How a session works
 

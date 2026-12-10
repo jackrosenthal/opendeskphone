@@ -118,7 +118,7 @@ static CHECKSUMS: Mutex<Option<ChecksumCache>> = Mutex::new(None);
 /// It is only given when the file can be found here: `file` must be a
 /// plain relative name (not a URL or an absolute path) of a readable
 /// firmware image in `dir`.  Otherwise the entry is as the official DPMA
-/// writes it.  The header is read once for each change of the file.
+/// writes it.  The image is read once for each change of the file.
 pub fn checksum_attr(dir: &[u8], file: &[u8]) -> Vec<u8> {
     if dir.is_empty() || file.is_empty() || file.starts_with(b"/") || file.contains_str("//") {
         return Vec::new();
