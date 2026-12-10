@@ -106,11 +106,11 @@ impl Runner {
 
     async fn save(&self) {
         let (path, text) = (self.path.clone(), self.engine.saved());
-        let written = tokio::task::spawn_blocking(move || {
+        let written = super::store_writer::save(move || {
             crate::paths::write_atomic(&path, text.as_bytes(), 0o644)
         })
         .await;
-        if let Ok(Err(e)) = written {
+        if let Err(e) = written {
             warn!("alarms: cannot write {}: {e}", self.path.display());
         }
     }

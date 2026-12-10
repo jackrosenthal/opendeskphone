@@ -160,7 +160,6 @@ impl Context {
 
     /// Ask the main role to exit; the init role restarts it.
     pub fn request_exit(&self, code: i32) {
-        subsystems::store_writer::flush();
         let _ = self.exit_tx.send(Exit::Code(code));
     }
 
@@ -169,7 +168,6 @@ impl Context {
     /// nothing supervises us, this only ends the main role.
     pub fn request_shutdown(&self, kind: Shutdown, reason: &str) {
         info!("{kind:?} requested: {reason}");
-        subsystems::store_writer::flush();
         if self.recovery.is_none() && (self.sim || crate::paths::stock_writes_allowed()) {
             let _ = crate::paths::write_atomic(
                 &self.paths.reboot_reason(),
@@ -218,6 +216,7 @@ pub fn run(opts: Options) -> i32 {
         }
     };
     let code = runtime.block_on(run_async(opts));
+    subsystems::store_writer::finish();
     // Do not wait for lingering blocking tasks (e.g., a shell session's I/O).
     runtime.shutdown_timeout(Duration::from_millis(200));
     code
