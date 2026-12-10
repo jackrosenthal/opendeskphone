@@ -15,6 +15,7 @@ client = []
 [dependencies]
 opendeskphone-state = { path = "../opendeskphone-state" }
 opendeskphone-config = { path = "../opendeskphone-config" }
+opendeskphone-web-auth = { path = "../opendeskphone-web-auth" }
 log = "0.4"
 bytes = "1"
 http = "1"

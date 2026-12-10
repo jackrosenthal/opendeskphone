@@ -33,6 +33,7 @@ members = [
     "crates/opendeskphone-update",
     "crates/opendeskphone-vpm",
     "crates/opendeskphone-web",
+    "crates/opendeskphone-web-auth",
     "crates/test-inputs",
     "xtask",
     # The DPMA module for Asterisk, its libraries, its test suites, and its

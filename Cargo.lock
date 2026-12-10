@@ -3491,6 +3491,7 @@ dependencies = [
  "opendeskphone-config",
  "opendeskphone-hal",
  "opendeskphone-state",
+ "opendeskphone-web-auth",
  "p256 0.14.0",
  "prometheus-client",
  "prost",
@@ -3507,6 +3508,10 @@ dependencies = [
  "tower-service",
  "x509-cert",
 ]
+
+[[package]]
+name = "opendeskphone-web-auth"
+version = "3.2.0"
 
 [[package]]
 name = "p256"

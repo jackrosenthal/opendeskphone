@@ -5,11 +5,8 @@ use crate::http::Ctx;
 use crate::pb;
 use crate::rpc::{Code, ConnectError};
 use http::{HeaderValue, header};
-use opendeskphone_config::nvdata::WEB_USER;
+use opendeskphone_web_auth::{DEFAULT_PASSWORD, USER as WEB_USER};
 use std::time::Duration;
-
-/// Stock's factory password, flagged so the page can urge a change.
-const DEFAULT_PASSWORD: &str = "789";
 
 fn session_message(
     ctx: &Ctx,
@@ -41,10 +38,7 @@ pub async fn login(ctx: Ctx, req: pb::LoginRequest) -> Result<pb::LoginResponse,
     if let Some(wait) = ctx.app.sessions.locked_for(ctx.peer) {
         return Err(ConnectError::new(
             Code::ResourceExhausted,
-            format!(
-                "Too many failed attempts. Try again in {} seconds.",
-                wait.as_secs().max(1)
-            ),
+            opendeskphone_web_auth::locked_out(wait.as_secs()),
         ));
     }
     let user = if req.user.is_empty() {
@@ -60,10 +54,7 @@ pub async fn login(ctx: Ctx, req: pb::LoginRequest) -> Result<pb::LoginResponse,
         tokio::time::sleep(Duration::from_millis(400)).await;
         return Err(ConnectError::new(
             Code::Unauthenticated,
-            match lock {
-                Some(l) => format!("Incorrect password. Try again in {} seconds.", l.as_secs()),
-                None => "Incorrect password.".to_owned(),
-            },
+            opendeskphone_web_auth::incorrect_password(lock.map(|l| l.as_secs())),
         ));
     }
     ctx.app.sessions.record_success(ctx.peer);
@@ -131,18 +122,10 @@ pub async fn change_password(
         .session
         .clone()
         .ok_or_else(|| ConnectError::new(Code::Unauthenticated, "log in first"))?;
-    if req.new_password.len() < 4 || req.new_password.len() > 128 {
-        return Err(ConnectError::invalid_argument(
-            "The new password must be 4 to 128 characters.",
-        ));
-    }
-    // The stock digest file is `user:realm:hash` lines, so these cannot be
-    // stored; refuse rather than write a file stock would misread.
-    if req.new_password.chars().any(|c| c.is_control()) {
-        return Err(ConnectError::invalid_argument(
-            "The new password contains an invalid character.",
-        ));
-    }
+    // The stock digest file is `user:realm:hash` lines, so control
+    // characters cannot be stored; the rules refuse them.
+    opendeskphone_web_auth::check_new_password(&req.new_password)
+        .map_err(ConnectError::invalid_argument)?;
     if !check_password(&ctx, session.user.clone(), req.current_password.clone()).await? {
         tokio::time::sleep(Duration::from_millis(400)).await;
         return Err(ConnectError::new(

@@ -1,0 +1,10 @@
+[package]
+name = "opendeskphone-web-auth"
+description = "Open Desk Phone: web login rules, sessions, and throttling, without std"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
