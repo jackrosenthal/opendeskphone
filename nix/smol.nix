@@ -117,7 +117,10 @@ let
     }:
     let
       dir = "smol/boards/${boardDir}";
-      target = (lib.importTOML (root + "/${dir}/.cargo/config.toml")).build.target;
+      # A target spec file's output directory is named by its stem.
+      target = lib.removeSuffix ".json" (
+        baseNameOf (lib.importTOML (root + "/${dir}/.cargo/config.toml")).build.target
+      );
       toolchain = rust-bin.fromRustupToolchainFile (root + "/${dir}/rust-toolchain.toml");
       rustPlatform = makeRustPlatform {
         cargo = toolchain;

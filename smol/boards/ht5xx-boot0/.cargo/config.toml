@@ -1,11 +1,9 @@
-# The ADM5120's core is a MIPS 4Kc, MIPS32 Release 1, so the target's
-# mips32r2 default is turned off.
+# The ADM5120's core is a MIPS 4Kc, MIPS32 Release 1, which the builtin
+# mipsel-unknown-none target (MIPS32 Release 2) does not describe.
 [build]
-target = "mipsel-unknown-none"
-
-[target.mipsel-unknown-none]
-rustflags = ["-C", "target-cpu=mips32", "-C", "target-feature=-mips32r2"]
+target = "../../chips/adm5120/mipsel-adm5120-none.json"
 
 [unstable]
 build-std = ["core", "alloc"]
 build-std-features = ["compiler-builtins-mem"]
+json-target-spec = true

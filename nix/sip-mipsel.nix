@@ -13,7 +13,9 @@ let
   root = ../.;
   boardDir = root + "/smol/boards/ht5xx";
   board = lib.importTOML (boardDir + "/.cargo/config.toml");
-  target = board.build.target;
+  # The target spec, which the config names relative to the board.
+  targetSpec = boardDir + "/${board.build.target}";
+  target = lib.removeSuffix ".json" (baseNameOf board.build.target);
   toolchain = rust-bin.fromRustupToolchainFile (boardDir + "/rust-toolchain.toml");
   rustPlatform = makeRustPlatform {
     cargo = toolchain;
@@ -48,12 +50,14 @@ stdenv.mkDerivation {
   # With and without subscriptions, which the boards leave off for now.
   buildPhase = ''
     runHook preBuild
+    # rustc names the target by the spec file's stem.
+    cp ${targetSpec} $TMPDIR/${target}.json
     for features in embassy embassy,subscriptions; do
       CARGO_TARGET_DIR=$TMPDIR/target \
-      RUSTFLAGS=${lib.escapeShellArg (lib.concatStringsSep " " board.target.${target}.rustflags)} \
+      RUSTFLAGS=${lib.escapeShellArg (lib.concatStringsSep " " board.build.rustflags)} \
         cargo build --release --offline --locked -j $NIX_BUILD_CORES \
           -p opendeskphone-sip --no-default-features --features $features \
-          --target ${target} \
+          --target $TMPDIR/${target}.json -Z json-target-spec \
           -Z build-std=${lib.concatStringsSep "," board.unstable.build-std} \
           -Z build-std-features=${lib.concatStringsSep "," board.unstable.build-std-features}
     done
