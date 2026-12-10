@@ -1,11 +1,9 @@
-//! Input configuration.  Plain structs: the integrator maps
-//! `opendeskphone-config`'s merged view onto these, so this crate does not
-//! depend on the configuration crate.
+//! The user agent's configuration.
 
-use opendeskphone_state::{
-    AccountId, Blink, Codec, FirmwareVersion, LampColor, LampState, Model, Transport,
-};
-use std::net::{IpAddr, Ipv4Addr};
+use crate::{AccountId, Codec, SrtpMode, Transport};
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::net::IpAddr;
 
 /// One `host_primary` / `host_alternate` record.  Stock keeps these
 /// host-specific; credentials fall back host, then account.
@@ -21,8 +19,8 @@ pub struct HostConfig {
     pub retry_secs: u32,
     /// Failed attempts on this host before trying the other one.
     pub num_retries: u32,
-    /// `media_encryption`: SDES SRTP is required with this host.
-    pub srtp: bool,
+    /// `media_encryption`: SDES SRTP with this host.
+    pub srtp: SrtpMode,
     /// Host-level overrides of the account's credentials.
     pub auth_user: Option<String>,
     pub password: Option<String>,
@@ -37,7 +35,7 @@ impl HostConfig {
             expires_secs: 300,
             retry_secs: 20,
             num_retries: 3,
-            srtp: false,
+            srtp: SrtpMode::Off,
             auth_user: None,
             password: None,
         }
@@ -107,14 +105,16 @@ impl AccountConfig {
         }
     }
 
-    pub(crate) fn host(&self, alt: bool) -> &HostConfig {
+    /// The primary host, or the alternate one.
+    pub fn host(&self, alt: bool) -> &HostConfig {
         match (&self.alternate, alt) {
             (Some(a), true) => a,
             _ => &self.primary,
         }
     }
 
-    pub(crate) fn credentials(&self, alt: bool) -> (String, String) {
+    /// The digest user name and password for a host.
+    pub fn credentials(&self, alt: bool) -> (String, String) {
         let h = self.host(alt);
         let user = h
             .auth_user
@@ -136,53 +136,87 @@ impl AccountConfig {
     }
 }
 
-/// A BLF or rapid-dial item; with `subscribe`, a watched contact.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BlfConfig {
-    /// Stable ID (the contact ID); becomes `BlfEntry::id`.
-    pub id: String,
-    pub label: String,
-    /// What pressing the key dials.
-    pub number: String,
-    /// The user part or full URI to SUBSCRIBE to for `presence` (the
-    /// contact's `subscribe_to`, e.g., `auto_hint_101`); empty: no
-    /// subscription, plain rapid dial.
-    pub subscribe: String,
-    pub account: AccountId,
-    /// A press while the contact rings picks the call up (the contact's
-    /// `can_pickup_ringing`); otherwise it dials the contact, as in every
-    /// other state.
-    pub pickup_ringing: bool,
-    /// The item's `location`, `index`, and `paging`, and whether it is a
-    /// blank that only reserves its key (see [`crate::keys`]).
-    pub location: BlfLocation,
-    pub index: u8,
-    pub paging: bool,
-    pub blank: bool,
-}
+#[cfg(feature = "config")]
+mod from_view {
+    use super::{AccountConfig, HostConfig, LocalCalls};
+    use crate::{AccountId, SrtpMode};
+    use alloc::format;
+    use opendeskphone_config::view;
 
-/// What to do with an incoming call that carries a server event name
-/// (stock `<events><event id=".." action=".."/>`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EventAction {
-    /// Answer without ringing (`auto_answer`, `auto_answer_now`).
-    AutoAnswer,
-    /// The call is an app's: hidden, and left for the app to answer.
-    App,
-    Reject,
-}
+    impl From<&view::Host> for HostConfig {
+        /// A registration lifetime or retry wait of zero is the default.
+        fn from(h: &view::Host) -> Self {
+            let mut out = HostConfig::new(h.server.clone());
+            out.port = h.port;
+            out.transport = h.transport;
+            if h.reregister != 0 {
+                out.expires_secs = h.reregister;
+            }
+            if h.retry != 0 {
+                out.retry_secs = h.retry;
+            }
+            if let Some(n) = h.num_retries {
+                out.num_retries = n;
+            }
+            out.srtp = if h.srtp {
+                SrtpMode::Required
+            } else {
+                SrtpMode::Off
+            };
+            out.auth_user = h.authname.clone();
+            out.password = h.password.clone();
+            out
+        }
+    }
 
-/// A `<blf_item>`'s `location`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum BlfLocation {
-    /// A line key.
-    #[default]
-    Main,
-    /// The rapid-dial strip (D50, D70); on phones without one, the free
-    /// line keys.
-    Side,
-    /// A key of an expansion module; watched here, shown there.
-    Expansion,
+    impl LocalCalls {
+        /// `sip.accept_local_calls`.
+        pub fn from_view(s: &view::SipSettings) -> Self {
+            match s.accept_local_calls.as_str() {
+                "host" => LocalCalls::Servers,
+                "none" => LocalCalls::Refused,
+                _ => LocalCalls::Any,
+            }
+        }
+    }
+
+    impl AccountConfig {
+        /// Account `a` as `id`; `None` when it is disabled or names no
+        /// primary host.
+        pub fn from_view(id: AccountId, a: &view::Account) -> Option<Self> {
+            let primary = a.primary.as_ref().filter(|_| a.enabled)?;
+            let pick =
+                |first: &str, second: &str| if first.is_empty() { second } else { first }.into();
+            Some(AccountConfig {
+                id,
+                config_id: a.account_id.clone(),
+                label: pick(&a.line_label, &a.username),
+                display_name: pick(&a.caller_id, &a.display),
+                user: a.username.clone(),
+                auth_user: a.authname.clone(),
+                password: a.password.clone(),
+                primary: primary.into(),
+                alternate: a.alternate.as_ref().map(HostConfig::from),
+                outbound_proxy: match (&a.outbound_proxy, a.outbound_port) {
+                    (Some(p), Some(port)) if port != 0 => format!("{p}:{port}"),
+                    (Some(p), _) => p.clone(),
+                    (None, _) => Default::default(),
+                },
+                voicemail_number: a.voicemail.clone().unwrap_or_default(),
+                register: a.register,
+                mwi_subscribe: a
+                    .needs_mwi_subscription
+                    .or(primary.need_mwi_subscription)
+                    .unwrap_or(true),
+                mwi_uri: a
+                    .mwi_subscription_uri
+                    .clone()
+                    .or(primary.mwi_subscription_uri.clone())
+                    .unwrap_or_default(),
+                dpma: a.kind.eq_ignore_ascii_case("dpma"),
+            })
+        }
+    }
 }
 
 /// TLS client policy.
@@ -212,161 +246,113 @@ pub struct CodecPref {
     pub ptime: u16,
 }
 
-/// What the message lamp shows (stock calls it the activity light and
-/// takes these from `<activity_indicator>`; the values here are those of
-/// stock's base configuration).  When several apply, the later field wins,
-/// as in stock, and the lamp is off when none does: a phone with only held
-/// calls shows `new_vm` or nothing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ActivityLamps {
-    /// An account has new voicemail.
-    pub new_vm: LampState,
-    /// A call is alerting.
-    pub ringing: LampState,
-    /// A call is being dialed, is ringing at the far end, or is connected.
-    pub active: LampState,
-}
-
-impl Default for ActivityLamps {
-    fn default() -> Self {
-        ActivityLamps {
-            new_vm: LampState::blinking(LampColor::Red, Blink::Slow),
-            ringing: LampState::blinking(LampColor::Green, Blink::Fast),
-            active: LampState::solid(LampColor::Green),
-        }
-    }
-}
-
-/// Everything the service needs.
+/// A watched contact: a `presence` subscription.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SipConfig {
-    pub model: Model,
-    pub version: FirmwareVersion,
+pub struct Watch {
+    /// Names the contact in [`crate::UaEvent::Presence`] and
+    /// [`crate::UaEvent::Watching`].
+    pub id: String,
+    pub account: AccountId,
+    /// The user part or full URI to SUBSCRIBE to.
+    pub target: String,
+}
+
+/// Everything the user agent needs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UaConfig {
+    pub user_agent: String,
     /// The phone's address, for Via, Contact, and SDP.
     pub local_ip: IpAddr,
-    /// Local UDP (and TCP source-independent) signaling port.  0 picks a
-    /// free port (tests).
-    pub local_port: u16,
     pub accounts: Vec<AccountConfig>,
-    /// Enabled codecs in preference order.  Codecs the media engine
-    /// reports unavailable are dropped at negotiation time.
-    pub codecs: Vec<CodecPref>,
-    /// Incoming calls treated specially by the event name they carry.
-    /// Stock's base configuration has the one entry this starts with.
-    pub events: Vec<(String, EventAction)>,
-    /// The configured BLF and rapid-dial items, in configuration order.
-    pub blf: Vec<BlfConfig>,
-    /// Line keys page with the rapid-dial page (stock `page_linekeys`: on
-    /// for the D65).
-    pub page_line_keys: bool,
-    pub activity: ActivityLamps,
-    /// Seconds after a page change until the first page shows again
-    /// (stock `blf_page_return_timeout`); 0: stay.
-    pub blf_page_return_secs: u32,
+    pub watch: Vec<Watch>,
     pub tls: TlsConfig,
-    /// Seconds between UDP keepalives to each registrar (`udp_ka_interval`);
-    /// 0 turns them off.
+    /// SIP over UDP: off, the user agent drops the datagrams that arrive
+    /// and sends none.
+    pub udp: bool,
+    /// Seconds between UDP keepalives to each registrar; 0 turns them off.
     pub udp_keepalive_secs: u32,
-    /// Offer a second call while one is up (486 otherwise).
-    pub call_waiting: bool,
-    /// Calls that may exist at once.
-    pub max_calls: usize,
-    /// Answer `Call-Info: answer-after=0` / `Alert-Info: ...;info=alert-autoanswer`
-    /// calls (intercom, paging) without ringing.
-    pub allow_auto_answer: bool,
-    /// Seconds a ringing call rings before the no-answer forward fires,
-    /// when that forward is set.
-    pub no_answer_secs: u16,
-    /// Seconds an ended call lingers in the state before removal.
-    pub ended_linger_secs: u16,
-    /// Subscription lifetime requested for BLF and MWI.
+    /// Seconds between keepalives (a double CRLF, RFC 5626) on each open
+    /// TCP or TLS connection, ours or the peer's; 0 turns them off.
+    pub stream_keepalive_secs: u32,
     /// The expiry asked for in a `message-summary` SUBSCRIBE (presence
     /// subscriptions ask for stock's 600 seconds).
     pub subscribe_expires_secs: u32,
-    /// The parking extension (stock `parking_lot_extension`); empty: the
-    /// phone cannot park.
-    pub park_extension: String,
-    /// Park with a blind transfer to the parking extension (stock
-    /// `parking_lot_enable_blind_transfer`).  Otherwise the parking
-    /// extension is called as a consultation call, to be completed as an
-    /// attended transfer.
-    pub park_blind_transfer: bool,
     /// Session timers (RFC 4028): offer and accept them.
     pub session_timers: bool,
     /// The session interval we ask for, and the smallest we accept.
     pub session_expires_secs: u32,
     pub min_se_secs: u32,
-    /// Act on a `check-sync` NOTIFY by fetching the configuration again
-    /// (stock `enable_check_sync`).
-    pub check_sync: bool,
-    /// Port to accept SIP over TCP on (stock `transport_tcp_port`), when
-    /// an account uses TCP.  `None`: do not listen.
+    /// Port to accept SIP over TCP on, when an account uses TCP.
     pub tcp_port: Option<u16>,
-    /// Port to accept SIP over TLS on (stock `transport_tls_port`), when
-    /// an account uses TLS and [`TlsConfig`] has a server certificate.
+    /// Port to accept SIP over TLS on, when an account uses TLS and
+    /// [`TlsConfig`] has a server certificate.
     pub tls_port: Option<u16>,
+    pub local_calls: LocalCalls,
 }
 
-impl SipConfig {
-    pub fn new(model: Model, local_ip: IpAddr) -> Self {
-        SipConfig {
-            model,
-            version: FirmwareVersion::CURRENT,
+/// Which calls the user agent takes besides those from the server of an
+/// account that registers (stock `accept_local_calls`); it refuses the
+/// rest with 403.  A call comes from its top Via's address.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LocalCalls {
+    #[default]
+    Any,
+    /// Also from the servers and outbound proxies of accounts that do not
+    /// register.
+    Servers,
+    Refused,
+}
+
+impl UaConfig {
+    pub fn new(user_agent: impl Into<String>, local_ip: IpAddr) -> Self {
+        UaConfig {
+            user_agent: user_agent.into(),
             local_ip,
-            local_port: 5060,
             accounts: Vec::new(),
-            codecs: vec![
-                CodecPref {
-                    codec: Codec::G722,
-                    ptime: 20,
-                },
-                CodecPref {
-                    codec: Codec::Pcmu,
-                    ptime: 20,
-                },
-                CodecPref {
-                    codec: Codec::Pcma,
-                    ptime: 20,
-                },
-                CodecPref {
-                    codec: Codec::G726_32,
-                    ptime: 20,
-                },
-            ],
-            events: vec![("digium.incomingCall.voicemail".into(), EventAction::App)],
-            blf: Vec::new(),
-            page_line_keys: model == Model::D65,
-            activity: ActivityLamps::default(),
-            blf_page_return_secs: 0,
+            watch: Vec::new(),
             tls: TlsConfig::default(),
+            udp: true,
             udp_keepalive_secs: 30,
-            call_waiting: true,
-            max_calls: 4,
-            allow_auto_answer: true,
-            no_answer_secs: 20,
-            ended_linger_secs: 3,
+            // Some TCP stacks drop a connection after 60 s without a
+            // segment from the other side.
+            stream_keepalive_secs: 30,
             subscribe_expires_secs: 3600,
-            park_extension: String::new(),
-            park_blind_transfer: false,
             session_timers: true,
             session_expires_secs: 1800,
             min_se_secs: 90,
-            check_sync: true,
             tcp_port: None,
             tls_port: None,
+            local_calls: LocalCalls::Any,
         }
-    }
-
-    /// `Digium <model> <version>`: DPMA reads the model from the second
-    /// word, and Asterisk adds `digium_presence` to presence documents
-    /// for a User-Agent that names the vendor.
-    pub fn user_agent(&self) -> String {
-        self.model.user_agent(&self.version)
     }
 }
 
-impl Default for SipConfig {
-    fn default() -> Self {
-        SipConfig::new(Model::D60, IpAddr::V4(Ipv4Addr::LOCALHOST))
+#[cfg(all(test, feature = "config"))]
+mod tests {
+    use super::*;
+    use opendeskphone_config::pb::{self, Fields as _};
+    use opendeskphone_config::view;
+
+    #[test]
+    fn from_view() {
+        let mut c = pb::Config::default();
+        for (path, value) in [
+            ("accounts.1.username", "100"),
+            ("accounts.1.outbound_proxy", "proxy"),
+            ("accounts.1.outbound_port", "0"),
+            ("accounts.1.primary.server", "pbx"),
+            ("accounts.1.primary.reregister_seconds", "0"),
+            ("accounts.1.alternate.server", ""),
+            ("accounts.2.username", "101"),
+            ("accounts.2.enabled", "false"),
+            ("accounts.2.primary.server", "pbx"),
+        ] {
+            c.set_path(path, value).unwrap();
+        }
+        let a = AccountConfig::from_view(AccountId(0), &view::account(&c, 0).unwrap()).unwrap();
+        assert_eq!(a.outbound_proxy, "proxy");
+        assert_eq!(a.primary.expires_secs, 300);
+        assert_eq!(a.alternate, None);
+        assert!(AccountConfig::from_view(AccountId(1), &view::account(&c, 1).unwrap()).is_none());
     }
 }

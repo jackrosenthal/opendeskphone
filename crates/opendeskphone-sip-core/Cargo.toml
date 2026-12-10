@@ -1,6 +1,6 @@
 [package]
 name = "opendeskphone-sip-core"
-description = "Open Desk Phone: the account, codec, and call types of SIP without std"
+description = "Open Desk Phone: SDP, session timers, and SIP URI types without std"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,4 +11,5 @@ publish = false
 serde = ["dep:serde"]
 
 [dependencies]
+base64 = { version = "0.23", default-features = false, features = ["alloc"] }
 serde = { version = "1", default-features = false, features = ["derive"], optional = true }

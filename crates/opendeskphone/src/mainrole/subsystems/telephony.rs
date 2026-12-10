@@ -21,8 +21,8 @@ use opendeskphone_media::PayloadCodec;
 use opendeskphone_media::engine::SrtpConfig;
 use opendeskphone_media::srtp::{MasterKey, Suite};
 use opendeskphone_sip::{
-    AccountConfig, CodecPref, HostConfig, MediaControl, MediaEvent, RingRequest, SipConfig,
-    SipHandle, StreamParams,
+    AccountConfig, CodecPref, HostConfig, Media, MediaControl, MediaEvent, RingRequest, SipConfig,
+    SipHandle, SrtpMode,
 };
 use opendeskphone_state::{
     AccountId, AudioPath, CallId, CallLog, CallLogEntry, CallLogKind, Codec, Features, Forward,
@@ -124,7 +124,7 @@ impl MediaControl for SipMedia {
         self.audio.open(call)
     }
 
-    fn start(&self, call: CallId, p: &StreamParams) -> Result<(), String> {
+    fn start(&self, call: CallId, p: &Media) -> Result<(), String> {
         let codec = payload_codec(p.codec)
             .ok_or_else(|| format!("codec {:?} cannot run on this phone", p.codec))?;
         let srtp = p.srtp.as_ref().map(|s| SrtpConfig {
@@ -136,17 +136,17 @@ impl MediaControl for SipMedia {
                     Suite::AesCm128HmacSha1_32
                 }
             },
-            tx: master_key(&s.tx_key),
-            rx: master_key(&s.rx_key),
+            tx: master_key(&s.tx),
+            rx: master_key(&s.rx),
         });
         self.audio.start(
             call,
             &Stream {
                 codec,
                 tx_pt: p.tx_pt,
-                remote: p.remote,
-                ptime_ms: p.ptime_ms,
-                dtmf_pt: p.dtmf_tx_pt,
+                remote: p.remote_rtp,
+                ptime_ms: p.ptime_ms.into(),
+                dtmf_pt: p.telephone_event_tx_pt,
                 srtp,
                 send: p.send,
                 recv: p.recv,
@@ -251,7 +251,11 @@ fn host(h: &opendeskphone_config::view::Host) -> HostConfig {
     if let Some(n) = h.num_retries {
         out.num_retries = n;
     }
-    out.srtp = h.srtp;
+    out.srtp = if h.srtp {
+        SrtpMode::Required
+    } else {
+        SrtpMode::Off
+    };
     out.auth_user = h.authname.clone();
     out.password = h.password.clone();
     out
@@ -304,6 +308,7 @@ fn sip_config(
     let effective = cfg.effective();
     let sip = cfg.sip();
     out.local_port = sip.udp_port;
+    out.udp = sip.udp_enabled;
     out.accounts = cfg
         .accounts()
         .iter()
@@ -416,6 +421,11 @@ fn sip_config(
     out.call_waiting = effective.audio.call_waiting_tone.unwrap_or(true);
     out.park_blind_transfer = effective.parking.blind_transfer == Some(true);
     out.check_sync = sip.enable_check_sync;
+    out.local_calls = match sip.accept_local_calls.as_str() {
+        "host" => opendeskphone_sip::LocalCalls::Servers,
+        "none" => opendeskphone_sip::LocalCalls::Refused,
+        _ => opendeskphone_sip::LocalCalls::Any,
+    };
     // Stock listens for SIP over TCP and TLS as well; the TLS side presents
     // the phone's certificate (the one the web server generated).
     out.tcp_port = sip.tcp_enabled.then_some(sip.tcp_port);

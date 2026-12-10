@@ -1,13 +1,21 @@
-//! The types of a SIP user agent that the rest of the firmware shares:
-//! accounts, codecs, and the identity and end of a call.
+//! The parts of a SIP user agent that need no runtime: SDP offer/answer,
+//! session timers, URI parsing, the codec list, and the calls and events
+//! as an application sees them.
 
 #![no_std]
+// Nested `if let` chains read better than `&&`-joined let-chains in the
+// parsers here.
+#![allow(clippy::collapsible_if)]
 
 extern crate alloc;
 
 mod account;
 pub mod call;
 mod codec;
+pub mod event;
+pub mod sdp;
+pub mod timer;
+pub mod uri;
 
-pub use account::{AccountId, Transport};
+pub use account::{AccountId, SrtpMode, Transport};
 pub use codec::Codec;

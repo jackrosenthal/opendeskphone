@@ -1,6 +1,7 @@
-//! TLS on rustls, with the platform's crypto provider and clock: the
-//! client's certificate policy, and with the `certificate` feature the web
-//! server's self-signed certificate.
+//! TLS for the phones and the ATAs on rustls, with the platform's crypto
+//! provider and clock: the client's certificate policy, and with features
+//! the web server's self-signed certificate (`certificate`) and TLS
+//! connections over any platform TCP stream (`stream`).
 
 #![no_std]
 
@@ -22,6 +23,11 @@ use rustls::{ClientConfig, DigitallySignedStruct, RootCertStore, SignatureScheme
 
 #[cfg(feature = "certificate")]
 pub mod certificate;
+#[cfg(feature = "stream")]
+mod stream;
+
+#[cfg(feature = "stream")]
+pub use stream::{ServerTlsStream, Side, TlsError, TlsStream};
 
 #[derive(Debug)]
 pub enum Error {

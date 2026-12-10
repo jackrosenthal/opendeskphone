@@ -245,8 +245,10 @@ in
       # passes by skipping itself for want of an input or a facility of
       # the host (the `test-inputs` crate).  The tests that run in a network
       # namespace are not built (the feature `netns-tests`): they need
-      # unprivileged user namespaces, which are not available in CI.
-      cargoTestExtraArgs = "--no-fail-fast --features test-inputs/required";
+      # unprivileged user namespaces, which are not available in CI.  The
+      # user agent's embassy tests need its `embassy` feature, which no
+      # member here turns on yet.
+      cargoTestExtraArgs = "--no-fail-fast --features test-inputs/required,opendeskphone-sip/embassy";
       # The stock firmware, Asterisk with res_open_dpma, and the staged
       # apps, where the tests look for them.
       preCheck = "ln -s ${testInputs} test-inputs";
@@ -274,7 +276,7 @@ in
       doInstallCargoArtifacts = false;
       # The tests that run in a network namespace are linted too, though
       # the test check does not build them.
-      cargoClippyExtraArgs = "--all-targets --features opendeskphone/netns-tests,opendeskphone-net/netns-tests -- -D warnings";
+      cargoClippyExtraArgs = "--all-targets --features opendeskphone/netns-tests,opendeskphone-net/netns-tests,opendeskphone-sip/embassy -- -D warnings";
     }
     // lib.optionalAttrs (appsClippy != null) {
       # Likewise the apps' workspace, linted in a derivation of its own.

@@ -8,19 +8,35 @@ authors.workspace = true
 publish = false
 
 [features]
-default = ["tls"]
+default = ["phone", "tls"]
+# The transports on tokio.
+tokio = ["dep:tokio", "dep:getrandom", "rsipstack/platform-tokio"]
+# The core on embassy, with transports over `opendeskphone-platform`.
+embassy = ["rsipstack/platform-embassy", "dep:opendeskphone-platform", "dep:embassy-time"]
+# SUBSCRIBE (presence, message waiting), PUBLISH, and NOTIFY bodies.
+subscriptions = []
+# The desk phone's call policy over the store, and its service on tokio.
+phone = ["tokio", "subscriptions", "dep:opendeskphone-state"]
+# Accounts from `opendeskphone-config`'s view.
+config = ["dep:opendeskphone-config"]
 # SIP over TLS through rustls with the RustCrypto provider (no C).
-tls = ["dep:tokio-rustls", "dep:rustls", "dep:rustls-rustcrypto", "dep:rustls-pki-types", "dep:opendeskphone-tls", "dep:tokio-util", "dep:bytes"]
+tls = ["tokio", "dep:tokio-rustls", "dep:rustls", "dep:rustls-rustcrypto", "dep:rustls-pki-types", "dep:opendeskphone-tls", "dep:tokio-util", "dep:bytes"]
 
 [dependencies]
-opendeskphone-state = { path = "../opendeskphone-state" }
+opendeskphone-platform = { path = "../opendeskphone-platform", optional = true }
+opendeskphone-config = { path = "../opendeskphone-config", default-features = false, optional = true }
+opendeskphone-sip-core = { path = "../opendeskphone-sip-core" }
+opendeskphone-state = { path = "../opendeskphone-state", optional = true }
 opendeskphone-tls = { path = "../opendeskphone-tls", optional = true }
-rsipstack = { version = "0.8.4", default-features = false, features = ["platform-tokio"] }
-tokio = { version = "1", features = ["rt", "net", "time", "sync", "macros", "io-util"] }
+# DialogLayer::do_invite_future (restsend/rsipstack#271), unreleased.
+rsipstack = { git = "https://github.com/restsend/rsipstack", rev = "5d8baaee6b3c8d63444ce870b06856b6cb29ebfc", default-features = false }
+tokio = { version = "1", features = ["rt", "net", "time", "sync", "macros", "io-util"], optional = true }
 async-trait = "0.1"
+embassy-futures = "0.1"
+embassy-sync = "0.7"
+embassy-time = { version = "0.5", default-features = false, optional = true }
 log = "0.4"
-getrandom = "0.4"
-base64 = "0.23"
+getrandom = { version = "0.4", optional = true }
 tokio-rustls = { version = "0.26", default-features = false, features = ["tls12"], optional = true }
 rustls = { version = "0.23", default-features = false, features = ["std", "tls12"], optional = true }
 rustls-rustcrypto = { version = "0.1.0-pre.0", optional = true }
@@ -36,3 +52,52 @@ rustls = { version = "0.23", default-features = false, features = ["std", "tls12
 rustls-rustcrypto = "0.1.0-pre.0"
 rustls-pemfile = "2"
 socket2 = "0.6"
+critical-section = { version = "1.2", features = ["std"] }
+embassy-executor = { version = "0.10", features = ["platform-std", "executor-thread"] }
+embassy-time = { version = "0.5", features = ["std"] }
+heapless = { version = "0.9", default-features = false }
+opendeskphone-tls = { path = "../opendeskphone-tls", features = ["stream"] }
+hex.workspace = true
+md-5 = "0.11"
+tempfile = "3"
+test-inputs = { path = "../test-inputs" }
+
+# The user agent on an embassy executor over host sockets.
+[[test]]
+name = "embassy-ua"
+path = "tests/embassy/ua.rs"
+required-features = ["embassy"]
+
+[[test]]
+name = "embassy-asterisk"
+path = "tests/embassy/asterisk.rs"
+required-features = ["embassy"]
+
+# The desk phone over tokio.
+[[test]]
+name = "calls"
+required-features = ["phone"]
+
+[[test]]
+name = "keys"
+required-features = ["phone"]
+
+[[test]]
+name = "moved"
+required-features = ["phone"]
+
+[[test]]
+name = "register"
+required-features = ["phone"]
+
+[[test]]
+name = "session"
+required-features = ["phone"]
+
+[[test]]
+name = "stream"
+required-features = ["phone"]
+
+[[test]]
+name = "local_calls"
+required-features = ["phone"]

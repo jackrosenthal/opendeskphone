@@ -81,10 +81,10 @@ async fn call_hold_dtmf_hangup() {
     let sa = a.media.last_start(ca).expect("A stream");
     let sb = b.media.last_start(cb).expect("B stream");
     assert_eq!(sa.codec, sb.codec);
-    assert_eq!(sa.remote.port(), 5000);
-    assert_eq!(sb.remote.port(), 4000);
+    assert_eq!(sa.remote_rtp.port(), 5000);
+    assert_eq!(sb.remote_rtp.port(), 4000);
     assert!(sa.send && sa.recv && sb.send && sb.recv);
-    assert_eq!(sa.dtmf_tx_pt, Some(101));
+    assert_eq!(sa.telephone_event_tx_pt, Some(101));
     let call_b = b.store.get::<Calls>().get(cb).cloned().unwrap();
     assert_eq!(call_b.remote.number, "alice");
     assert_eq!(call_b.remote.name, "alice display");
@@ -222,7 +222,7 @@ async fn blind_transfer() {
             .map(|x| x.id)
     })
     .await;
-    assert_eq!(a.media.last_start(ca2).unwrap().remote.port(), 6000);
+    assert_eq!(a.media.last_start(ca2).unwrap().remote_rtp.port(), 6000);
     wait("C active", || {
         (state(&c.store, cc) == Some(CallState::Active)).then_some(())
     })
@@ -293,7 +293,7 @@ async fn attended_transfer() {
     .await;
     assert_ne!(cc2, cc, "C's call with A was replaced by a new one");
     assert_eq!(
-        b.media.last_start(cb2).unwrap().remote.port(),
+        b.media.last_start(cb2).unwrap().remote_rtp.port(),
         c.media.last_start(cc2).map(|_| 6002).unwrap()
     );
 }
@@ -418,7 +418,7 @@ async fn forward_on_no_answer() {
         (state(&a.store, ca) == Some(CallState::Active)).then_some(())
     })
     .await;
-    assert_eq!(a.media.last_start(ca).unwrap().remote.port(), 6000);
+    assert_eq!(a.media.last_start(ca).unwrap().remote_rtp.port(), 6000);
 }
 
 #[tokio::test(flavor = "current_thread")]

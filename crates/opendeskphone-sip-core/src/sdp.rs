@@ -1,10 +1,15 @@
 //! SDP for one audio stream: parsing, building, and offer/answer
 //! (RFC 3264) with RFC 4733 telephone events and SDES SRTP (RFC 4568).
 
+use crate::Codec;
+use crate::call::Media;
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::vec;
+use alloc::vec::Vec;
 use base64::Engine;
-use opendeskphone_state::Codec;
-use std::fmt::Write;
-use std::net::{IpAddr, SocketAddr};
+use core::fmt::Write;
+use core::net::{IpAddr, SocketAddr};
 
 /// Payload type we offer for telephone events.
 pub const DTMF_PT: u8 = 101;
@@ -79,10 +84,15 @@ pub struct Crypto {
 }
 
 impl Crypto {
-    /// A fresh key for `suite`.
-    pub fn generate(tag: u32, suite: SrtpSuite) -> Result<Crypto, String> {
+    /// A fresh key for `suite`, from `fill`, which fills a buffer with
+    /// random bytes.
+    pub fn generate<E>(
+        tag: u32,
+        suite: SrtpSuite,
+        fill: impl FnOnce(&mut [u8]) -> Result<(), E>,
+    ) -> Result<Crypto, E> {
         let mut key_salt = [0u8; 30];
-        getrandom::fill(&mut key_salt).map_err(|e| format!("no entropy for an SRTP key: {e}"))?;
+        fill(&mut key_salt)?;
         Ok(Crypto {
             tag,
             suite,
@@ -123,6 +133,7 @@ fn static_format(pt: u8) -> Option<(&'static str, u32)> {
     match pt {
         0 => Some(("PCMU", 8000)),
         2 => Some(("G726-32", 8000)),
+        4 => Some(("G723", 8000)),
         8 => Some(("PCMA", 8000)),
         9 => Some(("G722", 8000)),
         18 => Some(("G729", 8000)),
@@ -137,12 +148,45 @@ pub fn codec_format(c: Codec) -> (u8, &'static str, u32) {
         Codec::Pcmu => (0, "PCMU", 8000),
         Codec::Pcma => (8, "PCMA", 8000),
         Codec::G722 => (9, "G722", 8000),
+        Codec::G723 => (4, "G723", 8000),
+        Codec::G726_16 => (112, "G726-16", 8000),
+        Codec::G726_24 => (113, "G726-24", 8000),
         Codec::G726_32 => (2, "G726-32", 8000),
+        Codec::G726_40 => (114, "G726-40", 8000),
         Codec::G729 => (18, "G729", 8000),
         Codec::Ilbc => (97, "iLBC", 8000),
         Codec::Opus => (107, "opus", 48000),
         Codec::L16 => (117, "L16", 16000),
         Codec::L16Wide => (118, "L16", 32000),
+    }
+}
+
+/// The value of `key` in an `a=fmtp` parameter list (`key=value;...`).
+fn fmtp_param<'a>(fmtp: &'a str, key: &str) -> Option<&'a str> {
+    fmtp.split(';').find_map(|p| {
+        let (k, v) = p.split_once('=')?;
+        k.trim().eq_ignore_ascii_case(key).then(|| v.trim())
+    })
+}
+
+/// G.729 Annex B is allowed unless `annexb=no` (RFC 4856).
+fn allows_annexb(f: &Format) -> bool {
+    !fmtp_param(&f.fmtp, "annexb").is_some_and(|v| v.eq_ignore_ascii_case("no"))
+}
+
+/// iLBC asks for 20 ms frames only with `mode=20`; 30 ms otherwise (RFC
+/// 3952).
+fn ilbc_20ms(f: &Format) -> bool {
+    fmtp_param(&f.fmtp, "mode") == Some("20")
+}
+
+/// The `a=fmtp` parameters we write for `codec`.
+fn codec_fmtp(codec: Codec, annexb: bool, ilbc_30ms: bool) -> String {
+    match codec {
+        Codec::G729 if !annexb => "annexb=no".into(),
+        Codec::Ilbc if ilbc_30ms => "mode=30".into(),
+        Codec::Ilbc => "mode=20".into(),
+        _ => String::new(),
     }
 }
 
@@ -152,7 +196,11 @@ fn codec_of(f: &Format) -> Option<Codec> {
         ("pcmu", 8000) => Codec::Pcmu,
         ("pcma", 8000) => Codec::Pcma,
         ("g722", 8000) => Codec::G722,
+        ("g723", 8000) => Codec::G723,
+        ("g726-16", 8000) => Codec::G726_16,
+        ("g726-24", 8000) => Codec::G726_24,
         ("g726-32", 8000) => Codec::G726_32,
+        ("g726-40", 8000) => Codec::G726_40,
         ("g729", 8000) => Codec::G729,
         ("ilbc", 8000) => Codec::Ilbc,
         ("opus", 48000) => Codec::Opus,
@@ -344,13 +392,7 @@ impl Sdp {
     }
 
     pub fn render(&self) -> String {
-        let fam = if self.addr.is_ipv4() { "IP4" } else { "IP6" };
-        let mut s = String::new();
-        let _ = write!(
-            s,
-            "v=0\r\no=- {} {} IN {fam} {}\r\ns=Open Desk Phone\r\nc=IN {fam} {}\r\nt=0 0\r\n",
-            self.session_id, self.version, self.addr, self.addr
-        );
+        let mut s = session(self.addr, self.session_id, self.version);
         let _ = write!(
             s,
             "m=audio {} {}",
@@ -382,14 +424,51 @@ impl Sdp {
         }
         let _ = write!(s, "a={}\r\n", self.direction.token());
         for m in &self.other_media {
-            // Refused streams: same line with port zero (RFC 3264 section 6).
-            let mut f = m.split_whitespace();
-            let (media, _port) = (f.next().unwrap_or("video"), f.next());
-            let rest: Vec<&str> = f.collect();
-            let _ = write!(s, "m={media} 0 {}\r\n", rest.join(" "));
+            s.push_str(&refused(m));
         }
         s
     }
+}
+
+/// The session lines of our SDP at `addr`.
+pub fn session(addr: IpAddr, session_id: u64, version: u64) -> String {
+    let fam = if addr.is_ipv4() { "IP4" } else { "IP6" };
+    format!(
+        "v=0\r\no=- {session_id} {version} IN {fam} {addr}\r\ns=Open Desk Phone\r\nc=IN {fam} {addr}\r\nt=0 0\r\n"
+    )
+}
+
+/// The `m=` line refusing the offered stream whose `m=` value is `line`:
+/// the same line with port zero (RFC 3264 section 6).
+pub fn refused(line: &str) -> String {
+    let mut f = line.split_whitespace();
+    let media = f.next().unwrap_or("audio");
+    let rest: Vec<&str> = f.skip(1).collect();
+    format!("m={media} 0 {}\r\n", rest.join(" "))
+}
+
+/// Our answer to an offer that disables every stream it has, such as the
+/// close of a T.38 stream: the same streams, refused.  `None` when the offer
+/// has no `m=` line or an enabled stream.
+pub fn answer_disabled(offer: &str, addr: IpAddr, session_id: u64, version: u64) -> Option<String> {
+    let lines: Vec<&str> = offer
+        .lines()
+        .filter_map(|l| l.trim_end().strip_prefix("m="))
+        .collect();
+    let disabled = |m: &&str| {
+        m.split_whitespace()
+            .nth(1)
+            .and_then(|p| p.split('/').next()?.parse::<u16>().ok())
+            == Some(0)
+    };
+    if lines.is_empty() || !lines.iter().all(disabled) {
+        return None;
+    }
+    let mut s = session(addr, session_id, version);
+    for m in lines {
+        s.push_str(&refused(m));
+    }
+    Some(s)
 }
 
 /// SRTP policy for a call (per-host `media_encryption`).
@@ -425,25 +504,6 @@ pub struct SrtpKeys {
     pub rx: [u8; 30],
 }
 
-/// The outcome of offer/answer.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Negotiated {
-    pub codec: Codec,
-    /// Payload type to send the codec with (the remote's number).
-    pub tx_pt: u8,
-    /// Payload type we receive it with.
-    pub rx_pt: u8,
-    pub remote: SocketAddr,
-    /// Telephone-event payload type to send, if agreed.
-    pub dtmf_tx_pt: Option<u8>,
-    pub dtmf_rx_pt: Option<u8>,
-    pub ptime: u16,
-    pub srtp: Option<SrtpKeys>,
-    /// We may send / expect to receive.
-    pub send: bool,
-    pub recv: bool,
-}
-
 fn dtmf_format(pt: u8) -> Format {
     Format {
         pt,
@@ -471,7 +531,7 @@ pub fn offer(local: &Local, key: Option<&Crypto>) -> Sdp {
                 pt,
                 name: name.into(),
                 clock,
-                fmtp: String::new(),
+                fmtp: codec_fmtp(c, true, false),
             }
         })
         .collect();
@@ -495,11 +555,7 @@ pub fn offer(local: &Local, key: Option<&Crypto>) -> Sdp {
 
 /// Answers `offer`.  Returns our answer and what was agreed.  The codec is
 /// the first of *our* preference order that the offer contains.
-pub fn answer(
-    remote: &Sdp,
-    local: &Local,
-    key: Option<&Crypto>,
-) -> Result<(Sdp, Negotiated), String> {
+pub fn answer(remote: &Sdp, local: &Local, key: Option<&Crypto>) -> Result<(Sdp, Media), String> {
     if remote.port == 0 {
         return Err("the audio stream is disabled".into());
     }
@@ -538,11 +594,13 @@ pub fn answer(
     };
     let direction = remote.direction.answer(local.direction);
     let dtmf = find_dtmf(remote);
+    let annexb = codec == Codec::G729 && allows_annexb(their);
+    let ilbc_30ms = codec == Codec::Ilbc && !ilbc_20ms(their);
     let mut formats = vec![Format {
         pt: their.pt,
         name: their.name.clone(),
         clock: their.clock,
-        fmtp: String::new(),
+        fmtp: codec_fmtp(codec, annexb, ilbc_30ms),
     }];
     if let Some(pt) = dtmf {
         formats.push(dtmf_format(pt));
@@ -563,14 +621,16 @@ pub fn answer(
         crypto: srtp.iter().map(|(_, ours)| ours.clone()).collect(),
         other_media: remote.other_media.clone(),
     };
-    let neg = Negotiated {
+    let neg = Media {
         codec,
         tx_pt: their.pt,
         rx_pt: their.pt,
-        remote: SocketAddr::new(remote.addr, remote.port),
-        dtmf_tx_pt: dtmf,
-        dtmf_rx_pt: dtmf,
-        ptime,
+        remote_rtp: SocketAddr::new(remote.addr, remote.port),
+        telephone_event_tx_pt: dtmf,
+        telephone_event_rx_pt: dtmf,
+        ptime_ms: ptime.min(255) as u8,
+        annexb,
+        ilbc_30ms,
         srtp: srtp.map(|(theirs, ours)| SrtpKeys {
             suite: theirs.suite,
             tx: ours.key_salt,
@@ -583,7 +643,7 @@ pub fn answer(
 }
 
 /// Applies the remote's answer to our `offer`.
-pub fn accept(ours: &Sdp, remote: &Sdp) -> Result<Negotiated, String> {
+pub fn accept(ours: &Sdp, remote: &Sdp) -> Result<Media, String> {
     if remote.port == 0 {
         return Err("the audio stream was refused".into());
     }
@@ -619,18 +679,21 @@ pub fn accept(ours: &Sdp, remote: &Sdp) -> Result<Negotiated, String> {
         None
     };
     let dir = remote.direction;
-    Ok(Negotiated {
+    Ok(Media {
         codec,
         tx_pt: theirs.pt,
         rx_pt: mine.pt,
-        remote: SocketAddr::new(remote.addr, remote.port),
-        dtmf_tx_pt: find_dtmf(remote),
-        dtmf_rx_pt: find_dtmf(ours),
-        ptime: remote
+        remote_rtp: SocketAddr::new(remote.addr, remote.port),
+        telephone_event_tx_pt: find_dtmf(remote),
+        telephone_event_rx_pt: find_dtmf(ours),
+        ptime_ms: remote
             .ptime
             .filter(|p| *p >= 10 && *p <= 60)
             .or(ours.ptime)
-            .unwrap_or(20),
+            .unwrap_or(20)
+            .min(255) as u8,
+        annexb: codec == Codec::G729 && allows_annexb(mine) && allows_annexb(theirs),
+        ilbc_30ms: codec == Codec::Ilbc && !(ilbc_20ms(mine) && ilbc_20ms(theirs)),
         srtp,
         // Their "recvonly" means we may send.
         send: dir.receives() && ours.direction.sends() && !remote.addr.is_unspecified(),
@@ -673,8 +736,8 @@ mod tests {
         )
         .unwrap();
         assert_eq!(neg.codec, Codec::Pcmu, "our preference order wins");
-        assert_eq!(neg.dtmf_tx_pt, Some(101));
-        assert_eq!(neg.remote, "198.51.100.1:10000".parse().unwrap());
+        assert_eq!(neg.telephone_event_tx_pt, Some(101));
+        assert_eq!(neg.remote_rtp, "198.51.100.1:10000".parse().unwrap());
         assert!(neg.send && neg.recv);
         let text = ans.render();
         assert!(text.contains("m=audio 4000 RTP/AVP 0 101\r\n"), "{text}");
@@ -701,8 +764,8 @@ mod tests {
         let n2 = accept(&o, &Sdp::parse(&ans.render()).unwrap()).unwrap();
         assert_eq!(n1.codec, Codec::Pcma);
         assert_eq!(n2.codec, Codec::Pcma);
-        assert_eq!(n2.remote, "192.0.2.20:5000".parse().unwrap());
-        assert_eq!(n2.dtmf_tx_pt, Some(DTMF_PT));
+        assert_eq!(n2.remote_rtp, "192.0.2.20:5000".parse().unwrap());
+        assert_eq!(n2.telephone_event_tx_pt, Some(DTMF_PT));
     }
 
     #[test]
@@ -759,6 +822,38 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn codec_parameters() {
+        let offer_with = |media: &str| {
+            Sdp::parse(&format!(
+                "v=0\r\nc=IN IP4 198.51.100.1\r\nt=0 0\r\nm=audio 10000 RTP/AVP 18 98\r\n\
+                 a=rtpmap:98 iLBC/8000\r\n{media}"
+            ))
+            .unwrap()
+        };
+        let g729 = local(&[Codec::G729], SrtpPolicy::Off);
+        let (ans, neg) = answer(&offer_with(""), &g729, None).unwrap();
+        assert!(neg.annexb);
+        assert!(!ans.render().contains("annexb"));
+        let (ans, neg) = answer(&offer_with("a=fmtp:18 annexb=no\r\n"), &g729, None).unwrap();
+        assert!(!neg.annexb);
+        assert!(ans.render().contains("a=fmtp:18 annexb=no\r\n"));
+
+        let ilbc = local(&[Codec::Ilbc], SrtpPolicy::Off);
+        let (ans, neg) = answer(&offer_with(""), &ilbc, None).unwrap();
+        assert!(neg.ilbc_30ms);
+        assert!(ans.render().contains("a=fmtp:98 mode=30\r\n"));
+        let (_, neg) = answer(&offer_with("a=fmtp:98 mode=20\r\n"), &ilbc, None).unwrap();
+        assert!(!neg.ilbc_30ms);
+
+        let ours = offer(&ilbc, None);
+        assert!(ours.render().contains("a=fmtp:97 mode=20\r\n"));
+        let n = accept(&ours, &offer_with("a=fmtp:98 mode=20\r\n")).unwrap();
+        assert!(!n.ilbc_30ms);
+        let n = accept(&ours, &offer_with("a=fmtp:98 mode=30\r\n")).unwrap();
+        assert!(n.ilbc_30ms);
     }
 
     #[test]

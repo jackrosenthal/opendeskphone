@@ -410,6 +410,10 @@ fn codec(c: st::Codec) -> pb::Codec {
         st::Codec::Opus => pb::Codec::CODEC_OPUS,
         st::Codec::L16 => pb::Codec::CODEC_L16,
         st::Codec::L16Wide => pb::Codec::CODEC_L16_WIDE,
+        // The desk phones do not negotiate these.
+        st::Codec::G723 | st::Codec::G726_16 | st::Codec::G726_24 | st::Codec::G726_40 => {
+            pb::Codec::CODEC_UNSPECIFIED
+        }
     }
 }
 

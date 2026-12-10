@@ -9,6 +9,11 @@
 //! own stream framing.
 
 use crate::config::TlsConfig;
+use alloc::boxed::Box;
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::vec;
+use alloc::vec::Vec;
 use opendeskphone_tls::Verify;
 use rsipstack::platform::tls::{TlsClientConfig, TlsConnector, TlsStream};
 use rustls::ClientConfig;
@@ -88,7 +93,7 @@ pub async fn connect(
         .map_err(|_| format!("connecting to {addr} timed out"))?
         .map_err(|e| format!("cannot connect to {addr}: {e}"))?;
     let _ = tcp.set_nodelay(true);
-    crate::mark(&tcp);
+    super::tokio::mark(&tcp);
     let local = tcp.local_addr().map_err(|e| e.to_string())?;
     let name = if server_name.is_empty() {
         ServerName::IpAddress(addr.ip().into())
@@ -176,7 +181,7 @@ pub async fn listen(
                     continue;
                 }
             };
-            crate::mark(&tcp);
+            super::tokio::mark(&tcp);
             let (acceptor, inner) = (acceptor.clone(), inner.clone());
             tokio::spawn(async move {
                 let stream = match tokio::time::timeout(

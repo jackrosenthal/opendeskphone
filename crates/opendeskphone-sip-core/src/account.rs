@@ -11,3 +11,15 @@ pub enum Transport {
     Tcp,
     Tls,
 }
+
+/// SDES SRTP for an account's calls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum SrtpMode {
+    #[default]
+    Off,
+    /// Offers SRTP and falls back to RTP when the peer refuses it (488);
+    /// answers whichever the peer offers.
+    Optional,
+    /// Offers and accepts only SRTP.
+    Required,
+}

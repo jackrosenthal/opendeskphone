@@ -1,22 +1,34 @@
-//! The user-agent core: one task that owns call-control policy and the
-//! store.  Dialogs, registration, and subscriptions are `rsipstack`'s
-//! dialog layer; helper tasks await its futures and post the outcomes back
-//! as [`Ev`]s, so nothing here needs a lock.
+//! The user-agent core: the state of accounts, calls, and subscriptions.
+//! Dialogs, registration, and subscriptions are `rsipstack`'s dialog
+//! layer; helper jobs await its futures and post the outcomes back as
+//! [`Ev`]s, and the core reports to the application as [`UaEvent`]s.
 
-use crate::config::{AccountConfig, SipConfig};
-use crate::media::{MediaControl, MediaEvent};
-use crate::sdp::{Crypto, Negotiated, Sdp};
+use crate::config::{AccountConfig, LocalCalls, UaConfig};
+use crate::jobs::{Mail, Queue};
+use crate::sdp::{Crypto, Sdp, SrtpPolicy};
+use crate::ua::CallStatus;
 use crate::util::{self, NameAddr, SipUri};
-use crate::{IncomingMessage, OutMessage, Resolver};
-use opendeskphone_state::{
-    AccountId, Blink, CallId, Envelope, Keys, LampColor, LampState, LineKey, LineKeyBinding,
-    RapidDialKey, Store, Subsystem, Transport,
+use crate::{
+    AccountId, CallId, IncomingMessage, Media, MediaOffer, Resolver, ServerEvent, SrtpMode,
+    T38Media, Transport, UaEvent,
 };
+use alloc::boxed::Box;
+use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::sync::Arc;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::cell::RefCell;
+use core::time::Duration;
+use embassy_sync::blocking_mutex::Mutex;
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use rsipstack::dialog::authenticate::{Credential, handle_client_authenticate};
-use rsipstack::dialog::dialog::{DialogState, DialogStateSender, TransactionHandle};
+use rsipstack::dialog::dialog::{DialogStateSender, TransactionHandle};
 use rsipstack::dialog::dialog_layer::DialogLayer;
 use rsipstack::dialog::invite_dialog::InviteDialog;
 use rsipstack::dialog::registration::Registration;
+#[cfg(feature = "subscriptions")]
 use rsipstack::dialog::subscription::ClientSubscriptionDialog;
 use rsipstack::sip::prelude::HeadersExt;
 use rsipstack::sip::{Header, Request, Response, StatusCode, Uri};
@@ -24,9 +36,19 @@ use rsipstack::transaction::endpoint::EndpointInnerRef;
 use rsipstack::transaction::key::{TransactionKey, TransactionRole};
 use rsipstack::transaction::transaction::{Transaction, TransactionEventSender};
 use rsipstack::transport::SipAddr;
-use std::sync::Arc;
-use std::time::Duration;
-use tokio::sync::{mpsc, oneshot};
+
+/// State the core shares with the stack's inspectors.
+pub(crate) type Shared<T> = Arc<Mutex<CriticalSectionRawMutex, RefCell<T>>>;
+
+pub(crate) fn shared<T>(v: T) -> Shared<T> {
+    Arc::new(Mutex::new(RefCell::new(v)))
+}
+
+/// Where the core sends a result that someone outside waits for.
+pub(crate) type Reply<T> = Box<dyn FnOnce(T) + Send>;
+
+/// How long an ended call's dialog stays matched, for retransmissions.
+const LINGER: Duration = Duration::from_secs(32);
 
 /// The outcome of one REGISTER exchange.
 pub(crate) struct RegOutcome {
@@ -37,13 +59,12 @@ pub(crate) struct RegOutcome {
     pub min_expires: Option<u32>,
     /// Our address as the registrar saw it (Via `received`/`rport`).
     pub public: Option<rsipstack::sip::HostWithPort>,
+    /// The far end of the TCP or TLS connection the exchange used.
+    pub flow: Option<SipAddr>,
 }
 
-/// Everything that can happen to the core.
+/// What the core's jobs report.
 pub(crate) enum Ev {
-    Cmd(Envelope),
-    Incoming(Transaction),
-    Dialog(DialogState),
     InviteDone {
         call: CallId,
         result: Result<Option<Response>, String>,
@@ -51,6 +72,8 @@ pub(crate) enum Ev {
     ReinviteDone {
         call: CallId,
         hold: bool,
+        /// The offer was a switch to (or a refresh of) T.38.
+        t38: bool,
         result: Result<Option<Response>, String>,
     },
     ReferDone {
@@ -73,20 +96,15 @@ pub(crate) enum Ev {
         generation: u64,
         outcome: RegOutcome,
     },
+    #[cfg(feature = "subscriptions")]
     Subscribed {
         sub: u32,
         generation: u64,
         result: Result<Option<Response>, String>,
     },
     Timer(Timer),
-    Media(MediaEvent),
-    Reconfigure(Box<SipConfig>),
-    SendMessage {
-        msg: OutMessage,
-        reply: oneshot::Sender<Result<u16, String>>,
-    },
-    Subscribe(mpsc::UnboundedSender<IncomingMessage>),
-    Shutdown(oneshot::Sender<()>),
+    /// A TCP or TLS connection to this address closed.
+    FlowClosed(SipAddr),
 }
 
 #[derive(Clone, Debug)]
@@ -99,19 +117,17 @@ pub(crate) enum Timer {
         acct: AccountId,
         generation: u64,
     },
+    StreamKeepalive {
+        generation: u64,
+    },
+    #[cfg(feature = "subscriptions")]
     Subscribe {
         sub: u32,
         generation: u64,
     },
-    NoAnswer {
-        call: CallId,
-    },
+    /// Forget an ended call.
     Linger {
         call: CallId,
-    },
-    /// Back to the first rapid-dial page, unless the page changed since.
-    PageReturn {
-        generation: u64,
     },
     /// Retry a hold change that could not be sent yet.
     HoldRetry {
@@ -127,7 +143,6 @@ pub(crate) enum Timer {
         call: CallId,
         generation: u64,
     },
-    Heartbeat,
 }
 
 /// Registration state of one account.  The REGISTER exchanges themselves
@@ -140,19 +155,14 @@ pub(crate) struct Acct {
     pub generation: u64,
     pub fails: u32,
     pub registered: bool,
-    pub reg: Arc<tokio::sync::Mutex<Registration>>,
+    pub reg: Arc<embassy_sync::mutex::Mutex<CriticalSectionRawMutex, Registration>>,
     /// The address the registrar sees us at, for NAT-aware Contacts.
     pub public: Option<rsipstack::sip::HostWithPort>,
+    /// The far end of the registration's TCP or TLS connection.
+    pub flow: Option<SipAddr>,
     /// The host of the last successful registration (`true`: the
     /// alternate), to notice a change of server.
     pub served_by_alt: Option<bool>,
-}
-
-/// A REFER we received and are acting on: progress NOTIFYs go back on the
-/// referring call's dialog.
-#[derive(Clone, Debug)]
-pub(crate) struct ReferFrom {
-    pub call: CallId,
 }
 
 pub(crate) struct CallRt {
@@ -167,15 +177,23 @@ pub(crate) struct CallRt {
     /// Incoming and unanswered: the transaction's response channel and
     /// request, for the one response the layer cannot build (a redirect).
     pub server: Option<(TransactionEventSender, Request)>,
-    pub rtp_port: u16,
+    /// Ours; an incoming call has it once answered.
+    pub media: MediaOffer,
     pub session_id: u64,
     pub sdp_version: u64,
     /// Our outstanding offer.
     pub offer: Option<Sdp>,
     /// Their offer, kept until we answer.
     pub remote_offer: Option<Sdp>,
+    pub srtp_mode: SrtpMode,
+    /// SRTP in the offers we make now.
+    pub srtp: SrtpPolicy,
     pub key_material: Option<Crypto>,
-    pub neg: Option<Negotiated>,
+    pub neg: Option<Media>,
+    /// The T.38 stream that replaced the audio.
+    pub t38: Option<T38Media>,
+    /// A switch to T.38 waits for a re-INVITE to finish.
+    pub t38_wanted: bool,
     pub local_hold: bool,
     pub remote_hold: bool,
     /// A re-INVITE of ours is in flight.
@@ -187,14 +205,21 @@ pub(crate) struct CallRt {
     pub hold_wanted: Option<bool>,
     pub answered: bool,
     pub ended: bool,
-    pub alert_info: String,
-    pub refer_from: Option<ReferFrom>,
+    /// A REFER of ours is in progress.
+    pub transferring: bool,
+    /// The consultation call of our attended transfer.
+    pub consult: Option<CallId>,
+    /// Incoming with Replaces: the call it takes over once answered.
+    pub replaced: Option<CallId>,
+    /// The call whose REFER this call follows.
+    pub refer_from: Option<CallId>,
     pub replaces: Option<String>,
     pub referred_by: Option<String>,
     /// Headers an app asked for on the INVITE (kept for a retry).
     pub extra_headers: Vec<(String, String)>,
-    /// A 3xx was followed already.
-    pub redirected: bool,
+    /// The INVITE was sent again already (a 3xx, a 422, or a 488 to
+    /// optional SRTP).
+    pub retried: bool,
     /// The other party's URI (as dialed, or their From).
     pub peer: String,
     /// The session timer in force, if any, and the generation of its
@@ -209,14 +234,15 @@ pub(crate) struct CallRt {
     pub peer_update: bool,
 }
 
+#[cfg(feature = "subscriptions")]
 pub(crate) enum SubKind {
-    /// `presence` event for a BLF entry: the contact's line state and the
-    /// user's status in one document.  As on stock, this is the only
-    /// subscription a watched contact has.
+    /// `presence` event for a watched contact: the contact's line state
+    /// and the user's status in one document.
     Blf(String),
     Mwi,
 }
 
+#[cfg(feature = "subscriptions")]
 pub(crate) struct Sub {
     pub id: u32,
     pub kind: SubKind,
@@ -231,37 +257,50 @@ pub(crate) struct Sub {
 }
 
 pub(crate) struct Core {
-    pub store: Store,
-    pub cfg: SipConfig,
-    pub media: Arc<dyn MediaControl>,
+    pub cfg: UaConfig,
     pub resolver: Arc<dyn Resolver>,
     pub inner: EndpointInnerRef,
     pub layer: Arc<DialogLayer>,
     pub dialog_tx: DialogStateSender,
-    pub tx: mpsc::UnboundedSender<Ev>,
+    pub mail: Arc<Mail>,
+    pub events: Arc<Queue<UaEvent>>,
+    pub messages: Arc<Queue<IncomingMessage>>,
     pub local_port: u16,
     pub accts: Vec<Acct>,
     pub calls: Vec<CallRt>,
+    #[cfg(feature = "subscriptions")]
     pub subs: Vec<Sub>,
+    #[cfg(feature = "subscriptions")]
     pub next_sub: u32,
-    pub conference: Vec<CallId>,
-    pub last_dialed: Option<(String, Option<AccountId>)>,
-    pub listeners: Vec<mpsc::UnboundedSender<IncomingMessage>>,
-    pub park_extension: String,
+    pub next_call: u32,
     /// Call-IDs of CANCELs that said the call was answered elsewhere.
-    pub elsewhere: Arc<std::sync::Mutex<Vec<String>>>,
-    pub streams: Arc<std::sync::Mutex<Streams>>,
+    pub elsewhere: Shared<Vec<String>>,
+    pub streams: Shared<Streams>,
     /// Calls from before the last change of address, by Call-ID, with the
     /// address their Contact now names.
-    pub moved:
-        Arc<std::sync::Mutex<std::collections::HashMap<String, rsipstack::sip::HostWithPort>>>,
-    /// The UDP signaling socket, kept to mark it again.
-    pub udp: Arc<tokio::net::UdpSocket>,
+    pub moved: Shared<BTreeMap<String, rsipstack::sip::HostWithPort>>,
+    pub transports: Arc<dyn crate::transport::Transports>,
+    /// Counts the stream keepalive timer's restarts; 0 before the first.
+    pub keepalive: u64,
     /// Stream ports we accept connections on.
     pub tcp_listening: Option<u16>,
     pub tls_listening: Option<u16>,
-    /// Counts rapid-dial page changes, for the return-to-first-page timer.
-    pub page_changes: u64,
+    /// The addresses of the accounts' servers and outbound proxies, each
+    /// with whether its account registers, for [`LocalCalls`]; and the
+    /// generation of the configuration they were resolved for.
+    pub servers: Shared<(u64, Vec<(core::net::IpAddr, bool)>)>,
+    pub servers_generation: u64,
+}
+
+/// The address a request came from: its top Via's `received`, else the
+/// Via's host.
+fn source_ip(req: &Request) -> Option<core::net::IpAddr> {
+    let via = req.via_header().ok()?;
+    let (_, at) = rsipstack::transport::SipConnection::parse_target_from_via(via).ok()?;
+    match at.host {
+        rsipstack::sip::Host::IpAddr(ip) => Some(ip),
+        rsipstack::sip::Host::Domain(_) => None,
+    }
 }
 
 pub(crate) fn sip_transport(t: Transport) -> rsipstack::sip::Transport {
@@ -288,11 +327,16 @@ pub(crate) fn transport_param(t: Transport) -> &'static str {
 impl Core {
     /// Posts `t` after `d`.
     pub fn after(&self, d: Duration, t: Timer) {
-        let tx = self.tx.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(d).await;
-            let _ = tx.send(Ev::Timer(t));
-        });
+        self.mail.after(d, t);
+    }
+
+    pub fn emit(&self, ev: UaEvent) {
+        self.events.push(ev);
+    }
+
+    pub fn new_call_id(&mut self) -> CallId {
+        self.next_call += 1;
+        CallId(self.next_call)
     }
 
     pub fn acct(&self, id: AccountId) -> Option<&Acct> {
@@ -308,15 +352,32 @@ impl Core {
         self.calls.iter_mut().find(|c| c.id == id)
     }
 
+    pub fn status(c: &CallRt) -> CallStatus {
+        CallStatus {
+            outgoing: c.outgoing,
+            answered: c.answered,
+            ended: c.ended,
+            local_hold: c.local_hold,
+            remote_hold: c.remote_hold,
+            holding: c.local_hold || c.hold_wanted == Some(true),
+            media: c.neg.is_some(),
+            dtmf_events: c
+                .neg
+                .as_ref()
+                .is_some_and(|n| n.telephone_event_tx_pt.is_some()),
+            redirectable: c.server.is_some(),
+        }
+    }
+
     pub fn local_hostport(&self) -> String {
         match self.cfg.local_ip {
-            std::net::IpAddr::V4(a) => format!("{a}:{}", self.local_port),
-            std::net::IpAddr::V6(a) => format!("[{a}]:{}", self.local_port),
+            core::net::IpAddr::V4(a) => format!("{a}:{}", self.local_port),
+            core::net::IpAddr::V6(a) => format!("[{a}]:{}", self.local_port),
         }
     }
 
     fn local_addr(&self) -> SipAddr {
-        SipAddr::from(std::net::SocketAddr::new(
+        SipAddr::from(core::net::SocketAddr::new(
             self.cfg.local_ip,
             self.local_port,
         ))
@@ -341,7 +402,7 @@ impl Core {
         public: Option<rsipstack::sip::HostWithPort>,
         t: Transport,
     ) -> Uri {
-        let local = SipAddr::from(std::net::SocketAddr::new(
+        let local = SipAddr::from(core::net::SocketAddr::new(
             self.cfg.local_ip,
             self.port_for(t),
         ));
@@ -550,7 +611,7 @@ impl Core {
     /// Answers a transaction that belongs to no dialog and keeps it alive
     /// until it has absorbed retransmissions (and the ACK of an INVITE).
     pub fn reply(&self, mut tx: Transaction, code: u16, headers: Vec<Header>) {
-        tokio::spawn(async move {
+        self.mail.spawn(async move {
             if let Err(e) = tx.reply_with(StatusCode::from(code), headers, None).await {
                 log::debug!("sip: could not answer: {e}");
             }
@@ -568,7 +629,7 @@ impl Core {
         headers: Vec<Header>,
         body: Option<Vec<u8>>,
     ) {
-        tokio::spawn(async move {
+        self.mail.spawn(async move {
             let headers = (!headers.is_empty()).then_some(headers);
             if handle
                 .respond(StatusCode::from(code), headers, body)
@@ -582,7 +643,7 @@ impl Core {
 
     /// Lets the layer run a request that matched one of its dialogs.
     pub fn dispatch(&self, mut dialog: rsipstack::dialog::dialog::Dialog, mut tx: Transaction) {
-        tokio::spawn(async move {
+        self.mail.spawn(async move {
             if let Err(e) = dialog.handle(&mut tx).await {
                 log::debug!("sip: dialog request failed: {e}");
             }
@@ -596,139 +657,12 @@ impl Core {
 
     // ------------------------------------------------------------- state
 
-    /// Recomputes line keys, rapid-dial keys, and the message lamp.
-    pub fn sync_keys(&self) {
-        let model = self.cfg.model;
-        let calls = self.store.get::<opendeskphone_state::Calls>();
-        let presence = self.store.get::<opendeskphone_state::Presence>();
-        let mwi = self.store.get::<opendeskphone_state::Mwi>();
-        let mut line_keys = Vec::new();
-        for i in 0..model.lines() {
-            let id = AccountId(i);
-            let mut key = LineKey {
-                index: i,
-                ..Default::default()
-            };
-            if let Some(a) = self.acct(id) {
-                key.binding = LineKeyBinding::Account(id);
-                key.label = if a.cfg.label.is_empty() {
-                    a.cfg.user.clone()
-                } else {
-                    a.cfg.label.clone()
-                };
-                let mine: Vec<_> = calls.visible().filter(|c| c.account == id).collect();
-                key.calls = mine.iter().map(|c| c.id).collect();
-                use opendeskphone_state::CallState as S;
-                key.lamp = if mine.iter().any(|c| c.state == S::Ringing) {
-                    LampState::blinking(LampColor::Green, Blink::Fast)
-                } else if mine.iter().any(|c| {
-                    matches!(
-                        c.state,
-                        S::Active
-                            | S::Dialing
-                            | S::Proceeding
-                            | S::Ringback { .. }
-                            | S::Transferring
-                    )
-                }) {
-                    LampState::solid(LampColor::Green)
-                } else if mine.iter().any(|c| c.state.is_held()) {
-                    LampState::blinking(LampColor::Red, Blink::Slow)
-                } else {
-                    LampState::OFF
-                };
-            }
-            line_keys.push(key);
-        }
-        // The BLF and rapid-dial items, where stock puts them.
-        let layout = crate::keys::layout(
-            model,
-            self.accts.len(),
-            self.cfg.page_line_keys,
-            &self.cfg.blf,
-        );
-        let lamp_of = |entry: &str| {
-            presence
-                .get(entry)
-                .map_or(LampState::OFF, |e| e.state.lamp())
-        };
-        let pages = layout.pages;
-        let mut rapid = Vec::new();
-        for (page, slots) in layout.side.iter().take(pages as usize).enumerate() {
-            for (index, slot) in slots.iter().enumerate() {
-                if let crate::keys::Slot::Item(i) = slot {
-                    let b = &self.cfg.blf[*i];
-                    rapid.push(RapidDialKey {
-                        index: index as u8,
-                        page: page as u8,
-                        entry: b.id.clone(),
-                        label: b.label.clone(),
-                        number: b.number.clone(),
-                        lamp: lamp_of(&b.id),
-                    });
-                }
-            }
-        }
-        // Line keys the accounts leave free, page by page.
-        let line_pages: Vec<Vec<LineKey>> = layout
-            .line
-            .iter()
-            .take(pages as usize)
-            .map(|slots| {
-                let mut keys = line_keys.clone();
-                for (key, slot) in keys.iter_mut().zip(slots) {
-                    if let (LineKeyBinding::Unused, crate::keys::Slot::Item(i)) =
-                        (&key.binding, slot)
-                    {
-                        let b = &self.cfg.blf[*i];
-                        key.binding = LineKeyBinding::Blf(b.id.clone());
-                        key.label = b.label.clone();
-                        key.lamp = lamp_of(&b.id);
-                    }
-                }
-                keys
-            })
-            .collect();
-        // The message lamp is stock's activity light: the strongest of
-        // new voicemail, an alerting call, and a call in progress.  Held
-        // calls count for nothing.
-        let message_lamp = {
-            use opendeskphone_state::CallState as S;
-            let act = &self.cfg.activity;
-            if calls.visible().any(|c| {
-                matches!(
-                    c.state,
-                    S::Active | S::Dialing | S::Proceeding | S::Ringback { .. } | S::Transferring
-                )
-            }) {
-                act.active
-            } else if calls.visible().any(|c| c.state == S::Ringing) {
-                act.ringing
-            } else if mwi.any_waiting() {
-                act.new_vm
-            } else {
-                LampState::OFF
-            }
-        };
-        self.store.update::<Keys, _>(|k| {
-            if k.rapid_page >= pages.max(1) {
-                k.rapid_page = 0;
-            }
-            k.line_keys = line_pages
-                .get(k.rapid_page as usize)
-                .cloned()
-                .unwrap_or(line_keys);
-            k.rapid_dial = rapid;
-            k.rapid_pages = pages;
-            k.message_lamp = message_lamp;
-        });
-    }
-
-    /// The server event name a request carries.  Stock's app engine takes
-    /// it from `X-Digium-Event-Name`, `X-Event-Name`, or `X-Event-Type`
-    /// (the last one present wins).
-    pub fn event_name(req: &Request) -> Option<String> {
-        req.headers
+    /// The application event a request carries.  Stock's app engine takes
+    /// its name from `X-Digium-Event-Name`, `X-Event-Name`, or
+    /// `X-Event-Type` (the last one present wins).
+    pub fn server_event(req: &Request, method: &str) -> Option<ServerEvent> {
+        let name = req
+            .headers
             .iter()
             .filter(|h| {
                 ["x-digium-event-name", "x-event-name", "x-event-type"]
@@ -737,36 +671,7 @@ impl Core {
             })
             .map(|h| h.value().trim().to_string())
             .filter(|v| !v.is_empty())
-            .last()
-    }
-
-    /// What the configuration says to do with an incoming call by the
-    /// event name it carries.  Stock's phone side reads the name from
-    /// `X-Event-Name`, `X-Digium-Event-Name`, or
-    /// `X-Digium-AppServer-Event-Name` (not from `X-Event-Type`).
-    pub fn event_action(&self, req: &Request) -> Option<crate::config::EventAction> {
-        [
-            "X-Event-Name",
-            "X-Digium-Event-Name",
-            "X-Digium-AppServer-Event-Name",
-        ]
-        .iter()
-        .filter_map(|n| util::header(&req.headers, n))
-        .find_map(|name| {
-            self.cfg
-                .events
-                .iter()
-                .find(|(id, _)| id == name.trim())
-                .map(|(_, a)| *a)
-        })
-    }
-
-    /// A server event carried on a call's INVITE or on an INFO in its
-    /// dialog, passed on for apps.
-    pub fn emit_push(&self, req: &Request, method: &str, call: opendeskphone_state::CallId) {
-        let Some(name) = Self::event_name(req) else {
-            return;
-        };
+            .last()?;
         let kind = util::header(&req.headers, "X-Event-Type")
             .unwrap_or("")
             .trim();
@@ -777,22 +682,79 @@ impl Core {
             None if !sdp => String::from_utf8_lossy(&req.body).into_owned(),
             None => String::new(),
         };
-        log::info!("sip: event {name} on {method} for call {}", call.0);
-        self.store.emit(opendeskphone_state::Event::CallPush {
+        Some(ServerEvent {
             name,
             kind: kind.to_string(),
             data,
             method: method.to_string(),
-            call,
-        });
-    }
-
-    pub fn heartbeat(&self) {
-        self.store.heartbeat(Subsystem::Sip);
+        })
     }
 
     /// The account an incoming out-of-dialog request is for: the one whose
     /// user matches the request URI or To, else the first.
+    /// Resolves the accounts' servers and outbound proxies for
+    /// [`Self::takes_call`].
+    pub fn resolve_servers(&mut self) {
+        self.servers_generation += 1;
+        let generation = self.servers_generation;
+        let servers = self.servers.clone();
+        let store = move |found| {
+            servers.lock(|s| {
+                let mut s = s.borrow_mut();
+                if s.0 < generation {
+                    *s = (generation, found);
+                }
+            })
+        };
+        if self.cfg.local_calls == LocalCalls::Any {
+            return store(Vec::new());
+        }
+        let mut targets = Vec::new();
+        for a in &self.accts {
+            let registers = a.cfg.register;
+            for h in core::iter::once(&a.cfg.primary).chain(&a.cfg.alternate) {
+                if !h.server.is_empty() {
+                    targets.push((h.server.clone(), h.effective_port(), h.transport, registers));
+                }
+            }
+            let proxy = Some(&a.cfg.outbound_proxy)
+                .filter(|p| !p.is_empty())
+                .and_then(|p| SipUri::parse(&format!("sip:{p}")));
+            if let Some(u) = proxy {
+                let t = a.cfg.primary.transport;
+                targets.push((u.host, u.port.unwrap_or(5060), t, registers));
+            }
+        }
+        let resolver = self.resolver.clone();
+        self.mail.spawn(async move {
+            let mut found = Vec::new();
+            for (host, port, t, registers) in targets {
+                match resolver.resolve(&host, port, t).await {
+                    Ok(addr) => found.push((addr.ip(), registers)),
+                    Err(e) => log::warn!("sip: {e}: its calls count as local calls"),
+                }
+            }
+            store(found);
+        });
+    }
+
+    /// Whether `req`, a call, comes from where [`LocalCalls`] allows.
+    pub fn takes_call(&self, req: &Request) -> bool {
+        let rule = self.cfg.local_calls;
+        if rule == LocalCalls::Any {
+            return true;
+        }
+        let Some(from) = source_ip(req) else {
+            return false;
+        };
+        self.servers.lock(|s| {
+            s.borrow()
+                .1
+                .iter()
+                .any(|&(ip, registers)| ip == from && (registers || rule == LocalCalls::Servers))
+        })
+    }
+
     pub fn account_for(&self, req: &Request) -> Option<AccountId> {
         let ruri_user = SipUri::parse(&req.uri.to_string())
             .map(|u| u.user)
@@ -807,6 +769,110 @@ impl Core {
             .or(self.accts.first())
             .map(|a| a.cfg.id)
     }
+
+    /// Forgets the stream connections, after a change of address.
+    pub fn drop_streams(&mut self) {
+        let layer = &self.inner.transport_layer;
+        let open = self.streams.lock(|s| {
+            let mut streams = s.borrow_mut();
+            streams.ours.clear();
+            core::mem::take(&mut streams.open)
+        });
+        for conn in open {
+            layer.remove_connection(&conn);
+            self.mail.spawn(async move {
+                let _ = conn.close().await;
+            });
+        }
+    }
+
+    pub fn handle(&mut self, ev: Ev) {
+        match ev {
+            Ev::InviteDone { call, result } => self.on_invite_done(call, result),
+            Ev::ReinviteDone {
+                call,
+                hold,
+                t38,
+                result,
+            } => self.on_reinvite_done(call, hold, t38, result),
+            Ev::ReferDone { call, result } => self.on_refer_done(call, result),
+            Ev::RefreshDone {
+                call,
+                generation,
+                result,
+            } => self.on_refresh_done(call, generation, result),
+            Ev::AckBody { call, body } => self.on_ack_body(call, &body),
+            Ev::Registered {
+                acct,
+                generation,
+                outcome,
+            } => self.on_registered(acct, generation, outcome),
+            #[cfg(feature = "subscriptions")]
+            Ev::Subscribed {
+                sub,
+                generation,
+                result,
+            } => self.on_subscribed(sub, generation, result),
+            Ev::Timer(t) => match t {
+                Timer::Register { acct, generation } => self.on_register_timer(acct, generation),
+                Timer::Keepalive { acct, generation } => self.on_keepalive_timer(acct, generation),
+                Timer::StreamKeepalive { generation } => self.on_stream_keepalive(generation),
+                #[cfg(feature = "subscriptions")]
+                Timer::Subscribe { sub, generation } => self.on_subscribe_timer(sub, generation),
+                Timer::Linger { call } => self.on_linger(call),
+                Timer::HoldRetry { call } => self.on_hold_retry(call),
+                Timer::SessionRefresh { call, generation } => {
+                    self.on_session_refresh(call, generation)
+                }
+                Timer::SessionExpire { call, generation } => {
+                    self.on_session_expire(call, generation)
+                }
+            },
+            Ev::FlowClosed(addr) => self.on_flow_closed(&addr),
+        }
+    }
+
+    /// A new server transaction: the dialog layer takes what belongs to
+    /// one of its dialogs; the rest is ours.
+    pub fn on_incoming(&mut self, tx: Transaction) {
+        use rsipstack::sip::Method as M;
+        if let Some(dialog) = self.layer.match_dialog(&tx) {
+            return self.dispatch(dialog, tx);
+        }
+        match tx.original.method.clone() {
+            M::Invite => self.on_invite(tx),
+            M::Ack | M::Cancel => {}
+            M::Notify => self.on_stray_notify(tx),
+            M::Message => {
+                self.deliver_message(&tx.original.clone());
+                self.reply(tx, 200, Vec::new());
+            }
+            M::Options => {
+                let headers = vec![
+                    Core::allow(),
+                    rsipstack::sip::Header::Accept("application/sdp".to_string().into()),
+                ];
+                self.reply(tx, 200, headers);
+            }
+            M::Bye | M::Update | M::Info | M::Refer => self.reply(tx, 481, Vec::new()),
+            M::Subscribe => self.reply(tx, 489, Vec::new()),
+            _ => self.reply(tx, 405, Vec::new()),
+        }
+    }
+
+    /// Forgets an ended call once retransmissions are over.
+    fn on_linger(&mut self, id: CallId) {
+        if let Some(c) = self.call(id).filter(|c| c.ended) {
+            self.layer.remove_dialog(&c.dialog.id());
+            let call_id = c.key.0.clone();
+            self.moved.lock(|m| m.borrow_mut().remove(&call_id));
+            self.calls.retain(|c| c.id != id);
+        }
+    }
+
+    pub fn linger(&self, id: CallId) {
+        self.after(LINGER, Timer::Linger { call: id });
+    }
 }
 
 /// Notes CANCELs that carry `Reason: ...;text="Call completed elsewhere"`
@@ -815,9 +881,8 @@ impl Core {
 /// messages of [`Core::moved`] calls their new Contact (the layer keeps a
 /// dialog's Contact for good).
 pub(crate) struct Inspector {
-    pub elsewhere: Arc<std::sync::Mutex<Vec<String>>>,
-    pub moved:
-        Arc<std::sync::Mutex<std::collections::HashMap<String, rsipstack::sip::HostWithPort>>>,
+    pub elsewhere: Shared<Vec<String>>,
+    pub moved: Shared<BTreeMap<String, rsipstack::sip::HostWithPort>>,
 }
 
 impl rsipstack::transaction::endpoint::MessageInspector for Inspector {
@@ -832,7 +897,7 @@ impl rsipstack::transaction::endpoint::MessageInspector for Inspector {
             rsipstack::sip::SipMessage::Response(r) => &mut r.headers,
         };
         let moved = util::header(headers, "Call-ID")
-            .and_then(|id| self.moved.lock().unwrap().get(id).cloned());
+            .and_then(|id| self.moved.lock(|m| m.borrow().get(id).cloned()));
         if let Some(host) = moved {
             for h in headers.iter_mut() {
                 if let Header::Contact(c) = h {
@@ -857,11 +922,13 @@ impl rsipstack::transaction::endpoint::MessageInspector for Inspector {
                     .is_some_and(|r| r.to_ascii_lowercase().contains("elsewhere"))
             {
                 if let Some(id) = util::header(&req.headers, "Call-ID") {
-                    let mut list = self.elsewhere.lock().unwrap();
-                    if list.len() >= 16 {
-                        list.remove(0);
-                    }
-                    list.push(id.to_string());
+                    self.elsewhere.lock(|list| {
+                        let mut list = list.borrow_mut();
+                        if list.len() >= 16 {
+                            list.remove(0);
+                        }
+                        list.push(id.to_string());
+                    });
                 }
             }
         }
@@ -873,14 +940,14 @@ impl rsipstack::transaction::endpoint::MessageInspector for Inspector {
 pub(crate) struct Streams {
     /// Registrars (as `TCP host:port`) to which a TCP connection of ours,
     /// marked, is open.
-    pub ours: std::collections::HashSet<String>,
+    pub ours: BTreeSet<String>,
     /// Every stream connection the stack has open.
     pub open: Vec<rsipstack::transport::SipConnection>,
 }
 
 /// Keeps [`Streams`]: forgets our TCP connections when they close, so the
-/// next REGISTER opens (and marks) a new one.
-pub(crate) struct StreamWatch(pub Arc<std::sync::Mutex<Streams>>);
+/// next REGISTER opens (and marks) a new one, and tells the core.
+pub(crate) struct StreamWatch(pub Shared<Streams>, pub Arc<Mail>);
 
 #[async_trait::async_trait]
 impl rsipstack::transaction::endpoint::TransportEventInspector for StreamWatch {
@@ -893,21 +960,27 @@ impl rsipstack::transaction::endpoint::TransportEventInspector for StreamWatch {
                     b: &rsipstack::transport::SipConnection| {
             a.get_addr() == b.get_addr() && a.get_remote_addr() == b.get_remote_addr()
         };
-        let mut streams = self.0.lock().unwrap();
-        match &event {
-            E::New(conn) if conn.is_reliable() => streams.open.push(conn.clone()),
-            // One dropped at a change of address is no longer listed: its
-            // late close must not forget a newer connection to the same
-            // registrar.
-            E::Closed(conn) => {
-                if let Some(i) = streams.open.iter().position(|c| same(c, conn)) {
-                    streams.open.remove(i);
-                    if let Some(addr) = conn.get_remote_addr() {
+        let closed = self.0.lock(|streams| {
+            let mut streams = streams.borrow_mut();
+            match &event {
+                E::New(conn) if conn.is_reliable() => streams.open.push(conn.clone()),
+                // One dropped at a change of address is no longer listed: its
+                // late close must not forget a newer connection to the same
+                // registrar.
+                E::Closed(conn) => {
+                    if let Some(i) = streams.open.iter().position(|c| same(c, conn)) {
+                        streams.open.remove(i);
+                        let addr = conn.get_remote_addr()?;
                         streams.ours.remove(&addr.to_string());
+                        return Some(addr.clone());
                     }
                 }
+                _ => {}
             }
-            _ => {}
+            None
+        });
+        if let Some(addr) = closed {
+            self.1.post(Ev::FlowClosed(addr));
         }
         Some(event)
     }

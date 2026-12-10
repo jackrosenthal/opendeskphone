@@ -23,6 +23,7 @@ members = [
     "crates/opendeskphone-logs",
     "crates/opendeskphone-media",
     "crates/opendeskphone-net",
+    "crates/opendeskphone-platform",
     "crates/opendeskphone-recovery",
     "crates/opendeskphone-sip",
     "crates/opendeskphone-sip-core",

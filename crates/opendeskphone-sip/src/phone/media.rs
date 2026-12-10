@@ -5,34 +5,14 @@
 //! All methods must return quickly: they are called from the SIP task and
 //! are expected to post to the audio thread, not wait for it.
 
-use crate::sdp::SrtpSuite;
+use crate::Media;
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::cell::{Cell, RefCell};
+use embassy_sync::blocking_mutex::Mutex;
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use opendeskphone_state::{AudioPath, CallId, Codec, MediaStats, Tone};
-use std::net::SocketAddr;
-use std::sync::Mutex;
-
-/// One direction-complete stream description, from SDP negotiation.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StreamParams {
-    pub codec: Codec,
-    pub tx_pt: u8,
-    pub rx_pt: u8,
-    pub remote: SocketAddr,
-    pub ptime_ms: u16,
-    pub dtmf_tx_pt: Option<u8>,
-    pub dtmf_rx_pt: Option<u8>,
-    /// SDES keys: 16 bytes of master key then 14 of salt, per direction.
-    pub srtp: Option<StreamSrtp>,
-    /// Send our audio / play theirs.  Both false while held both ways.
-    pub send: bool,
-    pub recv: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StreamSrtp {
-    pub suite: SrtpSuite,
-    pub tx_key: [u8; 30],
-    pub rx_key: [u8; 30],
-}
 
 /// What the ringer should do for an alerting call.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -73,7 +53,7 @@ pub trait MediaControl: Send + Sync + 'static {
     /// port + 1).
     fn open(&self, call: CallId) -> Result<u16, String>;
     /// Starts or reconfigures the call's stream.
-    fn start(&self, call: CallId, params: &StreamParams) -> Result<(), String>;
+    fn start(&self, call: CallId, media: &Media) -> Result<(), String>;
     /// Stops the stream and releases the socket.
     fn close(&self, call: CallId);
     /// Sends one DTMF digit as RFC 4733 events on the call's stream.
@@ -95,7 +75,7 @@ pub trait MediaControl: Send + Sync + 'static {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MediaCall {
     Open(CallId),
-    Start(CallId, StreamParams),
+    Start(CallId, Media),
     Close(CallId),
     Dtmf(CallId, char),
     Connect(Vec<CallId>),
@@ -108,31 +88,33 @@ pub enum MediaCall {
 /// calls.  For tests and for running signaling without audio hardware.
 pub struct NullMedia {
     codecs: Vec<Codec>,
-    next_port: Mutex<u16>,
-    log: Mutex<Vec<MediaCall>>,
+    next_port: Mutex<CriticalSectionRawMutex, Cell<u16>>,
+    log: Mutex<CriticalSectionRawMutex, RefCell<Vec<MediaCall>>>,
 }
 
 impl NullMedia {
     pub fn new(codecs: Vec<Codec>, first_port: u16) -> Self {
         NullMedia {
             codecs,
-            next_port: Mutex::new(first_port),
-            log: Mutex::new(Vec::new()),
+            next_port: Mutex::new(Cell::new(first_port)),
+            log: Mutex::new(RefCell::new(Vec::new())),
         }
     }
     /// Everything asked so far.
     pub fn calls(&self) -> Vec<MediaCall> {
-        self.log.lock().unwrap().clone()
+        self.log.lock(|l| l.borrow().clone())
     }
     /// The latest `Start` parameters for a call.
-    pub fn last_start(&self, call: CallId) -> Option<StreamParams> {
-        self.log.lock().unwrap().iter().rev().find_map(|c| match c {
-            MediaCall::Start(id, p) if *id == call => Some(p.clone()),
-            _ => None,
+    pub fn last_start(&self, call: CallId) -> Option<Media> {
+        self.log.lock(|l| {
+            l.borrow().iter().rev().find_map(|c| match c {
+                MediaCall::Start(id, p) if *id == call => Some(p.clone()),
+                _ => None,
+            })
         })
     }
     fn push(&self, c: MediaCall) {
-        self.log.lock().unwrap().push(c);
+        self.log.lock(|l| l.borrow_mut().push(c));
     }
 }
 
@@ -151,13 +133,12 @@ impl MediaControl for NullMedia {
     }
     fn open(&self, call: CallId) -> Result<u16, String> {
         self.push(MediaCall::Open(call));
-        let mut p = self.next_port.lock().unwrap();
-        let port = *p;
-        *p = p.wrapping_add(2).max(1024);
-        Ok(port)
+        Ok(self
+            .next_port
+            .lock(|p| p.replace(p.get().wrapping_add(2).max(1024))))
     }
-    fn start(&self, call: CallId, params: &StreamParams) -> Result<(), String> {
-        self.push(MediaCall::Start(call, params.clone()));
+    fn start(&self, call: CallId, media: &Media) -> Result<(), String> {
+        self.push(MediaCall::Start(call, media.clone()));
         Ok(())
     }
     fn close(&self, call: CallId) {

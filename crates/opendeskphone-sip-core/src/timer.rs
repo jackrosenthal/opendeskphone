@@ -7,7 +7,9 @@
 //! values here are PJSIP's defaults: timers supported but not required,
 //! `Session-Expires: 1800`, and `Min-SE: 90`.
 
-use std::time::Duration;
+use alloc::format;
+use alloc::string::{String, ToString};
+use core::time::Duration;
 
 /// Who sends the refreshes, in the terms of one request: its sender
 /// (`uac`) or its receiver (`uas`).

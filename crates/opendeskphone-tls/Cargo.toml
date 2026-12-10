@@ -1,6 +1,6 @@
 [package]
 name = "opendeskphone-tls"
-description = "Open Desk Phone: the TLS client policy and the web server's self-signed certificate, without std"
+description = "Open Desk Phone: the TLS client policy, the web server's self-signed certificate, and TLS over any platform TCP stream"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,11 +10,14 @@ publish = false
 [features]
 # The P-256 self-signed certificate and the web server's configuration.
 certificate = ["dep:const-oid", "dep:der", "dep:p256", "dep:rustls-rustcrypto", "dep:x509-cert"]
+# Unbuffered TLS over `opendeskphone_platform::TcpStream`.
+stream = ["dep:opendeskphone-platform"]
 
 [dependencies]
 const-oid = { version = "0.10", default-features = false, features = ["db"], optional = true }
 der = { version = "0.8", default-features = false, features = ["alloc"], optional = true }
 log = { version = "0.4", default-features = false }
+opendeskphone-platform = { path = "../opendeskphone-platform", optional = true }
 p256 = { version = "0.14", default-features = false, features = ["alloc", "ecdsa", "pkcs8"], optional = true }
 rustls = { version = "0.23.48", default-features = false, features = ["tls12"] }
 rustls-rustcrypto = { version = "0.1.0-pre.0", default-features = false, features = ["alloc", "tls12"], optional = true }

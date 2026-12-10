@@ -349,3 +349,41 @@ async fn register_failover_subscribe_message() {
     })
     .await;
 }
+
+/// With SIP over UDP off, nothing goes out over UDP; switched back on, the
+/// account registers at once.
+#[tokio::test(flavor = "current_thread")]
+async fn udp_switch() {
+    let server = Server::start(Box::new(|m: &Msg| {
+        vec![m.reply(
+            200,
+            "OK",
+            &[("Contact", m.header("Contact").unwrap_or("").to_string())],
+            "",
+        )]
+    }))
+    .await;
+    let mut cfg = base_config();
+    let mut a = AccountConfig::new(AccountId(0), "100", "secret", "127.0.0.1");
+    a.primary.port = server.addr.port();
+    a.mwi_subscribe = false;
+    cfg.accounts.push(a);
+    cfg.udp = false;
+    let p = phone_with("100", cfg.clone(), 4100).await;
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    assert!(server.requests("REGISTER").is_empty());
+
+    cfg.udp = true;
+    p.handle.reconfigure(cfg);
+    wait("registration", || {
+        matches!(
+            p.store
+                .get::<Accounts>()
+                .get(AccountId(0))
+                .map(|a| a.registration.clone()),
+            Some(Registration::Registered { .. })
+        )
+        .then_some(())
+    })
+    .await;
+}

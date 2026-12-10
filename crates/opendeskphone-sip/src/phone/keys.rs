@@ -22,7 +22,9 @@
 //!   written to its key on every page, replacing what was there.
 //! - A blank item reserves its key.
 
-use crate::config::{BlfConfig, BlfLocation};
+use super::config::{BlfConfig, BlfLocation};
+use alloc::vec;
+use alloc::vec::Vec;
 use opendeskphone_state::{Family, Model};
 
 /// What one key slot holds.
@@ -139,6 +141,8 @@ pub fn layout(model: Model, accounts: usize, page_line_keys: bool, items: &[BlfC
 #[cfg(test)]
 mod tests {
     use super::*;
+    use alloc::format;
+    use alloc::string::String;
     use opendeskphone_state::AccountId;
 
     fn item(location: BlfLocation, index: u8) -> BlfConfig {
