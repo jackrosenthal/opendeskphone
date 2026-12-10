@@ -146,6 +146,9 @@ pub struct Outgoing {
     /// A phone keeps the value it got with the document and skips the
     /// download when a VerifyResponse states the same value.
     pub md5: Vec<u8>,
+    /// `X-Digium-AppServer-Config-Format`: the settings format of the body
+    /// (see `crate::config::wire`).
+    pub config_format: Vec<u8>,
 }
 
 /// The MD5 of `data` as 32 lowercase hexadecimal digits: the form of
@@ -274,6 +277,7 @@ impl Outgoing {
                 (h::ORIGINATION_NETWORK, ctx.origination_network),
                 (h::HTTP_STATUS, &self.http_status),
                 (h::MD5, &self.md5),
+                (h::CONFIG_FORMAT, &self.config_format),
                 (h::ERROR_ID, &error_id),
             ] {
                 if let Some(value) = non_empty(value) {

@@ -50,13 +50,14 @@ pub struct WifiNetwork {
     pub dns: Vec<Ipv4Addr>,
 }
 
-fn valid_ssid(ssid: &[u8]) -> bool {
+/// 1 to 32 bytes of UTF-8 text without control characters.
+pub fn valid_ssid(ssid: &[u8]) -> bool {
     (1..=32).contains(&ssid.len())
         && std::str::from_utf8(ssid).is_ok_and(|s| !s.chars().any(char::is_control))
 }
 
 /// 8 to 63 printable ASCII characters, or a PSK as 64 hex digits.
-fn valid_passphrase(p: &[u8]) -> bool {
+pub fn valid_passphrase(p: &[u8]) -> bool {
     ((8..=63).contains(&p.len()) && p.iter().all(|c| (0x20..=0x7e).contains(c)))
         || (p.len() == 64 && p.iter().all(u8::is_ascii_hexdigit))
 }

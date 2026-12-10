@@ -1,0 +1,17 @@
+syntax = "proto3";
+
+package opendeskphone.config.v1;
+
+import "google/protobuf/descriptor.proto";
+
+extend google.protobuf.FieldOptions {
+  // Marks the field that names an item of a list.  A layer's list then
+  // merges item by item on this field instead of replacing the lower
+  // layer's whole list, and a setting path names the item by the field's
+  // value (`lines.2.call_waiting`).
+  bool key = 50000;
+  // Marks the `optional bool` of a keyed list's item that removes the
+  // item: a layer whose item sets it to true drops the lower layers' item
+  // of the same key.  Every keyed item has one.
+  bool remove = 50001;
+}

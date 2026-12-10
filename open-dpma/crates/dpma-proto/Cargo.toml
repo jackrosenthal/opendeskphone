@@ -25,10 +25,21 @@ std = [
     "rsa/std",
     "x509-cert/std",
 ]
+# The settings schema of Open Desk Phone devices (`config`): the message
+# types, layer merging, setting paths, and the table of stock setting IDs.
+# Builds without `std`.
+config = ["dep:buffa", "buffa/text", "dep:buffa-codegen", "dep:protox"]
+# Protobuf text format for the `config` types.
+config-text = ["config"]
+# Open DPMA's configuration (`config::server`), and reading it from
+# protobuf text format.
+server = ["config-text", "std", "dep:buffa-descriptor"]
 
 [dependencies]
 aes.workspace = true
 base64.workspace = true
+buffa = { version = "0.9", default-features = false, optional = true }
+buffa-descriptor = { version = "0.9", default-features = false, features = ["reflect", "std"], optional = true }
 cbc.workspace = true
 dpma-bytes = { workspace = true, default-features = false }
 getrandom = { workspace = true, optional = true }
@@ -43,8 +54,21 @@ sha1.workspace = true
 sha2.workspace = true
 x509-cert = { workspace = true, features = ["builder", "hazmat", "pem"] }
 
+[build-dependencies]
+buffa = { version = "0.9", default-features = false, features = ["std"], optional = true }
+buffa-codegen = { version = "0.9", optional = true }
+protox = { version = "0.10", optional = true }
+
 [dev-dependencies]
 # For the examples, which run the protocol over a SIP stack.
 rsipstack = "0.8.4"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
 rand_chacha.workspace = true
+
+[[test]]
+name = "config"
+required-features = ["config"]
+
+[[test]]
+name = "config_wire"
+required-features = ["config"]

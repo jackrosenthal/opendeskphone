@@ -25,6 +25,10 @@ pub const TOKEN_AUTH_REQUIREMENTS: &str = "X-Digium-AppServer-Token-Auth-Require
 pub const USERLIST_AUTH_REQUIREMENTS: &str = "X-Digium-AppServer-Userlist-Auth-Requirements";
 pub const HTTP_STATUS: &str = "X-Digium-AppServer-HTTP-Status";
 pub const MD5: &str = "X-Digium-AppServer-MD5";
+/// The settings formats of Open Desk Phone devices: in a request, the ones
+/// the device reads, comma-separated and best first; in a reply, the one
+/// the body is in.
+pub const CONFIG_FORMAT: &str = "X-Digium-AppServer-Config-Format";
 pub const EVENT_NAME: &str = "X-Event-Name";
 pub const EVENT_TYPE: &str = "X-Event-Type";
 pub const ORIGINATION_NETWORK: &str = "X-Origination-Network";

@@ -1,0 +1,52 @@
+syntax = "proto3";
+
+package opendeskphone.config.v1;
+
+// A contact list file (`Contacts.lists`).
+message ContactList {
+  repeated ContactGroup groups = 1;
+}
+
+message ContactGroup {
+  string id = 1;
+  string name = 2;
+  // The phone's user may change the group's contacts.
+  bool editable = 3;
+  repeated Contact contacts = 4;
+}
+
+message Contact {
+  string id = 1;
+  string prefix = 2;
+  string first_name = 3;
+  string second_name = 4;
+  string last_name = 5;
+  string suffix = 6;
+  string organization = 7;
+  string job_title = 8;
+  string location = 9;
+  string notes = 10;
+  // The account the contact is, on the same server.
+  string account_id = 11;
+  // e.g., "sip".
+  string contact_type = 12;
+  // The presence subscription's extension.
+  string subscribe_to = 13;
+  // A press on the contact's key while the contact rings picks the call
+  // up.
+  bool can_pickup_ringing = 14;
+  repeated ContactNumber numbers = 15;
+  repeated ContactEmail emails = 16;
+}
+
+message ContactNumber {
+  string dial = 1;
+  string label = 2;
+  bool primary = 3;
+}
+
+message ContactEmail {
+  string address = 1;
+  string label = 2;
+  bool primary = 3;
+}

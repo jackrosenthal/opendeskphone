@@ -1365,6 +1365,9 @@ version = "3.2.0"
 dependencies = [
  "aes 0.9.4",
  "base64 0.23.1",
+ "buffa",
+ "buffa-codegen",
+ "buffa-descriptor",
  "cbc 0.2.1",
  "dpma-bytes",
  "getrandom 0.4.3",
@@ -1372,6 +1375,7 @@ dependencies = [
  "md-5",
  "miniz_oxide 0.9.1",
  "once_cell",
+ "protox",
  "rand_chacha 0.10.0",
  "rsa 0.10.0",
  "rsipstack",

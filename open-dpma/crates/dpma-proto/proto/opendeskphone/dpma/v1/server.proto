@@ -1,0 +1,302 @@
+syntax = "proto3";
+
+// The configuration of Open DPMA in protobuf text format
+// (`open_dpma.txtpb`), in place of res_digium_phone.conf.  The objects are
+// those of res_digium_phone.conf.  What an object shares with the devices
+// is written in the devices' schema (`opendeskphone.config.v1`): a phone's
+// or a network's settings as `Config`, and SIP servers, firmware,
+// ringtones, alerts, and multicast pages as the device message of the same
+// thing.  The other options keep the names and meanings they have in
+// res_digium_phone.conf.
+package opendeskphone.dpma.v1;
+
+import "opendeskphone/config/v1/config.proto";
+
+message ServerConfig {
+  General general = 1;
+  repeated Phone phone = 2;
+  // A phone's `line` that names one of these is an external line.
+  repeated Line line = 3;
+  repeated Line external_line = 4;
+  repeated Network network = 5;
+  repeated Firmware firmware = 6;
+  repeated Ringtone ringtone = 7;
+  repeated Alert alert = 8;
+  repeated MulticastPage multicastpage = 9;
+  repeated Application application = 10;
+  repeated Translation translation = 11;
+}
+
+message General {
+  optional string globalpin = 1;
+  optional UserlistAuth userlist_auth = 2;
+  optional ConfigAuth config_auth = 3;
+  optional bool service_discovery_enabled = 4;
+  optional string service_name = 5;
+  // The server that service discovery announces (`server`, `port`, and
+  // `transport`); an absent `server` or `port` is `registration`'s.
+  opendeskphone.config.v1.Host mdns = 6;
+  optional string server_uuid = 7;
+  optional string file_directory = 8;
+  // The registration server (`server` and `port`) of the network that
+  // each phone has, named after the phone.
+  opendeskphone.config.v1.Host registration = 9;
+  optional string firmware_url_prefix = 10;
+  optional string firmware_package_directory = 11;
+  optional string pjsip_message_context = 12;
+  optional uint32 transaction_initial_threads = 13;
+  optional uint32 transaction_max_threads = 14;
+  optional uint32 message_delay = 15;
+  optional string appserver_certificate = 16;
+  optional string phone_ca_file = 17;
+  optional bool d80_stock_firmware_migration = 18;
+}
+
+enum UserlistAuth {
+  USERLIST_AUTH_UNSPECIFIED = 0;
+  USERLIST_AUTH_DISABLED = 1;
+  USERLIST_AUTH_GLOBALPIN = 2;
+}
+
+enum ConfigAuth {
+  CONFIG_AUTH_UNSPECIFIED = 0;
+  CONFIG_AUTH_DISABLED = 1;
+  CONFIG_AUTH_MAC = 2;
+  CONFIG_AUTH_PIN = 3;
+  CONFIG_AUTH_GLOBALPIN = 4;
+  CONFIG_AUTH_MAC_PIN = 5;
+  CONFIG_AUTH_MAC_GLOBALPIN = 6;
+}
+
+message Phone {
+  string name = 1;
+  optional string mac = 2;
+  // `voicemail`: the voicemail password of the first line.
+  optional string pin = 3;
+  optional string group_pin = 4;
+  optional string full_name = 5;
+  // The line slots, in order.
+  repeated string line = 6;
+  repeated string network = 7;
+  repeated string firmware = 8;
+  repeated string application = 9;
+  // Contact list files.
+  repeated string contact = 10;
+  // `ringtone` objects, or built-in ringtones (the first of which is the
+  // active ringtone when `config` sets no `audio.ringtone`).
+  repeated string ringtone = 11;
+  repeated string alert = 12;
+  repeated string multicastpage = 13;
+  // A stock firmware document that stock phones get in place of their
+  // configuration.
+  optional string config_file = 14;
+  optional string wallpaper_file = 15;
+  optional string palette_file = 16;
+  // A file of BLF items (`<blf_item>` elements).
+  optional string blf_items = 17;
+  optional string app_data_tenant = 18;
+  optional bool use_local_storage = 19;
+  optional bool send_to_vm = 20;
+  optional bool show_call_parking = 21;
+  // Applies over what the options above give the phone.  A network's
+  // `config` applies over this one where both set a setting.
+  opendeskphone.config.v1.Config config = 22;
+  // Setting paths the phone may not change, e.g., "display.brightness".
+  repeated string locked = 23;
+  StockPhone stock = 24;
+}
+
+// What only the stock firmware reads.
+message StockPhone {
+  optional bool show_call_log = 1;
+  optional bool can_forward_calls = 2;
+  optional bool record_own_calls = 3;
+  optional bool logout_enabled = 4;
+  // Hides the phone menu's preferences, and locks the display and sound
+  // settings.
+  optional bool lock_preferences = 5;
+  optional uint32 default_fontsize = 6;
+  optional bool display_mc_notification = 7;
+  optional string idle_company_text = 8;
+  optional bool small_clock = 9;
+  optional uint32 handshake_timeout = 10;
+  optional int32 handset_sidetone_db = 11;
+  optional int32 headset_sidetone_db = 12;
+  optional bool reset_call_volume = 13;
+  optional bool headset_answer = 14;
+  optional bool ring_headset_only = 15;
+  optional bool expansion_page_indicators_enabled = 16;
+  // A file merged into the contacts application's configuration.
+  optional string contacts_display_rules = 17;
+  repeated Logo logo = 18;
+  StockDot1x dot1x = 19;
+  OpenVpn openvpn = 20;
+}
+
+message Logo {
+  // e.g., "D65".
+  string model = 1;
+  string file = 2;
+}
+
+// What `opendeskphone.config.v1.Dot1x` does not have.
+message StockDot1x {
+  optional string method = 1;
+  optional string identity = 2;
+  optional string anonymous_identity = 3;
+  optional string password = 4;
+  optional string client_cert_url = 5;
+  optional string client_cert_value = 6;
+  optional string root_cert_url = 7;
+  optional string root_cert_value = 8;
+  optional string debug = 9;
+}
+
+message OpenVpn {
+  optional bool enable = 1;
+  optional string config_file_url = 2;
+  optional string config_file_value = 3;
+  optional string root_cert_url = 4;
+  optional string root_cert_value = 5;
+  optional string client_cert_url = 6;
+  optional string client_cert_value = 7;
+  optional string client_key_url = 8;
+  optional string client_key_value = 9;
+  optional string logging = 10;
+}
+
+message Line {
+  string name = 1;
+  optional string secret = 2;
+  optional string callerid = 3;
+  optional string mailbox = 4;
+  optional string exten = 5;
+  optional string context = 6;
+  optional string subscribecontext = 7;
+  optional string first_name = 8;
+  optional string last_name = 9;
+  optional string title = 10;
+  optional string line_label = 11;
+  optional string location = 12;
+  optional string digit_map = 13;
+  optional bool register = 14;
+  optional string userid = 15;
+  optional string authname = 16;
+  optional string voicemail_uri = 17;
+  optional string outboundproxy_address = 18;
+  optional uint32 outboundproxy_port = 19;
+  optional string plar_number = 20;
+  optional string tech = 21;
+  optional string pjsip_auth = 22;
+  // `transport`, `media_encryption`, and the registration timers.  An
+  // external line has its own `server` and `port`; an internal line
+  // registers to its network's.
+  opendeskphone.config.v1.Host primary = 23;
+  opendeskphone.config.v1.Host alternate = 24;
+}
+
+message Network {
+  string name = 1;
+  optional string alias = 2;
+  optional string cidr = 3;
+  // The registration server of the network's phones (`server`, `port`,
+  // and `transport`).
+  opendeskphone.config.v1.Host registration = 4;
+  opendeskphone.config.v1.Host alternate_registration = 5;
+  optional string file_url_prefix = 6;
+  optional string public_firmware_url_prefix = 7;
+  // The settings of phones on this network, e.g., `time.ntp_server`,
+  // `logging`, and `network.vlan`.
+  opendeskphone.config.v1.Config config = 8;
+  repeated string locked = 9;
+}
+
+message Firmware {
+  string name = 1;
+  // `model`, `version`, and `public`.  `url` is the file: a name under a
+  // network's `file_url_prefix`, or a URL.
+  opendeskphone.config.v1.Firmware firmware = 2;
+}
+
+message Ringtone {
+  string name = 1;
+  // `display` (absent: the name) and `file.url`: a name under a network's
+  // `file_url_prefix`, or a URL.
+  opendeskphone.config.v1.Tone tone = 2;
+}
+
+message Alert {
+  string name = 1;
+  opendeskphone.config.v1.Alert alert = 2;
+}
+
+message MulticastPage {
+  string name = 1;
+  // `name` (absent: the page's name), `address`, `port`, `priority`, and
+  // `interrupt_calls`.
+  opendeskphone.config.v1.PagingListener listener = 2;
+}
+
+message Application {
+  string name = 1;
+  oneof kind {
+    QueueApplication queue = 2;
+    StatusApplication status = 3;
+    ParkingApplication parking = 4;
+    VoicemailApplication voicemail = 5;
+    CustomApplication custom = 6;
+  }
+}
+
+message QueueApplication {
+  optional string queue = 1;
+  optional string membername = 2;
+  optional string location = 3;
+  optional bool member = 4;
+  optional QueuePermission permission = 5;
+  optional string login_exten = 6;
+  optional string logout_exten = 7;
+}
+
+enum QueuePermission {
+  QUEUE_PERMISSION_UNSPECIFIED = 0;
+  QUEUE_PERMISSION_STATUS = 1;
+  QUEUE_PERMISSION_OVERVIEW = 2;
+  QUEUE_PERMISSION_DETAILS = 3;
+}
+
+message StatusApplication {
+  // A presence state, e.g., "away".
+  optional string status = 1;
+  repeated string substatus = 2;
+  optional bool send486 = 3;
+}
+
+message ParkingApplication {
+  repeated string parkinglot = 1;
+}
+
+message VoicemailApplication {
+  optional string translation = 1;
+  optional bool require_password = 2;
+}
+
+message CustomApplication {
+  optional string name = 1;
+  optional string filename = 2;
+  optional string md5sum = 3;
+  optional bool autostart = 4;
+  optional bool idlescreen_softkey = 5;
+  repeated opendeskphone.config.v1.AppSetting setting = 6;
+}
+
+message Translation {
+  string name = 1;
+  repeated TranslatedFolder folder = 2;
+}
+
+message TranslatedFolder {
+  // e.g., "INBOX".
+  string folder = 1;
+  string name = 2;
+}

@@ -24,6 +24,8 @@ extern crate alloc;
 pub mod appdata;
 pub mod cert;
 pub mod client;
+#[cfg(feature = "config")]
+pub mod config;
 pub mod crypto;
 #[cfg(feature = "std")]
 pub mod documents;

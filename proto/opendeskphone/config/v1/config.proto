@@ -1,0 +1,772 @@
+syntax = "proto3";
+
+package opendeskphone.config.v1;
+
+import "opendeskphone/config/v1/options.proto";
+
+// The settings of a phone or an ATA.  One message serves every layer: the
+// board's defaults, what a server provisions, and what is set on the
+// device.  A layer sets only what the layer has, and the effective value of
+// a setting is the highest layer's.
+//
+// Rules for every message here:
+//
+// - Every scalar has presence (`optional`): absent means "this layer says
+//   nothing."
+// - A list is a message whose only field is the `repeated` one, of
+//   scalars or of messages.  A layer that sets the list replaces the lower
+//   layer's whole list, unless the item is a message with a field marked `(key) = true`: then the items merge one by
+//   one on that field, and an item whose `(remove) = true` field is set
+//   drops the lower layers' item of that key.
+// - Messages and enums are top-level, never nested.
+// - Fields are added, never renumbered; a removed field's number becomes
+//   `reserved`.
+//
+// A setting's path is its dotted field names (`audio.ringer_volume`); an
+// item of a keyed list is named by its key (`lines.2.call_waiting`).  A
+// key other than letters, digits, `_`, and `-` is quoted, with `\"` and
+// `\\` inside the quotes (`wifi."Home.Net".passphrase`).  A list of
+// scalars is one setting, whose value is the whole list
+// (`network.static_ipv4.dns`).
+message Config {
+  Network network = 1;
+  Time time = 2;
+  Sip sip = 3;
+  Accounts accounts = 4;
+  Codecs codecs = 5;
+  Logging logging = 6;
+  Access access = 7;
+  Provisioning provisioning = 8;
+  Firmwares firmwares = 9;
+  Audio audio = 10;
+  Display display = 11;
+  Ringtones ringtones = 12;
+  Contacts contacts = 13;
+  Blf blf = 14;
+  Parking parking = 15;
+  Paging paging = 16;
+  Apps apps = 17;
+  Events events = 18;
+  Indicators indicators = 19;
+  Certs certs = 20;
+  Wifi wifi = 21;
+  Expansion expansion = 22;
+  Lines lines = 23;
+  Region region = 24;
+}
+
+// A file the device downloads.
+message Resource {
+  // Names the file among others of its kind.
+  optional string id = 1;
+  optional string url = 2;
+  // Hexadecimal; the device downloads the file again when it changes.
+  optional string md5 = 3;
+}
+
+// ---------------------------------------------------------------- network
+
+// The wired network.
+message Network {
+  optional bool dhcp = 1;
+  // Used when `dhcp` is false.
+  StaticIpv4 static_ipv4 = 2;
+  Ipv6 ipv6 = 3;
+  Vlan vlan = 4;
+  optional PortMode lan_port_mode = 5;
+  // The PC jack.
+  optional PortMode pc_port_mode = 6;
+  Qos qos = 7;
+  Dot1x dot1x = 8;
+  // Probe with ARP that an address is free before using it.
+  optional bool arp_probe = 9;
+  // Replaces the factory MAC address, as six colon-separated hexadecimal
+  // bytes.
+  optional string mac_override = 10;
+}
+
+message StaticIpv4 {
+  // a.b.c.d
+  optional string address = 1;
+  optional uint32 prefix_length = 2;
+  optional string gateway = 3;
+  DnsServers dns = 4;
+  optional string domain = 5;
+}
+
+message Ipv6 {
+  optional bool enabled = 1;
+  // Prefer IPv6 to IPv4 when a server has both.
+  optional bool preferred = 2;
+  // A static address; absent: autoconfiguration.
+  optional string address = 3;
+  optional uint32 prefix_length = 4;
+  optional string gateway = 5;
+}
+
+message Vlan {
+  optional VlanDiscovery discovery = 1;
+  // With `VLAN_DISCOVERY_MANUAL`.
+  optional uint32 id = 2;
+  // The VLAN of the PC jack's traffic.
+  optional uint32 pc_id = 3;
+  // The 802.1p priority of the PC jack's traffic.
+  optional uint32 pc_priority = 4;
+}
+
+enum VlanDiscovery {
+  VLAN_DISCOVERY_UNSPECIFIED = 0;
+  // No VLAN.
+  VLAN_DISCOVERY_NONE = 1;
+  VLAN_DISCOVERY_LLDP = 2;
+  VLAN_DISCOVERY_MANUAL = 3;
+}
+
+enum PortMode {
+  PORT_MODE_UNSPECIFIED = 0;
+  PORT_MODE_AUTO = 1;
+  PORT_MODE_10_HALF = 2;
+  PORT_MODE_10_FULL = 3;
+  PORT_MODE_100_HALF = 4;
+  PORT_MODE_100_FULL = 5;
+  PORT_MODE_1000_FULL = 6;
+  PORT_MODE_OFF = 7;
+}
+
+message Qos {
+  optional uint32 sip_dscp = 1;
+  optional uint32 rtp_dscp = 2;
+  // 802.1p priorities.
+  optional uint32 sip_priority = 3;
+  optional uint32 rtp_priority = 4;
+  // The DSCP values when LLDP gives a network policy; absent: LLDP's.
+  optional uint32 sip_dscp_lldp = 5;
+  optional uint32 rtp_dscp_lldp = 6;
+}
+
+message Dot1x {
+  // Pass the PC jack's 802.1X frames to the network.
+  optional bool passthrough = 1;
+  // Send an EAPOL-Logoff for the PC when the PC jack loses its link.
+  optional bool eapol_on_disconnect = 2;
+}
+
+message Wifi {
+  repeated WifiNetwork networks = 1;
+}
+
+message WifiNetwork {
+  // 1 to 32 bytes.
+  optional string ssid = 1 [(key) = true];
+  optional WifiSecurity security = 2;
+  // WPA2-Personal: 8 to 63 printable ASCII characters, or the key as 64
+  // hexadecimal digits.
+  optional string passphrase = 3;
+  // The network does not broadcast its SSID.
+  optional bool hidden = 4;
+  // Absent: DHCP.
+  StaticIpv4 static_ipv4 = 5;
+  optional bool removed = 6 [(remove) = true];
+}
+
+enum WifiSecurity {
+  WIFI_SECURITY_UNSPECIFIED = 0;
+  WIFI_SECURITY_OPEN = 1;
+  WIFI_SECURITY_WPA2_PERSONAL = 2;
+}
+
+message DnsServers {
+  // a.b.c.d
+  repeated string items = 1;
+}
+
+// ------------------------------------------------------------------- time
+
+message Time {
+  // An IANA time zone name, e.g., "America/Denver".
+  optional string time_zone = 1;
+  optional TimeSource source = 2;
+  optional string ntp_server = 3;
+  optional uint32 ntp_resync_seconds = 4;
+  // Prefer the NTP server of DHCP option 42 to `ntp_server`.
+  optional bool ntp_prefer_option42 = 5;
+}
+
+enum TimeSource {
+  TIME_SOURCE_UNSPECIFIED = 0;
+  TIME_SOURCE_NTP = 1;
+  // Set by hand on the phone.
+  TIME_SOURCE_MANUAL = 2;
+}
+
+// -------------------------------------------------------------------- SIP
+
+message Sip {
+  optional bool udp_enabled = 1;
+  optional uint32 udp_port = 2;
+  optional bool tcp_enabled = 3;
+  optional uint32 tcp_port = 4;
+  optional bool tls_enabled = 5;
+  optional uint32 tls_port = 6;
+  optional bool tls_allow_wildcard_certs = 7;
+  // Accept TLS servers whose certificate does not verify.
+  optional bool allow_insecure_tls = 8;
+  optional AcceptLocalCalls accept_local_calls = 9;
+  // For accounts without their own.
+  optional string default_dial_plan = 10;
+  optional uint32 udp_keepalive_seconds = 11;
+  // Act on a NOTIFY of event check-sync.
+  optional bool check_sync = 12;
+  // Add the MAC address to the User-Agent header.
+  optional bool send_mac_in_user_agent = 13;
+  optional bool retransmit_until_response = 14;
+  // The server is a Switchvox.
+  optional bool switchvox = 15;
+}
+
+// Which calls that come straight to the device, not through a registrar,
+// it takes.
+enum AcceptLocalCalls {
+  ACCEPT_LOCAL_CALLS_UNSPECIFIED = 0;
+  ACCEPT_LOCAL_CALLS_ANY = 1;
+  // From an account's server only.
+  ACCEPT_LOCAL_CALLS_HOST = 2;
+  ACCEPT_LOCAL_CALLS_NONE = 3;
+}
+
+message Accounts {
+  repeated Account items = 1;
+}
+
+message Account {
+  // The account's line, from 1: the first line key, or the first FXS
+  // port.
+  optional uint32 index = 1 [(key) = true];
+  // Absent: `username`.
+  optional string account_id = 2;
+  optional bool enabled = 3;
+  // False: the line places and takes calls without registering.
+  optional bool register = 4;
+  optional string username = 5;
+  // Absent: `username`.
+  optional string authname = 6;
+  optional string password = 7;
+  // The voicemail passcode.
+  optional string passcode = 8;
+  optional string caller_id = 9;
+  // Absent: `username`.
+  optional string number = 10;
+  // Absent: `username`.
+  optional string display = 11;
+  // Absent: `username`.
+  optional string line_label = 12;
+  // Absent: `sip.default_dial_plan`.
+  optional string dial_plan = 13;
+  // e.g., "sip".
+  optional string account_type = 14;
+  optional string outbound_proxy = 15;
+  optional uint32 outbound_port = 16;
+  // A number dialed as soon as the line goes off hook.
+  optional string plar_number = 17;
+  optional string subscription_extension = 18;
+  optional bool visual_voicemail = 19;
+  // The number of the voicemail box.
+  optional string voicemail = 20;
+  optional bool mwi_subscribe = 21;
+  optional string mwi_subscription_uri = 22;
+  Host primary = 23;
+  Host alternate = 24;
+  // Absent: `Config.codecs`.
+  Codecs codecs = 25;
+  optional bool removed = 26 [(remove) = true];
+}
+
+message Host {
+  optional string server = 1;
+  // Absent: 5061 for TLS, else 5060.
+  optional uint32 port = 2;
+  optional Transport transport = 3;
+  optional MediaEncryption media_encryption = 4;
+  optional uint32 reregister_seconds = 5;
+  optional uint32 retry_seconds = 6;
+  optional uint32 retries = 7;
+  // Absent: the account's.
+  optional string authname = 8;
+  optional string password = 9;
+  optional bool mwi_subscribe = 10;
+  optional string mwi_subscription_uri = 11;
+}
+
+enum MediaEncryption {
+  MEDIA_ENCRYPTION_UNSPECIFIED = 0;
+  // RTP.
+  MEDIA_ENCRYPTION_NONE = 1;
+  // SRTP keyed with SDES (RFC 4568).
+  MEDIA_ENCRYPTION_SDES = 2;
+}
+
+enum Transport {
+  TRANSPORT_UNSPECIFIED = 0;
+  TRANSPORT_UDP = 1;
+  TRANSPORT_TCP = 2;
+  TRANSPORT_TLS = 3;
+}
+
+// Highest priority first.
+message Codecs {
+  repeated Codec items = 1;
+}
+
+message Codec {
+  // The SDP encoding name, e.g., "PCMU".
+  optional string name = 1;
+  optional bool enabled = 2;
+  optional uint32 packetization_ms = 3;
+  optional uint32 jitter_min_ms = 4;
+  optional uint32 jitter_max_ms = 5;
+  optional uint32 jitter_target_ms = 6;
+}
+
+// ----------------------------------------------------------------- system
+
+message Logging {
+  // Send log records to `server`.
+  optional bool enabled = 1;
+  optional string server = 2;
+  optional uint32 port = 3;
+  optional LogLevel level = 4;
+}
+
+enum LogLevel {
+  LOG_LEVEL_UNSPECIFIED = 0;
+  LOG_LEVEL_ERROR = 1;
+  LOG_LEVEL_WARNING = 2;
+  LOG_LEVEL_INFORMATION = 3;
+  LOG_LEVEL_DEBUG = 4;
+}
+
+message Access {
+  optional bool web_ui_enabled = 1;
+  // The web interface's "admin" password, as a server provisions it.  A
+  // password set on the device takes precedence unless this is locked.
+  optional string admin_password = 2;
+  optional bool ssh_enabled = 3;
+  SshKeys ssh_keys = 4;
+  // Serve GET /metrics, which needs no login.
+  optional bool metrics_enabled = 5;
+  // Serve the MCP server at /mcp.
+  optional bool mcp_enabled = 6;
+  // The bearer token an MCP client sends; absent or empty: none needed.
+  optional string mcp_password = 7;
+  // Give the D-series' UART A to the serial console instead of an EHS
+  // headset adapter.
+  optional bool serial_console = 8;
+}
+
+message SshKeys {
+  repeated SshKey items = 1;
+}
+
+message SshKey {
+  // One OpenSSH authorized_keys line.
+  optional string key = 1;
+}
+
+message Provisioning {
+  // False: provisioning is off, and the accounts are `Config.accounts` as
+  // set on the device.
+  optional bool enabled = 1;
+  // A sip: URI of the DPMA server; absent: discovery.
+  optional string server_url = 2;
+  // Ignore the firmware a server offers.
+  optional bool ignore_firmware = 3;
+}
+
+message Firmwares {
+  repeated Firmware items = 1;
+}
+
+message Firmware {
+  // e.g., "D65" or "HT502".
+  optional string model = 1;
+  optional string version = 2;
+  optional string url = 3;
+  // Open DPMA's identity of the image.
+  optional string checksum = 4;
+  // Offered to the user as an alternative, not installed by itself.
+  optional bool public = 5;
+}
+
+// ------------------------------------------------------------- D-series UI
+
+message Audio {
+  optional uint32 ringer_volume = 1;
+  optional uint32 handset_volume = 2;
+  optional uint32 speaker_volume = 3;
+  optional uint32 headset_volume = 4;
+  // Play a tone for a call waiting during a call.
+  optional bool call_waiting_tone = 5;
+  optional Ehs ehs = 6;
+  // The ringtone chosen on the phone, by `Tone.id`.
+  optional string ringtone = 7;
+  // The ringtone while none is chosen.
+  optional string default_ringtone = 8;
+}
+
+// The electronic hook switch adapter's protocol.
+enum Ehs {
+  EHS_UNSPECIFIED = 0;
+  // Detect.
+  EHS_AUTO = 1;
+  EHS_PLANTRONICS = 2;
+  EHS_JABRA_IQ = 3;
+}
+
+message Display {
+  optional uint32 brightness = 1;
+  optional uint32 contrast = 2;
+  // Idle time before the backlight dims; 0: never.
+  optional uint32 backlight_timeout_seconds = 3;
+  optional bool dim_backlight = 4;
+  // 0 is off.
+  optional uint32 backlight_dim_level = 5;
+  optional uint32 idle_cycle_seconds = 6;
+  // e.g., "en_US".
+  optional string locale = 7;
+  // Replaces the locale's, in the locale's pattern syntax, e.g., "h:mm a".
+  optional string time_format = 8;
+  optional string date_format = 9;
+  // A built-in theme by name, e.g., "dusk".
+  optional string theme = 10;
+  // A picture that replaces the theme's wallpaper.
+  Resource wallpaper = 11;
+  // The palette for `wallpaper`
+  // (proto/opendeskphone/palette/v1/palette.proto).
+  Resource palette = 12;
+  // Absent: the model's.
+  IdleSoftkeys idle_softkeys = 13;
+}
+
+message IdleSoftkeys {
+  repeated IdleSoftkey items = 1;
+}
+
+message IdleSoftkey {
+  // An entry with neither is skipped.
+  oneof action {
+    SoftkeyFunction function = 1;
+    // Opens this app, by `App.id`.
+    string app = 2;
+  }
+}
+
+enum SoftkeyFunction {
+  SOFTKEY_FUNCTION_UNSPECIFIED = 0;
+  SOFTKEY_FUNCTION_CALL_LOG = 1;
+  SOFTKEY_FUNCTION_CONTACTS = 2;
+  SOFTKEY_FUNCTION_STATUS = 3;
+  SOFTKEY_FUNCTION_MENU = 4;
+  SOFTKEY_FUNCTION_APPS = 5;
+  SOFTKEY_FUNCTION_DND = 6;
+  SOFTKEY_FUNCTION_FORWARD = 7;
+  SOFTKEY_FUNCTION_REDIAL = 8;
+  SOFTKEY_FUNCTION_THEME = 9;
+  SOFTKEY_FUNCTION_VOICEMAIL = 10;
+}
+
+message Ringtones {
+  Tones tones = 1;
+  Alerts alerts = 2;
+}
+
+message Tones {
+  repeated Tone items = 1;
+}
+
+message Tone {
+  // `file.id` names the tone; without `file.url` the tone is built in.
+  Resource file = 1;
+  optional string display = 2;
+}
+
+message Alerts {
+  repeated Alert items = 1;
+}
+
+// How a call with an Alert-Info header rings.
+message Alert {
+  optional string alert_info = 1;
+  optional string ringtone = 2;
+  optional RingType ring_type = 3;
+}
+
+enum RingType {
+  RING_TYPE_UNSPECIFIED = 0;
+  RING_TYPE_NORMAL = 1;
+  // Answer at once, on the speaker.
+  RING_TYPE_ANSWER = 2;
+  // Ring once, then answer.
+  RING_TYPE_RING_ANSWER = 3;
+  // Show the call without ringing.
+  RING_TYPE_VISUAL = 4;
+}
+
+message Contacts {
+  // Each a `ContactList` (contacts.proto).
+  ContactLists lists = 1;
+  // The contact group whose contacts fill unused line keys.
+  optional string blf_contact_group = 2;
+  optional uint32 max_subscriptions = 3;
+  optional NameFormat name_format = 4;
+}
+
+enum NameFormat {
+  NAME_FORMAT_UNSPECIFIED = 0;
+  NAME_FORMAT_FIRST_LAST = 1;
+  NAME_FORMAT_LAST_FIRST = 2;
+}
+
+message ContactLists {
+  repeated Resource items = 1;
+}
+
+message Blf {
+  BlfItems items = 1;
+  // Fill line keys without an account with BLF items.
+  optional bool unused_line_keys = 2;
+  // Return to the first page of BLF keys after this long; 0: never.
+  optional uint32 page_return_seconds = 3;
+  // Page the line keys with the BLF keys.
+  optional bool page_line_keys = 4;
+}
+
+message BlfItems {
+  repeated BlfItem items = 1;
+}
+
+message BlfItem {
+  optional BlfLocation location = 1;
+  // The key's position, from 1.
+  optional uint32 index = 2;
+  // Absent: true.
+  optional bool paging = 3;
+  // A `Contact.id`.
+  optional string contact_id = 4;
+  optional string app_id = 5;
+  // Keeps the key empty.
+  optional bool blank = 6;
+  // The expansion module, from 0, for `BLF_LOCATION_EXPANSION`.
+  optional uint32 node = 7;
+}
+
+enum BlfLocation {
+  BLF_LOCATION_UNSPECIFIED = 0;
+  // The phone's keys.
+  BLF_LOCATION_MAIN = 1;
+  // The expansion module's.
+  BLF_LOCATION_SIDE = 2;
+  // An expansion module attached to the phone.
+  BLF_LOCATION_EXPANSION = 3;
+}
+
+message Parking {
+  optional string extension = 1;
+  optional bool blind_transfer = 2;
+}
+
+// Multicast paging.
+message Paging {
+  PagingListeners listeners = 1;
+  PagingBroadcasts broadcasts = 2;
+}
+
+message PagingListeners {
+  repeated PagingListener items = 1;
+}
+
+message PagingListener {
+  optional string id = 1;
+  optional string name = 2;
+  optional string address = 3;
+  optional uint32 port = 4;
+  optional uint32 priority = 5;
+  optional PageInterrupt interrupt_calls = 6;
+  // Drop a page while the connected call is with this extension.
+  optional string extension = 7;
+}
+
+// What a page does while a call is connected.
+enum PageInterrupt {
+  PAGE_INTERRUPT_UNSPECIFIED = 0;
+  PAGE_INTERRUPT_NO = 1;
+  // Hold the call and play the page.
+  PAGE_INTERRUPT_HOLD = 2;
+  // Drop the page.
+  PAGE_INTERRUPT_DROP = 3;
+}
+
+message PagingBroadcasts {
+  repeated PagingBroadcast items = 1;
+}
+
+// A group this phone can page.
+message PagingBroadcast {
+  optional string id = 1;
+  optional string name = 2;
+  optional string address = 3;
+  optional uint32 port = 4;
+  // Absent: PCMU.
+  optional PagingCodec codec = 5;
+}
+
+enum PagingCodec {
+  PAGING_CODEC_UNSPECIFIED = 0;
+  PAGING_CODEC_PCMU = 1;
+  PAGING_CODEC_PCMA = 2;
+  PAGING_CODEC_G722 = 3;
+}
+
+message Apps {
+  repeated App items = 1;
+}
+
+message App {
+  // e.g., "contacts" or "calendar".
+  optional string id = 1 [(key) = true];
+  // Off: the app is not in the app list and cannot be opened.
+  optional bool disabled = 2;
+  AppAccount account = 3;
+  AppSettings settings = 4;
+  optional bool removed = 5 [(remove) = true];
+}
+
+message AppAccount {
+  optional string account_id = 1;
+  optional string username = 2;
+  optional string password = 3;
+  optional string appserver = 4;
+  // Absent: JSON.
+  optional ApiFormat apiformat = 5;
+}
+
+// The format of the app server's requests and replies.
+enum ApiFormat {
+  API_FORMAT_UNSPECIFIED = 0;
+  API_FORMAT_JSON = 1;
+  API_FORMAT_XML = 2;
+}
+
+message AppSettings {
+  repeated AppSetting items = 1;
+}
+
+message AppSetting {
+  optional string name = 1;
+  optional string value = 2;
+}
+
+message Events {
+  repeated Event items = 1;
+}
+
+// What an incoming call carrying a server event does.
+message Event {
+  optional string id = 1;
+  optional EventAction action = 2;
+}
+
+enum EventAction {
+  EVENT_ACTION_UNSPECIFIED = 0;
+  EVENT_ACTION_AUTO_ANSWER = 1;
+  EVENT_ACTION_APP = 2;
+  EVENT_ACTION_REJECT = 3;
+}
+
+// Line key lamps.
+message Indicators {
+  repeated Indicator items = 1;
+}
+
+message Indicator {
+  // The line state, e.g., "idle", "hold", or "ringing".
+  optional string line_state = 1 [(key) = true];
+  optional LampColor color = 2;
+  optional LampPattern pattern = 3;
+  optional bool removed = 4 [(remove) = true];
+}
+
+enum LampColor {
+  LAMP_COLOR_UNSPECIFIED = 0;
+  LAMP_COLOR_GREEN = 1;
+  LAMP_COLOR_RED = 2;
+  LAMP_COLOR_AMBER = 3;
+}
+
+enum LampPattern {
+  LAMP_PATTERN_UNSPECIFIED = 0;
+  LAMP_PATTERN_OFF = 1;
+  LAMP_PATTERN_ON = 2;
+  LAMP_PATTERN_SLOW = 3;
+  LAMP_PATTERN_FAST = 4;
+}
+
+message Certs {
+  CertList trusted = 1;
+  CertList client_certs = 2;
+  CertList client_keys = 3;
+}
+
+message CertList {
+  repeated Cert items = 1;
+}
+
+message Cert {
+  optional string label = 1;
+  optional string md5 = 2;
+  // PEM.
+  optional string pem = 3;
+}
+
+// The D-series' expansion module.
+message Expansion {
+  optional bool enabled = 1;
+  // "EXP100" or "EXP150".
+  optional string module = 2;
+}
+
+// ------------------------------------------------------------- ATA lines
+
+message Lines {
+  repeated Line items = 1;
+}
+
+// The hook-flash features and caller ID of one FXS port.
+message Line {
+  // The FXS port, from 1.
+  optional uint32 port = 1 [(key) = true];
+  optional bool call_waiting = 2;
+  optional bool call_waiting_caller_id = 3;
+  optional bool hold = 4;
+  optional bool transfer = 5;
+  optional bool three_way = 6;
+  optional bool caller_id = 7;
+  optional bool removed = 8 [(remove) = true];
+}
+
+message Region {
+  // The ATA's line coefficients and tone set, by the board's name for
+  // them, e.g., "usa".
+  optional string line_country = 1;
+  optional CallerIdStandard caller_id_standard = 2;
+  // The D-series' call progress tones, e.g., "us".
+  optional string tone_country = 3;
+}
+
+enum CallerIdStandard {
+  // The country's.
+  CALLER_ID_STANDARD_UNSPECIFIED = 0;
+  CALLER_ID_STANDARD_BELL_202 = 1;
+  // ETSI EN 300 659 FSK (V.23).
+  CALLER_ID_STANDARD_ETSI_FSK = 2;
+  CALLER_ID_STANDARD_ETSI_DTMF = 3;
+}

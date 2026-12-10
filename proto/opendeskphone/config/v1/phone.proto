@@ -1,0 +1,33 @@
+syntax = "proto3";
+
+package opendeskphone.config.v1;
+
+import "opendeskphone/config/v1/config.proto";
+
+// What a server provisions to one device.
+message PhoneConfig {
+  // For every network.
+  Config config = 1;
+  // Of the profiles whose `cidr` holds the device's address, the one with
+  // the longest prefix overlays `config`; of equal prefixes, the first.
+  // Before the device has an address, only a /0 profile applies.
+  repeated NetworkProfile networks = 2;
+  // Settings the device may not change: the provisioned value applies, or
+  // the default when none is provisioned.  A message's path locks every
+  // setting under it.
+  repeated LockedPath locked = 3;
+}
+
+message NetworkProfile {
+  string id = 1;
+  // a.b.c.d/n
+  string cidr = 2;
+  Config config = 3;
+  // Added to `PhoneConfig.locked` while this profile applies.
+  repeated LockedPath locked = 4;
+}
+
+message LockedPath {
+  // e.g., "audio.ringer_volume", "lines.2", or "accounts".
+  string path = 1;
+}

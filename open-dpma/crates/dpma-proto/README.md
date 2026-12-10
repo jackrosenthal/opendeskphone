@@ -32,6 +32,13 @@ framing, and URI parsing) can also serve a phone-side client.
   them.
 - `opendeskphone`: the values of the `opendeskphone_*` options that are
   checked as the phone checks them, e.g., a Wi-Fi network.
+- `config` (feature `config`): the settings of Open Desk Phone devices as
+  protobuf messages, which a server provisions and a device keeps: layer
+  merging, network profiles, locks, setting paths, and the stock setting
+  IDs.  The feature `config-text` adds the protobuf text format.  Both
+  build without `std`.
+- `config::server` (feature `server`): the schema of `open_dpma.txtpb`, and
+  reading the file.
 
 ## Without `std`
 
