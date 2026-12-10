@@ -66,6 +66,18 @@ message Provisioning {
   bytes config_md5 = 6;
   string server_user_agent = 7;
   opendeskphone.config.v1.PhoneConfig config = 8;
+  // The provisioned firmware image last tried, which is not tried again.
+  FirmwareAttempt firmware_attempt = 9;
+}
+
+message FirmwareAttempt {
+  // `dpma_proto::firmware::ImageChecksum`'s text.
+  string checksum = 1;
+  // Written and selected, and the device rebooted into it; else the
+  // installation failed.
+  bool installed = 2;
+  // Why it failed.
+  string note = 3;
 }
 
 // How the device found `Provisioning.server_url`.

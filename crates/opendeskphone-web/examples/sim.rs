@@ -1236,6 +1236,9 @@ struct Args {
 fn main() -> std::io::Result<()> {
     let args = <Args as clap::Parser>::parse();
     let model = args.model;
+    if !model.is_phone() {
+        return Err(std::io::Error::other(format!("the {model} is not a phone")));
+    }
     let store = Store::new(model);
     let _ = store.install_logger(log::LevelFilter::Debug, false);
 
@@ -1256,21 +1259,7 @@ fn main() -> std::io::Result<()> {
 </contacts></phonebooks>"#,
         )?;
     }
-    let cfg_model = match model {
-        Model::D40 => opendeskphone_config::Model::D40,
-        Model::D45 => opendeskphone_config::Model::D45,
-        Model::D50 => opendeskphone_config::Model::D50,
-        Model::D60 => opendeskphone_config::Model::D60,
-        Model::D62 => opendeskphone_config::Model::D62,
-        Model::D65 => opendeskphone_config::Model::D65,
-        Model::D70 => opendeskphone_config::Model::D70,
-        Model::D80 => opendeskphone_config::Model::D80,
-        Model::Ht502 | Model::Ht503 | Model::Gxw4004 | Model::Gxw4008 => {
-            return Err(std::io::Error::other(format!("the {model} is not a phone")));
-        }
-    };
-    let config =
-        ConfigStore::open(nv, cfg_model).map_err(|e| std::io::Error::other(e.to_string()))?;
+    let config = ConfigStore::open(nv, model).map_err(|e| std::io::Error::other(e.to_string()))?;
     let config = Arc::new(Mutex::new(config));
 
     fabricate(&store, model);

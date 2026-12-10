@@ -103,7 +103,7 @@ impl ConfigStore {
 
     /// A store of the records given, written under `nv`.
     pub fn with_records(nv: Nvdata, model: Model, records: Vec<(Kind, Vec<u8>)>) -> Self {
-        let store = nvstore::ConfigStore::open(records, model.defaults());
+        let store = nvstore::ConfigStore::open(records, crate::model::defaults(model));
         for w in store.warnings() {
             log::warn!("config: {w}");
         }
@@ -274,7 +274,7 @@ impl ConfigStore {
         &mut self,
         accounts: Vec<pb::Account>,
     ) -> Result<Arc<Config>, ConfigError> {
-        let max = self.model.max_accounts();
+        let max = usize::from(self.model.max_accounts());
         if let Some(a) = accounts
             .iter()
             .find(|a| !a.index.is_some_and(|i| (1..=max).contains(&(i as usize))))
@@ -284,28 +284,18 @@ impl ConfigStore {
                 max,
             });
         }
-        let removed: Vec<pb::Account> = self
-            .current
-            .layers()
-            .provisioned()
-            .accounts
-            .items
-            .iter()
-            .filter_map(|p| p.index)
-            .filter(|i| !accounts.iter().any(|a| a.index == Some(*i)))
-            .map(|i| pb::Account {
-                index: Some(i),
-                removed: Some(true),
-                ..Default::default()
-            })
-            .collect();
-        self.update_local(|c| {
-            c.accounts = pb::Accounts {
-                items: accounts.into_iter().chain(removed).collect(),
-                ..Default::default()
-            }
-            .into()
-        })
+        self.shared.lock(|s| s.set_local_accounts(accounts))?;
+        Ok(self.changed())
+    }
+
+    /// Runs `f` on the store's records, then makes a new generation if the
+    /// configuration changed.
+    pub fn change<R>(
+        &mut self,
+        f: impl FnOnce(&mut nvstore::ConfigStore) -> R,
+    ) -> (R, Arc<Config>) {
+        let r = self.shared.lock(f);
+        (r, self.changed())
     }
 
     /// Drops the accounts set on the phone so provisioned accounts apply.

@@ -41,7 +41,7 @@ pub fn wanted_resources(cfg: &Config) -> Wanted {
             });
         }
     }
-    if cfg.model().has_themes() {
+    if cfg.model().is_color() {
         let resource = |r: &opendeskphone_config::pb::Resource, kind: Kind| {
             let url = r.url.as_deref().map(str::trim).filter(|u| !u.is_empty())?;
             Some(Resource {

@@ -1,95 +1,66 @@
-//! This module describes the phone models to the configuration.
-
-use std::fmt;
-use std::str::FromStr;
+//! The board defaults of each model.
 
 use buffa::Message as _;
-use dpma_proto::config::{Config, Fields as _};
+use dpma_proto::config::{CallerIdStandard, Config, Fields as _, Line};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Model {
-    D40,
-    D45,
-    D50,
-    D60,
-    D62,
-    D65,
-    D70,
-    D80,
+pub use opendeskphone_state::Model;
+
+/// The defaults every model starts from: `defaults/common.txtpb`.
+pub fn common() -> Config {
+    decode(include_bytes!(concat!(
+        env!("OUT_DIR"),
+        "/defaults-common.pb"
+    )))
 }
 
-impl Model {
-    pub const ALL: [Model; 8] = [
-        Model::D40,
-        Model::D45,
-        Model::D50,
-        Model::D60,
-        Model::D62,
-        Model::D65,
-        Model::D70,
-        Model::D80,
-    ];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Model::D40 => "D40",
-            Model::D45 => "D45",
-            Model::D50 => "D50",
-            Model::D60 => "D60",
-            Model::D62 => "D62",
-            Model::D65 => "D65",
-            Model::D70 => "D70",
-            Model::D80 => "D80",
-        }
-    }
-
-    /// The most SIP accounts the model has line keys for.
-    pub fn max_accounts(self) -> usize {
-        match self {
-            Model::D40 | Model::D45 | Model::D60 | Model::D62 => 2,
-            Model::D50 => 4,
-            Model::D65 | Model::D70 | Model::D80 => 6,
-        }
-    }
-
-    /// The color models' screens show themes and wallpapers.
-    pub fn has_themes(self) -> bool {
-        matches!(self, Model::D60 | Model::D62 | Model::D65 | Model::D80)
-    }
-
-    /// The board defaults: `defaults/base.txtpb` overlaid with the
-    /// model's.
-    pub fn defaults(self) -> Config {
-        let model: &[u8] = match self {
-            Model::D40 => include_bytes!(concat!(env!("OUT_DIR"), "/defaults-D40.pb")),
-            Model::D45 => include_bytes!(concat!(env!("OUT_DIR"), "/defaults-D45.pb")),
-            Model::D50 => include_bytes!(concat!(env!("OUT_DIR"), "/defaults-D50.pb")),
-            Model::D60 => include_bytes!(concat!(env!("OUT_DIR"), "/defaults-D60.pb")),
-            Model::D62 => include_bytes!(concat!(env!("OUT_DIR"), "/defaults-D62.pb")),
-            Model::D65 => include_bytes!(concat!(env!("OUT_DIR"), "/defaults-D65.pb")),
-            Model::D70 => include_bytes!(concat!(env!("OUT_DIR"), "/defaults-D70.pb")),
-            Model::D80 => include_bytes!(concat!(env!("OUT_DIR"), "/defaults-D80.pb")),
-        };
-        let base = include_bytes!(concat!(env!("OUT_DIR"), "/defaults-base.pb"));
-        let mut config = Config::decode_from_slice(base).expect("the built-in defaults decode");
-        config.overlay(&Config::decode_from_slice(model).expect("the built-in defaults decode"));
-        config
-    }
+/// The board defaults: [`common`] overlaid with `defaults/base.txtpb` and
+/// the model's.  An ATA has only [`common`] here: the rest of its defaults
+/// follow its line count and line country, which its board supplies to
+/// [`fxs`].
+pub fn defaults(model: Model) -> Config {
+    let model: &[u8] = match model {
+        Model::D40 => include_bytes!(concat!(env!("OUT_DIR"), "/defaults-D40.pb")),
+        Model::D45 => include_bytes!(concat!(env!("OUT_DIR"), "/defaults-D45.pb")),
+        Model::D50 => include_bytes!(concat!(env!("OUT_DIR"), "/defaults-D50.pb")),
+        Model::D60 => include_bytes!(concat!(env!("OUT_DIR"), "/defaults-D60.pb")),
+        Model::D62 => include_bytes!(concat!(env!("OUT_DIR"), "/defaults-D62.pb")),
+        Model::D65 => include_bytes!(concat!(env!("OUT_DIR"), "/defaults-D65.pb")),
+        Model::D70 => include_bytes!(concat!(env!("OUT_DIR"), "/defaults-D70.pb")),
+        Model::D80 => include_bytes!(concat!(env!("OUT_DIR"), "/defaults-D80.pb")),
+        Model::Ht502 | Model::Ht503 | Model::Gxw4004 | Model::Gxw4008 => return common(),
+    };
+    let mut config = common();
+    config.overlay(&decode(include_bytes!(concat!(
+        env!("OUT_DIR"),
+        "/defaults-base.pb"
+    ))));
+    config.overlay(&decode(model));
+    config
 }
 
-impl fmt::Display for Model {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.name())
-    }
+/// The defaults of a device with `lines` FXS lines: [`common`], each line
+/// with its features on, and `country`'s line coefficients with its caller
+/// ID standard.
+pub fn fxs(lines: u8, country: &str) -> Config {
+    let mut c = common();
+    c.lines.get_or_insert_default().items = (1..=u32::from(lines))
+        .map(|port| Line {
+            port: Some(port),
+            call_waiting: Some(true),
+            call_waiting_caller_id: Some(true),
+            hold: Some(true),
+            transfer: Some(true),
+            three_way: Some(true),
+            caller_id: Some(true),
+            ..Default::default()
+        })
+        .collect();
+    let region = c.region.get_or_insert_default();
+    region.line_country = Some(country.into());
+    region.caller_id_standard = Some(CallerIdStandard::CALLER_ID_STANDARD_UNSPECIFIED.into());
+    c
 }
 
-impl FromStr for Model {
-    type Err = ();
-    /// Accepts the `digium_board=` spelling, in any case.
-    fn from_str(s: &str) -> Result<Self, ()> {
-        Model::ALL
-            .into_iter()
-            .find(|m| m.name().eq_ignore_ascii_case(s.trim()))
-            .ok_or(())
-    }
+fn decode(pb: &[u8]) -> Config {
+    Config::decode_from_slice(pb).expect("the built-in defaults decode")
 }

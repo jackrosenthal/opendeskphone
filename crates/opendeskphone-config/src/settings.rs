@@ -7,20 +7,26 @@
 //! messages, and the old settings file (`settings.txtpb`) that the
 //! migration reads.
 
-use std::net::Ipv4Addr;
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+use core::net::Ipv4Addr;
 
 use buffa::Enumeration as _;
 use dpma_proto::config as cfg;
 use dpma_proto::config::layers::Source;
 
+#[cfg(feature = "std")]
 #[allow(unused_imports, clippy::all)]
 pub mod pb {
     include!(concat!(env!("OUT_DIR"), "/opendeskphone.settings.v1.rs"));
 }
 
+#[cfg(feature = "std")]
 pub use pb::ThemeSync;
 
 /// The settings file of firmware before the store; the migration reads it.
+#[cfg(feature = "std")]
 pub const SETTINGS_FILE: &str = "opendeskphone/settings.txtpb";
 
 /// Where an effective setting value came from.
@@ -123,7 +129,7 @@ impl IdleFunction {
     /// Whether `model` has the function: every model has every one but
     /// the theme selector, which only the color models have.
     pub fn on_model(self, model: crate::Model) -> bool {
-        self != IdleFunction::Theme || model.has_themes()
+        self != IdleFunction::Theme || model.is_color()
     }
 }
 
@@ -145,6 +151,7 @@ pub fn valid_app_name(name: &str) -> bool {
 
 impl IdleSoftkey {
     /// The softkey in the web interface's messages.
+    #[cfg(feature = "std")]
     pub fn to_setting(&self) -> pb::IdleSoftkey {
         use pb::idle_softkey::{Action, Function};
         let action = match self {
@@ -161,6 +168,7 @@ impl IdleSoftkey {
     }
 
     /// `None` for an entry that is empty, or names no app.
+    #[cfg(feature = "std")]
     pub fn from_setting(entry: &pb::IdleSoftkey) -> Option<IdleSoftkey> {
         use pb::idle_softkey::Action;
         match entry.action.as_ref()? {

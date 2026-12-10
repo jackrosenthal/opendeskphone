@@ -6,8 +6,12 @@
 //! the rest of the firmware needs out of it, with the stock vocabulary
 //! where subsystems compare text.
 
-use std::net::Ipv4Addr;
-use std::sync::Arc;
+use alloc::borrow::ToOwned;
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::sync::Arc;
+use alloc::vec::Vec;
+use core::net::Ipv4Addr;
 
 use buffa::{EnumValue, Enumeration};
 use dpma_proto::config::layers::Resolved as Layers;
@@ -154,13 +158,7 @@ pub struct AccessSettings {
     pub ignore_provisioned_firmware: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum Transport {
-    #[default]
-    Udp,
-    Tcp,
-    Tls,
-}
+pub use opendeskphone_sip_core::Transport;
 
 /// The primary or alternate host of an account.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
@@ -212,6 +210,8 @@ pub struct Account {
     pub mwi_subscription_uri: Option<String>,
     pub primary: Option<Host>,
     pub alternate: Option<Host>,
+    /// The account's codecs; empty: the device's ([`Config::codecs`]).
+    pub codecs: Vec<Codec>,
 }
 
 /// A codec, in priority order.
@@ -319,6 +319,180 @@ pub struct Indicator {
     pub state: String,
 }
 
+/// The static IPv4 arrangement in effect, or `None` for DHCP: with
+/// `network.dhcp` off, an address that is a host on its network.  A
+/// gateway or DNS server that is not an address is left out.
+pub fn static_ipv4(layers: &Layers) -> Option<StaticIpv4> {
+    let n = &layers.config.network;
+    if n.dhcp.unwrap_or(true) {
+        return None;
+    }
+    let s = &n.static_ipv4;
+    let (address, prefix_len) = host_with_prefix(&format!(
+        "{}/{}",
+        s.address.as_deref().unwrap_or(""),
+        s.prefix_length.unwrap_or(0)
+    ))?;
+    let mut dns: Vec<Ipv4Addr> = Vec::new();
+    for server in s.dns.items.iter().filter_map(|d| host_ipv4(d)) {
+        if !dns.contains(&server) {
+            dns.push(server);
+        }
+    }
+    Some(StaticIpv4 {
+        address,
+        prefix_len,
+        gateway: s.gateway.as_deref().and_then(host_ipv4),
+        dns,
+        domain: nonempty(&s.domain),
+        source: layers
+            .source("network.dhcp")
+            .map(SettingSource::from)
+            .unwrap_or(SettingSource::Default),
+        locked: layers.is_locked("network.dhcp") || layers.is_locked("network.static_ipv4"),
+    })
+}
+
+pub fn logging(config: &pb::Config) -> LogSettings {
+    let l = &config.logging;
+    let server = nonempty(&l.server);
+    LogSettings {
+        level: match known(&l.level) {
+            Some(pb::LogLevel::LOG_LEVEL_ERROR) => "error",
+            Some(pb::LogLevel::LOG_LEVEL_WARNING) => "warning",
+            Some(pb::LogLevel::LOG_LEVEL_DEBUG) => "debug",
+            _ => "information",
+        }
+        .to_owned(),
+        remote_enabled: l.enabled.unwrap_or(false) && server.is_some(),
+        server,
+        port: l.port.and_then(|p| u16::try_from(p).ok()).unwrap_or(514),
+    }
+}
+
+impl LogSettings {
+    /// The level as the `log` crate filters by.
+    pub fn filter(&self) -> log::LevelFilter {
+        match self.level.as_str() {
+            "error" => log::LevelFilter::Error,
+            "warning" => log::LevelFilter::Warn,
+            "debug" => log::LevelFilter::Debug,
+            _ => log::LevelFilter::Info,
+        }
+    }
+
+    /// Where remote syslog goes; `None` when off.
+    pub fn syslog(&self) -> Option<opendeskphone_logs::syslog::Target> {
+        let host = self.server.as_ref().filter(|_| self.remote_enabled)?;
+        Some(opendeskphone_logs::syslog::Target {
+            host: host.clone(),
+            port: self.port,
+            level: opendeskphone_logs::syslog::level_from_setting(&self.level),
+        })
+    }
+}
+
+/// The SIP settings; `g729_authorized` is false: the factory record
+/// decides it ([`Config::sip`]).
+pub fn sip(config: &pb::Config) -> SipSettings {
+    let s = &config.sip;
+    let port =
+        |v: Option<u32>, default: u16| v.and_then(|v| u16::try_from(v).ok()).unwrap_or(default);
+    SipSettings {
+        udp_enabled: s.udp_enabled.unwrap_or(true),
+        udp_port: port(s.udp_port, 5060),
+        tcp_enabled: s.tcp_enabled.unwrap_or(true),
+        tcp_port: port(s.tcp_port, 5060),
+        tls_allowed: s.tls_enabled.unwrap_or(true),
+        tls_port: port(s.tls_port, 5061),
+        tls_allow_wildcard_certs: s.tls_allow_wildcard_certs.unwrap_or(true),
+        allow_insecure_ssl: s.allow_insecure_tls.unwrap_or(false),
+        accept_local_calls: match known(&s.accept_local_calls) {
+            Some(pb::AcceptLocalCalls::ACCEPT_LOCAL_CALLS_HOST) => "host",
+            Some(pb::AcceptLocalCalls::ACCEPT_LOCAL_CALLS_NONE) => "none",
+            _ => "any",
+        }
+        .to_owned(),
+        default_dial_plan: s.default_dial_plan.clone().unwrap_or_default(),
+        udp_keepalive_interval: s.udp_keepalive_seconds,
+        enable_check_sync: s.check_sync.unwrap_or(true),
+        send_mac_with_useragent: s.send_mac_in_user_agent.unwrap_or(false),
+        retransmit_until_response: s.retransmit_until_response.unwrap_or(false),
+        switchvox: s.switchvox.unwrap_or(false),
+        g729_authorized: false,
+    }
+}
+
+/// Stock's `ntp_server`.
+pub const NTP_SERVER: &str = "pool.ntp.org";
+/// Stock's `ntp_resync`, a day.
+const NTP_RESYNC_SECS: u32 = 86_400;
+
+pub fn time(config: &pb::Config) -> TimeSettings {
+    let t = &config.time;
+    TimeSettings {
+        time_zone: nonempty(&t.time_zone).unwrap_or_else(|| "America/Los_Angeles".to_owned()),
+        time_source: match known(&t.source) {
+            Some(pb::TimeSource::TIME_SOURCE_MANUAL) => "manual",
+            _ => "ntp",
+        }
+        .to_owned(),
+        ntp_server: nonempty(&t.ntp_server).unwrap_or_else(|| NTP_SERVER.to_owned()),
+        ntp_resync_secs: t.ntp_resync_seconds.unwrap_or(NTP_RESYNC_SECS),
+        ntp_prefer_option42: t.ntp_prefer_option42.unwrap_or(true),
+    }
+}
+
+impl TimeSettings {
+    /// Whether NTP sets the clock: off when the time is set by hand.
+    pub fn ntp_enabled(&self) -> bool {
+        self.time_source != "manual"
+    }
+
+    /// The time between NTP syncs; an `ntp_resync` of zero is stock's
+    /// default.
+    pub fn ntp_resync(&self) -> core::time::Duration {
+        let secs = match self.ntp_resync_secs {
+            0 => NTP_RESYNC_SECS,
+            s => s,
+        };
+        core::time::Duration::from_secs(u64::from(secs))
+    }
+}
+
+/// An NTP server to ask.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NtpServer<'a, A> {
+    /// The first server DHCP option 42 names.
+    Dhcp(A),
+    /// A host name or an address.
+    Host(&'a str),
+}
+
+impl<A: core::fmt::Display> core::fmt::Display for NtpServer<'_, A> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Dhcp(a) => a.fmt(f),
+            Self::Host(h) => f.write_str(h),
+        }
+    }
+}
+
+/// The NTP server to ask: DHCP's, when `prefer_dhcp` (`ntp_prefer_option42`)
+/// and DHCP names one, else `configured` (`ntp_server`), else
+/// [`NTP_SERVER`].
+pub fn ntp_server<A>(
+    prefer_dhcp: bool,
+    dhcp: Option<A>,
+    configured: Option<&str>,
+) -> NtpServer<'_, A> {
+    match (dhcp.filter(|_| prefer_dhcp), configured.map(str::trim)) {
+        (Some(a), _) => NtpServer::Dhcp(a),
+        (None, Some(h)) if !h.is_empty() => NtpServer::Host(h),
+        (None, _) => NtpServer::Host(NTP_SERVER),
+    }
+}
+
 /// The time and date formats of a locale, for the locales the firmware
 /// has.
 const LOCALES: &[(&str, &str, &str)] = &[("en_US", "h:mm a", "M/d/yy")];
@@ -371,10 +545,59 @@ fn host(h: &pb::Host) -> Host {
     }
 }
 
+/// The account of line `index` (from 0); `None` when it has no username.
+pub fn account(config: &pb::Config, index: u32) -> Option<Account> {
+    let a = config
+        .accounts
+        .items
+        .iter()
+        .find(|a| a.index == Some(index + 1))?;
+    Some(Account::from_config(index, a)).filter(|a| !a.username.is_empty())
+}
+
+/// The codecs of `list`, highest priority first.
+pub fn codecs(list: &pb::Codecs) -> Vec<Codec> {
+    list.items
+        .iter()
+        .filter_map(|c| {
+            Some(Codec {
+                id: nonempty(&c.name)?,
+                enabled: c.enabled.unwrap_or(false),
+                packetization: c.packetization_ms.unwrap_or(20),
+                jitter_min: c.jitter_min_ms.unwrap_or(0),
+                jitter_max: c.jitter_max_ms.unwrap_or(0),
+                jitter_target: c.jitter_target_ms.unwrap_or(0),
+            })
+        })
+        .collect()
+}
+
+/// `network.mac_override`, as `00:0b:82:01:02:03` or without separators.
+pub fn mac_override(config: &pb::Config) -> Option<[u8; 6]> {
+    let text = config.network.mac_override.as_deref()?;
+    let hex: Vec<u8> = text
+        .trim()
+        .bytes()
+        .filter(|b| *b != b':' && *b != b'-')
+        .collect();
+    if hex.len() != 12 {
+        return None;
+    }
+    let mut mac = [0; 6];
+    for (m, pair) in mac.iter_mut().zip(hex.chunks(2)) {
+        *m = u8::from_str_radix(core::str::from_utf8(pair).ok()?, 16).ok()?;
+    }
+    Some(mac)
+}
+
 impl Account {
     pub fn from_config(index: u32, a: &pb::Account) -> Account {
         let username = a.username.clone().unwrap_or_default();
         let or_user = |v: &Option<String>| nonempty(v).unwrap_or_else(|| username.clone());
+        let with_server = |h: Option<&pb::Host>| {
+            h.filter(|h| h.server.as_deref().is_some_and(|s| !s.is_empty()))
+                .map(host)
+        };
         Account {
             index,
             account_id: or_user(&a.account_id),
@@ -397,12 +620,9 @@ impl Account {
             voicemail: nonempty(&a.voicemail),
             needs_mwi_subscription: a.mwi_subscribe,
             mwi_subscription_uri: nonempty(&a.mwi_subscription_uri),
-            primary: a
-                .primary
-                .as_option()
-                .filter(|h| h.server.as_deref().is_some_and(|s| !s.is_empty()))
-                .map(host),
-            alternate: a.alternate.as_option().map(host),
+            primary: with_server(a.primary.as_option()),
+            alternate: with_server(a.alternate.as_option()),
+            codecs: codecs(&a.codecs),
             username,
         }
     }
@@ -418,6 +638,15 @@ impl Config {
         }
     }
 
+    /// The view of what `store` resolves.
+    pub fn from_store(store: &crate::nvstore::ConfigStore, generation: u64, model: Model) -> Self {
+        let g729 = store
+            .factory()
+            .and_then(|f| f.g729_authorized)
+            .unwrap_or(false);
+        Config::new(store.config(), generation, model, g729)
+    }
+
     /// The board defaults alone (for tests and tools).
     pub fn defaults(model: Model) -> Self {
         Self::of(model, &pb::PhoneConfig::default(), &pb::Config::default())
@@ -426,7 +655,12 @@ impl Config {
     /// The board defaults below a served configuration and local settings
     /// (for tests and tools).
     pub fn of(model: Model, served: &pb::PhoneConfig, local: &pb::Config) -> Self {
-        let layers = dpma_proto::config::layers::resolve(&model.defaults(), served, None, local);
+        let layers = dpma_proto::config::layers::resolve(
+            &crate::model::defaults(model),
+            served,
+            None,
+            local,
+        );
         Config::new(Arc::new(layers), 0, model, false)
     }
 
@@ -785,35 +1019,9 @@ impl Config {
         }
     }
 
-    /// The static IPv4 arrangement in effect, or `None` for DHCP: with
-    /// `network.dhcp` off, an address that is a host on its network.  A
-    /// gateway or DNS server that is not an address is left out.
+    /// See [`static_ipv4`].
     pub fn static_ipv4(&self) -> Option<StaticIpv4> {
-        let n = &self.effective().network;
-        if n.dhcp.unwrap_or(true) {
-            return None;
-        }
-        let s = &n.static_ipv4;
-        let (address, prefix_len) = host_with_prefix(&format!(
-            "{}/{}",
-            s.address.as_deref().unwrap_or(""),
-            s.prefix_length.unwrap_or(0)
-        ))?;
-        let mut dns: Vec<Ipv4Addr> = Vec::new();
-        for server in s.dns.items.iter().filter_map(|d| host_ipv4(d)) {
-            if !dns.contains(&server) {
-                dns.push(server);
-            }
-        }
-        Some(StaticIpv4 {
-            address,
-            prefix_len,
-            gateway: s.gateway.as_deref().and_then(host_ipv4),
-            dns,
-            domain: nonempty(&s.domain),
-            source: self.source("network.dhcp"),
-            locked: self.locked("network.dhcp") || self.locked("network.static_ipv4"),
-        })
+        static_ipv4(&self.layers)
     }
 
     /// The Wi-Fi networks the configuration supplies, in its order.
@@ -859,109 +1067,38 @@ impl Config {
     }
 
     pub fn sip(&self) -> SipSettings {
-        let s = &self.effective().sip;
-        let port =
-            |v: Option<u32>, default: u16| v.and_then(|v| u16::try_from(v).ok()).unwrap_or(default);
         SipSettings {
-            udp_enabled: s.udp_enabled.unwrap_or(true),
-            udp_port: port(s.udp_port, 5060),
-            tcp_enabled: s.tcp_enabled.unwrap_or(true),
-            tcp_port: port(s.tcp_port, 5060),
-            tls_allowed: s.tls_enabled.unwrap_or(true),
-            tls_port: port(s.tls_port, 5061),
-            tls_allow_wildcard_certs: s.tls_allow_wildcard_certs.unwrap_or(true),
-            allow_insecure_ssl: s.allow_insecure_tls.unwrap_or(false),
-            accept_local_calls: match known(&s.accept_local_calls) {
-                Some(pb::AcceptLocalCalls::ACCEPT_LOCAL_CALLS_HOST) => "host",
-                Some(pb::AcceptLocalCalls::ACCEPT_LOCAL_CALLS_NONE) => "none",
-                _ => "any",
-            }
-            .to_owned(),
-            default_dial_plan: s.default_dial_plan.clone().unwrap_or_default(),
-            udp_keepalive_interval: s.udp_keepalive_seconds,
-            enable_check_sync: s.check_sync.unwrap_or(true),
-            send_mac_with_useragent: s.send_mac_in_user_agent.unwrap_or(false),
-            retransmit_until_response: s.retransmit_until_response.unwrap_or(false),
-            switchvox: s.switchvox.unwrap_or(false),
             g729_authorized: self.g729_authorized,
+            ..sip(self.effective())
         }
     }
 
     pub fn time(&self) -> TimeSettings {
-        let t = &self.effective().time;
-        TimeSettings {
-            time_zone: nonempty(&t.time_zone).unwrap_or_else(|| "America/Los_Angeles".to_owned()),
-            time_source: match known(&t.source) {
-                Some(pb::TimeSource::TIME_SOURCE_MANUAL) => "manual",
-                _ => "ntp",
-            }
-            .to_owned(),
-            ntp_server: nonempty(&t.ntp_server).unwrap_or_else(|| "pool.ntp.org".to_owned()),
-            ntp_resync_secs: t.ntp_resync_seconds.unwrap_or(86_400),
-            ntp_prefer_option42: t.ntp_prefer_option42.unwrap_or(true),
-        }
+        time(self.effective())
     }
 
     pub fn logging(&self) -> LogSettings {
-        let l = &self.effective().logging;
-        let server = nonempty(&l.server);
-        LogSettings {
-            level: match known(&l.level) {
-                Some(pb::LogLevel::LOG_LEVEL_ERROR) => "error",
-                Some(pb::LogLevel::LOG_LEVEL_WARNING) => "warning",
-                Some(pb::LogLevel::LOG_LEVEL_DEBUG) => "debug",
-                _ => "information",
-            }
-            .to_owned(),
-            remote_enabled: l.enabled.unwrap_or(false) && server.is_some(),
-            server,
-            port: l.port.and_then(|p| u16::try_from(p).ok()).unwrap_or(514),
-        }
+        logging(self.effective())
     }
 
     // ---- accounts and codecs -----------------------------------------------
 
-    /// The most accounts the model has line keys for.
+    /// The most accounts the model has lines for.
     pub fn max_accounts(&self) -> usize {
-        self.model.max_accounts()
+        usize::from(self.model.max_accounts())
     }
 
     /// Configured accounts on the model's lines, in line order.  An
     /// account without a username leaves its line key blank.
     pub fn accounts(&self) -> Vec<Account> {
-        let max = self.max_accounts() as u32;
-        let mut accounts: Vec<Account> = self
-            .effective()
-            .accounts
-            .items
-            .iter()
-            .filter_map(|a| {
-                let line = a.index.filter(|i| (1..=max).contains(i))?;
-                Some(Account::from_config(line - 1, a))
-            })
-            .filter(|a| !a.username.is_empty())
-            .collect();
-        accounts.sort_by_key(|a| a.index);
-        accounts
+        (0..self.max_accounts() as u32)
+            .filter_map(|i| account(self.effective(), i))
+            .collect()
     }
 
     /// All codecs, highest priority first.
     pub fn codecs(&self) -> Vec<Codec> {
-        self.effective()
-            .codecs
-            .items
-            .iter()
-            .filter_map(|c| {
-                Some(Codec {
-                    id: nonempty(&c.name)?,
-                    enabled: c.enabled.unwrap_or(false),
-                    packetization: c.packetization_ms.unwrap_or(20),
-                    jitter_min: c.jitter_min_ms.unwrap_or(0),
-                    jitter_max: c.jitter_max_ms.unwrap_or(0),
-                    jitter_target: c.jitter_target_ms.unwrap_or(0),
-                })
-            })
-            .collect()
+        codecs(&self.effective().codecs)
     }
 
     /// Enabled codecs, highest priority first.  G.729 is left out unless
@@ -1147,5 +1284,35 @@ impl Config {
             color: color.to_owned(),
             state: pattern.to_owned(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ntp_server_order() {
+        let dhcp = Some(Ipv4Addr::new(10, 0, 0, 1));
+        assert_eq!(
+            ntp_server(true, dhcp, Some("ntp.example")),
+            NtpServer::Dhcp(Ipv4Addr::new(10, 0, 0, 1))
+        );
+        assert_eq!(
+            ntp_server(false, dhcp, Some(" ntp.example ")),
+            NtpServer::Host("ntp.example")
+        );
+        assert_eq!(
+            ntp_server(true, None::<Ipv4Addr>, Some(" ")),
+            NtpServer::Host(NTP_SERVER)
+        );
+    }
+
+    #[test]
+    fn mac() {
+        let mut c = pb::Config::default();
+        c.set_path("network.mac_override", "00:0B:82:01:02:03")
+            .unwrap();
+        assert_eq!(mac_override(&c), Some([0, 0x0b, 0x82, 1, 2, 3]));
     }
 }

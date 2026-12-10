@@ -118,7 +118,7 @@ fn local(config: &SharedConfig) -> (bool, Option<String>, ThemeSync) {
     let store = config.lock().unwrap();
     let cfg = store.config();
     (
-        cfg.model().has_themes(),
+        cfg.model().is_color(),
         local_theme(&cfg),
         read_record(store.nvdata()),
     )
@@ -328,7 +328,7 @@ pub fn start(
     online: Arc<tokio::sync::Notify>,
 ) {
     let Some(config) = config else { return };
-    if !config.lock().unwrap().config().model().has_themes() {
+    if !config.lock().unwrap().config().model().is_color() {
         return;
     }
     // One notification for both reasons.

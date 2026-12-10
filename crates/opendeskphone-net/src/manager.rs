@@ -16,6 +16,7 @@ use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::time::Duration;
 
+use opendeskphone_config::view;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::{Instant, sleep, sleep_until};
 
@@ -1576,26 +1577,25 @@ impl Runner {
                 }
                 _ = sntp_wake => {
                     s.sntp_running = true;
-                    let (prefer, servers, configured) = {
+                    let h = {
+                        let ntp = &self.cfg.ntp;
                         let st = self.state.borrow();
-                        (self.cfg.ntp.prefer_option42, st.ntp_servers.clone(), self.cfg.ntp.server.clone())
+                        view::ntp_server(ntp.prefer_option42, st.ntp_servers.first(), ntp.server.as_deref()).to_string()
                     };
-                    let hosts = sntp::server_list(prefer, &servers, configured.as_deref());
                     let resolver = self.resolver.clone();
                     let set_clock = self.cfg.ntp.set_clock;
                     let tx = sntp_tx.clone();
                     tokio::spawn(async move {
-                        let mut ok = false;
-                        for h in hosts {
-                            match sntp::sync_once(&resolver, &h, set_clock).await {
-                                Ok(sample) => {
-                                    log::info!("net: time from {h}: offset {} ms", sample.offset_ns / 1_000_000);
-                                    ok = true;
-                                    break;
-                                }
-                                Err(e) => log::info!("net: time server {h}: {e}"),
+                        let ok = match sntp::sync_once(&resolver, &h, set_clock).await {
+                            Ok(sample) => {
+                                log::info!("net: time from {h}: offset {} ms", sample.offset_ns / 1_000_000);
+                                true
                             }
-                        }
+                            Err(e) => {
+                                log::info!("net: time server {h}: {e}");
+                                false
+                            }
+                        };
                         let _ = tx.send(ok).await;
                     });
                 }

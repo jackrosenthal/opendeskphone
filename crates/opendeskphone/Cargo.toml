@@ -35,13 +35,14 @@ netns-tests = []
 [dependencies]
 opendeskphone-state = { path = "../opendeskphone-state" }
 opendeskphone-config = { path = "../opendeskphone-config" }
+opendeskphone-logs = { path = "../opendeskphone-logs" }
 opendeskphone-hal = { path = "../opendeskphone-hal" }
 opendeskphone-bt = { path = "../opendeskphone-bt" }
 opendeskphone-net = { path = "../opendeskphone-net" }
 opendeskphone-update = { path = "../opendeskphone-update" }
 opendeskphone-ctrl = { path = "../opendeskphone-ctrl" }
 eff = { path = "../eff" }
-opendeskphone-sip = { path = "../opendeskphone-sip" }
+opendeskphone-sip = { path = "../opendeskphone-sip", features = ["config"] }
 opendeskphone-dpma = { path = "../opendeskphone-dpma" }
 opendeskphone-tz = { path = "../opendeskphone-tz" }
 async-trait = "0.1"

@@ -21,8 +21,7 @@ use opendeskphone_media::PayloadCodec;
 use opendeskphone_media::engine::SrtpConfig;
 use opendeskphone_media::srtp::{MasterKey, Suite};
 use opendeskphone_sip::{
-    AccountConfig, CodecPref, HostConfig, Media, MediaControl, MediaEvent, RingRequest, SipConfig,
-    SipHandle, SrtpMode,
+    AccountConfig, CodecPref, Media, MediaControl, MediaEvent, RingRequest, SipConfig, SipHandle,
 };
 use opendeskphone_state::{
     AccountId, AudioPath, CallId, CallLog, CallLogEntry, CallLogKind, Codec, Features, Forward,
@@ -234,33 +233,6 @@ impl opendeskphone_sip::Resolver for NetResolver {
 // ------------------------------------------------------------------------
 // Configuration mapping.
 
-fn transport(t: opendeskphone_config::view::Transport) -> opendeskphone_state::Transport {
-    match t {
-        opendeskphone_config::view::Transport::Udp => opendeskphone_state::Transport::Udp,
-        opendeskphone_config::view::Transport::Tcp => opendeskphone_state::Transport::Tcp,
-        opendeskphone_config::view::Transport::Tls => opendeskphone_state::Transport::Tls,
-    }
-}
-
-fn host(h: &opendeskphone_config::view::Host) -> HostConfig {
-    let mut out = HostConfig::new(h.server.clone());
-    out.port = h.port;
-    out.transport = transport(h.transport);
-    out.expires_secs = h.reregister;
-    out.retry_secs = h.retry;
-    if let Some(n) = h.num_retries {
-        out.num_retries = n;
-    }
-    out.srtp = if h.srtp {
-        SrtpMode::Required
-    } else {
-        SrtpMode::Off
-    };
-    out.auth_user = h.authname.clone();
-    out.password = h.password.clone();
-    out
-}
-
 fn codec_by_name(id: &str) -> Option<Codec> {
     Some(match id {
         "PCMU" => Codec::Pcmu,
@@ -309,49 +281,16 @@ fn sip_config(
     let sip = cfg.sip();
     out.local_port = sip.udp_port;
     out.udp = sip.udp_enabled;
+    let switchvox = effective.sip.switchvox == Some(true);
     out.accounts = cfg
         .accounts()
         .iter()
-        .filter(|a| a.enabled && a.primary.is_some())
-        .enumerate()
-        .map(|(n, a)| {
-            let primary = a.primary.as_ref().expect("filtered");
-            AccountConfig {
-                id: AccountId(n as u8),
-                config_id: a.account_id.clone(),
-                label: if a.line_label.is_empty() {
-                    a.username.clone()
-                } else {
-                    a.line_label.clone()
-                },
-                display_name: if a.caller_id.is_empty() {
-                    a.display.clone()
-                } else {
-                    a.caller_id.clone()
-                },
-                user: a.username.clone(),
-                auth_user: a.authname.clone(),
-                password: a.password.clone(),
-                primary: host(primary),
-                alternate: a.alternate.as_ref().map(host),
-                outbound_proxy: match (&a.outbound_proxy, a.outbound_port) {
-                    (Some(p), Some(port)) if !p.is_empty() => format!("{p}:{port}"),
-                    (Some(p), None) => p.clone(),
-                    _ => String::new(),
-                },
-                voicemail_number: a.voicemail.clone().unwrap_or_default(),
-                register: a.register,
-                mwi_subscribe: a
-                    .needs_mwi_subscription
-                    .or(primary.need_mwi_subscription)
-                    .unwrap_or(true),
-                mwi_uri: a
-                    .mwi_subscription_uri
-                    .clone()
-                    .or(primary.mwi_subscription_uri.clone())
-                    .unwrap_or_default(),
-                dpma: a.kind.eq_ignore_ascii_case("dpma") || effective.sip.switchvox == Some(true),
-            }
+        .filter_map(|a| AccountConfig::from_view(AccountId(0), a))
+        .zip(0..)
+        .map(|(mut a, n)| {
+            a.id = AccountId(n);
+            a.dpma |= switchvox;
+            a
         })
         .collect();
     let codecs: Vec<CodecPref> = cfg
@@ -421,11 +360,7 @@ fn sip_config(
     out.call_waiting = effective.audio.call_waiting_tone.unwrap_or(true);
     out.park_blind_transfer = effective.parking.blind_transfer == Some(true);
     out.check_sync = sip.enable_check_sync;
-    out.local_calls = match sip.accept_local_calls.as_str() {
-        "host" => opendeskphone_sip::LocalCalls::Servers,
-        "none" => opendeskphone_sip::LocalCalls::Refused,
-        _ => opendeskphone_sip::LocalCalls::Any,
-    };
+    out.local_calls = opendeskphone_sip::LocalCalls::from_view(&sip);
     // Stock listens for SIP over TCP and TLS as well; the TLS side presents
     // the phone's certificate (the one the web server generated).
     out.tcp_port = sip.tcp_enabled.then_some(sip.tcp_port);

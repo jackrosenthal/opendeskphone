@@ -25,7 +25,9 @@ pub use file::{Blocking, FileBackend, Inline, read_records, record_path};
 pub use writer::{Backend, SharedStore, Writer};
 
 use crate::store_records::local;
-pub use crate::store_records::{Factory, Identity, Kind, Local, Migration, Provisioning};
+pub use crate::store_records::{
+    Factory, FirmwareAttempt, Identity, Kind, Local, Migration, Provisioning,
+};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::sync::Arc;
@@ -238,6 +240,37 @@ impl ConfigStore {
             return Err(ConfigError::Locked(path));
         }
         Ok(self.replace_local_config(config))
+    }
+
+    /// Makes `accounts`, each with its line `index`, the device's
+    /// accounts: a provisioned account on another line is removed on the
+    /// device.
+    pub fn set_local_accounts(
+        &mut self,
+        accounts: Vec<dpma_proto::config::Account>,
+    ) -> Result<Arc<Resolved>, ConfigError> {
+        use dpma_proto::config::{Account, Accounts};
+        let removed: Vec<Account> = self
+            .resolved
+            .provisioned()
+            .accounts
+            .items
+            .iter()
+            .filter_map(|p| p.index)
+            .filter(|i| !accounts.iter().any(|a| a.index == Some(*i)))
+            .map(|i| Account {
+                index: Some(i),
+                removed: Some(true),
+                ..Default::default()
+            })
+            .collect();
+        self.update_local(|c| {
+            c.accounts = Accounts {
+                items: accounts.into_iter().chain(removed).collect(),
+                ..Default::default()
+            }
+            .into()
+        })
     }
 
     /// The local record; `None` before anything was set on the device.

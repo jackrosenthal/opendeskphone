@@ -10,9 +10,8 @@ build = "build.rs"
 
 [features]
 default = ["std"]
-# The D-series: nvdata files, the typed view, the board defaults, and the
-# store's file backend.  Without it the crate is `no_std` with `alloc` and
-# holds only the store.
+# The D-series firmware: the store over files, and the other nvdata files.
+# Without it the crate is `no_std` with `alloc`.
 std = [
     "dep:opendeskphone-config-xml",
     "dep:md-5",
@@ -36,6 +35,9 @@ embassy-sync = "0.7"
 embassy-futures = { version = "0.1", optional = true }
 embassy-time = { version = "0.5", default-features = false }
 log = { version = "0.4", default-features = false }
+opendeskphone-logs = { path = "../opendeskphone-logs" }
+opendeskphone-sip-core = { path = "../opendeskphone-sip-core" }
+opendeskphone-state = { path = "../opendeskphone-state", default-features = false }
 
 [build-dependencies]
 protox = "0.10"

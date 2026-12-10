@@ -28,21 +28,13 @@ pub fn num<T: FromStr>(e: &Element, name: &str) -> Option<T> {
     e.attr(name).and_then(|v| v.trim().parse().ok())
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum Transport {
-    #[default]
-    Udp,
-    Tcp,
-    Tls,
-}
+pub use opendeskphone_sip_core::Transport;
 
-impl Transport {
-    fn parse(v: Option<&str>) -> Transport {
-        match v.map(str::to_ascii_lowercase).as_deref() {
-            Some("tcp") => Transport::Tcp,
-            Some("tls") => Transport::Tls,
-            _ => Transport::Udp,
-        }
+fn transport(v: Option<&str>) -> Transport {
+    match v.map(str::to_ascii_lowercase).as_deref() {
+        Some("tcp") => Transport::Tcp,
+        Some("tls") => Transport::Tls,
+        _ => Transport::Udp,
     }
 }
 
@@ -103,11 +95,11 @@ pub struct Account {
 fn host(e: &Element, account: &Element) -> Host {
     Host {
         server: string(e, "server"),
-        port: num(e, "port").unwrap_or(match Transport::parse(e.attr("transport")) {
+        port: num(e, "port").unwrap_or(match transport(e.attr("transport")) {
             Transport::Tls => 5061,
             _ => 5060,
         }),
-        transport: Transport::parse(e.attr("transport").or(account.attr("transport"))),
+        transport: transport(e.attr("transport").or(account.attr("transport"))),
         media_encryption: opt(e, "media_encryption"),
         reregister: num(e, "reregister").unwrap_or(300),
         retry: num(e, "retry").unwrap_or(20),
@@ -127,7 +119,7 @@ fn account(e: &Element, position: u32) -> Account {
         primary = Some(Host {
             server: string(e, "server"),
             port: num(e, "port").unwrap_or(5060),
-            transport: Transport::parse(e.attr("transport")),
+            transport: transport(e.attr("transport")),
             reregister: 300,
             retry: 20,
             ..Host::default()
@@ -184,6 +176,8 @@ pub struct Firmware {
     pub model: String,
     pub version: String,
     pub url: String,
+    /// Open DPMA's identity of the image; empty when the server states none.
+    pub checksum: String,
 }
 
 /// The accounts of `config` (a merged document's root), in line order.
@@ -233,6 +227,7 @@ pub fn firmwares(config: &Element, list: &str, item: &str) -> Vec<Firmware> {
                     model: string(e, "model"),
                     version: string(e, "version"),
                     url: string(e, "url"),
+                    checksum: string(e, "checksum"),
                 })
                 .collect()
         })

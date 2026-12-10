@@ -12,25 +12,10 @@ network {
   qos { sip_dscp: 26 rtp_dscp: 46 sip_priority: 3 rtp_priority: 6 }
   dot1x { passthrough: false eapol_on_disconnect: false }
 }
-time {
-  time_zone: "America/Los_Angeles"
-  source: TIME_SOURCE_NTP
-  ntp_server: "pool.ntp.org"
-  ntp_resync_seconds: 86400
-  ntp_prefer_option42: true
-}
+time { time_zone: "America/Los_Angeles" }
 sip {
-  udp_enabled: true
-  udp_port: 5060
-  tcp_enabled: true
-  tcp_port: 5060
-  tls_enabled: true
-  tls_port: 5061
   tls_allow_wildcard_certs: true
-  allow_insecure_tls: false
-  accept_local_calls: ACCEPT_LOCAL_CALLS_ANY
   default_dial_plan: "[0-8]xx|911|9411|9611|9011xxx.T3|91xxxxxxxxxx|9[2-9]xxxxxx|*xxx.T3|+xxxxxxxxxxxxxxx"
-  check_sync: true
   send_mac_in_user_agent: false
   retransmit_until_response: false
   switchvox: false
@@ -47,15 +32,13 @@ codecs {
   items { name: "L16" enabled: false packetization_ms: 20 }
   items { name: "L16-256" enabled: false packetization_ms: 20 }
 }
-logging { enabled: false port: 514 level: LOG_LEVEL_INFORMATION }
 access {
   web_ui_enabled: true
   ssh_enabled: false
-  metrics_enabled: true
   mcp_enabled: false
   serial_console: false
 }
-provisioning { enabled: true ignore_firmware: false }
+provisioning { ignore_firmware: false }
 audio {
   ringer_volume: 5
   handset_volume: 5

@@ -5,71 +5,53 @@
 //! This file keeps the destination current: it follows the configuration,
 //! and resolves a server given by name once the network can.
 
-use std::net::{IpAddr, SocketAddr};
+use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use log::{info, warn};
+use log::warn;
 use opendeskphone_config::Config;
 use opendeskphone_config::view::LogSettings;
+use opendeskphone_logs::syslog::{Resolver, Tracker};
 use opendeskphone_state::Topic;
 use tokio::sync::watch;
 
 use super::net::NetHandle;
 use crate::mainrole::Context;
 
-async fn resolve(net: &NetHandle, host: &str) -> Option<IpAddr> {
-    if let Ok(ip) = host.trim().parse::<IpAddr>() {
-        return Some(ip);
+struct Dns<'a>(&'a NetHandle);
+
+impl Resolver for Dns<'_> {
+    async fn resolve(&self, host: &str) -> Option<IpAddr> {
+        let resolver = self.0.resolver()?;
+        resolver
+            .lookup_ipv4(host)
+            .await
+            .ok()?
+            .first()
+            .map(|ip| IpAddr::V4(*ip))
     }
-    let resolver = net.resolver()?;
-    resolver
-        .lookup_ipv4(host)
-        .await
-        .ok()?
-        .first()
-        .map(|ip| IpAddr::V4(*ip))
 }
 
-fn local_address(ctx: &Context) -> Option<std::net::Ipv4Addr> {
+fn local_address(ctx: &Context) -> Option<IpAddr> {
     ctx.store
         .read::<opendeskphone_state::Network, _>(|n| n.ipv4.address)
+        .map(IpAddr::V4)
 }
 
 async fn run(ctx: Context, net: NetHandle, mut settings: watch::Receiver<LogSettings>) {
     let network = ctx.store.subscribe(Topic::Network);
-    let mut current: Option<SocketAddr> = None;
+    let mut tracker = Tracker::default();
     loop {
-        let want = settings.borrow_and_update().clone();
-        let level = crate::logging::level_from_setting(&want.level);
-        let target = match (&want.server, want.remote_enabled) {
-            (Some(host), true) => match resolve(&net, host).await {
-                Some(ip) => Some(SocketAddr::new(ip, want.port)),
-                // Not resolvable yet; try again when the network changes.
-                None => None,
-            },
-            _ => None,
-        };
-        let unresolved = want.remote_enabled && target.is_none();
-        if target != current || target.is_some() {
-            match crate::logging::set_remote(target, level) {
-                Ok(()) => {
-                    if target != current {
-                        match target {
-                            Some(t) => info!("syslog: sending to {t} at level {level}"),
-                            None if !unresolved => info!("syslog: remote logging off"),
-                            None => {}
-                        }
-                    }
-                    current = target;
-                }
-                Err(e) => warn!("syslog: {e}"),
-            }
+        let target = settings.borrow_and_update().syslog();
+        let dest = tracker
+            .update(target, local_address(&ctx), &Dns(&net))
+            .await;
+        // The socket is connected, which fixes its source address, so each
+        // update opens a new one.
+        if let Err(e) = crate::logging::set_remote(dest) {
+            warn!("syslog: {e}");
         }
-        // The socket is connected, which fixes its source address: a new
-        // address (a lease, or a move between Ethernet and Wi-Fi) needs a
-        // new socket, and perhaps another answer from the new resolvers.
-        let address = local_address(&ctx);
         loop {
             tokio::select! {
                 changed = settings.changed() => {
@@ -79,7 +61,8 @@ async fn run(ctx: Context, net: NetHandle, mut settings: watch::Receiver<LogSett
                     break;
                 }
                 _ = network.changed() => {
-                    if unresolved || local_address(&ctx) != address {
+                    let target = settings.borrow().syslog();
+                    if tracker.stale(target.as_ref(), local_address(&ctx)) {
                         // Let the resolver settle after an address change.
                         tokio::time::sleep(Duration::from_secs(1)).await;
                         break;
@@ -89,7 +72,6 @@ async fn run(ctx: Context, net: NetHandle, mut settings: watch::Receiver<LogSett
         }
     }
 }
-
 /// Handle for configuration changes.
 #[derive(Clone)]
 pub struct Syslog {

@@ -2,9 +2,10 @@
 //!
 //! - [`nvstore`]: the settings store, `no_std` with `alloc`: binary
 //!   protobuf records held in RAM and written behind.
+//! - A typed view of the effective configuration ([`Config`]), also
+//!   `no_std` with `alloc`.
 //! - With the `std` feature, the D-series: the store over files
-//!   ([`ConfigStore`]), the model's defaults, a typed view of the effective
-//!   configuration ([`Config`]), and the other `nvdata` files.
+//!   ([`ConfigStore`]), and the other `nvdata` files.
 //!
 //! ```no_run
 //! use opendeskphone_config::{ConfigStore, Model, Nvdata};
@@ -31,7 +32,6 @@ pub mod store_records;
 
 #[cfg(feature = "std")]
 pub mod contacts;
-#[cfg(feature = "std")]
 pub mod model;
 #[cfg(feature = "std")]
 pub mod nvdata;
@@ -39,33 +39,29 @@ pub mod nvdata;
 pub mod palette;
 #[cfg(feature = "std")]
 pub mod saved;
-#[cfg(feature = "std")]
 pub mod settings;
 #[cfg(feature = "std")]
 pub mod store;
 #[cfg(feature = "std")]
 pub mod trust;
-#[cfg(feature = "std")]
 pub mod view;
 #[cfg(feature = "std")]
 pub use opendeskphone_config_xml::xml;
 
-#[cfg(feature = "std")]
 pub use dpma_proto::config as pb;
-#[cfg(feature = "std")]
 pub use model::Model;
 #[cfg(feature = "std")]
 pub use nvdata::{AuthorizedKey, EnetCfg, Nvdata, SavedTime, parse_authorized_key};
 #[cfg(feature = "std")]
 pub use palette::PaletteFile;
 #[cfg(feature = "std")]
+pub use settings::ThemeSync;
 pub use settings::{
-    IdleFunction, IdleSoftkey, IdleSoftkeys, Resolved, SettingSource, Theme, ThemeChoice,
-    ThemeSync, WifiIpv4, WifiNetwork, WifiSecurity,
+    IdleFunction, IdleSoftkey, IdleSoftkeys, Resolved, SettingSource, Theme, ThemeChoice, WifiIpv4,
+    WifiNetwork, WifiSecurity,
 };
 #[cfg(feature = "std")]
 pub use store::{AdminPassword, ConfigError, ConfigStore, SharedStore, Writer, phone_config};
-#[cfg(feature = "std")]
 pub use view::Config;
 #[cfg(feature = "std")]
 pub use xml::{Element, Node};

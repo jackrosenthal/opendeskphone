@@ -1,0 +1,23 @@
+# The defaults of every model, below base.txtpb on the D-series.
+# proto: opendeskphone.config.v1.Config
+
+logging { level: LOG_LEVEL_INFORMATION enabled: false port: 514 }
+time {
+  source: TIME_SOURCE_NTP
+  ntp_server: "pool.ntp.org"
+  ntp_resync_seconds: 86400
+  ntp_prefer_option42: true
+}
+sip {
+  udp_enabled: true
+  udp_port: 5060
+  tcp_enabled: true
+  tcp_port: 5060
+  tls_enabled: true
+  tls_port: 5061
+  allow_insecure_tls: false
+  accept_local_calls: ACCEPT_LOCAL_CALLS_ANY
+  check_sync: true
+}
+access { metrics_enabled: true }
+provisioning { enabled: true }

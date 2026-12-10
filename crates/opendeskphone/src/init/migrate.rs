@@ -315,9 +315,9 @@ fn accounts(doc: &Element) -> Vec<pb::Account> {
     let Some(list) = doc.child("accounts") else {
         return Vec::new();
     };
-    let max = Model::ALL
+    let max = Model::PHONES
         .iter()
-        .map(|m| m.max_accounts())
+        .map(|m| usize::from(m.max_accounts()))
         .max()
         .unwrap_or(0);
     let mut out: Vec<pb::Account> = Vec::new();

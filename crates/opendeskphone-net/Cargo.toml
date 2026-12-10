@@ -12,6 +12,7 @@ aes-kw = "0.3"
 hmac = "0.13"
 libc = "0.2"
 log = "0.4"
+opendeskphone-config = { path = "../opendeskphone-config", default-features = false }
 opendeskphone-espwifi = { path = "../opendeskphone-espwifi" }
 pbkdf2 = { version = "0.13", default-features = false, features = ["hmac"] }
 sha1 = "0.11"

@@ -2,7 +2,7 @@
 //! floating-point unit in use.
 
 use std::io;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tokio::net::UdpSocket;
@@ -15,8 +15,6 @@ use crate::sys;
 const NTP_UNIX_OFFSET: i64 = 2_208_988_800;
 const NANOS: i128 = 1_000_000_000;
 
-/// Server used when neither DHCP option 42 nor `ntp_server` gives one, as stock.
-pub const DEFAULT_SERVER: &str = "pool.ntp.org";
 /// Stock bounds one attempt at ten seconds.
 pub const ATTEMPT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Stock retries a failed attempt after ten seconds.
@@ -130,24 +128,6 @@ pub fn step_clock(offset_ns: i128) -> io::Result<()> {
     sys::set_realtime_clock(t.div_euclid(NANOS) as i64, t.rem_euclid(NANOS) as u32)
 }
 
-/// Which servers to try, in order: the first DHCP option-42 server when
-/// preferred, else the configured server, else the default pool.
-pub fn server_list(
-    prefer_option42: bool,
-    option42: &[IpAddr],
-    configured: Option<&str>,
-) -> Vec<String> {
-    if prefer_option42 {
-        if let Some(ip) = option42.first() {
-            return vec![ip.to_string()];
-        }
-    }
-    match configured.map(str::trim).filter(|s| !s.is_empty()) {
-        Some(s) => vec![s.to_string()],
-        None => vec![DEFAULT_SERVER.to_string()],
-    }
-}
-
 /// Resolve `host` and query it, bounded by [`ATTEMPT_TIMEOUT`].  On success
 /// the clock is stepped unless `set_clock` is false.
 pub async fn sync_once(resolver: &Resolver, host: &str, set_clock: bool) -> io::Result<Sample> {
@@ -224,20 +204,6 @@ mod tests {
         let mut unsync = reply;
         unsync[0] = 0xe4;
         assert!(parse_reply(&unsync, t1, t4_ns).is_err());
-    }
-
-    #[test]
-    fn server_order() {
-        let o42 = [
-            IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1)),
-            IpAddr::V4(Ipv4Addr::new(10, 0, 0, 2)),
-        ];
-        assert_eq!(server_list(true, &o42, Some("ntp.example")), ["10.0.0.1"]);
-        assert_eq!(
-            server_list(false, &o42, Some("ntp.example")),
-            ["ntp.example"]
-        );
-        assert_eq!(server_list(true, &[], Some(" ")), [DEFAULT_SERVER]);
     }
 
     #[tokio::test]

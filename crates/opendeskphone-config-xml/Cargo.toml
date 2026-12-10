@@ -8,4 +8,5 @@ authors.workspace = true
 publish = false
 
 [dependencies]
+opendeskphone-sip-core = { path = "../opendeskphone-sip-core" }
 roxmltree = { version = "0.21", default-features = false }
