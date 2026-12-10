@@ -1,0 +1,252 @@
+# Mask ROM symbols of the VINETIC-2ATA EDSP, for `fwbuild` and `carmel dis -s`.
+# Format: "hexaddress name" for a program address and "data hexaddress name"
+# for a data address.
+
+# ROM routines (roles inferred from call sites, the dispatch tables, and the driver)
+0a11a rom_reset
+0a174 rom_frame_irq
+0a19a rom_tick_a19a
+0a1f4 rom_tick_a1f4
+0a254 rom_tick_a254
+0a2b4 util_memzero
+0a2c0 util_for_each_instance
+0a2da cmd_check_channel_resource
+0a31a cmd_per_channel
+0a472 os_task_create
+0a55e os_task_set_entry
+0a59c os_task_state
+0a5e2 os_task_delete
+0a654 os_task_suspend
+0a6d2 os_task_resume
+0a710 rom_ctx_save
+0a7b0 rom_run_module_list
+0a7e4 rom_task_select
+0a7fc rom_ctx_restore_switch
+0a88c rom_idle_loop
+0aaa0 rom_cop_dispatch
+0aada rom_aop_dispatch
+0aafc rom_aopw_dispatch
+0ab7e rom_eop_dispatch
+0ab9c rom_ret
+0ad1e ctl_cmd_endian
+0ad6e ctl_cmd_pow_ctl
+0adee ctl_cmd_err_ack
+0ae0c rom_sig_cmd_ctl
+0ae62 rom_sig_init_clear_ch_shadow
+0ae6a rom_sig_init_channels
+0af5e rom_sig_ch_init_one
+0af68 rom_sig_stage_first
+0af80 rom_sig_stage_run_modules
+0affe pcm_cmd_ctl
+0b086 pcm_cmd_ch
+0b2a0 alm_cmd_ctl
+0b3ce alm_cmd_ch
+0b516 cod_tick_idle
+0b51c stage_bypass
+0b534 res_cmd_cid_coef
+0b55e res_cmd_cid_data
+0b5aa sig_cmd_cid_send
+0b722 cidrx_clear_cfg
+0b728 cidrx_init_all
+0b774 sig_cmd_cidrx
+0b88e res_cmd_dtmf_rec_coef
+0b8d2 sig_cmd_dtmf_rec
+0b9fc res_cmd_dtmf_coef
+0ba1e res_cmd_dtmf_data
+0ba7a sig_cmd_dtmf_gen
+0bc2c res_cmd_utg_coef
+0bc96 sig_cmd_utg1
+0bce6 sig_cmd_utg2
+0bdae res_cmd_cpt_coef
+0be5e sig_cmd_cpt
+0bf34 lec_init_tick_and_mem
+0bf56 res_cmd_nelec_coefs
+0c03a res_cmd_nelec_nlp
+0c0fa res_cmd_nelec_coef_addr
+0c114 res_cmd_nelec_coef_data
+0c3d6 agc_coef_init
+0c3ee agc_init
+0c428 agc_process
+0c488 atd_init
+0c4b8 atd_reset
+0c4ea atd_process_sample
+0d6a2 dis_det_init
+0d6ae dis_det_reset
+0d6c6 dis_det_process_sample
+0d7b4 g711_compress
+0d8a0 g711_expand
+0d8d0 g711_expand_one
+0d8e8 g726_init
+0d938 g726_decode_block
+0da5c g726_encode_sample
+0dc68 plc_init
+0dcde plc_add_frame
+0dd94 plc_conceal
+0dfe2 rom_tick_mailbox
+0e018 rom_trace_restart
+0e182 pkt_outbox_put
+0e1bc pkt_in_flush_channel
+0e238 rom_init_e238
+0e2b4 pkt_in_peek_channel
+0e2de pkt_inbox_find
+0e2ea rom_tick_e2ea
+0e6da rom_init_e6da
+0e79c vad_init
+0e7e6 vad_run
+0e964 cng_init
+0e980 cng_run
+0ef4a rom_sop_dispatch
+0ef84 sys_detect_lines
+0f172 rom_sys_read_chip_config
+0f1ee rom_alm_tick
+0f3da rom_fatal_trap
+10102 rom_dc_opmod
+11416 reg_read_indirect
+11420 reg_write_indirect
+11434 alm_dc_state0_step
+11436 alm_dc_state2_step
+11438 alm_dc_state5_step
+1143a alm_dc_state1_step
+1143c alm_dc_state4_step
+11444 alm_dc_hook_22c
+119c0 fax_demod_run
+11a82 fax_demod_init
+12c7a fax_mod_run
+12d76 fax_mod_init
+13cbc g729_enc_init
+13d2e g729_encode
+182e0 g723_enc_init
+18890 g723_encode
+1cbb4 ilbc_enc_init
+1cc9e ilbc_encode
+1dee0 rom_lec_wlec_sample_kernel
+1e296 lec_set_default_params
+1e3fc lec_clear_delay_lines
+1e538 lec_first_run_init
+1e57a lec_nlp
+1e73a rom_lec_nlec_fir_adapt
+1edd2 mftd_tone_det_process
+1eefe mftd_tone_det_init
+1ef36 mftd_tone_det_reset
+
+# Boot ROM (0xfff800-0xffffff)
+fffada boot_monitor
+
+# Data memory (name of the first word)
+data 0000 dtmf_rec_cfg
+data 0004 dtmf_gen_cfg
+data 0008 utg1_cfg
+data 000c utg2_cfg
+data 0010 cpt_cfg
+data 0014 cid_send_cfg
+data 0018 sig_ch_cfg
+data 001c mftd_cmd_store
+data 0028 sig_ctl_word
+data 002b pcm_ch_cmd
+data 0053 pcm_nearlec_shadow
+data 005c alm_ch_cmd
+data 0064 alm_nearlec_shadow
+data 006a sys_flags0
+data 006b dbg_flags
+data 006d wdg_toggle
+data 0073 fw_init_magic
+data 0074 cid_rx_cfg
+data 01d4 sig_event_stages
+data 01d8 hook_event_stage
+data 01dc event_send_hook
+data 01de event_cancel_hook
+data 01e0 mftd_status_hook
+data 01e2 mftd_events_hook
+data 01f2 mftd_vad_process_hook
+data 01f4 mftd_vad_reset_hook
+data 01f6 mftd_vad_init_hook
+data 021a dc_state_hooks
+data 0254 mftd_tone_state_ptrs
+data 0258 mftd_vad_state_ptrs
+data 0264 sig_ch_in_ptrs
+data 0268 sig_ch_ptrs
+data 0278 atd_state_ptrs
+data 028c lec_mem_ptr_tbl
+data 02b0 dis_state_ptrs
+data 02d2 mftd_tone_coefs
+data 0314 mftd_vad_coefs
+data 0690 tick_counter
+data 069f stat1_shadow
+data 06a7 cod_ch_status
+data 06af cmd_err_flags
+data 06b0 sys_error_flags
+data 073b lec_res
+data 082f lec_start_tick
+data 08c5 pcm_ch
+data 092d alm_ch
+data 09e9 mftd_inst
+data 0a08 mftd_inst0_atd
+data 0a2a mftd_inst0_dis
+data 0a38 mftd_inst0_vad
+data 0c75 vad_coefs
+data 0ee5 rtp_timestamp
+data 0ee7 cod_dec_tick_count
+data 0ef7 rtp_rx_ssrc
+data 188d mftd_tone_det_work
+data 1899 mftd_vad_work
+data 42c6 cod_pte_table_a
+data 42ce cod_pte_table_b
+data 42de cod_tick_count
+data 42df evtx_voice_mute
+data 42e3 cod_dec_restart_mask
+data 42e4 jb_last_seq
+data 42e8 cod_ctl_word
+data 42e9 agc_cmd_word
+data 42ed frame_scratch
+data 4315 g726_unpack_tbl
+data 431d cod_encoder_table
+data 433d cod_decoder_table
+data 435d enc_pack_fn
+data 437d rx_packet_tbl
+data 439d cod_frame_len_tbl
+data 43bd agc_coef
+data 43d5 cod_enc_tick_tcb
+data 43d6 fax_demod_tick_fn
+data 43de cod_obj_a_ptrs
+data 43e3 cod_dec_tick_tcb
+data 43e4 fax_mod_tick_fn
+data 43ec cod_obj_b_ptrs
+data 43f1 cod_enc_ctrl
+data 43f7 cod_ch_saved_cmd
+data 4491 cod_dec_ctrl
+data 4519 rtp_pt_table
+data 4591 cod_enc_in_sample
+data 6e08 dc_substate_ctrl_table
+data 7380 jb_frame_store
+data 8089 epou_level_table
+data 8093 dtmf_freq_table
+data 80b3 g711_tables
+data a020 sig_array
+data a038 sig_array_cod_out
+data a048 sig_array_sig_out
+data a061 sig_run_stage
+data a069 sig_ch_ptr
+data a06f sig_task_table
+data b4a2 agc_mem_tbl
+data b4a6 cod_res_mem_table
+data b4d6 cod_ch_mem_table
+data b4e6 fax_demod_mem
+data b4f2 fax_mod_mem
+data b4fe fax_rate_tbl
+data b508 rtp_pt_default
+data b54c dc_chan_config
+data b5cc dc_chan_state
+data b698 dc_meas_pair
+data b6af dc_chan_ctrl_words
+data b6b7 dc_chan_line_bits
+data b6bb chip_id_reg
+data b6bc line_count
+data b79e fax_arg_blocks
+data b7be fax_dp_cfg
+data c4f7 cod_trace_header
+data c4fa cod_trace_record
+data fff5 cod_trace_flags
+data fff9 jb_trace_resync_mask
+data fffa jb_trace_decision
+data fffb jb_trace_action
+data fffc jb_trace_code

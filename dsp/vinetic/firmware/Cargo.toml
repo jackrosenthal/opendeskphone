@@ -1,0 +1,20 @@
+[package]
+name = "firmware"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-2.0-or-later"
+
+[profile.release]
+opt-level = "s"
+panic = "abort"
+codegen-units = 1
+
+[profile.dev]
+panic = "abort"
+
+[dependencies]
+carmel-dsp = { path = "../compiler/dsp" }
+
+# Built for msp430 with build-std and its own profile, so the crate stays
+# out of the repository's workspace.
+[workspace]

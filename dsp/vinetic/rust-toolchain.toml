@@ -1,0 +1,4 @@
+# carmel-cc links the system's LLVM, whose major version must equal rustc's.
+[toolchain]
+channel = "1.100.0"
+components = ["rust-src", "rustfmt", "clippy"]

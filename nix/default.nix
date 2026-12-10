@@ -25,6 +25,8 @@
 #   wifi-adapter           the ESP32-C3 Wi-Fi adapter's firmware: ELF
 #                          images, the app image the D40 thru D70 carry,
 #                          and the flash image releases carry
+#   vinetic-dsp            the VINETIC-2ATA DSP firmware (dsp/vinetic):
+#                          pram.bin and dram.bin
 #   asterisk-modules       Asterisk with res_open_dpma, for the tests (x86-64)
 #   web                    frontend bundle
 #   rootfs-tree            the root file system as a directory (D40 thru
@@ -187,6 +189,8 @@ let
 
   wifiAdapter = pkgs.callPackage ./wifi-adapter.nix { inherit rust rustPlatform; };
 
+  vineticDsp = pkgs.callPackage ./vinetic-dsp.nix { };
+
   image = pkgs.callPackage ./image.nix {
     inherit (workspace)
       opendeskphone
@@ -252,6 +256,7 @@ in
       opendeskphone-image
       ;
     asterisk-modules = asterisk.modules;
+    vinetic-dsp = vineticDsp;
     rootfs-tree = image.rootfsTree;
     inherit (image) rootfs;
     all = farm "opendeskphone-${workspace.version}" (

@@ -1,0 +1,305 @@
+# The firmware's data memory: the blocks that the ROM modules and the
+# Rust code work in, and the tables of the download that only the Rust
+# code reads, at the addresses of src/data.rs.  `fwbuild` writes the
+# tables; `ports.toml` holds the tables that the mask ROM reads.
+#
+# A block is `count` instances, `stride` words apart.  A word of a table
+# names a block: `NAME[*]` stands for the address of every instance in
+# turn, `NAME[i]` for instance i, and `+N` adds N.
+
+[[block]]
+name = "mftd_tone_state"
+addr = 0x14ed
+stride = 0xab
+count = 4
+
+[[block]]
+name = "mftd_vad_state"
+addr = 0x1799
+stride = 0x3d
+count = 4
+
+# The DTMF generator, and UTG1 at 0xC words, of each signaling channel.
+[[block]]
+name = "tone_gen"
+addr = 0xaa42
+stride = 0x1c
+count = 4
+
+[[block]]
+name = "utg2_state"
+addr = 0xaab2
+stride = 0x10
+count = 4
+
+# The two input samples of each signaling channel.
+[[block]]
+name = "sig_ch_in"
+addr = 0xa6cc
+stride = 2
+count = 4
+
+[[block]]
+name = "evtx_state"
+addr = 0xa4e8
+stride = 0x15
+count = 4
+
+[[block]]
+name = "epou_state"
+addr = 0xb6c6
+stride = 0x36
+count = 4
+
+[[block]]
+name = "dtmf_rec_mem"
+addr = 0x0c80
+stride = 0x70
+count = 4
+
+[[block]]
+name = "dtmf_rec_work"
+addr = 0xa6d8
+stride = 0xa0
+count = 4
+
+# Two answering tone detectors of each MFTD resource.
+[[block]]
+name = "atd_state"
+addr = 0xa952
+stride = 0x1e
+count = 8
+
+[[block]]
+name = "cid_send_state"
+addr = 0x0e3d
+stride = 0x2a
+count = 4
+
+[[block]]
+name = "cpt_state"
+addr = 0xa53c
+stride = 0x64
+count = 4
+
+# The LEC resources' memory; the first block lies on data page 2.
+[[block]]
+name = "lec_mem_a"
+addr = 0x5900
+stride = 0x562
+count = 4
+
+[[block]]
+name = "lec_mem_b"
+addr = 0xaaf2
+stride = 0x26c
+count = 4
+
+# Memory of each coder resource, which the codecs of the ROM, the PCM
+# channels, and the fax data pumps take.
+[[block]]
+name = "res_a"
+addr = 0x18a1
+stride = 0x54e
+count = 4
+
+[[block]]
+name = "res_b"
+addr = 0xb8e6
+stride = 0xc11
+count = 4
+
+[[block]]
+name = "res_c"
+addr = 0x2dd9
+stride = 0x53b
+count = 4
+
+[[block]]
+name = "pcm_ch_mem"
+addr = 0x0f07
+stride = 4
+count = 8
+
+[[block]]
+name = "alm_ch_mem"
+addr = 0x0f27
+stride = 2
+count = 2
+
+# Two blocks of each disconnect tone detector.
+[[block]]
+name = "dis_state_a"
+addr = 0xb7de
+stride = 0x21
+count = 8
+
+[[block]]
+name = "dis_state_b"
+addr = 0x1475
+stride = 0xf
+count = 8
+
+[[block]]
+name = "cid_rx_state"
+addr = 0xa35c
+stride = 0x63
+count = 4
+
+[[block]]
+name = "agc_state"
+addr = 0x4e57
+stride = 0xc
+count = 4
+
+# The decoder task's memory, with the jitter buffer, and the encoder
+# task's at 0x76 words, of each coder channel.
+[[block]]
+name = "cod_task_mem"
+addr = 0xe92a
+stride = 0x8f
+count = 4
+
+# The task stacks of each coder channel: the fax modulator's 200 words,
+# the decoder's 98, the fax demodulator's 200, and the encoder's 62, with
+# the tops at 0xC7, 0x129, 0x1F1, and 0x22F words.
+[[block]]
+name = "cod_stack"
+addr = 0x4597
+stride = 0x230
+count = 4
+
+# Code pointers of the coder tasks and the jitter buffer: the G.726 unpack
+# routines by rate, then four tables by coder type >> 1 (`COD_CH_*_ENC`
+# of drv_vinetic.h): the encoder's frame function, the decoder's frame
+# function, the encoder's pack function, and the receiver's function that
+# puts a packet into the jitter buffer.
+[[table]]
+name = "g726_unpack_tbl"
+addr = 0x4315
+len = 4
+[table.entries]
+0x4315 = "g726_unpack_16k"
+0x4317 = "g726_unpack_24k"
+0x4319 = "g726_unpack_32k"
+0x431b = "g726_unpack_40k"
+
+[[table]]
+name = "cod_encoder_table"
+addr = 0x431d
+len = 16
+default = "cod_enc_unsupported_and_task_loop"
+[table.entries]
+0x431f = "enc_g711_frame"
+0x4321 = "enc_g726_frame"
+0x4323 = "enc_g726_frame"
+0x432f = "cod_g729_encode_frame"
+0x4337 = "cod_ilbc_encode_frame"
+0x4339 = "cod_g723_encode_frame"
+0x433b = "enc_g711_frame"
+
+# The ROM's decoders of G.729, iLBC, and G.723.1.
+[[table]]
+name = "cod_decoder_table"
+addr = 0x433d
+len = 16
+default = "cod_tick_idle"
+[table.entries]
+0x433f = "dec_g711_frame"
+0x4341 = "dec_g726_frame"
+0x4343 = "dec_g726_frame"
+0x434f = "0x114ba"
+0x4357 = "0x115fe"
+0x4359 = "0x11564"
+0x435b = "dec_g711_frame"
+
+[[table]]
+name = "enc_pack_fn"
+addr = 0x435d
+len = 16
+default = "cod_tick_idle"
+[table.entries]
+0x435f = "enc_pcm_sid_pack"
+0x4361 = "enc_pcm_sid_pack"
+0x4363 = "enc_pcm_sid_pack"
+0x436f = "cod_g729_post_notx"
+0x4377 = "cod_ilbc_post_notx"
+0x4379 = "cod_g723_post_notx"
+0x437b = "enc_pcm_sid_pack"
+
+[[table]]
+name = "rx_packet_tbl"
+addr = 0x437d
+len = 16
+default = "cod_tick_idle"
+[table.entries]
+0x437f = "rx_g711_packet_to_jb"
+0x4381 = "rx_g726_packet_to_jb"
+0x4383 = "rx_g726_packet_to_jb"
+0x438f = "cod_g729_depacketize"
+0x4397 = "cod_ilbc_depacketize"
+0x4399 = "cod_g723_depacketize"
+0x439b = "rx_g711_packet_to_jb"
+
+# Memory tables of the coder module.
+[[data]]
+name = "agc_mem_tbl"
+addr = 0xb4a2
+words = ["agc_state[*]"]
+
+# Per coder resource, 12 words: the encoder's two blocks and the
+# decoder's two blocks, the second in block B behind the encoder's
+# 0x69B words; the other eight words have no reader.
+[[data]]
+name = "cod_res_mem_table"
+addr = 0xb4a6
+words = ["res_a[*]", "res_b[*]", "res_c[*]", "res_b[*]+0x69b"]
+interleave = true
+row = 12
+
+# Per coder channel: the task's memory and the top of its stack, for the
+# encoders, then for the decoders.
+[[data]]
+name = "cod_ch_mem_table_enc"
+addr = 0xb4d6
+words = ["cod_task_mem[*]+0x76", "cod_stack[*]+0x22f"]
+interleave = true
+
+[[data]]
+name = "cod_ch_mem_table_dec"
+addr = 0xb4de
+words = ["cod_task_mem[*]", "cod_stack[*]+0x129"]
+interleave = true
+
+# Per DPNR: the ROM pump's state, the base of the pump's memory, and the
+# top of the task's stack.
+[[data]]
+name = "fax_demod_mem"
+addr = 0xb4e6
+words = ["res_c[*]", "res_b[*]", "cod_stack[*]+0x1f1"]
+interleave = true
+
+[[data]]
+name = "fax_mod_mem"
+addr = 0xb4f2
+words = ["res_a[*]", "res_b[*]", "cod_stack[*]+0xc7"]
+interleave = true
+
+# Words 4 to 11 of each row of `cod_res_mem_table`, which no ROM or
+# firmware code reads: the image leaves them out, and the memory check
+# spans them.
+[[omit]]
+addr = 0xb4aa
+len = 8
+
+[[omit]]
+addr = 0xb4b6
+len = 8
+
+[[omit]]
+addr = 0xb4c2
+len = 8
+
+[[omit]]
+addr = 0xb4ce
+len = 8

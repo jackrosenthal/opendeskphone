@@ -1,0 +1,300 @@
+# CLIW definitions, one `KEY: DEFINITION` per line (docs/cliw.md, "Text
+# form"): by index those that the mask ROM's reference lines run, and by
+# name (`lms`, `far_load`, `far_store`, `far_clear`, `peak`) those of the
+# compiler's loops.  A clean-room implementer writes them from the ROM's
+# reference sites, the loops' interfaces, and the public codec
+# specifications (docs/cliw-defs.md, "Clean table").
+#
+# Each comment names the ROM reference lines of the index and what the
+# definition does there.
+
+# G.726 predictor (ROM 0x0DAEA): eight FMULT products B1..B6 x DQ1..DQ6 and A1, A2 x SR1, SR2, two per pass.  Float words hold e = 15 - EXP in bits 15..12, the sign in bit 11, and the mantissa in bits 8..3; ff1 = 16 and ff2 = 3 (g726_init, 0x0D91C).
+# 0x0DB16: masks the next two coefficients with a4l (0xFFFC) and adds the rounding 3 (48 >> 4) to the pending products.
+0x00: a5h = a5h + ff2 || a0l = a4l & *ma1 || a4h = a4h + ff2 || a2h = a4l & *ma2
+# 0x0DB18: magnitudes of the coefficients; DQ x 16 adds e to the exponent counts (a1h, a3h) and puts the DQ sign in bit 15 of a1l, a3l.
+0x01: a1 = a1 + (unsigned)*ma1 * ff1 || a0l = abs(a0l) || a3 = a3 + (unsigned)*ma2 * ff1 || a2h = abs(a2h)
+# 0x0DB22: DQ history shift through the ring at r3 (slot <- ring, ring <- next slot), exponent of the odd coefficient, 15-bit mask of the odd product.
+0x02: *ma2 = *ma1 || a1h = exp(a0l) || *ma1 = *ma3 || a5h = a5h & a2l
+# 0x0DB2A: as 0x02 for the even coefficient and product.
+0x03: *ma2 = *ma1 || a3h = exp(a2h) || *ma1 = *ma3 || a4h = a4h & a2l
+# 0x0DB2C: accumulates the odd product (a0h), normalizes the even coefficient, sign of the even product (bit 15 of a5l).
+0x04: a0h = a5h + a0h || a2h = a2h << a3h || nop || a5l = a3l ^ *ma1
+# 0x0DB32: the next two mantissa products; accumulates the even product.
+0x05: a5h = a1l * a0l || nop || a4h = a3l * a2h || a0h = a0h + a4h
+# 0x0DB38: exponents and signs of the SR products; SR2 <- SR1 and the copy behind it.
+0x06: a1 = a1 + (unsigned)*ma3 * ff1 || *ma1 = *ma3 || a3 = a3 + (unsigned)*ma4 * ff1 || *ma2 = *ma4
+
+# G.726 quantizer (ROM 0x0DC3C).
+# 0x0DC5C, 0x0DC60: repeated two-way search of DLN in the decision table: a conditional load of the code (ce1, ce2 from the compares) and the compares for the next word.
+0x07: a0h = *ma1 || cmp(a0l, *ma3) || a1h = *ma2 || cmp(a0l, *ma4)
+
+# G.729 D4i40_17 (ROM 0x13628).
+# 0x136AE..0x136EA: signs: sign[i0] x sign[i1] and sign[i0] x sign[i1+5], and the two rr words.
+0x08: a0h = a0l * *ma1 || a2l = *ma3 || a1l = a0l * *ma2 || a3l = *ma4
+# 0x136B0..0x136EC: stores rr x sign for the two words loaded by 0x08.
+0x09: *ma1 = a2l * a0h || nop || *ma2 = a3l * a1l
+# 0x13770, 0x13778: ps2 = ps1 + Dn for two i2, alp starts with rr[i2][i2] (a2h = 1).
+0x0A: a0 = a5 + *ma3 * a2h || *ma1 = a4l + a2l || a1 = a5 + *ma4 * a2h || *ma2 = a4l + a3l
+# 0x13772, 0x1377A: alp += 2 rr[i0][i2] (a3h = 2).
+0x0B: a0 = a0 + *ma1 * a3h || nop || a1 = a1 + *ma2 * a3h
+# 0x13774, 0x1377C: stores alp2 of the first i2 with 2 rr[i1][i2] added; adds it to the second.
+0x0C: *(long*)ma1 = a0 + *ma3 * a3h || nop || a1 = a1 + *ma4 * a3h
+# 0x13776: stores alp2 of the second i2 and loads Dn of the next two.
+0x0D: *(long*)ma1 = a1 || a2l = *ma3 || nop || a3l = *ma4
+# 0x137B0, 0x137DA: fourth pulse: alp3 of the next position starts from alp2 + 2 rr[i0][i3]; ps3 squared (a1h); alp3 scaled by a2l into a4; ps3 restarts.
+0x0E: a5 = *(long*)ma3 + *ma1 * ff2 || a4 = a5 << a2l || a1h = a2h * a2h || a2h = a2h ^ a2h
+# 0x137B2, 0x137DC: alp3 += 2 rr[i1][i3]; ps3 += Dn; ps3^2 x alp; a1l takes the scaled alp3.
+0x0F: a5 = a5 + *ma2 * ff2 || a2h = a2h + *ma1 || a4 = a1h * a0l || a1l = a4l
+# 0x137B4, 0x137DE: alp3 += 2 rr[i2][i3]; position count steps by 5 (a3l -= a2l); criterion ps3^2 alp - sq alp3.
+0x10: a5 = a5 + *ma1 * ff2 || a3l = a3l - a2l || a4 = a4 - a0h * a1l
+# 0x137B6, 0x137E0: alp3 += rr[i3][i3]; on ce2 (criterion > 0) the best (a0 <- a1) and its position (a3h <- a3l).
+0x11: a5 = a5 + *ma1 * ff1 || nop || a0 = a1 || a3h = a3l
+# 0x137B8, 0x137E2: as 0x0E for the last position, without memory.
+0x12: nop || a4 = a5 << a2l || a1h = a2h * a2h || a2h = a2h ^ a2h
+# 0x137BA, 0x137E4: as 0x0F without memory.
+0x13: nop || nop || a4 = a1h * a0l || a1l = a4l
+# 0x137BC, 0x137E6: as 0x10 without memory.
+0x14: nop || a3l = a3l - a2l || a4 = a4 - a0h * a1l
+# 0x137BE: as 0x11, and loads alp2 for the second track (a5); clears a4l.
+0x15: a4l = 0 || a5 = *(long*)ma1 || a0 = a1 || a3h = a3l
+# 0x137E8: as 0x11 without memory.
+0x16: nop || nop || a0 = a1 || a3h = a3l
+
+# G.729 encoder.
+# 0x1469C: y = x >> 3 stored, energy of y (a3h = -3).
+0x17: *ma2 = a3l || a3l = *ma1 << a3h || a0 = a0 + a3l * a3l
+# 0x146E8: Cor_h_X, two correlations per word.
+0x18: a0 = a0 + *ma1 * *ma2 || nop || a2 = a2 + *ma1 * *ma3
+# 0x14EB4: LSP interpolation (new + old) >> 1 for two coefficients (old masked with 0xFFFE), loads the next two new ones.
+0x19: a0h = *ma3 || *ma1 = (a0h + a0l) >> 1 || a1h = *ma4 || *ma2 = (a1h + a1l) >> 1
+# 0x14EB8, 0x14EC2: as 0x19 without the loads.
+0x1A: nop || *ma1 = (a0h + a0l) >> 1 || nop || *ma2 = (a1h + a1l) >> 1
+# 0x14F5C: Lsp_Az: a[i] = round(f1 + f2 << 3), a[j] = round(f1 - f2 << 3), shifts f1, f2.
+0x1B: *ma1 = round(a0) || a0 = a4 || *ma2 = round(a3) || a3 = a5
+# 0x150BE, 0x15B6E, 0x15B7E: Pitch_ol scaling store of two samples (a2h = count).
+0x1C: nop || *ma2 = ff1 << a2h || nop || *ma1 = a1l
+# 0x151B6: Norm_Corr energy of excf and its scaled copy (a5l = count); keeps the second sample in ff1.
+0x1D: a0 = a0 + *ma1 * *ma1 || a5h = *ma1 << a5l || nop || nop || ff1 = *ma2
+# 0x151B8: stores the scaled pair; energy of the second sample.
+0x1E: a0 = a0 + ff1 * ff1 || *ma2 = ff1 << a5l || nop || *ma1 = a5h
+# 0x151D8: energy and correlation for one lag.
+0x1F: a0 = a0 + *ma1 * *ma1 || nop || a2 = a2 + *ma2 * *ma1
+# 0x151FA: excitation update for the next lag: h x exc products, shift by h_fac (a5h), sum with s_excf.
+0x20: a3 = *ma1 * a1l || a4 = a0 << a5h || a0 = *ma2 * a1l || a2l = a3h + ff1 || ff1 = *ma3 || ff2 = *ma4
+# 0x151FC, 0x15200: stores two updated s_excf words.
+0x21: *ma1 = a2l || a3 = a3 << a5h || nop || *ma2 = a4h + ff1
+# 0x151FE: as 0x20 in the loop.
+0x22: a3 = *ma1 * a1l || a4 = a0 << a5h || a0 = *ma2 * a1l || a2l = a3h + ff2 || ff1 = *ma3 || ff2 = *ma4
+# 0x15202: last pair: s_excf[1] and s_excf[0] = exc >> scaling (a5l).
+0x23: nop || *ma2 = a1l << a5l || nop || *ma1 = a3h + ff2
+# 0x15248: G_pitch: energy, y1 >> 2 (a1l = -2), second sample squared and kept.
+0x24: a0 = a0 + *ma1 * *ma1 || a1h = *ma1 << a1l || a2 = *ma2 * *ma2 || nop || ff1 = *ma2
+# 0x1524A: stores the scaled pair; adds the second square.
+0x25: *ma1 = a1h || *ma2 = ff1 << a1l || nop || a0 = a0 + a2
+# 0x152E6, 0x152F4, 0x15318, 0x15328: Pre/Post_Process: low-word products of y1, y2 with a1, a2 (ff1, ff2); shifts the x history.
+0x26: a4 = ff1 * (unsigned)a1l || a0h = a0l || a5 = ff2 * (unsigned)a2l || a3l = a0h
+# 0x152E8..0x1532A: loads x0; clears bit 0 of the low-word products (a3h = 0xFFFE).
+0x27: a0l = *ma1 || a4h = a4h & a3h || nop || a5h = a5h & a3h
+# 0x152EC..0x1532E: b0 x0 and b1 x1 into the filter sum; y2 <- y1.
+0x28: a1 = a4 + a0l * *ma1 || a2 = a1 || a5 = a5 + a0h * *ma2
+# 0x153EE, 0x153F6: perc_var d_min: differences of LSF pairs and running minima.
+0x29: a2l = *ma1 - ff2 || a1l = min(a2l, a1l) || a3h = *ma2 - *ma1 || a0l = min(a3h, a0l) || ff1 = *ma1 || ff2 = *ma2
+
+# G.729A codebook search.
+# 0x157A0..0x157F2: rr x psign (psign chosen by pointer) for two words.
+0x2A: a0l = *ma1 * *ma3 || nop || a1l = *ma2 * *ma4
+# 0x15836, 0x15946: track maximum: conditional value (ce1) and position (ce2), position steps by a0h.
+0x2B: a0l = *ma1 || a2l = a2l + a0h || a1h = a2l
+# 0x1585C, 0x158EC, 0x1596A, 0x159FC: alp1 = alp0 + rr x coefficient, ps1 = ps0 + dn.
+0x2C: a5 = a4 + *ma1 * ff1 || a0h = a0l + *ma2
+# 0x1585E, 0x158EE, 0x1596C, 0x159FE: sq1 = ps1^2, alp_16 = round(alp1 + rr x coefficient).
+0x2D: a0h = a0h * a0h || nop || a1h = round(a5 + *ma1 * ff2)
+# 0x15862..0x15A08: criterion products alp sq1 and sq alp_16; the next candidate's position.
+0x2E: a5 = a0h * a3h || a1l = a0h || a2 = a1h * a3l || a0h = *ma1
+# 0x15864, 0x158F4, 0x15972, 0x15A04: as 0x2C, keeps the candidate's position in a2h, and compares alp sq1 with sq alp_16 into flag set 2: the next line's ce1, ce2 (loadce12 ~m2 & ~z2) take the candidate when the difference is above 0.
+0x2F: a5 = a4 + *ma1 * ff1 || a0h = a0l + *ma2 || a2h = a0h || cmp(a5, a2)
+# 0x15866, 0x158F6, 0x15974, 0x15A06: as 0x2D; on ce1, ce2 records the position (btr) and the best (a3 <- a1).
+0x30: a0h = a0h * a0h || btr1 = a2h || a1h = round(a5 + *ma1 * ff2) || a3 = a1
+# 0x15BAE..0x15C42: Pitch_ol_fast, two lags per word.
+0x31: a0 = a0 + *ma1 * *ma3 || nop || a1 = a1 + *ma2 * *ma3
+
+# G.729 decoder and encoder.
+# 0x15EAC: preemphasis, two samples per word (a0l = g).
+0x32: a2l = *ma1 * a0l || a4l = ff2 || a3l = *ma2 * a0l || nop || ff1 = *ma1 || ff2 = *ma2
+# 0x15F00: AGC gain loop: stores a sample, shifts the next product, multiplies the next sample, updates the gain.
+0x33: a1 = ff1 * a0h || a4 = a1 << a2h || a0 = a3l + a0h * a2l || *ma2 = a4h || ff1 = *ma1
+# 0x1677A: products of neighbouring samples (zero crossing counts).
+0x34: a0l = *ma1 * ff2 || nop || a3h = *ma1 * *ma2 || nop || ff1 = *ma1 || ff2 = *ma2
+# 0x16CEA: rounds the filter sum a0 + a3 into a0l; a4l = a1l shifted by a4h.
+0x35: nop || a4l = a1l << a4h || nop || a0l = round(a0 + a3)
+# 0x16D22: stores a4 - a2l a3h; sums of the ring search.
+0x36: *(long*)ma1 = a4 - a2l * a3h || nop || a1l = a0l + *ma3 || a4h = a1h + *ma4
+# 0x16D24: square of a1l, sum into a0h; on ce2 the best (a2 <- a3, a5h <- a5l).
+0x37: a3l = a1l * a1l || a0h = a4h + *ma1 || a2 = a3 || a5h = a5l
+# 0x16D26: a2h a3l product, position step (a5l += ff1), a3h <- a0h.
+0x38: a4 = a2h * a3l || a5l = a5l + ff1 || nop || a3h = a0h
+# 0x16E04..0x16E44: Cor_h diagonals: stores the previous sum, adds the next h product.
+0x39: a0 = a0 + a1h * *ma2 || *ma1 = a0h || nop || a1h = *ma3
+# 0x16E70, 0x16E86: loads two signs and two rr words.
+0x3A: a2l = *ma3 || a1l = *ma2 || a0l = *ma1 || a3l = *ma4
+# 0x16E72, 0x16E88: stores rr x sign for both.
+0x3B: *ma1 = a2l * a0l || nop || *ma2 = a1l * a3l
+# 0x0EB3A..0x0EB5A, 0x17348..0x17360: windowed samples stored, energy in two accumulators.
+0x3C: a1 = a1 + a0l * a0l || *ma1 = a0l || a3 = a3 + a2l * a2l || *ma2 = a2l
+# 0x0EB60..0x0EB76, 0x1736A..0x17380: autocorrelation, two lags per word.
+0x3D: a3 = a3 + a0l * a2l || a0l = *ma2 || a1 = a1 + a0l * *ma1 || a2l = *ma1
+# 0x17396, 0x173A0: lag window: cross terms of R and lag (double precision), hi words into ff1, ff2.
+0x3E: a0 = (unsigned)*ma1 * *ma4 || a2 = a2 + a1 || a1 = *ma2 * (unsigned)*ma3 || nop || ff1 = *ma2 || ff2 = *ma4
+# 0x173A4: stores the previous product (bit 0 cleared), main term, shifts the cross term.
+0x3F: a2 = (a0 >> 16) + ff1 * ff2 || a1 = a1 << a4l || nop || *(long*)ma1 = a2 & a3
+
+# G.729 Levinson in double precision (ROM 0x0EC54, 0x173AE).
+# 0x0EC8E..0x17484: cross terms of Mpy_32 and the hi x hi pair in a1.
+0x40: a0 = a0h * (unsigned)a1l || a1l = a0h || a2 = (unsigned)a0l * a1h
+# 0x0ECA8, 0x17406: Mpy_32 with R[0]: cross terms, R[0] hi into ff1.
+0x41: a0 = (unsigned)*ma1 * a1h || nop || a2 = *ma2 * (unsigned)a1l || nop || ff1 = *ma2
+# 0x0ECC0..0x17422: sum of R[j] A[i-j]: accumulates, completes the previous product, cross terms and hi words.
+0x42: a5 = (unsigned)*ma1 * *ma3 || a0 = a0 + a3 || a2 = *ma2 * (unsigned)*ma4 || a3 = a2 + a5 || ff1 = *ma2 || ff2 = *ma3
+# 0x17468: new coefficients: cross terms of K A[i-j], A hi into ff1, completes the previous pair.
+0x43: a4 = (unsigned)a2l * *ma1 || a5 = a4 + a1 || a1 = a2h * (unsigned)*ma2 || nop || ff1 = *ma1
+# 0x1746A: masks the cross terms, adds the hi x hi term, moves A hi to a0l.
+0x44: a5 = (a5 >> 16) + a0l * a2h || a4 = a4 & a3 || a0l = ff1 || a1 = a1 & a3
+# 0x0ED3E..0x174B0: Q12 output: stores the previous coefficient, rounds the current, loads the next << 1.
+0x45: *ma2 = round(a0) || a0 = *(long*)ma3 << a1h || a3l = round(a0) || *ma1 = a3l
+# 0x1751C, 0x1753A: Az_lsp F1, F2 sums; clears ce1.
+0x46: *ma1 = a0h - a3l || a3l = a0h - a3l || *ma2 = a5l + a1h || a5l = a1h + a5l || ce1 = 0
+# 0x17CC4..0x17CD2: Lsp_pre_select: squares of two differences, next two differences.
+0x47: a0 = a0 + a2l * a2l || a2l = *ma3 - *ma1 || a4 = a4 + a3l * a3l || a3l = *ma4 - *ma2
+# 0x17CCE: next codeword's differences; on ce1 records the index (a2h - 1).
+0x48: a5h = dec(a2h) || a2l = *ma3 - *ma1 || nop || a3l = *ma4 - *ma2
+# 0x17D02..0x17D5A: Lsp_select: first weighted products, next differences.
+0x49: a0 = a2h * a2l || a2l = *ma3 - *ma1 || a4 = a3h * a3l || a3l = *ma4 - *ma2
+# 0x17D06..0x17D5E: weighted products, fifth difference.
+0x4A: a0 = a0 + a2h * a2l || a2l = *ma2 - *ma1 || a4 = a4 + a3h * a3l
+# 0x17D0E, 0x17D56: next differences; minimum; on ce1 records the index.
+0x4B: a2l = *ma3 - *ma1 || a5l = a4l || a3l = *ma4 - *ma2 || a1 = min(a0, a1)
+# 0x17D98: Get_wegt: stores buf[i] = d - 8192 for two, next two differences.
+0x4C: a0l = *ma3 - ff1 || *ma1 = a0l - a1h || a1l = *ma4 - ff2 || *ma2 = a1l - a1h || ff1 = *ma3 || ff2 = *ma4
+
+# G.723.1.
+# 0x17E88: Decod_Acbk five-tap filter, first two taps; completes the previous sum.
+0x4D: a4 = *ma1 * a0l || a5 = a4 + a3 || a3 = *ma2 * a0h
+# 0x17E8A: taps three and four; doubles the sum (L_shl 1).
+0x4E: a4 = a4 + *ma1 * a1l || a5 = a5 + a5 || a3 = a3 + *ma2 * a1h
+# 0x17F8E: energies of two samples, loads the next pair.
+0x4F: a4 = a4 + a2l * a2l || a2 = *(long*)ma1 || a5 = a5 + a2h * a2h
+# 0x1808C..0x182D8: stores round(a0 + a1) and clears a1.
+0x50: nop || *ma1 = round(a0 + a1) || nop || a1 = a1 - a1
+# 0x180C0: filtered excitation: FltBuf[i+1][j-1] + Rez x Imp, two j.
+0x51: a0 = *ma1 + *ma3 * ff1 || nop || a1 = *ma2 + *ma4 * ff2
+# 0x180E6: correlations with the target, ff2 next target sample.
+0x52: a4 = a4 + *ma3 * ff2 || nop || a0 = a0 + *ma1 * ff1 || nop || nop || ff2 = *ma2
+# 0x180EE: correlations, ff1 next target sample.
+0x53: a3 = a3 + *ma1 * ff2 || nop || a4 = a4 + *ma2 * ff1 || nop || ff1 = *ma3
+# 0x18240: gain search: products restart, sum of the previous vector, index count.
+0x54: a0 = *ma1 * *ma3 || a4 = a0 + a1 || a1 = *ma2 * *ma4 || a5h = inc(a5h)
+# 0x18242: products, maximum of the sums.
+0x55: a0 = a0 + *ma1 * *ma3 || a2 = max(a4, a2) || a1 = a1 + *ma2 * *ma4
+# 0x18244: products; on ce1 records the best.
+0x56: a0 = a0 + *ma1 * *ma3 || a3 = a5 || a1 = a1 + *ma2 * *ma4
+# 0x18880, 0x19FA8: two-lag correlation with ff1, ff2 sliding.
+0x57: a2 = a2 + ff2 * ff1 || nop || a1 = a1 + ff2 * *ma1 || nop || ff1 = *ma1 || ff2 = *ma2
+# 0x1895C, 0x19396, 0x19F56, 0x1A4E6: maximum of squares, two accumulators.
+0x58: a2 = *ma1 * *ma1 || a0 = max(a2, a0) || a3 = *ma2 * *ma2 || a1 = max(a3, a1)
+# 0x18B04: stores two words, loads the next two doubled.
+0x59: *ma1 = a0l || a0l = *ma3 + *ma3 || *ma2 = a2h || a2h = *ma4 + *ma4
+# 0x18D30: stores a scaled word into two buffers.
+0x5A: *ma1 = a1l || a1l = *ma4 << a0l || *ma2 = a1l
+# 0x193A8: decoder normalization store of two words.
+0x5B: nop || *ma2 = a1l << a0l || nop || *ma1 = a2l
+# 0x193B4: energy and lag-1 correlation with ff1 sliding.
+0x5C: a1 = a1 + a3l * a3l || a3l = ff1 || a0 = a0 + a3l * ff1 || nop || ff1 = *ma1
+# 0x19488: gain scaling: shifts the product, updates the gain factor.
+0x5D: a0h = a1h + a1h * a2h || a4 = a4 << a1l
+# 0x196E2: scaled copy of two words.
+0x5E: a2 = *ma3 * a0h || *ma1 = a2l || a3 = *ma4 * a0h || *ma2 = a3l
+# 0x1995C..0x19986: pulse search differences, count step, product with ff1.
+0x5F: a1l = a1l + a1h || a4l = a3h - *ma1 || a5 = ff1 * *ma3 || a0l = a3l - *ma2
+# 0x199AE: pulse search loop: products, sums; on ce1 and ce2 the best.
+0x60: a3 = a5 + *ma1 * ff1 || a2 = a3 || a0h = a4l + *ma2 || a4h = a4h - a4h
+# 0x199B2: products; a1h <- a0h.
+0x61: a3 = a3 + *ma1 * ff2 || a1h = a0h || a0 = a0h * a2h
+# 0x199C8, 0x199D6: differences of the next pair.
+0x62: nop || a4l = a3h - *ma1 || nop || a0l = a3l - *ma2
+# 0x19BFC: two correlations restart.
+0x63: a0 = *ma1 * *ma2 || nop || a1 = *ma1 * *ma3
+# 0x19BFE..0x19C2C: two correlations.
+0x64: a0 = a0 + *ma1 * *ma2 || nop || a1 = a1 + *ma1 * *ma3
+# 0x19C06, 0x19C08: stores round(a1), round(a0).
+0x65: *ma1 = round(a1) || nop || *ma2 = round(a0)
+# 0x19C48: maximum of absolute longs; on ce1 records the index.
+0x66: a5h = a4l || a1 = max(a0, a1) || a4l = a4l + a3l || a0 = abs(*(long*)ma1)
+# 0x19CCE: correlation update long - Imp x amplitude; position step.
+0x67: a2 = *(long*)ma1 - *ma3 * a3l || nop || nop || a3h = a3h + a5h
+# 0x19CD0: stores the update, absolute value; on ce2 the best and its position.
+0x68: *(long*)ma1 = a2 || a0 = abs(a2) || a1 = a0 || a5l = a3h || nop || ff2 = *ma3
+# 0x19D16: six-tap pair filter: first taps, doubles the previous sums.
+0x69: a4 = *ma1 * a0l || a2 = a4 + a4 || a5 = *ma2 * a0l || a3 = a5 + a5
+# 0x19D18: second taps, doubles again.
+0x6A: a4 = a4 + *ma1 * a1l || a2 = a2 + a2 || a5 = a5 + *ma2 * a1l || a3 = a3 + a3
+# 0x19D1C: third taps, stores the previous pair.
+0x6B: a4 = a4 + *ma3 * a1h || *ma1 = a2h || a5 = a5 + *ma4 * a1h || *ma2 = a3h
+# 0x19D32: error energy: correlation, square, previous square halved (a4l).
+0x6C: a1 = a1 + *ma1 * a3h || a5 = a2 << a4l || a2 = *ma1 * *ma1
+# 0x19E22..0x19EB2: weighting filter with ring histories, products with the coefficient pair.
+0x6D: a0 = a0 + ff1 * a3l || nop || a1 = a1 + ff2 * a3h || a3 = *(long*)ma3 || ff1 = *ma1 || ff2 = *ma2
+# 0x19E28..0x19F10: as 0x6D, subtracted.
+0x6E: a0 = a0 - ff1 * a3l || nop || a1 = a1 - ff2 * a3h || a3 = *(long*)ma3 || ff1 = *ma1 || ff2 = *ma2
+# 0x19F72: LPC window: stores, energy, next shifted sample and window product.
+0x6F: a3 = a3 + a2l * a2l || a0l = *ma3 << a1l || a2l = round(*ma4 * a0l) || *ma1 = a2l
+# 0x1A078: Durbin coefficient update round(Lpc + ff1 Pk), ff1 next Temp.
+0x70: *ma2 = round(*ma4 + ff1 * a2h) || nop || nop || nop || ff1 = *ma1
+# 0x1A28A..0x1A2E6: gain vector search: rounded products, sums.
+0x71: a0l = round(*ma1 * *ma3) || a4 = a4 + a3 || a1l = round(*ma2 * *ma4) || nop || ff1 = *ma3 || ff2 = *ma4
+# 0x1A28C..0x1A2E8: products of the rounded values; running maximum of the sums (a5).
+0x72: a3 = *ma1 * a0l || a5 = max(a4, a5) || a4 = *ma2 * a1l
+# 0x1A28E..0x1A2EA: subtracts products; on ce1 records the index.
+0x73: a3 = a3 - a0l * ff1 || a1h = dec(a2l) || a4 = a4 - a1l * ff2 || nop || ff1 = *ma1
+# 0x1A2EC: rounded products of the third word; index count.
+0x74: a0l = round(*ma1 * ff1) || nop || a1l = round(*ma1 * *ma3) || a2l = inc(a2l) || nop || ff2 = *ma3
+# 0x1A3A0: LSP spacing: stores the pair, moves, sum.
+0x75: a1h = a2h || *ma1 = a1h || *ma2 = a2h || a0l = a5l + a2h
+# 0x1A3A2: difference and load.
+0x76: nop || a2h = *ma1 || nop || a0l = a0l - *ma1
+# 0x1A3AE: ordering check: differences and their OR.
+0x77: a0l = a5l + *ma1 || a4l = a4l | a3l || nop || a3l = *ma1 - a0l
+# 0x1A9FE: two-output ten-tap filter.
+0x78: a1 = a1 - *ma1 * *ma2 || nop || a0 = a0 - ff1 * *ma2 || nop || ff1 = *ma1
+
+# iLBC.
+# 0x1AD32: shifts the product, sums, ff1 next coefficient.
+0x79: nop || a3 = a3 << a5h || nop || a1 = a1 + a4 || ff1 = *ma1
+# 0x1AE0E: stores the shifted sum (ff2 count), next product.
+0x7A: a1 = *ma1 * ff1 || *ma2 = a1 << ff2
+# 0x1AE3C..0x1AE66: two-output filter, ff1 sliding.
+0x7B: a1 = a1 + *ma1 * ff1 || nop || a2 = a2 + *ma1 * ff2 || nop || ff1 = *ma2
+# 0x1AE3E..0x1AE68: two-output filter, ff1, ff2 sliding.
+0x7C: a1 = a1 + ff1 * ff2 || nop || a2 = a2 + ff1 * *ma1 || nop || ff1 = *ma1 || ff2 = *ma2
+# 0x1B202..0x1B284: decoder two-output filter.
+0x7D: a1 = a1 + *ma1 * ff2 || nop || a2 = a2 + *ma1 * ff1 || nop || ff1 = *ma2
+# 0x1B204..0x1B286: decoder two-output filter.
+0x7E: a1 = a1 + ff1 * *ma1 || nop || a2 = a2 + ff1 * ff2 || nop || ff1 = *ma1 || ff2 = *ma2
+# 0x1B2BC..0x1B2C2: cross-correlations at two neighboring lags: a1 with the sample at r1, a2 with the one before (r1 + rf0, rf0 = -1).
+0x7F: a2 = a2 + *ma1 * *ma3 || nop || a1 = a1 + *ma2 * *ma3
+# 0x1C6B0: floor of the difference (max), shifted product, next difference.
+0x80: a2l = *ma1 - a2h || a1 = a1 << a0l || nop || a0l = max(a2l, a0h)
+
+# MFTD tone detector (ROM 0x1ED40, 0x1ED76).
+# 0x1ED5A..0x1EDA4: Goertzel pair: coefficient products, x - s2.
+0x86: a0 = *ma1 * a2l || a3h = ff1 - a2h || a4 = *ma2 * a1l || a5l = ff1 - a1h
+# 0x1ED5C..0x1EDA6: doubles the products, shifts the states, next sample.
+0x87: a1h = a2l || a0 = a0 + a0 || a2h = a1l || a4 = a4 + a4 || ff1 = *ma1
+# 0x0ECFC: VAD Levinson new coefficients: cross terms of K A[i-j], A hi into ff1.
+0x88: a0 = (unsigned)a2l * *ma1 || nop || a1 = a2h * (unsigned)*ma2 || nop || ff1 = *ma1
+
+# The compiler's loops (compiler-loops.md): the interface and the math of each.
+lms: a2 = round(*ma1 + *ma3 * a1h) || *ma2 = lim(a2) || a0 = a0 + a1l * a2h || a1l = ff1 || ff1 = *ma3
+far_load: a1h = *ma3 * a2l || a5 = *(long*)ma1 || a0h = *ma4 * a2l
+far_store: a3 = a3 + a1h * a1h || *(long*)ma1 = a5 || a4 = a4 + a0h * a0h
+far_clear: a3 = a3 + a1h * a1h || *(long*)ma1 = 0 || a4 = a4 + a0h * a0h
+peak: a0 = round(*ma2 + *ma1 * a2h) || a5 = a1 + a3 || a1 = a0h * a0h || a3 = a1

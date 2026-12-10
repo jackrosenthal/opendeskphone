@@ -1,0 +1,353 @@
+# The ROM interface: the vector table, and the tables at the data
+# addresses that the mask ROM reads.  `fwbuild` builds the download from
+# this file, `layout.toml`, `crates/tables`, and the Rust code.
+#
+# A target is a Rust function, a ROM routine of symbols/rom.sym, or
+# the address of a ROM routine without a name.  A table entry is a code
+# pointer of two words, low word first.
+
+# Vectors: eight program addresses each from address 0.  A vector
+# without a target returns (`returni`).  Vector 0x08, the breakpoint of
+# `trap 1` and of a debugger, enters the boot ROM's debug monitor.
+[vectors]
+0x00 = "rom_reset"
+0x08 = "boot_monitor"
+0x18 = "rom_fatal_trap"
+0xc0 = "rom_frame_irq"
+
+# The EOP dispatcher takes MOD from CMD2 and reads the base of the MOD's
+# table and the table's entry count from these words; a MOD without a
+# table gets 0 and 0.
+[eop]
+bases = 0x19a
+counts = 0x1ba
+
+# Code pointers by command type.  Types 0x12, 0x19, and 0x1A, which the
+# mailbox takes for 2, 9, and 0xA, are command errors of the front ends.
+[[table]]
+name = "CMD1"
+addr = 0x78
+len = 16
+default = "cmd_unhandled"
+[table.entries]
+0x7a = "sop_dispatch"
+0x7c = "cop_dispatch"
+0x84 = "eop_dispatch"
+0x8a = "aop_dispatch"
+0x8c = "aopw_dispatch"
+
+# The EOP tables, by ECMD.  `cmd_unhandled` refuses a command without a
+# handler.
+[[table]]
+name = "PCM"
+module = 0
+addr = 0x98
+len = 10
+default = "cmd_unhandled"
+[table.entries]
+0x98 = "pcm_cmd_ctl"
+0x9a = "pcm_cmd_ch"
+0x9c = "pcm_cmd_nearlec"
+0xa4 = "0xe6e2"
+
+[[table]]
+name = "ALM"
+module = 1
+addr = 0xac
+len = 8
+default = "cmd_unhandled"
+[table.entries]
+0xac = "alm_cmd_ctl"
+0xae = "alm_cmd_ch"
+0xb0 = "alm_cmd_nearlec"
+
+[[table]]
+name = "SIG"
+module = 2
+addr = 0xbc
+len = 20
+default = "cmd_unhandled"
+[table.entries]
+0xbc = "sig_cmd_ctl"
+0xbe = "sig_cmd_ch"
+0xc0 = "sig_cmd_cid_send"
+0xc2 = "sig_cmd_dtmf_gen"
+0xc4 = "sig_cmd_dtmf_rec"
+0xc6 = "sig_cmd_mftd"
+0xce = "sig_cmd_cpt"
+0xd0 = "sig_cmd_utg1"
+0xd2 = "sig_cmd_cidrx"
+0xd4 = "sig_cmd_utg2"
+0xd8 = "sig_cmd_ev_gen"
+0xda = "sig_cmd_epou_trig"
+0xdc = "sig_cmd_ch_rtp"
+0xde = "sig_cmd_evt_stat"
+
+[[table]]
+name = "COD"
+module = 3
+addr = 0xe4
+len = 28
+default = "cmd_unhandled"
+[table.entries]
+0xe4 = "cod_cmd_ctl"
+0xe6 = "cod_cmd_ch"
+0xea = "cod_cmd_agc"
+0xf4 = "cod_cmd_chfaxdp"
+0x104 = "cod_cmd_rtp_timestamp"
+0x106 = "cod_cmd_chrtp_tx"
+0x108 = "cod_cmd_chjb"
+0x10a = "cod_cmd_chrtcp"
+0x10c = "cod_cmd_chjbstat"
+0x10e = "cod_cmd_chdecstat"
+0x110 = "cod_cmd_chrtp_csrc"
+0x112 = "cod_cmd_chrtp_rx_sources"
+0x116 = "cod_cmd_chrtp_rx"
+0x118 = "cod_cmd_chfaxmod"
+0x11a = "cod_cmd_chfaxdemod"
+
+# ECMD 0 is the acknowledge of a command error; the mailbox takes the
+# acknowledge itself while an error stands.
+[[table]]
+name = "CTL"
+module = 5
+addr = 0x11c
+len = 7
+default = "cmd_unhandled"
+[table.entries]
+0x11c = "ctl_cmd_cmderr_ack"
+0x11e = "ctl_cmd_err_ack"
+0x120 = "ctl_cmd_pow_ctl"
+0x122 = "0xad28"
+0x124 = "ctl_cmd_endian"
+
+[[table]]
+name = "RES"
+module = 6
+addr = 0x12a
+len = 31
+default = "cmd_unhandled"
+[table.entries]
+0x12a = "res_cmd_nelec_coefs"
+0x12c = "res_cmd_nelec_coef_addr"
+0x12e = "res_cmd_nelec_coef_data"
+0x130 = "res_cmd_nelec_nlp"
+0x138 = "0xb734"
+0x13a = "res_cmd_cid_coef"
+0x13c = "res_cmd_cid_data"
+0x13e = "res_cmd_dtmf_coef"
+0x140 = "res_cmd_dtmf_data"
+0x142 = "res_cmd_dtmf_rec_coef"
+0x144 = "res_cmd_mftd_atd_coef"
+0x146 = "res_cmd_mftd_dis_coef"
+0x148 = "res_cmd_agc_coef"
+0x14a = "res_cmd_cpt_coef"
+0x14c = "res_cmd_utg_coef"
+0x14e = "res_cmd_mftd_udg_single_coef"
+0x150 = "res_cmd_mftd_udg_dual_coef"
+0x152 = "res_cmd_mftd_vad_coef"
+0x160 = "res_cmd_vad_coef"
+
+[[table]]
+name = "TST"
+module = 7
+addr = 0x168
+len = 25
+default = "cmd_unhandled"
+[table.entries]
+0x168 = "0xc30c"
+0x16a = "0xc3a6"
+0x16c = "0xab9e"
+0x16e = "0xabb4"
+0x170 = "0xac04"
+0x172 = "0xac10"
+0x174 = "tst_cmd_vers"
+0x176 = "0xada0"
+0x178 = "tst_cmd_caps"
+
+# The DC control commands, by ECMD; the dispatcher returns for 12 and
+# more.
+[[table]]
+name = "DC control"
+addr = 0x1a2
+len = 12
+[table.entries]
+0x1a2 = "dc_cmd_opmod"
+0x1a4 = "0x1008e"
+0x1a6 = "0x1016e"
+0x1a8 = "0x10318"
+0x1aa = "0x1044c"
+0x1ac = "0x104c4"
+0x1ae = "0x104f8"
+0x1b0 = "0x1052c"
+0x1b2 = "0x1054e"
+0x1b4 = "0x1056a"
+0x1b6 = "0x1057e"
+0x1b8 = "sys_stub_return"
+
+# Direct hooks, which ROM code calls through the pointer; the ROM's bare
+# return where the ROM wants a call that does nothing.
+[[table]]
+name = "hooks"
+addr = 0x1c2
+len = 72
+default = "rom_ret"
+[table.entries]
+0x1c2 = "sys_boot_hook_early"
+0x1c4 = "sys_boot_hook_init_modules"
+0x1c6 = "sys_tick_isr_body"
+0x1ca = "0xdf96"
+0x1d0 = "sig_ch_rtp_reset"
+0x1d2 = "epou_reset_stats"
+0x1d4 = "evt_tx_tick_init"
+0x1d6 = "epou_init"
+0x1d8 = "evtx_process"
+0x1da = "epou_process"
+0x1dc = "evtx_event_update"
+0x1de = "evtx_event_cancel"
+0x1e0 = "mftd_update_status"
+0x1e2 = "mftd_send_events"
+0x1e6 = "0xe024"
+0x1ee = "0xe036"
+0x1f2 = "mftd_vad_process"
+0x1f4 = "mftd_vad_reset"
+0x1f6 = "mftd_vad_init"
+0x1f8 = "fax_mod_cb_end"
+0x1fa = "fax_mod_cb_get_byte"
+0x1fc = "fax_demod_cb_status"
+0x1fe = "fax_demod_cb_flush"
+0x200 = "fax_demod_cb_put_byte"
+0x21a = "alm_dc_state3_step"
+0x21c = "0x105de"
+0x21e = "0x10788"
+0x220 = "0x10f7a"
+0x222 = "0x10678"
+0x224 = "0x10cdc"
+0x226 = "0xf548"
+0x228 = "0xf7a4"
+0x22a = "0xfefc"
+0x22c = "0xf41c"
+0x22e = "alm_dc_poll_channels"
+
+# Called by ROM 0xAE4E.
+[[table]]
+name = "signaling hook"
+addr = 0x252
+len = 1
+default = "rom_ret"
+
+# Data pointer tables: the state and memory blocks of `layout.toml` that
+# each instance of a ROM module works in.  The words of `words` follow
+# one another; with `interleave`, the words of the same instance do.
+[[data]]
+name = "mftd_tone_state_ptrs"
+addr = 0x254
+words = ["mftd_tone_state[*]"]
+
+[[data]]
+name = "mftd_vad_state_ptrs"
+addr = 0x258
+words = ["mftd_vad_state[*]"]
+
+[[data]]
+name = "utg_state_ptrs"
+addr = 0x25c
+words = ["tone_gen[*]+0xc", "utg2_state[*]"]
+
+[[data]]
+name = "sig_ch_in_ptrs"
+addr = 0x264
+words = ["sig_ch_in[*]"]
+
+[[data]]
+name = "sig_ch_ptrs"
+addr = 0x268
+words = ["evtx_state[*]", "epou_state[*]"]
+interleave = true
+
+[[data]]
+name = "dtmf_rec_ptrs"
+addr = 0x270
+words = ["dtmf_rec_mem[*]", "dtmf_rec_work[*]"]
+interleave = true
+
+[[data]]
+name = "atd_state_ptrs"
+addr = 0x278
+words = ["atd_state[*]"]
+
+[[data]]
+name = "dtmf_gen_ptrs"
+addr = 0x280
+words = ["tone_gen[*]"]
+
+[[data]]
+name = "cid_send_ptrs"
+addr = 0x284
+words = ["cid_send_state[*]"]
+
+[[data]]
+name = "cpt_ptrs"
+addr = 0x288
+words = ["cpt_state[*]"]
+
+[[data]]
+name = "lec_mem_ptr_tbl"
+addr = 0x28c
+words = ["lec_mem_a[*]", "lec_mem_b[*]"]
+interleave = true
+
+[[data]]
+name = "res_a_ptrs"
+addr = 0x294
+words = ["res_a[*]"]
+
+[[data]]
+name = "res_c_ptrs"
+addr = 0x298
+words = ["res_c[*]"]
+
+[[data]]
+name = "pcm_ch_mem_ptrs_3"
+addr = 0x29c
+words = ["pcm_ch_mem[*]+3"]
+
+[[data]]
+name = "pcm_ch_mem_ptrs"
+addr = 0x2a4
+words = ["pcm_ch_mem[*]"]
+
+[[data]]
+name = "alm_ch_mem_ptrs_1"
+addr = 0x2ac
+words = ["alm_ch_mem[*]+1"]
+
+[[data]]
+name = "alm_ch_mem_ptrs"
+addr = 0x2ae
+words = ["alm_ch_mem[*]"]
+
+[[data]]
+name = "dis_state_ptrs"
+addr = 0x2b0
+words = ["dis_state_a[*]", "dis_state_b[*]"]
+
+[[data]]
+name = "cid_rx_ptrs"
+addr = 0x2c0
+words = ["cid_rx_state[*]"]
+
+# The ranges that the ROM's idle loop sums after the start, and again in
+# every pass, setting bit 3 of `sys_error_flags` on a change: two program
+# ranges, the second of 32-bit addresses, then four data ranges, each
+# from its first to its last address, and none where both are equal.
+# `fwbuild` fills the list with the code, the CLIW table, and the data
+# tables of the download.
+[memory_check]
+addr = 0x2c4
+
+# The CLIW definitions that the mask ROM's reference lines run with this
+# download (docs/cliw-defs.md, "Users").  `fwbuild` takes them from
+# `cliw.txt`; the compiler's own definitions take free indices.
+[cliw]
+rom = "0x00-0x80, 0x86-0x88"

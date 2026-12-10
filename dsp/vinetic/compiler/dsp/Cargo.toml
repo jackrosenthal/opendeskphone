@@ -1,0 +1,12 @@
+[package]
+name = "carmel-dsp"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-2.0-or-later"
+
+[lib]
+name = "dsp"
+
+# Built for msp430 with build-std and the profile of the crate that uses
+# it, so the crate stays out of the repository's workspace.
+[workspace]

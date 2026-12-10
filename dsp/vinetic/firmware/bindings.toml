@@ -1,0 +1,355 @@
+
+# ROM 0xA2DA, see `rom::cmd_check_channel_resource`.  The result is the
+# channel's record; the ROM also leaves the channel in rn4, the resource in
+# rn5, and the changed bits in rn7.
+[[function]]
+name = "cmd_check_channel_resource"
+args = ["r0", "r1", "r4", "r5", "rn0", "rn1", "rn2", "a0l", "a0h", "a1l"]
+ret = "r1"
+clobbers = ["rn3"]
+
+# ROM 0xA31A, see `rom::per_channel`: command, table, stride, mask, count,
+# CMD1, and the write and read callbacks as code addresses.
+[[function]]
+name = "cmd_per_channel"
+args = ["r0", "r4", "r1", "r5", "rn0", "a2l", "a0", "a1"]
+clobbers = ["rn3"]
+
+# ROM 0xA2B4, see `rom::memzero`: destination and word count.
+[[function]]
+name = "util_memzero"
+args = ["r0", "r4"]
+
+# ROM 0xA472, see `rom::os_task_create`: argument block, stack, priority,
+# period, and entry; the result is the task.
+[[function]]
+name = "os_task_create"
+args = ["r0", "r4", "a0", "a1", "a2"]
+ret = "a0l"
+
+# ROM 0xA55E: task and entry.
+[[function]]
+name = "os_task_set_entry"
+args = ["a0l", "a1"]
+
+# The hook at data 0x1DE, see `mftd::event_cancel`: the channel's record
+# and the negated event number.
+[[function]]
+name = "__carmel_call_event_cancel"
+args = ["r1", "a2h"]
+
+# The depacketizers read the slot in a0l after the call.
+[[function]]
+name = "jb_frame_store_write"
+preserves = ["a0"]
+
+# The table at data 0x4315: the state, the count of codes, and the
+# decoder control block, which the caller keeps in r6.
+[[function]]
+name = "g726_unpack_16k"
+args = ["r0", "a0l", "r6"]
+
+[[function]]
+name = "g726_unpack_24k"
+args = ["r0", "a0l", "r6"]
+
+[[function]]
+name = "g726_unpack_32k"
+args = ["r0", "a0l", "r6"]
+
+[[function]]
+name = "g726_unpack_40k"
+args = ["r0", "a0l", "r6"]
+
+# Hook 0x1DE: the ROM's tone detectors and `evtx_process`
+# call it and keep values in every register but `r5` and `a2`.
+[[function]]
+name = "evtx_event_cancel"
+args = ["r1", "a2h"]
+preserves = ["a0", "a1", "r0", "r1", "r4", "rn0", "rn1", "rn4", "rn5", "rn7"]
+
+# See `enc::enc_g726_frame`: the encoder task calls the
+# frame function through the table at 0x431D with the encoder control
+# block in r6 and the tick's state in r2.
+[[function]]
+name = "enc_g726_frame"
+args = ["r6", "r2"]
+
+# See `lec_kernel::lec_wlec_search_update_peak`: the canceller's state in
+# r0 and the search state in r1, which the caller uses after the call.
+[[function]]
+name = "lec_wlec_search_update_peak"
+args = ["r0", "r1"]
+preserves = ["r0", "r1"]
+
+# See `lec_kernel::lec_wlec_search_error_and_levels`: as
+# `lec_wlec_search_update_peak`.
+[[function]]
+name = "lec_wlec_search_error_and_levels"
+args = ["r0", "r1"]
+preserves = ["r0", "r1"]
+
+# See `lec_kernel::lec_wlec_move_far_window`: as
+# `lec_wlec_search_update_peak`, with the peak in a0l.  The caller runs
+# with `ecfg` 5 and ring pointers.
+[[function]]
+name = "lec_wlec_move_far_window"
+args = ["r0", "r1", "a0l"]
+preserves = ["r0", "r1"]
+modes = "any"
+
+# ROM 0x1EDD2, see `mftd::mftd_tone_det_process`: the caller leaves the
+# enabled fields in a2h.
+[[function]]
+name = "mftd_tone_det_process"
+args = ["r0", "r4", "r1", "a2h"]
+
+# The encoder control block and the encoder's memory block; the caller
+# `rtp_tx_build_header` keeps the header in r1.
+[[function]]
+name = "rtp_tx_payload_type"
+args = ["r6", "r2"]
+preserves = ["r1"]
+
+# The pack functions of the table at data 0x435D: the encoder's memory
+# block and control block.
+[[function]]
+name = "__carmel_call_enc_pack"
+args = ["r2", "r6"]
+
+# ROM 0x182E0 and 0x18890: the G.723.1 encoder keeps data in page 1.
+[[function]]
+name = "g723_enc_init"
+page = 1
+
+[[function]]
+name = "g723_encode"
+page = 1
+ccfg1_full = true
+
+# The pack functions of the table at data 0x435D, which the packetizer
+# calls with the encoder control block in r6.
+[[function]]
+name = "enc_pcm_sid_pack"
+args = ["r6"]
+
+[[function]]
+name = "cod_g729_post_notx"
+args = ["r6"]
+
+[[function]]
+name = "cod_g723_post_notx"
+args = ["r6"]
+
+[[function]]
+name = "cod_ilbc_post_notx"
+args = ["r6"]
+
+# See `lec::lec_process_sample`: the LEC stage selects data page 2 for the
+# call.
+[[function]]
+name = "lec_process_sample"
+page = 2
+
+# See `task::cod_enc_unsupported_and_task_loop`: the
+# encoder task calls the function through the table at 0x431D, as
+# `enc_g726_frame`.
+[[function]]
+name = "cod_enc_unsupported_and_task_loop"
+args = ["r6", "r2"]
+
+# The functions of the encoder table at 0x431D: the control block in r0
+# and r6, and the encoder's memory block in r2.
+[[function]]
+name = "__carmel_call_enc_frame"
+args = ["r0", "r6", "r2"]
+
+# The functions of the decoder table at 0x433D: the control block in r0
+# and r6, the jitter buffer state in r2, and its frame in r3.
+[[function]]
+name = "__carmel_call_dec_frame"
+args = ["r0", "r6", "r2", "r3"]
+
+# The ROM's fax modulator and demodulator: each saves r2, r3, and r6, and
+# the modulator's block also a3 to a5.
+[[function]]
+name = "fax_mod_init"
+clobbers = ["rn2", "rn3", "a3", "a4", "a5"]
+
+[[function]]
+name = "fax_mod_run"
+clobbers = ["rn2", "rn3", "rn6"]
+
+[[function]]
+name = "fax_demod_init"
+clobbers = ["rn2", "rn3", "rn6", "a3", "a4", "a5"]
+
+[[function]]
+name = "fax_demod_run"
+clobbers = ["rn2", "rn3", "rn6", "a3", "a4", "a5"]
+ccfg1_full = true
+
+# Hooks 0x1F8 to 0x200, which the ROM's modulator and demodulator call
+# with the instance in r0, from a task in any `ecfg` and `pacfg`.  Each
+# keeps what the ROM expects kept, which for the byte hooks includes a0h.
+[[function]]
+name = "fax_mod_cb_end"
+preserves = ["r0", "a0", "a1", "rn0", "rn1", "rn4", "rn5", "rn7"]
+modes = "any"
+
+[[function]]
+name = "fax_mod_cb_get_byte"
+ret = "a0l"
+preserves = ["a0h", "r0", "rn0", "rn1", "rn4", "rn7"]
+modes = "any"
+
+[[function]]
+name = "fax_demod_cb_status"
+preserves = ["r0", "a0", "a1", "rn0", "rn1", "rn7"]
+modes = "any"
+
+[[function]]
+name = "fax_demod_cb_flush"
+preserves = ["r0", "r1", "r4", "a0", "a1", "rn0", "rn1", "rn4", "rn5", "rn7"]
+modes = "any"
+
+[[function]]
+name = "fax_demod_cb_put_byte"
+preserves = ["a0h", "r0", "rn0", "rn1", "rn7"]
+modes = "any"
+
+# The pump's tasks: the kernel calls the entry in its own modes, and the
+# ROM's modulator and demodulator may leave others.
+[[function]]
+name = "fax_mod_task_init"
+modes = "any"
+
+[[function]]
+name = "fax_mod_task_run"
+modes = "any"
+
+[[function]]
+name = "fax_demod_task_init"
+modes = "any"
+
+[[function]]
+name = "fax_demod_task_run"
+modes = "any"
+
+# The decoder trace: the kind, and the state and the control block where
+# the two kinds take them.  `cod_trace_clear` keeps r0 and a0 for its
+# callers.
+[[function]]
+name = "cod_trace_send"
+args = ["a0l", "r0", "r2", "r6"]
+
+[[function]]
+name = "cod_trace_clear"
+preserves = ["r0", "a0"]
+
+# Hooks 0x1C4 and 0x1C6: after the start hook, the ROM goes on with the
+# idle loop, which sets every register that the loop uses, and the
+# interrupt body ends in ROM 0xA7FC, which restores the context that the
+# interrupt saved.  Neither restores a register.
+[[function]]
+name = "sys_boot_hook_init_modules"
+clobbers = ["r2", "r3", "r6", "rn2", "rn3", "rn6", "a3", "a4", "a5"]
+
+[[function]]
+name = "sys_tick_isr_body"
+clobbers = ["r2", "r3", "r6", "rn2", "rn3", "rn6", "a3", "a4", "a5"]
+
+# ROM 0xAE0C, the handler of `ECMD_SIG_CTL`: the command in r0.  The
+# routine saves the registers that the convention preserves, apart from
+# the index registers.
+[[function]]
+name = "rom_sig_cmd_ctl"
+clobbers = ["rn2", "rn3", "rn6"]
+
+# The routines of `rom::rom_routines!`: read only as far as their
+# purpose, so every register that the convention preserves counts as
+# changed.
+[[function]]
+name = "lec_init_tick_and_mem"
+clobbers = ["r2", "r3", "r6", "rn2", "rn3", "rn6", "a3", "a4", "a5"]
+
+[[function]]
+name = "rom_sig_init_clear_ch_shadow"
+clobbers = ["r2", "r3", "r6", "rn2", "rn3", "rn6", "a3", "a4", "a5"]
+
+[[function]]
+name = "rom_sig_init_channels"
+clobbers = ["r2", "r3", "r6", "rn2", "rn3", "rn6", "a3", "a4", "a5"]
+
+[[function]]
+name = "cidrx_init_all"
+clobbers = ["r2", "r3", "r6", "rn2", "rn3", "rn6", "a3", "a4", "a5"]
+
+[[function]]
+name = "cidrx_clear_cfg"
+clobbers = ["r2", "r3", "r6", "rn2", "rn3", "rn6", "a3", "a4", "a5"]
+
+[[function]]
+name = "rom_init_e238"
+clobbers = ["r2", "r3", "r6", "rn2", "rn3", "rn6", "a3", "a4", "a5"]
+
+[[function]]
+name = "rom_init_e6da"
+clobbers = ["r2", "r3", "r6", "rn2", "rn3", "rn6", "a3", "a4", "a5"]
+
+[[function]]
+name = "sys_detect_lines"
+clobbers = ["r2", "r3", "r6", "rn2", "rn3", "rn6", "a3", "a4", "a5"]
+
+[[function]]
+name = "rom_tick_a19a"
+clobbers = ["r2", "r3", "r6", "rn2", "rn3", "rn6", "a3", "a4", "a5"]
+
+[[function]]
+name = "rom_tick_mailbox"
+clobbers = ["r2", "r3", "r6", "rn2", "rn3", "rn6", "a3", "a4", "a5"]
+
+[[function]]
+name = "rom_tick_a254"
+clobbers = ["r2", "r3", "r6", "rn2", "rn3", "rn6", "a3", "a4", "a5"]
+
+[[function]]
+name = "rom_tick_a1f4"
+clobbers = ["r2", "r3", "r6", "rn2", "rn3", "rn6", "a3", "a4", "a5"]
+
+[[function]]
+name = "rom_tick_e2ea"
+clobbers = ["r2", "r3", "r6", "rn2", "rn3", "rn6", "a3", "a4", "a5"]
+
+[[function]]
+name = "rom_sys_read_chip_config"
+clobbers = ["r2", "r3", "r6", "rn2", "rn3", "rn6", "a3", "a4", "a5"]
+
+[[function]]
+name = "rom_alm_tick"
+clobbers = ["r2", "r3", "r6", "rn2", "rn3", "rn6", "a3", "a4", "a5"]
+
+[[function]]
+name = "rom_run_module_list"
+clobbers = ["r2", "r3", "r6", "rn2", "rn3", "rn6", "a3", "a4", "a5"]
+
+[[function]]
+name = "rom_task_select"
+clobbers = ["r2", "r3", "r6", "rn2", "rn3", "rn6", "a3", "a4", "a5"]
+
+[[function]]
+name = "rom_ctx_restore_switch"
+clobbers = ["r2", "r3", "r6", "rn2", "rn3", "rn6", "a3", "a4", "a5"]
+
+# The stages of a signaling channel's modules and event units, which ROM
+# 0xAF80 calls with these registers; the ROM's module stages read the
+# runner's r2, r3, r6, r7, and a3l (see `sig::sig_stage_run_modules`).
+[[function]]
+name = "__carmel_call_sig_stage"
+args = ["r0", "r4", "r1", "r5", "a0l", "r2", "r3", "r6", "r7", "a3l"]
+
+# ROM 0xE2DE returns with ccfg1 in full mode, as do g723_encode and
+# fax_demod_run (docs/semantics.md, "Conditional execution").
+[[function]]
+name = "pkt_inbox_find"
+ccfg1_full = true
