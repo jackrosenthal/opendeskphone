@@ -12,6 +12,7 @@ members = [
     "crates/opendeskphone-apps",
     "crates/opendeskphone-bt",
     "crates/opendeskphone-config",
+    "crates/opendeskphone-config-xml",
     "crates/opendeskphone-ctrl",
     "crates/opendeskphone-dialplan",
     "crates/opendeskphone-dpma",

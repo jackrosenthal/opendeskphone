@@ -1,0 +1,11 @@
+[package]
+name = "opendeskphone-config-xml"
+description = "Open Desk Phone: the stock configuration XML, its merge, and its accounts, codecs, and firmware entries"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+roxmltree = { version = "0.21", default-features = false }

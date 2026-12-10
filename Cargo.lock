@@ -3235,11 +3235,18 @@ dependencies = [
  "buffa-codegen",
  "log",
  "md-5",
+ "opendeskphone-config-xml",
  "prost",
  "protox",
- "roxmltree",
  "serde_json",
  "test-inputs",
+]
+
+[[package]]
+name = "opendeskphone-config-xml"
+version = "3.2.0"
+dependencies = [
+ "roxmltree",
 ]
 
 [[package]]

@@ -5,7 +5,11 @@
 //! Comments inside elements are kept (the stock merge copies them with the
 //! subtree they sit in).  Attribute order is preserved.
 
-use std::fmt;
+use alloc::borrow::ToOwned;
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+use core::fmt;
 
 /// A child of an [`Element`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,7 +39,7 @@ impl fmt::Display for ParseError {
     }
 }
 
-impl std::error::Error for ParseError {}
+impl core::error::Error for ParseError {}
 
 impl Element {
     pub fn new(name: &str) -> Self {

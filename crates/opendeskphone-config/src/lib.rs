@@ -20,7 +20,7 @@
 //! ```
 
 pub mod contacts;
-pub mod merge;
+pub use opendeskphone_config_xml::merge;
 pub mod model;
 pub mod nvdata;
 pub mod palette;
@@ -29,7 +29,7 @@ pub mod settings;
 pub mod store;
 pub mod trust;
 pub mod view;
-pub mod xml;
+pub use opendeskphone_config_xml::xml;
 
 pub use merge::NetContext;
 pub use model::Model;

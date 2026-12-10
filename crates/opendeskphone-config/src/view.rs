@@ -10,6 +10,8 @@ use std::net::Ipv4Addr;
 use crate::model::Model;
 use crate::settings::{self, IdleSoftkeys, OpenDeskPhoneSettings, Resolved, SettingSource};
 use crate::xml::Element;
+use opendeskphone_config_xml::account::{self, num, opt, string as s, truthy};
+pub use opendeskphone_config_xml::account::{Account, Codec, Firmware, Host, Transport};
 
 /// One merged configuration.  Cheap to share behind an `Arc`.
 #[derive(Clone, Debug)]
@@ -19,172 +21,6 @@ pub struct Config {
     pub(crate) model: Model,
     pub(crate) selected_network: Option<String>,
     pub(crate) settings: OpenDeskPhoneSettings,
-}
-
-fn truthy(v: &str) -> bool {
-    matches!(v.trim(), "1" | "true" | "yes" | "on")
-}
-
-fn s(e: &Element, name: &str) -> String {
-    e.attr(name).unwrap_or("").to_owned()
-}
-
-fn opt(e: &Element, name: &str) -> Option<String> {
-    e.attr(name).filter(|v| !v.is_empty()).map(str::to_owned)
-}
-
-fn num<T: std::str::FromStr>(e: &Element, name: &str) -> Option<T> {
-    e.attr(name).and_then(|v| v.trim().parse().ok())
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum Transport {
-    #[default]
-    Udp,
-    Tcp,
-    Tls,
-}
-
-impl Transport {
-    fn parse(v: Option<&str>) -> Transport {
-        match v.map(str::to_ascii_lowercase).as_deref() {
-            Some("tcp") => Transport::Tcp,
-            Some("tls") => Transport::Tls,
-            _ => Transport::Udp,
-        }
-    }
-}
-
-/// A `host_primary` or `host_alternate` record of an account.
-#[derive(Clone, Debug, PartialEq, Eq, Default)]
-pub struct Host {
-    pub server: String,
-    pub port: u16,
-    pub transport: Transport,
-    /// For example, `sdes`.
-    pub media_encryption: Option<String>,
-    /// Registration lifetime in seconds (stock default 300).
-    pub reregister: u32,
-    /// Seconds between registration retries (stock default 20).
-    pub retry: u32,
-    pub num_retries: Option<u32>,
-    /// Host-specific credentials; `None` falls back to the account's.
-    pub authname: Option<String>,
-    pub password: Option<String>,
-    pub mwi_subscription_uri: Option<String>,
-    pub need_mwi_subscription: Option<bool>,
-}
-
-/// A SIP account (`<accounts><account .../></accounts>`).
-#[derive(Clone, Debug, PartialEq, Eq, Default)]
-pub struct Account {
-    /// Position in the line keys, from `index` (0-based) or document order.
-    pub index: u32,
-    pub account_id: String,
-    pub username: String,
-    /// Authentication name: `authname`, else `username`.
-    pub authname: String,
-    pub password: String,
-    pub passcode: String,
-    pub caller_id: String,
-    pub number: String,
-    pub display: String,
-    pub line_label: String,
-    pub dial_plan: Option<String>,
-    pub register: bool,
-    /// `status="1"` means the account is enabled.
-    pub enabled: bool,
-    pub kind: String,
-    pub outbound_proxy: Option<String>,
-    pub outbound_port: Option<u16>,
-    pub plar_number: Option<String>,
-    pub subscription_extension: Option<String>,
-    pub visual_voicemail: bool,
-    pub voicemail: Option<String>,
-    pub needs_mwi_subscription: Option<bool>,
-    pub mwi_subscription_uri: Option<String>,
-    pub primary: Option<Host>,
-    pub alternate: Option<Host>,
-    /// The account element, for attributes and children not modeled here.
-    pub raw: Element,
-}
-
-fn host(e: &Element, account: &Element) -> Host {
-    Host {
-        server: s(e, "server"),
-        port: num(e, "port").unwrap_or(match Transport::parse(e.attr("transport")) {
-            Transport::Tls => 5061,
-            _ => 5060,
-        }),
-        transport: Transport::parse(e.attr("transport").or(account.attr("transport"))),
-        media_encryption: opt(e, "media_encryption"),
-        reregister: num(e, "reregister").unwrap_or(300),
-        retry: num(e, "retry").unwrap_or(20),
-        num_retries: num(e, "num_retries"),
-        authname: opt(e, "authname"),
-        password: opt(e, "password"),
-        mwi_subscription_uri: opt(e, "mwi_subscription_uri"),
-        need_mwi_subscription: e.attr("needMwiSubscription").map(truthy),
-    }
-}
-
-fn account(e: &Element, position: u32) -> Account {
-    let username = s(e, "username");
-    let mut primary = e.child("host_primary").map(|h| host(h, e));
-    if primary.is_none() && e.attr("server").is_some_and(|v| !v.is_empty()) {
-        // Locally edited accounts may carry only account-level attributes.
-        primary = Some(Host {
-            server: s(e, "server"),
-            port: num(e, "port").unwrap_or(5060),
-            transport: Transport::parse(e.attr("transport")),
-            reregister: 300,
-            retry: 20,
-            ..Host::default()
-        });
-    }
-    Account {
-        index: num(e, "index").unwrap_or(position),
-        account_id: opt(e, "account_id").unwrap_or_else(|| username.clone()),
-        authname: opt(e, "authname").unwrap_or_else(|| username.clone()),
-        password: s(e, "password"),
-        passcode: s(e, "passcode"),
-        caller_id: s(e, "caller_id"),
-        number: opt(e, "number").unwrap_or_else(|| username.clone()),
-        display: opt(e, "display").unwrap_or_else(|| username.clone()),
-        line_label: opt(e, "line_label").unwrap_or_else(|| username.clone()),
-        dial_plan: opt(e, "dial_plan"),
-        register: e.attr("register").is_none_or(truthy),
-        enabled: e.attr("status").is_none_or(truthy),
-        kind: opt(e, "type").unwrap_or_else(|| "sip".to_owned()),
-        outbound_proxy: opt(e, "outbound_proxy"),
-        outbound_port: num(e, "outbound_port"),
-        plar_number: opt(e, "plar_number"),
-        subscription_extension: opt(e, "subscription_extension"),
-        visual_voicemail: e.attr("visual_voicemail").is_some_and(truthy),
-        voicemail: opt(e, "voicemail"),
-        needs_mwi_subscription: e.attr("needMwiSubscription").map(truthy),
-        mwi_subscription_uri: opt(e, "mwi_subscription_uri"),
-        primary,
-        alternate: e.child("host_alternate").map(|h| host(h, e)),
-        username,
-        raw: e.clone(),
-    }
-}
-
-/// A codec entry.  [`Config::codecs`] returns them by descending priority.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Codec {
-    /// Stock name: `PCMU`, `PCMA`, `G722`, `G7221`, `G726-32`, `opus`,
-    /// `G729`, `iLBC`, `L16`, `L16-256`.
-    pub id: String,
-    pub priority: u32,
-    pub enabled: bool,
-    /// Packetization time in milliseconds.
-    pub packetization: u32,
-    pub jitter_min: u32,
-    pub jitter_max: u32,
-    pub jitter_target: u32,
-    pub raw: Element,
 }
 
 /// Wired network settings.
@@ -373,13 +209,6 @@ pub struct Ringtones {
     pub alerts: Vec<Alert>,
     /// `active_ringtone`, else `default_ringtone`.
     pub active: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Firmware {
-    pub model: String,
-    pub version: String,
-    pub url: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -824,39 +653,14 @@ impl Config {
 
     /// Configured accounts, in line order, cut to the model's limit.
     pub fn accounts(&self) -> Vec<Account> {
-        let Some(list) = self.root.child("accounts") else {
-            return Vec::new();
-        };
-        let mut v: Vec<Account> = list
-            .children_named("account")
-            .enumerate()
-            .map(|(i, e)| account(e, i as u32))
-            .collect();
-        v.sort_by_key(|a| a.index);
+        let mut v = account::accounts(&self.root);
         v.truncate(self.max_accounts());
         v
     }
 
     /// All codecs, highest priority first.
     pub fn codecs(&self) -> Vec<Codec> {
-        let Some(list) = self.root.child("codecs") else {
-            return Vec::new();
-        };
-        let mut v: Vec<Codec> = list
-            .children_named("codec")
-            .map(|e| Codec {
-                id: s(e, "id"),
-                priority: num(e, "priority").unwrap_or(0),
-                enabled: e.attr("enabled").is_some_and(truthy),
-                packetization: num(e, "packetization").unwrap_or(20),
-                jitter_min: num(e, "jitter_min").unwrap_or(0),
-                jitter_max: num(e, "jitter_max").unwrap_or(0),
-                jitter_target: num(e, "jitter_target").unwrap_or(0),
-                raw: e.clone(),
-            })
-            .collect();
-        v.sort_by_key(|c| std::cmp::Reverse(c.priority));
-        v
+        account::codecs(&self.root)
     }
 
     /// Enabled codecs, highest priority first.  G.729 is left out unless
@@ -1116,26 +920,11 @@ impl Config {
 
     /// Provisioned firmware entries (all models).
     pub fn firmwares(&self) -> Vec<Firmware> {
-        self.firmware_list("firmwares", "firmware")
+        account::firmwares(&self.root, "firmwares", "firmware")
     }
 
     pub fn public_firmwares(&self) -> Vec<Firmware> {
-        self.firmware_list("public_firmwares", "public_firmware")
-    }
-
-    fn firmware_list(&self, list: &str, item: &str) -> Vec<Firmware> {
-        self.root
-            .child(list)
-            .map(|l| {
-                l.children_named(item)
-                    .map(|e| Firmware {
-                        model: s(e, "model"),
-                        version: s(e, "version"),
-                        url: s(e, "url"),
-                    })
-                    .collect()
-            })
-            .unwrap_or_default()
+        account::firmwares(&self.root, "public_firmwares", "public_firmware")
     }
 
     /// The provisioned firmware entry for this phone's model.

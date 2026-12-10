@@ -18,7 +18,9 @@
 //!
 //! Identity is the `id` attribute, except for the elements in [`ID_ATTRS`].
 
-use std::net::Ipv4Addr;
+use alloc::borrow::ToOwned;
+use alloc::string::String;
+use core::net::Ipv4Addr;
 
 use crate::xml::{Element, Node};
 
