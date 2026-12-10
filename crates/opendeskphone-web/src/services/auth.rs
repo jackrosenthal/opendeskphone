@@ -5,7 +5,9 @@ use crate::http::Ctx;
 use crate::pb;
 use crate::rpc::{Code, ConnectError};
 use http::{HeaderValue, header};
-use opendeskphone_web_auth::{DEFAULT_PASSWORD, USER as WEB_USER};
+use opendeskphone_config::AdminPassword;
+use opendeskphone_config::nvdata::{WEB_REALM, htdigest_ha1};
+use opendeskphone_web_auth::{DEFAULT_PASSWORD, USER as WEB_USER, password};
 use std::time::Duration;
 
 fn session_message(
@@ -26,10 +28,42 @@ fn session_message(
     }
 }
 
+/// Checks a login.  A password migrated from the stock firmware's digest
+/// is replaced by a PBKDF2 hash of the password at its first good login.
 async fn check_password(ctx: &Ctx, user: String, password: String) -> Result<bool, ConnectError> {
+    if user != WEB_USER {
+        return Ok(false);
+    }
+    let stored = super::with_config(&ctx.app, false, |c| Ok(c.admin_password())).await?;
+    match stored {
+        AdminPassword::Pbkdf2(hash) => Ok(password::verify(&password, &hash).await),
+        AdminPassword::Plain(p) => Ok(opendeskphone_web_auth::constant_time_eq(
+            p.as_bytes(),
+            password.as_bytes(),
+        )),
+        AdminPassword::HtdigestHa1(ha1) => {
+            let ours = htdigest_ha1(&user, WEB_REALM, &password);
+            if !opendeskphone_web_auth::constant_time_eq(
+                ours.as_bytes(),
+                ha1.to_ascii_lowercase().as_bytes(),
+            ) {
+                return Ok(false);
+            }
+            set_password(ctx, &password).await?;
+            log::info!("web password upgraded from the stock digest");
+            Ok(true)
+        }
+    }
+}
+
+/// Keeps a PBKDF2 hash of `new` as the admin password.
+async fn set_password(ctx: &Ctx, new: &str) -> Result<(), ConnectError> {
+    let mut salt = [0u8; password::SALT_LEN];
+    getrandom::fill(&mut salt).map_err(|e| ConnectError::internal(e.to_string()))?;
+    let hash = password::hash(new, salt).await;
     super::with_config(&ctx.app, false, move |c| {
-        c.verify_web_password(&user, &password)
-            .map_err(crate::services::config_error)
+        c.set_admin_password_hash(Some(hash));
+        Ok(())
     })
     .await
 }
@@ -98,12 +132,20 @@ pub async fn get_session(
             session: Some(session).into(),
         });
     }
-    let default_password = match &ctx.session {
-        Some(s) => check_password(&ctx, s.user.clone(), DEFAULT_PASSWORD.to_owned())
-            .await
-            .unwrap_or(false),
-        None => false,
-    };
+    // A hash set on the phone is never the default: the rules refuse a
+    // password that short.
+    let default_password = ctx.session.is_some()
+        && super::with_config(&ctx.app, false, |c| {
+            Ok(match c.admin_password() {
+                AdminPassword::Plain(p) => p == DEFAULT_PASSWORD,
+                AdminPassword::HtdigestHa1(h) => {
+                    h.eq_ignore_ascii_case(&htdigest_ha1(WEB_USER, WEB_REALM, DEFAULT_PASSWORD))
+                }
+                AdminPassword::Pbkdf2(_) => false,
+            })
+        })
+        .await
+        .unwrap_or(false);
     Ok(pb::GetSessionResponse {
         session: Some(session_message(
             &ctx,
@@ -122,8 +164,6 @@ pub async fn change_password(
         .session
         .clone()
         .ok_or_else(|| ConnectError::new(Code::Unauthenticated, "log in first"))?;
-    // The stock digest file is `user:realm:hash` lines, so control
-    // characters cannot be stored; the rules refuse them.
     opendeskphone_web_auth::check_new_password(&req.new_password)
         .map_err(ConnectError::invalid_argument)?;
     if !check_password(&ctx, session.user.clone(), req.current_password.clone()).await? {
@@ -133,13 +173,7 @@ pub async fn change_password(
             "Incorrect current password.",
         ));
     }
-    let new = req.new_password.clone();
-    super::with_config(&ctx.app, true, move |c| {
-        c.set_web_password(&new)
-            .map_err(crate::services::config_error)?;
-        Ok(())
-    })
-    .await?;
+    set_password(&ctx, &req.new_password).await?;
     ctx.app.sessions.remove_all_except(&session.token);
     log::info!("web password changed from {}", ctx.peer);
     Ok(pb::ChangePasswordResponse {})

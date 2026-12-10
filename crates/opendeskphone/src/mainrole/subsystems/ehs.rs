@@ -1,11 +1,10 @@
 //! The electronic hook switch (EHS) headset adapter on UART A.
 //!
 //! The adapter and the serial console use the same UART and cannot share it
-//! (the adapters need 9600 8N1 or 2400 8N2).  The `serial_console` switch in
-//! `/nvdata/opendeskphone/settings.txtpb` decides who has it.  Off (the
-//! default), the UART is the adapter's: this subsystem drives the adapter the
-//! stock `ehs` setting names (`plantronics`, `jabra_iq`, or `auto`), and
-//! nothing else writes to the port.  The phone boots that way: the kernel
+//! (the adapters need 9600 8N1 or 2400 8N2).  The `access.serial_console`
+//! setting decides who has it.  Off (the default), the UART is the adapter's:
+//! this subsystem drives the adapter that `audio.ehs` names (Plantronics,
+//! Jabra IQ, or automatic), and nothing else writes to the port.  The phone boots that way: the kernel
 //! keeps its messages off the port, the init role runs no shell on it, and the
 //! main role's own output goes nowhere.  On, this subsystem hands the port to
 //! the console: kernel messages and the main role's log copies go to it, and
@@ -85,9 +84,20 @@ fn wanted(config: &opendeskphone_config::Config) -> Wanted {
     if config.serial_console().value {
         Wanted::Console
     } else {
-        Wanted::Ehs(EhsMode::from_setting(
-            config.setting("ehs").unwrap_or("auto"),
-        ))
+        use opendeskphone_config::pb::Ehs;
+        Wanted::Ehs(
+            match config
+                .effective()
+                .audio
+                .ehs
+                .as_ref()
+                .and_then(|e| e.as_known())
+            {
+                Some(Ehs::EHS_PLANTRONICS) => EhsMode::Plantronics,
+                Some(Ehs::EHS_JABRA_IQ) => EhsMode::Jabra,
+                _ => EhsMode::Auto,
+            },
+        )
     }
 }
 
@@ -109,7 +119,8 @@ impl Ehs {
                 "ehs: {}",
                 match wanted {
                     Wanted::Ehs(mode) => format!("the adapter has the UART; mode {mode:?}"),
-                    _ => "off; the serial console has the UART (serial_console is on)".to_string(),
+                    _ => "off; the serial console has the UART (access.serial_console is on)"
+                        .to_string(),
                 }
             );
             *current = wanted;
@@ -376,7 +387,7 @@ pub fn start(ctx: &Context, hal: Option<SharedHal>, net: NetHandle) -> Ehs {
                         .to_string()
                 }
                 Wanted::Console => {
-                    "off: the serial console has UART A (serial_console is on)\n".to_string()
+                    "off: the serial console has UART A (access.serial_console is on)\n".to_string()
                 }
                 Wanted::Ehs(mode) if status.wifi.load(Ordering::Relaxed) => {
                     format!("mode: {mode:?}\nuart: the Wi-Fi adapter's\n")

@@ -159,37 +159,39 @@ fn ui_config(ctx: &Context, cfg: Option<&Config>) -> UiConfig {
     };
     out.ringtone = out.ringtones.first().cloned().unwrap_or_default();
     let Some(cfg) = cfg else { return out };
-    out.time_24h = cfg
-        .localization_setting("time_short_format")
-        .is_some_and(|f| f.contains('H') || f.contains('k'));
+    out.time_24h = cfg.clock_24h();
     out.utc_offset_secs = crate::tz::utc_offset(&cfg.time().time_zone, crate::sys::now_secs());
-    if let Some(v) = cfg.setting_num::<u8>("brightness") {
-        out.brightness = v.min(10);
+    let display = &cfg.effective().display;
+    if let Some(v) = display.brightness {
+        out.brightness = v.min(10) as u8;
     }
-    out.dim_backlight = cfg.setting_bool("dim_backlight", out.dim_backlight);
-    if let Some(v) = cfg.setting_num::<u8>("backlight_dim_level") {
-        out.backlight_dim_level = v.min(10);
+    out.dim_backlight = display.dim_backlight.unwrap_or(out.dim_backlight);
+    if let Some(v) = display.backlight_dim_level {
+        out.backlight_dim_level = v.min(10) as u8;
     }
-    // Stock: 10 s when unset or over 600; 0 turns idle apps off.
-    if let Some(v) = cfg.setting_num::<u32>("idle_cycle_seconds") {
+    // 10 s when over 600; 0 turns idle apps off.
+    if let Some(v) = display.idle_cycle_seconds {
         out.idle_cycle_secs = if v > 600 { 10 } else { v };
     }
-    if let Some(v) = cfg.setting_num::<u32>("backlight_timeout") {
+    if let Some(v) = display.backlight_timeout_seconds {
         out.backlight_timeout_secs = v;
     }
-    if let Some(v) = cfg.setting_num::<u8>("contrast") {
+    if let Some(v) = display.contrast.and_then(|v| u8::try_from(v).ok()) {
         out.contrast = v;
     }
     let softkeys = cfg.idle_softkeys();
-    warn_of_skipped_softkeys(&softkeys.skipped);
+    warn_of_skipped_softkeys(softkeys.skipped);
     out.idle_softkeys = idle_softkeys(&softkeys.keys);
     // The voicemail app reaches the server with its application account;
     // without one, the Messages key calls the voicemail number.
     out.voicemail_app_account = cfg
-        .appconfig("voicemail")
-        .is_some_and(|app| app.child("account").is_some());
+        .app("voicemail")
+        .is_some_and(|app| app.account.as_option().is_some());
     out.park = cfg
-        .setting("parking_lot_extension")
+        .effective()
+        .parking
+        .extension
+        .as_deref()
         .is_some_and(|p| !p.is_empty());
     let network = cfg.network();
     out.network_dhcp = network.dhcp;
@@ -207,7 +209,7 @@ fn ui_config(ctx: &Context, cfg: Option<&Config>) -> UiConfig {
     {
         out.ringtone = name.clone();
     }
-    out.ringtone_locked = cfg.setting_frozen("active_ringtone");
+    out.ringtone_locked = cfg.locked("audio.ringtone");
     // Stock: an account's `dial_plan`, else `default_dial_plan`; a plan
     // that does not compile is no plan.
     let default_plan = cfg.sip().default_dial_plan;
@@ -241,17 +243,14 @@ fn dial_plan(plan: &str) -> Option<DialPlan> {
         .ok()
 }
 
-fn warn_of_skipped_softkeys(skipped: &[String]) {
-    // This also runs every minute, so each name gets one warning.
-    static WARNED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+fn warn_of_skipped_softkeys(skipped: usize) {
+    // This also runs every minute: one warning per count.
+    static WARNED: Mutex<usize> = Mutex::new(0);
     let mut warned = WARNED.lock().unwrap();
-    for item in skipped {
-        if !warned.contains(item) {
-            warned.truncate(15);
-            warned.push(item.clone());
-            log::warn!("opendeskphone_idle_softkeys: {item:?} is skipped: it names no softkey");
-        }
+    if skipped != 0 && *warned != skipped {
+        log::warn!("display.idle_softkeys: {skipped} entries are skipped: they name no softkey");
     }
+    *warned = skipped;
 }
 
 /// The configured idle softkeys as the UI's.
@@ -499,32 +498,19 @@ mod tests {
     }
 
     #[test]
-    fn the_clock_has_24_hours_when_the_locales_time_format_has() {
+    fn the_clock_has_24_hours_when_the_time_format_has() {
         let dir = tempfile::tempdir().unwrap();
         let ctx = Context::standalone(
             crate::paths::Paths::new(dir.path().join("nvdata"), dir.path().join("run")),
             crate::model::Model::D60,
         );
-        let cfg = Config::from_merged(
-            opendeskphone_config::xml::Element::parse(concat!(
-                "<config>",
-                "<setting id=\"locale\" value=\"de_DE\"/>",
-                "<locales><locale id=\"de_DE\"><setting id=\"time_short_format\" value=\"HH:mm\"/></locale></locales>",
-                "</config>",
-            ))
-            .unwrap(),
-            opendeskphone_config::Model::D60,
-            None,
-        );
+        let cfg = config(&ctx, &[("display.time_format", "HH:mm")], &[]);
         assert!(ui_config(&ctx, Some(&cfg)).time_24h);
     }
 
-    fn config(ctx: &Context, xml: &str) -> Config {
-        Config::from_merged(
-            opendeskphone_config::xml::Element::parse(xml).unwrap(),
-            ctx.model.into(),
-            None,
-        )
+    fn config(ctx: &Context, settings: &[(&str, &str)], locked: &[&str]) -> Config {
+        let served = opendeskphone_config::phone_config(settings, locked).unwrap();
+        Config::of(ctx.model.into(), &served, &Default::default())
     }
 
     #[test]
@@ -540,7 +526,7 @@ mod tests {
             IdleSoftkey::touch_defaults()
         );
         assert_eq!(
-            ui_config(&d80, Some(&config(&d80, "<config/>"))).idle_softkeys,
+            ui_config(&d80, Some(&config(&d80, &[], &[]))).idle_softkeys,
             IdleSoftkey::touch_defaults()
         );
     }
@@ -556,22 +542,20 @@ mod tests {
         );
         let plain = ui_config(
             &ctx,
-            Some(&config(
-                &ctx,
-                "<config><appconfig id=\"voicemail\"/></config>",
-            )),
+            Some(&config(&ctx, &[("apps.voicemail.disabled", "false")], &[])),
         );
         assert!(!plain.voicemail_app_account && !plain.park);
         let set = ui_config(
             &ctx,
             Some(&config(
                 &ctx,
-                concat!(
-                    "<config>",
-                    "<setting id=\"parking_lot_extension\" value=\"700\"/>",
-                    "<appconfig id=\"voicemail\"><account account_id=\"100\" username=\"u\" password=\"p\"/></appconfig>",
-                    "</config>",
-                ),
+                &[
+                    ("parking.extension", "700"),
+                    ("apps.voicemail.account.account_id", "100"),
+                    ("apps.voicemail.account.username", "u"),
+                    ("apps.voicemail.account.password", "p"),
+                ],
+                &[],
             )),
         );
         assert!(set.voicemail_app_account && set.park);
@@ -584,15 +568,9 @@ mod tests {
             crate::paths::Paths::new(dir.path().join("nvdata"), dir.path().join("run")),
             crate::model::Model::D65,
         );
-        let fallback = config(
-            &ctx,
-            "<config><setting id=\"default_ringtone\" value=\"Solarium\" conflict=\"freeze\"/></config>",
-        );
+        let fallback = config(&ctx, &[("audio.ringtone", "Solarium")], &[]);
         assert!(!ui_config(&ctx, Some(&fallback)).ringtone_locked);
-        let frozen = config(
-            &ctx,
-            "<config><setting id=\"active_ringtone\" value=\"Digium\" conflict=\"freeze\"/></config>",
-        );
+        let frozen = config(&ctx, &[("audio.ringtone", "Digium")], &["audio.ringtone"]);
         assert!(ui_config(&ctx, Some(&frozen)).ringtone_locked);
     }
 }

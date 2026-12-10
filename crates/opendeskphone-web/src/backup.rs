@@ -1,37 +1,35 @@
 //! Configuration backup and restore.
 //!
-//! A backup is a gzip-compressed tar archive of the files that hold local
-//! configuration.  Restore accepts only those same paths, so an archive
-//! cannot write anywhere else.
+//! A backup is a gzip-compressed tar archive of the local settings record
+//! and the files that hold local configuration.  Restore accepts only those
+//! same paths, so an archive cannot write anywhere else.
 
 use crate::assets::{gunzip, gzip};
-use opendeskphone_config::Nvdata;
+use opendeskphone_config::nvstore::{Kind, record_path};
+use opendeskphone_config::{ConfigStore, Nvdata};
 use std::io;
 
 /// Makes and restores backups.  The default is [`NvdataBackup`].
 pub trait Backup: Send + Sync {
     /// The archive bytes.
-    fn export(&self) -> io::Result<Vec<u8>>;
-    /// Restores an archive; returns the number of files written.
-    fn import(&self, archive: &[u8]) -> io::Result<u32>;
+    fn export(&self, store: &ConfigStore) -> io::Result<Vec<u8>>;
+    /// Restores an archive; returns the number of files restored.
+    fn import(&self, archive: &[u8], store: &mut ConfigStore) -> io::Result<u32>;
 }
 
-/// Files a backup holds, relative to the nvdata root.  Provisioning caches
-/// (`fetched-config.xml`, `configurator.xml`, `md5s/`), identity keys, and
-/// stock-owned files are left out: a restore must not move an identity to
-/// another phone or fight the provisioning server.
-const FILES: &[&str] = &[
-    "ui-config.xml",
-    "opendeskphone/settings.txtpb",
-    "blf_items.xml",
-    "netselect.xml",
-];
-/// Directories whose plain files are included.
+/// Directories whose plain files a backup holds besides the local record,
+/// relative to the nvdata root.  The provisioning and identity records are
+/// left out: a restore must not move an identity to another phone or fight
+/// the provisioning server.
 const DIRS: &[&str] = &["contact_lists"];
 const MAX_FILE: usize = 4 << 20;
 
+fn local_record() -> String {
+    record_path(Kind::KIND_LOCAL)
+}
+
 fn allowed(name: &str) -> bool {
-    if FILES.contains(&name) {
+    if name == local_record() {
         return true;
     }
     DIRS.iter().any(|d| {
@@ -58,17 +56,17 @@ impl NvdataBackup {
 }
 
 impl Backup for NvdataBackup {
-    fn export(&self) -> io::Result<Vec<u8>> {
+    fn export(&self, store: &ConfigStore) -> io::Result<Vec<u8>> {
         let mut tar = Vec::new();
+        if let Some(record) = store.local_record() {
+            tar_entry(&mut tar, &local_record(), &record);
+        }
         let mut add = |name: &str| -> io::Result<()> {
             if let Some(data) = self.nv.read(name)? {
                 tar_entry(&mut tar, name, &data);
             }
             Ok(())
         };
-        for f in FILES {
-            add(f)?;
-        }
         for d in DIRS {
             for file in self.nv.list(d).unwrap_or_default() {
                 let name = format!("{d}/{file}");
@@ -81,7 +79,7 @@ impl Backup for NvdataBackup {
         Ok(gzip(&tar))
     }
 
-    fn import(&self, archive: &[u8]) -> io::Result<u32> {
+    fn import(&self, archive: &[u8], store: &mut ConfigStore) -> io::Result<u32> {
         let bad = |m: &str| io::Error::new(io::ErrorKind::InvalidData, m.to_owned());
         let tar = gunzip(archive).ok_or_else(|| bad("not a gzip archive"))?;
         let entries = tar_entries(&tar).ok_or_else(|| bad("damaged tar archive"))?;
@@ -103,8 +101,15 @@ impl Backup for NvdataBackup {
                     .map_err(|e| bad(&format!("{name}: {e}")))?;
             }
         }
+        let local = local_record();
         for (name, data) in &entries {
-            self.nv.write(name, data)?;
+            if *name == local {
+                store
+                    .restore_local(data)
+                    .map_err(|e| bad(&format!("{name}: {e}")))?;
+            } else {
+                self.nv.write(name, data)?;
+            }
         }
         Ok(entries.len() as u32)
     }
@@ -167,66 +172,71 @@ fn tar_entries(tar: &[u8]) -> Option<Vec<(String, Vec<u8>)>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use opendeskphone_config::Model;
 
-    fn temp() -> (std::path::PathBuf, Nvdata) {
+    fn temp() -> (std::path::PathBuf, Nvdata, ConfigStore) {
         let dir = std::env::temp_dir().join(format!(
             "opendeskphone-web-backup-{}",
             crate::auth::random_token()
         ));
         std::fs::create_dir_all(&dir).unwrap();
         let nv = Nvdata::new(&dir);
-        (dir, nv)
+        let store = ConfigStore::open(nv.clone(), Model::D60).unwrap();
+        (dir, nv, store)
     }
 
     #[test]
     fn round_trip() {
-        let (dir, nv) = temp();
-        nv.write(
-            "ui-config.xml",
-            b"<config><setting id=\"a\" value=\"1\"/></config>",
-        )
-        .unwrap();
+        let (dir, nv, mut store) = temp();
+        store.set("audio.ringer_volume", "3").unwrap();
         nv.write("contact_lists/local.xml", b"<contacts/>").unwrap();
-        nv.write("fetched-config.xml", b"<config/>").unwrap();
-        let archive = NvdataBackup::new(nv.clone()).export().unwrap();
+        let archive = NvdataBackup::new(nv.clone()).export(&store).unwrap();
 
-        let (dir2, nv2) = temp();
-        assert_eq!(NvdataBackup::new(nv2.clone()).import(&archive).unwrap(), 2);
+        let (dir2, nv2, mut store2) = temp();
         assert_eq!(
-            nv2.read("ui-config.xml").unwrap(),
-            nv.read("ui-config.xml").unwrap()
+            NvdataBackup::new(nv2.clone())
+                .import(&archive, &mut store2)
+                .unwrap(),
+            2
         );
+        assert_eq!(store2.get("audio.ringer_volume").as_deref(), Some("3"));
         assert_eq!(
             nv2.read("contact_lists/local.xml").unwrap().unwrap(),
             b"<contacts/>"
         );
-        assert!(nv2.read("fetched-config.xml").unwrap().is_none());
         let _ = std::fs::remove_dir_all(dir);
         let _ = std::fs::remove_dir_all(dir2);
     }
 
     #[test]
     fn refuses_other_paths() {
-        let (dir, nv) = temp();
+        let (dir, nv, mut store) = temp();
         for name in [
             "etc/enet.cfg",
             "../x",
             "contact_lists/../ui-config.xml",
             "contact_lists/.hidden",
+            "opendeskphone/config/identity.pb",
         ] {
             let mut tar = Vec::new();
             tar_entry(&mut tar, name, b"x");
             tar.extend_from_slice(&[0u8; 1024]);
             assert!(
-                NvdataBackup::new(nv.clone()).import(&gzip(&tar)).is_err(),
+                NvdataBackup::new(nv.clone())
+                    .import(&gzip(&tar), &mut store)
+                    .is_err(),
                 "{name}"
             );
         }
         let mut tar = Vec::new();
-        tar_entry(&mut tar, "ui-config.xml", b"<not closed");
+        tar_entry(&mut tar, "contact_lists/a.xml", b"<not closed");
         tar.extend_from_slice(&[0u8; 1024]);
-        assert!(NvdataBackup::new(nv.clone()).import(&gzip(&tar)).is_err());
-        assert!(NvdataBackup::new(nv).import(b"junk").is_err());
+        assert!(
+            NvdataBackup::new(nv.clone())
+                .import(&gzip(&tar), &mut store)
+                .is_err()
+        );
+        assert!(NvdataBackup::new(nv).import(b"junk", &mut store).is_err());
         let _ = std::fs::remove_dir_all(dir);
     }
 }

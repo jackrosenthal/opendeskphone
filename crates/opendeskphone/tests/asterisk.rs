@@ -2,7 +2,7 @@
 //! DPMA, `open-dpma/` in this repository), both on
 //! loopback.  The real binary in simulator mode finds its saved server,
 //! provisions over DPMA (handshake with a freshly minted identity, token,
-//! configuration), writes the stock-format files, and registers the line
+//! configuration), saves the configuration, and registers the line
 //! the configuration gave it; the server's own view is read back through
 //! its CLI.  The phone watches the server's other line, 1002, the way the
 //! configuration tells it to (the server's contact list on a free key, one
@@ -14,8 +14,8 @@
 //! the answer, and does not fetch what it already has.
 //!
 //! The phone's section also sets the Open Desk Phone options the server has
-//! for the phone's own behavior (`opendeskphone_*`): each arrives as a setting
-//! of the fetched configuration and reads back from the merged one.
+//! for the phone's behavior (`opendeskphone_*`): each arrives as a setting
+//! of the served configuration and reads back by its path.
 //!
 //! A second test has three phones on one server, each with an installed
 //! app that keeps data in its keys on the PBX (the PBX locations of the
@@ -95,6 +95,18 @@ impl Drop for ShowOnPanic {
     }
 }
 
+/// Changes the configuration store under the nvdata root `nv`, after the
+/// migration of a first boot.
+fn configure_phone(nv: &Path, f: impl FnOnce(&mut opendeskphone_config::ConfigStore)) {
+    let nv = opendeskphone_config::Nvdata::new(nv);
+    nv.ensure_layout().unwrap();
+    opendeskphone::init::migrate::run(nv.root());
+    let mut store =
+        opendeskphone_config::ConfigStore::open(nv, opendeskphone_config::Model::D65).unwrap();
+    f(&mut store);
+    store.flush().unwrap();
+}
+
 fn wait_for<T>(what: &str, timeout: Duration, mut check: impl FnMut() -> Option<T>) -> T {
     let start = Instant::now();
     loop {
@@ -113,40 +125,58 @@ fn write(path: &Path, text: &str) {
     std::fs::write(path, text).unwrap();
 }
 
-/// The Open Desk Phone options of the phone's section: the option and its value
-/// in `res_digium_phone.conf`, and the value of the setting of the same
-/// name in the configuration the server builds.  None of them acts on the
+/// The Open Desk Phone options of the phone's section in
+/// `res_digium_phone.conf`, and what they set in the configuration the
+/// server builds ([`PROVISIONED`]).  None of them acts on the
 /// machine the simulator runs on: the simulator leaves the host's network
 /// alone, has no UART to give to a console, and serves `/mcp` on loopback
 /// only.
-const OPENDESKPHONE_OPTIONS: [(&str, &str, &str); 10] = [
-    ("opendeskphone_ssh_enabled", "no", "0"),
-    ("opendeskphone_metrics_enabled", "no", "0"),
-    ("opendeskphone_serial_console", "yes", "1"),
-    ("opendeskphone_mcp_enabled", "yes", "1"),
-    ("opendeskphone_mcp_password", "mcp-secret", "mcp-secret"),
-    (
-        "opendeskphone_static_address",
-        "192.0.2.20/24",
-        "192.0.2.20/24",
-    ),
-    ("opendeskphone_static_gateway", "192.0.2.1", "192.0.2.1"),
-    (
-        "opendeskphone_static_dns",
-        "192.0.2.53, 192.0.2.54",
-        "192.0.2.53,192.0.2.54",
-    ),
-    (
-        "opendeskphone_disabled_apps",
-        "calendar, parking",
-        "calendar,parking",
-    ),
+const OPENDESKPHONE_OPTIONS: [(&str, &str); 10] = [
+    ("opendeskphone_ssh_enabled", "no"),
+    ("opendeskphone_metrics_enabled", "no"),
+    ("opendeskphone_serial_console", "yes"),
+    ("opendeskphone_mcp_enabled", "yes"),
+    ("opendeskphone_mcp_password", "mcp-secret"),
+    ("opendeskphone_static_address", "192.0.2.20/24"),
+    ("opendeskphone_static_gateway", "192.0.2.1"),
+    ("opendeskphone_static_dns", "192.0.2.53, 192.0.2.54"),
+    ("opendeskphone_disabled_apps", "calendar, parking"),
     (
         "opendeskphone_idle_softkeys",
         "call_log,contacts,redial,menu",
-        "call_log,contacts,redial,menu",
     ),
 ];
+
+/// The settings [`OPENDESKPHONE_OPTIONS`] provision, by path, but for the
+/// DNS servers and idle softkeys, lists without paths.
+const PROVISIONED: [(&str, &str); 11] = [
+    ("access.ssh_enabled", "false"),
+    ("access.metrics_enabled", "false"),
+    ("access.serial_console", "true"),
+    ("access.mcp_enabled", "true"),
+    ("access.mcp_password", "mcp-secret"),
+    ("network.dhcp", "false"),
+    ("network.static_ipv4.address", "192.0.2.20"),
+    ("network.static_ipv4.prefix_length", "24"),
+    ("network.static_ipv4.gateway", "192.0.2.1"),
+    ("apps.calendar.disabled", "true"),
+    ("apps.parking.disabled", "true"),
+];
+
+/// What the phone keeps of its server, once the phone keeps a
+/// configuration from it.
+fn saved(nv: &Path) -> opendeskphone_config::store_records::Provisioning {
+    use buffa::Message as _;
+    use opendeskphone_config::store_records::{Kind, Provisioning};
+    let path = nv.join(opendeskphone_config::nvstore::record_path(
+        Kind::KIND_PROVISIONING,
+    ));
+    wait_for("the saved provisioning", Duration::from_secs(30), || {
+        Provisioning::decode_from_slice(&std::fs::read(&path).ok()?)
+            .ok()
+            .filter(|p| p.config.config.is_set())
+    })
+}
 
 /// The DPMA configuration: one network, and the phone with the simulator's
 /// MAC address, whose line is the PJSIP endpoint 1001.  The network covers
@@ -164,7 +194,7 @@ const OPENDESKPHONE_OPTIONS: [(&str, &str, &str); 10] = [
 fn dpma_conf(timezone: &str) -> String {
     let options: String = OPENDESKPHONE_OPTIONS
         .iter()
-        .map(|(option, value, _)| format!("{option}={value}\n"))
+        .map(|(option, value)| format!("{option}={value}\n"))
         .collect();
     format!(
         "[general]\nuserlist_auth=disabled\nconfig_auth=mac\nservice_discovery_enabled=no\n\n\
@@ -425,15 +455,12 @@ fn provisions_and_registers_against_asterisk() {
     let phone = cli(&server, &conf, "digium_phones show phone simphone").unwrap();
     assert!(phone.contains(MAC), "{phone}");
 
-    // The phone: the simulator, with the server saved as stock saves it.
+    // The phone: the simulator, with its server saved.
     let nv = dir.path().join("nv");
     let run = dir.path().join("run");
-    write(
-        &nv.join("configurator.xml"),
-        &format!(
-            "<config>\n    <setting id=\"config_server_url\" value=\"sip:proxy@127.0.0.1:{SIP_PORT}\" />\n</config>\n"
-        ),
-    );
+    configure_phone(&nv, |s| {
+        s.update_provisioning(|p| p.server_url = format!("sip:proxy@127.0.0.1:{SIP_PORT}"));
+    });
     let socket = run.join("diag.sock");
     let start_phone = |log: &Path| {
         let phone = KillOnDrop(
@@ -466,24 +493,32 @@ fn provisions_and_registers_against_asterisk() {
         "{provisioning}"
     );
 
-    // What the server sent is on disk in stock's files, with the Open
-    // Desk Phone setting the phone section carries.
-    let fetched =
-        std::fs::read_to_string(nv.join("fetched-config.xml")).expect("fetched-config.xml");
-    assert!(fetched.contains("username=\"1001\""), "{fetched}");
-    for (option, _, value) in OPENDESKPHONE_OPTIONS {
-        assert!(
-            fetched.contains(&format!("<setting id=\"{option}\" value=\"{value}\"")),
-            "{option}: {fetched}"
-        );
-        let got = diag(&socket, &["config", "get", option]).expect("config get");
-        assert!(got.contains(value), "{option}: {got}");
+    // What the server sent is kept, with the Open Desk Phone settings the
+    // phone section carries.
+    let kept = saved(&nv);
+    let served = kept.config.config.as_option().expect("a configuration");
+    let accounts: Vec<&str> = kept
+        .config
+        .networks
+        .iter()
+        .flat_map(|n| &n.config.accounts.items)
+        .filter_map(|a| a.username.as_deref())
+        .collect();
+    assert_eq!(accounts, ["1001"]);
+    assert_eq!(served.display.idle_softkeys.items.len(), 4);
+    assert_eq!(
+        served.network.static_ipv4.dns.items,
+        ["192.0.2.53", "192.0.2.54"]
+    );
+    for (path, value) in PROVISIONED {
+        let got = diag(&socket, &["config", "get", path]).expect("config get");
+        assert_eq!(got.trim(), value, "{path}");
     }
     // The two that the simulator acts on: `/metrics` is off, and the
     // serial console has the UART instead of a headset adapter.
     for said in [
-        "metrics disabled (metrics_enabled)",
-        "the serial console has the UART (serial_console is on)",
+        "metrics disabled (access.metrics_enabled)",
+        "the serial console has the UART (access.serial_console is on)",
     ] {
         wait_for(said, Duration::from_secs(30), || {
             diag(&socket, &["log", "-n", "5000"]).filter(|l| l.contains(said))
@@ -491,14 +526,9 @@ fn provisions_and_registers_against_asterisk() {
     }
     // Without `active_locale` the server sends no locale setting, where it
     // used to send an empty one.
-    assert!(!fetched.contains("id=\"locale\""), "{fetched}");
-    assert!(nv.join("md5s/config").exists());
-    let configurator = std::fs::read_to_string(nv.join("configurator.xml")).unwrap();
-    assert!(
-        configurator.contains("config_server_token"),
-        "{configurator}"
-    );
-    let zone = diag(&socket, &["config", "get", "time_zone"]).expect("config get");
+    assert_eq!(served.display.locale, None);
+    assert!(!kept.config_md5.is_empty() && !kept.token.is_empty());
+    let zone = diag(&socket, &["config", "get", "time.time_zone"]).expect("config get");
     assert!(zone.contains("America/Denver"), "{zone}");
 
     // Registered: the account from that configuration, on our side and on
@@ -590,19 +620,31 @@ fn provisions_and_registers_against_asterisk() {
         },
     );
     wait_for("the pushed configuration", Duration::from_secs(60), || {
-        diag(&socket, &["config", "get", "time_zone"]).filter(|z| z.contains("America/Chicago"))
+        diag(&socket, &["config", "get", "time.time_zone"])
+            .filter(|z| z.contains("America/Chicago"))
     });
-    let fetched = std::fs::read_to_string(nv.join("fetched-config.xml")).unwrap();
-    assert!(fetched.contains("America/Chicago"), "{fetched}");
+    wait_for(
+        "the pushed configuration saved",
+        Duration::from_secs(10),
+        || {
+            let kept = saved(&nv);
+            (kept.config.config.time.time_zone.as_deref() == Some("America/Chicago")).then_some(())
+        },
+    );
 
     // A phone that starts with the configuration it has: the server
     // answers its VerifyRequest with the digest of the configuration, the
-    // digest is the cached one, and nothing is fetched.
-    let digest = nv.join("md5s/config");
-    let written = |p: &Path| std::fs::metadata(p).unwrap().modified().unwrap();
-    let (digest_before, fetched_before) =
-        (written(&digest), written(&nv.join("fetched-config.xml")));
-    let cached = std::fs::read_to_string(&digest).unwrap();
+    // digest is the kept one, and nothing is fetched or saved again.
+    let record = nv.join(opendeskphone_config::nvstore::record_path(
+        opendeskphone_config::store_records::Kind::KIND_PROVISIONING,
+    ));
+    let written = || std::fs::metadata(&record).unwrap().modified().unwrap();
+    let written_before = written();
+    let cached: String = saved(&nv)
+        .config_md5
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
     assert_eq!(cached.len(), 32, "{cached}");
     drop(main);
     let _ = std::fs::remove_file(&socket);
@@ -617,16 +659,11 @@ fn provisions_and_registers_against_asterisk() {
         "{provisioning}"
     );
     assert_eq!(
-        written(&digest),
-        digest_before,
+        written(),
+        written_before,
         "the configuration was fetched again"
     );
-    assert_eq!(
-        written(&nv.join("fetched-config.xml")),
-        fetched_before,
-        "the configuration was fetched again"
-    );
-    let zone = diag(&socket, &["config", "get", "time_zone"]).expect("config get");
+    let zone = diag(&socket, &["config", "get", "time.time_zone"]).expect("config get");
     assert!(zone.contains("America/Chicago"), "{zone}");
 }
 
@@ -683,20 +720,11 @@ impl AppPhone {
             &nv.join("etc/enet.cfg"),
             &format!("ENETCFG_MAC={}\n", colons.join(":")),
         );
-        write(
-            &nv.join("configurator.xml"),
-            &format!(
-                "<config>\n    <setting id=\"config_server_url\" value=\"sip:proxy@127.0.0.1:{SIP_PORT}\" />\n</config>\n"
-            ),
-        );
         // A SIP port of the phone's own: three phones run here at once.
-        write(
-            &nv.join("ui-config.xml"),
-            &format!(
-                "<config>\n    <setting id=\"transport_udp_port\" value=\"{}\" />\n</config>\n",
-                free_port()
-            ),
-        );
+        configure_phone(&nv, |s| {
+            s.update_provisioning(|p| p.server_url = format!("sip:proxy@127.0.0.1:{SIP_PORT}"));
+            s.set("sip.udp_port", &free_port().to_string()).unwrap();
+        });
         let app = nv.join("opendeskphone/wasmapps/storeprobe");
         std::fs::create_dir_all(&app).unwrap();
         for file in ["storeprobe.wasm", "app.pb"] {

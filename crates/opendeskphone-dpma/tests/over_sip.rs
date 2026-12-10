@@ -29,15 +29,23 @@ async fn provision_over_sip_messages() {
     fake.token_reqs = "mac".into();
     fake.userlist_reqs = "disabled".into();
     // Big enough that the ConfigResponse needs several MESSAGEs.
-    let mut config = String::from("<config>\n");
-    for i in 0..120 {
-        config.push_str(&format!(
-            "<setting id=\"filler_{i}\" value=\"{}\" />\n",
-            "x".repeat(20)
-        ));
+    let mut config = dpma_proto::config::PhoneConfig::default();
+    config
+        .config
+        .get_or_insert_default()
+        .access
+        .get_or_insert_default()
+        .ssh_keys = dpma_proto::config::SshKeys {
+        items: (0..120)
+            .map(|i| dpma_proto::config::SshKey {
+                key: Some(format!("ssh-ed25519 {} filler{i}", "x".repeat(40))),
+                ..Default::default()
+            })
+            .collect(),
+        ..Default::default()
     }
-    config.push_str("</config>");
-    fake.config = config.clone().into_bytes();
+    .into();
+    fake.config = config.clone();
     let fake = Arc::new(Mutex::new(fake));
     let (_server_store, server_sip) = endpoint().await;
     let mut inbox = server_sip.messages();
@@ -100,7 +108,7 @@ async fn provision_over_sip_messages() {
         (store.get::<Provisioning>().phase == ProvisionPhase::Provisioned).then_some(())
     })
     .await;
-    assert_eq!(sink.applied.lock().unwrap()[0], config.into_bytes());
+    assert_eq!(sink.applied.lock().unwrap()[0], config);
     assert_eq!(
         fake.lock().unwrap().log,
         ["Handshake", "TokenRequest", "ConfigRequest"]

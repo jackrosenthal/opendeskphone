@@ -1,0 +1,94 @@
+# The D-series defaults of every model, below what a server provisions.
+# defaults/<model>.txtpb overlays this for one model.
+# proto: opendeskphone.config.v1.Config
+
+network {
+  dhcp: true
+  arp_probe: true
+  ipv6 { enabled: false preferred: false }
+  vlan { discovery: VLAN_DISCOVERY_LLDP pc_priority: 1 }
+  lan_port_mode: PORT_MODE_AUTO
+  pc_port_mode: PORT_MODE_AUTO
+  qos { sip_dscp: 26 rtp_dscp: 46 sip_priority: 3 rtp_priority: 6 }
+  dot1x { passthrough: false eapol_on_disconnect: false }
+}
+time {
+  time_zone: "America/Los_Angeles"
+  source: TIME_SOURCE_NTP
+  ntp_server: "pool.ntp.org"
+  ntp_resync_seconds: 86400
+  ntp_prefer_option42: true
+}
+sip {
+  udp_enabled: true
+  udp_port: 5060
+  tcp_enabled: true
+  tcp_port: 5060
+  tls_enabled: true
+  tls_port: 5061
+  tls_allow_wildcard_certs: true
+  allow_insecure_tls: false
+  accept_local_calls: ACCEPT_LOCAL_CALLS_ANY
+  default_dial_plan: "[0-8]xx|911|9411|9611|9011xxx.T3|91xxxxxxxxxx|9[2-9]xxxxxx|*xxx.T3|+xxxxxxxxxxxxxxx"
+  check_sync: true
+  send_mac_in_user_agent: false
+  retransmit_until_response: false
+  switchvox: false
+}
+codecs {
+  items { name: "PCMU" enabled: true packetization_ms: 20 }
+  items { name: "PCMA" enabled: true packetization_ms: 20 }
+  items { name: "G722" enabled: true packetization_ms: 20 }
+  items { name: "G7221" enabled: false packetization_ms: 20 }
+  items { name: "G726-32" enabled: true packetization_ms: 20 }
+  items { name: "opus" enabled: false packetization_ms: 20 }
+  items { name: "G729" enabled: true packetization_ms: 20 }
+  items { name: "iLBC" enabled: false packetization_ms: 30 }
+  items { name: "L16" enabled: false packetization_ms: 20 }
+  items { name: "L16-256" enabled: false packetization_ms: 20 }
+}
+logging { enabled: false port: 514 level: LOG_LEVEL_INFORMATION }
+access {
+  web_ui_enabled: true
+  ssh_enabled: false
+  metrics_enabled: true
+  mcp_enabled: false
+  serial_console: false
+}
+provisioning { enabled: true ignore_firmware: false }
+audio {
+  ringer_volume: 5
+  handset_volume: 5
+  speaker_volume: 5
+  headset_volume: 5
+  call_waiting_tone: true
+  ehs: EHS_AUTO
+  default_ringtone: "Solarium"
+}
+display {
+  brightness: 5
+  contrast: 0
+  backlight_timeout_seconds: 60
+  dim_backlight: true
+  locale: "en_US"
+}
+contacts { max_subscriptions: 40 name_format: NAME_FORMAT_FIRST_LAST }
+blf { unused_line_keys: true page_return_seconds: 0 page_line_keys: false }
+parking { blind_transfer: false }
+events {
+  items { id: "digium.incomingCall.voicemail" action: EVENT_ACTION_APP }
+}
+indicators {
+  items { line_state: "idle" color: LAMP_COLOR_AMBER pattern: LAMP_PATTERN_OFF }
+  items { line_state: "default" color: LAMP_COLOR_AMBER pattern: LAMP_PATTERN_OFF }
+  items { line_state: "hold" color: LAMP_COLOR_RED pattern: LAMP_PATTERN_SLOW }
+  items { line_state: "ringing" color: LAMP_COLOR_GREEN pattern: LAMP_PATTERN_FAST }
+  items { line_state: "active" color: LAMP_COLOR_GREEN pattern: LAMP_PATTERN_ON }
+  items { line_state: "new_vm" color: LAMP_COLOR_RED pattern: LAMP_PATTERN_SLOW }
+  items { line_state: "listen_vm" color: LAMP_COLOR_RED pattern: LAMP_PATTERN_ON }
+  items { line_state: "leaving_vm" color: LAMP_COLOR_AMBER pattern: LAMP_PATTERN_SLOW }
+  items { line_state: "screen_vm" color: LAMP_COLOR_AMBER pattern: LAMP_PATTERN_ON }
+  items { line_state: "announcement" color: LAMP_COLOR_AMBER pattern: LAMP_PATTERN_FAST }
+}
+expansion { enabled: false }
+region { tone_country: "us" }

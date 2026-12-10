@@ -116,7 +116,7 @@ async fn phone(model: Model, panel: Arc<Panel>) -> Phone {
     let nv = Nvdata::new(dir.join("nvdata"));
     nv.ensure_layout().unwrap();
     let config = Arc::new(Mutex::new(
-        ConfigStore::open(nv, model.name().parse().unwrap(), dir.join("tmp")).unwrap(),
+        ConfigStore::open(nv, model.name().parse().unwrap()).unwrap(),
     ));
     let store = Store::new(model);
     let options = WebOptions {

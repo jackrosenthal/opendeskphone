@@ -20,6 +20,18 @@ fn temp() -> tempfile::TempDir {
         .unwrap()
 }
 
+/// Changes the configuration store under the nvdata root `nv`, after the
+/// migration of a first boot.
+fn configure(nv: &Path, f: impl FnOnce(&mut opendeskphone_config::ConfigStore)) {
+    let nv = opendeskphone_config::Nvdata::new(nv);
+    nv.ensure_layout().unwrap();
+    opendeskphone::init::migrate::run(nv.root());
+    let mut store =
+        opendeskphone_config::ConfigStore::open(nv, opendeskphone_config::Model::D60).unwrap();
+    f(&mut store);
+    store.flush().unwrap();
+}
+
 fn wait_for(what: &str, timeout: Duration, mut check: impl FnMut() -> bool) {
     let start = Instant::now();
     while !check() {
@@ -140,7 +152,7 @@ fn diag_commands_and_restart() {
         out.contains("D40") && out.contains("simulated: true"),
         "{out}"
     );
-    let (code, out, _) = diag(&socket, &["config", "get", "network_enable_dhcp"]);
+    let (code, out, _) = diag(&socket, &["config", "get", "network.dhcp"]);
     assert_eq!(code, 0, "{out}");
     let (code, out, _) = diag(&socket, &["hal", "status"]);
     assert_eq!(code, 0);
@@ -195,14 +207,9 @@ fn a_phone_with_no_server_and_no_accounts_shows_the_server_menu() {
         .local_addr()
         .unwrap()
         .port();
-    std::fs::create_dir_all(dir.path().join("nv")).unwrap();
-    std::fs::write(
-        dir.path().join("nv/ui-config.xml"),
-        format!(
-            "<config>\n    <setting id=\"transport_udp_port\" value=\"{sip_port}\" />\n</config>\n"
-        ),
-    )
-    .unwrap();
+    configure(&dir.path().join("nv"), |s| {
+        s.set("sip.udp_port", &sip_port.to_string()).unwrap();
+    });
     let (_main, socket) = start_main(dir.path(), &["--no-ssh"]);
     wait_for("diag socket", Duration::from_secs(10), || socket.exists());
     let state = |topic: &str| diag(&socket, &["state", topic]).1;
@@ -249,14 +256,9 @@ fn a_d80_is_operated_by_touch() {
         .local_addr()
         .unwrap()
         .port();
-    std::fs::create_dir_all(dir.path().join("nv")).unwrap();
-    std::fs::write(
-        dir.path().join("nv/ui-config.xml"),
-        format!(
-            "<config>\n    <setting id=\"transport_udp_port\" value=\"{sip_port}\" />\n</config>\n"
-        ),
-    )
-    .unwrap();
+    configure(&dir.path().join("nv"), |s| {
+        s.set("sip.udp_port", &sip_port.to_string()).unwrap();
+    });
     let (_main, socket) = start_main_as(dir.path(), "d80", &["--no-ssh"]);
     wait_for("diag socket", Duration::from_secs(10), || socket.exists());
     let state = |topic: &str| diag(&socket, &["state", topic]).1;
@@ -319,8 +321,8 @@ fn a_factory_reset_from_the_menu_leads_to_the_server_menu() {
         std::fs::write(path, text).unwrap();
     };
     // A phone a server provisioned: the saved server (nothing answers
-    // there), the configuration it sent with an account, the phone's own
-    // settings, and state of ours under open/.  The account shows once the
+    // there) with the configuration it sent, an account, settings of the
+    // phone's, and state of ours.  The account shows once the
     // SIP stack has bound its port, so the phone has a SIP port of its own:
     // 5060 may be held by the other tests of this file, which run at the
     // same time, or by a SIP server on the machine.
@@ -329,21 +331,40 @@ fn a_factory_reset_from_the_menu_leads_to_the_server_menu() {
         .local_addr()
         .unwrap()
         .port();
-    put(
-        "ui-config.xml",
-        &format!(
-            "<config>\n    <setting id=\"transport_udp_port\" value=\"{sip_port}\" />\n</config>\n"
-        ),
-    );
-    put(
-        "configurator.xml",
-        "<config>\n    <setting id=\"config_server_url\" value=\"sip:proxy@127.0.0.1:9\" />\n</config>\n",
-    );
-    put(
-        "fetched-config.xml",
-        "<config>\n<accounts>\n<account index=\"0\" account_id=\"100\" username=\"100\" password=\"x\" authname=\"100\" line_label=\"100\" register=\"1\" type=\"sip\">\n<host_primary server=\"127.0.0.1\" port=\"9\" transport=\"udp\" />\n</account>\n</accounts>\n<setting id=\"opendeskphone_ssh_enabled\" value=\"1\" />\n</config>\n",
-    );
-    put("opendeskphone/settings.txtpb", "serial_console: true\n");
+    let mut served =
+        opendeskphone_config::phone_config(&[("access.ssh_enabled", "true")], &[]).unwrap();
+    served
+        .config
+        .get_or_insert_default()
+        .accounts
+        .get_or_insert_default()
+        .items = vec![opendeskphone_config::pb::Account {
+        index: Some(1),
+        account_id: Some("100".into()),
+        username: Some("100".into()),
+        password: Some("x".into()),
+        primary: opendeskphone_config::pb::Host {
+            server: Some("127.0.0.1".into()),
+            port: Some(9),
+            ..Default::default()
+        }
+        .into(),
+        ..Default::default()
+    }];
+    configure(&nv, |s| {
+        s.update_provisioning(|p| {
+            p.server_url = "sip:proxy@127.0.0.1:9".into();
+            p.config = served.into();
+        });
+        s.set_many(&[
+            ("sip.udp_port", &sip_port.to_string()),
+            ("access.serial_console", "true"),
+        ])
+        .unwrap();
+    });
+    let record = nv.join(opendeskphone_config::nvstore::record_path(
+        opendeskphone_config::store_records::Kind::KIND_PROVISIONING,
+    ));
     put("opendeskphone/net-no-bridge", "1\n");
     put("systime", "2026-11-15 04:42:00\n");
 
@@ -395,10 +416,7 @@ fn a_factory_reset_from_the_menu_leads_to_the_server_menu() {
         nv.join("factory-reset").exists(),
         "the marker (exit {status:?})"
     );
-    assert!(
-        nv.join("configurator.xml").exists(),
-        "the reset itself is for the next start"
-    );
+    assert!(record.exists(), "the reset itself is for the next start");
 
     // The next start.
     let (_main, socket) = start_main(dir.path(), &["--no-ssh"]);
@@ -412,9 +430,8 @@ fn a_factory_reset_from_the_menu_leads_to_the_server_menu() {
     );
     for gone in [
         "factory-reset",
-        "configurator.xml",
-        "fetched-config.xml",
-        "opendeskphone/settings.txtpb",
+        "opendeskphone/config/provisioning.pb",
+        "opendeskphone/config/local.pb",
         "opendeskphone/net-no-bridge",
         "systime",
     ] {
@@ -854,7 +871,7 @@ fn http(port: u16, method: &str, path: &str, body: &str) -> (u16, String) {
 }
 
 /// With nothing set, the phone does not listen for SSH at any point; the
-/// listener opens when `ssh_enabled` is turned on, and closes again.
+/// listener opens when `access.ssh_enabled` is turned on, and closes again.
 #[test]
 fn ssh_is_off_until_the_setting_turns_it_on() {
     let dir = temp();
@@ -873,22 +890,23 @@ fn ssh_is_off_until_the_setting_turns_it_on() {
     );
     assert!(!log().contains("ssh listening"), "{}", log());
 
-    let settings = dir.path().join("nv/opendeskphone/settings.txtpb");
-    std::fs::write(&settings, "ssh_enabled: true\n").unwrap();
-    assert_eq!(diag(&socket, &["config", "reload"]).0, 0);
+    let set = |value: &str| {
+        let args = ["config", "set", "access.ssh_enabled", value];
+        assert_eq!(diag(&socket, &args).0, 0);
+    };
+    set("true");
     wait_for("the SSH listener", Duration::from_secs(10), || {
         listening(port)
     });
 
-    std::fs::write(&settings, "ssh_enabled: false\n").unwrap();
-    assert_eq!(diag(&socket, &["config", "reload"]).0, 0);
+    set("false");
     wait_for("the SSH listener to close", Duration::from_secs(10), || {
         !listening(port)
     });
 }
 
-/// The web server listens whatever `web_ui_enabled` and `metrics_enabled`
-/// say, and follows both while the main role runs.
+/// The web server listens whatever `access.web_ui_enabled` and
+/// `access.metrics_enabled` say, and follows both while the main role runs.
 #[cfg(feature = "web")]
 #[test]
 fn web_configuration_and_metrics_switch_at_run_time() {
@@ -934,7 +952,7 @@ fn web_configuration_and_metrics_switch_at_run_time() {
     assert_eq!((login(), metrics()), (200, 200));
 
     // Web configuration off: a page, the state, metrics, and nothing else.
-    set("web_ui_enabled", "0");
+    set("access.web_ui_enabled", "false");
     wait_for(
         "web configuration to be disabled",
         Duration::from_secs(10),
@@ -960,17 +978,15 @@ fn web_configuration_and_metrics_switch_at_run_time() {
     );
     assert_eq!(http(port, "POST", "/upload/firmware", "x").0, 403);
 
-    // Metrics off as well: the settings file, then a reload.
-    let settings = dir.path().join("nv/opendeskphone/settings.txtpb");
-    std::fs::write(&settings, "metrics_enabled: false\n").unwrap();
-    assert_eq!(diag(&socket, &["config", "reload"]).0, 0);
+    // Metrics off as well.
+    set("access.metrics_enabled", "false");
     wait_for("metrics to be disabled", Duration::from_secs(10), || {
         metrics() == 404
     });
     assert_eq!(login(), 403);
 
     // Web configuration back on; metrics still off.
-    set("web_ui_enabled", "1");
+    set("access.web_ui_enabled", "true");
     wait_for(
         "web configuration to be enabled",
         Duration::from_secs(10),
@@ -979,8 +995,7 @@ fn web_configuration_and_metrics_switch_at_run_time() {
     assert_eq!((shell(), metrics()), (401, 404));
 
     // Metrics back on.
-    std::fs::write(&settings, "metrics_enabled: true\n").unwrap();
-    assert_eq!(diag(&socket, &["config", "reload"]).0, 0);
+    set("access.metrics_enabled", "true");
     wait_for("metrics to be enabled", Duration::from_secs(10), || {
         metrics() == 200
     });
@@ -1030,13 +1045,10 @@ fn ssh_exec_and_sftp_with_openssh_client() {
     let id_pub = std::fs::read_to_string(d.join("id.pub")).unwrap();
     let release = opendeskphone_config::nvdata::STOCK_FIRMWARE_KEYS[0];
     std::fs::write(&stock_file, format!("ssh-dss {release} stock\n{id_pub}")).unwrap();
-    std::fs::create_dir_all(d.join("nv/opendeskphone")).unwrap();
     // SSH is off unless the settings turn it on.
-    std::fs::write(
-        d.join("nv/opendeskphone/settings.txtpb"),
-        "ssh_enabled: true\n",
-    )
-    .unwrap();
+    configure(&d.join("nv"), |s| {
+        s.set("access.ssh_enabled", "true").unwrap();
+    });
 
     let nv = d.join("nv");
     let run = d.join("run");

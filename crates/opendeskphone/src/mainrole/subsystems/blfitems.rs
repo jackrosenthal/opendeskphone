@@ -1,13 +1,13 @@
 //! The configured BLF and rapid-dial items, as call control wants them:
-//! each `<blf_item>` with its contact looked up in the contact lists on
+//! each of `blf.items` with its contact looked up in the contact lists on
 //! disk.  Where the items go on the keys is `opendeskphone_sip::keys`.
 //!
 //! What follows stock's `phone` binary: an item needs `blank` or an id; a
 //! contact that is in no contact list leaves a blank; with no items at all
-//! and `enable_blf_on_unused_line_keys`, the contacts of the BLF contact
-//! group (`blf_contact_group`) fill the free keys in order; a contact is
+//! and `blf.unused_line_keys`, the contacts of the BLF contact group
+//! (`contacts.blf_contact_group`) fill the free keys in order; a contact is
 //! watched (one `presence` subscription) when it has `subscribe_to`, on the
-//! first account, and at most `contacts_max_subscriptions` different
+//! first account, and at most `contacts.max_subscriptions` different
 //! targets are watched; a contact with `can_pickup_ringing="1"` is picked
 //! up, not dialed, by a press while it rings.
 //!
@@ -21,7 +21,7 @@ use opendeskphone_config::{Config, Nvdata};
 use opendeskphone_sip::{BlfConfig, BlfLocation};
 use opendeskphone_state::{AccountId, Family, Model};
 
-/// Stock's default for `contacts_max_subscriptions`.
+/// Stock's default for `contacts.max_subscriptions`.
 const MAX_SUBSCRIPTIONS: usize = 40;
 
 /// The contact lists on disk.  A contact without an `id` gets one, as
@@ -135,14 +135,17 @@ pub fn items(
     page_line_keys: bool,
     account: AccountId,
 ) -> Vec<BlfConfig> {
-    // The local `/nvdata/blf_items.xml` when there is one, else the merged
-    // configuration's items, as on stock.
-    let configured = opendeskphone_config::ConfigStore::blf_items_from(nv, cfg);
+    let configured = cfg.blf_items();
     let groups = contact_groups(nv);
+    let effective = cfg.effective();
     let mut out: Vec<BlfConfig> = if configured.is_empty() {
-        let group = cfg.setting("blf_contact_group").filter(|g| !g.is_empty());
+        let group = effective
+            .contacts
+            .blf_contact_group
+            .as_deref()
+            .filter(|g| !g.is_empty());
         match group {
-            Some(group) if cfg.setting_bool("enable_blf_on_unused_line_keys", true) => {
+            Some(group) if effective.blf.unused_line_keys.unwrap_or(true) => {
                 let contacts: Vec<&Contact> = groups
                     .iter()
                     .filter(|g| g.id == group || g.group_name == group)
@@ -187,10 +190,10 @@ pub fn items(
             .collect()
     };
     // No more than the configured number of different targets is watched.
-    let max = cfg
-        .setting("contacts_max_subscriptions")
-        .and_then(|v| v.trim().parse::<usize>().ok())
-        .unwrap_or(MAX_SUBSCRIPTIONS);
+    let max = effective
+        .contacts
+        .max_subscriptions
+        .map_or(MAX_SUBSCRIPTIONS, |m| m as usize);
     let mut watched: Vec<String> = Vec::new();
     for item in &mut out {
         if item.subscribe.is_empty() || watched.contains(&item.subscribe) {
@@ -208,7 +211,7 @@ pub fn items(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use opendeskphone_config::xml::Element;
+    use opendeskphone_config::pb;
 
     const CONTACTS: &str = r#"<contacts group_name="Everyone" id="all">
         <contact id="101" first_name="Ann" last_name="Lee" contact_type="sip" subscribe_to="auto_hint_101">
@@ -219,31 +222,74 @@ mod tests {
           <numbers><number dial="5551234" label="Cell" primary="1"/></numbers></contact>
       </contacts>"#;
 
-    fn setup(config: &str) -> (tempfile::TempDir, Nvdata, Config) {
+    fn served(settings: &[(&str, &str)], items: Vec<pb::BlfItem>) -> Config {
+        let mut served = opendeskphone_config::phone_config(settings, &[]).unwrap();
+        served
+            .config
+            .get_or_insert_default()
+            .blf
+            .get_or_insert_default()
+            .items = pb::BlfItems {
+            items,
+            ..Default::default()
+        }
+        .into();
+        Config::of(
+            opendeskphone_config::Model::D60,
+            &served,
+            &Default::default(),
+        )
+    }
+
+    fn item(location: pb::BlfLocation, index: u32) -> pb::BlfItem {
+        pb::BlfItem {
+            location: Some(location.into()),
+            index: Some(index),
+            ..Default::default()
+        }
+    }
+
+    fn contact(location: pb::BlfLocation, index: u32, id: &str) -> pb::BlfItem {
+        pb::BlfItem {
+            contact_id: Some(id.into()),
+            ..item(location, index)
+        }
+    }
+
+    fn setup(
+        settings: &[(&str, &str)],
+        items: Vec<pb::BlfItem>,
+    ) -> (tempfile::TempDir, Nvdata, Config) {
         let dir = tempfile::tempdir().unwrap();
         let nv = Nvdata::new(dir.path());
         nv.write_contact_list("all.xml", CONTACTS.as_bytes())
             .unwrap();
-        let root = Element::parse(config).unwrap();
-        (
-            dir,
-            nv,
-            Config::from_merged(root, opendeskphone_config::Model::D60, None),
-        )
+        (dir, nv, served(settings, items))
     }
 
     #[test]
     fn items_keep_their_place_and_their_contacts() {
+        use pb::BlfLocation::*;
         let (_dir, nv, cfg) = setup(
-            r#"<config><smart_blf><blf_items>
-                 <blf_item location="side" index="3" contact_id="102"/>
-                 <blf_item location="main" index="1" paging="0" contact_id="101"/>
-                 <blf_item location="side" index="4" blank="1"/>
-                 <blf_item location="side" index="5" contact_id="999"/>
-                 <blf_item location="side" index="6" app_id="voicemail"/>
-                 <blf_item location="side" index="7"/>
-                 <blf_item location="expansion" index="0" contact_id="103"/>
-               </blf_items></smart_blf></config>"#,
+            &[],
+            vec![
+                contact(BLF_LOCATION_SIDE, 3, "102"),
+                pb::BlfItem {
+                    paging: Some(false),
+                    ..contact(BLF_LOCATION_MAIN, 1, "101")
+                },
+                pb::BlfItem {
+                    blank: Some(true),
+                    ..item(BLF_LOCATION_SIDE, 4)
+                },
+                contact(BLF_LOCATION_SIDE, 5, "999"),
+                pb::BlfItem {
+                    app_id: Some("voicemail".into()),
+                    ..item(BLF_LOCATION_SIDE, 6)
+                },
+                item(BLF_LOCATION_SIDE, 7),
+                contact(BLF_LOCATION_EXPANSION, 0, "103"),
+            ],
         );
         let got = items(&cfg, &nv, Model::D70, 1, false, AccountId(0));
         type Brief<'a> = (BlfLocation, u8, bool, bool, &'a str, &'a str, &'a str, bool);
@@ -294,11 +340,10 @@ mod tests {
             <numbers><number dial="1002" label="Extension" primary="1" /></numbers></contact>
             </contacts>"#;
         nv.write_contact_list("0", list.as_bytes()).unwrap();
-        let root = Element::parse(
-            r#"<config><setting id="blf_contact_group" value="Internal Extensions"/></config>"#,
-        )
-        .unwrap();
-        let cfg = Config::from_merged(root, opendeskphone_config::Model::D65, None);
+        let cfg = served(
+            &[("contacts.blf_contact_group", "Internal Extensions")],
+            vec![],
+        );
         let got = items(&cfg, &nv, Model::D65, 1, true, AccountId(0));
         let brief: Vec<(&str, &str, &str)> = got
             .iter()
@@ -315,12 +360,14 @@ mod tests {
 
     #[test]
     fn the_subscription_limit() {
+        use pb::BlfLocation::BLF_LOCATION_MAIN;
         let (_dir, nv, cfg) = setup(
-            r#"<config><setting id="contacts_max_subscriptions" value="1"/><smart_blf><blf_items>
-                 <blf_item location="main" index="1" contact_id="101"/>
-                 <blf_item location="main" index="2" contact_id="102"/>
-                 <blf_item location="main" index="3" contact_id="101"/>
-               </blf_items></smart_blf></config>"#,
+            &[("contacts.max_subscriptions", "1")],
+            vec![
+                contact(BLF_LOCATION_MAIN, 1, "101"),
+                contact(BLF_LOCATION_MAIN, 2, "102"),
+                contact(BLF_LOCATION_MAIN, 3, "101"),
+            ],
         );
         let got = items(&cfg, &nv, Model::D65, 1, true, AccountId(0));
         let subs: Vec<&str> = got.iter().map(|b| b.subscribe.as_str()).collect();
@@ -333,10 +380,8 @@ mod tests {
 
     #[test]
     fn the_contact_group_fills_free_keys_when_nothing_is_configured() {
-        let config = |extra: &str| {
-            format!(r#"<config><setting id="blf_contact_group" value="all"/>{extra}</config>"#)
-        };
-        let (_dir, nv, cfg) = setup(&config(""));
+        let group = ("contacts.blf_contact_group", "all");
+        let (_dir, nv, cfg) = setup(&[group], vec![]);
         let place = |got: &[BlfConfig]| -> Vec<(BlfLocation, u8, String)> {
             got.iter()
                 .map(|b| (b.location, b.index, b.id.clone()))
@@ -367,11 +412,9 @@ mod tests {
             ]
         );
         // Switched off, or no group named: nothing.
-        let (_d, nv2, off) = setup(&config(
-            r#"<setting id="enable_blf_on_unused_line_keys" value="0"/>"#,
-        ));
+        let (_d, nv2, off) = setup(&[group, ("blf.unused_line_keys", "false")], vec![]);
         assert!(items(&off, &nv2, Model::D60, 1, false, AccountId(0)).is_empty());
-        let (_d, nv3, none) = setup("<config/>");
+        let (_d, nv3, none) = setup(&[], vec![]);
         assert!(items(&none, &nv3, Model::D60, 1, false, AccountId(0)).is_empty());
     }
 }

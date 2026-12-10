@@ -2,7 +2,9 @@
 //! the serial console switch: the real server on a loopback port, driven
 //! over raw HTTP/1.1 with the JSON codec.
 
-use opendeskphone_config::{ConfigStore, Nvdata};
+use opendeskphone_config::{
+    ConfigStore, IdleFunction, IdleSoftkey, Nvdata, SettingSource, phone_config,
+};
 use opendeskphone_state::{self as st, Command, CommandError, Domain, Model, Reply, Store};
 use opendeskphone_web::{WebOptions, WebServer};
 use serde_json::{Value, json};
@@ -39,9 +41,7 @@ async fn phone(model: Model) -> Phone {
     let nv = Nvdata::new(dir.join("nvdata"));
     nv.ensure_layout().unwrap();
     let cfg_model: opendeskphone_config::Model = model.name().parse().unwrap();
-    let config = Arc::new(Mutex::new(
-        ConfigStore::open(nv, cfg_model, dir.join("tmp")).unwrap(),
-    ));
+    let config = Arc::new(Mutex::new(ConfigStore::open(nv, cfg_model).unwrap()));
     let store = Store::new(model);
     let seen = Arc::new(Mutex::new(Vec::new()));
     for domain in [
@@ -614,7 +614,6 @@ async fn paging_and_expansion() {
 async fn serial_console_switch() {
     let p = phone(Model::D60).await;
     let l = login(p.addr).await;
-    let settings = p.dir.join("nvdata/opendeskphone/settings.txtpb");
     // The EHS headset adapter has the port unless the console is asked for.
     let (_, v) = call(&p, &l, "SystemService/GetSerialConsole", json!({})).await;
     assert_eq!(
@@ -634,11 +633,6 @@ async fn serial_console_switch() {
         v["serialConsole"],
         json!({ "value": true, "source": "SETTING_SOURCE_LOCAL" })
     );
-    assert!(
-        std::fs::read_to_string(&settings)
-            .unwrap()
-            .contains("serial_console: true")
-    );
     assert!(p.config.lock().unwrap().config().serial_console().value);
     let (_, v) = call(&p, &l, "SystemService/SetSerialConsole", json!({})).await;
     assert_eq!(
@@ -647,11 +641,13 @@ async fn serial_console_switch() {
     );
 
     // A value the provisioning server froze cannot be changed here.
-    p.config
-        .lock()
-        .unwrap()
-        .apply_fetched(r#"<config><setting id="opendeskphone_serial_console" value="1" conflict="freeze"/></config>"#)
-        .unwrap();
+    p.config.lock().unwrap().set_provisioned(
+        phone_config(
+            &[("access.serial_console", "true")],
+            &["access.serial_console"],
+        )
+        .unwrap(),
+    );
     let (_, v) = call(&p, &l, "SystemService/GetSerialConsole", json!({})).await;
     assert_eq!(
         v["serialConsole"],
@@ -668,7 +664,6 @@ async fn serial_console_switch() {
 async fn idle_softkeys() {
     let p = phone(Model::D40).await;
     let l = login(p.addr).await;
-    let settings = p.dir.join("nvdata/opendeskphone/settings.txtpb");
     // Nothing set: the default list.
     let (_, v) = call(&p, &l, "ConfigService/GetIdleSoftkeys", json!({})).await;
     let v = &v["idleSoftkeys"];
@@ -750,9 +745,14 @@ async fn idle_softkeys() {
     .await;
     assert_eq!(v["idleSoftkeys"]["softkeys"], list);
     assert_eq!(v["idleSoftkeys"]["source"], "SETTING_SOURCE_LOCAL");
-    assert!(std::fs::read_to_string(&settings).unwrap().contains(
-        "idle_softkeys {\n  function: FUNCTION_MENU\n}\nidle_softkeys {\n  app {\n    name: \"parking\"\n  }\n}\nidle_softkeys {\n  function: FUNCTION_DND\n}\n"
-    ));
+    assert_eq!(
+        p.config
+            .lock()
+            .unwrap()
+            .config()
+            .source("display.idle_softkeys"),
+        SettingSource::Local
+    );
 
     // Not softkeys: no function, no action at all, and an app name that
     // is not one.
@@ -780,18 +780,24 @@ async fn idle_softkeys() {
     // An empty list drops the local one.
     let (_, v) = call(&p, &l, "ConfigService/SetIdleSoftkeys", json!({})).await;
     assert_eq!(v["idleSoftkeys"]["source"], "SETTING_SOURCE_DEFAULT");
-    assert!(
-        !std::fs::read_to_string(&settings)
-            .unwrap()
-            .contains("idle_softkeys")
-    );
 
     // A list the provisioning server froze cannot be changed here.
-    p.config
-        .lock()
-        .unwrap()
-        .apply_fetched(r#"<config><setting id="opendeskphone_idle_softkeys" value="call_log,menu" conflict="freeze"/></config>"#)
-        .unwrap();
+    p.config.lock().unwrap().set_provisioned({
+        let mut served = phone_config(&[], &["display.idle_softkeys"]).unwrap();
+        served
+            .config
+            .get_or_insert_default()
+            .display
+            .get_or_insert_default()
+            .idle_softkeys = opendeskphone_config::pb::IdleSoftkeys {
+            items: [IdleFunction::CallLog, IdleFunction::Menu]
+                .map(|f| IdleSoftkey::Function(f).to_config())
+                .into(),
+            ..Default::default()
+        }
+        .into();
+        served
+    });
     let (_, v) = call(&p, &l, "ConfigService/GetIdleSoftkeys", json!({})).await;
     assert_eq!(
         v["idleSoftkeys"]["softkeys"],

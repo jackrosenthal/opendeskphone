@@ -1,0 +1,3 @@
+# proto: opendeskphone.config.v1.Config
+
+blf { page_line_keys: true }

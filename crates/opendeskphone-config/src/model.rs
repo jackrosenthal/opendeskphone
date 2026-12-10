@@ -3,6 +3,9 @@
 use std::fmt;
 use std::str::FromStr;
 
+use buffa::Message as _;
+use dpma_proto::config::{Config, Fields as _};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Model {
     D40,
@@ -40,7 +43,7 @@ impl Model {
         }
     }
 
-    /// SIP account limit set by the factory layer.
+    /// The most SIP accounts the model has line keys for.
     pub fn max_accounts(self) -> usize {
         match self {
             Model::D40 | Model::D45 | Model::D60 | Model::D62 => 2,
@@ -54,23 +57,25 @@ impl Model {
         matches!(self, Model::D60 | Model::D62 | Model::D65 | Model::D80)
     }
 
-    /// The compiled-in factory layer for this model.
-    pub fn factory_config(self) -> &'static str {
-        match self {
-            Model::D40 => include_str!("../defaults/factory-D40.xml"),
-            Model::D45 => include_str!("../defaults/factory-D45.xml"),
-            Model::D50 => include_str!("../defaults/factory-D50.xml"),
-            Model::D60 => include_str!("../defaults/factory-D60.xml"),
-            Model::D62 => include_str!("../defaults/factory-D62.xml"),
-            Model::D65 => include_str!("../defaults/factory-D65.xml"),
-            Model::D70 => include_str!("../defaults/factory-D70.xml"),
-            Model::D80 => include_str!("../defaults/factory-D80.xml"),
-        }
+    /// The board defaults: `defaults/base.txtpb` overlaid with the
+    /// model's.
+    pub fn defaults(self) -> Config {
+        let model: &[u8] = match self {
+            Model::D40 => include_bytes!(concat!(env!("OUT_DIR"), "/defaults-D40.pb")),
+            Model::D45 => include_bytes!(concat!(env!("OUT_DIR"), "/defaults-D45.pb")),
+            Model::D50 => include_bytes!(concat!(env!("OUT_DIR"), "/defaults-D50.pb")),
+            Model::D60 => include_bytes!(concat!(env!("OUT_DIR"), "/defaults-D60.pb")),
+            Model::D62 => include_bytes!(concat!(env!("OUT_DIR"), "/defaults-D62.pb")),
+            Model::D65 => include_bytes!(concat!(env!("OUT_DIR"), "/defaults-D65.pb")),
+            Model::D70 => include_bytes!(concat!(env!("OUT_DIR"), "/defaults-D70.pb")),
+            Model::D80 => include_bytes!(concat!(env!("OUT_DIR"), "/defaults-D80.pb")),
+        };
+        let base = include_bytes!(concat!(env!("OUT_DIR"), "/defaults-base.pb"));
+        let mut config = Config::decode_from_slice(base).expect("the built-in defaults decode");
+        config.overlay(&Config::decode_from_slice(model).expect("the built-in defaults decode"));
+        config
     }
 }
-
-/// The compiled-in model-independent defaults.
-pub const BASE_CONFIG: &str = include_str!("../defaults/base-config.xml");
 
 impl fmt::Display for Model {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

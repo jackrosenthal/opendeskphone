@@ -198,36 +198,30 @@ export function SettingsCard({
 }
 
 const sound: Item[] = [
-  { id: "ringer_volume", label: "Ringer volume", type: "number", min: 0, max: 10 },
-  { id: "handset_volume", label: "Handset volume", type: "number", min: 0, max: 10 },
-  { id: "headset_volume", label: "Headset volume", type: "number", min: 0, max: 10 },
-  { id: "speaker_volume", label: "Speaker volume", type: "number", min: 0, max: 10 },
-  // Stock's web UI and phone menu set `active_ringtone`, and
-  // `default_ringtone` names the ringtone of the image and is frozen.
-  { id: "active_ringtone", label: "Ringtone", type: "text", fallback: "default_ringtone" },
+  { id: "audio.ringer_volume", label: "Ringer volume", type: "number", min: 0, max: 10 },
+  { id: "audio.handset_volume", label: "Handset volume", type: "number", min: 0, max: 10 },
+  { id: "audio.headset_volume", label: "Headset volume", type: "number", min: 0, max: 10 },
+  { id: "audio.speaker_volume", label: "Speaker volume", type: "number", min: 0, max: 10 },
+  // `audio.default_ringtone` names the ringtone of the image.
+  { id: "audio.ringtone", label: "Ringtone", type: "text", fallback: "audio.default_ringtone" },
   {
-    id: "ehs",
+    id: "audio.ehs",
     label: "EHS headset",
     type: "choice",
     options: [
-      ["auto", "Auto"],
-      ["plantronics", "Plantronics"],
-      ["jabra_iq", "Jabra"],
-      ["none", "None"],
+      ["EHS_AUTO", "Auto"],
+      ["EHS_PLANTRONICS", "Plantronics"],
+      ["EHS_JABRA_IQ", "Jabra"],
     ],
   },
-  { id: "reset_call_volume", label: "Reset call volume after each call", type: "bool" },
-  { id: "lock_ringing_volume", label: "Lock ringer volume", type: "bool" },
-  { id: "call_waiting_tone", label: "Call waiting tone", type: "bool" },
-  { id: "ring_headset_only", label: "Ring headset only", type: "bool" },
-  { id: "headset_answer", label: "Answer with headset", type: "bool" },
+  { id: "audio.call_waiting_tone", label: "Call waiting tone", type: "bool" },
 ];
 
 const display: Item[] = [
-  { id: "brightness", label: "Brightness", type: "number", min: 0, max: 10 },
-  { id: "contrast", label: "Contrast", type: "number", min: 0, max: 10, grayOnly: true },
+  { id: "display.brightness", label: "Brightness", type: "number", min: 0, max: 10 },
+  { id: "display.contrast", label: "Contrast", type: "number", min: 0, max: 10, grayOnly: true },
   {
-    id: "backlight_timeout",
+    id: "display.backlight_timeout_seconds",
     label: "Backlight timeout (seconds)",
     type: "number",
     min: 0,
@@ -235,7 +229,7 @@ const display: Item[] = [
     hint: "0 = always on",
   },
   {
-    id: "name_format",
+    id: "contacts.name_format",
     label: "Name format",
     type: "choice",
     options: [
@@ -243,18 +237,17 @@ const display: Item[] = [
       ["last_first", "Last, First"],
     ],
   },
-  { id: "time_short_format", label: "Time format", type: "text" },
-  { id: "date_short_format", label: "Date format", type: "text" },
-  { id: "dim_backlight", label: "Dim backlight when idle", type: "bool" },
+  { id: "display.time_format", label: "Time format", type: "text" },
+  { id: "display.date_format", label: "Date format", type: "text" },
+  { id: "display.dim_backlight", label: "Dim backlight when idle", type: "bool" },
   {
-    id: "backlight_dim_level",
+    id: "display.backlight_dim_level",
     label: "Dim level",
     type: "number",
     min: 0,
     max: 10,
     hint: "0 = off",
   },
-  { id: "small_clock", label: "Small clock", type: "bool" },
 ];
 
 /// True when the two softkeys are the same one.

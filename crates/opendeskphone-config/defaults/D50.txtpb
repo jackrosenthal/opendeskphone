@@ -1,0 +1,3 @@
+# proto: opendeskphone.config.v1.Config
+
+display { backlight_timeout_seconds: 30 contrast: 5 }

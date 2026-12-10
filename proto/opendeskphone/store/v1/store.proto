@@ -1,0 +1,95 @@
+syntax = "proto3";
+
+package opendeskphone.store.v1;
+
+import "opendeskphone/config/v1/config.proto";
+import "opendeskphone/config/v1/phone.proto";
+
+// The records a device keeps, one message per kind; each record is stored
+// and replaced whole.  Fields are added, never renumbered: a firmware
+// update reads the records the previous firmware wrote, and fields a newer
+// firmware wrote survive an older one's rewrite.
+enum Kind {
+  // Marks a formatted store.
+  KIND_UNSPECIFIED = 0;
+  // Kinds an earlier firmware wrote; never read, and never reused.
+  reserved 1 to 3;
+  // A platform's bookkeeping, which the store keeps undecoded.
+  KIND_STATE = 4;
+  KIND_FACTORY = 5;
+  KIND_IDENTITY = 6;
+  KIND_LOCAL = 7;
+  KIND_PROVISIONING = 8;
+  KIND_MIGRATION = 9;
+}
+
+// The device's keys.  The D-series firmware does not keep them across a
+// factory reset.
+message Identity {
+  // The DPMA identity: PKCS #1, 512 bits (the DPMA protocol's key size).
+  bytes dpma_key_der = 1;
+  // Signed by the DPMA provisioning CA.
+  bytes dpma_certificate_der = 2;
+  // PKCS #8.
+  bytes web_key_der = 3;
+  // Self-signed.
+  bytes web_certificate_der = 4;
+  // The address the web certificate names, a.b.c.d; empty: none.
+  string web_certificate_address = 5;
+}
+
+// What is set on the device.
+message Local {
+  opendeskphone.config.v1.Config config = 1;
+  // The admin password set on the device; absent: the provisioned one, or
+  // the factory default.
+  oneof admin_password {
+    // "P1", PBKDF2-HMAC-SHA256 rounds (u32 big-endian), a 16-byte salt,
+    // and the 32-byte derived key.
+    bytes pbkdf2 = 2;
+    // The HTTP Digest HA1 of a password migrated from the stock firmware,
+    // in hexadecimal; the first login replaces it with `pbkdf2`.
+    string htdigest_ha1 = 3;
+  }
+}
+
+// What the device knows of its provisioning server.
+message Provisioning {
+  // A sip: URI.
+  string server_url = 1;
+  ServerSource server_source = 2;
+  // The server's user, or the phone section, the device provisions as.
+  string user = 3;
+  string pin = 4;
+  string token = 5;
+  // The MD5 of the configuration as served.
+  bytes config_md5 = 6;
+  string server_user_agent = 7;
+  opendeskphone.config.v1.PhoneConfig config = 8;
+}
+
+// How the device found `Provisioning.server_url`.
+enum ServerSource {
+  SERVER_SOURCE_UNSPECIFIED = 0;
+  // Set on the device.
+  SERVER_SOURCE_LOCAL = 1;
+  SERVER_SOURCE_DHCP = 2;
+  SERVER_SOURCE_MDNS = 3;
+  // Taken over from the stock firmware.
+  SERVER_SOURCE_MIGRATED = 4;
+  // A server's `provisioning.server_url`.
+  SERVER_SOURCE_PROVISIONED = 5;
+}
+
+// The D-series' board facts from the stock firmware's files, which a
+// factory reset keeps.
+message Factory {
+  optional bool g729_authorized = 1;
+}
+
+// Present once the stock firmware's settings were taken over, so a later
+// boot does not take them over again, even when it sets aside an
+// unreadable `Local`.  Written after the records the migration fills.
+message Migration {
+  bool stock_settings_migrated = 1;
+}

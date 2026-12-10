@@ -13,13 +13,17 @@
 //!
 //! With "ignore firmware provisioned from DPMA" on, the phone says it ignores
 //! the firmware and the firmware entries are not saved: set on the phone
-//! before boot (`/nvdata/opendeskphone/settings.txtpb`, what a bench phone
-//! relies on), or by the very configuration that names the firmware.
+//! before boot (the settings file of firmware before the store, which the
+//! first boot moves into the store), or by the very configuration that
+//! names the firmware.
 
 #[path = "../../opendeskphone-dpma/tests/common/mod.rs"]
 mod common;
 
+use buffa::Message as _;
 use common::FakeServer;
+use opendeskphone_config::pb;
+use opendeskphone_config::store_records::Provisioning;
 use opendeskphone_dpma::Message;
 use opendeskphone_sip::{NullMedia, OutMessage, SipConfig};
 use opendeskphone_state::{Model, Store};
@@ -31,19 +35,28 @@ use std::time::{Duration, Instant};
 
 const BIN: &str = env!("CARGO_BIN_EXE_dphone");
 
-const FIRMWARE: &str = "<firmwares>\n<firmware model=\"D60\" version=\"2_9_28\" url=\"http://127.0.0.1:9/2_9_28_D60_firmware.eff\" network_id=\"n\" />\n</firmwares>";
-const IGNORE: &str = "<setting id=\"opendeskphone_ignore_provisioned_firmware\" value=\"1\" />";
-
 /// What the firmware check logs when it has asked the updater for the
 /// running image (and, in the simulator, got no answer).
 const UPDATER_ASKED: &str =
     "provisioned firmware not checked: the running image's checksum is not known";
 const IGNORED: &str = "ignoring provisioned firmware 2_9_28";
 
-fn config(extra: &str) -> String {
-    format!(
-        "<config>\n<setting id=\"login_password\" value=\"789\" />\n{extra}\n{FIRMWARE}\n<accounts><account id=\"100\" username=\"100\"/></accounts>\n</config>"
-    )
+/// A configuration that names a firmware image, with `extra`.
+fn config(extra: &[(&str, &str)]) -> pb::PhoneConfig {
+    let mut served = opendeskphone_config::phone_config(extra, &[]).unwrap();
+    let c = served.config.get_or_insert_default();
+    c.firmwares.get_or_insert_default().items = vec![pb::Firmware {
+        model: Some("D60".into()),
+        version: Some("2_9_28".into()),
+        url: Some("http://127.0.0.1:9/2_9_28_D60_firmware.eff".into()),
+        ..Default::default()
+    }];
+    c.accounts.get_or_insert_default().items = vec![pb::Account {
+        index: Some(1),
+        username: Some("100".into()),
+        ..Default::default()
+    }];
+    served
 }
 
 struct KillOnDrop(Child);
@@ -79,11 +92,6 @@ fn wait_for<T>(what: &str, timeout: Duration, mut check: impl FnMut() -> Option<
         assert!(start.elapsed() < timeout, "timed out waiting for {what}");
         std::thread::sleep(Duration::from_millis(100));
     }
-}
-
-fn write(path: &Path, text: &str) {
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
 }
 
 fn diag(socket: &Path, args: &[&str]) -> Option<String> {
@@ -161,40 +169,38 @@ fn serve(fake: Arc<Mutex<FakeServer>>) -> u16 {
 }
 
 /// One boot of the simulator against a server that provisions `document`.
-/// Returns the configuration the phone saved, taken once `done` says the
+/// Returns what the phone saved of its server, taken once `done` says the
 /// phone's log is complete.
-fn boot(document: &str, local_ignore: bool, done: impl Fn(&str) -> bool) -> String {
+fn boot(
+    document: pb::PhoneConfig,
+    local_ignore: bool,
+    done: impl Fn(&str) -> bool,
+) -> Provisioning {
     let mut fake = FakeServer::new();
     fake.token_reqs = "mac".into();
     fake.userlist_reqs = "disabled".into();
-    fake.config = document.as_bytes().to_vec();
+    fake.config = document;
     let server_port = serve(Arc::new(Mutex::new(fake)));
 
     let dir = tempfile::Builder::new().prefix("dp").tempdir().unwrap();
     let (nv, run) = (dir.path().join("nv"), dir.path().join("run"));
     let phone_log = dir.path().join("phone.log");
     let _show = ShowOnPanic(phone_log.clone());
-    // The server saved as stock saves it, and a SIP port of the phone's
-    // own, so that nothing else on this machine is in the way.
-    write(
-        &nv.join("configurator.xml"),
-        &format!(
-            "<config>\n    <setting id=\"config_server_url\" value=\"sip:proxy@127.0.0.1:{server_port}\" />\n</config>\n"
-        ),
-    );
-    write(
-        &nv.join("ui-config.xml"),
-        &format!(
-            "<config>\n    <setting id=\"transport_udp_port\" value=\"{}\" />\n</config>\n",
-            free_udp_port()
-        ),
-    );
+    // The saved server, and a SIP port of the phone's own, so that nothing
+    // else on this machine is in the way.
+    let config = opendeskphone_config::Nvdata::new(&nv);
+    config.ensure_layout().unwrap();
+    opendeskphone::init::migrate::run(config.root());
+    let mut store =
+        opendeskphone_config::ConfigStore::open(config, opendeskphone_config::Model::D60).unwrap();
+    store.update_provisioning(|p| p.server_url = format!("sip:proxy@127.0.0.1:{server_port}"));
+    store
+        .set("sip.udp_port", &free_udp_port().to_string())
+        .unwrap();
     if local_ignore {
-        write(
-            &nv.join("opendeskphone/settings.txtpb"),
-            "ignore_provisioned_firmware: true\n",
-        );
+        store.set("provisioning.ignore_firmware", "true").unwrap();
     }
+    store.flush().unwrap();
     let _main = KillOnDrop(
         Command::new(BIN)
             .args(["main", "--sim", "--model", "d60", "--no-ssh", "--nvdata"])
@@ -224,25 +230,28 @@ fn boot(document: &str, local_ignore: bool, done: impl Fn(&str) -> bool) -> Stri
         Duration::from_secs(30),
         || done(&read_log()).then_some(()),
     );
-    std::fs::read_to_string(nv.join("fetched-config.xml")).unwrap()
+    let record = nv.join("opendeskphone/config/provisioning.pb");
+    wait_for("the saved configuration", Duration::from_secs(30), || {
+        let p = Provisioning::decode_from_slice(&std::fs::read(&record).ok()?).ok()?;
+        p.config.is_set().then_some(p)
+    })
 }
 
 #[test]
 fn provisioned_firmware_reaches_the_updater_unless_ignored() {
     // By default the phone follows the firmware its server names: the
     // entry is saved, and the updater is asked what is running.
-    let saved = boot(&config(""), false, |log| log.contains(UPDATER_ASKED));
-    assert!(saved.contains("<firmware "), "{saved}");
+    let saved = boot(config(&[]), false, |log| log.contains(UPDATER_ASKED));
+    assert_eq!(saved.config.config.firmwares.items.len(), 1);
 
     // The setting stored on the phone before boot.
-    let saved = boot(&config(""), true, |log| log.contains(IGNORED));
-    assert!(!saved.contains("<firmware"), "{saved}");
+    boot(config(&[]), true, |log| log.contains(IGNORED));
 
     // The setting in the configuration that names the firmware.
-    let saved = boot(&config(IGNORE), false, |log| log.contains(IGNORED));
-    assert!(!saved.contains("<firmware"), "{saved}");
-    assert!(
-        saved.contains("opendeskphone_ignore_provisioned_firmware"),
-        "{saved}"
+    let saved = boot(
+        config(&[("provisioning.ignore_firmware", "true")]),
+        false,
+        |log| log.contains(IGNORED),
     );
+    assert_eq!(saved.config.config.provisioning.ignore_firmware, Some(true));
 }

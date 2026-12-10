@@ -64,12 +64,10 @@ struct Settings {
 }
 
 fn settings(config: &Config, nv: &Nvdata, supported: bool) -> Settings {
-    let kind = config
-        .setting_attr("expansion_enable", "type")
-        .unwrap_or("");
+    let expansion = &config.effective().expansion;
     let enabled = supported
-        && config.setting_bool("expansion_enable", false)
-        && matches!(kind, "EXP100" | "EXP150");
+        && expansion.enabled == Some(true)
+        && matches!(expansion.module.as_deref(), Some("EXP100" | "EXP150"));
     let mut out = Settings {
         enabled,
         keys: HashMap::new(),
@@ -86,15 +84,11 @@ fn settings(config: &Config, nv: &Nvdata, supported: bool) -> Settings {
             contacts.extend(groups.into_iter().flat_map(|g| g.contacts));
         }
     }
-    for item in opendeskphone_config::ConfigStore::blf_items_from(nv, config) {
+    for item in config.blf_items() {
         if item.location != "expansion" || item.blank {
             continue;
         }
-        let node: u8 = item
-            .raw
-            .attr("node")
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(0);
+        let node = u8::try_from(item.node).unwrap_or(u8::MAX);
         let index = item.index as usize;
         if node as usize >= proto::MAX_NODES || index >= proto::PAGES * proto::KEYS_PER_PAGE {
             warn!("expansion: key index {index} on node {node} does not exist");

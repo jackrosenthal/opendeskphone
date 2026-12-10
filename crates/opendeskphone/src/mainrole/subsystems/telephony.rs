@@ -13,7 +13,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use log::{error, info, warn};
-use opendeskphone_config::nvdata::{TLS_CERT_FILE, TLS_KEY_FILE};
+use opendeskphone_config::nvstore::{Identity, Provisioning as SavedProvisioning};
+use opendeskphone_config::pb::PhoneConfig;
 use opendeskphone_config::{Config, Nvdata, saved};
 use opendeskphone_dpma::ClientFiles;
 use opendeskphone_media::PayloadCodec;
@@ -250,10 +251,7 @@ fn host(h: &opendeskphone_config::view::Host) -> HostConfig {
     if let Some(n) = h.num_retries {
         out.num_retries = n;
     }
-    out.srtp = h
-        .media_encryption
-        .as_deref()
-        .is_some_and(|m| !m.is_empty() && !m.eq_ignore_ascii_case("none"));
+    out.srtp = h.srtp;
     out.auth_user = h.authname.clone();
     out.password = h.password.clone();
     out
@@ -295,8 +293,15 @@ fn indicator_lamp(
     })
 }
 
-fn sip_config(ctx: &Context, cfg: &Config, nv: &Nvdata, local_ip: IpAddr) -> SipConfig {
+fn sip_config(
+    ctx: &Context,
+    cfg: &Config,
+    identity: Option<&Identity>,
+    nv: &Nvdata,
+    local_ip: IpAddr,
+) -> SipConfig {
     let mut out = SipConfig::new(state_model(ctx.model), local_ip);
+    let effective = cfg.effective();
     let sip = cfg.sip();
     out.local_port = sip.udp_port;
     out.accounts = cfg
@@ -340,8 +345,7 @@ fn sip_config(ctx: &Context, cfg: &Config, nv: &Nvdata, local_ip: IpAddr) -> Sip
                     .clone()
                     .or(primary.mwi_subscription_uri.clone())
                     .unwrap_or_default(),
-                dpma: a.kind.eq_ignore_ascii_case("dpma")
-                    || cfg.setting_bool("in_switchvox_environment", false),
+                dpma: a.kind.eq_ignore_ascii_case("dpma") || effective.sip.switchvox == Some(true),
             }
         })
         .collect();
@@ -358,13 +362,10 @@ fn sip_config(ctx: &Context, cfg: &Config, nv: &Nvdata, local_ip: IpAddr) -> Sip
     if !codecs.is_empty() {
         out.codecs = codecs;
     }
-    // BLF and rapid-dial items; stock's line keys page on the D65 only
-    // (`page_linekeys`), and its page-return time is off below 10 s and
-    // at most 60 s.
-    out.page_line_keys = cfg.setting_bool(
-        "page_linekeys",
-        out.model == opendeskphone_state::Model::D65,
-    ) && out.model.blf_pages() > 1;
+    // BLF and rapid-dial items; the line keys page on a model with pages
+    // when `blf.page_line_keys` says so (the D65's default), and the
+    // page-return time is off below 10 s and at most 60 s.
+    out.page_line_keys = effective.blf.page_line_keys == Some(true) && out.model.blf_pages() > 1;
     out.blf = super::blfitems::items(
         cfg,
         nv,
@@ -385,59 +386,56 @@ fn sip_config(ctx: &Context, cfg: &Config, nv: &Nvdata, local_ip: IpAddr) -> Sip
         }
     }
     // Incoming calls the configuration singles out by the server event
-    // they carry (stock `<events><event id=".." action=".."/>`); without
-    // any, stock's base entry (the voicemail playback call) stays.
-    let events: Vec<(String, opendeskphone_sip::EventAction)> = cfg
-        .root()
-        .children_named("events")
-        .flat_map(|e| e.children_named("event"))
+    // they carry (`events`); without any, the base entry (the voicemail
+    // playback call) stays.
+    let events: Vec<(String, opendeskphone_sip::EventAction)> = effective
+        .events
+        .items
+        .iter()
         .filter_map(|e| {
-            let action = match e.attr("action")? {
-                "auto_answer" | "auto_answer_now" => opendeskphone_sip::EventAction::AutoAnswer,
-                "app" => opendeskphone_sip::EventAction::App,
-                "reject" => opendeskphone_sip::EventAction::Reject,
-                _ => return None,
+            use opendeskphone_config::pb::EventAction as A;
+            let action = match e.action.as_ref()?.as_known()? {
+                A::EVENT_ACTION_AUTO_ANSWER => opendeskphone_sip::EventAction::AutoAnswer,
+                A::EVENT_ACTION_APP => opendeskphone_sip::EventAction::App,
+                A::EVENT_ACTION_REJECT => opendeskphone_sip::EventAction::Reject,
+                A::EVENT_ACTION_UNSPECIFIED => return None,
             };
-            Some((
-                e.attr("id").filter(|id| !id.is_empty())?.to_string(),
-                action,
-            ))
+            Some((e.id.clone().filter(|id| !id.is_empty())?, action))
         })
         .collect();
     if !events.is_empty() {
         out.events = events;
     }
-    out.blf_page_return_secs = match cfg
-        .setting("blf_page_return_timeout")
-        .and_then(|v| v.trim().parse::<u32>().ok())
-    {
+    out.blf_page_return_secs = match effective.blf.page_return_seconds {
         Some(secs) if secs >= 10 => secs.min(60),
         _ => 0,
     };
     if let Some(ka) = sip.udp_keepalive_interval {
         out.udp_keepalive_secs = ka;
     }
-    out.call_waiting = cfg.setting_bool("call_waiting_tone", true);
-    out.park_blind_transfer = cfg.setting_bool("parking_lot_enable_blind_transfer", false);
+    out.call_waiting = effective.audio.call_waiting_tone.unwrap_or(true);
+    out.park_blind_transfer = effective.parking.blind_transfer == Some(true);
     out.check_sync = sip.enable_check_sync;
     // Stock listens for SIP over TCP and TLS as well; the TLS side presents
-    // the phone's own certificate (the one the web server generated).
+    // the phone's certificate (the one the web server generated).
     out.tcp_port = sip.tcp_enabled.then_some(sip.tcp_port);
     out.tls_port = sip.tls_allowed.then_some(sip.tls_port);
-    if let (Ok(Some(cert)), Ok(Some(key))) = (nv.read(TLS_CERT_FILE), nv.read(TLS_KEY_FILE)) {
-        out.tls.server_cert_der = cert;
-        out.tls.server_key_der = key;
+    if let Some(id) = identity.filter(|id| !id.web_key_der.is_empty()) {
+        out.tls.server_cert_der = id.web_certificate_der.clone();
+        out.tls.server_key_der = id.web_key_der.clone();
     }
     // Servers are checked against the trust bundle in `/nvdata/certs`
     // unless `allow_insecure_ssl` is set, as on stock.
     out.tls.verify = !sip.allow_insecure_ssl;
     out.tls.refuse_wildcard_certs = !sip.tls_allow_wildcard_certs;
     out.tls.roots_pem = super::trust::roots(nv, cfg);
-    if let Some(park) = cfg
-        .setting("parking_lot_extension")
+    if let Some(park) = effective
+        .parking
+        .extension
+        .as_deref()
         .filter(|p| !p.is_empty())
     {
-        out.park_extension = park.to_string();
+        out.park_extension = park.to_owned();
     }
     out
 }
@@ -476,66 +474,50 @@ impl Sink {
     fn nv(&self) -> Nvdata {
         self.config.lock().unwrap().nvdata().clone()
     }
-    fn guard(&self) -> Result<(), String> {
-        if self.stock_writes {
-            Ok(())
-        } else {
-            Err("this image leaves stock-owned nvdata files untouched; provisioning results are not saved".into())
-        }
+
+    fn changed(&self, cfg: &Arc<Config>) {
+        self.hub.changed(&self.store, cfg);
     }
 }
 
 impl opendeskphone_dpma::ConfigSink for Sink {
-    fn configurator(&self) -> Option<Vec<u8>> {
-        self.nv().read("configurator.xml").ok().flatten()
+    fn provisioning(&self) -> Option<SavedProvisioning> {
+        self.config.lock().unwrap().provisioning()
     }
 
-    fn write_configurator(&self, xml: &[u8]) -> Result<(), String> {
-        self.guard()?;
-        self.nv()
-            .write("configurator.xml", xml)
-            .map_err(|e| e.to_string())?;
-        let cfg = self
-            .config
-            .lock()
-            .unwrap()
-            .reload()
-            .map_err(|e| e.to_string())?;
-        self.hub.changed(&self.store, &cfg);
+    fn update_provisioning(&self, f: &mut dyn FnMut(&mut SavedProvisioning)) {
+        let cfg = self.config.lock().unwrap().update_provisioning(f);
+        self.changed(&cfg);
+    }
+
+    fn apply(&self, config: PhoneConfig, md5: Vec<u8>) -> Result<(), String> {
+        let cfg = self.config.lock().unwrap().update_provisioning(|p| {
+            p.config = config.into();
+            p.config_md5 = md5;
+        });
+        self.changed(&cfg);
         Ok(())
     }
 
-    fn cached_md5(&self) -> Option<String> {
-        self.nv().cached_md5("config").ok().flatten()
-    }
-
-    fn fetched_config(&self) -> Option<Vec<u8>> {
-        self.nv().read("fetched-config.xml").ok().flatten()
-    }
-
-    fn apply(&self, fetched_config: &[u8], md5: &str) -> Result<(), String> {
-        self.guard()?;
-        let xml = std::str::from_utf8(fetched_config)
-            .map_err(|e| format!("fetched configuration is not UTF-8: {e}"))?;
-        let cfg = self
-            .config
+    fn firmwares(&self) -> Vec<opendeskphone_config::pb::Firmware> {
+        self.config
             .lock()
             .unwrap()
-            .apply_fetched(xml)
-            .map_err(|e| e.to_string())?;
-        self.nv()
-            .write("md5s/config", md5.as_bytes())
-            .map_err(|e| e.to_string())?;
-        self.hub.changed(&self.store, &cfg);
-        Ok(())
+            .config()
+            .effective()
+            .firmwares
+            .items
+            .clone()
     }
 
-    fn ignore_provisioned_firmware(&self, fetched_config: &[u8]) -> Option<bool> {
-        let store = self.config.lock().unwrap();
-        super::provisioning::ignores_firmware(
-            fetched_config,
-            store.model(),
-            store.opendeskphone_settings(),
+    fn ignore_provisioned_firmware(&self) -> Option<bool> {
+        Some(
+            self.config
+                .lock()
+                .unwrap()
+                .config()
+                .ignore_provisioned_firmware()
+                .value,
         )
     }
 
@@ -552,26 +534,24 @@ impl opendeskphone_dpma::ConfigSink for Sink {
     }
 
     fn resources_changed(&self) {
-        // Contact lists and BLF items are read together with the
-        // configuration: everyone who follows it looks again.
-        let cfg = self.config.lock().unwrap().config();
-        self.hub.changed(&self.store, &cfg);
+        // Contact lists are read together with the configuration: everyone
+        // who follows it looks again.
+        let cfg = self.config.lock().unwrap().reload();
+        self.changed(&cfg);
     }
 
     fn forget(&self) -> Result<(), String> {
-        self.guard()?;
-        let nv = self.nv();
-        for file in ["fetched-config.xml", "configurator.xml", "md5s/config"] {
-            nv.remove(file).map_err(|e| e.to_string())?;
-        }
-        let cfg = self
-            .config
-            .lock()
-            .unwrap()
-            .reload()
-            .map_err(|e| e.to_string())?;
-        self.hub.changed(&self.store, &cfg);
+        let cfg = self.config.lock().unwrap().forget_provisioning();
+        self.changed(&cfg);
         Ok(())
+    }
+
+    fn identity(&self) -> Option<Identity> {
+        self.config.lock().unwrap().identity()
+    }
+
+    fn update_identity(&self, f: &mut dyn FnMut(&mut Identity)) {
+        self.config.lock().unwrap().update_identity(f);
     }
 }
 
@@ -787,9 +767,12 @@ async fn run(
     let ringtone = Arc::new(Mutex::new(String::new()));
     let set_ringtone = |cfg: &Config| *ringtone.lock().unwrap() = cfg.ringtones().active;
     let mut current = {
-        let cfg = config.lock().unwrap().config();
+        let (cfg, identity) = {
+            let s = config.lock().unwrap();
+            (s.config(), s.identity())
+        };
         set_ringtone(&cfg);
-        sip_config(&ctx, &cfg, &nv, ip)
+        sip_config(&ctx, &cfg, identity.as_ref(), &nv, ip)
     };
     let media: Arc<dyn MediaControl> = Arc::new(SipMedia {
         audio: audio.clone(),
@@ -927,9 +910,12 @@ async fn run(
         }
         let Some(ip) = local_ip(&ctx) else { continue };
         audio.set_local_ip(ip);
-        let cfg = config.lock().unwrap().config();
+        let (cfg, identity) = {
+            let s = config.lock().unwrap();
+            (s.config(), s.identity())
+        };
         set_ringtone(&cfg);
-        let next = sip_config(&ctx, &cfg, &nv, ip);
+        let next = sip_config(&ctx, &cfg, identity.as_ref(), &nv, ip);
         if next != current {
             info!(
                 "sip: configuration changed ({} account(s), address {ip})",

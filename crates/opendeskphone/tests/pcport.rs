@@ -294,16 +294,23 @@ async fn run(mut nl: Netlink) {
     let ctx = Context::standalone(Paths::new(&nvdata, dir.path().join("run")), Model::D60);
     std::fs::create_dir_all(ctx.paths.own_dir()).unwrap();
     std::fs::create_dir_all(&ctx.paths.run).unwrap();
-    let store =
-        ConfigStore::open(nv, opendeskphone_config::Model::D60, ctx.paths.run.clone()).unwrap();
+    let store = ConfigStore::open(nv, opendeskphone_config::Model::D60).unwrap();
     let config = Arc::new(Mutex::new(store));
     let hub = ConfigHub::default();
     let handle = net::start_with_fallback(&ctx, Some(config.clone()), &hub, FALLBACK);
     hub.on_change(move |_| handle.config_changed());
-    // A settings change as `dphone config set` or the web UI makes it.
+    // A settings change as `dphone config set` or the web UI makes it; an
+    // empty value unsets the path.
     let set = |changes: &[(&str, &str)]| {
-        let cfg = config.lock().unwrap().set_many(changes).unwrap();
-        hub.changed(&ctx.store, &cfg);
+        let mut store = config.lock().unwrap();
+        for (path, value) in changes {
+            match *value {
+                "" => store.unset(path),
+                v => store.set(path, v),
+            }
+            .unwrap();
+        }
+        hub.changed(&ctx.store, &store.config());
     };
 
     let pc_dst = MacAddr::parse("02:00:00:00:00:99").unwrap();
@@ -351,7 +358,7 @@ async fn run(mut nl: Netlink) {
 
     // The rest changes settings many times; without the VLAN discovery
     // each bring-up is short.
-    set(&[("network_vlan_discovery_mode", "NONE")]);
+    set(&[("network.vlan.discovery", "VLAN_DISCOVERY_NONE")]);
     sleep(Duration::from_secs(1)).await;
     wait_kernel(
         &mut nl,
@@ -362,7 +369,7 @@ async fn run(mut nl: Netlink) {
     .await;
 
     // --- 8021x_passthrough ------------------------------------------------
-    set(&[("8021x_passthrough", "1")]);
+    set(&[("network.dot1x.passthrough", "true")]);
     let end = Instant::now() + Duration::from_secs(30);
     while !frame_crosses(pcpeer, sw, ETH_PAE, pae).await {
         assert!(
@@ -381,7 +388,7 @@ async fn run(mut nl: Netlink) {
         bridged_up,
     )
     .await;
-    set(&[("8021x_passthrough", "0")]);
+    set(&[("network.dot1x.passthrough", "false")]);
     let end = Instant::now() + Duration::from_secs(30);
     while frame_crosses(pcpeer, sw, ETH_PAE, pae).await {
         assert!(
@@ -396,10 +403,13 @@ async fn run(mut nl: Netlink) {
         bridged_up,
     )
     .await;
-    println!("pcport: 8021x_passthrough ok");
+    println!("pcport: network.dot1x.passthrough ok");
 
     // --- pc_vlan_id: the PC's untagged traffic leaves tagged --------------
-    set(&[("pc_vlan_id", "20"), ("pc_qos", "5")]);
+    set(&[
+        ("network.vlan.pc_id", "20"),
+        ("network.vlan.pc_priority", "5"),
+    ]);
     let end = Instant::now() + Duration::from_secs(30);
     while !frame_crosses(pcpeer, sw_pc, ETH_TEST, pc_dst).await {
         assert!(
@@ -422,7 +432,10 @@ async fn run(mut nl: Netlink) {
         ctx.store.get::<opendeskphone_state::Network>().vlan.pc_id,
         Some(PC_VLAN)
     );
-    set(&[("pc_vlan_id", ""), ("pc_qos", "1")]);
+    set(&[
+        ("network.vlan.pc_id", ""),
+        ("network.vlan.pc_priority", "1"),
+    ]);
     let end = Instant::now() + Duration::from_secs(30);
     while frame_crosses(pcpeer, sw_pc, ETH_TEST, pc_dst).await {
         assert!(
@@ -438,10 +451,10 @@ async fn run(mut nl: Netlink) {
     )
     .await;
     assert!(frame_crosses(pcpeer, sw, ETH_TEST, pc_dst).await);
-    println!("pcport: pc_vlan_id ok");
+    println!("pcport: network.vlan.pc_id ok");
 
     // --- pc_port_mode off: stock's switch for the jack --------------------
-    set(&[("pc_port_mode", "off")]);
+    set(&[("network.pc_port_mode", "PORT_MODE_OFF")]);
     wait_kernel(
         &mut nl,
         "the PC jack off",
@@ -459,7 +472,7 @@ async fn run(mut nl: Netlink) {
             .get::<opendeskphone_state::Network>()
             .pc_port_enabled
     );
-    set(&[("pc_port_mode", "auto")]);
+    set(&[("network.pc_port_mode", "PORT_MODE_AUTO")]);
     wait_kernel(
         &mut nl,
         "the PC jack on again",
@@ -467,7 +480,7 @@ async fn run(mut nl: Netlink) {
         bridged_up,
     )
     .await;
-    println!("pcport: pc_port_mode ok");
+    println!("pcport: network.pc_port_mode ok");
 
     // --- The bring-up hold ------------------------------------------------
     let flag = net::bridge_hold_flag(&ctx);
@@ -490,9 +503,9 @@ async fn run(mut nl: Netlink) {
         standalone_up,
     )
     .await;
-    set(&[("pc_vlan_id", "20")]);
+    set(&[("network.vlan.pc_id", "20")]);
     sleep(Duration::from_secs(1)).await;
-    set(&[("pc_vlan_id", "")]);
+    set(&[("network.vlan.pc_id", "")]);
     wait_kernel(
         &mut nl,
         "the held arrangement after a settings change",
@@ -519,7 +532,7 @@ async fn run(mut nl: Netlink) {
     // arrangement alone (provisioning reports one whenever the network
     // comes up; on the D60 that undid the bridge 0.4 s after its lease).
     // The network task answers `net status` once it has handled the change.
-    set(&[("blf_page_return_timeout", "7")]);
+    set(&[("blf.page_return_seconds", "7")]);
     assert!(
         dphone(&ctx, &["net", "status"])
             .await
@@ -690,7 +703,7 @@ async fn run(mut nl: Netlink) {
     // A settings change that leaves the network settings as they were
     // does not end it either (`net status` is answered once the change is
     // handled).
-    set(&[("time_zone", "America/Chicago")]);
+    set(&[("time.time_zone", "America/Chicago")]);
     let status = dphone(&ctx, &["net", "status"]).await;
     assert!(
         status.contains("(plain)") && status.contains("twice"),

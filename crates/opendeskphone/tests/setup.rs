@@ -37,8 +37,15 @@ fn client_starts(
     early: EarlyCommands,
 ) -> (DpmaHandle, Arc<Mutex<FakeServer>>, TempFiles) {
     let mut s = FakeServer::new();
-    s.config = b"<config>\n<accounts><account id=\"100\" username=\"100\"/></accounts>\n</config>"
-        .to_vec();
+    s.config
+        .config
+        .get_or_insert_default()
+        .accounts
+        .get_or_insert_default()
+        .items = vec![dpma_proto::config::Account {
+        username: Some("100".into()),
+        ..Default::default()
+    }];
     s.token_reqs = "mac".into();
     s.userlist_reqs = "disabled".into();
     let server = Arc::new(Mutex::new(s));

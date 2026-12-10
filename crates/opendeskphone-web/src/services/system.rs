@@ -92,15 +92,30 @@ pub async fn remove_app(
     Ok(pb::RemoveAppResponse {})
 }
 
-fn disabled_apps(r: opendeskphone_config::Resolved<Vec<String>>) -> pb::DisabledApps {
+/// The apps switched off.  The source is the phone's when the phone
+/// switched any app on or off, else the server's when it did.
+fn disabled_apps(cfg: &opendeskphone_config::Config) -> pb::DisabledApps {
+    use opendeskphone_config::SettingSource;
+    let sources: Vec<SettingSource> = cfg
+        .effective()
+        .apps
+        .items
+        .iter()
+        .filter_map(|a| a.id.as_deref())
+        .map(|id| cfg.source(&format!("apps.{id}.disabled")))
+        .collect();
+    let source = [SettingSource::Local, SettingSource::Provisioned]
+        .into_iter()
+        .find(|s| sources.contains(s))
+        .unwrap_or(SettingSource::Default);
     pb::DisabledApps {
-        apps: r
-            .value
+        apps: cfg
+            .disabled_apps()
             .into_iter()
             .map(|name| crate::proto::opendeskphone::settings::v1::App { name })
             .collect(),
-        source: setting_source(r.source).into(),
-        locked: r.locked,
+        source: setting_source(source).into(),
+        locked: cfg.locked("apps"),
     }
 }
 
@@ -108,10 +123,7 @@ pub async fn get_disabled_apps(
     ctx: Ctx,
     _req: pb::GetDisabledAppsRequest,
 ) -> Result<pb::GetDisabledAppsResponse, ConnectError> {
-    let setting = with_config(&ctx.app, false, |c| {
-        Ok(disabled_apps(c.config().disabled_apps()))
-    })
-    .await?;
+    let setting = with_config(&ctx.app, false, |c| Ok(disabled_apps(&c.config()))).await?;
     Ok(pb::GetDisabledAppsResponse {
         disabled_apps: Some(setting).into(),
     })
@@ -132,27 +144,19 @@ pub async fn set_app_enabled(
     }
     let (name, enabled) = (req.name.clone(), req.enabled);
     let setting = with_config(&ctx.app, true, move |c| {
-        let now = c.config().disabled_apps();
-        if now.locked {
+        let path = format!("apps.{name}.disabled");
+        if c.config().locked(&path) {
             return Err(locked());
         }
-        let mut names = now.value;
-        names.retain(|n| *n != name);
-        if !enabled {
-            names.push(name);
+        // Switching an app on drops the phone's setting, unless the server
+        // switches the app off.
+        let mut config = c.unset(&path).map_err(config_error)?;
+        if config.disabled_apps().contains(&name) == enabled {
+            config = c
+                .set(&path, &(!enabled).to_string())
+                .map_err(config_error)?;
         }
-        // With nothing switched off and nothing provisioned, the setting
-        // goes back to its default; an empty list overrides a provisioned
-        // one.
-        let provisioned = c
-            .config()
-            .setting(opendeskphone_config::settings::PROVISIONED_DISABLED_APPS)
-            .is_some();
-        let list = (!names.is_empty() || provisioned).then_some(names);
-        let config = c
-            .update_opendeskphone_settings(|s| s.set_disabled_apps(list.as_deref()))
-            .map_err(config_error)?;
-        Ok(disabled_apps(config.disabled_apps()))
+        Ok(disabled_apps(&config))
     })
     .await?;
     log::info!(
@@ -674,8 +678,8 @@ pub async fn create_backup(
 ) -> Result<pb::CreateBackupResponse, ConnectError> {
     let archive = blocking(&ctx.app, |app| {
         // Hold the configuration lock so a write cannot interleave.
-        let _g = app.config.lock().unwrap_or_else(|p| p.into_inner());
-        app.backup.export()
+        let g = app.config.lock().unwrap_or_else(|p| p.into_inner());
+        app.backup.export(&g)
     })
     .await?
     .map_err(|e| ConnectError::internal(format!("Backup failed: {e}")))?;
@@ -700,10 +704,9 @@ pub async fn restore_backup(
     let archive = req.archive;
     let files = blocking(&ctx.app, move |app| {
         let mut g = app.config.lock().unwrap_or_else(|p| p.into_inner());
-        let n = app.backup.import(&archive)?;
-        // Merge what was just written.
-        g.reload()
-            .map_err(|e| std::io::Error::other(e.to_string()))?;
+        let n = app.backup.import(&archive, &mut g)?;
+        // A new generation, so the contact lists are read again.
+        g.reload();
         Ok(n)
     })
     .await?

@@ -196,8 +196,7 @@ mod tests {
         let dir = tmp.path().join("nvdata");
         std::fs::create_dir_all(dir.join("opendeskphone")).unwrap();
         let nv = Nvdata::new(&dir);
-        let mut store =
-            ConfigStore::open(Nvdata::new(&dir), Model::D65, tmp.path().join("tmp")).unwrap();
+        let mut store = ConfigStore::open(Nvdata::new(&dir), Model::D65).unwrap();
         let ui = |store: &ConfigStore| {
             let mut out = UiConfig::default();
             apply(&store.config(), &nv, &mut out);
@@ -214,17 +213,17 @@ mod tests {
             ("", false, true)
         );
         // A name chosen on the phone.
-        store
-            .update_opendeskphone_settings(|s| s.theme = Some("dusk".into()))
-            .unwrap();
+        store.set("display.theme", "dusk").unwrap();
         assert_eq!(ui(&store).theme, "dusk");
 
         // A provisioned picture that is not there yet: the built-in one
         // goes on showing, and the choice is the server's (locked).
-        let picture = r#"<setting id="wallpaper_file" value="user" url="file://wall.png" path="/user_wallpaper.png" conflict="freeze"/>"#;
-        store
-            .apply_fetched(&format!("<config>{picture}</config>"))
-            .unwrap();
+        let picture = [("display.wallpaper.url", "file://wall.png")];
+        let served = |settings: &[(&str, &str)]| {
+            opendeskphone_config::phone_config(settings, &["display.wallpaper", "display.palette"])
+                .unwrap()
+        };
+        store.set_provisioned(served(&picture));
         let c = ui(&store);
         assert_eq!(
             (
@@ -245,10 +244,8 @@ mod tests {
         nv.write(PALETTE_FILE, b"sel_bg: \"#204060\"\n").unwrap();
         assert_eq!(ui(&store).wallpaper_picture.unwrap().palette, None);
         // Named: the picture with its palette.
-        let both = format!(
-            r#"<config>{picture}<setting id="opendeskphone_palette_file" value="user" url="file://wall.txtpb" conflict="freeze"/></config>"#
-        );
-        store.apply_fetched(&both).unwrap();
+        let both = served(&[picture[0], ("display.palette.url", "file://wall.txtpb")]);
+        store.set_provisioned(both.clone());
         assert_eq!(
             ui(&store).wallpaper_picture.unwrap().palette,
             Some(Palette {
@@ -291,7 +288,7 @@ mod tests {
             ("dusk", true)
         );
         // No longer named: back to the phone's own choice, unlocked.
-        store.apply_fetched("<config></config>").unwrap();
+        store.set_provisioned(served(&[]));
         let c = ui(&store);
         assert_eq!(
             (
@@ -302,10 +299,9 @@ mod tests {
             ("dusk", false, true)
         );
         // A gray model has no wallpaper picture.
-        let mut gray =
-            ConfigStore::open(Nvdata::new(&dir), Model::D50, tmp.path().join("tmp")).unwrap();
+        let mut gray = ConfigStore::open(Nvdata::new(&dir), Model::D50).unwrap();
         nv.write(WALLPAPER_FILE, PNG).unwrap();
-        gray.apply_fetched(&both).unwrap();
+        gray.set_provisioned(both);
         let mut out = UiConfig::default();
         apply(&gray.config(), &nv, &mut out);
         assert!(out.wallpaper_picture.is_none());

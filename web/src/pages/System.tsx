@@ -90,27 +90,33 @@ function PasswordForm() {
 }
 
 const time: Item[] = [
-  { id: "time_zone", label: "Time zone", type: "text", placeholder: "America/Chicago" },
-  { id: "ntp_server", label: "NTP server", type: "text" },
-  { id: "ntp_resync", label: "NTP interval (seconds)", type: "number", min: 60, max: 604800 },
-  { id: "ntp_prefer_option42", label: "Use NTP server from DHCP", type: "bool" },
+  { id: "time.time_zone", label: "Time zone", type: "text", placeholder: "America/Chicago" },
+  { id: "time.ntp_server", label: "NTP server", type: "text" },
+  {
+    id: "time.ntp_resync_seconds",
+    label: "NTP interval (seconds)",
+    type: "number",
+    min: 60,
+    max: 604800,
+  },
+  { id: "time.ntp_prefer_option42", label: "Use NTP server from DHCP", type: "bool" },
 ];
 
 const logging: Item[] = [
   {
-    id: "log_level",
+    id: "logging.level",
     label: "Log level",
     type: "choice",
     options: [
-      ["error", "Error"],
-      ["warning", "Warning"],
-      ["information", "Info"],
-      ["debug", "Debug"],
+      ["LOG_LEVEL_ERROR", "Error"],
+      ["LOG_LEVEL_WARNING", "Warning"],
+      ["LOG_LEVEL_INFORMATION", "Info"],
+      ["LOG_LEVEL_DEBUG", "Debug"],
     ],
   },
-  { id: "enable_logging", label: "Remote syslog", type: "bool" },
-  { id: "log_server", label: "Syslog server", type: "text" },
-  { id: "log_port", label: "Syslog port", type: "number", min: 1, max: 65535 },
+  { id: "logging.enabled", label: "Remote syslog", type: "bool" },
+  { id: "logging.server", label: "Syslog server", type: "text" },
+  { id: "logging.port", label: "Syslog port", type: "number", min: 1, max: 65535 },
 ];
 
 function DateTime() {

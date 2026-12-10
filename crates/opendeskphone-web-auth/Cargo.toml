@@ -8,3 +8,6 @@ authors.workspace = true
 publish = false
 
 [dependencies]
+embassy-futures = "0.1"
+hmac = { version = "0.13", default-features = false }
+sha2 = { version = "0.11", default-features = false }

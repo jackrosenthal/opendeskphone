@@ -509,7 +509,7 @@ fn map_config(
     cfg.pc_qos = n.pc_qos.min(7);
     // Stock, new family only: an expansion module takes the PC VLAN away,
     // and the phone joins the modules' private VLAN.
-    if new_family && merged.setting_bool("expansion_enable", false) {
+    if new_family && merged.effective().expansion.enabled == Some(true) {
         cfg.pc_vlan_id = None;
         cfg.expansion_address = Some(opendeskphone_hal::expansion::private_address(
             mac.map(|m| m.0).unwrap_or([0; 6]),
@@ -949,20 +949,13 @@ async fn run(
                     confirmed = false;
                     seen_detached = !ctx.store.read::<opendeskphone_state::Provisioning, _>(|p| p.attached);
                 }
-                // The merge selects the network profile (and with it the
-                // accounts) by the phone's address, as stock does.
+                // The phone's address selects the network profile (and with
+                // it the accounts), as on stock.
                 if let (Some(config), Some(v4)) = (&config, state.ipv4.as_ref()) {
                     let merged = {
                         let mut c = config.lock().unwrap();
                         let before = c.config().generation();
-                        match c.set_ip(Some(v4.address)) {
-                            Ok(cfg) if cfg.generation() != before => Some(cfg),
-                            Ok(_) => None,
-                            Err(e) => {
-                                warn!("net: configuration merge for {}: {e}", v4.address);
-                                None
-                            }
-                        }
+                        Some(c.set_ip(Some(v4.address))).filter(|cfg| cfg.generation() != before)
                     };
                     if let Some(cfg) = merged {
                         info!("net: network profile selected for {}", v4.address);
@@ -1272,7 +1265,7 @@ fn describe(cfg: &NetConfig) -> String {
         VlanDiscovery::Lldp => "VLAN from LLDP".to_string(),
     };
     let pc = match (cfg.pc_port, cfg.pc_port_mode) {
-        (PcPort::Bridged, PortMode::Off) => "PC jack off (pc_port_mode)",
+        (PcPort::Bridged, PortMode::Off) => "PC jack off (network.pc_port_mode)",
         (PcPort::Bridged, _) => "PC jack bridged",
         (PcPort::Disabled, _) => "PC jack off",
     };
@@ -1786,35 +1779,30 @@ fn words(value: &impl std::fmt::Debug) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use opendeskphone_config::{ConfigStore, Model, Nvdata};
+    use opendeskphone_config::{ConfigStore, Model, Nvdata, pb, phone_config};
 
-    /// The layout a D60 gets from its DPMA server: one network profile
-    /// selected by address, and settings that only count on that network.
-    /// (The ids and the `network_id` attributes are the ones on the
-    /// bring-up phone; the addresses are examples.)
-    const FETCHED: &str = r#"<config>
-<networks>
-<network id="lan" display_name="LAN" cidr="198.18.14.0/23" />
-</networks>
-<setting id="config_server_url" value="sip:proxy@198.18.14.3:5060;transport=udp" network_id="lan" />
-<setting id="enable_logging" value="0" network_id="lan" />
-<setting id="ntp_server" value="0.pool.ntp.org" network_id="lan" />
-<setting id="pc_qos" value="0" network_id="lan" />
-<setting id="pc_vlan_id" value="0" network_id="lan" />
-<setting id="rtp_dscp" value="0" network_id="lan" />
-<setting id="sip_dscp" value="0" network_id="lan" />
-<setting id="udp_ka_interval" value="0" network_id="lan" />
-<setting id="network_enable_dhcp" value="1" />
-<setting id="network_vlan_discovery_mode" value="LLDP" />
-<setting id="time_source" value="ntp" />
-</config>"#;
+    /// A served configuration with what a DPMA server sends every phone and
+    /// `extra`.
+    fn served(extra: &[(&str, &str)]) -> pb::PhoneConfig {
+        let mut settings = vec![
+            ("time.ntp_server", "0.pool.ntp.org"),
+            ("network.vlan.discovery", "VLAN_DISCOVERY_LLDP"),
+        ];
+        settings.extend_from_slice(extra);
+        phone_config(&settings, &[]).unwrap()
+    }
 
-    fn store() -> (tempfile::TempDir, ConfigStore) {
+    fn empty_store() -> (tempfile::TempDir, ConfigStore) {
         let dir = tempfile::tempdir().unwrap();
         let nv = Nvdata::new(dir.path().join("nvdata"));
         nv.ensure_layout().unwrap();
-        let mut store = ConfigStore::open(nv, Model::D60, dir.path().join("tmp")).unwrap();
-        store.apply_fetched(FETCHED).unwrap();
+        let store = ConfigStore::open(nv, Model::D60).unwrap();
+        (dir, store)
+    }
+
+    fn store() -> (tempfile::TempDir, ConfigStore) {
+        let (dir, mut store) = empty_store();
+        store.set_provisioned(served(&[]));
         (dir, store)
     }
 
@@ -1826,14 +1814,11 @@ mod tests {
     }
 
     /// A phone with nothing but the built-in defaults bridges the PC jack,
-    /// as stock does, and the stock settings steer it.
+    /// as stock does, and the settings steer it.
     #[test]
-    fn pc_jack_is_bridged_by_default_and_follows_the_stock_settings() {
+    fn pc_jack_is_bridged_by_default_and_follows_the_settings() {
         use opendeskphone_net::topology;
-        let dir = tempfile::tempdir().unwrap();
-        let nv = Nvdata::new(dir.path().join("nvdata"));
-        nv.ensure_layout().unwrap();
-        let mut store = ConfigStore::open(nv, Model::D60, dir.path().join("tmp")).unwrap();
+        let (_dir, mut store) = empty_store();
         let cfg = mapped(&store);
         assert_eq!(cfg.pc_port, PcPort::Bridged);
         assert_eq!(
@@ -1852,9 +1837,9 @@ mod tests {
         // 802.1X pass-through, the PC VLAN, and its priority.
         store
             .set_many(&[
-                ("8021x_passthrough", "1"),
-                ("pc_vlan_id", "20"),
-                ("pc_qos", "5"),
+                ("network.dot1x.passthrough", "true"),
+                ("network.vlan.pc_id", "20"),
+                ("network.vlan.pc_priority", "5"),
             ])
             .unwrap();
         let cfg = mapped(&store);
@@ -1867,16 +1852,16 @@ mod tests {
         );
         assert_eq!(plan.pc_prio, 5);
 
-        // Stock's own switch for the PC jack.
-        store.set("pc_port_mode", "off").unwrap();
+        // The switch for the PC jack.
+        store.set("network.pc_port_mode", "PORT_MODE_OFF").unwrap();
         let cfg = mapped(&store);
         let plan = topology::plan(&cfg, true, true, None);
         assert_eq!((plan.bridge, plan.pc_up), (None, false));
         assert_eq!(
             describe(&cfg),
-            "DHCP, VLAN from LLDP, PC jack off (pc_port_mode)"
+            "DHCP, VLAN from LLDP, PC jack off (network.pc_port_mode)"
         );
-        store.set("pc_port_mode", "auto").unwrap();
+        store.set("network.pc_port_mode", "PORT_MODE_AUTO").unwrap();
 
         // The bring-up hold wins over the settings.
         let mac = MacAddr::parse("00:0f:d3:01:02:03");
@@ -1892,58 +1877,37 @@ mod tests {
         assert_eq!(topology::plan(&held, true, true, None).bridge, None);
     }
 
-    /// What the phone does at every boot: bring-up starts before there is
-    /// an address, the lease selects the network profile, and the settings
-    /// tied to that profile change.  None of that may restart bring-up.
-    #[test]
-    fn profile_selection_after_the_lease_applies_in_place() {
-        let (_dir, mut store) = store();
-        let before = mapped(&store);
-        let generation = store.config().generation();
-        let selected = store.set_ip(Some(Ipv4Addr::new(198, 18, 15, 87))).unwrap();
-        assert_ne!(
-            selected.generation(),
-            generation,
-            "the lease should select the profile"
-        );
-        let after = mapped(&store);
-        // The profile's settings took effect...
-        assert_eq!(after.ntp.server.as_deref(), Some("0.pool.ntp.org"));
-        assert_eq!((after.qos.rtp_dscp, after.qos.sip_dscp), (Some(0), Some(0)));
-        // pc_qos is the one that used to force a restart: it changes from
-        // the default to the profile's value, with no PC VLAN to apply to.
-        assert_eq!(
-            (before.pc_qos, after.pc_qos, after.pc_vlan_id),
-            (1, 0, None)
-        );
-        assert_ne!(before, after);
-        // ...and all of them are ones a running session adopts.
-        assert_eq!(before.restart_reasons(&after), Vec::<&str>::new());
-    }
-
-    /// The provisioning server's static address: it applies over the DHCP
-    /// setting every phone holds in ui-config.xml, arriving and leaving are
+    /// The provisioning server's static address: arriving and leaving are
     /// both reasons to bring the network up again, and only that address
     /// (not one set on the phone) waits for the server's answer.
     #[test]
     fn provisioned_static_address_maps_and_restarts() {
-        const STATIC: &str = r#"<setting id="opendeskphone_static_address" value="198.18.14.120/23" />
-<setting id="opendeskphone_static_gateway" value="198.18.14.1" />
-<setting id="opendeskphone_static_dns" value="198.18.14.1,198.18.14.2" />
-</config>"#;
+        const STATIC: [(&str, &str); 4] = [
+            ("network.dhcp", "false"),
+            ("network.static_ipv4.address", "198.18.14.120"),
+            ("network.static_ipv4.prefix_length", "23"),
+            ("network.static_ipv4.gateway", "198.18.14.1"),
+        ];
         let (_dir, mut store) = store();
-        store
-            .set_many(&[
-                ("network_enable_dhcp", "1"),
-                ("network_static_ip_address", ""),
-                ("network_subnet_mask", ""),
-            ])
-            .unwrap();
         let dhcp = mapped(&store);
         assert!(matches!(dhcp.ipv4, Ipv4Config::Dhcp { .. }));
-        store
-            .apply_fetched(&FETCHED.replace("</config>", STATIC))
-            .unwrap();
+        let mut with_dns = served(&STATIC);
+        with_dns
+            .config
+            .get_or_insert_default()
+            .network
+            .get_or_insert_default()
+            .static_ipv4
+            .get_or_insert_default()
+            .dns = pb::DnsServers {
+            items: ["198.18.14.1", "198.18.14.2"]
+                .into_iter()
+                .map(|a| a.into())
+                .collect(),
+            ..Default::default()
+        }
+        .into();
+        store.set_provisioned(with_dns);
         let fixed = mapped(&store);
         assert_eq!(
             fixed.ipv4,
@@ -1965,28 +1929,28 @@ mod tests {
         assert!(!awaits_server(&dhcp, Some(&shared)));
         assert!(!awaits_server(&fixed, None));
 
-        // A static address set on the phone wins, and is applied as stock
-        // applies it.
+        // A static address set on the phone wins.
         let mut store = shared.lock().unwrap();
-        store
-            .set_many(&[
-                ("network_enable_dhcp", "0"),
-                ("network_static_ip_address", "192.168.7.9"),
-                ("network_subnet_mask", "255.255.255.0"),
-            ])
-            .unwrap();
-        let local = mapped(&store);
+        let local = [
+            ("network.dhcp", "false"),
+            ("network.static_ipv4.address", "192.168.7.9"),
+            ("network.static_ipv4.prefix_length", "24"),
+        ];
+        store.set_many(&local).unwrap();
+        let mine = mapped(&store);
         assert_eq!(
-            describe(&local),
+            describe(&mine),
             "static 192.168.7.9/24, VLAN from LLDP, PC jack bridged"
         );
         drop(store);
-        assert!(!awaits_server(&local, Some(&shared)));
+        assert!(!awaits_server(&mine, Some(&shared)));
         let mut store = shared.lock().unwrap();
-        store.set("network_enable_dhcp", "1").unwrap();
+        for (path, _) in local {
+            store.unset(path).unwrap();
+        }
 
         // The server takes its address away: DHCP again.
-        store.apply_fetched(FETCHED).unwrap();
+        store.set_provisioned(served(&[]));
         let back = mapped(&store);
         assert!(matches!(back.ipv4, Ipv4Config::Dhcp { .. }));
         assert_eq!(fixed.restart_reasons(&back), ["IPv4 addressing"]);
@@ -1996,12 +1960,10 @@ mod tests {
     fn wifi_save_checks_its_input() {
         use opendeskphone_state::{WifiIpv4, WifiSecurity};
         let (_dir, mut store) = store();
-        store
-            .apply_fetched(&FETCHED.replace(
-                "</config>",
-                r#"<opendeskphone_wifi_networks><network id="1" ssid="Office" security="wpa2" passphrase="provisioned"/></opendeskphone_wifi_networks></config>"#,
-            ))
-            .unwrap();
+        store.set_provisioned(served(&[
+            ("wifi.Office.security", "WIFI_SECURITY_WPA2_PERSONAL"),
+            ("wifi.Office.passphrase", "provisioned"),
+        ]));
         let cfg = store.config();
         let save = |ssid: &str, security, passphrase: Option<&str>| {
             wifi_to_save(
@@ -2078,10 +2040,10 @@ mod tests {
     #[test]
     fn expansion_enable_asks_for_the_interface() {
         let (_dir, mut store) = store();
-        store.set_ip(Some(Ipv4Addr::new(198, 18, 15, 87))).unwrap();
+        store.set_ip(Some(Ipv4Addr::new(198, 18, 15, 87)));
         let before = mapped(&store);
         assert_eq!(before.expansion_address, None);
-        store.set("expansion_enable", "1").unwrap();
+        store.set("expansion.enabled", "true").unwrap();
         let after = mapped(&store);
         assert_eq!(after.expansion_address, Some(Ipv4Addr::new(172, 20, 2, 3)));
         assert_eq!(before.restart_reasons(&after), ["expansion modules"]);

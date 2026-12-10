@@ -1342,15 +1342,25 @@ pub(crate) fn settings() -> Box<dyn Screen> {
 }
 
 fn edit_setting(label: &'static str, id: &'static str, current: String, mode: InputMode) -> Item {
+    edit_with(label, current, mode, move |cx, text| set(cx, id, text))
+}
+
+fn edit_with(
+    label: &'static str,
+    current: String,
+    mode: InputMode,
+    commit: impl Fn(&Cx, &str) + Clone + Send + Sync + 'static,
+) -> Item {
     let cur = current.clone();
     Item::new(label, move |_| {
+        let commit = commit.clone();
         Nav::Push(EditScreen::boxed(
             "setting_edit",
             label,
             &cur,
             mode,
             move |cx, text| {
-                set(cx, id, text.trim());
+                commit(cx, text.trim());
                 Nav::Pop
             },
         ))
@@ -1383,41 +1393,59 @@ pub(crate) fn network_menu() -> Box<dyn Screen> {
         };
         let mut v = vec![
             Item::new(tr::ADDRESSING, move |cx| {
-                set(cx, "network_enable_dhcp", if dhcp { "0" } else { "1" });
+                set(cx, "network.dhcp", if dhcp { "false" } else { "true" });
                 Nav::Stay
             })
             .value(if dhcp { tr::DHCP } else { tr::STATIC }),
         ];
         v.push(edit_setting(
             tr::IP_ADDRESS,
-            "network_static_ip_address",
+            "network.static_ipv4.address",
             ip,
             InputMode::Numeric,
         ));
-        v.push(edit_setting(
+        v.push(edit_with(
             tr::SUBNET_MASK,
-            "network_subnet_mask",
             mask,
             InputMode::Numeric,
+            |cx, text| {
+                set(
+                    cx,
+                    "network.static_ipv4.prefix_length",
+                    mask_to_prefix(text),
+                )
+            },
         ));
         v.push(edit_setting(
             tr::GATEWAY,
-            "network_default_gateway",
+            "network.static_ipv4.gateway",
             gw,
             InputMode::Numeric,
         ));
-        v.push(edit_setting(
-            tr::DNS1,
-            "network_primary_dns_server",
-            dns(0),
-            InputMode::Numeric,
-        ));
-        v.push(edit_setting(
-            tr::DNS2,
-            "network_secondary_dns_server",
-            dns(1),
-            InputMode::Numeric,
-        ));
+        for (label, i) in [(tr::DNS1, 0), (tr::DNS2, 1)] {
+            let servers = [dns(0), dns(1)];
+            v.push(edit_with(
+                label,
+                servers[i].clone(),
+                InputMode::Numeric,
+                move |cx, text| {
+                    let mut servers = servers.clone();
+                    servers[i] = text.to_owned();
+                    // The protobuf text format's list of strings; numeric
+                    // input needs no escapes.
+                    let list: Vec<String> = servers
+                        .iter()
+                        .filter(|s| !s.is_empty())
+                        .map(|s| format!("\"{s}\""))
+                        .collect();
+                    set(
+                        cx,
+                        "network.static_ipv4.dns",
+                        format!("[{}]", list.join(", ")),
+                    );
+                },
+            ));
+        }
         v.push(
             Item::new(tr::VLAN_MODE, move |cx| {
                 // Cycle NONE -> LLDP -> MANUAL (the stock vocabulary).
@@ -1426,14 +1454,18 @@ pub(crate) fn network_menu() -> Box<dyn Screen> {
                     "MANUAL" => "NONE",
                     _ => "LLDP",
                 };
-                set(cx, "network_vlan_discovery_mode", next);
+                set(
+                    cx,
+                    "network.vlan.discovery",
+                    format!("VLAN_DISCOVERY_{next}"),
+                );
                 Nav::Stay
             })
             .value(vlan_mode),
         );
         v.push(edit_setting(
             tr::VLAN_ID,
-            "network_vlan_id",
+            "network.vlan.id",
             n.vlan.voice_id.map(|v| v.to_string()).unwrap_or_default(),
             InputMode::Digits,
         ));
@@ -1470,6 +1502,17 @@ pub(crate) fn prefix_to_mask(prefix: u8) -> String {
         u32::MAX << (32 - prefix.min(32) as u32)
     };
     std::net::Ipv4Addr::from(bits).to_string()
+}
+
+/// The prefix length of a dotted netmask; the text as it is when it is not
+/// one, which the configuration refuses.
+fn mask_to_prefix(mask: &str) -> String {
+    match mask.parse::<std::net::Ipv4Addr>().map(u32::from) {
+        Ok(bits) if bits.leading_ones() + bits.trailing_zeros() == 32 => {
+            bits.leading_ones().to_string()
+        }
+        _ => mask.to_owned(),
+    }
 }
 
 fn link_text(l: &opendeskphone_state::PortLink) -> String {
@@ -1623,7 +1666,7 @@ fn display_menu() -> Box<dyn Screen> {
                             })
                         },
                     )
-                    .with_commit(|cx, v| set(cx, "brightness", v.to_string())),
+                    .with_commit(|cx, v| set(cx, "display.brightness", v.to_string())),
                 )
             })
             .value(format!("{}", setting(cx.st.ui.backlight_level))),
@@ -1639,7 +1682,7 @@ fn display_menu() -> Box<dyn Screen> {
                             |cx| cx.st.ui.contrast,
                             |cx, v| cx.post(Command::SetContrast { level: v }),
                         )
-                        .with_commit(|cx, v| set(cx, "contrast", v.to_string())),
+                        .with_commit(|cx, v| set(cx, "display.contrast", v.to_string())),
                     )
                 })
                 .value(cx.st.ui.contrast.to_string()),
@@ -1648,7 +1691,11 @@ fn display_menu() -> Box<dyn Screen> {
         let dim = cx.cfg.dim_backlight;
         v.push(
             Item::new(tr::DIM_BACKLIGHT, move |cx| {
-                set(cx, "dim_backlight", if dim { "0" } else { "1" });
+                set(
+                    cx,
+                    "display.dim_backlight",
+                    if dim { "false" } else { "true" },
+                );
                 Nav::Stay
             })
             .value(if dim { tr::ON } else { tr::OFF })
@@ -1663,7 +1710,7 @@ fn display_menu() -> Box<dyn Screen> {
                         |cx| cx.cfg.backlight_dim_level,
                         |_, _| {},
                     )
-                    .with_commit(|cx, v| set(cx, "backlight_dim_level", v.to_string())),
+                    .with_commit(|cx, v| set(cx, "display.backlight_dim_level", v.to_string())),
                 )
             })
             .value(cx.cfg.backlight_dim_level.to_string()),
@@ -1678,7 +1725,7 @@ fn display_menu() -> Box<dyn Screen> {
         } else {
             v.push(edit_setting(
                 tr::BACKLIGHT_TIMEOUT,
-                "backlight_timeout",
+                "display.backlight_timeout_seconds",
                 timeout.to_string(),
                 InputMode::Digits,
             ));
@@ -1721,7 +1768,13 @@ fn backlight_timeouts() -> Box<dyn Screen> {
                 .iter()
                 .position(|s| *s == cx.cfg.backlight_timeout_secs)
         }),
-        choose: Box::new(|cx, i| set(cx, "backlight_timeout", BACKLIGHT_TIMEOUTS[i].to_string())),
+        choose: Box::new(|cx, i| {
+            set(
+                cx,
+                "display.backlight_timeout_seconds",
+                BACKLIGHT_TIMEOUTS[i].to_string(),
+            )
+        }),
         chosen: None,
         st: ListState::default(),
     })
@@ -2123,7 +2176,7 @@ impl Screen for Ringtones {
                 cx.post(Command::PlaySound { name: name.clone() });
                 if !cx.cfg.ringtone_locked {
                     self.picked = Some(row as usize);
-                    set(cx, "active_ringtone", name);
+                    set(cx, "audio.ringtone", name);
                 }
                 Nav::Stay
             }
@@ -2135,7 +2188,7 @@ impl Screen for Ringtones {
         match (id, name) {
             (1, Some(name)) if !cx.cfg.ringtone_locked => {
                 cx.post(Command::StopSound);
-                set(cx, "active_ringtone", name);
+                set(cx, "audio.ringtone", name);
                 Nav::Pop
             }
             (2, Some(name)) => {

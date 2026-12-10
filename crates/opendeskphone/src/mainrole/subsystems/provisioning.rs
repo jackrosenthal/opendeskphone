@@ -1,31 +1,26 @@
 //! What the DPMA client needs from the rest of the main role beyond the
-//! configuration sink in `telephony`: the files a provisioned configuration
-//! names, the "ignore provisioned firmware" setting as a fetched
-//! configuration would leave it, and the discovery inputs (DHCP option 66
-//! and mDNS), kept current.
+//! configuration sink in `telephony`: the files the configuration names,
+//! and the discovery inputs (DHCP option 66 and mDNS), kept current.
 
 use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
 use log::info;
-use opendeskphone_config::{Config, Element, Nvdata, OpenDeskPhoneSettings};
+use opendeskphone_config::nvstore::Provisioning as SavedProvisioning;
+use opendeskphone_config::{Config, Nvdata};
 use opendeskphone_dpma::DpmaHandle;
-use opendeskphone_dpma::resources::{Files, Kind, PushedApp, Resource, Wanted};
+use opendeskphone_dpma::resources::{Files, Kind, Resource, Wanted};
 use opendeskphone_state::{DiscoveredServer, DiscoverySource, ProvisionPhase, Provisioning, Topic};
 use tokio::sync::watch;
 
 use super::net::NetHandle;
 use crate::mainrole::Context;
 
-/// The files the merged configuration names, as stock reads them:
-/// `<contacts id url md5>`, `<ringtones><tones><tone id url md5>`,
-/// `<smart_blf><blf_items url md5>`, `<smart_blf><datasets url md5>`,
-/// `<setting id="wallpaper_file" url md5>` with this firmware's
-/// `<setting id="opendeskphone_palette_file" url md5>` (the palette for that
-/// picture: fetched only when the picture is named, and on a model with a
-/// color screen), and, for the log only, the app packages of
-/// `<appconfig id><url url/>`.
+/// The files the configuration in effect names: `contacts.lists`, the
+/// ringtone files of `ringtones.tones`, and `display.wallpaper` with
+/// `display.palette` (the palette for that picture: fetched only when the
+/// picture is named, and on a model with a color screen).
 pub fn wanted_resources(cfg: &Config) -> Wanted {
     let mut wanted = Wanted::default();
     for c in cfg.contact_sources() {
@@ -46,74 +41,24 @@ pub fn wanted_resources(cfg: &Config) -> Wanted {
             });
         }
     }
-    let root = cfg.root();
-    if let Some(smart) = root.child("smart_blf") {
-        for (name, kind) in [("blf_items", Kind::BlfItems), ("datasets", Kind::Datasets)] {
-            for e in smart.children_named(name) {
-                if let Some(url) = e.attr("url").filter(|u| !u.is_empty()) {
-                    wanted.resources.push(Resource {
-                        kind,
-                        id: String::new(),
-                        url: url.to_string(),
-                        md5: e.attr("md5").map(str::to_string),
-                    });
-                }
-            }
-        }
-    }
-    // Stock sends the wallpaper setting to every model; only a color
-    // screen shows one.
     if cfg.model().has_themes() {
-        use opendeskphone_config::palette::{PALETTE_SETTING, WALLPAPER_SETTING};
-        let named = |id: &str, kind: Kind| {
-            let url = cfg
-                .setting_attr(id, "url")
-                .map(str::trim)
-                .filter(|u| !u.is_empty())?;
+        let resource = |r: &opendeskphone_config::pb::Resource, kind: Kind| {
+            let url = r.url.as_deref().map(str::trim).filter(|u| !u.is_empty())?;
             Some(Resource {
                 kind,
                 id: String::new(),
-                url: url.to_string(),
-                md5: cfg.setting_attr(id, "md5").map(str::to_string),
+                url: url.to_owned(),
+                md5: r.md5.clone().filter(|m| !m.is_empty()),
             })
         };
-        if let Some(picture) = named(WALLPAPER_SETTING, Kind::Wallpaper) {
+        if let Some(picture) = cfg.wallpaper().and_then(|w| resource(w, Kind::Wallpaper)) {
             wanted.resources.push(picture);
             wanted
                 .resources
-                .extend(named(PALETTE_SETTING, Kind::Palette));
-        }
-    }
-    for app in root.children_named("appconfig") {
-        let url = app
-            .child("url")
-            .and_then(|u| u.attr("url"))
-            .filter(|u| !u.is_empty());
-        if let (Some(id), Some(url)) = (app.attr("id").filter(|i| !i.is_empty()), url) {
-            wanted.apps.push(PushedApp {
-                id: id.to_string(),
-                url: url.to_string(),
-            });
+                .extend(cfg.palette().and_then(|p| resource(p, Kind::Palette)));
         }
     }
     wanted
-}
-
-/// Whether provisioned firmware is ignored once `fetched` (a fetched
-/// configuration) is in effect, given the setting stored on the phone.
-/// `None` when the document does not parse: the value in effect stays.
-pub fn ignores_firmware(
-    fetched: &[u8],
-    model: opendeskphone_config::Model,
-    local: &OpenDeskPhoneSettings,
-) -> Option<bool> {
-    let root = Element::parse(std::str::from_utf8(fetched).ok()?).ok()?;
-    Some(
-        Config::from_merged(root, model, None)
-            .with_opendeskphone_settings(local.clone())
-            .ignore_provisioned_firmware()
-            .value,
-    )
 }
 
 /// nvdata, for the resource pass.
@@ -305,7 +250,7 @@ pub async fn feed_discovery(
 
 /// Whether the phone starts in its setup (`Phase::Provisioning`: the
 /// display shows the provisioning screens, not the idle screen): it has no
-/// saved provisioning server (`configurator.xml`) and no SIP accounts, as
+/// saved provisioning server and no SIP accounts, as
 /// after a factory reset.  This is stock's condition for its `fresh` state
 /// (`stateMachine.js`, `StateMachine.start`).
 ///
@@ -313,11 +258,8 @@ pub async fn feed_discovery(
 /// the client starts only once the phone has an address, and until then
 /// (or for good, with no network) the phone would show an idle screen it
 /// cannot place a call from.
-pub fn starts_in_setup(cfg: &Config, configurator: Option<&[u8]>) -> bool {
-    let saved = configurator
-        .map(opendeskphone_dpma::xml::Configurator::parse)
-        .unwrap_or_default();
-    saved.saved_server().is_none() && cfg.accounts().is_empty()
+pub fn starts_in_setup(cfg: &Config, saved: Option<&SavedProvisioning>) -> bool {
+    saved.is_none_or(|p| p.server_url.is_empty()) && cfg.accounts().is_empty()
 }
 
 /// The phase the phone is in, given the one it was in, the DPMA client's,
@@ -510,37 +452,62 @@ pub fn start_discovery(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use opendeskphone_config::{Model, phone_config};
 
-    fn config(xml: &str) -> Config {
-        Config::from_merged(
-            Element::parse(xml).unwrap(),
-            opendeskphone_config::Model::D60,
-            None,
+    fn config_on(model: Model, settings: &[(&str, &str)]) -> Config {
+        Config::of(
+            model,
+            &phone_config(settings, &[]).unwrap(),
+            &Default::default(),
         )
+    }
+
+    fn config(settings: &[(&str, &str)]) -> Config {
+        config_on(Model::D60, settings)
     }
 
     #[test]
     fn resources_of_a_provisioned_configuration() {
-        // The shapes `res_open_dpma` builds.
-        let cfg = config(
-            r#"<config>
-<appconfig id="contacts"><account id="100"/></appconfig>
-<appconfig id="queues" network_id="n"><url url="file://queues.zip" md5="aa" /><auto_start/></appconfig>
-<contacts url="file://team.xml" id="0" />
-<contacts id="1" url="http://pbx/files/all.xml" md5="0123456789abcdef0123456789abcdef" network_id="n" />
-<ringtones>
-<tones>
-<tone id="Digium" display="Digium" type="phone" />
-<tone id="Chimes" display="Chimes" url="file://chimes.sln" type="user" network_id="n" />
-</tones>
-</ringtones>
-<smart_blf>
-<blf_items url="file://blf.xml" network_id="n"/>
-<datasets url="http://pbx/files/data.xml" md5="ff"/>
-</smart_blf>
-</config>"#,
-        );
-        let w = wanted_resources(&cfg);
+        let mut served = phone_config(&[], &[]).unwrap();
+        let c = served.config.get_or_insert_default();
+        let resource =
+            |id: &str, url: &str, md5: Option<&str>| opendeskphone_config::pb::Resource {
+                id: Some(id.into()),
+                url: Some(url.into()),
+                md5: md5.map(str::to_owned),
+                ..Default::default()
+            };
+        c.contacts.get_or_insert_default().lists = opendeskphone_config::pb::ContactLists {
+            items: vec![
+                resource("0", "file://team.xml", None),
+                resource(
+                    "1",
+                    "http://pbx/files/all.xml",
+                    Some("0123456789abcdef0123456789abcdef"),
+                ),
+            ],
+            ..Default::default()
+        }
+        .into();
+        c.ringtones.get_or_insert_default().tones = opendeskphone_config::pb::Tones {
+            items: vec![
+                opendeskphone_config::pb::Tone {
+                    file: opendeskphone_config::pb::Resource {
+                        id: Some("Digium".into()),
+                        ..Default::default()
+                    }
+                    .into(),
+                    ..Default::default()
+                },
+                opendeskphone_config::pb::Tone {
+                    file: resource("Chimes", "file://chimes.sln", None).into(),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        }
+        .into();
+        let w = wanted_resources(&Config::of(Model::D60, &served, &Default::default()));
         let r = |kind, id: &str, url: &str, md5: Option<&str>| Resource {
             kind,
             id: id.into(),
@@ -558,41 +525,20 @@ mod tests {
                     Some("0123456789abcdef0123456789abcdef")
                 ),
                 r(Kind::Ringtone, "Chimes", "file://chimes.sln", None),
-                r(Kind::BlfItems, "", "file://blf.xml", None),
-                r(Kind::Datasets, "", "http://pbx/files/data.xml", Some("ff")),
             ]
         );
-        // The built-in app's configuration is not a package; the pushed
-        // one is, and is only ever logged.
-        assert_eq!(
-            w.apps,
-            vec![PushedApp {
-                id: "queues".into(),
-                url: "file://queues.zip".into()
-            }]
-        );
-        assert_eq!(wanted_resources(&config("<config/>")), Wanted::default());
+        assert_eq!(wanted_resources(&config(&[])), Wanted::default());
     }
 
     #[test]
     fn the_wallpaper_picture_and_its_palette_file_are_resources() {
-        // The shapes `res_open_dpma` builds (`wallpaper_file`, and
-        // `opendeskphone_palette_file` beside it).
-        let xml = |extra: &str| {
-            format!(
-                r#"<config>
-<setting id="wallpaper_file" value="user" url="file://wall.png" path="/user_wallpaper.png" conflict="freeze" />
-{extra}</config>"#
-            )
-        };
-        let palette = r#"<setting id="opendeskphone_palette_file" value="user" url="http://pbx/files/wall.txtpb" md5="ab" path="/wallpaper_palette.txtpb" conflict="freeze" />"#;
-        let on = |model, xml: &str| {
-            wanted_resources(&Config::from_merged(
-                Element::parse(xml).unwrap(),
-                model,
-                None,
-            ))
-            .resources
+        const PICTURE: (&str, &str) = ("display.wallpaper.url", "file://wall.png");
+        let palette = [
+            ("display.palette.url", "http://pbx/files/wall.txtpb"),
+            ("display.palette.md5", "ab"),
+        ];
+        let on = |model, settings: &[(&str, &str)]| {
+            wanted_resources(&config_on(model, settings)).resources
         };
         let r = |kind, url: &str, md5: Option<&str>| Resource {
             kind,
@@ -600,13 +546,13 @@ mod tests {
             url: url.into(),
             md5: md5.map(str::to_string),
         };
-        let d65 = opendeskphone_config::Model::D65;
+        let d65 = Model::D65;
         assert_eq!(
-            on(d65, &xml("")),
+            on(d65, &[PICTURE]),
             vec![r(Kind::Wallpaper, "file://wall.png", None)]
         );
         assert_eq!(
-            on(d65, &xml(palette)),
+            on(d65, &[PICTURE, palette[0], palette[1]]),
             vec![
                 r(Kind::Wallpaper, "file://wall.png", None),
                 r(Kind::Palette, "http://pbx/files/wall.txtpb", Some("ab"))
@@ -614,45 +560,10 @@ mod tests {
         );
         // A palette file without a picture is not fetched; neither is
         // anything on a model with a gray screen.
-        assert_eq!(on(d65, &format!("<config>{palette}</config>")), vec![]);
-        assert_eq!(on(opendeskphone_config::Model::D50, &xml(palette)), vec![]);
-        // A setting without a URL names nothing.
-        assert_eq!(
-            on(
-                d65,
-                r#"<config><setting id="wallpaper_file" value="user" url=" "/></config>"#
-            ),
-            vec![]
-        );
-    }
-
-    #[test]
-    fn ignore_setting_of_a_fetched_configuration() {
-        let model = opendeskphone_config::Model::D60;
-        let unset = OpenDeskPhoneSettings::default();
-        let on = br#"<config><setting id="opendeskphone_ignore_provisioned_firmware" value="1" /><firmwares><firmware model="D60" version="2_9_28" url="http://pbx/f.eff"/></firmwares></config>"#;
-        let off = br#"<config><setting id="opendeskphone_ignore_provisioned_firmware" value="0" /></config>"#;
-        let silent = br#"<config><setting id="login_password" value="789" /></config>"#;
-        assert_eq!(ignores_firmware(on, model, &unset), Some(true));
-        assert_eq!(ignores_firmware(off, model, &unset), Some(false));
-        assert_eq!(
-            ignores_firmware(silent, model, &unset),
-            Some(false),
-            "off by default"
-        );
-        // The value stored on the phone outranks an ordinary provisioned
-        // one, as for every Open Desk Phone setting.
-        let local_on = OpenDeskPhoneSettings {
-            ignore_provisioned_firmware: Some(true),
-            ..Default::default()
-        };
-        let local_off = OpenDeskPhoneSettings {
-            ignore_provisioned_firmware: Some(false),
-            ..Default::default()
-        };
-        assert_eq!(ignores_firmware(silent, model, &local_on), Some(true));
-        assert_eq!(ignores_firmware(on, model, &local_off), Some(false));
-        assert_eq!(ignores_firmware(b"<config", model, &unset), None);
+        assert_eq!(on(d65, &palette), vec![]);
+        assert_eq!(on(Model::D50, &[PICTURE, palette[0]]), vec![]);
+        // A picture without a URL names nothing.
+        assert_eq!(on(d65, &[("display.wallpaper.url", " ")]), vec![]);
     }
 
     #[test]
@@ -666,7 +577,6 @@ mod tests {
         f.write("contact_lists/0", b"<contacts/>").unwrap();
         f.write("md5s/0", b"0123456789abcdef0123456789abcdef")
             .unwrap();
-        f.write("blf_items.xml", b"<config/>").unwrap();
         assert_eq!(
             f.read("contact_lists/0").as_deref(),
             Some(&b"<contacts/>"[..])
@@ -681,7 +591,6 @@ mod tests {
             nv.cached_md5("0").unwrap().as_deref(),
             Some("0123456789abcdef0123456789abcdef")
         );
-        assert!(nv.blf_items().unwrap().is_some());
         f.remove("contact_lists/0");
         assert_eq!(f.read("contact_lists/0"), None);
         assert!(f.list("ringtones").is_empty());
@@ -761,22 +670,27 @@ mod tests {
 
     #[test]
     fn a_phone_starts_in_setup_without_a_server_and_accounts() {
-        let account = r#"<config><accounts><account id="100" userid="100" authname="100" passwd="x"><host_primary server="pbx.test" port="5060" transport="udp"/></account></accounts></config>"#;
-        let saved = br#"<config><setting id="config_server_url" value="sip:proxy@10.0.0.5:5060" /></config>"#;
-        let http = br#"<config><setting id="config_server_url" value="http://pbx/cfg" /><setting id="config_server_type" value="curl" /></config>"#;
-        // After a factory reset: no configurator.xml, no accounts.
-        assert!(starts_in_setup(&config("<config/>"), None));
+        let mut local = opendeskphone_config::pb::Config::default();
+        local.accounts.get_or_insert_default().items = vec![opendeskphone_config::pb::Account {
+            index: Some(1),
+            username: Some("100".into()),
+            ..Default::default()
+        }];
+        let with_account = Config::of(Model::D60, &Default::default(), &local);
+        let saved = SavedProvisioning {
+            server_url: "sip:proxy@10.0.0.5:5060".into(),
+            ..Default::default()
+        };
+        // After a factory reset: no server, no accounts.
+        assert!(starts_in_setup(&config(&[]), None));
         assert!(starts_in_setup(
-            &config("<config/>"),
-            Some(b"<config>\n</config>\n")
+            &config(&[]),
+            Some(&SavedProvisioning::default())
         ));
-        // A saved DPMA server: the phone goes to it, whatever comes of it.
-        assert!(!starts_in_setup(&config("<config/>"), Some(saved)));
+        // A saved server: the phone goes to it, whatever comes of it.
+        assert!(!starts_in_setup(&config(&[]), Some(&saved)));
         // Accounts of the phone's own.
-        assert_eq!(config(account).accounts().len(), 1);
-        assert!(!starts_in_setup(&config(account), None));
-        // Stock's HTTP provisioning is not a server of ours.
-        assert!(starts_in_setup(&config("<config/>"), Some(http)));
+        assert!(!starts_in_setup(&with_account, None));
     }
 
     #[test]

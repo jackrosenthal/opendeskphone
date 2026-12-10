@@ -29,25 +29,25 @@ import { SettingsCard, type Item } from "./Settings";
 
 // SIP settings shared by every account.
 const sip: Item[] = [
-  { id: "transport_udp_port", label: "UDP port", type: "number", min: 1, max: 65535 },
-  { id: "transport_tcp_port", label: "TCP port", type: "number", min: 1, max: 65535 },
-  { id: "transport_tls_port", label: "TLS port", type: "number", min: 1, max: 65535 },
+  { id: "sip.udp_port", label: "UDP port", type: "number", min: 1, max: 65535 },
+  { id: "sip.tcp_port", label: "TCP port", type: "number", min: 1, max: 65535 },
+  { id: "sip.tls_port", label: "TLS port", type: "number", min: 1, max: 65535 },
   {
-    id: "accept_local_calls",
+    id: "sip.accept_local_calls",
     label: "Accept calls from",
     type: "choice",
     options: [
-      ["any", "Anyone"],
-      ["host", "Registered servers"],
-      ["none", "No one"],
+      ["ACCEPT_LOCAL_CALLS_ANY", "Anyone"],
+      ["ACCEPT_LOCAL_CALLS_HOST", "Registered servers"],
+      ["ACCEPT_LOCAL_CALLS_NONE", "No one"],
     ],
   },
-  { id: "default_dial_plan", label: "Dial plan", type: "text", wide: true },
-  { id: "transport_udp_enabled", label: "UDP", type: "bool" },
-  { id: "transport_tcp_enabled", label: "TCP", type: "bool" },
-  { id: "transport_tls_allowed", label: "TLS", type: "bool" },
-  { id: "allow_insecure_ssl", label: "Allow untrusted TLS certificates", type: "bool" },
-  { id: "enable_check_sync", label: "Allow check-sync", type: "bool" },
+  { id: "sip.default_dial_plan", label: "Dial plan", type: "text", wide: true },
+  { id: "sip.udp_enabled", label: "UDP", type: "bool" },
+  { id: "sip.tcp_enabled", label: "TCP", type: "bool" },
+  { id: "sip.tls_enabled", label: "TLS", type: "bool" },
+  { id: "sip.allow_insecure_tls", label: "Allow untrusted TLS certificates", type: "bool" },
+  { id: "sip.check_sync", label: "Allow check-sync", type: "bool" },
 ];
 
 function Editor({

@@ -9,7 +9,7 @@ use crate::{App, convert, pb};
 use buffa::Enumeration as _;
 use opendeskphone_config::contacts::parse_contacts;
 use opendeskphone_config::view::Transport;
-use opendeskphone_config::{ConfigStore, Element, IdleFunction, IdleSoftkey, Layer, Node};
+use opendeskphone_config::{ConfigStore, Element, IdleFunction, IdleSoftkey, Node};
 use opendeskphone_state::{self as st, Command};
 use std::net::Ipv4Addr;
 use std::sync::Arc;
@@ -19,10 +19,6 @@ fn config_of(app: &App) -> Arc<opendeskphone_config::Config> {
         .lock()
         .unwrap_or_else(|p| p.into_inner())
         .config()
-}
-
-fn flag(b: bool) -> &'static str {
-    if b { "1" } else { "0" }
 }
 
 fn clean(what: &str, s: &str, max: usize) -> Result<(), ConnectError> {
@@ -44,33 +40,17 @@ fn clean(what: &str, s: &str, max: usize) -> Result<(), ConnectError> {
 /// Settings whose values are not sent to the browser.
 fn is_secret(id: &str) -> bool {
     let id = id.to_ascii_lowercase();
-    ["password", "passcode", "secret", "_pin", "psk"]
+    ["password", "passcode", "passphrase", "secret"]
         .iter()
-        .any(|w| id.contains(w))
+        .any(|w| id.rsplit('.').next().is_some_and(|leaf| leaf.contains(w)))
 }
 
 fn valid_setting_id(id: &str) -> bool {
     !id.is_empty()
-        && id.len() <= 128
+        && id.len() <= 256
         && id
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
-}
-
-/// The IDs of the settings a layer holds: those for every network, and
-/// those for the network profile in effect.
-fn layer_ids(c: &ConfigStore, layer: Layer) -> std::collections::HashSet<String> {
-    let cfg = c.config();
-    let network = cfg.selected_network();
-    let mut ids = std::collections::HashSet::new();
-    if let Ok(Some(root)) = c.layer(layer) {
-        ids.extend(
-            root.children_named("setting")
-                .filter(|e| e.attr("network_id").is_none_or(|n| Some(n) == network))
-                .filter_map(|e| e.attr("id").map(str::to_owned)),
-        );
-    }
-    ids
+            .all(|c| c.is_ascii_graphic() && !c.is_ascii_whitespace())
 }
 
 /// The static address in effect, when it is the provisioning server's.
@@ -81,54 +61,39 @@ fn served_static(
         .filter(|s| s.source == opendeskphone_config::SettingSource::Provisioned)
 }
 
-/// The stock settings that say how the phone gets its address.
-const ADDRESSING: [&str; 6] = [
-    "network_enable_dhcp",
-    "network_static_ip_address",
-    "network_subnet_mask",
-    "network_default_gateway",
-    "network_primary_dns_server",
-    "network_secondary_dns_server",
-];
+/// The settings that say how the phone gets its address.
+fn addressing(path: &str) -> bool {
+    path == "network.dhcp" || path.starts_with("network.static_ipv4.")
+}
 
 pub async fn list_settings(
     ctx: Ctx,
     req: pb::ListSettingsRequest,
 ) -> Result<pb::ListSettingsResponse, ConnectError> {
-    with_config(&ctx.app, false, move |c| {
-        let cfg = c.config();
-        // The provisioning server's settings, and those set on the phone,
-        // which replace them unless the server froze its value.
-        let mut served = layer_ids(c, Layer::Configurator);
-        served.extend(layer_ids(c, Layer::Fetched));
-        let local = layer_ids(c, Layer::Ui);
-        let mut settings: Vec<pb::Setting> = cfg
-            .settings()
-            .filter(|(id, _)| id.starts_with(&req.prefix))
-            .map(|(id, value)| {
-                let secret = is_secret(id);
-                pb::Setting {
-                    id: id.to_owned(),
-                    value: if secret {
-                        String::new()
-                    } else {
-                        value.to_owned()
-                    },
-                    frozen: cfg.setting_frozen(id),
-                    secret,
-                    provisioned: served.contains(id)
-                        && (cfg.setting_frozen(id) || !local.contains(id)),
-                }
-            })
-            .collect();
-        settings.sort_by(|a, b| a.id.cmp(&b.id));
-        Ok(pb::ListSettingsResponse {
-            settings,
-            generation: cfg.generation(),
+    let cfg = config_of(&ctx.app);
+    let mut settings: Vec<pb::Setting> = cfg
+        .settings()
+        .into_iter()
+        .filter(|(id, _)| id.starts_with(&req.prefix) && id != ADMIN_PASSWORD)
+        .map(|(id, value)| {
+            let secret = is_secret(&id);
+            pb::Setting {
+                value: if secret { String::new() } else { value },
+                frozen: cfg.locked(&id),
+                secret,
+                provisioned: cfg.source(&id) == opendeskphone_config::SettingSource::Provisioned,
+                id,
+            }
         })
+        .collect();
+    settings.sort_by(|a, b| a.id.cmp(&b.id));
+    Ok(pb::ListSettingsResponse {
+        settings,
+        generation: cfg.generation(),
     })
-    .await
 }
+
+const ADMIN_PASSWORD: &str = "access.admin_password";
 
 pub async fn set_settings(
     ctx: Ctx,
@@ -144,7 +109,7 @@ pub async fn set_settings(
                 ch.id
             )));
         }
-        if ch.id == "login_password" {
+        if ch.id == ADMIN_PASSWORD {
             return Err(ConnectError::invalid_argument(
                 "use ChangePassword to change the web password",
             ));
@@ -307,9 +272,21 @@ pub async fn set_idle_softkeys(
         if c.config().idle_softkeys().locked {
             return Err(super::ssh::locked());
         }
-        let config = c
-            .update_opendeskphone_settings(|s| s.set_idle_softkeys(&list))
-            .map_err(crate::services::config_error)?;
+        // An empty list drops the phone's list.
+        let config = if list.is_empty() {
+            c.unset("display.idle_softkeys")
+                .map_err(crate::services::config_error)?
+        } else {
+            c.update_local(|l| {
+                l.display.get_or_insert_default().idle_softkeys =
+                    opendeskphone_config::pb::IdleSoftkeys {
+                        items: list.iter().map(IdleSoftkey::to_config).collect(),
+                        ..Default::default()
+                    }
+                    .into();
+            })
+            .map_err(crate::services::config_error)?
+        };
         Ok(idle_softkeys(&app, &config))
     })
     .await?;
@@ -370,7 +347,9 @@ pub async fn set_theme(
             return Err(super::ssh::locked());
         }
         let config = c
-            .update_opendeskphone_settings(|s| s.theme = (!id.is_empty()).then_some(id))
+            .update_local(|l| {
+                l.display.get_or_insert_default().theme = (!id.is_empty()).then_some(id);
+            })
             .map_err(crate::services::config_error)?;
         Ok(theme(&config))
     })
@@ -382,14 +361,27 @@ pub async fn set_theme(
 
 // --------------------------------------------------------------- network
 
-/// The stock setting `network_vlan_discovery_mode`, read as the network
-/// subsystem reads it: anything but MANUAL and LLDP is no VLAN.
+/// The view's spelling of the VLAN discovery mode.
 fn vlan_discovery_mode(stored: &str) -> pb::VlanDiscoveryMode {
     match stored.to_ascii_uppercase().as_str() {
         "MANUAL" => pb::VlanDiscoveryMode::Manual,
         "LLDP" => pb::VlanDiscoveryMode::Lldp,
         _ => pb::VlanDiscoveryMode::None,
     }
+}
+
+/// The setting value for a port mode as the view spells it.
+fn port_mode_name(mode: &str) -> Option<&'static str> {
+    Some(match mode {
+        "auto" => "PORT_MODE_AUTO",
+        "10hd" => "PORT_MODE_10_HALF",
+        "10fd" => "PORT_MODE_10_FULL",
+        "100hd" => "PORT_MODE_100_HALF",
+        "100fd" => "PORT_MODE_100_FULL",
+        "1000fd" => "PORT_MODE_1000_FULL",
+        "off" => "PORT_MODE_OFF",
+        _ => return None,
+    })
 }
 
 pub(crate) fn network_settings(app: &App) -> pb::NetworkSettings {
@@ -483,73 +475,106 @@ pub async fn set_network_settings(
             "802.1p priority must be 0 to 7.",
         ));
     }
-    // The stock setting's values.
     let mode = match s.vlan_discovery_mode.as_known() {
-        Some(pb::VlanDiscoveryMode::None) => "NONE",
-        Some(pb::VlanDiscoveryMode::Manual) => "MANUAL",
-        Some(pb::VlanDiscoveryMode::Lldp) => "LLDP",
+        Some(pb::VlanDiscoveryMode::None) => "VLAN_DISCOVERY_NONE",
+        Some(pb::VlanDiscoveryMode::Manual) => "VLAN_DISCOVERY_MANUAL",
+        Some(pb::VlanDiscoveryMode::Lldp) => "VLAN_DISCOVERY_LLDP",
         Some(pb::VlanDiscoveryMode::Unspecified) | None => {
             return Err(ConnectError::invalid_argument("no VLAN discovery mode"));
         }
     };
-    if mode == "MANUAL" && s.vlan_id.is_none() {
+    if mode == "VLAN_DISCOVERY_MANUAL" && s.vlan_id.is_none() {
         return Err(ConnectError::invalid_argument("Enter a voice VLAN ID."));
     }
     for (what, v) in [
         ("The domain", &s.domain),
         ("The NTP server", &s.ntp_server),
         ("The time zone", &s.time_zone),
-        ("The PC port mode", &s.pc_port_mode),
-        ("The LAN port mode", &s.lan_port_mode),
     ] {
         clean(what, v, 255)?;
     }
-    let num = |v: Option<u32>| v.map(|v| v.to_string()).unwrap_or_default();
-    let mut changes: Vec<(&'static str, String)> = vec![
-        ("network_enable_dhcp", flag(s.dhcp).into()),
-        ("network_static_ip_address", s.static_ip.clone()),
-        ("network_subnet_mask", s.subnet_mask.clone()),
-        ("network_default_gateway", s.gateway.clone()),
-        ("network_primary_dns_server", s.primary_dns.clone()),
-        ("network_secondary_dns_server", s.secondary_dns.clone()),
-        ("network_domain_name", s.domain.clone()),
-        ("network_vlan_discovery_mode", mode.to_owned()),
-        ("network_vlan_id", num(s.vlan_id)),
-        ("pc_vlan_id", num(s.pc_vlan_id)),
-        ("pc_qos", s.pc_qos.to_string()),
-        ("sip_dscp", s.sip_dscp.to_string()),
-        ("rtp_dscp", s.rtp_dscp.to_string()),
-        ("sip_qos", s.sip_qos.to_string()),
-        ("rtp_qos", s.rtp_qos.to_string()),
-        ("8021x_passthrough", flag(s.dot1x_passthrough).into()),
-        ("network_ipv6_enabled", flag(s.ipv6_enabled).into()),
+    let port_mode = |what: &str, v: &str| -> Result<Option<String>, ConnectError> {
+        if v.is_empty() {
+            return Ok(None);
+        }
+        port_mode_name(v)
+            .map(|m| Some(m.to_owned()))
+            .ok_or_else(|| ConnectError::invalid_argument(format!("{what} is not a port mode.")))
+    };
+    let text = |v: &str| (!v.is_empty()).then(|| v.to_owned());
+    let num = |v: Option<u32>| v.map(|v| v.to_string());
+    let prefix = (!s.subnet_mask.is_empty()).then(|| {
+        u32::from(s.subnet_mask.parse::<Ipv4Addr>().expect("checked"))
+            .leading_ones()
+            .to_string()
+    });
+    let dns: Vec<String> = [&s.primary_dns, &s.secondary_dns]
+        .into_iter()
+        .filter_map(|d| text(d))
+        .collect();
+    // `None` unsets the setting on the phone.
+    let mut changes: Vec<(&'static str, Option<String>)> = vec![
+        ("network.dhcp", Some(s.dhcp.to_string())),
+        ("network.static_ipv4.address", text(&s.static_ip)),
+        ("network.static_ipv4.prefix_length", prefix),
+        ("network.static_ipv4.gateway", text(&s.gateway)),
+        (
+            "network.static_ipv4.dns",
+            (!dns.is_empty()).then(|| opendeskphone_config::pb::list_text(&dns)),
+        ),
+        ("network.static_ipv4.domain", text(&s.domain)),
+        ("network.vlan.discovery", Some(mode.to_owned())),
+        ("network.vlan.id", num(s.vlan_id)),
+        ("network.vlan.pc_id", num(s.pc_vlan_id)),
+        ("network.vlan.pc_priority", num(Some(s.pc_qos))),
+        ("network.qos.sip_dscp", num(Some(s.sip_dscp))),
+        ("network.qos.rtp_dscp", num(Some(s.rtp_dscp))),
+        ("network.qos.sip_priority", num(Some(s.sip_qos))),
+        ("network.qos.rtp_priority", num(Some(s.rtp_qos))),
+        (
+            "network.dot1x.passthrough",
+            Some(s.dot1x_passthrough.to_string()),
+        ),
+        ("network.ipv6.enabled", Some(s.ipv6_enabled.to_string())),
     ];
     // Left alone when the form sends them empty.
-    for (id, v) in [
-        ("pc_port_mode", &s.pc_port_mode),
-        ("lan_port_mode", &s.lan_port_mode),
-        ("ntp_server", &s.ntp_server),
-        ("time_zone", &s.time_zone),
+    for (path, v) in [
+        (
+            "network.pc_port_mode",
+            port_mode("The PC port mode", &s.pc_port_mode)?,
+        ),
+        (
+            "network.lan_port_mode",
+            port_mode("The LAN port mode", &s.lan_port_mode)?,
+        ),
+        ("time.ntp_server", text(&s.ntp_server)),
+        ("time.time_zone", text(&s.time_zone)),
     ] {
-        if !v.is_empty() {
-            changes.push((id, v.clone()));
+        if v.is_some() {
+            changes.push((path, v));
         }
     }
     with_config(&ctx.app, true, move |c| {
         let cfg = c.config();
         // Write only what differs, so untouched settings stay provisioned
-        // (and frozen ones do not fail the whole save).
-        // While the server's static address is in effect the form shows
-        // it, not the phone's own address settings, which stay as they are.
+        // (and locked ones do not fail the whole save).  While the server's
+        // static address is in effect the form shows it, not the phone's
+        // address settings, which stay as they are.
         let served = served_static(&cfg).is_some();
-        let diff: Vec<(&str, &str)> = changes
-            .iter()
-            .filter(|(id, _)| !(served && ADDRESSING.contains(id)))
-            .filter(|(id, v)| cfg.setting(id).unwrap_or("") != v.as_str())
-            .map(|(id, v)| (*id, v.as_str()))
+        let diff: Vec<(&str, Option<String>)> = changes
+            .into_iter()
+            .filter(|(path, _)| !(served && addressing(path)))
+            .filter(|(path, v)| cfg.get(path) != *v)
             .collect();
-        if !diff.is_empty() {
-            c.set_many(&diff).map_err(crate::services::config_error)?;
+        let set: Vec<(&str, &str)> = diff
+            .iter()
+            .filter_map(|(path, v)| Some((*path, v.as_deref()?)))
+            .collect();
+        if !set.is_empty() {
+            c.set_many(&set).map_err(crate::services::config_error)?;
+        }
+        for (path, _) in diff.iter().filter(|(_, v)| v.is_none()) {
+            c.unset(path).map_err(crate::services::config_error)?;
         }
         Ok(())
     })
@@ -610,10 +635,7 @@ fn account_config(a: &opendeskphone_config::view::Account) -> pb::AccountConfig 
         outbound_proxy: a.outbound_proxy.clone().unwrap_or_default(),
         outbound_port: a.outbound_port.map(u32::from).unwrap_or(0),
         voicemail: a.voicemail.clone().unwrap_or_default(),
-        srtp: primary
-            .media_encryption
-            .as_deref()
-            .is_some_and(|m| m.eq_ignore_ascii_case("sdes")),
+        srtp: primary.srtp,
         reregister_secs: primary.reregister,
     }
 }
@@ -623,26 +645,13 @@ pub async fn list_accounts(
     _req: pb::ListAccountsRequest,
 ) -> Result<pb::ListAccountsResponse, ConnectError> {
     let status = convert::accounts(&ctx.app.store.get::<st::Accounts>());
-    with_config(&ctx.app, false, move |c| {
-        let cfg = c.config();
-        let local =
-            matches!(c.layer(Layer::Ui), Ok(Some(root)) if root.child("accounts").is_some());
-        Ok(pb::ListAccountsResponse {
-            accounts: cfg.accounts().iter().map(account_config).collect(),
-            status,
-            max_accounts: cfg.max_accounts() as u32,
-            local,
-        })
+    let cfg = config_of(&ctx.app);
+    Ok(pb::ListAccountsResponse {
+        accounts: cfg.accounts().iter().map(account_config).collect(),
+        status,
+        max_accounts: cfg.max_accounts() as u32,
+        local: cfg.source("accounts") == opendeskphone_config::SettingSource::Local,
     })
-    .await
-}
-
-fn set_or_remove(e: &mut Element, name: &str, value: &str) {
-    if value.is_empty() {
-        e.remove_attr(name)
-    } else {
-        e.set_attr(name, value)
-    }
 }
 
 fn port(what: &str, p: u32) -> Result<u32, ConnectError> {
@@ -655,12 +664,53 @@ fn port(what: &str, p: u32) -> Result<u32, ConnectError> {
     }
 }
 
-/// Builds the stock `<account>` element for an edited account, starting
-/// from the stored element so attributes this form does not model survive.
-fn account_element(
+fn nonempty(v: &str) -> Option<String> {
+    (!v.is_empty()).then(|| v.to_owned())
+}
+
+fn transport(t: buffa::EnumValue<pb::SipTransport>) -> opendeskphone_config::pb::Transport {
+    use opendeskphone_config::pb::Transport;
+    match transport_name(t) {
+        "tcp" => Transport::TRANSPORT_TCP,
+        "tls" => Transport::TRANSPORT_TLS,
+        _ => Transport::TRANSPORT_UDP,
+    }
+}
+
+/// Fills in a host from the form, keeping what the form does not model.
+fn set_host(
+    h: &mut opendeskphone_config::pb::Host,
+    what: &str,
+    server: &str,
+    p: u32,
+    t: buffa::EnumValue<pb::SipTransport>,
+    srtp: bool,
+) -> Result<(), ConnectError> {
+    let p = match port(what, p)? {
+        0 if transport_name(t) == "tls" => 5061,
+        0 => 5060,
+        p => p,
+    };
+    h.server = Some(server.to_owned());
+    h.port = Some(p);
+    h.transport = Some(transport(t).into());
+    h.media_encryption = Some(
+        if srtp {
+            opendeskphone_config::pb::MediaEncryption::MEDIA_ENCRYPTION_SDES
+        } else {
+            opendeskphone_config::pb::MediaEncryption::MEDIA_ENCRYPTION_NONE
+        }
+        .into(),
+    );
+    Ok(())
+}
+
+/// The account for an edited form, starting from the account in effect so
+/// fields the form does not model survive.
+fn account_message(
     a: &pb::AccountConfig,
-    existing: Option<&opendeskphone_config::view::Account>,
-) -> Result<Element, ConnectError> {
+    existing: Option<&opendeskphone_config::pb::Account>,
+) -> Result<opendeskphone_config::pb::Account, ConnectError> {
     for (what, v) in [
         ("The user name", &a.username),
         ("The authentication name", &a.authname),
@@ -687,98 +737,58 @@ fn account_element(
             a.index + 1
         )));
     }
-    let mut e = existing
-        .map(|x| x.raw.clone())
-        .unwrap_or_else(|| Element::new("account"));
-    e.set_attr("index", &a.index.to_string());
-    e.set_attr("status", flag(a.enabled));
-    e.set_attr("register", flag(a.register));
-    e.set_attr(
-        "account_id",
-        if a.account_id.is_empty() {
-            &a.username
-        } else {
-            &a.account_id
-        },
-    );
-    e.set_attr("username", &a.username);
-    set_or_remove(
-        &mut e,
-        "authname",
-        if a.authname == a.username {
-            ""
-        } else {
-            &a.authname
-        },
-    );
-    if !a.password.is_empty() {
-        e.set_attr("password", &a.password);
-    } else if existing.is_none() {
-        e.set_attr("password", "");
+    let mut e = existing.cloned().unwrap_or_default();
+    e.enabled = Some(a.enabled);
+    e.register = Some(a.register);
+    e.account_id = Some(if a.account_id.is_empty() {
+        a.username.clone()
+    } else {
+        a.account_id.clone()
+    });
+    e.username = Some(a.username.clone());
+    e.authname = if a.authname == a.username {
+        None
+    } else {
+        nonempty(&a.authname)
+    };
+    if !a.password.is_empty() || existing.is_none() {
+        e.password = Some(a.password.clone());
     }
-    set_or_remove(&mut e, "caller_id", &a.display_name);
-    set_or_remove(&mut e, "display", &a.display_name);
-    set_or_remove(&mut e, "line_label", &a.line_label);
-    set_or_remove(&mut e, "voicemail", &a.voicemail);
-    set_or_remove(&mut e, "outbound_proxy", &a.outbound_proxy);
+    e.caller_id = nonempty(&a.display_name);
+    e.display = nonempty(&a.display_name);
+    e.line_label = nonempty(&a.line_label);
+    e.voicemail = nonempty(&a.voicemail);
+    e.outbound_proxy = nonempty(&a.outbound_proxy);
     let out_port = port("The outbound proxy port", a.outbound_port)?;
-    set_or_remove(
-        &mut e,
-        "outbound_port",
-        &if out_port == 0 {
-            String::new()
-        } else {
-            out_port.to_string()
-        },
-    );
-    // The host records carry these; drop account-level copies.
-    for name in ["server", "port", "transport"] {
-        e.remove_attr(name);
-    }
+    e.outbound_port = (out_port != 0).then_some(out_port);
     let reregister = if a.reregister_secs == 0 {
         300
     } else {
         a.reregister_secs.clamp(30, 86_400)
     };
-    {
-        let tls = transport_name(a.transport) == "tls";
-        let p = match port("The server port", a.port)? {
-            0 if tls => 5061,
-            0 => 5060,
-            p => p,
-        };
-        let h = e.child_or_insert("host_primary");
-        h.set_attr("server", &a.server);
-        h.set_attr("port", &p.to_string());
-        h.set_attr("transport", transport_name(a.transport));
-        h.set_attr("reregister", &reregister.to_string());
-        if a.srtp {
-            h.set_attr("media_encryption", "sdes")
-        } else {
-            h.remove_attr("media_encryption")
-        }
-    }
+    let primary = e.primary.get_or_insert_default();
+    set_host(
+        primary,
+        "The server port",
+        &a.server,
+        a.port,
+        a.transport,
+        a.srtp,
+    )?;
+    primary.reregister_seconds = Some(reregister);
     if a.alternate_server.is_empty() {
-        e.remove_children(|c| c.name == "host_alternate");
+        e.alternate = Default::default();
     } else {
-        let tls = transport_name(a.alternate_transport) == "tls";
-        let p = match port("The backup server port", a.alternate_port)? {
-            0 if tls => 5061,
-            0 => 5060,
-            p => p,
-        };
-        let h = e.child_or_insert("host_alternate");
-        h.set_attr("server", &a.alternate_server);
-        h.set_attr("port", &p.to_string());
-        h.set_attr("transport", transport_name(a.alternate_transport));
-        if h.attr("reregister").is_none() {
-            h.set_attr("reregister", &reregister.to_string());
-        }
-        if a.srtp {
-            h.set_attr("media_encryption", "sdes")
-        } else {
-            h.remove_attr("media_encryption")
-        }
+        let alternate = e.alternate.get_or_insert_default();
+        set_host(
+            alternate,
+            "The backup server port",
+            &a.alternate_server,
+            a.alternate_port,
+            a.alternate_transport,
+            a.srtp,
+        )?;
+        alternate.reregister_seconds.get_or_insert(reregister);
     }
     Ok(e)
 }
@@ -789,30 +799,26 @@ pub async fn set_accounts(
 ) -> Result<pb::SetAccountsResponse, ConnectError> {
     with_config(&ctx.app, true, move |c| {
         let cfg = c.config();
-        let existing = cfg.accounts();
+        let existing = &cfg.effective().accounts.items;
         let max = cfg.max_accounts() as u32;
-        let mut seen = std::collections::HashSet::new();
-        let mut elements = Vec::new();
-        let mut accounts = req.accounts.clone();
-        accounts.sort_by_key(|a| a.index);
-        for a in &accounts {
+        let mut items: Vec<opendeskphone_config::pb::Account> = Vec::new();
+        for a in &req.accounts {
             if a.index >= max {
                 return Err(ConnectError::invalid_argument(format!(
                     "This model supports {max} accounts."
                 )));
             }
-            if !seen.insert(a.index) {
+            let line = a.index + 1;
+            if items.iter().any(|i| i.index == Some(line)) {
                 return Err(ConnectError::invalid_argument(format!(
-                    "account {} is given twice",
-                    a.index + 1
+                    "account {line} is given twice"
                 )));
             }
-            elements.push(account_element(
-                a,
-                existing.iter().find(|e| e.index == a.index),
-            )?);
+            let mut item = account_message(a, existing.iter().find(|e| e.index == Some(line)))?;
+            item.index = Some(line);
+            items.push(item);
         }
-        c.set_local_accounts(&elements)
+        c.set_local_accounts(items)
             .map_err(crate::services::config_error)?;
         Ok(pb::SetAccountsResponse {})
     })
@@ -832,6 +838,14 @@ pub async fn clear_local_accounts(
 }
 
 // -------------------------------------------------------------- contacts
+
+fn set_or_remove(e: &mut Element, name: &str, value: &str) {
+    if value.is_empty() {
+        e.remove_attr(name)
+    } else {
+        e.set_attr(name, value)
+    }
+}
 
 fn list_name(name: &str) -> Result<(), ConnectError> {
     let ok = !name.is_empty()

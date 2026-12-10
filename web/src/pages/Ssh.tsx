@@ -55,14 +55,14 @@ export function WebSwitch() {
     onError,
     onSuccess: () => (onError(undefined), setAsking(false), list.refetch()),
   });
-  const setting = list.data?.settings.find((s) => s.id === "web_ui_enabled");
+  const setting = list.data?.settings.find((s) => s.id === "access.web_ui_enabled");
   const on = setting
     ? setting.value === "1" ||
       setting.value.toLowerCase() === "true" ||
       setting.value.toLowerCase() === "yes"
     : true;
   const save = (v: boolean) =>
-    set.mutate({ changes: [{ id: "web_ui_enabled", value: v ? "1" : "0" }] });
+    set.mutate({ changes: [{ id: "access.web_ui_enabled", value: v ? "true" : "false" }] });
   return (
     <>
       <ErrorNote error={error ?? list.error} />

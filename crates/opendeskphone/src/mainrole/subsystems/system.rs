@@ -128,7 +128,6 @@ pub fn start(ctx: &Context, parts: Parts) {
 
 async fn config_domain(ctx: Context, config: Option<SharedConfig>, hub: ConfigHub) {
     let rx = ctx.store.handle(Domain::Config);
-    let read_only = !super::stock_writes_allowed(&ctx);
     while let Some(envelope) = rx.next().await {
         let (cmd, responder) = envelope.split();
         let Some(config) = &config else {
@@ -137,35 +136,26 @@ async fn config_domain(ctx: Context, config: Option<SharedConfig>, hub: ConfigHu
             )));
             continue;
         };
-        // Every one of these writes nvdata (the merged `config.xml` at the
-        // least), and a JFFS2 write can take long when the volume collects
-        // garbage: they run on the blocking pool, not on the runtime thread
-        // that carries the network and the heartbeat.
+        // These run on the blocking pool, not on the runtime thread that
+        // carries the network and the heartbeat: a reload makes subscribers
+        // read contact lists from nvdata.
         let result = match cmd {
             Command::ReloadConfig | Command::ReloadContacts => {
-                // (Contact lists are read from disk by their users; a reload
-                // of the merge picks up changed sources.)
-                write_config(config, |store| store.reload()).await
+                // Contact lists are read from disk by their users: a new
+                // generation makes them look again.
+                write_config(config, |store| Ok(store.reload())).await
             }
             Command::SetSettings { settings } => {
-                if read_only && settings.iter().any(|(id, _)| !id.starts_with("open_")) {
-                    Err(CommandError::Denied(
-                        "this image leaves stock-owned nvdata files untouched; settings cannot be saved".into(),
-                    ))
-                } else {
-                    write_config(config, move |store| {
-                        let pairs: Vec<(&str, &str)> = settings
-                            .iter()
-                            .map(|(a, b)| (a.as_str(), b.as_str()))
-                            .collect();
-                        store.set_many(&pairs)
-                    })
-                    .await
-                }
+                write_config(config, move |store| {
+                    let pairs: Vec<(&str, &str)> = settings
+                        .iter()
+                        .map(|(a, b)| (a.as_str(), b.as_str()))
+                        .collect();
+                    store.set_many(&pairs)
+                })
+                .await
             }
             Command::SetTheme { name } => {
-                // One of Open Desk Phone's own settings: its file is not one
-                // of stock's, so a read-only image saves it too.
                 let locked = config.lock().unwrap().config().theme().locked;
                 if locked {
                     Err(CommandError::Denied(
@@ -174,8 +164,9 @@ async fn config_domain(ctx: Context, config: Option<SharedConfig>, hub: ConfigHu
                 } else {
                     let name = name.trim().to_ascii_lowercase();
                     write_config(config, move |store| {
-                        store.update_opendeskphone_settings(|s| {
-                            s.theme = (!name.is_empty()).then_some(name)
+                        store.update_local(|c| {
+                            c.display.get_or_insert_default().theme =
+                                (!name.is_empty()).then_some(name)
                         })
                     })
                     .await
@@ -227,16 +218,14 @@ pub async fn write_config<T: Send + 'static>(
     })
 }
 
-/// A change the store turns away (a frozen setting, or one that is not
-/// stock's) is refused, as a change on a read-only image is: nothing was
-/// merged, so it is not the failed merge that `ConfigInfo::error` reports.
+/// A change the store turns away (a locked setting, or a path or value that
+/// is not one) is refused: it is not a failure that `ConfigInfo::error`
+/// reports.
 fn command_error(e: opendeskphone_config::ConfigError) -> CommandError {
     use opendeskphone_config::ConfigError;
     match e {
-        ConfigError::Frozen(_) | ConfigError::NotAStockSetting(_) => {
-            CommandError::Denied(e.to_string())
-        }
-        e => CommandError::Failed(e.to_string()),
+        ConfigError::Io(_) => CommandError::Failed(e.to_string()),
+        e => CommandError::Denied(e.to_string()),
     }
 }
 
@@ -291,12 +280,18 @@ async fn network_domain(
                 match super::net::wifi_to_save(&merged, ssid, security, passphrase, hidden, ipv4) {
                     Ok(network) => {
                         let ssid = network.ssid.clone();
-                        // Settings of Open Desk Phone's own: a read-only image
-                        // saves them too.
                         let saved = write_config(config, move |store| {
                             let mut added = false;
-                            let cfg = store.update_opendeskphone_settings(|s| {
-                                added = s.save_wifi_network(&network)
+                            let cfg = store.update_local(|c| {
+                                let list = &mut c.wifi.get_or_insert_default().networks;
+                                let entry = network.to_config();
+                                match list.iter_mut().find(|n| n.ssid == entry.ssid) {
+                                    Some(n) => *n = entry,
+                                    None => {
+                                        list.push(entry);
+                                        added = true;
+                                    }
+                                }
                             })?;
                             Ok((cfg, added))
                         })
@@ -315,15 +310,15 @@ async fn network_domain(
             Command::WifiForget { ssid } => {
                 let config = config.as_ref().unwrap();
                 let merged = config.lock().unwrap().config();
-                if merged
-                    .opendeskphone_settings()
-                    .local_wifi_networks()
-                    .iter()
-                    .any(|n| n.ssid == ssid)
-                {
+                if merged.wifi_networks().iter().any(|n| {
+                    n.ssid == ssid && n.source == opendeskphone_config::SettingSource::Local
+                }) {
                     write_config(config, move |store| {
-                        store.update_opendeskphone_settings(|s| {
-                            s.forget_wifi_network(&ssid);
+                        store.update_local(|c| {
+                            c.wifi
+                                .get_or_insert_default()
+                                .networks
+                                .retain(|n| n.ssid.as_deref() != Some(ssid.as_str()))
                         })
                     })
                     .await
@@ -649,8 +644,7 @@ mod tests {
         ctx.sim = true;
         let nv = Nvdata::new(dir.path().join("nvdata"));
         nv.ensure_layout().unwrap();
-        let store = ConfigStore::open(nv, opendeskphone_config::Model::D60, dir.path().join("tmp"))
-            .unwrap();
+        let store = ConfigStore::open(nv, opendeskphone_config::Model::D60).unwrap();
         let config: SharedConfig = Arc::new(Mutex::new(store));
         tokio::spawn(config_domain(
             ctx.clone(),
@@ -663,18 +657,17 @@ mod tests {
             settings: vec![(id.into(), value.into())],
         };
 
-        // The image's default ringtone is frozen in the base layer.
-        let r = ctx.store.send(set("default_ringtone", "Acheron")).await;
+        let r = ctx.store.send(set("audio.no_such_setting", "1")).await;
         assert!(matches!(r, Err(CommandError::Denied(_))), "{r:?}");
-        let r = ctx.store.send(set("opendeskphone_theme", "dusk")).await;
+        let r = ctx.store.send(set("audio.ringer_volume", "loud")).await;
         assert!(matches!(r, Err(CommandError::Denied(_))), "{r:?}");
         assert_eq!(ctx.store.get::<ConfigInfo>().error, "");
         assert_eq!(
-            ctx.store.send(set("active_ringtone", "Acheron")).await,
+            ctx.store.send(set("audio.ringtone", "Acheron")).await,
             Ok(Reply::Done)
         );
         assert_eq!(
-            config.lock().unwrap().get("active_ringtone").as_deref(),
+            config.lock().unwrap().get("audio.ringtone").as_deref(),
             Some("Acheron")
         );
     }

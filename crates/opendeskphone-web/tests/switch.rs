@@ -1,8 +1,8 @@
-//! The run-time switches of the web server: web configuration
+//! The run-time         c.        c.set("access.mcp_enabled", "true").unwrap();et("access.metrics_enabled", "true").unwrap();witches of the web server: web configuration
 //! (`web_ui_enabled`), the metrics endpoint (`metrics_enabled`), and the
 //! MCP server (`mcp_enabled`).  The server listens in every combination.
 
-use opendeskphone_config::{ConfigStore, Nvdata};
+use opendeskphone_config::{ConfigStore, Nvdata, phone_config};
 use opendeskphone_state::{Command, Domain, Model, Reply, Store};
 use opendeskphone_web::{WebOptions, WebServer, WebSwitch};
 use serde_json::{Value, json};
@@ -38,8 +38,7 @@ async fn phone(prepare: impl FnOnce(&mut ConfigStore)) -> Phone {
     ));
     let nv = Nvdata::new(dir.join("nvdata"));
     nv.ensure_layout().unwrap();
-    let mut config =
-        ConfigStore::open(nv, opendeskphone_config::Model::D60, dir.join("tmp")).unwrap();
+    let mut config = ConfigStore::open(nv, opendeskphone_config::Model::D60).unwrap();
     prepare(&mut config);
     let switch = WebSwitch::from_config(&config.config());
     let config = Arc::new(Mutex::new(config));
@@ -72,13 +71,21 @@ impl Phone {
         self.switch.follow(&self.config.lock().unwrap().config());
     }
 
-    fn provision(&self, settings: &str) {
+    fn provision(&self, settings: &[(&str, &str)], locked: &[&str]) {
         self.config
             .lock()
             .unwrap()
-            .apply_fetched(&format!("<config>{settings}</config>"))
-            .unwrap();
+            .set_provisioned(phone_config(settings, locked).unwrap());
         self.follow();
+    }
+
+    /// A setting as the phone keeps it, apart from the server's.
+    fn local(&self, path: &str) -> Option<String> {
+        use buffa::Message as _;
+        use opendeskphone_config::pb::Fields as _;
+        let record = self.config.lock().unwrap().local_record()?;
+        let local = opendeskphone_config::nvstore::Local::decode_from_slice(&record).unwrap();
+        local.config.as_option()?.get_path(path).unwrap()
     }
 }
 
@@ -328,24 +335,23 @@ async fn assert_metrics(addr: SocketAddr, served: bool) {
     assert_eq!(r.status, if served { 200 } else { 404 });
 }
 
-const WEB_OFF: &str = r#"<setting id="web_ui_enabled" value="0"/>"#;
-const WEB_ON: &str = r#"<setting id="web_ui_enabled" value="1"/>"#;
-const METRICS_OFF: &str = r#"<setting id="opendeskphone_metrics_enabled" value="0"/>"#;
+const WEB_OFF: (&str, &str) = ("access.web_ui_enabled", "false");
+const WEB_ON: (&str, &str) = ("access.web_ui_enabled", "true");
+const METRICS_OFF: (&str, &str) = ("access.metrics_enabled", "false");
 
 /// All four combinations, each as the state the server starts in.
 #[tokio::test]
 async fn four_combinations_at_start() {
     for (web, metrics) in [(true, true), (true, false), (false, true), (false, false)] {
         let p = phone(|c| {
-            let mut settings = String::new();
+            let mut settings = Vec::new();
             if !web {
-                settings.push_str(WEB_OFF);
+                settings.push(WEB_OFF);
             }
             if !metrics {
-                settings.push_str(METRICS_OFF);
+                settings.push(METRICS_OFF);
             }
-            c.apply_fetched(&format!("<config>{settings}</config>"))
-                .unwrap();
+            c.set_provisioned(phone_config(&settings, &[]).unwrap());
         })
         .await;
         assert_eq!(
@@ -402,7 +408,7 @@ async fn switching_at_run_time() {
     );
 
     // Web configuration off (as provisioning does it); metrics stay.
-    p.provision(WEB_OFF);
+    p.provision(&[WEB_OFF], &[]);
     assert_closed(p.addr, Some(&first)).await;
     assert_metrics(p.addr, true).await;
     let ended = tokio::time::timeout(Duration::from_secs(5), async {
@@ -420,13 +426,13 @@ async fn switching_at_run_time() {
     );
 
     // Metrics off as well.
-    p.provision(&format!("{WEB_OFF}{METRICS_OFF}"));
+    p.provision(&[WEB_OFF, METRICS_OFF], &[]);
     assert_closed(p.addr, Some(&first)).await;
     assert_metrics(p.addr, false).await;
 
     // Web configuration back on, metrics still off.  The session from
     // before does not come back; a new login works.
-    p.provision(&format!("{WEB_ON}{METRICS_OFF}"));
+    p.provision(&[WEB_ON, METRICS_OFF], &[]);
     let r = post(
         p.addr,
         Some(&first),
@@ -462,11 +468,7 @@ async fn switching_at_run_time() {
         r.json()["metricsEnabled"],
         json!({ "value": true, "source": "SETTING_SOURCE_LOCAL" })
     );
-    assert!(
-        std::fs::read_to_string(p.dir.join("nvdata/opendeskphone/settings.txtpb"))
-            .unwrap()
-            .contains("metrics_enabled: true")
-    );
+    assert_eq!(p.local("access.metrics_enabled").as_deref(), Some("true"));
     assert_metrics(p.addr, true).await;
     // And off again the same way.
     let r = post(
@@ -492,14 +494,13 @@ async fn switching_at_run_time() {
 #[tokio::test]
 async fn frozen_provisioned_metrics_setting() {
     let p = phone(|c| {
-        c.update_opendeskphone_settings(|s| s.metrics_enabled = Some(true))
-            .unwrap();
+        c.set("access.metrics_enabled", "true").unwrap();
     })
     .await;
     let s = assert_open(p.addr).await;
     assert_metrics(p.addr, true).await;
 
-    p.provision(r#"<setting id="opendeskphone_metrics_enabled" value="0" conflict="freeze"/>"#);
+    p.provision(&[METRICS_OFF], &["access.metrics_enabled"]);
     assert_metrics(p.addr, false).await;
     let r = post(
         p.addr,
@@ -526,7 +527,10 @@ async fn frozen_provisioned_metrics_setting() {
     assert_metrics(p.addr, false).await;
 
     // Frozen on: it cannot be turned off here either.
-    p.provision(r#"<setting id="opendeskphone_metrics_enabled" value="1" conflict="freeze"/>"#);
+    p.provision(
+        &[("access.metrics_enabled", "true")],
+        &["access.metrics_enabled"],
+    );
     assert_metrics(p.addr, true).await;
     let r = post(
         p.addr,
@@ -539,7 +543,7 @@ async fn frozen_provisioned_metrics_setting() {
     assert_metrics(p.addr, true).await;
 
     // The server lets go: the local value applies again.
-    p.provision("");
+    p.provision(&[], &[]);
     assert_metrics(p.addr, true).await;
     let r = post(
         p.addr,
@@ -623,10 +627,6 @@ async fn built_in_apps_are_switched_off_and_on() {
             .await
         }
     };
-    let file = || {
-        std::fs::read_to_string(p.dir.join("nvdata/opendeskphone/settings.txtpb"))
-            .unwrap_or_default()
-    };
 
     // The list of apps carries the ones that are off, in one order.
     let r = post(
@@ -677,7 +677,13 @@ async fn built_in_apps_are_switched_off_and_on() {
         r.json()["disabledApps"],
         json!({ "apps": [{ "name": "calendar" }, { "name": "parking" }], "source": "SETTING_SOURCE_LOCAL" })
     );
-    assert!(file().contains("disabled_apps {\n  apps {\n    name: \"calendar\"\n  }\n  apps {\n    name: \"parking\"\n  }\n}\n"));
+    assert_eq!(
+        (
+            p.local("apps.calendar.disabled").as_deref(),
+            p.local("apps.parking.disabled").as_deref()
+        ),
+        (Some("true"), Some("true"))
+    );
     // Only built-in apps.
     assert_eq!(set("extra", false).await.status, 404);
     assert_eq!(set("nope", false).await.status, 404);
@@ -688,10 +694,16 @@ async fn built_in_apps_are_switched_off_and_on() {
         r.json()["disabledApps"],
         json!({ "source": "SETTING_SOURCE_DEFAULT" })
     );
-    assert!(!file().contains("disabled_apps"));
+    assert_eq!(
+        (
+            p.local("apps.calendar.disabled"),
+            p.local("apps.parking.disabled")
+        ),
+        (None, None)
+    );
 
     // Over a provisioned list, switching the app on is a local, empty list.
-    p.provision(r#"<setting id="opendeskphone_disabled_apps" value="calendar"/>"#);
+    p.provision(&[("apps.calendar.disabled", "true")], &[]);
     let r = post(
         p.addr,
         Some(&s),
@@ -708,10 +720,10 @@ async fn built_in_apps_are_switched_off_and_on() {
         r.json()["disabledApps"],
         json!({ "source": "SETTING_SOURCE_LOCAL" })
     );
-    assert!(file().contains("disabled_apps {}\n"));
+    assert_eq!(p.local("apps.calendar.disabled").as_deref(), Some("false"));
 
     // Frozen by the server: it cannot be changed here.
-    p.provision(r#"<setting id="opendeskphone_disabled_apps" value="parking" conflict="freeze"/>"#);
+    p.provision(&[("apps.parking.disabled", "true")], &["apps"]);
     let r = set("parking", true).await;
     assert_eq!(
         (r.status, r.json()["code"].as_str().map(str::to_owned)),
@@ -730,7 +742,7 @@ async fn built_in_apps_are_switched_off_and_on() {
     );
 }
 
-const MCP_ON: &str = r#"<setting id="opendeskphone_mcp_enabled" value="1"/>"#;
+const MCP_ON: (&str, &str) = ("access.mcp_enabled", "true");
 
 async fn mcp(addr: SocketAddr, password: Option<&str>, body: Value) -> Resp {
     let auth = password.map(|p| format!("Bearer {p}"));
@@ -777,7 +789,7 @@ async fn mcp_switch() {
     assert_eq!(mcp_initialize(p.addr, None).await.status, 404);
     assert_eq!(get(p.addr, "/mcp").await.status, 404);
 
-    p.provision(&format!("{WEB_OFF}{MCP_ON}"));
+    p.provision(&[WEB_OFF, MCP_ON], &[]);
     assert_closed(p.addr, None).await;
     let r = mcp_initialize(p.addr, None).await;
     assert_eq!(r.status, 200, "{}", r.text());
@@ -797,7 +809,7 @@ async fn mcp_switch() {
     assert_eq!(r.status, 403);
 
     // Switched off from the web interface, in effect at once.
-    p.provision(MCP_ON);
+    p.provision(&[MCP_ON], &[]);
     let s = assert_open(p.addr).await;
     let r = post(
         p.addr,
@@ -818,8 +830,7 @@ async fn mcp_switch() {
 #[tokio::test]
 async fn mcp_password() {
     let p = phone(|c| {
-        c.update_opendeskphone_settings(|s| s.mcp_enabled = Some(true))
-            .unwrap();
+        c.set("access.mcp_enabled", "true").unwrap();
     })
     .await;
     let s = assert_open(p.addr).await;
@@ -862,7 +873,8 @@ async fn mcp_password() {
 
     // A frozen provisioned password: in effect, and not changeable here.
     p.provision(
-        r#"<setting id="opendeskphone_mcp_password" value="provisioned" conflict="freeze"/>"#,
+        &[MCP_ON, ("access.mcp_password", "provisioned")],
+        &["access.mcp_password"],
     );
     assert_eq!(mcp_initialize(p.addr, None).await.status, 401);
     assert_eq!(
@@ -883,7 +895,7 @@ async fn mcp_password() {
     assert_eq!(r.json()["mcpServer"]["passwordLocked"], true);
     assert_eq!(set("mine").await.json()["code"], "failed_precondition");
 
-    p.provision(r#"<setting id="opendeskphone_mcp_enabled" value="1" conflict="freeze"/>"#);
+    p.provision(&[MCP_ON], &["access.mcp_enabled"]);
     let r = post(
         p.addr,
         Some(&s),
@@ -897,8 +909,7 @@ async fn mcp_password() {
 #[tokio::test]
 async fn mcp_tools() {
     let p = phone(|c| {
-        c.apply_fetched(&format!("<config>{MCP_ON}</config>"))
-            .unwrap();
+        c.set_provisioned(phone_config(&[MCP_ON], &[]).unwrap());
     })
     .await;
     let rx = p.store.handle(Domain::Alarms);
@@ -938,24 +949,29 @@ async fn mcp_tools() {
     assert!(err);
     assert_eq!(r, "Time must be between 00:00 and 23:59.");
 
-    // The MCP server's own settings are not stock settings.
+    // The access settings are changed only from the web UI.
     let (r, err) = mcp_call(
         p.addr,
         "set_settings",
-        json!({ "changes": [{ "id": "opendeskphone_mcp_password", "value": "" }] }),
+        json!({ "changes": [{ "id": "access.mcp_password", "value": "" }] }),
     )
     .await;
     assert!(err, "{r}");
     let (r, err) = mcp_call(
         p.addr,
         "set_settings",
-        json!({ "changes": [{ "id": "ringtone", "value": "Chimes" }] }),
+        json!({ "changes": [{ "id": "audio.ringtone", "value": "Chimes" }] }),
     )
     .await;
     assert!(!err, "{r}");
-    let (r, _) = mcp_call(p.addr, "list_settings", json!({ "prefix": "ringtone" })).await;
+    let (r, _) = mcp_call(
+        p.addr,
+        "list_settings",
+        json!({ "prefix": "audio.ringtone" }),
+    )
+    .await;
     assert_eq!(
         r["settings"],
-        json!([{ "id": "ringtone", "value": "Chimes" }])
+        json!([{ "id": "audio.ringtone", "value": "Chimes" }])
     );
 }

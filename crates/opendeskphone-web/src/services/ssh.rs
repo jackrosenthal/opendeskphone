@@ -1,7 +1,6 @@
 //! `SshService` (the SSH server's switch and its authorized keys), the
 //! provisioned-firmware policy of `FirmwareService`, and the serial console,
-//! metrics, and MCP server settings of `SystemService`: Open Desk Phone's own
-//! settings, which live in `/nvdata/opendeskphone/settings.txtpb`.
+//! metrics, and MCP server settings of `SystemService`.
 
 use super::{config_error, with_config};
 use crate::http::Ctx;
@@ -110,7 +109,7 @@ pub async fn set_ssh_enabled(
             // implementation takes it.
             Some(_) => Ok(()),
             None => c
-                .update_opendeskphone_settings(|s| s.ssh_enabled = Some(enabled))
+                .set("access.ssh_enabled", &enabled.to_string())
                 .map(|_| ())
                 .map_err(config_error),
         }
@@ -233,7 +232,7 @@ pub async fn set_provisioned_firmware_policy(
             return Err(locked());
         }
         let config = c
-            .update_opendeskphone_settings(|s| s.ignore_provisioned_firmware = Some(ignore))
+            .set("provisioning.ignore_firmware", &ignore.to_string())
             .map_err(config_error)?;
         Ok(bool_setting(config.ignore_provisioned_firmware()))
     })
@@ -268,7 +267,7 @@ pub async fn set_serial_console(
             return Err(locked());
         }
         let config = c
-            .update_opendeskphone_settings(|s| s.serial_console = Some(on))
+            .set("access.serial_console", &on.to_string())
             .map_err(config_error)?;
         Ok(bool_setting(config.serial_console()))
     })
@@ -309,7 +308,7 @@ pub async fn set_metrics_enabled(
             return Err(locked());
         }
         let config = c
-            .update_opendeskphone_settings(|s| s.metrics_enabled = Some(on))
+            .set("access.metrics_enabled", &on.to_string())
             .map_err(config_error)?;
         // In effect at once, whoever else follows the configuration.
         switch.follow(&config);
@@ -359,7 +358,7 @@ pub async fn set_mcp_enabled(
             return Err(locked());
         }
         let config = c
-            .update_opendeskphone_settings(|s| s.mcp_enabled = Some(on))
+            .set("access.mcp_enabled", &on.to_string())
             .map_err(config_error)?;
         switch.follow(&config);
         Ok(mcp_server(&config))
@@ -398,7 +397,7 @@ pub async fn set_mcp_password(
         // Empty is stored, not unset: a local empty password wins over an
         // ordinary provisioned one.
         let config = c
-            .update_opendeskphone_settings(|s| s.mcp_password = Some(password))
+            .set("access.mcp_password", &password)
             .map_err(config_error)?;
         Ok(mcp_server(&config))
     })

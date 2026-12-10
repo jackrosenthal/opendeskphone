@@ -1,14 +1,13 @@
 //! HTTPS: a device-generated self-signed certificate (P-256, pure Rust)
 //! and the rustls server configuration on the RustCrypto provider.
 
-use opendeskphone_config::Nvdata;
-use opendeskphone_config::nvdata::{TLS_CERT_FILE, TLS_KEY_FILE};
+use opendeskphone_config::ConfigStore;
 use p256::ecdsa::{DerSignature, SigningKey};
 use p256::pkcs8::{DecodePrivateKey, EncodePrivateKey};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use std::io;
 use std::str::FromStr;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use x509_cert::builder::profile::BuilderProfile;
 use x509_cert::builder::{self, Builder, CertificateBuilder};
@@ -127,28 +126,41 @@ fn self_signed(key: &SigningKey, hostname: &str) -> io::Result<Vec<u8>> {
     cert.to_der().map_err(err)
 }
 
-/// Loads the key and certificate from [`TLS_KEY_FILE`] and [`TLS_CERT_FILE`],
-/// or makes new ones and writes them there.
-pub(crate) fn key_and_cert(nv: &Nvdata, hostname: &str) -> io::Result<(Vec<u8>, Vec<u8>)> {
-    if let (Some(key), Some(cert)) = (nv.read(TLS_KEY_FILE)?, nv.read(TLS_CERT_FILE)?) {
-        if SigningKey::from_pkcs8_der(&key).is_ok() && !cert.is_empty() {
-            return Ok((key, cert));
+/// Loads the key and certificate from the identity record, or makes new
+/// ones and keeps them there.
+pub(crate) fn key_and_cert(
+    store: &Mutex<ConfigStore>,
+    hostname: &str,
+) -> io::Result<(Vec<u8>, Vec<u8>)> {
+    let lock = || store.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some(id) = lock().identity()
+        && !id.web_key_der.is_empty()
+    {
+        if SigningKey::from_pkcs8_der(&id.web_key_der).is_ok() && !id.web_certificate_der.is_empty()
+        {
+            return Ok((id.web_key_der, id.web_certificate_der));
         }
         log::warn!("stored HTTPS key is unreadable; generating a new one");
     }
     let key = new_key()?;
     let cert = self_signed(&key, hostname)?;
     let key_der = key.to_pkcs8_der().map_err(err)?.as_bytes().to_vec();
-    nv.write_private(TLS_KEY_FILE, &key_der)?;
-    nv.write(TLS_CERT_FILE, &cert)?;
+    lock().update_identity(|id| {
+        id.web_key_der = key_der.clone();
+        id.web_certificate_der = cert.clone();
+        id.web_certificate_address.clear();
+    });
     log::info!("generated a new HTTPS certificate");
     Ok((key_der, cert))
 }
 
 /// The rustls configuration: RustCrypto provider, TLS 1.2 and 1.3, no
 /// client certificates.
-pub(crate) fn server_config(nv: &Nvdata, hostname: &str) -> io::Result<Arc<rustls::ServerConfig>> {
-    let (key, cert) = key_and_cert(nv, hostname)?;
+pub(crate) fn server_config(
+    store: &Mutex<ConfigStore>,
+    hostname: &str,
+) -> io::Result<Arc<rustls::ServerConfig>> {
+    let (key, cert) = key_and_cert(store, hostname)?;
     let provider = Arc::new(rustls_rustcrypto::provider());
     let mut cfg = rustls::ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
@@ -166,18 +178,19 @@ pub(crate) fn server_config(nv: &Nvdata, hostname: &str) -> io::Result<Arc<rustl
 #[cfg(test)]
 mod tests {
     use super::*;
+    use opendeskphone_config::{Model, Nvdata};
 
-    fn nvdata() -> (tempfile::TempDir, Nvdata) {
+    fn store() -> (tempfile::TempDir, Mutex<ConfigStore>) {
         let dir = tempfile::tempdir().unwrap();
-        let nv = Nvdata::new(dir.path());
-        (dir, nv)
+        let store = ConfigStore::open(Nvdata::new(dir.path()), Model::D60).unwrap();
+        (dir, Mutex::new(store))
     }
 
     #[test]
     fn generates_once_and_reuses() {
-        let (_dir, nv) = nvdata();
-        let (k1, c1) = key_and_cert(&nv, "d60-test").unwrap();
-        let (k2, c2) = key_and_cert(&nv, "other").unwrap();
+        let (_dir, store) = store();
+        let (k1, c1) = key_and_cert(&store, "d60-test").unwrap();
+        let (k2, c2) = key_and_cert(&store, "other").unwrap();
         assert_eq!(k1, k2);
         assert_eq!(c1, c2);
         // The certificate parses and names the host.
@@ -189,25 +202,17 @@ mod tests {
                 .to_string()
                 .contains("d60-test")
         );
-        server_config(&nv, "d60-test").unwrap();
-        // Only root may read the key.
-        use std::os::unix::fs::PermissionsExt;
-        assert_eq!(
-            std::fs::metadata(nv.path(TLS_KEY_FILE))
-                .unwrap()
-                .permissions()
-                .mode()
-                & 0o777,
-            0o600
-        );
+        server_config(&store, "d60-test").unwrap();
     }
 
     #[test]
     fn replaces_damaged_key() {
-        let (_dir, nv) = nvdata();
-        nv.write(TLS_KEY_FILE, b"junk").unwrap();
-        nv.write(TLS_CERT_FILE, b"junk").unwrap();
-        let (k, _) = key_and_cert(&nv, "x").unwrap();
+        let (_dir, store) = store();
+        store.lock().unwrap().update_identity(|id| {
+            id.web_key_der = b"junk".to_vec();
+            id.web_certificate_der = b"junk".to_vec();
+        });
+        let (k, _) = key_and_cert(&store, "x").unwrap();
         assert!(SigningKey::from_pkcs8_der(&k).is_ok());
     }
 }

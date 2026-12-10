@@ -27,16 +27,15 @@ opendeskphone_ssh_authorized_key=ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAaaaaaaaaa
 
 See [Open Desk Phone options](../open-dpma/opendeskphone-options.md#opendeskphone_ssh_enabled).
 
-### Settings file
+### Console
 
-From an open shell, e.g., on the serial console, set `ssh_enabled: true` in `/nvdata/opendeskphone/settings.txtpb`, the file where the web interface stores the setting, one field per line.  Then reload the configuration.  If the file has no `ssh_enabled` line:
+From an open shell, e.g., on the serial console:
 
 ```sh
-echo 'ssh_enabled: true' >> /nvdata/opendeskphone/settings.txtpb
-dphone config reload
+dphone config set access.ssh_enabled true
 ```
 
-If the file has the line, change the value instead of adding a second line.  The serial console's field is `serial_console: true`.
+The serial console's setting is `access.serial_console`.
 
 ### Login
 

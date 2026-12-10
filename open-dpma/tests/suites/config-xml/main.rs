@@ -136,6 +136,7 @@ fn config(ctx: &mut Ctx) -> Result<()> {
             && doc.contains_str("<setting id=\"rtp_qos\" value=\"5\" network_id=\"network1\"/>\n"),
         find_all(&doc, "<setting id=\"rtp_qos\"").join(" | "),
     );
+    checksums(ctx)?;
     opendeskphone_options(ctx)?;
     let doc = document(ctx, "dpmadev config cfgphone D65")?;
     ctx.c.check(
@@ -188,46 +189,6 @@ fn migration(ctx: &mut Ctx) -> Result<()> {
     Ok(())
 }
 
-/// Open Desk Phone's settings as `fullphone` sets them: the yes/no settings,
-/// the MCP server's password (escaped), the static address with its gateway
-/// and DNS servers (the values that are not addresses are left out, and a
-/// list with one is left out whole), the disabled apps (a list with something that is not an app name is left out
-/// whole), the idle softkeys (a list with something that is neither a
-/// function nor an app is left out whole), the theme (a value that is
-/// not a name is left out, and the name is in lower case), and
-/// the two acceptable keys of the six configured (a duplicate, a private
-/// key header, a line with options, and a short blob are left out).  Each
-/// setting is frozen, so that a value set on the phone does not go before
-/// the configuration's.  The Wi-Fi networks follow the keys: three of the
-/// six configured (a repeated SSID, a short passphrase, and a gateway
-/// without an address are left out).
-const OPENDESKPHONE_SETTINGS: &str = concat!(
-    "<setting id=\"opendeskphone_ssh_enabled\" value=\"0\" conflict=\"freeze\" />\n",
-    "<setting id=\"opendeskphone_ignore_provisioned_firmware\" value=\"1\" conflict=\"freeze\" />\n",
-    "<setting id=\"opendeskphone_metrics_enabled\" value=\"0\" conflict=\"freeze\" />\n",
-    "<setting id=\"opendeskphone_serial_console\" value=\"1\" conflict=\"freeze\" />\n",
-    "<setting id=\"opendeskphone_mcp_enabled\" value=\"1\" conflict=\"freeze\" />\n",
-    "<setting id=\"opendeskphone_mcp_password\" value=\"mcp &amp; &lt;pw&gt; &quot;x&quot;\" conflict=\"freeze\" />\n",
-    "<setting id=\"opendeskphone_static_address\" value=\"192.0.2.20/23\" conflict=\"freeze\" />\n",
-    "<setting id=\"opendeskphone_static_gateway\" value=\"192.0.2.1\" conflict=\"freeze\" />\n",
-    "<setting id=\"opendeskphone_static_dns\" value=\"192.0.2.1,192.0.2.2,192.0.2.4\" conflict=\"freeze\" />\n",
-    "<setting id=\"opendeskphone_disabled_apps\" value=\"calendar,parking,queues\" conflict=\"freeze\" />\n",
-    "<setting id=\"opendeskphone_idle_softkeys\" value=\"call_log,app:parking,menu,dnd,voicemail\" conflict=\"freeze\" />\n",
-    "<setting id=\"opendeskphone_theme\" value=\"deep-sea\" conflict=\"freeze\" />\n",
-);
-const OPENDESKPHONE_KEYS: &str = concat!(
-    "<opendeskphone_ssh_authorized_keys>\n",
-    "<key id=\"1\" value=\"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa alice@laptop\" />\n",
-    "<key id=\"2\" value=\"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb bob &lt;desk&gt; &amp; co\" />\n",
-    "</opendeskphone_ssh_authorized_keys>\n",
-    "<opendeskphone_wifi_networks>\n",
-    "<network id=\"1\" ssid=\"Office\" security=\"wpa2\" passphrase=\"correct horse\" />\n",
-    "<network id=\"2\" ssid=\"Lab &quot;B&quot; &amp; &lt;co&gt;\" security=\"open\" hidden=\"1\" address=\"10.0.0.20/24\" gateway=\"10.0.0.1\" dns=\"10.0.0.1,10.0.0.2\" />\n",
-    "<network id=\"3\" ssid=\"a;b,c=d\" security=\"wpa2\" passphrase=\"semi;colon\" />\n",
-    "</opendeskphone_wifi_networks>\n",
-    "</config>\n",
-);
-
 /// The lines of `doc` that start with `prefix`.
 fn find_all(doc: &[u8], prefix: &str) -> Vec<String> {
     String::from_utf8_lossy(doc)
@@ -237,41 +198,10 @@ fn find_all(doc: &[u8], prefix: &str) -> Vec<String> {
         .collect()
 }
 
-/// The Open Desk Phone options: present as configured for `fullphone`, and
-/// absent from the document of a phone that does not set them.
-fn opendeskphone_options(ctx: &mut Ctx) -> Result<()> {
+/// A firmware file found on the server has its checksum stated; one named
+/// by URL, or not found, has the entry of the official DPMA.
+fn checksums(ctx: &mut Ctx) -> Result<()> {
     let doc = plain(document(ctx, "dpmadev config fullphone D65")?);
-    ctx.c.check(
-        "fullphone: Open Desk Phone settings",
-        doc.contains_str(plain(OPENDESKPHONE_SETTINGS)),
-        "",
-    );
-    ctx.c.check(
-        "fullphone: Open Desk Phone SSH keys and Wi-Fi networks",
-        doc.contains_str(plain(OPENDESKPHONE_KEYS)) && !doc.contains_str("PRIVATE KEY"),
-        "",
-    );
-    let shown = ctx.cli_text("digium_phones show phone fullphone");
-    ctx.c.check(
-        "fullphone: show phone says the MCP password is set, not what it is",
-        shown.contains("Open Desk Phone MCP password: <Set>") && !shown.contains("<pw>"),
-        "",
-    );
-    // The palette file is offered as the wallpaper is: here, not in the
-    // file directory, so from each network's file URL prefix.
-    let palette = find_all(&doc, "<setting id=\"opendeskphone_palette_file\"");
-    ctx.c.check(
-        "fullphone: Open Desk Phone palette file",
-        !palette.is_empty()
-            && palette.len() == find_all(&doc, "<setting id=\"wallpaper_file\"").len()
-            && palette.iter().all(|line| {
-                line.contains("value=\"user\"")
-                    && line.contains("wall.txtpb\" path=\"/wallpaper_palette.txtpb\" conflict=\"freeze\" network_id=\"")
-            }),
-        palette.join("\n"),
-    );
-    // A firmware file found on the server has its checksum stated; one
-    // named by URL, or not found, has the entry of the official DPMA.
     ctx.c.check(
         "fullphone: checksum of a profile's local file",
         doc.contains_str(
@@ -305,23 +235,205 @@ fn opendeskphone_options(ctx: &mut Ctx) -> Result<()> {
             .collect::<Vec<_>>()
             .join(" | "),
     );
-    for phone in ["minphone", "nolinephone"] {
-        let doc = document(ctx, &format!("dpmadev config {phone} D65"))?;
-        ctx.c.check(
-            format!("{phone}: no Open Desk Phone options"),
-            !doc.contains_str("opendeskphone_"),
-            "",
-        );
-    }
-    // show_call_parking=no disables the parking app.
-    let doc = plain(document(ctx, "dpmadev config altphone D65")?);
+    Ok(())
+}
+
+/// The Open Desk Phone configuration of `phone` for a D65, in protobuf
+/// text format.
+fn protoconfig(ctx: &Ctx, phone: &str) -> Result<BString> {
+    document(ctx, &format!("dpmadev protoconfig {phone} D65"))
+}
+
+/// Open Desk Phone's options as `fullphone` sets them: the yes/no options,
+/// the MCP server's password, the two acceptable SSH keys of the six
+/// configured (a duplicate, a private key header, a line with options, and
+/// a short blob are left out), the static address with its gateway and DNS
+/// servers (the values that are not addresses are left out, and a list
+/// with one is left out whole), the theme (a value that is not a name is
+/// left out, and the name is in lower case), the idle softkeys (a list
+/// with something that is neither a function nor an app is left out
+/// whole), the disabled apps (a list with something that is not an app
+/// name is left out whole), and three of the six Wi-Fi networks configured
+/// (a repeated SSID, a short passphrase, and a gateway without an address
+/// are left out).
+const OPENDESKPHONE_SETTINGS: [&str; 5] = [
+    concat!(
+        "    ssh_enabled: false\n",
+        "    ssh_keys {\n",
+        "      items {\n",
+        "        key: \"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa alice@laptop\"\n",
+        "      }\n",
+        "      items {\n",
+        "        key: \"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb bob <desk> & co\"\n",
+        "      }\n",
+        "    }\n",
+        "    metrics_enabled: false\n",
+        "    mcp_enabled: true\n",
+        "    mcp_password: \"mcp & <pw> \\\"x\\\"\"\n",
+        "    serial_console: true\n",
+        "  }\n",
+        "  provisioning {\n",
+        "    ignore_firmware: true\n",
+        "  }\n",
+    ),
+    concat!(
+        "    dhcp: false\n",
+        "    static_ipv4 {\n",
+        "      address: \"192.0.2.20\"\n",
+        "      prefix_length: 23\n",
+        "      gateway: \"192.0.2.1\"\n",
+        "      dns {\n",
+        "        items: \"192.0.2.1\"\n",
+        "        items: \"192.0.2.2\"\n",
+        "        items: \"192.0.2.4\"\n",
+        "      }\n",
+        "    }\n",
+    ),
+    concat!(
+        "    theme: \"deep-sea\"\n",
+        "    idle_softkeys {\n",
+        "      items {\n",
+        "        function: SOFTKEY_FUNCTION_CALL_LOG\n",
+        "      }\n",
+        "      items {\n",
+        "        app: \"parking\"\n",
+        "      }\n",
+        "      items {\n",
+        "        function: SOFTKEY_FUNCTION_MENU\n",
+        "      }\n",
+        "      items {\n",
+        "        function: SOFTKEY_FUNCTION_DND\n",
+        "      }\n",
+        "      items {\n",
+        "        function: SOFTKEY_FUNCTION_VOICEMAIL\n",
+        "      }\n",
+        "    }\n",
+        "  }\n",
+    ),
+    concat!(
+        "  apps {\n",
+        "    items {\n",
+        "      id: \"calendar\"\n",
+        "      disabled: true\n",
+        "    }\n",
+        "    items {\n",
+        "      id: \"parking\"\n",
+        "      disabled: true\n",
+        "    }\n",
+        "    items {\n",
+        "      id: \"queues\"\n",
+        "      disabled: true\n",
+        "    }\n",
+        "  }\n",
+    ),
+    concat!(
+        "  wifi {\n",
+        "    networks {\n",
+        "      ssid: \"Office\"\n",
+        "      security: WIFI_SECURITY_WPA2_PERSONAL\n",
+        "      passphrase: \"correct horse\"\n",
+        "    }\n",
+        "    networks {\n",
+        "      ssid: \"Lab \\\"B\\\" & <co>\"\n",
+        "      security: WIFI_SECURITY_OPEN\n",
+        "      hidden: true\n",
+        "      static_ipv4 {\n",
+        "        address: \"10.0.0.20\"\n",
+        "        prefix_length: 24\n",
+        "        gateway: \"10.0.0.1\"\n",
+        "        dns {\n",
+        "          items: \"10.0.0.1\"\n",
+        "          items: \"10.0.0.2\"\n",
+        "        }\n",
+        "      }\n",
+        "    }\n",
+        "    networks {\n",
+        "      ssid: \"a;b,c=d\"\n",
+        "      security: WIFI_SECURITY_WPA2_PERSONAL\n",
+        "      passphrase: \"semi;colon\"\n",
+        "    }\n",
+        "  }\n",
+    ),
+];
+
+/// The settings that `fullphone`'s Open Desk Phone options lock, so that a
+/// value set on the phone does not go before the configuration's.
+const OPENDESKPHONE_LOCKED: [&str; 13] = [
+    "access.ssh_enabled",
+    "provisioning.ignore_firmware",
+    "access.metrics_enabled",
+    "access.serial_console",
+    "access.mcp_enabled",
+    "access.mcp_password",
+    "display.theme",
+    "network.static_ipv4",
+    "apps.calendar.disabled",
+    "apps.parking.disabled",
+    "apps.queues.disabled",
+    "display.idle_softkeys",
+    "display.palette",
+];
+
+/// The Open Desk Phone options in the configuration of the phones that set
+/// them.
+fn opendeskphone_options(ctx: &mut Ctx) -> Result<()> {
+    let config = protoconfig(ctx, "fullphone")?;
+    ctx.c.contains(
+        "fullphone: Open Desk Phone settings",
+        &config,
+        &OPENDESKPHONE_SETTINGS,
+    );
     ctx.c.check(
-        "altphone: only the parking app disabled",
-        doc.find_iter("opendeskphone_").count() == 1
-            && doc.contains_str(plain(
-                "<setting id=\"opendeskphone_disabled_apps\" value=\"parking\" conflict=\"freeze\" />",
-            )),
+        "fullphone: no private key",
+        !config.contains_str("PRIVATE KEY"),
         "",
+    );
+    let locked: Vec<String> = OPENDESKPHONE_LOCKED
+        .iter()
+        .map(|path| format!("locked {{\n  path: \"{path}\"\n}}\n"))
+        .collect();
+    ctx.c.contains(
+        "fullphone: Open Desk Phone settings locked",
+        &config,
+        &locked,
+    );
+    let shown = ctx.cli_text("digium_phones show phone fullphone");
+    ctx.c.check(
+        "fullphone: show phone says the MCP password is set, not what it is",
+        shown.contains("Open Desk Phone MCP password: <Set>") && !shown.contains("<pw>"),
+        "",
+    );
+    // The palette file is offered as the wallpaper is: here, not in the
+    // file directory, so from each network's file URL prefix.
+    let text = config.to_str_lossy();
+    let palettes: Vec<&str> = text
+        .split("palette {\n")
+        .skip(1)
+        .filter_map(|rest| rest.lines().next())
+        .map(str::trim)
+        .collect();
+    ctx.c.check(
+        "fullphone: Open Desk Phone palette file",
+        !palettes.is_empty()
+            && palettes.len() == text.matches("wallpaper {\n").count()
+            && palettes
+                .iter()
+                .all(|url| url.starts_with("url: \"") && url.ends_with("wall.txtpb\"")),
+        palettes.join("\n"),
+    );
+    // show_call_parking=no disables the parking app.
+    let config = protoconfig(ctx, "altphone")?;
+    ctx.c.contains(
+        "altphone: only the parking app disabled",
+        &config,
+        &[concat!(
+            "  apps {\n",
+            "    items {\n",
+            "      id: \"parking\"\n",
+            "      disabled: true\n",
+            "    }\n",
+            "  }\n",
+        )],
     );
     Ok(())
 }
@@ -525,20 +637,19 @@ fn reload_checks(ctx: &mut Ctx) -> Result<()> {
     // opendeskphone_serial_console=yes.)
     let mark = ctx.log().mark();
     let access = [
-        ("opendeskphone_ssh_enabled", "nope"),
-        ("opendeskphone_serial_console", "yse"),
-        ("opendeskphone_metrics_enabled", "ture"),
-        ("opendeskphone_mcp_enabled", "yess"),
+        ("opendeskphone_ssh_enabled", "ssh_enabled", "nope"),
+        ("opendeskphone_serial_console", "serial_console", "yse"),
+        ("opendeskphone_metrics_enabled", "metrics_enabled", "ture"),
+        ("opendeskphone_mcp_enabled", "mcp_enabled", "yess"),
     ];
-    let opts: Vec<(&str, Option<&str>)> = access.iter().map(|(k, v)| (*k, Some(*v))).collect();
+    let opts: Vec<(&str, Option<&str>)> = access.iter().map(|(k, _, v)| (*k, Some(*v))).collect();
     set_options(ctx, "fullphone", &opts)?;
-    let doc = plain(document(ctx, "dpmadev config fullphone D65")?);
-    for (option, value) in access {
-        let setting = format!("<setting id=\"{option}\" value=\"0\" conflict=\"freeze\"/>\n");
-        ctx.c.check(
+    let config = protoconfig(ctx, "fullphone")?;
+    for (option, field, value) in access {
+        ctx.c.contains(
             format!("{option}={value}: off"),
-            doc.contains_str(&setting),
-            find_all(&doc, &format!("<setting id=\"{option}\"")).join(" | "),
+            &config,
+            &[format!("\n    {field}: false\n")],
         );
         let line = conf_line(ctx, &format!("{option}={value}"))?;
         let text = format!(
@@ -554,12 +665,16 @@ fn reload_checks(ctx: &mut Ctx) -> Result<()> {
     // is an error that leaves the value out.  An empty one sends no
     // password.
     let mcp_settings = |ctx: &Ctx| -> Result<Vec<String>> {
-        let doc = plain(document(ctx, "dpmadev config fullphone D65")?);
-        Ok(find_all(&doc, "<setting id=\"opendeskphone_mcp_"))
+        let config = protoconfig(ctx, "fullphone")?;
+        Ok(config
+            .to_str_lossy()
+            .lines()
+            .map(str::trim_start)
+            .filter(|l| l.starts_with("mcp_"))
+            .map(str::to_owned)
+            .collect())
     };
-    let enabled = |v: u8| {
-        format!("<setting id=\"opendeskphone_mcp_enabled\" value=\"{v}\" conflict=\"freeze\"/>")
-    };
+    let enabled = |v: bool| format!("mcp_enabled: {v}");
     let long = "p".repeat(129);
     for (what, password) in [("129 bytes", long.as_str()), ("a tab", "pass\tword")] {
         let mark = ctx.log().mark();
@@ -574,7 +689,7 @@ fn reload_checks(ctx: &mut Ctx) -> Result<()> {
         ctx.c.same(
             format!("an MCP password of {what}: the server off"),
             mcp_settings(ctx)?,
-            vec![enabled(0)],
+            vec![enabled(false)],
         );
         let line = conf_line(ctx, &format!("opendeskphone_mcp_password={password}"))?;
         let text = format!(
@@ -595,7 +710,7 @@ fn reload_checks(ctx: &mut Ctx) -> Result<()> {
     ctx.c.same(
         "an empty MCP password: the server on, no password",
         mcp_settings(ctx)?,
-        vec![enabled(1)],
+        vec![enabled(true)],
     );
     Ok(())
 }

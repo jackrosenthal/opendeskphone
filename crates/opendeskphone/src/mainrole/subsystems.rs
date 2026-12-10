@@ -51,6 +51,7 @@ pub mod paging;
 pub mod provisioning;
 pub mod remote;
 pub mod ringtones;
+pub mod store_writer;
 pub mod syslog;
 pub mod system;
 pub mod telephony;
@@ -98,7 +99,7 @@ pub async fn start(ctx: &Context, opts: &Options) {
     // The SSH switch: opens or closes the listener, now and on every later
     // configuration change.  SSH is off unless `ssh_enabled` says otherwise,
     // in safe mode as at any other time.
-    apply_ssh_switch(ctx, config.as_ref());
+    apply_ssh_switch(config.as_ref());
     hub.on_change(|cfg| crate::ssh::set_enabled(ssh_enabled(cfg)));
 
     if ctx.safe {
@@ -275,29 +276,15 @@ pub async fn start(ctx: &Context, opts: &Options) {
 /// Whether the SSH server should listen.  This is the one place that reads
 /// the switch from the configuration; the SSH module only takes the answer
 /// (`crate::ssh::set_enabled`).  SSH is off by default; the switch is
-/// `ssh_enabled` in `/nvdata/opendeskphone/settings.txtpb`, or the provisioned
-/// `opendeskphone_ssh_enabled`.
+/// `access.ssh_enabled`.
 fn ssh_enabled(config: &opendeskphone_config::Config) -> bool {
     config.ssh_enabled().value
 }
 
-/// Set the SSH switch at start.  When the configuration could not be
-/// loaded, the settings file alone decides (it does not depend on the XML
-/// merge), so that a phone whose owner turned SSH on stays reachable then.
-fn apply_ssh_switch(ctx: &Context, config: Option<&SharedConfig>) {
-    let enabled = match config {
-        Some(c) => ssh_enabled(&c.lock().unwrap().config()),
-        None => std::fs::read_to_string(
-            ctx.paths
-                .nvdata
-                .join(opendeskphone_config::settings::SETTINGS_FILE),
-        )
-        .ok()
-        .and_then(|text| opendeskphone_config::SettingsDocument::parse(&text).ok())
-        .and_then(|doc| doc.settings.ssh_enabled)
-        .unwrap_or(false),
-    };
-    crate::ssh::set_enabled(enabled);
+/// Set the SSH switch at start: off when the configuration could not be
+/// read.
+fn apply_ssh_switch(config: Option<&SharedConfig>) {
+    crate::ssh::set_enabled(config.is_some_and(|c| ssh_enabled(&c.lock().unwrap().config())));
 }
 
 /// Start-up is over: the phone is in recovery, in its setup (no saved
@@ -307,15 +294,7 @@ fn finish(ctx: &Context, config: Option<&SharedConfig>) {
     use opendeskphone_state::Phase;
     let setup = config.is_some_and(|c| {
         let store = c.lock().unwrap();
-        provisioning::starts_in_setup(
-            &store.config(),
-            store
-                .nvdata()
-                .read("configurator.xml")
-                .ok()
-                .flatten()
-                .as_deref(),
-        )
+        provisioning::starts_in_setup(&store.config(), store.provisioning().as_ref())
     });
     let phase = if ctx.recovery.is_some() {
         Phase::Recovery
@@ -392,20 +371,24 @@ pub struct ConfigCommand {
 
 #[derive(Debug, Subcommand)]
 enum ConfigAction {
-    /// Print the value of one setting
+    /// Print the value in effect of one setting, by its dotted path (e.g.,
+    /// audio.ringer_volume)
     Get { id: String },
-    /// List the settings as ID=VALUE (secrets are masked)
+    /// List the settings in effect as PATH=VALUE (secrets are masked)
     List {
-        /// Only the settings whose ID contains this
-        substring: Option<String>,
+        /// Only the settings whose path starts with this (e.g., network.)
+        prefix: Option<String>,
     },
-    /// Set a setting and apply it
+    /// Set a setting on the phone and apply it
     Set {
         id: String,
         #[arg(allow_hyphen_values = true)]
         value: String,
     },
-    /// Merge the configuration files again and apply the result
+    /// Drop a setting made on the phone, so the provisioned or default value
+    /// applies
+    Unset { id: String },
+    /// Apply the configuration again
     Reload,
 }
 
@@ -447,29 +430,22 @@ fn start_config(ctx: &Context, hub: &system::ConfigHub) -> Option<SharedConfig> 
     ctx.store
         .set_health(Subsystem::Config, HealthStatus::Starting);
     let nv = Nvdata::new(ctx.paths.nvdata.clone());
-    let read_only = !stock_writes_allowed(ctx);
-    // On a phone the init role performs a requested factory reset right
-    // after mounting nvdata.  The simulator has no init role above it.
+    let model = config_model(ctx);
+    // On a phone the init role performs a requested factory reset and the
+    // migration of stock settings right after mounting nvdata.  The
+    // simulator has no init role above it.
     if ctx.sim {
         crate::init::nvdata::run_pending_factory_reset(&ctx.paths.nvdata);
+        crate::init::migrate::run(&ctx.paths.nvdata);
     }
-    let model = config_model(ctx);
-    let tmp = ctx.paths.run.clone();
-    // The merge is plain computation over files; run it where a panic in it
-    // cannot take the main role down.
+    // Run where a panic in decoding cannot take the main role down.
     let opened = std::thread::Builder::new()
         .name("config-open".into())
-        .spawn(move || {
-            if read_only {
-                ConfigStore::open_read_only(nv, model, tmp)
-            } else {
-                ConfigStore::open(nv, model, tmp)
-            }
-        })
+        .spawn(move || ConfigStore::open(nv, model))
         .map_err(|e| e.to_string())
         .and_then(|h| {
             h.join()
-                .map_err(|_| "panic while merging the configuration".to_string())
+                .map_err(|_| "panic while reading the configuration".to_string())
         })
         .and_then(|r| r.map_err(|e| e.to_string()));
     let store = match opened {
@@ -487,18 +463,13 @@ fn start_config(ctx: &Context, hub: &system::ConfigHub) -> Option<SharedConfig> 
         }
     };
     for w in store.warnings() {
-        warn!("config: layer skipped: {w}");
+        warn!("config: {w}");
     }
     let cfg = store.config();
     info!(
-        "config: generation {}, {} settings{}",
+        "config: generation {}, {} settings",
         cfg.generation(),
-        cfg.settings().count(),
-        if read_only {
-            " (stock files left untouched)"
-        } else {
-            ""
-        }
+        cfg.settings().len()
     );
     ctx.store.update::<opendeskphone_state::ConfigInfo, _>(|c| {
         c.generation = cfg.generation();
@@ -509,7 +480,16 @@ fn start_config(ctx: &Context, hub: &system::ConfigHub) -> Option<SharedConfig> 
         .update::<opendeskphone_state::System, _>(|s| s.timezone = cfg.time().time_zone);
     ctx.store.set_health(Subsystem::Config, HealthStatus::Ok);
 
+    let records = store.shared();
+    let backend = store.backend(store_writer::TokioBlocking);
+    tokio::spawn(async move {
+        opendeskphone_config::Writer::new(&records, backend)
+            .run()
+            .await
+    });
+
     let shared: SharedConfig = Arc::new(Mutex::new(store));
+    store_writer::register(&shared);
     let handle = shared.clone();
     let state = ctx.store.clone();
     let hub = hub.clone();
@@ -518,15 +498,7 @@ fn start_config(ctx: &Context, hub: &system::ConfigHub) -> Option<SharedConfig> 
         let state = state.clone();
         let hub = hub.clone();
         async move {
-            // `set` and `reload` write nvdata: off the runtime thread.
-            let (code, text, err, changed) = {
-                let handle = handle.clone();
-                tokio::task::spawn_blocking(move || {
-                    config_command(&handle, read_only, &args.action)
-                })
-                .await
-                .unwrap_or_else(|e| (1, String::new(), format!("dphone config: {e}\n"), None))
-            };
+            let (code, text, err, changed) = config_command(&handle, &args.action);
             // A change made here is a change like any other: every
             // subsystem that follows the configuration hears of it.
             if let Some(cfg) = changed {
@@ -545,10 +517,9 @@ fn start_config(ctx: &Context, hub: &system::ConfigHub) -> Option<SharedConfig> 
 }
 
 /// Run a `dphone config` command.  Returns the exit code, the output, the
-/// error text, and the new merged configuration when the command changed it.
+/// error text, and the new configuration when the command changed it.
 fn config_command(
     handle: &SharedConfig,
-    read_only: bool,
     args: &ConfigAction,
 ) -> (
     i32,
@@ -556,71 +527,63 @@ fn config_command(
     String,
     Option<Arc<opendeskphone_config::Config>>,
 ) {
-    let mut changed = None;
-    let (code, text, err) = config_command_inner(handle, read_only, args, &mut changed);
-    (code, text, err, changed)
-}
-
-fn config_command_inner(
-    handle: &SharedConfig,
-    read_only: bool,
-    args: &ConfigAction,
-    changed: &mut Option<Arc<opendeskphone_config::Config>>,
-) -> (i32, String, String) {
     let Ok(mut store) = handle.lock() else {
-        return (1, String::new(), "dphone config: store poisoned\n".into());
+        return (
+            1,
+            String::new(),
+            "dphone config: store poisoned\n".into(),
+            None,
+        );
     };
+    let changed =
+        |r: Result<Arc<opendeskphone_config::Config>, opendeskphone_config::ConfigError>| match r {
+            Ok(cfg) => (0, String::new(), String::new(), Some(cfg)),
+            Err(e) => (1, String::new(), format!("dphone config: {e}\n"), None),
+        };
     match args {
         ConfigAction::Get { id } => match store.get(id) {
-            Some(v) => (0, format!("{v}\n"), String::new()),
+            Some(v) => (0, format!("{v}\n"), String::new(), None),
             None => (
                 1,
                 String::new(),
-                format!("dphone config: no setting '{id}'\n"),
+                format!("dphone config: '{id}' is not set\n"),
+                None,
             ),
         },
-        ConfigAction::List { substring } => {
-            let filter = substring.as_deref().unwrap_or("");
-            let cfg = store.config();
+        ConfigAction::List { prefix } => {
+            let prefix = prefix.as_deref().unwrap_or("");
             let mut text = String::new();
-            for (id, value) in cfg.settings().filter(|(id, _)| id.contains(filter)) {
-                // Never print secrets to a terminal by default.
-                let shown = if id.contains("password") || id.contains("secret") {
-                    "********"
+            for (id, value) in store
+                .config()
+                .settings()
+                .into_iter()
+                .filter(|(id, _)| id.starts_with(prefix))
+            {
+                // Never print secrets to a terminal.
+                let leaf = id.rsplit('.').next().unwrap_or(&id);
+                let shown = if ["password", "passcode", "passphrase", "secret"]
+                    .iter()
+                    .any(|w| leaf.contains(w))
+                {
+                    "********".to_owned()
                 } else {
                     value
                 };
                 text.push_str(&format!("{id}={shown}\n"));
             }
-            (0, text, String::new())
+            (0, text, String::new(), None)
         }
-        ConfigAction::Set { id, value } => {
-            if read_only {
-                return (
-                    1,
-                    String::new(),
-                    format!(
-                        "dphone config: this image leaves stock-owned nvdata files untouched ({})\n",
-                        crate::paths::NO_STOCK_WRITES_FLAG
-                    ),
-                );
-            }
-            match store.set(id, value) {
-                Ok(cfg) => {
-                    *changed = Some(cfg);
-                    (0, String::new(), String::new())
-                }
-                Err(e) => (1, String::new(), format!("dphone config: {e}\n")),
-            }
+        ConfigAction::Set { id, value } => changed(store.set(id, value)),
+        ConfigAction::Unset { id } => changed(store.unset(id)),
+        ConfigAction::Reload => {
+            let cfg = store.reload();
+            (
+                0,
+                format!("generation {}\n", cfg.generation()),
+                String::new(),
+                Some(cfg),
+            )
         }
-        ConfigAction::Reload => match store.reload() {
-            Ok(cfg) => {
-                let text = format!("generation {}\n", cfg.generation());
-                *changed = Some(cfg);
-                (0, text, String::new())
-            }
-            Err(e) => (1, String::new(), format!("dphone config: {e}\n")),
-        },
     }
 }
 

@@ -3,10 +3,13 @@
 //! in-memory transport, and the client's files in a temporary directory.
 #![allow(dead_code)]
 
+use dpma_proto::config::{ContactList, Firmware, PhoneConfig, wire};
 use dpma_proto::message::{Outgoing, SendContext, Sender, Transactions};
 use dpma_proto::{cert, crypto, errors, headers, types};
 use opendeskphone_dpma::resources::{Files, Wanted};
-use opendeskphone_dpma::{ClientFiles, ConfigSink, Message, Transport};
+use opendeskphone_dpma::{
+    ClientFiles, ConfigSink, Identity, Message, SavedProvisioning, Transport,
+};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc;
@@ -28,11 +31,14 @@ pub struct FakeServer {
     pub userlist_reqs: String,
     /// extension, name, PIN
     pub users: Vec<(String, String, String)>,
-    pub config: Vec<u8>,
+    pub config: PhoneConfig,
+    /// Answer in the stock firmware's XML whatever the phone asks for, as
+    /// a Digium server does.
+    pub xml_only: bool,
     /// Sent as `X-Digium-AppServer-MD5` on Verify and Config responses.
     pub md5: Option<String>,
-    /// Send the MD5 of the configuration document's bytes there instead,
-    /// 32 lowercase hex digits, as Open DPMA does (from dpma-rs 0.3.1 on).
+    /// Send the MD5 of the configuration's bytes there instead, 32
+    /// lowercase hex digits, as Open DPMA does.
     pub md5_of_document: bool,
     /// Request types in arrival order.
     pub log: Vec<String>,
@@ -50,6 +56,11 @@ pub struct FakeServer {
     pub refuse_chain: bool,
     /// What FileRequests are answered with, by name (`file://NAME`).
     pub files: HashMap<String, Vec<u8>>,
+    /// The contact lists FileRequests are answered with, by name, in the
+    /// settings format.
+    pub contact_lists: HashMap<String, ContactList>,
+    /// The settings formats each FileRequest named.
+    pub file_formats: Vec<Vec<u8>>,
     /// The names FileRequests asked for, in arrival order.
     pub file_requests: Vec<String>,
     /// Every TokenRequest: user name, password, and configuration password.
@@ -69,7 +80,8 @@ impl FakeServer {
             token_reqs: "mac,user,pass".into(),
             userlist_reqs: "none".into(),
             users: vec![("100".into(), "Desk".into(), "1234".into())],
-            config: Vec::new(),
+            config: PhoneConfig::default(),
+            xml_only: false,
             md5: None,
             md5_of_document: false,
             log: Vec::new(),
@@ -79,6 +91,8 @@ impl FakeServer {
             handshake_certificates: Vec::new(),
             refuse_chain: false,
             files: HashMap::new(),
+            contact_lists: HashMap::new(),
+            file_formats: Vec::new(),
             file_requests: Vec::new(),
             token_requests: Vec::new(),
             app_data: Default::default(),
@@ -123,13 +137,21 @@ impl FakeServer {
     fn digest_header(&self) -> Vec<u8> {
         if self.md5_of_document {
             use md5::{Digest, Md5};
-            return Md5::digest(&self.config)
+            return Md5::digest(wire::encode_phone_config(&self.config))
                 .iter()
                 .map(|b| format!("{b:02x}"))
                 .collect::<String>()
                 .into_bytes();
         }
         self.md5.clone().unwrap_or_default().into_bytes()
+    }
+
+    /// The settings format to answer `request` in.
+    fn format(&self, request: &dpma_proto::message::Incoming) -> Option<&'static str> {
+        if self.xml_only {
+            return None;
+        }
+        wire::choose(request.first.header(headers::CONFIG_FORMAT)?)
     }
 
     pub fn count(&self, request_type: &str) -> usize {
@@ -349,7 +371,13 @@ impl FakeServer {
             }
             types::CONFIG_REQUEST => {
                 if token_ok {
-                    reply.body = self.config.clone();
+                    match self.format(&request) {
+                        Some(format) => {
+                            reply.body = wire::encode_phone_config(&self.config);
+                            reply.config_format = format.as_bytes().to_vec();
+                        }
+                        None => reply.body = b"<config></config>".to_vec(),
+                    }
                     reply.md5 = self.digest_header();
                 } else {
                     reply.error = errors::msg::INVALID_TOKEN;
@@ -364,7 +392,18 @@ impl FakeServer {
                 )
                 .into_owned();
                 self.file_requests.push(name.clone());
-                if let Some(data) = self.files.get(&name) {
+                self.file_formats.push(
+                    request
+                        .first
+                        .header(headers::CONFIG_FORMAT)
+                        .unwrap_or_default()
+                        .to_vec(),
+                );
+                let format = self.format(&request);
+                if let (Some(list), Some(format)) = (self.contact_lists.get(&name), format) {
+                    reply.append(&wire::encode_contact_list(list));
+                    reply.config_format = format.as_bytes().to_vec();
+                } else if let Some(data) = self.files.get(&name) {
                     reply.append(data);
                 } else if request.body.starts_with(b"file://ringtone") {
                     reply.append(b"RIFFdata");
@@ -536,42 +575,52 @@ impl Files for MemFiles {
 
 #[derive(Default)]
 pub struct MemSink {
-    pub configurator: Mutex<Option<Vec<u8>>>,
-    pub md5: Mutex<Option<String>>,
-    pub applied: Mutex<Vec<Vec<u8>>>,
+    pub provisioning: Mutex<Option<SavedProvisioning>>,
+    pub identity: Mutex<Option<Identity>>,
+    pub applied: Mutex<Vec<PhoneConfig>>,
     /// What the configuration in effect names (the integrator reads it
-    /// from the merged configuration).
+    /// from the resolved configuration).
     pub wanted: Mutex<Wanted>,
     /// Set to have resources fetched.
     pub files: Mutex<Option<Arc<MemFiles>>>,
     pub resource_changes: std::sync::atomic::AtomicUsize,
-    /// Resolve "ignore provisioned firmware" from the fetched
-    /// configuration, as the integrator does from the merged one.
+    /// Resolve "ignore provisioned firmware" from the saved configuration,
+    /// as the integrator does from the resolved one.
     pub reads_ignore_setting: bool,
 }
 
+impl MemSink {
+    /// The saved provisioning record.
+    pub fn saved(&self) -> SavedProvisioning {
+        self.provisioning
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap_or_default()
+    }
+}
+
 impl ConfigSink for MemSink {
-    fn configurator(&self) -> Option<Vec<u8>> {
-        self.configurator.lock().unwrap().clone()
+    fn provisioning(&self) -> Option<SavedProvisioning> {
+        self.provisioning.lock().unwrap().clone()
     }
-    fn write_configurator(&self, xml: &[u8]) -> Result<(), String> {
-        *self.configurator.lock().unwrap() = Some(xml.to_vec());
+    fn update_provisioning(&self, f: &mut dyn FnMut(&mut SavedProvisioning)) {
+        f(self.provisioning.lock().unwrap().get_or_insert_default());
+    }
+    fn apply(&self, config: PhoneConfig, md5: Vec<u8>) -> Result<(), String> {
+        self.applied.lock().unwrap().push(config.clone());
+        let mut p = self.provisioning.lock().unwrap();
+        let p = p.get_or_insert_default();
+        p.config = config.into();
+        p.config_md5 = md5;
         Ok(())
     }
-    fn cached_md5(&self) -> Option<String> {
-        self.md5.lock().unwrap().clone()
+    fn firmwares(&self) -> Vec<Firmware> {
+        self.saved().config.config.firmwares.items.clone()
     }
-    fn apply(&self, fetched_config: &[u8], md5: &str) -> Result<(), String> {
-        self.applied.lock().unwrap().push(fetched_config.to_vec());
-        *self.md5.lock().unwrap() = Some(md5.to_string());
-        Ok(())
-    }
-    fn ignore_provisioned_firmware(&self, fetched_config: &[u8]) -> Option<bool> {
-        if !self.reads_ignore_setting {
-            return None;
-        }
-        let text = String::from_utf8_lossy(fetched_config);
-        Some(text.contains("<setting id=\"opendeskphone_ignore_provisioned_firmware\" value=\"1\""))
+    fn ignore_provisioned_firmware(&self) -> Option<bool> {
+        self.reads_ignore_setting
+            .then(|| self.saved().config.config.provisioning.ignore_firmware == Some(true))
     }
     fn wanted_resources(&self) -> Wanted {
         self.wanted.lock().unwrap().clone()
@@ -588,9 +637,14 @@ impl ConfigSink for MemSink {
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }
     fn forget(&self) -> Result<(), String> {
-        *self.configurator.lock().unwrap() = None;
-        *self.md5.lock().unwrap() = None;
+        *self.provisioning.lock().unwrap() = None;
         Ok(())
+    }
+    fn identity(&self) -> Option<Identity> {
+        self.identity.lock().unwrap().clone()
+    }
+    fn update_identity(&self, f: &mut dyn FnMut(&mut Identity)) {
+        f(self.identity.lock().unwrap().get_or_insert_default());
     }
 }
 

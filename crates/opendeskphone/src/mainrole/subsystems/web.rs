@@ -239,7 +239,7 @@ pub fn start(
     let describe = |s: &WebSwitch| {
         let on = |b| if b { "enabled" } else { "disabled" };
         format!(
-            "web configuration {} (web_ui_enabled), metrics {} (metrics_enabled), MCP server {} (mcp_enabled)",
+            "web configuration {} (access.web_ui_enabled), metrics {} (access.metrics_enabled), MCP server {} (access.mcp_enabled)",
             on(s.enabled()),
             on(s.metrics_enabled()),
             on(s.mcp_enabled())

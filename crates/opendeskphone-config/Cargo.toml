@@ -1,6 +1,6 @@
 [package]
 name = "opendeskphone-config"
-description = "Open Desk Phone configuration: nvdata files, XML layers, and the stock-compatible merge"
+description = "Open Desk Phone configuration: the settings store, and the D-series nvdata files"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,20 +8,44 @@ authors.workspace = true
 publish = false
 build = "build.rs"
 
+[features]
+default = ["std"]
+# The D-series: nvdata files, the typed view, the board defaults, and the
+# store's file backend.  Without it the crate is `no_std` with `alloc` and
+# holds only the store.
+std = [
+    "dep:opendeskphone-config-xml",
+    "dep:md-5",
+    "dep:embassy-futures",
+    "buffa/std",
+    "buffa/text",
+]
+
 [dependencies]
-opendeskphone-config-xml = { path = "../opendeskphone-config-xml" }
-md-5 = { version = "0.11", default-features = false }
-# Protobuf text format for /nvdata/opendeskphone/settings.txtpb.  The same
-# runtime opendeskphone-web already links, so it adds no crate to the firmware.
-buffa = { version = "0.9", default-features = false, features = ["std", "text"] }
-log = "0.4"
+# Contact lists, migration from the stock files, and the app interface's
+# `<appconfig>` stay XML on the D-series.
+opendeskphone-config-xml = { path = "../opendeskphone-config-xml", optional = true }
+dpma-proto = { workspace = true, default-features = false, features = ["config"] }
+md-5 = { version = "0.11", default-features = false, optional = true }
+# Protobuf text format for the D-series' own files (alarms, call log).  The
+# same runtime opendeskphone-web already links, so it adds no crate to the
+# firmware.
+buffa = { version = "0.9", default-features = false }
+embassy-sync = "0.7"
+# The D-series' synchronous flush.
+embassy-futures = { version = "0.1", optional = true }
+embassy-time = { version = "0.5", default-features = false }
+log = { version = "0.4", default-features = false }
 
 [build-dependencies]
 protox = "0.10"
 prost = "0.14"
+prost-reflect = { version = "0.16", features = ["text-format"] }
 buffa = { version = "0.9", default-features = false, features = ["std"] }
 buffa-codegen = "0.9"
 
 [dev-dependencies]
-test-inputs = { path = "../test-inputs" }
-serde_json = "1"
+critical-section = { version = "1.2", features = ["std"] }
+embassy-futures = "0.1"
+embassy-time = { version = "0.5", features = ["std", "generic-queue-8"] }
+tempfile = "3"

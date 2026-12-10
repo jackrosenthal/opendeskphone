@@ -14,7 +14,7 @@
 //! opendeskphone_state::Store::new(opendeskphone_state::Model::D60); let nv =
 //! opendeskphone_config::Nvdata::new("/nvdata"); let config =
 //! opendeskphone_config::ConfigStore::open(nv,
-//! opendeskphone_config::Model::D60, "/tmp").unwrap(); let server =
+//! opendeskphone_config::Model::D60).unwrap(); let server =
 //! WebServer::new(store, Arc::new(Mutex::new(config)), WebOptions::default());
 //! server.run().await
 //! # }
@@ -98,7 +98,7 @@ pub mod pb {
 pub use backup::{Backup, NvdataBackup};
 pub use shell::{PtyShellHost, ShellHost, ShellProcess, ShellSize};
 
-use opendeskphone_config::{ConfigStore, Nvdata};
+use opendeskphone_config::ConfigStore;
 use opendeskphone_state::{HealthStatus, Store, Subsystem};
 use std::collections::HashMap;
 use std::io;
@@ -263,8 +263,7 @@ impl Drop for FileUpload {
 
 /// The SSH server's switch, for the integrator that owns the SSH server.
 pub trait SshControl: Send + Sync {
-    /// Stores the setting (`ssh_enabled` in
-    /// `/nvdata/opendeskphone/settings.txtpb`) and starts or stops the
+    /// Stores the setting (`access.ssh_enabled`) and starts or stops the
     /// listener.  Called off the reactor thread, with the configuration store
     /// unlocked.
     fn set_enabled(&self, enabled: bool) -> io::Result<()>;
@@ -539,12 +538,7 @@ impl WebServer {
             ),
             mcp: mcp::service(),
         });
-        Ok(BoundServer {
-            app,
-            http,
-            https,
-            nv,
-        })
+        Ok(BoundServer { app, http, https })
     }
 
     /// Binds and serves until the task is dropped.
@@ -558,8 +552,6 @@ pub struct BoundServer {
     app: Arc<App>,
     http: Option<tokio::net::TcpListener>,
     https: Option<tokio::net::TcpListener>,
-    /// Where the HTTPS key and certificate are kept.
-    nv: Nvdata,
 }
 
 impl BoundServer {
@@ -575,12 +567,7 @@ impl BoundServer {
     /// Serves until the task is dropped.  A failure to set up HTTPS (key
     /// generation, storage) is logged and leaves plain HTTP running.
     pub async fn serve(self) -> io::Result<()> {
-        let BoundServer {
-            app,
-            http,
-            https,
-            nv,
-        } = self;
+        let BoundServer { app, http, https } = self;
         let store = app.store.clone();
         store.set_health(Subsystem::Web, HealthStatus::Starting);
 
@@ -588,8 +575,11 @@ impl BoundServer {
             Some(listener) => {
                 let hostname = store.get::<opendeskphone_state::System>().hostname.clone();
                 // Key generation and signing take a moment on the phone.
-                let made =
-                    tokio::task::spawn_blocking(move || tls::server_config(&nv, &hostname)).await;
+                let made = {
+                    let config = app.config.clone();
+                    tokio::task::spawn_blocking(move || tls::server_config(&config, &hostname))
+                        .await
+                };
                 match made {
                     Ok(Ok(cfg)) => Some((listener, cfg)),
                     Ok(Err(e)) => {

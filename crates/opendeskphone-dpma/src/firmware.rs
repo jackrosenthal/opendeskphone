@@ -27,7 +27,7 @@
 //! back), is remembered by its checksum and not tried again until the
 //! provisioned image changes.
 
-use crate::xml;
+use dpma_proto::config::Firmware;
 use opendeskphone_config::nvdata::write_atomic;
 use opendeskphone_state::{Calls, Command, NoticeLevel, Store, Update, UpdatePhase};
 use std::io::Read;
@@ -51,37 +51,37 @@ pub fn checksum_of(h: &eff::AppHeader) -> ImageChecksum {
     }
 }
 
-/// One `<firmware>` or `<public_firmware>` element.
+/// One firmware entry of a configuration.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FirmwareEntry {
     pub model: String,
     /// A label for people; it takes no part in the decision.
     pub version: String,
     pub url: String,
-    /// The optional `checksum` attribute, when present and well formed.
+    /// The entry's checksum, when present and well formed.
     pub checksum: Option<ImageChecksum>,
 }
 
-/// The firmware entries of a fetched configuration.
-pub fn entries(config: &[u8]) -> (Vec<FirmwareEntry>, Vec<FirmwareEntry>) {
-    let text = String::from_utf8_lossy(config);
-    let list = |tag: &str| {
-        xml::tags(&text, tag)
-            .into_iter()
-            .map(|t| FirmwareEntry {
-                model: xml::attr(t, "model").unwrap_or_default(),
-                version: xml::attr(t, "version").unwrap_or_default(),
-                url: xml::attr(t, "url").unwrap_or_default(),
-                checksum: xml::attr(t, "checksum").and_then(|c| c.parse().ok()),
-            })
-            .collect::<Vec<_>>()
+/// A configuration's firmware entries: the ones to install, and the
+/// public ones.
+pub fn entries(firmwares: &[Firmware]) -> (Vec<FirmwareEntry>, Vec<FirmwareEntry>) {
+    let entry = |f: &Firmware| FirmwareEntry {
+        model: f.model.clone().unwrap_or_default(),
+        version: f.version.clone().unwrap_or_default(),
+        url: f.url.clone().unwrap_or_default(),
+        checksum: f.checksum.as_deref().and_then(|c| c.parse().ok()),
     };
-    (list("firmware"), list("public_firmware"))
+    let (public, own): (Vec<&Firmware>, Vec<&Firmware>) =
+        firmwares.iter().partition(|f| f.public == Some(true));
+    (
+        own.into_iter().map(entry).collect(),
+        public.into_iter().map(entry).collect(),
+    )
 }
 
-/// The provisioned image for a model: stock's selection (the first
-/// `<firmware>` for the model that has a version and a URL), and the
-/// `<public_firmware>` URLs for the model as fallbacks.
+/// The provisioned image for a model: stock's selection (the first entry
+/// for the model that has a version and a URL), and the URLs of the public
+/// entries for the model as fallbacks.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Provisioned {
     pub version: String,
@@ -313,11 +313,12 @@ pub struct Runner {
 }
 
 impl Runner {
-    /// Checks a fetched configuration and, when it provisions an image
+    /// Checks a configuration's firmware entries and, when they provision
+    /// an image
     /// other than the running one, downloads and installs it and requests
     /// the reboot.  Blocks: run it on its own thread.
-    pub fn run(&self, config: &[u8]) -> Outcome {
-        let (firmwares, public) = entries(config);
+    pub fn run(&self, firmwares: &[Firmware]) -> Outcome {
+        let (firmwares, public) = entries(firmwares);
         let Some(provisioned) = select(&firmwares, &public, &self.policy.model) else {
             return Outcome::Keep;
         };
@@ -540,8 +541,28 @@ mod tests {
 
     #[test]
     fn parses_entries_and_checksum() {
-        let cfg = b"<config><firmwares>\n<firmware model=\"D60\" version=\"2_9_28\" url=\"http://pbx/a.eff\" network_id=\"n\" checksum=\"0a1b2c3d-1500000-ffffffff-39321600\" />\n<firmware model=\"D40\" version=\"2_9_26\" url=\"http://pbx/b.eff\" checksum=\"junk\"/></firmwares>\n<public_firmwares><public_firmware model=\"D60\" version=\"2_9_28\" url=\"http://dl/a.eff\"/></public_firmwares></config>";
-        let (f, p) = entries(cfg);
+        let firmware =
+            |model: &str, version: &str, url: &str, checksum: Option<&str>, public: bool| {
+                Firmware {
+                    model: Some(model.into()),
+                    version: Some(version.into()),
+                    url: Some(url.into()),
+                    checksum: checksum.map(Into::into),
+                    public: public.then_some(true),
+                    ..Default::default()
+                }
+            };
+        let (f, p) = entries(&[
+            firmware(
+                "D60",
+                "2_9_28",
+                "http://pbx/a.eff",
+                Some("0a1b2c3d-1500000-ffffffff-39321600"),
+                false,
+            ),
+            firmware("D60", "2_9_28", "http://dl/a.eff", None, true),
+            firmware("D40", "2_9_26", "http://pbx/b.eff", Some("junk"), false),
+        ]);
         let sum = ImageChecksum {
             kernel_crc: 0x0a1b2c3d,
             kernel_size: 1_500_000,

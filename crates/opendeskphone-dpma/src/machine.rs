@@ -4,14 +4,14 @@
 
 use crate::link::{DpmaError, Link, body_of};
 use crate::resources;
-use crate::xml::{self, Configurator};
-use crate::{ClientFiles, ConfigSink, DpmaConfig, FirmwareCtl, Input};
+use crate::{ClientFiles, ConfigSink, DpmaConfig, FirmwareCtl, Input, SavedProvisioning};
 use dpma_proto::cert::PhoneIdentity;
 use dpma_proto::client::{deletes_token, sip_uri};
+use dpma_proto::config::wire::{self, WireError};
 use dpma_proto::message::Incoming;
 use dpma_proto::{errors, headers, types};
 use md5::{Digest, Md5};
-use opendeskphone_config::nvdata::{write_atomic, write_atomic_private};
+use opendeskphone_config::store_records::ServerSource;
 use opendeskphone_state::{
     Command, CommandError, DiscoveredServer, DiscoverySource, Envelope, Event, ProvisionPhase,
     ProvisionUser, Provisioning, Reply, Store, Subsystem, clock,
@@ -52,6 +52,8 @@ enum Cause {
     Answer,
     /// The configuration the server gave could not be used.
     Config,
+    /// The server does not serve the settings format of this firmware.
+    Unsupported,
     /// The phone's identity could not be made or kept.
     Identity,
 }
@@ -148,10 +150,31 @@ enum HandshakeForm {
     Legacy,
 }
 
-fn md5_hex(data: &[u8]) -> String {
-    Md5::digest(data)
-        .iter()
-        .map(|b| format!("{b:02x}"))
+fn hex(data: &[u8]) -> String {
+    data.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// A DER certificate as PEM.
+fn pem_certificate(der: &[u8]) -> Vec<u8> {
+    use base64::Engine;
+    let text = base64::engine::general_purpose::STANDARD.encode(der);
+    let mut pem = b"-----BEGIN CERTIFICATE-----\n".to_vec();
+    for line in text.as_bytes().chunks(64) {
+        pem.extend_from_slice(line);
+        pem.push(b'\n');
+    }
+    pem.extend_from_slice(b"-----END CERTIFICATE-----\n");
+    pem
+}
+
+/// A digest the server names in hexadecimal, as bytes.
+fn unhex(text: &str) -> Option<Vec<u8>> {
+    if !text.len().is_multiple_of(2) {
+        return None;
+    }
+    (0..text.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(text.get(i..i + 2)?, 16).ok())
         .collect()
 }
 
@@ -217,6 +240,7 @@ impl Machine {
             (Cause::Server, _) => format!("{server} turned the phone away. Try again, or ask your administrator."),
             (Cause::Answer, _) => format!("{server} answered in a way this phone does not understand. Ask your administrator."),
             (Cause::Config, _) => "The phone could not use the settings from the server. Ask your administrator.".into(),
+            (Cause::Unsupported, _) => format!("{server} does not provision Open Desk Phone. Ask your administrator to update the server to Open DPMA."),
             (Cause::Identity, _) => "The phone could not prepare its security certificate. Restart the phone and try again.".into(),
         }
     }
@@ -483,8 +507,10 @@ impl Machine {
                 self.selecting = None;
                 self.choosing = false;
                 self.stop_resources();
-                let _ = std::fs::remove_file(&self.files.identity_cert);
-                let _ = std::fs::remove_file(&self.files.identity_key);
+                self.sink.update_identity(&mut |id| {
+                    id.dpma_key_der.clear();
+                    id.dpma_certificate_der.clear();
+                });
                 let r = self.sink.forget();
                 self.store.set(Provisioning::default());
                 self.standalone = false;
@@ -523,9 +549,9 @@ impl Machine {
                 self.link.set_token(None);
                 self.user = None;
                 self.pin = None;
-                self.save_configurator(|c| {
-                    c.remove("config_server_token");
-                    c.remove("config_server_user");
+                self.save(|p| {
+                    p.token.clear();
+                    p.user.clear();
                 });
             }
             self.attached = false;
@@ -536,7 +562,7 @@ impl Machine {
         if name == types::events::CONFIG_UPDATE {
             if deletes_token(&ev.payload) {
                 self.link.set_token(None);
-                self.save_configurator(|c| c.remove("config_server_token"));
+                self.save(|p| p.token.clear());
             }
             self.store.emit(Event::Push {
                 name,
@@ -568,10 +594,10 @@ impl Machine {
             // Logged out, and the PBX has no configuration for a phone
             // without a user: the phone waits for one.
             Ok(Outcome::NeedUser) if self.user.is_none() => {
-                self.save_configurator(|c| {
-                    c.remove("config_server_token");
-                    c.remove("config_server_user");
-                    c.remove("config_user_password");
+                self.save(|p| {
+                    p.token.clear();
+                    p.user.clear();
+                    p.pin.clear();
                 });
                 self.store
                     .update::<Provisioning, _>(|p| p.assigned_user.clear());
@@ -598,27 +624,27 @@ impl Machine {
         restore
     }
 
-    fn configurator(&self) -> Configurator {
-        self.sink
-            .configurator()
-            .map(|x| Configurator::parse(&x))
-            .unwrap_or_default()
+    /// The provisioning record, or an empty one.
+    fn saved(&self) -> SavedProvisioning {
+        self.sink.provisioning().unwrap_or_default()
     }
 
-    fn save_configurator(&self, f: impl FnOnce(&mut Configurator)) {
-        let mut c = self.configurator();
-        f(&mut c);
-        if let Err(e) = self.sink.write_configurator(&c.render()) {
-            log::warn!("dpma: cannot save configurator.xml: {e}");
-        }
+    /// Changes the provisioning record.
+    fn save(&self, f: impl FnOnce(&mut SavedProvisioning)) {
+        let mut f = Some(f);
+        self.sink.update_provisioning(&mut |p| {
+            if let Some(f) = f.take() {
+                f(p)
+            }
+        });
     }
 
     /// The server to use, and what discovery offers: DHCP option 66 in its
     /// `sip:` form, then the mDNS answers.
     ///
     /// Only a server the user named in this session (picked from the list
-    /// or typed) or the saved one (`config_server_url`, written once a
-    /// server has provisioned the phone) is used without asking.  A phone
+    /// or typed) or the saved one (the provisioning record's, written once
+    /// a server has given the phone a token) is used without asking.  A phone
     /// with neither, as after a factory reset, lists what discovery found
     /// and waits for a `StartProvisioning`.  The server menu sends it: for
     /// the user's choice, or by itself for a lone entry after stock's
@@ -650,11 +676,12 @@ impl Machine {
             });
             return (Some(server), found);
         }
-        if let Some(url) = self.configurator().saved_server() {
+        let url = self.saved().server_url;
+        if !url.is_empty() {
             let saved = DiscoveredServer {
                 source: DiscoverySource::Saved,
-                name: url.to_string(),
-                address: url.to_string(),
+                name: url.clone(),
+                address: url,
             };
             // After a cancel, the saved server is one of the choices.
             if self.choosing {
@@ -668,9 +695,9 @@ impl Machine {
         (None, found)
     }
 
-    /// The phone identity: minted on first use with the provisioning CA built
-    /// into `dpma-proto`, and kept under `/nvdata/opendeskphone/`.  Stock's
-    /// own `phonekey.pem`/`phonecert.pem` are never touched.
+    /// The phone identity: minted on first use with the provisioning CA
+    /// built into `dpma-proto`, and kept in the store's identity record.
+    /// Stock's `phonekey.pem`/`phonecert.pem` are never touched.
     fn identity(&self) -> Result<PhoneIdentity, Fail> {
         let fail = |reason: String| Fail {
             reason,
@@ -678,14 +705,14 @@ impl Machine {
             retry: false,
             cause: Cause::Identity,
         };
-        if let (Ok(cert), Ok(key)) = (
-            std::fs::read(&self.files.identity_cert),
-            std::fs::read(&self.files.identity_key),
-        ) {
-            if let Ok(private_key) = rsa::PrivateKey::from_pkcs1_pem(&String::from_utf8_lossy(&key))
-            {
+        if let Some(saved) = self
+            .sink
+            .identity()
+            .filter(|id| !id.dpma_key_der.is_empty() && !id.dpma_certificate_der.is_empty())
+        {
+            if let Ok(private_key) = rsa::PrivateKey::from_pkcs1_der(&saved.dpma_key_der) {
                 return Ok(PhoneIdentity {
-                    certificate_pem: cert,
+                    certificate_pem: pem_certificate(&saved.dpma_certificate_der),
                     private_key,
                 });
             }
@@ -693,13 +720,17 @@ impl Machine {
         }
         let id = PhoneIdentity::generate()
             .map_err(|e| fail(format!("cannot mint an identity: {}", e.message())))?;
-        let pem = id
+        let key = id
             .private_key
-            .to_pkcs1_pem(rsa::pkcs1::LineEnding::LF)
+            .to_pkcs1_der()
             .map_err(|e| fail(format!("cannot encode the identity key: {e}")))?;
-        let written = |e: std::io::Error| fail(format!("cannot keep the identity: {e}"));
-        write_atomic(&self.files.identity_cert, &id.certificate_pem).map_err(written)?;
-        write_atomic_private(&self.files.identity_key, pem.as_bytes()).map_err(written)?;
+        let certificate = id
+            .certificate_der()
+            .map_err(|e| fail(format!("cannot encode the identity: {}", e.message())))?;
+        self.sink.update_identity(&mut |saved| {
+            saved.dpma_key_der = key.as_bytes().to_vec();
+            saved.dpma_certificate_der = certificate.clone();
+        });
         Ok(id)
     }
 
@@ -832,33 +863,28 @@ impl Machine {
         let (token_reqs, userlist_reqs) = (self.token_reqs.clone(), self.userlist_reqs.clone());
 
         // Saved state applies only to the server it was saved for.
-        let saved = self.configurator();
+        let saved = self.saved();
         let server_addr = self
             .server
             .as_ref()
             .map(|s| s.address.clone())
             .unwrap_or_default();
-        let same_server = saved
-            .get("config_server_url")
-            .is_none_or(|u| sip_uri(u) == sip_uri(&server_addr));
+        let same_server =
+            saved.server_url.is_empty() || sip_uri(&saved.server_url) == sip_uri(&server_addr);
+        let nonempty = |s: &str| Some(s.to_string()).filter(|s| !s.is_empty());
         // What is saved for the user is the user before's while a
         // `SelectUser` is under way.
         let fresh = self.selecting.is_some();
         if self.user.is_none() && same_server && !fresh {
-            self.user = saved.get("config_server_user").map(str::to_string);
+            self.user = nonempty(&saved.user);
         }
-        let saved_user_pass = saved
-            .get("config_user_password")
-            .filter(|_| same_server && !fresh)
-            .map(str::to_string);
-        let saved_cfg_pass = saved
-            .get("config_server_password")
-            .filter(|_| same_server)
-            .map(str::to_string);
+        let saved_pin = nonempty(&saved.pin).filter(|_| same_server);
+        let saved_user_pass = saved_pin.clone().filter(|_| !fresh);
+        let saved_cfg_pass = saved_pin;
         if let (true, true, Some(t)) = (
             self.link.token().is_none(),
             same_server && !fresh,
-            saved.get("config_server_token"),
+            nonempty(&saved.token),
         ) {
             self.link.set_token(Some(t.as_bytes()));
         }
@@ -871,18 +897,18 @@ impl Machine {
             let resp = self
                 .link
                 .request(types::VERIFY_REQUEST, Vec::new(), |r| {
-                    r.username = u.into_bytes()
+                    r.username = u.into_bytes();
+                    wire::advertise(r);
                 })
                 .await?;
             if resp.error == 0 {
                 let md5 = header_text(&resp, headers::MD5);
-                if !md5.is_empty() && self.sink.cached_md5().as_deref() == Some(md5.as_str()) {
+                let cached = (!saved.config_md5.is_empty()).then(|| hex(&saved.config_md5));
+                if !md5.is_empty() && cached.as_deref() == Some(md5.to_ascii_lowercase().as_str()) {
                     // Same configuration as last boot; the firmware it
                     // provisions is still checked, as stock does on
                     // every boot.
-                    if let Some(saved) = self.sink.fetched_config() {
-                        self.check_firmware(saved);
-                    }
+                    self.check_firmware();
                     self.done(&user, &md5);
                     self.start_resources();
                     return Ok(Outcome::Provisioned);
@@ -952,6 +978,7 @@ impl Machine {
                     if let (true, Some(c)) = (need_cfg, c) {
                         r.config_password = c.into_bytes();
                     }
+                    wire::advertise(r);
                 })
                 .await?;
             if resp.error != 0 {
@@ -982,37 +1009,27 @@ impl Machine {
             if self.user.is_none() && !assigned.is_empty() {
                 self.user = Some(assigned);
             }
-            // Keep what was used, in stock's own settings, so both this
-            // firmware and stock find it on the next boot.
+            // Keep what was used for the next boot.
             let token = String::from_utf8_lossy(&resp.config_token).into_owned();
             let user_now = self.user.clone().unwrap_or_default();
-            let source = self.server.as_ref().map(|s| s.source);
-            self.save_configurator(|c| {
-                c.set(
-                    "config_server_type",
-                    if source == Some(DiscoverySource::DhcpOption66) {
-                        "boot66"
-                    } else {
-                        "digium"
-                    },
-                );
-                c.set(
-                    "config_server_manual",
-                    if source == Some(DiscoverySource::Manual) {
-                        "1"
-                    } else {
-                        "0"
-                    },
-                );
-                c.set("config_server_url", &server_addr);
-                c.set("config_server_user", &user_now);
-                if need_cfg {
-                    c.set("config_server_password", cfg_pass.as_deref().unwrap_or(""));
+            let source = match self.server.as_ref().map(|s| s.source) {
+                Some(DiscoverySource::DhcpOption66) => Some(ServerSource::SERVER_SOURCE_DHCP),
+                Some(DiscoverySource::Mdns) => Some(ServerSource::SERVER_SOURCE_MDNS),
+                Some(DiscoverySource::Manual) => Some(ServerSource::SERVER_SOURCE_LOCAL),
+                Some(DiscoverySource::Saved) | None => None,
+            };
+            let pin =
+                if need_pass { pass } else { None }.or(if need_cfg { cfg_pass } else { None });
+            self.save(|p| {
+                if let Some(source) = source {
+                    p.server_source = source.into();
                 }
-                if need_pass {
-                    c.set("config_user_password", pass.as_deref().unwrap_or(""));
+                p.server_url = server_addr.clone();
+                p.user = user_now;
+                if need_pass || need_cfg {
+                    p.pin = pin.unwrap_or_default();
                 }
-                c.set("config_server_token", &token);
+                p.token = token;
             });
         }
 
@@ -1023,13 +1040,14 @@ impl Machine {
         let resp = self
             .link
             .request(types::CONFIG_REQUEST, Vec::new(), |r| {
-                r.username = u.into_bytes()
+                r.username = u.into_bytes();
+                wire::advertise(r);
             })
             .await?;
         if resp.error != 0 {
             if resp.error == errors::msg::INVALID_TOKEN {
                 self.link.set_token(None);
-                self.save_configurator(|c| c.remove("config_server_token"));
+                self.save(|p| p.token.clear());
             }
             return Err(Fail {
                 reason: errors::msg_error_text(resp.error).into(),
@@ -1041,55 +1059,33 @@ impl Machine {
                 cause: Cause::Server,
             });
         }
-        let config = body_of(&resp);
-        if config.is_empty() {
-            return Err(Fail {
-                reason: "the ConfigResponse is empty".into(),
-                code: None,
-                retry: true,
-                cause: Cause::Answer,
-            });
-        }
-        // Stock stores the server's digest verbatim when it sends one, and
-        // otherwise the MD5 of the downloaded bytes.
-        let md5 = {
-            let h = header_text(&resp, headers::MD5);
-            if h.is_empty() { md5_hex(&config) } else { h }
-        };
-        let offered = xml::offered_firmware(&config);
-        // The setting as it will be with this configuration in effect: a
-        // configuration can set it and offer firmware at once.
-        if let Some(ignore) = self.sink.ignore_provisioned_firmware(&config) {
-            self.firmware.ignore.store(ignore, Ordering::SeqCst);
-        }
-        let ignore = self.firmware.ignore.load(Ordering::SeqCst);
-        if ignore && offered.is_some() {
-            log::info!(
-                "dpma: ignoring provisioned firmware {} (ignore_provisioned_firmware is set)",
-                offered.as_deref().unwrap_or("")
-            );
-        }
-        let content = if ignore {
-            xml::strip_firmware(&config)
-        } else {
-            config.clone()
-        };
-        self.store.update::<Provisioning, _>(|p| {
-            p.offered_firmware = offered;
-            p.phase = ProvisionPhase::Applying;
-        });
-        self.sink.apply(&content, &md5).map_err(|e| Fail {
+        let config = wire::decode_phone_config(&resp).map_err(|e| Fail {
+            reason: e.to_string(),
+            code: None,
+            retry: false,
+            cause: match e {
+                WireError::NotServed => Cause::Unsupported,
+                _ => Cause::Answer,
+            },
+        })?;
+        // The server's digest when it sends one, else the MD5 of the body.
+        let md5 = unhex(&header_text(&resp, headers::MD5))
+            .filter(|d| !d.is_empty())
+            .unwrap_or_else(|| Md5::digest(body_of(&resp)).to_vec());
+        self.phase(ProvisionPhase::Applying);
+        self.sink.apply(config, md5.clone()).map_err(|e| Fail {
             reason: format!("cannot apply the configuration: {e}"),
             code: None,
             retry: false,
             cause: Cause::Config,
         })?;
-        // Applying tells the integrator, which reports the setting now in
-        // effect; `check_firmware` goes by that.
-        if !ignore {
-            self.check_firmware(config);
+        // The setting in effect with this configuration: a configuration
+        // can set it and offer firmware at once.
+        if let Some(ignore) = self.sink.ignore_provisioned_firmware() {
+            self.firmware.ignore.store(ignore, Ordering::SeqCst);
         }
-        self.done(&user, &md5);
+        self.check_firmware();
+        self.done(&user, &hex(&md5));
         self.start_resources();
         Ok(Outcome::Provisioned)
     }
@@ -1117,8 +1113,6 @@ impl Machine {
     fn start_resources(&mut self) {
         self.stop_resources();
         let wanted = self.sink.wanted_resources();
-        // Stock JavaScript apps the server pushes: skipped, and said so.
-        resources::log_skipped_apps(&wanted.apps);
         let Some(files) = self.sink.files() else {
             return;
         };
@@ -1148,11 +1142,22 @@ impl Machine {
         }));
     }
 
-    /// Compares the firmware a fetched configuration provisions with the
-    /// running image and installs it when they differ.  Runs on its own
+    /// Compares the firmware the configuration in effect provisions with
+    /// the running image and installs it when they differ.  Runs on its own
     /// thread: the download and the flash write take minutes.
-    fn check_firmware(&self, config: Vec<u8>) {
+    fn check_firmware(&self) {
+        let firmwares = self.sink.firmwares();
+        let policy = self.firmware_policy();
+        let (own, public) = crate::firmware::entries(&firmwares);
+        let offered = crate::firmware::select(&own, &public, &policy.model).map(|p| p.version);
+        self.store
+            .update::<Provisioning, _>(|p| p.offered_firmware = offered.clone());
         if self.firmware.ignore.load(Ordering::SeqCst) {
+            if let Some(version) = offered {
+                log::info!(
+                    "dpma: ignoring provisioned firmware {version} (provisioning.ignore_firmware is set)"
+                );
+            }
             return;
         }
         let Some((source, installer)) = self.firmware.parts.lock().unwrap().clone() else {
@@ -1161,7 +1166,7 @@ impl Machine {
         };
         let runner = crate::firmware::Runner {
             store: self.store.clone(),
-            policy: self.firmware_policy(),
+            policy,
             attempt_file: self.files.firmware_attempt.clone(),
             source,
             installer,
@@ -1170,7 +1175,7 @@ impl Machine {
         let spawned = std::thread::Builder::new()
             .name("firmware".into())
             .spawn(move || {
-                runner.run(&config);
+                runner.run(&firmwares);
             });
         if let Err(e) = spawned {
             log::error!("dpma: cannot start the firmware check: {e}");
@@ -1201,6 +1206,10 @@ struct Fetcher {
 impl resources::Fetch for Fetcher {
     async fn file(&self, name: &str) -> Result<Vec<u8>, DpmaError> {
         self.link.file(name).await
+    }
+
+    async fn contact_list(&self, name: &str) -> Result<Vec<u8>, DpmaError> {
+        self.link.contact_list(name).await
     }
 
     async fn http(&self, url: &str, max: usize) -> Result<Vec<u8>, String> {

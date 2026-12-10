@@ -52,6 +52,7 @@
 //! command line ends the run by itself (see `Supervisor::periodic`).
 
 pub mod console;
+pub mod migrate;
 pub mod modules;
 pub mod mounts;
 pub mod nvdata;
@@ -202,6 +203,10 @@ pub fn run(hooks: Hooks) -> ! {
     // that must leave stock's files as they are.
     if nv_state == NvdataState::Mounted && crate::paths::stock_writes_allowed() {
         nvdata::run_pending_factory_reset(std::path::Path::new(crate::paths::NVDATA));
+        wd.feed();
+    }
+    if nv_state == NvdataState::Mounted {
+        migrate::run(std::path::Path::new(crate::paths::NVDATA));
         wd.feed();
     }
 

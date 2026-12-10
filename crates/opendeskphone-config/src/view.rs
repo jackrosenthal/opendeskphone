@@ -1,75 +1,41 @@
-//! A typed, read-only view of one merged configuration generation.
+//! A typed, read-only view of one generation of the effective
+//! configuration: the board defaults, what the server provisions, and what
+//! is set on the phone, resolved by [`dpma_proto::config::layers`].
 //!
-//! The merged XML stays the source of truth ([`Config::root`]); the typed
-//! accessors parse what the rest of the firmware needs out of it.  Anything
-//! not covered by a typed accessor is reachable through [`Config::setting`]
-//! and the raw elements.
+//! [`Config::effective`] is the resolved message; the accessors read what
+//! the rest of the firmware needs out of it, with the stock vocabulary
+//! where subsystems compare text.
 
 use std::net::Ipv4Addr;
+use std::sync::Arc;
+
+use buffa::{EnumValue, Enumeration};
+use dpma_proto::config::layers::Resolved as Layers;
+use dpma_proto::config::{self as pb, Fields as _};
 
 use crate::model::Model;
-use crate::settings::{self, IdleSoftkeys, OpenDeskPhoneSettings, Resolved, SettingSource};
-use crate::xml::Element;
-use opendeskphone_config_xml::account::{self, num, opt, string as s, truthy};
-pub use opendeskphone_config_xml::account::{Account, Codec, Firmware, Host, Transport};
+use crate::settings::{
+    self, IdleSoftkey, IdleSoftkeys, Resolved, SettingSource, Theme, ThemeChoice, WifiNetwork,
+};
 
-/// One merged configuration.  Cheap to share behind an `Arc`.
+/// One generation of the configuration.  Cheap to share behind an `Arc`.
 #[derive(Clone, Debug)]
 pub struct Config {
-    pub(crate) root: Element,
-    pub(crate) generation: u64,
-    pub(crate) model: Model,
-    pub(crate) selected_network: Option<String>,
-    pub(crate) settings: OpenDeskPhoneSettings,
+    layers: Arc<Layers>,
+    generation: u64,
+    model: Model,
+    g729_authorized: bool,
 }
 
-/// Wired network settings.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct NetworkSettings {
-    pub dhcp: bool,
-    pub static_ip: Option<Ipv4Addr>,
-    pub subnet_mask: Option<Ipv4Addr>,
-    pub gateway: Option<Ipv4Addr>,
-    pub dns: Vec<Ipv4Addr>,
-    pub domain: Option<String>,
-    pub ipv6_enabled: bool,
-    pub ipv6_preferred: bool,
-    pub ipv6_static: Option<String>,
-    pub ipv6_mask: Option<String>,
-    pub ipv6_gateway: Option<String>,
-    pub disable_arping: bool,
-    /// `LLDP`, `MANUAL`, `NONE`, and so on, as stored.
-    pub vlan_discovery_mode: String,
-    pub vlan_id: Option<u16>,
-    pub pc_vlan_id: Option<u16>,
-    pub pc_qos: u8,
-    pub lan_port_mode: String,
-    pub pc_port_mode: String,
-    pub sip_dscp: u8,
-    pub rtp_dscp: u8,
-    pub sip_qos: u8,
-    pub rtp_qos: u8,
-    /// LLDP-supplied DSCP overrides; `None` when stored as -1.
-    pub sip_dscp_lldp: Option<u8>,
-    pub rtp_dscp_lldp: Option<u8>,
-    pub dot1x_passthrough: bool,
-    pub dot1x_eapol_on_disconnect: bool,
+/// The known value of an optional enum field.
+fn known<E: Enumeration + Copy>(v: &Option<EnumValue<E>>) -> Option<E> {
+    v.as_ref().and_then(|e| e.as_known())
 }
 
-/// A static IPv4 arrangement in effect; see [`Config::static_ipv4`].
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StaticIpv4 {
-    pub address: Ipv4Addr,
-    pub prefix_len: u8,
-    pub gateway: Option<Ipv4Addr>,
-    pub dns: Vec<Ipv4Addr>,
-    pub domain: Option<String>,
-    /// [`SettingSource::Local`]: stock's network settings, as the phone's
-    /// menu and the web UI write them.  [`SettingSource::Provisioned`]:
-    /// the server's `opendeskphone_static_address`.
-    pub source: SettingSource,
-    /// The server froze its address: the local settings have no effect.
-    pub locked: bool,
+fn nonempty(v: &Option<String>) -> Option<String> {
+    v.as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .map(str::to_owned)
 }
 
 /// A host's address: not unspecified, loopback, multicast, or reserved.
@@ -90,12 +56,52 @@ pub(crate) fn host_with_prefix(text: &str) -> Option<(Ipv4Addr, u8)> {
     (host != 0 && host != host_mask).then_some((address, prefix))
 }
 
-/// A provisioned network profile (`<networks><network .../></networks>`).
+/// Wired network settings, with stock's spellings of the modes.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct NetworkProfile {
-    pub id: String,
-    pub display_name: String,
-    pub cidr: String,
+pub struct NetworkSettings {
+    pub dhcp: bool,
+    pub static_ip: Option<Ipv4Addr>,
+    pub subnet_mask: Option<Ipv4Addr>,
+    pub gateway: Option<Ipv4Addr>,
+    pub dns: Vec<Ipv4Addr>,
+    pub domain: Option<String>,
+    pub ipv6_enabled: bool,
+    pub ipv6_preferred: bool,
+    pub ipv6_static: Option<String>,
+    pub ipv6_mask: Option<String>,
+    pub ipv6_gateway: Option<String>,
+    pub disable_arping: bool,
+    /// `LLDP`, `MANUAL`, or `NONE`.
+    pub vlan_discovery_mode: String,
+    pub vlan_id: Option<u16>,
+    pub pc_vlan_id: Option<u16>,
+    pub pc_qos: u8,
+    /// `auto`, `10hd`, `100fd`, and so on.
+    pub lan_port_mode: String,
+    pub pc_port_mode: String,
+    pub sip_dscp: u8,
+    pub rtp_dscp: u8,
+    pub sip_qos: u8,
+    pub rtp_qos: u8,
+    /// DSCP values to use when LLDP gives a network policy.
+    pub sip_dscp_lldp: Option<u8>,
+    pub rtp_dscp_lldp: Option<u8>,
+    pub dot1x_passthrough: bool,
+    pub dot1x_eapol_on_disconnect: bool,
+}
+
+/// A static IPv4 arrangement in effect; see [`Config::static_ipv4`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StaticIpv4 {
+    pub address: Ipv4Addr,
+    pub prefix_len: u8,
+    pub gateway: Option<Ipv4Addr>,
+    pub dns: Vec<Ipv4Addr>,
+    pub domain: Option<String>,
+    /// Where `network.dhcp` came from.
+    pub source: SettingSource,
+    /// The server locks the address: local settings have no effect.
+    pub locked: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -108,13 +114,14 @@ pub struct SipSettings {
     pub tls_port: u16,
     pub tls_allow_wildcard_certs: bool,
     pub allow_insecure_ssl: bool,
-    /// `any`, `host`, or `none`, as stored.
+    /// `any`, `host`, or `none`.
     pub accept_local_calls: String,
     pub default_dial_plan: String,
     pub udp_keepalive_interval: Option<u32>,
     pub enable_check_sync: bool,
     pub send_mac_with_useragent: bool,
     pub retransmit_until_response: bool,
+    pub switchvox: bool,
     pub g729_authorized: bool,
 }
 
@@ -122,6 +129,7 @@ pub struct SipSettings {
 pub struct TimeSettings {
     /// IANA zone name.
     pub time_zone: String,
+    /// `ntp` or `manual`.
     pub time_source: String,
     pub ntp_server: String,
     pub ntp_resync_secs: u32,
@@ -130,7 +138,7 @@ pub struct TimeSettings {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LogSettings {
-    /// Stock vocabulary, for example `information` or `debug`.
+    /// Stock vocabulary: `error`, `warning`, `information`, or `debug`.
     pub level: String,
     pub remote_enabled: bool,
     pub server: Option<String>,
@@ -141,43 +149,109 @@ pub struct LogSettings {
 pub struct AccessSettings {
     pub web_ui_enabled: bool,
     pub ssh_enabled: bool,
-    /// Whether a provisioned `<firmware>` entry is ignored (development
-    /// aid; by default the server's firmware is followed, as on stock).
+    /// Whether a provisioned firmware entry is ignored (development aid;
+    /// by default the server's firmware is followed, as on stock).
     pub ignore_provisioned_firmware: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Softkey {
-    /// Softkey position, from the key's `id`.
-    pub position: u32,
-    pub action: String,
-    pub label: Option<String>,
-    pub args: Vec<String>,
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Transport {
+    #[default]
+    Udp,
+    Tcp,
+    Tls,
 }
 
-/// A hard-key binding from the `all` keymap state.
+/// The primary or alternate host of an account.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct Host {
+    pub server: String,
+    pub port: u16,
+    pub transport: Transport,
+    /// SRTP keyed with SDES.
+    pub srtp: bool,
+    /// Registration lifetime in seconds (stock default 300).
+    pub reregister: u32,
+    /// Seconds between registration retries (stock default 20).
+    pub retry: u32,
+    pub num_retries: Option<u32>,
+    /// Host-specific credentials; `None` falls back to the account's.
+    pub authname: Option<String>,
+    pub password: Option<String>,
+    pub mwi_subscription_uri: Option<String>,
+    pub need_mwi_subscription: Option<bool>,
+}
+
+/// A SIP account, with stock's fallbacks applied.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct Account {
+    /// Position in the line keys, from 0.
+    pub index: u32,
+    pub account_id: String,
+    pub username: String,
+    /// Authentication name: `authname`, else `username`.
+    pub authname: String,
+    pub password: String,
+    pub passcode: String,
+    pub caller_id: String,
+    pub number: String,
+    pub display: String,
+    pub line_label: String,
+    pub dial_plan: Option<String>,
+    pub register: bool,
+    pub enabled: bool,
+    /// For example, `sip`.
+    pub kind: String,
+    pub outbound_proxy: Option<String>,
+    pub outbound_port: Option<u16>,
+    pub plar_number: Option<String>,
+    pub subscription_extension: Option<String>,
+    pub visual_voicemail: bool,
+    pub voicemail: Option<String>,
+    pub needs_mwi_subscription: Option<bool>,
+    pub mwi_subscription_uri: Option<String>,
+    pub primary: Option<Host>,
+    pub alternate: Option<Host>,
+}
+
+/// A codec, in priority order.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct KeyBinding {
-    /// For example, `line1` or `blf3`.
-    pub key: String,
-    /// `short` or `long`.
-    pub length: Option<String>,
-    pub action: String,
+pub struct Codec {
+    /// The SDP name: `PCMU`, `PCMA`, `G722`, `G729`, and so on.
+    pub id: String,
+    pub enabled: bool,
+    /// Packetization time in milliseconds.
+    pub packetization: u32,
+    pub jitter_min: u32,
+    pub jitter_max: u32,
+    pub jitter_target: u32,
+}
+
+/// A provisioned firmware entry.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Firmware {
+    pub model: String,
+    pub version: String,
+    pub url: String,
+    /// Open DPMA's identity of the image; empty when the server states none.
+    pub checksum: String,
+    pub public: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BlfItem {
-    /// `main` or `side`.
+    /// `main`, `side`, or `expansion`.
     pub location: String,
     pub index: u32,
     pub paging: bool,
     pub contact_id: Option<String>,
     pub app_id: Option<String>,
     pub blank: bool,
-    pub raw: Element,
+    /// The expansion module, for `expansion`.
+    pub node: u32,
 }
 
-/// A contact list source (`<contacts url=".." id=".."/>`).
+/// A contact list, or any other file a configuration names.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ContactSource {
     pub id: String,
@@ -189,8 +263,6 @@ pub struct ContactSource {
 pub struct Tone {
     pub id: String,
     pub display: String,
-    /// `phone` for built-in tones; provisioned ones carry a `url`.
-    pub kind: String,
     pub url: Option<String>,
     pub md5: Option<String>,
 }
@@ -199,15 +271,16 @@ pub struct Tone {
 pub struct Alert {
     pub alert_info: String,
     pub ringtone_id: String,
-    /// `normal`, `answer`, `ring-answer`, and so on, as stored.
+    /// `normal`, `answer`, `ring-answer`, and so on.
     pub ring_type: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ringtones {
+    /// The provisioned ones; the built-in ones are the firmware's.
     pub tones: Vec<Tone>,
     pub alerts: Vec<Alert>,
-    /// `active_ringtone`, else `default_ringtone`.
+    /// `audio.ringtone`, else `audio.default_ringtone`.
     pub active: String,
 }
 
@@ -226,7 +299,7 @@ pub struct MulticastListener {
     pub extension: String,
 }
 
-/// A group this phone can page: a `<broadcast>` in `<multicastpage>`.
+/// A group this phone can page.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MulticastBroadcast {
     pub id: String,
@@ -246,193 +319,350 @@ pub struct Indicator {
     pub state: String,
 }
 
-/// Parse BLF items from a `<config><smart_blf><blf_items>` document, which
-/// is the shape of both `/nvdata/blf_items.xml` and the merged fallback.
-pub fn parse_blf_items(config: &Element) -> Vec<BlfItem> {
-    let Some(items) = config.child("smart_blf").and_then(|b| b.child("blf_items")) else {
-        return Vec::new();
+/// The time and date formats of a locale, for the locales the firmware
+/// has.
+const LOCALES: &[(&str, &str, &str)] = &[("en_US", "h:mm a", "M/d/yy")];
+
+fn vlan_mode(v: Option<pb::VlanDiscovery>) -> &'static str {
+    match v {
+        Some(pb::VlanDiscovery::VLAN_DISCOVERY_NONE) => "NONE",
+        Some(pb::VlanDiscovery::VLAN_DISCOVERY_MANUAL) => "MANUAL",
+        _ => "LLDP",
+    }
+}
+
+fn port_mode(v: Option<pb::PortMode>) -> &'static str {
+    use pb::PortMode::*;
+    match v {
+        Some(PORT_MODE_10_HALF) => "10hd",
+        Some(PORT_MODE_10_FULL) => "10fd",
+        Some(PORT_MODE_100_HALF) => "100hd",
+        Some(PORT_MODE_100_FULL) => "100fd",
+        Some(PORT_MODE_1000_FULL) => "1000fd",
+        Some(PORT_MODE_OFF) => "off",
+        _ => "auto",
+    }
+}
+
+fn host(h: &pb::Host) -> Host {
+    let transport = match known(&h.transport) {
+        Some(pb::Transport::TRANSPORT_TCP) => Transport::Tcp,
+        Some(pb::Transport::TRANSPORT_TLS) => Transport::Tls,
+        _ => Transport::Udp,
     };
-    items
-        .children_named("blf_item")
-        .map(|e| BlfItem {
-            location: opt(e, "location").unwrap_or_else(|| "main".to_owned()),
-            index: num(e, "index").unwrap_or(0),
-            paging: e.attr("paging").is_none_or(truthy),
-            contact_id: opt(e, "contact_id"),
-            app_id: opt(e, "app_id"),
-            blank: e.attr("blank").is_some_and(truthy),
-            raw: e.clone(),
-        })
-        .collect()
+    Host {
+        server: h.server.clone().unwrap_or_default(),
+        port: h.port.and_then(|p| u16::try_from(p).ok()).unwrap_or(
+            if transport == Transport::Tls {
+                5061
+            } else {
+                5060
+            },
+        ),
+        transport,
+        srtp: known(&h.media_encryption) == Some(pb::MediaEncryption::MEDIA_ENCRYPTION_SDES),
+        reregister: h.reregister_seconds.unwrap_or(300),
+        retry: h.retry_seconds.unwrap_or(20),
+        num_retries: h.retries,
+        authname: nonempty(&h.authname),
+        password: nonempty(&h.password),
+        mwi_subscription_uri: nonempty(&h.mwi_subscription_uri),
+        need_mwi_subscription: h.mwi_subscribe,
+    }
+}
+
+impl Account {
+    pub fn from_config(index: u32, a: &pb::Account) -> Account {
+        let username = a.username.clone().unwrap_or_default();
+        let or_user = |v: &Option<String>| nonempty(v).unwrap_or_else(|| username.clone());
+        Account {
+            index,
+            account_id: or_user(&a.account_id),
+            authname: or_user(&a.authname),
+            password: a.password.clone().unwrap_or_default(),
+            passcode: a.passcode.clone().unwrap_or_default(),
+            caller_id: a.caller_id.clone().unwrap_or_default(),
+            number: or_user(&a.number),
+            display: or_user(&a.display),
+            line_label: or_user(&a.line_label),
+            dial_plan: nonempty(&a.dial_plan),
+            register: a.register.unwrap_or(true),
+            enabled: a.enabled.unwrap_or(true),
+            kind: nonempty(&a.account_type).unwrap_or_else(|| "sip".to_owned()),
+            outbound_proxy: nonempty(&a.outbound_proxy),
+            outbound_port: a.outbound_port.and_then(|p| u16::try_from(p).ok()),
+            plar_number: nonempty(&a.plar_number),
+            subscription_extension: nonempty(&a.subscription_extension),
+            visual_voicemail: a.visual_voicemail.unwrap_or(false),
+            voicemail: nonempty(&a.voicemail),
+            needs_mwi_subscription: a.mwi_subscribe,
+            mwi_subscription_uri: nonempty(&a.mwi_subscription_uri),
+            primary: a
+                .primary
+                .as_option()
+                .filter(|h| h.server.as_deref().is_some_and(|s| !s.is_empty()))
+                .map(host),
+            alternate: a.alternate.as_option().map(host),
+            username,
+        }
+    }
 }
 
 impl Config {
-    /// Wrap an already merged tree (for tests and tools).
-    pub fn from_merged(root: Element, model: Model, selected_network: Option<String>) -> Self {
+    pub fn new(layers: Arc<Layers>, generation: u64, model: Model, g729_authorized: bool) -> Self {
         Config {
-            root,
-            generation: 0,
+            layers,
+            generation,
             model,
-            selected_network,
-            settings: OpenDeskPhoneSettings::default(),
+            g729_authorized,
         }
     }
 
-    /// The locally stored Open Desk Phone settings
-    /// (`/nvdata/opendeskphone/settings.txtpb`) as of this generation: `None`
-    /// means "not set locally".  For what is in effect, with provisioning
-    /// and defaults applied, use [`Config::ssh_enabled`] and
-    /// [`Config::ignore_provisioned_firmware`].
-    pub fn opendeskphone_settings(&self) -> &OpenDeskPhoneSettings {
-        &self.settings
+    /// The board defaults alone (for tests and tools).
+    pub fn defaults(model: Model) -> Self {
+        Self::of(model, &pb::PhoneConfig::default(), &pb::Config::default())
     }
 
-    fn provisioned_bool(&self, id: &str) -> (Option<bool>, bool) {
-        let v = self
-            .setting(id)
-            .filter(|v| !v.trim().is_empty())
-            .map(truthy);
-        (v, v.is_some() && self.setting_frozen(id))
+    /// The board defaults below a served configuration and local settings
+    /// (for tests and tools).
+    pub fn of(model: Model, served: &pb::PhoneConfig, local: &pb::Config) -> Self {
+        let layers = dpma_proto::config::layers::resolve(&model.defaults(), served, None, local);
+        Config::new(Arc::new(layers), 0, model, false)
     }
 
-    /// Whether the SSH server runs (default off), and where that came from.
+    /// The effective configuration.
+    pub fn effective(&self) -> &pb::Config {
+        &self.layers.config
+    }
+
+    /// The layers it was resolved from.
+    pub fn layers(&self) -> &Layers {
+        &self.layers
+    }
+
+    /// Counter that increases with every change.
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    pub fn model(&self) -> Model {
+        self.model
+    }
+
+    /// The id of the network profile in effect, if any.
+    pub fn selected_network(&self) -> Option<&str> {
+        self.layers.profile.as_deref()
+    }
+
+    // ---- paths ---------------------------------------------------------------
+
+    /// A setting's effective value as text; `None` when no layer sets it.
+    pub fn get(&self, path: &str) -> Option<String> {
+        self.effective().get_path(path).ok().flatten()
+    }
+
+    /// Where a setting's effective value comes from.
+    pub fn source(&self, path: &str) -> SettingSource {
+        self.layers
+            .source(path)
+            .map(SettingSource::from)
+            .unwrap_or(SettingSource::Default)
+    }
+
+    /// Whether the server locks the setting.
+    pub fn locked(&self, path: &str) -> bool {
+        self.layers.is_locked(path)
+    }
+
+    /// Every setting in effect, by path, with its value as text.
+    pub fn settings(&self) -> Vec<(String, String)> {
+        self.effective().settings()
+    }
+
+    fn resolved<T>(&self, path: &str, value: T) -> Resolved<T> {
+        Resolved {
+            value,
+            source: self.source(path),
+            locked: self.locked(path),
+        }
+    }
+
+    fn resolved_bool(&self, path: &str, value: Option<bool>, default: bool) -> Resolved<bool> {
+        self.resolved(path, value.unwrap_or(default))
+    }
+
+    // ---- access ------------------------------------------------------------
+
+    fn access_message(&self) -> &pb::Access {
+        &self.effective().access
+    }
+
+    /// Whether the SSH server runs (default off).
     pub fn ssh_enabled(&self) -> Resolved<bool> {
-        let (p, frozen) = self.provisioned_bool(settings::PROVISIONED_SSH_ENABLED);
-        settings::resolve(self.settings.ssh_enabled, p, frozen, false)
+        self.resolved_bool(
+            "access.ssh_enabled",
+            self.access_message().ssh_enabled,
+            false,
+        )
     }
 
     /// Whether provisioned firmware is ignored (default off: the server's
     /// firmware is followed, as on stock).
     pub fn ignore_provisioned_firmware(&self) -> Resolved<bool> {
-        let (p, frozen) = self.provisioned_bool(settings::PROVISIONED_IGNORE_FIRMWARE);
-        settings::resolve(self.settings.ignore_provisioned_firmware, p, frozen, false)
-    }
-
-    /// Whether the serial console has UART A (default off).  When off, the
-    /// UART belongs to the EHS headset adapter (setting `ehs`).
-    pub fn serial_console(&self) -> Resolved<bool> {
-        let (p, frozen) = self.provisioned_bool(settings::PROVISIONED_SERIAL_CONSOLE);
-        settings::resolve(self.settings.serial_console, p, frozen, false)
-    }
-
-    /// Whether the unauthenticated `GET /metrics` endpoint is served
-    /// (default on).  Independent of `web_ui_enabled`.
-    pub fn metrics_enabled(&self) -> Resolved<bool> {
-        let (p, frozen) = self.provisioned_bool(settings::PROVISIONED_METRICS_ENABLED);
-        settings::resolve(self.settings.metrics_enabled, p, frozen, true)
-    }
-
-    /// Whether the MCP server is served at `/mcp` (default off).
-    /// Independent of `web_ui_enabled`.
-    pub fn mcp_enabled(&self) -> Resolved<bool> {
-        let (p, frozen) = self.provisioned_bool(settings::PROVISIONED_MCP_ENABLED);
-        settings::resolve(self.settings.mcp_enabled, p, frozen, false)
-    }
-
-    /// The password MCP clients must send; empty (the default) when they
-    /// need none.  A provisioned empty value counts as not provisioned.
-    pub fn mcp_password(&self) -> Resolved<String> {
-        let id = settings::PROVISIONED_MCP_PASSWORD;
-        let provisioned = self
-            .setting(id)
-            .filter(|v| !v.is_empty())
-            .map(str::to_owned);
-        let frozen = provisioned.is_some() && self.setting_frozen(id);
-        settings::resolve(
-            self.settings.mcp_password.clone(),
-            provisioned,
-            frozen,
-            String::new(),
+        self.resolved_bool(
+            "provisioning.ignore_firmware",
+            self.effective().provisioning.ignore_firmware,
+            false,
         )
     }
 
-    /// The idle screen's softkeys.  The sources combine as for the other
-    /// Open Desk Phone settings: a frozen provisioned list wins, then the local
-    /// list, then an ordinary provisioned list; with none of those, the
-    /// model's default list ([`settings::default_idle_softkeys`]).  A
-    /// provisioned list with no softkey left counts as not set.  The `idle`
-    /// keymap state is not used: a DPMA server sends one to every phone,
-    /// whatever its administrator set, so it does not count as a list that
-    /// was set.
+    /// Whether the serial console has UART A (default off).  When off, the
+    /// UART belongs to the EHS headset adapter (`audio.ehs`).
+    pub fn serial_console(&self) -> Resolved<bool> {
+        self.resolved_bool(
+            "access.serial_console",
+            self.access_message().serial_console,
+            false,
+        )
+    }
+
+    /// Whether the unauthenticated `GET /metrics` endpoint is served
+    /// (default on).  Independent of `access.web_ui_enabled`.
+    pub fn metrics_enabled(&self) -> Resolved<bool> {
+        self.resolved_bool(
+            "access.metrics_enabled",
+            self.access_message().metrics_enabled,
+            true,
+        )
+    }
+
+    /// Whether the MCP server is served at `/mcp` (default off).
+    pub fn mcp_enabled(&self) -> Resolved<bool> {
+        self.resolved_bool(
+            "access.mcp_enabled",
+            self.access_message().mcp_enabled,
+            false,
+        )
+    }
+
+    /// The password MCP clients must send; empty when they need none.
+    pub fn mcp_password(&self) -> Resolved<String> {
+        self.resolved(
+            "access.mcp_password",
+            self.access_message()
+                .mcp_password
+                .clone()
+                .unwrap_or_default(),
+        )
+    }
+
+    pub fn access(&self) -> AccessSettings {
+        AccessSettings {
+            web_ui_enabled: self.access_message().web_ui_enabled.unwrap_or(true),
+            ssh_enabled: self.ssh_enabled().value,
+            ignore_provisioned_firmware: self.ignore_provisioned_firmware().value,
+        }
+    }
+
+    /// SSH public keys the configuration supplies, in `authorized_keys`
+    /// line form.  They are accepted in addition to the keys added on the
+    /// phone (`/nvdata/opendeskphone/authorized_keys`).  Entries that are
+    /// not plain public-key lines are left out.
+    pub fn provisioned_ssh_keys(&self) -> Vec<String> {
+        let mut keys: Vec<String> = Vec::new();
+        for k in &self.access_message().ssh_keys.items {
+            let line = k.key.as_deref().unwrap_or("").trim();
+            if settings::valid_public_key_line(line) && !keys.iter().any(|x| x == line) {
+                keys.push(line.to_owned());
+            }
+        }
+        keys
+    }
+
+    // ---- display -----------------------------------------------------------
+
+    /// The idle screen's softkeys: the list in effect, or the model's
+    /// default list when no layer sets one.  A list with no softkey left
+    /// counts as not set.
     pub fn idle_softkeys(&self) -> IdleSoftkeys {
-        let id = settings::PROVISIONED_IDLE_SOFTKEYS;
-        let (provisioned, skipped) = self
-            .setting(id)
-            .map(settings::parse_idle_softkeys)
-            .unwrap_or_default();
-        let provisioned = Some(provisioned).filter(|k| !k.is_empty());
-        let frozen = provisioned.is_some() && self.setting_frozen(id);
-        let local = Some(self.settings.local_idle_softkeys()).filter(|k| !k.is_empty());
-        let (keys, source, locked) = match (provisioned, local) {
-            (Some(keys), _) if frozen => (keys, SettingSource::Provisioned, true),
-            (_, Some(keys)) => (keys, SettingSource::Local, false),
-            (Some(keys), None) => (keys, SettingSource::Provisioned, false),
-            (None, None) => (
-                settings::default_idle_softkeys(self.model),
-                SettingSource::Default,
-                false,
-            ),
-        };
+        const PATH: &str = "display.idle_softkeys";
+        let set = self
+            .effective()
+            .display
+            .idle_softkeys
+            .as_option()
+            .map(|l| &l.items);
+        let keys: Vec<IdleSoftkey> = set
+            .into_iter()
+            .flatten()
+            .filter_map(IdleSoftkey::from_config)
+            .collect();
+        let skipped = set.map_or(0, |l| l.len() - keys.len());
+        if keys.is_empty() {
+            return IdleSoftkeys {
+                keys: settings::default_idle_softkeys(self.model),
+                source: SettingSource::Default,
+                locked: false,
+                skipped,
+            };
+        }
         IdleSoftkeys {
             keys,
-            source,
-            locked,
+            source: self.source(PATH),
+            locked: self.locked(PATH),
             skipped,
         }
     }
 
-    /// The built-in apps that are switched off (default: none): such an
-    /// app is not in the phone's app list and cannot be opened.  The
-    /// sources combine as for the other Open Desk Phone settings; a local list
-    /// may be empty, which switches every app on.
-    pub fn disabled_apps(&self) -> Resolved<Vec<String>> {
-        let id = settings::PROVISIONED_DISABLED_APPS;
-        let provisioned = self
-            .setting(id)
-            .filter(|v| !v.trim().is_empty())
-            .map(settings::parse_app_list);
-        let frozen = provisioned.is_some() && self.setting_frozen(id);
-        let local = self.settings.local_disabled_apps();
-        settings::resolve(local, provisioned, frozen, Vec::new())
+    /// The apps that are switched off: those with `disabled` set.
+    pub fn disabled_apps(&self) -> Vec<String> {
+        self.effective()
+            .apps
+            .items
+            .iter()
+            .filter(|a| a.disabled == Some(true))
+            .filter_map(|a| a.id.clone())
+            .collect()
     }
 
-    /// The theme of a color model.  The provisioning server can name a
-    /// built-in one (`opendeskphone_theme`) or supply a picture (stock's
-    /// `wallpaper_file`, with a `url`); of the two, the picture goes
-    /// first.  Otherwise the sources combine as for the other Open Desk Phone
-    /// settings: what the server froze wins, then the name chosen on the
-    /// phone, then what the server supplies unfrozen, then the default.
-    pub fn theme(&self) -> settings::Theme {
-        use settings::{Theme, ThemeChoice};
-        let name = |v: Option<&str>| {
-            v.map(|v| v.trim().to_ascii_lowercase())
-                .filter(|v| !v.is_empty())
-        };
-        let picture = self
-            .setting_attr(crate::palette::WALLPAPER_SETTING, "url")
+    /// The configuration of one app, by id.
+    pub fn app(&self, id: &str) -> Option<&pb::App> {
+        self.effective()
+            .apps
+            .items
+            .iter()
+            .find(|a| a.id.as_deref() == Some(id))
+    }
+
+    /// The theme of a color model.  A provisioned wallpaper picture goes
+    /// first unless a local theme name overrides an unlocked picture;
+    /// otherwise the name in effect, else the default.
+    pub fn theme(&self) -> Theme {
+        let display = &self.effective().display;
+        let name = display
+            .theme
+            .as_deref()
+            .map(|v| v.trim().to_ascii_lowercase())
+            .filter(|v| !v.is_empty());
+        let picture = display
+            .wallpaper
+            .url
+            .as_deref()
             .is_some_and(|u| !u.trim().is_empty());
-        let picture_frozen = picture && self.setting_frozen(crate::palette::WALLPAPER_SETTING);
-        let provisioned = name(self.setting(settings::PROVISIONED_THEME));
-        let name_frozen = provisioned.is_some() && self.setting_frozen(settings::PROVISIONED_THEME);
-        let local = self.settings.local_theme();
-        let builtin = local
-            .clone()
-            .or_else(|| provisioned.clone())
-            .unwrap_or_default();
-        let (choice, source, locked) = if picture_frozen {
+        let picture_locked = picture && self.locked("display.wallpaper");
+        let name_source = self.source("display.theme");
+        let name_locked = name.is_some() && self.locked("display.theme");
+        let builtin = name.clone().unwrap_or_default();
+        let (choice, source, locked) = if picture_locked {
             (ThemeChoice::Picture, SettingSource::Provisioned, true)
-        } else if let (Some(p), true) = (&provisioned, name_frozen) {
-            (
-                ThemeChoice::Builtin(p.clone()),
-                SettingSource::Provisioned,
-                true,
-            )
-        } else if let Some(l) = local {
-            (ThemeChoice::Builtin(l), SettingSource::Local, false)
+        } else if let (Some(n), true) = (&name, name_locked) {
+            (ThemeChoice::Builtin(n.clone()), name_source, true)
+        } else if let (Some(n), SettingSource::Local) = (&name, name_source) {
+            (ThemeChoice::Builtin(n.clone()), SettingSource::Local, false)
         } else if picture {
             (ThemeChoice::Picture, SettingSource::Provisioned, false)
-        } else if let Some(p) = provisioned {
-            (ThemeChoice::Builtin(p), SettingSource::Provisioned, false)
+        } else if let Some(n) = name {
+            (ThemeChoice::Builtin(n), name_source, false)
         } else {
             (
                 ThemeChoice::Builtin(String::new()),
@@ -448,509 +678,418 @@ impl Config {
         }
     }
 
-    /// Whether the provisioning server names a palette file for its
-    /// wallpaper picture (`opendeskphone_palette_file`, with a `url`).
+    /// The wallpaper picture the configuration names, if any.
+    pub fn wallpaper(&self) -> Option<&pb::Resource> {
+        self.effective()
+            .display
+            .wallpaper
+            .as_option()
+            .filter(|r| r.url.as_deref().is_some_and(|u| !u.trim().is_empty()))
+    }
+
+    /// The palette file for the wallpaper picture, if any.
+    pub fn palette(&self) -> Option<&pb::Resource> {
+        self.effective()
+            .display
+            .palette
+            .as_option()
+            .filter(|r| r.url.as_deref().is_some_and(|u| !u.trim().is_empty()))
+    }
+
     pub fn palette_file_named(&self) -> bool {
-        self.setting_attr(crate::palette::PALETTE_SETTING, "url")
-            .is_some_and(|u| !u.trim().is_empty())
+        self.palette().is_some()
     }
 
-    /// The static IPv4 arrangement in effect, or `None` for DHCP.
-    ///
-    /// The sources combine as for the other Open Desk Phone settings: a frozen
-    /// provisioned address wins, then a static address in stock's network
-    /// settings (`network_enable_dhcp` off with an address and a mask),
-    /// then an ordinary provisioned address.  Stock's settings saying DHCP
-    /// is their default and counts as nothing set.  A provisioned address
-    /// that is not `a.b.c.d/n` for a host is ignored, gateway and DNS
-    /// servers with it; a gateway or DNS server that is not an address is
-    /// left out.
+    /// The time format: the configuration's, else the locale's, else
+    /// `en_US`'s.
+    pub fn time_format(&self) -> String {
+        self.locale_format(&self.effective().display.time_format, |l| l.1)
+    }
+
+    /// The date format, as [`Config::time_format`].
+    pub fn date_format(&self) -> String {
+        self.locale_format(&self.effective().display.date_format, |l| l.2)
+    }
+
+    fn locale_format(
+        &self,
+        set: &Option<String>,
+        pick: fn(&(&str, &'static str, &'static str)) -> &'static str,
+    ) -> String {
+        if let Some(f) = nonempty(set) {
+            return f;
+        }
+        let locale = self
+            .effective()
+            .display
+            .locale
+            .as_deref()
+            .unwrap_or("en_US");
+        let entry = LOCALES
+            .iter()
+            .find(|l| l.0.eq_ignore_ascii_case(locale))
+            .unwrap_or(&LOCALES[0]);
+        pick(entry).to_owned()
+    }
+
+    /// Whether the time format is a 24-hour one.
+    pub fn clock_24h(&self) -> bool {
+        let f = self.time_format();
+        f.contains('H') || f.contains('k')
+    }
+
+    // ---- network -----------------------------------------------------------
+
+    pub fn network(&self) -> NetworkSettings {
+        let n = &self.effective().network;
+        let s = &n.static_ipv4;
+        let ip = |v: &Option<String>| v.as_deref().and_then(|v| v.trim().parse::<Ipv4Addr>().ok());
+        let small =
+            |v: Option<u32>, default: u8| v.and_then(|v| u8::try_from(v).ok()).unwrap_or(default);
+        let qos = &n.qos;
+        NetworkSettings {
+            dhcp: n.dhcp.unwrap_or(true),
+            static_ip: ip(&s.address),
+            subnet_mask: s
+                .prefix_length
+                .filter(|p| *p <= 32)
+                .map(|p| Ipv4Addr::from(u32::MAX.checked_shl(32 - p).unwrap_or(0))),
+            gateway: ip(&s.gateway),
+            dns: s
+                .dns
+                .items
+                .iter()
+                .filter_map(|d| d.trim().parse().ok())
+                .collect(),
+            domain: nonempty(&s.domain),
+            ipv6_enabled: n.ipv6.enabled.unwrap_or(false),
+            ipv6_preferred: n.ipv6.preferred.unwrap_or(false),
+            ipv6_static: nonempty(&n.ipv6.address),
+            ipv6_mask: n.ipv6.prefix_length.map(|p| p.to_string()),
+            ipv6_gateway: nonempty(&n.ipv6.gateway),
+            disable_arping: !n.arp_probe.unwrap_or(true),
+            vlan_discovery_mode: vlan_mode(known(&n.vlan.discovery)).to_owned(),
+            vlan_id: n.vlan.id.and_then(|v| u16::try_from(v).ok()),
+            pc_vlan_id: n.vlan.pc_id.and_then(|v| u16::try_from(v).ok()),
+            pc_qos: small(n.vlan.pc_priority, 1),
+            lan_port_mode: port_mode(known(&n.lan_port_mode)).to_owned(),
+            pc_port_mode: port_mode(known(&n.pc_port_mode)).to_owned(),
+            sip_dscp: small(qos.sip_dscp, 26),
+            rtp_dscp: small(qos.rtp_dscp, 46),
+            sip_qos: small(qos.sip_priority, 3),
+            rtp_qos: small(qos.rtp_priority, 6),
+            sip_dscp_lldp: qos.sip_dscp_lldp.filter(|v| *v < 64).map(|v| v as u8),
+            rtp_dscp_lldp: qos.rtp_dscp_lldp.filter(|v| *v < 64).map(|v| v as u8),
+            dot1x_passthrough: n.dot1x.passthrough.unwrap_or(false),
+            dot1x_eapol_on_disconnect: n.dot1x.eapol_on_disconnect.unwrap_or(false),
+        }
+    }
+
+    /// The static IPv4 arrangement in effect, or `None` for DHCP: with
+    /// `network.dhcp` off, an address that is a host on its network.  A
+    /// gateway or DNS server that is not an address is left out.
     pub fn static_ipv4(&self) -> Option<StaticIpv4> {
-        let provisioned = self
-            .setting(settings::PROVISIONED_STATIC_ADDRESS)
-            .and_then(host_with_prefix)
-            .map(|(address, prefix_len)| {
-                let mut dns: Vec<Ipv4Addr> = Vec::new();
-                for server in self
-                    .setting(settings::PROVISIONED_STATIC_DNS)
-                    .unwrap_or("")
-                    .split(',')
-                    .filter_map(host_ipv4)
-                {
-                    if !dns.contains(&server) {
-                        dns.push(server);
-                    }
-                }
-                StaticIpv4 {
-                    address,
-                    prefix_len,
-                    gateway: self
-                        .setting(settings::PROVISIONED_STATIC_GATEWAY)
-                        .and_then(host_ipv4),
-                    dns,
-                    domain: None,
-                    source: SettingSource::Provisioned,
-                    locked: self.setting_frozen(settings::PROVISIONED_STATIC_ADDRESS),
-                }
-            });
-        let n = self.network();
-        let prefix = n
-            .subnet_mask
-            .map(u32::from)
-            .filter(|m| m.leading_ones() + m.trailing_zeros() == 32)
-            .map(|m| m.leading_ones() as u8);
-        let local = match (n.dhcp, n.static_ip, prefix) {
-            (false, Some(address), Some(prefix_len)) => Some(StaticIpv4 {
-                address,
-                prefix_len,
-                gateway: n.gateway,
-                dns: n.dns,
-                domain: n.domain,
-                source: SettingSource::Local,
-                locked: false,
-            }),
-            _ => None,
-        };
-        match (provisioned, local) {
-            (Some(p), _) if p.locked => Some(p),
-            (_, Some(l)) => Some(l),
-            (p, None) => p,
+        let n = &self.effective().network;
+        if n.dhcp.unwrap_or(true) {
+            return None;
         }
-    }
-
-    /// SSH public keys supplied by the provisioning server, in
-    /// `authorized_keys` line form.  They are accepted in addition to the
-    /// keys added on the phone (`/nvdata/opendeskphone/authorized_keys`) and
-    /// disappear when the server stops sending them.  Entries that are not
-    /// plain public-key lines are left out.
-    pub fn provisioned_ssh_keys(&self) -> Vec<String> {
-        let Some(list) = self.root.child(settings::PROVISIONED_SSH_KEYS) else {
-            return Vec::new();
-        };
-        let mut keys: Vec<String> = Vec::new();
-        for k in list.children_named("key") {
-            let line = k.attr("value").unwrap_or("").trim();
-            if settings::valid_public_key_line(line) && !keys.iter().any(|x| x == line) {
-                keys.push(line.to_owned());
+        let s = &n.static_ipv4;
+        let (address, prefix_len) = host_with_prefix(&format!(
+            "{}/{}",
+            s.address.as_deref().unwrap_or(""),
+            s.prefix_length.unwrap_or(0)
+        ))?;
+        let mut dns: Vec<Ipv4Addr> = Vec::new();
+        for server in s.dns.items.iter().filter_map(|d| host_ipv4(d)) {
+            if !dns.contains(&server) {
+                dns.push(server);
             }
         }
-        keys
+        Some(StaticIpv4 {
+            address,
+            prefix_len,
+            gateway: s.gateway.as_deref().and_then(host_ipv4),
+            dns,
+            domain: nonempty(&s.domain),
+            source: self.source("network.dhcp"),
+            locked: self.locked("network.dhcp") || self.locked("network.static_ipv4"),
+        })
     }
 
-    /// Wi-Fi networks supplied by the provisioning server, in its order.
-    /// Entries that break a rule, and later entries with an SSID already
-    /// given, are left out.
-    pub fn provisioned_wifi_networks(&self) -> Vec<settings::WifiNetwork> {
-        let Some(list) = self.root.child(settings::PROVISIONED_WIFI_NETWORKS) else {
-            return Vec::new();
-        };
-        let mut networks: Vec<settings::WifiNetwork> = Vec::new();
-        for n in list
-            .children_named("network")
-            .filter_map(settings::WifiNetwork::from_provisioned)
-        {
-            if !networks.iter().any(|m| m.ssid == n.ssid) {
-                networks.push(n);
-            }
-        }
-        networks
+    /// The Wi-Fi networks the configuration supplies, in its order.
+    /// Entries that break a rule are left out.
+    pub fn provisioned_wifi_networks(&self) -> Vec<WifiNetwork> {
+        self.layers
+            .provisioned()
+            .wifi
+            .networks
+            .iter()
+            .filter_map(|n| WifiNetwork::from_config(n, SettingSource::Provisioned))
+            .collect()
     }
 
     /// The Wi-Fi networks in the order they are tried: the ones saved on
-    /// the phone, the one added last first, then the provisioned ones but
-    /// those with the SSID of one saved on the phone.
-    pub fn wifi_networks(&self) -> Vec<settings::WifiNetwork> {
-        let mut networks = self.settings.local_wifi_networks();
-        for n in self.provisioned_wifi_networks() {
-            if !networks.iter().any(|m| m.ssid == n.ssid) {
-                networks.push(n);
+    /// the phone, in their order, then the provisioned ones but those with
+    /// the SSID of one saved on the phone.
+    pub fn wifi_networks(&self) -> Vec<WifiNetwork> {
+        let local: Vec<&str> = self
+            .layers
+            .local()
+            .wifi
+            .networks
+            .iter()
+            .filter_map(|n| n.ssid.as_deref())
+            .collect();
+        let effective = &self.effective().wifi.networks;
+        let by_ssid = |ssid: &str| effective.iter().find(|n| n.ssid.as_deref() == Some(ssid));
+        let mut out: Vec<WifiNetwork> = local
+            .iter()
+            .filter_map(|ssid| WifiNetwork::from_config(by_ssid(ssid)?, SettingSource::Local))
+            .collect();
+        for n in effective
+            .iter()
+            .filter(|n| !n.ssid.as_deref().is_some_and(|s| local.contains(&s)))
+            .filter_map(|n| WifiNetwork::from_config(n, SettingSource::Provisioned))
+        {
+            if !out.iter().any(|m| m.ssid == n.ssid) {
+                out.push(n);
             }
         }
-        networks
-    }
-
-    /// The same configuration with the given Open Desk Phone settings (for
-    /// tests and tools).
-    pub fn with_opendeskphone_settings(mut self, settings: OpenDeskPhoneSettings) -> Self {
-        self.settings = settings;
-        self
-    }
-
-    /// The merged `<config>` element.
-    pub fn root(&self) -> &Element {
-        &self.root
-    }
-
-    /// Counter that increases with every merge that changed the result.
-    pub fn generation(&self) -> u64 {
-        self.generation
-    }
-
-    pub fn model(&self) -> Model {
-        self.model
-    }
-
-    /// The network profile the merge selected, if any.
-    pub fn selected_network(&self) -> Option<&str> {
-        self.selected_network.as_deref()
-    }
-
-    // ---- generic settings --------------------------------------------------
-
-    fn setting_element(&self, id: &str) -> Option<&Element> {
-        self.root.child_with_id("setting", id)
-    }
-
-    /// `value` of a top-level `<setting id>`.
-    pub fn setting(&self, id: &str) -> Option<&str> {
-        self.setting_element(id)?.attr("value")
-    }
-
-    /// Any attribute of a top-level setting (for example, `url` or `path`).
-    pub fn setting_attr(&self, id: &str, attr: &str) -> Option<&str> {
-        self.setting_element(id)?.attr(attr)
-    }
-
-    /// True when the setting is frozen and later layers cannot change it.
-    pub fn setting_frozen(&self, id: &str) -> bool {
-        self.setting_attr(id, "conflict") == Some("freeze")
-    }
-
-    pub fn setting_bool(&self, id: &str, default: bool) -> bool {
-        self.setting(id)
-            .filter(|v| !v.is_empty())
-            .map_or(default, truthy)
-    }
-
-    pub fn setting_num<T: std::str::FromStr>(&self, id: &str) -> Option<T> {
-        self.setting(id)?.trim().parse().ok()
-    }
-
-    fn setting_string(&self, id: &str) -> String {
-        self.setting(id).unwrap_or("").to_owned()
-    }
-
-    fn setting_opt(&self, id: &str) -> Option<String> {
-        self.setting(id)
-            .filter(|v| !v.is_empty())
-            .map(str::to_owned)
-    }
-
-    /// Every top-level setting as (id, value), in document order.
-    pub fn settings(&self) -> impl Iterator<Item = (&str, &str)> {
-        self.root
-            .children_named("setting")
-            .filter_map(|e| Some((e.attr("id")?, e.attr("value").unwrap_or(""))))
-    }
-
-    // ---- accounts and codecs -----------------------------------------------
-
-    /// The account limit the factory layer froze.
-    pub fn max_accounts(&self) -> usize {
-        self.setting_num("max_accounts")
-            .unwrap_or(self.model.max_accounts())
-    }
-
-    /// Configured accounts, in line order, cut to the model's limit.
-    pub fn accounts(&self) -> Vec<Account> {
-        let mut v = account::accounts(&self.root);
-        v.truncate(self.max_accounts());
-        v
-    }
-
-    /// All codecs, highest priority first.
-    pub fn codecs(&self) -> Vec<Codec> {
-        account::codecs(&self.root)
-    }
-
-    /// Enabled codecs, highest priority first.  G.729 is left out unless
-    /// `g729_authorized` is set.
-    pub fn enabled_codecs(&self) -> Vec<Codec> {
-        let g729 = self.setting_bool("g729_authorized", false);
-        self.codecs()
-            .into_iter()
-            .filter(|c| c.enabled && (g729 || c.id != "G729"))
-            .collect()
-    }
-
-    // ---- subsystem views ---------------------------------------------------
-
-    pub fn network(&self) -> NetworkSettings {
-        let ip = |id: &str| {
-            self.setting(id)
-                .and_then(|v| v.trim().parse::<Ipv4Addr>().ok())
-        };
-        let lldp = |id: &str| {
-            self.setting_num::<i32>(id)
-                .filter(|v| (0..64).contains(v))
-                .map(|v| v as u8)
-        };
-        NetworkSettings {
-            dhcp: self.setting_bool("network_enable_dhcp", true),
-            static_ip: ip("network_static_ip_address"),
-            subnet_mask: ip("network_subnet_mask"),
-            gateway: ip("network_default_gateway"),
-            dns: ["network_primary_dns_server", "network_secondary_dns_server"]
-                .into_iter()
-                .filter_map(ip)
-                .collect(),
-            domain: self.setting_opt("network_domain_name"),
-            ipv6_enabled: self.setting_bool("network_ipv6_enabled", false),
-            ipv6_preferred: self.setting_bool("network_ipv6_preferred", false),
-            ipv6_static: self.setting_opt("network6_static_ip_address"),
-            ipv6_mask: self.setting_opt("network6_mask"),
-            ipv6_gateway: self.setting_opt("network6_default_gateway"),
-            disable_arping: self.setting_bool("network_disable_arping", false),
-            vlan_discovery_mode: self.setting_string("network_vlan_discovery_mode"),
-            vlan_id: self.setting_num("network_vlan_id"),
-            pc_vlan_id: self.setting_num("pc_vlan_id"),
-            pc_qos: self.setting_num("pc_qos").unwrap_or(1),
-            lan_port_mode: self.setting_string("lan_port_mode"),
-            pc_port_mode: self.setting_string("pc_port_mode"),
-            sip_dscp: self.setting_num("sip_dscp").unwrap_or(26),
-            rtp_dscp: self.setting_num("rtp_dscp").unwrap_or(46),
-            sip_qos: self.setting_num("sip_qos").unwrap_or(3),
-            rtp_qos: self.setting_num("rtp_qos").unwrap_or(6),
-            sip_dscp_lldp: lldp("sip_dscp_with_lldp_override"),
-            rtp_dscp_lldp: lldp("rtp_dscp_with_lldp_override"),
-            dot1x_passthrough: self.setting_bool("8021x_passthrough", false),
-            dot1x_eapol_on_disconnect: self.setting_bool("8021x_eapol_on_disconnect", false),
-        }
-    }
-
-    /// Provisioned network profiles.
-    pub fn networks(&self) -> Vec<NetworkProfile> {
-        let Some(list) = self.root.child("networks") else {
-            return Vec::new();
-        };
-        list.children_named("network")
-            .map(|e| NetworkProfile {
-                id: s(e, "id"),
-                display_name: s(e, "display_name"),
-                cidr: s(e, "cidr"),
-            })
-            .collect()
+        out
     }
 
     pub fn sip(&self) -> SipSettings {
+        let s = &self.effective().sip;
+        let port =
+            |v: Option<u32>, default: u16| v.and_then(|v| u16::try_from(v).ok()).unwrap_or(default);
         SipSettings {
-            udp_enabled: self.setting_bool("transport_udp_enabled", true),
-            udp_port: self.setting_num("transport_udp_port").unwrap_or(5060),
-            tcp_enabled: self.setting_bool("transport_tcp_enabled", true),
-            tcp_port: self.setting_num("transport_tcp_port").unwrap_or(5060),
-            tls_allowed: self.setting_bool("transport_tls_allowed", true),
-            tls_port: self.setting_num("transport_tls_port").unwrap_or(5061),
-            tls_allow_wildcard_certs: self.setting_bool("tls_allow_wildcard_certs", true),
-            allow_insecure_ssl: self.setting_bool("allow_insecure_ssl", false),
-            accept_local_calls: self
-                .setting_opt("accept_local_calls")
-                .unwrap_or_else(|| "any".to_owned()),
-            default_dial_plan: self.setting_string("default_dial_plan"),
-            udp_keepalive_interval: self.setting_num("udp_ka_interval"),
-            enable_check_sync: self.setting_bool("enable_check_sync", true),
-            send_mac_with_useragent: self.setting_bool("send_mac_with_useragent", false),
-            retransmit_until_response: self.setting_bool("retransmit_until_response", false),
-            g729_authorized: self.setting_bool("g729_authorized", false),
+            udp_enabled: s.udp_enabled.unwrap_or(true),
+            udp_port: port(s.udp_port, 5060),
+            tcp_enabled: s.tcp_enabled.unwrap_or(true),
+            tcp_port: port(s.tcp_port, 5060),
+            tls_allowed: s.tls_enabled.unwrap_or(true),
+            tls_port: port(s.tls_port, 5061),
+            tls_allow_wildcard_certs: s.tls_allow_wildcard_certs.unwrap_or(true),
+            allow_insecure_ssl: s.allow_insecure_tls.unwrap_or(false),
+            accept_local_calls: match known(&s.accept_local_calls) {
+                Some(pb::AcceptLocalCalls::ACCEPT_LOCAL_CALLS_HOST) => "host",
+                Some(pb::AcceptLocalCalls::ACCEPT_LOCAL_CALLS_NONE) => "none",
+                _ => "any",
+            }
+            .to_owned(),
+            default_dial_plan: s.default_dial_plan.clone().unwrap_or_default(),
+            udp_keepalive_interval: s.udp_keepalive_seconds,
+            enable_check_sync: s.check_sync.unwrap_or(true),
+            send_mac_with_useragent: s.send_mac_in_user_agent.unwrap_or(false),
+            retransmit_until_response: s.retransmit_until_response.unwrap_or(false),
+            switchvox: s.switchvox.unwrap_or(false),
+            g729_authorized: self.g729_authorized,
         }
     }
 
     pub fn time(&self) -> TimeSettings {
+        let t = &self.effective().time;
         TimeSettings {
-            time_zone: self
-                .setting_opt("time_zone")
-                .unwrap_or_else(|| "America/Los_Angeles".to_owned()),
-            time_source: self
-                .setting_opt("time_source")
-                .unwrap_or_else(|| "ntp".to_owned()),
-            ntp_server: self
-                .setting_opt("ntp_server")
-                .unwrap_or_else(|| "pool.ntp.org".to_owned()),
-            ntp_resync_secs: self.setting_num("ntp_resync").unwrap_or(86_400),
-            ntp_prefer_option42: self.setting_bool("ntp_prefer_option42", true),
+            time_zone: nonempty(&t.time_zone).unwrap_or_else(|| "America/Los_Angeles".to_owned()),
+            time_source: match known(&t.source) {
+                Some(pb::TimeSource::TIME_SOURCE_MANUAL) => "manual",
+                _ => "ntp",
+            }
+            .to_owned(),
+            ntp_server: nonempty(&t.ntp_server).unwrap_or_else(|| "pool.ntp.org".to_owned()),
+            ntp_resync_secs: t.ntp_resync_seconds.unwrap_or(86_400),
+            ntp_prefer_option42: t.ntp_prefer_option42.unwrap_or(true),
         }
     }
 
     pub fn logging(&self) -> LogSettings {
-        let server = self.setting_opt("log_server");
+        let l = &self.effective().logging;
+        let server = nonempty(&l.server);
         LogSettings {
-            level: self
-                .setting_opt("log_level")
-                .unwrap_or_else(|| "information".to_owned()),
-            remote_enabled: self.setting_bool("enable_logging", false) && server.is_some(),
+            level: match known(&l.level) {
+                Some(pb::LogLevel::LOG_LEVEL_ERROR) => "error",
+                Some(pb::LogLevel::LOG_LEVEL_WARNING) => "warning",
+                Some(pb::LogLevel::LOG_LEVEL_DEBUG) => "debug",
+                _ => "information",
+            }
+            .to_owned(),
+            remote_enabled: l.enabled.unwrap_or(false) && server.is_some(),
             server,
-            port: self.setting_num("log_port").unwrap_or(514),
+            port: l.port.and_then(|p| u16::try_from(p).ok()).unwrap_or(514),
         }
     }
 
-    pub fn access(&self) -> AccessSettings {
-        AccessSettings {
-            web_ui_enabled: self.setting_bool("web_ui_enabled", true),
-            ssh_enabled: self.ssh_enabled().value,
-            ignore_provisioned_firmware: self.ignore_provisioned_firmware().value,
-        }
+    // ---- accounts and codecs -----------------------------------------------
+
+    /// The most accounts the model has line keys for.
+    pub fn max_accounts(&self) -> usize {
+        self.model.max_accounts()
     }
 
-    // ---- keys, BLF, contacts, ringtones, firmware --------------------------
-
-    /// Softkeys of a keymap state such as `idle` or `connected/transfer`.
-    pub fn softkeys(&self, state: &str) -> Vec<Softkey> {
-        let Some(st) = self
-            .root
-            .child("keymap")
-            .and_then(|k| k.child_with_id("state", state))
-        else {
-            return Vec::new();
-        };
-        let Some(keys) = st.child("softkeys") else {
-            return Vec::new();
-        };
-        let mut v: Vec<Softkey> = keys
-            .children_named("key")
-            .enumerate()
-            .map(|(i, e)| Softkey {
-                position: num(e, "id").unwrap_or(i as u32),
-                action: s(e, "action"),
-                label: opt(e, "label1"),
-                args: e
-                    .children_named("arg")
-                    .filter_map(|a| a.text().map(str::to_owned))
-                    .collect(),
+    /// Configured accounts on the model's lines, in line order.  An
+    /// account without a username leaves its line key blank.
+    pub fn accounts(&self) -> Vec<Account> {
+        let max = self.max_accounts() as u32;
+        let mut accounts: Vec<Account> = self
+            .effective()
+            .accounts
+            .items
+            .iter()
+            .filter_map(|a| {
+                let line = a.index.filter(|i| (1..=max).contains(i))?;
+                Some(Account::from_config(line - 1, a))
             })
+            .filter(|a| !a.username.is_empty())
             .collect();
-        v.sort_by_key(|k| k.position);
-        v
+        accounts.sort_by_key(|a| a.index);
+        accounts
     }
 
-    /// Names of the keymap states present.
-    pub fn keymap_states(&self) -> Vec<&str> {
-        self.root
-            .child("keymap")
-            .map(|k| {
-                k.children_named("state")
-                    .filter_map(|s| s.attr("id"))
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
-
-    /// Hard-key bindings from the `all` keymap state.
-    pub fn key_bindings(&self) -> Vec<KeyBinding> {
-        let Some(st) = self
-            .root
-            .child("keymap")
-            .and_then(|k| k.child_with_id("state", "all"))
-        else {
-            return Vec::new();
-        };
-        st.children_named("key")
-            .map(|e| KeyBinding {
-                key: s(e, "id"),
-                length: opt(e, "length"),
-                action: s(e, "action"),
+    /// All codecs, highest priority first.
+    pub fn codecs(&self) -> Vec<Codec> {
+        self.effective()
+            .codecs
+            .items
+            .iter()
+            .filter_map(|c| {
+                Some(Codec {
+                    id: nonempty(&c.name)?,
+                    enabled: c.enabled.unwrap_or(false),
+                    packetization: c.packetization_ms.unwrap_or(20),
+                    jitter_min: c.jitter_min_ms.unwrap_or(0),
+                    jitter_max: c.jitter_max_ms.unwrap_or(0),
+                    jitter_target: c.jitter_target_ms.unwrap_or(0),
+                })
             })
             .collect()
     }
 
-    /// BLF items carried in the merged configuration.  A local
-    /// `/nvdata/blf_items.xml` takes precedence; see
-    /// [`crate::store::ConfigStore::blf_items`].
-    pub fn blf_items(&self) -> Vec<BlfItem> {
-        parse_blf_items(&self.root)
+    /// Enabled codecs, highest priority first.  G.729 is left out unless
+    /// the phone is licensed for it.
+    pub fn enabled_codecs(&self) -> Vec<Codec> {
+        self.codecs()
+            .into_iter()
+            .filter(|c| c.enabled && (self.g729_authorized || c.id != "G729"))
+            .collect()
     }
 
-    /// URL of the provisioned BLF items file, if any.
-    pub fn blf_items_url(&self) -> Option<&str> {
-        self.root
-            .child("smart_blf")?
-            .child("blf_items")?
-            .attr("url")
-            .filter(|u| !u.is_empty())
+    // ---- BLF, contacts, ringtones, firmware --------------------------------
+
+    pub fn blf_items(&self) -> Vec<BlfItem> {
+        self.effective()
+            .blf
+            .items
+            .items
+            .iter()
+            .map(|e| BlfItem {
+                location: match known(&e.location) {
+                    Some(pb::BlfLocation::BLF_LOCATION_SIDE) => "side",
+                    Some(pb::BlfLocation::BLF_LOCATION_EXPANSION) => "expansion",
+                    _ => "main",
+                }
+                .to_owned(),
+                index: e.index.unwrap_or(0),
+                paging: e.paging.unwrap_or(true),
+                contact_id: nonempty(&e.contact_id),
+                app_id: nonempty(&e.app_id),
+                blank: e.blank.unwrap_or(false),
+                node: e.node.unwrap_or(0),
+            })
+            .collect()
     }
 
     pub fn contact_sources(&self) -> Vec<ContactSource> {
-        self.root
-            .children_named("contacts")
-            .filter(|e| e.attr("url").is_some())
-            .map(|e| ContactSource {
-                id: s(e, "id"),
-                url: s(e, "url"),
-                md5: opt(e, "md5"),
+        self.effective()
+            .contacts
+            .lists
+            .items
+            .iter()
+            .filter_map(|r| {
+                Some(ContactSource {
+                    id: r.id.clone().unwrap_or_default(),
+                    url: nonempty(&r.url)?,
+                    md5: nonempty(&r.md5),
+                })
             })
             .collect()
     }
 
     pub fn ringtones(&self) -> Ringtones {
-        let r = self.root.child("ringtones");
-        let tones = r
-            .and_then(|r| r.child("tones"))
-            .map(|t| {
-                t.children_named("tone")
-                    .map(|e| Tone {
-                        id: s(e, "id"),
-                        display: opt(e, "display").unwrap_or_else(|| s(e, "id")),
-                        kind: opt(e, "type").unwrap_or_else(|| "phone".to_owned()),
-                        url: opt(e, "url"),
-                        md5: opt(e, "md5"),
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        let alerts = r
-            .and_then(|r| r.child("alerts"))
-            .map(|a| {
-                a.children_named("alert")
-                    .map(|e| Alert {
-                        alert_info: s(e, "alert_info"),
-                        ringtone_id: s(e, "ringtone_id"),
-                        ring_type: opt(e, "ring_type").unwrap_or_else(|| "normal".to_owned()),
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        let active = self
-            .setting_opt("active_ringtone")
-            .or_else(|| self.setting_opt("default_ringtone"))
-            .unwrap_or_default();
+        let r = &self.effective().ringtones;
+        let audio = &self.effective().audio;
         Ringtones {
-            tones,
-            alerts,
-            active,
+            tones: r
+                .tones
+                .items
+                .iter()
+                .filter_map(|t| {
+                    let id = nonempty(&t.file.id)?;
+                    Some(Tone {
+                        display: nonempty(&t.display).unwrap_or_else(|| id.clone()),
+                        url: nonempty(&t.file.url),
+                        md5: nonempty(&t.file.md5),
+                        id,
+                    })
+                })
+                .collect(),
+            alerts: r
+                .alerts
+                .items
+                .iter()
+                .map(|a| Alert {
+                    alert_info: a.alert_info.clone().unwrap_or_default(),
+                    ringtone_id: a.ringtone.clone().unwrap_or_default(),
+                    ring_type: match known(&a.ring_type) {
+                        Some(pb::RingType::RING_TYPE_ANSWER) => "answer",
+                        Some(pb::RingType::RING_TYPE_RING_ANSWER) => "ring-answer",
+                        Some(pb::RingType::RING_TYPE_VISUAL) => "visual",
+                        _ => "normal",
+                    }
+                    .to_owned(),
+                })
+                .collect(),
+            active: nonempty(&audio.ringtone)
+                .or_else(|| nonempty(&audio.default_ringtone))
+                .unwrap_or_default(),
         }
     }
 
-    /// Provisioned firmware entries (all models).
+    /// Provisioned firmware entries (all models, public ones included).
     pub fn firmwares(&self) -> Vec<Firmware> {
-        account::firmwares(&self.root, "firmwares", "firmware")
-    }
-
-    pub fn public_firmwares(&self) -> Vec<Firmware> {
-        account::firmwares(&self.root, "public_firmwares", "public_firmware")
-    }
-
-    /// The provisioned firmware entry for this phone's model.
-    pub fn firmware_for_model(&self) -> Option<Firmware> {
-        self.firmwares()
-            .into_iter()
-            .find(|f| f.model.eq_ignore_ascii_case(self.model.name()))
+        self.effective()
+            .firmwares
+            .items
+            .iter()
+            .map(|f| Firmware {
+                model: f.model.clone().unwrap_or_default(),
+                version: f.version.clone().unwrap_or_default(),
+                url: f.url.clone().unwrap_or_default(),
+                checksum: f.checksum.clone().unwrap_or_default(),
+                public: f.public.unwrap_or(false),
+            })
+            .collect()
     }
 
     pub fn multicast_listeners(&self) -> Vec<MulticastListener> {
-        self.root
-            .child("multicastpage")
-            .map(|m| {
-                m.children_named("listener")
-                    .map(|e| MulticastListener {
-                        id: s(e, "id"),
-                        name: s(e, "name"),
-                        addr: s(e, "addr"),
-                        port: num(e, "port").unwrap_or(0),
-                        priority: num(e, "priority").unwrap_or(0),
-                        interrupt_calls: num(e, "interrupt_calls").unwrap_or(0),
-                        extension: s(e, "extension"),
-                    })
-                    .collect()
+        self.effective()
+            .paging
+            .listeners
+            .items
+            .iter()
+            .map(|l| MulticastListener {
+                id: l.id.clone().unwrap_or_default(),
+                name: l.name.clone().unwrap_or_default(),
+                addr: l.address.clone().unwrap_or_default(),
+                port: l.port.and_then(|p| u16::try_from(p).ok()).unwrap_or(0),
+                priority: l.priority.unwrap_or(0),
+                interrupt_calls: match known(&l.interrupt_calls) {
+                    Some(pb::PageInterrupt::PAGE_INTERRUPT_HOLD) => 1,
+                    Some(pb::PageInterrupt::PAGE_INTERRUPT_DROP) => 2,
+                    _ => 0,
+                },
+                extension: l.extension.clone().unwrap_or_default(),
             })
-            .unwrap_or_default()
+            .collect()
     }
 
     /// Groups this phone can page.  Entries without an `id`, address, or
@@ -958,22 +1097,18 @@ impl Config {
     /// in stock.
     pub fn multicast_broadcasts(&self) -> Vec<MulticastBroadcast> {
         let mut out: Vec<MulticastBroadcast> = Vec::new();
-        for e in self
-            .root
-            .child("multicastpage")
-            .into_iter()
-            .flat_map(|m| m.children_named("broadcast"))
-        {
+        for b in &self.effective().paging.broadcasts.items {
             let b = MulticastBroadcast {
-                id: s(e, "id"),
-                name: s(e, "name"),
-                addr: s(e, "addr"),
-                port: num(e, "port").unwrap_or(0),
-                codec: e
-                    .attr("codec")
-                    .filter(|c| !c.is_empty())
-                    .unwrap_or("PCMU")
-                    .to_string(),
+                id: b.id.clone().unwrap_or_default(),
+                name: b.name.clone().unwrap_or_default(),
+                addr: b.address.clone().unwrap_or_default(),
+                port: b.port.and_then(|p| u16::try_from(p).ok()).unwrap_or(0),
+                codec: match known(&b.codec) {
+                    Some(pb::PagingCodec::PAGING_CODEC_PCMA) => "PCMA",
+                    Some(pb::PagingCodec::PAGING_CODEC_G722) => "G722",
+                    _ => "PCMU",
+                }
+                .to_owned(),
             };
             if b.id.is_empty()
                 || b.addr.is_empty()
@@ -987,63 +1122,30 @@ impl Config {
         out
     }
 
-    /// An `<appconfig id>` element, for the app runtime.
-    pub fn appconfig(&self, id: &str) -> Option<&Element> {
-        self.root.child_with_id("appconfig", id)
-    }
-
-    /// Application IDs listed for the application screen.
-    pub fn appscreen_applications(&self) -> Vec<&str> {
-        self.appconfig("appscreen")
-            .map(|a| {
-                a.children_named("application")
-                    .filter_map(|e| e.attr("id"))
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
-
     /// Lamp behavior for a line state (`idle`, `hold`, `ringing`, ...).
     pub fn activity_indicator(&self, state: &str) -> Option<Indicator> {
-        let e = self
-            .root
-            .child("activity_indicator")?
-            .child_with_id("setting", state)?;
-        Some(Indicator {
-            color: s(e, "color"),
-            state: s(e, "state"),
-        })
-    }
-
-    /// A setting of the active locale (for example, `time_short_format`).
-    pub fn locale_setting(&self, id: &str) -> Option<&str> {
-        let locale = self.setting("locale").unwrap_or("en_US");
-        let locales = self.root.child("locales")?;
-        locales
-            .child_with_id("locale", locale)
-            .or_else(|| locales.child_with_id("locale", "en_US"))?
-            .child_with_id("setting", id)?
-            .attr("value")
-    }
-
-    /// A format of the locale (`time_short_format`, `date_short_format`,
-    /// `date_time_format`, or `idle_screen_clock_format`) as the stock
-    /// phone application resolves it when it loads the localization: a
-    /// top-level `<setting>` (the phone menu writes one), else the active
-    /// locale's, else `en_US`'s.  A locale is found by its `id` in any
-    /// case.  The defaults are only in `<locales>`.
-    pub fn localization_setting(&self, id: &str) -> Option<&str> {
-        if let Some(value) = self.setting(id) {
-            return Some(value);
-        }
-        let locales = self.root.child("locales")?;
-        let of = |locale: &str| {
-            locales
-                .children_named("locale")
-                .find(|l| l.attr("id").is_some_and(|i| i.eq_ignore_ascii_case(locale)))?
-                .child_with_id("setting", id)?
-                .attr("value")
+        let i = self
+            .effective()
+            .indicators
+            .items
+            .iter()
+            .find(|i| i.line_state.as_deref() == Some(state))?;
+        let color = match known(&i.color)? {
+            pb::LampColor::LAMP_COLOR_GREEN => "green",
+            pb::LampColor::LAMP_COLOR_RED => "red",
+            pb::LampColor::LAMP_COLOR_AMBER => "amber",
+            pb::LampColor::LAMP_COLOR_UNSPECIFIED => return None,
         };
-        of(self.setting("locale").unwrap_or("en_US")).or_else(|| of("en_US"))
+        let pattern = match known(&i.pattern)? {
+            pb::LampPattern::LAMP_PATTERN_OFF => "off",
+            pb::LampPattern::LAMP_PATTERN_ON => "on",
+            pb::LampPattern::LAMP_PATTERN_SLOW => "slow",
+            pb::LampPattern::LAMP_PATTERN_FAST => "fast",
+            pb::LampPattern::LAMP_PATTERN_UNSPECIFIED => return None,
+        };
+        Some(Indicator {
+            color: color.to_owned(),
+            state: pattern.to_owned(),
+        })
     }
 }

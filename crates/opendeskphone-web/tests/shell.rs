@@ -3,7 +3,7 @@
 //! over raw HTTP/1.1.
 
 use buffa::Message;
-use opendeskphone_config::{ConfigStore, Nvdata};
+use opendeskphone_config::{ConfigStore, Nvdata, phone_config};
 use opendeskphone_state::{Model, Store};
 use opendeskphone_web::{PtyShellHost, SshControl, WebOptions, WebServer, pb};
 use std::net::SocketAddr;
@@ -48,7 +48,7 @@ impl SshControl for FakeSsh {
         self.config
             .lock()
             .unwrap()
-            .update_opendeskphone_settings(|s| s.ssh_enabled = Some(enabled))
+            .set("access.ssh_enabled", &enabled.to_string())
             .map_err(std::io::Error::other)?;
         self.listening.store(enabled, Ordering::SeqCst);
         Ok(())
@@ -69,7 +69,7 @@ async fn phone(with_control: bool) -> Phone {
     let nv = Nvdata::new(dir.join("nvdata"));
     nv.ensure_layout().unwrap();
     let config = Arc::new(Mutex::new(
-        ConfigStore::open(nv, opendeskphone_config::Model::D60, dir.join("tmp")).unwrap(),
+        ConfigStore::open(nv, opendeskphone_config::Model::D60).unwrap(),
     ));
     let options = WebOptions {
         http: Some("127.0.0.1:0".parse().unwrap()),
@@ -630,14 +630,21 @@ async fn ssh_keys() {
     );
 
     // A provisioned key is listed as such and cannot be removed here.
-    let provisioned = format!(
-        "<config><opendeskphone_ssh_authorized_keys><key id=\"1\" value=\"{EC256}\"/></opendeskphone_ssh_authorized_keys></config>"
-    );
-    p.config
-        .lock()
-        .unwrap()
-        .apply_fetched(&provisioned)
-        .unwrap();
+    let mut provisioned = phone_config(&[], &[]).unwrap();
+    provisioned
+        .config
+        .get_or_insert_default()
+        .access
+        .get_or_insert_default()
+        .ssh_keys = opendeskphone_config::pb::SshKeys {
+        items: vec![opendeskphone_config::pb::SshKey {
+            key: Some(EC256.to_owned()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    }
+    .into();
+    p.config.lock().unwrap().set_provisioned(provisioned);
     let (_, v) = call(p.addr, &l, "SshService/GetSsh", serde_json::json!({})).await;
     assert_eq!(
         v["status"]["keys"],
@@ -691,11 +698,9 @@ async fn ssh_keys() {
 
 #[tokio::test]
 async fn ssh_switch_and_firmware_policy() {
-    // Without an SshControl the setting is stored in the settings file.
+    // Without an SshControl the setting is stored on the phone.
     let p = phone(false).await;
     let l = login(p.addr).await;
-    let settings = p.dir.join("nvdata/opendeskphone/settings.txtpb");
-    assert!(!settings.exists());
     let (status, v) = call(
         p.addr,
         &l,
@@ -709,11 +714,6 @@ async fn ssh_switch_and_firmware_policy() {
         serde_json::json!({ "source": "SETTING_SOURCE_LOCAL" })
     );
     assert_eq!(v["status"].get("listening"), None);
-    assert!(
-        std::fs::read_to_string(&settings)
-            .unwrap()
-            .contains("ssh_enabled: false")
-    );
     assert!(!p.config.lock().unwrap().config().ssh_enabled().value);
     let (_, v) = call(
         p.addr,
@@ -752,19 +752,25 @@ async fn ssh_switch_and_firmware_policy() {
         serde_json::json!({ "value": true, "source": "SETTING_SOURCE_LOCAL" })
     );
     assert!(
-        std::fs::read_to_string(&settings)
+        p.config
+            .lock()
             .unwrap()
-            .contains("ignore_provisioned_firmware: true")
+            .config()
+            .ignore_provisioned_firmware()
+            .value
     );
 
     // A value the server froze cannot be changed here.
-    p.config
-        .lock()
-        .unwrap()
-        .apply_fetched(
-            r#"<config><setting id="opendeskphone_ssh_enabled" value="0" conflict="freeze"/><setting id="opendeskphone_ignore_provisioned_firmware" value="0" conflict="freeze"/></config>"#,
+    p.config.lock().unwrap().set_provisioned(
+        phone_config(
+            &[
+                ("access.ssh_enabled", "false"),
+                ("provisioning.ignore_firmware", "false"),
+            ],
+            &["access.ssh_enabled", "provisioning.ignore_firmware"],
         )
-        .unwrap();
+        .unwrap(),
+    );
     let (_, v) = call(p.addr, &l, "SshService/GetSsh", serde_json::json!({})).await;
     assert_eq!(
         v["status"]["enabled"],

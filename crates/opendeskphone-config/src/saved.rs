@@ -1,13 +1,14 @@
 //! Files the firmware keeps of its own state, in protobuf text format: the
-//! alarm clock's alarms, the call log, and do-not-disturb and call
-//! forwarding (`proto/opendeskphone/settings/v1/alarms.proto` and
-//! `calls.proto`).  Stock never reads them, and stock's factory reset
+//! alarm clock's alarms, the call log, do-not-disturb and call forwarding,
+//! and what the phone and the PBX last agreed on of the theme
+//! (`proto/opendeskphone/settings/v1/`).  Stock never reads them, and stock's factory reset
 //! deletes them.
 
 use buffa::text::{TextFormat, decode_from_str, encode_to_string_pretty};
 
 pub use crate::settings::pb::{
     Alarm, Alarms, CallLog, CallLogEntry, CallLogKind, Features, Forward, Party, PendingAlarm,
+    ThemeSync,
 };
 pub use buffa::{EnumValue, MessageField};
 
@@ -18,6 +19,9 @@ pub const CALL_LOG_FILE: &str = "opendeskphone/calllog.txtpb";
 /// Do-not-disturb and call forwarding ([`Features`]), relative to the
 /// nvdata root.
 pub const FEATURES_FILE: &str = "opendeskphone/features.txtpb";
+/// What the phone and the PBX last agreed on of the theme ([`ThemeSync`]),
+/// relative to the nvdata root.
+pub const THEME_SYNC_FILE: &str = "opendeskphone/theme-sync.txtpb";
 
 /// The text of a file: a comment naming the message type, then the fields
 /// that are set.

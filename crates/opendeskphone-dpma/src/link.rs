@@ -3,6 +3,7 @@
 
 use crate::{DpmaConfig, Message, Transport};
 use dpma_proto::client::Session;
+use dpma_proto::config::wire;
 use dpma_proto::message::{Incoming, Request, Sender, Transactions};
 use dpma_proto::{appdata, documents, errors, framing, headers, types};
 use opendeskphone_state::clock;
@@ -264,6 +265,26 @@ impl Link {
             });
         }
         Ok(body_of(&resp))
+    }
+
+    /// A contact list by name, in the settings format, rendered as a
+    /// contact document.
+    pub async fn contact_list(&self, name: &str) -> Result<Vec<u8>, DpmaError> {
+        let resp = self
+            .request(
+                types::FILE_REQUEST,
+                documents::file_request(name),
+                wire::advertise,
+            )
+            .await?;
+        let list = wire::decode_contact_list(&resp).map_err(|e| match e {
+            wire::WireError::Refused(code) => DpmaError::Server {
+                code,
+                text: errors::msg_error_text(code).to_string(),
+            },
+            other => DpmaError::Protocol(other.to_string()),
+        })?;
+        Ok(opendeskphone_config::contacts::contact_list_document(&list).into_bytes())
     }
 }
 

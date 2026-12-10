@@ -4,8 +4,11 @@
 mod common;
 
 use common::{FakeServer, Mem, MemSink, TempFiles, wait};
-use opendeskphone_dpma::xml::Configurator;
-use opendeskphone_dpma::{DpmaConfig, DpmaError, DpmaHandle};
+use dpma_proto::config::{
+    Account, Accounts, Config, Fields as _, Firmware, Firmwares, PhoneConfig,
+};
+use opendeskphone_config::store_records::ServerSource;
+use opendeskphone_dpma::{DpmaConfig, DpmaError, DpmaHandle, SavedProvisioning};
 use opendeskphone_state::{
     Command, DiscoveredServer, DiscoverySource, Event, Model, ProvisionPhase, Provisioning, Store,
     Topic,
@@ -14,13 +17,57 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::mpsc;
 
-const CONFIG: &str = "<config>\n<setting id=\"login_password\" value=\"789\" />\n<firmwares>\n<firmware model=\"D60\" version=\"2_9_28\" url=\"http://pbx/f.eff\" network_id=\"n\" />\n</firmwares>\n<accounts><account id=\"100\" username=\"100\"/></accounts>\n</config>";
+/// A configuration whose ringer volume tells it apart, with a firmware
+/// entry and an account.
+fn config(volume: &str) -> PhoneConfig {
+    let mut c = Config::default();
+    c.set_path("audio.ringer_volume", volume).unwrap();
+    c.firmwares = Firmwares {
+        items: vec![Firmware {
+            model: Some("D60".into()),
+            version: Some("2_9_28".into()),
+            url: Some("http://pbx/f.eff".into()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    }
+    .into();
+    c.accounts = Accounts {
+        items: vec![Account {
+            username: Some("100".into()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    }
+    .into();
+    PhoneConfig {
+        config: c.into(),
+        ..Default::default()
+    }
+}
+
+fn volume(c: &PhoneConfig) -> Option<String> {
+    c.config.get_path("audio.ringer_volume").unwrap()
+}
+
+fn has_firmware(c: &PhoneConfig) -> bool {
+    !c.config.firmwares.items.is_empty()
+}
+
+/// The digest the sink keeps, in hexadecimal.
+fn cached_md5(sink: &MemSink) -> String {
+    md5_hex_of(&sink.saved().config_md5)
+}
+
+fn md5_hex_of(digest: &[u8]) -> String {
+    digest.iter().map(|b| format!("{b:02x}")).collect()
+}
 
 struct Rig {
     store: Store,
     server: Arc<Mutex<FakeServer>>,
     transport: Arc<Mem>,
-    files: TempFiles,
+    _files: TempFiles,
     sink: Arc<MemSink>,
     dpma: DpmaHandle,
     to_phone: mpsc::UnboundedSender<opendeskphone_dpma::Message>,
@@ -60,7 +107,7 @@ fn rig_timed(
         store,
         server,
         transport,
-        files,
+        _files: files,
         sink,
         dpma,
         to_phone,
@@ -69,7 +116,7 @@ fn rig_timed(
 
 fn rig() -> Rig {
     let mut s = FakeServer::new();
-    s.config = CONFIG.as_bytes().to_vec();
+    s.config = config("7");
     rig_with(
         Arc::new(Mutex::new(s)),
         TempFiles::default(),
@@ -136,8 +183,8 @@ async fn first_boot_user_token_config_and_pushes() {
     assert_eq!(r.server.lock().unwrap().user_agent, "Digium D60 3_0_0");
     // The identity was minted and stored; the server verified it against
     // the provisioning CA.
-    assert!(read_file(&r.files.identity_cert).starts_with(b"-----BEGIN CERTIFICATE-----"));
-    assert!(read_file(&r.files.identity_key).starts_with(b"-----BEGIN RSA PRIVATE KEY-----"));
+    let id = r.sink.identity.lock().unwrap().clone().unwrap();
+    assert!(!id.dpma_key_der.is_empty() && !id.dpma_certificate_der.is_empty());
 
     // A wrong PIN is reported with the stock error code.
     r.store
@@ -174,29 +221,20 @@ async fn first_boot_user_token_config_and_pushes() {
     assert_eq!(p.offered_firmware.as_deref(), Some("2_9_28"));
     let applied = r.sink.applied.lock().unwrap().clone();
     assert_eq!(applied.len(), 1);
-    let text = String::from_utf8(applied[0].clone()).unwrap();
-    assert!(text.contains("login_password") && text.contains("<accounts>"));
-    assert!(
-        text.contains("<firmware model=\"D60\""),
-        "provisioned firmware is passed on by default"
-    );
+    assert_eq!(applied[0], config("7"));
     // No digest from the server: the cache holds the MD5 of the download.
     assert_eq!(p.config_md5.len(), 32);
+    assert_eq!(cached_md5(&r.sink), p.config_md5);
+    // The provisioning record keeps what the next boot needs.
+    let saved = r.sink.saved();
     assert_eq!(
-        r.sink.md5.lock().unwrap().as_deref(),
-        Some(p.config_md5.as_str())
+        saved.server_source.as_known(),
+        Some(ServerSource::SERVER_SOURCE_DHCP)
     );
-    // configurator.xml carries stock's settings.
-    let c = Configurator::parse(&r.sink.configurator.lock().unwrap().clone().unwrap());
-    assert_eq!(c.get("config_server_type"), Some("boot66"));
-    assert_eq!(c.get("config_server_url"), Some("sip:proxy@pbx.test:5060"));
-    assert_eq!(c.get("config_server_user"), Some("100"));
-    assert_eq!(c.get("config_user_password"), Some("1234"));
-    assert!(
-        c.get("config_server_token")
-            .unwrap()
-            .starts_with("100/000FD3AABBCC/")
-    );
+    assert_eq!(saved.server_url, "sip:proxy@pbx.test:5060");
+    assert_eq!((saved.user.as_str(), saved.pin.as_str()), ("100", "1234"));
+    assert!(saved.token.starts_with("100/000FD3AABBCC/"));
+    assert_eq!(saved.config.as_option(), Some(&config("7")));
 
     // App requests ride the session.
     let doc = br#"{"request":{"method":"switchvox.users.voicemail.getList","parameters":{"account_id":"100"}}}"#;
@@ -286,7 +324,7 @@ async fn first_boot_user_token_config_and_pushes() {
     );
 
     // digium.config.update: fetch again with the same token.
-    r.server.lock().unwrap().config = CONFIG.replace("789", "555").into_bytes();
+    r.server.lock().unwrap().config = config("5");
     let push = r
         .server
         .lock()
@@ -299,7 +337,10 @@ async fn first_boot_user_token_config_and_pushes() {
         (r.sink.applied.lock().unwrap().len() == 2).then_some(())
     })
     .await;
-    assert!(String::from_utf8_lossy(&r.sink.applied.lock().unwrap()[1]).contains("555"));
+    assert_eq!(
+        volume(&r.sink.applied.lock().unwrap()[1]).as_deref(),
+        Some("5")
+    );
     assert_eq!(
         r.server.lock().unwrap().count("TokenRequest"),
         2,
@@ -373,8 +414,7 @@ async fn first_boot_user_token_config_and_pushes() {
         ProvisionPhase::AwaitingUser,
     )
     .await;
-    let c = Configurator::parse(&r.sink.configurator.lock().unwrap().clone().unwrap());
-    assert_eq!(c.get("config_server_token"), None);
+    assert!(r.sink.saved().token.is_empty());
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -382,7 +422,7 @@ async fn later_boot_md5_cache() {
     // First boot, MAC-keyed assignment: the user picks the server, and
     // nothing else is asked.
     let mut s = FakeServer::new();
-    s.config = CONFIG.as_bytes().to_vec();
+    s.config = config("7");
     s.token_reqs = "mac".into();
     s.userlist_reqs = "disabled".into();
     s.md5 = Some("0123456789abcdef0123456789abcdef".into());
@@ -412,13 +452,10 @@ async fn later_boot_md5_cache() {
         DiscoverySource::Mdns,
         "a pick from the list keeps its source"
     );
-    // The server's digest is stored verbatim.
-    assert_eq!(
-        sink.md5.lock().unwrap().as_deref(),
-        Some("0123456789abcdef0123456789abcdef")
-    );
+    // The server's digest is kept.
+    assert_eq!(cached_md5(&sink), "0123456789abcdef0123456789abcdef");
     assert_eq!(server.lock().unwrap().count("ConfigRequest"), 1);
-    let identity = read_file(&files.identity_cert);
+    let identity = sink.identity.lock().unwrap().clone();
     drop(r);
 
     // Next boot: same files.  The saved server is used without
@@ -447,7 +484,7 @@ async fn later_boot_md5_cache() {
         "md5sum_match skips the download"
     );
     assert_eq!(
-        read_file(&files.identity_cert),
+        *sink.identity.lock().unwrap(),
         identity,
         "the identity is minted once"
     );
@@ -464,10 +501,7 @@ async fn later_boot_md5_cache() {
     )
     .await;
     assert_eq!(server.lock().unwrap().count("ConfigRequest"), 2);
-    assert_eq!(
-        sink.md5.lock().unwrap().as_deref(),
-        Some("ffffffffffffffffffffffffffffffff")
-    );
+    assert_eq!(cached_md5(&sink), "ffffffffffffffffffffffffffffffff");
 
     // Forgetting drops the saved server, token, and identity.
     r.store.send(Command::ForgetProvisioning).await.unwrap();
@@ -477,8 +511,14 @@ async fn later_boot_md5_cache() {
         ProvisionPhase::AwaitingServer,
     )
     .await;
-    assert!(sink.configurator.lock().unwrap().is_none());
-    assert!(!files.identity_cert.exists());
+    assert!(sink.provisioning.lock().unwrap().is_none());
+    assert!(
+        sink.identity
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_none_or(|id| id.dpma_key_der.is_empty())
+    );
     // And skipping leaves the phone standalone.
     r.store.send(Command::SkipProvisioning).await.unwrap();
     assert_eq!(phase(&r.store), ProvisionPhase::Standalone);
@@ -491,7 +531,7 @@ async fn later_boot_md5_cache() {
 #[tokio::test(flavor = "current_thread")]
 async fn unreachable_server_retries() {
     let mut s = FakeServer::new();
-    s.config = CONFIG.as_bytes().to_vec();
+    s.config = config("7");
     s.token_reqs = "mac".into();
     let r = rig_with(
         Arc::new(Mutex::new(s)),
@@ -541,9 +581,10 @@ async fn unreachable_server_retries() {
         ProvisionPhase::Provisioned,
     )
     .await;
-    let c = Configurator::parse(&r.sink.configurator.lock().unwrap().clone().unwrap());
-    assert_eq!(c.get("config_server_manual"), Some("1"));
-    assert_eq!(c.get("config_server_type"), Some("digium"));
+    assert_eq!(
+        r.sink.saved().server_source.as_known(),
+        Some(ServerSource::SERVER_SOURCE_LOCAL)
+    );
 }
 
 /// A server that leaves the Handshake unanswered takes the whole timeout
@@ -553,7 +594,7 @@ async fn unreachable_server_retries() {
 #[tokio::test(flavor = "current_thread")]
 async fn contacting_a_server_is_canceled() {
     let mut s = FakeServer::new();
-    s.config = CONFIG.as_bytes().to_vec();
+    s.config = config("7");
     s.token_reqs = "mac".into();
     s.refuse_chain = true;
     let r = rig_timed(
@@ -602,10 +643,6 @@ async fn contacting_a_server_is_canceled() {
     until(&r.store, "provisioned", ProvisionPhase::Provisioned).await;
 }
 
-fn read_file(path: &std::path::Path) -> Vec<u8> {
-    std::fs::read(path).unwrap_or_default()
-}
-
 /// Counts how often the firmware check asks what is running.
 struct CountingInstaller(std::sync::atomic::AtomicUsize);
 impl opendeskphone_dpma::firmware::FirmwareInstaller for CountingInstaller {
@@ -637,7 +674,7 @@ impl opendeskphone_dpma::firmware::FirmwareSource for NoSource {
 #[tokio::test(flavor = "current_thread")]
 async fn provisioned_firmware_is_checked_unless_ignored() {
     let mut s = FakeServer::new();
-    s.config = CONFIG.as_bytes().to_vec();
+    s.config = config("7");
     s.token_reqs = "mac".into();
     let server = Arc::new(Mutex::new(s));
     let r = rig_with(
@@ -662,17 +699,14 @@ async fn provisioned_firmware_is_checked_unless_ignored() {
         .unwrap();
     until(&r.store, "provisioned", ProvisionPhase::Provisioned).await;
     wait("the firmware check", || (checks() == 1).then_some(())).await;
-    assert!(
-        String::from_utf8_lossy(&r.sink.applied.lock().unwrap()[0])
-            .contains("<firmware model=\"D60\"")
-    );
+    assert!(has_firmware(&r.sink.applied.lock().unwrap()[0]));
     assert_eq!(
         r.store.get::<Provisioning>().offered_firmware.as_deref(),
         Some("2_9_28")
     );
 
-    // With the development setting on, the entry is dropped and nothing
-    // is checked; the offer is still reported.
+    // With the development setting on, nothing is checked; the offer is
+    // still reported.
     r.dpma.set_ignore_provisioned_firmware(true);
     r.store.send(Command::Reprovision).await.unwrap();
     wait("second fetch", || {
@@ -680,7 +714,6 @@ async fn provisioned_firmware_is_checked_unless_ignored() {
     })
     .await;
     until(&r.store, "provisioned again", ProvisionPhase::Provisioned).await;
-    assert!(!String::from_utf8_lossy(&r.sink.applied.lock().unwrap()[1]).contains("firmware"));
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(checks(), 1, "no check while ignoring");
     assert_eq!(
@@ -694,28 +727,28 @@ async fn provisioned_firmware_is_checked_unless_ignored() {
     wait("the check resumes", || (checks() == 2).then_some(())).await;
 }
 
-/// Stock and this firmware share the saved token in `configurator.xml`,
-/// and the server ties a token to the spelling of the MAC it was last
-/// presented with.  A token stock obtained must carry this client through
-/// a whole boot (verify, then download), and must still be good for stock
-/// afterward.
+/// The migration takes stock's saved token over into the provisioning
+/// record, and the server ties a token to the spelling of the MAC it was
+/// last presented with.  A token stock obtained must carry this client
+/// through a whole boot (verify, then download), and must still be good for
+/// stock afterward.
 #[tokio::test(flavor = "current_thread")]
 async fn a_token_saved_by_stock_stays_valid() {
     const STOCK_MAC: &[u8] = b"000FD3AABBCC";
     let mut s = FakeServer::new();
-    s.config = CONFIG.as_bytes().to_vec();
+    s.config = config("7");
     s.token_reqs = "mac".into();
     s.userlist_reqs = "disabled".into();
     // Stock provisioned the phone and left its state in nvdata.
     let token = String::from_utf8(s.issue_token("100", STOCK_MAC)).unwrap();
     let server = Arc::new(Mutex::new(s));
     let (files, sink) = (TempFiles::default(), Arc::new(MemSink::default()));
-    let mut c = Configurator::default();
-    c.set("config_server_type", "digium");
-    c.set("config_server_url", "sip:proxy@10.0.0.5:5060");
-    c.set("config_server_user", "");
-    c.set("config_server_token", &token);
-    *sink.configurator.lock().unwrap() = Some(c.render());
+    *sink.provisioning.lock().unwrap() = Some(SavedProvisioning {
+        server_url: "sip:proxy@10.0.0.5:5060".into(),
+        server_source: ServerSource::SERVER_SOURCE_MIGRATED.into(),
+        token: token.clone(),
+        ..Default::default()
+    });
 
     // Two boots of this firmware (a main-role restart and a reboot look
     // the same to the server: a new handshake, then the saved token).
@@ -749,10 +782,9 @@ async fn a_token_saved_by_stock_stays_valid() {
         drop(r);
     }
     assert_eq!(sink.applied.lock().unwrap().len(), 2);
-    let saved = Configurator::parse(&sink.configurator.lock().unwrap().clone().unwrap());
     assert_eq!(
-        saved.get("config_server_token"),
-        Some(token.as_str()),
+        sink.saved().token,
+        token,
         "the saved token is left as stock wrote it"
     );
 
@@ -773,7 +805,7 @@ async fn a_token_saved_by_stock_stays_valid() {
 #[tokio::test(flavor = "current_thread")]
 async fn a_token_we_save_is_good_for_stock() {
     let mut s = FakeServer::new();
-    s.config = CONFIG.as_bytes().to_vec();
+    s.config = config("7");
     s.token_reqs = "mac".into();
     s.userlist_reqs = "disabled".into();
     let server = Arc::new(Mutex::new(s));
@@ -787,8 +819,7 @@ async fn a_token_we_save_is_good_for_stock() {
         .unwrap();
     r.dpma.network(true, None, Vec::new());
     until(&r.store, "provisioned", ProvisionPhase::Provisioned).await;
-    let saved = Configurator::parse(&sink.configurator.lock().unwrap().clone().unwrap());
-    let token = saved.get("config_server_token").unwrap().to_string();
+    let token = sink.saved().token;
     assert!(token.starts_with("100/000FD3AABBCC/"), "{token}");
     let mut s = server.lock().unwrap();
     assert!(
@@ -807,7 +838,7 @@ async fn a_token_we_save_is_good_for_stock() {
 async fn handshake_sends_the_chain_and_falls_back_to_the_single_certificate() {
     let server = || {
         let mut s = FakeServer::new();
-        s.config = CONFIG.as_bytes().to_vec();
+        s.config = config("7");
         s.token_reqs = "mac".into();
         s.userlist_reqs = "disabled".into();
         s
@@ -902,7 +933,7 @@ async fn requirements_are_kept_for_a_token_request_without_a_handshake() {
     );
 
     let handshakes = r.server.lock().unwrap().count("Handshake");
-    r.server.lock().unwrap().config = CONFIG.replace("789", "555").into_bytes();
+    r.server.lock().unwrap().config = config("5");
     let push = r.server.lock().unwrap().event(
         "digium.config.update",
         b"<config>\t<section id=\"all\"/>\t<option id=\"delete_token\" value=\"true\"/></config>",
@@ -924,23 +955,21 @@ async fn requirements_are_kept_for_a_token_request_without_a_handshake() {
         "user and password as the server required"
     );
     drop(s);
-    let c = Configurator::parse(&r.sink.configurator.lock().unwrap().clone().unwrap());
-    assert!(
-        c.get("config_server_token").is_some(),
-        "the new token is saved"
-    );
+    assert!(!r.sink.saved().token.is_empty(), "the new token is saved");
 }
 
 /// A configuration that turns "ignore provisioned firmware" on and offers
 /// firmware at once: the setting applies to that very configuration.
 #[tokio::test(flavor = "current_thread")]
 async fn ignore_setting_in_the_fetched_configuration_covers_its_own_firmware() {
-    let with_setting = CONFIG.replace(
-        "<firmwares>",
-        "<setting id=\"opendeskphone_ignore_provisioned_firmware\" value=\"1\" />\n<firmwares>",
-    );
+    let mut with_setting = config("7");
+    with_setting
+        .config
+        .get_or_insert_default()
+        .set_path("provisioning.ignore_firmware", "true")
+        .unwrap();
     let mut s = FakeServer::new();
-    s.config = with_setting.into_bytes();
+    s.config = with_setting;
     s.token_reqs = "mac".into();
     let server = Arc::new(Mutex::new(s));
     let sink = Arc::new(MemSink {
@@ -962,12 +991,6 @@ async fn ignore_setting_in_the_fetched_configuration_covers_its_own_firmware() {
         .await
         .unwrap();
     until(&r.store, "provisioned", ProvisionPhase::Provisioned).await;
-    let applied = String::from_utf8(r.sink.applied.lock().unwrap()[0].clone()).unwrap();
-    assert!(applied.contains("opendeskphone_ignore_provisioned_firmware"));
-    assert!(
-        !applied.contains("<firmware"),
-        "the entries are dropped from the saved configuration: {applied}"
-    );
     assert_eq!(
         r.store.get::<Provisioning>().offered_firmware.as_deref(),
         Some("2_9_28"),
@@ -978,7 +1001,7 @@ async fn ignore_setting_in_the_fetched_configuration_covers_its_own_firmware() {
 
     // The server takes the setting back: the same pass acts on the
     // firmware again.
-    server.lock().unwrap().config = CONFIG.as_bytes().to_vec();
+    server.lock().unwrap().config = config("7");
     let push = server
         .lock()
         .unwrap()
@@ -987,10 +1010,7 @@ async fn ignore_setting_in_the_fetched_configuration_covers_its_own_firmware() {
         r.to_phone.send(m).unwrap();
     }
     wait("the firmware check", || (checks() == 1).then_some(())).await;
-    assert!(
-        String::from_utf8_lossy(&r.sink.applied.lock().unwrap()[1])
-            .contains("<firmware model=\"D60\"")
-    );
+    assert!(has_firmware(&r.sink.applied.lock().unwrap()[1]));
 }
 
 /// A setting changed on the phone reaches a firmware check that has not
@@ -998,33 +1018,10 @@ async fn ignore_setting_in_the_fetched_configuration_covers_its_own_firmware() {
 #[tokio::test(flavor = "current_thread")]
 async fn ignore_setting_changed_on_the_phone_is_followed() {
     let mut s = FakeServer::new();
-    s.config = CONFIG.as_bytes().to_vec();
+    s.config = config("7");
     s.token_reqs = "mac".into();
     s.md5 = Some("0123456789abcdef0123456789abcdef".into());
     let server = Arc::new(Mutex::new(s));
-    // A sink that keeps the fetched configuration, so that a boot with a
-    // matching digest has something to check.
-    struct Keeping(MemSink);
-    impl opendeskphone_dpma::ConfigSink for Keeping {
-        fn configurator(&self) -> Option<Vec<u8>> {
-            self.0.configurator()
-        }
-        fn write_configurator(&self, xml: &[u8]) -> Result<(), String> {
-            self.0.write_configurator(xml)
-        }
-        fn cached_md5(&self) -> Option<String> {
-            self.0.cached_md5()
-        }
-        fn apply(&self, fetched_config: &[u8], md5: &str) -> Result<(), String> {
-            self.0.apply(fetched_config, md5)
-        }
-        fn fetched_config(&self) -> Option<Vec<u8>> {
-            self.0.applied.lock().unwrap().last().cloned()
-        }
-        fn forget(&self) -> Result<(), String> {
-            self.0.forget()
-        }
-    }
     let store = Store::new(Model::D60);
     let (to_phone, incoming) = mpsc::unbounded_channel();
     let transport = Arc::new(Mem {
@@ -1035,7 +1032,7 @@ async fn ignore_setting_changed_on_the_phone_is_followed() {
     let mut cfg = DpmaConfig::new("00:0F:D3:AA:BB:CC", "Digium D60 3_0_0");
     cfg.timeout = Duration::from_millis(500);
     cfg.ping_secs = 0;
-    let sink = Arc::new(Keeping(MemSink::default()));
+    let sink = Arc::new(MemSink::default());
     let files = TempFiles::default();
     let dpma = opendeskphone_dpma::start(
         store.clone(),
@@ -1114,21 +1111,34 @@ fn md5_hex(data: &[u8]) -> String {
 #[tokio::test(flavor = "current_thread")]
 async fn provisioned_files_are_fetched_checked_and_pruned() {
     use common::MemFiles;
-    use opendeskphone_dpma::resources::{Kind, PushedApp, RINGTONE_BUDGET, Resource, Wanted};
+    use dpma_proto::config::{Contact, ContactGroup, ContactList};
+    use opendeskphone_config::contacts::contact_list_document;
+    use opendeskphone_dpma::resources::{Kind, RINGTONE_BUDGET, Resource, Wanted};
 
-    const CONTACTS: &[u8] =
-        b"<contacts group_name=\"Team\"><contact id=\"c1\" first_name=\"Ann\"/></contacts>";
-    const BLF: &[u8] = b"<config><smart_blf><blf_items><item location=\"side\" index=\"0\" contact_id=\"c1\"/></blf_items></smart_blf></config>";
+    let team = |contacts: Vec<Contact>| ContactList {
+        groups: vec![ContactGroup {
+            name: "Team".into(),
+            contacts,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let contacts = team(vec![Contact {
+        id: "c1".into(),
+        first_name: "Ann".into(),
+        ..Default::default()
+    }]);
+    let contacts_doc = contact_list_document(&contacts).into_bytes();
     let chimes = vec![7u8; 4000];
     let web_list = b"<contacts group_name=\"Web\"/>".to_vec();
 
     let mut s = FakeServer::new();
-    s.config = CONFIG.as_bytes().to_vec();
+    s.config = config("7");
     s.token_reqs = "mac".into();
     s.userlist_reqs = "disabled".into();
     s.md5 = Some("0123456789abcdef0123456789abcdef".into());
-    s.files.insert("contacts.xml".into(), CONTACTS.to_vec());
-    s.files.insert("blf.xml".into(), BLF.to_vec());
+    s.contact_lists
+        .insert("contacts.xml".into(), contacts.clone());
     s.files.insert("chimes.sln".into(), chimes.clone());
     let server = Arc::new(Mutex::new(s));
 
@@ -1148,8 +1158,6 @@ async fn provisioned_files_are_fetched_checked_and_pruned() {
     files.put("ringtones/Old.sln16", b"old tone");
     files.put("md5s/Old", b"33333333333333333333333333333333");
     files.put("ringtones/user_upload_1.sln16", b"uploaded");
-    files.put("datasets.xml", b"old datasets");
-    files.put("md5s/datasets", b"44444444444444444444444444444444");
 
     let res = |kind, id: &str, url: &str, md5: Option<&str>| Resource {
         kind,
@@ -1178,12 +1186,7 @@ async fn provisioned_files_are_fetched_checked_and_pruned() {
                 Some(&md5_hex(&chimes).to_uppercase()),
             ),
             res(Kind::Ringtone, "Huge", "http://pbx.test/huge.sln", None),
-            res(Kind::BlfItems, "", "file://blf.xml", None),
         ],
-        apps: vec![PushedApp {
-            id: "queues".into(),
-            url: "file://queues.zip".into(),
-        }],
     };
     let sink = Arc::new(MemSink {
         wanted: Mutex::new(wanted),
@@ -1224,8 +1227,11 @@ async fn provisioned_files_are_fetched_checked_and_pruned() {
     wait("the files", || (changes() == 1).then_some(())).await;
 
     // Where stock keeps them, with the digest of what was downloaded.
-    assert_eq!(files.get("contact_lists/0").as_deref(), Some(CONTACTS));
-    assert_eq!(files.get("md5s/0"), Some(md5_hex(CONTACTS).into_bytes()));
+    assert_eq!(files.get("contact_lists/0"), Some(contacts_doc.clone()));
+    assert_eq!(
+        files.get("md5s/0"),
+        Some(md5_hex(&contacts_doc).into_bytes())
+    );
     assert_eq!(files.get("contact_lists/web%2Exml"), Some(web_list.clone()));
     assert_eq!(
         files.get("md5s/web%2Exml"),
@@ -1236,8 +1242,6 @@ async fn provisioned_files_are_fetched_checked_and_pruned() {
         files.get("md5s/Chimes"),
         Some(md5_hex(&chimes).into_bytes())
     );
-    assert_eq!(files.get("blf_items.xml").as_deref(), Some(BLF));
-    assert_eq!(files.get("md5s/blf_items"), Some(md5_hex(BLF).into_bytes()));
     // A failed download leaves what was there.
     assert_eq!(
         files.get("contact_lists/3").as_deref(),
@@ -1252,8 +1256,6 @@ async fn provisioned_files_are_fetched_checked_and_pruned() {
         "md5s/gone",
         "ringtones/Old.sln16",
         "md5s/Old",
-        "datasets.xml",
-        "md5s/datasets",
     ] {
         assert_eq!(files.get(gone), None, "{gone}");
     }
@@ -1276,12 +1278,16 @@ async fn provisioned_files_are_fetched_checked_and_pruned() {
         files.get("ringtones/user_upload_1.sln16").as_deref(),
         Some(&b"uploaded"[..])
     );
-    // The pushed app was not asked for.
-    let asked = server.lock().unwrap().file_requests.clone();
-    assert_eq!(
-        asked,
-        vec!["contacts.xml", "missing.xml", "chimes.sln", "blf.xml"]
-    );
+    // Only the contact list requests name the settings format.
+    {
+        let s = server.lock().unwrap();
+        assert_eq!(
+            s.file_requests,
+            vec!["contacts.xml", "missing.xml", "chimes.sln"]
+        );
+        let named: Vec<bool> = s.file_formats.iter().map(|f| !f.is_empty()).collect();
+        assert_eq!(named, [true, true, false]);
+    }
     assert_eq!(
         *http.1.lock().unwrap(),
         vec!["http://pbx.test/lists/web.xml", "http://pbx.test/huge.sln"]
@@ -1304,7 +1310,7 @@ async fn provisioned_files_are_fetched_checked_and_pruned() {
     )
     .await;
     wait("the second pass over the files", || {
-        (server.lock().unwrap().file_requests.len() == 7).then_some(())
+        (server.lock().unwrap().file_requests.len() == 5).then_some(())
     })
     .await;
     tokio::time::sleep(Duration::from_millis(100)).await;
@@ -1317,8 +1323,8 @@ async fn provisioned_files_are_fetched_checked_and_pruned() {
             "X-Digium-AppServer-MD5 on the VerifyResponse matched: no download"
         );
         assert_eq!(
-            s.file_requests[4..],
-            ["contacts.xml", "missing.xml", "blf.xml"],
+            s.file_requests[3..],
+            ["contacts.xml", "missing.xml"],
             "the ringtone's digest matched"
         );
     }
@@ -1326,24 +1332,22 @@ async fn provisioned_files_are_fetched_checked_and_pruned() {
 
     // The server's contact list changes: the next pass replaces the file
     // and says so.
-    server.lock().unwrap().files.insert(
-        "contacts.xml".into(),
-        b"<contacts group_name=\"Team\"/>".to_vec(),
-    );
+    let emptied = contact_list_document(&team(Vec::new())).into_bytes();
+    server
+        .lock()
+        .unwrap()
+        .contact_lists
+        .insert("contacts.xml".into(), team(Vec::new()));
     r.store.send(Command::Reprovision).await.unwrap();
     wait("the new contact list", || {
-        (files.get("contact_lists/0").as_deref() == Some(&b"<contacts group_name=\"Team\"/>"[..]))
-            .then_some(())
+        (files.get("contact_lists/0").as_ref() == Some(&emptied)).then_some(())
     })
     .await;
     wait("the change is reported", || {
         (changes() == before + 1).then_some(())
     })
     .await;
-    assert_eq!(
-        files.get("md5s/0"),
-        Some(md5_hex(b"<contacts group_name=\"Team\"/>").into_bytes())
-    );
+    assert_eq!(files.get("md5s/0"), Some(md5_hex(&emptied).into_bytes()));
 }
 
 /// A phone with no saved server lists what discovery finds and waits for
@@ -1465,14 +1469,14 @@ async fn discovery_inputs_are_followed() {
     assert_eq!(phase(&r.store), ProvisionPhase::Provisioned);
 }
 
-/// A server that sends the MD5 of the configuration document on both the
-/// ConfigResponse and the VerifyResponse (Open DPMA; dpma-rs from 0.3.1
-/// on): a boot with an unchanged document downloads nothing, and a changed
-/// document is downloaded.
+/// A server that sends the MD5 of the configuration on both the
+/// ConfigResponse and the VerifyResponse (Open DPMA): a boot with an
+/// unchanged configuration downloads nothing, and a changed one is
+/// downloaded.
 #[tokio::test(flavor = "current_thread")]
 async fn document_digest_on_verify_skips_the_download() {
     let mut s = FakeServer::new();
-    s.config = CONFIG.as_bytes().to_vec();
+    s.config = config("7");
     s.token_reqs = "mac".into();
     s.userlist_reqs = "disabled".into();
     s.md5_of_document = true;
@@ -1491,8 +1495,8 @@ async fn document_digest_on_verify_skips_the_download() {
         .unwrap();
     until(&r.store, "provisioned", ProvisionPhase::Provisioned).await;
     assert_eq!(
-        sink.md5.lock().unwrap().as_deref(),
-        Some(md5_hex(CONFIG.as_bytes()).as_str()),
+        cached_md5(&sink),
+        md5_hex(&dpma_proto::config::wire::encode_phone_config(&config("7"))),
         "the server's digest is the cache"
     );
     drop(r);
@@ -1514,8 +1518,8 @@ async fn document_digest_on_verify_skips_the_download() {
     assert_eq!(sink.applied.lock().unwrap().len(), 1);
     drop(r);
 
-    let changed = CONFIG.replace("789", "555");
-    server.lock().unwrap().config = changed.clone().into_bytes();
+    let changed = config("5");
+    server.lock().unwrap().config = changed.clone();
     let r = boot();
     r.dpma.network(true, None, Vec::new());
     until(
@@ -1527,8 +1531,8 @@ async fn document_digest_on_verify_skips_the_download() {
     assert_eq!(server.lock().unwrap().count("ConfigRequest"), 2);
     assert_eq!(sink.applied.lock().unwrap().len(), 2);
     assert_eq!(
-        sink.md5.lock().unwrap().as_deref(),
-        Some(md5_hex(changed.as_bytes()).as_str())
+        cached_md5(&sink),
+        md5_hex(&dpma_proto::config::wire::encode_phone_config(&changed))
     );
 }
 
@@ -1592,9 +1596,9 @@ async fn a_refused_login_brings_the_previous_assignment_back() {
     let p = r.store.get::<Provisioning>();
     assert!(p.attached);
     assert_eq!(p.assigned_user, "100");
-    let c = Configurator::parse(&r.sink.configurator.lock().unwrap().clone().unwrap());
-    assert_eq!(c.get("config_server_user"), Some("100"));
-    assert!(c.get("config_server_token").unwrap().starts_with("100/"));
+    let saved = r.sink.saved();
+    assert_eq!(saved.user, "100");
+    assert!(saved.token.starts_with("100/"));
     // The refusal is still what the state says of the login.
     assert!(selection(&r.store).unwrap().is_err());
 
@@ -1614,9 +1618,9 @@ async fn a_refused_login_brings_the_previous_assignment_back() {
         (p.phase.clone(), p.assigned_user.as_str(), p.attached),
         (ProvisionPhase::Provisioned, "200", true)
     );
-    let c = Configurator::parse(&r.sink.configurator.lock().unwrap().clone().unwrap());
-    assert_eq!(c.get("config_server_user"), Some("200"));
-    assert!(c.get("config_server_token").unwrap().starts_with("200/"));
+    let saved = r.sink.saved();
+    assert_eq!(saved.user, "200");
+    assert!(saved.token.starts_with("200/"));
 
     // A logout: this PBX has no configuration for a phone without a user,
     // so the phone waits for one, and keeps nothing of the user it had.
@@ -1635,9 +1639,46 @@ async fn a_refused_login_brings_the_previous_assignment_back() {
         (p.phase.clone(), p.assigned_user.as_str()),
         (ProvisionPhase::AwaitingUser, "")
     );
-    let c = Configurator::parse(&r.sink.configurator.lock().unwrap().clone().unwrap());
-    assert_eq!(
-        (c.get("config_server_user"), c.get("config_server_token")),
-        (None, None)
+    let saved = r.sink.saved();
+    assert_eq!((saved.user.as_str(), saved.token.as_str()), ("", ""));
+}
+
+/// A server that answers in the stock firmware's XML (a Digium server, or
+/// an Open DPMA from before the settings format) is refused: nothing is
+/// applied, the user is told why, and the phone does not retry by itself.
+#[tokio::test(flavor = "current_thread")]
+async fn a_server_without_the_settings_format_is_refused() {
+    let mut s = FakeServer::new();
+    s.config = config("7");
+    s.token_reqs = "mac".into();
+    s.userlist_reqs = "disabled".into();
+    s.xml_only = true;
+    let r = rig_with(
+        Arc::new(Mutex::new(s)),
+        TempFiles::default(),
+        Arc::new(MemSink::default()),
     );
+    r.store
+        .send(Command::StartProvisioning {
+            server: Some("10.0.0.9:5060".into()),
+        })
+        .await
+        .unwrap();
+    r.dpma.network(true, None, Vec::new());
+    let (reason, detail) = wait("the refusal", || match phase(&r.store) {
+        ProvisionPhase::Failed { reason, detail, .. } => Some((reason, detail)),
+        _ => None,
+    })
+    .await;
+    assert_eq!(
+        reason,
+        "The server at \u{201c}10.0.0.9:5060\u{201d} does not provision Open Desk Phone. Ask your administrator to update the server to Open DPMA."
+    );
+    assert_eq!(
+        detail,
+        "the server does not serve Open Desk Phone configuration"
+    );
+    assert!(r.sink.applied.lock().unwrap().is_empty());
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(r.server.lock().unwrap().count("ConfigRequest"), 1);
 }

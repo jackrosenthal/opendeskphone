@@ -809,8 +809,8 @@ fn spawn_handlers(store: &Store, hal: Hal, config: Arc<Mutex<ConfigStore>>) {
         Command::ReloadConfig => {
             let merged = config.lock().unwrap().config();
             let generation = merged.generation();
-            // Built-in apps follow `disabled_apps`, as the app runtime does.
-            let off = merged.disabled_apps().value;
+            // Built-in apps follow `apps.<id>.disabled`, as the app runtime does.
+            let off = merged.disabled_apps();
             store.update::<st::Apps, _>(|a| {
                 let mut all: Vec<st::AppInfo> =
                     a.installed.drain(..).chain(a.disabled.drain(..)).collect();
@@ -1269,8 +1269,8 @@ fn main() -> std::io::Result<()> {
             return Err(std::io::Error::other(format!("the {model} is not a phone")));
         }
     };
-    let config = ConfigStore::open(nv, cfg_model, std::env::temp_dir())
-        .map_err(|e| std::io::Error::other(e.to_string()))?;
+    let config =
+        ConfigStore::open(nv, cfg_model).map_err(|e| std::io::Error::other(e.to_string()))?;
     let config = Arc::new(Mutex::new(config));
 
     fabricate(&store, model);

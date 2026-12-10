@@ -9,6 +9,8 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use opendeskphone_config::pb;
+
 const BIN: &str = env!("CARGO_BIN_EXE_dphone");
 const PHONE: Ipv4Addr = Ipv4Addr::LOCALHOST;
 const MODULE: Ipv4Addr = Ipv4Addr::new(127, 0, 0, 2);
@@ -55,6 +57,24 @@ fn wait_for(what: &str, mut check: impl FnMut() -> bool) {
     }
 }
 
+/// Saves `config` as what a server provisioned, as a phone keeps it.
+fn provision(nv: &Path, config: pb::Config) {
+    let nv = opendeskphone_config::Nvdata::new(nv);
+    nv.ensure_layout().unwrap();
+    opendeskphone::init::migrate::run(nv.root());
+    let mut store =
+        opendeskphone_config::ConfigStore::open(nv, opendeskphone_config::Model::D60).unwrap();
+    store.update_provisioning(|p| {
+        p.server_url = "sip:proxy@127.0.0.1:9".into();
+        p.config = pb::PhoneConfig {
+            config: config.into(),
+            ..Default::default()
+        }
+        .into();
+    });
+    store.flush().unwrap();
+}
+
 fn main() {
     if !enter_namespace() {
         test_inputs::unavailable("expansion: no unprivileged namespaces, or no ip tool");
@@ -67,21 +87,34 @@ fn main() {
     let nv = dir.path().join("nv");
     let run = dir.path().join("run");
     std::fs::create_dir_all(&nv).unwrap();
-    std::fs::write(
-        nv.join("fetched-config.xml"),
-        r#"<?xml version="1.0"?>
-<config>
-  <setting id="expansion_enable" value="1" type="EXP100" />
-  <smart_blf>
-    <blf_items>
-      <blf_item location="expansion" node="0" index="3" app_id="voicemail" />
-      <blf_item location="expansion" node="0" index="25" app_id="parking" />
-    </blf_items>
-  </smart_blf>
-</config>
-"#,
-    )
-    .unwrap();
+    let key = |index: u32, app: &str| pb::BlfItem {
+        location: Some(pb::BlfLocation::BLF_LOCATION_EXPANSION.into()),
+        node: Some(0),
+        index: Some(index),
+        app_id: Some(app.into()),
+        ..Default::default()
+    };
+    provision(
+        &nv,
+        pb::Config {
+            expansion: pb::Expansion {
+                enabled: Some(true),
+                module: Some("EXP100".into()),
+                ..Default::default()
+            }
+            .into(),
+            blf: pb::Blf {
+                items: pb::BlfItems {
+                    items: vec![key(3, "voicemail"), key(25, "parking")],
+                    ..Default::default()
+                }
+                .into(),
+                ..Default::default()
+            }
+            .into(),
+            ..Default::default()
+        },
+    );
     let mut main = Command::new(BIN)
         .args(["main", "--sim", "--model", "d60", "--no-ssh", "--nvdata"])
         .arg(&nv)

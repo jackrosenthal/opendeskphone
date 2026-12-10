@@ -36,7 +36,7 @@ Without a password, leave out `--header`.
 | `remove_alarm` | Removes an alarm. |
 | `snooze_alarm` | Snoozes the ringing alarm. |
 | `dismiss_alarm` | Ends the ringing or snoozed alarm. |
-| `list_settings` | Lists the phone's settings, by the stock firmware's setting IDs.  Passwords come back empty. |
-| `set_settings` | Changes settings by ID. |
+| `list_settings` | Lists the phone's settings by path, e.g., `audio.ringer_volume`.  Passwords come back empty. |
+| `set_settings` | Changes settings by path. |
 
-The tools check changes the way the web interface does: a setting that the provisioning server froze can't be changed.  The tools change only the stock settings, so the Open Desk Phone settings (`opendeskphone_*`), including the MCP server's switch and password, and the web interface's password can't be changed through the tools.
+The tools check changes the way the web interface does: a setting that the provisioning server locked can't be changed.  The `access` settings, which include the MCP server's switch and password and the web interface's password, can't be changed through the tools.

@@ -45,8 +45,8 @@ export function Network() {
     onError: setError,
   });
   const renew = useMutation(NetworkService.method.renewDhcp, { onError: setError });
-  // Which stock settings DPMA set, by setting ID.
-  const stock = useQuery(ConfigService.method.listSettings, {});
+  // Which settings DPMA set, by path.
+  const listed = useQuery(ConfigService.method.listSettings, {});
 
   if (q.error) return <ErrorNote error={q.error} />;
   if (!q.data) return <Spinner />;
@@ -56,28 +56,28 @@ export function Network() {
     setSaved(false);
     setDraft({ ...s, [k]: v });
   };
-  // The stock setting behind each field of the form.
+  // The setting behind each field of the form.
   const ids = {
-    dhcp: "network_enable_dhcp",
-    staticIp: "network_static_ip_address",
-    subnetMask: "network_subnet_mask",
-    gateway: "network_default_gateway",
-    primaryDns: "network_primary_dns_server",
-    secondaryDns: "network_secondary_dns_server",
-    domain: "network_domain_name",
-    ipv6Enabled: "network_ipv6_enabled",
-    vlanDiscoveryMode: "network_vlan_discovery_mode",
-    vlanId: "network_vlan_id",
-    pcVlanId: "pc_vlan_id",
-    sipDscp: "sip_dscp",
-    rtpDscp: "rtp_dscp",
-    pcQos: "pc_qos",
-    sipQos: "sip_qos",
-    rtpQos: "rtp_qos",
-    dot1xPassthrough: "8021x_passthrough",
+    dhcp: "network.dhcp",
+    staticIp: "network.static_ipv4.address",
+    subnetMask: "network.static_ipv4.prefix_length",
+    gateway: "network.static_ipv4.gateway",
+    primaryDns: "network.static_ipv4.dns",
+    secondaryDns: "network.static_ipv4.dns",
+    domain: "network.static_ipv4.domain",
+    ipv6Enabled: "network.ipv6.enabled",
+    vlanDiscoveryMode: "network.vlan.discovery",
+    vlanId: "network.vlan.id",
+    pcVlanId: "network.vlan.pc_id",
+    sipDscp: "network.qos.sip_dscp",
+    rtpDscp: "network.qos.rtp_dscp",
+    pcQos: "network.vlan.pc_priority",
+    sipQos: "network.qos.sip_priority",
+    rtpQos: "network.qos.rtp_priority",
+    dot1xPassthrough: "network.dot1x.passthrough",
   } as const;
   const addressing = ["dhcp", "staticIp", "subnetMask", "gateway", "primaryDns", "secondaryDns"];
-  const setting = (k: keyof typeof ids) => stock.data?.settings.find((x) => x.id === ids[k]);
+  const setting = (k: keyof typeof ids) => listed.data?.settings.find((x) => x.id === ids[k]);
   // The server's static address stands in the form for the phone's
   // address settings, which a save leaves alone.
   const served = (k: keyof typeof ids) => s.addressingProvisioned && addressing.includes(k);

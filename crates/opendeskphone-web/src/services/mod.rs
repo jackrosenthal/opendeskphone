@@ -293,10 +293,10 @@ pub(crate) fn config_error(e: ConfigError) -> ConnectError {
     {
         let code = match &e {
             ConfigError::Io(_) => Code::Internal,
-            ConfigError::Parse(_)
-            | ConfigError::NotAStockSetting(_)
-            | ConfigError::TooManyAccounts { .. } => Code::InvalidArgument,
-            ConfigError::Frozen(_) | ConfigError::ReadOnlyLayer(_) => Code::FailedPrecondition,
+            ConfigError::Refused(opendeskphone_config::nvstore::ConfigError::Locked(_)) => {
+                Code::FailedPrecondition
+            }
+            ConfigError::Refused(_) | ConfigError::NoSuchLine { .. } => Code::InvalidArgument,
         };
         ConnectError::new(code, e.to_string())
     }

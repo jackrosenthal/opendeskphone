@@ -716,7 +716,7 @@ version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dd93fd2c1b27acd030440c9dbd9d14c1122aad622374fe05a670b67a4bc034be"
 dependencies = [
- "heapless",
+ "heapless 0.9.4",
  "thiserror 2.0.21",
 ]
 
@@ -1594,6 +1594,26 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2fc328bf943af66b80b98755db9106bf7e7471b0cf47dc8559cd9a6be504cc9c"
 
 [[package]]
+name = "embassy-futures"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dc2d050bdc5c21e0862a89256ed8029ae6c290a93aecefc73084b3002cdebb01"
+
+[[package]]
+name = "embassy-sync"
+version = "0.7.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "73974a3edbd0bd286759b3d483540f0ebef705919a5f56f4fc7709066f71689b"
+dependencies = [
+ "cfg-if",
+ "critical-section",
+ "embedded-io-async",
+ "futures-core",
+ "futures-sink",
+ "heapless 0.8.0",
+]
+
+[[package]]
 name = "embassy-time"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1626,7 +1646,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "168297bf80aaf114b3c9ad589bf38b01b3009b9af7f97cd18086c5bbf96f5693"
 dependencies = [
  "embassy-executor-timer-queue",
- "heapless",
+ "heapless 0.9.4",
 ]
 
 [[package]]
@@ -1665,6 +1685,15 @@ name = "embedded-io"
 version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "edd0f118536f44f5ccd48bcb8b111bdc3de888b58c74639dfb034a357d0f206d"
+
+[[package]]
+name = "embedded-io-async"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3ff09972d4073aa8c299395be75161d582e7629cd663171d62af73c8d50dba3f"
+dependencies = [
+ "embedded-io 0.6.1",
+]
 
 [[package]]
 name = "encoding_rs"
@@ -2130,6 +2159,16 @@ dependencies = [
  "foldhash 0.2.0",
  "serde",
  "serde_core",
+]
+
+[[package]]
+name = "heapless"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0bfb9eb618601c89945a70e254898da93b13be0388091d42117462b265bb3fad"
+dependencies = [
+ "hash32",
+ "stable_deref_trait",
 ]
 
 [[package]]
@@ -3139,10 +3178,14 @@ name = "opendeskphone"
 version = "3.2.0"
 dependencies = [
  "async-trait",
+ "buffa",
  "clap",
  "clap_complete",
+ "critical-section",
  "dpma-proto",
  "eff",
+ "embassy-futures",
+ "embassy-time",
  "libc",
  "log",
  "md-5",
@@ -3161,10 +3204,12 @@ dependencies = [
  "opendeskphone-update",
  "opendeskphone-vpm",
  "opendeskphone-web",
+ "opendeskphone-web-auth",
  "rand_core 0.6.4",
  "russh",
  "russh-sftp",
  "rustls-pemfile",
+ "rustls-pki-types",
  "rustls-rustcrypto",
  "serde",
  "serde_json",
@@ -3233,13 +3278,18 @@ version = "3.2.0"
 dependencies = [
  "buffa",
  "buffa-codegen",
+ "critical-section",
+ "dpma-proto",
+ "embassy-futures",
+ "embassy-sync",
+ "embassy-time",
  "log",
  "md-5",
  "opendeskphone-config-xml",
  "prost",
+ "prost-reflect",
  "protox",
- "serde_json",
- "test-inputs",
+ "tempfile",
 ]
 
 [[package]]
@@ -3262,6 +3312,7 @@ name = "opendeskphone-dpma"
 version = "3.2.0"
 dependencies = [
  "async-trait",
+ "base64 0.23.1",
  "dpma-proto",
  "eff",
  "log",
@@ -3526,6 +3577,11 @@ dependencies = [
 [[package]]
 name = "opendeskphone-web-auth"
 version = "3.2.0"
+dependencies = [
+ "embassy-futures",
+ "hmac 0.13.0",
+ "sha2 0.11.2",
+]
 
 [[package]]
 name = "p256"

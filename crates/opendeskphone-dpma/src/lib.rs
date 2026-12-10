@@ -14,7 +14,7 @@
 //!
 //! Firmware the server provisions is installed when it differs from the
 //! running image (see [`firmware`]).  The files a configuration names
-//! (contact lists, ringtones, the BLF items file) are fetched after it is
+//! (contact lists, ringtones, the wallpaper) are fetched after it is
 //! applied (see [`resources`]).
 //!
 //! It owns the `Provisioning` state, handles
@@ -31,12 +31,13 @@ mod machine;
 pub mod resources;
 #[cfg(feature = "sip")]
 pub mod sip;
-pub mod xml;
 
 pub use dpma_proto::appdata;
 pub use dpma_proto::message::Message;
 pub use link::{AppResponse, DpmaError};
+pub use opendeskphone_config::nvstore::{Identity, Provisioning as SavedProvisioning};
 
+use dpma_proto::config::{Firmware, PhoneConfig};
 use opendeskphone_state::{DiscoveredServer, Store};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -52,28 +53,26 @@ pub trait Transport: Send + Sync + 'static {
     async fn send(&self, server_uri: &str, message: &Message) -> Result<(), String>;
 }
 
-/// The stock-format files this client reads and produces.  The integrator
-/// implements it over `opendeskphone-config`.
+/// Where the client keeps what it learns, and how the configuration it
+/// fetches takes effect.  The integrator implements it over
+/// `opendeskphone-config`'s store.
 pub trait ConfigSink: Send + Sync + 'static {
-    /// Current `/nvdata/configurator.xml`, if any.
-    fn configurator(&self) -> Option<Vec<u8>>;
-    /// Replaces `/nvdata/configurator.xml` (server, user, token).
-    fn write_configurator(&self, xml: &[u8]) -> Result<(), String>;
-    /// The cached digest in `/nvdata/md5s/config`.
-    fn cached_md5(&self) -> Option<String>;
-    /// A configuration was downloaded: write `fetched-config.xml` and the
-    /// digest, merge, and apply.
-    fn apply(&self, fetched_config: &[u8], md5: &str) -> Result<(), String>;
-    /// The saved `fetched-config.xml`, for the firmware check on boots
-    /// where the configuration is not downloaded again.
-    fn fetched_config(&self) -> Option<Vec<u8>> {
-        None
+    /// The provisioning record, if the phone has one.
+    fn provisioning(&self) -> Option<SavedProvisioning>;
+    /// Changes the provisioning record, creating it.
+    fn update_provisioning(&self, f: &mut dyn FnMut(&mut SavedProvisioning));
+    /// A configuration was downloaded: keep it in the provisioning record
+    /// with the digest it was served with, and apply it.
+    fn apply(&self, config: PhoneConfig, md5: Vec<u8>) -> Result<(), String>;
+    /// The firmware entries of the configuration in effect.
+    fn firmwares(&self) -> Vec<Firmware> {
+        Vec::new()
     }
-    /// Whether provisioned firmware is to be ignored once this fetched
-    /// configuration is in effect: the setting can come with the very
-    /// configuration that offers the firmware.  `None` leaves it to
+    /// Whether provisioned firmware is ignored with the configuration in
+    /// effect: the setting can come with the very configuration that
+    /// offers the firmware.  `None` leaves it to
     /// [`DpmaHandle::set_ignore_provisioned_firmware`].
-    fn ignore_provisioned_firmware(&self, _fetched_config: &[u8]) -> Option<bool> {
+    fn ignore_provisioned_firmware(&self) -> Option<bool> {
         None
     }
     /// The files the configuration in effect names, and the stock app
@@ -85,21 +84,20 @@ pub trait ConfigSink: Send + Sync + 'static {
     fn files(&self) -> Option<Arc<dyn resources::Files>> {
         None
     }
-    /// A resource pass changed files on disk (contact lists, BLF items,
-    /// ringtones): whoever reads them should read them again.
+    /// A resource pass changed files on disk (contact lists, ringtones):
+    /// whoever reads them should read them again.
     fn resources_changed(&self) {}
-    /// Provisioning was forgotten: remove `fetched-config.xml`, the
-    /// digest, and the configurator state, and merge again.
+    /// Provisioning was forgotten: remove the provisioning record.
     fn forget(&self) -> Result<(), String>;
+    /// The phone's keys.
+    fn identity(&self) -> Option<Identity>;
+    /// Changes the phone's keys, creating the record.
+    fn update_identity(&self, f: &mut dyn FnMut(&mut Identity));
 }
 
 /// The files the client keeps (in `/nvdata/opendeskphone/` on the phone).
 #[derive(Clone, Debug)]
 pub struct ClientFiles {
-    /// The phone identity minted on first use (PEM certificate).
-    pub identity_cert: PathBuf,
-    /// Its RSA private key (PKCS#1 PEM), readable by its owner alone.
-    pub identity_key: PathBuf,
     /// The last firmware install the server asked for
     /// ([`firmware::Attempt`]).
     pub firmware_attempt: PathBuf,
@@ -109,8 +107,6 @@ impl ClientFiles {
     /// The files in `dir`, under their usual names.
     pub fn in_dir(dir: &Path) -> ClientFiles {
         ClientFiles {
-            identity_cert: dir.join("dpma-identity-cert.pem"),
-            identity_key: dir.join("dpma-identity-key.pem"),
             firmware_attempt: dir.join("dpma-firmware-attempt"),
         }
     }
@@ -122,8 +118,8 @@ pub struct DpmaConfig {
     pub mac: String,
     /// `Digium <model> <version>`; the server reads the model from it.
     pub user_agent: String,
-    /// Leave the firmware the server provisions alone: its entries are
-    /// dropped from the fetched configuration and nothing is installed.
+    /// Leave the firmware the server provisions alone: nothing is
+    /// installed.
     /// For development.  Off by default: a provisioned phone runs the
     /// firmware its server names.  This is the value at start; afterward
     /// the client follows [`DpmaHandle::set_ignore_provisioned_firmware`]
@@ -249,7 +245,7 @@ impl DpmaHandle {
 
     /// Gives the client the HTTP client for the files a configuration
     /// names by `http://` or `https://` URL (contact lists, ringtones, the
-    /// BLF items file).  Without it, [`fetch::HttpSource`] with the
+    /// wallpaper).  Without it, [`fetch::HttpSource`] with the
     /// system's resolver is used.
     pub fn set_http_source(&self, source: Arc<dyn firmware::FirmwareSource>) {
         *self.firmware.http.lock().unwrap() = Some(source);
@@ -257,9 +253,7 @@ impl DpmaHandle {
 
     /// Turns "ignore firmware provisioned by the server" on or off: the
     /// integrator calls this whenever the setting in effect changes.  A
-    /// firmware check that has not started yet sees the new value; the
-    /// entries of a configuration already saved are dropped or restored at
-    /// the next fetch.
+    /// firmware check that has not started yet sees the new value.
     pub fn set_ignore_provisioned_firmware(&self, ignore: bool) {
         self.firmware
             .ignore

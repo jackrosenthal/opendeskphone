@@ -10,6 +10,8 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use opendeskphone_config::pb;
+
 const BIN: &str = env!("CARGO_BIN_EXE_dphone");
 const LISTEN: (Ipv4Addr, u16) = (Ipv4Addr::new(239, 9, 9, 1), 5000);
 const PAGE_TO: (Ipv4Addr, u16) = (Ipv4Addr::new(239, 9, 9, 2), 5002);
@@ -65,6 +67,24 @@ fn rtp(seq: u16, ssrc: u32) -> Vec<u8> {
     p
 }
 
+/// Saves `config` as what a server provisioned, as a phone keeps it.
+fn provision(nv: &Path, config: pb::Config) {
+    let nv = opendeskphone_config::Nvdata::new(nv);
+    nv.ensure_layout().unwrap();
+    opendeskphone::init::migrate::run(nv.root());
+    let mut store =
+        opendeskphone_config::ConfigStore::open(nv, opendeskphone_config::Model::D60).unwrap();
+    store.update_provisioning(|p| {
+        p.server_url = "sip:proxy@127.0.0.1:9".into();
+        p.config = pb::PhoneConfig {
+            config: config.into(),
+            ..Default::default()
+        }
+        .into();
+    });
+    store.flush().unwrap();
+}
+
 fn main() {
     if !enter_namespace() {
         test_inputs::unavailable("paging: no unprivileged namespaces, or no ip tool");
@@ -77,21 +97,41 @@ fn main() {
     let nv = dir.path().join("nv");
     let run = dir.path().join("run");
     std::fs::create_dir_all(&nv).unwrap();
-    std::fs::write(
-        nv.join("fetched-config.xml"),
-        format!(
-            r#"<?xml version="1.0"?>
-<config>
-  <multicastpage>
-    <listener id="1" name="Everyone" addr="{}" port="{}" priority="1" interrupt_calls="1" />
-    <broadcast id="dock" name="Loading dock" addr="{}" port="{}" codec="PCMA" />
-  </multicastpage>
-</config>
-"#,
-            LISTEN.0, LISTEN.1, PAGE_TO.0, PAGE_TO.1
-        ),
-    )
-    .unwrap();
+    let paging = pb::Paging {
+        listeners: pb::PagingListeners {
+            items: vec![pb::PagingListener {
+                id: Some("1".into()),
+                name: Some("Everyone".into()),
+                address: Some(LISTEN.0.to_string()),
+                port: Some(LISTEN.1.into()),
+                priority: Some(1),
+                interrupt_calls: Some(pb::PageInterrupt::PAGE_INTERRUPT_HOLD.into()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }
+        .into(),
+        broadcasts: pb::PagingBroadcasts {
+            items: vec![pb::PagingBroadcast {
+                id: Some("dock".into()),
+                name: Some("Loading dock".into()),
+                address: Some(PAGE_TO.0.to_string()),
+                port: Some(PAGE_TO.1.into()),
+                codec: Some(pb::PagingCodec::PAGING_CODEC_PCMA.into()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }
+        .into(),
+        ..Default::default()
+    };
+    provision(
+        &nv,
+        pb::Config {
+            paging: paging.into(),
+            ..Default::default()
+        },
+    );
     let mut main = Command::new(BIN)
         .args(["main", "--sim", "--model", "d60", "--no-ssh", "--nvdata"])
         .arg(&nv)

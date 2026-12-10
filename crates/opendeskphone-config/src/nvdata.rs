@@ -25,8 +25,11 @@ pub const WEB_USER: &str = "admin";
 /// File name suffix of a user ringtone in `ringtones/`.
 pub const RINGTONE_SUFFIX: &str = ".sln16";
 
-/// Files stock's factory reset keeps (relative to the nvdata root).
+/// Files the factory reset keeps (relative to the nvdata root): stock's
+/// list, and the store's board facts and migration mark.
 pub const FACTORY_RESET_KEEP: &[&str] = &[
+    "opendeskphone/config/factory.pb",
+    "opendeskphone/config/migration.pb",
     "etc/enet.cfg",
     "reboot_reason",
     "phoneservice_lockdown",
@@ -332,11 +335,10 @@ impl Nvdata {
         Ok(names)
     }
 
-    // ---- XML layers ------------------------------------------------------
+    // ---- stock XML files -------------------------------------------------
 
     /// Read and parse an XML file.  A missing file is `Ok(None)`; a file that
-    /// does not parse is an error the caller can report and skip, as the
-    /// stock merge skips it.
+    /// does not parse is an error.
     pub fn read_xml(&self, rel: &str) -> io::Result<Option<Element>> {
         match self.read_string(rel)? {
             None => Ok(None),
@@ -368,9 +370,9 @@ impl Nvdata {
         Ok(self.enet_cfg()?.and_then(|c| c.mac()))
     }
 
-    // ---- web login (etc/.passwd, htdigest) -------------------------------
+    // ---- stock web login (etc/.passwd, htdigest) -------------------------
 
-    /// Stored HA1 for a web user, if the digest file has one.
+    /// Stock's HA1 for a web user, if its digest file has one.
     pub fn web_ha1(&self, user: &str) -> io::Result<Option<String>> {
         let Some(text) = self.read_string("etc/.passwd")? else {
             return Ok(None);
@@ -382,38 +384,6 @@ impl Nvdata {
             }
         }
         Ok(None)
-    }
-
-    /// Check a web login against the digest file.  `Ok(None)` means the file
-    /// has no entry for the user (the caller falls back to `login_password`).
-    pub fn verify_web_password(&self, user: &str, password: &str) -> io::Result<Option<bool>> {
-        Ok(self.web_ha1(user)?.map(|ha1| {
-            let ours = htdigest_ha1(user, WEB_REALM, password);
-            // Constant-time comparison.
-            ours.len() == ha1.len()
-                && ours
-                    .bytes()
-                    .zip(ha1.bytes())
-                    .fold(0u8, |d, (a, b)| d | (a ^ b))
-                    == 0
-        }))
-    }
-
-    /// Rewrite the digest file with a new password for `user`, in the exact
-    /// form stock writes: one `user:realm:hash` line, no trailing newline,
-    /// mode 0755.
-    pub fn set_web_password(&self, user: &str, password: &str) -> io::Result<()> {
-        let line = format!(
-            "{user}:{WEB_REALM}:{}",
-            htdigest_ha1(user, WEB_REALM, password)
-        );
-        self.write("etc/.passwd", line.as_bytes())?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(self.path("etc/.passwd"), fs::Permissions::from_mode(0o755))?;
-        }
-        Ok(())
     }
 
     // ---- small state files -----------------------------------------------
@@ -600,16 +570,6 @@ impl Nvdata {
         self.list("contact_lists")
     }
 
-    /// `blf_items.xml`, the local BLF selection (the merged configuration's
-    /// `smart_blf` is the fallback).
-    pub fn blf_items(&self) -> io::Result<Option<Element>> {
-        self.read_xml("blf_items.xml")
-    }
-
-    pub fn write_blf_items(&self, root: &Element) -> io::Result<()> {
-        self.write_xml("blf_items.xml", root)
-    }
-
     pub fn ringtone_names(&self) -> io::Result<Vec<String>> {
         self.list("ringtones")
     }
@@ -691,7 +651,7 @@ fn reset_dir(dir: &Path, keep: &[PathBuf], is_root: bool) -> io::Result<bool> {
     Ok(empty)
 }
 
-fn sync_dir(dir: &Path) -> io::Result<()> {
+pub(crate) fn sync_dir(dir: &Path) -> io::Result<()> {
     File::open(dir)?.sync_all()
 }
 

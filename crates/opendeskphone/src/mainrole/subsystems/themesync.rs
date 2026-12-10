@@ -1,16 +1,15 @@
 //! The user's theme, kept on the PBX: it follows the user to a phone that
 //! was reset, and to another phone of theirs.
 //!
-//! The theme is a setting of the phone (`theme` in Open Desk Phone's settings
-//! file).  The PBX keeps a copy for the phone's user in its store of app data
+//! The theme is a setting of the phone (`display.theme`).  The PBX keeps a copy for the phone's user in its store of app data
 //! (Open DPMA), which the apps use through `storage` and the firmware reaches
 //! here through the same [`PbxStore`]: the user's key `theme` of the name
 //! `opendeskphone` ([`opendeskphone_apps::manifest::PHONE_DATA_NAME`], which
 //! no app can have), whose value is the theme's name.
 //!
-//! The settings file also says what the phone and the PBX last agreed on
-//! (`theme_sync`: the theme, the version of the PBX's entry, and the
-//! user).  A pass ([`sync`]) reads the PBX's entry and compares both sides
+//! A file (`opendeskphone/theme-sync.txtpb`) says what the phone and the
+//! PBX last agreed on: the theme, the version of the PBX's entry, and the
+//! user.  A pass ([`sync`]) reads the PBX's entry and compares both sides
 //! with that:
 //!
 //! - Neither changed: nothing to do.
@@ -46,7 +45,8 @@ use opendeskphone_apps::manifest::PHONE_DATA_NAME;
 use opendeskphone_apps::services::{
     Completion, PbxStore, StoreEntry, StoreOp, StoreReply, StoreScope,
 };
-use opendeskphone_config::{Config, ThemeSync};
+use opendeskphone_config::Config;
+use opendeskphone_config::saved::{self, ThemeSync};
 use opendeskphone_state::System;
 
 use super::SharedConfig;
@@ -94,14 +94,33 @@ async fn ask(store: &dyn PbxStore, op: StoreOp) -> StoreReply {
         .unwrap_or_else(|_| StoreReply::Unreachable("the request was dropped".into()))
 }
 
+/// The theme chosen on the phone, if any.
+fn local_theme(cfg: &Config) -> Option<String> {
+    (cfg.source("display.theme") == opendeskphone_config::SettingSource::Local)
+        .then(|| cfg.get("display.theme"))
+        .flatten()
+        .map(|t| t.trim().to_ascii_lowercase())
+        .filter(|t| !t.is_empty())
+}
+
+fn read_record(nv: &opendeskphone_config::Nvdata) -> ThemeSync {
+    match nv.read_string(saved::THEME_SYNC_FILE) {
+        Ok(Some(text)) => saved::from_text(&text).unwrap_or_else(|e| {
+            warn!("theme: {} unreadable: {e}", saved::THEME_SYNC_FILE);
+            ThemeSync::default()
+        }),
+        _ => ThemeSync::default(),
+    }
+}
+
 /// The phone's side: the theme chosen here, and the record.
 fn local(config: &SharedConfig) -> (bool, Option<String>, ThemeSync) {
-    let cfg = config.lock().unwrap().config();
-    let settings = cfg.opendeskphone_settings();
+    let store = config.lock().unwrap();
+    let cfg = store.config();
     (
         cfg.model().has_themes(),
-        settings.local_theme(),
-        settings.theme_sync.as_option().cloned().unwrap_or_default(),
+        local_theme(&cfg),
+        read_record(store.nvdata()),
     )
 }
 
@@ -114,24 +133,24 @@ async fn save(
     record: ThemeSync,
 ) -> Result<Option<Arc<Config>>, String> {
     write_config(config, move |store| {
-        if store.config().opendeskphone_settings().local_theme() != seen {
+        if local_theme(&store.config()) != seen {
             return Ok(None);
         }
-        store
-            .update_opendeskphone_settings(|s| {
-                if let Some(theme) = take {
-                    s.theme = theme;
-                }
-                s.theme_sync = Some(record).into();
-            })
-            .map(Some)
+        if let Some(theme) = take {
+            store.update_local(|c| c.display.get_or_insert_default().theme = theme)?;
+        }
+        store.nvdata().write(
+            saved::THEME_SYNC_FILE,
+            saved::to_text("opendeskphone.settings.v1.ThemeSync", &record).as_bytes(),
+        )?;
+        Ok(Some(store.config()))
     })
     .await
     .map_err(|e| format!("{e:?}"))
 }
 
 /// One pass (see the module's description).  `now_unix` is the time, if
-/// the phone knows it.  Returns how it ended and, when the settings file
+/// the phone knows it.  Returns how it ended and, when the phone's side
 /// was written, the configuration since.
 pub async fn sync(
     config: &SharedConfig,
@@ -366,7 +385,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let nv = Nvdata::new(dir.path().join("nvdata"));
         nv.ensure_layout().unwrap();
-        let store = ConfigStore::open(nv, model, dir.path().join("tmp")).unwrap();
+        let store = ConfigStore::open(nv, model).unwrap();
         Phone {
             _dir: dir,
             config: Arc::new(Mutex::new(store)),
@@ -384,16 +403,11 @@ mod tests {
             self.config
                 .lock()
                 .unwrap()
-                .update_opendeskphone_settings(|s| s.theme = theme)
+                .update_local(|c| c.display.get_or_insert_default().theme = theme)
                 .unwrap();
         }
         fn theme(&self) -> Option<String> {
-            self.config
-                .lock()
-                .unwrap()
-                .config()
-                .opendeskphone_settings()
-                .local_theme()
+            local_theme(&self.config.lock().unwrap().config())
         }
         /// The theme in effect ("" is the default one).
         fn shown(&self) -> String {

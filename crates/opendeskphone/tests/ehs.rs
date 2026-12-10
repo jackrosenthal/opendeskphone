@@ -50,12 +50,18 @@ fn wait_for(what: &str, mut check: impl FnMut() -> bool) {
     }
 }
 
-fn start(dir: &Path, settings: Option<&str>) -> (KillOnDrop, std::path::PathBuf) {
+fn start(dir: &Path, serial_console: Option<bool>) -> (KillOnDrop, std::path::PathBuf) {
     let nv = dir.join("nv");
     let run = dir.join("run");
-    std::fs::create_dir_all(nv.join("opendeskphone")).unwrap();
-    if let Some(text) = settings {
-        std::fs::write(nv.join("opendeskphone/settings.txtpb"), text).unwrap();
+    let config = opendeskphone_config::Nvdata::new(&nv);
+    config.ensure_layout().unwrap();
+    opendeskphone::init::migrate::run(config.root());
+    if let Some(on) = serial_console {
+        let mut store =
+            opendeskphone_config::ConfigStore::open(config, opendeskphone_config::Model::D60)
+                .unwrap();
+        store.set("access.serial_console", &on.to_string()).unwrap();
+        store.flush().unwrap();
     }
     let child = Command::new(BIN)
         .args(["main", "--sim", "--model", "d60", "--no-ssh", "--nvdata"])
@@ -92,7 +98,7 @@ fn ehs_has_the_uart_by_default() {
 #[test]
 fn the_console_gets_the_uart_when_switched_on() {
     let dir = temp();
-    let (_main, run) = start(dir.path(), Some("serial_console: true\n"));
+    let (_main, run) = start(dir.path(), Some(true));
     let socket = run.join("diag.sock");
     wait_for("the hand-over", || run.join("serial-console").exists());
     let (_, text) = diag(&socket, &["ehs"]);
@@ -105,7 +111,7 @@ fn ehs_takes_the_uart_back_from_a_console_the_init_role_granted() {
     // What the init role leaves after a main role failed.
     std::fs::create_dir_all(dir.path().join("run")).unwrap();
     std::fs::write(dir.path().join("run/serial-console"), "init\n").unwrap();
-    let (_main, run) = start(dir.path(), Some("serial_console: false\n"));
+    let (_main, run) = start(dir.path(), Some(false));
     wait_for("the file to go", || !run.join("serial-console").exists());
     wait_for("the adapter search", || {
         diag(&run.join("diag.sock"), &["ehs"])

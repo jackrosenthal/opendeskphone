@@ -41,7 +41,7 @@ use opendeskphone::mainrole::subsystems::system::ConfigHub;
 use opendeskphone::mainrole::subsystems::{net, provisioning};
 use opendeskphone::model::Model;
 use opendeskphone::paths::Paths;
-use opendeskphone_config::{ConfigStore, Nvdata};
+use opendeskphone_config::{ConfigStore, Nvdata, pb};
 use opendeskphone_dpma::Message;
 use opendeskphone_net::dhcp4::{self, MsgType};
 use opendeskphone_net::netlink::Netlink;
@@ -176,50 +176,35 @@ struct Sink {
 }
 
 impl Sink {
-    fn nv(&self) -> Nvdata {
-        self.config.lock().unwrap().nvdata().clone()
+    fn changed(&self, cfg: &Arc<opendeskphone_config::Config>) {
+        self.hub.changed(&self.store, cfg);
     }
 }
 
 impl opendeskphone_dpma::ConfigSink for Sink {
-    fn configurator(&self) -> Option<Vec<u8>> {
-        self.nv().read("configurator.xml").ok().flatten()
+    fn provisioning(&self) -> Option<opendeskphone_dpma::SavedProvisioning> {
+        self.config.lock().unwrap().provisioning()
     }
-    fn write_configurator(&self, xml: &[u8]) -> Result<(), String> {
-        self.nv()
-            .write("configurator.xml", xml)
-            .map_err(|e| e.to_string())?;
-        let cfg = self
-            .config
-            .lock()
-            .unwrap()
-            .reload()
-            .map_err(|e| e.to_string())?;
-        self.hub.changed(&self.store, &cfg);
-        Ok(())
+    fn update_provisioning(&self, f: &mut dyn FnMut(&mut opendeskphone_dpma::SavedProvisioning)) {
+        let cfg = self.config.lock().unwrap().update_provisioning(f);
+        self.changed(&cfg);
     }
-    fn cached_md5(&self) -> Option<String> {
-        self.nv().cached_md5("config").ok().flatten()
-    }
-    fn fetched_config(&self) -> Option<Vec<u8>> {
-        self.nv().read("fetched-config.xml").ok().flatten()
-    }
-    fn apply(&self, fetched_config: &[u8], md5: &str) -> Result<(), String> {
-        let xml = std::str::from_utf8(fetched_config).map_err(|e| e.to_string())?;
-        let cfg = self
-            .config
-            .lock()
-            .unwrap()
-            .apply_fetched(xml)
-            .map_err(|e| e.to_string())?;
-        self.nv()
-            .write("md5s/config", md5.as_bytes())
-            .map_err(|e| e.to_string())?;
-        self.hub.changed(&self.store, &cfg);
+    fn apply(&self, config: pb::PhoneConfig, md5: Vec<u8>) -> Result<(), String> {
+        let cfg = self.config.lock().unwrap().update_provisioning(|p| {
+            p.config = config.into();
+            p.config_md5 = md5;
+        });
+        self.changed(&cfg);
         Ok(())
     }
     fn forget(&self) -> Result<(), String> {
         Ok(())
+    }
+    fn identity(&self) -> Option<opendeskphone_dpma::Identity> {
+        self.config.lock().unwrap().identity()
+    }
+    fn update_identity(&self, f: &mut dyn FnMut(&mut opendeskphone_dpma::Identity)) {
+        self.config.lock().unwrap().update_identity(f);
     }
 }
 
@@ -228,12 +213,17 @@ async fn phone(nvdata: PathBuf) {
     let ctx = Context::standalone(Paths::new(&nvdata, &run), Model::D60);
     std::fs::create_dir_all(ctx.paths.own_dir()).unwrap();
     std::fs::create_dir_all(&ctx.paths.run).unwrap();
-    let store = ConfigStore::open(
-        Nvdata::new(&nvdata),
-        opendeskphone_config::Model::D60,
-        ctx.paths.run.clone(),
-    )
-    .unwrap();
+    opendeskphone::init::migrate::run(&nvdata);
+    let store = ConfigStore::open(Nvdata::new(&nvdata), opendeskphone_config::Model::D60).unwrap();
+    let (records, backend) = (
+        store.shared(),
+        store.backend(opendeskphone::mainrole::subsystems::store_writer::TokioBlocking),
+    );
+    tokio::spawn(async move {
+        opendeskphone_config::Writer::new(&records, backend)
+            .run()
+            .await
+    });
     let config = Arc::new(Mutex::new(store));
     let hub = ConfigHub::default();
     let handle = net::start_with_fallback(&ctx, Some(config.clone()), &hub, FALLBACK);
@@ -460,16 +450,38 @@ async fn dpma_server(
     }
 }
 
-/// The configuration document the server provisions, with `extra` settings.
-fn document(extra: &str) -> Vec<u8> {
-    format!("<config>\n<setting id=\"login_password\" value=\"789\" />\n{extra}</config>\n")
-        .into_bytes()
-}
-
-fn static_settings(address: Ipv4Addr) -> String {
-    format!(
-        "<setting id=\"opendeskphone_static_address\" value=\"{address}/24\" />\n<setting id=\"opendeskphone_static_gateway\" value=\"{SERVER_IP}\" />\n<setting id=\"opendeskphone_static_dns\" value=\"{SERVER_IP},10.99.0.2\" />\n"
+/// What the server provisions: a static address, or none.
+fn document(address: Option<Ipv4Addr>) -> pb::PhoneConfig {
+    let Some(address) = address else {
+        return pb::PhoneConfig::default();
+    };
+    let (address, server) = (address.to_string(), SERVER_IP.to_string());
+    let mut served = opendeskphone_config::phone_config(
+        &[
+            ("network.dhcp", "false"),
+            ("network.static_ipv4.address", &address),
+            ("network.static_ipv4.prefix_length", "24"),
+            ("network.static_ipv4.gateway", &server),
+        ],
+        &["network.dhcp", "network.static_ipv4"],
     )
+    .unwrap();
+    served
+        .config
+        .get_or_insert_default()
+        .network
+        .get_or_insert_default()
+        .static_ipv4
+        .get_or_insert_default()
+        .dns = pb::DnsServers {
+        items: [server.as_str(), "10.99.0.2"]
+            .into_iter()
+            .map(|a| a.into())
+            .collect(),
+        ..Default::default()
+    }
+    .into();
+    served
 }
 
 struct KillOnDrop(Child);
@@ -590,15 +602,21 @@ impl Net {
         std::fs::read_to_string(&self.log).unwrap_or_default()
     }
 
-    fn saved(&self) -> String {
-        std::fs::read_to_string(self.nvdata.join("fetched-config.xml")).unwrap_or_default()
+    /// The static address in the configuration the phone saved.
+    fn saved(&self) -> Option<String> {
+        use buffa::Message as _;
+        use opendeskphone_config::store_records::{Kind, Provisioning};
+        let path = opendeskphone_config::nvstore::record_path(Kind::KIND_PROVISIONING);
+        let bytes = std::fs::read(self.nvdata.join(path)).ok()?;
+        let saved = Provisioning::decode_from_slice(&bytes).ok()?;
+        saved.config.config.network.static_ipv4.address.clone()
     }
 
     /// The server has another configuration for the phone and says so.
-    fn provision(&self, extra: &str) {
+    fn provision(&self, address: Option<Ipv4Addr>) {
         let push = {
             let mut fake = self.fake.lock().unwrap();
-            fake.config = document(extra);
+            fake.config = document(address);
             fake.event("digium.config.update", b"<config></config>")
         };
         assert!(!push.is_empty(), "the server has no session to push to");
@@ -650,7 +668,7 @@ async fn network(mut nl: Netlink) {
     fake.token_reqs = "mac".into();
     fake.userlist_reqs = "disabled".into();
     fake.md5_of_document = true;
-    fake.config = document("");
+    fake.config = document(None);
     let fake = Arc::new(Mutex::new(fake));
     let seen = Arc::new(Mutex::new(Seen::default()));
     let deaf = Arc::new(AtomicBool::new(false));
@@ -664,7 +682,8 @@ async fn network(mut nl: Netlink) {
 
     // A phone's nvdata as stock's setup leaves it: its MAC address, the
     // server it was pointed at, and the network settings in ui-config.xml
-    // (DHCP), which are merged after anything the server provisions.
+    // (DHCP), which the first boot moves into the settings set on the
+    // phone; the server locks what it provisions over them.
     // Without the VLAN discovery each bring-up is short.
     let dir = tempfile::tempdir().unwrap();
     let nvdata = dir.path().join("nvdata");
@@ -713,7 +732,7 @@ async fn network(mut nl: Netlink) {
 
     // --- The server gives a static address: the phone moves ---------------
     let (mark, from) = (net.mark(), net.log_text().len());
-    net.provision(&static_settings(STATIC_IP));
+    net.provision(Some(STATIC_IP));
     net.address("the move to the static address", soon, STATIC_IP)
         .await;
     // The DPMA session is made anew from the new address...
@@ -733,11 +752,7 @@ async fn network(mut nl: Netlink) {
         "the provisioning server answers at the static address",
     )
     .await;
-    assert!(
-        net.saved().contains("opendeskphone_static_address"),
-        "{}",
-        net.saved()
-    );
+    assert_eq!(net.saved(), Some(STATIC_IP.to_string()));
     // The gateway is the default route.
     let routes = net.nl.routes(false).await.unwrap();
     assert!(
@@ -825,7 +840,7 @@ async fn network(mut nl: Netlink) {
 
     // --- A static address that does not work: fallback, one retry ----------
     let (mark, from) = (net.mark(), net.log_text().len());
-    net.provision(&static_settings(DEAD_IP));
+    net.provision(Some(DEAD_IP));
     net.address("the move to the dead address", soon, DEAD_IP)
         .await;
     let moved = Instant::now();
@@ -872,7 +887,7 @@ async fn network(mut nl: Netlink) {
     );
     assert!(net.seen.lock().unwrap().unheard > 0);
     assert!(
-        net.saved().contains(&DEAD_IP.to_string()),
+        net.saved() == Some(DEAD_IP.to_string()),
         "the saved configuration still names the dead address"
     );
     println!(
@@ -917,7 +932,7 @@ async fn network(mut nl: Netlink) {
         "Handshake",
     )
     .await;
-    net.provision(&static_settings(STATIC_IP));
+    net.provision(Some(STATIC_IP));
     net.address("the corrected static address", soon, STATIC_IP)
         .await;
     net.logged(
@@ -931,7 +946,7 @@ async fn network(mut nl: Netlink) {
 
     // --- The server takes the address away: back to DHCP -------------------
     let mark = net.mark();
-    net.provision("");
+    net.provision(None);
     net.address(
         "the lease after the removal",
         Duration::from_secs(30),
@@ -946,11 +961,7 @@ async fn network(mut nl: Netlink) {
         "Handshake",
     )
     .await;
-    assert!(
-        !net.saved().contains("opendeskphone_static"),
-        "{}",
-        net.saved()
-    );
+    assert_eq!(net.saved(), None);
     println!("staticaddr: the address taken away, back to DHCP ok");
     drop(phone);
 }

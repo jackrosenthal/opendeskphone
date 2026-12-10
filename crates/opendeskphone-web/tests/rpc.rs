@@ -2,7 +2,7 @@
 //! HTTP/1.1 so that the wire format itself is what is checked.
 
 use buffa::Message;
-use opendeskphone_config::{ConfigStore, Nvdata};
+use opendeskphone_config::{ConfigStore, Nvdata, SettingSource, phone_config};
 use opendeskphone_state::{Command, Domain, ForwardKind, Key, Model, Reply, Store};
 use opendeskphone_web::{FileFirmwareSink, FirmwareInfo, WebOptions, WebServer, pb};
 use std::net::SocketAddr;
@@ -40,7 +40,7 @@ async fn phone_of(model: Model) -> Phone {
     let nv = Nvdata::new(dir.join("nvdata"));
     nv.ensure_layout().unwrap();
     let config = Arc::new(Mutex::new(
-        ConfigStore::open(nv, model.name().parse().unwrap(), dir.join("tmp")).unwrap(),
+        ConfigStore::open(nv, model.name().parse().unwrap()).unwrap(),
     ));
     let store = Store::new(model);
     let options = WebOptions {
@@ -590,36 +590,42 @@ async fn configuration_accounts_and_contacts() {
         p.addr,
         &s,
         "ConfigService/SetSettings",
-        r#"{"changes":[{"id":"ringer_volume","value":"9"}]}"#,
+        r#"{"changes":[{"id":"audio.ringer_volume","value":"9"}]}"#,
     )
     .await;
     assert_eq!(r.status, 200, "{:?}", String::from_utf8_lossy(&r.body));
     assert_eq!(
-        p.config.lock().unwrap().get("ringer_volume").as_deref(),
+        p.config
+            .lock()
+            .unwrap()
+            .get("audio.ringer_volume")
+            .as_deref(),
         Some("9")
     );
     let v = rpc_json(
         p.addr,
         &s,
         "ConfigService/ListSettings",
-        r#"{"prefix":"ringer_"}"#,
+        r#"{"prefix":"audio.ringer_"}"#,
     )
     .await
     .json();
-    assert_eq!(v["settings"][0]["id"], "ringer_volume");
+    assert_eq!(v["settings"][0]["id"], "audio.ringer_volume");
     assert_eq!(v["settings"][0]["value"], "9");
     // A value set on the phone is not the server's; a setting only the
     // server gave is.
-    p.config
-        .lock()
-        .unwrap()
-        .apply_fetched(r#"<config><setting id="ringer_volume" value="3"/><setting id="handset_volume" value="4"/></config>"#)
-        .unwrap();
+    p.config.lock().unwrap().set_provisioned(
+        phone_config(
+            &[("audio.ringer_volume", "3"), ("audio.handset_volume", "4")],
+            &[],
+        )
+        .unwrap(),
+    );
     let v = rpc_json(
         p.addr,
         &s,
         "ConfigService/ListSettings",
-        r#"{"prefix":"ringer_"}"#,
+        r#"{"prefix":"audio.ringer_"}"#,
     )
     .await
     .json();
@@ -629,7 +635,7 @@ async fn configuration_accounts_and_contacts() {
         p.addr,
         &s,
         "ConfigService/ListSettings",
-        r#"{"prefix":"handset_"}"#,
+        r#"{"prefix":"audio.handset_"}"#,
     )
     .await
     .json();
@@ -640,36 +646,36 @@ async fn configuration_accounts_and_contacts() {
         p.addr,
         &s,
         "ConfigService/SetSettings",
-        r#"{"changes":[{"id":"handset_volume","value":"7"}]}"#,
+        r#"{"changes":[{"id":"audio.handset_volume","value":"7"}]}"#,
     )
     .await;
     assert_eq!(r.status, 200, "{:?}", String::from_utf8_lossy(&r.body));
     assert_eq!(
-        p.config.lock().unwrap().get("handset_volume").as_deref(),
+        p.config
+            .lock()
+            .unwrap()
+            .get("audio.handset_volume")
+            .as_deref(),
         Some("7")
     );
     let v = rpc_json(
         p.addr,
         &s,
         "ConfigService/ListSettings",
-        r#"{"prefix":"handset_"}"#,
+        r#"{"prefix":"audio.handset_"}"#,
     )
     .await
     .json();
     assert_eq!(v["settings"][0]["value"], "7");
     assert_ne!(v["settings"][0]["provisioned"], true);
-    p.config
-        .lock()
-        .unwrap()
-        .apply_fetched(
-            r#"<config><setting id="handset_volume" value="4" conflict="freeze"/></config>"#,
-        )
-        .unwrap();
+    p.config.lock().unwrap().set_provisioned(
+        phone_config(&[("audio.handset_volume", "4")], &["audio.handset_volume"]).unwrap(),
+    );
     let v = rpc_json(
         p.addr,
         &s,
         "ConfigService/ListSettings",
-        r#"{"prefix":"handset_"}"#,
+        r#"{"prefix":"audio.handset_"}"#,
     )
     .await
     .json();
@@ -681,20 +687,29 @@ async fn configuration_accounts_and_contacts() {
         p.addr,
         &s,
         "ConfigService/SetSettings",
-        r#"{"changes":[{"id":"handset_volume","value":"8"}]}"#,
+        r#"{"changes":[{"id":"audio.handset_volume","value":"8"}]}"#,
     )
     .await;
     assert_eq!(r.json()["code"], "failed_precondition");
     assert_eq!(
-        p.config.lock().unwrap().get("handset_volume").as_deref(),
+        p.config
+            .lock()
+            .unwrap()
+            .get("audio.handset_volume")
+            .as_deref(),
         Some("4")
     );
     // Secrets never leave the phone, and the password has its own RPC.
+    p.config
+        .lock()
+        .unwrap()
+        .set("access.mcp_password", "hidden")
+        .unwrap();
     let v = rpc_json(
         p.addr,
         &s,
         "ConfigService/ListSettings",
-        r#"{"prefix":"login_"}"#,
+        r#"{"prefix":"access.mcp_password"}"#,
     )
     .await
     .json();
@@ -704,7 +719,7 @@ async fn configuration_accounts_and_contacts() {
         p.addr,
         &s,
         "ConfigService/SetSettings",
-        r#"{"changes":[{"id":"login_password","value":"x"}]}"#,
+        r#"{"changes":[{"id":"access.admin_password","value":"x"}]}"#,
     )
     .await;
     assert_eq!(r.status, 400);
@@ -717,7 +732,7 @@ async fn configuration_accounts_and_contacts() {
     .await;
     assert_eq!(r.status, 400);
 
-    // Accounts: written in the stock shape; the password stays put.
+    // Accounts: the password stays put.
     let body = r#"{"accounts":[{"index":0,"enabled":true,"register":true,"username":"100","password":"pw1","server":"pbx.test","transport":"SIP_TRANSPORT_TLS","srtp":true,"lineLabel":"Desk"}]}"#;
     let r = rpc_json(p.addr, &s, "AccountsService/SetAccounts", body).await;
     assert_eq!(r.status, 200, "{:?}", String::from_utf8_lossy(&r.body));
@@ -734,8 +749,8 @@ async fn configuration_accounts_and_contacts() {
         );
         let h = a.primary.as_ref().unwrap();
         assert_eq!(
-            (h.server.as_str(), h.port, h.media_encryption.as_deref()),
-            ("pbx.test", 5061, Some("sdes"))
+            (h.server.as_str(), h.port, h.srtp),
+            ("pbx.test", 5061, true)
         );
     }
     let v = rpc_json(p.addr, &s, "AccountsService/ListAccounts", "{}")
@@ -1079,7 +1094,7 @@ async fn commands_uploads_backup_and_password() {
         p.addr,
         &s,
         "ConfigService/SetSettings",
-        r#"{"changes":[{"id":"ringer_volume","value":"2"}]}"#,
+        r#"{"changes":[{"id":"audio.ringer_volume","value":"2"}]}"#,
     )
     .await;
     let v = rpc_json(p.addr, &s, "SystemService/CreateBackup", "{}")
@@ -1091,7 +1106,7 @@ async fn commands_uploads_backup_and_password() {
         p.addr,
         &s,
         "ConfigService/SetSettings",
-        r#"{"changes":[{"id":"ringer_volume","value":"7"}]}"#,
+        r#"{"changes":[{"id":"audio.ringer_volume","value":"7"}]}"#,
     )
     .await;
     let r = rpc_json(
@@ -1103,7 +1118,11 @@ async fn commands_uploads_backup_and_password() {
     .await;
     assert_eq!(r.status, 200, "{:?}", String::from_utf8_lossy(&r.body));
     assert_eq!(
-        p.config.lock().unwrap().get("ringer_volume").as_deref(),
+        p.config
+            .lock()
+            .unwrap()
+            .get("audio.ringer_volume")
+            .as_deref(),
         Some("2")
     );
     assert_eq!(
@@ -1131,7 +1150,7 @@ async fn commands_uploads_backup_and_password() {
         400
     );
 
-    // Password change: stock digest file, other sessions end.
+    // Password change: a PBKDF2 hash, and other sessions end.
     let other = login(p.addr, "789").await.ok().unwrap();
     let r = rpc_json(
         p.addr,
@@ -1149,11 +1168,10 @@ async fn commands_uploads_backup_and_password() {
     )
     .await;
     assert_eq!(r.status, 200, "{:?}", String::from_utf8_lossy(&r.body));
-    let digest = std::fs::read_to_string(p.dir.join("nvdata/etc/.passwd")).unwrap();
-    assert!(
-        digest.starts_with("admin:Digium Phone Admin Login:"),
-        "{digest}"
-    );
+    assert!(matches!(
+        p.config.lock().unwrap().admin_password(),
+        opendeskphone_config::AdminPassword::Pbkdf2(_)
+    ));
     assert_eq!(
         rpc_json(p.addr, &other, "StatusService/GetStatus", "{}")
             .await
@@ -1185,18 +1203,23 @@ async fn login_throttling() {
 }
 
 /// A static address from the provisioning server is what the network form
-/// shows, and saving the form leaves the phone's own address settings alone.
+/// shows, and saving the form leaves the phone's address settings alone.
 #[tokio::test]
 async fn provisioned_static_address_in_the_network_form() {
     let p = phone().await;
     let s = login(p.addr, "789").await.ok().unwrap();
-    p.config
-        .lock()
-        .unwrap()
-        .apply_fetched(
-            r#"<config><setting id="opendeskphone_static_address" value="198.18.14.120/23"/><setting id="opendeskphone_static_gateway" value="198.18.14.1"/></config>"#,
+    p.config.lock().unwrap().set_provisioned(
+        phone_config(
+            &[
+                ("network.dhcp", "false"),
+                ("network.static_ipv4.address", "198.18.14.120"),
+                ("network.static_ipv4.prefix_length", "23"),
+                ("network.static_ipv4.gateway", "198.18.14.1"),
+            ],
+            &[],
         )
-        .unwrap();
+        .unwrap(),
+    );
     let v = rpc_json(p.addr, &s, "NetworkService/GetNetwork", "{}")
         .await
         .json();
@@ -1210,16 +1233,13 @@ async fn provisioned_static_address_in_the_network_form() {
     let r = rpc_json(p.addr, &s, "NetworkService/SetNetworkSettings", &body).await;
     assert_eq!(r.status, 200, "{:?}", String::from_utf8_lossy(&r.body));
     let config = p.config.lock().unwrap().config();
-    assert!(
-        config.network().dhcp,
-        "the phone's own setting still says DHCP"
-    );
-    assert_eq!(config.network().static_ip, None);
+    for path in ["network.dhcp", "network.static_ipv4"] {
+        assert_ne!(config.source(path), SettingSource::Local, "{path}");
+    }
 }
 
-/// The theme: the built-in ones are listed, a choice is kept with
-/// Open Desk Phone's own settings, and what the provisioning server fixed
-/// cannot be changed.
+/// The theme: the built-in ones are listed, a choice is kept on the phone,
+/// and what the provisioning server locked cannot be changed.
 #[tokio::test]
 async fn the_theme_setting() {
     let p = phone().await;
@@ -1255,36 +1275,41 @@ async fn the_theme_setting() {
         serde_json::json!({ "id": "harbor", "name": "Harbor", "family": "Facets" })
     );
 
-    // A choice is saved in the settings file and is in effect.
+    // A choice is kept on the phone and is in effect.
     let r = set("dusk").await;
     assert_eq!(r.status, 200, "{:?}", String::from_utf8_lossy(&r.body));
     assert_eq!(r.json()["theme"]["id"], "dusk");
     assert_eq!(r.json()["theme"]["source"], "SETTING_SOURCE_LOCAL");
     let config = p.config.lock().unwrap().config();
     assert_eq!(
-        config.opendeskphone_settings().theme.as_deref(),
-        Some("dusk")
+        (
+            config.get("display.theme").as_deref(),
+            config.source("display.theme")
+        ),
+        (Some("dusk"), SettingSource::Local)
     );
     // Not a theme: refused, and nothing changes.
     let r = set("no-such").await;
     assert_eq!(r.json()["code"], "invalid_argument");
     assert_eq!(get().await["id"], "dusk");
-    // A name in the file that this firmware does not have is the default
+    // A name that this firmware does not have is the default
     // theme, as on the phone's screen.
     p.config
         .lock()
         .unwrap()
-        .update_opendeskphone_settings(|d| d.theme = Some("from-the-future".into()))
+        .set("display.theme", "from-the-future")
         .unwrap();
     assert_eq!(get().await["id"], "tides");
 
-    // The provisioning server's picture, frozen as a DPMA server sends
-    // it: it is the wallpaper, and the theme cannot be changed here.
-    p.config
-        .lock()
-        .unwrap()
-        .apply_fetched(r#"<config><setting id="wallpaper_file" value="user" url="file://wall.png" conflict="freeze"/></config>"#)
-        .unwrap();
+    // The provisioning server's picture, locked: it is the wallpaper, and
+    // the theme cannot be changed here.
+    p.config.lock().unwrap().set_provisioned(
+        phone_config(
+            &[("display.wallpaper.url", "file://wall.png")],
+            &["display.wallpaper"],
+        )
+        .unwrap(),
+    );
     let w = get().await;
     assert_eq!(
         (&w["picture"], &w["locked"], &w["source"]),
@@ -1295,18 +1320,13 @@ async fn the_theme_setting() {
         )
     );
     assert_eq!(set("tides").await.json()["code"], "failed_precondition");
-    // A provisioned name, not frozen: shown as the server's until one is
+    // A provisioned name, not locked: shown as the server's until one is
     // chosen here; an empty choice puts the server's back.
+    p.config.lock().unwrap().unset("display.theme").unwrap();
     p.config
         .lock()
         .unwrap()
-        .update_opendeskphone_settings(|d| d.theme = None)
-        .unwrap();
-    p.config
-        .lock()
-        .unwrap()
-        .apply_fetched(r#"<config><setting id="opendeskphone_theme" value="slate"/></config>"#)
-        .unwrap();
+        .set_provisioned(phone_config(&[("display.theme", "slate")], &[]).unwrap());
     let w = get().await;
     assert_eq!(
         (&w["id"], &w["source"]),

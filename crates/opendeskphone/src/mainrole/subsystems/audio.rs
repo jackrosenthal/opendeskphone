@@ -705,32 +705,28 @@ impl AudioService {
         self.refresh();
     }
 
-    /// Take the volume settings and the ringtone from the merged
+    /// Take the volume settings and the ringtone from the
     /// configuration.  The ringer's volume is taken only when the setting
     /// has changed, so that the merge of a save does not take back a
     /// volume set while the save was under way.
     pub fn apply_config(&self, cfg: &opendeskphone_config::Config) {
-        let level = |id: &str, now: u8| {
-            cfg.setting_num::<u8>(id)
-                .map(|v| v.min(VOLUME_MAX))
-                .unwrap_or(now)
-        };
+        let audio = &cfg.effective().audio;
+        let volume = |v: Option<u32>| v.map(|v| v.min(u32::from(VOLUME_MAX)) as u8);
+        let level = |v: Option<u32>, now: u8| volume(v).unwrap_or(now);
         let ringer = {
             let mut inner = self.inner.lock().unwrap();
             inner.ringtone = cfg.ringtones().active;
-            let ringer = cfg
-                .setting_num::<u8>("ringer_volume")
-                .map(|v| v.min(VOLUME_MAX))
-                .filter(|v| inner.ringer_configured != Some(*v));
+            let ringer =
+                volume(audio.ringer_volume).filter(|v| inner.ringer_configured != Some(*v));
             if ringer.is_some() {
                 inner.ringer_configured = ringer;
             }
             ringer
         };
         self.store.update::<Audio, _>(|a| {
-            a.handset_volume = level("handset_volume", a.handset_volume);
-            a.headset_volume = level("headset_volume", a.headset_volume);
-            a.speaker_volume = level("speaker_volume", a.speaker_volume);
+            a.handset_volume = level(audio.handset_volume, a.handset_volume);
+            a.headset_volume = level(audio.headset_volume, a.headset_volume);
+            a.speaker_volume = level(audio.speaker_volume, a.speaker_volume);
             if let Some(v) = ringer {
                 a.ringer_volume = v;
             }
@@ -857,13 +853,12 @@ impl AudioService {
     }
 
     /// The ringer's volume set on the phone is saved to the configuration as
-    /// `ringer_volume`, in the UI layer, as stock's menu saves it, because
-    /// otherwise the next merge would take the volume back.  The save comes
-    /// when the volume popup ends, [`VOLUME_PREVIEW`] after the last change,
-    /// so that a burst of volume keys or of the menu's steps is written
-    /// once.  The save makes a merge, and the volume saved counts as the
-    /// configured one before that merge, so the merge leaves the volume in
-    /// use alone.
+    /// `audio.ringer_volume`, because otherwise the next merge would take
+    /// the volume back.  The save comes when the volume popup ends,
+    /// [`VOLUME_PREVIEW`] after the last change, so that a burst of volume
+    /// keys or of the menu's steps is written once.  The save makes a
+    /// merge, and the volume saved counts as the configured one before that
+    /// merge, so the merge leaves the volume in use alone.
     fn save_ringer_volume(&self) {
         let mine = {
             let mut inner = self.inner.lock().unwrap();
@@ -881,7 +876,7 @@ impl AudioService {
                 }
                 inner.ringer_configured = Some(level);
             }
-            let settings = vec![("ringer_volume".to_owned(), level.to_string())];
+            let settings = vec![("audio.ringer_volume".to_owned(), level.to_string())];
             match me.store.send(Command::SetSettings { settings }).await {
                 Ok(_) => {}
                 Err(CommandError::Denied(why)) => {
@@ -2407,17 +2402,19 @@ mod volume_key_tests {
     }
 
     fn ringer_volume_setting(level: u8) -> opendeskphone_config::Config {
-        let xml = format!("<config><setting id=\"ringer_volume\" value=\"{level}\"/></config>");
-        opendeskphone_config::Config::from_merged(
-            opendeskphone_config::xml::Element::parse(&xml).unwrap(),
+        let served =
+            opendeskphone_config::phone_config(&[("audio.ringer_volume", &level.to_string())], &[])
+                .unwrap();
+        opendeskphone_config::Config::of(
             opendeskphone_config::Model::D60,
-            None,
+            &served,
+            &Default::default(),
         )
     }
 
     fn saved(level: u8) -> Command {
         Command::SetSettings {
-            settings: vec![("ringer_volume".into(), level.to_string())],
+            settings: vec![("audio.ringer_volume".into(), level.to_string())],
         }
     }
 

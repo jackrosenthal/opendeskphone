@@ -214,7 +214,7 @@ fn a_setting_is_edited_with_the_number_pad_from_the_menu() {
     assert_eq!(
         taken(&r.config),
         vec![Command::SetSettings {
-            settings: vec![("network_static_ip_address".into(), "10.0.0.5".into())]
+            settings: vec![("network.static_ipv4.address".into(), "10.0.0.5".into())]
         }]
     );
     assert_eq!(r.screen(), "network");
@@ -443,7 +443,7 @@ fn a_ringtone_is_heard_and_chosen_by_a_tap() {
     );
     assert_eq!(
         setting(taken(&r.config)),
-        vec![pair("active_ringtone", "Acheron")]
+        vec![pair("audio.ringtone", "Acheron")]
     );
     assert!(check(&r, 1) && !check(&r, 0));
     r.tap(row(2));
@@ -455,7 +455,7 @@ fn a_ringtone_is_heard_and_chosen_by_a_tap() {
     );
     assert_eq!(
         setting(taken(&r.config)),
-        vec![pair("active_ringtone", "Andromeda")]
+        vec![pair("audio.ringtone", "Andromeda")]
     );
     // The back button stops the sound and keeps the ringtone.
     r.tap(Hit::Key(Key::Cancel));
@@ -774,7 +774,10 @@ fn display_settings_are_switched_and_chosen() {
     r.tap(row(SETTINGS_DISPLAY));
     // Dim when idle: a switch, which a tap turns.
     r.tap(row(1));
-    assert_eq!(setting(taken(&r.config)), vec![pair("dim_backlight", "0")]);
+    assert_eq!(
+        setting(taken(&r.config)),
+        vec![pair("display.dim_backlight", "false")]
+    );
     assert_eq!(r.screen(), "display");
     // The dim level: saved as the level screen closes.
     r.tap(row(2));
@@ -784,7 +787,7 @@ fn display_settings_are_switched_and_chosen() {
     r.tap(Hit::Key(Key::Cancel));
     assert_eq!(
         setting(taken(&r.config)),
-        vec![pair("backlight_dim_level", "3")]
+        vec![pair("display.backlight_dim_level", "3")]
     );
     assert_eq!(r.screen(), "display");
     // The backlight's timeout: a choice of five, a tap choosing.
@@ -795,12 +798,12 @@ fn display_settings_are_switched_and_chosen() {
     r.tap(row(3));
     assert_eq!(
         setting(taken(&r.config)),
-        vec![pair("backlight_timeout", "300")]
+        vec![pair("display.backlight_timeout_seconds", "300")]
     );
     r.tap(row(4));
     assert_eq!(
         setting(taken(&r.config)),
-        vec![pair("backlight_timeout", "0")]
+        vec![pair("display.backlight_timeout_seconds", "0")]
     );
     r.tap(Hit::Key(Key::Cancel));
     assert_eq!(r.screen(), "display");
@@ -815,7 +818,7 @@ fn addressing_and_vlan_show_their_settings_and_turn_them() {
     r.tap(row(0));
     assert_eq!(
         setting(taken(&r.config)),
-        vec![pair("network_enable_dhcp", "0")]
+        vec![pair("network.dhcp", "false")]
     );
     // The configuration says so (the network has yet to be applied): the
     // next tap is back to DHCP.
@@ -830,13 +833,13 @@ fn addressing_and_vlan_show_their_settings_and_turn_them() {
     r.tap(row(0));
     assert_eq!(
         setting(taken(&r.config)),
-        vec![pair("network_enable_dhcp", "1")]
+        vec![pair("network.dhcp", "true")]
     );
     // VLAN discovery by LLDP: next, manual.
     r.tap(row(6));
     assert_eq!(
         setting(taken(&r.config)),
-        vec![pair("network_vlan_discovery_mode", "MANUAL")]
+        vec![pair("network.vlan.discovery", "VLAN_DISCOVERY_MANUAL")]
     );
     // The VLAN ID is a whole number, not a secret: the pad of digits,
     // with no point, and the digits are shown.

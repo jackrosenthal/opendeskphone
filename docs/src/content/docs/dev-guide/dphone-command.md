@@ -66,14 +66,17 @@ Remote.  For usage, see [Logs and diagnostics](diagnostics.md).
 
 ## Configuration
 
-Remote.
+Remote.  A setting is named by its path, e.g., `network.dhcp` or `wifi.Office.passphrase`.
 
 | Command | Description |
 | --- | --- |
-| `dphone config list [text]` | Lists the settings of the merged configuration as `ID=VALUE`, limited to the IDs that contain the text.  Secrets are masked. |
-| `dphone config get <id>` | Prints one setting. |
-| `dphone config set <id> <value>` | Changes and applies a setting. |
-| `dphone config reload` | Merges the configuration files again and applies the result, e.g., after an edit in nvdata. |
+| `dphone config list [prefix]` | Lists the settings in effect as `PATH=VALUE`, limited to the paths that start with the prefix.  Secrets are masked. |
+| `dphone config get <path>` | Prints one setting. |
+| `dphone config set <path> <value>` | Sets a setting on the phone and applies it. |
+| `dphone config unset <path>` | Drops a setting made on the phone, so the provisioned or default value applies. |
+| `dphone config reload` | Applies the configuration again. |
+
+A list of values, such as the static DNS servers, is one setting.  Its value is a list in the protobuf text format, e.g., `dphone config set network.static_ipv4.dns '["192.0.2.53", "192.0.2.54"]'`.
 
 ## Phone control
 

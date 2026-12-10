@@ -607,7 +607,7 @@ fn menu_shortcuts_and_settings() {
     assert_eq!(
         cmds,
         vec![Command::SetSettings {
-            settings: vec![("network_enable_dhcp".into(), "0".into())]
+            settings: vec![("network.dhcp".into(), "false".into())]
         }]
     );
     // Brightness adjusts live and is persisted when the screen closes.
@@ -626,7 +626,7 @@ fn menu_shortcuts_and_settings() {
     assert_eq!(
         Rig::drain(&r.config),
         vec![Command::SetSettings {
-            settings: vec![("brightness".into(), "6".into())]
+            settings: vec![("display.brightness".into(), "6".into())]
         }]
     );
 }
@@ -667,7 +667,7 @@ fn a_ringtone_is_chosen_unless_it_is_frozen() {
             assert_eq!(
                 Rig::drain(&r.config),
                 vec![Command::SetSettings {
-                    settings: vec![("active_ringtone".into(), "Acheron".into())]
+                    settings: vec![("audio.ringtone".into(), "Acheron".into())]
                 }]
             );
             assert_eq!(r.screen(), "sounds");

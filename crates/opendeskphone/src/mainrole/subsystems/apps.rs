@@ -13,7 +13,7 @@ use opendeskphone_apps::services::{
     PbxRequests, Services,
 };
 use opendeskphone_apps::{AppManager, ManagerConfig};
-use opendeskphone_config::xml::Element;
+use opendeskphone_config::xml::{Element, Node};
 use opendeskphone_state::{HealthStatus, Subsystem};
 use opendeskphone_ui::UiHandle;
 
@@ -102,107 +102,111 @@ struct AppConfig {
 }
 
 impl AppConfig {
-    /// The app's configuration: the `<appconfig id="app">` element, as
-    /// DPMA sends it and as the stock engine hands it to a stock app
-    /// (`digium.app.config.xml`, which `lib/app.js` reads as `appconfig`
-    /// with its `account` and `settings`).
-    fn appconfig(&self, app: &str) -> Option<Element> {
-        let cfg = self.config.as_ref()?.lock().ok()?.config();
-        cfg.appconfig(app).cloned()
-    }
-
     fn merged(&self) -> Option<Arc<opendeskphone_config::Config>> {
         Some(self.config.as_ref()?.lock().ok()?.config())
     }
+
+    fn app(&self, id: &str) -> Option<opendeskphone_config::pb::App> {
+        self.merged()?.app(id).cloned()
+    }
 }
 
-/// An app's `<appconfig>` element as the app may read it: without the
-/// credentials, which stay with the host (it adds them to PBX requests).
-/// These are the values `config.app-setting` withholds: the attributes
-/// `password` and `secret` of the element and of its children (its
-/// `<account>` and its `<settings>`).
-fn without_credentials(mut appconfig: Element) -> Element {
-    const WITHHELD: [&str; 2] = ["password", "secret"];
-    for name in WITHHELD {
-        appconfig.remove_attr(name);
+/// Stock's `apiformat`; JSON when the configuration names neither.
+fn api_format(format: buffa::EnumValue<opendeskphone_config::pb::ApiFormat>) -> &'static str {
+    match format.as_known() {
+        Some(opendeskphone_config::pb::ApiFormat::API_FORMAT_XML) => "xml",
+        _ => "json",
     }
-    for child in appconfig.elements_mut() {
-        for name in WITHHELD {
-            child.remove_attr(name);
+}
+
+/// An app's configuration as stock's engine hands it to a stock app
+/// (`digium.app.config.xml`, which `lib/app.js` reads as `appconfig` with
+/// its `account` and `settings`), without the credentials, which stay with
+/// the host (it adds them to PBX requests).
+fn appconfig_document(app: &opendeskphone_config::pb::App) -> String {
+    let mut root = Element::new("appconfig");
+    root.set_attr("id", app.id.as_deref().unwrap_or_default());
+    if app.disabled == Some(true) {
+        root.set_attr("disabled", "1");
+    }
+    if let Some(a) = app.account.as_option() {
+        let mut account = Element::new("account");
+        for (name, value) in [
+            ("account_id", &a.account_id),
+            ("username", &a.username),
+            ("appserver", &a.appserver),
+        ] {
+            if let Some(v) = value {
+                account.set_attr(name, v);
+            }
         }
+        if let Some(format) = a.apiformat {
+            account.set_attr("apiformat", api_format(format));
+        }
+        root.children.push(Node::Element(account));
     }
-    appconfig
-}
-
-/// Whether an app's `<appconfig>` disables it, as stock's `app.isDisabled()`
-/// decides: `lib/app.js` makes an object of the element
-/// (`util.restructureXmlToJson`), in which a child `<disabled>` is an
-/// object and an attribute `disabled`, which replaces it, is a string, and
-/// the app is disabled when that value is truthy.
-fn disables(appconfig: &Element) -> bool {
-    match appconfig.attr("disabled") {
-        Some(value) => !value.is_empty(),
-        None => appconfig.child("disabled").is_some(),
+    if !app.settings.items.is_empty() {
+        let mut settings = Element::new("settings");
+        for s in &app.settings.items {
+            if let (Some(name), Some(value)) = (&s.name, &s.value)
+                && !matches!(name.as_str(), "password" | "secret")
+            {
+                settings.set_attr(name, value);
+            }
+        }
+        root.children.push(Node::Element(settings));
     }
+    root.to_document()
 }
 
 impl ConfigSource for AppConfig {
     fn app_config_xml(&self, app: &str) -> String {
-        self.appconfig(app)
-            .map(|e| without_credentials(e).to_document())
+        self.app(app)
+            .map(|a| appconfig_document(&a))
             .unwrap_or_default()
     }
 
-    /// The `<account>` of the app's `<appconfig>`, with the attributes
-    /// stock's `lib/app.js` and `lib/pbx.js` read.
     fn app_account(&self, app: &str) -> Option<AppAccount> {
-        let appconfig = self.appconfig(app)?;
-        let account = appconfig.child("account")?;
-        let get = |name: &str| account.attr(name).unwrap_or_default().to_string();
+        let app = self.app(app)?;
+        let a = app.account.as_option()?;
+        let get = |v: &Option<String>| v.clone().unwrap_or_default();
         Some(AppAccount {
-            account_id: get("account_id"),
-            username: get("username"),
-            password: get("password"),
-            appserver: get("appserver"),
-            apiformat: account
-                .attr("apiformat")
-                .filter(|f| !f.is_empty())
-                .unwrap_or("json")
-                .to_string(),
+            account_id: get(&a.account_id),
+            username: get(&a.username),
+            password: get(&a.password),
+            appserver: get(&a.appserver),
+            apiformat: api_format(a.apiformat.unwrap_or_default()).into(),
         })
     }
 
-    /// An attribute of the app's `<settings>` (where DPMA puts an app's
-    /// settings), else of its `<appconfig>`.
     fn app_setting(&self, app: &str, name: &str) -> Option<String> {
-        let appconfig = self.appconfig(app)?;
-        appconfig
-            .child("settings")
-            .and_then(|s| s.attr(name))
-            .or_else(|| appconfig.attr(name))
-            .map(str::to_string)
+        self.app(app)?
+            .settings
+            .items
+            .iter()
+            .find(|s| s.name.as_deref() == Some(name))
+            .and_then(|s| s.value.clone())
     }
 
-    /// Off when `disabled_apps` lists the app, or when its `<appconfig>`
-    /// disables it as stock's `app.isDisabled()` reads it.
     fn app_enabled(&self, app: &str) -> bool {
-        self.merged().is_none_or(|c| {
-            !c.disabled_apps().value.iter().any(|d| d == app)
-                && !c.appconfig(app).is_some_and(disables)
-        })
+        self.merged()
+            .is_none_or(|c| !c.disabled_apps().iter().any(|d| d == app))
     }
 
+    /// A setting by the stock firmware's ID, in its spelling, as stock apps
+    /// read settings.  The app interface's names for three differ, and the
+    /// formats are the locale's unless the phone sets its own.
     fn setting(&self, id: &str) -> Option<String> {
         let cfg = self.merged()?;
-        // The app interface's names for three stock settings differ, and
-        // the formats are the locale's unless the phone sets its own.
         match id {
-            "timezone" => cfg.setting("time_zone"),
-            "time_format" => cfg.localization_setting("time_short_format"),
-            "date_format" => cfg.localization_setting("date_short_format"),
-            other => cfg.setting(other),
+            "timezone" => Some(cfg.time().time_zone),
+            "time_format" => Some(cfg.time_format()),
+            "date_format" => Some(cfg.date_format()),
+            other => {
+                let setting = opendeskphone_config::pb::stock::find(other)?;
+                setting.to_stock(&cfg.get(setting.path)?).ok()
+            }
         }
-        .map(str::to_string)
     }
 
     fn mac_address(&self) -> String {
@@ -234,12 +238,7 @@ impl ConfigSource for AppConfig {
     }
 
     fn clock_24h(&self) -> bool {
-        self.merged()
-            .and_then(|c| {
-                c.localization_setting("time_short_format")
-                    .map(|f| f.contains('H') || f.contains('k'))
-            })
-            .unwrap_or(false)
+        self.merged().is_some_and(|c| c.clock_24h())
     }
 }
 
@@ -330,67 +329,27 @@ pub fn start(
 mod tests {
     use std::sync::Mutex;
 
-    use opendeskphone_config::{ConfigStore, Model, Nvdata};
+    use opendeskphone_config::pb::{self, Fields as _};
+    use opendeskphone_config::{ConfigStore, Model, Nvdata, phone_config};
 
     use super::*;
 
-    /// The app parts of a phone's configuration as Open DPMA writes them
-    /// (`build_config` of `res_open_dpma`, which writes what the original
-    /// `res_digium_phone` does): a phone `alice` with PIN 4321 and line
-    /// 101 on the network `network1`, and the custom application `weather`
-    /// with the options `units=metric` and `password=p2`.  The application
-    /// screen's list names the apps; each app's `<appconfig>` has its
-    /// account and settings.
-    const FROM_OPEN_DPMA: &str = concat!(
-        "<config>\n",
-        "<networks>\n",
-        "<network id=\"network1\" display_name=\"Office\" cidr=\"0.0.0.0/0\" />\n",
-        "</networks>\n",
-        "<appconfig id=\"appscreen\">\n",
-        "<application id=\"voicemail\"/>\n",
-        "<application id=\"parking\"/>\n",
-        "<application id=\"status\"/>\n",
-        "<application id=\"contacts\"/>\n",
-        "<application id=\"queues\"/>\n",
-        "<auto_start />\n",
-        "</appconfig>\n",
-        "<appconfig id=\"status\" network_id=\"network1\">\n",
-        "<send_dnd status=\"dnd\" /><send_dnd status=\"xa\" />",
-        "<account server_uuid=\"1c0ffee0\" account_id=\"101\" username=\"alice\" password=\"4321\" appserver=\"dasp://10.10.0.2/json\" apiformat=\"json\" />\n",
-        "<auto_start />\n",
-        "<full_application />\n",
-        "</appconfig>\n",
-        "<appconfig id=\"queues\" network_id=\"network1\">\n",
-        "<account server_uuid=\"1c0ffee0\" account_id=\"101\" username=\"alice\" password=\"4321\" appserver=\"dasp://10.10.0.2/json\" apiformat=\"json\" />\n",
-        "<auto_start />\n",
-        "</appconfig>\n",
-        "<appconfig id=\"weather\" network_id=\"network1\">\n",
-        "<url url=\"http://10.10.0.2/files/weather.zip\" />\n",
-        "<account server_uuid=\"1c0ffee0\" account_id=\"101\" username=\"alice\" password=\"4321\" appserver=\"dasp://10.10.0.2/json\" apiformat=\"json\" />\n",
-        "<settings \n",
-        "units=\"metric\" \n",
-        "password=\"p2\" \n",
-        "/>\n",
-        "</appconfig>\n",
-        "<appconfig id=\"parking\" network_id=\"network1\">\n",
-        "<account server_uuid=\"1c0ffee0\" account_id=\"101\" username=\"alice\" password=\"4321\" appserver=\"dasp://10.10.0.2/json\" apiformat=\"json\" />\n",
-        "<auto_start />\n",
-        "</appconfig>\n",
-        "<appconfig id=\"voicemail\" network_id=\"network1\">\n",
-        "<account server_uuid=\"1c0ffee0\" account_id=\"101\" username=\"alice\" password=\"4321\" appserver=\"dasp://10.10.0.2/json\" apiformat=\"json\" />\n",
-        "<settings require_password=\"1\"/>\n",
-        "</appconfig>\n",
-        "</config>\n",
-    );
+    const ACCOUNT: [(&str, &str); 5] = [
+        ("account_id", "101"),
+        ("username", "alice"),
+        ("password", "4321"),
+        ("appserver", "dasp://10.10.0.2/json"),
+        ("apiformat", "API_FORMAT_JSON"),
+    ];
 
     /// What the app host reads of the configuration of a phone (its nvdata
-    /// in a temporary directory) that was sent `config`.
-    fn phone_with(config: &str) -> (tempfile::TempDir, AppConfig) {
+    /// in a temporary directory) that was provisioned `config`.
+    fn phone_with(config: pb::PhoneConfig) -> (tempfile::TempDir, AppConfig) {
         let dir = tempfile::tempdir().unwrap();
         let nv = Nvdata::new(dir.path().join("nvdata"));
         nv.ensure_layout().unwrap();
-        let mut store = ConfigStore::open(nv, Model::D60, dir.path().join("tmp")).unwrap();
-        store.apply_fetched(config).unwrap();
+        let mut store = ConfigStore::open(nv, Model::D60).unwrap();
+        store.set_provisioned(config);
         let apps = AppConfig {
             config: Some(Arc::new(Mutex::new(store))),
             mac: "000fd3000001".into(),
@@ -398,9 +357,41 @@ mod tests {
         (dir, apps)
     }
 
+    /// A phone `alice` with PIN 4321 and line 101, and the custom app
+    /// `weather` with the options `units=metric` and `password=p2`.
+    fn from_open_dpma() -> pb::PhoneConfig {
+        let mut config = phone_config(&[], &[]).unwrap();
+        let c = config.config.get_or_insert_default();
+        for app in ["voicemail", "status", "parking", "queues", "weather"] {
+            for (field, value) in ACCOUNT {
+                c.set_path(&format!("apps.{app}.account.{field}"), value)
+                    .unwrap();
+            }
+        }
+        let setting = |name: &str, value: &str| pb::AppSetting {
+            name: Some(name.into()),
+            value: Some(value.into()),
+            ..Default::default()
+        };
+        for app in &mut c.apps.get_or_insert_default().items {
+            match app.id.as_deref() {
+                Some("weather") => {
+                    app.settings.get_or_insert_default().items =
+                        vec![setting("units", "metric"), setting("password", "p2")]
+                }
+                Some("voicemail") => {
+                    app.settings.get_or_insert_default().items =
+                        vec![setting("require_password", "1")]
+                }
+                _ => {}
+            }
+        }
+        config
+    }
+
     #[test]
     fn the_pbx_apps_get_their_accounts_as_open_dpma_provisions_them() {
-        let (_dir, apps) = phone_with(FROM_OPEN_DPMA);
+        let (_dir, apps) = phone_with(from_open_dpma());
         let account = AppAccount {
             account_id: "101".into(),
             username: "alice".into(),
@@ -415,11 +406,10 @@ mod tests {
 
     #[test]
     fn an_app_reads_its_appconfig_without_the_credentials() {
-        let (_dir, apps) = phone_with(FROM_OPEN_DPMA);
+        let (_dir, apps) = phone_with(from_open_dpma());
         let expected = Element::parse(concat!(
-            "<appconfig id=\"weather\" network_id=\"network1\">",
-            "<url url=\"http://10.10.0.2/files/weather.zip\" />",
-            "<account server_uuid=\"1c0ffee0\" account_id=\"101\" username=\"alice\" appserver=\"dasp://10.10.0.2/json\" apiformat=\"json\" />",
+            "<appconfig id=\"weather\">",
+            "<account account_id=\"101\" username=\"alice\" appserver=\"dasp://10.10.0.2/json\" apiformat=\"json\" />",
             "<settings units=\"metric\" />",
             "</appconfig>",
         ))
@@ -431,8 +421,8 @@ mod tests {
     }
 
     #[test]
-    fn an_app_setting_is_an_attribute_of_the_apps_settings_or_appconfig() {
-        let (_dir, apps) = phone_with(FROM_OPEN_DPMA);
+    fn an_app_setting_is_an_entry_of_the_apps_settings() {
+        let (_dir, apps) = phone_with(from_open_dpma());
         assert_eq!(
             apps.app_setting("weather", "units").as_deref(),
             Some("metric")
@@ -441,41 +431,30 @@ mod tests {
             apps.app_setting("voicemail", "require_password").as_deref(),
             Some("1")
         );
-        assert_eq!(
-            apps.app_setting("status", "network_id").as_deref(),
-            Some("network1")
-        );
+        assert_eq!(apps.app_setting("status", "units"), None);
     }
 
-    /// As stock's `app.isDisabled()`: a `<disabled>` child, or a
-    /// `disabled` attribute with a value.
     #[test]
-    fn an_apps_appconfig_disables_it() {
-        let (_dir, apps) = phone_with(concat!(
-            "<config>\n",
-            "<appconfig id=\"voicemail\"><disabled/></appconfig>\n",
-            "<appconfig id=\"parking\" disabled=\"1\"/>\n",
-            "</config>\n",
-        ));
+    fn a_server_disables_an_app() {
+        let (_dir, apps) =
+            phone_with(phone_config(&[("apps.voicemail.disabled", "true")], &[]).unwrap());
         assert!(!apps.app_enabled("voicemail"));
-        assert!(!apps.app_enabled("parking"));
+        assert!(apps.app_enabled("parking"));
     }
 
     #[test]
-    fn an_app_reads_the_time_and_date_formats_of_the_locale() {
-        let (_dir, apps) = phone_with("<config/>");
+    fn an_app_reads_a_setting_in_the_stock_spelling() {
+        let (_dir, apps) = phone_with(phone_config(&[("audio.ringer_volume", "7")], &[]).unwrap());
         assert_eq!(apps.setting("time_format").as_deref(), Some("h:mm a"));
         assert_eq!(apps.setting("date_format").as_deref(), Some("M/d/yy"));
+        assert_eq!(apps.setting("ringer_volume").as_deref(), Some("7"));
+        assert_eq!(apps.setting("no_such_setting"), None);
     }
 
     #[test]
-    fn the_apps_clock_has_24_hours_when_the_locales_time_format_has() {
-        let (_dir, apps) = phone_with(concat!(
-            "<config>\n",
-            "<setting id=\"locale\" value=\"de_DE\" conflict=\"freeze\" />\n",
-            "<locales><locale id=\"de_DE\"><setting id=\"time_short_format\" value=\"HH:mm\"/></locale></locales>\n",
-            "</config>\n",
-        ));
+    fn the_apps_clock_has_24_hours_when_the_time_format_has() {
+        let (_dir, apps) =
+            phone_with(phone_config(&[("display.time_format", "HH:mm")], &[]).unwrap());
         assert!(apps.clock_24h());
     }
 }

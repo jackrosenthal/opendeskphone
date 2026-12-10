@@ -1,26 +1,15 @@
 //! The files a provisioned configuration names: contact lists, ringtones,
-//! the BLF items file, the datasets file, the wallpaper picture, and the
-//! palette file that goes with it.  They are fetched after a
-//! configuration is applied and kept where stock keeps them, so stock
-//! finds them after a flash back and this firmware finds stock's.
-//!
-//! What stock does:
-//!
-//! | Configuration | File under `/nvdata` | Digest name |
-//! | --- | --- | --- |
-//! | `<contacts id url md5>` | `contact_lists/<id>` | `<id>` |
-//! | `<ringtones><tones><tone id url md5>` | `ringtones/<id>.sln16` | `<id>` |
-//! | `<smart_blf><blf_items url md5>` | `blf_items.xml` | `blf_items` |
-//! | `<smart_blf><datasets url md5>` | `datasets.xml` | `datasets` |
-//! | `<setting id="wallpaper_file" url md5>` | `user_wallpaper.png` | `wallpaper_file` |
-//!
-//! And one that only this firmware has, beside the wallpaper picture (the
+//! the wallpaper picture, and the palette file that goes with it (the
 //! colors of every screen while that picture is the wallpaper; see
-//! `proto/opendeskphone/palette/v1/palette.proto`):
+//! `proto/opendeskphone/palette/v1/palette.proto`).  They are fetched after
+//! a configuration is applied and kept where stock keeps them:
 //!
 //! | Configuration | File under `/nvdata` | Digest name |
 //! | --- | --- | --- |
-//! | `<setting id="opendeskphone_palette_file" url md5>` | `opendeskphone/wallpaper_palette.txtpb` | `opendeskphone_palette_file` |
+//! | `contacts.lists` | `contact_lists/<id>` | `<id>` |
+//! | `ringtones.tones` | `ringtones/<id>.sln16` | `<id>` |
+//! | `display.wallpaper` | `user_wallpaper.png` | `wallpaper_file` |
+//! | `display.palette` | `opendeskphone/wallpaper_palette.txtpb` | `opendeskphone_palette_file` |
 //!
 //! In a file name, `%`, `.`, and `/` of an `id` are written `%25`, `%2E`,
 //! and `%2F`.  `md5s/<digest name>` holds the MD5 of the file as it was
@@ -31,8 +20,10 @@
 //! `file://NAME` URL with a FileRequest on the DPMA session.  (Stock hands
 //! every URL to curl first and sends the FileRequest when curl fails; for
 //! a URL that curl can fetch, a server finds no `file://` name in that
-//! request and refuses it, so that second step is left out here.)
-//! Ringtones share a budget of 1 MiB.  Contact lists, ringtones, the
+//! request and refuses it, so that second step is left out here.)  A
+//! contact list comes in the settings format (`dpma_proto::config::wire`)
+//! and is kept as the contact document every reader on the phone takes
+//! (`opendeskphone_config::contacts`).  Ringtones share a budget of 1 MiB.  Contact lists, ringtones, the
 //! wallpaper picture, and the palette file are removed with their digests
 //! when the configuration no longer names them;
 //! `local_contacts.xml`, `serialized_contacts.xml`, and ringtones with
@@ -43,10 +34,6 @@
 //! the user keep contact lists of their own in the same directory.  And a
 //! download that fails leaves the previous file in place, where stock
 //! deletes a contact list before asking for the new one.
-//!
-//! A server can also name app packages (`<appconfig id><url url md5/>`).
-//! Those are stock's JavaScript apps, which cannot run on this firmware:
-//! each is skipped with a log entry.
 
 use crate::link::DpmaError;
 use md5::{Digest, Md5};
@@ -62,8 +49,6 @@ pub const MAX_RESOURCE: usize = 0x10_0000;
 pub enum Kind {
     ContactList,
     Ringtone,
-    BlfItems,
-    Datasets,
     /// The wallpaper picture of a color model (a PNG file).
     Wallpaper,
     /// The palette file for the wallpaper picture.
@@ -71,9 +56,7 @@ pub enum Kind {
 }
 
 /// The single-file kinds: (kind, file, digest name).
-const SINGLE: [(Kind, &str, &str); 4] = [
-    (Kind::BlfItems, "blf_items.xml", "blf_items"),
-    (Kind::Datasets, "datasets.xml", "datasets"),
+const SINGLE: [(Kind, &str, &str); 2] = [
     (Kind::Wallpaper, "user_wallpaper.png", "wallpaper_file"),
     (
         Kind::Palette,
@@ -95,18 +78,10 @@ pub struct Resource {
     pub md5: Option<String>,
 }
 
-/// An app package the server pushes (a stock JavaScript app).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PushedApp {
-    pub id: String,
-    pub url: String,
-}
-
-/// Everything the merged configuration names.
+/// Everything the configuration in effect names.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Wanted {
     pub resources: Vec<Resource>,
-    pub apps: Vec<PushedApp>,
 }
 
 /// The nvdata tree, by path relative to its root.  Writes are atomic.
@@ -125,6 +100,9 @@ pub trait Files: Send + Sync + 'static {
 pub trait Fetch: Send + Sync {
     /// `file://NAME`: a FileRequest on the session.
     async fn file(&self, name: &str) -> Result<Vec<u8>, DpmaError>;
+    /// `file://NAME` of a contact list: a FileRequest that names the
+    /// settings format; the list as a contact document.
+    async fn contact_list(&self, name: &str) -> Result<Vec<u8>, DpmaError>;
     /// An `http://` or `https://` URL; fails when the body is longer than
     /// `max` bytes.
     async fn http(&self, url: &str, max: usize) -> Result<Vec<u8>, String>;
@@ -253,10 +231,12 @@ async fn blocking<T: Send + 'static>(
 async fn download(r: &Resource, fetch: &dyn Fetch, max: usize) -> Result<Vec<u8>, String> {
     let lower = r.url.to_ascii_lowercase();
     let data = if lower.starts_with("file://") {
-        fetch
-            .file(&r.url["file://".len()..])
-            .await
-            .map_err(|e| e.to_string())?
+        let name = &r.url["file://".len()..];
+        match r.kind {
+            Kind::ContactList => fetch.contact_list(name).await,
+            _ => fetch.file(name).await,
+        }
+        .map_err(|e| e.to_string())?
     } else if lower.starts_with("http://") || lower.starts_with("https://") {
         fetch.http(&r.url, max).await?
     } else {
@@ -268,24 +248,7 @@ async fn download(r: &Resource, fetch: &dyn Fetch, max: usize) -> Result<Vec<u8>
     Ok(data)
 }
 
-/// The log entry for an app package the server pushes.
-pub fn skipped_app_notice(app: &PushedApp) -> String {
-    format!(
-        "dpma: skipping the app {:?} the server pushes ({}): it is a stock JavaScript app, which cannot run on this firmware",
-        app.id, app.url
-    )
-}
-
-/// Says in the log that the pushed app packages are skipped.  Nothing is
-/// downloaded for them.
-pub fn log_skipped_apps(apps: &[PushedApp]) {
-    for app in apps {
-        log::info!("{}", skipped_app_notice(app));
-    }
-}
-
-/// Brings the files on disk in line with what the configuration names
-/// (its `resources`; see [`log_skipped_apps`] for its `apps`).
+/// Brings the files on disk in line with what the configuration names.
 pub async fn sync(wanted: &Wanted, files: &Arc<dyn Files>, fetch: &dyn Fetch) -> Report {
     let mut report = Report::default();
     let usable: Vec<&Resource> = wanted.resources.iter().filter(|r| r.usable()).collect();
@@ -401,22 +364,7 @@ mod tests {
         assert_eq!(r(Kind::ContactList, "team.xml").digest_name(), "team%2Exml");
         assert_eq!(r(Kind::Ringtone, "Chimes").path(), "ringtones/Chimes.sln16");
         assert_eq!(r(Kind::Ringtone, "Chimes").digest_name(), "Chimes");
-        assert_eq!(
-            (
-                r(Kind::BlfItems, "").path(),
-                r(Kind::BlfItems, "").digest_name()
-            ),
-            ("blf_items.xml".into(), "blf_items".into())
-        );
-        assert_eq!(
-            (
-                r(Kind::Datasets, "").path(),
-                r(Kind::Datasets, "").digest_name()
-            ),
-            ("datasets.xml".into(), "datasets".into())
-        );
         assert!(!r(Kind::ContactList, "").usable());
-        assert!(r(Kind::BlfItems, "").usable());
         // The wallpaper picture has stock's name.
         assert_eq!(
             (
@@ -474,6 +422,9 @@ mod tests {
                 .cloned()
                 .ok_or_else(|| DpmaError::Protocol(format!("no file {name}")))
         }
+        async fn contact_list(&self, name: &str) -> Result<Vec<u8>, DpmaError> {
+            self.file(name).await
+        }
         async fn http(&self, url: &str, max: usize) -> Result<Vec<u8>, String> {
             self.asked.lock().unwrap().push(url.into());
             let data = self.files.lock().unwrap().get(url).cloned().ok_or("404")?;
@@ -510,7 +461,6 @@ mod tests {
                 r(Kind::Wallpaper, "file://wall.png", None),
                 r(Kind::Palette, "http://pbx/files/wall.txtpb", None),
             ],
-            apps: vec![],
         };
         // Fetched, kept where they belong, with their digests.
         let report = sync(&both, &files, &server).await;
@@ -561,7 +511,6 @@ mod tests {
                     Some(&palette_md5),
                 ),
             ],
-            apps: vec![],
         };
         server.asked.lock().unwrap().clear();
         let report = sync(&pinned, &files, &server).await;
@@ -588,7 +537,6 @@ mod tests {
         // the picture stays.
         let picture_only = Wanted {
             resources: vec![r(Kind::Wallpaper, "file://wall.png", None)],
-            apps: vec![],
         };
         let report = sync(&picture_only, &files, &server).await;
         assert_eq!((report.removed, report.changed), (1, true));
@@ -613,17 +561,5 @@ mod tests {
         let report = sync(&Wanted::default(), &files, &server).await;
         assert_eq!(report.removed, 0);
         assert!(has("user_wallpaper.png").is_some());
-    }
-
-    #[test]
-    fn pushed_apps_are_named_in_the_log() {
-        let notice = skipped_app_notice(&PushedApp {
-            id: "queues".into(),
-            url: "file://queues.zip".into(),
-        });
-        assert!(
-            notice.contains("\"queues\"") && notice.contains("file://queues.zip"),
-            "{notice}"
-        );
     }
 }

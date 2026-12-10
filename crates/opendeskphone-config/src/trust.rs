@@ -2,27 +2,14 @@
 //! client certificates and keys under `clientcerts/`, kept the way stock
 //! keeps them.
 //!
-//! The configuration carries them inline:
-//!
-//! ```xml
-//! <config>
-//!   <certs>
-//!     <cert label="pbx-ca" md5="...">MIIB...</cert>
-//!     <clientcert label="phone.crt" md5="...">MIIB...</clientcert>
-//!     <clientkey label="phone.key" md5="..." type="rsa">MIIE...</clientkey>
-//!   </certs>
-//! </config>
-//! ```
-//!
-//! The element and attribute names are the ones stock reads; no captured
-//! provisioning carries a `<certs>` section.  The merge tells siblings
-//! apart by `id` (not by `label`), so several entries of one kind survive
-//! it only when each has its own `id`.
+//! The configuration carries them inline, in `certs` (`trusted`,
+//! `client_certs`, and `client_keys`), each a PEM block or its base64 body
+//! with a label and an MD5.
 //!
 //! - `certs/certs.crt` is the base bundle of the root file system
-//!   ([`BASE_BUNDLE_PATH`]) followed by every `<cert>`, each wrapped in PEM
+//!   ([`BASE_BUNDLE_PATH`]) followed by every trusted certificate, each wrapped in PEM
 //!   certificate markers.  It is what TLS clients on the phone trust when
-//!   `allow_insecure_ssl` is off: SIP over TLS, HTTPS requests of apps, and
+//!   `sip.allow_insecure_tls` is off: SIP over TLS, HTTPS requests of apps, and
 //!   HTTPS downloads of provisioned files.
 //!
 //!   Stock rebuilds the file from those two sources at every configuration
@@ -37,12 +24,11 @@
 //!   stock's is the same list from curl's `mk-ca-bundle`, as of its build.
 //!   So a `certs.crt` that stock wrote is replaced with ours at the first
 //!   start, and stock replaces it with its own again when it next runs.
-//! - Each `<clientcert>` is written to `clientcerts/<label>` in the same
-//!   wrapping, and each `<clientkey>` to `clientcerts/<label>` as a
-//!   `PRIVATE KEY` block, or `<TYPE> PRIVATE KEY` when it has a `type`
-//!   (upper-cased, as stock does).  Stock's consumer of these is the wired
+//! - Each client certificate is written to `clientcerts/<label>` in the same
+//!   wrapping, and each client key to `clientcerts/<label>` as a
+//!   `PRIVATE KEY` block, or `<TYPE> PRIVATE KEY` when its PEM names a type.  Stock's consumer of these is the wired
 //!   802.1X login.
-//! - An entry's `md5` attribute is recorded in `md5s/<label>`.
+//! - An entry's `md5` is recorded in `md5s/<label>`.
 //!
 //! Files are rewritten only when their content changes, and never removed:
 //! stock does not remove them either.
@@ -98,21 +84,45 @@ impl TrustChange {
 impl Config {
     /// Certificates and keys carried in the configuration.
     pub fn provisioned_certs(&self) -> ProvisionedCerts {
-        let mut out = ProvisionedCerts::default();
-        let Some(certs) = self.root().child("certs") else {
-            return out;
+        let certs = &self.effective().certs;
+        let entries = |list: &dpma_proto::config::CertList| -> Vec<CertEntry> {
+            list.items
+                .iter()
+                .map(|c| {
+                    let (body, key_type) = pem_body(c.pem.as_deref().unwrap_or(""));
+                    CertEntry {
+                        label: c.label.clone().unwrap_or_default(),
+                        md5: c.md5.clone().filter(|m| !m.is_empty()),
+                        body,
+                        key_type,
+                    }
+                })
+                .collect()
         };
-        let entry = |e: &crate::xml::Element| CertEntry {
-            label: e.attr("label").unwrap_or_default().to_owned(),
-            md5: e.attr("md5").filter(|m| !m.is_empty()).map(str::to_owned),
-            body: e.text().unwrap_or_default().trim().to_owned(),
-            key_type: e.attr("type").filter(|t| !t.is_empty()).map(str::to_owned),
-        };
-        out.trusted = certs.children_named("cert").map(entry).collect();
-        out.client_certs = certs.children_named("clientcert").map(entry).collect();
-        out.client_keys = certs.children_named("clientkey").map(entry).collect();
-        out
+        ProvisionedCerts {
+            trusted: entries(&certs.trusted),
+            client_certs: entries(&certs.client_certs),
+            client_keys: entries(&certs.client_keys),
+        }
     }
+}
+
+/// The base64 body of a PEM block, or the text as it is when it has no
+/// armor, and the key type its `BEGIN <TYPE> PRIVATE KEY` line names.
+fn pem_body(pem: &str) -> (String, Option<String>) {
+    let key_type = pem.lines().find_map(|l| {
+        let t = l
+            .trim()
+            .strip_prefix("-----BEGIN ")?
+            .strip_suffix(" PRIVATE KEY-----")?;
+        Some(t.to_ascii_lowercase())
+    });
+    let body: Vec<&str> = pem
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with("-----"))
+        .collect();
+    (body.join("\n"), key_type)
 }
 
 fn pem_certificate(body: &str) -> String {
@@ -128,7 +138,7 @@ fn pem_key(body: &str, key_type: Option<&str>) -> String {
 }
 
 /// The trust bundle for a configuration: `base` (the root file system's
-/// bundle) followed by every `<cert>`, as stock writes `certs.crt`.
+/// bundle) followed by every trusted certificate, as stock writes `certs.crt`.
 pub fn trust_bundle(config: &Config, base: Option<&[u8]>) -> Vec<u8> {
     let mut out = base.map(<[u8]>::to_vec).unwrap_or_default();
     for cert in config.provisioned_certs().trusted {

@@ -1,6 +1,5 @@
 //! The MCP (Model Context Protocol) server at `/mcp`: tools for the alarms
-//! and the stock settings, answered by the same handlers as the web UI's
-//! RPCs.
+//! and the settings, answered by the same handlers as the web UI's RPCs.
 
 use crate::auth::constant_time_eq;
 use crate::http::Ctx;
@@ -238,7 +237,7 @@ struct AlarmId {
 
 #[derive(Deserialize, schemars::JsonSchema)]
 struct ListSettingsArgs {
-    /// Only settings whose IDs start with this, e.g., `sip_` or `network_`.
+    /// Only settings whose IDs start with this, e.g., `sip.` or `network.`.
     /// Omit for all.
     #[serde(default)]
     prefix: String,
@@ -372,9 +371,10 @@ impl Tools {
     }
 
     #[tool(
-        description = "The phone's settings in effect, by the IDs of the stock Digium firmware's settings.  \
-                          Secret values (passwords) come back empty.  `frozen`: the provisioning server fixed the value; \
-                          `provisioned`: the value in effect is the provisioning server's."
+        description = "The phone's settings in effect.  A setting's ID is its dotted path in the configuration, \
+                          e.g., `audio.ringer_volume` or `sip.udp_port`.  Secret values (passwords) come back \
+                          empty.  `frozen`: the provisioning server locks the value; `provisioned`: the value in effect \
+                          is the provisioning server's."
     )]
     async fn list_settings(
         &self,
@@ -391,14 +391,18 @@ impl Tools {
     }
 
     #[tool(
-        description = "Changes settings on the phone, by ID.  A setting the provisioning server froze cannot be \
-                          changed, and the web password is changed only from the web UI."
+        description = "Changes settings on the phone, by ID.  A setting the provisioning server locks cannot be \
+                          changed, and the access settings (`access.`: passwords, SSH, this server) are changed only \
+                          from the web UI."
     )]
     async fn set_settings(
         &self,
         Extension(parts): Extension<Parts>,
         Parameters(args): Parameters<SetSettingsArgs>,
     ) -> Result<CallToolResult, String> {
+        if let Some(c) = args.changes.iter().find(|c| c.id.starts_with("access.")) {
+            return Err(format!("{} is changed only from the web UI.", c.id));
+        }
         let changes = args
             .changes
             .into_iter()

@@ -34,7 +34,7 @@ async fn phone(prepare: impl FnOnce(&Store)) -> Phone {
     let nv = Nvdata::new(dir.join("nvdata"));
     nv.ensure_layout().unwrap();
     let config = Arc::new(Mutex::new(
-        ConfigStore::open(nv, opendeskphone_config::Model::D60, dir.join("tmp")).unwrap(),
+        ConfigStore::open(nv, opendeskphone_config::Model::D60).unwrap(),
     ));
     let store = Store::new(Model::D60);
     prepare(&store);
