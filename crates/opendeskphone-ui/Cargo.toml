@@ -20,6 +20,7 @@ touch = []
 [dependencies]
 opendeskphone-state = { path = "../opendeskphone-state" }
 opendeskphone-hal = { path = "../opendeskphone-hal" }
+opendeskphone-dialplan = { path = "../opendeskphone-dialplan" }
 log = "0.4"
 # Pixels as the bytes they are, for the copy to the frame buffer.
 bytemuck = "1"

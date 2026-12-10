@@ -3247,6 +3247,10 @@ name = "opendeskphone-ctrl"
 version = "3.2.0"
 
 [[package]]
+name = "opendeskphone-dialplan"
+version = "3.2.0"
+
+[[package]]
 name = "opendeskphone-dpma"
 version = "3.2.0"
 dependencies = [
@@ -3423,6 +3427,7 @@ dependencies = [
  "bytemuck",
  "fontdue",
  "log",
+ "opendeskphone-dialplan",
  "opendeskphone-hal",
  "opendeskphone-state",
  "opendeskphone-svg",

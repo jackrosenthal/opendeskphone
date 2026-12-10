@@ -36,7 +36,7 @@
 
 pub mod appview;
 mod appview_impl;
-pub mod dialplan;
+pub use opendeskphone_dialplan as dialplan;
 pub mod font;
 pub mod gfx;
 pub mod icons;

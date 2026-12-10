@@ -22,6 +22,18 @@
 //!   it no longer matches at all, and the digits are dialed by the
 //!   no-match rule.  The result for the user is the same.
 
+#![no_std]
+
+extern crate alloc;
+
+use alloc::string::String;
+use alloc::vec::Vec;
+use alloc::{format, vec};
+
+/// The plan of an account the PBX gives none: stock's `default_dial_plan`.
+pub const DEFAULT: &str =
+    "[0-8]xx|911|9411|9611|9011xxx.T3|91xxxxxxxxxx|9[2-9]xxxxxx|*xxx.T3|+xxxxxxxxxxxxxxx";
+
 /// Stock's limit on the compiled plan, in its 32-bit cells.
 const MAX_CELLS: usize = 0x1400;
 
@@ -294,9 +306,6 @@ mod tests {
 
     /// The plan the PBX provisions for the owner's lines.
     const PBX: &str = "0xx|[2-9]xxxxxxxxx|1[2-9]xxxxxxxxxx";
-    /// Stock's `default_dial_plan`.
-    const STOCK: &str =
-        "[0-8]xx|911|9411|9611|9011xxx.T3|91xxxxxxxxxx|9[2-9]xxxxxx|*xxx.T3|+xxxxxxxxxxxxxxx";
 
     fn plan(s: &str) -> DialPlan {
         DialPlan::compile(s).unwrap()
@@ -356,7 +365,7 @@ mod tests {
 
     #[test]
     fn stock_default_plan() {
-        let p = plan(STOCK);
+        let p = plan(DEFAULT);
         assert_eq!(dials_at(&p, "100"), Some(3));
         // `911` and `9411` are complete, but `91xxxxxxxxxx` and
         // `9[2-9]xxxxxx` could still match: 2 seconds of quiet.
@@ -375,7 +384,7 @@ mod tests {
 
     #[test]
     fn a_timer_dials_after_its_seconds() {
-        let p = plan(STOCK);
+        let p = plan(DEFAULT);
         // `*xxx.T3`: two digits at least, then 3 seconds of quiet.
         assert!(!p.dial_now("*7", 10));
         assert_eq!(p.dial_after("*7", 0), None);

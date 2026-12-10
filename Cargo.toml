@@ -13,6 +13,7 @@ members = [
     "crates/opendeskphone-bt",
     "crates/opendeskphone-config",
     "crates/opendeskphone-ctrl",
+    "crates/opendeskphone-dialplan",
     "crates/opendeskphone-dpma",
     "crates/opendeskphone-early",
     "crates/opendeskphone-espwifi",
