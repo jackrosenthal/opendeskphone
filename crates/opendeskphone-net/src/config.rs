@@ -301,11 +301,7 @@ impl NetConfig {
     /// Defaults for a model: DHCP, bridged PC port, no VLAN.
     pub fn new(model: &str, version: &str, mac: Option<MacAddr>) -> Self {
         let hostname = match mac {
-            Some(m) => format!(
-                "{}-{}",
-                model.to_ascii_lowercase(),
-                m.bare_hex().to_ascii_uppercase()
-            ),
+            Some(m) => opendeskphone_state::hostname(model, m.0),
             None => model.to_ascii_lowercase(),
         };
         Self {

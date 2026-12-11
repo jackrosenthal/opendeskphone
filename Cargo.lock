@@ -1988,6 +1988,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "env_filter"
+version = "2.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "288efae2d67fb0418d01f837feb55c7a9cdc4c5db38d3dee91324a1c7ec6fd31"
+dependencies = [
+ "log",
+ "regex",
+]
+
+[[package]]
+name = "env_logger"
+version = "0.11.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "82bdfc6e01c305a3ea46ed815b06ac0b379d7c5eac588fa4464048d731c4dcdf"
+dependencies = [
+ "anstream",
+ "anstyle",
+ "env_filter",
+ "jiff",
+ "log",
+]
+
+[[package]]
 name = "equivalent"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3540,6 +3563,42 @@ dependencies = [
 ]
 
 [[package]]
+name = "odp-smol-app"
+version = "3.2.0"
+dependencies = [
+ "buffa",
+ "critical-section",
+ "dpma-proto",
+ "embassy-executor",
+ "embassy-futures",
+ "embassy-sync 0.7.2",
+ "embassy-time",
+ "embedded-io-async 0.7.0",
+ "embedded-storage",
+ "embedded-storage-async",
+ "heapless 0.9.4",
+ "hex",
+ "log",
+ "odp-smol-image",
+ "odp-smol-net",
+ "odp-smol-nvram",
+ "opendeskphone-commands",
+ "opendeskphone-config",
+ "opendeskphone-dpma",
+ "opendeskphone-fxs",
+ "opendeskphone-ht5xx-image",
+ "opendeskphone-logs",
+ "opendeskphone-platform",
+ "opendeskphone-prompts",
+ "opendeskphone-sip",
+ "opendeskphone-sip-core",
+ "opendeskphone-state",
+ "opendeskphone-tls",
+ "opendeskphone-web-services",
+ "rustls",
+]
+
+[[package]]
 name = "odp-smol-image"
 version = "3.2.0"
 dependencies = [
@@ -3590,6 +3649,41 @@ dependencies = [
  "prost",
  "protox",
  "sequential-storage",
+]
+
+[[package]]
+name = "odp-smol-sim"
+version = "3.2.0"
+dependencies = [
+ "buffa",
+ "clap",
+ "critical-section",
+ "embassy-executor",
+ "embassy-futures",
+ "embassy-sync 0.7.2",
+ "embassy-time",
+ "embedded-io-async 0.7.0",
+ "embedded-storage",
+ "embedded-storage-async",
+ "env_logger",
+ "getrandom 0.4.3",
+ "heapless 0.9.4",
+ "log",
+ "odp-smol-app",
+ "odp-smol-image",
+ "odp-smol-net",
+ "odp-smol-nvram",
+ "opendeskphone-config",
+ "opendeskphone-fxs",
+ "opendeskphone-ht5xx-image",
+ "opendeskphone-logs",
+ "opendeskphone-platform",
+ "opendeskphone-web-services",
+ "rustix",
+ "rustls",
+ "tempfile",
+ "test-inputs",
+ "ureq",
 ]
 
 [[package]]
@@ -3921,6 +4015,7 @@ dependencies = [
  "log",
  "opendeskphone-config",
  "opendeskphone-espwifi",
+ "opendeskphone-state",
  "pbkdf2 0.13.0",
  "sha1 0.11.0",
  "sha2 0.11.2",
@@ -6572,6 +6667,8 @@ dependencies = [
  "base64 0.23.1",
  "log",
  "percent-encoding",
+ "rustls",
+ "rustls-pki-types",
  "ureq-proto",
  "utf8-zero",
 ]

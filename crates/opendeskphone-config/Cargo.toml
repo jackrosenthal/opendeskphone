@@ -1,6 +1,6 @@
 [package]
 name = "opendeskphone-config"
-description = "Open Desk Phone configuration: the settings store, and the D-series nvdata files"
+description = "Open Desk Phone configuration: the settings store of both firmwares, and the D-series nvdata files"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

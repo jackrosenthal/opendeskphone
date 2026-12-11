@@ -1,0 +1,49 @@
+[package]
+name = "odp-smol-app"
+description = "odp-smol: the shared application on a board, firmware installs, recovery, the console, and housekeeping"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[features]
+# https downloads, their servers checked as the settings say.
+tls = ["odp-smol-net/tls", "opendeskphone-dpma/tls"]
+
+[dependencies]
+hex = { version = "0.4", default-features = false, features = ["alloc"] }
+opendeskphone-fxs = { path = "../opendeskphone-fxs", features = ["config"] }
+opendeskphone-prompts = { path = "../opendeskphone-prompts" }
+opendeskphone-sip-core = { path = "../opendeskphone-sip-core" }
+opendeskphone-logs = { path = "../opendeskphone-logs" }
+opendeskphone-dpma = { path = "../opendeskphone-dpma", default-features = false, features = ["sip"] }
+opendeskphone-state = { path = "../opendeskphone-state", default-features = false }
+opendeskphone-platform = { path = "../opendeskphone-platform" }
+opendeskphone-tls = { path = "../opendeskphone-tls", features = ["certificate", "stream"] }
+opendeskphone-web-services = { path = "../opendeskphone-web-services", default-features = false, features = ["server"] }
+opendeskphone-ht5xx-image = { path = "../opendeskphone-ht5xx-image", default-features = false }
+odp-smol-image = { path = "../odp-smol-image", default-features = false, features = ["alloc"] }
+odp-smol-net = { path = "../odp-smol-net", default-features = false, features = ["tls-server"] }
+odp-smol-nvram = { path = "../odp-smol-nvram" }
+opendeskphone-sip = { path = "../opendeskphone-sip", default-features = false, features = ["embassy", "config"] }
+dpma-proto = { path = "../../open-dpma/crates/dpma-proto", default-features = false, features = ["config"] }
+opendeskphone-config = { path = "../opendeskphone-config", default-features = false }
+opendeskphone-commands = { path = "../opendeskphone-commands" }
+embassy-executor = "0.10"
+embassy-futures = "0.1"
+embassy-sync = "0.7"
+embassy-time = { version = "0.5", default-features = false }
+embedded-storage = "0.3.1"
+embedded-storage-async = "0.4.1"
+embedded-io-async = "0.7"
+heapless = { version = "0.9", default-features = false }
+log = { version = "0.4", default-features = false }
+buffa = { version = "0.9", default-features = false }
+rustls = { version = "0.23.48", default-features = false }
+
+[dev-dependencies]
+opendeskphone-ht5xx-image = { path = "../opendeskphone-ht5xx-image" }
+odp-smol-image = { path = "../odp-smol-image", features = ["mock"] }
+critical-section = { version = "1.2", features = ["std"] }
+embassy-time = { version = "0.5", features = ["std", "generic-queue-8"] }

@@ -1,6 +1,6 @@
-//! The web login rules: the admin user and default password, password
-//! rules, PBKDF2 password hashing, sessions, login throttling, and the
-//! names of the session cookie and the CSRF header.
+//! The web login rules both firmwares share: the admin user and default
+//! password, password rules, sessions, login throttling, and the names
+//! of the session cookie and the CSRF header.
 //!
 //! A session is a random token in an `HttpOnly`, `SameSite=Strict` cookie,
 //! plus a second random token the page sends back in `X-Csrf-Token` on

@@ -1,8 +1,7 @@
-//! The device's commands: its settings, provisioning, and log level.
-//! dphone answers [`ConfigCommand`] as `dphone config`, parsed by clap (the
-//! `clap` feature); a serial console takes a line of [`Command`] from
-//! [`parse_line`].  Both run them with [`run_config`] or [`run`], which
-//! write to an [`Output`].
+//! The device's commands: its settings, provisioning, and log level.  dphone answers [`ConfigCommand`] as `dphone config`, parsed by
+//! clap (the `clap` feature); odp-smol's console takes a line of
+//! [`Command`] from [`parse_line`].  Both run them with [`run_config`] or
+//! [`run`], which write to an [`Output`].
 
 #![cfg_attr(not(feature = "clap"), no_std)]
 
@@ -94,7 +93,7 @@ log [level]          show or change the log level until reboot:
 
 /// The first word of `s`, and the rest without leading spaces.  Words
 /// end at a space only: the console takes printable ASCII, and a Unicode
-/// search costs code size.
+/// search costs the golden image room.
 fn word(s: &str) -> (&str, &str) {
     match s.trim_start().split_once(' ') {
         Some((w, rest)) => (w, rest.trim_start()),

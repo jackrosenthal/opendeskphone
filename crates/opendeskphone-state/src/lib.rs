@@ -84,7 +84,7 @@ pub use command::{
 };
 pub use event::{Event, InputSource};
 pub use key::{Key, TouchPhase};
-pub use model::{Family, Model, Size, Skin, Soc, UnknownModel};
+pub use model::{Family, Model, Size, Skin, Soc, UnknownModel, hostname};
 pub use opendeskphone_logs::{Level, LogEntry, LogRing};
 pub use store::{CallbackGuard, Changed, Store, Subscription, Wake};
 pub use sync::Queue;

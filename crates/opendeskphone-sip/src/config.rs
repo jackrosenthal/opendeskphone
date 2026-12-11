@@ -313,7 +313,7 @@ impl UaConfig {
             tls: TlsConfig::default(),
             udp: true,
             udp_keepalive_secs: 30,
-            // Some TCP stacks drop a connection after 60 s without a
+            // odp-smol's TCP drops a connection after 60 s without a
             // segment from the other side.
             stream_keepalive_secs: 30,
             subscribe_expires_secs: 3600,

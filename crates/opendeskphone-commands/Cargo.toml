@@ -1,6 +1,6 @@
 [package]
 name = "opendeskphone-commands"
-description = "Open Desk Phone: the device's commands, shared by dphone's config command and a serial console"
+description = "Open Desk Phone: the device's commands, shared by dphone's config command and odp-smol's console"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

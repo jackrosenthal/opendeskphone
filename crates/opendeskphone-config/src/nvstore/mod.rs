@@ -1,5 +1,5 @@
-//! The settings store: one binary protobuf record per [`Kind`]
-//! (`proto/opendeskphone/store/v1/store.proto`), all held in RAM.
+//! The settings store of both firmwares: one binary protobuf record per
+//! [`Kind`] (`proto/opendeskphone/store/v1/store.proto`), all held in RAM.
 //!
 //! [`ConfigStore`] reads and changes the records without touching storage;
 //! a change marks its record dirty.  [`SharedStore`] shares a store between

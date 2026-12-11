@@ -1,0 +1,41 @@
+[package]
+name = "odp-smol-sim"
+description = "odp-smol: the firmware on the host, with simulated lines"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+odp-smol-app = { path = "../odp-smol-app" }
+odp-smol-image = { path = "../odp-smol-image" }
+odp-smol-net = { path = "../odp-smol-net", default-features = false }
+opendeskphone-platform = { path = "../opendeskphone-platform" }
+opendeskphone-fxs = { path = "../opendeskphone-fxs" }
+opendeskphone-ht5xx-image = { path = "../opendeskphone-ht5xx-image" }
+odp-smol-nvram = { path = "../odp-smol-nvram" }
+opendeskphone-config = { path = "../opendeskphone-config", default-features = false }
+clap = { version = "4", features = ["derive"] }
+critical-section = { version = "1.2", features = ["std"] }
+embassy-executor = { version = "0.10", features = ["platform-std", "executor-thread"] }
+embassy-futures = "0.1"
+embassy-sync = "0.7"
+embassy-time = { version = "0.5", features = ["std"] }
+embedded-storage = "0.3.1"
+embedded-storage-async = "0.4.1"
+embedded-io-async = "0.7"
+env_logger = "0.11"
+getrandom = "0.4"
+heapless = { version = "0.9", default-features = false }
+log = "0.4"
+rustix = { version = "1", features = ["event", "pty", "termios"] }
+
+[dev-dependencies]
+buffa = "0.9"
+opendeskphone-web-services = { path = "../opendeskphone-web-services", default-features = false }
+opendeskphone-logs = { path = "../opendeskphone-logs" }
+tempfile = "3"
+rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider"] }
+test-inputs = { path = "../test-inputs" }

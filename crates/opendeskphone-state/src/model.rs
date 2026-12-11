@@ -403,6 +403,14 @@ impl Model {
     }
 }
 
+/// The device's hostname, e.g., `d60-000FD3010203`.
+pub fn hostname(model: &str, mac: [u8; 6]) -> String {
+    let [a, b, c, d, e, f] = mac;
+    let mut name = format!("{model}-{a:02X}{b:02X}{c:02X}{d:02X}{e:02X}{f:02X}");
+    name[..model.len()].make_ascii_lowercase();
+    name
+}
+
 impl fmt::Display for Model {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.name())

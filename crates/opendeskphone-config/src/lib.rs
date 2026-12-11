@@ -1,7 +1,7 @@
 //! Open Desk Phone configuration.
 //!
-//! - [`nvstore`]: the settings store, `no_std` with `alloc`: binary
-//!   protobuf records held in RAM and written behind.
+//! - [`nvstore`]: the settings store of both firmwares, `no_std` with
+//!   `alloc`: binary protobuf records held in RAM and written behind.
 //! - A typed view of the effective configuration ([`Config`]), also
 //!   `no_std` with `alloc`.
 //! - With the `std` feature, the D-series: the store over files

@@ -1,6 +1,6 @@
 [package]
 name = "opendeskphone-web-services"
-description = "Open Desk Phone: the web UI's messages and Connect services, without std"
+description = "Open Desk Phone: the web UI's messages and Connect services, shared by the Linux firmware and odp-smol"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

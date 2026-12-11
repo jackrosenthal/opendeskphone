@@ -1,6 +1,6 @@
-//! The web UI's Connect services without std: the message types of
-//! `proto/opendeskphone/v1`, and the handlers of the services that need no
-//! operating system, as plain functions over a [`Host`].
+//! The web UI's Connect services, as both firmwares serve them: the message
+//! types of `proto/opendeskphone/v1`, and the handlers of the services the
+//! two share, as plain functions over a [`Host`].
 //!
 //! A handler takes the [`Host`] of its request and the request message, and
 //! returns the response message or an [`Error`].  The Connect transport is

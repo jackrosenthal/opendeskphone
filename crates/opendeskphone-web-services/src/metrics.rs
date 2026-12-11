@@ -1,5 +1,6 @@
-//! `GET /metrics`: a Prometheus scrape endpoint.  A firmware fills a
-//! [`Scrape`] with what it can measure and serves [`render`]'s text.
+//! `GET /metrics`: a Prometheus scrape endpoint, shared by Open Desk Phone
+//! and odp-smol.  A firmware fills a [`Scrape`] with what it can measure
+//! and serves [`render`]'s text.
 //!
 //! The endpoint is served **without authentication**, so that a stock
 //! Prometheus can scrape the device with no credentials.  It is on by

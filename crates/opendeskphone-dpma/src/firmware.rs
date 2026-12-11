@@ -28,7 +28,9 @@
 //! tried again until the provisioned image changes.
 //!
 //! What the start of an image says, which images count as installed, and
-//! how an image is written are the device's ([`FirmwareInstaller`]).
+//! how an image is written are the device's ([`FirmwareInstaller`]):
+//! odp-smol reads a `<stem>fw.bin` up to its slot header, and counts every
+//! installed slot.
 
 use alloc::string::String;
 use alloc::vec;

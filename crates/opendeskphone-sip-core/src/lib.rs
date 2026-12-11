@@ -1,6 +1,6 @@
 //! The parts of a SIP user agent that need no runtime: SDP offer/answer,
 //! session timers, URI parsing, the codec list, and the calls and events
-//! as an application sees them.
+//! as an application sees them.  Shared by `opendeskphone-sip` and odp-smol.
 
 #![no_std]
 // Nested `if let` chains read better than `&&`-joined let-chains in the

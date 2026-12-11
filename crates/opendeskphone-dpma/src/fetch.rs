@@ -5,8 +5,8 @@
 //! `-L`.  curl's other schemes (FTP, TFTP) are not supported.
 //!
 //! How an `https://` server is checked is the [`Connect`] implementation's
-//! choice; [`Trust`] is the policy to apply: every download, firmware
-//! included, is checked against the trusted certificates unless
+//! choice; [`Trust`] is the policy both firmwares apply: every download,
+//! firmware included, is checked against the trusted certificates unless
 //! `sip.allow_insecure_tls` is set.  (Stock does so for the files a
 //! configuration names by URL, through `core`'s own client, but fetches
 //! firmware with `curl --insecure -L`.)

@@ -1,6 +1,6 @@
 [package]
 name = "opendeskphone-dialplan"
-description = "Open Desk Phone: the dial plan compiler and matcher, without std"
+description = "Open Desk Phone: the dial plan compiler and matcher, shared by the Linux firmware and odp-smol"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

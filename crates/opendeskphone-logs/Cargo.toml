@@ -1,6 +1,6 @@
 [package]
 name = "opendeskphone-logs"
-description = "Open Desk Phone: the log ring, LogsService, and remote syslog, without std"
+description = "Open Desk Phone: the log ring, LogsService, and remote syslog, shared by the Linux firmware and odp-smol"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
