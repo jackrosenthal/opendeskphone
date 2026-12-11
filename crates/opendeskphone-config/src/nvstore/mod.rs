@@ -129,7 +129,8 @@ pub struct ConfigStore {
     identity: Option<Arc<Identity>>,
     local: Option<Arc<Local>>,
     provisioning: Option<Arc<Provisioning>>,
-    /// A platform's bookkeeping, kept here undecoded.
+    /// `proto/opendeskphone/smol/v1/nvram.proto` `State`: odp-smol's
+    /// platform bookkeeping, kept here undecoded.
     state: Option<Arc<[u8]>>,
     factory: Option<Arc<Factory>>,
     migration: Option<Arc<Migration>>,
@@ -351,7 +352,7 @@ impl ConfigStore {
         }
     }
 
-    /// The platform's encoded bookkeeping record.
+    /// The encoded `State` record of odp-smol.
     pub fn state(&self) -> Option<&[u8]> {
         self.state.as_deref()
     }

@@ -1,0 +1,17 @@
+// odp-smol's bookkeeping, NVRAM record kind 4 (crates/odp-smol-nvram),
+// next to the settings store's records.  Fields are added, never
+// renumbered: a firmware update reads the record the previous firmware
+// wrote.
+syntax = "proto3";
+package opendeskphone.smol.v1;
+
+message State {
+  // 32 bytes, replaced every boot.
+  bytes rng_seed = 1;
+  uint32 boot_count = 2;
+  bool guards_erased = 3;
+  uint64 last_unix_time = 4;
+  // Why the firmware rebooted the device, written just before the reboot
+  // and cleared at the next boot.
+  string reboot_reason = 5;
+}

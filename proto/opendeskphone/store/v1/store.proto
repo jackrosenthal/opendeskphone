@@ -14,7 +14,7 @@ enum Kind {
   KIND_UNSPECIFIED = 0;
   // Kinds an earlier firmware wrote; never read, and never reused.
   reserved 1 to 3;
-  // A platform's bookkeeping, which the store keeps undecoded.
+  // odp-smol's bookkeeping (proto/opendeskphone/smol/v1/nvram.proto).
   KIND_STATE = 4;
   KIND_FACTORY = 5;
   KIND_IDENTITY = 6;
@@ -23,8 +23,8 @@ enum Kind {
   KIND_MIGRATION = 9;
 }
 
-// The device's keys.  The D-series firmware does not keep them across a
-// factory reset.
+// The device's keys.  odp-smol keeps them across a factory reset; the
+// D-series firmware does not.
 message Identity {
   // The DPMA identity: PKCS #1, 512 bits (the DPMA protocol's key size).
   bytes dpma_key_der = 1;
