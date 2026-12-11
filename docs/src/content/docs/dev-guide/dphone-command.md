@@ -74,6 +74,7 @@ Remote.  A setting is named by its path, e.g., `network.dhcp` or `wifi.Office.pa
 | `dphone config get <path>` | Prints one setting. |
 | `dphone config set <path> <value>` | Sets a setting on the phone and applies it. |
 | `dphone config unset <path>` | Drops a setting made on the phone, so the provisioned or default value applies. |
+| `dphone config provision` | Fetches the DPMA configuration again. |
 | `dphone config reload` | Applies the configuration again. |
 
 A list of values, such as the static DNS servers, is one setting.  Its value is a list in the protobuf text format, e.g., `dphone config set network.static_ipv4.dns '["192.0.2.53", "192.0.2.54"]'`.

@@ -11,6 +11,7 @@ members = [
     "crates/opendeskphone-app-sdk-macros",
     "crates/opendeskphone-apps",
     "crates/opendeskphone-bt",
+    "crates/opendeskphone-commands",
     "crates/opendeskphone-config",
     "crates/opendeskphone-config-xml",
     "crates/opendeskphone-ctrl",

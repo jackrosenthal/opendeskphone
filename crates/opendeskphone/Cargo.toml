@@ -35,6 +35,7 @@ netns-tests = []
 [dependencies]
 opendeskphone-state = { path = "../opendeskphone-state" }
 opendeskphone-config = { path = "../opendeskphone-config" }
+opendeskphone-commands = { path = "../opendeskphone-commands", features = ["clap"] }
 opendeskphone-logs = { path = "../opendeskphone-logs" }
 opendeskphone-hal = { path = "../opendeskphone-hal" }
 opendeskphone-bt = { path = "../opendeskphone-bt" }

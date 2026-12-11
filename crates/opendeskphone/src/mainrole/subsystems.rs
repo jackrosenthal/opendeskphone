@@ -23,7 +23,8 @@
 //! `tokio::spawn`.  The audio thread and the UI thread are plain OS threads
 //! started by their subsystems.
 
-use std::sync::{Arc, Mutex};
+use std::fmt::Write as _;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use clap::{Parser, Subcommand};
@@ -370,23 +371,8 @@ pub struct ConfigCommand {
 
 #[derive(Debug, Subcommand)]
 enum ConfigAction {
-    /// Print the value in effect of one setting, by its dotted path (e.g.,
-    /// audio.ringer_volume)
-    Get { id: String },
-    /// List the settings in effect as PATH=VALUE (secrets are masked)
-    List {
-        /// Only the settings whose path starts with this (e.g., network.)
-        prefix: Option<String>,
-    },
-    /// Set a setting on the phone and apply it
-    Set {
-        id: String,
-        #[arg(allow_hyphen_values = true)]
-        value: String,
-    },
-    /// Drop a setting made on the phone, so the provisioned or default value
-    /// applies
-    Unset { id: String },
+    #[command(flatten)]
+    Shared(opendeskphone_commands::ConfigCommand),
     /// Apply the configuration again
     Reload,
 }
@@ -489,100 +475,103 @@ fn start_config(ctx: &Context, hub: &system::ConfigHub) -> Option<SharedConfig> 
 
     let shared: SharedConfig = Arc::new(Mutex::new(store));
     store_writer::register(&shared);
-    let handle = shared.clone();
-    let state = ctx.store.clone();
-    let hub = hub.clone();
+    let target = ConfigTarget {
+        handle: shared.clone(),
+        state: ctx.store.clone(),
+        hub: hub.clone(),
+    };
     ctx.diag.register(move |args: ConfigCommand, out: Output| {
-        let handle = handle.clone();
-        let state = state.clone();
-        let hub = hub.clone();
+        let target = target.clone();
         async move {
-            let (code, text, err, changed) = config_command(&handle, &args.action);
-            // A change made here is a change like any other: every
-            // subsystem that follows the configuration hears of it.
-            if let Some(cfg) = changed {
-                hub.changed(&state, &cfg);
+            let mut text = ConfigOutput::default();
+            let ok = match &args.action {
+                ConfigAction::Shared(cmd) => {
+                    opendeskphone_commands::run_config(&target, cmd, &mut text).await
+                }
+                ConfigAction::Reload => match target.apply(|s| Ok(s.reload())) {
+                    Ok(cfg) => {
+                        let _ = writeln!(text.out, "generation {}", cfg.generation());
+                        true
+                    }
+                    Err(e) => {
+                        let _ = writeln!(text.err, "dphone config: {e}");
+                        false
+                    }
+                },
+            };
+            if !text.out.is_empty() {
+                out.out(&text.out).await;
             }
-            if !text.is_empty() {
-                out.out(&text).await;
+            if !text.err.is_empty() {
+                out.err(&text.err).await;
             }
-            if !err.is_empty() {
-                out.err(&err).await;
-            }
-            code
+            if ok { 0 } else { 1 }
         }
     });
     Some(shared)
 }
 
-/// Run a `dphone config` command.  Returns the exit code, the output, the
-/// error text, and the new configuration when the command changed it.
-fn config_command(
-    handle: &SharedConfig,
-    args: &ConfigAction,
-) -> (
-    i32,
-    String,
-    String,
-    Option<Arc<opendeskphone_config::Config>>,
-) {
-    let Ok(mut store) = handle.lock() else {
-        return (
-            1,
-            String::new(),
-            "dphone config: store poisoned\n".into(),
-            None,
-        );
-    };
-    let changed =
-        |r: Result<Arc<opendeskphone_config::Config>, opendeskphone_config::ConfigError>| match r {
-            Ok(cfg) => (0, String::new(), String::new(), Some(cfg)),
-            Err(e) => (1, String::new(), format!("dphone config: {e}\n"), None),
+/// What `dphone config` prints.  Each error line names the command.
+#[derive(Default)]
+struct ConfigOutput {
+    out: String,
+    err: String,
+}
+
+impl opendeskphone_commands::Output for ConfigOutput {
+    fn out(&mut self, text: std::fmt::Arguments<'_>) {
+        let _ = self.out.write_fmt(text);
+    }
+    fn err(&mut self, text: std::fmt::Arguments<'_>) {
+        let _ = write!(self.err, "dphone config: {text}");
+    }
+}
+
+/// The configuration as `dphone config` changes it.  A change made here is
+/// a change like any other: every subsystem that follows the configuration
+/// hears of it.
+#[derive(Clone)]
+struct ConfigTarget {
+    handle: SharedConfig,
+    state: opendeskphone_state::Store,
+    hub: system::ConfigHub,
+}
+
+type Changed = Result<Arc<opendeskphone_config::Config>, opendeskphone_config::ConfigError>;
+
+impl ConfigTarget {
+    fn apply(
+        &self,
+        f: impl FnOnce(&mut ConfigStore) -> Changed,
+    ) -> Result<Arc<opendeskphone_config::Config>, String> {
+        let cfg = {
+            let mut store = self.handle.lock().map_err(|_| "store poisoned")?;
+            f(&mut store).map_err(|e| e.to_string())?
         };
-    match args {
-        ConfigAction::Get { id } => match store.get(id) {
-            Some(v) => (0, format!("{v}\n"), String::new(), None),
-            None => (
-                1,
-                String::new(),
-                format!("dphone config: '{id}' is not set\n"),
-                None,
-            ),
-        },
-        ConfigAction::List { prefix } => {
-            let prefix = prefix.as_deref().unwrap_or("");
-            let mut text = String::new();
-            for (id, value) in store
-                .config()
-                .settings()
-                .into_iter()
-                .filter(|(id, _)| id.starts_with(prefix))
-            {
-                // Never print secrets to a terminal.
-                let leaf = id.rsplit('.').next().unwrap_or(&id);
-                let shown = if ["password", "passcode", "passphrase", "secret"]
-                    .iter()
-                    .any(|w| leaf.contains(w))
-                {
-                    "********".to_owned()
-                } else {
-                    value
-                };
-                text.push_str(&format!("{id}={shown}\n"));
-            }
-            (0, text, String::new(), None)
-        }
-        ConfigAction::Set { id, value } => changed(store.set(id, value)),
-        ConfigAction::Unset { id } => changed(store.unset(id)),
-        ConfigAction::Reload => {
-            let cfg = store.reload();
-            (
-                0,
-                format!("generation {}\n", cfg.generation()),
-                String::new(),
-                Some(cfg),
-            )
-        }
+        self.hub.changed(&self.state, &cfg);
+        Ok(cfg)
+    }
+}
+
+impl opendeskphone_commands::Settings for ConfigTarget {
+    fn effective<T>(&self, f: impl FnOnce(&opendeskphone_config::pb::Config) -> T) -> T {
+        let cfg = self
+            .handle
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .config();
+        f(cfg.effective())
+    }
+    async fn change(&self, path: &str, value: Option<&str>) -> Result<(), String> {
+        self.apply(|s| match value {
+            Some(v) => s.set(path, v),
+            None => s.unset(path),
+        })
+        .map(drop)
+    }
+    async fn provision(&self) -> Result<(), String> {
+        let r = self.state.send(opendeskphone_state::Command::Reprovision);
+        r.await.map(drop).map_err(|e| e.to_string())
     }
 }
 

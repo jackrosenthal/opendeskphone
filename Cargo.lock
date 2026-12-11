@@ -3360,6 +3360,7 @@ dependencies = [
  "md-5",
  "opendeskphone-apps",
  "opendeskphone-bt",
+ "opendeskphone-commands",
  "opendeskphone-config",
  "opendeskphone-ctrl",
  "opendeskphone-dpma",
@@ -3440,6 +3441,16 @@ name = "opendeskphone-bt"
 version = "3.2.0"
 dependencies = [
  "libc",
+ "log",
+]
+
+[[package]]
+name = "opendeskphone-commands"
+version = "3.2.0"
+dependencies = [
+ "clap",
+ "dpma-proto",
+ "embassy-futures",
  "log",
 ]
 
