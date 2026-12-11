@@ -22,10 +22,11 @@
 //! a URL that curl can fetch, a server finds no `file://` name in that
 //! request and refuses it, so that second step is left out here.)  A
 //! contact list comes in the settings format (`dpma_proto::config::wire`)
-//! and is kept as the contact document every reader on the phone takes
-//! (`opendeskphone_config::contacts`).  Ringtones share a budget of 1 MiB.  Contact lists, ringtones, the
-//! wallpaper picture, and the palette file are removed with their digests
-//! when the configuration no longer names them;
+//! and is kept as the device's readers take it
+//! ([`Files::contact_document`]).  Ringtones share a budget of 1 MiB.
+//! Contact lists, ringtones, the wallpaper picture, and the palette file
+//! are removed with their digests when the configuration no longer names
+//! them;
 //! `local_contacts.xml`, `serialized_contacts.xml`, and ringtones with
 //! `user_upload` in the name are never touched.
 //!
@@ -35,9 +36,18 @@
 //! download that fails leaves the previous file in place, where stock
 //! deletes a contact list before asking for the new one.
 
-use crate::link::DpmaError;
+use crate::ConfigSink;
+use crate::fetch::{self, Connect, ReadAll};
+use crate::link::{DpmaError, Link};
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::sync::Arc;
+use alloc::vec::Vec;
+use dpma_proto::config::ContactList;
+use embassy_futures::select::{Either, select};
+use embassy_sync::blocking_mutex::raw::NoopRawMutex;
+use embassy_sync::signal::Signal;
 use md5::{Digest, Md5};
-use std::sync::Arc;
 
 /// The ringtone budget (stock: 0x100000 bytes for the whole directory).
 pub const RINGTONE_BUDGET: usize = 0x10_0000;
@@ -85,27 +95,108 @@ pub struct Wanted {
 }
 
 /// The nvdata tree, by path relative to its root.  Writes are atomic.
-/// Writing and removing are slow on flash: [`sync`] calls them on a
-/// blocking thread.
+/// Writing and removing are slow on flash: with `std`, [`sync`] calls them
+/// on a blocking thread.
 pub trait Files: Send + Sync + 'static {
     fn read(&self, rel: &str) -> Option<Vec<u8>>;
     fn write(&self, rel: &str, data: &[u8]) -> Result<(), String>;
     fn remove(&self, rel: &str);
     /// The plain files in a directory, by name.
     fn list(&self, dir: &str) -> Vec<String>;
+    /// A contact list as the device keeps it.
+    fn contact_document(&self, list: &ContactList) -> Vec<u8>;
 }
 
 /// Where resources come from.
-#[async_trait::async_trait]
-pub trait Fetch: Send + Sync {
+pub trait Fetch {
     /// `file://NAME`: a FileRequest on the session.
     async fn file(&self, name: &str) -> Result<Vec<u8>, DpmaError>;
     /// `file://NAME` of a contact list: a FileRequest that names the
-    /// settings format; the list as a contact document.
-    async fn contact_list(&self, name: &str) -> Result<Vec<u8>, DpmaError>;
+    /// settings format.
+    async fn contact_list(&self, name: &str) -> Result<ContactList, DpmaError>;
     /// An `http://` or `https://` URL; fails when the body is longer than
     /// `max` bytes.
     async fn http(&self, url: &str, max: usize) -> Result<Vec<u8>, String>;
+}
+
+/// What the state machine asks of the resource passes.
+pub(crate) enum Order {
+    /// Fetch what the configuration in effect names, ending a pass under
+    /// way.
+    Start {
+        wanted: Wanted,
+        files: Arc<dyn Files>,
+        user_agent: String,
+    },
+    Stop,
+}
+
+/// Runs the resource passes that `orders` start and stop.
+pub(crate) async fn job<S: ConfigSink + ?Sized, C: Connect>(
+    link: &Link,
+    sink: &S,
+    orders: &Signal<NoopRawMutex, Order>,
+    net: &C,
+) {
+    let mut order = orders.wait().await;
+    loop {
+        let Order::Start {
+            wanted,
+            files,
+            user_agent,
+        } = order
+        else {
+            order = orders.wait().await;
+            continue;
+        };
+        let fetch = Fetcher {
+            link,
+            net,
+            user_agent,
+        };
+        match select(sync(&wanted, &files, &fetch), orders.wait()).await {
+            Either::First(report) => {
+                if report.fetched + report.matched + report.failed + report.removed > 0 {
+                    log::info!(
+                        "dpma: provisioned files: {} downloaded, {} unchanged by digest, {} failed, {} removed",
+                        report.fetched,
+                        report.matched,
+                        report.failed,
+                        report.removed
+                    );
+                }
+                if report.changed {
+                    sink.resources_changed();
+                }
+                order = orders.wait().await;
+            }
+            Either::Second(next) => order = next,
+        }
+    }
+}
+
+/// Resource downloads: FileRequests on the session, and HTTP over the
+/// device's network.
+struct Fetcher<'a, C> {
+    link: &'a Link,
+    net: &'a C,
+    user_agent: String,
+}
+
+impl<C: Connect> Fetch for Fetcher<'_, C> {
+    async fn file(&self, name: &str) -> Result<Vec<u8>, DpmaError> {
+        self.link.file(name).await
+    }
+
+    async fn contact_list(&self, name: &str) -> Result<ContactList, DpmaError> {
+        self.link.contact_list(name).await
+    }
+
+    async fn http(&self, url: &str, max: usize) -> Result<Vec<u8>, String> {
+        fetch::get(self.net, url, &self.user_agent, ReadAll(max))
+            .await
+            .map_err(|e| e.message)?
+    }
 }
 
 /// What one pass did.
@@ -217,23 +308,36 @@ fn stale(wanted: &[&Resource], files: &dyn Files) -> Vec<(String, String)> {
     out
 }
 
-/// Runs a flash operation off the async threads.
+/// Runs a flash operation, with `std` off the async threads.
 async fn blocking<T: Send + 'static>(
     files: &Arc<dyn Files>,
     f: impl FnOnce(&dyn Files) -> T + Send + 'static,
 ) -> Result<T, String> {
-    let files = files.clone();
-    tokio::task::spawn_blocking(move || f(files.as_ref()))
-        .await
-        .map_err(|e| e.to_string())
+    #[cfg(feature = "std")]
+    {
+        let files = files.clone();
+        tokio::task::spawn_blocking(move || f(files.as_ref()))
+            .await
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(not(feature = "std"))]
+    Ok(f(files.as_ref()))
 }
 
-async fn download(r: &Resource, fetch: &dyn Fetch, max: usize) -> Result<Vec<u8>, String> {
+async fn download(
+    r: &Resource,
+    files: &dyn Files,
+    fetch: &impl Fetch,
+    max: usize,
+) -> Result<Vec<u8>, String> {
     let lower = r.url.to_ascii_lowercase();
     let data = if lower.starts_with("file://") {
         let name = &r.url["file://".len()..];
         match r.kind {
-            Kind::ContactList => fetch.contact_list(name).await,
+            Kind::ContactList => fetch
+                .contact_list(name)
+                .await
+                .map(|list| files.contact_document(&list)),
             _ => fetch.file(name).await,
         }
         .map_err(|e| e.to_string())?
@@ -249,7 +353,7 @@ async fn download(r: &Resource, fetch: &dyn Fetch, max: usize) -> Result<Vec<u8>
 }
 
 /// Brings the files on disk in line with what the configuration names.
-pub async fn sync(wanted: &Wanted, files: &Arc<dyn Files>, fetch: &dyn Fetch) -> Report {
+pub async fn sync(wanted: &Wanted, files: &Arc<dyn Files>, fetch: &impl Fetch) -> Report {
     let mut report = Report::default();
     let usable: Vec<&Resource> = wanted.resources.iter().filter(|r| r.usable()).collect();
     for (path, digest_name) in stale(&usable, files.as_ref()) {
@@ -306,7 +410,7 @@ pub async fn sync(wanted: &Wanted, files: &Arc<dyn Files>, fetch: &dyn Fetch) ->
             Kind::Palette => MAX_PALETTE,
             _ => MAX_RESOURCE,
         };
-        let data = match download(r, fetch, max).await {
+        let data = match download(r, files_ref, fetch, max).await {
             Ok(d) => d,
             Err(e) => {
                 log::warn!("dpma: cannot fetch {} for {path}: {e}", r.url);
@@ -342,7 +446,7 @@ pub async fn sync(wanted: &Wanted, files: &Arc<dyn Files>, fetch: &dyn Fetch) ->
     report
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "std"))]
 mod tests {
     use super::*;
 
@@ -401,6 +505,9 @@ mod tests {
                 .map(str::to_string)
                 .collect()
         }
+        fn contact_document(&self, list: &ContactList) -> Vec<u8> {
+            format!("{} groups", list.groups.len()).into_bytes()
+        }
     }
 
     /// A server with files by name (`file://`) and by URL, counting what
@@ -411,7 +518,6 @@ mod tests {
         asked: std::sync::Mutex<Vec<String>>,
     }
 
-    #[async_trait::async_trait]
     impl Fetch for Server {
         async fn file(&self, name: &str) -> Result<Vec<u8>, DpmaError> {
             self.asked.lock().unwrap().push(name.into());
@@ -422,8 +528,8 @@ mod tests {
                 .cloned()
                 .ok_or_else(|| DpmaError::Protocol(format!("no file {name}")))
         }
-        async fn contact_list(&self, name: &str) -> Result<Vec<u8>, DpmaError> {
-            self.file(name).await
+        async fn contact_list(&self, name: &str) -> Result<ContactList, DpmaError> {
+            self.file(name).await.map(|_| ContactList::default())
         }
         async fn http(&self, url: &str, max: usize) -> Result<Vec<u8>, String> {
             self.asked.lock().unwrap().push(url.into());

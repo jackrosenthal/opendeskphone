@@ -359,11 +359,13 @@ fn a_user_is_chosen_by_touching_it_and_a_pin_is_typed() {
                     id: "100".into(),
                     name: "Front Desk".into(),
                     needs_pin: false,
+                    assigned: false,
                 },
                 ProvisionUser {
                     id: "101".into(),
                     name: "Jordan".into(),
                     needs_pin: true,
+                    assigned: false,
                 },
             ];
         });
@@ -397,12 +399,14 @@ fn the_users_are_narrowed_by_what_is_typed() {
                     id: format!("1{i:03}"),
                     name: format!("User {i}"),
                     needs_pin: false,
+                    assigned: false,
                 })
                 .collect();
             p.users.push(ProvisionUser {
                 id: "2000".into(),
                 name: "Jordan Example".into(),
                 needs_pin: false,
+                assigned: false,
             });
         });
     });

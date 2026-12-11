@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{FakeServer, Mem, MemSink, TempFiles, wait};
+use common::{FakeNet, FakeServer, Mem, MemSink, Served, Wire, wait};
 use dpma_proto::config::{
     Account, Accounts, Config, Fields as _, Firmware, Firmwares, PhoneConfig,
 };
@@ -67,22 +67,31 @@ struct Rig {
     store: Store,
     server: Arc<Mutex<FakeServer>>,
     transport: Arc<Mem>,
-    _files: TempFiles,
     sink: Arc<MemSink>,
     dpma: DpmaHandle,
     to_phone: mpsc::UnboundedSender<opendeskphone_dpma::Message>,
 }
 
-fn rig_with(server: Arc<Mutex<FakeServer>>, files: TempFiles, sink: Arc<MemSink>) -> Rig {
-    rig_timed(server, files, sink, Duration::from_millis(500))
+fn rig_with(server: Arc<Mutex<FakeServer>>, sink: Arc<MemSink>) -> Rig {
+    rig_cfg(server, sink, |_| {})
 }
 
-/// [`rig_with`], waiting `timeout` for an answer.
-fn rig_timed(
+/// [`rig_with`], with `f` changing the client's configuration.
+fn rig_cfg(
     server: Arc<Mutex<FakeServer>>,
-    files: TempFiles,
     sink: Arc<MemSink>,
-    timeout: Duration,
+    f: impl FnOnce(&mut DpmaConfig),
+) -> Rig {
+    rig_full(server, sink, f, FakeNet::default(), None)
+}
+
+/// [`rig_cfg`], downloading from `net` and installing with `installer`.
+fn rig_full(
+    server: Arc<Mutex<FakeServer>>,
+    sink: Arc<MemSink>,
+    f: impl FnOnce(&mut DpmaConfig),
+    net: FakeNet,
+    installer: Option<CountingInstaller>,
 ) -> Rig {
     let store = Store::new(Model::D60);
     let (to_phone, incoming) = mpsc::unbounded_channel();
@@ -92,22 +101,22 @@ fn rig_timed(
         down: Mutex::new(false),
     });
     let mut cfg = DpmaConfig::new("00:0F:D3:AA:BB:CC", "Digium D60 3_0_0");
-    cfg.timeout = timeout;
+    cfg.timeout = Duration::from_millis(500);
     cfg.retry_secs = 1;
     cfg.ping_secs = 0;
+    f(&mut cfg);
     let dpma = opendeskphone_dpma::start(
         store.clone(),
         cfg,
-        transport.clone(),
-        incoming,
-        files.files(),
+        Wire::new(transport.clone(), incoming),
         sink.clone(),
+        net,
+        installer,
     );
     Rig {
         store,
         server,
         transport,
-        _files: files,
         sink,
         dpma,
         to_phone,
@@ -117,11 +126,7 @@ fn rig_timed(
 fn rig() -> Rig {
     let mut s = FakeServer::new();
     s.config = config("7");
-    rig_with(
-        Arc::new(Mutex::new(s)),
-        TempFiles::default(),
-        Arc::new(MemSink::default()),
-    )
+    rig_with(Arc::new(Mutex::new(s)), Arc::new(MemSink::default()))
 }
 
 fn phase(store: &Store) -> ProvisionPhase {
@@ -130,6 +135,40 @@ fn phase(store: &Store) -> ProvisionPhase {
 
 async fn until(store: &Store, what: &str, want: ProvisionPhase) {
     wait(what, || (phase(store) == want).then_some(())).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn no_server_menu() {
+    // A device without a server menu uses the first server discovery
+    // offers, by mDNS name whatever the order of the answers.
+    let mut s = FakeServer::new();
+    s.config = config("7");
+    s.token_reqs = "mac".into();
+    s.userlist_reqs = "disabled".into();
+    let sink = Arc::new(MemSink::default());
+    let r = rig_cfg(Arc::new(Mutex::new(s)), sink.clone(), |c| {
+        c.server_menu = false
+    });
+    let announced = |name: &str, address: &str| DiscoveredServer {
+        source: DiscoverySource::Mdns,
+        name: name.into(),
+        address: address.into(),
+    };
+    r.dpma.network(
+        true,
+        Some("tftp.example".into()),
+        vec![
+            announced("Z", "10.0.0.9:5060"),
+            announced("A", "10.0.0.5:5060"),
+        ],
+    );
+    until(&r.store, "provisioned", ProvisionPhase::Provisioned).await;
+    let server = r.store.get::<Provisioning>().server.clone().unwrap();
+    assert_eq!(
+        (server.source, server.address.as_str()),
+        (DiscoverySource::Mdns, "10.0.0.5:5060")
+    );
+    assert_eq!(sink.saved().server_source, ServerSource::SERVER_SOURCE_MDNS);
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -427,13 +466,13 @@ async fn later_boot_md5_cache() {
     s.userlist_reqs = "disabled".into();
     s.md5 = Some("0123456789abcdef0123456789abcdef".into());
     let server = Arc::new(Mutex::new(s));
-    let (files, sink) = (TempFiles::default(), Arc::new(MemSink::default()));
+    let sink = Arc::new(MemSink::default());
     let mdns = vec![DiscoveredServer {
         source: DiscoverySource::Mdns,
         name: "Digium Phone Config Server".into(),
         address: "sip:proxy@10.0.0.5:5060".into(),
     }];
-    let r = rig_with(server.clone(), files.clone(), sink.clone());
+    let r = rig_with(server.clone(), sink.clone());
     r.dpma.network(true, None, mdns.clone());
     r.store
         .send(Command::StartProvisioning {
@@ -460,7 +499,7 @@ async fn later_boot_md5_cache() {
 
     // Next boot: same files.  The saved server is used without
     // discovery, the token verifies, the digest matches: no download.
-    let r = rig_with(server.clone(), files.clone(), sink.clone());
+    let r = rig_with(server.clone(), sink.clone());
     r.dpma.network(true, None, Vec::new());
     until(
         &r.store,
@@ -492,7 +531,7 @@ async fn later_boot_md5_cache() {
 
     // A boot after the configuration changed: digest differs, download.
     server.lock().unwrap().md5 = Some("ffffffffffffffffffffffffffffffff".into());
-    let r = rig_with(server.clone(), files.clone(), sink.clone());
+    let r = rig_with(server.clone(), sink.clone());
     r.dpma.network(true, None, Vec::new());
     until(
         &r.store,
@@ -533,11 +572,7 @@ async fn unreachable_server_retries() {
     let mut s = FakeServer::new();
     s.config = config("7");
     s.token_reqs = "mac".into();
-    let r = rig_with(
-        Arc::new(Mutex::new(s)),
-        TempFiles::default(),
-        Arc::new(MemSink::default()),
-    );
+    let r = rig_with(Arc::new(Mutex::new(s)), Arc::new(MemSink::default()));
     *r.transport.down.lock().unwrap() = true;
     r.store
         .send(Command::StartProvisioning {
@@ -597,12 +632,9 @@ async fn contacting_a_server_is_canceled() {
     s.config = config("7");
     s.token_reqs = "mac".into();
     s.refuse_chain = true;
-    let r = rig_timed(
-        Arc::new(Mutex::new(s)),
-        TempFiles::default(),
-        Arc::new(MemSink::default()),
-        Duration::from_secs(60),
-    );
+    let r = rig_cfg(Arc::new(Mutex::new(s)), Arc::new(MemSink::default()), |c| {
+        c.timeout = Duration::from_secs(60)
+    });
     r.dpma.network(true, None, Vec::new());
     until(
         &r.store,
@@ -644,30 +676,32 @@ async fn contacting_a_server_is_canceled() {
 }
 
 /// Counts how often the firmware check asks what is running.
-struct CountingInstaller(std::sync::atomic::AtomicUsize);
+#[derive(Clone, Default)]
+struct CountingInstaller(Arc<std::sync::atomic::AtomicUsize>);
+impl CountingInstaller {
+    fn checks(&self) -> usize {
+        self.0.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
 impl opendeskphone_dpma::firmware::FirmwareInstaller for CountingInstaller {
-    fn running_image(&self) -> Result<opendeskphone_dpma::firmware::ImageChecksum, String> {
+    async fn installed(&self) -> Result<Vec<opendeskphone_dpma::firmware::ImageChecksum>, String> {
         self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Err("test".into())
     }
-    fn install(
+    async fn peek<R: embedded_io_async::Read>(
         &self,
-        _: &mut dyn std::io::Read,
-    ) -> Result<(), opendeskphone_dpma::firmware::InstallError> {
+        _: &mut R,
+    ) -> Result<opendeskphone_dpma::firmware::ImageInfo, String> {
+        unreachable!("the running image is unknown, so nothing may be fetched")
+    }
+    async fn install<R: embedded_io_async::Read>(
+        &self,
+        _: &mut R,
+    ) -> Result<String, opendeskphone_dpma::firmware::InstallError> {
         unreachable!("the running image is unknown, so nothing may be installed")
     }
-}
-struct NoSource;
-impl opendeskphone_dpma::firmware::FirmwareSource for NoSource {
-    fn open(
-        &self,
-        _: &str,
-        _: &str,
-    ) -> Result<Box<dyn std::io::Read + Send>, opendeskphone_dpma::firmware::FetchError> {
-        Err(opendeskphone_dpma::firmware::FetchError {
-            status: None,
-            message: "test".into(),
-        })
+    async fn reboot(&self, _: String) {
+        unreachable!()
     }
 }
 
@@ -677,15 +711,15 @@ async fn provisioned_firmware_is_checked_unless_ignored() {
     s.config = config("7");
     s.token_reqs = "mac".into();
     let server = Arc::new(Mutex::new(s));
-    let r = rig_with(
+    let installer = CountingInstaller::default();
+    let r = rig_full(
         server.clone(),
-        TempFiles::default(),
         Arc::new(MemSink::default()),
+        |_| {},
+        FakeNet::default(),
+        Some(installer.clone()),
     );
-    let installer = Arc::new(CountingInstaller(Default::default()));
-    r.dpma
-        .set_firmware_updater(Arc::new(NoSource), installer.clone());
-    let checks = || installer.0.load(std::sync::atomic::Ordering::SeqCst);
+    let checks = || installer.checks();
 
     // By default the provisioned firmware is respected: the entry is kept
     // and the check runs after the configuration is applied.
@@ -742,7 +776,7 @@ async fn a_token_saved_by_stock_stays_valid() {
     // Stock provisioned the phone and left its state in nvdata.
     let token = String::from_utf8(s.issue_token("100", STOCK_MAC)).unwrap();
     let server = Arc::new(Mutex::new(s));
-    let (files, sink) = (TempFiles::default(), Arc::new(MemSink::default()));
+    let sink = Arc::new(MemSink::default());
     *sink.provisioning.lock().unwrap() = Some(SavedProvisioning {
         server_url: "sip:proxy@10.0.0.5:5060".into(),
         server_source: ServerSource::SERVER_SOURCE_MIGRATED.into(),
@@ -753,7 +787,7 @@ async fn a_token_saved_by_stock_stays_valid() {
     // Two boots of this firmware (a main-role restart and a reboot look
     // the same to the server: a new handshake, then the saved token).
     for boot in 1..=2 {
-        let r = rig_with(server.clone(), files.clone(), sink.clone());
+        let r = rig_with(server.clone(), sink.clone());
         r.dpma.network(true, None, Vec::new());
         until(
             &r.store,
@@ -809,8 +843,8 @@ async fn a_token_we_save_is_good_for_stock() {
     s.token_reqs = "mac".into();
     s.userlist_reqs = "disabled".into();
     let server = Arc::new(Mutex::new(s));
-    let (files, sink) = (TempFiles::default(), Arc::new(MemSink::default()));
-    let r = rig_with(server.clone(), files.clone(), sink.clone());
+    let sink = Arc::new(MemSink::default());
+    let r = rig_with(server.clone(), sink.clone());
     r.store
         .send(Command::StartProvisioning {
             server: Some("10.0.0.9:5060".into()),
@@ -845,11 +879,7 @@ async fn handshake_sends_the_chain_and_falls_back_to_the_single_certificate() {
     };
 
     // A server that reads the chain form.
-    let r = rig_with(
-        Arc::new(Mutex::new(server())),
-        TempFiles::default(),
-        Arc::new(MemSink::default()),
-    );
+    let r = rig_with(Arc::new(Mutex::new(server())), Arc::new(MemSink::default()));
     r.dpma
         .network(true, Some("sip:proxy@pbx.test".into()), Vec::new());
     r.store
@@ -870,11 +900,7 @@ async fn handshake_sends_the_chain_and_falls_back_to_the_single_certificate() {
     // A server that does not.
     let mut s = server();
     s.refuse_chain = true;
-    let r = rig_with(
-        Arc::new(Mutex::new(s)),
-        TempFiles::default(),
-        Arc::new(MemSink::default()),
-    );
+    let r = rig_with(Arc::new(Mutex::new(s)), Arc::new(MemSink::default()));
     r.dpma
         .network(true, Some("sip:proxy@pbx.test".into()), Vec::new());
     r.store
@@ -976,11 +1002,15 @@ async fn ignore_setting_in_the_fetched_configuration_covers_its_own_firmware() {
         reads_ignore_setting: true,
         ..Default::default()
     });
-    let r = rig_with(server.clone(), TempFiles::default(), sink);
-    let installer = Arc::new(CountingInstaller(Default::default()));
-    r.dpma
-        .set_firmware_updater(Arc::new(NoSource), installer.clone());
-    let checks = || installer.0.load(std::sync::atomic::Ordering::SeqCst);
+    let installer = CountingInstaller::default();
+    let r = rig_full(
+        server.clone(),
+        sink,
+        |_| {},
+        FakeNet::default(),
+        Some(installer.clone()),
+    );
+    let checks = || installer.checks();
 
     r.dpma
         .network(true, Some("sip:proxy@pbx.test".into()), Vec::new());
@@ -1033,18 +1063,16 @@ async fn ignore_setting_changed_on_the_phone_is_followed() {
     cfg.timeout = Duration::from_millis(500);
     cfg.ping_secs = 0;
     let sink = Arc::new(MemSink::default());
-    let files = TempFiles::default();
+    let installer = CountingInstaller::default();
     let dpma = opendeskphone_dpma::start(
         store.clone(),
         cfg,
-        transport,
-        incoming,
-        files.files(),
+        Wire::new(transport, incoming),
         sink.clone(),
+        FakeNet::default(),
+        Some(installer.clone()),
     );
-    let installer = Arc::new(CountingInstaller(Default::default()));
-    dpma.set_firmware_updater(Arc::new(NoSource), installer.clone());
-    let checks = || installer.0.load(std::sync::atomic::Ordering::SeqCst);
+    let checks = || installer.checks();
 
     dpma.network(true, Some("sip:proxy@pbx.test".into()), Vec::new());
     store
@@ -1072,28 +1100,6 @@ async fn ignore_setting_changed_on_the_phone_is_followed() {
         "the digest matched: no download"
     );
     assert_eq!(checks(), 1, "no check while ignoring");
-}
-
-/// Serves HTTP URLs from a table.
-struct MapSource(
-    std::collections::HashMap<String, Vec<u8>>,
-    Mutex<Vec<String>>,
-);
-impl opendeskphone_dpma::firmware::FirmwareSource for MapSource {
-    fn open(
-        &self,
-        url: &str,
-        _: &str,
-    ) -> Result<Box<dyn std::io::Read + Send>, opendeskphone_dpma::firmware::FetchError> {
-        self.1.lock().unwrap().push(url.to_string());
-        match self.0.get(url) {
-            Some(data) => Ok(Box::new(std::io::Cursor::new(data.clone()))),
-            None => Err(opendeskphone_dpma::firmware::FetchError {
-                status: Some(404),
-                message: "Not Found".into(),
-            }),
-        }
-    }
 }
 
 fn md5_hex(data: &[u8]) -> String {
@@ -1193,23 +1199,17 @@ async fn provisioned_files_are_fetched_checked_and_pruned() {
         files: Mutex::new(Some(files.clone())),
         ..Default::default()
     });
-    let client = TempFiles::default();
-    let r = rig_with(server.clone(), client.clone(), sink.clone());
-    let http = Arc::new(MapSource(
-        [
-            (
-                "http://pbx.test/lists/web.xml".to_string(),
-                web_list.clone(),
-            ),
-            (
-                "http://pbx.test/huge.sln".to_string(),
-                vec![0u8; RINGTONE_BUDGET + 1],
-            ),
-        ]
-        .into(),
-        Mutex::new(Vec::new()),
-    ));
-    r.dpma.set_http_source(http.clone());
+    let http = FakeNet::default();
+    http.serve(
+        "http://pbx.test/lists/web.xml",
+        Served::Body(web_list.clone()),
+    );
+    http.serve(
+        "http://pbx.test/huge.sln",
+        Served::Body(vec![0u8; RINGTONE_BUDGET + 1]),
+    );
+    let rig = |http: &FakeNet| rig_full(server.clone(), sink.clone(), |_| {}, http.clone(), None);
+    let r = rig(&http);
     let changes = || {
         sink.resource_changes
             .load(std::sync::atomic::Ordering::SeqCst)
@@ -1289,7 +1289,7 @@ async fn provisioned_files_are_fetched_checked_and_pruned() {
         assert_eq!(named, [true, true, false]);
     }
     assert_eq!(
-        *http.1.lock().unwrap(),
+        http.urls(),
         vec!["http://pbx.test/lists/web.xml", "http://pbx.test/huge.sln"]
     );
     drop(r);
@@ -1300,8 +1300,7 @@ async fn provisioned_files_are_fetched_checked_and_pruned() {
     // entry without a digest is asked for again, one whose digest matches
     // is not, and unchanged content is not written again.
     let before = changes();
-    let r = rig_with(server.clone(), client.clone(), sink.clone());
-    r.dpma.set_http_source(http.clone());
+    let r = rig(&http);
     r.dpma.network(true, None, Vec::new());
     until(
         &r.store,
@@ -1481,8 +1480,8 @@ async fn document_digest_on_verify_skips_the_download() {
     s.userlist_reqs = "disabled".into();
     s.md5_of_document = true;
     let server = Arc::new(Mutex::new(s));
-    let (files, sink) = (TempFiles::default(), Arc::new(MemSink::default()));
-    let boot = || rig_with(server.clone(), files.clone(), sink.clone());
+    let sink = Arc::new(MemSink::default());
+    let boot = || rig_with(server.clone(), sink.clone());
 
     let r = boot();
     r.dpma
@@ -1653,11 +1652,7 @@ async fn a_server_without_the_settings_format_is_refused() {
     s.token_reqs = "mac".into();
     s.userlist_reqs = "disabled".into();
     s.xml_only = true;
-    let r = rig_with(
-        Arc::new(Mutex::new(s)),
-        TempFiles::default(),
-        Arc::new(MemSink::default()),
-    );
+    let r = rig_with(Arc::new(Mutex::new(s)), Arc::new(MemSink::default()));
     r.store
         .send(Command::StartProvisioning {
             server: Some("10.0.0.9:5060".into()),

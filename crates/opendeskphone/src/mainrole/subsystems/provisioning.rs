@@ -4,13 +4,12 @@
 
 use std::net::IpAddr;
 use std::sync::Arc;
-use std::time::Duration;
 
 use log::info;
 use opendeskphone_config::nvstore::Provisioning as SavedProvisioning;
 use opendeskphone_config::{Config, Nvdata};
-use opendeskphone_dpma::DpmaHandle;
 use opendeskphone_dpma::resources::{Files, Kind, Resource, Wanted};
+use opendeskphone_dpma::{DpmaHandle, discovery};
 use opendeskphone_state::{DiscoveredServer, DiscoverySource, ProvisionPhase, Provisioning, Topic};
 use tokio::sync::watch;
 
@@ -80,15 +79,27 @@ impl Files for NvFiles {
     fn list(&self, dir: &str) -> Vec<String> {
         self.0.list(dir).unwrap_or_default()
     }
+    fn contact_document(&self, list: &opendeskphone_config::pb::ContactList) -> Vec<u8> {
+        opendeskphone_config::contacts::contact_list_document(list).into_bytes()
+    }
 }
 
-/// The download client: names are resolved by the network manager's
-/// resolver (the one DHCP feeds), or by the host system's when the manager
-/// has none (the simulator).
-fn downloader(net: &NetHandle) -> opendeskphone_dpma::fetch::HttpSource {
+/// The download client for what a configuration names by URL: firmware
+/// images, contact lists, and ringtones.  Names are resolved by the network
+/// manager's resolver (the one DHCP feeds), or by the host system's when
+/// the manager has none (the simulator).  An `https://` server is checked
+/// against the trust bundle ([`super::trust::roots`]) unless
+/// `allow_insecure_ssl` is set: the policy of SIP over TLS and of the apps'
+/// requests.  (Stock fetches firmware with `curl --insecure`; we check that
+/// server too.)  Call it on the runtime.
+pub fn downloads(
+    net: &NetHandle,
+    config: super::SharedConfig,
+) -> opendeskphone_dpma::fetch::TokioNet {
+    use opendeskphone_dpma::fetch::{TokioNet, Trust};
     use std::net::{SocketAddr, ToSocketAddrs};
     let (runtime, net) = (tokio::runtime::Handle::current(), net.clone());
-    opendeskphone_dpma::fetch::HttpSource::with_lookup(Box::new(move |host, port| {
+    TokioNet::with_lookup(Box::new(move |host, port| {
         let Some(resolver) = net.resolver() else {
             return (host, port)
                 .to_socket_addrs()?
@@ -103,67 +114,33 @@ fn downloader(net: &NetHandle) -> opendeskphone_dpma::fetch::HttpSource {
             .map(|ip| SocketAddr::new(*ip, port))
             .ok_or_else(|| std::io::Error::other("no address"))
     }))
-}
-
-/// The HTTP client for what a configuration names by URL: firmware images,
-/// contact lists, and ringtones.  An `https://` server is checked against
-/// the trust bundle ([`super::trust::roots`]) unless `allow_insecure_ssl`
-/// is set: the policy of SIP over TLS and of the apps' requests.  (Stock
-/// fetches firmware with `curl --insecure`; we check that server too.)
-/// Call it on the runtime; the downloads themselves run on blocking threads.
-pub fn http_source(
-    net: &NetHandle,
-    config: super::SharedConfig,
-) -> Arc<dyn opendeskphone_dpma::firmware::FirmwareSource> {
-    use opendeskphone_dpma::fetch::Trust;
-    Arc::new(downloader(net).with_trust(Box::new(move || {
+    .with_trust(Box::new(move || {
         let store = config.lock().unwrap();
         let cfg = store.config();
-        if cfg.sip().allow_insecure_ssl {
-            Trust::Any
-        } else {
-            Trust::Roots(super::trust::roots(store.nvdata(), &cfg))
-        }
-    })))
+        Trust::of(cfg.sip().allow_insecure_ssl, || {
+            super::trust::roots(store.nvdata(), &cfg)
+        })
+    }))
 }
 
-/// A `_digiumproxy._udp` announcement as a provisioning server: the TXT
-/// record's `sipUrl` when it has one, else the address and port.
+/// A `_digiumproxy._udp` announcement as a provisioning server.
 fn announced(s: &opendeskphone_net::mdns::Service) -> Option<DiscoveredServer> {
     let sip_url = s
         .txt
         .iter()
-        .find(|(k, v)| k.eq_ignore_ascii_case("sipUrl") && v.starts_with("sip"))
-        .map(|(_, v)| v.clone());
-    let address = match sip_url {
-        Some(url) => url,
-        None => {
-            let host = s
-                .addrs
-                .first()
-                .map(|a| a.to_string())
-                .or_else(|| (!s.host.is_empty()).then(|| s.host.clone()))?;
-            format!("{host}:{}", s.port)
-        }
-    };
-    Some(DiscoveredServer {
-        source: DiscoverySource::Mdns,
-        name: s.instance.clone(),
-        address,
-    })
+        .find(|(k, _)| k.eq_ignore_ascii_case("sipUrl"))
+        .map(|(_, v)| v.as_str());
+    let host = s
+        .addrs
+        .first()
+        .map_or_else(|| s.host.clone(), |a| a.to_string());
+    discovery::announced(&s.instance, sip_url, &host, s.port)
 }
-
-/// How long one mDNS browse listens.
-const BROWSE_WINDOW: Duration = Duration::from_secs(3);
-/// How often the phone browses again while it has no server.  (Stock keeps
-/// a browser running and hears announcements as they come.)
-const BROWSE_EVERY: Duration = Duration::from_secs(30);
 
 /// Keeps the DPMA client's discovery inputs current: whether the network
 /// is up, DHCP option 66 (whenever it changes, not only with the address),
-/// and the servers announced over mDNS.  The network is browsed when the
-/// address changes and, while the phone waits for a server, every
-/// [`BROWSE_EVERY`]; the last result is passed along with every report.
+/// and the servers announced over mDNS, browsed as [`discovery`] says; the
+/// last result is passed along with every report.
 ///
 /// Another address is another network to the client: it is told that the
 /// network went down and came up, whether or not the time without an
@@ -203,9 +180,7 @@ pub async fn feed_discovery(
             continue;
         }
         let up = ctx.sim || address.is_some();
-        let waiting = ctx
-            .store
-            .read::<Provisioning, _>(|p| p.phase == ProvisionPhase::AwaitingServer);
+        let waiting = ctx.store.read::<Provisioning, _>(discovery::browse_again);
         let now = tokio::time::Instant::now();
         // The servers heard belong to the network they were heard on.
         let moved = address != told_address;
@@ -225,19 +200,17 @@ pub async fn feed_discovery(
             told = Some(report);
         }
         if browse {
-            let mut found: Vec<DiscoveredServer> = net
-                .browse_proxies(BROWSE_WINDOW)
+            let found: Vec<DiscoveredServer> = net
+                .browse_proxies(discovery::BROWSE_WINDOW)
                 .await
                 .iter()
                 .filter_map(announced)
                 .collect();
-            found.sort_by(|a, b| (&a.name, &a.address).cmp(&(&b.name, &b.address)));
-            found.dedup();
             if found != mdns {
                 info!("dpma: {} server(s) announced over mDNS", found.len());
                 mdns = found;
             }
-            browse_at = tokio::time::Instant::now() + BROWSE_EVERY;
+            browse_at = tokio::time::Instant::now() + discovery::BROWSE_EVERY;
             // The store may have moved on during the browse.
             continue;
         }
@@ -774,16 +747,12 @@ mod tests {
         };
         assert_eq!(announced(&s).unwrap().address, "10.0.0.5:5060");
         s.txt.insert(
-            "sipUrl".into(),
+            "SIPURL".into(),
             "sip:proxy@10.0.0.5:5062;transport=tcp".into(),
         );
-        let d = announced(&s).unwrap();
         assert_eq!(
-            (d.source, d.address.as_str()),
-            (
-                DiscoverySource::Mdns,
-                "sip:proxy@10.0.0.5:5062;transport=tcp"
-            )
+            announced(&s).unwrap().address,
+            "sip:proxy@10.0.0.5:5062;transport=tcp"
         );
         s.txt.clear();
         s.addrs.clear();

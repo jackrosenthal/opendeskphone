@@ -501,6 +501,7 @@ fn all_screens(model: Model) {
                 id: format!("10{i}"),
                 name: format!("User Number {i}"),
                 needs_pin: i % 2 == 0,
+                assigned: false,
             })
             .collect();
     });
@@ -1236,6 +1237,7 @@ fn d80_touch() {
                 id: format!("1{i:02}"),
                 name: format!("User Number {i}"),
                 needs_pin: false,
+                assigned: false,
             })
             .collect();
     });

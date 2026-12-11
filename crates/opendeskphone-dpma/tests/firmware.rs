@@ -1,6 +1,5 @@
 //! Provisioned firmware end to end: the decision by image checksum, a
-//! fake download source, and the real updater on the HAL's simulated
-//! flash.  After every scenario the flash must still boot.
+//! fake HTTP server, and the real updater on the HAL's simulated flash.  After every scenario the flash must still boot.
 #![cfg(feature = "update")]
 
 mod common;
@@ -8,22 +7,18 @@ mod common;
 #[path = "common/https.rs"]
 mod https;
 
-use common::TempFiles;
+use common::{FakeNet, MemSink, Served};
 use dpma_proto::config::Firmware;
 use eff::EffHeader;
 use eff::ctrl::{CtrlRecord, Side};
+use opendeskphone_dpma::fetch::Connect;
 use opendeskphone_dpma::firmware::{
-    Attempt, FetchError, FirmwareSource, ImageChecksum, Outcome, Policy, Runner, checksum_of,
+    Attempt, FirmwareInstaller, ImageChecksum, Outcome, Policy, Runner,
 };
-use opendeskphone_dpma::install::MtdInstaller;
+use opendeskphone_dpma::install::{MtdInstaller, checksum_of};
 use opendeskphone_hal::Hal;
-use opendeskphone_state::{
-    Bank, Call, CallId, Calls, Command, Direction, Domain, Model, Party, Store,
-};
+use opendeskphone_state::{Bank, Command, Domain, Model, Store};
 use opendeskphone_update::{boot2, ctrl};
-use std::collections::HashMap;
-use std::io::Read;
-use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -63,65 +58,13 @@ fn image(model: &str, version: &str, seed: u32) -> (Vec<u8>, ImageChecksum) {
     )
 }
 
-/// What a URL answers.
-#[derive(Clone)]
-enum Served {
-    Image(Vec<u8>),
-    /// The body breaks off after this many bytes with a transport error.
-    Broken(Vec<u8>, usize),
-    Status(u16),
-    Unreachable,
-}
-
-#[derive(Default)]
-struct FakeSource {
-    urls: Mutex<HashMap<String, Served>>,
-    /// Every open: URL and User-Agent.
-    opens: Mutex<Vec<(String, String)>>,
-}
-
-struct Breaking(std::io::Cursor<Vec<u8>>, usize);
-impl Read for Breaking {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        if self.0.position() as usize >= self.1 {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::ConnectionReset,
-                "connection reset",
-            ));
-        }
-        let left = self.1 - self.0.position() as usize;
-        let n = buf.len().min(left);
-        self.0.read(&mut buf[..n])
-    }
-}
-
-impl FirmwareSource for FakeSource {
-    fn open(&self, url: &str, user_agent: &str) -> Result<Box<dyn Read + Send>, FetchError> {
-        self.opens
-            .lock()
-            .unwrap()
-            .push((url.to_string(), user_agent.to_string()));
-        match self.urls.lock().unwrap().get(url).cloned() {
-            Some(Served::Image(b)) => Ok(Box::new(std::io::Cursor::new(b))),
-            Some(Served::Broken(b, at)) => Ok(Box::new(Breaking(std::io::Cursor::new(b), at))),
-            Some(Served::Status(s)) => Err(FetchError {
-                status: Some(s),
-                message: format!("HTTP {s}"),
-            }),
-            Some(Served::Unreachable) | None => Err(FetchError {
-                status: None,
-                message: "cannot connect".into(),
-            }),
-        }
-    }
-}
-
 struct Rig {
     store: Store,
     sim: opendeskphone_hal::sim::SimHandle,
     mtd: Arc<Mutex<Box<dyn opendeskphone_hal::Mtd>>>,
-    source: Arc<FakeSource>,
-    files: TempFiles,
+    net: FakeNet,
+    /// Holds the attempt record.
+    sink: MemSink,
     running: ImageChecksum,
     /// The EFF of the image in the running bank.
     running_eff: Vec<u8>,
@@ -172,8 +115,8 @@ impl Rig {
             store,
             sim,
             mtd: Arc::new(Mutex::new(hal.mtd)),
-            source: Arc::new(FakeSource::default()),
-            files: TempFiles::default(),
+            net: FakeNet::default(),
+            sink: MemSink::default(),
             running,
             running_eff,
             dir,
@@ -182,47 +125,46 @@ impl Rig {
     }
 
     fn serve(&self, url: &str, what: Served) {
-        self.source
-            .urls
-            .lock()
-            .unwrap()
-            .insert(url.to_string(), what);
+        self.net.serve(url, what);
     }
 
-    fn runner(&self, cmdline: &str) -> Runner {
+    fn installer(&self, cmdline: &str) -> MtdInstaller {
+        MtdInstaller {
+            mtd: self.mtd.clone(),
+            model: Model::D60,
+            cmdline: cmdline.to_string(),
+            own_dir: self.dir.clone(),
+            store: self.store.clone(),
+        }
+    }
+
+    /// A check with the phone booted from `cmdline`, downloading from `net`.
+    async fn run_on<C: Connect>(&self, net: &C, cmdline: &str, firmwares: &[Firmware]) -> Outcome {
         let mut policy = Policy::new("D60", "3_0_0", "00:0f:d3:aa:bb:cc");
         policy.reboot_delay = Duration::ZERO;
         policy.call_poll = Duration::from_millis(10);
         policy.busy_retry = Duration::from_millis(10);
         Runner {
-            store: self.store.clone(),
+            store: &self.store,
             policy,
-            attempt_file: self.files.firmware_attempt.clone(),
-            source: self.source.clone(),
-            installer: Arc::new(MtdInstaller {
-                mtd: self.mtd.clone(),
-                model: Model::D60,
-                cmdline: cmdline.to_string(),
-                own_dir: self.dir.clone(),
-                store: self.store.clone(),
-            }),
-            running: Arc::new(AtomicBool::new(false)),
+            net,
+            installer: &self.installer(cmdline),
+            sink: &self.sink,
         }
+        .run(firmwares)
+        .await
     }
 
-    fn run(&self, firmwares: &[Firmware]) -> Outcome {
-        self.runner(CMDLINE_A).run(firmwares)
-    }
-
-    /// A check that downloads from `source`, not from the fake one.
-    fn run_from(&self, source: Arc<dyn FirmwareSource>, firmwares: &[Firmware]) -> Outcome {
-        let mut runner = self.runner(CMDLINE_A);
-        runner.source = source;
-        runner.run(firmwares)
+    async fn run(&self, firmwares: &[Firmware]) -> Outcome {
+        self.run_on(&self.net, CMDLINE_A, firmwares).await
     }
 
     fn opens(&self) -> usize {
-        self.source.opens.lock().unwrap().len()
+        self.net.requests().len()
+    }
+
+    fn attempt(&self) -> Option<(ImageChecksum, bool)> {
+        Attempt::load(&self.sink).map(|a| (a.sum, a.installed))
     }
 
     /// The side boot2 would boot, and whether its kernel loads.
@@ -270,15 +212,15 @@ fn config(version: &str, url: &str, checksum: Option<&str>) -> Vec<Firmware> {
     ]
 }
 
-#[test]
-fn same_image_under_another_version_label_is_kept() {
+#[tokio::test(flavor = "current_thread")]
+async fn same_image_under_another_version_label_is_kept() {
     let r = Rig::new();
     // The server calls it 9_9_9, but it is the image that is running.
     let (same, sum) = image("D60", "9_9_9", 1);
     assert_eq!(sum, r.running);
-    r.serve("http://pbx/fw.eff", Served::Image(same));
+    r.serve("http://pbx/fw.eff", Served::Body(same));
     assert_eq!(
-        r.run(&config("9_9_9", "http://pbx/fw.eff", None)),
+        r.run(&config("9_9_9", "http://pbx/fw.eff", None)).await,
         Outcome::Keep
     );
     assert_eq!(r.opens(), 1, "only the header fetch");
@@ -287,23 +229,25 @@ fn same_image_under_another_version_label_is_kept() {
     assert!(r.reboots.lock().unwrap().is_empty());
     // No entry for this model at all: nothing, not even a fetch.
     assert_eq!(
-        r.run(&[firmware("D40", "1", "http://pbx/x", None)]),
+        r.run(&[firmware("D40", "1", "http://pbx/x", None)]).await,
         Outcome::Keep
     );
     assert_eq!(r.opens(), 1);
 }
 
-#[test]
-fn different_image_under_the_same_version_label_is_installed() {
+#[tokio::test(flavor = "current_thread")]
+async fn different_image_under_the_same_version_label_is_installed() {
     let r = Rig::new();
     // Labeled 3_0_0 like the running image, but another build.
     let (other, sum) = image("D60", "3_0_0", 2);
     assert_ne!(sum, r.running);
-    r.serve("http://pbx/00:0f:d3:aa:bb:cc/fw.eff", Served::Image(other));
-    let outcome = r.run(&config("3_0_0", "http://pbx/%%MAC_ADDRESS%%/fw.eff", None));
+    r.serve("http://pbx/00:0f:d3:aa:bb:cc/fw.eff", Served::Body(other));
+    let outcome = r
+        .run(&config("3_0_0", "http://pbx/%%MAC_ADDRESS%%/fw.eff", None))
+        .await;
     assert_eq!(outcome, Outcome::Installed(sum));
     // Header fetch, then the download, with stock's User-Agent.
-    let opens = r.source.opens.lock().unwrap().clone();
+    let opens = r.net.requests();
     assert_eq!(opens.len(), 2);
     assert_eq!(
         opens[0],
@@ -328,10 +272,7 @@ fn different_image_under_the_same_version_label_is_installed() {
         1,
         "the reboot was requested"
     );
-    assert_eq!(
-        Attempt::load(&r.files.firmware_attempt).map(|a| (a.sum, a.installed)),
-        Some((sum, true))
-    );
+    assert_eq!(r.attempt(), Some((sum, true)));
     assert!(
         opendeskphone_update::trial::load(&r.dir).is_some(),
         "the trial boot is armed"
@@ -340,24 +281,29 @@ fn different_image_under_the_same_version_label_is_installed() {
     // The phone comes up from bank B: provisioned and running agree, and
     // the guard forgets the attempt.
     assert_eq!(
-        r.runner(CMDLINE_B)
-            .run(&config("3_0_0", "http://pbx/%%MAC_ADDRESS%%/fw.eff", None)),
+        r.run_on(
+            &r.net,
+            CMDLINE_B,
+            &config("3_0_0", "http://pbx/%%MAC_ADDRESS%%/fw.eff", None)
+        )
+        .await,
         Outcome::Keep
     );
-    assert!(!r.files.firmware_attempt.exists());
+    assert!(r.attempt().is_none());
 }
 
-#[test]
-fn stock_image_is_installed_when_provisioned() {
+#[tokio::test(flavor = "current_thread")]
+async fn stock_image_is_installed_when_provisioned() {
     let r = Rig::new();
     let (stock, sum) = image("D60", "2_9_28", 3);
-    r.serve("http://pbx/2_9_28_D60_firmware.eff", Served::Image(stock));
+    r.serve("http://pbx/2_9_28_D60_firmware.eff", Served::Body(stock));
     assert_eq!(
         r.run(&config(
             "2_9_28",
             "http://pbx/2_9_28_D60_firmware.eff",
             None
-        )),
+        ))
+        .await,
         Outcome::Installed(sum)
     );
     assert_eq!(r.boots(), (Bank::B, true));
@@ -368,56 +314,57 @@ fn stock_image_is_installed_when_provisioned() {
     );
 }
 
-#[test]
-fn checksum_attribute_avoids_the_fetch_but_is_not_trusted_to_flash() {
+#[tokio::test(flavor = "current_thread")]
+async fn checksum_attribute_avoids_the_fetch_but_is_not_trusted_to_flash() {
     let r = Rig::new();
     // Equal to the running image: nothing is fetched.
     let same = r.running.to_string();
     assert_eq!(
-        r.run(&config("7", "http://pbx/fw.eff", Some(&same))),
+        r.run(&config("7", "http://pbx/fw.eff", Some(&same))).await,
         Outcome::Keep
     );
     assert_eq!(r.opens(), 0);
     // A stale attribute says "different", but the image at the URL is the
     // running one: the image decides, and nothing is flashed.
-    r.serve("http://pbx/fw.eff", Served::Image(r.running_eff.clone()));
+    r.serve("http://pbx/fw.eff", Served::Body(r.running_eff.clone()));
     assert_eq!(
         r.run(&config(
             "7",
             "http://pbx/fw.eff",
             Some("00000001-2-00000003-4")
-        )),
+        ))
+        .await,
         Outcome::Keep
     );
     assert_eq!(r.opens(), 1);
     assert!(r.bank_b_untouched());
 }
 
-#[test]
-fn unreachable_url_means_no_update_and_fallback_urls_are_tried() {
+#[tokio::test(flavor = "current_thread")]
+async fn unreachable_url_means_no_update_and_fallback_urls_are_tried() {
     let r = Rig::new();
     r.serve("http://pbx/fw.eff", Served::Unreachable);
-    let outcome = r.run(&config("4", "http://pbx/fw.eff", None));
+    let outcome = r.run(&config("4", "http://pbx/fw.eff", None)).await;
     assert!(matches!(outcome, Outcome::Unknown(_)), "{outcome:?}");
     assert!(r.bank_b_untouched());
     assert!(
-        !r.files.firmware_attempt.exists(),
+        r.attempt().is_none(),
         "an unreachable server is not held against the image"
     );
     // Something that is not firmware at the URL: also unknown.
     r.serve(
         "http://pbx/fw.eff",
-        Served::Image(b"<html>404</html>".repeat(100)),
+        Served::Body(b"<html>404</html>".repeat(100)),
     );
     assert!(matches!(
-        r.run(&config("4", "http://pbx/fw.eff", None)),
+        r.run(&config("4", "http://pbx/fw.eff", None)).await,
         Outcome::Unknown(_)
     ));
     // A busy server (503) is retried, then given up on for this check.
     r.serve("http://pbx/fw.eff", Served::Status(503));
     let before = r.opens();
     assert!(matches!(
-        r.run(&config("4", "http://pbx/fw.eff", None)),
+        r.run(&config("4", "http://pbx/fw.eff", None)).await,
         Outcome::Unknown(_)
     ));
     assert_eq!(r.opens() - before, 5, "one try and four retries");
@@ -425,7 +372,7 @@ fn unreachable_url_means_no_update_and_fallback_urls_are_tried() {
 
     // With a public fallback that works, the update comes from there.
     let (other, sum) = image("D60", "4", 4);
-    r.serve("http://dl/fw.eff", Served::Image(other));
+    r.serve("http://dl/fw.eff", Served::Body(other));
     let cfg = [
         firmware("D60", "4", "http://pbx/fw.eff", None),
         Firmware {
@@ -433,16 +380,16 @@ fn unreachable_url_means_no_update_and_fallback_urls_are_tried() {
             ..firmware("D60", "4", "http://dl/fw.eff", None)
         },
     ];
-    assert_eq!(r.run(&cfg), Outcome::Installed(sum));
+    assert_eq!(r.run(&cfg).await, Outcome::Installed(sum));
     assert_eq!(r.boots(), (Bank::B, true));
 }
 
-#[test]
-fn wrong_model_is_refused_before_anything_is_written() {
+#[tokio::test(flavor = "current_thread")]
+async fn wrong_model_is_refused_before_anything_is_written() {
     let r = Rig::new();
     let (d40, sum) = image("D40", "5", 5);
-    r.serve("http://pbx/fw.eff", Served::Image(d40));
-    let outcome = r.run(&config("5", "http://pbx/fw.eff", None));
+    r.serve("http://pbx/fw.eff", Served::Body(d40));
+    let outcome = r.run(&config("5", "http://pbx/fw.eff", None)).await;
     assert!(
         matches!(&outcome, Outcome::GaveUp(why) if why.contains("D40")),
         "{outcome:?}"
@@ -450,27 +397,24 @@ fn wrong_model_is_refused_before_anything_is_written() {
     assert!(r.bank_b_untouched());
     assert_eq!(r.boots(), (Bank::A, true));
     assert_eq!(r.opens(), 1, "refused from the header alone");
-    assert_eq!(
-        Attempt::load(&r.files.firmware_attempt).map(|a| (a.sum, a.installed)),
-        Some((sum, false))
-    );
+    assert_eq!(r.attempt(), Some((sum, false)));
     // And it is not looked at twice.
     assert!(matches!(
-        r.run(&config("5", "http://pbx/fw.eff", None)),
+        r.run(&config("5", "http://pbx/fw.eff", None)).await,
         Outcome::GaveUp(_)
     ));
     assert!(r.reboots.lock().unwrap().is_empty());
 }
 
-#[test]
-fn corrupt_image_leaves_the_phone_bootable_and_is_not_retried() {
+#[tokio::test(flavor = "current_thread")]
+async fn corrupt_image_leaves_the_phone_bootable_and_is_not_retried() {
     let r = Rig::new();
     let (mut bad, sum) = image("D60", "6", 6);
     // Damage the root filesystem part; the headers still parse.
     let at = bad.len() - BLOCK;
     bad[at] ^= 0x55;
-    r.serve("http://pbx/fw.eff", Served::Image(bad));
-    let outcome = r.run(&config("6", "http://pbx/fw.eff", None));
+    r.serve("http://pbx/fw.eff", Served::Body(bad));
+    let outcome = r.run(&config("6", "http://pbx/fw.eff", None)).await;
     assert!(matches!(outcome, Outcome::GaveUp(_)), "{outcome:?}");
     assert_eq!(r.boots(), (Bank::A, true), "the running bank still boots");
     assert!(r.reboots.lock().unwrap().is_empty());
@@ -478,55 +422,52 @@ fn corrupt_image_leaves_the_phone_bootable_and_is_not_retried() {
         r.store.get::<opendeskphone_state::Update>().phase,
         opendeskphone_state::UpdatePhase::Failed(_)
     ));
-    assert_eq!(
-        Attempt::load(&r.files.firmware_attempt).map(|a| (a.sum, a.installed)),
-        Some((sum, false))
-    );
+    assert_eq!(r.attempt(), Some((sum, false)));
     // The same image again: only the header is fetched, nothing written.
     let (opens, erases) = (r.opens(), r.sim.mtd_erase_count("root1", 0));
     assert!(matches!(
-        r.run(&config("6", "http://pbx/fw.eff", None)),
+        r.run(&config("6", "http://pbx/fw.eff", None)).await,
         Outcome::GaveUp(_)
     ));
     assert_eq!(r.opens() - opens, 1);
     assert_eq!(r.sim.mtd_erase_count("root1", 0), erases);
     // A different image under the same label is a new image: installed.
     let (good, good_sum) = image("D60", "6", 17);
-    r.serve("http://pbx/fw.eff", Served::Image(good));
+    r.serve("http://pbx/fw.eff", Served::Body(good));
     assert_eq!(
-        r.run(&config("6", "http://pbx/fw.eff", None)),
+        r.run(&config("6", "http://pbx/fw.eff", None)).await,
         Outcome::Installed(good_sum)
     );
     assert_eq!(r.boots(), (Bank::B, true));
 }
 
-#[test]
-fn broken_download_is_not_held_against_the_image() {
+#[tokio::test(flavor = "current_thread")]
+async fn broken_download_is_not_held_against_the_image() {
     let r = Rig::new();
     let (good, sum) = image("D60", "8", 8);
     r.serve(
         "http://pbx/fw.eff",
         Served::Broken(good.clone(), good.len() / 2),
     );
-    let outcome = r.run(&config("8", "http://pbx/fw.eff", None));
+    let outcome = r.run(&config("8", "http://pbx/fw.eff", None)).await;
     assert!(matches!(outcome, Outcome::Failed(_)), "{outcome:?}");
     assert_eq!(r.boots(), (Bank::A, true));
-    assert!(!r.files.firmware_attempt.exists());
+    assert!(r.attempt().is_none());
     // The next check gets the whole image and installs it.
-    r.serve("http://pbx/fw.eff", Served::Image(good));
+    r.serve("http://pbx/fw.eff", Served::Body(good));
     assert_eq!(
-        r.run(&config("8", "http://pbx/fw.eff", None)),
+        r.run(&config("8", "http://pbx/fw.eff", None)).await,
         Outcome::Installed(sum)
     );
 }
 
-#[test]
-fn rolled_back_image_is_not_installed_again() {
+#[tokio::test(flavor = "current_thread")]
+async fn rolled_back_image_is_not_installed_again() {
     let r = Rig::new();
     let (other, sum) = image("D60", "9", 9);
-    r.serve("http://pbx/fw.eff", Served::Image(other));
+    r.serve("http://pbx/fw.eff", Served::Body(other));
     assert_eq!(
-        r.run(&config("9", "http://pbx/fw.eff", None)),
+        r.run(&config("9", "http://pbx/fw.eff", None)).await,
         Outcome::Installed(sum)
     );
     // The reboot into the new image was requested.
@@ -543,7 +484,7 @@ fn rolled_back_image_is_not_installed_again() {
     }
     assert_eq!(r.boots(), (Bank::A, true));
     let (opens, erases) = (r.opens(), r.sim.mtd_erase_count("k1", 0));
-    let outcome = r.run(&config("9", "http://pbx/fw.eff", None));
+    let outcome = r.run(&config("9", "http://pbx/fw.eff", None)).await;
     assert!(
         matches!(&outcome, Outcome::GaveUp(why) if why.contains("did not become the running image")),
         "{outcome:?}"
@@ -557,18 +498,20 @@ fn rolled_back_image_is_not_installed_again() {
     assert_eq!(r.reboots.lock().unwrap().len(), 1, "no second reboot");
     // Once the server provisions another image, updates resume.
     let (next, next_sum) = image("D60", "10", 10);
-    r.serve("http://pbx/fw.eff", Served::Image(next));
+    r.serve("http://pbx/fw.eff", Served::Body(next));
     assert_eq!(
-        r.run(&config("10", "http://pbx/fw.eff", None)),
+        r.run(&config("10", "http://pbx/fw.eff", None)).await,
         Outcome::Installed(next_sum)
     );
 }
 
-#[test]
-fn waits_for_calls_to_end() {
+#[cfg(feature = "phone")]
+#[tokio::test(flavor = "current_thread")]
+async fn waits_for_calls_to_end() {
+    use opendeskphone_state::{Call, CallId, Calls, Direction, Party};
     let r = Rig::new();
     let (other, sum) = image("D60", "11", 11);
-    r.serve("http://pbx/fw.eff", Served::Image(other));
+    r.serve("http://pbx/fw.eff", Served::Body(other));
     let call = Call::new(
         CallId(1),
         opendeskphone_state::AccountId(0),
@@ -576,11 +519,13 @@ fn waits_for_calls_to_end() {
         Party::default(),
     );
     r.store.update::<Calls, _>(|c| c.calls.push(call));
-    let runner = r.runner(CMDLINE_A);
     let cfg = config("11", "http://pbx/fw.eff", None);
-    let worker = std::thread::spawn(move || runner.run(&cfg));
-    std::thread::sleep(Duration::from_millis(300));
-    assert!(!worker.is_finished(), "no update during a call");
+    let run = r.run(&cfg);
+    tokio::pin!(run);
+    tokio::select! {
+        outcome = &mut run => panic!("no update during a call: {outcome:?}"),
+        _ = tokio::time::sleep(Duration::from_millis(300)) => {}
+    }
     assert!(r.bank_b_untouched());
     assert_eq!(
         r.opens(),
@@ -588,20 +533,21 @@ fn waits_for_calls_to_end() {
         "the header was looked at, the download not started"
     );
     r.store.update::<Calls, _>(|c| c.calls.clear());
-    assert_eq!(worker.join().unwrap(), Outcome::Installed(sum));
+    assert_eq!(run.await, Outcome::Installed(sum));
     assert_eq!(r.boots(), (Bank::B, true));
 }
 
-#[test]
-fn unknown_running_image_means_no_update() {
+#[tokio::test(flavor = "current_thread")]
+async fn unknown_running_image_means_no_update() {
     let r = Rig::new();
     let (other, _) = image("D60", "12", 12);
-    r.serve("http://pbx/fw.eff", Served::Image(other));
+    r.serve("http://pbx/fw.eff", Served::Body(other));
     // Booted from neither bank (RAM boot): the running image is unknown.
-    let runner = r.runner("console=ttyAMA0 root=/dev/ram0");
-    assert!(runner.installer.running_image().is_err());
+    let ram = "console=ttyAMA0 root=/dev/ram0";
+    assert!(r.installer(ram).installed().await.is_err());
     assert!(matches!(
-        runner.run(&config("12", "http://pbx/fw.eff", None)),
+        r.run_on(&r.net, ram, &config("12", "http://pbx/fw.eff", None))
+            .await,
         Outcome::Unknown(_)
     ));
     assert_eq!(r.opens(), 0);
@@ -611,19 +557,19 @@ fn unknown_running_image_means_no_update() {
 /// The real download client, with every name resolving to the local server
 /// and a trust policy the test changes.
 #[cfg(feature = "https")]
-fn https_source(trust: &Arc<Mutex<opendeskphone_dpma::fetch::Trust>>) -> Arc<dyn FirmwareSource> {
+fn https_net(
+    trust: &Arc<Mutex<opendeskphone_dpma::fetch::Trust>>,
+) -> opendeskphone_dpma::fetch::TokioNet {
     let trust = trust.clone();
-    Arc::new(
-        opendeskphone_dpma::fetch::HttpSource::with_lookup(Box::new(|_, port| {
-            Ok(([127, 0, 0, 1], port).into())
-        }))
-        .with_trust(Box::new(move || trust.lock().unwrap().clone())),
-    )
+    opendeskphone_dpma::fetch::TokioNet::with_lookup(Box::new(|_, port| {
+        Ok(([127, 0, 0, 1], port).into())
+    }))
+    .with_trust(Box::new(move || trust.lock().unwrap().clone()))
 }
 
 #[cfg(feature = "https")]
-#[test]
-fn https_server_with_an_unknown_issuer_is_refused_and_nothing_is_written() {
+#[tokio::test(flavor = "current_thread")]
+async fn https_server_with_an_unknown_issuer_is_refused_and_nothing_is_written() {
     use opendeskphone_dpma::fetch::Trust;
     const CA: &[u8] = include_bytes!("../../opendeskphone-sip/tests/data/test-ca.pem");
     const OTHER_CA: &[u8] = include_bytes!("../../opendeskphone-sip/tests/data/wild-ca.pem");
@@ -636,8 +582,8 @@ fn https_server_with_an_unknown_issuer_is_refused_and_nothing_is_written() {
     // against the image.
     let r = Rig::new();
     let trust = Arc::new(Mutex::new(Trust::Roots(OTHER_CA.to_vec())));
-    let source = https_source(&trust);
-    let outcome = r.run_from(source.clone(), &cfg);
+    let net = https_net(&trust);
+    let outcome = r.run_on(&net, CMDLINE_A, &cfg).await;
     let Outcome::Unknown(why) = &outcome else {
         panic!("{outcome:?}")
     };
@@ -646,25 +592,31 @@ fn https_server_with_an_unknown_issuer_is_refused_and_nothing_is_written() {
         "{why}"
     );
     assert!(r.bank_b_untouched());
-    assert!(!r.files.firmware_attempt.exists());
+    assert!(r.attempt().is_none());
     assert_eq!(r.boots(), (Bank::A, true));
     assert!(r.reboots.lock().unwrap().is_empty());
 
     // With the server's authority among the roots, the image is installed.
     *trust.lock().unwrap() = Trust::Roots([OTHER_CA, CA].concat());
-    assert_eq!(r.run_from(source, &cfg), Outcome::Installed(sum));
+    assert_eq!(
+        r.run_on(&net, CMDLINE_A, &cfg).await,
+        Outcome::Installed(sum)
+    );
     assert_eq!(r.boots(), (Bank::B, true));
 
     // `allow_insecure_ssl`: the same server without its authority.
     let r = Rig::new();
     let trust = Arc::new(Mutex::new(Trust::Roots(OTHER_CA.to_vec())));
-    let source = https_source(&trust);
+    let net = https_net(&trust);
     assert!(matches!(
-        r.run_from(source.clone(), &cfg),
+        r.run_on(&net, CMDLINE_A, &cfg).await,
         Outcome::Unknown(_)
     ));
     assert!(r.bank_b_untouched());
     *trust.lock().unwrap() = Trust::Any;
-    assert_eq!(r.run_from(source, &cfg), Outcome::Installed(sum));
+    assert_eq!(
+        r.run_on(&net, CMDLINE_A, &cfg).await,
+        Outcome::Installed(sum)
+    );
     assert_eq!(r.boots(), (Bank::B, true));
 }

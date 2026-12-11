@@ -1,15 +1,15 @@
 //! Test fixtures: a DPMA server built from `dpma-proto`'s server-side pieces
 //! (certificate verification, password encryption, chunked encoding), an
-//! in-memory transport, and the client's files in a temporary directory.
+//! in-memory transport, and an HTTP server in memory for downloads.
 #![allow(dead_code)]
 
 use dpma_proto::config::{ContactList, Firmware, PhoneConfig, wire};
 use dpma_proto::message::{Outgoing, SendContext, Sender, Transactions};
 use dpma_proto::{cert, crypto, errors, headers, types};
+use opendeskphone_dpma::fetch::Connect;
 use opendeskphone_dpma::resources::{Files, Wanted};
-use opendeskphone_dpma::{
-    ClientFiles, ConfigSink, Identity, Message, SavedProvisioning, Transport,
-};
+use opendeskphone_dpma::{ConfigSink, Identity, Message, SavedProvisioning, Transport};
+use opendeskphone_platform::{NetError, NoStream, TcpStream};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc;
@@ -483,9 +483,8 @@ pub struct Mem {
     pub down: Mutex<bool>,
 }
 
-#[async_trait::async_trait]
-impl Transport for Mem {
-    async fn send(&self, _server_uri: &str, message: &Message) -> Result<(), String> {
+impl Mem {
+    fn send(&self, message: &Message) -> Result<(), String> {
         if *self.down.lock().unwrap() {
             return Err("unreachable".into());
         }
@@ -497,37 +496,163 @@ impl Transport for Mem {
     }
 }
 
-/// The client's files, in a temporary directory that lasts as long as any
-/// clone of this.
-#[derive(Clone)]
-pub struct TempFiles {
-    _dir: Arc<tempfile::TempDir>,
-    files: ClientFiles,
+/// The client's transport: MESSAGEs out through a [`Mem`], and in from
+/// `incoming`.
+pub struct Wire {
+    mem: Arc<Mem>,
+    incoming: tokio::sync::Mutex<mpsc::UnboundedReceiver<Message>>,
 }
 
-impl Default for TempFiles {
-    fn default() -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        let files = ClientFiles::in_dir(dir.path());
-        TempFiles {
-            _dir: Arc::new(dir),
-            files,
+impl Wire {
+    pub fn new(mem: Arc<Mem>, incoming: mpsc::UnboundedReceiver<Message>) -> Wire {
+        Wire {
+            mem,
+            incoming: tokio::sync::Mutex::new(incoming),
         }
     }
 }
 
-impl TempFiles {
-    /// What the client is given.
-    pub fn files(&self) -> ClientFiles {
-        self.files.clone()
+impl Transport for Wire {
+    async fn send(&self, _server_uri: &str, message: &Message) -> Result<(), String> {
+        self.mem.send(message)
+    }
+
+    async fn recv(&self) -> Option<Message> {
+        self.incoming.lock().await.recv().await
     }
 }
 
-impl std::ops::Deref for TempFiles {
-    type Target = ClientFiles;
-    fn deref(&self) -> &ClientFiles {
-        &self.files
+/// What a URL answers.
+#[derive(Clone)]
+pub enum Served {
+    Body(Vec<u8>),
+    /// The connection resets after this many bytes of the body.
+    Broken(Vec<u8>, usize),
+    Status(u16),
+    /// A redirect to the URL.
+    Moved(String),
+    /// The connection is refused.
+    Unreachable,
+}
+
+/// Downloads from a table of URLs, over connections in memory.
+#[derive(Clone, Default)]
+pub struct FakeNet(Arc<Pages>);
+
+#[derive(Default)]
+struct Pages {
+    urls: Mutex<HashMap<String, Served>>,
+    /// Every request: URL and User-Agent.
+    requests: Mutex<Vec<(String, String)>>,
+}
+
+impl FakeNet {
+    pub fn serve(&self, url: &str, what: Served) {
+        self.0.urls.lock().unwrap().insert(url.to_string(), what);
     }
+    pub fn requests(&self) -> Vec<(String, String)> {
+        self.0.requests.lock().unwrap().clone()
+    }
+    pub fn urls(&self) -> Vec<String> {
+        self.requests().into_iter().map(|(u, _)| u).collect()
+    }
+}
+
+impl Connect for FakeNet {
+    type Tcp = FakeConn;
+    type Tls = NoStream;
+    async fn tcp(&self, host: &str, port: u16) -> Result<FakeConn, String> {
+        let origin = match port {
+            80 => format!("http://{host}"),
+            _ => format!("http://{host}:{port}"),
+        };
+        let unreachable = self
+            .0
+            .urls
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(u, s)| u.starts_with(&origin) && matches!(s, Served::Unreachable));
+        if unreachable {
+            return Err(format!("cannot connect to {host}"));
+        }
+        Ok(FakeConn {
+            pages: self.0.clone(),
+            origin,
+            request: Vec::new(),
+            response: None,
+        })
+    }
+    async fn tls(&self, _: &str, _: u16) -> Result<NoStream, String> {
+        Err("no https here".into())
+    }
+}
+
+pub struct FakeConn {
+    pages: Arc<Pages>,
+    origin: String,
+    request: Vec<u8>,
+    /// What is left to send, and whether the connection then resets.
+    response: Option<(std::collections::VecDeque<u8>, bool)>,
+}
+
+impl FakeConn {
+    fn respond(&self) -> (std::collections::VecDeque<u8>, bool) {
+        let head = String::from_utf8_lossy(&self.request).into_owned();
+        let path = head.split(' ').nth(1).unwrap_or("/");
+        let agent = head
+            .lines()
+            .find_map(|l| l.strip_prefix("User-Agent: "))
+            .unwrap_or("")
+            .to_string();
+        let url = format!("{}{path}", self.origin);
+        self.pages
+            .requests
+            .lock()
+            .unwrap()
+            .push((url.clone(), agent));
+        let served = self.pages.urls.lock().unwrap().get(&url).cloned();
+        let (status, location, body, cut) = match served {
+            Some(Served::Body(b)) => (200, None, b, None),
+            Some(Served::Broken(b, at)) => (200, None, b, Some(at)),
+            Some(Served::Status(s)) => (s, None, Vec::new(), None),
+            Some(Served::Moved(to)) => (302, Some(to), Vec::new(), None),
+            Some(Served::Unreachable) | None => (404, None, Vec::new(), None),
+        };
+        let mut out = format!("HTTP/1.1 {status} X\r\nContent-Length: {}\r\n", body.len());
+        if let Some(to) = location {
+            out += &format!("Location: {to}\r\n");
+        }
+        out += "\r\n";
+        let mut out = out.into_bytes();
+        out.extend_from_slice(&body[..cut.unwrap_or(body.len())]);
+        (out.into(), cut.is_some())
+    }
+}
+
+impl TcpStream for FakeConn {
+    async fn read(&mut self, buf: &mut [u8]) -> Result<usize, NetError> {
+        if self.response.is_none() {
+            if !self.request.windows(4).any(|w| w == b"\r\n\r\n") {
+                return Err(NetError::Reset);
+            }
+            self.response = Some(self.respond());
+        }
+        let (left, resets) = self.response.as_mut().unwrap();
+        if left.is_empty() {
+            return if *resets { Err(NetError::Reset) } else { Ok(0) };
+        }
+        let n = buf.len().min(left.len());
+        for (b, v) in buf.iter_mut().zip(left.drain(..n)) {
+            *b = v;
+        }
+        Ok(n)
+    }
+    async fn write_all(&mut self, data: &[u8]) -> Result<(), NetError> {
+        self.request.extend_from_slice(data);
+        Ok(())
+    }
+    async fn close(&mut self) {}
 }
 
 /// An nvdata tree in memory.
@@ -570,6 +695,9 @@ impl Files for MemFiles {
             .collect();
         names.sort();
         names
+    }
+    fn contact_document(&self, list: &ContactList) -> Vec<u8> {
+        opendeskphone_config::contacts::contact_list_document(list).into_bytes()
     }
 }
 

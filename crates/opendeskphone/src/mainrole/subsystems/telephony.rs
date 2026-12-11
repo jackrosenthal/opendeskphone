@@ -16,7 +16,6 @@ use log::{error, info, warn};
 use opendeskphone_config::nvstore::{Identity, Provisioning as SavedProvisioning};
 use opendeskphone_config::pb::PhoneConfig;
 use opendeskphone_config::{Config, Nvdata, saved};
-use opendeskphone_dpma::ClientFiles;
 use opendeskphone_media::PayloadCodec;
 use opendeskphone_media::engine::SrtpConfig;
 use opendeskphone_media::srtp::{MasterKey, Suite};
@@ -39,43 +38,8 @@ use crate::mainrole::{Context, state_model};
 #[derive(Clone, Default)]
 pub struct Telephony {
     /// Set once DPMA runs: that is after the phone has an address and SIP
-    /// is up, long after [`start`] returns.  Use [`Telephony::when_dpma`]
-    /// for anything the client must have before its first pass.
+    /// is up, long after [`start`] returns.
     pub dpma: Arc<Mutex<Option<opendeskphone_dpma::DpmaHandle>>>,
-    waiting: Arc<Mutex<Vec<DpmaHook>>>,
-}
-
-type DpmaHook = Box<dyn FnOnce(&opendeskphone_dpma::DpmaHandle) + Send>;
-
-impl Telephony {
-    /// Runs `f` with the DPMA client: at once when it exists, else as soon
-    /// as it is created, before it is told about the network (so before
-    /// its first provisioning pass).
-    pub fn when_dpma(&self, f: impl FnOnce(&opendeskphone_dpma::DpmaHandle) + Send + 'static) {
-        let dpma = self.dpma.lock().unwrap();
-        match dpma.as_ref() {
-            Some(handle) => {
-                let handle = handle.clone();
-                drop(dpma);
-                f(&handle);
-            }
-            // Under the same lock as `set_dpma` takes, so no hook is left
-            // behind.
-            None => self.waiting.lock().unwrap().push(Box::new(f)),
-        }
-    }
-
-    /// The DPMA client exists: publish it and run what waited for it.
-    fn set_dpma(&self, handle: opendeskphone_dpma::DpmaHandle) {
-        let hooks = {
-            let mut dpma = self.dpma.lock().unwrap();
-            *dpma = Some(handle.clone());
-            std::mem::take(&mut *self.waiting.lock().unwrap())
-        };
-        for hook in hooks {
-            hook(&handle);
-        }
-    }
 }
 
 // ------------------------------------------------------------------------
@@ -652,6 +616,7 @@ pub fn start(
     hub: &ConfigHub,
     net: NetHandle,
     audio: AudioService,
+    installer: Option<opendeskphone_dpma::install::MtdInstaller>,
 ) -> Telephony {
     let telephony = Telephony::default();
     let Some(config) = config else {
@@ -681,10 +646,12 @@ pub fn start(
         audio,
         changed,
         telephony.clone(),
+        installer,
     ));
     telephony
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn run(
     ctx: Context,
     config: SharedConfig,
@@ -693,6 +660,7 @@ async fn run(
     audio: AudioService,
     changed: Arc<Notify>,
     telephony: Telephony,
+    installer: Option<opendeskphone_dpma::install::MtdInstaller>,
 ) {
     let nv = config.lock().unwrap().nvdata().clone();
     let sub = ctx.store.subscribe(Topic::Network);
@@ -792,11 +760,12 @@ async fn run(
         Some(mac) => {
             ctx.store
                 .set_health(Subsystem::Dpma, HealthStatus::Starting);
-            let (transport, incoming) = opendeskphone_dpma::sip::transport(&sip, &mac);
+            let transport = opendeskphone_dpma::sip::transport(sip.message_link(), &mac);
             let mut cfg = opendeskphone_dpma::DpmaConfig::new(
                 mac,
                 state_model(ctx.model).user_agent(&opendeskphone_state::FirmwareVersion::CURRENT),
             );
+            cfg.server_menu = state_model(ctx.model).has_screen();
             cfg.ignore_provisioned_firmware = config
                 .lock()
                 .unwrap()
@@ -809,13 +778,16 @@ async fn run(
                 store: ctx.store.clone(),
                 stock_writes: super::stock_writes_allowed(&ctx),
             });
+            // Firmware, contact lists, and the like that the configuration
+            // names by HTTP URL are fetched with the phone's resolver;
+            // HTTPS servers are checked against the trust bundle.
             let handle = opendeskphone_dpma::start(
                 ctx.store.clone(),
                 cfg,
                 transport,
-                incoming,
-                ClientFiles::in_dir(&nv.path("opendeskphone")),
                 sink,
+                super::provisioning::downloads(&net, config.clone()),
+                installer,
             );
             // "Ignore provisioned firmware" follows the configuration in
             // effect, whether the phone or the server changed it.
@@ -825,13 +797,7 @@ async fn run(
                     handle.set_ignore_provisioned_firmware(cfg.ignore_provisioned_firmware().value)
                 });
             }
-            // Contact lists and the like that the configuration names by
-            // HTTP URL are fetched with the phone's resolver; HTTPS servers
-            // are checked against the trust bundle.
-            handle.set_http_source(super::provisioning::http_source(&net, config.clone()));
-            // Whoever waited for the client (the firmware updater) gets it
-            // now, before the first report below starts provisioning.
-            telephony.set_dpma(handle.clone());
+            *telephony.dpma.lock().unwrap() = Some(handle.clone());
             // What the user chose on the setup screens meanwhile.
             early.hand_over(&ctx.store);
             // Network state, DHCP option 66, and mDNS announcements.

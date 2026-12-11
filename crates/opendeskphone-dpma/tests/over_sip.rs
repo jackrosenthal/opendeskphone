@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::{FakeServer, MemSink, TempFiles, wait};
+use common::{FakeNet, FakeServer, MemSink, wait};
 use opendeskphone_dpma::{DpmaConfig, Message};
 use opendeskphone_sip::{NullMedia, OutMessage, SipConfig};
 use opendeskphone_state::{Model, ProvisionPhase, Provisioning, Store};
@@ -84,16 +84,15 @@ async fn provision_over_sip_messages() {
     // The phone.
     let (store, phone_sip) = endpoint().await;
     let mac = "000fd3aabbcc";
-    let (transport, incoming) = opendeskphone_dpma::sip::transport(&phone_sip, mac);
+    let transport = opendeskphone_dpma::sip::transport(phone_sip.message_link(), mac);
     let sink = Arc::new(MemSink::default());
-    let files = TempFiles::default();
     let dpma = opendeskphone_dpma::start(
         store.clone(),
         DpmaConfig::new(mac, "Digium D60 3_0_0"),
         transport,
-        incoming,
-        files.files(),
         sink.clone(),
+        FakeNet::default(),
+        None::<opendeskphone_dpma::firmware::NoInstaller>,
     );
     // DHCP option 66 names the server, and the user picks it.
     let server_uri = format!("sip:proxy@127.0.0.1:{}", server_sip.local_port());

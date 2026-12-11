@@ -6,9 +6,9 @@
 #[path = "common/https.rs"]
 mod https;
 
-use opendeskphone_dpma::fetch::HttpSource;
-use opendeskphone_dpma::firmware::FirmwareSource;
-use std::io::{BufRead, BufReader, Read, Write};
+use embedded_io_async::Read;
+use opendeskphone_dpma::fetch::{self, FetchError, ReadAll, Receiver, TokioNet};
+use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 
@@ -72,85 +72,85 @@ fn server(body: Vec<u8>) -> (u16, Log) {
     (port, log)
 }
 
-#[test]
-fn streams_redirects_and_reports_failures() {
+/// Reads the first so many bytes and stops.
+struct Head(usize);
+
+impl Receiver for Head {
+    type Output = Vec<u8>;
+    async fn receive<R: Read>(self, body: &mut R) -> Vec<u8> {
+        let mut out = vec![0; self.0];
+        body.read_exact(&mut out).await.unwrap();
+        out
+    }
+}
+
+const ALL: usize = 1 << 20;
+
+async fn get(net: &TokioNet, url: &str) -> Result<Vec<u8>, String> {
+    fetch::get(net, url, "x", ReadAll(ALL))
+        .await
+        .map_err(|e| e.message)?
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn streams_redirects_and_reports_failures() {
     let body: Vec<u8> = (0..300_000u32).map(|i| (i * 7 + i / 251) as u8).collect();
     let (port, log) = server(body.clone());
-    let source = HttpSource::new();
+    let net = TokioNet::new();
     let url = |path: &str| format!("http://127.0.0.1:{port}{path}");
-    let read_all = |path: &str| {
-        let mut out = Vec::new();
-        source
-            .open(&url(path), "Digium-D60/3_0_0")
-            .map_err(|e| e.message)?
-            .read_to_end(&mut out)
-            .map_err(|e| e.to_string())?;
-        Ok::<_, String>(out)
+    let status = async |path: &str| -> Option<u16> {
+        let e: FetchError = fetch::get(&net, &url(path), "x", ReadAll(ALL))
+            .await
+            .err()
+            .unwrap();
+        e.status
     };
 
-    assert_eq!(read_all("/fw.eff").unwrap(), body);
+    let got = fetch::get(&net, &url("/fw.eff"), "Digium-D60/3_0_0", ReadAll(ALL)).await;
+    assert_eq!(got.unwrap().unwrap(), body);
     assert_eq!(
         log.lock().unwrap()[0],
         ("/fw.eff".to_string(), "Digium-D60/3_0_0".to_string())
     );
     // curl -L: redirects are followed.
-    assert_eq!(read_all("/moved").unwrap(), body);
-    assert_eq!(read_all("/chunked").unwrap(), body);
+    assert_eq!(get(&net, &url("/moved")).await.unwrap(), body);
+    assert_eq!(get(&net, &url("/chunked")).await.unwrap(), body);
     // Statuses come back as errors, with the code for the 503 retry.
-    assert_eq!(
-        source.open(&url("/busy"), "x").err().unwrap().status,
-        Some(503)
-    );
-    assert_eq!(
-        source.open(&url("/nothing"), "x").err().unwrap().status,
-        Some(404)
-    );
+    assert_eq!(status("/busy").await, Some(503));
+    assert_eq!(status("/nothing").await, Some(404));
     // A body shorter than announced is an error, never a short image.
-    let short = read_all("/short");
     assert!(
-        short.is_err(),
+        get(&net, &url("/short")).await.is_err(),
         "a truncated download must not look complete"
     );
-    // Reading only the start and dropping the stream is clean, and the
-    // server keeps serving afterwards.
-    let mut head = [0u8; 700];
-    source
-        .open(&url("/fw.eff"), "x")
-        .unwrap()
-        .read_exact(&mut head)
-        .unwrap();
-    assert_eq!(&head[..], &body[..700]);
-    assert_eq!(read_all("/fw.eff").unwrap(), body);
+    // Reading only the start is clean, and the server keeps serving
+    // afterwards.
+    let head = fetch::get(&net, &url("/fw.eff"), "x", Head(700)).await;
+    assert_eq!(head.unwrap(), &body[..700]);
+    assert_eq!(get(&net, &url("/fw.eff")).await.unwrap(), body);
     // Unsupported schemes and dead servers are plain errors.
-    assert!(source.open("ftp://127.0.0.1/fw.eff", "x").is_err());
-    assert!(source.open("http://127.0.0.1:1/fw.eff", "x").is_err());
+    assert!(get(&net, "ftp://127.0.0.1/fw.eff").await.is_err());
+    assert!(get(&net, "http://127.0.0.1:1/fw.eff").await.is_err());
 }
 
 #[cfg(feature = "https")]
-#[test]
-fn https_servers_are_checked_as_the_trust_policy_says() {
+#[tokio::test(flavor = "current_thread")]
+async fn https_servers_are_checked_as_the_trust_policy_says() {
     use opendeskphone_dpma::fetch::Trust;
     const CA: &[u8] = include_bytes!("../../opendeskphone-sip/tests/data/test-ca.pem");
     const OTHER_CA: &[u8] = include_bytes!("../../opendeskphone-sip/tests/data/wild-ca.pem");
     let port = https::https_server(b"ok".to_vec());
-    let get = |source: &HttpSource, host: &str| {
-        let mut out = Vec::new();
-        source
-            .open(&format!("https://{host}:{port}/list.xml"), "x")
-            .map_err(|e| e.message)?
-            .read_to_end(&mut out)
-            .map_err(|e| e.to_string())?;
-        Ok::<_, String>(out)
+    let list = async |net: &TokioNet, host: &str| {
+        get(net, &format!("https://{host}:{port}/list.xml")).await
     };
     // Every name resolves to the server.
     let with = |trust: Trust| {
-        HttpSource::with_lookup(Box::new(|_, port| Ok(([127, 0, 0, 1], port).into())))
+        TokioNet::with_lookup(Box::new(|_, port| Ok(([127, 0, 0, 1], port).into())))
             .with_trust(Box::new(move || trust.clone()))
     };
-    // No policy (firmware, as stock's `curl --insecure`), and a policy that
-    // says so: any certificate.
-    assert_eq!(get(&HttpSource::new(), "127.0.0.1").unwrap(), b"ok");
-    assert_eq!(get(&with(Trust::Any), "127.0.0.1").unwrap(), b"ok");
+    // No policy, and a policy that says so: any certificate.
+    assert_eq!(list(&TokioNet::new(), "127.0.0.1").await.unwrap(), b"ok");
+    assert_eq!(list(&with(Trust::Any), "127.0.0.1").await.unwrap(), b"ok");
 
     // Checked: the issuer must be among the roots.  The roots are a bundle
     // as the phone builds it: other authorities, text between the blocks,
@@ -162,22 +162,32 @@ fn https_servers_are_checked_as_the_trust_policy_says() {
     bundle.extend_from_slice(b"\n");
     bundle.extend_from_slice(CA);
     assert_eq!(
-        get(&with(Trust::Roots(bundle.clone())), "127.0.0.1").unwrap(),
+        list(&with(Trust::Roots(bundle.clone())), "127.0.0.1")
+            .await
+            .unwrap(),
         b"ok"
     );
-    let e = get(&with(Trust::Roots(OTHER_CA.to_vec())), "127.0.0.1").unwrap_err();
+    let e = list(&with(Trust::Roots(OTHER_CA.to_vec())), "127.0.0.1")
+        .await
+        .unwrap_err();
     assert!(
         e.contains("TLS handshake with 127.0.0.1 failed") && e.contains("UnknownIssuer"),
         "{e}"
     );
     // The name must match as well.
     assert_eq!(
-        get(&with(Trust::Roots(bundle.clone())), "pbx.test").unwrap(),
+        list(&with(Trust::Roots(bundle.clone())), "pbx.test")
+            .await
+            .unwrap(),
         b"ok"
     );
-    let e = get(&with(Trust::Roots(bundle)), "other.test").unwrap_err();
+    let e = list(&with(Trust::Roots(bundle)), "other.test")
+        .await
+        .unwrap_err();
     assert!(e.contains("not valid for name"), "{e}");
     // Checking without roots refuses every server.
-    let e = get(&with(Trust::Roots(Vec::new())), "127.0.0.1").unwrap_err();
+    let e = list(&with(Trust::Roots(Vec::new())), "127.0.0.1")
+        .await
+        .unwrap_err();
     assert!(e.contains("no trusted roots"), "{e}");
 }

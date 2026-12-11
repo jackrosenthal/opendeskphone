@@ -8,37 +8,64 @@ authors.workspace = true
 publish = false
 
 [features]
-default = ["sip", "update", "https"]
+default = ["std", "sip", "update", "https", "phone"]
+# The application requests, downloads over tokio's sockets, and running
+# the client on a thread of its own.  Without it the crate is `no_std` with
+# `alloc`.
+std = [
+    "dep:tokio",
+    "dpma-proto/std",
+    "embassy-time/std",
+    "opendeskphone-config/std",
+    "opendeskphone-state/std",
+    "serde_json/std",
+    "rustls?/std",
+    "opendeskphone-sip?/tokio",
+]
 # The provisioned-firmware installer over opendeskphone-update.
-update = ["dep:opendeskphone-update", "dep:opendeskphone-hal"]
+update = ["std", "dep:eff", "dep:opendeskphone-update", "dep:opendeskphone-hal"]
 # Provisioned firmware on a D80 (opendeskphone-update's `d80`).
 d80 = ["update", "opendeskphone-update/d80"]
-# Downloads over https (rustls with the RustCrypto provider).
-https = ["dep:opendeskphone-tls", "dep:rustls", "dep:rustls-rustcrypto"]
+# The download policy in `opendeskphone-tls`'s terms (`fetch::Trust`).
+tls = ["dep:opendeskphone-tls"]
+# Downloads over https on tokio's sockets (rustls with the RustCrypto
+# provider).
+https = ["std", "tls", "opendeskphone-tls/stream", "dep:rustls", "dep:rustls-rustcrypto"]
+# Provisioned firmware waits for the phone's calls to end.
+phone = ["opendeskphone-state/phone"]
 # Adapter that carries DPMA over opendeskphone-sip's out-of-dialog MESSAGE.
+# Without `std`, enable `opendeskphone-sip/embassy`.
 sip = ["dep:opendeskphone-sip"]
 
 [dependencies]
-opendeskphone-state = { path = "../opendeskphone-state" }
-opendeskphone-config = { path = "../opendeskphone-config" }
-opendeskphone-sip = { path = "../opendeskphone-sip", optional = true }
+opendeskphone-state = { path = "../opendeskphone-state", default-features = false }
+opendeskphone-config = { path = "../opendeskphone-config", default-features = false }
+opendeskphone-sip = { path = "../opendeskphone-sip", default-features = false, optional = true }
+opendeskphone-platform = { path = "../opendeskphone-platform" }
 opendeskphone-tls = { path = "../opendeskphone-tls", optional = true }
-dpma-proto.workspace = true
-eff = { path = "../eff" }
+dpma-proto = { workspace = true, default-features = false, features = ["config"] }
+eff = { path = "../eff", optional = true }
 opendeskphone-update = { path = "../opendeskphone-update", optional = true }
 opendeskphone-hal = { path = "../opendeskphone-hal", optional = true }
-rustls = { version = "0.23", default-features = false, features = ["std", "tls12"], optional = true }
+rustls = { version = "0.23.48", default-features = false, features = ["tls12"], optional = true }
 rustls-rustcrypto = { version = "0.1.0-pre.0", default-features = false, features = ["std", "tls12"], optional = true }
-tokio = { version = "1", features = ["rt", "time", "sync", "macros"] }
-async-trait = "0.1"
+tokio = { version = "1", features = ["rt", "time", "sync", "macros", "net", "io-util"], optional = true }
 base64.workspace = true
-log = "0.4"
-md-5 = "0.11"
-rsa = "0.10"
-serde_json = "1"
+buffa = { version = "0.9", default-features = false }
+embassy-futures = "0.1"
+embassy-sync = "0.7"
+embassy-time = { version = "0.5", default-features = false }
+embedded-io-async = "0.7"
+log = { version = "0.4", default-features = false }
+md-5 = { version = "0.11", default-features = false }
+reqwless = { version = "0.14", default-features = false }
+rsa.workspace = true
+serde_json = { version = "1", default-features = false, features = ["alloc"] }
 
 [dev-dependencies]
-tempfile = "3"
+critical-section = { version = "1.2", features = ["std"] }
+embassy-time = { version = "0.5", features = ["std", "generic-queue-8"] }
 opendeskphone-hal = { path = "../opendeskphone-hal" }
+opendeskphone-sip = { path = "../opendeskphone-sip" }
 opendeskphone-update = { path = "../opendeskphone-update" }
 tokio = { version = "1", features = ["rt", "net", "time", "sync", "macros", "test-util"] }

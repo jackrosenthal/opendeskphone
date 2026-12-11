@@ -632,6 +632,9 @@ pub struct ProvisionUser {
     pub id: String,
     pub name: String,
     pub needs_pin: bool,
+    /// Another device has the user already.
+    #[serde(default)]
+    pub assigned: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]

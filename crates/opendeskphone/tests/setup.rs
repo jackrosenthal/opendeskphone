@@ -10,7 +10,7 @@ mod common;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use common::{FakeServer, Mem, MemSink, TempFiles, wait};
+use common::{FakeNet, FakeServer, Mem, MemSink, Wire, wait};
 use opendeskphone::mainrole::subsystems::provisioning::{
     EarlyCommands, early_commands, follow_setup,
 };
@@ -32,10 +32,7 @@ fn fresh_phone() -> (Store, EarlyCommands) {
 }
 
 /// The phone got its address: the client starts, as in `telephony`.
-fn client_starts(
-    store: &Store,
-    early: EarlyCommands,
-) -> (DpmaHandle, Arc<Mutex<FakeServer>>, TempFiles) {
+fn client_starts(store: &Store, early: EarlyCommands) -> (DpmaHandle, Arc<Mutex<FakeServer>>) {
     let mut s = FakeServer::new();
     s.config
         .config
@@ -58,17 +55,16 @@ fn client_starts(
     let mut cfg = DpmaConfig::new("00:0F:D3:AA:BB:CC", "Digium D60 3_0_0");
     cfg.timeout = Duration::from_millis(500);
     cfg.ping_secs = 0;
-    let files = TempFiles::default();
     let dpma = opendeskphone_dpma::start(
         store.clone(),
         cfg,
-        transport,
-        incoming,
-        files.files(),
+        Wire::new(transport, incoming),
         Arc::new(MemSink::default()),
+        FakeNet::default(),
+        None::<opendeskphone_dpma::firmware::NoInstaller>,
     );
     early.hand_over(store);
-    (dpma, server, files)
+    (dpma, server)
 }
 
 fn phases(store: &Store) -> (Phase, ProvisionPhase) {
@@ -102,7 +98,7 @@ async fn use_without_a_server_works_with_no_network() {
 
     // The network comes up later, with a server announced: the phone stays
     // as its user left it, and nothing is sent to the server.
-    let (dpma, server, _files) = client_starts(&store, early);
+    let (dpma, server) = client_starts(&store, early);
     dpma.network(true, None, announced());
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(phases(&store), (Phase::Running, ProvisionPhase::Standalone));
@@ -153,7 +149,7 @@ async fn an_address_entered_with_no_network_is_used_when_the_client_starts() {
 
     // The network comes up, with another server announced: the address
     // the user entered is the one used, without the menu or its countdown.
-    let (dpma, server, _files) = client_starts(&store, early);
+    let (dpma, server) = client_starts(&store, early);
     dpma.network(true, None, announced());
     wait("provisioned", || {
         (phases(&store) == (Phase::Running, ProvisionPhase::Provisioned)).then_some(())
@@ -172,7 +168,7 @@ async fn nothing_chosen_means_the_menu_when_the_client_starts() {
     let (store, early) = fresh_phone();
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(phases(&store), (Phase::Provisioning, ProvisionPhase::Idle));
-    let (dpma, server, _files) = client_starts(&store, early);
+    let (dpma, server) = client_starts(&store, early);
     dpma.network(true, None, announced());
     wait("the server menu", || {
         (phases(&store) == (Phase::Provisioning, ProvisionPhase::AwaitingServer)).then_some(())

@@ -3,13 +3,11 @@
 //! `opendeskphone-dpma`'s tests, with a configuration that names a firmware
 //! image.
 //!
-//! The DPMA client is created long after the main role's start-up code has
-//! run (it needs an address and SIP), so the updater has to be handed to it
-//! when it appears.  The simulator has a flash (in memory) but is not
-//! running from a firmware bank, so the check ends where the updater says
-//! it cannot tell what is running: nothing is downloaded or written, and
-//! the log line shows that the updater was asked.  Without the hand-over
-//! the client has no updater and that line never comes.
+//! The simulator has a flash (in memory) but is not running from a
+//! firmware bank, so the check ends where the installer says it cannot tell
+//! what is running: nothing is downloaded or written, and the log line
+//! shows that the installer was asked.  A client without an installer only
+//! reports the offer, and that line never comes.
 //!
 //! With "ignore firmware provisioned from DPMA" on, the phone says it ignores
 //! the firmware and the firmware entries are not saved: set on the phone
@@ -35,7 +33,7 @@ use std::time::{Duration, Instant};
 
 const BIN: &str = env!("CARGO_BIN_EXE_dphone");
 
-/// What the firmware check logs when it has asked the updater for the
+/// What the firmware check logs when it has asked the installer for the
 /// running image (and, in the simulator, got no answer).
 const UPDATER_ASKED: &str =
     "provisioned firmware not checked: the running image's checksum is not known";

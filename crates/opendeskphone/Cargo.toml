@@ -95,6 +95,7 @@ test-inputs = { path = "../test-inputs" }
 # The in-process DPMA server of opendeskphone-dpma's tests
 # (tests/provisioned_firmware.rs).
 dpma-proto.workspace = true
+opendeskphone-platform = { path = "../opendeskphone-platform" }
 # The fake of the PBX's store of app data (the theme kept there).
 opendeskphone-apps = { path = "../opendeskphone-apps", features = ["test-util"] }
 tempfile = "3"

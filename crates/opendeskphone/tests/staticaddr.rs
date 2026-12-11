@@ -266,7 +266,7 @@ async fn phone(nvdata: PathBuf) {
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect::<String>();
-    let (transport, incoming) = opendeskphone_dpma::sip::transport(&sip, &mac);
+    let transport = opendeskphone_dpma::sip::transport(sip.message_link(), &mac);
     let mut cfg = opendeskphone_dpma::DpmaConfig::new(
         mac,
         opendeskphone_state::Model::D60.user_agent(&opendeskphone_state::FirmwareVersion::CURRENT),
@@ -282,9 +282,9 @@ async fn phone(nvdata: PathBuf) {
         ctx.store.clone(),
         cfg,
         transport,
-        incoming,
-        opendeskphone_dpma::ClientFiles::in_dir(&nvdata.join("opendeskphone")),
         sink,
+        opendeskphone_dpma::fetch::NoNet,
+        None::<opendeskphone_dpma::firmware::NoInstaller>,
     );
     provisioning::start_discovery(&ctx, &handle, &dpma, sip.address());
 

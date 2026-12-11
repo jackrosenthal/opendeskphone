@@ -2,33 +2,43 @@
 //! verify or obtain a token, fetch and apply the configuration and the
 //! files it names, then stay attached for pushes.
 
+use crate::fetch::Connect;
+use crate::firmware::FirmwareInstaller;
 use crate::link::{DpmaError, Link, body_of};
-use crate::resources;
-use crate::{ClientFiles, ConfigSink, DpmaConfig, FirmwareCtl, Input, SavedProvisioning};
+use crate::{ConfigSink, DpmaConfig, Input, SavedProvisioning, Shared, discovery};
+use alloc::borrow::ToOwned;
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::sync::Arc;
+use alloc::vec::Vec;
+use core::sync::atomic::Ordering;
 use dpma_proto::cert::PhoneIdentity;
 use dpma_proto::client::{deletes_token, sip_uri};
 use dpma_proto::config::wire::{self, WireError};
 use dpma_proto::message::Incoming;
 use dpma_proto::{errors, headers, types};
+use embassy_futures::select::{Either, Either6, select, select3, select6};
+use embassy_sync::blocking_mutex::raw::NoopRawMutex;
+use embassy_sync::signal::Signal;
+use embassy_time::{Duration, Instant, Ticker, Timer};
 use md5::{Digest, Md5};
 use opendeskphone_config::store_records::ServerSource;
 use opendeskphone_state::{
-    Command, CommandError, DiscoveredServer, DiscoverySource, Envelope, Event, ProvisionPhase,
-    ProvisionUser, Provisioning, Reply, Store, Subsystem, clock,
+    Command, CommandError, CommandReceiver, DiscoveredServer, DiscoverySource, Envelope, Event,
+    ProvisionPhase, ProvisionUser, Provisioning, Reply, Store, Subsystem, clock,
 };
 use rsa::pkcs1::{DecodeRsaPrivateKey, EncodeRsaPrivateKey};
-use std::sync::Arc;
-use std::sync::atomic::Ordering;
-use std::time::Duration;
-use tokio::sync::mpsc;
 
 /// How one provisioning attempt ended.
 enum Outcome {
     Provisioned,
     /// Waiting for `StartProvisioning { server }`.
     NeedServer,
-    /// Waiting for `SelectUser`.
-    NeedUser,
+    /// Waiting for `SelectUser`; with `retry`, the server is asked again
+    /// after a while in case it comes to match the MAC.
+    NeedUser {
+        retry: bool,
+    },
 }
 
 struct Fail {
@@ -56,6 +66,9 @@ enum Cause {
     Unsupported,
     /// The phone's identity could not be made or kept.
     Identity,
+    /// The configuration is larger than the device keeps
+    /// ([`DpmaConfig::max_record`]).
+    TooLarge,
 }
 
 /// A server's address as a person would write it: without `sip:` and the
@@ -102,22 +115,22 @@ impl From<DpmaError> for Fail {
     }
 }
 
-pub(crate) struct Machine {
+pub(crate) struct Machine<'a, S: ConfigSink + ?Sized> {
     store: Store,
     cfg: DpmaConfig,
-    link: Arc<Link>,
-    files: ClientFiles,
-    sink: Arc<dyn ConfigSink>,
+    link: &'a Link,
+    shared: &'a Shared,
+    sink: Arc<S>,
+    blocking: &'a dyn Fn(&mut dyn FnMut()),
     net_up: bool,
-    option66: Option<String>,
-    mdns: Vec<DiscoveredServer>,
+    /// [`discovery::candidates`].
+    found: Vec<DiscoveredServer>,
     manual: Option<String>,
     user: Option<String>,
     pin: Option<String>,
     standalone: bool,
     attached: bool,
     server: Option<DiscoveredServer>,
-    firmware: Arc<FirmwareCtl>,
     /// What the server's last HandshakeResponse required for a token and
     /// for the user list (lowercase).  They hold for the session, so a
     /// pass that reuses the session (after `digium.config.update`) still
@@ -127,8 +140,7 @@ pub(crate) struct Machine {
     /// A server (by SIP URI) that answered the single-certificate
     /// Handshake after leaving the chain form unanswered.
     legacy_only: Option<String>,
-    /// The pass that fetches the files the configuration names.
-    resource_task: Option<tokio::task::JoinHandle<()>>,
+    jobs: &'a Jobs,
     /// The `SelectUser` under way: until it ends, nothing saved for the
     /// user before stands in for what the command named.
     selecting: Option<Selection>,
@@ -148,6 +160,46 @@ enum HandshakeForm {
     /// The phone's certificate alone, as stock firmware sends it (seen in
     /// the D60's 2_9_28: the body is its `phonecert.pem`).
     Legacy,
+}
+
+/// What the state machine asks of the jobs beside it.
+#[derive(Default)]
+pub(crate) struct Jobs {
+    /// Starts and stops the pass that fetches the files the configuration
+    /// names.
+    resources: Signal<NoopRawMutex, crate::resources::Order>,
+    /// The firmware entries of a configuration to check.
+    firmware: Signal<NoopRawMutex, Vec<dpma_proto::config::Firmware>>,
+}
+
+/// When the clock is not set: 2026-01-01.  Servers do not check the
+/// identity's validity.
+const NO_CLOCK_UNIX: u64 = 1_767_225_600;
+
+/// A `rand_core` generator over [`DpmaConfig::fill_random`].
+struct FillRng(fn(&mut [u8]));
+
+impl rsa::rand_core::TryRng for FillRng {
+    type Error = rsa::rand_core::Infallible;
+
+    fn try_next_u32(&mut self) -> Result<u32, Self::Error> {
+        rsa::rand_core::utils::next_word_via_fill(self)
+    }
+
+    fn try_next_u64(&mut self) -> Result<u64, Self::Error> {
+        rsa::rand_core::utils::next_word_via_fill(self)
+    }
+
+    fn try_fill_bytes(&mut self, dst: &mut [u8]) -> Result<(), Self::Error> {
+        (self.0)(dst);
+        Ok(())
+    }
+}
+
+impl rsa::rand_core::TryCryptoRng for FillRng {}
+
+fn secs(n: u64) -> Duration {
+    Duration::from_secs(n)
 }
 
 fn hex(data: &[u8]) -> String {
@@ -185,35 +237,34 @@ fn header_text(m: &Incoming, name: &str) -> String {
         .unwrap_or_default()
 }
 
-impl Machine {
+impl<'a, S: ConfigSink + ?Sized> Machine<'a, S> {
     pub fn new(
         store: Store,
         cfg: DpmaConfig,
-        link: Arc<Link>,
-        files: ClientFiles,
-        sink: Arc<dyn ConfigSink>,
-        firmware: Arc<FirmwareCtl>,
-    ) -> Machine {
+        shared: &'a Shared,
+        sink: Arc<S>,
+        blocking: &'a dyn Fn(&mut dyn FnMut()),
+        jobs: &'a Jobs,
+    ) -> Self {
         Machine {
             store,
             cfg,
-            link,
-            files,
+            link: &shared.link,
+            shared,
             sink,
+            blocking,
             net_up: false,
-            option66: None,
-            mdns: Vec::new(),
+            found: Vec::new(),
             manual: None,
             user: None,
             pin: None,
             standalone: false,
             attached: false,
             server: None,
-            firmware,
             token_reqs: String::new(),
             userlist_reqs: String::new(),
             legacy_only: None,
-            resource_task: None,
+            jobs,
             selecting: None,
             choosing: false,
         }
@@ -242,6 +293,7 @@ impl Machine {
             (Cause::Config, _) => "The phone could not use the settings from the server. Ask your administrator.".into(),
             (Cause::Unsupported, _) => format!("{server} does not provision Open Desk Phone. Ask your administrator to update the server to Open DPMA."),
             (Cause::Identity, _) => "The phone could not prepare its security certificate. Restart the phone and try again.".into(),
+            (Cause::TooLarge, _) => format!("{server} sent more settings than this device can keep. Ask your administrator."),
         }
     }
 
@@ -249,43 +301,67 @@ impl Machine {
         self.store.update::<Provisioning, _>(|p| p.phase = phase);
     }
 
-    pub async fn run(
-        mut self,
-        mut input: mpsc::UnboundedReceiver<Input>,
-        mut events: mpsc::UnboundedReceiver<Incoming>,
-        commands: opendeskphone_state::CommandReceiver,
+    /// Runs the machine, and beside it the resource passes and the
+    /// firmware checks, until the handles or the command handler are gone.
+    pub async fn run<N: Connect, I: FirmwareInstaller>(
+        self,
+        commands: CommandReceiver,
+        net: &N,
+        installer: Option<&I>,
     ) {
+        let (link, sink, jobs, store) =
+            (self.link, self.sink.clone(), self.jobs, self.store.clone());
+        let policy = self.firmware_policy();
+        select3(
+            self.machine(commands),
+            crate::resources::job(link, &*sink, &jobs.resources, net),
+            crate::firmware::job(&store, policy, net, installer, &*sink, &jobs.firmware),
+        )
+        .await;
+    }
+
+    async fn machine(mut self, commands: CommandReceiver) {
+        let input = self.shared.input.clone();
+        let events = self.link.events.clone();
+        let ping_every = secs(self.cfg.ping_secs.max(1));
         let mut want = false;
         let mut full = true;
-        let mut retry_at: Option<tokio::time::Instant> = None;
-        let mut beat = tokio::time::interval(Duration::from_secs(5));
-        let mut ping_at =
-            tokio::time::Instant::now() + Duration::from_secs(self.cfg.ping_secs.max(1));
+        let mut retry_at: Option<Instant> = None;
+        let mut beat = Ticker::every(secs(5));
+        let mut ping_at = Instant::now() + ping_every;
         loop {
-            let retry = async {
-                match retry_at {
-                    Some(t) => tokio::time::sleep_until(t).await,
-                    None => std::future::pending().await,
-                }
-            };
-            let ping = async {
-                if self.attached && self.cfg.ping_secs > 0 {
-                    tokio::time::sleep_until(ping_at).await
-                } else {
-                    std::future::pending().await
-                }
-            };
-            tokio::select! {
-                i = input.recv() => match i {
+            let pinging = self.attached && self.cfg.ping_secs > 0;
+            let woke = select6(
+                input.next(),
+                commands.next(),
+                events.next(),
+                async {
+                    match retry_at {
+                        Some(t) => Timer::at(t).await,
+                        None => core::future::pending().await,
+                    }
+                },
+                async {
+                    if pinging {
+                        Timer::at(ping_at).await
+                    } else {
+                        core::future::pending().await
+                    }
+                },
+                beat.next(),
+            )
+            .await;
+            match woke {
+                Either6::First(i) => match i {
                     Some(Input::Network { up, option66, mdns }) => {
                         let came_up = up && !self.net_up;
                         // Discovery inputs are reported again whenever the
                         // integrator looks; only a change is a reason to
                         // start over.
-                        let changed = up != self.net_up || option66 != self.option66 || mdns != self.mdns;
+                        let found = discovery::candidates(option66.as_deref(), &mdns);
+                        let changed = up != self.net_up || found != self.found;
                         self.net_up = up;
-                        self.option66 = option66;
-                        self.mdns = mdns;
+                        self.found = found;
                         if !up {
                             self.attached = false;
                             self.link.forget();
@@ -298,12 +374,13 @@ impl Machine {
                             // Attached: the server in use stays, and the
                             // list shown to the user follows.
                             let (_, found) = self.pick_server();
-                            self.store.update::<Provisioning, _>(|p| p.discovered = found);
+                            self.store
+                                .update::<Provisioning, _>(|p| p.discovered = found);
                         }
                     }
                     None => break,
                 },
-                env = commands.next() => match env {
+                Either6::Second(env) => match env {
                     Some(env) => {
                         if self.command(env) {
                             want = true;
@@ -312,7 +389,7 @@ impl Machine {
                     }
                     None => break,
                 },
-                ev = events.recv() => match ev {
+                Either6::Third(ev) => match ev {
                     Some(ev) => {
                         if let Some(f) = self.event(ev) {
                             want = true;
@@ -321,19 +398,26 @@ impl Machine {
                     }
                     None => break,
                 },
-                _ = retry => {
+                Either6::Fourth(()) => {
                     retry_at = None;
                     want = true;
                 }
-                _ = ping => {
-                    ping_at = tokio::time::Instant::now() + Duration::from_secs(self.cfg.ping_secs.max(1));
-                    match self.link.request(types::PING_REQUEST, Vec::new(), |_| {}).await {
+                Either6::Fifth(()) => {
+                    ping_at = Instant::now() + ping_every;
+                    match self
+                        .link
+                        .request(types::PING_REQUEST, Vec::new(), |_| {})
+                        .await
+                    {
                         Ok(r) if r.error == 0 => {}
                         other => {
-                            log::warn!("dpma: ping failed ({}); starting over", match other {
-                                Ok(r) => format!("error {}", r.error),
-                                Err(e) => e.to_string(),
-                            });
+                            log::warn!(
+                                "dpma: ping failed ({}); starting over",
+                                match other {
+                                    Ok(r) => format!("error {}", r.error),
+                                    Err(e) => e.to_string(),
+                                }
+                            );
                             self.attached = false;
                             self.store.update::<Provisioning, _>(|p| p.attached = false);
                             want = true;
@@ -341,7 +425,7 @@ impl Machine {
                         }
                     }
                 }
-                _ = beat.tick() => self.store.heartbeat(Subsystem::Dpma),
+                Either6::Sixth(()) => self.store.heartbeat(Subsystem::Dpma),
             }
             while want && self.net_up && !self.standalone {
                 want = false;
@@ -353,22 +437,22 @@ impl Machine {
                 // have.
                 let mut held = Vec::new();
                 let result = {
-                    let pass = self.provision(full);
-                    tokio::pin!(pass);
+                    let mut pass = core::pin::pin!(self.provision(full));
                     let mut open = true;
                     loop {
-                        tokio::select! {
-                            r = &mut pass => break Some(r),
-                            env = commands.next(), if open => match env {
-                                Some(env) => {
-                                    let cancel = matches!(env.command, Command::CancelProvisioning);
-                                    held.push(env);
-                                    if cancel {
-                                        break None;
-                                    }
+                        if !open {
+                            break Some(pass.await);
+                        }
+                        match select(&mut pass, commands.next()).await {
+                            Either::First(r) => break Some(r),
+                            Either::Second(Some(env)) => {
+                                let cancel = matches!(env.command, Command::CancelProvisioning);
+                                held.push(env);
+                                if cancel {
+                                    break None;
                                 }
-                                None => open = false,
-                            },
+                            }
+                            Either::Second(None) => open = false,
                         }
                     }
                 };
@@ -397,11 +481,15 @@ impl Machine {
                 match &result {
                     Ok(Outcome::Provisioned) => {
                         self.attached = true;
-                        ping_at = tokio::time::Instant::now()
-                            + Duration::from_secs(self.cfg.ping_secs.max(1));
+                        ping_at = Instant::now() + ping_every;
                     }
                     Ok(Outcome::NeedServer) => self.phase(ProvisionPhase::AwaitingServer),
-                    Ok(Outcome::NeedUser) => self.phase(ProvisionPhase::AwaitingUser),
+                    Ok(Outcome::NeedUser { retry }) => {
+                        self.phase(ProvisionPhase::AwaitingUser);
+                        if *retry {
+                            retry_at = Some(Instant::now() + secs(self.cfg.retry_secs));
+                        }
+                    }
                     Err(f) => {
                         log::warn!(
                             "dpma: provisioning failed: {} (code {:?})",
@@ -419,10 +507,7 @@ impl Machine {
                             };
                         });
                         if f.retry {
-                            retry_at = Some(
-                                tokio::time::Instant::now()
-                                    + Duration::from_secs(self.cfg.retry_secs),
-                            );
+                            retry_at = Some(Instant::now() + secs(self.cfg.retry_secs));
                         }
                     }
                 }
@@ -593,7 +678,7 @@ impl Machine {
             Ok(Outcome::Provisioned) => Ok(()),
             // Logged out, and the PBX has no configuration for a phone
             // without a user: the phone waits for one.
-            Ok(Outcome::NeedUser) if self.user.is_none() => {
+            Ok(Outcome::NeedUser { .. }) if self.user.is_none() => {
                 self.save(|p| {
                     p.token.clear();
                     p.user.clear();
@@ -603,7 +688,7 @@ impl Machine {
                     .update::<Provisioning, _>(|p| p.assigned_user.clear());
                 Ok(())
             }
-            Ok(Outcome::NeedUser) => Err("the PBX needs a PIN for the user".to_string()),
+            Ok(Outcome::NeedUser { .. }) => Err("the PBX needs a PIN for the user".to_string()),
             Ok(Outcome::NeedServer) => Err("the phone has no PBX".to_string()),
             Err(f) => Err(match f.code {
                 Some(code) => format!("{} ({code})", f.reason),
@@ -639,8 +724,8 @@ impl Machine {
         });
     }
 
-    /// The server to use, and what discovery offers: DHCP option 66 in its
-    /// `sip:` form, then the mDNS answers.
+    /// The server to use, and what discovery offers
+    /// ([`discovery::candidates`]).
     ///
     /// Only a server the user named in this session (picked from the list
     /// or typed) or the saved one (the provisioning record's, written once
@@ -650,25 +735,16 @@ impl Machine {
     /// the user's choice, or by itself for a lone entry after stock's
     /// six-second countdown (`choosePbx.js`, `startSingleCountdown`).  So
     /// does a phone whose user canceled the contact with its server, with
-    /// the saved server listed first.
+    /// the saved server listed first.  A device without a server menu
+    /// uses the first server discovery offers instead of waiting.
     fn pick_server(&self) -> (Option<DiscoveredServer>, Vec<DiscoveredServer>) {
-        let mut found = Vec::new();
-        if let Some(o) = self
-            .option66
-            .as_deref()
-            .map(str::trim)
-            .filter(|o| o.starts_with("sip:") || o.starts_with("sips:"))
-        {
-            found.push(DiscoveredServer {
-                source: DiscoverySource::DhcpOption66,
-                name: o.to_string(),
-                address: o.to_string(),
-            });
-        }
-        found.extend(self.mdns.iter().cloned());
+        let mut found = self.found.clone();
         if let Some(m) = &self.manual {
             // A pick from the list stays what discovery said it was.
-            let picked = found.iter().find(|f| f.address == *m).cloned();
+            let picked = found
+                .iter()
+                .find(|f| discovery::same(&f.address, m))
+                .cloned();
             let server = picked.unwrap_or_else(|| DiscoveredServer {
                 source: DiscoverySource::Manual,
                 name: m.clone(),
@@ -685,12 +761,18 @@ impl Machine {
             };
             // After a cancel, the saved server is one of the choices.
             if self.choosing {
-                if !found.iter().any(|f| f.address == saved.address) {
+                if !found
+                    .iter()
+                    .any(|f| discovery::same(&f.address, &saved.address))
+                {
                     found.insert(0, saved);
                 }
                 return (None, found);
             }
             return (Some(saved), found);
+        }
+        if !self.cfg.server_menu && !self.choosing {
+            return (found.first().cloned(), found);
         }
         (None, found)
     }
@@ -718,8 +800,11 @@ impl Machine {
             }
             log::warn!("dpma: the saved identity key is unreadable; minting a new identity");
         }
-        let id = PhoneIdentity::generate()
-            .map_err(|e| fail(format!("cannot mint an identity: {}", e.message())))?;
+        let mut minted = None;
+        (self.blocking)(&mut || minted = Some(self.mint()));
+        let id = minted
+            .expect("the blocking hook runs its work")
+            .map_err(|e| fail(format!("cannot mint an identity: {e}")))?;
         let key = id
             .private_key
             .to_pkcs1_der()
@@ -732,6 +817,30 @@ impl Machine {
             saved.dpma_certificate_der = certificate.clone();
         });
         Ok(id)
+    }
+
+    /// A new identity, as Digium phones mint theirs, from
+    /// [`DpmaConfig::fill_random`] and dated by the wall clock.
+    fn mint(&self) -> Result<PhoneIdentity, String> {
+        use dpma_proto::cert::phone::{VALIDITY, phone_ca_key, phone_ca_subject};
+        let Some(fill) = self.cfg.fill_random else {
+            #[cfg(feature = "std")]
+            return PhoneIdentity::generate().map_err(|e| e.message().to_owned());
+            #[cfg(not(feature = "std"))]
+            return Err("no random source".into());
+        };
+        let now = match clock::unix_secs() {
+            0 => NO_CLOCK_UNIX,
+            n => n,
+        };
+        let now = core::time::Duration::from_secs(now);
+        PhoneIdentity::generate_with(
+            &mut FillRng(fill),
+            now,
+            now + VALIDITY,
+            Some((phone_ca_key(), phone_ca_subject())),
+        )
+        .map_err(|e| e.message().to_owned())
     }
 
     /// The Handshake: the certificate-chain form first, and the phone's
@@ -821,6 +930,14 @@ impl Machine {
             };
             self.store
                 .update::<Provisioning, _>(|p| p.discovered = found);
+            if self.server.as_ref() != Some(&server) {
+                log::info!(
+                    "dpma: using {} ({}, from {:?})",
+                    server.address,
+                    server.name,
+                    server.source
+                );
+            }
             let server_uri = sip_uri(&server.address);
             self.link.set_server(&server_uri);
             self.server = Some(server.clone());
@@ -935,37 +1052,14 @@ impl Machine {
             let need_cfg = has(&token_reqs, "configpass");
             let pass = self.pin.clone().or(saved_user_pass.clone());
             let cfg_pass = self.pin.clone().or(saved_cfg_pass.clone());
-            let missing = (need_user && user.is_empty())
+            let by_mac = self.cfg.match_by_mac && user.is_empty() && !need_pass && !need_cfg;
+            let missing = (need_user && user.is_empty() && !by_mac)
                 || (need_pass && pass.is_none())
                 || (need_cfg && cfg_pass.is_none());
             if missing {
-                // Offer the user list when the server gives one out.
-                let mut users = Vec::new();
-                let can_list = match userlist_reqs.as_str() {
-                    "disabled" => false,
-                    "configpass" => cfg_pass.is_some(),
-                    _ => true,
-                };
-                if can_list {
-                    let cp = cfg_pass.clone();
-                    match self
-                        .link
-                        .request(types::USERLIST_REQUEST, Vec::new(), |r| {
-                            if let Some(p) = cp {
-                                r.config_password = p.into_bytes();
-                            }
-                        })
-                        .await
-                    {
-                        Ok(r) if r.error == 0 => {
-                            users = parse_users(&body_of(&r), need_pass || need_cfg)
-                        }
-                        Ok(r) => log::info!("dpma: no user list: error {}", r.error),
-                        Err(e) => log::info!("dpma: no user list: {e}"),
-                    }
-                }
-                self.store.update::<Provisioning, _>(|p| p.users = users);
-                return Ok(Outcome::NeedUser);
+                self.offer_users(&userlist_reqs, cfg_pass, need_pass || need_cfg)
+                    .await;
+                return Ok(Outcome::NeedUser { retry: false });
             }
             let (u, p, c) = (user.clone(), pass.clone(), cfg_pass.clone());
             let resp = self
@@ -981,6 +1075,14 @@ impl Machine {
                     wire::advertise(r);
                 })
                 .await?;
+            if by_mac && resp.error != 0 && resp.error != errors::msg::SESSION_TIMEOUT {
+                log::info!(
+                    "dpma: no phone section for this MAC ({}); waiting for a user",
+                    resp.error
+                );
+                self.offer_users(&userlist_reqs, cfg_pass, false).await;
+                return Ok(Outcome::NeedUser { retry: true });
+            }
             if resp.error != 0 {
                 // Wrong PIN or user: ask again rather than looping.
                 self.pin = None;
@@ -1072,6 +1174,21 @@ impl Machine {
         let md5 = unhex(&header_text(&resp, headers::MD5))
             .filter(|d| !d.is_empty())
             .unwrap_or_else(|| Md5::digest(body_of(&resp)).to_vec());
+        if let Some(max) = self.cfg.max_record {
+            use buffa::Message as _;
+            let mut record = self.saved();
+            record.config = config.clone().into();
+            record.config_md5 = md5.clone();
+            let len = record.encoded_len() as usize;
+            if len > max {
+                return Err(Fail {
+                    reason: format!("the configuration takes {len} bytes; the device keeps {max}"),
+                    code: None,
+                    retry: false,
+                    cause: Cause::TooLarge,
+                });
+            }
+        }
         self.phase(ProvisionPhase::Applying);
         self.sink.apply(config, md5.clone()).map_err(|e| Fail {
             reason: format!("cannot apply the configuration: {e}"),
@@ -1082,12 +1199,39 @@ impl Machine {
         // The setting in effect with this configuration: a configuration
         // can set it and offer firmware at once.
         if let Some(ignore) = self.sink.ignore_provisioned_firmware() {
-            self.firmware.ignore.store(ignore, Ordering::SeqCst);
+            self.shared.firmware.ignore.store(ignore, Ordering::SeqCst);
         }
         self.check_firmware();
         self.done(&user, &hex(&md5));
         self.start_resources();
         Ok(Outcome::Provisioned)
+    }
+
+    /// Lists the server's users in the state, when the server gives the
+    /// list out.
+    async fn offer_users(&self, userlist_reqs: &str, cfg_pass: Option<String>, needs_pin: bool) {
+        let mut users = Vec::new();
+        let can_list = match userlist_reqs {
+            "disabled" => false,
+            "configpass" => cfg_pass.is_some(),
+            _ => true,
+        };
+        if can_list {
+            match self
+                .link
+                .request(types::USERLIST_REQUEST, Vec::new(), |r| {
+                    if let Some(p) = cfg_pass {
+                        r.config_password = p.into_bytes();
+                    }
+                })
+                .await
+            {
+                Ok(r) if r.error == 0 => users = parse_users(&body_of(&r), needs_pin),
+                Ok(r) => log::info!("dpma: no user list: error {}", r.error),
+                Err(e) => log::info!("dpma: no user list: {e}"),
+            }
+        }
+        self.store.update::<Provisioning, _>(|p| p.users = users);
     }
 
     fn firmware_policy(&self) -> crate::firmware::Policy {
@@ -1103,82 +1247,43 @@ impl Machine {
     }
 
     fn stop_resources(&mut self) {
-        if let Some(task) = self.resource_task.take() {
-            task.abort();
-        }
+        self.jobs.resources.signal(crate::resources::Order::Stop);
     }
 
-    /// Fetches the files the configuration in effect names, off this task:
-    /// the session stays free for pushes and app requests meanwhile.
+    /// Fetches the files the configuration in effect names, beside the
+    /// machine: the session stays free for pushes and app requests
+    /// meanwhile.
     fn start_resources(&mut self) {
-        self.stop_resources();
-        let wanted = self.sink.wanted_resources();
         let Some(files) = self.sink.files() else {
+            self.stop_resources();
             return;
         };
-        let sink = self.sink.clone();
-        let fetch = Fetcher {
-            link: self.link.clone(),
-            http: match self.firmware.http.lock().unwrap().clone() {
-                Some(source) => source,
-                None => Arc::new(crate::fetch::HttpSource::new()),
-            },
+        self.jobs.resources.signal(crate::resources::Order::Start {
+            wanted: self.sink.wanted_resources(),
+            files,
             user_agent: self.firmware_policy().user_agent(),
-        };
-        self.resource_task = Some(tokio::spawn(async move {
-            let report = resources::sync(&wanted, &files, &fetch).await;
-            if report.fetched + report.matched + report.failed + report.removed > 0 {
-                log::info!(
-                    "dpma: provisioned files: {} downloaded, {} unchanged by digest, {} failed, {} removed",
-                    report.fetched,
-                    report.matched,
-                    report.failed,
-                    report.removed
-                );
-            }
-            if report.changed {
-                sink.resources_changed();
-            }
-        }));
+        });
     }
 
     /// Compares the firmware the configuration in effect provisions with
-    /// the running image and installs it when they differ.  Runs on its own
-    /// thread: the download and the flash write take minutes.
+    /// the installed images and installs it when it is not among them.
+    /// Runs beside the machine: the download and the flash write take
+    /// minutes.
     fn check_firmware(&self) {
         let firmwares = self.sink.firmwares();
-        let policy = self.firmware_policy();
         let (own, public) = crate::firmware::entries(&firmwares);
-        let offered = crate::firmware::select(&own, &public, &policy.model).map(|p| p.version);
+        let model = self.cfg.user_agent.split_whitespace().nth(1).unwrap_or("");
+        let offered = crate::firmware::select(&own, &public, model).map(|p| p.version);
         self.store
             .update::<Provisioning, _>(|p| p.offered_firmware = offered.clone());
-        if self.firmware.ignore.load(Ordering::SeqCst) {
+        if self.shared.firmware.ignore.load(Ordering::SeqCst) {
             if let Some(version) = offered {
                 log::info!(
                     "dpma: ignoring provisioned firmware {version} (provisioning.ignore_firmware is set)"
                 );
             }
-            return;
-        }
-        let Some((source, installer)) = self.firmware.parts.lock().unwrap().clone() else {
-            log::debug!("dpma: no firmware updater; provisioned firmware is not acted on");
-            return;
-        };
-        let runner = crate::firmware::Runner {
-            store: self.store.clone(),
-            policy,
-            attempt_file: self.files.firmware_attempt.clone(),
-            source,
-            installer,
-            running: self.firmware.running.clone(),
-        };
-        let spawned = std::thread::Builder::new()
-            .name("firmware".into())
-            .spawn(move || {
-                runner.run(&firmwares);
-            });
-        if let Err(e) = spawned {
-            log::error!("dpma: cannot start the firmware check: {e}");
+        } else {
+            self.jobs.firmware.signal(firmwares);
         }
     }
 
@@ -1191,46 +1296,6 @@ impl Machine {
             p.last_success_unix = Some(clock::unix_secs());
             p.users.clear();
         });
-    }
-}
-
-/// Resource downloads: FileRequests on the session, and HTTP through the
-/// blocking client on a thread of its own.
-struct Fetcher {
-    link: Arc<Link>,
-    http: Arc<dyn crate::firmware::FirmwareSource>,
-    user_agent: String,
-}
-
-#[async_trait::async_trait]
-impl resources::Fetch for Fetcher {
-    async fn file(&self, name: &str) -> Result<Vec<u8>, DpmaError> {
-        self.link.file(name).await
-    }
-
-    async fn contact_list(&self, name: &str) -> Result<Vec<u8>, DpmaError> {
-        self.link.contact_list(name).await
-    }
-
-    async fn http(&self, url: &str, max: usize) -> Result<Vec<u8>, String> {
-        use std::io::Read;
-        let (http, url, user_agent) = (self.http.clone(), url.to_string(), self.user_agent.clone());
-        tokio::task::spawn_blocking(move || {
-            let body = http.open(&url, &user_agent).map_err(|e| match e.status {
-                Some(status) => format!("HTTP {status}: {}", e.message),
-                None => e.message,
-            })?;
-            let mut data = Vec::new();
-            body.take(max as u64 + 1)
-                .read_to_end(&mut data)
-                .map_err(|e| e.to_string())?;
-            if data.len() > max {
-                return Err(format!("more than the {max} bytes allowed"));
-            }
-            Ok(data)
-        })
-        .await
-        .map_err(|e| e.to_string())?
     }
 }
 
@@ -1260,6 +1325,7 @@ fn parse_users(body: &[u8], needs_pin: bool) -> Vec<ProvisionUser> {
                         id,
                         name,
                         needs_pin,
+                        assigned: u.get("assigned").map(text).as_deref() == Some("1"),
                     }
                 })
                 .filter(|u| !u.id.is_empty())
@@ -1274,12 +1340,18 @@ mod tests {
 
     #[test]
     fn users_json() {
-        let u = parse_users(br#"{"users":[{"extension":"100","name":"Desk","assigned":"0"},{"extension":101,"name":""}]}"#, true);
+        let u = parse_users(br#"{"users":[{"extension":"100","name":"Desk","assigned":"0"},{"extension":101,"name":"","assigned":"1"}]}"#, true);
         assert_eq!(u.len(), 2);
         assert_eq!(
-            (u[0].id.as_str(), u[0].name.as_str(), u[0].needs_pin),
-            ("100", "Desk", true)
+            (
+                u[0].id.as_str(),
+                u[0].name.as_str(),
+                u[0].needs_pin,
+                u[0].assigned
+            ),
+            ("100", "Desk", true, false)
         );
+        assert!(u[1].assigned);
         assert_eq!((u[1].id.as_str(), u[1].name.as_str()), ("101", "101"));
         assert!(parse_users(b"not json", false).is_empty());
     }

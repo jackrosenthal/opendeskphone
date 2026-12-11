@@ -578,10 +578,10 @@ fn map_config(
     };
     cfg.ipv6_preferred = n.ipv6_preferred;
     let t = merged.time();
-    cfg.ntp.enabled = !t.time_source.eq_ignore_ascii_case("manual");
-    cfg.ntp.server = Some(t.ntp_server).filter(|s| !s.is_empty());
+    cfg.ntp.enabled = t.ntp_enabled();
+    cfg.ntp.resync = t.ntp_resync();
+    cfg.ntp.server = Some(t.ntp_server);
     cfg.ntp.prefer_option42 = t.ntp_prefer_option42;
-    cfg.ntp.resync = Duration::from_secs(t.ntp_resync_secs as u64);
     cfg
 }
 

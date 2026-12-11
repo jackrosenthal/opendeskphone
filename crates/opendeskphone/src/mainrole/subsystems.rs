@@ -182,24 +182,23 @@ pub async fn start(ctx: &Context, opts: &Options) {
     trust::start(ctx, config.clone(), &hub);
 
     // 8. opendeskphone-sip and opendeskphone-dpma: accounts, provisioning.
-    let telephony = telephony::start(ctx, config.clone(), &hub, net.clone(), audio.clone());
-    // Provisioned firmware: downloaded over HTTP(S) and written by the
-    // updater.  The DPMA client does not exist yet (it starts once the
-    // phone has an address and SIP runs), so the updater is handed over
-    // when it does, before its first provisioning pass.  (Without a
-    // configuration there is no DPMA client at all.)  An HTTPS server is
-    // checked against the trust bundle, like every other download.
-    if let (Some(mtd), Some(config)) = (firmware_mtd, config.clone()) {
-        let source = provisioning::http_source(&net, config);
-        let installer = opendeskphone_dpma::install::MtdInstaller {
-            mtd,
-            model: super::state_model(ctx.model),
-            cmdline: std::fs::read_to_string("/proc/cmdline").unwrap_or_default(),
-            own_dir: ctx.paths.own_dir(),
-            store: ctx.store.clone(),
-        };
-        telephony.when_dpma(move |dpma| dpma.set_firmware_updater(source, Arc::new(installer)));
-    }
+    // Provisioned firmware is downloaded over HTTP(S) and written by the
+    // updater.  (Without a configuration there is no DPMA client at all.)
+    let installer = firmware_mtd.map(|mtd| opendeskphone_dpma::install::MtdInstaller {
+        mtd,
+        model: super::state_model(ctx.model),
+        cmdline: std::fs::read_to_string("/proc/cmdline").unwrap_or_default(),
+        own_dir: ctx.paths.own_dir(),
+        store: ctx.store.clone(),
+    });
+    let telephony = telephony::start(
+        ctx,
+        config.clone(),
+        &hub,
+        net.clone(),
+        audio.clone(),
+        installer,
+    );
 
     remote::register(ctx, ui.as_ref().map(|u| u.tap.clone()));
 

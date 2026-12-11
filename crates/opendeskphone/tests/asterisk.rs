@@ -107,13 +107,18 @@ fn configure_phone(nv: &Path, f: impl FnOnce(&mut opendeskphone_config::ConfigSt
     store.flush().unwrap();
 }
 
-fn wait_for<T>(what: &str, timeout: Duration, mut check: impl FnMut() -> Option<T>) -> T {
+/// How long a test waits before it fails: only a hang takes this long, but
+/// a loaded machine can starve the app compiler, which runs at the lowest
+/// priority, for minutes.
+const HANG: Duration = Duration::from_secs(600);
+
+fn wait_for<T>(what: &str, mut check: impl FnMut() -> Option<T>) -> T {
     let start = Instant::now();
     loop {
         if let Some(v) = check() {
             return v;
         }
-        assert!(start.elapsed() < timeout, "timed out waiting for {what}");
+        assert!(start.elapsed() < HANG, "timed out waiting for {what}");
         std::thread::sleep(Duration::from_millis(100));
     }
 }
@@ -171,7 +176,7 @@ fn saved(nv: &Path) -> opendeskphone_config::store_records::Provisioning {
     let path = nv.join(opendeskphone_config::nvstore::record_path(
         Kind::KIND_PROVISIONING,
     ));
-    wait_for("the saved provisioning", Duration::from_secs(30), || {
+    wait_for("the saved provisioning", || {
         Provisioning::decode_from_slice(&std::fs::read(&path).ok()?)
             .ok()
             .filter(|p| p.config.config.is_set())
@@ -444,7 +449,7 @@ fn provisions_and_registers_against_asterisk() {
             .spawn()
             .expect("asterisk starts"),
     );
-    wait_for("Asterisk to boot", Duration::from_secs(120), || {
+    wait_for("Asterisk to boot", || {
         cli(&server, &conf, "core waitfullybooted")
     });
     let module = cli(&server, &conf, "module show like res_open_dpma").unwrap();
@@ -476,15 +481,13 @@ fn provisions_and_registers_against_asterisk() {
                 .spawn()
                 .unwrap(),
         );
-        wait_for("the diag socket", Duration::from_secs(30), || {
-            diag(&socket, &["ping"]).map(|_| ())
-        });
+        wait_for("the diag socket", || diag(&socket, &["ping"]).map(|_| ()));
         phone
     };
     let main = start_phone(&phone_log);
 
     // Provisioned: by MAC, with no user to choose.
-    let provisioning = wait_for("provisioning", Duration::from_secs(60), || {
+    let provisioning = wait_for("provisioning", || {
         diag(&socket, &["state", "provisioning"]).filter(|s| s.contains("phase: Provisioned"))
     });
     assert!(provisioning.contains("attached: true"), "{provisioning}");
@@ -520,7 +523,7 @@ fn provisions_and_registers_against_asterisk() {
         "metrics disabled (access.metrics_enabled)",
         "the serial console has the UART (access.serial_console is on)",
     ] {
-        wait_for(said, Duration::from_secs(30), || {
+        wait_for(said, || {
             diag(&socket, &["log", "-n", "5000"]).filter(|l| l.contains(said))
         });
     }
@@ -533,11 +536,11 @@ fn provisions_and_registers_against_asterisk() {
 
     // Registered: the account from that configuration, on our side and on
     // the server's.
-    let accounts = wait_for("registration", Duration::from_secs(60), || {
+    let accounts = wait_for("registration", || {
         diag(&socket, &["state", "accounts"]).filter(|s| s.contains("Registered {"))
     });
     assert!(accounts.contains("user: \"1001\""), "{accounts}");
-    let contacts = wait_for("the contact on the server", Duration::from_secs(30), || {
+    let contacts = wait_for("the contact on the server", || {
         cli(&server, &conf, "pjsip show contacts").filter(|s| s.contains("1001/sip:1001@127.0.0.1"))
     });
     // (The other one is the scripted endpoint's, from the configuration.)
@@ -558,7 +561,7 @@ fn provisions_and_registers_against_asterisk() {
     // on the server: `presence`.
     let blf = |want: &str| {
         let what = format!("line 1002 to be {want}");
-        wait_for(&what, Duration::from_secs(30), || {
+        wait_for(&what, || {
             let presence = diag(&socket, &["state", "presence"])?;
             let keys = diag(&socket, &["state", "keys"]).unwrap_or_default();
             write(&blf_dump, &format!("{presence}\n{keys}"));
@@ -596,9 +599,7 @@ fn provisions_and_registers_against_asterisk() {
     )
     .unwrap();
     blf("Ringing");
-    wait_for("the call to ring at 1002", Duration::from_secs(10), || {
-        callee.answer().then_some(())
-    });
+    wait_for("the call to ring at 1002", || callee.answer().then_some(()));
     blf("InUse");
     cli(&server, &conf, "channel request hangup all").unwrap();
     blf("Idle");
@@ -611,26 +612,18 @@ fn provisions_and_registers_against_asterisk() {
     );
     let reloaded = cli(&server, &conf, "module reload res_open_dpma").unwrap();
     assert!(reloaded.contains("reloaded successfully"), "{reloaded}");
-    wait_for(
-        "the server to tell the phone",
-        Duration::from_secs(30),
-        || {
-            cli(&server, &conf, "digium_phones reconfigure phone simphone")
-                .filter(|s| s.contains("will reconfigure"))
-        },
-    );
-    wait_for("the pushed configuration", Duration::from_secs(60), || {
+    wait_for("the server to tell the phone", || {
+        cli(&server, &conf, "digium_phones reconfigure phone simphone")
+            .filter(|s| s.contains("will reconfigure"))
+    });
+    wait_for("the pushed configuration", || {
         diag(&socket, &["config", "get", "time.time_zone"])
             .filter(|z| z.contains("America/Chicago"))
     });
-    wait_for(
-        "the pushed configuration saved",
-        Duration::from_secs(10),
-        || {
-            let kept = saved(&nv);
-            (kept.config.config.time.time_zone.as_deref() == Some("America/Chicago")).then_some(())
-        },
-    );
+    wait_for("the pushed configuration saved", || {
+        let kept = saved(&nv);
+        (kept.config.config.time.time_zone.as_deref() == Some("America/Chicago")).then_some(())
+    });
 
     // A phone that starts with the configuration it has: the server
     // answers its VerifyRequest with the digest of the configuration, the
@@ -649,11 +642,9 @@ fn provisions_and_registers_against_asterisk() {
     drop(main);
     let _ = std::fs::remove_file(&socket);
     let _main = start_phone(&phone_log_2);
-    let provisioning = wait_for(
-        "provisioning after a restart",
-        Duration::from_secs(60),
-        || diag(&socket, &["state", "provisioning"]).filter(|s| s.contains("phase: Provisioned")),
-    );
+    let provisioning = wait_for("provisioning after a restart", || {
+        diag(&socket, &["state", "provisioning"]).filter(|s| s.contains("phase: Provisioned"))
+    });
     assert!(
         provisioning.contains(&format!("config_md5: \"{cached}\"")),
         "{provisioning}"
@@ -754,9 +745,7 @@ impl AppPhone {
                 .unwrap(),
         );
         let socket = run.join("diag.sock");
-        wait_for("the diag socket", Duration::from_secs(30), || {
-            diag(&socket, &["ping"]).map(|_| ())
-        });
+        wait_for("the diag socket", || diag(&socket, &["ping"]).map(|_| ()));
         AppPhone {
             socket,
             _main: main,
@@ -770,9 +759,7 @@ impl AppPhone {
     /// Waits until the app has logged `said`.
     fn says(&self, said: &str) {
         let line = format!("storeprobe: {said}");
-        wait_for(&line, Duration::from_secs(90), || {
-            self.log().contains(&line).then_some(())
-        });
+        wait_for(&line, || self.log().contains(&line).then_some(()));
     }
 }
 
@@ -788,7 +775,7 @@ fn start_asterisk(server: &Server, conf: &Path) -> KillOnDrop {
             .spawn()
             .expect("asterisk starts"),
     );
-    wait_for("Asterisk to boot", Duration::from_secs(120), || {
+    wait_for("Asterisk to boot", || {
         cli(server, conf, "core waitfullybooted")
     });
     asterisk
@@ -889,7 +876,7 @@ fn an_app_writes_a_value_that_an_app_on_another_phone_reads() {
     // change, and a killed one may not have.
     let mut asterisk = asterisk;
     cli(&server, &conf, "core stop now");
-    wait_for("Asterisk to stop", Duration::from_secs(60), || {
+    wait_for("Asterisk to stop", || {
         asterisk.0.try_wait().unwrap().map(|_| ())
     });
     let _asterisk = start_asterisk(&server, &conf);

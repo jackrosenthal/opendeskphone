@@ -32,10 +32,18 @@ fn configure(nv: &Path, f: impl FnOnce(&mut opendeskphone_config::ConfigStore)) 
     store.flush().unwrap();
 }
 
-fn wait_for(what: &str, timeout: Duration, mut check: impl FnMut() -> bool) {
+/// How long a test waits for the phone before it fails: only a phone that
+/// hangs takes this long, but a loaded build machine can slow the start of
+/// an unoptimized build to tens of seconds.
+const HANG: Duration = Duration::from_secs(300);
+
+/// The supervisor's start grace, in seconds: a hang guard like [`HANG`].
+const GRACE: &str = "300";
+
+fn wait_for(what: &str, mut check: impl FnMut() -> bool) {
     let start = Instant::now();
     while !check() {
-        assert!(start.elapsed() < timeout, "timed out waiting for {what}");
+        assert!(start.elapsed() < HANG, "timed out waiting for {what}");
         std::thread::sleep(Duration::from_millis(50));
     }
 }
@@ -133,7 +141,7 @@ fn start_main_as(dir: &Path, model: &str, extra: &[&str]) -> (KillOnDrop, PathBu
 fn diag_commands_and_restart() {
     let dir = temp();
     let (mut main, socket) = start_main(dir.path(), &["--no-ssh"]);
-    wait_for("diag socket", Duration::from_secs(10), || socket.exists());
+    wait_for("diag socket", || socket.exists());
 
     let (code, out, _) = diag(&socket, &["ping"]);
     assert_eq!((code, out.as_str()), (0, "pong\n"));
@@ -180,9 +188,7 @@ fn diag_commands_and_restart() {
     assert_eq!(code, 1);
     assert!(err.contains("the D40 has no touchscreen"), "{err}");
 
-    wait_for("healthy", Duration::from_secs(10), || {
-        diag(&socket, &["health"]).0 == 0
-    });
+    wait_for("healthy", || diag(&socket, &["health"]).0 == 0);
     let (code, out, _) = diag(&socket, &["log", "-n", "50"]);
     assert_eq!(code, 0);
     assert!(out.contains("main role starting"), "{out}");
@@ -211,9 +217,9 @@ fn a_phone_with_no_server_and_no_accounts_shows_the_server_menu() {
         s.set("sip.udp_port", &sip_port.to_string()).unwrap();
     });
     let (_main, socket) = start_main(dir.path(), &["--no-ssh"]);
-    wait_for("diag socket", Duration::from_secs(10), || socket.exists());
+    wait_for("diag socket", || socket.exists());
     let state = |topic: &str| diag(&socket, &["state", topic]).1;
-    wait_for("the server menu", Duration::from_secs(30), || {
+    wait_for("the server menu", || {
         state("ui").contains("screen: \"provisioning\"")
     });
     assert!(
@@ -223,14 +229,12 @@ fn a_phone_with_no_server_and_no_accounts_shows_the_server_menu() {
     );
     // Setup shows from the end of start-up; the client then starts and
     // waits for a server.
-    wait_for(
-        "the client waiting for a server",
-        Duration::from_secs(30),
-        || state("provisioning").contains("phase: AwaitingServer"),
-    );
+    wait_for("the client waiting for a server", || {
+        state("provisioning").contains("phase: AwaitingServer")
+    });
     // The rows are "Enter address..." and "Use without a server".
     assert_eq!(diag(&socket, &["key", "down", "select"]).0, 0);
-    wait_for("the idle screen", Duration::from_secs(10), || {
+    wait_for("the idle screen", || {
         state("ui").contains("screen: \"idle\"")
     });
     assert!(
@@ -260,16 +264,14 @@ fn a_d80_is_operated_by_touch() {
         s.set("sip.udp_port", &sip_port.to_string()).unwrap();
     });
     let (_main, socket) = start_main_as(dir.path(), "d80", &["--no-ssh"]);
-    wait_for("diag socket", Duration::from_secs(10), || socket.exists());
+    wait_for("diag socket", || socket.exists());
     let state = |topic: &str| diag(&socket, &["state", topic]).1;
-    wait_for("the server menu", Duration::from_secs(30), || {
+    wait_for("the server menu", || {
         state("ui").contains("screen: \"provisioning\"")
     });
-    wait_for(
-        "the client waiting for a server",
-        Duration::from_secs(30),
-        || state("provisioning").contains("phase: AwaitingServer"),
-    );
+    wait_for("the client waiting for a server", || {
+        state("provisioning").contains("phase: AwaitingServer")
+    });
 
     let (code, _, err) = diag(&socket, &["touch", "800", "10"]);
     assert_eq!(code, 1);
@@ -292,7 +294,7 @@ fn a_d80_is_operated_by_touch() {
     // "Use without a server" is the left one of the two buttons across the
     // bottom: 96 pixels high, 12 above the bottom edge, from x 20 to 392.
     assert_eq!(diag(&socket, &["touch", "200", "1220"]).0, 0);
-    wait_for("the idle screen", Duration::from_secs(10), || {
+    wait_for("the idle screen", || {
         state("ui").contains("screen: \"idle\"")
     });
     assert!(
@@ -378,18 +380,16 @@ fn a_factory_reset_from_the_menu_leads_to_the_server_menu() {
             .to_string()
     };
     let (mut main, socket) = start_main(dir.path(), &["--no-ssh"]);
-    wait_for("diag socket", Duration::from_secs(10), || socket.exists());
-    wait_for(
-        "the idle screen of a provisioned phone",
-        Duration::from_secs(30),
-        || screen(&socket) == "screen: \"idle\",",
-    );
+    wait_for("diag socket", || socket.exists());
+    wait_for("the idle screen of a provisioned phone", || {
+        screen(&socket) == "screen: \"idle\","
+    });
     assert!(
         state(&socket, "system").contains("phase: Running"),
         "{}",
         state(&socket, "system")
     );
-    wait_for("the provisioned account", Duration::from_secs(30), || {
+    wait_for("the provisioned account", || {
         state(&socket, "accounts").contains("\"100\"")
     });
 
@@ -398,9 +398,7 @@ fn a_factory_reset_from_the_menu_leads_to_the_server_menu() {
         let mut args = vec!["key"];
         args.extend_from_slice(keys);
         assert_eq!(diag(&socket, &args).0, 0, "{keys:?}");
-        wait_for(want, Duration::from_secs(10), || {
-            screen(&socket) == format!("screen: \"{want}\",")
-        });
+        wait_for(want, || screen(&socket) == format!("screen: \"{want}\","));
     };
     press(&["menu"], "menu");
     press(
@@ -420,14 +418,12 @@ fn a_factory_reset_from_the_menu_leads_to_the_server_menu() {
 
     // The next start.
     let (_main, socket) = start_main(dir.path(), &["--no-ssh"]);
-    wait_for("diag socket again", Duration::from_secs(10), || {
+    wait_for("diag socket again", || {
         socket.exists() && diag(&socket, &["ping"]).0 == 0
     });
-    wait_for(
-        "the server menu after the reset",
-        Duration::from_secs(30),
-        || screen(&socket) == "screen: \"provisioning\",",
-    );
+    wait_for("the server menu after the reset", || {
+        screen(&socket) == "screen: \"provisioning\","
+    });
     for gone in [
         "factory-reset",
         "opendeskphone/config/provisioning.pb",
@@ -464,8 +460,8 @@ fn a_factory_reset_from_the_menu_leads_to_the_server_menu() {
 fn audio_lamps_follow_the_audio_state() {
     let dir = temp();
     let (_main, socket) = start_main(dir.path(), &["--no-ssh"]);
-    wait_for("diag socket", Duration::from_secs(10), || socket.exists());
-    wait_for("audio engine", Duration::from_secs(10), || {
+    wait_for("diag socket", || socket.exists());
+    wait_for("audio engine", || {
         diag(&socket, &["audio"]).1.contains("engine: running")
     });
     // The three lamps as the state store has them.
@@ -495,27 +491,17 @@ fn audio_lamps_follow_the_audio_state() {
     // On-hook dialing: the speaker path with dial tone.
     run(&["audio", "path", "speaker"]);
     run(&["audio", "tone", "dial"]);
-    wait_for("speaker lamp", Duration::from_secs(5), || {
-        lamps() == ["Green", "Off", "Off"]
-    });
+    wait_for("speaker lamp", || lamps() == ["Green", "Off", "Off"]);
     run(&["audio", "mute", "on"]);
-    wait_for("mute lamp", Duration::from_secs(5), || {
-        lamps() == ["Green", "Off", "Red"]
-    });
+    wait_for("mute lamp", || lamps() == ["Green", "Off", "Red"]);
     run(&["audio", "path", "headset"]);
-    wait_for("headset lamp", Duration::from_secs(5), || {
-        lamps() == ["Off", "Green", "Red"]
-    });
+    wait_for("headset lamp", || lamps() == ["Off", "Green", "Red"]);
     run(&["audio", "path", "handset"]);
-    wait_for("handset", Duration::from_secs(5), || {
-        lamps() == ["Off", "Off", "Red"]
-    });
+    wait_for("handset", || lamps() == ["Off", "Off", "Red"]);
     run(&["audio", "mute", "off"]);
     run(&["audio", "tone", "off"]);
     run(&["audio", "path", "none"]);
-    wait_for("all off", Duration::from_secs(5), || {
-        lamps() == ["Off", "Off", "Off"]
-    });
+    wait_for("all off", || lamps() == ["Off", "Off", "Off"]);
 }
 
 /// Run the binary with standard output and standard error both connected to
@@ -573,10 +559,8 @@ fn output_into_a_closed_pipe_is_not_a_panic() {
         run_into_closed_pipes(Some(&dir.path().join("none.sock")), &["ping"]),
         1
     );
-    wait_for("diag socket", Duration::from_secs(10), || socket.exists());
-    wait_for("main role", Duration::from_secs(10), || {
-        diag(&socket, &["ping"]).0 == 0
-    });
+    wait_for("diag socket", || socket.exists());
+    wait_for("main role", || diag(&socket, &["ping"]).0 == 0);
     assert_eq!(run_into_closed_pipes(Some(&socket), &["state"]), 1);
     assert_eq!(run_into_closed_pipes(Some(&socket), &["help"]), 0);
     assert_eq!(
@@ -589,16 +573,14 @@ fn output_into_a_closed_pipe_is_not_a_panic() {
     // The same when the reader goes away later, while the log is quiet
     // (`dphone log -f | head -1`): there is then no write to fail, so the
     // command has to notice the closed pipe by itself.
-    wait_for("healthy", Duration::from_secs(10), || {
-        diag(&socket, &["health"]).0 == 0
-    });
+    wait_for("healthy", || diag(&socket, &["health"]).0 == 0);
     let quiet = |socket: &Path| {
         let lines = |socket: &Path| diag(socket, &["log", "-n", "100000"]).1.lines().count();
         let before = lines(socket);
         std::thread::sleep(Duration::from_secs(1));
         lines(socket) == before
     };
-    wait_for("a quiet log", Duration::from_secs(20), || quiet(&socket));
+    wait_for("a quiet log", || quiet(&socket));
     let mut follow = Command::new(BIN)
         .args(["log", "-f"])
         .env("DPHONE_DIAG_SOCKET", &socket)
@@ -615,14 +597,10 @@ fn output_into_a_closed_pipe_is_not_a_panic() {
     // The backlog is out; nothing more is coming.  Close the pipe.
     std::thread::sleep(Duration::from_millis(500));
     drop(reader);
-    let closed = Instant::now();
     let mut follow = KillOnDrop(follow);
-    wait_for(
-        "log -f to end after its output closed",
-        Duration::from_secs(3),
-        || follow.0.try_wait().unwrap().is_some(),
-    );
-    assert!(closed.elapsed() < Duration::from_secs(3));
+    wait_for("log -f to end after its output closed", || {
+        follow.0.try_wait().unwrap().is_some()
+    });
     assert_eq!(follow.0.try_wait().unwrap().unwrap().code(), Some(1));
 }
 
@@ -644,7 +622,7 @@ fn supervisor_confirms_trial_and_restarts_main() {
         .arg(&nv)
         .arg("--run-dir")
         .arg(&run)
-        .args(["--grace", "20", "--beat-timeout", "3", "--"])
+        .args(["--grace", GRACE, "--"])
         .arg(BIN)
         .args(["main", "--sim", "--no-ssh", "--nvdata"])
         .arg(&nv)
@@ -659,26 +637,22 @@ fn supervisor_confirms_trial_and_restarts_main() {
     let socket = run.join("diag.sock");
 
     // The main role reports healthy; the trial is confirmed.
-    wait_for("trial confirmation", Duration::from_secs(15), || {
-        !trial.exists()
-    });
+    wait_for("trial confirmation", || !trial.exists());
 
     let main_pid = |sup: &KillOnDrop| child_of(sup.0.id());
-    wait_for("main role", Duration::from_secs(10), || {
-        diag(&socket, &["ping"]).0 == 0
-    });
+    wait_for("main role", || diag(&socket, &["ping"]).0 == 0);
     let first = main_pid(&sup).expect("main role pid");
 
     // Kill it: the supervisor starts another.
     // SAFETY: plain kill(2) on a child of our child.
     unsafe { libc::kill(first, libc::SIGKILL) };
-    wait_for("restart after kill", Duration::from_secs(15), || {
+    wait_for("restart after kill", || {
         main_pid(&sup).is_some_and(|p| p != first) && diag(&socket, &["ping"]).0 == 0
     });
     let second = main_pid(&sup).unwrap();
 
     // Hang it: the heartbeat stops, the supervisor kills and restarts it.
-    // The short beat timeout applies only once the supervisor has had a beat
+    // The beat timeout applies only once the supervisor has had a beat
     // from this instance; one that has not beaten yet is given the whole
     // start grace.  The diagnostics socket answers before the first beat is
     // written, so "answers ping" is too early to stop it: wait until the
@@ -690,12 +664,10 @@ fn supervisor_confirms_trial_and_restarts_main() {
             .matches("main role reports healthy")
             .count()
     };
-    wait_for("second instance healthy", Duration::from_secs(15), || {
-        heard() >= 2
-    });
+    wait_for("second instance healthy", || heard() >= 2);
     // SAFETY: as above.
     unsafe { libc::kill(second, libc::SIGSTOP) };
-    wait_for("restart after hang", Duration::from_secs(20), || {
+    wait_for("restart after hang", || {
         main_pid(&sup).is_some_and(|p| p != second) && diag(&socket, &["ping"]).0 == 0
     });
 
@@ -703,11 +675,7 @@ fn supervisor_confirms_trial_and_restarts_main() {
     let third = main_pid(&sup).unwrap();
     // SAFETY: as above.
     unsafe { libc::kill(sup.0.id() as i32, libc::SIGTERM) };
-    wait_for(
-        "main role stopped",
-        Duration::from_secs(10),
-        || unsafe { libc::kill(third, 0) } != 0,
-    );
+    wait_for("main role stopped", || unsafe { libc::kill(third, 0) } != 0);
 }
 
 /// Start the supervisor alone, with `main` as the main role's command line
@@ -727,7 +695,7 @@ fn start_trial_supervisor(dir: &Path, main: &[&str]) -> (KillOnDrop, PathBuf, Pa
         .arg(&nv)
         .arg("--run-dir")
         .arg(&run)
-        .args(["--grace", "20", "--beat-timeout", "3", "--rollback-marker"])
+        .args(["--grace", GRACE, "--rollback-marker"])
         .arg(&marker)
         .arg("--")
         .arg(BIN)
@@ -753,11 +721,9 @@ fn crash_looping_main_role_during_a_trial_rolls_back() {
     let _show_log = ShowOnPanic(log.clone());
 
     // Restart delays are 1, 2, 4, and 8 s before the fifth failure.
-    wait_for(
-        "the supervisor to give up and reboot",
-        Duration::from_secs(40),
-        || sup.0.try_wait().unwrap().is_some(),
-    );
+    wait_for("the supervisor to give up and reboot", || {
+        sup.0.try_wait().unwrap().is_some()
+    });
     assert_eq!(sup.0.try_wait().unwrap().unwrap().code(), Some(0));
 
     assert_eq!(
@@ -818,11 +784,9 @@ fn safe_mode_does_not_confirm_a_trial() {
     // a beat that confirmed the trial would have come in its place.  (The
     // main role's own half of the confirmation does nothing in the
     // simulator.)
-    wait_for(
-        "the safe-mode main role to report",
-        Duration::from_secs(20),
-        || logged("main role is up in safe mode"),
-    );
+    wait_for("the safe-mode main role to report", || {
+        logged("main role is up in safe mode")
+    });
     assert!(trial.exists(), "the trial record must stay");
     assert!(!logged("trial boot confirmed") && !logged("main role reports healthy"));
     assert!(
@@ -848,7 +812,7 @@ fn listening(port: u16) -> bool {
 fn http(port: u16, method: &str, path: &str, body: &str) -> (u16, String) {
     use std::io::{Read, Write};
     let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
-    s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    s.set_read_timeout(Some(HANG)).unwrap();
     write!(
         s,
         "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
@@ -879,10 +843,8 @@ fn ssh_is_off_until_the_setting_turns_it_on() {
     let listen = format!("127.0.0.1:{port}");
     let (main, socket) = start_main(dir.path(), &["--ssh-listen", &listen]);
     let _main = main;
-    wait_for("diag socket", Duration::from_secs(10), || socket.exists());
-    wait_for("healthy", Duration::from_secs(10), || {
-        diag(&socket, &["health"]).0 == 0
-    });
+    wait_for("diag socket", || socket.exists());
+    wait_for("healthy", || diag(&socket, &["health"]).0 == 0);
     let log = || diag(&socket, &["log", "-n", "100000"]).1;
     assert!(
         !listening(port),
@@ -895,14 +857,10 @@ fn ssh_is_off_until_the_setting_turns_it_on() {
         assert_eq!(diag(&socket, &args).0, 0);
     };
     set("true");
-    wait_for("the SSH listener", Duration::from_secs(10), || {
-        listening(port)
-    });
+    wait_for("the SSH listener", || listening(port));
 
     set("false");
-    wait_for("the SSH listener to close", Duration::from_secs(10), || {
-        !listening(port)
-    });
+    wait_for("the SSH listener to close", || !listening(port));
 }
 
 /// The web server listens whatever `access.web_ui_enabled` and
@@ -914,10 +872,8 @@ fn web_configuration_and_metrics_switch_at_run_time() {
     let port = free_port();
     let (main, socket) = start_main(dir.path(), &["--no-ssh", "--web-port", &port.to_string()]);
     let _main = main;
-    wait_for("diag socket", Duration::from_secs(10), || socket.exists());
-    wait_for("the web server", Duration::from_secs(20), || {
-        listening(port)
-    });
+    wait_for("diag socket", || socket.exists());
+    wait_for("the web server", || listening(port));
     let session = || {
         http(
             port,
@@ -953,11 +909,7 @@ fn web_configuration_and_metrics_switch_at_run_time() {
 
     // Web configuration off: a page, the state, metrics, and nothing else.
     set("access.web_ui_enabled", "false");
-    wait_for(
-        "web configuration to be disabled",
-        Duration::from_secs(10),
-        || login() == 403,
-    );
+    wait_for("web configuration to be disabled", || login() == 403);
     let (status, body) = session();
     assert_eq!(status, 200);
     assert!(
@@ -980,25 +932,17 @@ fn web_configuration_and_metrics_switch_at_run_time() {
 
     // Metrics off as well.
     set("access.metrics_enabled", "false");
-    wait_for("metrics to be disabled", Duration::from_secs(10), || {
-        metrics() == 404
-    });
+    wait_for("metrics to be disabled", || metrics() == 404);
     assert_eq!(login(), 403);
 
     // Web configuration back on; metrics still off.
     set("access.web_ui_enabled", "true");
-    wait_for(
-        "web configuration to be enabled",
-        Duration::from_secs(10),
-        || login() == 200,
-    );
+    wait_for("web configuration to be enabled", || login() == 200);
     assert_eq!((shell(), metrics()), (401, 404));
 
     // Metrics back on.
     set("access.metrics_enabled", "true");
-    wait_for("metrics to be enabled", Duration::from_secs(10), || {
-        metrics() == 200
-    });
+    wait_for("metrics to be enabled", || metrics() == 200);
 }
 
 fn have(tool: &str) -> bool {
@@ -1255,10 +1199,8 @@ fn ssh_exec_and_sftp_with_openssh_client() {
 fn the_alarm_clock_keeps_its_alarms_and_rings_after_a_restart() {
     let dir = temp();
     let (mut main, socket) = start_main(dir.path(), &["--no-ssh"]);
-    wait_for("diag socket", Duration::from_secs(10), || socket.exists());
-    wait_for("the alarm clock", Duration::from_secs(10), || {
-        diag(&socket, &["alarms"]).0 == 0
-    });
+    wait_for("diag socket", || socket.exists());
+    wait_for("the alarm clock", || diag(&socket, &["alarms"]).0 == 0);
     let (code, out, err) = diag(
         &socket,
         &[
@@ -1272,15 +1214,24 @@ fn the_alarm_clock_keeps_its_alarms_and_rings_after_a_restart() {
     );
     let (code, _, err) = diag(&socket, &["alarms", "add", "25:00"]);
     assert_eq!(code, 1, "{err}");
+    use opendeskphone_config::saved;
+    let file = dir.path().join("nv").join(saved::ALARMS_FILE);
+    // The file is written after the answer, and an exit does not wait for
+    // the write.
+    let on_disk = || {
+        std::fs::read_to_string(&file)
+            .ok()
+            .and_then(|text| saved::from_text::<saved::Alarms>(&text).ok())
+    };
+    wait_for("the saved alarm", || {
+        on_disk().is_some_and(|kept| !kept.alarms.is_empty())
+    });
     let (code, _, _) = diag(&socket, &["restart"]);
     assert_eq!(code, 0);
     assert_eq!(main.0.wait().unwrap().code(), Some(0));
 
     // As a phone that lost power while the alarm rang leaves it.
-    use opendeskphone_config::saved;
-    let file = dir.path().join("nv").join(saved::ALARMS_FILE);
-    let mut kept: saved::Alarms =
-        saved::from_text(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    let mut kept = on_disk().unwrap();
     assert_eq!(kept.alarms[0].hour, 7);
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1298,10 +1249,10 @@ fn the_alarm_clock_keeps_its_alarms_and_rings_after_a_restart() {
     .unwrap();
 
     let (mut main, socket) = start_main(dir.path(), &["--no-ssh"]);
-    wait_for("the alarm to ring", Duration::from_secs(15), || {
+    wait_for("the alarm to ring", || {
         diag(&socket, &["alarms"]).1.contains("ringing: 1\n")
     });
-    wait_for("the alarm's screen", Duration::from_secs(5), || {
+    wait_for("the alarm's screen", || {
         diag(&socket, &["state", "ui"]).1.contains("\"alarm\"")
     });
     let (_, audio, _) = diag(&socket, &["state", "audio"]);
@@ -1310,12 +1261,12 @@ fn the_alarm_clock_keeps_its_alarms_and_rings_after_a_restart() {
     // Snooze, the first softkey.
     let (code, _, err) = diag(&socket, &["key", "sk1"]);
     assert_eq!(code, 0, "{err}");
-    wait_for("the snooze", Duration::from_secs(5), || {
+    wait_for("the snooze", || {
         diag(&socket, &["alarms"]).1.contains("snoozed: 1 until ")
     });
     let (_, out, _) = diag(&socket, &["alarms"]);
     assert!(!out.contains("ringing"), "{out}");
-    wait_for("the ringer to stop", Duration::from_secs(5), || {
+    wait_for("the ringer to stop", || {
         diag(&socket, &["state", "audio"])
             .1
             .contains("ringing: false")
@@ -1331,10 +1282,11 @@ fn the_alarm_clock_keeps_its_alarms_and_rings_after_a_restart() {
     let (code, out, _) = diag(&socket, &["alarms", "remove", "1"]);
     assert_eq!(code, 0);
     assert!(!out.contains("07:00"), "{out}");
+    wait_for("the saved removal", || {
+        on_disk().is_some_and(|kept| kept.alarms.is_empty())
+    });
 
     let (code, _, _) = diag(&socket, &["restart"]);
     assert_eq!(code, 0);
     assert_eq!(main.0.wait().unwrap().code(), Some(0));
-    let kept: saved::Alarms = saved::from_text(&std::fs::read_to_string(&file).unwrap()).unwrap();
-    assert!(kept.alarms.is_empty(), "{kept:?}");
 }

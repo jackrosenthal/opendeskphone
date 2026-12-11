@@ -413,6 +413,19 @@ fn update_flash(model: opendeskphone_state::Model) -> Result<Box<dyn Mtd>, Strin
     Ok(Box::new(mtd))
 }
 
+/// Streams `url` into `pipe`.
+fn download(url: &str, pipe: opendeskphone_dpma::install::Pipe) -> Result<(), String> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())?;
+    let user_agent = format!("opendeskphone-update/{}", env!("CARGO_PKG_VERSION"));
+    let net = opendeskphone_dpma::fetch::TokioNet::new();
+    runtime
+        .block_on(opendeskphone_dpma::fetch::get(&net, url, &user_agent, pipe))
+        .map_err(|e| format!("{url}: {}", e.message))
+}
+
 fn install(source: &Source, options: Options) -> Result<(), String> {
     let model = model().ok_or("model unknown (no digium_board= and no devicetree match)")?;
     let mut mtd = update_flash(model)?;
@@ -441,14 +454,16 @@ fn install(source: &Source, options: Options) -> Result<(), String> {
         }
         Source::Stdin => updater.install_eff(std::io::stdin().lock()),
         Source::Url(url) => {
-            use opendeskphone_dpma::firmware::FirmwareSource;
-            let stream = opendeskphone_dpma::fetch::HttpSource::new()
-                .open(
-                    url,
-                    &format!("opendeskphone-update/{}", env!("CARGO_PKG_VERSION")),
-                )
-                .map_err(|e| format!("{url}: {}", e.message))?;
-            updater.install_eff(stream)
+            let (pipe, reader) = opendeskphone_dpma::install::pipe();
+            std::thread::scope(|scope| {
+                let fetch = scope.spawn(|| download(url, pipe));
+                let installed = updater.install_eff(reader);
+                // A download that failed explains the image's end better.
+                fetch
+                    .join()
+                    .map_err(|_| "the download failed".to_string())??;
+                Ok::<_, String>(installed)
+            })?
         }
     }
     .map_err(|e| format!("\n{e}"))?;

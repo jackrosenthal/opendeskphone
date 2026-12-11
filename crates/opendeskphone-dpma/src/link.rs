@@ -2,15 +2,21 @@
 //! reassembly, and the application-request API.
 
 use crate::{DpmaConfig, Message, Transport};
+use alloc::collections::BTreeMap;
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::sync::Arc;
+use alloc::vec::Vec;
+use core::cell::RefCell;
+use core::fmt;
 use dpma_proto::client::Session;
-use dpma_proto::config::wire;
 use dpma_proto::message::{Incoming, Request, Sender, Transactions};
-use dpma_proto::{appdata, documents, errors, framing, headers, types};
-use opendeskphone_state::clock;
-use std::collections::HashMap;
-use std::fmt;
-use std::sync::{Arc, Mutex};
-use tokio::sync::{mpsc, oneshot};
+use dpma_proto::{errors, framing, types};
+use embassy_sync::blocking_mutex::Mutex;
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex as Cs;
+use embassy_sync::channel::Channel;
+use embassy_sync::signal::Signal;
+use opendeskphone_state::{Queue, clock};
 
 /// Why a DPMA request failed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -40,9 +46,10 @@ impl fmt::Display for DpmaError {
         }
     }
 }
-impl std::error::Error for DpmaError {}
+impl core::error::Error for DpmaError {}
 
 /// The reply to an app request, with the HTTP-style preamble removed.
+#[cfg(feature = "std")]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AppResponse {
     pub status: u16,
@@ -66,65 +73,73 @@ pub(crate) fn wire_mac(mac: &str) -> String {
     mac.to_ascii_uppercase()
 }
 
+type Reply = Arc<Signal<Cs, Incoming>>;
+
 struct State {
     session: Session,
     server: String,
-    waiting: HashMap<Vec<u8>, oneshot::Sender<Incoming>>,
+    waiting: BTreeMap<Vec<u8>, Reply>,
     next: u64,
+}
+
+/// One request's MESSAGEs for [`sender`] to send.  The request goes out
+/// whole even when its sender stops waiting, so that the server never
+/// holds part of one.
+struct Outgoing {
+    server: String,
+    messages: Vec<Message>,
+    sent: Arc<Signal<Cs, Result<(), String>>>,
 }
 
 pub(crate) struct Link {
     cfg: DpmaConfig,
-    transport: Arc<dyn Transport>,
-    state: Mutex<State>,
-    events: mpsc::UnboundedSender<Incoming>,
+    state: Mutex<Cs, RefCell<State>>,
+    /// Whole transactions that no request waits for.
+    pub events: Arc<Queue<Incoming>>,
+    outgoing: Channel<Cs, Outgoing, 4>,
 }
 
 impl Link {
-    pub fn new(
-        cfg: DpmaConfig,
-        transport: Arc<dyn Transport>,
-        events: mpsc::UnboundedSender<Incoming>,
-    ) -> Link {
+    pub fn new(cfg: DpmaConfig) -> Link {
         let session = Session::new(wire_mac(&cfg.mac).into_bytes());
         Link {
             cfg,
-            transport,
-            state: Mutex::new(State {
+            state: Mutex::new(RefCell::new(State {
                 session,
                 server: String::new(),
-                waiting: HashMap::new(),
+                waiting: BTreeMap::new(),
                 next: 0,
-            }),
-            events,
+            })),
+            events: Queue::new(64),
+            outgoing: Channel::new(),
         }
     }
 
+    fn with<R>(&self, f: impl FnOnce(&mut State) -> R) -> R {
+        self.state.lock(|s| f(&mut s.borrow_mut()))
+    }
+
     pub fn set_server(&self, uri: &str) {
-        self.state.lock().unwrap().server = uri.to_string();
+        self.with(|st| st.server = uri.to_string());
     }
 
     pub fn has_session(&self) -> bool {
-        self.state.lock().unwrap().session.session_id().is_some()
+        self.with(|st| st.session.session_id().is_some())
     }
 
     pub fn forget(&self) {
-        self.state.lock().unwrap().session.forget();
+        self.with(|st| st.session.forget());
     }
 
     pub fn set_token(&self, token: Option<&[u8]>) {
-        let mut st = self.state.lock().unwrap();
-        st.session
-            .set_config_token(token.unwrap_or_default().to_vec());
+        self.with(|st| {
+            st.session
+                .set_config_token(token.unwrap_or_default().to_vec())
+        });
     }
 
     pub fn token(&self) -> Option<Vec<u8>> {
-        self.state
-            .lock()
-            .unwrap()
-            .session
-            .config_token()
-            .map(<[u8]>::to_vec)
+        self.with(|st| st.session.config_token().map(<[u8]>::to_vec))
     }
 
     pub fn accept_handshake(
@@ -132,12 +147,11 @@ impl Link {
         resp: &Incoming,
         key: &rsa::PrivateKey,
     ) -> Result<(), DpmaError> {
-        self.state
-            .lock()
-            .unwrap()
-            .session
-            .accept_handshake_response(resp, key)
-            .map_err(|e| DpmaError::Protocol(e.message().to_string()))
+        self.with(|st| {
+            st.session
+                .accept_handshake_response(resp, key)
+                .map_err(|e| DpmaError::Protocol(e.message().to_string()))
+        })
     }
 
     /// Sends the Handshake with `certificates` and waits for its response.
@@ -162,7 +176,7 @@ impl Link {
         if resp.error == errors::msg::SESSION_TIMEOUT {
             // The server no longer knows the session: tell the state
             // machine so it handshakes again.
-            let _ = self.events.send(resp.clone());
+            let _ = self.events.push(resp.clone());
         }
         Ok(resp)
     }
@@ -172,8 +186,7 @@ impl Link {
         build: impl FnOnce(&Session) -> Request,
         customize: impl FnOnce(&mut Request),
     ) -> Result<Incoming, DpmaError> {
-        let (id, server, messages, rx) = {
-            let mut st = self.state.lock().unwrap();
+        let (id, server, messages, reply) = self.with(|st| {
             if st.server.is_empty() {
                 return Err(DpmaError::NotAttached);
             }
@@ -187,30 +200,77 @@ impl Link {
                 .session
                 .encode(&req, self.cfg.chunk_len)
                 .map_err(|e| DpmaError::Protocol(e.message().to_string()))?;
-            let (tx, rx) = oneshot::channel();
-            st.waiting.insert(id.clone(), tx);
-            (id, st.server.clone(), messages, rx)
-        };
+            let reply: Reply = Arc::new(Signal::new());
+            st.waiting.insert(id.clone(), reply.clone());
+            Ok((id, st.server.clone(), messages, reply))
+        })?;
         let result = async {
-            for m in &messages {
-                self.transport
-                    .send(&server, m)
-                    .await
-                    .map_err(DpmaError::Transport)?;
-            }
-            match tokio::time::timeout(self.cfg.timeout, rx).await {
-                Ok(Ok(resp)) => Ok(resp),
-                Ok(Err(_)) => Err(DpmaError::Protocol("the reply was dropped".into())),
-                Err(_) => Err(DpmaError::Timeout),
-            }
+            let sent = Arc::new(Signal::new());
+            self.outgoing
+                .send(Outgoing {
+                    server,
+                    messages,
+                    sent: sent.clone(),
+                })
+                .await;
+            sent.wait().await.map_err(DpmaError::Transport)?;
+            embassy_time::with_timeout(timeout(&self.cfg), reply.wait())
+                .await
+                .map_err(|_| DpmaError::Timeout)
         }
         .await;
         if result.is_err() {
-            self.state.lock().unwrap().waiting.remove(&id);
+            self.with(|st| st.waiting.remove(&id));
         }
         result
     }
+}
 
+fn timeout(cfg: &DpmaConfig) -> embassy_time::Duration {
+    embassy_time::Duration::from_micros(cfg.timeout.as_micros() as u64)
+}
+
+impl Link {
+    fn refused(code: i32) -> DpmaError {
+        DpmaError::Server {
+            code,
+            text: errors::msg_error_text(code).to_string(),
+        }
+    }
+
+    pub async fn file(&self, name: &str) -> Result<Vec<u8>, DpmaError> {
+        let resp = self
+            .request(types::FILE_REQUEST, file_request(name), |_| {})
+            .await?;
+        if resp.error != 0 {
+            return Err(Self::refused(resp.error));
+        }
+        Ok(body_of(&resp))
+    }
+
+    /// A contact list by name, in the settings format.
+    pub async fn contact_list(
+        &self,
+        name: &str,
+    ) -> Result<dpma_proto::config::ContactList, DpmaError> {
+        use dpma_proto::config::wire;
+        let resp = self
+            .request(types::FILE_REQUEST, file_request(name), wire::advertise)
+            .await?;
+        wire::decode_contact_list(&resp).map_err(|e| match e {
+            wire::WireError::Refused(code) => Self::refused(code),
+            other => DpmaError::Protocol(other.to_string()),
+        })
+    }
+}
+
+/// The body of a FileRequest for `name`.
+fn file_request(name: &str) -> Vec<u8> {
+    [b"file://", name.as_bytes()].concat()
+}
+
+#[cfg(feature = "std")]
+impl Link {
     /// An AsteriskRequest or HTTPRequest for an app.
     pub async fn app(
         &self,
@@ -218,16 +278,14 @@ impl Link {
         credentials: Option<&str>,
         document: &[u8],
     ) -> Result<AppResponse, DpmaError> {
+        use dpma_proto::{documents, headers};
         let body = match credentials {
             Some(c) => documents::with_digest_auth(c, document),
             None => document.to_vec(),
         };
         let resp = self.request(kind, body, |_| {}).await?;
         if resp.error != 0 {
-            return Err(DpmaError::Server {
-                code: resp.error,
-                text: errors::msg_error_text(resp.error).to_string(),
-            });
+            return Err(Self::refused(resp.error));
         }
         let header_status = resp.first.header(headers::HTTP_STATUS).and_then(|s| {
             String::from_utf8_lossy(s)
@@ -241,50 +299,17 @@ impl Link {
     /// One operation on the server's app data (`dpma_proto::appdata`).
     /// The request carries the configuration token, which tells the
     /// server whose phone this is.
-    pub async fn app_data(&self, op: &appdata::Op) -> Result<appdata::Response, DpmaError> {
+    pub async fn app_data(
+        &self,
+        op: &dpma_proto::appdata::Op,
+    ) -> Result<dpma_proto::appdata::Response, DpmaError> {
         let resp = self
             .request(types::APP_DATA_REQUEST, op.encode(), |_| {})
             .await?;
         if resp.error != 0 {
-            return Err(DpmaError::Server {
-                code: resp.error,
-                text: errors::msg_error_text(resp.error).to_string(),
-            });
+            return Err(Self::refused(resp.error));
         }
-        appdata::Response::decode(&resp.body).map_err(DpmaError::Protocol)
-    }
-
-    pub async fn file(&self, name: &str) -> Result<Vec<u8>, DpmaError> {
-        let resp = self
-            .request(types::FILE_REQUEST, documents::file_request(name), |_| {})
-            .await?;
-        if resp.error != 0 {
-            return Err(DpmaError::Server {
-                code: resp.error,
-                text: errors::msg_error_text(resp.error).to_string(),
-            });
-        }
-        Ok(body_of(&resp))
-    }
-
-    /// A contact list by name, in the settings format, rendered as a
-    /// contact document.
-    pub async fn contact_list(&self, name: &str) -> Result<Vec<u8>, DpmaError> {
-        let resp = self
-            .request(
-                types::FILE_REQUEST,
-                documents::file_request(name),
-                wire::advertise,
-            )
-            .await?;
-        let list = wire::decode_contact_list(&resp).map_err(|e| match e {
-            wire::WireError::Refused(code) => DpmaError::Server {
-                code,
-                text: errors::msg_error_text(code).to_string(),
-            },
-            other => DpmaError::Protocol(other.to_string()),
-        })?;
-        Ok(opendeskphone_config::contacts::contact_list_document(&list).into_bytes())
+        dpma_proto::appdata::Response::decode(&resp.body).map_err(DpmaError::Protocol)
     }
 }
 
@@ -299,6 +324,7 @@ pub(crate) fn body_of(resp: &Incoming) -> Vec<u8> {
 
 /// Splits an optional `HTTP/1.x <status>` preamble and its headers from
 /// the document that follows.
+#[cfg(feature = "std")]
 pub(crate) fn split_http(body: &[u8], header_status: Option<u16>) -> AppResponse {
     if body == framing::EMPTY_BODY.as_bytes() {
         return AppResponse {
@@ -341,15 +367,32 @@ pub(crate) fn split_http(body: &[u8], header_status: Option<u16>) -> AppResponse
     }
 }
 
+#[cfg(feature = "std")]
 fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
     hay.windows(needle.len()).position(|w| w == needle)
 }
 
+/// Sends the MESSAGEs of every request, one request at a time.
+pub(crate) async fn sender<T: Transport>(link: &Link, transport: &T) {
+    loop {
+        let out = link.outgoing.receive().await;
+        let mut result = Ok(());
+        for message in &out.messages {
+            result = transport.send(&out.server, message).await;
+            if result.is_err() {
+                break;
+            }
+        }
+        out.sent.signal(result);
+    }
+}
+
 /// Reassembles incoming MESSAGEs into transactions and hands each whole
 /// one to whoever waits for its ID, else to the state machine as an event.
-pub(crate) async fn pump(link: Arc<Link>, mut incoming: mpsc::UnboundedReceiver<Message>) {
+/// Returns when the transport is gone.
+pub(crate) async fn pump<T: Transport>(link: &Link, transport: &T) {
     let mut transactions: Transactions<()> = Transactions::new(Sender::Server);
-    while let Some(message) = incoming.recv().await {
+    while let Some(message) = transport.recv().await {
         let now = (clock::mono_ms() / 1000) as i64;
         // The server gives up on partial transactions after 40 seconds.
         transactions.prune(now, 40);
@@ -360,10 +403,7 @@ pub(crate) async fn pump(link: Arc<Link>, mut incoming: mpsc::UnboundedReceiver<
         // error reply cannot be decrypted: a request that names a session
         // the server holds but fails its check, and the reassignment push,
         // are both encrypted under a password we may no longer share.
-        let decoded = {
-            let st = link.state.lock().unwrap();
-            parts.decode_reply(st.session.common_password())
-        };
+        let decoded = link.with(|st| parts.decode_reply(st.session.common_password()));
         let msg = match decoded {
             Ok(m) => m,
             Err(e) => {
@@ -371,13 +411,10 @@ pub(crate) async fn pump(link: Arc<Link>, mut incoming: mpsc::UnboundedReceiver<
                 continue;
             }
         };
-        let waiter = link.state.lock().unwrap().waiting.remove(&msg.id);
-        match waiter {
-            Some(tx) => {
-                let _ = tx.send(msg);
-            }
+        match link.with(|st| st.waiting.remove(&msg.id)) {
+            Some(reply) => reply.signal(msg),
             None => {
-                let _ = link.events.send(msg);
+                let _ = link.events.push(msg);
             }
         }
     }
@@ -388,6 +425,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[cfg(feature = "std")]
     fn http_preamble() {
         let r = split_http(
             b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{\"response\":{}}",
