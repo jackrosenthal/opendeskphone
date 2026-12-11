@@ -12,10 +12,9 @@
 mod common;
 
 use common::{Rig, staged, temp_dir};
-use opendeskphone_apps::engine::Target;
+use opendeskphone_apps::AppManager;
 use opendeskphone_apps::testutil::{FakeConfig, FakePbx, services};
 use opendeskphone_apps::uishell::UiShell;
-use opendeskphone_apps::{AppManager, ManagerConfig};
 use opendeskphone_hal::{Hal, Screen};
 use opendeskphone_state::{
     Alarm, Alarms, Command, CommandError, Domain, Key, Model, Phase, Reply, Store, System,
@@ -473,8 +472,7 @@ impl Phone {
                 .wait()
                 .unwrap();
         }
-        let mut cfg = ManagerConfig::rooted(staged(), &dir.0.join("nvdata"));
-        cfg.target = Target::Pulley64;
+        let cfg = common::manager_config(staged(), &dir.0.join("nvdata"));
         let mut mgr = AppManager::new(
             cfg,
             store,

@@ -33,6 +33,8 @@ fontdue = "0.9"
 opendeskphone-svg = { path = "../opendeskphone-svg", features = ["text"] }
 
 [dev-dependencies]
+# A clock the motion test stops, for the deadline it checks.
+opendeskphone-state = { path = "../opendeskphone-state", features = ["test-clock"] }
 # The tests use the glyph heights and the renderer.
 opendeskphone-svg = { path = "../opendeskphone-svg" }
 

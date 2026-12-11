@@ -1534,9 +1534,7 @@ impl TouchPhone {
         });
         common::answer_commands(&store, Domain::Calls, commands.clone(), |_| Ok(Reply::Done));
         let shell = opendeskphone_apps::uishell::UiShell::new(ui.handle(), model);
-        let mut cfg =
-            opendeskphone_apps::ManagerConfig::rooted(common::staged(), &dir.0.join("nvdata"));
-        cfg.target = opendeskphone_apps::engine::Target::Pulley64;
+        let cfg = common::manager_config(common::staged(), &dir.0.join("nvdata"));
         let pbx = FakePbx::default();
         let services = services_with_store(&pbx, fake, &FakeStore::default());
         let mut mgr =

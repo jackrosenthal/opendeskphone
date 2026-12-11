@@ -14,23 +14,23 @@
 mod common;
 
 use common::{Rig, staged, temp_dir};
-use opendeskphone_apps::engine::Target;
 use opendeskphone_apps::testutil::{
     FakeConfig, FakePbx, FakeStore, local_value, services_with_store,
 };
 use opendeskphone_apps::uishell::UiShell;
 use opendeskphone_apps::{
-    AppManager, AppWindow, Color, ColorRole, DrawOp, ManagerConfig, Rect, Shell, StoreOp,
-    StoreReply, StoreScope, WindowEvent, WindowKind,
+    AppManager, AppWindow, Color, ColorRole, DrawOp, Rect, Shell, StoreOp, StoreReply, StoreScope,
+    WindowEvent, WindowKind,
 };
 use opendeskphone_hal::{Hal, Screen};
+use opendeskphone_state::clock::{mono_ms, test as mono};
 use opendeskphone_state::{
     AccountId, Call, CallState, Calls, Direction, Key, Model, Party, Phase, Store, System,
 };
 use opendeskphone_ui::{Ui, UiConfig};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const APP: &str = "desksparrow";
 
@@ -180,21 +180,24 @@ fn drawing(r: &Rig) -> Vec<DrawOp> {
     all.remove(0).1
 }
 
-/// Runs the manager until the game has drawn again (a tick has passed).
+/// A rig on a stopped clock, which [`next_tick`] moves.
+fn rig(model: Model) -> Rig {
+    mono::freeze();
+    Rig::with_root(staged(), FakeConfig::default(), model)
+}
+
+/// Moves the stopped clock to the game's next tick and runs the manager
+/// until the game has drawn it.
 fn next_tick(r: &mut Rig) {
     let before = r.ui.draw_count(APP);
-    let until = Instant::now() + Duration::from_secs(5);
-    loop {
-        assert!(Instant::now() < until, "the game stopped drawing");
+    for _ in 0..10 {
         let wait = r.mgr.pump();
         if r.ui.draw_count(APP) != before {
-            break;
+            return;
         }
-        std::thread::sleep(
-            wait.expect("the game's timer is running")
-                .min(Duration::from_millis(20)),
-        );
+        mono::advance(wait.expect("the game's timer is running").as_millis() as u64);
     }
+    panic!("the game stopped drawing");
 }
 
 fn game_over(r: &Rig) -> bool {
@@ -203,7 +206,7 @@ fn game_over(r: &Rig) -> bool {
 
 #[test]
 fn start_screen_flight_and_game_over() {
-    let mut r = Rig::new(FakeConfig::default());
+    let mut r = rig(Model::D60);
     let m = measures(Model::D60);
 
     r.launch(APP);
@@ -263,9 +266,9 @@ fn start_screen_flight_and_game_over() {
     assert!(bird_y(&drawing(&r)) < before);
 
     // Left alone it hits the floor: the game is over and nothing ticks.
-    let until = Instant::now() + Duration::from_secs(10);
+    let until = mono_ms() + 10_000;
     while !game_over(&r) {
-        assert!(Instant::now() < until);
+        assert!(mono_ms() < until);
         next_tick(&mut r);
     }
     assert_eq!(
@@ -280,7 +283,7 @@ fn start_screen_flight_and_game_over() {
     // a new game; a moment later it is.
     r.key(APP, Key::Select);
     assert!(game_over(&r));
-    std::thread::sleep(Duration::from_millis(750));
+    mono::advance(750);
     r.key(APP, Key::Select);
     assert!(!game_over(&r));
     assert_eq!(bird_y(&drawing(&r)), y0);
@@ -298,7 +301,7 @@ fn start_screen_flight_and_game_over() {
 fn a_covered_game_stops() {
     // A call's screen (or any other) over the game: the app is told it
     // left the screen, and, as an app that is only its window, stops.
-    let mut r = Rig::new(FakeConfig::default());
+    let mut r = rig(Model::D60);
     r.launch(APP);
     r.key(APP, Key::Select);
     next_tick(&mut r);
@@ -311,7 +314,7 @@ fn a_covered_game_stops() {
 
 #[test]
 fn every_keypad_key_plays_and_cancel_leaves() {
-    let mut r = Rig::new(FakeConfig::default());
+    let mut r = rig(Model::D60);
     // Where the sparrow is three ticks after a game started with one flap.
     let after = |r: &mut Rig, start: Key, again: Option<Key>| {
         r.launch(APP);
@@ -354,7 +357,7 @@ fn points_the_best_score_and_the_seed() {
     let m = measures(Model::D60);
     // The same seed: the same pipes.
     let first_openings = |seed: &str| {
-        let mut r = Rig::new(FakeConfig::default());
+        let mut r = rig(Model::D60);
         let dir = r.nvdata.join("appdata").join(APP);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("seed"), seed).unwrap();
@@ -378,16 +381,16 @@ fn points_the_best_score_and_the_seed() {
 
     // A game played through two openings, then dropped: two points, and
     // the best score is in the app's storage.
-    let mut r = Rig::new(FakeConfig::default());
+    let mut r = rig(Model::D60);
     let best = r.nvdata.join("appdata").join(APP).join("best");
     r.launch(APP);
     r.key(APP, Key::Select);
     let mut player = Player::new(m);
     let mut passed = 0;
     let mut ahead_before = None;
-    let until = Instant::now() + Duration::from_secs(40);
+    let until = mono_ms() + 40_000;
     while passed < 2 {
-        assert!(Instant::now() < until);
+        assert!(mono_ms() < until);
         next_tick(&mut r);
         assert!(!game_over(&r), "the player crashed");
         let ops = drawing(&r);
@@ -438,12 +441,12 @@ fn points_the_best_score_and_the_seed() {
 fn it_plays_on_the_gray_screens_in_gray() {
     for model in [Model::D40, Model::D70] {
         let m = measures(model);
-        let mut r = Rig::with_root(staged(), FakeConfig::default(), model);
+        let mut r = rig(model);
         r.launch(APP);
         assert_eq!(r.ui.texts(APP), START);
         let area = model.main_screen();
         r.key(APP, Key::Select);
-        let started = Instant::now();
+        let started = mono_ms();
         let mut player = Player::new(m);
         // Until the first pipe is at the sparrow.
         loop {
@@ -472,7 +475,7 @@ fn it_plays_on_the_gray_screens_in_gray() {
         }
         // Ten ticks a second, not twenty: the gray panels are slow.
         let ticks = r.ui.draw_count(APP) - 2;
-        let per_tick = started.elapsed().as_millis() as u64 / u64::from(ticks);
+        let per_tick = (mono_ms() - started) / u64::from(ticks);
         assert!(per_tick >= m.tick_ms, "{per_tick} ms a tick on {model:?}");
         r.mgr.close(APP);
     }
@@ -685,6 +688,7 @@ impl Phone {
 
     /// A phone whose PBX store of app data is `app_data`.
     fn on_pbx(model: Model, app_data: &FakeStore) -> Phone {
+        mono::freeze();
         let dir = temp_dir("sparrow-phone");
         let mut hal = Hal::sim(model);
         let sim = hal.sim.clone().unwrap();
@@ -708,8 +712,7 @@ impl Phone {
             inner: UiShell::new(ui.handle(), model),
             seen: seen.clone(),
         };
-        let mut cfg = ManagerConfig::rooted(staged(), &dir.0.join("nvdata"));
-        cfg.target = Target::Pulley64;
+        let cfg = common::manager_config(staged(), &dir.0.join("nvdata"));
         let mut mgr = AppManager::new(
             cfg,
             store.clone(),
@@ -753,22 +756,18 @@ impl Phone {
         self.seen.lock().unwrap().ops.clone()
     }
 
-    /// Waits for the game's next tick and lets the UI paint it.  Returns
-    /// how many times the display was sent something.
+    /// Moves the stopped clock to the game's next tick and lets the UI
+    /// paint it.  Returns how many times the display was sent something.
     fn next_tick(&mut self) -> u64 {
         let before = self.draws();
-        let until = Instant::now() + Duration::from_secs(5);
-        loop {
-            assert!(Instant::now() < until, "the game stopped drawing");
+        for _ in 0..10 {
             let wait = self.mgr.pump();
             if self.draws() != before {
                 break;
             }
-            std::thread::sleep(
-                wait.expect("the game's timer")
-                    .min(Duration::from_millis(20)),
-            );
+            mono::advance(wait.expect("the game's timer").as_millis() as u64);
         }
+        assert_ne!(self.draws(), before, "the game stopped drawing");
         let flushes = self.sim.frame_generation();
         self.ui.pump();
         self.sim.frame_generation() - flushes
@@ -933,7 +932,7 @@ fn drawn_on_a_color_phone() {
 
     // Cancel on the phone's keypad leaves the game: the idle screen is
     // back, with its softkeys, and the app has stopped.
-    std::thread::sleep(Duration::from_millis(750));
+    mono::advance(750);
     p.tap(Key::Pound);
     p.next_tick();
     p.tap(Key::Cancel);
@@ -1008,7 +1007,7 @@ fn button(ops: &[DrawOp]) -> Rect {
 
 #[test]
 fn it_is_played_by_touch_where_there_are_no_keys() {
-    let mut r = Rig::with_root(staged(), FakeConfig::default(), Model::D80);
+    let mut r = rig(Model::D80);
     let m = measures(Model::D80);
     r.launch(APP);
     assert_eq!(r.ui.texts(APP), TOUCH_START);
@@ -1104,7 +1103,7 @@ fn it_is_played_by_touch_where_there_are_no_keys() {
     );
     assert_eq!(button(&drawing(&r)), b);
     // A touch after a moment is the next game.
-    std::thread::sleep(Duration::from_millis(750));
+    mono::advance(750);
     r.ui.tap(APP, 400, 300);
     r.settle();
     assert!(r.ui.texts(APP).is_empty());
@@ -1224,11 +1223,12 @@ fn on_clock(clock: &Clock) -> FakeConfig {
 /// A phone whose PBX store of app data is `app_data`, as `Rig::on_pbx`
 /// makes one, with `clock` for its wall clock.
 fn on_pbx_with(app_data: FakeStore, clock: &Clock) -> Rig {
+    mono::freeze();
     Rig::with_app_data(
         staged(),
         on_clock(clock),
         Model::D60,
-        common::phone_budget(),
+        common::BUDGET,
         app_data,
     )
 }
@@ -1288,16 +1288,16 @@ fn play(r: &mut Rig, points: u32) -> u32 {
     let m = measures(Model::D60);
     // A key just after a game is that game's.
     if game_over(r) || !r.ui.shows(APP, "Desk Sparrow") {
-        std::thread::sleep(Duration::from_millis(750));
+        mono::advance(750);
     }
     r.key(APP, Key::Select);
     assert!(r.ui.texts(APP).is_empty(), "a game");
     let mut player = Player::new(m);
     let mut passed = 0;
     let mut ahead_before = None;
-    let until = Instant::now() + Duration::from_secs(60);
+    let until = mono_ms() + 60_000;
     while passed < points {
-        assert!(Instant::now() < until);
+        assert!(mono_ms() < until);
         next_tick(r);
         assert!(!game_over(r), "the player crashed");
         let ops = drawing(r);
@@ -1326,7 +1326,7 @@ fn play(r: &mut Rig, points: u32) -> u32 {
 
 #[test]
 fn down_shows_the_leaderboard_between_games() {
-    let mut r = Rig::new(FakeConfig::default());
+    let mut r = rig(Model::D60);
     r.launch(APP);
     let picture = |r: &Rig| format!("{:?}", drawing(r));
     let start = picture(&r);
@@ -1462,6 +1462,7 @@ fn a_score_is_on_every_phones_leaderboard_with_who_set_it() {
     assert_eq!(writes, 2);
 
     // A phone that starts the game later reads it.
+    mono::freeze();
     let mut carol = Rig::on_pbx(pbx.phone("103", "Carol"));
     carol.launch(APP);
     carol.key(APP, Key::Down);
@@ -1509,6 +1510,7 @@ fn two_who_finish_at_once_are_both_on_the_leaderboard() {
         other: pbx.phone("102", "Bob"),
         raced: false.into(),
     };
+    mono::freeze();
     let mut alice = Rig::with_services(|mut services| {
         services.store = Arc::new(racing);
         services.config = Arc::new(on_clock(&clock(T1.0)));
@@ -1627,6 +1629,7 @@ fn a_score_set_out_of_the_pbxs_reach_is_written_when_it_is_in_reach() {
 #[test]
 fn a_phone_without_a_pbx_store_plays_and_keeps_its_scores() {
     let now = clock(T1.0);
+    mono::freeze();
     let mut r = Rig::with_services(|mut services| {
         services.store = Arc::new(opendeskphone_apps::NoStore);
         services.config = Arc::new(on_clock(&now));
@@ -1665,6 +1668,7 @@ fn a_phone_without_a_pbx_store_plays_and_keeps_its_scores() {
     // scores are its user's, with their dates and times.  (The first waits
     // as it was written before rows had them.)
     let pbx = FakeStore::default();
+    mono::freeze();
     let mut alice = Rig::on_pbx(pbx.phone("101", "Alice"));
     let dir = alice.nvdata.join("appdata").join(APP);
     std::fs::create_dir_all(&dir).unwrap();
@@ -1718,6 +1722,7 @@ fn a_score_written_once_is_not_written_again() {
         lost: false.into(),
     };
     let now = clock(T1.0);
+    mono::freeze();
     let mut alice = Rig::with_services(|mut services| {
         services.store = Arc::new(lossy);
         services.config = Arc::new(on_clock(&now));

@@ -9,11 +9,11 @@
 mod common;
 
 use common::{Rig, staged, temp_dir};
-use opendeskphone_apps::engine::Target;
 use opendeskphone_apps::testutil::{FakeConfig, FakePbx, services};
 use opendeskphone_apps::uishell::UiShell;
-use opendeskphone_apps::{AppManager, DrawOp, ManagerConfig};
+use opendeskphone_apps::{AppManager, DrawOp};
 use opendeskphone_hal::{Hal, Screen};
+use opendeskphone_state::clock::test as mono;
 use opendeskphone_state::{
     AccountId, Alarms, Call, CallId, CallState, Calls, Command, Direction, Domain, Key, Model,
     Party, Phase, Reply, Store, System,
@@ -21,13 +21,13 @@ use opendeskphone_state::{
 use opendeskphone_ui::{Ui, UiConfig};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
 
 const APP: &str = "timer";
 
 /// A phone with two alarm tones, whose commands to the audio side are
-/// kept.
+/// kept, on a stopped clock.
 fn rig(model: Model) -> (Rig, Arc<Mutex<Vec<Command>>>) {
+    mono::freeze();
     let r = Rig::with_root(staged(), FakeConfig::default(), model);
     r.store
         .update::<Alarms, _>(|a| a.tones = ["Beep", "Buzzer"].map(String::from).to_vec());
@@ -85,14 +85,17 @@ fn type_digits(r: &mut Rig, digits: &str) {
     }
 }
 
-/// Runs the phone until `done`, for up to five seconds.
+/// Runs the phone until `done`, for up to five seconds of the stopped
+/// clock.
 fn until(r: &mut Rig, what: &str, done: impl Fn(&Rig) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !done(r) {
-        assert!(Instant::now() < deadline, "{what}");
+    for _ in 0..500 {
+        if done(r) {
+            return;
+        }
+        mono::advance(10);
         r.settle();
-        std::thread::sleep(Duration::from_millis(10));
     }
+    panic!("{what}");
 }
 
 fn on_screen(r: &Rig) -> bool {
@@ -149,7 +152,7 @@ fn a_timer_comes_to_the_front_and_rings_when_its_time_is_up() {
     r.softkey(APP, "Pause");
     assert!(r.ui.shows(APP, "Paused"));
     assert_eq!(r.ui.softkeys(APP)[0], "Resume");
-    std::thread::sleep(Duration::from_millis(1200));
+    mono::advance(1200);
     r.settle();
     assert_eq!(time(&r).0, "0:02");
     r.softkey(APP, "Resume");
@@ -197,7 +200,7 @@ fn a_timer_does_not_ring_into_a_call() {
     );
     call.state = CallState::Active;
     r.store.update::<Calls, _>(|c| c.calls.push(call));
-    std::thread::sleep(Duration::from_millis(1500));
+    mono::advance(1500);
     r.settle();
     assert!(!on_screen(&r));
     assert_eq!(tones(&audio), 0);
@@ -223,9 +226,9 @@ fn the_stopwatch_keeps_laps_and_runs_off_the_screen() {
 
     r.key(APP, Key::Select);
     assert_eq!(r.ui.softkeys(APP), ["Stop", "Lap", "Timer", "Exit"]);
-    std::thread::sleep(Duration::from_millis(300));
+    mono::advance(300);
     r.softkey(APP, "Lap");
-    std::thread::sleep(Duration::from_millis(300));
+    mono::advance(300);
     r.softkey(APP, "Lap");
     let laps = r.ui.items(APP);
     assert_eq!(
@@ -242,7 +245,7 @@ fn the_stopwatch_keeps_laps_and_runs_off_the_screen() {
     // Off the screen and back, it runs on, as it was.
     r.softkey(APP, "Exit");
     assert!(r.mgr.is_running(APP));
-    std::thread::sleep(Duration::from_millis(1000));
+    mono::advance(1000);
     r.launch(APP);
     assert_eq!(r.ui.texts(APP)[0], "Stopwatch");
     assert!(time(&r).0.as_str() >= "0:01.6", "{:?}", time(&r));
@@ -251,7 +254,7 @@ fn the_stopwatch_keeps_laps_and_runs_off_the_screen() {
     r.key(APP, Key::Select);
     assert_eq!(r.ui.softkeys(APP), ["Start", "Reset", "Timer", "Exit"]);
     let stopped = time(&r);
-    std::thread::sleep(Duration::from_millis(300));
+    mono::advance(300);
     r.settle();
     assert_eq!(time(&r), stopped);
     r.softkey(APP, "Reset");
@@ -347,6 +350,7 @@ fn on_the_touchscreen_the_timer_and_stopwatch_are_set_by_touch() {
     assert_ne!(common::button(&r, APP, "Lap").fill, common::highlight());
     common::press(&mut r, APP, "Start");
     assert_eq!(common::labels(&r, APP)[2..], ["Lap", "Stop"]);
+    mono::advance(300);
     common::press(&mut r, APP, "Lap");
     assert_eq!(r.ui.items(APP).len(), 1);
     common::press(&mut r, APP, "Stop");
@@ -370,6 +374,7 @@ struct Phone {
 
 impl Phone {
     fn new(model: Model) -> Phone {
+        mono::freeze();
         let dir = temp_dir("timer-phone");
         let mut hal = Hal::sim(model);
         let sim = hal.sim.clone().unwrap();
@@ -381,8 +386,7 @@ impl Phone {
         });
         store.update::<Alarms, _>(|a| a.tones = vec!["Beep".into()]);
         common::answer_commands(&store, Domain::Audio, Arc::default(), |_| Ok(Reply::Done));
-        let mut cfg = ManagerConfig::rooted(staged(), &dir.0.join("nvdata"));
-        cfg.target = Target::Pulley64;
+        let cfg = common::manager_config(staged(), &dir.0.join("nvdata"));
         let mut mgr = AppManager::new(
             cfg,
             store,
@@ -425,14 +429,13 @@ impl Phone {
         self.settle();
     }
 
-    /// Runs the phone for `ms`.
+    /// Runs the phone for `ms` of the stopped clock.
     fn wait(&mut self, ms: u64) {
-        let until = Instant::now() + Duration::from_millis(ms);
-        while Instant::now() < until {
-            self.settle();
-            std::thread::sleep(Duration::from_millis(10));
-        }
         self.settle();
+        for _ in 0..ms / 10 {
+            mono::advance(10);
+            self.settle();
+        }
     }
 
     /// Writes the frame as a PNG (the gray ones doubled in size), and

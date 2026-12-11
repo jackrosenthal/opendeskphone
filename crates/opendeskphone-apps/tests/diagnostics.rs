@@ -10,11 +10,11 @@
 mod common;
 
 use common::{staged, temp_dir};
-use opendeskphone_apps::engine::Target;
+use opendeskphone_apps::AppManager;
 use opendeskphone_apps::testutil::{FakeConfig, FakePbx, services};
 use opendeskphone_apps::uishell::UiShell;
-use opendeskphone_apps::{AppManager, ManagerConfig};
 use opendeskphone_hal::{Hal, Lamp, Screen};
+use opendeskphone_state::clock::test as mono;
 use opendeskphone_state::{Domain, Key, Keys, LampColor, LampState, Model, Phase, Store, System};
 use opendeskphone_ui::{Ui, UiConfig};
 use std::path::PathBuf;
@@ -36,6 +36,7 @@ struct Phone {
 
 impl Phone {
     fn new(model: Model) -> Phone {
+        mono::freeze();
         let dir = temp_dir("diagnostics-phone");
         let mut hal = Hal::sim(model);
         let sim = hal.sim.clone().unwrap();
@@ -48,8 +49,7 @@ impl Phone {
         // The phone's own lamp, to tell it from the test's.
         store.update::<Keys, _>(|k| k.message_lamp = LampState::solid(LampColor::Red));
         let (audio, calls) = (store.handle(Domain::Audio), store.handle(Domain::Calls));
-        let mut cfg = ManagerConfig::rooted(staged(), &dir.0.join("nvdata"));
-        cfg.target = Target::Pulley64;
+        let cfg = common::manager_config(staged(), &dir.0.join("nvdata"));
         let mut mgr = AppManager::new(
             cfg,
             store,
@@ -95,10 +95,10 @@ impl Phone {
         self.settle();
     }
 
-    /// Waits for the app's next timer.
+    /// Moves the stopped clock to the app's next timer.
     fn timer(&mut self) {
         let wait = self.mgr.pump().expect("a timer is pending");
-        std::thread::sleep(wait + std::time::Duration::from_millis(20));
+        mono::advance(wait.as_millis() as u64);
         self.settle();
     }
 

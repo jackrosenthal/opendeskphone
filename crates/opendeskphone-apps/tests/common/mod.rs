@@ -161,13 +161,22 @@ pub fn recorded_of(
     }
 }
 
-/// The time the phone gives an app's code for an event (2 seconds), which
-/// the rigs give too.  The time is measured on the clock, so a shorter one
-/// would test how busy the machine that runs the tests is, not the app;
-/// only the tests of the time limit itself ask for less
-/// ([`Rig::with_budget`]).
-pub fn phone_budget() -> std::time::Duration {
-    ManagerConfig::phone().call_budget
+/// The time limits of a test's apps, which stop only an app that hangs.
+/// The limits are measured on the clock, and the phone's (2 seconds for an
+/// event) would stop apps that do not hang on a loaded build machine,
+/// where the unoptimized interpreter runs them; only the tests of the
+/// limits themselves set them ([`Rig::with_budget`]).
+pub const BUDGET: std::time::Duration = std::time::Duration::from_secs(300);
+
+/// The settings of a test's app manager: the apps staged in `root`,
+/// compiled for the phone's interpreter, with [`BUDGET`].
+pub fn manager_config(root: &Path, nvdata: &Path) -> ManagerConfig {
+    let mut cfg = ManagerConfig::rooted(root, nvdata);
+    cfg.target = Target::Pulley64;
+    cfg.call_budget = BUDGET;
+    cfg.start_budget = BUDGET;
+    cfg.whole_budget = BUDGET;
+    cfg
 }
 
 impl Rig {
@@ -176,11 +185,11 @@ impl Rig {
     }
 
     pub fn with_root(root: &Path, config: FakeConfig, model: Model) -> Rig {
-        Rig::with_budget(root, config, model, phone_budget())
+        Rig::with_budget(root, config, model, BUDGET)
     }
 
     /// A rig whose apps get `budget` for each event instead of
-    /// [`phone_budget`].
+    /// [`BUDGET`].
     pub fn with_budget(
         root: &Path,
         config: FakeConfig,
@@ -198,7 +207,7 @@ impl Rig {
             staged(),
             FakeConfig::default(),
             Model::D60,
-            phone_budget(),
+            BUDGET,
             app_data,
         )
     }
@@ -213,7 +222,7 @@ impl Rig {
             staged(),
             config,
             Model::D60,
-            phone_budget(),
+            BUDGET,
             FakeStore::default(),
             change,
             |_| {},
@@ -228,7 +237,7 @@ impl Rig {
             staged(),
             config,
             Model::D60,
-            phone_budget(),
+            BUDGET,
             FakeStore::default(),
             |s| s,
             edit,
@@ -276,8 +285,7 @@ impl Rig {
             Ok(Reply::Done)
         });
         let nvdata = dir.0.join("nvdata");
-        let mut cfg = ManagerConfig::rooted(root, &nvdata);
-        cfg.target = Target::Pulley64;
+        let mut cfg = manager_config(root, &nvdata);
         cfg.call_budget = budget;
         edit(&mut cfg);
         let services = change(services_with_store(&pbx, config, &app_data));
@@ -301,8 +309,9 @@ impl Rig {
             self.mgr.pump();
         }
         // A compilation on the worker thread (an install, or an installed
-        // app's code compiled again) is waited for.
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+        // app's code compiled again) is waited for.  The thread runs at the
+        // lowest priority, so a loaded machine can starve it for minutes.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(600);
         while self.mgr.compiling() {
             assert!(
                 std::time::Instant::now() < deadline,

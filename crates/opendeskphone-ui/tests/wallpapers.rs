@@ -1199,6 +1199,9 @@ fn a_frame_made_from_the_one_before_is_the_screen_drawn_whole() {
 #[test]
 fn the_wallpaper_moves_on_the_idle_screen_only() {
     let _alone = MOTION.lock().unwrap_or_else(|p| p.into_inner());
+    // The next frame's deadline is checked against the clock, which a
+    // loaded machine would move while the frame is drawn.
+    clock::test::freeze();
     let tides = wallpaper::find("tides").unwrap();
     let mut r = Rig::with_model(
         Model::D60,

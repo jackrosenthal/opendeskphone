@@ -15,6 +15,8 @@ phone = []
 # Blocking waits, the `log` backend, and the operating system's clocks.
 # Without it the crate is `no_std` with `alloc`.
 std = ["log/std", "critical-section/std", "embassy-time/std", "serde/std"]
+# `clock::test`, a monotonic clock for tests to move by hand.
+test-clock = ["std"]
 
 [dependencies]
 opendeskphone-sip-core = { path = "../opendeskphone-sip-core", features = ["serde"] }

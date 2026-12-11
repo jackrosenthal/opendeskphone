@@ -54,6 +54,8 @@ required-features = ["test-util", "cli"]
 [dev-dependencies]
 test-inputs = { path = "../test-inputs" }
 opendeskphone-apps = { path = ".", features = ["build-tool", "test-util", "ui"] }
+# A clock the time tests move by hand.
+opendeskphone-state = { path = "../opendeskphone-state", features = ["test-clock"] }
 # The writer of the manifest this crate reads (tests/sdk.rs).
 opendeskphone-app-sdk = { path = "../opendeskphone-app-sdk" }
 # The games' tests draw them with the phone UI on the simulator's display.

@@ -7,6 +7,7 @@ use common::{Rig, staged, temp_dir};
 use opendeskphone_apps::manifest::{self, Manifest};
 use opendeskphone_apps::testutil::FakeConfig;
 use opendeskphone_apps::{InstallError, ManifestError};
+use opendeskphone_state::clock::test as mono;
 use opendeskphone_state::{Command, Event, Model, Reply};
 use std::path::{Path, PathBuf};
 
@@ -872,22 +873,20 @@ fn restart_in(r: &mut Rig) -> Option<std::time::Duration> {
     r.mgr.pump()
 }
 
+/// Moves the stopped clock on to the restart of `app`.
 fn wait_until_running(r: &mut Rig, app: &str) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-    while !r.mgr.is_running(app) {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "{app} was not started again"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(20));
+    if let Some(wait) = restart_in(r) {
+        mono::advance(wait.as_millis() as u64);
         r.mgr.pump();
     }
+    assert!(r.mgr.is_running(app), "{app} was not started again");
 }
 
 #[test]
 fn a_faulted_app_that_starts_with_the_phone_is_started_again_with_backoff() {
     use std::time::Duration;
     let ms = Duration::from_millis;
+    mono::freeze();
     let mut r = Rig::with_manager(|cfg| {
         cfg.restart_delay = ms(500);
         cfg.restart_delay_max = ms(750);
@@ -909,8 +908,7 @@ fn a_faulted_app_that_starts_with_the_phone_is_started_again_with_backoff() {
             .iter()
             .any(|a| a.name == "probe" && a.running)
     );
-    let wait = restart_in(&mut r).expect("a restart is due");
-    assert!(wait <= ms(500), "{wait:?}");
+    assert_eq!(restart_in(&mut r), Some(ms(500)));
     wait_until_running(&mut r, "probe");
     assert_eq!(
         r.ui.idle_texts("probe"),
@@ -927,8 +925,7 @@ fn a_faulted_app_that_starts_with_the_phone_is_started_again_with_backoff() {
 
     // The second fault in a row: twice the delay, up to the most.
     panic_probe(&mut r, "second");
-    let wait = restart_in(&mut r).expect("a restart is due");
-    assert!(wait > ms(500) && wait <= ms(750), "{wait:?}");
+    assert_eq!(restart_in(&mut r), Some(ms(750)));
     wait_until_running(&mut r, "probe");
 
     // Opened by the user, the app starts over at the first delay.
@@ -936,8 +933,7 @@ fn a_faulted_app_that_starts_with_the_phone_is_started_again_with_backoff() {
     r.launch("probe");
     assert_eq!(restart_in(&mut r), None, "opening the app is the restart");
     panic_probe(&mut r, "fourth");
-    let wait = restart_in(&mut r).expect("a restart is due");
-    assert!(wait <= ms(500), "{wait:?}");
+    assert_eq!(restart_in(&mut r), Some(ms(500)));
 
     // An app that is closed on purpose is not started again.
     wait_until_running(&mut r, "probe");
@@ -950,6 +946,7 @@ fn a_faulted_app_that_starts_with_the_phone_is_started_again_with_backoff() {
 fn an_app_that_ran_long_enough_without_a_fault_starts_over_at_the_first_delay() {
     use std::time::Duration;
     let ms = Duration::from_millis;
+    mono::freeze();
     let mut r = Rig::with_manager(|cfg| {
         cfg.restart_delay = ms(400);
         cfg.restart_delay_max = Duration::from_secs(3600);
@@ -960,8 +957,7 @@ fn an_app_that_ran_long_enough_without_a_fault_starts_over_at_the_first_delay() 
     r.settle();
     for why in ["first", "second", "third"] {
         panic_probe(&mut r, why);
-        let wait = restart_in(&mut r).expect("a restart is due");
-        assert!(wait <= ms(400), "{why}: {wait:?}");
+        assert_eq!(restart_in(&mut r), Some(ms(400)), "{why}");
         wait_until_running(&mut r, "probe");
     }
 }

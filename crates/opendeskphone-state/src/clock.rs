@@ -11,7 +11,37 @@ static WALL: Mutex<Cell<Option<WallClock>>> = Mutex::new(Cell::new(None));
 
 /// Milliseconds since embassy-time's clock started (monotonic).
 pub fn mono_ms() -> u64 {
+    #[cfg(feature = "test-clock")]
+    if let Some(ms) = test::FROZEN.get() {
+        return ms;
+    }
     embassy_time::Instant::now().as_millis()
+}
+
+/// A [`mono_ms`] that a test moves by hand, for times it checks exactly.
+/// The clock is per thread, so tests that run side by side do not move
+/// each other's.
+#[cfg(feature = "test-clock")]
+pub mod test {
+    use std::cell::Cell;
+
+    std::thread_local! {
+        pub(super) static FROZEN: Cell<Option<u64>> = const { Cell::new(None) };
+    }
+
+    /// Stops [`mono_ms`](super::mono_ms) on this thread at its current
+    /// reading; a stopped clock stays where it is.
+    pub fn freeze() {
+        if FROZEN.get().is_none() {
+            FROZEN.set(Some(super::mono_ms()));
+        }
+    }
+
+    /// Moves this thread's stopped clock on by `ms`.
+    pub fn advance(ms: u64) {
+        let now = FROZEN.get().expect("the clock is stopped");
+        FROZEN.set(Some(now + ms));
+    }
 }
 
 /// Makes `f` the source of [`unix_ms`].  Without one, [`unix_ms`] reads

@@ -786,10 +786,9 @@ fn a_finger_moves_the_figure_where_there_are_no_keys() {
 
 #[test]
 fn drawn_on_the_touchscreen() {
-    use opendeskphone_apps::engine::Target;
+    use opendeskphone_apps::AppManager;
     use opendeskphone_apps::testutil::{FakePbx, services_with_store};
     use opendeskphone_apps::uishell::UiShell;
-    use opendeskphone_apps::{AppManager, ManagerConfig};
     use opendeskphone_state::{Phase, Store, System};
     use opendeskphone_ui::{Hit, Ui, UiConfig};
 
@@ -809,8 +808,7 @@ fn drawn_on_the_touchscreen() {
         },
     );
     store.update::<System, _>(|s| s.phase = Phase::Running);
-    let mut cfg = ManagerConfig::rooted(staged(), &dir.0.join("nvdata"));
-    cfg.target = Target::Pulley64;
+    let cfg = common::manager_config(staged(), &dir.0.join("nvdata"));
     let services = services_with_store(
         &FakePbx::default(),
         FakeConfig::default(),

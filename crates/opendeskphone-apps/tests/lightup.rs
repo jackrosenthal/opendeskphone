@@ -15,6 +15,7 @@ use lightup_game::solver::{Outcome, Solve, Techniques};
 use lightup_game::{Act, Game, Grid};
 use opendeskphone_apps::testutil::{FakeConfig, FakeStore, local_value};
 use opendeskphone_apps::{DrawOp, StoreOp, StoreScope};
+use opendeskphone_state::clock::test as mono;
 use opendeskphone_state::{Key, Model};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -800,16 +801,11 @@ fn at_t() -> FakeConfig {
 }
 
 /// A phone of a PBX (`FakeStore::phone`) on which the app finds this
-/// puzzle file.
+/// puzzle file, on a stopped clock.
 fn rig_on(app_data: FakeStore, puzzle: &str) -> Rig {
     listen();
-    let r = Rig::with_app_data(
-        staged(),
-        at_t(),
-        Model::D60,
-        common::phone_budget(),
-        app_data,
-    );
+    mono::freeze();
+    let r = Rig::with_app_data(staged(), at_t(), Model::D60, common::BUDGET, app_data);
     put_puzzle(&r, puzzle);
     r
 }
@@ -868,11 +864,10 @@ fn solve(r: &mut Rig) {
     assert_eq!(r.ui.texts(APP)[0], "Solved!");
 }
 
-/// Lets the phone run for a while.
+/// Lets the phone run for a while, on the stopped clock.
 fn pass(r: &mut Rig, time: Duration) {
-    let start = Instant::now();
-    while start.elapsed() < time {
-        std::thread::sleep(Duration::from_millis(5));
+    for _ in 0..time.as_millis() / 5 {
+        mono::advance(5);
         r.mgr.pump();
     }
     r.settle();
@@ -885,13 +880,13 @@ fn seconds(time: &str) -> u64 {
 
 #[test]
 fn the_time_spent_is_shown_and_runs_while_the_puzzle_is_on_the_screen() {
+    mono::freeze();
     let mut r = rig_with(Model::D60, WRONG);
     r.launch(APP);
     // What the file says, and then it goes on.
     assert_eq!(seconds(&time_shown(&r)), 125);
     pass(&mut r, Duration::from_millis(2100));
-    let shown = seconds(&time_shown(&r));
-    assert!((127..130).contains(&shown), "{shown}");
+    assert_eq!(seconds(&time_shown(&r)), 127);
     // It is the time the puzzle file gets.
     let kept = |r: &Rig| -> u64 {
         let file = file(r);
@@ -902,8 +897,7 @@ fn the_time_spent_is_shown_and_runs_while_the_puzzle_is_on_the_screen() {
     // again when the puzzle is back.
     r.ui.cover(APP, true);
     r.settle();
-    let covered = kept(&r);
-    assert!((shown..shown + 2).contains(&(covered / 1000)), "{covered}");
+    assert_eq!(kept(&r), 127_100);
     r.ui.cover(APP, false);
     r.settle();
     let back = seconds(&time_shown(&r));
@@ -917,11 +911,7 @@ fn the_time_spent_is_shown_and_runs_while_the_puzzle_is_on_the_screen() {
     // A solved puzzle shows the time it took.
     let mut r = rig_with(Model::D60, &almost(7, Difficulty::Easy, 5, 59_000));
     solve(&mut r);
-    let texts = r.ui.texts(APP);
-    assert!(
-        texts[1] == "Time 0:59" || texts[1] == "Time 1:00",
-        "{texts:?}"
-    );
+    assert_eq!(r.ui.texts(APP)[1], "Time 0:59");
 }
 
 #[test]
@@ -1282,6 +1272,7 @@ fn a_time_set_out_of_reach_is_kept_and_written_when_the_store_is_in_reach() {
 #[test]
 fn a_phone_without_a_pbx_store_plays_as_ever_and_keeps_its_times() {
     listen();
+    mono::freeze();
     let mut r = Rig::with_services(|mut services| {
         services.store = std::sync::Arc::new(opendeskphone_apps::NoStore);
         services
@@ -1550,8 +1541,7 @@ impl Phone {
             s.time_synced = true;
         });
         let shell = opendeskphone_apps::uishell::UiShell::new(ui.handle(), model);
-        let mut cfg = opendeskphone_apps::ManagerConfig::rooted(staged(), &nvdata);
-        cfg.target = opendeskphone_apps::engine::Target::Pulley64;
+        let cfg = common::manager_config(staged(), &nvdata);
         let services = services_with_store(
             &FakePbx::default(),
             FakeConfig::default(),
