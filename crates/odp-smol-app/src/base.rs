@@ -1162,7 +1162,7 @@ impl<K: Base> Connect for Checked<K> {
             .with_verify(odp_smol_net::tls::client_config)
             .map_err(|e| format!("TLS with {host}: {e}"))?;
         let tcp = self.0.connect(host, port).await?;
-        opendeskphone_tls::TlsStream::connect(tcp, config, host)
+        opendeskphone_tls::TlsStream::connect(tcp, config, host, self.0.board)
             .await
             .map_err(|e| format!("TLS handshake with {host} failed: {e:?}"))
     }

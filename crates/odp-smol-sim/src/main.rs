@@ -28,7 +28,7 @@ use odp_smol_nvram::{Nvram, proto};
 use opendeskphone_config::store_records::ServerSource;
 use opendeskphone_fxs::{FaxSignal, FxsEvent, Line};
 use opendeskphone_ht5xx_image::{GOLDEN_SIZE, MODELS, Model, uimage};
-use opendeskphone_platform::{Board, NetError, NoStream, TlsConnector};
+use opendeskphone_platform::{Background, Board, NetError, NoStream, TlsConnector};
 
 use console::PtyConsole;
 use flash::FileFlash;
@@ -104,6 +104,12 @@ struct SimBoard {
 
 fn fill_random(buf: &mut [u8]) {
     getrandom::fill(buf).expect("the host has randomness");
+}
+
+impl Background for SimBoard {
+    async fn run<R: Send + 'static>(&self, f: impl FnOnce() -> R + Send + 'static) -> R {
+        f()
+    }
 }
 
 impl Board for SimBoard {

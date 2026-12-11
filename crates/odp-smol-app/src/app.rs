@@ -213,7 +213,7 @@ impl<H: Hw> TlsAcceptor<<H::N as Net>::Tcp> for SipTls<H> {
 
     async fn accept(&self, tcp: <H::N as Net>::Tcp) -> Result<Self::Stream, NetError> {
         let config = self.0.server_config().await.ok_or(NetError::Refused)?;
-        opendeskphone_tls::ServerTlsStream::accept(tcp, config)
+        opendeskphone_tls::ServerTlsStream::accept(tcp, config, self.0.board)
             .await
             .map_err(|e| match e {
                 opendeskphone_tls::TlsError::Net(e) => e,

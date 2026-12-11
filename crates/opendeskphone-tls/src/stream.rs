@@ -1,10 +1,11 @@
 //! TLS connections over any [`TcpStream`], on rustls's unbuffered API.
 
+use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use opendeskphone_platform::{NetError, TcpStream};
+use opendeskphone_platform::{Background, NetError, TcpStream};
 use rustls::client::{ClientConnectionData, UnbufferedClientConnection};
 use rustls::pki_types::ServerName;
 use rustls::server::{ServerConnectionData, UnbufferedServerConnection};
@@ -73,6 +74,12 @@ impl Side for UnbufferedServerConnection {
 /// cancel-safe.
 pub struct TlsStream<T, C = UnbufferedClientConnection> {
     tcp: T,
+    /// Boxed so that a handshake step moves cheaply to a [`Background`].
+    core: Box<Core<C>>,
+}
+
+/// The connection and its buffers: everything but the I/O.
+struct Core<C> {
     conn: C,
     incoming: Vec<u8>,
     incoming_len: usize,
@@ -89,23 +96,41 @@ pub struct TlsStream<T, C = UnbufferedClientConnection> {
 enum Goal<'a> {
     Handshake,
     Read,
+    /// The data not yet sent.
     Write(&'a [u8]),
     Close,
 }
 
+/// The I/O a [`Core::step`] asks for.
+enum Next {
+    Step,
+    Done,
+    /// Read into `incoming[incoming_len..]`.
+    Read,
+    /// Send `queued`, then `outgoing[..n]`, which holds the first `written`
+    /// bytes of the data to write; `done` when that meets the goal.
+    Send {
+        n: usize,
+        written: usize,
+        done: bool,
+    },
+}
+
 impl<T: TcpStream> TlsStream<T> {
-    /// Runs the handshake over `tcp`.  `server_name` is the DNS name or IP
-    /// address the certificate must match.
+    /// Runs the handshake over `tcp`, its cryptography on `background`.
+    /// `server_name` is the DNS name or IP address the certificate must
+    /// match.
     pub async fn connect(
         tcp: T,
         config: Arc<ClientConfig>,
         server_name: &str,
+        background: &impl Background,
     ) -> Result<Self, TlsError> {
         let name = ServerName::try_from(server_name)
             .map_err(|_| TlsError::BadName)?
             .to_owned();
         let conn = UnbufferedClientConnection::new(config, name)?;
-        TlsStream::handshake(tcp, conn).await
+        TlsStream::handshake(tcp, conn, background).await
     }
 }
 
@@ -113,17 +138,25 @@ impl<T: TcpStream> TlsStream<T> {
 pub type ServerTlsStream<T> = TlsStream<T, UnbufferedServerConnection>;
 
 impl<T: TcpStream> ServerTlsStream<T> {
-    /// Runs the server's side of the handshake over `tcp`.
-    pub async fn accept(tcp: T, config: Arc<ServerConfig>) -> Result<Self, TlsError> {
+    /// Runs the server's side of the handshake over `tcp`, its
+    /// cryptography on `background`.
+    pub async fn accept(
+        tcp: T,
+        config: Arc<ServerConfig>,
+        background: &impl Background,
+    ) -> Result<Self, TlsError> {
         let conn = UnbufferedServerConnection::new(config)?;
-        TlsStream::handshake(tcp, conn).await
+        TlsStream::handshake(tcp, conn, background).await
     }
 }
 
-impl<T: TcpStream, C: Side> TlsStream<T, C> {
-    async fn handshake(tcp: T, conn: C) -> Result<Self, TlsError> {
-        let mut stream = TlsStream {
-            tcp,
+impl<T: TcpStream, C: Side + Send + 'static> TlsStream<T, C> {
+    async fn handshake(
+        mut tcp: T,
+        conn: C,
+        background: &impl Background,
+    ) -> Result<Self, TlsError> {
+        let mut core = Box::new(Core {
             conn,
             incoming: vec![0; MAX_RECORD],
             incoming_len: 0,
@@ -132,123 +165,29 @@ impl<T: TcpStream, C: Side> TlsStream<T, C> {
             plaintext: Vec::new(),
             plaintext_pos: 0,
             peer_closed: false,
-        };
-        stream.drive(Goal::Handshake).await?;
-        Ok(stream)
-    }
-
-    /// Advances the connection until `goal` is met.
-    async fn drive(&mut self, goal: Goal<'_>) -> Result<(), TlsError> {
+        });
         loop {
-            let TlsStream {
-                tcp,
-                conn,
-                incoming,
-                incoming_len,
-                outgoing,
-                queued,
-                plaintext,
-                peer_closed,
-                ..
-            } = self;
-            let UnbufferedStatus { mut discard, state } =
-                conn.process(&mut incoming[..*incoming_len]);
-            let mut done = false;
-            let mut need_input = false;
-            match state? {
-                ConnectionState::ReadTraffic(mut traffic) => {
-                    while let Some(record) = traffic.next_record() {
-                        let record = record?;
-                        discard += record.discard;
-                        plaintext.extend_from_slice(record.payload);
-                    }
-                    done = matches!(goal, Goal::Read);
-                }
-                ConnectionState::PeerClosed => {
-                    *peer_closed = true;
-                    done = matches!(goal, Goal::Read);
-                }
-                ConnectionState::Closed => {
-                    *peer_closed = true;
-                    done = !matches!(goal, Goal::Write(_));
-                    if !done {
-                        return Err(TlsError::Net(NetError::Reset));
-                    }
-                }
-                ConnectionState::EncodeTlsData(mut encode) => {
-                    let n = loop {
-                        match encode.encode(outgoing) {
-                            Ok(n) => break n,
-                            Err(EncodeError::InsufficientSize(e)) => {
-                                outgoing.resize(e.required_size, 0)
-                            }
-                            Err(EncodeError::AlreadyEncoded) => unreachable!(),
-                        }
-                    };
-                    if matches!(goal, Goal::Read) {
-                        queued.extend_from_slice(&outgoing[..n]);
-                    } else {
-                        send(tcp, queued, &outgoing[..n]).await?;
-                    }
-                }
-                ConnectionState::TransmitTlsData(transmit) => transmit.done(),
-                ConnectionState::BlockedHandshake => need_input = true,
-                ConnectionState::WriteTraffic(mut traffic) => match goal {
-                    Goal::Handshake => done = true,
-                    Goal::Read => need_input = true,
-                    Goal::Write(data) => {
-                        for chunk in data.chunks(WRITE_CHUNK) {
-                            let n = loop {
-                                match traffic.encrypt(chunk, outgoing) {
-                                    Ok(n) => break n,
-                                    Err(EncryptError::InsufficientSize(e)) => {
-                                        outgoing.resize(e.required_size, 0)
-                                    }
-                                    Err(e) => {
-                                        return Err(TlsError::Tls(rustls::Error::General(
-                                            alloc::format!("{e}"),
-                                        )));
-                                    }
-                                }
-                            };
-                            send(tcp, queued, &outgoing[..n]).await?;
-                        }
-                        done = true;
-                    }
-                    Goal::Close => {
-                        if let Ok(n) = traffic.queue_close_notify(outgoing) {
-                            send(tcp, queued, &outgoing[..n]).await?;
-                        }
-                        done = true;
-                    }
-                },
-                _ => {}
+            let next;
+            (core, next) = background
+                .run(move || {
+                    let next = core.step(Goal::Handshake);
+                    (core, next)
+                })
+                .await;
+            if io(&mut tcp, &mut core, next?, &mut Goal::Handshake).await? {
+                return Ok(TlsStream { tcp, core });
             }
-            if discard > 0 {
-                incoming.copy_within(discard..*incoming_len, 0);
-                *incoming_len -= discard;
-            }
-            if done {
+        }
+    }
+}
+
+impl<T: TcpStream, C: Side> TlsStream<T, C> {
+    /// Advances the connection until `goal` is met.
+    async fn drive(&mut self, mut goal: Goal<'_>) -> Result<(), TlsError> {
+        loop {
+            let next = self.core.step(goal)?;
+            if io(&mut self.tcp, &mut self.core, next, &mut goal).await? {
                 return Ok(());
-            }
-            if need_input {
-                if *peer_closed {
-                    return Ok(());
-                }
-                if *incoming_len == incoming.len() {
-                    incoming.resize(incoming.len() + MAX_RECORD, 0);
-                }
-                let n = tcp.read(&mut incoming[*incoming_len..]).await?;
-                if n == 0 {
-                    return match goal {
-                        Goal::Read | Goal::Close => {
-                            *peer_closed = true;
-                            Ok(())
-                        }
-                        _ => Err(TlsError::Eof),
-                    };
-                }
-                *incoming_len += n;
             }
         }
     }
@@ -259,19 +198,171 @@ impl<T: TcpStream, C: Side> TlsStream<T, C> {
     }
 }
 
+impl<C: Side> Core<C> {
+    /// Processes the input and acts on the connection's state, short of
+    /// I/O.
+    fn step(&mut self, goal: Goal<'_>) -> Result<Next, TlsError> {
+        let Core {
+            conn,
+            incoming,
+            incoming_len,
+            outgoing,
+            queued,
+            plaintext,
+            peer_closed,
+            ..
+        } = self;
+        let UnbufferedStatus { mut discard, state } = conn.process(&mut incoming[..*incoming_len]);
+        let next = match state? {
+            ConnectionState::ReadTraffic(mut traffic) => {
+                while let Some(record) = traffic.next_record() {
+                    let record = record?;
+                    discard += record.discard;
+                    plaintext.extend_from_slice(record.payload);
+                }
+                done_if(matches!(goal, Goal::Read))
+            }
+            ConnectionState::PeerClosed => {
+                *peer_closed = true;
+                done_if(matches!(goal, Goal::Read))
+            }
+            ConnectionState::Closed => {
+                *peer_closed = true;
+                if matches!(goal, Goal::Write(_)) {
+                    return Err(TlsError::Net(NetError::Reset));
+                }
+                Next::Done
+            }
+            ConnectionState::EncodeTlsData(mut encode) => {
+                let n = loop {
+                    match encode.encode(outgoing) {
+                        Ok(n) => break n,
+                        Err(EncodeError::InsufficientSize(e)) => {
+                            outgoing.resize(e.required_size, 0)
+                        }
+                        Err(EncodeError::AlreadyEncoded) => unreachable!(),
+                    }
+                };
+                if matches!(goal, Goal::Read) {
+                    queued.extend_from_slice(&outgoing[..n]);
+                    Next::Step
+                } else {
+                    Next::Send {
+                        n,
+                        written: 0,
+                        done: false,
+                    }
+                }
+            }
+            ConnectionState::TransmitTlsData(transmit) => {
+                transmit.done();
+                Next::Step
+            }
+            ConnectionState::BlockedHandshake => Next::Read,
+            ConnectionState::WriteTraffic(mut traffic) => match goal {
+                Goal::Handshake => Next::Done,
+                Goal::Read => Next::Read,
+                Goal::Write([]) => Next::Done,
+                Goal::Write(data) => {
+                    let chunk = &data[..data.len().min(WRITE_CHUNK)];
+                    let n = loop {
+                        match traffic.encrypt(chunk, outgoing) {
+                            Ok(n) => break n,
+                            Err(EncryptError::InsufficientSize(e)) => {
+                                outgoing.resize(e.required_size, 0)
+                            }
+                            Err(e) => {
+                                return Err(TlsError::Tls(rustls::Error::General(alloc::format!(
+                                    "{e}"
+                                ))));
+                            }
+                        }
+                    };
+                    Next::Send {
+                        n,
+                        written: chunk.len(),
+                        done: chunk.len() == data.len(),
+                    }
+                }
+                Goal::Close => match traffic.queue_close_notify(outgoing) {
+                    Ok(n) => Next::Send {
+                        n,
+                        written: 0,
+                        done: true,
+                    },
+                    Err(_) => Next::Done,
+                },
+            },
+            _ => Next::Step,
+        };
+        if discard > 0 {
+            incoming.copy_within(discard..*incoming_len, 0);
+            *incoming_len -= discard;
+        }
+        if let Next::Read = next {
+            if *peer_closed {
+                return Ok(Next::Done);
+            }
+            if *incoming_len == incoming.len() {
+                incoming.resize(incoming.len() + MAX_RECORD, 0);
+            }
+        }
+        Ok(next)
+    }
+}
+
+fn done_if(done: bool) -> Next {
+    if done { Next::Done } else { Next::Step }
+}
+
+/// Does the I/O `next` asks for; true when the goal is met.
+async fn io<T: TcpStream, C>(
+    tcp: &mut T,
+    core: &mut Core<C>,
+    next: Next,
+    goal: &mut Goal<'_>,
+) -> Result<bool, TlsError> {
+    match next {
+        Next::Step => Ok(false),
+        Next::Done => Ok(true),
+        Next::Send { n, written, done } => {
+            send(tcp, &mut core.queued, &core.outgoing[..n]).await?;
+            if let Goal::Write(data) = goal {
+                *data = &data[written..];
+            }
+            Ok(done)
+        }
+        Next::Read => {
+            let n = tcp.read(&mut core.incoming[core.incoming_len..]).await?;
+            if n == 0 {
+                return match goal {
+                    Goal::Read | Goal::Close => {
+                        core.peer_closed = true;
+                        Ok(true)
+                    }
+                    _ => Err(TlsError::Eof),
+                };
+            }
+            core.incoming_len += n;
+            Ok(false)
+        }
+    }
+}
+
 impl<T: TcpStream, C: Side> TcpStream for TlsStream<T, C> {
     async fn read(&mut self, buf: &mut [u8]) -> Result<usize, NetError> {
-        if self.plaintext_pos == self.plaintext.len() {
-            self.plaintext.clear();
-            self.plaintext_pos = 0;
-            while self.plaintext.is_empty() && !self.peer_closed {
+        if self.core.plaintext_pos == self.core.plaintext.len() {
+            self.core.plaintext.clear();
+            self.core.plaintext_pos = 0;
+            while self.core.plaintext.is_empty() && !self.core.peer_closed {
                 self.drive(Goal::Read).await.map_err(net_error)?;
             }
         }
-        let available = &self.plaintext[self.plaintext_pos..];
+        let core = &mut *self.core;
+        let available = &core.plaintext[core.plaintext_pos..];
         let n = available.len().min(buf.len());
         buf[..n].copy_from_slice(&available[..n]);
-        self.plaintext_pos += n;
+        core.plaintext_pos += n;
         Ok(n)
     }
 

@@ -19,7 +19,7 @@ use odp_smol_net::{Sntp, Stack, rng};
 use odp_smol_nvram::Nvram;
 use odp_smol_nvram::proto::State;
 use opendeskphone_ht5xx_image::{Port, factory};
-use opendeskphone_platform::{Board, Net, NetConfig, NetError, TlsConnector};
+use opendeskphone_platform::{Background, Board, Net, NetConfig, NetError, TlsConnector};
 use opendeskphone_vinetic::{Bank, CallerIdStandard};
 
 use crate::chain::Boot;
@@ -80,6 +80,12 @@ impl Ht5xx {
     /// In the recovery image.
     pub fn fxs(&self) -> &'static Fxs5xx {
         self.fxs.unwrap()
+    }
+}
+
+impl Background for Ht5xx {
+    async fn run<R: Send + 'static>(&self, f: impl FnOnce() -> R + Send + 'static) -> R {
+        chip::worker::run(f).await
     }
 }
 
@@ -193,7 +199,7 @@ impl TlsConnector for Tls {
 
     async fn connect(&self, server_name: &str, to: SocketAddrV4) -> Result<Self::Stream, NetError> {
         let tcp = self.net.tcp_connect(to).await?;
-        opendeskphone_tls::TlsStream::connect(tcp, self.config.clone(), server_name)
+        opendeskphone_tls::TlsStream::connect(tcp, self.config.clone(), server_name, &Worker)
             .await
             .map_err(|e| {
                 log::warn!("tls: {server_name}: {e:?}");
@@ -212,6 +218,17 @@ impl TlsConnector for Tls {
     async fn connect(&self, _: &str, _: SocketAddrV4) -> Result<Self::Stream, NetError> {
         let _ = self.net;
         Err(NetError::Refused)
+    }
+}
+
+/// The chip's worker thread.
+#[cfg(feature = "tls")]
+struct Worker;
+
+#[cfg(feature = "tls")]
+impl Background for Worker {
+    async fn run<R: Send + 'static>(&self, f: impl FnOnce() -> R + Send + 'static) -> R {
+        chip::worker::run(f).await
     }
 }
 

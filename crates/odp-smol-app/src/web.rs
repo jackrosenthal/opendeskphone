@@ -12,7 +12,7 @@ use embedded_io_async::Read;
 use odp_smol_net::tls::server_config;
 use opendeskphone_config::nvstore::ConfigStore;
 use opendeskphone_logs::LogRing;
-use opendeskphone_platform::{Board, TcpStream};
+use opendeskphone_platform::{Background, Board, TcpStream};
 use opendeskphone_state::{Command, Reply, Store, Subsystem, SubsystemHealth};
 use opendeskphone_tls::ServerTlsStream;
 use opendeskphone_tls::certificate::{Identity, stored_or_new};
@@ -92,13 +92,17 @@ impl<K: Base> Core<K> {
             })
         });
         let hostname = opendeskphone_state::hostname(self.model, self.board.mac());
-        let fill = |b: &mut [u8]| {
-            (self.fill_random)(b);
+        let fill_random = self.fill_random;
+        let fill = move |b: &mut [u8]| {
+            fill_random(b);
             Ok(())
         };
-        let (config, new) = stored_or_new(stored.as_ref(), &hostname, fill, |i| {
-            server_config(&i.certificate, &i.key).ok()
-        })?;
+        let (config, new) = Background::run(self.board, move || {
+            stored_or_new(stored.as_ref(), &hostname, fill, |i| {
+                server_config(&i.certificate, &i.key).ok()
+            })
+        })
+        .await?;
         if let Some(Identity { key, certificate }) = new {
             self.store.lock(|s| {
                 let mut i = s.identity().cloned().unwrap_or_default();
@@ -119,10 +123,13 @@ impl<R: Role> App for Web<R> {
 
     async fn tls<T: TcpStream>(&self, tcp: T) -> Option<Self::Tls<T>> {
         let config = self.core().server_config().await?;
-        with_timeout(HANDSHAKE_TIMEOUT, ServerTlsStream::accept(tcp, config))
-            .await
-            .ok()?
-            .ok()
+        with_timeout(
+            HANDSHAKE_TIMEOUT,
+            ServerTlsStream::accept(tcp, config, self.core().board),
+        )
+        .await
+        .ok()?
+        .ok()
     }
 
     fn store(&self) -> &Store {

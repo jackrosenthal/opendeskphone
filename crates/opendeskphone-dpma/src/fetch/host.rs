@@ -147,7 +147,12 @@ impl Connect for TokioNet {
             .map_err(|e| format!("TLS handshake with {host} failed: {e}"))?;
         tokio::time::timeout(
             self.timeout,
-            opendeskphone_tls::TlsStream::connect(tcp, Arc::new(config), host),
+            opendeskphone_tls::TlsStream::connect(
+                tcp,
+                Arc::new(config),
+                host,
+                &opendeskphone_platform::Inline,
+            ),
         )
         .await
         .map_err(|_| format!("TLS handshake with {host} timed out"))?

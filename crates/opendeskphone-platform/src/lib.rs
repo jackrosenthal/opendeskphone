@@ -1,6 +1,7 @@
 //! The interfaces a platform implements for the board-independent crates:
 //! the network stack ([`Net`]), TLS connections ([`TlsConnector`],
-//! [`TlsAcceptor`]), and board services ([`Board`]).
+//! [`TlsAcceptor`]), long computations ([`Background`]), and board services
+//! ([`Board`]).
 //!
 //! Time is `embassy_time` everywhere, flash is the `embedded_storage` NOR
 //! traits, and FXS lines are `opendeskphone_fxs::Fxs`, so this crate has
@@ -126,8 +127,25 @@ pub trait Net {
     fn unix_time(&self) -> Option<u64>;
 }
 
+/// Runs long computations, such as a TLS handshake's, apart from the
+/// tasks, so that the tasks keep their timing.
+pub trait Background {
+    /// Runs `f` and returns its result.  Dropping the future may leave `f`
+    /// running.
+    async fn run<R: Send + 'static>(&self, f: impl FnOnce() -> R + Send + 'static) -> R;
+}
+
+/// Runs each computation in the calling task.
+pub struct Inline;
+
+impl Background for Inline {
+    async fn run<R: Send + 'static>(&self, f: impl FnOnce() -> R + Send + 'static) -> R {
+        f()
+    }
+}
+
 /// Board services the application needs beyond lines and network.
-pub trait Board {
+pub trait Board: Background {
     fn mac(&self) -> [u8; 6];
     fn fill_random(&self, buf: &mut [u8]);
     fn reset_button(&self) -> bool;

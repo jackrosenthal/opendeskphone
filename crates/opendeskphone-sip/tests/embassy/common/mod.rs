@@ -223,12 +223,15 @@ impl TlsConnector for HarnessTls {
         let tcp = connect(&self.dialed, to)?;
         match &self.tls {
             TestTls::Plain => Ok(TestStream::Plain(tcp)),
-            TestTls::Real(config) => {
-                opendeskphone_tls::TlsStream::connect(tcp, config.clone(), server_name)
-                    .await
-                    .map(|s| TestStream::Tls(Box::new(s)))
-                    .map_err(|_| NetError::Refused)
-            }
+            TestTls::Real(config) => opendeskphone_tls::TlsStream::connect(
+                tcp,
+                config.clone(),
+                server_name,
+                &opendeskphone_platform::Inline,
+            )
+            .await
+            .map(|s| TestStream::Tls(Box::new(s)))
+            .map_err(|_| NetError::Refused),
         }
     }
 }

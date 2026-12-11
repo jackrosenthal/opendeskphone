@@ -573,7 +573,8 @@ async fn tls_round_trip(
         .tcp_connect(SocketAddrV4::new(B_ADDR, 5061))
         .await
         .unwrap();
-    let mut tls = TlsStream::connect(tcp, client, server_name).await?;
+    let mut tls =
+        TlsStream::connect(tcp, client, server_name, &opendeskphone_platform::Inline).await?;
     tls.write_all(b"PING\r\n").await.unwrap();
     let mut pong = [0; 6];
     read_exact(&mut tls, &mut pong).await;
