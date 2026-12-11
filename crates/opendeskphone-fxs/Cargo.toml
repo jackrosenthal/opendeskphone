@@ -19,6 +19,7 @@ opendeskphone-platform = { path = "../opendeskphone-platform" }
 opendeskphone-sip-core = { path = "../opendeskphone-sip-core" }
 opendeskphone-srtp = { path = "../opendeskphone-srtp" }
 opendeskphone-t38 = { path = "../opendeskphone-t38" }
+opendeskphone-tones = { path = "../opendeskphone-tones" }
 opendeskphone-tz = { path = "../opendeskphone-tz" }
 embassy-futures = "0.1"
 embassy-sync = "0.7"

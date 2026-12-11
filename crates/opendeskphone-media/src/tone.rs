@@ -3,6 +3,9 @@
 //! generates tones host-side as well).  Integer only: a phase accumulator
 //! over a sine table built at compile time.
 
+pub use opendeskphone_tones::Program;
+use opendeskphone_tones::freqs;
+
 /// Samples per second of generated tones (they go into the narrow band).
 pub const TONE_RATE: u32 = 8_000;
 
@@ -95,194 +98,162 @@ impl Osc {
 /// Peak amplitude of a sine at `dbm0` (0 dBm0 is 3.14 dB below full scale).
 /// Whole decibels from -40 to +3; integer arithmetic.
 pub const fn amplitude_dbm0(dbm0: i32) -> i16 {
-    // 0 dBm0 = 22_826; each dB is a factor 10^(1/20) = 1.12202 (Q16: 73_533)
-    let mut a: i64 = 22_826 << 16;
-    let mut d = dbm0;
-    while d > 0 {
-        a = (a * 73_533) >> 16;
-        d -= 1;
-    }
-    while d < 0 {
-        a = (a << 16) / 73_533;
-        d += 1;
-    }
-    let v = a >> 16;
+    let v = opendeskphone_tones::gain(22_826, dbm0);
     if v > 32_767 { 32_767 } else { v as i16 }
 }
 
-/// A tone: up to two summed frequencies and an on/off cadence.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ToneSpec {
-    /// Frequencies in Hz; 0 = unused.
-    pub freqs: [u16; 2],
-    /// Peak amplitude of each frequency.
-    pub amps: [i16; 2],
-    /// (on ms, off ms) segments; a segment with on = 0 ends the list.  An
-    /// off time of 0 in the last segment means "on forever".
-    pub cadence: [(u16, u16); 4],
-    /// Repeat the cadence (a last segment with off = 0 then sounds
-    /// forever); otherwise the tone ends after one pass.
-    pub repeat: bool,
-}
+/// A short confirmation beep.
+pub const BEEP: Program = Program {
+    freqs: freqs(&[(1000, -16)]),
+    steps: &[(120, 1), (0, 0)],
+    repeat: None,
+};
 
-impl ToneSpec {
-    pub const fn continuous(f1: u16, f2: u16, dbm0: i32) -> Self {
-        let a = amplitude_dbm0(dbm0);
-        Self {
-            freqs: [f1, f2],
-            amps: [a, if f2 == 0 { 0 } else { a }],
-            cadence: [(1000, 0), (0, 0), (0, 0), (0, 0)],
-            repeat: true,
-        }
-    }
-
-    pub const fn cadenced(f1: u16, f2: u16, dbm0: i32, on_ms: u16, off_ms: u16) -> Self {
-        let mut t = Self::continuous(f1, f2, dbm0);
-        t.cadence[0] = (on_ms, off_ms);
-        t
-    }
-
-    pub const fn once(f1: u16, f2: u16, dbm0: i32, on_ms: u16) -> Self {
-        let mut t = Self::cadenced(f1, f2, dbm0, on_ms, 0);
-        t.repeat = false;
-        t
-    }
-
-    // North American precise tone plan.
-    pub const DIAL: Self = Self::continuous(350, 440, -13);
-    pub const RINGBACK: Self = Self::cadenced(440, 480, -19, 2000, 4000);
-    pub const BUSY: Self = Self::cadenced(480, 620, -24, 500, 500);
-    pub const REORDER: Self = Self::cadenced(480, 620, -24, 250, 250);
-    pub const CALL_WAITING: Self = Self::cadenced(440, 0, -13, 300, 10_000);
-    /// Short confirmation beep.
-    pub const BEEP: Self = Self::once(1000, 0, -16, 120);
-    /// Stutter dial tone (e.g., message waiting): three bursts, then steady.
-    pub const STUTTER_DIAL: Self = Self {
-        freqs: [350, 440],
-        amps: [amplitude_dbm0(-13), amplitude_dbm0(-13)],
-        cadence: [(100, 100), (100, 100), (100, 100), (1000, 0)],
-        repeat: true,
-    };
-
-    /// The DTMF pair of a key (`0`-`9`, `*`, `#`, `A`-`D`), at the given
-    /// level per frequency, continuous until stopped.
-    pub fn dtmf(key: char, dbm0: i32) -> Option<Self> {
-        const ROWS: [u16; 4] = [697, 770, 852, 941];
-        const COLS: [u16; 4] = [1209, 1336, 1477, 1633];
-        const KEYS: [[char; 4]; 4] = [
-            ['1', '2', '3', 'A'],
-            ['4', '5', '6', 'B'],
-            ['7', '8', '9', 'C'],
-            ['*', '0', '#', 'D'],
-        ];
-        let key = key.to_ascii_uppercase();
-        for (r, row) in KEYS.iter().enumerate() {
-            if let Some(c) = row.iter().position(|&k| k == key) {
-                // the high group is sent 2 dB louder, as usual
-                let mut t = Self::continuous(ROWS[r], COLS[c], dbm0);
-                t.amps[1] = amplitude_dbm0(dbm0 + 2);
-                return Some(t);
-            }
-        }
-        None
-    }
+/// The DTMF pair of a key (`0`-`9`, `*`, `#`, `A`-`D`), at the given level
+/// of the low frequency, continuous until stopped.
+pub fn dtmf(key: char, dbm0: i8) -> Option<Program> {
+    const ROWS: [u16; 4] = [697, 770, 852, 941];
+    const COLS: [u16; 4] = [1209, 1336, 1477, 1633];
+    const KEYS: [[char; 4]; 4] = [
+        ['1', '2', '3', 'A'],
+        ['4', '5', '6', 'B'],
+        ['7', '8', '9', 'C'],
+        ['*', '0', '#', 'D'],
+    ];
+    let key = key.to_ascii_uppercase();
+    let r = KEYS.iter().position(|row| row.contains(&key))?;
+    let c = KEYS[r].iter().position(|&k| k == key)?;
+    Some(Program {
+        // the high group is sent 2 dB louder, as usual
+        freqs: freqs(&[(ROWS[r], dbm0), (COLS[c], dbm0 + 2)]),
+        steps: &[(0, 0b11)],
+        repeat: None,
+    })
 }
 
 /// Ramp length in samples at tone edges (2 ms), against clicks.
 const RAMP: i32 = 16;
 
-/// Generates a [`ToneSpec`] at 8 kHz.
+/// Plays a [`Program`] at 8 kHz.
 #[derive(Clone, Debug)]
 pub struct ToneGen {
-    spec: ToneSpec,
-    osc: [Osc; 2],
-    seg: usize,
-    /// Samples into the current segment.
+    program: Program,
+    osc: [Osc; 4],
+    /// Each frequency's envelope, 0..=RAMP.
+    env: [i32; 4],
+    step: usize,
+    /// Samples into the step.
     pos: u32,
-    /// Envelope 0..=RAMP.
-    env: i32,
+    /// Times the steps of `program.repeat` have played this round.
+    passes: u8,
     done: bool,
 }
 
 impl ToneGen {
-    pub fn new(spec: ToneSpec) -> Self {
+    pub fn new(program: Program) -> Self {
         Self {
-            osc: [
-                Osc::new(u32::from(spec.freqs[0]), TONE_RATE, i32::from(spec.amps[0])),
-                Osc::new(u32::from(spec.freqs[1]), TONE_RATE, i32::from(spec.amps[1])),
-            ],
-            spec,
-            seg: 0,
+            osc: program.freqs.map(|(hz, dbm0)| {
+                Osc::new(
+                    u32::from(hz),
+                    TONE_RATE,
+                    i32::from(amplitude_dbm0(i32::from(dbm0))),
+                )
+            }),
+            program,
+            env: [0; 4],
+            step: 0,
             pos: 0,
-            env: 0,
-            done: spec.cadence[0].0 == 0,
+            passes: 0,
+            done: false,
         }
     }
 
-    pub fn spec(&self) -> &ToneSpec {
-        &self.spec
+    pub fn program(&self) -> &Program {
+        &self.program
     }
 
     pub fn is_done(&self) -> bool {
         self.done
     }
 
-    /// Adds the tone to `out` (8 kHz samples).  Returns false once a
-    /// non-repeating tone has ended.
+    /// The frequencies of `step` and its length in samples, `None` until
+    /// the tone stops.
+    fn step(&self, step: usize) -> (u8, Option<u32>) {
+        match self.program.steps[step] {
+            (0, mask) => (mask, None),
+            (ms, mask) => (mask, Some(u32::from(ms) * (TONE_RATE / 1000))),
+        }
+    }
+
+    /// The step after this one, and the passes then.
+    fn next_step(&self) -> (usize, u8) {
+        let after = (self.step + 1) % self.program.steps.len();
+        match self.program.repeat {
+            Some(r) if usize::from(r.last) == self.step && self.passes + 1 < r.times => {
+                (0, self.passes + 1)
+            }
+            Some(r) if usize::from(r.last) == self.step => (after, 0),
+            _ => (after, self.passes),
+        }
+    }
+
+    /// Adds the tone to `out` (8 kHz samples).  Returns false once the
+    /// tone has ended silent.
     pub fn mix_into(&mut self, out: &mut [i16]) -> bool {
         if self.done {
             return false;
         }
         for o in out.iter_mut() {
-            let (on_ms, off_ms) = self.spec.cadence[self.seg];
-            let on = u32::from(on_ms) * (TONE_RATE / 1000);
-            let off = u32::from(off_ms) * (TONE_RATE / 1000);
-            let forever = off == 0 && self.last_segment() && self.spec.repeat;
-            let sounding = forever || self.pos < on;
-            // ramp down just before the end of the on time
-            let target = if sounding && (forever || on - self.pos > RAMP as u32) {
-                RAMP
-            } else {
-                0
+            let (mask, len) = self.step(self.step);
+            let left = len.map(|len| len - self.pos);
+            // ramp down just before the end of a step whose next step
+            // drops the frequency
+            let next = match left {
+                Some(left) if left <= RAMP as u32 => self.step(self.next_step().0).0,
+                _ => mask,
             };
-            self.env += (target - self.env).signum();
-            if self.env > 0 {
-                let mut s = i32::from(self.osc[0].next());
-                if self.spec.freqs[1] != 0 {
-                    s += i32::from(self.osc[1].next());
+            let mut s = 0;
+            for (i, osc) in self.osc.iter_mut().enumerate() {
+                let bit = 1 << i;
+                let target = if mask & next & bit != 0 { RAMP } else { 0 };
+                let env = &mut self.env[i];
+                *env += (target - *env).signum();
+                if *env > 0 {
+                    s += i32::from(osc.next()) * *env / RAMP;
                 }
-                *o = crate::bands::sat16(i32::from(*o) + s * self.env / RAMP);
             }
-            if !forever {
-                self.pos += 1;
-                if self.pos >= on + off {
-                    self.pos = 0;
-                    self.env = 0;
-                    self.osc[0].reset();
-                    self.osc[1].reset();
-                    if self.last_segment() {
-                        if !self.spec.repeat {
-                            self.done = true;
-                            return false;
-                        }
-                        self.seg = 0;
-                    } else {
-                        self.seg += 1;
-                    }
+            *o = crate::bands::sat16(i32::from(*o) + s);
+            let Some(len) = len else { continue };
+            self.pos += 1;
+            if self.pos < len {
+                continue;
+            }
+            let next;
+            (next, self.passes) = self.next_step();
+            self.step = next;
+            self.pos = 0;
+            for (osc, &env) in self.osc.iter_mut().zip(&self.env) {
+                if env == 0 {
+                    osc.reset();
                 }
+            }
+            if self.step(next) == (0, None) {
+                self.done = true;
+                return false;
             }
         }
         true
-    }
-
-    fn last_segment(&self) -> bool {
-        self.seg == 3 || self.spec.cadence[self.seg + 1].0 == 0
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use opendeskphone_tones::{Repeat, Tone, ToneSet, program};
+
+    fn precise(tone: Tone) -> Program {
+        *program(ToneSet::Precise, tone)
+    }
 
     fn goertzel(x: &[i16], f: u32, rate: u32) -> f64 {
         let w = 2.0 * std::f64::consts::PI * f64::from(f) / f64::from(rate);
@@ -314,7 +285,7 @@ mod tests {
 
     #[test]
     fn dial_tone_has_its_two_frequencies() {
-        let mut g = ToneGen::new(ToneSpec::DIAL);
+        let mut g = ToneGen::new(precise(Tone::Dial));
         let mut buf = vec![0i16; 8000];
         assert!(g.mix_into(&mut buf));
         let a = f64::from(amplitude_dbm0(-13));
@@ -326,14 +297,14 @@ mod tests {
     #[test]
     fn cadence_and_end() {
         // busy: 0.5 s on, 0.5 s off
-        let mut g = ToneGen::new(ToneSpec::BUSY);
+        let mut g = ToneGen::new(precise(Tone::Busy));
         let mut buf = vec![0i16; 16000];
         g.mix_into(&mut buf);
         assert!(buf[400..3900].iter().any(|&s| s != 0));
         assert!(buf[4000..8000].iter().all(|&s| s == 0));
         assert!(buf[8100..11900].iter().any(|&s| s != 0));
         // a one-shot ends
-        let mut g = ToneGen::new(ToneSpec::BEEP);
+        let mut g = ToneGen::new(BEEP);
         let mut buf = vec![0i16; 8000];
         let mut alive = true;
         for chunk in buf.chunks_mut(80) {
@@ -345,8 +316,8 @@ mod tests {
         assert!(!alive && g.is_done());
         assert!(buf[..960].iter().any(|&s| s != 0));
         assert!(buf[960..].iter().all(|&s| s == 0));
-        // stutter dial ends steady
-        let mut g = ToneGen::new(ToneSpec::STUTTER_DIAL);
+        // recall dial ends steady
+        let mut g = ToneGen::new(precise(Tone::RecallDial));
         let mut buf = vec![0i16; 24000];
         g.mix_into(&mut buf);
         assert!(buf[820..1580].iter().all(|&s| s == 0));
@@ -354,11 +325,30 @@ mod tests {
     }
 
     #[test]
+    fn repeat_runs_each_round() {
+        // three bursts of 100 ms, then 500 ms off, every 1.1 s
+        let mut g = ToneGen::new(Program {
+            freqs: freqs(&[(440, -13)]),
+            steps: &[(100, 1), (100, 0), (500, 0)],
+            repeat: Some(Repeat { last: 1, times: 3 }),
+        });
+        let mut buf = vec![0i16; 8 * 2400];
+        g.mix_into(&mut buf);
+        let silent =
+            |from_ms: usize, to_ms: usize| buf[from_ms * 8..to_ms * 8].iter().all(|&s| s == 0);
+        for round in [0, 1100] {
+            assert!(!silent(round + 410, round + 490));
+            assert!(silent(round + 510, round + 1090));
+            assert!(!silent(round + 1110, round + 1190));
+        }
+    }
+
+    #[test]
     fn dtmf_pairs() {
-        let t = ToneSpec::dtmf('5', -10).unwrap();
-        assert_eq!(t.freqs, [770, 1336]);
-        assert_eq!(ToneSpec::dtmf('#', -10).unwrap().freqs, [941, 1477]);
-        assert_eq!(ToneSpec::dtmf('d', -10).unwrap().freqs, [941, 1633]);
-        assert!(ToneSpec::dtmf('x', -10).is_none());
+        let hz = |key| dtmf(key, -10).unwrap().freqs.map(|f| f.0);
+        assert_eq!(hz('5'), [770, 1336, 0, 0]);
+        assert_eq!(hz('#'), [941, 1477, 0, 0]);
+        assert_eq!(hz('d'), [941, 1633, 0, 0]);
+        assert!(dtmf('x', -10).is_none());
     }
 }

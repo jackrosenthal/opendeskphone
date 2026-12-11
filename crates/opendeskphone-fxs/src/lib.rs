@@ -10,6 +10,8 @@
 
 extern crate alloc;
 
+pub use opendeskphone_tones::{Tone, ToneSet};
+
 pub mod clock;
 pub mod lifeline;
 pub mod line;
@@ -20,20 +22,6 @@ pub mod settings;
 /// An FXS port, numbered from 0 to `Fxs::lines() - 1`.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct Line(pub u8);
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Tone {
-    Dial,
-    /// Three bursts of dial tone, then steady: a call is on hold.
-    RecallDial,
-    Ringback,
-    Busy,
-    Reorder,
-    /// A 300 ms burst every 10 s, heard by the telephone only.
-    CallWaiting,
-    Confirm,
-    OffHookWarning,
-}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Codec {
@@ -254,6 +242,8 @@ pub trait Fxs: LineMedia {
     async fn next_event(&self) -> FxsEvent;
     fn off_hook(&self, line: Line) -> bool;
     async fn set_tone(&self, line: Line, tone: Option<Tone>) -> Result<(), FxsError>;
+    /// The set of the tones that [`Fxs::set_tone`] starts from now on.
+    fn set_tone_set(&self, _set: ToneSet) {}
     /// Starts or stops the ring cadence, with caller ID between the first
     /// and second ring; ring trip arrives as `OffHook`.
     async fn set_ringing(

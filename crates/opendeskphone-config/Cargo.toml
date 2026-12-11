@@ -38,6 +38,7 @@ log = { version = "0.4", default-features = false }
 opendeskphone-logs = { path = "../opendeskphone-logs" }
 opendeskphone-sip-core = { path = "../opendeskphone-sip-core" }
 opendeskphone-state = { path = "../opendeskphone-state", default-features = false }
+opendeskphone-tones = { path = "../opendeskphone-tones" }
 
 [build-dependencies]
 protox = "0.10"

@@ -39,7 +39,7 @@ use opendeskphone_media::engine::{
     Command as Ec, Engine, EngineOptions, Event as Ee, PayloadCodec, SrtpConfig, StreamConfig,
 };
 use opendeskphone_media::ring::RingSource;
-use opendeskphone_media::tone::ToneSpec;
+use opendeskphone_media::tone::{self as media_tone, Program};
 use opendeskphone_media::{
     AudioDevice, AudioPath as MPath, DtmfMode, GainControl, VpmDsp, VpmDspOptions,
 };
@@ -47,6 +47,7 @@ use opendeskphone_state::{
     Audio, AudioPath, CallId, Command, CommandError, Domain, DspStatus, HealthStatus, Reply, Store,
     Subsystem, Tone, VOLUME_MAX, VolumeTarget,
 };
+use opendeskphone_tones::ToneSet;
 
 use super::contained;
 use super::hal::SharedHal;
@@ -183,6 +184,7 @@ struct Inner {
     /// The last call has gone: drop the request once nothing sounds.
     release_when_quiet: bool,
     tone: Option<Tone>,
+    tone_set: ToneSet,
     ringing: bool,
     /// A ringtone preview or an app's sound file is playing: it gets a
     /// path the way a tone does.
@@ -253,15 +255,16 @@ fn ring_gain_q12(level: u8) -> i32 {
     TABLE[level.min(VOLUME_MAX) as usize]
 }
 
-fn tone_spec(tone: Tone) -> Option<ToneSpec> {
+fn tone_program(set: ToneSet, tone: Tone) -> Option<Program> {
+    use opendeskphone_tones::{Tone as T, program};
     Some(match tone {
-        Tone::Dial => ToneSpec::DIAL,
-        Tone::Ringback => ToneSpec::RINGBACK,
-        Tone::Busy => ToneSpec::BUSY,
-        Tone::Reorder => ToneSpec::REORDER,
-        Tone::CallWaiting => ToneSpec::CALL_WAITING,
-        Tone::Confirm => ToneSpec::BEEP,
-        Tone::Dtmf(key) => ToneSpec::dtmf(key, -20)?,
+        Tone::Dial => *program(set, T::Dial),
+        Tone::Ringback => *program(set, T::Ringback),
+        Tone::Busy => *program(set, T::Busy),
+        Tone::Reorder => *program(set, T::Reorder),
+        Tone::CallWaiting => *program(set, T::CallWaiting),
+        Tone::Confirm => media_tone::BEEP,
+        Tone::Dtmf(key) => media_tone::dtmf(key, -20)?,
     })
 }
 
@@ -283,6 +286,7 @@ impl AudioService {
                 requested: None,
                 release_when_quiet: false,
                 tone: None,
+                tone_set: ToneSet::default(),
                 ringing: false,
                 sound: false,
                 preview: 0,
@@ -540,7 +544,8 @@ impl AudioService {
         {
             let mut inner = self.inner.lock().unwrap();
             inner.tone = tone;
-            let _ = inner.send(Ec::PlayTone(tone.and_then(tone_spec)));
+            let set = inner.tone_set;
+            let _ = inner.send(Ec::PlayTone(tone.and_then(|t| tone_program(set, t))));
         }
         self.refresh();
     }
@@ -705,7 +710,7 @@ impl AudioService {
         self.refresh();
     }
 
-    /// Take the volume settings and the ringtone from the
+    /// Take the volume settings, the ringtone, and the tone set from the
     /// configuration.  The ringer's volume is taken only when the setting
     /// has changed, so that the merge of a save does not take back a
     /// volume set while the save was under way.
@@ -716,6 +721,7 @@ impl AudioService {
         let ringer = {
             let mut inner = self.inner.lock().unwrap();
             inner.ringtone = cfg.ringtones().active;
+            inner.tone_set = opendeskphone_config::view::tone_set(cfg.effective());
             let ringer =
                 volume(audio.ringer_volume).filter(|v| inner.ringer_configured != Some(*v));
             if ringer.is_some() {

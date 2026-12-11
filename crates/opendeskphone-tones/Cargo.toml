@@ -1,0 +1,10 @@
+[package]
+name = "opendeskphone-tones"
+description = "Open Desk Phone: the call progress tones of each tone set, as tone generator programs, shared by the D-series and the ATAs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]

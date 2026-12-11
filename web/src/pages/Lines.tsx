@@ -1,14 +1,14 @@
 import { Badge, Card, Empty, PageHeader } from "../components/ui";
 import type { FxsLineStatus } from "../gen/opendeskphone/v1/status_pb";
 import { useStatus } from "../lib/status";
-import { SettingsCard, type Item } from "./Settings";
+import { SettingsCard, toneSet, type Item } from "./Settings";
 
 const region: Item[] = [
   {
     id: "region.line_country",
     label: "Country",
     type: "choice",
-    hint: "The line impedance, ring, and tones.",
+    hint: "The line impedance and ring.",
   },
   {
     id: "region.caller_id_standard",
@@ -21,6 +21,7 @@ const region: Item[] = [
       ["CALLER_ID_STANDARD_ETSI_DTMF", "ETSI DTMF"],
     ],
   },
+  toneSet,
 ];
 
 const features = (n: number): Item[] => [

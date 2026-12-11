@@ -202,6 +202,16 @@ export function SettingsCard({
   );
 }
 
+export const toneSet: Item = {
+  id: "region.tone_set",
+  label: "Tones",
+  type: "choice",
+  options: [
+    ["TONE_SET_UNSPECIFIED", "Precise Tone Plan"],
+    ["TONE_SET_5XB", "No. 5 crossbar (1950s–60s)"],
+  ],
+};
+
 const sound: Item[] = [
   { id: "audio.ringer_volume", label: "Ringer volume", type: "number", min: 0, max: 10 },
   { id: "audio.handset_volume", label: "Handset volume", type: "number", min: 0, max: 10 },
@@ -220,6 +230,7 @@ const sound: Item[] = [
     ],
   },
   { id: "audio.call_waiting_tone", label: "Call waiting tone", type: "bool" },
+  toneSet,
 ];
 
 const display: Item[] = [

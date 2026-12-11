@@ -37,6 +37,7 @@ members = [
     "crates/opendeskphone-svg",
     "crates/opendeskphone-t38",
     "crates/opendeskphone-tls",
+    "crates/opendeskphone-tones",
     "crates/opendeskphone-tz",
     "crates/opendeskphone-ui",
     "crates/opendeskphone-update",

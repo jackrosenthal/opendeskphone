@@ -40,7 +40,7 @@ use crate::jitter::{JitterBuffer, JitterStats, Pop, UNIT_MAX};
 use crate::ring::{RingPlayer, RingSource};
 use crate::rtp::{self, RtcpItem, RtpHeader, RxStats, SenderInfo, TS_PER_TICK};
 use crate::srtp::{MasterKey, SRTCP_OVERHEAD, SRTP_MAX_OVERHEAD, SrtpSession, Suite};
-use crate::tone::{ToneGen, ToneSpec};
+use crate::tone::{Program, ToneGen};
 
 /// Voice streams: the DSP has three (the stock firmware opens three).  A
 /// conference is therefore at most three legs.
@@ -268,7 +268,7 @@ pub enum Command {
     },
     MuteMic(bool),
     /// Plays a tone to the user (replacing any other); `None` stops it.
-    PlayTone(Option<ToneSpec>),
+    PlayTone(Option<Program>),
     /// Rings (replacing any other ring); `None` stops.  `gain_q12` scales
     /// the ring (4096 = unity).  A [`RingSource::Once`] source is a sound
     /// file: it plays once, and [`Event::SoundEnded`] says where it ended
@@ -728,7 +728,7 @@ impl EngineCore {
                 mode,
                 feedback,
             } => {
-                if feedback && let Some(spec) = ToneSpec::dtmf(key, -20) {
+                if feedback && let Some(spec) = crate::tone::dtmf(key, -20) {
                     self.feedback = Some((ToneGen::new(spec), duration_ms.clamp(40, 8000) / 10));
                 }
                 if let Some(Some(s)) = self.streams.get_mut(id)
@@ -1250,7 +1250,7 @@ impl EngineCore {
             } else if let Some((key, ms, mode)) = s.dtmf_queue.pop_front() {
                 if s.dtmf_pt.is_some() && mode == DtmfMode::Auto {
                     s.dtmf_tx = DtmfSender::new(key, s.ts.wrapping_sub(interval), ms);
-                } else if let Some(spec) = ToneSpec::dtmf(key, -8) {
+                } else if let Some(spec) = crate::tone::dtmf(key, -8) {
                     s.inband = Some((ToneGen::new(spec), ms.clamp(40, 8000) / 10));
                 }
             }

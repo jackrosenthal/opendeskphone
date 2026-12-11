@@ -16,6 +16,7 @@ use core::net::Ipv4Addr;
 use buffa::{EnumValue, Enumeration};
 use dpma_proto::config::layers::Resolved as Layers;
 use dpma_proto::config::{self as pb, Fields as _};
+use opendeskphone_tones::ToneSet;
 
 use crate::model::Model;
 use crate::settings::{
@@ -570,6 +571,14 @@ pub fn codecs(list: &pb::Codecs) -> Vec<Codec> {
             })
         })
         .collect()
+}
+
+/// `region.tone_set`.
+pub fn tone_set(config: &pb::Config) -> ToneSet {
+    match config.region.tone_set.and_then(|s| s.as_known()) {
+        Some(pb::ToneSet::TONE_SET_5XB) => ToneSet::No5Crossbar,
+        _ => ToneSet::Precise,
+    }
 }
 
 /// `network.mac_override`, as `00:0b:82:01:02:03` or without separators.

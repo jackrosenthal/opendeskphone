@@ -13,11 +13,12 @@ use opendeskphone_media::fake::{FakeAudio, FakeAudioState};
 use opendeskphone_media::ring::RingSource;
 use opendeskphone_media::rtp::{self, RtpHeader};
 use opendeskphone_media::srtp::{MasterKey, SrtpContext, Suite};
-use opendeskphone_media::tone::{Osc, ToneSpec};
+use opendeskphone_media::tone::{BEEP, Osc};
 use opendeskphone_media::{
     AudioPath, Command, DtmfMode, Engine, EngineCore, EngineOptions, Event, PayloadCodec,
     SrtpConfig, StreamConfig, VpmDsp, VpmDspOptions,
 };
+use opendeskphone_tones::{Tone, ToneSet};
 use opendeskphone_vpm::transport::{MockTransport, Recorded};
 use opendeskphone_vpm::{Family, Vpm};
 
@@ -634,7 +635,11 @@ fn tones_ring_and_volume() {
         let mut r = rig(family, 0);
         r.core.handle(Command::SetPath(Some(AudioPath::Speaker)));
         r.jobs.lock().unwrap().clear();
-        r.core.handle(Command::PlayTone(Some(ToneSpec::DIAL)));
+        r.core
+            .handle(Command::PlayTone(Some(*opendeskphone_tones::program(
+                ToneSet::Precise,
+                Tone::Dial,
+            ))));
         for _ in 0..100 {
             r.core.tick();
         }
@@ -687,7 +692,11 @@ fn tones_ring_and_volume() {
             ((0, 0), tone_reg, 0),
             "{family:?}"
         );
-        r.core.handle(Command::PlayTone(Some(ToneSpec::DIAL)));
+        r.core
+            .handle(Command::PlayTone(Some(*opendeskphone_tones::program(
+                ToneSet::Precise,
+                Tone::Dial,
+            ))));
         r.audio.lock().unwrap().played.clear();
         for _ in 0..100 {
             r.core.tick();
@@ -702,7 +711,7 @@ fn tones_ring_and_volume() {
             "{family:?}"
         );
 
-        r.core.handle(Command::PlayTone(Some(ToneSpec::BEEP)));
+        r.core.handle(Command::PlayTone(Some(BEEP)));
         for _ in 0..30 {
             r.core.tick();
         }
@@ -1000,9 +1009,7 @@ fn engine_thread_runs_and_stops() {
     engine
         .send(Command::SetPath(Some(AudioPath::Speaker)))
         .unwrap();
-    engine
-        .send(Command::PlayTone(Some(ToneSpec::BEEP)))
-        .unwrap();
+    engine.send(Command::PlayTone(Some(BEEP))).unwrap();
     let ended = loop {
         match events.recv_timeout(Duration::from_secs(5)).unwrap() {
             Event::DspStartup { .. } => {}

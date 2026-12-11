@@ -141,6 +141,7 @@ pub fn start<H: Hw>(spawner: embassy_executor::Spawner, parts: PartsOf<H>) {
     )));
     let user_agent = format!("Digium {} {}", core.model, core.version);
     let config = core.store.config();
+    parts.fxs.set_tone_set(view::tone_set(&config.config));
     let sip = view::sip(&config.config);
     let sip_net = Network::new(
         core.net.clone(),
@@ -956,6 +957,7 @@ impl<H: Hw> Role for App<H> {
     }
 
     async fn settings_changed(&self, old: &Snapshot, new: &Snapshot) {
+        self.fxs.set_tone_set(view::tone_set(&new.config.config));
         let (old, new) = (&old.config.config.region, &new.config.config.region);
         let board = self.core.board;
         if old.line_country != new.line_country {

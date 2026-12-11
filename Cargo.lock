@@ -3754,6 +3754,7 @@ dependencies = [
  "opendeskphone-platform",
  "opendeskphone-sip",
  "opendeskphone-state",
+ "opendeskphone-tones",
  "opendeskphone-tz",
  "opendeskphone-ui",
  "opendeskphone-update",
@@ -3854,6 +3855,7 @@ dependencies = [
  "opendeskphone-logs",
  "opendeskphone-sip-core",
  "opendeskphone-state",
+ "opendeskphone-tones",
  "prost",
  "prost-reflect",
  "protox",
@@ -3945,6 +3947,7 @@ dependencies = [
  "opendeskphone-sip-core",
  "opendeskphone-srtp",
  "opendeskphone-t38",
+ "opendeskphone-tones",
  "opendeskphone-tz",
 ]
 
@@ -4009,6 +4012,7 @@ dependencies = [
  "getrandom 0.4.3",
  "libc",
  "opendeskphone-srtp",
+ "opendeskphone-tones",
  "opendeskphone-vpm",
 ]
 
@@ -4164,6 +4168,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "opendeskphone-tones"
+version = "3.2.0"
+
+[[package]]
 name = "opendeskphone-tz"
 version = "3.2.0"
 
@@ -4207,6 +4215,7 @@ dependencies = [
  "heapless 0.9.4",
  "log",
  "opendeskphone-fxs",
+ "opendeskphone-tones",
 ]
 
 [[package]]

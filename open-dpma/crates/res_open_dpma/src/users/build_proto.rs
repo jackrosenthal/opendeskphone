@@ -770,6 +770,9 @@ fn opendeskphone_options(l: &mut Layer, p: &Phone) {
             l.set(path, value, true);
         }
     }
+    if let Some(set) = super::options::tone_set(&p.opendeskphone_tone_set) {
+        l.set("region.tone_set", set, true);
+    }
     if let Some((address, prefix)) = p.opendeskphone_static_address.split_once_str("/") {
         l.set("network.dhcp", "false", true);
         l.config.network.get_or_insert_default().static_ipv4 = static_ipv4(

@@ -251,13 +251,14 @@ fn protoconfig(ctx: &Ctx, phone: &str) -> Result<BString> {
 /// a short blob are left out), the static address with its gateway and DNS
 /// servers (the values that are not addresses are left out, and a list
 /// with one is left out whole), the theme (a value that is not a name is
-/// left out, and the name is in lower case), the idle softkeys (a list
+/// left out, and the name is in lower case), the tone set (a value that is
+/// not a tone set is left out), the idle softkeys (a list
 /// with something that is neither a function nor an app is left out
 /// whole), the disabled apps (a list with something that is not an app
 /// name is left out whole), and three of the six Wi-Fi networks configured
 /// (a repeated SSID, a short passphrase, and a gateway without an address
 /// are left out).
-const OPENDESKPHONE_SETTINGS: [&str; 5] = [
+const OPENDESKPHONE_SETTINGS: [&str; 6] = [
     concat!(
         "    ssh_enabled: false\n",
         "    ssh_keys {\n",
@@ -312,6 +313,11 @@ const OPENDESKPHONE_SETTINGS: [&str; 5] = [
         "  }\n",
     ),
     concat!(
+        "  region {\n",
+        "    tone_set: TONE_SET_5XB\n",
+        "  }\n",
+    ),
+    concat!(
         "  apps {\n",
         "    items {\n",
         "      id: \"calendar\"\n",
@@ -359,7 +365,7 @@ const OPENDESKPHONE_SETTINGS: [&str; 5] = [
 
 /// The settings that `fullphone`'s Open Desk Phone options lock, so that a
 /// value set on the phone does not go before the configuration's.
-const OPENDESKPHONE_LOCKED: [&str; 13] = [
+const OPENDESKPHONE_LOCKED: [&str; 14] = [
     "access.ssh_enabled",
     "provisioning.ignore_firmware",
     "access.metrics_enabled",
@@ -367,6 +373,7 @@ const OPENDESKPHONE_LOCKED: [&str; 13] = [
     "access.mcp_enabled",
     "access.mcp_password",
     "display.theme",
+    "region.tone_set",
     "network.static_ipv4",
     "apps.calendar.disabled",
     "apps.parking.disabled",

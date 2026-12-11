@@ -9,6 +9,7 @@ publish = false
 
 [dependencies]
 opendeskphone-fxs = { path = "../opendeskphone-fxs" }
+opendeskphone-tones = { path = "../opendeskphone-tones" }
 crc = "3.4"
 embassy-futures = "0.1"
 embassy-sync = "0.8"

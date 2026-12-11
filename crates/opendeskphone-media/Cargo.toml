@@ -8,6 +8,7 @@ authors.workspace = true
 publish = false
 
 [dependencies]
+opendeskphone-tones = { path = "../opendeskphone-tones" }
 opendeskphone-vpm = { path = "../opendeskphone-vpm" }
 opendeskphone-srtp = { path = "../opendeskphone-srtp", features = ["getrandom"] }
 libc = "0.2"

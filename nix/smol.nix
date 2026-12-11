@@ -93,6 +93,7 @@ let
             "opendeskphone-config-xml"
             "opendeskphone-srtp"
             "opendeskphone-tz"
+            "opendeskphone-tones"
             "opendeskphone-t38"
             "opendeskphone-prompts"
             "opendeskphone-vinetic"

@@ -171,6 +171,16 @@ pub(crate) fn theme_name(value: &[u8]) -> Option<Vec<u8>> {
     valid.then(|| name.to_ascii_lowercase())
 }
 
+/// The `region.tone_set` value of an `opendeskphone_tone_set` name in lower
+/// case.
+pub(crate) fn tone_set(name: &[u8]) -> Option<&'static str> {
+    match name {
+        b"precise" => Some("TONE_SET_UNSPECIFIED"),
+        b"5xb" => Some("TONE_SET_5XB"),
+        _ => None,
+    }
+}
+
 /// Longest SSH public key line accepted (an RSA 16384 key is about 2800).
 const SSH_KEY_LINE_MAX: usize = 0x2000;
 
@@ -355,6 +365,13 @@ pub fn set_user_option(ctx: &mut UserCtx, phone: &mut Phone, name: &[u8], value:
             None => return Err(()),
         },
         b"opendeskphone_palette_file" => phone.opendeskphone_palette_file = s,
+        b"opendeskphone_tone_set" => {
+            let name = value.trim_ascii().to_ascii_lowercase();
+            if tone_set(&name).is_none() {
+                return Err(());
+            }
+            phone.opendeskphone_tone_set = name;
+        }
         b"opendeskphone_app_data_tenant" => return set_app_data_tenant(phone, value),
         b"ehs" => phone.ehs = s,
         b"8021x_passthrough" => phone.dot1x_passthrough = s,

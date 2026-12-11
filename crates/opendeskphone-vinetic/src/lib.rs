@@ -44,6 +44,7 @@ use bbd::Bbd;
 use chip::Chip;
 use hook::{Hook, HookEvent};
 use image::{HostCrc, Ram};
+use opendeskphone_tones::{Program, ToneSet, program};
 use regs::*;
 
 /// Byte access to one chip's host port (offsets 0x00..=0x1F); the board
@@ -248,6 +249,7 @@ struct State {
     health: Health,
     lines: [LineState; LINES as usize],
     standard: CallerIdStandard,
+    tone_set: ToneSet,
     leds: u16,
     leds_written: u16,
     errors: u32,
@@ -314,6 +316,7 @@ impl<P: VineticPort> Vinetic<P> {
                 health: Health::Down,
                 lines: [line_state(now), line_state(now)],
                 standard: CallerIdStandard::default(),
+                tone_set: ToneSet::default(),
                 leds: 0,
                 leds_written: 0,
                 errors: 0,
@@ -350,6 +353,10 @@ impl<P: VineticPort> Vinetic<P> {
 
     fn set_caller_id_standard(&self, standard: CallerIdStandard) {
         self.with(|s| s.standard = standard);
+    }
+
+    fn set_tone_set(&self, set: ToneSet) {
+        self.with(|s| s.tone_set = set);
     }
 
     fn command_errors(&self) -> u32 {
@@ -741,7 +748,7 @@ impl<P: VineticPort> Vinetic<P> {
     fn cw_timer(&self, chip: &mut Chip<P>, n: u16, now: Instant) {
         let i = usize::from(n);
         enum Act {
-            Tone(&'static tone::Program),
+            Tone(&'static Program),
             Stop,
             Fsk(cid::Message),
         }
@@ -975,7 +982,8 @@ impl<P: VineticPort> Vinetic<P> {
             return Ok(());
         }
         self.with(|s| s.lines[usize::from(n)].cw = None);
-        let r = utg(&mut chip, n, tone.map(tone::program), ADD_VOICE);
+        let set = self.with(|s| s.tone_set);
+        let r = utg(&mut chip, n, tone.map(|t| program(set, t)), ADD_VOICE);
         self.sync_mute(&mut chip, n);
         r?;
         Ok(())
@@ -1374,7 +1382,7 @@ fn set_feed<P: VineticPort>(chip: &mut Chip<P>, n: u16, feed: Feed) -> Result<()
 fn utg<P: VineticPort>(
     chip: &mut Chip<P>,
     n: u16,
-    program: Option<&tone::Program>,
+    program: Option<&Program>,
     adder: u16,
 ) -> Result<(), Error> {
     chip.eop(n, ECMD_UTG1, &[n])?;

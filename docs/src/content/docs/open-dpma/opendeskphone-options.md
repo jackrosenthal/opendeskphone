@@ -23,7 +23,7 @@ line=101
 
 ## Precedence
 
-- **A server value overrides the phone setting.**  The on/off options, the MCP password, the softkeys, the disabled apps, the theme, the palette file, and the static address are frozen settings: the phone uses the server's value, and the phone's web interface shows the setting as a disabled control labeled "Configured via DPMA".  Removing the option restores the value set on the phone.
+- **A server value overrides the phone setting.**  The on/off options, the MCP password, the softkeys, the disabled apps, the theme, the palette file, the tone set, and the static address are frozen settings: the phone uses the server's value, and the phone's web interface shows the setting as a disabled control labeled "Configured via DPMA".  Removing the option restores the value set on the phone.
 - **An omitted option sends nothing.**  The phone uses the value set on the phone, or else the default listed below.
 - **An invalid value is skipped.**  The module logs `Invalid option '<name>' at line <n> is not supported by phone module.` at the `DPMA` level and sends nothing for the option.  Exceptions: an invalid value of `opendeskphone_ssh_enabled`, `opendeskphone_serial_console`, `opendeskphone_metrics_enabled`, or `opendeskphone_mcp_enabled` sends `no`, and an invalid `opendeskphone_mcp_password` sends `opendeskphone_mcp_enabled=no`; the module also logs an error.
 
@@ -214,6 +214,36 @@ The palette for the `wallpaper_file` picture: the colors of every screen while t
 - **Models:** D60, D62, D65, and D80.
 
 The phone fetches the palette only with `wallpaper_file`.  The file is a `opendeskphone.palette.v1` message in protobuf text format, at most 16 KiB, defined in `proto/opendeskphone/palette/v1/palette.proto` in the repository.
+
+## Sound
+
+### `opendeskphone_tone_set`
+
+The call progress tones: the dial tone, ringback, busy, and reorder tones, and an ATA's off-hook warning.
+
+- **Value:** `precise`, North America's Precise Tone Plan, or `5xb`, the tones of a Bell System No. 5 crossbar office of the 1950s and 1960s.
+- **Default:** the tone set chosen on the phone, or else `precise`.
+
+The two sets:
+
+| Tone | `precise` | `5xb` |
+|---|---|---|
+| Dial | 350 + 440 Hz | 600 Hz modulated by 120 Hz |
+| Ringback | 440 + 480 Hz, 2 s on, 4 s off | 420 Hz modulated by 40 Hz, 2 s on, 4 s off |
+| Busy | 480 + 620 Hz, 0.5 s on, 0.5 s off | 600 Hz modulated by 120 Hz, 0.5 s on, 0.5 s off |
+| Reorder | 480 + 620 Hz, 0.25 s on, 0.25 s off | 600 Hz modulated by 120 Hz, 0.3 s on, 0.2 s off |
+| Off-hook warning | 1400 + 2060 + 2450 + 2600 Hz, 0.1 s on, 0.1 s off | Same as `precise` |
+
+The recall dial and confirmation tones of an ATA are bursts of the set's dial tone.  The call waiting tone is 440 Hz in both sets.
+
+Example:
+
+```ini title="res_digium_phone.conf"
+[phone101](opendeskphone)
+mac=000fd3000001
+line=101
+opendeskphone_tone_set=5xb
+```
 
 ## Firmware
 

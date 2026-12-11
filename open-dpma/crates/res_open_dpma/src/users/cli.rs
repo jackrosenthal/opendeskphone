@@ -393,6 +393,11 @@ fn show_phone(a: &CliArgs) -> CliResult {
     );
     bwriteln!(
         o,
+        "Open Desk Phone tone set: {}",
+        or(&p.opendeskphone_tone_set, "None")
+    );
+    bwriteln!(
+        o,
         "Open Desk Phone palette file: {}",
         or(&p.opendeskphone_palette_file, "None")
     );

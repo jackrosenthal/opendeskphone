@@ -754,12 +754,21 @@ message Line {
 }
 
 message Region {
-  // The ATA's line coefficients and tone set, by the board's name for
-  // them, e.g., "usa".
+  // The ATA's line coefficients, by the board's name for them, e.g.,
+  // "usa".
   optional string line_country = 1;
   optional CallerIdStandard caller_id_standard = 2;
-  // The D-series' call progress tones, e.g., "us".
+  // The stock D-series firmware's call progress tones, e.g., "us".
   optional string tone_country = 3;
+  // The call progress tones.
+  optional ToneSet tone_set = 4;
+}
+
+enum ToneSet {
+  // North America's Precise Tone Plan.
+  TONE_SET_UNSPECIFIED = 0;
+  // A Bell System No. 5 crossbar office of the 1950s and 1960s.
+  TONE_SET_5XB = 1;
 }
 
 enum CallerIdStandard {

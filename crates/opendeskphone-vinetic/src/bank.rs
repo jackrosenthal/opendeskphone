@@ -13,7 +13,7 @@ use embassy_sync::signal::Signal;
 use embassy_time::{Instant, Timer};
 use opendeskphone_fxs::{
     CallerId, FaxModulation, FaxPumpEvent, Fxs, FxsError, FxsEvent, Line, LineMedia, MediaConfig,
-    MediaError, MediaMode, Tone,
+    MediaError, MediaMode, Tone, ToneSet,
 };
 
 use crate::bbd::Bbd;
@@ -245,6 +245,12 @@ impl<P: VineticPort, S: VineticPins> Fxs for Bank<P, S> {
     async fn play(&self, line: Line, ulaw: &[u8]) -> Result<(), FxsError> {
         let (chip, line) = self.at(line)?;
         chip.play(line, ulaw).await
+    }
+
+    fn set_tone_set(&self, set: ToneSet) {
+        for chip in &self.chips {
+            chip.set_tone_set(set);
+        }
     }
 
     fn set_led(&self, line: Line, on: bool) {
