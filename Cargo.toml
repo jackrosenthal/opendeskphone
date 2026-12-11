@@ -19,6 +19,7 @@ members = [
     "crates/opendeskphone-dpma",
     "crates/opendeskphone-early",
     "crates/opendeskphone-espwifi",
+    "crates/opendeskphone-fxs",
     "crates/opendeskphone-hal",
     "crates/opendeskphone-image",
     "crates/opendeskphone-logs",

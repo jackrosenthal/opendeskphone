@@ -3590,6 +3590,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "opendeskphone-fxs"
+version = "3.2.0"
+dependencies = [
+ "dpma-proto",
+ "embassy-futures",
+ "embassy-sync",
+ "embassy-time",
+ "jiff",
+ "log",
+ "opendeskphone-config",
+ "opendeskphone-dialplan",
+ "opendeskphone-platform",
+ "opendeskphone-sip-core",
+ "opendeskphone-srtp",
+ "opendeskphone-t38",
+ "opendeskphone-tz",
+]
+
+[[package]]
 name = "opendeskphone-hal"
 version = "3.2.0"
 dependencies = [

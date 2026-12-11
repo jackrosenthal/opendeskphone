@@ -2,8 +2,9 @@
 //! the network stack ([`Net`]), TLS connections ([`TlsConnector`],
 //! [`TlsAcceptor`]), and board services ([`Board`]).
 //!
-//! Time is `embassy_time` everywhere and flash is the `embedded_storage`
-//! NOR traits, so this crate has no traits for them.
+//! Time is `embassy_time` everywhere, flash is the `embedded_storage` NOR
+//! traits, and FXS lines are `opendeskphone_fxs::Fxs`, so this crate has
+//! no traits for them.
 
 #![no_std]
 // Implementations and callers run on one single-threaded executor, so the
