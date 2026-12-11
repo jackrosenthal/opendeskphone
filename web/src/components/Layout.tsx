@@ -1,9 +1,11 @@
 import { useMutation } from "@connectrpc/connect-query";
-import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
+import { Link, Outlet, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { useState } from "react";
 import { Logo } from "../App";
 import { AuthService } from "../gen/opendeskphone/v1/auth_pb";
+import { Capability } from "../gen/opendeskphone/v1/status_pb";
 import { SystemService } from "../gen/opendeskphone/v1/system_pb";
+import { device, type Device } from "../lib/device";
 import { modelName } from "../lib/labels";
 import { setSession, useSession } from "../lib/session";
 import { StatusProvider, useStatus } from "../lib/status";
@@ -11,22 +13,42 @@ import { client } from "../lib/transport";
 import { Icons } from "./icons";
 import { Alert, Button, ConfirmButton, cx } from "./ui";
 
-const nav = [
+/// The pages, and the devices each is for.
+const nav: {
+  to: string;
+  label: string;
+  icon: (p: { className?: string }) => React.JSX.Element;
+  show?: (d: Device) => boolean;
+}[] = [
   { to: "/", label: "Dashboard", icon: Icons.dashboard },
-  { to: "/calls", label: "Calls", icon: Icons.phone },
-  { to: "/accounts", label: "Accounts", icon: Icons.user },
-  { to: "/contacts", label: "Contacts", icon: Icons.users },
-  { to: "/preferences", label: "Preferences", icon: Icons.sliders },
-  { to: "/bluetooth", label: "Bluetooth", icon: Icons.bluetooth, needs: "bluetooth" },
-  { to: "/alarms", label: "Alarms", icon: Icons.alarm },
-  { to: "/apps", label: "Apps", icon: Icons.apps },
+  { to: "/calls", label: "Calls", icon: Icons.phone, show: phone },
+  { to: "/accounts", label: "Accounts", icon: Icons.user, show: running },
+  { to: "/lines", label: "Lines", icon: Icons.phone, show: (d) => d.analog && running(d) },
+  { to: "/contacts", label: "Contacts", icon: Icons.users, show: phone },
+  { to: "/preferences", label: "Preferences", icon: Icons.sliders, show: phone },
+  {
+    to: "/bluetooth",
+    label: "Bluetooth",
+    icon: Icons.bluetooth,
+    show: (d) => phone(d) && d.bluetooth,
+  },
+  { to: "/alarms", label: "Alarms", icon: Icons.alarm, show: phone },
+  { to: "/apps", label: "Apps", icon: Icons.apps, show: phone },
   { to: "/network", label: "Network", icon: Icons.network },
-  { to: "/provisioning", label: "Provisioning", icon: Icons.cloud },
+  { to: "/provisioning", label: "Provisioning", icon: Icons.cloud, show: running },
   { to: "/system", label: "System", icon: Icons.chip },
   { to: "/logs", label: "Logs", icon: Icons.logs },
-  { to: "/screen", label: "Screen", icon: Icons.screen },
-  { to: "/shell", label: "Shell", icon: Icons.terminal },
-] as const;
+  { to: "/screen", label: "Screen", icon: Icons.screen, show: phone },
+  { to: "/shell", label: "Shell", icon: Icons.terminal, show: (d) => d.can(Capability.SHELL) },
+];
+
+function phone(d: Device) {
+  return !d.analog;
+}
+
+function running(d: Device) {
+  return !d.recoveryImage;
+}
 
 function ThemeToggle() {
   const [dark, setDark] = useState(document.documentElement.classList.contains("dark"));
@@ -52,6 +74,9 @@ function Shell() {
   const session = useSession();
   const [open, setOpen] = useState(false);
   const sys = status?.system;
+  const dev = device(sys);
+  // A build may leave pages out of its bundle.
+  const routes = useRouter().routesByPath;
   const defaultPassword = session.status === "authenticated" && session.info.defaultPassword;
   const path = useRouterState({ select: (s) => s.location.pathname });
   const page = nav.find((n) => (n.to === "/" ? path === "/" : path.startsWith(n.to)));
@@ -101,7 +126,7 @@ function Shell() {
         </div>
         <nav className="flex-1 space-y-0.5 overflow-y-auto px-3 py-2">
           {nav
-            .filter((n) => !("needs" in n) || sys?.hasBluetooth)
+            .filter((n) => n.to in routes && (!n.show || n.show(dev)))
             .map((n) => (
               <Link
                 key={n.to}
@@ -158,7 +183,7 @@ function Shell() {
           size="sm"
           variant="secondary"
           label="Reboot"
-          title="Reboot the phone?"
+          title={dev.analog ? "Reboot?" : "Reboot the phone?"}
           confirmLabel="Reboot"
           onConfirm={() => reboot.mutateAsync({})}
         />
@@ -184,11 +209,14 @@ function Shell() {
                 }
               />
             )}
-            {status?.configError && (
-              <Alert tone="red" title="Configuration error.">
-                {status.configError}
-              </Alert>
-            )}
+            {status?.configError &&
+              (dev.recoveryImage ? (
+                <Alert tone="amber">{status.configError}</Alert>
+              ) : (
+                <Alert tone="red" title="Configuration error.">
+                  {status.configError}
+                </Alert>
+              ))}
             {status?.restartNeeded && <Alert tone="blue" title="Reboot to apply changes." />}
             {sys?.simulated && <Alert tone="blue" title="Simulator." />}
           </div>

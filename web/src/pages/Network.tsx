@@ -15,6 +15,7 @@ import {
   Toggle,
 } from "../components/ui";
 import { ConfigService } from "../gen/opendeskphone/v1/config_pb";
+import { Capability } from "../gen/opendeskphone/v1/status_pb";
 import {
   Ipv4Source,
   NetPhase,
@@ -25,12 +26,15 @@ import {
 } from "../gen/opendeskphone/v1/network_pb";
 import { duration } from "../lib/format";
 import { addressSourceNames, label, netPhaseNames, vlanSourceNames } from "../lib/labels";
+import { device } from "../lib/device";
 import { useStatus } from "../lib/status";
-import { ErrorNote } from "./common";
+import { ErrorNote, lanPort, only } from "./common";
 import { WifiSection } from "./Wifi";
 
 export function Network() {
   const { status } = useStatus();
+  const dev = device(status?.system);
+  const advanced = dev.can(Capability.ADVANCED_NETWORK);
   const q = useQuery(NetworkService.method.getNetwork, {});
   const [draft, setDraft] = useState<NetworkSettings>();
   const [error, setError] = useState<unknown>();
@@ -168,7 +172,7 @@ export function Network() {
                 >
                   {label(netPhaseNames, net.phase, NetPhase[net.phase])}
                 </Badge>
-                {net.ipv4Source === Ipv4Source.DHCP && (
+                {net.ipv4Source === Ipv4Source.DHCP && dev.can(Capability.RENEW_DHCP) && (
                   <Button size="sm" onClick={() => renew.mutate({})} busy={renew.isPending}>
                     Renew DHCP
                   </Button>
@@ -177,77 +181,84 @@ export function Network() {
             }
           >
             <KeyValue
-              rows={[
+              rows={only(
+                !advanced,
+                ["IP address", "Gateway", "DNS", "NTP"],
                 [
-                  "IP address",
-                  net.ipv4Address && (
-                    <>
-                      {net.ipv4Address}/{net.ipv4PrefixLen}
-                      {net.ipv4Source !== Ipv4Source.UNSPECIFIED && (
-                        <>
-                          {" "}
-                          ({label(addressSourceNames, net.ipv4Source, Ipv4Source[net.ipv4Source])})
-                        </>
-                      )}
-                    </>
-                  ),
+                  [
+                    "IP address",
+                    net.ipv4Address && (
+                      <>
+                        {net.ipv4Address}/{net.ipv4PrefixLen}
+                        {net.ipv4Source !== Ipv4Source.UNSPECIFIED && (
+                          <>
+                            {" "}
+                            ({label(addressSourceNames, net.ipv4Source, Ipv4Source[net.ipv4Source])}
+                            )
+                          </>
+                        )}
+                      </>
+                    ),
+                  ],
+                  ["Gateway", net.ipv4Gateway],
+                  ["DHCP server", net.dhcpServer],
+                  ["Lease time", net.leaseSecs ? duration(net.leaseSecs) : ""],
+                  ["IPv6", net.ipv6Addresses.map((a) => `${a.address}/${a.prefixLen}`).join(", ")],
+                  ["DNS", net.dnsServers.map((s) => s.address).join(", ")],
+                  ["Domain", net.domain],
+                  [
+                    "NTP",
+                    `${net.ntpServers.map((s) => s.host).join(", ")}${net.ntpSynced ? " (synced)" : ""}`,
+                  ],
+                  ["DHCP option 66", net.dhcpTftpServer],
+                  ["Profile", net.profile],
+                  ["Details", net.detail],
                 ],
-                ["Gateway", net.ipv4Gateway],
-                ["DHCP server", net.dhcpServer],
-                ["Lease time", net.leaseSecs ? duration(net.leaseSecs) : ""],
-                ["IPv6", net.ipv6Addresses.map((a) => `${a.address}/${a.prefixLen}`).join(", ")],
-                ["DNS", net.dnsServers.map((s) => s.address).join(", ")],
-                ["Domain", net.domain],
-                [
-                  "NTP",
-                  `${net.ntpServers.map((s) => s.host).join(", ")}${net.ntpSynced ? " (synced)" : ""}`,
-                ],
-                ["DHCP option 66", net.dhcpTftpServer],
-                ["Profile", net.profile],
-                ["Details", net.detail],
-              ]}
+              )}
             />
           </Card>
-          <Card title="Ports and VLANs">
+          <Card title={advanced ? "Ports and VLANs" : "Port"}>
             <KeyValue
-              rows={[
-                ["MAC address", net.mac],
+              rows={only(
+                !advanced,
+                ["MAC address", "LAN port"],
                 [
-                  "LAN port",
-                  net.lan?.up
-                    ? `${net.lan.speed} Mbps, ${net.lan.fullDuplex ? "full" : "half"} duplex`
-                    : "No link",
+                  ["MAC address", net.mac],
+                  ["LAN port", lanPort(net.lan)],
+                  [
+                    "PC port",
+                    !net.pcPortEnabled
+                      ? "Disabled"
+                      : net.pc?.up
+                        ? `${net.pc.speed} Mbps, ${net.pc.fullDuplex ? "full" : "half"} duplex`
+                        : "No link",
+                  ],
+                  [
+                    "Voice VLAN",
+                    net.voiceVlan !== undefined ? (
+                      <>
+                        {net.voiceVlan}, priority {net.vlanPriority}
+                        {net.vlanSource !== VlanSource.UNSPECIFIED && (
+                          <>
+                            {" "}
+                            ({label(vlanSourceNames, net.vlanSource, VlanSource[net.vlanSource])})
+                          </>
+                        )}
+                      </>
+                    ) : (
+                      "None"
+                    ),
+                  ],
+                  ["PC port VLAN", net.pcVlan !== undefined ? String(net.pcVlan) : ""],
+                  ["DSCP", String(net.dscp)],
+                  ["Switch", net.lldpPresent ? net.lldpSystemName : ""],
+                  [
+                    "Switch port",
+                    [net.lldpPortId, net.lldpPortDescription].filter(Boolean).join(" · "),
+                  ],
+                  ["Switch chassis ID", net.lldpChassisId],
                 ],
-                [
-                  "PC port",
-                  !net.pcPortEnabled
-                    ? "Disabled"
-                    : net.pc?.up
-                      ? `${net.pc.speed} Mbps, ${net.pc.fullDuplex ? "full" : "half"} duplex`
-                      : "No link",
-                ],
-                [
-                  "Voice VLAN",
-                  net.voiceVlan !== undefined ? (
-                    <>
-                      {net.voiceVlan}, priority {net.vlanPriority}
-                      {net.vlanSource !== VlanSource.UNSPECIFIED && (
-                        <> ({label(vlanSourceNames, net.vlanSource, VlanSource[net.vlanSource])})</>
-                      )}
-                    </>
-                  ) : (
-                    "None"
-                  ),
-                ],
-                ["PC port VLAN", net.pcVlan !== undefined ? String(net.pcVlan) : ""],
-                ["DSCP", String(net.dscp)],
-                ["Switch", net.lldpPresent ? net.lldpSystemName : ""],
-                [
-                  "Switch port",
-                  [net.lldpPortId, net.lldpPortDescription].filter(Boolean).join(" · "),
-                ],
-                ["Switch chassis ID", net.lldpChassisId],
-              ]}
+              )}
             />
           </Card>
         </div>
@@ -288,49 +299,53 @@ export function Network() {
                     {text("secondaryDns", "Secondary DNS")}
                   </>
                 )}
-                {text("domain", "Domain")}
+                {advanced && text("domain", "Domain")}
               </div>
-              <Dpma on={dpma("ipv6Enabled")} className="w-fit">
-                <Toggle
-                  label="IPv6"
-                  checked={s.ipv6Enabled}
-                  disabled={locked("ipv6Enabled")}
-                  onChange={(v) => set("ipv6Enabled", v)}
-                />
-              </Dpma>
+              {advanced && (
+                <Dpma on={dpma("ipv6Enabled")} className="w-fit">
+                  <Toggle
+                    label="IPv6"
+                    checked={s.ipv6Enabled}
+                    disabled={locked("ipv6Enabled")}
+                    onChange={(v) => set("ipv6Enabled", v)}
+                  />
+                </Dpma>
+              )}
             </section>
-            <section className="grid gap-4 border-t border-slate-100 pt-5 dark:border-slate-800 sm:grid-cols-3">
-              <Dpma on={dpma("vlanDiscoveryMode")}>
-                <Field label="VLAN discovery">
-                  <Select
-                    value={s.vlanDiscoveryMode}
-                    disabled={locked("vlanDiscoveryMode")}
-                    onChange={(e) =>
-                      set("vlanDiscoveryMode", Number(e.target.value) as VlanDiscoveryMode)
-                    }
-                  >
-                    <option value={VlanDiscoveryMode.LLDP}>LLDP-MED</option>
-                    <option value={VlanDiscoveryMode.MANUAL}>Manual</option>
-                    <option value={VlanDiscoveryMode.NONE}>None</option>
-                  </Select>
-                </Field>
-              </Dpma>
-              {vlan("vlanId", "Voice VLAN ID", s.vlanDiscoveryMode !== VlanDiscoveryMode.MANUAL)}
-              {vlan("pcVlanId", "PC port VLAN ID")}
-              {num("sipDscp", "SIP DSCP", 63)}
-              {num("rtpDscp", "RTP DSCP", 63)}
-              {num("pcQos", "PC port 802.1p priority", 7)}
-              {num("sipQos", "SIP 802.1p priority", 7)}
-              {num("rtpQos", "RTP 802.1p priority", 7)}
-              <Dpma on={dpma("dot1xPassthrough")} className="flex items-end pb-2">
-                <Toggle
-                  label="802.1X passthrough"
-                  checked={s.dot1xPassthrough}
-                  disabled={locked("dot1xPassthrough")}
-                  onChange={(v) => set("dot1xPassthrough", v)}
-                />
-              </Dpma>
-            </section>
+            {advanced && (
+              <section className="grid gap-4 border-t border-slate-100 pt-5 dark:border-slate-800 sm:grid-cols-3">
+                <Dpma on={dpma("vlanDiscoveryMode")}>
+                  <Field label="VLAN discovery">
+                    <Select
+                      value={s.vlanDiscoveryMode}
+                      disabled={locked("vlanDiscoveryMode")}
+                      onChange={(e) =>
+                        set("vlanDiscoveryMode", Number(e.target.value) as VlanDiscoveryMode)
+                      }
+                    >
+                      <option value={VlanDiscoveryMode.LLDP}>LLDP-MED</option>
+                      <option value={VlanDiscoveryMode.MANUAL}>Manual</option>
+                      <option value={VlanDiscoveryMode.NONE}>None</option>
+                    </Select>
+                  </Field>
+                </Dpma>
+                {vlan("vlanId", "Voice VLAN ID", s.vlanDiscoveryMode !== VlanDiscoveryMode.MANUAL)}
+                {vlan("pcVlanId", "PC port VLAN ID")}
+                {num("sipDscp", "SIP DSCP", 63)}
+                {num("rtpDscp", "RTP DSCP", 63)}
+                {num("pcQos", "PC port 802.1p priority", 7)}
+                {num("sipQos", "SIP 802.1p priority", 7)}
+                {num("rtpQos", "RTP 802.1p priority", 7)}
+                <Dpma on={dpma("dot1xPassthrough")} className="flex items-end pb-2">
+                  <Toggle
+                    label="802.1X passthrough"
+                    checked={s.dot1xPassthrough}
+                    disabled={locked("dot1xPassthrough")}
+                    onChange={(v) => set("dot1xPassthrough", v)}
+                  />
+                </Dpma>
+              </section>
+            )}
           </div>
         </Card>
       </div>

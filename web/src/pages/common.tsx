@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Alert, Badge } from "../components/ui";
 import { RegistrationState, type AccountStatus } from "../gen/opendeskphone/v1/accounts_pb";
 import { CallState } from "../gen/opendeskphone/v1/calls_pb";
+import type { PortLink } from "../gen/opendeskphone/v1/network_pb";
 import { errorMessage } from "../lib/transport";
 
 export function RegistrationBadge({ a }: { a: AccountStatus }) {
@@ -34,6 +35,17 @@ export function callStateLabel(s: CallState): string {
       [CallState.ENDED]: "Ended",
     } as Record<number, string>
   )[s];
+}
+
+/// Key-value `rows`, or with `subset` only those named in `keys`.
+export function only(subset: boolean, keys: string[], rows: [string, ReactNode][]) {
+  return subset ? rows.filter(([k]) => keys.includes(k)) : rows;
+}
+
+/// A port's link, with its speed where the firmware reports one.
+export function lanPort(lan: PortLink | undefined) {
+  if (!lan?.up) return "No link";
+  return lan.speed ? `${lan.speed} Mbps, ${lan.fullDuplex ? "full" : "half"} duplex` : "Up";
 }
 
 export function ErrorNote({ error }: { error: unknown }): ReactNode {

@@ -3,7 +3,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Alert, Button, Field, Input, Spinner } from "./components/ui";
 import { AuthService } from "./gen/opendeskphone/v1/auth_pb";
 import type { Model } from "./gen/opendeskphone/v1/model_pb";
-import { modelName } from "./lib/labels";
+import { productName } from "./lib/labels";
 import { setSession, useSession } from "./lib/session";
 import { client, errorMessage } from "./lib/transport";
 import { router } from "./router";
@@ -60,7 +60,6 @@ function Logo({ className = "size-10" }: { className?: string }) {
 export { Logo };
 
 function Login({ model, hostname }: { model?: Model; hostname?: string }) {
-  const name = modelName(model);
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -87,7 +86,7 @@ function Login({ model, hostname }: { model?: Model; hostname?: string }) {
           <div>
             <h1 className="text-2xl font-semibold tracking-tight">Open Desk Phone</h1>
             <p className="text-sm text-slate-500 dark:text-slate-400">
-              {name ? `Digium ${name}` : ""}
+              {productName(model)}
               {hostname ? ` · ${hostname}` : ""}
             </p>
           </div>

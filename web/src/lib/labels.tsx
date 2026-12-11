@@ -47,6 +47,15 @@ export function modelName(model: Model | undefined): string {
   return model === undefined ? "" : (modelNames[model] ?? "");
 }
 
+const grandstream = new Set([Model.HT502, Model.HT503, Model.GXW4004, Model.GXW4008]);
+
+/// A model's maker and name ("Digium D60"); empty for none.
+export function productName(model: Model | undefined): string {
+  const name = modelName(model);
+  if (model === undefined || !name) return "";
+  return grandstream.has(model) ? `Grandstream ${name}` : `Digium ${name}`;
+}
+
 export const subsystemNames: Names = {
   [Subsystem.CORE]: "Core",
   [Subsystem.CONFIG]: "Configuration",

@@ -23,6 +23,7 @@ import {
   SipTransport,
   type AccountConfig,
 } from "../gen/opendeskphone/v1/accounts_pb";
+import { device } from "../lib/device";
 import { useStatus } from "../lib/status";
 import { ErrorNote, RegistrationBadge } from "./common";
 import { SettingsCard, type Item } from "./Settings";
@@ -50,14 +51,17 @@ const sip: Item[] = [
   { id: "sip.check_sync", label: "Allow check-sync", type: "bool" },
 ];
 
+/// `screen`: the editor has the line label, which names the line key.
 function Editor({
   account,
+  screen,
   onSave,
   onClose,
   busy,
   error,
 }: {
   account: AccountConfig;
+  screen: boolean;
   onSave: (a: AccountConfig) => void;
   onClose: () => void;
   busy: boolean;
@@ -138,7 +142,7 @@ function Editor({
             hint: undefined,
           })}
           {text("displayName", "Display name")}
-          {text("lineLabel", "Line label")}
+          {screen && text("lineLabel", "Line label")}
           {text("voicemail", "Voicemail number")}
         </div>
         <fieldset className="grid gap-4 sm:grid-cols-[1fr_7rem_7rem]">
@@ -169,6 +173,7 @@ function Editor({
 
 export function Accounts() {
   const { status } = useStatus();
+  const dev = device(status?.system);
   const list = useQuery(AccountsService.method.listAccounts, {});
   const [editing, setEditing] = useState<AccountConfig>();
   const [error, setError] = useState<unknown>();
@@ -317,6 +322,7 @@ export function Accounts() {
       {editing && (
         <Editor
           account={editing}
+          screen={dev.screen}
           busy={save.isPending}
           error={error}
           onSave={saveOne}

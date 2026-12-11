@@ -14,10 +14,12 @@ import {
 } from "../components/ui";
 import { AuthService } from "../gen/opendeskphone/v1/auth_pb";
 import { NetworkService } from "../gen/opendeskphone/v1/network_pb";
+import { Capability } from "../gen/opendeskphone/v1/status_pb";
 import { SystemService, type McpServer } from "../gen/opendeskphone/v1/system_pb";
 import { dateTime } from "../lib/format";
 import { modelName } from "../lib/labels";
 import { getSession, setSession } from "../lib/session";
+import { device } from "../lib/device";
 import { useStatus } from "../lib/status";
 import { EhsPortCard, MetricsSwitch, SshCard, WebSwitch } from "./Ssh";
 import { ErrorNote } from "./common";
@@ -122,6 +124,7 @@ const logging: Item[] = [
 function DateTime() {
   const { status, elapsed } = useStatus();
   const sys = status?.system;
+  const dev = device(sys);
   const [error, setError] = useState<unknown>();
   const opts = { onError: setError, onSuccess: () => setError(undefined) };
   const setTime = useMutation(SystemService.method.setTime, opts);
@@ -135,24 +138,28 @@ function DateTime() {
           ["NTP", sys ? (sys.timeSynced ? "Synced" : "Not synced") : ""],
         ]}
       />
-      <div className="flex flex-wrap gap-2">
-        <Button size="sm" onClick={() => sync.mutate({})} busy={sync.isPending}>
-          Sync Now
-        </Button>
-        <Button
-          size="sm"
-          onClick={() => setTime.mutate({ unixSecs: BigInt(Math.floor(Date.now() / 1000)) })}
-          busy={setTime.isPending}
-        >
-          Use Browser Time
-        </Button>
-      </div>
+      {dev.can(Capability.SET_TIME) && (
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" onClick={() => sync.mutate({})} busy={sync.isPending}>
+            Sync Now
+          </Button>
+          <Button
+            size="sm"
+            onClick={() => setTime.mutate({ unixSecs: BigInt(Math.floor(Date.now() / 1000)) })}
+            busy={setTime.isPending}
+          >
+            Use Browser Time
+          </Button>
+        </div>
+      )}
     </SettingsCard>
   );
 }
 
 function Backup() {
-  const model = modelName(useStatus().status?.system?.model);
+  const sys = useStatus().status?.system;
+  const model = modelName(sys?.model);
+  const backups = device(sys).can(Capability.BACKUP);
   const [error, setError] = useState<unknown>();
   const [restored, setRestored] = useState(false);
   const file = useRef<HTMLInputElement>(null);
@@ -181,27 +188,32 @@ function Backup() {
   }
 
   return (
-    <Card title="Backup and Reset" className="lg:col-span-2">
+    <Card title={backups ? "Backup and Reset" : "Reset"} className="lg:col-span-2">
       <div className="space-y-4">
         <ErrorNote error={error} />
         {restored && <Alert tone="green" title="Backup restored. Reboot to apply." />}
         <div className="flex flex-wrap gap-2">
-          <Button onClick={download} busy={backup.isPending}>
-            Download Backup
-          </Button>
-          <input
-            ref={file}
-            type="file"
-            accept=".gz,.tgz,application/gzip"
-            className="hidden"
-            onChange={(e) =>
-              e.target.files?.[0] && upload(e.target.files[0]).finally(() => (e.target.value = ""))
-            }
-          />
-          <Button onClick={() => file.current?.click()} busy={restore.isPending}>
-            Restore Backup
-          </Button>
-          <div className="flex-1" />
+          {backups && (
+            <>
+              <Button onClick={download} busy={backup.isPending}>
+                Download Backup
+              </Button>
+              <input
+                ref={file}
+                type="file"
+                accept=".gz,.tgz,application/gzip"
+                className="hidden"
+                onChange={(e) =>
+                  e.target.files?.[0] &&
+                  upload(e.target.files[0]).finally(() => (e.target.value = ""))
+                }
+              />
+              <Button onClick={() => file.current?.click()} busy={restore.isPending}>
+                Restore Backup
+              </Button>
+              <div className="flex-1" />
+            </>
+          )}
           <ConfirmButton
             label="Factory Reset"
             title="Factory reset?"
@@ -301,6 +313,7 @@ function McpCard() {
 }
 
 export function System() {
+  const dev = device(useStatus().status?.system);
   return (
     <>
       <PageHeader title="System" />
@@ -311,21 +324,27 @@ export function System() {
           <div id="web-ui" className="scroll-mt-20">
             <Card title="Web UI">
               <div className="space-y-4">
-                <WebSwitch />
-                <div className="border-t border-slate-100 pt-4 dark:border-slate-800">
+                {dev.can(Capability.WEB_SWITCH) ? (
+                  <>
+                    <WebSwitch />
+                    <div className="border-t border-slate-100 pt-4 dark:border-slate-800">
+                      <PasswordForm />
+                    </div>
+                  </>
+                ) : (
                   <PasswordForm />
-                </div>
+                )}
               </div>
             </Card>
           </div>
-          <EhsPortCard />
+          {dev.can(Capability.SERIAL_CONSOLE) && <EhsPortCard />}
         </div>
         <div className="space-y-5">
           <DateTime />
           <SettingsCard title="Logging" items={logging} after={<MetricsSwitch />} />
-          <McpCard />
+          {dev.can(Capability.MCP) && <McpCard />}
         </div>
-        <SshCard />
+        {dev.can(Capability.SSH) && <SshCard />}
         <Backup />
       </div>
     </>

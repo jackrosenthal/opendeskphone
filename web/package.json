@@ -11,6 +11,7 @@
     "lint": "oxlint src",
     "format": "oxfmt",
     "build": "tsc --noEmit && vite build",
+    "build:compact": "tsc --noEmit && vite build --mode compact",
     "preview": "vite preview",
     "fonts": "node scripts/subset-fonts.mjs"
   },

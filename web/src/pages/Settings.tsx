@@ -17,11 +17,12 @@ type Kind =
   | { type: "bool" }
   | { type: "number"; min: number; max: number }
   | { type: "text"; placeholder?: string }
-  | { type: "choice"; options: [string, string][] };
+  | { type: "choice"; options?: [string, string][] };
 /// One stock setting in a form.  `grayOnly`: the setting exists only on
 /// the gray-display models.  `wide`: the field spans the card.
 /// A field with a `fallback` shows that setting's value while its own
-/// setting has none.
+/// setting has none.  A choice without `options` offers the setting's
+/// `choices`.
 export type Item = {
   id: string;
   label: string;
@@ -47,6 +48,10 @@ function Control({
   // As on stock's web UI, only a frozen setting is disabled: a value set
   // here replaces any other provisioned one.
   const frozen = setting?.frozen;
+  const options =
+    item.type === "choice"
+      ? (item.options ?? setting?.choices.map((c): [string, string] => [c.value, c.label]) ?? [])
+      : [];
   if (item.type === "bool") {
     return (
       <Dpma on={setting?.provisioned}>
@@ -70,8 +75,8 @@ function Control({
         </span>
         {item.type === "choice" ? (
           <Select value={value} disabled={frozen} onChange={(e) => onChange(e.target.value)}>
-            {!item.options.some(([v]) => v === value) && <option value={value}>{value}</option>}
-            {item.options.map(([v, l]) => (
+            {!options.some(([v]) => v === value) && <option value={value}>{value}</option>}
+            {options.map(([v, l]) => (
               <option key={v} value={v}>
                 {l}
               </option>
