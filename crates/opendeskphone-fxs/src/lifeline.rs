@@ -27,8 +27,8 @@ pub struct Policy {
 }
 
 impl Policy {
-    /// A policy with no account registered since `now`, and the relay
-    /// disconnected, as a board leaves the relay at early init.
+    /// A policy with no account registered since `now`, for a relay the
+    /// caller has disconnected.
     pub fn new(mode: Mode, now: Instant) -> Self {
         Policy {
             mode,

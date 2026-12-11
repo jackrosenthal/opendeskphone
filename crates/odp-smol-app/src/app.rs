@@ -40,7 +40,7 @@ use opendeskphone_fxs::line::{
 };
 use opendeskphone_fxs::pump::{self, RtpTotals};
 use opendeskphone_fxs::settings;
-use opendeskphone_fxs::{Fxs, FxsEvent, Line, LineMedia};
+use opendeskphone_fxs::{Fxs, FxsEvent, Lifeline, Line, LineMedia, lifeline};
 
 /// The hardware types of the application, as one parameter.
 pub trait Hw: Base {
@@ -112,6 +112,8 @@ pub struct App<H: Hw> {
     /// The settings before the DPMA client changed them, until applied.
     dpma_before: RefCell<Option<Snapshot>>,
     dpma_changed: Signal<NoopRawMutex, ()>,
+    /// A line's registration changed.
+    registrations: Signal<NoopRawMutex, ()>,
     calls: RefCell<metrics::CallTally>,
     /// The packets of RTP streams that stopped.
     rtp: Cell<RtpTotals>,
@@ -174,6 +176,7 @@ pub fn start<H: Hw>(spawner: embassy_executor::Spawner, parts: PartsOf<H>) {
         dpma_restart: Signal::new(),
         dpma_before: RefCell::default(),
         dpma_changed: Signal::new(),
+        registrations: Signal::new(),
         calls: RefCell::default(),
         rtp: Cell::default(),
     }));
@@ -192,6 +195,9 @@ pub fn start<H: Hw>(spawner: embassy_executor::Spawner, parts: PartsOf<H>) {
     spawn::spawn(spawner, app.dpma_task());
     spawn::spawn(spawner, app.dpma_follow());
     spawn::spawn(spawner, housekeeping(app));
+    if let Some(relay) = core.board.lifeline() {
+        spawn::spawn(spawner, app.lifeline_task(relay));
+    }
     spawn::spawn(spawner, crate::syslog::run(core));
     spawn::spawn(spawner, crate::web::serve(app));
     if let Some(io) = console {
@@ -446,6 +452,7 @@ impl<H: Hw> App<H> {
         self.core
             .state
             .update::<state::Accounts, _>(|a| a.accounts = accounts);
+        self.registrations.signal(());
     }
 
     fn registered(&self, id: AccountId) -> bool {
@@ -565,6 +572,35 @@ impl<H: Hw> App<H> {
                 }
                 // The phone's registration and subscription news.
                 _ => {}
+            }
+        }
+    }
+
+    async fn lifeline_task(&'static self, relay: &'static dyn Lifeline) {
+        relay.set(false);
+        let mut policy = lifeline::Policy::new(lifeline::Mode::Auto, Instant::now());
+        loop {
+            let registered = self
+                .lines
+                .iter()
+                .any(|l| matches!(*l.reg.borrow(), state::Registration::Registered { .. }));
+            policy.set_registered(registered, Instant::now());
+            if let Some(connected) = policy.poll(Instant::now()) {
+                log::info!(
+                    "lifeline: PSTN {}",
+                    if connected {
+                        "connected"
+                    } else {
+                        "disconnected"
+                    }
+                );
+                relay.set(connected);
+            }
+            match policy.deadline() {
+                Some(at) => {
+                    select(self.registrations.wait(), Timer::at(at)).await;
+                }
+                None => self.registrations.wait().await,
             }
         }
     }

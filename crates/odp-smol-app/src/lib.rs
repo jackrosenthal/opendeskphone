@@ -31,6 +31,7 @@ use odp_smol_nvram::Nvram;
 pub use opendeskphone_config::nvstore::ConfigStore;
 pub use opendeskphone_config::view::mac_override;
 use opendeskphone_fxs::Fxs;
+pub use opendeskphone_fxs::Lifeline;
 use opendeskphone_logs::LogRing;
 use opendeskphone_platform::{Board, Net, NetConfig, TlsConnector};
 pub use opendeskphone_web_services::metrics;
@@ -99,6 +100,11 @@ pub trait Platform: Board {
     }
     /// Milliseconds of CPU time used since boot, for `/metrics`.
     fn cpu_ms(&self) -> Option<u64> {
+        None
+    }
+    /// The lifeline relay, which the application drives in
+    /// [`opendeskphone_fxs::lifeline::Mode::Auto`].
+    fn lifeline(&self) -> Option<&dyn Lifeline> {
         None
     }
 }

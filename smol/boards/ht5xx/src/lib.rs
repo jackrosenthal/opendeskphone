@@ -51,6 +51,10 @@ const WATCHDOG_GPIO: u8 = 7;
 const VINETIC_RESET: PortLed = PortLed::new(1, 0);
 /// P0_LED2 reads the K1 reset button, low while pressed.
 const RESET_BUTTON: PortLed = PortLed::new(0, 2);
+/// On models with a lifeline, P0_LED1 drives the relay: high connects FXS
+/// port 1 to its SLIC; as an input, as at power-up, the relay hands the
+/// port to the PSTN jack.
+const LIFELINE: PortLed = PortLed::new(0, 1);
 /// PHY port 2 is WAN and port 3 is LAN; the switch bridges them.  On each,
 /// LED0 drives the front-panel LED, and LED1 and LED2 drive the jack LEDs.
 pub const WAN_PORT: u8 = 2;
@@ -184,6 +188,18 @@ pub fn reset_button() -> bool {
 /// Holds the VINETIC in reset and resets the board.
 pub fn reboot() -> ! {
     chip::reset::reset()
+}
+
+struct Ht5xxLifeline;
+
+impl odp_smol_app::Lifeline for Ht5xxLifeline {
+    fn set(&self, connected: bool) {
+        LIFELINE.set_mode(if connected {
+            LedMode::Input
+        } else {
+            LedMode::High
+        });
+    }
 }
 
 /// Runs one long computation (e.g., RSA key generation) without a

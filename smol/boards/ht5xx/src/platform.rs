@@ -161,6 +161,10 @@ impl Platform for Ht5xx {
     fn cpu_ms(&self) -> Option<u64> {
         Some(chip::executor::busy_ms())
     }
+
+    fn lifeline(&self) -> Option<&dyn odp_smol_app::Lifeline> {
+        crate::MODEL.lifeline.then_some(&crate::Ht5xxLifeline)
+    }
 }
 
 /// Opens SIP's TLS connections without checking the server's certificate:

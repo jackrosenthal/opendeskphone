@@ -6,6 +6,8 @@ odp-smol is the bare-metal operating system that runs Open Desk Phone on the Gra
 
 The board crate, `smol/boards/ht5xx`, also builds for the HT503, GXW4004, and GXW4008, which share the HT502's board: a Cargo feature, `ht502`, `ht503`, `gxw4004`, or `gxw4008`, chooses the model, and each model's firmware file is named after the model, e.g., `gxw4004fw.bin`.  A build refuses another model's files, and on another model's board runs only the recovery web interface.
 
+The HT503, GXW4004, and GXW4008 have a lifeline relay: while no account has been registered for 3 s, the relay hands FXS port 1 to the PSTN jack.
+
 ## Source
 
 The application is in the shared `opendeskphone-*` crates, e.g., `opendeskphone-fxs` for the lines' call control, `opendeskphone-sip`, `opendeskphone-dpma`, and `opendeskphone-web-services`.  odp-smol's crates are the platform:
