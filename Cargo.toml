@@ -46,6 +46,9 @@ members = [
     "crates/opendeskphone-web-services",
     "crates/test-inputs",
     "xtask",
+    # odp-smol, the bare-metal OS: the crates that build and test on the
+    # host.
+    "crates/odp-smol-image",
     # The DPMA module for Asterisk, its libraries, its test suites, and its
     # own `cargo xtask` (open-dpma/README.md).  dpma-sys reads the headers of an
     # Asterisk source tree, so dpma-sys, dpma-ast, and res_open_dpma build

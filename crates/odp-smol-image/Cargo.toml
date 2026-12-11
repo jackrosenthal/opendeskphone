@@ -1,0 +1,26 @@
+[package]
+name = "odp-smol-image"
+description = "odp-smol: A/B slot format, slot selection, and updater"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[features]
+default = ["std"]
+# The update policy's version parsing, from opendeskphone-state.
+alloc = ["dep:opendeskphone-state"]
+std = ["alloc", "opendeskphone-state/std"]
+# A RAM-backed NOR flash with power-cut injection, for host tests of the
+# crates that write flash.
+mock = ["std"]
+
+[dependencies]
+crc = "3.4"
+embedded-storage = "0.3.1"
+embedded-storage-async = "0.4.1"
+opendeskphone-state = { path = "../opendeskphone-state", default-features = false, optional = true }
+
+[dev-dependencies]
+embassy-futures = "0.1.2"
