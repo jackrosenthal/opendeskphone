@@ -1,0 +1,20 @@
+[package]
+name = "opendeskphone-t38"
+description = "T.38 fax relay: a gateway between a fax modem data pump and UDPTL"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[features]
+# The tests against SpanDSP's T.38 terminal and modems; needs libspandsp
+# through pkg-config, as in `nix develop`.
+spandsp = ["dep:pkg-config"]
+
+[dependencies]
+crc = "3.4"
+log = { version = "0.4", default-features = false }
+
+[build-dependencies]
+pkg-config = { version = "0.3", optional = true }

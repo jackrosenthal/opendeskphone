@@ -313,6 +313,9 @@ in
       pkgs.dtc
       pkgs.nixfmt
       pkgs.espflash
+      pkgs.pkg-config
     ];
+    # The opendeskphone-t38 tests against SpanDSP.
+    buildInputs = [ pkgs.spandsp ];
   };
 }
