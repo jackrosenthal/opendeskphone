@@ -1,0 +1,25 @@
+# The ADM5120's core is a MIPS 4Kc, MIPS32 Release 1, so the target's
+# mips32r2 default is turned off.  getrandom, which the TLS client draws
+# keys from, uses odp_smol_net::rng.  sha2 0.11 uses its compact rounds
+# (sha2 0.10 does through a feature in Cargo.toml).
+[build]
+target = "mipsel-unknown-none"
+
+[target.mipsel-unknown-none]
+rustflags = [
+  "-C", "target-cpu=mips32",
+  "-C", "target-feature=-mips32r2",
+  "--cfg", 'getrandom_backend="custom"',
+  "--cfg", 'sha2_backend_soft="compact"',
+]
+
+[unstable]
+build-std = ["core", "alloc"]
+build-std-features = ["compiler-builtins-mem"]
+
+[env]
+# pram.bin and dram.bin, as `cargo run --release` in dsp/vinetic writes them.
+ODP_SMOL_DSP_DIR = { value = "../../../dsp/vinetic/target/firmware", relative = true }
+# boot0's ELF, which the golden image carries, as `cargo build --release`
+# in ../ht5xx-boot0 writes it.
+ODP_SMOL_BOOT0 = { value = "../../target/mipsel-unknown-none/release/odp-smol-ht5xx-boot0", relative = true }

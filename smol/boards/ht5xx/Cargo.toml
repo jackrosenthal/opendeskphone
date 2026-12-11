@@ -1,0 +1,67 @@
+[package]
+name = "odp-smol-ht5xx"
+description = "odp-smol: the firmware of the Grandstream HT502, HT503, GXW4004, and GXW4008"
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+default-run = "odp-smol-ht5xx"
+
+[lib]
+test = false
+bench = false
+
+[[bin]]
+name = "odp-smol-ht5xx"
+test = false
+bench = false
+
+# The golden image: boots a slot, or runs the recovery web UI.
+[[bin]]
+name = "odp-smol-ht5xx-golden"
+path = "src/bin/golden.rs"
+test = false
+bench = false
+
+[features]
+default = ["tls"]
+# SIP over TLS and https firmware URLs.
+tls = ["dep:opendeskphone-tls", "dep:rustls", "odp-smol-net/getrandom-custom", "odp-smol-app/tls"]
+# The model to build for; enable exactly one.
+ht502 = ["opendeskphone-ht5xx-image/ht502"]
+ht503 = ["opendeskphone-ht5xx-image/ht503"]
+gxw4004 = ["opendeskphone-ht5xx-image/gxw4004"]
+gxw4008 = ["opendeskphone-ht5xx-image/gxw4008"]
+
+[dependencies]
+crc = "3"
+critical-section = "1.2"
+embassy-executor = "0.10"
+embassy-futures = "0.1"
+embassy-time = "0.5"
+embedded-io-async = "0.7"
+embedded-storage = "0.3"
+embedded-storage-async = "0.4"
+lzma-turbo = { version = "0.12.2", default-features = false }
+log = { version = "0.4", features = ["release_max_level_info"] }
+odp-smol-adm5120 = { path = "../../chips/adm5120" }
+odp-smol-app = { path = "../../../crates/odp-smol-app" }
+opendeskphone-platform = { path = "../../../crates/opendeskphone-platform" }
+opendeskphone-tls = { path = "../../../crates/opendeskphone-tls", optional = true }
+opendeskphone-ht5xx-image = { path = "../../../crates/opendeskphone-ht5xx-image", default-features = false }
+odp-smol-image = { path = "../../../crates/odp-smol-image", default-features = false, features = ["alloc"] }
+odp-smol-net = { path = "../../../crates/odp-smol-net", default-features = false }
+odp-smol-nvram = { path = "../../../crates/odp-smol-nvram" }
+opendeskphone-vinetic = { path = "../../../crates/opendeskphone-vinetic" }
+rustls = { version = "0.23.48", default-features = false, optional = true }
+tracing = { version = "0.1", default-features = false, features = ["max_level_off"] }
+# Not used directly: out-of-line field helpers in the protobuf code of
+# every crate (smol/Cargo.toml patches buffa).
+buffa = { version = "0.9", default-features = false, features = ["small-code"] }
+# Not used directly: selects the compact rounds for the crates that use
+# sha2 0.10, as .cargo/config.toml does for sha2 0.11.
+sha2 = { version = "0.10", default-features = false, features = ["force-soft-compact"] }
+
+[build-dependencies]
+object = { version = "0.40", default-features = false, features = ["read_core", "elf", "std"] }
+toml = { version = "1.2", default-features = false, features = ["std", "parse", "serde"] }

@@ -1,0 +1,78 @@
+# odp-smol's SoC support and firmware binaries: chips/ holds one crate per
+# SoC, boards/ one binary per board.  The board-independent crates are in
+# the root workspace (crates/odp-smol-*).  Each board directory has the
+# target, flags, and linker settings in its .cargo/config.toml, so build
+# a board from its directory.  odp-smol takes its version from the root
+# workspace; the board build scripts pass it on as ODP_SMOL_VERSION.
+[workspace]
+resolver = "3"
+members = ["chips/adm5120", "boards/ht5xx", "boards/ht5xx-boot0"]
+
+[workspace.package]
+edition = "2024"
+license = "GPL-2.0-or-later"
+authors = ["Jack Rosenthal <jack@rosenth.al>"]
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+debug = 1
+
+# opt-level z saves flash; the per-packet and crypto path keeps s: the
+# media and TLS crypto, SIP, the network stack, and the VINETIC driver.
+[profile.release.package.aes]
+opt-level = "s"
+
+[profile.release.package.aes-gcm]
+opt-level = "s"
+
+[profile.release.package.ghash]
+opt-level = "s"
+
+[profile.release.package.polyval]
+opt-level = "s"
+
+[profile.release.package.chacha20]
+opt-level = "s"
+
+[profile.release.package.poly1305]
+opt-level = "s"
+
+[profile.release.package.chacha20poly1305]
+opt-level = "s"
+
+[profile.release.package.sha1]
+opt-level = "s"
+
+[profile.release.package.sha2]
+opt-level = "s"
+
+[profile.release.package.hmac]
+opt-level = "s"
+
+[profile.release.package.rustls-rustcrypto]
+opt-level = "s"
+
+[profile.release.package.opendeskphone-srtp]
+opt-level = "s"
+
+[profile.release.package.opendeskphone-sip]
+opt-level = "s"
+
+[profile.release.package.smoltcp]
+opt-level = "s"
+
+[profile.release.package.opendeskphone-vinetic]
+opt-level = "s"
+
+[profile.dev]
+panic = "abort"
+
+# buffa with smaller generated code (anthropics/buffa#857), whose feature
+# small-code boards/ht5xx turns on.
+[patch.crates-io]
+buffa = { git = "https://github.com/jackrosenthal/buffa", rev = "7b0777801060d66a24a1a3071ae5904ca1576ab5" }
+buffa-codegen = { git = "https://github.com/jackrosenthal/buffa", rev = "7b0777801060d66a24a1a3071ae5904ca1576ab5" }
+buffa-descriptor = { git = "https://github.com/jackrosenthal/buffa", rev = "7b0777801060d66a24a1a3071ae5904ca1576ab5" }

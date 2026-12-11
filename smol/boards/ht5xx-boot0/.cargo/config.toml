@@ -1,0 +1,11 @@
+# The ADM5120's core is a MIPS 4Kc, MIPS32 Release 1, so the target's
+# mips32r2 default is turned off.
+[build]
+target = "mipsel-unknown-none"
+
+[target.mipsel-unknown-none]
+rustflags = ["-C", "target-cpu=mips32", "-C", "target-feature=-mips32r2"]
+
+[unstable]
+build-std = ["core", "alloc"]
+build-std-features = ["compiler-builtins-mem"]

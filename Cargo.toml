@@ -48,7 +48,8 @@ members = [
     "crates/test-inputs",
     "xtask",
     # odp-smol, the bare-metal OS: the crates that build and test on the
-    # host.
+    # host.  The SoC support and the firmware binaries are the workspace in
+    # smol/.
     "crates/odp-smol-app",
     "crates/odp-smol-image",
     "crates/odp-smol-net",
@@ -67,7 +68,7 @@ members = [
     "open-dpma/tests",
     "open-dpma/tools",
 ]
-exclude = ["apps", "dsp", "wifi-adapter"]
+exclude = ["apps", "dsp", "smol", "wifi-adapter"]
 
 [workspace.package]
 version = "3.2.0"

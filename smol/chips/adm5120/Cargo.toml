@@ -1,0 +1,22 @@
+[package]
+name = "odp-smol-adm5120"
+description = "odp-smol: Infineon ADM5120 SoC support"
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+critical-section = { version = "1.2", features = ["restore-state-u32"] }
+embassy-executor = "0.10"
+embassy-futures = "0.1"
+embassy-sync = "0.8"
+embassy-time = "0.5"
+embassy-time-driver = { version = "0.2", features = ["tick-hz-1_000"] }
+embassy-time-queue-utils = { version = "0.3", features = ["generic-queue-64"] }
+embedded-alloc = { version = "0.7", default-features = false, features = ["tlsf"] }
+embedded-storage = "0.3"
+embedded-storage-async = "0.4"
+heapless = { version = "0.9", default-features = false }
+log = "0.4"
+smoltcp = { version = "0.14", default-features = false, features = ["medium-ethernet", "proto-ipv4", "socket-udp"] }

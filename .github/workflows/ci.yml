@@ -3,7 +3,8 @@
 # of the flake's outputs (.github/actions/nix-build):
 #
 #   kernel, kernel-d80, web, apps, brush, coreutils, sed, userland-d80,
-#   workspace, checks-deps, asterisk                      (nothing before them)
+#   workspace, checks-deps, asterisk, smol-ht502, smol-ht503, smol-gxw4004,
+#   smol-gxw4008                                          (nothing before them)
 #   rootfs, d80, tests, clippy                            (from those)
 #   one image per model, jffs2-mount                      (from rootfs)
 #   checks                                                (`nix flake check`)
@@ -86,6 +87,15 @@ jobs:
           # against.
           - name: asterisk
             installables: .#asterisk-modules
+          # odp-smol, the bare-metal firmware, for each Grandstream model.
+          - name: smol-ht502
+            installables: .#smol-ht502
+          - name: smol-ht503
+            installables: .#smol-ht503
+          - name: smol-gxw4004
+            installables: .#smol-gxw4004
+          - name: smol-gxw4008
+            installables: .#smol-gxw4008
     steps:
       - uses: actions/checkout@v7
 
@@ -315,7 +325,7 @@ jobs:
 
       - name: cargo fmt --check
         run: |
-          for workspace in . apps crates/opendeskphone-apps/tests/guests dsp/vinetic dsp/vinetic/firmware tools/phone-models wifi-adapter; do
+          for workspace in . apps crates/opendeskphone-apps/tests/guests dsp/vinetic dsp/vinetic/firmware smol tools/phone-models wifi-adapter; do
             (cd "$workspace" && cargo fmt --all --check)
           done
 

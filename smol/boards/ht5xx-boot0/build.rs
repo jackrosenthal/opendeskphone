@@ -1,0 +1,23 @@
+use std::path::Path;
+
+fn main() {
+    let dir = std::env::var("CARGO_MANIFEST_DIR").unwrap();
+    println!("cargo:rustc-link-search={dir}");
+    println!("cargo:rustc-link-arg-bins=-Tlink.x");
+    println!("cargo:rerun-if-changed=link.x");
+    version(&dir);
+}
+
+/// Passes the root workspace's version on as `ODP_SMOL_VERSION`.
+fn version(dir: &str) {
+    let root = Path::new(dir).join("../../../Cargo.toml");
+    println!("cargo:rerun-if-changed={}", root.display());
+    let manifest: toml::Table = std::fs::read_to_string(&root)
+        .unwrap_or_else(|e| panic!("{}: {e}", root.display()))
+        .parse()
+        .unwrap();
+    let version = manifest["workspace"]["package"]["version"]
+        .as_str()
+        .unwrap();
+    println!("cargo:rustc-env=ODP_SMOL_VERSION={version}");
+}

@@ -25,6 +25,9 @@
 #   wifi-adapter           the ESP32-C3 Wi-Fi adapter's firmware: ELF
 #                          images, the app image the D40 thru D70 carry,
 #                          and the flash image releases carry
+#   smol-<board>           odp-smol, the bare-metal firmware, for one board
+#                          (smol/boards/<board>): its ELF images, and its
+#                          update and install images
 #   vinetic-dsp            the VINETIC-2ATA DSP firmware (dsp/vinetic):
 #                          pram.bin and dram.bin
 #   asterisk-modules       Asterisk with res_open_dpma, for the tests (x86-64)
@@ -39,9 +42,11 @@
 #                          zip, signed with the key in the repository) that
 #                          its EFF carries
 #   all                    everything a release ships, in one directory:
-#                          every EFF and the Wi-Fi adapter's firmware
-#   ci-cache-roots         the EFFs of the D40 thru D70: with the checks,
-#                          the outputs whose build closures CI's cache keeps
+#                          every EFF, the Wi-Fi adapter's firmware, and
+#                          every smol-<board>
+#   ci-cache-roots         the EFFs of the D40 thru D70 and every
+#                          smol-<board>: with the checks, the outputs whose
+#                          build closures CI's cache keeps
 {
   pkgs,
   lib,
@@ -191,6 +196,23 @@ let
 
   vineticDsp = pkgs.callPackage ./vinetic-dsp.nix { };
 
+  smol = lib.mapAttrs' (b: v: lib.nameValuePair "smol-${b}" v) (
+    import ./smol.nix {
+      inherit lib vineticDsp;
+      inherit (workspace) opendeskphone-image;
+      webCompact = web.override { compact = true; };
+      inherit (pkgs)
+        stdenv
+        rust-bin
+        makeRustPlatform
+        symlinkJoin
+        removeReferencesTo
+        pkg-config
+        zstd
+        ;
+    }
+  );
+
   image = pkgs.callPackage ./image.nix {
     inherit (workspace)
       opendeskphone
@@ -265,8 +287,9 @@ in
         image.d80.eff
         wifiAdapter
       ]
+      ++ lib.attrValues smol
     );
-    ci-cache-roots = farm "ci-cache-roots" (lib.attrValues image.effs);
+    ci-cache-roots = farm "ci-cache-roots" (lib.attrValues image.effs ++ lib.attrValues smol);
     default = image.effs.d60;
     inherit web;
     wifi-adapter = wifiAdapter;
@@ -274,6 +297,7 @@ in
   }
   // kernels
   // effs
+  // smol
   // lib.optionalAttrs (apps != null) { inherit apps; };
 
   # `tests` compares against the D40 and D60 stock firmware images
@@ -288,6 +312,11 @@ in
     # is built: the one must not have it, and the other must
     # (workspace.nix).
     inherit (workspace) opendeskphone opendeskphone-d80;
+    # The SIP core without std, as the bare-metal boards build it.
+    sip-mipsel = pkgs.callPackage ./sip-mipsel.nix { inherit (workspace) src; };
+    # The shared crates without odp-smol's, and one SIP user agent in
+    # odp-smol (crate-graph.nix).
+    crate-graph = pkgs.callPackage ./crate-graph.nix { };
     # The rootfs image under the kernel's JFFS2 driver, on simulated NAND.
     jffs2-mount = pkgs.callPackage ./jffs2-mount-test.nix {
       image = image.rootfs;
