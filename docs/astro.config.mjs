@@ -117,6 +117,7 @@ export default defineConfig({
             "dev-guide/firmware-updates",
             "dev-guide/dphone-command",
             "dev-guide/diagnostics",
+            "dev-guide/odp-smol",
             "dev-guide/troubleshooting",
           ],
         },
