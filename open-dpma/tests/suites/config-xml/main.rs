@@ -138,6 +138,7 @@ fn config(ctx: &mut Ctx) -> Result<()> {
     );
     checksums(ctx)?;
     opendeskphone_options(ctx)?;
+    opendeskphone_xml(ctx)?;
     let doc = document(ctx, "dpmadev config cfgphone D65")?;
     ctx.c.check(
         "cfgphone: the config_file",
@@ -434,6 +435,83 @@ fn opendeskphone_options(ctx: &mut Ctx) -> Result<()> {
             "    }\n",
             "  }\n",
         )],
+    );
+    Ok(())
+}
+
+/// `fullphone`'s Open Desk Phone settings in the XML document, which Open
+/// Desk Phone 3.2.0 reads: each locked setting is frozen.
+const OPENDESKPHONE_XML_SETTINGS: &str = concat!(
+    "<setting id=\"opendeskphone_ssh_enabled\" value=\"0\" conflict=\"freeze\" />\n",
+    "<setting id=\"opendeskphone_ignore_provisioned_firmware\" value=\"1\" conflict=\"freeze\" />\n",
+    "<setting id=\"opendeskphone_metrics_enabled\" value=\"0\" conflict=\"freeze\" />\n",
+    "<setting id=\"opendeskphone_serial_console\" value=\"1\" conflict=\"freeze\" />\n",
+    "<setting id=\"opendeskphone_mcp_enabled\" value=\"1\" conflict=\"freeze\" />\n",
+    "<setting id=\"opendeskphone_mcp_password\" value=\"mcp &amp; &lt;pw&gt; &quot;x&quot;\" conflict=\"freeze\" />\n",
+    "<setting id=\"opendeskphone_static_address\" value=\"192.0.2.20/23\" conflict=\"freeze\" />\n",
+    "<setting id=\"opendeskphone_static_gateway\" value=\"192.0.2.1\" conflict=\"freeze\" />\n",
+    "<setting id=\"opendeskphone_static_dns\" value=\"192.0.2.1,192.0.2.2,192.0.2.4\" conflict=\"freeze\" />\n",
+    "<setting id=\"opendeskphone_disabled_apps\" value=\"calendar,parking,queues\" conflict=\"freeze\" />\n",
+    "<setting id=\"opendeskphone_idle_softkeys\" value=\"call_log,app:parking,menu,dnd,voicemail\" conflict=\"freeze\" />\n",
+    "<setting id=\"opendeskphone_theme\" value=\"deep-sea\" conflict=\"freeze\" />\n",
+);
+const OPENDESKPHONE_XML_ELEMENTS: &str = concat!(
+    "<opendeskphone_ssh_authorized_keys>\n",
+    "<key id=\"1\" value=\"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa alice@laptop\" />\n",
+    "<key id=\"2\" value=\"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb bob &lt;desk&gt; &amp; co\" />\n",
+    "</opendeskphone_ssh_authorized_keys>\n",
+    "<opendeskphone_wifi_networks>\n",
+    "<network id=\"1\" ssid=\"Office\" security=\"wpa2\" passphrase=\"correct horse\" />\n",
+    "<network id=\"2\" ssid=\"Lab &quot;B&quot; &amp; &lt;co&gt;\" security=\"open\" hidden=\"1\" address=\"10.0.0.20/24\" gateway=\"10.0.0.1\" dns=\"10.0.0.1,10.0.0.2\" />\n",
+    "<network id=\"3\" ssid=\"a;b,c=d\" security=\"wpa2\" passphrase=\"semi;colon\" />\n",
+    "</opendeskphone_wifi_networks>\n",
+    "</config>\n",
+);
+
+/// The Open Desk Phone settings in the XML document of the phones that set
+/// them, and in no other.
+fn opendeskphone_xml(ctx: &mut Ctx) -> Result<()> {
+    let doc = plain(document(ctx, "dpmadev config fullphone D65")?);
+    ctx.c.check(
+        "fullphone: Open Desk Phone settings in the XML document",
+        doc.contains_str(plain(OPENDESKPHONE_XML_SETTINGS)),
+        find_all(&doc, "<setting id=\"opendeskphone_").join("\n"),
+    );
+    ctx.c.check(
+        "fullphone: Open Desk Phone SSH keys and Wi-Fi networks in the XML document",
+        doc.contains_str(plain(OPENDESKPHONE_XML_ELEMENTS)) && !doc.contains_str("PRIVATE KEY"),
+        "",
+    );
+    // The palette file is offered as the wallpaper is: here, not in the
+    // file directory, so from each network's file URL prefix.
+    let palette = find_all(&doc, "<setting id=\"opendeskphone_palette_file\"");
+    ctx.c.check(
+        "fullphone: Open Desk Phone palette file in the XML document",
+        !palette.is_empty()
+            && palette.len() == find_all(&doc, "<setting id=\"wallpaper_file\"").len()
+            && palette.iter().all(|line| {
+                line.contains("value=\"user\"")
+                    && line.contains(
+                        "wall.txtpb\" path=\"/wallpaper_palette.txtpb\" conflict=\"freeze\" network_id=\"",
+                    )
+            }),
+        palette.join("\n"),
+    );
+    for phone in ["minphone", "nolinephone"] {
+        let doc = document(ctx, &format!("dpmadev config {phone} D65"))?;
+        ctx.c.check(
+            format!("{phone}: no Open Desk Phone settings in the XML document"),
+            !doc.contains_str("opendeskphone_"),
+            "",
+        );
+    }
+    // show_call_parking=no disables the parking app, unlocked.
+    let doc = plain(document(ctx, "dpmadev config altphone D65")?);
+    ctx.c.check(
+        "altphone: only the parking app disabled in the XML document",
+        doc.find_iter("opendeskphone_").count() == 1
+            && doc.contains_str("<setting id=\"opendeskphone_disabled_apps\" value=\"parking\"/>"),
+        find_all(&doc, "<setting id=\"opendeskphone_").join("\n"),
     );
     Ok(())
 }

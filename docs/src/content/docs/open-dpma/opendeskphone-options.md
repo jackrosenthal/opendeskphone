@@ -2,7 +2,7 @@
 title: "Open Desk Phone options"
 ---
 
-The `opendeskphone_*` options of a phone section (`type=phone`) configure features that only Open Desk Phone has.  A phone on stock firmware does not get the options, so one phone section serves a phone before and after a firmware change.  The original module reports each option as invalid.
+The `opendeskphone_*` options of a phone section (`type=phone`) configure features that only Open Desk Phone has.  Stock firmware ignores the options, so one phone section serves a phone before and after a firmware change.  The original module reports each option as invalid.
 
 Example template:
 

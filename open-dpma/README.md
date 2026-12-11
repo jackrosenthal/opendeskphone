@@ -143,7 +143,9 @@ These options in a phone section (`type=phone`) apply to phones running
 Open Desk Phone, which get them as locked settings of the protobuf
 configuration: the phone uses the value of the configuration, and a value
 set on the phone, e.g., in its web configuration, has no effect while the
-option is there.  The XML document for stock firmware leaves them out.
+option is there.  The XML document carries them too, as frozen settings
+(`conflict="freeze"`), for Open Desk Phone 3.2.0 and earlier; stock
+firmware ignores them.
 
 | Option | Meaning |
 |---|---|

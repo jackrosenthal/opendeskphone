@@ -22,6 +22,11 @@ use dpma_proto::config::{self as pb, stock, Fields};
 /// Size of the official DPMA's escape buffers.
 const ESC_BUF: usize = 0x100;
 
+/// Escape buffer for an SSH public key line, which does not fit the
+/// official DPMA's 256 bytes: every character of the longest accepted line
+/// as a six-byte entity.
+const SSH_KEY_ESC_BUF: usize = 0xc001;
+
 /// Allocated size of the `ast_str` the official DPMA's ConfigRequest
 /// handler builds the document in (`ast_str_create(0x400)`).
 pub const INITIAL_BUF: usize = 0x400;
@@ -179,6 +184,11 @@ impl<'a> Settings<'a> {
         let path = stock::find(id).map_or(id, |s| s.path);
         let network = profile.into_iter().flat_map(|n| n.locked.iter());
         is_locked(self.phone.locked.iter().chain(network), path)
+    }
+
+    /// Is the setting at `path` of the base configuration locked?
+    fn locked_path(&self, path: &str) -> bool {
+        is_locked(self.phone.locked.iter(), path)
     }
 }
 
@@ -868,6 +878,7 @@ fn build_config(
         None,
     );
     base_setting(&mut o, "login_password");
+    opendeskphone_settings(&mut o, &s);
     base_setting(&mut o, "accept_local_calls");
     base_setting(&mut o, "name_format");
     // A migration document carries its payload in `lan_port_mode`, which
@@ -1383,6 +1394,14 @@ fn build_config(
         "/user_wallpaper.png",
         |c| c.display.wallpaper.url.as_deref(),
     );
+    image(
+        &mut o,
+        &s,
+        &nets,
+        "opendeskphone_palette_file",
+        "/wallpaper_palette.txtpb",
+        |c| c.display.palette.url.as_deref(),
+    );
 
     // Parking and voicemail applications of the primary line.
     if let Some(line) = primary.filter(|l| !l.external) {
@@ -1473,10 +1492,174 @@ fn build_config(
         }
     }
     ap!(o, "</smart_blf>\n");
+    opendeskphone_elements(&mut o, &s);
     ap!(o, "</config>\n");
 
     insert_display_rules(&p.contacts_display_rules, &mut o, dir);
     presence_lines
+}
+
+/// The `opendeskphone_*` settings, for Open Desk Phone 3.2.0 and earlier,
+/// which read this document rather than the protobuf configuration.  Only
+/// the settings the configuration has, so that the document of a phone
+/// without them is what the official DPMA builds.  Stock firmware ignores
+/// them.
+fn opendeskphone_settings(o: &mut Out, s: &Settings) {
+    let base = s.base();
+    let mut odp = |id: &str, value: &str, locked: bool| setting(o, id, value, locked, None);
+    for (id, path) in [
+        ("opendeskphone_ssh_enabled", "access.ssh_enabled"),
+        (
+            "opendeskphone_ignore_provisioned_firmware",
+            "provisioning.ignore_firmware",
+        ),
+        ("opendeskphone_metrics_enabled", "access.metrics_enabled"),
+        ("opendeskphone_serial_console", "access.serial_console"),
+        ("opendeskphone_mcp_enabled", "access.mcp_enabled"),
+    ] {
+        if let Some(v) = base.get_path(path).ok().flatten() {
+            let flag = if v == "true" { "1" } else { "0" };
+            odp(id, flag, s.locked_path(path));
+        }
+    }
+    if let Some(v) = &base.access.mcp_password {
+        odp(
+            "opendeskphone_mcp_password",
+            v,
+            s.locked_path("access.mcp_password"),
+        );
+    }
+    let static_ip = &base.network.static_ipv4;
+    if let (Some(false), Some(address), Some(len)) = (
+        base.network.dhcp,
+        &static_ip.address,
+        static_ip.prefix_length,
+    ) {
+        let locked = s.locked_path("network.dhcp") || s.locked_path("network.static_ipv4");
+        odp(
+            "opendeskphone_static_address",
+            &format!("{address}/{len}"),
+            locked,
+        );
+        if let Some(gateway) = &static_ip.gateway {
+            odp("opendeskphone_static_gateway", gateway, locked);
+        }
+        if !static_ip.dns.items.is_empty() {
+            odp(
+                "opendeskphone_static_dns",
+                &static_ip.dns.items.join(","),
+                locked,
+            );
+        }
+    }
+    let disabled: Vec<&str> = base
+        .apps
+        .items
+        .iter()
+        .filter(|a| a.disabled == Some(true))
+        .filter_map(|a| a.id.as_deref())
+        .collect();
+    if !disabled.is_empty() {
+        // One setting holds the list, so a lock on any of the apps
+        // freezes it.
+        let locked = disabled
+            .iter()
+            .any(|id| s.locked_path(&format!("apps.{}.disabled", pb::path_key(id))));
+        odp("opendeskphone_disabled_apps", &disabled.join(","), locked);
+    }
+    let softkeys = idle_softkeys(&base.display.idle_softkeys);
+    if !softkeys.is_empty() {
+        odp(
+            "opendeskphone_idle_softkeys",
+            &softkeys.join(","),
+            s.locked_path("display.idle_softkeys"),
+        );
+    }
+    if let Some(v) = &base.display.theme {
+        odp("opendeskphone_theme", v, s.locked_path("display.theme"));
+    }
+}
+
+/// The `opendeskphone_idle_softkeys` names of `keys`.
+fn idle_softkeys(keys: &pb::IdleSoftkeys) -> Vec<String> {
+    use pb::__buffa::oneof::idle_softkey::Action;
+    use pb::SoftkeyFunction as F;
+    keys.items
+        .iter()
+        .filter_map(|key| {
+            Some(match key.action.as_ref()? {
+                Action::App(name) => format!("app:{name}"),
+                Action::Function(f) => match f.as_known()? {
+                    F::SOFTKEY_FUNCTION_CALL_LOG => "call_log",
+                    F::SOFTKEY_FUNCTION_CONTACTS => "contacts",
+                    F::SOFTKEY_FUNCTION_STATUS => "status",
+                    F::SOFTKEY_FUNCTION_MENU => "menu",
+                    F::SOFTKEY_FUNCTION_APPS => "apps",
+                    F::SOFTKEY_FUNCTION_DND => "dnd",
+                    F::SOFTKEY_FUNCTION_FORWARD => "forward",
+                    F::SOFTKEY_FUNCTION_REDIAL => "redial",
+                    F::SOFTKEY_FUNCTION_THEME => "theme",
+                    F::SOFTKEY_FUNCTION_VOICEMAIL => "voicemail",
+                    _ => return None,
+                }
+                .into(),
+            })
+        })
+        .collect()
+}
+
+/// The SSH keys and Wi-Fi networks, for the firmware of
+/// `opendeskphone_settings`.
+fn opendeskphone_elements(o: &mut Out, s: &Settings) {
+    let keys = &s.base().access.ssh_keys.items;
+    if !keys.is_empty() {
+        ap!(o, "<opendeskphone_ssh_authorized_keys>\n");
+        for (i, key) in keys.iter().enumerate() {
+            ap!(
+                o,
+                "<key id=\"{}\" value=\"{}\" />\n",
+                i + 1,
+                xmlutil::escape(text(&key.key), SSH_KEY_ESC_BUF)
+            );
+        }
+        ap!(o, "</opendeskphone_ssh_authorized_keys>\n");
+    }
+    let wifi = &s.base().wifi.networks;
+    if !wifi.is_empty() {
+        ap!(o, "<opendeskphone_wifi_networks>\n");
+        for (i, n) in wifi.iter().enumerate() {
+            add_wifi_network(o, i + 1, n);
+        }
+        ap!(o, "</opendeskphone_wifi_networks>\n");
+    }
+}
+
+/// The `<network>` element of an Open Desk Phone Wi-Fi network; `id`
+/// counts from 1.
+fn add_wifi_network(o: &mut Out, id: usize, n: &pb::WifiNetwork) {
+    let escape = dpma_proto::xml::escape;
+    let mut attrs = bformat!("id=\"{}\" ssid=\"{}\"", id, escape(text(&n.ssid)));
+    match &n.passphrase {
+        Some(p) => attrs.push_str(bformat!(
+            " security=\"wpa2\" passphrase=\"{}\"",
+            escape(p.as_bytes())
+        )),
+        None => attrs.push_str(" security=\"open\""),
+    }
+    if n.hidden == Some(true) {
+        attrs.push_str(" hidden=\"1\"");
+    }
+    let s = &n.static_ipv4;
+    if let (Some(address), Some(prefix)) = (&s.address, s.prefix_length) {
+        attrs.push_str(format!(" address=\"{address}/{prefix}\""));
+        if let Some(gateway) = &s.gateway {
+            attrs.push_str(format!(" gateway=\"{gateway}\""));
+        }
+        if !s.dns.items.is_empty() {
+            attrs.push_str(format!(" dns=\"{}\"", s.dns.items.join(",")));
+        }
+    }
+    ap!(o, "<network {} />\n", attrs);
 }
 
 fn lists(c: &pb::Config) -> &[pb::Resource] {

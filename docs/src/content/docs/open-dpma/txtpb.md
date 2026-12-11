@@ -32,7 +32,7 @@ The schema is [`server.proto`](https://github.com/jackrosenthal/opendeskphone/bl
 
 ## Stock phones
 
-A phone on stock firmware gets the XML configuration that the same phone of `res_digium_phone.conf` gets.  The settings that Open Desk Phone devices share come from the phone's settings, so `config` applies to stock phones too, and a locked setting is frozen.  The settings of the [Open Desk Phone options](opendeskphone-options.md) are left out.  A `firmware` with an Open Desk Phone image moves a stock phone to Open Desk Phone.
+A phone on stock firmware gets the XML configuration that the same phone of `res_digium_phone.conf` gets.  The settings that Open Desk Phone devices share come from the phone's settings, so `config` applies to stock phones too, and a locked setting is frozen.  The XML configuration also carries the settings of the [Open Desk Phone options](opendeskphone-options.md) for Open Desk Phone 3.2.0 and earlier, which read the XML configuration; stock firmware ignores them.  A `firmware` with an Open Desk Phone image moves a stock phone to Open Desk Phone.
 
 ## Errors
 
