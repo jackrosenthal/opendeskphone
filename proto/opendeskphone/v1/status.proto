@@ -34,6 +34,33 @@ enum HealthState {
   HEALTH_STATE_FAILED = 5;
 }
 
+// What a firmware does beyond what every firmware does.
+enum Capability {
+  CAPABILITY_UNSPECIFIED = 0;
+  reserved 1;
+  // FirmwareService's provisioned firmware policy.
+  CAPABILITY_FIRMWARE_POLICY = 2;
+  // NetworkSettings' VLAN, QoS, port mode, 802.1X, and IPv6 fields, and the
+  // domain, DHCP lease, VLAN, LLDP, and PC port in the network status.
+  CAPABILITY_ADVANCED_NETWORK = 3;
+  // NetworkService.RenewDhcp.
+  CAPABILITY_RENEW_DHCP = 4;
+  // NetworkService.SyncTime and SystemService.SetTime.
+  CAPABILITY_SET_TIME = 5;
+  // The web_ui_enabled setting switches web configuration off.
+  CAPABILITY_WEB_SWITCH = 6;
+  // SystemService's serial console on the EHS port.
+  CAPABILITY_SERIAL_CONSOLE = 7;
+  // SystemService's MCP server.
+  CAPABILITY_MCP = 8;
+  CAPABILITY_SSH = 9;
+  // The web terminal.
+  CAPABILITY_SHELL = 10;
+  // SystemService.CreateBackup and RestoreBackup.
+  CAPABILITY_BACKUP = 11;
+  reserved 12;
+}
+
 message SystemInfo {
   Model model = 1;
   // "3.2.0"
@@ -54,6 +81,27 @@ message SystemInfo {
   bool has_bluetooth = 16;
   // The model takes expansion modules.
   bool has_expansion = 17;
+  // An analog telephone adapter's FXS line count; zero on a desk phone.
+  uint32 fxs_lines = 18;
+  repeated Capability capabilities = 19;
+  // A recovery image runs, which has no accounts, lines, or provisioning.
+  bool recovery_image = 20;
+  // The suffix of the firmware images that uploads take: ".eff", or ".bin"
+  // as in "ht502fw.bin".
+  string firmware_suffix = 21;
+  // The part of mem_total_kib that is free for use; zero when the firmware
+  // does not report it.
+  uint32 mem_available_kib = 22;
+}
+
+// An FXS line of an analog telephone adapter.  Line `index` uses the
+// account of the same index.
+message FxsLineStatus {
+  uint32 index = 1;
+  bool off_hook = 2;
+  bool ringing = 3;
+  // The other party while a call is up.
+  string remote = 4;
 }
 
 // A subsystem of the phone's main program.
@@ -96,6 +144,7 @@ message StatusSnapshot {
   uint64 config_generation = 9;
   bool restart_needed = 10;
   string config_error = 11;
+  repeated FxsLineStatus fxs_lines = 12;
 }
 
 message GetStatusRequest {}

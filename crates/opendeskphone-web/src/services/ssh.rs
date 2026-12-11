@@ -6,16 +6,9 @@ use super::{config_error, with_config};
 use crate::http::Ctx;
 use crate::rpc::{Code, ConnectError};
 use crate::{App, pb, sshkeys};
-use opendeskphone_config::{ConfigStore, Resolved, SettingSource, parse_authorized_key};
+use opendeskphone_config::{ConfigStore, Resolved, parse_authorized_key};
+pub(crate) use opendeskphone_web_services::services::setting_source;
 use std::sync::Arc;
-
-pub(crate) fn setting_source(source: SettingSource) -> pb::SettingSource {
-    match source {
-        SettingSource::Default => pb::SettingSource::SETTING_SOURCE_DEFAULT,
-        SettingSource::Local => pb::SettingSource::SETTING_SOURCE_LOCAL,
-        SettingSource::Provisioned => pb::SettingSource::SETTING_SOURCE_PROVISIONED,
-    }
-}
 
 pub(crate) fn bool_setting(r: Resolved<bool>) -> pb::BoolSetting {
     pb::BoolSetting {
@@ -26,10 +19,7 @@ pub(crate) fn bool_setting(r: Resolved<bool>) -> pb::BoolSetting {
 }
 
 pub(crate) fn locked() -> ConnectError {
-    ConnectError::new(
-        Code::FailedPrecondition,
-        "This setting is locked by provisioning.",
-    )
+    super::connect_error(opendeskphone_web_services::services::locked())
 }
 
 fn key_message(key: sshkeys::PublicKey, provisioned: bool) -> pb::SshKey {
@@ -283,47 +273,6 @@ pub async fn set_serial_console(
 }
 
 // -------------------------------------------------------------- metrics
-
-pub async fn get_metrics_enabled(
-    ctx: Ctx,
-    _req: pb::GetMetricsEnabledRequest,
-) -> Result<pb::GetMetricsEnabledResponse, ConnectError> {
-    let setting = with_config(&ctx.app, false, |c| {
-        Ok(bool_setting(c.config().metrics_enabled()))
-    })
-    .await?;
-    Ok(pb::GetMetricsEnabledResponse {
-        metrics_enabled: Some(setting).into(),
-    })
-}
-
-pub async fn set_metrics_enabled(
-    ctx: Ctx,
-    req: pb::SetMetricsEnabledRequest,
-) -> Result<pb::SetMetricsEnabledResponse, ConnectError> {
-    let on = req.metrics_enabled;
-    let switch = ctx.app.switch.clone();
-    let setting = with_config(&ctx.app, true, move |c| {
-        if c.config().metrics_enabled().locked {
-            return Err(locked());
-        }
-        let config = c
-            .set("access.metrics_enabled", &on.to_string())
-            .map_err(config_error)?;
-        // In effect at once, whoever else follows the configuration.
-        switch.follow(&config);
-        Ok(bool_setting(config.metrics_enabled()))
-    })
-    .await?;
-    log::info!(
-        "metrics endpoint switched {} from the web UI ({})",
-        if on { "on" } else { "off" },
-        ctx.peer
-    );
-    Ok(pb::SetMetricsEnabledResponse {
-        metrics_enabled: Some(setting).into(),
-    })
-}
 
 // ------------------------------------------------------------------ MCP
 

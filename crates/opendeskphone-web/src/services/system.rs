@@ -7,7 +7,7 @@ use super::{command, config_error, watch, with_config};
 use crate::http::Ctx;
 use crate::rpc::{Code, ConnectError, Sink};
 use crate::{App, MirrorScreen, convert, pb};
-use opendeskphone_state::{self as st, Command, CommandError, Key, Topic};
+use opendeskphone_state::{self as st, Command, Key, Topic};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -112,7 +112,7 @@ fn disabled_apps(cfg: &opendeskphone_config::Config) -> pb::DisabledApps {
         apps: cfg
             .disabled_apps()
             .into_iter()
-            .map(|name| crate::proto::opendeskphone::settings::v1::App { name })
+            .map(|name| crate::pb::settings::App { name })
             .collect(),
         source: setting_source(source).into(),
         locked: cfg.locked("apps"),
@@ -172,121 +172,21 @@ pub async fn set_app_enabled(
 
 // -------------------------------------------------------------- firmware
 
-pub async fn get_firmware(
-    ctx: Ctx,
-    _req: pb::GetFirmwareRequest,
-) -> Result<pb::GetFirmwareResponse, ConnectError> {
-    Ok(pb::GetFirmwareResponse {
-        status: Some(super::status::firmware_status(&ctx.app)).into(),
-    })
-}
-
 pub async fn watch_firmware(
     ctx: Ctx,
     _req: pb::WatchFirmwareRequest,
     sink: Sink<pb::WatchFirmwareResponse>,
 ) -> Result<(), ConnectError> {
-    watch(ctx, Topic::Update, sink, false, |app| {
+    let c = ctx.clone();
+    watch(ctx, Topic::Update, sink, false, move |_| {
         pb::WatchFirmwareResponse {
-            status: Some(super::status::firmware_status(app)).into(),
+            status: Some(super::shared::status::firmware_status(&c)).into(),
         }
     })
     .await
 }
 
-pub async fn install_firmware(
-    ctx: Ctx,
-    req: pb::InstallFirmwareRequest,
-) -> Result<pb::InstallFirmwareResponse, ConnectError> {
-    let model = ctx.app.store.model();
-    let (path, is_stock) = {
-        let uploads = ctx.app.uploads.lock().unwrap();
-        let u = uploads
-            .get(&req.upload_id)
-            .filter(|u| u.firmware.is_some())
-            .ok_or_else(|| ConnectError::not_found("Upload expired.  Upload the file again."))?;
-        let info = u.firmware.as_ref().expect("filtered");
-        if !info.model.is_empty() && !info.model.eq_ignore_ascii_case(model.name()) {
-            return Err(ConnectError::failed_precondition(format!(
-                "this image is for the {}, and this phone is a {}",
-                info.model,
-                model.name()
-            )));
-        }
-        if info.is_stock && !req.allow_stock {
-            return Err(ConnectError::new(
-                Code::PermissionDenied,
-                "this is a stock Digium image; installing it replaces Open Desk Phone. Confirm to proceed.",
-            ));
-        }
-        (u.path.to_string_lossy().into_owned(), info.is_stock)
-    };
-    log::warn!(
-        "firmware install requested from {} ({})",
-        ctx.peer,
-        if is_stock {
-            "stock image"
-        } else {
-            "Open Desk Phone image"
-        }
-    );
-    let sent = ctx.app.store.send(Command::InstallFirmware {
-        path,
-        allow_stock: req.allow_stock,
-    });
-    // The updater may answer only when the flash is written, which takes
-    // minutes; progress then shows through WatchFirmware.
-    match tokio::time::timeout(Duration::from_secs(5), sent).await {
-        Ok(Ok(_)) | Err(_) => {}
-        Ok(Err(e @ CommandError::NoHandler(_))) => return Err(super::command_error(e)),
-        Ok(Err(e)) => {
-            return Err(super::command_error(e));
-        }
-    }
-    // The image now belongs to the updater.
-    ctx.app.uploads.lock().unwrap().remove(&req.upload_id);
-    Ok(pb::InstallFirmwareResponse {})
-}
-
-pub async fn discard_upload(
-    ctx: Ctx,
-    req: pb::DiscardUploadRequest,
-) -> Result<pb::DiscardUploadResponse, ConnectError> {
-    if let Some(u) = ctx.app.uploads.lock().unwrap().remove(&req.upload_id) {
-        if u.firmware.is_some() {
-            ctx.app.firmware.discard(&u.path);
-        } else {
-            let _ = std::fs::remove_file(&u.path);
-        }
-    }
-    Ok(pb::DiscardUploadResponse {})
-}
-
-pub async fn confirm_trial(
-    ctx: Ctx,
-    _req: pb::ConfirmTrialRequest,
-) -> Result<pb::ConfirmTrialResponse, ConnectError> {
-    command(&ctx.app.store, Command::ConfirmTrial).await?;
-    Ok(pb::ConfirmTrialResponse {})
-}
-
-pub async fn rollback(
-    ctx: Ctx,
-    _req: pb::RollbackRequest,
-) -> Result<pb::RollbackResponse, ConnectError> {
-    log::warn!("firmware rollback requested from {}", ctx.peer);
-    command(&ctx.app.store, Command::Rollback).await?;
-    Ok(pb::RollbackResponse {})
-}
-
 // ------------------------------------------------------------------ logs
-
-pub async fn get_logs(
-    ctx: Ctx,
-    req: pb::GetLogsRequest,
-) -> Result<pb::GetLogsResponse, ConnectError> {
-    Ok(opendeskphone_logs::get_logs(ctx.app.store.log(), &req))
-}
 
 pub async fn tail_logs(
     ctx: Ctx,
@@ -599,34 +499,6 @@ pub async fn set_hook(
 }
 
 // ---------------------------------------------------------------- system
-
-pub async fn reboot(ctx: Ctx, _req: pb::RebootRequest) -> Result<pb::RebootResponse, ConnectError> {
-    log::warn!("reboot requested from {}", ctx.peer);
-    command(
-        &ctx.app.store,
-        Command::Reboot {
-            reason: "web interface".into(),
-        },
-    )
-    .await?;
-    Ok(pb::RebootResponse {})
-}
-
-pub async fn factory_reset(
-    ctx: Ctx,
-    req: pb::FactoryResetRequest,
-) -> Result<pb::FactoryResetResponse, ConnectError> {
-    let model = ctx.app.store.model();
-    if !req.confirm.trim().eq_ignore_ascii_case(model.name()) {
-        return Err(ConnectError::invalid_argument(format!(
-            "type {} to confirm the factory reset",
-            model.name()
-        )));
-    }
-    log::warn!("factory reset requested from {}", ctx.peer);
-    command(&ctx.app.store, Command::FactoryReset).await?;
-    Ok(pb::FactoryResetResponse {})
-}
 
 pub async fn erase_nvdata(
     ctx: Ctx,

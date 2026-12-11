@@ -1,0 +1,59 @@
+[package]
+name = "opendeskphone-web-services"
+description = "Open Desk Phone: the web UI's messages and Connect services, without std"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+build = "build.rs"
+
+[features]
+default = ["display"]
+# The message types' JSON and zero-copy view impls, which Connect servers
+# with the JSON codec need.
+json = ["buffa/json", "dep:serde", "opendeskphone-logs/json"]
+views = ["opendeskphone-logs/views"]
+# The phone topics in the status, and the Network form's VLAN, QoS, port
+# mode, 802.1X, and IPv6 fields.
+phone = ["opendeskphone-state/phone"]
+# The idle softkeys' and the theme's handlers, which only a phone has.
+display = ["phone"]
+# The server for platforms without an OS, with the frontend embedded.
+server = ["dep:embassy-futures", "dep:embassy-time", "dep:embedded-io-async", "dep:httparse", "dep:opendeskphone-platform", "dep:zstd"]
+
+[dependencies]
+buffa = { version = "0.9", default-features = false }
+dpma-proto = { path = "../../open-dpma/crates/dpma-proto", default-features = false, features = ["config"] }
+embassy-futures = { version = "0.1", optional = true }
+embassy-time = { version = "0.5", default-features = false, optional = true }
+embedded-io-async = { version = "0.7", optional = true }
+httparse = { version = "1.10", default-features = false, optional = true }
+log = { version = "0.4", default-features = false }
+opendeskphone-config = { path = "../opendeskphone-config", default-features = false }
+opendeskphone-logs = { path = "../opendeskphone-logs" }
+opendeskphone-platform = { path = "../opendeskphone-platform", optional = true }
+opendeskphone-sip-core = { path = "../opendeskphone-sip-core" }
+opendeskphone-state = { path = "../opendeskphone-state", default-features = false }
+opendeskphone-web-auth = { path = "../opendeskphone-web-auth" }
+serde = { version = "1", default-features = false, features = ["alloc", "derive"], optional = true }
+
+[build-dependencies]
+buffa = { version = "0.9", default-features = false, features = ["std"] }
+buffa-codegen = "0.9"
+prost = "0.14"
+protox = "0.10"
+zstd = { version = "0.14", optional = true }
+
+[dev-dependencies]
+async-io = "2.6"
+critical-section = { version = "1.2", features = ["std"] }
+embassy-executor = { version = "0.10", features = ["platform-std", "executor-thread"] }
+embassy-time = { version = "0.5", features = ["std", "generic-queue-8"] }
+heapless = { version = "0.9", default-features = false }
+ureq = { version = "3.6", default-features = false }
+zstd = "0.14"
+
+[[test]]
+name = "server"
+required-features = ["server"]

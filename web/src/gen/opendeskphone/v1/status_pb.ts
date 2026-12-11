@@ -22,7 +22,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file opendeskphone/v1/status.proto.
  */
 export const file_opendeskphone_v1_status: GenFile = /*@__PURE__*/
-  fileDesc("Ch1vcGVuZGVza3Bob25lL3YxL3N0YXR1cy5wcm90bxIQb3BlbmRlc2twaG9uZS52MSKPAwoKU3lzdGVtSW5mbxImCgVtb2RlbBgBIAEoDjIXLm9wZW5kZXNrcGhvbmUudjEuTW9kZWwSDwoHdmVyc2lvbhgCIAEoCRIsCgVwaGFzZRgDIAEoDjIdLm9wZW5kZXNrcGhvbmUudjEuU3lzdGVtUGhhc2USCwoDbWFjGAQgASgJEhAKCGhvc3RuYW1lGAUgASgJEhMKC3RpbWVfc3luY2VkGAYgASgIEhAKCHRpbWV6b25lGAcgASgJEhoKEmxhc3RfcmVib290X3JlYXNvbhgIIAEoCRIRCglzaW11bGF0ZWQYCiABKAgSFQoNbWVtX3RvdGFsX2tpYhgLIAEoDRITCgt1cHRpbWVfc2VjcxgMIAEoBBIRCgl1bml4X3RpbWUYDSABKAQSJAoEc2tpbhgOIAEoDjIWLm9wZW5kZXNrcGhvbmUudjEuU2tpbhISCgp1c2VyX2FnZW50GA8gASgJEhUKDWhhc19ibHVldG9vdGgYECABKAgSFQoNaGFzX2V4cGFuc2lvbhgRIAEoCCJ/Cg9TdWJzeXN0ZW1IZWFsdGgSLgoJc3Vic3lzdGVtGAEgASgOMhsub3BlbmRlc2twaG9uZS52MS5TdWJzeXN0ZW0SLAoFc3RhdGUYAiABKA4yHS5vcGVuZGVza3Bob25lLnYxLkhlYWx0aFN0YXRlEg4KBmRldGFpbBgDIAEoCSLQAwoOU3RhdHVzU25hcHNob3QSLAoGc3lzdGVtGAEgASgLMhwub3BlbmRlc2twaG9uZS52MS5TeXN0ZW1JbmZvEjAKB25ldHdvcmsYAiABKAsyHy5vcGVuZGVza3Bob25lLnYxLk5ldHdvcmtTdGF0dXMSOgoMcHJvdmlzaW9uaW5nGAMgASgLMiQub3BlbmRlc2twaG9uZS52MS5Qcm92aXNpb25pbmdTdGF0dXMSMQoIYWNjb3VudHMYBCADKAsyHy5vcGVuZGVza3Bob25lLnYxLkFjY291bnRTdGF0dXMSLgoFY2FsbHMYBSABKAsyHy5vcGVuZGVza3Bob25lLnYxLkNhbGxzU25hcHNob3QSMgoIZmlybXdhcmUYBiABKAsyIC5vcGVuZGVza3Bob25lLnYxLkZpcm13YXJlU3RhdHVzEjEKBmhlYWx0aBgHIAMoCzIhLm9wZW5kZXNrcGhvbmUudjEuU3Vic3lzdGVtSGVhbHRoEg8KB2hlYWx0aHkYCCABKAgSGQoRY29uZmlnX2dlbmVyYXRpb24YCSABKAQSFgoOcmVzdGFydF9uZWVkZWQYCiABKAgSFAoMY29uZmlnX2Vycm9yGAsgASgJIhIKEEdldFN0YXR1c1JlcXVlc3QiRQoRR2V0U3RhdHVzUmVzcG9uc2USMAoGc3RhdHVzGAEgASgLMiAub3BlbmRlc2twaG9uZS52MS5TdGF0dXNTbmFwc2hvdCIUChJXYXRjaFN0YXR1c1JlcXVlc3QiRwoTV2F0Y2hTdGF0dXNSZXNwb25zZRIwCgZzdGF0dXMYASABKAsyIC5vcGVuZGVza3Bob25lLnYxLlN0YXR1c1NuYXBzaG90KtkBCgtTeXN0ZW1QaGFzZRIcChhTWVNURU1fUEhBU0VfVU5TUEVDSUZJRUQQABIZChVTWVNURU1fUEhBU0VfU1RBUlRJTkcQARIdChlTWVNURU1fUEhBU0VfTkVUV09SS19XQUlUEAISHQoZU1lTVEVNX1BIQVNFX1BST1ZJU0lPTklORxADEhgKFFNZU1RFTV9QSEFTRV9SVU5OSU5HEAQSGQoVU1lTVEVNX1BIQVNFX1JFQ09WRVJZEAUSHgoaU1lTVEVNX1BIQVNFX1NIVVRUSU5HX0RPV04QBiqpAQoLSGVhbHRoU3RhdGUSHAoYSEVBTFRIX1NUQVRFX1VOU1BFQ0lGSUVEEAASGAoUSEVBTFRIX1NUQVRFX1NUT1BQRUQQARIZChVIRUFMVEhfU1RBVEVfU1RBUlRJTkcQAhITCg9IRUFMVEhfU1RBVEVfT0sQAxIZChVIRUFMVEhfU1RBVEVfREVHUkFERUQQBBIXChNIRUFMVEhfU1RBVEVfRkFJTEVEEAUqgQIKCVN1YnN5c3RlbRIZChVTVUJTWVNURU1fVU5TUEVDSUZJRUQQABISCg5TVUJTWVNURU1fQ09SRRABEhQKEFNVQlNZU1RFTV9DT05GSUcQAhIRCg1TVUJTWVNURU1fTkVUEAMSEQoNU1VCU1lTVEVNX1NJUBAEEhMKD1NVQlNZU1RFTV9NRURJQRAFEhIKDlNVQlNZU1RFTV9EUE1BEAYSEAoMU1VCU1lTVEVNX1VJEAcSEgoOU1VCU1lTVEVNX0FQUFMQCBIRCg1TVUJTWVNURU1fV0VCEAkSEQoNU1VCU1lTVEVNX1NTSBAKEhQKEFNVQlNZU1RFTV9VUERBVEUQCzLDAQoNU3RhdHVzU2VydmljZRJUCglHZXRTdGF0dXMSIi5vcGVuZGVza3Bob25lLnYxLkdldFN0YXR1c1JlcXVlc3QaIy5vcGVuZGVza3Bob25lLnYxLkdldFN0YXR1c1Jlc3BvbnNlElwKC1dhdGNoU3RhdHVzEiQub3BlbmRlc2twaG9uZS52MS5XYXRjaFN0YXR1c1JlcXVlc3QaJS5vcGVuZGVza3Bob25lLnYxLldhdGNoU3RhdHVzUmVzcG9uc2UwAWIGcHJvdG8z", [file_opendeskphone_v1_accounts, file_opendeskphone_v1_calls, file_opendeskphone_v1_firmware, file_opendeskphone_v1_model, file_opendeskphone_v1_network, file_opendeskphone_v1_provisioning]);
+  fileDesc("Ch1vcGVuZGVza3Bob25lL3YxL3N0YXR1cy5wcm90bxIQb3BlbmRlc2twaG9uZS52MSKiBAoKU3lzdGVtSW5mbxImCgVtb2RlbBgBIAEoDjIXLm9wZW5kZXNrcGhvbmUudjEuTW9kZWwSDwoHdmVyc2lvbhgCIAEoCRIsCgVwaGFzZRgDIAEoDjIdLm9wZW5kZXNrcGhvbmUudjEuU3lzdGVtUGhhc2USCwoDbWFjGAQgASgJEhAKCGhvc3RuYW1lGAUgASgJEhMKC3RpbWVfc3luY2VkGAYgASgIEhAKCHRpbWV6b25lGAcgASgJEhoKEmxhc3RfcmVib290X3JlYXNvbhgIIAEoCRIRCglzaW11bGF0ZWQYCiABKAgSFQoNbWVtX3RvdGFsX2tpYhgLIAEoDRITCgt1cHRpbWVfc2VjcxgMIAEoBBIRCgl1bml4X3RpbWUYDSABKAQSJAoEc2tpbhgOIAEoDjIWLm9wZW5kZXNrcGhvbmUudjEuU2tpbhISCgp1c2VyX2FnZW50GA8gASgJEhUKDWhhc19ibHVldG9vdGgYECABKAgSFQoNaGFzX2V4cGFuc2lvbhgRIAEoCBIRCglmeHNfbGluZXMYEiABKA0SMgoMY2FwYWJpbGl0aWVzGBMgAygOMhwub3BlbmRlc2twaG9uZS52MS5DYXBhYmlsaXR5EhYKDnJlY292ZXJ5X2ltYWdlGBQgASgIEhcKD2Zpcm13YXJlX3N1ZmZpeBgVIAEoCRIZChFtZW1fYXZhaWxhYmxlX2tpYhgWIAEoDSJRCg1GeHNMaW5lU3RhdHVzEg0KBWluZGV4GAEgASgNEhAKCG9mZl9ob29rGAIgASgIEg8KB3JpbmdpbmcYAyABKAgSDgoGcmVtb3RlGAQgASgJIn8KD1N1YnN5c3RlbUhlYWx0aBIuCglzdWJzeXN0ZW0YASABKA4yGy5vcGVuZGVza3Bob25lLnYxLlN1YnN5c3RlbRIsCgVzdGF0ZRgCIAEoDjIdLm9wZW5kZXNrcGhvbmUudjEuSGVhbHRoU3RhdGUSDgoGZGV0YWlsGAMgASgJIoQECg5TdGF0dXNTbmFwc2hvdBIsCgZzeXN0ZW0YASABKAsyHC5vcGVuZGVza3Bob25lLnYxLlN5c3RlbUluZm8SMAoHbmV0d29yaxgCIAEoCzIfLm9wZW5kZXNrcGhvbmUudjEuTmV0d29ya1N0YXR1cxI6Cgxwcm92aXNpb25pbmcYAyABKAsyJC5vcGVuZGVza3Bob25lLnYxLlByb3Zpc2lvbmluZ1N0YXR1cxIxCghhY2NvdW50cxgEIAMoCzIfLm9wZW5kZXNrcGhvbmUudjEuQWNjb3VudFN0YXR1cxIuCgVjYWxscxgFIAEoCzIfLm9wZW5kZXNrcGhvbmUudjEuQ2FsbHNTbmFwc2hvdBIyCghmaXJtd2FyZRgGIAEoCzIgLm9wZW5kZXNrcGhvbmUudjEuRmlybXdhcmVTdGF0dXMSMQoGaGVhbHRoGAcgAygLMiEub3BlbmRlc2twaG9uZS52MS5TdWJzeXN0ZW1IZWFsdGgSDwoHaGVhbHRoeRgIIAEoCBIZChFjb25maWdfZ2VuZXJhdGlvbhgJIAEoBBIWCg5yZXN0YXJ0X25lZWRlZBgKIAEoCBIUCgxjb25maWdfZXJyb3IYCyABKAkSMgoJZnhzX2xpbmVzGAwgAygLMh8ub3BlbmRlc2twaG9uZS52MS5GeHNMaW5lU3RhdHVzIhIKEEdldFN0YXR1c1JlcXVlc3QiRQoRR2V0U3RhdHVzUmVzcG9uc2USMAoGc3RhdHVzGAEgASgLMiAub3BlbmRlc2twaG9uZS52MS5TdGF0dXNTbmFwc2hvdCIUChJXYXRjaFN0YXR1c1JlcXVlc3QiRwoTV2F0Y2hTdGF0dXNSZXNwb25zZRIwCgZzdGF0dXMYASABKAsyIC5vcGVuZGVza3Bob25lLnYxLlN0YXR1c1NuYXBzaG90KtkBCgtTeXN0ZW1QaGFzZRIcChhTWVNURU1fUEhBU0VfVU5TUEVDSUZJRUQQABIZChVTWVNURU1fUEhBU0VfU1RBUlRJTkcQARIdChlTWVNURU1fUEhBU0VfTkVUV09SS19XQUlUEAISHQoZU1lTVEVNX1BIQVNFX1BST1ZJU0lPTklORxADEhgKFFNZU1RFTV9QSEFTRV9SVU5OSU5HEAQSGQoVU1lTVEVNX1BIQVNFX1JFQ09WRVJZEAUSHgoaU1lTVEVNX1BIQVNFX1NIVVRUSU5HX0RPV04QBiqpAQoLSGVhbHRoU3RhdGUSHAoYSEVBTFRIX1NUQVRFX1VOU1BFQ0lGSUVEEAASGAoUSEVBTFRIX1NUQVRFX1NUT1BQRUQQARIZChVIRUFMVEhfU1RBVEVfU1RBUlRJTkcQAhITCg9IRUFMVEhfU1RBVEVfT0sQAxIZChVIRUFMVEhfU1RBVEVfREVHUkFERUQQBBIXChNIRUFMVEhfU1RBVEVfRkFJTEVEEAUquAIKCkNhcGFiaWxpdHkSGgoWQ0FQQUJJTElUWV9VTlNQRUNJRklFRBAAEh4KGkNBUEFCSUxJVFlfRklSTVdBUkVfUE9MSUNZEAISHwobQ0FQQUJJTElUWV9BRFZBTkNFRF9ORVRXT1JLEAMSGQoVQ0FQQUJJTElUWV9SRU5FV19ESENQEAQSFwoTQ0FQQUJJTElUWV9TRVRfVElNRRAFEhkKFUNBUEFCSUxJVFlfV0VCX1NXSVRDSBAGEh0KGUNBUEFCSUxJVFlfU0VSSUFMX0NPTlNPTEUQBxISCg5DQVBBQklMSVRZX01DUBAIEhIKDkNBUEFCSUxJVFlfU1NIEAkSFAoQQ0FQQUJJTElUWV9TSEVMTBAKEhUKEUNBUEFCSUxJVFlfQkFDS1VQEAsiBAgBEAEiBAgMEAwqgQIKCVN1YnN5c3RlbRIZChVTVUJTWVNURU1fVU5TUEVDSUZJRUQQABISCg5TVUJTWVNURU1fQ09SRRABEhQKEFNVQlNZU1RFTV9DT05GSUcQAhIRCg1TVUJTWVNURU1fTkVUEAMSEQoNU1VCU1lTVEVNX1NJUBAEEhMKD1NVQlNZU1RFTV9NRURJQRAFEhIKDlNVQlNZU1RFTV9EUE1BEAYSEAoMU1VCU1lTVEVNX1VJEAcSEgoOU1VCU1lTVEVNX0FQUFMQCBIRCg1TVUJTWVNURU1fV0VCEAkSEQoNU1VCU1lTVEVNX1NTSBAKEhQKEFNVQlNZU1RFTV9VUERBVEUQCzLDAQoNU3RhdHVzU2VydmljZRJUCglHZXRTdGF0dXMSIi5vcGVuZGVza3Bob25lLnYxLkdldFN0YXR1c1JlcXVlc3QaIy5vcGVuZGVza3Bob25lLnYxLkdldFN0YXR1c1Jlc3BvbnNlElwKC1dhdGNoU3RhdHVzEiQub3BlbmRlc2twaG9uZS52MS5XYXRjaFN0YXR1c1JlcXVlc3QaJS5vcGVuZGVza3Bob25lLnYxLldhdGNoU3RhdHVzUmVzcG9uc2UwAWIGcHJvdG8z", [file_opendeskphone_v1_accounts, file_opendeskphone_v1_calls, file_opendeskphone_v1_firmware, file_opendeskphone_v1_model, file_opendeskphone_v1_network, file_opendeskphone_v1_provisioning]);
 
 /**
  * @generated from message opendeskphone.v1.SystemInfo
@@ -113,6 +113,41 @@ export type SystemInfo = Message<"opendeskphone.v1.SystemInfo"> & {
    * @generated from field: bool has_expansion = 17;
    */
   hasExpansion: boolean;
+
+  /**
+   * An analog telephone adapter's FXS line count; zero on a desk phone.
+   *
+   * @generated from field: uint32 fxs_lines = 18;
+   */
+  fxsLines: number;
+
+  /**
+   * @generated from field: repeated opendeskphone.v1.Capability capabilities = 19;
+   */
+  capabilities: Capability[];
+
+  /**
+   * A recovery image runs, which has no accounts, lines, or provisioning.
+   *
+   * @generated from field: bool recovery_image = 20;
+   */
+  recoveryImage: boolean;
+
+  /**
+   * The suffix of the firmware images that uploads take: ".eff", or ".bin"
+   * as in "ht502fw.bin".
+   *
+   * @generated from field: string firmware_suffix = 21;
+   */
+  firmwareSuffix: string;
+
+  /**
+   * The part of mem_total_kib that is free for use; zero when the firmware
+   * does not report it.
+   *
+   * @generated from field: uint32 mem_available_kib = 22;
+   */
+  memAvailableKib: number;
 };
 
 /**
@@ -121,6 +156,43 @@ export type SystemInfo = Message<"opendeskphone.v1.SystemInfo"> & {
  */
 export const SystemInfoSchema: GenMessage<SystemInfo> = /*@__PURE__*/
   messageDesc(file_opendeskphone_v1_status, 0);
+
+/**
+ * An FXS line of an analog telephone adapter.  Line `index` uses the
+ * account of the same index.
+ *
+ * @generated from message opendeskphone.v1.FxsLineStatus
+ */
+export type FxsLineStatus = Message<"opendeskphone.v1.FxsLineStatus"> & {
+  /**
+   * @generated from field: uint32 index = 1;
+   */
+  index: number;
+
+  /**
+   * @generated from field: bool off_hook = 2;
+   */
+  offHook: boolean;
+
+  /**
+   * @generated from field: bool ringing = 3;
+   */
+  ringing: boolean;
+
+  /**
+   * The other party while a call is up.
+   *
+   * @generated from field: string remote = 4;
+   */
+  remote: string;
+};
+
+/**
+ * Describes the message opendeskphone.v1.FxsLineStatus.
+ * Use `create(FxsLineStatusSchema)` to create a new message.
+ */
+export const FxsLineStatusSchema: GenMessage<FxsLineStatus> = /*@__PURE__*/
+  messageDesc(file_opendeskphone_v1_status, 1);
 
 /**
  * @generated from message opendeskphone.v1.SubsystemHealth
@@ -147,7 +219,7 @@ export type SubsystemHealth = Message<"opendeskphone.v1.SubsystemHealth"> & {
  * Use `create(SubsystemHealthSchema)` to create a new message.
  */
 export const SubsystemHealthSchema: GenMessage<SubsystemHealth> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_status, 1);
+  messageDesc(file_opendeskphone_v1_status, 2);
 
 /**
  * @generated from message opendeskphone.v1.StatusSnapshot
@@ -207,6 +279,11 @@ export type StatusSnapshot = Message<"opendeskphone.v1.StatusSnapshot"> & {
    * @generated from field: string config_error = 11;
    */
   configError: string;
+
+  /**
+   * @generated from field: repeated opendeskphone.v1.FxsLineStatus fxs_lines = 12;
+   */
+  fxsLines: FxsLineStatus[];
 };
 
 /**
@@ -214,7 +291,7 @@ export type StatusSnapshot = Message<"opendeskphone.v1.StatusSnapshot"> & {
  * Use `create(StatusSnapshotSchema)` to create a new message.
  */
 export const StatusSnapshotSchema: GenMessage<StatusSnapshot> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_status, 2);
+  messageDesc(file_opendeskphone_v1_status, 3);
 
 /**
  * @generated from message opendeskphone.v1.GetStatusRequest
@@ -227,7 +304,7 @@ export type GetStatusRequest = Message<"opendeskphone.v1.GetStatusRequest"> & {
  * Use `create(GetStatusRequestSchema)` to create a new message.
  */
 export const GetStatusRequestSchema: GenMessage<GetStatusRequest> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_status, 3);
+  messageDesc(file_opendeskphone_v1_status, 4);
 
 /**
  * @generated from message opendeskphone.v1.GetStatusResponse
@@ -244,7 +321,7 @@ export type GetStatusResponse = Message<"opendeskphone.v1.GetStatusResponse"> & 
  * Use `create(GetStatusResponseSchema)` to create a new message.
  */
 export const GetStatusResponseSchema: GenMessage<GetStatusResponse> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_status, 4);
+  messageDesc(file_opendeskphone_v1_status, 5);
 
 /**
  * @generated from message opendeskphone.v1.WatchStatusRequest
@@ -257,7 +334,7 @@ export type WatchStatusRequest = Message<"opendeskphone.v1.WatchStatusRequest"> 
  * Use `create(WatchStatusRequestSchema)` to create a new message.
  */
 export const WatchStatusRequestSchema: GenMessage<WatchStatusRequest> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_status, 5);
+  messageDesc(file_opendeskphone_v1_status, 6);
 
 /**
  * @generated from message opendeskphone.v1.WatchStatusResponse
@@ -274,7 +351,7 @@ export type WatchStatusResponse = Message<"opendeskphone.v1.WatchStatusResponse"
  * Use `create(WatchStatusResponseSchema)` to create a new message.
  */
 export const WatchStatusResponseSchema: GenMessage<WatchStatusResponse> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_status, 6);
+  messageDesc(file_opendeskphone_v1_status, 7);
 
 /**
  * @generated from enum opendeskphone.v1.SystemPhase
@@ -364,6 +441,93 @@ export const HealthStateSchema: GenEnum<HealthState> = /*@__PURE__*/
   enumDesc(file_opendeskphone_v1_status, 1);
 
 /**
+ * What a firmware does beyond what every firmware does.
+ *
+ * @generated from enum opendeskphone.v1.Capability
+ */
+export enum Capability {
+  /**
+   * @generated from enum value: CAPABILITY_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * FirmwareService's provisioned firmware policy.
+   *
+   * @generated from enum value: CAPABILITY_FIRMWARE_POLICY = 2;
+   */
+  FIRMWARE_POLICY = 2,
+
+  /**
+   * NetworkSettings' VLAN, QoS, port mode, 802.1X, and IPv6 fields, and the
+   * domain, DHCP lease, VLAN, LLDP, and PC port in the network status.
+   *
+   * @generated from enum value: CAPABILITY_ADVANCED_NETWORK = 3;
+   */
+  ADVANCED_NETWORK = 3,
+
+  /**
+   * NetworkService.RenewDhcp.
+   *
+   * @generated from enum value: CAPABILITY_RENEW_DHCP = 4;
+   */
+  RENEW_DHCP = 4,
+
+  /**
+   * NetworkService.SyncTime and SystemService.SetTime.
+   *
+   * @generated from enum value: CAPABILITY_SET_TIME = 5;
+   */
+  SET_TIME = 5,
+
+  /**
+   * The web_ui_enabled setting switches web configuration off.
+   *
+   * @generated from enum value: CAPABILITY_WEB_SWITCH = 6;
+   */
+  WEB_SWITCH = 6,
+
+  /**
+   * SystemService's serial console on the EHS port.
+   *
+   * @generated from enum value: CAPABILITY_SERIAL_CONSOLE = 7;
+   */
+  SERIAL_CONSOLE = 7,
+
+  /**
+   * SystemService's MCP server.
+   *
+   * @generated from enum value: CAPABILITY_MCP = 8;
+   */
+  MCP = 8,
+
+  /**
+   * @generated from enum value: CAPABILITY_SSH = 9;
+   */
+  SSH = 9,
+
+  /**
+   * The web terminal.
+   *
+   * @generated from enum value: CAPABILITY_SHELL = 10;
+   */
+  SHELL = 10,
+
+  /**
+   * SystemService.CreateBackup and RestoreBackup.
+   *
+   * @generated from enum value: CAPABILITY_BACKUP = 11;
+   */
+  BACKUP = 11,
+}
+
+/**
+ * Describes the enum opendeskphone.v1.Capability.
+ */
+export const CapabilitySchema: GenEnum<Capability> = /*@__PURE__*/
+  enumDesc(file_opendeskphone_v1_status, 2);
+
+/**
  * A subsystem of the phone's main program.
  *
  * @generated from enum opendeskphone.v1.Subsystem
@@ -446,7 +610,7 @@ export enum Subsystem {
  * Describes the enum opendeskphone.v1.Subsystem.
  */
 export const SubsystemSchema: GenEnum<Subsystem> = /*@__PURE__*/
-  enumDesc(file_opendeskphone_v1_status, 2);
+  enumDesc(file_opendeskphone_v1_status, 3);
 
 /**
  * @generated from service opendeskphone.v1.StatusService

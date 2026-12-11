@@ -53,8 +53,8 @@
 //! `GET /metrics` is a Prometheus scrape endpoint, also served without a
 //! session, on both listeners.  It carries no names, numbers, addresses, or
 //! secrets, and it renders at most once a second however often it is
-//! asked.  The metric list is in the `metrics` module's source
-//! (`src/metrics.rs`); in brief: build information, uptime, health per
+//! asked.  The metric list is in the source of opendeskphone-web-services'
+//! `metrics` module; in brief: build information, uptime, health per
 //! subsystem, network link and address state, registration state per
 //! account index, calls in progress and ended, RTP totals, provisioning,
 //! configuration, firmware bank and trial state, apps, flash error
@@ -66,7 +66,7 @@ mod backup;
 mod convert;
 mod http;
 mod mcp;
-mod metrics;
+pub mod metrics;
 mod png;
 pub mod rpc;
 mod services;
@@ -74,19 +74,17 @@ mod shell;
 mod sshkeys;
 mod tls;
 
-/// Generated code for `proto/`: buffa message types and the Connect
-/// service traits.
-#[allow(clippy::all, missing_docs, unused_qualifications, dead_code)]
-pub mod proto {
-    connectrpc::include_generated!();
-}
-/// The `opendeskphone.v1` package.
+/// The `opendeskphone.v1` package: the message types of
+/// opendeskphone-web-services, and the Connect service traits.
 pub mod pb {
-    pub use crate::proto::opendeskphone::v1::*;
     pub use logs::*;
-    pub use opendeskphone_logs::pb::{
-        GetLogsRequest, GetLogsResponse, LogEntry, LogLevel, TailLogsRequest, TailLogsResponse,
-    };
+    pub use opendeskphone_web_services::pb::*;
+    pub use services::*;
+
+    #[allow(clippy::all, missing_docs, unused_qualifications, dead_code)]
+    mod services {
+        include!(concat!(env!("OUT_DIR"), "/opendeskphone.v1.rs"));
+    }
 
     /// `LogsService`, over the message types of opendeskphone-logs.
     #[allow(clippy::all, missing_docs, unused_qualifications, dead_code)]
@@ -98,14 +96,16 @@ pub mod pb {
 pub use backup::{Backup, NvdataBackup};
 pub use shell::{PtyShellHost, ShellHost, ShellProcess, ShellSize};
 
-use opendeskphone_config::ConfigStore;
-use opendeskphone_state::{HealthStatus, Store, Subsystem};
-use std::collections::HashMap;
-use std::io;
-use std::net::{Ipv6Addr, SocketAddr};
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use {
+    opendeskphone_config::ConfigStore,
+    opendeskphone_state::{HealthStatus, Store, Subsystem},
+    std::collections::HashMap,
+    std::io,
+    std::net::{Ipv6Addr, SocketAddr},
+    std::path::{Path, PathBuf},
+    std::sync::{Arc, Mutex},
+    std::time::Duration,
+};
 
 /// Which panel a mirror picture is of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -301,7 +301,9 @@ impl WebSwitch {
     pub fn new(enabled: bool) -> Self {
         WebSwitch {
             web: Arc::new(tokio::sync::watch::Sender::new(enabled)),
-            metrics: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            metrics: Arc::new(std::sync::atomic::AtomicBool::new(
+                metrics::ENABLED_BY_DEFAULT,
+            )),
             mcp: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
     }

@@ -6,9 +6,7 @@ use std::net::IpAddr;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-pub use opendeskphone_web_auth::{
-    CSRF_HEADER, Session, clear_cookie, constant_time_eq, cookie_token, set_cookie,
-};
+pub use opendeskphone_web_auth::{CSRF_HEADER, Session, constant_time_eq, cookie_token};
 
 pub struct Sessions {
     inner: Mutex<opendeskphone_web_auth::Sessions<IpAddr>>,
@@ -36,12 +34,13 @@ impl Sessions {
         self.epoch.elapsed().as_millis() as u64
     }
 
-    /// Opens a session for `user`.
-    pub fn create(&self, user: &str) -> Session {
-        let mut random = [0u8; 32];
-        getrandom::fill(&mut random).expect("the kernel random source");
+    /// Runs `f` on the sessions, given the time on their clock.
+    pub fn with<R>(
+        &self,
+        f: impl FnOnce(&mut opendeskphone_web_auth::Sessions<IpAddr>, u64) -> R,
+    ) -> R {
         let now = self.now();
-        self.inner.lock().unwrap().create(user, random, now)
+        f(&mut self.inner.lock().unwrap(), now)
     }
 
     /// Looks a session up by cookie token and marks it used.
@@ -56,18 +55,9 @@ impl Sessions {
         self.inner.lock().unwrap().count(now)
     }
 
-    pub fn remove(&self, token: &str) {
-        self.inner.lock().unwrap().remove(token);
-    }
-
     /// Ends every session.
     pub fn clear(&self) {
         self.inner.lock().unwrap().clear();
-    }
-
-    /// Ends every session except `keep` (after a password change).
-    pub fn remove_all_except(&self, keep: &str) {
-        self.inner.lock().unwrap().remove_all_except(keep);
     }
 
     /// How long a client must still wait before it may try to log in.

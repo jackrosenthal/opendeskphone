@@ -3,7 +3,7 @@
 
 use buffa::Message;
 use opendeskphone_config::{ConfigStore, Nvdata, SettingSource, phone_config};
-use opendeskphone_state::{Command, Domain, ForwardKind, Key, Model, Reply, Store};
+use opendeskphone_state::{Command, CommandError, Domain, ForwardKind, Key, Model, Reply, Store};
 use opendeskphone_web::{FileFirmwareSink, FirmwareInfo, WebOptions, WebServer, pb};
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -998,7 +998,9 @@ async fn commands_uploads_backup_and_password() {
     );
     assert_eq!(pressed.lock().unwrap().len(), 2);
 
-    // Firmware upload: streamed to the sink, described, then installed.
+    // Firmware upload: streamed to the sink and checked, then installed
+    // and rebooted into, or discarded.  An image that fails the install
+    // says so.
     let up = |body: &'static [u8]| {
         let (cookie, csrf) = (s.cookie.clone(), s.csrf.clone());
         async move {
@@ -1013,7 +1015,117 @@ async fn commands_uploads_backup_and_password() {
             .await
         }
     };
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    for domain in [Domain::Update, Domain::System] {
+        let rx = p.store.handle(domain);
+        let seen = seen.clone();
+        std::thread::spawn(move || {
+            while let Some(env) = rx.recv() {
+                let broken = match &env.command {
+                    Command::InstallFirmware { path, .. } => {
+                        std::fs::read(path).unwrap().ends_with(b"broken")
+                    }
+                    _ => false,
+                };
+                seen.lock().unwrap().push(env.command.clone());
+                if broken {
+                    env.reply(Err(CommandError::Failed("bad CRC".into())));
+                } else {
+                    env.done();
+                }
+            }
+        });
+    }
+    // The reboot is posted, so it may arrive after the reply.
+    let commands = |n: usize| {
+        let seen = seen.clone();
+        async move {
+            for _ in 0..100 {
+                if seen.lock().unwrap().len() >= n {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            std::mem::take(&mut *seen.lock().unwrap())
+        }
+    };
+
+    let install = |id: String| {
+        let s = &s;
+        async move {
+            rpc_json(
+                p.addr,
+                s,
+                "FirmwareService/InstallFirmware",
+                &format!(r#"{{"uploadId":"{id}"}}"#),
+            )
+            .await
+        }
+    };
     assert_eq!(up(b"garbage").await.status, 400);
+    let r = up(b"OPEN image body").await;
+    assert_eq!(r.status, 200, "{:?}", String::from_utf8_lossy(&r.body));
+    let v = r.json();
+    assert_eq!(
+        (v["isStock"].as_bool(), v["version"].as_str()),
+        (None, Some("3_0_1"))
+    );
+    let id = v["uploadId"].as_str().unwrap().to_owned();
+    assert_eq!(commands(0).await, []);
+    rpc_json(
+        p.addr,
+        &s,
+        "FirmwareService/DiscardUpload",
+        &format!(r#"{{"uploadId":"{id}"}}"#),
+    )
+    .await;
+    let v = rpc_json(p.addr, &s, "FirmwareService/GetFirmware", "{}")
+        .await
+        .json();
+    assert_eq!(v["status"].get("uploaded"), None);
+    assert_eq!(install(id).await.status, 404);
+
+    let r = up(b"OPEN image body").await;
+    let id = r.json()["uploadId"].as_str().unwrap().to_owned();
+    let r = install(id).await;
+    assert_eq!(r.status, 200, "{:?}", String::from_utf8_lossy(&r.body));
+    let c = commands(2).await;
+    match &c[..] {
+        [
+            Command::InstallFirmware { path, allow_stock },
+            Command::Reboot { .. },
+        ] => {
+            assert!(!allow_stock);
+            assert_eq!(std::fs::read(path).unwrap(), b"OPEN image body");
+        }
+        other => panic!("{other:?}"),
+    }
+    let r = up(b"OPEN image body, broken").await;
+    let id = r.json()["uploadId"].as_str().unwrap().to_owned();
+    let r = install(id).await;
+    assert_eq!(
+        (r.status, r.json()["message"].as_str()),
+        (500, Some("bad CRC"))
+    );
+    assert!(matches!(
+        &commands(1).await[..],
+        [Command::InstallFirmware { .. }]
+    ));
+    // An image for another model, and one for a model this firmware does
+    // not know.
+    for body in [&b"D70 image body"[..], b"D99 image body"] {
+        let r = up(body).await;
+        assert_eq!(r.status, 400, "{:?}", String::from_utf8_lossy(&r.body));
+        assert!(
+            r.json()["message"]
+                .as_str()
+                .unwrap()
+                .contains("this phone is a D60")
+        );
+        assert_eq!(commands(0).await, []);
+    }
+
+    // A stock image waits to be confirmed.
     let r = up(b"STOCK image body").await;
     assert_eq!(r.status, 200, "{:?}", String::from_utf8_lossy(&r.body));
     let v = r.json();
@@ -1025,16 +1137,13 @@ async fn commands_uploads_backup_and_password() {
         ),
         (Some(true), Some("2_9_28"), Some("16"))
     );
-    assert_eq!(
-        (&v["model"], &v["modelMatches"]),
-        (&serde_json::json!("MODEL_D60"), &serde_json::json!(true))
-    );
+    assert_eq!(v["model"], "MODEL_D60");
+    assert_eq!(commands(0).await, []);
     let id = v["uploadId"].as_str().unwrap().to_owned();
     let v = rpc_json(p.addr, &s, "FirmwareService/GetFirmware", "{}")
         .await
         .json();
     assert_eq!(v["status"]["uploaded"]["uploadId"], id.as_str());
-    // A stock image needs the explicit flag.
     let r = rpc_json(
         p.addr,
         &s,
@@ -1043,15 +1152,6 @@ async fn commands_uploads_backup_and_password() {
     )
     .await;
     assert_eq!(r.status, 403);
-    let rx = p.store.handle(Domain::Update);
-    let got = Arc::new(Mutex::new(None));
-    let got2 = got.clone();
-    std::thread::spawn(move || {
-        while let Some(env) = rx.recv() {
-            *got2.lock().unwrap() = Some(env.command.clone());
-            env.done();
-        }
-    });
     let r = rpc_json(
         p.addr,
         &s,
@@ -1060,22 +1160,21 @@ async fn commands_uploads_backup_and_password() {
     )
     .await;
     assert_eq!(r.status, 200, "{:?}", String::from_utf8_lossy(&r.body));
-    match got.lock().unwrap().clone() {
-        Some(Command::InstallFirmware { path, allow_stock }) => {
+    let c = commands(2).await;
+    match &c[..] {
+        [
+            Command::InstallFirmware { path, allow_stock },
+            Command::Reboot { .. },
+        ] => {
             assert!(allow_stock);
             assert_eq!(std::fs::read(path).unwrap(), b"STOCK image body");
         }
         other => panic!("{other:?}"),
     }
-    // An image for another model, and one for a model this firmware does
-    // not know.
-    let v = up(b"D70 image body").await.json();
-    assert_eq!(
-        (&v["model"], v.get("modelMatches")),
-        (&serde_json::json!("MODEL_D70"), None)
-    );
-    let v = up(b"D99 image body").await.json();
-    assert_eq!((v.get("model"), v.get("modelMatches")), (None, None));
+    let v = rpc_json(p.addr, &s, "FirmwareService/GetFirmware", "{}")
+        .await
+        .json();
+    assert_eq!(v["status"].get("uploaded"), None);
     // Too large is refused from the declared length.
     let big = vec![b'O'; (1 << 20) + 1];
     let r = request(

@@ -5,10 +5,10 @@
 #![allow(refining_impl_trait_internal, refining_impl_trait_reachable)]
 
 pub(crate) mod alarms;
-mod auth;
 mod calls;
 pub(crate) mod config;
 mod devices;
+mod host;
 mod mirror;
 mod shell;
 mod ssh;
@@ -22,6 +22,7 @@ use crate::{App, FirmwareInfo, pb};
 use connectrpc::{RequestContext, ServiceRequest, ServiceResult, ServiceStream};
 use opendeskphone_config::{ConfigError, ConfigStore};
 use opendeskphone_state::{Command, CommandError, Reply, Store, TopicSet};
+use opendeskphone_web_services::services as shared;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -57,6 +58,13 @@ macro_rules! service {
             Ok(headers.apply(connectrpc::Response::new(res)))
         }
     };
+    (@shared $method:ident $Req:ident $Res:ident $f:path) => {
+        async fn $method(&self, rc: RequestContext, req: ServiceRequest<'_, pb::$Req>) -> ServiceResult<pb::$Res> {
+            let ctx = ctx_of(&rc)?;
+            let res = $f(&ctx, req.to_owned_message()).await.map_err(host::connect_error)?;
+            Ok(ctx.headers.apply(connectrpc::Response::new(res)))
+        }
+    };
     (@stream $method:ident $Req:ident $Res:ident $f:path) => {
         async fn $method(
             &self,
@@ -71,23 +79,23 @@ macro_rules! service {
 }
 
 service!(AuthService {
-    unary login(LoginRequest) -> LoginResponse = auth::login;
-    unary logout(LogoutRequest) -> LogoutResponse = auth::logout;
-    unary get_session(GetSessionRequest) -> GetSessionResponse = auth::get_session;
-    unary change_password(ChangePasswordRequest) -> ChangePasswordResponse = auth::change_password;
+    shared login(LoginRequest) -> LoginResponse = shared::auth::login;
+    shared logout(LogoutRequest) -> LogoutResponse = shared::auth::logout;
+    shared get_session(GetSessionRequest) -> GetSessionResponse = shared::auth::get_session;
+    shared change_password(ChangePasswordRequest) -> ChangePasswordResponse = shared::auth::change_password;
 });
 
 service!(StatusService {
-    unary get_status(GetStatusRequest) -> GetStatusResponse = status::get_status;
+    shared get_status(GetStatusRequest) -> GetStatusResponse = shared::status::get_status;
     stream watch_status(WatchStatusRequest) -> WatchStatusResponse = status::watch_status;
 });
 
 service!(NetworkService {
-    unary get_network(GetNetworkRequest) -> GetNetworkResponse = status::get_network;
+    shared get_network(GetNetworkRequest) -> GetNetworkResponse = shared::network::get_network;
     stream watch_network(WatchNetworkRequest) -> WatchNetworkResponse = status::watch_network;
-    unary set_network_settings(SetNetworkSettingsRequest) -> SetNetworkSettingsResponse = config::set_network_settings;
-    unary renew_dhcp(RenewDhcpRequest) -> RenewDhcpResponse = status::renew_dhcp;
-    unary sync_time(SyncTimeRequest) -> SyncTimeResponse = status::sync_time;
+    shared set_network_settings(SetNetworkSettingsRequest) -> SetNetworkSettingsResponse = shared::network::set_network_settings;
+    shared renew_dhcp(RenewDhcpRequest) -> RenewDhcpResponse = shared::status::renew_dhcp;
+    shared sync_time(SyncTimeRequest) -> SyncTimeResponse = shared::status::sync_time;
     unary scan_wifi(ScanWifiRequest) -> ScanWifiResponse = wifi::scan_wifi;
     unary save_wifi_network(SaveWifiNetworkRequest) -> SaveWifiNetworkResponse = wifi::save_wifi_network;
     unary forget_wifi_network(ForgetWifiNetworkRequest) -> ForgetWifiNetworkResponse = wifi::forget_wifi_network;
@@ -95,30 +103,30 @@ service!(NetworkService {
 });
 
 service!(ProvisioningService {
-    unary get_provisioning(GetProvisioningRequest) -> GetProvisioningResponse = status::get_provisioning;
+    shared get_provisioning(GetProvisioningRequest) -> GetProvisioningResponse = shared::provisioning::get_provisioning;
     stream watch_provisioning(WatchProvisioningRequest) -> WatchProvisioningResponse = status::watch_provisioning;
-    unary start_provisioning(StartProvisioningRequest) -> StartProvisioningResponse = status::start_provisioning;
-    unary select_user(SelectUserRequest) -> SelectUserResponse = status::select_user;
-    unary reprovision(ReprovisionRequest) -> ReprovisionResponse = status::reprovision;
-    unary forget_provisioning(ForgetProvisioningRequest) -> ForgetProvisioningResponse = status::forget_provisioning;
-    unary skip_provisioning(SkipProvisioningRequest) -> SkipProvisioningResponse = status::skip_provisioning;
+    shared start_provisioning(StartProvisioningRequest) -> StartProvisioningResponse = shared::provisioning::start_provisioning;
+    shared select_user(SelectUserRequest) -> SelectUserResponse = shared::provisioning::select_user;
+    shared reprovision(ReprovisionRequest) -> ReprovisionResponse = shared::provisioning::reprovision;
+    shared forget_provisioning(ForgetProvisioningRequest) -> ForgetProvisioningResponse = shared::provisioning::forget_provisioning;
+    shared skip_provisioning(SkipProvisioningRequest) -> SkipProvisioningResponse = shared::provisioning::skip_provisioning;
 });
 
 service!(AccountsService {
-    unary list_accounts(ListAccountsRequest) -> ListAccountsResponse = config::list_accounts;
+    shared list_accounts(ListAccountsRequest) -> ListAccountsResponse = shared::accounts::list_accounts;
     stream watch_accounts(WatchAccountsRequest) -> WatchAccountsResponse = status::watch_accounts;
-    unary set_accounts(SetAccountsRequest) -> SetAccountsResponse = config::set_accounts;
-    unary clear_local_accounts(ClearLocalAccountsRequest) -> ClearLocalAccountsResponse = config::clear_local_accounts;
-    unary reregister(ReregisterRequest) -> ReregisterResponse = status::reregister;
+    shared set_accounts(SetAccountsRequest) -> SetAccountsResponse = shared::accounts::set_accounts;
+    shared clear_local_accounts(ClearLocalAccountsRequest) -> ClearLocalAccountsResponse = shared::accounts::clear_local_accounts;
+    shared reregister(ReregisterRequest) -> ReregisterResponse = shared::accounts::reregister;
 });
 
 service!(ConfigService {
-    unary list_settings(ListSettingsRequest) -> ListSettingsResponse = config::list_settings;
-    unary set_settings(SetSettingsRequest) -> SetSettingsResponse = config::set_settings;
-    unary get_idle_softkeys(GetIdleSoftkeysRequest) -> GetIdleSoftkeysResponse = config::get_idle_softkeys;
-    unary set_idle_softkeys(SetIdleSoftkeysRequest) -> SetIdleSoftkeysResponse = config::set_idle_softkeys;
-    unary get_theme(GetThemeRequest) -> GetThemeResponse = config::get_theme;
-    unary set_theme(SetThemeRequest) -> SetThemeResponse = config::set_theme;
+    shared list_settings(ListSettingsRequest) -> ListSettingsResponse = shared::config::list_settings;
+    shared set_settings(SetSettingsRequest) -> SetSettingsResponse = shared::config::set_settings;
+    shared get_idle_softkeys(GetIdleSoftkeysRequest) -> GetIdleSoftkeysResponse = shared::display::get_idle_softkeys;
+    shared set_idle_softkeys(SetIdleSoftkeysRequest) -> SetIdleSoftkeysResponse = shared::display::set_idle_softkeys;
+    shared get_theme(GetThemeRequest) -> GetThemeResponse = shared::display::get_theme;
+    shared set_theme(SetThemeRequest) -> SetThemeResponse = shared::display::set_theme;
 });
 
 service!(ContactsService {
@@ -159,18 +167,18 @@ service!(AppsService {
 });
 
 service!(FirmwareService {
-    unary get_firmware(GetFirmwareRequest) -> GetFirmwareResponse = system::get_firmware;
+    shared get_firmware(GetFirmwareRequest) -> GetFirmwareResponse = shared::system::get_firmware;
     stream watch_firmware(WatchFirmwareRequest) -> WatchFirmwareResponse = system::watch_firmware;
-    unary install_firmware(InstallFirmwareRequest) -> InstallFirmwareResponse = system::install_firmware;
-    unary discard_upload(DiscardUploadRequest) -> DiscardUploadResponse = system::discard_upload;
-    unary confirm_trial(ConfirmTrialRequest) -> ConfirmTrialResponse = system::confirm_trial;
-    unary rollback(RollbackRequest) -> RollbackResponse = system::rollback;
+    shared install_firmware(InstallFirmwareRequest) -> InstallFirmwareResponse = shared::system::install_firmware;
+    shared discard_upload(DiscardUploadRequest) -> DiscardUploadResponse = shared::system::discard_upload;
+    shared confirm_trial(ConfirmTrialRequest) -> ConfirmTrialResponse = shared::system::confirm_trial;
+    shared rollback(RollbackRequest) -> RollbackResponse = shared::system::rollback;
     unary get_provisioned_firmware_policy(GetProvisionedFirmwarePolicyRequest) -> GetProvisionedFirmwarePolicyResponse = ssh::get_provisioned_firmware_policy;
     unary set_provisioned_firmware_policy(SetProvisionedFirmwarePolicyRequest) -> SetProvisionedFirmwarePolicyResponse = ssh::set_provisioned_firmware_policy;
 });
 
 service!(LogsService {
-    unary get_logs(GetLogsRequest) -> GetLogsResponse = system::get_logs;
+    shared get_logs(GetLogsRequest) -> GetLogsResponse = shared::system::get_logs;
     stream tail_logs(TailLogsRequest) -> TailLogsResponse = system::tail_logs;
 });
 
@@ -183,16 +191,16 @@ service!(ScreenService {
 });
 
 service!(SystemService {
-    unary reboot(RebootRequest) -> RebootResponse = system::reboot;
-    unary factory_reset(FactoryResetRequest) -> FactoryResetResponse = system::factory_reset;
+    shared reboot(RebootRequest) -> RebootResponse = shared::system::reboot;
+    shared factory_reset(FactoryResetRequest) -> FactoryResetResponse = shared::system::factory_reset;
     unary erase_nvdata(EraseNvdataRequest) -> EraseNvdataResponse = system::erase_nvdata;
     unary set_time(SetTimeRequest) -> SetTimeResponse = system::set_time;
     unary create_backup(CreateBackupRequest) -> CreateBackupResponse = system::create_backup;
     unary restore_backup(RestoreBackupRequest) -> RestoreBackupResponse = system::restore_backup;
     unary get_serial_console(GetSerialConsoleRequest) -> GetSerialConsoleResponse = ssh::get_serial_console;
     unary set_serial_console(SetSerialConsoleRequest) -> SetSerialConsoleResponse = ssh::set_serial_console;
-    unary get_metrics_enabled(GetMetricsEnabledRequest) -> GetMetricsEnabledResponse = ssh::get_metrics_enabled;
-    unary set_metrics_enabled(SetMetricsEnabledRequest) -> SetMetricsEnabledResponse = ssh::set_metrics_enabled;
+    shared get_metrics_enabled(GetMetricsEnabledRequest) -> GetMetricsEnabledResponse = shared::system::get_metrics_enabled;
+    shared set_metrics_enabled(SetMetricsEnabledRequest) -> SetMetricsEnabledResponse = shared::system::set_metrics_enabled;
     unary get_mcp_server(GetMcpServerRequest) -> GetMcpServerResponse = ssh::get_mcp_server;
     unary set_mcp_enabled(SetMcpEnabledRequest) -> SetMcpEnabledResponse = ssh::set_mcp_enabled;
     unary set_mcp_password(SetMcpPasswordRequest) -> SetMcpPasswordResponse = ssh::set_mcp_password;
@@ -271,21 +279,7 @@ pub(crate) fn router() -> connectrpc::Router {
 
 /// A command failure as an RPC error.
 pub(crate) fn command_error(e: CommandError) -> ConnectError {
-    {
-        let code = match &e {
-            CommandError::NoHandler(_) | CommandError::Dropped => Code::Unavailable,
-            CommandError::Timeout => Code::DeadlineExceeded,
-            CommandError::Invalid(_) => Code::FailedPrecondition,
-            CommandError::Failed(_) => Code::Unknown,
-            CommandError::Denied(_) => Code::PermissionDenied,
-        };
-        let message = match e {
-            CommandError::Invalid(s) | CommandError::Failed(s) | CommandError::Denied(s) => s,
-            CommandError::NoHandler(d) => format!("the {d:?} subsystem is not running"),
-            other => other.to_string(),
-        };
-        ConnectError::new(code, message)
-    }
+    connect_error(shared::command_error(e))
 }
 
 /// A configuration failure as an RPC error.
@@ -374,14 +368,10 @@ where
     }
 }
 
+pub(crate) use host::connect_error;
+
 /// The message describing an uploaded firmware image.
-pub(crate) fn uploaded_firmware(
-    app: &App,
-    id: &str,
-    size: u64,
-    info: &FirmwareInfo,
-) -> pb::UploadedFirmware {
-    let model = app.store.model();
+pub(crate) fn uploaded_firmware(id: &str, size: u64, info: &FirmwareInfo) -> pb::UploadedFirmware {
     pb::UploadedFirmware {
         upload_id: id.to_owned(),
         size,
@@ -393,6 +383,5 @@ pub(crate) fn uploaded_firmware(
             .unwrap_or_default()
             .into(),
         is_stock: info.is_stock,
-        model_matches: info.model.is_empty() || info.model.eq_ignore_ascii_case(model.name()),
     }
 }

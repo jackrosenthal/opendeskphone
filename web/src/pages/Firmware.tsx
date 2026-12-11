@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@connectrpc/connect-query";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Alert,
   Badge,
@@ -12,8 +12,10 @@ import {
   Toggle,
 } from "../components/ui";
 import { Bank, FirmwareService, TrialBoot, UpdatePhase } from "../gen/opendeskphone/v1/firmware_pb";
+import { Capability } from "../gen/opendeskphone/v1/status_pb";
 import { bytes } from "../lib/format";
 import { bankNames, label, modelName, updatePhaseNames } from "../lib/labels";
+import { device } from "../lib/device";
 import { useStatus } from "../lib/status";
 import { upload } from "../lib/upload";
 import { ErrorNote } from "./common";
@@ -75,13 +77,26 @@ function ProvisionedFirmware({ onError }: { onError: (e: unknown) => void }) {
 const version = (v: string) => v.replace(/_/g, ".");
 
 /// The running firmware and the upload that replaces it, on the System page.
+/// An upload waits to be installed, which reboots the phone, or discarded.
 export function FirmwareCard() {
-  const { status } = useStatus();
+  const { status, stream } = useStatus();
   const fw = status?.firmware;
+  const dev = device(status?.system);
   const file = useRef<HTMLInputElement>(null);
   const [sending, setSending] = useState<number>();
   const [error, setError] = useState<unknown>();
-  // The upload waiting for confirmation is not part of the phone's state
+  // The version installed, until the status stream comes back after the
+  // reboot.
+  const [rebooting, setRebooting] = useState<string>();
+  const dropped = useRef(false);
+  useEffect(() => {
+    if (stream === "reconnecting") dropped.current = true;
+    else if (stream === "live" && dropped.current) {
+      dropped.current = false;
+      setRebooting(undefined);
+    }
+  }, [stream]);
+  // An upload waiting to be installed is not part of the phone's state
   // (nothing changes there until it is installed), so it is asked for.
   const pending = useQuery(FirmwareService.method.getFirmware, {});
   const opts = {
@@ -113,16 +128,19 @@ export function FirmwareCard() {
   const receiving = fw.phase === UpdatePhase.RECEIVING && sending !== undefined;
   const [from, to] = span[fw.phase] ?? [0, 0];
   const overall = from + ((to - from) * fw.percent) / 100;
+  const installed =
+    rebooting ?? (fw.phase === UpdatePhase.COMPLETE ? version(fw.incomingVersion) : undefined);
 
   async function send(f: File) {
     setError(undefined);
     setSending(0);
     try {
       await upload("/upload/firmware", f, setSending);
+      await pending.refetch();
     } catch (e) {
       setError(e);
-    } finally {
       await pending.refetch();
+    } finally {
       setSending(undefined);
     }
   }
@@ -177,50 +195,42 @@ export function FirmwareCard() {
               </>
             }
           />
-        ) : fw.phase === UpdatePhase.COMPLETE ? (
-          <Alert
-            tone="green"
-            title={`Firmware ${version(fw.incomingVersion)} installed. Reboot to activate.`}
-          />
+        ) : installed !== undefined ? (
+          <Alert tone="green" title={`Installed ${installed}. Rebooting.`} />
         ) : sending !== undefined ? (
           <Bar fraction={sending} label="Uploading" />
         ) : up ? (
           <div className="space-y-4 border-t border-slate-100 pt-4 dark:border-slate-800">
             <KeyValue
               rows={[
-                ["Upload", `${up.isStock ? "Digium" : "Open Desk Phone"} ${version(up.version)}`],
+                [
+                  "Upload",
+                  `${up.isStock ? "Stock firmware" : "Open Desk Phone"} ${version(up.version)}`,
+                ],
                 ["Model", modelName(up.model)],
                 ["Size", bytes(up.size)],
               ]}
             />
-            {!up.modelMatches && (
-              <Alert
-                tone="red"
+            <div className="flex gap-2">
+              <ConfirmButton
+                label="Install"
                 title={
-                  modelName(up.model)
-                    ? `This firmware is for the ${modelName(up.model)}.`
-                    : "This firmware is for another model."
+                  up.isStock
+                    ? "Install stock firmware?"
+                    : `Install Open Desk Phone ${version(up.version)}?`
+                }
+                message={
+                  up.isStock
+                    ? "The phone leaves Open Desk Phone and reboots into the stock firmware."
+                    : "The phone reboots into the new firmware."
+                }
+                confirmLabel="Install"
+                onConfirm={() =>
+                  install
+                    .mutateAsync({ uploadId: up.uploadId, allowStock: up.isStock })
+                    .then(() => setRebooting(version(up.version)))
                 }
               />
-            )}
-            <div className="flex gap-2">
-              {up.isStock ? (
-                <ConfirmButton
-                  label="Install"
-                  title="Install stock Digium firmware?"
-                  confirmLabel="Install"
-                  onConfirm={() => install.mutateAsync({ uploadId: up.uploadId, allowStock: true })}
-                />
-              ) : (
-                <Button
-                  variant="primary"
-                  disabled={!up.modelMatches}
-                  busy={install.isPending}
-                  onClick={() => install.mutate({ uploadId: up.uploadId, allowStock: false })}
-                >
-                  Install
-                </Button>
-              )}
               <Button onClick={() => discard.mutate({ uploadId: up.uploadId })}>Discard</Button>
             </div>
           </div>
@@ -234,7 +244,7 @@ export function FirmwareCard() {
             <input
               ref={file}
               type="file"
-              accept=".eff"
+              accept={status?.system?.firmwareSuffix}
               className="hidden"
               onChange={(e) =>
                 e.target.files?.[0] && send(e.target.files[0]).then(() => (e.target.value = ""))
@@ -245,7 +255,7 @@ export function FirmwareCard() {
             </Button>
           </>
         )}
-        <ProvisionedFirmware onError={setError} />
+        {dev.can(Capability.FIRMWARE_POLICY) && <ProvisionedFirmware onError={setError} />}
       </div>
     </Card>
   );

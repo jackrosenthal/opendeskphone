@@ -6,11 +6,14 @@ import "opendeskphone/v1/config.proto";
 import "opendeskphone/v1/model.proto";
 
 // Firmware update.  The image itself is uploaded with a plain authenticated
-// HTTP POST to /upload/firmware (streamed to the phone, not buffered); that
-// answers with JSON carrying the upload_id used here.
+// HTTP POST to /upload/firmware (streamed to the device, not buffered).  The
+// device checks the upload and answers with an UploadedFirmware in JSON.
+// The upload then waits for InstallFirmware or DiscardUpload, with the
+// upload_id of the answer.
 service FirmwareService {
   rpc GetFirmware(GetFirmwareRequest) returns (GetFirmwareResponse);
   rpc WatchFirmware(WatchFirmwareRequest) returns (stream WatchFirmwareResponse);
+  // Installs the waiting upload, then reboots.
   rpc InstallFirmware(InstallFirmwareRequest) returns (InstallFirmwareResponse);
   rpc DiscardUpload(DiscardUploadRequest) returns (DiscardUploadResponse);
   rpc ConfirmTrial(ConfirmTrialRequest) returns (ConfirmTrialResponse);
@@ -57,14 +60,12 @@ message UploadedFirmware {
   string upload_id = 1;
   uint64 size = 2;
   string version = 3;
-  // The model the image's label names; UNSPECIFIED when it names none, or
-  // a model this firmware does not know (`model_matches` tells the two
-  // apart).
+  // The model the image's label names; UNSPECIFIED when it names none.  An
+  // image for another model fails the upload.
   Model model = 4;
   // A stock Digium image: installing it leaves Open Desk Phone.
   bool is_stock = 5;
-  // The image is for this phone's model.
-  bool model_matches = 6;
+  reserved 6;
 }
 
 message FirmwareStatus {
@@ -79,7 +80,7 @@ message FirmwareStatus {
   string rollback_reason = 8;
   string incoming_version = 9;
   bool incoming_is_stock = 10;
-  // An uploaded image waiting for InstallFirmware.
+  // An upload waiting for InstallFirmware.
   UploadedFirmware uploaded = 11;
 }
 

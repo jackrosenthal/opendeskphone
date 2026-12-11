@@ -1,20 +1,20 @@
 //! Build script, Rust only:
 //!
-//! 1. Compiles `proto/opendeskphone/v1/*.proto`, and the settings file's types
-//!    they use, with protox (a pure-Rust protobuf compiler, so no `protoc`
-//!    is needed), and generates buffa message types and the Connect
-//!    service traits with connectrpc-build.  The log messages come from
-//!    opendeskphone-logs, so `LogsService` alone is generated against
-//!    that crate's types.
+//! 1. Compiles `proto/opendeskphone/v1/*.proto` with protox (a pure-Rust
+//!    protobuf compiler, so no `protoc` is needed), and generates the
+//!    Connect service traits with connectrpc-codegen, over the message
+//!    types of opendeskphone-web-services.
 //! 2. Embeds the built frontend (`web/dist`) precompressed with gzip and
 //!    brotli.  Without `web/dist`, a placeholder page is embedded, so the
 //!    crate builds on machines without node.
 
-use std::env;
-use std::fmt::Write as _;
-use std::fs;
-use std::io::Write as _;
-use std::path::{Path, PathBuf};
+use std::{
+    env,
+    fmt::Write as _,
+    fs,
+    io::Write as _,
+    path::{Path, PathBuf},
+};
 
 fn main() {
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
@@ -24,32 +24,31 @@ fn main() {
     assets(&repo.join("web/dist"), &out);
 }
 
+const LOGS: &str = "opendeskphone/v1/logs.proto";
+
+/// Writes `opendeskphone.v1.rs`, the service traits over the message types
+/// of opendeskphone-web-services, and `logs/opendeskphone.v1.rs`, the
+/// `LogsService` trait over those of opendeskphone-logs.
 fn protos(root: &Path, out: &Path) {
+    use buffa::Message as _;
     let dir = root.join("opendeskphone/v1");
     println!("cargo:rerun-if-changed={}", dir.display());
-    // The settings file's message types (`opendeskphone.settings.v1`), which
-    // the service messages share.
-    let settings = root.join("opendeskphone/settings/v1/settings.proto");
-    println!("cargo:rerun-if-changed={}", settings.display());
     let mut files: Vec<PathBuf> = fs::read_dir(&dir)
         .unwrap_or_else(|e| panic!("{}: {e}", dir.display()))
         .map(|e| e.unwrap().path())
         .filter(|p| p.extension().is_some_and(|x| x == "proto"))
         .collect();
     files.sort();
-    files.push(settings);
-    // protox (pure Rust) produces the descriptor set, so the build needs no
-    // `protoc`; connectrpc-build generates buffa message types and the
-    // Connect service traits from it.
     let fds = protox::Compiler::new([root])
         .expect("proto include path")
-        .include_source_info(true)
         .include_imports(true)
         .open_files(&files)
         .expect("compiling proto/")
         .file_descriptor_set();
-    let set = out.join("opendeskphone.fds.bin");
-    fs::write(&set, prost::Message::encode_to_vec(&fds)).expect("writing descriptor set");
+    let fds = buffa_codegen::generated::descriptor::FileDescriptorSet::decode_from_slice(
+        &prost::Message::encode_to_vec(&fds),
+    )
+    .expect("decoding descriptor set");
     let names: Vec<String> = files
         .iter()
         .map(|f| {
@@ -60,49 +59,34 @@ fn protos(root: &Path, out: &Path) {
         })
         .filter(|n| n != LOGS)
         .collect();
-    // No unknown-field storage: the server never re-emits a message it
-    // received, and plain struct literals then stay complete.
-    let mut buffa = buffa_codegen::CodeGenConfig::default();
-    buffa.preserve_unknown_fields = false;
-    connectrpc_build::Config::new()
-        .buffa_config(buffa)
-        .generate_json(true)
+    let services = |names: &[String], messages: &str, dir: &Path| {
+        let mut options = connectrpc_codegen::codegen::Options::default();
+        options.buffa.preserve_unknown_fields = false;
+        options.buffa.file_per_package = true;
+        options
+            .buffa
+            .extern_paths
+            .push((".opendeskphone.v1".into(), messages.into()));
+        options.buffa.extern_paths.push((
+            ".opendeskphone.settings.v1".into(),
+            "::opendeskphone_web_services::pb::settings".into(),
+        ));
         // The firmware is a server only; the generated clients compile
         // only under the (never enabled) `client` feature.
-        .gate_client_feature(true)
-        .descriptor_set(&set)
-        .files(&names)
-        .emit_rerun_directives(false)
-        .include_file("_connectrpc.rs")
-        .compile()
-        .expect("connectrpc-build");
-    logs_service(&set, out);
-}
-
-const LOGS: &str = "opendeskphone/v1/logs.proto";
-
-/// Writes `logs/opendeskphone.v1.rs`: the `LogsService` trait over the
-/// message types of opendeskphone-logs.
-fn logs_service(set: &Path, out: &Path) {
-    use buffa::Message as _;
-    let bytes = fs::read(set).expect("reading descriptor set");
-    let fds = buffa_codegen::generated::descriptor::FileDescriptorSet::decode_from_slice(&bytes)
-        .expect("decoding descriptor set");
-    let mut options = connectrpc_codegen::codegen::Options::default();
-    options.buffa.preserve_unknown_fields = false;
-    options.buffa.file_per_package = true;
-    options.buffa.extern_paths.push((
-        ".opendeskphone.v1".into(),
-        "::opendeskphone_logs::pb".into(),
-    ));
-    options.gate_client_feature = true;
-    let files = connectrpc_codegen::codegen::generate_services(&fds.file, &[LOGS.into()], &options)
-        .expect("connectrpc-codegen");
-    let dir = out.join("logs");
-    fs::create_dir_all(&dir).expect("creating logs/");
-    for f in files {
-        fs::write(dir.join(&f.name), f.content).expect("writing generated code");
-    }
+        options.gate_client_feature = true;
+        let files = connectrpc_codegen::codegen::generate_services(&fds.file, names, &options)
+            .expect("connectrpc-codegen");
+        fs::create_dir_all(dir).expect("creating the output directory");
+        for f in files {
+            fs::write(dir.join(&f.name), f.content).expect("writing generated code");
+        }
+    };
+    services(&names, "::opendeskphone_web_services::pb", out);
+    services(
+        &[LOGS.into()],
+        "::opendeskphone_logs::pb",
+        &out.join("logs"),
+    );
 }
 
 fn walk(dir: &Path, base: &Path, into: &mut Vec<(String, PathBuf)>) {

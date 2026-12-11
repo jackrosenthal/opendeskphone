@@ -437,6 +437,14 @@ async fn upload(ctx: Ctx, firmware: bool, req: Request<Incoming>) -> Response<Bo
         |e: io::Error| rpc::plain_error(ConnectError::internal(format!("storing upload: {e}")));
 
     let mut target = if firmware {
+        // Only one firmware image is kept at a time, and a phone stages
+        // each in the same place.
+        app.uploads.lock().unwrap().retain(|_, u| {
+            if u.firmware.is_some() {
+                app.firmware.discard(&u.path);
+            }
+            u.firmware.is_none()
+        });
         match app.firmware.begin(declared) {
             Ok(u) => Target::Firmware(u),
             Err(e) => return io_err(e),
@@ -519,20 +527,18 @@ async fn upload(ctx: Ctx, firmware: bool, req: Request<Incoming>) -> Response<Bo
                 }
                 Err(e) => return io_err(io::Error::other(e)),
             };
-            let mut uploads = app.uploads.lock().unwrap();
-            // Only one firmware image is kept at a time.
-            let stale: Vec<String> = uploads
-                .iter()
-                .filter(|(_, u)| u.firmware.is_some())
-                .map(|(k, _)| k.clone())
-                .collect();
-            for k in stale {
-                if let Some(old) = uploads.remove(&k) {
-                    app.firmware.discard(&old.path);
-                }
+            log::info!("firmware upload from {}: {size} bytes", ctx.peer);
+            let model = app.store.model();
+            if !info.model.is_empty() && !info.model.eq_ignore_ascii_case(model.name()) {
+                app.firmware.discard(&path);
+                return rpc::plain_error(ConnectError::failed_precondition(format!(
+                    "This firmware is for the {}, and this phone is a {}.",
+                    info.model,
+                    model.name()
+                )));
             }
-            let msg = crate::services::uploaded_firmware(&app, &id, size, &info);
-            uploads.insert(
+            let msg = crate::services::uploaded_firmware(&id, size, &info);
+            app.uploads.lock().unwrap().insert(
                 id,
                 PendingUpload {
                     path,
@@ -540,7 +546,6 @@ async fn upload(ctx: Ctx, firmware: bool, req: Request<Incoming>) -> Response<Bo
                     firmware: Some(info),
                 },
             );
-            log::info!("firmware upload from {}: {size} bytes", ctx.peer);
             json_response(&msg)
         }
         Target::App { path, file } => {

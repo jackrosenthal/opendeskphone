@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file opendeskphone/v1/config.proto.
  */
 export const file_opendeskphone_v1_config: GenFile = /*@__PURE__*/
-  fileDesc("Ch1vcGVuZGVza3Bob25lL3YxL2NvbmZpZy5wcm90bxIQb3BlbmRlc2twaG9uZS52MSJfCgdTZXR0aW5nEgoKAmlkGAEgASgJEg0KBXZhbHVlGAIgASgJEg4KBmZyb3plbhgDIAEoCBIOCgZzZWNyZXQYBSABKAgSEwoLcHJvdmlzaW9uZWQYBiABKAhKBAgEEAUiJQoTTGlzdFNldHRpbmdzUmVxdWVzdBIOCgZwcmVmaXgYASABKAkiVwoUTGlzdFNldHRpbmdzUmVzcG9uc2USKwoIc2V0dGluZ3MYASADKAsyGS5vcGVuZGVza3Bob25lLnYxLlNldHRpbmcSEgoKZ2VuZXJhdGlvbhgCIAEoBCIqCg1TZXR0aW5nQ2hhbmdlEgoKAmlkGAEgASgJEg0KBXZhbHVlGAIgASgJIkYKElNldFNldHRpbmdzUmVxdWVzdBIwCgdjaGFuZ2VzGAEgAygLMh8ub3BlbmRlc2twaG9uZS52MS5TZXR0aW5nQ2hhbmdlIikKE1NldFNldHRpbmdzUmVzcG9uc2USEgoKZ2VuZXJhdGlvbhgBIAEoBCJbChFJZGxlU29mdGtleUNob2ljZRI3Cgdzb2Z0a2V5GAEgASgLMiYub3BlbmRlc2twaG9uZS5zZXR0aW5ncy52MS5JZGxlU29mdGtleRINCgVsYWJlbBgCIAEoCSK/AQoMSWRsZVNvZnRrZXlzEjgKCHNvZnRrZXlzGAEgAygLMiYub3BlbmRlc2twaG9uZS5zZXR0aW5ncy52MS5JZGxlU29mdGtleRIvCgZzb3VyY2UYAiABKA4yHy5vcGVuZGVza3Bob25lLnYxLlNldHRpbmdTb3VyY2USDgoGbG9ja2VkGAMgASgIEjQKB2Nob2ljZXMYBCADKAsyIy5vcGVuZGVza3Bob25lLnYxLklkbGVTb2Z0a2V5Q2hvaWNlIhgKFkdldElkbGVTb2Z0a2V5c1JlcXVlc3QiUAoXR2V0SWRsZVNvZnRrZXlzUmVzcG9uc2USNQoNaWRsZV9zb2Z0a2V5cxgBIAEoCzIeLm9wZW5kZXNrcGhvbmUudjEuSWRsZVNvZnRrZXlzIlIKFlNldElkbGVTb2Z0a2V5c1JlcXVlc3QSOAoIc29mdGtleXMYASADKAsyJi5vcGVuZGVza3Bob25lLnNldHRpbmdzLnYxLklkbGVTb2Z0a2V5IlAKF1NldElkbGVTb2Z0a2V5c1Jlc3BvbnNlEjUKDWlkbGVfc29mdGtleXMYASABKAsyHi5vcGVuZGVza3Bob25lLnYxLklkbGVTb2Z0a2V5cyJdCgtCb29sU2V0dGluZxINCgV2YWx1ZRgBIAEoCBIvCgZzb3VyY2UYAiABKA4yHy5vcGVuZGVza3Bob25lLnYxLlNldHRpbmdTb3VyY2USDgoGbG9ja2VkGAMgASgIIjcKC1RoZW1lQ2hvaWNlEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSDgoGZmFtaWx5GAMgASgJIpUBCgVUaGVtZRIKCgJpZBgBIAEoCRIvCgZzb3VyY2UYAiABKA4yHy5vcGVuZGVza3Bob25lLnYxLlNldHRpbmdTb3VyY2USDgoGbG9ja2VkGAMgASgIEi4KB2Nob2ljZXMYBCADKAsyHS5vcGVuZGVza3Bob25lLnYxLlRoZW1lQ2hvaWNlEg8KB3BpY3R1cmUYBSABKAgiEQoPR2V0VGhlbWVSZXF1ZXN0IjoKEEdldFRoZW1lUmVzcG9uc2USJgoFdGhlbWUYASABKAsyFy5vcGVuZGVza3Bob25lLnYxLlRoZW1lIh0KD1NldFRoZW1lUmVxdWVzdBIKCgJpZBgBIAEoCSI6ChBTZXRUaGVtZVJlc3BvbnNlEiYKBXRoZW1lGAEgASgLMhcub3BlbmRlc2twaG9uZS52MS5UaGVtZSqFAQoNU2V0dGluZ1NvdXJjZRIeChpTRVRUSU5HX1NPVVJDRV9VTlNQRUNJRklFRBAAEhoKFlNFVFRJTkdfU09VUkNFX0RFRkFVTFQQARIYChRTRVRUSU5HX1NPVVJDRV9MT0NBTBACEh4KGlNFVFRJTkdfU09VUkNFX1BST1ZJU0lPTkVEEAMywAQKDUNvbmZpZ1NlcnZpY2USXQoMTGlzdFNldHRpbmdzEiUub3BlbmRlc2twaG9uZS52MS5MaXN0U2V0dGluZ3NSZXF1ZXN0GiYub3BlbmRlc2twaG9uZS52MS5MaXN0U2V0dGluZ3NSZXNwb25zZRJaCgtTZXRTZXR0aW5ncxIkLm9wZW5kZXNrcGhvbmUudjEuU2V0U2V0dGluZ3NSZXF1ZXN0GiUub3BlbmRlc2twaG9uZS52MS5TZXRTZXR0aW5nc1Jlc3BvbnNlEmYKD0dldElkbGVTb2Z0a2V5cxIoLm9wZW5kZXNrcGhvbmUudjEuR2V0SWRsZVNvZnRrZXlzUmVxdWVzdBopLm9wZW5kZXNrcGhvbmUudjEuR2V0SWRsZVNvZnRrZXlzUmVzcG9uc2USZgoPU2V0SWRsZVNvZnRrZXlzEigub3BlbmRlc2twaG9uZS52MS5TZXRJZGxlU29mdGtleXNSZXF1ZXN0Gikub3BlbmRlc2twaG9uZS52MS5TZXRJZGxlU29mdGtleXNSZXNwb25zZRJRCghHZXRUaGVtZRIhLm9wZW5kZXNrcGhvbmUudjEuR2V0VGhlbWVSZXF1ZXN0GiIub3BlbmRlc2twaG9uZS52MS5HZXRUaGVtZVJlc3BvbnNlElEKCFNldFRoZW1lEiEub3BlbmRlc2twaG9uZS52MS5TZXRUaGVtZVJlcXVlc3QaIi5vcGVuZGVza3Bob25lLnYxLlNldFRoZW1lUmVzcG9uc2ViBnByb3RvMw", [file_opendeskphone_settings_v1_settings]);
+  fileDesc("Ch1vcGVuZGVza3Bob25lL3YxL2NvbmZpZy5wcm90bxIQb3BlbmRlc2twaG9uZS52MSKRAQoHU2V0dGluZxIKCgJpZBgBIAEoCRINCgV2YWx1ZRgCIAEoCRIOCgZmcm96ZW4YAyABKAgSDgoGc2VjcmV0GAUgASgIEhMKC3Byb3Zpc2lvbmVkGAYgASgIEjAKB2Nob2ljZXMYByADKAsyHy5vcGVuZGVza3Bob25lLnYxLlNldHRpbmdDaG9pY2VKBAgEEAUiLQoNU2V0dGluZ0Nob2ljZRINCgV2YWx1ZRgBIAEoCRINCgVsYWJlbBgCIAEoCSIlChNMaXN0U2V0dGluZ3NSZXF1ZXN0Eg4KBnByZWZpeBgBIAEoCSJXChRMaXN0U2V0dGluZ3NSZXNwb25zZRIrCghzZXR0aW5ncxgBIAMoCzIZLm9wZW5kZXNrcGhvbmUudjEuU2V0dGluZxISCgpnZW5lcmF0aW9uGAIgASgEIioKDVNldHRpbmdDaGFuZ2USCgoCaWQYASABKAkSDQoFdmFsdWUYAiABKAkiRgoSU2V0U2V0dGluZ3NSZXF1ZXN0EjAKB2NoYW5nZXMYASADKAsyHy5vcGVuZGVza3Bob25lLnYxLlNldHRpbmdDaGFuZ2UiKQoTU2V0U2V0dGluZ3NSZXNwb25zZRISCgpnZW5lcmF0aW9uGAEgASgEIlsKEUlkbGVTb2Z0a2V5Q2hvaWNlEjcKB3NvZnRrZXkYASABKAsyJi5vcGVuZGVza3Bob25lLnNldHRpbmdzLnYxLklkbGVTb2Z0a2V5Eg0KBWxhYmVsGAIgASgJIr8BCgxJZGxlU29mdGtleXMSOAoIc29mdGtleXMYASADKAsyJi5vcGVuZGVza3Bob25lLnNldHRpbmdzLnYxLklkbGVTb2Z0a2V5Ei8KBnNvdXJjZRgCIAEoDjIfLm9wZW5kZXNrcGhvbmUudjEuU2V0dGluZ1NvdXJjZRIOCgZsb2NrZWQYAyABKAgSNAoHY2hvaWNlcxgEIAMoCzIjLm9wZW5kZXNrcGhvbmUudjEuSWRsZVNvZnRrZXlDaG9pY2UiGAoWR2V0SWRsZVNvZnRrZXlzUmVxdWVzdCJQChdHZXRJZGxlU29mdGtleXNSZXNwb25zZRI1Cg1pZGxlX3NvZnRrZXlzGAEgASgLMh4ub3BlbmRlc2twaG9uZS52MS5JZGxlU29mdGtleXMiUgoWU2V0SWRsZVNvZnRrZXlzUmVxdWVzdBI4Cghzb2Z0a2V5cxgBIAMoCzImLm9wZW5kZXNrcGhvbmUuc2V0dGluZ3MudjEuSWRsZVNvZnRrZXkiUAoXU2V0SWRsZVNvZnRrZXlzUmVzcG9uc2USNQoNaWRsZV9zb2Z0a2V5cxgBIAEoCzIeLm9wZW5kZXNrcGhvbmUudjEuSWRsZVNvZnRrZXlzIl0KC0Jvb2xTZXR0aW5nEg0KBXZhbHVlGAEgASgIEi8KBnNvdXJjZRgCIAEoDjIfLm9wZW5kZXNrcGhvbmUudjEuU2V0dGluZ1NvdXJjZRIOCgZsb2NrZWQYAyABKAgiNwoLVGhlbWVDaG9pY2USCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIOCgZmYW1pbHkYAyABKAkilQEKBVRoZW1lEgoKAmlkGAEgASgJEi8KBnNvdXJjZRgCIAEoDjIfLm9wZW5kZXNrcGhvbmUudjEuU2V0dGluZ1NvdXJjZRIOCgZsb2NrZWQYAyABKAgSLgoHY2hvaWNlcxgEIAMoCzIdLm9wZW5kZXNrcGhvbmUudjEuVGhlbWVDaG9pY2USDwoHcGljdHVyZRgFIAEoCCIRCg9HZXRUaGVtZVJlcXVlc3QiOgoQR2V0VGhlbWVSZXNwb25zZRImCgV0aGVtZRgBIAEoCzIXLm9wZW5kZXNrcGhvbmUudjEuVGhlbWUiHQoPU2V0VGhlbWVSZXF1ZXN0EgoKAmlkGAEgASgJIjoKEFNldFRoZW1lUmVzcG9uc2USJgoFdGhlbWUYASABKAsyFy5vcGVuZGVza3Bob25lLnYxLlRoZW1lKoUBCg1TZXR0aW5nU291cmNlEh4KGlNFVFRJTkdfU09VUkNFX1VOU1BFQ0lGSUVEEAASGgoWU0VUVElOR19TT1VSQ0VfREVGQVVMVBABEhgKFFNFVFRJTkdfU09VUkNFX0xPQ0FMEAISHgoaU0VUVElOR19TT1VSQ0VfUFJPVklTSU9ORUQQAzLABAoNQ29uZmlnU2VydmljZRJdCgxMaXN0U2V0dGluZ3MSJS5vcGVuZGVza3Bob25lLnYxLkxpc3RTZXR0aW5nc1JlcXVlc3QaJi5vcGVuZGVza3Bob25lLnYxLkxpc3RTZXR0aW5nc1Jlc3BvbnNlEloKC1NldFNldHRpbmdzEiQub3BlbmRlc2twaG9uZS52MS5TZXRTZXR0aW5nc1JlcXVlc3QaJS5vcGVuZGVza3Bob25lLnYxLlNldFNldHRpbmdzUmVzcG9uc2USZgoPR2V0SWRsZVNvZnRrZXlzEigub3BlbmRlc2twaG9uZS52MS5HZXRJZGxlU29mdGtleXNSZXF1ZXN0Gikub3BlbmRlc2twaG9uZS52MS5HZXRJZGxlU29mdGtleXNSZXNwb25zZRJmCg9TZXRJZGxlU29mdGtleXMSKC5vcGVuZGVza3Bob25lLnYxLlNldElkbGVTb2Z0a2V5c1JlcXVlc3QaKS5vcGVuZGVza3Bob25lLnYxLlNldElkbGVTb2Z0a2V5c1Jlc3BvbnNlElEKCEdldFRoZW1lEiEub3BlbmRlc2twaG9uZS52MS5HZXRUaGVtZVJlcXVlc3QaIi5vcGVuZGVza3Bob25lLnYxLkdldFRoZW1lUmVzcG9uc2USUQoIU2V0VGhlbWUSIS5vcGVuZGVza3Bob25lLnYxLlNldFRoZW1lUmVxdWVzdBoiLm9wZW5kZXNrcGhvbmUudjEuU2V0VGhlbWVSZXNwb25zZWIGcHJvdG8z", [file_opendeskphone_settings_v1_settings]);
 
 /**
  * @generated from message opendeskphone.v1.Setting
@@ -50,6 +50,13 @@ export type Setting = Message<"opendeskphone.v1.Setting"> & {
    * @generated from field: bool provisioned = 6;
    */
   provisioned: boolean;
+
+  /**
+   * The values the device accepts, when there is a fixed set.
+   *
+   * @generated from field: repeated opendeskphone.v1.SettingChoice choices = 7;
+   */
+  choices: SettingChoice[];
 };
 
 /**
@@ -58,6 +65,28 @@ export type Setting = Message<"opendeskphone.v1.Setting"> & {
  */
 export const SettingSchema: GenMessage<Setting> = /*@__PURE__*/
   messageDesc(file_opendeskphone_v1_config, 0);
+
+/**
+ * @generated from message opendeskphone.v1.SettingChoice
+ */
+export type SettingChoice = Message<"opendeskphone.v1.SettingChoice"> & {
+  /**
+   * @generated from field: string value = 1;
+   */
+  value: string;
+
+  /**
+   * @generated from field: string label = 2;
+   */
+  label: string;
+};
+
+/**
+ * Describes the message opendeskphone.v1.SettingChoice.
+ * Use `create(SettingChoiceSchema)` to create a new message.
+ */
+export const SettingChoiceSchema: GenMessage<SettingChoice> = /*@__PURE__*/
+  messageDesc(file_opendeskphone_v1_config, 1);
 
 /**
  * @generated from message opendeskphone.v1.ListSettingsRequest
@@ -76,7 +105,7 @@ export type ListSettingsRequest = Message<"opendeskphone.v1.ListSettingsRequest"
  * Use `create(ListSettingsRequestSchema)` to create a new message.
  */
 export const ListSettingsRequestSchema: GenMessage<ListSettingsRequest> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_config, 1);
+  messageDesc(file_opendeskphone_v1_config, 2);
 
 /**
  * @generated from message opendeskphone.v1.ListSettingsResponse
@@ -98,7 +127,7 @@ export type ListSettingsResponse = Message<"opendeskphone.v1.ListSettingsRespons
  * Use `create(ListSettingsResponseSchema)` to create a new message.
  */
 export const ListSettingsResponseSchema: GenMessage<ListSettingsResponse> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_config, 2);
+  messageDesc(file_opendeskphone_v1_config, 3);
 
 /**
  * @generated from message opendeskphone.v1.SettingChange
@@ -120,7 +149,7 @@ export type SettingChange = Message<"opendeskphone.v1.SettingChange"> & {
  * Use `create(SettingChangeSchema)` to create a new message.
  */
 export const SettingChangeSchema: GenMessage<SettingChange> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_config, 3);
+  messageDesc(file_opendeskphone_v1_config, 4);
 
 /**
  * @generated from message opendeskphone.v1.SetSettingsRequest
@@ -137,7 +166,7 @@ export type SetSettingsRequest = Message<"opendeskphone.v1.SetSettingsRequest"> 
  * Use `create(SetSettingsRequestSchema)` to create a new message.
  */
 export const SetSettingsRequestSchema: GenMessage<SetSettingsRequest> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_config, 4);
+  messageDesc(file_opendeskphone_v1_config, 5);
 
 /**
  * @generated from message opendeskphone.v1.SetSettingsResponse
@@ -154,7 +183,7 @@ export type SetSettingsResponse = Message<"opendeskphone.v1.SetSettingsResponse"
  * Use `create(SetSettingsResponseSchema)` to create a new message.
  */
 export const SetSettingsResponseSchema: GenMessage<SetSettingsResponse> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_config, 5);
+  messageDesc(file_opendeskphone_v1_config, 6);
 
 /**
  * A softkey the idle screen can have.
@@ -178,7 +207,7 @@ export type IdleSoftkeyChoice = Message<"opendeskphone.v1.IdleSoftkeyChoice"> & 
  * Use `create(IdleSoftkeyChoiceSchema)` to create a new message.
  */
 export const IdleSoftkeyChoiceSchema: GenMessage<IdleSoftkeyChoice> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_config, 6);
+  messageDesc(file_opendeskphone_v1_config, 7);
 
 /**
  * @generated from message opendeskphone.v1.IdleSoftkeys
@@ -216,7 +245,7 @@ export type IdleSoftkeys = Message<"opendeskphone.v1.IdleSoftkeys"> & {
  * Use `create(IdleSoftkeysSchema)` to create a new message.
  */
 export const IdleSoftkeysSchema: GenMessage<IdleSoftkeys> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_config, 7);
+  messageDesc(file_opendeskphone_v1_config, 8);
 
 /**
  * @generated from message opendeskphone.v1.GetIdleSoftkeysRequest
@@ -229,7 +258,7 @@ export type GetIdleSoftkeysRequest = Message<"opendeskphone.v1.GetIdleSoftkeysRe
  * Use `create(GetIdleSoftkeysRequestSchema)` to create a new message.
  */
 export const GetIdleSoftkeysRequestSchema: GenMessage<GetIdleSoftkeysRequest> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_config, 8);
+  messageDesc(file_opendeskphone_v1_config, 9);
 
 /**
  * @generated from message opendeskphone.v1.GetIdleSoftkeysResponse
@@ -246,7 +275,7 @@ export type GetIdleSoftkeysResponse = Message<"opendeskphone.v1.GetIdleSoftkeysR
  * Use `create(GetIdleSoftkeysResponseSchema)` to create a new message.
  */
 export const GetIdleSoftkeysResponseSchema: GenMessage<GetIdleSoftkeysResponse> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_config, 9);
+  messageDesc(file_opendeskphone_v1_config, 10);
 
 /**
  * @generated from message opendeskphone.v1.SetIdleSoftkeysRequest
@@ -266,7 +295,7 @@ export type SetIdleSoftkeysRequest = Message<"opendeskphone.v1.SetIdleSoftkeysRe
  * Use `create(SetIdleSoftkeysRequestSchema)` to create a new message.
  */
 export const SetIdleSoftkeysRequestSchema: GenMessage<SetIdleSoftkeysRequest> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_config, 10);
+  messageDesc(file_opendeskphone_v1_config, 11);
 
 /**
  * @generated from message opendeskphone.v1.SetIdleSoftkeysResponse
@@ -283,7 +312,7 @@ export type SetIdleSoftkeysResponse = Message<"opendeskphone.v1.SetIdleSoftkeysR
  * Use `create(SetIdleSoftkeysResponseSchema)` to create a new message.
  */
 export const SetIdleSoftkeysResponseSchema: GenMessage<SetIdleSoftkeysResponse> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_config, 11);
+  messageDesc(file_opendeskphone_v1_config, 12);
 
 /**
  * The effective value of one of Open Desk Phone's own on/off settings.
@@ -314,7 +343,7 @@ export type BoolSetting = Message<"opendeskphone.v1.BoolSetting"> & {
  * Use `create(BoolSettingSchema)` to create a new message.
  */
 export const BoolSettingSchema: GenMessage<BoolSetting> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_config, 12);
+  messageDesc(file_opendeskphone_v1_config, 13);
 
 /**
  * A built-in theme.
@@ -349,7 +378,7 @@ export type ThemeChoice = Message<"opendeskphone.v1.ThemeChoice"> & {
  * Use `create(ThemeChoiceSchema)` to create a new message.
  */
 export const ThemeChoiceSchema: GenMessage<ThemeChoice> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_config, 13);
+  messageDesc(file_opendeskphone_v1_config, 14);
 
 /**
  * @generated from message opendeskphone.v1.Theme
@@ -396,7 +425,7 @@ export type Theme = Message<"opendeskphone.v1.Theme"> & {
  * Use `create(ThemeSchema)` to create a new message.
  */
 export const ThemeSchema: GenMessage<Theme> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_config, 14);
+  messageDesc(file_opendeskphone_v1_config, 15);
 
 /**
  * @generated from message opendeskphone.v1.GetThemeRequest
@@ -409,7 +438,7 @@ export type GetThemeRequest = Message<"opendeskphone.v1.GetThemeRequest"> & {
  * Use `create(GetThemeRequestSchema)` to create a new message.
  */
 export const GetThemeRequestSchema: GenMessage<GetThemeRequest> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_config, 15);
+  messageDesc(file_opendeskphone_v1_config, 16);
 
 /**
  * @generated from message opendeskphone.v1.GetThemeResponse
@@ -426,7 +455,7 @@ export type GetThemeResponse = Message<"opendeskphone.v1.GetThemeResponse"> & {
  * Use `create(GetThemeResponseSchema)` to create a new message.
  */
 export const GetThemeResponseSchema: GenMessage<GetThemeResponse> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_config, 16);
+  messageDesc(file_opendeskphone_v1_config, 17);
 
 /**
  * @generated from message opendeskphone.v1.SetThemeRequest
@@ -446,7 +475,7 @@ export type SetThemeRequest = Message<"opendeskphone.v1.SetThemeRequest"> & {
  * Use `create(SetThemeRequestSchema)` to create a new message.
  */
 export const SetThemeRequestSchema: GenMessage<SetThemeRequest> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_config, 17);
+  messageDesc(file_opendeskphone_v1_config, 18);
 
 /**
  * @generated from message opendeskphone.v1.SetThemeResponse
@@ -463,7 +492,7 @@ export type SetThemeResponse = Message<"opendeskphone.v1.SetThemeResponse"> & {
  * Use `create(SetThemeResponseSchema)` to create a new message.
  */
 export const SetThemeResponseSchema: GenMessage<SetThemeResponse> = /*@__PURE__*/
-  messageDesc(file_opendeskphone_v1_config, 18);
+  messageDesc(file_opendeskphone_v1_config, 19);
 
 /**
  * Where the value of one of Open Desk Phone's own settings came from.

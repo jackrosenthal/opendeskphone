@@ -4,12 +4,13 @@
 use crate::auth::constant_time_eq;
 use crate::http::Ctx;
 use crate::rpc::{Body, ConnectError, ResponseHeaders};
-use crate::services::{alarms, config};
+use crate::services::{alarms, connect_error};
 use crate::{App, pb};
 use http::request::Parts;
 use http::{HeaderValue, Request, Response, StatusCode, header};
 use hyper::body::Incoming;
 use opendeskphone_state as st;
+use opendeskphone_web_services::services as shared;
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::tool::Extension;
 use rmcp::handler::server::wrapper::Parameters;
@@ -384,9 +385,9 @@ impl Tools {
         let req = pb::ListSettingsRequest {
             prefix: args.prefix,
         };
-        let r = config::list_settings(ctx(&parts)?, req)
+        let r = shared::config::list_settings(&ctx(&parts)?, req)
             .await
-            .map_err(failed)?;
+            .map_err(|e| failed(connect_error(e)))?;
         structured(serde_json::json!({ "settings": r.settings }))
     }
 
@@ -411,9 +412,9 @@ impl Tools {
                 value: c.value,
             })
             .collect();
-        config::set_settings(ctx(&parts)?, pb::SetSettingsRequest { changes })
+        shared::config::set_settings(&ctx(&parts)?, pb::SetSettingsRequest { changes })
             .await
-            .map_err(failed)?;
+            .map_err(|e| failed(connect_error(e)))?;
         done()
     }
 }

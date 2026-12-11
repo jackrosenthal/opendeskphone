@@ -32,11 +32,9 @@ A phone provisioned by a DPMA server installs the firmware that the PBX offers, 
 
 The **Firmware** card on the **System** page shows the running version and the active bank.
 
-1. Click **Upload Firmware** and choose an `.eff` file.  The phone writes the upload to the inactive bank, verifies the bank, and shows the upload's version, model, and size.
-2. Click **Install** to select the new image, or **Discard** to keep the selection.
-3. Reboot the phone.
+Click **Upload Firmware** and choose an `.eff` file.  The phone writes the upload to the inactive bank and verifies the bank.  The card then shows the upload's version, whether the upload is stock firmware, its model, and its size.  Click **Install** to select the new image and reboot into the image, or **Discard** to keep the selection.  An image for another model, or one that fails verification, leaves the selection unchanged, and the card shows the error.
 
-On a D80, the phone writes the upload to nvdata instead, and **Install** leaves the upload for the recovery, which installs the image during the reboot.
+On a D80, the phone writes the upload to nvdata instead, and the recovery installs the image during the reboot.
 
 ### `dphone update install`
 

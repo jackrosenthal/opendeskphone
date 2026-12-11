@@ -30,6 +30,13 @@ message Setting {
   // The value in effect is the provisioning server's, because it is frozen
   // or no value is set on the phone.
   bool provisioned = 6;
+  // The values the device accepts, when there is a fixed set.
+  repeated SettingChoice choices = 7;
+}
+
+message SettingChoice {
+  string value = 1;
+  string label = 2;
 }
 
 message ListSettingsRequest {
