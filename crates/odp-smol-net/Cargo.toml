@@ -1,0 +1,60 @@
+[package]
+name = "odp-smol-net"
+description = "odp-smol: smoltcp network stack, DNS, mDNS-SD, SNTP, and TLS configurations"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[features]
+default = ["tls"]
+# The TLS client: about 230 KiB of LZMA-compressed MIPS code.
+tls = ["dep:getrandom", "dep:opendeskphone-tls", "dep:rustls", "dep:rustls-rustcrypto", "opendeskphone-tls/stream"]
+# Routes `getrandom` 0.4 (which the TLS provider draws ephemeral keys from)
+# to `rng::fill`.  The build must also pass `--cfg getrandom_backend="custom"`.
+getrandom-custom = ["tls"]
+# The TLS server and its self-signed certificate.
+tls-server = ["tls", "opendeskphone-tls/certificate"]
+
+[dependencies]
+opendeskphone-config = { path = "../opendeskphone-config", default-features = false }
+opendeskphone-platform = { path = "../opendeskphone-platform" }
+opendeskphone-tls = { path = "../opendeskphone-tls", optional = true }
+critical-section = "1.2"
+embassy-futures = "0.1"
+embassy-sync = "0.7"
+embassy-time = { version = "0.5", default-features = false }
+getrandom = { version = "0.4", default-features = false, optional = true }
+heapless = { version = "0.9", default-features = false }
+log = { version = "0.4", default-features = false }
+rand_chacha = { version = "0.10", default-features = false }
+rand_core = { version = "0.10", default-features = false }
+rustls = { version = "0.23.48", default-features = false, features = ["tls12"], optional = true }
+rustls-rustcrypto = { version = "0.1.0-pre.0", default-features = false, features = ["alloc", "tls12"], optional = true }
+sha2 = { version = "0.11", default-features = false }
+simple-dns = { version = "0.11", default-features = false, features = ["alloc"] }
+smoltcp = { version = "0.14", default-features = false, features = [
+    "alloc",
+    "async",
+    "auto-icmp-echo-reply",
+    "log",
+    "medium-ethernet",
+    "multicast",
+    "proto-dhcpv4",
+    "proto-dns",
+    "proto-ipv4",
+    "socket-dhcpv4",
+    "socket-dns",
+    "socket-mdns",
+    "socket-tcp",
+    "socket-udp",
+] }
+sntpc = { version = "0.11", default-features = false }
+
+[dev-dependencies]
+critical-section = { version = "1.2", features = ["std"] }
+embassy-executor = { version = "0.10", features = ["platform-std", "executor-thread"] }
+embassy-time = { version = "0.5", features = ["std"] }
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
+rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }

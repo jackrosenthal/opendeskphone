@@ -50,6 +50,7 @@ members = [
     # odp-smol, the bare-metal OS: the crates that build and test on the
     # host.
     "crates/odp-smol-image",
+    "crates/odp-smol-net",
     "crates/odp-smol-nvram",
     # The DPMA module for Asterisk, its libraries, its test suites, and its
     # own `cargo xtask` (open-dpma/README.md).  dpma-sys reads the headers of an
