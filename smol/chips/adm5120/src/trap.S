@@ -1,7 +1,8 @@
 /*
  * General exception entry.  The vector stub at 0x80000000, 0x80000180, and
  * 0x80000200 jumps here with EXL set.  Saves a TrapFrame on the current
- * stack, calls __adm5120_trap, and restores the caller-saved registers.
+ * stack, calls __adm5120_trap, and resumes the frame that it returns: the
+ * same one, or the other thread's (see worker.rs).
  */
 	.set	push
 	.set	noreorder
@@ -66,6 +67,16 @@ __adm5120_trap_entry:
 	la	$t9, __adm5120_trap
 	jalr	$t9
 	 addiu	$a0, $sp, 16
+	addiu	$sp, $v0, -16
+	lw	$s0, 116($sp)
+	lw	$s1, 120($sp)
+	lw	$s2, 124($sp)
+	lw	$s3, 128($sp)
+	lw	$s4, 132($sp)
+	lw	$s5, 136($sp)
+	lw	$s6, 140($sp)
+	lw	$s7, 144($sp)
+	lw	$fp, 152($sp)
 	lw	$k0, 88($sp)
 	mthi	$k0
 	lw	$k0, 92($sp)

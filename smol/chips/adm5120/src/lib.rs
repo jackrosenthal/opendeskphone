@@ -1,5 +1,6 @@
 //! Infineon (ADMtek) ADM5120 support: start code, exceptions, interrupts,
-//! time, console, flash, the Ethernet switch, and the external I/O bus.
+//! time, console, flash, the Ethernet switch, the external I/O bus, and a
+//! worker thread for long computations.
 //!
 //! A board crate supplies the linker script (symbols below), wires pins,
 //! and names its entry function with [`entry!`].  The linker script
@@ -9,6 +10,8 @@
 
 #![no_std]
 #![feature(asm_experimental_arch)]
+
+extern crate alloc;
 
 pub mod cache;
 pub mod cp0;
@@ -29,6 +32,7 @@ pub mod switch;
 pub mod timer;
 pub mod uart;
 pub mod watchdog;
+pub mod worker;
 
 pub use executor::run_executor;
 

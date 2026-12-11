@@ -1,7 +1,8 @@
 //! A watchdog whose WDI is fed by toggling a GPIO_CONF0 output.
 //!
 //! The timer interrupt feeds every 10 ms while the executor's idle loop
-//! keeps passing ([`alive`]).  When the loop has not passed for 8 s the
+//! keeps passing ([`alive`]) or the executor has handed the CPU to the
+//! [`crate::worker`].  When the loop has not passed for 8 s the
 //! feed stops and the external supervisor resets the board.  A
 //! [`Blocking`] guard suspends that rule for one bounded operation.
 
@@ -10,7 +11,7 @@ use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 use core::cell::Cell;
 use critical_section::Mutex;
 
-use crate::{regs, timer};
+use crate::{regs, timer, worker};
 
 const STALL_MS: u32 = 8000;
 
@@ -75,6 +76,9 @@ pub fn alive() {
 
 pub(crate) fn tick(now_ms: u32) {
     TIMER_FEEDS.store(true, Ordering::Relaxed);
+    if worker::running() {
+        alive();
+    }
     let fresh = critical_section::with(|cs| {
         let seen = SEEN.borrow(cs);
         let l = LIVENESS.load(Ordering::Relaxed);

@@ -1,9 +1,10 @@
-//! Exception vectors and dispatch: IP7 is the CP0 timer, IP2 the INTC;
+//! Exception vectors and dispatch: IP7 is the CP0 timer, IP2 the INTC,
+//! and `syscall` switches to the other thread ([`crate::worker`]);
 //! any other exception prints a register dump and resets.
 
 use core::fmt::Write;
 
-use crate::{cache, cp0, intc, reset, timer, uart};
+use crate::{cache, cp0, intc, reset, timer, uart, worker};
 
 core::arch::global_asm!(include_str!("trap.S"), options(raw));
 
@@ -59,19 +60,29 @@ pub unsafe fn install() {
     unsafe { cp0::set_status(status | cp0::status_im(2) | cp0::status_im(7)) };
 }
 
+const SYSCALL: u32 = 8;
+/// Cause.BD: the exception came in a branch delay slot, and EPC points at
+/// the branch.
+const CAUSE_BD: u32 = 1 << 31;
+
+/// Returns the frame to resume.
 #[unsafe(no_mangle)]
-extern "C" fn __adm5120_trap(frame: &mut TrapFrame) {
+extern "C" fn __adm5120_trap(frame: &mut TrapFrame) -> *mut TrapFrame {
     let code = (frame.cause >> 2) & 0x1F;
-    if code != 0 {
-        fatal(frame, code);
+    match code {
+        0 => {
+            let pending = frame.cause & frame.status & 0xFF00;
+            if pending & cp0::status_im(7) != 0 {
+                timer::isr();
+            }
+            if pending & cp0::status_im(2) != 0 {
+                intc::isr();
+            }
+        }
+        SYSCALL if frame.cause & CAUSE_BD == 0 => frame.epc += 4,
+        _ => fatal(frame, code),
     }
-    let pending = frame.cause & frame.status & 0xFF00;
-    if pending & cp0::status_im(7) != 0 {
-        timer::isr();
-    }
-    if pending & cp0::status_im(2) != 0 {
-        intc::isr();
-    }
+    worker::switch(frame, code == SYSCALL)
 }
 
 const NAMES: [&str; 14] = [

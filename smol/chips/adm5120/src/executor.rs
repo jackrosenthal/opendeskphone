@@ -4,7 +4,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
 
 use embassy_executor::{Spawner, raw};
 
-use crate::{cp0, timer, watchdog};
+use crate::{cp0, timer, watchdog, worker};
 
 static PENDING: AtomicBool = AtomicBool::new(false);
 
@@ -22,9 +22,15 @@ fn pender(_context: *mut ()) {
     PENDING.store(true, Ordering::Release);
 }
 
+/// A task is ready.
+pub(crate) fn pending() -> bool {
+    PENDING.load(Ordering::Acquire)
+}
+
 /// Runs the async executor forever.  `init` spawns the first tasks.  Each
-/// pass of the loop marks the watchdog alive; with no task ready the CPU
-/// sleeps until the next interrupt (at most 1 ms).
+/// pass of the loop marks the watchdog alive; with no task ready the
+/// [`worker`] runs, or else the CPU sleeps until the next interrupt (at
+/// most 1 ms).
 pub fn run_executor(init: impl FnOnce(Spawner)) -> ! {
     static mut EXECUTOR: MaybeUninit<raw::Executor> = MaybeUninit::uninit();
     // Runs once: this function never returns.
@@ -38,7 +44,7 @@ pub fn run_executor(init: impl FnOnce(Spawner)) -> ! {
         PENDING.store(false, Ordering::Release);
         unsafe { executor.poll() };
         watchdog::alive();
-        if !PENDING.load(Ordering::Acquire) {
+        if !pending() && !worker::resume() {
             let start = cp0::count();
             cp0::wait();
             let slept = cp0::count().wrapping_sub(start);
