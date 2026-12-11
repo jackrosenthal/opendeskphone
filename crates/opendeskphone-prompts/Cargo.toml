@@ -1,0 +1,17 @@
+[package]
+name = "opendeskphone-prompts"
+description = "Spoken voice prompts"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+
+[dev-dependencies]
+anyhow = "1"
+nanoaudio-g711 = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"

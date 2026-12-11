@@ -25,6 +25,7 @@ members = [
     "crates/opendeskphone-media",
     "crates/opendeskphone-net",
     "crates/opendeskphone-platform",
+    "crates/opendeskphone-prompts",
     "crates/opendeskphone-recovery",
     "crates/opendeskphone-sip",
     "crates/opendeskphone-sip-core",
