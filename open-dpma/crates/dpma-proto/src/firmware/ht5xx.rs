@@ -197,3 +197,191 @@ pub(super) fn read(head: &[u8], mut file: impl std::io::Read) -> Result<Image, S
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::firmware::crc;
+    use crate::firmware::grandstream::{
+        self as gs, HEADER_LEN, ID_BASE, ID_BOOT, ID_CORE, ID_PROG,
+    };
+    // The image crate's, which is another build of this crate.
+    use odp_smol_image::slot::{self, SlotHeader};
+    use opendeskphone_ht5xx_image::build::{self, update_file};
+    use opendeskphone_ht5xx_image::{Model, MODELS};
+
+    const HT502: &Model = &MODELS[0];
+
+    fn bundle(model: &Model) -> Vec<u8> {
+        let elf = |raw| build::Image {
+            raw,
+            load: 0x8000_2000,
+            entry: 0x8000_2000,
+            footprint: 0x10_0000,
+        };
+        let golden: Vec<u8> = (0..20_001u32).map(|i| (i * 7) as u8).collect();
+        let app: Vec<u8> = (0..30_000u32).map(|i| (i * 13) as u8).collect();
+        let version = slot::parse_version("3.2.0").unwrap();
+        build::bundle(model, &elf(&golden), &elf(&app), version, 0).unwrap()
+    }
+
+    /// The slot header of a bundle's application entry.
+    fn slot_header(bundle: &[u8]) -> SlotHeader {
+        let entries = gs::unpack_bundle(bundle).unwrap();
+        let (_, body) = gs::decrypt_file(entries[2].data).unwrap();
+        SlotHeader::decode(body[..slot::COMMIT_LEN].try_into().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn reads_what_the_slot_records() {
+        for model in &MODELS {
+            let b = bundle(model);
+            let h = slot_header(&b);
+            assert_eq!(
+                Image::read(&b[..]).unwrap(),
+                Image {
+                    model: model.name.into(),
+                    version: "3.2.0".into(),
+                    checksum: ImageChecksum {
+                        kernel_crc: h.golden_crc32,
+                        kernel_size: h.golden_len,
+                        rootfs_crc: h.crc32,
+                        rootfs_size: h.len,
+                    },
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn reads_a_chunk_at_a_time() {
+        let b = bundle(HT502);
+        let mut reader = Reader::default();
+        let image = b.chunks(7).find_map(|c| reader.feed(c).unwrap());
+        assert_eq!(image, Some(Image::read(&b[..]).unwrap()));
+    }
+
+    #[test]
+    fn a_bundle_without_a_golden_image() {
+        let b = bundle(HT502);
+        let entries = gs::unpack_bundle(&b).unwrap();
+        let without = gs::pack_bundle(&[
+            (0, "ht502boota.bin", &[]),
+            (2, "ht502basea.bin", entries[2].data),
+            (3, "ht502proga.bin", entries[3].data),
+        ])
+        .unwrap();
+        let h = slot_header(&b);
+        assert_eq!(
+            Image::read(&without[..]).unwrap().checksum,
+            ImageChecksum {
+                kernel_crc: 0,
+                kernel_size: 0,
+                rootfs_crc: h.crc32,
+                rootfs_size: h.len,
+            }
+        );
+    }
+
+    #[test]
+    fn refuses_what_is_not_odp_smol() {
+        let b = bundle(HT502);
+        let core_len = gs::unpack_bundle(&b).unwrap()[1].data.len();
+        let read = BUNDLE_HEADER_LEN + core_len + HEADER_LEN + SLOT_HEADER_LEN;
+        assert!(Image::read(&b[..read]).is_ok(), "the rest is not read");
+        assert!(Image::read(&b[..BUNDLE_HEADER_LEN + 100]).is_err(), "short");
+        assert!(Image::read(&[0x55; 4096][..]).is_err());
+        let mut damaged = b.clone();
+        damaged[BUNDLE_HEADER_LEN + HEADER_LEN + 10] ^= 1;
+        assert!(Image::read(&damaged[..]).is_err(), "damaged golden image");
+        let key = HT502.key;
+        // Stock firmware's base is a file system, not a slot.
+        let stock = gs::pack_bundle(&[
+            (0, "ht502boota.bin", &[]),
+            (
+                1,
+                "ht502corea.bin",
+                &update_file(key, ID_CORE, 0xA_0000, b"core", 1, 0),
+            ),
+            (
+                2,
+                "ht502basea.bin",
+                &update_file(key, ID_BASE, 0x18_0000, &[b'h'; 300], 1, 0),
+            ),
+            (
+                3,
+                "ht502proga.bin",
+                &update_file(key, ID_PROG, 0x18_0000, &[0xFF; 32], 1, 0),
+            ),
+        ])
+        .unwrap();
+        assert_eq!(Image::read(&stock[..]), Err("not an odp-smol image".into()));
+    }
+
+    #[test]
+    fn refuses_an_unknown_model() {
+        let b = bundle(HT502);
+        let entries = gs::unpack_bundle(&b).unwrap();
+        let (mut h, body) = gs::decrypt_file(entries[2].data).unwrap();
+        h.model_key = 0xFF42;
+        let base = gs::encrypt_file(&h, &body);
+        let other = gs::pack_bundle(&[
+            (0, "ht502boota.bin", &[]),
+            (2, "ht502basea.bin", &base),
+            (3, "ht502proga.bin", entries[3].data),
+        ])
+        .unwrap();
+        assert_eq!(
+            Image::read(&other[..]),
+            Err("the firmware image is for an unknown model key 0xff42".into())
+        );
+    }
+
+    #[test]
+    fn reads_stock_firmware() {
+        let core = [0x27; 1000];
+        let base = [b'h'; 3000];
+        for model in &MODELS {
+            let file =
+                |id, size, body: &[u8], version| update_file(model.key, id, size, body, version, 0);
+            let name = |p| format!("{}{p}a.bin", model.stem);
+            let stock = gs::pack_bundle(&[
+                (
+                    0,
+                    &name("boot"),
+                    &file(ID_BOOT, 0x1_0000, &[0xFF; 64], 0x0100_0012),
+                ),
+                (
+                    1,
+                    &name("core"),
+                    &file(ID_CORE, 0xA_0000, &core, 0x0100_1001),
+                ),
+                (
+                    2,
+                    &name("base"),
+                    &file(ID_BASE, 0x18_0000, &base, 0x0100_1002),
+                ),
+                (
+                    3,
+                    &name("prog"),
+                    &file(ID_PROG, 0x18_0000, &[1; 32], 0x0100_1002),
+                ),
+            ])
+            .unwrap();
+            assert_eq!(
+                Image::read(&stock[..]).unwrap(),
+                Image {
+                    model: model.name.into(),
+                    version: "1.0.16.2".into(),
+                    checksum: ImageChecksum {
+                        kernel_crc: !crc(&core),
+                        kernel_size: 1000,
+                        rootfs_crc: !crc(&base),
+                        rootfs_size: 3000,
+                    },
+                }
+            );
+            assert!(Image::read(&stock[..stock.len() - 1]).is_err(), "short");
+        }
+    }
+}

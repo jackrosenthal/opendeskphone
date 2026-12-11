@@ -1,0 +1,25 @@
+[package]
+name = "opendeskphone-ht5xx-image"
+description = "Open Desk Phone: the Grandstream HT5xx flash layout and image formats (stock update files, uImage, factory record), and the bundle that installs odp-smol"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[features]
+default = ["std"]
+# Building images: LZMA compression and the odp-smol bundle.
+std = ["dep:liblzma", "dep:time", "odp-smol-image/std"]
+# The model a board build is for (`MODEL`); a board build enables one.
+ht502 = []
+ht503 = []
+gxw4004 = []
+gxw4008 = []
+
+[dependencies]
+crc = "3.4"
+dpma-proto = { path = "../../open-dpma/crates/dpma-proto", default-features = false }
+liblzma = { version = "0.4.9", default-features = false, features = ["static"], optional = true }
+odp-smol-image = { path = "../odp-smol-image", default-features = false, optional = true }
+time = { version = "0.3.55", optional = true }

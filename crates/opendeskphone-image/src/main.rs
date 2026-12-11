@@ -43,6 +43,7 @@
 
 mod d80;
 mod date;
+mod ht5xx;
 mod kernel;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
@@ -93,6 +94,9 @@ enum Cmd {
     /// The D80's images: Android boot image, OTA package, voice processor firmware
     #[command(subcommand)]
     D80(D80Cmd),
+    /// The Grandstream HT5xx family's images: <stem>fw.bin
+    #[command(subcommand)]
+    Ht5xx(ht5xx::Ht5xxCmd),
 }
 
 #[derive(Subcommand)]
@@ -769,6 +773,7 @@ fn main() {
         Cmd::KernelImage(k) => kernel_image(k),
         Cmd::Image(c) => image_cmd(c),
         Cmd::D80(c) => d80_cmd(c),
+        Cmd::Ht5xx(c) => ht5xx::run(c),
     };
     if let Err(e) = res {
         eprintln!("error: {e}");

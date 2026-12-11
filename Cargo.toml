@@ -22,6 +22,7 @@ members = [
     "crates/opendeskphone-fxo",
     "crates/opendeskphone-fxs",
     "crates/opendeskphone-hal",
+    "crates/opendeskphone-ht5xx-image",
     "crates/opendeskphone-image",
     "crates/opendeskphone-logs",
     "crates/opendeskphone-media",

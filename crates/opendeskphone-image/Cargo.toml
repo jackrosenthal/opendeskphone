@@ -13,6 +13,9 @@ eff = { path = "../eff" }
 jffs2-image = { path = "../jffs2-image" }
 md-5 = "0.11"
 miniz_oxide = "0.9"
+object = { version = "0.40", default-features = false, features = ["read_core", "elf", "std"] }
+opendeskphone-ht5xx-image = { path = "../opendeskphone-ht5xx-image" }
+odp-smol-image = { path = "../odp-smol-image" }
 opendeskphone-recovery = { path = "../opendeskphone-recovery" }
 sha1 = "0.11"
 
