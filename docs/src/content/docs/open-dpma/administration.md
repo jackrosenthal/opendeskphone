@@ -86,6 +86,7 @@ Only the first firmware entry for each model applies.
 | --- | --- |
 | Stock firmware | The entry's `version` text differs from the running version. |
 | Open Desk Phone | The image differs from the running image.  The phone compares the checksums and sizes of the kernel and root file system (on a D80, the boot image and root file system image), and treats `version` as a label. |
+| Open Desk Phone on the HT502 (`ht502fw.bin`) | The image differs from the running image and from each image that the ATA has installed.  The ATA compares the checksums and sizes of the golden image and the application.  Without the checksum, the ATA compares `version`. |
 
 The module includes the image's checksum in the entry when the image file is on the server: in `file_directory` for a `firmware` section, or in the package directory for the firmware package.  Without the checksum, an Open Desk Phone phone reads the first few kilobytes of the image from the URL.  Keep the images there, under the file names in the entries, so that a phone running the image needs no download.
 

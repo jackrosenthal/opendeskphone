@@ -181,6 +181,44 @@ opendeskphone_ssh_enabled=yes
 opendeskphone_ssh_authorized_key=ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa alice@laptop
 ```
 
+### ATAs
+
+A Grandstream HT502, HT503, GXW4004, or GXW4008 running Open Desk Phone
+provisions from a phone section like a phone does, and has no display to
+pick a user on:
+
+- With `config_auth=disabled` (the default) or `mac`, the ATA asks for a
+  token without a user, and the module gives it the phone section whose
+  `mac=` is the ATA's MAC address.  Otherwise, or without such a section,
+  the user picks a user and enters its PIN in the ATA's web UI.
+- The section's lines go to the ATA's telephone ports in order: the first
+  `line=` to the first port, the second to the second.  The ATA leaves
+  lines beyond its ports unused, and the module logs a warning.
+- A `type=firmware` section with the ATA's model, e.g., `HT502`, offers
+  its firmware: `file=` names the model's file, e.g., `ht502fw.bin`
+  (`ht503fw.bin`, `gxw4004fw.bin`, or `gxw4008fw.bin` for the others).
+- `login_password=` sets the password of the ATA's web UI, as it does
+  for a phone running Open Desk Phone.
+
+For example:
+
+```
+[ata]
+type=phone
+mac=000b82000001
+network=network1
+firmware=firmware-ht502
+line=2001
+line=2002
+login_password=2468
+
+[firmware-ht502]
+type=firmware
+model=HT502
+version=0.1.0
+file=ht502fw.bin
+```
+
 ### App data
 
 The apps of Open Desk Phone phones can keep data on the server, e.g., a

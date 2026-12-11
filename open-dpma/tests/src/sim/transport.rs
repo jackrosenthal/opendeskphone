@@ -203,7 +203,9 @@ impl SipEndpoint {
             .ok()?
     }
 
-    async fn request_async(
+    /// [`SipEndpoint::request`] without the timeout, on the caller's
+    /// runtime ([`runtime`]).
+    pub async fn request_async(
         &self,
         method: &str,
         ruri: &str,

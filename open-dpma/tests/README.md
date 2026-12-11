@@ -144,6 +144,7 @@ several cannot share it, so each suite prepares the instance itself.
 | `ami` | The DPMAMessage actions, requests forwarded to AMI, and reconfigure |
 | `apps-discovery` | The dialplan applications, the mDNS responder, and unloading and loading the module |
 | `app-data` | The app data of Open Desk Phone phones: the store, its tenants, writers at the same time, and who hears of a change |
+| `ata` | ATA provisioning through the DPMA client: by MAC, by a user and PIN, with a saved token, after a configuration update, and with no server; and the firmware offered to each model |
 
 Each suite is the test target of its name, and keeps its output in
 `target/container/<release>/logs/<suite>.log`.  Each suite's rustdoc (at

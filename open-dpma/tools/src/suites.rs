@@ -30,7 +30,7 @@ use crate::container::{Run, DPMA, OUT};
 use crate::run;
 
 /// The suites, in order: a default run (or `all`) runs them all.
-pub const SUITES: [&str; 12] = [
+pub const SUITES: [&str; 13] = [
     "session",
     "config-xml",
     "config-proto",
@@ -43,6 +43,7 @@ pub const SUITES: [&str; 12] = [
     "ami",
     "apps-discovery",
     "app-data",
+    "ata",
 ];
 
 /// The suites that take longest, longest first: they start first.

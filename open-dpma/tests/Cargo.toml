@@ -26,6 +26,16 @@ tokio-util = "0.7"
 ureq = { version = "3", default-features = false }
 
 [dev-dependencies]
+# The ata suite runs the DPMA client as odp-smol does, which keeps time
+# with embassy-time and locks with critical-section.
+critical-section = { version = "1.2", features = ["std"] }
+embassy-futures = "0.1"
+embassy-time = { version = "0.5", features = ["std", "generic-queue-8"] }
+opendeskphone-ht5xx-image = { path = "../../crates/opendeskphone-ht5xx-image" }
+odp-smol-image = { path = "../../crates/odp-smol-image" }
+opendeskphone-config = { path = "../../crates/opendeskphone-config", default-features = false }
+opendeskphone-dpma = { path = "../../crates/opendeskphone-dpma", default-features = false }
+opendeskphone-state = { path = "../../crates/opendeskphone-state" }
 # The config-txtpb suite's differences between configurations.
 similar = "2"
 
@@ -93,4 +103,9 @@ harness = false
 [[test]]
 name = "app-data"
 path = "suites/app-data/main.rs"
+harness = false
+
+[[test]]
+name = "ata"
+path = "suites/ata/main.rs"
 harness = false
