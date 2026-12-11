@@ -39,6 +39,7 @@ members = [
     "crates/opendeskphone-tz",
     "crates/opendeskphone-ui",
     "crates/opendeskphone-update",
+    "crates/opendeskphone-vinetic",
     "crates/opendeskphone-vpm",
     "crates/opendeskphone-web",
     "crates/opendeskphone-web-auth",

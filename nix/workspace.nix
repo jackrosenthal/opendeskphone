@@ -47,6 +47,8 @@ let
       (root + "/proto")
       # Fonts and SVG artwork, rasterized by opendeskphone-ui's build script.
       (root + "/assets")
+      # Line coefficients, read by opendeskphone-vinetic's tests.
+      (root + "/dsp/vinetic/bbd")
     ];
   };
   version = (lib.importTOML (root + "/Cargo.toml")).workspace.package.version;

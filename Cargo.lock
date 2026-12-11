@@ -1710,6 +1710,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "embassy-sync"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7bbd85cf5a5ae56bdf26f618364af642d1d0a4e245cdd75cd9aabda382f65a81"
+dependencies = [
+ "cfg-if",
+ "critical-section",
+ "embedded-io-async 0.7.0",
+ "futures-core",
+ "futures-sink",
+ "heapless 0.9.4",
+]
+
+[[package]]
 name = "embassy-time"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3514,7 +3528,7 @@ dependencies = [
  "critical-section",
  "dpma-proto",
  "embassy-futures",
- "embassy-sync",
+ "embassy-sync 0.7.2",
  "embassy-time",
  "log",
  "md-5",
@@ -3554,7 +3568,7 @@ dependencies = [
  "dpma-proto",
  "eff",
  "embassy-futures",
- "embassy-sync",
+ "embassy-sync 0.7.2",
  "embassy-time",
  "embedded-io-async 0.7.0",
  "log",
@@ -3603,7 +3617,7 @@ version = "3.2.0"
 dependencies = [
  "dpma-proto",
  "embassy-futures",
- "embassy-sync",
+ "embassy-sync 0.7.2",
  "embassy-time",
  "jiff",
  "log",
@@ -3729,7 +3743,7 @@ dependencies = [
  "critical-section",
  "embassy-executor",
  "embassy-futures",
- "embassy-sync",
+ "embassy-sync 0.7.2",
  "embassy-time",
  "getrandom 0.4.3",
  "heapless 0.9.4",
@@ -3846,6 +3860,20 @@ dependencies = [
  "opendeskphone-recovery",
  "opendeskphone-state",
  "tempfile",
+]
+
+[[package]]
+name = "opendeskphone-vinetic"
+version = "3.2.0"
+dependencies = [
+ "crc",
+ "critical-section",
+ "embassy-futures",
+ "embassy-sync 0.8.0",
+ "embassy-time",
+ "heapless 0.9.4",
+ "log",
+ "opendeskphone-fxs",
 ]
 
 [[package]]
@@ -4944,7 +4972,7 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "critical-section",
- "embassy-sync",
+ "embassy-sync 0.7.2",
  "embassy-time",
  "futures",
  "futures-util",
