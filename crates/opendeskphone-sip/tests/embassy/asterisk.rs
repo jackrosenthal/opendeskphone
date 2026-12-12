@@ -338,8 +338,16 @@ fn calls_through_asterisk() {
         &mut stash,
         call_event(c, |c| *c == CallEvent::Ended(EndCause::RemoteHangup)),
     );
-    let channels = cli(&prefix, &conf, "core show channels count").unwrap();
-    assert!(channels.contains("0 active calls"), "{channels}");
+    // Asterisk may still count the call as the far leg's BYE reaches 1003.
+    let start = Instant::now();
+    loop {
+        let channels = cli(&prefix, &conf, "core show channels count").unwrap();
+        if channels.contains("0 active calls") {
+            break;
+        }
+        assert!(start.elapsed() < WAIT, "{channels}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
 
     h.cut();
     for want in [1, 3].map(AccountId) {
