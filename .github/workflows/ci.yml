@@ -26,9 +26,9 @@
 # `res_open_dpma-asterisk<major>-<arch>`.
 #
 # A pushed tag vX.Y.Z (the workspace version in Cargo.toml) also publishes
-# the eight images, the Wi-Fi adapter's flash image, and the modules as a
-# GitHub Release, and then publishes dpma-bytes, dpma-proto, and
-# opendeskphone-app-sdk to crates.io (trusted publishing).
+# the eight images, the four ATAs' firmware files, the Wi-Fi adapter's flash
+# image, and the modules as a GitHub Release, and then publishes dpma-bytes,
+# dpma-proto, and opendeskphone-app-sdk to crates.io (trusted publishing).
 name: CI
 
 on:
@@ -88,14 +88,20 @@ jobs:
           - name: asterisk
             installables: .#asterisk-modules
           # odp-smol, the bare-metal firmware, for each Grandstream model.
+          # Each model's firmware file is a workflow artifact,
+          # `firmware-<model>`, and among the images of a release.
           - name: smol-ht502
             installables: .#smol-ht502
+            ata: ht502
           - name: smol-ht503
             installables: .#smol-ht503
+            ata: ht503
           - name: smol-gxw4004
             installables: .#smol-gxw4004
+            ata: gxw4004
           - name: smol-gxw4008
             installables: .#smol-gxw4008
+            ata: gxw4008
     steps:
       - uses: actions/checkout@v7
 
@@ -104,6 +110,24 @@ jobs:
           name: ${{ matrix.name }}
           installables: ${{ matrix.installables }}
           cache: true
+
+      # The out-link is the model's directory of ELFs and <model>fw.bin.
+      - name: Copy the ATA's firmware file out of the store
+        if: matrix.ata
+        env:
+          ATA: ${{ matrix.ata }}
+        run: |
+          mkdir dist
+          cp "$RUNNER_TEMP/nix/links/result/${ATA}fw.bin" dist/
+          ls -l dist
+
+      - name: Upload the ATA's firmware file
+        if: matrix.ata
+        uses: actions/upload-artifact@v7
+        with:
+          name: firmware-${{ matrix.ata }}
+          path: dist
+          if-no-files-found: error
 
   # The firmware binary and the root file system, which all models share.
   # This job downloads the vendor's two stock images for the DSP firmware;
@@ -423,7 +447,7 @@ jobs:
 
   release:
     name: GitHub Release
-    needs: [rootfs, model, d80, checks, fmt, open-dpma-test]
+    needs: [build, rootfs, model, d80, checks, fmt, open-dpma-test]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-26.04
     timeout-minutes: 15
@@ -448,12 +472,13 @@ jobs:
         run: mv d80-image/*_D80_firmware.eff dist/
 
       # The images are named <X_Y_Z>_<MODEL>_firmware.eff after the version
-      # they were built with: exactly the eight of the tag's version.
+      # they were built with: exactly the eight of the tag's version, and the
+      # four ATAs' <model>fw.bin.
       - name: The tag names the version of every image
         working-directory: dist
         run: |
           version="$(echo "${GITHUB_REF_NAME#v}" | tr . _)"
-          expected="$(printf '%s\n' "$version"_D{40,45,50,60,62,65,70,80}_firmware.eff)"
+          expected="$(printf '%s\n' "$version"_D{40,45,50,60,62,65,70,80}_firmware.eff {ht502,ht503,gxw4004,gxw4008}fw.bin | LC_ALL=C sort)"
           test "$(printf '%s\n' * | LC_ALL=C sort)" = "$expected"
 
       # The modules were built from the same commit, so they have the same

@@ -1,15 +1,15 @@
 ---
 title: "Open Desk Phone"
-description: Open firmware for the Digium D-series desk phones, and Open DPMA, the module for Asterisk that provisions them.
+description: Open firmware for the Digium D-series desk phones and four Grandstream ATAs, and Open DPMA, the module for Asterisk that provisions them.
 ---
 
 import PhoneTurntable from '../../components/PhoneTurntable.astro';
 
-Open Desk Phone is open-source firmware for the Digium D40, D45, D50, D60, D62, D65, D70, and D80 desk phones: a mainline Linux kernel and a phone application written in Rust.
+Open Desk Phone is open-source firmware for the Digium D40, D45, D50, D60, D62, D65, D70, and D80 desk phones, and for the Grandstream HT502, HT503, GXW4004, and GXW4008 analog telephone adapters (ATAs).  On the phones, Open Desk Phone is a mainline Linux kernel and a phone application written in Rust; the ATAs run the same application on a bare-metal operating system.
 
 <PhoneTurntable />
 
-Open Desk Phone is an independent project and is not affiliated with or endorsed by Digium or Sangoma.
+Open Desk Phone is an independent project and is not affiliated with or endorsed by Digium, Sangoma, or Grandstream.
 
 ## Features
 
@@ -42,6 +42,54 @@ The phone keeps the network settings and the web interface password, and a provi
 
 To return to stock firmware, upload a stock firmware image on the **System** page of the web interface, and confirm the install.
 
+## ATA installation
+
+Download the firmware file for the ATA's model, `<model>fw.bin` (`ht502fw.bin`, `ht503fw.bin`, `gxw4004fw.bin`, or `gxw4008fw.bin`), from the [releases page](https://github.com/jackrosenthal/opendeskphone/releases).  Open Desk Phone refuses a file built for another model.
+
+### Stock web interface
+
+Stock firmware serves the stock web interface at `192.168.2.1` on the LAN port, and runs a DHCP server on that port, so connect a computer directly to the LAN port.  The default password is `admin`.
+
+Stock firmware installs the file from a web server:
+
+1. Put the file in a directory on a web server, e.g., `http://192.0.2.10/odp/ht502fw.bin`.
+2. In the stock web interface, open **Advanced Settings**.
+3. Set **Upgrade Via** to HTTP and **Firmware Server Path** to the server and directory, e.g., `192.0.2.10/odp`.  Clear the firmware file prefix and postfix, and select **Always Check for New Firmware at Boot up**.
+4. Select **Update**, then **Reboot**.
+
+The ATA downloads the file as the ATA starts, and about two minutes later starts Open Desk Phone.
+
+On the GXW4008, the stock web interface also installs an uploaded file, when the WAN port has an address and the stock provisioning task is idle.  For about 5 minutes after the stock firmware starts, the ATA accepts uploads but ignores them; upload the file again after that.
+
+### After installation
+
+Open Desk Phone gets an address by DHCP with the ATA's MAC address, so the address may differ from the address under stock firmware.  A telephone on a port without an account speaks the address when picked up.  The web interface is at `https://<address>/`, with a self-signed certificate, and the default password is `789`.
+
+To return to stock firmware, upload Grandstream's firmware file for the model on the **System** page of the web interface, and confirm the install, or name the stock file in the model's firmware entry.  Stock firmware then starts with the stock defaults.
+
+### Open DPMA provisioning
+
+An ATA running Open Desk Phone gets the configuration from [Open DPMA](open-dpma/index.md); the original `res_digium_phone` does not serve ATAs.  Add a phone section with the ATA's MAC address:
+
+```ini title="res_digium_phone.conf"
+[lobby-ata]
+type=phone
+mac=000b82000001
+line=2001
+line=2002
+firmware=fw-ht502
+
+[fw-ht502]
+type=firmware
+model=HT502
+version=3.2.0
+file=ht502fw.bin
+```
+
+- The section's lines go to the ATA's telephone ports in order: the first `line` to port 1, the second to port 2.
+- With `config_auth=disabled` or `mac`, the ATA takes the section whose `mac` matches.  Otherwise, choose a user and enter the user's PIN in the ATA's web interface.
+- The firmware entry installs later releases; see [Firmware](open-dpma/administration.md#firmware).
+
 ## Open DPMA
 
-While Open Desk Phone's firmware is compatible with the original `res_digium_phone`, we also recommend you migrate to [Open DPMA](open-dpma/index.md), which not only fixes several security issues and bugs with the original DPMA, but also adds additional configuration options for Open Desk Phone phones.
+While Open Desk Phone's firmware for the desk phones is compatible with the original `res_digium_phone`, we also recommend you migrate to [Open DPMA](open-dpma/index.md), which not only fixes several security issues and bugs with the original DPMA, but also adds additional configuration options for Open Desk Phone phones.

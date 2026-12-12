@@ -23,11 +23,17 @@
   <img alt="The D40, D50, D60, D65, D70, and D80 running Open Desk Phone, at their true relative sizes" src=".github/readme/phones.webp">
 </p>
 
-Open Desk Phone is open-source firmware that replaces the stock firmware on the Digium D40, D45, D50, D60, D62, D65, D70, and D80 desk phones.  Open Desk Phone can be installed as an ordinary firmware update over stock firmware.  Open Desk Phone is not affiliated with or endorsed by Digium or Sangoma.
+<p align="center">
+  <img alt="The HT502, HT503, GXW4004, and GXW4008 running Open Desk Phone, at their true relative sizes" src=".github/readme/atas.webp">
+</p>
+
+Open Desk Phone is open-source firmware that replaces the stock firmware on the Digium D40, D45, D50, D60, D62, D65, D70, and D80 desk phones, and on the Grandstream HT502, HT503, GXW4004, and GXW4008 analog telephone adapters (ATAs).  Open Desk Phone can be installed as an ordinary firmware update over stock firmware.  Open Desk Phone is not affiliated with or endorsed by Digium, Sangoma, or Grandstream.
 
 On Asterisk, phones can be provisioned over DPMA.  Open Desk Phone includes an [open-source DPMA re-write](#open-dpma) in this repository.  Without DPMA provisioning, Open Desk Phone can work like a standard SIP phone, with accounts added in the web interface.
 
 ## Install
+
+### Desk phones
 
 Put the `.eff` file for each phone model from [Releases](https://github.com/jackrosenthal/opendeskphone/releases) where phones download firmware (`file_url_prefix`), and add a firmware entry for each model to `res_digium_phone.conf`:
 
@@ -50,6 +56,29 @@ asterisk -rx 'digium_phones reconfigure all'
 ```
 
 Phones install Open Desk Phone when they fetch the new configuration.  A D80 on stock firmware installs Open Desk Phone only from [Open DPMA](#open-dpma), which must reach the phone's web server on TCP port 80.
+
+### ATAs
+
+Download `<model>fw.bin` for the ATA's model, e.g., `ht502fw.bin`, from [Releases](https://github.com/jackrosenthal/opendeskphone/releases), and put the file on a web server.  In the stock web interface, at `192.168.2.1` on the LAN port, open **Advanced Settings**, set **Upgrade Via** to HTTP and **Firmware Server Path** to the file's server and directory, then select **Update** and **Reboot**.
+
+To provision ATAs, use [Open DPMA](#open-dpma); the original DPMA module does not serve ATAs.  Add a phone section with the ATA's MAC address:
+
+```ini
+[fw-ht502]
+type=firmware
+model=HT502
+version=3.2.0
+file=ht502fw.bin
+
+[lobby-ata]
+type=phone
+mac=000b82000001
+line=2001
+line=2002
+firmware=fw-ht502
+```
+
+To go back to stock firmware, upload Grandstream's firmware file for the model on the **System** page of the ATA's web interface.  See [ATA installation](https://opendeskphone.org/#ata-installation) for the details.
 
 ## Open DPMA
 

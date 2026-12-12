@@ -1,10 +1,10 @@
 ---
-title: "odp-smol on the HT502"
+title: "odp-smol on the ATAs"
 ---
 
-odp-smol is the bare-metal operating system that runs Open Desk Phone on the Grandstream HT502, a two-line analog telephone adapter, where the D-series phones run Linux.  The application is the shared code that the D-series firmware also runs: the FXS lines register with Asterisk through the shared SIP user agent, the settings come from Open DPMA (the official DPMA does not serve them), and the web interface is the shared one.  odp-smol supplies what Linux supplies on the phones: the network stack, the settings storage on flash, the boot chain, firmware installs, and recovery.
+odp-smol is the bare-metal operating system that runs Open Desk Phone on the Grandstream HT502, HT503, GXW4004, and GXW4008 analog telephone adapters, where the D-series phones run Linux.  The application is the shared code that the D-series firmware also runs: the FXS lines register with Asterisk through the shared SIP user agent, the settings come from Open DPMA (the official DPMA does not serve them), and the web interface is the shared one.  odp-smol supplies what Linux supplies on the phones: the network stack, the settings storage on flash, the boot chain, firmware installs, and recovery.
 
-The board crate, `smol/boards/ht5xx`, also builds for the HT503, GXW4004, and GXW4008, which share the HT502's board: a Cargo feature, `ht502`, `ht503`, `gxw4004`, or `gxw4008`, chooses the model, and each model's firmware file is named after the model, e.g., `gxw4004fw.bin`.  A build refuses another model's files, and on another model's board runs only the recovery web interface.
+The board crate, `smol/boards/ht5xx`, builds for all four, which share the HT502's board: a Cargo feature, `ht502`, `ht503`, `gxw4004`, or `gxw4008`, chooses the model, and each model's firmware file is named after the model, e.g., `gxw4004fw.bin`.  A build refuses another model's files, and on another model's board runs only the recovery web interface.
 
 The HT503, GXW4004, and GXW4008 have a lifeline relay: while no account has been registered for 3 s, the relay hands FXS port 1 to the PSTN jack.
 
@@ -115,7 +115,7 @@ On the first boot after the install over stock firmware, stock U-Boot starts the
 
 ## Stock firmware
 
-Grandstream's `ht502fw.bin` for the HT502 takes the board back to stock firmware, through the **System** page or as the firmware that the DPMA server offers.  odp-smol checks the whole file, holding the file in RAM, before the first erase.  An upload then waits for **Install**, which writes each stock partition, replaces boot0 with stock U-Boot, erases odp-smol's settings, and reboots into stock.  Open DPMA offers a stock file from its `file_directory`; the device reads the whole file to compare before the install.
+Grandstream's firmware file for the model, e.g., `ht502fw.bin` for the HT502, takes the board back to stock firmware, through the **System** page or as the firmware that the DPMA server offers.  odp-smol checks the whole file, holding the file in RAM, before the first erase.  An upload then waits for **Install**, which writes each stock partition, replaces boot0 with stock U-Boot, erases odp-smol's settings, and reboots into stock.  Open DPMA offers a stock file from its `file_directory`; the device reads the whole file to compare before the install.
 
 A power cut while the core partition is written leaves a board that waits for a golden image over the console (see [Recovery](#recovery)).  A power cut during the last write, of stock U-Boot, leaves a board that does not boot.
 
@@ -127,7 +127,7 @@ The ATA sends the events with every codec, when the far end's SDP lists event 12
 
 ## Metrics
 
-`GET /metrics` serves the phones' [Prometheus metrics](diagnostics.md#metrics), without a login, on port 80 and over HTTPS.  The HT502 reports the metrics that the HT502 measures; the WAN jack is `port="lan"` and the LAN jack is `port="pc"`.  `process_cpu_seconds_total` counts the time the CPU is not asleep waiting for work, so the counter's rate is the CPU load.  To turn the endpoint off, use the **Prometheus metrics** switch in the **Logging** card of the **System** page, or `set access.metrics_enabled false` on the console.
+`GET /metrics` serves the phones' [Prometheus metrics](diagnostics.md#metrics), without a login, on port 80 and over HTTPS.  The ATA reports the metrics that the ATA measures; the WAN jack is `port="lan"` and the LAN jack is `port="pc"`.  `process_cpu_seconds_total` counts the time the CPU is not asleep waiting for work, so the counter's rate is the CPU load.  To turn the endpoint off, use the **Prometheus metrics** switch in the **Logging** card of the **System** page, or `set access.metrics_enabled false` on the console.
 
 ## Recovery
 
