@@ -1,29 +1,36 @@
-//! Builds the 3D models of the D40, D50, D60, D65, D70, and D80 that the
-//! documentation's homepage turns: one binary glTF file per model, and
-//! `models.json`, which lists the models in the order the page shows them.
+//! Builds the 3D models of the D40, D50, D60, D65, D70, and D80 phones and
+//! of the HT502, HT503, GXW4004, and GXW4008 ATAs that the documentation's
+//! homepage turns: one binary glTF file per model, and `models.json`, which
+//! lists the models in the order the page shows them.
 //!
 //!     cargo run --release -- [--out <dir>]
 //!
 //! The output directory is `docs/public/phones/` by default, which the
-//! documentation site serves at `/phones/`.  Each model
-//! carries the firmware's idle screen on the model's display, drawn by the
+//! documentation site serves at `/phones/`.  Each phone
+//! carries the firmware's idle screen on the phone's display, drawn by the
 //! phone's own UI on the HAL simulator, and the key legends, drawn with
 //! the repository's Roboto Bold.
 
+mod ata;
 mod geom;
 mod gltf;
 mod legends;
+mod model;
 mod panel;
 mod phone;
 mod screens;
 
+use ata::Ata;
 use clap::Parser;
+use model::png;
 use panel::{ModelId, Panel};
 use serde_json::json;
 use std::path::{Path, PathBuf};
 
 #[derive(Parser)]
-#[command(about = "Builds the 3D models of the phones for the documentation's homepage")]
+#[command(
+    about = "Builds the 3D models of the phones and the ATAs for the documentation's homepage"
+)]
 struct Args {
     /// Where to write the models (default: the repository's docs/public/phones).
     #[arg(long)]
@@ -37,23 +44,6 @@ const LEGEND_PX: f64 = 4.0;
 
 fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
-
-fn png(width: u32, height: u32, rgba: bool, pixels: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    let mut enc = png::Encoder::new(&mut out, width, height);
-    enc.set_color(if rgba {
-        png::ColorType::Rgba
-    } else {
-        png::ColorType::Rgb
-    });
-    enc.set_depth(png::BitDepth::Eight);
-    enc.set_compression(png::Compression::High);
-    enc.write_header()
-        .unwrap()
-        .write_image_data(pixels)
-        .unwrap();
-    out
 }
 
 /// A gray display's picture as the LCD shows the picture: black is the
@@ -133,7 +123,7 @@ fn rocker_png(p: &Panel, fonts: &Path) -> Result<Option<Vec<u8>>, String> {
     let px = |v: f64| (v * LEGEND_PX).round() as usize;
     let (x0, y0) = (px(k.cx - k.w / 2.0 - ex0), px(k.cy - k.h / 2.0 - ey0));
     let (w, h) = (px(k.w), px(k.h));
-    let silver = phone::srgb_bytes([0.66, 0.68, 0.70]);
+    let silver = model::srgb_bytes([0.66, 0.68, 0.70]);
     let mut out = Vec::with_capacity(w * h * 3);
     for y in y0..y0 + h {
         for x in x0..x0 + w {
@@ -145,6 +135,29 @@ fn rocker_png(p: &Panel, fonts: &Path) -> Result<Option<Vec<u8>>, String> {
         }
     }
     Ok(Some(png(w as u32, h as u32, false, &out)))
+}
+
+/// Writes the model's glTF file into `out` and the model's entry for
+/// models.json into `list`.
+fn write(
+    out: &Path,
+    name: &str,
+    m: &model::Model,
+    list: &mut Vec<serde_json::Value>,
+) -> Result<(), String> {
+    let glb = gltf::write(m, name);
+    let file = format!("{}.glb", name.to_lowercase());
+    std::fs::write(out.join(&file), &glb.bytes).map_err(|e| format!("{file}: {e}"))?;
+    let triangles: usize = m.parts.iter().map(|(_, mesh)| mesh.idx.len() / 3).sum();
+    println!(
+        "{name}: {file} ({} KiB, {triangles} triangles), {:.0} mm across the turn, {:.0} mm high",
+        glb.bytes.len() / 1024,
+        glb.radius * 2000.0,
+        glb.height * 1000.0
+    );
+    let r = |v: f64| (v * 1e5).round() / 1e5;
+    list.push(json!({"model": name, "file": file, "box": glb.bounds.map(r)}));
+    Ok(())
 }
 
 fn main() -> Result<(), String> {
@@ -170,21 +183,10 @@ fn main() -> Result<(), String> {
             screen: screen_png(model, &shots.main),
             side_screen: shots.side.as_ref().map(|s| screen_png(model, s)),
         };
-        let m = phone::build(&p, tex);
-        let glb = gltf::write(&m, model.name());
-        let file = format!("{}.glb", model.name().to_lowercase());
-        std::fs::write(out.join(&file), &glb.bytes).map_err(|e| format!("{file}: {e}"))?;
-        let triangles: usize = m.parts.iter().map(|(_, mesh)| mesh.idx.len() / 3).sum();
-        println!(
-            "{}: {} ({} KiB, {triangles} triangles), {:.0} mm across the turn, {:.0} mm high",
-            model.name(),
-            file,
-            glb.bytes.len() / 1024,
-            glb.radius * 2000.0,
-            glb.height * 1000.0
-        );
-        let r = |v: f64| (v * 1e5).round() / 1e5;
-        list.push(json!({"model": model.name(), "file": file, "box": glb.bounds.map(r)}));
+        write(&out, model.name(), &phone::build(&p, tex), &mut list)?;
+    }
+    for a in Ata::ALL {
+        write(&out, a.name(), &ata::build(a, &fonts)?, &mut list)?;
     }
     let manifest = json!({"models": list, "still": DEFAULT.name()});
     std::fs::write(

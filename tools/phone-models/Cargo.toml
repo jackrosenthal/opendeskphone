@@ -5,7 +5,7 @@ edition = "2024"
 license = "GPL-2.0-or-later"
 authors = ["Jack Rosenthal <jack@rosenth.al>"]
 publish = false
-description = "Host tool: builds the 3D models of the phones that the documentation's homepage shows"
+description = "Host tool: builds the 3D models of the phones and the ATAs that the documentation's homepage shows"
 
 # A workspace of its own, like apps/: the tool is outside the firmware's
 # workspace, so the tool's dependencies do not enter the firmware's

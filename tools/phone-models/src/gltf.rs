@@ -9,7 +9,7 @@
 //! centered on the y axis, the axis the homepage turns the model around.
 
 use crate::geom::{Mesh, V3, v3};
-use crate::phone::{Model, to_world};
+use crate::model::Model;
 use serde_json::{Value, json};
 
 pub struct Glb {
@@ -113,7 +113,7 @@ pub fn write(model: &Model, name: &str) -> Glb {
     // Every part in glTF's frame, merged by material.
     let mut merged: Vec<Mesh> = vec![Mesh::default(); model.materials.len()];
     for (m, mesh) in &model.parts {
-        merged[*m].append(&mesh.clone().map(|v| gl(to_world(v))));
+        merged[*m].append(&mesh.clone().map(gl));
     }
     let desk_y = model.desk_z * 0.001;
     let (mut lo, mut hi) = (
@@ -235,10 +235,16 @@ pub fn write(model: &Model, name: &str) -> Glb {
                     json!({"clearcoatFactor": m.coat, "clearcoatRoughnessFactor": 0.05}),
                 );
             }
-            if m.alpha < 1.0 || m.name == "legends" {
+            if m.specular != 1.0 {
+                ext.insert(
+                    "KHR_materials_specular".into(),
+                    json!({"specularFactor": m.specular}),
+                );
+            }
+            if m.alpha < 1.0 || m.print {
                 v["alphaMode"] = json!("BLEND");
             }
-            if !m.casts_shadow {
+            if m.print {
                 v["extras"] = json!({"castShadow": false});
             }
             for k in ext.keys() {

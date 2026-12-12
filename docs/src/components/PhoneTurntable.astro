@@ -1,6 +1,6 @@
 ---
-// The homepage's phone turntable: src/scripts/turntable.ts draws the phones
-// (public/phones/, built by tools/phone-models) in the box.
+// The homepage's turntable: src/scripts/turntable.ts draws the phones and
+// the ATAs (public/phones/, built by tools/phone-models) in the box.
 const models = `${import.meta.env.BASE_URL.replace(/\/?$/, "/")}phones/`;
 ---
 
@@ -8,7 +8,7 @@ const models = `${import.meta.env.BASE_URL.replace(/\/?$/, "/")}phones/`;
   class="phone-turntable"
   data-models={models}
   role="img"
-  aria-label="Digium D40, D50, D60, D65, D70, and D80 desk phones running Open Desk Phone, turning one after another"
+  aria-label="Digium D40, D50, D60, D65, D70, and D80 desk phones and Grandstream HT502 and GXW4008 analog telephone adapters running Open Desk Phone, turning one after another"
 >
 </div>
 

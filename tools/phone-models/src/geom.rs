@@ -301,6 +301,12 @@ pub fn arched(x: f64, y: f64, w: f64, h: f64, r: f64, a: f64, n: usize) -> Vec<P
 /// with both rims rounded: a quarter circle of radius `bevel` in `segs`
 /// segments.  A corner sharper than 40 degrees keeps a sharp edge.
 pub fn prism(pts: &[P2], z0: f64, z1: f64, bevel: f64, segs: usize) -> Mesh {
+    prism2(pts, z0, z1, [bevel, bevel], segs)
+}
+
+/// `prism` with the bottom rim rounded by `bevel[0]` and the top rim by
+/// `bevel[1]`.
+pub fn prism2(pts: &[P2], z0: f64, z1: f64, bevel: [f64; 2], segs: usize) -> Mesh {
     let pts = ccw(pts);
     let n = pts.len();
     let (mut lo, mut hi) = ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN));
@@ -308,11 +314,12 @@ pub fn prism(pts: &[P2], z0: f64, z1: f64, bevel: f64, segs: usize) -> Mesh {
         lo = (lo.0.min(p.0), lo.1.min(p.1));
         hi = (hi.0.max(p.0), hi.1.max(p.1));
     }
-    let b = bevel
-        .min((z1 - z0) * 0.49)
-        .min((hi.0 - lo.0).min(hi.1 - lo.1) * 0.45)
-        .max(0.0);
-    let segs = if b > 0.0 { segs.max(1) } else { 0 };
+    let [b_lo, b_hi] = bevel.map(|b| {
+        b.min((z1 - z0) * 0.49)
+            .min((hi.0 - lo.0).min(hi.1 - lo.1) * 0.45)
+            .max(0.0)
+    });
+    let segs = segs.max(1);
 
     // Each corner: the outward normal of the edge before and after, and the
     // direction and distance by which a point moves inward per unit inset.
@@ -348,23 +355,32 @@ pub fn prism(pts: &[P2], z0: f64, z1: f64, bevel: f64, segs: usize) -> Mesh {
     // Rings from the bottom cap up to the top cap: (inset, z, horizontal
     // and vertical parts of the normal).
     let mut rings: Vec<(f64, f64, f64, f64)> = Vec::new();
-    if segs == 0 {
-        rings.push((0.0, z0, 1.0, 0.0));
-        rings.push((0.0, z1, 1.0, 0.0));
-    } else {
+    let arc = |k: usize| std::f64::consts::FRAC_PI_2 * k as f64 / segs as f64;
+    if b_lo > 0.0 {
         for k in 0..=segs {
-            let f = std::f64::consts::FRAC_PI_2 * k as f64 / segs as f64;
+            let f = arc(k);
             rings.push((
-                b * (1.0 - f.sin()),
-                z0 + b * (1.0 - f.cos()),
+                b_lo * (1.0 - f.sin()),
+                z0 + b_lo * (1.0 - f.cos()),
                 f.sin(),
                 -f.cos(),
             ));
         }
+    } else {
+        rings.push((0.0, z0, 1.0, 0.0));
+    }
+    if b_hi > 0.0 {
         for k in 0..=segs {
-            let f = std::f64::consts::FRAC_PI_2 * k as f64 / segs as f64;
-            rings.push((b * (1.0 - f.cos()), z1 - b + b * f.sin(), f.cos(), f.sin()));
+            let f = arc(k);
+            rings.push((
+                b_hi * (1.0 - f.cos()),
+                z1 - b_hi + b_hi * f.sin(),
+                f.cos(),
+                f.sin(),
+            ));
         }
+    } else {
+        rings.push((0.0, z1, 1.0, 0.0));
     }
 
     let mut m = Mesh::default();
@@ -407,8 +423,9 @@ pub fn prism(pts: &[P2], z0: f64, z1: f64, bevel: f64, segs: usize) -> Mesh {
         }
     }
     // The caps.
-    let tris = triangulate(&(0..n).map(|i| at(i, b)).collect::<Vec<_>>());
     let cap = |m: &mut Mesh, z: f64, up: bool| {
+        let b = if up { b_hi } else { b_lo };
+        let tris = triangulate(&(0..n).map(|i| at(i, b)).collect::<Vec<_>>());
         let base = m.pos.len() as u32;
         for i in 0..n {
             let (x, y) = at(i, b);

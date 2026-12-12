@@ -10,6 +10,7 @@
 //! across, y toward the back, z up).
 
 use crate::geom::{self, Mesh, P2, V3, v3};
+use crate::model::{Material, Model, mat, srgb};
 use crate::panel::{Fill, Key, NEW_FACE, NEW_UNIT_MM, Panel, Parts};
 use std::f64::consts::PI;
 
@@ -23,82 +24,6 @@ const WING_Z: f64 = -5.0;
 /// The old family's display housing: the housing's surface above the
 /// body's face.
 const HOUSING_Z: f64 = 2.6;
-
-/// A material, as glTF's metallic-roughness model has one; colors are
-/// linear.
-#[derive(Clone)]
-pub struct Material {
-    pub name: String,
-    pub color: [f64; 3],
-    pub alpha: f64,
-    pub rough: f64,
-    pub metal: f64,
-    pub coat: f64,
-    pub emissive: [f64; 3],
-    pub emissive_strength: f64,
-    pub base_texture: Option<usize>,
-    pub emissive_texture: Option<usize>,
-    /// Shadows: false for the legends, which float on the keys.
-    pub casts_shadow: bool,
-}
-
-fn mat(name: &str, color: [f64; 3], rough: f64) -> Material {
-    Material {
-        name: name.into(),
-        color,
-        alpha: 1.0,
-        rough,
-        metal: 0.0,
-        coat: 0.0,
-        emissive: [0.0; 3],
-        emissive_strength: 1.0,
-        base_texture: None,
-        emissive_texture: None,
-        casts_shadow: true,
-    }
-}
-
-impl Material {
-    fn metal(mut self, m: f64) -> Material {
-        self.metal = m;
-        self
-    }
-
-    fn coat(mut self, c: f64) -> Material {
-        self.coat = c;
-        self
-    }
-
-    fn emit(mut self, color: [f64; 3], strength: f64) -> Material {
-        self.emissive = color;
-        self.emissive_strength = strength;
-        self
-    }
-}
-
-/// A color written as #rrggbb, in linear values.
-pub fn srgb(h: &str) -> [f64; 3] {
-    let c = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).unwrap() as f64 / 255.0;
-    [c(1), c(3), c(5)].map(|v| {
-        if v <= 0.04045 {
-            v / 12.92
-        } else {
-            ((v + 0.055) / 1.055).powf(2.4)
-        }
-    })
-}
-
-/// A linear color as sRGB bytes.
-pub fn srgb_bytes(c: [f64; 3]) -> [u8; 3] {
-    c.map(|v| {
-        let s = if v <= 0.0031308 {
-            v * 12.92
-        } else {
-            1.055 * v.powf(1.0 / 2.4) - 0.055
-        };
-        (s.clamp(0.0, 1.0) * 255.0).round() as u8
-    })
-}
 
 /// A picture printed over part of the face: a PNG file, and the box the
 /// picture covers (the panel's units: x0, y0, x1, y1).
@@ -115,15 +40,6 @@ pub struct Textures {
     pub side_screen: Option<Vec<u8>>,
 }
 
-pub struct Model {
-    pub materials: Vec<Material>,
-    pub images: Vec<Vec<u8>>,
-    /// Parts by material, in the model's frame.
-    pub parts: Vec<(usize, Mesh)>,
-    /// The desk's height in the world.
-    pub desk_z: f64,
-}
-
 struct Builder<'a> {
     p: &'a Panel,
     k: f64,
@@ -134,7 +50,7 @@ struct Builder<'a> {
     parts: Vec<(usize, Mesh)>,
 }
 
-pub fn to_world(v: V3) -> V3 {
+fn to_world(v: V3) -> V3 {
     let (s, c) = TILT_DEG.to_radians().sin_cos();
     v3(v.x, v.y * c - v.z * s, v.y * s + v.z * c)
 }
@@ -1038,7 +954,7 @@ pub fn build(p: &Panel, tex: Textures) -> Model {
         b.images.push(png);
         let mut legends = mat("legends", [1.0; 3], 0.6);
         legends.base_texture = Some(b.images.len() - 1);
-        legends.casts_shadow = false;
+        legends.print = true;
         let m_legends = b.material(legends);
         b.plane(
             [ex0, ey0, ex1 - ex0, ey1 - ey0],
@@ -1066,7 +982,11 @@ pub fn build(p: &Panel, tex: Textures) -> Model {
     Model {
         materials: b.materials,
         images: b.images,
-        parts: b.parts,
+        parts: b
+            .parts
+            .into_iter()
+            .map(|(m, mesh)| (m, mesh.map(to_world)))
+            .collect(),
         desk_z,
     }
 }

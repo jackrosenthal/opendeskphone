@@ -1,17 +1,17 @@
-// The homepage's turntable: the phones turn on the page one after another.
-// Each phone turns in from the back, slows almost to a stop as the phone
-// faces the reader, and speeds up again as the phone turns away; while the
-// phone's back is toward the reader, the phone becomes the next phone: the
+// The homepage's turntable: the models turn on the page one after another.
+// Each model turns in from the back, slows almost to a stop as the model
+// faces the reader, and speeds up again as the model turns away; while the
+// model's back is toward the reader, the model becomes the next model: the
 // two turn together and cross-fade, and their sizes meet halfway (through
-// the back of the turn, the leaving phone grows or shrinks toward the size
-// between the two, and the next phone grows or shrinks from that size to
-// its own).  The cross-fade blends two whole pictures, each phone drawn
-// alone with the phone's own shadow, so that neither phone shows through
+// the back of the turn, the leaving model grows or shrinks toward the size
+// between the two, and the next model grows or shrinks from that size to
+// its own).  The cross-fade blends two whole pictures, each model drawn
+// alone with the model's own shadow, so that neither model shows through
 // itself.  The models are glTF files built by
 // tools/phone-models, with models.json, which lists the models in the order
 // they turn; the box's data-models attribute is their directory.  The
-// phones keep their true sizes relative to one another.  With reduced
-// motion, one phone stands still, facing the reader.
+// models keep their true sizes relative to one another.  With reduced
+// motion, one model stands still, facing the reader.
 
 import {
   DirectionalLight,
@@ -42,13 +42,13 @@ interface Manifest {
   still: string;
 }
 
-const TURN = 8; // seconds per phone: one whole turn
+const TURN = 8; // seconds per model: one whole turn
 const DRIFT = 0.05; // the share of the turn's speed that remains facing front
 const ELEVATION = 33; // degrees: the camera looks down at the desk
-const AZIMUTH = -10; // degrees: and from a little to the phone's left
+const AZIMUTH = -10; // degrees: and from a little to the model's left
 const UP = new Vector3(0, 1, 0);
 const BLEND = 0.2; // the share of the turn on each side of the change over which the sizes meet
-const FADE = 0.06; // the share of the turn on each side of the change over which the phones cross-fade
+const FADE = 0.06; // the share of the turn on each side of the change over which the models cross-fade
 
 function smoothstep(a: number, b: number, t: number): number {
   const x = Math.min(1, Math.max(0, (t - a) / (b - a)));
@@ -57,7 +57,7 @@ function smoothstep(a: number, b: number, t: number): number {
 
 /** The turn: from the back (-180 degrees) through the front (0) to the
  * back again.  The angle is an odd polynomial of the turn's progress, so
- * the phone turns fast at the back and slowly at the front. */
+ * the model turns fast at the back and slowly at the front. */
 function angle(progress: number): number {
   const v = 2 * progress - 1;
   return Math.PI * (DRIFT * v + (1 - DRIFT) * v ** 5);
@@ -107,8 +107,8 @@ async function start(root: HTMLElement): Promise<void> {
   desk.receiveShadow = true;
   scene.add(desk);
 
-  // The camera: one distance and lens for every phone, so that the largest
-  // phone stays in the picture all the way around.
+  // The camera: one distance and lens for every model, so that the largest
+  // model stays in the picture all the way around.
   const camera = new PerspectiveCamera(24, 1, 0.05, 20);
   const el = radians(ELEVATION);
   const az = radians(AZIMUTH);
@@ -127,7 +127,7 @@ async function start(root: HTMLElement): Promise<void> {
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
-    // The distance at which every corner of every phone, at every angle of
+    // The distance at which every corner of every model, at every angle of
     // the turn, is in the picture, with a margin.
     const tanV = Math.tan(radians(camera.fov / 2)) * 0.94;
     const tanH = tanV * camera.aspect;
@@ -146,7 +146,7 @@ async function start(root: HTMLElement): Promise<void> {
   };
   const render = () => renderer.render(scene, camera);
 
-  // The cross-fade: each phone drawn alone into a picture of the picture's
+  // The cross-fade: each model drawn alone into a picture of the picture's
   // own, then the two pictures mixed onto the page.
   const pictures = [0, 1].map(() => new WebGLRenderTarget(1, 1, { type: HalfFloatType, samples: 4 }));
   const mix = new ShaderMaterial({
@@ -165,14 +165,14 @@ async function start(root: HTMLElement): Promise<void> {
   mixScene.add(mixQuad);
   const mixCamera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
   const crossFade = (a: Object3D, b: Object3D, k: number) => {
-    for (const [phone, picture] of [
+    for (const [model, picture] of [
       [a, pictures[0]],
       [b, pictures[1]],
     ] as const) {
-      phone.visible = true;
+      model.visible = true;
       renderer.setRenderTarget(picture);
       renderer.render(scene, camera);
-      phone.visible = false;
+      model.visible = false;
     }
     renderer.setRenderTarget(null);
     mix.uniforms.k.value = k;
@@ -220,8 +220,8 @@ async function start(root: HTMLElement): Promise<void> {
     return;
   }
 
-  // The others load while the first turns; every phone stays in the scene,
-  // hidden but for the phones being drawn.
+  // The others load while the first turns; every model stays in the scene,
+  // hidden but for the models being drawn.
   const ready = new Map<number, Object3D>([[index, shown]]);
   for (let i = 0; i < count; i++) {
     void load(i).then((p) => {
@@ -232,23 +232,21 @@ async function start(root: HTMLElement): Promise<void> {
       }
     });
   }
-  // Each model's size along x, y, and z.
-  const size = manifest.models.map(({ box }) => new Vector3(box[3] - box[0], box[4] - box[1], box[5] - box[2]));
+  // Each model's size: the box's diagonal.  The scale is the same along
+  // every axis, so that a flat model meeting a tall one keeps its shape.
+  const size = manifest.models.map(({ box }) => new Vector3(box[3] - box[0], box[4] - box[1], box[5] - box[2]).length());
   /** The scale that gives model `i` the size halfway between models `i`
    * and `j`, at the share `k` of the way there. */
-  const blend = (i: number, j: number, k: number) => {
-    const half = size[i].clone().add(size[j]).multiplyScalar(0.5).divide(size[i]);
-    return new Vector3(1, 1, 1).lerp(half, k);
-  };
-  const pose = (phone: Object3D, progress: number, scale: Vector3) => {
-    phone.rotation.y = angle(progress);
-    phone.scale.copy(scale);
+  const blend = (i: number, j: number, k: number) => 1 + ((size[i] + size[j]) / 2 / size[i] - 1) * k;
+  const pose = (model: Object3D, progress: number, scale: number) => {
+    model.rotation.y = angle(progress);
+    model.scale.setScalar(scale);
   };
   // The model shown before the current one, for the change into the
   // current one.
   let previous = index;
 
-  // The first phone starts a little before facing the reader.
+  // The first model starts a little before facing the reader.
   const origin = performance.now() / 1000 - TURN * 0.42;
   let turns = 0;
   let visible = true;
@@ -258,7 +256,7 @@ async function start(root: HTMLElement): Promise<void> {
     const n = Math.floor(t / TURN);
     if (n > turns) {
       turns = n;
-      // The phone's back is toward the reader: the next phone, once the
+      // The model's back is toward the reader: the next model, once the
       // next has loaded, takes the turntable.
       previous = index;
       if (ready.has((index + 1) % count)) index = (index + 1) % count;
@@ -266,7 +264,7 @@ async function start(root: HTMLElement): Promise<void> {
     const progress = t / TURN - n;
     const current = ready.get(index)!;
     for (const p of ready.values()) p.visible = false;
-    // Near the change, two phones: the leaving one (a) and the coming one
+    // Near the change, two models: the leaving one (a) and the coming one
     // (b), turning together; `k` is how far the cross-fade has gone.
     let a = current;
     let b: Object3D | undefined;

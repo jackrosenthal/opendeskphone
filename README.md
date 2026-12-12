@@ -24,7 +24,7 @@
 </p>
 
 <p align="center">
-  <img alt="The HT502, HT503, GXW4004, and GXW4008 running Open Desk Phone, at their true relative sizes" src=".github/readme/atas.webp">
+  <img alt="The HT502 and GXW4008 running Open Desk Phone, at their true relative sizes" src=".github/readme/atas.webp" width="48%">
 </p>
 
 Open Desk Phone is open-source firmware that replaces the stock firmware on the Digium D40, D45, D50, D60, D62, D65, D70, and D80 desk phones, and on the Grandstream HT502, HT503, GXW4004, and GXW4008 analog telephone adapters (ATAs).  Open Desk Phone can be installed as an ordinary firmware update over stock firmware.  Open Desk Phone is not affiliated with or endorsed by Digium, Sangoma, or Grandstream.

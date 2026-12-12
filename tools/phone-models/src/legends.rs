@@ -214,12 +214,14 @@ pub fn svg(p: &Panel, px_per_unit: f64, rocker: bool) -> String {
     o
 }
 
-/// Draws `svg` with the repository's Roboto Bold.
+/// Draws `svg` with the repository's Roboto Bold and Roboto Regular.
 pub fn rasterize(svg: &str, fonts: &Path) -> Result<Rgba, String> {
     let mut opt = usvg::Options::default();
-    let font = fonts.join("Roboto-Bold.ttf");
-    opt.fontdb_mut()
-        .load_font_data(std::fs::read(&font).map_err(|e| format!("{}: {e}", font.display()))?);
+    for name in ["Roboto-Bold.ttf", "Roboto-Regular.ttf"] {
+        let font = fonts.join(name);
+        opt.fontdb_mut()
+            .load_font_data(std::fs::read(&font).map_err(|e| format!("{}: {e}", font.display()))?);
+    }
     let tree = usvg::Tree::from_str(svg, &opt).map_err(|e| e.to_string())?;
     let size = tree.size().to_int_size();
     let mut pm = tiny_skia::Pixmap::new(size.width(), size.height()).ok_or("an empty picture")?;
