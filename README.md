@@ -67,7 +67,7 @@ To provision ATAs, use [Open DPMA](#open-dpma); the original DPMA module does no
 [fw-ht502]
 type=firmware
 model=HT502
-version=3.2.0
+version=3.3.0
 file=ht502fw.bin
 
 [lobby-ata]

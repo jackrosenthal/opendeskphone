@@ -32,14 +32,14 @@ A power cut during the half-second write leaves a board that does not boot.
 The console is J2 at 115200 8N1.  Without a bootable slot, boot0 prints:
 
 ```
-odp-smol boot0 3.2.0
+odp-smol boot0 3.3.0
 no bootable slot
 loading ADM5120 Linux Kernel(2.4.31)
 1830912 bytes at 0x80002000 in 1274 ms
 starting 0x80192040 at 1351 ms
 ```
 
-Before a slot, boot0 prints the slot, e.g., `slot A, version 3.2.0, seq 1`, in place of the `no bootable slot` and `loading` lines.
+Before a slot, boot0 prints the slot, e.g., `slot A, version 3.3.0, seq 1`, in place of the `no bootable slot` and `loading` lines.
 
 ## Recovery
 
