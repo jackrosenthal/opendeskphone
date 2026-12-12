@@ -1,15 +1,10 @@
 //! The images boot0 starts: an A/B slot ([`odp_smol_image::slot`]), or the
-//! golden image, a legacy uImage at flash 0x20000 as stock U-Boot boots it.
+//! golden image.
 
 use lzma_turbo::{FinishMode, LZMA_ALONE_HEADER_SIZE, LzmaAloneHeader, LzmaDecoder, LzmaProps};
 use odp_smol_image::slot::{HEADER_LEN, SlotHeader};
-use opendeskphone_ht5xx_image::uimage;
 
-use crate::flash;
-
-pub use opendeskphone_ht5xx_image::{GOLDEN_OFFSET, GOLDEN_SIZE};
-/// Images decompress below the allocator's heap.
-pub const RAM_END: u32 = 0x8080_0000;
+use crate::Board;
 
 const CHUNK: usize = 64 * 1024;
 
@@ -18,72 +13,52 @@ const CHUNK: usize = 64 * 1024;
 pub struct Payload<'a> {
     pub load: u32,
     pub entry: u32,
-    lzma: bool,
-    data: &'a [u8],
+    /// LZMA-alone data, else uncompressed.
+    pub lzma: bool,
+    pub data: &'a [u8],
 }
 
 pub struct Golden<'a> {
     pub name: &'a [u8],
-    /// Bytes of the uImage, header included.
+    /// Bytes of the image, header included.
     pub len: usize,
     pub payload: Payload<'a>,
 }
 
-fn kseg0(addr: u32) -> u32 {
-    (addr & 0x1FFF_FFFF) | 0x8000_0000
-}
-
-fn ram(load: u32) -> Result<u32, &'static str> {
-    let load = kseg0(load);
-    match (0x8000_1000..RAM_END).contains(&load) {
+fn ram<B: Board>(load: u32) -> Result<u32, &'static str> {
+    let load = B::load_address(load);
+    match B::RAM.contains(&load) {
         true => Ok(load),
         false => Err("load address outside RAM"),
     }
 }
 
-/// Checks the uImage at the start of `buf`: header, CRCs, and the fields
-/// boot0 relies on.
-pub fn golden(buf: &[u8]) -> Result<Golden<'_>, &'static str> {
-    let (h, data) = uimage::parse(buf).map_err(|e| match e {
-        uimage::Error::Short => "data runs past the partition",
-        uimage::Error::Magic => "no uImage",
-        uimage::Error::HeaderCrc => "bad header CRC",
-        uimage::Error::DataCrc => "bad data CRC",
-    })?;
-    if h.arch != uimage::ARCH_MIPS
-        || h.kind != uimage::TYPE_KERNEL
-        || !matches!(h.comp, uimage::COMP_NONE | uimage::COMP_LZMA)
-    {
-        return Err("not a MIPS kernel image, or not LZMA or uncompressed");
-    }
-    let name = &buf[32..uimage::HEADER_LEN];
-    Ok(Golden {
-        name: &name[..name.iter().position(|&c| c == 0).unwrap_or(name.len())],
-        len: uimage::HEADER_LEN + data.len(),
-        payload: Payload {
-            load: ram(h.load)?,
-            entry: h.entry,
-            lzma: h.comp == uimage::COMP_LZMA,
-            data,
-        },
-    })
+/// The golden image at the start of `buf`, which the board checked.
+pub fn golden<B: Board>(buf: &[u8]) -> Result<Golden<'_>, &'static str> {
+    let mut image = B::golden(buf)?;
+    image.payload.load = ram::<B>(image.payload.load)?;
+    Ok(image)
 }
 
 /// The payload of the slot at flash `start`, whose header
 /// [`odp_smol_image::slot::choose`] checked.
-pub fn slot(start: u32, header: &SlotHeader) -> Result<Payload<'static>, &'static str> {
+pub fn slot<B: Board>(start: u32, header: &SlotHeader) -> Result<Payload<'static>, &'static str> {
     Ok(Payload {
-        load: ram(header.load)?,
+        load: ram::<B>(header.load)?,
         entry: header.entry,
         lzma: header.lzma,
-        data: flash::cached(start + HEADER_LEN as u32, header.len),
+        data: B::flash(start + HEADER_LEN as u32, header.len),
     })
 }
 
 /// Copies or decompresses `payload` to its load address, calling `poll`
 /// between chunks.
-pub fn load(payload: &Payload<'_>, poll: &mut dyn FnMut()) -> Result<usize, &'static str> {
-    let room = (RAM_END - payload.load) as usize;
+pub fn load<B: Board>(
+    payload: &Payload<'_>,
+    poll: &mut dyn FnMut(),
+) -> Result<usize, &'static str> {
+    let room = (B::RAM.end - payload.load) as usize;
+    // SAFETY: `ram` checked the load address; boot0 stays out of `B::RAM`.
     let out = unsafe { core::slice::from_raw_parts_mut(payload.load as *mut u8, room) };
     if !payload.lzma {
         let out = out

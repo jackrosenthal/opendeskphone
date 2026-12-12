@@ -24,13 +24,10 @@ gxw4004 = ["opendeskphone-ht5xx-image/gxw4004"]
 gxw4008 = ["opendeskphone-ht5xx-image/gxw4008"]
 
 [dependencies]
-crc = "3.4"
 critical-section = { version = "1.2", features = ["restore-state-none"] }
-embedded-alloc = { version = "0.7", default-features = false, features = ["llff"] }
 embedded-storage = "0.3.1"
-lzma-turbo = { version = "0.12.2", default-features = false }
+odp-smol-boot0 = { path = "../../../crates/odp-smol-boot0" }
 opendeskphone-ht5xx-image = { path = "../../../crates/opendeskphone-ht5xx-image", default-features = false }
-odp-smol-image = { path = "../../../crates/odp-smol-image", default-features = false }
 
 [build-dependencies]
 toml = { version = "1.2", default-features = false, features = ["std", "parse", "serde"] }

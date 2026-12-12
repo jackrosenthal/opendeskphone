@@ -29,13 +29,6 @@ pub mod time {
     pub fn since(start: u32) -> u32 {
         now().wrapping_sub(start)
     }
-
-    pub fn delay_ms(ms: u32) {
-        let start = now();
-        while since(start) < ms * TICKS_PER_MS {
-            super::wdt::poll();
-        }
-    }
 }
 
 /// The AME8510 supervisor on GPIO7, which resets the board about 1.8 s after
@@ -110,36 +103,6 @@ pub mod uart {
 
     pub fn flush() {
         while rd(FR) & FR_BUSY != 0 {}
-    }
-
-    pub fn puts(s: &str) {
-        for b in s.bytes() {
-            if b == b'\n' {
-                putc(b'\r');
-            }
-            putc(b);
-        }
-    }
-
-    pub fn put_dec(mut v: u32) {
-        let mut buf = [0u8; 10];
-        let mut i = buf.len();
-        loop {
-            i -= 1;
-            buf[i] = b'0' + (v % 10) as u8;
-            v /= 10;
-            if v == 0 {
-                break;
-            }
-        }
-        buf[i..].iter().for_each(|&c| putc(c));
-    }
-
-    pub fn put_hex(v: u32) {
-        puts("0x");
-        for i in (0..8).rev() {
-            putc(b"0123456789abcdef"[(v >> (4 * i)) as usize & 0xF]);
-        }
     }
 }
 

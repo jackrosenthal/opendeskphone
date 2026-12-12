@@ -52,6 +52,7 @@ members = [
     # host.  The SoC support and the firmware binaries are the workspace in
     # smol/.
     "crates/odp-smol-app",
+    "crates/odp-smol-boot0",
     "crates/odp-smol-image",
     "crates/odp-smol-net",
     "crates/odp-smol-nvram",

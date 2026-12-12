@@ -1,0 +1,17 @@
+[package]
+name = "odp-smol-boot0"
+description = "odp-smol: the board-independent part of a first stage: slot and golden image boot, and recovery over XMODEM"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+crc = "3.4"
+embedded-storage = "0.3.1"
+lzma-turbo = { version = "0.12.2", default-features = false }
+odp-smol-image = { path = "../odp-smol-image", default-features = false }
+
+[target.'cfg(target_os = "none")'.dependencies]
+embedded-alloc = { version = "0.7", default-features = false, features = ["llff"] }

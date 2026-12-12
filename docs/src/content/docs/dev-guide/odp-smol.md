@@ -18,6 +18,7 @@ The application is in the shared `opendeskphone-*` crates, e.g., `opendeskphone-
 | `crates/odp-smol-net` | The IPv4 network stack on smoltcp, with DHCP, DNS, mDNS, and SNTP |
 | `crates/odp-smol-nvram` | The settings store's records on NOR flash |
 | `crates/odp-smol-image` | The A/B slot format, slot choice, and updater |
+| `crates/odp-smol-boot0` | The board-independent part of boot0: slot and golden image boot, and recovery over XMODEM |
 | `crates/odp-smol-sim` | The firmware on the host, with simulated lines, for tests |
 | `smol/chips/adm5120` | The ADM5120 SoC |
 | `smol/boards/ht5xx` | The HT5xx board's drivers and firmware binaries |

@@ -1570,6 +1570,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "odp-smol-boot0"
+version = "3.2.0"
+dependencies = [
+ "crc",
+ "embedded-alloc",
+ "embedded-storage",
+ "lzma-turbo",
+ "odp-smol-image",
+]
+
+[[package]]
 name = "odp-smol-ht5xx"
 version = "0.0.0"
 dependencies = [
@@ -1604,12 +1615,9 @@ dependencies = [
 name = "odp-smol-ht5xx-boot0"
 version = "0.0.0"
 dependencies = [
- "crc",
  "critical-section",
- "embedded-alloc",
  "embedded-storage",
- "lzma-turbo",
- "odp-smol-image",
+ "odp-smol-boot0",
  "opendeskphone-ht5xx-image",
  "toml",
 ]
