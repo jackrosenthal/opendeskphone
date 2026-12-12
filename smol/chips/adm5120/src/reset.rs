@@ -10,9 +10,7 @@ pub fn set_hook(hook: fn()) {
     HOOK.store(hook as usize, Ordering::Relaxed);
 }
 
-/// Disables the switch ports, runs the hook, stops the watchdog feed, and
-/// waits for the supervisor; writes SOFT_RESET if the board is still
-/// running after 3 s.
+/// Disables the switch ports, runs the hook, then [`wait_for_reset`].
 pub fn reset() -> ! {
     unsafe { crate::cp0::set_status(crate::cp0::status() & !crate::cp0::STATUS_IE) };
     switch::quiesce();
@@ -21,6 +19,12 @@ pub fn reset() -> ! {
         let hook: fn() = unsafe { core::mem::transmute(hook) };
         hook();
     }
+    wait_for_reset()
+}
+
+/// Stops the watchdog feed and waits for the supervisor; writes SOFT_RESET
+/// if the board is still running after 3 s.
+pub fn wait_for_reset() -> ! {
     watchdog::stop();
     for _ in 0..30 {
         timer::delay_us(100_000);

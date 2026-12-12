@@ -1615,8 +1615,8 @@ dependencies = [
 name = "odp-smol-ht5xx-boot0"
 version = "0.0.0"
 dependencies = [
- "critical-section",
  "embedded-storage",
+ "odp-smol-adm5120",
  "odp-smol-boot0",
  "opendeskphone-ht5xx-image",
  "toml",

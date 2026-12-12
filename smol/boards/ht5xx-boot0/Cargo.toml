@@ -7,10 +7,6 @@ authors.workspace = true
 publish = false
 default-run = "odp-smol-ht5xx-boot0"
 
-[lib]
-test = false
-bench = false
-
 [[bin]]
 name = "odp-smol-ht5xx-boot0"
 test = false
@@ -24,8 +20,8 @@ gxw4004 = ["opendeskphone-ht5xx-image/gxw4004"]
 gxw4008 = ["opendeskphone-ht5xx-image/gxw4008"]
 
 [dependencies]
-critical-section = { version = "1.2", features = ["restore-state-none"] }
 embedded-storage = "0.3.1"
+odp-smol-adm5120 = { path = "../../chips/adm5120", default-features = false }
 odp-smol-boot0 = { path = "../../../crates/odp-smol-boot0" }
 opendeskphone-ht5xx-image = { path = "../../../crates/opendeskphone-ht5xx-image", default-features = false }
 

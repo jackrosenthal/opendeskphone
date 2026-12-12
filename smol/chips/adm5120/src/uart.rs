@@ -1,5 +1,5 @@
-//! UART0 (PL010-compatible) console: interrupt-driven TX and RX rings and
-//! the `log` backend.
+//! UART0 (PL010-compatible) console: interrupt-driven TX and RX rings, the
+//! `log` backend, and polled access for code without interrupts.
 
 use core::cell::RefCell;
 use core::fmt::{self, Write};
@@ -36,12 +36,16 @@ static TX: Mutex<RefCell<Deque<u8, 4096>>> = Mutex::new(RefCell::new(Deque::new(
 static RX: Mutex<RefCell<Deque<u8, 256>>> = Mutex::new(RefCell::new(Deque::new()));
 static RX_WAKER: AtomicWaker = AtomicWaker::new();
 
-pub(crate) unsafe fn init() {
+fn configure(cr: u32) {
     regs::write(CR, 0);
     regs::write(LCRM, DIVISOR >> 8);
     regs::write(LCRL, DIVISOR & 0xFF);
     regs::write(LCRH, LCRH_8N1_FIFO);
-    regs::write(CR, CR_UARTEN | CR_RIE | CR_RTIE);
+    regs::write(CR, cr);
+}
+
+pub(crate) unsafe fn init() {
+    configure(CR_UARTEN | CR_RIE | CR_RTIE);
     intc::set_handler(intc::UART0, isr);
     intc::enable(intc::UART0);
 }
@@ -167,7 +171,7 @@ impl PanicWriter {
     }
 
     pub fn flush(&self) {
-        while regs::read(FR) & (FR_TXFE | FR_BUSY) != FR_TXFE {}
+        flush();
     }
 }
 
@@ -177,9 +181,26 @@ impl Default for PanicWriter {
     }
 }
 
-fn put(b: u8) {
+/// Sets UART0 up for [`put`], [`try_get`], and [`flush`], without
+/// interrupts.
+pub fn init_polled() {
+    configure(CR_UARTEN);
+}
+
+/// Writes a byte straight to the FIFO, waiting for room.
+pub fn put(b: u8) {
     while regs::read(FR) & FR_TXFF != 0 {}
     regs::write(DR, b as u32);
+}
+
+/// A byte straight from the FIFO, without interrupts.
+pub fn try_get() -> Option<u8> {
+    (regs::read(FR) & FR_RXFE == 0).then(|| regs::read(DR) as u8)
+}
+
+/// Waits until the FIFO and the shift register are empty.
+pub fn flush() {
+    while regs::read(FR) & (FR_TXFE | FR_BUSY) != FR_TXFE {}
 }
 
 impl Write for PanicWriter {

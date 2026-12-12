@@ -11,7 +11,9 @@ use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 use core::cell::Cell;
 use critical_section::Mutex;
 
-use crate::{regs, timer, worker};
+#[cfg(feature = "rt")]
+use crate::worker;
+use crate::{regs, timer};
 
 const STALL_MS: u32 = 8000;
 
@@ -37,7 +39,7 @@ static SEEN: Mutex<Seen> = Mutex::new(Seen {
 /// feeds with [`feed`] until [`crate::init`] starts the timer.
 pub fn arm(gpio: u8) {
     PIN.store(gpio, Ordering::Relaxed);
-    critical_section::with(|_| regs::modify(regs::GPIO_CONF0, |v| v | 1 << (16 + gpio)));
+    set_wdi_output(true);
     FEEDING.store(true, Ordering::Relaxed);
     feed();
 }
@@ -63,10 +65,30 @@ pub fn feed_early() {
     }
 }
 
-/// Stops feeding for good; the supervisor resets the board about 1.8 s
-/// later.
+/// Stops feeding for good, and drives WDI if [`release`] floated it; the
+/// supervisor resets the board about 1.8 s later.
 pub fn stop() {
     FEEDING.store(false, Ordering::Relaxed);
+    set_wdi_output(true);
+}
+
+/// Feeds once more, then stops feeding and floats WDI, so that the
+/// supervisor idles until the next [`arm`] or [`stop`].
+pub fn release() {
+    feed();
+    FEEDING.store(false, Ordering::Relaxed);
+    set_wdi_output(false);
+}
+
+fn set_wdi_output(on: bool) {
+    let pin = PIN.load(Ordering::Relaxed);
+    if pin > 7 {
+        return;
+    }
+    let oe = 1 << (16 + pin);
+    critical_section::with(|_| {
+        regs::modify(regs::GPIO_CONF0, |v| if on { v | oe } else { v & !oe })
+    });
 }
 
 /// Marks one pass of the idle loop.
@@ -74,6 +96,7 @@ pub fn alive() {
     LIVENESS.fetch_add(1, Ordering::Relaxed);
 }
 
+#[cfg(feature = "rt")]
 pub(crate) fn tick(now_ms: u32) {
     TIMER_FEEDS.store(true, Ordering::Relaxed);
     if worker::running() {

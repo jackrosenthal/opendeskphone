@@ -11,7 +11,9 @@ use embedded_storage::nor_flash::{
     ErrorType, MultiwriteNorFlash, NorFlash, NorFlashErrorKind, ReadNorFlash,
 };
 
-use crate::soc::{time, wdt};
+use odp_smol_boot0::Hal;
+
+use crate::Ht5xx;
 
 pub const SIZE: u32 = 0x40_0000;
 const KSEG1: usize = 0xBFC0_0000;
@@ -54,7 +56,8 @@ pub fn sector_size(off: u32) -> u32 {
 }
 
 /// `len` bytes at `off`, read through the cached KSEG0 window.  Flash
-/// written since the last [`crate::soc::cache::flush_all`] may read stale.
+/// written since the last [`odp_smol_adm5120::cache::flush_all`] may read
+/// stale.
 pub fn cached(off: u32, len: u32) -> &'static [u8] {
     assert!(off.checked_add(len).is_some_and(|e| e <= SIZE));
     unsafe { core::slice::from_raw_parts((KSEG0 + off as usize) as *const u8, len as usize) }
@@ -95,21 +98,21 @@ fn check_writable() -> Result<(), Error> {
 /// cell.  A status bit in `fail` (DQ5 timeout, DQ1 buffer abort) or a timeout
 /// fails the operation and resets the chip.
 fn wait(off: u32, want: u16, fail: u16, ms: u32) -> bool {
-    let start = time::now();
+    let start = Ht5xx::ticks();
     loop {
         let v = rd(off);
         if v == want && rd(off) == want {
             return true;
         }
         if v & fail != 0 && rd(off) & fail != 0 && rd(off) != want
-            || time::since(start) > ms * time::TICKS_PER_MS
+            || Ht5xx::since(start) > ms * Ht5xx::ticks_per_ms()
         {
             unlock();
             wr(0xAAA, 0xF0);
             wr(0, 0xF0);
             return false;
         }
-        wdt::poll();
+        Ht5xx::poll_watchdog();
     }
 }
 
@@ -204,10 +207,6 @@ impl Partition {
         Self { start, len }
     }
 
-    pub fn start(&self) -> u32 {
-        self.start
-    }
-
     fn span(&self, off: u32, len: usize) -> Result<u32, Error> {
         match off.checked_add(len as u32) {
             Some(end) if end <= self.len => Ok(self.start + off),
@@ -241,14 +240,14 @@ impl NorFlash for Partition {
     fn erase(&mut self, from: u32, to: u32) -> Result<(), Error> {
         let at = self.span(from, to.saturating_sub(from) as usize)?;
         let result = erase(at, self.start + to);
-        crate::soc::cache::flush_all();
+        odp_smol_adm5120::cache::flush_all();
         result
     }
 
     fn write(&mut self, off: u32, bytes: &[u8]) -> Result<(), Error> {
         let at = self.span(off, bytes.len())?;
         let result = program(at, bytes);
-        crate::soc::cache::flush_all();
+        odp_smol_adm5120::cache::flush_all();
         result
     }
 }

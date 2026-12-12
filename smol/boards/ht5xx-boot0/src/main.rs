@@ -2,47 +2,43 @@
 #![no_main]
 #![feature(asm_experimental_arch)]
 
+mod flash;
 mod start;
 
 use core::arch::asm;
 use core::ops::Range;
 
+use odp_smol_adm5120::{cache, cp0, reset, timer, uart, watchdog};
 use odp_smol_boot0::{Board, FlashError, Golden, Hal, Payload};
-use odp_smol_ht5xx_boot0::flash;
-use odp_smol_ht5xx_boot0::soc::{self, cache, time, uart, wdt};
 use opendeskphone_ht5xx_image::{
     FLASH_IDS, GOLDEN_OFFSET, GOLDEN_SIZE, MODEL, SLOT_SIZE, SLOTS, factory, gs, uimage,
 };
 
-struct Uniprocessor;
-critical_section::set_impl!(Uniprocessor);
-// boot0 runs with interrupts disabled throughout.
-unsafe impl critical_section::Impl for Uniprocessor {
-    unsafe fn acquire() {}
-    unsafe fn release(_: ()) {}
-}
+/// GPIO7 drives WDI of the AME8510 supervisor, which resets the board about
+/// 1.8 s after the last WDI edge while GPIO7 drives WDI.
+const WATCHDOG_GPIO: u8 = 7;
 
 struct Ht5xx;
 
 impl Hal for Ht5xx {
     fn ticks() -> u32 {
-        time::now()
+        cp0::count()
     }
 
     fn ticks_per_ms() -> u32 {
-        time::TICKS_PER_MS
+        timer::counts_per_ms()
     }
 
     fn feed_watchdog() {
-        wdt::feed();
+        watchdog::feed();
     }
 
     fn putc(c: u8) {
-        uart::putc(c);
+        uart::put(c);
     }
 
     fn try_getc() -> Option<u8> {
-        uart::try_getc()
+        uart::try_get()
     }
 }
 
@@ -138,7 +134,7 @@ unsafe impl Board for Ht5xx {
     fn start(entry: u32, a0: u32, a1: u32) -> ! {
         uart::flush();
         cache::flush_all();
-        wdt::release();
+        watchdog::release();
         unsafe {
             asm!(
                 "mtc0 $8, $12",
@@ -154,15 +150,17 @@ unsafe impl Board for Ht5xx {
         }
     }
 
+    /// Through the watchdog, as stock Linux does.
     fn reset() -> ! {
-        soc::reset()
+        uart::flush();
+        reset::wait_for_reset()
     }
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn boot0_main() -> ! {
-    wdt::feed();
-    uart::init();
+    watchdog::arm(WATCHDOG_GPIO);
+    uart::init_polled();
     // From the identification block (see opendeskphone_ht5xx_image::boot0).
     odp_smol_boot0::run::<Ht5xx>(start::id_version())
 }
@@ -189,7 +187,7 @@ extern "C" fn boot0_exception() -> ! {
     Ht5xx::puts(" badvaddr ");
     Ht5xx::put_hex(badvaddr);
     Ht5xx::puts("\n");
-    soc::reset()
+    Ht5xx::reset()
 }
 
 #[panic_handler]

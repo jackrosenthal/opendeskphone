@@ -1,8 +1,10 @@
-//! Cache maintenance by address.
+//! Cache maintenance, by address or of the whole cache.
 
 use core::arch::asm;
 
 use crate::cp0;
+
+const KSEG0: usize = 0x8000_0000;
 
 fn line(shift: u32) -> usize {
     match (cp0::config1() >> shift) & 7 {
@@ -48,4 +50,25 @@ pub fn invalidate_icache(start: usize, len: usize) {
 pub fn sync_icache(start: usize, len: usize) {
     flush_dcache(start, len);
     invalidate_icache(start, len);
+}
+
+/// Size in bytes of the cache whose line size field is at `shift`.
+fn size(shift: u32) -> usize {
+    let config1 = cp0::config1();
+    let sets = 64 << ((config1 >> (shift + 3)) & 7);
+    let ways = ((config1 >> (shift - 3)) & 7) as usize + 1;
+    line(shift) * sets * ways
+}
+
+/// Writes back and invalidates the whole data cache, then invalidates the
+/// whole instruction cache, e.g., before jumping to code that was copied
+/// through KSEG0.
+pub fn flush_all() {
+    each_line(KSEG0, size(10), line(10), |a| unsafe {
+        asm!("cache 0x01, 0({0})", in(reg) a, options(nostack));
+    });
+    unsafe { asm!("sync", options(nostack)) };
+    each_line(KSEG0, size(19), line(19), |a| unsafe {
+        asm!("cache 0x00, 0({0})", in(reg) a, options(nostack));
+    });
 }

@@ -7,7 +7,7 @@ use core::task::Waker;
 use critical_section::Mutex;
 use embassy_time_queue_utils::Queue;
 
-use crate::{cp0, regs, watchdog};
+use crate::{cp0, regs};
 
 /// CP0 count ticks per millisecond; the count runs at half the CPU clock.
 pub fn counts_per_ms() -> u32 {
@@ -53,6 +53,7 @@ pub fn now_ms() -> u64 {
     critical_section::with(|cs| STATE.borrow(cs).ticks.get())
 }
 
+#[cfg(feature = "rt")]
 pub(crate) fn isr() {
     critical_section::with(|cs| {
         let s = STATE.borrow(cs);
@@ -72,7 +73,7 @@ pub(crate) fn isr() {
         s.next_compare.set(next);
         s.ticks.set(ticks);
         if ticks % 10 == 0 {
-            watchdog::tick(ticks as u32);
+            crate::watchdog::tick(ticks as u32);
         }
         if ticks >= s.next_alarm.get() {
             s.next_alarm
