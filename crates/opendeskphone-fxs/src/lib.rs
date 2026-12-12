@@ -96,11 +96,45 @@ pub enum FaxPumpEvent {
     Error,
 }
 
+/// A coin that a coin telephone's deposit tone stands for: bursts of
+/// 1700 Hz and 2200 Hz together, one 66 ms burst for a nickel, two 66 ms
+/// bursts 66 ms apart for a dime, and five 33 ms bursts 33 ms apart for a
+/// quarter.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Coin {
+    Nickel,
+    Dime,
+    Quarter,
+}
+
+impl Coin {
+    pub fn cents(self) -> u8 {
+        match self {
+            Coin::Nickel => 5,
+            Coin::Dime => 10,
+            Coin::Quarter => 25,
+        }
+    }
+
+    /// The bursts of the deposit tone, and the length of each and of the
+    /// gaps between them in ms.
+    pub fn bursts(self) -> (u8, u16) {
+        match self {
+            Coin::Nickel => (1, 66),
+            Coin::Dime => (2, 66),
+            Coin::Quarter => (5, 33),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct MediaConfig {
     pub codec: Codec,
     pub payload_type: u8,
     pub telephone_event_pt: Option<u8>,
+    /// Detect coin deposit tones on the line, for
+    /// [`LineMedia::coin_deposit`].
+    pub coin_events: bool,
     pub ptime_ms: u8,
     pub ssrc: u32,
     pub mode: MediaMode,
@@ -184,6 +218,24 @@ pub trait LineMedia {
             0 => self.recv_rtp(line, buf).await,
             _ => core::future::pending().await,
         }
+    }
+
+    /// Starts RFC 4733 event `event` for `ms` in the stream of `leg`, with
+    /// the stream's telephone-event payload type.
+    async fn send_event(
+        &self,
+        _line: Line,
+        _leg: u8,
+        _event: u8,
+        _ms: u16,
+    ) -> Result<(), MediaError> {
+        Err(MediaError)
+    }
+
+    /// The next coin deposit tone on the line's signal, while leg 0's
+    /// media detects them; never resolves without a detector.
+    async fn coin_deposit(&self, _line: Line) -> Coin {
+        core::future::pending().await
     }
 
     /// The fastest modulation of the line's fax data pump, which T.38

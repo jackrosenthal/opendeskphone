@@ -10,6 +10,7 @@
 use core::mem::offset_of;
 
 use crate::cmd::{Cmd, command_error};
+use crate::coin;
 use crate::data::{
     ATD_STATE_PTRS, CHANNELS, COD_CH_STATUS, DIS_STATE_PTRS, EVENT_CANCEL_HOOK, EVENT_SEND_HOOK,
     MFTD_CMD_STORE, MFTD_EVENTS_HOOK, MFTD_INST, MFTD_STATUS_HOOK, MFTD_TONE_COEFS,
@@ -182,6 +183,7 @@ const _: () = assert!(
         && offset_of!(Inst, tone) == 2 * 0x54
         && size_of::<Inst>() == 2 * 0x67
         && size_of::<VadState>() == 2 * VAD_STATE_WORDS
+        && coin::WORDS <= VAD_STATE_WORDS
 );
 
 const SINGLE_TONES: u16 = 8;
@@ -495,6 +497,9 @@ const ETC: u16 = 0x1000;
 const EVENTS: u16 = ETA | ETD | ETC;
 const VAD: u16 = 0x100;
 const MH: u16 = 0x80;
+/// The coin deposit tone detector (`coin.rs`), which takes the VAD's
+/// state, so that VAD and COIN exclude each other.
+const COIN: u16 = 0x800;
 
 #[cfg(target_arch = "msp430")]
 unsafe extern "C" {
@@ -520,20 +525,21 @@ unsafe fn end_event(task: *mut Task, id: u16) {
 ///
 /// | Word | Content |
 /// |---|---|
-/// | 0 | Bit 15 EN, bits 14..12 ETA, ETD, and ETC, bit 8 VAD, bit 7 MH, bits 1..0 the resource |
+/// | 0 | Bit 15 EN, bits 14..12 ETA, ETD, and ETC, bit 11 COIN, bit 8 VAD, bit 7 MH, bits 1..0 the resource |
 /// | 1, 2 | Upstream and downstream: bits 14..12 DUAL, bits 11..10 ATD, bit 9 DIS, bits 7..0 SINGLE |
 ///
 /// A read returns up to the three stored words.  Command errors: a channel
 /// of 4 or more, a read of more than three words, a write of another
-/// length than 3, and a write with another resource than the running
-/// detector's.  A write with EN 0 clears bits 14..12 of word 0 in the
+/// length than 3, a write with another resource than the running
+/// detector's, and EN with both VAD and COIN.  A write with EN 0 clears bits 14..12 of word 0 in the
 /// command buffer.  With the detector running, for each of ETA, ETD, and
 /// ETC that the instance has set and the new word has clear, the write
 /// ends the event 4, 3, or 5 of the channel.  Then, by EN of the stored
 /// and of the new word:
 ///
-/// - **Both 1:** a change of MH clears a word of the tone detector, and
-///   a change of VAD the VAD's decision.
+/// - **Both 1:** a change of MH clears a word of the tone detector, a
+///   change of VAD the VAD's decision, and a change of COIN the VAD's
+///   state.
 /// - **0 to 1:** a command error with the signaling channel disabled, or
 ///   with a resource that runs on another channel.  Puts `mftd_task_start`
 ///   and the instance into the channel's record, clears bits 15..8, 3,
@@ -566,7 +572,7 @@ pub unsafe extern "C" fn sig_cmd_mftd(cmd: *mut u16) {
         let mut new = *data;
         let old = *store;
         let res = new & 3;
-        if old & EN != 0 && res != old & 3 {
+        if old & EN != 0 && res != old & 3 || new & EN != 0 && new & (VAD | COIN) == VAD | COIN {
             return command_error();
         }
         let inst = &raw mut (*MFTD_INST)[res as usize];
@@ -597,6 +603,10 @@ pub unsafe extern "C" fn sig_cmd_mftd(cmd: *mut u16) {
                 }
                 if (new ^ old) & VAD != 0 {
                     (*inst).vad.flag = 0;
+                }
+                if (new ^ old) & COIN != 0 {
+                    let state = at::<u16>((*inst).vad.state);
+                    core::ptr::write_bytes(state, 0, VAD_STATE_WORDS);
                 }
             } else {
                 if *SIG_CH_CFG.add(ch) & EN == 0 {
@@ -863,7 +873,8 @@ pub unsafe extern "C" fn mftd_task_start(inst: *mut Inst) -> u32 {
 /// the sample of each direction goes to `buf` and to the answering tone
 /// and disconnect tone detectors of the direction that the instance's
 /// words enable.  After a block, the VAD hook takes the block with VAD
-/// set, and the tone detector with a field of MH, DUAL, or SINGLE set;
+/// set, the coin detector the upstream block with COIN set, and the tone
+/// detector with a field of MH, DUAL, or SINGLE set;
 /// every 10 blocks, the status and the event hooks report.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mftd_task_run(
@@ -906,6 +917,9 @@ pub unsafe extern "C" fn mftd_task_run(
             if (*inst).cmd[0] & VAD != 0 {
                 vad_block((*MFTD_VAD_PROCESS_HOOK).0, &raw mut (*inst).vad, up, down);
             }
+            if (*inst).cmd[0] & COIN != 0 {
+                coin::block(at((*inst).vad.state), up);
+            }
             let cmd = (*inst).cmd;
             let enables = cmd[0] & MH | cmd[1] & TONES | cmd[2] & TONES;
             if enables != 0 {
@@ -936,6 +950,7 @@ pub unsafe extern "C" fn mftd_task_run(
 /// | 0x18 to 0x1A | The lowest dual tone |
 /// | 4 or 8, or up to 3 | The answering tone, 8 with amplitude modulation, or the reversals |
 /// | 2 | The disconnect tone |
+/// | 0x1B to 0x1D | Upstream only: a nickel, a dime, or a quarter, for 100 ms after the coin's deposit tone |
 ///
 /// Bits 12..8 of the channel's status word take the upstream code, and
 /// bits 15..13 and 3..2 bits 4..2 and 1..0 of the downstream code.
@@ -975,6 +990,11 @@ pub unsafe extern "C" fn mftd_update_status(inst: *mut Inst) {
             if (*inst).dis[k].result != 0 {
                 *code = 2;
             }
+        }
+        if (*inst).cmd[0] & COIN != 0
+            && let Some(code) = coin::report(at((*inst).vad.state))
+        {
+            codes[0] = code;
         }
         (*inst).report.codes = codes;
         let status = (*inst).status.get();
@@ -1402,6 +1422,23 @@ mod tests {
     }
 
     #[test]
+    fn cmd_coin_takes_the_vad_state() {
+        let _mem = cmd_setup();
+        // RES1's VAD state, from cmd_setup.
+        const STATE: u16 = 0x17d6;
+        run(sig_cmd_mftd, WRITE | CH, 3, &[EN | COIN | VAD | 1, 0, 0]);
+        assert!(failed());
+        host::poke(0x6af, &[0]);
+        run(sig_cmd_mftd, WRITE | CH, 3, &[EN | 1, 0, 0]);
+        host::poke(STATE, &[0x1234; VAD_STATE_WORDS + 1]);
+        run(sig_cmd_mftd, WRITE | CH, 3, &[EN | COIN | 1, 0, 0]);
+        let mut state = vec![0; VAD_STATE_WORDS];
+        state.push(0x1234);
+        assert_eq!(host::peeks(STATE, VAD_STATE_WORDS as u16 + 1), state);
+        assert!(!failed());
+    }
+
+    #[test]
     fn cmd_running_instance_keeps_its_resource() {
         let _mem = cmd_setup();
         run(sig_cmd_mftd, WRITE | CH, 3, &WORDS);
@@ -1810,6 +1847,14 @@ mod tests {
         });
         assert_eq!(codes, [2, 0x15]);
         assert_eq!(status, 0xa2f7);
+        // A coin wins upstream.
+        let (status, codes) = status_of(|i| unsafe {
+            (*i).cmd[0] = COIN;
+            (*i).vad.state = 0x4700;
+            host::poke(0x4700 + coin::WORDS as u16 - 1, &[coin::DIME << 8 | 1]);
+        });
+        assert_eq!(codes, [coin::DIME, 0x15]);
+        assert_eq!(status, 0xbcf7);
     }
 
     /// Instance 0 with the event words `cmd`, the downstream detectors

@@ -39,7 +39,7 @@ use embassy_sync::mutex::Mutex;
 use embassy_time::{Duration, Instant, Timer};
 use heapless::Vec;
 use opendeskphone_fxs::{
-    CallerId, Codec, FaxSignal, FxsError, FxsEvent, Line, MediaConfig, MediaMode, Tone,
+    CallerId, Codec, Coin, FaxSignal, FxsError, FxsEvent, Line, MediaConfig, MediaMode, Tone,
 };
 
 pub use bank::Bank;
@@ -143,6 +143,7 @@ pub const MAX_PACKET: usize = 506;
 const RX_DEPTH: usize = 4;
 /// Demodulated data comes every 10 ms.
 const FAX_DEPTH: usize = 16;
+const COIN_DEPTH: usize = 4;
 const TICK: Duration = Duration::from_millis(5);
 const RING_ON: Duration = Duration::from_millis(2000);
 const RING_OFF: Duration = Duration::from_millis(4000);
@@ -359,6 +360,7 @@ struct Vinetic<P: VineticPort> {
     state: BlockingMutex<Raw, RefCell<State>>,
     rx: [Channel<Raw, Packet, RX_DEPTH>; CODER_CHANNELS],
     fax: [Channel<Raw, fax::FaxMsg, FAX_DEPTH>; LINES as usize],
+    coins: [Channel<Raw, Coin, COIN_DEPTH>; LINES as usize],
 }
 
 fn line_state(now: Instant) -> LineState {
@@ -421,6 +423,7 @@ impl<P: VineticPort> Vinetic<P> {
             })),
             rx: [const { Channel::new() }; CODER_CHANNELS],
             fax: [const { Channel::new() }; LINES as usize],
+            coins: [const { Channel::new() }; LINES as usize],
         }
     }
 
@@ -674,12 +677,31 @@ impl<P: VineticPort> Vinetic<P> {
             16 => Some(FaxSignal::Cng),
             _ => None,
         };
+        let coin = |i: u8| match i {
+            0x1B => Some(Coin::Nickel),
+            0x1C => Some(Coin::Dime),
+            0x1D => Some(Coin::Quarter),
+            _ => None,
+        };
         let last = self.with(|s| core::mem::replace(&mut s.lines[usize::from(n)].mftd[dir], index));
         if let Some(sig) = signal(index)
             && signal(last) != Some(sig)
         {
             self.event(events, FxsEvent::Fax(self.port(n), sig));
         }
+        if dir == 0
+            && last != index
+            && let Some(c) = coin(index)
+            && self.coins[usize::from(n)].try_send(c).is_err()
+        {
+            log::warn!("vinetic: line {n} coin {c:?} dropped");
+        }
+    }
+
+    async fn coin(&self, line: Line) -> Coin {
+        self.coins[usize::from(line.0.min(LINES - 1))]
+            .receive()
+            .await
     }
 
     fn serve_cid(&self, chip: &mut Chip<P>, n: u16, int1: u16, stat1: u16) {
@@ -1051,6 +1073,7 @@ impl<P: VineticPort> Vinetic<P> {
             (l.media, l.muted)
         });
         if leg == 0 {
+            self.coins[usize::from(n)].clear();
             configure_events(&mut chip, n, &cfg, muted)?;
         }
         route(&mut chip, n, &media, muted)?;
@@ -1107,6 +1130,23 @@ impl<P: VineticPort> Vinetic<P> {
             }
             Timer::after_millis(1).await;
         }
+    }
+
+    /// Through the event generator of the line's signaling channel, which
+    /// sends with leg 0's telephone-event payload type and counts whole 10 ms.
+    async fn leg_event(&self, line: Line, leg: u8, event: u8, ms: u16) -> Result<(), FxsError> {
+        let n = check_line(line)?;
+        let mut chip = self.lock().await?;
+        let ready = self.with(|s| {
+            let l = &s.lines[usize::from(n)];
+            leg == 0 && !l.muted && l.media[0].is_some_and(|m| m.telephone_event_pt.is_some())
+        });
+        if !ready {
+            return Err(FxsError);
+        }
+        let units = ((ms + 5) / 10).clamp(1, 0xFF);
+        chip.eop(n, ECMD_SIG_EV_GEN, &[EN | units, u16::from(event)])?;
+        Ok(())
     }
 
     async fn leg_recv(&self, line: Line, leg: u8, buf: &mut [u8]) -> usize {
@@ -1547,6 +1587,7 @@ fn start_decoder<P: VineticPort>(chip: &mut Chip<P>, n: u16) -> Result<(), Error
         codec: Codec::Pcmu,
         payload_type: 0,
         telephone_event_pt: None,
+        coin_events: false,
         ptime_ms: 20,
         ssrc: PLAY_SSRC,
         mode: MediaMode::Voice,
@@ -1693,7 +1734,8 @@ fn configure_events<P: VineticPort>(
     chip.eop(n, ECMD_SIG_CH_RTP, &words)?;
     dtmf_receiver(chip, n, cfg.telephone_event_pt.is_some() && !muted)?;
     // Every tone of both detectors.
-    chip.eop(n, ECMD_SIG_MFTD, &[EN | n, 0x7EFF, 0x7EFF])?;
+    let coin = if cfg.coin_events { MFTD_COIN } else { 0 };
+    chip.eop(n, ECMD_SIG_MFTD, &[EN | coin | n, 0x7EFF, 0x7EFF])?;
     let lec = match cfg.mode {
         MediaMode::Voice => NEARLEC_VOICE | n,
         MediaMode::Fax => n,

@@ -9,6 +9,7 @@ pub mod alm;
 pub mod boot;
 pub mod cmd;
 pub mod cod;
+pub mod coin;
 pub mod data;
 pub mod dcctl;
 pub mod dispatch;

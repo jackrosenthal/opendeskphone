@@ -32,6 +32,8 @@ pub struct Media {
     pub rx_pt: u8,
     pub telephone_event_tx_pt: Option<u8>,
     pub telephone_event_rx_pt: Option<u8>,
+    /// The peer takes telephone event 120, North American Coin Deposit.
+    pub coin_events: bool,
     pub ptime_ms: u8,
     /// G.729 Annex B is agreed.
     pub annexb: bool,

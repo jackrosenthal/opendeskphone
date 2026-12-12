@@ -268,6 +268,7 @@ fn same_stream(a: &MediaConfig, b: &MediaConfig) -> bool {
     a.codec == b.codec
         && a.payload_type == b.payload_type
         && a.telephone_event_pt == b.telephone_event_pt
+        && a.coin_events == b.coin_events
         && a.ptime_ms == b.ptime_ms
 }
 
@@ -462,6 +463,7 @@ impl LineFsm {
                 codec,
                 payload_type: media.tx_pt,
                 telephone_event_pt: media.telephone_event_tx_pt,
+                coin_events: media.coin_events && media.telephone_event_tx_pt.is_some(),
                 // A packet holds whole frames.
                 ptime_ms: match codec {
                     Codec::G723 | Codec::Ilbc30 => media.ptime_ms.next_multiple_of(30),
@@ -1218,6 +1220,7 @@ mod tests {
             rx_pt: 0,
             telephone_event_tx_pt: Some(101),
             telephone_event_rx_pt: Some(101),
+            coin_events: false,
             ptime_ms: 20,
             annexb: false,
             ilbc_30ms: false,

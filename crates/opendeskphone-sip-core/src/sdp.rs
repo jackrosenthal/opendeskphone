@@ -513,11 +513,33 @@ fn dtmf_format(pt: u8) -> Format {
     }
 }
 
-fn find_dtmf(sdp: &Sdp) -> Option<u8> {
+fn find_dtmf(sdp: &Sdp) -> Option<&Format> {
     sdp.formats
         .iter()
         .find(|f| f.name.eq_ignore_ascii_case("telephone-event") && f.clock == 8000)
-        .map(|f| f.pt)
+}
+
+/// Telephone event 120, North American Coin Deposit (IANA's registry of
+/// RFC 4733 events).
+pub const COIN_DEPOSIT_EVENT: u8 = 120;
+
+/// Whether a telephone-event format lists `event`: its fmtp is a list of
+/// events and ranges, e.g., `0-15,66,70`.  Without one, a receiver takes
+/// 0-15 (RFC 4733, section 7.1.1).
+fn takes_event(f: &Format, event: u8) -> bool {
+    let fmtp = if f.fmtp.trim().is_empty() {
+        "0-15"
+    } else {
+        f.fmtp.as_str()
+    };
+    fmtp.split(',').any(|item| {
+        let mut ends = item.trim().splitn(2, '-').map(|n| n.trim().parse::<u8>());
+        match (ends.next(), ends.next()) {
+            (Some(Ok(lo)), None) => lo == event,
+            (Some(Ok(lo)), Some(Ok(hi))) => (lo..=hi).contains(&event),
+            _ => false,
+        }
+    })
 }
 
 /// Our offer.  With SDES, `key` is the key we send with.
@@ -593,7 +615,8 @@ pub fn answer(remote: &Sdp, local: &Local, key: Option<&Crypto>) -> Result<(Sdp,
         }
     };
     let direction = remote.direction.answer(local.direction);
-    let dtmf = find_dtmf(remote);
+    let events = find_dtmf(remote);
+    let dtmf = events.map(|f| f.pt);
     let annexb = codec == Codec::G729 && allows_annexb(their);
     let ilbc_30ms = codec == Codec::Ilbc && !ilbc_20ms(their);
     let mut formats = vec![Format {
@@ -628,6 +651,7 @@ pub fn answer(remote: &Sdp, local: &Local, key: Option<&Crypto>) -> Result<(Sdp,
         remote_rtp: SocketAddr::new(remote.addr, remote.port),
         telephone_event_tx_pt: dtmf,
         telephone_event_rx_pt: dtmf,
+        coin_events: events.is_some_and(|f| takes_event(f, COIN_DEPOSIT_EVENT)),
         ptime_ms: ptime.min(255) as u8,
         annexb,
         ilbc_30ms,
@@ -684,8 +708,9 @@ pub fn accept(ours: &Sdp, remote: &Sdp) -> Result<Media, String> {
         tx_pt: theirs.pt,
         rx_pt: mine.pt,
         remote_rtp: SocketAddr::new(remote.addr, remote.port),
-        telephone_event_tx_pt: find_dtmf(remote),
-        telephone_event_rx_pt: find_dtmf(ours),
+        telephone_event_tx_pt: find_dtmf(remote).map(|f| f.pt),
+        telephone_event_rx_pt: find_dtmf(ours).map(|f| f.pt),
+        coin_events: find_dtmf(remote).is_some_and(|f| takes_event(f, COIN_DEPOSIT_EVENT)),
         ptime_ms: remote
             .ptime
             .filter(|p| *p >= 10 && *p <= 60)
@@ -737,6 +762,7 @@ mod tests {
         .unwrap();
         assert_eq!(neg.codec, Codec::Pcmu, "our preference order wins");
         assert_eq!(neg.telephone_event_tx_pt, Some(101));
+        assert!(!neg.coin_events);
         assert_eq!(neg.remote_rtp, "198.51.100.1:10000".parse().unwrap());
         assert!(neg.send && neg.recv);
         let text = ans.render();
@@ -744,6 +770,22 @@ mod tests {
         assert!(text.contains("m=video 0 RTP/AVP 99\r\n"), "{text}");
         // And the rendered answer parses back.
         assert_eq!(Sdp::parse(&text).unwrap().formats.len(), 2);
+    }
+
+    #[test]
+    fn coin_deposit_events_by_fmtp() {
+        let coins = |fmtp: &str| {
+            let sdp = ASTERISK.replace("a=fmtp:101 0-16\r\n", fmtp);
+            let ours = local(&[Codec::Pcmu], SrtpPolicy::Off);
+            let (_, neg) = answer(&Sdp::parse(&sdp).unwrap(), &ours, None).unwrap();
+            let acc = accept(&offer(&ours, None), &Sdp::parse(&sdp).unwrap()).unwrap();
+            assert_eq!(neg.coin_events, acc.coin_events);
+            neg.coin_events
+        };
+        assert!(coins("a=fmtp:101 0-16,120\r\n"));
+        assert!(coins("a=fmtp:101 0-15, 100-127\r\n"));
+        assert!(!coins("a=fmtp:101 0-16,121\r\n"));
+        assert!(!coins(""));
     }
 
     #[test]

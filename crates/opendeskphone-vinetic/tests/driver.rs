@@ -9,7 +9,7 @@ use embassy_futures::block_on;
 use embassy_futures::select::{Either, select};
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use opendeskphone_fxs::{
-    CallerId, Codec, FaxModulation, FaxPumpEvent, FaxSignal, Fxs, FxsEvent, Line, LineMedia,
+    CallerId, Codec, Coin, FaxModulation, FaxPumpEvent, FaxSignal, Fxs, FxsEvent, Line, LineMedia,
     MediaConfig, MediaMode, Tone, ToneSet,
 };
 use opendeskphone_vinetic::{Bank, Error, Firmware, ImageKind, Version};
@@ -159,6 +159,7 @@ fn media(codec: Codec, pt: u8) -> MediaConfig {
         codec,
         payload_type: pt,
         telephone_event_pt: Some(101),
+        coin_events: false,
         ptime_ms: 20,
         ssrc: 0x1234_5678,
         mode: MediaMode::Voice,
@@ -229,6 +230,57 @@ fn media_and_packets() {
             chip.borrow().sent(0x0601, 0x6100).last().unwrap()[2],
             0x0100
         );
+    });
+}
+
+#[test]
+fn coin_deposits() {
+    let (chip, vin) = started();
+    with_run(&vin, async {
+        let mut cfg = media(Codec::G729, 18);
+        vin.start_media(Line(1), cfg).await.unwrap();
+        assert_eq!(chip.borrow().sent(0x0601, 0x4500)[0][2], 0x8001);
+        cfg.coin_events = true;
+        vin.stop_media(Line(1)).await.unwrap();
+        vin.start_media(Line(1), cfg).await.unwrap();
+        assert_eq!(
+            chip.borrow().sent(0x0601, 0x4500).last().unwrap()[2],
+            0x8801
+        );
+        // A dime upstream, then a quarter: each the code's change.
+        let coin = || with_timeout(Duration::from_secs(1), vin.coin_deposit(Line(1)));
+        chip.borrow_mut().edsp(1, 0, 0, 0x1F00, 0x1C << 8);
+        assert_eq!(coin().await, Ok(Coin::Dime));
+        chip.borrow_mut().edsp(1, 0, 0, 0x1F00, 0);
+        Timer::after_millis(20).await;
+        chip.borrow_mut().edsp(1, 0, 0, 0x1F00, 0x1D << 8);
+        assert_eq!(coin().await, Ok(Coin::Quarter));
+        // Code 0x1C downstream is no coin.
+        chip.borrow_mut().edsp(1, 0, 0, 0xE00C, 0xE000);
+        assert!(coin().await.is_err());
+    });
+}
+
+#[test]
+fn telephone_events_through_the_generator() {
+    let (chip, vin) = started();
+    with_run(&vin, async {
+        // No telephone events before the media starts.
+        assert!(vin.send_event(Line(1), 0, 120, 66).await.is_err());
+        vin.start_media(Line(1), media(Codec::Pcmu, 0))
+            .await
+            .unwrap();
+        vin.send_event(Line(1), 0, 120, 66).await.unwrap();
+        vin.send_event(Line(1), 0, 120, 33).await.unwrap();
+        assert_eq!(
+            chip.borrow().sent(0x0601, 0x4E00),
+            [
+                vec![0x0601, 0x4E02, 0x8007, 120],
+                vec![0x0601, 0x4E02, 0x8003, 120]
+            ]
+        );
+        // Leg 1 has no event unit.
+        assert!(vin.send_event(Line(1), 1, 120, 66).await.is_err());
     });
 }
 

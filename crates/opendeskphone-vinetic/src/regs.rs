@@ -113,6 +113,7 @@ pub const ECMD_SIG_CH: u16 = 0x4100;
 pub const ECMD_CID_SEND: u16 = 0x4200;
 pub const ECMD_DTMF_REC: u16 = 0x4400;
 pub const ECMD_SIG_MFTD: u16 = 0x4500;
+pub const ECMD_SIG_EV_GEN: u16 = 0x4E00;
 pub const ECMD_UTG1: u16 = 0x4A00;
 pub const ECMD_SIG_CH_RTP: u16 = 0x5000;
 pub const ECMD_COD_CTL: u16 = 0x6000;
@@ -145,6 +146,9 @@ pub const ECMD_DWLD_END: u16 = 0xFF00;
 /// The enable bit of module and channel commands.
 pub const EN: u16 = 0x8000;
 pub const NEARLEC_NLP: u16 = 0x0040;
+/// Word 0 of `ECMD_SIG_MFTD`: the coin deposit tone detector, whose
+/// coins are upstream codes 0x1B to 0x1D.
+pub const MFTD_COIN: u16 = 0x0800;
 pub const NEARLEC_DCF: u16 = 0x0400;
 /// The near-end LEC of a voice call, without its resource.
 pub const NEARLEC_VOICE: u16 = EN | NEARLEC_DCF | NEARLEC_NLP;

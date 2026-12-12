@@ -5,12 +5,12 @@
 use core::cell::{Cell, RefCell};
 use core::net::{IpAddr, SocketAddr, SocketAddrV4};
 
-use embassy_futures::join::join4;
+use embassy_futures::join::{join, join4};
 use embassy_futures::select::{Either3, select, select3};
 use embassy_time::{Duration, Instant, Timer};
 use opendeskphone_platform::UdpSocket;
 use opendeskphone_sip_core::call::T38Redundancy;
-use opendeskphone_sip_core::sdp::{SrtpKeys, SrtpSuite};
+use opendeskphone_sip_core::sdp::{COIN_DEPOSIT_EVENT, SrtpKeys, SrtpSuite};
 use opendeskphone_srtp::{MasterKey, SRTP_MAX_OVERHEAD, SrtpSession, Suite};
 use opendeskphone_t38 as t38;
 
@@ -84,7 +84,10 @@ pub async fn run<M: LineMedia, U: UdpSocket>(
                 }
             }
         };
-        let run = join4(leg(0, true), leg(0, false), leg(1, true), leg(1, false));
+        let run = join(
+            join4(leg(0, true), leg(0, false), leg(1, true), leg(1, false)),
+            send_coins(media, line),
+        );
         select(ctl.changed.wait(), run).await;
         for c in &counts {
             let c = c.borrow();
@@ -203,6 +206,28 @@ async fn to_net<M: LineMedia, U: UdpSocket>(
         let Some(to) = to else { continue };
         if sock.send_to(&buf[..n], to).await.is_ok() {
             count.borrow_mut().sent += 1;
+        }
+    }
+}
+
+/// Sends each coin deposit tone of the line in leg 0's stream as its
+/// bursts, an event a burst, and 250 ms of silence between coins
+/// (US 5,907,606).
+async fn send_coins<M: LineMedia>(media: &M, line: Line) {
+    loop {
+        let coin = media.coin_deposit(line).await;
+        log::info!("line {}: coin deposit, {} cents", line.0, coin.cents());
+        let (bursts, ms) = coin.bursts();
+        for k in 0..bursts {
+            if media
+                .send_event(line, 0, COIN_DEPOSIT_EVENT, ms)
+                .await
+                .is_err()
+            {
+                log::warn!("line {}: coin deposit event failed", line.0);
+            }
+            let silence = if k + 1 < bursts { ms } else { 250 };
+            Timer::after_millis(u64::from(ms + silence)).await;
         }
     }
 }
@@ -371,7 +396,7 @@ fn t38_modulation(m: FaxModulation) -> t38::Modulation {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::MediaError;
+    use crate::{Coin, MediaError};
     use alloc::vec;
     use alloc::vec::Vec;
     use core::net::SocketAddrV4;
@@ -393,6 +418,9 @@ mod tests {
         fax_pump: Option<FaxModulation>,
         fax_events: Channel<NoopRawMutex, FaxPumpEvent, 4>,
         fax_receives: RefCell<Vec<FaxModulation>>,
+        /// Telephone events: leg, event, and milliseconds.
+        events: RefCell<Vec<(u8, u8, u16)>>,
+        coins: Channel<NoopRawMutex, Coin, 4>,
     }
 
     impl LineMedia for FakeMedia {
@@ -422,6 +450,13 @@ mod tests {
             let p = self.up[usize::from(leg)].receive().await;
             buf[..p.len()].copy_from_slice(&p);
             p.len()
+        }
+        async fn send_event(&self, _: Line, leg: u8, event: u8, ms: u16) -> Result<(), MediaError> {
+            self.events.borrow_mut().push((leg, event, ms));
+            Ok(())
+        }
+        async fn coin_deposit(&self, _: Line) -> Coin {
+            self.coins.receive().await
         }
         fn fax_pump(&self) -> Option<FaxModulation> {
             self.fax_pump
@@ -484,6 +519,8 @@ mod tests {
                     fax_pump,
                     fax_events: Channel::new(),
                     fax_receives: RefCell::default(),
+                    events: RefCell::default(),
+                    coins: Channel::new(),
                 },
                 ctl: PumpCtl::default(),
                 socks: [sock(), sock()],
@@ -532,6 +569,7 @@ mod tests {
                 rx_pt: 0,
                 telephone_event_tx_pt: None,
                 telephone_event_rx_pt: None,
+                coin_events: false,
                 ptime_ms: 20,
                 annexb: false,
                 ilbc_30ms: false,
@@ -595,6 +633,21 @@ mod tests {
                 lost: 0
             }
         );
+    }
+
+    #[test]
+    fn coin_deposits_become_events() {
+        let t = T::new(None);
+        t.run(async {
+            t.set_leg(0, Some(leg(0, None)));
+            settle().await;
+            t.media.coins.send(Coin::Dime).await;
+            t.media.coins.send(Coin::Quarter).await;
+            Timer::after_millis(1000).await;
+        });
+        let mut events = vec![(0, 120, 66); 2];
+        events.extend([(0, 120, 33); 5]);
+        assert_eq!(*t.media.events.borrow(), events);
     }
 
     #[test]

@@ -12,8 +12,8 @@ use embassy_sync::mutex::Mutex;
 use embassy_sync::signal::Signal;
 use embassy_time::{Instant, Timer};
 use opendeskphone_fxs::{
-    CallerId, FaxModulation, FaxPumpEvent, Fxs, FxsError, FxsEvent, Line, LineMedia, MediaConfig,
-    MediaError, MediaMode, Tone, ToneSet,
+    CallerId, Coin, FaxModulation, FaxPumpEvent, Fxs, FxsError, FxsEvent, Line, LineMedia,
+    MediaConfig, MediaError, MediaMode, Tone, ToneSet,
 };
 
 use crate::bbd::Bbd;
@@ -307,6 +307,18 @@ impl<P: VineticPort, S: VineticPins> LineMedia for Bank<P, S> {
     async fn recv_rtp_leg(&self, line: Line, leg: u8, buf: &mut [u8]) -> usize {
         match self.at(line) {
             Ok((chip, line)) => chip.leg_recv(line, leg, buf).await,
+            Err(_) => core::future::pending().await,
+        }
+    }
+
+    async fn send_event(&self, line: Line, leg: u8, event: u8, ms: u16) -> Result<(), MediaError> {
+        let (chip, line) = self.at(line)?;
+        Ok(chip.leg_event(line, leg, event, ms).await?)
+    }
+
+    async fn coin_deposit(&self, line: Line) -> Coin {
+        match self.at(line) {
+            Ok((chip, line)) => chip.coin(line).await,
             Err(_) => core::future::pending().await,
         }
     }

@@ -118,6 +118,12 @@ Grandstream's `ht502fw.bin` for the HT502 takes the board back to stock firmware
 
 A power cut while the core partition is written leaves a board that waits for a golden image over the console (see [Recovery](#recovery)).  A power cut during the last write, of stock U-Boot, leaves a board that does not boot.
 
+## Coin telephones
+
+A coin telephone on an FXS port announces each coin with a coin deposit tone: bursts of 1700 Hz and 2200 Hz, one 66 ms burst for a nickel, two for a dime, and five 33 ms bursts for a quarter.  During a call, the ATA recognizes the tone and sends an RFC 4733 telephone event 120, North American Coin Deposit, for each burst, with the burst's length, so the far end receives one event for a nickel, two for a dime, and five for a quarter.  The tone also stays in the audio.
+
+The ATA sends the events with every codec, when the far end's SDP lists event 120 for its telephone events, e.g., `a=fmtp:101 0-16,120`.  It recognizes tones from -38 dBm0 per frequency up.
+
 ## Metrics
 
 `GET /metrics` serves the phones' [Prometheus metrics](diagnostics.md#metrics), without a login, on port 80 and over HTTPS.  The HT502 reports the metrics that the HT502 measures; the WAN jack is `port="lan"` and the LAN jack is `port="pc"`.  `process_cpu_seconds_total` counts the time the CPU is not asleep waiting for work, so the counter's rate is the CPU load.  To turn the endpoint off, use the **Prometheus metrics** switch in the **Logging** card of the **System** page, or `set access.metrics_enabled false` on the console.
