@@ -110,6 +110,7 @@ phone {
         items { function: SOFTKEY_FUNCTION_VOICEMAIL }
       }
     }
+    region { tone_set: TONE_SET_5XB }
     contacts {
       name_format: NAME_FORMAT_LAST_FIRST
       blf_contact_group: "RapidDial"
@@ -171,6 +172,7 @@ phone {
   locked: "access.mcp_enabled"
   locked: "access.mcp_password"
   locked: "display.theme"
+  locked: "region.tone_set"
   locked: "network.dhcp"
   locked: "network.static_ipv4"
   locked: "apps.calendar.disabled"
