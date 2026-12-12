@@ -23,12 +23,12 @@ use opendeskphone_sip_core::call::{
 
 use crate::{CallerId, Codec, Fxs, FxsEvent, Line, MediaConfig, MediaMode, Tone, media_codec};
 
-/// Silence after dial tone before reorder.
+/// Dial tone, with no digit dialed, before the off-hook warning.
 const FIRST_DIGIT: Duration = Duration::from_secs(30);
 /// Between digits of a number the dial plan knows is unfinished: the
 /// partial-dial timing of an electromechanical office.
 const PARTIAL_DIAL: Duration = Duration::from_secs(20);
-/// Reorder before the off-hook warning, which plays until hang-up.
+/// Reorder or busy before the off-hook warning, which plays until hang-up.
 const REORDER: Duration = Duration::from_secs(60);
 
 /// The dialed number as text: HAL digit codes 0-9, 10 `*`, 11 `#`, and
@@ -217,7 +217,7 @@ enum Mode {
     Talk(CallId),
     Three(CallId, CallId),
     /// A call ended or failed: busy or reorder tone, then the off-hook
-    /// warning.
+    /// warning.  Or no digit was dialed: the off-hook warning.
     Dead,
 }
 
@@ -514,7 +514,10 @@ impl LineFsm {
 
     async fn timeout<F: Fxs, S: Sip>(&mut self, cx: &Ctx<'_, F, S>) {
         match &self.mode {
-            Mode::Dialing(d) if d.is_empty() => self.dead(cx, Tone::Reorder).await,
+            Mode::Dialing(d) if d.is_empty() => {
+                self.mode = Mode::Dead;
+                self.tone(cx, Some(Tone::OffHookWarning)).await;
+            }
             // The deadline is the plan's dial time, or the partial-dial
             // timeout when the plan waits for another digit.
             Mode::Dialing(d) => match self.dial_after(d) {
@@ -1338,7 +1341,6 @@ mod tests {
         t.fxs(FxsEvent::OnHook(L));
 
         t.fxs(FxsEvent::OffHook(L));
-        assert_eq!(t.go(Input::Timeout), [Act::Tone(Some(Tone::Reorder))]);
         assert_eq!(
             t.go(Input::Timeout),
             [Act::Tone(Some(Tone::OffHookWarning))]

@@ -21,7 +21,8 @@ panic = "abort"
 debug = 1
 
 # opt-level z saves flash; the per-packet and crypto path keeps s: the
-# media and TLS crypto, SIP, the network stack, and the VINETIC driver.
+# media and TLS crypto, SIP, the network stack, the VINETIC driver, and
+# the tones it synthesizes.
 [profile.release.package.aes]
 opt-level = "s"
 
@@ -65,6 +66,9 @@ opt-level = "s"
 opt-level = "s"
 
 [profile.release.package.opendeskphone-vinetic]
+opt-level = "s"
+
+[profile.release.package.opendeskphone-tones]
 opt-level = "s"
 
 [profile.dev]

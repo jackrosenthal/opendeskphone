@@ -219,7 +219,7 @@ The phone fetches the palette only with `wallpaper_file`.  The file is a `opende
 
 ### `opendeskphone_tone_set`
 
-The call progress tones: the dial tone, ringback, busy, and reorder tones, and an ATA's off-hook warning.
+The call progress tones: the dial tone, ringback, busy, and reorder tones, and an ATA's permanent signal tone and off-hook warning.
 
 - **Value:** `precise`, North America's Precise Tone Plan, or `5xb`, the tones of a Bell System No. 5 crossbar office of the 1950s and 1960s.
 - **Default:** the tone set chosen on the phone, or else `precise`.
@@ -232,7 +232,10 @@ The two sets:
 | Ringback | 440 + 480 Hz, 2 s on, 4 s off | 420 Hz modulated by 40 Hz, 2 s on, 4 s off |
 | Busy | 480 + 620 Hz, 0.5 s on, 0.5 s off | 600 Hz modulated by 120 Hz, 0.5 s on, 0.5 s off |
 | Reorder | 480 + 620 Hz, 0.25 s on, 0.25 s off | 600 Hz modulated by 120 Hz, 0.3 s on, 0.2 s off |
+| Permanent signal | Reorder | 500 Hz, steady |
 | Off-hook warning | 1400 + 2060 + 2450 + 2600 Hz, 0.1 s on, 0.1 s off | Same as `precise` |
+
+On an ATA, a telephone left off-hook without dialing hears, until hang-up, the permanent signal tone for 10 s, a recording asking the caller to hang up, and the off-hook warning for a minute.  The same cycle follows a minute of busy or reorder tone after a call.
 
 The recall dial and confirmation tones of an ATA are bursts of the set's dial tone.  The call waiting tone is 440 Hz in both sets.
 

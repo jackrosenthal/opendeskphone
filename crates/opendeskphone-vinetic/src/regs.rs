@@ -102,6 +102,7 @@ pub const SOP_BASIC_CONFIG: u16 = 0x0100;
 pub const SOP_RING_CONFIG: u16 = 0x0200;
 pub const OPMOD_MODE: u16 = 0x000F;
 pub const OPMOD_REV_POL: u16 = 0x8000;
+pub const OPMOD_HOWLER: u16 = 0x4000;
 
 // EOP commands: module in bits 15..13, command in 12..8.
 pub const ECMD_ALM_CTL: u16 = 0x2000;

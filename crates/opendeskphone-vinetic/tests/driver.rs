@@ -10,7 +10,7 @@ use embassy_futures::select::{Either, select};
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use opendeskphone_fxs::{
     CallerId, Codec, FaxModulation, FaxPumpEvent, FaxSignal, Fxs, FxsEvent, Line, LineMedia,
-    MediaConfig, MediaMode, Tone,
+    MediaConfig, MediaMode, Tone, ToneSet,
 };
 use opendeskphone_vinetic::{Bank, Error, Firmware, ImageKind, Version};
 
@@ -323,6 +323,62 @@ fn local_playback() {
     // A decoder alone, then off.
     assert_eq!(cod[0][3], 0x0840);
     assert_eq!(cod.last().unwrap()[2], 0x0000);
+}
+
+#[test]
+fn synthesized_tone() {
+    let (chip, vin) = started();
+    vin.set_tone_set(ToneSet::No5Crossbar);
+    with_run(&vin, async {
+        vin.set_tone(Line(1), Some(Tone::OffHookWarning))
+            .await
+            .unwrap();
+        Timer::after_millis(110).await;
+        vin.set_tone(Line(1), None).await.unwrap();
+    });
+    let c = chip.borrow();
+    assert!(c.sent(0x0601, 0xD100).is_empty());
+    let cod = c.sent(0x0601, 0x6100);
+    assert_eq!(cod[0][3], 0x0840);
+    assert_eq!(cod.last().unwrap()[2], 0x0100);
+    // Two packets ahead, then one each 20 ms.
+    assert!((7..=9).contains(&c.packets.len()), "{}", c.packets.len());
+    for (k, p) in c.packets.iter().enumerate() {
+        assert_eq!(p[..2], [0x0401, 0x0056]);
+        assert_eq!(p[3], k as u16);
+        assert!(p[8..].iter().any(|&w| w != 0xFFFF));
+    }
+}
+
+#[test]
+fn off_hook_warning_takes_the_high_level_path() {
+    let (chip, vin) = started();
+    // Active, reversed polarity.
+    chip.borrow_mut()
+        .records
+        .insert((0x0101, 0x0000), vec![0x8002]);
+    let opmod = || chip.borrow().sent(0x0101, 0x0000);
+    with_run(&vin, async {
+        vin.set_tone(Line(1), Some(Tone::OffHookWarning))
+            .await
+            .unwrap();
+        assert_eq!(opmod(), [vec![0x0101, 0x0001, 0xC002]]);
+        vin.set_tone(Line(1), Some(Tone::OffHookWarning))
+            .await
+            .unwrap();
+        assert_eq!(opmod().len(), 1);
+        vin.set_tone(Line(1), Some(Tone::Busy)).await.unwrap();
+        assert_eq!(opmod().last().unwrap()[2], 0x8002);
+        vin.set_tone(Line(1), Some(Tone::OffHookWarning))
+            .await
+            .unwrap();
+        vin.start_media(Line(1), media(Codec::Pcmu, 0))
+            .await
+            .unwrap();
+        assert_eq!(opmod().last().unwrap()[2], 0x8002);
+    });
+    // Only the busy tone loads the tone generator.
+    assert_eq!(chip.borrow().sent(0x0601, 0xD100).len(), 1);
 }
 
 const CID: CallerId<'static> = CallerId {

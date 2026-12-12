@@ -4170,6 +4170,9 @@ dependencies = [
 [[package]]
 name = "opendeskphone-tones"
 version = "3.2.0"
+dependencies = [
+ "opendeskphone-prompts",
+]
 
 [[package]]
 name = "opendeskphone-tz"
@@ -4214,6 +4217,7 @@ dependencies = [
  "embassy-time",
  "heapless 0.9.4",
  "log",
+ "nanoaudio-g711",
  "opendeskphone-fxs",
  "opendeskphone-tones",
 ]

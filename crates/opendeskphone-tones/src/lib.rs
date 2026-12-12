@@ -1,8 +1,13 @@
 //! Call progress tones: the [`Tone`]s of each [`ToneSet`] as [`Program`]s
 //! of a tone generator, which the D-series' media and the ATAs' VINETIC
-//! play.
+//! play, and [`synth`], which plays them in software.
 
 #![no_std]
+
+#[cfg(test)]
+extern crate std;
+
+pub mod synth;
 
 /// A set of call progress tones.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -25,6 +30,7 @@ pub enum Tone {
     /// A 300 ms burst every 10 s, heard by the telephone only.
     CallWaiting,
     Confirm,
+    /// The howler of [`off_hook_warning`].
     OffHookWarning,
 }
 
@@ -47,6 +53,29 @@ pub struct Program {
 pub struct Repeat {
     pub last: u8,
     pub times: u8,
+}
+
+/// One part of the off-hook warning.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Part {
+    /// A program for this many seconds.
+    Tone(&'static Program, u16),
+    /// G.729 frames of 10 ms.
+    Recording(&'static [u8]),
+}
+
+/// The off-hook warning: the permanent signal tone, a recording, and the
+/// howler, repeating until hang-up.
+pub fn off_hook_warning(set: ToneSet) -> [Part; 3] {
+    let permanent_signal = match set {
+        ToneSet::Precise => &precise::LOUD_REORDER,
+        ToneSet::No5Crossbar => &no5_crossbar::HIGH_TONE,
+    };
+    [
+        Part::Tone(permanent_signal, 10),
+        Part::Recording(opendeskphone_prompts::PLEASE_HANG_UP),
+        Part::Tone(program(set, Tone::OffHookWarning), 60),
+    ]
 }
 
 /// `list`, padded with unused frequencies.
@@ -113,13 +142,20 @@ mod precise {
         steps: &[(250, 0b11), (250, 0)],
         repeat: None,
     };
+    /// Reorder at the loudest that does not clip.
+    pub const LOUD_REORDER: Program = Program {
+        freqs: freqs(&[(480, -4), (620, -4)]),
+        ..REORDER
+    };
     pub const CALL_WAITING: Program = Program {
         freqs: freqs(&[(440, -13)]),
         steps: &[(300, 1), (10_000, 0)],
         repeat: None,
     };
+    /// The loudest that does not clip: the four peaks nearly meet in each
+    /// burst.
     pub const HOWLER: Program = Program {
-        freqs: freqs(&[(1400, -12), (2060, -12), (2450, -12), (2600, -12)]),
+        freqs: freqs(&[(1400, -10), (2060, -10), (2450, -10), (2600, -10)]),
         steps: &[(100, 0b1111), (100, 0)],
         repeat: None,
     };
@@ -166,6 +202,13 @@ mod no5_crossbar {
     pub const REORDER: Program = Program {
         freqs: LOW_TONE,
         steps: &[(300, 0b111), (200, 0)],
+        repeat: None,
+    };
+    /// High tone, which a permanent signal holding trunk returns, at the
+    /// loudest that does not clip.
+    pub const HIGH_TONE: Program = Program {
+        freqs: freqs(&[(500, 2)]),
+        steps: &[(0, 1)],
         repeat: None,
     };
 }

@@ -18,6 +18,10 @@ static DIGITS: [&[u8]; 10] = [
 ];
 static DOT: &[u8] = include_bytes!("../clips/dot.ul");
 static IP_ADDRESS: &[u8] = include_bytes!("../clips/ip_address.ul");
+/// "If you'd like to make a call, please hang up and try again.  If you
+/// need help, hang up and then dial your operator," loud enough to clip,
+/// as G.729 frames of 10 ms.
+pub static PLEASE_HANG_UP: &[u8] = include_bytes!("../clips/please_hang_up.g729");
 
 const SAMPLES_PER_MS: usize = 8;
 const LEAD_IN_GAP_MS: usize = 500;

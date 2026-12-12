@@ -3,6 +3,9 @@
 //! caller ID, tones, DTMF, fax tone detection, local playback, RTP
 //! packets of the coder channels, and the fax data pump for T.38.
 //!
+//! The off-hook warning, a recording and tones, is made in software and
+//! streamed to the line's decoder as local playback.
+//!
 //! [`Bank`] implements [`opendeskphone_fxs::Fxs`] for one or more chips
 //! of two lines each.  A second media leg per line
 //! ([`opendeskphone_fxs::LineMedia::start_leg`] with leg 1) runs on its own
@@ -44,7 +47,8 @@ use bbd::Bbd;
 use chip::Chip;
 use hook::{Hook, HookEvent};
 use image::{HostCrc, Ram};
-use opendeskphone_tones::{Program, ToneSet, program};
+use opendeskphone_tones::synth::ToneGen;
+use opendeskphone_tones::{Part, Program, ToneSet, off_hook_warning, program};
 use regs::*;
 
 /// Byte access to one chip's host port (offsets 0x00..=0x1F); the board
@@ -152,6 +156,13 @@ const CAS_ACK_GAP: Duration = Duration::from_millis(80);
 const CW_REPEAT: Duration = Duration::from_secs(10);
 const PLAY_SSRC: u32 = 0x0D5B_0001;
 const PLAY_FRAME: usize = 160;
+type PlayPacket = Vec<u8, { 12 + PLAY_FRAME }>;
+/// G.729's static payload type (RFC 3551), and its bytes per packet: two
+/// frames.
+const G729_PT: u8 = 18;
+const G729_PACKET: usize = 20;
+/// Local playback runs this many packets ahead of the play-out.
+const PLAY_LEAD: u32 = 2;
 /// The SIG_CH_RTP bit that keeps voice packets back during an event.
 const SIG_RTP_VBLOCK: u16 = 0x8000;
 /// Tone generator, CID, and event adders: 1 adds to the voice, 2 replaces
@@ -217,6 +228,91 @@ struct Ring {
     cid_at: Option<Instant>,
 }
 
+/// The off-hook warning, made in software, a packet each [`PLAY_FRAME`]
+/// samples.
+struct Synth {
+    parts: [Part; 3],
+    part: usize,
+    /// The tone of a [`Part::Tone`], and its packets left.
+    tone: Option<(ToneGen, u32)>,
+    /// Bytes played of a [`Part::Recording`].
+    played: usize,
+    start: Instant,
+    sent: u32,
+}
+
+impl Synth {
+    fn new(set: ToneSet) -> Self {
+        let mut s = Synth {
+            parts: off_hook_warning(set),
+            part: 0,
+            tone: None,
+            played: 0,
+            start: Instant::now(),
+            sent: 0,
+        };
+        s.enter();
+        s
+    }
+
+    fn enter(&mut self) {
+        self.played = 0;
+        self.tone = match self.parts[self.part] {
+            Part::Tone(p, secs) => Some((ToneGen::new(*p), u32::from(secs) * 50)),
+            Part::Recording(_) => None,
+        };
+    }
+
+    fn due(&self) -> Instant {
+        self.start + Duration::from_millis(20 * u64::from(self.sent.saturating_sub(PLAY_LEAD)))
+    }
+
+    fn packet(&mut self) -> PlayPacket {
+        let (packet, done) = match (&mut self.tone, self.parts[self.part]) {
+            (Some((tone, left)), _) => {
+                let mut pcm = [0i16; PLAY_FRAME];
+                tone.mix_into(&mut pcm);
+                *left -= 1;
+                let ulaw = pcm.map(nanoaudio_g711::encode_mu_law);
+                (play_packet(self.sent, &ulaw), *left == 0)
+            }
+            (None, Part::Recording(clip)) => {
+                let end = clip.len().min(self.played + G729_PACKET);
+                let mut packet = rtp_header(self.sent, G729_PT);
+                let _ = packet.extend_from_slice(&clip[self.played..end]);
+                self.played = end;
+                (packet, end == clip.len())
+            }
+            (None, Part::Tone(..)) => unreachable!(),
+        };
+        if done {
+            self.part = (self.part + 1) % self.parts.len();
+            self.enter();
+        }
+        self.sent = self.sent.wrapping_add(1);
+        packet
+    }
+}
+
+/// Packet `k` of local playback: up to [`PLAY_FRAME`] bytes of PCMU,
+/// padded with silence.
+fn play_packet(k: u32, ulaw: &[u8]) -> PlayPacket {
+    let mut packet = rtp_header(k, 0);
+    let _ = packet.extend_from_slice(ulaw);
+    let _ = packet.resize(12 + PLAY_FRAME, 0xFF);
+    packet
+}
+
+fn rtp_header(k: u32, pt: u8) -> PlayPacket {
+    let mut h = [0; 12];
+    h[0] = 0x80;
+    h[1] = pt | if k == 0 { 0x80 } else { 0 };
+    h[2..4].copy_from_slice(&(k as u16).to_be_bytes());
+    h[4..8].copy_from_slice(&k.wrapping_mul(PLAY_FRAME as u32).to_be_bytes());
+    h[8..12].copy_from_slice(&PLAY_SSRC.to_be_bytes());
+    Vec::from_slice(&h).unwrap()
+}
+
 struct LineState {
     hook: Hook,
     ring: Option<Ring>,
@@ -226,6 +322,7 @@ struct LineState {
     /// The legs do not hear the line; see [`far_end_muted`].
     muted: bool,
     playing: bool,
+    synth: Option<Synth>,
     /// The last tone index of the detectors on the line's and the
     /// network's signal.
     mftd: [u8; 2],
@@ -273,6 +370,7 @@ fn line_state(now: Instant) -> LineState {
         media: [None; LEGS],
         muted: false,
         playing: false,
+        synth: None,
         mftd: [0; 2],
         fax_active: false,
         fax: None,
@@ -437,6 +535,7 @@ impl<P: VineticPort> Vinetic<P> {
                     line.ring.as_ref().map(|r| r.until),
                     line.ring.as_ref().and_then(|r| r.cid_at),
                     line.cw.as_ref().map(|c| c.until),
+                    line.synth.as_ref().map(Synth::due),
                 ];
                 for t in times.into_iter().flatten() {
                     at = at.min(t);
@@ -472,6 +571,7 @@ impl<P: VineticPort> Vinetic<P> {
         self.drain_outbox(chip);
         self.fax_poll(chip, Instant::now());
         self.timers(chip, events);
+        self.synth_packets(chip);
         let leds = self.with(|s| (s.leds != s.leds_written).then_some(s.leds));
         if let Some(leds) = leds {
             chip.w16(IO_OUT, leds);
@@ -668,6 +768,54 @@ impl<P: VineticPort> Vinetic<P> {
                 }
             }
         }
+    }
+
+    /// Sends each synthesized tone's packets that are due.
+    fn synth_packets(&self, chip: &mut Chip<P>) {
+        const WORDS: u16 = 2 + (12 + PLAY_FRAME as u16) / 2;
+        let now = Instant::now();
+        for n in 0..u16::from(LINES) {
+            let i = usize::from(n);
+            // A stalled executor catches up a few packets at a time.
+            for _ in 0..4 {
+                let due = self.with(|s| s.lines[i].synth.as_ref().is_some_and(|t| t.due() <= now));
+                if !due || chip.packet_room() < WORDS {
+                    break;
+                }
+                let Some(packet) = self.with(|s| s.lines[i].synth.as_mut().map(Synth::packet))
+                else {
+                    break;
+                };
+                chip.packet_write(CMD1_VOP, n, &packet);
+            }
+        }
+    }
+
+    /// Plays the off-hook warning on line `n`, in place of a tone that
+    /// plays there.
+    fn start_synth(&self, chip: &mut Chip<P>, n: u16, set: ToneSet) -> Result<(), FxsError> {
+        let busy = self.with(|s| {
+            let l = &s.lines[usize::from(n)];
+            l.playing || l.media[0].is_some()
+        });
+        if busy {
+            return Err(FxsError);
+        }
+        utg(chip, n, None, 0)?;
+        start_decoder(chip, n)?;
+        self.with(|s| s.lines[usize::from(n)].synth = Some(Synth::new(set)));
+        Ok(())
+    }
+
+    fn stop_synth(&self, chip: &mut Chip<P>, n: u16) -> Result<(), Error> {
+        if self
+            .with(|s| s.lines[usize::from(n)].synth.take())
+            .is_none()
+        {
+            return Ok(());
+        }
+        self.rx[usize::from(n)].clear();
+        stop_decoder(chip, n)
     }
 
     fn timers(&self, chip: &mut Chip<P>, events: &Events) {
@@ -889,6 +1037,11 @@ impl<P: VineticPort> Vinetic<P> {
         if self.with(|s| s.lines[usize::from(n)].playing) {
             return Err(FxsError);
         }
+        set_howler(&mut chip, n, false)?;
+        if leg == 0 {
+            // The media takes the channel from a synthesized tone.
+            self.with(|s| s.lines[usize::from(n)].synth = None);
+        }
         let ch = coder_channel(n, leg);
         self.rx[usize::from(ch)].clear();
         configure_rtp(&mut chip, ch, &cfg)?;
@@ -977,16 +1130,27 @@ impl<P: VineticPort> Vinetic<P> {
     async fn set_tone(&self, line: Line, tone: Option<Tone>) -> Result<(), FxsError> {
         let n = check_line(line)?;
         let mut chip = self.lock().await?;
+        self.stop_synth(&mut chip, n)?;
+        let warning = tone == Some(Tone::OffHookWarning);
+        if !warning {
+            set_howler(&mut chip, n, false)?;
+        }
         if tone == Some(Tone::CallWaiting) {
             self.call_waiting(&mut chip, n, None);
             return Ok(());
         }
         self.with(|s| s.lines[usize::from(n)].cw = None);
         let set = self.with(|s| s.tone_set);
-        let r = utg(&mut chip, n, tone.map(|t| program(set, t)), ADD_VOICE);
+        let r = match warning {
+            true => self.start_synth(&mut chip, n, set),
+            false => Ok(utg(&mut chip, n, tone.map(|t| program(set, t)), ADD_VOICE)?),
+        };
+        let r = r.and_then(|()| match warning {
+            true => Ok(set_howler(&mut chip, n, true)?),
+            false => Ok(()),
+        });
         self.sync_mute(&mut chip, n);
-        r?;
-        Ok(())
+        r
     }
 
     async fn set_ringing(
@@ -1027,6 +1191,7 @@ impl<P: VineticPort> Vinetic<P> {
     async fn send_caller_id(&self, line: Line, caller_id: CallerId<'_>) -> Result<(), FxsError> {
         let n = check_line(line)?;
         let mut chip = self.lock().await?;
+        set_howler(&mut chip, n, false)?;
         self.call_waiting(&mut chip, n, Some(cid::message(&caller_id)));
         Ok(())
     }
@@ -1037,49 +1202,29 @@ impl<P: VineticPort> Vinetic<P> {
             let mut chip = self.lock().await?;
             let busy = self.with(|s| {
                 let l = &mut s.lines[usize::from(n)];
-                let busy = l.playing || l.media.iter().any(Option::is_some);
+                let busy = l.playing || l.synth.is_some() || l.media.iter().any(Option::is_some);
                 l.playing |= !busy;
                 busy
             });
             if busy {
                 return Err(FxsError);
             }
-            let cfg = MediaConfig {
-                codec: Codec::Pcmu,
-                payload_type: 0,
-                telephone_event_pt: None,
-                ptime_ms: 20,
-                ssrc: PLAY_SSRC,
-                mode: MediaMode::Voice,
-            };
-            let result = configure_rtp(&mut chip, n, &cfg).and_then(|()| {
-                // A decoder alone: the channel sends no packet.
-                chip.eop(
-                    n,
-                    ECMD_COD_CH,
-                    &[EN | n << 8, COD_DEC | cod_pte(20) | ENC_NONE, 0x6060, 0, 0],
-                )
-            });
-            if result.is_err() {
+            if start_decoder(&mut chip, n).is_err() {
                 self.with(|s| s.lines[usize::from(n)].playing = false);
                 return Err(FxsError);
             }
         }
         let start = Instant::now();
-        let mut packet = [0u8; 12 + PLAY_FRAME];
         let mut result = Ok(());
         for (k, frame) in ulaw.chunks(PLAY_FRAME).enumerate() {
-            let k32 = k as u32;
-            packet[0] = 0x80;
-            packet[1] = if k == 0 { 0x80 } else { 0 };
-            packet[2..4].copy_from_slice(&(k as u16).to_be_bytes());
-            packet[4..8].copy_from_slice(&(k32 * PLAY_FRAME as u32).to_be_bytes());
-            packet[8..12].copy_from_slice(&PLAY_SSRC.to_be_bytes());
-            packet[12..12 + frame.len()].copy_from_slice(frame);
-            packet[12 + frame.len()..].fill(0xFF);
-            // Two packets ahead of the play-out.
-            Timer::at(start + Duration::from_millis(20 * u64::from(k32.saturating_sub(2)))).await;
-            if self.leg_send(line, 0, &packet).await.is_err() {
+            let k = k as u32;
+            Timer::at(start + Duration::from_millis(20 * u64::from(k.saturating_sub(PLAY_LEAD))))
+                .await;
+            if self
+                .leg_send(line, 0, &play_packet(k, frame))
+                .await
+                .is_err()
+            {
                 result = Err(FxsError);
                 break;
             }
@@ -1087,7 +1232,7 @@ impl<P: VineticPort> Vinetic<P> {
         let frames = ulaw.len().div_ceil(PLAY_FRAME) as u64;
         Timer::at(start + Duration::from_millis(20 * frames + 80)).await;
         if let Ok(mut chip) = self.lock().await {
-            let _ = chip.eop(n, ECMD_COD_CH, &[n << 8, 0, 0x6060, 0, 0]);
+            let _ = stop_decoder(&mut chip, n);
         }
         self.with(|s| s.lines[usize::from(n)].playing = false);
         self.rx[usize::from(n)].clear();
@@ -1369,13 +1514,58 @@ enum Feed {
 fn set_feed<P: VineticPort>(chip: &mut Chip<P>, n: u16, feed: Feed) -> Result<(), Error> {
     let mut current = [0];
     chip.sop_read(n, SOP_OPMOD, &mut current)?;
-    let keep = current[0] & !(OPMOD_MODE | OPMOD_REV_POL);
+    let keep = current[0] & !(OPMOD_MODE | OPMOD_REV_POL | OPMOD_HOWLER);
     let word = match feed {
         Feed::Standby => keep | 1,
         Feed::Ring => keep | current[0] & OPMOD_REV_POL | 3,
         Feed::RingPause => keep | current[0] & OPMOD_REV_POL | 2,
     };
     chip.sop(n, SOP_OPMOD, &[word])
+}
+
+/// The high-level path of line `n`, for the off-hook warning: signals
+/// above +3.14 dBm on the line need it.  The DC control applies it while
+/// the line is active and off-hook, and each other write of the operating
+/// mode turns it off.
+fn set_howler<P: VineticPort>(chip: &mut Chip<P>, n: u16, on: bool) -> Result<(), Error> {
+    let mut current = [0];
+    chip.sop_read(n, SOP_OPMOD, &mut current)?;
+    let word = match on {
+        true => current[0] | OPMOD_HOWLER,
+        false => current[0] & !OPMOD_HOWLER,
+    };
+    if word == current[0] {
+        return Ok(());
+    }
+    chip.sop(n, SOP_OPMOD, &[word])
+}
+
+/// Coder channel `n` as a decoder alone, for local playback: the channel
+/// sends no packet.
+fn start_decoder<P: VineticPort>(chip: &mut Chip<P>, n: u16) -> Result<(), Error> {
+    let cfg = MediaConfig {
+        codec: Codec::Pcmu,
+        payload_type: 0,
+        telephone_event_pt: None,
+        ptime_ms: 20,
+        ssrc: PLAY_SSRC,
+        mode: MediaMode::Voice,
+    };
+    configure_rtp(chip, n, &cfg)?;
+    // The off-hook warning's recording.
+    let mut rx = [0u16; 15];
+    chip.eop_read(n, ECMD_COD_CHRTP_RX, &mut rx)?;
+    set_payload_type(&mut rx, ENC_G729, G729_PT);
+    chip.eop(n, ECMD_COD_CHRTP_RX, &rx)?;
+    chip.eop(
+        n,
+        ECMD_COD_CH,
+        &[EN | n << 8, COD_DEC | cod_pte(20) | ENC_NONE, 0x6060, 0, 0],
+    )
+}
+
+fn stop_decoder<P: VineticPort>(chip: &mut Chip<P>, n: u16) -> Result<(), Error> {
+    chip.eop(n, ECMD_COD_CH, &[n << 8, 0, 0x6060, 0, 0])
 }
 
 /// Plays `program` on the line's tone generator, or stops it.
@@ -1573,4 +1763,27 @@ fn coder<P: VineticPort>(
             more[1],
         ],
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn warning_parts_play_in_turn() {
+        let mut s = Synth::new(ToneSet::Precise);
+        let Part::Recording(clip) = s.parts[1] else {
+            panic!("{:?}", s.parts[1]);
+        };
+        let lens = [500, clip.len().div_ceil(G729_PACKET), 3000];
+        for _ in 0..2 {
+            for (part, &len) in lens.iter().enumerate() {
+                for _ in 0..len {
+                    assert_eq!(s.part, part);
+                    s.packet();
+                }
+            }
+        }
+        assert_eq!(s.part, 0);
+    }
 }
