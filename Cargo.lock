@@ -5167,13 +5167,11 @@ dependencies = [
  "buffa",
  "dpma-ast",
  "dpma-proto",
- "eff",
  "libc",
  "log",
  "mdns-sd",
  "opendeskphone-recovery",
  "roxmltree",
- "rsa 0.10.0",
  "serde_json",
 ]
 

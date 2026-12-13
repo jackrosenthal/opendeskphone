@@ -27,6 +27,8 @@ pub mod der;
 pub mod env;
 pub mod imgdiff;
 pub mod install;
+#[cfg(feature = "migrate")]
+pub mod migrate;
 pub mod props;
 pub mod sig;
 pub mod zip;

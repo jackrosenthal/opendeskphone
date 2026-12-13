@@ -1742,9 +1742,9 @@ pub fn read_config(out: &mut Vec<u8>, dir: &[u8], file: &[u8]) -> Result<(), ()>
     Ok(())
 }
 
-/// The migration payload from `crate::migrate`, carried in
-/// `lan_port_mode` in the configuration document of a phone being
-/// migrated.
+/// The migration payload (`opendeskphone_recovery::migrate::LAN_PORT_MODE`),
+/// carried in `lan_port_mode` in the configuration document of a phone
+/// being migrated.
 type Migration<'a> = Option<&'a [u8]>;
 
 /// `phone_user_get_config`: put the configuration document of phone `phone`
@@ -1766,7 +1766,7 @@ pub fn get_config(
 }
 
 /// Like [`get_config`], but for a phone being migrated by
-/// [`crate::migrate`]: the document carries the migration payload in
+/// [`crate::d80_migrate`]: the document carries the migration payload in
 /// `lan_port_mode` and offers no firmware, which a stock phone could only
 /// refuse.  Everything else is the same as [`get_config`].
 pub fn get_config_migration(
@@ -1861,7 +1861,7 @@ mod devtest {
                 &mut out,
                 &dir,
                 model,
-                crate::d80_migrate::payload_setting(),
+                opendeskphone_recovery::migrate::LAN_PORT_MODE.as_bytes(),
             ),
             _ => super::get_config(&a.argv[2], &mut out, &dir, model),
         };

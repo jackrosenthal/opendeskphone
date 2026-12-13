@@ -354,8 +354,8 @@ fn config_document(tx: &Transaction, phone: &[u8]) -> Vec<u8> {
 }
 
 /// The configuration document for a phone being migrated by
-/// [`crate::migrate`]: the ordinary document with the migration payload in
-/// `lan_port_mode` and no firmware offer.
+/// [`crate::d80_migrate`]: the ordinary document with the migration
+/// payload in `lan_port_mode` and no firmware offer.
 fn migration_document(tx: &Transaction, phone: &[u8]) -> Vec<u8> {
     let mut buf = Vec::with_capacity(crate::users::build_config::INITIAL_BUF);
     let dir = config_file_dir(b"");
@@ -364,7 +364,7 @@ fn migration_document(tx: &Transaction, phone: &[u8]) -> Vec<u8> {
         &mut buf,
         &dir,
         &tx.model,
-        crate::d80_migrate::payload_setting(),
+        opendeskphone_recovery::migrate::LAN_PORT_MODE.as_bytes(),
     );
     buf
 }
@@ -415,7 +415,7 @@ fn set_digest(tx: &Transaction, doc: &[u8], format: Option<&'static str>) {
 /// Deviation (migration): when the firmware package contains an Open
 /// Desk Phone image, a phone running stock firmware receives the
 /// migration document; the server first uploads the migration file to
-/// the phone (see [`crate::migrate`]).
+/// the phone (see [`crate::d80_migrate`]).
 pub fn handle_config(tx: Arc<Transaction>) -> i32 {
     match phone_for_token(&tx) {
         None => set_error(&tx, errors::msg::INVALID_TOKEN),

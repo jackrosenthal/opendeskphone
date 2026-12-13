@@ -13,6 +13,8 @@ publish = false
 # `dphone` and `opendeskphone-image` use: the package's signature, the
 # zip archive, the boot loader's environment, and the stock recovery image.
 program = ["dep:opendeskphone-hal", "dep:opendeskphone-state", "dep:resvg"]
+# The migration of a stock-firmware D80 to Open Desk Phone (`migrate`).
+migrate = []
 
 [[bin]]
 name = "recovery"

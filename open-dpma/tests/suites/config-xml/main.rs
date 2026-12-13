@@ -150,9 +150,9 @@ fn config(ctx: &mut Ctx) -> Result<()> {
 }
 
 /// The migration documents (`dpmadev config PHONE MODEL migrate`) contain
-/// the payload of `crate::migrate` in `lan_port_mode`, an emptied
-/// `pc_port_mode` (a `down` value would lead the stock daemon away from
-/// the setting), and no firmware offer, which a stock phone could only
+/// `opendeskphone_recovery::migrate::LAN_PORT_MODE` in `lan_port_mode`, an
+/// emptied `pc_port_mode` (a `down` value would lead the stock daemon away
+/// from the setting), and no firmware offer, which a stock phone could only
 /// refuse.  The rest of the document is the ordinary one.
 fn migration(ctx: &mut Ctx) -> Result<()> {
     for phone in ["fullphone", "altphone"] {

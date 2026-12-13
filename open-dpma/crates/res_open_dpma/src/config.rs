@@ -88,7 +88,7 @@ pub struct General {
     pub phone_ca_file: Vec<u8>,
     /// Not in the official DPMA: when the firmware package contains an
     /// Open Desk Phone image, migrate phones that contact the server
-    /// running stock firmware (see `crate::migrate`).
+    /// running stock firmware (see `crate::d80_migrate`).
     pub d80_stock_firmware_migration: bool,
 }
 

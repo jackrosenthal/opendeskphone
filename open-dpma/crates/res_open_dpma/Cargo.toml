@@ -20,16 +20,12 @@ devtest = []
 buffa = { version = "0.9", default-features = false, features = ["text"] }
 dpma-ast.workspace = true
 dpma-proto = { workspace = true, features = ["config-text", "server"] }
-eff = { path = "../../../crates/eff" }
 libc.workspace = true
 log.workspace = true
 mdns-sd = { version = "0.22", default-features = false }
 # The contact list and BLF item files that Open Desk Phone devices get as
 # protobuf messages.
 roxmltree = "0.21"
-# The migration of a stock-firmware D80 (crate::migrate): the Open Desk
-# Phone package format and signing key (opendeskphone-recovery), and the
-# key's public half for the updater script (rsa).
-opendeskphone-recovery = { path = "../../../crates/opendeskphone-recovery" }
-rsa.workspace = true
+# The migration of a stock-firmware D80 (crate::d80_migrate).
+opendeskphone-recovery = { path = "../../../crates/opendeskphone-recovery", features = ["migrate"] }
 serde_json.workspace = true
