@@ -1,0 +1,34 @@
+remoteproc: add the DSP Group DVF99 CSS
+
+The CSS runs the audio firmware of the DVF99.  The driver loads and
+starts the firmware and hands the shared region to the CSS PCM driver.
+
+--- a/drivers/remoteproc/Kconfig
++++ b/drivers/remoteproc/Kconfig
+@@ -44,6 +44,16 @@ config BCMRING_VPM_REMOTEPROC
+ 	  To compile this driver as a module, choose M here: the module will
+ 	  be called bcmring_vpm.
+ 
++config DVF99_CSS_REMOTEPROC
++	tristate "DSP Group DVF99 CSS support"
++	depends on ARCH_DSPG || COMPILE_TEST
++	depends on OF && HAS_IOMEM
++	depends on MAILBOX
++	help
++	  Say y or m here to support the CSS, the audio core of the DSP Group
++	  DVF99 SoC.  The driver loads the CSS firmware, starts and stops the
++	  core, and offers the core's shared memory to the CSS PCM driver.
++
+ config AMD_MBV_BRAM_REMOTEPROC
+ 	tristate "AMD MicroBlaze/V BRAM-based remoteproc support"
+ 	depends on OF && COMMON_CLK && (GPIOLIB || COMPILE_TEST)
+--- a/drivers/remoteproc/Makefile
++++ b/drivers/remoteproc/Makefile
+@@ -13,6 +13,7 @@ remoteproc-y				+= remoteproc_elf_loader.o
+ obj-$(CONFIG_REMOTEPROC_CDEV)		+= remoteproc_cdev.o
+ obj-$(CONFIG_AMD_MBV_BRAM_REMOTEPROC)	+= amd_mbv_bram_rproc.o
+ obj-$(CONFIG_BCMRING_VPM_REMOTEPROC)	+= bcmring_vpm.o
++obj-$(CONFIG_DVF99_CSS_REMOTEPROC)	+= dvf99_css_rproc.o
+ obj-$(CONFIG_IMX_REMOTEPROC)		+= imx_rproc.o
+ obj-$(CONFIG_IMX_DSP_REMOTEPROC)	+= imx_dsp_rproc.o
+ obj-$(CONFIG_INGENIC_VPU_RPROC)		+= ingenic_rproc.o

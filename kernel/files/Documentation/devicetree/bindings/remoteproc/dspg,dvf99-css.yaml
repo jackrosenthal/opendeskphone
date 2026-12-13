@@ -1,0 +1,136 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/remoteproc/dspg,dvf99-css.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: DSP Group DVF99 CSS
+
+maintainers:
+  - Open Desk Phone contributors
+
+description: |
+  The CSS is an ARM926 core of the DVF99 that owns the audio blocks: the
+  DVF9A's codecs and its loudspeaker amplifier.  The CSS runs from its
+  tightly coupled memories, which the application core loads while the CSS
+  is held in reset.  The CSS shares a region of DRAM with the application
+  core, which holds the sample rings, and rings the application core through
+  the SEC mailbox.
+
+  The node is also the CPU side of the CSS's audio interfaces:
+
+  - 0: the DVF9A's DAC0 and ADC0
+  - 1: the DVF9A's DAC1 and ADC1
+  - 2: the loudspeaker amplifier and ADC0
+
+allOf:
+  - $ref: /schemas/sound/dai-common.yaml#
+
+properties:
+  compatible:
+    const: dspg,dvf99-css
+
+  reg:
+    items:
+      - description: Instruction TCM
+      - description: Data TCM
+
+  reg-names:
+    items:
+      - const: itcm
+      - const: dtcm
+
+  clocks:
+    items:
+      - description: CSS subsystem
+      - description: CSS ARM core
+      - description: Audio bitstream processor
+      - description: Codec interface of the CSS
+      - description: Loudspeaker amplifier
+      - description: Audio processing unit
+      - description: DVF9A interface
+
+  clock-names:
+    items:
+      - const: css
+      - const: cpu
+      - const: bmp
+      - const: drt
+      - const: dclass
+      - const: apu
+      - const: pmu
+
+  resets:
+    items:
+      - description: CSS subsystem
+      - description: CSS ARM core
+      - description: Audio bitstream processor
+      - description: Codec interface of the CSS
+      - description: Loudspeaker amplifier
+
+  reset-names:
+    items:
+      - const: css
+      - const: cpu
+      - const: bmp
+      - const: drt
+      - const: dclass
+
+  memory-region:
+    maxItems: 1
+    description: The shared region, which needs no-map.
+
+  mboxes:
+    maxItems: 1
+    description: The SEC slot of the CSS's doorbell.
+
+  firmware-name:
+    maxItems: 1
+    description: The firmware file, by default dvf99-css.elf.
+
+  dspg,ccu:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description:
+      The coherency control unit that buffers the CSS's writes to DRAM.
+
+  "#sound-dai-cells":
+    const: 1
+
+required:
+  - compatible
+  - reg
+  - reg-names
+  - clocks
+  - clock-names
+  - resets
+  - reset-names
+  - memory-region
+  - mboxes
+  - "#sound-dai-cells"
+
+unevaluatedProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/clock/dspg,dvf99-cmu.h>
+    #include <dt-bindings/reset/dspg,dvf99-cmu.h>
+
+    dsp@8000000 {
+        compatible = "dspg,dvf99-css";
+        reg = <0x08000000 0x44000>, <0x08100000 0x20000>;
+        reg-names = "itcm", "dtcm";
+        clocks = <&cmu DVF99_CLK_CSS>, <&cmu DVF99_CLK_CSS_ARM>,
+                 <&cmu DVF99_CLK_BMP>, <&cmu DVF99_CLK_CSS_DRT>,
+                 <&cmu DVF99_CLK_DCLASS>, <&cmu DVF99_CLK_APU>,
+                 <&cmu DVF99_CLK_PMU>;
+        clock-names = "css", "cpu", "bmp", "drt", "dclass", "apu", "pmu";
+        assigned-clocks = <&cmu DVF99_CLK_DCLASS>;
+        assigned-clock-rates = <27648000>;
+        resets = <&cmu DVF99_RST_CSS>, <&cmu DVF99_RST_CSS_ARM>,
+                 <&cmu DVF99_RST_CSS_BMP>, <&cmu DVF99_RST_CSS_DRT>,
+                 <&cmu DVF99_RST_DCLASS>;
+        reset-names = "css", "cpu", "bmp", "drt", "dclass";
+        memory-region = <&css_region>;
+        mboxes = <&sec 0>;
+        #sound-dai-cells = <1>;
+    };
