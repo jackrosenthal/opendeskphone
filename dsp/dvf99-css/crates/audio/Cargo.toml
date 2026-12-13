@@ -1,0 +1,16 @@
+[package]
+name = "dvf99-css-audio"
+description = "The DVF99 CSS firmware's sample engine, apart from the hardware"
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+dvf99-css-shm = { path = "../shm" }
+
+[dev-dependencies]
+num-complex = { version = "0.4.6", default-features = false, features = ["std"] }
+
+[build-dependencies]
+impiir = "0.2.0"

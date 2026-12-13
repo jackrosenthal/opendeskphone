@@ -351,7 +351,7 @@ jobs:
 
       - name: cargo fmt --check
         run: |
-          for workspace in . apps boot crates/opendeskphone-apps/tests/guests dsp/vinetic dsp/vinetic/firmware smol tools/installer tools/phone-models wifi-adapter; do
+          for workspace in . apps boot crates/opendeskphone-apps/tests/guests dsp/dvf99-css dsp/dvf99-css/firmware dsp/vinetic dsp/vinetic/firmware smol tools/installer tools/phone-models wifi-adapter; do
             (cd "$workspace" && cargo fmt --all --check)
           done
 

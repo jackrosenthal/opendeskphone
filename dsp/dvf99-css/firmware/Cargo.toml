@@ -1,0 +1,34 @@
+[package]
+name = "dvf99-css-firmware"
+description = "Open firmware for the CSS core of the DSP Group DVF99"
+edition = "2024"
+license = "GPL-2.0-or-later"
+authors = ["Jack Rosenthal <jack@rosenth.al>"]
+publish = false
+
+[lib]
+test = false
+bench = false
+
+[[bin]]
+name = "dvf99-css-firmware"
+test = false
+bench = false
+
+[dependencies]
+dvf99-css-audio = { path = "../crates/audio" }
+dvf99-css-shm = { path = "../crates/shm" }
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+debug = 1
+
+[profile.dev]
+panic = "abort"
+
+# Built for armv5te-none-eabi with build-std (.cargo/config.toml), so the
+# crate stays out of the host workspace.
+[workspace]
