@@ -47,6 +47,9 @@ properties:
   backlight:
     $ref: /schemas/leds/backlight/dspg,dvf9a-backlight.yaml#
 
+  audio-codec:
+    $ref: /schemas/sound/dspg,dvf9a-codec.yaml#
+
 required:
   - compatible
   - reg
@@ -77,5 +80,10 @@ examples:
         backlight {
             compatible = "dspg,dvf9a-backlight";
             default-brightness = <221>;
+        };
+
+        audio-codec {
+            compatible = "dspg,dvf9a-codec";
+            #sound-dai-cells = <1>;
         };
     };

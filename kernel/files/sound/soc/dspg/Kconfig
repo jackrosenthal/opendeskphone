@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config SND_SOC_DVF99_CSS
+	tristate "DSP Group DVF99 CSS audio"
+	depends on DVF99_CSS_REMOTEPROC
+	help
+	  Say y or m here for audio through the CSS, the audio core of the
+	  DSP Group DVF99 SoC.  The CSS moves samples between memory and the
+	  DVF9A's codecs and loudspeaker amplifier.

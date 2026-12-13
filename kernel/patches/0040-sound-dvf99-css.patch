@@ -1,0 +1,69 @@
+ASoC: add the DSP Group DVF99 CSS and the DVF9A codec
+
+On the DVF99, the CSS moves audio between memory and the codecs and
+loudspeaker amplifier of the DVF9A.  The CSS PCM driver runs the CSS
+firmware's rings, and the DVF9A codec driver routes and powers the
+analog paths.
+
+--- a/sound/soc/Kconfig
++++ b/sound/soc/Kconfig
+@@ -109,6 +109,7 @@ source "sound/soc/atmel/Kconfig"
+ source "sound/soc/au1x/Kconfig"
+ source "sound/soc/bcm/Kconfig"
+ source "sound/soc/cirrus/Kconfig"
++source "sound/soc/dspg/Kconfig"
+ source "sound/soc/dwc/Kconfig"
+ source "sound/soc/fsl/Kconfig"
+ source "sound/soc/google/Kconfig"
+--- a/sound/soc/Makefile
++++ b/sound/soc/Makefile
+@@ -51,6 +51,7 @@ obj-$(CONFIG_SND_SOC)	+= atmel/
+ obj-$(CONFIG_SND_SOC)	+= au1x/
+ obj-$(CONFIG_SND_SOC)	+= bcm/
+ obj-$(CONFIG_SND_SOC)	+= cirrus/
++obj-$(CONFIG_SND_SOC)	+= dspg/
+ obj-$(CONFIG_SND_SOC)	+= dwc/
+ obj-$(CONFIG_SND_SOC)	+= fsl/
+ obj-$(CONFIG_SND_SOC)	+= google/
+--- a/sound/soc/codecs/Kconfig
++++ b/sound/soc/codecs/Kconfig
+@@ -116,6 +116,7 @@ config SND_SOC_ALL_CODECS
+ 	imply SND_SOC_DA732X
+ 	imply SND_SOC_DA9055
+ 	imply SND_SOC_DMIC
++	imply SND_SOC_DVF9A
+ 	imply SND_SOC_ES8316
+ 	imply SND_SOC_ES8323
+ 	imply SND_SOC_ES8326
+@@ -1263,6 +1264,13 @@ config SND_SOC_DMIC
+ 	  Enable support for the Generic Digital Microphone CODEC.
+ 	  Select this if your sound card has DMICs.
+ 
++config SND_SOC_DVF9A
++	tristate "DSP Group DVF9A codec"
++	depends on MFD_DVF9A
++	help
++	  The audio codec of the DSP Group DVF9A, the analog companion of
++	  the DVF99 SoC.
++
+ config SND_SOC_HDMI_CODEC
+ 	tristate
+ 	select SND_PCM_ELD
+--- a/sound/soc/codecs/Makefile
++++ b/sound/soc/codecs/Makefile
+@@ -128,6 +128,7 @@ snd-soc-da7219-y := da7219.o da7219-aad.o
+ snd-soc-da732x-y := da732x.o
+ snd-soc-da9055-y := da9055.o
+ snd-soc-dmic-y := dmic.o
++snd-soc-dvf9a-y := dvf9a.o
+ snd-soc-es7134-y := es7134.o
+ snd-soc-es7241-y := es7241.o
+ snd-soc-es83xx-dsm-common-y := es83xx-dsm-common.o
+@@ -573,6 +574,7 @@ obj-$(CONFIG_SND_SOC_DA7219)	+= snd-soc-da7219.o
+ obj-$(CONFIG_SND_SOC_DA732X)	+= snd-soc-da732x.o
+ obj-$(CONFIG_SND_SOC_DA9055)	+= snd-soc-da9055.o
+ obj-$(CONFIG_SND_SOC_DMIC)	+= snd-soc-dmic.o
++obj-$(CONFIG_SND_SOC_DVF9A)	+= snd-soc-dvf9a.o
+ obj-$(CONFIG_SND_SOC_ES7134)	+= snd-soc-es7134.o
+ obj-$(CONFIG_SND_SOC_ES7241)	+= snd-soc-es7241.o
+ obj-$(CONFIG_SND_SOC_ES83XX_DSM_COMMON)    += snd-soc-es83xx-dsm-common.o

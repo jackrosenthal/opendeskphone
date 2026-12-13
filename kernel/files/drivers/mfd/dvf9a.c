@@ -345,6 +345,7 @@ static const struct reg_sequence dvf9a_init_regs[] = {
 
 static const struct mfd_cell dvf9a_cells[] = {
 	MFD_CELL_OF("dvf9a-backlight", NULL, NULL, 0, 0, "dspg,dvf9a-backlight"),
+	MFD_CELL_OF("dvf9a-codec", NULL, NULL, 0, 0, "dspg,dvf9a-codec"),
 };
 
 static int dvf9a_probe(struct platform_device *pdev)
