@@ -375,6 +375,9 @@ impl Supervisor {
             {
                 info!("trial boot of slot {}", slot.name());
                 self.trial = Some(Trial::Loader);
+                if !self.wd.is_armed() {
+                    self.roll_back("no /dev/watchdog to catch a hang");
+                }
             }
             return;
         }
