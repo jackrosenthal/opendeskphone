@@ -1,11 +1,9 @@
 //! Audio PCM devices and mixer controls.
 //!
-//! The card ("Digium Phone") has three PCM devices, each mono, 16-bit, at
-//! the family's native rate (16 kHz old family, 32 kHz new family):
-//! speaker (0), handset (1), headset (2).  Speaker and headset share an APM
-//! channel and cannot be open together.
+//! The card has three PCM devices, each mono, 16-bit, at the model's
+//! [`Model::audio_rate`]: speaker (0), handset (1), headset (2).
 
-use crate::{AudioPath, Model, Result};
+use crate::{AudioPath, HalError, Model, Result};
 
 /// One of the three PCM devices.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -33,12 +31,17 @@ impl PcmDevice {
             AudioPath::Speaker => Some(PcmDevice::Speaker),
         }
     }
-    /// Speaker and headset exclude each other.
-    pub const fn conflicts_with(self, other: PcmDevice) -> bool {
-        matches!(
-            (self, other),
-            (PcmDevice::Speaker, PcmDevice::Headset) | (PcmDevice::Headset, PcmDevice::Speaker)
-        )
+    /// Devices that cannot be open together: on the Edge B the speaker and
+    /// the handset, which share a microphone input; elsewhere the speaker
+    /// and the headset, which share an APM channel.
+    pub const fn conflicts_with(self, other: PcmDevice, model: Model) -> bool {
+        use PcmDevice::*;
+        match model.family() {
+            opendeskphone_state::Family::EdgeB => {
+                matches!((self, other), (Speaker, Handset) | (Handset, Speaker))
+            }
+            _ => matches!((self, other), (Speaker, Headset) | (Headset, Speaker)),
+        }
     }
 }
 
@@ -114,6 +117,16 @@ pub trait Mixer: Send {
     /// Sets all values of a control; a single value is applied to every
     /// channel.
     fn set(&mut self, name: &str, values: &[i32]) -> Result<()>;
+    /// Selects an enumerated control's item by name.
+    fn set_item(&mut self, name: &str, item: &str) -> Result<()> {
+        let index = self
+            .controls()?
+            .into_iter()
+            .find(|c| c.name == name)
+            .and_then(|c| c.items.iter().position(|i| i == item))
+            .ok_or_else(|| HalError::Invalid(format!("no item {item:?} of control {name:?}")))?;
+        self.set(name, &[index as i32])
+    }
 }
 
 /// Name of the ALSA card that carries Bluetooth headset audio (D65).
@@ -237,4 +250,20 @@ pub fn apply_board_gains(
         None => mixer.set(&format!("CH{ch} Sidetone Switch"), &[0])?,
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_speaker_shares_the_handset_on_the_edge_b_and_the_headset_elsewhere() {
+        use PcmDevice::*;
+        assert!(Speaker.conflicts_with(Handset, Model::B10));
+        assert!(Handset.conflicts_with(Speaker, Model::B20));
+        assert!(!Speaker.conflicts_with(Headset, Model::B30));
+        assert!(Speaker.conflicts_with(Headset, Model::D60));
+        assert!(Headset.conflicts_with(Speaker, Model::D40));
+        assert!(!Handset.conflicts_with(Speaker, Model::D60));
+    }
 }

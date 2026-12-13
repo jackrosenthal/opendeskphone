@@ -10,6 +10,9 @@
 //! the path.  The device is stereo, with the voice in the left channel in
 //! both directions (`kernel/README.md`); the samples here are mono all the
 //! same, as on the other models.
+//!
+//! The Edge B's card, "Poly Edge B", has the three devices, and its codec's
+//! controls route each device's microphone and outputs ([`edge_b_route`]).
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on ARM, i64 on the host
 
@@ -20,8 +23,6 @@ use std::fs::File;
 use std::os::fd::AsRawFd;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-
-const CARD_NAME: &str = "Digium Phone";
 
 // ---- PCM structures
 
@@ -519,9 +520,9 @@ fn open_control(card: u32) -> std::io::Result<File> {
     open_rw(&PathBuf::from(format!("/dev/snd/controlC{card}")), 0)
 }
 
-/// Finds the phone's card number: the one named "Digium Phone", else the
-/// first card present.
-fn find_card() -> Result<u32> {
+/// Finds the phone's card number: the one named `name`, else the first
+/// card present.
+fn find_card(name: &str) -> Result<u32> {
     let mut first = None;
     for n in 0..8 {
         let Ok(f) = open_control(n) else { continue };
@@ -529,7 +530,7 @@ fn find_card() -> Result<u32> {
         // SAFETY: plain bytes and integers; zero is valid.
         let mut info: SndCtlCardInfo = unsafe { std::mem::zeroed() };
         if ioctl(f.as_raw_fd(), SNDRV_CTL_IOCTL_CARD_INFO, &mut info).is_ok()
-            && cstr(&info.name) == CARD_NAME
+            && cstr(&info.name) == name
         {
             return Ok(n);
         }
@@ -709,6 +710,7 @@ pub struct AlsaAudio {
     card: u32,
     rate: u32,
     open_set: Arc<Mutex<[bool; 3]>>,
+    model: Model,
     /// The D80's card: one stereo PCM device, and a control for the path.
     one_device: bool,
 }
@@ -736,13 +738,66 @@ pub const D80_VOLUME_CONTROL: &str = "Master Playback Volume";
 /// How loud that is has not been measured.
 pub const D80_VOLUME: i32 = 7;
 
+/// The Edge B's codec settings for a device.  The speaker's gain is a
+/// choice; the others are stock's.
+struct EdgeBRoute {
+    /// An item of each mux.
+    items: &'static [(&'static str, &'static str)],
+    /// The microphone's gains, in 2 dB steps from -4 dB.
+    gains: &'static [(&'static str, i32)],
+}
+
+fn edge_b_route(device: PcmDevice) -> EdgeBRoute {
+    match device {
+        PcmDevice::Speaker => EdgeBRoute {
+            items: &[
+                ("ADC0 Mux", "DIFFIN0"),
+                ("AMPOUT0 Mux", "Mute"),
+                ("AMPOUT1 Mux", "Mute"),
+                ("AMPOUT2 Mux", "Mute"),
+                ("AMPOUT3 Mux", "Mute"),
+            ],
+            gains: &[("DIFFIN0 Capture Volume", 18)],
+        },
+        PcmDevice::Handset => EdgeBRoute {
+            items: &[
+                ("ADC0 Mux", "DIFFIN1"),
+                ("AMPOUT0 Mux", "DAC0"),
+                ("AMPOUT1 Mux", "DAC0 Inverted"),
+                ("AMPOUT2 Mux", "Mute"),
+                ("AMPOUT3 Mux", "Mute"),
+            ],
+            gains: &[("DIFFIN1 Capture Volume", 16)],
+        },
+        PcmDevice::Headset => EdgeBRoute {
+            items: &[
+                ("ADC1 Mux", "SINGIN0-SINGIN1"),
+                ("AMPOUT0 Mux", "Mute"),
+                ("AMPOUT1 Mux", "Mute"),
+                ("AMPOUT2 Mux", "DAC1"),
+                ("AMPOUT3 Mux", "DAC1 Inverted"),
+            ],
+            gains: &[
+                ("SINGIN0 Capture Volume", 14),
+                ("SINGIN1 Capture Volume", 14),
+            ],
+        },
+    }
+}
+
 impl AlsaAudio {
     pub fn open(model: Model) -> Result<AlsaAudio> {
+        let edge_b = model.family() == opendeskphone_state::Family::EdgeB;
         Ok(AlsaAudio {
-            card: find_card()?,
+            card: find_card(if edge_b {
+                "Poly Edge B"
+            } else {
+                "Digium Phone"
+            })?,
             rate: model.audio_rate(),
             open_set: Default::default(),
             one_device: model.is_touch(),
+            model,
         })
     }
 }
@@ -766,7 +821,9 @@ impl AlsaAudio {
             for other in [PcmDevice::Speaker, PcmDevice::Handset, PcmDevice::Headset] {
                 // The D80's one device carries one path at a time.
                 if set[other.index() as usize]
-                    && (other == device || other.conflicts_with(device) || self.one_device)
+                    && (other == device
+                        || other.conflicts_with(device, self.model)
+                        || self.one_device)
                 {
                     return Err(HalError::Invalid(format!(
                         "{device:?} is busy ({other:?} is open)"
@@ -834,7 +891,20 @@ impl Audio for AlsaAudio {
         if self.one_device {
             return self.open_one_device(device, device.index() as i32, false, config);
         }
-        self.open_streams(device, device.index(), 1, config)
+        let pcm = self.open_streams(device, device.index(), 1, config)?;
+        if self.model.family() == opendeskphone_state::Family::EdgeB {
+            // Routed after the busy check of `open_streams`, so a device
+            // that is open keeps its route.
+            let mut mixer = AlsaMixer::open(self.card)?;
+            let route = edge_b_route(device);
+            for (name, item) in route.items {
+                mixer.set_item(name, item)?;
+            }
+            for (name, value) in route.gains {
+                mixer.set(name, &[*value])?;
+            }
+        }
+        Ok(pcm)
     }
 
     fn mixer(&mut self) -> Result<Box<dyn Mixer>> {

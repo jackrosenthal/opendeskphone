@@ -894,7 +894,7 @@ impl Audio for SimDev {
         let mut g = self.0.0.audio.lock().unwrap();
         for other in [PcmDevice::Speaker, PcmDevice::Handset, PcmDevice::Headset] {
             let o = &g.devices[other.index() as usize];
-            if o.open && (other == device || other.conflicts_with(device)) {
+            if o.open && (other == device || other.conflicts_with(device, self.0.model())) {
                 return Err(HalError::Invalid(format!(
                     "{device:?} is busy ({other:?} is open)"
                 )));

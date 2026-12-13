@@ -1234,8 +1234,12 @@ impl AudioDevice for CardDevice {
         let device = pcm_device(path);
         // The mainline driver does not apply the board's gain table.  (The
         // D80 has none: its voice processor's driver loads the path's
-        // settings when the card selects the path.)
-        if !self.model.is_touch() {
+        // settings when the card selects the path.  Nor has the Edge B: the
+        // HAL routes its codec for the device.)
+        if matches!(
+            self.model.family(),
+            opendeskphone_state::Family::Old | opendeskphone_state::Family::New
+        ) {
             match self.card.mixer() {
                 Ok(mut mixer) => {
                     if let Err(e) =
@@ -1359,8 +1363,9 @@ fn build_phone(
     ))
 }
 
-/// The engine's two devices on the D80: its sound card, and in the place
-/// of the DSP it does not have, [`opendeskphone_media::SoftDsp`].
+/// The engine's two devices on the D80 and the Edge B: the sound card, and
+/// in the place of the DSP they do not have,
+/// [`opendeskphone_media::SoftDsp`].
 fn build_phone_without_dsp(
     card: Box<dyn HalAudioCard>,
     model: opendeskphone_state::Model,
@@ -1377,6 +1382,19 @@ fn build_phone_without_dsp(
         }),
         Box::new(opendeskphone_media::SoftDsp::new()),
     )
+}
+
+/// Starts the Edge B's CSS, the core that moves its audio, and builds the
+/// devices as for the D80.  Runs on its own thread: starting the
+/// remoteproc loads firmware.
+fn build_edge_b(
+    card: Box<dyn HalAudioCard>,
+    model: opendeskphone_state::Model,
+) -> Result<Built, String> {
+    opendeskphone_vpm::remoteproc::Remoteproc::find()
+        .and_then(|r| r.start())
+        .map_err(|e| format!("CSS start: {e}"))?;
+    Ok(build_phone_without_dsp(card, model))
 }
 
 fn build_sim(family: opendeskphone_vpm::Family) -> Result<Built, String> {
@@ -1437,6 +1455,13 @@ pub async fn start(ctx: &Context, hal: Option<SharedHal>) -> AudioService {
             ))
         });
         match card {
+            Some(card) if ctx.model.family() == crate::model::Family::EdgeB => {
+                contained("css-start", Duration::from_secs(30), move || {
+                    build_edge_b(card, model)
+                })
+                .await
+                .and_then(|r| r)
+            }
             Some(card) if without_dsp => Ok(build_phone_without_dsp(card, model)),
             Some(card) => contained("dsp-start", Duration::from_secs(30), move || {
                 build_phone(card, model)
