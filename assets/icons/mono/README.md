@@ -1,11 +1,14 @@
 # Mono skin icons
 
-The Poly Edge B series has a 132x64 screen with one bit a pixel.  Its skin draws icons from the one-bit PNG files here, pixel for pixel, where the other skins scale the SVG icons.  Black is the icon, and white or transparent is clear.  The phone draws an icon in the color of the text beside it, so the icon turns white in a selected row.
+The Poly Edge B series has a 132x64 screen with one bit a pixel.  Its skin draws icons from the one-bit PNG files here, pixel for pixel, where the other skins mostly scale the SVG icons.  Black is the icon, and white or transparent is clear.  The phone draws an icon in the color of the text beside it, so the icon turns white in a selected row.
 
 - `status/`: a picture of every icon in `../status`, by the same name, at most 7 pixels tall: for the 9-pixel rows, the status bar, and the call screens.
 - `tab/`: taller pictures, at most 11 pixels, of the icons in the line-key tabs and the call cards.
 - `app/`: the app icons of `../app`, at most 9 by 7, for the rows of the Applications menu.
 - `art/`: the boot screen's mark.
+- `large-gray/`: pictures for the large gray skin only.
+
+The gray skins of the Digium phones draw a few icons from these pictures too, where a picture is about as large as the SVG icon's drawing at that skin's size: the icons of the line-key tabs (`GRAY_PICTURES` in `crates/opendeskphone-ui/build.rs`).
 
 The build fails when an icon has no picture here, or when a picture has a pixel neither black nor white.
 

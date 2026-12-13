@@ -2,8 +2,9 @@
 //! `assets/fonts` into glyph atlases (color skin), converts the bitmap
 //! fonts in `assets/fonts/bitmap` into one-bit glyph tables (gray skins),
 //! rasterizes the SVG artwork in `assets/icons` and `assets/art` into
-//! per-skin bitmaps, and converts the mono skin's one-bit pictures in
-//! `assets/icons/mono`, so the phone renders with integer blits only.
+//! per-skin bitmaps, and converts the one-bit pictures in
+//! `assets/icons/mono` for the mono skin and some of the gray skins'
+//! icons, so the phone renders with integer blits only.
 //! (Floating point is used here, on the build host.)
 //!
 //! Output: `$OUT_DIR/assets_gen.rs` plus one blob per table.
@@ -32,6 +33,29 @@ const SKIN_FILE_TAGS: [&str; 4] = ["small-gray", "large-gray", "color", "touch"]
 /// icons; `art` has the boot screen's mark.  Every name of the small gray
 /// skin's icons must be among them.
 const MONO_DIRS: [(&str, &str); 4] = [("status", ""), ("tab", ""), ("app", "app-"), ("art", "")];
+
+/// Icons of the gray skins drawn from pictures of `assets/icons/mono`, in
+/// place of the SVG file's soft edges, centered in the SVG file's size:
+/// (skin, icon, picture).  Each picture is about as large as the SVG
+/// file's drawing at that size.
+const GRAY_PICTURES: [(&str, &str, &str); 16] = [
+    ("SMALL_GRAY", "contacts", "tab/contacts"),
+    ("SMALL_GRAY", "handset", "tab/phone"),
+    ("SMALL_GRAY", "hold", "tab/hold"),
+    ("SMALL_GRAY", "phone", "tab/phone"),
+    ("SMALL_GRAY", "registered", "status/registered"),
+    ("SMALL_GRAY", "ring", "tab/ring"),
+    ("SMALL_GRAY", "unregistered", "status/unregistered"),
+    ("SMALL_GRAY", "warning", "tab/warning"),
+    ("LARGE_GRAY", "contacts", "large-gray/contacts"),
+    ("LARGE_GRAY", "handset", "tab/phone"),
+    ("LARGE_GRAY", "hold", "large-gray/hold"),
+    ("LARGE_GRAY", "phone", "tab/phone"),
+    ("LARGE_GRAY", "registered", "status/registered"),
+    ("LARGE_GRAY", "ring", "large-gray/ring"),
+    ("LARGE_GRAY", "unregistered", "tab/unregistered"),
+    ("LARGE_GRAY", "warning", "large-gray/warning"),
+];
 
 /// (font file, pixel size, digits only) per skin, in role order: Normal,
 /// Bold, Small, Title, Large, then the two idle-screen roles: Clock (the
@@ -417,10 +441,10 @@ fn encode(rgba: &[u8], fmt: u8, invert: bool, on_white: bool) -> Vec<u8> {
     }
 }
 
-/// Reads a black and white PNG file as a [`FMT_MASK4`] mask: (width,
-/// height, mask), black opaque pixels set, white or transparent ones
-/// clear.  A pixel of any other color is a mistake in the file.
-fn read_mono_png(path: &Path) -> (u32, u32, Vec<u8>) {
+/// Reads a black and white PNG file: (width, height, pixels row by row),
+/// black opaque pixels true, white or transparent ones false.  A pixel of
+/// any other color is a mistake in the file.
+fn read_mono_png(path: &Path) -> (u32, u32, Vec<bool>) {
     let file = fs::File::open(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     let mut decoder = png::Decoder::new(std::io::BufReader::new(file));
     decoder.set_transformations(png::Transformations::normalize_to_color8());
@@ -432,7 +456,7 @@ fn read_mono_png(path: &Path) -> (u32, u32, Vec<u8>) {
         .next_frame(&mut buf)
         .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     let n = info.color_type.samples();
-    let mut mask = Nibbles::new();
+    let mut bits = Vec::new();
     for p in buf[..info.buffer_size()].chunks_exact(n) {
         let (color, alpha) = match n {
             1 => (&p[..1], 255),
@@ -449,9 +473,21 @@ fn read_mono_png(path: &Path) -> (u32, u32, Vec<u8>) {
             (255, true, _) => true,
             _ => panic!("{}: a pixel neither black nor white", path.display()),
         };
-        mask.push(if set { 15 } else { 0 });
+        bits.push(set);
     }
-    (info.width, info.height, mask.finish())
+    (info.width, info.height, bits)
+}
+
+/// The picture `(width, height, bits)` of [`read_mono_png`] in black,
+/// centered on a clear RGBA image `w` x `h`.
+fn centered((pw, ph, bits): &(u32, u32, Vec<bool>), w: u32, h: u32) -> Vec<u8> {
+    let (x0, y0) = ((w - pw) / 2, (h - ph) / 2);
+    let mut rgba = vec![0; (w * h * 4) as usize];
+    for (i, _) in bits.iter().enumerate().filter(|(_, set)| **set) {
+        let (x, y) = (x0 + i as u32 % pw, y0 + i as u32 / pw);
+        rgba[((y * w + x) * 4 + 3) as usize] = 255;
+    }
+    rgba
 }
 
 /// Writes the mono skin's icon table ([`MONO_DIRS`]), sorted by name and
@@ -465,8 +501,12 @@ fn gen_mono_icons(out: &mut String, out_dir: &Path, assets: &Path, gray_names: &
         for p in rd.flatten().map(|f| f.path()) {
             if p.extension().is_some_and(|e| e == "png") {
                 let stem = p.file_stem().unwrap().to_string_lossy();
-                let (w, h, mask) = read_mono_png(&p);
-                icons.push((format!("{prefix}{stem}"), h, w, mask));
+                let (w, h, bits) = read_mono_png(&p);
+                let mut mask = Nibbles::new();
+                for b in bits {
+                    mask.push(if b { 15 } else { 0 });
+                }
+                icons.push((format!("{prefix}{stem}"), h, w, mask.finish()));
             }
         }
     }
@@ -636,6 +676,13 @@ fn main() {
         }
         for (name, path, h, fmt, invert, on_white) in entries {
             let (w, h, rgba) = render_svg(&path, h, &opt);
+            let rgba = match GRAY_PICTURES.iter().find(|p| p.0 == *skin && p.1 == name) {
+                Some((_, _, picture)) => {
+                    let path = assets.join(format!("icons/mono/{picture}.png"));
+                    centered(&read_mono_png(&path), w, h)
+                }
+                None => rgba,
+            };
             let enc = encode(&rgba, fmt, invert, on_white);
             writeln!(
                 recs,
