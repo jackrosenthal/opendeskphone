@@ -16,7 +16,7 @@ opendeskphone-image edge-b loader ../target/armv5te-dvf99-none-eabi/release/odp-
 
 `nix build .#edge-b-boot0` builds both the ELF and `edge-b-boot0.bin`.
 
-The same image runs from RAM: load the image to 0xC8400000 and jump to its first byte with the MMU off, as the preloader does.
+The same image runs from RAM: load the image to 0xC8400000 and jump to its first byte with the MMU off, as the preloader does.  Stock U-Boot can start the image this way; edge-b-boot0 cannot, since edge-b-boot0 runs at 0xC8400000 and runs standalone images only from the image buffer.
 
 ## Boot
 
@@ -36,7 +36,7 @@ A failed save ends saving until the next boot and adds `odp.bootenv=ro` to the c
 
 ## Recovery
 
-Hold Ctrl-C while the phone powers up: two Ctrl-C bytes within 250 ms of the banner start an XMODEM session on UART1 at 115200 8N1.  Send a kernel uImage, which boots with `odp.boot=xmodem`, or a standalone uImage, for example with `sx -k image < /dev/ttyUSB0 > /dev/ttyUSB0`.  A session that fails, or that receives no block within 60 s, continues the boot.
+Hold Ctrl-C while the phone powers up: two Ctrl-C bytes in a row within 250 ms of the banner start an XMODEM session on UART1 at 115200 8N1.  A held key that repeats fewer than 8 times a second can miss the window; a terminal program that sends 0x03 every 10 ms from power-up until the prompt does not.  Send a kernel uImage, which boots with `odp.boot=xmodem`, or a standalone uImage, for example with `sx -k image < /dev/ttyUSB0 > /dev/ttyUSB0`.  A session that fails, or that receives no block within 60 s, continues the boot.
 
 ## Command line
 
