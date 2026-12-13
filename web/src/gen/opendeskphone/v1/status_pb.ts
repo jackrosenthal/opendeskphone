@@ -134,8 +134,8 @@ export type SystemInfo = Message<"opendeskphone.v1.SystemInfo"> & {
   recoveryImage: boolean;
 
   /**
-   * The suffix of the firmware images that uploads take: ".eff", or ".bin"
-   * as in "ht502fw.bin".
+   * The suffix of the firmware images that uploads take: ".eff", ".bin" as
+   * in "ht502fw.bin", or ".zip" as in "3_4_0_B10_firmware.zip".
    *
    * @generated from field: string firmware_suffix = 21;
    */

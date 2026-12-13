@@ -76,6 +76,7 @@ pub fn system(s: &st::System, uptime_secs: u64) -> pb::SystemInfo {
         },
         firmware_suffix: String::from(match s.model.family() {
             st::Family::Ata => ".bin",
+            st::Family::EdgeB => ".zip",
             _ => ".eff",
         }),
         ..Default::default()
