@@ -13,7 +13,7 @@ use crate::discovery::{self, ScanEvent, Subnet};
 use crate::family::{CredentialCheck, Device, Family, Install, Login, Net, Progress, Target};
 use crate::image::{self, Image};
 use crate::model::Model;
-use crate::release::{Images, Release, Source};
+use crate::release::{Images, Local, Release, Source};
 
 /// Where the images come from, as the command line names it.
 pub enum SourceSpec {
@@ -187,6 +187,7 @@ impl Engine {
                 device,
                 login,
                 image: &image,
+                images: &images,
                 progress,
                 cancel,
             })
@@ -202,7 +203,7 @@ pub enum Outcome {
     Current(String),
 }
 
-fn read_files(files: &[(Option<String>, PathBuf)]) -> anyhow::Result<HashMap<&'static str, Image>> {
+fn read_files(files: &[(Option<String>, PathBuf)]) -> anyhow::Result<HashMap<&'static str, Local>> {
     let mut out = HashMap::new();
     for (named, path) in files {
         let data = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
@@ -251,7 +252,11 @@ fn read_files(files: &[(Option<String>, PathBuf)]) -> anyhow::Result<HashMap<&'s
                 )));
             }
         };
-        if out.insert(image.model.name, image).is_some() {
+        let local = Local {
+            image,
+            path: path.clone(),
+        };
+        if out.insert(local.image.model.name, local).is_some() {
             bail!("two firmware files for one model");
         }
     }

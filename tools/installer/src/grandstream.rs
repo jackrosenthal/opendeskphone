@@ -1088,6 +1088,7 @@ impl Family for GrandstreamStock {
             image,
             progress,
             cancel,
+            ..
         } = job;
         let model = gs_model(image.model.name)
             .ok_or_else(|| anyhow!("the {} is not a Grandstream ATA", image.model.name))?;
@@ -1360,6 +1361,7 @@ mod e2e {
                 device,
                 login: &Login::Default,
                 image,
+                images: &crate::fake::images(),
                 progress,
                 cancel: CancellationToken::new(),
             })

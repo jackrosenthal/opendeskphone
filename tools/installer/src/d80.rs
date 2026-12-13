@@ -117,6 +117,7 @@ impl Family for D80Stock {
             image,
             progress,
             cancel,
+            ..
         } = job;
         let version = digium::image_version(device, image)?;
         let addr = upload_address(device)?;
@@ -325,6 +326,7 @@ mod tests {
                 device: &device,
                 login: &Login::Default,
                 image: &image,
+                images: &fake::images(),
                 progress,
                 cancel: Default::default(),
             })

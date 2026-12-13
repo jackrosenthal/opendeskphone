@@ -14,6 +14,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::image::Image;
 use crate::neighbors::Mac;
+use crate::release::Images;
 use crate::serve::FileServer;
 
 /// A host to probe, as scanned or as the user typed it.
@@ -251,6 +252,8 @@ pub struct Install<'a> {
     pub device: &'a Device,
     pub login: &'a Login,
     pub image: &'a Image,
+    /// Where the family gets what it installs with besides the image.
+    pub images: &'a Images,
     pub progress: Progress,
     /// Stops the installation where it is safe to: before the device
     /// commits to the new image, or while the installer waits for it.

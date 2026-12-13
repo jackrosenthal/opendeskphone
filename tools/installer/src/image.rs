@@ -103,13 +103,6 @@ fn verify_ota(data: &[u8]) -> anyhow::Result<Identity> {
 
 /// An image an OTA package carries for Edge B's migration from stock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the stock Poly Edge B family's install reads them"
-    )
-)]
 pub enum Carried {
     /// The recovery system, in a firmware package.
     Recovery,
@@ -119,13 +112,6 @@ pub enum Carried {
 
 /// The image `package` carries for `wanted`, checked against the
 /// manifest's size and SHA-256; `None` when the package carries none.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the stock Poly Edge B family's install reads them"
-    )
-)]
 pub fn carried(package: &[u8], wanted: Carried) -> anyhow::Result<Option<Bytes>> {
     use std::io::Read;
 

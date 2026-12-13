@@ -10,10 +10,6 @@ mod d80;
 mod digium;
 mod discovery;
 mod edge_b;
-#[expect(
-    dead_code,
-    reason = "the stock Poly Edge B family's install runs the session"
-)]
 mod edge_b_migrate;
 mod engine;
 #[cfg(test)]

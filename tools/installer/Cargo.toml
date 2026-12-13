@@ -65,3 +65,4 @@ md-5 = "0.11"
 multer = "3.1.0"
 opendeskphone-ota = { path = "../../crates/opendeskphone-ota", features = ["write"] }
 serde_urlencoded = "0.7.1"
+tokio = { version = "1.54.2", features = ["test-util"] }

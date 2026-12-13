@@ -13,7 +13,8 @@ use dpma_proto::xml;
 use http_body_util::{BodyExt, Full};
 use hyper::body::Incoming;
 use hyper::header::{
-    AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, SERVER, TRANSFER_ENCODING, WWW_AUTHENTICATE,
+    AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, SERVER, SET_COOKIE, TRANSFER_ENCODING,
+    WWW_AUTHENTICATE,
 };
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
@@ -23,6 +24,7 @@ use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 
 use crate::family::{Progress, Step, Target};
+use crate::release::{Images, Source};
 
 pub const INDEX: &str = r#"<!DOCTYPE html>
 <html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
@@ -152,6 +154,7 @@ impl Server {
     pub async fn start(phone: Phone) -> Server {
         let tcp = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let addr = tcp.local_addr().unwrap();
+        let odp = Arc::new(OpenDeskPhone::new(phone.model, INSTALLED, false));
         let state = Arc::new(Mutex::new(State {
             phone,
             mode: Mode::Stock,
@@ -169,10 +172,11 @@ impl Server {
                     continue;
                 }
                 let state = served.clone();
+                let odp = odp.clone();
                 tokio::spawn(async move {
                     let service = hyper::service::service_fn(move |req| {
-                        let state = state.clone();
-                        async move { Ok::<_, Infallible>(respond(&state, req).await) }
+                        let (state, odp) = (state.clone(), odp.clone());
+                        async move { Ok::<_, Infallible>(respond(&state, &odp, req).await) }
                     });
                     let _ = hyper::server::conn::http1::Builder::new()
                         .serve_connection(TokioIo::new(stream), service)
@@ -219,11 +223,15 @@ fn status(n: i32) -> Response<Full<Bytes>> {
     reply(StatusCode::OK, "text/xml", body)
 }
 
-async fn respond(state: &Mutex<State>, req: Request<Incoming>) -> Response<Full<Bytes>> {
+async fn respond(
+    state: &Mutex<State>,
+    odp: &OpenDeskPhone,
+    req: Request<Incoming>,
+) -> Response<Full<Bytes>> {
     let path = req.uri().path().to_owned();
     let mode = state.lock().unwrap().mode();
     if mode == Mode::OpenDeskPhone {
-        return open_desk_phone(state, &path);
+        return odp.respond(req).await;
     }
     let login = {
         let s = state.lock().unwrap();
@@ -384,29 +392,128 @@ async fn upload(req: Request<Incoming>, path: &str) -> Option<Upload> {
     })
 }
 
-/// The phone after the installation: Open Desk Phone's web server, as far
-/// as the installer asks it.
-fn open_desk_phone(state: &Mutex<State>, path: &str) -> Response<Full<Bytes>> {
-    if path != "/opendeskphone.v1.AuthService/GetSession" {
-        return reply(StatusCode::NOT_FOUND, "text/plain", "");
+/// Open Desk Phone's web server, as far as the installer asks it: the
+/// session, the login with the default password, and a firmware upload and
+/// its install.
+pub struct OpenDeskPhone {
+    model: pb::Model,
+    state: Mutex<Running>,
+}
+
+struct Running {
+    version: String,
+    recovery: bool,
+    /// The version of the image uploaded last.
+    staged: Option<String>,
+    uploads: Vec<Bytes>,
+}
+
+impl OpenDeskPhone {
+    /// A device of `model` that runs `version`; with `recovery`, its
+    /// recovery system.
+    pub fn new(model: &str, version: &str, recovery: bool) -> Self {
+        let model = opendeskphone_state::Model::ALL
+            .into_iter()
+            .find(|m| m.name() == model)
+            .unwrap();
+        OpenDeskPhone {
+            model: convert::model(model),
+            state: Mutex::new(Running {
+                version: version.into(),
+                recovery,
+                staged: None,
+                uploads: Vec::new(),
+            }),
+        }
     }
-    let name = state.lock().unwrap().phone.model;
-    let model = opendeskphone_state::Model::ALL
-        .into_iter()
-        .find(|m| m.name() == name)
-        .unwrap();
-    let body = pb::GetSessionResponse {
-        session: Some(pb::Session {
-            model: convert::model(model).into(),
-            version: INSTALLED.into(),
+
+    /// The images uploaded, most recent last.
+    pub fn uploads(&self) -> Vec<Bytes> {
+        self.state.lock().unwrap().uploads.clone()
+    }
+
+    pub async fn respond(&self, req: Request<Incoming>) -> Response<Full<Bytes>> {
+        let path = req.uri().path().to_owned();
+        let body = req.into_body().collect().await.unwrap().to_bytes();
+        let mut running = self.state.lock().unwrap();
+        let session = pb::Session {
+            model: self.model.into(),
+            version: running.version.clone(),
+            recovery_image: running.recovery,
             ..Default::default()
-        })
-        .into(),
-        ..Default::default()
+        };
+        match path.as_str() {
+            "/opendeskphone.v1.AuthService/GetSession" => proto(&pb::GetSessionResponse {
+                session: Some(session).into(),
+                ..Default::default()
+            }),
+            "/opendeskphone.v1.AuthService/Login" => {
+                let login = pb::LoginRequest::decode_from_slice(&body).unwrap();
+                if login.password != opendeskphone_web_auth::DEFAULT_PASSWORD {
+                    let refused = r#"{"code":"unauthenticated","message":"Incorrect password."}"#;
+                    return odp_reply(StatusCode::UNAUTHORIZED, "application/json", refused);
+                }
+                let mut r = proto(&pb::LoginResponse {
+                    session: Some(pb::Session {
+                        authenticated: true,
+                        csrf_token: "csrf".into(),
+                        ..session
+                    })
+                    .into(),
+                    ..Default::default()
+                });
+                let cookie = format!("{}=1; Path=/", opendeskphone_web_auth::COOKIE);
+                r.headers_mut().insert(SET_COOKIE, cookie.parse().unwrap());
+                r
+            }
+            "/opendeskphone.v1.FirmwareService/GetFirmware" => {
+                proto(&pb::GetFirmwareResponse::default())
+            }
+            "/upload/firmware" => {
+                let version = crate::image::verify(&body).unwrap().version.dotted();
+                let uploaded = pb::UploadedFirmware {
+                    upload_id: "1".into(),
+                    model: self.model.into(),
+                    version: version.clone(),
+                    ..Default::default()
+                };
+                running.staged = Some(version);
+                running.uploads.push(body);
+                let json = serde_json::to_vec(&uploaded).unwrap();
+                odp_reply(StatusCode::OK, "application/json", json)
+            }
+            "/opendeskphone.v1.FirmwareService/InstallFirmware" => {
+                if let Some(version) = running.staged.take() {
+                    running.version = version;
+                    running.recovery = false;
+                }
+                proto(&pb::InstallFirmwareResponse::default())
+            }
+            _ => odp_reply(StatusCode::NOT_FOUND, "text/plain", ""),
+        }
     }
-    .encode_to_vec();
-    let mut r = reply(StatusCode::OK, "application/proto", body);
+}
+
+fn odp_reply(
+    status: StatusCode,
+    content_type: &str,
+    body: impl Into<Bytes>,
+) -> Response<Full<Bytes>> {
+    let mut r = reply(status, content_type, body);
     r.headers_mut()
         .insert(SERVER, "Open Desk Phone".parse().unwrap());
     r
+}
+
+fn proto(message: &impl Message) -> Response<Full<Bytes>> {
+    odp_reply(StatusCode::OK, "application/proto", message.encode_to_vec())
+}
+
+/// Images without files, for a family that installs with its image alone.
+pub fn images() -> Images {
+    Images::new(
+        Source::Files(Default::default()),
+        reqwest::Client::new(),
+        std::env::temp_dir(),
+    )
 }

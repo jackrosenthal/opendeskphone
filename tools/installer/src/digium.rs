@@ -573,6 +573,7 @@ mod tests {
                 device: &device,
                 login: &Login::Default,
                 image: &image,
+                images: &fake::images(),
                 progress,
                 cancel: Default::default(),
             })
@@ -657,6 +658,7 @@ mod tests {
                 device: &device,
                 login: &login,
                 image: &image,
+                images: &fake::images(),
                 progress: fake::progress().0,
                 cancel: Default::default(),
             })

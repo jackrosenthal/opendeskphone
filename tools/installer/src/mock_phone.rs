@@ -26,6 +26,7 @@ use percent_encoding::percent_decode_str;
 use tokio::net::{TcpListener, UdpSocket};
 use tokio_util::sync::CancellationToken;
 
+use crate::fake;
 use crate::family::{Device, Firmware};
 
 /// The Function and the Number of each left line key entry, and the
@@ -153,6 +154,9 @@ struct Inner {
     /// the phone does while a setting takes effect.
     refuses_pushes_until: Mutex<Option<Instant>>,
     not_ready_until: Mutex<Option<Instant>>,
+    /// When the stand-in last came back from a restart.
+    started: Mutex<Option<Instant>>,
+    restarts_on_early_pushes: Mutex<Option<Duration>>,
     /// For how long after it reports that a script holds the phone, as one
     /// that writes flash does.
     hold_script: Mutex<Duration>,
@@ -177,7 +181,13 @@ struct Inner {
     /// Which page of line keys the phone shows, from 0.
     page: AtomicUsize,
     down: AtomicBool,
+    /// What a script's payload starts in the background.
+    program: Mutex<Option<Program>>,
+    /// What answers once the phone restarted into Open Desk Phone.
+    restarted: Mutex<Option<Arc<fake::OpenDeskPhone>>>,
 }
+
+type Program = Arc<dyn Fn(String) + Send + Sync>;
 
 impl Drop for Phone {
     fn drop(&mut self) {
@@ -216,6 +226,8 @@ impl Phone {
             serving: tokio::sync::Mutex::new(()),
             refuses_pushes_until: Mutex::new(None),
             not_ready_until: Mutex::new(None),
+            started: Mutex::new(None),
+            restarts_on_early_pushes: Mutex::new(None),
             hold_script: Mutex::new(Duration::ZERO),
             xml_takes: Mutex::new(None),
             leave_line_keys: AtomicBool::new(false),
@@ -232,6 +244,8 @@ impl Phone {
             restart_at: Mutex::new(None),
             page: AtomicUsize::new(0),
             down: AtomicBool::new(false),
+            program: Mutex::new(None),
+            restarted: Mutex::new(None),
         });
         let cancel = CancellationToken::new();
         let serving = {
@@ -433,6 +447,13 @@ impl Phone {
         *self.inner.not_ready_until.lock().unwrap() = Some(Instant::now() + delay);
     }
 
+    /// Makes the stand-in restart, without answering, on each page pushed
+    /// within `window` of its coming back from a restart, as a phone does
+    /// whose application is still starting.
+    pub fn restarts_on_early_pushes(&self, window: Duration) {
+        *self.inner.restarts_on_early_pushes.lock().unwrap() = Some(window);
+    }
+
     /// Makes a script hold the phone for `hold` after it reports, as one
     /// that writes flash does.
     pub fn hold_script(&self, hold: Duration) {
@@ -495,6 +516,19 @@ impl Phone {
         self.inner.page.store(page, Ordering::Relaxed);
     }
 
+    /// Makes a script's payload start `program` in the background, as the
+    /// migration's payload does: the stand-in runs the script's report,
+    /// gives `program` the rest of the script, and ends the script.
+    pub fn start_in_background(&self, program: impl Fn(String) + Send + Sync + 'static) {
+        *self.inner.program.lock().unwrap() = Some(Arc::new(program));
+    }
+
+    /// Makes `odp` answer in place of the stand-in, as for a phone that
+    /// restarted into Open Desk Phone.
+    pub fn restart_into(&self, odp: Arc<fake::OpenDeskPhone>) {
+        *self.inner.restarted.lock().unwrap() = Some(odp);
+    }
+
     /// Presses line key `key`, 1 for the upper one and 2 for the lower.
     /// With an Action URL, the stand-in does what the phone does: a page's
     /// URL makes it fetch and show the page, and `install:` makes it fetch
@@ -541,6 +575,10 @@ fn note(phone: &Inner, request: impl Into<String>) {
 
 /// Answers a request; `None` closes the connection without an answer.
 async fn answer(phone: &Arc<Inner>, request: Request<Incoming>) -> Option<Response<Full<Bytes>>> {
+    let restarted = phone.restarted.lock().unwrap().clone();
+    if let Some(odp) = restarted {
+        return Some(odp.respond(request).await);
+    }
     // The phone's web server takes one request at a time, so a request
     // that waits on the phone holds the others.
     let _one_at_a_time = phone.serving.lock().await;
@@ -642,7 +680,13 @@ async fn pushed(
     body: &[u8],
     authorization: Option<&str>,
 ) -> Option<Response<Full<Bytes>>> {
-    if restarts_on(phone, "/obihai-xml") {
+    let starting = phone
+        .restarts_on_early_pushes
+        .lock()
+        .unwrap()
+        .zip(*phone.started.lock().unwrap())
+        .is_some_and(|(window, started)| started.elapsed() < window);
+    if restarts_on(phone, "/obihai-xml") || starting {
         reboot(phone);
         return None;
     }
@@ -826,7 +870,9 @@ async fn action(phone: &Arc<Inner>, number: &str) -> anyhow::Result<()> {
 /// Runs `script` as the stock shell would once it reported, line by line;
 /// the phone is held until it ends.
 async fn run_script(phone: &Arc<Inner>, script: &str) -> anyhow::Result<()> {
-    for line in script.lines() {
+    let program = phone.program.lock().unwrap().clone();
+    let lines: Vec<&str> = script.lines().collect();
+    for (at, line) in lines.iter().enumerate() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
             continue;
@@ -847,6 +893,9 @@ async fn run_script(phone: &Arc<Inner>, script: &str) -> anyhow::Result<()> {
                 bail!("tftp without a server");
             };
             tftp(host, port, name).await?;
+        } else if let Some(program) = &program {
+            program(lines[at..].join("\n"));
+            break;
         } else {
             phone.ran.lock().unwrap().push(line.into());
         }
@@ -1264,6 +1313,7 @@ fn reboot(phone: &Arc<Inner>) -> String {
         tokio::spawn(async move {
             inner.down.store(true, Ordering::Relaxed);
             tokio::time::sleep(Duration::from_millis(1500)).await;
+            *inner.started.lock().unwrap() = Some(Instant::now());
             inner.down.store(false, Ordering::Relaxed);
         });
         "Rebooting now, please refresh this page in a few seconds"

@@ -5,7 +5,10 @@
 //! takes pushed to its web server and pushes two: one makes the phone
 //! fetch the script and keep a copy of it, and the other makes the phone
 //! copy that and run it as root.  A phone that takes no pushed page gets
-//! the same two steps on its left line keys instead.
+//! the same two steps on its left line keys instead.  To install, the script
+//! starts `odp-edge-b-migrate`, which moves the phone to Open Desk Phone's
+//! boot loader and recovery system ([`crate::edge_b_migrate`]), and the
+//! [`OpenDeskPhone`] family installs the firmware package there.
 
 use std::fmt;
 use std::future::Future;
@@ -24,10 +27,15 @@ use reqwest::{Method, StatusCode};
 use tokio::io::AsyncWriteExt;
 use tokio_util::sync::CancellationToken;
 
+use crate::edge_b_migrate::{Inputs, Session, backup_dir};
 use crate::family::{
     CredentialCheck, Device, Family, Firmware, Install, Login, Net, PasswordRefused, Progress,
-    Target, origins,
+    Scheme, Target, origins,
 };
+use crate::image::{Carried, carried};
+use crate::model::Model;
+use crate::odp::OpenDeskPhone;
+use crate::release::Images;
 use crate::serve::{Fetch, Offer};
 
 pub struct EdgeBStock {
@@ -39,6 +47,13 @@ pub struct EdgeBStock {
     /// How long the installer leaves the phone between its fetch of the
     /// script and the command to run it.
     settle: Duration,
+    /// How long the installer leaves the phone's application to start once
+    /// the phone answers again after going away.  The phone can restart on
+    /// a page pushed right as its web server answers again, and answers
+    /// pushed pages with "not ready" for most of this time anyway.
+    app_start: Duration,
+    /// Where the backups of each migration go.
+    backups: PathBuf,
 }
 
 impl Default for EdgeBStock {
@@ -47,6 +62,8 @@ impl Default for EdgeBStock {
             start_timeout: Duration::from_secs(30),
             press_timeout: Duration::from_secs(10 * 60),
             settle: Duration::from_secs(2),
+            app_start: Duration::from_secs(15),
+            backups: crate::edge_b_migrate::backups(),
         }
     }
 }
@@ -71,6 +88,11 @@ const PASSWORD_PAGE: &str = "/webpwdconfig.htm";
 const REBOOT_PAGE: &str = "/rebootgetconfig.htm";
 /// Where the phone takes an XML app page pushed to it.
 const PUSH_PAGE: &str = "/obihai-xml";
+
+/// The release assets that the migration takes besides the model's firmware
+/// package, named as [`Model::asset`] is.
+const MIGRATE_ASSET: &str = "{version}_EDGE_B_migrate";
+const LOADER_ASSET: &str = "{version}_EDGE_B_loader.zip";
 
 /// The hashes that stand for parameters in the phone's web interface.
 mod parameter {
@@ -714,11 +736,148 @@ impl Family for EdgeBStock {
         }
     }
 
-    async fn install(&self, _job: Install<'_>) -> anyhow::Result<String> {
-        bail!(
-            "Open Desk Phone has no migration payload for a Poly Edge B on its stock firmware yet"
+    async fn install(&self, job: Install<'_>) -> anyhow::Result<String> {
+        let Install {
+            net,
+            device,
+            login,
+            image,
+            images,
+            progress,
+            cancel,
+        } = job;
+        let model = image.model;
+        let program = extra(
+            images,
+            model,
+            MIGRATE_ASSET,
+            "the migration program",
+            &progress,
+            &cancel,
         )
+        .await?;
+        let package = extra(
+            images,
+            model,
+            LOADER_ASSET,
+            "the loader package",
+            &progress,
+            &cancel,
+        )
+        .await?;
+        let recovery = carried(&image.data, Carried::Recovery)
+            .with_context(|| image.file_name.clone())?
+            .with_context(|| format!("{} carries no recovery image", image.file_name))?;
+        let loader = carried(&package, Carried::Loader)
+            .context("the loader package")?
+            .context("the loader package carries no loader")?;
+        let backups = backup_dir(&self.backups, device);
+        let mut session = Session::start(
+            device.address,
+            model.name,
+            Inputs {
+                program,
+                loader,
+                recovery,
+            },
+            backups.clone(),
+        )
+        .await?;
+        let payload = session.payload().to_owned();
+        let visit = self.run_script(
+            net,
+            device,
+            login,
+            &payload,
+            &backups,
+            session.after(),
+            progress.clone(),
+            cancel.clone(),
+        );
+        let migrated = session.run(visit, &progress, &cancel).await;
+        drop(session);
+        if migrated.is_err() {
+            // Fails, keeping the directory, once a backup is in it.
+            let _ = tokio::fs::remove_dir(&backups).await;
+        }
+        migrated?;
+
+        progress.report("Restarting into the recovery system", None);
+        let recovered = recovered(net, device, &cancel).await?;
+        log::info!(
+            "{}: the recovery system answers at {}",
+            device.endpoint,
+            recovered.endpoint
+        );
+        OpenDeskPhone
+            .install(Install {
+                net,
+                device: &recovered,
+                // A phone fresh from its stock firmware has no Open Desk
+                // Phone settings, so the recovery system takes the default
+                // password.
+                login: &Login::Default,
+                image,
+                images,
+                progress,
+                cancel,
+            })
+            .await
     }
+}
+
+/// A file that the migration takes besides the firmware package; `what`
+/// names the file.
+async fn extra(
+    images: &Images,
+    model: &Model,
+    name: &str,
+    what: &str,
+    progress: &Progress,
+    cancel: &CancellationToken,
+) -> anyhow::Result<Bytes> {
+    let stage = format!("Downloading {what}");
+    let downloaded = |f: f64| progress.report(stage.as_str(), Some(f));
+    tokio::select! {
+        r = images.extra(model, name, &downloaded) => r.with_context(|| format!("getting {what}")),
+        () = cancel.cancelled() => bail!("canceled"),
+    }
+}
+
+/// Waits until Open Desk Phone answers where the phone's stock web server
+/// did.
+async fn recovered(
+    net: &Net,
+    device: &Device,
+    cancel: &CancellationToken,
+) -> anyhow::Result<Device> {
+    let url = reqwest::Url::parse(&device.endpoint).with_context(|| device.endpoint.clone())?;
+    let target = Target {
+        host: device.address,
+        port: url.port(),
+        scheme: Some(match url.scheme() {
+            "https" => Scheme::Https,
+            _ => Scheme::Http,
+        }),
+    };
+    let start = Instant::now();
+    while start.elapsed() < REBOOT_TIMEOUT {
+        tokio::select! {
+            () = tokio::time::sleep(POLL) => {}
+            () = cancel.cancelled() => bail!(
+                "canceled while the phone restarts into Open Desk Phone's recovery system"
+            ),
+        }
+        if let Some(found) = OpenDeskPhone.detect(net, &target, &[]).await {
+            return Ok(found);
+        }
+    }
+    bail!(
+        "the phone did not come back with Open Desk Phone's recovery system at {} within {} \
+         minutes; the recovery system shows the phone's address on its screen",
+        device.address,
+        REBOOT_TIMEOUT.as_secs() / 60
+    )
 }
 
 /// What the phone does once the work that a script's payload starts on it
@@ -728,7 +887,6 @@ pub enum After {
     /// to take its old settings back.
     RunsOn,
     /// It restarts by itself, and takes its old settings back then.
-    #[expect(dead_code, reason = "until the installer runs a migration")]
     Restarts,
 }
 
@@ -756,6 +914,7 @@ struct Visit<'a> {
     start_timeout: Duration,
     press_timeout: Duration,
     settle: Duration,
+    app_start: Duration,
     /// Why the phone will answer the visit no more: the phone went away and
     /// did not come back.
     gone: Option<String>,
@@ -784,13 +943,6 @@ impl EdgeBStock {
     /// once `after` answers, restores the admin password and, for a phone
     /// that runs on, restarts the application.  An `Ok` means that the phone
     /// has its settings back, in effect unless the phone restarts by itself.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "until Open Desk Phone has a migration payload for the stock firmware"
-        )
-    )]
     #[allow(clippy::too_many_arguments)]
     pub async fn run_script(
         &self,
@@ -817,6 +969,7 @@ impl EdgeBStock {
             start_timeout: self.start_timeout,
             press_timeout: self.press_timeout,
             settle: self.settle,
+            app_start: self.app_start,
             gone: None,
         };
         let started = visit.start_script(payload, &cancel).await;
@@ -1272,7 +1425,7 @@ impl<'a> Visit<'a> {
     }
 
     /// Waits for the phone, which went away, to answer with its stock
-    /// firmware again, until `until`.
+    /// firmware again, until `until`, then for its application to start.
     async fn back(&mut self, until: Instant) -> Result<(), Error> {
         let front = format!("{}{FRONT_PAGE}", self.phone.base);
         while Instant::now() < until {
@@ -1281,6 +1434,7 @@ impl<'a> Visit<'a> {
                 .await
                 .is_some_and(|answer| model(&answer).is_some())
             {
+                tokio::time::sleep(self.app_start).await;
                 return Ok(());
             }
         }
@@ -1718,7 +1872,7 @@ mod tests {
     }
 
     /// A stand-in, the installer's network, and an Edge B family that waits
-    /// two seconds for what it waits for.
+    /// two seconds for what it waits for and keeps backups in `scratch`.
     struct Bench {
         phone: Arc<mock_phone::Phone>,
         net: Net,
@@ -1837,6 +1991,8 @@ mod tests {
                     start_timeout: Duration::from_secs(2),
                     press_timeout: Duration::from_secs(2),
                     settle: Duration::from_millis(100),
+                    app_start: Duration::from_millis(100),
+                    backups: scratch.join("backups"),
                 },
                 scratch,
             })
@@ -2087,6 +2243,25 @@ mod tests {
         assert_eq!(bench.phone.ran(), [PAYLOAD]);
         assert_eq!(bench.phone.xml_in_effect(), (None, None));
         assert_eq!(bench.phone.admin_password_in_effect(), None);
+    }
+
+    #[tokio::test]
+    async fn pushes_pages_only_once_the_phone_s_application_has_started() {
+        let mut bench = Bench::new().await.unwrap();
+        bench.edge_b.app_start = Duration::from_secs(2);
+        bench.phone.reboot_for_settings();
+        bench
+            .phone
+            .restarts_on_early_pushes(Duration::from_millis(1500));
+        let run = tokio::time::timeout(
+            Duration::from_secs(30),
+            bench.run_alone(&Login::Default, PAYLOAD),
+        )
+        .await
+        .expect("the phone kept restarting on pushed pages");
+        run.unwrap();
+        assert_eq!(bench.phone.ran(), [PAYLOAD]);
+        assert_eq!(bench.phone.xml_in_effect(), (None, None));
     }
 
     #[tokio::test]
@@ -2615,31 +2790,114 @@ mod tests {
         assert_eq!(bench.phone.xml(), (None, None));
     }
 
-    #[tokio::test]
-    async fn installs_nothing_until_there_is_a_migration_payload() {
-        let bench = Bench::new().await.unwrap();
-        let device = bench.phone.device();
-        let image = crate::image::Image {
-            file_name: String::new(),
-            model: crate::model::Model::find("D60").unwrap(),
-            version: None,
-            data: Bytes::new(),
+    /// An OTA package for the B10 of version 3.4.0.
+    fn package(entry: &str, target: opendeskphone_ota::proto::image::Target, data: &[u8]) -> Bytes {
+        let version = opendeskphone_ota::proto::Version {
+            major: 3,
+            minor: 4,
+            ..Default::default()
         };
-        let run = bench
-            .edge_b
-            .install(Install {
-                net: &bench.net,
-                device: &device,
-                login: &Login::Default,
-                image: &image,
-                progress: Progress::new(|_| {}),
-                cancel: CancellationToken::new(),
-            })
-            .await;
-        assert_eq!(
-            run.unwrap_err().to_string(),
-            "Open Desk Phone has no migration payload for a Poly Edge B on its stock firmware yet"
+        let images = [opendeskphone_ota::Input {
+            entry,
+            target,
+            data,
+        }];
+        let mut out = std::io::Cursor::new(Vec::new());
+        opendeskphone_ota::write(&mut out, &["B10"], version, None, &images).unwrap();
+        out.into_inner().into()
+    }
+
+    #[tokio::test]
+    async fn installs_through_the_migration_and_the_recovery_system() {
+        use odp_edge_b_migrate::protocol::{LOADER, RECOVERY, Status, Step, TOOL};
+        use opendeskphone_ota::proto::{Loader, Partition};
+
+        use crate::edge_b_migrate::tests::{Phone as Program, running};
+        use crate::fake;
+        use crate::release::{Local, Source};
+
+        let bench = Bench::new().await.unwrap();
+        bench.phone.set_admin_password(Some("s3cret"));
+        let recovery = Partition {
+            name: "recovery".into(),
+            ..Default::default()
+        };
+        let firmware = package("recovery.uimage", recovery.into(), b"recovery");
+        let image = crate::image::Image {
+            file_name: "3_4_0_B10_firmware.zip".into(),
+            model: Model::find("B10").unwrap(),
+            version: Some(opendeskphone_state::FirmwareVersion::new(3, 4, 0)),
+            data: firmware,
+        };
+        // A local build: the program and the loader package beside the
+        // firmware file.
+        let files = bench.scratch.join("files");
+        std::fs::create_dir_all(&files).unwrap();
+        std::fs::write(files.join("3_4_0_EDGE_B_migrate"), [9; 1500]).unwrap();
+        let loader = package("loader.bin", Loader::default().into(), b"loader");
+        std::fs::write(files.join("3_4_0_EDGE_B_loader.zip"), &loader).unwrap();
+        let local = Local {
+            image: image.clone(),
+            path: files.join(&image.file_name),
+        };
+        let images = Images::new(
+            Source::Files([("B10", local)].into()),
+            reqwest::Client::new(),
+            bench.scratch.join("cache"),
         );
-        assert!(bench.phone.requests().is_empty());
+
+        let (payloads, mut started) = tokio::sync::mpsc::unbounded_channel();
+        bench.phone.start_in_background(move |payload| {
+            let _ = payloads.send(payload);
+        });
+        let recovered = Arc::new(fake::OpenDeskPhone::new("B10", "3.4.0", true));
+        let migration = async {
+            let program = Program::new(&started.recv().await.unwrap());
+            // The phone restarts into the loader, and takes its settings back
+            // only if it comes back with its stock firmware.
+            bench.phone.xml_at_restart();
+            assert_eq!(program.tftp(TOOL).await.unwrap(), [9; 1500]);
+            let check = running(Step::Check, "Checking the phone");
+            assert_eq!(program.report(&check).await, 200);
+            assert_eq!(&program.get(LOADER).await[..], b"loader");
+            assert_eq!(&program.get(RECOVERY).await[..], b"recovery");
+            let backup = running(Step::Backup, "Backing up");
+            assert_eq!(program.report(&backup).await, 200);
+            assert_eq!(program.backup("mtd0-u-boot.bin", b"block 0").await.0, 200);
+            assert_eq!(program.report(&Status::Armed.to_string()).await, 200);
+            bench.phone.restart_into(recovered.clone());
+        };
+        let device = bench.phone.device();
+        let login = Login::Password("s3cret".into());
+        let install = bench.edge_b.install(Install {
+            net: &bench.net,
+            device: &device,
+            login: &login,
+            image: &image,
+            images: &images,
+            progress: Progress::new(|_| {}),
+            cancel: CancellationToken::new(),
+        });
+        let (installed, ()) = tokio::join!(install, migration);
+        assert_eq!(installed.unwrap(), "3.4.0");
+        assert_eq!(recovered.uploads(), [image.data]);
+        // The stock settings went back before the phone restarted.
+        assert_eq!(bench.phone.xml(), (None, None));
+        assert!(
+            !requests(&bench.phone)
+                .iter()
+                .any(|r| r == "POST /rebootgetconfig.htm")
+        );
+        let migrations: Vec<_> = std::fs::read_dir(&bench.edge_b.backups)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        let [migration] = &migrations[..] else {
+            panic!("{migrations:?}")
+        };
+        assert_eq!(
+            std::fs::read(migration.join("mtd0-u-boot.bin")).unwrap(),
+            b"block 0"
+        );
     }
 }

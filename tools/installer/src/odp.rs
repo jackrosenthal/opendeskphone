@@ -424,6 +424,7 @@ impl Family for OpenDeskPhone {
             image,
             progress,
             cancel,
+            ..
         } = job;
         if !image.model.name.eq_ignore_ascii_case(&device.model) {
             bail!(

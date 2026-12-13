@@ -31,6 +31,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
+use crate::edge_b::After;
 use crate::family::Progress;
 use crate::serve::local_address_for;
 
@@ -57,6 +58,7 @@ enum Event {
 pub struct Session {
     payload: String,
     events: mpsc::UnboundedReceiver<Event>,
+    after: Option<oneshot::Sender<After>>,
     _stop_tftp: watch::Sender<bool>,
     tasks: Vec<JoinHandle<()>>,
 }
@@ -147,6 +149,7 @@ impl Session {
         Ok(Session {
             payload,
             events: received,
+            after: None,
             _stop_tftp: stop_tftp,
             tasks: vec![serve_tftp, log_tftp, serve_http],
         })
@@ -155,6 +158,21 @@ impl Session {
     /// The shell script that fetches and starts the program on the phone.
     pub fn payload(&self) -> &str {
         &self.payload
+    }
+
+    /// What the phone does once the program is over, for the visit that
+    /// runs the payload: it restarts once the program armed the switch to
+    /// the loader, and runs on otherwise.  [`Session::run`] answers.
+    pub fn after(&mut self) -> impl Future<Output = After> + use<> {
+        let (tx, rx) = oneshot::channel();
+        self.after = Some(tx);
+        async move { rx.await.unwrap_or(After::RunsOn) }
+    }
+
+    fn tell_after(&mut self, after: After) {
+        if let Some(tx) = self.after.take() {
+            let _ = tx.send(after);
+        }
     }
 
     /// Follows the program until it has armed the phone's switch to the
@@ -204,6 +222,8 @@ impl Session {
             };
             match event {
                 Event::Asked(name) if name == TOOL => {
+                    // The script starts the program once the program arrives.
+                    running = true;
                     progress.report("Sending the migration program", None)
                 }
                 Event::Asked(name) if name == NO_TOOL => {
@@ -242,10 +262,15 @@ impl Session {
                         let _ = reply.send(true);
                         break Ok(true);
                     }
-                    None => armed = Some(reply),
+                    None => {
+                        armed = Some(reply);
+                        self.tell_after(After::Restarts);
+                    }
                 },
             }
         };
+        // The program is over, or the installer gives up on it.
+        self.tell_after(After::RunsOn);
         // The phone's settings go back before the installer gives up on it.
         let visited = match visited {
             Some(v) => v,
@@ -462,9 +487,17 @@ async fn store(path: &Path, mut body: Incoming) -> anyhow::Result<[u8; 32]> {
     written
 }
 
+/// Where the installer keeps backups: in the user's data directory.
+pub fn backups() -> PathBuf {
+    dirs::data_dir()
+        .unwrap_or_else(std::env::temp_dir)
+        .join("opendeskphone-installer")
+        .join("backups")
+}
+
 /// Where the backups of a phone go: a new directory for each migration,
-/// under the user's data directory.
-pub fn backup_dir(device: &crate::family::Device) -> PathBuf {
+/// under `root`.
+pub fn backup_dir(root: &Path, device: &crate::family::Device) -> PathBuf {
     let when = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
@@ -474,16 +507,13 @@ pub fn backup_dir(device: &crate::family::Device) -> PathBuf {
         .clone()
         .unwrap_or_else(|| device.address.to_string())
         .replace([':', '.'], "-");
-    dirs::data_dir()
-        .unwrap_or_else(std::env::temp_dir)
-        .join("opendeskphone-installer")
-        .join("backups")
-        .join(format!("{who}-{when}"))
+    root.join(format!("{who}-{when}"))
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     use odp_edge_b_migrate::protocol::Step;
     use tokio::net::UdpSocket;
@@ -495,7 +525,7 @@ mod tests {
 
     /// The phone's side: what the payload tells the program, and the
     /// program's requests.
-    struct Phone {
+    pub(crate) struct Phone {
         tftp: SocketAddr,
         dir: String,
         installer: String,
@@ -503,7 +533,7 @@ mod tests {
     }
 
     impl Phone {
-        fn new(payload: &str) -> Phone {
+        pub(crate) fn new(payload: &str) -> Phone {
             let word_after = |key: &str| {
                 let at = payload.find(key).unwrap() + key.len();
                 payload[at..].split_whitespace().next().unwrap().to_owned()
@@ -524,7 +554,7 @@ mod tests {
         }
 
         /// What busybox's `tftp -g` gets for `name`; `None` for an error.
-        async fn tftp(&self, name: &str) -> Option<Vec<u8>> {
+        pub(crate) async fn tftp(&self, name: &str) -> Option<Vec<u8>> {
             let socket = UdpSocket::bind((PHONE, 0)).await.unwrap();
             let request = [
                 &[0, 1][..],
@@ -552,18 +582,18 @@ mod tests {
             }
         }
 
-        async fn get(&self, name: &str) -> Bytes {
+        pub(crate) async fn get(&self, name: &str) -> Bytes {
             let r = self.http.get(format!("{}{name}", self.installer));
             r.send().await.unwrap().bytes().await.unwrap()
         }
 
-        async fn backup(&self, name: &str, data: &'static [u8]) -> (u16, String) {
+        pub(crate) async fn backup(&self, name: &str, data: &'static [u8]) -> (u16, String) {
             let url = format!("{}{BACKUP}{name}", self.installer);
             let r = self.http.put(url).body(data).send().await.unwrap();
             (r.status().as_u16(), r.text().await.unwrap())
         }
 
-        async fn report(&self, status: &str) -> u16 {
+        pub(crate) async fn report(&self, status: &str) -> u16 {
             let url = format!("{}{STATUS}", self.installer);
             let r = self.http.post(url).body(status.to_owned()).send().await;
             r.unwrap().status().as_u16()
@@ -601,7 +631,7 @@ mod tests {
         }
     }
 
-    fn running(step: Step, text: &str) -> String {
+    pub(crate) fn running(step: Step, text: &str) -> String {
         let status = Status::Running {
             step,
             done: None,
@@ -616,7 +646,9 @@ mod tests {
         let (progress, steps) = fake::progress();
         let cancel = CancellationToken::new();
         let (restored, restoring) = oneshot::channel::<()>();
+        let after = b.session.after();
         let visit = async {
+            assert!(matches!(after.await, After::Restarts));
             restoring.await.unwrap();
             Ok(())
         };
@@ -681,6 +713,16 @@ mod tests {
         let mut b = bench().await;
         let progress = fake::progress().0;
         let cancel = CancellationToken::new();
+        let failing = AtomicBool::new(false);
+        let after = b.session.after();
+        let visit = async {
+            assert!(matches!(after.await, After::RunsOn));
+            assert!(
+                failing.load(Ordering::SeqCst),
+                "the phone runs on before the program ends"
+            );
+            Ok(())
+        };
         let phone = async {
             let phone = &b.phone;
             assert_eq!(
@@ -698,13 +740,34 @@ mod tests {
                 step: Step::Backup,
                 why: "the installer stopped the migration; flash unchanged".into(),
             };
+            failing.store(true, Ordering::SeqCst);
             assert_eq!(phone.report(&failed.to_string()).await, 200);
         };
-        let (run, ()) = tokio::join!(b.session.run(async { Ok(()) }, &progress, &cancel), phone);
+        let (run, ()) = tokio::join!(b.session.run(visit, &progress, &cancel), phone);
         assert_eq!(
             run.unwrap_err().to_string(),
             "the migration stopped at its backup step: the installer stopped the migration; \
              flash unchanged"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn gives_up_on_a_program_that_does_not_report() {
+        let mut b = bench().await;
+        let progress = fake::progress().0;
+        let cancel = CancellationToken::new();
+        let after = b.session.after();
+        let visit = async {
+            assert!(matches!(after.await, After::RunsOn));
+            Ok(())
+        };
+        let phone = async {
+            b.phone.tftp(TOOL).await;
+        };
+        let (run, ()) = tokio::join!(b.session.run(visit, &progress, &cancel), phone);
+        assert_eq!(
+            run.unwrap_err().to_string(),
+            "the phone has not reported for 5 minutes"
         );
     }
 

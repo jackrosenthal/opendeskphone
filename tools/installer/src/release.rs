@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
 
 use crate::image::{self, Image};
-use crate::model::Model;
+use crate::model::{Model, versioned};
 
 const API: &str = "https://api.github.com/repos/jackrosenthal/opendeskphone/releases";
 
@@ -115,7 +115,13 @@ impl Asset {
 pub enum Source {
     Release(Release),
     /// Local files, by model.
-    Files(HashMap<&'static str, Image>),
+    Files(HashMap<&'static str, Local>),
+}
+
+/// A firmware file the user gave.
+pub struct Local {
+    pub image: Image,
+    pub path: PathBuf,
 }
 
 /// Downloads and checks each model's image once.
@@ -124,6 +130,8 @@ pub struct Images {
     client: reqwest::Client,
     cache: PathBuf,
     loaded: tokio::sync::Mutex<HashMap<&'static str, Arc<tokio::sync::OnceCell<Image>>>>,
+    /// By asset name.
+    extras: tokio::sync::Mutex<HashMap<String, Arc<tokio::sync::OnceCell<Bytes>>>>,
 }
 
 impl Images {
@@ -133,6 +141,7 @@ impl Images {
             client,
             cache,
             loaded: Default::default(),
+            extras: Default::default(),
         }
     }
 
@@ -141,7 +150,7 @@ impl Images {
     pub fn version_for(&self, model: &Model) -> Option<FirmwareVersion> {
         match &self.source {
             Source::Release(r) => Some(r.version),
-            Source::Files(f) => f.get(model.name).and_then(|i| i.version),
+            Source::Files(f) => f.get(model.name).and_then(|l| l.image.version),
         }
     }
 
@@ -154,10 +163,7 @@ impl Images {
     ) -> anyhow::Result<Image> {
         let release = match &self.source {
             Source::Files(f) => {
-                return f
-                    .get(model.name)
-                    .cloned()
-                    .ok_or_else(|| anyhow!("no firmware file for the {} was given", model.name));
+                return Ok(local(f, model)?.image.clone());
             }
             Source::Release(r) => r,
         };
@@ -200,6 +206,45 @@ impl Images {
         .cloned()
     }
 
+    /// A file that installing on `model` takes besides its image, as a
+    /// release names it: `name` is a template, as [`Model::asset`] is.
+    /// With local files, the file of that name beside the model's file, for
+    /// that file's version.
+    pub async fn extra(
+        &self,
+        model: &Model,
+        name: &str,
+        progress: &(dyn Fn(f64) + Sync),
+    ) -> anyhow::Result<Bytes> {
+        let release = match &self.source {
+            Source::Files(f) => {
+                let local = local(f, model)?;
+                let version = local.image.version.ok_or_else(|| {
+                    anyhow!(
+                        "the installer cannot read the version of {}, which names the file {name}",
+                        local.path.display()
+                    )
+                })?;
+                let path = local.path.with_file_name(versioned(name, version));
+                let data = tokio::fs::read(&path)
+                    .await
+                    .with_context(|| format!("reading {}", path.display()))?;
+                return Ok(data.into());
+            }
+            Source::Release(r) => r,
+        };
+        let name = versioned(name, release.version);
+        let asset = release
+            .assets
+            .iter()
+            .find(|a| a.name == name)
+            .ok_or_else(|| anyhow!("release {} has no {name}", release.tag))?;
+        let cell = self.extras.lock().await.entry(name).or_default().clone();
+        cell.get_or_try_init(|| self.download(release, asset, progress))
+            .await
+            .cloned()
+    }
+
     async fn download(
         &self,
         release: &Release,
@@ -238,6 +283,12 @@ impl Images {
         write_atomically(&path, &data).await?;
         Ok(data.into())
     }
+}
+
+fn local<'a>(files: &'a HashMap<&'static str, Local>, model: &Model) -> anyhow::Result<&'a Local> {
+    files
+        .get(model.name)
+        .ok_or_else(|| anyhow!("no firmware file for the {} was given", model.name))
 }
 
 async fn write_atomically(path: &Path, data: &[u8]) -> anyhow::Result<()> {
