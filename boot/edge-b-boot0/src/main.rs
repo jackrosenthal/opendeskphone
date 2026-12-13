@@ -52,8 +52,9 @@ const BLINK_MS: u32 = 250;
 const LED: Pin = Pin::new('B', 3);
 const PANIC_MAX: usize = 256;
 
-/// Whether [`EdgeB::feed_watchdog`] feeds: only after the Ctrl-C window,
-/// once the loader finds the watchdog running or starts it.
+/// Whether [`EdgeB::feed_watchdog`] feeds: once the loader starts the
+/// watchdog after the Ctrl-C window, or an XMODEM session finds the
+/// watchdog running.
 static WATCHDOG: AtomicBool = AtomicBool::new(false);
 static PANICKED: AtomicBool = AtomicBool::new(false);
 
@@ -152,7 +153,6 @@ extern "C" fn edge_b_main() -> ! {
         fail(buf);
     }
     if window::<EdgeB>(CTRL_C_MS, CTRL_C_COUNT) {
-        WATCHDOG.store(watchdog::running(), Relaxed);
         xmodem(buf);
     }
 
@@ -291,6 +291,10 @@ fn recovery(chip: &mut Chip, buf: &mut [u8], bootenv_ro: bool) -> ! {
 /// returns.
 fn xmodem(buf: &mut [u8]) {
     say!("send a kernel or standalone uImage by XMODEM\n");
+    // A watchdog that an earlier stage left running would reset the phone
+    // during a transfer.  The read follows the prompt so that the path from
+    // the Ctrl-C bytes to the prompt touches only the console and the timer.
+    WATCHDOG.store(watchdog::running(), Relaxed);
     let len = match xmodem::receive::<EdgeB>(buf, Some(XMODEM_START_MS)) {
         Ok(len) => len,
         Err(e) => {
