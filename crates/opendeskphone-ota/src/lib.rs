@@ -1,9 +1,9 @@
 //! The Open Desk Phone OTA package: a zip file whose first entry,
 //! [`MANIFEST_ENTRY`], is a stored [`proto::Manifest`], and whose other
-//! entries are the manifest's images, in its order, each zstd-compressed,
-//! with its sizes in its local header and no data descriptor.
+//! entries are the manifest's images, in its order, each a stored zstd
+//! frame, with its sizes in its local header and no data descriptor.
 //!
-//! - [`write()`] builds a package from images in memory.
+//! - [`write()`] builds a package from images in memory (feature `write`).
 //! - [`read()`] reads one from a stream, never holding a whole image, and
 //!   checks each image's size and SHA-256 as its bytes pass.
 //!
@@ -13,6 +13,7 @@
 mod read;
 #[cfg(test)]
 mod tests;
+#[cfg(feature = "write")]
 mod write;
 
 /// The generated manifest types.
@@ -23,6 +24,7 @@ pub mod proto {
 
 pub use proto::image::Target;
 pub use read::{Handler, ImageReader, read};
+#[cfg(feature = "write")]
 pub use write::{Input, write};
 
 use std::collections::HashSet;

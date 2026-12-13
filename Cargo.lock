@@ -4113,10 +4113,13 @@ version = "3.4.0"
 dependencies = [
  "buffa",
  "buffa-codegen",
+ "opendeskphone-ota",
  "prost",
  "protox",
+ "ruzstd",
  "sha2 0.11.2",
  "zip",
+ "zstd",
 ]
 
 [[package]]
@@ -7942,7 +7945,6 @@ dependencies = [
  "typed-path",
  "windows-sys 0.61.2",
  "zeroize",
- "zstd",
 ]
 
 [[package]]

@@ -1,6 +1,7 @@
 use crate::proto::{Image, Manifest};
 use crate::{Error, MANIFEST_ENTRY, check_manifest, invalid};
 use buffa::Message as _;
+use ruzstd::decoding::StreamingDecoder;
 use sha2::{Digest, Sha256};
 use std::io::{self, Read};
 use zip::read::read_zipfile_from_stream;
@@ -60,16 +61,11 @@ pub fn read(mut stream: impl Read, handler: &mut impl Handler) -> Result<(), Err
                 format!("{name}: an entry the manifest does not name")
             }));
         }
-        if file.size() != image.size {
-            return Err(invalid(format!(
-                "{name}: {} bytes in its header, {} in the manifest",
-                file.size(),
-                image.size
-            )));
-        }
         started = true;
+        let mut frame = StreamingDecoder::new(&mut file)
+            .map_err(|e| invalid(format!("{name}: not a zstd frame: {e}")))?;
         let mut data = ImageReader {
-            file: &mut file,
+            file: &mut frame,
             image,
             out: 0,
             sha: Sha256::new(),
@@ -121,7 +117,12 @@ impl ImageReader<'_> {
         // without handing over its excess.
         let room = (image.size - self.out).saturating_add(1);
         let end = buf.len().min(usize::try_from(room).unwrap_or(usize::MAX));
-        let n = self.file.read(&mut buf[..end])?;
+        // The decoder reports a bad frame, and an error of the stream under it, as
+        // ErrorKind::Other.
+        let n = self
+            .file
+            .read(&mut buf[..end])
+            .map_err(|e| invalid(format!("{}: {e}", image.entry)))?;
         self.out += n as u64;
         if self.out > image.size {
             return Err(invalid(format!(

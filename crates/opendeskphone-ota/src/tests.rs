@@ -51,10 +51,15 @@ fn zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
     z.finish().unwrap().into_inner()
 }
 
+/// A package of `m` and `rest`, each entry of `rest` a zstd frame.
 fn with_manifest(m: &Manifest, rest: &[(&str, &[u8])]) -> Vec<u8> {
     let m = m.encode_to_vec();
+    let frames: Vec<_> = rest
+        .iter()
+        .map(|(name, data)| (*name, zstd::bulk::compress(data, 3).unwrap()))
+        .collect();
     let mut entries = vec![(MANIFEST_ENTRY, &m[..])];
-    entries.extend_from_slice(rest);
+    entries.extend(frames.iter().map(|(name, frame)| (*name, &frame[..])));
     zip(&entries)
 }
 
@@ -199,14 +204,18 @@ fn images_match_the_manifest() {
     assert!(read(&p[..], &mut skip).is_err());
 
     m.images[0].size = 999;
-    assert!(refusal(&with_manifest(&m, &[("a", &data)])).contains("in the manifest"));
+    assert!(refusal(&with_manifest(&m, &[("a", &data)])).contains("longer than"));
+    m.images[0].size = 1001;
+    assert!(refusal(&with_manifest(&m, &[("a", &data)])).contains("not the manifest's"));
 
     let m = manifest(&[("a", &data)]);
+    let frame = zstd::bulk::compress(&data, 3).unwrap();
     let mut corrupt = with_manifest(&m, &[("a", &data)]);
     let at = corrupt
-        .windows(10)
-        .rposition(|w| w == b"0123456789")
+        .windows(frame.len())
+        .position(|w| w == frame)
         .unwrap();
-    corrupt[at] ^= 1;
-    assert!(refusal(&corrupt).contains("checksum"));
+    corrupt[at + frame.len() - 1] ^= 1;
+    refusal(&corrupt);
+    assert!(refusal(&zip(&[(MANIFEST_ENTRY, &m.encode_to_vec()), ("a", &data)])).contains("zstd"));
 }

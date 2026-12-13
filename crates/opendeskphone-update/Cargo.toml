@@ -26,4 +26,5 @@ semver = "1"
 sha2.workspace = true
 
 [dev-dependencies]
+opendeskphone-ota = { path = "../opendeskphone-ota", features = ["write"] }
 tempfile = "3"

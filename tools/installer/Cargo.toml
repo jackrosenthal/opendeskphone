@@ -55,4 +55,5 @@ procfs = { version = "0.18.0", default-features = false }
 
 [dev-dependencies]
 multer = "3.1.0"
+opendeskphone-ota = { path = "../../crates/opendeskphone-ota", features = ["write"] }
 serde_urlencoded = "0.7.1"

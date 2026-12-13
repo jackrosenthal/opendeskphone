@@ -8,10 +8,19 @@ authors.workspace = true
 publish = false
 build = "build.rs"
 
+[features]
+# The package writer, whose libzstd is C code that the phone's build leaves out.
+write = ["dep:zstd"]
+
 [dependencies]
 buffa = { version = "0.9", default-features = false, features = ["std"] }
+ruzstd = { version = "0.9", default-features = false, features = ["std"] }
 sha2.workspace = true
-zip = { version = "9.9", default-features = false, features = ["zstd"] }
+zip = { version = "9.9", default-features = false }
+zstd = { version = "0.14", optional = true }
+
+[dev-dependencies]
+opendeskphone-ota = { path = ".", features = ["write"] }
 
 [build-dependencies]
 protox = "0.10"
