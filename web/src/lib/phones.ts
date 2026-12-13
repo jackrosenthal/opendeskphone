@@ -18,6 +18,18 @@
 //   handset in a cradle at the body's left, and no keys and no lamps (the
 //   D80 has neither).  Its proportions, its colors, and where its handset
 //   is are not the phone's.
+// - Edge B10, B20: HP's front render of the two, which share it (the
+//   copy measured is B&H Photo's at 1500 pixels, on its B30 listing but
+//   with two line keys); HP's render at an angle; B&H Photo's views of a
+//   B30 from the left side, on its desk stand and on its wall mount, and
+//   from the back.  Poly's "Poly Edge B Series IP Phones" user guide
+//   (PVOS Lite 1.0.0, 3725-49315-001A), figure 1, names the keys.
+// - Edge B30: Onedirect's front render and its render at an angle, and
+//   HP's render at an angle, all with four line keys.  The right line keys
+//   mirror the left about the display's middle; the rest is the B10's.
+// - Edge B cradle: a B10 in hand, for what the seated handset hides: two
+//   pockets for the handset's ends, and a regular hexagonal grille
+//   centered in the cradle.
 // - Sizes: the datasheet's displays (D40, D45, D50: 3.5 inch, 240x120;
 //   D70: 4.5 inch, 320x160) and the phones' widths (D40/D45 8.25 inches,
 //   D50 10.5 inches, D70 12.5 inches).
@@ -43,15 +55,51 @@
 //   their keys, and so does the new family's 0.  The old family's 0 has
 //   OPER above it, placed like the other digits.  A handset in a legend is
 //   a C-shaped handle with a separate cap at each end.
+// - Edge B series (B10, B20, B30): a dark gray body, the handset at its left, and
+//   two panels right of the handset.  The glossy black upper panel has the
+//   display; the gray line keys beside it, each with a green lamp between
+//   key and display; a gray bar of four soft keys under it; and the gray
+//   Page key, three dots, right of the soft keys.  The lighter matte lower
+//   panel has round dark keys: Back and Home either side of a navigation
+//   ring around a silver Select key; Hold, Transfer, and the volume rocker
+//   left of the dial pad; and Headset, Speaker, and Mute right of it, each
+//   in a lamp ring.  The status lamp is a red bar in the body's top edge.
+//   Legends are thin line icons, and each digit stands above its letters.
+//   The handset is a thick bar with rounded long edges, straight sides, a
+//   squarish earpiece end that rises past the body's top, and a rounder
+//   mouthpiece end, from whose middle the cord leaves straight down.  The
+//   handset's two ends rest in pockets at the cradle's top and bottom; the
+//   flat base between them holds a grille of Y-shaped holes in a regular
+//   hexagon with pointed ends, whose rightmost column shows beside the
+//   handset.
 //
 // Not established from the references: the printed lines from the line
 // keys to the display on the new family (none is visible, so none is
-// drawn); a D62's page key (drawn without, like the D60).
+// drawn); a D62's page key (drawn without, like the D60); the Edge B
+// series' pockets, which the seated handset covers in every photograph
+// (their rims follow the handset's outline, since the front render shades
+// the base beside the handset the same at the ends as between them, and
+// their inner ends are placed where the side views show the handset
+// meeting the face); where the Edge B series' LCD is in its window (the
+// renders paste a picture there, which is taken as the LCD).
 //
 // Every phone is drawn flat, as seen straight on: where the only
 // photograph is at an angle (D50, D70), positions follow the front-on
-// drawings and the family's common grid.  No maker's name or mark is
-// drawn.
+// drawings and the family's common grid.  The Edge B series' front render is
+// square to the face (its edges are parallel, its keys round and evenly
+// spaced), so the face's parts are measured from it, the cradle included.
+// The handset is off the face: the side views put it about 100 units in
+// front of the face, so the front render enlarges it, to 0.255 of the
+// body's width, and about 300 behind the back, so the back view shrinks
+// it, to 0.238.  Split by those depths, the two give 0.25, and put its
+// middle 0.19 of the body's width from the left edge: margins of 0.064
+// and 0.062, where the front render shows 0.057 and 0.065.
+// Lengthwise, the side views, farther from the handset than from the
+// body's left side, show its ends 7.4% of the face's height past the top
+// edge and 2.6% short of the bottom, and the front render 11.9% and 1.1%;
+// the handset is drawn between, at 9.6% and 1.7%.  The grille is sized so
+// that its right side holds the five holes the front render shows beside
+// the handset.  No maker's name or mark is drawn.
 //
 // Units are those of the reference photograph each family was measured
 // from; the page scales the drawing.
@@ -74,11 +122,15 @@ export type Legend =
   | { text: string }
   /// Dial pad: letters above the digit.  A key with `letters` (empty on
   /// the 1 key) has its digit below the space for letters; a key without
-  /// has its digit in the middle.
-  | { digit: string; letters?: string };
+  /// has its digit in the middle.  With `under` (the Edge B series), the letters
+  /// are under the digit, and the type is light.
+  | { digit: string; letters?: string; under?: boolean };
 
 export type PanelKey = {
   key: KeyId;
+  /// What the key is called, when the panel prints a name other than the
+  /// key's usual one (the Edge B series' More and Home).
+  name?: string;
   cx: number;
   cy: number;
   w: number;
@@ -91,8 +143,12 @@ export type PanelKey = {
   legend?: Legend;
   /// Legend size, in units.
   size?: number;
-  /// The key has a lamp behind it, which lights the whole key.
+  /// The key has a lamp behind it, which lights the whole key, or the
+  /// lamp `led`.
   lamp?: boolean;
+  /// A lamp of its own beside or around the key (the Edge B series'), and
+  /// color when dark; even-odd, so a ring is two circles.
+  led?: { d: string; off: string };
   /// No outline of its own: part of a larger drawn control (the new
   /// family's navigation disc; halves of a bar).
   bare?: boolean;
@@ -123,7 +179,23 @@ export type Panel = {
   side?: { x: number; y: number; w: number; h: number };
   /// Message waiting lamp: outline, and its color when dark.
   mwi?: { d: string; off: string };
-  handset: { x: number; y: number; w: number; h: number; fill: string; print?: string };
+  handset: {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    fill: string;
+    print?: string;
+    /// Corner radius; 0.36 of the width without.
+    r?: number;
+    /// Outline, in place of the rounded rectangle and its bevel.
+    d?: string;
+    /// A smooth cord, in place of the coiled one.
+    cord?: { d: string; w: number };
+    /// How far left the handset moves when lifted; its width and 14 more
+    /// without.
+    lift?: number;
+  };
   /// Speaker grille in the cradle, under the handset.
   grille?: { cx: number; cy: number; rx: number; ry: number };
   keys: PanelKey[];
@@ -1040,6 +1112,314 @@ function d80(): Panel {
   };
 }
 
+// ---------------------------------------------------------------- Edge B
+
+/// A circle, for `Shape` and `led`.
+const circle = (cx: number, cy: number, r: number) =>
+  `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`;
+
+/// A Y-shaped hole of the Edge B series' grille: arms up and right, up and
+/// left, and down, each `a` long and `w` wide with a round end.
+const yHole = (cx: number, cy: number, a = 7, w = 4) =>
+  [-30, 210, 90]
+    .map((deg) => {
+      const [ux, uy] = [Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180)];
+      const [nx, ny] = [(-uy * w) / 2, (ux * w) / 2];
+      const [tx, ty] = [cx + ux * a, cy + uy * a];
+      const p = (x: number, y: number) => `${x.toFixed(1)} ${y.toFixed(1)}`;
+      return `M${p(cx + nx, cy + ny)}L${p(tx + nx, ty + ny)}A${w / 2} ${w / 2} 0 0 0 ${p(tx - nx, ty - ny)}L${p(cx - nx, cy - ny)}Z`;
+    })
+    .join("");
+
+/// A dial key's legend on the Edge B series: the digit above its letters (the 1 and
+/// 0 keys have none, and their digits sit as if they had); the star and
+/// pound in the middle.
+const edgeBLegend = (d: string): Legend =>
+  d === "*"
+    ? { icon: "edge-b-star" }
+    : d === "#"
+      ? { digit: d, under: true }
+      : { digit: d, letters: letters[d] ?? "", under: true };
+
+/// The Edge B series (see the top of this file); `rightLineKeys` for the
+/// B30's line keys 3 and 4.
+function edgeB(rightLineKeys: boolean): Panel {
+  const keys: PanelKey[] = [];
+  const glass = "#050506";
+  const rim = "#111113";
+  const face = "#46464c";
+  const gray = "#57565d";
+  const ink = "#ececee";
+  const display = { x: 651, y: 348, w: 317, h: 154 };
+  const mid = display.x + display.w / 2;
+
+  // Line keys, each with its lamp between it and the display; the B30's
+  // right ones mirror the left.
+  const lineX = [573.5, ...(rightLineKeys ? [2 * mid - 573.5] : [])];
+  const ledX = [607, 2 * mid - 621];
+  lineX.forEach((cx, c) =>
+    [396.5, 441.5].forEach((cy, i) =>
+      keys.push({
+        key: key(K.LINE, 2 * c + i + 1),
+        cx,
+        cy,
+        w: 47,
+        h: 17,
+        r: 8.5,
+        fill: gray,
+        lamp: true,
+        led: { d: rect(ledX[c], cy - 0.5, 14, 5, 2), off: "#1c1d1f" },
+      }),
+    ),
+  );
+
+  // Soft keys: one bar, cut in four.
+  const soft: [number, number][] = [
+    [654, 734],
+    [740, 809],
+    [816, 884],
+    [891, 972],
+  ];
+  soft.forEach(([x0, x1], i) =>
+    keys.push({
+      key: key(K.SOFT, i + 1),
+      cx: (x0 + x1) / 2,
+      cy: 557,
+      w: x1 - x0,
+      h: 19,
+      r: 3,
+      fill: gray,
+      bare: true,
+    }),
+  );
+  keys.push({
+    key: key(K.BLF_PAGE_RIGHT),
+    name: "More",
+    cx: 1049,
+    cy: 558.5,
+    w: 46,
+    h: 17,
+    r: 8.5,
+    fill: "#68676e",
+    ink: "#26262a",
+    legend: { icon: "edge-b-more" },
+    size: 28,
+  });
+
+  // Navigation: four directions on a ring around the Select key, with
+  // Back and Home either side.
+  const nav = { x: 812, y: 720 };
+  const arrows: [K, string, number, number][] = [
+    [K.UP, "up", 0, -1],
+    [K.LEFT, "left", -1, 0],
+    [K.RIGHT, "right", 1, 0],
+    [K.DOWN, "down", 0, 1],
+  ];
+  arrows.forEach(([kind, icon, dx, dy]) =>
+    keys.push({
+      key: key(kind),
+      cx: nav.x + dx * 57,
+      cy: nav.y + dy * 57,
+      w: 30,
+      h: 30,
+      r: 15,
+      fill: face,
+      ink: "#85858b",
+      legend: { icon },
+      size: 11,
+      bare: true,
+    }),
+  );
+  keys.push({
+    key: key(K.SELECT),
+    cx: nav.x,
+    cy: nav.y,
+    w: 60,
+    h: 60,
+    r: 30,
+    fill: "#a6a6a9",
+    ink: "#5b5b60",
+    legend: { icon: "edge-b-select" },
+    size: 36,
+  });
+
+  // Round keys: center, face radius, icon, size.  Each sits in a dark rim
+  // 3 units wide.
+  const rows = [863, 957, 1050, 1144];
+  const round: [K, number, number, number, string, number, string?][] = [
+    [K.CANCEL, 692, nav.y, 25.5, "edge-b-back", 26],
+    [K.MENU, 931, nav.y, 25.5, "edge-b-home", 26, "Home"],
+    [K.HOLD, 574, rows[0], 27.5, "edge-b-hold", 34],
+    [K.TRANSFER, 574, rows[1], 27.5, "edge-b-xfer", 34],
+  ];
+  const audio: [K, number, string][] = [
+    [K.HEADSET, rows[0], "edge-b-headset"],
+    [K.SPEAKER, rows[1], "edge-b-speaker"],
+    [K.MUTE, rows[3], "edge-b-mute"],
+  ];
+  round.forEach(([kind, cx, cy, r, icon, size, name]) =>
+    keys.push({
+      key: key(kind),
+      name,
+      cx,
+      cy,
+      w: 2 * r,
+      h: 2 * r,
+      r,
+      fill: face,
+      ink,
+      legend: { icon },
+      size,
+    }),
+  );
+  // Headset, Speaker, and Mute: the lamp is a ring in the key.
+  audio.forEach(([kind, cy, icon]) =>
+    keys.push({
+      key: key(kind),
+      cx: 1050,
+      cy,
+      w: 58,
+      h: 58,
+      r: 29,
+      fill: face,
+      ink,
+      legend: { icon },
+      size: 28,
+      lamp: true,
+      led: { d: circle(1050, cy, 28.5) + circle(1050, cy, 23.5), off: "#2b2b30" },
+    }),
+  );
+  const dialX = [702, 813, 924];
+  digits.forEach((d, i) =>
+    keys.push({
+      key: dialKey(d),
+      cx: dialX[i % 3],
+      cy: rows[Math.floor(i / 3)],
+      w: 63,
+      h: 63,
+      r: 31.5,
+      fill: face,
+      ink,
+      legend: edgeBLegend(d),
+      size: 26,
+    }),
+  );
+
+  // Volume: one rocker, + at the top and − at the bottom.
+  const volume = { x: 548, y: 1020, w: 56, h: 158 };
+  const volMid = volume.y + volume.h / 2;
+  const vol: [K, string, number][] = [
+    [K.VOLUME_UP, "edge-b-plus", 1052],
+    [K.VOLUME_DOWN, "edge-b-minus", 1145],
+  ];
+  vol.forEach(([kind, icon, cy]) =>
+    keys.push({
+      key: key(kind),
+      cx: volume.x + volume.w / 2,
+      cy,
+      w: volume.w,
+      h: 2 * Math.abs(cy - volMid),
+      r: 3,
+      fill: face,
+      ink,
+      legend: { icon },
+      size: 20,
+      bare: true,
+    }),
+  );
+
+  // The handset as seen straight on (the top of this file says how its
+  // shape was found): straight sides, a squarish earpiece end with a
+  // slight crown, and a rounder mouthpiece end, where the cord leaves.
+  // The grille: Y-shaped holes in staggered rows 16 apart, in a regular
+  // hexagon with pointed ends whose slanted edges run along the holes'
+  // diagonals, so the five holes of its right side show beside the
+  // handset, 32 apart.
+  const [gx, gy] = [320.45, 658.5];
+  const grille: string[] = [];
+  for (let m = -9; m <= 9; m++) {
+    const half = (Math.min(72, 144 - 16 * Math.abs(m)) * 27.75) / 16;
+    for (let j = -7; j <= 7; j++) {
+      const dx = (m % 2 ? 0 : 9.25) + 18.5 * j;
+      if (Math.abs(dx) <= half) grille.push(yHole(gx + dx, gy + 16 * m));
+    }
+  }
+
+  const hs = { x: 196, y: 94, w: 248, h: 1116 };
+  const [x0, x1, y0, y1, hx] = [hs.x, hs.x + hs.w, hs.y, hs.y + hs.h, hs.x + hs.w / 2];
+  const handset: Panel["handset"] = {
+    ...hs,
+    fill: "#2b2b2e",
+    d: `M${x0} ${y0 + 124}C${x0} ${y0 + 55} ${x0 + 25} ${y0 + 4} ${x0 + 80} ${y0 + 3}
+      Q${hx} ${y0 - 3} ${x1 - 80} ${y0 + 3}C${x1 - 25} ${y0 + 4} ${x1} ${y0 + 55} ${x1} ${y0 + 124}
+      V${y1 - 124}C${x1} ${y1 - 49} ${x1 - 20} ${y1} ${x1 - 60} ${y1}
+      H${x0 + 60}C${x0 + 20} ${y1} ${x0} ${y1 - 49} ${x0} ${y1 - 124}Z`,
+    cord: { d: `M${hx} ${y1 - 4}V1345`, w: 12 },
+    // Clear of the body's left edge.
+    lift: x1 - 133 + 14,
+  };
+  // The handset's outline from `top` down to its mouthpiece end, `i` inside
+  // it.
+  const lowerEnd = (top: number, i: number) => {
+    const [l, r, b] = [x0 + i, x1 - i, y1 - i];
+    return `M${l} ${top + 24}Q${l} ${top} ${l + 24} ${top}H${r - 24}Q${r} ${top} ${r} ${top + 24}
+      V${y1 - 124}C${r} ${b - 49} ${r - 20} ${b} ${r - 60} ${b}
+      H${l + 60}C${l + 20} ${b} ${l} ${b - 49} ${l} ${y1 - 124}Z`;
+  };
+  return {
+    // Room on the left for the handset lifted out of its cradle.
+    viewBox: [-150, 30, 1302, 1310],
+    // Twice the display's pixels: at one, 132 is too narrow to read.
+    unit: (2 * 132) / display.w,
+    shapes: [
+      { d: rect(133, 193, 989, 1035, 36), fill: "#38383b" },
+      // The pockets the handset's ends rest in: rims just inside the
+      // handset's outline, so the seated handset hides them, and walls
+      // down to floors inside the rims.  The grille is on the base between.
+      { d: rect(x0 + 1, 201, hs.w - 2, 253, 24), fill: "#303033", stroke: "#2a2a2d" },
+      { d: rect(x0 + 12, 215, hs.w - 24, 225, 18), fill: "#28282b" },
+      { d: lowerEnd(956, 1), fill: "#303033", stroke: "#2a2a2d" },
+      { d: lowerEnd(970, 12), fill: "#28282b" },
+      { d: grille.join(""), fill: "#1a1a1c" },
+      // Upper panel: glossy black.
+      { d: "M505 614V278Q505 248 535 248H1082Q1112 248 1112 278V614Z", fill: glass, gloss: true },
+      // Lower panel: matte, lighter than the body, and a step in its top
+      // edge under the Page key.
+      { d: "M505 614H1112V1176Q1112 1206 1082 1206H535Q505 1206 505 1176Z", fill: "#56555b" },
+      { d: rect(1026, 614, 46, 5, 1), fill: "#141416" },
+      // The soft keys' bar, and the cuts between the keys.
+      { d: rect(654, 547.5, 318, 19, 9.5), fill: gray },
+      ...soft.slice(1).map(([x0], i) => ({
+        d: rect(soft[i][1], 545, x0 - soft[i][1], 23, 0),
+        fill: glass,
+      })),
+      // The navigation ring and the rims of the round keys.
+      { d: circle(nav.x, nav.y, 80), fill: rim },
+      { d: circle(nav.x, nav.y, 72), fill: "#4a4a50" },
+      { d: circle(nav.x, nav.y, 34), fill: rim },
+      ...round.map(([, cx, cy, r]) => ({ d: circle(cx, cy, r + 3), fill: rim })),
+      ...audio.map(([, cy]) => ({ d: circle(1050, cy, 32), fill: rim })),
+      ...digits.map((_, i) => ({
+        d: circle(dialX[i % 3], rows[Math.floor(i / 3)], 34.5),
+        fill: rim,
+      })),
+      // The volume rocker, in its rim.
+      {
+        d: rect(volume.x - 3, volume.y - 3, volume.w + 6, volume.h + 6, volume.w / 2 + 3),
+        fill: rim,
+      },
+      { d: rect(volume.x, volume.y, volume.w, volume.h, volume.w / 2), fill: face },
+    ],
+    lines: [],
+    lineColor: "none",
+    display,
+    // The status lamp: a bar in the body's top edge.
+    mwi: { d: rect(649, 224, 316, 12, 6), off: "#4b3d3e" },
+    handset,
+    keys,
+  };
+}
+
 const two: Labeled[][] = [
   [
     [K.MESSAGES, "msgs"],
@@ -1086,4 +1466,7 @@ export const panels: Partial<Record<Model, Panel>> = {
   [Model.D62]: newFamily(2, false),
   [Model.D65]: newFamily(6, true),
   [Model.D80]: d80(),
+  [Model.B10]: edgeB(false),
+  [Model.B20]: edgeB(false),
+  [Model.B30]: edgeB(true),
 };

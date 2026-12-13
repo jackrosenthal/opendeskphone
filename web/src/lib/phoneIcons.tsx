@@ -25,6 +25,21 @@ function Handset({ color, transform }: { color: string; transform: string }) {
 /// and redial keys.
 const LEANING = "translate(9.6 14.2) rotate(-45) scale(.9)";
 
+/// The Edge B series' handset: drawn in outline, leaning like `LEANING`, in the
+/// lower left of the box.
+function OutlinedHandset({ color }: { color: string }) {
+  return (
+    <path
+      d="M5 -9Q5 -10.5 3.5 -10.5H-.5Q-5.5 -10.5 -5.5 0T-.5 10.5H3.5Q5 10.5 5 9V6.6Q5 5.5 4 5.5H1.5Q-1.5 5.5 -1.5 0T1.5 -5.5H4Q5 -5.5 5 -6.6Z"
+      transform="translate(9 14.6) rotate(-45) scale(.62)"
+      fill="none"
+      stroke={color}
+      strokeWidth={1.5 / 0.62}
+      strokeLinejoin="round"
+    />
+  );
+}
+
 /// `children` crossed by the line `slash`, with a narrow gap cut out of
 /// them on each side of the line.
 function Slashed({
@@ -261,6 +276,83 @@ export function PhoneIcon({ name, color }: { name: string; color: string }): Rea
           />
         </Slashed>
       );
+    // Edge B series (B10, B20, B30): thin lines.
+    case "edge-b-back":
+      return <path d="M15 4.8L8 12l7 7.2" {...stroke} strokeWidth={1.6} />;
+    case "edge-b-home":
+      // A house under a double roof, with a door.
+      return (
+        <path
+          d="M3.2 11.6L12 3.6l8.8 8M6.6 12.4L12 7.5l5.4 4.9V20h-3.6v-4.6h-3.6V20H6.6z"
+          {...stroke}
+          strokeWidth={1.5}
+        />
+      );
+    case "edge-b-hold":
+      return (
+        <>
+          <OutlinedHandset color={color} />
+          <path d="M16.4 3.4v5.2M19.6 3.4v5.2" {...stroke} strokeWidth={1.6} />
+        </>
+      );
+    case "edge-b-xfer":
+      return (
+        <>
+          <OutlinedHandset color={color} />
+          <path d="M14.4 6h6.4M18.2 3.4L20.8 6l-2.6 2.6" {...stroke} strokeWidth={1.5} />
+        </>
+      );
+    case "edge-b-headset":
+      return (
+        <>
+          <path d="M5.8 13v-1.6a6.2 6.2 0 0 1 12.4 0V13" {...stroke} strokeWidth={1.5} />
+          <rect x={4.2} y={12} width={3.6} height={6.6} rx={1.6} {...stroke} strokeWidth={1.4} />
+          <rect x={16.2} y={12} width={3.6} height={6.6} rx={1.6} {...stroke} strokeWidth={1.4} />
+          <path d="M18 18.6q0 2.6-3.6 2.8" {...stroke} strokeWidth={1.4} />
+          <circle cx={13.4} cy={21.4} r={1.2} fill={color} />
+        </>
+      );
+    case "edge-b-speaker":
+      return (
+        <>
+          <path d="M3.6 9.6h3.2l4.6-4v12.8l-4.6-4H3.6z" {...stroke} strokeWidth={1.5} />
+          <path
+            d="M14.6 9.2a4 4 0 0 1 0 5.6M17.4 6.6a7.6 7.6 0 0 1 0 10.8"
+            {...stroke}
+            strokeWidth={1.5}
+          />
+        </>
+      );
+    case "edge-b-mute":
+      return (
+        <>
+          <rect x={9.6} y={3} width={4.8} height={10} rx={2.4} {...stroke} strokeWidth={1.5} />
+          <path d="M6.8 11.4a5.2 5.2 0 0 0 10.4 0M12 16.6v3.6" {...stroke} strokeWidth={1.5} />
+          <path d="M5 19.6L19 4.4" {...stroke} strokeWidth={1.5} />
+        </>
+      );
+    case "edge-b-select":
+      // A check in a ring, on the silver key.
+      return (
+        <>
+          <circle cx={12} cy={12} r={9.4} {...stroke} strokeWidth={1.1} />
+          <path d="M8.2 12l2.8 3 5-5.6" {...stroke} strokeWidth={1.3} />
+        </>
+      );
+    case "edge-b-more":
+      return (
+        <>
+          <circle cx={6} cy={12} r={1.6} fill={color} />
+          <circle cx={12} cy={12} r={1.6} fill={color} />
+          <circle cx={18} cy={12} r={1.6} fill={color} />
+        </>
+      );
+    case "edge-b-star":
+      return <path d="M12 4v16M5.07 8l13.86 8M5.07 16l13.86-8" {...stroke} strokeWidth={1.5} />;
+    case "edge-b-plus":
+      return <path d="M5 12h14M12 5v14" {...stroke} strokeWidth={1.5} />;
+    case "edge-b-minus":
+      return <path d="M5 12h14" {...stroke} strokeWidth={1.5} />;
     default:
       return null;
   }

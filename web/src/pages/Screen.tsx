@@ -213,15 +213,16 @@ function Legend({ k }: { k: PanelKey }) {
       </text>
     );
   }
+  const row = l.letters !== undefined;
   return (
     <>
       {l.letters && (
         <text
           x={k.cx}
-          y={k.cy - k.h * 0.27}
+          y={k.cy + k.h * (l.under ? 0.22 : -0.27)}
           fill={ink}
-          fontSize={k.h * 0.23}
-          fontWeight={700}
+          fontSize={k.h * (l.under ? 0.16 : 0.23)}
+          fontWeight={l.under ? 600 : 700}
           textAnchor="middle"
           dominantBaseline="central"
         >
@@ -230,10 +231,10 @@ function Legend({ k }: { k: PanelKey }) {
       )}
       <text
         x={k.cx}
-        y={k.cy + (l.letters !== undefined ? k.h * 0.16 : 0)}
+        y={k.cy + (row ? k.h * (l.under ? -0.11 : 0.16) : 0)}
         fill={ink}
-        fontSize={k.h * 0.52}
-        fontWeight={700}
+        fontSize={k.h * (l.under ? 0.5 : 0.52)}
+        fontWeight={l.under ? 300 : 700}
         textAnchor="middle"
         dominantBaseline="central"
       >
@@ -287,6 +288,7 @@ function Phone({
   const [vx, vy, vw, vh] = panel.viewBox;
   const d = panel.display;
   const hs = panel.handset;
+  const hsR = hs.r ?? hs.w * 0.36;
   const grille = panel.grille;
   const mwi = lamp(key(K.MESSAGES));
   /// Where a box of the drawing is on the page: the drawing keeps its
@@ -468,7 +470,7 @@ function Phone({
                 <g
                   key={keyId(k.key)}
                   role="button"
-                  aria-label={keyName(k.key)}
+                  aria-label={k.name ?? keyName(k.key)}
                   className="cursor-pointer outline-none [&:active>.key-face]:brightness-150"
                   onPointerDown={(e) => {
                     e.currentTarget.setPointerCapture(e.pointerId);
@@ -478,7 +480,7 @@ function Phone({
                   onPointerUp={release}
                   onPointerCancel={release}
                 >
-                  <title>{keyName(k.key)}</title>
+                  <title>{k.name ?? keyName(k.key)}</title>
                   {k.arch ? (
                     <path
                       className="key-face"
@@ -496,7 +498,22 @@ function Phone({
                       strokeWidth={0.8}
                     />
                   )}
+                  {k.led && (
+                    <>
+                      <path d={k.led.d} fill={k.led.off} fillRule="evenodd" pointerEvents="none" />
+                      {l && (
+                        <path
+                          d={k.led.d}
+                          fill={lampFill[l.color]}
+                          fillRule="evenodd"
+                          className={blinkClass[l.blink]}
+                          pointerEvents="none"
+                        />
+                      )}
+                    </>
+                  )}
                   {l &&
+                    !k.led &&
                     (k.arch ? (
                       <path
                         d={archedRect(box.x, box.y, box.width, box.height, k.r, k.arch)}
@@ -518,48 +535,56 @@ function Phone({
             aria-pressed={meta.offHook}
             className="cursor-pointer outline-none"
             onClick={toggleHook}
-            transform={meta.offHook ? `translate(${-(hs.w + 14)} ${-hs.h * 0.02})` : undefined}
+            transform={
+              meta.offHook ? `translate(${-(hs.lift ?? hs.w + 14)} ${-hs.h * 0.02})` : undefined
+            }
             filter={meta.offHook ? "url(#lift)" : undefined}
           >
             <title>{meta.offHook ? "Hang up handset" : "Pick up handset"}</title>
-            {/* Coiled cord from the mouthpiece end. */}
-            <path
-              d={`M${hs.x + hs.w * 0.5} ${hs.y + hs.h - 6}c0 ${hs.w * 0.3} ${-hs.w * 0.12} ${hs.w * 0.36} ${-hs.w * 0.3} ${hs.w * 0.36}`}
-              fill="none"
-              stroke="#141516"
-              strokeWidth={hs.w * 0.085}
-              strokeLinecap="round"
-              strokeDasharray={`${hs.w * 0.022} ${hs.w * 0.016}`}
-            />
-            <rect
-              x={hs.x}
-              y={hs.y}
-              width={hs.w}
-              height={hs.h}
-              rx={hs.w * 0.36}
-              fill={hs.fill}
-              stroke="#00000055"
-            />
-            <rect
-              x={hs.x}
-              y={hs.y}
-              width={hs.w}
-              height={hs.h}
-              rx={hs.w * 0.36}
-              fill="url(#handset)"
-            />
-            {/* The bevel along the edges; the handset is even along its length. */}
-            <rect
-              x={hs.x + hs.w * 0.08}
-              y={hs.y + hs.w * 0.08}
-              width={hs.w * 0.84}
-              height={hs.h - hs.w * 0.16}
-              rx={hs.w * 0.3}
-              fill="none"
-              stroke="#ffffff"
-              strokeOpacity={0.07}
-              strokeWidth={1.2}
-            />
+            {hs.cord ? (
+              <path d={hs.cord.d} fill="none" stroke="#141516" strokeWidth={hs.cord.w} />
+            ) : (
+              // Coiled cord from the mouthpiece end.
+              <path
+                d={`M${hs.x + hs.w * 0.5} ${hs.y + hs.h - 6}c0 ${hs.w * 0.3} ${-hs.w * 0.12} ${hs.w * 0.36} ${-hs.w * 0.3} ${hs.w * 0.36}`}
+                fill="none"
+                stroke="#141516"
+                strokeWidth={hs.w * 0.085}
+                strokeLinecap="round"
+                strokeDasharray={`${hs.w * 0.022} ${hs.w * 0.016}`}
+              />
+            )}
+            {hs.d ? (
+              <>
+                <path d={hs.d} fill={hs.fill} stroke="#00000055" />
+                <path d={hs.d} fill="url(#handset)" />
+              </>
+            ) : (
+              <>
+                <rect
+                  x={hs.x}
+                  y={hs.y}
+                  width={hs.w}
+                  height={hs.h}
+                  rx={hsR}
+                  fill={hs.fill}
+                  stroke="#00000055"
+                />
+                <rect x={hs.x} y={hs.y} width={hs.w} height={hs.h} rx={hsR} fill="url(#handset)" />
+                {/* The bevel along the edges; the handset is even along its length. */}
+                <rect
+                  x={hs.x + hs.w * 0.08}
+                  y={hs.y + hs.w * 0.08}
+                  width={hs.w * 0.84}
+                  height={hs.h - hs.w * 0.16}
+                  rx={hsR - hs.w * 0.06}
+                  fill="none"
+                  stroke="#ffffff"
+                  strokeOpacity={0.07}
+                  strokeWidth={1.2}
+                />
+              </>
+            )}
             {hs.print && (
               <text
                 x={hs.x + hs.w * 0.5}
