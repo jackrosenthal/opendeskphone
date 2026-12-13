@@ -20,7 +20,7 @@ enum Xtask {
     Deploy(deploy::Deploy),
     /// Regenerate the phone's time zone rule table from a zone database
     TzTable(tz::TzTable),
-    /// Regenerate kernel/{patches,files,configs} from a v7.3.8 working tree
+    /// Write a v7.3.8 working tree's changes to kernel/{patches,files,configs}
     KernelSync(kernel::KernelSync),
 }
 

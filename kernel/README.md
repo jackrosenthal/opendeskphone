@@ -8,7 +8,7 @@ All three ports are in one source tree, and the build makes three kernels of it:
 
 | Path | Contents |
 | --- | --- |
-| `patches/` | Changes to files that exist in Linux 7.3.8, with one patch file for each kernel subsystem.  The build applies them in the order of their file names with `patch -p1`. |
+| `patches/` | Changes to files that exist in Linux 7.3.8, with one patch file for each feature.  The build applies them in the order of their file names with `patch -p1`. |
 | `files/` | Files that the port adds (drivers, device trees, device tree binding documents, and headers), stored at the paths they have in the kernel tree.  The build copies them into the patched tree. |
 | `configs/` | Kernel configurations.  The build copies them to `arch/arm/configs/`.  The firmware of the BCMRING phones uses `bcmring_tiny_defconfig`.  `bcmring_defconfig` is a larger configuration that the firmware build does not use.  The D80's kernel uses `d80_defconfig`, and the Edge B's kernel uses `edge_b_defconfig`. |
 
@@ -123,14 +123,20 @@ cp -r --no-preserve=mode "$(nix build .#kernel-source --no-link --print-out-path
 
 The checkout's `HEAD` stays at `v7.3.8`, so `git status` and `git diff` in it show exactly the ports.
 
-After editing the checkout, regenerate this directory and build:
+After editing the checkout, write the changes to a patch and build:
 
 ```text
-cargo xtask kernel-sync ~/linux-bcmring
+cargo xtask kernel-sync ~/linux-bcmring 0037-drm-st7571-contrast
 nix build .#kernel
 ```
 
-`kernel-sync` replaces the contents of all three directories.  It writes every modified file of the checkout into a patch in `patches/`, with one numbered patch for each subsystem, copies every new file to `files/`, and copies the files under `arch/arm/configs/` to `configs/`.  It reads `git diff HEAD` and the list of untracked files, so the checkout's `HEAD` must be `v7.3.8`.
+Each patch in `patches/` holds one feature.  `kernel-sync` leaves every existing patch as it is, except the one named on its command line:
+
+- A new name, such as `0037-drm-st7571-contrast`, writes the checkout's changes beyond the existing patches to a new patch.  The number must be higher than the last patch's, so the new patch applies last.
+- The name of an existing patch amends that patch with the changes and keeps the text before its first diff.  `kernel-sync` refuses when a later patch changes one of the same files.
+- When the checkout has no changes beyond the existing patches, `kernel-sync` writes no patch, and the name may be left out.
+
+`kernel-sync` also replaces `files/` with the checkout's untracked files, except those under `arch/arm/configs/`, which replace `configs/`.  The checkout's `HEAD` must be `v7.3.8`.
 
 ## Trying a kernel without installing it
 
