@@ -242,6 +242,9 @@
 			reg = <0x05e00000 0x200>;
 			interrupts = <44 IRQ_TYPE_EDGE_RISING>;
 			clocks = <&cmu DVF99_CLK_SPI2>;
+			/* sysclk / 17, the divider stock Linux runs with */
+			assigned-clocks = <&cmu DVF99_CLK_SPI2>;
+			assigned-clock-rates = <24000000>;
 			resets = <&cmu DVF99_RST_SPI2>;
 			pinctrl-names = "default";
 			pinctrl-0 = <&spi2_pins>;

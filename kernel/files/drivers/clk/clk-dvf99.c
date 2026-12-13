@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * DSP Group DVF99 clock management unit: the clock rates, peripheral clock
- * gates, the slow clock, the Ethernet clocks, peripheral resets, and system
- * restart.
+ * gates, the slow clock, the audio and Ethernet clocks, peripheral resets, and
+ * system restart.
  */
 
 #include <linux/bitfield.h>
@@ -22,10 +22,13 @@
 
 #define CMU_PLL1		0x00
 #define CMU_PLL2		0x04
+#define CMU_PLL3		0x08
 #define CMU_CPUCLKCNTRL		0x14
 #define CMU_CLKSWCNTRL		0x1c
 #define CMU_CLKDIVCNTRL1	0x20
 #define CMU_CLKDIVCNTRL2	0x24
+#define CMU_CLKDIVCNTRL3	0x28
+#define CMU_CLKDIVCNTRL5	0x30
 #define CMU_SWSYSRST		0x40
 #define CMU_RSTSR		0x48
 #define CMU_SWCHWRST(n)		(0x50 + 4 * (n))
@@ -37,7 +40,10 @@
 #define CMU_PLL_BYPASS		BIT(16)
 #define CMU_PLL1_SRC		GENMASK(20, 19)
 #define CMU_CPUCLK_ALT_SRC	GENMASK(15, 14)
+#define CMU_CPUCLK_AUD_SRC	GENMASK(17, 16)
 #define CMU_CLKSW_SYS_PLL1	BIT(1)
+#define CMU_CLKSW_AUD_SHIFT	2
+#define CMU_CLKSW_APU_SHIFT	16
 #define CMU_RSTSR_DECT		BIT(1)
 #define CMU_RSTSR_25MHZ		BIT(2)
 #define CMU_RSTSR_SW_MASK	0x38
@@ -90,7 +96,6 @@ static const struct dvf99_gate_desc dvf99_gates[] = {
 	{ DVF99_CLK_NFC, "nfc" },
 	{ DVF99_CLK_USB20_MAC, "usb20_mac" },
 	{ DVF99_CLK_USB20_PHY, "usb20_phy" },
-	{ DVF99_CLK_DCLASS, "dclass" },
 	{ DVF99_CLK_CIU, "ciu" },
 	{ DVF99_CLK_PMU, "pmu" },
 	{ DVF99_CLK_LCDC, "lcdc" },
@@ -98,7 +103,6 @@ static const struct dvf99_gate_desc dvf99_gates[] = {
 	{ DVF99_CLK_CSS, "css" },
 	{ DVF99_CLK_GPU, "gpu" },
 	{ DVF99_CLK_RFAPU, "rfapu" },
-	{ DVF99_CLK_APU, "apu" },
 	{ DVF99_CLK_ETM, "etm" },
 	{ DVF99_CLK_REFOUT, "refout" },
 	{ DVF99_CLK_CSS_ADPCM, "css_adpcm" },
@@ -111,7 +115,6 @@ static const struct dvf99_gate_desc dvf99_gates[] = {
 	{ DVF99_CLK_I2C1, "i2c1" },
 	{ DVF99_CLK_I2C2, "i2c2" },
 	{ DVF99_CLK_SPI1, "spi1" },
-	{ DVF99_CLK_SPI2, "spi2" },
 	{ DVF99_CLK_USB11, "usb11" },
 	{ DVF99_CLK_MPMC, "mpmc", CLK_IS_CRITICAL },
 	{ DVF99_CLK_CLKOUTDIV, "clkoutdiv" },
@@ -171,10 +174,15 @@ static const struct clk_ops dvf99_gate_ops = {
 	.is_enabled = dvf99_gate_is_enabled,
 };
 
-/* The PLLs and the system clock keep the rates the boot loader set. */
+/*
+ * The PLLs, the system clock, and the audio source clock keep the rates the
+ * boot loader set.
+ */
 struct dvf99_fixed {
 	struct clk_hw hw;
 	struct dvf99_cmu *cmu;
+	/* The PLL's control register */
+	u8 reg;
 };
 
 #define to_dvf99_fixed(_hw) container_of(_hw, struct dvf99_fixed, hw)
@@ -203,16 +211,29 @@ static unsigned long dvf99_source_rate(u32 sel, unsigned long main)
 	}
 }
 
-static unsigned long dvf99_pll2_recalc_rate(struct clk_hw *hw,
-					    unsigned long parent_rate)
+static unsigned long dvf99_pll_recalc_rate(struct clk_hw *hw,
+					   unsigned long parent_rate)
+{
+	struct dvf99_fixed *clk = to_dvf99_fixed(hw);
+
+	return dvf99_pll_rate(readl(clk->cmu->base + clk->reg), parent_rate);
+}
+
+static const struct clk_ops dvf99_pll_ops = {
+	.recalc_rate = dvf99_pll_recalc_rate,
+};
+
+static unsigned long dvf99_audsrc_recalc_rate(struct clk_hw *hw,
+					      unsigned long parent_rate)
 {
 	struct dvf99_cmu *cmu = to_dvf99_fixed(hw)->cmu;
 
-	return dvf99_pll_rate(readl(cmu->base + CMU_PLL2), parent_rate);
+	return dvf99_source_rate(FIELD_GET(CMU_CPUCLK_AUD_SRC,
+			readl(cmu->base + CMU_CPUCLKCNTRL)), parent_rate);
 }
 
-static const struct clk_ops dvf99_pll2_ops = {
-	.recalc_rate = dvf99_pll2_recalc_rate,
+static const struct clk_ops dvf99_audsrc_ops = {
+	.recalc_rate = dvf99_audsrc_recalc_rate,
 };
 
 static unsigned long dvf99_sysclk_recalc_rate(struct clk_hw *hw,
@@ -236,9 +257,10 @@ static const struct clk_ops dvf99_sysclk_ops = {
 
 static struct clk_hw * __init dvf99_register_fixed(struct dvf99_cmu *cmu,
 						   const char *name,
-						   const struct clk_ops *ops)
+						   const char *parent,
+						   const struct clk_ops *ops,
+						   u8 reg)
 {
-	const char *parent = "mainclk";
 	struct clk_init_data init = {
 		.name = name,
 		.ops = ops,
@@ -253,6 +275,7 @@ static struct clk_hw * __init dvf99_register_fixed(struct dvf99_cmu *cmu,
 		return ERR_PTR(-ENOMEM);
 
 	clk->cmu = cmu;
+	clk->reg = reg;
 	clk->hw.init = &init;
 	ret = clk_hw_register(NULL, &clk->hw);
 	if (ret) {
@@ -262,12 +285,12 @@ static struct clk_hw * __init dvf99_register_fixed(struct dvf99_cmu *cmu,
 	return &clk->hw;
 }
 
-/* A divider in CLKDIVCNTRL2 behind an SWCLKENR gate. */
+/* A divider behind an SWCLKENR gate, after an optional CLKSWCNTRL mux */
 static struct clk_hw * __init
 dvf99_register_div_gate(struct dvf99_cmu *cmu, unsigned int id,
 			const char *name, const char * const *parents,
-			int num_parents, int mux_shift, u8 div_shift,
-			u8 div_width)
+			int num_parents, int mux_shift, u8 div_reg,
+			u8 div_shift, u8 div_width, u8 div_flags)
 {
 	struct clk_mux *mux = NULL;
 	struct clk_divider *div;
@@ -289,9 +312,10 @@ dvf99_register_div_gate(struct dvf99_cmu *cmu, unsigned int id,
 		mux->mask = 1;
 		mux->lock = &cmu->lock;
 	}
-	div->reg = cmu->base + CMU_CLKDIVCNTRL2;
+	div->reg = cmu->base + div_reg;
 	div->shift = div_shift;
 	div->width = div_width;
+	div->flags = div_flags;
 	div->lock = &cmu->lock;
 	gate->cmu = cmu;
 	gate->id = id;
@@ -314,6 +338,10 @@ err_free:
 static const char * const dvf99_eth_ref_parents[] = { "sysclk", "pll2" };
 static const char * const dvf99_eth_int_parents[] = { "eth_int_src" };
 static const char * const dvf99_eth_int_src_parents[] = { "eth_ref", "eth_txc" };
+static const char * const dvf99_aud_parents[] = { "audsrcclk", "pll3" };
+static const char * const dvf99_apu_parents[] = { "audclkdiv16", "audclk" };
+static const char * const dvf99_dclass_parents[] = { "audclk" };
+static const char * const dvf99_spi2_parents[] = { "sysclk" };
 
 /*
  * The TX clock pad's source can also be "eth_int", which would make a loop
@@ -450,9 +478,40 @@ static void __init dvf99_register_rates(struct dvf99_cmu *cmu,
 		      clk_hw_register_fixed_rate(NULL, "mainclk", NULL, 0,
 						 dvf99_main_rate(cmu)));
 	dvf99_cmu_add(cmu, np, DVF99_CLK_SYS, "sysclk",
-		      dvf99_register_fixed(cmu, "sysclk", &dvf99_sysclk_ops));
+		      dvf99_register_fixed(cmu, "sysclk", "mainclk",
+					   &dvf99_sysclk_ops, 0));
 	dvf99_cmu_add(cmu, np, DVF99_CLK_PLL2, "pll2",
-		      dvf99_register_fixed(cmu, "pll2", &dvf99_pll2_ops));
+		      dvf99_register_fixed(cmu, "pll2", "mainclk",
+					   &dvf99_pll_ops, CMU_PLL2));
+
+	dvf99_register_fixed(cmu, "audsrcclk", "mainclk", &dvf99_audsrc_ops, 0);
+	dvf99_register_fixed(cmu, "pll3", "audsrcclk", &dvf99_pll_ops, CMU_PLL3);
+	clk_hw_register_mux(NULL, "audclk", dvf99_aud_parents,
+			    ARRAY_SIZE(dvf99_aud_parents), 0, clksw,
+			    CMU_CLKSW_AUD_SHIFT, 1, CLK_MUX_READ_ONLY,
+			    &cmu->lock);
+	clk_hw_register_fixed_factor(NULL, "audclkdiv16", "audclk", 0, 1, 16);
+	/* No divider of PLL3 gives the audio rates exactly; take the nearest. */
+	dvf99_cmu_add(cmu, np, DVF99_CLK_APU, "apu",
+		      dvf99_register_div_gate(cmu, DVF99_CLK_APU, "apu",
+					      dvf99_apu_parents,
+					      ARRAY_SIZE(dvf99_apu_parents),
+					      CMU_CLKSW_APU_SHIFT,
+					      CMU_CLKDIVCNTRL5, 24, 8,
+					      CLK_DIVIDER_ROUND_CLOSEST));
+	dvf99_cmu_add(cmu, np, DVF99_CLK_DCLASS, "dclass",
+		      dvf99_register_div_gate(cmu, DVF99_CLK_DCLASS, "dclass",
+					      dvf99_dclass_parents, 1, -1,
+					      CMU_CLKDIVCNTRL3, 16, 10,
+					      CLK_DIVIDER_ROUND_CLOSEST));
+	/*
+	 * Bits 25:24 belong to both this divider and the D-class divider in
+	 * the vendor's description; a divider with them clear suits both.
+	 */
+	dvf99_cmu_add(cmu, np, DVF99_CLK_SPI2, "spi2",
+		      dvf99_register_div_gate(cmu, DVF99_CLK_SPI2, "spi2",
+					      dvf99_spi2_parents, 1, -1,
+					      CMU_CLKDIVCNTRL3, 24, 8, 0));
 
 	/* The watchdog and the RTC count the slow clock. */
 	clk_hw_register_divider(NULL, "slowclk_div", "mainclk", 0, clksw, 4, 11,
@@ -473,10 +532,11 @@ static void __init dvf99_register_rates(struct dvf99_cmu *cmu,
 		      dvf99_register_div_gate(cmu, DVF99_CLK_ETH_REF, "eth_ref",
 					      dvf99_eth_ref_parents,
 					      ARRAY_SIZE(dvf99_eth_ref_parents),
-					      25, 20, 8));
+					      25, CMU_CLKDIVCNTRL2, 20, 8, 0));
 	dvf99_cmu_add(cmu, np, DVF99_CLK_ETH_INT, "eth_int",
 		      dvf99_register_div_gate(cmu, DVF99_CLK_ETH_INT, "eth_int",
-					      dvf99_eth_int_parents, 1, -1, 0, 6));
+					      dvf99_eth_int_parents, 1, -1,
+					      CMU_CLKDIVCNTRL2, 0, 6, 0));
 
 	/* Delayed by one and by half a period of PLL2 */
 	dvf99_cmu_add(cmu, np, DVF99_CLK_ETH_REF_PH1, "eth_ref_ph1",

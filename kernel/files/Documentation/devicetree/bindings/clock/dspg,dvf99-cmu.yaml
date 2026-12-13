@@ -19,6 +19,10 @@ description: |
   loader set.  The slow clock divides the main clock for the watchdog and
   the RTC.
 
+  DVF99_CLK_APU and DVF99_CLK_DCLASS divide the audio clock: PLL3, or
+  PLL3's source, at the rates the boot loader set.  DVF99_CLK_APU can also
+  take the audio clock divided by 16.
+
   The Ethernet clocks:
 
   - DVF99_CLK_ETH_REF divides the system clock or PLL2, whichever gives the
