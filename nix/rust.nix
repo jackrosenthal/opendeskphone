@@ -3,8 +3,9 @@
 # toolchain's own rust-lld and self-contained musl objects, so no C cross
 # compiler is involved.  The D80's userspace is built the same way for
 # armv7-unknown-linux-musleabihf (its Cortex-A9, with its floating point
-# unit).  The stdenv's native C compiler is only used to link
-# build scripts and proc macros, which run on the build machine.
+# unit), and the Poly Edge B series' for armv5te-unknown-linux-musleabi (its
+# ARM926EJ-S, without one).  The stdenv's native C compiler is only used to
+# link build scripts and proc macros, which run on the build machine.
 {
   lib,
   stdenv,
@@ -13,29 +14,37 @@
   removeReferencesTo,
 }:
 rec {
-  armTarget = "arm-unknown-linux-musleabi";
+  # Cargo's environment for a static build for `target`, tuned for `cpu`.
+  muslEnv =
+    target: cpu:
+    let
+      var = lib.toUpper (lib.replaceStrings [ "-" ] [ "_" ] target);
+    in
+    {
+      CARGO_BUILD_TARGET = target;
+      "CARGO_TARGET_${var}_LINKER" = "rust-lld";
+      "CARGO_TARGET_${var}_RUSTFLAGS" = lib.concatStringsSep " " [
+        "-C target-cpu=${cpu}"
+        "-C target-feature=+crt-static"
+        "-C link-self-contained=yes"
+      ];
+    };
 
-  armEnv = {
-    CARGO_BUILD_TARGET = armTarget;
-    CARGO_TARGET_ARM_UNKNOWN_LINUX_MUSLEABI_LINKER = "rust-lld";
-    CARGO_TARGET_ARM_UNKNOWN_LINUX_MUSLEABI_RUSTFLAGS = lib.concatStringsSep " " [
-      "-C target-cpu=arm1176jz-s"
-      "-C target-feature=+crt-static"
-      "-C link-self-contained=yes"
-    ];
-  };
+  armTarget = "arm-unknown-linux-musleabi";
+  armEnv = muslEnv armTarget "arm1176jz-s";
 
   # The D80: an i.MX 6DualLite, two Cortex-A9 cores with VFPv3 and NEON.
   armv7Target = "armv7-unknown-linux-musleabihf";
+  armv7Env = muslEnv armv7Target "cortex-a9";
 
-  armv7Env = {
-    CARGO_BUILD_TARGET = armv7Target;
-    CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_LINKER = "rust-lld";
-    CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_RUSTFLAGS = lib.concatStringsSep " " [
-      "-C target-cpu=cortex-a9"
-      "-C target-feature=+crt-static"
-      "-C link-self-contained=yes"
-    ];
+  # The Poly Edge B series: a DVF9918, one ARM926EJ-S core.
+  armv5teTarget = "armv5te-unknown-linux-musleabi";
+  armv5teEnv = muslEnv armv5teTarget "arm926ej-s";
+
+  targetEnvs = {
+    ${armTarget} = armEnv;
+    ${armv7Target} = armv7Env;
+    ${armv5teTarget} = armv5teEnv;
   };
 
   # Size-first release profile, for programs whose own Cargo.toml we do not
@@ -94,10 +103,7 @@ rec {
           removeReferencesTo
         ]
         ++ nativeBuildInputs;
-        env =
-          (lib.optionalAttrs (target == armTarget) armEnv)
-          // (lib.optionalAttrs (target == armv7Target) armv7Env)
-          // env;
+        env = lib.optionalAttrs cross (targetEnvs.${target} or { }) // env;
         # The hardening wrapper flags are for the native C compiler; they
         # must not leak into the ARM link, which rust-lld does by itself.
         hardeningDisable = [ "all" ];

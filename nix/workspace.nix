@@ -1,5 +1,6 @@
 # The cargo workspace: `opendeskphone` for the phone (one build for the
-# D40 thru D70, and one for the D80, with its touch skin), the two host tools
+# D40 thru D70, one for the D80, with its touch skin, and one for the Edge B
+# series), the two host tools
 # (`opendeskphone-image`, `opendeskphone-apps-build`), the DPMA module for the
 # tests' Asterisk (`res_open_dpma`), and the test and lint checks.
 #
@@ -113,20 +114,26 @@ let
     # `pnpm build` leaves it in a checkout.
     preBuild = "mkdir -p web && ln -s ${webDist} web/dist";
   };
-  phone = twoStage (
-    phoneArgs
-    // rust.armEnv
-    // {
-      pname = "opendeskphone";
-      cargoExtraArgs = "--locked -p opendeskphone --no-default-features --features web";
-      installCheckPhase = ''
-        if grep --quiet --text --fixed-strings '${touchSkinMark}' $out/bin/dphone; then
-          echo "dphone for the D40 thru D70 has the D80's touch skin: is opendeskphone-ui built with its feature touch?" >&2
-          exit 1
-        fi
-      '';
-    }
-  );
+  # A binary without the touch skin, as the D40 thru D70 and the Edge B
+  # series take, for the processor of `env`.
+  keypadPhone =
+    pname: env:
+    twoStage (
+      phoneArgs
+      // env
+      // {
+        inherit pname;
+        cargoExtraArgs = "--locked -p opendeskphone --no-default-features --features web";
+        installCheckPhase = ''
+          if grep --quiet --text --fixed-strings '${touchSkinMark}' $out/bin/dphone; then
+            echo "dphone of ${pname} has the D80's touch skin: is opendeskphone-ui built with its feature touch?" >&2
+            exit 1
+          fi
+        '';
+      }
+    );
+  phone = keypadPhone "opendeskphone" rust.armEnv;
+  phoneEdgeB = keypadPhone "opendeskphone-edge-b" rust.armv5teEnv;
   phoneD80 = twoStage (
     phoneArgs
     // rust.armv7Env
@@ -222,6 +229,10 @@ in
   # skin.
   opendeskphone-d80 = phoneD80.package;
 
+  # The Edge B series' firmware binary: static, ARMv5TE soft-float,
+  # without the touch skin.
+  opendeskphone-edge-b = phoneEdgeB.package;
+
   # `/init` of the kernel's initramfs: static, ARMv6 soft-float, a few
   # kilobytes.
   opendeskphone-early = early.package;
@@ -297,6 +308,7 @@ in
   deps = {
     phone = phone.deps;
     phone-d80 = phoneD80.deps;
+    phone-edge-b = phoneEdgeB.deps;
     recovery = recovery.deps;
     image-tool = imageTool.deps;
     apps-tool = appsTool.deps;

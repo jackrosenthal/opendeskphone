@@ -4,7 +4,8 @@
 //! what was last flushed, so the web UI's screen mirror works on the phone
 //! as well as in the simulator.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use portable_atomic::AtomicU64;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::Duration;
 

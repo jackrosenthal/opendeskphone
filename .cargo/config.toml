@@ -9,3 +9,8 @@ rustflags = ["-C", "target-cpu=arm1176jz-s", "-C", "target-feature=+crt-static",
 [target.armv7-unknown-linux-musleabihf]
 linker = "rust-lld"
 rustflags = ["-C", "target-cpu=cortex-a9", "-C", "target-feature=+crt-static", "-C", "link-self-contained=yes"]
+
+# The Poly Edge B series (a DVF9918: one ARM926EJ-S core).
+[target.armv5te-unknown-linux-musleabi]
+linker = "rust-lld"
+rustflags = ["-C", "target-cpu=arm926ej-s", "-C", "target-feature=+crt-static", "-C", "link-self-contained=yes"]

@@ -6,10 +6,11 @@
 //! lifts the handset, feeds and collects audio, and inspects flash.
 
 use crate::*;
+use portable_atomic::AtomicU64;
 use std::collections::{BTreeMap, VecDeque};
 use std::os::fd::RawFd;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 

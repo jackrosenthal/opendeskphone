@@ -119,13 +119,28 @@ in
 {
   inherit applets;
 
-  brush = crate {
-    pname = "brush-shell";
-    version = "0.5.0";
-    srcHash = "sha256-khsju0Da5Ajjjj4x+I72ktJh7ksjesEo5ZqOdrobM4U=";
-    vendorHash = "sha256-XCTtR7dkF/OL6r+bfEWW/55HCfUh0OCiHWJdOY5Klu0=";
-    bin = "brush";
-  };
+  # brush 0.5.0 takes `cached` 2, which needs 64-bit atomics, and ARMv5TE
+  # has none; 0.4.0 takes `cached` 0.59, which does not need them.
+  brush = crate (
+    {
+      pname = "brush-shell";
+      bin = "brush";
+    }
+    // (
+      if target == rust.armv5teTarget then
+        {
+          version = "0.4.0";
+          srcHash = "sha256-XkwEa86Rn7WACUxD+BrgoiEG/CBjYyh2giTAhqyJOsU=";
+          vendorHash = "sha256-7VtzTLqnPp7zdXEcCZRTqDyUh3iXhiATb/uAadF6tx0=";
+        }
+      else
+        {
+          version = "0.5.0";
+          srcHash = "sha256-khsju0Da5Ajjjj4x+I72ktJh7ksjesEo5ZqOdrobM4U=";
+          vendorHash = "sha256-XCTtR7dkF/OL6r+bfEWW/55HCfUh0OCiHWJdOY5Klu0=";
+        }
+    )
+  );
 
   coreutils = crate {
     pname = "coreutils";

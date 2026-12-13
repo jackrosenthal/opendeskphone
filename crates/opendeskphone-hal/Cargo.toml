@@ -8,6 +8,8 @@ authors.workspace = true
 publish = false
 
 [dependencies]
+# AtomicU64 on the Edge B series' ARMv5TE, which has no 64-bit atomics.
+portable-atomic = "1.15"
 opendeskphone-state = { path = "../opendeskphone-state" }
 opendeskphone-espwifi = { path = "../opendeskphone-espwifi" }
 log = "0.4"

@@ -235,7 +235,7 @@ pub(super) struct Moving {
 
 /// A number for a frame, unlike that of any other frame of any wallpaper.
 pub(super) fn next_serial() -> u64 {
-    static SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    static SERIAL: portable_atomic::AtomicU64 = portable_atomic::AtomicU64::new(1);
     SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 

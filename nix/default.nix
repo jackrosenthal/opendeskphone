@@ -18,10 +18,14 @@
 #                          static)
 #   opendeskphone-d80      the D80's firmware binary (ARMv7, static), with
 #                          its touch skin
+#   opendeskphone-edge-b   the Edge B series' firmware binary (ARMv5TE,
+#                          static)
 #   opendeskphone-image    host tool: EFF, OTA, kernel image, rootfs
 #   brush, coreutils, sed  shell and utilities (ARMv6, static)
 #   brush-d80, coreutils-d80, sed-d80
 #                          the same for the D80 (ARMv7, static)
+#   brush-edge-b, coreutils-edge-b, sed-edge-b
+#                          the same for the Edge B series (ARMv5TE, static)
 #   apps                   built-in phone apps (.wasm)
 #   wifi-adapter           the ESP32-C3 Wi-Fi adapter's firmware: ELF
 #                          images, the app image the D40 thru D70 carry,
@@ -67,6 +71,7 @@ let
     targets = [
       "arm-unknown-linux-musleabi"
       "armv7-unknown-linux-musleabihf"
+      "armv5te-unknown-linux-musleabi"
       "wasm32-wasip2"
       "wasm32-unknown-unknown"
       # The ESP32-C3 Wi-Fi adapter.
@@ -81,10 +86,14 @@ let
   craneLib = (crane.mkLib pkgs).overrideToolchain (_: rustToolchain);
 
   userland = pkgs.callPackage ./userland.nix { inherit rustPlatform rust; };
-  # The same for the D80's processor.
+  # The same for the D80's processor, and for the Edge B series'.
   userlandD80 = pkgs.callPackage ./userland.nix {
     inherit rustPlatform rust;
     target = rust.armv7Target;
+  };
+  userlandEdgeB = pkgs.callPackage ./userland.nix {
+    inherit rustPlatform rust;
+    target = rust.armv5teTarget;
   };
   kernel = pkgs.callPackage ./kernel.nix {
     kernelSrc = root + "/kernel";
@@ -298,9 +307,13 @@ in
     brush-d80 = userlandD80.brush;
     coreutils-d80 = userlandD80.coreutils;
     sed-d80 = userlandD80.sed;
+    brush-edge-b = userlandEdgeB.brush;
+    coreutils-edge-b = userlandEdgeB.coreutils;
+    sed-edge-b = userlandEdgeB.sed;
     inherit (workspace)
       opendeskphone
       opendeskphone-d80
+      opendeskphone-edge-b
       opendeskphone-early
       opendeskphone-recovery
       opendeskphone-image
