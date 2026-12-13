@@ -1119,6 +1119,7 @@ opendeskphone_app_sdk::export_app! {
     name: "desksparrow",
     id: "org.opendeskphone.desksparrow",
     display_name: "Desk Sparrow",
+    short_name: "Sparrow",
     description: "A one-key flying game",
     phone_icon: Some(Icon::AppDesksparrow),
 }

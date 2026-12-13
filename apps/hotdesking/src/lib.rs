@@ -223,6 +223,7 @@ opendeskphone_app_sdk::export_app! {
     name: "hotdesking",
     id: "org.opendeskphone.hotdesking",
     display_name: "Hot Desking",
+    short_name: "HotDesk",
     description: "Log in to or out of this phone",
     phone_icon: Some(Icon::AppHotdesking),
 }

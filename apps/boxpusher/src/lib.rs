@@ -716,6 +716,7 @@ opendeskphone_app_sdk::export_app! {
     name: "boxpusher",
     id: "org.opendeskphone.boxpusher",
     display_name: "Box Pusher",
+    short_name: "BoxPush",
     description: "Push every box onto a target",
     phone_icon: Some(Icon::AppBoxpusher),
 }

@@ -81,6 +81,14 @@ The widgets have no buttons.  The SDK's [controls](helpers.md#controls) are butt
 
 Up to four softkeys fill the four positions in order.  With more than four, the bar shows three at a time and, in the fourth position, a "More" key that pages through the softkeys, wrapping around.
 
+A softkey's short form is the text the key shows in place of a label too wide for the key.  The Edge B series' keys hold about seven characters, so "Transfer" doesn't fit there.  Give a short form with `Softkey::short`:
+
+```rust
+Softkey::new(SK_TRANSFER, "Transfer").short("Xfer")
+```
+
+Without a short form, or with one that doesn't fit either, the key shows the phone's short form of the label, such as "Conts" for "Contacts", or else as much of the label as fits.  An app on the idle screen's softkeys likewise shows the manifest's [`short_name`](manifest.md#fields) where `display_name` doesn't fit.
+
 On the touchscreen, the softkeys are buttons in a row below the window, side by side: the buttons share the width of the row, and one softkey alone is as wide as the window.  With more than four softkeys, the row has the first three and "More", which opens a menu of the others over the window; nothing pages.
 
 While an `Input` has the focus and the third position is empty, a phone with physical buttons shows "Delete" there.  "Delete" deletes the character before the cursor and sends `WidgetEvent::Changed`.  The touchscreen has no "Delete": its keyboard has a backspace key.

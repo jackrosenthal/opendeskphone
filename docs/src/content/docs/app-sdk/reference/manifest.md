@@ -27,6 +27,7 @@ opendeskphone_app_sdk::export_app! {
 | `name` | `&str` | Required | Identifies the app, the app's [storage](storage.md), and the app's configuration (`<appconfig id="name">`).  1 to 64 characters: an ASCII letter or digit, then ASCII letters, digits, `_`, `.`, or `,`.  The phone rejects the name of a built-in app, and `dphone`. |
 | `id` | `&str` | `""` | An identifier such as `"org.example.weather"`.  The phone stores and reports the value, and otherwise ignores the value. |
 | `display_name` | `&str` | Required | The name that the phone shows, exactly as written.  No translations. |
+| `short_name` | `&str` | `""` | The name that the phone shows where `display_name` doesn't fit, such as on a softkey of the idle screen: `"Sparrow"` for `"Desk Sparrow"`.  See [Softkeys](ui.md#softkeys). |
 | `description` | `&str` | `""` | One line, shown next to the name in the web interface. |
 | `kind` | `AppKind` | `AppKind::Foreground` | See [App lifecycle](index.md#app-lifecycle). |
 | `has_idle` | `bool` | `false` | Adds a window on the idle screen ([Idle window](ui.md#idle-window)).  The app then starts with the phone and keeps running off screen, whatever the `kind`. |

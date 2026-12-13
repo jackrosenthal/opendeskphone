@@ -36,6 +36,9 @@ pub struct Manifest {
     pub id: &'static str,
     /// What the phone calls the app on screen.
     pub display_name: &'static str,
+    /// What the phone calls the app where `display_name` does not fit,
+    /// e.g., on a softkey of the idle screen.
+    pub short_name: &'static str,
     /// A line about the app.
     pub description: &'static str,
     pub kind: AppKind,
@@ -239,6 +242,7 @@ impl Manifest {
         name: "",
         id: "",
         display_name: "",
+        short_name: "",
         description: "",
         kind: AppKind::Foreground,
         has_idle: false,
@@ -332,6 +336,11 @@ impl Manifest {
         if t > 0 {
             n += delimited_len(t);
         }
+        let t = text_len(self.short_name);
+        if t > 0 {
+            // (A field above 15 has a two-byte tag.)
+            n += 1 + delimited_len(t);
+        }
         let t = text_len(self.description);
         if t > 0 {
             n += delimited_len(t);
@@ -371,6 +380,7 @@ impl Manifest {
         .string(2, self.name)
         .string(3, self.id)
         .text(4, self.display_name)
+        .text(17, self.short_name)
         .text(5, self.description)
         .number(6, kind)
         .number(7, self.has_idle as u64)

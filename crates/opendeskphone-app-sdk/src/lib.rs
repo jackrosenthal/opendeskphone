@@ -106,6 +106,15 @@ impl Softkey {
         Softkey {
             id,
             label: label.into(),
+            short: String::new(),
+        }
+    }
+    /// The key with a short form, which it shows where its label does not
+    /// fit, e.g., `Softkey::new(SK_CALL, "Call Back").short("Call")`.
+    pub fn short(self, short: impl Into<String>) -> Softkey {
+        Softkey {
+            short: short.into(),
+            ..self
         }
     }
 }
@@ -233,9 +242,9 @@ pub mod prelude {
 /// ```
 ///
 /// `app` comes first; `name` and `display_name` must be given; the other
-/// fields may be: `id`, `description`, `kind`, `has_idle`, `hidden`, `icon`,
-/// `icon_for`, `phone_icon`, `glyph`, and `memory_kib`.  A field the phone
-/// would refuse does not compile.
+/// fields may be: `id`, `short_name`, `description`, `kind`, `has_idle`,
+/// `hidden`, `icon`, `icon_for`, `phone_icon`, `glyph`, and `memory_kib`.  A
+/// field the phone would refuse does not compile.
 ///
 /// When the app starts, the macro has a panic of the app written to the
 /// phone's log, with the place in the code, before the phone stops the

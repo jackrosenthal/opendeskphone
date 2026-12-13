@@ -47,6 +47,7 @@ fn every_field_arrives() {
         name: "probe",
         id: "org.example.probe",
         display_name: "Probe",
+        short_name: "Prb",
         description: "Looks around",
         kind: AppKind::Background,
         has_idle: true,
@@ -65,6 +66,7 @@ fn every_field_arrives() {
     assert_eq!(m.name, "probe");
     assert_eq!(m.id, "org.example.probe");
     assert_eq!(m.display_name, "Probe");
+    assert_eq!(m.short_name, "Prb");
     assert_eq!(m.description, "Looks around");
     assert_eq!(m.kind, AppType::Background);
     assert!(m.has_idle && m.hidden);

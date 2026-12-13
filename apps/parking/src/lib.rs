@@ -80,7 +80,7 @@ impl Parking {
         ui::set_items(list, &items);
         ui::set_selected(list, keep.min(items.len() as u32 - 1));
         set_keys(&[
-            Softkey::new(SK_RETRIEVE, "Retrieve"),
+            Softkey::new(SK_RETRIEVE, "Retrieve").short("Unpark"),
             Softkey::new(SK_REFRESH, "Refresh"),
             Softkey::new(SK_EXIT, "Exit"),
         ]);

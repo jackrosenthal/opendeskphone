@@ -1529,6 +1529,7 @@ opendeskphone_app_sdk::export_app! {
     name: "lightup",
     id: "org.opendeskphone.lightup",
     display_name: "Light Up",
+    short_name: "LightUp",
     description: "Light every cell of the grid",
     phone_icon: Some(Icon::AppLightup),
 }

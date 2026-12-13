@@ -321,7 +321,7 @@ impl Timer {
             (Mode::Stopwatch, _) => vec![softkey(Act::Run, "Start"), softkey(Act::Reset, "Reset")],
         };
         keys.push(match self.mode {
-            Mode::Timer => softkey(Act::Show(Mode::Stopwatch), "Stopwatch"),
+            Mode::Timer => softkey(Act::Show(Mode::Stopwatch), "Stopwatch").short("Watch"),
             Mode::Stopwatch => softkey(Act::Show(Mode::Timer), "Timer"),
         });
         keys.push(softkey(Act::Exit, "Exit"));

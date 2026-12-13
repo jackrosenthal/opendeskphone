@@ -83,7 +83,7 @@ pub enum InputMode { Text, Numeric, Dial, Password, Pin }
 
 pub struct ListItem { pub text: String, pub detail: String, pub icon: Option<Image> }
 pub enum Image { Icon(Icon), Picture(String) }
-pub struct Softkey { pub id: u32, pub label: String }
+pub struct Softkey { pub id: u32, pub label: String, pub short: String }
 
 pub enum WidgetEvent {
     Highlighted(u32),
@@ -98,6 +98,7 @@ impl ListItem {
 }
 impl Softkey {
     pub fn new(id: u32, label: impl Into<String>) -> Softkey;
+    pub fn short(self, short: impl Into<String>) -> Softkey;
 }
 ```
 

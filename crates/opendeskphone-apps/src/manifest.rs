@@ -2,7 +2,7 @@
 //!
 //! An app is one WebAssembly component.  Its manifest (the stock fields
 //! `name`, `id`, `displayName`, `description`, `type`, `hasIdle`, `hidden`,
-//! and the icon, plus a memory limit and a glyph) is the
+//! and the icon, plus a short name, a memory limit, and a glyph) is the
 //! protobuf message `opendeskphone.app.v1.Manifest` in the custom section
 //! `opendeskphone-app` of the app's module, which the macro `export_app!` of
 //! `opendeskphone-app-sdk` writes (the format is `proto/manifest.proto` of that
@@ -203,6 +203,9 @@ pub struct Manifest {
     /// What the phone calls the app on screen; the app's name if the
     /// manifest gives none.
     pub display_name: String,
+    /// What the phone calls the app where `display_name` does not fit
+    /// (empty: none).
+    pub short_name: String,
     pub description: String,
     pub kind: AppType,
     /// The app has a window on the idle screen, and starts with the phone.
@@ -611,6 +614,7 @@ impl Manifest {
             name: String::new(),
             id: String::new(),
             display_name: String::new(),
+            short_name: String::new(),
             description: String::new(),
             kind: AppType::Foreground,
             has_idle: false,
@@ -630,6 +634,7 @@ impl Manifest {
                 2 => m.name = string(v)?,
                 3 => m.id = string(v)?,
                 4 => read_text(message(v)?, &mut m.display_name)?,
+                17 => read_text(message(v)?, &mut m.short_name)?,
                 5 => read_text(message(v)?, &mut m.description)?,
                 6 => {
                     m.kind = match number(v)? {
@@ -720,6 +725,7 @@ impl Manifest {
         put_string(&mut out, 2, &self.name);
         put_string(&mut out, 3, &self.id);
         put_text(&mut out, 4, &self.display_name);
+        put_text(&mut out, 17, &self.short_name);
         put_text(&mut out, 5, &self.description);
         put_number(
             &mut out,

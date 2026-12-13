@@ -866,9 +866,9 @@ fn edge_b_line_keys_page() {
     r.tap(Key::Line(2));
     assert!(r.call_cmds().is_empty());
     assert_eq!(r.sim.lamp(Lamp::Line(1)), LampColor::Off);
-    // The third page shows lines 5 and 6; the fifth is the first again.
+    // Right turns to the third page, which shows lines 5 and 6.
     for _ in 0..2 {
-        r.tap(Key::BlfPageRight);
+        r.tap(Key::Right);
     }
     assert_eq!(r.sim.lamp(Lamp::Line(1)), LampColor::Green);
     r.tap(Key::Line(2));
@@ -880,12 +880,55 @@ fn edge_b_line_keys_page() {
             path: None
         }]
     );
-    for _ in 0..2 {
-        r.tap(Key::BlfPageRight);
+    // Left turns back, from the first to the last.
+    for _ in 0..3 {
+        r.tap(Key::Left);
     }
     assert_eq!(r.sim.lamp(Lamp::Line(1)), LampColor::Off);
     r.tap(Key::Line(2));
     assert!(r.call_cmds().is_empty());
+    r.tap(Key::Left);
+    assert_eq!(r.sim.lamp(Lamp::Line(1)), LampColor::Green);
+}
+
+/// The Edge B series' ••• key turns the softkeys four at a time, and no
+/// softkey is More: at idle, and in an app.
+#[test]
+fn edge_b_more_key_turns_the_softkeys() {
+    let mut r = Rig::new(Model::B10);
+    // The idle softkeys: Call Log, Contacts, Status, Menu; Apps, DND,
+    // Forward.
+    r.tap(Key::Soft(4));
+    assert_eq!(r.screen(), "menu");
+    r.tap(Key::Cancel);
+    r.tap(Key::BlfPageRight);
+    r.tap(Key::Soft(3));
+    assert_eq!(r.screen(), "forward");
+    r.tap(Key::Cancel);
+    r.tap(Key::BlfPageRight);
+    r.tap(Key::BlfPageRight);
+    r.tap(Key::Soft(4));
+    assert_eq!(r.screen(), "menu");
+
+    let mut r = Rig::new(Model::B10);
+    let (view, events) = AppView::new("demo", Model::B10);
+    view.set_softkeys(
+        None,
+        (1..=6)
+            .map(|i| av::Softkey::new(i, format!("A{i}")))
+            .collect(),
+    );
+    r.ui.handle().open_app(view.clone());
+    r.ui.pump();
+    assert_eq!(events.try_recv(), Some(AppEvent::Foreground));
+    r.tap(Key::Soft(4));
+    assert_eq!(events.try_recv(), Some(AppEvent::Softkey { id: 4 }));
+    r.tap(Key::BlfPageRight);
+    r.tap(Key::Soft(2));
+    assert_eq!(events.try_recv(), Some(AppEvent::Softkey { id: 6 }));
+    r.tap(Key::BlfPageRight);
+    r.tap(Key::Soft(1));
+    assert_eq!(events.try_recv(), Some(AppEvent::Softkey { id: 1 }));
 }
 
 #[test]

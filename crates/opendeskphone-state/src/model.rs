@@ -312,9 +312,9 @@ impl Model {
         }
     }
 
-    /// Pages of lines the line keys show, turned by the Page key
-    /// ([`crate::Key::BlfPageRight`]): on the Edge B, each page is as many
-    /// lines as it has line keys.  1 on the other models.
+    /// Pages of lines the line keys show, turned by the Left and Right keys:
+    /// on the Edge B, each page is as many lines as it has line keys.  1 on
+    /// the other models.
     pub const fn line_pages(self) -> u8 {
         match self.family() {
             Family::EdgeB => self.lines() / self.line_keys(),
@@ -343,6 +343,13 @@ impl Model {
     /// The Menu key ([`crate::Key::Menu`]) is a Home key, which goes to the
     /// idle screen: the Edge B series'.
     pub const fn menu_key_is_home(self) -> bool {
+        matches!(self.family(), Family::EdgeB)
+    }
+
+    /// The softkeys' More is a key of its own, the Edge B series' •••
+    /// ([`crate::Key::BlfPageRight`]): the key turns the softkeys four at a
+    /// time, and no softkey is More.
+    pub const fn has_more_key(self) -> bool {
         matches!(self.family(), Family::EdgeB)
     }
 

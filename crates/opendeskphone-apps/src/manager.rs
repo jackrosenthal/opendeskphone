@@ -476,6 +476,7 @@ impl AppManager {
                 name: k.manifest.name.clone(),
                 id: k.manifest.id.clone(),
                 display_name: k.manifest.display_name.clone(),
+                short_name: k.manifest.short_name.clone(),
                 description: k.manifest.description.clone(),
                 kind: match k.manifest.kind {
                     AppType::Foreground => opendeskphone_state::AppKind::Foreground,

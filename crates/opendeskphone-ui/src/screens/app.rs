@@ -207,8 +207,11 @@ impl Screen for AppScreen {
             self.view.push_event(AppEvent::Foreground);
         }
     }
-    fn raw_softkeys(&self, _cx: &Cx) -> Option<[String; 4]> {
-        Some(appview_impl::softkey_labels(&self.view.batch_quiet()))
+    fn raw_softkeys(&self, cx: &Cx) -> Option<[String; 4]> {
+        Some(appview_impl::softkey_labels(
+            &self.view.batch_quiet(),
+            cx.th,
+        ))
     }
     fn full_screen(&self) -> bool {
         self.view.batch_quiet().full_screen

@@ -146,6 +146,11 @@ interface types {
     /// App-chosen identifier reported in `event.softkey`.
     id: u32,
     label: string,
+    /// What the key shows where `label` does not fit, e.g., "Xfer" for
+    /// "Transfer"; empty for none.  Without one, or where it does not fit
+    /// either, the key shows the phone's short form of `label`, or as
+    /// much of `label` as fits.
+    short: string,
   }
 
   variant widget-event {

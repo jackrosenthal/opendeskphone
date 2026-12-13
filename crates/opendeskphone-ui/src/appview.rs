@@ -453,6 +453,9 @@ pub struct Softkey {
     /// Reported back in [`AppEvent::Softkey`].
     pub id: u32,
     pub label: String,
+    /// What the key shows where `label` does not fit
+    /// ([`crate::widgets::softkey_text`]); empty for none.
+    pub short: String,
     /// Optional built-in icon shown instead of the label.
     pub icon: Option<String>,
 }
@@ -462,6 +465,7 @@ impl Softkey {
         Softkey {
             id,
             label: label.into(),
+            short: String::new(),
             icon: None,
         }
     }

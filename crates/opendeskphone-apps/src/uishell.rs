@@ -311,7 +311,10 @@ impl AppWindow for UiWindow {
     fn set_softkeys(&mut self, w: Option<u32>, keys: &[Softkey]) {
         let keys = keys
             .iter()
-            .map(|k| tk::Softkey::new(k.id, k.label.clone()))
+            .map(|k| tk::Softkey {
+                short: k.short.clone(),
+                ..tk::Softkey::new(k.id, k.label.clone())
+            })
             .collect();
         self.view.set_softkeys(w.map(id), keys);
     }

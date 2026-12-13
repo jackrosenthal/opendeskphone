@@ -508,26 +508,36 @@ struct Stack {
 /// ([`crate::touch::LONG_PRESS_MS`]).
 const REPEAT_MS: u64 = 80;
 
-/// The four softkey positions of a native screen: action id (0: none) and
-/// label.  More than four actions page three at a time behind "More".
-fn soft_slots(keys: &[Soft], page: u8) -> [(u32, String); 4] {
-    const MORE: u32 = u32::MAX;
+/// The softkey id of "More".
+const MORE: u32 = u32::MAX;
+
+/// The pages of `keys` actions: more than four page three at a time behind
+/// "More", or four at a time on a model with a More key
+/// ([`Model::has_more_key`]).
+fn soft_pages(keys: usize, more_key: bool) -> usize {
+    match keys {
+        0..=4 => 1,
+        _ if more_key => keys.div_ceil(4),
+        _ => keys.div_ceil(3),
+    }
+}
+
+/// The four softkey positions of a native screen on page `page`
+/// ([`soft_pages`]): action id (0: none) and label.
+fn soft_slots(keys: &[Soft], page: u8, more_key: bool) -> [(u32, String); 4] {
     let mut out = [
         (0, String::new()),
         (0, String::new()),
         (0, String::new()),
         (0, String::new()),
     ];
-    if keys.len() <= 4 {
-        for (i, k) in keys.iter().enumerate() {
-            out[i] = k.clone();
-        }
-    } else {
-        let pages = keys.len().div_ceil(3);
-        let page = page as usize % pages;
-        for (i, k) in keys.iter().skip(page * 3).take(3).enumerate() {
-            out[i] = k.clone();
-        }
+    let pages = soft_pages(keys.len(), more_key);
+    let per_page = if pages > 1 && !more_key { 3 } else { 4 };
+    let page = page as usize % pages;
+    for (i, k) in keys.iter().skip(page * per_page).take(per_page).enumerate() {
+        out[i] = k.clone();
+    }
+    if per_page == 3 {
         out[3] = (MORE, tr::MORE.to_string());
     }
     out
@@ -903,11 +913,13 @@ impl Stack {
                     self.blf_press(cx, &k.entry, &k.number);
                 }
             }
-            Key::BlfPageLeft | Key::BlfPageRight if cx.model.line_pages() > 1 => {
+            Key::Left | Key::Right if cx.model.line_pages() > 1 => {
                 let pages = cx.model.line_pages() as i32;
-                let d = if key == Key::BlfPageLeft { -1 } else { 1 };
+                let d = if key == Key::Left { -1 } else { 1 };
                 self.line_page = (self.line_page as i32 + d).rem_euclid(pages) as u8;
             }
+            // The More key turns the softkeys, never a rapid-dial page.
+            Key::BlfPageLeft | Key::BlfPageRight if cx.model.has_more_key() => {}
             Key::BlfPageLeft | Key::BlfPageRight => {
                 let pages = st.keys.rapid_pages.max(1) as i32;
                 let d = if key == Key::BlfPageLeft { -1 } else { 1 };
@@ -1402,17 +1414,25 @@ impl Ui {
             return;
         }
         self.with_cx(|nav, cx| {
+            let more_key = cx.model.has_more_key();
             if let (Key::Soft(n @ 1..=4), None, false) =
                 (key, nav.top_ref().raw_softkeys(cx), captures)
             {
                 let keys = nav.top_ref().softkeys(cx);
-                let (id, _) = soft_slots(&keys, nav.soft_page)[n as usize - 1].clone();
-                if id == u32::MAX {
-                    nav.soft_page = (nav.soft_page + 1) % keys.len().div_ceil(3).max(1) as u8;
+                let (id, _) = soft_slots(&keys, nav.soft_page, more_key)[n as usize - 1].clone();
+                if id == MORE {
+                    nav.soft_page = (nav.soft_page + 1) % soft_pages(keys.len(), more_key) as u8;
                 } else if id != 0 {
                     let r = nav.top().softkey(cx, id);
                     nav.apply(cx, r);
                 }
+                return;
+            }
+            if let (Key::BlfPageRight, true, None, false) =
+                (key, more_key, nav.top_ref().raw_softkeys(cx), captures)
+            {
+                let pages = soft_pages(nav.top_ref().softkeys(cx).len(), more_key);
+                nav.soft_page = (nav.soft_page + 1) % pages as u8;
                 return;
             }
             let r = nav.top().key(cx, key);
@@ -1974,7 +1994,12 @@ impl Ui {
                     draw_screen(&mut **top, &cx, c, area, close_x);
                     let labels = match top.raw_softkeys(&cx) {
                         Some(l) => l,
-                        None => soft_slots(&top.softkeys(&cx), self.nav.soft_page).map(|(_, l)| l),
+                        None => soft_slots(
+                            &top.softkeys(&cx),
+                            self.nav.soft_page,
+                            self.model.has_more_key(),
+                        )
+                        .map(|(_, l)| l),
                     };
                     widgets::softkey_bar(c, th, &labels);
                 } else {

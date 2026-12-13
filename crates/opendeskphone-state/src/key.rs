@@ -52,8 +52,9 @@ pub enum Key {
     Conference,
     /// Info (D50, D70).
     Info,
-    /// Rapid-dial page left/right (D70), and the D65 and Edge B page key
-    /// (`BlfPageRight`).
+    /// Rapid-dial page left/right (D70), and the D65's page key
+    /// (`BlfPageRight`).  The Edge B series' ••• key is `BlfPageRight`
+    /// too, and turns the softkeys ([`crate::Model::has_more_key`]).
     BlfPageLeft,
     BlfPageRight,
     /// D70 feature keys.

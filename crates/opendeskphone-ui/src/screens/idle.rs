@@ -634,11 +634,16 @@ fn softkey_label(cx: &Cx, key: &IdleSoftkey) -> Option<String> {
             // An app the phone does not have, or one that is
             // switched off, has no softkey.
             let app = cx.st.apps.installed.iter().find(|a| a.name == *name)?;
-            if app.display_name.is_empty() {
+            let label = if app.display_name.is_empty() {
                 name
             } else {
                 &app.display_name
+            };
+            // (Touch: a home button has room for the whole name.)
+            if !touch {
+                return Some(widgets::softkey_text(cx.th, label, &app.short_name));
             }
+            label
         }
     };
     Some(label.to_string())

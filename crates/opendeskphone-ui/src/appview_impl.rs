@@ -12,7 +12,7 @@ use opendeskphone_state::{Key, clock};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Slot {
     Empty,
-    Action(u32, String),
+    Action(Softkey),
     More,
     Delete,
 }
@@ -42,6 +42,17 @@ fn multitap_input(tree: &Tree) -> Option<WidgetId> {
     })
 }
 
+/// The pages of softkeys for the current focus: more than four actions
+/// page three at a time behind "More", or four at a time on a model with a
+/// More key ([`opendeskphone_state::Model::has_more_key`]).
+fn softkey_pages(tree: &Tree) -> usize {
+    match softkey_set(tree).len() {
+        0..=4 => 1,
+        n if tree.model.has_more_key() => n.div_ceil(4),
+        n => n.div_ceil(3),
+    }
+}
+
 /// The four softkey positions for the current focus and page.
 ///
 /// Touch: there are no pages.  The first three of more than four actions
@@ -52,20 +63,21 @@ pub(crate) fn softkey_slots(tree: &Tree) -> [Slot; 4] {
     let touch = crate::skin::is_touch(tree.model);
     let set = softkey_set(tree);
     let mut slots = [Slot::Empty, Slot::Empty, Slot::Empty, Slot::Empty];
-    if set.len() <= 4 {
-        for (i, k) in set.iter().enumerate() {
-            slots[i] = Slot::Action(k.id, k.label.clone());
-        }
+    let pages = softkey_pages(tree);
+    let per_page = if pages > 1 && !tree.model.has_more_key() {
+        3
     } else {
-        let pages = set.len().div_ceil(3);
-        let page = if touch {
-            0
-        } else {
-            tree.softkey_page as usize % pages
-        };
-        for (i, k) in set.iter().skip(page * 3).take(3).enumerate() {
-            slots[i] = Slot::Action(k.id, k.label.clone());
-        }
+        4
+    };
+    let page = if touch {
+        0
+    } else {
+        tree.softkey_page as usize % pages
+    };
+    for (i, k) in set.iter().skip(page * per_page).take(per_page).enumerate() {
+        slots[i] = Slot::Action(k.clone());
+    }
+    if per_page == 3 {
         slots[3] = Slot::More;
     }
     // Stock: an Input uses softkey 3 to delete.
@@ -144,7 +156,9 @@ pub(crate) fn press_rect(tree: &Tree, x: i32, y: i32) -> Option<IRect> {
     )
 }
 
-pub(crate) fn softkey_labels(tree: &Tree) -> [String; 4] {
+/// The labels of the four softkeys, as the softkey bar shows them
+/// ([`widgets::softkey_text`]); on the touch skin, as the app gave them.
+pub(crate) fn softkey_labels(tree: &Tree, th: &Theme) -> [String; 4] {
     if tree.picker.is_open() {
         return [
             tr::SELECT.into(),
@@ -155,7 +169,8 @@ pub(crate) fn softkey_labels(tree: &Tree) -> [String; 4] {
     }
     softkey_slots(tree).map(|s| match s {
         Slot::Empty => String::new(),
-        Slot::Action(_, l) => l,
+        Slot::Action(k) if th.touch() => k.label,
+        Slot::Action(k) => widgets::softkey_text(th, &k.label, &k.short),
         Slot::More => tr::MORE.to_string(),
         Slot::Delete => tr::DELETE.to_string(),
     })
@@ -1060,6 +1075,10 @@ fn dispatch_locked(tree: &mut Tree, key: Key, now_ms: u64, events: &mut Vec<AppE
     match key {
         Key::Line(1) if Theme::for_model(tree.model).title_x() => return Dispatch::Background,
         Key::Menu if tree.model.menu_key_is_home() => return Dispatch::Background,
+        Key::BlfPageRight if tree.model.has_more_key() && !tree.full_screen => {
+            tree.softkey_page = ((tree.softkey_page as usize + 1) % softkey_pages(tree)) as u8;
+            return Dispatch::Consumed;
+        }
         Key::VolumeUp | Key::VolumeDown | Key::Mute | Key::Speaker | Key::Headset => {
             return Dispatch::Ignored;
         }
@@ -1068,14 +1087,13 @@ fn dispatch_locked(tree: &mut Tree, key: Key, now_ms: u64, events: &mut Vec<AppE
         Key::Soft(n @ 1..=4) if !tree.full_screen => {
             return match softkey_slots(tree)[n as usize - 1].clone() {
                 Slot::Empty => Dispatch::Ignored,
-                Slot::Action(id, _) => {
-                    events.push(AppEvent::Softkey { id });
+                Slot::Action(k) => {
+                    events.push(AppEvent::Softkey { id: k.id });
                     Dispatch::Consumed
                 }
                 Slot::More => {
                     tree.softkey_page = tree.softkey_page.wrapping_add(1);
-                    let pages = softkey_set(tree).len().div_ceil(3).max(1);
-                    tree.softkey_page %= pages as u8;
+                    tree.softkey_page %= softkey_pages(tree) as u8;
                     Dispatch::Consumed
                 }
                 Slot::Delete => {

@@ -29,6 +29,9 @@ message Manifest {
   string id = 3;
   // What the phone calls the app on screen.
   Text display_name = 4;
+  // What the phone calls the app where `display_name` does not fit, e.g.,
+  // on a softkey of the idle screen.
+  Text short_name = 17;
   Text description = 5;
   Kind kind = 6;
   // The app has a window on the idle screen, and starts with the phone to

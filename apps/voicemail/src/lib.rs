@@ -231,7 +231,7 @@ impl Voicemail {
             Softkey::new(SK_FOLDERS, "Folders"),
             Softkey::new(SK_MARK, mark),
             Softkey::new(SK_MOVE, "Move"),
-            Softkey::new(SK_CALL, "Call Back"),
+            Softkey::new(SK_CALL, "Call Back").short("Call"),
             Softkey::new(SK_EXIT, "Exit"),
         ]
     }

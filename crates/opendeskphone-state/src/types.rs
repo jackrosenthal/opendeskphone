@@ -1644,6 +1644,9 @@ pub struct AppInfo {
     /// Stock manifest `id`.
     pub id: String,
     pub display_name: String,
+    /// What the phone calls the app where `display_name` does not fit
+    /// (empty: none).
+    pub short_name: String,
     pub description: String,
     /// Stock manifest `type`.
     pub kind: AppKind,

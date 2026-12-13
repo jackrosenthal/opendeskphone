@@ -533,12 +533,18 @@ fn all_screens(model: Model) {
     });
     r.store.update::<CallLog, _>(|l| l.missed_unseen = 2);
     r.store.update::<Audio, _>(|a| a.headset_mode = true);
-    r.tap(Key::Soft(4)); // More
+    // "More": the fourth softkey, or a More key of its own.
+    let more = if model.has_more_key() {
+        Key::BlfPageRight
+    } else {
+        Key::Soft(4)
+    };
+    r.tap(more);
     r.shot("11-idle-dnd-more");
     r.store.update::<Features, _>(|f| *f = Features::default());
     r.store.update::<Audio, _>(|a| a.headset_mode = false);
-    r.tap(Key::Soft(4));
-    r.tap(Key::Soft(4));
+    r.tap(more);
+    r.tap(more);
 
     // Dialer.
     for k in [5, 5, 5, 0, 1, 2, 3] {
@@ -732,8 +738,8 @@ fn b30() {
     all_screens(Model::B30);
 }
 
-/// The Edge B's line keys show a page of its lines at a time, and the Page
-/// key turns to the next.
+/// The Edge B's line keys show a page of its lines at a time, and Right
+/// turns to the next.
 fn line_pages(model: Model) {
     let mut r = Rig::new(model);
     r.running();
@@ -751,7 +757,7 @@ fn line_pages(model: Model) {
     });
     for page in 1..=model.line_pages() {
         r.shot(&format!("50-line-page-{page}"));
-        r.tap(Key::BlfPageRight);
+        r.tap(Key::Right);
     }
 }
 #[test]
