@@ -1,6 +1,10 @@
+# The builtin armv5te-none-eabi target offers no atomics at all; the
+# ARM926EJ-S's word loads and stores are atomic, which odp-boot0's
+# state needs.  The core has no compare-and-swap.
 [build]
-target = "armv5te-none-eabi"
+target = "armv5te-dvf99-none-eabi.json"
 
 [unstable]
 build-std = ["core"]
 build-std-features = ["compiler-builtins-mem"]
+json-target-spec = true
