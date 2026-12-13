@@ -16,6 +16,12 @@ opendeskphone-image edge-b loader ../target/armv5te-dvf99-none-eabi/release/odp-
 
 `nix build .#edge-b-boot0` builds both the ELF and `edge-b-boot0.bin`.
 
+`edge-b-boot0.bin` has the same bytes from any checkout path, from Cargo or Nix, with the toolchain that `rust-toolchain.toml` pins.  The image of each release:
+
+| `odp.loader` | Bytes | `edge-b-boot0.bin` sha256 |
+|---|---|---|
+| 3.4.0 | 39,992 | `ba26c96cf9694b338dc2bb857becfc75f567be805d39bc9548f8903242926a29` |
+
 The same image runs from RAM: load the image to 0xC8400000 and jump to its first byte with the MMU off, as the preloader does.  Stock U-Boot can start the image this way; edge-b-boot0 cannot, since edge-b-boot0 runs at 0xC8400000 and runs standalone images only from the image buffer.
 
 ## Boot
