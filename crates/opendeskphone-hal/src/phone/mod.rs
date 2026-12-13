@@ -18,6 +18,7 @@ mod misc;
 mod mtd;
 mod sys;
 mod sysfs;
+mod ubi;
 
 pub use alsa::AlsaAudio;
 pub use drm::DrmDisplay;
@@ -86,6 +87,7 @@ mod abi_tests {
     use super::evdev::*;
     use super::misc::*;
     use super::mtd::*;
+    use super::ubi::*;
 
     #[test]
     fn same_on_every_target() {
@@ -100,6 +102,7 @@ mod abi_tests {
         assert_eq!(MEMERASE, 0x4008_4d02);
         assert_eq!(MEMGETBADBLOCK, 0x4008_4d0b);
         assert_eq!(MEMSETBADBLOCK, 0x4008_4d0c);
+        assert_eq!(UBI_IOCVOLUP, 0x4008_4f00);
         assert_eq!(SNDRV_PCM_IOCTL_PREPARE, 0x4140);
         assert_eq!(SNDRV_PCM_IOCTL_DROP, 0x4143);
         assert_eq!(SNDRV_CTL_IOCTL_CARD_INFO, 0x8178_5501);

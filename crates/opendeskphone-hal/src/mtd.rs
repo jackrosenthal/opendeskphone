@@ -34,11 +34,37 @@ pub trait MtdPartition: Send {
     fn mark_bad(&mut self, offset: u64) -> Result<()>;
 }
 
+/// One UBI volume.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UbiVolumeInfo {
+    pub name: String,
+    /// Bytes reserved for the volume: its logical erase blocks times their
+    /// usable size.
+    pub size: u64,
+    /// A static volume, whose data has a fixed length and a CRC per block.
+    pub is_static: bool,
+}
+
+/// One open UBI volume.
+pub trait UbiVolume: Send {
+    fn info(&self) -> &UbiVolumeInfo;
+    /// Starts replacing the volume's data with `len` bytes, which
+    /// [`UbiVolume::write`] supplies in order.  UBI refuses reads of the
+    /// volume, across reboots too, until the last byte arrives.
+    fn start_update(&mut self, len: u64) -> Result<()>;
+    fn write(&mut self, data: &[u8]) -> Result<()>;
+    fn read(&mut self, offset: u64, buf: &mut [u8]) -> Result<()>;
+}
+
 /// The flash partitions.
 pub trait Mtd: Send {
     fn partitions(&self) -> Result<Vec<MtdInfo>>;
     /// Opens a partition by name.
     fn open(&mut self, name: &str) -> Result<Box<dyn MtdPartition>>;
+    /// Opens a UBI volume by name.
+    fn ubi_volume(&mut self, name: &str) -> Result<Box<dyn UbiVolume>> {
+        Err(HalError::Unavailable(format!("no UBI volume named {name}")))
+    }
 }
 
 fn check_block_aligned(info: &MtdInfo, offset: u64) -> Result<()> {

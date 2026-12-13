@@ -90,6 +90,10 @@ impl Mtd for PhoneMtd {
         info.oob_size = u.oobsize;
         Ok(Box::new(PhonePartition { file, info }))
     }
+
+    fn ubi_volume(&mut self, name: &str) -> Result<Box<dyn UbiVolume>> {
+        super::ubi::open(name)
+    }
 }
 
 struct PhonePartition {
