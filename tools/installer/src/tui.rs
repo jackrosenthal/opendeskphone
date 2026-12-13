@@ -353,7 +353,7 @@ impl App {
                 // Another family logs in another way.
                 let recheck = device.blocked.is_none()
                     && (r.device.blocked.is_some() || r.device.family != device.family);
-                r.device = device;
+                r.device = device.found_again(&r.device);
                 if recheck {
                     self.check(i, Login::Default);
                 }
@@ -381,9 +381,12 @@ impl App {
     fn checked(&mut self, row: usize, login: Login, check: CredentialCheck) {
         let r = &mut self.rows[row];
         let asked = matches!(login, Login::Password(_));
+        if let CredentialCheck::Works(found) = &check {
+            r.device = found.clone();
+        }
         r.login = match (check, login) {
-            (CredentialCheck::Works, Login::Default) => LoginState::Default,
-            (CredentialCheck::Works, Login::Password(p)) => LoginState::Password(p),
+            (CredentialCheck::Works(_), Login::Default) => LoginState::Default,
+            (CredentialCheck::Works(_), Login::Password(p)) => LoginState::Password(p),
             (CredentialCheck::Refused, _) => LoginState::Needed,
             (CredentialCheck::Unknown(why), _) => LoginState::Unknown(why),
             (CredentialCheck::Unchecked(_), Login::Default) => LoginState::Unchecked,
@@ -456,6 +459,7 @@ impl App {
         r.install = InstallState::Running(Step {
             stage: "Starting".into(),
             fraction: None,
+            hint: None,
         });
         let device = r.device.clone();
         let engine = self.engine.clone();
@@ -909,9 +913,21 @@ impl App {
     fn draw_foot(&self, f: &mut Frame, area: Rect) {
         let [msg, keys] =
             Layout::vertical([Constraint::Length(1), Constraint::Length(1)]).areas(area);
-        let text = match &self.message {
-            Some(m) => Line::from(m.clone()).yellow(),
-            None => Line::from(format!("Log: {}", self.log.display())).dim(),
+        let waiting = self
+            .table
+            .selected()
+            .filter(|&i| i < self.rows.len())
+            .and_then(|i| match &self.rows[i].install {
+                InstallState::Running(step) => step
+                    .hint
+                    .as_ref()
+                    .map(|hint| format!("{}: {hint}", address(&self.rows[i].device))),
+                _ => None,
+            });
+        let text = match (&self.message, waiting) {
+            (Some(m), _) => Line::from(m.clone()).yellow(),
+            (None, Some(hint)) => Line::from(hint).cyan(),
+            (None, None) => Line::from(format!("Log: {}", self.log.display())).dim(),
         };
         f.render_widget(Paragraph::new(text), msg);
         f.render_widget(

@@ -348,10 +348,10 @@ impl Family for DigiumStock {
         login: &Login,
     ) -> CredentialCheck {
         if !device.model.is_empty() {
-            return CredentialCheck::Works;
+            return CredentialCheck::Works(device.clone());
         }
         match prefetch(net, &device.endpoint, Some(login)).await {
-            Ok(r) if r.status == StatusCode::OK => CredentialCheck::Works,
+            Ok(r) if r.status == StatusCode::OK => CredentialCheck::Works(device.clone()),
             Ok(r) if r.status == StatusCode::UNAUTHORIZED => CredentialCheck::Refused,
             Ok(r) => CredentialCheck::Unknown(format!("HTTP {}", r.status)),
             Err(e) => CredentialCheck::Unknown(format!("{e:#}")),
@@ -642,7 +642,7 @@ mod tests {
         let login = Login::Password("4321".into());
         assert_eq!(
             DigiumStock.check_credentials(&net, &device, &login).await,
-            CredentialCheck::Works
+            CredentialCheck::Works(device.clone())
         );
         let device = DigiumStock.identify(&net, &device, &login).await.unwrap();
         assert_eq!(

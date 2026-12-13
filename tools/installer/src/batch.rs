@@ -73,14 +73,14 @@ async fn install_one(
     password: Option<String>,
 ) -> anyhow::Result<Outcome> {
     let login = match engine.check(device, &Login::Default).await {
-        CredentialCheck::Works | CredentialCheck::Unchecked(_) => Login::Default,
+        CredentialCheck::Works(_) | CredentialCheck::Unchecked(_) => Login::Default,
         CredentialCheck::Refused => {
             let Some(p) = password.clone() else {
                 bail!("the device refuses the default password; give --password");
             };
             let login = Login::Password(p);
             match engine.check(device, &login).await {
-                CredentialCheck::Works | CredentialCheck::Unchecked(_) => login,
+                CredentialCheck::Works(_) | CredentialCheck::Unchecked(_) => login,
                 CredentialCheck::Refused => bail!("the device refuses the password"),
                 CredentialCheck::Unknown(why) => bail!("logging in: {why}"),
             }
@@ -90,10 +90,13 @@ async fn install_one(
     let name = device.endpoint.clone();
     let last = Mutex::new(String::new());
     let progress = Progress::new(move |step| {
-        // A line per stage, and per tenth of a stage.
-        let text = match step.fraction {
-            Some(f) => format!("{} {}%", step.stage, (f * 10.0).floor() as u32 * 10),
-            None => step.stage,
+        // A line per stage, per tenth of a stage, and per instruction.
+        let text = match (&step.hint, step.fraction) {
+            (Some(hint), _) => format!("{}: {hint}", step.stage),
+            (None, Some(f)) => {
+                format!("{} {}%", step.stage, (f * 10.0).floor() as u32 * 10)
+            }
+            (None, None) => step.stage,
         };
         let mut last = last.lock().unwrap();
         if *last != text {

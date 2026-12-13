@@ -18,7 +18,7 @@ use reqwest::StatusCode;
 use reqwest::header::{CONTENT_TYPE, COOKIE, LOCATION, SET_COOKIE};
 
 use crate::family::{
-    CredentialCheck, Device, Family, Firmware, Install, Login, Net, Scheme, Target,
+    CredentialCheck, Device, Family, Firmware, Install, Login, Net, Scheme, Target, origin, origins,
 };
 
 pub struct OpenDeskPhone;
@@ -320,15 +320,6 @@ async fn session_at(http: &reqwest::Client, base: String) -> Option<(String, pb:
     }
 }
 
-fn origin(scheme: Scheme, target: &Target, port: Option<u16>) -> String {
-    let t = Target {
-        scheme: Some(scheme),
-        port,
-        ..target.clone()
-    };
-    t.to_string()
-}
-
 fn phase_name(phase: pb::UpdatePhase) -> &'static str {
     use pb::UpdatePhase as P;
     match phase {
@@ -374,22 +365,7 @@ impl Family for OpenDeskPhone {
     }
 
     async fn detect(&self, net: &Net, target: &Target, open: &[u16]) -> Option<Device> {
-        let mut bases = Vec::new();
-        match (target.scheme, target.port) {
-            (Some(s), port) => bases.push(origin(s, target, port)),
-            (None, Some(port)) => {
-                bases.push(origin(Scheme::Http, target, Some(port)));
-                bases.push(origin(Scheme::Https, target, Some(port)));
-            }
-            (None, None) => {
-                if open.contains(&80) {
-                    bases.push(origin(Scheme::Http, target, None));
-                }
-                if open.contains(&443) {
-                    bases.push(origin(Scheme::Https, target, None));
-                }
-            }
-        }
+        let bases = origins(target, open);
         let mut found = None;
         for base in bases {
             found = session_at(&net.probe, base).await;
@@ -399,14 +375,12 @@ impl Family for OpenDeskPhone {
         }
         let (mut base, mut session) = found?;
         // The Linux firmware answers on port 80 too: prefer its HTTPS.
-        if target.port.is_none()
-            && base.starts_with("http:")
-            && open.contains(&443)
-            && let Answer::Session(s) =
-                get_session(&net.probe, &origin(Scheme::Https, target, None)).await
-        {
-            base = origin(Scheme::Https, target, None);
-            session = s;
+        if target.port.is_none() && base.starts_with("http:") && open.contains(&443) {
+            let https = origin(target, Scheme::Https, None);
+            if let Answer::Session(s) = get_session(&net.probe, &https).await {
+                base = https;
+                session = s;
+            }
         }
         let some = |s: String| (!s.is_empty()).then_some(s);
         Some(Device {
@@ -435,7 +409,7 @@ impl Family for OpenDeskPhone {
         match client.login(password(login)).await {
             Ok(()) => {
                 client.logout().await;
-                CredentialCheck::Works
+                CredentialCheck::Works(device.clone())
             }
             Err(RpcError::Status(code, _)) if code == "unauthenticated" => CredentialCheck::Refused,
             Err(e) => CredentialCheck::Unknown(e.to_string()),

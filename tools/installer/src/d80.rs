@@ -102,7 +102,7 @@ impl Family for D80Stock {
             .get(LOGIN_CHECK)
             .await
         {
-            Ok(r) if r.status == StatusCode::OK => CredentialCheck::Works,
+            Ok(r) if r.status == StatusCode::OK => CredentialCheck::Works(device.clone()),
             Ok(r) if r.status == StatusCode::UNAUTHORIZED => CredentialCheck::Refused,
             Ok(r) => CredentialCheck::Unknown(format!("HTTP {}", r.status)),
             Err(e) => CredentialCheck::Unknown(format!("{e:#}")),
@@ -314,7 +314,7 @@ mod tests {
             family
                 .check_credentials(&net, &device, &Login::Default)
                 .await,
-            CredentialCheck::Works
+            CredentialCheck::Works(device.clone())
         );
 
         let image = image("3_3_0");

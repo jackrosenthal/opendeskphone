@@ -1,6 +1,6 @@
 # odp-installer
 
-Finds devices on the local network and installs the latest Open Desk Phone release on them: several devices at once, each with its own progress.  The installer recognizes these devices on stock firmware: Digium phones and Grandstream HT502, HT503, GXW4004, and GXW4008 ATAs.
+Finds devices on the local network and installs the latest Open Desk Phone release on them: several devices at once, each with its own progress.  The installer recognizes these devices on stock firmware: Digium phones, Poly Edge B10, B20, and B30 phones, and Grandstream HT502, HT503, GXW4004, and GXW4008 ATAs.
 
 ```sh
 cd tools/installer
@@ -22,13 +22,21 @@ The table lists each device found with its address, model, firmware, login, and 
 
 ## Discovery
 
-The installer scans the IPv4 subnet of each network interface, at most the /22 around the interface's address, and asks each host that answers on TCP port 80 what it is.
+The installer scans the IPv4 subnet of each network interface, at most the /22 around the interface's address, and asks each host that answers on TCP port 80 or 443 what it is.
 
 ## Passwords
 
 The installer logs in with the device's default password, and asks for a password only when the device refuses it.  Trying the default counts as a failed login on a device with another password.
 
 A stock Grandstream ATA's login ends any browser session open on the ATA, so the installer logs in to the ATA only to install.  The default password is `admin`; the user password does not work, since installing needs the admin password.
+
+## Stock Poly Edge B
+
+The web server of a Poly Edge B on its stock firmware logs in with HTTP Digest as `admin`, whose password is `admin` by default.  The installer lists the phone by the model name in the login challenge, and shows the firmware version and MAC address from the status page once the login works.  After five refused logins within a minute, the phone locks the admin account for a minute.
+
+A phone that still has the default password takes no settings change, and serves its form for a new password in place of every settings page.  The installer cannot install on these phones yet.  When it can, it will set a password of its own for the duration of an installation and restore `admin` at the end.  The installer keeps its passwords out of the log.
+
+To run a script on the phone, the installer will turn on the phone's XML app pages pushed over HTTP, with a password of its own for the visit, and push two pages: the first makes the phone fetch the script, and the second makes it copy and run the script as root.  While the script runs, the phone's web server answers nothing, so the installer waits for the script to end before it puts the settings back.  The phone takes its settings for pushed pages only when its application restarts, so once the work the script started is over, the installer will restart the application with the phone's **Reboot** and check that the phone refuses pushed pages and takes `admin` again.  A phone that refuses the pushed pages gets the same two steps on its two left line keys, and the installer says when to press them.  The script tells the installer that it started over TFTP, which the installer serves on a free UDP port, because the stock firmware's BusyBox has no `wget`.  A firewall on the computer must let the phone fetch from the installer over TCP and UDP.
 
 ## Releases
 
@@ -58,4 +66,4 @@ Installing needs no privileges.
 
 ## Development
 
-The installer is a workspace of its own, as `tools/phone-models` is: its dependencies stay out of the firmware's `Cargo.lock` and the Nix build.  A device family implements `Family` in `src/family.rs`; `MODELS` in `src/model.rs` maps each model to its release asset.
+The installer is a workspace of its own, as `tools/phone-models` is: its dependencies stay out of the firmware's `Cargo.lock` and the Nix build.  A device family implements `Family` in `src/family.rs`; `MODELS` in `src/model.rs` maps each model to its release asset.  The tests of the stock Poly Edge B family, `src/edge_b.rs`, run it against `src/mock_phone.rs`, a stand-in for the phone's web server.

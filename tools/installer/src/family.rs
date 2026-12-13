@@ -56,7 +56,7 @@ pub enum Firmware {
 }
 
 /// A device a family recognized.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Device {
     /// [`Family::id`] of the family that found the device.
     pub family: &'static str,
@@ -84,6 +84,22 @@ impl Device {
     pub fn firmware_version(&self) -> Option<FirmwareVersion> {
         self.version.as_deref().and_then(|v| v.parse().ok())
     }
+
+    /// This device as a scan found it again, with what only a login shows
+    /// kept from `before`: a stock device tells its version and address only
+    /// to a login.
+    pub fn found_again(&self, before: &Device) -> Device {
+        let mut again = self.clone();
+        if self.family == before.family
+            && self.firmware == before.firmware
+            && self.model == before.model
+        {
+            again.version = again.version.or_else(|| before.version.clone());
+            again.mac = again.mac.or_else(|| before.mac.clone());
+            again.hostname = again.hostname.or_else(|| before.hostname.clone());
+        }
+        again
+    }
 }
 
 /// The login an operation uses.
@@ -105,8 +121,10 @@ impl fmt::Debug for Login {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CredentialCheck {
-    /// The device accepts the login.
-    Works,
+    /// The device accepts the login.  The device is as the scan found it,
+    /// with what only a login sees added, e.g., the version of a stock
+    /// device.
+    Works(Device),
     /// The device refuses the login: a password is needed.
     Refused,
     /// The check did not settle; the message says why.
@@ -134,6 +152,9 @@ pub struct Step {
     pub stage: String,
     /// From 0 to 1, when the stage's share done is known.
     pub fraction: Option<f64>,
+    /// What the user does on the device for the stage to end, e.g., a key
+    /// to press.
+    pub hint: Option<String>,
 }
 
 /// Where a family reports the steps of an installation.
@@ -148,7 +169,24 @@ impl Progress {
     pub fn report(&self, stage: impl Into<String>, fraction: Option<f64>) {
         let stage = stage.into();
         log::debug!("{stage} {fraction:?}");
-        (self.0)(Step { stage, fraction })
+        (self.0)(Step {
+            stage,
+            fraction,
+            hint: None,
+        })
+    }
+
+    /// Reports a stage that ends when the user does on the device what
+    /// `hint` says.
+    pub fn wait_for_user(&self, stage: impl Into<String>, hint: impl Into<String>) {
+        let stage = stage.into();
+        let hint = hint.into();
+        log::debug!("{stage}: {hint}");
+        (self.0)(Step {
+            stage,
+            fraction: None,
+            hint: Some(hint),
+        })
     }
 
     /// `data` as a request body that reports, as `stage`, how much of it
@@ -257,11 +295,45 @@ pub trait Family: Send + Sync {
     async fn install(&self, job: Install<'_>) -> anyhow::Result<String>;
 }
 
+/// Where `target`'s web server is when it is at `scheme` and `port`: the
+/// port only when it is not the scheme's own.
+pub fn origin(target: &Target, scheme: Scheme, port: Option<u16>) -> String {
+    Target {
+        scheme: Some(scheme),
+        port,
+        ..target.clone()
+    }
+    .to_string()
+}
+
+/// The web servers to look for on `target`, each with its scheme: the one
+/// the user named, or the usual ones on the ports that answered.
+pub fn origins(target: &Target, open: &[u16]) -> Vec<String> {
+    let mut origins = Vec::new();
+    match (target.scheme, target.port) {
+        (Some(s), port) => origins.push(origin(target, s, port)),
+        (None, Some(port)) => {
+            origins.push(origin(target, Scheme::Http, Some(port)));
+            origins.push(origin(target, Scheme::Https, Some(port)));
+        }
+        (None, None) => {
+            if open.contains(&80) {
+                origins.push(origin(target, Scheme::Http, None));
+            }
+            if open.contains(&443) {
+                origins.push(origin(target, Scheme::Https, None));
+            }
+        }
+    }
+    origins
+}
+
 /// Every family the installer knows.
 pub fn families() -> Vec<Arc<dyn Family>> {
     vec![
         Arc::new(crate::grandstream::GrandstreamStock::default()),
         Arc::new(crate::digium::DigiumStock),
         Arc::new(crate::d80::D80Stock::default()),
+        Arc::new(crate::edge_b::EdgeBStock::default()),
     ]
 }
