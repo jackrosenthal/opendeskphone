@@ -24,6 +24,7 @@
   opendeskphone,
   opendeskphone-d80,
   opendeskphone-edge-b,
+  odp-edge-b-migrate,
   opendeskphone-recovery,
   recoveryUserland, # brush and a coreutils of few applets, for the D80's ramdisks
   d80Firmware,
@@ -481,6 +482,12 @@ let
           --out $out
       ''
     ) models;
+
+    # The program that moves a phone from its stock firmware to the loader
+    # and the recovery system, which the installer runs on the phone.
+    migrate = runCommand "${wireVersion}_EDGE_B_migrate" { } ''
+      install -m 0755 ${odp-edge-b-migrate}/bin/odp-edge-b-migrate $out
+    '';
   };
 in
 {

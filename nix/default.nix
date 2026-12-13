@@ -22,6 +22,9 @@
 #                          its touch skin
 #   opendeskphone-edge-b   the Edge B series' firmware binary (ARMv5TE,
 #                          static)
+#   odp-edge-b-migrate     the program that moves an Edge B from its stock
+#                          firmware to the loader and the recovery system
+#                          (ARMv5TE, static)
 #   opendeskphone-image    host tool: EFF, OTA, kernel image, rootfs
 #   brush, coreutils, sed  shell and utilities (ARMv6, static)
 #   brush-d80, coreutils-d80, sed-d80
@@ -58,9 +61,12 @@
 #                          its EFF carries
 #   ota-<model>            for the B10, B20, and B30, the Open Desk Phone
 #                          OTA package: kernel and root file system
+#   edge-b-migrate         odp-edge-b-migrate as a release file,
+#                          <X_Y_Z>_EDGE_B_migrate
 #   all                    everything a release ships, in one directory:
 #                          every EFF, the Wi-Fi adapter's firmware, the
-#                          Edge B OTA packages, and every smol-<board>
+#                          Edge B OTA packages and migration program, and
+#                          every smol-<board>
 #   ci-cache-roots         the EFFs of the D40 thru D70, every
 #                          smol-<board>, and every loader: with the checks,
 #                          the outputs whose build closures CI's cache keeps
@@ -267,6 +273,7 @@ let
       opendeskphone
       opendeskphone-d80
       opendeskphone-edge-b
+      odp-edge-b-migrate
       opendeskphone-recovery
       opendeskphone-image
       version
@@ -326,6 +333,7 @@ in
     eff-d80 = image.d80.eff;
     rootfs-tree-edge-b = image.edgeB.rootfsTree;
     rootfs-edge-b = image.edgeB.rootfs;
+    edge-b-migrate = image.edgeB.migrate;
     kernel-source = kernel.source;
     inherit (userland) brush coreutils sed;
     brush-d80 = userlandD80.brush;
@@ -341,6 +349,7 @@ in
       opendeskphone-early
       opendeskphone-recovery
       opendeskphone-image
+      odp-edge-b-migrate
       ;
     asterisk-modules = asterisk.modules;
     vinetic-dsp = vineticDsp;
@@ -354,6 +363,7 @@ in
         wifiAdapter
       ]
       ++ lib.attrValues image.edgeB.packages
+      ++ [ image.edgeB.migrate ]
       ++ lib.attrValues smol
     );
     ci-cache-roots = farm "ci-cache-roots" (

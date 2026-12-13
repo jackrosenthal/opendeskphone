@@ -170,6 +170,18 @@ let
     // rust.armEnv
   );
 
+  # The program that moves an Edge B from its stock firmware to the loader
+  # and the recovery system, run on the stock firmware.
+  migrate = twoStage (
+    {
+      pname = "odp-edge-b-migrate";
+      cargoExtraArgs = "--locked -p odp-edge-b-migrate";
+      dontStrip = true;
+      dontPatchELF = true;
+    }
+    // rust.armv5teEnv
+  );
+
   # The D80's recovery: `/init` of the recovery image's ramdisk, with its
   # pictures (the feature `program`).  It is built like the D80's firmware
   # binary, and it unwinds on a panic, which it catches: a recovery that
@@ -240,6 +252,9 @@ in
   # `/init` of the kernel's initramfs: static, ARMv6 soft-float, a few
   # kilobytes.
   opendeskphone-early = early.package;
+
+  # `bin/odp-edge-b-migrate`: static, ARMv5TE soft-float.
+  odp-edge-b-migrate = migrate.package;
 
   # `/init` of the D80's recovery image (`bin/recovery`), and of its boot
   # image (`bin/boot-init`): static, ARMv7 hard-float.
@@ -313,6 +328,7 @@ in
     phone = phone.deps;
     phone-d80 = phoneD80.deps;
     phone-edge-b = phoneEdgeB.deps;
+    migrate = migrate.deps;
     recovery = recovery.deps;
     image-tool = imageTool.deps;
     apps-tool = appsTool.deps;
