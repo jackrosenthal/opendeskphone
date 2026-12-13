@@ -2,8 +2,8 @@
 # checks.  The work is split into jobs that run at once, each building some
 # of the flake's outputs (.github/actions/nix-build):
 #
-#   kernel, kernel-d80, kernel-edge-b, web, apps, brush, coreutils, sed,
-#   userland-d80, userland-edge-b, workspace, checks-deps, asterisk,
+#   kernel, kernel-d80, kernel-edge-b, dvf99-css, web, apps, brush, coreutils,
+#   sed, userland-d80, userland-edge-b, workspace, checks-deps, asterisk,
 #   smol-ht502, smol-ht503, smol-gxw4004, smol-gxw4008,
 #   edge-b-boot0                                          (nothing before them)
 #   rootfs, d80, edge-b, tests, clippy                    (from those)
@@ -70,6 +70,9 @@ jobs:
             installables: .#kernel-d80
           - name: kernel-edge-b
             installables: .#kernel-edge-b
+          # The CSS firmware, for the Edge B's root file system (`edge-b`).
+          - name: dvf99-css
+            installables: .#dvf99-css-firmware
           - name: web
             installables: .#web
           - name: apps
@@ -235,9 +238,9 @@ jobs:
           path: dist
           if-no-files-found: error
 
-  # The Edge B series' OTA packages, one per model: the firmware binary and
-  # the shell and utilities for its processor, their root file system, and
-  # each model's kernel uImage.
+  # The Edge B series' OTA packages, one per model: the firmware binary, the
+  # CSS firmware, and the shell and utilities for its processor, their root
+  # file system, and each model's kernel uImage.
   edge-b:
     name: edge-b
     needs: build
@@ -251,7 +254,7 @@ jobs:
           name: edge-b
           installables: .#ota-b10 .#ota-b20 .#ota-b30
           cache: true
-          stores: nix-new-{kernel-edge-b,web,apps,userland-edge-b,workspace}
+          stores: nix-new-{kernel-edge-b,dvf99-css,web,apps,userland-edge-b,workspace}
 
       # Each out-link is a file, under its own name in the store.
       - name: Copy the packages out of the store

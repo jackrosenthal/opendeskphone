@@ -40,6 +40,8 @@
 #                          edge-b-boot0.bin, the image for NAND block 0
 #   vinetic-dsp            the VINETIC-2ATA DSP firmware (dsp/vinetic):
 #                          pram.bin and dram.bin
+#   dvf99-css-firmware     the CSS firmware of the DVF99 (dsp/dvf99-css):
+#                          dvf99-css.elf, for the Edge B series
 #   asterisk-modules       Asterisk with res_open_dpma, for the tests (x86-64)
 #   web                    frontend bundle
 #   rootfs-tree            the root file system as a directory (D40 thru
@@ -228,6 +230,7 @@ let
   wifiAdapter = pkgs.callPackage ./wifi-adapter.nix { inherit rust rustPlatform; };
 
   vineticDsp = pkgs.callPackage ./vinetic-dsp.nix { };
+  dvf99CssFirmware = pkgs.callPackage ./dvf99-css.nix { };
 
   boot = import ./boot.nix {
     inherit lib;
@@ -283,6 +286,7 @@ let
       kernelEdgeB
       dspFirmware
       d80Firmware
+      dvf99CssFirmware
       wifiAdapter
       apps
       ;
@@ -340,6 +344,7 @@ in
       ;
     asterisk-modules = asterisk.modules;
     vinetic-dsp = vineticDsp;
+    dvf99-css-firmware = dvf99CssFirmware;
     rootfs-tree = image.rootfsTree;
     inherit (image) rootfs;
     all = farm "opendeskphone-${workspace.version}" (

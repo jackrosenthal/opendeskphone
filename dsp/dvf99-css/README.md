@@ -28,6 +28,9 @@ cargo build --release
 
 The ELF lands in `firmware/target/armv5te-none-eabi/release/dvf99-css-firmware`.
 
+`nix build .#dvf99-css-firmware` builds it as `dvf99-css.elf`, the file
+the Edge B's kernel loads from `/lib/firmware`.
+
 ## Test
 
 ```
@@ -51,7 +54,8 @@ Before releasing the CSS's ARM from reset, Linux:
 2. Asserts and deasserts the CSS BMP, CSS DRT, and DCLASS resets, with
    those clocks running.
 3. Copies the ITCM bytes, and writes the boot block at ITCM offset 0x20.
-4. Releases the ARM, and waits for the control block's magic.
+4. Releases the ARM.  Streams start once the control block holds the
+   magic and the version.
 
 ## Shared memory
 

@@ -34,6 +34,7 @@
   applets,
   sed,
   dspFirmware,
+  dvf99CssFirmware,
   wifiAdapter,
   cacert,
   wireless-regdb,
@@ -422,7 +423,9 @@ let
       inherit (userlandEdgeB) brush coreutils sed;
       # EABI version 5, soft-float.
       elfFlags = "05000200";
-      firmware = "";
+      firmware = ''
+        install -D -m 0644 ${dvf99CssFirmware}/dvf99-css.elf $out/lib/firmware/dvf99-css.elf
+      '';
     };
 
     # SquashFS image of the tree, as the D80's, and the kernel's devtmpfs
