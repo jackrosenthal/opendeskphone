@@ -63,7 +63,7 @@ enum Capability {
 
 message SystemInfo {
   Model model = 1;
-  // "3.3.0"
+  // "3.4.0"
   string version = 2;
   SystemPhase phase = 3;
   string mac = 4;
