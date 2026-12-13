@@ -145,8 +145,17 @@ pub fn count_boot(own_dir: &Path) -> Option<TrialRecord> {
 /// kernel with its root in `userdata`) is from neither.
 ///
 /// The D80 has one installed firmware and no banks: its root file system
-/// partition ([`super::nvdata::D80_ROOT`]) counts as the installed one.
+/// partition ([`super::nvdata::D80_ROOT`]) counts as the installed one.  On
+/// an Edge B, the slot the loader booted counts, unless `odp_args` named
+/// another root.
 pub fn root_is_a_bank(cmdline: &str, proc_mtd: &str) -> bool {
+    if let Some(running) = opendeskphone_update::edge_b::Running::from_cmdline(cmdline) {
+        let root = cmdline
+            .split_ascii_whitespace()
+            .filter_map(|w| w.strip_prefix("root="))
+            .next_back();
+        return running.boot.slot().is_some_and(|s| root == Some(s.root()));
+    }
     if cmdline
         .split_ascii_whitespace()
         .any(|w| w.strip_prefix("root=") == Some(super::nvdata::D80_ROOT))
@@ -206,6 +215,17 @@ mod tests {
         let shifted = "mtd0: 01140000 00020000 \"ramroot\"\nmtd7: 02d00000 00020000 \"root0\"\nmtd8: 02d00000 00020000 \"root1\"\n";
         assert!(root_is_a_bank("root=/dev/mtdblock7 ro", shifted));
         assert!(!root_is_a_bank("root=/dev/mtdblock6 ro", shifted));
+        // The Edge B: the slot the loader booted, and not another root that
+        // odp_args gave, a recovery, or an XMODEM boot.
+        let edge_b = "mtd3: 06900000 00020000 \"ubi\"\n";
+        let slot_b = "ubi.mtd=ubi ubi.block=0,rootfs_b root=/dev/ubiblock0_1 rootfstype=squashfs ro odp.slot=b odp.boot=trial";
+        assert!(root_is_a_bank(slot_b, edge_b));
+        assert!(!root_is_a_bank(
+            &format!("{slot_b} root=/dev/ubiblock0_0"),
+            edge_b
+        ));
+        assert!(!root_is_a_bank("panic=10 odp.boot=recovery", edge_b));
+        assert!(!root_is_a_bank("panic=10 odp.boot=xmodem", edge_b));
     }
 
     /// The display is covered while a trial is pending.  The cover must

@@ -76,11 +76,11 @@ impl Cmdline {
                 ..
             } => {
                 let name = slot.name();
-                let volume = *slot as u8;
                 write!(
                     self,
-                    "ubi.mtd=ubi ubi.block=0,rootfs_{name} root=/dev/ubiblock0_{volume} \
+                    "ubi.mtd=ubi ubi.block=0,rootfs_{name} root={} \
                      rootfstype=squashfs ro rootwait panic=10 odp.slot={name} odp.boot={}",
+                    slot.root(),
                     mode.as_str()
                 )?;
                 if *mode == Mode::Trial {

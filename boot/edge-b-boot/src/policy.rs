@@ -85,6 +85,15 @@ impl Slot {
         }
     }
 
+    /// The block device of the slot's root file system: `rootfs_a` or
+    /// `rootfs_b`, UBI volume 0 or 1, through ubiblock.
+    pub const fn root(self) -> &'static str {
+        match self {
+            Slot::A => "/dev/ubiblock0_0",
+            Slot::B => "/dev/ubiblock0_1",
+        }
+    }
+
     /// The key holding the slot's version.
     const fn key(self) -> &'static str {
         match self {
