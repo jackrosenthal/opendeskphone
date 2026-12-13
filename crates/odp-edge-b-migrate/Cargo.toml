@@ -1,0 +1,43 @@
+[package]
+name = "odp-edge-b-migrate"
+description = "Open Desk Phone: moves a Poly Edge B series phone from its stock firmware to edge-b-boot0 and the recovery system, as root on the stock firmware; and the script that starts it"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[features]
+default = ["tool"]
+# `odp-edge-b-migrate`, the program that runs on the phone.  odp-installer
+# takes the library alone.
+tool = [
+    "dep:clap",
+    "dep:libc",
+    "dep:opendeskphone-hal",
+    "dep:opendeskphone-state",
+    "dep:sha2",
+    "dep:ureq",
+    "odp-edge-b-boot/std",
+]
+
+[[bin]]
+name = "odp-edge-b-migrate"
+path = "src/tool/main.rs"
+required-features = ["tool"]
+
+[dependencies]
+crc = "3.4"
+hex.workspace = true
+odp-edge-b-boot = { path = "../../boot/edge-b-boot" }
+
+clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context"], optional = true }
+libc = { workspace = true, optional = true }
+opendeskphone-hal = { path = "../opendeskphone-hal", optional = true }
+opendeskphone-state = { path = "../opendeskphone-state", optional = true }
+sha2 = { workspace = true, optional = true }
+ureq = { version = "3", default-features = false, optional = true }
+
+[dev-dependencies]
+odp-edge-b-boot = { path = "../../boot/edge-b-boot", features = ["testing"] }
+opendeskphone-hal = { path = "../opendeskphone-hal", features = ["memnand"] }

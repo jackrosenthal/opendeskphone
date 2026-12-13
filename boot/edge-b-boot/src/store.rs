@@ -10,7 +10,7 @@ use core::fmt;
 use opendeskphone_ctrl::Flash;
 
 /// Blocks in each copy's range.
-const RANGE: u64 = 4;
+pub const RANGE: u64 = 4;
 
 /// What [`load`] found.
 #[derive(Clone, Debug, PartialEq, Eq)]

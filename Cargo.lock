@@ -3636,6 +3636,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "odp-edge-b-migrate"
+version = "3.4.0"
+dependencies = [
+ "clap",
+ "crc",
+ "hex",
+ "libc",
+ "odp-edge-b-boot",
+ "opendeskphone-hal",
+ "opendeskphone-state",
+ "sha2 0.11.2",
+ "ureq",
+]
+
+[[package]]
 name = "odp-smol-app"
 version = "3.4.0"
 dependencies = [
