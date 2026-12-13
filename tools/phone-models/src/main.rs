@@ -1,7 +1,8 @@
-//! Builds the 3D models of the D40, D50, D60, D65, D70, and D80 phones and
-//! of the HT502, HT503, GXW4004, and GXW4008 ATAs that the documentation's
-//! homepage turns: one binary glTF file per model, and `models.json`, which
-//! lists the models in the order the page shows them.
+//! Builds the 3D models of the D40, D50, D60, D65, D70, D80, and Edge B10,
+//! B20, and B30 phones and of the HT502, HT503, GXW4004, and GXW4008 ATAs
+//! that the documentation's homepage turns: one binary glTF file per model,
+//! and `models.json`, which lists the models in the order the page shows
+//! them.
 //!
 //!     cargo run --release -- [--out <dir>]
 //!
@@ -63,12 +64,16 @@ fn lcd(p: &screens::Picture) -> Vec<u8> {
 
 fn screen_png(model: ModelId, p: &screens::Picture) -> Vec<u8> {
     let color = matches!(model, ModelId::D60 | ModelId::D65 | ModelId::D80);
-    png(
-        p.width,
-        p.height,
-        false,
-        &if color { p.rgb.clone() } else { lcd(p) },
-    )
+    let rgb = if color { p.rgb.clone() } else { lcd(p) };
+    // The Edge B series' 132x64 picture, four times over, so that the
+    // texture's smoothing keeps each pixel square.
+    let n = if model.is_edge_b() { 4 } else { 1 };
+    let (w, h) = (p.width as usize, p.height as usize);
+    let big: Vec<u8> = (0..h * n)
+        .flat_map(|y| (0..w * n).map(move |x| (y / n * w + x / n) * 3))
+        .flat_map(|i| rgb[i..i + 3].to_vec())
+        .collect();
+    png((w * n) as u32, (h * n) as u32, false, &big)
 }
 
 /// The legends' picture, cut down to the inked part; none for a panel

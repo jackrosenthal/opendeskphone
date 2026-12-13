@@ -730,6 +730,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
+name = "opendeskphone-ctrl"
+version = "3.4.0"
+
+[[package]]
 name = "opendeskphone-dialplan"
 version = "3.4.0"
 
@@ -747,8 +751,10 @@ version = "3.4.0"
 dependencies = [
  "libc",
  "log",
+ "opendeskphone-ctrl",
  "opendeskphone-espwifi",
  "opendeskphone-state",
+ "portable-atomic",
 ]
 
 [[package]]
@@ -803,6 +809,7 @@ dependencies = [
  "opendeskphone-state",
  "opendeskphone-svg",
  "png",
+ "portable-atomic",
 ]
 
 [[package]]

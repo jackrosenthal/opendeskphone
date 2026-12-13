@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img alt="The D40, D50, D60, D65, D70, and D80 running Open Desk Phone, at their true relative sizes" src=".github/readme/phones.webp">
+  <img alt="The D40, D50, D60, D65, D70, D80, and Edge B10, B20, and B30 running Open Desk Phone, at their true relative sizes" src=".github/readme/phones.webp">
 </p>
 
 <p align="center">

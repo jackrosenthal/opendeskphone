@@ -1,8 +1,9 @@
 //! The key legends as SVG, rasterized: one picture over the whole face
 //! (`Panel::extent`), transparent but for the ink.  The icons are those of
-//! `web/src/lib/phoneIcons.tsx`; the type is Roboto Bold.
+//! `web/src/lib/phoneIcons.tsx`; the type is Roboto Bold, and on the Edge B
+//! series' dial keys Roboto Light.
 
-use crate::panel::{Legend, Panel};
+use crate::panel::{Legend, Panel, Parts};
 use resvg::{tiny_skia, usvg};
 use std::fmt::Write;
 use std::path::Path;
@@ -28,6 +29,15 @@ fn handset(c: &str, transform: &str) -> String {
 
 /// The handset leaning back, earpiece up and to the left (hold, redial).
 const LEANING: &str = "translate(9.6 14.2) rotate(-45) scale(.9)";
+
+/// The Edge B series' handset: drawn in outline, leaning like `LEANING`, in
+/// the lower left of the box.
+fn outlined_handset(c: &str) -> String {
+    format!(
+        r#"<path d="M5 -9Q5 -10.5 3.5 -10.5H-.5Q-5.5 -10.5 -5.5 0T-.5 10.5H3.5Q5 10.5 5 9V6.6Q5 5.5 4 5.5H1.5Q-1.5 5.5 -1.5 0T1.5 -5.5H4Q5 -5.5 5 -6.6Z" transform="translate(9 14.6) rotate(-45) scale(.62)" fill="none" stroke="{c}" stroke-width="{}" stroke-linejoin="round"/>"#,
+        1.5 / 0.62
+    )
+}
 
 /// `body` crossed by the line `slash`, with a narrow gap cut out of the
 /// body on each side of the line.
@@ -122,6 +132,40 @@ fn icon(name: &str, c: &str) -> String {
             "M4.4 14.8L19.8 5.4",
             c,
         ),
+        // Edge B series (B10, B20, B30): thin lines.
+        "edge-b-home" => format!(
+            r#"<path d="M3.2 11.6L12 3.6l8.8 8M6.6 12.4L12 7.5l5.4 4.9V20h-3.6v-4.6h-3.6V20H6.6z" {s} stroke-width="1.5"/>"#
+        ),
+        "edge-b-back" => format!(r#"<path d="M15 4.8L8 12l7 7.2" {s} stroke-width="1.6"/>"#),
+        "edge-b-hold" => format!(
+            r#"{}<path d="M16.4 3.4v5.2M19.6 3.4v5.2" {s} stroke-width="1.6"/>"#,
+            outlined_handset(c)
+        ),
+        "edge-b-xfer" => format!(
+            r#"{}<path d="M14.4 6h6.4M18.2 3.4L20.8 6l-2.6 2.6" {s} stroke-width="1.5"/>"#,
+            outlined_handset(c)
+        ),
+        "edge-b-headset" => format!(
+            r#"<path d="M5.8 13v-1.6a6.2 6.2 0 0 1 12.4 0V13" {s} stroke-width="1.5"/><rect x="4.2" y="12" width="3.6" height="6.6" rx="1.6" {s} stroke-width="1.4"/><rect x="16.2" y="12" width="3.6" height="6.6" rx="1.6" {s} stroke-width="1.4"/><path d="M18 18.6q0 2.6-3.6 2.8" {s} stroke-width="1.4"/><circle cx="13.4" cy="21.4" r="1.2" fill="{c}"/>"#
+        ),
+        "edge-b-speaker" => format!(
+            r#"<path d="M3.6 9.6h3.2l4.6-4v12.8l-4.6-4H3.6z" {s} stroke-width="1.5"/><path d="M14.6 9.2a4 4 0 0 1 0 5.6M17.4 6.6a7.6 7.6 0 0 1 0 10.8" {s} stroke-width="1.5"/>"#
+        ),
+        "edge-b-mute" => format!(
+            r#"<rect x="9.6" y="3" width="4.8" height="10" rx="2.4" {s} stroke-width="1.5"/><path d="M6.8 11.4a5.2 5.2 0 0 0 10.4 0M12 16.6v3.6" {s} stroke-width="1.5"/><path d="M5 19.6L19 4.4" {s} stroke-width="1.5"/>"#
+        ),
+        // A check in a ring, on the silver key.
+        "edge-b-select" => format!(
+            r#"<circle cx="12" cy="12" r="9.4" {s} stroke-width="1.1"/><path d="M8.2 12l2.8 3 5-5.6" {s} stroke-width="1.3"/>"#
+        ),
+        "edge-b-more" => format!(
+            r#"<circle cx="6" cy="12" r="1.6" fill="{c}"/><circle cx="12" cy="12" r="1.6" fill="{c}"/><circle cx="18" cy="12" r="1.6" fill="{c}"/>"#
+        ),
+        "edge-b-star" => {
+            format!(r#"<path d="M12 4v16M5.07 8l13.86 8M5.07 16l13.86-8" {s} stroke-width="1.5"/>"#)
+        }
+        "edge-b-plus" => format!(r#"<path d="M5 12h14M12 5v14" {s} stroke-width="1.5"/>"#),
+        "edge-b-minus" => format!(r#"<path d="M5 12h14" {s} stroke-width="1.5"/>"#),
         _ => panic!("no icon {name}"),
     }
 }
@@ -187,6 +231,27 @@ pub fn svg(p: &Panel, px_per_unit: f64, rocker: bool) -> String {
                     k.cy + fs * 0.355
                 );
             }
+            Legend::Under(d, letters) => {
+                // A light digit, and a row of letters under the digit; a
+                // key without the row has the digit in the middle.
+                if let Some(letters) = letters.filter(|l| !l.is_empty()) {
+                    let fs = k.h * 0.16;
+                    let y = k.cy + k.h * 0.22 + fs * 0.355;
+                    let _ = write!(
+                        o,
+                        r#"<text x="{}" y="{y}" font-size="{fs}" fill="{ink}" font-family="Roboto" font-weight="600" text-anchor="middle">{letters}</text>"#,
+                        k.cx
+                    );
+                }
+                let fs = k.h * 0.5;
+                let yc = k.cy - if letters.is_some() { k.h * 0.11 } else { 0.0 };
+                let _ = write!(
+                    o,
+                    r#"<text x="{}" y="{}" font-size="{fs}" fill="{ink}" font-family="Roboto" font-weight="300" text-anchor="middle">{d}</text>"#,
+                    k.cx,
+                    yc + fs * 0.355
+                );
+            }
             Legend::Digit(d, letters) => {
                 if let Some(letters) = letters.filter(|l| !l.is_empty()) {
                     let fs = k.h * 0.23;
@@ -210,14 +275,25 @@ pub fn svg(p: &Panel, px_per_unit: f64, rocker: bool) -> String {
             }
         }
     }
+    // The Edge B series' lamp rings, dark, in Headset, Speaker, and Mute.
+    if let (Parts::EdgeB(e), false) = (&p.parts, rocker) {
+        for &[cx, cy, r_out, r_in] in &e.rings {
+            let _ = write!(
+                o,
+                r##"<circle cx="{cx}" cy="{cy}" r="{}" fill="none" stroke="#2b2b30" stroke-width="{}"/>"##,
+                (r_out + r_in) / 2.0,
+                r_out - r_in
+            );
+        }
+    }
     o.push_str("</svg>");
     o
 }
 
-/// Draws `svg` with the repository's Roboto Bold and Roboto Regular.
+/// Draws `svg` with the repository's Roboto Bold, Regular, and Light.
 pub fn rasterize(svg: &str, fonts: &Path) -> Result<Rgba, String> {
     let mut opt = usvg::Options::default();
-    for name in ["Roboto-Bold.ttf", "Roboto-Regular.ttf"] {
+    for name in ["Roboto-Bold.ttf", "Roboto-Regular.ttf", "Roboto-Light.ttf"] {
         let font = fonts.join(name);
         opt.fontdb_mut()
             .load_font_data(std::fs::read(&font).map_err(|e| format!("{}: {e}", font.display()))?);

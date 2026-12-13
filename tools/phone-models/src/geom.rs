@@ -307,6 +307,23 @@ pub fn prism(pts: &[P2], z0: f64, z1: f64, bevel: f64, segs: usize) -> Mesh {
 /// `prism` with the bottom rim rounded by `bevel[0]` and the top rim by
 /// `bevel[1]`.
 pub fn prism2(pts: &[P2], z0: f64, z1: f64, bevel: [f64; 2], segs: usize) -> Mesh {
+    prism_parts(pts, z0, z1, bevel, segs, true).0
+}
+
+/// `prism2` without the top cap, and the cap's outline (where the top rim's
+/// rounding ends, counterclockwise), for a top of one's own.
+pub fn prism2_open(pts: &[P2], z0: f64, z1: f64, bevel: [f64; 2], segs: usize) -> (Mesh, Vec<P2>) {
+    prism_parts(pts, z0, z1, bevel, segs, false)
+}
+
+fn prism_parts(
+    pts: &[P2],
+    z0: f64,
+    z1: f64,
+    bevel: [f64; 2],
+    segs: usize,
+    top: bool,
+) -> (Mesh, Vec<P2>) {
     let pts = ccw(pts);
     let n = pts.len();
     let (mut lo, mut hi) = ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN));
@@ -436,9 +453,11 @@ pub fn prism2(pts: &[P2], z0: f64, z1: f64, bevel: [f64; 2], segs: usize) -> Mes
             if up { m.tri(a, b_, c) } else { m.tri(a, c, b_) }
         }
     };
-    cap(&mut m, z1, true);
+    if top {
+        cap(&mut m, z1, true);
+    }
     cap(&mut m, z0, false);
-    m
+    (m, (0..n).map(|i| at(i, b_hi)).collect())
 }
 
 /// A tube of radius `r` along `path`, with `sides` sides, open at the

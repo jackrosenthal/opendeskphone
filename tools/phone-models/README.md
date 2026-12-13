@@ -1,6 +1,6 @@
 # phone-models
 
-Builds the 3D models of the D40, D50, D60, D65, D70, and D80 phones and of the HT502 and GXW4008 ATAs that the documentation's homepage turns: one binary glTF file per model in `docs/public/phones/`, and `models.json`, which lists the models in the order the homepage shows them, the phones first.
+Builds the 3D models of the D40, D50, D60, D65, D70, D80, and Edge B10, B20, and B30 phones and of the HT502 and GXW4008 ATAs that the documentation's homepage turns: one binary glTF file per model in `docs/public/phones/`, and `models.json`, which lists the models in the order the homepage shows them, the phones first.
 
 ```sh
 cd tools/phone-models
@@ -12,9 +12,10 @@ The tool is a workspace of its own, as `apps/` is: the tool's dependencies stay 
 
 ## Phones
 
-- **Geometry**, generated from each front panel's data (`src/panel.rs`: after `web/src/lib/phones.ts`, corrected against front photographs, and the D80 measured from a front photograph): the body, the display, the keys with rounded edges, the handset, the coiled cord, and the stand.  The stands follow photographs of the stands: the D60, D65, and D80 stand on one tent, one bent sheet of two plates meeting at a ridge a little above the back's middle (the front plate against the back, with two slots; each plate open in its lower part, between two side bars, and ending in a rail along the desk with a rubber foot at each end); the D40, D50, and D70 stand on a base plate with an A-frame on it, two open rectangular frames meeting at a ridge, the front frame against the back.  Every stand is narrower than the body and behind the body's lower edge, so that from the front the body hides the stand.
+- **Geometry**, generated from each front panel's data (`src/panel.rs`: after `web/src/lib/phones.ts`, corrected against front photographs; the D80 measured from a front photograph; the Edge B series measured from a front render and sized by the jacks in a photograph of the back): the body, the display, the keys with rounded edges, the handset, the coiled cord, and the stand.  The stands follow photographs of the stands: the D60, D65, and D80 stand on one tent, one bent sheet of two plates meeting at a ridge a little above the back's middle (the front plate against the back, with two slots; each plate open in its lower part, between two side bars, and ending in a rail along the desk with a rubber foot at each end); the D40, D50, and D70 stand on a base plate with an A-frame on it, two open rectangular frames meeting at a ridge, the front frame against the back; the Edge B10, B20, and B30 stand on one leg, a blade clipped onto a rail across the back and dropping nearly upright to the desk.  Every stand is narrower than the body and behind the body's lower edge, so that from the front the body hides the stand.
 - **The idle screen** on the display, drawn by the phone's UI (`opendeskphone-ui`) on the HAL simulator with the snapshot test's accounts, keys, and time.  The D60 shows the Tides theme, the D65 the Harbor theme, the D80 the Aurora theme, and the gray displays the LCD's ink and backlight.
-- **The key legends**, drawn as SVG (`src/legends.rs`, icons after `web/src/lib/phoneIcons.tsx`) with Roboto Bold from `assets/fonts/`, as one transparent print over the keys.
+- **The Edge B series' cradle**, after a B10 owner's description and measured as the Screen page's drawing measures it: the handset's ends rest in two pockets, and a regular hexagon of Y-shaped grille holes sits centered between the pockets.
+- **The key legends**, drawn as SVG (`src/legends.rs`, icons after `web/src/lib/phoneIcons.tsx`) with Roboto Bold from `assets/fonts/` (Roboto Light on the Edge B series' dial keys), as one transparent print over the keys.
 
 ## ATAs
 
@@ -30,7 +31,7 @@ The LEDs are unlit.  The legends and labels are printed in Roboto.
 - **Materials** in glTF's metallic-roughness model, with clear coat on the glossy parts.
 - No maker's name or mark.
 
-Vertices are quantized (`KHR_mesh_quantization`); each phone is 0.7 to 0.8 MB, and each ATA 0.15 to 0.35 MB.
+Vertices are quantized (`KHR_mesh_quantization`); each phone is 0.7 to 0.95 MB, and each ATA 0.15 to 0.35 MB.
 
 ## The homepage
 

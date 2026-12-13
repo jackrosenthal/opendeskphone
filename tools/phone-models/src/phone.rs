@@ -24,6 +24,90 @@ const WING_Z: f64 = -5.0;
 /// The old family's display housing: the housing's surface above the
 /// body's face.
 const HOUSING_Z: f64 = 2.6;
+/// How deep the Edge B series' pockets are below the face, and the keys'
+/// height above the panels.
+const EDGE_RECESS: f64 = 5.0;
+const EDGE_KEY_H: f64 = 2.0;
+/// How far the Edge B series' face rounds over at the body's edges: less
+/// than the gap between the pockets' rims and the edges.
+const EDGE_ROUND: f64 = 1.4;
+
+/// The Edge B series' body from the face to the back, at `t`, the share of
+/// the way down the face, as the right side view shows the body: shallow at
+/// the top, stepping back over the top fifth of the way to the stand's
+/// rail, a ridge where the stand clips on, and the back's bottom edge
+/// rounded.
+fn edge_b_depth(t: f64) -> f64 {
+    const DEPTH: [(f64, f64); 22] = [
+        (0.0, 14.0),
+        (0.025, 14.2),
+        (0.04, 17.6),
+        (0.055, 20.5),
+        (0.07, 22.4),
+        (0.09, 23.9),
+        (0.12, 24.6),
+        (0.17, 25.0),
+        (0.26, 25.9),
+        (0.31, 26.4),
+        (0.34, 27.4),
+        (0.37, 29.4),
+        (0.40, 31.4),
+        (0.45, 33.0),
+        (0.52, 33.0),
+        (0.57, 32.0),
+        (0.61, 30.2),
+        (0.66, 29.1),
+        (0.80, 29.6),
+        (0.95, 30.4),
+        (0.985, 29.2),
+        (1.0, 26.5),
+    ];
+    smooth_table(&DEPTH, t, 0.012)
+}
+
+/// `lerp_table` averaged over `x` ± `half`, which rounds the corners.
+fn smooth_table(table: &[(f64, f64)], x: f64, half: f64) -> f64 {
+    (-4..=4)
+        .map(|i| lerp_table(table, x + half * i as f64 / 4.0))
+        .sum::<f64>()
+        / 9.0
+}
+
+/// The value at `x` of the piecewise linear function through `table`'s
+/// points, held level past the ends.
+fn lerp_table(table: &[(f64, f64)], x: f64) -> f64 {
+    let x = x.clamp(table[0].0, table[table.len() - 1].0);
+    let i = table
+        .windows(2)
+        .position(|w| x <= w[1].0)
+        .unwrap_or(table.len() - 2);
+    let ((x0, y0), (x1, y1)) = (table[i], table[i + 1]);
+    y0 + (y1 - y0) * (x - x0) / (x1 - x0)
+}
+
+/// A Y-shaped hole of the Edge B series' grille, centered on (cx, cy) (the
+/// panel's units): arms up and right, up and left, and down, each `a` long
+/// and `w` wide with a round end.
+fn y_hole(cx: f64, cy: f64, a: f64, w: f64) -> Vec<P2> {
+    let h = w / 2.0;
+    let mut pts = Vec::new();
+    // Arms by angle (y down): down, up and left, up and right.
+    for deg in [90.0f64, 210.0, 330.0] {
+        let (uy, ux) = deg.to_radians().sin_cos();
+        let (nx, ny) = (-uy, ux);
+        // Where this arm's side meets the previous arm's: on the bisector.
+        let back = (deg - 60.0).to_radians();
+        let j = h / 60f64.to_radians().sin();
+        pts.push((cx + j * back.cos(), cy + j * back.sin()));
+        let (tx, ty) = (cx + ux * a, cy + uy * a);
+        for i in 0..=2 {
+            let f = (-90.0 + 180.0 * i as f64 / 2.0).to_radians();
+            let (s, c) = f.sin_cos();
+            pts.push((tx + h * (ux * c + nx * s), ty + h * (uy * c + ny * s)));
+        }
+    }
+    pts
+}
 
 /// A picture printed over part of the face: a PNG file, and the box the
 /// picture covers (the panel's units: x0, y0, x1, y1).
@@ -69,6 +153,200 @@ fn to_local(wy: f64, wz: f64) -> P2 {
 fn smoothstep(a: f64, b: f64, t: f64) -> f64 {
     let t = ((t - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
+}
+
+/// How far along the Edge B series' handset (the panel's units) the plan's
+/// rounded corners reach from each end, and how far across, as shares of
+/// the width, at the earpiece and the mouthpiece ends.
+const EDGE_B_END: f64 = 115.0;
+const EDGE_B_EAR: f64 = 0.31;
+const EDGE_B_MOUTH: f64 = 0.24;
+
+/// How far inside the Edge B series' handset's outline the pockets' rims
+/// run, and how far in from the rims the walls reach the floors (the
+/// panel's units).
+const EDGE_B_RIM: f64 = 1.0;
+const EDGE_B_WALL: f64 = 12.0;
+
+/// The outline of the Edge B series' handset `[x, y, w, h]`.
+fn edge_b_outline([hx, hy, hw, hh]: [f64; 4]) -> RoundBox {
+    RoundBox {
+        b: [hx, hy, hx + hw, hy + hh],
+        top: (EDGE_B_EAR * hw, EDGE_B_END),
+        bottom: (EDGE_B_MOUTH * hw, EDGE_B_END),
+    }
+}
+
+/// A box with quarter-ellipse corners, in the panel's units (y down): x0,
+/// y0, x1, y1, and the top and the bottom corners' radii, across and
+/// along.
+#[derive(Clone, Copy)]
+struct RoundBox {
+    b: [f64; 4],
+    top: (f64, f64),
+    bottom: (f64, f64),
+}
+
+impl RoundBox {
+    /// The corners: center, radii, and the outward directions' signs.
+    fn corners(&self) -> [(P2, (f64, f64), P2); 4] {
+        let [x0, y0, x1, y1] = self.b;
+        let ((ta, tb), (ba, bb)) = (self.top, self.bottom);
+        [
+            ((x0 + ta, y0 + tb), self.top, (-1.0, -1.0)),
+            ((x1 - ta, y0 + tb), self.top, (1.0, -1.0)),
+            ((x1 - ba, y1 - bb), self.bottom, (1.0, 1.0)),
+            ((x0 + ba, y1 - bb), self.bottom, (-1.0, 1.0)),
+        ]
+    }
+
+    /// Where the horizontal line at `y` crosses the outline.
+    fn span(&self, y: f64) -> Option<(f64, f64)> {
+        let [x0, y0, x1, y1] = self.b;
+        if !(y0 - 1e-9..=y1 + 1e-9).contains(&y) {
+            return None;
+        }
+        let inset = |(a, b): (f64, f64), dy: f64| {
+            a * (1.0 - (1.0 - (dy / b).clamp(0.0, 1.0).powi(2)).sqrt())
+        };
+        let i =
+            inset(self.top, y0 + self.top.1 - y).max(inset(self.bottom, y - (y1 - self.bottom.1)));
+        Some((x0 + i, x1 - i))
+    }
+
+    /// The point of the outline nearest `p`, and the outward normal there;
+    /// none for `p` inside.
+    fn nearest(&self, p: P2) -> Option<(P2, P2)> {
+        if let Some((l, r)) = self.span(p.1)
+            && (l..=r).contains(&p.0)
+        {
+            return None;
+        }
+        for ((cx, cy), (a, b), (sx, sy)) in self.corners() {
+            let (x, y) = ((p.0 - cx) * sx, (p.1 - cy) * sy);
+            if x > 0.0 && y > 0.0 {
+                // The angle round the quarter ellipse where p - q is normal
+                // to the ellipse: g falls from b y to -a x over the quarter.
+                let g = |f: f64| {
+                    (a * a - b * b) * f.sin() * f.cos() - x * a * f.sin() + y * b * f.cos()
+                };
+                let (mut lo, mut hi) = (0.0, std::f64::consts::FRAC_PI_2);
+                for _ in 0..40 {
+                    let mid = (lo + hi) / 2.0;
+                    if g(mid) > 0.0 {
+                        lo = mid;
+                    } else {
+                        hi = mid;
+                    }
+                }
+                let (sf, cf) = lo.sin_cos();
+                let q = (cx + sx * a * cf, cy + sy * b * sf);
+                let (nx, ny) = (cf / a, sf / b);
+                let l = nx.hypot(ny);
+                return Some((q, (sx * nx / l, sy * ny / l)));
+            }
+        }
+        let [x0, y0, x1, y1] = self.b;
+        Some(if p.0 < x0 && p.1 > y0 && p.1 < y1 {
+            ((x0, p.1), (-1.0, 0.0))
+        } else if p.0 > x1 && p.1 > y0 && p.1 < y1 {
+            ((x1, p.1), (1.0, 0.0))
+        } else if p.1 < y0 {
+            ((p.0, y0), (0.0, -1.0))
+        } else {
+            ((p.0, y1), (0.0, 1.0))
+        })
+    }
+
+    /// How far the ray from `q`, inside, along the unit vector `n` runs to
+    /// the outline.
+    fn exit(&self, q: P2, n: P2) -> f64 {
+        let [x0, y0, x1, y1] = self.b;
+        let ((ta, tb), (ba, bb)) = (self.top, self.bottom);
+        let mut best = f64::MAX;
+        let mut hit = |s: f64, ok: bool| {
+            if ok && s >= 0.0 {
+                best = best.min(s);
+            }
+        };
+        for (x, d) in [(x0, -1.0), (x1, 1.0)] {
+            if n.0 * d > 1e-12 {
+                let s = (x - q.0) / n.0;
+                let y = q.1 + s * n.1;
+                hit(s, y >= y0 + tb - 1e-9 && y <= y1 - bb + 1e-9);
+            }
+        }
+        for (y, d, a) in [(y0, -1.0, ta), (y1, 1.0, ba)] {
+            if n.1 * d > 1e-12 {
+                let s = (y - q.1) / n.1;
+                let x = q.0 + s * n.0;
+                hit(s, x >= x0 + a - 1e-9 && x <= x1 - a + 1e-9);
+            }
+        }
+        for ((cx, cy), (a, b), (sx, sy)) in self.corners() {
+            let (ox, oy) = ((q.0 - cx) / a, (q.1 - cy) / b);
+            let (dx, dy) = (n.0 / a, n.1 / b);
+            let (qa, qb, qc) = (
+                dx * dx + dy * dy,
+                2.0 * (ox * dx + oy * dy),
+                ox * ox + oy * oy - 1.0,
+            );
+            let disc = qb * qb - 4.0 * qa * qc;
+            if disc >= 0.0 {
+                let s = (-qb + disc.sqrt()) / (2.0 * qa);
+                let (hx, hy) = (q.0 + s * n.0, q.1 + s * n.1);
+                hit(s, (hx - cx) * sx >= -1e-9 && (hy - cy) * sy >= -1e-9);
+            }
+        }
+        best
+    }
+}
+
+/// One of the Edge B series' pockets: where the walls leave the face, the
+/// floor, and the rows between which the floor's sides are straight.
+struct Pocket {
+    rim: RoundBox,
+    floor: RoundBox,
+    straight: (f64, f64),
+}
+
+/// The depth below the face at (x, y), the panel's units: the walls fall
+/// from the rim to the floor along the floor's outward normals.
+fn pocket_depth(pockets: &[Pocket], x: f64, y: f64) -> f64 {
+    pockets
+        .iter()
+        .filter(|p| {
+            let [x0, y0, x1, y1] = p.rim.b;
+            x > x0 && x < x1 && y > y0 && y < y1
+        })
+        .map(|p| {
+            let Some((q, n)) = p.floor.nearest((x, y)) else {
+                return EDGE_RECESS;
+            };
+            let d = (x - q.0).hypot(y - q.1);
+            EDGE_RECESS * smoothstep(0.0, 1.0, 1.0 - d / p.rim.exit(q, n))
+        })
+        .fold(0.0, f64::max)
+}
+
+/// Where the horizontal line at `y` crosses the polygon `poly`'s outline:
+/// the leftmost and rightmost crossings.
+fn span(poly: &[P2], y: f64) -> Option<(f64, f64)> {
+    let (mut lo, mut hi) = (f64::MAX, f64::MIN);
+    for i in 0..poly.len() {
+        let (a, b) = (poly[i], poly[(i + 1) % poly.len()]);
+        if (a.1 - b.1).abs() < 1e-9 {
+            if (a.1 - y).abs() < 1e-6 {
+                lo = lo.min(a.0.min(b.0));
+                hi = hi.max(a.0.max(b.0));
+            }
+        } else if (a.1.min(b.1) - 1e-9..=a.1.max(b.1) + 1e-9).contains(&y) {
+            let x = a.0 + (y - a.1) / (b.1 - a.1) * (b.0 - a.0);
+            lo = lo.min(x);
+            hi = hi.max(x);
+        }
+    }
+    (lo <= hi).then_some((lo, hi))
 }
 
 impl Builder<'_> {
@@ -524,6 +802,556 @@ impl Builder<'_> {
         self.add(m, geom::prism(&outline, desk_z, top, 2.0, 3).map(to_model));
     }
 
+    /// The share of the way down the Edge B series' face at the model's `y`.
+    fn edge_b_t(&self, y: f64) -> f64 {
+        let Parts::EdgeB(e) = &self.p.parts else {
+            unreachable!()
+        };
+        (self.cy - y / self.k - e.face[1]) / (e.face[3] - e.face[1])
+    }
+
+    /// A point of the Edge B series' back, `t` of the way down the face, in
+    /// the world (x = 0).
+    fn edge_b_back(&self, t: f64) -> V3 {
+        let Parts::EdgeB(e) = &self.p.parts else {
+            unreachable!()
+        };
+        let y = self.fy(e.face[1] + t * (e.face[3] - e.face[1]));
+        to_world(v3(0.0, y, -edge_b_depth(t)))
+    }
+
+    /// The Edge B series' body behind `front`: sections across the body,
+    /// each from `front` back to the depth at the section's place down the
+    /// face, with the back's long edges rounded, joined from the top to the
+    /// bottom and closed at the ends.
+    fn edge_b_body(&mut self, front: f64, m: usize) {
+        const R_BACK: f64 = 3.0;
+        const ARC: usize = 4;
+        let Parts::EdgeB(e) = &self.p.parts else {
+            unreachable!()
+        };
+        let [x0, y0, x1, y1, r] = e.face;
+        let h = y1 - y0;
+        // Places down the face: the corners' arcs, and every 1.5% between.
+        let mut ts: Vec<f64> = (0..=8)
+            .flat_map(|i| {
+                let c = r * (1.0 - (90f64 * i as f64 / 8.0).to_radians().cos()) / h;
+                [c, 1.0 - c]
+            })
+            .chain((0..=66).map(|i| i as f64 * 0.015))
+            .filter(|t| (0.0..=1.0).contains(t))
+            .collect();
+        ts.sort_by(f64::total_cmp);
+        ts.dedup_by(|a, b| (*a - *b).abs() < 0.004);
+        let mut mesh = Mesh::default();
+        let mut ends = Vec::new();
+        let n_ring = 2 * ARC + 4;
+        for &t in &ts {
+            let y = y0 + t * h;
+            let dy = (y - y0).min(y1 - y);
+            let dx = if dy < r {
+                r - (r * r - (r - dy).powi(2)).max(0.0).sqrt()
+            } else {
+                0.0
+            };
+            let (xl, xr, fy) = (self.fx(x0 + dx), self.fx(x1 - dx), self.fy(y));
+            let d = edge_b_depth(t);
+            let mut ring = vec![(xl, front)];
+            for (cx, a0) in [(xl + R_BACK, 180.0), (xr - R_BACK, 270.0)] {
+                for j in 0..=ARC {
+                    let a = (a0 + 90.0 * j as f64 / ARC as f64).to_radians();
+                    ring.push((cx + R_BACK * a.cos(), -d + R_BACK + R_BACK * a.sin()));
+                }
+            }
+            ring.push((xr, front));
+            if t == ts[0] || t == ts[ts.len() - 1] {
+                ends.push((fy, ring.clone()));
+            }
+            for (x, z) in ring {
+                mesh.vertex(v3(x, fy, z), V3::default());
+            }
+        }
+        for i in 0..ts.len() - 1 {
+            for j in 0..n_ring - 1 {
+                let (a, b) = ((i * n_ring + j) as u32, (i * n_ring + j + 1) as u32);
+                let (c, d) = (b + n_ring as u32, a + n_ring as u32);
+                mesh.quad(a, b, c, d);
+            }
+        }
+        mesh.smooth_normals();
+        // Face the surface outward: the first ring's first point is on the
+        // left side.
+        if mesh.nrm[0].x > 0.0 {
+            for t in mesh.idx.as_chunks_mut::<3>().0 {
+                t.swap(1, 2);
+            }
+            for n in mesh.nrm.iter_mut() {
+                *n = -*n;
+            }
+        }
+        for (k, (fy, ring)) in ends.into_iter().enumerate() {
+            let normal = v3(0.0, if k == 0 { 1.0 } else { -1.0 }, 0.0);
+            let flat = geom::ccw(&ring);
+            let base = mesh.pos.len() as u32;
+            for &(x, z) in &flat {
+                mesh.vertex(v3(x, fy, z), normal);
+            }
+            // Counterclockwise in (x, z) faces -y.
+            for [a, b, c] in geom::triangulate(&flat) {
+                let [a, b, c] = [a, b, c].map(|i| base + i as u32);
+                if k == 0 {
+                    mesh.tri(a, c, b)
+                } else {
+                    mesh.tri(a, b, c)
+                }
+            }
+        }
+        self.add(m, mesh);
+    }
+
+    /// The Edge B series' pockets: the rims inside the handset's outline,
+    /// and the floors inside the rims.
+    fn edge_b_pockets(&self) -> Vec<Pocket> {
+        let Parts::EdgeB(e) = &self.p.parts else {
+            unreachable!()
+        };
+        let inset = |b: RoundBox, d: f64| RoundBox {
+            b: [b.b[0] + d, b.b[1] + d, b.b[2] - d, b.b[3] - d],
+            top: (b.top.0 - d, b.top.1 - d),
+            bottom: (b.bottom.0 - d, b.bottom.1 - d),
+        };
+        let edge = inset(edge_b_outline(self.p.handset), EDGE_B_RIM);
+        let [x0, ey0, x1, ey1] = edge.b;
+        e.pockets
+            .iter()
+            .map(|&[y0, y1, r]| {
+                // The earpiece's outer end crosses the outline's curve: its
+                // corners round down to where the outline's sides turn
+                // straight.
+                let rim = RoundBox {
+                    b: [x0, y0, x1, y1.min(ey1)],
+                    top: (r, r.max(ey0 + edge.top.1 - y0)),
+                    bottom: if y1 >= ey1 { edge.bottom } else { (r, r) },
+                };
+                let floor = inset(rim, EDGE_B_WALL);
+                Pocket {
+                    rim,
+                    floor,
+                    straight: (
+                        floor.b[1] + floor.top.1 + 4.0,
+                        floor.b[3] - floor.bottom.1 - 4.0,
+                    ),
+                }
+            })
+            .collect()
+    }
+
+    /// The Edge B series' face left of the panels, down to `front`: the
+    /// outline's sides with the top edge rounded, and the face over them
+    /// with the pockets sunk in.
+    fn edge_b_cradle(&mut self, front: f64, m: usize, pockets: &[Pocket]) {
+        let Parts::EdgeB(e) = &self.p.parts else {
+            unreachable!()
+        };
+        let [x0, y0, _, y1, r] = e.face;
+        let reach = e.panels[0] + 15.0;
+        let corner = |cx: f64, cy: f64, a0: f64| {
+            (0..=12).map(move |i| {
+                let a = (a0 + 90.0 * i as f64 / 12.0).to_radians();
+                (cx + r * a.cos(), cy + r * a.sin())
+            })
+        };
+        let mut rim = vec![(reach, y1)];
+        rim.extend(corner(x0 + r, y1 - r, 90.0));
+        rim.extend(corner(x0 + r, y0 + r, 180.0));
+        rim.push((reach, y0));
+        let (sides, cap) = geom::prism2_open(&self.face(&rim), front, 0.0, [0.0, EDGE_ROUND], 4);
+        self.add(m, sides);
+        // Rows (y, the panel's units, top first): the cap's corners, and
+        // close together across each pocket's ends: a dozen across each
+        // end wall, and closer than elsewhere where the floor's outline
+        // curves.
+        let steps = |a: f64, b: f64, step: f64| {
+            let n = ((b - a) / step).ceil().max(1.0) as usize;
+            (0..=n).map(move |i| a + (b - a) * i as f64 / n as f64)
+        };
+        let mut rows: Vec<f64> = cap.iter().map(|p| self.cy - p.1 / self.k).collect();
+        for p in pockets {
+            let (top, bottom) = p.straight;
+            let ([_, ry0, _, ry1], [_, fy0, _, fy1]) = (p.rim.b, p.floor.b);
+            rows.extend(steps(ry0, fy0, (fy0 - ry0) / 12.0));
+            rows.extend(steps(fy0, top, 3.0));
+            rows.extend(steps(top, bottom, 30.0));
+            rows.extend(steps(bottom, fy1, 3.5));
+            rows.extend(steps(fy1, ry1, (ry1 - fy1) / 12.0));
+        }
+        rows.sort_by(f64::total_cmp);
+        rows.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+        // Where each row crosses a pocket's outlines (x, the panel's
+        // units): the rim's left, the floor's left and right, and the rim's
+        // right, the floor's taken at its nearer end past its ends.
+        let crossings: Vec<Option<[f64; 4]>> = rows
+            .iter()
+            .map(|&y| {
+                pockets.iter().find_map(|p| {
+                    let (rl, rr) = p.rim.span(y)?;
+                    let [_, lo, _, hi] = p.floor.b;
+                    let (fl, fr) = p
+                        .floor
+                        .span(y.clamp(lo, hi))
+                        .expect("a row across the floor");
+                    Some([rl, fl, fr, rr])
+                })
+            })
+            .collect();
+        // A row's columns: a dozen across each wall, and where the rows
+        // above and below cross the pocket, so that the joins between rows
+        // stay short where the depth changes.
+        let columns = |i: usize| -> Vec<f64> {
+            let wall = |a: f64, b: f64| (0..=12).map(move |k| a + (b - a) * k as f64 / 12.0);
+            let mut xs: Vec<f64> = crossings[i]
+                .iter()
+                .flat_map(|&[rl, fl, fr, rr]| wall(rl, fl).chain(wall(fr, rr)))
+                .collect();
+            for j in [i.checked_sub(1), Some(i + 1)].into_iter().flatten() {
+                if let Some(Some(c)) = crossings.get(j) {
+                    xs.extend(c);
+                }
+            }
+            xs.sort_by(f64::total_cmp);
+            xs.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+            xs
+        };
+        let height =
+            |x: f64, y: f64| -pocket_depth(pockets, self.cx + x / self.k, self.cy - y / self.k);
+        let normal = |x: f64, y: f64| {
+            let h = 1e-4;
+            let dx = (height(x + h, y) - height(x - h, y)) / (2.0 * h);
+            let dy = (height(x, y + h) - height(x, y - h)) / (2.0 * h);
+            v3(-dx, -dy, 1.0).normalized()
+        };
+        let mut top = Mesh::default();
+        let mut spans = Vec::new();
+        for (i, &row) in rows.iter().enumerate() {
+            let y = self.fy(row);
+            let (lo, hi) = span(&cap, y).expect("a row across the cap");
+            let xs: Vec<f64> = std::iter::once(lo)
+                .chain(
+                    columns(i)
+                        .into_iter()
+                        .map(|x| self.fx(x))
+                        .filter(|&x| x > lo + 1e-6 && x < hi - 1e-6),
+                )
+                .chain(std::iter::once(hi))
+                .collect();
+            spans.push((top.pos.len() as u32, xs.len() as u32));
+            for x in xs {
+                top.vertex(v3(x, y, height(x, y)), normal(x, y));
+            }
+        }
+        // Each pair of rows joined left to right, taking the nearer next
+        // point of the two rows each step.
+        for w in spans.windows(2) {
+            let ((u, un), (l, ln)) = (w[0], w[1]);
+            let (mut i, mut j) = (0, 0);
+            while i + 1 < un || j + 1 < ln {
+                let ux = if i + 1 < un {
+                    top.pos[(u + i + 1) as usize].x
+                } else {
+                    f64::MAX
+                };
+                let lx = if j + 1 < ln {
+                    top.pos[(l + j + 1) as usize].x
+                } else {
+                    f64::MAX
+                };
+                if ux <= lx {
+                    top.tri(u + i, l + j, u + i + 1);
+                    i += 1;
+                } else {
+                    top.tri(u + i, l + j, l + j + 1);
+                    j += 1;
+                }
+            }
+        }
+        self.add(m, top);
+    }
+
+    /// A Y-shaped hole of the grille, laid on the face.
+    fn edge_b_hole(&self, cx: f64, cy: f64, pockets: &[Pocket]) -> Mesh {
+        let pts = geom::ccw(&self.face(&y_hole(cx, cy, 7.0, 4.0)));
+        let mut mesh = Mesh::default();
+        for &(x, y) in &pts {
+            let (u, v) = (self.cx + x / self.k, self.cy - y / self.k);
+            let z = |u: f64, v: f64| -pocket_depth(pockets, u, v);
+            let h = 1e-4;
+            let (dx, dy) = (
+                (z(u + h, v) - z(u - h, v)) / (2.0 * h * self.k),
+                (z(u, v - h) - z(u, v + h)) / (2.0 * h * self.k),
+            );
+            mesh.vertex(v3(x, y, z(u, v) + 0.06), v3(-dx, -dy, 1.0).normalized());
+        }
+        for [a, b, c] in geom::triangulate(&pts) {
+            mesh.tri(a as u32, b as u32, c as u32);
+        }
+        mesh
+    }
+
+    /// The Edge B series' handset: a thick bar with rounded long edges and
+    /// straight sides, whose top bows up in the middle and falls away to the
+    /// ends, most toward the mouthpiece, as the right side view shows the
+    /// top.  The flat underside rests in the pockets at the two ends and in
+    /// the middle stands clear of the face (the window the side views show
+    /// under the handset).  The earpiece's end face leans back.  Returns the
+    /// opening of the cord's jack in the mouthpiece end.
+    fn edge_b_handset(&mut self, m_handset: usize, m_cup: usize) -> V3 {
+        // The top's height above the face by the distance from the earpiece
+        // end (the panel's units), and the raised underside's height.
+        const TOP: [(f64, f64); 26] = [
+            (0.0, 18.5),
+            (25.0, 21.3),
+            (50.0, 22.6),
+            (75.0, 23.5),
+            (125.0, 24.7),
+            (170.0, 25.6),
+            (215.0, 26.4),
+            (265.0, 27.1),
+            (310.0, 27.5),
+            (360.0, 27.9),
+            (405.0, 28.2),
+            (450.0, 28.4),
+            (535.0, 28.4),
+            (630.0, 28.2),
+            (720.0, 27.7),
+            (770.0, 27.4),
+            (805.0, 26.7),
+            (830.0, 25.7),
+            (850.0, 24.5),
+            (885.0, 22.8),
+            (920.0, 21.0),
+            (970.0, 18.2),
+            (1015.0, 15.0),
+            (1040.0, 12.3),
+            (1050.0, 10.8),
+            (1057.0, 9.0),
+        ];
+        const ARCH: f64 = 13.3;
+        let [hx, hy, hw, hh] = self.p.handset;
+        let Parts::EdgeB(e) = &self.p.parts else {
+            unreachable!()
+        };
+        let floor_top = e.pockets[0][0] + EDGE_B_WALL;
+        let outline = edge_b_outline(self.p.handset);
+        let cx = self.fx(hx + hw / 2.0);
+        // Along the handset in the panel's units, from the earpiece end.
+        let seat = -EDGE_RECESS + 0.1;
+        let under = |u: f64| -> f64 {
+            // Above the earpiece's pocket, the underside clears the face.
+            let base = 0.3 + (seat - 0.3) * smoothstep(floor_top, floor_top + 20.0, u);
+            base + (ARCH - seat)
+                * smoothstep(410.0, 490.0, u)
+                * (1.0 - smoothstep(895.0, 1005.0, u))
+        };
+        let (rings, arc) = (120usize, 6usize);
+        let mut mesh = Mesh::default();
+        let mut ends = Vec::new();
+        let mut mouth_mid = 0.0;
+        for i in 0..=rings {
+            let u = hy + hh * i as f64 / rings as f64;
+            let (d_ear, d_mouth) = (u - hy, hy + hh - u);
+            let (l, r) = outline.span(u).expect("a ring along the handset");
+            let half = ((r - l) / 2.0 * self.k).max(0.5);
+            let mut zb = under(u);
+            let zt = smooth_table(&TOP, d_ear, 30.0);
+            // The earpiece's end face leans back: the underside rises
+            // toward the top over the last 34 units.
+            if d_ear < 34.0 {
+                zb += (zt - zb) * 0.5 * (1.0 - d_ear / 34.0);
+            }
+            // The mouthpiece end rounds underneath.
+            if d_mouth < 40.0 {
+                let r = 1.0 - (1.0 - (1.0 - d_mouth / 40.0).powi(2)).sqrt();
+                zb += (zt - zb) * 0.35 * r;
+            }
+            if i == rings {
+                mouth_mid = (zb + zt) / 2.0;
+            }
+            let rt = 7.0f64.min(half).min((zt - zb) / 2.0);
+            let rb = 2.5f64.min(half).min((zt - zb) / 2.0);
+            let y = self.fy(u);
+            let mut ring = Vec::with_capacity(4 * (arc + 1));
+            for (ccx, ccz, r, a0) in [
+                (half - rt, zt - rt, rt, 0.0),
+                (-half + rt, zt - rt, rt, 90.0),
+                (-half + rb, zb + rb, rb, 180.0),
+                (half - rb, zb + rb, rb, 270.0),
+            ] {
+                for j in 0..=arc {
+                    let a = (a0 + 90.0 * j as f64 / arc as f64).to_radians();
+                    ring.push(v3(cx + ccx + r * a.cos(), y, ccz + r * a.sin()));
+                }
+            }
+            if i == 0 || i == rings {
+                ends.push(ring.clone());
+            }
+            for p in ring {
+                mesh.vertex(p, v3(0.0, 0.0, 0.0));
+            }
+        }
+        let around = 4 * (arc + 1);
+        for i in 0..rings {
+            for j in 0..around {
+                let k = (j + 1) % around;
+                let (a, b, c, d) = (
+                    i * around + j,
+                    i * around + k,
+                    (i + 1) * around + k,
+                    (i + 1) * around + j,
+                );
+                mesh.quad(a as u32, b as u32, c as u32, d as u32);
+            }
+        }
+        mesh.smooth_normals();
+        // Face the surface outward: the first ring's first point is on the
+        // right side.
+        if mesh.nrm[0].x < 0.0 {
+            for t in mesh.idx.as_chunks_mut::<3>().0 {
+                t.swap(1, 2);
+            }
+            for n in mesh.nrm.iter_mut() {
+                *n = -*n;
+            }
+        }
+        for (ring, dir) in ends.iter().zip([1.0, -1.0]) {
+            let normal = v3(0.0, dir, 0.0);
+            let centre = ring.iter().fold(V3::default(), |a, &p| a + p) * (1.0 / ring.len() as f64);
+            let c = mesh.vertex(centre, normal);
+            let base = mesh.pos.len() as u32;
+            for &p in ring {
+                mesh.vertex(p, normal);
+            }
+            for j in 0..around as u32 {
+                let k = (j + 1) % around as u32;
+                let (a, b) = (base + j, base + k);
+                let (pa, pb) = (mesh.pos[a as usize], mesh.pos[b as usize]);
+                if (pa - centre).cross(pb - centre).dot(normal) > 0.0 {
+                    mesh.tri(c, a, b)
+                } else {
+                    mesh.tri(c, b, a)
+                }
+            }
+        }
+        self.add(m_handset, mesh);
+        // The cord's jack opens in the middle of the mouthpiece end.
+        let y_bot = self.fy(hy + hh);
+        let mut hole = Mesh::default();
+        let n = v3(0.0, -1.0, 0.0);
+        let y = y_bot - 0.02;
+        let (hw2, hh2) = (11.0 / 2.0, 5.0 / 2.0);
+        let a = hole.vertex(v3(cx - hw2, y, mouth_mid - hh2), n);
+        let b = hole.vertex(v3(cx + hw2, y, mouth_mid - hh2), n);
+        let c = hole.vertex(v3(cx + hw2, y, mouth_mid + hh2), n);
+        let d = hole.vertex(v3(cx - hw2, y, mouth_mid + hh2), n);
+        hole.quad(a, b, c, d);
+        self.add(m_cup, hole);
+        v3(cx, y_bot + 2.0, mouth_mid)
+    }
+
+    /// The Edge B series' feet: two rubber pads on the back along the
+    /// bottom edge, where the body rests on the desk.  Returns the desk's
+    /// height.
+    fn edge_b_feet(&mut self, m_pad: usize) -> f64 {
+        let Parts::EdgeB(e) = &self.p.parts else {
+            unreachable!()
+        };
+        let bottom = self.fy(e.face[3]);
+        let back = -edge_b_depth(self.edge_b_t(bottom + 5.3));
+        let mut desk_z = f64::MAX;
+        for sx in [-1.0, 1.0] {
+            let (x, y) = (sx * 58.4, bottom + 5.3);
+            let pad = geom::prism(
+                &face_box(x - 9.5, y - 4.3, x + 9.5, y + 4.3, 2.5),
+                back - 2.5,
+                back + 1.0,
+                0.8,
+                2,
+            );
+            for p in &pad.pos {
+                desk_z = desk_z.min(to_world(*p).z);
+            }
+            self.add(m_pad, pad);
+        }
+        desk_z
+    }
+
+    /// The Edge B series' stand: one leg, a blade that clips onto the rail
+    /// across the back, two fifths of the way down, and drops to the desk
+    /// behind, nearly upright, narrowing to a rubber tip.  The leg's
+    /// profile is the right side view's, in millimeters behind the body's
+    /// foot (where the back's line meets the bottom edge) and above the
+    /// desk; the leg is 116 mm wide.
+    fn edge_b_stand(&mut self, desk_z: f64, m: usize, m_pad: usize) {
+        const WIDE: f64 = 116.0;
+        let foot =
+            self.edge_b_back(1.0) + to_world(v3(0.0, 0.0, edge_b_depth(1.0) - edge_b_depth(0.95)));
+        let into = v3(
+            0.0,
+            -(TILT_DEG.to_radians().sin()),
+            TILT_DEG.to_radians().cos(),
+        );
+        let at = |y: f64, z: f64| (foot.y + y, desk_z + z);
+        let (top, bot) = (self.edge_b_back(0.40), self.edge_b_back(0.60));
+        let (top_in, top_out) = (top + into * 3.0, top - into * 1.0);
+        let bot_in = bot + into * 3.0;
+        let mut ctrl: Vec<P2> = vec![(top_in.y, top_in.z), (top_out.y, top_out.z)];
+        ctrl.extend(
+            [
+                (70.5, 77.5),
+                (74.4, 70.8),
+                (77.1, 67.4),
+                (79.3, 63.9),
+                (81.2, 60.5),
+                (82.2, 57.0),
+                (83.5, 50.1),
+                (85.4, 39.7),
+                (88.0, 25.9),
+                (90.4, 12.1),
+                (92.0, 3.0),
+                (91.3, 0.8),
+                (89.0, 0.0),
+                (86.7, 0.8),
+                (85.6, 3.0),
+                (85.4, 5.2),
+                (82.8, 12.1),
+                (80.4, 19.0),
+                (77.8, 25.9),
+                (75.3, 32.8),
+                (72.4, 39.7),
+                (70.3, 43.2),
+                (65.8, 46.7),
+                (59.1, 50.1),
+            ]
+            .map(|(y, z)| at(y, z)),
+        );
+        let bot_out = bot - into * 1.0;
+        ctrl.push((bot_out.y, bot_out.z));
+        ctrl.push((bot_in.y, bot_in.z));
+        let leg = geom::prism(&ctrl, -WIDE / 2.0, WIDE / 2.0, 2.0, 3)
+            .map(|p| to_model(v3(p.z, p.x, p.y)));
+        self.add(m, leg);
+        // The rubber tip.
+        let (ty, tz) = at(89.0, 1.2);
+        let tip = geom::prism(
+            &face_box(ty - 3.2, tz - 1.2, ty + 3.2, tz + 1.6, 1.0),
+            -WIDE / 2.0 + 4.0,
+            WIDE / 2.0 - 4.0,
+            0.6,
+            2,
+        )
+        .map(|p| to_model(v3(p.z, p.x, p.y)));
+        self.add(m_pad, tip);
+    }
+
     /// The coiled cord: from the recessed jack in the handset's foot down
     /// to the desk, in a loop around the front left, back along the
     /// handset, and under the cradle up to the recessed jack in the
@@ -532,7 +1360,7 @@ impl Builder<'_> {
     /// the coil's radius, carried along the path without twist, one turn per
     /// CORD_PITCH of path in the coil and not at all in the straight leads
     /// at the ends.  The coil rests on the desk.
-    fn cord(&mut self, mouth: V3, desk_z: f64, m: usize) {
+    fn cord(&mut self, mouth: V3, jack: V3, desk_z: f64, m: usize) {
         const WIRE: f64 = 1.0;
         const COIL: f64 = 3.4;
         const PITCH: f64 = 2.75;
@@ -553,7 +1381,6 @@ impl Builder<'_> {
         let lo = desk_z + WIRE + 0.12;
         let axis = v3(0.0, -1.0, 0.0);
         let down = v3(0.0, 0.0, -1.0);
-        let jack = v3(x0 + 14.0, self.fy(self.p.wing[3]) + 51.0, -BODY_T + 1.5);
         let mut ctrl = vec![mouth - axis * 6.0, mouth + axis * 1.0, mouth + axis * 8.0];
         for (x, y, dz) in [
             (x0 - 1.0, -80.5, 5.6),
@@ -682,6 +1509,7 @@ fn by_length(pts: &[V3], step: f64) -> Vec<V3> {
 
 pub fn build(p: &Panel, tex: Textures) -> Model {
     let new = p.is_new();
+    let edge = matches!(p.parts, Parts::EdgeB(_));
     let mut b = Builder {
         p,
         k: p.unit_mm,
@@ -691,9 +1519,14 @@ pub fn build(p: &Panel, tex: Textures) -> Model {
         images: Vec::new(),
         parts: Vec::new(),
     };
-    let panel_z = if new { 0.6 } else { 0.0 };
+    let panel_z = if new || edge { 0.6 } else { 0.0 };
 
-    let (body, handset) = if new {
+    let (body, handset) = if edge {
+        (
+            mat("body", srgb("#29292c"), 0.55),
+            mat("handset", srgb("#252528"), 0.5),
+        )
+    } else if new {
         (
             mat("body", [0.022, 0.023, 0.025], 0.52),
             mat("handset", [0.026, 0.027, 0.030], 0.48),
@@ -713,7 +1546,7 @@ pub fn build(p: &Panel, tex: Textures) -> Model {
     let m_tick = b.material(mat("print", [0.16, 0.17, 0.18], 0.6));
     let m_cord = b.material(mat(
         "cord",
-        if new {
+        if new || edge {
             [0.02, 0.02, 0.022]
         } else {
             srgb("#2c2f33")
@@ -729,6 +1562,10 @@ pub fn build(p: &Panel, tex: Textures) -> Model {
             Fill::Teal => mat("soft key", srgb("#7e939a"), 0.3).coat(0.4),
             Fill::Housing => mat("housing key", srgb("#eceef0"), 0.32).metal(0.15),
             Fill::OldSilver => mat("silver key (old)", srgb("#d5d8db"), 0.30).metal(0.35),
+            Fill::EdgeRound => mat("round key", srgb("#2c2c31"), 0.42),
+            Fill::EdgeGray => mat("gray key", srgb("#46454b"), 0.4),
+            Fill::EdgePage => mat("page key", srgb("#68676e"), 0.4),
+            Fill::EdgeSilver => mat("select key", srgb("#a6a6a9"), 0.28).metal(0.5),
         })
     };
     let screen = |b: &mut Builder, name: &str, png: Vec<u8>, strength: f64| -> usize {
@@ -836,6 +1673,164 @@ pub fn build(p: &Panel, tex: Textures) -> Model {
             );
             let pts = b.rrect(mx, my - 2.2, mw, mh + 3.5, [1.5; 4]);
             b.prism(pts, -3.5, panel_z + 0.25, m_mwi, 0.3, 3);
+            (top, bottom, left, right) = (y0, y1, x0, x1);
+        }
+        Parts::EdgeB(e) => {
+            // The body: from the back to just below the pockets' floors,
+            // then the face left of the panels with the pockets sunk in, and
+            // the block under the panels.
+            let [x0, y0, x1, y1, r] = e.face;
+            let front = -EDGE_RECESS - 0.3;
+            let pockets = b.edge_b_pockets();
+            b.edge_b_body(front, m_body);
+            b.edge_b_cradle(front, m_body, &pockets);
+            let pts = b.rrect(e.panels[0], y0, x1 - e.panels[0], y1 - y0, [0.0, r, r, 0.0]);
+            b.add(m_body, geom::prism2(&pts, front, 0.0, [0.0, EDGE_ROUND], 4));
+            // The panels: glossy above, matte below.
+            let [px0, px1, ptop, psplit, pbot, pr] = e.panels;
+            let pts = b.rrect(
+                px0,
+                ptop,
+                px1 - px0,
+                psplit - ptop - 0.8,
+                [pr, pr, 0.0, 0.0],
+            );
+            b.prism(pts, -1.0, panel_z, m_gloss, 0.5, 3);
+            let m_lower = b.material(mat("lower panel", srgb("#4f4e54"), 0.62));
+            let pts = b.rrect(
+                px0,
+                psplit + 0.8,
+                px1 - px0,
+                pbot - psplit - 0.8,
+                [0.0, 0.0, pr, pr],
+            );
+            b.prism(pts, -1.0, panel_z, m_lower, 0.5, 3);
+            let [nx, ny, nw, nh] = e.notch;
+            let pts = b.rrect(nx, ny, nw, nh, [1.0; 4]);
+            b.prism(pts, panel_z - 0.2, panel_z + 0.02, m_cup, 0.0, 0);
+            // A gray display is a backlit LCD: less bright than the color
+            // panels.
+            let m_screen = screen(&mut b, "screen", tex.screen.clone(), 0.85);
+            b.plane(p.display, panel_z + 0.03, m_screen);
+            let [mx, my, mw, mh] = e.mwi;
+            let m_mwi = b.material(
+                mat("message lamp", [0.5, 0.02, 0.02], 0.25).emit([1.0, 0.07, 0.04], 2.2),
+            );
+            let pts = b.rrect(mx, my, mw, mh, [mh / 2.0; 4]);
+            b.prism(pts, -3.5, 0.25, m_mwi, 0.3, 3);
+            for &(hx, hy) in &e.grille {
+                let hole = b.edge_b_hole(hx, hy, &pockets);
+                b.add(m_cup, hole);
+            }
+            // The dark rims the round keys, the navigation ring, and the
+            // volume rocker sit in.
+            let m_rim = b.material(mat("key rim", srgb("#111113"), 0.5));
+            // Only the parts above the panel show: the keys' bottoms and the
+            // rims' edges are left square.
+            let ring = |b: &mut Builder,
+                        cx: f64,
+                        cy: f64,
+                        r: f64,
+                        z0: f64,
+                        z1: f64,
+                        m: usize,
+                        bevel: f64| {
+                let pts = b.face(&geom::circle(cx, cy, r, 40));
+                b.add(m, geom::prism2(&pts, z0, z1, [0.0, bevel], 2));
+            };
+            for &[cx, cy, r] in &e.rims {
+                ring(&mut b, cx, cy, r, panel_z - 0.5, panel_z + 0.25, m_rim, 0.0);
+            }
+            let [rx, ry, rw, rh] = e.rocker_rim;
+            let pts = b.rrect(rx, ry, rw, rh, [rw / 2.0 - 0.01; 4]);
+            b.add(
+                m_rim,
+                geom::prism2(&pts, panel_z - 0.5, panel_z + 0.25, [0.0; 2], 1),
+            );
+            let [ncx, ncy, n_rim, n_ring, n_inner] = e.nav;
+            let m_ring = b.material(mat("navigation ring", srgb("#4a4a50"), 0.45));
+            let key_top = panel_z + EDGE_KEY_H;
+            ring(
+                &mut b,
+                ncx,
+                ncy,
+                n_rim,
+                panel_z - 0.5,
+                panel_z + 0.25,
+                m_rim,
+                0.0,
+            );
+            ring(
+                &mut b,
+                ncx,
+                ncy,
+                n_ring,
+                panel_z - 0.5,
+                key_top - 0.6,
+                m_ring,
+                0.8,
+            );
+            ring(
+                &mut b,
+                ncx,
+                ncy,
+                n_inner,
+                key_top - 1.0,
+                key_top - 0.55,
+                m_rim,
+                0.0,
+            );
+            // The keys: round, pill-shaped, and the soft keys' bar.
+            for k in p.keys.iter().filter(|k| !k.bare) {
+                let m = fill(&mut b, k.fill);
+                let pts = if k.w == k.h && k.r >= k.w / 2.0 {
+                    b.face(&geom::circle(k.cx, k.cy, k.r, 40))
+                } else {
+                    b.rrect(
+                        k.cx - k.w / 2.0,
+                        k.cy - k.h / 2.0,
+                        k.w,
+                        k.h,
+                        [k.r.min(k.h / 2.0 - 0.01); 4],
+                    )
+                };
+                b.add(m, geom::prism2(&pts, panel_z - 0.5, key_top, [0.0, 0.7], 3));
+            }
+            let [bar_y, bar_h, bar_r] = e.soft_bar;
+            let m_soft = fill(&mut b, Fill::EdgeGray);
+            let last = e.soft.len() - 1;
+            for (i, &(sx0, sx1)) in e.soft.iter().enumerate() {
+                let (l, rr) = (
+                    if i == 0 { bar_r } else { 3.0 },
+                    if i == last { bar_r } else { 3.0 },
+                );
+                let pts = b.rrect(sx0, bar_y, sx1 - sx0, bar_h, [l, rr, rr, l]);
+                b.add(
+                    m_soft,
+                    geom::prism2(&pts, panel_z - 0.5, key_top, [0.0, 0.5], 2),
+                );
+            }
+            let m_vol = fill(&mut b, Fill::EdgeRound);
+            let pts = b.rrect(
+                rx + 3.0,
+                ry + 3.0,
+                rw - 6.0,
+                rh - 6.0,
+                [(rw - 6.0) / 2.0 - 0.01; 4],
+            );
+            b.add(
+                m_vol,
+                geom::prism2(&pts, panel_z - 0.5, key_top, [0.0, 0.7], 3),
+            );
+            // The lamps, dark: beside the line keys.
+            let m_led = b.material(mat("lamp", srgb("#1c1d1f"), 0.2).coat(0.5));
+            for &[lx, ly, lw, lh] in &e.leds {
+                let pts = b.rrect(lx, ly, lw, lh, [2.0; 4]);
+                b.add(
+                    m_led,
+                    geom::prism2(&pts, panel_z - 0.3, panel_z + 0.15, [0.0, 0.1], 1),
+                );
+            }
             (top, bottom, left, right) = (y0, y1, x0, x1);
         }
         Parts::Old(o) => {
@@ -956,29 +1951,47 @@ pub fn build(p: &Panel, tex: Textures) -> Model {
         legends.base_texture = Some(b.images.len() - 1);
         legends.print = true;
         let m_legends = b.material(legends);
+        let key_h = if edge { EDGE_KEY_H } else { KEY_H };
         b.plane(
             [ex0, ey0, ex1 - ex0, ey1 - ey0],
-            panel_z + KEY_H + 0.04,
+            panel_z + key_h + 0.04,
             m_legends,
         );
     }
 
-    let mouth = b.handset(m_handset, m_cup);
+    let mouth = if edge {
+        b.edge_b_handset(m_handset, m_cup)
+    } else {
+        b.handset(m_handset, m_cup)
+    };
 
     // The stand, behind the body, down to the desk.  The body's lower back
     // edge rests on the desk, and the stand is narrower than the body and
     // wholly behind the body's lower edge: from the front, the body hides
     // the stand.
     let (s, c) = TILT_DEG.to_radians().sin_cos();
-    let desk_z = b.fy(bottom) * s + (-BODY_T) * c;
+    let mut desk_z = b.fy(bottom) * s + (-BODY_T) * c;
     let body = [b.fx(left), b.fy(bottom), b.fx(right), b.fy(top)];
-    if new {
+    if edge {
+        desk_z = b.edge_b_feet(m_cup);
+        b.edge_b_stand(desk_z, m_body, m_cup);
+    } else if new {
         b.tent(body, desk_z, m_body, m_cup);
     } else {
         b.aframe(body, desk_z, m_body);
     }
 
-    b.cord(mouth, desk_z, m_cord);
+    // The handset's jack in the base, behind the cradle's lower end.
+    let [hx, _, hw, _] = p.handset;
+    let mut jack = v3(
+        b.fx(hx + hw / 2.0) + 14.0,
+        b.fy(p.wing[3]) + 51.0,
+        -BODY_T + 1.5,
+    );
+    if edge {
+        jack.z = -edge_b_depth(b.edge_b_t(jack.y)) + 1.5;
+    }
+    b.cord(mouth, jack, desk_z, m_cord);
     Model {
         materials: b.materials,
         images: b.images,

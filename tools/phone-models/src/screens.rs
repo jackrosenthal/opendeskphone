@@ -35,6 +35,9 @@ pub fn idle(model: ModelId, theme: &str) -> Screens {
         ModelId::D65 => Model::D65,
         ModelId::D70 => Model::D70,
         ModelId::D80 => Model::D80,
+        ModelId::B10 => Model::B10,
+        ModelId::B20 => Model::B20,
+        ModelId::B30 => Model::B30,
     };
     let mut hal = Hal::sim(model);
     let sim = hal.sim.clone().expect("the simulator");
