@@ -235,6 +235,7 @@ async fn run(args: Args, ssid: Vec<u8>, security: WifiSecurity) {
             ipv4: Ipv4Config::Dhcp {
                 arp_check: true,
                 requested_ip: None,
+                link_local: false,
             },
         }],
     });

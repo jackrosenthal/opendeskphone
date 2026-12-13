@@ -1784,6 +1784,7 @@ mod tests {
             ipv4: Ipv4Config::Dhcp {
                 arp_check: false,
                 requested_ip: None,
+                link_local: false,
             },
         }
     }

@@ -453,7 +453,7 @@ fn kernel_mac(name: &str) -> Option<MacAddr> {
 fn plain_config(ctx: &Context, mac: Option<MacAddr>) -> NetConfig {
     let mut cfg = NetConfig::new(ctx.model.name(), &crate::stock_version(), mac);
     cfg.pc_port = PcPort::Disabled;
-    edge_b_ifaces(&mut cfg, ctx.model);
+    cfg.set_edge_b_ports(ctx.model.into());
     // Development and emulator use: `dphone.lan=<interface>` on the kernel
     // command line names a plain Ethernet interface to use in place of the
     // switch (no conduit, no PC jack).
@@ -472,18 +472,6 @@ fn dev_lan() -> Option<String> {
         .split_ascii_whitespace()
         .find_map(|w| w.strip_prefix("dphone.lan="))
         .map(str::to_string)
-}
-
-/// The B10's and B20's switch adds no tags: every frame is on `eth0`, and
-/// the switch forwards between the jacks by itself.  The B30's switch tags
-/// frames, and its ports are `lan` and `pc`, as on the D-series.
-fn edge_b_ifaces(cfg: &mut NetConfig, model: crate::model::Model) {
-    use crate::model::Model;
-    if matches!(model, Model::B10 | Model::B20) {
-        cfg.ifaces.conduit = None;
-        cfg.ifaces.lan = "eth0".into();
-        cfg.ifaces.pc = None;
-    }
 }
 
 /// The configured network: the merged phone configuration mapped onto the
@@ -566,11 +554,13 @@ fn map_config(
             Ipv4Config::Dhcp {
                 arp_check: !n.disable_arping,
                 requested_ip: None,
+                link_local: false,
             }
         }
         (None, true) => Ipv4Config::Dhcp {
             arp_check: !n.disable_arping,
             requested_ip: last_address,
+            link_local: false,
         },
     };
     cfg.ipv6 = match (n.ipv6_enabled, n.dhcp) {
@@ -684,6 +674,7 @@ fn map_wifi(merged: &opendeskphone_config::Config) -> WifiConfig {
                 WifiIpv4::Dhcp => Ipv4Config::Dhcp {
                     arp_check,
                     requested_ip: None,
+                    link_local: false,
                 },
                 WifiIpv4::Static {
                     address,
@@ -1574,6 +1565,8 @@ fn publish(ctx: &Context, state: &NetState, active: &NetConfig) {
                     source: match v.source {
                         AddressSource::Dhcp => st::AddrSource::Dhcp,
                         AddressSource::Static => st::AddrSource::Static,
+                        // The main role does not turn on link-local addressing.
+                        AddressSource::LinkLocal => st::AddrSource::None,
                     },
                     address: Some(v.address),
                     prefix_len: v.prefix_len,

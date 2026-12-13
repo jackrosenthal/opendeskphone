@@ -437,6 +437,7 @@ async fn main() {
             ipv4: Ipv4Config::Dhcp {
                 arp_check: true,
                 requested_ip: None,
+                link_local: false,
             },
         }],
     });

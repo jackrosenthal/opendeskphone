@@ -831,6 +831,7 @@ async fn manager_end_to_end() {
     live.ipv4 = Ipv4Config::Dhcp {
         arp_check: true,
         requested_ip: Some(LEASED_IP),
+        link_local: false,
     };
     assert!(!cfg.needs_restart(&live));
     let mut watch = mgr.state();
@@ -1109,6 +1110,7 @@ async fn manager_end_to_end() {
     cfg3.ipv4 = Ipv4Config::Dhcp {
         arp_check: false,
         requested_ip: Some(LEASED_IP),
+        link_local: false,
     };
     mgr.reconfigure(cfg3).await;
     let st = wait_for(&mgr, "a lease on lan.100", Duration::from_secs(15), |s| {
@@ -1289,6 +1291,7 @@ async fn esp_adapter() {
         ipv4: Ipv4Config::Dhcp {
             arp_check: false,
             requested_ip: None,
+            link_local: false,
         },
     };
     let mut cfg = test_config();
@@ -1534,6 +1537,7 @@ async fn esp_adapter_update() {
             ipv4: Ipv4Config::Dhcp {
                 arp_check: false,
                 requested_ip: None,
+                link_local: false,
             },
         }],
     });

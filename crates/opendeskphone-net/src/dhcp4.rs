@@ -461,7 +461,7 @@ impl Drop for Client {
     }
 }
 
-fn seed_xid() -> u32 {
+pub(crate) fn seed_xid() -> u32 {
     let mut b = [0u8; 4];
     // SAFETY: the pointer and length describe `b`.
     let n = unsafe { libc::getrandom(b.as_mut_ptr() as *mut libc::c_void, 4, libc::GRND_NONBLOCK) };
@@ -478,7 +478,7 @@ fn seed_xid() -> u32 {
 }
 
 /// A cheap deterministic jitter in `0..range_ms`, derived from a counter.
-fn jitter_ms(seed: u32, range_ms: u64) -> u64 {
+pub(crate) fn jitter_ms(seed: u32, range_ms: u64) -> u64 {
     if range_ms == 0 {
         return 0;
     }
@@ -776,7 +776,7 @@ impl Machine {
         let Ok(sock) = PacketSocket::new(idx, ETH_P_ARP) else {
             return false;
         };
-        let probe = arp_probe(self.cfg.mac, ip);
+        let probe = arp_request(self.cfg.mac, Ipv4Addr::UNSPECIFIED, ip);
         let mut buf = [0u8; 128];
         for _ in 0..2 {
             if sock.send(MacAddr::BROADCAST, &probe).await.is_err() {
@@ -1056,11 +1056,12 @@ fn same_config(a: &Lease, b: &Lease) -> bool {
         && a.mtu == b.mtu
 }
 
-/// An ARP probe for `target`: a request with a zero sender address.
-pub(crate) fn arp_probe(mac: MacAddr, target: Ipv4Addr) -> Vec<u8> {
+/// An ARP request for `target`.  A zero `sender` makes it a probe, and
+/// `sender` equal to `target` an announcement.
+pub(crate) fn arp_request(mac: MacAddr, sender: Ipv4Addr, target: Ipv4Addr) -> Vec<u8> {
     let mut p = vec![0, 1, 8, 0, 6, 4, 0, 1];
     p.extend_from_slice(&mac.0);
-    p.extend_from_slice(&[0; 4]);
+    p.extend_from_slice(&sender.octets());
     p.extend_from_slice(&[0; 6]);
     p.extend_from_slice(&target.octets());
     p
@@ -1189,7 +1190,7 @@ mod tests {
     fn arp_probe_and_conflict() {
         let me = MacAddr([2, 0, 0, 0, 0, 1]);
         let ip = Ipv4Addr::new(10, 0, 0, 5);
-        let p = arp_probe(me, ip);
+        let p = arp_request(me, Ipv4Addr::UNSPECIFIED, ip);
         assert_eq!(p.len(), 28);
         assert!(!arp_conflicts(&p, me, ip));
         let mut reply = vec![0, 1, 8, 0, 6, 4, 0, 2];

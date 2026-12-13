@@ -45,6 +45,9 @@ pub enum VlanSource {
 pub enum AddressSource {
     Dhcp,
     Static,
+    /// Claimed in `169.254.0.0/16` while DHCP has no lease; see
+    /// [`crate::Ipv4Config::Dhcp`].
+    LinkLocal,
 }
 
 /// The configured IPv4 address.

@@ -31,12 +31,16 @@ use crate::state::{
 };
 use crate::sys::MacAddr;
 use crate::wifi::{self, Station};
-use crate::{dhcp4, dhcp6, eapol, mdns, sntp, topology};
+use crate::{dhcp4, dhcp6, eapol, ipv4ll, mdns, sntp, topology};
 
 const IFA_F_TENTATIVE: u32 = 0x40;
 const IFA_F_DEPRECATED: u32 = 0x20;
 /// How long a Wi-Fi network may go without giving an address.
 const WIFI_ADDRESS_WAIT: Duration = Duration::from_secs(30);
+/// How long DHCP may go without a lease before a link-local address is
+/// claimed: time for a server to answer the DHCP client's first three
+/// DISCOVERs, sent at about 0, 2, and 6 seconds.
+const LINK_LOCAL_DELAY: Duration = Duration::from_secs(10);
 
 enum Cmd {
     Reconfigure(Box<NetConfig>),
@@ -269,8 +273,20 @@ struct Session {
     voice_policy: Option<lldp::VoicePolicy>,
     /// On Ethernet: when to turn to Wi-Fi, while the LAN port has no link.
     wifi_due: Option<Instant>,
+    /// Present when the address configuration turns on link-local
+    /// addressing.
+    link_local: Option<LinkLocal>,
     /// Present when Wi-Fi is the uplink.
     wifi: Option<WifiSession>,
+}
+
+struct LinkLocal {
+    mac: MacAddr,
+    /// When to start claiming, while DHCP has no lease.
+    due: Option<Instant>,
+    claimer: Option<ipv4ll::Claimer>,
+    /// The claimed address, once it is on the interface.
+    addr: Option<Ipv4Addr>,
 }
 
 struct WifiSession {
@@ -905,6 +921,7 @@ impl Runner {
             voice_policy,
             wifi_due: if lan_link { None } else { wifi_due },
             wifi: None,
+            link_local: None,
         };
         if let (true, true, true, Some(pc)) = (
             cfg.eapol_passthrough,
@@ -998,6 +1015,7 @@ impl Runner {
             Ipv4Config::Dhcp {
                 arp_check,
                 requested_ip,
+                link_local,
             } => {
                 s.dhcp4 = Some(dhcp4::Client::spawn(dhcp4::Config {
                     ifname: s.ip_if.clone(),
@@ -1008,6 +1026,13 @@ impl Runner {
                     arp_check: *arp_check,
                     priority: SKB_PRIORITY_SIP,
                 }));
+                s.link_local = link_local.then_some(LinkLocal {
+                    mac,
+                    due: None,
+                    claimer: None,
+                    addr: None,
+                });
+                Self::arm_link_local(s);
             }
             Ipv4Config::Static {
                 address,
@@ -1214,6 +1239,7 @@ impl Runner {
             self.fail("setting the leased address", &e);
             return;
         }
+        self.stop_link_local(s, false).await;
         self.install_routes(
             idx,
             lease.address,
@@ -1268,6 +1294,8 @@ impl Runner {
     }
 
     async fn drop_lease4(&mut self, s: &mut Session) {
+        // The flush takes a link-local address with it.
+        self.stop_link_local(s, false).await;
         let _ = self.nl.addr_flush_v4(s.ip_index).await;
         let _ = self
             .nl
@@ -1286,6 +1314,88 @@ impl Runner {
         });
         self.refresh_dns(s);
         self.advertise_address(s, None).await;
+        Self::arm_link_local(s);
+    }
+
+    /// Start the wait for a lease that ends in claiming a link-local
+    /// address, when the link is up and nothing is claimed or waited for.
+    fn arm_link_local(s: &mut Session) {
+        let up = s.wifi.is_some() || s.lan_link;
+        if let (Some(l), None, true) = (s.link_local.as_mut(), &s.lease4, up) {
+            if l.claimer.is_none() && l.due.is_none() {
+                l.due = Some(Instant::now() + LINK_LOCAL_DELAY);
+            }
+        }
+    }
+
+    async fn claim_link_local(&mut self, s: &mut Session, addr: Ipv4Addr) {
+        if let Err(e) = self
+            .nl
+            .addr_add(s.ip_index, IpAddr::V4(addr), ipv4ll::PREFIX_LEN)
+            .await
+        {
+            self.fail("setting the link-local address", &e);
+            return;
+        }
+        if let Some(l) = s.link_local.as_mut() {
+            l.addr = Some(addr);
+        }
+        log::info!(
+            "net: {} has link-local address {addr}/{}",
+            s.ip_if,
+            ipv4ll::PREFIX_LEN
+        );
+        let v4 = Ipv4State {
+            address: addr,
+            prefix_len: ipv4ll::PREFIX_LEN,
+            gateways: Vec::new(),
+            source: AddressSource::LinkLocal,
+            dhcp_server: None,
+            lease_secs: None,
+        };
+        self.update(|st| {
+            st.ipv4 = Some(v4);
+            st.phase = Phase::Up;
+        });
+        self.advertise_address(s, Some(addr)).await;
+    }
+
+    /// Remove the claimed link-local address, if any, and with `publish`,
+    /// take it out of the state.
+    async fn remove_link_local(&mut self, s: &mut Session, publish: bool) {
+        let Some(addr) = s.link_local.as_mut().and_then(|l| l.addr.take()) else {
+            return;
+        };
+        let _ = self
+            .nl
+            .addr_del(s.ip_index, IpAddr::V4(addr), ipv4ll::PREFIX_LEN)
+            .await;
+        log::info!("net: {} gives up link-local address {addr}", s.ip_if);
+        if publish {
+            self.update(|st| {
+                if st
+                    .ipv4
+                    .as_ref()
+                    .is_some_and(|v| v.source == AddressSource::LinkLocal)
+                {
+                    st.ipv4 = None;
+                }
+                if !st.has_address() {
+                    st.phase = Phase::AcquiringAddress;
+                }
+            });
+            self.advertise_address(s, None).await;
+        }
+    }
+
+    /// Stop claiming or waiting to claim a link-local address, and remove
+    /// the address.
+    async fn stop_link_local(&mut self, s: &mut Session, publish: bool) {
+        if let Some(l) = s.link_local.as_mut() {
+            l.due = None;
+            l.claimer = None;
+        }
+        self.remove_link_local(s, publish).await;
     }
 
     async fn apply_lease6(&mut self, s: &mut Session, lease: Option<dhcp6::Lease>) {
@@ -1341,12 +1451,15 @@ impl Runner {
                         .await;
                     }
                     if st.link {
+                        Self::arm_link_local(s);
                         if let Some(c) = &s.dhcp6 {
                             c.link_up().await;
                         }
                         if let Some(a) = &s.lldp {
                             a.update().await;
                         }
+                    } else {
+                        self.stop_link_local(s, true).await;
                     }
                 }
             }
@@ -1460,8 +1573,10 @@ impl Runner {
             if s.wifi_due.is_none() {
                 s.wifi_due = self.ethernet_grace().map(|g| Instant::now() + g);
             }
+            self.stop_link_local(s, true).await;
         } else {
             s.wifi_due = None;
+            Self::arm_link_local(s);
         }
         loop {
             if self.live_pending {
@@ -1500,6 +1615,13 @@ impl Runner {
                     None => pending().await,
                 }
             };
+            let link_local_due = s.link_local.as_ref().and_then(|l| l.due);
+            let link_local_due = async {
+                match link_local_due {
+                    Some(t) => sleep_until(t).await,
+                    None => pending().await,
+                }
+            };
             tokio::select! {
                 ev = self.monitor.next() => match ev {
                     Ok(ev) => {
@@ -1527,6 +1649,24 @@ impl Runner {
                     Some(dhcp6::Event::Bound(l)) => self.apply_lease6(s, Some(l)).await,
                     Some(dhcp6::Event::Lost) => self.apply_lease6(s, None).await,
                     None => s.dhcp6 = None,
+                },
+                _ = link_local_due => {
+                    if let Some(l) = s.link_local.as_mut() {
+                        l.due = None;
+                        if s.lease4.is_none() {
+                            log::info!("net: no DHCP lease on {}; claiming a link-local address", s.ip_if);
+                            l.claimer = Some(ipv4ll::Claimer::spawn(s.ip_if.clone(), l.mac));
+                        }
+                    }
+                }
+                ev = recv_opt(s.link_local.as_mut().and_then(|l| l.claimer.as_mut()).map(|c| &mut c.events)) => match ev {
+                    Some(ipv4ll::Event::Claimed(addr)) => self.claim_link_local(s, addr).await,
+                    Some(ipv4ll::Event::Lost(_)) => self.remove_link_local(s, true).await,
+                    None => {
+                        if let Some(l) = s.link_local.as_mut() {
+                            l.claimer = None;
+                        }
+                    }
                 },
                 ev = recv_opt(self.wifi.as_mut().map(|w| &mut w.events)) => match ev {
                     Some(wifi::Event::Up(net)) if s.wifi.is_some() => self.wifi_address(s, net).await,
@@ -1932,6 +2072,7 @@ impl Runner {
                 address_due: None,
                 ethernet: None,
             }),
+            link_local: None,
         })
     }
 
@@ -1976,6 +2117,7 @@ impl Runner {
             .await;
         s.lease4 = None;
         s.lease6 = None;
+        s.link_local = None;
         s.rdnss.clear();
         s.static_dns.clear();
         s.static_domain = None;

@@ -77,6 +77,9 @@ pub enum Ipv4Config {
         arp_check: bool,
         /// Address held last time (stock `/nvdata/etc/ip-addr-<if>`).
         requested_ip: Option<Ipv4Addr>,
+        /// While DHCP has no lease, claim an IPv4 link-local address
+        /// (RFC 3927, `169.254.0.0/16`), and give it up when a lease comes.
+        link_local: bool,
     },
     Static {
         /// `network_static_ip_address`.
@@ -97,6 +100,7 @@ impl Default for Ipv4Config {
         Self::Dhcp {
             arp_check: true,
             requested_ip: None,
+            link_local: false,
         }
     }
 }
@@ -339,6 +343,21 @@ impl NetConfig {
         }
     }
 
+    /// Set the interfaces of an Edge B model; other models are left alone.
+    ///
+    /// The B10's and B20's switch adds no tags: every frame is on `eth0`,
+    /// and the switch forwards between the jacks by itself.  The B30's
+    /// switch tags frames, and its ports are `lan` and `pc`, as on the
+    /// D-series.
+    pub fn set_edge_b_ports(&mut self, model: opendeskphone_state::Model) {
+        use opendeskphone_state::Model;
+        if matches!(model, Model::B10 | Model::B20) {
+            self.ifaces.conduit = None;
+            self.ifaces.lan = "eth0".into();
+            self.ifaces.pc = None;
+        }
+    }
+
     /// Whether changing from `self` to `new` needs the network brought up
     /// again.  Markings, time settings, resolver order, the fallback
     /// resolvers, and the address to ask DHCP for first can all change
@@ -376,9 +395,18 @@ impl NetConfig {
     fn changes(&self, new: &NetConfig) -> Vec<(&'static str, bool)> {
         let pc_vlan = |c: &NetConfig| c.pc_vlan_id.filter(|v| (1..=4094).contains(v));
         let ipv4_same = match (&self.ipv4, &new.ipv4) {
-            (Ipv4Config::Dhcp { arp_check: a, .. }, Ipv4Config::Dhcp { arp_check: b, .. }) => {
-                a == b
-            }
+            (
+                Ipv4Config::Dhcp {
+                    arp_check: a,
+                    link_local: la,
+                    ..
+                },
+                Ipv4Config::Dhcp {
+                    arp_check: b,
+                    link_local: lb,
+                    ..
+                },
+            ) => a == b && la == lb,
             (a, b) => a == b,
         };
         // Wi-Fi has IPv6 only by router advertisements and DHCPv6.
@@ -507,6 +535,7 @@ mod tests {
         live.ipv4 = Ipv4Config::Dhcp {
             arp_check: true,
             requested_ip: Some(Ipv4Addr::new(10, 0, 0, 9)),
+            link_local: false,
         };
         // pc_qos without a PC VLAN has no effect, whatever its value.
         live.pc_qos = 0;
@@ -527,6 +556,7 @@ mod tests {
         hard.ipv4 = Ipv4Config::Dhcp {
             arp_check: false,
             requested_ip: None,
+            link_local: false,
         };
         assert_eq!(
             base.restart_reasons(&hard),

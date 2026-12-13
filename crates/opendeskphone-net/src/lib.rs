@@ -10,6 +10,7 @@
 //! * [`topology`]: the PC-port bridge, PC-port VLAN, voice VLAN, and
 //!   802.1X pass-through on the mainline DSA switch driver.
 //! * [`dhcp4`], [`dhcp6`]: address configuration.
+//! * [`ipv4ll`]: an IPv4 link-local address when DHCP has no lease.
 //! * [`dns`]: a stub resolver with the record types SIP needs.
 //! * [`sntp`]: the clock.
 //! * [`lldp`]: LLDP with LLDP-MED, and the stock voice-VLAN selection rule.
@@ -32,6 +33,7 @@ pub mod dns;
 pub mod eapol;
 mod espwifi;
 pub mod ethtool;
+pub mod ipv4ll;
 pub mod lldp;
 pub mod manager;
 pub mod mdns;
