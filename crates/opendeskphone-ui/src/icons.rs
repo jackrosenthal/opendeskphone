@@ -105,6 +105,16 @@ mod tests {
     }
 
     #[test]
+    fn an_icon_fits_in_its_largest_size_that_fits() {
+        let th = crate::skin::Theme::for_model(Model::B10);
+        let small = th.icon("contacts").unwrap().height();
+        let tab = th.icon_fit("contacts", 13).unwrap().height();
+        assert!(small < tab && tab <= 13);
+        assert_eq!(th.icon_fit("contacts", small).unwrap().height(), small);
+        assert_eq!(th.icon_fit("contacts", 1).unwrap().height(), small);
+    }
+
+    #[test]
     fn every_app_icon_has_a_one_color_twin_in_every_skin() {
         for (icons, _) in SKINS {
             let apps: Vec<&str> = icons

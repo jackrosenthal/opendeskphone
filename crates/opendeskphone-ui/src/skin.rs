@@ -143,14 +143,17 @@ pub struct Theme {
 static SMALL_GRAY: Theme = gray_theme(Skin::SmallGray);
 static LARGE_GRAY: Theme = gray_theme(Skin::LargeGray);
 /// The mono skin (B10, B20: 132x64, one bit a pixel): the small gray
-/// skin's icons and colors, in black and white only, with rows as tall as
-/// its text and the status icons.  Its four softkeys share the width, and
-/// its two line-key tabs are at the left, beside the keys, where stock
-/// labels them: rows 15..31 and 33..49, each with a border row under it.
+/// skin's colors, in black and white only, with rows as tall as its text,
+/// and icons drawn in one bit for its rows, line-key tabs, and
+/// Applications menu.  Its four softkeys share the width, and its two
+/// line-key tabs are at the left, beside the keys, where stock labels
+/// them: rows 15..31 and 33..49, each with a border row under it.
 static MONO: Theme = MONO_INIT;
 const MONO_INIT: Theme = Theme {
     skin: Skin::Mono,
     fonts: &atlas::FONTS_MONO,
+    icons: atlas::ICONS_MONO,
+    icon_data: atlas::ICON_DATA_MONO,
     width: 132,
     height: 64,
     softkey_h: 8,
@@ -172,6 +175,7 @@ const MONO_INIT: Theme = Theme {
     scroll_w: 3,
     pad: 2,
     title_pad: 2,
+    icon: 9,
     secondary: GRAY[0],
     border: GRAY[0],
     sk_edge: GRAY[0],
@@ -902,12 +906,34 @@ impl Theme {
         self.font(f).width(s).clamp(0, u16::MAX as i32) as u16
     }
 
+    /// The icon called `name`, in its smallest size.
     pub fn icon(&self, name: &str) -> Option<Icon> {
-        let i = self.icons.binary_search_by(|r| r.name.cmp(name)).ok()?;
-        Some(Icon {
-            rec: &self.icons[i],
-            data: self.icon_data,
-        })
+        self.icon_sizes(name).next()
+    }
+
+    /// The icon called `name` in its largest size no taller than `max_h`,
+    /// else in its smallest.  Only the mono skin has more than one size
+    /// of an icon.
+    pub fn icon_fit(&self, name: &str, max_h: i32) -> Option<Icon> {
+        let smallest = self.icon(name)?;
+        Some(
+            self.icon_sizes(name)
+                .take_while(|i| i.height() <= max_h)
+                .last()
+                .unwrap_or(smallest),
+        )
+    }
+
+    /// The sizes of the icon called `name`, the smallest first.
+    fn icon_sizes(&self, name: &str) -> impl Iterator<Item = Icon> {
+        let first = self.icons.partition_point(|r| r.name < name);
+        self.icons[first..]
+            .iter()
+            .take_while(move |r| r.name == name)
+            .map(|rec| Icon {
+                rec,
+                data: self.icon_data,
+            })
     }
 
     pub fn theme_color(&self, c: ThemeColor) -> Rgb {

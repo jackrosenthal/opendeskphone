@@ -1,8 +1,9 @@
 //! Build-time asset pipeline: rasterizes the TrueType fonts in
 //! `assets/fonts` into glyph atlases (color skin), converts the bitmap
 //! fonts in `assets/fonts/bitmap` into one-bit glyph tables (gray skins),
-//! and rasterizes the SVG artwork in `assets/icons` and `assets/art` into
-//! per-skin bitmaps, so the phone renders with integer blits only.
+//! rasterizes the SVG artwork in `assets/icons` and `assets/art` into
+//! per-skin bitmaps, and converts the mono skin's one-bit pictures in
+//! `assets/icons/mono`, so the phone renders with integer blits only.
 //! (Floating point is used here, on the build host.)
 //!
 //! Output: `$OUT_DIR/assets_gen.rs` plus one blob per table.
@@ -20,8 +21,17 @@ use std::{env, fs};
 
 const SKINS: [&str; 5] = ["SMALL_GRAY", "LARGE_GRAY", "COLOR", "TOUCH", "MONO"];
 /// The skins' names in asset file names (`splash.small-gray.svg`), for the
-/// first four.  The mono skin draws the small gray skin's icons.
+/// first four.  The mono skin has pictures of its own ([`MONO_DIRS`]).
 const SKIN_FILE_TAGS: [&str; 4] = ["small-gray", "large-gray", "color", "touch"];
+
+/// The mono skin's pictures, by directory of `assets/icons/mono`, with the
+/// prefix of their names: one-bit PNG files drawn for its pixels, black
+/// where the picture is.  `status` has the icons, at most 7 pixels tall
+/// for its 9-pixel rows; `tab` has taller ones by the same names for the
+/// line-key tabs and the call cards (`Theme::icon_fit`); `app` has the app
+/// icons; `art` has the boot screen's mark.  Every name of the small gray
+/// skin's icons must be among them.
+const MONO_DIRS: [(&str, &str); 4] = [("status", ""), ("tab", ""), ("app", "app-"), ("art", "")];
 
 /// (font file, pixel size, digits only) per skin, in role order: Normal,
 /// Bold, Small, Title, Large, then the two idle-screen roles: Clock (the
@@ -407,6 +417,90 @@ fn encode(rgba: &[u8], fmt: u8, invert: bool, on_white: bool) -> Vec<u8> {
     }
 }
 
+/// Reads a black and white PNG file as a [`FMT_MASK4`] mask: (width,
+/// height, mask), black opaque pixels set, white or transparent ones
+/// clear.  A pixel of any other color is a mistake in the file.
+fn read_mono_png(path: &Path) -> (u32, u32, Vec<u8>) {
+    let file = fs::File::open(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let mut decoder = png::Decoder::new(std::io::BufReader::new(file));
+    decoder.set_transformations(png::Transformations::normalize_to_color8());
+    let mut reader = decoder
+        .read_info()
+        .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let mut buf = vec![0; reader.output_buffer_size().expect("a small picture")];
+    let info = reader
+        .next_frame(&mut buf)
+        .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let n = info.color_type.samples();
+    let mut mask = Nibbles::new();
+    for p in buf[..info.buffer_size()].chunks_exact(n) {
+        let (color, alpha) = match n {
+            1 => (&p[..1], 255),
+            2 => (&p[..1], p[1]),
+            3 => (&p[..3], 255),
+            _ => (&p[..3], p[3]),
+        };
+        let set = match (
+            alpha,
+            color.iter().all(|&v| v == 0),
+            color.iter().all(|&v| v == 255),
+        ) {
+            (0, _, _) | (255, _, true) => false,
+            (255, true, _) => true,
+            _ => panic!("{}: a pixel neither black nor white", path.display()),
+        };
+        mask.push(if set { 15 } else { 0 });
+    }
+    (info.width, info.height, mask.finish())
+}
+
+/// Writes the mono skin's icon table ([`MONO_DIRS`]), sorted by name and
+/// then height.  `gray_names` are the small gray skin's icons, each of
+/// which the mono skin must have.
+fn gen_mono_icons(out: &mut String, out_dir: &Path, assets: &Path, gray_names: &[String]) {
+    let mut icons: Vec<(String, u32, u32, Vec<u8>)> = Vec::new();
+    for (dir, prefix) in MONO_DIRS {
+        let d = assets.join("icons/mono").join(dir);
+        let rd = fs::read_dir(&d).unwrap_or_else(|e| panic!("{}: {e}", d.display()));
+        for p in rd.flatten().map(|f| f.path()) {
+            if p.extension().is_some_and(|e| e == "png") {
+                let stem = p.file_stem().unwrap().to_string_lossy();
+                let (w, h, mask) = read_mono_png(&p);
+                icons.push((format!("{prefix}{stem}"), h, w, mask));
+            }
+        }
+    }
+    icons.sort();
+    let missing: Vec<&str> = gray_names
+        .iter()
+        .filter(|n| !icons.iter().any(|i| i.0 == **n))
+        .map(|n| n.as_str())
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "assets/icons/mono has no picture for {missing:?}"
+    );
+    let mut blob = Vec::new();
+    let mut recs = String::new();
+    for (name, h, w, mask) in icons {
+        writeln!(
+            recs,
+            "    IconRec {{ name: {name:?}, w: {w}, h: {h}, fmt: {FMT_MASK4}, off: {}, len: {} }},",
+            blob.len(),
+            mask.len()
+        )
+        .unwrap();
+        blob.extend(mask);
+    }
+    let blob_path = out_dir.join("icons_MONO.bin");
+    fs::write(&blob_path, &blob).unwrap();
+    writeln!(
+        out,
+        "pub static ICONS_MONO: &[IconRec] = &[\n{recs}];\npub static ICON_DATA_MONO: &[u8] = include_bytes!({blob_path:?});"
+    )
+    .unwrap();
+}
+
 /// True for a skin this build has: every skin but the touch skin, which
 /// is the feature `touch`.
 fn built(skin: &str) -> bool {
@@ -478,6 +572,7 @@ fn main() {
             }
         }
     }
+    let mut gray_names: Vec<String> = Vec::new();
     for (si, skin) in SKINS
         .iter()
         .take(SKIN_FILE_TAGS.len())
@@ -536,6 +631,9 @@ fn main() {
             }
         }
         entries.sort();
+        if *skin == "SMALL_GRAY" {
+            gray_names = entries.iter().map(|e| e.0.clone()).collect();
+        }
         for (name, path, h, fmt, invert, on_white) in entries {
             let (w, h, rgba) = render_svg(&path, h, &opt);
             let enc = encode(&rgba, fmt, invert, on_white);
@@ -556,5 +654,6 @@ fn main() {
         )
         .unwrap();
     }
+    gen_mono_icons(&mut out, &out_dir, &assets, &gray_names);
     fs::write(out_dir.join("assets_gen.rs"), out).unwrap();
 }

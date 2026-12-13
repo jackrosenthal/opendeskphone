@@ -3,7 +3,7 @@
 
 use super::*;
 use opendeskphone_state::{
-    AddrSource, AudioPath, CallLogKind, DspStatus, ForwardKind, Registration, TrialBoot,
+    AddrSource, AudioPath, CallLogKind, DspStatus, ForwardKind, Registration, Skin, TrialBoot,
     VolumeTarget,
 };
 
@@ -568,10 +568,14 @@ struct Launcher {
     st: ListState,
     /// Apps' own icons already decoded, by app, with the picture each was
     /// decoded from (`None`: unusable).
-    files: std::collections::HashMap<
-        String,
-        (opendeskphone_state::Picture, Option<crate::image::Image>),
-    >,
+    files: std::collections::HashMap<String, (opendeskphone_state::Picture, Option<OwnIcon>)>,
+}
+
+/// An app's own icon, reduced to the size of the phone's app icons.
+enum OwnIcon {
+    Rgba(crate::image::Image),
+    /// In black and white, for the mono skin.
+    Mask(opendeskphone_state::Mask),
 }
 
 pub(crate) fn launcher() -> Box<dyn Screen> {
@@ -587,20 +591,40 @@ const ICON_FILE_MAX: usize = 256 * 1024;
 /// What the launcher draws for an app.
 enum AppIcon<'a> {
     Builtin(crate::icons::Icon),
-    File(&'a crate::image::Image),
+    Own(&'a OwnIcon),
 }
 
 impl AppIcon<'_> {
     fn size(&self) -> (i32, i32) {
         match self {
             AppIcon::Builtin(i) => (i.width(), i.height()),
-            AppIcon::File(i) => (i.width as i32, i.height as i32),
+            AppIcon::Own(OwnIcon::Rgba(i)) => (i.width as i32, i.height as i32),
+            AppIcon::Own(OwnIcon::Mask(m)) => (i32::from(m.width), i32::from(m.height)),
+        }
+    }
+    /// True for an icon with colors of its own, which `tint` does not
+    /// change.
+    fn opaque(&self) -> bool {
+        match self {
+            AppIcon::Builtin(i) => i.rec.fmt != crate::icons::FMT_MASK4,
+            AppIcon::Own(OwnIcon::Rgba(_)) => true,
+            AppIcon::Own(OwnIcon::Mask(_)) => false,
         }
     }
     fn draw(&self, c: &mut Canvas, x: i32, y: i32, tint: crate::gfx::Rgb) {
         match self {
             AppIcon::Builtin(i) => c.icon(*i, x, y, tint),
-            AppIcon::File(i) => c.rgba(x, y, i.width as i32, i.height as i32, &i.pixels),
+            AppIcon::Own(OwnIcon::Rgba(i)) => {
+                c.rgba(x, y, i.width as i32, i.height as i32, &i.pixels)
+            }
+            AppIcon::Own(OwnIcon::Mask(m)) => c.mask4(
+                x,
+                y,
+                i32::from(m.width),
+                i32::from(m.height),
+                &m.alpha,
+                tint,
+            ),
         }
     }
 }
@@ -619,7 +643,8 @@ fn builtin_app_icon(th: &Theme, app: &opendeskphone_state::AppInfo) -> Option<cr
 
 impl Launcher {
     /// The icon for an app: its own (reduced to the size of the phone's
-    /// own app icons), else one of the phone's.
+    /// app icons, and on the mono skin to black and white), else one of
+    /// the phone's.
     fn app_icon(&mut self, th: &Theme, app: &opendeskphone_state::AppInfo) -> Option<AppIcon<'_>> {
         if !app.icon_png.is_empty() {
             let (w, h) = th
@@ -636,7 +661,10 @@ impl Launcher {
                 let image = (app.icon_png.0.len() <= ICON_FILE_MAX)
                     .then(|| crate::image::decode_png(&app.icon_png.0));
                 let image = match image {
-                    Some(Ok(i)) => Some(i.fit(w, h)),
+                    Some(Ok(i)) if th.skin == Skin::Mono => {
+                        Some(OwnIcon::Mask(i.fit(w, h).to_mask()))
+                    }
+                    Some(Ok(i)) => Some(OwnIcon::Rgba(i.fit(w, h))),
                     Some(Err(e)) => {
                         log::warn!("ui: the icon of the app {} is unusable: {e}", app.name);
                         None
@@ -651,7 +679,7 @@ impl Launcher {
                     .files
                     .get(&app.name)
                     .and_then(|(_, i)| i.as_ref())
-                    .map(AppIcon::File);
+                    .map(AppIcon::Own);
             }
         }
         builtin_app_icon(th, app).map(AppIcon::Builtin)
@@ -829,8 +857,15 @@ impl Screen for Launcher {
         }
         if th.gray {
             // Rows with a small icon, as the gray launcher has no room for
-            // a grid.
-            let row_h = (th.row_h).max(24 + 2).min(body.h / 3);
+            // a grid; on the mono skin, the rows of its menus, with the
+            // icon centered where their icons are, and the name where
+            // their text is.
+            let mono = th.skin == Skin::Mono;
+            let row_h = if mono {
+                th.row_h
+            } else {
+                (th.row_h).max(24 + 2).min(body.h / 3)
+            };
             let f = th.font(Font::Normal);
             let mut st = self.st;
             widgets::list(
@@ -845,17 +880,24 @@ impl Screen for Launcher {
                     let (ic, rest) = r.split_left(row_h + 6);
                     if let Some(icon) = self.app_icon(th, apps[i]) {
                         let (iw, ih) = icon.size();
-                        // The gray app icons are opaque four-level bitmaps.
-                        if sel {
+                        // An icon in colors of its own keeps them on the
+                        // selected row.
+                        if sel && icon.opaque() {
                             c.fill(IRect::new(ic.x + 2, ic.y + 1, iw + 2, r.h - 2), th.bg);
                         }
-                        icon.draw(c, ic.x + 3, ic.y + (r.h - ih) / 2, fg);
+                        let x = if mono {
+                            ic.x + (ic.w - iw) / 2
+                        } else {
+                            ic.x + 3
+                        };
+                        icon.draw(c, x, ic.y + (r.h - ih) / 2, fg);
                     }
+                    let inset = if mono { 0 } else { 4 };
                     c.text_in(
                         f,
                         IRect {
-                            x: rest.x + 4,
-                            w: rest.w - 4,
+                            x: rest.x + inset,
+                            w: rest.w - inset,
                             ..rest
                         },
                         &apps[i].display_name,

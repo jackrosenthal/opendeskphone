@@ -3,6 +3,7 @@
 //! stock app packages carry).  Built-in artwork does not come through here;
 //! it is rasterized at build time (see [`crate::icons`]).
 
+use opendeskphone_state::Mask;
 use std::sync::Arc;
 
 /// The most pixels a file may hold; a larger one is refused before any
@@ -107,6 +108,77 @@ impl Image {
             pixels: out.into(),
         }
     }
+
+    /// The image in black and white, for a screen of one bit a pixel, as a
+    /// mask that is drawn in the color of what is on it.  A pixel that is
+    /// mostly transparent is left out.  The others are split into dark and
+    /// light at the shade that tells them apart best (Otsu's method), and
+    /// the dark ones are kept, so that a glyph on a tile is a tile with the
+    /// glyph cut out of it.  Where they are all of about one shade, all are
+    /// kept, so that a picture in one color keeps its shape.
+    pub fn to_mask(&self) -> Mask {
+        let lum = |p: &[u8; 4]| {
+            (u32::from(p[0]) * 77 + u32::from(p[1]) * 150 + u32::from(p[2]) * 29) >> 8
+        };
+        let px: Vec<Option<u32>> = self
+            .pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|p| (p[3] >= 128).then(|| lum(p)))
+            .collect();
+        let shades = px.iter().flatten();
+        let spread = shades.clone().max().unwrap_or(&0) - shades.clone().min().unwrap_or(&0);
+        let dark_max = if spread < 32 {
+            255
+        } else {
+            let mut hist = [0u32; 256];
+            for &l in shades {
+                hist[l as usize] += 1;
+            }
+            otsu(&hist)
+        };
+        let mut alpha = vec![0u8; px.len().div_ceil(2)];
+        for (i, l) in px.iter().enumerate() {
+            if l.is_some_and(|l| l <= dark_max) {
+                alpha[i / 2] |= if i % 2 == 0 { 0xF0 } else { 0x0F };
+            }
+        }
+        Mask {
+            width: self.width,
+            height: self.height,
+            alpha: alpha.into(),
+        }
+    }
+}
+
+/// The shade that splits a histogram of shades into two classes with the
+/// most variance between them: the darkest shade of the dark class.
+fn otsu(hist: &[u32; 256]) -> u32 {
+    let total: u64 = hist.iter().map(|&n| u64::from(n)).sum();
+    let sum: u64 = hist
+        .iter()
+        .enumerate()
+        .map(|(l, &n)| l as u64 * u64::from(n))
+        .sum();
+    let (mut best, mut best_var) = (0, 0u128);
+    let (mut n_dark, mut sum_dark) = (0u64, 0u64);
+    for (l, &n) in hist.iter().enumerate() {
+        n_dark += u64::from(n);
+        sum_dark += l as u64 * u64::from(n);
+        let n_light = total - n_dark;
+        if n_dark == 0 || n_light == 0 {
+            continue;
+        }
+        // The variance between the classes, times total squared: the
+        // classes' sizes times the square of their means' difference.
+        let diff = (sum_dark * n_light).abs_diff((sum - sum_dark) * n_dark);
+        let var = u128::from(diff) * u128::from(diff) / (u128::from(n_dark) * u128::from(n_light));
+        if var > best_var {
+            (best, best_var) = (l as u32, var);
+        }
+    }
+    best
 }
 
 #[cfg(test)]
@@ -201,5 +273,21 @@ mod tests {
         }
         .fit(1, 1);
         assert_eq!(&edge.pixels[..], &[90, 60, 30, 127]);
+    }
+
+    #[test]
+    fn a_mask_keeps_the_darker_shade_or_a_lone_shade() {
+        let image = |px: &[[u8; 4]]| Image {
+            width: px.len() as u16,
+            height: 1,
+            pixels: px.concat().into(),
+        };
+        let (clear, blue, white) = ([0, 0, 0, 0], [0x2F, 0x80, 0xED, 255], [255; 4]);
+        // A white glyph on a blue tile: the tile is kept.
+        let tile = image(&[clear, blue, white, blue]).to_mask();
+        assert_eq!(&tile.alpha[..], &[0x0F, 0x0F]);
+        // A white glyph alone keeps its shape, edges and all.
+        let glyph = image(&[clear, white, [250, 250, 250, 200]]).to_mask();
+        assert_eq!(&glyph.alpha[..], &[0x0F, 0xF0]);
     }
 }

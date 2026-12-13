@@ -913,7 +913,7 @@ pub(crate) fn card_rect(th: &Theme, idx: usize) -> IRect {
 pub(crate) fn call_card(cx: &Cx, c: &mut Canvas, idx: usize, card: &Card) {
     let th = cx.th;
     let r = card_rect(th, idx);
-    let icon = th.icon(card.icon);
+    let icon = th.icon_fit(card.icon, r.h);
     if th.gray {
         // Stock gray layout: icon at the left, number then name, the timer
         // at the right of the first line.
@@ -930,7 +930,7 @@ pub(crate) fn call_card(cx: &Cx, c: &mut Canvas, idx: usize, card: &Card) {
             c.icon(
                 i,
                 ic.x + (ic.w - i.width()) / 2 + 1,
-                r.y + (th.line_h - i.height()) / 2,
+                r.y + ((th.line_h - i.height()) / 2).max(0),
                 th.fg,
             );
         }

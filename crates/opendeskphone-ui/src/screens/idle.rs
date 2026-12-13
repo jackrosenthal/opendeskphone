@@ -257,7 +257,8 @@ pub(crate) fn draw_tabs(cx: &Cx, c: &mut Canvas, x: i32) {
         } else {
             (th.px(14), th.px(9))
         };
-        let icon = th.icon(tab.icon);
+        // At least two rows clear above and below the icon.
+        let icon = th.icon_fit(tab.icon, r.h - 1 - 4);
         let icon_w = icon.map_or(0, |i| i.width() + 4);
         let label_w = r.w - inner - outer - icon_w;
         if label_w < f.width("\u{2026}") {

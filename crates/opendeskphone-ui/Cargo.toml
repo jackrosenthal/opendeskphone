@@ -34,6 +34,8 @@ png = "0.18"
 [build-dependencies]
 fontdue = "0.9"
 opendeskphone-svg = { path = "../opendeskphone-svg", features = ["text"] }
+# The mono skin's one-bit icons.
+png = "0.18"
 
 [dev-dependencies]
 # A clock the motion test stops, for the deadline it checks.
