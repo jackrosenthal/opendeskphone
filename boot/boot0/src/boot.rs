@@ -42,7 +42,7 @@ struct Start {
 /// Prints the banner with `version` (`major << 24 | minor << 16 | patch <<
 /// 8`), and boots.
 pub fn run<B: Board>(version: u32) -> ! {
-    B::puts("\nodp-smol boot0 ");
+    B::puts("\nodp boot0 ");
     let [major, minor, patch, _] = version.to_be_bytes();
     B::put_dec(major.into());
     for part in [minor, patch] {

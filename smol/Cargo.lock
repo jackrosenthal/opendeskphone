@@ -831,7 +831,6 @@ checksum = "2db634e07f552215f7a3572dc0a4d29760c637fcea5a8c18d2cc291f782c216c"
 dependencies = [
  "const-default",
  "critical-section",
- "linked_list_allocator",
  "rlsf",
 ]
 
@@ -1331,12 +1330,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
-name = "linked_list_allocator"
-version = "0.10.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2b23ac50abb8261cb38c6e2a7192d3302e0836dac1628f6a93b82b4fad185897"
-
-[[package]]
 name = "litrs"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1570,17 +1563,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "odp-smol-boot0"
-version = "3.4.0"
-dependencies = [
- "crc",
- "embedded-alloc",
- "embedded-storage",
- "lzma-turbo",
- "odp-smol-image",
-]
-
-[[package]]
 name = "odp-smol-ht5xx"
 version = "0.0.0"
 dependencies = [
@@ -1609,17 +1591,6 @@ dependencies = [
  "sha2 0.10.9",
  "toml",
  "tracing",
-]
-
-[[package]]
-name = "odp-smol-ht5xx-boot0"
-version = "0.0.0"
-dependencies = [
- "embedded-storage",
- "odp-smol-adm5120",
- "odp-smol-boot0",
- "opendeskphone-ht5xx-image",
- "toml",
 ]
 
 [[package]]

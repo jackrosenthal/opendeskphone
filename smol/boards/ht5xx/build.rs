@@ -114,7 +114,7 @@ fn boot0(out: &Path) {
     println!("cargo:rerun-if-changed={path}");
     let data = std::fs::read(&path).unwrap_or_else(|e| {
         panic!(
-            "{path}: {e}: build boot0 with `cargo build --release` in smol/boards/ht5xx-boot0, \
+            "{path}: {e}: build boot0 with `cargo build --release` in boot/ht5xx-boot0, \
              or point ODP_SMOL_BOOT0 at its ELF"
         )
     });

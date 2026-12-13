@@ -1,0 +1,25 @@
+# The loaders: one binary per board, each built from its directory, which
+# has the target, flags, and linker settings in its .cargo/config.toml and
+# the toolchain in its rust-toolchain.toml.  The board-independent crates
+# are in the root workspace, which tests them on the host.  The loaders
+# take their version from the root workspace; their build scripts pass it
+# on as ODP_VERSION.
+[workspace]
+resolver = "3"
+members = ["ht5xx-boot0"]
+exclude = ["boot0"]
+
+[workspace.package]
+edition = "2024"
+license = "GPL-2.0-or-later"
+authors = ["Jack Rosenthal <jack@rosenth.al>"]
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+debug = 1
+
+[profile.dev]
+panic = "abort"

@@ -28,6 +28,7 @@
 #   smol-<board>           odp-smol, the bare-metal firmware, for one board
 #                          (smol/boards/<board>): its ELF images, and its
 #                          update and install images
+#   <model>-boot0          the loader of one model (boot/): its ELF
 #   vinetic-dsp            the VINETIC-2ATA DSP firmware (dsp/vinetic):
 #                          pram.bin and dram.bin
 #   asterisk-modules       Asterisk with res_open_dpma, for the tests (x86-64)
@@ -44,9 +45,9 @@
 #   all                    everything a release ships, in one directory:
 #                          every EFF, the Wi-Fi adapter's firmware, and
 #                          every smol-<board>
-#   ci-cache-roots         the EFFs of the D40 thru D70 and every
-#                          smol-<board>: with the checks, the outputs whose
-#                          build closures CI's cache keeps
+#   ci-cache-roots         the EFFs of the D40 thru D70, every
+#                          smol-<board>, and every loader: with the checks,
+#                          the outputs whose build closures CI's cache keeps
 {
   pkgs,
   lib,
@@ -196,9 +197,21 @@ let
 
   vineticDsp = pkgs.callPackage ./vinetic-dsp.nix { };
 
+  boot = import ./boot.nix {
+    inherit lib;
+    inherit (pkgs)
+      stdenv
+      rust-bin
+      makeRustPlatform
+      symlinkJoin
+      removeReferencesTo
+      ;
+  };
+
   smol = lib.mapAttrs' (b: v: lib.nameValuePair "smol-${b}" v) (
     import ./smol.nix {
       inherit lib vineticDsp;
+      loaders = boot;
       inherit (workspace) opendeskphone-image;
       webCompact = web.override { compact = true; };
       inherit (pkgs)
@@ -289,7 +302,9 @@ in
       ]
       ++ lib.attrValues smol
     );
-    ci-cache-roots = farm "ci-cache-roots" (lib.attrValues image.effs ++ lib.attrValues smol);
+    ci-cache-roots = farm "ci-cache-roots" (
+      lib.attrValues image.effs ++ lib.attrValues smol ++ lib.attrValues boot
+    );
     default = image.effs.d60;
     inherit web;
     wifi-adapter = wifiAdapter;
@@ -297,6 +312,7 @@ in
   }
   // kernels
   // effs
+  // boot
   // smol
   // lib.optionalAttrs (apps != null) { inherit apps; };
 

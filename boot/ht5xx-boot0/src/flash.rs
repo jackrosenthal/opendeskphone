@@ -11,7 +11,7 @@ use embedded_storage::nor_flash::{
     ErrorType, MultiwriteNorFlash, NorFlash, NorFlashErrorKind, ReadNorFlash,
 };
 
-use odp_smol_boot0::Hal;
+use odp_boot0::Hal;
 
 use crate::Ht5xx;
 

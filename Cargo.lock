@@ -3593,6 +3593,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "odp-boot0"
+version = "3.4.0"
+dependencies = [
+ "crc",
+ "embedded-alloc",
+ "embedded-storage",
+ "lzma-turbo",
+ "odp-smol-image",
+]
+
+[[package]]
 name = "odp-smol-app"
 version = "3.4.0"
 dependencies = [
@@ -3626,17 +3637,6 @@ dependencies = [
  "opendeskphone-tls",
  "opendeskphone-web-services",
  "rustls",
-]
-
-[[package]]
-name = "odp-smol-boot0"
-version = "3.4.0"
-dependencies = [
- "crc",
- "embedded-alloc",
- "embedded-storage",
- "lzma-turbo",
- "odp-smol-image",
 ]
 
 [[package]]

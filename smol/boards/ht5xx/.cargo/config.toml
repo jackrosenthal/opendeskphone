@@ -19,5 +19,5 @@ json-target-spec = true
 # pram.bin and dram.bin, as `cargo run --release` in dsp/vinetic writes them.
 ODP_SMOL_DSP_DIR = { value = "../../../dsp/vinetic/target/firmware", relative = true }
 # boot0's ELF, which the golden image carries, as `cargo build --release`
-# in ../ht5xx-boot0 writes it.
-ODP_SMOL_BOOT0 = { value = "../../target/mipsel-adm5120-none/release/odp-smol-ht5xx-boot0", relative = true }
+# in boot/ht5xx-boot0 writes it.
+ODP_SMOL_BOOT0 = { value = "../../../boot/target/mipsel-adm5120-none/release/odp-ht5xx-boot0", relative = true }

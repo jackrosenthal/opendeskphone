@@ -8,8 +8,8 @@ mod start;
 use core::arch::asm;
 use core::ops::Range;
 
+use odp_boot0::{Board, FlashError, Golden, Hal, Payload};
 use odp_smol_adm5120::{cache, cp0, reset, timer, uart, watchdog};
-use odp_smol_boot0::{Board, FlashError, Golden, Hal, Payload};
 use opendeskphone_ht5xx_image::{
     FLASH_IDS, GOLDEN_OFFSET, GOLDEN_SIZE, MODEL, SLOT_SIZE, SLOTS, factory, gs, uimage,
 };
@@ -162,7 +162,7 @@ extern "C" fn boot0_main() -> ! {
     watchdog::arm(WATCHDOG_GPIO);
     uart::init_polled();
     // From the identification block (see opendeskphone_ht5xx_image::boot0).
-    odp_smol_boot0::run::<Ht5xx>(start::id_version())
+    odp_boot0::run::<Ht5xx>(start::id_version())
 }
 
 #[unsafe(no_mangle)]
@@ -192,5 +192,5 @@ extern "C" fn boot0_exception() -> ! {
 
 #[panic_handler]
 fn panic(info: &core::panic::PanicInfo) -> ! {
-    odp_smol_boot0::panic::<Ht5xx>(info)
+    odp_boot0::panic::<Ht5xx>(info)
 }

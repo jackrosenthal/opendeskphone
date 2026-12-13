@@ -8,7 +8,7 @@ boot0 is the first stage of the HT5xx boards (the Grandstream HT502, HT503, GXW4
 cargo build --release --features ht502
 ```
 
-builds `odp-smol-ht5xx-boot0` for the HT502, which the board build (`smol/boards/ht5xx`) with the same feature embeds in the golden image and the application as a boot sector image (see [Image](#image)).  The features `ht502`, `ht503`, `gxw4004`, and `gxw4008` choose the model.  Build boot0 before the board.
+builds `odp-ht5xx-boot0` for the HT502, which the board build (`smol/boards/ht5xx`) with the same feature embeds in the golden image and the application as a boot sector image (see [Image](#image)).  The features `ht502`, `ht503`, `gxw4004`, and `gxw4008` choose the model.  Build boot0 before the board.
 
 ## Boot
 
@@ -32,7 +32,7 @@ A power cut during the half-second write leaves a board that does not boot.
 The console is J2 at 115200 8N1.  Without a bootable slot, boot0 prints:
 
 ```
-odp-smol boot0 3.4.0
+odp boot0 3.4.0
 no bootable slot
 loading ADM5120 Linux Kernel(2.4.31)
 1830912 bytes at 0x80002000 in 1274 ms

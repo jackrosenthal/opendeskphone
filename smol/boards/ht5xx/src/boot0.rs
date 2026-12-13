@@ -1,4 +1,4 @@
-//! Writes boot0 (`smol/boards/ht5xx-boot0`) to the boot sector: over stock
+//! Writes boot0 (`boot/ht5xx-boot0`) to the boot sector: over stock
 //! U-Boot from the golden image ([`install`]), and over boot0 with other
 //! code from a confirmed slot ([`upgrade`]).
 

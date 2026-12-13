@@ -1,7 +1,7 @@
 # The ADM5120's core is a MIPS 4Kc, MIPS32 Release 1, which the builtin
 # mipsel-unknown-none target (MIPS32 Release 2) does not describe.
 [build]
-target = "../../chips/adm5120/mipsel-adm5120-none.json"
+target = "../../smol/chips/adm5120/mipsel-adm5120-none.json"
 
 [unstable]
 build-std = ["core", "alloc"]

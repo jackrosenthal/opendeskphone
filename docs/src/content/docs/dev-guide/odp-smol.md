@@ -18,11 +18,9 @@ The application is in the shared `opendeskphone-*` crates, e.g., `opendeskphone-
 | `crates/odp-smol-net` | The IPv4 network stack on smoltcp, with DHCP, DNS, mDNS, and SNTP |
 | `crates/odp-smol-nvram` | The settings store's records on NOR flash |
 | `crates/odp-smol-image` | The A/B slot format, slot choice, and updater |
-| `crates/odp-smol-boot0` | The board-independent part of boot0: slot and golden image boot, and recovery over XMODEM |
 | `crates/odp-smol-sim` | The firmware on the host, with simulated lines, for tests |
 | `smol/chips/adm5120` | The ADM5120 SoC |
 | `smol/boards/ht5xx` | The HT5xx board's drivers and firmware binaries |
-| `smol/boards/ht5xx-boot0` | boot0, the first stage |
 
 ## Images
 
@@ -35,7 +33,7 @@ The board crate builds two programs:
 
 `ht502fw.bin` is a stock update bundle that holds both programs, each compressed with LZMA.  Stock firmware installs the golden image, and the application in slot A, from `ht502fw.bin`; odp-smol installs the application in a slot, and the golden image (see [Updates](#updates)).
 
-boot0 (`smol/boards/ht5xx-boot0`) is the first stage, which replaces stock U-Boot in the boot sector and starts the newest good slot.  The golden image and the application carry boot0.
+boot0 is the first stage, which replaces stock U-Boot in the boot sector and starts the newest good slot.  The golden image and the application carry boot0.  Open Desk Phone's loaders are in `boot/`: boot0 is `boot/ht5xx-boot0`, on the board-independent `boot/boot0` (slot and golden image boot, and recovery over XMODEM).
 
 ## Prerequisites
 
@@ -64,21 +62,23 @@ Without `web/dist-compact`, the firmware serves a placeholder page.  `ODP_COMPAC
 Then build boot0 and the firmware:
 
 ```sh
-cd smol/boards/ht5xx-boot0
+cd boot/ht5xx-boot0
 cargo build --release --features ht502
-cd ../ht5xx
+cd ../../smol/boards/ht5xx
 cargo build --release --features ht502
 ```
 
 `ODP_SMOL_DSP_DIR` points the build at another directory holding `pram.bin` and `dram.bin`, and `ODP_SMOL_BOOT0` at another boot0 ELF.
 
-Nix builds boot0, the programs, and `ht502fw.bin`:
+Nix builds the programs and `ht502fw.bin`, with boot0 from `ht502-boot0`:
 
 ```sh
 nix build .#smol-ht502
 ls result/
-# ht502fw.bin  odp-smol-ht502.elf  odp-smol-ht502-golden.elf  odp-smol-ht502-boot0.elf
+# ht502fw.bin  odp-smol-ht502.elf  odp-smol-ht502-golden.elf
 ```
+
+`nix build .#ht502-boot0` builds boot0 alone, as `odp-ht502-boot0.elf`.
 
 `smol-ht503`, `smol-gxw4004`, and `smol-gxw4008` build the other models.
 
@@ -133,4 +133,4 @@ The ATA sends the events with every codec, when the far end's SDP lists event 12
 
 - **A bad slot:** boot0 starts the other slot, or the golden image, which serves the recovery web interface.
 - **A damaged golden image:** install `ht502fw.bin` from the application.
-- **A bad golden image and no good slot:** see [boot0's README](https://github.com/jackrosenthal/opendeskphone/blob/main/smol/boards/ht5xx-boot0/README.md), which covers recovery over the console.
+- **A bad golden image and no good slot:** see [boot0's README](https://github.com/jackrosenthal/opendeskphone/blob/main/boot/ht5xx-boot0/README.md), which covers recovery over the console.

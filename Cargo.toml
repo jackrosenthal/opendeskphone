@@ -52,11 +52,13 @@ members = [
     # host.  The SoC support and the firmware binaries are the workspace in
     # smol/.
     "crates/odp-smol-app",
-    "crates/odp-smol-boot0",
     "crates/odp-smol-image",
     "crates/odp-smol-net",
     "crates/odp-smol-nvram",
     "crates/odp-smol-sim",
+    # The loaders' board-independent crates, which build and test on the
+    # host.  The loaders are the workspace in boot/.
+    "boot/boot0",
     # The DPMA module for Asterisk, its libraries, its test suites, and its
     # own `cargo xtask` (open-dpma/README.md).  dpma-sys reads the headers of an
     # Asterisk source tree, so dpma-sys, dpma-ast, and res_open_dpma build
@@ -70,7 +72,7 @@ members = [
     "open-dpma/tests",
     "open-dpma/tools",
 ]
-exclude = ["apps", "dsp", "smol", "wifi-adapter"]
+exclude = ["apps", "boot", "dsp", "smol", "wifi-adapter"]
 
 [workspace.package]
 version = "3.4.0"

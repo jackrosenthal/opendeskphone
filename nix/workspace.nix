@@ -49,6 +49,12 @@ let
       (root + "/assets")
       # Line coefficients, read by opendeskphone-vinetic's tests.
       (root + "/dsp/vinetic/bbd")
+      # The loaders' board-independent crates, which are members (boot/).
+      (lib.fileset.unions (
+        map (m: root + "/${m}") (
+          lib.filter (lib.hasPrefix "boot/") (lib.importTOML (root + "/Cargo.toml")).workspace.members
+        )
+      ))
     ];
   };
   version = (lib.importTOML (root + "/Cargo.toml")).workspace.package.version;

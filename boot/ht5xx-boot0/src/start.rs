@@ -9,7 +9,7 @@ use core::arch::global_asm;
 use opendeskphone_ht5xx_image::boot0::{LEN, MAGIC, VERSION};
 
 const fn version() -> u32 {
-    let v = env!("ODP_SMOL_VERSION").as_bytes();
+    let v = env!("ODP_VERSION").as_bytes();
     let (mut word, mut field, mut i) = (0u32, 0u32, 0);
     while i < v.len() {
         if v[i] == b'.' {

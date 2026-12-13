@@ -1,14 +1,14 @@
 [package]
-name = "odp-smol-ht5xx-boot0"
-description = "odp-smol: the first stage of the HT5xx boards, at the flash reset vector"
+name = "odp-ht5xx-boot0"
+description = "Open Desk Phone: the first stage of the HT5xx boards, at the flash reset vector"
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
 publish = false
-default-run = "odp-smol-ht5xx-boot0"
+default-run = "odp-ht5xx-boot0"
 
 [[bin]]
-name = "odp-smol-ht5xx-boot0"
+name = "odp-ht5xx-boot0"
 test = false
 bench = false
 
@@ -21,9 +21,9 @@ gxw4008 = ["opendeskphone-ht5xx-image/gxw4008"]
 
 [dependencies]
 embedded-storage = "0.3.1"
-odp-smol-adm5120 = { path = "../../chips/adm5120", default-features = false }
-odp-smol-boot0 = { path = "../../../crates/odp-smol-boot0" }
-opendeskphone-ht5xx-image = { path = "../../../crates/opendeskphone-ht5xx-image", default-features = false }
+odp-smol-adm5120 = { path = "../../smol/chips/adm5120", default-features = false }
+odp-boot0 = { path = "../boot0" }
+opendeskphone-ht5xx-image = { path = "../../crates/opendeskphone-ht5xx-image", default-features = false }
 
 [build-dependencies]
 toml = { version = "1.2", default-features = false, features = ["std", "parse", "serde"] }

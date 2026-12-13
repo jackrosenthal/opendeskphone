@@ -16,6 +16,7 @@
   opendeskphone-image,
   vineticDsp,
   webCompact,
+  loaders,
 }:
 let
   root = ../.;
@@ -23,20 +24,16 @@ let
   # A model's build: the board directory under smol/boards/ (which sets the
   # target and the toolchain), the Cargo features, the crates in build
   # order with their binaries (each by the name it is installed under, as
-  # $out/<name>.elf), and the commands that make the images in $out from
-  # the ELFs.
+  # $out/<name>.elf), the ELF of the loader its images carry, and the
+  # commands that make the images in $out from the ELFs.
   #
-  # The HT5xx models share one board crate and one boot0 crate; the
-  # model's feature chooses the model.
+  # The HT5xx models share one board crate; the model's feature chooses the
+  # model.
   ht5xx = model: {
     boardDir = "ht5xx";
     features = [ model ];
-    # The golden image carries boot0.
+    boot0 = "${loaders."${model}-boot0"}/odp-${model}-boot0.elf";
     crates = [
-      {
-        dir = "ht5xx-boot0";
-        bins."odp-smol-ht5xx-boot0" = "odp-smol-${model}-boot0";
-      }
       {
         dir = "ht5xx";
         bins = {
@@ -113,6 +110,7 @@ let
     {
       boardDir,
       features,
+      boot0,
       crates,
       images,
     }:
@@ -167,6 +165,8 @@ let
       ];
       # The DSP image the VINETIC boards embed.
       ODP_SMOL_DSP_DIR = vineticDsp;
+      # The loader the golden image and the application carry.
+      ODP_SMOL_BOOT0 = boot0;
       # The web interface the boards serve.
       ODP_COMPACT_WEB_DIST = webCompact;
       hardeningDisable = [ "all" ];

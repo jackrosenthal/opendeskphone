@@ -8,9 +8,9 @@ fn main() {
     version(&dir);
 }
 
-/// Passes the root workspace's version on as `ODP_SMOL_VERSION`.
+/// Passes the root workspace's version on as `ODP_VERSION`.
 fn version(dir: &str) {
-    let root = Path::new(dir).join("../../../Cargo.toml");
+    let root = Path::new(dir).join("../../Cargo.toml");
     println!("cargo:rerun-if-changed={}", root.display());
     let manifest: toml::Table = std::fs::read_to_string(&root)
         .unwrap_or_else(|e| panic!("{}: {e}", root.display()))
@@ -19,5 +19,5 @@ fn version(dir: &str) {
     let version = manifest["workspace"]["package"]["version"]
         .as_str()
         .unwrap();
-    println!("cargo:rustc-env=ODP_SMOL_VERSION={version}");
+    println!("cargo:rustc-env=ODP_VERSION={version}");
 }
