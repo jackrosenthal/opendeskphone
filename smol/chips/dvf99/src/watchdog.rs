@@ -29,9 +29,16 @@ pub enum Period {
     S1000 = 3,
 }
 
-/// Sets the slow clock to 32768 Hz and starts the watchdog; returns
-/// whether the watchdog runs.
+/// Sets the slow clock to 32768 Hz and runs the watchdog with `period`:
+/// starts a stopped watchdog, or feeds a running one before changing its
+/// clock and period.  Returns whether the watchdog runs.
 pub fn start(period: Period) -> bool {
+    if running() {
+        feed();
+        cmu::set_slow_clock(SLOW_HZ);
+        regs::write16(CTRL, period as u16 | CTRL_EN);
+        return true;
+    }
     cmu::set_slow_clock(SLOW_HZ);
     regs::write16(CTRL, period as u16);
     for _ in 0..100 {
