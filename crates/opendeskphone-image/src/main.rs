@@ -40,11 +40,23 @@
 //! opendeskphone-image d80 package --boot boot.img --recovery recovery.img --rootfs rootfs.squashfs --update-binary update-binary --version 3_1_0 --out 3_1_0_D80_firmware.zip
 //! opendeskphone-image eff pack 3_1_0_D80_firmware.zip 3_1_0_D80_firmware.eff --model D80 --version 3_1_0
 //! ```
+//!
+//! Models newer than these take the Open Desk Phone OTA package (the
+//! `opendeskphone-ota` crate), built from images and their targets:
+//!
+//! ```text
+//! opendeskphone-image package --model B10 --version 3.4.0 \
+//!     --image kernel.uimage partition:kernel:slotted kernel.uimage \
+//!     --image rootfs.squashfs volume:rootfs:slotted rootfs.squashfs \
+//!     --image recovery.uimage partition:recovery recovery.uimage \
+//!     --out 3_4_0_B10_firmware.zip
+//! ```
 
 mod d80;
 mod date;
 mod ht5xx;
 mod kernel;
+mod package;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use eff::envelope::{self, EffHeader};
@@ -97,6 +109,8 @@ enum Cmd {
     /// The Grandstream HT5xx family's images: <stem>fw.bin
     #[command(subcommand)]
     Ht5xx(ht5xx::Ht5xxCmd),
+    /// Images and their targets -> Open Desk Phone OTA package (zip)
+    Package(package::Package),
 }
 
 #[derive(Subcommand)]
@@ -774,6 +788,7 @@ fn main() {
         Cmd::Image(c) => image_cmd(c),
         Cmd::D80(c) => d80_cmd(c),
         Cmd::Ht5xx(c) => ht5xx::run(c),
+        Cmd::Package(p) => package::run(p),
     };
     if let Err(e) = res {
         eprintln!("error: {e}");

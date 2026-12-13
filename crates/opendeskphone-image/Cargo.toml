@@ -16,7 +16,9 @@ miniz_oxide = "0.9"
 object = { version = "0.40", default-features = false, features = ["read_core", "elf", "std"] }
 opendeskphone-ht5xx-image = { path = "../opendeskphone-ht5xx-image" }
 odp-smol-image = { path = "../odp-smol-image" }
+opendeskphone-ota = { path = "../opendeskphone-ota" }
 opendeskphone-recovery = { path = "../opendeskphone-recovery" }
+opendeskphone-state = { path = "../opendeskphone-state", default-features = false, features = ["std"] }
 sha1 = "0.11"
 
 [dev-dependencies]

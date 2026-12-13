@@ -266,6 +266,91 @@ fn d80_images_carry_a_zip() {
 }
 
 #[test]
+fn ota_package() {
+    use opendeskphone_ota::proto::{Image, Loader, Manifest, Partition, Volume};
+    use opendeskphone_ota::{Error, Handler, ImageReader, Target};
+    use std::io::Read;
+
+    #[derive(Default)]
+    struct Collect {
+        manifest: Manifest,
+        images: Vec<Vec<u8>>,
+    }
+    impl Handler for Collect {
+        fn manifest(&mut self, manifest: &Manifest) -> Result<(), Error> {
+            self.manifest = manifest.clone();
+            Ok(())
+        }
+        fn image(&mut self, _: &Image, data: &mut ImageReader<'_>) -> Result<(), Error> {
+            let mut image = Vec::new();
+            data.read_to_end(&mut image)?;
+            self.images.push(image);
+            Ok(())
+        }
+    }
+
+    let s = Scratch::new("package");
+    std::fs::write(s.path("k"), b"kernel".repeat(1000)).unwrap();
+    std::fs::write(s.path("r"), b"rootfs").unwrap();
+    let image = |entry: &'static str, target: &'static str, file| ["--image", entry, target, file];
+    let (k, r) = (s.path("k"), s.path("r"));
+    let mut args = vec![
+        "package",
+        "--model",
+        "B10",
+        "--model",
+        "B20",
+        "--version",
+        "3.4.0",
+        "--min-loader",
+        "1.0.0",
+    ];
+    args.extend(image("kernel.uimage", "partition:kernel:slotted", &k));
+    args.extend(image("rootfs.squashfs", "volume:rootfs", &r));
+    args.extend(image("loader.bin", "loader", &r));
+    let out = s.path("p.zip");
+    args.extend(["--out", &out]);
+    ok(&args);
+
+    let mut c = Collect::default();
+    opendeskphone_ota::read(std::fs::File::open(&out).unwrap(), &mut c).unwrap();
+    let m = &c.manifest;
+    assert_eq!((m.version.major, m.version.minor), (3, 4));
+    assert_eq!(m.min_loader.major, 1);
+    assert_eq!(m.models[1].name, "B20");
+    let targets: Vec<Target> = m.images.iter().map(|i| i.target.clone().unwrap()).collect();
+    let partition = Partition {
+        name: "kernel".into(),
+        slotted: true,
+        ..Default::default()
+    };
+    let volume = Volume {
+        name: "rootfs".into(),
+        ..Default::default()
+    };
+    assert_eq!(
+        targets,
+        [partition.into(), volume.into(), Loader::default().into()]
+    );
+    assert_eq!(c.images[0], b"kernel".repeat(1000));
+
+    let (success, text) = tool(&[
+        "package",
+        "--model",
+        "B10",
+        "--version",
+        "3.4.0",
+        "--image",
+        "a",
+        "volume",
+        &r,
+        "--out",
+        &out,
+    ]);
+    assert!(!success && text.contains("bad target"), "{text}");
+}
+
+#[test]
 fn refusals() {
     let s = Scratch::new("refuse");
     std::fs::write(s.path("big"), fake_zimage(0x200000)).unwrap();

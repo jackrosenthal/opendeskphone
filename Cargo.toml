@@ -27,6 +27,7 @@ members = [
     "crates/opendeskphone-logs",
     "crates/opendeskphone-media",
     "crates/opendeskphone-net",
+    "crates/opendeskphone-ota",
     "crates/opendeskphone-platform",
     "crates/opendeskphone-prompts",
     "crates/opendeskphone-recovery",

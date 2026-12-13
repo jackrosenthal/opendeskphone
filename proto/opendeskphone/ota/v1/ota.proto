@@ -1,0 +1,61 @@
+syntax = "proto3";
+
+package opendeskphone.ota.v1;
+
+// The manifest of an Open Desk Phone OTA package: the first entry,
+// `manifest.binpb`, of a zip file whose other entries are the images, in the
+// order of `images`.  Fields are added, never renumbered.  A reader refuses a
+// package with an image whose target the reader does not know.
+message Manifest {
+  // Models the package installs on, e.g., "B10".
+  repeated Model models = 1;
+  // The firmware version; for a loader package, the loader's version.
+  Version version = 2;
+  repeated Image images = 3;
+  // The oldest boot loader the images run on; the updater refuses the
+  // package when the running loader is older.  Unset: any loader.
+  Version min_loader = 4;
+}
+
+message Model {
+  string name = 1;
+}
+
+message Version {
+  uint32 major = 1;
+  uint32 minor = 2;
+  uint32 patch = 3;
+}
+
+message Image {
+  // The zip entry that holds the image.
+  string entry = 1;
+  // Bytes of the image, uncompressed.
+  uint64 size = 2;
+  // SHA-256 of the uncompressed image.
+  bytes sha256 = 3;
+  oneof target {
+    Partition partition = 4;
+    Volume volume = 5;
+    Loader loader = 6;
+  }
+}
+
+// A raw MTD partition, found by name.  With `slotted`, the partition of the
+// slot being installed: `<name>_a` or `<name>_b`.
+message Partition {
+  string name = 1;
+  bool slotted = 2;
+}
+
+// A UBI volume, found by name and replaced in one volume update.  With
+// `slotted`, the volume of the slot being installed: `<name>_a` or
+// `<name>_b`.
+message Volume {
+  string name = 1;
+  bool slotted = 2;
+}
+
+// The boot loader, written into the loader partition behind the device's
+// boot header and preloader.  Only a loader package carries one.
+message Loader {}
