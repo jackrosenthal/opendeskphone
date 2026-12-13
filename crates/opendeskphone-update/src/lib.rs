@@ -45,6 +45,7 @@
 
 pub mod bank;
 pub mod boot2;
+mod chunks;
 pub mod ctrl;
 #[cfg(feature = "d80")]
 pub mod d80;
@@ -63,6 +64,7 @@ mod memnand;
 mod tests;
 
 pub use bank::Bank;
+pub use chunks::ChunkReader;
 pub use ctrl::{Replication, replication_for};
 pub use error::{Result, UpdateError};
 pub use inspect::{BankStatus, Status, inspect, verify_bank};

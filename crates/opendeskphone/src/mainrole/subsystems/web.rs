@@ -78,29 +78,6 @@ fn inspect(path: &std::path::Path) -> std::io::Result<FirmwareInfo> {
 /// upload costs the spare bank's old contents and nothing else.
 struct FlashFirmwareSink(super::system::Flash);
 
-/// The upload's bytes on their way to the updater's thread.
-struct ChunkReader {
-    rx: std::sync::mpsc::Receiver<Vec<u8>>,
-    chunk: Vec<u8>,
-    pos: usize,
-}
-
-impl std::io::Read for ChunkReader {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        while self.pos == self.chunk.len() {
-            match self.rx.recv() {
-                Ok(chunk) => (self.chunk, self.pos) = (chunk, 0),
-                // The upload ended (or was abandoned): end of the stream.
-                Err(_) => return Ok(0),
-            }
-        }
-        let n = buf.len().min(self.chunk.len() - self.pos);
-        buf[..n].copy_from_slice(&self.chunk[self.pos..self.pos + n]);
-        self.pos += n;
-        Ok(n)
-    }
-}
-
 struct FlashUpload {
     tx: Option<std::sync::mpsc::SyncSender<Vec<u8>>>,
     worker: Option<std::thread::JoinHandle<Result<opendeskphone_update::Staged, String>>>,
@@ -147,11 +124,9 @@ impl FirmwareSink for FlashFirmwareSink {
                     &flash.own_dir,
                 )
                 .store(flash.store.clone())
-                .stage_eff(ChunkReader {
-                    rx,
-                    chunk: Vec::new(),
-                    pos: 0,
-                })
+                .stage_eff(opendeskphone_update::ChunkReader::new(move || {
+                    rx.recv().ok()
+                }))
                 .map_err(|e| e.to_string())
             })?;
         Ok(Box::new(FlashUpload {
