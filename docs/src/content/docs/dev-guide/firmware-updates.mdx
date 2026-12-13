@@ -123,6 +123,8 @@ An installation from a slot writes the slot not running; from the recovery syste
 
 A loader package, such as `1_0_0_EDGE_B_loader.zip`, replaces `edge-b-boot0` in NAND block 0.  The updater writes the loader only from a confirmed slot, and writes the previous block 0 back when the new block does not read back.  `dphone update install` refuses loader packages; the web interface installs them through the main role, which feeds the watchdog just before the erase.
 
+`dphone update status` shows the slot running, each slot's version and whether its kernel passes the boot loader's checks, and what the boot loader starts next.  The bank commands, `switch-bank`, `abandon`, `arm-trial`, and `write-userdata`, refuse to run on an Edge B.
+
 ## Bank management
 
 The Digium D40 thru D70 have two firmware banks, A and B.  The Digium D80 utilizes the original partition layout from the stock Android system, and has only a single bank.

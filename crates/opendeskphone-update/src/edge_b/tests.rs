@@ -2,7 +2,7 @@ use std::cell::RefCell;
 use std::io::Cursor;
 use std::rc::Rc;
 
-use odp_edge_b_boot::image::uimage::{self, Header};
+use odp_edge_b_boot::image::uimage::{self, HEADER_LEN, Header};
 use odp_edge_b_boot::layout::{BLOCK, BOOTENV, LOADER, RECOVERY};
 use odp_edge_b_boot::{Env, Slot, block0, policy, store};
 use opendeskphone_hal::Mtd;
@@ -33,7 +33,7 @@ fn kernel(len: usize, seed: u8) -> Vec<u8> {
         size: len as u32,
         load: 0xcc00_0040,
         entry: 0xcc00_0040,
-        data_crc: 0,
+        data_crc: uimage::data_crc(&data),
         os: uimage::OS_LINUX,
         arch: uimage::ARCH_ARM,
         kind: uimage::TYPE_KERNEL,
@@ -562,4 +562,30 @@ fn an_edge_b_updates_only_under_its_loader() {
     assert!(matches!(r, Err(UpdateError::Refused(_))), "{r:?}");
     assert_eq!(get_env(&mut nand), before);
     assert_eq!(running(Model::D60, GOOD_A), None);
+}
+
+#[test]
+fn status_follows_the_loader() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut nand = phone();
+    updater(&mut nand, GOOD_A, dir.path())
+        .install_eff(&firmware(&images())[..])
+        .unwrap();
+    let s = status(&mut nand).unwrap();
+    assert!(s.valid);
+    assert_eq!(s.slots[0].version.as_deref(), Some("3.3.0"));
+    assert!(s.slots[0].kernel.is_err());
+    assert_eq!(s.slots[1].version.as_deref(), Some("3.4.0"));
+    assert_eq!(s.slots[1].kernel, Ok(()));
+    assert_eq!(
+        (s.next.target, s.next.mode, s.next.bootcount),
+        (policy::Target::Slot(Slot::B), policy::Mode::Trial, 1)
+    );
+
+    let mut kernel = nand.contents(Slot::B.partition().name);
+    kernel[HEADER_LEN] ^= 1;
+    nand.load(Slot::B.partition().name, &kernel);
+    let s = status(&mut nand).unwrap();
+    assert!(s.slots[1].kernel.is_err());
+    assert_eq!(s.next.target, policy::Target::Recovery);
 }

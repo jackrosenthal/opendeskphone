@@ -27,7 +27,7 @@ mod tests;
 
 use std::io::Read;
 
-use odp_edge_b_boot::{Slot, policy};
+pub use odp_edge_b_boot::{Slot, policy};
 use opendeskphone_hal::Mtd;
 use opendeskphone_state::{Bank, Family, Model, UpdatePhase};
 use semver::Version;
@@ -35,7 +35,7 @@ use semver::Version;
 pub use boot::{Boot, Running};
 pub use loader::{LoaderHost, ProcessHost};
 pub use package::Written;
-pub use state::{confirm, request_recovery, seed_state};
+pub use state::{SlotStatus, Status, confirm, request_recovery, seed_state, status};
 
 use crate::error::{Result, UpdateError};
 use crate::install::Target;

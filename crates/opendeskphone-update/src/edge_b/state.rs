@@ -1,8 +1,10 @@
 //! The boot state in `bootenv`, as Linux reads and saves it.
 
+use odp_edge_b_boot::image::{self, HEADER_LEN, Header, Kind};
 use odp_edge_b_boot::layout::BOOTENV;
-use odp_edge_b_boot::{Env, Loaded, SaveError, policy, store};
-use opendeskphone_hal::{Mtd, MtdPartition};
+use odp_edge_b_boot::policy::Decision;
+use odp_edge_b_boot::{Env, Loaded, SaveError, Slot, policy, store};
+use opendeskphone_hal::{Mtd, MtdPartition, read_skip_bad};
 use opendeskphone_state::{Store, TrialBoot, Update};
 
 use super::{Boot, Running, bank};
@@ -106,4 +108,61 @@ pub fn seed_state(store: &Store, mtd: &mut dyn Mtd, running: &Running) {
         u.running_bank = running.boot.slot().map(bank);
         u.trial = trial;
     });
+}
+
+/// A slot as the loader sees it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SlotStatus {
+    pub slot: Slot,
+    /// `None` when the boot state marks the slot invalid.
+    pub version: Option<String>,
+    /// Why the loader would not start the slot's kernel.
+    pub kernel: std::result::Result<(), String>,
+}
+
+/// The boot state, and what the loader starts next.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Status {
+    /// `false` when neither copy of the boot state is valid, so the loader
+    /// starts from its defaults.
+    pub valid: bool,
+    pub slots: [SlotStatus; 2],
+    pub next: Decision,
+}
+
+pub fn status(mtd: &mut dyn Mtd) -> Result<Status> {
+    let env = BootState::open(mtd)?.loaded.env;
+    let slots = [Slot::A, Slot::B].map(|slot| SlotStatus {
+        slot,
+        version: env
+            .as_ref()
+            .and_then(|e| policy::version(e, slot))
+            .map(|v| String::from_utf8_lossy(v).into_owned()),
+        kernel: kernel(mtd, slot),
+    });
+    let next = policy::decide(env.as_ref(), |s| slots[s as usize].kernel.is_ok());
+    Ok(Status {
+        valid: env.is_some(),
+        slots,
+        next,
+    })
+}
+
+/// The loader's checks of the kernel in `slot`: the header, the kind of
+/// image, and the data's CRC.
+fn kernel(mtd: &mut dyn Mtd, slot: Slot) -> std::result::Result<(), String> {
+    let mut part = mtd.open(slot.partition().name).map_err(|e| e.to_string())?;
+    let mut head = [0; HEADER_LEN];
+    read_skip_bad(part.as_mut(), 0, &mut head).map_err(|e| e.to_string())?;
+    let h = Header::parse(&head).map_err(|e| e.to_string())?;
+    if image::kind(&h) != Some(Kind::Kernel) {
+        return Err("not a kernel the loader starts".into());
+    }
+    let len = HEADER_LEN + h.size as usize;
+    if len as u64 > part.info().size {
+        return Err("larger than its partition".into());
+    }
+    let mut data = vec![0; len];
+    read_skip_bad(part.as_mut(), 0, &mut data).map_err(|e| e.to_string())?;
+    h.check(&data[HEADER_LEN..]).map_err(|e| e.to_string())
 }

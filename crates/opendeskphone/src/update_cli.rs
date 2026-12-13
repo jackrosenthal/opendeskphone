@@ -23,7 +23,8 @@ use std::path::{Path, PathBuf};
 use clap::Subcommand;
 use opendeskphone_hal::Mtd;
 use opendeskphone_hal::phone::PhoneMtd;
-use opendeskphone_update::{Bank, Options, Target, Updater, inspect, select_bank, trial};
+use opendeskphone_state::Family;
+use opendeskphone_update::{Bank, Options, Target, Updater, edge_b, inspect, select_bank, trial};
 
 /// Where `install` reads the image from.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,6 +53,9 @@ pub enum UpdateCommand {
     /// On a D80, which has no banks: what the next restart starts, the
     /// package left for the recovery, and what the recovery did with the
     /// last one.
+    ///
+    /// On an Edge B: the slot running, both slots, and what the loader starts
+    /// next.
     Status,
     /// Install an image into the bank that is not running, and select it
     ///
@@ -69,9 +73,9 @@ pub enum UpdateCommand {
     /// written to the recovery partition, and the next restart starts that
     /// recovery, which installs the package and restarts into it.
     Install {
-        /// The image: an EFF file, '-' for standard input, or an http://
-        /// or https:// URL (the server's certificate is not checked; the
-        /// image's own checksums are)
+        /// The image: an EFF file (on an Edge B, an OTA package), '-' for
+        /// standard input, or an http:// or https:// URL (the server's
+        /// certificate is not checked; the image's own checksums are)
         #[arg(value_name = "FILE|-|URL", value_parser = parse_source)]
         source: Source,
         /// The bank to write [default: the one that is not running]
@@ -132,6 +136,12 @@ fn model() -> Option<opendeskphone_state::Model> {
     crate::model::detect().map(|d| d.model.into())
 }
 
+fn known_model() -> Result<opendeskphone_state::Model, String> {
+    model().ok_or_else(|| {
+        "model unknown (no digium_board=, manufacturing data, or devicetree match)".to_string()
+    })
+}
+
 fn open_mtd() -> Result<PhoneMtd, String> {
     PhoneMtd::open().map_err(|e| format!("flash not available: {e}"))
 }
@@ -168,8 +178,12 @@ pub fn rollback_hook(record: &TrialRecord) -> std::io::Result<()> {
 }
 
 pub fn run(command: UpdateCommand) -> i32 {
+    let edge_b_model = model().filter(|m| m.family() == Family::EdgeB);
     let result = match command {
-        UpdateCommand::Status => status(),
+        UpdateCommand::Status => match edge_b_model {
+            Some(m) => status_edge_b(m),
+            None => status(),
+        },
         UpdateCommand::Install {
             source,
             bank,
@@ -182,6 +196,9 @@ pub fn run(command: UpdateCommand) -> i32 {
                 ..Options::default()
             },
         ),
+        _ if edge_b_model.is_some() => {
+            Err("not on an Edge B, whose loader picks the slot from its boot state".into())
+        }
         UpdateCommand::Abandon => abandon(),
         UpdateCommand::SwitchBank { bank } => switch_bank(bank),
         UpdateCommand::ArmTrial { return_to } => arm_trial(return_to),
@@ -270,6 +287,55 @@ fn status() -> Result<(), String> {
     Ok(())
 }
 
+/// An Edge B's slots, its boot state, and what its loader boots next.
+fn status_edge_b(model: opendeskphone_state::Model) -> Result<(), String> {
+    let mut mtd = open_mtd()?;
+    let running = edge_b::running(model, &cmdline());
+    crate::outln!(
+        "running:        {}",
+        match running.as_ref().map(|r| r.boot) {
+            Some(edge_b::Boot::Good(s)) => format!("slot {}", s.name()),
+            Some(edge_b::Boot::Trial(s)) => format!("slot {}, on trial", s.name()),
+            Some(edge_b::Boot::Recovery) => "recovery".into(),
+            Some(edge_b::Boot::Xmodem) => "a kernel received over XMODEM".into(),
+            None => "a kernel that edge-b-boot0 did not start".into(),
+        }
+    );
+    if let Some(v) = running.as_ref().and_then(|r| r.loader.as_ref()) {
+        crate::outln!("loader:         {v}");
+    }
+    let st = edge_b::status(&mut mtd).map_err(|e| e.to_string())?;
+    if !st.valid {
+        crate::outln!("boot state:     NONE valid; the loader starts from its defaults");
+    }
+    for s in &st.slots {
+        crate::outln!(
+            "slot {}:         {}; kernel {}",
+            s.slot.name(),
+            s.version.as_deref().unwrap_or("invalid"),
+            match &s.kernel {
+                Ok(()) => "loadable".to_string(),
+                Err(why) => format!("NOT loadable: {why}"),
+            }
+        );
+    }
+    let next = &st.next;
+    crate::outln!(
+        "next boot:      {}",
+        match (next.target, next.mode) {
+            (edge_b::policy::Target::Slot(s), edge_b::policy::Mode::Trial) => {
+                format!("slot {}, trial boot {}", s.name(), next.bootcount)
+            }
+            (edge_b::policy::Target::Slot(s), _) => format!("slot {}", s.name()),
+            (edge_b::policy::Target::Recovery, _) => "recovery".into(),
+        }
+    );
+    if let Some(s) = next.rollback {
+        crate::outln!("abandoned:      slot {}", s.name());
+    }
+    Ok(())
+}
+
 /// A D80 has no banks to report: one kernel and one root file system, on
 /// the eMMC, and a recovery that installs a package left for it.
 fn status_d80() -> Result<(), String> {
@@ -336,7 +402,7 @@ fn d80_places() -> opendeskphone_update::d80::Places {
 }
 
 fn switch_bank(bank: Bank) -> Result<(), String> {
-    let model = model().ok_or("model unknown (no digium_board= and no devicetree match)")?;
+    let model = known_model()?;
     let mut mtd = open_mtd()?;
     let _lock = opendeskphone_update::lock::acquire(&own_dir()).map_err(|e| e.to_string())?;
     select_bank(&mut mtd, model, bank).map_err(|e| e.to_string())?;
@@ -364,7 +430,7 @@ fn arm_trial(return_to: Option<Bank>) -> Result<(), String> {
 }
 
 fn abandon() -> Result<(), String> {
-    let model = model().ok_or("model unknown (no digium_board= and no devicetree match)")?;
+    let model = known_model()?;
     #[cfg(feature = "d80")]
     if model.is_touch() {
         if opendeskphone_update::d80::take_back(&d80_places(), &own_dir())
@@ -427,7 +493,7 @@ fn download(url: &str, pipe: opendeskphone_dpma::install::Pipe) -> Result<(), St
 }
 
 fn install(source: &Source, options: Options) -> Result<(), String> {
-    let model = model().ok_or("model unknown (no digium_board= and no devicetree match)")?;
+    let model = known_model()?;
     let mut mtd = update_flash(model)?;
     let mut last = String::new();
     let mut updater = Updater::new(mtd.as_mut(), model, &cmdline(), &own_dir())
