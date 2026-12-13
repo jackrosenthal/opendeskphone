@@ -30,20 +30,6 @@
 		clock-output-names = "hclk";
 	};
 
-	/*
-	 * Stands in for the CMU's slow clock divider (CMU 0x1c: enable bit 3,
-	 * divider minus one in bits 14:4, parent mainclk), which the CMU driver
-	 * does not provide.  The watchdog needs this clock at 32768 Hz, but the
-	 * divider keeps the rate and enable bit the boot loader left, so the
-	 * watchdog stays disabled until the CMU driver sets the divider.
-	 */
-	slowclk: clock-slow {
-		compatible = "fixed-clock";
-		#clock-cells = <0>;
-		clock-frequency = <32768>;
-		clock-output-names = "slowclk";
-	};
-
 	soc {
 		compatible = "simple-bus";
 		#address-cells = <1>;
@@ -217,10 +203,11 @@
 			compatible = "dspg,dvf99-wdt";
 			reg = <0x05700000 0x100>;
 			interrupts = <62 IRQ_TYPE_LEVEL_HIGH>;
-			clocks = <&slowclk>;
+			clocks = <&cmu DVF99_CLK_SLOW>;
+			assigned-clocks = <&cmu DVF99_CLK_SLOW>;
+			assigned-clock-rates = <32768>;
 			dspg,cmu = <&cmu>;
-			timeout-sec = <10>;
-			status = "disabled";
+			timeout-sec = <100>;
 		};
 
 		timer@5800000 {

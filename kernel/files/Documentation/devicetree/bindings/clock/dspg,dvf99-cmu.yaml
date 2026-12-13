@@ -10,8 +10,9 @@ maintainers:
   - Open Desk Phone contributors
 
 description:
-  The CMU gates the peripheral clocks, holds peripherals in reset, and
-  resets the system.  Clock and reset numbers are in
+  The CMU gates the peripheral clocks, divides the main clock into the slow
+  clock for the watchdog and the RTC, holds peripherals in reset, and resets
+  the system.  Clock and reset numbers are in
   include/dt-bindings/clock/dspg,dvf99-cmu.h and
   include/dt-bindings/reset/dspg,dvf99-cmu.h.
 

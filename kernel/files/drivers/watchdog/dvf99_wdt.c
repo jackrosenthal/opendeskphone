@@ -124,15 +124,23 @@ static int dvf99_wdt_set_timeout(struct watchdog_device *wdd,
 	unsigned int scale = 0;
 	u16 ctrl;
 
+	/* The hardware keeps the period it started with. */
+	if (dvf99_wdt_running(wdt)) {
+		scale = readw(wdt->base + WDT_CTRL) & WDT_CTRL_SCALE;
+		wdd->timeout = dvf99_wdt_scale_timeout(wdt, scale);
+		return 0;
+	}
+
 	while (scale < WDT_MAX_SCALE &&
 	       dvf99_wdt_scale_timeout(wdt, scale) < timeout)
 		scale++;
 
 	ctrl = readw(wdt->base + WDT_CTRL) & ~WDT_CTRL_SCALE;
 	writew(ctrl | scale, wdt->base + WDT_CTRL);
-	wdd->timeout = dvf99_wdt_scale_timeout(wdt, scale);
+	/* Past the longest period, the core pings at the hardware's rate. */
+	wdd->timeout = max(timeout, dvf99_wdt_scale_timeout(wdt, scale));
 
-	return watchdog_hw_running(wdd) ? dvf99_wdt_ping(wdd) : 0;
+	return 0;
 }
 
 static unsigned int dvf99_wdt_get_timeleft(struct watchdog_device *wdd)
@@ -161,7 +169,11 @@ static const struct watchdog_info dvf99_wdt_info = {
 	.identity = "DVF99 Watchdog",
 };
 
-/* The watchdog cannot be stopped once started, so there is no stop. */
+/*
+ * The watchdog cannot be stopped once started, so there is no stop, and
+ * the core keeps the watchdog fed while the device is closed, which needs
+ * max_hw_heartbeat_ms.
+ */
 static const struct watchdog_ops dvf99_wdt_ops = {
 	.owner = THIS_MODULE,
 	.start = dvf99_wdt_start,
@@ -221,7 +233,8 @@ static int dvf99_wdt_probe(struct platform_device *pdev)
 	wdd->info = &dvf99_wdt_info;
 	wdd->ops = &dvf99_wdt_ops;
 	wdd->min_timeout = 1;
-	wdd->max_timeout = dvf99_wdt_scale_timeout(wdt, WDT_MAX_SCALE);
+	wdd->max_hw_heartbeat_ms =
+		dvf99_wdt_scale_timeout(wdt, WDT_MAX_SCALE) * MSEC_PER_SEC;
 	wdd->timeout = WDT_DEFAULT_TIMEOUT;
 	wdd->bootstatus = dvf99_wdt_bootstatus(dev);
 	watchdog_set_drvdata(wdd, wdt);

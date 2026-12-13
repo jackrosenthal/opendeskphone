@@ -53,4 +53,8 @@
 #define DVF99_CLK_ETH_INT	49
 #define DVF99_CLK_CORESIGHT	52
 
+/* Clocks that are not SWCLKENR gates */
+#define DVF99_CLK_MAIN		64
+#define DVF99_CLK_SLOW		65
+
 #endif

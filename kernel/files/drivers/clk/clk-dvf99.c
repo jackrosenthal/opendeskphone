@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * DSP Group DVF99 clock management unit: peripheral clock gates, peripheral
- * resets, and system restart.
+ * DSP Group DVF99 clock management unit: peripheral clock gates, the slow
+ * clock, peripheral resets, and system restart.
  */
 
 #include <linux/bits.h>
@@ -17,16 +17,22 @@
 
 #include <dt-bindings/clock/dspg,dvf99-cmu.h>
 
+#define CMU_CLKSWCNTRL		0x1c
 #define CMU_SWSYSRST		0x40
 #define CMU_RSTSR		0x48
 #define CMU_SWCHWRST(n)		(0x50 + 4 * (n))
 #define CMU_SWCLKENR(n)		(0x58 + 4 * (n))
 
+#define CMU_RSTSR_DECT		BIT(1)
+#define CMU_RSTSR_25MHZ		BIT(2)
 #define CMU_RSTSR_SW_MASK	0x38
 #define CMU_SWSYSRST_KEY1	0x7496398b
 #define CMU_SWSYSRST_KEY2	0xb5c9c674
 
 #define DVF99_NR_LINES		64
+#define DVF99_NR_CLKS		(DVF99_CLK_SLOW + 1)
+
+#define DVF99_DECT_HZ		13824000
 
 struct dvf99_cmu {
 	void __iomem *base;
@@ -208,6 +214,47 @@ static int dvf99_restart(struct sys_off_data *data)
 	return NOTIFY_DONE;
 }
 
+static void __init dvf99_cmu_add(struct dvf99_cmu *cmu, struct device_node *np,
+				 unsigned int id, const char *name,
+				 struct clk_hw *hw)
+{
+	if (IS_ERR(hw)) {
+		pr_err("%pOF: failed to register %s: %ld\n", np, name,
+		       PTR_ERR(hw));
+		return;
+	}
+	cmu->clks->hws[id] = hw;
+}
+
+/* The reference clock, from the boot straps. */
+static unsigned long __init dvf99_main_rate(struct dvf99_cmu *cmu)
+{
+	u32 rstsr = readl(cmu->base + CMU_RSTSR);
+
+	if (rstsr & CMU_RSTSR_DECT)
+		return DVF99_DECT_HZ;
+	return rstsr & CMU_RSTSR_25MHZ ? 25000000 : 50000000;
+}
+
+static void __init dvf99_register_rates(struct dvf99_cmu *cmu,
+					struct device_node *np)
+{
+	void __iomem *clksw = cmu->base + CMU_CLKSWCNTRL;
+
+	dvf99_cmu_add(cmu, np, DVF99_CLK_MAIN, "mainclk",
+		      clk_hw_register_fixed_rate(NULL, "mainclk", NULL, 0,
+						 dvf99_main_rate(cmu)));
+
+	/* The watchdog and the RTC count the slow clock. */
+	clk_hw_register_divider(NULL, "slowclk_div", "mainclk", 0, clksw, 4, 11,
+				CLK_DIVIDER_ROUND_CLOSEST, &cmu->lock);
+	dvf99_cmu_add(cmu, np, DVF99_CLK_SLOW, "slowclk",
+		      clk_hw_register_gate(NULL, "slowclk", "slowclk_div",
+					   CLK_SET_RATE_PARENT |
+					   CLK_IGNORE_UNUSED,
+					   clksw, 3, 0, &cmu->lock));
+}
+
 static void __init dvf99_cmu_init(struct device_node *np)
 {
 	struct dvf99_gate *gates = NULL;
@@ -226,12 +273,12 @@ static void __init dvf99_cmu_init(struct device_node *np)
 	if (!cmu)
 		return;
 
-	cmu->clks = kzalloc_flex(*cmu->clks, hws, DVF99_NR_LINES);
+	cmu->clks = kzalloc_flex(*cmu->clks, hws, DVF99_NR_CLKS);
 	gates = kzalloc_objs(*gates, ARRAY_SIZE(dvf99_gates));
 	if (!cmu->clks || !gates)
 		goto err_free;
-	cmu->clks->num = DVF99_NR_LINES;
-	for (i = 0; i < DVF99_NR_LINES; i++)
+	cmu->clks->num = DVF99_NR_CLKS;
+	for (i = 0; i < DVF99_NR_CLKS; i++)
 		cmu->clks->hws[i] = ERR_PTR(-ENOENT);
 
 	spin_lock_init(&cmu->lock);
@@ -240,6 +287,8 @@ static void __init dvf99_cmu_init(struct device_node *np)
 		pr_err("%pOF: failed to map registers\n", np);
 		goto err_free;
 	}
+
+	dvf99_register_rates(cmu, np);
 
 	for (i = 0; i < ARRAY_SIZE(dvf99_gates); i++) {
 		const struct dvf99_gate_desc *desc = &dvf99_gates[i];
@@ -257,12 +306,8 @@ static void __init dvf99_cmu_init(struct device_node *np)
 		gate->hw.init = &init;
 
 		ret = clk_hw_register(NULL, &gate->hw);
-		if (ret) {
-			pr_err("%pOF: failed to register %s: %d\n", np,
-			       desc->name, ret);
-			continue;
-		}
-		cmu->clks->hws[desc->id] = &gate->hw;
+		dvf99_cmu_add(cmu, np, desc->id, desc->name,
+			      ret ? ERR_PTR(ret) : &gate->hw);
 	}
 
 	ret = of_clk_add_hw_provider(np, of_clk_hw_onecell_get, cmu->clks);

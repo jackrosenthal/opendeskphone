@@ -44,12 +44,13 @@ unevaluatedProperties: false
 
 examples:
   - |
+    #include <dt-bindings/clock/dspg,dvf99-cmu.h>
     #include <dt-bindings/interrupt-controller/irq.h>
 
     watchdog@5700000 {
         compatible = "dspg,dvf99-wdt";
         reg = <0x05700000 0x100>;
         interrupts = <62 IRQ_TYPE_LEVEL_HIGH>;
-        clocks = <&slowclk>;
+        clocks = <&cmu DVF99_CLK_SLOW>;
         dspg,cmu = <&cmu>;
     };
