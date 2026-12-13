@@ -769,6 +769,121 @@ fn b30_line_pages() {
     line_pages(Model::B30);
 }
 
+/// An RGBA PNG file of `w` by `h` pixels, `pixel(x, y)` each.
+fn rgba_png(w: u32, h: u32, pixel: impl Fn(u32, u32) -> [u8; 4]) -> Picture {
+    let data: Vec<u8> = (0..h)
+        .flat_map(|y| (0..w).map(move |x| (x, y)))
+        .flat_map(|(x, y)| pixel(x, y))
+        .collect();
+    let mut out = Vec::new();
+    let mut enc = png::Encoder::new(&mut out, w, h);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    enc.write_header().unwrap().write_image_data(&data).unwrap();
+    Picture(out.into())
+}
+
+/// The Applications menu of the Poly Edge B series, from the top to the
+/// bottom, with the built-in apps and two of others: one whose icon is in
+/// color, a white cloud on a blue tile, and one that gives the phone an
+/// icon in black and white.
+fn edge_b_apps(model: Model) {
+    let mut r = Rig::new(model);
+    r.running();
+    let weather = rgba_png(48, 48, |x, y| {
+        let (x, y) = (x as i32, y as i32);
+        let inside = |cx: i32, cy: i32, r: i32| (x - cx).pow(2) + (y - cy).pow(2) <= r * r;
+        let corner = |c: i32| c.clamp(10, 37);
+        if !inside(corner(x), corner(y), 10) {
+            [0, 0, 0, 0]
+        } else if inside(18, 27, 8)
+            || inside(29, 23, 10)
+            || ((27..=35).contains(&y) && (14..=36).contains(&x))
+        {
+            [255, 255, 255, 255]
+        } else {
+            [0x2F, 0x80, 0xED, 255]
+        }
+    });
+    // A bell: black where it is, transparent around it.
+    const HELLO: [&str; 7] = [
+        "...#...", "..###..", ".#...#.", ".#...#.", ".#...#.", "#######", "...#...",
+    ];
+    let hello = rgba_png(7, 7, |x, y| {
+        if HELLO[y as usize].as_bytes()[x as usize] == b'#' {
+            [0, 0, 0, 255]
+        } else {
+            [0, 0, 0, 0]
+        }
+    });
+    let builtin = |name: &str, display: &str| AppInfo {
+        name: name.into(),
+        display_name: display.into(),
+        builtin: true,
+        // Timer gives no icon: the phone's app icon of its name.
+        icon: if name == "timer" {
+            String::new()
+        } else {
+            format!("app-{name}")
+        },
+        ..Default::default()
+    };
+    let apps: Vec<AppInfo> = [
+        ("alarms", "Alarms"),
+        ("boxpusher", "Box Pusher"),
+        ("calendar", "Calendar"),
+        ("contacts", "Contacts"),
+        ("desksparrow", "Desk Sparrow"),
+        ("diagnostics", "Diagnostics"),
+        ("hotdesking", "Hot Desking"),
+        ("lightup", "Light Up"),
+        ("parking", "Parking"),
+        ("queues", "Queues"),
+        ("status", "Status"),
+        ("timer", "Timer"),
+        ("voicemail", "Voicemail"),
+    ]
+    .into_iter()
+    .map(|(name, display)| builtin(name, display))
+    .chain([
+        AppInfo {
+            name: "weather".into(),
+            display_name: "Weather".into(),
+            icon_png: weather,
+            ..Default::default()
+        },
+        AppInfo {
+            name: "hello".into(),
+            display_name: "Hello".into(),
+            icon_png: hello,
+            ..Default::default()
+        },
+    ])
+    .collect();
+    // Five apps to a screen, the selection on the last of them.
+    const ROWS: usize = 5;
+    let pages = apps.len().div_ceil(ROWS);
+    r.store.update::<Apps, _>(|a| a.installed = apps);
+    r.show("apps");
+    for _ in 1..ROWS {
+        r.tap(Key::Down);
+    }
+    for page in 1..=pages {
+        r.shot(&format!("26-apps-{page}"));
+        for _ in 0..ROWS {
+            r.tap(Key::Down);
+        }
+    }
+}
+#[test]
+fn b10_apps() {
+    edge_b_apps(Model::B10);
+}
+#[test]
+fn b30_apps() {
+    edge_b_apps(Model::B30);
+}
+
 #[test]
 fn idle_app_view() {
     for model in [Model::D40, Model::D60] {
