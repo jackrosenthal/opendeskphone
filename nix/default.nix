@@ -16,6 +16,9 @@
 #                          kernel, with the recovery for its ramdisk
 #   opendeskphone-recovery the recovery program and the boot ramdisk's init
 #                          (ARMv7, static)
+#   opendeskphone-edge-b-recovery
+#                          the Edge B series' recovery program (ARMv5TE,
+#                          static)
 #   opendeskphone          the firmware binary of the D40 thru D70 (ARMv6,
 #                          static)
 #   opendeskphone-d80      the D80's firmware binary (ARMv7, static), with
@@ -60,13 +63,16 @@
 #                          zip, signed with the key in the repository) that
 #                          its EFF carries
 #   ota-<model>            for the B10, B20, and B30, the Open Desk Phone
-#                          OTA package: kernel and root file system
+#                          OTA package: kernel, root file system, and
+#                          recovery image
+#   recovery-<model>       for the B10, B20, and B30, the recovery uImage,
+#                          for the `recovery` partition or an XMODEM boot
 #   edge-b-migrate         odp-edge-b-migrate as a release file,
 #                          <X_Y_Z>_EDGE_B_migrate
 #   all                    everything a release ships, in one directory:
 #                          every EFF, the Wi-Fi adapter's firmware, the
-#                          Edge B OTA packages and migration program, and
-#                          every smol-<board>
+#                          Edge B OTA packages, recovery images, and
+#                          migration program, and every smol-<board>
 #   ci-cache-roots         the EFFs of the D40 thru D70, every
 #                          smol-<board>, and every loader: with the checks,
 #                          the outputs whose build closures CI's cache keeps
@@ -114,7 +120,7 @@ let
   };
   kernel = pkgs.callPackage ./kernel.nix {
     kernelSrc = root + "/kernel";
-    earlyInit = workspace.opendeskphone-early;
+    init = "${workspace.opendeskphone-early}/bin/opendeskphone-early";
     initramfsList = root + "/crates/opendeskphone-early/initramfs.list";
   };
   # The D80's kernel is built from the same source with its own
@@ -143,6 +149,13 @@ let
       edge-b20 = "dvf9918-poly-edge-b20";
       edge-b30 = "dvf9918-poly-edge-b30";
     };
+  };
+  # The same kernel with the recovery in its initramfs, for the recovery
+  # image.
+  kernelEdgeBRecovery = kernelEdgeB.override {
+    pname = "linux-edge-b-recovery";
+    init = "${workspace.opendeskphone-edge-b-recovery}/bin/edge-b-recovery";
+    initramfsList = root + "/crates/opendeskphone-edge-b-recovery/initramfs.list";
   };
   # The shell and a few utilities for the root shell of the D80's
   # recovery, whose ramdisk shares 8 MiB with a kernel.
@@ -187,12 +200,16 @@ let
   web = pkgs.callPackage ./web.nix {
     pnpmDepsHash = "sha256-hdcos/lZR6L4aWt/i84t5Hoj2s+e04Al0r5FhGJ71UE=";
   };
+  # The frontend without fonts or the desk phone's pages, which odp-smol
+  # and the Edge B's recovery embed.
+  webCompact = web.override { compact = true; };
 
   asterisk = pkgs.callPackage ./asterisk.nix { module = workspace.res_open_dpma; };
   workspace = pkgs.callPackage ./workspace.nix {
     inherit craneLib rust rustPlatform;
     inherit asterisk testInputs;
     webDist = web;
+    webCompactDist = webCompact;
     appsUnitTests = if apps != null then apps.unitTests else null;
     appsClippy = if apps != null then apps.clippy else null;
   };
@@ -255,7 +272,7 @@ let
       inherit lib vineticDsp;
       loaders = boot;
       inherit (workspace) opendeskphone-image;
-      webCompact = web.override { compact = true; };
+      inherit webCompact;
       inherit (pkgs)
         stdenv
         rust-bin
@@ -291,6 +308,7 @@ let
       kernel
       kernelD80
       kernelEdgeB
+      kernelEdgeBRecovery
       dspFirmware
       d80Firmware
       dvf99CssFirmware
@@ -319,6 +337,9 @@ let
     image.kernelImages // image.edgeB.kernelImages
   );
   edgeBPackages = lib.mapAttrs' (m: v: lib.nameValuePair "ota-${m}" v) image.edgeB.packages;
+  edgeBRecoveries = lib.mapAttrs' (
+    m: v: lib.nameValuePair "recovery-${m}" v
+  ) image.edgeB.recoveryImages;
 in
 {
   packages = {
@@ -348,6 +369,7 @@ in
       opendeskphone-edge-b
       opendeskphone-early
       opendeskphone-recovery
+      opendeskphone-edge-b-recovery
       opendeskphone-image
       odp-edge-b-migrate
       ;
@@ -363,6 +385,7 @@ in
         wifiAdapter
       ]
       ++ lib.attrValues image.edgeB.packages
+      ++ lib.attrValues image.edgeB.recoveryImages
       ++ [ image.edgeB.migrate ]
       ++ lib.attrValues smol
     );
@@ -377,6 +400,7 @@ in
   // kernels
   // effs
   // edgeBPackages
+  // edgeBRecoveries
   // boot
   // smol
   // lib.optionalAttrs (apps != null) { inherit apps; };

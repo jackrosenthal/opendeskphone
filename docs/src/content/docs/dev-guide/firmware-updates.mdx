@@ -127,6 +127,14 @@ A loader package, such as `1_0_0_EDGE_B_loader.zip`, replaces `edge-b-boot0` in 
 
 `dphone update recovery`, or `SystemService.Reboot` with `recovery` set, has the boot loader start the recovery system once, at the next restart, by setting `odp_recovery=1` in the boot state.
 
+### Recovery system
+
+The recovery system is the Edge B kernel with one program in its initramfs.  The program installs an OTA package uploaded over the network.  The system is in the `recovery` partition, and each model's image is also built as a file for an XMODEM boot, such as `3_4_0_B10_recovery.uimage`.
+
+- **Address.**  The phone takes an address by DHCP.  When no DHCP server answers within 10 seconds, the phone claims a link-local address in `169.254.0.0/16`.  The LCD shows the address.  Every 5 seconds, the phone broadcasts one line on its subnet to UDP port 50005: `opendeskphone-recovery`, the model, the version, the hostname, and the address.
+- **Installation.**  The web interface serves the Firmware page over HTTPS.  The login takes the phone's admin password from the `data` volume, or the default password when the volume has none.  An OTA package uploaded there or with `odp-installer` goes into the slot other than the last confirmed one, and the next boot starts that slot on trial.  The recovery system changes no settings.
+- **Dry run.**  `odp.recovery=dry-run` in `odp_args` leaves UBI alone.  An installation writes the kernel and the boot state, and checks the root file system without writing it.
+
 ## Bank management
 
 The Digium D40 thru D70 have two firmware banks, A and B.  The Digium D80 utilizes the original partition layout from the stock Android system, and has only a single bank.

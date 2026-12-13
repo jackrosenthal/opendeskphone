@@ -1,8 +1,8 @@
 # The cargo workspace: `opendeskphone` for the phone (one build for the
 # D40 thru D70, one for the D80, with its touch skin, and one for the Edge B
-# series), the two host tools
-# (`opendeskphone-image`, `opendeskphone-apps-build`), the DPMA module for the
-# tests' Asterisk (`res_open_dpma`), and the test and lint checks.
+# series), the recoveries of the D80 and the Edge B series, the two host
+# tools (`opendeskphone-image`, `opendeskphone-apps-build`), the DPMA module
+# for the tests' Asterisk (`res_open_dpma`), and the test and lint checks.
 #
 # Each product is built in two derivations (crane).  The first compiles only
 # the third-party dependencies, from Cargo.lock and the manifests alone, so
@@ -20,6 +20,7 @@
   asterisk, # Asterisk, its headers, and its modules with ours (asterisk.nix)
   testInputs, # what the tests need that is not in the repository (test-inputs)
   webDist, # built frontend, embedded by opendeskphone-web from web/dist
+  webCompactDist, # the compact frontend, embedded by the Edge B's recovery
   appsUnitTests ? null, # the apps' own tests, passed (apps.nix)
   appsClippy ? null, # the apps' own lints, passed (apps.nix)
 }:
@@ -196,6 +197,19 @@ let
     // rust.armv7Env
   );
 
+  # The Edge B's recovery: `/init` of its recovery image, with the compact
+  # frontend.  It is built as the Edge B's firmware binary is.
+  edgeBRecovery = twoStage (
+    {
+      pname = "opendeskphone-edge-b-recovery";
+      cargoExtraArgs = "--locked -p opendeskphone-edge-b-recovery";
+      dontStrip = true;
+      dontPatchELF = true;
+      ODP_COMPACT_WEB_DIST = webCompactDist;
+    }
+    // rust.armv5teEnv
+  );
+
   imageTool = twoStage (
     {
       pname = "opendeskphone-image";
@@ -259,6 +273,10 @@ in
   # `/init` of the D80's recovery image (`bin/recovery`), and of its boot
   # image (`bin/boot-init`): static, ARMv7 hard-float.
   opendeskphone-recovery = recovery.package;
+
+  # `/init` of the Edge B's recovery image (`bin/edge-b-recovery`): static,
+  # ARMv5TE soft-float.
+  opendeskphone-edge-b-recovery = edgeBRecovery.package;
 
   # Host tools.  `opendeskphone-image`: EFF, OTA, kernel image, and JFFS2.
   # `opendeskphone-apps-build`: componentizes and precompiles the WebAssembly

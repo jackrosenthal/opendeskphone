@@ -9,8 +9,8 @@
 # mounts the root), a recovery image (the same kernel with the recovery for
 # its ramdisk), and an Android OTA package of the three, which is also what
 # its EFF carries.  The Poly Edge B series (`edgeB` below) shares a SquashFS
-# image for UBI, and each model has a kernel uImage and an Open Desk Phone
-# OTA package of the two.
+# image for UBI, and each model has a kernel uImage, a recovery uImage, and
+# an Open Desk Phone OTA package of the three.
 {
   lib,
   runCommand,
@@ -21,6 +21,7 @@
   kernel,
   kernelD80,
   kernelEdgeB,
+  kernelEdgeBRecovery, # kernelEdgeB with the recovery in its initramfs
   opendeskphone,
   opendeskphone-d80,
   opendeskphone-edge-b,
@@ -408,7 +409,7 @@ let
   # `kernel_a` or `kernel_b`, and the kernel mounts the root file system
   # from the UBI volume `rootfs_a` or `rootfs_b` through ubiblock.  Each
   # model's Open Desk Phone OTA package installs both into the slot that is
-  # not running.
+  # not running, and its recovery image into `recovery`.
   edgeB = rec {
     models = {
       b10 = "B10";
@@ -447,38 +448,36 @@ let
           fi
         '';
 
-    # The zImage with the model's DTB appended, as a uImage.  The tool
-    # fails when the image does not fit a kernel partition.
-    kernelImages = lib.mapAttrs (
-      model: name:
-      runCommand "kernel-${model}-${version}.uimage" { nativeBuildInputs = [ opendeskphone-image ]; } ''
-        opendeskphone-image edge-b kernel-image \
-          --model ${name} \
-          --version ${version} \
-          --zimage ${kernelEdgeB}/zImage \
-          --dtb ${kernelEdgeB}/dtbs/${kernelEdgeB.boards."edge-${model}"}.dtb \
-          --out $out
-      ''
-    ) models;
-
-    # Each model's recovery uImage, once the recovery exists.  A model's
-    # package carries the recovery image that is here for it.
-    recoveryImages = { };
+    # The zImage of `kernel` with the model's DTB appended, as a uImage,
+    # named `name`.  The tool fails when the image does not fit a kernel
+    # partition.
+    uImages =
+      kernel: name:
+      lib.mapAttrs (
+        model: modelName:
+        runCommand (name model modelName) { nativeBuildInputs = [ opendeskphone-image ]; } ''
+          opendeskphone-image edge-b kernel-image \
+            --model ${modelName} \
+            --version ${version} \
+            --zimage ${kernel}/zImage \
+            --dtb ${kernel}/dtbs/${kernel.boards."edge-${model}"}.dtb \
+            --out $out
+        ''
+      ) models;
+    kernelImages = uImages kernelEdgeB (model: _: "kernel-${model}-${version}.uimage");
+    # The recovery image, for the `recovery` partition, and under the name
+    # the loader's XMODEM boot is given, such as `3_4_0_B10_recovery.uimage`.
+    recoveryImages = uImages kernelEdgeBRecovery (_: name: "${wireVersion}_${name}_recovery.uimage");
 
     packages = lib.mapAttrs (
       model: name:
-      let
-        recovery = recoveryImages.${model} or null;
-      in
       runCommand "${wireVersion}_${name}_firmware.zip" { nativeBuildInputs = [ opendeskphone-image ]; } ''
         opendeskphone-image package \
           --model ${name} \
           --version ${version} \
           --image kernel.uimage partition:kernel:slotted ${kernelImages.${model}} \
           --image rootfs.squashfs volume:rootfs:slotted ${rootfs} \
-          ${
-            lib.optionalString (recovery != null) "--image recovery.uimage partition:recovery ${recovery}"
-          } \
+          --image recovery.uimage partition:recovery ${recoveryImages.${model}} \
           --out $out
       ''
     ) models;

@@ -9,11 +9,13 @@
 #   d80_defconfig                     the D80 (i.MX 6DualLite)
 #   edge_b_defconfig                  the Poly Edge B series (DVF9918)
 #
-# With `earlyInit`, the kernel image carries an initramfs with one program,
-# the early-boot stage (crates/opendeskphone-early): it counts trial boots and
-# can select the previous bank before the root file system is needed, then
-# mounts the root and runs its init.  The initramfs is not compressed by
-# itself; it is compressed with the rest of the zImage.
+# With `init`, the kernel image carries an initramfs with one program: for
+# the D40 thru D70 the early-boot stage (crates/opendeskphone-early), which
+# counts trial boots and can select the previous bank before the root file
+# system is needed, then mounts the root and runs its init; for the Edge B's
+# recovery image the recovery (crates/opendeskphone-edge-b-recovery).  The
+# initramfs is not compressed by itself; it is compressed with the rest of
+# the zImage.
 #
 # Output layout:
 #   zImage                       XZ-compressed kernel, no DTB appended
@@ -44,10 +46,10 @@
   kernelSrc, # path: the repository's kernel/ directory
   pname ? "linux-bcmring",
   defconfig ? "bcmring_tiny_defconfig",
-  # The built opendeskphone-early ($out/bin/opendeskphone-early, static ARM)
-  # and crates/opendeskphone-early/initramfs.list, or null for a kernel
-  # without the early-boot stage.
-  earlyInit ? null,
+  # The initramfs's program, a static ARM executable, and its list, such as
+  # crates/opendeskphone-early/initramfs.list, which names it @INIT@; or null
+  # for a kernel without an initramfs.
+  init ? null,
   initramfsList ? null,
   # The make targets that build the devicetrees, and which of the built
   # ones to install, as a glob under arch/arm/boot/dts.
@@ -148,8 +150,8 @@ stdenv.mkDerivation {
     runHook preConfigure
     make $makeFlags ${defconfig}
   ''
-  + lib.optionalString (earlyInit != null) ''
-    sed 's|@INIT@|${earlyInit}/bin/opendeskphone-early|' ${initramfsList} > initramfs.list
+  + lib.optionalString (init != null) ''
+    sed 's|@INIT@|${init}|' ${initramfsList} > initramfs.list
     scripts/config --file build/.config --set-str INITRAMFS_SOURCE "$PWD/initramfs.list"
     make $makeFlags olddefconfig
     grep -q '^CONFIG_INITRAMFS_COMPRESSION_NONE=y' build/.config
