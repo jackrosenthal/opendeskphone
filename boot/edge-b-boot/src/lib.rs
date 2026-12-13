@@ -17,4 +17,4 @@ pub mod store;
 
 pub use env::{Env, Full};
 pub use policy::{Decision, Mode, Slot, Target, decide};
-pub use store::{Loaded, SaveError, load, save};
+pub use store::{Loaded, SaveError, load, next_block, save};

@@ -41,8 +41,11 @@
 //!
 //! A trial boots only after its incremented `bootcount` is saved; when the
 //! save fails, [`unsaved_trial`] picks what boots instead.
+//!
+//! Linux changes the environment through [`invalidate`] and [`install`]
+//! (the updater), [`confirm`], [`roll_back`], and [`request_recovery`].
 
-use crate::env::Env;
+use crate::env::{Env, Full};
 use crate::layout::{KERNEL_A, KERNEL_B, Partition};
 
 const SLOT: &str = "odp_slot";
@@ -153,10 +156,7 @@ pub fn decide(env: Option<&Env>, mut check: impl FnMut(Slot) -> bool) -> Decisio
         bootcount = number(e.get(BOOTCOUNT)).unwrap_or(0).saturating_add(1);
         let limit = number(e.get(BOOTLIMIT)).unwrap_or(3);
         if limit > 0 && bootcount > limit {
-            set(&mut e, ROLLBACK, slot.name());
-            slot = slot.other();
-            set(&mut e, SLOT, slot.name());
-            set(&mut e, UPGRADE, "0");
+            slot = roll_back(&mut e, slot);
             bootcount = 0;
         }
         set_number(&mut e, BOOTCOUNT, bootcount);
@@ -190,10 +190,7 @@ pub fn decide(env: Option<&Env>, mut check: impl FnMut(Slot) -> bool) -> Decisio
 /// its image fails `check`.  Nothing needs saving.
 pub fn unsaved_trial(stored: Option<&Env>, mut check: impl FnMut(Slot) -> bool) -> Decision {
     let confirmed = stored.and_then(|e| {
-        let slot = match e.get(UPGRADE) {
-            Some(b"1") => current(e).other(),
-            _ => current(e),
-        };
+        let slot = confirmed(e);
         let valid = e.get(slot.key()).is_some() && Slot::parse(e.get(ROLLBACK)) != Some(slot);
         (valid && check(slot)).then_some(slot)
     });
@@ -205,6 +202,72 @@ pub fn unsaved_trial(stored: Option<&Env>, mut check: impl FnMut(Slot) -> bool) 
         env: stored.cloned().unwrap_or_default(),
         save: false,
     }
+}
+
+/// The slot `env` confirms: `odp_slot`, or the other slot while `odp_slot`
+/// is on trial.
+pub fn confirmed(env: &Env) -> Slot {
+    match on_trial(env) {
+        true => current(env).other(),
+        false => current(env),
+    }
+}
+
+/// Whether `odp_slot` is on trial.
+pub fn on_trial(env: &Env) -> bool {
+    env.get(UPGRADE) == Some(b"1")
+}
+
+/// The slot's version; `None` marks the slot invalid.
+pub fn version(env: &Env, slot: Slot) -> Option<&[u8]> {
+    env.get(slot.key())
+}
+
+/// Trial boots left before the loader rolls back, while `odp_slot` is on
+/// trial; `None` when no limit applies.
+pub fn trial_boots_left(env: &Env) -> Option<u32> {
+    let limit = number(env.get(BOOTLIMIT)).unwrap_or(3);
+    let count = number(env.get(BOOTCOUNT)).unwrap_or(0);
+    (limit > 0).then(|| limit.saturating_sub(count))
+}
+
+/// The updater, before it writes `slot`: marks the slot invalid.
+pub fn invalidate(env: &mut Env, slot: Slot) {
+    env.remove(slot.key());
+}
+
+/// The updater, once `slot` holds `version` and reads back: boots `slot`
+/// on trial next.
+pub fn install(env: &mut Env, slot: Slot, version: &[u8]) -> Result<(), Full> {
+    let mut e = env.clone();
+    e.set(slot.key(), version)?;
+    e.set(SLOT, slot.name().as_bytes())?;
+    e.set(UPGRADE, b"1")?;
+    e.set(BOOTCOUNT, b"0")?;
+    e.remove(ROLLBACK);
+    *env = e;
+    Ok(())
+}
+
+/// Linux, once the slot on trial is healthy: ends the trial.
+pub fn confirm(env: &mut Env) {
+    set(env, UPGRADE, "0");
+    set(env, BOOTCOUNT, "0");
+}
+
+/// Gives up `from`: boots the other slot, not on trial, and returns the
+/// other slot.
+pub fn roll_back(env: &mut Env, from: Slot) -> Slot {
+    set(env, ROLLBACK, from.name());
+    set(env, SLOT, from.other().name());
+    set(env, UPGRADE, "0");
+    set(env, BOOTCOUNT, "0");
+    from.other()
+}
+
+/// Linux: boots recovery once.
+pub fn request_recovery(env: &mut Env) -> Result<(), Full> {
+    env.set(RECOVERY, b"1")
 }
 
 /// A request to run a standalone program once: the partition that holds
@@ -522,6 +585,35 @@ mod tests {
             assert_eq!(checked, want, "{e:?}");
             assert!(!d.save);
         }
+    }
+
+    #[test]
+    fn install_then_confirm() {
+        let mut e = env(&[
+            ("odp_slot", "a"),
+            ("odp_a", "1"),
+            ("odp_b", "0"),
+            ("odp_rollback", "b"),
+            ("odp_args", "quiet"),
+        ]);
+        invalidate(&mut e, B);
+        assert_eq!(version(&e, B), None);
+        assert_eq!(confirmed(&e), A);
+        install(&mut e, B, b"2").unwrap();
+        assert!(on_trial(&e));
+        assert_eq!(confirmed(&e), A);
+        let (d, _) = run(Some(&e), &[A, B]);
+        assert_eq!(
+            (d.target, d.mode, d.bootcount, d.rollback),
+            (Target::Slot(B), Mode::Trial, 1, None)
+        );
+        let mut e = d.env;
+        assert_eq!(trial_boots_left(&e), Some(2));
+        confirm(&mut e);
+        assert!(!on_trial(&e));
+        assert_eq!(confirmed(&e), B);
+        assert_eq!(get(&decide(Some(&e), |_| true), "odp_args"), b"quiet");
+        assert!(!decide(Some(&e), |_| true).save);
     }
 
     #[test]

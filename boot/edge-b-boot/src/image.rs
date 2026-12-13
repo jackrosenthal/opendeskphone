@@ -1,10 +1,12 @@
 //! The images the loader starts: legacy uImages, uncompressed, of an ARM
 //! Linux kernel or an ARM standalone program, such as a loader RAM build.
 
+use core::convert::Infallible;
 use core::fmt;
 use core::ops::Range;
 
-use odp_boot0::uimage::{self, HEADER_LEN, Header};
+pub use odp_boot0::uimage;
+pub use odp_boot0::uimage::{HEADER_LEN, Header};
 
 use crate::layout::Partition;
 use crate::nand::{self, Nand};
@@ -28,6 +30,8 @@ pub enum Error<E> {
     Image(uimage::Error),
     /// The image is larger than the buffer or the partition.
     TooBig,
+    /// The header's data size disagrees with the image's length.
+    Length,
     /// The image is neither [`Kind`], or its data or entry point lies
     /// outside the RAM its kind allows.
     Unsupported,
@@ -39,6 +43,7 @@ impl<E: fmt::Debug> fmt::Display for Error<E> {
             Self::Read(e) => write!(f, "{e}"),
             Self::Image(e) => write!(f, "{e}"),
             Self::TooBig => f.write_str("image too big"),
+            Self::Length => f.write_str("image length does not match its header"),
             Self::Unsupported => f.write_str("unsupported image"),
         }
     }
@@ -57,6 +62,18 @@ pub fn kind(h: &Header) -> Option<Kind> {
     let data = h.load..h.load.checked_add(h.size)?;
     let fits = ram.start <= data.start && data.end <= ram.end && data.contains(&h.entry);
     (h.arch == uimage::ARCH_ARM && h.comp == uimage::COMP_NONE && fits).then_some(kind)
+}
+
+/// Checks the header at the start of an image of `len` bytes, before the
+/// image is written: the header's CRC, [`kind`], and that the header's data
+/// size accounts for the rest of the image.
+pub fn check_header(head: &[u8], len: u64) -> Result<(Header, Kind), Error<Infallible>> {
+    let h = Header::parse(head).map_err(Error::Image)?;
+    let kind = kind(&h).ok_or(Error::Unsupported)?;
+    if HEADER_LEN as u64 + u64::from(h.size) != len {
+        return Err(Error::Length);
+    }
+    Ok((h, kind))
 }
 
 /// Reads the image at the start of `part` into `buf`, skipping bad blocks,
@@ -191,5 +208,20 @@ mod tests {
             read(&mut chip, &KERNEL_B, &mut buf),
             Err(Error::Image(uimage::Error::DataCrc))
         );
+    }
+
+    #[test]
+    fn checks_a_header_before_the_write() {
+        let data = [7u8; 100];
+        let h = header(uimage::TYPE_KERNEL, 0xcc00_0040, &data);
+        let head = h.to_bytes();
+        assert_eq!(check_header(&head, 164), Ok((h, Kind::Kernel)));
+        assert_eq!(check_header(&head, 165), Err(Error::Length));
+        assert_eq!(
+            check_header(&head[..10], 164),
+            Err(Error::Image(uimage::Error::Short))
+        );
+        let other = Header { os: 0, ..h }.to_bytes();
+        assert_eq!(check_header(&other, 164), Err(Error::Unsupported));
     }
 }

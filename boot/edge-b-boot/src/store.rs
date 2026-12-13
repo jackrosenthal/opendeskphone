@@ -74,10 +74,7 @@ pub fn save<F: Flash>(
     loaded: &mut Loaded,
     env: &Env,
 ) -> Result<(), SaveError<F::Error>> {
-    let (n, flags) = match loaded.current {
-        Some((n, flags)) => (1 - n, flags.wrapping_add(1)),
-        None => (0, 1),
-    };
+    let (n, flags) = target(loaded);
     let off = block(flash, n)
         .map_err(SaveError::Flash)?
         .ok_or(SaveError::NoGoodBlock)?;
@@ -92,6 +89,20 @@ pub fn save<F: Flash>(
         current: Some((n, flags)),
     };
     Ok(())
+}
+
+/// The offset of the block that the next [`save`] writes; `None` when that
+/// copy's range has no good block.
+pub fn next_block<F: Flash>(flash: &mut F, loaded: &Loaded) -> Result<Option<u64>, F::Error> {
+    block(flash, target(loaded).0)
+}
+
+/// The copy the next save writes, and its flags.
+fn target(loaded: &Loaded) -> (u8, u8) {
+    match loaded.current {
+        Some((n, flags)) => (1 - n, flags.wrapping_add(1)),
+        None => (0, 1),
+    }
 }
 
 fn newer(flags: u8, than: u8) -> bool {
