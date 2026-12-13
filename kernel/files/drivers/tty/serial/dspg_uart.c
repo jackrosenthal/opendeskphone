@@ -58,6 +58,13 @@
 #define DSPG_UART_FIFO		128
 #define DSPG_UART_NR		2
 
+/*
+ * The serial core needs a type other than PORT_UNKNOWN for a present port.
+ * New drivers no longer get a PORT_* number, so this one uses 1, as other
+ * drivers without one do.
+ */
+#define DSPG_UART_TYPE		1
+
 struct dspg_uart {
 	struct uart_port port;
 	struct clk *clk;
@@ -300,7 +307,7 @@ static void dspg_uart_set_termios(struct uart_port *port,
 
 static const char *dspg_uart_type(struct uart_port *port)
 {
-	return port->type == PORT_DSPG ? "DSPG_UART" : NULL;
+	return port->type == DSPG_UART_TYPE ? "DSPG_UART" : NULL;
 }
 
 static void dspg_uart_release_port(struct uart_port *port)
@@ -315,13 +322,13 @@ static int dspg_uart_request_port(struct uart_port *port)
 static void dspg_uart_config_port(struct uart_port *port, int flags)
 {
 	if (flags & UART_CONFIG_TYPE)
-		port->type = PORT_DSPG;
+		port->type = DSPG_UART_TYPE;
 }
 
 static int dspg_uart_verify_port(struct uart_port *port,
 				 struct serial_struct *ser)
 {
-	if (ser->type != PORT_UNKNOWN && ser->type != PORT_DSPG)
+	if (ser->type != PORT_UNKNOWN && ser->type != DSPG_UART_TYPE)
 		return -EINVAL;
 	return 0;
 }
@@ -441,8 +448,6 @@ static struct uart_driver dspg_uart_driver = {
 	.owner		= THIS_MODULE,
 	.driver_name	= "dspg-uart",
 	.dev_name	= "ttyS",
-	.major		= TTY_MAJOR,
-	.minor		= 64,
 	.nr		= DSPG_UART_NR,
 	.cons		= DSPG_UART_CONSOLE,
 };
