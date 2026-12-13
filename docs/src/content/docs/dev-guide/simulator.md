@@ -44,7 +44,7 @@ Unix socket paths are limited to about 100 characters.  With a longer path, the 
 
 ## Web interface simulator
 
-An example program in `crates/opendeskphone-web` runs the web server on a state store filled with mock calls, accounts, contacts, and apps.  Commands behave plausibly: a dialed call rings and connects, and a firmware installation steps through the phases.
+An example program in `crates/opendeskphone-web` runs the web server on a state store filled with mock calls, accounts, contacts, and apps.  Commands behave plausibly: a dialed call rings and connects, and a firmware installation steps through the phases, after which the simulator reports the new version.
 
 ```sh
 cargo run -p opendeskphone-web --example sim -- --model d60 --port 8480

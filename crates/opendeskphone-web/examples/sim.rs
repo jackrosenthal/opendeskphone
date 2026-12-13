@@ -2,7 +2,8 @@
 //! web interface: the real web server over a state store filled with
 //! made-up state, the HAL simulator's display, and stub command handlers
 //! that behave plausibly (a dialed call rings and connects; a firmware
-//! install counts through its phases).
+//! install counts through its phases, and the simulator then reports the
+//! new version).
 //!
 //! ```text
 //! cargo run -p opendeskphone-web --example sim -- --model d60 --port 8480
@@ -1164,6 +1165,16 @@ fn spawn_handlers(store: &Store, hal: Hal, config: Arc<Mutex<ConfigStore>>) {
                 std::thread::sleep(Duration::from_millis(400));
                 set(st::UpdatePhase::Complete);
                 let _ = std::fs::remove_file(path);
+                // Back from the reboot that follows, on the new version.
+                std::thread::sleep(Duration::from_secs(2));
+                if let Ok(v) = s.get::<st::Update>().incoming_version.parse() {
+                    s.update::<st::System, _>(|sys| sys.version = v);
+                }
+                s.update::<st::Update, _>(|u| {
+                    u.phase = st::UpdatePhase::Idle;
+                    u.incoming_version.clear();
+                    u.incoming_is_stock = false;
+                });
             });
             Ok(Reply::Done)
         }
