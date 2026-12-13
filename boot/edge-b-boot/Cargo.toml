@@ -1,0 +1,16 @@
+[package]
+name = "odp-edge-b-boot"
+description = "Open Desk Phone: the Edge B series' flash layout, boot state, and boot images, shared by the loader and the updater (no_std)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[features]
+std = []
+
+[dependencies]
+crc = "3.4"
+odp-boot0 = { path = "../boot0" }
+opendeskphone-ctrl = { path = "../../crates/opendeskphone-ctrl" }

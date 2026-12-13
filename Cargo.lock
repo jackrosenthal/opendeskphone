@@ -3627,6 +3627,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "odp-edge-b-boot"
+version = "3.4.0"
+dependencies = [
+ "crc",
+ "odp-boot0",
+ "opendeskphone-ctrl",
+]
+
+[[package]]
 name = "odp-smol-app"
 version = "3.4.0"
 dependencies = [
