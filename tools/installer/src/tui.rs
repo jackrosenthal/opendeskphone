@@ -18,7 +18,9 @@ use tokio_util::sync::CancellationToken;
 
 use crate::discovery::{self, ScanEvent};
 use crate::engine::{Engine, Outcome};
-use crate::family::{CredentialCheck, Device, Firmware, Login, Progress, Step, Target};
+use crate::family::{
+    CredentialCheck, Device, Firmware, Login, PasswordRefused, Progress, Step, Target,
+};
 use crate::model::Model;
 use crate::release::{Images, Source};
 
@@ -44,6 +46,8 @@ enum Msg {
     Finished {
         row: usize,
         result: Result<Outcome, String>,
+        /// The device refused the login.
+        refused: bool,
     },
 }
 
@@ -54,6 +58,8 @@ enum LoginState {
     Password(String),
     Needed,
     Unknown(String),
+    /// The installation logs in; see [`CredentialCheck::Unchecked`].
+    Unchecked,
     /// The device cannot be installed on; see [`Device::blocked`].
     None,
 }
@@ -86,6 +92,7 @@ enum Mode {
     },
     Address(String),
     Confirm(Vec<usize>),
+    Details(usize),
     Quit,
     Summary(Vec<usize>),
 }
@@ -294,13 +301,27 @@ impl App {
                     self.rows[row].install = InstallState::Running(step);
                 }
             }
-            Msg::Finished { row, result } => {
+            Msg::Finished {
+                row,
+                result,
+                refused,
+            } => {
                 let r = &mut self.rows[row];
                 r.cancel = None;
+                if refused {
+                    r.login = LoginState::Needed;
+                    r.queued = true;
+                    r.install = InstallState::Waiting;
+                    let why = Some("The device refused the password.".into());
+                    self.prompts.push_front((row, why));
+                    self.next_prompt();
+                    return;
+                }
                 r.install = match result {
                     Ok(o) => {
                         if let Outcome::Installed(v) = &o {
                             r.device.version = Some(v.clone());
+                            r.device.firmware = Firmware::OpenDeskPhone;
                         }
                         InstallState::Done(o)
                     }
@@ -320,7 +341,11 @@ impl App {
         {
             // A rescan: keep the row's login and installation.
             if !matches!(self.rows[i].install, InstallState::Running(_)) {
+                let unblocked = self.rows[i].device.blocked.is_some() && device.blocked.is_none();
                 self.rows[i].device = device;
+                if unblocked {
+                    self.check(i, Login::Default);
+                }
             }
             return;
         }
@@ -350,9 +375,13 @@ impl App {
             (CredentialCheck::Works, Login::Password(p)) => LoginState::Password(p),
             (CredentialCheck::Refused, _) => LoginState::Needed,
             (CredentialCheck::Unknown(why), _) => LoginState::Unknown(why),
+            (CredentialCheck::Unchecked(_), Login::Default) => LoginState::Unchecked,
+            (CredentialCheck::Unchecked(_), Login::Password(p)) => LoginState::Password(p),
         };
         match (&r.login, r.queued) {
-            (LoginState::Default | LoginState::Password(_), true) => self.start(row),
+            (LoginState::Default | LoginState::Password(_) | LoginState::Unchecked, true) => {
+                self.start(row)
+            }
             (LoginState::Needed, _) if asked => self
                 .prompts
                 .push_front((row, Some("The device refused the password.".into()))),
@@ -383,7 +412,9 @@ impl App {
             let r = &mut self.rows[row];
             r.queued = true;
             match r.login.clone() {
-                LoginState::Default | LoginState::Password(_) => self.start(row),
+                LoginState::Default | LoginState::Password(_) | LoginState::Unchecked => {
+                    self.start(row)
+                }
                 LoginState::Needed => {
                     r.install = InstallState::Waiting;
                     self.prompts.push_back((row, None));
@@ -423,15 +454,18 @@ impl App {
             let progress = Progress::new(move |step| {
                 let _ = steps.send(Msg::Step { row, step });
             });
-            let result = engine
-                .install(&device, &login, progress, cancel)
-                .await
-                .map_err(|e| format!("{e:#}"));
+            let result = engine.install(&device, &login, progress, cancel).await;
+            let refused = result.as_ref().is_err_and(|e| e.is::<PasswordRefused>());
+            let result = result.map_err(|e| format!("{e:#}"));
             match &result {
                 Ok(o) => log::info!("{}: {o:?}", device.endpoint),
                 Err(e) => log::warn!("{}: {e}", device.endpoint),
             }
-            let _ = tx.send(Msg::Finished { row, result });
+            let _ = tx.send(Msg::Finished {
+                row,
+                result,
+                refused,
+            });
         });
     }
 
@@ -460,7 +494,9 @@ impl App {
     fn installable(&self, row: usize) -> bool {
         let r = &self.rows[row];
         r.device.blocked.is_none()
-            && Model::find(&r.device.model).is_some()
+            // A family that cannot tell the model without a login learns it
+            // when it installs.
+            && (r.device.model.is_empty() || Model::find(&r.device.model).is_some())
             && !matches!(r.install, InstallState::Running(_) | InstallState::Waiting)
     }
 
@@ -528,6 +564,10 @@ impl App {
                 KeyCode::Enter | KeyCode::Esc | KeyCode::Char('q') => {}
                 _ => self.mode = Mode::Summary(rows),
             },
+            Mode::Details(row) => match k.code {
+                KeyCode::Enter | KeyCode::Esc | KeyCode::Char('q') => {}
+                _ => self.mode = Mode::Details(row),
+            },
         }
         self.next_prompt();
     }
@@ -536,6 +576,11 @@ impl App {
         let cursor = self.table.selected().filter(|&i| i < self.rows.len());
         match k.code {
             KeyCode::Char('q') | KeyCode::Esc => self.ask_quit(),
+            KeyCode::Enter => {
+                if let Some(i) = cursor {
+                    self.mode = Mode::Details(i);
+                }
+            }
             KeyCode::Down | KeyCode::Char('j') => self.table.select_next(),
             KeyCode::Up | KeyCode::Char('k') => self.table.select_previous(),
             KeyCode::Char(' ') => {
@@ -653,9 +698,48 @@ impl App {
                     let d = &self.rows[r].device;
                     lines.push(Line::from(format!("  {}  {}", address(d), model(d))));
                 }
+                let mut notices: Vec<&str> = Vec::new();
+                for n in rows
+                    .iter()
+                    .filter_map(|&r| self.engine.install_notice(&self.rows[r].device))
+                {
+                    if !notices.contains(&n) {
+                        notices.push(n);
+                    }
+                }
+                for n in notices {
+                    lines.push(Line::from(""));
+                    lines.push(Line::from(n).yellow());
+                }
                 lines.push(Line::from(""));
                 lines.push(Line::from("y to install, n to go back").dim());
                 popup(f, "Install", lines);
+            }
+            Mode::Details(row) => {
+                let r = &self.rows[*row];
+                let d = &r.device;
+                let mut lines = vec![
+                    Line::from(format!("Address   {}", address(d))),
+                    Line::from(format!("Model     {}", model(d))),
+                    Line::from(format!("Firmware  {}", firmware(d))),
+                ];
+                if let Some(h) = &d.hostname {
+                    lines.push(Line::from(format!("Name      {h}")));
+                }
+                if let Some(m) = &d.mac {
+                    lines.push(Line::from(format!("MAC       {m}")));
+                }
+                if let Some(b) = &d.blocked {
+                    lines.push(Line::from(""));
+                    lines.extend(b.lines().map(|l| Line::from(l.to_string())));
+                }
+                if let InstallState::Failed(e) = &r.install {
+                    lines.push(Line::from(""));
+                    lines.push(Line::from(format!("Failed: {e}")).red());
+                }
+                lines.push(Line::from(""));
+                lines.push(Line::from("Enter to close").dim());
+                popup(f, "Device", lines);
             }
             Mode::Quit => popup(
                 f,
@@ -745,19 +829,17 @@ impl App {
         .style(Style::new().bold());
         let rows = self.rows.iter().map(|r| {
             let d = &r.device;
-            let firmware = match (&d.firmware, &d.version) {
-                (Firmware::OpenDeskPhone, Some(v)) => format!("Open Desk Phone {v}"),
-                (Firmware::OpenDeskPhone, None) => "Open Desk Phone".into(),
-                (Firmware::Stock, Some(v)) => format!("Stock {v}"),
-                (Firmware::Stock, None) => "Stock".into(),
-            };
             let login = match &r.login {
                 LoginState::Checking => Span::raw("Checking…").dim(),
                 LoginState::Default => Span::raw("Default"),
                 LoginState::Password(_) => Span::raw("Password"),
                 LoginState::Needed => Span::raw("Password needed").yellow(),
                 LoginState::Unknown(w) => Span::raw(format!("Unknown: {w}")).yellow(),
-                LoginState::None => Span::raw(d.blocked.clone().unwrap_or_default()).dim(),
+                LoginState::Unchecked => Span::raw("Checked at install").dim(),
+                LoginState::None => {
+                    let why = d.blocked.as_deref().and_then(|b| b.lines().next());
+                    Span::raw(why.unwrap_or_default().to_string()).dim()
+                }
             };
             let install = install_span(&r.install);
             Row::new(vec![
@@ -770,7 +852,7 @@ impl App {
                         .unwrap_or_default(),
                 ),
                 Cell::from(model(d)),
-                Cell::from(firmware),
+                Cell::from(firmware(d)),
                 Cell::from(login),
                 Cell::from(install),
             ])
@@ -810,7 +892,7 @@ impl App {
         f.render_widget(Paragraph::new(text), msg);
         f.render_widget(
             Paragraph::new(
-                "↑↓ move  space select  a all  i install  p password  m add address  r rescan  c cancel  q quit",
+                "↑↓ move  space select  a all  i install  enter details  p password  m add address  r rescan  c cancel  q quit",
             )
             .dim(),
             keys,
@@ -840,6 +922,15 @@ fn address(d: &Device) -> String {
     match port {
         Some(p) => std::net::SocketAddr::new(d.address, p).to_string(),
         None => d.address.to_string(),
+    }
+}
+
+fn firmware(d: &Device) -> String {
+    match (&d.firmware, &d.version) {
+        (Firmware::OpenDeskPhone, Some(v)) => format!("Open Desk Phone {v}"),
+        (Firmware::OpenDeskPhone, None) => "Open Desk Phone".into(),
+        (Firmware::Stock, Some(v)) => format!("Stock {v}"),
+        (Firmware::Stock, None) => "Stock".into(),
     }
 }
 
@@ -880,22 +971,22 @@ fn bar(fraction: f64) -> String {
 }
 
 fn popup(f: &mut Frame, title: &str, lines: Vec<Line<'static>>) {
-    let width = lines
+    let max = f.area().width.saturating_sub(4).min(76) as usize;
+    let text = lines
         .iter()
-        .map(|l| l.width())
+        .map(Line::width)
         .max()
         .unwrap_or(20)
-        .clamp(30, f.area().width.saturating_sub(4) as usize) as u16
-        + 4;
-    let height = (lines.len() as u16 + 2).min(f.area().height);
+        .max(30)
+        .min(max) as u16;
+    let width = text + 4;
+    let paragraph = Paragraph::new(lines)
+        .wrap(Wrap { trim: false })
+        .block(Block::bordered().title(format!(" {title} ")));
+    let height = (paragraph.line_count(width - 2) as u16).min(f.area().height);
     let area = f
         .area()
         .centered(Constraint::Length(width), Constraint::Length(height));
     f.render_widget(Clear, area);
-    f.render_widget(
-        Paragraph::new(lines)
-            .wrap(Wrap { trim: false })
-            .block(Block::bordered().title(format!(" {title} "))),
-        area,
-    );
+    f.render_widget(paragraph, area);
 }

@@ -4,14 +4,15 @@
 // Proto literals end in `..Default::default()` so that a new field needs
 // no edit here.
 #![allow(clippy::needless_update)]
-#![expect(dead_code, reason = "for the families of stock firmware")]
 
 mod batch;
 mod discovery;
 mod engine;
 mod family;
+mod grandstream;
 mod image;
 mod model;
+mod neighbors;
 mod odp;
 mod release;
 mod serve;

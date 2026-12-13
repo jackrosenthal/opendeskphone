@@ -1,13 +1,13 @@
 # odp-installer
 
-Finds devices on the local network and installs the latest Open Desk Phone release on them: several devices at once, each with its own progress.
+Finds devices on the local network and installs the latest Open Desk Phone release on them: several devices at once, each with its own progress.  The installer recognizes Grandstream HT502, HT503, GXW4004, and GXW4008 ATAs on stock firmware.
 
 ```sh
 cd tools/installer
 cargo run --release
 ```
 
-The table lists each device found with its address, model, firmware, login, and installation.  Select devices with Space (`a` selects all), and press `i` to install.  The keys are listed at the bottom of the screen.
+The table lists each device found with its address, model, firmware, login, and installation.  Select devices with Space (`a` selects all), and press `i` to install.  Enter shows a device's details, e.g., why the installer cannot install on the device.  The keys are listed at the bottom of the screen.
 
 ## Options
 
@@ -28,17 +28,25 @@ The installer scans the IPv4 subnet of each network interface, at most the /22 a
 
 The installer logs in with the device's default password, and asks for a password only when the device refuses it.  Trying the default counts as a failed login on a device with another password.
 
+A stock Grandstream ATA's login ends any browser session open on the ATA, so the installer logs in to the ATA only to install.  The default password is `admin`; the user password does not work, since installing needs the admin password.
+
 ## Releases
 
 Releases are downloaded from [GitHub](https://github.com/jackrosenthal/opendeskphone/releases) into `opendeskphone-installer` in the user's cache directory, e.g., `~/.cache/opendeskphone-installer` on Linux.  Each download is checked against the size and SHA-256 digest that GitHub states, and each image is read through and checked before it is sent.
 
+## Stock Grandstream ATAs
+
+The installer sets **Upgrade Via** on the ATA's **Advanced Settings** page to fetch the firmware from the installer, and restarts the ATA, which fetches and installs the firmware as it starts.  The installer serves the firmware over HTTP on TCP port 8088, or another free port when 8088 is in use, on the interface that reaches the ATA; a firewall on the computer must let the ATA connect.  When the ATA does not fetch the firmware, the installer puts the settings back and uploads the firmware on the ATA's firmware page instead.  Stock ignores an upload while it provisions, for up to about 5 minutes after it starts, so the installer waits that long, and uploads again when the ATA ignores the upload.  If the installation fails while the ATA runs stock firmware, the installer puts the settings back.
+
+Stock installs firmware only once the ATA's WAN port has an address.
+
+Open Desk Phone takes the device MAC address, and the stock WAN port the next one, so DHCP may give the ATA a new address.  The installer finds the ATA by its MAC address.
+
+By default, stock firmware runs the ATA as a router, with web access from the WAN port off.  The installer lists such an ATA, found only by its MAC address, with the steps to turn the access on.
+
 ## Privileges
 
-For devices that fetch their firmware from the installer, the installer serves the firmware over HTTP on the interface that reaches the device.  A port below 1024 needs root or Administrator, or on Linux, the capability:
-
-```sh
-sudo setcap cap_net_bind_service=+ep odp-installer
-```
+Installing needs no privileges.
 
 ## Development
 

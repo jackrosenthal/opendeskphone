@@ -134,6 +134,11 @@ impl Engine {
         }
     }
 
+    /// What the user should know before installing on `device`.
+    pub fn install_notice(&self, device: &Device) -> Option<&'static str> {
+        self.family(device).ok()?.install_notice()
+    }
+
     /// Fetches the device's image and installs it; returns what the device
     /// runs after.
     pub async fn install(
@@ -146,6 +151,18 @@ impl Engine {
         if let Some(why) = &device.blocked {
             bail!("{why}");
         }
+        let family = self.family(device)?;
+        let identified;
+        let device = if device.model.is_empty() {
+            progress.report("Logging in", None);
+            identified = tokio::select! {
+                r = family.identify(&self.net, device, login) => r?,
+                () = cancel.cancelled() => bail!("canceled"),
+            };
+            &identified
+        } else {
+            device
+        };
         let model = Model::find(&device.model)
             .ok_or_else(|| anyhow!("the installer has no image for the {:?}", device.model))?;
         let images = self.images().await?;
@@ -160,7 +177,6 @@ impl Engine {
             () = cancel.cancelled() => bail!("canceled"),
         };
         log::info!("{}: installing {}", device.endpoint, image.file_name);
-        let family = self.family(device)?;
         let version = family
             .install(Install {
                 net: &self.net,

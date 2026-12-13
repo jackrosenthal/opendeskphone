@@ -11,6 +11,7 @@ use opendeskphone_state::FirmwareVersion;
 use tokio_util::sync::CancellationToken;
 
 use crate::image::Image;
+use crate::neighbors::Mac;
 use crate::serve::FileServer;
 
 /// A host to probe, as scanned or as the user typed it.
@@ -70,7 +71,7 @@ pub struct Device {
     pub mac: Option<String>,
     pub hostname: Option<String>,
     /// Why the device cannot be installed on, e.g., its web interface is
-    /// switched off.
+    /// switched off; lines after the first say what to do about it.
     pub blocked: Option<String>,
 }
 
@@ -105,7 +106,22 @@ pub enum CredentialCheck {
     Refused,
     /// The check did not settle; the message says why.
     Unknown(String),
+    /// Checking would change the device, e.g., end a browser session;
+    /// the installation logs in instead.  The message says why.
+    Unchecked(String),
 }
+
+/// The error of an installation that the device refused the login of.
+#[derive(Debug)]
+pub struct PasswordRefused;
+
+impl fmt::Display for PasswordRefused {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("the device refused the password")
+    }
+}
+
+impl std::error::Error for PasswordRefused {}
 
 /// One step of an installation, for the progress display.
 #[derive(Clone, Debug, PartialEq)]
@@ -191,9 +207,28 @@ pub trait Family: Send + Sync {
     /// `open` holds the ports of [`ports`](Family::ports) found open; for a
     /// target with a port, that port.
     async fn detect(&self, net: &Net, target: &Target, open: &[u16]) -> Option<Device>;
+    /// Recognizes a device that answers on none of
+    /// [`ports`](Family::ports) from its MAC address in the neighbor table:
+    /// a device to list as blocked, with what the user must do.
+    fn detect_mac(&self, target: &Target, mac: Mac) -> Option<Device> {
+        let _ = (target, mac);
+        None
+    }
     /// Tries a login and leaves the device's settings as they were.
     async fn check_credentials(&self, net: &Net, device: &Device, login: &Login)
     -> CredentialCheck;
+    /// Logs in to learn what [`detect`](Family::detect) could not, e.g., the
+    /// model; the installer calls it before installing on a device whose
+    /// model is unknown.
+    async fn identify(&self, net: &Net, device: &Device, login: &Login) -> anyhow::Result<Device> {
+        let _ = (net, login);
+        anyhow::bail!("the {} does not name its model", device.endpoint)
+    }
+    /// What the user should know before installing, e.g., that the login
+    /// ends a browser session.
+    fn install_notice(&self) -> Option<&'static str> {
+        None
+    }
     /// Installs the image and waits until the device runs it; returns the
     /// version the device then reports.
     async fn install(&self, job: Install<'_>) -> anyhow::Result<String>;
@@ -201,5 +236,5 @@ pub trait Family: Send + Sync {
 
 /// Every family the installer knows.
 pub fn families() -> Vec<Arc<dyn Family>> {
-    Vec::new()
+    vec![Arc::new(crate::grandstream::GrandstreamStock::default())]
 }

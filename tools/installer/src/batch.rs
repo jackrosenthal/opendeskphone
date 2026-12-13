@@ -8,7 +8,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::discovery::ScanEvent;
 use crate::engine::{Engine, Outcome};
-use crate::family::{CredentialCheck, Device, Firmware, Login, Progress};
+use crate::family::{CredentialCheck, Device, Firmware, Login, PasswordRefused, Progress};
 
 pub async fn run(engine: Engine, install: bool, password: Option<String>) -> anyhow::Result<()> {
     let (targets, notes) = engine.targets()?;
@@ -29,6 +29,11 @@ pub async fn run(engine: Engine, install: bool, password: Option<String>) -> any
     if devices.is_empty() {
         eprintln!("No devices found.");
         return Ok(());
+    }
+    for d in &devices {
+        if let Some((_, help)) = d.blocked.as_deref().and_then(|b| b.split_once('\n')) {
+            eprintln!("{}:\n{help}", d.endpoint);
+        }
     }
     if !install {
         return Ok(());
@@ -68,14 +73,14 @@ async fn install_one(
     password: Option<String>,
 ) -> anyhow::Result<Outcome> {
     let login = match engine.check(device, &Login::Default).await {
-        CredentialCheck::Works => Login::Default,
+        CredentialCheck::Works | CredentialCheck::Unchecked(_) => Login::Default,
         CredentialCheck::Refused => {
-            let Some(p) = password else {
+            let Some(p) = password.clone() else {
                 bail!("the device refuses the default password; give --password");
             };
             let login = Login::Password(p);
             match engine.check(device, &login).await {
-                CredentialCheck::Works => login,
+                CredentialCheck::Works | CredentialCheck::Unchecked(_) => login,
                 CredentialCheck::Refused => bail!("the device refuses the password"),
                 CredentialCheck::Unknown(why) => bail!("logging in: {why}"),
             }
@@ -96,9 +101,22 @@ async fn install_one(
             *last = text;
         }
     });
-    engine
-        .install(device, &login, progress, CancellationToken::new())
+    let cancel = CancellationToken::new();
+    match engine
+        .install(device, &login, progress.clone(), cancel.clone())
         .await
+    {
+        // A family whose check does not log in.
+        Err(e) if e.is::<PasswordRefused>() && matches!(login, Login::Default) => {
+            let Some(p) = password else {
+                bail!("the device refuses the default password; give --password");
+            };
+            engine
+                .install(device, &Login::Password(p), progress, cancel)
+                .await
+        }
+        r => r,
+    }
 }
 
 fn line(d: &Device) -> String {
@@ -115,8 +133,8 @@ fn line(d: &Device) -> String {
     for extra in [&d.hostname, &d.mac].into_iter().flatten() {
         s.push_str(&format!("\t{extra}"));
     }
-    if let Some(b) = &d.blocked {
-        s.push_str(&format!("\t({b})"));
+    if let Some(why) = d.blocked.as_deref().and_then(|b| b.lines().next()) {
+        s.push_str(&format!("\t({why})"));
     }
     s
 }

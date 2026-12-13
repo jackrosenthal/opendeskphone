@@ -9,12 +9,15 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex, RwLock};
 
 use bytes::Bytes;
-use http_body_util::Full;
-use hyper::body::Incoming;
+use futures::StreamExt;
+use http_body_util::combinators::BoxBody;
+use http_body_util::{BodyExt, Full, StreamBody};
+use hyper::body::{Frame, Incoming};
 use hyper::header::{CONTENT_LENGTH, CONTENT_TYPE};
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use tokio::net::TcpListener;
+use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 #[derive(Debug)]
@@ -46,7 +49,27 @@ impl fmt::Display for ServeError {
 
 impl std::error::Error for ServeError {}
 
-type Files = Arc<RwLock<HashMap<String, Bytes>>>;
+/// A request for an offered file, or for another file in its directory.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Fetch {
+    /// `sent` of the file's `total` bytes have gone to `peer`.
+    Sending {
+        peer: IpAddr,
+        sent: usize,
+        total: usize,
+    },
+    /// The whole file has gone to `peer`.
+    Sent { peer: IpAddr },
+    /// `peer` asked for `path`, which is not offered.
+    Missing { peer: IpAddr, path: String },
+}
+
+struct Entry {
+    data: Bytes,
+    fetches: mpsc::UnboundedSender<Fetch>,
+}
+
+type Files = Arc<RwLock<HashMap<String, Entry>>>;
 
 struct Listener {
     files: Files,
@@ -72,17 +95,34 @@ pub struct Offer {
     pub url: String,
     path: String,
     listener: Arc<Listener>,
+    sender: mpsc::UnboundedSender<Fetch>,
+    fetches: mpsc::UnboundedReceiver<Fetch>,
+}
+
+impl Offer {
+    /// Waits for the next request for the file, or for another file in its
+    /// directory.
+    pub async fn fetch(&mut self) -> Fetch {
+        self.fetches.recv().await.expect("the offer holds a sender")
+    }
 }
 
 impl Drop for Offer {
     fn drop(&mut self) {
-        self.listener.files.write().unwrap().remove(&self.path);
+        let mut files = self.listener.files.write().unwrap();
+        if files
+            .get(&self.path)
+            .is_some_and(|e| e.fetches.same_channel(&self.sender))
+        {
+            files.remove(&self.path);
+        }
     }
 }
 
 impl FileServer {
-    /// Serves `data` at `path` (e.g., `/ht502fw.bin`) on `port`, 0 for any
-    /// free port, on the address of the interface that reaches `device`.
+    /// Serves `data` at `path` (e.g., `/odp/ht502fw.bin`) on `port`, 0 for
+    /// any free port, on the address of the interface that reaches
+    /// `device`.
     pub async fn offer(
         &self,
         device: IpAddr,
@@ -105,7 +145,12 @@ impl FileServer {
                     .clone()
             }
         };
-        listener.files.write().unwrap().insert(path.into(), data);
+        let (sender, fetches) = mpsc::unbounded_channel();
+        let entry = Entry {
+            data,
+            fetches: sender.clone(),
+        };
+        listener.files.write().unwrap().insert(path.into(), entry);
         let host = match listener.addr.ip() {
             IpAddr::V6(v6) => format!("[{v6}]"),
             v4 => v4.to_string(),
@@ -114,6 +159,8 @@ impl FileServer {
             url: format!("http://{host}:{}{path}", listener.addr.port()),
             path: path.into(),
             listener,
+            sender,
+            fetches,
         })
     }
 }
@@ -167,31 +214,63 @@ async fn listen(addr: SocketAddr) -> Result<Listener, ServeError> {
     })
 }
 
-fn respond(files: &Files, peer: SocketAddr, req: &Request<Incoming>) -> Response<Full<Bytes>> {
+fn directory(path: &str) -> &str {
+    path.rsplit_once('/').map_or("", |(dir, _)| dir)
+}
+
+fn respond(
+    files: &Files,
+    peer: SocketAddr,
+    req: &Request<Incoming>,
+) -> Response<BoxBody<Bytes, Infallible>> {
     let status = |s: StatusCode| {
-        let mut r = Response::new(Full::new(Bytes::new()));
+        let mut r = Response::new(Full::new(Bytes::new()).boxed());
         *r.status_mut() = s;
         r
     };
     if !matches!(*req.method(), Method::GET | Method::HEAD) {
         return status(StatusCode::METHOD_NOT_ALLOWED);
     }
-    let Some(data) = files.read().unwrap().get(req.uri().path()).cloned() else {
-        log::info!(
-            "{peer} asked for {}, which is not offered",
-            req.uri().path()
-        );
+    let path = req.uri().path();
+    let files = files.read().unwrap();
+    let Some(entry) = files.get(path) else {
+        log::info!("{peer} asked for {path}, which is not offered");
+        for (offered, e) in files.iter() {
+            if directory(offered) == directory(path) {
+                let _ = e.fetches.send(Fetch::Missing {
+                    peer: peer.ip(),
+                    path: path.into(),
+                });
+            }
+        }
         return status(StatusCode::NOT_FOUND);
     };
-    log::info!("{peer} fetches {} ({} bytes)", req.uri().path(), data.len());
-    let len = data.len();
+    let data = entry.data.clone();
+    let total = data.len();
+    log::info!("{peer} fetches {path} ({total} bytes)");
     let body = if req.method() == Method::HEAD {
-        Bytes::new()
+        Full::new(Bytes::new()).boxed()
     } else {
-        data
+        const CHUNK: usize = 64 * 1024;
+        let fetches = entry.fetches.clone();
+        let peer = peer.ip();
+        let mut sent = 0;
+        let chunks = (0..total).step_by(CHUNK).map(move |start| {
+            let end = (start + CHUNK).min(total);
+            data.slice(start..end)
+        });
+        let stream = futures::stream::iter(chunks).map(move |chunk| {
+            sent += chunk.len();
+            let _ = fetches.send(Fetch::Sending { peer, sent, total });
+            if sent == total {
+                let _ = fetches.send(Fetch::Sent { peer });
+            }
+            Ok::<_, Infallible>(Frame::data(chunk))
+        });
+        BodyExt::boxed(StreamBody::new(stream))
     };
-    let mut r = Response::new(Full::new(body));
-    r.headers_mut().insert(CONTENT_LENGTH, len.into());
+    let mut r = Response::new(body);
+    r.headers_mut().insert(CONTENT_LENGTH, total.into());
     r.headers_mut()
         .insert(CONTENT_TYPE, "application/octet-stream".parse().unwrap());
     r
@@ -205,8 +284,8 @@ mod tests {
     async fn serves_offered_files() {
         let server = FileServer::default();
         let local = IpAddr::from([127, 0, 0, 1]);
-        let offer = server
-            .offer(local, 0, "/fw.bin", Bytes::from_static(b"image"))
+        let mut offer = server
+            .offer(local, 0, "/odp/fw.bin", Bytes::from_static(b"image"))
             .await
             .unwrap();
         let client = reqwest::Client::new();
@@ -219,10 +298,26 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(&body[..], b"image");
+        assert_eq!(
+            offer.fetch().await,
+            Fetch::Sending {
+                peer: local,
+                sent: 5,
+                total: 5
+            }
+        );
+        assert_eq!(offer.fetch().await, Fetch::Sent { peer: local });
 
         let other = offer.url.replace("/fw.bin", "/other.bin");
         let r = client.get(&other).send().await.unwrap();
         assert_eq!(r.status(), reqwest::StatusCode::NOT_FOUND);
+        assert_eq!(
+            offer.fetch().await,
+            Fetch::Missing {
+                peer: local,
+                path: "/odp/other.bin".into()
+            }
+        );
 
         let url = offer.url.clone();
         drop(offer);

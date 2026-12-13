@@ -2,8 +2,8 @@
 //! family about each host.
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, anyhow, bail};
 use futures::StreamExt;
@@ -12,6 +12,7 @@ use tokio::net::TcpStream;
 use tokio_util::sync::CancellationToken;
 
 use crate::family::{Device, Family, Net, Scheme, Target};
+use crate::neighbors;
 
 /// The longest prefix an interface's subnet is scanned with: a larger
 /// subnet is scanned only around the interface's address.
@@ -154,7 +155,9 @@ pub enum ScanEvent {
 
 /// Asks the families about each target, `concurrency` targets at a time.
 /// A target without a port is asked about only when a port of the family
-/// answers a TCP connection; the first family to recognize it wins.
+/// answers a TCP connection; the first family to recognize it wins.  Then
+/// the families are asked about each target that answered on no port by
+/// its MAC address, when the neighbor table holds one.
 pub async fn scan(
     net: &Net,
     families: &[Arc<dyn Family>],
@@ -165,13 +168,17 @@ pub async fn scan(
 ) {
     let total = targets.len();
     let done = AtomicUsize::new(0);
+    let silent = Mutex::new(targets.clone());
     let work = futures::stream::iter(targets).for_each_concurrent(concurrency.max(1), |target| {
-        let done = &done;
+        let (done, silent) = (&done, &silent);
         async move {
-            let found = tokio::select! {
-                d = probe(net, families, &target) => d,
-                _ = cancel.cancelled() => None,
+            let (found, answered) = tokio::select! {
+                r = probe(net, families, &target) => r,
+                _ = cancel.cancelled() => (None, false),
             };
+            if found.is_some() || answered {
+                silent.lock().unwrap().retain(|t| *t != target);
+            }
             if let Some(device) = found {
                 log::info!(
                     "{target}: {} {} {:?}",
@@ -187,11 +194,23 @@ pub async fn scan(
     });
     tokio::select! {
         () = work => {}
-        () = cancel.cancelled() => {}
+        () = cancel.cancelled() => return,
+    }
+    let table = neighbors::table();
+    for target in silent.into_inner().unwrap() {
+        let Some(&(_, mac)) = table.iter().find(|(a, _)| *a == target.host) else {
+            continue;
+        };
+        if let Some(device) = families.iter().find_map(|f| f.detect_mac(&target, mac)) {
+            log::info!("{target}: {} by MAC {mac}", device.family);
+            on_event(ScanEvent::Found(device));
+        }
     }
 }
 
-async fn probe(net: &Net, families: &[Arc<dyn Family>], target: &Target) -> Option<Device> {
+/// The device a family recognized, and whether a port answered a TCP
+/// connection, as asked only of a target without a port.
+async fn probe(net: &Net, families: &[Arc<dyn Family>], target: &Target) -> (Option<Device>, bool) {
     let open: Vec<u16> = match target.port {
         Some(p) => vec![p],
         None => {
@@ -214,8 +233,9 @@ async fn probe(net: &Net, families: &[Arc<dyn Family>], target: &Target) -> Opti
         }
     };
     if open.is_empty() {
-        return None;
+        return (None, false);
     }
+    let answered = target.port.is_none();
     for family in families {
         let theirs: Vec<u16> = match target.port {
             Some(_) => open.clone(),
@@ -229,10 +249,10 @@ async fn probe(net: &Net, families: &[Arc<dyn Family>], target: &Target) -> Opti
             continue;
         }
         if let Some(d) = family.detect(net, target, &theirs).await {
-            return Some(d);
+            return (Some(d), answered);
         }
     }
-    None
+    (None, answered)
 }
 
 #[cfg(test)]
