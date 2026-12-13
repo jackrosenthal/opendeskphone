@@ -121,7 +121,7 @@ pub fn start(ctx: &Context, parts: Parts) {
     if let Some(mtd) = mtd {
         let cmdline = cmdline();
         if let Ok(mut m) = mtd.lock() {
-            match edge_b::Running::from_cmdline(&cmdline) {
+            match edge_b::running(state_model(ctx.model), &cmdline) {
                 Some(running) => edge_b::seed_state(&ctx.store, m.as_mut(), &running),
                 None => trial::seed_state(&ctx.store, &ctx.paths.own_dir(), &cmdline, m.as_ref()),
             }
@@ -511,7 +511,7 @@ async fn update_domain(ctx: Context, mtd: Option<SharedMtd>) {
             Command::Rollback => {
                 let result = (|| {
                     let mut m = mtd.lock().map_err(|_| "flash lock poisoned".to_string())?;
-                    if let Some(running) = edge_b::Running::from_cmdline(&cmdline()) {
+                    if let Some(running) = edge_b::running(state_model(ctx.model), &cmdline()) {
                         let _lock = opendeskphone_update::lock::acquire(&ctx.paths.own_dir())
                             .map_err(|e| e.to_string())?;
                         edge_b::roll_back(m.as_mut(), &running).map_err(|e| e.to_string())?;
@@ -592,7 +592,7 @@ pub(super) fn install(
         .map_err(|e| CommandError::Failed(format!("{path}: {e}")))?;
     // Look at the label first: a stock image is only written when asked for.
     // An Edge B takes OTA packages, which are never stock.
-    if edge_b::Running::from_cmdline(&cmdline()).is_none() {
+    if model.family() != opendeskphone_state::Family::EdgeB {
         let header = eff::EffReader::new(&mut file)
             .map_err(|e| CommandError::Failed(format!("{path}: {e}")))?
             .header()
@@ -620,7 +620,7 @@ pub(super) fn install(
 /// Confirms the trial: on an Edge B, ends the running slot's trial in the
 /// boot state; elsewhere, removes the trial record.
 fn mark_healthy(ctx: &Context, mtd: Option<&SharedMtd>) -> Result<(), String> {
-    let Some(running) = edge_b::Running::from_cmdline(&cmdline()) else {
+    let Some(running) = edge_b::running(state_model(ctx.model), &cmdline()) else {
         return trial::mark_healthy(&ctx.paths.own_dir(), Some(&ctx.store))
             .map_err(|e| e.to_string());
     };
@@ -635,21 +635,20 @@ fn mark_healthy(ctx: &Context, mtd: Option<&SharedMtd>) -> Result<(), String> {
     Ok(())
 }
 
-/// The main role's half of trial confirmation (the init role does the same
-/// on a healthy heartbeat; either may come first).  Safe mode confirms
-/// nothing: it starts neither the UI nor telephony.
+/// Trial confirmation.  The init role also removes a trial record on a
+/// healthy heartbeat, and either may come first; an Edge B's boot state is
+/// the main role's alone to confirm.  Safe mode confirms nothing: it
+/// starts neither the UI nor telephony.
 async fn confirm_trial_when_healthy(ctx: Context, mtd: Option<SharedMtd>) {
     loop {
         tokio::time::sleep(Duration::from_secs(5)).await;
         if ctx.health.is_healthy() {
             // Not from a system started from RAM (`dphone ramboot`): the
-            // image on trial is the one in flash, not the one running.  An
-            // Edge B confirms only a slot booted on trial.
-            let edge_b = edge_b::Running::from_cmdline(&cmdline()).is_some();
+            // image on trial is the one in flash, not the one running.
             if !ctx.sim
                 && !ctx.safe
                 && ctx.recovery.is_none()
-                && (edge_b || !crate::init::trial::started_from_ram())
+                && !crate::init::trial::started_from_ram()
                 && let Err(e) = mark_healthy(&ctx, mtd.as_ref())
             {
                 error!("update: confirming the trial: {e}");

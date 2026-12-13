@@ -20,8 +20,8 @@
 //! - [`ramboot`]: lay out an EFF's kernel and root file system for
 //!   `kexec`, to try an image without installing it.
 //! - [`edge_b`]: the Edge B series, whose OTA packages go into kernel slot A
-//!   or B under `edge-b-boot0`'s boot state; [`Updater`] takes this path when
-//!   `edge-b-boot0` started the kernel.
+//!   or B under `edge-b-boot0`'s boot state; [`Updater`] takes this path for an
+//!   Edge B model.
 //!
 //! Never touched: `boot1`, `boot2`, the partition table, `nvdata` contents
 //! other than `/nvdata/opendeskphone/trial`.  Bootstrap (type 1) OTAs are

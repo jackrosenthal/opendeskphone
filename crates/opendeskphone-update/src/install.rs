@@ -50,7 +50,7 @@ use eff::EffReader;
 use eff::ctrl::{CtrlRecord, Side};
 use eff::ota::{AppHeader, OtaReader};
 use opendeskphone_hal::Mtd;
-use opendeskphone_state::{Model, Store, Update, UpdatePhase};
+use opendeskphone_state::{Family, Model, Store, Update, UpdatePhase};
 
 use crate::bank::{self, Bank};
 use crate::boot2;
@@ -224,10 +224,8 @@ pub struct Updater<'a> {
     own_dir: PathBuf,
     options: Options,
     reporter: Reporter<'a>,
-    /// Set when the Edge B's loader started the kernel.
+    /// Set on an Edge B whose loader started the kernel.
     edge_b: Option<edge_b::Running>,
-    /// The devicetree's `compatible` list, when not the running one.
-    compatible: Option<Vec<u8>>,
     loader_host: Option<Box<dyn edge_b::LoaderHost + 'a>>,
     #[cfg(feature = "d80")]
     places: crate::d80::Places,
@@ -250,8 +248,7 @@ impl<'a> Updater<'a> {
                 progress: None,
                 last: UpdatePhase::Idle,
             },
-            edge_b: edge_b::Running::from_cmdline(cmdline),
-            compatible: None,
+            edge_b: edge_b::running(model, cmdline),
             loader_host: None,
             #[cfg(feature = "d80")]
             places: crate::d80::Places::for_own_dir(own_dir),
@@ -295,12 +292,6 @@ impl<'a> Updater<'a> {
         self
     }
 
-    #[cfg(test)]
-    pub(crate) fn compatible(mut self, compatible: &[u8]) -> Self {
-        self.compatible = Some(compatible.to_vec());
-        self
-    }
-
     fn phase(&mut self, phase: UpdatePhase) {
         self.reporter.phase(phase);
     }
@@ -319,7 +310,18 @@ impl<'a> Updater<'a> {
     /// The update lock, and the refusal while an installed image is on
     /// trial.  Nothing is written.
     fn begin(&mut self) -> Result<UpdateLock> {
-        if self.edge_b.is_some() {
+        if self.model.family() == Family::EdgeB {
+            if self.edge_b.is_none() {
+                return Err(UpdateError::Refused(
+                    "the kernel command line has no odp.boot=: edge-b-boot0 did not start this kernel"
+                        .into(),
+                ));
+            }
+            if self.options.target.is_some() || self.options.allow_unbootable_other {
+                return Err(UpdateError::Refused(
+                    "an Edge B picks the slot to write by itself".into(),
+                ));
+            }
             return lock::acquire(&self.own_dir);
         }
         if self.model.is_touch() {
@@ -517,15 +519,11 @@ impl<'a> Updater<'a> {
     fn edge_b_stage<R: Read>(&mut self, reader: R, write: bool) -> Result<Staged> {
         let running = self.edge_b.clone().expect("an Edge B");
         self.phase(UpdatePhase::Checking);
-        let compatible = match &self.compatible {
-            Some(c) => c.clone(),
-            None => std::fs::read(edge_b::COMPATIBLE).unwrap_or_default(),
-        };
         let reporter = &mut self.reporter;
         let (version, target) = edge_b::stage(
             &mut *self.mtd,
             &running,
-            &compatible,
+            self.model,
             reader,
             write,
             &mut |p| reporter.phase(p),

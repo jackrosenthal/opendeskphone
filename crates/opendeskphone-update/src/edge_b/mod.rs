@@ -1,8 +1,9 @@
 //! The Poly Edge B series: OTA packages into kernel slot A or B, loader
 //! packages into block 0, and the boot state that `edge-b-boot0` reads from
-//! `bootenv` (`odp-edge-b-boot`).  [`crate::Updater`] takes this path when
-//! the loader started the kernel ([`Running`]); FirmwareService's banks A
-//! and B are slots A and B.
+//! `bootenv` (`odp-edge-b-boot`).  [`crate::Updater`] takes this path on an
+//! Edge B model, and refuses to update an Edge B whose kernel the loader did
+//! not start ([`running`]); FirmwareService's banks A and B are slots A
+//! and B.
 //!
 //! A firmware package, and the state the loader sees after each step:
 //!
@@ -19,7 +20,6 @@
 
 mod boot;
 mod loader;
-mod model;
 mod package;
 mod state;
 #[cfg(test)]
@@ -29,12 +29,11 @@ use std::io::Read;
 
 use odp_edge_b_boot::{Slot, policy};
 use opendeskphone_hal::Mtd;
-use opendeskphone_state::{Bank, UpdatePhase};
+use opendeskphone_state::{Bank, Family, Model, UpdatePhase};
 use semver::Version;
 
 pub use boot::{Boot, Running};
 pub use loader::{LoaderHost, ProcessHost};
-pub use model::{COMPATIBLE, model};
 pub use package::Written;
 pub use state::{confirm, request_recovery, seed_state};
 
@@ -42,6 +41,16 @@ use crate::error::{Result, UpdateError};
 use crate::install::Target;
 use package::Package;
 use state::BootState;
+
+/// How the loader started the running kernel, on an Edge B model: `None` on
+/// any other model, and when the kernel command line has no loader
+/// arguments.
+pub fn running(model: Model, cmdline: &str) -> Option<Running> {
+    match model.family() {
+        Family::EdgeB => Running::from_cmdline(cmdline),
+        _ => None,
+    }
+}
 
 pub const fn bank(slot: Slot) -> Bank {
     match slot {
@@ -63,12 +72,12 @@ pub const fn slot(bank: Bank) -> Slot {
 pub(crate) fn stage(
     mtd: &mut dyn Mtd,
     running: &Running,
-    compatible: &[u8],
+    model: Model,
     reader: impl Read,
     write: bool,
     phase: &mut dyn FnMut(UpdatePhase),
 ) -> Result<(String, Target)> {
-    match package::read(mtd, running, compatible, reader, write, phase)? {
+    match package::read(mtd, running, model.name(), reader, write, phase)? {
         Package::Firmware {
             slot,
             version,

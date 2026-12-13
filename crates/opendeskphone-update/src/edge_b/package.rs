@@ -61,17 +61,16 @@ struct Plan {
 /// Reads a package from `reader` and checks every image's size and
 /// SHA-256.  With `write`, a firmware package goes into the slot that
 /// [`target`] picks, which the boot state marks invalid first, and is read
-/// back; nothing commits the slot.  `compatible` is the running
-/// devicetree's `compatible` list.
+/// back; nothing commits the slot.  `model` is the phone's model, as packages
+/// name it.
 pub(crate) fn read(
     mtd: &mut dyn Mtd,
     running: &Running,
-    compatible: &[u8],
+    model: &'static str,
     reader: impl Read,
     write: bool,
     phase: &mut dyn FnMut(UpdatePhase),
 ) -> Result<Package> {
-    let model = super::model(mtd, compatible)?;
     let mut install = Install {
         mtd,
         running,

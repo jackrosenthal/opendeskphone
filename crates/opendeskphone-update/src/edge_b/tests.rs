@@ -3,7 +3,7 @@ use std::io::Cursor;
 use std::rc::Rc;
 
 use odp_edge_b_boot::image::uimage::{self, Header};
-use odp_edge_b_boot::layout::{BLOCK, BOOTENV, FACTORY, LOADER, RECOVERY};
+use odp_edge_b_boot::layout::{BLOCK, BOOTENV, LOADER, RECOVERY};
 use odp_edge_b_boot::{Env, Slot, block0, policy, store};
 use opendeskphone_hal::Mtd;
 use opendeskphone_ota::proto::{self, Version};
@@ -15,7 +15,6 @@ use crate::ctrl::Part;
 use crate::install::{Target, Updater};
 use crate::memnand::MemNand;
 
-const DT: &[u8] = b"poly,edge-b10\0dspg,dvf9918\0";
 const GOOD_A: &str = "root=/dev/ubiblock0_0 odp.slot=a odp.boot=good odp.loader=3.3.0";
 
 fn version(major: u32, minor: u32, patch: u32) -> Version {
@@ -131,9 +130,6 @@ fn get_env(nand: &mut MemNand) -> Env {
 /// A B10 running slot A, confirmed, with slot B holding 3.2.0.
 fn phone() -> MemNand {
     let mut nand = MemNand::edge_b();
-    let mut mfd = vec![0; 0x80];
-    mfd[0x64..0x67].copy_from_slice(b"MJ1");
-    nand.load(FACTORY.name, &mfd);
     put_env(
         &mut nand,
         &env(&[("odp_slot", "a"), ("odp_a", "3.3.0"), ("odp_b", "3.2.0")]),
@@ -142,7 +138,7 @@ fn phone() -> MemNand {
 }
 
 fn updater<'a>(nand: &'a mut MemNand, cmdline: &str, dir: &std::path::Path) -> Updater<'a> {
-    Updater::new(nand, Model::D60, cmdline, dir).compatible(DT)
+    Updater::new(nand, Model::B10, cmdline, dir)
 }
 
 fn start(nand: &MemNand, part: &str, len: usize) -> Vec<u8> {
@@ -547,4 +543,23 @@ fn a_loader_that_does_not_read_back_puts_block_zero_back() {
         *host.0.borrow(),
         ["hold", "feed", "feed", "feed", "feed", "release"]
     );
+}
+
+#[test]
+fn an_edge_b_updates_only_under_its_loader() {
+    let dir = tempfile::tempdir().unwrap();
+    let package = firmware(&images());
+    let mut nand = phone();
+    let before = get_env(&mut nand);
+    let r = updater(&mut nand, "root=/dev/ubiblock0_0", dir.path()).install_eff(&package[..]);
+    assert!(matches!(r, Err(UpdateError::Refused(_))), "{r:?}");
+    let r = updater(&mut nand, GOOD_A, dir.path())
+        .options(crate::Options {
+            target: Some(Bank::B),
+            ..Default::default()
+        })
+        .install_eff(&package[..]);
+    assert!(matches!(r, Err(UpdateError::Refused(_))), "{r:?}");
+    assert_eq!(get_env(&mut nand), before);
+    assert_eq!(running(Model::D60, GOOD_A), None);
 }
