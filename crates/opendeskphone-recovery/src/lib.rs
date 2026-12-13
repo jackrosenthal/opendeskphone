@@ -24,8 +24,10 @@
 
 pub mod command;
 pub mod der;
+#[cfg(unix)]
 pub mod env;
 pub mod imgdiff;
+#[cfg(target_os = "linux")]
 pub mod install;
 #[cfg(feature = "migrate")]
 pub mod migrate;
@@ -47,6 +49,8 @@ pub const RECOVERY_ENTRY: &str = "recovery.img";
 pub const ANDROID_DEVICE: &str = "model80";
 /// A package's metadata, its first file.
 pub const METADATA_ENTRY: &str = "META-INF/com/android/metadata";
+/// The installer in a package.
+pub const UPDATE_BINARY: &str = "META-INF/com/google/android/update-binary";
 /// The boot image and the root file system image in one of our packages.
 pub const BOOT_ENTRY: &str = "boot.img";
 pub const ROOTFS_ENTRY: &str = "rootfs.img";

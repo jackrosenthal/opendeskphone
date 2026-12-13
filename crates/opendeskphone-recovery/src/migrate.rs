@@ -14,7 +14,7 @@
 //! Nothing on the phone's /system is changed, so a phone whose installation fails starts the stock
 //! firmware again, which restores the stock recovery.
 
-use crate::{install, sig, zip};
+use crate::{UPDATE_BINARY, sig, zip};
 use eff::EffReader;
 use std::io::{Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpStream};
@@ -94,8 +94,8 @@ impl Kit {
 
         let len = package.len() as u64;
         let mut archive = zip::Archive::open(std::io::Cursor::new(package), len)?;
-        if archive.entry(install::UPDATE_BINARY).is_none() {
-            return Err(format!("the package has no {}", install::UPDATE_BINARY));
+        if archive.entry(UPDATE_BINARY).is_none() {
+            return Err(format!("the package has no {UPDATE_BINARY}"));
         }
         let mut recovery = archive.read(crate::RECOVERY_ENTRY, RECOVERY_PARTITION_SIZE)?;
         if recovery.get(..8) != Some(b"ANDROID!") {
@@ -280,7 +280,7 @@ mod tests {
         let package = sig::sign(
             &zip::write(&[
                 zip::FileEntry {
-                    name: install::UPDATE_BINARY,
+                    name: UPDATE_BINARY,
                     data: b"#!/sbin/sh\n",
                     executable: true,
                 },

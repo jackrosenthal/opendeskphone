@@ -62,7 +62,7 @@ const STOCK_BOOT: &str = "boot.img";
 const STOCK_PATCH: &str = "recovery/recovery-from-boot.p";
 const STOCK_RESOURCES: &str = "system/etc/recovery-resource.dat";
 /// What a recovery runs.
-const UPDATE_BINARY: &str = opendeskphone_recovery::install::UPDATE_BINARY;
+const UPDATE_BINARY: &str = opendeskphone_recovery::UPDATE_BINARY;
 /// A web upload's package, while it waits to be installed.
 const STAGED: &str = "staged.zip";
 

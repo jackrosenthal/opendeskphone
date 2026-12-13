@@ -32,8 +32,7 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::Instant;
 
-/// The installer in a package.
-pub const UPDATE_BINARY: &str = "META-INF/com/google/android/update-binary";
+use crate::UPDATE_BINARY;
 
 /// Where lines for the log go: the recovery's own, and the output of the
 /// package's program.

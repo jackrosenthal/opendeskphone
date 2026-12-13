@@ -30,6 +30,8 @@ sha1 = "0.11"
 sha2 = "0.11"
 opendeskphone-hal = { path = "../opendeskphone-hal", optional = true }
 opendeskphone-state = { path = "../opendeskphone-state", optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
 
 [build-dependencies]
