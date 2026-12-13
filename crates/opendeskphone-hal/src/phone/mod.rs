@@ -24,7 +24,7 @@ pub use alsa::AlsaAudio;
 pub use drm::DrmDisplay;
 pub use evdev::{EvdevInput, key_from_code};
 pub use misc::{PhoneEhs, PhoneRng, PhoneWatchdog};
-pub use mtd::PhoneMtd;
+pub use mtd::{PhoneMtd, RawOob};
 pub use sysfs::{SysBacklight, SysLamps};
 
 use crate::null::Null;

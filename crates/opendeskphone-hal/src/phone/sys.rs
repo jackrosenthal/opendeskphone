@@ -43,11 +43,11 @@ pub fn ioctl<T>(fd: RawFd, req: u32, arg: &mut T) -> io::Result<i32> {
     }
 }
 
-/// An ioctl with no argument.
-pub fn ioctl_none(fd: RawFd, req: u32) -> io::Result<i32> {
+/// An ioctl whose argument is a value, not a pointer.
+pub fn ioctl_value(fd: RawFd, req: u32, value: usize) -> io::Result<i32> {
     loop {
         // SAFETY: no pointer argument.
-        let r = unsafe { libc::ioctl(fd, req as libc::Ioctl, 0usize) };
+        let r = unsafe { libc::ioctl(fd, req as libc::Ioctl, value) };
         if r >= 0 {
             return Ok(r);
         }
@@ -56,6 +56,11 @@ pub fn ioctl_none(fd: RawFd, req: u32) -> io::Result<i32> {
             return Err(e);
         }
     }
+}
+
+/// An ioctl with no argument.
+pub fn ioctl_none(fd: RawFd, req: u32) -> io::Result<i32> {
+    ioctl_value(fd, req, 0)
 }
 
 pub fn open_rw(path: &Path, extra_flags: i32) -> io::Result<File> {

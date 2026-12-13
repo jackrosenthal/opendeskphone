@@ -26,10 +26,21 @@ pub(crate) struct EraseInfoUser {
     length: u32,
 }
 
+#[repr(C)]
+struct MtdOobBuf64 {
+    start: u64,
+    pad: u32,
+    length: u32,
+    usr_ptr: u64,
+}
+
 pub(crate) const MEMGETINFO: u32 = ior::<MtdInfoUser>(b'M', 1);
 pub(crate) const MEMERASE: u32 = iow::<EraseInfoUser>(b'M', 2);
 pub(crate) const MEMGETBADBLOCK: u32 = iow::<i64>(b'M', 11);
 pub(crate) const MEMSETBADBLOCK: u32 = iow::<i64>(b'M', 12);
+const MTDFILEMODE: u32 = io(b'M', 19);
+const MEMREADOOB64: u32 = iowr::<MtdOobBuf64>(b'M', 22);
+const MTD_FILE_MODE_RAW: usize = 3;
 
 /// Parses `/proc/mtd`: `mtd4: 00200000 00020000 "k0"`.
 pub(crate) fn parse_proc_mtd(text: &str) -> Vec<MtdInfo> {
@@ -64,6 +75,77 @@ impl PhoneMtd {
             return Err(HalError::Unavailable("/proc/mtd".into()));
         }
         Ok(PhoneMtd)
+    }
+
+    /// The out-of-band bytes of every page of partition `mtdN`, raw, in
+    /// page order.  Fails when the kernel refuses raw access or the first
+    /// page's read.
+    pub fn raw_oob(&self, index: u32) -> Result<RawOob> {
+        let path = format!("/dev/mtd{index}");
+        let file = open_ro(path.as_ref(), 0).map_err(|e| HalError::io(&path, e))?;
+        let mut u = MtdInfoUser::default();
+        ioctl(file.as_raw_fd(), MEMGETINFO, &mut u).map_err(|e| HalError::io("MEMGETINFO", e))?;
+        ioctl_value(file.as_raw_fd(), MTDFILEMODE, MTD_FILE_MODE_RAW)
+            .map_err(|e| HalError::io("MTDFILEMODE", e))?;
+        let mut oob = RawOob {
+            file,
+            page: u.writesize.max(1).into(),
+            pages: u64::from(u.size) / u64::from(u.writesize.max(1)),
+            next: 0,
+            buf: vec![0; u.oobsize as usize],
+            pos: u.oobsize as usize,
+        };
+        if oob.pages > 0 {
+            oob.fill().map_err(|e| HalError::io("MEMREADOOB64", e))?;
+        }
+        Ok(oob)
+    }
+}
+
+/// [`PhoneMtd::raw_oob`].
+pub struct RawOob {
+    file: File,
+    page: u64,
+    pages: u64,
+    /// The page the next fill reads.
+    next: u64,
+    buf: Vec<u8>,
+    /// Where the unread bytes of `buf` start.
+    pos: usize,
+}
+
+impl RawOob {
+    /// The bytes the reader gives in all.
+    pub fn size(&self) -> u64 {
+        self.pages * self.buf.len() as u64
+    }
+
+    fn fill(&mut self) -> std::io::Result<()> {
+        let mut req = MtdOobBuf64 {
+            start: self.next * self.page,
+            pad: 0,
+            length: self.buf.len() as u32,
+            usr_ptr: self.buf.as_mut_ptr() as u64,
+        };
+        ioctl(self.file.as_raw_fd(), MEMREADOOB64, &mut req)?;
+        self.next += 1;
+        self.pos = 0;
+        Ok(())
+    }
+}
+
+impl std::io::Read for RawOob {
+    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+        if self.pos == self.buf.len() {
+            if self.next == self.pages || self.buf.is_empty() {
+                return Ok(0);
+            }
+            self.fill()?;
+        }
+        let n = out.len().min(self.buf.len() - self.pos);
+        out[..n].copy_from_slice(&self.buf[self.pos..self.pos + n]);
+        self.pos += n;
+        Ok(n)
     }
 }
 
