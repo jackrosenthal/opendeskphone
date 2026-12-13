@@ -609,7 +609,10 @@ pub(crate) fn render_over(
 pub(crate) enum Dispatch {
     Consumed,
     Ignored,
-    /// `Line(1)`: the UI must background the app.
+    /// `Line(1)`, where the key is beside the title bar's right end
+    /// ([`Theme::title_x`]), or a Home key
+    /// ([`opendeskphone_state::Model::menu_key_is_home`]): the UI must
+    /// background the app.
     Background,
 }
 
@@ -1055,7 +1058,8 @@ fn dispatch_locked(tree: &mut Tree, key: Key, now_ms: u64, events: &mut Vec<AppE
         }
     }
     match key {
-        Key::Line(1) => return Dispatch::Background,
+        Key::Line(1) if Theme::for_model(tree.model).title_x() => return Dispatch::Background,
+        Key::Menu if tree.model.menu_key_is_home() => return Dispatch::Background,
         Key::VolumeUp | Key::VolumeDown | Key::Mute | Key::Speaker | Key::Headset => {
             return Dispatch::Ignored;
         }

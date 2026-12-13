@@ -36,6 +36,8 @@ pub(crate) struct Cx<'a> {
     pub off_hook: bool,
     /// The app view shown on the idle screen, if any.
     pub idle_view: Option<&'a crate::appview::AppView>,
+    /// The page of lines the line keys show ([`Model::line_pages`]).
+    pub line_page: u8,
 }
 
 impl Cx<'_> {
@@ -47,9 +49,21 @@ impl Cx<'_> {
         }
     }
 
+    /// The position in the key table of the line that line key `n` (from
+    /// 1) shows.
+    pub fn line_index(&self, n: u8) -> usize {
+        line_index(self.model, self.line_page, n)
+    }
+
     pub fn civil(&self) -> crate::time::Civil {
         crate::time::Civil::from_unix(self.unix, self.cfg.utc_offset_secs)
     }
+}
+
+/// The position in the key table of the line that line key `n` (from 1)
+/// shows on page `page`.
+pub(crate) fn line_index(model: Model, page: u8, n: u8) -> usize {
+    page as usize * model.lines_per_page() as usize + n as usize - 1
 }
 
 /// Navigation result of a key or softkey.
@@ -90,9 +104,10 @@ pub(crate) trait Screen: Send {
         Tag::Plain
     }
     /// The title of the title bar that the navigator draws above the
-    /// screen ([`draw_screen`]), if the screen has one.  On the phones with
-    /// keys, the bar of a screen with a screen to go back to ends in an X,
-    /// and line key 1, beside the X, is [`Key::Cancel`].
+    /// screen ([`draw_screen`]), if the screen has one.  Where line key 1
+    /// is beside the bar ([`Theme::title_x`]), the bar of a screen with a
+    /// screen to go back to ends in an X, and line key 1 is
+    /// [`Key::Cancel`].
     fn title_bar(&self, _cx: &Cx) -> Option<String> {
         None
     }
@@ -1421,6 +1436,7 @@ mod tests {
             unix: 0,
             off_hook: false,
             idle_view: None,
+            line_page: 0,
         };
         let mut c = Canvas::new(th.width as u16, th.height as u16, false);
         c.set_nav(crate::gfx::NavCx { back: true });

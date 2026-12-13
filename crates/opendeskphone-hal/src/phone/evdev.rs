@@ -102,7 +102,9 @@ const KEY_KBD_LCD_MENU1: u16 = 0x2b8;
 ///
 /// The Edge B's keymap gives `KEY_A`, `KEY_B`, `KEY_C`, and `KEY_MENU` to its
 /// Page, Hold, Transfer, and Home keys, which `digium-keys.h` has no code
-/// for.  Page is the D65's page key, and Home opens the menu.
+/// for.  Page is the D65's page key, and Home is the Menu key, which the UI
+/// takes to the idle screen on these models
+/// ([`opendeskphone_state::Model::menu_key_is_home`]).
 pub fn key_from_code(code: u16) -> Option<Key> {
     Some(match code {
         KEY_PHONE => return None,

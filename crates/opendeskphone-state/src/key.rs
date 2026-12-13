@@ -52,7 +52,8 @@ pub enum Key {
     Conference,
     /// Info (D50, D70).
     Info,
-    /// Rapid-dial page left/right (D70), and the D65 page key (`BlfPageRight`).
+    /// Rapid-dial page left/right (D70), and the D65 and Edge B page key
+    /// (`BlfPageRight`).
     BlfPageLeft,
     BlfPageRight,
     /// D70 feature keys.

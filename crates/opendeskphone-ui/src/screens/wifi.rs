@@ -1256,6 +1256,7 @@ mod tests {
             unix: 0,
             off_hook: false,
             idle_view: None,
+            line_page: 0,
         };
         saved_items(&cx, &st.network.wifi.saved[0])
             .into_iter()

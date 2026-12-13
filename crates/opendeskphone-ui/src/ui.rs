@@ -493,6 +493,8 @@ struct Stack {
     base: Box<dyn Screen>,
     stack: Vec<Box<dyn Screen>>,
     soft_page: u8,
+    /// The page of lines the line keys show ([`Cx::line_page`]).
+    line_page: u8,
     seen_ringing: Vec<CallId>,
     /// The ringing alarm whose screen was put up.
     alarm_shown: Option<u32>,
@@ -549,6 +551,7 @@ impl Stack {
             base: make_base(BaseKind::Boot),
             stack: Vec::new(),
             soft_page: 0,
+            line_page: 0,
             seen_ringing: Vec::new(),
             alarm_shown: None,
             cover_until: None,
@@ -592,10 +595,10 @@ impl Stack {
     fn top_ref(&self) -> &dyn Screen {
         self.stack.last().unwrap_or(&self.base).as_ref()
     }
-    /// Whether the top screen's title bar ends in an X, which line key 1
-    /// presses.
+    /// Whether the top screen's title bar ends in an X
+    /// ([`Theme::title_x`]).
     fn close_x(&self, cx: &Cx) -> bool {
-        !cx.th.touch() && !self.stack.is_empty() && self.top_ref().title_bar(cx).is_some()
+        cx.th.title_x() && !self.stack.is_empty() && self.top_ref().title_bar(cx).is_some()
     }
 
     fn push(&mut self, cx: &Cx, s: Box<dyn Screen>) {
@@ -842,7 +845,8 @@ impl Stack {
             Key::Redial if !live => cx.post(Command::Redial),
             Key::Messages => idle::open_voicemail(cx),
             Key::Line(n) => {
-                let Some(k) = st.keys.line_keys.iter().find(|k| k.index + 1 == n) else {
+                let index = cx.line_index(n);
+                let Some(k) = st.keys.line_keys.iter().find(|k| k.index as usize == index) else {
                     // No key table yet: line 1 goes home.
                     if n == 1 {
                         self.apply(cx, Nav::Home);
@@ -899,12 +903,18 @@ impl Stack {
                     self.blf_press(cx, &k.entry, &k.number);
                 }
             }
+            Key::BlfPageLeft | Key::BlfPageRight if cx.model.line_pages() > 1 => {
+                let pages = cx.model.line_pages() as i32;
+                let d = if key == Key::BlfPageLeft { -1 } else { 1 };
+                self.line_page = (self.line_page as i32 + d).rem_euclid(pages) as u8;
+            }
             Key::BlfPageLeft | Key::BlfPageRight => {
                 let pages = st.keys.rapid_pages.max(1) as i32;
                 let d = if key == Key::BlfPageLeft { -1 } else { 1 };
                 let page = (st.keys.rapid_page as i32 + d).rem_euclid(pages) as u8;
                 cx.post(Command::SetRapidDialPage { page });
             }
+            Key::Menu if cx.model.menu_key_is_home() => self.apply(cx, Nav::Home),
             Key::Menu if idle_base => self.push(cx, menus::main_menu()),
             Key::Apps if idle_base => self.push(cx, menus::launcher()),
             Key::Contacts => cx.post(Command::LaunchApp {
@@ -1237,6 +1247,7 @@ impl Ui {
             unix,
             off_hook: self.off_hook,
             idle_view: idle_view.as_ref(),
+            line_page: self.nav.line_page,
         };
         let r = f(&mut self.nav, &cx);
         self.needs_draw = true;
@@ -1790,7 +1801,14 @@ impl Ui {
             let state = match own.iter().find(|(l, _)| *l == lamp) {
                 Some((_, color)) => Some(LampState::solid(*color)),
                 None => match lamp {
-                    Lamp::Line(i) => keys.line_keys.iter().find(|k| k.index == i).map(|k| k.lamp),
+                    Lamp::Line(i) => {
+                        let index =
+                            crate::screens::line_index(self.model, self.nav.line_page, i + 1);
+                        let mut line_keys = keys.line_keys.iter();
+                        line_keys
+                            .find(|k| k.index as usize == index)
+                            .map(|k| k.lamp)
+                    }
                     Lamp::Blf(i) => keys
                         .rapid_dial
                         .iter()
@@ -1833,6 +1851,7 @@ impl Ui {
             unix,
             off_hook: self.off_hook,
             idle_view: idle_view.as_ref(),
+            line_page: self.nav.line_page,
         };
         let c = &mut self.main;
         let bounds = c.bounds();

@@ -351,6 +351,69 @@ fn hanging_up_an_empty_dialer_closes_it() {
     );
 }
 
+/// Line key 1 presses the title bar's X where the key is beside it, and
+/// is a line key on the Edge B series, whose line keys are left of the
+/// screen.
+#[test]
+fn line_key_1_presses_the_x() {
+    for (model, back) in [(Model::D60, "menu"), (Model::B10, "idle")] {
+        let mut r = Rig::new(model);
+        r.tap(Key::Select);
+        r.tap(Key::Select);
+        assert_ne!(r.screen(), "menu", "{model:?}");
+        r.tap(Key::Line(1));
+        // The X goes back a screen; line 1's own key goes home.
+        assert_eq!(r.screen(), back, "{model:?}");
+    }
+}
+
+/// Line key 1 backgrounds an app where the key is beside the title bar,
+/// and is a key the app may claim on the Edge B series.
+#[test]
+fn line_key_1_backgrounds_an_app() {
+    let line_1 = AppEvent::Key {
+        widget: None,
+        key: Key::Line(1),
+    };
+    for (model, event) in [(Model::D60, AppEvent::Background), (Model::B10, line_1)] {
+        let mut r = Rig::new(model);
+        let (view, events) = AppView::new("demo", model);
+        view.set_window_key_claims(KeyClaims::keys([Key::Line(1)]));
+        r.ui.handle().open_app(view.clone());
+        r.ui.pump();
+        assert_eq!(events.try_recv(), Some(AppEvent::Foreground), "{model:?}");
+        r.tap(Key::Line(1));
+        assert_eq!(events.try_recv(), Some(event), "{model:?}");
+    }
+}
+
+/// The Edge B series' Home key goes to the idle screen, but never hides a
+/// call, and backgrounds an app that claims the key.
+#[test]
+fn home_key_goes_to_the_idle_screen() {
+    let mut r = Rig::new(Model::B10);
+    r.tap(Key::Select);
+    r.tap(Key::Select);
+    assert_ne!(r.screen(), "idle");
+    r.tap(Key::Menu);
+    assert_eq!(r.screen(), "idle");
+    r.add_call(CallState::Active);
+    r.tap(Key::Transfer);
+    assert_eq!(r.screen(), "dialer");
+    r.tap(Key::Menu);
+    assert_eq!(r.screen(), "call");
+
+    let mut r = Rig::new(Model::B10);
+    let (view, events) = AppView::new("demo", Model::B10);
+    view.set_window_key_claims(KeyClaims::keys([Key::Menu]));
+    r.ui.handle().open_app(view.clone());
+    r.ui.pump();
+    assert_eq!(events.try_recv(), Some(AppEvent::Foreground));
+    r.tap(Key::Menu);
+    assert_eq!(events.try_recv(), Some(AppEvent::Background));
+    assert_eq!(r.screen(), "idle");
+}
+
 #[test]
 fn incoming_call_keys() {
     let mut r = Rig::new(Model::D60);
@@ -766,6 +829,63 @@ fn dialing_with_no_account_raises_a_notice() {
     let notices = r.store.get::<opendeskphone_state::Ui>().notices.clone();
     assert_eq!(notices.len(), 1, "{notices:?}");
     assert!(notices[0].text.contains("no account"), "{notices:?}");
+}
+
+#[test]
+fn edge_b_line_keys_page() {
+    let mut r = Rig::new(Model::B10);
+    r.store.update::<Presence, _>(|p| {
+        p.entries.push(BlfEntry {
+            id: "a".into(),
+            number: "201".into(),
+            state: BlfState::Idle,
+            ..Default::default()
+        });
+    });
+    r.store.update::<Keys, _>(|k| {
+        for index in 0..8 {
+            let blf = index == 5;
+            k.line_keys.push(LineKey {
+                index,
+                binding: if blf {
+                    LineKeyBinding::Blf("a".into())
+                } else {
+                    LineKeyBinding::Unused
+                },
+                label: String::new(),
+                lamp: LampState::solid(if blf {
+                    LampColor::Green
+                } else {
+                    LampColor::Off
+                }),
+                calls: vec![],
+            });
+        }
+    });
+    r.ui.pump();
+    r.tap(Key::Line(2));
+    assert!(r.call_cmds().is_empty());
+    assert_eq!(r.sim.lamp(Lamp::Line(1)), LampColor::Off);
+    // The third page shows lines 5 and 6; the fifth is the first again.
+    for _ in 0..2 {
+        r.tap(Key::BlfPageRight);
+    }
+    assert_eq!(r.sim.lamp(Lamp::Line(1)), LampColor::Green);
+    r.tap(Key::Line(2));
+    assert_eq!(
+        r.call_cmds(),
+        vec![Command::Dial {
+            target: "201".into(),
+            account: None,
+            path: None
+        }]
+    );
+    for _ in 0..2 {
+        r.tap(Key::BlfPageRight);
+    }
+    assert_eq!(r.sim.lamp(Lamp::Line(1)), LampColor::Off);
+    r.tap(Key::Line(2));
+    assert!(r.call_cmds().is_empty());
 }
 
 #[test]

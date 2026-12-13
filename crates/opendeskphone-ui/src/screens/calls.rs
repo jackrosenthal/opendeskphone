@@ -276,15 +276,15 @@ impl Screen for Dialer {
                 Nav::Pop
             }
             Key::Line(n) => {
-                let acct = cx
-                    .st
-                    .keys
-                    .line_keys
-                    .get(n as usize - 1)
-                    .and_then(|k| match k.binding {
-                        opendeskphone_state::LineKeyBinding::Account(a) => Some(a),
-                        _ => None,
-                    });
+                let acct =
+                    cx.st
+                        .keys
+                        .line_keys
+                        .get(cx.line_index(n))
+                        .and_then(|k| match k.binding {
+                            opendeskphone_state::LineKeyBinding::Account(a) => Some(a),
+                            _ => None,
+                        });
                 if acct.is_some() {
                     self.account = acct;
                     if !self.text.is_empty() {
@@ -891,19 +891,19 @@ pub(crate) fn max_cards(th: &Theme) -> usize {
 /// The rectangle of card `idx` (0 is directly under the header band).
 /// Color: 296x62 at y 41, as on stock.
 pub(crate) fn card_rect(th: &Theme, idx: usize) -> IRect {
-    let r = th.header_rect();
+    let (left, right) = th.between_bands(th.tab_x);
     if th.gray {
         IRect::new(
-            0,
+            left,
             th.header_h + 1 + idx as i32 * card_pitch(th),
-            r.w,
+            right - left,
             card_pitch(th),
         )
     } else {
         IRect::new(
-            0,
+            left,
             th.header_h + 1 + idx as i32 * card_pitch(th),
-            r.w,
+            right - left,
             card_pitch(th) - 1,
         )
     }

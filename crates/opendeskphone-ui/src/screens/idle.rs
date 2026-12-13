@@ -29,9 +29,12 @@ pub(crate) struct Tab {
     pub icon: &'static str,
 }
 
-/// The line-key tabs, from the key state, or from the accounts while the
-/// call core has not published keys yet.
+/// The line-key tabs of the page shown ([`Cx::line_page`]), from the key
+/// state, or from the accounts while the call core has not published keys
+/// yet.
 pub(crate) fn line_tabs(cx: &Cx) -> Vec<Tab> {
+    let per_page = cx.model.lines_per_page() as usize;
+    let first = cx.line_page as usize * per_page;
     let st = cx.st;
     let account_tab = |id: AccountId, label: &str, active: bool| {
         let acct = st.accounts.get(id);
@@ -64,13 +67,16 @@ pub(crate) fn line_tabs(cx: &Cx) -> Vec<Tab> {
             .accounts
             .accounts
             .iter()
+            .skip(first)
+            .take(per_page)
             .map(|a| account_tab(a.id, "", false))
             .collect();
     }
     st.keys
         .line_keys
         .iter()
-        .take(cx.model.lines() as usize)
+        .skip(first)
+        .take(per_page)
         .map(|k| match &k.binding {
             LineKeyBinding::Account(id) => account_tab(*id, &k.label, !k.calls.is_empty()),
             LineKeyBinding::Blf(entry) => {
@@ -187,16 +193,17 @@ pub(crate) fn draw_status_icons(cx: &Cx, c: &mut Canvas, r: IRect, fg: Rgb) {
     c.restore_clip(old);
 }
 
-/// Draws the line-key tabs down the right edge, from `x`.  Tab `i` is at
-/// [`Theme::tab_rect_from`]`(x, i)`: a fixed pitch from the top of the
-/// screen, so that each label sits beside its physical key.
+/// Draws the line-key tabs, the right column from `x`.  Tab `i` is at
+/// [`Theme::tab_rect_from`]`(x, i)`: a fixed pitch from
+/// [`Theme::tab_y`], so that each label sits beside its physical key.
 pub(crate) fn draw_tabs(cx: &Cx, c: &mut Canvas, x: i32) {
     let th = cx.th;
     let f = th.font(Font::Normal);
     let edge = if th.gray { th.fg } else { 0x000001 };
     for (i, tab) in line_tabs(cx).iter().enumerate() {
         let r = th.tab_rect_from(x, i);
-        if r.bottom() > th.soft_y {
+        let left = i < th.left_tabs;
+        if r.bottom() > th.soft_y || !(left || th.right_tabs) {
             break;
         }
         if tab.label.is_empty() && tab.icon.is_empty() {
@@ -207,9 +214,17 @@ pub(crate) fn draw_tabs(cx: &Cx, c: &mut Canvas, x: i32) {
         if th.touch() {
             c.hit(r, crate::touch::Hit::Key(Key::Line(i as u8 + 1)));
         }
-        // The tab is open to the right edge of the screen and to the tab
-        // above; its left and bottom edges are drawn, with the lower-left
-        // corner cut (color) or rounded (gray) as on stock.
+        // The tab is open to the edge of the screen and to the tab above;
+        // its inner and bottom edges are drawn, with the lower inner
+        // corner cut (color) or rounded (gray) as on stock.  A tab in the
+        // left column is the mirror image of one in the right.
+        let span = |c: &mut Canvas, y: i32, from: i32, to: i32, color: Rgb| {
+            if left {
+                c.span(y, r.x + r.right() - to, r.x + r.right() - from, color);
+            } else {
+                c.span(y, from, to, color);
+            }
+        };
         let bottom = r.h - 1;
         for j in 0..r.h {
             // Border offset from the tab's left edge on this row, and how
@@ -231,22 +246,40 @@ pub(crate) fn draw_tabs(cx: &Cx, c: &mut Canvas, x: i32) {
                 }
             };
             let y = r.y + j;
-            c.span(y, r.x + off, (r.x + off + run).min(r.right()), edge);
+            span(c, y, r.x + off, (r.x + off + run).min(r.right()), edge);
             if j != bottom {
-                c.span(y, r.x + off + run, r.right(), th.tab_bg);
+                span(c, y, r.x + off + run, r.right(), th.tab_bg);
             }
         }
-        let (left, right) = if th.gray {
+        // Insets from the inner and the outer edge.
+        let (inner, outer) = if th.gray {
             (6, 5)
         } else {
             (th.px(14), th.px(9))
         };
-        let mut text = IRect::new(r.x + left, r.y, r.w - left - right, r.h - 1);
-        if let Some(icon) = th.icon(tab.icon) {
-            let ir = IRect::new(r.right() - right - icon.width(), r.y, icon.width(), r.h - 1);
-            c.icon_in(icon, ir, th.tab_fg);
-            text.w -= icon.width() + 4;
+        let icon = th.icon(tab.icon);
+        let icon_w = icon.map_or(0, |i| i.width() + 4);
+        let label_w = r.w - inner - outer - icon_w;
+        if label_w < f.width("\u{2026}") {
+            // Too narrow for a label (the B30's call screens): the icon,
+            // centered between the border and the edge of the screen.
+            if let Some(icon) = icon {
+                let x = if left { r.x } else { r.x + 2 };
+                c.icon_in(icon, IRect::new(x, r.y, r.w - 2, r.h - 1), th.tab_fg);
+            }
+            continue;
         }
+        // The icon by the outer edge, the label by the inner.
+        let (icon_x, label_x) = if left {
+            (r.x + outer, r.x + outer + icon_w)
+        } else {
+            (r.right() - outer - icon_w + 4, r.x + inner)
+        };
+        if let Some(icon) = icon {
+            let ir = IRect::new(icon_x, r.y, icon.width(), r.h - 1);
+            c.icon_in(icon, ir, th.tab_fg);
+        }
+        let text = IRect::new(label_x, r.y, label_w, r.h - 1);
         c.text_in(f, text, &tab.label, th.tab_fg, HAlign::Left);
     }
 }
@@ -320,10 +353,28 @@ pub(crate) fn idle_app_h(th: &Theme) -> i32 {
 }
 
 /// Width of the idle-screen area offered to an app's idle view: the
-/// width left of the tabs, and on the touch skin, which has its lines
-/// below, the screen's.
+/// clock area's ([`clock_area`]), and on the touch skin, which has its
+/// lines below, the screen's.
 pub(crate) fn idle_app_w(th: &Theme) -> i32 {
-    if th.touch() { th.width } else { th.idle_tab_x }
+    if th.touch() {
+        th.width
+    } else {
+        clock_area(th, th.soft_y).w
+    }
+}
+
+/// The idle screen's clock area, down to `bottom`: between the tab
+/// columns, below the header band.
+pub(crate) fn clock_area(th: &Theme, bottom: i32) -> IRect {
+    let (left, right) = th.between_tabs(th.idle_tab_x);
+    IRect::new(left, th.header_h, right - left, bottom - th.header_h)
+}
+
+/// The widest clock fits in the clock area.  Where it does not (the B30,
+/// with tabs at both sides), the header band shows the time instead.
+fn clock_fits(th: &Theme) -> bool {
+    let widest = th.clock_font().width("12:58") + 3 + th.date_font().width("PM");
+    clock_area(th, th.soft_y).w >= widest
 }
 
 // ----------------------------------------------------------------- touch
@@ -1220,20 +1271,29 @@ impl Screen for Idle {
         }
         // The background (wallpaper) is already painted.
         let header = th.header_rect_to(th.idle_tab_x);
-        if th.gray {
+        let civil = cx.civil();
+        let clock_set = cx.st.system.time_synced || cx.unix > 1_600_000_000;
+        let fits = clock_fits(th);
+        if !fits {
+            // The time at the right of the header band, as on stock.
+            let f = th.font(Font::Normal);
+            let when = if clock_set {
+                civil.short(cx.cfg.time_24h)
+            } else {
+                "--:--".to_string()
+            };
+            let (icons, clock) = header.split_right(f.width(&when) + 2 * th.title_pad);
+            c.fill(header, th.title_bg);
+            draw_status_icons(cx, c, icons, th.title_fg);
+            c.text_in(f, clock, &when, th.title_fg, HAlign::Center);
+        } else if th.gray {
             gray_header(cx, c, header, None);
         } else {
             draw_status_icons(cx, c, header, th.wallpaper_fg);
         }
         draw_tabs(cx, c, th.idle_tab_x);
 
-        // The clock area: left of the tabs, below the header band.
-        let mut main = IRect::new(
-            area.x,
-            th.header_h,
-            th.idle_tab_x - area.x,
-            area.bottom() - th.header_h,
-        );
+        let mut main = clock_area(th, area.bottom());
         if let Some(view) = cx.idle_view {
             let (rest, app) = main.split_bottom(idle_app_h(th));
             let mut tree = view.batch_quiet();
@@ -1247,10 +1307,11 @@ impl Screen for Idle {
             }
             main = rest;
         }
-        let civil = cx.civil();
+        if !fits {
+            return;
+        }
         let big = th.clock_font();
         let sub = th.date_font();
-        let clock_set = cx.st.system.time_synced || cx.unix > 1_600_000_000;
         let time = if clock_set {
             civil.time(cx.cfg.time_24h)
         } else {

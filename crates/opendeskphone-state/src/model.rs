@@ -294,16 +294,33 @@ impl Model {
     /// adapter: its FXS ports.
     ///
     /// The D80's number is a choice, not a fact of the hardware, and is to
-    /// be settled with the hardware.
+    /// be settled with the hardware.  The Edge B's line keys page through
+    /// eight lines ([`Model::line_pages`]).
     pub const fn lines(self) -> u8 {
         match self {
             Model::D80 => 6,
+            Model::B10 | Model::B20 | Model::B30 => 8,
             Model::Ht502 => 2,
             Model::Ht503 => 1,
             Model::Gxw4004 => 4,
             Model::Gxw4008 => 8,
             _ => self.line_keys(),
         }
+    }
+
+    /// Pages of lines the line keys show, turned by the Page key
+    /// ([`crate::Key::BlfPageRight`]): on the Edge B, each page is as many
+    /// lines as it has line keys.  1 on the other models.
+    pub const fn line_pages(self) -> u8 {
+        match self.family() {
+            Family::EdgeB => self.lines() / self.line_keys(),
+            _ => 1,
+        }
+    }
+
+    /// Number of lines the screen shows at a time ([`Model::line_pages`]).
+    pub const fn lines_per_page(self) -> u8 {
+        self.lines() / self.line_pages()
     }
 
     /// Number of SIP accounts the factory layer allows.
@@ -317,6 +334,12 @@ impl Model {
             Model::D50 | Model::D70 => 10,
             _ => 0,
         }
+    }
+
+    /// The Menu key ([`crate::Key::Menu`]) is a Home key, which goes to the
+    /// idle screen: the Edge B series'.
+    pub const fn menu_key_is_home(self) -> bool {
+        matches!(self.family(), Family::EdgeB)
     }
 
     /// Pages of rapid-dial positions (D70: ten pages on the side LCD; D65

@@ -58,8 +58,9 @@
 //! built-in behavior above; an unclaimed `Cancel` sends
 //! [`AppEvent::CloseRequested`] (the host decides whether to background or
 //! exit).  Keys a view does not get this way: `Line(1)` backgrounds the app
-//! (stock rule for nonprivileged apps), and the audio keys, hook, and
-//! volume keys go to the phone.
+//! where the key is beside the title bar's right end
+//! ([`crate::skin::Theme::title_x`]; the stock rule for nonprivileged apps),
+//! and the audio keys, hook, and volume keys go to the phone.
 //!
 //! **Capture.**  With [`AppView::set_capture`] the view gets every key
 //! press as [`AppEvent::Key`] (those keys too, and the softkeys) and every

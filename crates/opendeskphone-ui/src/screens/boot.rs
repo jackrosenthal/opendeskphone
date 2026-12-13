@@ -22,8 +22,9 @@ use opendeskphone_state::{
 };
 
 /// The title band of a base screen: [`widgets::title_bar`], without the
-/// way back (the touch skin's back button, the other skins' X).  (Also the
-/// ringing alarm's: there it is the alarm's buttons that take it down.)
+/// way back (the touch skin's back button, or the X of
+/// [`Theme::title_x`]).  (Also the ringing alarm's: there it is the
+/// alarm's buttons that take it down.)
 pub(crate) fn title_band(c: &mut Canvas, th: &Theme, r: IRect, title: &str) {
     c.fill(r, th.title_bg);
     let text = IRect {

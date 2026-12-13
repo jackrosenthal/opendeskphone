@@ -1897,10 +1897,11 @@ pub(crate) fn themes(cfg: &crate::UiConfig) -> Box<dyn Screen> {
 const THEME_ROWS: i32 = 4;
 
 /// Where the selector's bubble is: centered under the clock and the date,
-/// left of the line-key tabs, just above the softkeys.
+/// between the line-key tabs, just above the softkeys.
 pub(crate) fn theme_bubble(th: &Theme) -> IRect {
     let (w, h) = (220, 28);
-    IRect::new((th.idle_tab_x - w) / 2, th.soft_y - 6 - h, w, h)
+    let (left, right) = th.between_tabs(th.idle_tab_x);
+    IRect::new((left + right - w) / 2, th.soft_y - 6 - h, w, h)
 }
 
 impl Themes {

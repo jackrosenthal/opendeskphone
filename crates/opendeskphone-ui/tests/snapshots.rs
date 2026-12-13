@@ -732,6 +732,37 @@ fn b30() {
     all_screens(Model::B30);
 }
 
+/// The Edge B's line keys show a page of its lines at a time, and the Page
+/// key turns to the next.
+fn line_pages(model: Model) {
+    let mut r = Rig::new(model);
+    r.running();
+    r.store.update::<Keys, _>(|k| {
+        for (key, label) in k
+            .line_keys
+            .iter_mut()
+            .zip(["", "", "", "", "Erin", "Frank", "Grace", "Heidi"])
+        {
+            if !label.is_empty() {
+                key.binding = LineKeyBinding::Blf(format!("blf{}", key.index % 4));
+                key.label = label.into();
+            }
+        }
+    });
+    for page in 1..=model.line_pages() {
+        r.shot(&format!("50-line-page-{page}"));
+        r.tap(Key::BlfPageRight);
+    }
+}
+#[test]
+fn b10_line_pages() {
+    line_pages(Model::B10);
+}
+#[test]
+fn b30_line_pages() {
+    line_pages(Model::B30);
+}
+
 #[test]
 fn idle_app_view() {
     for model in [Model::D40, Model::D60] {

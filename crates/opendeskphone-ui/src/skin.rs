@@ -68,15 +68,23 @@ pub struct Theme {
     pub soft_w: i32,
     pub soft_y: i32,
     pub soft_h: i32,
-    /// Line-key tabs: left edge (including the border), width, and pitch.
-    /// Tab `i` occupies rows `i * tab_h .. (i + 1) * tab_h` from the top of
-    /// the screen, beside physical line key `i + 1`.
+    /// Line-key tabs: left edge (including the border), width, top, and
+    /// pitch.  Tab `i` occupies rows `tab_y + i * tab_h` to
+    /// `tab_y + (i + 1) * tab_h`, beside physical line key `i + 1`.
     pub tab_x: i32,
     pub tab_w: i32,
+    pub tab_y: i32,
     pub tab_h: i32,
     /// Left edge of the tabs on the idle screen, where only the clock is
     /// beside them.
     pub idle_tab_x: i32,
+    /// How many tabs are in a column at the left edge of the screen, from
+    /// the top, as wide as the right column and drawn mirrored; the tabs
+    /// after them are in the right column, again from the top.  0 but on
+    /// the Edge B, whose line keys are left of its screen.
+    pub left_tabs: usize,
+    /// There is a right column (every skin but the B10's and B20's).
+    pub right_tabs: bool,
     /// Height of the header band at the top left of the idle and call
     /// screens (15, 17, 40).
     pub header_h: i32,
@@ -134,10 +142,13 @@ pub struct Theme {
 
 static SMALL_GRAY: Theme = gray_theme(Skin::SmallGray);
 static LARGE_GRAY: Theme = gray_theme(Skin::LargeGray);
-/// The mono skin (B10, B20, B30: 132x64, one bit a pixel): the small gray
+/// The mono skin (B10, B20: 132x64, one bit a pixel): the small gray
 /// skin's icons and colors, in black and white only, with rows as tall as
-/// its text and the status icons.  Its four softkeys share the width.
-static MONO: Theme = Theme {
+/// its text and the status icons.  Its four softkeys share the width, and
+/// its two line-key tabs are at the left, beside the keys, where stock
+/// labels them: rows 15..31 and 33..49, each with a border row under it.
+static MONO: Theme = MONO_INIT;
+const MONO_INIT: Theme = Theme {
     skin: Skin::Mono,
     fonts: &atlas::FONTS_MONO,
     width: 132,
@@ -149,8 +160,11 @@ static MONO: Theme = Theme {
     soft_h: 8,
     tab_x: 84,
     tab_w: 48,
-    tab_h: 13,
+    tab_y: 15,
+    tab_h: 18,
     idle_tab_x: 84,
+    left_tabs: 2,
+    right_tabs: false,
     header_h: 13,
     line_h: 10,
     row_h: 9,
@@ -162,6 +176,15 @@ static MONO: Theme = Theme {
     border: GRAY[0],
     sk_edge: GRAY[0],
     ..gray_theme(Skin::SmallGray)
+};
+/// The mono skin on the B30, which has two more line keys right of the
+/// screen: tabs at both sides.  On the call screens the tabs are only as
+/// wide as their icons, for the calls between them.
+static MONO_B30: Theme = Theme {
+    tab_x: 112,
+    tab_w: 20,
+    right_tabs: true,
+    ..MONO_INIT
 };
 static COLOR: Theme = COLOR_INIT;
 /// The color skin, as a value the touch skin is made from.
@@ -185,8 +208,11 @@ const COLOR_INIT: Theme = Theme {
     soft_h: 25,
     tab_x: 296,
     tab_w: 184,
+    tab_y: 0,
     tab_h: 40,
     idle_tab_x: 296,
+    left_tabs: 0,
+    right_tabs: true,
     header_h: 40,
     line_h: 25,
     row_h: 32,
@@ -301,10 +327,13 @@ const fn gray_theme(skin: Skin) -> Theme {
         soft_h: if large { 19 } else { 17 },
         tab_x: if large { 206 } else { 155 },
         tab_w: if large { 114 } else { 85 },
+        tab_y: 0,
         tab_h: 23,
         // The widest clock ("12:58 PM") is 102 pixels on the small panel
         // and 105 on the large one.
         idle_tab_x: if large { 160 } else { 114 },
+        left_tabs: 0,
+        right_tabs: true,
         header_h: if large { 17 } else { 15 },
         line_h: if large { 17 } else { 15 },
         row_h: if large { 17 } else { 15 },
@@ -721,8 +750,11 @@ impl Theme {
             soft_h: self.soft_h,
             tab_x: self.tab_x,
             tab_w: self.tab_w,
+            tab_y: self.tab_y,
             tab_h: self.tab_h,
             idle_tab_x: self.idle_tab_x,
+            left_tabs: self.left_tabs,
+            right_tabs: self.right_tabs,
             header_h: self.header_h,
             line_h: self.line_h,
             row_h: self.row_h,
@@ -818,7 +850,10 @@ impl Theme {
         }
     }
     pub fn for_model(model: Model) -> &'static Theme {
-        Self::for_skin(model.skin().expect("the UI runs on a phone"))
+        match model {
+            Model::B30 => &MONO_B30,
+            _ => Self::for_skin(model.skin().expect("the UI runs on a phone")),
+        }
     }
 
     /// The touch skin: the screen is touched, and there are no keys.
@@ -971,23 +1006,64 @@ impl Theme {
         )
     }
 
+    /// A title bar ends in an X, which line key 1 presses: line key 1 is
+    /// beside the bar's right end.
+    pub fn title_x(&self) -> bool {
+        !self.touch() && self.left_tabs == 0 && self.right_tabs && self.tab_y < self.title_h
+    }
+
     /// Line-key tab `i` (0 = beside line key 1), border included.
     pub fn tab_rect(&self, i: usize) -> IRect {
         self.tab_rect_from(self.tab_x, i)
     }
 
-    /// Line-key tab `i` of a tab column whose left edge is `x`.
+    /// Line-key tab `i` where the right tab column's left edge is `x`.
     pub fn tab_rect_from(&self, x: i32, i: usize) -> IRect {
-        IRect::new(x, i as i32 * self.tab_h, self.width - x, self.tab_h)
+        let w = self.width - x;
+        let (x, row) = match i.checked_sub(self.left_tabs) {
+            None => (0, i),
+            Some(row) => (x, row),
+        };
+        IRect::new(x, self.tab_y + row as i32 * self.tab_h, w, self.tab_h)
     }
 
-    /// The header band left of the tab column.
+    /// The left and right edges of the space between the tab columns,
+    /// where the right column's left edge is `x`.
+    pub fn between_tabs(&self, x: i32) -> (i32, i32) {
+        let left = if self.left_tabs > 0 {
+            self.width - x
+        } else {
+            0
+        };
+        let right = if self.right_tabs { x } else { self.width };
+        (left, right)
+    }
+
+    /// The header band between the tab columns.
     pub fn header_rect(&self) -> IRect {
         self.header_rect_to(self.tab_x)
     }
 
-    /// The header band left of a tab column whose left edge is `x`.
+    /// The header band, where the right tab column's left edge is `x`:
+    /// as wide as the screen where the tabs are below it (the Edge B), and
+    /// otherwise between the tab columns.
     pub fn header_rect_to(&self, x: i32) -> IRect {
-        IRect::new(0, 0, x - if self.gray { 1 } else { 0 }, self.header_h)
+        if self.tab_y >= self.header_h {
+            return IRect::new(0, 0, self.width, self.header_h);
+        }
+        let (left, right) = self.between_bands(x);
+        IRect::new(left, 0, right - left, self.header_h)
+    }
+
+    /// The left and right edges of a band between the tab columns, where
+    /// the right column's left edge is `x`.  A gray skin leaves a column of
+    /// background between the band and a tab column.
+    pub fn between_bands(&self, x: i32) -> (i32, i32) {
+        let (mut left, mut right) = self.between_tabs(x);
+        if self.gray {
+            left += (self.left_tabs > 0) as i32;
+            right -= self.right_tabs as i32;
+        }
+        (left, right)
     }
 }
