@@ -20,7 +20,7 @@ opendeskphone-image edge-b loader ../target/armv5te-dvf99-none-eabi/release/odp-
 
 | `odp.loader` | Bytes | `edge-b-boot0.bin` sha256 |
 |---|---|---|
-| 3.4.0 | 39,996 | `3f99cd687f63127397142e0ebd82526a0abec8681b659d83dfc21f747db0fbdc` |
+| 3.4.0 | 39,996 | `86e2461f2d91c6af2a5be81891e99d11f52fb935b0e63caa75c4d50b5b20d07e` |
 
 The same image runs from RAM: load the image to 0xC8400000 and jump to its first byte with the MMU off, as the preloader does.  Stock U-Boot can start the image this way; edge-b-boot0 cannot, since edge-b-boot0 runs at 0xC8400000 and runs standalone images only from the image buffer.
 
