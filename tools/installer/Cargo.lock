@@ -540,6 +540,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "crc"
+version = "3.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5eb8a2a1cd12ab0d987a5d5e825195d372001a4094a0376319d5a0ad71c1ba0d"
+dependencies = [
+ "crc-catalog",
+]
+
+[[package]]
+name = "crc-catalog"
+version = "2.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "217698eaf96b4a3f0bc4f3662aaa55bdf913cd54d7204591faa790070c6d0853"
+
+[[package]]
 name = "crc32fast"
 version = "1.5.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2168,6 +2183,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "odp-boot0"
+version = "3.4.0"
+dependencies = [
+ "crc",
+]
+
+[[package]]
+name = "odp-edge-b-boot"
+version = "3.4.0"
+dependencies = [
+ "crc",
+ "odp-boot0",
+ "opendeskphone-ctrl",
+]
+
+[[package]]
+name = "odp-edge-b-migrate"
+version = "3.4.0"
+dependencies = [
+ "crc",
+ "hex",
+ "odp-edge-b-boot",
+]
+
+[[package]]
 name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2199,6 +2239,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "opendeskphone-ctrl"
+version = "3.4.0"
+
+[[package]]
 name = "opendeskphone-installer"
 version = "3.4.0"
 dependencies = [
@@ -2214,6 +2258,7 @@ dependencies = [
  "eff",
  "env_logger",
  "futures",
+ "hex",
  "http-body-util",
  "hyper",
  "hyper-util",
@@ -2222,12 +2267,15 @@ dependencies = [
  "log",
  "macaddr",
  "multer",
+ "odp-edge-b-boot",
+ "odp-edge-b-migrate",
  "opendeskphone-ota",
  "opendeskphone-recovery",
  "opendeskphone-state",
  "opendeskphone-web-auth",
  "opendeskphone-web-services",
  "procfs",
+ "rand 0.10.5",
  "ratatui",
  "reqwest",
  "scraper",
@@ -2235,6 +2283,7 @@ dependencies = [
  "serde_json",
  "serde_urlencoded",
  "sha2 0.11.3",
+ "tftp-rs",
  "tokio",
  "tokio-util",
 ]
@@ -3767,6 +3816,18 @@ dependencies = [
  "wezterm-dynamic",
  "wezterm-input-types",
  "winapi",
+]
+
+[[package]]
+name = "tftp-rs"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9a85fb7bcf74dd584c1055257748b12876f2accb65494ed9ff058de12ccc45cd"
+dependencies = [
+ "anyhow",
+ "libc",
+ "socket2",
+ "tokio",
 ]
 
 [[package]]

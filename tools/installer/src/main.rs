@@ -9,6 +9,11 @@ mod batch;
 mod d80;
 mod digium;
 mod discovery;
+#[expect(
+    dead_code,
+    reason = "the stock Poly Edge B family's install runs the session"
+)]
+mod edge_b_migrate;
 mod engine;
 #[cfg(test)]
 mod fake;

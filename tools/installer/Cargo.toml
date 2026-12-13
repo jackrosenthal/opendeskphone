@@ -29,6 +29,7 @@ dpma-proto = { path = "../../open-dpma/crates/dpma-proto" }
 eff = { path = "../../crates/eff" }
 env_logger = "0.11.13"
 futures = "0.3.34"
+hex = "0.4.3"
 http-body-util = "0.1.5"
 hyper = { version = "1.13.1", features = ["http1", "server"] }
 hyper-util = { version = "0.1.22", features = ["tokio"] }
@@ -36,17 +37,21 @@ if-addrs = "0.16.0"
 ipnet = "2.12.3"
 log = "0.4.35"
 macaddr = "1.0.1"
+odp-edge-b-boot = { path = "../../boot/edge-b-boot" }
+odp-edge-b-migrate = { path = "../../crates/odp-edge-b-migrate", default-features = false }
 opendeskphone-ota = { path = "../../crates/opendeskphone-ota" }
 opendeskphone-recovery = { path = "../../crates/opendeskphone-recovery", features = ["migrate"] }
 opendeskphone-state = { path = "../../crates/opendeskphone-state", default-features = false, features = ["std"] }
 opendeskphone-web-auth = { path = "../../crates/opendeskphone-web-auth" }
 opendeskphone-web-services = { path = "../../crates/opendeskphone-web-services", default-features = false, features = ["json"] }
+rand = "0.10.5"
 ratatui = { version = "0.30.2", features = ["unstable-rendered-line-info"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["form", "json", "multipart", "rustls", "stream"] }
 scraper = "0.29.0"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sha2 = "0.11.3"
+tftp-rs = { version = "0.5.0", default-features = false }
 tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "net", "time", "sync", "fs", "io-util", "signal"] }
 tokio-util = "0.7.20"
 

@@ -101,6 +101,65 @@ fn verify_ota(data: &[u8]) -> anyhow::Result<Identity> {
     Ok(identity)
 }
 
+/// An image an OTA package carries for Edge B's migration from stock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the stock Poly Edge B family's install reads them"
+    )
+)]
+pub enum Carried {
+    /// The recovery system, in a firmware package.
+    Recovery,
+    /// edge-b-boot0, in a loader package.
+    Loader,
+}
+
+/// The image `package` carries for `wanted`, checked against the
+/// manifest's size and SHA-256; `None` when the package carries none.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the stock Poly Edge B family's install reads them"
+    )
+)]
+pub fn carried(package: &[u8], wanted: Carried) -> anyhow::Result<Option<Bytes>> {
+    use std::io::Read;
+
+    use opendeskphone_ota::proto::image::Target;
+    use opendeskphone_ota::proto::{Image as OtaImage, Manifest};
+    use opendeskphone_ota::{Error, ImageReader};
+
+    struct Find(Carried, Option<Vec<u8>>);
+    impl opendeskphone_ota::Handler for Find {
+        fn manifest(&mut self, _: &Manifest) -> Result<(), Error> {
+            Ok(())
+        }
+        fn image(&mut self, image: &OtaImage, data: &mut ImageReader<'_>) -> Result<(), Error> {
+            let found = match (&image.target, self.0) {
+                (Some(Target::Partition(p)), Carried::Recovery) => {
+                    p.name == odp_edge_b_boot::layout::RECOVERY.name && !p.slotted
+                }
+                (Some(Target::Loader(_)), Carried::Loader) => true,
+                _ => false,
+            };
+            if found {
+                let mut bytes = Vec::new();
+                data.read_to_end(&mut bytes)?;
+                self.1 = Some(bytes);
+            }
+            Ok(())
+        }
+    }
+
+    let mut find = Find(wanted, None);
+    opendeskphone_ota::read(package, &mut find).map_err(|e| anyhow!("OTA package: {e}"))?;
+    Ok(find.1.map(Bytes::from))
+}
+
 fn verify_eff(data: &[u8]) -> anyhow::Result<()> {
     let (header, payload) = eff::envelope::unpack(data).context("EFF envelope")?;
     // A D80's payload is an Android OTA package, which the phone's
@@ -194,5 +253,52 @@ mod tests {
         let header = eff::EffHeader::new("D60", "2_9_28").unwrap();
         let image = eff::envelope::pack(&header, &ota, [7; 8]).unwrap();
         assert!(verify(&image).is_err());
+    }
+
+    #[test]
+    fn reads_what_a_package_carries_for_the_migration() {
+        use opendeskphone_ota::proto::{Loader, Partition, Version};
+        let package = |images: &[opendeskphone_ota::Input<'_>]| {
+            let mut out = std::io::Cursor::new(Vec::new());
+            let version = Version {
+                major: 3,
+                minor: 4,
+                ..Default::default()
+            };
+            opendeskphone_ota::write(&mut out, &["B10"], version, None, images).unwrap();
+            out.into_inner()
+        };
+        let partition = |name: &str, slotted| {
+            Partition {
+                name: name.into(),
+                slotted,
+                ..Default::default()
+            }
+            .into()
+        };
+        let firmware = package(&[
+            opendeskphone_ota::Input {
+                entry: "kernel.uimage",
+                target: partition("kernel", true),
+                data: b"kernel",
+            },
+            opendeskphone_ota::Input {
+                entry: "recovery.uimage",
+                target: partition("recovery", false),
+                data: b"recovery",
+            },
+        ]);
+        let recovery = carried(&firmware, Carried::Recovery).unwrap();
+        assert_eq!(recovery.as_deref(), Some(&b"recovery"[..]));
+        assert_eq!(carried(&firmware, Carried::Loader).unwrap(), None);
+
+        let loader = package(&[opendeskphone_ota::Input {
+            entry: "loader.bin",
+            target: Loader::default().into(),
+            data: b"loader",
+        }]);
+        let carried_loader = carried(&loader, Carried::Loader).unwrap();
+        assert_eq!(carried_loader.as_deref(), Some(&b"loader"[..]));
+        assert_eq!(carried(&loader, Carried::Recovery).unwrap(), None);
     }
 }
