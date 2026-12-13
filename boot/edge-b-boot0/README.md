@@ -1,0 +1,68 @@
+# Edge B boot0
+
+edge-b-boot0 is the loader of the Poly Edge B10, B20, and B30: a Rust replacement for stock U-Boot, which the stock preloader in NAND block 0 copies to SDRAM at 0xC8400000 and starts.  edge-b-boot0 boots kernel slot A or B by the boot state in `bootenv`, the recovery kernel, or an image received by XMODEM.
+
+## Build
+
+```
+cargo build --release
+```
+
+builds `odp-edge-b-boot0`, an ELF linked at 0xC8400000 with the entry at its first byte.  The image is the ELF's loaded bytes, at most 122,644 bytes, the room in block 0 after the stock header and preloader; the link fails on a larger image.  To extract the image:
+
+```
+llvm-objcopy -O binary ../target/armv5te-dvf99-none-eabi/release/odp-edge-b-boot0 edge-b-boot0.bin
+```
+
+The same image runs from RAM: load the image to 0xC8400000 and jump to its first byte with the MMU off, as the preloader does.
+
+## Boot
+
+edge-b-boot0 starts as U-Boot did from the preloader's handoff and touches only the timer and UART1 until the Ctrl-C window ends.  Then edge-b-boot0:
+
+1. arms the watchdog at 100 s, feeding a running watchdog first;
+2. sets PLL2 for the kernel;
+3. boots recovery when Select and Page stay held for 3 s, with the B3 LED blinking;
+4. reads the boot state from `bootenv` and picks a slot as `odp_edge_b_boot::policy` describes, checking each slot's uImage;
+5. saves the state when the policy changed the state, and starts the kernel with ATAGs.
+
+When no slot passes its checks, edge-b-boot0 boots `recovery`.  When recovery fails too, edge-b-boot0 waits 60 s for an XMODEM transfer, then resets.
+
+A failed save ends saving until the next boot and adds `odp.bootenv=ro` to the command line.  A trial boots only after its count is saved: when that save fails, edge-b-boot0 boots the confirmed slot instead, as a rollback, or recovery when no slot is confirmed (`odp_edge_b_boot::policy::unsaved_trial`).  edge-b-boot0 writes each copy only to the first good block of the copy's range, where U-Boot and libubootenv read the copy, so a failed block stays in use until Linux marks the block bad.
+
+`odp_standalone=kernel_a` or `kernel_b` runs the standalone uImage in that partition once: edge-b-boot0 clears the key, saves, and jumps to the image's entry point.  The image's data must lie in the image buffer (see [Memory](#memory)).
+
+## Recovery
+
+Hold Ctrl-C while the phone powers up: two Ctrl-C bytes within 250 ms of the banner start an XMODEM session on UART1 at 115200 8N1.  Send a kernel uImage, which boots with `odp.boot=xmodem`, or a standalone uImage, for example with `sx -k image < /dev/ttyUSB0 > /dev/ttyUSB0`.  A session that fails, or that receives no block within 60 s, continues the boot.
+
+## Command line
+
+For slot A on trial:
+
+```
+ubi.mtd=ubi ubi.block=0,rootfs_a root=/dev/ubiblock0_0 rootfstype=squashfs ro rootwait panic=10 odp.slot=a odp.boot=trial odp.bootcount=1 odp.loader=3.4.0 odp.log=0xc9ff0000,0x10000
+```
+
+| Key | Value |
+|---|---|
+| `odp.slot` | `a` or `b` |
+| `odp.boot` | `good`, `trial`, `recovery`, or `xmodem` |
+| `odp.bootcount` | Trial boots so far, on a trial |
+| `odp.loader` | edge-b-boot0's version, the Open Desk Phone version |
+| `odp.log` | The RAM log's address and size: console output as NUL-terminated text |
+| `odp.rollback` | The slot that edge-b-boot0 abandoned: the slot `bootenv` names, or an unsaved trial |
+| `odp.bootenv` | `ro` after a failed save |
+
+`odp_args` from `bootenv` goes last when the line still fits in 1023 bytes.  Recovery and XMODEM kernels get `panic=10`, `odp.boot`, `odp.loader`, `odp.log`, and `odp.bootenv`, without `odp_args`.
+
+## Memory
+
+| Address | Use |
+|---|---|
+| 0xC8000100 | ATAG list |
+| 0xC8100000 | Top of the stack |
+| 0xC8400000 | edge-b-boot0, then `.bss` |
+| 0xC9FF0000 | RAM log, 64 KiB |
+| 0xCC000000 | Kernel image data, 16 MiB |
+| 0xCD000000 | Image buffer, 10 MiB: XMODEM and NAND reads, and standalone programs |

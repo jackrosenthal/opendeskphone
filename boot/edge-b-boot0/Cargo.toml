@@ -1,0 +1,20 @@
+[package]
+name = "odp-edge-b-boot0"
+description = "Open Desk Phone: the Poly Edge B series' loader, which the stock preloader starts from NAND block 0"
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[[bin]]
+name = "odp-edge-b-boot0"
+test = false
+bench = false
+
+[dependencies]
+odp-edge-b-boot = { path = "../edge-b-boot" }
+odp-boot0 = { path = "../boot0" }
+odp-smol-dvf99 = { path = "../../smol/chips/dvf99" }
+
+[build-dependencies]
+toml = { version = "1.2", default-features = false, features = ["std", "parse", "serde"] }

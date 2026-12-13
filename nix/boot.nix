@@ -47,6 +47,8 @@ let
       (root + "/smol/chips")
       (root + "/crates/odp-smol-image")
       (root + "/crates/opendeskphone-ht5xx-image")
+      # The flash interface that edge-b-boot writes the boot state through.
+      (root + "/crates/opendeskphone-ctrl")
       (root + "/open-dpma/crates/dpma-bytes")
       (root + "/open-dpma/crates/dpma-proto")
     ];
