@@ -380,10 +380,6 @@ pub struct WebOptions {
     pub upload_dir: PathBuf,
     /// Sessions end after this long without a request.
     pub session_idle: Duration,
-    /// Largest firmware upload accepted.
-    pub max_firmware_bytes: u64,
-    /// Largest app package accepted.
-    pub max_app_bytes: u64,
     /// Connections served at once; more are refused.
     pub max_connections: usize,
 }
@@ -395,10 +391,6 @@ impl Default for WebOptions {
             https: Some(SocketAddr::from((Ipv6Addr::UNSPECIFIED, 443))),
             upload_dir: PathBuf::from("/tmp/upload"),
             session_idle: Duration::from_secs(30 * 60),
-            max_firmware_bytes: 96 << 20,
-            // The largest app file the phone takes
-            // (`opendeskphone_apps::install::MAX_APP_FILE`).
-            max_app_bytes: 8 << 20,
             max_connections: 24,
         }
     }

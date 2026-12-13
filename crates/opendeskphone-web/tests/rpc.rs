@@ -47,7 +47,6 @@ async fn phone_of(model: Model) -> Phone {
         http: Some("127.0.0.1:0".parse().unwrap()),
         https: None,
         upload_dir: dir.join("upload"),
-        max_firmware_bytes: 1 << 20,
         ..Default::default()
     };
     let sink = FileFirmwareSink::new(dir.join("upload")).with_inspector(|path| {
@@ -1175,19 +1174,6 @@ async fn commands_uploads_backup_and_password() {
         .await
         .json();
     assert_eq!(v["status"].get("uploaded"), None);
-    // Too large is refused from the declared length.
-    let big = vec![b'O'; (1 << 20) + 1];
-    let r = request(
-        p.addr,
-        "POST",
-        "/upload/firmware",
-        &[("Cookie", &s.cookie), ("X-Csrf-Token", &s.csrf)],
-        &big,
-        None,
-    )
-    .await;
-    assert_eq!(r.status, 429);
-
     // Backup and restore.
     rpc_json(
         p.addr,

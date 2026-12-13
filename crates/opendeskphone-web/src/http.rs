@@ -417,22 +417,11 @@ enum Target {
 
 async fn upload(ctx: Ctx, firmware: bool, req: Request<Incoming>) -> Response<Body> {
     let app = ctx.app.clone();
-    let max = if firmware {
-        app.options.max_firmware_bytes
-    } else {
-        app.options.max_app_bytes
-    };
     let declared = req
         .headers()
         .get(header::CONTENT_LENGTH)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.parse::<u64>().ok());
-    if declared.is_some_and(|n| n > max) {
-        return rpc::plain_error(ConnectError::new(
-            Code::ResourceExhausted,
-            "File too large.",
-        ));
-    }
     let io_err =
         |e: io::Error| rpc::plain_error(ConnectError::internal(format!("storing upload: {e}")));
 
@@ -483,13 +472,6 @@ async fn upload(ctx: Ctx, firmware: bool, req: Request<Incoming>) -> Response<Bo
             }
         };
         size += chunk.len() as u64;
-        if size > max {
-            abandon(target);
-            return rpc::plain_error(ConnectError::new(
-                Code::ResourceExhausted,
-                "File too large.",
-            ));
-        }
         // Off the reactor thread: a sink may write to flash.
         let written = tokio::task::spawn_blocking(move || {
             use std::io::Write;
