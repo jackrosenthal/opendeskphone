@@ -92,4 +92,21 @@ mod tests {
         }
         assert_eq!(end, FLASH_SIZE);
     }
+
+    #[test]
+    fn the_devicetree_has_the_same_partitions() {
+        extern crate std;
+        use std::format;
+
+        let dts =
+            include_str!("../../../kernel/files/arch/arm/boot/dts/dspg/dvf9918-poly-edge-b.dtsi");
+        assert_eq!(dts.matches("partition@").count(), PARTITIONS.len());
+        for p in PARTITIONS {
+            let node = format!(
+                "partition@{:x} {{\n\t\t\t\tlabel = \"{}\";\n\t\t\t\treg = <{:#09x} {:#09x}>;",
+                p.offset, p.name, p.offset, p.size
+            );
+            assert!(dts.contains(&node), "{node}");
+        }
+    }
 }

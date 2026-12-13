@@ -56,6 +56,9 @@ let
           lib.filter (lib.hasPrefix "boot/") (lib.importTOML (root + "/Cargo.toml")).workspace.members
         )
       ))
+      # The Edge B's partition table, which odp-edge-b-boot's tests compare
+      # with its layout.
+      (root + "/kernel/files/arch/arm/boot/dts/dspg/dvf9918-poly-edge-b.dtsi")
     ];
   };
   version = (lib.importTOML (root + "/Cargo.toml")).workspace.package.version;

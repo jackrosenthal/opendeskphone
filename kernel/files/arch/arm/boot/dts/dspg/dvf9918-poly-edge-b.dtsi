@@ -151,8 +151,57 @@
 	nand@0 {
 		reg = <0>;
 		nand-rb = <0>;
-		/* The device name in the boot loader's mtdparts= */
+		/* The device name in stock U-Boot's mtdparts= */
 		label = "dmw_nand";
+
+		/* Open Desk Phone's layout, which edge-b-boot0 shares */
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 {
+				label = "loader";
+				reg = <0x0000000 0x0200000>;
+			};
+
+			partition@200000 {
+				label = "reserved";
+				reg = <0x0200000 0x0100000>;
+				read-only;
+			};
+
+			partition@300000 {
+				label = "factory";
+				reg = <0x0300000 0x0100000>;
+				read-only;
+			};
+
+			partition@400000 {
+				label = "ubi";
+				reg = <0x0400000 0x6900000>;
+			};
+
+			partition@6d00000 {
+				label = "bootenv";
+				reg = <0x6d00000 0x0100000>;
+			};
+
+			partition@6e00000 {
+				label = "kernel_a";
+				reg = <0x6e00000 0x0600000>;
+			};
+
+			partition@7400000 {
+				label = "kernel_b";
+				reg = <0x7400000 0x0600000>;
+			};
+
+			partition@7a00000 {
+				label = "recovery";
+				reg = <0x7a00000 0x0600000>;
+			};
+		};
 	};
 };
 

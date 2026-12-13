@@ -100,7 +100,7 @@ For a root file system in flash, the kernel has UBI with `ubiblock`, UBIFS, and 
 ### Constraints to know about
 
 - **The RAM is two banks.**  The 64 MiB are two 32 MiB banks, at 0xc8000000 and 0xcc000000, with a gap between them, and the device tree lists both.
-- **The boot loader names the flash partitions.**  Its command line has `mtdparts=` for the NAND device `dmw_nand`, which is the label of the NAND chip in the device tree.  The kernel appends `earlycon` to the boot loader's command line (`CONFIG_CMDLINE` with `CONFIG_CMDLINE_EXTEND`).
+- **The device tree holds the flash partitions.**  The table is Open Desk Phone's layout, which `edge-b-boot0` and `boot/edge-b-boot` share, and a test there compares the two.  An `mtdparts=` for the NAND device `dmw_nand`, as stock U-Boot passes, replaces the table.  The kernel appends `earlycon` to the boot loader's command line (`CONFIG_CMDLINE` with `CONFIG_CMDLINE_EXTEND`).
 - **The flash layout is the boot ROM's.**  The NAND driver keeps the page layout and the BCH-4 error correction that the processor's boot ROM and the boot loader read.
 - **The serial console is `ttyS0`.**  The DVF99 UART driver takes the device numbers of the 8250 driver, so the two cannot run together.
 - **The kernel feeds a running watchdog.**  If the boot loader started the watchdog, the kernel feeds it from the time the watchdog driver starts until user space opens `/dev/watchdog`.  The period that the boot loader set must last until the driver starts.
