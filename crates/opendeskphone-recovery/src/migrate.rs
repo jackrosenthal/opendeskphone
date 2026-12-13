@@ -124,7 +124,16 @@ impl Kit {
     /// answers after it has copied the whole kit into place, which can be
     /// a while after the last report.
     pub fn upload(&self, ip: IpAddr, progress: impl FnMut(usize, usize)) -> Result<(), String> {
-        upload(SocketAddr::new(ip, HTTP_PORT), &self.payload, progress)
+        self.upload_to(SocketAddr::new(ip, HTTP_PORT), progress)
+    }
+
+    /// [`upload`](Kit::upload) to a web server on another port.
+    pub fn upload_to(
+        &self,
+        addr: SocketAddr,
+        progress: impl FnMut(usize, usize),
+    ) -> Result<(), String> {
+        upload(addr, &self.payload, progress)
     }
 }
 

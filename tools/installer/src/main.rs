@@ -6,8 +6,12 @@
 #![allow(clippy::needless_update)]
 
 mod batch;
+mod d80;
+mod digium;
 mod discovery;
 mod engine;
+#[cfg(test)]
+mod fake;
 mod family;
 mod grandstream;
 mod image;

@@ -334,16 +334,20 @@ impl App {
     }
 
     fn found(&mut self, device: Device) {
+        // A device keeps its row when it answers at another endpoint.
         if let Some(i) = self
             .rows
             .iter()
-            .position(|r| r.device.endpoint == device.endpoint)
+            .position(|r| address(&r.device) == address(&device))
         {
             // A rescan: keep the row's login and installation.
-            if !matches!(self.rows[i].install, InstallState::Running(_)) {
-                let unblocked = self.rows[i].device.blocked.is_some() && device.blocked.is_none();
-                self.rows[i].device = device;
-                if unblocked {
+            let r = &mut self.rows[i];
+            if !matches!(r.install, InstallState::Running(_)) {
+                // Another family logs in another way.
+                let recheck = device.blocked.is_none()
+                    && (r.device.blocked.is_some() || r.device.family != device.family);
+                r.device = device;
+                if recheck {
                     self.check(i, Login::Default);
                 }
             }
@@ -697,6 +701,9 @@ impl App {
                 for &r in rows {
                     let d = &self.rows[r].device;
                     lines.push(Line::from(format!("  {}  {}", address(d), model(d))));
+                    if let Some(w) = &d.warning {
+                        lines.push(Line::from(format!("    Warning: {w}")).yellow());
+                    }
                 }
                 let mut notices: Vec<&str> = Vec::new();
                 for n in rows
@@ -841,7 +848,10 @@ impl App {
                     Span::raw(why.unwrap_or_default().to_string()).dim()
                 }
             };
-            let install = install_span(&r.install);
+            let install = match (&r.install, &d.warning) {
+                (InstallState::Idle, Some(w)) => Span::raw(format!("Warning: {w}")).yellow(),
+                (i, _) => install_span(i),
+            };
             Row::new(vec![
                 Cell::from(if r.selected { "[x]" } else { "[ ]" }),
                 Cell::from(address(d)),

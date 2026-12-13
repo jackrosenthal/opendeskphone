@@ -11,7 +11,6 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, anyhow, bail};
 use async_trait::async_trait;
 use buffa::Message;
-use bytes::Bytes;
 use opendeskphone_state::FirmwareVersion;
 use opendeskphone_web_auth as web_auth;
 use opendeskphone_web_services::{convert, pb};
@@ -291,6 +290,14 @@ async fn get_session(http: &reqwest::Client, base: &str) -> Answer {
     fingerprint(status, content_type.as_deref(), location.as_deref(), &body)
 }
 
+/// The version that Open Desk Phone at `base` reports; `None` when it does
+/// not answer there.
+pub(crate) async fn version_at(net: &Net, base: &str) -> Option<String> {
+    session_at(&net.probe, base.to_string())
+        .await
+        .map(|(_, s)| s.version)
+}
+
 /// Asks `base`, following a redirect to HTTPS once.
 async fn session_at(http: &reqwest::Client, base: String) -> Option<(String, pb::Session)> {
     match get_session(http, &base).await {
@@ -404,6 +411,7 @@ impl Family for OpenDeskPhone {
             blocked: session
                 .web_disabled
                 .then(|| "web configuration is switched off".into()),
+            warning: None,
         })
     }
 
@@ -528,29 +536,13 @@ async fn upload(
     image: &crate::image::Image,
     progress: &crate::family::Progress,
 ) -> anyhow::Result<pb::UploadedFirmware> {
-    const CHUNK: usize = 64 * 1024;
-    let data = image.data.clone();
-    let total = data.len();
     let sent = Arc::new(AtomicBool::new(false));
-    let chunks = {
-        let progress = progress.clone();
-        let sent = sent.clone();
-        futures::stream::iter((0..total).step_by(CHUNK).map(move |start| {
-            let end = (start + CHUNK).min(total);
-            progress.report("Uploading", Some(end as f64 / total as f64));
-            if end == total {
-                sent.store(true, Ordering::Relaxed);
-            }
-            Ok::<Bytes, std::io::Error>(data.slice(start..end))
-        }))
-    };
-    progress.report("Uploading", Some(0.0));
     let send = client
         .post("/upload/firmware")
         .header(CONTENT_TYPE, "application/octet-stream")
-        .header(reqwest::header::CONTENT_LENGTH, total)
+        .header(reqwest::header::CONTENT_LENGTH, image.data.len())
         .timeout(INSTALL_TIMEOUT)
-        .body(reqwest::Body::wrap_stream(chunks))
+        .body(progress.upload("Uploading", image.data.clone(), sent.clone()))
         .send();
     // Once the image is sent, the device writes and checks it before it
     // answers.
@@ -607,7 +599,7 @@ async fn watch_phases(
 }
 
 /// Waits until the device at `base` reports `version`.
-async fn wait_for(
+pub(crate) async fn wait_for(
     net: &Net,
     base: &str,
     version: FirmwareVersion,

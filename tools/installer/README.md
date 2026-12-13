@@ -1,6 +1,6 @@
 # odp-installer
 
-Finds devices on the local network and installs the latest Open Desk Phone release on them: several devices at once, each with its own progress.  The installer recognizes Grandstream HT502, HT503, GXW4004, and GXW4008 ATAs on stock firmware.
+Finds devices on the local network and installs the latest Open Desk Phone release on them: several devices at once, each with its own progress.  The installer recognizes these devices on stock firmware: Digium phones and Grandstream HT502, HT503, GXW4004, and GXW4008 ATAs.
 
 ```sh
 cd tools/installer
@@ -33,6 +33,14 @@ A stock Grandstream ATA's login ends any browser session open on the ATA, so the
 ## Releases
 
 Releases are downloaded from [GitHub](https://github.com/jackrosenthal/opendeskphone/releases) into `opendeskphone-installer` in the user's cache directory, e.g., `~/.cache/opendeskphone-installer` on Linux.  Each download is checked against the size and SHA-256 digest that GitHub states, and each image is read through and checked before it is sent.
+
+## Stock Digium phones
+
+The D40, D45, D50, D60, D62, D65, and D70 take Open Desk Phone through their web interface without a login.  The D60, D62, and D65 name their model only after a login.
+
+A D80 installs only firmware that Digium signed.  The installer uploads a migration kit and starts the kit with a setting in the web interface, which takes the password.  When the phone has not started the kit after three minutes, the installer restarts the phone or, failing that, asks you to power-cycle the phone.
+
+The table warns about a phone that a PBX provisions through DPMA.  Open Desk Phone installs the firmware that the PBX names for the model, stock firmware too.  Remove the PBX's firmware entry for the model, or after the installation, turn on **Ignore DPMA firmware updates** on the **System** page of the phone's web interface.
 
 ## Stock Grandstream ATAs
 

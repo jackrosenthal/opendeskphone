@@ -1040,6 +1040,7 @@ impl Family for GrandstreamStock {
             mac: neighbors::mac_of(target.host).map(|m| m.to_string()),
             hostname: None,
             blocked: None,
+            warning: None,
         })
     }
 
@@ -1054,6 +1055,7 @@ impl Family for GrandstreamStock {
             mac: Some(mac.to_string()),
             hostname: None,
             blocked: Some(UNREACHABLE.into()),
+            warning: None,
         })
     }
 

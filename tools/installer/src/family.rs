@@ -4,9 +4,11 @@
 use std::fmt;
 use std::net::IpAddr;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use bytes::Bytes;
 use opendeskphone_state::FirmwareVersion;
 use tokio_util::sync::CancellationToken;
 
@@ -73,6 +75,9 @@ pub struct Device {
     /// Why the device cannot be installed on, e.g., its web interface is
     /// switched off; lines after the first say what to do about it.
     pub blocked: Option<String>,
+    /// What the user should know before installing, e.g., that a PBX may
+    /// install other firmware again.
+    pub warning: Option<String>,
 }
 
 impl Device {
@@ -144,6 +149,24 @@ impl Progress {
         let stage = stage.into();
         log::debug!("{stage} {fraction:?}");
         (self.0)(Step { stage, fraction })
+    }
+
+    /// `data` as a request body that reports, as `stage`, how much of it
+    /// has been sent; `sent` is set once all of it has.
+    pub fn upload(&self, stage: &'static str, data: Bytes, sent: Arc<AtomicBool>) -> reqwest::Body {
+        const CHUNK: usize = 64 * 1024;
+        let total = data.len();
+        let progress = self.clone();
+        progress.report(stage, Some(0.0));
+        let chunks = (0..total).step_by(CHUNK).map(move |start| {
+            let end = (start + CHUNK).min(total);
+            progress.report(stage, Some(end as f64 / total as f64));
+            if end == total {
+                sent.store(true, Ordering::Relaxed);
+            }
+            Ok::<Bytes, std::io::Error>(data.slice(start..end))
+        });
+        reqwest::Body::wrap_stream(futures::stream::iter(chunks))
     }
 }
 
@@ -236,5 +259,9 @@ pub trait Family: Send + Sync {
 
 /// Every family the installer knows.
 pub fn families() -> Vec<Arc<dyn Family>> {
-    vec![Arc::new(crate::grandstream::GrandstreamStock::default())]
+    vec![
+        Arc::new(crate::grandstream::GrandstreamStock::default()),
+        Arc::new(crate::digium::DigiumStock),
+        Arc::new(crate::d80::D80Stock::default()),
+    ]
 }

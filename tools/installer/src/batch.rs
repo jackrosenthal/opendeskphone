@@ -136,5 +136,8 @@ fn line(d: &Device) -> String {
     if let Some(why) = d.blocked.as_deref().and_then(|b| b.lines().next()) {
         s.push_str(&format!("\t({why})"));
     }
+    if let Some(w) = &d.warning {
+        s.push_str(&format!("\t(warning: {w})"));
+    }
     s
 }
