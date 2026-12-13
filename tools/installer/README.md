@@ -17,6 +17,7 @@ The table lists each device found with its address, model, firmware, login, and 
 | `--address 192.0.2.5` | Probe this device only, or with `--subnet`, also this device.  Give a port or `https://` for a web server on another port, e.g., `192.0.2.5:8080`.  In the TUI, `m` adds an address. |
 | `--release v3.3.0` | Install this release instead of the latest. |
 | `--firmware FILE` | Install this file instead of a release, one file per model.  `D60=FILE` names the model of a file that the installer cannot read.  For a Poly Edge B, the installer also reads `<X_Y_Z>_EDGE_B_migrate` and `<X_Y_Z>_EDGE_B_loader.zip` of the file's version from the file's directory. |
+| `--force` | Install even when a model check fails: the image is for another model than the device, `MODEL=FILE` names another model than the file's, or a Poly Edge B's manufacturing data names another model or none.  Also reinstall a device that runs the image's version already. |
 | `--batch` | Print the devices found, without the TUI.  With `--install`, install on each; `--password` (or `ODP_INSTALLER_PASSWORD`) is the password for devices that refuse the default. |
 | `--log FILE` | The log file.  The default is `installer.log` in the cache directory. |
 

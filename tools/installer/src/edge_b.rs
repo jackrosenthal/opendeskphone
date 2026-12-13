@@ -745,6 +745,7 @@ impl Family for EdgeBStock {
             images,
             progress,
             cancel,
+            force,
         } = job;
         let model = image.model;
         let program = extra(
@@ -775,6 +776,7 @@ impl Family for EdgeBStock {
         let mut session = Session::start(
             device.address,
             model.name,
+            force,
             Inputs {
                 program,
                 loader,
@@ -821,6 +823,7 @@ impl Family for EdgeBStock {
                 images,
                 progress,
                 cancel,
+                force,
             })
             .await
     }
@@ -2877,6 +2880,7 @@ mod tests {
             images: &images,
             progress: Progress::new(|_| {}),
             cancel: CancellationToken::new(),
+            force: false,
         });
         let (installed, ()) = tokio::join!(install, migration);
         assert_eq!(installed.unwrap(), "3.4.0");

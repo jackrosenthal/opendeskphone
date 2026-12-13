@@ -258,6 +258,9 @@ pub struct Install<'a> {
     /// Stops the installation where it is safe to: before the device
     /// commits to the new image, or while the installer waits for it.
     pub cancel: CancellationToken,
+    /// Install even when the image is for another model than the device
+    /// (`--force`).
+    pub force: bool,
 }
 
 #[async_trait]

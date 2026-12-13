@@ -23,6 +23,7 @@ pub struct Args {
     pub model: Model,
     pub loader_sha256: [u8; 32],
     pub recovery_sha256: [u8; 32],
+    pub force: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -279,26 +280,30 @@ fn check(system: &mut dyn System, report: &mut Report<'_>, args: &Args) -> Resul
         u64::from(FACTORY.offset + MFD_MODEL),
         &mut field,
     )?;
-    let model = Model::from_edge_b_mfd(&field).ok_or_else(|| {
-        format!(
+    let mfd = Model::from_edge_b_mfd(&field);
+    let named = stock::cmdline_value(&cmdline, "Model").unwrap_or_default();
+    let wrong = match mfd {
+        None => Some(format!(
             "the manufacturing data's model field holds \"{}\", which names no Poly Edge B model",
             field.escape_ascii()
-        )
-    })?;
-    let named = stock::cmdline_value(&cmdline, "Model").unwrap_or_default();
-    if Model::from_edge_b_mfd(named.as_bytes()) != Some(model) {
-        return Err(format!(
+        )),
+        Some(m) if Model::from_edge_b_mfd(named.as_bytes()) != Some(m) => Some(format!(
             "the manufacturing data names the {}, and the command line Model={named}",
-            model.name()
-        ));
-    }
-    if model != args.model {
-        return Err(format!(
+            m.name()
+        )),
+        Some(m) if m != args.model => Some(format!(
             "the phone is a {}, not the {} the installer expected",
-            model.name(),
+            m.name(),
             args.model.name()
-        ));
+        )),
+        Some(_) => None,
+    };
+    if let Some(why) = wrong
+        && !args.force
+    {
+        return Err(why);
     }
+    let model = mfd.unwrap_or(args.model);
 
     let first = layout.containing(0).expect("checked");
     let mut part = system.mtd().open(&first.name).map_err(|e| e.to_string())?;

@@ -283,6 +283,7 @@ impl Bench {
             model: Model::B10,
             loader_sha256: sha256(&loader),
             recovery_sha256: sha256(&recovery),
+            force: false,
         };
         let visit = Visit {
             files: [(LOADER, loader), (RECOVERY_IMAGE, recovery)].into(),
@@ -484,6 +485,30 @@ fn refuses_before_any_change() {
 }
 
 #[test]
+fn force_goes_past_the_model_checks() {
+    type Spoil = fn(&mut Bench);
+    let cases: [Spoil; 3] = [
+        |b| b.args.model = Model::B20,
+        |b| {
+            let mut mfd = vec![0; 0x74];
+            mfd[0x64..0x66].copy_from_slice(b"XX");
+            b.phone.nand.load("devtree", &mfd);
+        },
+        |b| {
+            let cmdline = format!("Model=MJ1P {MTDPARTS}");
+            b.phone.files.insert("/proc/cmdline".into(), cmdline.into());
+        },
+    ];
+    for spoil in cases {
+        let mut b = Bench::new();
+        spoil(&mut b);
+        b.args.force = true;
+        b.run().unwrap();
+        assert_eq!(b.steps_started(), Step::ALL);
+    }
+}
+
+#[test]
 fn refuses_a_recovery_image_that_is_no_kernel() {
     let mut b = Bench::new();
     let image = image(4096, uimage::TYPE_STANDALONE, 0xcd00_0040);
@@ -573,6 +598,7 @@ fn the_script_gives_arguments_the_program_takes() {
         model: "B20".into(),
         loader_sha256: [1; 32],
         recovery_sha256: [2; 32],
+        force: true,
     };
     let cli =
         Cli::try_parse_from(std::iter::once("odp-edge-b-migrate".into()).chain(migrate.args()))
@@ -581,6 +607,7 @@ fn the_script_gives_arguments_the_program_takes() {
     assert_eq!(cli.model, Model::B20);
     assert_eq!(cli.loader_sha256, [1; 32]);
     assert_eq!(cli.recovery_sha256, [2; 32]);
+    assert!(cli.force);
     assert!(
         Cli::try_parse_from(["odp-edge-b-migrate", "--installer", "x", "--model", "D60"]).is_err()
     );

@@ -73,11 +73,13 @@ impl Drop for Session {
 
 impl Session {
     /// Starts the servers on the address of the interface that reaches
-    /// `device`, for a phone of `model` (e.g., `B10`).  Backups go into
-    /// `backups`, which must not exist yet.
+    /// `device`, for a phone of `model` (e.g., `B10`), which the program
+    /// checks unless `force`.  Backups go into `backups`, which must not
+    /// exist yet.
     pub async fn start(
         device: IpAddr,
         model: &str,
+        force: bool,
         inputs: Inputs,
         backups: PathBuf,
     ) -> anyhow::Result<Session> {
@@ -139,6 +141,7 @@ impl Session {
             model: model.into(),
             loader_sha256: Sha256::digest(&inputs.loader).into(),
             recovery_sha256: Sha256::digest(&inputs.recovery).into(),
+            force,
         };
         let payload = script::payload(&Payload {
             tftp,
@@ -620,7 +623,7 @@ pub(crate) mod tests {
             loader: Bytes::from_static(b"loader"),
             recovery: Bytes::from_static(b"recovery"),
         };
-        let session = Session::start(PHONE, "B10", inputs, backups.clone())
+        let session = Session::start(PHONE, "B10", false, inputs, backups.clone())
             .await
             .unwrap();
         let phone = Phone::new(session.payload());

@@ -117,9 +117,10 @@ impl Family for D80Stock {
             image,
             progress,
             cancel,
+            force,
             ..
         } = job;
-        let version = digium::image_version(device, image)?;
+        let version = digium::image_version(device, image, force)?;
         let addr = upload_address(device)?;
         let web = Web::new(&net.http, &device.endpoint, login);
 
@@ -329,6 +330,7 @@ mod tests {
                 images: &fake::images(),
                 progress,
                 cancel: Default::default(),
+                force: false,
             })
             .await
             .unwrap();

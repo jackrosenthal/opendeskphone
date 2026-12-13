@@ -41,6 +41,10 @@ struct Cli {
     /// The recovery system's SHA-256, in hex.
     #[arg(long, value_parser = sha256)]
     recovery_sha256: [u8; 32],
+    /// Go on when the phone's manufacturing data or command line names
+    /// another model than --model, or names no Poly Edge B model.
+    #[arg(long)]
+    force: bool,
 }
 
 fn edge_b_model(name: &str) -> Result<Model, String> {
@@ -109,6 +113,7 @@ fn main() -> ExitCode {
         model: cli.model,
         loader_sha256: cli.loader_sha256,
         recovery_sha256: cli.recovery_sha256,
+        force: cli.force,
     };
     match steps::migrate(&mut system, &mut installer, &args) {
         Ok(()) => ExitCode::SUCCESS,

@@ -424,9 +424,10 @@ impl Family for OpenDeskPhone {
             image,
             progress,
             cancel,
+            force,
             ..
         } = job;
-        if !image.model.name.eq_ignore_ascii_case(&device.model) {
+        if !force && !image.model.name.eq_ignore_ascii_case(&device.model) {
             bail!(
                 "the image is for the {}, and the device is a {}",
                 image.model.name,
@@ -462,7 +463,7 @@ impl Family for OpenDeskPhone {
             .filter(|v| image.version.is_none_or(|want| want == *v));
         let refusal = if uploaded.is_stock {
             Some("the device reads the image as stock firmware".to_string())
-        } else if model != Some(image.model.name) {
+        } else if !force && model != Some(image.model.name) {
             Some(format!(
                 "the device reads the image as one for the {}",
                 model.unwrap_or("unknown model")

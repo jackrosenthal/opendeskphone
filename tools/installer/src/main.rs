@@ -57,6 +57,12 @@ struct Args {
     /// a file the installer cannot read.  Repeatable, one file per model.
     #[arg(long, value_name = "[MODEL=]FILE", value_parser = engine::parse_firmware)]
     firmware: Vec<(Option<String>, PathBuf)>,
+    /// Install even when a model check fails: the image is for another
+    /// model than the device, MODEL=FILE names another model than the
+    /// file's, or a Poly Edge B's manufacturing data names another model or
+    /// none.  Also reinstall a device that runs the image's version already.
+    #[arg(long)]
+    force: bool,
     /// Hosts probed at once.
     #[arg(long, default_value_t = 128)]
     concurrency: usize,
@@ -104,6 +110,7 @@ async fn run(args: Args, log: PathBuf) -> anyhow::Result<()> {
     let mut engine = Engine::new(Net::new(Duration::from_millis(args.probe_timeout))?, source)?;
     engine.subnets = args.subnet.clone();
     engine.concurrency = args.concurrency;
+    engine.force = args.force;
     for a in &args.address {
         engine.addresses.push(discovery::parse_target(a).await?);
     }

@@ -31,11 +31,13 @@ pub struct Migrate {
     pub model: String,
     pub loader_sha256: [u8; 32],
     pub recovery_sha256: [u8; 32],
+    /// Go on when the phone's model is not [`Migrate::model`], or unknown.
+    pub force: bool,
 }
 
 impl Migrate {
-    pub fn args(&self) -> [String; 8] {
-        [
+    pub fn args(&self) -> Vec<String> {
+        let mut args = vec![
             "--installer".into(),
             self.installer.clone(),
             "--model".into(),
@@ -44,7 +46,11 @@ impl Migrate {
             hex::encode(self.loader_sha256),
             "--recovery-sha256".into(),
             hex::encode(self.recovery_sha256),
-        ]
+        ];
+        if self.force {
+            args.push("--force".into());
+        }
+        args
     }
 }
 
@@ -113,6 +119,7 @@ mod tests {
             model: "B10".into(),
             loader_sha256: [1; 32],
             recovery_sha256: [2; 32],
+            force: false,
         };
         let p = |dir, migrate| Payload {
             tftp: "192.0.2.1:6969".parse().unwrap(),

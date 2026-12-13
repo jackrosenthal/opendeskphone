@@ -31,6 +31,8 @@ pub struct Engine {
     /// `--address`.
     pub addresses: Vec<Target>,
     pub concurrency: usize,
+    /// `--force`.
+    pub force: bool,
     source: SourceSpec,
     github: reqwest::Client,
     images: OnceCell<Arc<Images>>,
@@ -48,6 +50,7 @@ impl Engine {
             subnets: Vec::new(),
             addresses: Vec::new(),
             concurrency: 128,
+            force: false,
             source,
             github,
             images: OnceCell::new(),
@@ -65,7 +68,7 @@ impl Engine {
                         log::info!("release {}", r.tag);
                         Source::Release(r)
                     }
-                    SourceSpec::Files(files) => Source::Files(read_files(files)?),
+                    SourceSpec::Files(files) => Source::Files(read_files(files, self.force)?),
                 };
                 Ok(Arc::new(Images::new(
                     source,
@@ -170,7 +173,8 @@ impl Engine {
         let model = Model::find(&device.model)
             .ok_or_else(|| anyhow!("the installer has no image for the {:?}", device.model))?;
         let images = self.images().await?;
-        if let (Some(want), Some(have)) = (images.version_for(model), device.firmware_version())
+        if !self.force
+            && let (Some(want), Some(have)) = (images.version_for(model), device.firmware_version())
             && want == have
         {
             return Ok(Outcome::Current(have.dotted()));
@@ -190,6 +194,7 @@ impl Engine {
                 images: &images,
                 progress,
                 cancel,
+                force: self.force,
             })
             .await?;
         Ok(Outcome::Installed(version))
@@ -203,7 +208,12 @@ pub enum Outcome {
     Current(String),
 }
 
-fn read_files(files: &[(Option<String>, PathBuf)]) -> anyhow::Result<HashMap<&'static str, Local>> {
+/// Reads `files`; with `force`, a file goes to the model it is named for
+/// even when the file is for another.
+fn read_files(
+    files: &[(Option<String>, PathBuf)],
+    force: bool,
+) -> anyhow::Result<HashMap<&'static str, Local>> {
     let mut out = HashMap::new();
     for (named, path) in files {
         let data = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
@@ -216,7 +226,7 @@ fn read_files(files: &[(Option<String>, PathBuf)]) -> anyhow::Result<HashMap<&'s
             .map(|n| Model::find(n).ok_or_else(|| anyhow!("unknown model {n:?}")))
             .transpose()?;
         let image = match (image::verify(&data), named) {
-            (Ok(id), Some(m)) if id.model != m => {
+            (Ok(id), Some(m)) if id.model != m && !force => {
                 bail!(
                     "{} is for the {}, not the {}",
                     path.display(),
@@ -224,9 +234,9 @@ fn read_files(files: &[(Option<String>, PathBuf)]) -> anyhow::Result<HashMap<&'s
                     m.name
                 )
             }
-            (Ok(id), _) => Image {
+            (Ok(id), named) => Image {
                 file_name,
-                model: id.model,
+                model: named.unwrap_or(id.model),
                 version: Some(id.version),
                 data: data.into(),
             },

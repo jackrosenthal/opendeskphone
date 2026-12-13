@@ -1088,6 +1088,7 @@ impl Family for GrandstreamStock {
             image,
             progress,
             cancel,
+            force,
             ..
         } = job;
         let model = gs_model(image.model.name)
@@ -1096,7 +1097,7 @@ impl Family for GrandstreamStock {
         progress.report("Logging in", None);
         let stock = Stock::login(&net.http, &device.endpoint, password(login)).await?;
         let status = stock.status().await?;
-        if gs_model(&status.model) != Some(model) {
+        if !force && gs_model(&status.model) != Some(model) {
             bail!(
                 "the image is for the {}, and the ATA is a {}",
                 model.name,
@@ -1364,6 +1365,7 @@ mod e2e {
                 images: &crate::fake::images(),
                 progress,
                 cancel: CancellationToken::new(),
+                force: false,
             })
             .await;
         let steps = steps.lock().unwrap().clone();

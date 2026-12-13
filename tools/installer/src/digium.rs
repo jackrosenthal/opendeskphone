@@ -306,10 +306,15 @@ fn upload_error(status: i32) -> String {
     format!("{why} (status {status})")
 }
 
-/// The version of `image`, which must be for the device's model.  The
-/// stock firmware is sent only images that the installer has read.
-pub(crate) fn image_version(device: &Device, image: &Image) -> anyhow::Result<FirmwareVersion> {
-    if !image.model.name.eq_ignore_ascii_case(&device.model) {
+/// The version of `image`, which must be for the device's model unless
+/// `force`.  The stock firmware is sent only images that the installer has
+/// read.
+pub(crate) fn image_version(
+    device: &Device,
+    image: &Image,
+    force: bool,
+) -> anyhow::Result<FirmwareVersion> {
+    if !force && !image.model.name.eq_ignore_ascii_case(&device.model) {
         bail!(
             "the image is for the {}, and the phone is a {}",
             image.model.name,
@@ -385,9 +390,10 @@ impl Family for DigiumStock {
             image,
             progress,
             cancel,
+            force,
             ..
         } = job;
-        let version = image_version(device, image)?;
+        let version = image_version(device, image, force)?;
         let sent = Arc::new(AtomicBool::new(false));
         let body = progress.upload("Uploading", image.data.clone(), sent.clone());
         let part = reqwest::multipart::Part::stream_with_length(body, image.data.len() as u64)
@@ -576,6 +582,7 @@ mod tests {
                 images: &fake::images(),
                 progress,
                 cancel: Default::default(),
+                force: false,
             })
             .await
             .unwrap();
@@ -661,6 +668,7 @@ mod tests {
                 images: &fake::images(),
                 progress: fake::progress().0,
                 cancel: Default::default(),
+                force: false,
             })
             .await
             .unwrap();
