@@ -140,11 +140,14 @@ impl Engine {
     }
 
     /// Fetches the device's image and installs it; returns what the device
-    /// runs after.
+    /// runs after.  A device whose model the scan did not learn is
+    /// identified first, and `identified` gets it as the family then knows
+    /// it, whether or not the installation goes on to succeed.
     pub async fn install(
         &self,
         device: &Device,
         login: &Login,
+        identified: impl FnOnce(&Device) + Send,
         progress: Progress,
         cancel: CancellationToken,
     ) -> anyhow::Result<Outcome> {
@@ -152,14 +155,15 @@ impl Engine {
             bail!("{why}");
         }
         let family = self.family(device)?;
-        let identified;
+        let found;
         let device = if device.model.is_empty() {
             progress.report("Logging in", None);
-            identified = tokio::select! {
+            found = tokio::select! {
                 r = family.identify(&self.net, device, login) => r?,
                 () = cancel.cancelled() => bail!("canceled"),
             };
-            &identified
+            identified(&found);
+            &found
         } else {
             device
         };
@@ -262,5 +266,45 @@ pub fn parse_firmware(s: &str) -> Result<(Option<String>, PathBuf), String> {
         }
         Some((model, _)) if !model.contains(['/', '\\']) => Err(format!("unknown model {model:?}")),
         _ => Ok((None, s.into())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+    use std::time::Duration;
+
+    use super::*;
+    use crate::fake;
+
+    #[tokio::test]
+    async fn sends_the_model_a_login_learns() {
+        let net = Net::new(Duration::from_millis(800)).unwrap();
+        let phone = fake::Server::start(fake::Phone {
+            prefetch_login: true,
+            password: "4321",
+            ..fake::Phone::new("D65", "2_9_28")
+        })
+        .await;
+        let target = phone.target();
+        let device = crate::digium::DigiumStock
+            .detect(&net, &target, &[target.port.unwrap()])
+            .await
+            .unwrap();
+        assert_eq!(device.model, "");
+
+        let engine = Engine::new(net, SourceSpec::Files(Vec::new())).unwrap();
+        let learned = Mutex::new(None);
+        let result = engine
+            .install(
+                &device,
+                &Login::Password("4321".into()),
+                |d| *learned.lock().unwrap() = Some(d.model.clone()),
+                fake::progress().0,
+                CancellationToken::new(),
+            )
+            .await;
+        assert!(result.is_err(), "no image for the D65: {result:?}");
+        assert_eq!(learned.into_inner().unwrap().as_deref(), Some("D65"));
     }
 }

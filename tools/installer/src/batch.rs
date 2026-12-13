@@ -103,7 +103,7 @@ async fn install_one(
     });
     let cancel = CancellationToken::new();
     match engine
-        .install(device, &login, progress.clone(), cancel.clone())
+        .install(device, &login, |_| {}, progress.clone(), cancel.clone())
         .await
     {
         // A family whose check does not log in.
@@ -112,7 +112,7 @@ async fn install_one(
                 bail!("the device refuses the default password; give --password");
             };
             engine
-                .install(device, &Login::Password(p), progress, cancel)
+                .install(device, &Login::Password(p), |_| {}, progress, cancel)
                 .await
         }
         r => r,

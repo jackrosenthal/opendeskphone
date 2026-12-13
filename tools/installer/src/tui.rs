@@ -43,6 +43,12 @@ enum Msg {
         row: usize,
         step: Step,
     },
+    /// The installation logged in and learned what the scan could not,
+    /// e.g., the model.
+    Identified {
+        row: usize,
+        device: Device,
+    },
     Finished {
         row: usize,
         result: Result<Outcome, String>,
@@ -301,6 +307,7 @@ impl App {
                     self.rows[row].install = InstallState::Running(step);
                 }
             }
+            Msg::Identified { row, device } => self.rows[row].device = device,
             Msg::Finished {
                 row,
                 result,
@@ -458,7 +465,14 @@ impl App {
             let progress = Progress::new(move |step| {
                 let _ = steps.send(Msg::Step { row, step });
             });
-            let result = engine.install(&device, &login, progress, cancel).await;
+            let found = tx.clone();
+            let identified = move |device: &Device| {
+                let device = device.clone();
+                let _ = found.send(Msg::Identified { row, device });
+            };
+            let result = engine
+                .install(&device, &login, identified, progress, cancel)
+                .await;
             let refused = result.as_ref().is_err_and(|e| e.is::<PasswordRefused>());
             let result = result.map_err(|e| format!("{e:#}"));
             match &result {
