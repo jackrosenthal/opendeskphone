@@ -27,11 +27,6 @@ use std::path::{Path, PathBuf};
 #[derive(Debug)]
 pub enum InstallError {
     Manifest(ManifestError),
-    /// The file is larger than any app may be.
-    TooLarge {
-        size: u64,
-        max: u64,
-    },
     /// The package's name differs from the one the caller required
     /// (stock status -107).
     NameMismatch {
@@ -76,12 +71,6 @@ impl fmt::Display for InstallError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             InstallError::Manifest(e) => write!(f, "{e}"),
-            InstallError::TooLarge { size, max } => {
-                write!(
-                    f,
-                    "the file is too large for an app: {size} bytes, and the phone takes {max}"
-                )
-            }
             InstallError::NameMismatch { expected, found } => {
                 write!(f, "the app is {found:?}, not {expected:?}")
             }
@@ -116,12 +105,6 @@ impl From<ManifestError> for InstallError {
     }
 }
 
-/// The largest app file read at all.  The compiler works through the code
-/// alone, which has its own limit ([`crate::MAX_COMPONENT`]); the rest of a
-/// file is the app's data, which goes into the app's memory when it starts
-/// (16 MiB at most).
-pub const MAX_APP_FILE: u64 = 8 << 20;
-
 /// An app file, read into memory and checked as far as its manifest goes.
 #[derive(Clone, Debug)]
 pub struct AppFile {
@@ -134,13 +117,6 @@ pub struct AppFile {
 
 impl AppFile {
     pub fn open(path: &Path) -> Result<AppFile, InstallError> {
-        let size = std::fs::metadata(path)?.len();
-        if size > MAX_APP_FILE {
-            return Err(InstallError::TooLarge {
-                size,
-                max: MAX_APP_FILE,
-            });
-        }
         AppFile::read(std::fs::read(path)?)
     }
 
