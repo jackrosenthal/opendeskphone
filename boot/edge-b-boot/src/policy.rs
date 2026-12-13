@@ -354,6 +354,11 @@ fn set_number(e: &mut Env, key: &str, mut n: u32) {
     let _ = e.set(key, &digits[i..]);
 }
 
+/// The environment the loader assumes when neither copy is valid.
+pub fn default_env() -> Env {
+    defaults()
+}
+
 #[cfg(test)]
 mod tests {
     extern crate std;

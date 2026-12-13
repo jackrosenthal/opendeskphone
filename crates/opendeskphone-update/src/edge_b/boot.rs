@@ -58,6 +58,9 @@ pub struct Running {
     pub loader: Option<Version>,
     /// `odp.rollback`: the slot the loader abandoned.
     pub rollback: Option<Slot>,
+    /// `odp.bootenv=ro`: the loader could not save the boot state this
+    /// boot.
+    pub bootenv_ro: bool,
 }
 
 impl Running {
@@ -87,6 +90,7 @@ impl Running {
             boot,
             loader: arg("odp.loader").and_then(|v| Version::parse(v).ok()),
             rollback: slot("odp.rollback"),
+            bootenv_ro: arg("odp.bootenv") == Some("ro"),
         })
     }
 }
@@ -127,9 +131,14 @@ mod tests {
         assert_eq!(r.boot, Boot::Trial(Slot::B));
         assert_eq!(r.loader, Some(Version::new(3, 3, 0)));
         assert_eq!(r.rollback, Some(Slot::A));
+        assert!(!r.bootenv_ro);
 
-        let r = Running::from_cmdline("panic=10 odp.boot=recovery odp.loader=x").unwrap();
-        assert_eq!((r.boot, r.loader), (Boot::Recovery, None));
+        let r = Running::from_cmdline("panic=10 odp.boot=recovery odp.loader=x odp.bootenv=ro")
+            .unwrap();
+        assert_eq!(
+            (r.boot, r.loader, r.bootenv_ro),
+            (Boot::Recovery, None, true)
+        );
         assert_eq!(
             Running::from_cmdline("odp.boot=xmodem").map(|r| r.boot),
             Some(Boot::Xmodem)

@@ -36,7 +36,7 @@ edge-b-boot0 starts as U-Boot did from the preloader's handoff and touches only 
 
 When no slot passes its checks, edge-b-boot0 boots `recovery`.  When recovery fails too, edge-b-boot0 waits 60 s for an XMODEM transfer, then resets.
 
-A failed save ends saving until the next boot and adds `odp.bootenv=ro` to the command line.  A trial boots only after its count is saved: when that save fails, edge-b-boot0 boots the confirmed slot instead, as a rollback, or recovery when no slot is confirmed (`odp_edge_b_boot::policy::unsaved_trial`).  edge-b-boot0 writes each copy only to the first good block of the copy's range, where U-Boot and libubootenv read the copy, so a failed block stays in use until Linux marks the block bad.
+A failed save ends saving until the next boot and adds `odp.bootenv=ro` to the command line.  A trial boots only after its count is saved: when that save fails, edge-b-boot0 boots the confirmed slot instead, as a rollback, or recovery when no slot is confirmed (`odp_edge_b_boot::policy::unsaved_trial`).  edge-b-boot0 writes each copy only to the first good block of the copy's range, where U-Boot and libubootenv read the copy, so a failed block stays in use until Linux marks the block bad.  Open Desk Phone does so at start-up after a boot with `odp.bootenv=ro`: the main role saves the boot state again, and a block that fails is marked bad.
 
 `odp_standalone=kernel_a` or `kernel_b` runs the standalone uImage in that partition once: edge-b-boot0 clears the key, saves, and jumps to the image's entry point.  The image's data must lie in the image buffer (see [Memory](#memory)).
 

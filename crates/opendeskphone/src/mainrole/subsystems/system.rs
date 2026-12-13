@@ -123,7 +123,15 @@ pub fn start(ctx: &Context, parts: Parts) {
         let running = edge_b::running(state_model(ctx.model), &cmdline);
         if let Ok(mut m) = mtd.lock() {
             match &running {
-                Some(running) => edge_b::seed_state(&ctx.store, m.as_mut(), running),
+                Some(running) => {
+                    edge_b::seed_state(&ctx.store, m.as_mut(), running);
+                    if running.bootenv_ro {
+                        warn!("the loader could not save the boot state; saving it again");
+                        if let Err(e) = edge_b::repair(m.as_mut()) {
+                            error!("update: saving the boot state: {e}");
+                        }
+                    }
+                }
                 None => trial::seed_state(&ctx.store, &ctx.paths.own_dir(), &cmdline, m.as_ref()),
             }
         }

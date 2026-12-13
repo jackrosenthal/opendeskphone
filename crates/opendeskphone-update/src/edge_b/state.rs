@@ -23,9 +23,10 @@ impl BootState {
         Ok(BootState { part, loaded })
     }
 
-    /// The current environment; empty when neither copy is valid.
+    /// The current environment; the loader's defaults when neither copy
+    /// is valid.
     pub(crate) fn env(&self) -> Env {
-        self.loaded.env.clone().unwrap_or_default()
+        self.loaded.env.clone().unwrap_or_else(policy::default_env)
     }
 
     /// Saves `env`.  A block that fails to erase, program, or read back is
@@ -72,6 +73,15 @@ pub fn confirm(mtd: &mut dyn Mtd, running: &Running) -> Result<bool> {
     state.save(&env)?;
     log::info!("firmware update: slot {} confirmed", slot.name());
     Ok(true)
+}
+
+/// Saves the boot state as stored, once the loader could not save it
+/// ([`Running::bootenv_ro`]): a block that fails is marked bad, so the
+/// loader saves to the next good block at the next restart.
+pub fn repair(mtd: &mut dyn Mtd) -> Result<()> {
+    let mut state = BootState::open(mtd)?;
+    let env = state.env();
+    state.save(&env)
 }
 
 /// Boots recovery once, at the next restart.

@@ -406,6 +406,25 @@ fn a_failed_save_moves_to_the_next_block() {
     assert_eq!(get_env(&mut nand).get("odp_recovery"), Some(&b"1"[..]));
 }
 
+#[test]
+fn repair_saves_what_the_loader_reads() {
+    let mut nand = phone();
+    let before = get_env(&mut nand);
+    let mut part = nand.open(BOOTENV.name).unwrap();
+    let mut flash = Part(part.as_mut());
+    let loaded = store::load(&mut flash);
+    let next = (store::next_block(&mut flash, &loaded).unwrap().unwrap() / BLOCK as u64) as usize;
+    drop(part);
+    nand.fail_erases(BOOTENV.name, next);
+    repair(&mut nand).unwrap();
+    assert!(nand.is_bad(BOOTENV.name, next));
+    assert_eq!(get_env(&mut nand), before);
+
+    let mut blank = MemNand::edge_b();
+    repair(&mut blank).unwrap();
+    assert_eq!(get_env(&mut blank), policy::default_env());
+}
+
 /// A block 0 of the device's shape holding `loader`.
 fn block_zero(loader: &[u8]) -> Vec<u8> {
     let crc = eff::crc::crc;
