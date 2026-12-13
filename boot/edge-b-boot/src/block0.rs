@@ -155,6 +155,22 @@ pub fn pack(device: &[u8], loader: &[u8], out: &mut [u8]) -> Result<usize, Error
     Ok(len)
 }
 
+/// A block 0 of the device's shape for tests: the header and `preloader`,
+/// with no loader.
+#[cfg(feature = "testing")]
+pub fn sample(preloader: &[u8]) -> std::vec::Vec<u8> {
+    let mut b = std::vec![0xff; BLOCK as usize];
+    b[..HEADER_LEN].fill(0);
+    let end = HEADER_LEN + preloader.len();
+    b[HEADER_LEN..end].copy_from_slice(preloader);
+    put(&mut b, PRE, HEADER_LEN as u32);
+    put(&mut b, PRE + 4, preloader.len() as u32);
+    put(&mut b, PRE + 8, CRC.checksum(preloader));
+    let crc = CRC.checksum(&b[..CRC_AT]);
+    put(&mut b, CRC_AT, crc);
+    b
+}
+
 #[cfg(test)]
 mod tests {
     extern crate std;

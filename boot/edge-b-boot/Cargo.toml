@@ -9,6 +9,8 @@ publish = false
 
 [features]
 std = []
+# `block0::sample`, a block 0 for tests.
+testing = ["std"]
 
 [dependencies]
 crc = "3.4"

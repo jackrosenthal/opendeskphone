@@ -427,23 +427,8 @@ fn repair_saves_what_the_loader_reads() {
 
 /// A block 0 of the device's shape holding `loader`.
 fn block_zero(loader: &[u8]) -> Vec<u8> {
-    let crc = eff::crc::crc;
-    let (head, pre) = (block0::HEADER_LEN, 0x1e80);
-    let mut b = vec![0xff; BLOCK as usize];
-    b[..head].fill(0);
-    for (i, x) in b[head..head + pre].iter_mut().enumerate() {
-        *x = (i * 13) as u8;
-    }
-    let words = [
-        (0x08, head as u32),
-        (0x0c, pre as u32),
-        (0x10, crc(&b[head..head + pre])),
-    ];
-    for (at, v) in words {
-        b[at..at + 4].copy_from_slice(&v.to_le_bytes());
-    }
-    let c = crc(&b[..head - 4]);
-    b[head - 4..head].copy_from_slice(&c.to_le_bytes());
+    let pre: Vec<u8> = (0..0x1e80).map(|i| (i * 13) as u8).collect();
+    let mut b = block0::sample(&pre);
     let mut out = vec![0; BLOCK as usize];
     let n = block0::pack(&b, loader, &mut out).unwrap();
     b[..n].copy_from_slice(&out[..n]);

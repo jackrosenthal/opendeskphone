@@ -26,6 +26,7 @@ semver = "1"
 sha2.workspace = true
 
 [dev-dependencies]
+odp-edge-b-boot = { path = "../../boot/edge-b-boot", features = ["testing"] }
 opendeskphone-hal = { path = "../opendeskphone-hal", features = ["memnand"] }
 opendeskphone-ota = { path = "../opendeskphone-ota", features = ["write"] }
 tempfile = "3"
