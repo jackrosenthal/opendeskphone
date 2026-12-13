@@ -11,9 +11,9 @@ use opendeskphone_ota::{Input, Target as OtaTarget};
 use opendeskphone_state::Model;
 
 use super::*;
-use crate::ctrl::Part;
 use crate::install::{Target, Updater};
-use crate::memnand::MemNand;
+use crate::memnand::{self, MemNand};
+use opendeskphone_hal::MtdFlash;
 
 const GOOD_A: &str = "root=/dev/ubiblock0_0 odp.slot=a odp.boot=good odp.loader=3.3.0";
 
@@ -117,19 +117,19 @@ fn env(pairs: &[(&str, &str)]) -> Env {
 
 fn put_env(nand: &mut MemNand, e: &Env) {
     let mut part = nand.open(BOOTENV.name).unwrap();
-    let mut flash = Part(part.as_mut());
+    let mut flash = MtdFlash(part.as_mut());
     let mut loaded = store::load(&mut flash);
     store::save(&mut flash, &mut loaded, e).unwrap();
 }
 
 fn get_env(nand: &mut MemNand) -> Env {
     let mut part = nand.open(BOOTENV.name).unwrap();
-    store::load(&mut Part(part.as_mut())).env.unwrap()
+    store::load(&mut MtdFlash(part.as_mut())).env.unwrap()
 }
 
 /// A B10 running slot A, confirmed, with slot B holding 3.2.0.
 fn phone() -> MemNand {
-    let mut nand = MemNand::edge_b();
+    let mut nand = memnand::edge_b();
     put_env(
         &mut nand,
         &env(&[("odp_slot", "a"), ("odp_a", "3.3.0"), ("odp_b", "3.2.0")]),
@@ -399,7 +399,7 @@ fn confirm_ends_only_the_running_trial() {
 
 #[test]
 fn a_failed_save_moves_to_the_next_block() {
-    let mut nand = MemNand::edge_b();
+    let mut nand = memnand::edge_b();
     nand.fail_erases(BOOTENV.name, 0);
     request_recovery(&mut nand).unwrap();
     assert!(nand.is_bad(BOOTENV.name, 0));
@@ -411,7 +411,7 @@ fn repair_saves_what_the_loader_reads() {
     let mut nand = phone();
     let before = get_env(&mut nand);
     let mut part = nand.open(BOOTENV.name).unwrap();
-    let mut flash = Part(part.as_mut());
+    let mut flash = MtdFlash(part.as_mut());
     let loaded = store::load(&mut flash);
     let next = (store::next_block(&mut flash, &loaded).unwrap().unwrap() / BLOCK as u64) as usize;
     drop(part);
@@ -420,7 +420,7 @@ fn repair_saves_what_the_loader_reads() {
     assert!(nand.is_bad(BOOTENV.name, next));
     assert_eq!(get_env(&mut nand), before);
 
-    let mut blank = MemNand::edge_b();
+    let mut blank = memnand::edge_b();
     repair(&mut blank).unwrap();
     assert_eq!(get_env(&mut blank), policy::default_env());
 }

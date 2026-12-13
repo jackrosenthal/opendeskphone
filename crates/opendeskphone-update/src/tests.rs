@@ -15,7 +15,7 @@ use crate::boot2::{self, ZIMAGE_MAGIC};
 use crate::ctrl::{self, Replication};
 use crate::inspect::{inspect, verify_bank};
 use crate::install::{Installed, Options, Target, Updater, abandon, check_eff, select_bank};
-use crate::memnand::{BLOCK, MemNand, PAGE};
+use crate::memnand::{self, BLOCK, MemNand, PAGE};
 use crate::trial;
 use crate::{UpdateError, flash};
 
@@ -217,7 +217,7 @@ fn repl_of(model: Model) -> Replication {
 
 /// A phone with `a` in bank A (active) and `b` in bank B.
 fn phone(model: Model, a: &Image, b: &Image, active: Bank) -> MemNand {
-    let nand = MemNand::new();
+    let nand = memnand::new();
     nand.load("k0", &a.kernel);
     nand.load("root0", &a.rootfs);
     nand.load("k1", &b.kernel);
@@ -300,7 +300,7 @@ fn ctrl_layout_per_family() {
         (Replication::EveryPage, block / page),
         (Replication::BlockStart, 1),
     ] {
-        let nand = MemNand::new();
+        let nand = memnand::new();
         nand.set_bad("ctrl", 1);
         let mut m = nand.clone();
         let mut part = m.open("ctrl").unwrap();
@@ -340,7 +340,7 @@ fn ctrl_layout_per_family() {
 
 #[test]
 fn ctrl_scan_with_no_valid_copy_follows_boot2() {
-    let nand = MemNand::new();
+    let nand = memnand::new();
     let mut m = nand.clone();
     let mut part = m.open("ctrl").unwrap();
     // Erased partition: boot2 carries on with the last page read; both
@@ -938,7 +938,7 @@ fn arm_trial_follows_ctrl_and_refuses_what_it_cannot_tell() {
     assert!(m.contains("bank A (to return to) is not bootable"), "{m}");
 
     // No valid ctrl record: nothing was selected.
-    let empty = MemNand::new();
+    let empty = memnand::new();
     let m = refused(armed(&empty, CMD_A, Some(Bank::B)));
     assert!(m.contains("no valid record"), "{m}");
 }
@@ -1014,7 +1014,7 @@ fn inspect_reports_banks_and_next_boot() {
     );
 
     // Inspecting an erased flash works and reports nothing bootable.
-    let empty = MemNand::new();
+    let empty = memnand::new();
     let ops = empty.ops();
     let mut m = empty.clone();
     let s = inspect(&mut m, "", None).unwrap();
@@ -1154,22 +1154,6 @@ fn power_cut_at_every_flash_operation_during_rollback() {
             }
         }
     }
-}
-
-#[test]
-fn memnand_obeys_nand_rules() {
-    // Guard the test double itself: programming only clears bits.
-    let nand = MemNand::new();
-    let mut m = nand.clone();
-    let mut p = m.open("k0").unwrap();
-    p.write(0, &[0x0f; 512]).unwrap();
-    p.write(0, &[0xf0; 512]).unwrap();
-    let mut b = [0u8; 4];
-    p.read(0, &mut b).unwrap();
-    assert_eq!(b, [0; 4]);
-    p.erase(0).unwrap();
-    p.read(0, &mut b).unwrap();
-    assert_eq!(b, [0xff; 4]);
 }
 
 // ------------------------------------------- one update, verified, on trial

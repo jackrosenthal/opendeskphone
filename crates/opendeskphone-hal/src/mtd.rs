@@ -157,3 +157,35 @@ pub fn read_skip_bad(part: &mut dyn MtdPartition, start: u64, buf: &mut [u8]) ->
     }
     Ok(off)
 }
+
+/// A partition as `opendeskphone-ctrl` and `odp-edge-b-boot` see flash.
+pub struct MtdFlash<'a>(pub &'a mut dyn MtdPartition);
+
+impl opendeskphone_ctrl::Flash for MtdFlash<'_> {
+    type Error = HalError;
+
+    fn geometry(&self) -> opendeskphone_ctrl::Geometry {
+        let info = self.0.info();
+        opendeskphone_ctrl::Geometry {
+            size: info.size,
+            erase_size: info.erase_size,
+            write_size: info.write_size,
+        }
+    }
+
+    fn is_bad(&mut self, offset: u64) -> Result<bool> {
+        self.0.is_bad(offset)
+    }
+
+    fn read(&mut self, offset: u64, buf: &mut [u8]) -> Result<()> {
+        self.0.read(offset, buf)
+    }
+
+    fn erase(&mut self, offset: u64) -> Result<()> {
+        self.0.erase(offset)
+    }
+
+    fn write(&mut self, offset: u64, data: &[u8]) -> Result<()> {
+        self.0.write(offset, data)
+    }
+}

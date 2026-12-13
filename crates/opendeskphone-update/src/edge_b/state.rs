@@ -8,8 +8,8 @@ use opendeskphone_hal::{Mtd, MtdPartition, read_skip_bad};
 use opendeskphone_state::{Store, TrialBoot, Update};
 
 use super::{Boot, Running, bank};
-use crate::ctrl::Part;
 use crate::error::{Result, UpdateError};
+use opendeskphone_hal::MtdFlash;
 
 pub(crate) struct BootState {
     part: Box<dyn MtdPartition>,
@@ -19,7 +19,7 @@ pub(crate) struct BootState {
 impl BootState {
     pub(crate) fn open(mtd: &mut dyn Mtd) -> Result<BootState> {
         let mut part = mtd.open(BOOTENV.name)?;
-        let loaded = store::load(&mut Part(part.as_mut()));
+        let loaded = store::load(&mut MtdFlash(part.as_mut()));
         Ok(BootState { part, loaded })
     }
 
@@ -34,7 +34,7 @@ impl BootState {
     /// range, where the loader looks next.
     pub(crate) fn save(&mut self, env: &Env) -> Result<()> {
         loop {
-            let mut flash = Part(self.part.as_mut());
+            let mut flash = MtdFlash(self.part.as_mut());
             let block = store::next_block(&mut flash, &self.loaded)?;
             let e = match store::save(&mut flash, &mut self.loaded, env) {
                 Ok(()) => return Ok(()),

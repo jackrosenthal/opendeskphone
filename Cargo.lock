@@ -4024,6 +4024,7 @@ dependencies = [
  "clap",
  "libc",
  "log",
+ "opendeskphone-ctrl",
  "opendeskphone-espwifi",
  "opendeskphone-state",
  "portable-atomic",

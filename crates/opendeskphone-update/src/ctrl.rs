@@ -10,9 +10,8 @@
 //! puts the updater's types around them.
 
 use eff::ctrl::{CtrlRecord, Side};
-use opendeskphone_ctrl::Flash;
 pub use opendeskphone_ctrl::Replication;
-use opendeskphone_hal::{HalError, MtdPartition};
+use opendeskphone_hal::{MtdFlash, MtdPartition};
 use opendeskphone_state::Family;
 
 use crate::error::{Result, UpdateError};
@@ -33,33 +32,6 @@ pub const fn replication_for(family: Family) -> Replication {
         // packages), nor do the adapters or the Edge B (its boot state is a
         // U-Boot environment), so this is never asked for one.
         Family::Touch | Family::Ata | Family::EdgeB => Replication::EveryPage,
-    }
-}
-
-/// An MTD partition as `opendeskphone-ctrl` sees flash.
-pub(crate) struct Part<'a>(pub(crate) &'a mut dyn MtdPartition);
-
-impl Flash for Part<'_> {
-    type Error = HalError;
-    fn geometry(&self) -> opendeskphone_ctrl::Geometry {
-        let info = self.0.info();
-        opendeskphone_ctrl::Geometry {
-            size: info.size,
-            erase_size: info.erase_size,
-            write_size: info.write_size,
-        }
-    }
-    fn is_bad(&mut self, offset: u64) -> std::result::Result<bool, HalError> {
-        self.0.is_bad(offset)
-    }
-    fn read(&mut self, offset: u64, buf: &mut [u8]) -> std::result::Result<(), HalError> {
-        self.0.read(offset, buf)
-    }
-    fn erase(&mut self, offset: u64) -> std::result::Result<(), HalError> {
-        self.0.erase(offset)
-    }
-    fn write(&mut self, offset: u64, data: &[u8]) -> std::result::Result<(), HalError> {
-        self.0.write(offset, data)
     }
 }
 
@@ -106,7 +78,7 @@ fn unchecked(b: &[u8]) -> CtrlRecord {
 
 /// Walks `ctrl` the way boot2 does.
 pub fn scan(part: &mut dyn MtdPartition) -> Result<CtrlScan> {
-    let raw = opendeskphone_ctrl::scan(&mut Part(part))?;
+    let raw = opendeskphone_ctrl::scan(&mut MtdFlash(part))?;
     Ok(CtrlScan {
         // A copy the walk found valid parses.
         record: raw.record.as_ref().and_then(|b| CtrlRecord::parse(b).ok()),
@@ -133,7 +105,7 @@ pub fn write(part: &mut dyn MtdPartition, record: &CtrlRecord, repl: Replication
     use opendeskphone_ctrl::WriteError;
     let info = part.info().clone();
     let mut scratch = vec![0u8; 2 * info.erase_size as usize];
-    match opendeskphone_ctrl::write(&mut Part(part), &record.to_bytes(), repl, &mut scratch) {
+    match opendeskphone_ctrl::write(&mut MtdFlash(part), &record.to_bytes(), repl, &mut scratch) {
         Ok(0) => Ok(()),
         Ok(failed) => {
             log::warn!("ctrl: {failed} block(s) failed but hold no stale record");

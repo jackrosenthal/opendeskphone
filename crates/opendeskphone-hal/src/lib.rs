@@ -19,6 +19,8 @@ mod error;
 pub mod expansion;
 mod input;
 mod lamps;
+#[cfg(any(test, feature = "memnand"))]
+pub mod memnand;
 mod mtd;
 mod null;
 mod system;

@@ -7,9 +7,14 @@ license.workspace = true
 authors.workspace = true
 publish = false
 
+[features]
+# `memnand`, an in-memory NAND for tests.
+memnand = []
+
 [dependencies]
 # AtomicU64 on the Edge B series' ARMv5TE, which has no 64-bit atomics.
 portable-atomic = "1.15"
+opendeskphone-ctrl = { path = "../opendeskphone-ctrl" }
 opendeskphone-state = { path = "../opendeskphone-state" }
 opendeskphone-espwifi = { path = "../opendeskphone-espwifi" }
 log = "0.4"
