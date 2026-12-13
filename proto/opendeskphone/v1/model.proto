@@ -22,6 +22,9 @@ enum Model {
   MODEL_GXW4004 = 11;
   // Grandstream GXW4008 analog gateway.
   MODEL_GXW4008 = 12;
+  MODEL_B10 = 13;
+  MODEL_B20 = 14;
+  MODEL_B30 = 15;
 }
 
 // The kind of screen a model has, which its user interface is drawn for.
@@ -35,4 +38,6 @@ enum Skin {
   SKIN_COLOR = 3;
   // D80: 800x1280 color, upright, with a touchscreen.
   SKIN_TOUCH = 4;
+  // B10, B20, B30: 132x64, black and white.
+  SKIN_MONO = 5;
 }

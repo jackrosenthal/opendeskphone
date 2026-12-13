@@ -545,10 +545,9 @@ pub fn soft_style(label: &str) -> SoftStyle {
 /// The four softkeys at the skin's measured positions
 /// ([`Theme::softkey_rect`]).  All four shapes are always drawn, as on the
 /// stock firmware; an empty label leaves its shape blank.  The background
-/// behind the shapes is the caller's.  A label starting with `icon:` draws
-/// that icon instead.
+/// behind the shapes is the caller's.  A label shows as [`softkey_text`]
+/// gives it.  A label starting with `icon:` draws that icon instead.
 pub fn softkey_bar(c: &mut Canvas, th: &Theme, labels: &[String; 4]) {
-    let f = th.font(Font::Normal);
     for (i, label) in labels.iter().enumerate() {
         let r = th.softkey_rect(i);
         let (fill, edge) = match soft_style(label) {
@@ -577,15 +576,57 @@ pub fn softkey_bar(c: &mut Canvas, th: &Theme, labels: &[String; 4]) {
         if let Some(icon) = label.strip_prefix("icon:").and_then(|n| th.icon(n)) {
             c.icon_in(icon, body, th.sk_fg);
         } else {
-            // (On gray the shape is narrow and has no slanted sides.)
-            c.text_in(
-                f,
-                body.inset_xy(if th.gray { 1 } else { 4 }, 0),
-                label,
-                th.sk_fg,
-                HAlign::Center,
-            );
+            let text = body.inset_xy(soft_inset(th), 0);
+            let label = softkey_text(th, label, "");
+            c.text_in(th.softkey_font(), text, &label, th.sk_fg, HAlign::Center);
         }
+    }
+}
+
+/// The columns between a softkey's sides and its label.  (On gray the shape
+/// is narrow and has no slanted sides.)
+fn soft_inset(th: &Theme) -> i32 {
+    if th.gray { 1 } else { 4 }
+}
+
+/// What the softkey bar shows for `label`, given `short`, a short form of
+/// it (empty for none): the first of the label, `short`, and the label
+/// with [`crate::strings::SOFTKEY_SHORT`]'s short forms, that fits its key
+/// clear of the key's sides; else the last of them, cut to fit.
+pub fn softkey_text(th: &Theme, label: &str, short: &str) -> String {
+    let f = th.softkey_font();
+    let room = th.soft_w - 2 * soft_inset(th);
+    let fits = |s: &str| f.width(s) < room;
+    if fits(label) {
+        return label.to_string();
+    }
+    if !short.is_empty() && fits(short) {
+        return short.to_string();
+    }
+    let mut short = abbreviate(label);
+    if !fits(&short) {
+        short.truncate(f.fit(&short, room - 1));
+        short.truncate(short.trim_end().len());
+    }
+    short
+}
+
+/// `label` with [`crate::strings::SOFTKEY_SHORT`]'s short forms: of the
+/// whole label, or else of its words.
+fn abbreviate(label: &str) -> String {
+    let short = |s: &str| {
+        crate::strings::SOFTKEY_SHORT
+            .iter()
+            .find(|(long, _)| *long == s)
+            .map(|&(_, short)| short)
+    };
+    match short(label) {
+        Some(s) => s.to_string(),
+        None => label
+            .split(' ')
+            .map(|w| short(w).unwrap_or(w))
+            .collect::<Vec<_>>()
+            .join(" "),
     }
 }
 
@@ -790,7 +831,9 @@ pub fn text_field(
         c.fill_round(r, th.px(4), if focused { th.accent } else { th.sk_edge });
         c.fill_round(r.inset(th.scale), th.px(3), th.input_bg());
     }
-    let inner = r.inset_xy(th.pad.max(4), 2);
+    // (A box shorter than its font, as the mono skin's rows are, keeps its
+    // text's capitals inside.)
+    let inner = r.inset_xy(th.pad.max(4), if r.h < f.height() { 1 } else { 2 });
     if text.is_empty() && !placeholder.is_empty() {
         c.text_in(f, inner, placeholder, th.secondary, HAlign::Left);
     }
@@ -1006,5 +1049,31 @@ pub fn body_rows(th: &Theme, body: IRect) -> IRect {
             h: body.h - 2,
             ..body
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use opendeskphone_state::Model;
+
+    #[test]
+    fn softkey_text_takes_the_first_form_that_fits() {
+        let th = Theme::for_model(Model::B10);
+        let room = th.soft_w - 2 * soft_inset(th);
+        // A label that fits is shown whole.
+        assert_eq!(softkey_text(th, "Hold", "H"), "Hold");
+        // An app's short form comes before the table's.
+        assert_eq!(softkey_text(th, "Transfer", "Pass"), "Pass");
+        // A label the table has whole, and one made of words it has, with
+        // no short form or one too wide.
+        assert_eq!(softkey_text(th, "Call Log", ""), "Log");
+        assert_eq!(
+            softkey_text(th, "Voicemail Transfer", "Also too wide"),
+            "VM Xfer"
+        );
+        // What still does not fit is cut, without an ellipsis.
+        let cut = softkey_text(th, "Restarting", "");
+        assert!("Restarting".starts_with(&cut) && th.softkey_font().width(&cut) < room);
     }
 }

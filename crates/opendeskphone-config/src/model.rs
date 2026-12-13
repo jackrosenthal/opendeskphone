@@ -27,6 +27,7 @@ pub fn defaults(model: Model) -> Config {
         Model::D65 => include_bytes!(concat!(env!("OUT_DIR"), "/defaults-D65.pb")),
         Model::D70 => include_bytes!(concat!(env!("OUT_DIR"), "/defaults-D70.pb")),
         Model::D80 => include_bytes!(concat!(env!("OUT_DIR"), "/defaults-D80.pb")),
+        Model::B10 | Model::B20 | Model::B30 => &[],
         Model::Ht502 | Model::Ht503 | Model::Gxw4004 | Model::Gxw4008 => return common(),
     };
     let mut config = common();

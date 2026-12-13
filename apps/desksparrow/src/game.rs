@@ -103,6 +103,26 @@ impl Rules {
         tick_ms: 100,
     };
 
+    /// 132x53, one bit a pixel: the gray screens' sparrow in a field
+    /// barely four of it high.
+    pub const MONO: Rules = Rules {
+        width: 132,
+        height: 49,
+        bird_w: 16,
+        bird_h: 12,
+        bird_x: 24,
+        grace: 1,
+        gravity: 24,
+        flap: 80,
+        max_fall: 72,
+        speed: 2,
+        pipe_w: 12,
+        gap: 28,
+        spacing: 66,
+        margin: 5,
+        max_shift: 11,
+        tick_ms: 100,
+    };
     /// 800x1280, the touchscreen, upright: the color screens' game at
     /// twice the size, with the same time to cross from pipe to pipe, in a
     /// field that is much higher than it is wide.
@@ -293,10 +313,11 @@ impl Game {
 mod tests {
     use super::*;
 
-    const ALL: [Rules; 4] = [
+    const ALL: [Rules; 5] = [
         Rules::COLOR,
         Rules::LARGE_GRAY,
         Rules::SMALL_GRAY,
+        Rules::MONO,
         Rules::TOUCH,
     ];
 

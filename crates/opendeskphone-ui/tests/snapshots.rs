@@ -723,6 +723,14 @@ fn d70() {
 fn d80() {
     all_screens(Model::D80);
 }
+#[test]
+fn b10() {
+    all_screens(Model::B10);
+}
+#[test]
+fn b30() {
+    all_screens(Model::B30);
+}
 
 #[test]
 fn idle_app_view() {

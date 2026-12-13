@@ -911,7 +911,7 @@ impl Screen for Info {
         // Stock (color): 32-pixel rows from y 42 with a hairline under
         // each, text inset 15 pixels.
         let (row_h, top, inset) = if th.gray {
-            (th.line_h, 0, th.pad + 2)
+            (th.row_h, 0, th.pad + 2)
         } else {
             (Self::row_h(th), 2, th.title_pad)
         };
@@ -1357,7 +1357,10 @@ pub(crate) fn splash(
     text: &str,
     percent: Option<u32>,
 ) {
-    let mut y = area.y + (area.h - 3 * th.line_h) / 2;
+    // Centered as three lines are, or higher where there are more.
+    let lines = (!title.is_empty()) as i32
+        + th.font(Font::Normal).wrap(text, area.w - 2 * th.pad).len() as i32;
+    let mut y = area.y + ((area.h - lines.max(3) * th.line_h) / 2).max(0);
     if !title.is_empty() {
         c.text_in(
             th.font(Font::Title),

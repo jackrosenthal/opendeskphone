@@ -661,6 +661,21 @@ async fn serial_console_switch() {
 }
 
 #[tokio::test]
+async fn serial_console_capability_needs_a_serial_ehs_port() {
+    for (model, reported) in [(Model::D60, true), (Model::B10, false)] {
+        let p = phone(model).await;
+        let l = login(p.addr).await;
+        let (_, v) = call(&p, &l, "StatusService/GetStatus", json!({})).await;
+        let caps = v["status"]["system"]["capabilities"].as_array().unwrap();
+        assert_eq!(
+            caps.contains(&json!("CAPABILITY_SERIAL_CONSOLE")),
+            reported,
+            "{model:?}: {caps:?}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn idle_softkeys() {
     let p = phone(Model::D40).await;
     let l = login(p.addr).await;

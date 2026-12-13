@@ -167,6 +167,12 @@ const fn backlight_table(model: Model, screen: Screen) -> [u8; 11] {
         // Not stock's, which is not yet known (the D80's phone application
         // is an Android one): even steps of its backlight's range, 0..=248.
         (Model::D80, _) => [0, 25, 50, 74, 99, 124, 149, 174, 198, 223, 248],
+        // Not stock's, whose top four levels are alike: even steps from
+        // stock's lowest level, 210, since the backlight stays dark below
+        // about 200.
+        (Model::B10 | Model::B20 | Model::B30, _) => {
+            [0, 210, 215, 220, 225, 230, 235, 240, 245, 250, 255]
+        }
         // No backlight.
         (Model::Ht502 | Model::Ht503 | Model::Gxw4004 | Model::Gxw4008, _) => [0; 11],
     }

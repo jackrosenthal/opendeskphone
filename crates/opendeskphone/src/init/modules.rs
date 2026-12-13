@@ -28,6 +28,7 @@ pub fn boot_list(family: Family) -> Vec<String> {
         Family::Old => "old",
         Family::New => "new",
         Family::Touch => "touch",
+        Family::EdgeB => "edge-b",
     };
     if let Ok(text) = std::fs::read_to_string(format!("/etc/opendeskphone/modules-{key}")) {
         return parse_list(&text);
@@ -36,11 +37,12 @@ pub fn boot_list(family: Family) -> Vec<String> {
     if family == Family::Old {
         list.extend(OLD_FAMILY_DISPLAY.iter().map(|s| s.to_string()));
     }
-    // The D80 is not a BCMRING phone: none of those modules is its.
-    let rest = if family == Family::Touch {
-        TOUCH
-    } else {
-        ALL_MODELS
+    // The D80 and the Edge B are not BCMRING phones: none of those modules
+    // is theirs.  The Edge B's kernel has every driver built in.
+    let rest = match family {
+        Family::Touch => TOUCH,
+        Family::EdgeB => &[],
+        Family::Old | Family::New => ALL_MODELS,
     };
     list.extend(rest.iter().map(|s| s.to_string()));
     list
@@ -97,7 +99,7 @@ pub fn firmware_dir(family: Family) -> &'static str {
     match family {
         Family::Old => "/lib/firmware/old-family",
         Family::New => "/lib/firmware/new-family",
-        Family::Touch => "/lib/firmware",
+        Family::Touch | Family::EdgeB => "/lib/firmware",
     }
 }
 

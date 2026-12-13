@@ -83,6 +83,30 @@ pub const PHONE_STATUS: &str = "Phone status";
 pub const NETWORK_STATUS: &str = "Network status";
 pub const NETWORK_SETTINGS: &str = "Network settings";
 pub const ABOUT_PHONE: &str = "About this phone";
+/// Short forms for softkey labels too wide for their keys.  A label found
+/// here whole takes its short form; otherwise each of its words found here
+/// takes its short form, e.g., "Call Transfer" becomes "Call Xfer".
+pub const SOFTKEY_SHORT: &[(&str, &str)] = &[
+    (CALL_LOG, LOG),
+    (MISSED_CALLS_KEY, "Missed"),
+    (END_CALL, "End"),
+    (NEW_CALL, "New"),
+    (BLUETOOTH, "BT"),
+    ("Calendar", "Cal"),
+    (CONFERENCE, "Conf"),
+    (CONNECT, "Conn"),
+    (CONTACTS, "Conts"),
+    ("Diagnostics", "Diag"),
+    ("Directory", "Dir"),
+    (BT_DISCONNECT, "Discon"),
+    ("Extension", "Ext"),
+    (FORWARD, "Fwd"),
+    ("Message", "Msg"),
+    ("Messages", "Msgs"),
+    (NETWORK, "Net"),
+    (TRANSFER, "Xfer"),
+    (VOICEMAIL_TITLE, VOICEMAIL),
+];
 
 // Boot, recovery, provisioning.
 pub const STARTING: &str = "Starting\u{2026}";

@@ -19,7 +19,8 @@ interface types {
 
   /// The kinds of screen.  `touch` is the touchscreen of a phone that
   /// has no keys (the D80): the user touches what is on the screen.
-  enum skin { small-gray, large-gray, color, touch }
+  /// `mono` is the B10's, B20's, and B30's 132x64 screen, black and white.
+  enum skin { small-gray, large-gray, color, touch, mono }
 
   record size { width: u16, height: u16 }
 
@@ -27,7 +28,7 @@ interface types {
   /// metrics of the skin.
   record metrics {
     skin: skin,
-    /// App content area (240x102, 320x140, 480x243, or 800x1160).
+    /// App content area (240x102, 320x140, 480x243, 800x1160, or 132x56).
     width: u16,
     height: u16,
     line-height: u16,
@@ -139,7 +140,7 @@ interface types {
     key: u8,
   }
 
-  enum phone-model { d40, d45, d50, d60, d62, d65, d70, d80 }
+  enum phone-model { d40, d45, d50, d60, d62, d65, d70, d80, b10, b20, b30 }
 
   record softkey {
     /// App-chosen identifier reported in `event.softkey`.

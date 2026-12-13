@@ -206,6 +206,7 @@ fn metrics_for(model: opendeskphone_state::Model) -> Metrics {
         opendeskphone_state::Skin::LargeGray => (Skin::LargeGray, 17, 17, 1, 17, 4, false),
         opendeskphone_state::Skin::Color => (Skin::Color, 25, 40, 4, 32, 8, true),
         opendeskphone_state::Skin::Touch => (Skin::Touch, 44, 96, 8, 96, 12, true),
+        opendeskphone_state::Skin::Mono => (Skin::Mono, 10, 8, 1, 9, 3, false),
     };
     Metrics {
         skin,

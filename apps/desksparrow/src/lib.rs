@@ -190,6 +190,7 @@ impl Look {
             Skin::Touch => Rules::TOUCH,
             Skin::LargeGray => Rules::LARGE_GRAY,
             Skin::SmallGray => Rules::SMALL_GRAY,
+            Skin::Mono => Rules::MONO,
         };
         let highlight = canvas::theme_color(Role::Highlight);
         let highlight_text = canvas::theme_color(Role::HighlightText);
@@ -465,6 +466,8 @@ impl Screen {
             (m.title_height, 16)
         } else if m.color {
             (m.title_height, 8)
+        } else if m.skin == Skin::Mono {
+            (m.line_height, 2)
         } else {
             (m.line_height, 4)
         };
@@ -513,14 +516,18 @@ impl Screen {
         // [`Screen::texts`] places; the score is right-aligned in a column
         // as wide as a score of four digits with a gap before it.  The
         // plate is wider than the other to hold them, as wide as the
-        // screen on the gray ones.
+        // screen on the gray ones.  A screen too short for every row shows
+        // the first that fit.
         let (board_w, score_w) = match m.skin {
             Skin::Color => (440, 44),
             Skin::Touch => (760, 88),
             Skin::LargeGray => (m.width, 35),
             Skin::SmallGray => (m.width, 30),
+            Skin::Mono => (m.width, 24),
         };
-        let b = plate_of(board_w, title_h + board::SIZE as u16 * line_h + 2 * pad);
+        let shown =
+            (board::SIZE as u16).min((look.rules.height as u16 - title_h - 2 * pad) / line_h);
+        let b = plate_of(board_w, title_h + shown * line_h + 2 * pad);
         let first = Rect::new(
             b.x + pad as i16,
             b.y + (pad + title_h) as i16,
@@ -531,7 +538,7 @@ impl Screen {
             plate: b,
             title: centered(b, pad, title_h, title_font),
             note: centered(b, pad + title_h + line_h, line_h, Font::Normal),
-            rows: (0..board::SIZE as u16)
+            rows: (0..shown)
                 .map(|i| {
                     let y = first.y + (i * line_h) as i16;
                     let under = ui::create(WidgetKind::Group, ROOT, Rect { y, ..first });

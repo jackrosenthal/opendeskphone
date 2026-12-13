@@ -30,8 +30,9 @@ pub const fn replication_for(family: Family) -> Replication {
         Family::Old => Replication::BlockStart,
         Family::New => Replication::EveryPage,
         // The D80 has no `ctrl` partition (its images are Android OTA
-        // packages), nor do the adapters, so this is never asked for one.
-        Family::Touch | Family::Ata => Replication::EveryPage,
+        // packages), nor do the adapters or the Edge B (its boot state is a
+        // U-Boot environment), so this is never asked for one.
+        Family::Touch | Family::Ata | Family::EdgeB => Replication::EveryPage,
     }
 }
 

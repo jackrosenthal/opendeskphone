@@ -77,17 +77,23 @@ impl Host for Ctx {
 
     fn capabilities(&self) -> &'static [pb::Capability] {
         use pb::Capability as C;
-        &[
+        // The first only on a model with a serial EHS port.
+        const ALL: &[C] = &[
+            C::SerialConsole,
             C::FirmwarePolicy,
             C::RenewDhcp,
             C::SetTime,
             C::WebSwitch,
-            C::SerialConsole,
             C::Mcp,
             C::Ssh,
             C::Shell,
             C::Backup,
-        ]
+        ];
+        if self.app.store.model().serial_ehs() {
+            ALL
+        } else {
+            &ALL[1..]
+        }
     }
 
     fn fill_random(&self, buf: &mut [u8]) {

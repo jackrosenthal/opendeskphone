@@ -23,6 +23,9 @@ pub fn model(m: st::Model) -> pb::Model {
         st::Model::D65 => pb::Model::MODEL_D65,
         st::Model::D70 => pb::Model::MODEL_D70,
         st::Model::D80 => pb::Model::MODEL_D80,
+        st::Model::B10 => pb::Model::MODEL_B10,
+        st::Model::B20 => pb::Model::MODEL_B20,
+        st::Model::B30 => pb::Model::MODEL_B30,
         st::Model::Ht502 => pb::Model::MODEL_HT502,
         st::Model::Ht503 => pb::Model::MODEL_HT503,
         st::Model::Gxw4004 => pb::Model::MODEL_GXW4004,
@@ -36,6 +39,7 @@ pub fn skin(model: st::Model) -> pb::Skin {
         Some(st::Skin::LargeGray) => pb::Skin::LargeGray,
         Some(st::Skin::Color) => pb::Skin::Color,
         Some(st::Skin::Touch) => pb::Skin::Touch,
+        Some(st::Skin::Mono) => pb::Skin::Mono,
         None => pb::Skin::Unspecified,
     }
 }

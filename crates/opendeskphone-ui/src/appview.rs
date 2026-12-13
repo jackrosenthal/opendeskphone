@@ -217,6 +217,7 @@ impl Metrics {
         let (line, title, off, row, sb, color, back) = match skin {
             Skin::SmallGray => (15, 15, 1, 15, 4, false, 0),
             Skin::LargeGray => (17, 17, 1, 17, 4, false, 0),
+            Skin::Mono => (10, 8, 1, 9, 3, false, 0),
             Skin::Color => (25, 40, 4, 32, 8, true, 0),
             // (`Theme::back_w`, and the touch skin's other sizes.)
             Skin::Touch => (44, 96, 8, 96, 12, true, 96),

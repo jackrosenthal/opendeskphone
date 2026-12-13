@@ -20,19 +20,24 @@ pub enum Model {
     Ht503,
     Gxw4004,
     Gxw4008,
+    B10,
+    B20,
+    B30,
 }
 
 /// Hardware family.  Old: grayscale, 16 kHz audio.  New: color, 32 kHz audio.
 /// Touch: the D80, which has a touchscreen and no keys, and is not built on
 /// the processors of the other two: color, 16 kHz audio.  Ata: the
 /// Grandstream adapters on the ADM5120, without a screen or keys: 8 kHz
-/// audio on the VINETIC.
+/// audio on the VINETIC.  Edge B: the Poly Edge B series on the DSP Group
+/// DVF9918, with a 132x64 monochrome screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Family {
     Old,
     New,
     Touch,
     Ata,
+    EdgeB,
 }
 
 /// UI skin class (plan section 10).
@@ -47,6 +52,8 @@ pub enum Skin {
     /// D80: 800x1280 color, upright, with a touchscreen: everything on it
     /// is operated by touching it.
     Touch,
+    /// B10, B20, B30: 132x64, one bit a pixel.
+    Mono,
 }
 
 /// A size in pixels.
@@ -73,6 +80,8 @@ pub enum Soc {
     /// on its processor (`MCIMX6U5DVM10AC`) and the JTAG ID of its SJC.
     Imx6DualLite,
     Adm5120,
+    /// DSP Group DVF9918, an ARM926EJ-S.
+    Dvf9918,
 }
 
 /// Error from parsing a model name.
@@ -88,7 +97,7 @@ impl core::error::Error for UnknownModel {}
 
 impl Model {
     /// Every model: the phones, then the adapters.
-    pub const ALL: [Model; 12] = [
+    pub const ALL: [Model; 15] = [
         Model::D40,
         Model::D45,
         Model::D50,
@@ -97,14 +106,17 @@ impl Model {
         Model::D65,
         Model::D70,
         Model::D80,
+        Model::B10,
+        Model::B20,
+        Model::B30,
         Model::Ht502,
         Model::Ht503,
         Model::Gxw4004,
         Model::Gxw4008,
     ];
 
-    /// The phones, in numeric order.
-    pub const PHONES: [Model; 8] = [
+    /// The phones: the Digium models in numeric order, then the Poly ones.
+    pub const PHONES: [Model; 11] = [
         Model::D40,
         Model::D45,
         Model::D50,
@@ -113,6 +125,9 @@ impl Model {
         Model::D65,
         Model::D70,
         Model::D80,
+        Model::B10,
+        Model::B20,
+        Model::B30,
     ];
 
     /// The name as it appears in `digium_board=`, the EFF label, and the
@@ -127,6 +142,9 @@ impl Model {
             Model::D65 => "D65",
             Model::D70 => "D70",
             Model::D80 => "D80",
+            Model::B10 => "B10",
+            Model::B20 => "B20",
+            Model::B30 => "B30",
             Model::Ht502 => "HT502",
             Model::Ht503 => "HT503",
             Model::Gxw4004 => "GXW4004",
@@ -142,11 +160,26 @@ impl Model {
             .and_then(|v| v.parse().ok())
     }
 
-    /// Matches a devicetree `compatible` string such as `digium,d60`.
+    /// Matches a devicetree `compatible` string such as `digium,d60` or
+    /// `poly,edge-b10`.
     pub fn from_compatible(compatible: &str) -> Option<Model> {
         let c = compatible.trim_end_matches('\0');
-        let tail = c.strip_prefix("digium,")?;
+        let tail = c
+            .strip_prefix("digium,")
+            .or_else(|| c.strip_prefix("poly,edge-"))?;
         tail.parse().ok()
+    }
+
+    /// The model an Edge B's manufacturing data names, by the string at
+    /// offset 0x64 of its `factory` partition.  MJ1G is a gigabit board
+    /// with the B30's name.
+    pub fn from_edge_b_mfd(model: &str) -> Option<Model> {
+        match model {
+            "MJ1" => Some(Model::B10),
+            "MJ1P" => Some(Model::B20),
+            "MJ1G" | "MJ2G" => Some(Model::B30),
+            _ => None,
+        }
     }
 
     pub const fn family(self) -> Family {
@@ -155,6 +188,7 @@ impl Model {
             Model::D60 | Model::D62 | Model::D65 => Family::New,
             Model::D80 => Family::Touch,
             Model::Ht502 | Model::Ht503 | Model::Gxw4004 | Model::Gxw4008 => Family::Ata,
+            Model::B10 | Model::B20 | Model::B30 => Family::EdgeB,
         }
     }
 
@@ -165,6 +199,7 @@ impl Model {
             Model::D70 => Some(Skin::LargeGray),
             Model::D60 | Model::D62 | Model::D65 => Some(Skin::Color),
             Model::D80 => Some(Skin::Touch),
+            Model::B10 | Model::B20 | Model::B30 => Some(Skin::Mono),
             Model::Ht502 | Model::Ht503 | Model::Gxw4004 | Model::Gxw4008 => None,
         }
     }
@@ -185,6 +220,7 @@ impl Model {
             Model::D60 => Soc::Bcm11189,
             Model::D62 | Model::D65 => Soc::Bcm11188,
             Model::D80 => Soc::Imx6DualLite,
+            Model::B10 | Model::B20 | Model::B30 => Soc::Dvf9918,
             Model::Ht502 | Model::Ht503 | Model::Gxw4004 | Model::Gxw4008 => Soc::Adm5120,
         }
     }
@@ -207,6 +243,7 @@ impl Model {
             Some(Skin::LargeGray) => Size::new(320, 160),
             Some(Skin::Color) => Size::new(480, 272),
             Some(Skin::Touch) => Size::new(800, 1280),
+            Some(Skin::Mono) => Size::new(132, 64),
             None => Size::new(0, 0),
         }
     }
@@ -227,6 +264,7 @@ impl Model {
             Some(Skin::LargeGray) => 20,
             Some(Skin::Color) => 29,
             Some(Skin::Touch) => 120,
+            Some(Skin::Mono) => 8,
             None => 0,
         }
     }
@@ -241,8 +279,8 @@ impl Model {
     /// have none.
     pub const fn line_keys(self) -> u8 {
         match self {
-            Model::D40 | Model::D45 | Model::D60 | Model::D62 => 2,
-            Model::D50 => 4,
+            Model::D40 | Model::D45 | Model::D60 | Model::D62 | Model::B10 | Model::B20 => 2,
+            Model::D50 | Model::B30 => 4,
             Model::D65 | Model::D70 => 6,
             Model::D80 | Model::Ht502 | Model::Ht503 | Model::Gxw4004 | Model::Gxw4008 => 0,
         }
@@ -295,8 +333,8 @@ impl Model {
     /// Line lamps present in the model's lamp table (each is red + green).
     pub const fn line_lamps(self) -> u8 {
         match self {
-            Model::D40 | Model::D45 => 2,
-            Model::D50 => 4,
+            Model::D40 | Model::D45 | Model::B10 | Model::B20 => 2,
+            Model::D50 | Model::B30 => 4,
             Model::D70 => 6,
             // The D6x table lists six; a D60 has fewer fitted.
             Model::D60 | Model::D62 | Model::D65 => 6,
@@ -323,7 +361,7 @@ impl Model {
         // under a mainline kernel.
         matches!(
             self,
-            Model::D45 | Model::D70 | Model::D62 | Model::D65 | Model::D80
+            Model::D45 | Model::D70 | Model::D62 | Model::D65 | Model::D80 | Model::B30
         )
     }
 
@@ -339,6 +377,12 @@ impl Model {
         // The D80: an AP6212.  The D65's BCM43341 is out of reach: the
         // BCM11188 has no working SDIO controller.
         matches!(self, Model::D80)
+    }
+
+    /// An EHS headset adapter on a serial port.  The Edge B's electronic hook
+    /// switch is a separate input, which only asks to answer or hang up.
+    pub const fn serial_ehs(self) -> bool {
+        matches!(self.family(), Family::Old | Family::New | Family::Touch)
     }
 
     /// Takes a serial Wi-Fi adapter (an ESP32-C3) on the EHS header.
@@ -369,6 +413,8 @@ impl Model {
             // microphone.  (8 kHz is untried.)
             Family::Touch => 16_000,
             Family::Ata => 8_000,
+            // The DVF9918's voice DAIs run at 16 kHz.
+            Family::EdgeB => 16_000,
         }
     }
 
@@ -381,6 +427,8 @@ impl Model {
             // stock kernel's platform data.
             Family::Touch => 248,
             Family::Ata => 0,
+            // The DVF9A's PWM output.
+            Family::EdgeB => 255,
         }
     }
 
@@ -392,6 +440,7 @@ impl Model {
             // The D80: two 4 Gbit DDR3 packages on its board, and stock
             // U-Boot reports `DRAM: 1 GB`.
             Model::D80 => 1024,
+            Model::B10 | Model::B20 | Model::B30 => 64,
             Model::Ht502 | Model::Ht503 | Model::Gxw4004 | Model::Gxw4008 => 16,
         }
     }
@@ -438,6 +487,17 @@ mod tests {
         assert_eq!(Model::from_cmdline(c), Some(Model::D60));
         assert_eq!(Model::from_cmdline("root=/dev/sda"), None);
         assert_eq!(Model::from_compatible("digium,d70\0"), Some(Model::D70));
+        assert_eq!(Model::from_compatible("poly,edge-b30"), Some(Model::B30));
+        assert_eq!(Model::from_compatible("poly,b30"), None);
+    }
+
+    #[test]
+    fn edge_b_mfd() {
+        assert_eq!(Model::from_edge_b_mfd("MJ1"), Some(Model::B10));
+        assert_eq!(Model::from_edge_b_mfd("MJ1P"), Some(Model::B20));
+        assert_eq!(Model::from_edge_b_mfd("MJ1G"), Some(Model::B30));
+        assert_eq!(Model::from_edge_b_mfd("MJ2G"), Some(Model::B30));
+        assert_eq!(Model::from_edge_b_mfd("MJ2"), None);
     }
 
     #[test]

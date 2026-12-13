@@ -1408,8 +1408,15 @@ pub async fn start(ctx: &Context, hal: Option<SharedHal>) -> AudioService {
         // gives it the new family's.
         crate::model::Family::Touch if ctx.sim => opendeskphone_vpm::Family::New,
         crate::model::Family::Touch => opendeskphone_vpm::Family::Old,
+        // The Edge B has no such voice processor either, and its codec runs
+        // at 16 kHz.
+        crate::model::Family::EdgeB if ctx.sim => opendeskphone_vpm::Family::New,
+        crate::model::Family::EdgeB => opendeskphone_vpm::Family::Old,
     };
-    let without_dsp = model.is_touch() && !ctx.sim;
+    let without_dsp = matches!(
+        ctx.model.family(),
+        crate::model::Family::Touch | crate::model::Family::EdgeB
+    ) && !ctx.sim;
     let service = AudioService::new(ctx.store.clone(), family);
     service.inner.lock().unwrap().dsp_codecs = !without_dsp;
     ctx.store

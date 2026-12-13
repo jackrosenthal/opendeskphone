@@ -126,10 +126,10 @@ pub const OVERRIDE_QUICK_FAIL_SECS: u64 = 30;
 /// is a tmpfs, so it is gone after a reboot).
 pub const MAIN_OVERRIDE: &str = "/tmp/opendeskphone";
 /// The serial console's UART: UART A of the D40 thru D70, which the EHS
-/// headset adapter shares, and on the D80 UART1, which is the console's
-/// alone.  The shell on it is started under the same rule on every model
-/// (`Supervisor::check_console`).
-const SERIAL_CONSOLES: &[&str] = &["/dev/ttyAMA0", "/dev/ttymxc0"];
+/// headset adapter shares, and on the D80 UART1 and on the Edge B `ttyS0`,
+/// which are the console's alone.  The shell on it is started under the
+/// same rule on every model (`Supervisor::check_console`).
+const SERIAL_CONSOLES: &[&str] = &["/dev/ttyAMA0", "/dev/ttymxc0", "/dev/ttyS0"];
 
 /// The serial console's device on this phone.
 fn serial_console() -> Option<&'static str> {
@@ -189,10 +189,10 @@ pub fn run(hooks: Hooks) -> ! {
         // is the one source.
         Some(d) if d.model.family() == model::Family::Touch => info!("model {}", d.model),
         Some(d) => warn!(
-            "model {} (command line and devicetree do not both confirm it)",
+            "model {} (the unit's record and the devicetree do not both confirm it)",
             d.model
         ),
-        None => error!("model unknown: no digium_board= and no digium compatible"),
+        None => error!("model unknown: no digium_board=, manufacturing data, or known compatible"),
     }
     wd.feed();
 

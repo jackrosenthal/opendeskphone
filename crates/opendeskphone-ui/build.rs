@@ -18,14 +18,16 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
-const SKINS: [&str; 4] = ["SMALL_GRAY", "LARGE_GRAY", "COLOR", "TOUCH"];
-/// The skins' names in asset file names (`splash.small-gray.svg`).
+const SKINS: [&str; 5] = ["SMALL_GRAY", "LARGE_GRAY", "COLOR", "TOUCH", "MONO"];
+/// The skins' names in asset file names (`splash.small-gray.svg`), for the
+/// first four.  The mono skin draws the small gray skin's icons.
 const SKIN_FILE_TAGS: [&str; 4] = ["small-gray", "large-gray", "color", "touch"];
 
 /// (font file, pixel size, digits only) per skin, in role order: Normal,
 /// Bold, Small, Title, Large, then the two idle-screen roles: Clock (the
 /// big time; digits and the colon only), Sub (meridiem and date), Number
-/// (the number line of a call card), and Meridiem (AM/PM beside the clock).
+/// (the number line of a call card), Meridiem (AM/PM beside the clock),
+/// and Softkey (softkey labels).
 ///
 /// Color sizes follow the stock screenshots: 14 px body text (cap height
 /// 10), a 16 px title, and a clock whose digits are 64 px tall.
@@ -39,7 +41,13 @@ const SKIN_FILE_TAGS: [&str; 4] = ["small-gray", "large-gray", "color", "touch"]
 /// height of 8 pixels on the small panels (stock's 10 px text: 7) and 9
 /// on the D70.  The clock is the largest size there is (digits 25 pixels
 /// tall).
-const FONTS: [[(&str, f32, bool); 9]; 4] = [
+///
+/// The mono skin (132x64, one bit a pixel) sets text in the smallest face,
+/// bold roles included, with a clock and large text that fit its height.
+/// Its titles and softkey labels are in the X11 "misc-fixed" 4x6 font,
+/// whose capitals are 5 pixels tall, so that its title bar and softkey bar
+/// are 8 pixels tall.
+const FONTS: [[(&str, f32, bool); 10]; 5] = [
     [
         ("helvR10-75dpi.bdf", 10.0, false),
         ("helvB10-75dpi.bdf", 10.0, false),
@@ -47,6 +55,7 @@ const FONTS: [[(&str, f32, bool); 9]; 4] = [
         ("helvB10-75dpi.bdf", 10.0, false),
         ("helvB18-75dpi.bdf", 18.0, false),
         ("helvB24-100dpi.bdf", 34.0, true),
+        ("helvR10-75dpi.bdf", 10.0, false),
         ("helvR10-75dpi.bdf", 10.0, false),
         ("helvR10-75dpi.bdf", 10.0, false),
         ("helvR10-75dpi.bdf", 10.0, false),
@@ -61,6 +70,7 @@ const FONTS: [[(&str, f32, bool); 9]; 4] = [
         ("helvR12-75dpi.bdf", 12.0, false),
         ("helvR12-75dpi.bdf", 12.0, false),
         ("helvR12-75dpi.bdf", 12.0, false),
+        ("helvR12-75dpi.bdf", 12.0, false),
     ],
     [
         ("Roboto-Regular.ttf", 14.0, false),
@@ -72,6 +82,7 @@ const FONTS: [[(&str, f32, bool); 9]; 4] = [
         ("Roboto-Light.ttf", 22.0, false),
         ("Roboto-Regular.ttf", 17.0, false),
         ("Roboto-Regular.ttf", 22.0, false),
+        ("Roboto-Regular.ttf", 14.0, false),
     ],
     // The touch skin (D80, about 216 pixels to the inch), read at arm's
     // length: four sizes of text and no more.  Rows and buttons are 30
@@ -90,6 +101,19 @@ const FONTS: [[(&str, f32, bool); 9]; 4] = [
         ("Roboto-Light.ttf", 44.0, false),
         ("Roboto-Regular.ttf", 34.0, false),
         ("Roboto-Regular.ttf", 44.0, false),
+        ("Roboto-Regular.ttf", 30.0, false),
+    ],
+    [
+        ("helvR08-75dpi.bdf", 8.0, false),
+        ("helvR08-75dpi.bdf", 8.0, false),
+        ("helvR08-75dpi.bdf", 8.0, false),
+        ("4x6.bdf", 6.0, false),
+        ("helvB12-75dpi.bdf", 12.0, false),
+        ("helvB18-75dpi.bdf", 18.0, true),
+        ("helvR08-75dpi.bdf", 8.0, false),
+        ("helvR08-75dpi.bdf", 8.0, false),
+        ("helvR08-75dpi.bdf", 8.0, false),
+        ("4x6.bdf", 6.0, false),
     ],
 ];
 
@@ -98,7 +122,8 @@ const FONTS: [[(&str, f32, bool); 9]; 4] = [
 /// Hebrew, Armenian, Georgian, symbols, ...), used for one character at a
 /// time when the face lacks it.  A character neither has is drawn as the
 /// fallback's replacement character (U+FFFD).  None of these fonts has
-/// Chinese, Japanese, or Korean.
+/// Chinese, Japanese, or Korean.  The 4x6 font is a "misc" font itself,
+/// and has no fallback.
 const BITMAP_FALLBACKS: [(&str, &str); 8] = [
     ("helvR08-75dpi.bdf", "6x10.bdf"),
     ("helvR10-75dpi.bdf", "6x10.bdf"),
@@ -437,7 +462,7 @@ fn main() {
         }
         writeln!(
             out,
-            "pub static FONTS_{skin}: [&FontData; 9] = [{}];",
+            "pub static FONTS_{skin}: [&FontData; 10] = [{}];",
             names.join(", ")
         )
         .unwrap();
@@ -453,7 +478,12 @@ fn main() {
             }
         }
     }
-    for (si, skin) in SKINS.iter().enumerate().filter(|(_, skin)| built(skin)) {
+    for (si, skin) in SKINS
+        .iter()
+        .take(SKIN_FILE_TAGS.len())
+        .enumerate()
+        .filter(|(_, skin)| built(skin))
+    {
         // (The icons' offsets are counted from the start of the blob,
         // mark and all.)
         let mut blob: Vec<u8> = if *skin == "TOUCH" {

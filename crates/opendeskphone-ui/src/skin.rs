@@ -53,13 +53,13 @@ pub struct Theme {
     /// The width of the back button at the left of a title bar
     /// ([`crate::widgets::title_bar`]); 0 where there is none.
     pub back_w: i32,
-    fonts: &'static [&'static FontData; 9],
+    fonts: &'static [&'static FontData; 10],
     icons: &'static [IconRec],
     icon_data: &'static [u8],
     /// Main screen size.
     pub width: i32,
     pub height: i32,
-    /// Height reserved for softkeys at the bottom (18, 20, 29).
+    /// Height reserved for softkeys at the bottom (8, 18, 20, 29).
     pub softkey_h: i32,
     /// Left edge of the first softkey shape, distance between shapes, and
     /// the width, top, and height of each shape.
@@ -134,6 +134,35 @@ pub struct Theme {
 
 static SMALL_GRAY: Theme = gray_theme(Skin::SmallGray);
 static LARGE_GRAY: Theme = gray_theme(Skin::LargeGray);
+/// The mono skin (B10, B20, B30: 132x64, one bit a pixel): the small gray
+/// skin's icons and colors, in black and white only, with rows as tall as
+/// its text and the status icons.  Its four softkeys share the width.
+static MONO: Theme = Theme {
+    skin: Skin::Mono,
+    fonts: &atlas::FONTS_MONO,
+    width: 132,
+    height: 64,
+    softkey_h: 8,
+    soft_pitch: 33,
+    soft_w: 32,
+    soft_y: 56,
+    soft_h: 8,
+    tab_x: 84,
+    tab_w: 48,
+    tab_h: 13,
+    idle_tab_x: 84,
+    header_h: 13,
+    line_h: 10,
+    row_h: 9,
+    title_h: 8,
+    scroll_w: 3,
+    pad: 2,
+    title_pad: 2,
+    secondary: GRAY[0],
+    border: GRAY[0],
+    sk_edge: GRAY[0],
+    ..gray_theme(Skin::SmallGray)
+};
 static COLOR: Theme = COLOR_INIT;
 /// The color skin, as a value the touch skin is made from.
 const COLOR_INIT: Theme = Theme {
@@ -729,7 +758,7 @@ impl Theme {
         let (base, slot): (&'static Theme, usize) = match self.skin {
             Skin::Color => (&COLOR, 0),
             Skin::Touch => (Self::for_skin(Skin::Touch), 1),
-            Skin::SmallGray | Skin::LargeGray => return self,
+            Skin::SmallGray | Skin::LargeGray | Skin::Mono => return self,
         };
         let all = crate::wallpaper::all();
         let themes = THEMES[slot].get_or_init(|| {
@@ -758,7 +787,7 @@ impl Theme {
         let base: &'static Theme = match self.skin {
             Skin::Color => &COLOR,
             Skin::Touch => Self::for_skin(Skin::Touch),
-            Skin::SmallGray | Skin::LargeGray => return self,
+            Skin::SmallGray | Skin::LargeGray | Skin::Mono => return self,
         };
         let mut made = MADE.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(th) = made
@@ -781,6 +810,7 @@ impl Theme {
             Skin::SmallGray => &SMALL_GRAY,
             Skin::LargeGray => &LARGE_GRAY,
             Skin::Color => &COLOR,
+            Skin::Mono => &MONO,
             #[cfg(feature = "touch")]
             Skin::Touch => &TOUCH,
             #[cfg(not(feature = "touch"))]
@@ -827,6 +857,10 @@ impl Theme {
     /// The AM/PM beside the idle clock.
     pub fn meridiem_font(&self) -> &'static FontData {
         self.fonts[8]
+    }
+    /// Softkey labels.
+    pub fn softkey_font(&self) -> &'static FontData {
+        self.fonts[9]
     }
 
     pub fn text_width(&self, f: Font, s: &str) -> u16 {

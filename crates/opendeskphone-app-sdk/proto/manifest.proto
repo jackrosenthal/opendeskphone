@@ -112,6 +112,9 @@ enum PhoneModel {
   PHONE_MODEL_D65 = 6;
   PHONE_MODEL_D70 = 7;
   PHONE_MODEL_D80 = 8;
+  PHONE_MODEL_B10 = 9;
+  PHONE_MODEL_B20 = 10;
+  PHONE_MODEL_B30 = 11;
 }
 
 // The phone's icons, in the order of the enum `icon` of the app interface

@@ -350,20 +350,30 @@ impl Screen for Boot {
         let (gap_bar, bar_h, gap_text) = match th.skin {
             Skin::SmallGray => (12, 7, 4),
             Skin::LargeGray => (16, 9, 5),
+            Skin::Mono => (4, 5, 2),
             Skin::Color => (30, 8, 12),
             Skin::Touch => (60, 16, 24),
         };
         // The color artwork carries the name; on gray the name is text, in
         // black, so that its edges get all four levels.
         let icon = th.icon("splash");
-        let name_font = th.font(Font::Large);
         let (icon_w, icon_h) = icon.map_or((0, 0), |i| (i.width(), i.height()));
         let name_gap = icon_w / 4;
-        let logo_w = if th.gray {
-            icon_w + name_gap + name_font.width(tr::PRODUCT)
-        } else {
-            icon_w
+        // The name in the large face, or the bold face where that is too
+        // wide.
+        let width = |f: Font| {
+            if th.gray {
+                icon_w + name_gap + th.font(f).width(tr::PRODUCT)
+            } else {
+                icon_w
+            }
         };
+        let name = if width(Font::Large) <= area.w {
+            Font::Large
+        } else {
+            Font::Bold
+        };
+        let (name_font, logo_w) = (th.font(name), width(name));
         let block_h = icon_h + gap_bar + bar_h + gap_text + th.line_h;
         let mut y = area.y + ((area.h - block_h) / 2).max(0);
         let x = area.x + (area.w - logo_w) / 2;
@@ -484,7 +494,13 @@ impl Screen for Recovery {
             );
         }
         let f = th.font(if th.gray { Font::Small } else { Font::Normal });
-        let lh = if th.gray { th.line_h - 3 } else { th.line_h };
+        let lh = match th.skin {
+            // (The small face is the body text's: lines as close as its
+            // descenders and the next line's capitals allow.)
+            Skin::Mono => th.line_h - 2,
+            _ if th.gray => th.line_h - 3,
+            _ => th.line_h,
+        };
         let inset = if th.touch() { th.title_pad } else { th.pad };
         c.text_wrapped(
             f,
