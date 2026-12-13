@@ -1,0 +1,33 @@
+mailbox: add the DSP Group DVF99 SEC
+
+The SEC carries messages between the application core of the DVF99 and
+the CSS, the core that owns the audio blocks.
+
+--- a/drivers/mailbox/Kconfig
++++ b/drivers/mailbox/Kconfig
+@@ -177,6 +177,14 @@ config HI3660_MBOX
+ 	  between application processors and other processors/MCU/DSP. Select
+ 	  Y here if you want to use Hi3660 mailbox controller.
+ 
++config DVF99_SEC_MBOX
++	tristate "DSP Group DVF99 SEC mailbox"
++	depends on ARCH_DSPG || COMPILE_TEST
++	depends on OF
++	help
++	  The SEC mailbox between the application core of the DSP Group
++	  DVF99 SoC and the CSS, the SoC's audio core.
++
+ config HI6220_MBOX
+ 	tristate "Hi6220 Mailbox" if EXPERT
+ 	depends on (ARCH_HISI || COMPILE_TEST)
+--- a/drivers/mailbox/Makefile
++++ b/drivers/mailbox/Makefile
+@@ -35,6 +35,8 @@ obj-$(CONFIG_ALTERA_MBOX)	+= mailbox-altera.o
+ 
+ obj-$(CONFIG_BCM2835_MBOX)	+= bcm2835-mailbox.o
+ 
++obj-$(CONFIG_DVF99_SEC_MBOX)	+= dvf99-sec.o
++
+ obj-$(CONFIG_STI_MBOX)		+= mailbox-sti.o
+ 
+ obj-$(CONFIG_TI_MESSAGE_MANAGER) += ti-msgmgr.o

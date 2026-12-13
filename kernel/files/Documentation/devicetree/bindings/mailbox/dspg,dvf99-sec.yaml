@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/mailbox/dspg,dvf99-sec.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: DSP Group DVF99 SEC mailbox
+
+maintainers:
+  - Open Desk Phone contributors
+
+description:
+  The SEC carries one-word messages between the application core of the
+  DVF99 and the CSS, the core that owns the audio blocks.  It has 64 slots
+  each way.  Mailbox channel n sends in slot n and receives from slot n.
+
+properties:
+  compatible:
+    const: dspg,dvf99-sec
+
+  reg:
+    maxItems: 1
+
+  interrupts:
+    maxItems: 1
+
+  clocks:
+    maxItems: 1
+
+  resets:
+    maxItems: 1
+
+  "#mbox-cells":
+    const: 1
+    description: The slot, 0 to 63.
+
+required:
+  - compatible
+  - reg
+  - interrupts
+  - clocks
+  - resets
+  - "#mbox-cells"
+
+additionalProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/clock/dspg,dvf99-cmu.h>
+    #include <dt-bindings/interrupt-controller/irq.h>
+    #include <dt-bindings/reset/dspg,dvf99-cmu.h>
+
+    mailbox@a00000 {
+        compatible = "dspg,dvf99-sec";
+        reg = <0x00a00000 0x700>;
+        interrupts = <19 IRQ_TYPE_LEVEL_HIGH>;
+        clocks = <&cmu DVF99_CLK_SEC>;
+        resets = <&cmu DVF99_RST_SEC>;
+        #mbox-cells = <1>;
+    };
