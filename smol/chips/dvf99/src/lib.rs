@@ -1,6 +1,7 @@
 //! DSP Group DVF99 support for a polled loader: clocks and resets, pins and
-//! GPIO, the UART, a free-running timer, the watchdog, SoC reset, CP15
-//! cache control, the RMII clocks, and the NAND flash controller.
+//! GPIO, the UART, a free-running timer, the watchdog, the keypad, SoC
+//! reset, CP15 cache control, the RMII clocks, and the NAND flash
+//! controller.
 //!
 //! Interrupts stay off: every driver polls.  Each driver's `init` brings
 //! the block up from any state, held in reset or left running: `init`
@@ -39,6 +40,7 @@ mod cs;
 pub mod early;
 pub mod eth;
 pub mod gpio;
+pub mod keypad;
 pub mod nand;
 mod regs;
 pub mod reset;

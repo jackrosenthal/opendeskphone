@@ -2,6 +2,7 @@
 //! [`trace`] instead.
 
 pub const GPIO: usize = 0x0500_0000;
+pub const KEYPAD: usize = 0x0500_02B0;
 pub const SYSCFG: usize = 0x0520_0000;
 pub const CMU: usize = 0x0530_0000;
 pub const NFC: usize = 0x0540_0000;
