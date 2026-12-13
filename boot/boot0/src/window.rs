@@ -1,6 +1,8 @@
 use crate::Hal;
 
 const CTRL_C: u8 = 0x03;
+/// More than a UART FIFO holds.
+const POLL_BYTES: u32 = 256;
 
 /// Watches the console for `count` Ctrl-C bytes in a row, which ask for
 /// recovery.  Once seen, the request stays.
@@ -18,13 +20,16 @@ impl CtrlC {
         self.run >= self.count
     }
 
-    /// Feeds the watchdog and reads what the console holds; returns
-    /// [`CtrlC::seen`].
+    /// Feeds the watchdog and reads what the console holds, up to
+    /// [`POLL_BYTES`], so that a console that never runs dry still lets the
+    /// call return; returns [`CtrlC::seen`].
     pub fn poll<H: Hal>(&mut self) -> bool {
         H::poll_watchdog();
-        while !self.seen()
-            && let Some(c) = H::try_getc()
-        {
+        for _ in 0..POLL_BYTES {
+            if self.seen() {
+                break;
+            }
+            let Some(c) = H::try_getc() else { break };
             self.run = if c == CTRL_C { self.run + 1 } else { 0 };
         }
         self.seen()
@@ -86,5 +91,11 @@ mod tests {
         assert!(!window_on(&[CTRL_C, b'x', CTRL_C], 2));
         assert!(window_on(&[b'x', CTRL_C], 1));
         assert!(!window_on(&[], 1));
+    }
+
+    #[test]
+    fn ends_on_time_under_endless_input() {
+        assert!(!window_on(&[b'x'; 1_000_000], 2));
+        assert!(INPUT.with_borrow(|(_, input)| !input.is_empty()));
     }
 }
