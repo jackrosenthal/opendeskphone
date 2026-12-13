@@ -28,11 +28,11 @@ unsafe impl Sync for Dummy {}
 
 static DUMMY: Dummy = Dummy(UnsafeCell::new([0; 16]));
 
+/// Sets the CCU up; its reset must be released.
 pub fn init() {
-    cmu::deassert_reset(Reset::CCU);
     regs::write(CONT, (FIFO_DEPTH - 1) << 18 | CONT_MODE);
     regs::write(DUMADR, DUMMY.0.get() as usize as u32);
-    regs::write(DUMDAT, 0xDEAD_BEEF);
+    regs::write(DUMDAT, 0xBADC_0FFE);
 }
 
 fn wait_idle() {

@@ -10,16 +10,18 @@
 //! handoff starts from.
 //!
 //! The crate expects what the stock preloader sets up before jumping to the
-//! loader in SDRAM: the PLLs, the core voltage, and SDRAM.  Clock rates are
-//! read from the CMU, so the drivers follow the PLL settings the preloader
-//! chose.  The board's start code switches to SVC mode with IRQ and FIQ
-//! masked, sets the stack, clears `.bss`, and calls [`cp15::init`].  The
-//! NAND controller takes CPU addresses as bus addresses, so the MMU stays
-//! off and `.bss`, which holds the NAND buffer, must be in SDRAM.
+//! loader in SDRAM: the PLLs, the core voltage, and SDRAM.  The board's
+//! start code switches to SVC mode with IRQ and FIQ masked, sets the cache
+//! state ([`cp15`]) before any stack exists, sets the stack, and clears
+//! `.bss`.  The NAND controller takes CPU addresses as bus addresses, so
+//! the MMU stays off and `.bss`, which holds the NAND buffer, must be in
+//! SDRAM.
 //!
-//! Start the timer before the other drivers: the NAND controller and the
-//! watchdog time their waits with the timer.  The UART bounds waits by
-//! counting polls instead, so console output never stalls the loader.
+//! [`early::init`] brings up the timer and the console with the
+//! preloader's clock rate.  Start the timer before the other drivers: the
+//! NAND controller and the watchdog time their waits with the timer, whose
+//! ticks keep advancing even if the counter stops.  The UART bounds waits
+//! by counting polls instead, so console output never stalls the loader.
 
 #![no_std]
 
@@ -34,6 +36,7 @@ pub mod cp15;
 pub mod cpu;
 #[cfg(all(target_arch = "arm", target_os = "none"))]
 mod cs;
+pub mod early;
 pub mod eth;
 pub mod gpio;
 pub mod nand;

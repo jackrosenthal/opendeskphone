@@ -19,7 +19,6 @@ const INT_DIV: usize = 0x08;
 const FRAC_DIV: usize = 0x0C;
 const TX_WM: usize = 0x10;
 const RX_WM: usize = 0x14;
-const IER: usize = 0x1C;
 const ICR: usize = 0x20;
 const TX_LVL: usize = 0x24;
 const TX_DATA: usize = 0x2C;
@@ -125,9 +124,11 @@ impl Port {
         critical_section::with(|cs| STUCK.borrow(cs).get() & 1 << self.index != 0)
     }
 
-    /// Brings the UART up at `baud` from any state.  A UART left running,
-    /// as stock U-Boot leaves the console, sends what its FIFO holds first.
-    pub fn init(self, baud: u32) {
+    /// Brings the UART up at `baud` from the AHB clock `hclk`, from any
+    /// state.  A UART left running, as stock U-Boot leaves the console,
+    /// sends what its FIFO holds first.  Interrupt enables stay as found:
+    /// the UART is polled.
+    pub fn init(self, hclk: u32, baud: u32) {
         if cmu::is_up(self.clock, self.reset) && self.read(CTL) & CTL_EN != 0 {
             self.flush();
         }
@@ -140,12 +141,11 @@ impl Port {
         }
         // Clock cycles per bit, which is the 16x sample clock's divisor in
         // sixteenths, truncated as the preloader computes the divisor.
-        let div = cmu::hclk() / baud;
+        let div = hclk / baud;
         self.write(CTL, 0);
         self.write(CFG, CFG_8N1);
         self.write(INT_DIV, div >> 4);
         self.write(FRAC_DIV, div & 0xF);
-        self.write(IER, 0);
         self.write(ICR, ICR_ALL);
         self.write(TX_WM, FIFO_HALF);
         self.write(RX_WM, FIFO_HALF);

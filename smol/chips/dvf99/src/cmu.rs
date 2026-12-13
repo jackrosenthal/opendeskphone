@@ -21,6 +21,11 @@ const CLKSWCTL_SLOW_DIV: u32 = 0x7FF << 4;
 /// What stock U-Boot writes to PLL2 before setting up the RMII clock.
 const PLL2_STOCK: u32 = 0x0004_01C0;
 
+/// The AHB clock rate that the stock preloader sets.  Loaders use this rate
+/// rather than [`hclk`], whose decode of the straps and PLL registers could
+/// go wrong before anything is printed.
+pub const PRELOADER_HCLK: u32 = 133_333_333;
+
 /// A clock gate, by its bit in SWCLKENR1 (0 to 31) or SWCLKENR2 (32 to 63).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Clock(pub u8);

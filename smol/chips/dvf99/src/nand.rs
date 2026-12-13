@@ -26,7 +26,6 @@ pub use ecc::{Geometry, Layout, OOB, PAGE};
 const CTL: usize = NFC;
 const STATUS: usize = NFC + 0x04;
 const STS_CLR: usize = NFC + 0x08;
-const INT_EN: usize = NFC + 0x0C;
 const SEQUENCE: usize = NFC + 0x14;
 const ADDR_COL: usize = NFC + 0x18;
 const ADDR_ROW: usize = NFC + 0x1C;
@@ -207,8 +206,10 @@ impl Nand {
                 Layout::NEW_BOOTROM
             },
         };
-        cmu::power_up(Clock::NFC, Reset::NFC);
-        ccu::init();
+        // U-Boot's order from the preloader's handoff.
+        cmu::deassert_reset(Reset::NFC);
+        cmu::deassert_reset(Reset::CCU);
+        cmu::enable(Clock::NFC);
         for n in NAND_PINS {
             gpio::peripheral(Pin::new('A', n));
         }
@@ -219,17 +220,15 @@ impl Nand {
         gpio::pad(pad::FC, true);
 
         regs::write(STS_CLR, !0);
-        regs::write(INT_EN, 0);
         regs::write(WAIT1, WAIT_DEFAULT);
         regs::write(WAIT2, WAIT_DEFAULT);
         regs::write(WAIT3, WAIT_DEFAULT);
         regs::write(WAIT4, WAIT4_DEFAULT);
         regs::write(PULSETIME, PULSE_DEFAULT);
-        regs::write(TIMEOUT, 0);
-        regs::write(CTL, CTL_BCH4);
         for (i, &c) in CHIEN.iter().enumerate() {
             regs::write(CHIEN_SEARCH + 4 * i, c as u32);
         }
+        ccu::init();
 
         nand.simple(CMD_RESET, None, 0)?;
         nand.simple(CMD_READID, Some(0), 8)?;

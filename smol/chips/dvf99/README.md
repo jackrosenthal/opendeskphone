@@ -12,7 +12,7 @@ cargo build --release
 
 ## Test
 
-The ECC and page layout tests run on the host, from the smol workspace root:
+The host tests, among them a trace of the register writes up to the banner, run from the smol workspace root:
 
 ```
 cargo test -p odp-smol-dvf99

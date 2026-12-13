@@ -26,16 +26,16 @@ pub fn mask_interrupts() {
     unsafe { set_cpsr_control(cpsr() | IRQ_FIQ) };
 }
 
-/// Starts a Linux kernel image at `entry` with the device tree at `dtb`,
-/// as the ARM boot protocol asks: interrupts masked, caches as
-/// [`cp15::prepare_for_linux`] leaves them, `r0` = 0, `r1` = !0 (no machine
-/// number), and `r2` = `dtb`.
+/// Starts a Linux kernel image at `entry` with the ATAG list or device
+/// tree at `tags`, as the ARM boot protocol asks: interrupts masked, caches
+/// as [`cp15::prepare_for_linux`] leaves them, `r0` = 0, `r1` = !0 (no
+/// machine number), and `r2` = `tags`.
 ///
 /// # Safety
 ///
-/// `entry` and `dtb` must be a kernel and a device tree in SDRAM, and the
-/// code's virtual and physical addresses must be equal.
-pub unsafe fn boot_linux(entry: usize, dtb: usize) -> ! {
+/// As [`cp15::prepare_for_linux`]; `entry` and `tags` must be a kernel and
+/// its tags in SDRAM.
+pub unsafe fn boot_linux(entry: usize, tags: usize) -> ! {
     mask_interrupts();
     unsafe {
         cp15::prepare_for_linux();
@@ -43,7 +43,7 @@ pub unsafe fn boot_linux(entry: usize, dtb: usize) -> ! {
             "bx r3",
             in("r0") 0,
             in("r1") !0u32,
-            in("r2") dtb,
+            in("r2") tags,
             in("r3") entry,
             options(noreturn, nostack),
         )
