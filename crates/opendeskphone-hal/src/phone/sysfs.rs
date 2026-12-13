@@ -42,8 +42,13 @@ pub const CONTRAST_LEVELS: u8 = 10;
 /// main panel, and 120, 122, ... 140 on the D70's side display (of
 /// 0..=255).  The usable window is that narrow: far below it the glass
 /// shows nothing at all, far above it everything is dark.
+///
+/// The Edge B's stock firmware sets the ST7567's electronic volume (of 0..=63)
+/// at boot from 42 to 53, 50 by default; its levels here are 45 to 55, with
+/// 50 at level 5.
 const fn contrast_table(model: Model, screen: Screen) -> (u32, u32) {
     match (model, screen) {
+        (Model::B10 | Model::B20 | Model::B30, _) => (45, 1),
         (Model::D70, Screen::Side) => (120, 2),
         (Model::D70, Screen::Main) => (324, 4),
         _ => (240, 2),

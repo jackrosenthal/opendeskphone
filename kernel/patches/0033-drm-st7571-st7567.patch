@@ -10,6 +10,18 @@ The conversion of damage rectangles indexed the buffer as if every update
 started at row 0 and was 128 columns wide, so align the rectangles to
 pages and bytes first.  Clearing the screen cleared only the first page.
 
+The column address took only three bits of its high nibble, which the
+ST7567's 132 columns need four of.  The ST7567 sets its start line in one
+byte, not two.  Its RAM, icon row included, is undefined after a reset,
+so clear it there, and update planes after the enables, which reset the
+controller.  Clearing the screen wrote set bits, which a reversed display
+shows dark.
+
+The contrast is a property of the panel's glass and temperature, so
+expose it as an LCD class device.
+
+diff --git a/Documentation/devicetree/bindings/display/sitronix,st7567.yaml b/Documentation/devicetree/bindings/display/sitronix,st7567.yaml
+index 2eb6d00b5a25632a1ce121c1b43a92b2a4010fde..5800eadf6fcf0e5a1a0511bf01cded032c857211 100644
 --- a/Documentation/devicetree/bindings/display/sitronix,st7567.yaml
 +++ b/Documentation/devicetree/bindings/display/sitronix,st7567.yaml
 @@ -15,6 +15,7 @@ description:
@@ -113,6 +125,20 @@ pages and bytes first.  Clearing the screen cleared only the first page.
 +            };
 +        };
 +    };
+diff --git a/drivers/gpu/drm/sitronix/Kconfig b/drivers/gpu/drm/sitronix/Kconfig
+index 41a428ef8295e84c670dc93c1fb2546955a607e5..2b86d5912950821031b33c8af60b15ac04406a9f 100644
+--- a/drivers/gpu/drm/sitronix/Kconfig
++++ b/drivers/gpu/drm/sitronix/Kconfig
+@@ -1,6 +1,7 @@
+ config DRM_ST7571
+ 	tristate "DRM support for Sitronix ST7567/ST7571 display panels"
+ 	depends on DRM && MMU
++	depends on LCD_CLASS_DEVICE || !LCD_CLASS_DEVICE
+ 	select DRM_CLIENT_SELECTION
+ 	select DRM_GEM_SHMEM_HELPER
+ 	select DRM_KMS_HELPER
+diff --git a/drivers/gpu/drm/sitronix/st7571-spi.c b/drivers/gpu/drm/sitronix/st7571-spi.c
+index 0206e9162f1cd6ecbb315671eaad8850504530af..6b08116ec78c0bc2d29fe00b0f3eb4422bf85a28 100644
 --- a/drivers/gpu/drm/sitronix/st7571-spi.c
 +++ b/drivers/gpu/drm/sitronix/st7571-spi.c
 @@ -5,24 +5,81 @@
@@ -198,9 +224,19 @@ pages and bytes first.  Clearing the screen cleared only the first page.
  	if (IS_ERR(regmap)) {
  		return dev_err_probe(&spi->dev, PTR_ERR(regmap),
  				     "Failed to initialize regmap\n");
+diff --git a/drivers/gpu/drm/sitronix/st7571.c b/drivers/gpu/drm/sitronix/st7571.c
+index 20954c33eca93c0aa41ec8f0741a9b52948d6e04..675dc9560a2d45a0bcbea8c459f664d3d114297a 100644
 --- a/drivers/gpu/drm/sitronix/st7571.c
 +++ b/drivers/gpu/drm/sitronix/st7571.c
-@@ -37,9 +37,6 @@
+@@ -9,6 +9,7 @@
+ #include <linux/delay.h>
+ #include <linux/gpio/consumer.h>
+ #include <linux/i2c.h>
++#include <linux/lcd.h>
+ #include <linux/module.h>
+ #include <linux/regmap.h>
+ 
+@@ -37,15 +38,12 @@
  
  #include "st7571.h"
  
@@ -210,7 +246,26 @@ pages and bytes first.  Clearing the screen cleared only the first page.
  /* Normal mode command set */
  #define ST7571_DISPLAY_OFF			(0xae)
  #define ST7571_DISPLAY_ON			(0xaf)
-@@ -99,11 +96,10 @@ static int st7571_send_command_list(struct st7571_device *st7571,
+ #define ST7571_OSC_ON				(0xab)
+ #define ST7571_SET_COLUMN_LSB(c)		(0x00 | FIELD_PREP(GENMASK(3, 0), (c)))
+-#define ST7571_SET_COLUMN_MSB(c)		(0x10 | FIELD_PREP(GENMASK(2, 0), (c) >> 4))
++#define ST7571_SET_COLUMN_MSB(c)		(0x10 | FIELD_PREP(GENMASK(3, 0), (c) >> 4))
+ #define ST7571_SET_COM0_LSB(x)			(FIELD_PREP(GENMASK(6, 0), (x)))
+ #define ST7571_SET_COM0_MSB			(0x44)
+ #define ST7571_SET_COM_SCAN_DIR(d)		(0xc0 | FIELD_PREP(GENMASK(3, 3), (d)))
+@@ -72,6 +70,11 @@
+ 
+ /* ST7567 commands */
+ #define ST7567_SET_LCD_BIAS(m) (0xa2 | FIELD_PREP(GENMASK(0, 0), (m)))
++#define ST7567_SET_START_LINE(l) (0x40 | FIELD_PREP(GENMASK(5, 0), (l)))
++
++#define ST7567_RAM_PAGES 9
++#define ST7567_RAM_COLUMNS 132
++#define ST7571_CONTRAST_MAX 63
+ 
+ #define ST7571_PAGE_HEIGHT 8
+ 
+@@ -99,11 +102,10 @@ static int st7571_send_command_list(struct st7571_device *st7571,
  	return ret;
  }
  
@@ -223,7 +278,7 @@ pages and bytes first.  Clearing the screen cleared only the first page.
  
  	/*
  	 * Transforms an (x, y) pixel coordinate into a vertical 8-bit
-@@ -118,7 +114,7 @@ static inline u8 st7571_transform_xy(const char *p, int x, int y, u8 bpp)
+@@ -118,7 +120,7 @@ static inline u8 st7571_transform_xy(const char *p, int x, int y, u8 bpp)
  
  	for (int i = 0; i < 8; i++) {
  		int row_idx = y + i;
@@ -232,34 +287,44 @@ pages and bytes first.  Clearing the screen cleared only the first page.
  		u8 bit = (byte >> xrest) & 1;
  
  		result |= (bit << i);
-@@ -140,16 +136,53 @@ static int st7571_set_position(struct st7571_device *st7571, int x, int y)
+@@ -138,16 +140,59 @@ static int st7571_set_position(struct st7571_device *st7571, int x, int y)
+ 	return st7571_send_command_list(st7571, cmd_list, ARRAY_SIZE(cmd_list));
+ }
  
++/* Turns every pixel of the first @npages pages, @nbytes wide, off. */
++static void st7571_clear_pages(struct st7571_device *st7571, u32 npages, u32 nbytes)
++{
++	/* With the display reversed, a set bit is a pixel off. */
++	char pixelvalue = st7571->inverted ? 0xff : 0x00;
++
++	/* The column address stops at the end of a page instead of wrapping. */
++	for (int page = 0; page < npages; page++) {
++		st7571_set_position(st7571, 0, page * ST7571_PAGE_HEIGHT);
++		for (int i = 0; i < nbytes; i++)
++			regmap_bulk_write(st7571->regmap, ST7571_DATA_MODE, &pixelvalue, 1);
++	}
++}
++
  static int st7571_fb_clear_screen(struct st7571_device *st7571)
  {
 -	u32 npixels = st7571->ncols * round_up(st7571->nlines, ST7571_PAGE_HEIGHT) * st7571->bpp;
-+	u32 nbytes = st7571->ncols * st7571->bpp;
- 	char pixelvalue = 0x00;
+-	char pixelvalue = 0x00;
++	st7571_clear_pages(st7571, DIV_ROUND_UP(st7571->nlines, ST7571_PAGE_HEIGHT),
++			   st7571->ncols * st7571->bpp);
++	return 0;
++}
  
 -	st7571_set_position(st7571, 0, 0);
 -	for (int i = 0; i < npixels; i++)
 -		regmap_bulk_write(st7571->regmap, ST7571_DATA_MODE, &pixelvalue, 1);
-+	/* The column address stops at the end of a page instead of wrapping. */
-+	for (int y = 0; y < st7571->nlines; y += ST7571_PAGE_HEIGHT) {
-+		st7571_set_position(st7571, 0, y);
-+		for (int i = 0; i < nbytes; i++)
-+			regmap_bulk_write(st7571->regmap, ST7571_DATA_MODE, &pixelvalue, 1);
-+	}
- 
- 	return 0;
- }
- 
 +/* Bits per pixel of the damage rectangle in st7571->hwbuf */
 +static unsigned int st7571_hwbuf_bpp(struct st7571_device *st7571,
 +				     struct drm_framebuffer *fb)
 +{
 +	if (fb->format->format == DRM_FORMAT_XRGB8888)
 +		return st7571->bpp;
-+
+ 
+-	return 0;
 +	return drm_format_info_bpp(fb->format, 0);
 +}
 +
@@ -285,12 +350,10 @@ pages and bytes first.  Clearing the screen cleared only the first page.
 +		dst += len;
 +		src += fb->pitches[0];
 +	}
-+}
-+
+ }
+ 
  static void st7571_prepare_buffer_monochrome(struct st7571_device *st7571,
- 					     const struct iosys_map *vmap,
- 					     struct drm_framebuffer *fb,
-@@ -158,7 +191,6 @@ static void st7571_prepare_buffer_monochrome(struct st7571_device *st7571,
+@@ -158,7 +203,6 @@ static void st7571_prepare_buffer_monochrome(struct st7571_device *st7571,
  {
  	unsigned int dst_pitch;
  	struct iosys_map dst;
@@ -298,7 +361,7 @@ pages and bytes first.  Clearing the screen cleared only the first page.
  
  	switch (fb->format->format) {
  	case DRM_FORMAT_XRGB8888:
-@@ -169,8 +201,7 @@ static void st7571_prepare_buffer_monochrome(struct st7571_device *st7571,
+@@ -169,8 +213,7 @@ static void st7571_prepare_buffer_monochrome(struct st7571_device *st7571,
  		break;
  
  	case DRM_FORMAT_R1:
@@ -308,7 +371,7 @@ pages and bytes first.  Clearing the screen cleared only the first page.
  		break;
  	}
  }
-@@ -181,7 +212,6 @@ static void st7571_prepare_buffer_grayscale(struct st7571_device *st7571,
+@@ -181,7 +224,6 @@ static void st7571_prepare_buffer_grayscale(struct st7571_device *st7571,
  					    struct drm_rect *rect,
  					    struct drm_format_conv_state *fmtcnv_state)
  {
@@ -316,7 +379,7 @@ pages and bytes first.  Clearing the screen cleared only the first page.
  	unsigned int dst_pitch;
  	struct iosys_map dst;
  
-@@ -194,13 +224,8 @@ static void st7571_prepare_buffer_grayscale(struct st7571_device *st7571,
+@@ -194,13 +236,8 @@ static void st7571_prepare_buffer_grayscale(struct st7571_device *st7571,
  		break;
  
  	case DRM_FORMAT_R1:
@@ -331,7 +394,7 @@ pages and bytes first.  Clearing the screen cleared only the first page.
  		break;
  	}
  }
-@@ -208,15 +233,13 @@ static void st7571_prepare_buffer_grayscale(struct st7571_device *st7571,
+@@ -208,15 +245,13 @@ static void st7571_prepare_buffer_grayscale(struct st7571_device *st7571,
  static int st7571_fb_update_rect_monochrome(struct drm_framebuffer *fb, struct drm_rect *rect)
  {
  	struct st7571_device *st7571 = drm_to_st7571(fb->dev);
@@ -350,7 +413,7 @@ pages and bytes first.  Clearing the screen cleared only the first page.
  
  		st7571_set_position(st7571, rect->x1, y);
  
-@@ -231,15 +254,12 @@ static int st7571_fb_update_rect_monochrome(struct drm_framebuffer *fb, struct d
+@@ -231,15 +266,12 @@ static int st7571_fb_update_rect_monochrome(struct drm_framebuffer *fb, struct d
  static int st7571_fb_update_rect_grayscale(struct drm_framebuffer *fb, struct drm_rect *rect)
  {
  	struct st7571_device *st7571 = drm_to_st7571(fb->dev);
@@ -367,7 +430,7 @@ pages and bytes first.  Clearing the screen cleared only the first page.
  	switch (format) {
  	case DRM_FORMAT_R1:
  		x1 = rect->x1 * 1;
-@@ -255,7 +275,8 @@ static int st7571_fb_update_rect_grayscale(struct drm_framebuffer *fb, struct dr
+@@ -255,7 +287,8 @@ static int st7571_fb_update_rect_grayscale(struct drm_framebuffer *fb, struct dr
  
  	for (int y = rect->y1; y < rect->y2; y += ST7571_PAGE_HEIGHT) {
  		for (int x = x1; x < x2; x++)
@@ -377,7 +440,7 @@ pages and bytes first.  Clearing the screen cleared only the first page.
  
  		st7571_set_position(st7571, rect->x1, y);
  
-@@ -364,6 +385,16 @@ static void st7571_primary_plane_helper_atomic_update(struct drm_plane *plane,
+@@ -364,6 +397,16 @@ static void st7571_primary_plane_helper_atomic_update(struct drm_plane *plane,
  
  	drm_atomic_helper_damage_iter_init(&iter, old_plane_state, plane_state);
  	drm_atomic_for_each_plane_damage(&iter, &damage) {
@@ -394,7 +457,40 @@ pages and bytes first.  Clearing the screen cleared only the first page.
  		st7571->pformat->prepare_buffer(st7571,
  						&shadow_plane_state->data[0],
  						fb, &damage,
-@@ -653,6 +684,7 @@ static int st7567_parse_dt(struct st7571_device *st7567)
+@@ -444,7 +487,9 @@ static void st7571_encoder_atomic_enable(struct drm_encoder *encoder,
+ 	u8 command = ST7571_DISPLAY_ON;
+ 	int ret;
+ 
++	mutex_lock(&st7571->lock);
+ 	ret = st7571->pdata->init(st7571);
++	mutex_unlock(&st7571->lock);
+ 	if (ret)
+ 		return;
+ 
+@@ -483,6 +528,14 @@ static const struct drm_connector_funcs st7571_connector_funcs = {
+ 	.atomic_destroy_state = drm_atomic_helper_connector_destroy_state,
+ };
+ 
++/*
++ * The controller is reset and set up when the encoder is enabled, so planes
++ * are updated after the enables.
++ */
++static const struct drm_mode_config_helper_funcs st7571_mode_config_helper_funcs = {
++	.atomic_commit_tail = drm_atomic_helper_commit_tail_rpm,
++};
++
+ static const struct drm_mode_config_funcs st7571_mode_config_funcs = {
+ 	.fb_create = drm_gem_fb_create_with_dirty,
+ 	.atomic_check = drm_atomic_helper_check,
+@@ -515,6 +568,7 @@ static int st7571_mode_config_init(struct st7571_device *st7571)
+ 	drm->mode_config.max_height = constraints->max_nlines;
+ 	drm->mode_config.preferred_depth = 24;
+ 	drm->mode_config.funcs = &st7571_mode_config_funcs;
++	drm->mode_config.helper_private = &st7571_mode_config_helper_funcs;
+ 
+ 	return 0;
+ }
+@@ -653,6 +707,7 @@ static int st7567_parse_dt(struct st7571_device *st7567)
  	struct device *dev = st7567->dev;
  	struct device_node *np = dev->of_node;
  	struct display_timing dt;
@@ -402,7 +498,7 @@ pages and bytes first.  Clearing the screen cleared only the first page.
  	int ret;
  
  	ret = of_get_display_timing(np, "panel-timing", &dt);
-@@ -665,6 +697,34 @@ static int st7567_parse_dt(struct st7571_device *st7567)
+@@ -665,6 +720,34 @@ static int st7567_parse_dt(struct st7571_device *st7567)
  	of_property_read_u32(np, "height-mm", &st7567->height_mm);
  	st7567->inverted = of_property_read_bool(np, "sitronix,inverted");
  
@@ -425,7 +521,7 @@ pages and bytes first.  Clearing the screen cleared only the first page.
 +
 +	st7567->contrast = 0x20;
 +	of_property_read_u32(np, "sitronix,contrast", &st7567->contrast);
-+	if (st7567->contrast > 63)
++	if (st7567->contrast > ST7571_CONTRAST_MAX)
 +		return dev_err_probe(dev, -EINVAL, "Invalid contrast %u\n",
 +				     st7567->contrast);
 +
@@ -437,7 +533,15 @@ pages and bytes first.  Clearing the screen cleared only the first page.
  	st7567->pformat = &st7571_monochrome;
  	st7567->bpp = 1;
  
-@@ -729,14 +789,14 @@ static int st7567_lcd_init(struct st7571_device *st7567)
+@@ -704,6 +787,7 @@ static int st7571_parse_dt(struct st7571_device *st7571)
+ 	st7571->startline = dt.vfront_porch.typ;
+ 	st7571->nlines = dt.vactive.typ;
+ 	st7571->ncols = dt.hactive.typ;
++	st7571->contrast = 0x33;
+ 
+ 	st7571->reset = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
+ 	if (IS_ERR(st7571->reset))
+@@ -729,17 +813,16 @@ static int st7567_lcd_init(struct st7571_device *st7567)
  	u8 commands[] = {
  		ST7571_DISPLAY_OFF,
  
@@ -455,21 +559,98 @@ pages and bytes first.  Clearing the screen cleared only the first page.
 -		ST7571_SET_CONTRAST_LSB(0x20),
 +		ST7571_SET_CONTRAST_LSB(st7567->contrast),
  
- 		ST7571_SET_START_LINE_MSB,
- 		ST7571_SET_START_LINE_LSB(st7567->startline),
-@@ -749,6 +809,9 @@ static int st7567_lcd_init(struct st7571_device *st7567)
+-		ST7571_SET_START_LINE_MSB,
+-		ST7571_SET_START_LINE_LSB(st7567->startline),
++		ST7567_SET_START_LINE(st7567->startline),
+ 
+ 		ST7571_SET_POWER(0x4),	/* Power Control, VC: ON, VR: OFF, VF: OFF */
+ 		ST7571_SET_POWER(0x6),	/* Power Control, VC: ON, VR: ON, VF: OFF */
+@@ -749,7 +832,18 @@ static int st7567_lcd_init(struct st7571_device *st7567)
  		ST7571_SET_ENTIRE_DISPLAY_ON(0),
  	};
  
+-	return st7571_send_command_list(st7567, commands, ARRAY_SIZE(commands));
++	int ret;
++
 +	if (st7567->reset)
 +		st7571_reset(st7567);
 +
- 	return st7571_send_command_list(st7567, commands, ARRAY_SIZE(commands));
++	ret = st7571_send_command_list(st7567, commands, ARRAY_SIZE(commands));
++	if (ret)
++		return ret;
++
++	/* The RAM is undefined after a reset, the icon row included. */
++	st7571_clear_pages(st7567, ST7567_RAM_PAGES, ST7567_RAM_COLUMNS);
++	return 0;
  }
  
-@@ -827,7 +890,8 @@ struct st7571_device *st7571_probe(struct device *dev,
+ static int st7571_lcd_init(struct st7571_device *st7571)
+@@ -776,7 +870,7 @@ static int st7571_lcd_init(struct st7571_device *st7571)
+ 		ST7571_OSC_ON,
+ 		ST7571_SET_REGULATOR_REG(5),
+ 		ST7571_SET_CONTRAST_MSB,
+-		ST7571_SET_CONTRAST_LSB(0x33),
++		ST7571_SET_CONTRAST_LSB(st7571->contrast),
+ 		ST7571_SET_LCD_BIAS(0x04),
+ 		ST7571_SET_DISPLAY_DUTY_MSB,
+ 		ST7571_SET_DISPLAY_DUTY_LSB(st7571->nlines),
+@@ -799,6 +893,48 @@ static int st7571_lcd_init(struct st7571_device *st7571)
+ 	return st7571_send_command_list(st7571, commands, ARRAY_SIZE(commands));
+ }
+ 
++static int st7571_get_contrast(struct lcd_device *lcd)
++{
++	struct st7571_device *st7571 = lcd_get_data(lcd);
++
++	return st7571->contrast;
++}
++
++static int st7571_set_contrast(struct lcd_device *lcd, int contrast)
++{
++	struct st7571_device *st7571 = lcd_get_data(lcd);
++	u8 cmd[] = {
++		ST7571_SET_CONTRAST_MSB,
++		ST7571_SET_CONTRAST_LSB(clamp(contrast, 0, ST7571_CONTRAST_MAX)),
++	};
++
++	guard(mutex)(&st7571->lock);
++	st7571->contrast = cmd[1];
++	/* One write, so that no data byte comes between the two bytes. */
++	return regmap_bulk_write(st7571->regmap, ST7571_COMMAND_MODE, cmd, ARRAY_SIZE(cmd));
++}
++
++static const struct lcd_ops st7571_lcd_ops = {
++	.get_contrast = st7571_get_contrast,
++	.set_contrast = st7571_set_contrast,
++};
++
++static int st7571_lcd_register(struct st7571_device *st7571)
++{
++	struct lcd_device *lcd;
++
++	if (!IS_ENABLED(CONFIG_LCD_CLASS_DEVICE))
++		return 0;
++
++	lcd = devm_lcd_device_register(st7571->dev, dev_name(st7571->dev),
++				       st7571->dev, st7571, &st7571_lcd_ops);
++	if (IS_ERR(lcd))
++		return PTR_ERR(lcd);
++
++	lcd->props.max_contrast = ST7571_CONTRAST_MAX;
++	return 0;
++}
++
+ struct st7571_device *st7571_probe(struct device *dev,
+ 				   struct regmap *regmap)
+ {
+@@ -826,8 +962,13 @@ struct st7571_device *st7571_probe(struct device *dev,
+ 	st7571->mode = st7571_mode(st7571);
  	st7571->regmap = regmap;
  
++	ret = devm_mutex_init(st7571->dev, &st7571->lock);
++	if (ret)
++		return ERR_PTR(ret);
++
  	st7571->hwbuf = devm_kzalloc(st7571->dev,
 -				     (st7571->nlines * st7571->ncols * st7571->bpp) / 8,
 +				     DIV_ROUND_UP(st7571->ncols * st7571->bpp, 8) *
@@ -477,7 +658,20 @@ pages and bytes first.  Clearing the screen cleared only the first page.
  				     GFP_KERNEL);
  	if (!st7571->hwbuf)
  		return ERR_PTR(-ENOMEM);
-@@ -894,7 +958,7 @@ const struct st7571_panel_data st7567_config = {
+@@ -868,6 +1009,12 @@ struct st7571_device *st7571_probe(struct device *dev,
+ 		return ERR_PTR(ret);
+ 	}
+ 
++	ret = st7571_lcd_register(st7571);
++	if (ret) {
++		dev_err(st7571->dev, "Failed to register LCD device\n");
++		return ERR_PTR(ret);
++	}
++
+ 	drm_mode_config_reset(drm);
+ 
+ 	ret = drm_dev_register(drm, 0);
+@@ -894,7 +1041,7 @@ const struct st7571_panel_data st7567_config = {
  		.min_nlines = 1,
  		.max_nlines = 64,
  		.min_ncols = 128,
@@ -486,10 +680,15 @@ pages and bytes first.  Clearing the screen cleared only the first page.
  		.support_grayscale = false,
  	},
  };
+diff --git a/drivers/gpu/drm/sitronix/st7571.h b/drivers/gpu/drm/sitronix/st7571.h
+index af264f2e2ea47e7813067733e7051db9529ca1f1..6f271ec1767fc29c59ef44751ab6848334991080 100644
 --- a/drivers/gpu/drm/sitronix/st7571.h
 +++ b/drivers/gpu/drm/sitronix/st7571.h
-@@ -17,6 +17,10 @@
+@@ -15,8 +15,13 @@
+ #include <drm/drm_encoder.h>
+ #include <drm/drm_format_helper.h>
  
++#include <linux/mutex.h>
  #include <linux/regmap.h>
  
 +/* regmap register numbers: the I2C control byte for commands and for data */
@@ -499,7 +698,12 @@ pages and bytes first.  Clearing the screen cleared only the first page.
  enum st7571_color_mode {
  	ST7571_COLOR_MODE_GRAY = 0,
  	ST7571_COLOR_MODE_BLACKWHITE = 1,
-@@ -68,6 +72,10 @@ struct st7571_device {
+@@ -65,9 +70,15 @@ struct st7571_device {
+ 	const struct st7571_panel_data *pdata;
+ 	struct gpio_desc *reset;
+ 	struct regmap *regmap;
++	/* Keeps contrast changes and controller setup apart */
++	struct mutex lock;
  
  	bool grayscale;
  	bool inverted;

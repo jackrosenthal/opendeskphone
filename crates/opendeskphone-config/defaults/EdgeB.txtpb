@@ -1,0 +1,10 @@
+# proto: opendeskphone.config.v1.Config
+
+display { contrast: 5 }
+# The lightbar is stock's voicemail lamp: steady while new voicemail waits,
+# and left as it is by calls.
+indicators {
+  items { line_state: "new_vm" color: LAMP_COLOR_RED pattern: LAMP_PATTERN_ON }
+  items { line_state: "ringing" removed: true }
+  items { line_state: "active" removed: true }
+}

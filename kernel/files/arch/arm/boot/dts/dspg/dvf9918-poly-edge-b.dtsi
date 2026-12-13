@@ -254,6 +254,8 @@
 		dc-gpios = <&pinctrl 3 17 GPIO_ACTIVE_HIGH>;	/* D17 */
 		reset-gpios = <&pinctrl 3 16 GPIO_ACTIVE_LOW>;	/* D16 */
 		rotation = <180>;
+		/* White is a set bit, which the controller shows dark unless reversed. */
+		sitronix,inverted;
 		sitronix,lcd-bias = <9>;
 		sitronix,regulator-ratio = <3>;
 		sitronix,contrast = <50>;
