@@ -29,7 +29,11 @@ service SystemService {
   rpc SetMcpPassword(SetMcpPasswordRequest) returns (SetMcpPasswordResponse);
 }
 
-message RebootRequest {}
+message RebootRequest {
+  // Start the recovery system once, at this restart.  Refused by a device
+  // without a recovery system that can be started on request.
+  bool recovery = 1;
+}
 
 message RebootResponse {}
 

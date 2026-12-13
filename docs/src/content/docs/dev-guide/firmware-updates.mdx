@@ -125,6 +125,8 @@ A loader package, such as `1_0_0_EDGE_B_loader.zip`, replaces `edge-b-boot0` in 
 
 `dphone update status` shows the slot running, each slot's version and whether its kernel passes the boot loader's checks, and what the boot loader starts next.  The bank commands, `switch-bank`, `abandon`, `arm-trial`, and `write-userdata`, refuse to run on an Edge B.
 
+`dphone update recovery`, or `SystemService.Reboot` with `recovery` set, has the boot loader start the recovery system once, at the next restart, by setting `odp_recovery=1` in the boot state.
+
 ## Bank management
 
 The Digium D40 thru D70 have two firmware banks, A and B.  The Digium D80 utilizes the original partition layout from the stock Android system, and has only a single bank.

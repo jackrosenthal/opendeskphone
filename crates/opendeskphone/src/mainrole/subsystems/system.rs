@@ -554,6 +554,20 @@ async fn update_domain(ctx: Context, mtd: Option<SharedMtd>) {
                     Err(e) => responder.reply(Err(CommandError::Failed(e))),
                 }
             }
+            Command::RequestRecovery => {
+                let result = match edge_b::Running::from_cmdline(&cmdline()) {
+                    Some(_) => (|| {
+                        let mut m = mtd.lock().map_err(|_| "flash lock poisoned".to_string())?;
+                        let _lock = opendeskphone_update::lock::acquire(&ctx.paths.own_dir())
+                            .map_err(|e| e.to_string())?;
+                        edge_b::request_recovery(m.as_mut()).map_err(|e| e.to_string())
+                    })()
+                    .map(|()| Reply::Done)
+                    .map_err(CommandError::Failed),
+                    None => Err(CommandError::Invalid(crate::update_cli::NO_RECOVERY.into())),
+                };
+                responder.reply(result);
+            }
             other => responder.reply(Err(CommandError::Invalid(format!(
                 "not an update command: {other:?}"
             )))),

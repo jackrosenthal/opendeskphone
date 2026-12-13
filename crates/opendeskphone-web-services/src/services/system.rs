@@ -81,7 +81,11 @@ pub async fn get_logs<H: Host>(
     Ok(opendeskphone_logs::get_logs(h.logs(), &req))
 }
 
-pub async fn reboot<H: Host>(h: &H, _req: pb::RebootRequest) -> Result<pb::RebootResponse, Error> {
+pub async fn reboot<H: Host>(h: &H, req: pb::RebootRequest) -> Result<pb::RebootResponse, Error> {
+    if req.recovery {
+        log::warn!("recovery requested from {}", h.peer());
+        command(h, Command::RequestRecovery).await?;
+    }
     log::warn!("reboot requested from {}", h.peer());
     command(
         h,

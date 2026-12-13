@@ -126,7 +126,14 @@ pub enum UpdateCommand {
         /// The image (JFFS2); '-' reads it from standard input
         image: PathBuf,
     },
+    /// Start the recovery system once, at the next restart
+    ///
+    /// An Edge B only: its loader starts the recovery partition instead of a
+    /// firmware slot, once; reboot afterwards with 'dphone reboot'.
+    Recovery,
 }
+
+pub const NO_RECOVERY: &str = "this phone has no recovery system to start on request";
 
 fn cmdline() -> String {
     std::fs::read_to_string("/proc/cmdline").unwrap_or_default()
@@ -196,6 +203,7 @@ pub fn run(command: UpdateCommand) -> i32 {
                 ..Options::default()
             },
         ),
+        UpdateCommand::Recovery => recovery(),
         _ if edge_b_model.is_some() => {
             Err("not on an Edge B, whose loader picks the slot from its boot state".into())
         }
@@ -411,6 +419,19 @@ fn switch_bank(bank: Bank) -> Result<(), String> {
     crate::outln!(
         "bank {} selected for the next boot; 'dphone reboot' to boot it",
         bank_name(bank)
+    );
+    Ok(())
+}
+
+fn recovery() -> Result<(), String> {
+    if opendeskphone_update::edge_b::Running::from_cmdline(&cmdline()).is_none() {
+        return Err(NO_RECOVERY.into());
+    }
+    let mut mtd = open_mtd()?;
+    let _lock = opendeskphone_update::lock::acquire(&own_dir()).map_err(|e| e.to_string())?;
+    opendeskphone_update::edge_b::request_recovery(&mut mtd).map_err(|e| e.to_string())?;
+    crate::outln!(
+        "the next restart, and only that one, starts the recovery system; 'dphone reboot' to start it"
     );
     Ok(())
 }

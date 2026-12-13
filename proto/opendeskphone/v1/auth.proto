@@ -28,6 +28,9 @@ message Session {
   // Web configuration is disabled on this phone: there is no login, and
   // every other field is empty.
   bool web_disabled = 8;
+  // The device runs a recovery image, which installs firmware but does not
+  // run the phone.
+  bool recovery_image = 9;
 }
 
 message LoginRequest {

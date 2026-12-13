@@ -37,6 +37,7 @@ fn session_message<H: Host>(
         version: sys.version.dotted(),
         hostname: sys.hostname.clone(),
         default_password,
+        recovery_image: H::RECOVERY,
         ..Default::default()
     }
 }

@@ -295,7 +295,17 @@ async fn get_session(http: &reqwest::Client, base: &str) -> Answer {
 pub(crate) async fn version_at(net: &Net, base: &str) -> Option<String> {
     session_at(&net.probe, base.to_string())
         .await
-        .map(|(_, s)| s.version)
+        .map(|(_, s)| reported_version(&s))
+}
+
+/// The version `s` reports, marked when a recovery image runs, so that it
+/// is not taken for the installed firmware's.
+fn reported_version(s: &pb::Session) -> String {
+    if s.recovery_image {
+        format!("{} (recovery)", s.version)
+    } else {
+        s.version.clone()
+    }
 }
 
 /// Asks `base`, following a redirect to HTTPS once.
@@ -405,7 +415,7 @@ impl Family for OpenDeskPhone {
             endpoint: base,
             model: model_name(&session.model).unwrap_or_default().into(),
             firmware: Firmware::OpenDeskPhone,
-            version: some(session.version),
+            version: (!session.version.is_empty()).then(|| reported_version(&session)),
             mac: None,
             hostname: some(session.hostname),
             blocked: session
@@ -612,14 +622,17 @@ pub(crate) async fn wait_for(
         tokio::time::sleep(POLL).await;
         match session_at(&net.probe, base.to_string()).await {
             Some((_, s)) => {
+                // A slot that fails its trial leaves the device in its
+                // recovery system, which may report the same version.
                 let running: Option<FirmwareVersion> = s.version.parse().ok();
-                if running == Some(version) {
+                if !s.recovery_image && running == Some(version) {
                     return Ok(s.version);
                 }
-                if gone && last_seen.as_ref() != Some(&s.version) {
-                    progress.report(format!("Back, running {}", s.version), None);
+                let seen = reported_version(&s);
+                if gone && last_seen.as_ref() != Some(&seen) {
+                    progress.report(format!("Back, running {seen}"), None);
                 }
-                last_seen = Some(s.version);
+                last_seen = Some(seen);
             }
             None if !gone => {
                 gone = true;

@@ -365,6 +365,8 @@ pub enum Command {
     ConfirmTrial,
     /// Switch back to the other bank and reboot.
     Rollback,
+    /// Start the recovery system at the next restart.
+    RequestRecovery,
 
     // ---- System
     // ---- Paging
@@ -499,7 +501,7 @@ impl Command {
             LaunchApp { .. } | CloseApp { .. } | InstallApp { .. } | RemoveApp { .. } => {
                 Domain::Apps
             }
-            InstallFirmware { .. } | ConfirmTrial | Rollback => Domain::Update,
+            InstallFirmware { .. } | ConfirmTrial | Rollback | RequestRecovery => Domain::Update,
             Reboot { .. } | FactoryReset | EraseNvdata | SetTime { .. } => Domain::System,
             StartPage { .. } | StopPage => Domain::Paging,
             BluetoothDiscovery { .. }
