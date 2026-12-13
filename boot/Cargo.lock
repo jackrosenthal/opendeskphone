@@ -613,6 +613,7 @@ version = "3.4.0"
 dependencies = [
  "crc",
  "dpma-proto",
+ "odp-boot0",
 ]
 
 [[package]]

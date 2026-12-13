@@ -1509,6 +1509,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "odp-boot0"
+version = "3.4.0"
+dependencies = [
+ "crc",
+]
+
+[[package]]
 name = "odp-smol-adm5120"
 version = "0.0.0"
 dependencies = [
@@ -1733,6 +1740,7 @@ version = "3.4.0"
 dependencies = [
  "crc",
  "dpma-proto",
+ "odp-boot0",
 ]
 
 [[package]]

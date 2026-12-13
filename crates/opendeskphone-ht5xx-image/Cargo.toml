@@ -19,6 +19,7 @@ gxw4008 = []
 
 [dependencies]
 crc = "3.4"
+odp-boot0 = { path = "../../boot/boot0" }
 dpma-proto = { path = "../../open-dpma/crates/dpma-proto", default-features = false }
 liblzma = { version = "0.4.9", default-features = false, features = ["static"], optional = true }
 odp-smol-image = { path = "../odp-smol-image", default-features = false, optional = true }

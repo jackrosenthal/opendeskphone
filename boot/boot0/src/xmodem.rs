@@ -18,6 +18,8 @@ pub enum Error {
     Cancelled,
     TooLarge,
     Failed,
+    /// No block arrived before the start timeout.
+    Timeout,
 }
 
 fn getc<H: Hal>(ms: u32) -> Option<u8> {
@@ -43,17 +45,23 @@ fn cancel<H: Hal>() {
 }
 
 /// Receives one file into `buf`, returning its length rounded up to the
-/// block size.
-pub fn receive<H: Hal>(buf: &mut [u8]) -> Result<usize, Error> {
+/// block size.  With `start_ms`, gives up when no block has arrived that
+/// long after the call.  Once blocks arrive, retries are bounded: line
+/// noise in place of a block counts as a failed block.
+pub fn receive<H: Hal>(buf: &mut [u8], start_ms: Option<u32>) -> Result<usize, Error> {
     let crc = Crc::<u16>::new(&CRC_16_XMODEM);
     let mut block = [0u8; 1024 + 4];
     let (mut expected, mut len, mut errors) = (1u8, 0usize, 0);
     let mut started = false;
     let mut poked: Option<u32> = None;
+    let begin = H::ticks();
     loop {
         if errors > RETRIES {
             cancel::<H>();
             return Err(Error::Failed);
+        }
+        if !started && start_ms.is_some_and(|ms| H::since(begin) >= ms * H::ticks_per_ms()) {
+            return Err(Error::Timeout);
         }
         if !started && poked.is_none_or(|t| H::since(t) >= 3_000 * H::ticks_per_ms()) {
             H::putc(b'C');
@@ -74,6 +82,12 @@ pub fn receive<H: Hal>(buf: &mut [u8]) -> Result<usize, Error> {
                 return Ok(len);
             }
             CAN if getc::<H>(1_000) == Some(CAN) => return Err(Error::Cancelled),
+            _ if started => {
+                errors += 1;
+                purge::<H>();
+                H::putc(NAK);
+                continue;
+            }
             _ => continue,
         };
         let packet = &mut block[..size + 4];
@@ -172,24 +186,30 @@ mod tests {
         b
     }
 
-    fn receive_from(messages: &[Vec<u8>]) -> (Result<usize, Error>, Vec<u8>, Vec<u8>) {
+    fn receive_from(
+        messages: &[Vec<u8>],
+        timeout: Option<u32>,
+    ) -> (Result<usize, Error>, Vec<u8>, Vec<u8>) {
         LINE.set(Line {
             messages: messages.iter().cloned().collect(),
             ..Line::default()
         });
         let mut buf = std::vec![0; 1024];
-        let result = receive::<Fake>(&mut buf);
+        let result = receive::<Fake>(&mut buf, timeout);
         (result, buf, LINE.with_borrow(|l| l.sent.clone()))
     }
 
     #[test]
     fn repeated_block_is_acked_and_dropped() {
-        let (result, buf, sent) = receive_from(&[
-            block(1, 0xAA),
-            block(1, 0xAA),
-            block(2, 0xBB),
-            std::vec![EOT],
-        ]);
+        let (result, buf, sent) = receive_from(
+            &[
+                block(1, 0xAA),
+                block(1, 0xAA),
+                block(2, 0xBB),
+                std::vec![EOT],
+            ],
+            None,
+        );
         assert_eq!(result, Ok(256));
         assert!(buf[..128].iter().all(|&b| b == 0xAA));
         assert!(buf[128..256].iter().all(|&b| b == 0xBB));
@@ -200,7 +220,7 @@ mod tests {
     fn bad_crc_is_naked_and_resent() {
         let mut bad = block(1, 0xAA);
         *bad.last_mut().unwrap() ^= 1;
-        let (result, buf, sent) = receive_from(&[bad, block(1, 0xAA), std::vec![EOT]]);
+        let (result, buf, sent) = receive_from(&[bad, block(1, 0xAA), std::vec![EOT]], None);
         assert_eq!(result, Ok(128));
         assert!(buf[..128].iter().all(|&b| b == 0xAA));
         assert_eq!(sent, [b'C', NAK, ACK, ACK]);
@@ -208,7 +228,23 @@ mod tests {
 
     #[test]
     fn sender_cancels() {
-        let (result, _, _) = receive_from(&[block(1, 0xAA), std::vec![CAN, CAN]]);
+        let (result, _, _) = receive_from(&[block(1, 0xAA), std::vec![CAN, CAN]], None);
         assert_eq!(result, Err(Error::Cancelled));
+    }
+
+    #[test]
+    fn gives_up_without_a_first_block() {
+        let (result, _, sent) = receive_from(&[], Some(5_000));
+        assert_eq!(result, Err(Error::Timeout));
+        assert_eq!(sent, [b'C', b'C']);
+    }
+
+    #[test]
+    fn noise_after_the_first_block_fails() {
+        let mut messages = std::vec![block(1, 0xAA)];
+        messages.resize(RETRIES as usize + 3, std::vec![0x55; 3]);
+        let (result, _, sent) = receive_from(&messages, None);
+        assert_eq!(result, Err(Error::Failed));
+        assert!(sent.ends_with(&[CAN; 3]));
     }
 }

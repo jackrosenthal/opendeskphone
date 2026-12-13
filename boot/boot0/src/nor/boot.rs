@@ -1,11 +1,11 @@
 use odp_smol_image::slot::{self, Choice};
 
-use crate::image::{self, Payload};
-use crate::{Board, FlashError, Hal, xmodem};
+use super::image::{self, Payload};
+use super::{Board, FlashError};
+use crate::{CtrlC, Hal, xmodem};
 
 /// Holding Ctrl-C for this long after the banner enters recovery.
 const RECOVERY_WINDOW_MS: u32 = 200;
-const CTRL_C: u8 = 0x03;
 /// `a0` of a slot's image; `a1` holds the slot index.
 const MAGIC_SLOT: u32 = u32::from_le_bytes(*b"ODPS");
 
@@ -15,21 +15,6 @@ static HEAP: embedded_alloc::LlffHeap = embedded_alloc::LlffHeap::empty();
 
 fn ms<B: Hal>(ticks: u32) -> u32 {
     ticks / B::ticks_per_ms()
-}
-
-/// Feeds the watchdog and notes a Ctrl-C on the console.
-#[derive(Default)]
-struct Watch {
-    interrupted: bool,
-}
-
-impl Watch {
-    fn poll<B: Hal>(&mut self) {
-        B::poll_watchdog();
-        while let Some(c) = B::try_getc() {
-            self.interrupted |= c == CTRL_C;
-        }
-    }
 }
 
 /// An image in RAM: its entry point, and its `a0` and `a1`.
@@ -58,13 +43,11 @@ pub fn run<B: Board>(version: u32) -> ! {
         HEAP.init(B::HEAP.start, B::HEAP.end - B::HEAP.start)
     };
 
-    let mut watch = Watch::default();
+    let mut watch = CtrlC::new(1);
     let start = boot_slot::<B>(&mut watch).map_or_else(|| boot_golden::<B>(&mut watch), Ok);
-    while !watch.interrupted && B::since(banner) < RECOVERY_WINDOW_MS * B::ticks_per_ms() {
-        watch.poll::<B>();
-    }
+    let interrupted = watch.window::<B>(banner, RECOVERY_WINDOW_MS);
     match start {
-        Ok(start) if !watch.interrupted => jump::<B>(start),
+        Ok(start) if !interrupted => jump::<B>(start),
         Ok(_) => B::puts("interrupted\n"),
         Err(e) => {
             B::puts("golden image: ");
@@ -77,11 +60,11 @@ pub fn run<B: Board>(version: u32) -> ! {
 
 /// Loads the newest good slot of the board's model, counting the try of an
 /// unconfirmed one.
-fn boot_slot<B: Board>(watch: &mut Watch) -> Option<Start> {
+fn boot_slot<B: Board>(watch: &mut CtrlC) -> Option<Start> {
     let mut slots = B::SLOTS.map(|start| B::partition(start, B::SLOT_SIZE));
-    let Choice::Slot { index, header } =
-        slot::choose(&mut slots, B::board_key(), &mut || watch.poll::<B>())
-    else {
+    let Choice::Slot { index, header } = slot::choose(&mut slots, B::board_key(), &mut || {
+        watch.poll::<B>();
+    }) else {
         B::puts("no bootable slot\n");
         return None;
     };
@@ -118,7 +101,7 @@ fn boot_slot<B: Board>(watch: &mut Watch) -> Option<Start> {
 
 /// Loads the golden image, which boot0 starts as stock U-Boot does, with
 /// `a0` and `a1` zero.
-fn boot_golden<B: Board>(watch: &mut Watch) -> Result<Start, &'static str> {
+fn boot_golden<B: Board>(watch: &mut CtrlC) -> Result<Start, &'static str> {
     let image = image::golden::<B>(B::flash(B::GOLDEN, B::GOLDEN_SIZE))?;
     B::puts("loading ");
     image.name.iter().for_each(|&c| B::putc(c));
@@ -131,9 +114,11 @@ fn boot_golden<B: Board>(watch: &mut Watch) -> Result<Start, &'static str> {
     })
 }
 
-fn load<B: Board>(payload: &Payload<'_>, watch: &mut Watch) -> Result<(), &'static str> {
+fn load<B: Board>(payload: &Payload<'_>, watch: &mut CtrlC) -> Result<(), &'static str> {
     let start = B::ticks();
-    let len = image::load::<B>(payload, &mut || watch.poll::<B>())?;
+    let len = image::load::<B>(payload, &mut || {
+        watch.poll::<B>();
+    })?;
     B::put_dec(len as u32);
     B::puts(" bytes at ");
     B::put_hex(payload.load);
@@ -161,9 +146,9 @@ fn recovery<B: Board>() -> ! {
     };
     loop {
         B::puts("recovery: send the golden image by XMODEM\n");
-        let len = match xmodem::receive::<B>(buf) {
+        let len = match xmodem::receive::<B>(buf, None) {
             Ok(len) => len,
-            Err(xmodem::Error::Cancelled) => continue,
+            Err(xmodem::Error::Cancelled | xmodem::Error::Timeout) => continue,
             Err(xmodem::Error::TooLarge) => {
                 B::puts("\nlarger than the golden partition\n");
                 continue;
@@ -200,7 +185,7 @@ fn recovery<B: Board>() -> ! {
             }
             Ok(()) => {}
         }
-        match boot_golden::<B>(&mut Watch::default()) {
+        match boot_golden::<B>(&mut CtrlC::new(1)) {
             Ok(start) => jump::<B>(start),
             Err(e) => {
                 B::puts("golden image: ");

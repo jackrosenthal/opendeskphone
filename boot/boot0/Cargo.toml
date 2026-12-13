@@ -1,17 +1,21 @@
 [package]
 name = "odp-boot0"
-description = "Open Desk Phone: the board-independent part of a first stage: slot and golden image boot, and recovery over XMODEM"
+description = "Open Desk Phone: the board-independent parts of a first stage: the Ctrl-C window, XMODEM, uImage, and the NOR boards' slot and golden image boot"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
 publish = false
 
+[features]
+# The boot flow of a board that boots from NOR flash (`nor`).
+nor = ["dep:embedded-alloc", "dep:embedded-storage", "dep:lzma-turbo", "dep:odp-smol-image"]
+
 [dependencies]
 crc = "3.4"
-embedded-storage = "0.3.1"
-lzma-turbo = { version = "0.12.2", default-features = false }
-odp-smol-image = { path = "../../crates/odp-smol-image", default-features = false }
+embedded-storage = { version = "0.3.1", optional = true }
+lzma-turbo = { version = "0.12.2", default-features = false, optional = true }
+odp-smol-image = { path = "../../crates/odp-smol-image", default-features = false, optional = true }
 
 [target.'cfg(target_os = "none")'.dependencies]
-embedded-alloc = { version = "0.7", default-features = false, features = ["llff"] }
+embedded-alloc = { version = "0.7", default-features = false, features = ["llff"], optional = true }

@@ -4025,6 +4025,7 @@ dependencies = [
  "crc",
  "dpma-proto",
  "liblzma",
+ "odp-boot0",
  "odp-smol-image",
  "time",
 ]

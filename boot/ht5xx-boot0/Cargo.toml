@@ -22,7 +22,7 @@ gxw4008 = ["opendeskphone-ht5xx-image/gxw4008"]
 [dependencies]
 embedded-storage = "0.3.1"
 odp-smol-adm5120 = { path = "../../smol/chips/adm5120", default-features = false }
-odp-boot0 = { path = "../boot0" }
+odp-boot0 = { path = "../boot0", features = ["nor"] }
 opendeskphone-ht5xx-image = { path = "../../crates/opendeskphone-ht5xx-image", default-features = false }
 
 [build-dependencies]

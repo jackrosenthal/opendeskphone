@@ -4,7 +4,7 @@
 use lzma_turbo::{FinishMode, LZMA_ALONE_HEADER_SIZE, LzmaAloneHeader, LzmaDecoder, LzmaProps};
 use odp_smol_image::slot::{HEADER_LEN, SlotHeader};
 
-use crate::Board;
+use super::Board;
 
 const CHUNK: usize = 64 * 1024;
 

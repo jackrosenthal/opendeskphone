@@ -62,6 +62,9 @@ let
     fileset = lib.fileset.unions (
       [
         (root + "/smol")
+        # boot0's crate, whose uImage module opendeskphone-ht5xx-image
+        # re-exports.
+        (root + "/boot/boot0")
         # The board-independent crates inherit their package fields from
         # the root workspace.
         (root + "/Cargo.toml")
