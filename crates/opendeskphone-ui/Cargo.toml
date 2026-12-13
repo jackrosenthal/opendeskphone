@@ -13,7 +13,8 @@ default = ["touch"]
 # (the largest of any skin), its on-screen keyboard, and what the screens
 # do only when they are touched.  On by default, so that the simulator and
 # the tests have every model.  The firmware of the D40 thru D70,
-# whose flash has no room to spare, is built without it
+# whose flash has no room to spare, and of the Edge B series is built
+# without it
 # (`opendeskphone`'s feature `d80`).
 touch = []
 

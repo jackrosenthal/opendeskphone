@@ -95,17 +95,18 @@ let
       package = craneLib.buildPackage (full // { inherit cargoArtifacts; });
     };
 
-  # The firmware binary is built twice, by family of phones.  The D40
-  # thru D70 have little flash, so their binary is built
-  # without the feature `d80` of crates/opendeskphone: it has nothing of the
-  # D80's touch skin, whose fonts and artwork are the largest of any skin.
+  # The firmware binary is built three times, by family of phones.  The
+  # D40 thru D70 have little flash, so their binary and the Edge B
+  # series' are built without the feature `d80` of crates/opendeskphone:
+  # they have nothing of the D80's touch skin, whose fonts and artwork are
+  # the largest of any skin.
   # The D80's binary has every feature (cargo's default, which is also what
   # the simulator and the tests are built with), and is built for the D80's
   # own processor (rust.nix), so it has a dependency layer of its own.
   #
   # Each build is checked for the bytes that the touch skin's icon data
   # begins with (`TOUCH_MARK` in crates/opendeskphone-ui/build.rs, which
-  # must say the same): the binary of the D40 thru D70 must not have
+  # must say the same): the binaries without the feature must not have
   # them, and the D80's must, so that neither the skin nor the check goes
   # astray unnoticed.
   touchSkinMark = "opendeskphone-ui touch skin icons";

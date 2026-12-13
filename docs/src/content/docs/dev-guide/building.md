@@ -204,7 +204,7 @@ The `dphone` binary is built in two ways, selected by the cargo feature `d80` of
 
 | Build | Cargo arguments | Models |
 | --- | --- | --- |
-| Without the touch skin | `--no-default-features --features web` | D40, D45, D50, D60, D62, D65, and D70 |
+| Without the touch skin | `--no-default-features --features web` | D40, D45, D50, D60, D62, D65, D70, B10, B20, and B30 |
 | Every model | none: `d80` is a default feature | The same, and the D80 |
 
 The D80's image has the second build, compiled for the D80's processor:
