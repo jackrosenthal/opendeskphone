@@ -121,7 +121,7 @@ An installation from a slot writes the slot not running; from the recovery syste
 - **A failing trial boot restarts.**  Five failures of the main role within one trial boot, or no healthy main role within 300 seconds, restart the phone, and the boot loader counts the boot.
 - **The recovery image changes only from a confirmed slot.**  A package's `recovery.uimage` replaces the `recovery` partition only when the running slot is confirmed and the bytes differ, so a cut write leaves a bootable slot.
 
-A loader package, such as `1_0_0_EDGE_B_loader.zip`, replaces `edge-b-boot0` in NAND block 0.  The updater writes the loader only from a confirmed slot, and writes the previous block 0 back when the new block does not read back.  `dphone update install` refuses loader packages; the web interface installs them through the main role, which feeds the watchdog just before the erase.
+A loader package, such as `3_4_0_EDGE_B_loader.zip`, replaces `edge-b-boot0` in NAND block 0.  A release carries the loader only as a loader package.  The updater writes the loader only from a confirmed slot, and writes the previous block 0 back when the new block does not read back.  `dphone update install` refuses loader packages; the web interface installs them through the main role, which feeds the watchdog just before the erase.
 
 `dphone update status` shows the slot running, each slot's version and whether its kernel passes the boot loader's checks, and what the boot loader starts next.  The bank commands, `switch-bank`, `abandon`, `arm-trial`, and `write-userdata`, refuse to run on an Edge B.
 
@@ -129,7 +129,7 @@ A loader package, such as `1_0_0_EDGE_B_loader.zip`, replaces `edge-b-boot0` in 
 
 ### Recovery system
 
-The recovery system is the Edge B kernel with one program in its initramfs.  The program installs an OTA package uploaded over the network.  The system is in the `recovery` partition, and each model's image is also built as a file for an XMODEM boot, such as `3_4_0_B10_recovery.uimage`.
+The recovery system is the Edge B kernel with one program in its initramfs.  The program installs an OTA package uploaded over the network.  The system is in the `recovery` partition, and each model's image is also a release file for an XMODEM boot, such as `3_4_0_B10_recovery.uimage`.
 
 - **Address.**  The phone takes an address by DHCP.  When no DHCP server answers within 10 seconds, the phone claims a link-local address in `169.254.0.0/16`.  The LCD shows the address.  Every 5 seconds, the phone broadcasts one line on its subnet to UDP port 50005: `opendeskphone-recovery`, the model, the version, the hostname, and the address.
 - **Installation.**  The web interface serves the Firmware page over HTTPS.  The login takes the phone's admin password from the `data` volume, or the default password when the volume has none.  An OTA package uploaded there or with `odp-installer` goes into the slot other than the last confirmed one, and the next boot starts that slot on trial.  The recovery system changes no settings.

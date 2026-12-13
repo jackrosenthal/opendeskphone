@@ -16,9 +16,10 @@
 # the Android OTA package inside it, and its recovery image.  Its EFF is
 # among the images of a release.
 #
-# The Edge B series' OTA packages and its migration program, which `edge-b`
-# builds, are the artifact `edge-b-image`, and among the files of a release.
-# The Edge B loader is the artifact `edge-b-loader`, and not in a release.
+# The Edge B series' OTA packages, recovery images, loader package, and
+# migration program, which `edge-b` builds, are the artifact `edge-b-image`, and
+# among the files of a release.  The raw loader is the artifact
+# `edge-b-loader`, and not in a release.
 #
 # The DPMA module for Asterisk (open-dpma/) is built, linted, and tested for
 # every pinned Asterisk major version on x86_64 and aarch64.  Each of those
@@ -31,10 +32,11 @@
 # `res_open_dpma-asterisk<major>-<arch>`.
 #
 # A pushed tag vX.Y.Z (the workspace version in Cargo.toml) also publishes
-# the eight images, the three Edge B OTA packages, the Edge B migration
-# program, the four ATAs' firmware files, the Wi-Fi adapter's flash image,
-# and the modules as a GitHub Release, and then publishes dpma-bytes,
-# dpma-proto, and opendeskphone-app-sdk to crates.io (trusted publishing).
+# the eight images, the three Edge B OTA packages and recovery images, the
+# Edge B loader package and migration program, the four ATAs' firmware files,
+# the Wi-Fi adapter's flash image, and the modules as a GitHub Release, and
+# then publishes dpma-bytes, dpma-proto, and opendeskphone-app-sdk to
+# crates.io (trusted publishing).
 name: CI
 
 on:
@@ -116,7 +118,8 @@ jobs:
           - name: smol-gxw4008
             installables: .#smol-gxw4008
             ata: gxw4008
-          # The Edge B series' loader, uploaded as `edge-b-loader`.
+          # The Edge B series' loader, uploaded as `edge-b-loader`, and packaged
+          # in `edge-b`.
           - name: edge-b-boot0
             installables: .#edge-b-boot0
             loader: edge-b-boot0.bin
@@ -240,8 +243,10 @@ jobs:
 
   # The Edge B series' OTA packages, one per model: the firmware binary, the
   # CSS firmware, and the shell and utilities for its processor, their root
-  # file system, and each model's kernel uImage.  And the program that moves
-  # a phone from its stock firmware to the loader and the recovery system.
+  # file system, and each model's kernel uImage and recovery uImage.  Each
+  # recovery uImage by itself too, for an XMODEM boot.  And the loader
+  # package, and the program that moves a phone from its stock firmware to
+  # the loader and the recovery system.
   edge-b:
     name: edge-b
     needs: build
@@ -253,9 +258,9 @@ jobs:
       - uses: ./.github/actions/nix-build
         with:
           name: edge-b
-          installables: .#ota-b10 .#ota-b20 .#ota-b30 .#edge-b-migrate
+          installables: .#ota-b10 .#ota-b20 .#ota-b30 .#recovery-b10 .#recovery-b20 .#recovery-b30 .#edge-b-loader .#edge-b-migrate
           cache: true
-          stores: nix-new-{kernel-edge-b,dvf99-css,web,apps,userland-edge-b,workspace}
+          stores: nix-new-{kernel-edge-b,dvf99-css,web,apps,userland-edge-b,workspace,edge-b-boot0}
 
       # Each out-link is a file, under its own name in the store.
       - name: Copy the packages out of the store
@@ -548,15 +553,17 @@ jobs:
           path: dist
 
       # The images are named <X_Y_Z>_<MODEL>_firmware.eff, the Edge B packages
-      # <X_Y_Z>_<MODEL>_firmware.zip, and the Edge B migration program
+      # <X_Y_Z>_<MODEL>_firmware.zip, the Edge B recovery images
+      # <X_Y_Z>_<MODEL>_recovery.uimage, the Edge B loader package
+      # <X_Y_Z>_EDGE_B_loader.zip, and the Edge B migration program
       # <X_Y_Z>_EDGE_B_migrate, after the version they were built with:
-      # exactly the eight, the three, and the one of the tag's version, and
-      # the four ATAs' <model>fw.bin.
+      # exactly the eight, the three, the three, the one, and the one of the
+      # tag's version, and the four ATAs' <model>fw.bin.
       - name: The tag names the version of every image
         working-directory: dist
         run: |
           version="$(echo "${GITHUB_REF_NAME#v}" | tr . _)"
-          expected="$(printf '%s\n' "$version"_D{40,45,50,60,62,65,70,80}_firmware.eff "$version"_B{10,20,30}_firmware.zip "$version"_EDGE_B_migrate {ht502,ht503,gxw4004,gxw4008}fw.bin | LC_ALL=C sort)"
+          expected="$(printf '%s\n' "$version"_D{40,45,50,60,62,65,70,80}_firmware.eff "$version"_B{10,20,30}_{firmware.zip,recovery.uimage} "$version"_EDGE_B_{loader.zip,migrate} {ht502,ht503,gxw4004,gxw4008}fw.bin | LC_ALL=C sort)"
           test "$(printf '%s\n' * | LC_ALL=C sort)" = "$expected"
 
       # The modules were built from the same commit, so they have the same
@@ -584,9 +591,9 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" dist/*.eff dist/*.zip dist/*_EDGE_B_migrate dist/*.so dist/*.bin LICENSE --clobber
+            gh release upload "$GITHUB_REF_NAME" dist/*.eff dist/*.zip dist/*.uimage dist/*_EDGE_B_migrate dist/*.so dist/*.bin LICENSE --clobber
           else
-            gh release create "$GITHUB_REF_NAME" dist/*.eff dist/*.zip dist/*_EDGE_B_migrate dist/*.so dist/*.bin LICENSE --verify-tag --generate-notes
+            gh release create "$GITHUB_REF_NAME" dist/*.eff dist/*.zip dist/*.uimage dist/*_EDGE_B_migrate dist/*.so dist/*.bin LICENSE --verify-tag --generate-notes
           fi
 
   # Last, because a version on crates.io cannot be replaced: everything

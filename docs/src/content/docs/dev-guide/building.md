@@ -276,7 +276,7 @@ The flake's checks skip nothing except the [network namespace tests](#network-na
 | `nix build .#checks.x86_64-linux.opendeskphone-d80` | Builds the `dphone` binary with the D80's touch skin, and fails if the binary lacks the skin. |
 | `nix flake check` | Runs every check, and builds both kernels, the utilities, and both `dphone` binaries. |
 
-CI (`.github/workflows/ci.yml`) also uploads the image of every model as a workflow artifact named `firmware-<model>`, so a pushed branch's images need no local build.  The D80's EFF image, OTA package, and recovery image are the artifact `d80-image`.  A release includes the EFF image.
+CI (`.github/workflows/ci.yml`) also uploads the image of every model as a workflow artifact named `firmware-<model>`, so a pushed branch's images need no local build.  The D80's EFF image, OTA package, and recovery image are the artifact `d80-image`.  A release includes the EFF image.  The Edge B's OTA packages, recovery images, loader package, and migration program are the artifact `edge-b-image`, and a release includes them all.  The raw loader, `edge-b-boot0.bin`, is the artifact `edge-b-loader`, and stays out of releases.
 
 The Open DPMA tests run in containers against each supported Asterisk version: `cargo xtask ci` in `open-dpma/`; see `open-dpma/README.md`.
 
