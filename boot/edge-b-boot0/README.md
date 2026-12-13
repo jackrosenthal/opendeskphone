@@ -11,8 +11,10 @@ cargo build --release
 builds `odp-edge-b-boot0`, an ELF linked at 0xC8400000 with the entry at its first byte.  The image is the ELF's loaded bytes, at most 122,644 bytes, the room in block 0 after the stock header and preloader; the link fails on a larger image.  To extract the image:
 
 ```
-llvm-objcopy -O binary ../target/armv5te-dvf99-none-eabi/release/odp-edge-b-boot0 edge-b-boot0.bin
+opendeskphone-image edge-b loader ../target/armv5te-dvf99-none-eabi/release/odp-edge-b-boot0 --out edge-b-boot0.bin
 ```
+
+`nix build .#edge-b-boot0` builds both the ELF and `edge-b-boot0.bin`.
 
 The same image runs from RAM: load the image to 0xC8400000 and jump to its first byte with the MMU off, as the preloader does.
 

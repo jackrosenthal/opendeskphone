@@ -1,7 +1,8 @@
-# The loaders: one package per loader, `<model>-boot0`, with the loader's
-# ELF.  A loader is a directory under boot/ with its own cargo configuration
-# (target, flags, build-std) and rust-toolchain.toml; each is built with the
-# nightly its toolchain file pins.
+# The loaders: one package per loader, `<model>-boot0` (`edge-b-boot0`
+# for the Edge B series), with the loader's ELF and images.  A loader is a
+# directory under boot/ with its own cargo configuration (target, flags,
+# build-std) and rust-toolchain.toml; each is built with the nightly its
+# toolchain file pins.
 {
   lib,
   stdenv,
@@ -9,6 +10,7 @@
   makeRustPlatform,
   symlinkJoin,
   removeReferencesTo,
+  opendeskphone-image,
 }:
 let
   root = ../.;
@@ -27,14 +29,28 @@ let
     name = "odp-${model}-boot0";
     images = "";
   };
-  loaders = lib.mapAttrs' (m: v: lib.nameValuePair "${m}-boot0" v) (
-    lib.genAttrs [
-      "ht502"
-      "ht503"
-      "gxw4004"
-      "gxw4008"
-    ] ht5xx
-  );
+  loaders =
+    lib.mapAttrs' (m: v: lib.nameValuePair "${m}-boot0" v) (
+      lib.genAttrs [
+        "ht502"
+        "ht503"
+        "gxw4004"
+        "gxw4008"
+      ] ht5xx
+    )
+    // {
+      # The Poly Edge B series' loader, one build for every model.
+      # edge-b-boot0.bin is the image for NAND block 0.
+      edge-b-boot0 = {
+        dir = "edge-b-boot0";
+        features = [ ];
+        bin = "odp-edge-b-boot0";
+        name = "odp-edge-b-boot0";
+        images = ''
+          opendeskphone-image edge-b loader $out/odp-edge-b-boot0.elf --out $out/edge-b-boot0.bin
+        '';
+      };
+    };
 
   src = lib.fileset.toSource {
     inherit root;
@@ -94,6 +110,7 @@ let
         toolchain
         rustPlatform.cargoSetupHook
         removeReferencesTo
+        opendeskphone-image
       ];
       hardeningDisable = [ "all" ];
       dontStrip = true;

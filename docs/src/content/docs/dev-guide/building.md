@@ -163,6 +163,25 @@ The D80's `dphone` differs from the other models' in these ways:
 - The picture is drawn upside down in the frame buffer, because the panel is mounted upside down, and touch positions are turned the same way.
 - A Bluetooth headset's audio does not pass through `dphone`.  The voice processor exchanges it with the Bluetooth module directly, and `dphone` selects the voice processor's Bluetooth path.  With a headset that negotiates codecs, the link carries wide-band speech (mSBC, 16 kHz).
 
+## The Edge B series' images
+
+The Poly Edge B10, B20, and B30 share one root file system and one loader.  Each model has a kernel image and an Open Desk Phone OTA package:
+
+```sh
+nix build .#ota-b10
+```
+
+| Output | Result |
+| --- | --- |
+| `ota-<model>` | `<version>_<MODEL>_firmware.zip`: the kernel image for `kernel_a` or `kernel_b`, and the root file system for the UBI volume `rootfs_a` or `rootfs_b`.  `<model>` is `b10`, `b20`, or `b30`. |
+| `kernel-<model>` | The kernel image: a uImage of the `zImage` with the model's device tree appended. |
+| `rootfs-tree-edge-b`, `rootfs-edge-b` | The root file system as a directory, and as the SquashFS image in each package. |
+| `opendeskphone-edge-b` | The firmware binary: static, for ARMv5TE, without the D80's touch skin. |
+| `brush-edge-b`, `coreutils-edge-b`, `sed-edge-b` | The shell and utilities of the root file system. |
+| `edge-b-boot0` | The loader: its ELF image, and `edge-b-boot0.bin`, the image for NAND block 0.  See `boot/edge-b-boot0/README.md`. |
+
+The builds of `kernel-<model>` and `rootfs-edge-b` fail when the image does not fit its partition or volume.
+
 ## Cargo workspace
 
 `nix develop` opens a shell with the Nix build's Rust toolchain, the targets for the phone and for WebAssembly, and the other tools that the build scripts and the web frontend need.
@@ -203,6 +222,8 @@ A build with default features has every model.  The simulator, `cargo test`, and
 The Nix build guards against that.  The touch skin's icon data begins with a marker string (`TOUCH_MARK` in `crates/opendeskphone-ui/build.rs`).  The build of `.#opendeskphone` fails if the binary contains the marker, and the build of `.#opendeskphone-d80` fails if the binary lacks it.
 
 `.#opendeskphone-d80` is built for `armv7-unknown-linux-musleabihf`, and so are the shell and the utilities in the D80's image (`brush-d80`, `coreutils-d80`, and `sed-d80`).  The image build fails if a program in an image is built for the other family's processor.
+
+The Edge B series takes the build without the touch skin, compiled for `armv5te-unknown-linux-musleabi`: `.#opendeskphone-edge-b`.
 
 ### Web frontend
 

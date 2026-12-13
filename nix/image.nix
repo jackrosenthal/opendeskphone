@@ -8,7 +8,9 @@
 # boot image (the kernel, with a ramdisk that offers a rescue shell and then
 # mounts the root), a recovery image (the same kernel with the recovery for
 # its ramdisk), and an Android OTA package of the three, which is also what
-# its EFF carries.
+# its EFF carries.  The Poly Edge B series (`edgeB` below) shares a SquashFS
+# image for UBI, and each model has a kernel uImage and an Open Desk Phone
+# OTA package of the two.
 {
   lib,
   runCommand,
@@ -18,12 +20,15 @@
   opendeskphone-image,
   kernel,
   kernelD80,
+  kernelEdgeB,
   opendeskphone,
   opendeskphone-d80,
+  opendeskphone-edge-b,
   opendeskphone-recovery,
   recoveryUserland, # brush and a coreutils of few applets, for the D80's ramdisks
   d80Firmware,
   userlandD80, # brush, coreutils, and sed built for the D80
+  userlandEdgeB, # the same for the Edge B series
   brush,
   coreutils,
   applets,
@@ -396,6 +401,84 @@ let
       opendeskphone-image eff pack ${package} $out --model D80 --version ${wireVersion}
     '';
   };
+
+  # The Poly Edge B10, B20, and B30.  The loader boots a kernel uImage from
+  # `kernel_a` or `kernel_b`, and the kernel mounts the root file system
+  # from the UBI volume `rootfs_a` or `rootfs_b` through ubiblock.  Each
+  # model's Open Desk Phone OTA package installs both into the slot that is
+  # not running.
+  edgeB = rec {
+    models = {
+      b10 = "B10";
+      b20 = "B20";
+      b30 = "B30";
+    };
+
+    # One root file system for every model.
+    rootfsTree = tree {
+      name = "opendeskphone-edge-b-rootfs-tree-${version}";
+      dphone = opendeskphone-edge-b;
+      kernel = kernelEdgeB;
+      inherit (userlandEdgeB) brush coreutils sed;
+      # EABI version 5, soft-float.
+      elfFlags = "05000200";
+      firmware = "";
+    };
+
+    # SquashFS image of the tree, as the D80's, and the kernel's devtmpfs
+    # likewise stands in for device nodes.  The build fails when the image
+    # does not fit a root file system volume: 331 LEBs of 126,976 bytes.
+    rootfs =
+      runCommand "opendeskphone-edge-b-rootfs-${version}.squashfs"
+        { nativeBuildInputs = [ squashfsTools ]; }
+        ''
+          unset SOURCE_DATE_EPOCH
+          mksquashfs ${rootfsTree} $out -all-root -noappend -no-xattrs -no-progress \
+            -comp zstd -Xcompression-level 22 -b 131072 -mkfs-time 0 -all-time 0
+          size=$(stat -c %s $out)
+          max=$((331 * 126976))
+          if [ "$size" -gt "$max" ]; then
+            echo "the root file system is $size bytes; a volume holds $max" >&2
+            exit 1
+          fi
+        '';
+
+    # The zImage with the model's DTB appended, as a uImage.  The tool
+    # fails when the image does not fit a kernel partition.
+    kernelImages = lib.mapAttrs (
+      model: name:
+      runCommand "kernel-${model}-${version}.uimage" { nativeBuildInputs = [ opendeskphone-image ]; } ''
+        opendeskphone-image edge-b kernel-image \
+          --model ${name} \
+          --version ${version} \
+          --zimage ${kernelEdgeB}/zImage \
+          --dtb ${kernelEdgeB}/dtbs/${kernelEdgeB.boards."edge-${model}"}.dtb \
+          --out $out
+      ''
+    ) models;
+
+    # Each model's recovery uImage, once the recovery exists.  A model's
+    # package carries the recovery image that is here for it.
+    recoveryImages = { };
+
+    packages = lib.mapAttrs (
+      model: name:
+      let
+        recovery = recoveryImages.${model} or null;
+      in
+      runCommand "${wireVersion}_${name}_firmware.zip" { nativeBuildInputs = [ opendeskphone-image ]; } ''
+        opendeskphone-image package \
+          --model ${name} \
+          --version ${version} \
+          --image kernel.uimage partition:kernel:slotted ${kernelImages.${model}} \
+          --image rootfs.squashfs volume:rootfs:slotted ${rootfs} \
+          ${
+            lib.optionalString (recovery != null) "--image recovery.uimage partition:recovery ${recovery}"
+          } \
+          --out $out
+      ''
+    ) models;
+  };
 in
 {
   inherit
@@ -403,6 +486,7 @@ in
     rootfsTree
     rootfs
     d80
+    edgeB
     ;
   kernelImages = lib.mapAttrs kernelImage models;
   effs = lib.mapAttrs eff models;

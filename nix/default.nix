@@ -3,7 +3,9 @@
 #   kernel                 zImage, DTBs, modules (one build for the D40 thru
 #                          the D70)
 #   kernel-source          v7.3.8 with the ports applied, unbuilt (for editing)
-#   kernel-<model>         boot image for the k0/k1 slot, D40 thru D70
+#   kernel-<model>         boot image for the k0/k1 slot, D40 thru D70; for
+#                          the B10, B20, and B30, the uImage for kernel_a
+#                          and kernel_b
 #   kernel-d80             the D80's kernel: zImage, DTB, the two as one
 #                          file, and modules
 #   kernel-edge-b          the Poly Edge B series kernel: zImage and DTBs
@@ -34,6 +36,8 @@
 #                          (smol/boards/<board>): its ELF images, and its
 #                          update and install images
 #   <model>-boot0          the loader of one model (boot/): its ELF
+#   edge-b-boot0           the Edge B series' loader: its ELF image and
+#                          edge-b-boot0.bin, the image for NAND block 0
 #   vinetic-dsp            the VINETIC-2ATA DSP firmware (dsp/vinetic):
 #                          pram.bin and dram.bin
 #   asterisk-modules       Asterisk with res_open_dpma, for the tests (x86-64)
@@ -43,13 +47,18 @@
 #   rootfs                 the JFFS2 image of it
 #   rootfs-tree-d80        the D80's root file system as a directory
 #   rootfs-d80             the SquashFS image of it, for mmcblk0p5
+#   rootfs-tree-edge-b     the Edge B series' root file system as a directory
+#   rootfs-edge-b          the SquashFS image of it, for rootfs_a and
+#                          rootfs_b
 #   eff-<model>            flashable image, one per model
 #   ota-d80                the D80's image as the Android OTA package (a
 #                          zip, signed with the key in the repository) that
 #                          its EFF carries
+#   ota-<model>            for the B10, B20, and B30, the Open Desk Phone
+#                          OTA package: kernel and root file system
 #   all                    everything a release ships, in one directory:
-#                          every EFF, the Wi-Fi adapter's firmware, and
-#                          every smol-<board>
+#                          every EFF, the Wi-Fi adapter's firmware, the
+#                          Edge B OTA packages, and every smol-<board>
 #   ci-cache-roots         the EFFs of the D40 thru D70, every
 #                          smol-<board>, and every loader: with the checks,
 #                          the outputs whose build closures CI's cache keeps
@@ -222,6 +231,7 @@ let
 
   boot = import ./boot.nix {
     inherit lib;
+    inherit (workspace) opendeskphone-image;
     inherit (pkgs)
       stdenv
       rust-bin
@@ -253,6 +263,7 @@ let
     inherit (workspace)
       opendeskphone
       opendeskphone-d80
+      opendeskphone-edge-b
       opendeskphone-recovery
       opendeskphone-image
       version
@@ -269,6 +280,7 @@ let
     inherit
       kernel
       kernelD80
+      kernelEdgeB
       dspFirmware
       d80Firmware
       wifiAdapter
@@ -276,6 +288,9 @@ let
       ;
     userlandD80 = {
       inherit (userlandD80) brush coreutils sed;
+    };
+    userlandEdgeB = {
+      inherit (userlandEdgeB) brush coreutils sed;
     };
   };
 
@@ -289,7 +304,10 @@ let
         path = v;
       }) paths
     );
-  kernels = lib.mapAttrs' (m: v: lib.nameValuePair "kernel-${m}" v) image.kernelImages;
+  kernels = lib.mapAttrs' (m: v: lib.nameValuePair "kernel-${m}" v) (
+    image.kernelImages // image.edgeB.kernelImages
+  );
+  edgeBPackages = lib.mapAttrs' (m: v: lib.nameValuePair "ota-${m}" v) image.edgeB.packages;
 in
 {
   packages = {
@@ -302,6 +320,8 @@ in
     rootfs-d80 = image.d80.rootfs;
     ota-d80 = image.d80.package;
     eff-d80 = image.d80.eff;
+    rootfs-tree-edge-b = image.edgeB.rootfsTree;
+    rootfs-edge-b = image.edgeB.rootfs;
     kernel-source = kernel.source;
     inherit (userland) brush coreutils sed;
     brush-d80 = userlandD80.brush;
@@ -328,6 +348,7 @@ in
         image.d80.eff
         wifiAdapter
       ]
+      ++ lib.attrValues image.edgeB.packages
       ++ lib.attrValues smol
     );
     ci-cache-roots = farm "ci-cache-roots" (
@@ -340,6 +361,7 @@ in
   }
   // kernels
   // effs
+  // edgeBPackages
   // boot
   // smol
   // lib.optionalAttrs (apps != null) { inherit apps; };
