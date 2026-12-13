@@ -28,6 +28,9 @@ pub struct Identity {
 /// Checks a whole image: its envelope and the checksums inside, and that
 /// it is Open Desk Phone for a model the installer knows.
 pub fn verify(data: &[u8]) -> anyhow::Result<Identity> {
+    if data.starts_with(b"PK\x03\x04") {
+        return verify_ota(data);
+    }
     let read = dpma_proto::firmware::Image::read(data).map_err(|e| anyhow!(e))?;
     let model = Model::find(&read.model).ok_or_else(|| {
         anyhow!(
@@ -47,8 +50,55 @@ pub fn verify(data: &[u8]) -> anyhow::Result<Identity> {
     match model.image {
         ImageKind::Eff => verify_eff(data)?,
         ImageKind::Ht5xxBundle => verify_bundle(data)?,
+        ImageKind::Ota => bail!(
+            "the image is for the {}, whose images are OTA packages",
+            model.name
+        ),
     }
     Ok(Identity { model, version })
+}
+
+/// An OTA package: its model and version from its manifest, and every
+/// image read through, which checks its size and SHA-256.
+fn verify_ota(data: &[u8]) -> anyhow::Result<Identity> {
+    use opendeskphone_ota::proto::{Image as OtaImage, Manifest};
+    use opendeskphone_ota::{Error, ImageReader};
+
+    #[derive(Default)]
+    struct Check(Option<Identity>);
+    impl opendeskphone_ota::Handler for Check {
+        fn manifest(&mut self, manifest: &Manifest) -> Result<(), Error> {
+            let model = manifest
+                .models
+                .iter()
+                .find_map(|m| Model::find(&m.name).filter(|m| m.image == ImageKind::Ota))
+                .ok_or_else(|| {
+                    Error::Invalid("the package is for no model the installer knows".into())
+                })?;
+            let v = manifest.version.as_option().cloned().unwrap_or_default();
+            let part = |n: u32| {
+                u16::try_from(n).map_err(|_| Error::Invalid("version out of range".into()))
+            };
+            let version = FirmwareVersion::new(part(v.major)?, part(v.minor)?, part(v.patch)?);
+            self.0 = Some(Identity { model, version });
+            Ok(())
+        }
+        fn image(&mut self, _: &OtaImage, data: &mut ImageReader<'_>) -> Result<(), Error> {
+            std::io::copy(data, &mut std::io::sink())?;
+            Ok(())
+        }
+    }
+
+    let mut check = Check::default();
+    opendeskphone_ota::read(data, &mut check).map_err(|e| anyhow!("OTA package: {e}"))?;
+    let identity = check.0.context("OTA package: no manifest")?;
+    if !identity.version.is_open() {
+        bail!(
+            "the image is stock firmware {}, not Open Desk Phone",
+            identity.version
+        );
+    }
+    Ok(identity)
 }
 
 fn verify_eff(data: &[u8]) -> anyhow::Result<()> {
@@ -98,6 +148,44 @@ mod tests {
         corrupt[n - 40] ^= 1;
         assert!(verify(&corrupt).is_err());
         assert!(verify(&image[..n - 16]).is_err());
+    }
+
+    fn ota_package(models: &[&str], kernel: &[u8]) -> Vec<u8> {
+        use opendeskphone_ota::proto::{Partition, Version};
+        let mut out = std::io::Cursor::new(Vec::new());
+        let version = Version {
+            major: 3,
+            minor: 4,
+            patch: 0,
+            ..Default::default()
+        };
+        let target = Partition {
+            name: "kernel".into(),
+            slotted: true,
+            ..Default::default()
+        };
+        let images = [opendeskphone_ota::Input {
+            entry: "kernel.uimage",
+            target: target.into(),
+            data: kernel,
+        }];
+        opendeskphone_ota::write(&mut out, models, version, None, &images).unwrap();
+        out.into_inner()
+    }
+
+    #[test]
+    fn verifies_an_ota_package() {
+        let package = ota_package(&["X1", "B20"], &[5; 4096]);
+        assert_eq!(
+            verify(&package).unwrap(),
+            Identity {
+                model: Model::find("B20").unwrap(),
+                version: FirmwareVersion::new(3, 4, 0)
+            }
+        );
+        assert!(verify(&ota_package(&["D60"], &[5; 4096])).is_err());
+        // The image's bytes cut short.
+        assert!(verify(&package[..package.len() / 2]).is_err());
     }
 
     #[test]

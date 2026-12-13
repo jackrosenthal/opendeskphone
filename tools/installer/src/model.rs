@@ -9,6 +9,8 @@ pub enum ImageKind {
     Eff,
     /// A Grandstream bundle, `<stem>fw.bin`, of odp-smol.
     Ht5xxBundle,
+    /// An Open Desk Phone OTA package, a zip file (the Edge B models).
+    Ota,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -30,6 +32,9 @@ pub const MODELS: &[Model] = &[
     eff("D65", "{version}_D65_firmware.eff"),
     eff("D70", "{version}_D70_firmware.eff"),
     eff("D80", "{version}_D80_firmware.eff"),
+    ota("B10", "{version}_B10_firmware.zip"),
+    ota("B20", "{version}_B20_firmware.zip"),
+    ota("B30", "{version}_B30_firmware.zip"),
     ht5xx("HT502", "ht502fw.bin"),
     ht5xx("HT503", "ht503fw.bin"),
     ht5xx("GXW4004", "gxw4004fw.bin"),
@@ -41,6 +46,14 @@ const fn eff(name: &'static str, asset: &'static str) -> Model {
         name,
         asset,
         image: ImageKind::Eff,
+    }
+}
+
+const fn ota(name: &'static str, asset: &'static str) -> Model {
+    Model {
+        name,
+        asset,
+        image: ImageKind::Ota,
     }
 }
 
@@ -74,6 +87,10 @@ mod tests {
             "3_3_0_D60_firmware.eff"
         );
         assert_eq!(Model::find("HT502").unwrap().asset_name(v), "ht502fw.bin");
+        assert_eq!(
+            Model::find("b30").unwrap().asset_name(v),
+            "3_3_0_B30_firmware.zip"
+        );
         assert_eq!(Model::find("D99"), None);
     }
 }

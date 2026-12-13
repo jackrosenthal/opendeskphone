@@ -36,6 +36,7 @@ if-addrs = "0.16.0"
 ipnet = "2.12.3"
 log = "0.4.35"
 macaddr = "1.0.1"
+opendeskphone-ota = { path = "../../crates/opendeskphone-ota" }
 opendeskphone-recovery = { path = "../../crates/opendeskphone-recovery", features = ["migrate"] }
 opendeskphone-state = { path = "../../crates/opendeskphone-state", default-features = false, features = ["std"] }
 opendeskphone-web-auth = { path = "../../crates/opendeskphone-web-auth" }
