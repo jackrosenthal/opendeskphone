@@ -2,8 +2,8 @@
 /*
  * DSP Group DVF99 timers
  *
- * Each timer is a 32-bit down counter in front of a /16 prescaler.  One
- * timer runs free as the clock source and sched_clock, another one
+ * The block holds two 32-bit down counters, each behind a /16 prescaler.
+ * Timer 2 runs free as the clock source and sched_clock, and timer 1
  * provides the clock event.
  */
 
@@ -102,50 +102,25 @@ static irqreturn_t dspg_timer_interrupt(int irq, void *dev_id)
 	return IRQ_HANDLED;
 }
 
-static int __init dspg_timer_setup(struct device_node *np, void __iomem **base,
-				   unsigned long *rate)
+#define DSPG_TIMER1		0x00
+#define DSPG_TIMER2		0x20
+
+static unsigned long __init dspg_timer_rate(struct device_node *np, int index)
 {
-	struct reset_control *rst;
 	struct clk *clk;
-	int ret;
 
-	rst = __fwnode_reset_control_get(of_fwnode_handle(np), NULL, 0,
-					 RESET_CONTROL_OPTIONAL_SHARED);
-	if (IS_ERR(rst))
-		return PTR_ERR(rst);
-	ret = reset_control_deassert(rst);
-	if (ret)
-		return ret;
-
-	clk = of_clk_get(np, 0);
+	clk = of_clk_get(np, index);
 	if (IS_ERR(clk))
-		return PTR_ERR(clk);
-	ret = clk_prepare_enable(clk);
-	if (ret) {
+		return 0;
+	if (clk_prepare_enable(clk)) {
 		clk_put(clk);
-		return ret;
+		return 0;
 	}
-	*rate = clk_get_rate(clk) / 16;
-
-	*base = of_iomap(np, 0);
-	if (!*base) {
-		clk_disable_unprepare(clk);
-		clk_put(clk);
-		return -ENXIO;
-	}
-	return 0;
+	return clk_get_rate(clk) / 16;
 }
 
-static int __init dspg_clocksource_init(struct device_node *np)
+static int __init dspg_clocksource_init(void __iomem *base, unsigned long rate)
 {
-	unsigned long rate;
-	void __iomem *base;
-	int ret;
-
-	ret = dspg_timer_setup(np, &base, &rate);
-	if (ret)
-		return ret;
-
 	writel_relaxed(0, base + TMR_CTRL);
 	writel_relaxed(~0U, base + TMR_LOAD);
 	writel_relaxed(TMR_CTRL_FREE, base + TMR_CTRL);
@@ -155,29 +130,21 @@ static int __init dspg_clocksource_init(struct device_node *np)
 	return clocksource_mmio_init(base + TMR_VALUE, "dspg-tmr", rate, 300, 32,
 				     clocksource_mmio_readl_down);
 }
-TIMER_OF_DECLARE(dspg_clocksource, "dspg,clocksource", dspg_clocksource_init);
 
-static int __init dspg_clockevent_init(struct device_node *np)
+static int __init dspg_clockevent_init(void __iomem *base, unsigned long rate,
+				       int irq)
 {
 	struct dspg_clkevt *evt;
-	int irq, ret;
+	int ret;
 
 	evt = kzalloc(sizeof(*evt), GFP_KERNEL);
 	if (!evt)
 		return -ENOMEM;
 
-	ret = dspg_timer_setup(np, &evt->base, &evt->rate);
-	if (ret)
-		goto err_free;
-
-	writel_relaxed(0, evt->base + TMR_CTRL);
-	writel_relaxed(0, evt->base + TMR_INTCLR);
-
-	irq = irq_of_parse_and_map(np, 0);
-	if (!irq) {
-		ret = -EINVAL;
-		goto err_free;
-	}
+	evt->base = base;
+	evt->rate = rate;
+	writel_relaxed(0, base + TMR_CTRL);
+	writel_relaxed(0, base + TMR_INTCLR);
 
 	evt->ced.name = "dspg-tmr";
 	evt->ced.features = CLOCK_EVT_FEAT_PERIODIC | CLOCK_EVT_FEAT_ONESHOT;
@@ -191,14 +158,45 @@ static int __init dspg_clockevent_init(struct device_node *np)
 	evt->ced.set_next_event = dspg_timer_set_next_event;
 
 	ret = request_irq(irq, dspg_timer_interrupt, IRQF_TIMER, "dspg-tmr", evt);
-	if (ret)
-		goto err_free;
+	if (ret) {
+		kfree(evt);
+		return ret;
+	}
 
-	clockevents_config_and_register(&evt->ced, evt->rate, 3, 0xfffffff0);
+	clockevents_config_and_register(&evt->ced, rate, 3, 0xfffffff0);
 	return 0;
-
-err_free:
-	kfree(evt);
-	return ret;
 }
-TIMER_OF_DECLARE(dspg_clockevent, "dspg,clockevent", dspg_clockevent_init);
+
+static int __init dspg_timer_init(struct device_node *np)
+{
+	unsigned long rate1, rate2;
+	struct reset_control *rst;
+	void __iomem *base;
+	int irq, ret;
+
+	rst = of_reset_control_get_optional_exclusive(np, NULL);
+	if (IS_ERR(rst))
+		return PTR_ERR(rst);
+	ret = reset_control_deassert(rst);
+	if (ret)
+		return ret;
+
+	rate1 = dspg_timer_rate(np, 0);
+	rate2 = dspg_timer_rate(np, 1);
+	if (!rate1 || !rate2)
+		return -EINVAL;
+
+	irq = irq_of_parse_and_map(np, 0);
+	if (!irq)
+		return -EINVAL;
+
+	base = of_iomap(np, 0);
+	if (!base)
+		return -ENXIO;
+
+	ret = dspg_clocksource_init(base + DSPG_TIMER2, rate2);
+	if (ret)
+		return ret;
+	return dspg_clockevent_init(base + DSPG_TIMER1, rate1, irq);
+}
+TIMER_OF_DECLARE(dvf99, "dspg,dvf99-timer", dspg_timer_init);

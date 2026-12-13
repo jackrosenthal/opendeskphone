@@ -211,18 +211,10 @@
 		};
 
 		timer@5800000 {
-			compatible = "dspg,clockevent";
-			reg = <0x05800000 0x20>;
-			interrupts = <50 IRQ_TYPE_LEVEL_HIGH>;
-			clocks = <&cmu DVF99_CLK_TIMER1>;
-			resets = <&cmu DVF99_RST_TIMER12>;
-		};
-
-		timer@5800020 {
-			compatible = "dspg,clocksource";
-			reg = <0x05800020 0x20>;
-			interrupts = <49 IRQ_TYPE_LEVEL_HIGH>;
-			clocks = <&cmu DVF99_CLK_TIMER2>;
+			compatible = "dspg,dvf99-timer";
+			reg = <0x05800000 0x40>;
+			interrupts = <50 IRQ_TYPE_LEVEL_HIGH>, <49 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&cmu DVF99_CLK_TIMER1>, <&cmu DVF99_CLK_TIMER2>;
 			resets = <&cmu DVF99_RST_TIMER12>;
 		};
 
