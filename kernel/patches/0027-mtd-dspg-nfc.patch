@@ -1,0 +1,32 @@
+mtd: rawnand: add the DSP Group DVF99 NAND controller
+
+The driver keeps the page layout that the DVF99 boot ROM reads, with BCH-4
+error correction.
+
+--- a/drivers/mtd/nand/raw/Kconfig
++++ b/drivers/mtd/nand/raw/Kconfig
+@@ -252,6 +252,14 @@ config MTD_NAND_SH_FLCTL
+ 	  Several Renesas SuperH CPU has FLCTL. This option enables support
+ 	  for NAND Flash using FLCTL.
+ 
++config MTD_NAND_DSPG
++	tristate "DSP Group DVF99 NAND controller"
++	depends on ARCH_DSPG || COMPILE_TEST
++	depends on HAS_IOMEM && OF
++	help
++	  Enables support for the NAND flash controller of DSP Group DVF99
++	  SoCs, with the BCH page layout that the boot ROM reads.
++
+ config MTD_NAND_DAVINCI
+ 	tristate "DaVinci/Keystone NAND controller"
+ 	depends on COMPILE_TEST || ARCH_DAVINCI || ARCH_KEYSTONE
+--- a/drivers/mtd/nand/raw/Makefile
++++ b/drivers/mtd/nand/raw/Makefile
+@@ -10,6 +10,7 @@ obj-$(CONFIG_MTD_NAND_DENALI_PCI)	+= denali_pci.o
+ obj-$(CONFIG_MTD_NAND_DENALI_DT)	+= denali_dt.o
+ obj-$(CONFIG_MTD_NAND_AU1550)		+= au1550nd.o
+ obj-$(CONFIG_MTD_NAND_DAVINCI)		+= davinci_nand.o
++obj-$(CONFIG_MTD_NAND_DSPG)		+= dspg_nfc.o
+ obj-$(CONFIG_MTD_NAND_DISKONCHIP)	+= diskonchip.o
+ obj-$(CONFIG_MTD_NAND_FSMC)		+= fsmc_nand.o
+ obj-$(CONFIG_MTD_NAND_SHARPSL)		+= sharpsl.o

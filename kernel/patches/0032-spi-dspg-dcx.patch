@@ -1,0 +1,32 @@
+spi: add the DSP Group DCX SPI controller
+
+The DCX controller is the second SPI block of the DVF99 and drives the
+display of the Poly Edge B series phones.
+
+--- a/drivers/spi/Kconfig
++++ b/drivers/spi/Kconfig
+@@ -387,6 +387,14 @@ config SPI_DW_MMIO
+ 
+ endif
+ 
++config SPI_DSPG_DCX
++	tristate "DSP Group DCX SPI controller"
++	depends on ARCH_DSPG || COMPILE_TEST
++	depends on HAS_IOMEM
++	help
++	  This enables support for the DCX SPI controller of DSP Group DVF99
++	  SoCs.
++
+ config SPI_DLN2
+        tristate "Diolan DLN-2 USB SPI adapter"
+        depends on MFD_DLN2
+--- a/drivers/spi/Makefile
++++ b/drivers/spi/Makefile
+@@ -51,6 +51,7 @@ obj-$(CONFIG_SPI_CLPS711X)		+= spi-clps711x.o
+ obj-$(CONFIG_SPI_COLDFIRE_QSPI)		+= spi-coldfire-qspi.o
+ obj-$(CONFIG_SPI_CS42L43)		+= spi-cs42l43.o
+ obj-$(CONFIG_SPI_DAVINCI)		+= spi-davinci.o
++obj-$(CONFIG_SPI_DSPG_DCX)		+= spi-dspg-dcx.o
+ obj-$(CONFIG_SPI_DLN2)			+= spi-dln2.o
+ obj-$(CONFIG_SPI_DESIGNWARE)		+= spi-dw.o
+ spi-dw-y				:= spi-dw-core.o

@@ -1,0 +1,105 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+/*
+ * Poly Edge B30 desk phone
+ */
+
+/dts-v1/;
+
+#include "dvf9918-poly-edge-b.dtsi"
+
+/ {
+	model = "Poly Edge B30";
+	compatible = "poly,edge-b30", "dspg,dvf9918", "dspg,dvf99";
+};
+
+/* The right line keys */
+&leds {
+	led-line-2 {
+		function = "line";
+		function-enumerator = <2>;
+		gpios = <&pinctrl 3 13 GPIO_ACTIVE_LOW>;	/* D13 */
+	};
+
+	led-line-3 {
+		function = "line";
+		function-enumerator = <3>;
+		gpios = <&pinctrl 3 15 GPIO_ACTIVE_LOW>;	/* D15 */
+	};
+};
+
+/*
+ * The GMAC runs RGMII at a fixed 1000 Mbit/s to an RTL8363NB switch.  The
+ * boot loader sets the RGMII mode and the 125 MHz clock.
+ */
+&gmac {
+	pinctrl-names = "default";
+	pinctrl-0 = <&rgmii_pins>, <&mdio_pins>;
+	phy-mode = "rgmii";
+	status = "okay";
+
+	fixed-link {
+		speed = <1000>;
+		full-duplex;
+	};
+
+	mdio {
+		compatible = "snps,dwmac-mdio";
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		ethernet-switch@0 {
+			compatible = "realtek,rtl8365mb";
+			reg = <0>;
+			reset-gpios = <&pinctrl 4 10 GPIO_ACTIVE_LOW>;	/* E10 */
+
+			ethernet-ports {
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				ethernet-port@1 {
+					reg = <1>;
+					label = "lan1";
+					phy-handle = <&switch_phy1>;
+				};
+
+				ethernet-port@3 {
+					reg = <3>;
+					label = "lan2";
+					phy-handle = <&switch_phy3>;
+				};
+
+				ethernet-port@6 {
+					reg = <6>;
+					ethernet = <&gmac>;
+					phy-mode = "rgmii";
+					tx-internal-delay-ps = <2000>;
+					rx-internal-delay-ps = <300>;
+
+					fixed-link {
+						speed = <1000>;
+						full-duplex;
+					};
+				};
+			};
+
+			/*
+			 * The driver takes the PHYs from this node on an
+			 * MDIO-connected switch too, although the binding
+			 * allows the node only on an SMI-connected one.
+			 */
+			mdio {
+				compatible = "realtek,smi-mdio";
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				switch_phy1: ethernet-phy@1 {
+					reg = <1>;
+				};
+
+				switch_phy3: ethernet-phy@3 {
+					reg = <3>;
+				};
+			};
+		};
+	};
+};

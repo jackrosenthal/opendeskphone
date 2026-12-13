@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-2.0-only
+menu "DSP Group SoC drivers"
+	depends on ARCH_DSPG || COMPILE_TEST
+
+config SOC_DSPG_CCU
+	bool "DSP Group DVF99 coherency control unit"
+	depends on OF
+	help
+	  Support for the coherency control units of DSP Group DVF99 SoCs,
+	  which DMA capable peripherals such as the NAND controller use to
+	  flush their writes to memory.
+
+endmenu

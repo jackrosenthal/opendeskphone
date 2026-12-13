@@ -1,0 +1,342 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+/*
+ * DSP Group DVF99 SoC family
+ */
+
+#include <dt-bindings/clock/dspg,dvf99-cmu.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+#include <dt-bindings/reset/dspg,dvf99-cmu.h>
+
+/ {
+	#address-cells = <1>;
+	#size-cells = <1>;
+	interrupt-parent = <&plicu>;
+
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cpu@0 {
+			device_type = "cpu";
+			compatible = "arm,arm926ej-s";
+			reg = <0>;
+		};
+	};
+
+	hclk: clock-hclk {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <133333333>;
+		clock-output-names = "hclk";
+	};
+
+	/*
+	 * Stands in for the CMU's slow clock divider (CMU 0x1c: enable bit 3,
+	 * divider minus one in bits 14:4, parent mainclk), which the CMU driver
+	 * does not provide.  The watchdog needs this clock at 32768 Hz, but the
+	 * divider keeps the rate and enable bit the boot loader left, so the
+	 * watchdog stays disabled until the CMU driver sets the divider.
+	 */
+	slowclk: clock-slow {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <32768>;
+		clock-output-names = "slowclk";
+	};
+
+	soc {
+		compatible = "simple-bus";
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		usb@300000 {
+			compatible = "snps,dwc2";
+			reg = <0x00300000 0x40000>;
+			interrupts = <3 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&cmu DVF99_CLK_USB20_MAC>;
+			clock-names = "otg";
+			dr_mode = "host";
+			status = "disabled";
+		};
+
+		pinctrl: pinctrl@5000000 {
+			compatible = "dspg,pinctrl-dvf99";
+			reg = <0x05000000 0x2b0>;
+			dspg,syscfg = <&syscfg>;
+			gpio-controller;
+			#gpio-cells = <3>;
+			gpio-reserved-ranges = <14 2>, <20 6>, <30 2>,
+					       <36 7>, <44 1>, <47 1>, <49 9>, <59 4>,
+					       <102 1>, <118 2>, <122 6>;
+			interrupt-controller;
+			#interrupt-cells = <2>;
+			interrupts = <24 IRQ_TYPE_LEVEL_HIGH>, <25 IRQ_TYPE_LEVEL_HIGH>,
+				     <26 IRQ_TYPE_LEVEL_HIGH>, <27 IRQ_TYPE_LEVEL_HIGH>,
+				     <28 IRQ_TYPE_LEVEL_HIGH>, <29 IRQ_TYPE_LEVEL_HIGH>,
+				     <30 IRQ_TYPE_LEVEL_HIGH>, <32 IRQ_TYPE_LEVEL_HIGH>,
+				     <33 IRQ_TYPE_LEVEL_HIGH>, <34 IRQ_TYPE_LEVEL_HIGH>,
+				     <35 IRQ_TYPE_LEVEL_HIGH>, <36 IRQ_TYPE_LEVEL_HIGH>,
+				     <37 IRQ_TYPE_LEVEL_HIGH>, <38 IRQ_TYPE_LEVEL_HIGH>,
+				     <39 IRQ_TYPE_LEVEL_HIGH>, <40 IRQ_TYPE_LEVEL_HIGH>;
+
+			i2c1_pins: i2c1-pins {
+				pins = "A16", "A17";
+				function = "periph";
+				bias-disable;
+				dspg,pad-select = <17 1>;
+			};
+
+			i2c2_pins: i2c2-pins {
+				pins = "E30", "E31";
+				function = "periph";
+				bias-disable;
+				dspg,pad-select = <16 1>;
+			};
+
+			keypad_pins: keypad-pins {
+				cols-pins {
+					pins = "E23", "E24", "E25", "E26", "E27",
+					       "E28", "A26";
+					function = "periph";
+				};
+
+				rows-pins {
+					pins = "E18", "E19", "E20", "E21", "E22",
+					       "E29", "E30", "E31";
+					function = "periph";
+					bias-pull-up;
+				};
+			};
+
+			nand_pins: nand-pins {
+				pins = "A0", "A1", "A2", "A3", "A4", "A5", "A6",
+				       "A7", "A8", "A9", "A10", "A11", "A12", "A13";
+				function = "periph";
+				dspg,pad-select = <27 1>;
+			};
+
+			rmii_pins: rmii-pins {
+				pins = "E0", "E1", "E2", "E3", "E4", "E5", "E7";
+				function = "periph";
+				dspg,pad-select = <14 1>;
+			};
+
+			rgmii_pins: rgmii-pins {
+				pins = "E0", "E1", "E2", "E3", "E4", "E5", "E7",
+				       "E11", "E12", "E13", "E14", "E15";
+				function = "periph";
+				dspg,pad-select = <14 1>;
+			};
+
+			mdio_pins: mdio-pins {
+				pins = "E8", "E9";
+				function = "periph";
+			};
+
+			spi2_pins: spi2-pins {
+				out-pins {
+					pins = "B13", "B16";
+					function = "periph";
+					bias-pull-up;
+				};
+
+				in-pins {
+					pins = "B14";
+					function = "periph";
+					bias-pull-down;
+				};
+
+				pads {
+					dspg,pad-select = <19 1>;
+				};
+			};
+
+			uart1_pins: uart1-pins {
+				pins = "D20", "D21";
+				function = "periph";
+				dspg,pad-select = <26 1>;
+			};
+
+			uart2_e_pins: uart2-e-pins {
+				pins = "E16", "E17";
+				function = "periph";
+				dspg,pad-select = <25 1>, <24 0>;
+			};
+
+			uart2_a_pins: uart2-a-pins {
+				pins = "A28", "A29";
+				function = "periph";
+				dspg,pad-select = <25 1>, <24 1>;
+			};
+		};
+
+		keypad: keypad@50002b0 {
+			compatible = "dspg,dvf99-keypad";
+			reg = <0x050002b0 0xc>;
+			interrupts = <4 IRQ_TYPE_LEVEL_HIGH>;
+			pinctrl-names = "default";
+			pinctrl-0 = <&keypad_pins>;
+			status = "disabled";
+		};
+
+		plicu: interrupt-controller@5100000 {
+			compatible = "dspg,plicu";
+			reg = <0x05100000 0x100>;
+			interrupt-controller;
+			#interrupt-cells = <2>;
+		};
+
+		syscfg: syscon@5200000 {
+			compatible = "dspg,dvf99-syscfg", "syscon";
+			reg = <0x05200000 0x78>;
+		};
+
+		cmu: clock-controller@5300000 {
+			compatible = "dspg,dvf99-cmu";
+			reg = <0x05300000 0x2118>;
+			clocks = <&hclk>;
+			#clock-cells = <1>;
+			#reset-cells = <1>;
+		};
+
+		nfc: nand-controller@5400000 {
+			compatible = "dspg,nfc-rev1";
+			reg = <0x05400000 0x200>, <0x00000000 0x12000>;
+			reg-names = "nfc", "bootrom";
+			interrupts = <22 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&cmu DVF99_CLK_NFC>;
+			resets = <&cmu DVF99_RST_NFC>;
+			dspg,ccu = <&ccu0>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		wdt: watchdog@5700000 {
+			compatible = "dspg,dvf99-wdt";
+			reg = <0x05700000 0x100>;
+			interrupts = <62 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&slowclk>;
+			dspg,cmu = <&cmu>;
+			timeout-sec = <10>;
+			status = "disabled";
+		};
+
+		timer@5800000 {
+			compatible = "dspg,clockevent";
+			reg = <0x05800000 0x20>;
+			interrupts = <50 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&cmu DVF99_CLK_TIMER1>;
+			resets = <&cmu DVF99_RST_TIMER12>;
+		};
+
+		timer@5800020 {
+			compatible = "dspg,clocksource";
+			reg = <0x05800020 0x20>;
+			interrupts = <49 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&cmu DVF99_CLK_TIMER2>;
+			resets = <&cmu DVF99_RST_TIMER12>;
+		};
+
+		uart1: serial@5a00000 {
+			compatible = "dspg,uart";
+			reg = <0x05a00000 0x200>;
+			interrupts = <55 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&cmu DVF99_CLK_UART1>;
+			resets = <&cmu DVF99_RST_UART1>;
+			status = "disabled";
+		};
+
+		uart2: serial@5b00000 {
+			compatible = "dspg,uart";
+			reg = <0x05b00000 0x200>;
+			interrupts = <54 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&cmu DVF99_CLK_UART2>;
+			resets = <&cmu DVF99_RST_UART2>;
+			status = "disabled";
+		};
+
+		/* The first SPI block, at 0x5d00000, has no driver. */
+		spi2: spi@5e00000 {
+			compatible = "dspg,spi-dcx";
+			reg = <0x05e00000 0x200>;
+			interrupts = <44 IRQ_TYPE_EDGE_RISING>;
+			clocks = <&cmu DVF99_CLK_SPI2>;
+			resets = <&cmu DVF99_RST_SPI2>;
+			pinctrl-names = "default";
+			pinctrl-0 = <&spi2_pins>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		i2c2: i2c@6100000 {
+			compatible = "nxp,pnx-i2c";
+			reg = <0x06100000 0x100>;
+			interrupts = <42 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&cmu DVF99_CLK_I2C2>;
+			resets = <&cmu DVF99_RST_I2C2>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		i2c1: i2c@6200000 {
+			compatible = "nxp,pnx-i2c";
+			reg = <0x06200000 0x100>;
+			interrupts = <43 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&cmu DVF99_CLK_I2C1>;
+			resets = <&cmu DVF99_RST_I2C1>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		dvf9a: pmic@6300000 {
+			compatible = "dspg,dvf9a";
+			reg = <0x06300000 0x200>;
+			interrupts = <11 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&cmu DVF99_CLK_PMU>, <&cmu DVF99_CLK_APU>;
+			clock-names = "daif", "apu";
+			resets = <&cmu DVF99_RST_PMU>;
+			interrupt-controller;
+			#interrupt-cells = <1>;
+
+			/* DVF9A interrupt 2 is headset detection. */
+
+			backlight: backlight {
+				compatible = "dspg,dvf9a-backlight";
+				default-brightness = <221>;
+			};
+		};
+
+		gmac: ethernet@6e00000 {
+			compatible = "snps,dwmac-3.70a", "snps,dwmac";
+			reg = <0x06e00000 0x8000>;
+			interrupts = <23 IRQ_TYPE_LEVEL_HIGH>;
+			interrupt-names = "macirq";
+			clocks = <&cmu DVF99_CLK_ETHMAC>;
+			clock-names = "stmmaceth";
+			resets = <&cmu DVF99_RST_ETHMAC>;
+			reset-names = "stmmaceth";
+			status = "disabled";
+		};
+
+		ccu0: bus-controller@7000000 {
+			compatible = "dspg,ccu";
+			reg = <0x07000000 0x20>;
+			interrupts = <5 IRQ_TYPE_LEVEL_HIGH>;
+			resets = <&cmu DVF99_RST_CCU>;
+			fifo-depth = <16>;
+		};
+
+		ccu1: bus-controller@7100000 {
+			compatible = "dspg,ccu";
+			reg = <0x07100000 0x20>;
+			interrupts = <1 IRQ_TYPE_LEVEL_HIGH>;
+			resets = <&cmu DVF99_RST_CCU>;
+			fifo-depth = <16>;
+		};
+	};
+};

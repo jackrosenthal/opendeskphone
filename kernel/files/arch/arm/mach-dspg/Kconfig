@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config ARCH_DSPG
+	bool "DSP Group DVF99 SoC family"
+	depends on ARCH_MULTI_V5
+	select COMMON_CLK_DVF99
+	select CPU_ARM926T
+	select DSPG_PLICU
+	select DSPG_TIMER
+	select GPIOLIB
+	select MFD_SYSCON
+	select PINCTRL
+	select PINCTRL_DVF99
+	select RESET_CONTROLLER
+	select SOC_DSPG_CCU
+	help
+	  Support for the DSP Group DVF99 family (DVF9918 and relatives):
+	  ARM926EJ-S based SoCs found in VoIP desk phones and analog
+	  telephone adapters.

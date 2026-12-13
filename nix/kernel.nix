@@ -1,12 +1,13 @@
 # Linux v7.3.8 with the ports to the phones: kernel/patches applied in
 # name order, kernel/files copied over the tree, configured from
-# kernel/configs.  The one source tree has both ports, and this file builds
-# one kernel of it; nix/default.nix calls it once for each:
+# kernel/configs.  The one source tree has all the ports, and this file
+# builds one kernel of it; nix/default.nix calls it once for each:
 #
 #   bcmring (the default arguments)   the D40, D45, D50, D60, D62, D65, and
 #                                     D70.  One build serves all seven; only
 #                                     the appended DTB differs.
 #   d80_defconfig                     the D80 (i.MX 6DualLite)
+#   edge_b_defconfig                  the Poly Edge B series (DVF9918)
 #
 # With `earlyInit`, the kernel image carries an initramfs with one program,
 # the early-boot stage (crates/opendeskphone-early): it counts trial boots and

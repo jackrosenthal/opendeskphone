@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/soc/dspg/dspg,ccu.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: DSP Group DVF99 coherency control unit
+
+maintainers:
+  - Open Desk Phone contributors
+
+description:
+  A CCU buffers writes of AHB bus masters on their way to DRAM.  Drivers
+  of DMA masters behind a CCU run a CCU barrier before reading data the
+  master wrote.
+
+properties:
+  compatible:
+    const: dspg,ccu
+
+  reg:
+    maxItems: 1
+
+  interrupts:
+    maxItems: 1
+
+  resets:
+    maxItems: 1
+
+  fifo-depth:
+    $ref: /schemas/types.yaml#/definitions/uint32
+    minimum: 1
+    maximum: 16
+
+required:
+  - compatible
+  - reg
+  - fifo-depth
+
+additionalProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/interrupt-controller/irq.h>
+
+    bus-controller@7000000 {
+        compatible = "dspg,ccu";
+        reg = <0x07000000 0x20>;
+        interrupts = <5 IRQ_TYPE_LEVEL_HIGH>;
+        fifo-depth = <16>;
+    };

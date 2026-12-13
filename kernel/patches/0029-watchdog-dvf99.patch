@@ -1,0 +1,37 @@
+watchdog: add the DSP Group DVF99 watchdog
+
+The driver reads the CMU's reset status through a syscon regmap, so the
+option selects MFD_SYSCON.
+
+--- a/drivers/watchdog/Kconfig
++++ b/drivers/watchdog/Kconfig
+@@ -1198,6 +1198,19 @@ config SUNPLUS_WATCHDOG
+ 	  To compile this driver as a module, choose M here: the
+ 	  module will be called sunplus_wdt.
+ 
++config DVF99_WATCHDOG
++	tristate "DSP Group DVF99 watchdog"
++	depends on ARCH_DSPG || COMPILE_TEST
++	depends on HAS_IOMEM
++	select MFD_SYSCON
++	select WATCHDOG_CORE
++	help
++	  Say Y here to include support for the watchdog timer in DSP Group
++	  DVF99 SoCs.
++
++	  To compile this driver as a module, choose M here: the
++	  module will be called dvf99_wdt.
++
+ # X86 (i386 + ia64 + x86_64) Architecture
+ 
+ config ACQUIRE_WDT
+--- a/drivers/watchdog/Makefile
++++ b/drivers/watchdog/Makefile
+@@ -103,6 +103,7 @@ obj-$(CONFIG_VISCONTI_WATCHDOG) += visconti_wdt.o
+ obj-$(CONFIG_MSC313E_WATCHDOG) += msc313e_wdt.o
+ obj-$(CONFIG_APPLE_WATCHDOG) += apple_wdt.o
+ obj-$(CONFIG_SUNPLUS_WATCHDOG) += sunplus_wdt.o
++obj-$(CONFIG_DVF99_WATCHDOG) += dvf99_wdt.o
+ obj-$(CONFIG_MARVELL_GTI_WDT) += marvell_gti_wdt.o
+ obj-$(CONFIG_GUNYAH_WATCHDOG) += gunyah_wdt.o
+ obj-$(CONFIG_MA35D1_WDT) += ma35d1_wdt.o

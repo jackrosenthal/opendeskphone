@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/arm/dspg.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: DSP Group DVF99 based boards
+
+maintainers:
+  - Open Desk Phone contributors
+
+properties:
+  $nodename:
+    const: "/"
+  compatible:
+    oneOf:
+      - items:
+          - enum:
+              - poly,edge-b10
+              - poly,edge-b20
+              - poly,edge-b30
+          - const: dspg,dvf9918
+          - const: dspg,dvf99
+
+additionalProperties: true
+
+...

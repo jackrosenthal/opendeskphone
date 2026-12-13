@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/watchdog/dspg,dvf99-wdt.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: DSP Group DVF99 watchdog timer
+
+maintainers:
+  - Open Desk Phone contributors
+
+description:
+  The timeout is 32768 * 10^n periods of the input clock, for n from 0 to 3.
+  Once started, the watchdog cannot be stopped.
+
+allOf:
+  - $ref: watchdog.yaml#
+
+properties:
+  compatible:
+    const: dspg,dvf99-wdt
+
+  reg:
+    maxItems: 1
+
+  interrupts:
+    maxItems: 1
+
+  clocks:
+    maxItems: 1
+
+  dspg,cmu:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description:
+      The clock management unit, whose reset status register records whether
+      the last reset came from the watchdog.
+
+required:
+  - compatible
+  - reg
+  - clocks
+
+unevaluatedProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/interrupt-controller/irq.h>
+
+    watchdog@5700000 {
+        compatible = "dspg,dvf99-wdt";
+        reg = <0x05700000 0x100>;
+        interrupts = <62 IRQ_TYPE_LEVEL_HIGH>;
+        clocks = <&slowclk>;
+        dspg,cmu = <&cmu>;
+    };

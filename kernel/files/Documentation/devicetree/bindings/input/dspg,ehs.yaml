@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/input/dspg,ehs.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: DSP Group electronic hook switch input
+
+maintainers:
+  - Open Desk Phone contributors
+
+description:
+  An electronic hook switch (EHS) headset adapter asks the phone to go off
+  hook or on hook with a high pulse on a GPIO.  A pulse of 51 ms up to 101 ms
+  asks for off hook, and a longer pulse asks for on hook.  Each request is
+  reported as a press and release of a key.
+
+allOf:
+  - $ref: input.yaml#
+
+properties:
+  compatible:
+    const: dspg,ehs
+
+  gpios:
+    maxItems: 1
+
+  linux,keycodes:
+    items:
+      - description: Key for an off hook request
+      - description: Key for an on hook request
+
+required:
+  - compatible
+  - gpios
+  - linux,keycodes
+
+unevaluatedProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/gpio/gpio.h>
+    #include <dt-bindings/input/input.h>
+
+    ehs {
+        compatible = "dspg,ehs";
+        gpios = <&gpio 121 GPIO_ACTIVE_HIGH>;
+        linux,keycodes = <KEY_PICKUP_PHONE KEY_HANGUP_PHONE>;
+    };

@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+/*
+ * Poly Edge B20 desk phone: the B10 with Power over Ethernet
+ */
+
+#include "dvf9918-poly-edge-b10.dts"
+
+/ {
+	model = "Poly Edge B20";
+	compatible = "poly,edge-b20", "dspg,dvf9918", "dspg,dvf99";
+};

@@ -1,0 +1,57 @@
+i2c: pnx: support the DSP Group DVF99
+
+The DVF99's two I2C controllers are IP3204 blocks.  Allow the driver on
+ARCH_DSPG, and release the controller's optional reset line at probe.
+
+--- a/Documentation/devicetree/bindings/i2c/nxp,pnx-i2c.yaml
++++ b/Documentation/devicetree/bindings/i2c/nxp,pnx-i2c.yaml
+@@ -25,6 +25,9 @@ properties:
+   clocks:
+     maxItems: 1
+ 
++  resets:
++    maxItems: 1
++
+   clock-frequency:
+     default: 100000
+ 
+--- a/drivers/i2c/busses/Kconfig
++++ b/drivers/i2c/busses/Kconfig
+@@ -1019,7 +1019,7 @@ config I2C_PCA_PLATFORM
+ 
+ config I2C_PNX
+ 	tristate "I2C bus support for Philips PNX and NXP LPC targets"
+-	depends on ARCH_LPC32XX || COMPILE_TEST
++	depends on ARCH_LPC32XX || ARCH_DSPG || COMPILE_TEST
+ 	help
+ 	  This driver supports the Philips IP3204 I2C IP block master and/or
+ 	  slave controller
+--- a/drivers/i2c/busses/i2c-pnx.c
++++ b/drivers/i2c/busses/i2c-pnx.c
+@@ -20,6 +20,7 @@
+ #include <linux/io.h>
+ #include <linux/err.h>
+ #include <linux/clk.h>
++#include <linux/reset.h>
+ #include <linux/slab.h>
+ #include <linux/of.h>
+ 
+@@ -609,6 +610,7 @@ static int i2c_pnx_probe(struct platform_device *pdev)
+ 	unsigned long tmp;
+ 	int ret = 0;
+ 	struct i2c_pnx_algo_data *alg_data;
++	struct reset_control *rst;
+ 	unsigned long freq;
+ 	struct resource *res;
+ 
+@@ -646,6 +648,10 @@ static int i2c_pnx_probe(struct platform_device *pdev)
+ 	if (IS_ERR(alg_data->clk))
+ 		return PTR_ERR(alg_data->clk);
+ 
++	rst = devm_reset_control_get_optional_exclusive_deasserted(&pdev->dev, NULL);
++	if (IS_ERR(rst))
++		return PTR_ERR(rst);
++
+ 	snprintf(alg_data->adapter.name, sizeof(alg_data->adapter.name),
+ 		 "%s", pdev->name);
+ 

@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/leds/backlight/dspg,dvf9a-backlight.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: DSP Group DVF9A backlight
+
+maintainers:
+  - Open Desk Phone contributors
+
+description:
+  A backlight on one of the two PWM outputs of the DVF9A.  The node is a
+  child of the DVF9A node, see dspg,dvf9a.yaml.  Brightness ranges from 0
+  to 255.
+
+allOf:
+  - $ref: common.yaml#
+
+properties:
+  compatible:
+    const: dspg,dvf9a-backlight
+
+  dspg,pwm:
+    description: PWM output that drives the backlight.
+    $ref: /schemas/types.yaml#/definitions/uint32
+    enum: [0, 1]
+    default: 0
+
+  default-brightness:
+    maximum: 255
+    default: 221
+
+required:
+  - compatible
+
+unevaluatedProperties: false

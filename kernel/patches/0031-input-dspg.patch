@@ -1,0 +1,68 @@
+Input: add the DSP Group DVF99 keypad and hook switch
+
+Add drivers for the DVF99's keypad controller and for the electronic hook
+switch input, which turns a headset adapter's pulses on a GPIO into
+KEY_PICKUP_PHONE and KEY_HANGUP_PHONE.
+
+--- a/drivers/input/keyboard/Kconfig
++++ b/drivers/input/keyboard/Kconfig
+@@ -172,6 +172,18 @@ config KEYBOARD_DLINK_DIR685
+ 	  To compile this driver as a module, choose M here: the
+ 	  module will be called dlink-dir685-touchkeys.
+ 
++config KEYBOARD_DSPG
++	tristate "DSP Group DVF99 keypad"
++	depends on ARCH_DSPG || COMPILE_TEST
++	depends on HAS_IOMEM
++	select INPUT_MATRIXKMAP
++	help
++	  Say Y here to enable the matrix keypad controller of DSP Group
++	  DVF99 chips.
++
++	  To compile this driver as a module, choose M here: the
++	  module will be called dspg-keypad.
++
+ config KEYBOARD_LKKBD
+ 	tristate "DECstation/VAXstation LK201/LK401 keyboard"
+ 	select SERIO
+--- a/drivers/input/keyboard/Makefile
++++ b/drivers/input/keyboard/Makefile
+@@ -21,6 +21,7 @@ obj-$(CONFIG_KEYBOARD_CLPS711X)		+= clps711x-keypad.o
+ obj-$(CONFIG_KEYBOARD_CROS_EC)		+= cros_ec_keyb.o
+ obj-$(CONFIG_KEYBOARD_CYPRESS_SF)	+= cypress-sf.o
+ obj-$(CONFIG_KEYBOARD_DLINK_DIR685)	+= dlink-dir685-touchkeys.o
++obj-$(CONFIG_KEYBOARD_DSPG)		+= dspg-keypad.o
+ obj-$(CONFIG_KEYBOARD_EP93XX)		+= ep93xx_keypad.o
+ obj-$(CONFIG_KEYBOARD_GOLDFISH_EVENTS)	+= goldfish_events.o
+ obj-$(CONFIG_KEYBOARD_GPIO)		+= gpio_keys.o
+--- a/drivers/input/misc/Kconfig
++++ b/drivers/input/misc/Kconfig
+@@ -168,6 +168,18 @@ config INPUT_CS40L50_VIBRA
+ 	  To compile this driver as a module, choose M here: the
+ 	  module will be called cs40l50-vibra.
+ 
++config INPUT_DSPG_EHS
++	tristate "DSP Group electronic hook switch"
++	depends on ARCH_DSPG || COMPILE_TEST
++	depends on GPIOLIB
++	help
++	  Say Y here to enable the electronic hook switch (EHS) input of
++	  phones built on DSP Group DVF99 chips.  A headset adapter on this
++	  input asks the phone to go off hook or on hook.
++
++	  To compile this driver as a module, choose M here: the
++	  module will be called dspg-ehs.
++
+ config INPUT_E3X0_BUTTON
+ 	tristate "NI Ettus Research USRP E3xx Button support."
+ 	default n
+--- a/drivers/input/misc/Makefile
++++ b/drivers/input/misc/Makefile
+@@ -36,6 +36,7 @@ obj-$(CONFIG_INPUT_DA7280_HAPTICS)	+= da7280.o
+ obj-$(CONFIG_INPUT_DA9052_ONKEY)	+= da9052_onkey.o
+ obj-$(CONFIG_INPUT_DA9055_ONKEY)	+= da9055_onkey.o
+ obj-$(CONFIG_INPUT_DA9063_ONKEY)	+= da9063_onkey.o
++obj-$(CONFIG_INPUT_DSPG_EHS)		+= dspg-ehs.o
+ obj-$(CONFIG_INPUT_E3X0_BUTTON)		+= e3x0-button.o
+ obj-$(CONFIG_INPUT_DRV260X_HAPTICS)	+= drv260x.o
+ obj-$(CONFIG_INPUT_DRV2665_HAPTICS)	+= drv2665.o

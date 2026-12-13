@@ -2,9 +2,9 @@
 # checks.  The work is split into jobs that run at once, each building some
 # of the flake's outputs (.github/actions/nix-build):
 #
-#   kernel, kernel-d80, web, apps, brush, coreutils, sed, userland-d80,
-#   workspace, checks-deps, asterisk, smol-ht502, smol-ht503, smol-gxw4004,
-#   smol-gxw4008                                          (nothing before them)
+#   kernel, kernel-d80, kernel-edge-b, web, apps, brush, coreutils, sed,
+#   userland-d80, workspace, checks-deps, asterisk, smol-ht502, smol-ht503,
+#   smol-gxw4004, smol-gxw4008                            (nothing before them)
 #   rootfs, d80, tests, clippy                            (from those)
 #   one image per model, jffs2-mount                      (from rootfs)
 #   checks                                                (`nix flake check`)
@@ -62,6 +62,8 @@ jobs:
           # The D80's kernel, for its image (`d80`).
           - name: kernel-d80
             installables: .#kernel-d80
+          - name: kernel-edge-b
+            installables: .#kernel-edge-b
           - name: web
             installables: .#web
           - name: apps
@@ -294,7 +296,7 @@ jobs:
       - uses: ./.github/actions/nix-build
         with:
           cache: true
-          stores: nix-new-{kernel,kernel-d80,brush,coreutils,sed,rootfs,d80,tests,clippy,jffs2-mount}
+          stores: nix-new-{kernel,kernel-d80,kernel-edge-b,brush,coreutils,sed,rootfs,d80,tests,clippy,jffs2-mount}
 
       - run: nix flake check --print-build-logs
 

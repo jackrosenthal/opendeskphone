@@ -1,0 +1,31 @@
+backlight: add the DSP Group DVF9A backlight
+
+The backlight of the Poly Edge B series phones is on a PWM output of the
+DVF9A.
+
+--- a/drivers/video/backlight/Kconfig
++++ b/drivers/video/backlight/Kconfig
+@@ -164,6 +164,13 @@ config BACKLIGHT_AW99706
+ 	  If you have a LCD backlight connected to the WLED output of AW99706
+ 	  WLED output, say Y here to enable this driver.
+ 
++config BACKLIGHT_DVF9A
++	tristate "DSP Group DVF9A backlight"
++	depends on MFD_DVF9A
++	help
++	  Say Y to enable the backlight driver for a PWM output of the DSP
++	  Group DVF9A, as used by DVF99-based phones.
++
+ config BACKLIGHT_EP93XX
+ 	tristate "Cirrus EP93xx Backlight Driver"
+ 	depends on FB_EP93XX
+--- a/drivers/video/backlight/Makefile
++++ b/drivers/video/backlight/Makefile
+@@ -32,6 +32,7 @@ obj-$(CONFIG_BACKLIGHT_CGBC)		+= cgbc_bl.o
+ obj-$(CONFIG_BACKLIGHT_CLASS_DEVICE)	+= backlight.o
+ obj-$(CONFIG_BACKLIGHT_DA903X)		+= da903x_bl.o
+ obj-$(CONFIG_BACKLIGHT_DA9052)		+= da9052_bl.o
++obj-$(CONFIG_BACKLIGHT_DVF9A)		+= dvf9a_bl.o
+ obj-$(CONFIG_BACKLIGHT_EP93XX)		+= ep93xx_bl.o
+ obj-$(CONFIG_BACKLIGHT_GPIO)		+= gpio_backlight.o
+ obj-$(CONFIG_BACKLIGHT_HP680)		+= hp680_bl.o

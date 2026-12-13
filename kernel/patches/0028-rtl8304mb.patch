@@ -1,0 +1,34 @@
+net: dsa: realtek: add the RTL8304MB
+
+The RTL8304MB is an RTL8309N family switch on MDIO.  The strapped
+configuration adds no CPU tag, so the driver uses tag protocol "none":
+every received frame arrives on the conduit interface, and the user ports
+report their links.
+
+--- a/drivers/net/dsa/realtek/Kconfig
++++ b/drivers/net/dsa/realtek/Kconfig
+@@ -29,6 +29,14 @@ config NET_DSA_REALTEK_SMI
+ 	  Select to enable support for registering switches connected
+ 	  through SMI.
+ 
++config NET_DSA_REALTEK_RTL8304MB
++	tristate "Realtek RTL8304MB switch driver"
++	depends on OF
++	select NET_DSA_TAG_NONE
++	help
++	  Select to enable support for the Realtek RTL8304MB, managed
++	  through the MDIO bus of the CPU Ethernet MAC.
++
+ config NET_DSA_REALTEK_RTL8365MB
+ 	tristate "Realtek RTL8365MB switch driver"
+ 	depends on NET_DSA_REALTEK_SMI || NET_DSA_REALTEK_MDIO
+--- a/drivers/net/dsa/realtek/Makefile
++++ b/drivers/net/dsa/realtek/Makefile
+@@ -10,6 +10,7 @@ ifdef CONFIG_NET_DSA_REALTEK_SMI
+ realtek_dsa-objs += realtek-smi.o
+ endif
+ 
++obj-$(CONFIG_NET_DSA_REALTEK_RTL8304MB) += rtl8304mb.o
+ obj-$(CONFIG_NET_DSA_REALTEK_RTL8366RB) += rtl8366.o
+ rtl8366-objs 				:= rtl8366-core.o rtl8366rb.o
+ ifdef CONFIG_NET_DSA_REALTEK_RTL8366RB_LEDS

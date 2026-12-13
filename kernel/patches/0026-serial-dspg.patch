@@ -1,0 +1,54 @@
+serial: add the DSP Group DVF99 UART
+
+The driver registers its ports as ttyS0 and ttyS1, so it cannot run
+alongside the 8250 driver, which takes the same device numbers.
+
+--- a/drivers/tty/serial/Kconfig
++++ b/drivers/tty/serial/Kconfig
+@@ -1545,6 +1545,24 @@ config SERIAL_LITEUART_CONSOLE
+ 	  and warnings and which allows logins in single user mode).
+ 	  Otherwise, say 'N'.
+ 
++config SERIAL_DSPG
++	tristate "DSP Group DVF99 UART support"
++	depends on ARCH_DSPG || COMPILE_TEST
++	depends on OF
++	select SERIAL_CORE
++	help
++	  Select this option to use the UARTs of DSP Group DVF99 SoCs.
++	  The ports are registered as ttyS0 and ttyS1.
++
++config SERIAL_DSPG_CONSOLE
++	bool "Console on DSP Group DVF99 UART"
++	depends on SERIAL_DSPG=y
++	select SERIAL_CORE_CONSOLE
++	select SERIAL_EARLYCON
++	help
++	  Select this option to use a DVF99 UART as the system console
++	  and as an early console.
++
+ config SERIAL_SUNPLUS
+ 	tristate "Sunplus UART support"
+ 	depends on ARCH_SUNPLUS || COMPILE_TEST
+--- a/drivers/tty/serial/Makefile
++++ b/drivers/tty/serial/Makefile
+@@ -83,6 +83,7 @@ obj-$(CONFIG_SERIAL_SPRD)		+= sprd_serial.o
+ obj-$(CONFIG_SERIAL_ST_ASC)		+= st-asc.o
+ obj-$(CONFIG_SERIAL_STM32)		+= stm32-usart.o
+ obj-$(CONFIG_SERIAL_SUNPLUS)		+= sunplus-uart.o
++obj-$(CONFIG_SERIAL_DSPG)		+= dspg_uart.o
+ obj-$(CONFIG_SERIAL_TEGRA)		+= serial-tegra.o
+ obj-$(CONFIG_SERIAL_TEGRA_TCU)		+= tegra-tcu.o
+ obj-$(CONFIG_SERIAL_TEGRA_UTC)		+= tegra-utc.o
+--- a/include/uapi/linux/serial_core.h
++++ b/include/uapi/linux/serial_core.h
+@@ -234,6 +234,9 @@
+ /* Sunplus UART */
+ #define PORT_SUNPLUS	123
+ 
++/* DSP Group DVF99 UART */
++#define PORT_DSPG	124
++
+ /* Generic type identifier for ports which type is not important to userspace. */
+ #define PORT_GENERIC	(-1)
+ 

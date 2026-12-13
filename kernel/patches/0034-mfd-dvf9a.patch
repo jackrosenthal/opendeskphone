@@ -1,0 +1,38 @@
+mfd: add the DSP Group DVF9A
+
+The DVF9A is the analog companion of the DVF99 SoC, reached through the
+SoC's DAIF controller.  The core driver provides its registers and
+interrupts to the drivers of its functions.
+
+--- a/drivers/mfd/Kconfig
++++ b/drivers/mfd/Kconfig
+@@ -507,6 +507,19 @@ config MFD_DA9150
+ 	  Additional drivers must be enabled in order to use the specific
+ 	  features of the device.
+ 
++config MFD_DVF9A
++	tristate "DSP Group DVF9A analog companion"
++	depends on ARCH_DSPG || COMPILE_TEST
++	depends on OF
++	select MFD_CORE
++	select REGMAP
++	select REGMAP_IRQ
++	help
++	  Support for the DVF9A, the analog companion of the DSP Group DVF99
++	  SoC, which holds the backlight PWM, the core voltage converter,
++	  and the audio codec.  This driver provides register access and
++	  interrupts to the drivers of its functions.
++
+ config MFD_DLN2
+ 	tristate "Diolan DLN2 support"
+ 	select MFD_CORE
+--- a/drivers/mfd/Makefile
++++ b/drivers/mfd/Makefile
+@@ -252,6 +252,7 @@ obj-$(CONFIG_MFD_HI6421_PMIC)	+= hi6421-pmic-core.o
+ obj-$(CONFIG_MFD_HI6421_SPMI)	+= hi6421-spmi-pmic.o
+ obj-$(CONFIG_MFD_HI655X_PMIC)   += hi655x-pmic.o
+ obj-$(CONFIG_MFD_DLN2)		+= dln2.o
++obj-$(CONFIG_MFD_DVF9A)		+= dvf9a.o
+ obj-$(CONFIG_MFD_RT4831)	+= rt4831.o
+ obj-$(CONFIG_MFD_RT5033)	+= rt5033.o
+ obj-$(CONFIG_MFD_RT5120)	+= rt5120.o

@@ -1,8 +1,8 @@
 # Kernel
 
-This directory holds the Open Desk Phone kernel: Linux 7.3.8 with two ports.  One is to the Broadcom BCMRING family of system-on-chip processors, which the Digium D40, D45, D50, D60, D62, D65, and D70 phones are built on.  The other is to the Digium D80, which is built on the NXP i.MX 6DualLite, a processor that Linux already supports.  The Linux source itself is not in this repository.  The build downloads the Linux 7.3.8 release and applies what is here.
+This directory holds the Open Desk Phone kernel: Linux 7.3.8 with three ports.  One is to the Broadcom BCMRING family of system-on-chip processors, which the Digium D40, D45, D50, D60, D62, D65, and D70 phones are built on.  Another is to the Digium D80, which is built on the NXP i.MX 6DualLite, a processor that Linux already supports.  The third is to the DSP Group DVF99 family, which the Poly Edge B series phones are built on.  The Linux source itself is not in this repository.  The build downloads the Linux 7.3.8 release and applies what is here.
 
-Both ports are in one source tree, and the build makes two kernels of it: one for the seven BCMRING phones, and one for the D80.  Except for [The D80's kernel](#the-d80s-kernel), the sections below describe the kernel of the BCMRING phones.
+All three ports are in one source tree, and the build makes three kernels of it: one for the seven BCMRING phones, one for the D80, and one for the Edge B phones.  Except for [The D80's kernel](#the-d80s-kernel) and [The Edge B's kernel](#the-edge-bs-kernel), the sections below describe the kernel of the BCMRING phones.
 
 ## What is in this directory
 
@@ -10,7 +10,7 @@ Both ports are in one source tree, and the build makes two kernels of it: one fo
 | --- | --- |
 | `patches/` | Changes to files that exist in Linux 7.3.8, with one patch file for each kernel subsystem.  The build applies them in the order of their file names with `patch -p1`. |
 | `files/` | Files that the port adds (drivers, device trees, device tree binding documents, and headers), stored at the paths they have in the kernel tree.  The build copies them into the patched tree. |
-| `configs/` | Kernel configurations.  The build copies them to `arch/arm/configs/`.  The firmware of the BCMRING phones uses `bcmring_tiny_defconfig`.  `bcmring_defconfig` is a larger configuration that the firmware build does not use.  The D80's kernel uses `d80_defconfig`. |
+| `configs/` | Kernel configurations.  The build copies them to `arch/arm/configs/`.  The firmware of the BCMRING phones uses `bcmring_tiny_defconfig`.  `bcmring_defconfig` is a larger configuration that the firmware build does not use.  The D80's kernel uses `d80_defconfig`, and the Edge B's kernel uses `edge_b_defconfig`. |
 
 ## Building
 
@@ -21,12 +21,13 @@ Nix builds the kernel, and `nix/kernel.nix` is the recipe.
 | `nix build .#kernel` | The compressed kernel (`zImage`), one device tree for each model (`dtbs/`), the loadable modules (`lib/modules/7.3.8/`), and the full configuration that was used (`config`). |
 | `nix build .#kernel-d60` | `kernel.bin`, the file that is written to the kernel partition of a D60.  There is one such output for each model. |
 | `nix build .#kernel-d80` | The D80's kernel.  See [The D80's kernel](#the-d80s-kernel). |
+| `nix build .#kernel-edge-b` | The Edge B's kernel.  See [The Edge B's kernel](#the-edge-bs-kernel). |
 | `nix build .#boot-d80` | The D80's Android boot image, which is written to the first partition of its eMMC. |
 | `nix build .#recovery-d80` | The D80's recovery image, which is written to the second partition of its eMMC: the same kernel, with the recovery program in its ramdisk. |
-| `nix build .#kernel-source` | The Linux 7.3.8 tree with both ports applied and nothing built. |
+| `nix build .#kernel-source` | The Linux 7.3.8 tree with all three ports applied and nothing built. |
 | `nix build .#eff-d60` | The complete firmware image for a D60, which contains `kernel.bin`. |
 
-The compiled kernel is the same for all seven BCMRING models, and only the device tree differs.  Any change under `kernel/` makes Nix build both kernels again, because a Nix build cannot reuse object files from an earlier build.
+The compiled kernel is the same for all seven BCMRING models, and only the device tree differs.  Any change under `kernel/` makes Nix build every kernel again, because a Nix build cannot reuse object files from an earlier build.
 
 ## Constraints to know about
 
@@ -80,6 +81,34 @@ The firmware loads the sound, Bluetooth, and Wi-Fi modules when it starts, from 
 - **The panel is mounted upside down.**  The first line of the frame buffer is at the bottom of the screen as the phone is viewed, and the device tree says so (`rotation = <180>`).  The kernel does not rotate the picture, and the touchscreen reports positions in the frame buffer's coordinates.
 - **`CONFIG_DRM_IMX_PARALLEL_DISPLAY` is on only to make the kernel link.**  In Linux 7.3.8, the LVDS driver (`CONFIG_DRM_IMX_LDB`) needs `CONFIG_DRM_DISPLAY_HELPER` and does not select it.  The parallel display driver, which the phone does not use, does.
 - **`make dtbs_check` reports two problems in the device tree.**  The panel has no compatible for its part, which is unknown.  The Ethernet switch has an `mdio` node, which the driver requires and the binding allows only for a switch on the other kind of bus.
+
+## The Edge B's kernel
+
+`nix build .#kernel-edge-b` builds the same source tree with `edge_b_defconfig`, for the Poly Edge B series phones.  They are built on the DSP Group DVF9918, an ARM926EJ-S processor, with 64 MiB of RAM and 128 MiB of NAND flash.  One kernel serves every model, and only the device tree differs.  The result holds:
+
+| Path | Contents |
+| --- | --- |
+| `zImage` | The compressed kernel. |
+| `dtbs/` | One device tree for each model: `dvf9918-poly-edge-b10.dtb`, `dvf9918-poly-edge-b20.dtb`, and `dvf9918-poly-edge-b30.dtb`. |
+| `lib/modules/7.3.8/` | The lists of built-in modules.  Every driver is built in. |
+| `config` | The full configuration that was used. |
+
+The port adds the DVF99 platform (`files/arch/arm/mach-dspg/`), with drivers for the processor's interrupt controller, timers, clock and reset controller, pins, UARTs, NAND controller, keypad, SPI controller, and watchdog.  It also adds drivers for the DVF9A companion chip and its backlight output, the RTL8304MB Ethernet switch of the B10 and B20, and the electronic hook switch, and it extends the `st7571` display driver for the ST7567 panel and the `i2c-pnx` driver for the DVF99.  The B30's RTL8363NB Ethernet switch uses the `rtl8365mb` driver.  The device trees are in `files/arch/arm/boot/dts/dspg/`: `dvf99.dtsi` for the processor, `dvf9918-poly-edge-b.dtsi` for what the models share, and one `.dts` for each model.  The B20 is a B10 with Power over Ethernet, so its device tree differs from the B10's only in its name.
+
+For a root file system in flash, the kernel has UBI with `ubiblock`, UBIFS, and SquashFS with XZ and zstd.  The kernel has no early-boot stage, so it mounts the root file system that `root=` names.
+
+### Constraints to know about
+
+- **The RAM is two banks.**  The 64 MiB are two 32 MiB banks, at 0xc8000000 and 0xcc000000, with a gap between them, and the device tree lists both.
+- **The boot loader names the flash partitions.**  Its command line has `mtdparts=` for the NAND device `dmw_nand`, which is the label of the NAND chip in the device tree.  The kernel appends `earlycon` to the boot loader's command line (`CONFIG_CMDLINE` with `CONFIG_CMDLINE_EXTEND`).
+- **The flash layout is the boot ROM's.**  The NAND driver keeps the page layout and the BCH-4 error correction that the processor's boot ROM and the boot loader read.
+- **The serial console is `ttyS0`.**  The DVF99 UART driver takes the device numbers of the 8250 driver, so the two cannot run together.
+- **The watchdog is off.**  The watchdog counts a 32768 Hz clock that the clock driver does not set up, so its device tree node is disabled, and the phone has no `/dev/watchdog`.
+- **Keys have the codes of the other phones.**  The keypad map takes its codes from `files/arch/arm/boot/dts/broadcom/digium-keys.h` with `DIGIUM_KEYS_PROPOSED`, and the hook switch is `KEY_PHONE`.  The electronic hook switch is a GPIO on these phones, not a serial port, and reports `KEY_PICKUP_PHONE` and `KEY_HANGUP_PHONE`.
+- **The line key LEDs have no color in their names.**  Each line key has one LED, of a color not known, so its LED class name is `:line-<n>`.  The other LEDs are `red:mute`, `green:speaker`, `green:headset`, and `red:status`, the status lightbar.
+- **The boot loader sets up the Ethernet interface.**  The kernel keeps the interface mode, RMII on the B10 and B20 and RGMII on the B30, and the clocks that the boot loader set.
+- **The B10's and B20's switch adds no tags.**  The RTL8304MB driver uses tag protocol `none`: every received frame arrives on `eth0`, and `lan1` and `lan2` report the links of the two jacks.  The B30's switch tags frames (`rtl8_4`), so `lan1` and `lan2` carry the traffic of their jacks.
+- **`make dtbs_check` reports one problem, in the B30's device tree.**  The Ethernet switch has an `mdio` node, which the driver requires and the binding allows only for a switch on the other kind of bus.
 
 ## Working on the kernel
 

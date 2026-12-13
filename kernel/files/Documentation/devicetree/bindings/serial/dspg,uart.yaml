@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/serial/dspg,uart.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: DSP Group DVF99 UART
+
+maintainers:
+  - Open Desk Phone contributors
+
+allOf:
+  - $ref: serial.yaml#
+
+properties:
+  compatible:
+    const: dspg,uart
+
+  reg:
+    maxItems: 1
+
+  interrupts:
+    maxItems: 1
+
+  clocks:
+    maxItems: 1
+
+  resets:
+    maxItems: 1
+
+required:
+  - compatible
+  - reg
+  - interrupts
+  - clocks
+
+unevaluatedProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/clock/dspg,dvf99-cmu.h>
+    #include <dt-bindings/interrupt-controller/irq.h>
+    #include <dt-bindings/reset/dspg,dvf99-cmu.h>
+
+    serial@5a00000 {
+        compatible = "dspg,uart";
+        reg = <0x05a00000 0x200>;
+        interrupts = <55 IRQ_TYPE_LEVEL_HIGH>;
+        clocks = <&cmu DVF99_CLK_UART1>;
+        resets = <&cmu DVF99_RST_UART1>;
+    };

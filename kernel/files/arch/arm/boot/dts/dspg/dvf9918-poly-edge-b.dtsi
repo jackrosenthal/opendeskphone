@@ -1,0 +1,199 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+/*
+ * Poly Edge B series desk phones
+ */
+
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/input.h>
+#include <dt-bindings/leds/common.h>
+
+#include "dvf99.dtsi"
+
+#define DIGIUM_KEYS_PROPOSED
+#include "../broadcom/digium-keys.h"
+
+/ {
+	aliases {
+		ethernet0 = &gmac;
+		serial0 = &uart1;
+	};
+
+	chosen {
+		stdout-path = "serial0:115200n8";
+	};
+
+	/* Two 32 MiB chip selects */
+	memory@c8000000 {
+		device_type = "memory";
+		reg = <0xc8000000 0x2000000>,
+		      <0xcc000000 0x2000000>;
+	};
+
+	/* Pressed while the handset is on the cradle. */
+	hookswitch {
+		compatible = "gpio-keys";
+
+		key-hook {
+			label = "hook";
+			gpios = <&pinctrl 3 24 GPIO_ACTIVE_LOW>;	/* D24 */
+			linux,code = <DGK_HOOK>;
+			debounce-interval = <100>;
+		};
+	};
+
+	/* Electronic hook switch: a headset base's request line. */
+	ehs {
+		compatible = "dspg,ehs";
+		gpios = <&pinctrl 3 25 GPIO_ACTIVE_HIGH>;		/* D25 */
+		linux,keycodes = <KEY_PICKUP_PHONE KEY_HANGUP_PHONE>;
+	};
+
+	/*
+	 * Each line key has one LED of a color not known.  The status LED is
+	 * the lightbar.
+	 */
+	leds: leds {
+		compatible = "gpio-leds";
+
+		led-line-0 {
+			function = "line";
+			function-enumerator = <0>;
+			gpios = <&pinctrl 0 28 GPIO_ACTIVE_LOW>;	/* A28 */
+		};
+
+		led-line-1 {
+			function = "line";
+			function-enumerator = <1>;
+			gpios = <&pinctrl 0 16 GPIO_ACTIVE_LOW>;	/* A16 */
+		};
+
+		led-mute {
+			color = <LED_COLOR_ID_RED>;
+			function = LED_FUNCTION_MUTE;
+			gpios = <&pinctrl 0 17 GPIO_ACTIVE_LOW>;	/* A17 */
+		};
+
+		led-speaker {
+			color = <LED_COLOR_ID_GREEN>;
+			function = "speaker";
+			gpios = <&pinctrl 0 29 GPIO_ACTIVE_LOW>;	/* A29 */
+		};
+
+		led-headset {
+			color = <LED_COLOR_ID_GREEN>;
+			function = "headset";
+			gpios = <&pinctrl 0 19 GPIO_ACTIVE_LOW>;	/* A19 */
+		};
+
+		led-status {
+			color = <LED_COLOR_ID_RED>;
+			function = LED_FUNCTION_STATUS;
+			gpios = <&pinctrl 1 3 GPIO_ACTIVE_HIGH>;	/* B3 */
+		};
+	};
+};
+
+/*
+ * The codes of digium-keys.h, which the firmware reads on every phone.  The
+ * line keys are DGK_LINE1 and DGK_LINE2 on the left, and DGK_LINE3 and
+ * DGK_LINE4 on the right on the models that have them.  The keys without a
+ * code there have KEY_A, KEY_B, KEY_C, and KEY_MENU.
+ */
+&keypad {
+	keypad,num-rows = <8>;
+	keypad,num-columns = <7>;
+	debounce-delay-ms = <50>;
+	settling-time-us = <20>;
+	status = "okay";
+
+	linux,keymap = <
+		MATRIX_KEY(1, 0, DGK_SELECT)
+		MATRIX_KEY(2, 0, DGK_VOLUP)
+		MATRIX_KEY(3, 0, DGK_VOLDOWN)
+		MATRIX_KEY(0, 1, DGK_UP)
+		MATRIX_KEY(1, 1, DGK_LEFT)
+		MATRIX_KEY(2, 1, DGK_DOWN)
+		MATRIX_KEY(1, 2, DGK_RIGHT)
+		MATRIX_KEY(2, 2, DGK_CANCEL)
+		MATRIX_KEY(0, 3, DGK_1)
+		MATRIX_KEY(1, 3, DGK_4)
+		MATRIX_KEY(2, 3, DGK_7)
+		MATRIX_KEY(3, 3, DGK_STAR)
+		MATRIX_KEY(4, 3, DGK_SOFT4)
+		MATRIX_KEY(5, 3, DGK_SOFT3)
+		MATRIX_KEY(6, 3, DGK_SOFT2)
+		MATRIX_KEY(7, 3, DGK_SOFT1)
+		MATRIX_KEY(0, 4, DGK_2)
+		MATRIX_KEY(1, 4, DGK_5)
+		MATRIX_KEY(2, 4, DGK_8)
+		MATRIX_KEY(3, 4, DGK_0)
+		MATRIX_KEY(4, 4, DGK_LINE3)
+		MATRIX_KEY(5, 4, DGK_LINE2)
+		MATRIX_KEY(6, 4, DGK_LINE1)
+		MATRIX_KEY(7, 4, DGK_LINE4)
+		MATRIX_KEY(0, 5, DGK_3)
+		MATRIX_KEY(1, 5, DGK_6)
+		MATRIX_KEY(2, 5, DGK_9)
+		MATRIX_KEY(3, 5, DGK_POUND)
+		MATRIX_KEY(5, 5, DGK_HEADSET)
+		MATRIX_KEY(7, 5, KEY_A)
+		MATRIX_KEY(0, 6, KEY_B)
+		MATRIX_KEY(2, 6, KEY_C)
+		MATRIX_KEY(3, 6, DGK_SPEAKER)
+		MATRIX_KEY(5, 6, DGK_MUTE)
+		MATRIX_KEY(7, 6, KEY_MENU)
+	>;
+};
+
+&nfc {
+	status = "okay";
+
+	nand@0 {
+		reg = <0>;
+		nand-rb = <0>;
+		/* The device name in the boot loader's mtdparts= */
+		label = "dmw_nand";
+	};
+};
+
+/*
+ * 132x64 monochrome panel with an ST7567-class controller.  The chip select
+ * (A27) and A0 (D17) are GPIOs.
+ */
+&spi2 {
+	cs-gpios = <&pinctrl 0 27 GPIO_ACTIVE_LOW>;		/* A27 */
+	status = "okay";
+
+	display@0 {
+		compatible = "sitronix,st7567";
+		reg = <0>;
+		spi-max-frequency = <12000000>;
+		spi-cpol;
+		spi-cpha;
+		dc-gpios = <&pinctrl 3 17 GPIO_ACTIVE_HIGH>;	/* D17 */
+		reset-gpios = <&pinctrl 3 16 GPIO_ACTIVE_LOW>;	/* D16 */
+		rotation = <180>;
+		sitronix,lcd-bias = <9>;
+		sitronix,regulator-ratio = <3>;
+		sitronix,contrast = <50>;
+		/* Approximate glass size */
+		width-mm = <50>;
+		height-mm = <25>;
+
+		panel-timing {
+			hactive = <132>;
+			vactive = <64>;
+			hback-porch = <0>;
+			vback-porch = <0>;
+			clock-frequency = <0>;
+			hfront-porch = <0>;
+			hsync-len = <0>;
+			vfront-porch = <0>;
+			vsync-len = <0>;
+		};
+	};
+};
+
+&uart1 {
+	status = "okay";
+};

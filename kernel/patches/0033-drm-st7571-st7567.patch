@@ -1,0 +1,512 @@
+drm/st7571: support the panel of the Poly Edge B phones
+
+The Poly Edge B series phones have a 132x64 ST7567-class panel on SPI
+with an A0 (D/C) line.  Add an optional dc-gpios to the SPI transport,
+allow 132 columns for the ST7567, and give the ST7567 an optional reset
+line, rotation by 180 degrees in the scan directions, and properties for
+the bias, regulator ratio, and contrast.
+
+The conversion of damage rectangles indexed the buffer as if every update
+started at row 0 and was 128 columns wide, so align the rectangles to
+pages and bytes first.  Clearing the screen cleared only the first page.
+
+--- a/Documentation/devicetree/bindings/display/sitronix,st7567.yaml
++++ b/Documentation/devicetree/bindings/display/sitronix,st7567.yaml
+@@ -15,6 +15,7 @@ description:
+ 
+ allOf:
+   - $ref: panel/panel-common.yaml#
++  - $ref: /schemas/spi/spi-peripheral-props.yaml#
+ 
+ properties:
+   compatible:
+@@ -28,6 +29,43 @@ properties:
+     description:
+       Display pixels are inverted, i.e. 0 is white and 1 is black.
+ 
++  sitronix,lcd-bias:
++    $ref: /schemas/types.yaml#/definitions/uint32
++    enum: [7, 9]
++    default: 7
++    description:
++      Denominator of the LCD bias voltage ratio, 1/7 or 1/9.
++
++  sitronix,regulator-ratio:
++    $ref: /schemas/types.yaml#/definitions/uint32
++    minimum: 0
++    maximum: 7
++    default: 4
++    description:
++      Internal regulator resistor ratio, the value of the "Regulation
++      Ratio" command (0 is 3.0, 7 is 6.5).
++
++  sitronix,contrast:
++    $ref: /schemas/types.yaml#/definitions/uint32
++    minimum: 0
++    maximum: 63
++    default: 32
++    description:
++      Electronic volume (contrast) value.
++
++  dc-gpios:
++    maxItems: 1
++    description:
++      Data/command (A0) line of the 4-wire SPI interface.  Without it, the
++      controller is sent a control byte before every byte, as on I2C.
++
++  rotation:
++    enum: [0, 180]
++
++  spi-cpha: true
++  spi-cpol: true
++
++  reset-gpios: true
+   width-mm: true
+   height-mm: true
+   panel-timing: true
+@@ -39,7 +77,7 @@ required:
+   - height-mm
+   - panel-timing
+ 
+-additionalProperties: false
++unevaluatedProperties: false
+ 
+ examples:
+   - |
+@@ -66,3 +104,39 @@ examples:
+             };
+           };
+      };
++
++  - |
++    #include <dt-bindings/gpio/gpio.h>
++
++    spi {
++        #address-cells = <1>;
++        #size-cells = <0>;
++
++        display@0 {
++            compatible = "sitronix,st7567";
++            reg = <0>;
++            spi-max-frequency = <12000000>;
++            spi-cpol;
++            spi-cpha;
++            dc-gpios = <&gpio 113 GPIO_ACTIVE_HIGH>;
++            reset-gpios = <&gpio 112 GPIO_ACTIVE_LOW>;
++            rotation = <180>;
++            sitronix,lcd-bias = <9>;
++            sitronix,regulator-ratio = <3>;
++            sitronix,contrast = <48>;
++            width-mm = <50>;
++            height-mm = <25>;
++
++            panel-timing {
++                hactive = <132>;
++                vactive = <64>;
++                hback-porch = <0>;
++                vback-porch = <0>;
++                clock-frequency = <0>;
++                hfront-porch = <0>;
++                hsync-len = <0>;
++                vfront-porch = <0>;
++                vsync-len = <0>;
++            };
++        };
++    };
+--- a/drivers/gpu/drm/sitronix/st7571-spi.c
++++ b/drivers/gpu/drm/sitronix/st7571-spi.c
+@@ -5,24 +5,81 @@
+  * Copyright (C) 2025 Marcus Folkesson <marcus.folkesson@gmail.com>
+  */
+ 
++#include <linux/gpio/consumer.h>
+ #include <linux/spi/spi.h>
+ #include <linux/module.h>
+ #include <linux/regmap.h>
+ 
+ #include "st7571.h"
+ 
++/* 4-wire SPI: a D/C line instead of the control byte */
++struct st7571_spi_dc {
++	struct spi_device *spi;
++	struct gpio_desc *dc;
++};
++
+ static const struct regmap_config st7571_spi_regmap_config = {
+ 	.reg_bits = 8,
+ 	.val_bits = 8,
+ 	.can_multi_write = true,
+ };
+ 
++static const struct regmap_config st7571_spi_dc_regmap_config = {
++	.reg_bits = 8,
++	.val_bits = 8,
++};
++
++static int st7571_spi_dc_write(void *context, const void *data, size_t count)
++{
++	struct st7571_spi_dc *ctx = context;
++	const u8 *buf = data;
++
++	gpiod_set_value_cansleep(ctx->dc, buf[0] == ST7571_DATA_MODE);
++
++	return spi_write(ctx->spi, buf + 1, count - 1);
++}
++
++/* regmap writes through .write only on a bus that also has .read. */
++static int st7571_spi_dc_read(void *context, const void *reg, size_t reg_size,
++			      void *val, size_t val_size)
++{
++	return -EOPNOTSUPP;
++}
++
++static const struct regmap_bus st7571_spi_dc_bus = {
++	.write = st7571_spi_dc_write,
++	.read = st7571_spi_dc_read,
++};
++
++static struct regmap *st7571_spi_regmap_init(struct spi_device *spi)
++{
++	struct st7571_spi_dc *ctx;
++	struct gpio_desc *dc;
++
++	dc = devm_gpiod_get_optional(&spi->dev, "dc", GPIOD_OUT_LOW);
++	if (IS_ERR(dc))
++		return ERR_CAST(dc);
++
++	if (!dc)
++		return devm_regmap_init_spi(spi, &st7571_spi_regmap_config);
++
++	ctx = devm_kzalloc(&spi->dev, sizeof(*ctx), GFP_KERNEL);
++	if (!ctx)
++		return ERR_PTR(-ENOMEM);
++
++	ctx->spi = spi;
++	ctx->dc = dc;
++
++	return devm_regmap_init(&spi->dev, &st7571_spi_dc_bus, ctx,
++				&st7571_spi_dc_regmap_config);
++}
++
+ static int st7571_spi_probe(struct spi_device *spi)
+ {
+ 	struct st7571_device *st7571;
+ 	struct regmap *regmap;
+ 
+-	regmap = devm_regmap_init_spi(spi, &st7571_spi_regmap_config);
++	regmap = st7571_spi_regmap_init(spi);
+ 	if (IS_ERR(regmap)) {
+ 		return dev_err_probe(&spi->dev, PTR_ERR(regmap),
+ 				     "Failed to initialize regmap\n");
+--- a/drivers/gpu/drm/sitronix/st7571.c
++++ b/drivers/gpu/drm/sitronix/st7571.c
+@@ -37,9 +37,6 @@
+ 
+ #include "st7571.h"
+ 
+-#define ST7571_COMMAND_MODE			(0x00)
+-#define ST7571_DATA_MODE			(0x40)
+-
+ /* Normal mode command set */
+ #define ST7571_DISPLAY_OFF			(0xae)
+ #define ST7571_DISPLAY_ON			(0xaf)
+@@ -99,11 +96,10 @@ static int st7571_send_command_list(struct st7571_device *st7571,
+ 	return ret;
+ }
+ 
+-static inline u8 st7571_transform_xy(const char *p, int x, int y, u8 bpp)
++static inline u8 st7571_transform_xy(const char *p, unsigned int pitch, int x, int y)
+ {
+ 	int xrest = x % 8;
+ 	u8 result = 0;
+-	u8 row_len = 16 * bpp;
+ 
+ 	/*
+ 	 * Transforms an (x, y) pixel coordinate into a vertical 8-bit
+@@ -118,7 +114,7 @@ static inline u8 st7571_transform_xy(const char *p, int x, int y, u8 bpp)
+ 
+ 	for (int i = 0; i < 8; i++) {
+ 		int row_idx = y + i;
+-		u8 byte = p[row_idx * row_len + x];
++		u8 byte = p[row_idx * pitch + x];
+ 		u8 bit = (byte >> xrest) & 1;
+ 
+ 		result |= (bit << i);
+@@ -140,16 +136,53 @@ static int st7571_set_position(struct st7571_device *st7571, int x, int y)
+ 
+ static int st7571_fb_clear_screen(struct st7571_device *st7571)
+ {
+-	u32 npixels = st7571->ncols * round_up(st7571->nlines, ST7571_PAGE_HEIGHT) * st7571->bpp;
++	u32 nbytes = st7571->ncols * st7571->bpp;
+ 	char pixelvalue = 0x00;
+ 
+-	st7571_set_position(st7571, 0, 0);
+-	for (int i = 0; i < npixels; i++)
+-		regmap_bulk_write(st7571->regmap, ST7571_DATA_MODE, &pixelvalue, 1);
++	/* The column address stops at the end of a page instead of wrapping. */
++	for (int y = 0; y < st7571->nlines; y += ST7571_PAGE_HEIGHT) {
++		st7571_set_position(st7571, 0, y);
++		for (int i = 0; i < nbytes; i++)
++			regmap_bulk_write(st7571->regmap, ST7571_DATA_MODE, &pixelvalue, 1);
++	}
+ 
+ 	return 0;
+ }
+ 
++/* Bits per pixel of the damage rectangle in st7571->hwbuf */
++static unsigned int st7571_hwbuf_bpp(struct st7571_device *st7571,
++				     struct drm_framebuffer *fb)
++{
++	if (fb->format->format == DRM_FORMAT_XRGB8888)
++		return st7571->bpp;
++
++	return drm_format_info_bpp(fb->format, 0);
++}
++
++static unsigned int st7571_hwbuf_pitch(struct st7571_device *st7571,
++				       struct drm_framebuffer *fb,
++				       struct drm_rect *rect)
++{
++	return DIV_ROUND_UP(drm_rect_width(rect) * st7571_hwbuf_bpp(st7571, fb), 8);
++}
++
++static void st7571_copy_rect(struct st7571_device *st7571,
++			     const struct iosys_map *vmap,
++			     struct drm_framebuffer *fb,
++			     struct drm_rect *rect)
++{
++	unsigned int bpp = drm_format_info_bpp(fb->format, 0);
++	unsigned int len = st7571_hwbuf_pitch(st7571, fb, rect);
++	const u8 *src = vmap->vaddr + rect->y1 * fb->pitches[0] + rect->x1 * bpp / 8;
++	u8 *dst = st7571->hwbuf;
++
++	for (int y = rect->y1; y < rect->y2; y++) {
++		memcpy(dst, src, len);
++		dst += len;
++		src += fb->pitches[0];
++	}
++}
++
+ static void st7571_prepare_buffer_monochrome(struct st7571_device *st7571,
+ 					     const struct iosys_map *vmap,
+ 					     struct drm_framebuffer *fb,
+@@ -158,7 +191,6 @@ static void st7571_prepare_buffer_monochrome(struct st7571_device *st7571,
+ {
+ 	unsigned int dst_pitch;
+ 	struct iosys_map dst;
+-	u32 size;
+ 
+ 	switch (fb->format->format) {
+ 	case DRM_FORMAT_XRGB8888:
+@@ -169,8 +201,7 @@ static void st7571_prepare_buffer_monochrome(struct st7571_device *st7571,
+ 		break;
+ 
+ 	case DRM_FORMAT_R1:
+-		size = (rect->x2 - rect->x1) * (rect->y2 - rect->y1) / 8;
+-		memcpy(st7571->hwbuf, vmap->vaddr, size);
++		st7571_copy_rect(st7571, vmap, fb, rect);
+ 		break;
+ 	}
+ }
+@@ -181,7 +212,6 @@ static void st7571_prepare_buffer_grayscale(struct st7571_device *st7571,
+ 					    struct drm_rect *rect,
+ 					    struct drm_format_conv_state *fmtcnv_state)
+ {
+-	u32 size = (rect->x2 - rect->x1) * (rect->y2 - rect->y1) / 8;
+ 	unsigned int dst_pitch;
+ 	struct iosys_map dst;
+ 
+@@ -194,13 +224,8 @@ static void st7571_prepare_buffer_grayscale(struct st7571_device *st7571,
+ 		break;
+ 
+ 	case DRM_FORMAT_R1:
+-		size = (rect->x2 - rect->x1) * (rect->y2 - rect->y1) / 8;
+-		memcpy(st7571->hwbuf, vmap->vaddr, size);
+-		break;
+-
+ 	case DRM_FORMAT_R2:
+-		size = (rect->x2 - rect->x1) * (rect->y2 - rect->y1) / 4;
+-		memcpy(st7571->hwbuf, vmap->vaddr, size);
++		st7571_copy_rect(st7571, vmap, fb, rect);
+ 		break;
+ 	}
+ }
+@@ -208,15 +233,13 @@ static void st7571_prepare_buffer_grayscale(struct st7571_device *st7571,
+ static int st7571_fb_update_rect_monochrome(struct drm_framebuffer *fb, struct drm_rect *rect)
+ {
+ 	struct st7571_device *st7571 = drm_to_st7571(fb->dev);
++	unsigned int pitch = st7571_hwbuf_pitch(st7571, fb, rect);
+ 	char *row = st7571->row;
+ 
+-	/* Align y to display page boundaries */
+-	rect->y1 = round_down(rect->y1, ST7571_PAGE_HEIGHT);
+-	rect->y2 = min_t(unsigned int, round_up(rect->y2, ST7571_PAGE_HEIGHT), st7571->nlines);
+-
+ 	for (int y = rect->y1; y < rect->y2; y += ST7571_PAGE_HEIGHT) {
+ 		for (int x = rect->x1; x < rect->x2; x++)
+-			row[x] = st7571_transform_xy(st7571->hwbuf, x, y, 1);
++			row[x] = st7571_transform_xy(st7571->hwbuf, pitch,
++						     x - rect->x1, y - rect->y1);
+ 
+ 		st7571_set_position(st7571, rect->x1, y);
+ 
+@@ -231,15 +254,12 @@ static int st7571_fb_update_rect_monochrome(struct drm_framebuffer *fb, struct d
+ static int st7571_fb_update_rect_grayscale(struct drm_framebuffer *fb, struct drm_rect *rect)
+ {
+ 	struct st7571_device *st7571 = drm_to_st7571(fb->dev);
++	unsigned int pitch = st7571_hwbuf_pitch(st7571, fb, rect);
+ 	u32 format = fb->format->format;
+ 	char *row = st7571->row;
+ 	int x1;
+ 	int x2;
+ 
+-	/* Align y to display page boundaries */
+-	rect->y1 = round_down(rect->y1, ST7571_PAGE_HEIGHT);
+-	rect->y2 = min_t(unsigned int, round_up(rect->y2, ST7571_PAGE_HEIGHT), st7571->nlines);
+-
+ 	switch (format) {
+ 	case DRM_FORMAT_R1:
+ 		x1 = rect->x1 * 1;
+@@ -255,7 +275,8 @@ static int st7571_fb_update_rect_grayscale(struct drm_framebuffer *fb, struct dr
+ 
+ 	for (int y = rect->y1; y < rect->y2; y += ST7571_PAGE_HEIGHT) {
+ 		for (int x = x1; x < x2; x++)
+-			row[x] = st7571_transform_xy(st7571->hwbuf, x, y, 2);
++			row[x] = st7571_transform_xy(st7571->hwbuf, pitch,
++						     x - x1, y - rect->y1);
+ 
+ 		st7571_set_position(st7571, rect->x1, y);
+ 
+@@ -364,6 +385,16 @@ static void st7571_primary_plane_helper_atomic_update(struct drm_plane *plane,
+ 
+ 	drm_atomic_helper_damage_iter_init(&iter, old_plane_state, plane_state);
+ 	drm_atomic_for_each_plane_damage(&iter, &damage) {
++		/*
++		 * Updates are whole pages of 8 rows; byte-aligned columns let
++		 * R1 and R2 framebuffers be copied as they are.
++		 */
++		damage.x1 = round_down(damage.x1, 8);
++		damage.x2 = min_t(int, round_up(damage.x2, 8), st7571->ncols);
++		damage.y1 = round_down(damage.y1, ST7571_PAGE_HEIGHT);
++		damage.y2 = min_t(int, round_up(damage.y2, ST7571_PAGE_HEIGHT),
++				  st7571->nlines);
++
+ 		st7571->pformat->prepare_buffer(st7571,
+ 						&shadow_plane_state->data[0],
+ 						fb, &damage,
+@@ -653,6 +684,7 @@ static int st7567_parse_dt(struct st7571_device *st7567)
+ 	struct device *dev = st7567->dev;
+ 	struct device_node *np = dev->of_node;
+ 	struct display_timing dt;
++	u32 rotation = 0;
+ 	int ret;
+ 
+ 	ret = of_get_display_timing(np, "panel-timing", &dt);
+@@ -665,6 +697,34 @@ static int st7567_parse_dt(struct st7571_device *st7567)
+ 	of_property_read_u32(np, "height-mm", &st7567->height_mm);
+ 	st7567->inverted = of_property_read_bool(np, "sitronix,inverted");
+ 
++	of_property_read_u32(np, "rotation", &rotation);
++	if (rotation != 0 && rotation != 180)
++		return dev_err_probe(dev, -EINVAL, "Invalid rotation %u\n", rotation);
++	st7567->rotate180 = rotation == 180;
++
++	st7567->lcd_bias = 7;
++	of_property_read_u32(np, "sitronix,lcd-bias", &st7567->lcd_bias);
++	if (st7567->lcd_bias != 7 && st7567->lcd_bias != 9)
++		return dev_err_probe(dev, -EINVAL, "Invalid LCD bias 1/%u\n",
++				     st7567->lcd_bias);
++
++	st7567->regulator_ratio = 4;
++	of_property_read_u32(np, "sitronix,regulator-ratio", &st7567->regulator_ratio);
++	if (st7567->regulator_ratio > 7)
++		return dev_err_probe(dev, -EINVAL, "Invalid regulator ratio %u\n",
++				     st7567->regulator_ratio);
++
++	st7567->contrast = 0x20;
++	of_property_read_u32(np, "sitronix,contrast", &st7567->contrast);
++	if (st7567->contrast > 63)
++		return dev_err_probe(dev, -EINVAL, "Invalid contrast %u\n",
++				     st7567->contrast);
++
++	st7567->reset = devm_gpiod_get_optional(dev, "reset", GPIOD_OUT_HIGH);
++	if (IS_ERR(st7567->reset))
++		return dev_err_probe(dev, PTR_ERR(st7567->reset),
++				     "Failed to get reset gpio\n");
++
+ 	st7567->pformat = &st7571_monochrome;
+ 	st7567->bpp = 1;
+ 
+@@ -729,14 +789,14 @@ static int st7567_lcd_init(struct st7571_device *st7567)
+ 	u8 commands[] = {
+ 		ST7571_DISPLAY_OFF,
+ 
+-		ST7567_SET_LCD_BIAS(1),
++		ST7567_SET_LCD_BIAS(st7567->lcd_bias == 7),
+ 
+-		ST7571_SET_SEG_SCAN_DIR(0),
+-		ST7571_SET_COM_SCAN_DIR(1),
++		ST7571_SET_SEG_SCAN_DIR(st7567->rotate180),
++		ST7571_SET_COM_SCAN_DIR(!st7567->rotate180),
+ 
+-		ST7571_SET_REGULATOR_REG(4),
++		ST7571_SET_REGULATOR_REG(st7567->regulator_ratio),
+ 		ST7571_SET_CONTRAST_MSB,
+-		ST7571_SET_CONTRAST_LSB(0x20),
++		ST7571_SET_CONTRAST_LSB(st7567->contrast),
+ 
+ 		ST7571_SET_START_LINE_MSB,
+ 		ST7571_SET_START_LINE_LSB(st7567->startline),
+@@ -749,6 +809,9 @@ static int st7567_lcd_init(struct st7571_device *st7567)
+ 		ST7571_SET_ENTIRE_DISPLAY_ON(0),
+ 	};
+ 
++	if (st7567->reset)
++		st7571_reset(st7567);
++
+ 	return st7571_send_command_list(st7567, commands, ARRAY_SIZE(commands));
+ }
+ 
+@@ -827,7 +890,8 @@ struct st7571_device *st7571_probe(struct device *dev,
+ 	st7571->regmap = regmap;
+ 
+ 	st7571->hwbuf = devm_kzalloc(st7571->dev,
+-				     (st7571->nlines * st7571->ncols * st7571->bpp) / 8,
++				     DIV_ROUND_UP(st7571->ncols * st7571->bpp, 8) *
++				     round_up(st7571->nlines, ST7571_PAGE_HEIGHT),
+ 				     GFP_KERNEL);
+ 	if (!st7571->hwbuf)
+ 		return ERR_PTR(-ENOMEM);
+@@ -894,7 +958,7 @@ const struct st7571_panel_data st7567_config = {
+ 		.min_nlines = 1,
+ 		.max_nlines = 64,
+ 		.min_ncols = 128,
+-		.max_ncols = 128,
++		.max_ncols = 132,
+ 		.support_grayscale = false,
+ 	},
+ };
+--- a/drivers/gpu/drm/sitronix/st7571.h
++++ b/drivers/gpu/drm/sitronix/st7571.h
+@@ -17,6 +17,10 @@
+ 
+ #include <linux/regmap.h>
+ 
++/* regmap register numbers: the I2C control byte for commands and for data */
++#define ST7571_COMMAND_MODE			(0x00)
++#define ST7571_DATA_MODE			(0x40)
++
+ enum st7571_color_mode {
+ 	ST7571_COLOR_MODE_GRAY = 0,
+ 	ST7571_COLOR_MODE_BLACKWHITE = 1,
+@@ -68,6 +72,10 @@ struct st7571_device {
+ 
+ 	bool grayscale;
+ 	bool inverted;
++	bool rotate180;
++	u32 lcd_bias;
++	u32 regulator_ratio;
++	u32 contrast;
+ 	u32 height_mm;
+ 	u32 width_mm;
+ 	u32 startline;

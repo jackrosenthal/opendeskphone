@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/spi/dspg,spi-dcx.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: DSP Group DCX SPI controller
+
+maintainers:
+  - Open Desk Phone contributors
+
+description:
+  SPI controller of the DSP Group DVF99 SoCs, of the kind first used in the
+  DCX81.  It supports SPI modes 0 and 3 and uses GPIOs for chip selects.
+
+allOf:
+  - $ref: spi-controller.yaml#
+
+properties:
+  compatible:
+    const: dspg,spi-dcx
+
+  reg:
+    maxItems: 1
+
+  interrupts:
+    maxItems: 1
+
+  clocks:
+    maxItems: 1
+
+  resets:
+    maxItems: 1
+
+required:
+  - compatible
+  - reg
+  - interrupts
+  - clocks
+  - cs-gpios
+
+unevaluatedProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/gpio/gpio.h>
+    #include <dt-bindings/interrupt-controller/irq.h>
+
+    spi@5e00000 {
+        compatible = "dspg,spi-dcx";
+        reg = <0x05e00000 0x200>;
+        interrupts = <44 IRQ_TYPE_EDGE_RISING>;
+        clocks = <&cmu 39>;
+        resets = <&cmu 39>;
+        cs-gpios = <&gpio 27 GPIO_ACTIVE_LOW>;
+        #address-cells = <1>;
+        #size-cells = <0>;
+    };

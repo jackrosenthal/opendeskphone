@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+/*
+ * Poly Edge B10 desk phone
+ */
+
+/dts-v1/;
+
+#include "dvf9918-poly-edge-b.dtsi"
+
+/ {
+	model = "Poly Edge B10";
+	compatible = "poly,edge-b10", "dspg,dvf9918", "dspg,dvf99";
+};
+
+/*
+ * The GMAC runs RMII at a fixed 100 Mbit/s to an RTL8304MB switch.  The
+ * boot loader sets the RMII mode and clocks.  The switch node is optional:
+ * without it eth0 passes traffic through the switch at its reset settings.
+ */
+&gmac {
+	pinctrl-names = "default";
+	pinctrl-0 = <&rmii_pins>, <&mdio_pins>;
+	phy-mode = "rmii";
+	status = "okay";
+
+	fixed-link {
+		speed = <100>;
+		full-duplex;
+	};
+
+	mdio {
+		compatible = "snps,dwmac-mdio";
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		switch_phy0: ethernet-phy@0 {
+			reg = <0>;
+		};
+
+		switch_phy3: ethernet-phy@3 {
+			reg = <3>;
+		};
+
+		ethernet-switch@8 {
+			compatible = "realtek,rtl8304mb";
+			reg = <8>;
+			reset-gpios = <&pinctrl 4 10 GPIO_ACTIVE_LOW>;	/* E10 */
+
+			ethernet-ports {
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				ethernet-port@0 {
+					reg = <0>;
+					label = "lan1";
+					phy-handle = <&switch_phy0>;
+					phy-mode = "internal";
+				};
+
+				ethernet-port@3 {
+					reg = <3>;
+					label = "lan2";
+					phy-handle = <&switch_phy3>;
+					phy-mode = "internal";
+				};
+
+				ethernet-port@8 {
+					reg = <8>;
+					ethernet = <&gmac>;
+					phy-mode = "rmii";
+
+					fixed-link {
+						speed = <100>;
+						full-duplex;
+					};
+				};
+			};
+		};
+	};
+};

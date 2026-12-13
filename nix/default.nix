@@ -6,6 +6,7 @@
 #   kernel-<model>         boot image for the k0/k1 slot, D40 thru D70
 #   kernel-d80             the D80's kernel: zImage, DTB, the two as one
 #                          file, and modules
+#   kernel-edge-b          the Poly Edge B series kernel: zImage and DTBs
 #   boot-d80               the D80's Android boot image, for mmcblk0p1: the
 #                          kernel, with a ramdisk that offers a rescue shell
 #                          on the serial ports and then mounts the root
@@ -103,6 +104,19 @@ let
     boards.d80 = "imx6dl-digium-d80";
     appendDtb = "imx6dl-digium-d80";
     depmod = true;
+  };
+  # The Poly Edge B series kernel, one build for every model.  Its drivers
+  # are built in.
+  kernelEdgeB = pkgs.callPackage ./kernel.nix {
+    kernelSrc = root + "/kernel";
+    pname = "linux-edge-b";
+    defconfig = "edge_b_defconfig";
+    dtbs = "dspg/*-poly-edge-b*.dtb";
+    boards = {
+      edge-b10 = "dvf9918-poly-edge-b10";
+      edge-b20 = "dvf9918-poly-edge-b20";
+      edge-b30 = "dvf9918-poly-edge-b30";
+    };
   };
   # The shell and a few utilities for the root shell of the D80's
   # recovery, whose ramdisk shares 8 MiB with a kernel.
@@ -272,6 +286,7 @@ in
   packages = {
     inherit kernel;
     kernel-d80 = kernelD80;
+    kernel-edge-b = kernelEdgeB;
     boot-d80 = image.d80.bootImage;
     recovery-d80 = image.d80.recoveryImage;
     rootfs-tree-d80 = image.d80.rootfsTree;
@@ -323,6 +338,7 @@ in
     inherit (workspace) tests clippy;
     inherit kernel;
     kernel-d80 = kernelD80;
+    kernel-edge-b = kernelEdgeB;
     inherit (userland) brush coreutils sed;
     # Each of the two firmware binaries is checked for the touch skin as it
     # is built: the one must not have it, and the other must

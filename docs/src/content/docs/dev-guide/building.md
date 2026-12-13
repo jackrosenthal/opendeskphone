@@ -43,6 +43,7 @@ Each component of an image is a separate flake output.
 | `kernel` | The kernel of the D40, D45, D50, D60, D62, D65, and D70 (`zImage`), a device tree for each of those models, and the loadable modules. |
 | `kernel-<model>` | `kernel.bin`: the kernel and the model's device tree, as written to a kernel partition.  `<model>` is `d40`, `d45`, `d50`, `d60`, `d62`, `d65`, or `d70`. |
 | `kernel-d80` | The D80's kernel (`zImage`), its device tree, the two as one file (`zImage-dtb`), and the loadable modules.  See `kernel/README.md`. |
+| `kernel-edge-b` | The kernel of the Poly Edge B series (`zImage`) and its device trees.  See `kernel/README.md`. |
 | `boot-d80` | The D80's Android boot image: `zImage-dtb` with a ramdisk that offers a [rescue shell](#d80-rescue-shell) and then mounts the root file system. |
 | `recovery-d80` | The D80's recovery image: `zImage-dtb` with the recovery as its ramdisk.  See [The D80's recovery](#the-d80s-recovery). |
 | `opendeskphone-recovery` | The recovery program: static, for ARMv7 with hardware floating point. |
