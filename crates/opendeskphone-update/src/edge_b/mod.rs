@@ -55,6 +55,21 @@ pub fn running(model: Model, cmdline: &str) -> Option<Running> {
     }
 }
 
+/// Whether the recovery runs dry: `odp.recovery=dry-run` is a word of the
+/// kernel command line, or of `odp_args` in the boot state, which the
+/// loader passes only to a slot's kernel.
+pub fn recovery_dry_run(mtd: &mut dyn Mtd, cmdline: &str) -> bool {
+    const FLAG: &str = "odp.recovery=dry-run";
+    cmdline.split_ascii_whitespace().any(|w| w == FLAG)
+        || BootState::open(mtd).is_ok_and(|s| {
+            s.env()
+                .get("odp_args")
+                .unwrap_or_default()
+                .split(u8::is_ascii_whitespace)
+                .any(|w| w == FLAG.as_bytes())
+        })
+}
+
 pub const fn bank(slot: Slot) -> Bank {
     match slot {
         Slot::A => Bank::A,

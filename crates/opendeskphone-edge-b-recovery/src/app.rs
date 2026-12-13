@@ -1,0 +1,211 @@
+//! What the web server asks of the recovery: firmware uploads go into a
+//! slot as they arrive and are committed when the user installs them.
+//! Settings are read-only.
+
+use std::cell::RefCell;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use embassy_time::with_timeout;
+use opendeskphone_config::nvstore::ConfigStore;
+use opendeskphone_hal::Mtd;
+use opendeskphone_platform::TcpStream;
+use opendeskphone_state::{Command, Model, Reply, Store};
+use opendeskphone_tls::ServerTlsStream;
+use opendeskphone_update::{ChunkReader, Options, Staged, Updater, edge_b};
+use opendeskphone_web_services::server::{App, Recovery as Services};
+use opendeskphone_web_services::{Code, Error, metrics};
+use tokio::sync::mpsc;
+
+use crate::net::Threads;
+
+/// The update lock's directory.
+pub const OWN_DIR: &str = "/tmp/opendeskphone";
+const HANDSHAKE_TIMEOUT: embassy_time::Duration = embassy_time::Duration::from_secs(20);
+/// Upload chunks in flight to the updater's thread.
+const CHUNKS: usize = 8;
+const CHUNK: usize = 16 * 1024;
+
+pub type Flash = Arc<Mutex<Box<dyn Mtd>>>;
+
+pub struct Recovery {
+    pub store: Store,
+    pub flash: Flash,
+    pub model: Model,
+    pub cmdline: String,
+    pub dry_run: bool,
+    pub settings: RefCell<ConfigStore>,
+    pub tls: Option<Arc<rustls::ServerConfig>>,
+    pub staged: RefCell<Option<Staged>>,
+}
+
+impl Recovery {
+    /// Runs `f` on an updater, on a blocking thread.
+    async fn update<R: Send + 'static>(
+        &self,
+        f: impl FnOnce(&mut Updater<'_>) -> R + Send + 'static,
+    ) -> Result<R, Error> {
+        let flash = self.flash.clone();
+        let (store, model, cmdline) = (self.store.clone(), self.model, self.cmdline.clone());
+        let options = Options {
+            dry_run: self.dry_run,
+            ..Default::default()
+        };
+        tokio::task::spawn_blocking(move || {
+            let mut mtd = flash.lock().unwrap_or_else(|p| p.into_inner());
+            let mut updater = Updater::new(mtd.as_mut(), model, &cmdline, Path::new(OWN_DIR))
+                .options(options)
+                .store(store);
+            f(&mut updater)
+        })
+        .await
+        .map_err(|e| Error::new(Code::Internal, format!("the updater failed: {e}")))
+    }
+
+    async fn flash<R: Send + 'static>(
+        &self,
+        f: impl FnOnce(&mut dyn Mtd) -> R + Send + 'static,
+    ) -> Result<R, Error> {
+        let flash = self.flash.clone();
+        tokio::task::spawn_blocking(move || {
+            f(flash.lock().unwrap_or_else(|p| p.into_inner()).as_mut())
+        })
+        .await
+        .map_err(|e| Error::new(Code::Internal, format!("the flash thread failed: {e}")))
+    }
+}
+
+/// Writes what is on disk, and restarts the phone.
+pub fn restart() -> ! {
+    rustix::fs::sync();
+    if let Err(e) = rustix::system::reboot(rustix::system::RebootCommand::Restart) {
+        log::error!("reboot: {e}");
+    }
+    // The kernel restarts when init ends (`panic=` on the command line).
+    std::process::exit(1)
+}
+
+impl App for Recovery {
+    type Tls<T: TcpStream> = ServerTlsStream<T>;
+    type Services = Services;
+
+    async fn tls<T: TcpStream>(&self, tcp: T) -> Option<ServerTlsStream<T>> {
+        let accept = ServerTlsStream::accept(tcp, self.tls.clone()?, &Threads);
+        with_timeout(HANDSHAKE_TIMEOUT, accept).await.ok()?.ok()
+    }
+
+    fn store(&self) -> &Store {
+        &self.store
+    }
+
+    fn fill_random(&self, buf: &mut [u8]) {
+        getrandom::fill(buf).expect("the kernel's random numbers")
+    }
+
+    async fn command(&self, command: Command) -> Result<Reply, Error> {
+        match command {
+            Command::RequestRecovery => {
+                self.flash(|mtd| edge_b::request_recovery(mtd))
+                    .await?
+                    .map_err(|e| Error::new(Code::Internal, e.to_string()))?;
+                Ok(Reply::Done)
+            }
+            _ => Err(Error::unimplemented()),
+        }
+    }
+
+    fn read_settings<R>(&self, f: impl FnOnce(&ConfigStore, u64) -> R) -> R {
+        f(&self.settings.borrow(), 0)
+    }
+
+    async fn change<R>(
+        &self,
+        _: bool,
+        _: impl FnOnce(&mut ConfigStore) -> Result<R, Error>,
+    ) -> Result<(R, u64), Error> {
+        Err(Error::new(
+            Code::FailedPrecondition,
+            "The recovery system does not change settings.",
+        ))
+    }
+
+    async fn receive_firmware<R: embedded_io_async::Read>(
+        &self,
+        image: &mut R,
+    ) -> Result<(String, bool), Error> {
+        self.staged.borrow_mut().take();
+        let (tx, mut rx) = mpsc::channel::<Vec<u8>>(CHUNKS);
+        let staging = self.update(move |u| {
+            u.stage_eff(ChunkReader::new(move || rx.blocking_recv()))
+                .map_err(|e| e.to_string())
+        });
+        let feeding = async move {
+            let mut buf = vec![0; CHUNK];
+            loop {
+                match image.read(&mut buf).await {
+                    Ok(0) => return Ok(()),
+                    Ok(n) => {
+                        // A closed channel: the updater stopped, and says why.
+                        if tx.send(buf[..n].to_vec()).await.is_err() {
+                            return Ok(());
+                        }
+                    }
+                    Err(_) => return Err(Error::new(Code::Aborted, "The upload was cut off.")),
+                }
+            }
+        };
+        let (staged, fed) = tokio::join!(staging, feeding);
+        let staged = staged?;
+        fed?;
+        let staged = staged.map_err(|e| Error::new(Code::InvalidArgument, e))?;
+        let result = (staged.version.trim().to_string(), staged.is_stock);
+        self.staged.replace(Some(staged));
+        Ok(result)
+    }
+
+    async fn install_upload(&self) -> Result<(), Error> {
+        let staged = self
+            .staged
+            .borrow_mut()
+            .take()
+            .ok_or_else(|| Error::new(Code::FailedPrecondition, "Upload an image first."))?;
+        let installed = self
+            .update(move |u| u.commit(&staged).map_err(|e| e.to_string()))
+            .await?
+            .map_err(|e| Error::new(Code::Internal, e))?;
+        log::info!(
+            "installed {} {}",
+            installed.version.trim(),
+            installed.target
+        );
+        Ok(())
+    }
+
+    async fn discard_upload(&self) {
+        self.staged.borrow_mut().take();
+    }
+
+    async fn scrape(&self) -> metrics::Scrape {
+        metrics::Scrape::default()
+    }
+
+    async fn reboot(&self, reason: &'static str) {
+        log::warn!("restarting: {reason}");
+        // The response is on its way out.
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        restart()
+    }
+
+    async fn factory_reset(&self) {
+        if self.dry_run {
+            log::warn!("factory reset: a dry run leaves the data volume alone");
+        } else {
+            match self.flash(|mtd| crate::data::erase(mtd)).await {
+                Ok(Ok(())) => log::warn!("factory reset: the data volume is empty"),
+                Ok(Err(e)) | Err(Error { message: e, .. }) => log::error!("factory reset: {e}"),
+            }
+        }
+        restart()
+    }
+}

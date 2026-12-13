@@ -418,7 +418,7 @@ fn read_mac(ctx: &Context, config: Option<&SharedConfig>) -> Option<MacAddr> {
         _ => {
             let ifaces = plain_config(ctx, None).ifaces;
             let name = ifaces.conduit.unwrap_or(ifaces.lan);
-            let mac = kernel_mac(&name);
+            let mac = MacAddr::of_interface(&name);
             if mac.is_none() {
                 warn!("net: {name} has no MAC address");
             }
@@ -442,11 +442,6 @@ fn enet_cfg_mac(ctx: &Context, config: Option<&SharedConfig>) -> Option<MacAddr>
     std::fs::read_to_string(ctx.paths.nvdata.join("etc/enet.cfg"))
         .ok()
         .and_then(|text| opendeskphone_net::parse_enet_cfg_mac(&text))
-}
-
-fn kernel_mac(name: &str) -> Option<MacAddr> {
-    let text = std::fs::read_to_string(format!("/sys/class/net/{name}/address")).ok()?;
-    MacAddr::parse(text.trim()).filter(MacAddr::is_valid_unicast)
 }
 
 /// The plainest configuration: standalone `lan`, DHCP, no VLAN, PC jack down.

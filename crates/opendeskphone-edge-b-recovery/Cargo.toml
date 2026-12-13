@@ -1,0 +1,34 @@
+[package]
+name = "opendeskphone-edge-b-recovery"
+description = "Open Desk Phone: the Edge B's recovery system, the `/init` of its recovery image, which installs an OTA package uploaded through the web interface"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[[bin]]
+name = "edge-b-recovery"
+path = "src/main.rs"
+
+[dependencies]
+critical-section = { version = "1.2", features = ["std"] }
+embassy-time = { version = "0.5", features = ["std", "generic-queue-8"] }
+embedded-io-async = "0.7"
+getrandom.workspace = true
+heapless = { version = "0.9", default-features = false }
+log.workspace = true
+odp-edge-b-boot = { path = "../../boot/edge-b-boot" }
+opendeskphone-config = { path = "../opendeskphone-config" }
+opendeskphone-hal = { path = "../opendeskphone-hal" }
+opendeskphone-net = { path = "../opendeskphone-net" }
+opendeskphone-platform = { path = "../opendeskphone-platform" }
+opendeskphone-state = { path = "../opendeskphone-state" }
+opendeskphone-tls = { path = "../opendeskphone-tls", features = ["certificate", "stream"] }
+opendeskphone-ui = { path = "../opendeskphone-ui", default-features = false }
+opendeskphone-update = { path = "../opendeskphone-update" }
+opendeskphone-web-services = { path = "../opendeskphone-web-services", default-features = false, features = ["phone", "server"] }
+rustix = { version = "1", features = ["fs", "mount", "system"] }
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12"] }
+rustls-rustcrypto = { version = "0.1.0-pre.0", default-features = false, features = ["std", "tls12"] }
+tokio = { version = "1", default-features = false, features = ["rt", "net", "time", "sync", "macros", "io-util"] }

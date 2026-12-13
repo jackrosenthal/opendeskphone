@@ -475,6 +475,28 @@ fn recovery_installs_over_stock_firmware() {
 }
 
 #[test]
+fn a_dry_run_in_odp_args_leaves_ubi_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut nand = phone();
+    put_env(
+        &mut nand,
+        &env(&[("odp_args", "quiet odp.recovery=dry-run")]),
+    );
+    nand.stock_ubi(b"stock firmware");
+    let ubi = nand.contents(UBI.name);
+    let options = Options {
+        dry_run: recovery_dry_run(&mut nand, RECOVERY_BOOT),
+        ..Default::default()
+    };
+    updater(&mut nand, RECOVERY_BOOT, dir.path())
+        .options(options)
+        .install_eff(&firmware(&images())[..])
+        .unwrap();
+    assert_eq!(nand.contents(UBI.name), ubi);
+    assert!(!nand.ubi_attached());
+}
+
+#[test]
 fn a_dry_run_leaves_ubi_alone() {
     let dir = tempfile::tempdir().unwrap();
     let i = images();

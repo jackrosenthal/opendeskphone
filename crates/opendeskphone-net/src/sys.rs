@@ -322,6 +322,12 @@ impl MacAddr {
         Some(MacAddr(out))
     }
 
+    /// The valid unicast address the kernel gives the interface `name`.
+    pub fn of_interface(name: &str) -> Option<Self> {
+        let text = std::fs::read_to_string(format!("/sys/class/net/{name}/address")).ok()?;
+        Self::parse(&text).filter(Self::is_valid_unicast)
+    }
+
     /// Unicast, and not all zeroes.
     pub fn is_valid_unicast(&self) -> bool {
         self.0 != [0; 6] && self.0[0] & 1 == 0

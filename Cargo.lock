@@ -3998,6 +3998,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "opendeskphone-edge-b-recovery"
+version = "3.4.0"
+dependencies = [
+ "critical-section",
+ "embassy-time",
+ "embedded-io-async 0.7.0",
+ "getrandom 0.4.3",
+ "heapless 0.9.4",
+ "log",
+ "odp-edge-b-boot",
+ "opendeskphone-config",
+ "opendeskphone-hal",
+ "opendeskphone-net",
+ "opendeskphone-platform",
+ "opendeskphone-state",
+ "opendeskphone-tls",
+ "opendeskphone-ui",
+ "opendeskphone-update",
+ "opendeskphone-web-services",
+ "rustix",
+ "rustls",
+ "rustls-rustcrypto",
+ "tokio",
+]
+
+[[package]]
 name = "opendeskphone-espwifi"
 version = "3.4.0"
 dependencies = [
