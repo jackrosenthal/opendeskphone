@@ -10,7 +10,8 @@
 # its ramdisk), and an Android OTA package of the three, which is also what
 # its EFF carries.  The Poly Edge B series (`edgeB` below) shares a SquashFS
 # image for UBI, and each model has a kernel uImage, a recovery uImage, and
-# an Open Desk Phone OTA package of the three.
+# an Open Desk Phone OTA package of the three.  One loader package serves
+# every model.
 {
   lib,
   runCommand,
@@ -26,6 +27,7 @@
   opendeskphone-d80,
   opendeskphone-edge-b,
   odp-edge-b-migrate,
+  edgeBLoader, # edge-b-boot0
   opendeskphone-recovery,
   recoveryUserland, # brush and a coreutils of few applets, for the D80's ramdisks
   d80Firmware,
@@ -487,6 +489,18 @@ let
     migrate = runCommand "${wireVersion}_EDGE_B_migrate" { } ''
       install -m 0755 ${odp-edge-b-migrate}/bin/odp-edge-b-migrate $out
     '';
+
+    # The loader package, which the updater and the migration from stock
+    # install edge-b-boot0 from.
+    loader =
+      runCommand "${wireVersion}_EDGE_B_loader.zip" { nativeBuildInputs = [ opendeskphone-image ]; }
+        ''
+          opendeskphone-image package \
+            ${lib.concatMapStringsSep " " (name: "--model ${name}") (lib.attrValues models)} \
+            --version ${version} \
+            --image edge-b-boot0.bin loader ${edgeBLoader}/edge-b-boot0.bin \
+            --out $out
+        '';
   };
 in
 {

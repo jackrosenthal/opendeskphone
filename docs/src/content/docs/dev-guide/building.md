@@ -179,6 +179,7 @@ nix build .#ota-b10
 | `opendeskphone-edge-b` | The firmware binary: static, for ARMv5TE, without the D80's touch skin. |
 | `brush-edge-b`, `coreutils-edge-b`, `sed-edge-b` | The shell and utilities of the root file system. |
 | `edge-b-boot0` | The loader: its ELF image, and `edge-b-boot0.bin`, the image for NAND block 0.  See `boot/edge-b-boot0/README.md`. |
+| `edge-b-loader` | `<version>_EDGE_B_loader.zip`: the loader package of `edge-b-boot0.bin`, for every model. |
 
 The builds of `kernel-<model>` and `rootfs-edge-b` fail when the image does not fit its partition or volume.
 

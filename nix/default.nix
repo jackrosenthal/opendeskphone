@@ -69,10 +69,13 @@
 #                          for the `recovery` partition or an XMODEM boot
 #   edge-b-migrate         odp-edge-b-migrate as a release file,
 #                          <X_Y_Z>_EDGE_B_migrate
+#   edge-b-loader          the loader package of edge-b-boot0, for
+#                          every Edge B model, <X_Y_Z>_EDGE_B_loader.zip
 #   all                    everything a release ships, in one directory:
 #                          every EFF, the Wi-Fi adapter's firmware, the
-#                          Edge B OTA packages, recovery images, and
-#                          migration program, and every smol-<board>
+#                          Edge B OTA packages, recovery images, loader
+#                          package, and migration program, and every
+#                          smol-<board>
 #   ci-cache-roots         the EFFs of the D40 thru D70, every
 #                          smol-<board>, and every loader: with the checks,
 #                          the outputs whose build closures CI's cache keeps
@@ -295,6 +298,7 @@ let
       opendeskphone-image
       version
       ;
+    edgeBLoader = boot.edge-b-boot0;
     recoveryUserland = {
       inherit (userlandRecovery) brush coreutils applets;
     };
@@ -355,6 +359,7 @@ in
     rootfs-tree-edge-b = image.edgeB.rootfsTree;
     rootfs-edge-b = image.edgeB.rootfs;
     edge-b-migrate = image.edgeB.migrate;
+    edge-b-loader = image.edgeB.loader;
     kernel-source = kernel.source;
     inherit (userland) brush coreutils sed;
     brush-d80 = userlandD80.brush;
@@ -386,7 +391,10 @@ in
       ]
       ++ lib.attrValues image.edgeB.packages
       ++ lib.attrValues image.edgeB.recoveryImages
-      ++ [ image.edgeB.migrate ]
+      ++ [
+        image.edgeB.migrate
+        image.edgeB.loader
+      ]
       ++ lib.attrValues smol
     );
     ci-cache-roots = farm "ci-cache-roots" (
