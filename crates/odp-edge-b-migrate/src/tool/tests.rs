@@ -62,7 +62,7 @@ struct Phone {
 
 impl Phone {
     fn new() -> Phone {
-        let nand = MemNand::with_layout(PAGE, BLOCK, &PARTS, &[]);
+        let nand = MemNand::with_layout(PAGE, BLOCK, &PARTS, Vec::new());
         let pre: Vec<u8> = (0..0x1e80).map(|i| (i * 7) as u8).collect();
         nand.load("u-boot", &block0::sample(&pre));
         let mut mfd = vec![0xff; 0x100];

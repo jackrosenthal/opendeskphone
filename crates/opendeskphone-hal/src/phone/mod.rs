@@ -107,6 +107,11 @@ mod abi_tests {
         assert_eq!(MEMGETBADBLOCK, 0x4008_4d0b);
         assert_eq!(MEMSETBADBLOCK, 0x4008_4d0c);
         assert_eq!(UBI_IOCVOLUP, 0x4008_4f00);
+        assert_eq!(UBI_IOCMKVOL, 0x4098_6f00);
+        assert_eq!(UBI_IOCATT, 0x4018_6f40);
+        assert_eq!(UBI_IOCDET, 0x4004_6f41);
+        assert_eq!(size_of::<UbiAttachReq>(), 24);
+        assert_eq!(size_of::<UbiMkvolReq>(), 152);
         assert_eq!(SNDRV_PCM_IOCTL_PREPARE, 0x4140);
         assert_eq!(SNDRV_PCM_IOCTL_DROP, 0x4143);
         assert_eq!(SNDRV_CTL_IOCTL_CARD_INFO, 0x8178_5501);

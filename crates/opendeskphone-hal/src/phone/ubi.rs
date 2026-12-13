@@ -1,4 +1,5 @@
-//! UBI volumes through the volume character devices.
+//! UBI devices through the control device and sysfs, and volumes through
+//! the volume character devices.
 
 use super::sys::*;
 use crate::*;
@@ -8,37 +9,75 @@ use std::os::fd::AsRawFd;
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 
+#[repr(C)]
+#[derive(Default)]
+pub(crate) struct UbiAttachReq {
+    ubi_num: i32,
+    mtd_num: i32,
+    vid_hdr_offset: i32,
+    max_beb_per1024: i16,
+    disable_fm: i8,
+    need_resv_pool: i8,
+    wl_threshold: i32,
+    padding: [i8; 4],
+}
+
+#[repr(C, packed)]
+pub(crate) struct UbiMkvolReq {
+    vol_id: i32,
+    alignment: i32,
+    bytes: i64,
+    vol_type: i8,
+    flags: u8,
+    name_len: i16,
+    padding2: [i8; 4],
+    name: [u8; UBI_MAX_VOLUME_NAME + 1],
+}
+
+pub(crate) const UBI_IOCMKVOL: u32 = iow::<UbiMkvolReq>(b'o', 0);
+pub(crate) const UBI_IOCATT: u32 = iow::<UbiAttachReq>(b'o', 64);
+pub(crate) const UBI_IOCDET: u32 = iow::<i32>(b'o', 65);
 pub(crate) const UBI_IOCVOLUP: u32 = iow::<i64>(b'O', 0);
 
-const SYSFS: &str = "/sys/class/ubi";
+const UBI_DEV_NUM_AUTO: i32 = -1;
+const UBI_DYNAMIC_VOLUME: i8 = 3;
+const UBI_STATIC_VOLUME: i8 = 4;
+const UBI_MAX_VOLUME_NAME: usize = 127;
 
-/// Finds the volume named `name` among the attached UBI devices: its
-/// `ubiX_Y` sysfs name and its info.
-fn find(name: &str) -> Result<(String, UbiVolumeInfo)> {
-    let dir = std::fs::read_dir(SYSFS).map_err(|e| HalError::io(SYSFS, e))?;
-    for entry in dir.flatten() {
-        let node = entry.file_name().to_string_lossy().into_owned();
-        // Devices are `ubiX`, volumes `ubiX_Y`.
-        if !node.contains('_') {
-            continue;
-        }
-        let path = entry.path();
-        if read(&path, "name").ok().as_deref() != Some(name) {
-            continue;
-        }
-        let number = |attr| -> Result<u64> {
-            read(&path, attr)?.parse().map_err(|_| {
-                HalError::Invalid(format!("{}/{attr} is not a number", path.display()))
+const SYSFS: &str = "/sys/class/ubi";
+const CTRL: &str = "/dev/ubi_ctrl";
+
+/// A sysfs node of an attached device: `ubiX` for device X, `ubiX_Y` for
+/// its volume Y.
+struct Node {
+    path: PathBuf,
+    device: u32,
+    volume: Option<u32>,
+}
+
+fn nodes() -> Result<Vec<Node>> {
+    let dir = match std::fs::read_dir(SYSFS) {
+        Ok(dir) => dir,
+        // A kernel without UBI, so no device.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(HalError::io(SYSFS, e)),
+    };
+    Ok(dir
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name();
+            let rest = name.to_str()?.strip_prefix("ubi")?;
+            let (device, volume) = match rest.split_once('_') {
+                Some((d, v)) => (d.parse().ok()?, Some(v.parse().ok()?)),
+                None => (rest.parse().ok()?, None),
+            };
+            Some(Node {
+                path: entry.path(),
+                device,
+                volume,
             })
-        };
-        let info = UbiVolumeInfo {
-            name: name.to_string(),
-            size: number("reserved_ebs")? * number("usable_eb_size")?,
-            is_static: read(&path, "type")? == "static",
-        };
-        return Ok((node, info));
-    }
-    Err(HalError::Unavailable(format!("no UBI volume named {name}")))
+        })
+        .collect())
 }
 
 fn read(dir: &Path, attr: &str) -> Result<String> {
@@ -46,6 +85,128 @@ fn read(dir: &Path, attr: &str) -> Result<String> {
     std::fs::read_to_string(&path)
         .map(|s| s.trim().to_string())
         .map_err(|e| HalError::io(path.display().to_string(), e))
+}
+
+fn number(dir: &Path, attr: &str) -> Result<u64> {
+    read(dir, attr)?
+        .parse()
+        .map_err(|_| HalError::Invalid(format!("{}/{attr} is not a number", dir.display())))
+}
+
+fn info(id: u32, path: &Path) -> Result<UbiVolumeInfo> {
+    Ok(UbiVolumeInfo {
+        id,
+        name: read(path, "name")?,
+        size: number(path, "reserved_ebs")? * number(path, "usable_eb_size")?,
+        is_static: read(path, "type")? == "static",
+    })
+}
+
+/// The number of the UBI device attached on MTD device `mtd`.
+fn device(mtd: u32) -> Result<Option<u32>> {
+    for node in nodes()? {
+        if node.volume.is_none() && number(&node.path, "mtd_num")? == u64::from(mtd) {
+            return Ok(Some(node.device));
+        }
+    }
+    Ok(None)
+}
+
+fn attached(mtd: u32) -> Result<u32> {
+    device(mtd)?.ok_or_else(|| HalError::Unavailable(format!("no UBI device on mtd{mtd}")))
+}
+
+pub(crate) fn attach(mtd: u32) -> Result<()> {
+    if device(mtd)?.is_some() {
+        return Ok(());
+    }
+    let ctrl = open_ro(Path::new(CTRL), 0).map_err(|e| HalError::io(CTRL, e))?;
+    let mut req = UbiAttachReq {
+        ubi_num: UBI_DEV_NUM_AUTO,
+        mtd_num: mtd as i32,
+        ..Default::default()
+    };
+    ioctl(ctrl.as_raw_fd(), UBI_IOCATT, &mut req)
+        .map_err(|e| HalError::io(format!("attach mtd{mtd}"), e))?;
+    Ok(())
+}
+
+pub(crate) fn detach(mtd: u32) -> Result<()> {
+    let Some(device) = device(mtd)? else {
+        return Ok(());
+    };
+    let ctrl = open_ro(Path::new(CTRL), 0).map_err(|e| HalError::io(CTRL, e))?;
+    let mut num = device as i32;
+    ioctl(ctrl.as_raw_fd(), UBI_IOCDET, &mut num)
+        .map_err(|e| HalError::io(format!("detach ubi{device}"), e))?;
+    Ok(())
+}
+
+pub(crate) fn volumes(mtd: u32) -> Result<Vec<UbiVolumeInfo>> {
+    let device = attached(mtd)?;
+    let mut vols = nodes()?
+        .into_iter()
+        .filter(|n| n.device == device)
+        .filter_map(|n| Some(info(n.volume?, &n.path)))
+        .collect::<Result<Vec<_>>>()?;
+    vols.sort_by_key(|v| v.id);
+    Ok(vols)
+}
+
+pub(crate) fn create_volume(
+    mtd: u32,
+    id: u32,
+    name: &str,
+    size: Option<u64>,
+    is_static: bool,
+) -> Result<()> {
+    let device = attached(mtd)?;
+    let bytes = match size {
+        Some(b) => b,
+        None => {
+            let dir = Path::new(SYSFS).join(format!("ubi{device}"));
+            number(&dir, "avail_eraseblocks")? * number(&dir, "eraseblock_size")?
+        }
+    };
+    if name.len() > UBI_MAX_VOLUME_NAME {
+        return Err(HalError::Invalid(format!(
+            "UBI volume name {name} is longer than {UBI_MAX_VOLUME_NAME} bytes"
+        )));
+    }
+    let mut req = UbiMkvolReq {
+        vol_id: i32::try_from(id)
+            .map_err(|_| HalError::Invalid(format!("UBI volume id {id} is too large")))?,
+        alignment: 1,
+        bytes: i64::try_from(bytes)
+            .map_err(|_| HalError::Invalid(format!("{bytes} bytes is too large")))?,
+        vol_type: if is_static {
+            UBI_STATIC_VOLUME
+        } else {
+            UBI_DYNAMIC_VOLUME
+        },
+        flags: 0,
+        name_len: name.len() as i16,
+        padding2: [0; 4],
+        name: [0; UBI_MAX_VOLUME_NAME + 1],
+    };
+    req.name[..name.len()].copy_from_slice(name.as_bytes());
+    let path = PathBuf::from(format!("/dev/ubi{device}"));
+    let dev = open_ro(&path, 0).map_err(|e| HalError::io(path.display().to_string(), e))?;
+    ioctl(dev.as_raw_fd(), UBI_IOCMKVOL, &mut req)
+        .map_err(|e| HalError::io(format!("create UBI volume {name}"), e))?;
+    Ok(())
+}
+
+/// Finds the volume named `name` among the attached UBI devices: its
+/// `ubiX_Y` node and its info.
+fn find(name: &str) -> Result<(String, UbiVolumeInfo)> {
+    for node in nodes()? {
+        let Some(id) = node.volume else { continue };
+        if read(&node.path, "name").ok().as_deref() == Some(name) {
+            return Ok((format!("ubi{}_{id}", node.device), info(id, &node.path)?));
+        }
+    }
+    Err(HalError::Unavailable(format!("no UBI volume named {name}")))
 }
 
 pub(crate) fn open(name: &str) -> Result<Box<dyn UbiVolume>> {

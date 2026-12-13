@@ -14,6 +14,7 @@ use semver::Version;
 use sha2::{Digest, Sha256};
 
 use super::state::BootState;
+use super::ubi::{self, rootfs};
 use super::{Boot, Running};
 use crate::error::{Result, UpdateError};
 use crate::flash::{self, OnBlockFailure};
@@ -61,14 +62,16 @@ struct Plan {
 /// Reads a package from `reader` and checks every image's size and
 /// SHA-256.  With `write`, a firmware package goes into the slot that
 /// [`target`] picks, which the boot state marks invalid first, and is read
-/// back; nothing commits the slot.  `model` is the phone's model, as packages
-/// name it.
+/// back; nothing commits the slot.  With `dry_run` too, the root file
+/// system is left out, and UBI is left alone.  `model` is the phone's
+/// model, as packages name it.
 pub(crate) fn read(
     mtd: &mut dyn Mtd,
     running: &Running,
     model: &'static str,
     reader: impl Read,
     write: bool,
+    dry_run: bool,
     phase: &mut dyn FnMut(UpdatePhase),
 ) -> Result<Package> {
     let mut install = Install {
@@ -76,6 +79,7 @@ pub(crate) fn read(
         running,
         model,
         write,
+        dry_run,
         phase,
         failure: None,
         plan: None,
@@ -263,16 +267,13 @@ fn role(image: &Image) -> Result<Role> {
     }
 }
 
-/// The partition or volume a slotted target names in `slot`.
-fn slotted(name: &str, slot: Slot) -> String {
-    format!("{name}_{}", slot.name())
-}
-
 struct Install<'a, 'p> {
     mtd: &'a mut dyn Mtd,
     running: &'a Running,
     model: &'static str,
     write: bool,
+    /// Leave the root file system and UBI alone.
+    dry_run: bool,
     phase: &'p mut dyn FnMut(UpdatePhase),
     /// Why the read stopped, when a check or a write stopped it.
     failure: Option<UpdateError>,
@@ -321,16 +322,7 @@ impl Install<'_, '_> {
                 Role::Kernel => self.capacity(slot.partition().name)?,
                 Role::Recovery if self.writes_recovery() => self.capacity(RECOVERY.name)?,
                 Role::Recovery | Role::Loader => continue,
-                Role::Rootfs => {
-                    let vol = self.mtd.ubi_volume(&slotted("rootfs", slot))?;
-                    if !vol.info().is_static {
-                        return Err(UpdateError::Layout(format!(
-                            "{} is not a static volume",
-                            vol.info().name
-                        )));
-                    }
-                    vol.info().size
-                }
+                Role::Rootfs => self.rootfs_room(slot)?,
             };
             if size > room {
                 return Err(UpdateError::Layout(format!(
@@ -354,6 +346,28 @@ impl Install<'_, '_> {
         Ok(())
     }
 
+    /// Outside a slot, nothing attached UBI at boot: a write attaches it,
+    /// formatting `ubi` unless it holds the layout's volumes, and a check
+    /// leaves it alone, as does a dry run.
+    fn rootfs_room(&mut self, slot: Slot) -> Result<u64> {
+        let volume = rootfs(slot);
+        let from_slot = self.running.boot.slot().is_some();
+        if self.dry_run || !(self.write || from_slot) {
+            return Ok(volume.bytes().expect("a root volume's size"));
+        }
+        if !from_slot {
+            ubi::prepare(self.mtd, self.phase)?;
+        }
+        let vol = self.mtd.ubi_volume(volume.name)?;
+        if !vol.info().is_static {
+            return Err(UpdateError::Layout(format!(
+                "{} is not a static volume",
+                vol.info().name
+            )));
+        }
+        Ok(vol.info().size)
+    }
+
     fn capacity(&mut self, name: &str) -> Result<u64> {
         Ok(flash::capacity(self.mtd.open(name)?.as_mut())?.0)
     }
@@ -368,7 +382,7 @@ impl Install<'_, '_> {
             return Ok(());
         }
         if role == Role::Rootfs {
-            if self.write {
+            if self.write && !self.dry_run {
                 self.write_volume(image, data)?;
             }
             return Ok(());
@@ -429,8 +443,8 @@ impl Install<'_, '_> {
     }
 
     fn write_volume(&mut self, image: &Image, data: &mut ImageReader<'_>) -> Result<()> {
-        let name = slotted("rootfs", self.slot.expect("checked"));
-        let mut vol = self.mtd.ubi_volume(&name)?;
+        let name = rootfs(self.slot.expect("checked")).name;
+        let mut vol = self.mtd.ubi_volume(name)?;
         (self.phase)(UpdatePhase::WritingRootfs { percent: 0 });
         vol.start_update(image.size)?;
         let mut buf = vec![0; CHUNK];
@@ -447,7 +461,7 @@ impl Install<'_, '_> {
             });
         }
         self.written.push(Written {
-            name,
+            name: name.into(),
             volume: true,
             size: image.size,
             sha256: image.sha256.clone(),

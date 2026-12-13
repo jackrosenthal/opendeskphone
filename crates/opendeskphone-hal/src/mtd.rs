@@ -37,6 +37,7 @@ pub trait MtdPartition: Send {
 /// One UBI volume.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UbiVolumeInfo {
+    pub id: u32,
     pub name: String,
     /// Bytes reserved for the volume: its logical erase blocks times their
     /// usable size.
@@ -64,6 +65,34 @@ pub trait Mtd: Send {
     /// Opens a UBI volume by name.
     fn ubi_volume(&mut self, name: &str) -> Result<Box<dyn UbiVolume>> {
         Err(HalError::Unavailable(format!("no UBI volume named {name}")))
+    }
+    /// Attaches the partition named `partition` as a UBI device, which UBI
+    /// formats when every block is erased.  Succeeds when a UBI device on
+    /// the partition is attached already.
+    fn ubi_attach(&mut self, partition: &str) -> Result<()> {
+        Err(HalError::Unavailable(format!("UBI on {partition}")))
+    }
+    /// Detaches the UBI device on the partition, if one is attached.
+    fn ubi_detach(&mut self, partition: &str) -> Result<()> {
+        Err(HalError::Unavailable(format!("UBI on {partition}")))
+    }
+    /// The volumes of the UBI device attached on the partition.
+    fn ubi_volumes(&mut self, partition: &str) -> Result<Vec<UbiVolumeInfo>> {
+        Err(HalError::Unavailable(format!("UBI on {partition}")))
+    }
+    /// Creates a volume of at least `size` bytes, or of every free logical
+    /// erase block for `None`, on the UBI device attached on the
+    /// partition, with the id `id`.
+    fn ubi_create_volume(
+        &mut self,
+        partition: &str,
+        id: u32,
+        name: &str,
+        size: Option<u64>,
+        is_static: bool,
+    ) -> Result<()> {
+        let _ = (id, name, size, is_static);
+        Err(HalError::Unavailable(format!("UBI on {partition}")))
     }
 }
 

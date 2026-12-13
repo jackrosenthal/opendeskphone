@@ -100,6 +100,13 @@ impl PhoneMtd {
         }
         Ok(oob)
     }
+
+    fn find(&self, name: &str) -> Result<MtdInfo> {
+        self.partitions()?
+            .into_iter()
+            .find(|p| p.name == name)
+            .ok_or_else(|| HalError::Unavailable(format!("no MTD partition named {name}")))
+    }
 }
 
 /// [`PhoneMtd::raw_oob`].
@@ -157,11 +164,7 @@ impl Mtd for PhoneMtd {
     }
 
     fn open(&mut self, name: &str) -> Result<Box<dyn MtdPartition>> {
-        let mut info = self
-            .partitions()?
-            .into_iter()
-            .find(|p| p.name == name)
-            .ok_or_else(|| HalError::Unavailable(format!("no MTD partition named {name}")))?;
+        let mut info = self.find(name)?;
         let path = PathBuf::from(format!("/dev/mtd{}", info.index));
         let file = open_rw(&path, 0).map_err(|e| HalError::io(path.display().to_string(), e))?;
         let mut u = MtdInfoUser::default();
@@ -175,6 +178,29 @@ impl Mtd for PhoneMtd {
 
     fn ubi_volume(&mut self, name: &str) -> Result<Box<dyn UbiVolume>> {
         super::ubi::open(name)
+    }
+
+    fn ubi_attach(&mut self, partition: &str) -> Result<()> {
+        super::ubi::attach(self.find(partition)?.index)
+    }
+
+    fn ubi_detach(&mut self, partition: &str) -> Result<()> {
+        super::ubi::detach(self.find(partition)?.index)
+    }
+
+    fn ubi_volumes(&mut self, partition: &str) -> Result<Vec<UbiVolumeInfo>> {
+        super::ubi::volumes(self.find(partition)?.index)
+    }
+
+    fn ubi_create_volume(
+        &mut self,
+        partition: &str,
+        id: u32,
+        name: &str,
+        size: Option<u64>,
+        is_static: bool,
+    ) -> Result<()> {
+        super::ubi::create_volume(self.find(partition)?.index, id, name, size, is_static)
     }
 }
 

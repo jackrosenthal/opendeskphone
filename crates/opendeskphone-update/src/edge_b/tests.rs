@@ -3,19 +3,20 @@ use std::io::Cursor;
 use std::rc::Rc;
 
 use odp_edge_b_boot::image::uimage::{self, HEADER_LEN, Header};
-use odp_edge_b_boot::layout::{BLOCK, BOOTENV, LOADER, RECOVERY};
+use odp_edge_b_boot::layout::{BLOCK, BOOTENV, KERNEL_A, LOADER, RECOVERY, UBI, UBI_LEB};
 use odp_edge_b_boot::{Env, Slot, block0, policy, store};
-use opendeskphone_hal::Mtd;
+use opendeskphone_hal::{Mtd, UbiVolumeInfo};
 use opendeskphone_ota::proto::{self, Version};
 use opendeskphone_ota::{Input, Target as OtaTarget};
 use opendeskphone_state::Model;
 
 use super::*;
-use crate::install::{Target, Updater};
+use crate::install::{Options, Target, Updater};
 use crate::memnand::{self, MemNand};
 use opendeskphone_hal::MtdFlash;
 
 const GOOD_A: &str = "root=/dev/ubiblock0_0 odp.slot=a odp.boot=good odp.loader=3.3.0";
+const RECOVERY_BOOT: &str = "odp.boot=recovery odp.loader=3.3.0";
 
 fn version(major: u32, minor: u32, patch: u32) -> Version {
     Version {
@@ -423,6 +424,94 @@ fn repair_saves_what_the_loader_reads() {
     let mut blank = memnand::edge_b();
     repair(&mut blank).unwrap();
     assert_eq!(get_env(&mut blank), policy::default_env());
+}
+
+#[test]
+fn ubi_is_formatted_unless_it_holds_the_layout() {
+    let layout = memnand::edge_b().ubi_volumes(UBI.name).unwrap();
+    let stock = phone();
+    stock.stock_ubi(b"stock firmware");
+    stock.fail_erases(UBI.name, 1);
+    let other = phone();
+    other.set_ubi_volumes(vec![UbiVolumeInfo {
+        id: 0,
+        name: "rootfs".into(),
+        size: 100 * u64::from(UBI_LEB),
+        is_static: false,
+    }]);
+    let small = phone();
+    let mut vols = layout.clone();
+    vols[1].size -= u64::from(UBI_LEB);
+    small.set_ubi_volumes(vols);
+    for (what, mut nand, formats) in [
+        ("the layout", phone(), false),
+        ("stock data", stock.clone(), true),
+        ("other volumes", other, true),
+        ("a small root volume", small, true),
+    ] {
+        nand.ubi_detach(UBI.name).unwrap();
+        let erases = nand.erases(UBI.name);
+        assert_eq!(
+            ubi::prepare(&mut nand, &mut |_| {}).unwrap(),
+            formats,
+            "{what}"
+        );
+        assert_eq!(nand.erases(UBI.name) > erases, formats, "{what}");
+        assert_eq!(nand.ubi_volumes(UBI.name).unwrap(), layout, "{what}");
+    }
+    assert!(stock.is_bad(UBI.name, 1));
+}
+
+#[test]
+fn recovery_installs_over_stock_firmware() {
+    let dir = tempfile::tempdir().unwrap();
+    let i = images();
+    let mut nand = phone();
+    nand.stock_ubi(b"stock firmware");
+    updater(&mut nand, RECOVERY_BOOT, dir.path())
+        .install_eff_file(Cursor::new(firmware(&i)))
+        .unwrap();
+    assert_eq!(nand.volume("rootfs_b"), Some(i.rootfs.clone()));
+}
+
+#[test]
+fn a_dry_run_leaves_ubi_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let i = images();
+    let dry_run = || Options {
+        dry_run: true,
+        ..Default::default()
+    };
+    let mut nand = phone();
+    put_env(&mut nand, &Env::new());
+    nand.stock_ubi(b"stock firmware");
+    let ubi = nand.contents(UBI.name);
+    let done = updater(&mut nand, RECOVERY_BOOT, dir.path())
+        .options(dry_run())
+        .install_eff(&firmware(&i)[..])
+        .unwrap();
+    let Target::Slot {
+        slot: Bank::A,
+        written,
+    } = done.target
+    else {
+        panic!("{:?}", done.target);
+    };
+    let names: Vec<_> = written.iter().map(|w| w.name.as_str()).collect();
+    assert_eq!(names, [KERNEL_A.name]);
+    assert_eq!(start(&nand, KERNEL_A.name, i.kernel.len()), i.kernel);
+    assert_eq!(
+        policy::version(&get_env(&mut nand), Slot::A),
+        Some(&b"3.4.0"[..])
+    );
+    assert_eq!(nand.contents(UBI.name), ubi);
+    assert!(!nand.ubi_attached());
+
+    let e = Updater::new(&mut nand, Model::D60, "", dir.path())
+        .options(dry_run())
+        .install_eff(&firmware(&i)[..])
+        .unwrap_err();
+    assert!(matches!(e, UpdateError::Refused(_)), "{e}");
 }
 
 /// A block 0 of the device's shape holding `loader`.

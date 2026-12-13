@@ -9,14 +9,16 @@
 //!
 //! | Step | Action | If power is cut |
 //! | --- | --- | --- |
-//! | 1 | Check the manifest: the model, every target, every size, and `min_loader`; from a slot, refuse while `odp_slot` is on trial | The running slot boots |
+//! | 1 | Check the manifest: the model, every target, every size, and `min_loader`; from a slot, refuse while `odp_slot` is on trial; from recovery or an XMODEM boot, attach `ubi`, formatting it unless it holds the layout's volumes | The running slot boots |
 //! | 2 | Pick slot t; save `odp_<t>=` | The running slot boots |
 //! | 3 | Write the kernel to `kernel_t`, the root file system to volume `rootfs_t` in one volume update, and `recovery` from a confirmed slot when its bytes differ | The running slot boots |
 //! | 4 | Read each image back and compare its SHA-256 | The running slot boots |
 //! | 5 | Save `odp_<t>=<version>`, `odp_slot=t`, `upgrade_available=1`, and `bootcount=0` | Slot t boots on trial |
 //!
 //! [`confirm`] ends the trial once Open Desk Phone is healthy; the loader
-//! rolls back a trial that does not confirm.
+//! rolls back a trial that does not confirm.  A dry run
+//! ([`crate::install::Options::dry_run`]) leaves out the root file system
+//! and UBI.
 
 mod boot;
 mod loader;
@@ -24,6 +26,7 @@ mod package;
 mod state;
 #[cfg(test)]
 mod tests;
+mod ubi;
 
 use std::io::Read;
 
@@ -67,17 +70,18 @@ pub const fn slot(bank: Bank) -> Slot {
 }
 
 /// Reads a package and, with `write`, puts a firmware package's images in
-/// their slot (steps 1 to 4).  Returns the package's version and where its
-/// images go.
+/// their slot (steps 1 to 4), all but the root file system with `dry_run`.
+/// Returns the package's version and where its images go.
 pub(crate) fn stage(
     mtd: &mut dyn Mtd,
     running: &Running,
     model: Model,
     reader: impl Read,
     write: bool,
+    dry_run: bool,
     phase: &mut dyn FnMut(UpdatePhase),
 ) -> Result<(String, Target)> {
-    match package::read(mtd, running, model.name(), reader, write, phase)? {
+    match package::read(mtd, running, model.name(), reader, write, dry_run, phase)? {
         Package::Firmware {
             slot,
             version,

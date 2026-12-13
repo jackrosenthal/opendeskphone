@@ -1,6 +1,7 @@
 //! The flash layouts of the tests: small D-series partitions, and the
-//! Edge B's partitions with the device's geometry.
+//! Edge B's partitions with the device's geometry and a UBI device on `ubi`.
 
+use opendeskphone_hal::UbiVolumeInfo;
 pub use opendeskphone_hal::memnand::MemNand;
 
 pub const PAGE: u32 = 512;
@@ -19,23 +20,39 @@ pub const PARTS: [(&str, u32); 9] = [
     ("userdata", 1),
 ];
 
+/// The Edge B's UBI device's logical erase blocks with UBI's default
+/// reserves; the `ubi` partition here has fewer blocks.
+const EDGE_B_UBI_LEBS: u64 = 816;
+
 pub fn new() -> MemNand {
-    MemNand::with_layout(PAGE, BLOCK, &PARTS, &[])
+    MemNand::with_layout(PAGE, BLOCK, &PARTS, Vec::new())
 }
 
-/// Fewer blocks in each partition, and the root file system volumes in
-/// place of `ubi`.
+/// Fewer blocks in each partition.  `ubi` holds the layout's UBI device,
+/// attached.
 pub fn edge_b() -> MemNand {
     use odp_edge_b_boot::layout::{
-        BLOCK, BOOTENV, FACTORY, KERNEL_A, KERNEL_B, LOADER, PAGE, RECOVERY,
+        BLOCK, BOOTENV, FACTORY, KERNEL_A, KERNEL_B, LOADER, PAGE, RECOVERY, UBI, UBI_LEB, VOLUMES,
     };
     let parts = [
         (LOADER.name, 2),
         (FACTORY.name, 1),
+        (UBI.name, 4),
         (BOOTENV.name, 8),
         (KERNEL_A.name, 6),
         (KERNEL_B.name, 6),
         (RECOVERY.name, 6),
     ];
-    MemNand::with_layout(PAGE, BLOCK, &parts, &[("rootfs_a", 6), ("rootfs_b", 6)])
+    let leb = u64::from(UBI_LEB);
+    let fixed: u64 = VOLUMES.iter().filter_map(|v| v.bytes()).sum();
+    let vols = VOLUMES
+        .iter()
+        .map(|v| UbiVolumeInfo {
+            id: v.id,
+            name: v.name.into(),
+            size: v.bytes().unwrap_or(EDGE_B_UBI_LEBS * leb - fixed),
+            is_static: v.is_static,
+        })
+        .collect();
+    MemNand::with_layout(PAGE, BLOCK, &parts, vols).with_ubi(UBI.name, leb, EDGE_B_UBI_LEBS)
 }

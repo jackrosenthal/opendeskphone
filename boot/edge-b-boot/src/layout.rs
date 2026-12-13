@@ -79,6 +79,60 @@ pub const PARTITIONS: [Partition; 8] = [
     LOADER, RESERVED, FACTORY, UBI, BOOTENV, KERNEL_A, KERNEL_B, RECOVERY,
 ];
 
+/// The usable bytes of a logical erase block of the UBI device in [`UBI`]:
+/// a block less UBI's two headers, a page each.
+pub const UBI_LEB: u32 = BLOCK - 2 * PAGE;
+
+/// A volume of the UBI device in [`UBI`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Volume {
+    pub id: u32,
+    pub name: &'static str,
+    /// Logical erase blocks; `None` for every block the other volumes
+    /// leave.
+    pub lebs: Option<u32>,
+    pub is_static: bool,
+}
+
+impl Volume {
+    /// The bytes reserved for the volume; `None` for the rest of the
+    /// device.
+    pub const fn bytes(&self) -> Option<u64> {
+        match self.lebs {
+            Some(n) => Some(n as u64 * UBI_LEB as u64),
+            None => None,
+        }
+    }
+}
+
+/// Slot A's root file system.
+pub const ROOTFS_A: Volume = Volume {
+    id: 0,
+    name: "rootfs_a",
+    lebs: Some(331),
+    is_static: true,
+};
+
+/// Slot B's root file system.
+pub const ROOTFS_B: Volume = Volume {
+    id: 1,
+    name: "rootfs_b",
+    lebs: Some(331),
+    is_static: true,
+};
+
+/// UBIFS for nvdata: 154 logical erase blocks with UBI's default reserves
+/// and no bad blocks.
+pub const DATA: Volume = Volume {
+    id: 2,
+    name: "data",
+    lebs: None,
+    is_static: false,
+};
+
+/// In id order.
+pub const VOLUMES: [Volume; 3] = [ROOTFS_A, ROOTFS_B, DATA];
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -77,6 +77,10 @@ pub struct Options {
     /// Go ahead even if the bank that stays is not bootable by boot2's
     /// rules (for recovery work from a RAM boot).
     pub allow_unbootable_other: bool,
+    /// The Edge B recovery's dry run: only the partitions after `ubi` are
+    /// written, and the root file system is checked but not written.
+    /// Refused on other phones.
+    pub dry_run: bool,
 }
 
 /// A finished installation: the image is what the next boot starts.
@@ -310,6 +314,11 @@ impl<'a> Updater<'a> {
     /// The update lock, and the refusal while an installed image is on
     /// trial.  Nothing is written.
     fn begin(&mut self) -> Result<UpdateLock> {
+        if self.options.dry_run && self.edge_b.as_ref().is_none_or(|r| r.boot.slot().is_some()) {
+            return Err(UpdateError::Refused(
+                "a dry run is for the Edge B's recovery".into(),
+            ));
+        }
         if self.model.family() == Family::EdgeB {
             if self.edge_b.is_none() {
                 return Err(UpdateError::Refused(
@@ -526,6 +535,7 @@ impl<'a> Updater<'a> {
             self.model,
             reader,
             write,
+            self.options.dry_run,
             &mut |p| reporter.phase(p),
         )?;
         if let Some(s) = &self.reporter.store {
