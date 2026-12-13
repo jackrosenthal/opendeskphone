@@ -453,19 +453,48 @@ fn kernel_mac(name: &str) -> Option<MacAddr> {
 fn plain_config(ctx: &Context, mac: Option<MacAddr>) -> NetConfig {
     let mut cfg = NetConfig::new(ctx.model.name(), &crate::stock_version(), mac);
     cfg.pc_port = PcPort::Disabled;
+    edge_b_ifaces(&mut cfg, ctx.model);
     // Development and emulator use: `dphone.lan=<interface>` on the kernel
     // command line names a plain Ethernet interface to use in place of the
     // switch (no conduit, no PC jack).
-    let cmdline = std::fs::read_to_string("/proc/cmdline").unwrap_or_default();
-    if let Some(name) = cmdline
-        .split_ascii_whitespace()
-        .find_map(|w| w.strip_prefix("dphone.lan="))
-    {
+    if let Some(name) = dev_lan() {
         cfg.ifaces.conduit = None;
         cfg.ifaces.pc = None;
-        cfg.ifaces.lan = name.to_string();
+        cfg.ifaces.lan = name;
     }
     cfg
+}
+
+/// `dphone.lan=<interface>` from the kernel command line.
+fn dev_lan() -> Option<String> {
+    let cmdline = std::fs::read_to_string("/proc/cmdline").unwrap_or_default();
+    cmdline
+        .split_ascii_whitespace()
+        .find_map(|w| w.strip_prefix("dphone.lan="))
+        .map(str::to_string)
+}
+
+/// The Edge B's switch ports are `lan1` and `lan2`, and which jack is which
+/// is not known.  The B10's and B20's switch adds no tags: every frame is
+/// on `eth0`, and the switch forwards between the jacks by itself.  The
+/// B30's switch tags frames, so `lan1` is taken for the LAN jack and
+/// `lan2` for the PC jack, and the plain configuration bridges them, so
+/// that the phone is reached on either jack.
+fn edge_b_ifaces(cfg: &mut NetConfig, model: crate::model::Model) {
+    use crate::model::Model;
+    match model {
+        Model::B10 | Model::B20 => {
+            cfg.ifaces.conduit = None;
+            cfg.ifaces.lan = "eth0".into();
+            cfg.ifaces.pc = None;
+        }
+        Model::B30 => {
+            cfg.ifaces.lan = "lan1".into();
+            cfg.ifaces.pc = Some("lan2".into());
+            cfg.pc_port = PcPort::Bridged;
+        }
+        _ => {}
+    }
 }
 
 /// The configured network: the merged phone configuration mapped onto the
@@ -834,7 +863,7 @@ async fn run(
             }
         }
     };
-    if wanted.ifaces.conduit.is_none() {
+    if dev_lan().is_some() {
         warn!(
             "net: using interface {} in place of the switch (dphone.lan= on the command line)",
             wanted.ifaces.lan
