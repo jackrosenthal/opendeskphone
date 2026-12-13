@@ -3616,6 +3616,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "odp-atomic64"
+version = "3.4.0"
+
+[[package]]
 name = "odp-boot0"
 version = "3.4.0"
 dependencies = [
@@ -3821,6 +3825,7 @@ dependencies = [
  "libc",
  "log",
  "md-5",
+ "odp-atomic64",
  "odp-edge-b-boot",
  "opendeskphone-apps",
  "opendeskphone-bt",

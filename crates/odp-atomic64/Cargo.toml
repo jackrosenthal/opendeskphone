@@ -1,0 +1,8 @@
+[package]
+name = "odp-atomic64"
+description = "Open Desk Phone: the 64-bit atomic functions that LLVM calls on ARMv5 Linux, over the kernel's __kuser_cmpxchg64 (no_std)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false

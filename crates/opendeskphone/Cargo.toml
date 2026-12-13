@@ -95,6 +95,11 @@ buffa = { version = "0.9", default-features = false, features = ["std"] }
 rustls-pki-types = { version = "1", features = ["std"] }
 opendeskphone-web-auth = { path = "../opendeskphone-web-auth" }
 
+# The Edge B series' target, armv5te-odp-linux-musleabi (targets/), whose
+# 64-bit atomics are calls to this crate.
+[target.'cfg(target_vendor = "odp")'.dependencies]
+odp-atomic64 = { path = "../odp-atomic64" }
+
 [dev-dependencies]
 test-inputs = { path = "../test-inputs" }
 # The in-process DPMA server of opendeskphone-dpma's tests
@@ -133,3 +138,6 @@ required-features = ["netns-tests"]
 name = "staticaddr"
 harness = false
 required-features = ["netns-tests"]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_vendor, values("odp"))'] }

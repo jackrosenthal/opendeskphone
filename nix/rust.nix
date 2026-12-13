@@ -41,6 +41,31 @@ rec {
   armv5teTarget = "armv5te-unknown-linux-musleabi";
   armv5teEnv = muslEnv armv5teTarget "arm926ej-s";
 
+  # The Edge B's firmware binary is built for
+  # targets/armv5te-odp-linux-musleabi.json: the same target with 64-bit
+  # atomics, which wasmtime's epochs need.  LLVM makes each a call to a
+  # `__sync_*_8` function, from crates/odp-atomic64.  The target has no
+  # prebuilt standard library: build-std builds it from the toolchain's
+  # rust-src, whose dependencies are vendored next to the workspace's
+  # (`stdCargoLock`), and a stable toolchain allows build-std only with
+  # RUSTC_BOOTSTRAP.  musl's objects and libraries are the stock target's.
+  edgeBTarget = "armv5te-odp-linux-musleabi";
+  edgeBEnv =
+    let
+      env = muslEnv edgeBTarget "arm926ej-s";
+      rustflags = "CARGO_TARGET_ARMV5TE_ODP_LINUX_MUSLEABI_RUSTFLAGS";
+    in
+    env
+    // {
+      CARGO_BUILD_TARGET = "${../targets}/${edgeBTarget}.json";
+      ${rustflags} =
+        "${env.${rustflags}} -L native=${rustToolchain}/lib/rustlib/${armv5teTarget}/lib/self-contained";
+      RUSTC_BOOTSTRAP = "1";
+      CARGO_UNSTABLE_BUILD_STD = "std panic_abort";
+      CARGO_UNSTABLE_JSON_TARGET_SPEC = "true";
+    };
+  stdCargoLock = "${rustToolchain}/lib/rustlib/src/rust/library/Cargo.lock";
+
   targetEnvs = {
     ${armTarget} = armEnv;
     ${armv7Target} = armv7Env;

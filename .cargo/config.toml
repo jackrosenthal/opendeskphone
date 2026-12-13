@@ -14,3 +14,11 @@ rustflags = ["-C", "target-cpu=cortex-a9", "-C", "target-feature=+crt-static", "
 [target.armv5te-unknown-linux-musleabi]
 linker = "rust-lld"
 rustflags = ["-C", "target-cpu=arm926ej-s", "-C", "target-feature=+crt-static", "-C", "link-self-contained=yes"]
+
+# The same, with 64-bit atomics (targets/armv5te-odp-linux-musleabi.json):
+# the Edge B's firmware binary.  A build for it also needs
+# `-L native=<the self-contained directory of armv5te-unknown-linux-musleabi>`
+# (docs/src/content/docs/dev-guide/building.md).
+[target.armv5te-odp-linux-musleabi]
+linker = "rust-lld"
+rustflags = ["-C", "target-cpu=arm926ej-s", "-C", "target-feature=+crt-static", "-C", "link-self-contained=yes"]

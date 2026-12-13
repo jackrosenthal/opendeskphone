@@ -84,11 +84,14 @@ let
 
   # args.cargoExtraArgs selects the packages; the same selection is used for
   # the dependency layer so that feature unification matches.
+  # args.depsArgs, if any, are more arguments for the dependency layer only.
   twoStage =
     args:
     let
-      full = common // args;
-      cargoArtifacts = craneLib.buildDepsOnly (full // { pname = "${args.pname}-deps"; });
+      full = common // removeAttrs args [ "depsArgs" ];
+      cargoArtifacts = craneLib.buildDepsOnly (
+        full // { pname = "${args.pname}-deps"; } // args.depsArgs or { }
+      );
     in
     {
       deps = cargoArtifacts;
@@ -120,12 +123,13 @@ let
     preBuild = "mkdir -p web && ln -s ${webDist} web/dist";
   };
   # A binary without the touch skin, as the D40 thru D70 and the Edge B
-  # series take, for the processor of `env`.
+  # series take, built with `args`: the processor's environment, and for
+  # the Edge B, the standard library's dependencies (rust.nix).
   keypadPhone =
-    pname: env:
+    pname: args:
     twoStage (
       phoneArgs
-      // env
+      // args
       // {
         inherit pname;
         cargoExtraArgs = "--locked -p opendeskphone --no-default-features --features web";
@@ -138,7 +142,21 @@ let
       }
     );
   phone = keypadPhone "opendeskphone" rust.armEnv;
-  phoneEdgeB = keypadPhone "opendeskphone-edge-b" rust.armv5teEnv;
+  phoneEdgeB = keypadPhone "opendeskphone-edge-b" (
+    rust.edgeBEnv
+    // {
+      cargoVendorDir = craneLib.vendorMultipleCargoDeps {
+        inherit (craneLib.findCargoFiles src) cargoConfigs;
+        cargoLockList = [
+          (root + "/Cargo.lock")
+          rust.stdCargoLock
+        ];
+      };
+      # The dependency layer links no binary: the standard library's 64-bit
+      # atomics need crates/odp-atomic64, which is a dummy there.
+      depsArgs.cargoBuildCommand = "cargoWithProfile build --lib";
+    }
+  );
   phoneD80 = twoStage (
     phoneArgs
     // rust.armv7Env
@@ -198,7 +216,8 @@ let
   );
 
   # The Edge B's recovery: `/init` of its recovery image, with the compact
-  # frontend.  It is built as the Edge B's firmware binary is.
+  # frontend.  It is built for the stock ARMv5TE target: it runs no apps,
+  # so it needs no 64-bit atomics.
   edgeBRecovery = twoStage (
     {
       pname = "opendeskphone-edge-b-recovery";

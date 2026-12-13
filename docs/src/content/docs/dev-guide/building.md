@@ -224,7 +224,26 @@ The Nix build guards against that.  The touch skin's icon data begins with a mar
 
 `.#opendeskphone-d80` is built for `armv7-unknown-linux-musleabihf`, and so are the shell and the utilities in the D80's image (`brush-d80`, `coreutils-d80`, and `sed-d80`).  The image build fails if a program in an image is built for the other family's processor.
 
-The Edge B series takes the build without the touch skin, compiled for `armv5te-unknown-linux-musleabi`: `.#opendeskphone-edge-b`.
+The Edge B series takes the build without the touch skin, compiled for `armv5te-odp-linux-musleabi`: `.#opendeskphone-edge-b`.
+
+`armv5te-odp-linux-musleabi` is a target of this repository, `targets/armv5te-odp-linux-musleabi.json`: Rust's `armv5te-unknown-linux-musleabi` with 64-bit atomics, which Wasmtime needs to stop an app at its time limit.  The Edge B's ARM926EJ-S has no 64-bit atomic instructions, so LLVM calls a function for each 64-bit atomic operation, and `crates/odp-atomic64` provides those functions over the kernel's `__kuser_cmpxchg64` helper.  The target has no prebuilt standard library, so cargo builds one from the toolchain's `rust-src` (`-Zbuild-std`).  Building the standard library and reading a target file are unstable cargo features, which the stable toolchain allows with `RUSTC_BOOTSTRAP=1`.  The `-L` flag finds musl's startup objects and C library, which come with the stock target:
+
+```sh
+export RUSTC_BOOTSTRAP=1
+export CARGO_TARGET_ARMV5TE_ODP_LINUX_MUSLEABI_RUSTFLAGS="-L native=$(rustc --print sysroot)/lib/rustlib/armv5te-unknown-linux-musleabi/lib/self-contained"
+cargo build --release -p opendeskphone --no-default-features --features web \
+  --target targets/armv5te-odp-linux-musleabi.json -Zjson-target-spec -Zbuild-std=std,panic_abort
+```
+
+With the same environment, `qemu-arm` runs the tests of those functions:
+
+```sh
+CARGO_TARGET_ARMV5TE_ODP_LINUX_MUSLEABI_RUNNER="qemu-arm -cpu arm926" \
+  cargo test --release -p odp-atomic64 \
+  --target targets/armv5te-odp-linux-musleabi.json -Zjson-target-spec -Zbuild-std=std,panic_abort
+```
+
+The Edge B's shell and utilities are built for `armv5te-unknown-linux-musleabi`.
 
 ### Web frontend
 
