@@ -43,6 +43,7 @@ opendeskphone-hal = { path = "../opendeskphone-hal" }
 opendeskphone-bt = { path = "../opendeskphone-bt" }
 opendeskphone-net = { path = "../opendeskphone-net" }
 opendeskphone-update = { path = "../opendeskphone-update" }
+odp-edge-b-boot = { path = "../../boot/edge-b-boot" }
 opendeskphone-ctrl = { path = "../opendeskphone-ctrl" }
 eff = { path = "../eff" }
 opendeskphone-sip = { path = "../opendeskphone-sip", features = ["config"] }

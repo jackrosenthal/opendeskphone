@@ -3,6 +3,8 @@
 use std::fmt;
 use std::str::FromStr;
 
+use odp_edge_b_boot::layout::{FACTORY, MFD_MODEL, MFD_MODEL_LEN};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Model {
     D40,
@@ -128,32 +130,15 @@ pub fn model_from_compatible(compatible: &[u8]) -> Option<Model> {
         .and_then(|v| v.parse().ok())
 }
 
-/// Where an Edge B's model string is in its `factory` partition.
-const EDGE_B_MFD_MODEL: u64 = 0x64;
-
-/// Model from the bytes at [`EDGE_B_MFD_MODEL`] of an Edge B's `factory`
-/// partition: a model string such as `MJ1P`, ended by a NUL.
-pub fn model_from_edge_b_mfd(field: &[u8]) -> Option<Model> {
-    let end = field
-        .iter()
-        .position(|b| !b.is_ascii_alphanumeric())
-        .unwrap_or(field.len());
-    let name = std::str::from_utf8(&field[..end]).ok()?;
-    opendeskphone_state::Model::from_edge_b_mfd(name)?
-        .name()
-        .parse()
-        .ok()
-}
-
-/// The bytes at [`EDGE_B_MFD_MODEL`] of the `factory` partition, on a phone
-/// that has one.
-fn read_edge_b_mfd() -> Option<[u8; 16]> {
+/// The manufacturing data model field of the `factory` partition, on a
+/// phone that has one.
+fn read_edge_b_mfd() -> Option<[u8; MFD_MODEL_LEN]> {
     use std::os::unix::fs::FileExt;
     let proc_mtd = std::fs::read_to_string("/proc/mtd").ok()?;
-    let index = opendeskphone_ctrl::boot::mtd_index(&proc_mtd, "factory")?;
-    let mut field = [0; 16];
+    let index = opendeskphone_ctrl::boot::mtd_index(&proc_mtd, FACTORY.name)?;
+    let mut field = [0; MFD_MODEL_LEN];
     std::fs::File::open(format!("/dev/mtd{index}"))
-        .and_then(|f| f.read_exact_at(&mut field, EDGE_B_MFD_MODEL))
+        .and_then(|f| f.read_exact_at(&mut field, MFD_MODEL.into()))
         .ok()?;
     Some(field)
 }
@@ -189,10 +174,11 @@ pub fn decide(cmdline: Option<Model>, devicetree: Option<Model>) -> Option<Detec
 pub fn detect() -> Option<Detected> {
     let cmdline = std::fs::read_to_string("/proc/cmdline").ok();
     let compat = std::fs::read("/proc/device-tree/compatible").ok();
-    let record = cmdline
-        .as_deref()
-        .and_then(model_from_cmdline)
-        .or_else(|| read_edge_b_mfd().and_then(|f| model_from_edge_b_mfd(&f)));
+    let record = cmdline.as_deref().and_then(model_from_cmdline).or_else(|| {
+        read_edge_b_mfd()
+            .and_then(|f| opendeskphone_state::Model::from_edge_b_mfd(&f))
+            .and_then(|m| m.name().parse().ok())
+    });
     decide(record, compat.as_deref().and_then(model_from_compatible))
 }
 
@@ -214,13 +200,6 @@ mod tests {
         assert_eq!(model_from_compatible(b"brcm,bcm11107\0"), None);
         let c = b"poly,edge-b20\0dspg,dvf9918\0dspg,dvf99\0";
         assert_eq!(model_from_compatible(c), Some(Model::B20));
-    }
-
-    #[test]
-    fn edge_b_mfd() {
-        assert_eq!(model_from_edge_b_mfd(b"MJ1P\0\xff\xff"), Some(Model::B20));
-        assert_eq!(model_from_edge_b_mfd(b"MJ2G"), Some(Model::B30));
-        assert_eq!(model_from_edge_b_mfd(b"\xff\xff\xff\xff"), None);
     }
 
     #[test]

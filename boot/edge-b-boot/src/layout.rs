@@ -34,6 +34,11 @@ pub const FACTORY: Partition = Partition {
     size: MIB,
 };
 
+/// The model field of the manufacturing data at the start of [`FACTORY`]:
+/// text, padded with NULs, such as `MJ1`.
+pub const MFD_MODEL: u32 = 0x64;
+pub const MFD_MODEL_LEN: usize = 16;
+
 pub const UBI: Partition = Partition {
     name: "ubi",
     offset: 0x040_0000,

@@ -3806,6 +3806,7 @@ dependencies = [
  "libc",
  "log",
  "md-5",
+ "odp-edge-b-boot",
  "opendeskphone-apps",
  "opendeskphone-bt",
  "opendeskphone-commands",

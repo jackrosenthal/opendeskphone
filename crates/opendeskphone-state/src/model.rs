@@ -170,14 +170,18 @@ impl Model {
         tail.parse().ok()
     }
 
-    /// The model an Edge B's manufacturing data names, by the string at
-    /// offset 0x64 of its `factory` partition.  MJ1G is a gigabit board
-    /// with the B30's name.
-    pub fn from_edge_b_mfd(model: &str) -> Option<Model> {
-        match model {
-            "MJ1" => Some(Model::B10),
-            "MJ1P" => Some(Model::B20),
-            "MJ1G" | "MJ2G" => Some(Model::B30),
+    /// The model an Edge B's manufacturing data names, by its model field: a
+    /// name such as `MJ1P`, ended by the first byte that is no ASCII letter
+    /// or digit.  MJ1G is a gigabit board with the B30's name.
+    pub fn from_edge_b_mfd(field: &[u8]) -> Option<Model> {
+        let end = field
+            .iter()
+            .position(|b| !b.is_ascii_alphanumeric())
+            .unwrap_or(field.len());
+        match &field[..end] {
+            b"MJ1" => Some(Model::B10),
+            b"MJ1P" => Some(Model::B20),
+            b"MJ1G" | b"MJ2G" => Some(Model::B30),
             _ => None,
         }
     }
@@ -516,11 +520,12 @@ mod tests {
 
     #[test]
     fn edge_b_mfd() {
-        assert_eq!(Model::from_edge_b_mfd("MJ1"), Some(Model::B10));
-        assert_eq!(Model::from_edge_b_mfd("MJ1P"), Some(Model::B20));
-        assert_eq!(Model::from_edge_b_mfd("MJ1G"), Some(Model::B30));
-        assert_eq!(Model::from_edge_b_mfd("MJ2G"), Some(Model::B30));
-        assert_eq!(Model::from_edge_b_mfd("MJ2"), None);
+        assert_eq!(Model::from_edge_b_mfd(b"MJ1"), Some(Model::B10));
+        assert_eq!(Model::from_edge_b_mfd(b"MJ1P\0\xff\xff"), Some(Model::B20));
+        assert_eq!(Model::from_edge_b_mfd(b"MJ1G\0"), Some(Model::B30));
+        assert_eq!(Model::from_edge_b_mfd(b"MJ2G"), Some(Model::B30));
+        assert_eq!(Model::from_edge_b_mfd(b"MJ2"), None);
+        assert_eq!(Model::from_edge_b_mfd(b"\xff\xff\xff\xff"), None);
     }
 
     #[test]
