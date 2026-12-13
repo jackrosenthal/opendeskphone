@@ -1,10 +1,12 @@
 //! An in-memory NAND for tests: small geometry, bad blocks, failing blocks,
-//! and power cuts that leave the interrupted erase or write half done.
+//! and power cuts that leave the interrupted erase or write half done.  The
+//! Edge B layout ([`MemNand::edge_b`]) has the device's geometry and UBI
+//! volumes.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
-use opendeskphone_hal::{HalError, Mtd, MtdInfo, MtdPartition, Result};
+use opendeskphone_hal::{HalError, Mtd, MtdInfo, MtdPartition, Result, UbiVolume, UbiVolumeInfo};
 
 pub const PAGE: u32 = 512;
 pub const BLOCK: u32 = 4096;
@@ -29,8 +31,19 @@ struct Part {
     erases: Vec<u32>,
 }
 
+/// A static UBI volume.
+struct Vol {
+    info: UbiVolumeInfo,
+    data: Vec<u8>,
+    /// Bytes an update still expects; reads fail until it is done.
+    pending: Option<u64>,
+}
+
 struct Inner {
+    page: u32,
+    block: u32,
     parts: Vec<Part>,
+    vols: Vec<Vol>,
     /// Erase/write/mark operations performed so far.
     ops: u64,
     /// Power fails during this operation (0-based).
@@ -39,6 +52,8 @@ struct Inner {
     rng: u64,
     /// (partition, block): programs here flip a bit.
     corrupt_writes: HashSet<(String, usize)>,
+    /// (partition, block): this many more programs here flip a bit.
+    corrupt_next: HashMap<(String, usize), u32>,
     /// (partition, block): erases here fail.
     failing_erases: HashSet<(String, usize)>,
 }
@@ -74,32 +89,77 @@ pub struct MemNand(Arc<Mutex<Inner>>);
 
 impl MemNand {
     pub fn new() -> Self {
-        let parts = PARTS
+        Self::with_layout(PAGE, BLOCK, &PARTS, &[])
+    }
+
+    /// The Edge B's partitions with the device's geometry, fewer blocks in
+    /// each, and the root file system volumes in place of `ubi`.
+    pub fn edge_b() -> Self {
+        use odp_edge_b_boot::layout::{
+            BLOCK, BOOTENV, FACTORY, KERNEL_A, KERNEL_B, LOADER, PAGE, RECOVERY,
+        };
+        let parts = [
+            (LOADER.name, 2),
+            (FACTORY.name, 1),
+            (BOOTENV.name, 8),
+            (KERNEL_A.name, 6),
+            (KERNEL_B.name, 6),
+            (RECOVERY.name, 6),
+        ];
+        Self::with_layout(PAGE, BLOCK, &parts, &[("rootfs_a", 6), ("rootfs_b", 6)])
+    }
+
+    /// `parts` and `vols` are names and sizes in blocks.
+    fn with_layout(page: u32, block: u32, parts: &[(&str, u32)], vols: &[(&str, u32)]) -> Self {
+        let parts = parts
             .iter()
             .enumerate()
             .map(|(i, (name, blocks))| Part {
                 info: MtdInfo {
                     name: name.to_string(),
                     index: i as u32,
-                    size: (*blocks * BLOCK) as u64,
-                    erase_size: BLOCK,
-                    write_size: PAGE,
+                    size: (*blocks * block) as u64,
+                    erase_size: block,
+                    write_size: page,
                     oob_size: 16,
                 },
-                data: vec![0xff; (*blocks * BLOCK) as usize],
+                data: vec![0xff; (*blocks * block) as usize],
                 bad: vec![false; *blocks as usize],
                 erases: vec![0; *blocks as usize],
             })
             .collect();
+        let vols = vols
+            .iter()
+            .map(|(name, blocks)| Vol {
+                info: UbiVolumeInfo {
+                    name: name.to_string(),
+                    size: (*blocks * block) as u64,
+                    is_static: true,
+                },
+                data: Vec::new(),
+                pending: None,
+            })
+            .collect();
         MemNand(Arc::new(Mutex::new(Inner {
+            page,
+            block,
             parts,
+            vols,
             ops: 0,
             cut_at: None,
             dead: false,
             rng: 0x9e37_79b9_7f4a_7c15,
             corrupt_writes: HashSet::new(),
+            corrupt_next: HashMap::new(),
             failing_erases: HashSet::new(),
         })))
+    }
+
+    /// A volume's data; `None` while an update is unfinished.
+    pub fn volume(&self, name: &str) -> Option<Vec<u8>> {
+        let g = self.0.lock().unwrap();
+        let v = g.vols.iter().find(|v| v.info.name == name).expect("volume");
+        v.pending.is_none().then(|| v.data.clone())
     }
 
     fn with<R>(&self, name: &str, f: impl FnOnce(&mut Part) -> R) -> R {
@@ -136,12 +196,27 @@ impl MemNand {
     }
     /// An independent flash with the same contents and bad blocks.
     pub fn clone_contents(&self) -> MemNand {
-        let copy = MemNand::new();
         let g = self.0.lock().unwrap();
+        let blocks = |size: u64| (size / g.block as u64) as u32;
+        let parts: Vec<_> = g
+            .parts
+            .iter()
+            .map(|p| (p.info.name.as_str(), blocks(p.info.size)))
+            .collect();
+        let vols: Vec<_> = g
+            .vols
+            .iter()
+            .map(|v| (v.info.name.as_str(), blocks(v.info.size)))
+            .collect();
+        let copy = MemNand::with_layout(g.page, g.block, &parts, &vols);
         let mut c = copy.0.lock().unwrap();
         for (to, from) in c.parts.iter_mut().zip(&g.parts) {
             to.data.clone_from(&from.data);
             to.bad.clone_from(&from.bad);
+        }
+        for (to, from) in c.vols.iter_mut().zip(&g.vols) {
+            to.data.clone_from(&from.data);
+            to.pending = from.pending;
         }
         drop(c);
         copy
@@ -161,6 +236,13 @@ impl MemNand {
             .unwrap()
             .corrupt_writes
             .insert((name.to_string(), block));
+    }
+    pub fn corrupt_next_writes(&self, name: &str, block: usize, n: u32) {
+        self.0
+            .lock()
+            .unwrap()
+            .corrupt_next
+            .insert((name.to_string(), block), n);
     }
     pub fn fail_erases(&self, name: &str, block: usize) {
         self.0
@@ -213,6 +295,78 @@ impl Mtd for MemNand {
             info: p.info.clone(),
         }))
     }
+    fn ubi_volume(&mut self, name: &str) -> Result<Box<dyn UbiVolume>> {
+        let g = self.0.lock().unwrap();
+        let (idx, v) = g
+            .vols
+            .iter()
+            .enumerate()
+            .find(|(_, v)| v.info.name == name)
+            .ok_or_else(|| HalError::Unavailable(format!("no UBI volume named {name}")))?;
+        Ok(Box::new(MemVol {
+            nand: self.clone(),
+            idx,
+            info: v.info.clone(),
+        }))
+    }
+}
+
+struct MemVol {
+    nand: MemNand,
+    idx: usize,
+    info: UbiVolumeInfo,
+}
+
+impl UbiVolume for MemVol {
+    fn info(&self) -> &UbiVolumeInfo {
+        &self.info
+    }
+
+    fn start_update(&mut self, len: u64) -> Result<()> {
+        let mut g = self.nand.0.lock().unwrap();
+        if g.step()? {
+            g.vols[self.idx].pending = Some(len);
+            return Err(off());
+        }
+        if len > self.info.size {
+            return Err(HalError::Invalid(format!("{len} bytes do not fit")));
+        }
+        let v = &mut g.vols[self.idx];
+        v.data.clear();
+        v.pending = (len > 0).then_some(len);
+        Ok(())
+    }
+
+    fn write(&mut self, data: &[u8]) -> Result<()> {
+        let mut g = self.nand.0.lock().unwrap();
+        if g.step()? {
+            return Err(off());
+        }
+        let v = &mut g.vols[self.idx];
+        let left = v
+            .pending
+            .ok_or_else(|| HalError::Invalid("no update is running".into()))?;
+        if data.len() as u64 > left {
+            return Err(HalError::Invalid("more data than the update".into()));
+        }
+        v.data.extend_from_slice(data);
+        v.pending = Some(left - data.len() as u64).filter(|&n| n > 0);
+        Ok(())
+    }
+
+    fn read(&mut self, offset: u64, buf: &mut [u8]) -> Result<()> {
+        let g = self.nand.0.lock().unwrap();
+        if g.dead {
+            return Err(off());
+        }
+        let v = &g.vols[self.idx];
+        let end = offset as usize + buf.len();
+        if v.pending.is_some() || end > v.data.len() {
+            return Err(HalError::io("read", std::io::Error::other("unreadable")));
+        }
+        buf.copy_from_slice(&v.data[offset as usize..end]);
+        Ok(())
+    }
 }
 
 struct MemPart {
@@ -231,21 +385,25 @@ impl MtdPartition for MemPart {
         if g.dead {
             return Err(off());
         }
-        Ok(g.parts[self.idx].bad[(offset / BLOCK as u64) as usize])
+        Ok(g.parts[self.idx].bad[(offset / g.block as u64) as usize])
     }
 
     fn erase(&mut self, offset: u64) -> Result<()> {
-        assert_eq!(offset % BLOCK as u64, 0, "erase must be block aligned");
+        assert_eq!(
+            offset % self.info.erase_size as u64,
+            0,
+            "erase must be block aligned"
+        );
         let mut g = self.nand.0.lock().unwrap();
         let cut = g.step()?;
-        let block = (offset / BLOCK as u64) as usize;
+        let block = (offset / g.block as u64) as usize;
         if g.parts[self.idx].bad[block] {
             return Err(HalError::BadBlock(offset));
         }
         if g.failing_erases.contains(&(self.info.name.clone(), block)) {
             return Err(HalError::io("erase", std::io::Error::other("erase failed")));
         }
-        let range = offset as usize..offset as usize + BLOCK as usize;
+        let range = offset as usize..offset as usize + g.block as usize;
         if cut {
             // Half-erased: bits drift toward 1.
             for i in range {
@@ -273,7 +431,11 @@ impl MtdPartition for MemPart {
     }
 
     fn write(&mut self, offset: u64, data: &[u8]) -> Result<()> {
-        assert_eq!(offset % PAGE as u64, 0, "write must be page aligned");
+        assert_eq!(
+            offset % self.info.write_size as u64,
+            0,
+            "write must be page aligned"
+        );
         let mut g = self.nand.0.lock().unwrap();
         let cut = g.step()?;
         let start = offset as usize;
@@ -281,34 +443,42 @@ impl MtdPartition for MemPart {
             start + data.len() <= g.parts[self.idx].data.len(),
             "write past the end"
         );
-        let first = start / BLOCK as usize;
-        let last = (start + data.len().max(1) - 1) / BLOCK as usize;
+        let first = start / g.block as usize;
+        let last = (start + data.len().max(1) - 1) / g.block as usize;
         if (first..=last).any(|b| g.parts[self.idx].bad[b]) {
             return Err(HalError::BadBlock(offset));
         }
-        let pages = data.len().div_ceil(PAGE as usize);
+        let pages = data.len().div_ceil(g.page as usize);
         let (whole, torn) = if cut {
             let k = (g.rnd() % pages.max(1) as u64) as usize;
             (k, true)
         } else {
             (pages, false)
         };
-        let whole_len = (whole * PAGE as usize).min(data.len());
+        let whole_len = (whole * g.page as usize).min(data.len());
         for (i, d) in data[..whole_len].iter().enumerate() {
             // NAND programming only clears bits.
             g.parts[self.idx].data[start + i] &= *d;
         }
         if torn {
-            let end = (whole_len + PAGE as usize).min(data.len());
+            let end = (whole_len + g.page as usize).min(data.len());
             for (i, d) in data[..end].iter().enumerate().skip(whole_len) {
                 let r = g.rnd() as u8;
                 g.parts[self.idx].data[start + i] &= *d | r;
             }
             return Err(off());
         }
-        if !data.is_empty()
-            && (first..=last).any(|b| g.corrupt_writes.contains(&(self.info.name.clone(), b)))
-        {
+        let name = self.info.name.clone();
+        let mut corrupt = (first..=last).any(|b| g.corrupt_writes.contains(&(name.clone(), b)));
+        for b in first..=last {
+            if let Some(n) = g.corrupt_next.get_mut(&(name.clone(), b))
+                && *n > 0
+            {
+                *n -= 1;
+                corrupt = true;
+            }
+        }
+        if !data.is_empty() && corrupt {
             g.parts[self.idx].data[start] ^= 0x10;
         }
         Ok(())
@@ -317,7 +487,8 @@ impl MtdPartition for MemPart {
     fn mark_bad(&mut self, offset: u64) -> Result<()> {
         let mut g = self.nand.0.lock().unwrap();
         g.step()?;
-        g.parts[self.idx].bad[(offset / BLOCK as u64) as usize] = true;
+        let block = (offset / g.block as u64) as usize;
+        g.parts[self.idx].bad[block] = true;
         Ok(())
     }
 }

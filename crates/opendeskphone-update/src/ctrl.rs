@@ -36,7 +36,7 @@ pub const fn replication_for(family: Family) -> Replication {
 }
 
 /// An MTD partition as `opendeskphone-ctrl` sees flash.
-struct Part<'a>(&'a mut dyn MtdPartition);
+pub(crate) struct Part<'a>(pub(crate) &'a mut dyn MtdPartition);
 
 impl Flash for Part<'_> {
     type Error = HalError;

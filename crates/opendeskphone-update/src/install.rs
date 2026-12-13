@@ -55,6 +55,7 @@ use opendeskphone_state::{Model, Store, Update, UpdatePhase};
 use crate::bank::{self, Bank};
 use crate::boot2;
 use crate::ctrl::{self, CTRL_PART};
+use crate::edge_b;
 use crate::error::{Result, UpdateError};
 use crate::flash::{self, OnBlockFailure};
 use crate::lock::{self, UpdateLock};
@@ -113,6 +114,13 @@ pub enum Target {
         /// Bad blocks skipped in the kernel and root partitions.
         bad_blocks: (u32, u32),
     },
+    /// An Edge B slot, read back; FirmwareService's bank A or B.
+    Slot {
+        slot: Bank,
+        written: Vec<edge_b::Written>,
+    },
+    /// An Edge B loader, for block 0.
+    Loader { loader: Vec<u8> },
     /// The D80's recovery, which installs the package at the next restart.
     Recovery {
         /// The recovery partition was written (it had another recovery).
@@ -127,6 +135,8 @@ impl std::fmt::Display for Target {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Target::Bank { bank, .. } => write!(f, "in bank {bank:?}"),
+            Target::Slot { slot, .. } => write!(f, "in slot {slot:?}"),
+            Target::Loader { .. } => f.write_str("in block 0"),
             Target::Recovery { .. } => f.write_str("for the recovery"),
         }
     }
@@ -184,6 +194,28 @@ pub fn is_stock_version(version: &str) -> bool {
 
 type ProgressFn<'a> = Box<dyn FnMut(&UpdatePhase) + 'a>;
 
+/// Where progress goes.
+struct Reporter<'a> {
+    store: Option<Store>,
+    progress: Option<ProgressFn<'a>>,
+    last: UpdatePhase,
+}
+
+impl Reporter<'_> {
+    fn phase(&mut self, phase: UpdatePhase) {
+        if phase == self.last {
+            return;
+        }
+        self.last = phase.clone();
+        if let Some(f) = &mut self.progress {
+            f(&phase);
+        }
+        if let Some(s) = &self.store {
+            s.update::<Update, _>(|u| u.phase = phase);
+        }
+    }
+}
+
 /// The updater.  One per installation.
 pub struct Updater<'a> {
     mtd: &'a mut dyn Mtd,
@@ -191,9 +223,12 @@ pub struct Updater<'a> {
     cmdline: String,
     own_dir: PathBuf,
     options: Options,
-    store: Option<Store>,
-    progress: Option<ProgressFn<'a>>,
-    last: UpdatePhase,
+    reporter: Reporter<'a>,
+    /// Set when the Edge B's loader started the kernel.
+    edge_b: Option<edge_b::Running>,
+    /// The devicetree's `compatible` list, when not the running one.
+    compatible: Option<Vec<u8>>,
+    loader_host: Option<Box<dyn edge_b::LoaderHost + 'a>>,
     #[cfg(feature = "d80")]
     places: crate::d80::Places,
 }
@@ -210,9 +245,14 @@ impl<'a> Updater<'a> {
             cmdline: cmdline.to_string(),
             own_dir: own_dir.to_path_buf(),
             options: Options::default(),
-            store: None,
-            progress: None,
-            last: UpdatePhase::Idle,
+            reporter: Reporter {
+                store: None,
+                progress: None,
+                last: UpdatePhase::Idle,
+            },
+            edge_b: edge_b::Running::from_cmdline(cmdline),
+            compatible: None,
+            loader_host: None,
             #[cfg(feature = "d80")]
             places: crate::d80::Places::for_own_dir(own_dir),
         }
@@ -232,27 +272,37 @@ impl<'a> Updater<'a> {
 
     /// Publish progress in the state store's `Update` topic.
     pub fn store(mut self, store: Store) -> Self {
-        self.store = Some(store);
+        self.reporter.store = Some(store);
         self
     }
 
     /// Also call this on every progress change.
     pub fn progress(mut self, f: impl FnMut(&UpdatePhase) + 'a) -> Self {
-        self.progress = Some(Box::new(f));
+        self.reporter.progress = Some(Box::new(f));
+        self
+    }
+
+    /// Feeds the watchdog just before an Edge B loader write erases block 0.
+    /// A loader package is refused without it.
+    pub fn watchdog(mut self, feed: impl FnMut() + 'a) -> Self {
+        self.loader_host = Some(Box::new(edge_b::ProcessHost::new(feed)));
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn loader_host(mut self, host: impl edge_b::LoaderHost + 'a) -> Self {
+        self.loader_host = Some(Box::new(host));
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn compatible(mut self, compatible: &[u8]) -> Self {
+        self.compatible = Some(compatible.to_vec());
         self
     }
 
     fn phase(&mut self, phase: UpdatePhase) {
-        if phase == self.last {
-            return;
-        }
-        self.last = phase.clone();
-        if let Some(f) = &mut self.progress {
-            f(&phase);
-        }
-        if let Some(s) = &self.store {
-            s.update::<Update, _>(|u| u.phase = phase);
-        }
+        self.reporter.phase(phase);
     }
 
     fn finished<T>(&mut self, result: Result<T>, done: UpdatePhase) -> Result<T> {
@@ -269,6 +319,9 @@ impl<'a> Updater<'a> {
     /// The update lock, and the refusal while an installed image is on
     /// trial.  Nothing is written.
     fn begin(&mut self) -> Result<UpdateLock> {
+        if self.edge_b.is_some() {
+            return lock::acquire(&self.own_dir);
+        }
         if self.model.is_touch() {
             if !cfg!(feature = "d80") {
                 return Err(UpdateError::Refused(D80_NOT_HERE.into()));
@@ -305,6 +358,10 @@ impl<'a> Updater<'a> {
     pub fn install_eff<R: Read>(&mut self, reader: R) -> Result<Installed> {
         let result = (|| {
             let _lock = self.begin()?;
+            if self.edge_b.is_some() {
+                let staged = self.edge_b_stage(reader, true)?;
+                return self.edge_b_commit(&staged, false);
+            }
             #[cfg(feature = "d80")]
             if self.model.is_touch() {
                 return self.leave_for_recovery(reader);
@@ -321,6 +378,12 @@ impl<'a> Updater<'a> {
         let result = (|| {
             let _lock = self.begin()?;
             file.seek(SeekFrom::Start(0))?;
+            if self.edge_b.is_some() {
+                self.edge_b_stage(&mut file, false)?;
+                file.seek(SeekFrom::Start(0))?;
+                let staged = self.edge_b_stage(&mut file, true)?;
+                return self.edge_b_commit(&staged, false);
+            }
             // A D80's package is checked in full before it is left.
             #[cfg(feature = "d80")]
             if self.model.is_touch() {
@@ -342,6 +405,9 @@ impl<'a> Updater<'a> {
     pub fn stage_eff<R: Read>(&mut self, reader: R) -> Result<Staged> {
         let result = (|| {
             let _lock = self.begin()?;
+            if self.edge_b.is_some() {
+                return self.edge_b_stage(reader, true);
+            }
             #[cfg(feature = "d80")]
             if self.model.is_touch() {
                 return self.stage_for_recovery(reader);
@@ -359,6 +425,7 @@ impl<'a> Updater<'a> {
         let result = (|| {
             let _lock = self.begin()?;
             match staged.target {
+                Target::Slot { .. } | Target::Loader { .. } => self.edge_b_commit(staged, true),
                 #[cfg(feature = "d80")]
                 Target::Recovery { package_len, .. } => {
                     self.commit_for_recovery(staged, package_len)
@@ -380,7 +447,7 @@ impl<'a> Updater<'a> {
 
     /// What an image says it is, for the state store and the log.
     fn note_incoming(&self, model: &str, version: &str, is_stock: bool) {
-        if let Some(s) = &self.store {
+        if let Some(s) = &self.reporter.store {
             s.update::<Update, _>(|u| {
                 u.incoming_version = version.to_string();
                 u.incoming_is_stock = is_stock;
@@ -445,6 +512,54 @@ impl<'a> Updater<'a> {
             staged.is_stock,
             left,
         ))
+    }
+
+    fn edge_b_stage<R: Read>(&mut self, reader: R, write: bool) -> Result<Staged> {
+        let running = self.edge_b.clone().expect("an Edge B");
+        self.phase(UpdatePhase::Checking);
+        let compatible = match &self.compatible {
+            Some(c) => c.clone(),
+            None => std::fs::read(edge_b::COMPATIBLE).unwrap_or_default(),
+        };
+        let reporter = &mut self.reporter;
+        let (version, target) = edge_b::stage(
+            &mut *self.mtd,
+            &running,
+            &compatible,
+            reader,
+            write,
+            &mut |p| reporter.phase(p),
+        )?;
+        if let Some(s) = &self.reporter.store {
+            s.update::<Update, _>(|u| {
+                u.incoming_version = version.clone();
+                u.incoming_is_stock = false;
+            });
+        }
+        Ok(Staged {
+            version,
+            is_stock: false,
+            target,
+        })
+    }
+
+    fn edge_b_commit(&mut self, staged: &Staged, reverify: bool) -> Result<Installed> {
+        let running = self.edge_b.clone().expect("an Edge B");
+        let reporter = &mut self.reporter;
+        edge_b::commit(
+            &mut *self.mtd,
+            &running,
+            &staged.version,
+            &staged.target,
+            reverify,
+            self.loader_host.as_deref_mut(),
+            &mut |p| reporter.phase(p),
+        )?;
+        Ok(Installed {
+            version: staged.version.clone(),
+            is_stock: false,
+            target: staged.target.clone(),
+        })
     }
 
     fn stage<R: Read>(&mut self, reader: R) -> Result<Staged> {

@@ -4279,10 +4279,14 @@ dependencies = [
  "eff",
  "libc",
  "log",
+ "odp-edge-b-boot",
  "opendeskphone-ctrl",
  "opendeskphone-hal",
+ "opendeskphone-ota",
  "opendeskphone-recovery",
  "opendeskphone-state",
+ "semver",
+ "sha2 0.11.2",
  "tempfile",
 ]
 

@@ -488,6 +488,16 @@ fn install(source: &Source, options: Options) -> Result<(), String> {
             }
             crate::outln!("'dphone reboot' to boot it");
         }
+        Target::Slot { slot, .. } => {
+            crate::outln!(
+                "installed version {} into slot {slot:?}; it boots on trial at the next restart",
+                installed.version,
+            );
+            crate::outln!("'dphone reboot' to boot it");
+        }
+        Target::Loader { .. } => {
+            crate::outln!("installed loader {} in block 0", installed.version);
+        }
         Target::Recovery {
             recovery_written,
             package_len,

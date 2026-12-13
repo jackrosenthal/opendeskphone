@@ -1,0 +1,109 @@
+//! The boot state in `bootenv`, as Linux reads and saves it.
+
+use odp_edge_b_boot::layout::BOOTENV;
+use odp_edge_b_boot::{Env, Loaded, SaveError, policy, store};
+use opendeskphone_hal::{Mtd, MtdPartition};
+use opendeskphone_state::{Store, TrialBoot, Update};
+
+use super::{Boot, Running, bank};
+use crate::ctrl::Part;
+use crate::error::{Result, UpdateError};
+
+pub(crate) struct BootState {
+    part: Box<dyn MtdPartition>,
+    loaded: Loaded,
+}
+
+impl BootState {
+    pub(crate) fn open(mtd: &mut dyn Mtd) -> Result<BootState> {
+        let mut part = mtd.open(BOOTENV.name)?;
+        let loaded = store::load(&mut Part(part.as_mut()));
+        Ok(BootState { part, loaded })
+    }
+
+    /// The current environment; empty when neither copy is valid.
+    pub(crate) fn env(&self) -> Env {
+        self.loaded.env.clone().unwrap_or_default()
+    }
+
+    /// Saves `env`.  A block that fails to erase, program, or read back is
+    /// marked bad, and the save moves to the next good block of the copy's
+    /// range, where the loader looks next.
+    pub(crate) fn save(&mut self, env: &Env) -> Result<()> {
+        loop {
+            let mut flash = Part(self.part.as_mut());
+            let block = store::next_block(&mut flash, &self.loaded)?;
+            let e = match store::save(&mut flash, &mut self.loaded, env) {
+                Ok(()) => return Ok(()),
+                Err(SaveError::NoGoodBlock) => {
+                    return Err(UpdateError::Layout(format!(
+                        "{}: no good block left for the boot state",
+                        BOOTENV.name
+                    )));
+                }
+                Err(SaveError::Flash(e)) => UpdateError::Hal(e),
+                Err(SaveError::Mismatch) => UpdateError::Verify(format!(
+                    "{}: the boot state does not read back",
+                    BOOTENV.name
+                )),
+            };
+            let Some(off) = block else { return Err(e) };
+            log::warn!("{}: {e}; marking the block at {off:#x} bad", BOOTENV.name);
+            self.part.mark_bad(off).map_err(|_| e)?;
+        }
+    }
+}
+
+/// Ends the trial of the running slot, once Open Desk Phone is healthy.
+/// Returns whether a trial ended: `false` unless the running slot is the
+/// one on trial.
+pub fn confirm(mtd: &mut dyn Mtd, running: &Running) -> Result<bool> {
+    let Boot::Trial(slot) = running.boot else {
+        return Ok(false);
+    };
+    let mut state = BootState::open(mtd)?;
+    let mut env = state.env();
+    if !policy::on_trial(&env) || policy::confirmed(&env).other() != slot {
+        return Ok(false);
+    }
+    policy::confirm(&mut env);
+    state.save(&env)?;
+    log::info!("firmware update: slot {} confirmed", slot.name());
+    Ok(true)
+}
+
+/// Boots recovery once, at the next restart.
+pub fn request_recovery(mtd: &mut dyn Mtd) -> Result<()> {
+    let mut state = BootState::open(mtd)?;
+    let mut env = state.env();
+    policy::request_recovery(&mut env)
+        .map_err(|e| UpdateError::Layout(format!("{}: {e}", BOOTENV.name)))?;
+    state.save(&env)
+}
+
+/// Seeds the `Update` topic at start-up: the running slot as its bank, and
+/// the trial from the boot state.
+pub fn seed_state(store: &Store, mtd: &mut dyn Mtd, running: &Running) {
+    let env = BootState::open(mtd).map(|s| s.env()).ok();
+    let trial = match (running.boot, &env) {
+        (Boot::Trial(slot), Some(env))
+            if policy::on_trial(env) && policy::confirmed(env).other() == slot =>
+        {
+            TrialBoot::Pending {
+                boots_left: policy::trial_boots_left(env)
+                    .unwrap_or(u32::MAX)
+                    .min(u8::MAX as u32) as u8,
+            }
+        }
+        _ => match running.rollback {
+            Some(slot) => TrialBoot::RolledBack {
+                reason: format!("slot {} did not come up", slot.name()),
+            },
+            None => TrialBoot::None,
+        },
+    };
+    store.update::<Update, _>(|u| {
+        u.running_bank = running.boot.slot().map(bank);
+        u.trial = trial;
+    });
+}

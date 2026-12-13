@@ -1,0 +1,487 @@
+//! Reading an OTA package: the checks of its manifest, the slot, and the
+//! writes of its images.
+
+use std::io::Read;
+
+use odp_edge_b_boot::image::{self, HEADER_LEN, Kind};
+use odp_edge_b_boot::layout::RECOVERY;
+use odp_edge_b_boot::{Env, Slot, policy};
+use opendeskphone_hal::Mtd;
+use opendeskphone_ota::proto::{Image, Manifest};
+use opendeskphone_ota::{Handler, ImageReader, Target};
+use opendeskphone_state::UpdatePhase;
+use semver::Version;
+use sha2::{Digest, Sha256};
+
+use super::state::BootState;
+use super::{Boot, Running};
+use crate::error::{Result, UpdateError};
+use crate::flash::{self, OnBlockFailure};
+
+/// An image in flash, for the read-back.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Written {
+    /// The partition or UBI volume.
+    pub name: String,
+    pub volume: bool,
+    pub size: u64,
+    pub sha256: Vec<u8>,
+}
+
+/// A package read and checked.
+#[derive(Debug)]
+pub(crate) enum Package {
+    /// A firmware package, in `slot` and read back.
+    Firmware {
+        slot: Slot,
+        version: String,
+        written: Vec<Written>,
+    },
+    Loader {
+        version: Version,
+        loader: Vec<u8>,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Role {
+    Kernel,
+    Rootfs,
+    Recovery,
+    Loader,
+}
+
+/// What a manifest asks for.
+#[derive(Debug, PartialEq, Eq)]
+struct Plan {
+    version: Version,
+    loader: bool,
+}
+
+/// Reads a package from `reader` and checks every image's size and
+/// SHA-256.  With `write`, a firmware package goes into the slot that
+/// [`target`] picks, which the boot state marks invalid first, and is read
+/// back; nothing commits the slot.  `compatible` is the running
+/// devicetree's `compatible` list.
+pub(crate) fn read(
+    mtd: &mut dyn Mtd,
+    running: &Running,
+    compatible: &[u8],
+    reader: impl Read,
+    write: bool,
+    phase: &mut dyn FnMut(UpdatePhase),
+) -> Result<Package> {
+    let model = super::model(mtd, compatible)?;
+    let mut install = Install {
+        mtd,
+        running,
+        model,
+        write,
+        phase,
+        failure: None,
+        plan: None,
+        slot: None,
+        written: Vec::new(),
+        loader: None,
+    };
+    if let Err(e) = opendeskphone_ota::read(reader, &mut install) {
+        return Err(install.failure.take().unwrap_or(match e {
+            opendeskphone_ota::Error::Io(e) => UpdateError::Io(e),
+            opendeskphone_ota::Error::Invalid(m) => UpdateError::Image(m),
+        }));
+    }
+    let Install {
+        mtd,
+        phase,
+        plan,
+        slot,
+        written,
+        loader,
+        ..
+    } = install;
+    let plan = plan.expect("the manifest comes first");
+    if plan.loader {
+        return Ok(Package::Loader {
+            version: plan.version,
+            loader: loader.expect("a loader package's image"),
+        });
+    }
+    if write {
+        verify(mtd, &written, phase)?;
+    }
+    Ok(Package::Firmware {
+        slot: slot.expect("a firmware package's slot"),
+        version: plan.version.to_string(),
+        written,
+    })
+}
+
+/// The slot a firmware package goes to: the slot not running, or, from
+/// recovery or an XMODEM boot, the slot other than the confirmed one, or A
+/// when the confirmed slot is invalid.  Refused from a slot while
+/// `odp_slot` is on trial: the trial's slot or the only confirmed slot
+/// would be overwritten.
+pub(crate) fn target(running: &Running, env: &Env) -> Result<Slot> {
+    match running.boot.slot() {
+        Some(_) if policy::on_trial(env) => Err(UpdateError::Refused(format!(
+            "slot {} is on trial; installing now would overwrite it or the slot to return to.  \
+             Let it come up and confirm, or restart until it rolls back",
+            policy::confirmed(env).other().name()
+        ))),
+        Some(s) => Ok(s.other()),
+        None => {
+            let c = policy::confirmed(env);
+            Ok(match policy::version(env, c) {
+                Some(_) => c.other(),
+                None => Slot::A,
+            })
+        }
+    }
+}
+
+/// Reads each image back and compares its SHA-256.
+pub(crate) fn verify(
+    mtd: &mut dyn Mtd,
+    written: &[Written],
+    phase: &mut dyn FnMut(UpdatePhase),
+) -> Result<()> {
+    let total: u64 = written.iter().map(|w| w.size).sum();
+    let mut before = 0;
+    phase(UpdatePhase::Verifying { percent: 0 });
+    for w in written {
+        let mut progress = |d: u64, _| {
+            phase(UpdatePhase::Verifying {
+                percent: flash::percent(before + d, total),
+            })
+        };
+        let mut sha = Sha256::new();
+        if w.volume {
+            let mut vol = mtd.ubi_volume(&w.name)?;
+            let mut buf = vec![0; CHUNK];
+            let mut done = 0;
+            while done < w.size {
+                let n = (w.size - done).min(CHUNK as u64) as usize;
+                vol.read(done, &mut buf[..n])?;
+                sha.update(&buf[..n]);
+                done += n as u64;
+                progress(done, w.size);
+            }
+        } else {
+            let mut part = mtd.open(&w.name)?;
+            flash::read_back(part.as_mut(), w.size, true, &mut progress, |d| {
+                sha.update(d)
+            })?;
+        }
+        if sha.finalize()[..] != w.sha256[..] {
+            return Err(UpdateError::Verify(format!(
+                "{} does not read back as written",
+                w.name
+            )));
+        }
+        before += w.size;
+    }
+    Ok(())
+}
+
+/// Bytes per volume write and read.
+const CHUNK: usize = 64 * 1024;
+
+fn plan(m: &Manifest, model: &str, loader: Option<&Version>) -> Result<Plan> {
+    let v = m
+        .version
+        .as_option()
+        .ok_or_else(|| UpdateError::Image("the package has no version".into()))?;
+    let version = Version::new(v.major.into(), v.minor.into(), v.patch.into());
+    if !m.models.iter().any(|x| x.name == model) {
+        let names: Vec<_> = m.models.iter().map(|x| x.name.as_str()).collect();
+        return Err(UpdateError::WrongModel {
+            image: match names.is_empty() {
+                true => "no model".into(),
+                false => names.join(", "),
+            },
+            phone: model.into(),
+        });
+    }
+    if let Some(min) = m.min_loader.as_option() {
+        let min = Version::new(min.major.into(), min.minor.into(), min.patch.into());
+        match loader {
+            Some(l) if *l >= min => {}
+            Some(l) => {
+                return Err(UpdateError::Refused(format!(
+                    "the package needs loader {min} or later; this phone runs {l}"
+                )));
+            }
+            None => {
+                return Err(UpdateError::Refused(format!(
+                    "the package needs loader {min} or later; the running loader's version is unknown"
+                )));
+            }
+        }
+    }
+    let roles = m.images.iter().map(role).collect::<Result<Vec<_>>>()?;
+    for (i, r) in roles.iter().enumerate() {
+        if roles[..i].contains(r) {
+            return Err(UpdateError::Image(format!(
+                "{}: a second {r:?} image",
+                m.images[i].entry
+            )));
+        }
+    }
+    if roles.contains(&Role::Loader) {
+        if roles.len() > 1 {
+            return Err(UpdateError::Image(
+                "a loader package carries only the loader".into(),
+            ));
+        }
+        return Ok(Plan {
+            version,
+            loader: true,
+        });
+    }
+    for r in [Role::Kernel, Role::Rootfs] {
+        if !roles.contains(&r) {
+            return Err(UpdateError::Image(format!(
+                "the package has no {r:?} image"
+            )));
+        }
+    }
+    Ok(Plan {
+        version,
+        loader: false,
+    })
+}
+
+fn role(image: &Image) -> Result<Role> {
+    match &image.target {
+        Some(Target::Partition(p)) if p.name == "kernel" && p.slotted => Ok(Role::Kernel),
+        Some(Target::Partition(p)) if p.name == RECOVERY.name && !p.slotted => Ok(Role::Recovery),
+        Some(Target::Volume(v)) if v.name == "rootfs" && v.slotted => Ok(Role::Rootfs),
+        Some(Target::Loader(_)) => Ok(Role::Loader),
+        _ => Err(UpdateError::Image(format!(
+            "{}: a target this phone does not have",
+            image.entry
+        ))),
+    }
+}
+
+/// The partition or volume a slotted target names in `slot`.
+fn slotted(name: &str, slot: Slot) -> String {
+    format!("{name}_{}", slot.name())
+}
+
+struct Install<'a, 'p> {
+    mtd: &'a mut dyn Mtd,
+    running: &'a Running,
+    model: &'static str,
+    write: bool,
+    phase: &'p mut dyn FnMut(UpdatePhase),
+    /// Why the read stopped, when a check or a write stopped it.
+    failure: Option<UpdateError>,
+    plan: Option<Plan>,
+    slot: Option<Slot>,
+    written: Vec<Written>,
+    loader: Option<Vec<u8>>,
+}
+
+impl Install<'_, '_> {
+    fn fail<T>(&mut self, r: Result<T>) -> std::result::Result<T, opendeskphone_ota::Error> {
+        r.map_err(|e| {
+            let m = e.to_string();
+            self.failure = Some(e);
+            opendeskphone_ota::Error::Invalid(m)
+        })
+    }
+
+    /// Recovery has one copy, so only a confirmed slot, which still boots
+    /// should the write be cut, rewrites it.
+    fn writes_recovery(&self) -> bool {
+        matches!(self.running.boot, Boot::Good(_))
+    }
+
+    fn check(&mut self, m: &Manifest) -> Result<()> {
+        let plan = plan(m, self.model, self.running.loader.as_ref())?;
+        if plan.loader {
+            if let Some(i) = m.images.first()
+                && i.size > u64::from(odp_edge_b_boot::layout::BLOCK)
+            {
+                return Err(UpdateError::Layout(format!(
+                    "the loader is {} bytes; block 0 holds {}",
+                    i.size,
+                    odp_edge_b_boot::layout::BLOCK
+                )));
+            }
+            self.plan = Some(plan);
+            return Ok(());
+        }
+        let mut state = BootState::open(self.mtd)?;
+        let mut env = state.env();
+        let slot = target(self.running, &env)?;
+        for image in &m.images {
+            let (name, size) = (image.entry.as_str(), image.size);
+            let room = match role(image)? {
+                Role::Kernel => self.capacity(slot.partition().name)?,
+                Role::Recovery if self.writes_recovery() => self.capacity(RECOVERY.name)?,
+                Role::Recovery | Role::Loader => continue,
+                Role::Rootfs => {
+                    let vol = self.mtd.ubi_volume(&slotted("rootfs", slot))?;
+                    if !vol.info().is_static {
+                        return Err(UpdateError::Layout(format!(
+                            "{} is not a static volume",
+                            vol.info().name
+                        )));
+                    }
+                    vol.info().size
+                }
+            };
+            if size > room {
+                return Err(UpdateError::Layout(format!(
+                    "{name} is {size} bytes; slot {} holds {room}",
+                    slot.name()
+                )));
+            }
+        }
+        log::info!(
+            "firmware update: {} {} into slot {}",
+            self.model,
+            plan.version,
+            slot.name()
+        );
+        if self.write {
+            policy::invalidate(&mut env, slot);
+            state.save(&env)?;
+        }
+        self.slot = Some(slot);
+        self.plan = Some(plan);
+        Ok(())
+    }
+
+    fn capacity(&mut self, name: &str) -> Result<u64> {
+        Ok(flash::capacity(self.mtd.open(name)?.as_mut())?.0)
+    }
+
+    fn image(&mut self, image: &Image, data: &mut ImageReader<'_>) -> Result<()> {
+        let size = image.size;
+        let role = role(image)?;
+        if role == Role::Loader {
+            let mut loader = Vec::new();
+            data.read_to_end(&mut loader)?;
+            self.loader = Some(loader);
+            return Ok(());
+        }
+        if role == Role::Rootfs {
+            if self.write {
+                self.write_volume(image, data)?;
+            }
+            return Ok(());
+        }
+        let mut head = vec![0; HEADER_LEN.min(size as usize)];
+        data.read_exact(&mut head)?;
+        match image::check_header(&head, size) {
+            Ok((_, Kind::Kernel)) => {}
+            Ok(_) => {
+                return Err(UpdateError::Image(format!("{}: not a kernel", image.entry)));
+            }
+            Err(e) => return Err(UpdateError::Image(format!("{}: {e}", image.entry))),
+        }
+        if !self.write {
+            return Ok(());
+        }
+        let slot = self.slot.expect("checked");
+        let name = match role {
+            Role::Kernel => slot.partition().name,
+            _ if !self.writes_recovery() => {
+                log::info!("firmware update: {} is skipped", RECOVERY.name);
+                return Ok(());
+            }
+            _ if self.installed(RECOVERY.name, size)?[..] == image.sha256[..] => {
+                log::info!("firmware update: {} is current", RECOVERY.name);
+                return Ok(());
+            }
+            _ => RECOVERY.name,
+        };
+        let mut part = self.mtd.open(name)?;
+        let phase = &mut *self.phase;
+        phase(UpdatePhase::Erasing { percent: 0 });
+        flash::erase_all(part.as_mut(), OnBlockFailure::Fail, |d, t| {
+            phase(UpdatePhase::Erasing {
+                percent: flash::percent(d, t),
+            })
+        })?;
+        phase(UpdatePhase::WritingKernel { percent: 0 });
+        flash::program(
+            part.as_mut(),
+            &head,
+            data,
+            size,
+            OnBlockFailure::Fail,
+            |d, t| {
+                phase(UpdatePhase::WritingKernel {
+                    percent: flash::percent(d, t),
+                })
+            },
+        )?;
+        self.written.push(Written {
+            name: name.into(),
+            volume: false,
+            size,
+            sha256: image.sha256.clone(),
+        });
+        Ok(())
+    }
+
+    fn write_volume(&mut self, image: &Image, data: &mut ImageReader<'_>) -> Result<()> {
+        let name = slotted("rootfs", self.slot.expect("checked"));
+        let mut vol = self.mtd.ubi_volume(&name)?;
+        (self.phase)(UpdatePhase::WritingRootfs { percent: 0 });
+        vol.start_update(image.size)?;
+        let mut buf = vec![0; CHUNK];
+        let mut done = 0;
+        while done < image.size {
+            let n = data.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            vol.write(&buf[..n])?;
+            done += n as u64;
+            (self.phase)(UpdatePhase::WritingRootfs {
+                percent: flash::percent(done, image.size),
+            });
+        }
+        self.written.push(Written {
+            name,
+            volume: true,
+            size: image.size,
+            sha256: image.sha256.clone(),
+        });
+        Ok(())
+    }
+
+    /// The SHA-256 of the first `size` bytes in partition `name`; zeros
+    /// when they do not read.
+    fn installed(&mut self, name: &str, size: u64) -> Result<[u8; 32]> {
+        let mut part = self.mtd.open(name)?;
+        let mut sha = Sha256::new();
+        Ok(
+            match flash::read_back(part.as_mut(), size, false, |_, _| {}, |d| sha.update(d)) {
+                Ok(()) => sha.finalize().into(),
+                Err(_) => [0; 32],
+            },
+        )
+    }
+}
+
+impl Handler for Install<'_, '_> {
+    fn manifest(&mut self, m: &Manifest) -> std::result::Result<(), opendeskphone_ota::Error> {
+        let r = self.check(m);
+        self.fail(r)
+    }
+
+    fn image(
+        &mut self,
+        image: &Image,
+        data: &mut ImageReader<'_>,
+    ) -> std::result::Result<(), opendeskphone_ota::Error> {
+        let r = Install::image(self, image, data);
+        self.fail(r)
+    }
+}

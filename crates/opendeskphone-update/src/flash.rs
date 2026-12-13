@@ -193,12 +193,26 @@ pub(crate) fn readback_crc(
     part: &mut dyn MtdPartition,
     len: u64,
     expect_erased: bool,
-    mut progress: impl FnMut(u64, u64),
+    progress: impl FnMut(u64, u64),
 ) -> Result<u32> {
+    let mut crc = Crc::new();
+    read_back(part, len, expect_erased, progress, |data| crc.update(data))?;
+    Ok(crc.value())
+}
+
+/// Reads `len` image bytes back with bad-block skipping and hands them to
+/// `sink` in order.  With `expect_erased`, also requires everything after
+/// the image, to the end of the partition, to read as erased.
+pub(crate) fn read_back(
+    part: &mut dyn MtdPartition,
+    len: u64,
+    expect_erased: bool,
+    mut progress: impl FnMut(u64, u64),
+    mut sink: impl FnMut(&[u8]),
+) -> Result<()> {
     let info = part.info().clone();
     let bs = info.erase_size as usize;
     let mut buf = vec![0u8; bs];
-    let mut crc = Crc::new();
     let mut done = 0u64;
     let mut off = 0u64;
     while off + bs as u64 <= info.size {
@@ -207,7 +221,7 @@ pub(crate) fn readback_crc(
                 part.read(off, &mut buf)?;
             }
             let n = (len - done).min(bs as u64) as usize;
-            crc.update(&buf[..n]);
+            sink(&buf[..n]);
             done += n as u64;
             if expect_erased && buf[n..].iter().any(|b| *b != 0xff) {
                 return Err(UpdateError::Verify(format!(
@@ -228,7 +242,7 @@ pub(crate) fn readback_crc(
             info.name
         )));
     }
-    Ok(crc.value())
+    Ok(())
 }
 
 pub(crate) fn percent(done: u64, total: u64) -> u8 {
