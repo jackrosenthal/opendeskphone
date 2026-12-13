@@ -1614,6 +1614,16 @@ impl Ui {
         match ev {
             InputEvent::Key { key, down } => self.key(key, down, source),
             InputEvent::Hook { off_hook } => self.hook(off_hook, source),
+            InputEvent::HeadsetHook { off_hook } => {
+                // The Headset key, unless the headset is already as asked.
+                let on_headset = self
+                    .store
+                    .read::<ds::Audio, _>(|a| a.path == AudioPath::Headset);
+                if off_hook != on_headset {
+                    self.key(Key::Headset, true, source);
+                    self.key(Key::Headset, false, source);
+                }
+            }
             InputEvent::Touch { phase, x, y } => self.touch(phase, x, y, source),
         }
     }

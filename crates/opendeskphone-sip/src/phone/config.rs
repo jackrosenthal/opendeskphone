@@ -7,7 +7,9 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::net::{IpAddr, Ipv4Addr};
-use opendeskphone_state::{AccountId, Blink, Codec, FirmwareVersion, LampColor, LampState, Model};
+use opendeskphone_state::{
+    AccountId, Blink, Codec, Family, FirmwareVersion, LampColor, LampState, Model,
+};
 
 /// A BLF or rapid-dial item; with `subscribe`, a watched contact.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,26 +61,34 @@ pub enum BlfLocation {
 }
 
 /// What the message lamp shows (stock calls it the activity light and
-/// takes these from `<activity_indicator>`; the values here are those of
-/// stock's base configuration).  When several apply, the later field wins,
-/// as in stock, and the lamp is off when none does: a phone with only held
-/// calls shows `new_vm` or nothing.
+/// takes these from `<activity_indicator>`).  When several apply, the later
+/// field wins, as in stock, and the lamp is off when none does: a phone
+/// with only held calls shows `new_vm` or nothing.  `None` leaves the lamp
+/// to the fields before it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ActivityLamps {
     /// An account has new voicemail.
     pub new_vm: LampState,
     /// A call is alerting.
-    pub ringing: LampState,
+    pub ringing: Option<LampState>,
     /// A call is being dialed, is ringing at the far end, or is connected.
-    pub active: LampState,
+    pub active: Option<LampState>,
 }
 
-impl Default for ActivityLamps {
-    fn default() -> Self {
+impl ActivityLamps {
+    /// The values of the model's stock base configuration.
+    pub fn for_model(model: Model) -> Self {
+        if model.family() == Family::EdgeB {
+            return ActivityLamps {
+                new_vm: LampState::solid(LampColor::Red),
+                ringing: None,
+                active: None,
+            };
+        }
         ActivityLamps {
             new_vm: LampState::blinking(LampColor::Red, Blink::Slow),
-            ringing: LampState::blinking(LampColor::Green, Blink::Fast),
-            active: LampState::solid(LampColor::Green),
+            ringing: Some(LampState::blinking(LampColor::Green, Blink::Fast)),
+            active: Some(LampState::solid(LampColor::Green)),
         }
     }
 }
@@ -185,7 +195,7 @@ impl SipConfig {
             events: vec![("digium.incomingCall.voicemail".into(), EventAction::App)],
             blf: Vec::new(),
             page_line_keys: model == Model::D65,
-            activity: ActivityLamps::default(),
+            activity: ActivityLamps::for_model(model),
             blf_page_return_secs: 0,
             tls: TlsConfig::default(),
             udp: true,

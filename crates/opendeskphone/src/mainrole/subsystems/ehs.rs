@@ -11,6 +11,10 @@
 //! the init role runs its shell there
 //! ([`crate::paths::Paths::serial_console`]).
 //!
+//! The Edge B has no adapter port: its electronic hook switch is an input of
+//! the hardware layer, and its UART is the console's or nobody's by the
+//! same setting.
+//!
 //! On a model that takes one, a Wi-Fi adapter that announces itself gets
 //! the port: the network runs Wi-Fi through it until its session ends.
 //! Whatever `ehs` says, detection listens for the adapter along with the
@@ -272,7 +276,8 @@ fn worker(ctx: Context, hal: SharedHal, net: NetHandle, shared: Arc<Shared>) {
         std::mem::replace(&mut hal.ehs, Box::new(opendeskphone_hal::Null("ehs")))
     };
     let identity = identity(&ctx);
-    let wifi = crate::mainrole::state_model(ctx.model).wifi_adapter();
+    let model = crate::mainrole::state_model(ctx.model);
+    let wifi = model.wifi_adapter();
     // The UART is ours: nothing else may be written to it.
     let mut ours = false;
     loop {
@@ -319,6 +324,13 @@ fn worker(ctx: Context, hal: SharedHal, net: NetHandle, shared: Arc<Shared>) {
                 std::thread::sleep(CONSOLE_HANDOVER);
             }
             ours = true;
+        }
+        if !model.serial_ehs() {
+            let mut wanted = shared.wanted.lock().unwrap();
+            while *wanted == Wanted::Ehs(mode) {
+                wanted = shared.changed.wait(wanted).unwrap();
+            }
+            continue;
         }
         let mut host = Host {
             store: ctx.store.clone(),

@@ -4,12 +4,12 @@
 //! | --- | --- |
 //! | Display | DRM/KMS dumb buffers, `DIRTYFB` for the SPI panels ([`DrmDisplay`]) |
 //! | Backlight, contrast | backlight and LCD class sysfs ([`SysBacklight`]) |
-//! | Keys, hook, touchscreen | evdev, found by capability ([`EvdevInput`]) |
+//! | Keys, hook, touchscreen, the Edge B's EHS | evdev, found by capability ([`EvdevInput`]) |
 //! | Lamps | LED class sysfs ([`SysLamps`]) |
 //! | Audio | ALSA PCM and control ioctls ([`AlsaAudio`]) |
 //! | Flash | MTD character devices ([`PhoneMtd`]); the D80 has none (its storage is an eMMC) |
 //! | Watchdog, RNG | `/dev/watchdog`, `/dev/hwrng` |
-//! | EHS | `/dev/ttyAMA0`; on the D80 `/dev/ttymxc1` |
+//! | EHS adapter | `/dev/ttyAMA0`; on the D80 `/dev/ttymxc1`; none on the Edge B |
 
 mod alsa;
 mod drm;
@@ -71,7 +71,11 @@ pub fn build(model: Model) -> Hal {
         // Opened on `start`, because opening the device arms it.
         watchdog: Box::new(PhoneWatchdog::new()),
         rng,
-        ehs: Box::new(PhoneEhs::for_model(model)),
+        ehs: if model.serial_ehs() {
+            Box::new(PhoneEhs::for_model(model))
+        } else {
+            Box::new(Null("ehs"))
+        },
         sim: None,
         missing,
     }

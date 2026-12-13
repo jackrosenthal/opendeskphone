@@ -4,11 +4,12 @@
 
 mod common;
 
-use common::{phone, wait};
+use common::{phone, phone_with, wait};
 use opendeskphone_sip::media::MediaCall;
+use opendeskphone_sip::{AccountConfig, ActivityLamps};
 use opendeskphone_state::{
-    Blink, CallId, CallLog, CallLogKind, CallState, Calls, Command, EndCause, Keys, LampColor,
-    LampState, Reply, Store,
+    AccountId, Blink, CallId, CallLog, CallLogKind, CallState, Calls, Command, EndCause, Keys,
+    LampColor, LampState, Model, Reply, Store,
 };
 
 fn state(store: &Store, id: CallId) -> Option<CallState> {
@@ -171,6 +172,45 @@ async fn call_hold_dtmf_hangup() {
         a.store.get::<Calls>().calls.is_empty().then_some(())
     })
     .await;
+    a.handle.shutdown().await;
+    b.handle.shutdown().await;
+}
+
+/// A model whose activity lamps leave out calls, as the Edge B series'
+/// do: its message lamp stays as it was through a call.
+#[tokio::test(flavor = "current_thread")]
+async fn calls_leave_an_edge_b_message_lamp() {
+    let a = phone("alice", 4000).await;
+    let mut cfg = common::base_config();
+    cfg.activity = ActivityLamps::for_model(Model::B10);
+    let mut acct = AccountConfig::new(AccountId(0), "bob", "pw", "127.0.0.1");
+    acct.register = false;
+    acct.mwi_subscribe = false;
+    cfg.accounts.push(acct);
+    let b = phone_with("bob", cfg, 5000).await;
+    let ca = dial(&a, &b.uri()).await;
+    let cb = wait("B to ring", || {
+        only_call(&b.store).filter(|id| state(&b.store, *id) == Some(CallState::Ringing))
+    })
+    .await;
+    wait("A to hear ringback", || {
+        matches!(state(&a.store, ca), Some(CallState::Ringback { .. })).then_some(())
+    })
+    .await;
+    assert_eq!(b.store.get::<Keys>().message_lamp, LampState::OFF);
+    b.store
+        .send(Command::Answer {
+            call: cb,
+            path: None,
+        })
+        .await
+        .expect("answer");
+    wait("B active", || {
+        (state(&b.store, cb) == Some(CallState::Active)).then_some(())
+    })
+    .await;
+    assert_eq!(b.store.get::<Keys>().message_lamp, LampState::OFF);
+    a.store.send(Command::Hangup { call: ca }).await.unwrap();
     a.handle.shutdown().await;
     b.handle.shutdown().await;
 }
@@ -423,9 +463,7 @@ async fn forward_on_no_answer() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn parking_follows_the_configured_mode() {
-    use common::{base_config, phone_with};
-    use opendeskphone_sip::AccountConfig;
-    use opendeskphone_state::AccountId;
+    use common::base_config;
     let b = phone("bob", 5000).await;
     let lot = phone("lot", 6000).await;
     let parker = |blind: Option<bool>| {

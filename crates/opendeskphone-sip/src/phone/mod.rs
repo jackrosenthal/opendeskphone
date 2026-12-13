@@ -457,15 +457,17 @@ impl<'a> Phone<'a> {
         // new voicemail, an alerting call, and a call in progress.  Held
         // calls count for nothing.
         let act = &self.cfg.activity;
-        let message_lamp = if calls.visible().any(|c| busy(&c.state)) {
-            act.active
-        } else if calls.visible().any(|c| c.state == S::Ringing) {
-            act.ringing
-        } else if mwi.any_waiting() {
+        let active = act
+            .active
+            .filter(|_| calls.visible().any(|c| busy(&c.state)));
+        let ringing = act
+            .ringing
+            .filter(|_| calls.visible().any(|c| c.state == S::Ringing));
+        let message_lamp = active.or(ringing).unwrap_or(if mwi.any_waiting() {
             act.new_vm
         } else {
             LampState::OFF
-        };
+        });
         self.store.update::<Keys, _>(|k| {
             if k.rapid_page >= pages.max(1) {
                 k.rapid_page = 0;

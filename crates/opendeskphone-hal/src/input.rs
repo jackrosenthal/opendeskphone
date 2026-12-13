@@ -15,6 +15,11 @@ pub enum InputEvent {
     Hook {
         off_hook: bool,
     },
+    /// A wireless headset's base asks to answer (`off_hook`) or to hang up,
+    /// through the Edge B's electronic hook switch input.
+    HeadsetHook {
+        off_hook: bool,
+    },
     /// The touchscreen (D80): one finger, at pixel (`x`, `y`) of the main
     /// screen as the UI draws it (the backend turns the panel's own
     /// coordinates into these).

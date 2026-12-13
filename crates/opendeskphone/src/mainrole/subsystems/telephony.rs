@@ -283,16 +283,13 @@ fn sip_config(
         AccountId(0),
     );
     // The message lamp's behaviors (stock `<activity_indicator>`); a
-    // setting that is absent or unreadable keeps stock's base value.
-    for (id, slot) in [
-        ("new_vm", &mut out.activity.new_vm),
-        ("ringing", &mut out.activity.ringing),
-        ("active", &mut out.activity.active),
-    ] {
-        if let Some(lamp) = cfg.activity_indicator(id).and_then(|i| indicator_lamp(&i)) {
-            *slot = lamp;
-        }
+    // setting that is absent or unreadable keeps the model's base value.
+    let lamp = |id| cfg.activity_indicator(id).and_then(|i| indicator_lamp(&i));
+    if let Some(l) = lamp("new_vm") {
+        out.activity.new_vm = l;
     }
+    out.activity.ringing = lamp("ringing").or(out.activity.ringing);
+    out.activity.active = lamp("active").or(out.activity.active);
     // Incoming calls the configuration singles out by the server event
     // they carry (`events`); without any, the base entry (the voicemail
     // playback call) stays.

@@ -176,17 +176,29 @@ impl SysBacklight {
     }
 }
 
+/// One LED of a lamp.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Led {
+    Red,
+    Green,
+    /// An LED without a color in its name.
+    Any,
+}
+
 /// Parses an LED class name of the port's devicetrees:
-/// `<color>:<function>[-<n>]`, e.g., `green:line-0`, `red:mail`.
+/// `[<color>]:<function>[-<n>]`, e.g., `green:line-0`, `red:mail`, or
+/// `:line-0` for an LED without a color in its name.
 ///
 /// The D80 has one lamp, a red and a green LED that its devicetree names
 /// `status`.  It is taken for the message lamp, the one lamp of the other
-/// models that is not a key's: what stock shows on it is not known.
-pub(crate) fn parse_led_name(name: &str) -> Option<(Lamp, bool)> {
+/// models that is not a key's: what stock shows on it is not known.  The
+/// Edge B's `status` LED, its lightbar, is the message lamp too.
+pub(crate) fn parse_led_name(name: &str) -> Option<(Lamp, Led)> {
     let (color, func) = name.split_once(':')?;
-    let red = match color {
-        "red" => true,
-        "green" => false,
+    let led = match color {
+        "red" => Led::Red,
+        "green" => Led::Green,
+        "" => Led::Any,
         _ => return None,
     };
     let (func, n) = match func.rsplit_once('-') {
@@ -204,13 +216,15 @@ pub(crate) fn parse_led_name(name: &str) -> Option<(Lamp, bool)> {
         ("speaker", _) => Lamp::Speaker,
         _ => return None,
     };
-    Some((lamp, red))
+    Some((lamp, led))
 }
 
 struct SysLamp {
     lamp: Lamp,
     red: Option<File>,
     green: Option<File>,
+    /// The lamp's only LED, lit for every color.
+    any: Option<File>,
 }
 
 /// LED class lamps.
@@ -222,7 +236,7 @@ impl SysLamps {
     pub fn open() -> Result<SysLamps> {
         let mut lamps: Vec<SysLamp> = Vec::new();
         for dir in class_entries("leds") {
-            let Some((lamp, red)) = parse_led_name(file_name(&dir)) else {
+            let Some((lamp, led)) = parse_led_name(file_name(&dir)) else {
                 continue;
             };
             let Ok(f) = std::fs::OpenOptions::new()
@@ -238,14 +252,23 @@ impl SysLamps {
                         lamp,
                         red: None,
                         green: None,
+                        any: None,
                     });
                     lamps.len() - 1
                 }
             };
-            if red {
-                lamps[idx].red = Some(f);
-            } else {
-                lamps[idx].green = Some(f);
+            let slot = match led {
+                Led::Red => &mut lamps[idx].red,
+                Led::Green => &mut lamps[idx].green,
+                Led::Any => &mut lamps[idx].any,
+            };
+            *slot = Some(f);
+        }
+        // A lamp of one LED shows every color, such as the Edge B's red
+        // lightbar for a green lamp.
+        for l in &mut lamps {
+            if l.any.is_none() && (l.red.is_none() || l.green.is_none()) {
+                l.any = l.red.take().or(l.green.take());
             }
         }
         if lamps.is_empty() {
@@ -283,7 +306,8 @@ impl Lamps for SysLamps {
             LampColor::Amber => (true, true),
         };
         led_write(&mut l.red, red)?;
-        led_write(&mut l.green, green)
+        led_write(&mut l.green, green)?;
+        led_write(&mut l.any, red || green)
     }
 }
 
@@ -344,18 +368,20 @@ mod tests {
 
     #[test]
     fn led_names() {
-        assert_eq!(parse_led_name("green:line-0"), Some((Lamp::Line(0), false)));
-        assert_eq!(parse_led_name("red:line-5"), Some((Lamp::Line(5), true)));
-        assert_eq!(parse_led_name("red:blf-9"), Some((Lamp::Blf(9), true)));
-        assert_eq!(parse_led_name("green:mail"), Some((Lamp::Message, false)));
-        assert_eq!(parse_led_name("red:mute"), Some((Lamp::Mute, true)));
+        let (red, green) = (Led::Red, Led::Green);
+        assert_eq!(parse_led_name("green:line-0"), Some((Lamp::Line(0), green)));
+        assert_eq!(parse_led_name("red:line-5"), Some((Lamp::Line(5), red)));
+        assert_eq!(parse_led_name(":line-3"), Some((Lamp::Line(3), Led::Any)));
+        assert_eq!(parse_led_name("red:blf-9"), Some((Lamp::Blf(9), red)));
+        assert_eq!(parse_led_name("green:mail"), Some((Lamp::Message, green)));
+        assert_eq!(parse_led_name("red:mute"), Some((Lamp::Mute, red)));
         assert_eq!(
             parse_led_name("green:headset"),
-            Some((Lamp::Headset, false))
+            Some((Lamp::Headset, green))
         );
-        assert_eq!(parse_led_name("red:speaker"), Some((Lamp::Speaker, true)));
-        assert_eq!(parse_led_name("red:status"), Some((Lamp::Message, true)));
-        assert_eq!(parse_led_name("green:status"), Some((Lamp::Message, false)));
+        assert_eq!(parse_led_name("red:speaker"), Some((Lamp::Speaker, red)));
+        assert_eq!(parse_led_name("red:status"), Some((Lamp::Message, red)));
+        assert_eq!(parse_led_name("green:status"), Some((Lamp::Message, green)));
         assert_eq!(parse_led_name("mmc0::"), None);
         assert_eq!(parse_led_name("blue:line-0"), None);
         assert_eq!(parse_led_name("green:line"), None);

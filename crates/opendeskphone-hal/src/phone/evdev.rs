@@ -3,7 +3,9 @@
 //!
 //! The D40 thru D70 have a keypad whose hookswitch is one of its keys
 //! (`KEY_PHONE`).  The D80 has a touchscreen, and its hookswitch is a
-//! switch (`EV_SW`) of its GPIO keys device.
+//! switch (`EV_SW`) of its GPIO keys device.  The Edge B's hookswitch is
+//! `KEY_PHONE` of a GPIO keys device, and its electronic hook switch taps
+//! `KEY_PICKUP_PHONE` and `KEY_HANGUP_PHONE`.
 
 use super::sys::*;
 use crate::*;
@@ -62,6 +64,9 @@ pub(crate) const fn eviocgsw(len: usize) -> u32 {
 }
 
 // Linux key codes used by the port's keymaps (`DIGIUM_KEYS_PROPOSED`).
+const KEY_A: u16 = 30;
+const KEY_C: u16 = 46;
+const KEY_B: u16 = 48;
 const KEY_UP: u16 = 103;
 const KEY_LEFT: u16 = 105;
 const KEY_RIGHT: u16 = 106;
@@ -77,6 +82,8 @@ const KEY_SELECT: u16 = 0x161;
 const KEY_INFO: u16 = 0x166;
 const KEY_VOICEMAIL: u16 = 0x1ac;
 const KEY_ADDRESSBOOK: u16 = 0x1ad;
+const KEY_PICKUP_PHONE: u16 = 0x1bd;
+const KEY_HANGUP_PHONE: u16 = 0x1be;
 const KEY_APPSELECT: u16 = 0x244;
 const KEY_NUMERIC_0: u16 = 0x200;
 const KEY_NUMERIC_STAR: u16 = 0x20a;
@@ -92,6 +99,10 @@ const KEY_KBD_LCD_MENU1: u16 = 0x2b8;
 /// Contacts, the two BLF page keys, and line keys 5 and 6) are mapped from
 /// the vendor phone application's key table, not from key presses; see
 /// `digium-keys.h` in the kernel's devicetree directory.
+///
+/// The Edge B's keymap gives `KEY_A`, `KEY_B`, `KEY_C`, and `KEY_MENU` to its
+/// Page, Hold, Transfer, and Home keys, which `digium-keys.h` has no code
+/// for.  Page is the D65's page key, and Home opens the menu.
 pub fn key_from_code(code: u16) -> Option<Key> {
     Some(match code {
         KEY_PHONE => return None,
@@ -111,6 +122,9 @@ pub fn key_from_code(code: u16) -> Option<Key> {
         KEY_VOICEMAIL => Key::Messages,
         KEY_INFO => Key::Info,
         KEY_MENU => Key::Menu,
+        KEY_A => Key::BlfPageRight,
+        KEY_B => Key::Hold,
+        KEY_C => Key::Transfer,
         KEY_APPSELECT => Key::Apps,
         KEY_ADDRESSBOOK => Key::Contacts,
         c @ KEY_MACRO1..=0x2ad => match c - KEY_MACRO1 + 1 {
@@ -156,6 +170,8 @@ struct Dev {
     file: File,
     /// The hookswitch is this device's `KEY_PHONE`.
     has_hook: bool,
+    /// The electronic hook switch: `KEY_PICKUP_PHONE` and `KEY_HANGUP_PHONE`.
+    has_headset_hook: bool,
     /// The hookswitch is this device's switch [`SW_HOOK`].
     has_hook_switch: bool,
     touch: Option<Touch>,
@@ -271,12 +287,15 @@ impl EvdevInput {
                 let _ = ioctl(fd, eviocgbit(EV_SW as u8, switches.len()), &mut switches);
             }
             // Only devices that carry what a phone has: the keypad
-            // (numeric keys), a hookswitch, or a touchscreen.
+            // (numeric keys), a hookswitch, an electronic hook switch, or a
+            // touchscreen.
             let has_hook = bit(&keys, KEY_PHONE as usize);
             let has_hook_switch = bit(&switches, SW_HOOK as usize);
+            let has_headset_hook = bit(&keys, KEY_PICKUP_PHONE as usize);
             let touch = bit(&abs, ABS_MT_POSITION_X).then(Touch::default);
             if !has_hook
                 && !has_hook_switch
+                && !has_headset_hook
                 && touch.is_none()
                 && !bit(&keys, KEY_NUMERIC_0 as usize)
             {
@@ -286,6 +305,7 @@ impl EvdevInput {
                 file,
                 has_hook,
                 has_hook_switch,
+                has_headset_hook,
                 touch,
             });
         }
@@ -344,6 +364,16 @@ impl EvdevInput {
                 self.pending.push_back(if ev.code == KEY_PHONE {
                     InputEvent::Hook {
                         off_hook: ev.value == 0,
+                    }
+                } else if dev.has_headset_hook
+                    && matches!(ev.code, KEY_PICKUP_PHONE | KEY_HANGUP_PHONE)
+                {
+                    // Taps: the press is the request.
+                    if ev.value == 0 {
+                        continue;
+                    }
+                    InputEvent::HeadsetHook {
+                        off_hook: ev.code == KEY_PICKUP_PHONE,
                     }
                 } else if let Some(key) = key_from_code(ev.code) {
                     InputEvent::Key {
@@ -431,6 +461,10 @@ mod tests {
         assert_eq!(key_from_code(0x290 + 29), Some(Key::Unknown(0x290 + 29)));
         assert_eq!(key_from_code(0x1ac), Some(Key::Messages));
         assert_eq!(key_from_code(169), None);
+        // The Edge B's keys without a code in digium-keys.h.
+        assert_eq!(key_from_code(30), Some(Key::BlfPageRight));
+        assert_eq!(key_from_code(48), Some(Key::Hold));
+        assert_eq!(key_from_code(46), Some(Key::Transfer));
     }
 
     /// The D80's panel is upside down to the viewer, and its touchscreen
