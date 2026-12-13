@@ -1,0 +1,6 @@
+[build]
+target = "armv5te-none-eabi"
+
+[unstable]
+build-std = ["core"]
+build-std-features = ["compiler-builtins-mem"]

@@ -1,0 +1,44 @@
+//! DSP Group DVF99 support for a polled loader: clocks and resets, pins and
+//! GPIO, the UART, a free-running timer, the watchdog, SoC reset, CP15
+//! cache control, the RMII clocks, and the NAND flash controller.
+//!
+//! Interrupts stay off: every driver polls.  Each driver's `init` brings
+//! the block up from any state, held in reset or left running: `init`
+//! enables the block's clock, releases the block's reset, and programs
+//! every register the driver relies on.  Each `shutdown` holds the block in
+//! reset with the block's clock gated, the state a test of the preloader's
+//! handoff starts from.
+//!
+//! The crate expects what the stock preloader sets up before jumping to the
+//! loader in SDRAM: the PLLs, the core voltage, and SDRAM.  Clock rates are
+//! read from the CMU, so the drivers follow the PLL settings the preloader
+//! chose.  The board's start code switches to SVC mode with IRQ and FIQ
+//! masked, sets the stack, clears `.bss`, and calls [`cp15::init`].  The
+//! NAND controller takes CPU addresses as bus addresses, so the MMU stays
+//! off and `.bss`, which holds the NAND buffer, must be in SDRAM.
+//!
+//! Start the timer before the other drivers: the NAND controller and the
+//! watchdog time their waits with the timer.  The UART bounds waits by
+//! counting polls instead, so console output never stalls the loader.
+
+#![no_std]
+
+#[cfg(test)]
+extern crate std;
+
+mod ccu;
+pub mod cmu;
+#[cfg(target_arch = "arm")]
+pub mod cp15;
+#[cfg(target_arch = "arm")]
+pub mod cpu;
+#[cfg(all(target_arch = "arm", target_os = "none"))]
+mod cs;
+pub mod eth;
+pub mod gpio;
+pub mod nand;
+mod regs;
+pub mod reset;
+pub mod timer;
+pub mod uart;
+pub mod watchdog;
