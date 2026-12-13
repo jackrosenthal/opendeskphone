@@ -41,7 +41,7 @@ pub use package::Written;
 pub use state::{SlotStatus, Status, confirm, repair, request_recovery, seed_state, status};
 
 use crate::error::{Result, UpdateError};
-use crate::install::Target;
+use crate::install::{Options, Target};
 use package::Package;
 use state::BootState;
 
@@ -85,18 +85,19 @@ pub const fn slot(bank: Bank) -> Slot {
 }
 
 /// Reads a package and, with `write`, puts a firmware package's images in
-/// their slot (steps 1 to 4), all but the root file system with `dry_run`.
-/// Returns the package's version and where its images go.
+/// their slot (steps 1 to 4), all but the root file system with
+/// `options.dry_run`.  Returns the package's version and where its images
+/// go.
 pub(crate) fn stage(
     mtd: &mut dyn Mtd,
     running: &Running,
     model: Model,
     reader: impl Read,
     write: bool,
-    dry_run: bool,
+    options: &Options,
     phase: &mut dyn FnMut(UpdatePhase),
 ) -> Result<(String, Target)> {
-    match package::read(mtd, running, model.name(), reader, write, dry_run, phase)? {
+    match package::read(mtd, running, model.name(), reader, write, options, phase)? {
         Package::Firmware {
             slot,
             version,

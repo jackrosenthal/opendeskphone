@@ -1123,6 +1123,19 @@ async fn commands_uploads_backup_and_password() {
         );
         assert_eq!(commands(0).await, []);
     }
+    let r = request(
+        p.addr,
+        "POST",
+        &format!(
+            "/upload/firmware?{}",
+            opendeskphone_web_services::ALLOW_OTHER_MODEL
+        ),
+        &[("Cookie", &s.cookie), ("X-Csrf-Token", &s.csrf)],
+        b"D70 image body",
+        None,
+    )
+    .await;
+    assert_eq!(r.status, 200, "{:?}", String::from_utf8_lossy(&r.body));
 
     // A stock image waits to be confirmed.
     let r = up(b"STOCK image body").await;

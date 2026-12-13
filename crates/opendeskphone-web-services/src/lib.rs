@@ -32,6 +32,16 @@ use opendeskphone_web_auth::{Session, Sessions};
 
 pub use error::{Code, Error, json_string};
 
+/// The query of `POST /upload/firmware` that takes an image for another
+/// model: the device skips its model check, and only that check.
+pub const ALLOW_OTHER_MODEL: &str = "allow_other_model=true";
+
+/// Whether the query of a firmware upload asks to take an image for another
+/// model.
+pub fn allows_other_model(query: &str) -> bool {
+    query.split('&').any(|pair| pair == ALLOW_OTHER_MODEL)
+}
+
 /// The generated message types of `proto/opendeskphone/v1`.
 #[allow(clippy::all, dead_code, unused_imports)]
 pub mod pb {

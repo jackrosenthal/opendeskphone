@@ -9,7 +9,10 @@ import "opendeskphone/v1/model.proto";
 // HTTP POST to /upload/firmware (streamed to the device, not buffered).  The
 // device checks the upload and answers with an UploadedFirmware in JSON.
 // The upload then waits for InstallFirmware or DiscardUpload, with the
-// upload_id of the answer.
+// upload_id of the answer.  POST /upload/firmware?allow_other_model=true takes
+// an image for another model: the device skips its model check, and only that
+// check.  odp-smol refuses another board's image all the same, since a slot
+// starts only on the board its header names.
 service FirmwareService {
   rpc GetFirmware(GetFirmwareRequest) returns (GetFirmwareResponse);
   rpc WatchFirmware(WatchFirmwareRequest) returns (stream WatchFirmwareResponse);
@@ -61,7 +64,7 @@ message UploadedFirmware {
   uint64 size = 2;
   string version = 3;
   // The model the image's label names; UNSPECIFIED when it names none.  An
-  // image for another model fails the upload.
+  // image for another model fails the upload without allow_other_model.
   Model model = 4;
   // A stock Digium image: installing it leaves Open Desk Phone.
   bool is_stock = 5;

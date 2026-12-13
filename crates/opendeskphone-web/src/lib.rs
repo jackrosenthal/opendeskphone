@@ -163,8 +163,14 @@ pub struct FirmwareInfo {
 /// Receives a firmware upload as it arrives, so the 40 MiB image is never
 /// held in RAM by the web server.
 pub trait FirmwareSink: Send + Sync {
-    /// Starts an upload.  `size` is the `Content-Length`, when given.
-    fn begin(&self, size: Option<u64>) -> io::Result<Box<dyn FirmwareUpload>>;
+    /// Starts an upload.  `size` is the `Content-Length`, when given.  With
+    /// `allow_other_model`, an image for another model passes the model
+    /// check ([`opendeskphone_web_services::ALLOW_OTHER_MODEL`]).
+    fn begin(
+        &self,
+        size: Option<u64>,
+        allow_other_model: bool,
+    ) -> io::Result<Box<dyn FirmwareUpload>>;
     /// Drops a finished upload that will not be installed.
     fn discard(&self, path: &Path);
 }
@@ -214,7 +220,7 @@ struct FileUpload {
 }
 
 impl FirmwareSink for FileFirmwareSink {
-    fn begin(&self, _size: Option<u64>) -> io::Result<Box<dyn FirmwareUpload>> {
+    fn begin(&self, _size: Option<u64>, _: bool) -> io::Result<Box<dyn FirmwareUpload>> {
         std::fs::create_dir_all(&self.dir)?;
         let path = self
             .dir

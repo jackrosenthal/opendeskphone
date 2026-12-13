@@ -524,6 +524,22 @@ fn firmware() {
     install(&mut c, &up, true).unwrap();
     wait_reboots(&server, 2);
 
+    let (status, _) = c.post(
+        "/upload/firmware",
+        "application/octet-stream",
+        b"other model",
+    );
+    assert_eq!(status, 400);
+    let (status, _) = c.post(
+        &format!(
+            "/upload/firmware?{}",
+            opendeskphone_web_services::ALLOW_OTHER_MODEL
+        ),
+        "application/octet-stream",
+        b"other model",
+    );
+    assert_eq!(status, 200);
+
     let (status, body) = c.post("/upload/firmware", "application/octet-stream", b"bad image");
     assert_eq!(status, 400);
     assert!(

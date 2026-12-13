@@ -76,10 +76,13 @@ pub trait App {
     ) -> Result<(R, u64), Error>;
     /// Receives an uploaded firmware image as it arrives, checks it, and
     /// keeps it for [`App::install_upload`]; returns its version and
-    /// whether it is stock firmware.
+    /// whether it is stock firmware.  With `allow_other_model`, an image
+    /// for another model passes the model check
+    /// ([`crate::ALLOW_OTHER_MODEL`]).
     async fn receive_firmware<R: embedded_io_async::Read>(
         &self,
         image: &mut R,
+        allow_other_model: bool,
     ) -> Result<(String, bool), Error>;
     /// Installs the image [`App::receive_firmware`] kept; a reboot follows.
     async fn install_upload(&self) -> Result<(), Error>;
@@ -564,6 +567,7 @@ impl<A: App> Server<'_, A> {
         conn: &mut Conn<'_, S>,
         req: &mut Request,
     ) -> Result<pb::UploadedFirmware, Error> {
+        let allow_other_model = req.query.as_deref().is_some_and(crate::allows_other_model);
         let mut body = Body {
             conn,
             req,
@@ -572,7 +576,10 @@ impl<A: App> Server<'_, A> {
         };
         self.upload.take();
         update_started(self.app.store());
-        let result = self.app.receive_firmware(&mut body).await;
+        let result = self
+            .app
+            .receive_firmware(&mut body, allow_other_model)
+            .await;
         let result = match result {
             Err(_) if body.broke => Err(Error::new(Code::Canceled, "The upload stopped.")),
             other => other,

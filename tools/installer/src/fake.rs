@@ -396,7 +396,7 @@ async fn upload(req: Request<Incoming>, path: &str) -> Option<Upload> {
 /// session, the login with the default password, and a firmware upload and
 /// its install.
 pub struct OpenDeskPhone {
-    model: pb::Model,
+    model: opendeskphone_state::Model,
     state: Mutex<Running>,
 }
 
@@ -417,7 +417,7 @@ impl OpenDeskPhone {
             .find(|m| m.name() == model)
             .unwrap();
         OpenDeskPhone {
-            model: convert::model(model),
+            model,
             state: Mutex::new(Running {
                 version: version.into(),
                 recovery,
@@ -434,10 +434,15 @@ impl OpenDeskPhone {
 
     pub async fn respond(&self, req: Request<Incoming>) -> Response<Full<Bytes>> {
         let path = req.uri().path().to_owned();
+        let allow_other_model = req
+            .uri()
+            .query()
+            .is_some_and(opendeskphone_web_services::allows_other_model);
         let body = req.into_body().collect().await.unwrap().to_bytes();
         let mut running = self.state.lock().unwrap();
+        let model = convert::model(self.model);
         let session = pb::Session {
-            model: self.model.into(),
+            model: model.into(),
             version: running.version.clone(),
             recovery_image: running.recovery,
             ..Default::default()
@@ -470,10 +475,25 @@ impl OpenDeskPhone {
                 proto(&pb::GetFirmwareResponse::default())
             }
             "/upload/firmware" => {
-                let version = crate::image::verify(&body).unwrap().version.dotted();
+                let id = crate::image::verify(&body).unwrap();
+                if !allow_other_model && id.model.name != self.model.name() {
+                    let message = format!(
+                        "This firmware is for the {}, and this phone is a {}.",
+                        id.model.name,
+                        self.model.name()
+                    );
+                    let refused =
+                        serde_json::json!({"code": "failed_precondition", "message": message});
+                    return odp_reply(
+                        StatusCode::BAD_REQUEST,
+                        "application/json",
+                        refused.to_string(),
+                    );
+                }
+                let version = id.version.dotted();
                 let uploaded = pb::UploadedFirmware {
                     upload_id: "1".into(),
-                    model: self.model.into(),
+                    model: model.into(),
                     version: version.clone(),
                     ..Default::default()
                 };
@@ -492,6 +512,33 @@ impl OpenDeskPhone {
             _ => odp_reply(StatusCode::NOT_FOUND, "text/plain", ""),
         }
     }
+}
+
+/// Serves `odp` on 127.0.0.1 until the task is aborted.
+pub async fn serve(odp: Arc<OpenDeskPhone>) -> (Target, JoinHandle<()>) {
+    let tcp = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let addr = tcp.local_addr().unwrap();
+    let task = tokio::spawn(async move {
+        loop {
+            let (stream, _) = tcp.accept().await.unwrap();
+            let odp = odp.clone();
+            tokio::spawn(async move {
+                let service = hyper::service::service_fn(move |req| {
+                    let odp = odp.clone();
+                    async move { Ok::<_, Infallible>(odp.respond(req).await) }
+                });
+                let _ = hyper::server::conn::http1::Builder::new()
+                    .serve_connection(TokioIo::new(stream), service)
+                    .await;
+            });
+        }
+    });
+    let target = Target {
+        host: addr.ip(),
+        port: Some(addr.port()),
+        scheme: None,
+    };
+    (target, task)
 }
 
 fn odp_reply(

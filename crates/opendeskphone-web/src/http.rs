@@ -422,6 +422,10 @@ async fn upload(ctx: Ctx, firmware: bool, req: Request<Incoming>) -> Response<Bo
         .get(header::CONTENT_LENGTH)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.parse::<u64>().ok());
+    let allow_other_model = req
+        .uri()
+        .query()
+        .is_some_and(opendeskphone_web_services::allows_other_model);
     let io_err =
         |e: io::Error| rpc::plain_error(ConnectError::internal(format!("storing upload: {e}")));
 
@@ -434,7 +438,7 @@ async fn upload(ctx: Ctx, firmware: bool, req: Request<Incoming>) -> Response<Bo
             }
             u.firmware.is_none()
         });
-        match app.firmware.begin(declared) {
+        match app.firmware.begin(declared, allow_other_model) {
             Ok(u) => Target::Firmware(u),
             Err(e) => return io_err(e),
         }
@@ -511,7 +515,10 @@ async fn upload(ctx: Ctx, firmware: bool, req: Request<Incoming>) -> Response<Bo
             };
             log::info!("firmware upload from {}: {size} bytes", ctx.peer);
             let model = app.store.model();
-            if !info.model.is_empty() && !info.model.eq_ignore_ascii_case(model.name()) {
+            if !allow_other_model
+                && !info.model.is_empty()
+                && !info.model.eq_ignore_ascii_case(model.name())
+            {
                 app.firmware.discard(&path);
                 return rpc::plain_error(ConnectError::failed_precondition(format!(
                     "This firmware is for the {}, and this phone is a {}.",

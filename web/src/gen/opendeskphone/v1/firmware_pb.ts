@@ -37,7 +37,7 @@ export type UploadedFirmware = Message<"opendeskphone.v1.UploadedFirmware"> & {
 
   /**
    * The model the image's label names; UNSPECIFIED when it names none.  An
-   * image for another model fails the upload.
+   * image for another model fails the upload without allow_other_model.
    *
    * @generated from field: opendeskphone.v1.Model model = 4;
    */
@@ -512,7 +512,10 @@ export const TrialBootSchema: GenEnum<TrialBoot> = /*@__PURE__*/
  * HTTP POST to /upload/firmware (streamed to the device, not buffered).  The
  * device checks the upload and answers with an UploadedFirmware in JSON.
  * The upload then waits for InstallFirmware or DiscardUpload, with the
- * upload_id of the answer.
+ * upload_id of the answer.  POST /upload/firmware?allow_other_model=true takes
+ * an image for another model: the device skips its model check, and only that
+ * check.  odp-smol refuses another board's image all the same, since a slot
+ * starts only on the board its header names.
  *
  * @generated from service opendeskphone.v1.FirmwareService
  */

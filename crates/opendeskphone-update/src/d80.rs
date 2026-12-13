@@ -163,11 +163,12 @@ pub(crate) struct Incoming<R: Read> {
     pub is_stock: bool,
 }
 
-/// Opens an image for a D80, and refuses one for another model.
-pub(crate) fn open<R: Read>(reader: R) -> Result<Incoming<R>> {
+/// Opens an image for a D80, and refuses one for another model unless
+/// `allow_other_model`.
+pub(crate) fn open<R: Read>(reader: R, allow_other_model: bool) -> Result<Incoming<R>> {
     let eff = EffReader::new(reader)?;
     let header = eff.header().clone();
-    if !header.model.trim().eq_ignore_ascii_case("D80") {
+    if !allow_other_model && !header.model.trim().eq_ignore_ascii_case("D80") {
         return Err(UpdateError::WrongModel {
             image: header.model,
             phone: "D80".into(),
@@ -517,7 +518,21 @@ mod tests {
     }
 
     fn leave(image: &[u8], places: &Places) -> Result<Left> {
-        leave_for_recovery(open(image)?, places, &mut |_| {})
+        leave_for_recovery(open(image, false)?, places, &mut |_| {})
+    }
+
+    #[test]
+    fn allow_other_model_skips_only_the_model_check() {
+        let (_dir, places, _own) = phone();
+        // Only a D80's image is signed, so another model's goes on to fail
+        // the next check.
+        let container = [&eff::OTA_MAGIC.to_be_bytes()[..], &[0; 200]].concat();
+        let other =
+            eff::envelope::pack(&EffHeader::new("D60", "3_1_0").unwrap(), &container, [9; 8])
+                .unwrap();
+        let e = leave_for_recovery(open(&other[..], true).unwrap(), &places, &mut |_| {});
+        assert!(matches!(e, Err(UpdateError::Image(_))), "{e:?}");
+        untouched(&places);
     }
 
     #[test]
@@ -713,7 +728,11 @@ mod tests {
                 executable: false,
             },
         ]);
-        assert!(open(&eff("D80", "1_12_14", &package)[..]).unwrap().is_stock);
+        assert!(
+            open(&eff("D80", "1_12_14", &package)[..], false)
+                .unwrap()
+                .is_stock
+        );
         let left = leave(&eff("D80", "1_12_14", &package), &places).unwrap();
         assert_eq!(
             left,
@@ -763,7 +782,7 @@ mod tests {
         let (_dir, places, _own) = phone();
         let package = ours();
         let image = eff("D80", "3_1_0", &package);
-        let upload = || open(&image[..]).unwrap();
+        let upload = || open(&image[..], false).unwrap();
         let len = stage(upload(), &places, &mut |_| {}).unwrap();
         assert_eq!(len, package.len() as u64);
         // While it waits, there is nothing for a recovery to act on.

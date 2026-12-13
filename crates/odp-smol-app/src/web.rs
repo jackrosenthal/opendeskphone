@@ -162,7 +162,13 @@ impl<R: Role> App for Web<R> {
         Ok((r, self.core().generation.get()))
     }
 
-    async fn receive_firmware<I: Read>(&self, image: &mut I) -> Result<(String, bool), Error> {
+    async fn receive_firmware<I: Read>(
+        &self,
+        image: &mut I,
+        // A slot starts only when its header names this board, so another
+        // board's image is refused all the same.
+        _allow_other_model: bool,
+    ) -> Result<(String, bool), Error> {
         self.core().receive(image).await.map_err(failed)
     }
 

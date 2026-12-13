@@ -452,7 +452,7 @@ impl Family for OpenDeskPhone {
         }
 
         let uploaded = tokio::select! {
-            r = upload(&client, image, &progress) => r?,
+            r = upload(&client, image, &progress, force) => r?,
             () = cancel.cancelled() => bail!("canceled"),
         };
         let model = model_name(&uploaded.model);
@@ -516,15 +516,24 @@ impl Family for OpenDeskPhone {
 }
 
 /// Streams the image to `/upload/firmware`, the device's checks of it
-/// included; returns the device's reading of the image.
+/// included, its model check only without `force`; returns the device's
+/// reading of the image.
 async fn upload(
     client: &Client<'_>,
     image: &crate::image::Image,
     progress: &crate::family::Progress,
+    force: bool,
 ) -> anyhow::Result<pb::UploadedFirmware> {
+    let path = match force {
+        true => format!(
+            "/upload/firmware?{}",
+            opendeskphone_web_services::ALLOW_OTHER_MODEL
+        ),
+        false => "/upload/firmware".into(),
+    };
     let sent = Arc::new(AtomicBool::new(false));
     let send = client
-        .post("/upload/firmware")
+        .post(&path)
         .header(CONTENT_TYPE, "application/octet-stream")
         .header(reqwest::header::CONTENT_LENGTH, image.data.len())
         .timeout(INSTALL_TIMEOUT)
@@ -703,5 +712,41 @@ mod tests {
             status_error(StatusCode::BAD_GATEWAY, b"<html>"),
             RpcError::Http(StatusCode::BAD_GATEWAY)
         ));
+    }
+
+    #[tokio::test]
+    async fn force_installs_another_models_image() {
+        let odp = Arc::new(crate::fake::OpenDeskPhone::new("B10", "3.3.0", true));
+        let (target, server) = crate::fake::serve(odp.clone()).await;
+        let net = Net::new(Duration::from_millis(800)).unwrap();
+        let device = OpenDeskPhone.detect(&net, &target, &[]).await.unwrap();
+        let version = opendeskphone_ota::proto::Version {
+            major: 3,
+            minor: 4,
+            ..Default::default()
+        };
+        let mut data = std::io::Cursor::new(Vec::new());
+        opendeskphone_ota::write(&mut data, &["B20"], version, None, &[]).unwrap();
+        let image = crate::image::Image {
+            file_name: "3_4_0_B20_firmware.zip".into(),
+            model: crate::model::Model::find("B20").unwrap(),
+            version: Some(FirmwareVersion::new(3, 4, 0)),
+            data: data.into_inner().into(),
+        };
+        let installed = OpenDeskPhone
+            .install(Install {
+                net: &net,
+                device: &device,
+                login: &Login::Default,
+                image: &image,
+                images: &crate::fake::images(),
+                progress: crate::fake::progress().0,
+                cancel: tokio_util::sync::CancellationToken::new(),
+                force: true,
+            })
+            .await;
+        server.abort();
+        assert_eq!(installed.unwrap(), "3.4.0");
+        assert_eq!(odp.uploads(), [image.data]);
     }
 }

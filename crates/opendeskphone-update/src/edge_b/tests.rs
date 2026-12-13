@@ -302,6 +302,39 @@ fn refusals_leave_the_flash_alone() {
 }
 
 #[test]
+fn allow_other_model_takes_another_models_package() {
+    let dir = tempfile::tempdir().unwrap();
+    let i = images();
+    let input = |entry, target, data| Input {
+        entry,
+        target,
+        data,
+    };
+    let k = || input("kernel.uimage", partition("kernel", true), &i.kernel[..]);
+    let r = || input("rootfs.squashfs", rootfs(), &i.rootfs[..]);
+    let other = || Options {
+        allow_other_model: true,
+        ..Default::default()
+    };
+    let mut nand = phone();
+    let done = updater(&mut nand, GOOD_A, dir.path())
+        .options(other())
+        .install_eff(&package(&["B20"], None, &[k(), r()])[..])
+        .unwrap();
+    assert!(matches!(done.target, Target::Slot { slot: Bank::B, .. }));
+    assert_eq!(nand.volume("rootfs_b"), Some(i.rootfs.clone()));
+
+    // The loader check still refuses.
+    let mut nand = phone();
+    let newer = package(&["B20"], Some(version(3, 3, 1)), &[k(), r()]);
+    let e = updater(&mut nand, GOOD_A, dir.path())
+        .options(other())
+        .install_eff(&newer[..])
+        .unwrap_err();
+    assert!(matches!(e, UpdateError::Refused(_)), "{e}");
+}
+
+#[test]
 fn a_bad_image_leaves_the_slot_invalid() {
     let dir = tempfile::tempdir().unwrap();
     let i = images();

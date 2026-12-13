@@ -81,6 +81,9 @@ pub struct Options {
     /// written, and the root file system is checked but not written.
     /// Refused on other phones.
     pub dry_run: bool,
+    /// Take an image for another model: the model check is skipped, and
+    /// only that check.
+    pub allow_other_model: bool,
 }
 
 /// A finished installation: the image is what the next boot starts.
@@ -151,19 +154,13 @@ impl std::fmt::Display for Target {
 pub const D80_NOT_HERE: &str = "this firmware is built without the D80's updater";
 
 /// Reads a whole EFF through every check that needs no flash: the
-/// envelope, the model, the OTA header and its CRCs, the kernel's header as
-/// boot2 reads it, both component CRCs, and the end of the stream.
-/// Returns the envelope's version.
-pub fn check_eff<R: Read>(reader: R, model: Model) -> Result<String> {
+/// envelope, the model (unless `allow_other_model`), the OTA header and its
+/// CRCs, the kernel's header as boot2 reads it, both component CRCs, and
+/// the end of the stream.  Returns the envelope's version.
+pub fn check_eff<R: Read>(reader: R, model: Model, allow_other_model: bool) -> Result<String> {
     let eff = EffReader::new(reader)?;
     let header = eff.header().clone();
-    let phone = model.to_string();
-    if !header.model.trim().eq_ignore_ascii_case(&phone) {
-        return Err(UpdateError::WrongModel {
-            image: header.model,
-            phone,
-        });
-    }
+    check_model(&header.model, model, allow_other_model)?;
     let mut ota = OtaReader::new(eff)?;
     let app = ota.header().app;
     if app.kernel_size == 0 || app.rootfs_size == 0 {
@@ -183,6 +180,19 @@ pub fn check_eff<R: Read>(reader: R, model: Model) -> Result<String> {
     rootfs.finish()?;
     ota.finish()?;
     Ok(header.version)
+}
+
+/// Refuses an image whose envelope names `image`, another model than
+/// `phone`, unless `allow_other_model`.
+fn check_model(image: &str, phone: Model, allow_other_model: bool) -> Result<()> {
+    let phone = phone.to_string();
+    if !allow_other_model && !image.trim().eq_ignore_ascii_case(&phone) {
+        return Err(UpdateError::WrongModel {
+            image: image.into(),
+            phone,
+        });
+    }
+    Ok(())
 }
 
 /// Whether a version string (`2_9_28`, `3_0_0`, `3.0.0`) is a stock
@@ -401,7 +411,7 @@ impl<'a> Updater<'a> {
                 return self.leave_for_recovery(&mut file);
             }
             self.phase(UpdatePhase::Checking);
-            check_eff(&mut file, self.model)?;
+            check_eff(&mut file, self.model, self.options.allow_other_model)?;
             file.seek(SeekFrom::Start(0))?;
             let staged = self.stage(&mut file)?;
             self.commit_staged(&staged, false)
@@ -475,7 +485,7 @@ impl<'a> Updater<'a> {
     #[cfg(feature = "d80")]
     fn incoming<R: Read>(&mut self, reader: R) -> Result<crate::d80::Incoming<R>> {
         self.phase(UpdatePhase::Checking);
-        let incoming = crate::d80::open(reader)?;
+        let incoming = crate::d80::open(reader, self.options.allow_other_model)?;
         self.note_incoming(&incoming.model, &incoming.version, incoming.is_stock);
         Ok(incoming)
     }
@@ -535,7 +545,7 @@ impl<'a> Updater<'a> {
             self.model,
             reader,
             write,
-            self.options.dry_run,
+            &self.options,
             &mut |p| reporter.phase(p),
         )?;
         if let Some(s) = &self.reporter.store {
@@ -574,13 +584,7 @@ impl<'a> Updater<'a> {
         self.phase(UpdatePhase::Checking);
         let eff = EffReader::new(reader)?;
         let header = eff.header().clone();
-        let phone = self.model.to_string();
-        if !header.model.trim().eq_ignore_ascii_case(&phone) {
-            return Err(UpdateError::WrongModel {
-                image: header.model,
-                phone,
-            });
-        }
+        check_model(&header.model, self.model, self.options.allow_other_model)?;
         let is_stock = is_stock_version(&header.version);
         self.note_incoming(&header.model, &header.version, is_stock);
         let version = header.version;

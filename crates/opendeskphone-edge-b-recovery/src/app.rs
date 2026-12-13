@@ -41,15 +41,18 @@ pub struct Recovery {
 }
 
 impl Recovery {
-    /// Runs `f` on an updater, on a blocking thread.
+    /// Runs `f` on an updater, on a blocking thread; the updater takes an
+    /// image for another model with `allow_other_model`.
     async fn update<R: Send + 'static>(
         &self,
+        allow_other_model: bool,
         f: impl FnOnce(&mut Updater<'_>) -> R + Send + 'static,
     ) -> Result<R, Error> {
         let flash = self.flash.clone();
         let (store, model, cmdline) = (self.store.clone(), self.model, self.cmdline.clone());
         let options = Options {
             dry_run: self.dry_run,
+            allow_other_model,
             ..Default::default()
         };
         tokio::task::spawn_blocking(move || {
@@ -133,10 +136,11 @@ impl App for Recovery {
     async fn receive_firmware<R: embedded_io_async::Read>(
         &self,
         image: &mut R,
+        allow_other_model: bool,
     ) -> Result<(String, bool), Error> {
         self.staged.borrow_mut().take();
         let (tx, mut rx) = mpsc::channel::<Vec<u8>>(CHUNKS);
-        let staging = self.update(move |u| {
+        let staging = self.update(allow_other_model, move |u| {
             u.stage_eff(ChunkReader::new(move || rx.blocking_recv()))
                 .map_err(|e| e.to_string())
         });
@@ -171,7 +175,7 @@ impl App for Recovery {
             .take()
             .ok_or_else(|| Error::new(Code::FailedPrecondition, "Upload an image first."))?;
         let installed = self
-            .update(move |u| u.commit(&staged).map_err(|e| e.to_string()))
+            .update(false, move |u| u.commit(&staged).map_err(|e| e.to_string()))
             .await?
             .map_err(|e| Error::new(Code::Internal, e))?;
         log::info!(

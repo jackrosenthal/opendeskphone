@@ -18,6 +18,7 @@ use super::ubi::{self, rootfs};
 use super::{Boot, Running};
 use crate::error::{Result, UpdateError};
 use crate::flash::{self, OnBlockFailure};
+use crate::install::Options;
 
 /// An image in flash, for the read-back.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -62,24 +63,26 @@ struct Plan {
 /// Reads a package from `reader` and checks every image's size and
 /// SHA-256.  With `write`, a firmware package goes into the slot that
 /// [`target`] picks, which the boot state marks invalid first, and is read
-/// back; nothing commits the slot.  With `dry_run` too, the root file
-/// system is left out, and UBI is left alone.  `model` is the phone's
-/// model, as packages name it.
+/// back; nothing commits the slot.  With `options.dry_run` too, the root
+/// file system is left out, and UBI is left alone.  `model` is the phone's
+/// model, as packages name it, which a package must name unless
+/// `options.allow_other_model`.
 pub(crate) fn read(
     mtd: &mut dyn Mtd,
     running: &Running,
     model: &'static str,
     reader: impl Read,
     write: bool,
-    dry_run: bool,
+    options: &Options,
     phase: &mut dyn FnMut(UpdatePhase),
 ) -> Result<Package> {
     let mut install = Install {
         mtd,
         running,
         model,
+        allow_other_model: options.allow_other_model,
         write,
-        dry_run,
+        dry_run: options.dry_run,
         phase,
         failure: None,
         plan: None,
@@ -189,13 +192,18 @@ pub(crate) fn verify(
 /// Bytes per volume write and read.
 const CHUNK: usize = 64 * 1024;
 
-fn plan(m: &Manifest, model: &str, loader: Option<&Version>) -> Result<Plan> {
+fn plan(
+    m: &Manifest,
+    model: &str,
+    allow_other_model: bool,
+    loader: Option<&Version>,
+) -> Result<Plan> {
     let v = m
         .version
         .as_option()
         .ok_or_else(|| UpdateError::Image("the package has no version".into()))?;
     let version = Version::new(v.major.into(), v.minor.into(), v.patch.into());
-    if !m.models.iter().any(|x| x.name == model) {
+    if !allow_other_model && !m.models.iter().any(|x| x.name == model) {
         let names: Vec<_> = m.models.iter().map(|x| x.name.as_str()).collect();
         return Err(UpdateError::WrongModel {
             image: match names.is_empty() {
@@ -271,6 +279,7 @@ struct Install<'a, 'p> {
     mtd: &'a mut dyn Mtd,
     running: &'a Running,
     model: &'static str,
+    allow_other_model: bool,
     write: bool,
     /// Leave the root file system and UBI alone.
     dry_run: bool,
@@ -299,7 +308,12 @@ impl Install<'_, '_> {
     }
 
     fn check(&mut self, m: &Manifest) -> Result<()> {
-        let plan = plan(m, self.model, self.running.loader.as_ref())?;
+        let plan = plan(
+            m,
+            self.model,
+            self.allow_other_model,
+            self.running.loader.as_ref(),
+        )?;
         if plan.loader {
             if let Some(i) = m.images.first()
                 && i.size > u64::from(odp_edge_b_boot::layout::BLOCK)

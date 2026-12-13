@@ -101,7 +101,11 @@ impl FlashUpload {
 }
 
 impl FirmwareSink for FlashFirmwareSink {
-    fn begin(&self, _size: Option<u64>) -> std::io::Result<Box<dyn FirmwareUpload>> {
+    fn begin(
+        &self,
+        _size: Option<u64>,
+        allow_other_model: bool,
+    ) -> std::io::Result<Box<dyn FirmwareUpload>> {
         // The bank an earlier upload was staged in is about to be rewritten.
         *super::system::STAGED
             .lock()
@@ -123,6 +127,10 @@ impl FirmwareSink for FlashFirmwareSink {
                     &cmdline,
                     &flash.own_dir,
                 )
+                .options(opendeskphone_update::Options {
+                    allow_other_model,
+                    ..Default::default()
+                })
                 .store(flash.store.clone())
                 .stage_eff(opendeskphone_update::ChunkReader::new(move || {
                     rx.recv().ok()
@@ -368,7 +376,7 @@ mod tests {
         let next_boot = || boot2::simulate(mtd.lock().unwrap().as_mut()).unwrap().side;
 
         // An upload that breaks off: an error, and nothing to install.
-        let mut upload = sink.begin(None).unwrap();
+        let mut upload = sink.begin(None, false).unwrap();
         for chunk in image[..image.len() / 2].chunks(16 * 1024) {
             upload.write(chunk).unwrap();
         }
@@ -378,7 +386,7 @@ mod tests {
         assert!(format!("{e:?}").contains("upload it again"), "{e:?}");
 
         // The whole image: staged, described, and still not selected.
-        let mut upload = sink.begin(Some(image.len() as u64)).unwrap();
+        let mut upload = sink.begin(Some(image.len() as u64), false).unwrap();
         for chunk in image.chunks(16 * 1024) {
             upload.write(chunk).unwrap();
         }
@@ -403,7 +411,7 @@ mod tests {
         assert_eq!(next_boot(), Bank::B);
         assert_eq!(trial::load(dir.path()).unwrap().previous_bank, Bank::A);
         // And no second upload while that image is on trial.
-        let mut upload = sink.begin(None).unwrap();
+        let mut upload = sink.begin(None, false).unwrap();
         let refused = image
             .chunks(16 * 1024)
             .try_for_each(|c| upload.write(c))

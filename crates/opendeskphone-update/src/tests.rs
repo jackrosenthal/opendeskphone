@@ -521,6 +521,47 @@ fn assert_refused_untouched(
 }
 
 #[test]
+fn allow_other_model_takes_another_models_image() {
+    let (kl, rl) = sizes();
+    let old = image("D60", "2_9_28", 1, kl, rl);
+    let d62 = image("D62", "3_0_0", 3, kl, rl);
+    let other = || Options {
+        allow_other_model: true,
+        ..Options::default()
+    };
+    let nand = phone(Model::D60, &old, &old, Bank::A);
+    let mut m = nand.clone();
+    Updater::new(
+        &mut m,
+        Model::D60,
+        CMD_A,
+        tempfile::tempdir().unwrap().path(),
+    )
+    .options(other())
+    .install_eff(&d62.eff[..])
+    .unwrap();
+    assert_bank_holds(&nand, Bank::B, &d62);
+
+    let nand = phone(Model::D60, &old, &old, Bank::A);
+    let mut m = nand.clone();
+    Updater::new(
+        &mut m,
+        Model::D60,
+        CMD_A,
+        tempfile::tempdir().unwrap().path(),
+    )
+    .options(other())
+    .install_eff_file(std::io::Cursor::new(&d62.eff))
+    .unwrap();
+    assert_bank_holds(&nand, Bank::B, &d62);
+
+    // The other checks still refuse.
+    let nand = phone(Model::D60, &old, &old, Bank::A);
+    let e = assert_refused_untouched(Model::D60, CMD_A, &nand, &d62.eff[..300], other());
+    assert!(matches!(e, UpdateError::Image(_)), "{e}");
+}
+
+#[test]
 fn refusals_leave_the_flash_untouched() {
     let (kl, rl) = sizes();
     let old = image("D60", "2_9_28", 1, kl, rl);
@@ -1304,7 +1345,7 @@ fn a_bad_file_touches_neither_the_flash_nor_the_trial_record() {
             file[at] ^= 0x01;
         }
         assert!(matches!(
-            check_eff(&file[..], Model::D60),
+            check_eff(&file[..], Model::D60, false),
             Err(UpdateError::Image(_))
         ));
         let (ops, before) = (nand.ops(), nand.snapshot());
@@ -1339,7 +1380,7 @@ fn a_bad_file_touches_neither_the_flash_nor_the_trial_record() {
             .is_err()
     );
     assert_eq!(nand.ops(), ops);
-    assert_eq!(check_eff(&new.eff[..], Model::D60).unwrap(), "3_0_0");
+    assert_eq!(check_eff(&new.eff[..], Model::D60, false).unwrap(), "3_0_0");
     Updater::new(&mut m, Model::D60, CMD_A, dir.path())
         .install_eff_file(std::io::Cursor::new(&new.eff))
         .unwrap();

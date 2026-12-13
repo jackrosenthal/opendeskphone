@@ -36,6 +36,8 @@ Click **Upload Firmware** and choose an `.eff` file.  The phone writes the uploa
 
 On a D80, the phone writes the upload to nvdata instead, and the recovery installs the image during the reboot.
 
+`odp-installer --force` uploads to `/upload/firmware?allow_other_model=true`, which installs an image for another model: the phone skips the model check, and only that check.
+
 ### `dphone update install`
 
 `dphone update install` writes an image from standard input, a URL, or a file to the inactive bank, reads the image back to verify the write, and selects the bank for the next boot.
@@ -114,7 +116,7 @@ The Edge B10, B20, and B30 have two slots, A and B, which the web interface show
 
 The boot loader, `edge-b-boot0`, picks the slot from the boot state in the `bootenv` partition: a U-Boot redundant environment that `fw_printenv` reads.  Edge B firmware comes as an OTA package, a zip such as `3_4_0_B10_firmware.zip`, which the web interface and `dphone update install` take in place of an `.eff` file.
 
-An installation from a slot writes the slot not running; from the recovery system, the slot other than the last confirmed one.  The updater marks the slot invalid, writes and reads back the kernel and root file system, then sets `odp_slot` to the slot with `upgrade_available=1`.  The updater refuses a package for another model, a package that needs a newer boot loader, and any package while a slot is on trial.
+An installation from a slot writes the slot not running; from the recovery system, the slot other than the last confirmed one.  The updater marks the slot invalid, writes and reads back the kernel and root file system, then sets `odp_slot` to the slot with `upgrade_available=1`.  The updater refuses a package that needs a newer boot loader, any package while a slot is on trial, and a package for another model unless the upload allows another model.
 
 - **The boot loader counts the trial.**  Each boot of a slot on trial adds to `bootcount`; after three boots without confirmation, the boot loader returns to the other slot.
 - **A healthy main role confirms the trial.**  The main role sets `upgrade_available=0` once the phone is healthy.

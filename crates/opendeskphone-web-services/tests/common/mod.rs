@@ -193,7 +193,11 @@ impl App for Mock {
         Ok((r, self.0.generation.fetch_add(1, Ordering::SeqCst) + 1))
     }
     /// A file that starts with "stock" is stock firmware.
-    async fn receive_firmware<R: Read>(&self, image: &mut R) -> Result<(String, bool), Error> {
+    async fn receive_firmware<R: Read>(
+        &self,
+        image: &mut R,
+        allow_other_model: bool,
+    ) -> Result<(String, bool), Error> {
         let mut all = Vec::new();
         let mut buf = [0; 4096];
         loop {
@@ -210,6 +214,12 @@ impl App for Mock {
             return Err(Error::new(
                 Code::InvalidArgument,
                 "The file is not a firmware image.",
+            ));
+        }
+        if all.starts_with(b"other") && !allow_other_model {
+            return Err(Error::new(
+                Code::InvalidArgument,
+                "The file is for another model.",
             ));
         }
         let stock = all.starts_with(b"stock");
