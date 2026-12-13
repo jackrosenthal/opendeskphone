@@ -243,9 +243,14 @@ fn model_keys(model: st::Model) -> Vec<pb::Key> {
         Key::Headset,
         Key::Hold,
         Key::Transfer,
-        Key::Redial,
-        Key::Messages,
     ]);
+    // The Edge B series has no Redial or Messages key; its ••• key turns
+    // the softkeys, and its Home key goes to the idle screen.
+    if matches!(model.family(), st::Family::EdgeB) {
+        keys.extend([Key::BlfPageRight, Key::Menu]);
+    } else {
+        keys.extend([Key::Redial, Key::Messages]);
+    }
     if model.has_conference_key() {
         keys.extend([Key::Conference, Key::Info]);
     }
