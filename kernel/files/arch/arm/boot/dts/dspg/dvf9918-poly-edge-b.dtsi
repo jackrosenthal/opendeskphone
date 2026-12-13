@@ -29,13 +29,26 @@
 		      <0xcc000000 0x2000000>;
 	};
 
-	/* Pressed while the handset is on the cradle. */
+	reserved-memory {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		/* The boot loader's console output, as NUL-terminated text */
+		boot-log@c9ff0000 {
+			compatible = "opendeskphone,boot-log", "nvmem-rmem";
+			reg = <0xc9ff0000 0x10000>;
+			no-map;
+		};
+	};
+
+	/* Pressed (D24 high) while the handset is on the cradle. */
 	hookswitch {
 		compatible = "gpio-keys";
 
 		key-hook {
 			label = "hook";
-			gpios = <&pinctrl 3 24 GPIO_ACTIVE_LOW>;	/* D24 */
+			gpios = <&pinctrl 3 24 GPIO_ACTIVE_HIGH>;	/* D24 */
 			linux,code = <DGK_HOOK>;
 			debounce-interval = <100>;
 		};
@@ -91,6 +104,11 @@
 			gpios = <&pinctrl 1 3 GPIO_ACTIVE_HIGH>;	/* B3 */
 		};
 	};
+};
+
+&gmac {
+	nvmem-cells = <&macaddr>;
+	nvmem-cell-names = "mac-address";
 };
 
 /*
@@ -151,8 +169,6 @@
 	nand@0 {
 		reg = <0>;
 		nand-rb = <0>;
-		/* The device name in stock U-Boot's mtdparts= */
-		label = "dmw_nand";
 
 		/* Open Desk Phone's layout, which edge-b-boot0 shares */
 		partitions {
@@ -171,10 +187,26 @@
 				read-only;
 			};
 
+			/* Manufacturing data */
 			partition@300000 {
 				label = "factory";
 				reg = <0x0300000 0x0100000>;
 				read-only;
+
+				nvmem-layout {
+					compatible = "fixed-layout";
+					#address-cells = <1>;
+					#size-cells = <1>;
+
+					/* NUL-padded: MJ1, MJ1P, MJ1G, or MJ2G */
+					model@64 {
+						reg = <0x64 16>;
+					};
+
+					macaddr: mac-address@100 {
+						reg = <0x100 6>;
+					};
+				};
 			};
 
 			partition@400000 {

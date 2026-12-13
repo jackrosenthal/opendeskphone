@@ -1,0 +1,30 @@
+dt-bindings: nvmem: rmem: add the Open Desk Phone boot log
+
+The Poly Edge B phones' boot loader keeps its console output in RAM that the
+kernel does not use, for user space to read through nvmem-rmem.
+
+diff --git a/Documentation/devicetree/bindings/nvmem/rmem.yaml b/Documentation/devicetree/bindings/nvmem/rmem.yaml
+index 85f9f5de3906d2f1afce74ce001cf5db06e50806..8da345fd78e235e8eb8e54f0f2f178620e951277 100644
+--- a/Documentation/devicetree/bindings/nvmem/rmem.yaml
++++ b/Documentation/devicetree/bindings/nvmem/rmem.yaml
+@@ -17,6 +17,7 @@ properties:
+     items:
+       - enum:
+           - mobileye,eyeq5-bootloader-config
++          - opendeskphone,boot-log
+           - raspberrypi,bootloader-config
+           - raspberrypi,bootloader-public-key
+       - const: nvmem-rmem
+diff --git a/Documentation/devicetree/bindings/vendor-prefixes.yaml b/Documentation/devicetree/bindings/vendor-prefixes.yaml
+index cd6f859852bb8fc02cf584b3ce0ca23d0135822f..63e89b2032ea32da05381d179f04c8b7baa90200 100644
+--- a/Documentation/devicetree/bindings/vendor-prefixes.yaml
++++ b/Documentation/devicetree/bindings/vendor-prefixes.yaml
+@@ -1279,6 +1279,8 @@ patternProperties:
+     description: openailab.com
+   "^opencores,.*":
+     description: OpenCores.org
++  "^opendeskphone,.*":
++    description: Open Desk Phone
+   "^openembed,.*":
+     description: OpenEmbed
+   "^openpandora,.*":

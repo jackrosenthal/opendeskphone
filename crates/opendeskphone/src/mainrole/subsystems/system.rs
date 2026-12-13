@@ -120,10 +120,17 @@ pub fn start(ctx: &Context, parts: Parts) {
     // Seed the update state: running bank and trial status.
     if let Some(mtd) = mtd {
         let cmdline = cmdline();
+        let running = edge_b::running(state_model(ctx.model), &cmdline);
         if let Ok(mut m) = mtd.lock() {
-            match edge_b::running(state_model(ctx.model), &cmdline) {
-                Some(running) => edge_b::seed_state(&ctx.store, m.as_mut(), &running),
+            match &running {
+                Some(running) => edge_b::seed_state(&ctx.store, m.as_mut(), running),
                 None => trial::seed_state(&ctx.store, &ctx.paths.own_dir(), &cmdline, m.as_ref()),
+            }
+        }
+        if running.is_some() {
+            match edge_b::loader_log(std::path::Path::new(edge_b::NVMEM_DEVICES)) {
+                Some(log) => log.lines().for_each(|l| info!("loader: {}", l.trim_end())),
+                None => warn!("the loader's log is not readable"),
             }
         }
     }

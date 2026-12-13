@@ -1,8 +1,33 @@
 //! How the running kernel was started, from the loader's `odp.*` kernel
-//! arguments.
+//! arguments, and what the loader printed.
+
+use std::path::Path;
 
 use odp_edge_b_boot::Slot;
 use semver::Version;
+
+/// Where the kernel lists NVMEM devices.
+pub const NVMEM_DEVICES: &str = "/sys/bus/nvmem/devices";
+
+/// The devicetree compatible of the loader's RAM log.
+const LOADER_LOG: &[u8] = b"opendeskphone,boot-log";
+
+/// The loader's console output from this boot, from the NVMEM device in
+/// `devices` whose devicetree node is the loader's RAM log.  `None` when the
+/// kernel has no such device or it cannot be read.
+pub fn loader_log(devices: &Path) -> Option<String> {
+    let dev = std::fs::read_dir(devices)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .find(|d| {
+            std::fs::read(d.join("of_node/compatible"))
+                .is_ok_and(|c| c.split(|&b| b == 0).any(|s| s == LOADER_LOG))
+        })?;
+    let log = std::fs::read(dev.join("nvmem")).ok()?;
+    let text = log.split(|&b| b == 0).next().unwrap_or_default();
+    Some(String::from_utf8_lossy(text).into_owned())
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Boot {
@@ -69,6 +94,28 @@ impl Running {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn loader_log_is_the_text_before_the_nul() {
+        let dir = tempfile::tempdir().unwrap();
+        let dev = |name: &str, compatible: &[u8], data: &[u8]| {
+            let d = dir.path().join(name);
+            std::fs::create_dir_all(d.join("of_node")).unwrap();
+            std::fs::write(d.join("of_node/compatible"), compatible).unwrap();
+            std::fs::write(d.join("nvmem"), data).unwrap();
+        };
+        assert_eq!(loader_log(dir.path()), None);
+        dev("mtd2", b"", b"MJ1");
+        dev(
+            "rmem0",
+            b"opendeskphone,boot-log\0nvmem-rmem\0",
+            b"edge-b-boot0\r\nslot a\0\xff\xff",
+        );
+        assert_eq!(
+            loader_log(dir.path()).as_deref(),
+            Some("edge-b-boot0\r\nslot a")
+        );
+    }
 
     #[test]
     fn from_cmdline() {
