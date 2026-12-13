@@ -11,7 +11,7 @@ use opendeskphone_hal::Mtd;
 use opendeskphone_state::{
     Command, CommandError, Domain, Event, Reply, Store, Subsystem, UpdatePhase,
 };
-use opendeskphone_update::{Bank, Updater, trial};
+use opendeskphone_update::{Bank, Updater, edge_b, trial};
 
 use super::SharedConfig;
 use super::net::NetHandle;
@@ -101,7 +101,7 @@ pub fn start(ctx: &Context, parts: Parts) {
     ));
     tokio::spawn(system_domain(ctx.clone(), config, mtd.clone()));
     tokio::spawn(update_domain(ctx.clone(), mtd.clone()));
-    tokio::spawn(confirm_trial_when_healthy(ctx.clone()));
+    tokio::spawn(confirm_trial_when_healthy(ctx.clone(), mtd.clone()));
 
     if let Some(mtd) = &mtd {
         let _ = FLASH.set(Flash {
@@ -119,9 +119,12 @@ pub fn start(ctx: &Context, parts: Parts) {
     }
     // Seed the update state: running bank and trial status.
     if let Some(mtd) = mtd {
-        let cmdline = std::fs::read_to_string("/proc/cmdline").unwrap_or_default();
-        if let Ok(m) = mtd.lock() {
-            trial::seed_state(&ctx.store, &ctx.paths.own_dir(), &cmdline, m.as_ref());
+        let cmdline = cmdline();
+        if let Ok(mut m) = mtd.lock() {
+            match edge_b::Running::from_cmdline(&cmdline) {
+                Some(running) => edge_b::seed_state(&ctx.store, m.as_mut(), &running),
+                None => trial::seed_state(&ctx.store, &ctx.paths.own_dir(), &cmdline, m.as_ref()),
+            }
         }
     }
 }
@@ -502,15 +505,18 @@ async fn update_domain(ctx: Context, mtd: Option<SharedMtd>) {
                 }
             }
             Command::ConfirmTrial => {
-                let r = trial::mark_healthy(&ctx.paths.own_dir(), Some(&ctx.store));
-                responder.reply(
-                    r.map(|()| Reply::Done)
-                        .map_err(|e| CommandError::Failed(e.to_string())),
-                );
+                let r = mark_healthy(&ctx, Some(&mtd));
+                responder.reply(r.map(|()| Reply::Done).map_err(CommandError::Failed));
             }
             Command::Rollback => {
                 let result = (|| {
                     let mut m = mtd.lock().map_err(|_| "flash lock poisoned".to_string())?;
+                    if let Some(running) = edge_b::Running::from_cmdline(&cmdline()) {
+                        let _lock = opendeskphone_update::lock::acquire(&ctx.paths.own_dir())
+                            .map_err(|e| e.to_string())?;
+                        edge_b::roll_back(m.as_mut(), &running).map_err(|e| e.to_string())?;
+                        return Ok(());
+                    }
                     let parts = m.partitions().map_err(|e| e.to_string())?;
                     let running = opendeskphone_update::bank::running_bank(&cmdline(), &parts)
                         .ok_or("not running from either bank; use 'dphone update switch-bank'")?;
@@ -571,6 +577,7 @@ pub(super) fn install(
             .map_err(|_| CommandError::Failed("flash lock poisoned".into()))?;
         let installed = Updater::new(m.as_mut(), model, &cmdline(), own_dir)
             .store(store.clone())
+            .watchdog(crate::mainrole::feed_watchdog)
             .commit(staged)
             .map_err(|e| CommandError::Failed(e.to_string()))?;
         *slot = None;
@@ -584,12 +591,15 @@ pub(super) fn install(
         .map(|f| std::io::BufReader::with_capacity(64 * 1024, f))
         .map_err(|e| CommandError::Failed(format!("{path}: {e}")))?;
     // Look at the label first: a stock image is only written when asked for.
-    let header = eff::EffReader::new(&mut file)
-        .map_err(|e| CommandError::Failed(format!("{path}: {e}")))?
-        .header()
-        .clone();
-    if opendeskphone_update::is_stock_version(&header.version) && !allow_stock {
-        return Err(stock_refusal(&header.version));
+    // An Edge B takes OTA packages, which are never stock.
+    if edge_b::Running::from_cmdline(&cmdline()).is_none() {
+        let header = eff::EffReader::new(&mut file)
+            .map_err(|e| CommandError::Failed(format!("{path}: {e}")))?
+            .header()
+            .clone();
+        if opendeskphone_update::is_stock_version(&header.version) && !allow_stock {
+            return Err(stock_refusal(&header.version));
+        }
     }
     let mut m = mtd
         .lock()
@@ -597,6 +607,7 @@ pub(super) fn install(
     // A file: read and checked in full before anything is written.
     let installed = Updater::new(m.as_mut(), model, &cmdline(), own_dir)
         .store(store.clone())
+        .watchdog(crate::mainrole::feed_watchdog)
         .install_eff_file(file)
         .map_err(|e| CommandError::Failed(e.to_string()))?;
     info!(
@@ -606,21 +617,42 @@ pub(super) fn install(
     Ok(Reply::Text(installed.version))
 }
 
+/// Confirms the trial: on an Edge B, ends the running slot's trial in the
+/// boot state; elsewhere, removes the trial record.
+fn mark_healthy(ctx: &Context, mtd: Option<&SharedMtd>) -> Result<(), String> {
+    let Some(running) = edge_b::Running::from_cmdline(&cmdline()) else {
+        return trial::mark_healthy(&ctx.paths.own_dir(), Some(&ctx.store))
+            .map_err(|e| e.to_string());
+    };
+    let mtd = mtd.ok_or("flash is not available")?;
+    let mut m = mtd.lock().map_err(|_| "flash lock poisoned".to_string())?;
+    edge_b::confirm(m.as_mut(), &running).map_err(|e| e.to_string())?;
+    ctx.store.update::<opendeskphone_state::Update, _>(|u| {
+        if matches!(u.trial, opendeskphone_state::TrialBoot::Pending { .. }) {
+            u.trial = opendeskphone_state::TrialBoot::None;
+        }
+    });
+    Ok(())
+}
+
 /// The main role's half of trial confirmation (the init role does the same
 /// on a healthy heartbeat; either may come first).  Safe mode confirms
 /// nothing: it starts neither the UI nor telephony.
-async fn confirm_trial_when_healthy(ctx: Context) {
+async fn confirm_trial_when_healthy(ctx: Context, mtd: Option<SharedMtd>) {
     loop {
         tokio::time::sleep(Duration::from_secs(5)).await;
         if ctx.health.is_healthy() {
             // Not from a system started from RAM (`dphone ramboot`): the
-            // image on trial is the one in flash, not the one running.
+            // image on trial is the one in flash, not the one running.  An
+            // Edge B confirms only a slot booted on trial.
+            let edge_b = edge_b::Running::from_cmdline(&cmdline()).is_some();
             if !ctx.sim
                 && !ctx.safe
                 && ctx.recovery.is_none()
-                && !crate::init::trial::started_from_ram()
+                && (edge_b || !crate::init::trial::started_from_ram())
+                && let Err(e) = mark_healthy(&ctx, mtd.as_ref())
             {
-                let _ = trial::mark_healthy(&ctx.paths.own_dir(), Some(&ctx.store));
+                error!("update: confirming the trial: {e}");
             }
             ctx.store.heartbeat(Subsystem::Core);
             return;

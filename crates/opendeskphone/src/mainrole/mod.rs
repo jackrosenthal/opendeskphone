@@ -293,6 +293,7 @@ async fn run_async(opts: Options) -> i32 {
     // SAFETY: fcntl on a descriptor number the init role gave us.
     if let Some(fd) = beat_fd {
         unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) };
+        let _ = BEAT_FD.set(fd);
     }
 
     let (exit_tx, mut exit_rx) = watch::channel(Exit::Running);
@@ -388,6 +389,18 @@ async fn run_async(opts: Options) -> i32 {
     info!("main role exiting with status {code}");
     let _ = std::fs::remove_file(ctx.paths.diag_socket());
     code
+}
+
+static BEAT_FD: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
+
+/// Wakes the init role with a beat, which feeds the watchdog when the init
+/// role reads the beat.
+pub fn feed_watchdog() {
+    if let Some(&fd) = BEAT_FD.get() {
+        // SAFETY: one byte from a live buffer to the heartbeat pipe; a
+        // failed write leaves the next periodic beat to do the same.
+        unsafe { libc::write(fd, [BEAT_ALIVE].as_ptr().cast(), 1) };
+    }
 }
 
 /// Write beats to the init role.  This task runs on the same single-threaded
