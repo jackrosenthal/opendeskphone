@@ -19,8 +19,8 @@
 //! SDRAM.
 //!
 //! [`early::init`] brings up the timer and the console with the
-//! preloader's clock rate.  Start the timer before the other drivers: the
-//! NAND controller and the watchdog time their waits with the timer, whose
+//! preloader's clock rate, prints the banner, and starts the timer.  Call
+//! [`early::init`] before the other drivers: the NAND controller and the watchdog time their waits with the timer, whose
 //! ticks keep advancing even if the counter stops.  The UART bounds waits
 //! by counting polls instead, so console output never stalls the loader.
 

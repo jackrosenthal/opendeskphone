@@ -141,10 +141,8 @@ unsafe fn buffer() -> &'static mut [u8] {
 
 #[unsafe(no_mangle)]
 extern "C" fn edge_b_main() -> ! {
-    early::init();
     log::init();
-    say!("\nodp edge-b-boot0 {VERSION}\n");
-    timer::start();
+    early::init(|| say!("\nodp edge-b-boot0 {VERSION}\n"));
     // SAFETY: the one buffer outside a panic.
     let buf = unsafe { buffer() };
     if !timer::check() {
