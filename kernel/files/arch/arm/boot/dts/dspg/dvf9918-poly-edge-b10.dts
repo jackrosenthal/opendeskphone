@@ -65,14 +65,14 @@
 
 				ethernet-port@0 {
 					reg = <0>;
-					label = "lan1";
+					label = "pc";
 					phy-handle = <&switch_phy0>;
 					phy-mode = "internal";
 				};
 
 				ethernet-port@3 {
 					reg = <3>;
-					label = "lan2";
+					label = "lan";
 					phy-handle = <&switch_phy3>;
 					phy-mode = "internal";
 				};

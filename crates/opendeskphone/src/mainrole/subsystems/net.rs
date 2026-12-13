@@ -474,26 +474,15 @@ fn dev_lan() -> Option<String> {
         .map(str::to_string)
 }
 
-/// The Edge B's switch ports are `lan1` and `lan2`, and which jack is which
-/// is not known.  The B10's and B20's switch adds no tags: every frame is
-/// on `eth0`, and the switch forwards between the jacks by itself.  The
-/// B30's switch tags frames, so `lan1` is taken for the LAN jack and
-/// `lan2` for the PC jack, and the plain configuration bridges them, so
-/// that the phone is reached on either jack.
+/// The B10's and B20's switch adds no tags: every frame is on `eth0`, and
+/// the switch forwards between the jacks by itself.  The B30's switch tags
+/// frames, and its ports are `lan` and `pc`, as on the D-series.
 fn edge_b_ifaces(cfg: &mut NetConfig, model: crate::model::Model) {
     use crate::model::Model;
-    match model {
-        Model::B10 | Model::B20 => {
-            cfg.ifaces.conduit = None;
-            cfg.ifaces.lan = "eth0".into();
-            cfg.ifaces.pc = None;
-        }
-        Model::B30 => {
-            cfg.ifaces.lan = "lan1".into();
-            cfg.ifaces.pc = Some("lan2".into());
-            cfg.pc_port = PcPort::Bridged;
-        }
-        _ => {}
+    if matches!(model, Model::B10 | Model::B20) {
+        cfg.ifaces.conduit = None;
+        cfg.ifaces.lan = "eth0".into();
+        cfg.ifaces.pc = None;
     }
 }
 
