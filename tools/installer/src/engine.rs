@@ -1,0 +1,250 @@
+//! What the TUI and the batch mode share: the families, the targets to
+//! scan, the images, and the steps of one device's installation.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use anyhow::{Context, anyhow, bail};
+use tokio::sync::OnceCell;
+use tokio_util::sync::CancellationToken;
+
+use crate::discovery::{self, ScanEvent, Subnet};
+use crate::family::{CredentialCheck, Device, Family, Install, Login, Net, Progress, Target};
+use crate::image::{self, Image};
+use crate::model::Model;
+use crate::release::{Images, Release, Source};
+
+/// Where the images come from, as the command line names it.
+pub enum SourceSpec {
+    /// The latest release, or the one with this tag.
+    Release(Option<String>),
+    /// Local files, each with the model it is for when the user named one.
+    Files(Vec<(Option<String>, PathBuf)>),
+}
+
+pub struct Engine {
+    pub net: Net,
+    pub families: Vec<Arc<dyn Family>>,
+    /// `--subnet`; empty for the local interfaces' subnets.
+    pub subnets: Vec<Subnet>,
+    /// `--address`.
+    pub addresses: Vec<Target>,
+    pub concurrency: usize,
+    source: SourceSpec,
+    github: reqwest::Client,
+    images: OnceCell<Arc<Images>>,
+}
+
+impl Engine {
+    pub fn new(net: Net, source: SourceSpec) -> anyhow::Result<Self> {
+        let github = reqwest::Client::builder()
+            .user_agent(concat!("odp-installer/", env!("CARGO_PKG_VERSION")))
+            .connect_timeout(std::time::Duration::from_secs(15))
+            .build()?;
+        Ok(Engine {
+            net,
+            families: crate::family::families(),
+            subnets: Vec::new(),
+            addresses: Vec::new(),
+            concurrency: 128,
+            source,
+            github,
+            images: OnceCell::new(),
+        })
+    }
+
+    /// The images, resolved once: the release fetched, or the files read
+    /// and checked.
+    pub async fn images(&self) -> anyhow::Result<Arc<Images>> {
+        self.images
+            .get_or_try_init(|| async {
+                let source = match &self.source {
+                    SourceSpec::Release(tag) => {
+                        let r = Release::fetch(&self.github, tag.as_deref()).await?;
+                        log::info!("release {}", r.tag);
+                        Source::Release(r)
+                    }
+                    SourceSpec::Files(files) => Source::Files(read_files(files)?),
+                };
+                Ok(Arc::new(Images::new(
+                    source,
+                    self.github.clone(),
+                    crate::release::cache_dir(),
+                )))
+            })
+            .await
+            .cloned()
+    }
+
+    /// What the next scan probes, with a line for each subnet saying where
+    /// it came from: `--address` and `--subnet` when given, otherwise the
+    /// local interfaces' subnets.
+    pub fn targets(&self) -> anyhow::Result<(Vec<Target>, Vec<String>)> {
+        let mut targets = self.addresses.clone();
+        let mut notes = Vec::new();
+        let (subnets, skip) = if self.subnets.is_empty() && self.addresses.is_empty() {
+            (discovery::local_subnets()?, discovery::own_addresses())
+        } else {
+            (self.subnets.clone(), Vec::new())
+        };
+        for s in &subnets {
+            notes.push(match (&s.interface, s.capped) {
+                (Some(i), true) => format!("{} on {i}, narrowed to /{}", s.net, discovery::CAP),
+                (Some(i), false) => format!("{} on {i}", s.net),
+                (None, _) => s.net.to_string(),
+            });
+            for t in discovery::hosts(s, &skip) {
+                if !targets.contains(&t) {
+                    targets.push(t);
+                }
+            }
+        }
+        Ok((targets, notes))
+    }
+
+    pub async fn scan(
+        &self,
+        targets: Vec<Target>,
+        cancel: &CancellationToken,
+        on_event: &(dyn Fn(ScanEvent) + Sync),
+    ) {
+        discovery::scan(
+            &self.net,
+            &self.families,
+            targets,
+            self.concurrency,
+            cancel,
+            on_event,
+        )
+        .await
+    }
+
+    fn family(&self, device: &Device) -> anyhow::Result<&Arc<dyn Family>> {
+        self.families
+            .iter()
+            .find(|f| f.id() == device.family)
+            .ok_or_else(|| anyhow!("no family {}", device.family))
+    }
+
+    pub async fn check(&self, device: &Device, login: &Login) -> CredentialCheck {
+        match self.family(device) {
+            Ok(f) => f.check_credentials(&self.net, device, login).await,
+            Err(e) => CredentialCheck::Unknown(e.to_string()),
+        }
+    }
+
+    /// Fetches the device's image and installs it; returns what the device
+    /// runs after.
+    pub async fn install(
+        &self,
+        device: &Device,
+        login: &Login,
+        progress: Progress,
+        cancel: CancellationToken,
+    ) -> anyhow::Result<Outcome> {
+        if let Some(why) = &device.blocked {
+            bail!("{why}");
+        }
+        let model = Model::find(&device.model)
+            .ok_or_else(|| anyhow!("the installer has no image for the {:?}", device.model))?;
+        let images = self.images().await?;
+        if let (Some(want), Some(have)) = (images.version_for(model), device.firmware_version())
+            && want == have
+        {
+            return Ok(Outcome::Current(have.dotted()));
+        }
+        let downloaded = |f| progress.report("Downloading", Some(f));
+        let image = tokio::select! {
+            r = images.get(model, &downloaded) => r?,
+            () = cancel.cancelled() => bail!("canceled"),
+        };
+        log::info!("{}: installing {}", device.endpoint, image.file_name);
+        let family = self.family(device)?;
+        let version = family
+            .install(Install {
+                net: &self.net,
+                device,
+                login,
+                image: &image,
+                progress,
+                cancel,
+            })
+            .await?;
+        Ok(Outcome::Installed(version))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Installed(String),
+    /// The device runs the image's version already.
+    Current(String),
+}
+
+fn read_files(files: &[(Option<String>, PathBuf)]) -> anyhow::Result<HashMap<&'static str, Image>> {
+    let mut out = HashMap::new();
+    for (named, path) in files {
+        let data = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+        let file_name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let named = named
+            .as_deref()
+            .map(|n| Model::find(n).ok_or_else(|| anyhow!("unknown model {n:?}")))
+            .transpose()?;
+        let image = match (image::verify(&data), named) {
+            (Ok(id), Some(m)) if id.model != m => {
+                bail!(
+                    "{} is for the {}, not the {}",
+                    path.display(),
+                    id.model.name,
+                    m.name
+                )
+            }
+            (Ok(id), _) => Image {
+                file_name,
+                model: id.model,
+                version: Some(id.version),
+                data: data.into(),
+            },
+            // The device's checks decide.
+            (Err(e), Some(m)) => {
+                log::warn!(
+                    "{}: {e:#}; sending it to the {} as given",
+                    path.display(),
+                    m.name
+                );
+                Image {
+                    file_name,
+                    model: m,
+                    version: None,
+                    data: data.into(),
+                }
+            }
+            (Err(e), None) => {
+                return Err(e.context(format!(
+                    "{}; name its model to send it anyway, e.g., D60={}",
+                    path.display(),
+                    path.display()
+                )));
+            }
+        };
+        if out.insert(image.model.name, image).is_some() {
+            bail!("two firmware files for one model");
+        }
+    }
+    Ok(out)
+}
+
+/// Parses `--firmware [MODEL=]FILE`.
+pub fn parse_firmware(s: &str) -> Result<(Option<String>, PathBuf), String> {
+    match s.split_once('=') {
+        Some((model, path)) if Model::find(model).is_some() => {
+            Ok((Some(model.to_ascii_uppercase()), path.into()))
+        }
+        Some((model, _)) if !model.contains(['/', '\\']) => Err(format!("unknown model {model:?}")),
+        _ => Ok((None, s.into())),
+    }
+}

@@ -1,0 +1,79 @@
+//! The models the installer knows, and the release asset each installs.
+
+use opendeskphone_state::FirmwareVersion;
+
+/// How an image is checked before it is sent to a device.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImageKind {
+    /// A D-series `.eff` file.
+    Eff,
+    /// A Grandstream bundle, `<stem>fw.bin`, of odp-smol.
+    Ht5xxBundle,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Model {
+    /// As the device and the image name the model, e.g., `D60`.
+    pub name: &'static str,
+    /// The release asset's name; `{version}` stands for the release's
+    /// version in the underscored form, e.g., `3_3_0`.
+    pub asset: &'static str,
+    pub image: ImageKind,
+}
+
+pub const MODELS: &[Model] = &[
+    eff("D40", "{version}_D40_firmware.eff"),
+    eff("D45", "{version}_D45_firmware.eff"),
+    eff("D50", "{version}_D50_firmware.eff"),
+    eff("D60", "{version}_D60_firmware.eff"),
+    eff("D62", "{version}_D62_firmware.eff"),
+    eff("D65", "{version}_D65_firmware.eff"),
+    eff("D70", "{version}_D70_firmware.eff"),
+    eff("D80", "{version}_D80_firmware.eff"),
+    ht5xx("HT502", "ht502fw.bin"),
+    ht5xx("HT503", "ht503fw.bin"),
+    ht5xx("GXW4004", "gxw4004fw.bin"),
+    ht5xx("GXW4008", "gxw4008fw.bin"),
+];
+
+const fn eff(name: &'static str, asset: &'static str) -> Model {
+    Model {
+        name,
+        asset,
+        image: ImageKind::Eff,
+    }
+}
+
+const fn ht5xx(name: &'static str, asset: &'static str) -> Model {
+    Model {
+        name,
+        asset,
+        image: ImageKind::Ht5xxBundle,
+    }
+}
+
+impl Model {
+    pub fn find(name: &str) -> Option<&'static Model> {
+        MODELS.iter().find(|m| m.name.eq_ignore_ascii_case(name))
+    }
+
+    pub fn asset_name(&self, version: FirmwareVersion) -> String {
+        self.asset.replace("{version}", &version.underscored())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn asset_names() {
+        let v = FirmwareVersion::new(3, 3, 0);
+        assert_eq!(
+            Model::find("d60").unwrap().asset_name(v),
+            "3_3_0_D60_firmware.eff"
+        );
+        assert_eq!(Model::find("HT502").unwrap().asset_name(v), "ht502fw.bin");
+        assert_eq!(Model::find("D99"), None);
+    }
+}
