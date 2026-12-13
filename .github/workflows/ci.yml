@@ -3,9 +3,10 @@
 # of the flake's outputs (.github/actions/nix-build):
 #
 #   kernel, kernel-d80, kernel-edge-b, web, apps, brush, coreutils, sed,
-#   userland-d80, workspace, checks-deps, asterisk, smol-ht502, smol-ht503,
-#   smol-gxw4004, smol-gxw4008                            (nothing before them)
-#   rootfs, d80, tests, clippy                            (from those)
+#   userland-d80, userland-edge-b, workspace, checks-deps, asterisk,
+#   smol-ht502, smol-ht503, smol-gxw4004, smol-gxw4008,
+#   edge-b-boot0                                          (nothing before them)
+#   rootfs, d80, edge-b, tests, clippy                    (from those)
 #   one image per model, jffs2-mount                      (from rootfs)
 #   checks                                                (`nix flake check`)
 #   cache                                                 (for the next run)
@@ -14,6 +15,10 @@
 # D80's, which `d80` builds whole, is the artifact `d80-image`: its EFF,
 # the Android OTA package inside it, and its recovery image.  Its EFF is
 # among the images of a release.
+#
+# The Edge B series' OTA packages, which `edge-b` builds, are the artifact
+# `edge-b-image`, and among the images of a release.  The Edge B loader is the
+# artifact `edge-b-loader`, and not in a release.
 #
 # The DPMA module for Asterisk (open-dpma/) is built, linted, and tested for
 # every pinned Asterisk major version on x86_64 and aarch64.  Each of those
@@ -26,9 +31,10 @@
 # `res_open_dpma-asterisk<major>-<arch>`.
 #
 # A pushed tag vX.Y.Z (the workspace version in Cargo.toml) also publishes
-# the eight images, the four ATAs' firmware files, the Wi-Fi adapter's flash
-# image, and the modules as a GitHub Release, and then publishes dpma-bytes,
-# dpma-proto, and opendeskphone-app-sdk to crates.io (trusted publishing).
+# the eight images, the three Edge B OTA packages, the four ATAs' firmware
+# files, the Wi-Fi adapter's flash image, and the modules as a GitHub
+# Release, and then publishes dpma-bytes, dpma-proto, and
+# opendeskphone-app-sdk to crates.io (trusted publishing).
 name: CI
 
 on:
@@ -77,6 +83,9 @@ jobs:
           # The shell and the utilities for the D80's processor.
           - name: userland-d80
             installables: .#brush-d80 .#coreutils-d80 .#sed-d80
+          # The same for the Edge B series' processor.
+          - name: userland-edge-b
+            installables: .#brush-edge-b .#coreutils-edge-b .#sed-edge-b
           # The image tool, and the dependencies of the firmware binary;
           # the binary itself embeds the web frontend, so it is built in
           # `rootfs`.
@@ -104,6 +113,10 @@ jobs:
           - name: smol-gxw4008
             installables: .#smol-gxw4008
             ata: gxw4008
+          # The Edge B series' loader, uploaded as `edge-b-loader`.
+          - name: edge-b-boot0
+            installables: .#edge-b-boot0
+            loader: edge-b-boot0.bin
     steps:
       - uses: actions/checkout@v7
 
@@ -128,6 +141,23 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: firmware-${{ matrix.ata }}
+          path: dist
+          if-no-files-found: error
+
+      - name: Copy the Edge B loader out of the store
+        if: matrix.loader
+        env:
+          LOADER: ${{ matrix.loader }}
+        run: |
+          mkdir dist
+          cp "$RUNNER_TEMP/nix/links/result/$LOADER" dist/
+          ls -l dist
+
+      - name: Upload the Edge B loader
+        if: matrix.loader
+        uses: actions/upload-artifact@v7
+        with:
+          name: edge-b-loader
           path: dist
           if-no-files-found: error
 
@@ -202,6 +232,41 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: d80-image
+          path: dist
+          if-no-files-found: error
+
+  # The Edge B series' OTA packages, one per model: the firmware binary and
+  # the shell and utilities for its processor, their root file system, and
+  # each model's kernel uImage.
+  edge-b:
+    name: edge-b
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/nix-build
+        with:
+          name: edge-b
+          installables: .#ota-b10 .#ota-b20 .#ota-b30
+          cache: true
+          stores: nix-new-{kernel-edge-b,web,apps,userland-edge-b,workspace}
+
+      # Each out-link is a file, under its own name in the store.
+      - name: Copy the packages out of the store
+        run: |
+          mkdir dist
+          for link in "$RUNNER_TEMP"/nix/links/result*; do
+            package="$(readlink "$link")"
+            cp "$package" "dist/${package#/nix/store/*-}"
+          done
+          ls -l dist
+
+      - name: Upload the packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: edge-b-image
           path: dist
           if-no-files-found: error
 
@@ -308,7 +373,7 @@ jobs:
   # cache needs the vendor's server.
   cache:
     name: cache
-    needs: [build, rootfs, d80, tests, clippy, jffs2-mount]
+    needs: [build, rootfs, d80, edge-b, tests, clippy, jffs2-mount]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-26.04
     timeout-minutes: 30
@@ -449,7 +514,7 @@ jobs:
 
   release:
     name: GitHub Release
-    needs: [build, rootfs, model, d80, checks, fmt, open-dpma-test]
+    needs: [build, rootfs, model, d80, edge-b, checks, fmt, open-dpma-test]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-26.04
     timeout-minutes: 15
@@ -473,14 +538,20 @@ jobs:
       - name: The D80's image
         run: mv d80-image/*_D80_firmware.eff dist/
 
-      # The images are named <X_Y_Z>_<MODEL>_firmware.eff after the version
-      # they were built with: exactly the eight of the tag's version, and the
-      # four ATAs' <model>fw.bin.
+      - uses: actions/download-artifact@v8
+        with:
+          name: edge-b-image
+          path: dist
+
+      # The images are named <X_Y_Z>_<MODEL>_firmware.eff, and the Edge B
+      # packages <X_Y_Z>_<MODEL>_firmware.zip, after the version they were
+      # built with: exactly the eight and the three of the tag's version, and
+      # the four ATAs' <model>fw.bin.
       - name: The tag names the version of every image
         working-directory: dist
         run: |
           version="$(echo "${GITHUB_REF_NAME#v}" | tr . _)"
-          expected="$(printf '%s\n' "$version"_D{40,45,50,60,62,65,70,80}_firmware.eff {ht502,ht503,gxw4004,gxw4008}fw.bin | LC_ALL=C sort)"
+          expected="$(printf '%s\n' "$version"_D{40,45,50,60,62,65,70,80}_firmware.eff "$version"_B{10,20,30}_firmware.zip {ht502,ht503,gxw4004,gxw4008}fw.bin | LC_ALL=C sort)"
           test "$(printf '%s\n' * | LC_ALL=C sort)" = "$expected"
 
       # The modules were built from the same commit, so they have the same
@@ -508,9 +579,9 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" dist/*.eff dist/*.so dist/*.bin LICENSE --clobber
+            gh release upload "$GITHUB_REF_NAME" dist/*.eff dist/*.zip dist/*.so dist/*.bin LICENSE --clobber
           else
-            gh release create "$GITHUB_REF_NAME" dist/*.eff dist/*.so dist/*.bin LICENSE --verify-tag --generate-notes
+            gh release create "$GITHUB_REF_NAME" dist/*.eff dist/*.zip dist/*.so dist/*.bin LICENSE --verify-tag --generate-notes
           fi
 
   # Last, because a version on crates.io cannot be replaced: everything
