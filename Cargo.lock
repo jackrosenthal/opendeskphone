@@ -4049,6 +4049,8 @@ dependencies = [
  "md-5",
  "miniz_oxide 0.9.1",
  "object",
+ "odp-boot0",
+ "odp-edge-b-boot",
  "odp-smol-image",
  "opendeskphone-ht5xx-image",
  "opendeskphone-ota",

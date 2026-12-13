@@ -1,0 +1,157 @@
+//! Images for the Poly Edge B10, B20, and B30:
+//!
+//! - `kernel-image`: a legacy uImage of a zImage with the model's DTB
+//!   appended, as the loader boots from `kernel_a`, `kernel_b`, and
+//!   `recovery`.
+//! - `loader`: the loader's ELF as the image the stock preloader copies
+//!   from block 0.
+
+use crate::kernel::{DTB_MAGIC, ZIMAGE_MAGIC};
+use crate::{Res, raw_image, read, s, write};
+use clap::Subcommand;
+use odp_boot0::uimage::{self, HEADER_LEN, Header, NAME_LEN};
+use odp_edge_b_boot::image::KERNEL_RAM;
+use odp_edge_b_boot::layout::IMAGE_MAX;
+use opendeskphone_state::FirmwareVersion;
+use std::path::PathBuf;
+
+const MODELS: [&str; 3] = ["B10", "B20", "B30"];
+
+#[derive(Subcommand)]
+pub enum EdgeBCmd {
+    /// zImage + the model's DTB -> uImage for a kernel or recovery partition
+    KernelImage {
+        /// B10, B20, or B30
+        #[arg(long, value_parser = model)]
+        model: &'static str,
+        /// a.b.c, e.g., 3.4.0: goes into the image's name
+        #[arg(long)]
+        version: String,
+        #[arg(long)]
+        zimage: PathBuf,
+        #[arg(long)]
+        dtb: PathBuf,
+        #[arg(long)]
+        out: PathBuf,
+    },
+    /// The loader's ELF -> its image for block 0
+    Loader {
+        elf: PathBuf,
+        #[arg(long)]
+        out: PathBuf,
+    },
+}
+
+fn model(name: &str) -> Res<&'static str> {
+    MODELS
+        .into_iter()
+        .find(|m| *m == name)
+        .ok_or_else(|| format!("{name:?} is not one of {}", MODELS.join(", ")))
+}
+
+fn kernel_image(model: &str, version: &str, zimage: &[u8], dtb: &[u8]) -> Res<Vec<u8>> {
+    if zimage.get(0x24..0x28) != Some(&ZIMAGE_MAGIC.to_le_bytes()) {
+        return Err("--zimage is not a zImage".into());
+    }
+    if dtb.get(..4) != Some(&DTB_MAGIC) {
+        return Err("--dtb is not a devicetree blob".into());
+    }
+    let v: FirmwareVersion = version.parse().map_err(s)?;
+    let data = [zimage, dtb].concat();
+    let len = HEADER_LEN + data.len();
+    if len > IMAGE_MAX as usize {
+        return Err(format!(
+            "the image is {len} bytes; a partition takes {IMAGE_MAX}"
+        ));
+    }
+    let label = format!("ODP {}.{}.{} {model}", v.major, v.minor, v.patch);
+    let mut name = [0; NAME_LEN];
+    name[..label.len()].copy_from_slice(label.as_bytes());
+    let at = KERNEL_RAM.start + HEADER_LEN as u32;
+    let h = Header {
+        time: 0,
+        size: data.len() as u32,
+        load: at,
+        entry: at,
+        data_crc: uimage::data_crc(&data),
+        os: uimage::OS_LINUX,
+        arch: uimage::ARCH_ARM,
+        kind: uimage::TYPE_KERNEL,
+        comp: uimage::COMP_NONE,
+        name,
+    };
+    Ok([&h.to_bytes()[..], &data].concat())
+}
+
+pub fn run(cmd: EdgeBCmd) -> Res<()> {
+    match cmd {
+        EdgeBCmd::KernelImage {
+            model,
+            version,
+            zimage,
+            dtb,
+            out,
+        } => {
+            let image = kernel_image(model, &version, &read(&zimage)?, &read(&dtb)?)?;
+            write(&out, &image)?;
+            let (h, _) = uimage::parse(&image).map_err(s)?;
+            println!(
+                "{}: {:?}, {} bytes, load and entry {:#010x} ({} spare)",
+                out.display(),
+                String::from_utf8_lossy(h.name()),
+                image.len(),
+                h.entry,
+                IMAGE_MAX as usize - image.len()
+            );
+        }
+        EdgeBCmd::Loader { elf, out } => {
+            let (raw, load, entry, footprint) = raw_image(&elf)?;
+            if entry != load {
+                return Err(format!(
+                    "{}: the entry {entry:#010x} is not the first byte, {load:#010x}",
+                    elf.display()
+                ));
+            }
+            write(&out, &raw)?;
+            println!(
+                "{}: {} bytes at {load:#010x}; {footprint:#x} bytes with .bss",
+                out.display(),
+                raw.len()
+            );
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn zimage(len: usize) -> Vec<u8> {
+        let mut z = vec![0; len];
+        z[0x24..0x28].copy_from_slice(&ZIMAGE_MAGIC.to_le_bytes());
+        z
+    }
+
+    #[test]
+    fn kernel_image_boots_from_kernel_ram() {
+        let dtb = [&DTB_MAGIC[..], &[1; 60]].concat();
+        let image = kernel_image("B20", "3.4.0", &zimage(1000), &dtb).unwrap();
+        let (h, data) = uimage::parse(&image).unwrap();
+        assert_eq!(h.name(), b"ODP 3.4.0 B20");
+        assert_eq!((h.load, h.entry), (0xcc00_0040, 0xcc00_0040));
+        assert_eq!(data, [zimage(1000), dtb].concat());
+        assert_eq!(
+            odp_edge_b_boot::image::kind(&h),
+            Some(odp_edge_b_boot::image::Kind::Kernel)
+        );
+    }
+
+    #[test]
+    fn kernel_image_too_big() {
+        let big = zimage(IMAGE_MAX as usize - HEADER_LEN - 3);
+        assert!(kernel_image("B10", "3.4.0", &big, &DTB_MAGIC).is_err());
+        let fits = zimage(IMAGE_MAX as usize - HEADER_LEN - 4);
+        assert!(kernel_image("B10", "3.4.0", &fits, &DTB_MAGIC).is_ok());
+    }
+}

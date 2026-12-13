@@ -9,13 +9,12 @@
 //! The formats and the stock installer's rules are in the
 //! `opendeskphone-ht5xx-image` crate's documentation.
 
-use crate::{Res, read, s, write};
+use crate::{Res, raw_image, read, s, write};
 use clap::Subcommand;
-use object::{Object, ObjectSegment};
 use odp_smol_image::slot::{self, Version};
 use opendeskphone_ht5xx_image::build::{self, Image};
 use opendeskphone_ht5xx_image::{MODELS, Model, gs, uimage};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 #[derive(Subcommand)]
 pub enum Ht5xxCmd {
@@ -54,31 +53,6 @@ fn model(name: &str) -> Res<&'static Model> {
 
 fn version(v: &str) -> Res<u32> {
     slot::parse_version(v).ok_or_else(|| format!("{v:?} is not a version (a.b.c, each 0-255)"))
-}
-
-/// The ELF's loadable bytes as one image from its lowest address.
-fn raw_image(path: &Path) -> Res<(Vec<u8>, u32, u32, u32)> {
-    let data = read(path)?;
-    let elf = object::File::parse(&*data).map_err(|e| format!("{}: {e}", path.display()))?;
-    let segs: Vec<_> = elf.segments().collect();
-    let load = segs
-        .iter()
-        .filter(|g| g.size() > 0)
-        .map(|g| g.address())
-        .min()
-        .ok_or_else(|| format!("{}: no loadable segment", path.display()))?;
-    let mut raw = Vec::new();
-    let mut end = load;
-    for g in &segs {
-        let bytes = g.data().map_err(s)?;
-        let at = (g.address() - load) as usize;
-        if !bytes.is_empty() {
-            raw.resize(raw.len().max(at + bytes.len()), 0);
-            raw[at..at + bytes.len()].copy_from_slice(bytes);
-        }
-        end = end.max(g.address() + g.size());
-    }
-    Ok((raw, load as u32, elf.entry() as u32, (end - load) as u32))
 }
 
 pub fn run(cmd: Ht5xxCmd) -> Res<()> {

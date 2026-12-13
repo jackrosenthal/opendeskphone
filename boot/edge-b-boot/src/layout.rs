@@ -65,6 +65,10 @@ pub const RECOVERY: Partition = Partition {
     size: 6 * MIB,
 };
 
+/// The largest image for `kernel_a`, `kernel_b`, or `recovery`: the
+/// partition less four blocks, for bad blocks.
+pub const IMAGE_MAX: u32 = RECOVERY.size - 4 * BLOCK;
+
 /// In flash order.
 pub const PARTITIONS: [Partition; 8] = [
     LOADER, RESERVED, FACTORY, UBI, BOOTENV, KERNEL_A, KERNEL_B, RECOVERY,

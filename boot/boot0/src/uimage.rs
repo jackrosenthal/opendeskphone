@@ -123,6 +123,11 @@ impl Header {
     }
 }
 
+/// The data CRC of a header for `data`.
+pub fn data_crc(data: &[u8]) -> u32 {
+    CRC32.checksum(data)
+}
+
 /// Parses an image and checks both CRCs; returns the header and the data.
 pub fn parse(image: &[u8]) -> Result<(Header, &[u8]), Error> {
     let h = Header::parse(image)?;

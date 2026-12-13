@@ -42,9 +42,12 @@
 //! ```
 //!
 //! Models newer than these take the Open Desk Phone OTA package (the
-//! `opendeskphone-ota` crate), built from images and their targets:
+//! `opendeskphone-ota` crate), built from images and their targets.  For
+//! the Poly Edge B series:
 //!
 //! ```text
+//! opendeskphone-image edge-b kernel-image --model B10 --version 3.4.0 \
+//!     --zimage zImage --dtb dvf9918-poly-edge-b10.dtb --out kernel.uimage
 //! opendeskphone-image package --model B10 --version 3.4.0 \
 //!     --image kernel.uimage partition:kernel:slotted kernel.uimage \
 //!     --image rootfs.squashfs volume:rootfs:slotted rootfs.squashfs \
@@ -54,6 +57,7 @@
 
 mod d80;
 mod date;
+mod edge_b;
 mod ht5xx;
 mod kernel;
 mod package;
@@ -63,6 +67,7 @@ use eff::envelope::{self, EffHeader};
 use eff::ota::{self, Ota};
 use jffs2_image::{Compression, Entry, Kind, Options, Tree, read_image, write_image};
 use md5::{Digest, Md5};
+use object::{Object, ObjectSegment};
 use opendeskphone_recovery::sig;
 use std::path::{Path, PathBuf};
 
@@ -109,6 +114,9 @@ enum Cmd {
     /// The Grandstream HT5xx family's images: <stem>fw.bin
     #[command(subcommand)]
     Ht5xx(ht5xx::Ht5xxCmd),
+    /// The Poly Edge B series' images: kernel uImage, loader
+    #[command(subcommand)]
+    EdgeB(edge_b::EdgeBCmd),
     /// Images and their targets -> Open Desk Phone OTA package (zip)
     Package(package::Package),
 }
@@ -321,6 +329,33 @@ fn parse_u32(s: &str) -> Result<u32, String> {
 
 fn read(path: &Path) -> Res<Vec<u8>> {
     std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// The ELF's loadable bytes as one image from its lowest address.
+/// Returns the bytes, the load address, the entry point, and the size with
+/// `.bss`.
+fn raw_image(path: &Path) -> Res<(Vec<u8>, u32, u32, u32)> {
+    let data = read(path)?;
+    let elf = object::File::parse(&*data).map_err(|e| format!("{}: {e}", path.display()))?;
+    let segs: Vec<_> = elf.segments().collect();
+    let load = segs
+        .iter()
+        .filter(|g| g.size() > 0)
+        .map(|g| g.address())
+        .min()
+        .ok_or_else(|| format!("{}: no loadable segment", path.display()))?;
+    let mut raw = Vec::new();
+    let mut end = load;
+    for g in &segs {
+        let bytes = g.data().map_err(s)?;
+        let at = (g.address() - load) as usize;
+        if !bytes.is_empty() {
+            raw.resize(raw.len().max(at + bytes.len()), 0);
+            raw[at..at + bytes.len()].copy_from_slice(bytes);
+        }
+        end = end.max(g.address() + g.size());
+    }
+    Ok((raw, load as u32, elf.entry() as u32, (end - load) as u32))
 }
 
 fn write(path: &Path, data: &[u8]) -> Res<()> {
@@ -788,6 +823,7 @@ fn main() {
         Cmd::Image(c) => image_cmd(c),
         Cmd::D80(c) => d80_cmd(c),
         Cmd::Ht5xx(c) => ht5xx::run(c),
+        Cmd::EdgeB(c) => edge_b::run(c),
         Cmd::Package(p) => package::run(p),
     };
     if let Err(e) = res {

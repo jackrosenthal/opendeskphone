@@ -14,6 +14,8 @@ jffs2-image = { path = "../jffs2-image" }
 md-5 = "0.11"
 miniz_oxide = "0.9"
 object = { version = "0.40", default-features = false, features = ["read_core", "elf", "std"] }
+odp-edge-b-boot = { path = "../../boot/edge-b-boot" }
+odp-boot0 = { path = "../../boot/boot0" }
 opendeskphone-ht5xx-image = { path = "../opendeskphone-ht5xx-image" }
 odp-smol-image = { path = "../odp-smol-image" }
 opendeskphone-ota = { path = "../opendeskphone-ota" }
