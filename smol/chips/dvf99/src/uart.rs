@@ -166,14 +166,18 @@ impl Port {
         self.set_stuck(true);
     }
 
-    /// The next received byte; a byte with a parity or framing error is
-    /// dropped.
-    pub fn try_getc(self) -> Option<u8> {
+    /// The next received byte, or `Err` with a byte received with a parity
+    /// or framing error.
+    pub fn try_getc(self) -> Option<Result<u8, u8>> {
         if self.read(STAT) & STAT_RX_EMPTY != 0 {
             return None;
         }
         let data = self.read(RX_DATA);
-        (data & RX_ERRORS == 0).then_some(data as u8)
+        Some(if data & RX_ERRORS == 0 {
+            Ok(data as u8)
+        } else {
+            Err(data as u8)
+        })
     }
 
     /// Waits, bounded, until the UART has sent the FIFO's contents.

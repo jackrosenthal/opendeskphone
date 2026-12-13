@@ -79,8 +79,10 @@ impl Hal for EdgeB {
         log::push(c);
     }
 
+    /// A byte with a parity or framing error reads as 0xFF, which breaks a
+    /// run of Ctrl-C.
     fn try_getc() -> Option<u8> {
-        uart::UART1.try_getc()
+        uart::UART1.try_getc().map(|r| r.unwrap_or(0xFF))
     }
 }
 
