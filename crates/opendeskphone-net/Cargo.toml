@@ -14,7 +14,7 @@ libc = "0.2"
 log = "0.4"
 opendeskphone-config = { path = "../opendeskphone-config", default-features = false }
 opendeskphone-espwifi = { path = "../opendeskphone-espwifi" }
-opendeskphone-state = { path = "../opendeskphone-state", default-features = false }
+opendeskphone-state = { path = "../opendeskphone-state", default-features = false, features = ["phone"] }
 pbkdf2 = { version = "0.13", default-features = false, features = ["hmac"] }
 sha1 = "0.11"
 sha2 = "0.11"

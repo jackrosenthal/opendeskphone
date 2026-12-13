@@ -18,11 +18,11 @@
 //! * [`eapol`]: EAPOL logoff for a PC unplugged from the PC jack.
 //! * [`qos`]: DSCP and 802.1p marking for sockets.
 //! * [`manager`]: [`NetManager`], which runs all of the above from one
-//!   [`NetConfig`] and publishes a [`NetState`].
+//!   [`NetConfig`] and publishes a [`NetState`], which [`publish`] copies into
+//!   the state store.
 //!
-//! Everything is async for a single-threaded tokio runtime, has no C
-//! dependencies, and knows nothing about the other `opendeskphone-*` crates
-//! but the adapter's link protocol, `opendeskphone-espwifi`.
+//! Everything is async for a single-threaded tokio runtime, and has no C
+//! dependencies.
 
 #![allow(clippy::collapsible_if, clippy::chunks_exact_to_as_chunks)]
 
@@ -41,6 +41,7 @@ pub mod netlink;
 pub mod nl80211;
 #[doc(hidden)]
 pub mod packet;
+mod publish;
 pub mod qos;
 pub mod sntp;
 pub mod state;
@@ -57,6 +58,7 @@ pub use dns::Resolver;
 pub use espwifi::set_in_call;
 pub use ethtool::PortMode;
 pub use manager::NetManager;
+pub use publish::publish;
 pub use qos::{QosMarks, TrafficClass};
 pub use state::{
     AdapterUpdateFailure, AddressSource, Ipv4State, NetState, Phase, PortState, ScanEntry,
