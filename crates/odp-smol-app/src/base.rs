@@ -832,11 +832,21 @@ fn stock_error(e: stock::Error) -> String {
 impl<K: Base> Core<K> {
     /// Refuses a file whose entries carry `key`.
     fn wrong_model(&self, key: u16) -> String {
-        let model = Model::from_key(key).map_or_else(
-            || format!("model key {key:#06x}"),
-            |m| format!("the {}", m.name),
-        );
-        format!("The file is for {model}, not the {}.", self.model)
+        let name = |k: u32| {
+            u16::try_from(k)
+                .ok()
+                .and_then(Model::from_key)
+                .map(|m| m.name)
+        };
+        match (name(key.into()), name(self.board_id)) {
+            (Some(file), Some(board)) => format!("The file is for the {file}, not the {board}."),
+            // A board ID that is no model's key, e.g., the simulator's.
+            (file, _) => format!(
+                "The file is for model key {key:#06x}{}, and this board takes {:#06x}.",
+                file.map(|f| format!(" ({f})")).unwrap_or_default(),
+                self.board_id
+            ),
+        }
     }
 
     /// Starts writing the slot an update goes to.

@@ -154,7 +154,10 @@ fn check_uploads(ip: &str, extra: &[&str]) {
     assert_eq!(status, 400, "{body}");
     let (status, body) = c.upload(&bundle(&payload[..1000], v2, BOARD_ID, 0xFF40));
     assert_eq!(status, 400, "{body}");
-    assert!(body.contains("for the GXW4004"), "{body}");
+    assert!(
+        body.contains("model key 0xff40 (GXW4004), and this board takes 0x5157"),
+        "{body}"
+    );
     let mut damaged = bundle(&payload[..1000], v2, BOARD_ID, KEY);
     // In the golden image entry, before the application entry.
     let at = gs::BUNDLE_HEADER_LEN + gs::HEADER_LEN + 10;
