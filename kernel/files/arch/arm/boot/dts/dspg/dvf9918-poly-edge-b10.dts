@@ -13,14 +13,27 @@
 };
 
 /*
- * The GMAC runs RMII at a fixed 100 Mbit/s to an RTL8304MB switch.  The
- * boot loader sets the RMII mode and clocks.  The switch node is optional:
- * without it eth0 passes traffic through the switch at its reset settings.
+ * The GMAC runs RMII at a fixed 100 Mbit/s to an RTL8304MB switch, and the
+ * TX clock pad drives the 50 MHz reference clock to the switch.  The switch
+ * node is optional: without it eth0 passes traffic through the switch at its
+ * reset settings.
  */
 &gmac {
 	pinctrl-names = "default";
 	pinctrl-0 = <&rmii_pins>, <&mdio_pins>;
 	phy-mode = "rmii";
+	assigned-clocks = <&cmu DVF99_CLK_ETH_INT_SRC>,
+			  <&cmu DVF99_CLK_ETH_TXC_SRC>,
+			  <&cmu DVF99_CLK_ETH_TXC>,
+			  <&cmu DVF99_CLK_ETH_RXC>,
+			  <&cmu DVF99_CLK_ETH_MAC_TX>,
+			  <&cmu DVF99_CLK_ETH_MAC_RX>;
+	assigned-clock-parents = <&cmu DVF99_CLK_ETH_REF>,
+				 <&cmu DVF99_CLK_ETH_REF>,
+				 <&cmu DVF99_CLK_ETH_TXC_SRC>,
+				 <&cmu DVF99_CLK_ETH_RXC_IN>,
+				 <&cmu DVF99_CLK_ETH_INT>,
+				 <&cmu DVF99_CLK_ETH_INT>;
 	status = "okay";
 
 	fixed-link {

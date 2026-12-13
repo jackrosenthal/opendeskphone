@@ -10,8 +10,8 @@ maintainers:
   - Open Desk Phone contributors
 
 description:
-  Chip identification, pad selects, Ethernet mode, and USB and DRAM
-  controls.
+  Chip identification, pad selects, the Ethernet interface and pad
+  controls, and USB and DRAM controls.
 
 properties:
   compatible:
@@ -32,5 +32,5 @@ examples:
   - |
     syscon@5200000 {
         compatible = "dspg,dvf99-syscfg", "syscon";
-        reg = <0x05200000 0x78>;
+        reg = <0x05200000 0x134>;
     };

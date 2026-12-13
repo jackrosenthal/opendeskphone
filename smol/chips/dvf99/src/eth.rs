@@ -1,8 +1,7 @@
 //! The Ethernet MAC's RMII mode and clocks.
 //!
-//! Stock U-Boot sets these up, and Linux's generic GMAC driver relies on
-//! them without programming them: a loader that starts Linux with Ethernet
-//! calls [`init_rmii`].  The MAC's pins are left to Linux's pin controller.
+//! Linux sets these up from the device tree, so a loader calls [`init_rmii`]
+//! only to use the MAC itself.  The MAC's pins are left to the caller.
 
 use crate::cmu::{self, CLKDIV1, CLKDIV2, CLKSWCTL, Clock, Reset};
 use crate::regs::{self, SYSCFG};

@@ -9,12 +9,32 @@ title: DSP Group DVF99 clock management unit
 maintainers:
   - Open Desk Phone contributors
 
-description:
-  The CMU gates the peripheral clocks, divides the main clock into the slow
-  clock for the watchdog and the RTC, holds peripherals in reset, and resets
-  the system.  Clock and reset numbers are in
+description: |
+  The CMU makes the clocks, gates the peripheral clocks, holds peripherals in
+  reset, and resets the system.  Clock and reset numbers are in
   include/dt-bindings/clock/dspg,dvf99-cmu.h and
   include/dt-bindings/reset/dspg,dvf99-cmu.h.
+
+  The main clock, the system clock, and PLL2 run at the rates the boot
+  loader set.  The slow clock divides the main clock for the watchdog and
+  the RTC.
+
+  The Ethernet clocks:
+
+  - DVF99_CLK_ETH_REF divides the system clock or PLL2, whichever gives the
+    rate asked for.  DVF99_CLK_ETH_REF_PH1 and DVF99_CLK_ETH_REF_PH2 are the
+    same clock delayed by one and by half a period of PLL2.
+  - DVF99_CLK_ETH_INT divides DVF99_CLK_ETH_INT_SRC, which is
+    DVF99_CLK_ETH_REF or DVF99_CLK_ETH_TXC.  DVF99_CLK_ETH_RMII gates
+    DVF99_CLK_ETH_INT_SRC.
+  - DVF99_CLK_ETH_TXC and DVF99_CLK_ETH_RXC are the clocks on the TX and RX
+    clock pads.  With DVF99_CLK_ETH_TXC_IN or DVF99_CLK_ETH_RXC_IN as the
+    parent, the pad is an input; otherwise the pad drives its parent,
+    DVF99_CLK_ETH_TXC_SRC (DVF99_CLK_ETH_REF, DVF99_CLK_ETH_REF_PH1, or
+    DVF99_CLK_ETH_REF_PH2) or DVF99_CLK_ETH_INT.
+  - DVF99_CLK_ETH_MAC_TX and DVF99_CLK_ETH_MAC_RX clock the MAC's transmit
+    and receive logic, from DVF99_CLK_ETH_TXC or DVF99_CLK_ETH_RXC, or from
+    DVF99_CLK_ETH_INT.
 
 properties:
   compatible:

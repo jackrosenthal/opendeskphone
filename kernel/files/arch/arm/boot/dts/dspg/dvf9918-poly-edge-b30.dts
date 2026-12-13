@@ -28,13 +28,26 @@
 };
 
 /*
- * The GMAC runs RGMII at a fixed 1000 Mbit/s to an RTL8363NB switch.  The
- * boot loader sets the RGMII mode and the 125 MHz clock.
+ * The GMAC runs RGMII at a fixed 1000 Mbit/s to an RTL8363NB switch.  The TX
+ * clock pad drives the 125 MHz reference clock delayed by half a period of
+ * PLL2, and the MAC receives on the switch's RX clock.
  */
 &gmac {
 	pinctrl-names = "default";
 	pinctrl-0 = <&rgmii_pins>, <&mdio_pins>;
 	phy-mode = "rgmii";
+	assigned-clocks = <&cmu DVF99_CLK_ETH_INT_SRC>,
+			  <&cmu DVF99_CLK_ETH_TXC_SRC>,
+			  <&cmu DVF99_CLK_ETH_TXC>,
+			  <&cmu DVF99_CLK_ETH_RXC>,
+			  <&cmu DVF99_CLK_ETH_MAC_TX>,
+			  <&cmu DVF99_CLK_ETH_MAC_RX>;
+	assigned-clock-parents = <&cmu DVF99_CLK_ETH_REF>,
+				 <&cmu DVF99_CLK_ETH_REF_PH2>,
+				 <&cmu DVF99_CLK_ETH_TXC_SRC>,
+				 <&cmu DVF99_CLK_ETH_RXC_IN>,
+				 <&cmu DVF99_CLK_ETH_INT>,
+				 <&cmu DVF99_CLK_ETH_RXC>;
 	status = "okay";
 
 	fixed-link {

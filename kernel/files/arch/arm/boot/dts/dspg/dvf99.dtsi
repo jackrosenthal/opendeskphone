@@ -175,7 +175,7 @@
 
 		syscfg: syscon@5200000 {
 			compatible = "dspg,dvf99-syscfg", "syscon";
-			reg = <0x05200000 0x78>;
+			reg = <0x05200000 0x134>;
 		};
 
 		cmu: clock-controller@5300000 {
@@ -299,14 +299,16 @@
 		};
 
 		gmac: ethernet@6e00000 {
-			compatible = "snps,dwmac-3.70a", "snps,dwmac";
+			compatible = "dspg,dvf99-dwmac", "snps,dwmac-3.70a";
 			reg = <0x06e00000 0x8000>;
 			interrupts = <23 IRQ_TYPE_LEVEL_HIGH>;
 			interrupt-names = "macirq";
-			clocks = <&cmu DVF99_CLK_ETHMAC>;
-			clock-names = "stmmaceth";
+			clocks = <&cmu DVF99_CLK_ETHMAC>, <&cmu DVF99_CLK_ETH_MAC_TX>,
+				 <&cmu DVF99_CLK_ETH_REF>, <&cmu DVF99_CLK_ETH_RMII>;
+			clock-names = "stmmaceth", "tx", "ref", "rmii";
 			resets = <&cmu DVF99_RST_ETHMAC>;
 			reset-names = "stmmaceth";
+			dspg,syscfg = <&syscfg>;
 			status = "disabled";
 		};
 

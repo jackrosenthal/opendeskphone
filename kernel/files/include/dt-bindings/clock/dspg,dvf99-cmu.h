@@ -56,5 +56,17 @@
 /* Clocks that are not SWCLKENR gates */
 #define DVF99_CLK_MAIN		64
 #define DVF99_CLK_SLOW		65
+#define DVF99_CLK_SYS		66
+#define DVF99_CLK_PLL2		67
+#define DVF99_CLK_ETH_REF_PH1	68
+#define DVF99_CLK_ETH_REF_PH2	69
+#define DVF99_CLK_ETH_TXC_IN	70
+#define DVF99_CLK_ETH_RXC_IN	71
+#define DVF99_CLK_ETH_INT_SRC	72
+#define DVF99_CLK_ETH_TXC_SRC	73
+#define DVF99_CLK_ETH_TXC	74
+#define DVF99_CLK_ETH_RXC	75
+#define DVF99_CLK_ETH_MAC_TX	76
+#define DVF99_CLK_ETH_MAC_RX	77
 
 #endif

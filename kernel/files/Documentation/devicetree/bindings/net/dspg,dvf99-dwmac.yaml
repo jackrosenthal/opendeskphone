@@ -1,0 +1,127 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/net/dspg,dvf99-dwmac.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: DSP Group DVF99 Ethernet MAC
+
+maintainers:
+  - Open Desk Phone contributors
+
+description:
+  A Synopsys DWMAC 3.70a with an RMII or RGMII interface.  The reference
+  clock runs at 50 MHz for RMII and at 125 MHz for RGMII.  Muxes in the
+  clock management unit select the sources of the MAC's transmit and receive
+  clocks and of the clock pads, as assigned-clock-parents sets them.
+
+# Select by this compatible alone, not by the 'snps,dwmac' fallback
+select:
+  properties:
+    compatible:
+      contains:
+        const: dspg,dvf99-dwmac
+  required:
+    - compatible
+
+properties:
+  compatible:
+    items:
+      - const: dspg,dvf99-dwmac
+      - const: snps,dwmac-3.70a
+
+  reg:
+    maxItems: 1
+
+  interrupts:
+    maxItems: 1
+
+  interrupt-names:
+    items:
+      - const: macirq
+
+  clocks:
+    items:
+      - description: Bus clock
+      - description: MAC transmit clock
+      - description: Reference clock, the source of the clock pads
+      - description: RMII interface clock
+
+  clock-names:
+    items:
+      - const: stmmaceth
+      - const: tx
+      - const: ref
+      - const: rmii
+
+  resets:
+    maxItems: 1
+
+  reset-names:
+    items:
+      - const: stmmaceth
+
+  phy-mode:
+    enum:
+      - rmii
+      - rgmii
+      - rgmii-id
+      - rgmii-rxid
+      - rgmii-txid
+
+  dspg,syscfg:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description:
+      The system configuration block, which selects the MAC's interface and
+      holds the Ethernet pad controls.
+
+required:
+  - compatible
+  - reg
+  - interrupts
+  - interrupt-names
+  - clocks
+  - clock-names
+  - dspg,syscfg
+
+allOf:
+  - $ref: snps,dwmac.yaml#
+
+unevaluatedProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/clock/dspg,dvf99-cmu.h>
+    #include <dt-bindings/interrupt-controller/irq.h>
+    #include <dt-bindings/reset/dspg,dvf99-cmu.h>
+
+    ethernet@6e00000 {
+        compatible = "dspg,dvf99-dwmac", "snps,dwmac-3.70a";
+        reg = <0x06e00000 0x8000>;
+        interrupts = <23 IRQ_TYPE_LEVEL_HIGH>;
+        interrupt-names = "macirq";
+        clocks = <&cmu DVF99_CLK_ETHMAC>, <&cmu DVF99_CLK_ETH_MAC_TX>,
+                 <&cmu DVF99_CLK_ETH_REF>, <&cmu DVF99_CLK_ETH_RMII>;
+        clock-names = "stmmaceth", "tx", "ref", "rmii";
+        resets = <&cmu DVF99_RST_ETHMAC>;
+        reset-names = "stmmaceth";
+        dspg,syscfg = <&syscfg>;
+        phy-mode = "rmii";
+        assigned-clocks = <&cmu DVF99_CLK_ETH_INT_SRC>,
+                          <&cmu DVF99_CLK_ETH_TXC_SRC>,
+                          <&cmu DVF99_CLK_ETH_TXC>,
+                          <&cmu DVF99_CLK_ETH_RXC>,
+                          <&cmu DVF99_CLK_ETH_MAC_TX>,
+                          <&cmu DVF99_CLK_ETH_MAC_RX>;
+        assigned-clock-parents = <&cmu DVF99_CLK_ETH_REF>,
+                                 <&cmu DVF99_CLK_ETH_REF>,
+                                 <&cmu DVF99_CLK_ETH_TXC_SRC>,
+                                 <&cmu DVF99_CLK_ETH_RXC_IN>,
+                                 <&cmu DVF99_CLK_ETH_INT>,
+                                 <&cmu DVF99_CLK_ETH_INT>;
+
+        fixed-link {
+            speed = <100>;
+            full-duplex;
+        };
+    };
