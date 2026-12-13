@@ -29,7 +29,8 @@
 //!   [`MAX_BACKOFF_SECS`].  After [`SAFE_MODE_AFTER_CRASHES`] failures in a
 //!   row the main role is started in safe mode, except during a trial boot:
 //!   there the full main role is tried until
-//!   [`trial::MAX_TRIAL_CRASHES`] failures roll the phone back.
+//!   [`trial::MAX_TRIAL_CRASHES`] failures roll the phone back.  On an Edge B
+//!   they restart the phone instead, and the loader counts the boot.
 //! - No beat from any main-role instance for [`UNHEALTHY_REBOOT_SECS`]: clean
 //!   reboot, since a restart did not help.  Suppressed while
 //!   `/run/opendeskphone/no-reboot` exists, so a serial-console user can keep
@@ -68,6 +69,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use log::{error, info, warn};
+use opendeskphone_update::edge_b::Boot;
 
 use crate::model;
 use crate::paths::Paths;
@@ -97,6 +99,14 @@ impl Environment {
             },
         )
     }
+}
+
+/// A trial boot under supervision.
+enum Trial {
+    /// The trial record in nvdata, on the D40 thru D70.
+    Record(TrialRecord),
+    /// An Edge B slot on trial, whose boots the loader counts.
+    Loader,
 }
 
 /// Descriptor number the main role finds its heartbeat pipe on.
@@ -305,7 +315,7 @@ struct Supervisor {
     override_failures: u32,
     console: Option<libc::pid_t>,
     console_next: u64,
-    trial: Option<TrialRecord>,
+    trial: Option<Trial>,
     last_alive: u64,
     last_clock_save: u64,
     start_grace: u64,
@@ -355,6 +365,19 @@ impl Supervisor {
     /// Count this boot against a pending trial and roll back when it has
     /// used up its boots.
     fn begin_trial_accounting(&mut self) {
+        if let Some(m) = self.model.filter(|m| m.family() == model::Family::EdgeB) {
+            // The loader counted this boot, and rolls back once the trial's
+            // boots are used up.
+            let cmdline = std::fs::read_to_string("/proc/cmdline").unwrap_or_default();
+            let running = opendeskphone_update::edge_b::running(m.into(), &cmdline);
+            if !self.from_ram
+                && let Some(Boot::Trial(slot)) = running.map(|r| r.boot)
+            {
+                info!("trial boot of slot {}", slot.name());
+                self.trial = Some(Trial::Loader);
+            }
+            return;
+        }
         if self.recovery {
             // nvdata is a stand-in tmpfs; there is no record to read.
             return;
@@ -376,17 +399,19 @@ impl Supervisor {
             let read = |p: &str| std::fs::read_to_string(p).unwrap_or_default();
             let running =
                 opendeskphone_ctrl::boot::running_bank(&read("/proc/cmdline"), &read("/proc/mtd"));
-            self.trial = trial::load(&self.paths.own_dir()).filter(|r| trial::is_about(r, running));
-            if let Some(record) = &self.trial {
+            let record = trial::load(&self.paths.own_dir()).filter(|r| trial::is_about(r, running));
+            if let Some(record) = &record {
                 info!(
                     "trial boot {} of {} (previous bank {})",
                     record.boots, record.max_boots, record.previous_bank
                 );
             }
+            self.trial = record.map(Trial::Record);
             return;
         }
-        self.trial = trial::count_boot(&self.paths.own_dir());
-        if let Some(record) = self.trial.clone() {
+        let record = trial::count_boot(&self.paths.own_dir());
+        self.trial = record.clone().map(Trial::Record);
+        if let Some(record) = record {
             info!(
                 "trial boot {} of {} (previous bank {})",
                 record.boots, record.max_boots, record.previous_bank
@@ -399,10 +424,16 @@ impl Supervisor {
 
     /// Ask the updater to restore the previous bank, then reboot.  When the
     /// hook is missing or fails, the trial is abandoned so the phone does not
-    /// loop here, and the current bank keeps running.
+    /// loop here, and the current bank keeps running.  An Edge B reboots, and
+    /// its loader counts the boot.
     fn roll_back(&mut self, why: &str) {
-        let Some(record) = self.trial.take() else {
-            return;
+        let record = match self.trial.take() {
+            None => return,
+            Some(Trial::Loader) => {
+                error!("{why}: restarting for the loader to count the boot");
+                self.shutdown(Shutdown::Reboot, Some(&format!("init: {why}")));
+            }
+            Some(Trial::Record(record)) => record,
         };
         let own_dir = self.paths.own_dir();
         match self.hooks.rollback {
@@ -660,7 +691,8 @@ impl Supervisor {
 
     fn note_healthy(&mut self) {
         self.crashes = 0;
-        if self.trial.take().is_some() {
+        // The main role ends a loader's trial in the boot state.
+        if let Some(Trial::Record(_)) = self.trial.take() {
             match trial::clear(&self.paths.own_dir()) {
                 Ok(()) => info!("trial boot confirmed"),
                 Err(e) => warn!("could not clear trial record: {e}"),

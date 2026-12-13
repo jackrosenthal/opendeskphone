@@ -118,6 +118,7 @@ An installation from a slot writes the slot not running; from the recovery syste
 
 - **The boot loader counts the trial.**  Each boot of a slot on trial adds to `bootcount`; after three boots without confirmation, the boot loader returns to the other slot.
 - **A healthy main role confirms the trial.**  The main role sets `upgrade_available=0` once the phone is healthy.
+- **A failing trial boot restarts.**  Five failures of the main role within one trial boot, or no healthy main role within 300 seconds, restart the phone, and the boot loader counts the boot.
 - **The recovery image changes only from a confirmed slot.**  A package's `recovery.uimage` replaces the `recovery` partition only when the running slot is confirmed and the bytes differ, so a cut write leaves a bootable slot.
 
 A loader package, such as `1_0_0_EDGE_B_loader.zip`, replaces `edge-b-boot0` in NAND block 0.  The updater writes the loader only from a confirmed slot, and writes the previous block 0 back when the new block does not read back.  `dphone update install` refuses loader packages; the web interface installs them through the main role, which feeds the watchdog just before the erase.
