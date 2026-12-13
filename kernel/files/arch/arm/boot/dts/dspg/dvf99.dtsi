@@ -30,6 +30,18 @@
 		clock-output-names = "hclk";
 	};
 
+	reserved-memory {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		css_region: css-region {
+			size = <0x40000>;
+			alignment = <0x1000>;
+			no-map;
+		};
+	};
+
 	soc {
 		compatible = "simple-bus";
 		#address-cells = <1>;
@@ -44,6 +56,15 @@
 			clock-names = "otg";
 			dr_mode = "host";
 			status = "disabled";
+		};
+
+		sec: mailbox@a00000 {
+			compatible = "dspg,dvf99-sec";
+			reg = <0x00a00000 0x700>;
+			interrupts = <19 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&cmu DVF99_CLK_SEC>;
+			resets = <&cmu DVF99_RST_SEC>;
+			#mbox-cells = <1>;
 		};
 
 		pinctrl: pinctrl@5000000 {
@@ -113,6 +134,16 @@
 				       "E11", "E12", "E13", "E14", "E15";
 				function = "periph";
 				dspg,pad-select = <14 1>;
+			};
+
+			/*
+			 * Without the pad select the DCLASS modulator takes no
+			 * samples, and with B27 a GPIO the loudspeaker is silent.
+			 */
+			dclass_pins: dclass-pins {
+				pins = "B27";
+				function = "periph";
+				dspg,pad-select = <39 1>;
 			};
 
 			mdio_pins: mdio-pins {
@@ -281,6 +312,8 @@
 			interrupts = <11 IRQ_TYPE_LEVEL_HIGH>;
 			clocks = <&cmu DVF99_CLK_PMU>, <&cmu DVF99_CLK_APU>;
 			clock-names = "daif", "apu";
+			assigned-clocks = <&cmu DVF99_CLK_APU>;
+			assigned-clock-rates = <13824000>;
 			resets = <&cmu DVF99_RST_PMU>;
 			interrupt-controller;
 			#interrupt-cells = <1>;
@@ -290,6 +323,11 @@
 			backlight: backlight {
 				compatible = "dspg,dvf9a-backlight";
 				default-brightness = <221>;
+			};
+
+			codec: audio-codec {
+				compatible = "dspg,dvf9a-codec";
+				#sound-dai-cells = <1>;
 			};
 		};
 
@@ -321,6 +359,29 @@
 			interrupts = <1 IRQ_TYPE_LEVEL_HIGH>;
 			resets = <&cmu DVF99_RST_CCU>;
 			fifo-depth = <16>;
+		};
+
+		css: dsp@8000000 {
+			compatible = "dspg,dvf99-css";
+			reg = <0x08000000 0x44000>, <0x08100000 0x20000>;
+			reg-names = "itcm", "dtcm";
+			clocks = <&cmu DVF99_CLK_CSS>, <&cmu DVF99_CLK_CSS_ARM>,
+				 <&cmu DVF99_CLK_BMP>, <&cmu DVF99_CLK_CSS_DRT>,
+				 <&cmu DVF99_CLK_DCLASS>, <&cmu DVF99_CLK_APU>,
+				 <&cmu DVF99_CLK_PMU>;
+			clock-names = "css", "cpu", "bmp", "drt", "dclass", "apu",
+				      "pmu";
+			assigned-clocks = <&cmu DVF99_CLK_DCLASS>;
+			assigned-clock-rates = <19008000>;
+			resets = <&cmu DVF99_RST_CSS>, <&cmu DVF99_RST_CSS_ARM>,
+				 <&cmu DVF99_RST_CSS_BMP>, <&cmu DVF99_RST_CSS_DRT>,
+				 <&cmu DVF99_RST_DCLASS>;
+			reset-names = "css", "cpu", "bmp", "drt", "dclass";
+			memory-region = <&css_region>;
+			mboxes = <&sec 0>;
+			pinctrl-names = "default";
+			pinctrl-0 = <&dclass_pins>;
+			#sound-dai-cells = <1>;
 		};
 	};
 };
