@@ -4358,9 +4358,12 @@ dependencies = [
 name = "opendeskphone-update"
 version = "3.4.0"
 dependencies = [
+ "crc",
  "eff",
+ "flate2",
  "libc",
  "log",
+ "md-5",
  "odp-edge-b-boot",
  "opendeskphone-ctrl",
  "opendeskphone-hal",

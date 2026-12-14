@@ -27,6 +27,11 @@ mod raw;
 mod repair;
 mod restore;
 mod state;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the return to stock reads stock firmware files")
+)]
+mod stockfw;
 #[cfg(test)]
 mod tests;
 mod ubi;

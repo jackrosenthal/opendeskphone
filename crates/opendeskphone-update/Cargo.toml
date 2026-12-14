@@ -22,8 +22,11 @@ opendeskphone-ctrl = { path = "../opendeskphone-ctrl" }
 opendeskphone-hal = { path = "../opendeskphone-hal" }
 opendeskphone-ota = { path = "../opendeskphone-ota" }
 opendeskphone-state = { path = "../opendeskphone-state" }
+crc = "3.4"
+flate2 = "1.1"
 libc = "0.2"
 log = "0.4"
+md-5.workspace = true
 semver = "1"
 sha2.workspace = true
 
