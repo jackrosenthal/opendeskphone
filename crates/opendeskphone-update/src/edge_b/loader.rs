@@ -1,25 +1,35 @@
-//! The loader write: block 0 rebuilt from the device's header and
-//! preloader and a loader package's loader.
+//! Loader updates.  mtd0 holds two copies of the loader, front and back,
+//! and the preloader's scan takes the first copy header it meets.  An
+//! update writes the copy not in use, then switches copies with one
+//! operation, the commit, which a power cut can leave half done:
 //!
-//! Block 0 has one copy, and the boot ROM finds no loader while the block
-//! is erased or half programmed, so the write runs in as short a window as
-//! the process can make: every buffer is filled first, memory is locked,
-//! the OOM killer and the usual signals are held off, and the watchdog is
-//! fed just before the erase.  The block is never skipped and never marked
-//! bad.
+//! | Copy in use | Writes, in order | Commit |
+//! | --- | --- | --- |
+//! | Front | Erase the back header, write the back loader, write the back header | Erase the front header |
+//! | Back | Write the front loader | Program the front header, page 0 first |
+//!
+//! The commit runs with the process held in memory and the watchdog fed,
+//! after the `odp_mtd0` record that the repair at the next boot finishes a
+//! cut commit by.  A front header that does not read back is programmed
+//! again, up to 3 passes, before the block is erased under the `back`
+//! record, which leaves the back copy in use.  From Back, a front header
+//! block that does not read erased is erased first, under `back`.  Block 0
+//! is never written, and no block is marked bad.
 
 use std::io;
 
-use odp_edge_b_boot::layout::{BLOCK, LOADER};
-use odp_edge_b_boot::{Env, mtd0, policy};
+use odp_edge_b_boot::Env;
+use odp_edge_b_boot::layout::{BLOCK, LOADER, Placement};
+use odp_edge_b_boot::mtd0::{self, Block0, Header};
+use odp_edge_b_boot::scan::{self, Snapshot, State};
+use odp_edge_b_boot::store::{RECORD, Record};
 use opendeskphone_hal::{Mtd, MtdPartition};
 use semver::Version;
 
-use super::{Boot, Running};
+use super::Running;
+use super::raw::{self, Image, TRIES};
+use super::state::BootState;
 use crate::error::{Result, UpdateError};
-
-/// Writes of block 0 before the previous block 0 goes back.
-const ATTEMPTS: usize = 3;
 
 /// What a loader write needs from the process around it.
 pub trait LoaderHost {
@@ -106,16 +116,72 @@ impl<F: FnMut()> LoaderHost for ProcessHost<F> {
     }
 }
 
-/// Block 0 as a loader package rebuilds it, and as it is now.
+/// A loader update's copy, checked against the flash the update will
+/// leave.
 pub(crate) struct Prepared {
-    image: Vec<u8>,
-    previous: Vec<u8>,
+    placement: Placement,
+    /// The copy in use.
+    from: State,
+    header: Vec<u8>,
+    loader: Vec<u8>,
+}
+
+impl Prepared {
+    /// The new copy's header block and loader block.
+    fn blocks(&self) -> (u32, u32) {
+        let p = &self.placement;
+        match self.from {
+            State::Front => (p.back_header, p.back_loader),
+            _ => (p.front_header, p.front_loader),
+        }
+    }
+
+    /// The `front` record for this copy, after `n` passes over the front
+    /// header that followed the first.
+    fn front_record(&self, n: u8) -> Record {
+        Record::Front {
+            size: self.loader.len() as u32,
+            crc: Header::parse(&self.header).load_crc,
+            n,
+        }
+    }
+
+    fn to(&self) -> State {
+        match self.from {
+            State::Front => State::Back,
+            _ => State::Front,
+        }
+    }
+
+    /// `flash` after the update and its commit.
+    fn applied(&self, flash: &Snapshot, written: bool) -> Snapshot {
+        let mut f = flash.clone();
+        let (header, loader) = self.blocks();
+        if !written {
+            for block in [header, loader] {
+                f.erase(block);
+            }
+            f.write(loader * BLOCK, &self.loader);
+        }
+        match self.from {
+            State::Front => {
+                if !written {
+                    f.write(header * BLOCK, &self.header);
+                }
+                f.erase(self.placement.front_header);
+            }
+            _ => {
+                f.erase(header);
+                f.write(header * BLOCK, &self.header);
+            }
+        }
+        f
+    }
 }
 
 /// Checks that `loader`, of loader package `version`, may replace the
-/// installed loader, and builds block 0.  Refused unless a confirmed slot
-/// runs, out of trial; and refused when the loader is installed already, or
-/// block 0 is marked bad or fails its header or preloader CRC.
+/// installed loader, and builds the copy not in use.  Refused unless a
+/// confirmed slot runs, out of trial; see [`plan`] for the rest.
 pub(crate) fn prepare(
     mtd: &mut dyn Mtd,
     running: &Running,
@@ -123,85 +189,199 @@ pub(crate) fn prepare(
     version: &Version,
     loader: &[u8],
 ) -> Result<Prepared> {
+    if !running.confirmed(env) {
+        return Err(UpdateError::Refused(
+            "a loader is written only from a confirmed slot, out of trial".into(),
+        ));
+    }
+    let p = plan(mtd, env, loader)?;
+    log::info!("loader {version}: the {:?} copy is in use", p.from);
+    Ok(p)
+}
+
+/// Builds the copy not in use from `loader` and the header block of the
+/// copy in use.  Refused when an `odp_mtd0` record remains, when mtd0's bad
+/// blocks differ from the migration's, when block 0 holds neither H0 nor
+/// erased pages, when the boot code loads neither copy, or when the flash
+/// the update would leave does not boot the new copy, with block 0 as is
+/// and erased.
+pub(crate) fn plan(mtd: &mut dyn Mtd, env: &Env, loader: &[u8]) -> Result<Prepared> {
     let refused = |m: String| Err(UpdateError::Refused(m));
-    if !matches!(running.boot, Boot::Good(_)) || policy::on_trial(env) {
-        return refused("a loader is written only from a confirmed slot, out of trial".into());
+    if env.get(RECORD).is_some() {
+        return refused(format!(
+            "an earlier write of {} did not finish; the repair at the next start finishes it",
+            LOADER.name
+        ));
     }
-    let mut part = mtd.open(LOADER.name)?;
-    if part.info().erase_size != BLOCK {
-        return Err(UpdateError::Layout(format!(
-            "{}: blocks of {} bytes, not {BLOCK}",
-            LOADER.name,
-            part.info().erase_size
-        )));
+    let mut part = raw::open(mtd)?;
+    let flash = raw::snapshot(part.as_mut())?;
+    let Some(placement) = flash.placement() else {
+        return refused(format!(
+            "{} lacks the good blocks for the loader's copies",
+            LOADER.name
+        ));
+    };
+    raw::same_marks(env, &placement)?;
+    match flash.block0() {
+        Block0::H0 | Block0::Erased => {}
+        b => return refused(format!("block 0 holds {}, not H0", b.as_str())),
     }
-    if part.is_bad(0)? {
-        return refused("block 0 is marked bad".into());
+    let p = &placement;
+    let boot = scan::boot(&flash);
+    let from = scan::state(&boot, p);
+    let (chosen, header_block, loader_block) = match from {
+        State::Front if !boot.hangs() => (p.front_header, p.back_header, p.back_loader),
+        State::Back if !boot.hangs() => (p.back_header, p.front_header, p.front_loader),
+        _ => return refused("the boot code loads neither of the loader's copies".into()),
+    };
+    let device = raw::device(&flash, chosen)?;
+    let loader = mtd0::loader_image(loader)
+        .map_err(|e| UpdateError::Image(format!("the loader: {e}")))?
+        .to_vec();
+    let header = raw::header(|out| {
+        mtd0::copy_header(
+            &device,
+            p.meet(header_block),
+            loader_block * BLOCK,
+            &loader,
+            out,
+        )
+    })?;
+    let prepared = Prepared {
+        placement,
+        from,
+        header,
+        loader,
+    };
+    if !raw::boots(
+        &prepared.applied(&flash, false),
+        p,
+        prepared.to(),
+        &prepared.loader,
+    ) {
+        return refused("the boot code would not load the new loader".into());
     }
-    let mut previous = vec![0; BLOCK as usize];
-    part.read(0, &mut previous)?;
-    if let Err(e) = mtd0::device(&previous) {
-        return refused(format!("block 0: {e}"));
-    }
-    if mtd0::check(&previous).is_ok_and(|(_, installed)| installed == loader) {
-        return refused(format!("loader {version} is installed already"));
-    }
-    let mut image = vec![0; BLOCK as usize];
-    let n = mtd0::pack(&previous, loader, &mut image)
-        .map_err(|e| UpdateError::Image(format!("the loader: {e}")))?;
-    image.truncate(n);
-    Ok(Prepared { image, previous })
+    Ok(prepared)
 }
 
-/// Writes the prepared block 0: erases block 0, programs the pages that
-/// hold the image, and reads them back, up to [`ATTEMPTS`] times; then
-/// writes the previous block 0 back and fails.
-pub(crate) fn write(mtd: &mut dyn Mtd, p: &Prepared, host: &mut dyn LoaderHost) -> Result<()> {
-    let mut part = mtd.open(LOADER.name)?;
-    let page = part.info().write_size.max(1) as usize;
-    let used = p
-        .previous
-        .iter()
-        .rposition(|&b| b != 0xff)
-        .map_or(0, |i| i + 1)
-        .next_multiple_of(page);
-    let previous = &p.previous[..used];
-    let mut back = vec![0; p.previous.len()];
-    host.hold()
-        .map_err(|e| UpdateError::Io(io::Error::new(e.kind(), format!("holding memory: {e}"))))?;
-    let result = (|| {
-        for attempt in 1..=ATTEMPTS {
-            host.feed_watchdog();
-            match program(part.as_mut(), &p.image, &mut back) {
-                Ok(true) => return Ok(()),
-                Ok(false) => log::warn!("{}: block 0 reads back wrong ({attempt})", LOADER.name),
-                Err(e) => log::warn!("{}: block 0: {e} ({attempt})", LOADER.name),
-            }
+/// Writes the prepared copy, checks the flash, sets the record, and
+/// commits.
+pub(crate) fn write(mtd: &mut dyn Mtd, prep: &Prepared, host: &mut dyn LoaderHost) -> Result<()> {
+    let mut part = raw::open(mtd)?;
+    let (header, loader) = prep.blocks();
+    let p = &prep.placement;
+    if prep.from == State::Front {
+        part.erase(u64::from(header * BLOCK))?;
+    } else if !raw::snapshot(part.as_mut())?.is_erased(header) {
+        log::warn!(
+            "{}: block {header} does not read erased; erasing the block first",
+            LOADER.name
+        );
+        let erased = raw::held(host, |host| {
+            raw::record(mtd, Some(Record::Back))?;
+            raw::erase(part.as_mut(), header, TRIES, host)
+        })?;
+        if !erased {
+            return Err(UpdateError::Verify(format!(
+                "block {header} does not read erased; the repair at the next start erases the block again"
+            )));
         }
-        host.feed_watchdog();
-        let restored = matches!(program(part.as_mut(), previous, &mut back), Ok(true));
-        Err(UpdateError::Verify(format!(
-            "block 0 did not read back after {ATTEMPTS} writes; {}",
-            match restored {
-                true => "the previous block 0 is back",
-                false => "the previous block 0 did not read back either",
-            }
-        )))
-    })();
-    host.release();
-    if result.is_ok() {
-        log::info!("{}: block 0 written", LOADER.name);
+        raw::record(mtd, None)?;
     }
-    result
+    raw::write_block(part.as_mut(), loader, &prep.loader, false, host)?;
+    if prep.from == State::Front {
+        raw::write_block(part.as_mut(), header, &prep.header, true, host)?;
+    }
+    let flash = raw::snapshot(part.as_mut())?;
+    if !raw::boots(&prep.applied(&flash, true), p, prep.to(), &prep.loader) {
+        return Err(UpdateError::Verify(
+            "the new copy reads back, but the boot code would not load the loader".into(),
+        ));
+    }
+    let done = raw::held(host, |host| {
+        let record = match prep.from {
+            State::Front => Record::Back,
+            _ => prep.front_record(0),
+        };
+        raw::record(mtd, Some(record))?;
+        commit(mtd, part.as_mut(), prep, host)
+    })?;
+    if done != Commit::Torn {
+        raw::record(mtd, None)?;
+    }
+    match done {
+        Commit::Done => {
+            log::info!(
+                "{}: the {:?} copy holds the new loader",
+                LOADER.name,
+                prep.to()
+            );
+            Ok(())
+        }
+        Commit::Kept => Err(UpdateError::Verify(format!(
+            "the front header did not read back; the {:?} copy stays in use",
+            prep.from
+        ))),
+        Commit::Torn => Err(UpdateError::Verify(format!(
+            "block {} reads back neither written nor erased; the repair at the next start retries",
+            p.front_header
+        ))),
+    }
 }
 
-/// Erases block 0, programs `data`, and reads `data`'s pages back.
-fn program(part: &mut dyn MtdPartition, data: &[u8], back: &mut [u8]) -> Result<bool> {
-    part.erase(0)?;
-    if !data.is_empty() {
-        part.write(0, data)?;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Commit {
+    Done,
+    /// The copy in use stays in use, as the flash reads back.
+    Kept,
+    Torn,
+}
+
+/// The commit.  From Front, the front header's erase, up to 1 + [`TRIES`]
+/// times until the block reads erased; from Back, the front header's
+/// program, then up to [`TRIES`] passes again from the first page that
+/// does not read back, then up to [`TRIES`] erases under `back`.
+fn commit(
+    mtd: &mut dyn Mtd,
+    part: &mut dyn MtdPartition,
+    prep: &Prepared,
+    host: &mut dyn LoaderHost,
+) -> Result<Commit> {
+    let block = prep.placement.front_header;
+    if prep.from == State::Front {
+        return Ok(match raw::erase(part, block, 1 + TRIES, host)? {
+            true => Commit::Done,
+            false => Commit::Torn,
+        });
     }
-    let back = &mut back[..data.len()];
-    part.read(0, back)?;
-    Ok(back == data)
+    let image = Image {
+        block,
+        first: 0,
+        data: &prep.header,
+    };
+    let mut n = 0;
+    let record = |n| prep.front_record(n);
+    if raw::complete(part, &image, 0, host)?
+        || raw::again(mtd, part, &image, &mut n, record, raw::first_wrong, host)?
+    {
+        return Ok(Commit::Done);
+    }
+    log::warn!(
+        "{}: block {block} does not take the front header; erasing the block",
+        LOADER.name
+    );
+    raw::record(mtd, Some(Record::Back))?;
+    Ok(match raw::erase(part, block, TRIES, host)? {
+        true => Commit::Kept,
+        false => Commit::Torn,
+    })
+}
+
+/// Writes `loader` into the loader copy not in use and switches copies,
+/// as a loader package does, without the package's checks of the running
+/// system.
+pub fn write_loader(mtd: &mut dyn Mtd, loader: &[u8], host: &mut dyn LoaderHost) -> Result<()> {
+    let env = BootState::open(mtd)?.env();
+    let prepared = plan(mtd, &env, loader)?;
+    write(mtd, &prepared, host)
 }

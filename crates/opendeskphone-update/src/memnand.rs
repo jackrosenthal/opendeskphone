@@ -28,14 +28,16 @@ pub fn new() -> MemNand {
     MemNand::with_layout(PAGE, BLOCK, &PARTS, Vec::new())
 }
 
-/// Fewer blocks in each partition.  `ubi` holds the layout's UBI device,
-/// attached.
+/// Fewer blocks in each partition but `loader`, with out-of-band bytes as
+/// the device's NAND controller programs them.  `ubi` holds the layout's
+/// UBI device, attached.
 pub fn edge_b() -> MemNand {
     use odp_edge_b_boot::layout::{
         BLOCK, BOOTENV, FACTORY, KERNEL_A, KERNEL_B, LOADER, PAGE, RECOVERY, UBI, UBI_LEB, VOLUMES,
     };
+    use odp_edge_b_boot::scan::{OOB, program_oob};
     let parts = [
-        (LOADER.name, 2),
+        (LOADER.name, LOADER.size / BLOCK),
         (FACTORY.name, 1),
         (UBI.name, 4),
         (BOOTENV.name, 8),
@@ -54,5 +56,7 @@ pub fn edge_b() -> MemNand {
             is_static: v.is_static,
         })
         .collect();
-    MemNand::with_layout(PAGE, BLOCK, &parts, vols).with_ubi(UBI.name, leb, EDGE_B_UBI_LEBS)
+    MemNand::with_layout(PAGE, BLOCK, &parts, vols)
+        .with_oob(OOB as u32, program_oob)
+        .with_ubi(UBI.name, leb, EDGE_B_UBI_LEBS)
 }

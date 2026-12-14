@@ -126,7 +126,7 @@ pub enum Target {
         slot: Bank,
         written: Vec<edge_b::Written>,
     },
-    /// An Edge B loader, for block 0.
+    /// An Edge B loader, for the loader copy not in use.
     Loader { loader: Vec<u8> },
     /// The D80's recovery, which installs the package at the next restart.
     Recovery {
@@ -143,7 +143,7 @@ impl std::fmt::Display for Target {
         match self {
             Target::Bank { bank, .. } => write!(f, "in bank {bank:?}"),
             Target::Slot { slot, .. } => write!(f, "in slot {slot:?}"),
-            Target::Loader { .. } => f.write_str("in block 0"),
+            Target::Loader { .. } => f.write_str("in the loader copy not in use"),
             Target::Recovery { .. } => f.write_str("for the recovery"),
         }
     }
@@ -293,7 +293,7 @@ impl<'a> Updater<'a> {
         self
     }
 
-    /// Feeds the watchdog just before an Edge B loader write erases block 0.
+    /// Feeds the watchdog just before an Edge B loader update commits.
     /// A loader package is refused without it.
     pub fn watchdog(mut self, feed: impl FnMut() + 'a) -> Self {
         self.loader_host = Some(Box::new(edge_b::ProcessHost::new(feed)));

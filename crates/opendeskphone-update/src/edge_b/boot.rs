@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use odp_edge_b_boot::Slot;
+use odp_edge_b_boot::{Env, Slot, policy};
 use semver::Version;
 
 /// Where the kernel lists NVMEM devices.
@@ -64,6 +64,18 @@ pub struct Running {
 }
 
 impl Running {
+    /// Whether a confirmed slot runs, with no slot on trial.  A slot
+    /// confirmed since the kernel started still boots as a trial, so `env`
+    /// decides for a trial boot.
+    pub fn confirmed(&self, env: &Env) -> bool {
+        !policy::on_trial(env)
+            && match self.boot {
+                Boot::Good(_) => true,
+                Boot::Trial(s) => policy::confirmed(env) == s,
+                Boot::Recovery | Boot::Xmodem => false,
+            }
+    }
+
     /// `None` unless the loader started the kernel: `odp.boot` is missing,
     /// unknown, or names a slot boot without `odp.slot`.  The last of each
     /// argument wins, as in the kernel.

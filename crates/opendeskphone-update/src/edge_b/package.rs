@@ -13,9 +13,9 @@ use opendeskphone_state::UpdatePhase;
 use semver::Version;
 use sha2::{Digest, Sha256};
 
+use super::Running;
 use super::state::BootState;
 use super::ubi::{self, rootfs};
-use super::{Boot, Running};
 use crate::error::{Result, UpdateError};
 use crate::flash::{self, OnBlockFailure};
 use crate::install::Options;
@@ -87,6 +87,7 @@ pub(crate) fn read(
         failure: None,
         plan: None,
         slot: None,
+        recovery: false,
         written: Vec::new(),
         loader: None,
     };
@@ -288,6 +289,9 @@ struct Install<'a, 'p> {
     failure: Option<UpdateError>,
     plan: Option<Plan>,
     slot: Option<Slot>,
+    /// Recovery has one copy, so only a confirmed slot, which still boots
+    /// should the write be cut, rewrites it.
+    recovery: bool,
     written: Vec<Written>,
     loader: Option<Vec<u8>>,
 }
@@ -299,12 +303,6 @@ impl Install<'_, '_> {
             self.failure = Some(e);
             opendeskphone_ota::Error::Invalid(m)
         })
-    }
-
-    /// Recovery has one copy, so only a confirmed slot, which still boots
-    /// should the write be cut, rewrites it.
-    fn writes_recovery(&self) -> bool {
-        matches!(self.running.boot, Boot::Good(_))
     }
 
     fn check(&mut self, m: &Manifest) -> Result<()> {
@@ -319,7 +317,7 @@ impl Install<'_, '_> {
                 && i.size > u64::from(odp_edge_b_boot::layout::BLOCK)
             {
                 return Err(UpdateError::Layout(format!(
-                    "the loader is {} bytes; block 0 holds {}",
+                    "the loader is {} bytes; a loader copy holds {}",
                     i.size,
                     odp_edge_b_boot::layout::BLOCK
                 )));
@@ -330,11 +328,12 @@ impl Install<'_, '_> {
         let mut state = BootState::open(self.mtd)?;
         let mut env = state.env();
         let slot = target(self.running, &env)?;
+        self.recovery = self.running.confirmed(&env);
         for image in &m.images {
             let (name, size) = (image.entry.as_str(), image.size);
             let room = match role(image)? {
                 Role::Kernel => self.capacity(slot.partition().name)?,
-                Role::Recovery if self.writes_recovery() => self.capacity(RECOVERY.name)?,
+                Role::Recovery if self.recovery => self.capacity(RECOVERY.name)?,
                 Role::Recovery | Role::Loader => continue,
                 Role::Rootfs => self.rootfs_room(slot)?,
             };
@@ -416,7 +415,7 @@ impl Install<'_, '_> {
         let slot = self.slot.expect("checked");
         let name = match role {
             Role::Kernel => slot.partition().name,
-            _ if !self.writes_recovery() => {
+            _ if !self.recovery => {
                 log::info!("firmware update: {} is skipped", RECOVERY.name);
                 return Ok(());
             }

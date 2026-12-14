@@ -1,9 +1,9 @@
 //! The Poly Edge B series: OTA packages into kernel slot A or B, loader
-//! packages into block 0, and the boot state that `edge-b-boot0` reads from
-//! `bootenv` (`odp-edge-b-boot`).  [`crate::Updater`] takes this path on an
-//! Edge B model, and refuses to update an Edge B whose kernel the loader did
-//! not start ([`running`]); FirmwareService's banks A and B are slots A
-//! and B.
+//! packages into the loader copy not in use, and the boot state that
+//! `edge-b-boot0` reads from `bootenv` (`odp-edge-b-boot`).
+//! [`crate::Updater`] takes this path on an Edge B model, and refuses to
+//! update an Edge B whose kernel the loader did not start ([`running`]);
+//! FirmwareService's banks A and B are slots A and B.
 //!
 //! A firmware package, and the state the loader sees after each step:
 //!
@@ -23,6 +23,9 @@
 mod boot;
 mod loader;
 mod package;
+mod raw;
+mod repair;
+mod restore;
 mod state;
 #[cfg(test)]
 mod tests;
@@ -30,14 +33,19 @@ mod ubi;
 
 use std::io::Read;
 
+use odp_edge_b_boot::layout::{BLOCK, PAGE};
+use odp_edge_b_boot::mtd0::Block0;
+use odp_edge_b_boot::scan::{RAW, Snapshot};
 pub use odp_edge_b_boot::{Slot, policy};
 use opendeskphone_hal::Mtd;
 use opendeskphone_state::{Bank, Family, Model, UpdatePhase};
 use semver::Version;
 
 pub use boot::{Boot, NVMEM_DEVICES, Running, loader_log};
-pub use loader::{LoaderHost, ProcessHost};
+pub use loader::{LoaderHost, ProcessHost, write_loader};
 pub use package::Written;
+pub use repair::{Repaired, repair_mtd0};
+pub use restore::restore_stock;
 pub use state::{SlotStatus, Status, confirm, repair, request_recovery, seed_state, status};
 
 use crate::error::{Result, UpdateError};
@@ -175,6 +183,14 @@ pub(crate) fn commit(
             "the image is not staged for this phone".into(),
         )),
     }
+}
+
+/// What block 0 holds, as the boot ROM reads the block.
+pub fn block0(mtd: &mut dyn Mtd) -> Result<Block0> {
+    let mut part = raw::open(mtd)?;
+    let mut data = vec![0; (BLOCK / PAGE) as usize * RAW];
+    part.read_raw(0, &mut data)?;
+    Ok(Snapshot::from_raw(&data).block0())
 }
 
 /// Gives up the running slot: boots the other slot, confirmed, at the next
