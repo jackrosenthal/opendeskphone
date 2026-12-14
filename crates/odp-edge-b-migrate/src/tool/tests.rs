@@ -227,6 +227,10 @@ impl System for Phone {
                 self.env.push(((*name).into(), (*value).into()));
                 Ok(String::new())
             }
+            ("fw_setenv", [name]) => {
+                self.env.retain(|(n, _)| n != name);
+                Ok(String::new())
+            }
             ("swapoff", [SWAP]) => {
                 self.swap = None;
                 Ok(String::new())
@@ -599,6 +603,100 @@ fn counts_armings_past_a_lost_environment_or_file() {
             format!("{want}\n").into_bytes()
         );
     }
+}
+
+/// A phone after phase 1, a return to stock, and a stock update, which
+/// erases all of mtd0, writes stock's image from 0 as `write` does, in
+/// whole blocks ([`mtd0::sample::updated`]) or the image's pages
+/// ([`mtd0::sample::stock_flash`]), and installs a root file system
+/// without `/boot/odp-runs`; stock's environment holds `odp_runs` as
+/// `runs`, and `odp_filled` when `filled`.
+fn updated(write: fn(&[u32]) -> Snapshot, runs: &str, filled: bool) -> Bench {
+    let mut b = Bench::new();
+    b.spare();
+    b.phone.put_mtd0(&write(&[]));
+    b.phone.files.remove("/boot/odp-runs");
+    b.phone.env.retain(|(n, _)| n != "odp_runs");
+    b.phone.env.push(("odp_runs".into(), runs.into()));
+    if filled {
+        b.phone.env.push(("odp_filled".into(), "1".into()));
+    }
+    b.args.after_spare = false;
+    b
+}
+
+#[test]
+fn counts_armings_from_0_after_a_stock_update_erases_mtd0() {
+    let mut b = updated(mtd0::sample::stock_flash, "3", true);
+    b.run().unwrap();
+    assert_eq!(b.phone.get("odp_runs"), Some("1"));
+    assert_eq!(b.phone.get("odp_filled"), None);
+    assert_eq!(b.phone.files["/boot/odp-runs"], b"1\n");
+    let filler = (0x7_0000 / PAGE) as usize;
+    assert!(b.phone.flash().pages()[filler].is_erased());
+    assert_eq!(b.phone.boot(), Ended::Reset);
+    assert!(b.phone.flash().pages()[filler].holds(&[0; PAGE as usize]));
+}
+
+#[test]
+fn keeps_the_count_over_stocks_filler_after_a_stock_update() {
+    for (runs, want) in [("1", "2"), ("3", "4")] {
+        let mut b = updated(mtd0::sample::updated, runs, true);
+        let before = b.phone.flash();
+        let p = before.placement().unwrap();
+        b.spare();
+        assert_eq!(b.phone.get("odp_runs"), Some(want));
+        assert_eq!(b.phone.get("odp_filled"), Some("1"));
+        let after = b.phone.flash();
+        for block in std::iter::once(0).chain(p.tail) {
+            assert!(
+                after.block(block) == before.block(block),
+                "{runs}: block {block}"
+            );
+        }
+        b.run().unwrap();
+        assert_eq!(b.visit.statuses.last(), Some(&Status::Armed(Step::Flip)));
+        assert_eq!(b.phone.boot(), Ended::Reset);
+        assert_eq!(scan::state(&scan::boot(&b.phone.flash()), &p), State::Front);
+    }
+}
+
+#[test]
+fn keeps_the_count_without_odp_filled_or_over_a_programmed_filler() {
+    let mut b = updated(mtd0::sample::stock_flash, "1", false);
+    b.run().unwrap();
+    assert_eq!(b.phone.get("odp_runs"), Some("2"));
+    assert_eq!(b.phone.boot(), Ended::Reset);
+    let filler = (0x7_0000 / PAGE) as usize;
+    assert!(b.phone.flash().pages()[filler].holds(&[0; PAGE as usize]));
+
+    let mut b = updated(mtd0::sample::stock_flash, "3", true);
+    b.phone
+        .nand
+        .set_raw_page("u-boot", filler, &Page::programmed(&[0; PAGE as usize]).0);
+    b.run().unwrap();
+    assert_eq!(b.phone.get("odp_runs"), Some("4"));
+    assert_eq!(b.phone.get("odp_filled"), Some("1"));
+}
+
+#[test]
+fn a_failed_spare_restarts_the_count_until_odp_filled_is_removed() {
+    let mut b = updated(mtd0::sample::stock_flash, "3", true);
+    b.phone.failing.push(("fw_setenv", "odp_filled"));
+    assert_eq!(b.run().unwrap_err().step, Step::Spare);
+    assert_eq!(b.phone.get("odp_filled"), Some("1"));
+    b.phone.failing.clear();
+    b.run().unwrap();
+    assert_eq!(b.phone.get("odp_runs"), Some("1"));
+    assert_eq!(b.phone.get("odp_filled"), None);
+
+    let mut b = updated(mtd0::sample::stock_flash, "3", true);
+    b.phone.failing.push(("fw_setenv", "odp_spare"));
+    assert_eq!(b.run().unwrap_err().step, Step::Spare);
+    assert_eq!(b.phone.get("odp_filled"), None);
+    b.phone.failing.clear();
+    b.run().unwrap();
+    assert_eq!(b.phone.get("odp_runs"), Some("2"));
 }
 
 #[test]

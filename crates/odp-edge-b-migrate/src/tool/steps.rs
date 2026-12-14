@@ -50,6 +50,11 @@ const STOCK_VARIABLES: [&str; 3] = ["bootcmd", "chk_parts", "linux_boot"];
 /// default environment, which lacks the count.
 const RUNS: &str = "odp_runs";
 const RUNS_FILE: &str = "odp-runs";
+/// Set in stock U-Boot's environment by every return to stock.  Over the
+/// factory layout, the filler's page erased, which only an erase of mtd0
+/// gives, the count restarts from 0; the first arming after removes the
+/// variable.
+const FILLED: &str = "odp_filled";
 
 fn sha256(data: &[u8]) -> [u8; 32] {
     Sha256::digest(data).into()
@@ -226,6 +231,10 @@ fn steps(system: &mut dyn System, report: &mut Report<'_>, args: &Args) -> Resul
         .replace(&path, format!("{runs}\n").as_bytes())
         .map_err(|e| again(Step::Spare)(format!("{path}: {e}")))?;
     let mut vars = vec![(RUNS, runs.to_string())];
+    // After the count: a cut between the two restarts the count again.
+    if checked.restarted {
+        vars.push((FILLED, String::new()));
+    }
     vars.extend(flip::spare(
         &checked.placement,
         &checked.staged,
@@ -252,6 +261,8 @@ struct Checked {
     bootcmd: String,
     /// Phase 1's armings so far.
     runs: u32,
+    /// The count restarted from 0 over the factory layout.
+    restarted: bool,
 }
 
 /// What the first run's check fetched besides.
@@ -447,16 +458,32 @@ fn check(system: &mut dyn System, report: &mut Report<'_>, args: &Args) -> Resul
         ));
     }
     let path = format!("{BOOT}/{RUNS_FILE}");
-    let runs = runs.max(match system.read(&path) {
+    let held = match system.read(&path) {
         Ok(data) => {
             let held = text(data);
-            held.trim()
-                .parse()
-                .map_err(|_| format!("{path} holds {:?}, not a count", held.trim()))?
+            Some(
+                held.trim()
+                    .parse()
+                    .map_err(|_| format!("{path} holds {:?}, not a count", held.trim()))?,
+            )
         }
-        Err(e) if e.kind() == io::ErrorKind::NotFound => 0,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
         Err(e) => return Err(format!("{path}: {e}")),
-    });
+    };
+    let p = &placement;
+    let factory = [p.front_header, p.back_loader, p.back_header, p.front_loader]
+        .into_iter()
+        .all(|b| flash.is_erased(b))
+        && flash.pages()[(p.filler() / PAGE) as usize].is_erased();
+    let runs = runs.max(held.unwrap_or(0));
+    let restarted = factory && value(FILLED).is_some();
+    if restarted && runs > 0 {
+        eprintln!(
+            "mtd0 holds the factory layout, and {FILLED} is set: counting phase 1's armings \
+             from 0, not {runs}"
+        );
+    }
+    let runs = if restarted { 0 } else { runs };
 
     report.progress(0.25, "Fetching the boot loader");
     let loader = report.installer.fetch(LOADER)?;
@@ -482,6 +509,7 @@ fn check(system: &mut dyn System, report: &mut Report<'_>, args: &Args) -> Resul
         printenv,
         bootcmd,
         runs,
+        restarted,
     })
 }
 
@@ -1063,7 +1091,7 @@ fn stage(system: &mut dyn System, c: &Checked) -> Result<(), String> {
 }
 
 /// Sets `vars` in stock U-Boot's environment, in order, and reads them
-/// back.
+/// back; an empty value removes the variable.
 fn arm(system: &mut dyn System, c: &Checked, vars: &[(&str, String)]) -> Result<(), String> {
     let restore = |system: &mut dyn System, why: String| {
         let back = system
@@ -1081,7 +1109,11 @@ fn arm(system: &mut dyn System, c: &Checked, vars: &[(&str, String)]) -> Result<
         }
     };
     for (name, value) in vars {
-        if let Err(e) = system.run("fw_setenv", &[name, value]) {
+        let args: &[&str] = match value.is_empty() {
+            true => &[name],
+            false => &[name, value],
+        };
+        if let Err(e) = system.run("fw_setenv", args) {
             let why = format!("fw_setenv {name}: {e}");
             return Err(match *name {
                 "bootcmd" => restore(system, why),
@@ -1095,7 +1127,11 @@ fn arm(system: &mut dyn System, c: &Checked, vars: &[(&str, String)]) -> Result<
     };
     let env = stock::env(&printed);
     for (name, value) in vars {
-        if !env.contains(&(*name, value.as_str())) {
+        let back = match value.is_empty() {
+            true => !env.iter().any(|(n, _)| n == name),
+            false => env.contains(&(*name, value.as_str())),
+        };
+        if !back {
             return Err(restore(system, format!("{name} did not read back")));
         }
     }
