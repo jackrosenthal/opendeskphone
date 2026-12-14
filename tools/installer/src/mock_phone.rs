@@ -156,6 +156,7 @@ struct Inner {
     not_ready_until: Mutex<Option<Instant>>,
     /// When the stand-in last came back from a restart.
     started: Mutex<Option<Instant>>,
+    restarts: AtomicUsize,
     restarts_on_early_pushes: Mutex<Option<Duration>>,
     /// For how long after it reports that a script holds the phone, as one
     /// that writes flash does.
@@ -178,6 +179,10 @@ struct Inner {
     stale_nonce: AtomicBool,
     /// The path of the request that the stand-in next restarts on.
     restart_at: Mutex<Option<&'static str>>,
+    hang_at_push: AtomicBool,
+    /// What the stand-in answers the next pushed page past its login with.
+    push_answer: Mutex<Option<StatusCode>>,
+    deny_default_password: AtomicBool,
     /// Which page of line keys the phone shows, from 0.
     page: AtomicUsize,
     down: AtomicBool,
@@ -185,6 +190,8 @@ struct Inner {
     program: Mutex<Option<Program>>,
     /// What answers once the phone restarted into Open Desk Phone.
     restarted: Mutex<Option<Arc<fake::OpenDeskPhone>>>,
+    /// What answers once the phone next restarts.
+    odp_at_restart: Mutex<Option<Arc<fake::OpenDeskPhone>>>,
 }
 
 type Program = Arc<dyn Fn(String) + Send + Sync>;
@@ -227,6 +234,7 @@ impl Phone {
             refuses_pushes_until: Mutex::new(None),
             not_ready_until: Mutex::new(None),
             started: Mutex::new(None),
+            restarts: AtomicUsize::new(0),
             restarts_on_early_pushes: Mutex::new(None),
             hold_script: Mutex::new(Duration::ZERO),
             xml_takes: Mutex::new(None),
@@ -242,10 +250,14 @@ impl Phone {
             in_call: AtomicBool::new(false),
             stale_nonce: AtomicBool::new(false),
             restart_at: Mutex::new(None),
+            hang_at_push: AtomicBool::new(false),
+            push_answer: Mutex::new(None),
+            deny_default_password: AtomicBool::new(false),
             page: AtomicUsize::new(0),
             down: AtomicBool::new(false),
             program: Mutex::new(None),
             restarted: Mutex::new(None),
+            odp_at_restart: Mutex::new(None),
         });
         let cancel = CancellationToken::new();
         let serving = {
@@ -399,6 +411,11 @@ impl Phone {
             .collect()
     }
 
+    /// How many times the stand-in restarted.
+    pub fn restarts(&self) -> usize {
+        self.inner.restarts.load(Ordering::Relaxed)
+    }
+
     /// The requests the stand-in answered, each with when it came in.
     pub fn requests_at(&self) -> Vec<(String, Instant)> {
         self.inner.requests.lock().unwrap().clone()
@@ -494,6 +511,27 @@ impl Phone {
         *self.inner.restart_at.lock().unwrap() = Some(path);
     }
 
+    /// Makes the stand-in's web server stop answering on the next XML app
+    /// page pushed to it: it answers neither the page nor any other request
+    /// until the stand-in restarts.
+    pub fn hang_at_next_push(&self) {
+        self.inner.hang_at_push.store(true, Ordering::Relaxed);
+    }
+
+    /// Makes the stand-in answer the next pushed page past its login with
+    /// `status`, and do nothing more with the page.
+    pub fn answer_next_push_with(&self, status: StatusCode) {
+        *self.inner.push_answer.lock().unwrap() = Some(status);
+    }
+
+    /// Makes the stand-in deny the next settings POST that puts back its
+    /// default admin password, as a busy phone does.
+    pub fn deny_default_password(&self) {
+        self.inner
+            .deny_default_password
+            .store(true, Ordering::Relaxed);
+    }
+
     /// Makes the stand-in close the connection on each XML app page pushed
     /// to it, without taking the page or answering.
     pub fn drop_pages(&self) {
@@ -523,10 +561,21 @@ impl Phone {
         *self.inner.program.lock().unwrap() = Some(Arc::new(program));
     }
 
+    /// Restarts the phone, as the migration program does, for `down`.
+    pub fn restart(&self, down: Duration) {
+        restart(&self.inner, down);
+    }
+
     /// Makes `odp` answer in place of the stand-in, as for a phone that
     /// restarted into Open Desk Phone.
     pub fn restart_into(&self, odp: Arc<fake::OpenDeskPhone>) {
         *self.inner.restarted.lock().unwrap() = Some(odp);
+    }
+
+    /// The same once the stand-in next restarts, as for a phone whose
+    /// restart runs the flip's phase 2.
+    pub fn odp_at_restart(&self, odp: Arc<fake::OpenDeskPhone>) {
+        *self.inner.odp_at_restart.lock().unwrap() = Some(odp);
     }
 
     /// Presses line key `key`, 1 for the upper one and 2 for the lower.
@@ -690,6 +739,10 @@ async fn pushed(
         reboot(phone);
         return None;
     }
+    if !body.is_empty() && phone.hang_at_push.swap(false, Ordering::Relaxed) {
+        phone.down.store(true, Ordering::Relaxed);
+        return None;
+    }
     if !body.is_empty() && phone.drop_pages.load(Ordering::Relaxed) {
         return None;
     }
@@ -713,12 +766,13 @@ async fn pushed(
     {
         match login(phone, &Method::POST, "/obihai-xml", authorization, password) {
             Login::Yes => {}
-            Login::Challenge => return Some(challenge(phone)),
-            Login::Refuse => {
-                note(phone, "POST /obihai-xml");
-                return Some(forbidden(false));
-            }
+            // The phone asks again for a wrong password.
+            Login::Challenge | Login::Refuse => return Some(challenge(phone)),
         }
+    }
+    if let Some(status) = phone.push_answer.lock().unwrap().take() {
+        note(phone, "POST /obihai-xml");
+        return Some(reply(status, "text/html", ""));
     }
     let not_ready = *phone.not_ready_until.lock().unwrap();
     if not_ready.is_some_and(|until| Instant::now() < until) {
@@ -1220,16 +1274,27 @@ fn submit_page(heading: &str, message: &str) -> String {
 }
 
 fn take_settings(phone: &Inner, body: &[u8]) -> String {
-    let body = String::from_utf8_lossy(body);
-    let Some(list) = body.strip_prefix("ParameterList=") else {
-        return submit_page(
+    let busy = || {
+        submit_page(
             "Submit Failed",
             "OBi device is currently busy, Your request is denied.",
-        );
+        )
+    };
+    let body = String::from_utf8_lossy(body);
+    let Some(list) = body.strip_prefix("ParameterList=") else {
+        return busy();
     };
     // The phone decodes the body twice.
     let once = percent_decode_str(list).decode_utf8_lossy().into_owned();
     let twice = percent_decode_str(&once).decode_utf8_lossy().into_owned();
+    let default_password = twice.split('&').any(|pair| {
+        pair.split_once('=').is_some_and(|(hash, value)| {
+            hash.eq_ignore_ascii_case(ADMIN_PASSWORD) && value.trim() == DEFAULT
+        })
+    });
+    if default_password && phone.deny_default_password.swap(false, Ordering::Relaxed) {
+        return busy();
+    }
     let mut changed = false;
     for pair in twice.split('&') {
         let Some((hash, value)) = pair.split_once('=') else {
@@ -1299,24 +1364,33 @@ fn reboot(phone: &Arc<Inner>) -> String {
     let message = if phone.in_call.load(Ordering::Relaxed) {
         "Phone is in use, Reboot is scheduled."
     } else {
-        // While the phone restarts, its web server is away; when it is
-        // back, it has forgotten its challenge, and has taken what it saved.
-        *phone.nonce.lock().unwrap() = fresh_nonce();
-        let saved = std::mem::take(&mut *phone.saved.lock().unwrap());
-        if let Some(password) = saved.admin_password {
-            *phone.admin_password.lock().unwrap() = password;
-        }
-        if let Some(xml) = saved.xml {
-            *phone.xml.lock().unwrap() = xml;
-        }
-        let inner = Arc::clone(phone);
-        tokio::spawn(async move {
-            inner.down.store(true, Ordering::Relaxed);
-            tokio::time::sleep(Duration::from_millis(1500)).await;
-            *inner.started.lock().unwrap() = Some(Instant::now());
-            inner.down.store(false, Ordering::Relaxed);
-        });
+        restart(phone, Duration::from_millis(1500));
         "Rebooting now, please refresh this page in a few seconds"
     };
     submit_page("Rebooting System", message)
+}
+
+/// While the phone restarts, its web server is away for `down`; when it is
+/// back, it has forgotten its challenge, and has taken what it saved.
+fn restart(phone: &Arc<Inner>, down: Duration) {
+    phone.restarts.fetch_add(1, Ordering::Relaxed);
+    *phone.nonce.lock().unwrap() = fresh_nonce();
+    let saved = std::mem::take(&mut *phone.saved.lock().unwrap());
+    if let Some(password) = saved.admin_password {
+        *phone.admin_password.lock().unwrap() = password;
+    }
+    if let Some(xml) = saved.xml {
+        *phone.xml.lock().unwrap() = xml;
+    }
+    let odp = phone.odp_at_restart.lock().unwrap().take();
+    let inner = Arc::clone(phone);
+    tokio::spawn(async move {
+        inner.down.store(true, Ordering::Relaxed);
+        tokio::time::sleep(down).await;
+        if odp.is_some() {
+            *inner.restarted.lock().unwrap() = odp;
+        }
+        *inner.started.lock().unwrap() = Some(Instant::now());
+        inner.down.store(false, Ordering::Relaxed);
+    });
 }

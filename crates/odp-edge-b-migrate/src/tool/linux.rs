@@ -8,6 +8,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::process::Command;
 
+use atomic_write_file::AtomicWriteFile;
 use opendeskphone_hal::Mtd;
 use opendeskphone_hal::phone::PhoneMtd;
 
@@ -61,6 +62,12 @@ impl System for Linux {
             Err(e) if e.raw_os_error() == Some(libc::EINVAL) => Ok(()),
             other => other,
         }
+    }
+
+    fn replace(&mut self, path: &str, data: &[u8]) -> io::Result<()> {
+        let mut file = AtomicWriteFile::open(path)?;
+        file.write_all(data)?;
+        file.commit()
     }
 
     fn files(&mut self, dir: &str) -> io::Result<Vec<String>> {

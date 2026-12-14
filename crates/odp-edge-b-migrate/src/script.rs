@@ -33,6 +33,8 @@ pub struct Migrate {
     pub recovery_sha256: [u8; 32],
     /// Go on when the phone's model is not [`Migrate::model`], or unknown.
     pub force: bool,
+    /// The run after the flip's phase 1 wrote the loader's front copy.
+    pub after_spare: bool,
 }
 
 impl Migrate {
@@ -49,6 +51,9 @@ impl Migrate {
         ];
         if self.force {
             args.push("--force".into());
+        }
+        if self.after_spare {
+            args.push("--after-spare".into());
         }
         args
     }
@@ -120,6 +125,7 @@ mod tests {
             loader_sha256: [1; 32],
             recovery_sha256: [2; 32],
             force: false,
+            after_spare: false,
         };
         let p = |dir, migrate| Payload {
             tftp: "192.0.2.1:6969".parse().unwrap(),

@@ -39,6 +39,7 @@ use crate::serve::local_address_for;
 const SILENCE: Duration = Duration::from_secs(5 * 60);
 
 /// What the program migrates with.
+#[derive(Clone)]
 pub struct Inputs {
     pub program: Bytes,
     pub loader: Bytes,
@@ -74,23 +75,28 @@ impl Drop for Session {
 impl Session {
     /// Starts the servers on the address of the interface that reaches
     /// `device`, for a phone of `model` (e.g., `B10`), which the program
-    /// checks unless `force`.  Backups go into `backups`, which must not
-    /// exist yet.
+    /// checks unless `force`.  The program makes the first run, or with
+    /// `after_spare`, the run after the flip's phase 1.  Backups go into
+    /// `backups`, which must not exist yet; without `backups`, the servers
+    /// take no backup.
     pub async fn start(
         device: IpAddr,
         model: &str,
         force: bool,
+        after_spare: bool,
         inputs: Inputs,
-        backups: PathBuf,
+        backups: Option<PathBuf>,
     ) -> anyhow::Result<Session> {
         let local = local_address_for(device)
             .with_context(|| format!("finding the local address that reaches {device}"))?;
-        tokio::fs::create_dir_all(backups.parent().unwrap_or(Path::new(".")))
-            .await
-            .with_context(|| format!("creating the parent of {}", backups.display()))?;
-        tokio::fs::create_dir(&backups)
-            .await
-            .with_context(|| format!("creating {}", backups.display()))?;
+        if let Some(backups) = &backups {
+            tokio::fs::create_dir_all(backups.parent().unwrap_or(Path::new(".")))
+                .await
+                .with_context(|| format!("creating the parent of {}", backups.display()))?;
+            tokio::fs::create_dir(backups)
+                .await
+                .with_context(|| format!("creating {}", backups.display()))?;
+        }
         let dir = Alphanumeric.sample_string(&mut rand::rng(), 16);
         let (events, received) = mpsc::unbounded_channel();
 
@@ -142,6 +148,7 @@ impl Session {
             loader_sha256: Sha256::digest(&inputs.loader).into(),
             recovery_sha256: Sha256::digest(&inputs.recovery).into(),
             force,
+            after_spare,
         };
         let payload = script::payload(&Payload {
             tftp,
@@ -164,8 +171,8 @@ impl Session {
     }
 
     /// What the phone does once the program is over, for the visit that
-    /// runs the payload: it restarts once the program armed the switch to
-    /// the loader, and runs on otherwise.  [`Session::run`] answers.
+    /// runs the payload: it restarts once the program armed a phase of the
+    /// switch to the loader, and runs on otherwise.  [`Session::run`] answers.
     pub fn after(&mut self) -> impl Future<Output = After> + use<> {
         let (tx, rx) = oneshot::channel();
         self.after = Some(tx);
@@ -178,8 +185,8 @@ impl Session {
         }
     }
 
-    /// Follows the program until it has armed the phone's switch to the
-    /// loader.  `visit` runs [`payload`](Session::payload) on the phone and
+    /// Follows the program until it has armed a phase of the phone's switch
+    /// to the loader.  `visit` runs [`payload`](Session::payload) on the phone and
     /// ends once it has put the phone's settings back; the program's report
     /// that it armed the switch is answered only then, since the phone
     /// restarts on the answer.  `cancel` stops the program before its next
@@ -260,7 +267,7 @@ impl Session {
                         step.name()
                     ));
                 }
-                Event::Status(Status::Armed, reply) => match &visited {
+                Event::Status(Status::Armed(_), reply) => match &visited {
                     Some(_) => {
                         let _ = reply.send(true);
                         break Ok(true);
@@ -367,7 +374,7 @@ struct Files {
     dir: String,
     loader: Bytes,
     recovery: Bytes,
-    backups: PathBuf,
+    backups: Option<PathBuf>,
     events: mpsc::UnboundedSender<Event>,
 }
 
@@ -427,8 +434,11 @@ async fn respond(files: &Files, peer: SocketAddr, req: Request<Incoming>) -> Res
             }
         }
         (&Method::PUT, name) if name.starts_with(BACKUP) => {
+            let Some(root) = &files.backups else {
+                return reply(StatusCode::NOT_FOUND, "");
+            };
             let name = &name[BACKUP.len()..];
-            let Some(path) = backup_path(&files.backups, name) else {
+            let Some(path) = backup_path(root, name) else {
                 return reply(
                     StatusCode::BAD_REQUEST,
                     format!("{name:?} is no backup name"),
@@ -511,6 +521,25 @@ pub fn backup_dir(root: &Path, device: &crate::family::Device) -> PathBuf {
         .unwrap_or_else(|| device.address.to_string())
         .replace([':', '.'], "-");
     root.join(format!("{who}-{when}"))
+}
+
+/// The backup directories under `root`, earliest first.
+pub async fn backup_dirs(root: &Path) -> Vec<PathBuf> {
+    let Ok(mut entries) = tokio::fs::read_dir(root).await else {
+        return Vec::new();
+    };
+    let mut dirs = Vec::new();
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        let path = entry.path();
+        let when = path
+            .file_name()
+            .and_then(|name| name.to_str()?.rsplit_once('-')?.1.parse::<u64>().ok());
+        if let Some(when) = when {
+            dirs.push((when, path));
+        }
+    }
+    dirs.sort();
+    dirs.into_iter().map(|(_, path)| path).collect()
 }
 
 #[cfg(test)]
@@ -615,7 +644,9 @@ pub(crate) mod tests {
         }
     }
 
-    async fn bench() -> Bench {
+    /// A session for the first run, or with `after_spare`, for the run
+    /// after the flip's phase 1, which takes no backup.
+    async fn bench_for(after_spare: bool) -> Bench {
         let name = Alphanumeric.sample_string(&mut rand::rng(), 12);
         let backups = std::env::temp_dir().join(format!("odp-installer-test-{name}"));
         let inputs = Inputs {
@@ -623,7 +654,8 @@ pub(crate) mod tests {
             loader: Bytes::from_static(b"loader"),
             recovery: Bytes::from_static(b"recovery"),
         };
-        let session = Session::start(PHONE, "B10", false, inputs, backups.clone())
+        let kept = (!after_spare).then(|| backups.clone());
+        let session = Session::start(PHONE, "B10", false, after_spare, inputs, kept)
             .await
             .unwrap();
         let phone = Phone::new(session.payload());
@@ -632,6 +664,10 @@ pub(crate) mod tests {
             phone,
             backups,
         }
+    }
+
+    async fn bench() -> Bench {
+        bench_for(false).await
     }
 
     pub(crate) fn running(step: Step, text: &str) -> String {
@@ -679,7 +715,7 @@ pub(crate) mod tests {
             assert_eq!(phone.backup("firmware/css/a.bin", b"css").await.0, 200);
             assert_eq!(phone.backup("firmware//a.bin", b"x").await.0, 400);
             assert_eq!(phone.backup("mtd0-u-boot.bin", b"again").await.0, 500);
-            let armed = Status::Armed.to_string();
+            let armed = Status::Armed(Step::Spare).to_string();
             let mut armed = pin!(phone.report(&armed));
             // The answer waits for the phone's settings.
             tokio::select! {
@@ -793,6 +829,12 @@ pub(crate) mod tests {
             run.unwrap_err().to_string(),
             "the phone did not receive the migration program whole"
         );
+    }
+
+    #[tokio::test]
+    async fn takes_no_backup_after_phase_1() {
+        let b = bench_for(true).await;
+        assert_eq!(b.phone.backup("mtd0-u-boot.bin", b"block 0").await.0, 404);
     }
 
     #[test]

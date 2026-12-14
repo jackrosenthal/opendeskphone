@@ -37,7 +37,7 @@ if-addrs = "0.16.0"
 ipnet = "2.12.3"
 log = "0.4.35"
 macaddr = "1.0.1"
-odp-edge-b-boot = { path = "../../boot/edge-b-boot" }
+odp-edge-b-boot = { path = "../../boot/edge-b-boot", features = ["std"] }
 odp-edge-b-migrate = { path = "../../crates/odp-edge-b-migrate", default-features = false }
 opendeskphone-ota = { path = "../../crates/opendeskphone-ota" }
 opendeskphone-recovery = { path = "../../crates/opendeskphone-recovery", features = ["migrate"] }

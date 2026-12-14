@@ -7,8 +7,9 @@
 //! copy that and run it as root.  A phone that takes no pushed page gets
 //! the same two steps on its left line keys instead.  To install, the script
 //! starts `odp-edge-b-migrate`, which moves the phone to Open Desk Phone's
-//! boot loader and recovery system ([`crate::edge_b_migrate`]), and the
-//! [`OpenDeskPhone`] family installs the firmware package there.
+//! boot loader and recovery system ([`crate::edge_b_migrate`]) in two runs,
+//! each started the same way, with a restart into stock between them; then
+//! the [`OpenDeskPhone`] family installs the firmware package there.
 
 use std::fmt;
 use std::future::Future;
@@ -20,14 +21,17 @@ use anyhow::{Context, anyhow, bail};
 use async_trait::async_trait;
 use bytes::Bytes;
 use digest_auth::AuthContext;
+use odp_edge_b_boot::mtd0::Block0;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use rand::distr::{Alphanumeric, SampleString};
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, SERVER, WWW_AUTHENTICATE};
 use reqwest::{Method, StatusCode};
+use serde::{Deserialize, Serialize};
 use tokio::io::AsyncWriteExt;
+use tokio::net::UdpSocket;
 use tokio_util::sync::CancellationToken;
 
-use crate::edge_b_migrate::{Inputs, Session, backup_dir};
+use crate::edge_b_migrate::{Inputs, Session, backup_dir, backup_dirs};
 use crate::family::{
     CredentialCheck, Device, Family, Firmware, Install, Login, Net, PasswordRefused, Progress,
     Scheme, Target, origins,
@@ -42,7 +46,8 @@ pub struct EdgeBStock {
     /// How long the installer waits for the phone to take a setting, to
     /// fetch the script, and for the script to say that it started.
     start_timeout: Duration,
-    /// How long the installer waits for each key press.
+    /// How long the installer waits for each key press, and for the one at
+    /// the phone to unplug the phone's power and plug the power back in.
     press_timeout: Duration,
     /// How long the installer leaves the phone between its fetch of the
     /// script and the command to run it.
@@ -52,8 +57,13 @@ pub struct EdgeBStock {
     /// a page pushed right as its web server answers again, and answers
     /// pushed pages with "not ready" for most of this time anyway.
     app_start: Duration,
+    /// How long a visit waits for a phone that went away to answer again
+    /// with its stock firmware, and then to take pushed pages.
+    back_timeout: Duration,
     /// Where the backups of each migration go.
     backups: PathBuf,
+    /// The UDP port of the recovery system's beacon.
+    beacon_port: u16,
 }
 
 impl Default for EdgeBStock {
@@ -63,7 +73,9 @@ impl Default for EdgeBStock {
             press_timeout: Duration::from_secs(10 * 60),
             settle: Duration::from_secs(2),
             app_start: Duration::from_secs(15),
+            back_timeout: REBOOT_TIMEOUT,
             backups: crate::edge_b_migrate::backups(),
+            beacon_port: 50005,
         }
     }
 }
@@ -77,6 +89,7 @@ const USER: &str = "admin";
 /// password is changed.
 const DEFAULT_PASSWORD: &str = "admin";
 const PASSWORD_FILE: &str = "admin-password.txt";
+const SETTINGS_FILE: &str = "phone-settings.json";
 
 const FRONT_PAGE: &str = "/";
 const STATUS_PAGE: &str = "/DI_S_.xml";
@@ -146,13 +159,17 @@ const PAGE_TIMEOUT: u32 = 30;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const REBOOT_TIMEOUT: Duration = Duration::from_secs(5 * 60);
+/// How long the installer listens for the recovery system's beacon once
+/// the recovery system answers.  The recovery system sends one every five
+/// seconds.
+const BEACON_WAIT: Duration = Duration::from_secs(15);
 /// How often the installer asks again for a page the phone does not have
 /// yet.
 const AGAIN: Duration = Duration::from_millis(500);
 const POLL: Duration = Duration::from_secs(1);
 
 /// A parameter's value as a page of the phone's web interface shows it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 enum Setting {
     Default,
     Set(String),
@@ -569,16 +586,35 @@ impl Phone<'_> {
     }
 }
 
-/// What the installer changed on a phone, to put back.
-#[derive(Clone, Default)]
+/// What the installer changed on a phone, to put back, and what the
+/// installer left in place.  [`SETTINGS_FILE`] holds all but `password`.
+#[derive(Clone, Default, Serialize, Deserialize)]
 struct Changes {
-    /// The Function and the Number of each left line key entry.
-    keys: Option<Vec<Setting>>,
+    /// The phone's MAC address, as the status page shows it.
+    mac: String,
+    keys: Option<Keys>,
     /// The installer put a password in place of the default one.
+    #[serde(skip)]
     password: bool,
-    /// Whether the phone took pushed XML app pages and the password they
+    push: Option<Push>,
+}
+
+/// The Function and the Number of each left line key entry.
+#[derive(Clone, Serialize, Deserialize)]
+struct Keys {
+    before: Vec<Setting>,
+    /// The installer's.
+    left: Vec<Setting>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Push {
+    /// Whether the phone took pushed XML app pages, and the password they
     /// answered for.
-    push: Option<(Setting, Setting)>,
+    pushed: Setting,
+    password: Setting,
+    /// The password the installer set for them.
+    secret: String,
 }
 
 impl Changes {
@@ -590,13 +626,13 @@ impl Changes {
     fn settings(&self) -> Vec<(&'static str, &str)> {
         let mut settings = Vec::new();
         if let Some(keys) = &self.keys {
-            for (hash, value) in parameter::KEY.iter().flatten().zip(keys) {
+            for (hash, value) in parameter::KEY.iter().flatten().zip(&keys.before) {
                 settings.push((*hash, value.to_post()));
             }
         }
-        if let Some((pushed, password)) = &self.push {
-            settings.push((parameter::PUSHED, pushed.to_post()));
-            settings.push((parameter::PUSHED_PASSWORD, password.to_post()));
+        if let Some(push) = &self.push {
+            settings.push((parameter::PUSHED, push.pushed.to_post()));
+            settings.push((parameter::PUSHED_PASSWORD, push.password.to_post()));
         }
         settings
     }
@@ -641,15 +677,31 @@ fn cannot<T>(endpoint: &str, why: impl fmt::Display) -> Option<T> {
     None
 }
 
-/// Writes `password` to a new file at `path` that only the user can read.
-async fn keep(path: &Path, password: &str) -> std::io::Result<()> {
+/// Writes `text` and a newline to a new file at `path` that only the user
+/// can read.
+async fn keep(path: &Path, text: &str) -> std::io::Result<()> {
     let mut options = tokio::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
     options.mode(0o600);
     let mut file = options.open(path).await?;
-    file.write_all(format!("{password}\n").as_bytes()).await?;
+    file.write_all(format!("{text}\n").as_bytes()).await?;
     file.sync_all().await
+}
+
+/// The files `name` in the backup directories under `root` that `read`
+/// takes, earliest first, each with what `read` made of the file.
+async fn kept<T>(root: &Path, name: &str, read: impl Fn(&str) -> Option<T>) -> Vec<(PathBuf, T)> {
+    let mut found = Vec::new();
+    for dir in backup_dirs(root).await {
+        let path = dir.join(name);
+        if let Ok(text) = tokio::fs::read_to_string(&path).await
+            && let Some(what) = read(&text)
+        {
+            found.push((path, what));
+        }
+    }
+    found
 }
 
 fn password(login: &Login) -> &str {
@@ -773,44 +825,66 @@ impl Family for EdgeBStock {
             .context("the loader package")?
             .context("the loader package carries no loader")?;
         let backups = backup_dir(&self.backups, device);
-        let mut session = Session::start(
-            device.address,
-            model.name,
-            force,
-            Inputs {
-                program,
-                loader,
-                recovery,
-            },
-            backups.clone(),
-        )
-        .await?;
-        let payload = session.payload().to_owned();
-        let visit = self.run_script(
+        let inputs = Inputs {
+            program,
+            loader,
+            recovery,
+        };
+        let job = Migration {
             net,
             device,
             login,
-            &payload,
-            &backups,
-            session.after(),
-            progress.clone(),
-            cancel.clone(),
-        );
-        let migrated = session.run(visit, &progress, &cancel).await;
-        drop(session);
-        if migrated.is_err() {
+            model: model.name,
+            force,
+            inputs: &inputs,
+            backups: &backups,
+            progress: &progress,
+            cancel: &cancel,
+        };
+        let first = self.migrate(&job, false).await;
+        if first.is_err() {
             // Fails, keeping the directory, once a backup is in it.
             let _ = tokio::fs::remove_dir(&backups).await;
         }
-        migrated?;
+        let login = first?;
+
+        progress.report("Restarting to write the boot loader's front copy", None);
+        self.restarted(net, device, &cancel).await?;
+        self.migrate(
+            &Migration {
+                login: &login,
+                ..job
+            },
+            true,
+        )
+        .await?;
 
         progress.report("Restarting into the recovery system", None);
+        // A beacon that comes during the wait waits in the socket.
+        let beacons = UdpSocket::bind(("0.0.0.0", self.beacon_port))
+            .await
+            .inspect_err(|e| log::warn!("listening for the recovery system's beacon: {e}"))
+            .ok();
         let recovered = recovered(net, device, &cancel).await?;
         log::info!(
             "{}: the recovery system answers at {}",
             device.endpoint,
             recovered.endpoint
         );
+        if let Some(beacons) = beacons {
+            match heard_block0(&beacons, device.address).await {
+                Some(Block0::H0) => log::info!("{}: block 0 holds H0", device.address),
+                Some(block0) => log::warn!(
+                    "{}: the recovery system reports block 0 as {}",
+                    device.address,
+                    block0.as_str()
+                ),
+                None => log::warn!(
+                    "{}: no beacon from the recovery system named what block 0 holds",
+                    device.address
+                ),
+            }
+        }
         OpenDeskPhone
             .install(Install {
                 net,
@@ -847,6 +921,119 @@ async fn extra(
     }
 }
 
+/// Where the phone's stock web server answered.
+fn target(device: &Device) -> anyhow::Result<Target> {
+    let url = reqwest::Url::parse(&device.endpoint).with_context(|| device.endpoint.clone())?;
+    Ok(Target {
+        host: device.address,
+        port: url.port(),
+        scheme: Some(match url.scheme() {
+            "https" => Scheme::Https,
+            _ => Scheme::Http,
+        }),
+    })
+}
+
+/// What the recovery system's beacon from `device` says block 0 holds:
+/// `None` for a beacon without `block0=`, or no beacon within
+/// [`BEACON_WAIT`].
+async fn heard_block0(socket: &UdpSocket, device: IpAddr) -> Option<Block0> {
+    let mut packet = [0; 512];
+    let heard = tokio::time::timeout(BEACON_WAIT, async {
+        loop {
+            let (n, from) = socket.recv_from(&mut packet).await.ok()?;
+            let line = String::from_utf8_lossy(&packet[..n]);
+            if from.ip() == device && line.starts_with("opendeskphone-recovery ") {
+                let last = line.trim_end().rsplit(' ').next()?;
+                return Block0::parse(last.strip_prefix("block0=")?);
+            }
+        }
+    });
+    heard.await.ok().flatten()
+}
+
+/// What one run of the migration program takes.
+struct Migration<'a> {
+    net: &'a Net,
+    device: &'a Device,
+    login: &'a Login,
+    model: &'a str,
+    force: bool,
+    inputs: &'a Inputs,
+    /// The first run's backups, and the visits' password file.
+    backups: &'a Path,
+    progress: &'a Progress,
+    cancel: &'a CancellationToken,
+}
+
+impl EdgeBStock {
+    /// Runs the migration program through the root step: the first run, or
+    /// with `after_spare`, the run after the flip's phase 1.  Answers the
+    /// login that the phone takes after the run.
+    async fn migrate(&self, job: &Migration<'_>, after_spare: bool) -> anyhow::Result<Login> {
+        let mut session = Session::start(
+            job.device.address,
+            job.model,
+            job.force,
+            after_spare,
+            job.inputs.clone(),
+            (!after_spare).then(|| job.backups.to_owned()),
+        )
+        .await?;
+        let payload = session.payload().to_owned();
+        let after = session.after();
+        let mut login = job.login.clone();
+        let visit = async {
+            let (visited, taken) = self
+                .run_script(
+                    job.net,
+                    job.device,
+                    job.login,
+                    &payload,
+                    job.backups,
+                    after,
+                    job.progress.clone(),
+                    job.cancel.clone(),
+                )
+                .await;
+            // Even from a failed visit: the run goes on once the program
+            // armed its phase.
+            login = taken;
+            visited
+        };
+        session.run(visit, job.progress, job.cancel).await?;
+        Ok(login)
+    }
+
+    /// Waits until the phone, which restarts, is away and then answers with
+    /// its stock firmware again.
+    async fn restarted(
+        &self,
+        net: &Net,
+        device: &Device,
+        cancel: &CancellationToken,
+    ) -> anyhow::Result<()> {
+        let target = target(device)?;
+        let start = Instant::now();
+        let mut gone = false;
+        while start.elapsed() < REBOOT_TIMEOUT {
+            tokio::select! {
+                () = tokio::time::sleep(POLL) => {}
+                () = cancel.cancelled() => bail!("canceled while the phone restarts"),
+            }
+            match self.detect(net, &target, &[]).await {
+                Some(_) if gone => return Ok(()),
+                Some(_) => {}
+                None => gone = true,
+            }
+        }
+        bail!(
+            "the phone did not come back with its stock firmware within {} minutes",
+            REBOOT_TIMEOUT.as_secs() / 60
+        )
+    }
+}
+
 /// Waits until Open Desk Phone answers where the phone's stock web server
 /// did.
 async fn recovered(
@@ -854,15 +1041,7 @@ async fn recovered(
     device: &Device,
     cancel: &CancellationToken,
 ) -> anyhow::Result<Device> {
-    let url = reqwest::Url::parse(&device.endpoint).with_context(|| device.endpoint.clone())?;
-    let target = Target {
-        host: device.address,
-        port: url.port(),
-        scheme: Some(match url.scheme() {
-            "https" => Scheme::Https,
-            _ => Scheme::Http,
-        }),
-    };
+    let target = target(device)?;
     let start = Instant::now();
     while start.elapsed() < REBOOT_TIMEOUT {
         tokio::select! {
@@ -911,22 +1090,35 @@ struct Visit<'a> {
     net: &'a Net,
     device: &'a Device,
     phone: Phone<'a>,
+    /// Where the backups of every migration go, with what earlier visits
+    /// kept.
+    backups: &'a Path,
     password_file: PathBuf,
+    settings_file: PathBuf,
     changes: Changes,
     progress: &'a Progress,
     start_timeout: Duration,
     press_timeout: Duration,
     settle: Duration,
     app_start: Duration,
-    /// Why the phone will answer the visit no more: the phone went away and
-    /// did not come back.
-    gone: Option<String>,
+    back_timeout: Duration,
+    gone: Option<Gone>,
+}
+
+/// Why the phone will answer a visit no more.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Gone {
+    /// The phone went away and did not come back with its stock firmware.
+    Away,
+    OpenDeskPhone,
 }
 
 impl EdgeBStock {
     /// Makes the phone run `payload`, a shell script, as root, then puts the
     /// phone's settings back.  A phone that takes no pushed page needs two
-    /// line keys pressed instead, and `progress` says when.
+    /// line keys pressed instead, and a phone whose web server stops
+    /// answering a pushed page needs the phone's power unplugged and plugged
+    /// back in; `progress` says when.
     ///
     /// The phone's web server answers the push that runs the script only
     /// once the script is over, and answers nothing else meanwhile, so a
@@ -939,6 +1131,14 @@ impl EdgeBStock {
     /// by the user, so that the user can log in however the installer stops;
     /// the installer removes the file once it has put the default back.
     ///
+    /// The installer keeps the other settings that the visit changes, as the
+    /// phone had them, in [`SETTINGS_FILE`] in `dir` the same way.  On a
+    /// phone that an earlier visit did not put back, the visit finds those
+    /// files in the backups: a phone with the password in an earlier
+    /// [`PASSWORD_FILE`] gets the default password back, and a phone that
+    /// still holds what an earlier visit left gets back the settings in the
+    /// earliest [`SETTINGS_FILE`] for the phone's MAC address.
+    ///
     /// The phone takes its settings for pushed pages only as its
     /// application starts, and Linux sometimes restarts with the
     /// application, which would cut short the work that the payload started.
@@ -946,6 +1146,8 @@ impl EdgeBStock {
     /// once `after` answers, restores the admin password and, for a phone
     /// that runs on, restarts the application.  An `Ok` means that the phone
     /// has its settings back, in effect unless the phone restarts by itself.
+    /// Also answers the login that the phone takes once the settings posted
+    /// are in effect, however the visit ended.
     #[allow(clippy::too_many_arguments)]
     pub async fn run_script(
         &self,
@@ -957,7 +1159,7 @@ impl EdgeBStock {
         after: impl Future<Output = After>,
         progress: Progress,
         cancel: CancellationToken,
-    ) -> anyhow::Result<()> {
+    ) -> (anyhow::Result<()>, Login) {
         let mut visit = Visit {
             net,
             device,
@@ -966,36 +1168,45 @@ impl EdgeBStock {
                 base: &device.endpoint,
                 password: password(login).to_owned(),
             },
+            backups: &self.backups,
             password_file: dir.join(PASSWORD_FILE),
+            settings_file: dir.join(SETTINGS_FILE),
             changes: Changes::default(),
             progress: &progress,
             start_timeout: self.start_timeout,
             press_timeout: self.press_timeout,
             settle: self.settle,
             app_start: self.app_start,
+            back_timeout: self.back_timeout,
             gone: None,
         };
         let started = visit.start_script(payload, &cancel).await;
         if visit.changes.is_empty() {
-            return started;
+            return (started, visit.login());
         }
-        visit
-            .progress
-            .report("Restoring the phone's settings", None);
-        // A script that did not start leaves nothing to wait for.
-        let restored = match started {
-            Ok(()) => visit.restore(after).await,
-            Err(_) => visit.restore(std::future::ready(After::RunsOn)).await,
+        let restored = match visit.gone {
+            Some(Gone::Away) => Err(visit.left_changed()),
+            _ => {
+                visit
+                    .progress
+                    .report("Restoring the phone's settings", None);
+                // A script that did not start leaves nothing to wait for.
+                match started {
+                    Ok(()) => visit.restore(after).await,
+                    Err(_) => visit.restore(std::future::ready(After::RunsOn)).await,
+                }
+            }
         };
         if restored.is_ok() {
             log::info!("{}: settings restored", device.endpoint);
         }
-        match (started, restored) {
+        let visited = match (started, restored) {
             (Ok(()), Ok(())) => Ok(()),
             (Err(started), Ok(())) => Err(started),
             (Err(started), Err(restored)) => Err(anyhow!("{started:#}; {restored:#}")),
             (Ok(()), Err(restored)) => Err(restored),
-        }
+        };
+        (visited, visit.login())
     }
 }
 
@@ -1006,6 +1217,7 @@ impl<'a> Visit<'a> {
         cancel: &CancellationToken,
     ) -> anyhow::Result<()> {
         self.open().await?;
+        self.take_earlier(cancel).await?;
         let mut files = self.serve(payload).await?;
         if self.pushed(&mut files, cancel).await? {
             return Ok(());
@@ -1022,7 +1234,23 @@ impl<'a> Visit<'a> {
             "reading the phone's status page",
         )?;
         if !asks_for_new_password(&status) {
-            return Ok(());
+            let password = self.phone.password.clone();
+            let same = |text: &str| (text.trim_end() == password).then_some(());
+            if let Some((file, ())) = kept(self.backups, PASSWORD_FILE, same)
+                .await
+                .into_iter()
+                .next()
+            {
+                log::info!(
+                    "{}: the admin password is the one an earlier visit set in place of the \
+                     default, in {}",
+                    self.device.endpoint,
+                    file.display()
+                );
+                self.password_file = file;
+                self.changes.password = true;
+            }
+            return self.learn_mac(&status);
         }
         self.progress
             .report("Changing the admin password from the default", None);
@@ -1049,8 +1277,137 @@ impl<'a> Visit<'a> {
             self.phone.get(STATUS_PAGE).await,
             "reading the phone's status page",
         )?;
-        if facts(&status).is_none() {
+        self.learn_mac(&status)
+    }
+
+    /// The login that the phone takes once the settings that the visit
+    /// posted are in effect.
+    fn login(&self) -> Login {
+        match self.phone.password.as_str() {
+            DEFAULT_PASSWORD => Login::Default,
+            password => Login::Password(password.into()),
+        }
+    }
+
+    fn learn_mac(&mut self, status: &str) -> anyhow::Result<()> {
+        let Some(facts) = facts(status) else {
             bail!("the phone's status page tells neither its version nor its address")
+        };
+        self.changes.mac = facts.mac;
+        Ok(())
+    }
+
+    /// Takes over what an earlier visit changed on the phone and did not put
+    /// back, from the earliest [`SETTINGS_FILE`] for the phone, as far as the
+    /// phone still holds what that visit left.  Removes the files of which
+    /// the phone holds nothing.  Pushed pages show only the settings in
+    /// effect, so a file goes even while the phone has yet to restart for
+    /// the settings for pushed pages that the earlier visit posted.
+    async fn take_earlier(&mut self, cancel: &CancellationToken) -> anyhow::Result<()> {
+        let mac = self.changes.mac.clone();
+        let read = |text: &str| {
+            serde_json::from_str::<Changes>(text)
+                .ok()
+                .filter(|kept| kept.mac == mac)
+        };
+        for (file, kept) in kept(self.backups, SETTINGS_FILE, read).await {
+            let push = match kept.push {
+                Some(push) if self.holds_push(&push.secret, cancel).await? => Some(push),
+                _ => None,
+            };
+            let keys = match kept.keys {
+                Some(keys) if self.holds_keys(&keys.left).await? => Some(keys),
+                _ => None,
+            };
+            if push.is_none() && keys.is_none() {
+                log::info!(
+                    "{}: the phone holds none of what an earlier visit left, so the installer \
+                     removes {}",
+                    self.device.endpoint,
+                    file.display()
+                );
+                if let Err(e) = tokio::fs::remove_file(&file).await {
+                    log::warn!("removing {}: {e}", file.display());
+                }
+                continue;
+            }
+            log::info!(
+                "{}: the phone holds settings that an earlier visit left, and the settings from \
+                 before are in {}",
+                self.device.endpoint,
+                file.display()
+            );
+            self.settings_file = file;
+            self.changes.push = push;
+            self.changes.keys = keys;
+            return Ok(());
+        }
+        Ok(())
+    }
+
+    /// Whether pushed pages answer for `secret`, the password an earlier
+    /// visit set for them.
+    async fn holds_push(
+        &mut self,
+        secret: &str,
+        cancel: &CancellationToken,
+    ) -> anyhow::Result<bool> {
+        const WHAT: &str = "pushing an empty page to the phone";
+        // The phone may have just started, as after a power cycle.
+        pause(self.app_start, cancel).await?;
+        loop {
+            let held = self
+                .reaching(|phone| async move {
+                    if phone.push_status().await? != StatusCode::UNAUTHORIZED {
+                        return Ok(false);
+                    }
+                    // The phone asks again for a wrong password, until
+                    // `request` gives up with `Unexpected`.  Any other HTTP
+                    // status comes once the phone took the password.
+                    match phone.push("", secret, Some(REQUEST_TIMEOUT)).await {
+                        Ok(_) | Err(Error::Http(_)) => Ok(true),
+                        Err(Error::Unexpected(_)) => Ok(false),
+                        Err(e) => Err(e),
+                    }
+                })
+                .await;
+            match held {
+                Err(_) if self.gone == Some(Gone::Away) => {
+                    self.power_cycled(cancel).await.context(WHAT)?;
+                }
+                held => return said(held, WHAT),
+            }
+        }
+    }
+
+    /// Whether the line keys hold `left`, what an earlier visit set them to.
+    async fn holds_keys(&mut self, left: &[Setting]) -> anyhow::Result<bool> {
+        let keys = said(self.get(KEYS_PAGE).await, "reading the line keys")?;
+        let shown = parameter::KEY
+            .iter()
+            .flatten()
+            .map(|hash| setting(&keys, hash));
+        Ok(shown.eq(left.iter().cloned().map(Some)))
+    }
+
+    /// Writes [`SETTINGS_FILE`] through a new file, so that a cut leaves
+    /// the file whole.
+    async fn keep_changes(&self) -> anyhow::Result<()> {
+        let file = &self.settings_file;
+        let new = file.with_extension("new");
+        let _ = tokio::fs::remove_file(&new).await;
+        keep(&new, &serde_json::to_string(&self.changes)?)
+            .await
+            .with_context(|| format!("writing {}", new.display()))?;
+        tokio::fs::rename(&new, file)
+            .await
+            .with_context(|| format!("renaming {} to {}", new.display(), file.display()))?;
+        #[cfg(unix)]
+        if let Some(dir) = file.parent() {
+            let synced = async { tokio::fs::File::open(dir).await?.sync_all().await };
+            synced
+                .await
+                .with_context(|| format!("syncing {}", dir.display()))?;
         }
         Ok(())
     }
@@ -1108,15 +1465,19 @@ impl<'a> Visit<'a> {
         let Some(secret) = self.turns_on_push().await? else {
             return Ok(false);
         };
-        self.progress
-            .report("Pushing the page that fetches the script", None);
+        const PUSHING: &str = "Pushing the page that fetches the script";
+        self.progress.report(PUSHING, None);
         let page = fetching(&files.script.url);
         let (page, secret) = (&page, &secret);
         // A setting takes effect shortly after the phone takes it, and
         // until then the phone has no page to push to.  A phone fresh from a
         // reboot answers "not ready" until all of its subsystems are up.
-        let by = Instant::now() + self.start_timeout;
-        let ready_by = Instant::now() + REBOOT_TIMEOUT;
+        let (start_timeout, back_timeout) = (self.start_timeout, self.back_timeout);
+        let deadlines = move || {
+            let now = Instant::now();
+            (now + start_timeout, now + back_timeout)
+        };
+        let (mut by, mut ready_by) = deadlines();
         let taken = loop {
             let answer = self
                 .reaching(
@@ -1130,6 +1491,13 @@ impl<'a> Visit<'a> {
                 }
                 Ok(answer) if answer.starts_with("not ready") && Instant::now() < ready_by => {
                     pause(POLL, cancel).await?;
+                }
+                Err(_) if self.gone == Some(Gone::Away) => {
+                    self.power_cycled(cancel)
+                        .await
+                        .context("pushing the page that fetches the script")?;
+                    self.progress.report(PUSHING, None);
+                    (by, ready_by) = deadlines();
                 }
                 Err(e) if self.gone.is_some() => {
                     return said(Err(e), "pushing the page that fetches the script");
@@ -1247,7 +1615,8 @@ impl<'a> Visit<'a> {
                 "its settings page does not say whether it takes them",
             ));
         };
-        if matches!(&password, Setting::Set(p) if p == HIDDEN) {
+        let earlier = self.changes.push.take();
+        if earlier.is_none() && matches!(&password, Setting::Set(p) if p == HIDDEN) {
             return Ok(cannot(
                 endpoint,
                 "the phone keeps a password for them of its own",
@@ -1258,7 +1627,18 @@ impl<'a> Visit<'a> {
             .report("Turning on pushed XML app pages", None);
         // Noted before the POST, so that a phone that takes the POST and
         // not the settings is put back all the same.
-        self.changes.push = Some((pushed, password));
+        self.changes.push = Some(match earlier {
+            Some(earlier) => Push {
+                secret: secret.clone(),
+                ..earlier
+            },
+            None => Push {
+                pushed,
+                password,
+                secret: secret.clone(),
+            },
+        });
+        self.keep_changes().await?;
         let settings = [
             (parameter::PUSHED, PUSHED_WITH_PASSWORD),
             (parameter::PUSHED_PASSWORD, secret.as_str()),
@@ -1306,20 +1686,24 @@ impl<'a> Visit<'a> {
         files: &mut Served,
         cancel: &CancellationToken,
     ) -> anyhow::Result<()> {
-        let keys = said(self.get(KEYS_PAGE).await, "reading the line keys")?;
-        self.changes.keys = Some(
-            parameter::KEY
-                .iter()
-                .flatten()
-                .map(|hash| {
-                    setting(&keys, hash).with_context(|| {
-                        format!(
-                            "the phone's page for the line keys does not show the parameter {hash}"
-                        )
+        let before = match self.changes.keys.take() {
+            Some(earlier) => earlier.before,
+            None => {
+                let keys = said(self.get(KEYS_PAGE).await, "reading the line keys")?;
+                parameter::KEY
+                    .iter()
+                    .flatten()
+                    .map(|hash| {
+                        setting(&keys, hash).with_context(|| {
+                            format!(
+                                "the phone's page for the line keys does not show the parameter \
+                                 {hash}"
+                            )
+                        })
                     })
-                })
-                .collect::<Result<_, _>>()?,
-        );
+                    .collect::<Result<_, _>>()?
+            }
+        };
         // The two line keys show two of the eight entries at a time, four
         // pages behind the phone's Page key.  Every odd entry sits behind
         // the upper line key and every even one behind the lower, whichever
@@ -1333,6 +1717,12 @@ impl<'a> Visit<'a> {
                 [(*function, ACTION_URL), (*number, action.as_str())]
             })
             .collect();
+        let left = settings
+            .iter()
+            .map(|(_, value)| Setting::Set((*value).into()))
+            .collect();
+        self.changes.keys = Some(Keys { before, left });
+        self.keep_changes().await?;
         self.progress.report("Setting the line keys", None);
         // The phone may leave a posted parameter out and still say it took
         // the settings.
@@ -1402,7 +1792,7 @@ impl<'a> Visit<'a> {
             // The phone restarts already.
             Err(Error::Transport(e)) => {
                 log::info!("{}: the phone is away: {e}", self.device.endpoint);
-                return said(self.back(start + REBOOT_TIMEOUT).await, WHAT);
+                return said(self.back(start + self.back_timeout).await, WHAT);
             }
             reply => said(reply, WHAT)?,
         };
@@ -1421,7 +1811,7 @@ impl<'a> Visit<'a> {
         while start.elapsed() < Duration::from_secs(30) {
             tokio::time::sleep(POLL).await;
             if fetch(&self.net.probe, &status).await.is_none() {
-                return said(self.back(start + REBOOT_TIMEOUT).await, WHAT);
+                return said(self.back(start + self.back_timeout).await, WHAT);
             }
         }
         Ok(())
@@ -1431,22 +1821,87 @@ impl<'a> Visit<'a> {
     /// firmware again, until `until`, then for its application to start.
     async fn back(&mut self, until: Instant) -> Result<(), Error> {
         let front = format!("{}{FRONT_PAGE}", self.phone.base);
-        while Instant::now() < until {
+        let gone = loop {
+            if Instant::now() >= until {
+                break Gone::Away;
+            }
             tokio::time::sleep(POLL).await;
-            if fetch(&self.net.probe, &front)
-                .await
-                .is_some_and(|answer| model(&answer).is_some())
-            {
+            let Some(answer) = fetch(&self.net.probe, &front).await else {
+                continue;
+            };
+            if model(&answer).is_some() {
                 tokio::time::sleep(self.app_start).await;
                 return Ok(());
             }
+            // The flip's phase 2, when armed, runs as the phone starts, and
+            // brings up Open Desk Phone.
+            if let Ok(target) = target(self.device)
+                && OpenDeskPhone.detect(self.net, &target, &[]).await.is_some()
+            {
+                break Gone::OpenDeskPhone;
+            }
+        };
+        self.gone = Some(gone);
+        Err(Error::Unexpected(self.why(gone)))
+    }
+
+    fn why(&self, gone: Gone) -> String {
+        match gone {
+            Gone::Away => format!(
+                "the phone did not come back with its stock firmware within {} minutes",
+                self.back_timeout.as_secs() / 60
+            ),
+            Gone::OpenDeskPhone => {
+                "the phone came back with Open Desk Phone in place of its stock firmware".into()
+            }
         }
-        let why = format!(
-            "the phone did not come back with its stock firmware within {} minutes",
-            REBOOT_TIMEOUT.as_secs() / 60
+    }
+
+    /// Has the one at the phone unplug the phone's power and plug the power
+    /// back in, then waits until the phone answers with its stock firmware
+    /// again.
+    async fn power_cycled(&mut self, cancel: &CancellationToken) -> anyhow::Result<()> {
+        self.progress.wait_for_user(
+            "Unplug the phone's power, then plug the power back in",
+            format!(
+                "The web server of the {} at {} stopped answering: unplug the phone's power, then \
+                 plug the power back in, and the installer goes on once the phone has started \
+                 again.",
+                self.device.model, self.device.address
+            ),
         );
-        self.gone = Some(why.clone());
-        Err(Error::Unexpected(why))
+        let until = Instant::now() + self.press_timeout;
+        let back = tokio::select! {
+            back = self.back(until) => back,
+            () = cancel.cancelled() => bail!("canceled"),
+        };
+        match back {
+            Ok(()) => {
+                self.gone = None;
+                Ok(())
+            }
+            Err(_) if self.gone == Some(Gone::Away) => bail!(
+                "the phone's web server stopped answering, and the phone did not come back with \
+                 its stock firmware within {} minutes of the request to unplug the phone's power",
+                self.press_timeout.as_secs() / 60
+            ),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// What the user does to put back the settings that the visit changed
+    /// on a phone that stopped answering.
+    fn left_changed(&self) -> anyhow::Error {
+        let mut what = "the phone keeps the installer's settings: unplug the phone's power, plug \
+                        the power back in, and run the installer again to put the settings back"
+            .to_owned();
+        if self.changes.password {
+            what.push_str(&format!(
+                ", giving the password in {} when the installer asks for one",
+                self.password_file.display()
+            ));
+        }
+        anyhow!(what)
     }
 
     /// Makes `request` of the phone, and once the phone is back, makes the
@@ -1459,9 +1914,10 @@ impl<'a> Visit<'a> {
     {
         let mut until = None;
         let mut answered = false;
+        let wait = self.back_timeout;
         loop {
-            if let Some(why) = &self.gone {
-                return Err(Error::Unexpected(why.clone()));
+            if let Some(gone) = self.gone {
+                return Err(Error::Unexpected(self.why(gone)));
             }
             let e = match request(self.phone.clone()).await {
                 Err(Error::Transport(e)) => e,
@@ -1476,7 +1932,7 @@ impl<'a> Visit<'a> {
             }
             answered = answers;
             if !answers {
-                let until = *until.get_or_insert_with(|| Instant::now() + REBOOT_TIMEOUT);
+                let until = *until.get_or_insert_with(|| Instant::now() + wait);
                 self.back(until).await?;
             }
         }
@@ -1522,6 +1978,12 @@ impl<'a> Visit<'a> {
             (Err(e), _) => Err(e),
         }
         .err();
+        if settings.is_none()
+            && (self.changes.push.is_some() || self.changes.keys.is_some())
+            && let Err(e) = tokio::fs::remove_file(&self.settings_file).await
+        {
+            log::warn!("removing {}: {e}", self.settings_file.display());
+        }
         // Even when the rest is not back, so that the user can log in and
         // put it back.
         let password = self.restore_password(&after).await.err().map(|e| {
@@ -1560,10 +2022,10 @@ impl<'a> Visit<'a> {
     /// its 404 page when it took none, and otherwise without asking for a
     /// password, since the visit sets up only a phone without one for them.
     async fn push_restored(&mut self) -> anyhow::Result<bool> {
-        let Some((pushed, _)) = &self.changes.push else {
+        let Some(push) = &self.changes.push else {
             return Ok(true);
         };
-        let on = matches!(pushed, Setting::Set(on) if on != PUSHED_OFF);
+        let on = matches!(&push.pushed, Setting::Set(on) if on != PUSHED_OFF);
         let status = said(
             self.reaching(|phone| async move { phone.push_status().await })
                 .await,
@@ -1599,6 +2061,7 @@ impl<'a> Visit<'a> {
         if let Err(e) = tokio::fs::remove_file(&self.password_file).await {
             log::warn!("removing {}: {e}", self.password_file.display());
         }
+        self.phone.password = DEFAULT_PASSWORD.into();
         Ok(())
     }
 
@@ -1881,6 +2344,8 @@ mod tests {
         net: Net,
         edge_b: EdgeBStock,
         scratch: PathBuf,
+        /// The directory for a visit's files: `scratch` unless a test says.
+        dir: PathBuf,
     }
 
     impl Drop for Bench {
@@ -1924,6 +2389,14 @@ mod tests {
             reported(&stages, &format!("Press line key {key}")).await;
             phone.press(key).await.unwrap();
         }
+    }
+
+    /// The user at the phone, who unplugs the phone's power and plugs the
+    /// power back in when the installer asks for it.
+    async fn power_cycles(stages: Stages, _: CancellationToken, phone: Arc<mock_phone::Phone>) {
+        reported(&stages, "Unplug the phone's power").await;
+        phone.restart(Duration::from_millis(200));
+        phone.not_ready_for(Duration::from_secs(2));
     }
 
     /// Nobody at the phone.
@@ -1995,8 +2468,11 @@ mod tests {
                     press_timeout: Duration::from_secs(2),
                     settle: Duration::from_millis(100),
                     app_start: Duration::from_millis(100),
+                    back_timeout: REBOOT_TIMEOUT,
                     backups: scratch.join("backups"),
+                    beacon_port: std::net::UdpSocket::bind("0.0.0.0:0")?.local_addr()?.port(),
                 },
+                dir: scratch.clone(),
                 scratch,
             })
         }
@@ -2030,13 +2506,13 @@ mod tests {
             let cancel = CancellationToken::new();
             let device = self.phone.device();
             let after = std::future::ready(After::RunsOn);
-            let (run, ()) = tokio::join!(
+            let ((run, _), ()) = tokio::join!(
                 self.edge_b.run_script(
                     &self.net,
                     &device,
                     login,
                     payload,
-                    &self.scratch,
+                    &self.dir,
                     after,
                     progress,
                     cancel.clone(),
@@ -2268,9 +2744,313 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn pushes_the_page_again_once_the_phone_whose_web_server_stopped_is_power_cycled() {
+        let mut bench = Bench::new().await.unwrap();
+        bench.edge_b.back_timeout = Duration::from_secs(2);
+        bench.phone.hang_at_next_push();
+        let (run, stages) = bench.run(&Login::Default, PAYLOAD, power_cycles).await;
+        run.unwrap();
+        assert_eq!(bench.phone.ran(), [PAYLOAD]);
+        assert_eq!(bench.phone.admin_password(), None);
+        assert_eq!(bench.phone.xml(), (None, None));
+        assert_eq!(
+            names(&stages),
+            [
+                "Changing the admin password from the default",
+                "Turning on pushed XML app pages",
+                "Pushing the page that fetches the script",
+                "Unplug the phone's power, then plug the power back in",
+                "Pushing the page that fetches the script",
+                "Starting the script",
+                "The phone runs the script",
+                "Restoring the phone's settings",
+            ]
+        );
+        let hints: Vec<&str> = stages
+            .iter()
+            .filter_map(|step| step.hint.as_deref())
+            .collect();
+        assert_eq!(
+            hints,
+            [
+                "The web server of the B10 at 127.0.0.1 stopped answering: unplug the phone's \
+                 power, then plug the power back in, and the installer goes on once the phone has \
+                 started again."
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn says_how_to_put_the_settings_back_when_nobody_power_cycles_the_phone() {
+        let mut bench = Bench::new().await.unwrap();
+        bench.edge_b.back_timeout = Duration::from_secs(2);
+        bench.phone.hang_at_next_push();
+        let run = bench.run_alone(&Login::Default, PAYLOAD).await;
+        let kept = bench.scratch.join(PASSWORD_FILE);
+        assert_eq!(
+            failure(run),
+            format!(
+                "pushing the page that fetches the script: the phone's web server stopped \
+                 answering, and the phone did not come back with its stock firmware within 0 \
+                 minutes of the request to unplug the phone's power; the phone keeps the \
+                 installer's settings: unplug the phone's power, plug the power back in, and run \
+                 the installer again to put the settings back, giving the password in {} when \
+                 the installer asks for one",
+                kept.display()
+            )
+        );
+        let password = bench.phone.admin_password().unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&kept).unwrap(),
+            format!("{password}\n")
+        );
+    }
+
+    /// Makes a backup directory named `name` under the bench's backups.
+    fn backup(bench: &Bench, name: &str) -> PathBuf {
+        let dir = bench.edge_b.backups.join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// Writes `changes` in `dir` as a visit keeps them.
+    fn keep_changes(dir: &Path, changes: &Changes) {
+        let kept = serde_json::to_string(changes).unwrap();
+        std::fs::write(dir.join(SETTINGS_FILE), kept).unwrap();
+    }
+
+    #[tokio::test]
+    async fn pushes_on_a_rerun_and_puts_back_the_settings_that_the_failed_run_found() {
+        let mut bench = Bench::new().await.unwrap();
+        bench.edge_b.back_timeout = Duration::from_secs(2);
+        bench
+            .phone
+            .set_xml(Some("yes without authentication"), Some(""));
+        bench.phone.hang_at_next_push();
+        let failed = backup(&bench, "127-0-0-1-1");
+        bench.dir = failed.clone();
+        bench.run_alone(&Login::Default, PAYLOAD).await.unwrap_err();
+        // The user power-cycles the phone after the installer gave up, and
+        // gives the installer's password to each rerun.  The first rerun
+        // fails the same way.
+        bench.phone.restart(Duration::from_millis(200));
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let password = std::fs::read_to_string(failed.join(PASSWORD_FILE)).unwrap();
+        let login = Login::Password(password.trim_end().into());
+        bench.phone.hang_at_next_push();
+        bench.dir = backup(&bench, "020000112233-2");
+        bench.run_alone(&login, PAYLOAD).await.unwrap_err();
+        bench.phone.restart(Duration::from_millis(200));
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        bench.dir = backup(&bench, "020000112233-3");
+        let (run, stages) = bench.run(&login, PAYLOAD, nobody).await;
+        run.unwrap();
+        assert_eq!(bench.phone.ran(), [PAYLOAD]);
+        assert!(
+            stages.iter().all(|step| step.hint.is_none()),
+            "nobody need press anything"
+        );
+        assert_eq!(bench.phone.admin_password(), None);
+        assert_eq!(
+            bench.phone.xml(),
+            (
+                Some("yes without authentication".into()),
+                Some(String::new())
+            )
+        );
+        assert!(!failed.join(PASSWORD_FILE).exists());
+        assert!(!failed.join(SETTINGS_FILE).exists());
+    }
+
+    #[tokio::test]
+    async fn puts_back_the_line_keys_that_a_run_left_when_the_phone_went_away() {
+        let mut bench = Bench::new().await.unwrap();
+        bench.phone.set_admin_password(Some("s3cret"));
+        // A push password that the user set: the visit goes to the line keys.
+        bench
+            .phone
+            .set_xml(Some("yes with authentication"), Some("the user's"));
+        bench.phone.set_parameter(parameter::KEY[0][1], "100");
+        bench.phone.reboot_for_settings();
+        // The phone's restart outlasts the wait for it.
+        bench.edge_b.back_timeout = Duration::from_millis(500);
+        let failed = backup(&bench, "127-0-0-1-1");
+        bench.dir = failed.clone();
+        let login = Login::Password("s3cret".into());
+        let run = bench.run_alone(&login, PAYLOAD).await;
+        // The admin password is the user's, so the rerun needs no file.
+        assert!(failure(run).ends_with("run the installer again to put the settings back"));
+        assert_ne!(bench.phone.parameter(parameter::KEY[0][1]), "100");
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        bench.edge_b.back_timeout = REBOOT_TIMEOUT;
+        bench.dir = backup(&bench, "127-0-0-1-2");
+        let (run, _) = bench.run(&login, PAYLOAD, presses).await;
+        run.unwrap();
+        assert_eq!(bench.phone.ran(), [PAYLOAD]);
+        assert_eq!(bench.phone.parameter(parameter::KEY[0][1]), "100");
+        assert!(parameter::KEY[1..].iter().all(|[function, number]| {
+            bench.phone.parameter(number).is_empty()
+                && bench.phone.parameter(function) != ACTION_URL
+        }));
+        assert!(!failed.join(SETTINGS_FILE).exists());
+    }
+
+    /// What a failed run that set `secret` for pushed pages keeps for the
+    /// phone, which had them off.
+    fn kept_push(secret: &str) -> Changes {
+        Changes {
+            mac: "020000112233".into(),
+            push: Some(Push {
+                pushed: Setting::Default,
+                password: Setting::Default,
+                secret: secret.into(),
+            }),
+            ..Changes::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn takes_over_the_settings_once_the_phone_that_stopped_answering_is_power_cycled() {
+        let mut bench = Bench::new().await.unwrap();
+        bench.phone.set_admin_password(Some("s3cret"));
+        bench
+            .phone
+            .set_xml(Some("yes with authentication"), Some("the installer's"));
+        let failed = backup(&bench, "127-0-0-1-1");
+        keep_changes(&failed, &kept_push("the installer's"));
+        // The phone goes away on the first page pushed to it, for longer
+        // than the visit waits.
+        bench.phone.restart_at_next("/obihai-xml");
+        bench.edge_b.back_timeout = Duration::from_millis(500);
+        bench.dir = backup(&bench, "127-0-0-1-2");
+        let login = Login::Password("s3cret".into());
+        // Unlike after `power_cycles`, the phone takes pushed pages at once,
+        // since the visit waits only briefly.
+        let (run, stages) = bench
+            .run(&login, PAYLOAD, |stages, _, phone| async move {
+                reported(&stages, "Unplug the phone's power").await;
+                phone.restart(Duration::from_millis(200));
+            })
+            .await;
+        run.unwrap();
+        assert_eq!(bench.phone.ran(), [PAYLOAD]);
+        assert_eq!(bench.phone.xml(), (None, None));
+        assert_eq!(
+            names(&stages),
+            [
+                "Unplug the phone's power, then plug the power back in",
+                "Turning on pushed XML app pages",
+                "Pushing the page that fetches the script",
+                "Starting the script",
+                "The phone runs the script",
+                "Restoring the phone's settings",
+            ]
+        );
+        assert!(!failed.join(SETTINGS_FILE).exists());
+    }
+
+    #[tokio::test]
+    async fn checks_the_earlier_settings_only_once_the_phone_s_application_has_started() {
+        let mut bench = Bench::new().await.unwrap();
+        bench.phone.set_admin_password(Some("s3cret"));
+        bench
+            .phone
+            .set_xml(Some("yes with authentication"), Some("the installer's"));
+        let failed = backup(&bench, "127-0-0-1-1");
+        keep_changes(&failed, &kept_push("the installer's"));
+        bench.edge_b.app_start = Duration::from_secs(1);
+        bench
+            .phone
+            .restarts_on_early_pushes(Duration::from_millis(800));
+        // A rerun right after the phone started again.
+        bench.phone.restart(Duration::from_millis(100));
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        bench.dir = backup(&bench, "127-0-0-1-2");
+        let login = Login::Password("s3cret".into());
+        bench.run_alone(&login, PAYLOAD).await.unwrap();
+        assert_eq!(bench.phone.restarts(), 1);
+        assert!(!failed.join(SETTINGS_FILE).exists());
+    }
+
+    #[tokio::test]
+    async fn takes_over_the_earliest_settings_that_the_phone_still_holds() {
+        let mut bench = Bench::new().await.unwrap();
+        bench.phone.set_admin_password(Some("s3cret"));
+        bench
+            .phone
+            .set_xml(Some("yes with authentication"), Some("the installer's"));
+        let stale = backup(&bench, "127-0-0-1-1");
+        keep_changes(&stale, &kept_push("an earlier run's"));
+        let held = backup(&bench, "127-0-0-1-2");
+        keep_changes(&held, &kept_push("the installer's"));
+        // The phone takes the password, and refuses the empty page.
+        bench.phone.answer_next_push_with(StatusCode::BAD_REQUEST);
+        bench.dir = backup(&bench, "127-0-0-1-3");
+        let (run, _) = bench
+            .run(&Login::Password("s3cret".into()), PAYLOAD, nobody)
+            .await;
+        run.unwrap();
+        assert_eq!(bench.phone.ran(), [PAYLOAD]);
+        assert_eq!(bench.phone.xml(), (None, None));
+        assert!(!stale.join(SETTINGS_FILE).exists());
+        assert!(!held.join(SETTINGS_FILE).exists());
+    }
+
+    #[tokio::test]
+    async fn leaves_the_settings_alone_that_the_user_changed_after_a_failed_run() {
+        let mut bench = Bench::new().await.unwrap();
+        bench.phone.set_admin_password(Some("s3cret"));
+        bench
+            .phone
+            .set_xml(Some("yes with authentication"), Some("the user's"));
+        bench.phone.set_parameter(parameter::KEY[0][1], "100");
+        let left = |action: &str| {
+            parameter::KEY
+                .iter()
+                .flat_map(|_| [Setting::Set(ACTION_URL.into()), Setting::Set(action.into())])
+                .collect()
+        };
+        let failed = |mac: &str| Changes {
+            mac: mac.into(),
+            keys: Some(Keys {
+                before: vec![Setting::Default; 16],
+                left: left("http://192.0.2.1/a/menu.xml"),
+            }),
+            push: Some(Push {
+                pushed: Setting::Default,
+                password: Setting::Default,
+                secret: "the installer's".into(),
+            }),
+            ..Changes::default()
+        };
+        let other = backup(&bench, "020000445566-1");
+        keep_changes(&other, &failed("020000445566"));
+        let stale = backup(&bench, "127-0-0-1-2");
+        keep_changes(&stale, &failed("020000112233"));
+        bench.dir = backup(&bench, "020000112233-3");
+        let (run, _) = bench
+            .run(&Login::Password("s3cret".into()), PAYLOAD, presses)
+            .await;
+        run.unwrap();
+        assert_eq!(bench.phone.ran(), [PAYLOAD]);
+        assert_eq!(
+            bench.phone.xml(),
+            (
+                Some("yes with authentication".into()),
+                Some("the user's".into())
+            )
+        );
+        assert_eq!(bench.phone.parameter(parameter::KEY[0][1]), "100");
+        assert!(!stale.join(SETTINGS_FILE).exists());
+        assert!(other.join(SETTINGS_FILE).exists());
+    }
+
+    #[tokio::test]
     async fn puts_back_the_push_settings_and_leaves_a_password_of_the_phone_s_own() {
         let bench = Bench::new().await.unwrap();
         bench.phone.set_admin_password(Some("s3cret"));
+        let earlier = backup(&bench, "127-0-0-1-1");
+        std::fs::write(earlier.join(PASSWORD_FILE), "an earlier visit's\n").unwrap();
         bench
             .phone
             .set_xml(Some("yes without authentication"), Some(""));
@@ -2287,6 +3067,7 @@ mod tests {
             )
         );
         assert_eq!(bench.phone.admin_password().as_deref(), Some("s3cret"));
+        assert!(earlier.join(PASSWORD_FILE).exists());
         assert!(!requests(&bench.phone).contains(&"POST /webpwdconfig.htm".to_owned()));
         assert!(
             !stages
@@ -2626,6 +3407,7 @@ mod tests {
              installer's password"
         );
         assert_eq!(bench.phone.admin_password_in_effect(), None);
+        assert!(bench.dir.join(SETTINGS_FILE).exists());
     }
 
     #[tokio::test]
@@ -2644,6 +3426,33 @@ mod tests {
         assert_eq!(bench.phone.xml_in_effect(), (None, None));
         assert_eq!(bench.phone.admin_password_in_effect(), None);
         assert!(!bench.scratch.join(PASSWORD_FILE).exists());
+    }
+
+    #[tokio::test]
+    async fn stops_the_restore_for_a_phone_that_restarts_into_open_desk_phone() {
+        let bench = Bench::new().await.unwrap();
+        bench.phone.hold_script(Duration::from_millis(500));
+        let odp = Arc::new(crate::fake::OpenDeskPhone::new("B10", "3.4.0", true));
+        let (run, _) = bench
+            .run(&Login::Default, PAYLOAD, |stages, _, phone| async move {
+                reported(&stages, "The phone runs the script").await;
+                // Linux restarts with obiapp, and the flip's phase 2 runs.
+                phone.xml_at_restart();
+                phone.odp_at_restart(odp);
+            })
+            .await;
+        let kept = bench.scratch.join(PASSWORD_FILE);
+        let why = "the phone came back with Open Desk Phone in place of its stock firmware";
+        assert_eq!(
+            failure(run),
+            format!(
+                "restoring the phone's settings: restarting the phone's application: {why}; \
+                 restoring the default admin password: posting the default admin password: \
+                 {why}; the installer's admin password is in {}",
+                kept.display()
+            )
+        );
+        assert!(kept.exists());
     }
 
     #[tokio::test]
@@ -2793,6 +3602,25 @@ mod tests {
         assert_eq!(bench.phone.xml(), (None, None));
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn hears_what_block_0_holds_from_the_beacon() {
+        let installer = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let phone = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let to = installer.local_addr().unwrap();
+        let from = to.ip();
+        let beacon = "opendeskphone-recovery B10 3.4.0 odp 127.0.0.1";
+        for line in ["hello".into(), format!("{beacon} block0=erased\n")] {
+            phone.send_to(line.as_bytes(), to).await.unwrap();
+        }
+        assert_eq!(heard_block0(&installer, from).await, Some(Block0::Erased));
+        phone.send_to(beacon.as_bytes(), to).await.unwrap();
+        assert_eq!(heard_block0(&installer, from).await, None);
+        let line = format!("{beacon} block0=h0\n");
+        phone.send_to(line.as_bytes(), to).await.unwrap();
+        let elsewhere = "127.0.0.2".parse().unwrap();
+        assert_eq!(heard_block0(&installer, elsewhere).await, None);
+    }
+
     /// An OTA package for the B10 of version 3.4.0.
     fn package(entry: &str, target: opendeskphone_ota::proto::image::Target, data: &[u8]) -> Bytes {
         let version = opendeskphone_ota::proto::Version {
@@ -2810,8 +3638,10 @@ mod tests {
         out.into_inner().into()
     }
 
-    #[tokio::test]
-    async fn installs_through_the_migration_and_the_recovery_system() {
+    /// Installs 3.4.0 on the stand-in with `login`, while the stand-in plays
+    /// the migration program through both phases and then restarts into a
+    /// recovery system, which takes the package.
+    async fn install_through_the_migration(bench: &Bench, login: &Login) {
         use odp_edge_b_migrate::protocol::{LOADER, RECOVERY, Status, Step, TOOL};
         use opendeskphone_ota::proto::{Loader, Partition};
 
@@ -2819,8 +3649,6 @@ mod tests {
         use crate::fake;
         use crate::release::{Local, Source};
 
-        let bench = Bench::new().await.unwrap();
-        bench.phone.set_admin_password(Some("s3cret"));
         let recovery = Partition {
             name: "recovery".into(),
             ..Default::default()
@@ -2854,11 +3682,17 @@ mod tests {
             let _ = payloads.send(payload);
         });
         let recovered = Arc::new(fake::OpenDeskPhone::new("B10", "3.4.0", true));
+        let beacon = async {
+            let socket = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+            let line = "opendeskphone-recovery B10 3.4.0 odp 127.0.0.1 block0=h0\n";
+            loop {
+                let to = ("127.0.0.1", bench.edge_b.beacon_port);
+                socket.send_to(line.as_bytes(), to).await.unwrap();
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        };
         let migration = async {
             let program = Program::new(&started.recv().await.unwrap());
-            // The phone restarts into the loader, and takes its settings back
-            // only if it comes back with its stock firmware.
-            bench.phone.xml_at_restart();
             assert_eq!(program.tftp(TOOL).await.unwrap(), [9; 1500]);
             let check = running(Step::Check, "Checking the phone");
             assert_eq!(program.report(&check).await, 200);
@@ -2867,24 +3701,50 @@ mod tests {
             let backup = running(Step::Backup, "Backing up");
             assert_eq!(program.report(&backup).await, 200);
             assert_eq!(program.backup("mtd0-u-boot.bin", b"block 0").await.0, 200);
-            assert_eq!(program.report(&Status::Armed.to_string()).await, 200);
+            let armed = Status::Armed(Step::Spare).to_string();
+            assert_eq!(program.report(&armed).await, 200);
+            bench.phone.restart(Duration::from_millis(1500));
+
+            let program = Program::new(&started.recv().await.unwrap());
+            // The phone restarts into the loader, and takes its settings back
+            // only if it comes back with its stock firmware.
+            bench.phone.xml_at_restart();
+            assert_eq!(program.tftp(TOOL).await.unwrap(), [9; 1500]);
+            assert_eq!(program.report(&check).await, 200);
+            assert_eq!(&program.get(LOADER).await[..], b"loader");
+            let verify = running(Step::VerifySpare, "Checking the front copy");
+            assert_eq!(program.report(&verify).await, 200);
+            let flip = running(Step::Flip, "Arming");
+            assert_eq!(program.report(&flip).await, 200);
+            let armed = Status::Armed(Step::Flip).to_string();
+            assert_eq!(program.report(&armed).await, 200);
             bench.phone.restart_into(recovered.clone());
+            beacon.await
         };
         let device = bench.phone.device();
-        let login = Login::Password("s3cret".into());
         let install = bench.edge_b.install(Install {
             net: &bench.net,
             device: &device,
-            login: &login,
+            login,
             image: &image,
             images: &images,
             progress: Progress::new(|_| {}),
             cancel: CancellationToken::new(),
             force: false,
         });
-        let (installed, ()) = tokio::join!(install, migration);
+        let installed = tokio::select! {
+            installed = install => installed,
+            () = migration => unreachable!("the beacon goes on"),
+        };
         assert_eq!(installed.unwrap(), "3.4.0");
         assert_eq!(recovered.uploads(), [image.data]);
+    }
+
+    #[tokio::test]
+    async fn installs_through_the_migration_and_the_recovery_system() {
+        let bench = Bench::new().await.unwrap();
+        bench.phone.set_admin_password(Some("s3cret"));
+        install_through_the_migration(&bench, &Login::Password("s3cret".into())).await;
         // The stock settings went back before the phone restarted.
         assert_eq!(bench.phone.xml(), (None, None));
         assert!(
@@ -2903,5 +3763,24 @@ mod tests {
             std::fs::read(migration.join("mtd0-u-boot.bin")).unwrap(),
             b"block 0"
         );
+    }
+
+    #[tokio::test]
+    async fn installs_on_a_rerun_with_the_admin_password_that_a_failed_run_left() {
+        let bench = Bench::new().await.unwrap();
+        bench.phone.set_admin_password(Some("left"));
+        let failed = backup(&bench, "127-0-0-1-1");
+        std::fs::write(failed.join(PASSWORD_FILE), "left\n").unwrap();
+        install_through_the_migration(&bench, &Login::Password("left".into())).await;
+        assert_eq!(bench.phone.admin_password(), None);
+        assert!(!failed.join(PASSWORD_FILE).exists());
+    }
+
+    #[tokio::test]
+    async fn installs_when_the_first_phase_leaves_the_installer_s_admin_password() {
+        let bench = Bench::new().await.unwrap();
+        bench.phone.deny_default_password();
+        install_through_the_migration(&bench, &Login::Default).await;
+        assert_eq!(bench.phone.admin_password(), None);
     }
 }

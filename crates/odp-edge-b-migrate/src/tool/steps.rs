@@ -5,9 +5,10 @@ use std::io::{self, Read};
 use std::time::{Duration, Instant};
 
 use odp_edge_b_boot::layout::{
-    BLOCK, BOOTENV, FACTORY, FLASH_SIZE, IMAGE_MAX, KERNEL_A, KERNEL_B, MFD_MODEL, MFD_MODEL_LEN,
-    PAGE, Partition, RECOVERY,
+    BLOCK, BOOTENV, FACTORY, FLASH_SIZE, IMAGE_MAX, KERNEL_A, KERNEL_B, LOADER as MTD0, MFD_MODEL,
+    MFD_MODEL_LEN, PAGE, Partition, Placement, RECOVERY,
 };
+use odp_edge_b_boot::scan::{self, Page, Snapshot, State};
 use odp_edge_b_boot::{Env, image, mtd0, policy, store};
 use odp_edge_b_migrate::flip;
 use odp_edge_b_migrate::protocol::{LOADER, RECOVERY as RECOVERY_IMAGE, Status, Step};
@@ -24,6 +25,9 @@ pub struct Args {
     pub loader_sha256: [u8; 32],
     pub recovery_sha256: [u8; 32],
     pub force: bool,
+    /// The run after the flip's phase 1, [`Step::FLIP_RUN`], in place of
+    /// [`Step::SPARE_RUN`].
+    pub after_spare: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -40,6 +44,12 @@ const BOOT: &str = "/boot";
 const FIRMWARE: &str = "/lib/firmware";
 /// The variables of stock U-Boot's environment that the flip runs.
 const STOCK_VARIABLES: [&str; 3] = ["bootcmd", "chk_parts", "linux_boot"];
+/// The count of phase 1's armings, which sets phase 1's programs of the
+/// filler, in stock U-Boot's environment and in [`BOOT`].  The count is the
+/// larger of the two, since a failed save leaves stock U-Boot with its
+/// default environment, which lacks the count.
+const RUNS: &str = "odp_runs";
+const RUNS_FILE: &str = "odp-runs";
 
 fn sha256(data: &[u8]) -> [u8; 32] {
     Sha256::digest(data).into()
@@ -93,8 +103,8 @@ impl Report<'_> {
     }
 }
 
-/// Moves the phone to edge-b-boot0 and the recovery system, as far as
-/// arming the flip, and restarts the phone into the flip.
+/// Runs [`Step::SPARE_RUN`] or [`Step::FLIP_RUN`], which arm one of the
+/// flip's phases, and restarts the phone into the phase.
 pub fn migrate(
     system: &mut dyn System,
     installer: &mut dyn Installer,
@@ -108,9 +118,9 @@ pub fn migrate(
     let outcome = steps(system, &mut report, args);
     let installer = report.installer;
     match outcome {
-        Ok(()) => {
+        Ok(armed) => {
             // The installer answers once the phone may restart.
-            if let Err(e) = installer.report(&Status::Armed) {
+            if let Err(e) = installer.report(&Status::Armed(armed)) {
                 eprintln!("reporting to the installer: {e}; restarting all the same");
             }
             if let Err(e) = system.reboot() {
@@ -136,7 +146,8 @@ pub fn migrate(
     }
 }
 
-fn steps(system: &mut dyn System, report: &mut Report<'_>, args: &Args) -> Result<(), Failure> {
+/// Answers the step that armed a phase.
+fn steps(system: &mut dyn System, report: &mut Report<'_>, args: &Args) -> Result<Step, Failure> {
     let fail = |step| {
         move |why: String| Failure {
             step,
@@ -157,11 +168,27 @@ fn steps(system: &mut dyn System, report: &mut Report<'_>, args: &Args) -> Resul
         .start(Step::Check, "Checking the phone")
         .map_err(unchanged(Step::Check))?;
     let checked = check(system, report, args).map_err(unchanged(Step::Check))?;
+    if args.after_spare {
+        check_h0(system, &checked).map_err(unchanged(Step::Check))?;
+
+        report
+            .start(Step::VerifySpare, "Checking the boot loader's front copy")
+            .map_err(unchanged(Step::VerifySpare))?;
+        verify_spare(&checked).map_err(unchanged(Step::VerifySpare))?;
+
+        report
+            .start(Step::Flip, "Arming the boot loader's installation")
+            .map_err(unchanged(Step::Flip))?;
+        record_flip(system, &checked).map_err(again(Step::Flip))?;
+        arm(system, &checked, &flip::flip(&checked.staged)).map_err(fail(Step::Flip))?;
+        return Ok(Step::Flip);
+    }
+    let first = check_first(system, report, args, &checked).map_err(unchanged(Step::Check))?;
 
     report
         .start(Step::Backup, "Backing up the phone")
         .map_err(unchanged(Step::Backup))?;
-    backup(system, report, &checked).map_err(unchanged(Step::Backup))?;
+    backup(system, report, &checked, &first).map_err(unchanged(Step::Backup))?;
 
     report
         .start(Step::Swap, "Shrinking stock's swap")
@@ -176,7 +203,7 @@ fn steps(system: &mut dyn System, report: &mut Report<'_>, args: &Args) -> Resul
     report
         .start(Step::Recovery, "Writing the recovery system")
         .map_err(again(Step::Recovery))?;
-    recovery(system, report, &checked).map_err(again(Step::Recovery))?;
+    recovery(system, report, &checked.layout, &first.recovery).map_err(again(Step::Recovery))?;
 
     report
         .start(Step::Bootenv, "Writing the boot state")
@@ -189,9 +216,24 @@ fn steps(system: &mut dyn System, report: &mut Report<'_>, args: &Args) -> Resul
     stage(system, &checked).map_err(again(Step::Stage))?;
 
     report
-        .start(Step::Arm, "Arming the boot loader's installation")
-        .map_err(again(Step::Arm))?;
-    arm(system, &checked).map_err(fail(Step::Arm))
+        .start(Step::Spare, "Arming the boot loader's front copy")
+        .map_err(again(Step::Spare))?;
+    let runs = checked.runs + 1;
+    // The file first: a cut in `fw_setenv` can lose stock's environment,
+    // and one in `replace` leaves the old count.
+    let path = format!("{BOOT}/{RUNS_FILE}");
+    system
+        .replace(&path, format!("{runs}\n").as_bytes())
+        .map_err(|e| again(Step::Spare)(format!("{path}: {e}")))?;
+    let mut vars = vec![(RUNS, runs.to_string())];
+    vars.extend(flip::spare(
+        &checked.placement,
+        &checked.staged,
+        checked.filler,
+        runs,
+    ));
+    arm(system, &checked, &vars).map_err(fail(Step::Spare))?;
+    Ok(Step::Spare)
 }
 
 /// What the check found and fetched.
@@ -199,16 +241,23 @@ struct Checked {
     model: Model,
     layout: Layout,
     cmdline: String,
-    /// Stock's block 0.
-    block0: Vec<u8>,
-    /// Block 0 with edge-b-boot0, whole pages.
-    odp: Vec<u8>,
+    /// mtd0's pages as stored.
+    flash: Snapshot,
+    placement: Placement,
+    filler: flip::Filler,
     preloader: [u8; 32],
-    bootrom: Vec<u8>,
-    recovery: Vec<u8>,
+    staged: flip::Staged,
     /// `fw_printenv`'s output.
     printenv: String,
     bootcmd: String,
+    /// Phase 1's armings so far.
+    runs: u32,
+}
+
+/// What the first run's check fetched besides.
+struct First {
+    bootrom: Vec<u8>,
+    recovery: Vec<u8>,
 }
 
 /// The stock partitions, from `mtdparts=` and the kernel's partitions,
@@ -307,25 +356,54 @@ fn check(system: &mut dyn System, report: &mut Report<'_>, args: &Args) -> Resul
 
     let first = layout.containing(0).expect("checked");
     let mut part = system.mtd().open(&first.name).map_err(|e| e.to_string())?;
-    if part.info().write_size != PAGE {
+    let info = part.info();
+    if info.write_size != PAGE || info.oob_size as usize != scan::OOB {
         return Err(format!(
-            "the flash has {}-byte pages, not {PAGE}",
-            part.info().write_size
+            "the flash has pages of {} bytes and {} out-of-band bytes, not {PAGE} and {}",
+            info.write_size,
+            info.oob_size,
+            scan::OOB
         ));
     }
-    if part.is_bad(0).map_err(|e| e.to_string())? {
+    let mut raw = vec![0; (MTD0.size / PAGE) as usize * scan::RAW];
+    part.read_raw(0, &mut raw)
+        .map_err(|e| format!("reading {}: {e}", first.name))?;
+    let flash = Snapshot::from_raw(&raw);
+    if flash.pages()[0].bad_mark() {
         return Err("block 0 is marked bad".into());
     }
-    let mut block0 = vec![0; BLOCK as usize];
-    part.read(0, &mut block0)
-        .map_err(|e| format!("block 0: {e}"))?;
+    let placement = flash
+        .placement()
+        .ok_or("mtd0 lacks the good blocks for the loader's copies")?;
+    let fill = placement.filler();
+    let mut reads = vec![flash.pages()[(fill / PAGE) as usize].clone()];
+    for _ in 0..2 {
+        let mut page = Page::ERASED;
+        part.read_raw(u64::from(fill), &mut page.0)
+            .map_err(|e| format!("reading {}: {e}", first.name))?;
+        reads.push(page);
+    }
     drop(part);
-    let header = mtd0::device(&block0).map_err(|e| format!("block 0: {e}"))?;
+    let filler = flip::filler(&reads).ok_or_else(|| {
+        format!(
+            "the filler at {fill:#x} reads as neither erased, zeros, nor stock's page of 0xff, or \
+             its three reads differ"
+        )
+    })?;
+    if flash.pages()[0].is_erased() && scan::state(&scan::boot(&flash), &placement) == State::Stock
+    {
+        return Err(
+            "block 0 is erased, and the scan's second step loads stock U-Boot: phase 1 would \
+             erase the only header block the boot ROM passes"
+                .into(),
+        );
+    }
+    let device = flash
+        .read(0, BLOCK as usize)
+        .ok_or("block 0 holds a page that fails ECC")?;
+    let header = mtd0::device(&device).map_err(|e| format!("block 0: {e}"))?;
     let pre = header.pre_offset as usize..(header.pre_offset + header.pre_size) as usize;
-    let preloader = sha256(&block0[pre]);
-    let bootrom = system
-        .bootrom()
-        .map_err(|e| format!("reading the boot ROM: {e}"))?;
+    let preloader = sha256(&device[pre]);
 
     let printenv = system
         .run("fw_printenv", &[])
@@ -336,6 +414,12 @@ fn check(system: &mut dyn System, report: &mut Report<'_>, args: &Args) -> Resul
         return Err(format!("stock U-Boot's environment has no {name}"));
     }
     let bootcmd = value("bootcmd").unwrap_or_default().to_owned();
+    let runs = match value(RUNS) {
+        None => 0,
+        Some(v) => v
+            .parse()
+            .map_err(|_| format!("stock U-Boot's environment holds {RUNS}={v}, not a count"))?,
+    };
 
     let mounts = system
         .read("/proc/mounts")
@@ -362,6 +446,17 @@ fn check(system: &mut dyn System, report: &mut Report<'_>, args: &Args) -> Resul
             ubi.trim()
         ));
     }
+    let path = format!("{BOOT}/{RUNS_FILE}");
+    let runs = runs.max(match system.read(&path) {
+        Ok(data) => {
+            let held = text(data);
+            held.trim()
+                .parse()
+                .map_err(|_| format!("{path} holds {:?}, not a count", held.trim()))?
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => 0,
+        Err(e) => return Err(format!("{path}: {e}")),
+    });
 
     report.progress(0.25, "Fetching the boot loader");
     let loader = report.installer.fetch(LOADER)?;
@@ -373,11 +468,67 @@ fn check(system: &mut dyn System, report: &mut Report<'_>, args: &Args) -> Resul
             hex::encode(args.loader_sha256)
         ));
     }
-    let mut odp = vec![0; BLOCK as usize];
-    let n = mtd0::pack(&block0, &loader, &mut odp)
-        .map_err(|e| format!("packing edge-b-boot0 into block 0: {e}"))?;
-    odp.truncate(n);
-    flip::variables(&odp, &block0).map_err(|e| e.to_string())?;
+    let staged = flip::stage(&device, &placement, &loader).map_err(|e| e.to_string())?;
+
+    Ok(Checked {
+        model,
+        layout,
+        cmdline,
+        flash,
+        placement,
+        filler,
+        preloader,
+        staged,
+        printenv,
+        bootcmd,
+        runs,
+    })
+}
+
+fn describe(state: State) -> &'static str {
+    match state {
+        State::Stock => "stock U-Boot",
+        State::Front => "the loader's front copy",
+        State::Back => "the loader's back copy",
+        State::Unknown => "no loader",
+    }
+}
+
+/// The flash after phase 1 writes the filler and the front copy.
+fn spared(c: &Checked) -> Snapshot {
+    let (p, s) = (&c.placement, &c.staged);
+    let mut flash = c.flash.clone();
+    if c.filler == flip::Filler::Zeros {
+        flash.write(p.filler(), &[0; PAGE as usize]);
+    }
+    for (block, data) in [(p.front_header, &s.header), (p.front_loader, &s.loader)] {
+        flash.erase(block);
+        flash.write(block * BLOCK, data);
+    }
+    flash
+}
+
+/// The first run's check: the boot ROM, the recovery system, the room for
+/// the flip's files, and the boots after phase 1.
+fn check_first(
+    system: &mut dyn System,
+    report: &mut Report<'_>,
+    args: &Args,
+    c: &Checked,
+) -> Result<First, String> {
+    let filler = &c.flash.pages()[(c.placement.filler() / PAGE) as usize];
+    if c.filler == flip::Filler::Zeros && c.runs >= 2 && !filler.holds(&[0; PAGE as usize]) {
+        return Err(format!(
+            "the filler at {:#x} does not read as zeros after {} armings of phase 1, which \
+             leave the page no more programs",
+            c.placement.filler(),
+            c.runs
+        ));
+    }
+
+    let bootrom = system
+        .bootrom()
+        .map_err(|e| format!("reading the boot ROM: {e}"))?;
 
     report.progress(0.5, "Fetching the recovery system");
     let recovery = report.installer.fetch(RECOVERY_IMAGE)?;
@@ -403,14 +554,15 @@ fn check(system: &mut dyn System, report: &mut Report<'_>, args: &Args) -> Resul
     }
     image::uimage::parse(&recovery).map_err(|e| format!("the recovery system: {e}"))?;
 
+    let files = c.staged.files();
     let mut held = 0;
-    for file in [flip::ODP_FILE, flip::STOCK_FILE] {
+    for (file, _) in files {
         held += system
             .read(&format!("{BOOT}/{file}"))
             .map_or(0, |d| d.len() as u64);
     }
     let free = system.free(BOOT).map_err(|e| format!("{BOOT}: {e}"))?;
-    let need = (odp.len() + block0.len()) as u64;
+    let need: u64 = files.iter().map(|(_, d)| d.len() as u64).sum();
     if free + held < need {
         return Err(format!(
             "{BOOT} has {} bytes free, and the flip's files need {need}",
@@ -418,18 +570,76 @@ fn check(system: &mut dyn System, report: &mut Report<'_>, args: &Args) -> Resul
         ));
     }
 
-    Ok(Checked {
-        model,
-        layout,
-        cmdline,
-        block0,
-        odp,
-        preloader,
-        bootrom,
-        recovery,
-        printenv,
-        bootcmd,
-    })
+    let after = spared(c);
+    let mut h0 = after.clone();
+    h0.erase(0);
+    h0.write(0, &c.staged.h0);
+    let mut erased = after.clone();
+    erased.erase(0);
+    for (flash, block0, want) in [
+        (&after, "stock's block 0", State::Stock),
+        (&h0, "H0 in block 0", State::Front),
+        (&erased, "block 0 erased", State::Front),
+    ] {
+        let got = scan::state(&scan::boot(flash), &c.placement);
+        if got != want {
+            return Err(format!(
+                "after the flip's phase 1, with {block0}, the boot code would load {}, not {}",
+                describe(got),
+                describe(want)
+            ));
+        }
+    }
+
+    Ok(First { bootrom, recovery })
+}
+
+/// Checks that `/boot` holds the H0 that phase 2 writes.
+fn check_h0(system: &mut dyn System, c: &Checked) -> Result<(), String> {
+    let path = format!("{BOOT}/{}", flip::H0_FILE);
+    let held = system.read(&path).map_err(|e| format!("{path}: {e}"))?;
+    if held != c.staged.h0 {
+        return Err(format!("{path} differs from the H0 of block 0"));
+    }
+    Ok(())
+}
+
+/// Checks the front copy phase 1 wrote as a write leaves it
+/// ([`Page::holds`]), and that the boot code loads the front copy once
+/// block 0 is erased.
+fn verify_spare(c: &Checked) -> Result<(), String> {
+    let p = &c.placement;
+    let blocks = [
+        (p.front_header, flip::HEADER_FILE, &c.staged.header),
+        (p.front_loader, flip::LOADER_FILE, &c.staged.loader),
+    ];
+    for (block, file, data) in blocks {
+        let mut chunks = data.chunks(PAGE as usize);
+        for (i, page) in c.flash.block(block).iter().enumerate() {
+            if !page.holds(chunks.next().unwrap_or(&[0xff])) {
+                return Err(format!(
+                    "page {i} of block {block} does not read as {BOOT}/{file}"
+                ));
+            }
+        }
+    }
+    let filler = &c.flash.pages()[(p.filler() / PAGE) as usize];
+    if c.filler != flip::Filler::Stock && !filler.holds(&[0; PAGE as usize]) {
+        return Err(format!(
+            "the filler at {:#x} reads as neither zeros nor stock's page of 0xff",
+            p.filler()
+        ));
+    }
+    let mut erased = c.flash.clone();
+    erased.erase(0);
+    let got = scan::state(&scan::boot(&erased), p);
+    if got != State::Front {
+        return Err(format!(
+            "with block 0 erased, the boot code loads {}",
+            describe(got)
+        ));
+    }
+    Ok(())
 }
 
 /// Reads a partition from its start, block by block, and keeps the
@@ -536,7 +746,12 @@ fn offsets(list: &[u64]) -> String {
 
 /// Every partition but swap, with OOB bytes where the kernel gives them,
 /// the boot ROM, the vendor's firmware files, and a manifest last.
-fn backup(system: &mut dyn System, report: &mut Report<'_>, c: &Checked) -> Result<(), String> {
+fn backup(
+    system: &mut dyn System,
+    report: &mut Report<'_>,
+    c: &Checked,
+    first: &First,
+) -> Result<(), String> {
     let swap = c.layout.swap().index;
     let parts: Vec<MtdInfo> = system
         .mtd()
@@ -549,7 +764,7 @@ fn backup(system: &mut dyn System, report: &mut Report<'_>, c: &Checked) -> Resu
     let mut manifest = vec![
         format!("model {}", c.model.name()),
         format!("preloader-sha256 {}", hex::encode(c.preloader)),
-        format!("bootrom-sha256 {}", hex::encode(sha256(&c.bootrom))),
+        format!("bootrom-sha256 {}", hex::encode(sha256(&first.bootrom))),
     ];
     let mut done = 0;
     for info in &parts {
@@ -579,7 +794,7 @@ fn backup(system: &mut dyn System, report: &mut Report<'_>, c: &Checked) -> Resu
         done += info.size;
     }
     report.progress(1.0, "The boot ROM and the vendor's firmware");
-    let rom = &c.bootrom;
+    let rom = &first.bootrom;
     manifest.push(upload(
         report.installer,
         "bootrom.bin",
@@ -739,10 +954,14 @@ fn test(system: &mut dyn System, report: &mut Report<'_>, layout: &Layout) -> Re
 }
 
 /// Writes the recovery system and reads the recovery system back.
-fn recovery(system: &mut dyn System, report: &mut Report<'_>, c: &Checked) -> Result<(), String> {
+fn recovery(
+    system: &mut dyn System,
+    report: &mut Report<'_>,
+    layout: &Layout,
+    image: &[u8],
+) -> Result<(), String> {
     let mut part =
-        Window::open(system.mtd(), c.layout.swap(), &RECOVERY).map_err(|e| e.to_string())?;
-    let image = &c.recovery;
+        Window::open(system.mtd(), layout.swap(), &RECOVERY).map_err(|e| e.to_string())?;
     hal::erase_all(&mut part, |_, _| {}).map_err(|e| e.to_string())?;
     hal::write_skip_bad(&mut part, 0, image, |done, total| {
         report.progress(
@@ -774,16 +993,18 @@ fn recovery(system: &mut dyn System, report: &mut Report<'_>, c: &Checked) -> Re
     Ok(())
 }
 
-/// The boot state that boots the recovery system once, with both slots
-/// empty, in both copies.
-fn bootenv(system: &mut dyn System, layout: &Layout) -> Result<(), String> {
-    let mut env = Env::new();
-    policy::request_recovery(&mut env).map_err(|e| e.to_string())?;
-    policy::confirm(&mut env);
+/// Writes the boot state `make` gives from the one in flash to both
+/// copies, and reads the boot state back.
+fn save_state(
+    system: &mut dyn System,
+    layout: &Layout,
+    make: impl FnOnce(Option<Env>) -> Result<Env, String>,
+) -> Result<(), String> {
     let mut part =
         Window::open(system.mtd(), layout.swap(), &BOOTENV).map_err(|e| e.to_string())?;
     let mut flash = MtdFlash(&mut part);
     let mut loaded = store::load(&mut flash);
+    let env = make(loaded.env.clone())?;
     for _ in 0..2 {
         store::save(&mut flash, &mut loaded, &env).map_err(|e| e.to_string())?;
     }
@@ -793,9 +1014,33 @@ fn bootenv(system: &mut dyn System, layout: &Layout) -> Result<(), String> {
     Ok(())
 }
 
+/// The boot state that boots the recovery system once, with both slots
+/// empty.
+fn bootenv(system: &mut dyn System, layout: &Layout) -> Result<(), String> {
+    save_state(system, layout, |_| {
+        let mut env = Env::new();
+        policy::request_recovery(&mut env).map_err(|e| e.to_string())?;
+        policy::confirm(&mut env);
+        Ok(env)
+    })
+}
+
+/// Adds the `flip` record, and the bad blocks the check placed the copies
+/// from, to the first run's boot state.
+fn record_flip(system: &mut dyn System, c: &Checked) -> Result<(), String> {
+    save_state(system, &c.layout, |env| {
+        let mut env = env.ok_or("the first run's boot state does not read")?;
+        store::Record::Flip { n: 0 }
+            .set(&mut env)
+            .and_then(|()| store::set_bad(&mut env, c.placement.bad))
+            .map_err(|e| e.to_string())?;
+        Ok(env)
+    })
+}
+
 /// Puts the flip's files in `/boot`, and reads them back from flash.
 fn stage(system: &mut dyn System, c: &Checked) -> Result<(), String> {
-    let files = [(flip::ODP_FILE, &c.odp), (flip::STOCK_FILE, &c.block0)];
+    let files = c.staged.files();
     for (file, data) in files {
         let path = format!("{BOOT}/{file}");
         system
@@ -810,17 +1055,16 @@ fn stage(system: &mut dyn System, c: &Checked) -> Result<(), String> {
     for (file, data) in files {
         let path = format!("{BOOT}/{file}");
         let back = system.read(&path).map_err(|e| format!("{path}: {e}"))?;
-        if back != *data {
+        if back != data {
             return Err(format!("{path} did not read back"));
         }
     }
     Ok(())
 }
 
-/// Sets the flip's variables in stock U-Boot's environment, `bootcmd`
-/// last, and reads them back.
-fn arm(system: &mut dyn System, c: &Checked) -> Result<(), String> {
-    let vars = flip::variables(&c.odp, &c.block0).map_err(|e| e.to_string())?;
+/// Sets `vars` in stock U-Boot's environment, in order, and reads them
+/// back.
+fn arm(system: &mut dyn System, c: &Checked, vars: &[(&str, String)]) -> Result<(), String> {
     let restore = |system: &mut dyn System, why: String| {
         let back = system
             .run("fw_setenv", &["bootcmd", &c.bootcmd])
@@ -836,7 +1080,7 @@ fn arm(system: &mut dyn System, c: &Checked) -> Result<(), String> {
             Err(e) => format!("{why}; putting stock's bootcmd back failed too: {e}"),
         }
     };
-    for (name, value) in &vars {
+    for (name, value) in vars {
         if let Err(e) = system.run("fw_setenv", &[name, value]) {
             let why = format!("fw_setenv {name}: {e}");
             return Err(match *name {
@@ -850,7 +1094,7 @@ fn arm(system: &mut dyn System, c: &Checked) -> Result<(), String> {
         Err(e) => return Err(restore(system, format!("reading the variables back: {e}"))),
     };
     let env = stock::env(&printed);
-    for (name, value) in &vars {
+    for (name, value) in vars {
         if !env.contains(&(*name, value.as_str())) {
             return Err(restore(system, format!("{name} did not read back")));
         }

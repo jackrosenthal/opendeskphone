@@ -12,14 +12,18 @@ default = ["tool"]
 # `odp-edge-b-migrate`, the program that runs on the phone.  odp-installer
 # takes the library alone.
 tool = [
+    "dep:atomic-write-file",
     "dep:clap",
     "dep:libc",
     "dep:opendeskphone-hal",
     "dep:opendeskphone-state",
     "dep:sha2",
     "dep:ureq",
-    "odp-edge-b-boot/std",
 ]
+
+# `flip::sim`, a model of stock U-Boot running the flip's scripts, for
+# tests and for traces of the flip's NAND operations.
+testing = ["odp-edge-b-boot/testing"]
 
 [[bin]]
 name = "odp-edge-b-migrate"
@@ -29,8 +33,9 @@ required-features = ["tool"]
 [dependencies]
 crc = "3.4"
 hex.workspace = true
-odp-edge-b-boot = { path = "../../boot/edge-b-boot" }
+odp-edge-b-boot = { path = "../../boot/edge-b-boot", features = ["std"] }
 
+atomic-write-file = { version = "0.3", optional = true }
 clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context"], optional = true }
 libc = { workspace = true, optional = true }
 opendeskphone-hal = { path = "../opendeskphone-hal", optional = true }
@@ -39,5 +44,7 @@ sha2 = { workspace = true, optional = true }
 ureq = { version = "3", default-features = false, optional = true }
 
 [dev-dependencies]
+# The crate's tests take its `testing` feature.
+odp-edge-b-migrate = { path = ".", features = ["testing"] }
 odp-edge-b-boot = { path = "../../boot/edge-b-boot", features = ["testing"] }
 opendeskphone-hal = { path = "../opendeskphone-hal", features = ["memnand"] }

@@ -10,6 +10,9 @@ pub trait System {
     fn read(&mut self, path: &str) -> io::Result<Vec<u8>>;
     /// Writes `data` to `path` and waits until the data is on storage.
     fn write(&mut self, path: &str, data: &[u8]) -> io::Result<()>;
+    /// As [`System::write`], but a cut leaves `path` holding the old data or
+    /// `data`, and the new data is on storage when the call returns.
+    fn replace(&mut self, path: &str, data: &[u8]) -> io::Result<()>;
     /// The regular files under `dir`, by path from `dir`.
     fn files(&mut self, dir: &str) -> io::Result<Vec<String>>;
     /// Bytes free for an unprivileged user in the file system of `dir`.

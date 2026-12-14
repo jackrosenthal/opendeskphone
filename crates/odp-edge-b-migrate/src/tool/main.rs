@@ -45,6 +45,10 @@ struct Cli {
     /// another model than --model, or names no Poly Edge B model.
     #[arg(long)]
     force: bool,
+    /// The run after the flip's phase 1, which checks the loader's front
+    /// copy and arms phase 2.
+    #[arg(long)]
+    after_spare: bool,
 }
 
 fn edge_b_model(name: &str) -> Result<Model, String> {
@@ -114,6 +118,7 @@ fn main() -> ExitCode {
         loader_sha256: cli.loader_sha256,
         recovery_sha256: cli.recovery_sha256,
         force: cli.force,
+        after_spare: cli.after_spare,
     };
     match steps::migrate(&mut system, &mut installer, &args) {
         Ok(()) => ExitCode::SUCCESS,

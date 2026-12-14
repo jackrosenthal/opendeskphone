@@ -36,14 +36,21 @@ pub enum Step {
     Test,
     Recovery,
     Bootenv,
-    /// The two block 0 images in stock's `/boot`.
+    /// The flip's three files in stock's `/boot`.
     Stage,
-    /// The flip's variables in stock U-Boot's environment.
-    Arm,
+    /// The flip's phase 1 in stock U-Boot's environment, which writes the
+    /// loader's front copy at the next boot.
+    Spare,
+    /// The front copy, read back with its out-of-band bytes and checked as
+    /// the boot code reads it.
+    VerifySpare,
+    /// The `flip` record in the boot state, and the flip's phase 2 in stock
+    /// U-Boot's environment, which writes block 0 at the next boot.
+    Flip,
 }
 
 impl Step {
-    pub const ALL: [Step; 8] = [
+    pub const ALL: [Step; 10] = [
         Step::Check,
         Step::Backup,
         Step::Swap,
@@ -51,8 +58,23 @@ impl Step {
         Step::Recovery,
         Step::Bootenv,
         Step::Stage,
-        Step::Arm,
+        Step::Spare,
+        Step::VerifySpare,
+        Step::Flip,
     ];
+    /// The first run's steps.
+    pub const SPARE_RUN: [Step; 8] = [
+        Step::Check,
+        Step::Backup,
+        Step::Swap,
+        Step::Test,
+        Step::Recovery,
+        Step::Bootenv,
+        Step::Stage,
+        Step::Spare,
+    ];
+    /// The steps of the run after phase 1.
+    pub const FLIP_RUN: [Step; 3] = [Step::Check, Step::VerifySpare, Step::Flip];
 
     pub const fn name(self) -> &'static str {
         match self {
@@ -63,7 +85,9 @@ impl Step {
             Step::Recovery => "recovery",
             Step::Bootenv => "bootenv",
             Step::Stage => "stage",
-            Step::Arm => "arm",
+            Step::Spare => "spare",
+            Step::VerifySpare => "verify-spare",
+            Step::Flip => "flip",
         }
     }
 }
@@ -78,13 +102,13 @@ pub enum Status {
     },
     /// `step` failed, and the program stopped.
     Failed { step: Step, why: String },
-    /// The flip is armed.  The program restarts the phone once the
-    /// installer has answered.
-    Armed,
+    /// A phase of the flip is armed by [`Step::Spare`] or [`Step::Flip`].
+    /// The program restarts the phone once the installer has answered.
+    Armed(Step),
 }
 
 /// The status line: `<step> run <permille or -> <text>`,
-/// `<step> fail <why>`, or `arm done`.
+/// `<step> fail <why>`, or `<step> done`.
 impl fmt::Display for Status {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let line = |s: &str| s.replace(['\r', '\n'], " ");
@@ -96,7 +120,7 @@ impl fmt::Display for Status {
                 write!(f, "{} run {done} {}", step.name(), line(text))
             }
             Status::Failed { step, why } => write!(f, "{} fail {}", step.name(), line(why)),
-            Status::Armed => f.write_str("arm done"),
+            Status::Armed(step) => write!(f, "{} done", step.name()),
         }
     }
 }
@@ -129,7 +153,9 @@ impl FromStr for Status {
                 step,
                 why: why.into(),
             }),
-            (Some("done"), "") if step == Step::Arm => Ok(Status::Armed),
+            (Some("done"), "") if matches!(step, Step::Spare | Step::Flip) => {
+                Ok(Status::Armed(step))
+            }
             _ => Err(bad()),
         }
     }
@@ -165,18 +191,19 @@ mod tests {
                 },
                 "test fail kernel_a has 5 bad blocks",
             ),
-            (Status::Armed, "arm done"),
+            (Status::Armed(Step::Spare), "spare done"),
+            (Status::Armed(Step::Flip), "flip done"),
         ] {
             assert_eq!(status.to_string(), line);
             assert_eq!(line.parse::<Status>(), Ok(status));
         }
         assert_eq!(
             Status::Failed {
-                step: Step::Arm,
+                step: Step::Flip,
                 why: "two\nlines".into()
             }
             .to_string(),
-            "arm fail two lines"
+            "flip fail two lines"
         );
         for bad in ["", "nope run - x", "check", "check run x y", "check done"] {
             assert!(bad.parse::<Status>().is_err(), "{bad:?}");

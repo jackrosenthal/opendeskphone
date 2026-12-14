@@ -8,8 +8,10 @@ use clap::Parser;
 use crc::{CRC_32_ISO_HDLC, Crc};
 use odp_edge_b_boot::image::uimage::{self, Header};
 use odp_edge_b_boot::layout::{BLOCK, BOOTENV, KERNEL_A, PAGE, RECOVERY};
+use odp_edge_b_boot::scan::{self, Page, Snapshot, State};
+use odp_edge_b_boot::store::Record;
 use odp_edge_b_boot::{mtd0, policy, store};
-use odp_edge_b_migrate::flip;
+use odp_edge_b_migrate::flip::sim::{Ended, Machine};
 use odp_edge_b_migrate::protocol::{LOADER, RECOVERY as RECOVERY_IMAGE, Status, Step};
 use odp_edge_b_migrate::script::Migrate;
 use opendeskphone_hal::memnand::MemNand;
@@ -62,9 +64,9 @@ struct Phone {
 
 impl Phone {
     fn new() -> Phone {
-        let nand = MemNand::with_layout(PAGE, BLOCK, &PARTS, Vec::new());
-        let pre: Vec<u8> = (0..0x1e80).map(|i| (i * 7) as u8).collect();
-        nand.load("u-boot", &mtd0::sample::block0(&pre));
+        let nand = MemNand::with_layout(PAGE, BLOCK, &PARTS, Vec::new())
+            .with_oob(scan::OOB as u32, scan::program_oob);
+        nand.load("u-boot", &mtd0::sample::stock());
         let mut mfd = vec![0xff; 0x100];
         mfd[0x64..0x74].fill(0);
         mfd[0x64..0x67].copy_from_slice(b"MJ1");
@@ -90,7 +92,10 @@ impl Phone {
             env: [
                 ("bootcmd", BOOTCMD),
                 ("chk_parts", "mtdparts default"),
-                ("linux_boot", "bootm"),
+                (
+                    "linux_boot",
+                    "run chk_parts; ubi part rootfs && ubifsmount ubi0:rootfs && bootm",
+                ),
             ]
             .into_iter()
             .map(|(k, v)| (k.into(), v.into()))
@@ -111,6 +116,42 @@ impl Phone {
             .iter()
             .find(|(n, _)| n == name)
             .map(|(_, v)| v.as_str())
+    }
+
+    /// mtd0's pages as stored.
+    fn flash(&self) -> Snapshot {
+        let raw: Vec<u8> = (0..(PARTS[0].1 * BLOCK / PAGE) as usize)
+            .flat_map(|n| self.nand.raw_page("u-boot", n))
+            .collect();
+        Snapshot::from_raw(&raw)
+    }
+
+    /// Starts stock U-Boot, which keeps what its `bootcmd` writes to mtd0
+    /// and saves of its environment.
+    fn boot(&mut self) -> Ended {
+        let mut m = Machine::new(self.flash());
+        m.env.extend(self.env.iter().cloned());
+        for (path, data) in &self.files {
+            m.files
+                .insert(path.trim_start_matches('/').into(), data.clone());
+        }
+        let ended = m.boot();
+        for (n, page) in m.flash.pages().iter().enumerate() {
+            self.nand.set_raw_page("u-boot", n, &page.0);
+        }
+        if let Some(saved) = m.saved {
+            self.env = saved.into_iter().collect();
+        }
+        ended
+    }
+
+    /// Programs page `n` of mtd0 again with its first byte changed.
+    fn reprogram(&self, n: usize) {
+        let mut data = self.nand.raw_page("u-boot", n);
+        data.truncate(PAGE as usize);
+        data[0] ^= 0xff;
+        self.nand
+            .set_raw_page("u-boot", n, &Page::programmed(&data).0);
     }
 }
 
@@ -136,6 +177,10 @@ impl System for Phone {
     fn write(&mut self, path: &str, data: &[u8]) -> io::Result<()> {
         self.files.insert(path.into(), data.to_vec());
         Ok(())
+    }
+
+    fn replace(&mut self, path: &str, data: &[u8]) -> io::Result<()> {
+        self.write(path, data)
     }
 
     fn files(&mut self, dir: &str) -> io::Result<Vec<String>> {
@@ -277,13 +322,14 @@ struct Bench {
 impl Bench {
     fn new() -> Bench {
         let phone = Phone::new();
-        let loader: Vec<u8> = (0..0x5123).map(|i| (i % 241) as u8).collect();
+        let loader = mtd0::sample::loader(0x5123, 1);
         let recovery = image(3 << 20, uimage::TYPE_KERNEL, 0xcc00_0040);
         let args = Args {
             model: Model::B10,
             loader_sha256: sha256(&loader),
             recovery_sha256: sha256(&recovery),
             force: false,
+            after_spare: false,
         };
         let visit = Visit {
             files: [(LOADER, loader), (RECOVERY_IMAGE, recovery)].into(),
@@ -294,6 +340,23 @@ impl Bench {
 
     fn run(&mut self) -> Result<(), Failure> {
         migrate(&mut self.phone, &mut self.visit, &self.args)
+    }
+
+    /// Runs the first run, and phase 1 at the restart, and readies the run
+    /// after phase 1.
+    fn spare(&mut self) {
+        self.run().unwrap();
+        assert_eq!(self.steps_started(), Step::SPARE_RUN);
+        assert_eq!(
+            self.visit.statuses.last(),
+            Some(&Status::Armed(Step::Spare))
+        );
+        assert!(self.phone.rebooted);
+        assert_eq!(self.phone.boot(), Ended::Reset);
+        self.args.after_spare = true;
+        self.visit.statuses.clear();
+        self.phone.commands.clear();
+        self.phone.rebooted = false;
     }
 
     fn steps_started(&self) -> Vec<Step> {
@@ -313,11 +376,12 @@ impl Bench {
     /// to the flash or stock's swap; answers why.
     fn refused(&mut self, step: Step) -> String {
         let before = self.phone.nand.snapshot();
+        let swap = self.phone.swap;
         let failure = self.run().unwrap_err();
         assert_eq!(failure.step, step, "{}", failure.why);
         assert!(failure.why.ends_with("flash unchanged"), "{}", failure.why);
         assert!(self.phone.nand.snapshot() == before);
-        assert_eq!(self.phone.swap, Some(24 * 1024));
+        assert_eq!(self.phone.swap, swap);
         assert!(!self.phone.rebooted);
         assert_eq!(
             self.visit.statuses.last(),
@@ -346,8 +410,8 @@ fn migrates_a_phone() {
     let stock = b.phone.nand.contents("u-boot");
     b.run().unwrap();
 
-    assert_eq!(b.steps_started(), Step::ALL);
-    assert_eq!(b.visit.statuses.last(), Some(&Status::Armed));
+    assert_eq!(b.steps_started(), Step::SPARE_RUN);
+    assert_eq!(b.visit.statuses.last(), Some(&Status::Armed(Step::Spare)));
     assert!(b.phone.rebooted);
 
     let backups: Vec<&str> = b.visit.backups.keys().map(String::as_str).collect();
@@ -408,26 +472,213 @@ fn migrates_a_phone() {
         );
     }
 
-    let block = &stock[..BLOCK as usize];
-    let odp = &b.phone.files["/boot/odp-mtd0.bin"];
-    assert!(b.phone.files["/boot/stock-mtd0.bin"] == block);
-    let (_, loader) = mtd0::check(odp).unwrap();
-    assert_eq!(loader, &b.visit.files[LOADER][..]);
-
-    let vars = flip::variables(odp, block).unwrap();
-    let sets: Vec<&String> = b
-        .phone
-        .commands
-        .iter()
-        .filter(|c| c.starts_with("fw_setenv"))
-        .collect();
-    assert_eq!(sets.len(), vars.len());
-    assert!(sets.last().unwrap().starts_with("fw_setenv bootcmd "));
-    for (name, value) in &vars {
-        assert_eq!(b.phone.get(name), Some(value.as_str()));
-    }
-    // Block 0 itself is stock U-Boot's to write.
+    // mtd0 is stock U-Boot's to write.
     assert!(b.phone.nand.contents("u-boot") == stock);
+}
+
+/// mtd0 after a return to stock from the front copy: H0, and H0s at the
+/// scan's second step.
+fn returned() -> Snapshot {
+    mtd0::sample::returned(&[], &mtd0::sample::loader(5000, 9)).0
+}
+
+impl Phone {
+    fn put_mtd0(&self, flash: &Snapshot) {
+        for (n, page) in flash.pages().iter().enumerate() {
+            self.nand.set_raw_page("u-boot", n, &page.0);
+        }
+    }
+}
+
+#[test]
+fn migrates_through_both_phases() {
+    type Flash = fn(&Phone);
+    let flashes: [Flash; 4] = [
+        |_| {},
+        |p| p.nand.set_bad("u-boot", 5),
+        |p| {
+            let mut raw = [0xff; scan::RAW];
+            raw[PAGE as usize + 2] = 0xfe;
+            p.nand
+                .set_raw_page("u-boot", (0x7_0000 / PAGE) as usize, &raw);
+        },
+        |p| p.put_mtd0(&returned()),
+    ];
+    for flash in flashes {
+        let mut b = Bench::new();
+        flash(&b.phone);
+        b.spare();
+        b.run().unwrap();
+        assert_eq!(b.steps_started(), Step::FLIP_RUN);
+        assert_eq!(b.visit.statuses.last(), Some(&Status::Armed(Step::Flip)));
+        assert!(b.phone.rebooted);
+        let mut part = window(&mut b.phone, &BOOTENV);
+        let env = store::load(&mut MtdFlash(&mut part)).env.unwrap();
+        assert_eq!(Record::get(&env), Some(Some(Record::Flip { n: 0 })));
+        drop(part);
+
+        assert_eq!(b.phone.boot(), Ended::Reset);
+        let flash = b.phone.flash();
+        let p = flash.placement().unwrap();
+        assert_eq!(scan::state(&scan::boot(&flash), &p), State::Front);
+    }
+}
+
+#[test]
+fn a_third_arming_over_a_filler_that_does_not_compare_stops() {
+    let mut b = Bench::new();
+    b.phone.env.push(("odp_runs".into(), "2".into()));
+    let mut torn = Page::programmed(&[0; PAGE as usize]);
+    torn.0.iter_mut().for_each(|x| *x |= 0x55);
+    torn.0[PAGE as usize + 2] = 0xff;
+    b.phone
+        .nand
+        .set_raw_page("u-boot", (0x7_0000 / PAGE) as usize, &torn.0);
+    let why = b.refused(Step::Check);
+    assert!(why.contains("filler"), "{why}");
+    assert_eq!(b.phone.boot(), Ended::Linux);
+}
+
+#[test]
+fn migrates_over_stocks_filler_after_any_count_without_a_program() {
+    let updated = mtd0::sample::updated(&[]);
+    let p = updated.placement().unwrap();
+    let mut b = Bench::new();
+    b.phone.put_mtd0(&updated);
+    b.phone.env.push(("odp_runs".into(), "3".into()));
+    b.spare();
+    let flash = b.phone.flash();
+    for block in std::iter::once(0).chain(p.tail) {
+        assert!(flash.block(block) == updated.block(block), "block {block}");
+    }
+    b.run().unwrap();
+    assert_eq!(b.visit.statuses.last(), Some(&Status::Armed(Step::Flip)));
+    assert_eq!(b.phone.boot(), Ended::Reset);
+    assert_eq!(scan::state(&scan::boot(&b.phone.flash()), &p), State::Front);
+}
+
+#[test]
+fn stops_on_zeros_programmed_over_stocks_filler() {
+    let mut flash = mtd0::sample::updated(&[]);
+    flash.program(0x7_0000 / PAGE, &[0; PAGE as usize]);
+    let mut b = Bench::new();
+    b.phone.put_mtd0(&flash);
+    let env = b.phone.env.clone();
+    let why = b.refused(Step::Check);
+    assert!(why.contains("stock's page of 0xff"), "{why}");
+    assert_eq!(b.phone.env, env);
+    assert_eq!(b.phone.boot(), Ended::Linux);
+}
+
+#[test]
+fn counts_armings_past_a_lost_environment_or_file() {
+    for (env, file, want) in [
+        (None, Some("1"), "2"),
+        (Some("1"), None, "2"),
+        (Some("1"), Some("2"), "3"),
+        (Some("2"), Some("1"), "3"),
+    ] {
+        let mut b = Bench::new();
+        b.phone.nand.set_raw_page(
+            "u-boot",
+            (0x7_0000 / PAGE) as usize,
+            &Page::programmed(&[0; PAGE as usize]).0,
+        );
+        if let Some(n) = env {
+            b.phone.env.push(("odp_runs".into(), n.into()));
+        }
+        if let Some(n) = file {
+            b.phone
+                .files
+                .insert("/boot/odp-runs".into(), format!("{n}\n").into_bytes());
+        }
+        b.run().unwrap();
+        assert_eq!(b.phone.get("odp_runs"), Some(want));
+        assert_eq!(
+            b.phone.files["/boot/odp-runs"],
+            format!("{want}\n").into_bytes()
+        );
+    }
+}
+
+#[test]
+fn a_phone_returned_without_h0_in_block_0_stops() {
+    type Spoil = fn(&mut Snapshot);
+    let cases: [(Spoil, &str); 2] = [
+        (
+            |f| {
+                let h0s = f.pages()[32].clone();
+                f.erase(0);
+                f.set(32, h0s);
+            },
+            "block 0 is erased",
+        ),
+        // The boot ROM fails block 0's preloader and passes block 4.
+        (
+            |f| {
+                let mut page = f.pages()[1].clone();
+                (0..5).for_each(|i| page.0[i * 50] ^= 1);
+                f.set(1, page);
+            },
+            "fails ECC",
+        ),
+    ];
+    for (spoil, want) in cases {
+        let mut b = Bench::new();
+        let mut flash = returned();
+        spoil(&mut flash);
+        b.phone.put_mtd0(&flash);
+        let env = b.phone.env.clone();
+        let why = b.refused(Step::Check);
+        assert!(why.contains(want), "{why}");
+        assert_eq!(b.phone.env, env);
+        assert_eq!(b.phone.boot(), Ended::Linux);
+    }
+}
+
+#[test]
+fn refuses_a_front_copy_the_boot_code_would_not_load() {
+    type Spoil = fn(&Phone);
+    let cases: [Spoil; 6] = [
+        |p| p.reprogram((4 * BLOCK / PAGE) as usize),
+        |p| p.reprogram((7 * BLOCK / PAGE) as usize),
+        // The loader's bytes, with a dirty marker that reads the page raw.
+        |p| {
+            let n = (7 * BLOCK / PAGE) as usize;
+            let mut raw = p.nand.raw_page("u-boot", n);
+            raw[PAGE as usize + 2] = 0xff;
+            p.nand.set_raw_page("u-boot", n, &raw);
+        },
+        // The filler's zeros, read raw.
+        |p| {
+            let mut raw = Page::programmed(&[0; PAGE as usize]).0;
+            raw[PAGE as usize + 2] = 0xff;
+            p.nand
+                .set_raw_page("u-boot", (0x7_0000 / PAGE) as usize, &raw);
+        },
+        // Stock U-Boot's blank check and the boot ROM's BCH both fail the
+        // page.
+        |p| {
+            let mut raw = [0xff; scan::RAW];
+            raw[..PAGE as usize].fill(0);
+            raw[PAGE as usize + 2] = 0xfe;
+            p.nand
+                .set_raw_page("u-boot", (0x7_0000 / PAGE) as usize, &raw);
+        },
+        // A header the scan takes before the front header's.
+        |p| {
+            let header = &p.files["/boot/odp-header.bin"][..PAGE as usize];
+            let raw = Page::programmed(header).0;
+            p.nand
+                .set_raw_page("u-boot", (0x3_0000 / PAGE) as usize, &raw);
+        },
+    ];
+    for spoil in cases {
+        let mut b = Bench::new();
+        b.spare();
+        spoil(&b.phone);
+        b.refused(Step::VerifySpare);
+    }
 }
 
 #[test]
@@ -453,9 +704,7 @@ fn refuses_before_any_change() {
         ("block 0 is marked bad", |b| {
             b.phone.nand.set_bad("u-boot", 0)
         }),
-        ("block 0: the boot header's CRC", |b| {
-            b.phone.nand.flip_bit("u-boot", 0x20)
-        }),
+        ("block 0: the boot header's CRC", |b| b.phone.reprogram(0)),
         ("has no linux_boot", |b| {
             b.phone.env.retain(|(n, _)| n != "linux_boot")
         }),
@@ -504,7 +753,7 @@ fn force_goes_past_the_model_checks() {
         spoil(&mut b);
         b.args.force = true;
         b.run().unwrap();
-        assert_eq!(b.steps_started(), Step::ALL);
+        assert_eq!(b.steps_started(), Step::SPARE_RUN);
     }
 }
 
@@ -574,7 +823,7 @@ fn puts_stock_bootcmd_back_when_arming_fails() {
     let mut b = Bench::new();
     b.phone.failing.push(("fw_setenv", "bootcmd"));
     let failure = b.run().unwrap_err();
-    assert_eq!(failure.step, Step::Arm);
+    assert_eq!(failure.step, Step::Spare);
     // The failing program fails each time: putting bootcmd back fails too.
     assert!(
         failure.why.contains("putting stock's bootcmd back failed"),
@@ -585,7 +834,7 @@ fn puts_stock_bootcmd_back_when_arming_fails() {
     assert!(!b.phone.rebooted);
 
     let mut b = Bench::new();
-    b.phone.failing.push(("fw_setenv", "odp_write"));
+    b.phone.failing.push(("fw_setenv", "odp_spare"));
     let failure = b.run().unwrap_err();
     assert!(failure.why.contains("without bootcmd"), "{}", failure.why);
     assert_eq!(b.phone.get("bootcmd"), Some(BOOTCMD));
@@ -599,6 +848,7 @@ fn the_script_gives_arguments_the_program_takes() {
         loader_sha256: [1; 32],
         recovery_sha256: [2; 32],
         force: true,
+        after_spare: true,
     };
     let cli =
         Cli::try_parse_from(std::iter::once("odp-edge-b-migrate".into()).chain(migrate.args()))
@@ -608,6 +858,7 @@ fn the_script_gives_arguments_the_program_takes() {
     assert_eq!(cli.loader_sha256, [1; 32]);
     assert_eq!(cli.recovery_sha256, [2; 32]);
     assert!(cli.force);
+    assert!(cli.after_spare);
     assert!(
         Cli::try_parse_from(["odp-edge-b-migrate", "--installer", "x", "--model", "D60"]).is_err()
     );

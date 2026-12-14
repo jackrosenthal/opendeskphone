@@ -47,7 +47,6 @@ pub struct Header {
 pub enum Error {
     HeaderCrc,
     PreloaderCrc,
-    LoaderCrc,
     /// The preloader lies outside the header's block or before the
     /// header's end, or `size` is not the header's length.
     Layout,
@@ -66,7 +65,6 @@ impl fmt::Display for Error {
         f.write_str(match self {
             Self::HeaderCrc => "the boot header's CRC does not match",
             Self::PreloaderCrc => "the preloader's CRC does not match",
-            Self::LoaderCrc => "the loader's CRC does not match",
             Self::Layout => "the boot header's layout is not the one Open Desk Phone keeps",
             Self::TooBig => "the image does not fit its blocks",
             Self::EmptyLoader => "the loader is empty",
@@ -171,49 +169,6 @@ pub fn device(block: &[u8]) -> Result<Header, Error> {
         return Err(Error::PreloaderCrc);
     }
     Ok(h)
-}
-
-/// Checks all three of `block`'s CRCs and returns its header and loader,
-/// for a header that loads from its own block.
-pub fn check(block: &[u8]) -> Result<(Header, &[u8]), Error> {
-    let h = device(block)?;
-    let load = range(h.load_offset, h.load_size, block.len())?;
-    if CRC.checksum(&block[load.clone()]) != h.load_crc {
-        return Err(Error::LoaderCrc);
-    }
-    Ok((h, &block[load]))
-}
-
-/// Builds block 0 in `out` from `device`, the device's block 0, and
-/// `loader`: the device's header and preloader, then `loader`, padded with
-/// `0xff` to a page.  Returns the image's length.
-pub fn pack(device: &[u8], loader: &[u8], out: &mut [u8]) -> Result<usize, Error> {
-    if loader.is_empty() {
-        return Err(Error::EmptyLoader);
-    }
-    let h = self::device(device)?;
-    if h.pre_offset as usize != HEADER_LEN {
-        return Err(Error::Layout);
-    }
-    let pre_end = HEADER_LEN + h.pre_size as usize;
-    let end = pre_end + loader.len();
-    let len = end.next_multiple_of(PAGE as usize);
-    if len > BLOCK as usize || len > out.len() {
-        return Err(Error::TooBig);
-    }
-    let out = &mut out[..len];
-    out[..pre_end].copy_from_slice(&device[..pre_end]);
-    out[pre_end..end].copy_from_slice(loader);
-    out[end..].fill(0xff);
-    put(out, FLAGS, FLAG_CRC32);
-    put(out, LOAD, pre_end as u32);
-    put(out, LOAD + 4, loader.len() as u32);
-    put(out, LOAD + 8, LOAD_ADDR);
-    put(out, LOAD + 12, CRC.checksum(loader));
-    let crc = CRC.checksum(&out[..CRC_AT]);
-    put(out, CRC_AT, crc);
-    check(out)?;
-    Ok(len)
 }
 
 /// Builds in `out` a header block from `device`'s header and preloader,
