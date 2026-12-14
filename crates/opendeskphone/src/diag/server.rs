@@ -150,13 +150,23 @@ impl Registry {
 #[derive(Clone)]
 pub struct Output {
     tx: mpsc::Sender<Vec<u8>>,
+    after_reply: AfterReply,
 }
+
+type AfterReply = Arc<Mutex<Option<Box<dyn FnOnce() + Send>>>>;
 
 impl Output {
     /// An output that collects frames into a channel (also used by tests).
     pub fn channel(buffer: usize) -> (Output, mpsc::Receiver<Vec<u8>>) {
         let (tx, rx) = mpsc::channel(buffer);
-        (Output { tx }, rx)
+        let after_reply = AfterReply::default();
+        (Output { tx, after_reply }, rx)
+    }
+
+    /// Runs `f` once the client has the command's exit status, or has gone
+    /// away.
+    pub fn after_reply(&self, f: impl FnOnce() + Send + 'static) {
+        *self.after_reply.lock().unwrap() = Some(Box::new(f));
     }
 
     pub async fn out(&self, text: &str) {
@@ -232,6 +242,7 @@ async fn handle(stream: UnixStream, registry: Registry) -> std::io::Result<()> {
         .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "bad request"))?;
 
     let (out, mut rx) = Output::channel(16);
+    let after_reply = Arc::clone(&out.after_reply);
     let command = tokio::spawn({
         let registry = registry.clone();
         async move { registry.dispatch(args, out).await }
@@ -263,20 +274,28 @@ async fn handle(stream: UnixStream, registry: Registry) -> std::io::Result<()> {
             _ = rd.read(&mut probe) => break None,
         }
     };
-    match status {
+    let replied = match status {
         Some(status) => {
-            wr.write_all(&encode_frame(FRAME_EXIT, &(status as u32).to_be_bytes()))
-                .await?;
-            wr.shutdown().await?;
+            async {
+                wr.write_all(&encode_frame(FRAME_EXIT, &(status as u32).to_be_bytes()))
+                    .await?;
+                wr.shutdown().await
+            }
+            .await
         }
         None => {
             // Client gone: dropping rx makes Output::closed() fire; abort in
             // case the command is not watching.
             drop(rx);
             command.abort();
+            Ok(())
         }
+    };
+    let after = after_reply.lock().unwrap().take();
+    if let Some(f) = after {
+        f();
     }
-    Ok(())
+    replied
 }
 
 #[cfg(test)]

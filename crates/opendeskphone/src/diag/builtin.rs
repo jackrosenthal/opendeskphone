@@ -114,7 +114,7 @@ pub fn register(ctx: &Context) {
             let ctx = ctx.clone();
             async move {
                 out.out("restarting the main role\n").await;
-                ctx.request_exit(0);
+                out.after_reply(move || ctx.request_exit(0));
                 0
             }
         }
