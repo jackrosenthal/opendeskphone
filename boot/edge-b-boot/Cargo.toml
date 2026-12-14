@@ -8,8 +8,9 @@ authors.workspace = true
 publish = false
 
 [features]
+# `scan`, the models of the boot code's reads.
 std = []
-# `block0::sample`, a block 0 for tests.
+# `mtd0::sample`, a stock mtd0 for tests.
 testing = ["std"]
 
 [dependencies]

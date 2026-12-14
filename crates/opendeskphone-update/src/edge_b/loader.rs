@@ -11,7 +11,7 @@
 use std::io;
 
 use odp_edge_b_boot::layout::{BLOCK, LOADER};
-use odp_edge_b_boot::{Env, block0, policy};
+use odp_edge_b_boot::{Env, mtd0, policy};
 use opendeskphone_hal::{Mtd, MtdPartition};
 use semver::Version;
 
@@ -140,14 +140,14 @@ pub(crate) fn prepare(
     }
     let mut previous = vec![0; BLOCK as usize];
     part.read(0, &mut previous)?;
-    if let Err(e) = block0::device(&previous) {
+    if let Err(e) = mtd0::device(&previous) {
         return refused(format!("block 0: {e}"));
     }
-    if block0::check(&previous).is_ok_and(|(_, installed)| installed == loader) {
+    if mtd0::check(&previous).is_ok_and(|(_, installed)| installed == loader) {
         return refused(format!("loader {version} is installed already"));
     }
     let mut image = vec![0; BLOCK as usize];
-    let n = block0::pack(&previous, loader, &mut image)
+    let n = mtd0::pack(&previous, loader, &mut image)
         .map_err(|e| UpdateError::Image(format!("the loader: {e}")))?;
     image.truncate(n);
     Ok(Prepared { image, previous })

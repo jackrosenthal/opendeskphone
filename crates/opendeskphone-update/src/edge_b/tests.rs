@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use odp_edge_b_boot::image::uimage::{self, HEADER_LEN, Header};
 use odp_edge_b_boot::layout::{BLOCK, BOOTENV, KERNEL_A, LOADER, RECOVERY, UBI, UBI_LEB};
-use odp_edge_b_boot::{Env, Slot, block0, policy, store};
+use odp_edge_b_boot::{Env, Slot, mtd0, policy, store};
 use opendeskphone_hal::{Mtd, UbiVolumeInfo};
 use opendeskphone_ota::proto::{self, Version};
 use opendeskphone_ota::{Input, Target as OtaTarget};
@@ -572,9 +572,9 @@ fn a_dry_run_leaves_ubi_alone() {
 /// A block 0 of the device's shape holding `loader`.
 fn block_zero(loader: &[u8]) -> Vec<u8> {
     let pre: Vec<u8> = (0..0x1e80).map(|i| (i * 13) as u8).collect();
-    let mut b = block0::sample(&pre);
+    let mut b = mtd0::sample::block0(&pre);
     let mut out = vec![0; BLOCK as usize];
-    let n = block0::pack(&b, loader, &mut out).unwrap();
+    let n = mtd0::pack(&b, loader, &mut out).unwrap();
     b[..n].copy_from_slice(&out[..n]);
     b
 }
@@ -626,7 +626,7 @@ fn writes_the_loader_into_block_zero() {
         .install_eff(&loader_package(&new, version(3, 3, 0))[..])
         .unwrap();
     let b = nand.contents(LOADER.name);
-    assert_eq!(block0::check(&b).unwrap().1, &new[..]);
+    assert_eq!(mtd0::check(&b).unwrap().1, &new[..]);
     let device = block_zero(&old);
     assert_eq!(b[..0x14], device[..0x14]);
     assert_eq!(b[0x26c..0x26c + 0x1e80], device[0x26c..0x26c + 0x1e80]);

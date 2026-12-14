@@ -8,7 +8,7 @@ use clap::Parser;
 use crc::{CRC_32_ISO_HDLC, Crc};
 use odp_edge_b_boot::image::uimage::{self, Header};
 use odp_edge_b_boot::layout::{BLOCK, BOOTENV, KERNEL_A, PAGE, RECOVERY};
-use odp_edge_b_boot::{block0, policy, store};
+use odp_edge_b_boot::{mtd0, policy, store};
 use odp_edge_b_migrate::flip;
 use odp_edge_b_migrate::protocol::{LOADER, RECOVERY as RECOVERY_IMAGE, Status, Step};
 use odp_edge_b_migrate::script::Migrate;
@@ -64,7 +64,7 @@ impl Phone {
     fn new() -> Phone {
         let nand = MemNand::with_layout(PAGE, BLOCK, &PARTS, Vec::new());
         let pre: Vec<u8> = (0..0x1e80).map(|i| (i * 7) as u8).collect();
-        nand.load("u-boot", &block0::sample(&pre));
+        nand.load("u-boot", &mtd0::sample::block0(&pre));
         let mut mfd = vec![0xff; 0x100];
         mfd[0x64..0x74].fill(0);
         mfd[0x64..0x67].copy_from_slice(b"MJ1");
@@ -411,7 +411,7 @@ fn migrates_a_phone() {
     let block = &stock[..BLOCK as usize];
     let odp = &b.phone.files["/boot/odp-mtd0.bin"];
     assert!(b.phone.files["/boot/stock-mtd0.bin"] == block);
-    let (_, loader) = block0::check(odp).unwrap();
+    let (_, loader) = mtd0::check(odp).unwrap();
     assert_eq!(loader, &b.visit.files[LOADER][..]);
 
     let vars = flip::variables(odp, block).unwrap();

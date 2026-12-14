@@ -8,7 +8,7 @@ use odp_edge_b_boot::layout::{
     BLOCK, BOOTENV, FACTORY, FLASH_SIZE, IMAGE_MAX, KERNEL_A, KERNEL_B, MFD_MODEL, MFD_MODEL_LEN,
     PAGE, Partition, RECOVERY,
 };
-use odp_edge_b_boot::{Env, block0, image, policy, store};
+use odp_edge_b_boot::{Env, image, mtd0, policy, store};
 use odp_edge_b_migrate::flip;
 use odp_edge_b_migrate::protocol::{LOADER, RECOVERY as RECOVERY_IMAGE, Status, Step};
 use opendeskphone_hal::{self as hal, MtdFlash, MtdInfo, MtdPartition};
@@ -320,7 +320,7 @@ fn check(system: &mut dyn System, report: &mut Report<'_>, args: &Args) -> Resul
     part.read(0, &mut block0)
         .map_err(|e| format!("block 0: {e}"))?;
     drop(part);
-    let header = block0::device(&block0).map_err(|e| format!("block 0: {e}"))?;
+    let header = mtd0::device(&block0).map_err(|e| format!("block 0: {e}"))?;
     let pre = header.pre_offset as usize..(header.pre_offset + header.pre_size) as usize;
     let preloader = sha256(&block0[pre]);
     let bootrom = system
@@ -374,7 +374,7 @@ fn check(system: &mut dyn System, report: &mut Report<'_>, args: &Args) -> Resul
         ));
     }
     let mut odp = vec![0; BLOCK as usize];
-    let n = block0::pack(&block0, &loader, &mut odp)
+    let n = mtd0::pack(&block0, &loader, &mut odp)
         .map_err(|e| format!("packing edge-b-boot0 into block 0: {e}"))?;
     odp.truncate(n);
     flip::variables(&odp, &block0).map_err(|e| e.to_string())?;

@@ -65,6 +65,8 @@ let
         # boot0's crate, whose uImage module opendeskphone-ht5xx-image
         # re-exports.
         (root + "/boot/boot0")
+        # The BCH model that the DVF99 NAND driver's tests check against.
+        (root + "/boot/edge-b-boot/src/bch.rs")
         # The board-independent crates inherit their package fields from
         # the root workspace.
         (root + "/Cargo.toml")
