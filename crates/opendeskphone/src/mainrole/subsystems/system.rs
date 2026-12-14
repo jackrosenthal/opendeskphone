@@ -124,6 +124,15 @@ pub fn start(ctx: &Context, parts: Parts) {
         if let Ok(mut m) = mtd.lock() {
             match &running {
                 Some(running) => {
+                    // Before any other write of mtd0.
+                    let mut host = edge_b::ProcessHost::new(crate::mainrole::feed_watchdog);
+                    match edge_b::repair_mtd0(m.as_mut(), &mut host) {
+                        Ok(edge_b::Repaired::Done(r)) => {
+                            info!("update: finished {r:?} in mtd0, which a restart cut")
+                        }
+                        Ok(_) => {}
+                        Err(e) => error!("update: finishing a cut write of mtd0: {e}"),
+                    }
                     edge_b::seed_state(&ctx.store, m.as_mut(), running);
                     if running.bootenv_ro {
                         warn!("the loader could not save the boot state; saving it again");

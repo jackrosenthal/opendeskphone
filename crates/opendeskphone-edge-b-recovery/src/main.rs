@@ -1,6 +1,7 @@
 //! The Edge B's recovery system: the `/init` of the recovery image.  The
-//! phone takes an address by DHCP, or a link-local one without a DHCP
-//! server, shows it on the LCD, and announces it by UDP broadcast.  An OTA
+//! recovery first finishes a write of mtd0 that a restart cut.  The phone
+//! takes an address by DHCP, or a link-local one without a DHCP server,
+//! shows it on the LCD, and announces it by UDP broadcast.  An OTA
 //! package uploaded through the web interface, as `odp-installer` and the
 //! Firmware page send it, goes into a slot, and the boot state boots the
 //! slot next.
@@ -21,6 +22,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use odp_edge_b_boot::layout::{FACTORY, MFD_MODEL, MFD_MODEL_LEN};
+use odp_edge_b_boot::mtd0::Block0;
 use opendeskphone_config::nvstore::ConfigStore;
 use opendeskphone_hal::phone::{PhoneMtd, PhoneWatchdog};
 use opendeskphone_hal::{Mtd, Watchdog};
@@ -132,13 +134,17 @@ fn main() {
         Err(e) => halt(&format!("the runtime: {e}")),
     };
     runtime.block_on(async {
-        let web = async {
-            match net::LinuxNet::bind(store.clone()).await {
-                Ok(n) => opendeskphone_web_services::server::serve(&n, &app).await,
-                Err(e) => log::error!("web: {e}"),
-            }
+        let rest = async {
+            let block0 = repair(app.flash.clone()).await;
+            let web = async {
+                match net::LinuxNet::bind(store.clone()).await {
+                    Ok(n) => opendeskphone_web_services::server::serve(&n, &app).await,
+                    Err(e) => log::error!("web: {e}"),
+                }
+            };
+            tokio::join!(network(&store, net), beacon(&store, block0), web);
         };
-        tokio::join!(network(&store, net), watchdog(), beacon(&store), web);
+        tokio::join!(watchdog(), rest);
     });
 }
 
@@ -211,6 +217,30 @@ async fn network(store: &Store, cfg: NetConfig) {
     }
 }
 
+/// Finishes a write of mtd0 that a restart cut, on a blocking thread while
+/// the runtime feeds the watchdog.  Returns what block 0 holds after.
+async fn repair(flash: Flash) -> Option<Block0> {
+    let done = tokio::task::spawn_blocking(move || {
+        let mut mtd = flash.lock().unwrap_or_else(|p| p.into_inner());
+        let mut host = edge_b::ProcessHost::new(|| {});
+        match edge_b::repair_mtd0(mtd.as_mut(), &mut host) {
+            Ok(edge_b::Repaired::Done(r)) => {
+                log::info!("finished {r:?} in mtd0, which a restart cut")
+            }
+            Ok(_) => {}
+            Err(e) => log::error!("finishing a cut write of mtd0: {e}"),
+        }
+        edge_b::block0(mtd.as_mut())
+            .inspect_err(|e| log::error!("block 0: {e}"))
+            .ok()
+    })
+    .await;
+    done.unwrap_or_else(|e| {
+        log::error!("the repair of mtd0 failed: {e}");
+        None
+    })
+}
+
 /// Arms the watchdog and feeds it while the runtime runs.
 async fn watchdog() {
     let mut wd = PhoneWatchdog::new();
@@ -231,8 +261,12 @@ async fn watchdog() {
 }
 
 /// Broadcasts one line on the phone's subnet: `opendeskphone-recovery`,
-/// the model, the version, the hostname, and the address.
-async fn beacon(store: &Store) {
+/// the model, the version, the hostname, the address, and, when block 0
+/// read, `block0=` and what block 0 holds.
+async fn beacon(store: &Store, block0: Option<Block0>) {
+    let block0 = block0
+        .map(|b| format!(" block0={}", b.as_str()))
+        .unwrap_or_default();
     let socket = match tokio::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).await {
         Ok(s) => s,
         Err(e) => return log::error!("beacon: {e}"),
@@ -245,7 +279,8 @@ async fn beacon(store: &Store) {
         if let Some(address) = ipv4.address {
             let (model, version, hostname) =
                 store.read(|s: &System| (s.model, s.version.dotted(), s.hostname.clone()));
-            let line = format!("opendeskphone-recovery {model} {version} {hostname} {address}\n");
+            let line =
+                format!("opendeskphone-recovery {model} {version} {hostname} {address}{block0}\n");
             let mask = u32::MAX
                 .checked_shr(u32::from(ipv4.prefix_len))
                 .unwrap_or(0);

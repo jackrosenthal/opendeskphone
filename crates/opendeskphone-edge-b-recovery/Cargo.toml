@@ -18,7 +18,7 @@ embedded-io-async = "0.7"
 getrandom.workspace = true
 heapless = { version = "0.9", default-features = false }
 log.workspace = true
-odp-edge-b-boot = { path = "../../boot/edge-b-boot" }
+odp-edge-b-boot = { path = "../../boot/edge-b-boot", features = ["std"] }
 opendeskphone-config = { path = "../opendeskphone-config" }
 opendeskphone-hal = { path = "../opendeskphone-hal" }
 opendeskphone-net = { path = "../opendeskphone-net" }
