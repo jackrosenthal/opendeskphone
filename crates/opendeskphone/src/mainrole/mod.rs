@@ -205,7 +205,11 @@ pub fn run(opts: Options) -> i32 {
         log::error!("panic: {info}");
     }));
 
+    // A connection that reads as fast as it decrypts keeps itself in the run
+    // queue, and on a slow CPU, the default 61 polls between timer checks
+    // outlast init's heartbeat timeout.
     let runtime = match tokio::runtime::Builder::new_current_thread()
+        .event_interval(1)
         .enable_all()
         .build()
     {
