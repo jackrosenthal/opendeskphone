@@ -225,6 +225,32 @@ pub fn copy_header(
     build(device, load, out)
 }
 
+/// What a header loads: `size` bytes with CRC-32/JAMCRC `crc`, to `addr`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Load {
+    pub size: u32,
+    pub addr: u32,
+    pub crc: u32,
+}
+
+/// A header block that loads `load` from `loader_at` when the scan meets
+/// the header at step `at`, with `device`'s header and preloader: the
+/// header for a loader that is not at hand, such as stock U-Boot by its
+/// firmware file's header.
+pub fn load_header(
+    device: &[u8],
+    at: u32,
+    loader_at: u32,
+    load: Load,
+    out: &mut [u8],
+) -> Result<usize, Error> {
+    if load.size == 0 {
+        return Err(Error::EmptyLoader);
+    }
+    let fields = [loader_at.wrapping_sub(at), load.size, load.addr, load.crc];
+    build(device, fields, out)
+}
+
 /// Checks `loader` for a copy's loader block, from the block's start: at
 /// most a block, a first word the boot ROM fails without a hang, and no
 /// step page the scan takes.  Returns the bytes to write.

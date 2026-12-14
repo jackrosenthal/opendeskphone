@@ -123,18 +123,25 @@ impl Placement {
     }
 }
 
-/// The stock U-Boot environment, left as is.
+/// The stock U-Boot environment, which only a return to stock writes.
 pub const RESERVED: Partition = Partition {
     name: "reserved",
     offset: 0x020_0000,
     size: MIB,
 };
 
-/// Read-only.
+/// The manufacturing data.  Read-only.
 pub const FACTORY: Partition = Partition {
     name: "factory",
     offset: 0x030_0000,
-    size: MIB,
+    size: MIB / 2,
+};
+
+/// Stock's firmware version records, which a return to stock erases.
+pub const FWVI: Partition = Partition {
+    name: "fwvi",
+    offset: 0x038_0000,
+    size: MIB / 2,
 };
 
 /// The model field of the manufacturing data at the start of [`FACTORY`]:
@@ -178,8 +185,8 @@ pub const RECOVERY: Partition = Partition {
 pub const IMAGE_MAX: u32 = RECOVERY.size - 4 * BLOCK;
 
 /// In flash order.
-pub const PARTITIONS: [Partition; 8] = [
-    LOADER, RESERVED, FACTORY, UBI, BOOTENV, KERNEL_A, KERNEL_B, RECOVERY,
+pub const PARTITIONS: [Partition; 9] = [
+    LOADER, RESERVED, FACTORY, FWVI, UBI, BOOTENV, KERNEL_A, KERNEL_B, RECOVERY,
 ];
 
 /// The usable bytes of a logical erase block of the UBI device in [`UBI`]:
