@@ -1,5 +1,7 @@
 //! NAND flash through MTD, for the updater.
 
+use std::path::Path;
+
 use crate::{HalError, Result};
 
 /// Geometry of one partition.
@@ -53,6 +55,15 @@ pub struct UbiVolumeInfo {
     pub is_static: bool,
 }
 
+/// An attached UBI device.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UbiDeviceInfo {
+    /// Bytes of a logical erase block.
+    pub leb_size: u32,
+    /// Logical erase blocks that no volume holds.
+    pub free_lebs: u32,
+}
+
 /// One open UBI volume.
 pub trait UbiVolume: Send {
     fn info(&self) -> &UbiVolumeInfo;
@@ -72,6 +83,18 @@ pub trait Mtd: Send {
     fn partitions(&self) -> Result<Vec<MtdInfo>>;
     /// Opens a partition by name.
     fn open(&mut self, name: &str) -> Result<Box<dyn MtdPartition>>;
+    /// Adds the partition `name`, `size` bytes from `offset` in the
+    /// partition `parent`.
+    fn add_partition(&mut self, parent: &str, name: &str, offset: u64, size: u64) -> Result<()> {
+        let _ = (parent, name, offset, size);
+        Err(HalError::Unsupported("adding partitions"))
+    }
+    /// Deletes the partition `name` that [`Mtd::add_partition`] added to
+    /// `parent`.
+    fn delete_partition(&mut self, parent: &str, name: &str) -> Result<()> {
+        let _ = (parent, name);
+        Err(HalError::Unsupported("deleting partitions"))
+    }
     /// Opens a UBI volume by name.
     fn ubi_volume(&mut self, name: &str) -> Result<Box<dyn UbiVolume>> {
         Err(HalError::Unavailable(format!("no UBI volume named {name}")))
@@ -80,6 +103,16 @@ pub trait Mtd: Send {
     /// formats when every block is erased.  Succeeds when a UBI device on
     /// the partition is attached already.
     fn ubi_attach(&mut self, partition: &str) -> Result<()> {
+        Err(HalError::Unavailable(format!("UBI on {partition}")))
+    }
+    /// [`Mtd::ubi_attach`], with the VID header of each block at
+    /// `vid_hdr_offset`, or at the driver's default for 0.
+    fn ubi_attach_with(&mut self, partition: &str, vid_hdr_offset: u32) -> Result<()> {
+        let _ = vid_hdr_offset;
+        Err(HalError::Unavailable(format!("UBI on {partition}")))
+    }
+    /// The UBI device attached on the partition.
+    fn ubi_device(&mut self, partition: &str) -> Result<UbiDeviceInfo> {
         Err(HalError::Unavailable(format!("UBI on {partition}")))
     }
     /// Detaches the UBI device on the partition, if one is attached.
@@ -103,6 +136,25 @@ pub trait Mtd: Send {
     ) -> Result<()> {
         let _ = (id, name, size, is_static);
         Err(HalError::Unavailable(format!("UBI on {partition}")))
+    }
+    /// Mounts UBIFS from the UBI volume named `volume` at the directory
+    /// `dir`, with the mount options `options` (such as `compr=none`).
+    /// UBIFS formats an empty volume at its mount, in format version
+    /// `version`, or the kernel's default for `None`.
+    fn ubifs_mount(
+        &mut self,
+        volume: &str,
+        dir: &Path,
+        options: &str,
+        version: Option<u32>,
+    ) -> Result<()> {
+        let _ = (volume, dir, options, version);
+        Err(HalError::Unsupported("UBIFS"))
+    }
+    /// Unmounts the UBIFS that [`Mtd::ubifs_mount`] mounted at `dir`.
+    fn ubifs_unmount(&mut self, dir: &Path) -> Result<()> {
+        let _ = dir;
+        Err(HalError::Unsupported("UBIFS"))
     }
 }
 

@@ -3,6 +3,8 @@
 
 use super::sys::*;
 use crate::*;
+use rustix::mount::{MountFlags, UnmountFlags};
+use std::ffi::CString;
 use std::fs::File;
 use std::io::{Seek, SeekFrom, Write};
 use std::os::fd::AsRawFd;
@@ -46,6 +48,8 @@ const UBI_MAX_VOLUME_NAME: usize = 127;
 
 const SYSFS: &str = "/sys/class/ubi";
 const CTRL: &str = "/dev/ubi_ctrl";
+/// The format version UBIFS formats an empty volume in (`fs/ubifs/super.c`).
+const DEFAULT_VERSION: &str = "/sys/module/ubifs/parameters/default_version";
 
 /// A sysfs node of an attached device: `ubiX` for device X, `ubiX_Y` for
 /// its volume Y.
@@ -116,7 +120,7 @@ fn attached(mtd: u32) -> Result<u32> {
     device(mtd)?.ok_or_else(|| HalError::Unavailable(format!("no UBI device on mtd{mtd}")))
 }
 
-pub(crate) fn attach(mtd: u32) -> Result<()> {
+pub(crate) fn attach(mtd: u32, vid_hdr_offset: u32) -> Result<()> {
     if device(mtd)?.is_some() {
         return Ok(());
     }
@@ -124,6 +128,9 @@ pub(crate) fn attach(mtd: u32) -> Result<()> {
     let mut req = UbiAttachReq {
         ubi_num: UBI_DEV_NUM_AUTO,
         mtd_num: mtd as i32,
+        vid_hdr_offset: i32::try_from(vid_hdr_offset).map_err(|_| {
+            HalError::Invalid(format!("VID header offset {vid_hdr_offset} is too large"))
+        })?,
         ..Default::default()
     };
     ioctl(ctrl.as_raw_fd(), UBI_IOCATT, &mut req)
@@ -140,6 +147,18 @@ pub(crate) fn detach(mtd: u32) -> Result<()> {
     ioctl(ctrl.as_raw_fd(), UBI_IOCDET, &mut num)
         .map_err(|e| HalError::io(format!("detach ubi{device}"), e))?;
     Ok(())
+}
+
+pub(crate) fn device_info(mtd: u32) -> Result<UbiDeviceInfo> {
+    let dir = Path::new(SYSFS).join(format!("ubi{}", attached(mtd)?));
+    let n = |attr| {
+        u32::try_from(number(&dir, attr)?)
+            .map_err(|_| HalError::Invalid(format!("{}/{attr} is too large", dir.display())))
+    };
+    Ok(UbiDeviceInfo {
+        leb_size: n("eraseblock_size")?,
+        free_lebs: n("avail_eraseblocks")?,
+    })
 }
 
 pub(crate) fn volumes(mtd: u32) -> Result<Vec<UbiVolumeInfo>> {
@@ -207,6 +226,41 @@ fn find(name: &str) -> Result<(String, UbiVolumeInfo)> {
         }
     }
     Err(HalError::Unavailable(format!("no UBI volume named {name}")))
+}
+
+pub(crate) fn mount(volume: &str, dir: &Path, options: &str, version: Option<u32>) -> Result<()> {
+    let (node, _) = find(volume)?;
+    let data = CString::new(options)
+        .map_err(|_| HalError::Invalid(format!("mount options {options:?} hold a NUL")))?;
+    let restore = match version {
+        Some(v) => {
+            let old = read_trimmed(Path::new(DEFAULT_VERSION))
+                .map_err(|e| HalError::io(DEFAULT_VERSION, e))?;
+            std::fs::write(DEFAULT_VERSION, v.to_string())
+                .map_err(|e| HalError::io(DEFAULT_VERSION, e))?;
+            Some(old)
+        }
+        None => None,
+    };
+    let mounted = rustix::mount::mount(
+        node.as_str(),
+        dir,
+        "ubifs",
+        MountFlags::empty(),
+        data.as_c_str(),
+    )
+    .map_err(|e| HalError::io(format!("mount {volume} at {}", dir.display()), e.into()));
+    if let Some(old) = restore
+        && let Err(e) = std::fs::write(DEFAULT_VERSION, &old)
+    {
+        log::warn!("{DEFAULT_VERSION}: restoring {old}: {e}");
+    }
+    mounted
+}
+
+pub(crate) fn unmount(dir: &Path) -> Result<()> {
+    rustix::mount::unmount(dir, UnmountFlags::empty())
+        .map_err(|e| HalError::io(format!("unmount {}", dir.display()), e.into()))
 }
 
 pub(crate) fn open(name: &str) -> Result<Box<dyn UbiVolume>> {

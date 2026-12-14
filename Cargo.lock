@@ -4101,6 +4101,7 @@ dependencies = [
  "opendeskphone-espwifi",
  "opendeskphone-state",
  "portable-atomic",
+ "rustix",
 ]
 
 [[package]]

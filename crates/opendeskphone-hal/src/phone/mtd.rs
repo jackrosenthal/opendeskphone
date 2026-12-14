@@ -5,7 +5,7 @@ use crate::*;
 use std::fs::File;
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::FileExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[repr(C)]
 #[derive(Default)]
@@ -33,6 +33,31 @@ struct MtdOobBuf64 {
     length: u32,
     usr_ptr: u64,
 }
+
+/// `struct blkpg_ioctl_arg` of `include/uapi/linux/blkpg.h`.
+#[repr(C)]
+struct BlkpgIoctlArg {
+    op: libc::c_int,
+    flags: libc::c_int,
+    datalen: libc::c_int,
+    data: *mut libc::c_void,
+}
+
+/// `struct blkpg_partition`.
+#[repr(C)]
+struct BlkpgPartition {
+    start: libc::c_longlong,
+    length: libc::c_longlong,
+    pno: libc::c_int,
+    devname: [u8; BLKPG_DEVNAMELTH],
+    volname: [u8; BLKPG_VOLNAMELTH],
+}
+
+const BLKPG: u32 = io(0x12, 105);
+const BLKPG_ADD_PARTITION: libc::c_int = 1;
+const BLKPG_DEL_PARTITION: libc::c_int = 2;
+const BLKPG_DEVNAMELTH: usize = 64;
+const BLKPG_VOLNAMELTH: usize = 64;
 
 pub(crate) const MEMGETINFO: u32 = ior::<MtdInfoUser>(b'M', 1);
 pub(crate) const MEMERASE: u32 = iow::<EraseInfoUser>(b'M', 2);
@@ -107,6 +132,27 @@ impl PhoneMtd {
             .find(|p| p.name == name)
             .ok_or_else(|| HalError::Unavailable(format!("no MTD partition named {name}")))
     }
+
+    /// Issues `op` on `parent`'s character device, which the kernel
+    /// requires for partitions of `parent`.
+    fn blkpg(
+        &self,
+        parent: &str,
+        op: libc::c_int,
+        mut part: BlkpgPartition,
+        what: String,
+    ) -> Result<()> {
+        let path = format!("/dev/mtd{}", self.find(parent)?.index);
+        let file = open_ro(Path::new(&path), 0).map_err(|e| HalError::io(&path, e))?;
+        let mut arg = BlkpgIoctlArg {
+            op,
+            flags: 0,
+            datalen: size_of::<BlkpgPartition>() as libc::c_int,
+            data: (&raw mut part).cast(),
+        };
+        ioctl(file.as_raw_fd(), BLKPG, &mut arg).map_err(|e| HalError::io(what, e))?;
+        Ok(())
+    }
 }
 
 /// [`PhoneMtd::raw_oob`].
@@ -176,12 +222,49 @@ impl Mtd for PhoneMtd {
         Ok(Box::new(PhonePartition { file, info }))
     }
 
+    fn add_partition(&mut self, parent: &str, name: &str, offset: u64, size: u64) -> Result<()> {
+        let invalid = |what: &str| HalError::Invalid(format!("partition {name}: {what}"));
+        let mut part = BlkpgPartition {
+            start: offset.try_into().map_err(|_| invalid("offset too large"))?,
+            length: size.try_into().map_err(|_| invalid("size too large"))?,
+            pno: 0,
+            devname: [0; BLKPG_DEVNAMELTH],
+            volname: [0; BLKPG_VOLNAMELTH],
+        };
+        if name.len() >= BLKPG_DEVNAMELTH {
+            return Err(invalid("name too long"));
+        }
+        part.devname[..name.len()].copy_from_slice(name.as_bytes());
+        let what = format!("add partition {name} to {parent}");
+        self.blkpg(parent, BLKPG_ADD_PARTITION, part, what)
+    }
+
+    fn delete_partition(&mut self, parent: &str, name: &str) -> Result<()> {
+        let part = BlkpgPartition {
+            start: 0,
+            length: 0,
+            pno: self.find(name)?.index as libc::c_int,
+            devname: [0; BLKPG_DEVNAMELTH],
+            volname: [0; BLKPG_VOLNAMELTH],
+        };
+        let what = format!("delete partition {name} of {parent}");
+        self.blkpg(parent, BLKPG_DEL_PARTITION, part, what)
+    }
+
     fn ubi_volume(&mut self, name: &str) -> Result<Box<dyn UbiVolume>> {
         super::ubi::open(name)
     }
 
     fn ubi_attach(&mut self, partition: &str) -> Result<()> {
-        super::ubi::attach(self.find(partition)?.index)
+        super::ubi::attach(self.find(partition)?.index, 0)
+    }
+
+    fn ubi_attach_with(&mut self, partition: &str, vid_hdr_offset: u32) -> Result<()> {
+        super::ubi::attach(self.find(partition)?.index, vid_hdr_offset)
+    }
+
+    fn ubi_device(&mut self, partition: &str) -> Result<UbiDeviceInfo> {
+        super::ubi::device_info(self.find(partition)?.index)
     }
 
     fn ubi_detach(&mut self, partition: &str) -> Result<()> {
@@ -201,6 +284,20 @@ impl Mtd for PhoneMtd {
         is_static: bool,
     ) -> Result<()> {
         super::ubi::create_volume(self.find(partition)?.index, id, name, size, is_static)
+    }
+
+    fn ubifs_mount(
+        &mut self,
+        volume: &str,
+        dir: &Path,
+        options: &str,
+        version: Option<u32>,
+    ) -> Result<()> {
+        super::ubi::mount(volume, dir, options, version)
+    }
+
+    fn ubifs_unmount(&mut self, dir: &Path) -> Result<()> {
+        super::ubi::unmount(dir)
     }
 }
 

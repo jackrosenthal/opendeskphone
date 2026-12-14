@@ -1,12 +1,24 @@
 //! An in-memory NAND for tests: bad blocks, failing blocks, power cuts that
 //! leave the interrupted erase or write half done, weak cells that leave a
-//! program or an erase short, a UBI device on a partition, and, with
+//! program or an erase short, UBI devices on partitions and on added
+//! partitions, UBIFS mounts, calls that fail, and, with
 //! [`MemNand::with_oob`], out-of-band bytes and raw page reads.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::io;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use crate::{HalError, Mtd, MtdInfo, MtdPartition, Result, UbiVolume, UbiVolumeInfo};
+use crate::{
+    HalError, Mtd, MtdInfo, MtdPartition, Result, UbiDeviceInfo, UbiVolume, UbiVolumeInfo,
+};
+
+/// The bytes of UBI's VID header (`drivers/mtd/ubi/ubi-media.h`).
+const UBI_VID_HDR_SIZE: u64 = 64;
+/// The blocks UBI keeps for itself on a device that an attach formats.
+const UBI_RESERVED: u64 = 4;
+/// The format version UBIFS formats in by default (`fs/ubifs/ubifs-media.h`).
+const UBIFS_FORMAT_VERSION: u32 = 5;
 
 struct Part {
     info: MtdInfo,
@@ -55,33 +67,111 @@ pub enum Op {
     },
 }
 
+#[derive(Clone)]
 struct Vol {
     info: UbiVolumeInfo,
     data: Vec<u8>,
     /// Bytes an update still expects; reads fail until it is done.
     pending: Option<u64>,
+    fs: Option<Ubifs>,
 }
 
-/// The UBI device on a partition.
+impl Vol {
+    fn new(info: UbiVolumeInfo) -> Vol {
+        Vol {
+            info,
+            data: Vec::new(),
+            pending: None,
+            fs: None,
+        }
+    }
+}
+
+/// The UBIFS on a volume, as [`MemNand::ubifs`] reports it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ubifs {
+    /// The format version of the mount that formatted it.
+    pub version: u32,
+    /// The mount options of the mount that formatted it.
+    pub options: String,
+    /// Each file's name and contents, as of the last unmount.
+    pub files: BTreeMap<String, Vec<u8>>,
+}
+
+/// A UBI device on a range of a partition.
 #[derive(Clone)]
 struct Ubi {
     /// The partition's index.
     part: usize,
-    /// The partition holds a UBI device, whose volumes are `Inner::vols`.
-    /// An erase of any of its blocks destroys the device.
+    offset: u64,
+    size: u64,
+    /// The range holds the device.  An erase of any of its blocks destroys
+    /// the device.
     device: bool,
-    attached: bool,
+    /// The MTD device it is attached on.
+    attached: Option<u32>,
+    vid_hdr_offset: u32,
     leb: u64,
     /// Logical erase blocks for volumes.
     lebs: u64,
+    vols: Vec<Vol>,
+}
+
+/// A UBI device, as [`MemNand::ubi_devices`] reports it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UbiDevice {
+    /// The partition, and the range of it that the device lies in.
+    pub partition: String,
+    pub offset: u64,
+    pub size: u64,
+    pub vid_hdr_offset: u32,
+    pub attached: bool,
+    pub volumes: Vec<UbiVolumeInfo>,
+}
+
+/// A partition that [`Mtd::add_partition`] added.
+#[derive(Clone)]
+struct Sub {
+    info: MtdInfo,
+    /// The parent partition's index.
+    parent: usize,
+    offset: u64,
+}
+
+/// A call of [`Mtd`] that [`MemNand::fail`] fails.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Call {
+    AddPartition,
+    DeletePartition,
+    UbiAttach,
+    UbiDetach,
+    CreateVolume,
+    UbifsMount,
+    UbifsUnmount,
+}
+
+struct Mount {
+    dir: PathBuf,
+    /// The index of the UBI device, and the volume's id.
+    ubi: usize,
+    vol: u32,
 }
 
 struct Inner {
     page: u32,
     block: u32,
     parts: Vec<Part>,
-    vols: Vec<Vol>,
-    ubi: Option<Ubi>,
+    subs: Vec<Sub>,
+    /// The volumes of [`MemNand::with_layout`], for [`MemNand::with_ubi`].
+    layout_vols: Vec<UbiVolumeInfo>,
+    ubis: Vec<Ubi>,
+    mounts: Vec<Mount>,
+    /// Calls that fail once after this many more succeed.
+    faults: HashMap<Call, u32>,
+    /// Volume names: updates complete with a bit flipped.
+    corrupt_updates: HashSet<String>,
+    /// File names: unmounts keep them with a bit flipped.
+    corrupt_files: HashSet<String>,
     /// Erase/write/mark operations performed so far.
     ops: u64,
     /// Power fails during this operation (0-based).
@@ -141,18 +231,58 @@ impl Inner {
         Some(oob)
     }
 
-    fn ubi(&mut self, partition: &str) -> Result<&mut Ubi> {
-        let parts = &self.parts;
-        self.ubi
-            .as_mut()
-            .filter(|u| parts[u.part].info.name == partition)
-            .ok_or_else(|| HalError::Unavailable(format!("UBI on {partition}")))
+    /// The MTD device named `name`: its index, its partition, and the
+    /// range of the partition it covers.
+    fn mtd(&self, name: &str) -> Result<(u32, usize, u64, u64)> {
+        if let Some((i, p)) = self
+            .parts
+            .iter()
+            .enumerate()
+            .find(|(_, p)| p.info.name == name)
+        {
+            return Ok((p.info.index, i, 0, p.info.size));
+        }
+        self.subs
+            .iter()
+            .find(|s| s.info.name == name)
+            .map(|s| (s.info.index, s.parent, s.offset, s.info.size))
+            .ok_or_else(|| HalError::Unavailable(format!("no MTD partition named {name}")))
     }
 
     fn attached(&mut self, partition: &str) -> Result<&mut Ubi> {
-        Some(self.ubi(partition)?)
-            .filter(|u| u.attached)
+        let (index, ..) = self.mtd(partition)?;
+        self.ubis
+            .iter_mut()
+            .find(|u| u.attached == Some(index))
             .ok_or_else(|| HalError::Unavailable(format!("no UBI device on {partition}")))
+    }
+
+    /// The index of the attached UBI device holding the volume named
+    /// `name`, and the volume's index there.
+    fn find_volume(&self, name: &str) -> Result<(usize, usize)> {
+        self.ubis
+            .iter()
+            .enumerate()
+            .filter(|(_, u)| u.attached.is_some())
+            .find_map(|(i, u)| Some((i, u.vols.iter().position(|v| v.info.name == name)?)))
+            .ok_or_else(|| HalError::Unavailable(format!("no UBI volume named {name}")))
+    }
+
+    fn fault(&mut self, call: Call) -> Result<()> {
+        match self.faults.get_mut(&call) {
+            Some(0) => {
+                self.faults.remove(&call);
+                Err(HalError::io(
+                    format!("{call:?}"),
+                    io::Error::other("failed"),
+                ))
+            }
+            Some(n) => {
+                *n -= 1;
+                Ok(())
+            }
+            None => Ok(()),
+        }
     }
 }
 
@@ -160,6 +290,16 @@ fn off() -> HalError {
     HalError::Unavailable("power is off".into())
 }
 
+fn busy(what: String) -> HalError {
+    HalError::io(what, io::ErrorKind::ResourceBusy.into())
+}
+
+/// UBI keeps volumes apart from the partition's bytes.  An attach formats
+/// an erased range as a device whose volumes get the range's good blocks
+/// less 4, each a block less UBI's headers.  A UBIFS mount writes the
+/// volume's files into the directory, which must be empty, and the
+/// unmount takes the directory's files back.  [`Mtd::open`] refuses an
+/// added partition.
 #[derive(Clone)]
 pub struct MemNand(Arc<Mutex<Inner>>);
 
@@ -190,20 +330,17 @@ impl MemNand {
                 erases: vec![0; *blocks as usize],
             })
             .collect();
-        let vols = vols
-            .into_iter()
-            .map(|info| Vol {
-                info,
-                data: Vec::new(),
-                pending: None,
-            })
-            .collect();
         MemNand(Arc::new(Mutex::new(Inner {
             page,
             block,
             parts,
-            vols,
-            ubi: None,
+            subs: Vec::new(),
+            layout_vols: vols,
+            ubis: Vec::new(),
+            mounts: Vec::new(),
+            faults: HashMap::new(),
+            corrupt_updates: HashSet::new(),
+            corrupt_files: HashSet::new(),
             ops: 0,
             cut_at: None,
             dead: false,
@@ -293,12 +430,22 @@ impl MemNand {
             .iter()
             .position(|p| p.info.name == partition)
             .expect("partition");
-        g.ubi = Some(Ubi {
+        let info = g.parts[part].info.clone();
+        let vols = std::mem::take(&mut g.layout_vols)
+            .into_iter()
+            .map(Vol::new)
+            .collect();
+        let vid_hdr_offset = g.page;
+        g.ubis.push(Ubi {
             part,
+            offset: 0,
+            size: info.size,
             device: true,
-            attached: true,
+            attached: Some(info.index),
+            vid_hdr_offset,
             leb,
             lebs,
+            vols,
         });
         drop(g);
         self
@@ -307,8 +454,55 @@ impl MemNand {
     /// A volume's data; `None` while an update is unfinished.
     pub fn volume(&self, name: &str) -> Option<Vec<u8>> {
         let g = self.0.lock().unwrap();
-        let v = g.vols.iter().find(|v| v.info.name == name).expect("volume");
+        let v = g
+            .ubis
+            .iter()
+            .flat_map(|u| &u.vols)
+            .find(|v| v.info.name == name)
+            .expect("volume");
         v.pending.is_none().then(|| v.data.clone())
+    }
+
+    /// The UBIFS on the volume named `volume`, once a mount formatted it.
+    pub fn ubifs(&self, volume: &str) -> Option<Ubifs> {
+        let g = self.0.lock().unwrap();
+        g.ubis
+            .iter()
+            .flat_map(|u| &u.vols)
+            .find(|v| v.info.name == volume)
+            .and_then(|v| v.fs.clone())
+    }
+
+    /// The UBI devices the flash holds.
+    pub fn ubi_devices(&self) -> Vec<UbiDevice> {
+        let g = self.0.lock().unwrap();
+        g.ubis
+            .iter()
+            .filter(|u| u.device)
+            .map(|u| UbiDevice {
+                partition: g.parts[u.part].info.name.clone(),
+                offset: u.offset,
+                size: u.size,
+                vid_hdr_offset: u.vid_hdr_offset,
+                attached: u.attached.is_some(),
+                volumes: u.vols.iter().map(|v| v.info.clone()).collect(),
+            })
+            .collect()
+    }
+
+    /// The call `call` after the next `after` such calls fails, once.
+    pub fn fail(&self, call: Call, after: u32) {
+        self.0.lock().unwrap().faults.insert(call, after);
+    }
+
+    /// Updates of volumes named `name` complete with a bit flipped.
+    pub fn corrupt_updates(&self, name: &str) {
+        self.0.lock().unwrap().corrupt_updates.insert(name.into());
+    }
+
+    /// Unmounts keep the files named `name` with a bit flipped.
+    pub fn corrupt_files(&self, name: &str) {
+        self.0.lock().unwrap().corrupt_files.insert(name.into());
     }
 
     fn with<R>(&self, name: &str, f: impl FnOnce(&mut Part) -> R) -> R {
@@ -372,20 +566,16 @@ impl MemNand {
             .iter()
             .map(|p| (p.info.name.as_str(), blocks(p.info.size)))
             .collect();
-        let vols = g.vols.iter().map(|v| v.info.clone()).collect();
-        let copy = MemNand::with_layout(g.page, g.block, &parts, vols);
+        let copy = MemNand::with_layout(g.page, g.block, &parts, g.layout_vols.clone());
         let mut c = copy.0.lock().unwrap();
-        c.ubi.clone_from(&g.ubi);
+        c.ubis.clone_from(&g.ubis);
+        c.subs.clone_from(&g.subs);
         c.oob_program = g.oob_program;
         for (to, from) in c.parts.iter_mut().zip(&g.parts) {
             to.info.oob_size = from.info.oob_size;
             to.data.clone_from(&from.data);
             to.oob.clone_from(&from.oob);
             to.bad.clone_from(&from.bad);
-        }
-        for (to, from) in c.vols.iter_mut().zip(&g.vols) {
-            to.data.clone_from(&from.data);
-            to.pending = from.pending;
         }
         drop(c);
         copy
@@ -455,52 +645,45 @@ impl MemNand {
         g.dead = false;
         g.cut_at = None;
     }
-    /// Loads `data` into the UBI device's partition, detached, in place of
-    /// the device.
+    /// Loads `data` into the range of the UBI device of [`Self::with_ubi`],
+    /// detached, in place of the device.
     pub fn stock_ubi(&self, data: &[u8]) {
         let mut guard = self.0.lock().unwrap();
         let g = &mut *guard;
-        let u = g.ubi.as_mut().expect("a UBI device");
-        (u.device, u.attached) = (false, false);
-        let part = &mut g.parts[u.part].data;
-        part.fill(0xff);
-        part[..data.len()].copy_from_slice(data);
-        g.vols.clear();
+        let u = g.ubis.first_mut().expect("a UBI device");
+        (u.device, u.attached) = (false, None);
+        u.vols.clear();
+        let range = &mut g.parts[u.part].data[u.offset as usize..(u.offset + u.size) as usize];
+        range.fill(0xff);
+        range[..data.len()].copy_from_slice(data);
     }
-    /// Replaces the UBI device's volumes.
+    /// Replaces the volumes of the UBI device of [`Self::with_ubi`].
     pub fn set_ubi_volumes(&self, vols: Vec<UbiVolumeInfo>) {
-        self.0.lock().unwrap().vols = vols
-            .into_iter()
-            .map(|info| Vol {
-                info,
-                data: Vec::new(),
-                pending: None,
-            })
-            .collect();
+        let mut g = self.0.lock().unwrap();
+        g.ubis.first_mut().expect("a UBI device").vols = vols.into_iter().map(Vol::new).collect();
     }
+    /// Whether a UBI device is attached.
     pub fn ubi_attached(&self) -> bool {
         self.0
             .lock()
             .unwrap()
-            .ubi
-            .as_ref()
-            .is_some_and(|u| u.attached)
+            .ubis
+            .iter()
+            .any(|u| u.attached.is_some())
     }
 }
 
 impl Mtd for MemNand {
     fn partitions(&self) -> Result<Vec<MtdInfo>> {
-        Ok(self
-            .0
-            .lock()
-            .unwrap()
-            .parts
-            .iter()
-            .map(|p| p.info.clone())
-            .collect())
+        let g = self.0.lock().unwrap();
+        let parts = g.parts.iter().map(|p| p.info.clone());
+        Ok(parts.chain(g.subs.iter().map(|s| s.info.clone())).collect())
     }
     fn open(&mut self, name: &str) -> Result<Box<dyn MtdPartition>> {
         let g = self.0.lock().unwrap();
+        if g.subs.iter().any(|s| s.info.name == name) {
+            return Err(HalError::Unsupported("the data of an added partition"));
+        }
         let (idx, p) = g
             .parts
             .iter()
@@ -513,56 +696,163 @@ impl Mtd for MemNand {
             info: p.info.clone(),
         }))
     }
-    fn ubi_volume(&mut self, name: &str) -> Result<Box<dyn UbiVolume>> {
-        let g = self.0.lock().unwrap();
-        let (idx, v) = g
-            .vols
+    fn add_partition(&mut self, parent: &str, name: &str, offset: u64, size: u64) -> Result<()> {
+        let mut g = self.0.lock().unwrap();
+        g.fault(Call::AddPartition)?;
+        let (idx, p) = g
+            .parts
             .iter()
             .enumerate()
-            .find(|(_, v)| v.info.name == name)
-            .filter(|_| g.ubi.as_ref().is_none_or(|u| u.attached))
-            .ok_or_else(|| HalError::Unavailable(format!("no UBI volume named {name}")))?;
+            .find(|(_, p)| p.info.name == parent)
+            .ok_or_else(|| HalError::Unavailable(format!("no MTD partition named {parent}")))?;
+        let block = u64::from(p.info.erase_size);
+        if size == 0
+            || !offset.is_multiple_of(block)
+            || !size.is_multiple_of(block)
+            || offset.checked_add(size).is_none_or(|end| end > p.info.size)
+        {
+            return Err(HalError::Invalid(format!(
+                "{name}: {size:#x} bytes at {offset:#x} in {parent}"
+            )));
+        }
+        let mut info = p.info.clone();
+        let used: HashSet<u32> = g
+            .parts
+            .iter()
+            .map(|p| &p.info)
+            .chain(g.subs.iter().map(|s| &s.info))
+            .map(|i| i.index)
+            .collect();
+        info.index = (0..).find(|i| !used.contains(i)).unwrap();
+        info.name = name.into();
+        info.size = size;
+        g.subs.push(Sub {
+            info,
+            parent: idx,
+            offset,
+        });
+        Ok(())
+    }
+    fn delete_partition(&mut self, parent: &str, name: &str) -> Result<()> {
+        let mut g = self.0.lock().unwrap();
+        g.fault(Call::DeletePartition)?;
+        let (_, idx, ..) = g.mtd(parent)?;
+        let i = g
+            .subs
+            .iter()
+            .position(|s| s.parent == idx && s.info.name == name)
+            .ok_or_else(|| HalError::Unavailable(format!("no MTD partition named {name}")))?;
+        let index = g.subs[i].info.index;
+        if g.ubis.iter().any(|u| u.attached == Some(index)) {
+            return Err(busy(format!("delete {name}")));
+        }
+        g.subs.remove(i);
+        Ok(())
+    }
+    fn ubi_volume(&mut self, name: &str) -> Result<Box<dyn UbiVolume>> {
+        let g = self.0.lock().unwrap();
+        let (ubi, v) = g.find_volume(name)?;
+        let info = g.ubis[ubi].vols[v].info.clone();
         Ok(Box::new(MemVol {
             nand: self.clone(),
-            idx,
-            info: v.info.clone(),
+            ubi,
+            info,
         }))
     }
     fn ubi_attach(&mut self, partition: &str) -> Result<()> {
+        self.ubi_attach_with(partition, 0)
+    }
+    fn ubi_attach_with(&mut self, partition: &str, vid_hdr_offset: u32) -> Result<()> {
         let mut guard = self.0.lock().unwrap();
         let g = &mut *guard;
-        let block = g.block as usize;
-        let u = g.ubi(partition)?.clone();
-        if u.attached {
+        let (index, part, offset, size) = g.mtd(partition)?;
+        if g.ubis.iter().any(|u| u.attached == Some(index)) {
             return Ok(());
         }
-        if !u.device {
-            let p = &g.parts[u.part];
-            let erased = p
-                .data
-                .chunks(block)
-                .zip(&p.bad)
-                .all(|(d, bad)| *bad || d.iter().all(|b| *b == 0xff));
-            if !erased {
-                return Err(HalError::io(
-                    format!("attach {partition}"),
-                    std::io::Error::other("no UBI device"),
-                ));
+        g.fault(Call::UbiAttach)?;
+        let vid = match vid_hdr_offset {
+            0 => g.page,
+            n => n,
+        };
+        let fail = |what: &str| {
+            Err(HalError::io(
+                format!("attach {partition}"),
+                io::Error::other(what),
+            ))
+        };
+        let here = |u: &Ubi| (u.part, u.offset, u.size) == (part, offset, size);
+        if let Some(u) = g.ubis.iter_mut().find(|u| u.device && here(u)) {
+            if u.vid_hdr_offset != vid {
+                return fail("another VID header offset");
             }
-            g.vols.clear();
+            u.attached = Some(index);
+            return Ok(());
         }
-        let u = g.ubi(partition)?;
-        (u.device, u.attached) = (true, true);
+        let end = offset + size;
+        let overlaps = g
+            .ubis
+            .iter()
+            .any(|u| u.device && u.part == part && u.offset < end && offset < u.offset + u.size);
+        let block = u64::from(g.block);
+        let p = &g.parts[part];
+        let blocks = (offset / block) as usize..(end / block) as usize;
+        let empty = vec![0xff; block as usize];
+        let erased = blocks
+            .clone()
+            .all(|b| p.bad[b] || p.data[b * block as usize..(b + 1) * block as usize] == empty);
+        if overlaps || !erased {
+            return fail("no UBI device");
+        }
+        match g.ubis.iter_mut().find(|u| here(u)) {
+            Some(u) => {
+                u.vols.clear();
+                (u.device, u.attached, u.vid_hdr_offset) = (true, Some(index), vid);
+            }
+            None => {
+                let good = blocks.filter(|&b| !p.bad[b]).count() as u64;
+                let page = u64::from(g.page);
+                let data_offset = (u64::from(vid) + UBI_VID_HDR_SIZE).div_ceil(page) * page;
+                g.ubis.push(Ubi {
+                    part,
+                    offset,
+                    size,
+                    device: true,
+                    attached: Some(index),
+                    vid_hdr_offset: vid,
+                    leb: block - data_offset,
+                    lebs: good.saturating_sub(UBI_RESERVED),
+                    vols: Vec::new(),
+                });
+            }
+        }
         Ok(())
     }
+    fn ubi_device(&mut self, partition: &str) -> Result<UbiDeviceInfo> {
+        let mut g = self.0.lock().unwrap();
+        let u = g.attached(partition)?;
+        let used: u64 = u.vols.iter().map(|v| v.info.size / u.leb).sum();
+        Ok(UbiDeviceInfo {
+            leb_size: u.leb as u32,
+            free_lebs: (u.lebs - used) as u32,
+        })
+    }
     fn ubi_detach(&mut self, partition: &str) -> Result<()> {
-        self.0.lock().unwrap().ubi(partition)?.attached = false;
+        let mut g = self.0.lock().unwrap();
+        let (index, ..) = g.mtd(partition)?;
+        let Some(i) = g.ubis.iter().position(|u| u.attached == Some(index)) else {
+            return Ok(());
+        };
+        g.fault(Call::UbiDetach)?;
+        if g.mounts.iter().any(|m| m.ubi == i) {
+            return Err(busy(format!("detach {partition}")));
+        }
+        g.ubis[i].attached = None;
         Ok(())
     }
     fn ubi_volumes(&mut self, partition: &str) -> Result<Vec<UbiVolumeInfo>> {
         let mut g = self.0.lock().unwrap();
-        g.attached(partition)?;
-        Ok(g.vols.iter().map(|v| v.info.clone()).collect())
+        let u = g.attached(partition)?;
+        Ok(u.vols.iter().map(|v| v.info.clone()).collect())
     }
     fn ubi_create_volume(
         &mut self,
@@ -573,41 +863,126 @@ impl Mtd for MemNand {
         is_static: bool,
     ) -> Result<()> {
         let mut g = self.0.lock().unwrap();
-        let (leb, lebs) = {
-            let u = g.attached(partition)?;
-            (u.leb, u.lebs)
-        };
-        if g.vols
+        g.fault(Call::CreateVolume)?;
+        let u = g.attached(partition)?;
+        if u.vols
             .iter()
             .any(|v| v.info.name == name || v.info.id == id)
         {
             return Err(HalError::Invalid(format!("volume {name} or {id} exists")));
         }
-        let free = lebs - g.vols.iter().map(|v| v.info.size / leb).sum::<u64>();
-        let want = size.map_or(free, |b| b.div_ceil(leb));
+        let free = u.lebs - u.vols.iter().map(|v| v.info.size / u.leb).sum::<u64>();
+        let want = size.map_or(free, |b| b.div_ceil(u.leb));
         if want == 0 || want > free {
             return Err(HalError::Invalid(format!(
                 "{want} LEBs for {name}; {free} free"
             )));
         }
-        g.vols.push(Vol {
-            info: UbiVolumeInfo {
-                id,
-                name: name.into(),
-                size: want * leb,
-                is_static,
-            },
-            data: Vec::new(),
-            pending: None,
+        let size = want * u.leb;
+        u.vols.push(Vol::new(UbiVolumeInfo {
+            id,
+            name: name.into(),
+            size,
+            is_static,
+        }));
+        Ok(())
+    }
+    fn ubifs_mount(
+        &mut self,
+        volume: &str,
+        dir: &Path,
+        options: &str,
+        version: Option<u32>,
+    ) -> Result<()> {
+        let mut guard = self.0.lock().unwrap();
+        let g = &mut *guard;
+        g.fault(Call::UbifsMount)?;
+        let what = || format!("mount {volume} at {}", dir.display());
+        let (ubi, v) = g.find_volume(volume)?;
+        let id = g.ubis[ubi].vols[v].info.id;
+        if g.mounts
+            .iter()
+            .any(|m| m.dir == dir || (m.ubi, m.vol) == (ubi, id))
+        {
+            return Err(busy(what()));
+        }
+        if std::fs::read_dir(dir)
+            .map_err(|e| HalError::io(what(), e))?
+            .next()
+            .is_some()
+        {
+            return Err(HalError::Invalid(format!("{} is not empty", dir.display())));
+        }
+        let vol = &mut g.ubis[ubi].vols[v];
+        if vol.fs.is_none() {
+            if vol.pending.is_some() || !vol.data.is_empty() {
+                return Err(HalError::io(what(), io::ErrorKind::InvalidInput.into()));
+            }
+            vol.fs = Some(Ubifs {
+                version: version.unwrap_or(UBIFS_FORMAT_VERSION),
+                options: options.into(),
+                files: BTreeMap::new(),
+            });
+        }
+        for (name, data) in &vol.fs.as_ref().unwrap().files {
+            std::fs::write(dir.join(name), data).map_err(|e| HalError::io(what(), e))?;
+        }
+        g.mounts.push(Mount {
+            dir: dir.into(),
+            ubi,
+            vol: id,
         });
+        Ok(())
+    }
+    fn ubifs_unmount(&mut self, dir: &Path) -> Result<()> {
+        let mut guard = self.0.lock().unwrap();
+        let g = &mut *guard;
+        g.fault(Call::UbifsUnmount)?;
+        let what = || format!("unmount {}", dir.display());
+        let i = g
+            .mounts
+            .iter()
+            .position(|m| m.dir == dir)
+            .ok_or_else(|| HalError::io(what(), io::ErrorKind::InvalidInput.into()))?;
+        let mut files = BTreeMap::new();
+        for entry in std::fs::read_dir(dir).map_err(|e| HalError::io(what(), e))? {
+            let path = entry.map_err(|e| HalError::io(what(), e))?.path();
+            let mut data = std::fs::read(&path).map_err(|e| HalError::io(what(), e))?;
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            if g.corrupt_files.contains(&name)
+                && let Some(b) = data.first_mut()
+            {
+                *b ^= 0x10;
+            }
+            files.insert(name, data);
+        }
+        for name in files.keys() {
+            std::fs::remove_file(dir.join(name)).map_err(|e| HalError::io(what(), e))?;
+        }
+        let m = g.mounts.remove(i);
+        let vol = g.ubis[m.ubi].vols.iter_mut().find(|v| v.info.id == m.vol);
+        vol.and_then(|v| v.fs.as_mut())
+            .expect("a mounted UBIFS")
+            .files = files;
         Ok(())
     }
 }
 
 struct MemVol {
     nand: MemNand,
-    idx: usize,
+    /// The UBI device's index.
+    ubi: usize,
     info: UbiVolumeInfo,
+}
+
+impl MemVol {
+    fn vol<'a>(&self, g: &'a mut Inner) -> Result<&'a mut Vol> {
+        g.ubis[self.ubi]
+            .vols
+            .iter_mut()
+            .find(|v| v.info.id == self.info.id)
+            .ok_or_else(|| HalError::Unavailable(format!("no UBI volume {}", self.info.name)))
+    }
 }
 
 impl UbiVolume for MemVol {
@@ -618,24 +993,27 @@ impl UbiVolume for MemVol {
     fn start_update(&mut self, len: u64) -> Result<()> {
         let mut g = self.nand.0.lock().unwrap();
         if g.step()? {
-            g.vols[self.idx].pending = Some(len);
+            self.vol(&mut g)?.pending = Some(len);
             return Err(off());
         }
         if len > self.info.size {
             return Err(HalError::Invalid(format!("{len} bytes do not fit")));
         }
-        let v = &mut g.vols[self.idx];
+        let v = self.vol(&mut g)?;
         v.data.clear();
+        v.fs = None;
         v.pending = (len > 0).then_some(len);
         Ok(())
     }
 
     fn write(&mut self, data: &[u8]) -> Result<()> {
-        let mut g = self.nand.0.lock().unwrap();
+        let mut guard = self.nand.0.lock().unwrap();
+        let g = &mut *guard;
         if g.step()? {
             return Err(off());
         }
-        let v = &mut g.vols[self.idx];
+        let corrupt = g.corrupt_updates.contains(&self.info.name);
+        let v = self.vol(g)?;
         let left = v
             .pending
             .ok_or_else(|| HalError::Invalid("no update is running".into()))?;
@@ -644,15 +1022,18 @@ impl UbiVolume for MemVol {
         }
         v.data.extend_from_slice(data);
         v.pending = Some(left - data.len() as u64).filter(|&n| n > 0);
+        if corrupt && v.pending.is_none() {
+            v.data[0] ^= 0x10;
+        }
         Ok(())
     }
 
     fn read(&mut self, offset: u64, buf: &mut [u8]) -> Result<()> {
-        let g = self.nand.0.lock().unwrap();
+        let mut g = self.nand.0.lock().unwrap();
         if g.dead {
             return Err(off());
         }
-        let v = &g.vols[self.idx];
+        let v = self.vol(&mut g)?;
         let end = offset as usize + buf.len();
         if v.pending.is_some() || end > v.data.len() {
             return Err(HalError::io("read", std::io::Error::other("unreadable")));
@@ -662,11 +1043,11 @@ impl UbiVolume for MemVol {
     }
 
     fn data_len(&mut self) -> Result<u64> {
-        let g = self.nand.0.lock().unwrap();
+        let mut g = self.nand.0.lock().unwrap();
         if g.dead {
             return Err(off());
         }
-        let v = &g.vols[self.idx];
+        let v = self.vol(&mut g)?;
         match (v.pending, v.info.is_static) {
             (Some(_), _) => Err(HalError::io("read", std::io::Error::other("unreadable"))),
             (None, true) => Ok(v.data.len() as u64),
@@ -706,8 +1087,10 @@ impl MtdPartition for MemPart {
         if g.parts[self.idx].bad[block] {
             return Err(HalError::BadBlock(offset));
         }
-        if let Some(u) = g.ubi.as_mut().filter(|u| u.part == self.idx) {
-            u.device = false;
+        for u in &mut g.ubis {
+            if u.part == self.idx && (u.offset..u.offset + u.size).contains(&offset) {
+                u.device = false;
+            }
         }
         if g.failing_erases.contains(&(self.info.name.clone(), block)) {
             return Err(HalError::io("erase", std::io::Error::other("erase failed")));
