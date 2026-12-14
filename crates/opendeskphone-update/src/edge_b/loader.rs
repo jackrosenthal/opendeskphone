@@ -362,7 +362,16 @@ fn commit(
     let mut n = 0;
     let record = |n| prep.front_record(n);
     if raw::complete(part, &image, 0, host)?
-        || raw::again(mtd, part, &image, &mut n, record, raw::first_wrong, host)?
+        || raw::again(
+            mtd,
+            part,
+            &image,
+            &mut n,
+            raw::PASSES,
+            record,
+            raw::first_wrong,
+            host,
+        )?
     {
         return Ok(Commit::Done);
     }

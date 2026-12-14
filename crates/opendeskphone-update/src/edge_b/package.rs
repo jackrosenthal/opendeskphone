@@ -13,9 +13,9 @@ use opendeskphone_state::UpdatePhase;
 use semver::Version;
 use sha2::{Digest, Sha256};
 
-use super::Running;
 use super::state::BootState;
 use super::ubi::{self, rootfs};
+use super::{LoaderHost, Running, repair};
 use crate::error::{Result, UpdateError};
 use crate::flash::{self, OnBlockFailure};
 use crate::install::Options;
@@ -82,10 +82,12 @@ struct Plan {
 /// Reads a package from `reader` and checks every image's size and
 /// SHA-256.  With `write`, a firmware package goes into the slot that
 /// [`target`] picks, which the boot state marks invalid first, and is read
-/// back; nothing commits the slot.  With `options.dry_run` too, the root
-/// file system is left out, and UBI is left alone.  `model` is the phone's
-/// model, as packages name it, which a package must name unless
-/// `options.allow_other_model`.
+/// back; nothing commits the slot.  Before that, block 0 is settled
+/// ([`repair::settle`]), which needs `host` under an unfinished write of
+/// mtd0.  With `options.dry_run` too, the root file system is left out,
+/// and UBI is left alone.  `model` is the phone's model, as packages name
+/// it, which a package must name unless `options.allow_other_model`.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn read(
     mtd: &mut dyn Mtd,
     running: &Running,
@@ -93,11 +95,13 @@ pub(crate) fn read(
     reader: impl Read,
     write: bool,
     options: &Options,
+    host: Option<&mut (dyn LoaderHost + '_)>,
     phase: &mut dyn FnMut(UpdatePhase),
 ) -> Result<Package> {
     let mut install = Install {
         mtd,
         running,
+        host: host.map(|h| h as &mut dyn LoaderHost),
         model,
         allow_other_model: options.allow_other_model,
         write,
@@ -370,6 +374,7 @@ fn role(image: &Image) -> Result<Role> {
 struct Install<'a, 'p> {
     mtd: &'a mut dyn Mtd,
     running: &'a Running,
+    host: Option<&'p mut dyn LoaderHost>,
     model: &'static str,
     allow_other_model: bool,
     write: bool,
@@ -417,8 +422,13 @@ impl Install<'_, '_> {
             return Ok(());
         }
         let mut state = BootState::open(self.mtd)?;
+        let slot = target(self.running, &state.env())?;
+        if self.write {
+            repair::settle(self.mtd, self.host.as_deref_mut(), self.dry_run)?;
+            // The settle can save the boot state.
+            state = BootState::open(self.mtd)?;
+        }
         let mut env = state.env();
-        let slot = target(self.running, &env)?;
         self.recovery = self.running.confirmed(&env);
         for image in &m.images {
             let (name, size) = (image.entry.as_str(), image.size);

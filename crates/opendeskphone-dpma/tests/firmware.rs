@@ -124,6 +124,7 @@ impl Rig {
             cmdline.to_string(),
             self.dir.clone(),
             self.store.clone(),
+            || {},
         )
     }
 
@@ -562,6 +563,7 @@ fn catch_reboots(store: &Store) -> Arc<Mutex<Vec<String>>> {
 mod edge_b {
     use super::*;
     use odp_edge_b_boot::image::uimage::{self, Header};
+    use odp_edge_b_boot::mtd0::sample::{flipped, loader};
     use odp_edge_b_boot::{Env, Slot, policy, store};
     use opendeskphone_hal::{Mtd, MtdFlash};
     use opendeskphone_ota::proto::{self, Version};
@@ -642,7 +644,8 @@ mod edge_b {
     }
 
     impl Phone {
-        /// A B10 running slot A, confirmed, which holds `images(1)`.
+        /// A B10 after the flip, running slot A, confirmed, which holds
+        /// `images(1)`.
         fn new() -> Phone {
             let mut nand = memnand::edge_b();
             let (kernel, rootfs) = images(1);
@@ -657,6 +660,7 @@ mod edge_b {
             let mut flash = MtdFlash(part.as_mut());
             let mut loaded = store::load(&mut flash);
             store::save(&mut flash, &mut loaded, &env).unwrap();
+            memnand::put_mtd0(&nand, &flipped(&[], &loader(70_001, 1)).0);
             let store = Store::new(Model::B10);
             let reboots = catch_reboots(&store);
             let dir = std::env::temp_dir().join(format!(
@@ -682,6 +686,7 @@ mod edge_b {
                 cmdline.into(),
                 self.dir.clone(),
                 self.store.clone(),
+                || {},
             )
         }
 
@@ -791,6 +796,39 @@ mod edge_b {
         );
         assert!(p.slot_b_untouched());
         assert!(p.reboots.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_stock_file_is_staged_for_the_return_to_stock() {
+        let p = Phone::new();
+        let file = memnand::stock_file();
+        p.net
+            .serve("http://pbx/b10.bin", Served::Body(file.clone()));
+        let installer = p.installer(GOOD_A);
+        let info = installer.peek(&mut &file[..]).await.unwrap();
+        assert_eq!(
+            (&info.model[..], &info.version[..]),
+            ("B10", "1.1.0 (Build: 6823)")
+        );
+        assert_eq!(
+            p.run(&installer, &config("http://pbx/b10.bin")).await,
+            Outcome::Installed(info.sum)
+        );
+        assert_eq!(p.nand.volume("rootfs_b"), Some(file.clone()));
+        let env = p.env();
+        let staged = std::str::from_utf8(env.get("odp_stock").unwrap()).unwrap();
+        assert!(
+            staged.starts_with(&format!("b {} ", file.len())),
+            "{staged}"
+        );
+        assert_eq!(env.get("odp_recovery"), Some(&b"1"[..]));
+        for _ in 0..100 {
+            if !p.reboots.lock().unwrap().is_empty() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(p.reboots.lock().unwrap().len(), 1);
     }
 
     #[tokio::test(flavor = "current_thread")]

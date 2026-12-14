@@ -23,6 +23,7 @@ use std::time::Duration;
 
 use odp_edge_b_boot::layout::{FACTORY, MFD_MODEL, MFD_MODEL_LEN};
 use odp_edge_b_boot::mtd0::Block0;
+use odp_edge_b_boot::store::Record;
 use opendeskphone_config::nvstore::ConfigStore;
 use opendeskphone_hal::phone::{PhoneMtd, PhoneWatchdog};
 use opendeskphone_hal::{Mtd, Watchdog};
@@ -142,7 +143,12 @@ fn main() {
                     Err(e) => log::error!("web: {e}"),
                 }
             };
-            tokio::join!(network(&store, net), beacon(&store, block0), web);
+            tokio::join!(
+                network(&store, net),
+                beacon(&store, block0),
+                web,
+                app.return_staged()
+            );
         };
         tokio::join!(watchdog(), rest);
     });
@@ -218,12 +224,17 @@ async fn network(store: &Store, cfg: NetConfig) {
 }
 
 /// Finishes a write of mtd0 that a restart cut, on a blocking thread while
-/// the runtime feeds the watchdog.  Returns what block 0 holds after.
+/// the runtime feeds the watchdog, and restarts into stock after a return
+/// to stock.  Returns what block 0 holds after.
 async fn repair(flash: Flash) -> Option<Block0> {
     let done = tokio::task::spawn_blocking(move || {
         let mut mtd = flash.lock().unwrap_or_else(|p| p.into_inner());
         let mut host = edge_b::ProcessHost::new(|| {});
         match edge_b::repair_mtd0(mtd.as_mut(), &mut host) {
+            Ok(edge_b::Repaired::Done(r @ Record::Return { .. })) => {
+                log::info!("finished {r:?} in mtd0, which a restart cut; restarting into stock");
+                app::restart()
+            }
             Ok(edge_b::Repaired::Done(r)) => {
                 log::info!("finished {r:?} in mtd0, which a restart cut")
             }

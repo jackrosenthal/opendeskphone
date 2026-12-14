@@ -1,5 +1,5 @@
 //! The LCD: the model and version, the phone's address, and the install's
-//! progress.
+//! progress, or why the install failed.
 
 use std::time::Duration;
 
@@ -42,11 +42,15 @@ fn run(store: &Store, dry_run: bool) -> Result<(), HalError> {
         let title = title.inset_xy(th.title_pad, 0);
         let font = th.font(Font::Title);
         canvas.text_in(font, title, "Recovery", th.title_fg, HAlign::Left);
-        let body = body.inset_xy(th.pad, 0);
-        for (i, line) in lines(store, dry_run).iter().enumerate() {
-            let r = IRect::new(body.x, body.y + i as i32 * th.line_h, body.w, th.line_h);
+        let mut body = body.inset_xy(th.pad, 0);
+        let (head, status) = lines(store, dry_run);
+        for line in &head {
+            let (r, rest) = body.split_top(th.line_h);
             canvas.text_in(th.font(Font::Normal), r, line, th.fg, HAlign::Left);
+            body = rest;
         }
+        let font = th.font(Font::Normal);
+        canvas.text_wrapped(font, body, &status, th.fg, HAlign::Left, th.line_h);
         canvas.present(&mut display, Screen::Main)?;
         if !powered {
             display.set_power(Screen::Main, true)?;
@@ -56,7 +60,8 @@ fn run(store: &Store, dry_run: bool) -> Result<(), HalError> {
     }
 }
 
-fn lines(store: &Store, dry_run: bool) -> Vec<String> {
+/// The lines above the install's status, and the status.
+fn lines(store: &Store, dry_run: bool) -> (Vec<String>, String) {
     let system = store.get::<System>();
     let network = store.get::<Network>();
     let address = match network.ipv4.address {
@@ -76,13 +81,12 @@ fn lines(store: &Store, dry_run: bool) -> Vec<String> {
         UpdatePhase::Complete => "Installed".into(),
         UpdatePhase::Failed(e) => format!("Failed: {e}"),
     };
-    let mut lines = vec![
+    let mut head = vec![
         format!("{} {}", system.model, system.version.dotted()),
         address,
-        status,
     ];
     if dry_run {
-        lines.push("Dry run".into());
+        head.push("Dry run".into());
     }
-    lines
+    (head, status)
 }

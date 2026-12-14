@@ -33,22 +33,37 @@ fn edge_b_checksum(image: &edge_b::SlotImage) -> Result<ImageChecksum, String> {
     })
 }
 
+/// An Edge B stock firmware file in the terms of [`ImageChecksum`]: the
+/// first eight bytes of its header's MD5, big-endian, as the CRCs, and the
+/// file's size as both sizes.
+fn stock_checksum(file: &edge_b::StockInfo) -> ImageChecksum {
+    let word = |at: usize| u32::from_be_bytes(file.md5[at..at + 4].try_into().unwrap());
+    ImageChecksum {
+        kernel_crc: word(0),
+        kernel_size: file.size,
+        rootfs_crc: word(4),
+        rootfs_size: file.size,
+    }
+}
+
 /// What [`dpma_proto::firmware::Image::read`] reads of an `.eff` file, a
 /// D80's included.
 const PEEK_LEN: usize = 676 + 512;
 
 /// What is read of an Edge B's image: room for a firmware package's
-/// manifest.
+/// manifest, and a stock firmware file's header.
 const EDGE_B_PEEK_LEN: usize = 4096;
 
 /// Installs through the updater: into the bank or Edge B slot that is not
-/// running, with a trial boot, or on a D80 for its recovery.
+/// running, with a trial boot, or for the recovery: a D80's image, and an
+/// Edge B's stock firmware file, which returns the phone to stock.
 pub struct MtdInstaller {
     mtd: Arc<Mutex<Box<dyn Mtd>>>,
     model: Model,
     cmdline: String,
     own_dir: PathBuf,
     store: Store,
+    feed_watchdog: fn(),
     /// The running Edge B slot's image, once read: a slot does not change
     /// while it runs.
     slot_image: tokio::sync::OnceCell<ImageChecksum>,
@@ -56,14 +71,16 @@ pub struct MtdInstaller {
 
 impl MtdInstaller {
     /// `cmdline` is the kernel command line (`/proc/cmdline`), which tells
-    /// the running bank or slot, and `own_dir` is `/nvdata/opendeskphone`,
-    /// where the trial-boot record lives.
+    /// the running bank or slot; `own_dir` is `/nvdata/opendeskphone`,
+    /// where the trial-boot record lives; and `feed_watchdog` feeds the
+    /// watchdog while an Edge B writes mtd0.
     pub fn new(
         mtd: Arc<Mutex<Box<dyn Mtd>>>,
         model: Model,
         cmdline: String,
         own_dir: PathBuf,
         store: Store,
+        feed_watchdog: fn(),
     ) -> Self {
         MtdInstaller {
             mtd,
@@ -71,6 +88,7 @@ impl MtdInstaller {
             cmdline,
             own_dir,
             store,
+            feed_watchdog,
             slot_image: tokio::sync::OnceCell::new(),
         }
     }
@@ -126,10 +144,21 @@ impl MtdInstaller {
         self.slot_image.get_or_try_init(read).await.copied()
     }
 
-    /// What the start of an Edge B firmware package says.
+    /// What the start of an Edge B firmware package or stock firmware
+    /// file says.
     fn edge_b_peek(&self, head: &[u8]) -> Result<ImageInfo, String> {
-        let p = edge_b::package_info(head).map_err(|e| e.to_string())?;
         let phone = self.model.name();
+        if edge_b::is_stock_file(head) {
+            let file = edge_b::stock_info(head).map_err(|e| e.to_string())?;
+            return Ok(ImageInfo {
+                // A stock file names no model: the updater compares the
+                // file's preloader with the phone's.
+                model: phone.into(),
+                sum: stock_checksum(&file),
+                version: file.version,
+            });
+        }
+        let p = edge_b::package_info(head).map_err(|e| e.to_string())?;
         Ok(ImageInfo {
             // A package names every model it installs on.
             model: match p.models.iter().any(|m| m == phone) {
@@ -173,12 +202,13 @@ impl FirmwareInstaller for MtdInstaller {
 
     async fn install<R: Read>(&self, image: &mut R) -> Result<String, InstallError> {
         let (pipe, reader) = pipe();
-        let (mtd, model, cmdline, own_dir, store) = (
+        let (mtd, model, cmdline, own_dir, store, feed_watchdog) = (
             self.mtd.clone(),
             self.model,
             self.cmdline.clone(),
             self.own_dir.clone(),
             self.store.clone(),
+            self.feed_watchdog,
         );
         // The download goes straight into the spare bank, one erase block
         // at a time (or a D80's nvdata); the updater records the trial when
@@ -189,6 +219,7 @@ impl FirmwareInstaller for MtdInstaller {
                 .map_err(|_| InstallError::Failed("flash lock poisoned".into()))?;
             Updater::new(mtd.as_mut(), model, &cmdline, &own_dir)
                 .store(store)
+                .watchdog(feed_watchdog)
                 .install_eff(reader)
                 .map_err(|e| match e {
                     UpdateError::WrongModel { .. } => InstallError::Refused(e.to_string()),

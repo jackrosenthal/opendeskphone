@@ -21,8 +21,10 @@
 //! is in the metadata at the start of the image's package.  An Edge B
 //! slot's kernel and root file system are known by their SHA-256s: the
 //! running side is read from the running slot once, and the provisioned
-//! side is in the manifest at the start of the package.  The version
-//! string is shown and logged only.
+//! side is in the manifest at the start of the package.  An Edge B stock
+//! firmware file, which returns the phone to stock, is known by its
+//! header's MD5 and its size.  The version string is shown and logged
+//! only.
 //!
 //! When a checksum cannot be obtained there is no update: it is logged and
 //! looked at again at the next check.  An image that failed to install, or

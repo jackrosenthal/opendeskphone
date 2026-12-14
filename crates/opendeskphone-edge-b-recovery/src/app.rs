@@ -1,6 +1,6 @@
 //! What the web server asks of the recovery: firmware uploads go into a
-//! slot as they arrive and are committed when the user installs them.
-//! Settings are read-only.
+//! slot as they arrive, or a stock firmware file into memory, and are
+//! committed when the user installs them.  Settings are read-only.
 
 use std::cell::RefCell;
 use std::path::Path;
@@ -57,13 +57,35 @@ impl Recovery {
         };
         tokio::task::spawn_blocking(move || {
             let mut mtd = flash.lock().unwrap_or_else(|p| p.into_inner());
+            // The runtime feeds the watchdog while the updater runs here.
             let mut updater = Updater::new(mtd.as_mut(), model, &cmdline, Path::new(OWN_DIR))
                 .options(options)
-                .store(store);
+                .store(store)
+                .watchdog(|| {});
             f(&mut updater)
         })
         .await
         .map_err(|e| Error::new(Code::Internal, format!("the updater failed: {e}")))
+    }
+
+    /// Returns the phone to stock with the stock firmware file that a slot
+    /// staged, if any, and restarts into stock.
+    pub async fn return_staged(&self) {
+        // Restarting while the flash is held keeps a waiting upload from
+        // writing over stock's UBI.
+        let returned = self
+            .update(false, |u| match u.return_staged() {
+                Ok(Some(version)) => {
+                    log::info!("returned to stock {version}; restarting into stock");
+                    restart()
+                }
+                Ok(None) => Ok(()),
+                Err(e) => Err(e.to_string()),
+            })
+            .await;
+        if let Ok(Err(e)) | Err(Error { message: e, .. }) = returned {
+            log::error!("the return to stock: {e}");
+        }
     }
 
     async fn flash<R: Send + 'static>(

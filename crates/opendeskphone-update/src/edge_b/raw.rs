@@ -17,6 +17,9 @@ use crate::error::{Result, UpdateError};
 /// programs of a page that may follow its first before an erase.
 pub(crate) const TRIES: usize = 3;
 
+/// [`TRIES`] as a count of passes.
+pub(crate) const PASSES: u8 = TRIES as u8;
+
 pub(crate) fn open(mtd: &mut dyn Mtd) -> Result<Box<dyn MtdPartition>> {
     let part = mtd.open(LOADER.name)?;
     let i = part.info();
@@ -154,19 +157,21 @@ pub(crate) fn complete(
 }
 
 /// Programs `image` again from the page `from` picks of three reads, up
-/// to [`TRIES`] passes after the first in all, each after raising `n` in
+/// to `passes` passes after the first in all, each after raising `n` in
 /// the record `record` makes.  Stops when the block holds the image, or
 /// when `from` picks no page.  Returns whether the block holds the image.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn again(
     mtd: &mut dyn Mtd,
     part: &mut dyn MtdPartition,
     image: &Image,
     n: &mut u8,
+    passes: u8,
     record: impl Fn(u8) -> Record,
     from: impl Fn(&[Vec<Page>], &Image) -> Option<usize>,
     host: &mut dyn LoaderHost,
 ) -> Result<bool> {
-    while usize::from(*n) < TRIES {
+    while *n < passes {
         let Some(page) = from(&reads(part, image)?, image) else {
             return Ok(false);
         };

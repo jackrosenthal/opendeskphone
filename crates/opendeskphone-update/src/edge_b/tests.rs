@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use odp_edge_b_boot::image::uimage::{self, HEADER_LEN, Header};
 use odp_edge_b_boot::layout::{
-    BLOCK, BOOTENV, KERNEL_A, LOADER, MTD0_BLOCKS, PAGE, Placement, RECOVERY, UBI, UBI_LEB,
+    BLOCK, BOOTENV, KERNEL_A, LOADER, PAGE, Placement, RECOVERY, UBI, UBI_LEB,
 };
 use odp_edge_b_boot::mtd0::sample;
 use odp_edge_b_boot::scan::{self, PAGES_PER_BLOCK, Snapshot, State};
@@ -18,8 +18,8 @@ use opendeskphone_ota::{Input, Target as OtaTarget};
 use opendeskphone_state::Model;
 
 use super::*;
-use crate::install::{Options, Target, Updater};
-use crate::memnand::{self, MemNand};
+use crate::install::{Installed, Options, Target, Updater};
+use crate::memnand::{self, MemNand, put_mtd0, stock_file};
 use opendeskphone_hal::MtdFlash;
 
 const GOOD_A: &str = "root=/dev/ubiblock0_0 odp.slot=a odp.boot=good odp.loader=3.3.0";
@@ -135,13 +135,19 @@ fn get_env(nand: &mut MemNand) -> Env {
     store::load(&mut MtdFlash(part.as_mut())).env.unwrap()
 }
 
-/// A B10 running slot A, confirmed, with slot B holding 3.2.0.
+/// A B10 after the flip, running slot A, confirmed, with slot B holding
+/// 3.2.0.
 fn phone() -> MemNand {
-    let mut nand = memnand::edge_b();
+    phone_on(memnand::edge_b())
+}
+
+/// [`phone`] on `nand`.
+fn phone_on(mut nand: MemNand) -> MemNand {
     put_env(
         &mut nand,
         &env(&[("odp_slot", "a"), ("odp_a", "3.3.0"), ("odp_b", "3.2.0")]),
     );
+    put_mtd0(&nand, &sample::flipped(&[], &old()).0);
     nand
 }
 
@@ -673,25 +679,6 @@ fn new() -> Vec<u8> {
     sample::loader(60_003, 3)
 }
 
-/// Puts `flash` in `nand`'s mtd0, and in the boot state the bad blocks
-/// that the migration placed the copies from.
-fn put_mtd0(nand: &MemNand, flash: &Snapshot) {
-    for (n, page) in flash.pages().iter().enumerate() {
-        nand.set_raw_page(LOADER.name, n, &page.0);
-    }
-    for b in 0..MTD0_BLOCKS {
-        if flash.block(b)[0].bad_mark() {
-            nand.set_bad(LOADER.name, b as usize);
-        }
-    }
-    if let Some(p) = flash.placement() {
-        let mut nand = nand.clone();
-        let mut e = get_env(&mut nand);
-        store::set_bad(&mut e, p.bad).unwrap();
-        put_env(&mut nand, &e);
-    }
-}
-
 /// The records that the boot state's saves among `ops` hold, in order.
 fn records(ops: &[NandOp]) -> Vec<Option<Record>> {
     ops.iter()
@@ -862,6 +849,17 @@ fn back(bad: &[u32]) -> (MemNand, Placement) {
     write_loader(&mut nand, &mid(), &mut Host::default()).unwrap();
     assert_eq!(loaded(&nand), (State::Back, mid()));
     (nand, p)
+}
+
+/// The `return` record for stock U-Boot of [`sample::stock_loader`].
+fn stock_return(n: u8) -> Record {
+    let l = odp_edge_b_boot::layout::STOCK_LOADER;
+    Record::Return {
+        size: l.size,
+        addr: mtd0::LOAD_ADDR,
+        crc: l.crc,
+        n,
+    }
 }
 
 fn with_record(nand: &mut MemNand, record: Record) {
@@ -1068,81 +1066,319 @@ fn a_commit_that_does_not_read_back() {
     assert_eq!(Record::get(&get_env(&mut nand)), Some(Some(Record::Back)));
 }
 
+/// The stock U-Boot sizes of the public stock files.
+const UBOOT_SIZES: [usize; 2] = [441_116, 441_640];
+
+/// A stock U-Boot of `len` bytes, and the boot part's load fields for it.
+fn uboot(len: usize) -> (Vec<u8>, mtd0::Load) {
+    let u = sample::loader(len, 9);
+    let crc = crc::Crc::<u32>::new(&crc::CRC_32_JAMCRC).checksum(&u);
+    let load = mtd0::Load {
+        size: len as u32,
+        addr: mtd0::LOAD_ADDR,
+        crc,
+    };
+    (u, load)
+}
+
+/// The return to stock with `uboot`, whose step writing stock's UBI
+/// devices sets `ubi`.
+fn return_to_stock(
+    nand: &mut MemNand,
+    (uboot, load): &(Vec<u8>, mtd0::Load),
+    host: &mut dyn LoaderHost,
+    ubi: &std::cell::Cell<bool>,
+) -> crate::Result<()> {
+    let stock = restore::Stock { uboot, load: *load };
+    let write = |_: &mut dyn Mtd, _: &mut dyn FnMut(UpdatePhase)| {
+        ubi.set(true);
+        Ok(())
+    };
+    restore::restore_stock(nand, &stock, write, host, &mut |_| {})
+}
+
+/// Stock U-Boot's environment in `nand`; `None` when it fails its CRC.
+fn stock_env(nand: &mut MemNand) -> Option<ubootenv::Vars> {
+    let mut part = nand.open(odp_edge_b_boot::layout::RESERVED.name).unwrap();
+    ubootenv::parse(&ubootenv::read(part.as_mut()).unwrap())
+}
+
+fn stock_var(vars: &ubootenv::Vars, key: &str) -> Option<String> {
+    vars.iter()
+        .find(|(k, _)| k == key.as_bytes())
+        .map(|(_, v)| String::from_utf8(v.clone()).unwrap())
+}
+
+/// A firmware version record that stock U-Boot takes.
+fn fwvi_record() -> Vec<u8> {
+    use md5::{Digest, Md5};
+    let mut r: Vec<u8> = (0..0x400u32).map(|i| (i % 7) as u8).collect();
+    r[0x28..0x38].fill(0);
+    let md5 = Md5::digest(&r);
+    r[0x28..0x38].copy_from_slice(&md5);
+    r
+}
+
+fn put_fwvi_record(nand: &mut MemNand, block: u64) {
+    let mut part = nand.open(odp_edge_b_boot::layout::FWVI.name).unwrap();
+    part.write(block * u64::from(BLOCK), &fwvi_record())
+        .unwrap();
+}
+
 #[test]
-fn the_return_to_stock_points_page_32_at_stock_after_the_copies() {
-    let stock = sample::stock_loader();
-    let page_32 = scan::Op::Program {
-        page: 32,
-        data: Vec::new(),
-    }
-    .pages()
-    .start;
-    for (bad, first) in [(&[][..], 8), (&[5], 9), (&[8], 9)] {
-        for from_back in [false, true] {
-            let what = format!("{bad:?} from back: {from_back}");
-            let (mut nand, p) = match from_back {
-                true => back(bad),
-                false => front(bad),
-            };
-            let was = loaded(&nand).1;
-            let (ops, exposed) = cuts(&mut nand, &[&was, &stock], |n| {
-                restore_stock(n, &stock, &mut Host::default()).unwrap()
-            });
-            let after = mtd0_of(&nand);
-            let h0s = after.block(0)[page_32 as usize].read();
-            let h = mtd0::Header::parse(&h0s.data);
-            assert_eq!(h.load_offset, p.stock * BLOCK - 0x1_0000, "{what}");
-            assert_eq!(
-                blocks(&ops).into_iter().find(|&b| b > 0),
-                Some(first),
-                "{what}"
-            );
-            let boot = scan::boot(&after);
-            assert_eq!(
-                boot.loaded().map(|(step, _)| step),
-                Some(0x1_0000),
-                "{what}"
-            );
-            assert_eq!(loaded(&nand), (State::Stock, stock.clone()), "{what}");
-            let program = did(&ops).iter().position(|d| *d == Did::Program(page_32));
-            assert_eq!(exposed, Vec::from_iter(program), "{what}");
-            assert_eq!(Record::get(&get_env(&mut nand)), None, "{what}");
+fn the_return_to_stock_points_page_32_at_the_files_u_boot_after_the_copies() {
+    for len in UBOOT_SIZES {
+        let stock = uboot(len);
+        for (bad, first) in [(&[][..], 8), (&[5], 9), (&[8], 9)] {
+            for from_back in [false, true] {
+                let what = format!("{len} bytes, {bad:?} from back: {from_back}");
+                let (mut nand, p) = match from_back {
+                    true => back(bad),
+                    false => front(bad),
+                };
+                {
+                    let mut part = nand.open(odp_edge_b_boot::layout::RESERVED.name).unwrap();
+                    let vars = vec![(b"ethaddr".to_vec(), b"00:04:f2:00:00:01".to_vec())];
+                    ubootenv::save(part.as_mut(), &vars).unwrap();
+                }
+                put_fwvi_record(&mut nand, 0);
+                let was = loaded(&nand).1;
+                let ubi = std::cell::Cell::new(false);
+                let (ops, exposed) = cuts(&mut nand, &[&was, &stock.0], |n| {
+                    return_to_stock(n, &stock, &mut Host::default(), &ubi).unwrap()
+                });
+                let after = mtd0_of(&nand);
+                let h0s = after.block(0)[32].read().data;
+                let h = mtd0::Header::parse(&h0s);
+                assert_eq!(h.load_offset, p.stock * BLOCK - 0x1_0000, "{what}");
+                assert_eq!(
+                    blocks(&ops).into_iter().find(|&b| b > 0),
+                    Some(first),
+                    "{what}"
+                );
+                assert_eq!(
+                    scan::boot(&after).loaded().map(|(step, _)| step),
+                    Some(0x1_0000),
+                    "{what}"
+                );
+                assert_eq!(loaded(&nand), (State::Stock, stock.0.clone()), "{what}");
+                let program = did(&ops).iter().position(|d| *d == Did::Program(32));
+                assert_eq!(exposed, Vec::from_iter(program), "{what}");
+                assert_eq!(Record::get(&get_env(&mut nand)), None, "{what}");
+
+                // The one-shot programs page 32 from a page that holds H0s.
+                let vars = stock_env(&mut nand).unwrap();
+                assert_eq!(
+                    stock_var(&vars, "ethaddr").as_deref(),
+                    Some("00:04:f2:00:00:01")
+                );
+                assert_eq!(stock_var(&vars, "odp_runs"), None, "{what}");
+                assert_eq!(stock_var(&vars, "odp_filled").as_deref(), Some("1"));
+                assert_eq!(
+                    stock_var(&vars, "bootcmd").as_deref(),
+                    Some("env default bootcmd; if saveenv; then run odp_p32; fi; run linux_boot")
+                );
+                let one_shot = stock_var(&vars, "odp_p32").unwrap();
+                let words: Vec<&str> = one_shot.split(' ').collect();
+                let copy = u32::from_str_radix(words[3].trim_start_matches("0x"), 16).unwrap();
+                let crc = crc::Crc::<u32>::new(&crc::CRC_32_ISO_HDLC).checksum(&h0s);
+                assert_eq!(
+                    one_shot,
+                    format!(
+                        "nand read 0xcc000000 {copy:#x} 0x800 && crc32 0xcc000000 0x800 0xcc000800 \
+                         && itest.l *0xcc000800 == {crc:#010x} && nand write 0xcc000000 0x10000 0x800"
+                    ),
+                    "{what}"
+                );
+                assert_ne!(copy % 0x1_0000, 0, "{what}");
+                assert_eq!(
+                    after.pages()[(copy / PAGE) as usize].read().data,
+                    h0s,
+                    "{what}"
+                );
+                if bad.is_empty() {
+                    assert_eq!(copy, 0x16_c000, "{what}");
+                }
+
+                let env = get_env(&mut nand);
+                assert_eq!(env.get("odp_a"), None, "{what}");
+                assert_eq!(env.get("odp_b"), None, "{what}");
+                assert!(ubi.get(), "{what}");
+                let fwvi = nand.contents(odp_edge_b_boot::layout::FWVI.name);
+                assert!(fwvi.iter().all(|&b| b == 0xff), "{what}");
+            }
         }
     }
+}
 
-    // Block 0 erased, or H0's page 1 failing ECC: a later migration's
-    // first phase would erase block 4, the only header block the boot ROM
-    // passes.
-    let spoils: [fn(&mut Snapshot); 2] = [
-        |f| f.erase(0),
-        |f| {
-            let mut page = f.pages()[1].clone();
-            (0..5).for_each(|i| page.0[i * 50] ^= 1);
-            f.set(1, page);
-        },
-    ];
-    for spoil in spoils {
-        let (mut nand, _) = front(&[]);
-        let mut f = mtd0_of(&nand);
-        spoil(&mut f);
-        put_mtd0(&nand, &f);
-        let before = nand.snapshot();
-        let e = restore_stock(&mut nand, &stock, &mut Host::default()).unwrap_err();
-        assert!(matches!(e, UpdateError::Refused(_)), "{e}");
-        assert!(nand.snapshot() == before);
-    }
-
-    // Page 32 never reads back: block 0 gets H0 again, and the loader's
-    // copy boots.
+#[test]
+fn a_return_over_a_lost_stock_environment_saves_the_default() {
     let (mut nand, _) = front(&[]);
-    nand.weak_programs(LOADER.name, page_32 as usize, 2, 1, 4);
-    let e = restore_stock(&mut nand, &stock, &mut Host::default()).unwrap_err();
+    let ubi = std::cell::Cell::new(false);
+    return_to_stock(
+        &mut nand,
+        &uboot(UBOOT_SIZES[1]),
+        &mut Host::default(),
+        &ubi,
+    )
+    .unwrap();
+    let vars = stock_env(&mut nand).unwrap();
+    assert_eq!(
+        vars[0],
+        (b"sdramtype".to_vec(), b"sdramtype=2x32m".to_vec())
+    );
+    assert_eq!(stock_var(&vars, "odp_runs").as_deref(), Some("2"));
+    assert_eq!(stock_var(&vars, "odp_filled").as_deref(), Some("1"));
+    assert!(stock_var(&vars, "odp_p32").is_some());
+    assert_eq!(vars.len(), ubootenv::DEFAULT.len() + 3);
+}
+
+#[test]
+fn the_return_writes_h0_into_block_0_first_when_block_0_needs_it() {
+    let stock = uboot(UBOOT_SIZES[0]);
+    // Block 0 erased, as phase 2's last resort leaves the block.
+    let (mut nand, _) = front(&[]);
+    let mut f = mtd0_of(&nand);
+    f.erase(0);
+    put_mtd0(&nand, &f);
+    let ubi = std::cell::Cell::new(false);
+    nand.record_ops();
+    let (ops, _) = cuts(&mut nand, &[&old(), &stock.0], |n| {
+        return_to_stock(n, &stock, &mut Host::default(), &ubi).unwrap()
+    });
+    assert_eq!(did(&ops)[..2], [Did::Erase(0), Did::Program(0)]);
+    assert_eq!(loaded(&nand), (State::Stock, stock.0.clone()));
+
+    // Page 32 holding a 0 bit: the `flip` repair's erase and write first.
+    let (mut nand, _) = front(&[]);
+    let mut f = mtd0_of(&nand);
+    let mut page = [0xff; PAGE as usize];
+    page[100] = 0xfe;
+    f.program(32, &page);
+    put_mtd0(&nand, &f);
+    nand.record_ops();
+    let (ops, _) = cuts(&mut nand, &[&old(), &stock.0], |n| {
+        return_to_stock(n, &stock, &mut Host::default(), &ubi).unwrap()
+    });
+    assert_eq!(did(&ops)[..2], [Did::Erase(0), Did::Program(0)]);
+    assert_eq!(loaded(&nand), (State::Stock, stock.0.clone()));
+}
+
+#[test]
+fn a_page_32_that_an_erase_leaves_programmed_refuses_later_returns_without_the_erase() {
+    let stock = uboot(UBOOT_SIZES[0]);
+    let (mut nand, _) = front(&[]);
+    let mut f = mtd0_of(&nand);
+    let mut page = [0xff; PAGE as usize];
+    page[100] = 0xfe;
+    f.program(32, &page);
+    put_mtd0(&nand, &f);
+    nand.stuck_erases(LOADER.name, 32, 3);
+    let ubi = std::cell::Cell::new(false);
+    nand.record_ops();
+    let e = return_to_stock(&mut nand, &stock, &mut Host::default(), &ubi).unwrap_err();
     assert!(matches!(e, UpdateError::Verify(_)), "{e}");
+    assert_eq!(did(&mtd0_ops(nand.take_ops())), [Did::Erase(0); 3]);
+    let env = get_env(&mut nand);
+    assert!(env.get(store::PAGE32).is_some());
+    assert_eq!(Record::get(&env), None);
+    assert!(!ubi.get());
+
+    // A later return: refused before any write.
+    let before = nand.snapshot();
+    let e = return_to_stock(&mut nand, &stock, &mut Host::default(), &ubi).unwrap_err();
+    assert!(matches!(e, UpdateError::Refused(_)), "{e}");
+    assert!(nand.snapshot() == before);
+}
+
+#[test]
+fn a_refused_return_leaves_the_flash_alone() {
+    // H0's page 1 failing ECC: block 0 holds neither H0 nor erased bytes.
+    let (mut nand, _) = front(&[]);
+    let mut f = mtd0_of(&nand);
+    let mut page = f.pages()[1].clone();
+    (0..5).for_each(|i| page.0[i * 50] ^= 1);
+    f.set(1, page);
+    put_mtd0(&nand, &f);
+    put_fwvi_record(&mut nand, 0);
+    let before = nand.snapshot();
+    let ubi = std::cell::Cell::new(false);
+    let e = return_to_stock(
+        &mut nand,
+        &uboot(UBOOT_SIZES[0]),
+        &mut Host::default(),
+        &ubi,
+    )
+    .unwrap_err();
+    assert!(matches!(e, UpdateError::Refused(_)), "{e}");
+    assert!(nand.snapshot() == before);
+    assert!(!ubi.get());
+}
+
+#[test]
+fn page_32_takes_two_programs_again_before_the_return_stops() {
+    let stock = uboot(UBOOT_SIZES[1]);
+    let ret = |n| Record::Return {
+        size: stock.1.size,
+        addr: stock.1.addr,
+        crc: stock.1.crc,
+        n,
+    };
+    let ubi = std::cell::Cell::new(false);
+    // Byte 2 of H0s holds a 0 bit, which each weak program leaves at 1.
+    // The first save, of no record, removes the slots.
+    let (mut nand, _) = front(&[]);
+    nand.weak_programs(LOADER.name, 32, 2, 1, 2);
+    nand.record_ops();
+    return_to_stock(&mut nand, &stock, &mut Host::default(), &ubi).unwrap();
+    assert_eq!(
+        records(&nand.take_ops()),
+        [None, Some(ret(0)), Some(ret(1)), Some(ret(2)), None]
+    );
+    assert_eq!(loaded(&nand), (State::Stock, stock.0.clone()));
+
+    let (mut nand, _) = front(&[]);
+    nand.weak_programs(LOADER.name, 32, 2, 1, 3);
+    nand.record_ops();
+    let e = return_to_stock(&mut nand, &stock, &mut Host::default(), &ubi).unwrap_err();
+    assert!(matches!(e, UpdateError::Verify(_)), "{e}");
+    assert_eq!(
+        records(&nand.take_ops()),
+        [
+            None,
+            Some(ret(0)),
+            Some(ret(1)),
+            Some(ret(2)),
+            Some(Record::Flip { n: 0 }),
+            None
+        ]
+    );
     let after = mtd0_of(&nand);
     assert_eq!(after.block0(), mtd0::Block0::H0);
-    assert!(after.block(0)[page_32 as usize].is_erased());
+    assert!(after.block(0)[32].is_erased());
     assert_eq!(loaded(&nand), (State::Front, old()));
-    assert_eq!(Record::get(&get_env(&mut nand)), None);
+}
+
+#[test]
+fn the_fwvi_erase_stops_only_on_a_record_stock_u_boot_takes() {
+    use odp_edge_b_boot::layout::FWVI;
+    let mut nand = memnand::edge_b();
+    put_fwvi_record(&mut nand, 0);
+    put_fwvi_record(&mut nand, 2);
+    nand.set_bad(FWVI.name, 3);
+    restore::erase_fwvi(&mut nand, &mut Host::default()).unwrap();
+    let fwvi = nand.contents(FWVI.name);
+    assert!(fwvi[..3 * BLOCK as usize].iter().all(|&b| b == 0xff));
+
+    // A block that does not erase: a record stops the return, other bytes
+    // do not.
+    for (record, stops) in [(fwvi_record(), true), (vec![0x55; 0x400], false)] {
+        let mut nand = memnand::edge_b();
+        nand.open(FWVI.name).unwrap().write(0, &record).unwrap();
+        nand.fail_erases(FWVI.name, 0);
+        let r = restore::erase_fwvi(&mut nand, &mut Host::default());
+        assert_eq!(r.is_err(), stops, "{r:?}");
+    }
 }
 
 /// `flash` with a copy of `loader`, front or back, from the header of the
@@ -1366,21 +1602,21 @@ fn the_repair_finishes_each_sequence() {
         ),
         case(
             "return, erased",
-            Record::Return { n: 0 },
+            stock_return(0),
             &return_erased,
             programs(None, 32..33),
             &stock_boots,
         ),
         case(
             "return, written",
-            Record::Return { n: 0 },
+            stock_return(0),
             &returned,
             programs(None, 32..33),
             &stock_boots,
         ),
         case(
             "return, torn",
-            Record::Return { n: 1 },
+            stock_return(1),
             &return_torn,
             programs(None, 32..33),
             &stock_boots,
@@ -1388,13 +1624,13 @@ fn the_repair_finishes_each_sequence() {
     ];
     for (what, flash, n) in [
         ("return, other bytes", &return_other, 0),
-        ("return, 3 programs", &returned, 3),
+        ("return, 2 programs", &returned, 2),
     ] {
         cases.push(RepairCase {
             stops: true,
             ..case(
                 what,
-                Record::Return { n },
+                stock_return(n),
                 flash,
                 programs(Some(0), h0_pages.clone()),
                 &front_boots,
@@ -1480,12 +1716,95 @@ fn a_repair_programs_nothing_into_a_block_that_does_not_erase() {
     put_mtd0(&nand, &flipped);
     with_record(&mut nand, Record::Flip { n: 3 });
     nand.fail_erases(LOADER.name, 0);
+    let before = mtd0_of(&nand);
     nand.record_ops();
-    let before = nand.snapshot();
     let e = repair_mtd0(&mut nand, &mut Host::default()).unwrap_err();
     assert!(matches!(e, UpdateError::Verify(_)), "{e}");
     assert!(mtd0_ops(nand.take_ops()).is_empty());
+    assert!(mtd0_of(&nand) == before);
+}
+
+#[test]
+fn a_block_0_that_never_reads_erased_stops_the_flip_repair_for_good() {
+    let (mut nand, _) = front(&[]);
+    let mut f = mtd0_of(&nand);
+    let mut page = [0xff; PAGE as usize];
+    page[100] = 0xfe;
+    f.program(32, &page);
+    put_mtd0(&nand, &f);
+    with_record(&mut nand, Record::Flip { n: 0 });
+    nand.stuck_erases(LOADER.name, 32, 3);
+    nand.record_ops();
+    let e = repair_mtd0(&mut nand, &mut Host::default()).unwrap_err();
+    assert!(matches!(e, UpdateError::Verify(_)), "{e}");
+    let ops = nand.take_ops();
+    assert_eq!(records(&ops), [None]);
+    assert_eq!(did(&mtd0_ops(ops)), [Did::Erase(0); 3]);
+    assert!(get_env(&mut nand).get(store::PAGE32).is_some());
+    assert_eq!(loaded(&nand), (State::Front, old()));
+
+    let before = nand.snapshot();
+    assert_eq!(
+        repair_mtd0(&mut nand, &mut Host::default()).unwrap(),
+        Repaired::Nothing
+    );
     assert!(nand.snapshot() == before);
+}
+
+#[test]
+fn a_cut_in_the_returns_last_resort_leaves_a_flip_repair_without_a_restart() {
+    let (returned, _) = sample::returned(&[], &old());
+    let fresh = || {
+        let mut nand = phone();
+        put_mtd0(&nand, &returned);
+        with_record(&mut nand, stock_return(2));
+        nand
+    };
+    let mut nand = fresh();
+    nand.record_ops();
+    let start = nand.ops();
+    repair_mtd0(&mut nand, &mut Host::default()).unwrap_err();
+    let ops = nand.take_ops();
+    assert_eq!(ops.len() as u64, nand.ops() - start);
+    let on_mtd0 = |op: &NandOp| match op {
+        NandOp::Erase { part, offset } | NandOp::Write { part, offset, .. } => {
+            part == LOADER.name && *offset < u64::from(BLOCK)
+        }
+        _ => false,
+    };
+    let first = ops.iter().position(on_mtd0).unwrap();
+    let last = ops.iter().rposition(on_mtd0).unwrap();
+    assert!(matches!(ops[first], NandOp::Erase { .. }));
+    assert_eq!(records(&ops[..first]), [Some(Record::Flip { n: 0 })]);
+
+    for cut in first..=last {
+        for seed in 1..=2 {
+            let what = format!("cut {cut}, seed {seed}");
+            let mut nand = fresh();
+            nand.cut_after(cut as u64, seed);
+            assert!(
+                repair_mtd0(&mut nand, &mut Host::default()).is_err(),
+                "{what}"
+            );
+            assert!(nand.is_dead(), "{what}");
+            nand.power_on();
+            assert_eq!(
+                Record::get(&get_env(&mut nand)),
+                Some(Some(Record::Flip { n: 0 })),
+                "{what}"
+            );
+            assert_eq!(
+                repair_mtd0(&mut nand, &mut Host::default()).unwrap(),
+                Repaired::Done(Record::Flip { n: 0 }),
+                "{what}"
+            );
+            let after = mtd0_of(&nand);
+            assert_eq!(after.block0(), mtd0::Block0::H0, "{what}");
+            assert!(after.block(0)[32].is_erased(), "{what}");
+            assert_eq!(loaded(&nand), (State::Front, old()), "{what}");
+            assert_eq!(Record::get(&get_env(&mut nand)), None, "{what}");
+        }
+    }
 }
 
 /// A process that the system refuses to hold.
@@ -1510,7 +1829,8 @@ fn a_hold_that_fails_leaves_the_record_unset() {
 
     let (mut nand, _) = front(&[]);
     let before = mtd0_of(&nand);
-    restore_stock(&mut nand, &sample::stock_loader(), &mut Unheld).unwrap_err();
+    let ubi = std::cell::Cell::new(false);
+    return_to_stock(&mut nand, &uboot(UBOOT_SIZES[0]), &mut Unheld, &ubi).unwrap_err();
     assert_eq!(Record::get(&get_env(&mut nand)), None);
     assert!(mtd0_of(&nand).block(0) == before.block(0));
     assert_eq!(loaded(&nand), (State::Front, old()));
@@ -1596,7 +1916,8 @@ fn n_counts_passes_and_restarts_after_an_erase() {
 
 #[test]
 fn writers_refuse_marks_that_differ_from_the_migrations() {
-    let stock = sample::stock_loader();
+    let stock = uboot(UBOOT_SIZES[0]);
+    let ubi = std::cell::Cell::new(false);
     for (what, record) in [
         ("an update", None),
         ("the return", None),
@@ -1613,7 +1934,7 @@ fn writers_refuse_marks_that_differ_from_the_migrations() {
         let mut host = Host::default();
         let e = match what {
             "an update" => write_loader(&mut nand, &new(), &mut host).unwrap_err(),
-            "the return" => restore_stock(&mut nand, &stock, &mut host).unwrap_err(),
+            "the return" => return_to_stock(&mut nand, &stock, &mut host, &ubi).unwrap_err(),
             _ => repair_mtd0(&mut nand, &mut host).unwrap_err(),
         };
         assert!(matches!(e, UpdateError::Refused(_)), "{what}: {e}");
@@ -1721,5 +2042,333 @@ fn the_flip_repair_completes_h0_only_when_every_read_decodes_into_h0() {
     ] {
         let reads: Vec<Vec<scan::Page>> = reads.iter().map(|p| vec![(*p).clone()]).collect();
         assert_eq!(super::repair::decodes_into(&reads, &want), completes);
+    }
+}
+
+thread_local! {
+    static FREE: std::cell::Cell<u64> = const { std::cell::Cell::new(1 << 30) };
+}
+
+/// [`FREE`] bytes of memory available, and `scratch` in `dir`.
+fn system(dir: &std::path::Path) -> StockSystem {
+    StockSystem {
+        mem_available: || Ok(FREE.get()),
+        scratch: dir.join("scratch"),
+    }
+}
+
+fn odp_stock(nand: &mut MemNand) -> Option<String> {
+    get_env(nand)
+        .get("odp_stock")
+        .map(|v| String::from_utf8(v.to_vec()).unwrap())
+}
+
+#[test]
+fn a_slot_stages_a_stock_file_and_sets_odp_stock_at_the_commit() {
+    use sha2::{Digest, Sha256};
+    let file = stock_file();
+    for allow_other_model in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut nand, _) = front(&[]);
+        let staged = updater(&mut nand, GOOD_A, dir.path())
+            .options(Options {
+                allow_other_model,
+                ..Default::default()
+            })
+            .stage_eff(&file[..])
+            .unwrap();
+        assert!(staged.is_stock);
+        let Target::Stock(f) = &staged.target else {
+            panic!("{:?}", staged.target)
+        };
+        assert_eq!(f.slot(), Some(Bank::B));
+        assert_eq!(policy::version(&get_env(&mut nand), Slot::B), None);
+        assert_eq!(odp_stock(&mut nand), None);
+
+        updater(&mut nand, GOOD_A, dir.path())
+            .commit(&staged)
+            .unwrap();
+        let sha256 = hex::encode(Sha256::digest(&file));
+        let other_model = u8::from(allow_other_model);
+        assert_eq!(
+            odp_stock(&mut nand),
+            Some(format!("b {} {sha256} {other_model}", file.len()))
+        );
+        assert_eq!(get_env(&mut nand).get("odp_recovery"), Some(&b"1"[..]));
+    }
+}
+
+#[test]
+fn a_stock_file_that_fails_a_check_leaves_odp_stock_unset() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut file = stock_file();
+    *file.last_mut().unwrap() ^= 1;
+    let (mut nand, _) = front(&[]);
+    assert!(
+        updater(&mut nand, GOOD_A, dir.path())
+            .stage_eff(&file[..])
+            .is_err()
+    );
+    assert_eq!(odp_stock(&mut nand), None);
+
+    // mtd0's check, before the first byte is stored.
+    let (mut nand, _) = front(&[]);
+    with_record(&mut nand, Record::Flip { n: 0 });
+    assert!(
+        updater(&mut nand, GOOD_A, dir.path())
+            .stage_eff(&stock_file()[..])
+            .is_err()
+    );
+    let e = get_env(&mut nand);
+    assert_eq!(policy::version(&e, Slot::B), Some(&b"3.2.0"[..]));
+    assert_eq!(e.get("odp_stock"), None);
+}
+
+#[test]
+fn recovery_refuses_a_stock_file_past_mem_available() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = stock_file();
+    let need = file.len() as u64 + stock::MARGIN;
+    for (free, takes) in [(need - 1, false), (need, true)] {
+        FREE.set(free);
+        let (mut nand, _) = front(&[]);
+        let r = updater(&mut nand, RECOVERY_BOOT, dir.path())
+            .stock_system(system(dir.path()))
+            .stage_eff(&file[..]);
+        assert_eq!(r.is_ok(), takes, "{free}: {r:?}");
+    }
+}
+
+#[test]
+fn recovery_returns_the_phone_to_stock_with_the_file_a_slot_staged() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = stock_file();
+    let mut nand = phone_on(memnand::edge_b_full_ubi());
+    let staged = updater(&mut nand, GOOD_A, dir.path())
+        .stage_eff(&file[..])
+        .unwrap();
+    updater(&mut nand, GOOD_A, dir.path())
+        .commit(&staged)
+        .unwrap();
+    let store = opendeskphone_state::Store::new(Model::B10);
+    let mut phases = Vec::new();
+    let mut recovery = |phases: &mut Vec<UpdatePhase>| {
+        updater(&mut nand, RECOVERY_BOOT, dir.path())
+            .loader_host(Host::default())
+            .stock_system(system(dir.path()))
+            .store(store.clone())
+            .progress(|p| phases.push(p.clone()))
+            .return_staged()
+            .unwrap()
+    };
+    assert_eq!(recovery(&mut phases), Some(staged.version.clone()));
+    assert_eq!(phases.first(), Some(&UpdatePhase::Checking));
+    assert_eq!(phases.last(), Some(&UpdatePhase::Complete));
+    let u = store.get::<opendeskphone_state::Update>();
+    assert_eq!(
+        (u.incoming_version.as_str(), u.incoming_is_stock),
+        (staged.version.as_str(), true)
+    );
+    assert_eq!(recovery(&mut Vec::new()), None);
+    assert_eq!(loaded(&nand), (State::Stock, sample::stock_loader()));
+    assert_eq!(odp_stock(&mut nand), None);
+}
+
+/// A phone whose return to stock stopped at its last step: the slots
+/// gone, stock's UBI in `ubi`, stock U-Boot after the loader's copies,
+/// H0s in page 32 as `page_32` leaves it, and the `return` record at
+/// `n` = 0.
+fn returned_with_record(page_32: impl FnOnce(&scan::Page) -> scan::Page) -> MemNand {
+    let (mut f, _) = sample::returned(&[], &old());
+    f.set(32, page_32(&f.pages()[32]));
+    let mut nand = phone();
+    put_env(&mut nand, &Env::new());
+    put_mtd0(&nand, &f);
+    with_record(&mut nand, stock_return(0));
+    nand.stock_ubi(b"stock firmware");
+    nand
+}
+
+fn install_from_recovery(nand: &mut MemNand) -> crate::Result<Installed> {
+    let dir = tempfile::tempdir().unwrap();
+    updater(nand, RECOVERY_BOOT, dir.path())
+        .loader_host(Host::default())
+        .install_eff(&firmware(&images())[..])
+}
+
+fn is_bootenv_write(op: &NandOp) -> bool {
+    matches!(op, NandOp::Write { part, .. } if part == BOOTENV.name)
+}
+
+fn on_block_0(op: &NandOp) -> bool {
+    match op {
+        NandOp::Erase { part, offset } | NandOp::Write { part, offset, .. } => {
+            part == LOADER.name && *offset < u64::from(BLOCK)
+        }
+        _ => false,
+    }
+}
+
+#[test]
+fn a_package_over_a_return_record_settles_block_0_before_writing_ubi() {
+    let mut nand = returned_with_record(torn);
+    nand.record_ops();
+    install_from_recovery(&mut nand).unwrap();
+    let ops = nand.take_ops();
+    let on_ubi = |op: &NandOp| match op {
+        NandOp::Erase { part, .. } | NandOp::Write { part, .. } => part == UBI.name,
+        _ => false,
+    };
+    let switch = ops.iter().position(is_bootenv_write).unwrap();
+    assert!(switch < ops.iter().position(on_block_0).unwrap());
+    assert!(switch < ops.iter().position(on_ubi).unwrap());
+    let saved = records(&ops);
+    assert_eq!(saved[0], Some(Record::Flip { n: 0 }));
+    assert!(
+        saved
+            .iter()
+            .all(|r| matches!(r, None | Some(Record::Flip { .. })))
+    );
+    assert!(!did(&mtd0_ops(ops)).contains(&Did::Program(32)));
+    assert_eq!(nand.volume("rootfs_a"), Some(images().rootfs));
+
+    // The slot's start.
+    nand.record_ops();
+    assert_eq!(
+        repair_mtd0(&mut nand, &mut Host::default()).unwrap(),
+        Repaired::Nothing
+    );
+    assert!(mtd0_ops(nand.take_ops()).is_empty());
+    let after = mtd0_of(&nand);
+    assert_eq!(after.block0(), mtd0::Block0::H0);
+    assert!(after.block(0)[32].is_erased());
+    assert_eq!(Record::get(&get_env(&mut nand)), None);
+    assert_eq!(loaded(&nand), (State::Front, old()));
+}
+
+#[test]
+fn a_cut_after_a_packages_switch_leaves_a_flip_repair() {
+    let fresh = || returned_with_record(torn);
+    let mut nand = fresh();
+    nand.record_ops();
+    install_from_recovery(&mut nand).unwrap();
+    // The log leaves out volume writes, which come after block 0's.
+    let ops = nand.take_ops();
+    let switch = ops.iter().position(is_bootenv_write).unwrap();
+    let last = ops.iter().rposition(on_block_0).unwrap();
+
+    for cut in switch + 1..=last {
+        for seed in 1..=2 {
+            let what = format!("cut {cut}, seed {seed}");
+            let mut nand = fresh();
+            nand.cut_after(cut as u64, seed);
+            assert!(install_from_recovery(&mut nand).is_err(), "{what}");
+            assert!(nand.is_dead(), "{what}");
+            nand.power_on();
+            assert_eq!(
+                repair_mtd0(&mut nand, &mut Host::default()).unwrap(),
+                Repaired::Done(Record::Flip { n: 0 }),
+                "{what}"
+            );
+            let after = mtd0_of(&nand);
+            assert_eq!(after.block0(), mtd0::Block0::H0, "{what}");
+            assert!(after.block(0)[32].is_erased(), "{what}");
+            assert_eq!(loaded(&nand), (State::Front, old()), "{what}");
+        }
+    }
+}
+
+#[test]
+fn a_block_0_that_never_reads_erased_refuses_packages_with_ubi_unchanged() {
+    let mut nand = returned_with_record(|p| p.clone());
+    nand.stuck_erases(LOADER.name, 32, 3);
+    let kept = |nand: &mut MemNand| {
+        let env = get_env(nand);
+        (
+            nand.contents(UBI.name),
+            nand.contents(KERNEL_A.name),
+            nand.contents(odp_edge_b_boot::layout::KERNEL_B.name),
+            policy::version(&env, Slot::A).map(<[u8]>::to_vec),
+            policy::version(&env, Slot::B).map(<[u8]>::to_vec),
+        )
+    };
+    let before = kept(&mut nand);
+    let e = install_from_recovery(&mut nand).unwrap_err();
+    assert!(matches!(e, UpdateError::Verify(_)), "{e}");
+    assert!(kept(&mut nand) == before);
+    assert!(!nand.ubi_attached());
+    let env = get_env(&mut nand);
+    assert!(env.get(store::PAGE32).is_some());
+    assert_eq!(Record::get(&env), None);
+
+    // H0s stays in page 32, where the boot code's scan meets it.
+    assert!(!mtd0_of(&nand).block(0)[32].is_erased());
+    let before = nand.snapshot();
+    let e = install_from_recovery(&mut nand).unwrap_err();
+    assert!(matches!(e, UpdateError::Refused(_)), "{e}");
+    assert!(nand.snapshot() == before);
+}
+
+#[test]
+fn a_package_over_a_loader_record_or_none_installs_as_before() {
+    let i = images();
+    let crc = crc::Crc::<u32>::new(&crc::CRC_32_JAMCRC).checksum(&new());
+    let front = Record::Front {
+        size: new().len() as u32,
+        crc,
+        n: 0,
+    };
+    for boot in [GOOD_A, RECOVERY_BOOT] {
+        for record in [None, Some(Record::Back), Some(front)] {
+            let what = format!("{boot}, {record:?}");
+            let dir = tempfile::tempdir().unwrap();
+            let mut nand = phone();
+            if let Some(r) = record {
+                with_record(&mut nand, r);
+            }
+            nand.record_ops();
+            updater(&mut nand, boot, dir.path())
+                .install_eff(&firmware(&i)[..])
+                .unwrap();
+            assert!(mtd0_ops(nand.take_ops()).is_empty(), "{what}");
+            assert_eq!(Record::get(&get_env(&mut nand)), record.map(Some), "{what}");
+            assert_eq!(nand.volume("rootfs_b"), Some(i.rootfs.clone()), "{what}");
+        }
+    }
+}
+
+#[test]
+fn a_package_over_a_flip_record_finishes_the_flip_first() {
+    let mut nand = returned_with_record(torn);
+    with_record(&mut nand, Record::Flip { n: 0 });
+    install_from_recovery(&mut nand).unwrap();
+    let after = mtd0_of(&nand);
+    assert_eq!(after.block0(), mtd0::Block0::H0);
+    assert!(after.block(0)[32].is_erased());
+    assert_eq!(Record::get(&get_env(&mut nand)), None);
+    assert_eq!(loaded(&nand), (State::Front, old()));
+}
+
+#[test]
+fn a_record_refuses_a_dry_run_and_a_package_without_the_watchdogs_feeder() {
+    let dir = tempfile::tempdir().unwrap();
+    for dry_run in [true, false] {
+        let mut nand = returned_with_record(torn);
+        let before = nand.snapshot();
+        let e = {
+            let mut u = updater(&mut nand, RECOVERY_BOOT, dir.path());
+            if dry_run {
+                u = u.loader_host(Host::default()).options(Options {
+                    dry_run: true,
+                    ..Default::default()
+                });
+            }
+            u.install_eff(&firmware(&images())[..]).unwrap_err()
+        };
+        assert!(
+            matches!(e, UpdateError::Refused(_)),
+            "dry run {dry_run}: {e}"
+        );
+        assert!(nand.snapshot() == before, "dry run {dry_run}");
     }
 }

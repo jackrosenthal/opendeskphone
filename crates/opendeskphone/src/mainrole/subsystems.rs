@@ -192,6 +192,7 @@ pub async fn start(ctx: &Context, opts: &Options) {
             std::fs::read_to_string("/proc/cmdline").unwrap_or_default(),
             ctx.paths.own_dir(),
             ctx.store.clone(),
+            super::feed_watchdog,
         )
     });
     let telephony = telephony::start(

@@ -629,8 +629,14 @@ pub(super) fn install(
         .map(|f| std::io::BufReader::with_capacity(64 * 1024, f))
         .map_err(|e| CommandError::Failed(format!("{path}: {e}")))?;
     // Look at the label first: a stock image is only written when asked for.
-    // An Edge B takes OTA packages, which are never stock.
-    if model.family() != opendeskphone_state::Family::EdgeB {
+    // An Edge B's stock files start with their magic.
+    if model.family() == opendeskphone_state::Family::EdgeB {
+        let start = std::io::BufRead::fill_buf(&mut file)
+            .map_err(|e| CommandError::Failed(format!("{path}: {e}")))?;
+        if edge_b::is_stock_file(start) && !allow_stock {
+            return Err(stock_refusal("the file"));
+        }
+    } else {
         let header = eff::EffReader::new(&mut file)
             .map_err(|e| CommandError::Failed(format!("{path}: {e}")))?
             .header()
@@ -739,5 +745,30 @@ mod tests {
             config.lock().unwrap().get("audio.ringtone").as_deref(),
             Some("Acheron")
         );
+    }
+
+    #[test]
+    fn the_install_command_takes_an_edge_b_stock_file_only_with_allow_stock() {
+        use opendeskphone_hal::memnand::MemNand;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("stock.bin");
+        std::fs::write(&path, b"MintJule_FW_PKG0, then the rest").unwrap();
+        let path = path.to_str().unwrap();
+        let mtd: SharedMtd = Arc::new(Mutex::new(Box::new(MemNand::with_layout(
+            2048,
+            128 * 1024,
+            &[],
+            Vec::new(),
+        ))));
+        let model = opendeskphone_state::Model::B10;
+        let store = Store::new(model);
+        for allow_stock in [false, true] {
+            let r = install(&store, &mtd, model, path, allow_stock, dir.path());
+            assert_eq!(
+                matches!(r, Err(CommandError::Denied(_))),
+                !allow_stock,
+                "{r:?}"
+            );
+        }
     }
 }

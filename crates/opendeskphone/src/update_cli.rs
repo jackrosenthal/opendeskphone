@@ -72,10 +72,15 @@ pub enum UpdateCommand {
     /// package is stored in nvdata, the recovery that the package brings is
     /// written to the recovery partition, and the next restart starts that
     /// recovery, which installs the package and restarts into it.
+    ///
+    /// On an Edge B, a stock firmware file goes into the slot that is not
+    /// running, and the next restart starts recovery, which returns the
+    /// phone to stock with the file.
     Install {
-        /// The image: an EFF file (on an Edge B, an OTA package), '-' for
-        /// standard input, or an http:// or https:// URL (the server's
-        /// certificate is not checked; the image's own checksums are)
+        /// The image: an EFF file (on an Edge B, an OTA package or a stock
+        /// firmware file), '-' for standard input, or an http:// or
+        /// https:// URL (the server's certificate is not checked; the
+        /// image's own checksums are)
         #[arg(value_name = "FILE|-|URL", value_parser = parse_source)]
         source: Source,
         /// The bank to write [default: the one that is not running]
@@ -85,6 +90,10 @@ pub enum UpdateCommand {
         /// recovery work from a system started from RAM)
         #[arg(long)]
         allow_unbootable_other: bool,
+        /// Install an image for another model: skip the model check, and
+        /// only that check
+        #[arg(long)]
+        force: bool,
     },
     /// Select a bank for the next boot without writing an image
     ///
@@ -195,11 +204,13 @@ pub fn run(command: UpdateCommand) -> i32 {
             source,
             bank,
             allow_unbootable_other,
+            force,
         } => install(
             &source,
             Options {
                 target: bank,
                 allow_unbootable_other,
+                allow_other_model: force,
                 ..Options::default()
             },
         ),
@@ -588,6 +599,13 @@ fn install(source: &Source, options: Options) -> Result<(), String> {
                 installed.version
             );
         }
+        Target::Stock(_) => {
+            crate::outln!(
+                "installed version {}{stock}; it starts at the next restart",
+                installed.version
+            );
+            crate::outln!("'dphone reboot' to boot it");
+        }
         Target::Recovery {
             recovery_written,
             package_len,
@@ -701,14 +719,20 @@ mod tests {
             source,
             bank,
             allow_unbootable_other,
+            force,
         }) = parse(&["install", "/tmp/fw.eff"])
         else {
             panic!("install does not parse")
         };
         assert_eq!(
-            (source, bank, allow_unbootable_other),
-            (Source::File("/tmp/fw.eff".into()), None, false)
+            (source, bank, allow_unbootable_other, force),
+            (Source::File("/tmp/fw.eff".into()), None, false, false)
         );
+        let Ok(UpdateCommand::Install { force, .. }) = parse(&["install", "--force", "fw.bin"])
+        else {
+            panic!("install --force does not parse")
+        };
+        assert!(force);
         for (word, want) in [
             ("-", Source::Stdin),
             (

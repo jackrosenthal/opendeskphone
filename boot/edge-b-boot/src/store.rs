@@ -166,8 +166,14 @@ pub enum Record {
     /// whose loader has `size` bytes and CRC-32/JAMCRC `crc`.
     Front { size: u32, crc: u32, n: u8 },
     /// The return to stock programs H0s into block 0's page at the scan's
-    /// second step.
-    Return { n: u8 },
+    /// second step: a header that loads stock U-Boot of `size` bytes and
+    /// CRC-32/JAMCRC `crc` to `addr`.
+    Return {
+        size: u32,
+        addr: u32,
+        crc: u32,
+        n: u8,
+    },
 }
 
 #[cfg(any(feature = "std", test))]
@@ -182,6 +188,9 @@ impl Record {
             },
             "back" => Record::Back,
             "return" => Record::Return {
+                size: words.next()?.parse().ok()?,
+                addr: u32::from_str_radix(words.next()?, 16).ok()?,
+                crc: u32::from_str_radix(words.next()?, 16).ok()?,
                 n: words.next()?.parse().ok()?,
             },
             "front" => Record::Front {
@@ -204,7 +213,9 @@ impl Record {
         let value = match self {
             Record::Flip { n } => std::format!("flip {n}"),
             Record::Back => "back".into(),
-            Record::Return { n } => std::format!("return {n}"),
+            Record::Return { size, addr, crc, n } => {
+                std::format!("return {size} {addr:08x} {crc:08x} {n}")
+            }
             Record::Front { size, crc, n } => std::format!("front {size} {crc:08x} {n}"),
         };
         env.set(RECORD, value.as_bytes())
@@ -232,6 +243,11 @@ pub fn bad(env: &Env) -> Option<u32> {
 pub fn set_bad(env: &mut Env, bad: u32) -> Result<(), crate::Full> {
     env.set(BAD, std::format!("{bad:04x}").as_bytes())
 }
+
+/// The variable that a return to stock sets when an erase of block 0 left
+/// the scan's second step programmed.  Later returns refuse without
+/// erasing block 0 again.
+pub const PAGE32: &str = "odp_page32";
 
 #[cfg(test)]
 mod tests {
@@ -476,12 +492,23 @@ mod tests {
                 crc: 0x0029_a5dd,
                 n: 2,
             },
-            Record::Return { n: 3 },
+            Record::Return {
+                size: 0x6_bd28,
+                addr: 0xc840_0000,
+                crc: 0x1c81_3376,
+                n: 2,
+            },
         ] {
             r.set(&mut env).unwrap();
             assert_eq!(Record::get(&env), Some(Some(r)));
         }
-        for old in [&b"front 12 0029a5dd"[..], b"flip", b"return"] {
+        for old in [
+            &b"front 12 0029a5dd"[..],
+            b"flip",
+            b"return",
+            b"return 3",
+            b"return 441640 c8400000 1c813376",
+        ] {
             env.set(RECORD, old).unwrap();
             assert_eq!(Record::get(&env), Some(None));
         }

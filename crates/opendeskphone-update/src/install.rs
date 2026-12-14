@@ -128,6 +128,8 @@ pub enum Target {
     },
     /// An Edge B loader, for the loader copy not in use.
     Loader { loader: Vec<u8> },
+    /// An Edge B stock firmware file, for the return to stock.
+    Stock(edge_b::StockFile),
     /// The D80's recovery, which installs the package at the next restart.
     Recovery {
         /// The recovery partition was written (it had another recovery).
@@ -145,6 +147,7 @@ impl std::fmt::Display for Target {
             Target::Slot { slot, .. } => write!(f, "in slot {slot:?}"),
             Target::Loader { .. } => f.write_str("in the loader copy not in use"),
             Target::Recovery { .. } => f.write_str("for the recovery"),
+            Target::Stock(_) => f.write_str("for the return to stock"),
         }
     }
 }
@@ -241,6 +244,7 @@ pub struct Updater<'a> {
     /// Set on an Edge B whose loader started the kernel.
     edge_b: Option<edge_b::Running>,
     loader_host: Option<Box<dyn edge_b::LoaderHost + 'a>>,
+    stock: edge_b::StockSystem,
     #[cfg(feature = "d80")]
     places: crate::d80::Places,
 }
@@ -264,6 +268,7 @@ impl<'a> Updater<'a> {
             },
             edge_b: edge_b::running(model, cmdline),
             loader_host: None,
+            stock: edge_b::StockSystem::default(),
             #[cfg(feature = "d80")]
             places: crate::d80::Places::for_own_dir(own_dir),
         }
@@ -293,8 +298,9 @@ impl<'a> Updater<'a> {
         self
     }
 
-    /// Feeds the watchdog just before an Edge B loader update commits.
-    /// A loader package is refused without it.
+    /// Feeds the watchdog while an Edge B writes mtd0.  A loader package,
+    /// and a firmware package over an unfinished write of mtd0, are
+    /// refused without it.
     pub fn watchdog(mut self, feed: impl FnMut() + 'a) -> Self {
         self.loader_host = Some(Box::new(edge_b::ProcessHost::new(feed)));
         self
@@ -303,6 +309,12 @@ impl<'a> Updater<'a> {
     #[cfg(test)]
     pub(crate) fn loader_host(mut self, host: impl edge_b::LoaderHost + 'a) -> Self {
         self.loader_host = Some(Box::new(host));
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn stock_system(mut self, stock: edge_b::StockSystem) -> Self {
+        self.stock = stock;
         self
     }
 
@@ -446,7 +458,9 @@ impl<'a> Updater<'a> {
         let result = (|| {
             let _lock = self.begin()?;
             match staged.target {
-                Target::Slot { .. } | Target::Loader { .. } => self.edge_b_commit(staged, true),
+                Target::Slot { .. } | Target::Loader { .. } | Target::Stock(_) => {
+                    self.edge_b_commit(staged, true)
+                }
                 #[cfg(feature = "d80")]
                 Target::Recovery { package_len, .. } => {
                     self.commit_for_recovery(staged, package_len)
@@ -455,6 +469,43 @@ impl<'a> Updater<'a> {
             }
         })();
         self.finished(result, UpdatePhase::Complete)
+    }
+
+    /// In the Edge B's recovery, installs the stock firmware file that a
+    /// slot staged, which returns the phone to stock; `Ok(None)` when no
+    /// slot staged one.  Returns the file's version.  The return needs the
+    /// watchdog's feeder ([`Updater::watchdog`]).
+    pub fn return_staged(&mut self) -> Result<Option<String>> {
+        let result = (|| {
+            let _lock = self.begin()?;
+            if self.model.family() != Family::EdgeB {
+                return Err(UpdateError::Refused(
+                    "only an Edge B returns to stock from a staged file".into(),
+                ));
+            }
+            if self.loader_host.is_none() {
+                return Err(UpdateError::Refused(
+                    "the return to stock needs the watchdog's feeder".into(),
+                ));
+            }
+            let reporter = &mut self.reporter;
+            let staged = edge_b::take_staged(
+                &mut *self.mtd,
+                self.model,
+                &self.options,
+                &self.stock,
+                &mut |p| reporter.phase(p),
+            )?;
+            let Some(staged) = staged else {
+                return Ok(None);
+            };
+            self.note_staged(&staged);
+            Ok(Some(self.edge_b_commit(&staged, false)?.version))
+        })();
+        match result {
+            Ok(None) => Ok(None),
+            r => self.finished(r, UpdatePhase::Complete),
+        }
     }
 
     /// Gives up what [`Updater::stage_eff`] staged: a D80's upload is
@@ -539,26 +590,28 @@ impl<'a> Updater<'a> {
         let running = self.edge_b.clone().expect("an Edge B");
         self.phase(UpdatePhase::Checking);
         let reporter = &mut self.reporter;
-        let (version, target) = edge_b::stage(
+        let staged = edge_b::stage(
             &mut *self.mtd,
             &running,
             self.model,
             reader,
             write,
             &self.options,
+            &self.stock,
+            self.loader_host.as_deref_mut(),
             &mut |p| reporter.phase(p),
         )?;
+        self.note_staged(&staged);
+        Ok(staged)
+    }
+
+    fn note_staged(&self, staged: &Staged) {
         if let Some(s) = &self.reporter.store {
             s.update::<Update, _>(|u| {
-                u.incoming_version = version.clone();
-                u.incoming_is_stock = false;
+                u.incoming_version = staged.version.clone();
+                u.incoming_is_stock = staged.is_stock;
             });
         }
-        Ok(Staged {
-            version,
-            is_stock: false,
-            target,
-        })
     }
 
     fn edge_b_commit(&mut self, staged: &Staged, reverify: bool) -> Result<Installed> {
@@ -570,12 +623,13 @@ impl<'a> Updater<'a> {
             &staged.version,
             &staged.target,
             reverify,
+            &self.stock,
             self.loader_host.as_deref_mut(),
             &mut |p| reporter.phase(p),
         )?;
         Ok(Installed {
             version: staged.version.clone(),
-            is_stock: false,
+            is_stock: staged.is_stock,
             target: staged.target.clone(),
         })
     }

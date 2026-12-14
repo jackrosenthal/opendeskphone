@@ -77,6 +77,7 @@ impl Kind {
 pub(crate) struct Header {
     pub version: String,
     pub file_size: u32,
+    pub md5: [u8; 16],
     /// In the file's order.
     pub parts: Vec<Entry>,
 }
@@ -159,9 +160,35 @@ impl Header {
         Ok(Header {
             version: String::from_utf8_lossy(&version[..len]).into_owned(),
             file_size: word(b, FILE_SIZE),
+            md5: b[HEADER_MD5..HEADER_MD5 + 16].try_into().unwrap(),
             parts,
         })
     }
+}
+
+/// What a stock firmware file's header says.  The header's MD5 covers each
+/// part's MD5, so `md5` tells one file from another.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StockInfo {
+    pub version: String,
+    /// The file's bytes.
+    pub size: u32,
+    pub md5: [u8; 16],
+}
+
+pub(crate) fn info(start: &[u8]) -> Result<StockInfo> {
+    let head = start.get(..HEADER_LEN).ok_or_else(|| {
+        UpdateError::Image(format!(
+            "the stock firmware file ends after {} bytes",
+            start.len()
+        ))
+    })?;
+    let h = Header::parse(head)?;
+    Ok(StockInfo {
+        version: h.version,
+        size: h.file_size,
+        md5: h.md5,
+    })
 }
 
 /// A part's decompressed bytes as they arrive: their count, and the first
@@ -628,7 +655,7 @@ impl<'a> File<'a> {
 }
 
 /// Stock firmware files for tests.
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 pub(crate) mod sample {
     use std::io::Write;
 

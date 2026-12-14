@@ -132,6 +132,7 @@ impl FirmwareSink for FlashFirmwareSink {
                     ..Default::default()
                 })
                 .store(flash.store.clone())
+                .watchdog(crate::mainrole::feed_watchdog)
                 .stage_eff(opendeskphone_update::ChunkReader::new(move || {
                     rx.recv().ok()
                 }))

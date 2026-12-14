@@ -9,7 +9,7 @@
 //!
 //! | Step | Action | If power is cut |
 //! | --- | --- | --- |
-//! | 1 | Check the manifest: the model, every target, every size, and `min_loader`; from a slot, refuse while `odp_slot` is on trial; from recovery or an XMODEM boot, attach `ubi`, formatting it unless it holds the layout's volumes | The running slot boots |
+//! | 1 | Check the manifest: the model, every target, every size, and `min_loader`; from a slot, refuse while `odp_slot` is on trial; settle block 0 under a remaining `return` or `flip` record, and refuse unless the boot code loads a loader copy; from recovery or an XMODEM boot, attach `ubi`, formatting it unless it holds the layout's volumes | The running slot boots; the `flip` repair finishes a cut write of block 0 |
 //! | 2 | Pick slot t; save `odp_<t>=` | The running slot boots |
 //! | 3 | Write the kernel to `kernel_t`, the root file system to volume `rootfs_t` in one volume update, and `recovery` from a confirmed slot when its bytes differ | The running slot boots |
 //! | 4 | Read each image back and compare its SHA-256 | The running slot boots |
@@ -27,21 +27,12 @@ mod raw;
 mod repair;
 mod restore;
 mod state;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the return to stock reads stock firmware files")
-)]
-mod stockfw;
+mod stock;
+mod stock_ubi;
+pub(crate) mod stockfw;
 #[cfg(test)]
 mod tests;
 mod ubi;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the return to stock saves stock U-Boot's environment"
-    )
-)]
 mod ubootenv;
 
 use std::io::Read;
@@ -58,11 +49,13 @@ pub use boot::{Boot, NVMEM_DEVICES, Running, loader_log};
 pub use loader::{LoaderHost, ProcessHost, write_loader};
 pub use package::{PackageInfo, SlotImage, Written};
 pub use repair::{Repaired, repair_mtd0};
-pub use restore::restore_stock;
 pub use state::{SlotStatus, Status, confirm, repair, request_recovery, seed_state, status};
+pub use stock::StockFile;
+pub(crate) use stock::System as StockSystem;
+pub use stockfw::StockInfo;
 
 use crate::error::{Result, UpdateError};
-use crate::install::{Options, Target};
+use crate::install::{Options, Staged, Target};
 use package::Package;
 use state::BootState;
 
@@ -123,48 +116,113 @@ pub fn running_image(mtd: &mut dyn Mtd, running: &Running) -> Result<SlotImage> 
 
 /// Reads a package and, with `write`, puts a firmware package's images in
 /// their slot (steps 1 to 4), all but the root file system with
-/// `options.dry_run`.  Returns the package's version and where its images
-/// go.
+/// `options.dry_run`.  A stock firmware file stages for the return to
+/// stock instead ([`stock`]).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn stage(
     mtd: &mut dyn Mtd,
     running: &Running,
     model: Model,
-    reader: impl Read,
+    mut reader: impl Read,
     write: bool,
     options: &Options,
+    sys: &StockSystem,
+    host: Option<&mut (dyn LoaderHost + '_)>,
     phase: &mut dyn FnMut(UpdatePhase),
-) -> Result<(String, Target)> {
-    match package::read(mtd, running, model.name(), reader, write, options, phase)? {
+) -> Result<Staged> {
+    let mut start = Vec::with_capacity(stockfw::MAGIC.len());
+    (&mut reader)
+        .take(stockfw::MAGIC.len() as u64)
+        .read_to_end(&mut start)?;
+    let reader = start.as_slice().chain(reader);
+    if stockfw::is_stock(&start) {
+        let s = stock::stage(mtd, running, model, reader, write, options, sys, phase)?;
+        return Ok(stock_staged(s));
+    }
+    let (version, target) = match package::read(
+        mtd,
+        running,
+        model.name(),
+        reader,
+        write,
+        options,
+        host,
+        phase,
+    )? {
         Package::Firmware {
             slot,
             version,
             written,
-        } => Ok((
+        } => (
             version,
             Target::Slot {
                 slot: bank(slot),
                 written,
             },
-        )),
+        ),
         Package::Loader { version, loader } => {
             let env = BootState::open(mtd)?.env();
             loader::prepare(mtd, running, &env, &version, &loader)?;
-            Ok((version.to_string(), Target::Loader { loader }))
+            (version.to_string(), Target::Loader { loader })
         }
+    };
+    Ok(Staged {
+        version,
+        is_stock: false,
+        target,
+    })
+}
+
+/// Whether `start`, a file's first bytes, begins as an Edge B stock
+/// firmware file.
+pub fn is_stock_file(start: &[u8]) -> bool {
+    stockfw::is_stock(start)
+}
+
+/// What the header at `start`, a stock firmware file's first bytes, says;
+/// an error unless `start` holds a whole header that passes its checks.
+pub fn stock_info(start: &[u8]) -> Result<StockInfo> {
+    stockfw::info(start)
+}
+
+/// In recovery, takes the stock firmware file a slot staged into memory,
+/// for [`commit`], and removes the file's variable; `Ok(None)` when no slot
+/// staged one.
+pub(crate) fn take_staged(
+    mtd: &mut dyn Mtd,
+    model: Model,
+    options: &Options,
+    sys: &StockSystem,
+    phase: &mut dyn FnMut(UpdatePhase),
+) -> Result<Option<Staged>> {
+    Ok(stock::take_staged(mtd, model, options, sys, phase)?.map(stock_staged))
+}
+
+fn stock_staged(s: stock::Staged) -> Staged {
+    Staged {
+        version: s.version,
+        is_stock: true,
+        target: Target::Stock(s.file),
     }
 }
 
 /// Commits what [`stage`] wrote (step 5), or writes a loader package's
-/// loader.  With `reverify`, a slot is read back once more first.
+/// loader, or commits a stock firmware file ([`stock`]).  With `reverify`,
+/// a slot is read back once more first.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn commit(
     mtd: &mut dyn Mtd,
     running: &Running,
     version: &str,
     target: &Target,
     reverify: bool,
+    sys: &StockSystem,
     host: Option<&mut (dyn LoaderHost + '_)>,
     phase: &mut dyn FnMut(UpdatePhase),
 ) -> Result<()> {
+    if let Target::Stock(file) = target {
+        return stock::commit(mtd, running, file, reverify, sys, host, phase);
+    }
     let mut state = BootState::open(mtd)?;
     let mut env = state.env();
     match target {

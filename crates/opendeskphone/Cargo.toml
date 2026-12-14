@@ -102,6 +102,7 @@ odp-atomic64 = { path = "../odp-atomic64" }
 
 [dev-dependencies]
 test-inputs = { path = "../test-inputs" }
+opendeskphone-hal = { path = "../opendeskphone-hal", features = ["memnand"] }
 # The in-process DPMA server of opendeskphone-dpma's tests
 # (tests/provisioned_firmware.rs).
 dpma-proto.workspace = true
