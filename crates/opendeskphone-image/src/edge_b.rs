@@ -4,7 +4,7 @@
 //!   appended, as the loader boots from `kernel_a`, `kernel_b`, and
 //!   `recovery`.
 //! - `loader`: the loader's ELF as the image the stock preloader copies
-//!   from block 0.
+//!   from a loader copy's block.
 
 use crate::kernel::{DTB_MAGIC, ZIMAGE_MAGIC};
 use crate::{Res, raw_image, read, s, write};
@@ -34,7 +34,7 @@ pub enum EdgeBCmd {
         #[arg(long)]
         out: PathBuf,
     },
-    /// The loader's ELF -> its image for block 0
+    /// The loader's ELF -> its image for a loader copy's block
     Loader {
         elf: PathBuf,
         #[arg(long)]

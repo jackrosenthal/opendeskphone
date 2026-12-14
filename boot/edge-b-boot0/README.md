@@ -1,6 +1,6 @@
 # Edge B boot0
 
-edge-b-boot0 is the loader of the Poly Edge B10, B20, and B30: a Rust replacement for stock U-Boot, which the stock preloader in NAND block 0 copies to SDRAM at 0xC8400000 and starts.  edge-b-boot0 boots kernel slot A or B by the boot state in `bootenv`, the recovery kernel, or an image received by XMODEM.
+edge-b-boot0 is the loader of the Poly Edge B10, B20, and B30: a Rust replacement for stock U-Boot, which the stock preloader copies to SDRAM at 0xC8400000 from the loader copy its scan picks in mtd0, and starts.  edge-b-boot0 boots kernel slot A or B by the boot state in `bootenv`, the recovery kernel, or an image received by XMODEM.
 
 ## Build
 
@@ -8,7 +8,7 @@ edge-b-boot0 is the loader of the Poly Edge B10, B20, and B30: a Rust replacemen
 cargo build --release
 ```
 
-builds `odp-edge-b-boot0`, an ELF linked at 0xC8400000 with the entry at its first byte.  The image is the ELF's loaded bytes, at most 122,644 bytes, the room in block 0 after the stock header and preloader; the link fails on a larger image.  To extract the image:
+builds `odp-edge-b-boot0`, an ELF linked at 0xC8400000 with the entry at its first byte.  The image is the ELF's loaded bytes, at most 131,072 bytes, the room in a loader copy's block; the link fails on a larger image.  To extract the image:
 
 ```
 opendeskphone-image edge-b loader ../target/armv5te-dvf99-none-eabi/release/odp-edge-b-boot0 --out edge-b-boot0.bin

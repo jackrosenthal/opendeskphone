@@ -25,8 +25,8 @@ SECTIONS
         . = ALIGN(4);
     } > LOADER
     _image_size = . - ORIGIN(LOADER);
-    /* Block 0's room after the stock header and preloader. */
-    ASSERT(_image_size <= 122644, "edge-b-boot0 does not fit block 0")
+    /* A loader copy's block. */
+    ASSERT(_image_size <= 131072, "edge-b-boot0 does not fit a loader copy's block")
 
     .bss (NOLOAD) : ALIGN(4) {
         _bss_start = .;
