@@ -291,6 +291,40 @@ impl MtdPartition for PhonePartition {
             .map_err(|e| HalError::io("MEMSETBADBLOCK", e))?;
         Ok(())
     }
+
+    fn read_raw(&mut self, offset: u64, buf: &mut [u8]) -> Result<()> {
+        let page = self.info.write_size as usize;
+        let oob = self.info.oob_size as usize;
+        if oob == 0 || !offset.is_multiple_of(page as u64) || !buf.len().is_multiple_of(page + oob)
+        {
+            return Err(HalError::Invalid(format!(
+                "a raw read of {:#x} bytes at {offset:#x} is not whole pages",
+                buf.len()
+            )));
+        }
+        self.check(offset, buf.len() / (page + oob) * page)?;
+        // Raw mode belongs to the open file, so a file of its own keeps the
+        // partition's other reads corrected.
+        let path = format!("/dev/mtd{}", self.info.index);
+        let file = open_ro(path.as_ref(), 0).map_err(|e| HalError::io(&path, e))?;
+        ioctl_value(file.as_raw_fd(), MTDFILEMODE, MTD_FILE_MODE_RAW)
+            .map_err(|e| HalError::io("MTDFILEMODE", e))?;
+        for (i, chunk) in buf.chunks_mut(page + oob).enumerate() {
+            let at = offset + (i * page) as u64;
+            let (data, spare) = chunk.split_at_mut(page);
+            file.read_exact_at(data, at)
+                .map_err(|e| HalError::io(format!("raw read {} at {at:#x}", self.info.name), e))?;
+            let mut req = MtdOobBuf64 {
+                start: at,
+                pad: 0,
+                length: oob as u32,
+                usr_ptr: spare.as_mut_ptr() as u64,
+            };
+            ioctl(file.as_raw_fd(), MEMREADOOB64, &mut req)
+                .map_err(|e| HalError::io("MEMREADOOB64", e))?;
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]

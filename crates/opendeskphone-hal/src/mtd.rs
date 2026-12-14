@@ -32,6 +32,13 @@ pub trait MtdPartition: Send {
     fn write(&mut self, offset: u64, data: &[u8]) -> Result<()>;
     /// Marks the block containing `offset` bad.
     fn mark_bad(&mut self, offset: u64) -> Result<()>;
+    /// Reads whole pages from the page-aligned `offset` as stored, without
+    /// ECC: for each page, its `write_size` data bytes, then its `oob_size`
+    /// out-of-band bytes.  `buf.len()` is a multiple of the two together.
+    fn read_raw(&mut self, offset: u64, buf: &mut [u8]) -> Result<()> {
+        let _ = (offset, buf);
+        Err(HalError::Unsupported("raw page reads"))
+    }
 }
 
 /// One UBI volume.

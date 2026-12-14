@@ -1,6 +1,7 @@
 //! An in-memory NAND for tests: bad blocks, failing blocks, power cuts that
-//! leave the interrupted erase or write half done, and a UBI device on a
-//! partition.
+//! leave the interrupted erase or write half done, weak cells that leave a
+//! program or an erase short, a UBI device on a partition, and, with
+//! [`MemNand::with_oob`], out-of-band bytes and raw page reads.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -10,8 +11,48 @@ use crate::{HalError, Mtd, MtdInfo, MtdPartition, Result, UbiVolume, UbiVolumeIn
 struct Part {
     info: MtdInfo,
     data: Vec<u8>,
+    /// Each page's out-of-band bytes, in page order.
+    oob: Vec<u8>,
     bad: Vec<bool>,
     erases: Vec<u32>,
+}
+
+/// What a program leaves in a page's out-of-band bytes, given the page's
+/// data: the bytes start erased, all `0xff`.
+pub type OobProgram = fn(&[u8], &mut [u8]);
+
+/// A mutating operation, as [`MemNand::record_ops`] keeps it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Op {
+    Erase {
+        part: String,
+        offset: u64,
+    },
+    Write {
+        part: String,
+        offset: u64,
+        data: Vec<u8>,
+    },
+    /// An erase that [`MemNand::stuck_erases`] completed with the page at
+    /// `kept` as it was.
+    StuckErase {
+        part: String,
+        offset: u64,
+        kept: u64,
+    },
+    /// A write that [`MemNand::weak_programs`] completed with the bits of
+    /// `mask` in the byte at `at` left at 1.
+    WeakWrite {
+        part: String,
+        offset: u64,
+        data: Vec<u8>,
+        at: u64,
+        mask: u8,
+    },
+    MarkBad {
+        part: String,
+        offset: u64,
+    },
 }
 
 struct Vol {
@@ -53,6 +94,15 @@ struct Inner {
     corrupt_next: HashMap<(String, usize), u32>,
     /// (partition, block): erases here fail.
     failing_erases: HashSet<(String, usize)>,
+    /// (partition, page): the byte and the bits that the next programs, a
+    /// count, leave at 1.
+    weak_programs: HashMap<(String, usize), (usize, u8, u32)>,
+    /// (partition, page): the next erases of its block, a count, leave
+    /// the page as it was.
+    stuck_erases: HashMap<(String, usize), u32>,
+    oob_program: Option<OobProgram>,
+    /// The operations performed since [`MemNand::record_ops`].
+    ops_log: Option<Vec<Op>>,
 }
 
 impl Inner {
@@ -74,6 +124,21 @@ impl Inner {
             self.dead = true;
         }
         Ok(cut)
+    }
+
+    fn log(&mut self, op: impl FnOnce() -> Op) {
+        if let Some(log) = &mut self.ops_log {
+            log.push(op());
+        }
+    }
+
+    /// The out-of-band bytes a program of `data` leaves; `None` without
+    /// [`MemNand::with_oob`].
+    fn programmed_oob(&self, idx: usize, data: &[u8]) -> Option<Vec<u8>> {
+        let program = self.oob_program?;
+        let mut oob = vec![0xff; self.parts[idx].info.oob_size as usize];
+        program(data, &mut oob);
+        Some(oob)
     }
 
     fn ubi(&mut self, partition: &str) -> Result<&mut Ubi> {
@@ -120,6 +185,7 @@ impl MemNand {
                     oob_size: 16,
                 },
                 data: vec![0xff; (*blocks * block) as usize],
+                oob: vec![0xff; (*blocks * (block / page) * 16) as usize],
                 bad: vec![false; *blocks as usize],
                 erases: vec![0; *blocks as usize],
             })
@@ -145,7 +211,76 @@ impl MemNand {
             corrupt_writes: HashSet::new(),
             corrupt_next: HashMap::new(),
             failing_erases: HashSet::new(),
+            weak_programs: HashMap::new(),
+            stuck_erases: HashMap::new(),
+            oob_program: None,
+            ops_log: None,
         })))
+    }
+
+    /// Gives every page `size` out-of-band bytes, which `program` fills
+    /// at each page program, and which [`MtdPartition::read_raw`] reads.
+    /// The first page of a block marked bad reads a marker of 0 in its
+    /// first out-of-band byte.
+    pub fn with_oob(self, size: u32, program: OobProgram) -> Self {
+        let mut g = self.0.lock().unwrap();
+        let pages_per_block = g.block / g.page;
+        for p in &mut g.parts {
+            p.info.oob_size = size;
+            let pages = p.bad.len() as u32 * pages_per_block;
+            p.oob = vec![0xff; (pages * size) as usize];
+        }
+        g.oob_program = Some(program);
+        drop(g);
+        self
+    }
+
+    /// Keeps every erase, write, and mark from now on, for
+    /// [`MemNand::take_ops`].
+    pub fn record_ops(&self) {
+        self.0.lock().unwrap().ops_log = Some(Vec::new());
+    }
+
+    /// The operations kept since [`MemNand::record_ops`], which keeps
+    /// recording.
+    pub fn take_ops(&self) -> Vec<Op> {
+        self.0
+            .lock()
+            .unwrap()
+            .ops_log
+            .as_mut()
+            .map(std::mem::take)
+            .unwrap_or_default()
+    }
+
+    /// Page `page` of partition `name` as [`MtdPartition::read_raw`]
+    /// reads it: its data, then its out-of-band bytes.
+    pub fn raw_page(&self, name: &str, page: usize) -> Vec<u8> {
+        let g = self.0.lock().unwrap();
+        let p = g
+            .parts
+            .iter()
+            .find(|p| p.info.name == name)
+            .expect("partition");
+        let (size, oob) = (p.info.write_size as usize, p.info.oob_size as usize);
+        let mut raw = p.data[page * size..(page + 1) * size].to_vec();
+        raw.extend_from_slice(&p.oob[page * oob..(page + 1) * oob]);
+        let pages_per_block = (g.block / g.page) as usize;
+        if page.is_multiple_of(pages_per_block) && p.bad[page / pages_per_block] {
+            raw[size] = 0;
+        }
+        raw
+    }
+
+    /// Stores page `page` of partition `name` as given, data then
+    /// out-of-band bytes, bypassing NAND rules: a page a power cut tore.
+    pub fn set_raw_page(&self, name: &str, page: usize, raw: &[u8]) {
+        self.with(name, |p| {
+            let (size, oob) = (p.info.write_size as usize, p.info.oob_size as usize);
+            assert_eq!(raw.len(), size + oob, "a raw page");
+            p.data[page * size..(page + 1) * size].copy_from_slice(&raw[..size]);
+            p.oob[page * oob..(page + 1) * oob].copy_from_slice(&raw[size..]);
+        })
     }
 
     /// Puts an attached UBI device on the partition `partition`, holding
@@ -198,11 +333,31 @@ impl MemNand {
             .collect()
     }
     /// Loads raw contents at the start of a partition, bypassing NAND rules.
+    /// With [`MemNand::with_oob`], every page that holds a byte other than
+    /// `0xff` gets the out-of-band bytes of a program.
     pub fn load(&self, name: &str, data: &[u8]) {
-        self.with(name, |p| {
-            p.data.fill(0xff);
-            p.data[..data.len()].copy_from_slice(data);
-        })
+        let mut g = self.0.lock().unwrap();
+        let idx = g
+            .parts
+            .iter()
+            .position(|p| p.info.name == name)
+            .expect("partition");
+        let page = g.page as usize;
+        let p = &mut g.parts[idx];
+        p.data.fill(0xff);
+        p.data[..data.len()].copy_from_slice(data);
+        p.oob.fill(0xff);
+        let oob_size = p.info.oob_size as usize;
+        for (i, chunk) in data.chunks(page).enumerate() {
+            if chunk.iter().all(|&b| b == 0xff) {
+                continue;
+            }
+            let start = i * page;
+            let whole = g.parts[idx].data[start..start + page].to_vec();
+            if let Some(oob) = g.programmed_oob(idx, &whole) {
+                g.parts[idx].oob[i * oob_size..(i + 1) * oob_size].copy_from_slice(&oob);
+            }
+        }
     }
     /// Flips one bit, bypassing NAND rules (flash that changed by itself).
     pub fn flip_bit(&self, name: &str, offset: usize) {
@@ -221,8 +376,11 @@ impl MemNand {
         let copy = MemNand::with_layout(g.page, g.block, &parts, vols);
         let mut c = copy.0.lock().unwrap();
         c.ubi.clone_from(&g.ubi);
+        c.oob_program = g.oob_program;
         for (to, from) in c.parts.iter_mut().zip(&g.parts) {
+            to.info.oob_size = from.info.oob_size;
             to.data.clone_from(&from.data);
+            to.oob.clone_from(&from.oob);
             to.bad.clone_from(&from.bad);
         }
         for (to, from) in c.vols.iter_mut().zip(&g.vols) {
@@ -261,6 +419,24 @@ impl MemNand {
             .unwrap()
             .failing_erases
             .insert((name.to_string(), block));
+    }
+    /// The next `times` programs of page `page` of partition `name`
+    /// complete with the bits of `mask` in the page's byte `at` left at 1.
+    pub fn weak_programs(&self, name: &str, page: usize, at: usize, mask: u8, times: u32) {
+        self.0
+            .lock()
+            .unwrap()
+            .weak_programs
+            .insert((name.to_string(), page), (at, mask, times));
+    }
+    /// The next `times` erases of the block that holds page `page` of
+    /// partition `name` complete with the page as it was.
+    pub fn stuck_erases(&self, name: &str, page: usize, times: u32) {
+        self.0
+            .lock()
+            .unwrap()
+            .stuck_erases
+            .insert((name.to_string(), page), times);
     }
     pub fn ops(&self) -> u64 {
         self.0.lock().unwrap().ops
@@ -524,17 +700,73 @@ impl MtdPartition for MemPart {
             return Err(HalError::io("erase", std::io::Error::other("erase failed")));
         }
         let range = offset as usize..offset as usize + g.block as usize;
+        let oob_size = self.info.oob_size as usize;
+        let page_len = g.page as usize;
+        let pages = g.block as usize / page_len;
+        let oob = block * pages * oob_size..(block + 1) * pages * oob_size;
+        let name = self.info.name.clone();
+        let stuck = (block * pages..(block + 1) * pages).find(|&n| {
+            g.stuck_erases
+                .get_mut(&(name.clone(), n))
+                .filter(|times| **times > 0)
+                .map(|times| *times -= 1)
+                .is_some()
+        });
+        match stuck {
+            Some(n) => g.log(|| Op::StuckErase {
+                part: name,
+                offset,
+                kept: (n * page_len) as u64,
+            }),
+            None => g.log(|| Op::Erase { part: name, offset }),
+        }
         if cut {
             // Half-erased: bits drift toward 1.
             for i in range {
                 let r = g.rnd() as u8;
                 g.parts[self.idx].data[i] |= r;
             }
+            for i in oob {
+                let r = g.rnd() as u8;
+                g.parts[self.idx].oob[i] |= r;
+            }
             return Err(off());
         }
         let p = &mut g.parts[self.idx];
         p.erases[block] += 1;
+        let kept = stuck.map(|n| {
+            (
+                p.data[n * page_len..(n + 1) * page_len].to_vec(),
+                p.oob[n * oob_size..(n + 1) * oob_size].to_vec(),
+            )
+        });
         p.data[range].fill(0xff);
+        p.oob[oob].fill(0xff);
+        if let (Some(n), Some((data, spare))) = (stuck, kept) {
+            p.data[n * page_len..(n + 1) * page_len].copy_from_slice(&data);
+            p.oob[n * oob_size..(n + 1) * oob_size].copy_from_slice(&spare);
+        }
+        Ok(())
+    }
+
+    fn read_raw(&mut self, offset: u64, buf: &mut [u8]) -> Result<()> {
+        let g = self.nand.0.lock().unwrap();
+        if g.dead {
+            return Err(off());
+        }
+        let (page, oob) = (g.page as usize, self.info.oob_size as usize);
+        assert_eq!(offset as usize % page, 0, "raw reads are page aligned");
+        assert_eq!(buf.len() % (page + oob), 0, "raw reads are whole pages");
+        let p = &g.parts[self.idx];
+        let pages_per_block = g.block as usize / page;
+        for (i, chunk) in buf.chunks_mut(page + oob).enumerate() {
+            let n = offset as usize / page + i;
+            chunk[..page].copy_from_slice(&p.data[n * page..(n + 1) * page]);
+            chunk[page..].copy_from_slice(&p.oob[n * oob..(n + 1) * oob]);
+            if n.is_multiple_of(pages_per_block) && p.bad[n / pages_per_block] {
+                chunk[page] = 0;
+            }
+        }
         Ok(())
     }
 
@@ -575,16 +807,68 @@ impl MtdPartition for MemPart {
         } else {
             (pages, false)
         };
-        let whole_len = (whole * g.page as usize).min(data.len());
+        let name = self.info.name.clone();
+        let page = g.page as usize;
+        let weak = (start / page..start / page + pages).find_map(|n| {
+            let (at, mask, times) = g.weak_programs.get_mut(&(name.clone(), n))?;
+            (*times > 0).then(|| {
+                *times -= 1;
+                (n * page + *at, *mask)
+            })
+        });
+        match weak {
+            Some((at, mask)) => g.log(|| Op::WeakWrite {
+                part: name,
+                offset,
+                data: data.to_vec(),
+                at: at as u64,
+                mask,
+            }),
+            None => g.log(|| Op::Write {
+                part: name,
+                offset,
+                data: data.to_vec(),
+            }),
+        }
+        let whole_len = (whole * page).min(data.len());
         for (i, d) in data[..whole_len].iter().enumerate() {
+            let left = match weak {
+                Some((at, mask)) if at == start + i => mask,
+                _ => 0,
+            };
             // NAND programming only clears bits.
-            g.parts[self.idx].data[start + i] &= *d;
+            g.parts[self.idx].data[start + i] &= *d | left;
+        }
+        let oob_size = self.info.oob_size as usize;
+        let oob_of = |g: &Inner, n: usize| {
+            let mut padded = vec![0xff; page];
+            let chunk = &data[n * page..((n + 1) * page).min(data.len())];
+            padded[..chunk.len()].copy_from_slice(chunk);
+            g.programmed_oob(self.idx, &padded)
+        };
+        let first_page = start / page;
+        for n in 0..whole.min(pages) {
+            if let Some(oob) = oob_of(&g, n) {
+                let at = (first_page + n) * oob_size;
+                for (o, v) in g.parts[self.idx].oob[at..at + oob_size].iter_mut().zip(oob) {
+                    *o &= v;
+                }
+            }
         }
         if torn {
-            let end = (whole_len + g.page as usize).min(data.len());
+            let end = (whole_len + page).min(data.len());
             for (i, d) in data[..end].iter().enumerate().skip(whole_len) {
                 let r = g.rnd() as u8;
                 g.parts[self.idx].data[start + i] &= *d | r;
+            }
+            if whole < pages
+                && let Some(oob) = oob_of(&g, whole)
+            {
+                let at = (first_page + whole) * oob_size;
+                for (k, v) in oob.into_iter().enumerate() {
+                    let r = g.rnd() as u8;
+                    g.parts[self.idx].oob[at + k] &= v | r;
+                }
             }
             return Err(off());
         }
@@ -607,6 +891,8 @@ impl MtdPartition for MemPart {
     fn mark_bad(&mut self, offset: u64) -> Result<()> {
         let mut g = self.nand.0.lock().unwrap();
         g.step()?;
+        let name = self.info.name.clone();
+        g.log(|| Op::MarkBad { part: name, offset });
         let block = (offset / g.block as u64) as usize;
         g.parts[self.idx].bad[block] = true;
         Ok(())
@@ -629,5 +915,39 @@ mod tests {
         p.erase(0).unwrap();
         p.read(0, &mut b).unwrap();
         assert_eq!(b, [0xff; 4]);
+    }
+
+    #[test]
+    fn weak_cells_leave_a_program_or_an_erase_short() {
+        let mut nand = MemNand::with_layout(512, 4096, &[("p", 2)], Vec::new());
+        nand.record_ops();
+        nand.weak_programs("p", 1, 3, 0x81, 1);
+        let mut p = nand.open("p").unwrap();
+        let mut b = [0u8; 512];
+        for want in [0x81, 0] {
+            p.erase(0).unwrap();
+            p.write(0, &[0; 1024]).unwrap();
+            p.read(512, &mut b).unwrap();
+            assert_eq!(b[3], want);
+            assert!(b.iter().enumerate().all(|(i, &x)| i == 3 || x == 0));
+        }
+        assert!(matches!(
+            &nand.take_ops()[1],
+            Op::WeakWrite {
+                at: 515,
+                mask: 0x81,
+                ..
+            }
+        ));
+
+        p.write(4096, &[0; 4096]).unwrap();
+        nand.stuck_erases("p", 9, 2);
+        for want in [0, 0, 0xff] {
+            p.erase(4096).unwrap();
+            p.read(4096 + 512, &mut b).unwrap();
+            assert!(b.iter().all(|&x| x == want), "{want}");
+            p.read(4096, &mut b).unwrap();
+            assert!(b.iter().all(|&x| x == 0xff));
+        }
     }
 }
