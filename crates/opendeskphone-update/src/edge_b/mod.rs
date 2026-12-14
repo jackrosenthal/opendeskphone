@@ -35,6 +35,14 @@ mod stockfw;
 #[cfg(test)]
 mod tests;
 mod ubi;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the return to stock saves stock U-Boot's environment"
+    )
+)]
+mod ubootenv;
 
 use std::io::Read;
 
