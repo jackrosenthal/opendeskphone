@@ -1,0 +1,25 @@
+mtd: mtdchar: let BLKPG add a partition of a partition
+
+The return to stock on the Poly Edge B phones lays stock's UBI devices
+onto two ranges of the ubi partition, which the recovery system adds as
+children of ubi with BLKPG_ADD_PARTITION on ubi's node.  mtdchar refused
+the add on any node but the master's, and the kernel has no master node.
+mtd_add_partition sizes a child against a partition parent, and the child
+takes its parent's flags, so a child of a read-only partition stays
+read-only.  BLKPG_DEL_PARTITION on the parent's node deletes the child.
+
+diff --git a/drivers/mtd/mtdchar.c b/drivers/mtd/mtdchar.c
+index bf01e6ac7293124ec77037fa8852b76166373e59..81dd159d183ab0463cba6a43aa5b378eff81caec 100644
+--- a/drivers/mtd/mtdchar.c
++++ b/drivers/mtd/mtdchar.c
+@@ -552,10 +552,6 @@ static int mtdchar_blkpg_ioctl(struct mtd_info *mtd,
+ 	switch (arg->op) {
+ 	case BLKPG_ADD_PARTITION:
+ 
+-		/* Only master mtd device must be used to add partitions */
+-		if (mtd_is_partition(mtd))
+-			return -EINVAL;
+-
+ 		/* Sanitize user input */
+ 		p.devname[BLKPG_DEVNAMELTH - 1] = '\0';
+ 
