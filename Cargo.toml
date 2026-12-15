@@ -77,7 +77,7 @@ members = [
     "open-dpma/tests",
     "open-dpma/tools",
 ]
-exclude = ["apps", "boot", "dsp", "smol", "wifi-adapter"]
+exclude = ["apps", "boot", "dsp", "smol", "third_party", "wifi-adapter"]
 
 [workspace.package]
 version = "3.4.0"
@@ -114,6 +114,14 @@ rsa = { version = "0.10", default-features = false, features = ["sha1", "pkcs1v1
 sha1 = { version = "0.11", default-features = false, features = ["oid"] }
 sha2 = { version = "0.11", default-features = false, features = ["oid"] }
 x509-cert = { version = "0.3", default-features = false }
+
+# russh 0.52.1 as published, with the fix from 0.55.0 that holds a channel's
+# EOF and close until the data queued ahead of them is sent.  Without it,
+# exec output still waiting for the client's window is lost.  The copy also
+# drops an unused import: cargo shows the warnings of a path dependency.
+# Drop this when russh is unpinned (crates/opendeskphone/Cargo.toml).
+[patch.crates-io]
+russh = { path = "third_party/russh" }
 
 [profile.dev]
 debug = 0

@@ -1089,6 +1089,36 @@ fn ssh_exec_and_sftp_with_openssh_client() {
     assert_eq!(String::from_utf8_lossy(&out.stdout), "out\n");
     assert!(String::from_utf8_lossy(&out.stderr).contains("err"));
 
+    // Output read more slowly than it is sent, so that the client's window
+    // runs out: all of it arrives before the end of the session.
+    {
+        const LEN: usize = 4_000_000;
+        const RATE: f64 = 600_000.0;
+        let mut cmd = Command::new("ssh");
+        options(&mut cmd, &key);
+        let mut child = cmd
+            .args(["-p", &port, "root@127.0.0.1"])
+            .arg(format!("head -c {LEN} /dev/zero"))
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stdout = child.stdout.take().unwrap();
+        let mut buf = vec![0u8; 65536];
+        let mut received = 0;
+        let start = Instant::now();
+        loop {
+            let n = std::io::Read::read(&mut stdout, &mut buf).unwrap();
+            if n == 0 {
+                break;
+            }
+            received += n;
+            let due = Duration::from_secs_f64(received as f64 / RATE);
+            std::thread::sleep(due.saturating_sub(start.elapsed()));
+        }
+        assert!(child.wait().unwrap().success());
+        assert_eq!(received, LEN);
+    }
+
     // RSA public-key login.
     let out = ssh(&rsa, "root", "echo rsa");
     assert_eq!(

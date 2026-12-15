@@ -34,6 +34,8 @@ let
       (root + "/.cargo")
       (root + "/crates")
       (root + "/xtask")
+      # russh, patched (Cargo.toml).
+      (root + "/third_party/russh")
       # The DPMA module for Asterisk and its libraries, two of which the
       # firmware uses too (dpma-proto and dpma-bytes).
       (root + "/open-dpma")
