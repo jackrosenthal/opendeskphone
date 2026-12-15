@@ -6,7 +6,7 @@
 //! exported API.  Log messages carry the official DPMA's file and function
 //! names.
 
-use super::{register_is_dphone, set_config_handler, set_info_handler, unregister_is_dphone};
+use super::{set_config_handler, set_info_handler};
 use crate::users::objects::{self, LineObj};
 use dpma_ast::config::{Category, VariableList};
 use dpma_ast::log::{debug_atleast, LOG_DEBUG, LOG_ERROR, LOG_NOTICE, LOG_WARNING};
@@ -206,15 +206,6 @@ unsafe fn text<'a>(p: *const c_char) -> &'a [u8] {
     } else {
         CStr::from_ptr(p).to_bytes()
     }
-}
-
-/// `phone_utils_verify_user_agent`: the user agent contains "sangoma p" or
-/// "digium" (case insensitive).
-fn verify_user_agent(user_agent: Option<&CStr>) -> bool {
-    let ua = user_agent.map_or(&b""[..], CStr::to_bytes);
-    !ua.is_empty()
-        && (dpma_ast::dpma_bytes::find_ic(ua, b"sangoma p").is_some()
-            || dpma_ast::dpma_bytes::find_ic(ua, b"digium").is_some())
 }
 
 // ---------------------------------------------------------------------
@@ -480,70 +471,6 @@ unsafe extern "C" fn pjsip_contact_update(contact: *const c_void) {
         );
         user.set_last_info(dpma_ast::dpma_bytes::c_view(&last_uri), None, None);
     })
-}
-
-/// `pjsip_contact_is_dphone` (`ast_sip_for_each_contact` callback): stop
-/// at the first contact with a phone user agent.
-unsafe extern "C" fn contact_is_dphone(
-    wrapper: *mut c_void,
-    arg: *mut c_void,
-    _flags: c_int,
-) -> c_int {
-    dpma_ast::guard(-1, || {
-        // SAFETY: ast_sip_for_each_contact hands over contact wrappers.
-        let wrapper = wrapper as *const sys::ast_sip_contact_wrapper;
-        let contact = if wrapper.is_null() {
-            null_mut()
-        } else {
-            (*wrapper).contact
-        };
-        if contact.is_null() {
-            return -1;
-        }
-        let user_agent = get_config_value(contact.cast(), c"user_agent");
-        if verify_user_agent(user_agent.as_deref()) {
-            *(arg as *mut c_int) = 1;
-            return -1;
-        }
-        0
-    })
-}
-
-/// The `ast_sip_for_each_aor` callback of `pjsip_endpoint_is_dphone`.
-unsafe extern "C" fn aor_is_dphone(aor: *mut c_void, arg: *mut c_void, _flags: c_int) -> c_int {
-    dpma_ast::guard(-1, || {
-        if aor.is_null() {
-            return -1;
-        }
-        sys::ast_sip_for_each_contact(aor.cast(), Some(contact_is_dphone), arg);
-        if *(arg as *mut c_int) != 0 {
-            -1
-        } else {
-            0
-        }
-    })
-}
-
-/// `pjsip_endpoint_is_dphone`: 1 when one of the endpoint's AORs has a
-/// contact registered by a Digium or Sangoma phone.
-pub(super) fn endpoint_is_dphone(name: &[u8]) -> i32 {
-    let name = cstr(name);
-    // SAFETY: a found endpoint is a reference we release; its `aors` string
-    // field is valid while we hold it.
-    unsafe {
-        let endpoint = retrieve(c"endpoint", name.as_ptr()) as *mut sys::ast_sip_endpoint;
-        if endpoint.is_null() {
-            return 0;
-        }
-        let mut is_dphone: c_int = 0;
-        sys::ast_sip_for_each_aor(
-            (*endpoint).aors,
-            Some(aor_is_dphone),
-            &mut is_dphone as *mut c_int as *mut c_void,
-        );
-        ao2::cleanup(endpoint);
-        is_dphone
-    }
 }
 
 // ---------------------------------------------------------------------
@@ -815,7 +742,6 @@ fn cleanup_module() {
         sys::ast_sorcery_observer_remove(sorcery(), c"aor".as_ptr(), AOR_OBSERVER.get());
         sys::ast_sorcery_observer_remove(sorcery(), c"endpoint".as_ptr(), ENDPOINT_OBSERVER.get());
     }
-    unregister_is_dphone();
     dpma_ast::hooks::unregister(HOOK);
     // SAFETY: as above.
     unsafe { sys::ast_sip_unregister_endpoint_identifier(IDENTIFIER.get()) };
@@ -860,12 +786,6 @@ unsafe fn register() -> Result<(), (i32, &'static str)> {
     }
     set_config_handler(true);
     set_info_handler(true);
-    if !register_is_dphone() {
-        return Err((
-            LOG_WARNING,
-            "Unable to register PJSIP endpoint is dphone function\n",
-        ));
-    }
     Ok(())
 }
 

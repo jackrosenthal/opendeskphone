@@ -17,10 +17,9 @@ pub mod identifier;
 #[cfg(feature = "devtest")]
 pub mod devtest;
 
+use dpma_ast::dpma_bytes;
 use dpma_ast::sys;
 use dpma_ast::types::AstChannel;
-use dpma_ast::{dpma_bytes, dpma_log};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::RwLock;
 
 /// The config handler (`pjsip_process_lines`) is registered.  Written
@@ -28,9 +27,6 @@ use std::sync::RwLock;
 static CONFIG_HANDLER: RwLock<bool> = RwLock::new(false);
 /// The "PJSIP" info handler is registered.
 static INFO_HANDLER: RwLock<bool> = RwLock::new(false);
-/// `pjsip_endpoint_is_dphone` is registered (no lock, as in the official
-/// DPMA).
-static IS_DPHONE: AtomicBool = AtomicBool::new(false);
 
 fn set(lock: &RwLock<bool>, value: bool) {
     *lock.write().unwrap_or_else(|e| e.into_inner()) = value;
@@ -46,21 +42,6 @@ fn set_config_handler(registered: bool) {
 /// `dpma_unregister_info_handler` (`false`).
 fn set_info_handler(registered: bool) {
     set(&INFO_HANDLER, registered);
-}
-
-/// `dpma_register_pjsip_endpoint_is_dphone`: false (and a log) when it is
-/// registered already.
-fn register_is_dphone() -> bool {
-    if IS_DPHONE.swap(true, Ordering::SeqCst) {
-        dpma_log!("Attempted to register dpma_pjsip_endpoint_is_dphone, but the function is already registerd.");
-        return false;
-    }
-    true
-}
-
-/// `dpma_unregister_pjsip_endpoint_is_dphone`.
-fn unregister_is_dphone() {
-    IS_DPHONE.store(false, Ordering::SeqCst);
 }
 
 /// `load_module` of both helpers, in their load order: AST_MODULE_LOAD_*
@@ -119,15 +100,4 @@ pub unsafe fn info_send(
         return -1;
     }
     identifier::send_info(chan, headers, content_type.as_bytes(), body)
-}
-
-/// `dpma_pjsip_endpoint_is_dphone(endpoint)`: 1 when one of the endpoint's
-/// AORs has a contact registered by a Digium or Sangoma phone; 0 (and a
-/// log) when the function is not registered.
-pub fn endpoint_is_dphone(endpoint: &[u8]) -> i32 {
-    if IS_DPHONE.load(Ordering::SeqCst) {
-        return identifier::endpoint_is_dphone(endpoint);
-    }
-    dpma_log!("dpma_pjsip_endpoint_is_dphone was invoked but the function is unregistered.");
-    0
 }

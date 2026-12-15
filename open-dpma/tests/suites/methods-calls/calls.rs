@@ -417,14 +417,12 @@ pub fn phonebook(t: &mut T) -> Result<()> {
     Ok(())
 }
 
-/// Starts the test phone; `None` (and a failed check) unless the module
-/// takes it for a Digium phone.
-fn digium_phone(t: &mut T) -> Result<Option<PhoneLog>> {
-    let phone = PhoneLog::start(t)?;
-    let out = t.cli("dpmadev pjsip isdphone 1001");
-    if !out.contains("= 1") {
-        t.c()
-            .check("phone registered as a Digium phone", false, out);
+/// Starts the test phone; `None` (and a failed check) unless it registers.
+fn registered_phone(t: &mut T) -> Result<Option<PhoneLog>> {
+    let mut phone = PhoneLog::start(t)?;
+    let log = phone.text();
+    if !log.contains("registered") {
+        t.c().check("phone registered", false, log);
         phone.stop();
         return Ok(None);
     }
@@ -432,7 +430,7 @@ fn digium_phone(t: &mut T) -> Result<Option<PhoneLog>> {
 }
 
 pub fn parking(t: &mut T) -> Result<()> {
-    let Some(mut phone) = digium_phone(t)? else {
+    let Some(mut phone) = registered_phone(t)? else {
         return Ok(());
     };
     let m = "switchvox.users.parkingLots.getList";
@@ -519,7 +517,7 @@ pub fn recording(t: &mut T) -> Result<()> {
 }
 
 fn record(t: &mut T) -> Result<()> {
-    let Some(mut phone) = digium_phone(t)? else {
+    let Some(mut phone) = registered_phone(t)? else {
         return Ok(());
     };
     t.cli("channel originate PJSIP/1001 application Wait 30");

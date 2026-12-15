@@ -58,10 +58,13 @@
 //!
 //! # The dialog-info supplement
 //!
-//! What the official DPMA's supplement does (ours does the same):
+//! What the official DPMA's supplement does (ours does the same, except
+//! where noted):
 //!
-//! - Other user agents ("Not a digium or sangoma phone") and states
-//!   without a ringing channel ("No Channel") are left alone.
+//! - Subscribers other than DPMA phones and states without a ringing
+//!   channel ("No Channel") are left alone.  The official DPMA tells a
+//!   DPMA phone by its user agent; ours, by its endpoint, which must be a
+//!   phone's line ("is not a line of a DPMA phone").
 //! - Early: Asterisk's generator already adds `<remote>` and `<local>`
 //!   with `<identity>` and `<target>`; the supplement finds them ("Using
 //!   existing ... node", "Skipping due to existing ...") and changes

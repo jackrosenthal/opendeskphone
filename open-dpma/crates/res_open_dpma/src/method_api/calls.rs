@@ -393,9 +393,9 @@ pub fn unload() {
     dpma_ast::stasis::parking_unsubscribe();
 }
 
-/// The `show_call_parking` setting of the phone with a line named `line`
-/// (case insensitive), true when there is none.
-fn phone_user_get_show_call_parking(line: &[u8]) -> bool {
+/// Whether a phone has a line named `line` (case insensitive) and shows the
+/// call parking application.
+fn shows_call_parking(line: &[u8]) -> bool {
     let g = users::read();
     g.as_ref()
         .and_then(|r| {
@@ -403,11 +403,11 @@ fn phone_user_get_show_call_parking(line: &[u8]) -> bool {
                 .values()
                 .find(|p| p.lines.iter().any(|l| l.name.eq_ignore_ascii_case(line)))
         })
-        .is_none_or(|p| p.show_call_parking)
+        .is_some_and(|p| p.show_call_parking)
 }
 
-/// When a call is parked by a Digium phone's PJSIP endpoint (the parker
-/// dial string is "PJSIP/<endpoint>") whose phone shows the call parking
+/// When a call is parked by a PJSIP endpoint (the parker dial string is
+/// "PJSIP/<endpoint>") that is the line of a phone showing the call parking
 /// application, send the endpoint an out-of-call MESSAGE with
 /// `X-Event-Name: digium.parkingLot.parked` and the body
 /// `{"lotnumber":"<space>"}`.
@@ -418,9 +418,10 @@ fn handle_parked_call_message(parker_dial_string: &[u8], event_type: i32, parkin
     let Some(endpoint) = parker_dial_string.strip_prefix(b"PJSIP/") else {
         return;
     };
-    let is_dphone = crate::pjsip::endpoint_is_dphone(endpoint) != 0;
-    let show = phone_user_get_show_call_parking(endpoint);
-    if !is_dphone || !show {
+    // Deviation: the official DPMA sends to an endpoint with a contact whose
+    // user agent contains "sangoma p" or "digium" (case insensitive), unless
+    // the phone with the line, if any, hides the call parking application.
+    if !shows_call_parking(endpoint) {
         return;
     }
     let Some(mut msg) = dpma_ast::msg::Msg::alloc() else {

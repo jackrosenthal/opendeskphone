@@ -37,17 +37,20 @@ pub fn run(ctx: &mut Ctx) -> Result<()> {
     };
     let ok = notify
         .iter()
-        .any(|l| l.starts_with("  digium: ") && l.contains(ANON));
+        .any(|l| l.starts_with("  line: ") && l.contains(ANON));
     ctx.c.check(
-        "dialog-info: the Digium subscriber's NOTIFY supplemented",
+        "dialog-info: a DPMA line's subscriber's NOTIFY supplemented",
         ok,
         detail(ok),
     );
-    let ok = !notify
+    let other: Vec<&&String> = notify
         .iter()
-        .any(|l| l.starts_with("  other: ") && l.contains("anonymous.invalid"));
+        .filter(|l| l.starts_with("  other: "))
+        .collect();
+    let ok = other.iter().any(|l| l.contains("<state>confirmed</state>"))
+        && !other.iter().any(|l| l.contains("anonymous.invalid"));
     ctx.c.check(
-        "dialog-info: the other subscriber's NOTIFY not supplemented",
+        "dialog-info: another endpoint's subscriber's NOTIFY not supplemented",
         ok,
         detail(ok),
     );
@@ -62,12 +65,12 @@ fn scenario(s: &mut Scenario) -> Result<()> {
     fixtures::sleep(1.0);
     let subs = [
         (
-            "digium",
+            "line",
             s.subscribe("2001", "pw2001", DIGIUM_UA, "2002", 15.0),
         ),
         (
             "other",
-            s.subscribe("2001", "pw2001", "Acme Phone 1.0", "2002", 15.0),
+            s.subscribe("2006", "pw2006", DIGIUM_UA, "2002", 15.0),
         ),
     ];
     fixtures::sleep(1.5);

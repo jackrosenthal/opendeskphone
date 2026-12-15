@@ -229,25 +229,12 @@ line 2005:
 > dpmadev pjsip lastinfo
   1: phone '2001' uri 'pjsip:127.0.0.1:PORT;transport=udp' session NULL mac NULL
   1 calls
-> dpmadev pjsip isdphone 2001
-  dpma_pjsip_endpoint_is_dphone('2001') = 1
-> dpmadev pjsip isdphone 2002
-  dpma_pjsip_endpoint_is_dphone('2002') = 0
-> dpmadev pjsip isdphone 2003
-  dpma_pjsip_endpoint_is_dphone('2003') = 0
-> dpmadev pjsip isdphone 2004
-  dpma_pjsip_endpoint_is_dphone('2004') = 0
-> dpmadev pjsip isdphone nonexistent
-  dpma_pjsip_endpoint_is_dphone('nonexistent') = 0
   REGISTER 2001 200 OK
-  REGISTER 2002 200 OK
   log: DEBUG res_pjsip_endpoint_identifier_dpma.c: Updating DPMA user '2001' uri='pjsip:127.0.0.1:PORT;transport=udp' ua='Sangoma P370 2.0'
 > dpmadev pjsip lastinfo
   1: phone '2001' uri 'pjsip:127.0.0.1:PORT;transport=udp' session NULL mac NULL
   2: phone '2001' uri 'pjsip:127.0.0.1:PORT;transport=udp' session NULL mac NULL
   2 calls
-> dpmadev pjsip isdphone 2002
-  dpma_pjsip_endpoint_is_dphone('2002') = 1
 
 == SIP INFO
 > channel originate PJSIP/2001 application Wait 5

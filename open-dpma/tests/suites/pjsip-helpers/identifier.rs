@@ -125,17 +125,11 @@ fn scenario(s: &mut Scenario) -> Result<()> {
     s.settle("contact");
     s.log_show();
     s.ast("dpmadev pjsip lastinfo", false);
-    for e in ["2001", "2002", "2003", "2004", "nonexistent"] {
-        s.ast(&format!("dpmadev pjsip isdphone {e}"), false);
-    }
-    // Phone 2001 again (contact replaced); 2002 is not a phone but now has
-    // a Sangoma contact as well.
+    // Phone 2001 again (contact replaced).
     s.register("2001", "pw2001", "Sangoma P370 2.0")?;
-    s.register("2002", "pw2002", "Sangoma P330 1.0")?;
     s.settle("contact");
     s.log_show();
     s.ast("dpmadev pjsip lastinfo", false);
-    s.ast("dpmadev pjsip isdphone 2002", false);
     s.ast("core set debug 0 res_open_dpma", true);
 
     s.step("SIP INFO");

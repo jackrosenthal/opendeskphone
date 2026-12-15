@@ -22,10 +22,9 @@
 //! request-handlers suite checks the AsteriskRequest and HTTPRequest
 //! paths.)
 //!
-//! Every part starts from a clean state.  The recording INFOs and the
-//! parked call MESSAGE are checked with a test phone registered as
-//! endpoint 1001 with a Digium user agent, which needs the module's PJSIP
-//! side.
+//! Every part starts from a clean state.  The recording INFOs, which need
+//! the module's PJSIP side, and the parked call MESSAGE are checked with a
+//! test phone registered as endpoint 1001 with a Digium user agent.
 
 mod calls;
 

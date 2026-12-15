@@ -3,10 +3,10 @@
 //! Digium supplement".
 //!
 //! A body supplement for `application/dialog-info+xml` NOTIFYs: when the
-//! subscriber is a Digium or Sangoma phone and a channel is ringing the
-//! watched extension, the `<dialog>` element gets `<local>` and `<remote>`
-//! elements describing the ringing call, so the phone can show who is
-//! calling.
+//! subscriber's endpoint is the line of a phone in DPMA's configuration and
+//! a channel is ringing the watched extension, the `<dialog>` element gets
+//! `<local>` and `<remote>` elements describing the ringing call, so the
+//! phone can show who is calling.
 //!
 //! The official DPMA refuses to load unless res_digium_phone reports a
 //! valid license (`get_license_status`); this rewrite has no license
@@ -75,10 +75,6 @@ fn s_cor(valid: bool, s: &Option<Vec<u8>>) -> CString {
     }
 }
 
-fn contains(haystack: &[u8], needle: &[u8]) -> bool {
-    haystack.windows(needle.len()).any(|w| w == needle)
-}
-
 /// The user and domain of a party's URI: "anonymous" (or "" when the
 /// number is not valid) at "anonymous.invalid" when the number is
 /// restricted, else the number at `domain`.
@@ -120,6 +116,23 @@ unsafe fn find_node(parent: *const sys::pj_xml_node, name: &CStr) -> *mut sys::p
         slen: name.to_bytes().len() as sys::pj_ssize_t,
     };
     sys::pj_xml_find_node(parent, &s)
+}
+
+/// The name of the subscriber's endpoint; None without a subscription, as
+/// for an outbound publish.
+unsafe fn subscriber_endpoint(st: &sys::ast_sip_exten_state_data) -> Option<Vec<u8>> {
+    if st.sub.is_null() {
+        return None;
+    }
+    let endpoint = sys::ast_sip_subscription_get_endpoint(st.sub);
+    if endpoint.is_null() {
+        return None;
+    }
+    let name = CStr::from_ptr(sys::ast_sorcery_object_get_id(endpoint.cast()))
+        .to_bytes()
+        .to_vec();
+    ao2::cleanup(endpoint);
+    Some(name)
 }
 
 /// `find_ringing_channel`: of the channels causing a ringing device state
@@ -243,19 +256,23 @@ unsafe fn supplement(body: *mut sys::pj_xml_node, st: &sys::ast_sip_exten_state_
     let local = text(st.local.as_ptr());
     let remote = text(st.remote.as_ptr());
 
-    // res_pjsip_exten_state lower-cases the subscriber's user agent.
-    let is_phone = !st.user_agent.is_null() && {
-        let ua = CStr::from_ptr(st.user_agent).to_bytes();
-        !ua.is_empty() && (contains(ua, b"digium") || contains(ua, b"sangoma"))
-    };
-    if !is_phone {
+    // Deviation: the official DPMA supplements when the subscriber's user
+    // agent contains "digium" or "sangoma" (case insensitive).
+    let subscriber = subscriber_endpoint(st);
+    let is_line = subscriber.as_deref().is_some_and(|name| {
+        crate::users::read()
+            .as_ref()
+            .is_some_and(|r| r.line_is_mapped(name))
+    });
+    if !is_line {
         debug!(
             2,
             FUNC,
-            "Exten: {} Local: {}  Remote: {} Bail.  Not a digium or sangoma phone\n",
+            "Exten: {} Local: {}  Remote: {} Bail.  Subscriber '{}' is not a line of a DPMA phone\n",
             exten,
             local,
-            remote
+            remote,
+            subscriber.as_deref().unwrap_or(b"")
         );
         return 0;
     }

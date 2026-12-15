@@ -76,19 +76,6 @@ fn cmd_objects(a: &CliArgs) -> CliResult {
     CliResult::Success
 }
 
-fn cmd_isdphone(a: &CliArgs) -> CliResult {
-    if a.argc() != 4 {
-        return CliResult::ShowUsage;
-    }
-    let r = super::endpoint_is_dphone(&a.argv[3]);
-    a.out(bformat!(
-        "dpma_pjsip_endpoint_is_dphone('{}') = {}\n",
-        a.argv[3],
-        r
-    ));
-    CliResult::Success
-}
-
 fn cmd_info(a: &CliArgs) -> CliResult {
     if a.argc() != 4 && a.argc() != 5 {
         return CliResult::ShowUsage;
@@ -181,13 +168,6 @@ pub fn devtest_commands() -> Vec<CliCommand> {
             summary: "List the line and phone objects",
             usage: "Usage: dpmadev pjsip objects\n",
             exec: cmd_objects,
-            complete: None,
-        },
-        CliCommand {
-            command: "dpmadev pjsip isdphone",
-            summary: "Ask whether an endpoint is a Digium phone",
-            usage: "Usage: dpmadev pjsip isdphone <endpoint>\n",
-            exec: cmd_isdphone,
             complete: None,
         },
     ]
