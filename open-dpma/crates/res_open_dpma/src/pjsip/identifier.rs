@@ -432,9 +432,9 @@ unsafe extern "C" fn pjsip_auth_changed(auth: *const c_void) {
 // Contacts
 // ---------------------------------------------------------------------
 
-/// `pjsip_contact_update` (contact created or updated): a contact
-/// registered by a Digium or Sangoma phone becomes the last URI of the
-/// phone named after its AOR, as `pjsip:<host>;transport=<transport>`.
+/// `pjsip_contact_update` (contact created or updated): a contact becomes
+/// the last URI of the phone named after its AOR, as
+/// `pjsip:<host>;transport=<transport>`.
 unsafe extern "C" fn pjsip_contact_update(contact: *const c_void) {
     dpma_ast::guard((), || {
         const FUNC: &str = "pjsip_contact_update";
@@ -443,7 +443,9 @@ unsafe extern "C" fn pjsip_contact_update(contact: *const c_void) {
         // The official DPMA copies the URI with strdupa() unchecked;
         // contacts always have one.
         let uri = get_config_value(contact, c"uri").unwrap_or_default();
-        if !verify_user_agent(user_agent.as_deref()) || id.is_null() {
+        // Deviation: the official DPMA takes only contacts whose user agent
+        // contains "sangoma p" or "digium" (case insensitive).
+        if id.is_null() {
             return;
         }
 

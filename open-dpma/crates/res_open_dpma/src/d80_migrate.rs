@@ -99,8 +99,7 @@ pub fn plan(tx: &crate::session::Transaction) -> Option<Arc<Kit>> {
         return None;
     }
     // The user agent looks like "Digium D80 1_12_13": vendor, model, then
-    // version.  (`phone_model` also accepts "sangoma p" as a vendor, but
-    // no Sangoma phone runs this stock firmware.)
+    // version.
     let (vendor, rest) = tx.user_agent.split_once_str(" ")?;
     if !vendor.eq_ignore_ascii_case(b"Digium") {
         return None;

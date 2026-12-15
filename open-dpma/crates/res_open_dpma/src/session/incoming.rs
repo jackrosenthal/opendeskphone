@@ -260,15 +260,11 @@ fn finalize(
     Some(tx)
 }
 
-/// The phone model: the second word of a user agent whose first
-/// word is a prefix of "sangoma p" or "digium" (case insensitive).
+/// The phone model: the second word of the user agent.
 fn phone_model(ua: &[u8]) -> Option<Vec<u8>> {
-    let (first, rest) = ua.split_once_str(" ")?;
-    let prefix_of =
-        |w: &[u8]| w.len() >= first.len() && w[..first.len()].eq_ignore_ascii_case(first);
-    if !prefix_of(b"sangoma p") && !prefix_of(b"digium") {
-        return None;
-    }
+    // Deviation: the official DPMA takes the model only when the first word
+    // is a prefix of "sangoma p" or "digium" (case insensitive).
+    let (_, rest) = ua.split_once_str(" ")?;
     Some(rest.split(|&c| c == b' ').next().unwrap_or(b"").to_vec())
 }
 
