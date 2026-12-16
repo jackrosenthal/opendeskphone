@@ -1,0 +1,38 @@
+hwrng: add the DSP Group DVF99 TRNG
+
+The crypto engine of the DVF99 has a true random number generator, which
+writes 256 random bits to a keystore slot on each kick.
+
+--- a/drivers/char/hw_random/Kconfig
++++ b/drivers/char/hw_random/Kconfig
+@@ -126,6 +126,20 @@ config HW_RANDOM_BCM74110
+ 
+ 	  If unsure, say Y.
+ 
++config HW_RANDOM_DVF99
++	tristate "DSP Group DVF99 Random Number Generator support"
++	depends on ARCH_DSPG || COMPILE_TEST
++	depends on HAS_IOMEM && OF
++	default HW_RANDOM if ARCH_DSPG
++	help
++	  This driver provides kernel-side support for the true random number
++	  generator of the crypto engine of the DSP Group DVF99 SoCs.
++
++	  To compile this driver as a module, choose M here: the
++	  module will be called dvf99-rng.
++
++	  If unsure, say Y.
++
+ config HW_RANDOM_IPROC_RNG200
+ 	tristate "Broadcom iProc/STB RNG200 support"
+ 	depends on ARCH_BCM_IPROC || ARCH_BCM2835 || ARCH_BCMBCA || ARCH_BRCMSTB || COMPILE_TEST
+--- a/drivers/char/hw_random/Makefile
++++ b/drivers/char/hw_random/Makefile
+@@ -34,6 +34,7 @@ obj-$(CONFIG_HW_RANDOM_HISTB) += histb-rng.o
+ obj-$(CONFIG_HW_RANDOM_HISI_TRNG) += hisi-trng-v2.o
+ obj-$(CONFIG_HW_RANDOM_BCM2835) += bcm2835-rng.o
+ obj-$(CONFIG_HW_RANDOM_BCM74110) += bcm74110-rng.o
++obj-$(CONFIG_HW_RANDOM_DVF99) += dvf99-rng.o
+ obj-$(CONFIG_HW_RANDOM_IPROC_RNG200) += iproc-rng200.o
+ obj-$(CONFIG_HW_RANDOM_ST) += st-rng.o
+ obj-$(CONFIG_HW_RANDOM_XGENE) += xgene-rng.o

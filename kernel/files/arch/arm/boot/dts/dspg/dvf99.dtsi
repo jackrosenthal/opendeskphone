@@ -331,6 +331,14 @@
 			};
 		};
 
+		crypto@6c00000 {
+			compatible = "dspg,dvf99-crypto";
+			reg = <0x06c00000 0x1800>;
+			interrupts = <7 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&cmu DVF99_CLK_SECURE>;
+			resets = <&cmu DVF99_RST_SECURE>;
+		};
+
 		gmac: ethernet@6e00000 {
 			compatible = "dspg,dvf99-dwmac", "snps,dwmac-3.70a";
 			reg = <0x06e00000 0x8000>;
