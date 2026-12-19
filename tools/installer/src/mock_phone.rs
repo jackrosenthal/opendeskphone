@@ -8,6 +8,7 @@
 
 use std::collections::HashMap;
 use std::io;
+use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -192,6 +193,8 @@ struct Inner {
     restarted: Mutex<Option<Arc<fake::OpenDeskPhone>>>,
     /// What answers once the phone next restarts.
     odp_at_restart: Mutex<Option<Arc<fake::OpenDeskPhone>>>,
+    /// The MAC address and software version that the status page shows.
+    product: Mutex<(String, String)>,
 }
 
 type Program = Arc<dyn Fn(String) + Send + Sync>;
@@ -214,7 +217,11 @@ impl Phone {
     /// Starts the stand-in for a phone out of the box, with the factory
     /// default admin password.
     pub async fn start() -> anyhow::Result<Phone> {
-        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        Phone::start_at(([127, 0, 0, 1], 0).into()).await
+    }
+
+    pub async fn start_at(addr: SocketAddr) -> anyhow::Result<Phone> {
+        let listener = TcpListener::bind(addr).await?;
         let endpoint = format!("http://{}", listener.local_addr()?);
         let inner = Arc::new(Inner {
             admin_password: Mutex::new(None),
@@ -258,6 +265,7 @@ impl Phone {
             program: Mutex::new(None),
             restarted: Mutex::new(None),
             odp_at_restart: Mutex::new(None),
+            product: Mutex::new(("020000112233".into(), "1.2.3.4".into())),
         });
         let cancel = CancellationToken::new();
         let serving = {
@@ -333,6 +341,10 @@ impl Phone {
     /// The admin password in effect.
     pub fn admin_password_in_effect(&self) -> Option<String> {
         self.inner.admin_password.lock().unwrap().clone()
+    }
+
+    pub fn set_product(&self, mac: &str, version: &str) {
+        *self.inner.product.lock().unwrap() = (mac.into(), version.into());
     }
 
     pub fn set_admin_password(&self, password: Option<&str>) {
@@ -708,7 +720,7 @@ async fn answer(phone: &Arc<Inner>, request: Request<Incoming>) -> Option<Respon
         ("front", _) => "<html><head>\n<title>Poly Edge B10</title>\n<frameset \
                          rows=\"105,*\"><FRAME src=\"./left.htm\"></frameset>\n</head></html>\n"
             .into(),
-        ("status", _) => status_page(),
+        ("status", _) => status_page(phone),
         ("keys", _) => keys_page(phone),
         ("xml", _) => xml_page(phone),
         ("settings", _) => take_settings(phone, &body),
@@ -965,7 +977,7 @@ async fn run_script(phone: &Arc<Inner>, script: &str) -> anyhow::Result<()> {
 /// Reads `name` from the TFTP server at `host`:`port` as the stock client
 /// does.
 async fn tftp(host: &str, port: &str, name: &str) -> anyhow::Result<()> {
-    let udp = UdpSocket::bind("127.0.0.1:0").await?;
+    let udp = UdpSocket::bind("0.0.0.0:0").await?;
     udp.connect((host, port.parse::<u16>()?)).await?;
     let mut request = 1u16.to_be_bytes().to_vec();
     request.extend_from_slice(format!("{name}\0octet\0").as_bytes());
@@ -1128,16 +1140,17 @@ fn forbidden(locked: bool) -> Response<Full<Bytes>> {
 
 /// The status page, as the phone generates it: a parameter it computes
 /// shows as `default` and as `current`.
-fn status_page() -> String {
+fn status_page(phone: &Inner) -> String {
     let mut status = String::from(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<?xml-stylesheet type=\"text/xsl\" \
          href=\"default.xsl\"?>\n<model reboot_req=\"false\">\n <object name=\"Product \
          Information\" access=\"readOnly\">\n",
     );
+    let (mac, version) = phone.product.lock().unwrap().clone();
     for (name, hash, value) in [
         ("ModelName", "5104bca1", "Poly Edge B10"),
-        ("MACAddress", "2a810f26", "020000112233"),
-        ("SoftwareVersion", "55e7b780", "1.2.3.4"),
+        ("MACAddress", "2a810f26", mac.as_str()),
+        ("SoftwareVersion", "55e7b780", version.as_str()),
     ] {
         status.push_str(&format!(
             "  <parameter name=\"{name}\" access=\"readOnly\">\n   \

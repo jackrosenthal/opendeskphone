@@ -51,6 +51,8 @@ pub struct Phone {
     /// A D80 runs the kit as soon as `lan_port_mode` is saved, rather than
     /// when it starts.
     pub runs_on_save: bool,
+    /// The version that the phone installs and then runs.
+    pub installed: &'static str,
 }
 
 impl Phone {
@@ -62,6 +64,7 @@ impl Phone {
             prefetch_login: false,
             provisioned: false,
             runs_on_save: false,
+            installed: INSTALLED,
         }
     }
 }
@@ -152,9 +155,13 @@ impl Drop for Server {
 
 impl Server {
     pub async fn start(phone: Phone) -> Server {
-        let tcp = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        Server::start_at(phone, ([127, 0, 0, 1], 0).into()).await
+    }
+
+    pub async fn start_at(phone: Phone, addr: SocketAddr) -> Server {
+        let tcp = TcpListener::bind(addr).await.unwrap();
         let addr = tcp.local_addr().unwrap();
-        let odp = Arc::new(OpenDeskPhone::new(phone.model, INSTALLED, false));
+        let odp = Arc::new(OpenDeskPhone::new(phone.model, phone.installed, false));
         let state = Arc::new(Mutex::new(State {
             phone,
             mode: Mode::Stock,
@@ -269,7 +276,7 @@ async fn respond(
             let mut s = state.lock().unwrap();
             let answer = match crate::image::verify(&upload.data) {
                 Ok(id) if !id.model.name.eq_ignore_ascii_case(s.phone.model) => 105,
-                Ok(id) if id.version.dotted() == INSTALLED => {
+                Ok(id) if id.version.dotted() == s.phone.installed => {
                     s.restart(Next::OpenDeskPhone);
                     1
                 }

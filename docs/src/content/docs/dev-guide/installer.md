@@ -1,0 +1,48 @@
+---
+title: "Installer"
+---
+
+`odp-installer`, in `tools/installer`, finds stock devices on the network and installs Open Desk Phone on them.  See [Installer](../installer.md) for its use.
+
+```sh
+cd tools/installer
+cargo run --release
+```
+
+The installer is a workspace of its own, as `tools/phone-models` is: its dependencies stay out of the firmware's `Cargo.lock` and the Nix build.
+
+## Code
+
+- A device family implements `Family` in `src/family.rs`: the scan's probe, the login check, and the installation.
+- `MODELS` in `src/model.rs` maps each model to its release asset.
+- The installer scans each interface's IPv4 subnet, at most the /22 around the interface's address, and asks each host that answers on TCP port 80 or 443 what it is.
+- The tests run each family against a stand-in for the device's web server: `src/fake.rs` for the Digium phones, `src/mock_phone.rs` for the stock Edge B series, and `src/grandstream/fake.rs` for the ATAs.
+
+## Stock Edge B series
+
+The web server of a stock Edge B phone logs in with HTTP Digest as `admin`.  The installer lists the phone by the model name in the login challenge, and shows the firmware version and MAC address from the status page once the login works.  A phone that still has the default password takes no settings change, and serves its form for a new password in place of every settings page, so the installer sets a password of its own while it runs its script on the phone, and restores `admin` after.  The installer keeps its passwords out of the log.
+
+To run a script on the phone, the installer turns on the phone's XML app pages pushed over HTTP, with a password of its own for the visit, and pushes two pages: the first makes the phone fetch the script, and the second makes it copy and run the script as root.  While the script runs, the phone's web server answers nothing, so the installer waits for the script to end before it puts the settings back.
+
+- The phone takes its settings for pushed pages only when its application restarts, so once the work the script started is over, the installer restarts the application with the phone's **Reboot** and checks that the phone refuses pushed pages and takes `admin` again.  The installer skips this restart when the migration restarts the phone.
+- The phone sometimes restarts altogether a while after the application does, and whenever the phone goes away, the installer waits for the phone to come back before going on.
+- When the phone's web server stops answering a pushed page and does not come back within five minutes, the installer asks for the phone's power to be unplugged and plugged back in, then pushes the page again.
+- A phone that refuses the pushed pages gets the same two steps on its two left line keys, and the installer says when to press them.
+- Until the phone has the old settings for pushed pages and line keys back, the installer keeps them, with its password for pushed pages, in `phone-settings.json` in the installation's backup directory.  While the phone still has the installer's settings, the next installation puts the old settings back, and until then keeps the file in the earliest failed installation's directory.
+- The script tells the installer that it started over TFTP, which the installer serves on a free UDP port, because the stock firmware's BusyBox has no `wget`.
+
+To install, the script starts the migration program, `odp-edge-b-migrate`, which the installer serves over TFTP.  The program runs twice, with a restart into stock firmware between the runs.  The first run backs up the phone's flash into the installation's backup directory, named for the phone's MAC or IP address and the time, and arms the write of the boot loader's front copy, which the restart makes.  The second run checks the front copy and sets the phone to start Open Desk Phone's recovery system.  The phone restarts into the recovery system, and the installer installs the firmware package through the recovery system at the phone's address.
+
+## Stock Grandstream ATAs
+
+A stock ATA's login ends any browser session open on the ATA, so the installer logs in to the ATA only to install.  The installer logs in as admin; the user password cannot install.
+
+The installer sets **Upgrade Via** on the ATA's **Advanced Settings** page to fetch the firmware from the installer, and restarts the ATA, which fetches and installs the firmware as it starts.  The installer serves the firmware over HTTP on TCP port 8088, or another free port when 8088 is in use, on the interface that reaches the ATA.  When the ATA does not fetch the firmware, the installer puts the settings back and uploads the firmware on the ATA's firmware page instead.  Stock firmware ignores an upload while it provisions, for up to about 5 minutes after it starts, so the installer waits that long, and uploads again when the ATA ignores the upload.  If the installation fails while the ATA runs stock firmware, the installer puts the settings back.
+
+## Screenshots
+
+The screenshots of [Installer](../installer.md) are of `odp-installer` installing a release on the stand-ins in `src/demo.rs`: a stock D65, B10, and HT502, and GitHub, each in a separate network namespace on a LAN of documentation addresses.  To take them again, with Nix for [VHS](https://github.com/charmbracelet/vhs) and unprivileged user namespaces:
+
+```sh
+docs/screenshots/installer.sh
+```

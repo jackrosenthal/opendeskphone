@@ -587,7 +587,7 @@ pub(crate) mod tests {
 
         /// What busybox's `tftp -g` gets for `name`; `None` for an error.
         pub(crate) async fn tftp(&self, name: &str) -> Option<Vec<u8>> {
-            let socket = UdpSocket::bind((PHONE, 0)).await.unwrap();
+            let socket = UdpSocket::bind("0.0.0.0:0").await.unwrap();
             let request = [
                 &[0, 1][..],
                 self.dir.as_bytes(),

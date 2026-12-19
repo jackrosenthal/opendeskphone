@@ -7,6 +7,8 @@
 
 mod batch;
 mod d80;
+#[cfg(test)]
+mod demo;
 mod digium;
 mod discovery;
 mod edge_b;

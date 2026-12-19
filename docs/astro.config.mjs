@@ -42,6 +42,7 @@ export default defineConfig({
       // section's list, in the order the pages are to be read.
       sidebar: [
         { label: "Home", link: "/" },
+        "installer",
         "wifi",
         "mcp",
         {
@@ -115,6 +116,7 @@ export default defineConfig({
             "dev-guide/ssh-and-serial-console",
             "dev-guide/test-builds",
             "dev-guide/firmware-updates",
+            "dev-guide/installer",
             "dev-guide/dphone-command",
             "dev-guide/diagnostics",
             "dev-guide/odp-smol",

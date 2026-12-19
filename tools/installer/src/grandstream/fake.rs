@@ -1,10 +1,11 @@
-//! A stock Grandstream ATA on 127.0.0.1: the login, the status and
-//! Advanced Settings pages, the restart, the firmware fetch at boot that
-//! Upgrade Via names, the upload, and then Open Desk Phone.
+//! A stock Grandstream ATA: the login, the status and Advanced Settings
+//! pages, the restart, the firmware fetch at boot that Upgrade Via names,
+//! the upload, and then Open Desk Phone.
 
 use std::collections::BTreeMap;
 use std::convert::Infallible;
 use std::io;
+use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -22,6 +23,8 @@ use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
+use crate::neighbors::{self, Mac};
+
 pub const PASSWORD: &str = "admin";
 /// The device MAC; the WAN port's is the next.
 pub const MAC: [u8; 6] = [0x00, 0x0b, 0x82, 0x00, 0x00, 0x01];
@@ -36,6 +39,10 @@ pub struct Options {
     pub ignored_uploads: u32,
     /// The restart answers with the login page.
     pub refuse_restart: bool,
+    /// The device MAC, by default [`MAC`].
+    pub mac: Option<[u8; 6]>,
+    /// The program version stock reports, by default 1.0.0.2.
+    pub version: Option<&'static str>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,7 +94,11 @@ impl Drop for Fake {
 
 impl Fake {
     pub async fn start(options: Options, odp_version: &str) -> Fake {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        Fake::start_at(([127, 0, 0, 1], 0).into(), options, odp_version).await
+    }
+
+    pub async fn start_at(addr: SocketAddr, options: Options, odp_version: &str) -> Fake {
+        let listener = TcpListener::bind(addr).await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let state = Arc::new(Mutex::new(State {
             mode: Mode::Stock,
@@ -166,10 +177,11 @@ fn odp(state: &Mutex<State>, req: &Request<Incoming>) -> Response<Body> {
         *r.status_mut() = StatusCode::NOT_FOUND;
         return r;
     }
+    let s = state.lock().unwrap();
     let session = pb::Session {
         model: pb::Model::MODEL_HT502.into(),
-        version: state.lock().unwrap().odp_version.clone(),
-        hostname: opendeskphone_state::hostname("HT502", MAC),
+        version: s.odp_version.clone(),
+        hostname: opendeskphone_state::hostname("HT502", s.options.mac.unwrap_or(MAC)),
         ..Default::default()
     };
     let reply = pb::GetSessionResponse {
@@ -239,12 +251,15 @@ async fn stock(state: Arc<Mutex<State>>, req: Request<Incoming>) -> Reply {
 
 fn status_page(s: &State) -> String {
     let uptime = if s.settled { "6 min" } else { "0 min" };
+    let lan = Mac::from(s.options.mac.unwrap_or(MAC));
+    let wan = neighbors::offset(lan, 1);
+    let version = s.options.version.unwrap_or("1.0.0.2");
     page(&format!(
-        r#"<table><tr><td><b>MAC Address: </b></td><td>&nbsp; WAN-- 00:0B:82:00:00:02
-LAN-- 00:0B:82:00:00:01&nbsp(<B>Device MAC</B>)</td></tr>
+        r#"<table><tr><td><b>MAC Address: </b></td><td>&nbsp; WAN-- {wan}
+LAN-- {lan}&nbsp(<B>Device MAC</B>)</td></tr>
 <tr><td><b>WAN IP Address: </b></td><td>&nbsp; 127.0.0.1 </td></tr>
 <tr><td><b>Product Model: </b></td><td>&nbsp; HT502 </td></tr>
-<tr><td><b>Software Version: </b></td><td>&nbsp; Program -- 1.0.0.2 Bootloader -- 1.0.0.1</td></tr>
+<tr><td><b>Software Version: </b></td><td>&nbsp; Program -- {version} Bootloader -- 1.0.0.1</td></tr>
 <tr><td><b>System Up Time: </b></td><td>&nbsp; 10:14:39 up {uptime} </td></tr></table>"#
     ))
 }

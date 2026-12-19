@@ -68,6 +68,10 @@ procfs = { version = "0.18.0", default-features = false }
 [dev-dependencies]
 md-5 = "0.11"
 multer = "3.1.0"
+odp-smol-image = { path = "../../crates/odp-smol-image" }
+opendeskphone-ht5xx-image = { path = "../../crates/opendeskphone-ht5xx-image" }
 opendeskphone-ota = { path = "../../crates/opendeskphone-ota", features = ["write"] }
+rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs", "pem"] }
 serde_urlencoded = "0.7.1"
 tokio = { version = "1.54.2", features = ["test-util"] }
+tokio-rustls = "0.26.6"
