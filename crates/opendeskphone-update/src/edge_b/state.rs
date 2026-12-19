@@ -138,6 +138,9 @@ pub struct Status {
     pub valid: bool,
     pub slots: [SlotStatus; 2],
     pub next: Decision,
+    /// The slot on trial, which stays `None` once the slot is confirmed,
+    /// even before the restart.
+    pub trial: Option<Slot>,
 }
 
 pub fn status(mtd: &mut dyn Mtd) -> Result<Status> {
@@ -155,6 +158,10 @@ pub fn status(mtd: &mut dyn Mtd) -> Result<Status> {
         valid: env.is_some(),
         slots,
         next,
+        trial: env
+            .as_ref()
+            .filter(|e| policy::on_trial(e))
+            .map(|e| policy::confirmed(e).other()),
     })
 }
 

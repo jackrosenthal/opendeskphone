@@ -310,11 +310,14 @@ fn status() -> Result<(), String> {
 fn status_edge_b(model: opendeskphone_state::Model) -> Result<(), String> {
     let mut mtd = open_mtd()?;
     let running = edge_b::running(model, &cmdline());
+    let st = edge_b::status(&mut mtd).map_err(|e| e.to_string())?;
     crate::outln!(
         "running:        {}",
         match running.as_ref().map(|r| r.boot) {
-            Some(edge_b::Boot::Good(s)) => format!("slot {}", s.name()),
-            Some(edge_b::Boot::Trial(s)) => format!("slot {}, on trial", s.name()),
+            Some(edge_b::Boot::Trial(s)) if st.trial == Some(s) => {
+                format!("slot {}, on trial", s.name())
+            }
+            Some(edge_b::Boot::Good(s) | edge_b::Boot::Trial(s)) => format!("slot {}", s.name()),
             Some(edge_b::Boot::Recovery) => "recovery".into(),
             Some(edge_b::Boot::Xmodem) => "a kernel received over XMODEM".into(),
             None => "a kernel that edge-b-boot0 did not start".into(),
@@ -323,7 +326,6 @@ fn status_edge_b(model: opendeskphone_state::Model) -> Result<(), String> {
     if let Some(v) = running.as_ref().and_then(|r| r.loader.as_ref()) {
         crate::outln!("loader:         {v}");
     }
-    let st = edge_b::status(&mut mtd).map_err(|e| e.to_string())?;
     if !st.valid {
         crate::outln!("boot state:     NONE valid; the loader starts from its defaults");
     }
