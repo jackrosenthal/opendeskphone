@@ -30,8 +30,9 @@ const SKIN_FILE_TAGS: [&str; 4] = ["small-gray", "large-gray", "color", "touch"]
 /// where the picture is.  `status` has the icons, at most 7 pixels tall
 /// for its 9-pixel rows; `tab` has taller ones by the same names for the
 /// line-key tabs and the call cards (`Theme::icon_fit`); `app` has the app
-/// icons; `art` has the boot screen's mark.  Every name of the small gray
-/// skin's icons must be among them.
+/// icons, at most 9 by 7 for the rows of the Applications menu; `art` has
+/// the boot screen's mark.  Every name of the small gray skin's icons must
+/// be among them.  `large-gray` has pictures for [`GRAY_PICTURES`] only.
 const MONO_DIRS: [(&str, &str); 4] = [("status", ""), ("tab", ""), ("app", "app-"), ("art", "")];
 
 /// Icons of the gray skins drawn from pictures of `assets/icons/mono`, in

@@ -29,6 +29,14 @@ pub struct AlarmTone {
 /// with, and an alarm whose tone is not among these), then the others in
 /// alphabetical order.  A tone without a pause runs into its next pass, as
 /// its upstream file does when it loops.
+///
+/// A tone has the title that Android gives the sound
+/// (`assets/alarm-tones/NOTICE` names each file's source): the file's
+/// `TITLE` tag without "Alarm", or the file name.  Where Android gives one
+/// title to two or three sounds, the sound of `alarms/material/ogg` keeps
+/// the title, and an older sound takes another title that Android gives the
+/// sound (Fermium for the old Argon), or adds "JP" (`alarms/ogg-jp`) or
+/// "Classic"; the two roosters take their files' numbers.
 pub const ALL: [AlarmTone; 39] = [
     AlarmTone {
         name: "Beep-Beep-Beep",

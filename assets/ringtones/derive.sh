@@ -1,13 +1,20 @@
 #!/bin/sh
 # Derives the ringtones from the Android Open Source Project's files.
-# Usage: derive.sh UPSTREAM_DIR OUT_DIR, with ffmpeg on the PATH.
-# UPSTREAM_DIR is the upstream directory data/sounds named in README.md,
-# or a copy of the files used here at the same paths, unmodified.
+# Usage: derive.sh UPSTREAM_DIR OUT_DIR, with ffmpeg on the PATH (the files
+# here were made with ffmpeg 9.0.2).
+# UPSTREAM_DIR is the directory data/sounds of
+# https://android.googlesource.com/platform/frameworks/base at commit
+# 1cdfff555f4a21f71ccc978290e2e212e2f8b168, or a copy of the files used
+# here at the same paths, unmodified.  Gitiles serves a file in Base64 at
+# <repository>/+/<commit>/data/sounds/<file>?format=TEXT.
 # Each ringtone is brought to 16 kHz mono, cut to the sound of one pass (the
 # silence around it is the pause the phone leaves between passes),
 # brought to a level like the others', and stored as 8-bit mu-law.  The
 # cut is in samples at 16 kHz: from the first kept to the first not kept,
-# or to the end of the file.
+# or to the end of the file.  A pass ends where the sound falls 50 dB below
+# its loudest 10 ms.  The gain brings the samples above a twentieth of the
+# peak to an RMS of 5,500 (-15.5 dBFS), or less where the peak would pass
+# 26,000.  Stereo files are mixed to mono.
 set -eu
 up=$1
 out=$2

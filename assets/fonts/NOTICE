@@ -1,0 +1,30 @@
+The fonts in this directory and in bitmap/ are unmodified copies of these
+fonts:
+
+  Roboto-Regular.ttf, Roboto-Medium.ttf, Roboto-Bold.ttf,
+  Roboto-Light.ttf, and Roboto-Thin.ttf
+    Roboto 3.016, https://github.com/googlefonts/roboto-classic, as
+    packaged by Arch Linux (ttf-roboto).
+    Copyright 2011 The Roboto Project Authors.  SIL Open Font License,
+    Version 1.1: LICENSE-Roboto-OFL.txt.
+
+  bitmap/helvR08-75dpi.bdf, bitmap/helvR10-75dpi.bdf,
+  bitmap/helvB10-75dpi.bdf, bitmap/helvR12-75dpi.bdf,
+  bitmap/helvB12-75dpi.bdf, bitmap/helvB18-75dpi.bdf, and
+  bitmap/helvB24-75dpi.bdf
+    The Adobe Helvetica bitmap fonts, with Markus Kuhn's ISO 10646-1
+    extension, from the X.Org font collection's font-adobe-75dpi 1.0.4,
+    https://gitlab.freedesktop.org/xorg/font/adobe-75dpi, commit 6189f2a.
+
+  bitmap/helvB24-100dpi.bdf
+    The same, from font-adobe-100dpi 1.0.4,
+    https://gitlab.freedesktop.org/xorg/font/adobe-100dpi, commit 13f867e.
+
+    Copyright 1984-1989, 1994 Adobe Systems Incorporated, and 1988, 1994
+    Digital Equipment Corporation.  The license is in
+    bitmap/LICENSE-Adobe-Helvetica.txt and at the head of each file.
+
+  bitmap/4x6.bdf, bitmap/6x10.bdf, and bitmap/6x13.bdf
+    The misc-fixed fonts from the X.Org font collection's font-misc-misc
+    1.1.3, https://gitlab.freedesktop.org/xorg/font/misc-misc, commit
+    c4e2af0.  Public domain: bitmap/LICENSE-misc-fixed.txt.

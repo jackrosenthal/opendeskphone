@@ -142,12 +142,12 @@ let
     ) "cp -r ${apps}/. $out/usr/share/opendeskphone/apps/ && chmod -R u+w $out/usr/share/opendeskphone/apps"}
 
     # The alarm clock's tones, with their notice and license, which must go
-    # wherever the tones go (assets/alarm-tones/README.md).
+    # wherever the tones go (assets/alarm-tones/NOTICE).
     install -d $out/usr/share/opendeskphone/alarm-tones
     install -m 0644 ${../assets/alarm-tones}/*.wav ${../assets/alarm-tones}/NOTICE \
       ${../assets/alarm-tones}/LICENSE-Apache-2.0.txt $out/usr/share/opendeskphone/alarm-tones/
 
-    # The built-in ringtones, likewise (assets/ringtones/README.md).
+    # The built-in ringtones, likewise.
     install -d $out/usr/share/opendeskphone/ringtones
     install -m 0644 ${../assets/ringtones}/*.wav ${../assets/ringtones}/NOTICE \
       ${../assets/ringtones}/LICENSE-Apache-2.0.txt $out/usr/share/opendeskphone/ringtones/

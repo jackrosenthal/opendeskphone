@@ -33,6 +33,17 @@ pub struct Ringtone {
 /// when nothing else is chosen, and for a name that is no ringtone), then
 /// the others in alphabetical order.  A ringtone without a pause runs into
 /// its next pass, as its upstream file does when it loops.
+///
+/// The default is Solarium, in place of Flutey Phone (`Ring_Synth_04.ogg`),
+/// the default of the Android Open Source Project's builds.  A ringtone has
+/// the title that Android gives the sound (`assets/ringtones/NOTICE` names
+/// each file's source): the file's `TITLE` tag, or the file name without
+/// `Ring_` and with the number written plainly (`Ring_Classic_01.ogg` is
+/// Classic 1).  A sound in files of two titles has the title of the file
+/// that Android installs, or of the later release.  Where Android gives one
+/// title to two sounds, the newer sound keeps the title, and the older
+/// takes another title that Android gives the sound (Digital Phone for the
+/// old Pyxis), or adds "Classic".
 pub const BUILTIN: [Ringtone; 149] = [
     Ringtone {
         name: "Solarium",

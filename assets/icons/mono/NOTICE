@@ -1,0 +1,29 @@
+Each picture listed below is a glyph of the bitmap font Cozette 1.30.0,
+https://github.com/the-moonwitch/Cozette, at the code point in the second
+column:
+
+  Copyright (c) 2020, Ines <ines@moonwit.ch>
+
+  MIT License: LICENSE-Cozette.txt.
+
+Those marked * have one row fewer than the glyph, and those marked + add an
+arrow beside the glyph.  The other pictures were drawn for Open Desk Phone.
+
+  status/brightness.png                                   U+F185
+  status/calendar.png, app/calendar.png                   U+F073
+  status/calllog.png, app/calllog.png                     U+F03A
+  status/clock.png                                        U+F017
+  status/contacts.png, app/contacts.png *                 U+F007
+  status/dnd.png                                          U+F056
+  status/forward.png, app/forward.png                     U+F064
+  status/headset.png *                                    U+F025
+  status/hold.png                                         U+F04C
+  status/info.png, app/info.png                           U+F05A
+  status/lightup.png, app/lightup.png *                   U+F835
+  status/ok.png                                           U+2714
+  status/registered.png                                   U+F111
+  status/ring.png                                         U+F0F3
+  status/settings.png, app/settings.png                   U+F013
+  status/speaker.png                                      U+F028
+  status/warning.png                                      U+F071
+  tab/phone.png, tab/phone-in.png +, tab/phone-out.png +  U+1F4DE
