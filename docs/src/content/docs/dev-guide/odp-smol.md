@@ -33,7 +33,29 @@ The board crate builds two programs:
 
 `ht502fw.bin` is a stock update bundle that holds both programs, each compressed with LZMA.  Stock firmware installs the golden image, and the application in slot A, from `ht502fw.bin`; odp-smol installs the application in a slot, and the golden image (see [Updates](#updates)).
 
-boot0 is the first stage, which replaces stock U-Boot in the boot sector and starts the newest good slot.  The golden image and the application carry boot0.  Open Desk Phone's loaders are in `boot/`: boot0 is `boot/ht5xx-boot0`, on the board-independent `boot/boot0` (slot and golden image boot, and recovery over XMODEM).
+## boot0
+
+boot0 is the first stage, which replaces stock stage 1 and U-Boot in the 64 KiB boot sector at flash 0x0.  The golden image and the application carry boot0.  From reset, boot0 drives the watchdog, sets up the caches and SDRAM, and starts the newest good A/B slot, or, without one, the golden image at flash 0x20000.  Open Desk Phone's loaders are in `boot/`: boot0 is `boot/ht5xx-boot0`, on the board-independent `boot/boot0` (slot and golden image boot, and recovery over XMODEM).
+
+Each model has a build of boot0, which starts only slots built for the board's model.  boot0 reads the model's key from the factory record, or from the golden image's trailer, as the golden image does.
+
+boot0 chooses a slot as the golden image does under stock U-Boot (`odp_smol_image::slot::choose`): the slot with the highest install counter whose header and payload check out, and that is confirmed or has failed fewer than three boots.  boot0 records a try in an unconfirmed slot before starting the slot.  boot0 then copies or decompresses the slot's payload to the slot's load address, and jumps to the slot's entry point with `a0` = `ODPS` and `a1` = the slot index.
+
+When no slot is bootable, or the chosen slot does not load, boot0 checks the golden image (a legacy uImage, LZMA or uncompressed, as stock U-Boot boots), decompresses the image, and jumps to the image's entry point.  boot0 starts the golden image as stock U-Boot does (WDI floating, Status = CU0 | BEV, `a0`–`a3` zero), so one golden image boots under either.  When the golden image fails its checks too, boot0 waits for a golden image over the console (see [Recovery](#recovery)).
+
+On the console, boot0 prints a banner with the version, and the slot or image that boot0 starts, e.g., without a bootable slot:
+
+```text
+odp boot0 3.4.0
+no bootable slot
+loading ADM5120 Linux Kernel(2.4.31)
+1830912 bytes at 0x80002000 in 1274 ms
+starting 0x80192040 at 1351 ms
+```
+
+Before a slot, boot0 prints the slot, e.g., `slot A, version 3.4.0, seq 1`, in place of the `no bootable slot` and `loading` lines.
+
+The boot sector image is the `.reset`, `.text`, `.rodata`, and `.data` sections of the ELF, at most 64 KiB.  Offset 0x10 holds an identification block of three little-endian words: `ODP0`, the odp-smol version (`major << 24 | minor << 16 | patch << 8`), and the image length.  The banner prints the version from the identification block, so the version word is the only part of the image that a new version alone changes, and the application's comparison of the installed boot0 with the boot0 that the application carries (see [Updates](#updates)) leaves the word out.
 
 ## Prerequisites
 
@@ -133,4 +155,4 @@ The ATA sends the events with every codec, when the far end's SDP lists event 12
 
 - **A bad slot:** boot0 starts the other slot, or the golden image, which serves the recovery web interface.
 - **A damaged golden image:** install `ht502fw.bin` from the application.
-- **A bad golden image and no good slot:** see [boot0's README](https://github.com/jackrosenthal/opendeskphone/blob/main/boot/ht5xx-boot0/README.md), which covers recovery over the console.
+- **A bad golden image and no good slot:** boot0 waits for a golden image over the console.  To enter this recovery by hand, hold Ctrl-C on the console while the board powers up.  boot0 prints `recovery: send the golden image by XMODEM`.  Send a bare uImage or a whole 640 KiB golden partition image, such as a dump of the stock core partition, e.g., with `sx -k golden.bin < /dev/ttyUSB0 > /dev/ttyUSB0`.  boot0 checks the uImage's CRCs, erases the golden partition, writes the image, verifies the image, and boots the image.  A transfer of 640 KiB takes about a minute.

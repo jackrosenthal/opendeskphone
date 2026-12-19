@@ -117,6 +117,7 @@ export default defineConfig({
             "dev-guide/ssh-and-serial-console",
             "dev-guide/test-builds",
             "dev-guide/firmware-updates",
+            "dev-guide/edge-b-loader",
             "dev-guide/installer",
             "dev-guide/dphone-command",
             "dev-guide/diagnostics",

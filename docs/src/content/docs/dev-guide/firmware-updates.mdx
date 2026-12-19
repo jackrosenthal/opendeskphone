@@ -114,7 +114,7 @@ The Edge B10, B20, and B30 have two slots, A and B, which the web interface show
 | A | `kernel_a` | UBI volume `rootfs_a` |
 | B | `kernel_b` | UBI volume `rootfs_b` |
 
-The boot loader, `edge-b-boot0`, picks the slot from the boot state in the `bootenv` partition: a U-Boot redundant environment that `fw_printenv` reads.  Edge B firmware comes as an OTA package, a zip such as `3_4_0_B10_firmware.zip`, which the web interface and `dphone update install` take in place of an `.eff` file.
+The boot loader, [`edge-b-boot0`](edge-b-loader.md), picks the slot from the boot state in the `bootenv` partition: a U-Boot redundant environment that `fw_printenv` reads.  Edge B firmware comes as an OTA package, a zip such as `3_4_0_B10_firmware.zip`, which the web interface and `dphone update install` take in place of an `.eff` file.
 
 An installation from a slot writes the slot not running; from the recovery system, the slot other than the last confirmed one.  The updater marks the slot invalid, writes and reads back the kernel and root file system, then sets `odp_slot` to the slot with `upgrade_available=1`.  The updater refuses a package that needs a newer boot loader, any package while a slot is on trial, and a package for another model unless the upload allows another model.
 

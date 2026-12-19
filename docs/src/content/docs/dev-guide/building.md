@@ -178,7 +178,7 @@ nix build .#ota-b10
 | `rootfs-tree-edge-b`, `rootfs-edge-b` | The root file system as a directory, and as the SquashFS image in each package. |
 | `opendeskphone-edge-b` | The firmware binary: static, for ARMv5TE, without the D80's touch skin. |
 | `brush-edge-b`, `coreutils-edge-b`, `sed-edge-b` | The shell and utilities of the root file system. |
-| `boot0-edge-b` | The loader: its ELF image, and `edge-b-boot0.bin`, the image for NAND block 0.  See `boot/edge-b-boot0/README.md`. |
+| `boot0-edge-b` | The loader: its ELF image, and `edge-b-boot0.bin`, the image for NAND block 0.  See [Edge B series' loader](edge-b-loader.md). |
 | `loader-edge-b` | `<version>_EDGE_B_loader.zip`: the loader package of `edge-b-boot0.bin`, for every model. |
 
 The builds of `kernel-<model>` and `rootfs-edge-b` fail when the image does not fit its partition or volume.
