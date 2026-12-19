@@ -8,8 +8,8 @@
 //! The D80's card (its ZL38040 voice processor) is otherwise: one PCM
 //! device for every path, and a mixer control, `Audio Path`, that selects
 //! the path.  The device is stereo, with the voice in the left channel in
-//! both directions (`kernel/README.md`); the samples here are mono all the
-//! same, as on the other models.
+//! both directions (docs/src/content/docs/dev-guide/kernel.md); the samples
+//! here are mono all the same, as on the other models.
 //!
 //! The Edge B's card, "Poly Edge B", has the three devices, and its codec's
 //! controls route each device's microphone and outputs ([`edge_b_route`]).

@@ -8,7 +8,7 @@
 #                          text of S-records; `opendeskphone-image d80
 #                          zl38040-firmware` finds it there and writes it in
 #                          the form the mainline driver loads
-#                          (kernel/README.md).
+#                          (docs/src/content/docs/dev-guide/kernel.md).
 #   wifi, wifiNvram        the firmware and the board's NVRAM file of the
 #                          Wi-Fi half of the AP6212 module
 #   bluetooth              the patch file of its Bluetooth half

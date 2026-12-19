@@ -10,7 +10,8 @@
 //!
 //! `kernel-sync` updates all three from a git checkout of v7.3.8 whose working
 //! tree holds the port.  The build itself is the Nix derivation in
-//! `nix/kernel.nix`; `kernel/README.md` says how to get a tree to edit.
+//! `nix/kernel.nix`; `docs/src/content/docs/dev-guide/kernel.md` says how to
+//! get a tree to edit.
 
 use std::collections::BTreeSet;
 use std::ffi::OsStr;

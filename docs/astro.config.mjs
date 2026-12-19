@@ -112,6 +112,7 @@ export default defineConfig({
           items: [
             "dev-guide",
             "dev-guide/building",
+            "dev-guide/kernel",
             "dev-guide/simulator",
             "dev-guide/ssh-and-serial-console",
             "dev-guide/test-builds",

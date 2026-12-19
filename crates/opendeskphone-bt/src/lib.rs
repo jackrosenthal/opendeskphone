@@ -41,7 +41,7 @@ pub use service::{
 pub const ALSA_CARD: &str = "Digium Bluetooth";
 
 /// Kernel modules Bluetooth needs on a D65, in load order, after the common
-/// audio modules (`kernel/README.md`).
+/// audio modules (docs/src/content/docs/dev-guide/kernel.md).
 pub const KERNEL_MODULES: &[&str] = &[
     "crypto",
     "crypto_algapi",

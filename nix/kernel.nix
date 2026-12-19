@@ -104,7 +104,8 @@ let
   '';
 
   # The v7.3.8 tree with the ports applied and nothing built: what a developer
-  # copies over a git checkout of v7.3.8 to work on them (kernel/README.md).
+  # copies over a git checkout of v7.3.8 to work on them
+  # (docs/src/content/docs/dev-guide/kernel.md).
   source = stdenv.mkDerivation {
     pname = "linux-opendeskphone-source";
     inherit version src patches;

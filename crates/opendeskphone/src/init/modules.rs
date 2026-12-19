@@ -76,7 +76,8 @@ const TOUCH_WIFI: &[&str] = &["brcmfmac-cyw"];
 /// Old family only, first, so the SPI display comes up early.
 const OLD_FAMILY_DISPLAY: &[&str] = &["spi-pl022", "lcd", "drm_shmem_helper", "digium-gray-lcd"];
 
-/// Every model of the old and new families, in dependency order (see `kernel/README.md`).
+/// Every model of the old and new families, in dependency order (see
+/// docs/src/content/docs/dev-guide/kernel.md).
 const ALL_MODELS: &[&str] = &[
     "dw_dmac_core",
     "dw_dmac",

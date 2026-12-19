@@ -95,4 +95,4 @@ A kernel configuration change can break later runs of `dphone ramboot`, which re
 - A new kernel that keeps the watchdog from expiring until the init role opens `/dev/watchdog`.  `CONFIG_WATCHDOG_OPEN_TIMEOUT` allows 120 seconds; a system that takes longer to start is reset.
 - The parameter `bcmring.coldsim`, passed to the new kernel, which makes the kernel reset the peripherals early so that drivers find the hardware in the power-on state.
 
-For details, see `kernel/README.md`, and for the image's memory layout, `crates/opendeskphone-update/src/ramboot.rs`.
+For the image's memory layout, see `crates/opendeskphone-update/src/ramboot.rs`.

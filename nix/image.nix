@@ -252,7 +252,8 @@ let
   d80 = rec {
     # The firmware binary, the shell, and the utilities built for the
     # D80, its kernel's modules, and the firmware files its kernel loads,
-    # under the names the mainline drivers ask for (kernel/README.md).
+    # under the names the mainline drivers ask for
+    # (docs/src/content/docs/dev-guide/kernel.md).
     rootfsTree = tree {
       name = "opendeskphone-d80-rootfs-tree-${version}";
       dphone = opendeskphone-d80;
