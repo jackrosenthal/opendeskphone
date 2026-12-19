@@ -1,5 +1,5 @@
-//! The front panels of the D40, D50, D60, D65, D70, D80, and Edge B10, B20,
-//! and B30, as data.
+//! The front panels of the D40, D50, D60, D65, D70, D80, and Edge B30, as
+//! data.
 //!
 //! The layouts are those of `web/src/lib/phones.ts` (the drawing the web
 //! interface's Screen page uses, corrected against front photographs).
@@ -16,9 +16,9 @@
 //! - Touch (D80): measured from a retailer's front photograph, whose pixels
 //!   are the units.  One unit is 0.229 mm, which gives the datasheet's
 //!   width and height (22.5 and 20.8 cm).  The D80 has no keys.
-//! - Edge B (B10, B20, B30): measured from HP's front render of the B10 and
-//!   B20 (B&H Photo's copy, 1500 pixels square), whose pixels are the
-//!   units; the B30 adds two line keys right of the display.  The render's
+//! - Edge B (B30): measured from HP's front render of the B10 and B20
+//!   (B&H Photo's copy, 1500 pixels square), whose pixels are the units;
+//!   the B30 adds two line keys right of the display.  The render's
 //!   camera is close: the handset, standing well in front of the face,
 //!   looks 5.7% larger than the handset is (see `edge_b`).  One unit is
 //!   0.166 mm, which makes the body 166 mm wide: in B&H Photo's photograph
@@ -39,21 +39,17 @@ pub enum ModelId {
     D65,
     D70,
     D80,
-    B10,
-    B20,
     B30,
 }
 
 impl ModelId {
-    pub const ALL: [ModelId; 9] = [
+    pub const ALL: [ModelId; 7] = [
         ModelId::D40,
         ModelId::D50,
         ModelId::D60,
         ModelId::D65,
         ModelId::D70,
         ModelId::D80,
-        ModelId::B10,
-        ModelId::B20,
         ModelId::B30,
     ];
 
@@ -65,14 +61,12 @@ impl ModelId {
             ModelId::D65 => "D65",
             ModelId::D70 => "D70",
             ModelId::D80 => "D80",
-            ModelId::B10 => "B10",
-            ModelId::B20 => "B20",
             ModelId::B30 => "B30",
         }
     }
 
     pub fn is_edge_b(self) -> bool {
-        matches!(self, ModelId::B10 | ModelId::B20 | ModelId::B30)
+        self == ModelId::B30
     }
 }
 
@@ -1188,7 +1182,7 @@ fn d80() -> Panel {
 ///   Its right side is the five holes the front render shows beside the
 ///   handset, which puts the cradle's center line, and the handset's
 ///   middle, at x 320.45 (the back view puts the handset's middle at 331).
-fn edge_b(right_line_keys: bool) -> Panel {
+fn edge_b() -> Panel {
     let mut keys = Vec::new();
     let display = [651.0, 348.0, 317.0, 154.0];
     let mid = display[0] + display[2] / 2.0;
@@ -1196,13 +1190,9 @@ fn edge_b(right_line_keys: bool) -> Panel {
     let mut rims = Vec::new();
 
     // Line keys, each with its lamp between the key and the display; the
-    // B30's right ones mirror the left about the display's middle.
+    // right ones mirror the left about the display's middle.
     let mut leds = Vec::new();
-    let columns: &[(f64, f64)] = if right_line_keys {
-        &[(573.5, 607.0), (2.0 * mid - 573.5, 2.0 * mid - 621.0)]
-    } else {
-        &[(573.5, 607.0)]
-    };
+    let columns = [(573.5, 607.0), (2.0 * mid - 573.5, 2.0 * mid - 621.0)];
     for (c, &(cx, led_x)) in columns.iter().enumerate() {
         for (i, cy) in [396.5, 441.5].into_iter().enumerate() {
             key(
@@ -1414,7 +1404,6 @@ pub fn panel(model: ModelId) -> Panel {
             Some(Wing::Display),
         ),
         ModelId::D80 => d80(),
-        ModelId::B10 | ModelId::B20 => edge_b(false),
-        ModelId::B30 => edge_b(true),
+        ModelId::B30 => edge_b(),
     }
 }

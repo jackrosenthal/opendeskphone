@@ -132,7 +132,7 @@ fn icon(name: &str, c: &str) -> String {
             "M4.4 14.8L19.8 5.4",
             c,
         ),
-        // Edge B series (B10, B20, B30): thin lines.
+        // Edge B series: thin lines.
         "edge-b-home" => format!(
             r#"<path d="M3.2 11.6L12 3.6l8.8 8M6.6 12.4L12 7.5l5.4 4.9V20h-3.6v-4.6h-3.6V20H6.6z" {s} stroke-width="1.5"/>"#
         ),

@@ -1,8 +1,7 @@
-//! Builds the 3D models of the D40, D50, D60, D65, D70, D80, and Edge B10,
-//! B20, and B30 phones and of the HT502, HT503, GXW4004, and GXW4008 ATAs
-//! that the documentation's homepage turns: one binary glTF file per model,
-//! and `models.json`, which lists the models in the order the page shows
-//! them.
+//! Builds the 3D models of the D40, D50, D60, D65, D70, D80, and Edge B30
+//! phones and of the HT502 and GXW4008 ATAs that the documentation's
+//! homepage turns: one binary glTF file per model, and `models.json`, which
+//! lists the models in the order the page shows them.
 //!
 //!     cargo run --release -- [--out <dir>]
 //!
