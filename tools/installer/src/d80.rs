@@ -327,7 +327,6 @@ mod tests {
                 device: &device,
                 login: &Login::Default,
                 image: &image,
-                images: &fake::images(),
                 progress,
                 cancel: Default::default(),
                 force: false,

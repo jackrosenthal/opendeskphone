@@ -36,11 +36,9 @@ use crate::family::{
     CredentialCheck, Device, Family, Firmware, Install, Login, Net, PasswordRefused, Progress,
     Scheme, Target, origins,
 };
-use crate::image::{Carried, carried};
-use crate::model::Model;
+use crate::image::carried;
 use crate::neighbors::{self, Mac};
 use crate::odp::OpenDeskPhone;
-use crate::release::Images;
 use crate::serve::{Fetch, Offer};
 
 pub struct EdgeBStock {
@@ -102,11 +100,6 @@ const PASSWORD_PAGE: &str = "/webpwdconfig.htm";
 const REBOOT_PAGE: &str = "/rebootgetconfig.htm";
 /// Where the phone takes an XML app page pushed to it.
 const PUSH_PAGE: &str = "/obihai-xml";
-
-/// The release assets that the migration takes besides the model's firmware
-/// package, named as [`Model::asset`] is.
-const MIGRATE_ASSET: &str = "{version}_EDGE_B_migrate";
-const LOADER_ASSET: &str = "{version}_EDGE_B_loader.zip";
 
 /// The hashes that stand for parameters in the phone's web interface.
 mod parameter {
@@ -806,42 +799,23 @@ impl Family for EdgeBStock {
             device,
             login,
             image,
-            images,
             progress,
             cancel,
             force,
         } = job;
         let model = image.model;
-        let program = extra(
-            images,
-            model,
-            MIGRATE_ASSET,
-            "the migration program",
-            &progress,
-            &cancel,
-        )
-        .await?;
-        let package = extra(
-            images,
-            model,
-            LOADER_ASSET,
-            "the loader package",
-            &progress,
-            &cancel,
-        )
-        .await?;
-        let recovery = carried(&image.data, Carried::Recovery)
-            .with_context(|| image.file_name.clone())?
-            .with_context(|| format!("{} carries no recovery image", image.file_name))?;
-        let loader = carried(&package, Carried::Loader)
-            .context("the loader package")?
-            .context("the loader package carries no loader")?;
-        let backups = backup_dir(&self.backups, device);
+        let carried = carried(&image.data).with_context(|| image.file_name.clone())?;
+        let missing = |what| format!("{} carries no {what}", image.file_name);
         let inputs = Inputs {
-            program,
-            loader,
-            recovery,
+            program: carried
+                .program
+                .with_context(|| missing("migration program"))?,
+            loader: carried.loader.with_context(|| missing("loader"))?,
+            recovery: carried
+                .recovery
+                .with_context(|| missing("recovery image"))?,
         };
+        let backups = backup_dir(&self.backups, device);
         let job = Migration {
             net,
             device,
@@ -906,30 +880,11 @@ impl Family for EdgeBStock {
                 // password.
                 login: &Login::Default,
                 image,
-                images,
                 progress,
                 cancel,
                 force,
             })
             .await
-    }
-}
-
-/// A file that the migration takes besides the firmware package; `what`
-/// names the file.
-async fn extra(
-    images: &Images,
-    model: &Model,
-    name: &str,
-    what: &str,
-    progress: &Progress,
-    cancel: &CancellationToken,
-) -> anyhow::Result<Bytes> {
-    let stage = format!("Downloading {what}");
-    let downloaded = |f: f64| progress.report(stage.as_str(), Some(f));
-    tokio::select! {
-        r = images.extra(model, name, &downloaded) => r.with_context(|| format!("getting {what}")),
-        () = cancel.cancelled() => bail!("canceled"),
     }
 }
 
@@ -3646,18 +3601,37 @@ mod tests {
         assert_eq!(heard_block0(&installer, elsewhere).await, None);
     }
 
-    /// An OTA package for the B10 of version 3.4.0.
-    fn package(entry: &str, target: opendeskphone_ota::proto::image::Target, data: &[u8]) -> Bytes {
-        let version = opendeskphone_ota::proto::Version {
+    /// A B10 firmware package of version 3.4.0, with what the migration
+    /// takes from it.
+    fn firmware() -> Bytes {
+        use opendeskphone_ota::Input;
+        use opendeskphone_ota::proto::{Loader, MigrationProgram, Partition, Version};
+        let version = Version {
             major: 3,
             minor: 4,
             ..Default::default()
         };
-        let images = [opendeskphone_ota::Input {
-            entry,
-            target,
-            data,
-        }];
+        let recovery = Partition {
+            name: "recovery".into(),
+            ..Default::default()
+        };
+        let images = [
+            Input {
+                entry: "recovery.uimage",
+                target: recovery.into(),
+                data: b"recovery",
+            },
+            Input {
+                entry: "edge-b-boot0.bin",
+                target: Loader::default().into(),
+                data: b"loader",
+            },
+            Input {
+                entry: "odp-edge-b-migrate",
+                target: MigrationProgram::default().into(),
+                data: &[9; 1500],
+            },
+        ];
         let mut out = std::io::Cursor::new(Vec::new());
         opendeskphone_ota::write(&mut out, &["B10"], version, None, &images).unwrap();
         out.into_inner().into()
@@ -3668,40 +3642,17 @@ mod tests {
     /// recovery system, which takes the package.
     async fn install_through_the_migration(bench: &Bench, login: &Login) {
         use odp_edge_b_migrate::protocol::{LOADER, RECOVERY, Status, Step, TOOL};
-        use opendeskphone_ota::proto::{Loader, Partition};
 
         use crate::edge_b_migrate::tests::{Phone as Program, running};
         use crate::fake;
-        use crate::release::{Local, Source};
+        use crate::model::Model;
 
-        let recovery = Partition {
-            name: "recovery".into(),
-            ..Default::default()
-        };
-        let firmware = package("recovery.uimage", recovery.into(), b"recovery");
         let image = crate::image::Image {
             file_name: "3_4_0_B10_firmware.zip".into(),
             model: Model::find("B10").unwrap(),
             version: Some(opendeskphone_state::FirmwareVersion::new(3, 4, 0)),
-            data: firmware,
+            data: firmware(),
         };
-        // A local build: the program and the loader package beside the
-        // firmware file.
-        let files = bench.scratch.join("files");
-        std::fs::create_dir_all(&files).unwrap();
-        std::fs::write(files.join("3_4_0_EDGE_B_migrate"), [9; 1500]).unwrap();
-        let loader = package("loader.bin", Loader::default().into(), b"loader");
-        std::fs::write(files.join("3_4_0_EDGE_B_loader.zip"), &loader).unwrap();
-        let local = Local {
-            image: image.clone(),
-            path: files.join(&image.file_name),
-        };
-        let images = Images::new(
-            Source::Files([("B10", local)].into()),
-            reqwest::Client::new(),
-            bench.scratch.join("cache"),
-        );
-
         let (payloads, mut started) = tokio::sync::mpsc::unbounded_channel();
         bench.phone.start_in_background(move |payload| {
             let _ = payloads.send(payload);
@@ -3752,7 +3703,6 @@ mod tests {
             device: &device,
             login,
             image: &image,
-            images: &images,
             progress: Progress::new(|_| {}),
             cancel: CancellationToken::new(),
             force: false,

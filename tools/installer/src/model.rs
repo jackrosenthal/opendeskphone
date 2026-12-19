@@ -71,14 +71,8 @@ impl Model {
     }
 
     pub fn asset_name(&self, version: FirmwareVersion) -> String {
-        versioned(self.asset, version)
+        self.asset.replace("{version}", &version.underscored())
     }
-}
-
-/// A release asset's name, `template` with `{version}` replaced as in
-/// [`Model::asset`].
-pub fn versioned(template: &str, version: FirmwareVersion) -> String {
-    template.replace("{version}", &version.underscored())
 }
 
 #[cfg(test)]

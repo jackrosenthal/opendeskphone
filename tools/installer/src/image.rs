@@ -101,49 +101,53 @@ fn verify_ota(data: &[u8]) -> anyhow::Result<Identity> {
     Ok(identity)
 }
 
-/// An image an OTA package carries for Edge B's migration from stock.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Carried {
-    /// The recovery system, in a firmware package.
-    Recovery,
-    /// edge-b-boot0, in a loader package.
-    Loader,
+/// The images an Edge B firmware package carries for the migration from
+/// stock, each checked against the manifest's size and SHA-256.
+#[derive(Debug, Default)]
+pub struct Carried {
+    pub program: Option<Bytes>,
+    /// edge-b-boot0.
+    pub loader: Option<Bytes>,
+    pub recovery: Option<Bytes>,
 }
 
-/// The image `package` carries for `wanted`, checked against the
-/// manifest's size and SHA-256; `None` when the package carries none.
-pub fn carried(package: &[u8], wanted: Carried) -> anyhow::Result<Option<Bytes>> {
-    use std::io::Read;
-
-    use opendeskphone_ota::proto::image::Target;
-    use opendeskphone_ota::proto::{Image as OtaImage, Manifest};
-    use opendeskphone_ota::{Error, ImageReader};
-
-    struct Find(Carried, Option<Vec<u8>>);
-    impl opendeskphone_ota::Handler for Find {
-        fn manifest(&mut self, _: &Manifest) -> Result<(), Error> {
-            Ok(())
-        }
-        fn image(&mut self, image: &OtaImage, data: &mut ImageReader<'_>) -> Result<(), Error> {
-            let found = match (&image.target, self.0) {
-                (Some(Target::Partition(p)), Carried::Recovery) => {
-                    p.name == odp_edge_b_boot::layout::RECOVERY.name && !p.slotted
-                }
-                (Some(Target::Loader(_)), Carried::Loader) => true,
-                _ => false,
-            };
-            if found {
-                let mut bytes = Vec::new();
-                data.read_to_end(&mut bytes)?;
-                self.1 = Some(bytes);
-            }
-            Ok(())
-        }
+impl opendeskphone_ota::Handler for Carried {
+    fn manifest(
+        &mut self,
+        _: &opendeskphone_ota::proto::Manifest,
+    ) -> Result<(), opendeskphone_ota::Error> {
+        Ok(())
     }
 
-    let mut find = Find(wanted, None);
-    opendeskphone_ota::read(package, &mut find).map_err(|e| anyhow!("OTA package: {e}"))?;
-    Ok(find.1.map(Bytes::from))
+    fn image(
+        &mut self,
+        image: &opendeskphone_ota::proto::Image,
+        data: &mut opendeskphone_ota::ImageReader<'_>,
+    ) -> Result<(), opendeskphone_ota::Error> {
+        use opendeskphone_ota::proto::image::Target;
+        use std::io::Read;
+        let slot = match &image.target {
+            Some(Target::MigrationProgram(_)) => &mut self.program,
+            Some(Target::Loader(_)) => &mut self.loader,
+            Some(Target::Partition(p))
+                if p.name == odp_edge_b_boot::layout::RECOVERY.name && !p.slotted =>
+            {
+                &mut self.recovery
+            }
+            _ => return Ok(()),
+        };
+        let mut bytes = Vec::new();
+        data.read_to_end(&mut bytes)?;
+        *slot = Some(bytes.into());
+        Ok(())
+    }
+}
+
+/// What `package` carries for the migration from stock.
+pub fn carried(package: &[u8]) -> anyhow::Result<Carried> {
+    let mut carried = Carried::default();
+    opendeskphone_ota::read(package, &mut carried).map_err(|e| anyhow!("OTA package: {e}"))?;
+    Ok(carried)
 }
 
 fn verify_eff(data: &[u8]) -> anyhow::Result<()> {
@@ -242,9 +246,10 @@ mod tests {
     }
 
     #[test]
-    fn reads_what_a_package_carries_for_the_migration() {
-        use opendeskphone_ota::proto::{Loader, Partition, Version};
-        let package = |images: &[opendeskphone_ota::Input<'_>]| {
+    fn reads_what_a_firmware_package_carries_for_the_migration() {
+        use opendeskphone_ota::Input;
+        use opendeskphone_ota::proto::{Loader, MigrationProgram, Partition, Version};
+        let package = |images: &[Input<'_>]| {
             let mut out = std::io::Cursor::new(Vec::new());
             let version = Version {
                 major: 3,
@@ -262,29 +267,35 @@ mod tests {
             }
             .into()
         };
+        let kernel = || Input {
+            entry: "kernel.uimage",
+            target: partition("kernel", true),
+            data: b"kernel",
+        };
         let firmware = package(&[
-            opendeskphone_ota::Input {
-                entry: "kernel.uimage",
-                target: partition("kernel", true),
-                data: b"kernel",
-            },
-            opendeskphone_ota::Input {
+            kernel(),
+            Input {
                 entry: "recovery.uimage",
                 target: partition("recovery", false),
                 data: b"recovery",
             },
+            Input {
+                entry: "edge-b-boot0.bin",
+                target: Loader::default().into(),
+                data: b"loader",
+            },
+            Input {
+                entry: "odp-edge-b-migrate",
+                target: MigrationProgram::default().into(),
+                data: b"program",
+            },
         ]);
-        let recovery = carried(&firmware, Carried::Recovery).unwrap();
-        assert_eq!(recovery.as_deref(), Some(&b"recovery"[..]));
-        assert_eq!(carried(&firmware, Carried::Loader).unwrap(), None);
+        let c = carried(&firmware).unwrap();
+        assert_eq!(c.program.as_deref(), Some(&b"program"[..]));
+        assert_eq!(c.loader.as_deref(), Some(&b"loader"[..]));
+        assert_eq!(c.recovery.as_deref(), Some(&b"recovery"[..]));
 
-        let loader = package(&[opendeskphone_ota::Input {
-            entry: "loader.bin",
-            target: Loader::default().into(),
-            data: b"loader",
-        }]);
-        let carried_loader = carried(&loader, Carried::Loader).unwrap();
-        assert_eq!(carried_loader.as_deref(), Some(&b"loader"[..]));
-        assert_eq!(carried(&loader, Carried::Recovery).unwrap(), None);
+        let c = carried(&package(&[kernel()])).unwrap();
+        assert_eq!((c.program, c.loader, c.recovery), (None, None, None));
     }
 }

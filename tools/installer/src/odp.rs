@@ -739,7 +739,6 @@ mod tests {
                 device: &device,
                 login: &Login::Default,
                 image: &image,
-                images: &crate::fake::images(),
                 progress: crate::fake::progress().0,
                 cancel: tokio_util::sync::CancellationToken::new(),
                 force: true,

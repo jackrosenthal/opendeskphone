@@ -27,7 +27,8 @@ use http_body_util::Full;
 use hyper::{Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use odp_edge_b_migrate::protocol::{LOADER, RECOVERY, Status, Step, TOOL};
-use opendeskphone_ota::proto::{Loader, Partition, Version};
+use opendeskphone_ota::Input;
+use opendeskphone_ota::proto::{Loader, MigrationProgram, Partition, Version};
 use sha2::{Digest, Sha256};
 use tokio::net::{TcpListener, UdpSocket};
 use tokio_rustls::rustls;
@@ -49,8 +50,8 @@ fn mac() -> Mac {
     mac.parse().unwrap()
 }
 
-/// An OTA package for the B10, with one image.
-fn package(entry: &str, target: opendeskphone_ota::proto::image::Target, data: &[u8]) -> Vec<u8> {
+/// A firmware package for the B10, with what the migration takes from it.
+fn package() -> Vec<u8> {
     let [major, minor, patch] =
         [0, 1, 2].map(|i| VERSION.split('.').nth(i).unwrap().parse().unwrap());
     let version = Version {
@@ -59,11 +60,27 @@ fn package(entry: &str, target: opendeskphone_ota::proto::image::Target, data: &
         patch,
         ..Default::default()
     };
-    let images = [opendeskphone_ota::Input {
-        entry,
-        target,
-        data,
-    }];
+    let recovery = Partition {
+        name: "recovery".into(),
+        ..Default::default()
+    };
+    let images = [
+        Input {
+            entry: "recovery.uimage",
+            target: recovery.into(),
+            data: b"recovery",
+        },
+        Input {
+            entry: "edge-b-boot0.bin",
+            target: Loader::default().into(),
+            data: b"loader",
+        },
+        Input {
+            entry: "odp-edge-b-migrate",
+            target: MigrationProgram::default().into(),
+            data: &[9; 1500],
+        },
+    ];
     let mut out = std::io::Cursor::new(Vec::new());
     opendeskphone_ota::write(&mut out, &["B10"], version, None, &images).unwrap();
     out.into_inner()
@@ -96,25 +113,12 @@ fn assets() -> Vec<(String, Bytes)> {
     let v = version.underscored();
     let ota = eff::ota::pack(b"kernel", b"rootfs", "date", "name").unwrap();
     let header = eff::EffHeader::new("D65", &v).unwrap();
-    let recovery = Partition {
-        name: "recovery".into(),
-        ..Default::default()
-    };
-    let loader = Loader::default();
     [
         (
             asset("D65"),
             eff::envelope::pack(&header, &ota, [7; 8]).unwrap(),
         ),
-        (
-            asset("B10"),
-            package("recovery.uimage", recovery.into(), b"recovery"),
-        ),
-        (format!("{v}_EDGE_B_migrate"), vec![9; 1500]),
-        (
-            format!("{v}_EDGE_B_loader.zip"),
-            package("loader.bin", loader.into(), b"loader"),
-        ),
+        (asset("B10"), package()),
         (asset("HT502"), ht502_bundle()),
     ]
     .into_iter()

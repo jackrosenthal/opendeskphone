@@ -1368,7 +1368,6 @@ mod e2e {
                 device,
                 login: &Login::Default,
                 image,
-                images: &crate::fake::images(),
                 progress,
                 cancel: CancellationToken::new(),
                 force: false,

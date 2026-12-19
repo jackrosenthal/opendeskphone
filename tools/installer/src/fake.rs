@@ -24,7 +24,6 @@ use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 
 use crate::family::{Progress, Step, Target};
-use crate::release::{Images, Source};
 
 pub const INDEX: &str = r#"<!DOCTYPE html>
 <html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
@@ -561,13 +560,4 @@ fn odp_reply(
 
 fn proto(message: &impl Message) -> Response<Full<Bytes>> {
     odp_reply(StatusCode::OK, "application/proto", message.encode_to_vec())
-}
-
-/// Images without files, for a family that installs with its image alone.
-pub fn images() -> Images {
-    Images::new(
-        Source::Files(Default::default()),
-        reqwest::Client::new(),
-        std::env::temp_dir(),
-    )
 }
