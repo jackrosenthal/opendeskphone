@@ -27,13 +27,27 @@
   <img alt="The HT502 and GXW4008 running Open Desk Phone, at their true relative sizes" src=".github/readme/atas.webp" width="48%">
 </p>
 
-Open Desk Phone is open-source firmware that replaces the stock firmware on the Digium D40, D45, D50, D60, D62, D65, D70, and D80 desk phones, and on the Grandstream HT502, HT503, GXW4004, and GXW4008 analog telephone adapters (ATAs).  Open Desk Phone can be installed as an ordinary firmware update over stock firmware.  Open Desk Phone is not affiliated with or endorsed by Digium, Sangoma, or Grandstream.
+Open Desk Phone is open-source firmware that replaces the stock firmware of desk phones and analog telephone adapters (ATAs):
+
+| Family | Models | Installation |
+| --- | --- | --- |
+| Digium D series desk phones | D40, D45, D50, D60, D62, D65, D70, and D80 | [Installer](#install), or a [firmware update](#digium-d-series) |
+| Poly Edge B series desk phones | B10, B20, and B30 | [Installer](#install) |
+| Grandstream ATAs | HT502, HT503, GXW4004, and GXW4008 | [Installer](#install), or a [firmware update](#atas) |
+
+Open Desk Phone is not affiliated with or endorsed by Digium, Sangoma, Poly, or Grandstream.
 
 On Asterisk, phones can be provisioned over DPMA.  Open Desk Phone includes an [open-source DPMA re-write](#open-dpma) in this repository.  Without DPMA provisioning, Open Desk Phone can work like a standard SIP phone, with accounts added in the web interface.
 
 ## Install
 
-### Desk phones
+Download the installer for your computer from [Releases](https://github.com/jackrosenthal/opendeskphone/releases), e.g., `3_4_0_odp-installer_linux-x86_64`, and run it on a computer on the devices' network.  The installer finds the devices, and installs Open Desk Phone on the ones you select.  See [Installer](https://opendeskphone.org/installer/).
+
+<p align="center">
+  <img alt="The installer's table: a stock HT502, a stock B10 that needs a password, and a stock D65 with the default password" src="docs/src/content/docs/assets/installer/devices.png">
+</p>
+
+### Digium D series
 
 Put the `.eff` file for each phone model from [Releases](https://github.com/jackrosenthal/opendeskphone/releases) where phones download firmware (`file_url_prefix`), and add a firmware entry for each model to `res_digium_phone.conf`:
 
@@ -55,7 +69,13 @@ asterisk -rx 'module reload'
 asterisk -rx 'digium_phones reconfigure all'
 ```
 
-Phones install Open Desk Phone when they fetch the new configuration.  A D80 on stock firmware installs Open Desk Phone only from [Open DPMA](#open-dpma), which must reach the phone's web server on TCP port 80.
+Phones install Open Desk Phone when they fetch the new configuration.  A D80 on stock firmware installs Open Desk Phone only from [Open DPMA](#open-dpma), which must reach the phone's web server on TCP port 80, or with the installer.
+
+### Poly Edge B series
+
+The Edge B series installs Open Desk Phone only with the installer, which downloads `<version>_<model>_firmware.zip` for the model, e.g., `3_4_0_B10_firmware.zip`, with `<version>_EDGE_B_migrate` and `<version>_EDGE_B_loader.zip`.  See [Edge B series installation](https://opendeskphone.org/#edge-b-series-installation).
+
+To go back to stock firmware, upload Poly's firmware file for the model on the **System** page of the phone's web interface.
 
 ### ATAs
 
