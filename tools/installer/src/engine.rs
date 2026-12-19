@@ -137,6 +137,17 @@ impl Engine {
         }
     }
 
+    /// The device's model, or what its family calls a device whose model is
+    /// unknown.
+    pub fn model(&self, device: &Device) -> String {
+        if !device.model.is_empty() {
+            return device.model.clone();
+        }
+        self.family(device)
+            .map_or("?", |f| f.unknown_model())
+            .into()
+    }
+
     /// What the user should know before installing on `device`.
     pub fn install_notice(&self, device: &Device) -> Option<&'static str> {
         self.family(device).ok()?.install_notice()
@@ -321,5 +332,31 @@ mod tests {
             .await;
         assert!(result.is_err(), "no image for the D65: {result:?}");
         assert_eq!(learned.into_inner().unwrap().as_deref(), Some("D65"));
+    }
+
+    #[tokio::test]
+    async fn names_a_device_by_its_model_or_family() {
+        let net = Net::new(Duration::from_millis(800)).unwrap();
+        let engine = Engine::new(net, SourceSpec::Files(Vec::new())).unwrap();
+        let target = Target {
+            host: [192, 0, 2, 5].into(),
+            port: None,
+            scheme: None,
+        };
+        let ata = crate::grandstream::GrandstreamStock::default()
+            .detect_mac(&target, "00:0B:82:12:34:57".parse().unwrap())
+            .unwrap();
+        assert_eq!(engine.model(&ata), "Grandstream");
+        let ht502 = Device {
+            model: "HT502".into(),
+            ..ata
+        };
+        assert_eq!(engine.model(&ht502), "HT502");
+        let phone = Device {
+            family: "digium",
+            model: String::new(),
+            ..ht502
+        };
+        assert_eq!(engine.model(&phone), "?");
     }
 }

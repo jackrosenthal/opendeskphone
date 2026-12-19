@@ -680,7 +680,11 @@ impl App {
             Mode::Password { row, input, error } => {
                 let d = &self.rows[*row].device;
                 let mut lines = vec![
-                    Line::from(format!("Password for the {} at {}", model(d), address(d))),
+                    Line::from(format!(
+                        "Password for the {} at {}",
+                        self.engine.model(d),
+                        address(d)
+                    )),
                     Line::from(""),
                     Line::from(vec![
                         Span::raw("> "),
@@ -719,7 +723,11 @@ impl App {
                 lines.push(Line::from(""));
                 for &r in rows {
                     let d = &self.rows[r].device;
-                    lines.push(Line::from(format!("  {}  {}", address(d), model(d))));
+                    lines.push(Line::from(format!(
+                        "  {}  {}",
+                        address(d),
+                        self.engine.model(d)
+                    )));
                     if let Some(w) = &d.warning {
                         lines.push(Line::from(format!("    Warning: {w}")).yellow());
                     }
@@ -746,7 +754,7 @@ impl App {
                 let d = &r.device;
                 let mut lines = vec![
                     Line::from(format!("Address   {}", address(d))),
-                    Line::from(format!("Model     {}", model(d))),
+                    Line::from(format!("Model     {}", self.engine.model(d))),
                     Line::from(format!("Firmware  {}", firmware(d))),
                 ];
                 if let Some(h) = &d.hostname {
@@ -785,7 +793,7 @@ impl App {
                         Span::raw(format!(
                             "{:<22} {:<8} ",
                             address(&row.device),
-                            model(&row.device)
+                            self.engine.model(&row.device)
                         )),
                         install_span(&row.install),
                     ]));
@@ -880,7 +888,10 @@ impl App {
                             .or_else(|| d.mac.clone())
                             .unwrap_or_default(),
                     ),
-                    Span::raw(model(d)),
+                    match d.model.as_str() {
+                        "" => Span::raw(self.engine.model(d)).dim(),
+                        m => Span::raw(m.to_string()),
+                    },
                     Span::raw(firmware(d)),
                     login,
                     install,
@@ -956,7 +967,11 @@ impl App {
                 InstallState::Running(_) | InstallState::Waiting => "stopped watching".into(),
                 InstallState::Idle => continue,
             };
-            println!("{} {}: {text}", address(&r.device), model(&r.device));
+            println!(
+                "{} {}: {text}",
+                address(&r.device),
+                self.engine.model(&r.device)
+            );
         }
     }
 }
@@ -1026,14 +1041,6 @@ fn firmware(d: &Device) -> String {
         (Firmware::OpenDeskPhone, None) => "Open Desk Phone".into(),
         (Firmware::Stock, Some(v)) => format!("Stock {v}"),
         (Firmware::Stock, None) => "Stock".into(),
-    }
-}
-
-fn model(d: &Device) -> String {
-    if d.model.is_empty() {
-        "?".into()
-    } else {
-        d.model.clone()
     }
 }
 

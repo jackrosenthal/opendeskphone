@@ -291,6 +291,11 @@ pub trait Family: Send + Sync {
         let _ = (net, login);
         anyhow::bail!("the {} does not name its model", device.endpoint)
     }
+    /// What the installer calls a device of the family whose model it does
+    /// not know, e.g., before [`identify`](Family::identify).
+    fn unknown_model(&self) -> &'static str {
+        "?"
+    }
     /// What the user should know before installing, e.g., that the login
     /// ends a browser session.
     fn install_notice(&self) -> Option<&'static str> {
