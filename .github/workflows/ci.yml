@@ -96,6 +96,9 @@ jobs:
           - name: smol-gxw4008
             artifact: firmware-gxw4008
             files: result/gxw4008fw.bin
+          # The checks of the crates that odp-smol shares with the phones.
+          - name: smol-checks
+            installables: .#checks.x86_64-linux.sip-mipsel .#checks.x86_64-linux.crate-graph
 
           - name: wifi-adapter
             artifact: firmware-wifi-adapter
@@ -350,7 +353,7 @@ jobs:
       - uses: ./.github/actions/nix-build
         with:
           cache: true
-          stores: nix-new-{kernel-bcmring,userland-bcmring,rootfs-bcmring,jffs2-mount,kernel-d80,d80,kernel-edge-b,tests,clippy}
+          stores: nix-new-{kernel-bcmring,userland-bcmring,rootfs-bcmring,jffs2-mount,kernel-d80,d80,kernel-edge-b,smol-checks,tests,clippy}
 
       - run: nix flake check --print-build-logs
 
