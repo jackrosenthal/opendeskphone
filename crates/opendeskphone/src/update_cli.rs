@@ -59,14 +59,19 @@ pub enum UpdateCommand {
     Status,
     /// Install an image into the bank that is not running, and select it
     ///
-    /// The image (Open Desk Phone or stock) is written, read back and compared,
-    /// and selected for the next boot; reboot afterwards with 'dphone
-    /// reboot'.  A file is read and checked in full before anything is
-    /// written.  An image from standard input or a URL goes straight into
-    /// the bank that is not running, without being stored on the phone;
-    /// should it turn out bad, that bank's old contents are gone and
-    /// nothing else has changed.  One update runs at a time, and none while
-    /// an installed image is not confirmed yet (see 'abandon').
+    /// Give the image on standard input ('ssh root@PHONE dphone update
+    /// install - < FILE') or as a URL.  The image goes straight into the
+    /// bank that is not running, without being stored on the phone; should
+    /// it turn out bad after the write starts, that bank's old contents are
+    /// gone and nothing else has changed.  A file is read and checked in full before anything is
+    /// written, but /tmp is RAM: on an Edge B, a firmware package copied
+    /// there holds most of the phone's free memory, so the install takes
+    /// nearly twice as long, and the web interface can stop answering.
+    ///
+    /// The image (Open Desk Phone or stock) is written, read back and
+    /// compared, and selected for the next boot; reboot afterwards with
+    /// 'dphone reboot'.  One update runs at a time, and none while an
+    /// installed image is not confirmed yet (see 'abandon').
     ///
     /// A D80 has no banks, and its recovery installs an image: the image's
     /// package is stored in nvdata, the recovery that the package brings is
@@ -77,11 +82,11 @@ pub enum UpdateCommand {
     /// running, and the next restart starts recovery, which returns the
     /// phone to stock with the file.
     Install {
-        /// The image: an EFF file (on an Edge B, an OTA package or a stock
-        /// firmware file), '-' for standard input, or an http:// or
-        /// https:// URL (the server's certificate is not checked; the
-        /// image's own checksums are)
-        #[arg(value_name = "FILE|-|URL", value_parser = parse_source)]
+        /// The image: '-' for standard input, an http:// or https:// URL
+        /// (the server's certificate is not checked; the image's checksums
+        /// are), or an EFF file (on an Edge B, an OTA package or a stock
+        /// firmware file)
+        #[arg(value_name = "-|URL|FILE", value_parser = parse_source)]
         source: Source,
         /// The bank to write [default: the one that is not running]
         #[arg(long, value_parser = parse_bank)]

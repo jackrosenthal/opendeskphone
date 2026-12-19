@@ -68,7 +68,7 @@ scp result root@192.0.2.20:/tmp/image.eff
 ssh root@192.0.2.20 dphone update install /tmp/image.eff
 ```
 
-The command reads and verifies the whole file before writing.  `/tmp` is in the phone's RAM; delete the file afterward.
+The command reads and verifies the whole file before writing.  `/tmp` is in the phone's RAM, so prefer standard input or a URL, and delete the file afterward.  On the Edge B series, a firmware package in `/tmp` holds most of the phone's free memory: the installation takes nearly twice as long as from standard input, and the web interface can stop answering for half a minute or more.
 
 </TabItem>
 </Tabs>

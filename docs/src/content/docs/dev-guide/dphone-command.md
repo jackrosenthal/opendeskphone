@@ -16,7 +16,7 @@ Local.  For usage, see [Firmware updates](firmware-updates.mdx) and [Test builds
 | Command | Description |
 | --- | --- |
 | `dphone update status` | Shows both firmware banks, the `ctrl` record, and the bank that starts next. |
-| `dphone update install <file, -, or URL>` | Installs an image into the inactive bank and selects that bank. |
+| `dphone update install <-, URL, or file>` | Installs an image from standard input, a URL, or a file into the inactive bank, and selects that bank. |
 | `dphone update switch-bank <a or b>` | Selects a bank for the next boot without writing an image. |
 | `dphone update arm-trial` | Puts the bank selected for the next boot on trial. |
 | `dphone update abandon` | Cancels the trial of an installed image. |
