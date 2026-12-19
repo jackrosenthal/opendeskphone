@@ -1,5 +1,5 @@
 # The test image of one pinned Asterisk release, for cargo xtask test and
-# ci (see tests/README.md), which build it with the release and its
+# ci (see docs/src/content/docs/open-dpma/development.md), which build it with the release and its
 # checksum from tools/asterisk-versions and tools/ as the context:
 #
 #   <podman|docker> build -f tools/Containerfile \

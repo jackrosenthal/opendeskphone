@@ -401,7 +401,7 @@ fn main() {
         Some(d) if !d.is_empty() => PathBuf::from(d),
         _ => panic!(
             "ASTERISK_SOURCE_DIR is not set: set it to a configured Asterisk source tree \
-             (see open-dpma/README.md, \"Building\")"
+             (see docs/src/content/docs/open-dpma/installation.md, \"Building from source\")"
         ),
     };
     let asterisk = source.join("include");

@@ -1,4 +1,5 @@
-# In open-dpma/, cargo xtask is the DPMA module's (tools/, see tests/README.md),
-# not the firmware's (xtask/ in the repository).
+# In open-dpma/, cargo xtask is the DPMA module's (tools/, see
+# docs/src/content/docs/open-dpma/development.md), not the firmware's (xtask/ in the
+# repository).
 [alias]
 xtask = "run --package dpma-xtask --"

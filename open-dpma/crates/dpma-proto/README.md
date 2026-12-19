@@ -5,7 +5,7 @@ Digium Phone Module for Asterisk, DPMA), as a Rust library with no Asterisk
 dependency.
 
 It is the protocol half of
-[Open DPMA](https://github.com/jackrosenthal/opendeskphone/tree/main/open-dpma),
+[Open DPMA](https://opendeskphone.org/open-dpma/),
 an open source replacement for the official DPMA.  The code follows the
 official module's behavior closely, including its error texts and limits, so
 that what it produces and accepts is what phones expect.  It is written from

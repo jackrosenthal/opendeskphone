@@ -54,6 +54,7 @@ export default defineConfig({
             "open-dpma/opendeskphone-options",
             "open-dpma/txtpb",
             "open-dpma/administration",
+            "open-dpma/development",
           ],
         },
         {

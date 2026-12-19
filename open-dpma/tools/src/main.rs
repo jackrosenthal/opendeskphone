@@ -1,5 +1,5 @@
 //! `cargo xtask` in `open-dpma/`: the development tasks of Open DPMA (see
-//! `tests/README.md`).
+//! `docs/src/content/docs/open-dpma/development.md`).
 //!
 //! `test` and `ci` run in fresh containers of the release's test image
 //! ([`container`]): one builds, then every suite runs in one of its own

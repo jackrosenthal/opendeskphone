@@ -65,10 +65,10 @@ members = [
     "boot/boot0",
     "boot/edge-b-boot",
     # The DPMA module for Asterisk, its libraries, its test suites, and its
-    # own `cargo xtask` (open-dpma/README.md).  dpma-sys reads the headers of an
-    # Asterisk source tree, so dpma-sys, dpma-ast, and res_open_dpma build
-    # only with `ASTERISK_SOURCE_DIR` set; without it, leave them out of a
-    # command over the whole workspace (`--exclude`).
+    # own `cargo xtask` (docs/src/content/docs/open-dpma/development.md).  dpma-sys
+    # reads the headers of an Asterisk source tree, so dpma-sys, dpma-ast,
+    # and res_open_dpma build only with `ASTERISK_SOURCE_DIR` set; without
+    # it, leave them out of a command over the whole workspace (`--exclude`).
     "open-dpma/crates/dpma-ast",
     "open-dpma/crates/dpma-bytes",
     "open-dpma/crates/dpma-proto",

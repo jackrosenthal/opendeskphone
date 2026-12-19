@@ -305,7 +305,7 @@ The flake's checks skip nothing except the [network namespace tests](#network-na
 
 CI (`.github/workflows/ci.yml`) also uploads the firmware of every model as workflow artifacts named `firmware-<target>`, so a pushed branch's images need no local build: `firmware-<model>` for each of the D40 thru D70 and each Grandstream ATA, `firmware-d80`, `firmware-edge-b`, and `firmware-wifi-adapter`.  `firmware-d80` holds the D80's EFF image, OTA package, and recovery image, and a release includes the EFF image.  `firmware-edge-b` holds the Edge B's OTA packages, recovery images, loader package, and migration program, and a release includes them all.  The raw loader, `edge-b-boot0.bin`, is the artifact `boot0-edge-b`, and stays out of releases.
 
-The Open DPMA tests run in containers against each supported Asterisk version: `cargo xtask ci` in `open-dpma/`; see `open-dpma/README.md`.
+The Open DPMA tests run in containers against each supported Asterisk version: `cargo xtask ci` in `open-dpma/`; see [Development](../open-dpma/development.md).
 
 ### Network namespace tests
 

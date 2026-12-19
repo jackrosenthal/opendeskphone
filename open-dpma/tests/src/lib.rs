@@ -6,7 +6,7 @@
 //!
 //! Each suite is a test target in `tests/suites/` that runs inside the
 //! test container, against its Asterisk ([`harness::Instance`]) with a
-//! devtest build of the module (see `tests/README.md`):
+//! devtest build of the module (see `docs/src/content/docs/open-dpma/development.md`):
 //!
 //! ```text
 //! cargo xtask test [--asterisk VERSION] [SUITE... | all]

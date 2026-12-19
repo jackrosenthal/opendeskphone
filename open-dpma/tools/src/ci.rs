@@ -19,7 +19,7 @@ use crate::{pins, run, suites, PACKAGES};
 const MODULE: &str = "module";
 
 /// The newest glibc symbol version that the module may need: the minimum
-/// glibc of the published module (`open-dpma/README.md`, "Installation").
+/// glibc of the published module (docs/src/content/docs/open-dpma/installation.md, "Requirements").
 pub const GLIBC_BASELINE: [u32; 2] = [2, 34];
 
 fn step(what: &str, version: &str) {
@@ -70,8 +70,8 @@ fn check_glibc(so: &Path) -> Result<()> {
     if newest.as_slice() > GLIBC_BASELINE.as_slice() {
         bail!(
             "the module needs GLIBC_{}, newer than the baseline GLIBC_{} (the minimum glibc \
-             open-dpma/README.md states); find what pulls it in, or raise the baseline \
-             (open-dpma/tools/src/ci.rs) and the README together",
+             that docs/src/content/docs/open-dpma/installation.md states); find what pulls it in, \
+             or raise the baseline (open-dpma/tools/src/ci.rs) and that page together",
             fmt(&newest),
             fmt(&GLIBC_BASELINE)
         );
