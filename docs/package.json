@@ -1,7 +1,7 @@
 {
   "name": "opendeskphone-docs",
   "private": true,
-  "version": "3.4.1",
+  "version": "3.4.2",
   "type": "module",
   "license": "GPL-2.0-or-later",
   "scripts": {
