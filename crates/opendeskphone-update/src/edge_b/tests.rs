@@ -225,7 +225,7 @@ fn refusals_leave_the_flash_alone() {
     };
     let k = || input("kernel.uimage", partition("kernel", true), &i.kernel[..]);
     let r = || input("rootfs.squashfs", rootfs(), &i.rootfs[..]);
-    let loader = vec![9u8; 1000];
+    let loader = vec![9u8; BLOCK as usize + 1];
     let big = kernel(7 * BLOCK as usize, 1);
     let cases: Vec<(&str, Vec<u8>, &str)> = vec![
         (
@@ -253,7 +253,7 @@ fn refusals_leave_the_flash_alone() {
             "image",
         ),
         (
-            "a loader in a firmware package",
+            "a loader too big for a copy",
             package(
                 &["B10"],
                 None,
@@ -263,7 +263,7 @@ fn refusals_leave_the_flash_alone() {
                     input("l", proto::Loader::default().into(), &loader),
                 ],
             ),
-            "image",
+            "layout",
         ),
         (
             "a kernel too big",
@@ -596,6 +596,7 @@ fn a_dry_run_leaves_ubi_alone() {
     let Target::Slot {
         slot: Bank::A,
         written,
+        ..
     } = done.target
     else {
         panic!("{:?}", done.target);
@@ -679,28 +680,30 @@ fn new() -> Vec<u8> {
     sample::loader(60_003, 3)
 }
 
+/// The boot state that `op` saves, if it saves one.
+fn saved(op: &NandOp) -> Option<Env> {
+    match op {
+        NandOp::Write { part, data, .. } if part == BOOTENV.name => {
+            let copy = data
+                .get(..odp_edge_b_boot::env::COPY_LEN)?
+                .try_into()
+                .ok()?;
+            Some(Env::decode(copy)?.0)
+        }
+        _ => None,
+    }
+}
+
 /// The records that the boot state's saves among `ops` hold, in order.
 fn records(ops: &[NandOp]) -> Vec<Option<Record>> {
     ops.iter()
-        .filter_map(|op| match op {
-            NandOp::Write { part, data, .. } if part == BOOTENV.name => {
-                let copy = data
-                    .get(..odp_edge_b_boot::env::COPY_LEN)?
-                    .try_into()
-                    .ok()?;
-                let (env, _) = Env::decode(copy)?;
-                Some(Record::get(&env).map(|r| r.expect("a record this version knows")))
-            }
-            _ => None,
-        })
+        .filter_map(saved)
+        .map(|env| Record::get(&env).map(|r| r.expect("a record this version knows")))
         .collect()
 }
 
 fn mtd0_of(nand: &MemNand) -> Snapshot {
-    let raw: Vec<u8> = (0..(LOADER.size / PAGE) as usize)
-        .flat_map(|n| nand.raw_page(LOADER.name, n))
-        .collect();
-    Snapshot::from_raw(&raw)
+    memnand::mtd0(nand)
 }
 
 /// The operations on mtd0 among `ops`, as page programs and block erases.
@@ -1064,6 +1067,211 @@ fn a_commit_that_does_not_read_back() {
     assert_eq!(host.held(), ["feed"; 4]);
     assert_eq!(loaded(&nand), (State::Front, old()));
     assert_eq!(Record::get(&get_env(&mut nand)), Some(Some(Record::Back)));
+}
+
+/// The program that moves a phone from stock, which phones skip.
+const MIGRATE: &str = "odp-edge-b-migrate";
+
+/// A firmware package of `i` that carries `loader` and a migration
+/// program.
+fn carrying(i: &Images, loader: &[u8], min_loader: Option<Version>) -> Vec<u8> {
+    package(
+        &["B10"],
+        min_loader,
+        &[
+            Input {
+                entry: "kernel.uimage",
+                target: partition("kernel", true),
+                data: &i.kernel,
+            },
+            Input {
+                entry: "rootfs.squashfs",
+                target: rootfs(),
+                data: &i.rootfs,
+            },
+            Input {
+                entry: "recovery.uimage",
+                target: partition("recovery", false),
+                data: &i.recovery,
+            },
+            Input {
+                entry: "edge-b-boot0.bin",
+                target: proto::Loader::default().into(),
+                data: loader,
+            },
+            Input {
+                entry: MIGRATE,
+                target: proto::MigrationProgram::default().into(),
+                data: &b"a static ARMv5TE program ".repeat(400),
+            },
+        ],
+    )
+}
+
+/// [`updater`] with a watchdog's feeder, as every path has.
+fn hosted<'a>(nand: &'a mut MemNand, cmdline: &str, dir: &std::path::Path) -> Updater<'a> {
+    updater(nand, cmdline, dir).loader_host(Host::default())
+}
+
+#[derive(Clone, Copy)]
+enum How {
+    /// Staged, and committed by a second updater.
+    Stage,
+    /// Read twice from a file.
+    File,
+    Stream,
+}
+
+#[test]
+fn every_path_writes_the_packages_loader_before_the_slot() {
+    let pkg = carrying(&images(), &new(), None);
+    let trial_a = "odp.slot=a odp.boot=trial odp.loader=3.3.0";
+    for (what, cmdline, how) in [
+        ("the web Firmware page", GOOD_A, How::Stage),
+        ("dphone update install FILE", GOOD_A, How::File),
+        (
+            "a stream: standard input, a URL, or DPMA",
+            GOOD_A,
+            How::Stream,
+        ),
+        (
+            "a slot confirmed since its trial boot",
+            trial_a,
+            How::Stream,
+        ),
+        ("the recovery's upload page", RECOVERY_BOOT, How::Stage),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut nand = phone();
+        nand.record_ops();
+        let dir = dir.path();
+        let done = match how {
+            How::Stage => {
+                let staged = hosted(&mut nand, cmdline, dir).stage_eff(&pkg[..]).unwrap();
+                assert!(mtd0_ops(nand.take_ops()).is_empty(), "{what}: staged");
+                hosted(&mut nand, cmdline, dir).commit(&staged)
+            }
+            How::File => hosted(&mut nand, cmdline, dir).install_eff_file(Cursor::new(&pkg)),
+            How::Stream => hosted(&mut nand, cmdline, dir).install_eff(&pkg[..]),
+        }
+        .unwrap();
+        assert!(
+            matches!(
+                done.target,
+                Target::Slot {
+                    slot: Bank::B,
+                    loader: Some(CarriedLoader::Written),
+                    ..
+                }
+            ),
+            "{what}: {}",
+            done.target
+        );
+        assert_eq!(loaded(&nand), (State::Back, new()), "{what}");
+        let ops = nand.take_ops();
+        let on_mtd0 = |op: &NandOp| match op {
+            NandOp::Erase { part, .. } | NandOp::Write { part, .. } => part == LOADER.name,
+            _ => false,
+        };
+        let last_loader_op = ops.iter().rposition(on_mtd0).unwrap();
+        let slot_committed = ops
+            .iter()
+            .position(|op| saved(op).is_some_and(|e| policy::version(&e, Slot::B).is_some()))
+            .unwrap();
+        assert!(last_loader_op < slot_committed, "{what}");
+        let e = get_env(&mut nand);
+        assert!(policy::on_trial(&e), "{what}");
+        assert_eq!(Record::get(&e), None, "{what}");
+    }
+}
+
+#[test]
+fn a_loader_in_use_is_not_written_again() {
+    for (mut nand, loader) in [(phone(), old()), (back(&[]).0, mid())] {
+        let dir = tempfile::tempdir().unwrap();
+        nand.record_ops();
+        let done = hosted(&mut nand, GOOD_A, dir.path())
+            .install_eff(&carrying(&images(), &loader, None)[..])
+            .unwrap();
+        assert!(mtd0_ops(nand.take_ops()).is_empty());
+        assert!(matches!(
+            done.target,
+            Target::Slot {
+                loader: Some(CarriedLoader::Current),
+                ..
+            }
+        ));
+    }
+}
+
+#[test]
+fn a_package_whose_loader_cannot_be_written_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut nand = phone();
+    with_record(&mut nand, Record::Back);
+    let before = nand.snapshot();
+    let e = hosted(&mut nand, GOOD_A, dir.path())
+        .install_eff_file(Cursor::new(carrying(&images(), &new(), None)))
+        .unwrap_err();
+    assert!(matches!(e, UpdateError::Refused(_)), "{e}");
+    assert!(nand.snapshot() == before);
+}
+
+#[test]
+fn min_loader_is_judged_against_the_loader_after_the_install() {
+    let i = images();
+    // GOOD_A and RECOVERY_BOOT run loader 3.3.0.
+    let needs = || Some(version(3, 4, 0));
+    let dir = tempfile::tempdir().unwrap();
+    let mut nand = phone();
+    hosted(&mut nand, GOOD_A, dir.path())
+        .install_eff(&carrying(&i, &new(), needs())[..])
+        .unwrap();
+    assert_eq!(loaded(&nand), (State::Back, new()));
+
+    // A dry run leaves the loader as is.
+    let dry_run = || Options {
+        dry_run: true,
+        ..Default::default()
+    };
+    let mut nand = phone();
+    let e = hosted(&mut nand, RECOVERY_BOOT, dir.path())
+        .options(dry_run())
+        .install_eff(&carrying(&i, &new(), needs())[..])
+        .unwrap_err();
+    assert!(matches!(e, UpdateError::Refused(_)), "{e}");
+    let done = hosted(&mut nand, RECOVERY_BOOT, dir.path())
+        .options(dry_run())
+        .install_eff(&carrying(&i, &new(), None)[..])
+        .unwrap();
+    assert!(matches!(
+        done.target,
+        Target::Slot {
+            loader: Some(CarriedLoader::DryRun),
+            ..
+        }
+    ));
+    assert_eq!(loaded(&nand), (State::Front, old()));
+}
+
+#[test]
+fn phones_skip_the_migration_program_but_check_it() {
+    let mut pkg = carrying(&images(), &new(), None);
+    // A byte of the program's compressed data, after its local header.
+    let name = MIGRATE.as_bytes();
+    let mut found = pkg
+        .windows(name.len())
+        .enumerate()
+        .filter(|(_, w)| w == &name);
+    let at = found.nth(1).unwrap().0 + name.len() + 20;
+    pkg[at] ^= 0x55;
+    let dir = tempfile::tempdir().unwrap();
+    let mut nand = phone();
+    hosted(&mut nand, GOOD_A, dir.path())
+        .install_eff(&pkg[..])
+        .unwrap_err();
+    assert_eq!(policy::version(&get_env(&mut nand), Slot::B), None);
+    assert_eq!(loaded(&nand), (State::Front, old()));
 }
 
 /// The stock U-Boot sizes of the public stock files.

@@ -3,7 +3,7 @@
 
 use crate::{Res, read, s};
 use clap::Args;
-use opendeskphone_ota::proto::{Loader, Partition, Version, Volume};
+use opendeskphone_ota::proto::{Loader, MigrationProgram, Partition, Version, Volume};
 use opendeskphone_ota::{Input, Target};
 use opendeskphone_state::FirmwareVersion;
 use std::path::PathBuf;
@@ -21,7 +21,7 @@ pub struct Package {
     min_loader: Option<String>,
     /// An image, in installation order: its entry in the package, its
     /// target, and its file.  TARGET is partition:NAME or volume:NAME, each
-    /// optionally followed by :slotted, or loader
+    /// optionally followed by :slotted, loader, or migration-program
     #[arg(
         long = "image",
         num_args = 3,
@@ -36,12 +36,13 @@ pub struct Package {
 fn target(spec: &str) -> Res<Target> {
     let err = || {
         format!(
-            "bad target {spec:?} (expected partition:NAME[:slotted], volume:NAME[:slotted], or loader)"
+            "bad target {spec:?} (expected partition:NAME[:slotted], volume:NAME[:slotted], loader, or migration-program)"
         )
     };
     let parts: Vec<&str> = spec.split(':').collect();
     let (kind, name, slotted) = match parts[..] {
         ["loader"] => return Ok(Loader::default().into()),
+        ["migration-program"] => return Ok(MigrationProgram::default().into()),
         [kind, name] => (kind, name, false),
         [kind, name, "slotted"] => (kind, name, true),
         _ => return Err(err()),

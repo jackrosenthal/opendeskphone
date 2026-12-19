@@ -564,7 +564,7 @@ mod edge_b {
     use super::*;
     use odp_edge_b_boot::image::uimage::{self, Header};
     use odp_edge_b_boot::mtd0::sample::{flipped, loader};
-    use odp_edge_b_boot::{Env, Slot, policy, store};
+    use odp_edge_b_boot::{Env, Slot, policy, scan, store};
     use opendeskphone_hal::{Mtd, MtdFlash};
     use opendeskphone_ota::proto::{self, Version};
     use opendeskphone_ota::{Input, Target};
@@ -594,6 +594,12 @@ mod edge_b {
         (kernel, prng(seed + 100, 200_000))
     }
 
+    /// The loader that the phone runs, and that each package carries: a
+    /// test process cannot hold its memory for a loader write.
+    fn edge_b_boot0() -> Vec<u8> {
+        loader(70_001, 1)
+    }
+
     fn package(models: &[&str], (kernel, rootfs): &(Vec<u8>, Vec<u8>)) -> Vec<u8> {
         let mut out = std::io::Cursor::new(Vec::new());
         let version = Version {
@@ -618,6 +624,7 @@ mod edge_b {
                 .into(),
             }
         };
+        let loader = edge_b_boot0();
         let inputs = [
             Input {
                 entry: "kernel.uimage",
@@ -628,6 +635,11 @@ mod edge_b {
                 entry: "rootfs.squashfs",
                 target: slotted("rootfs", true),
                 data: rootfs,
+            },
+            Input {
+                entry: "edge-b-boot0.bin",
+                target: proto::Loader::default().into(),
+                data: &loader,
             },
         ];
         opendeskphone_ota::write(&mut out, models, version, None, &inputs).unwrap();
@@ -660,7 +672,7 @@ mod edge_b {
             let mut flash = MtdFlash(part.as_mut());
             let mut loaded = store::load(&mut flash);
             store::save(&mut flash, &mut loaded, &env).unwrap();
-            memnand::put_mtd0(&nand, &flipped(&[], &loader(70_001, 1)).0);
+            memnand::put_mtd0(&nand, &flipped(&[], &edge_b_boot0()).0);
             let store = Store::new(Model::B10);
             let reboots = catch_reboots(&store);
             let dir = std::env::temp_dir().join(format!(
@@ -710,6 +722,10 @@ mod edge_b {
             store::load(&mut MtdFlash(part.as_mut())).env.unwrap()
         }
 
+        fn mtd0(&self) -> scan::Snapshot {
+            memnand::mtd0(&self.nand)
+        }
+
         fn slot_b_untouched(&self) -> bool {
             policy::version(&self.env(), Slot::B).is_none()
                 && self.nand.contents("kernel_b").iter().all(|b| *b == 0xff)
@@ -736,6 +752,7 @@ mod edge_b {
         let pkg = package(&["B10", "B20", "B30"], &images);
         p.net.serve("http://pbx/b10.zip", Served::Body(pkg.clone()));
         let installer = p.installer(GOOD_A);
+        let mtd0 = p.mtd0();
         let info = installer.peek(&mut &pkg[..]).await.unwrap();
         assert_eq!((&info.model[..], &info.version[..]), ("B10", "3.4.0"));
         assert_eq!(
@@ -752,6 +769,7 @@ mod edge_b {
         let env = p.env();
         assert_eq!(policy::version(&env, Slot::B), Some(&b"3.4.0"[..]));
         assert!(policy::on_trial(&env));
+        assert!(p.mtd0() == mtd0, "the package's loader is in use already");
         for _ in 0..100 {
             if !p.reboots.lock().unwrap().is_empty() {
                 break;

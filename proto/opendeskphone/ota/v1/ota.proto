@@ -12,8 +12,10 @@ message Manifest {
   // The firmware version; for a loader package, the loader's version.
   Version version = 2;
   repeated Image images = 3;
-  // The oldest boot loader the images run on; the updater refuses the
-  // package when the running loader is older.  Unset: any loader.
+  // The oldest boot loader the images run on.  The updater refuses the
+  // package when the loader the phone runs after the install is older: the
+  // package's loader, when the package carries one, else the running
+  // loader.  Unset: any loader.
   Version min_loader = 4;
 }
 
@@ -38,6 +40,7 @@ message Image {
     Partition partition = 4;
     Volume volume = 5;
     Loader loader = 6;
+    MigrationProgram migration_program = 7;
   }
 }
 
@@ -57,5 +60,11 @@ message Volume {
 }
 
 // The boot loader, written into the loader partition behind the device's
-// boot header and preloader.  Only a loader package carries one.
+// boot header and preloader.  A loader package carries only the loader.  A
+// firmware package may carry one too, of the package's version.
 message Loader {}
+
+// The program that moves a phone from its stock firmware to the loader and
+// the recovery system, which `odp-installer` runs on the phone.  Phones
+// never install the image.
+message MigrationProgram {}

@@ -9,16 +9,17 @@
 //!
 //! | Step | Action | If power is cut |
 //! | --- | --- | --- |
-//! | 1 | Check the manifest: the model, every target, every size, and `min_loader`; from a slot, refuse while `odp_slot` is on trial; settle block 0 under a remaining `return` or `flip` record, and refuse unless the boot code loads a loader copy; from recovery or an XMODEM boot, attach `ubi`, formatting it unless it holds the layout's volumes | The running slot boots; the `flip` repair finishes a cut write of block 0 |
+//! | 1 | Check the manifest: the model, every target, every size, and `min_loader`, against the package's loader when it carries one; from a slot, refuse while `odp_slot` is on trial; settle block 0 under a remaining `return` or `flip` record, and refuse unless the boot code loads a loader copy; from recovery or an XMODEM boot, attach `ubi`, formatting it unless it holds the layout's volumes | The running slot boots; the `flip` repair finishes a cut write of block 0 |
 //! | 2 | Pick slot t; save `odp_<t>=` | The running slot boots |
-//! | 3 | Write the kernel to `kernel_t`, the root file system to volume `rootfs_t` in one volume update, and `recovery` from a confirmed slot when its bytes differ | The running slot boots |
+//! | 3 | Write the kernel to `kernel_t`, the root file system to volume `rootfs_t` in one volume update, and `recovery` from a confirmed slot when its bytes differ; check the package's loader against mtd0 unless the boot code loads it already | The running slot boots |
 //! | 4 | Read each image back and compare its SHA-256 | The running slot boots |
-//! | 5 | Save `odp_<t>=<version>`, `odp_slot=t`, `upgrade_available=1`, and `bootcount=0` | Slot t boots on trial |
+//! | 5 | Write the package's loader into the copy not in use, and switch copies ([`write_loader`]) | The running slot boots, under the old or the new loader |
+//! | 6 | Save `odp_<t>=<version>`, `odp_slot=t`, `upgrade_available=1`, and `bootcount=0` | Slot t boots on trial |
 //!
 //! [`confirm`] ends the trial once Open Desk Phone is healthy; the loader
 //! rolls back a trial that does not confirm.  A dry run
-//! ([`crate::install::Options::dry_run`]) leaves out the root file system
-//! and UBI.
+//! ([`crate::install::Options::dry_run`]) leaves out the root file system,
+//! UBI, and the loader.  Phones skip a package's migration program.
 
 mod boot;
 mod loader;
@@ -47,7 +48,7 @@ use semver::Version;
 
 pub use boot::{Boot, NVMEM_DEVICES, Running, loader_log};
 pub use loader::{LoaderHost, ProcessHost, write_loader};
-pub use package::{PackageInfo, SlotImage, Written};
+pub use package::{CarriedLoader, PackageInfo, SlotImage, Written};
 pub use repair::{Repaired, repair_mtd0};
 pub use state::{SlotStatus, Status, confirm, repair, request_recovery, seed_state, status};
 pub use stock::StockFile;
@@ -116,7 +117,7 @@ pub fn running_image(mtd: &mut dyn Mtd, running: &Running) -> Result<SlotImage> 
 
 /// Reads a package and, with `write`, puts a firmware package's images in
 /// their slot (steps 1 to 4), all but the root file system with
-/// `options.dry_run`.  A stock firmware file stages for the return to
+/// `options.dry_run`, and keeps its loader for [`commit`].  A stock firmware file stages for the return to
 /// stock instead ([`stock`]).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn stage(
@@ -153,11 +154,13 @@ pub(crate) fn stage(
             slot,
             version,
             written,
+            loader,
         } => (
             version,
             Target::Slot {
                 slot: bank(slot),
                 written,
+                loader,
             },
         ),
         Package::Loader { version, loader } => {
@@ -206,9 +209,10 @@ fn stock_staged(s: stock::Staged) -> Staged {
     }
 }
 
-/// Commits what [`stage`] wrote (step 5), or writes a loader package's
-/// loader, or commits a stock firmware file ([`stock`]).  With `reverify`,
-/// a slot is read back once more first.
+/// Commits what [`stage`] wrote (steps 5 and 6), or writes a loader
+/// package's loader, or commits a stock firmware file ([`stock`]).  With
+/// `reverify`, a slot is read back once more first.  Returns `target` as
+/// committed.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn commit(
     mtd: &mut dyn Mtd,
@@ -219,16 +223,17 @@ pub(crate) fn commit(
     sys: &StockSystem,
     host: Option<&mut (dyn LoaderHost + '_)>,
     phase: &mut dyn FnMut(UpdatePhase),
-) -> Result<()> {
+) -> Result<Target> {
     if let Target::Stock(file) = target {
-        return stock::commit(mtd, running, file, reverify, sys, host, phase);
+        stock::commit(mtd, running, file, reverify, sys, host, phase)?;
+        return Ok(target.clone());
     }
-    let mut state = BootState::open(mtd)?;
-    let mut env = state.env();
+    let env = BootState::open(mtd)?.env();
     match target {
         Target::Slot {
             slot: bank,
             written,
+            loader,
         } => {
             let slot = slot(*bank);
             if running.boot.slot() == Some(slot) {
@@ -247,6 +252,20 @@ pub(crate) fn commit(
                 package::verify(mtd, written, phase)?;
             }
             phase(UpdatePhase::Committing);
+            let loader = match loader {
+                Some(CarriedLoader::Pending(l)) => {
+                    let host = host.ok_or_else(|| {
+                        UpdateError::Refused(
+                            "writing the package's loader needs the watchdog's feeder".into(),
+                        )
+                    })?;
+                    Some(loader::install_carried(mtd, l, host)?)
+                }
+                l => l.clone(),
+            };
+            // The loader's write saves the boot state.
+            let mut state = BootState::open(mtd)?;
+            let mut env = state.env();
             policy::install(&mut env, slot, version.as_bytes())
                 .map_err(|e| UpdateError::Layout(e.to_string()))?;
             state.save(&env)?;
@@ -254,7 +273,11 @@ pub(crate) fn commit(
                 "firmware update: slot {} holds {version} and boots on trial next",
                 slot.name()
             );
-            Ok(())
+            Ok(Target::Slot {
+                slot: *bank,
+                written: written.clone(),
+                loader,
+            })
         }
         Target::Loader { loader } => {
             let host = host.ok_or_else(|| {
@@ -264,7 +287,8 @@ pub(crate) fn commit(
                 .map_err(|e| UpdateError::Image(format!("loader version {version}: {e}")))?;
             let prepared = loader::prepare(mtd, running, &env, &version, loader)?;
             phase(UpdatePhase::Committing);
-            loader::write(mtd, &prepared, host)
+            loader::write(mtd, &prepared, host)?;
+            Ok(target.clone())
         }
         _ => Err(UpdateError::Refused(
             "the image is not staged for this phone".into(),

@@ -532,6 +532,9 @@ fn install(source: &Source, options: Options) -> Result<(), String> {
     let mut last = String::new();
     let mut updater = Updater::new(mtd.as_mut(), model, &cmdline(), &own_dir())
         .options(options)
+        // The init role feeds the hardware watchdog whatever this process
+        // does, and restarts only the main role for a missing heartbeat.
+        .watchdog(|| {})
         .progress(|phase| {
             // The length of a stream that a D80 receives is not known: no share
             // of it is shown.
@@ -588,11 +591,20 @@ fn install(source: &Source, options: Options) -> Result<(), String> {
             }
             crate::outln!("'dphone reboot' to boot it");
         }
-        Target::Slot { slot, .. } => {
+        Target::Slot { slot, loader, .. } => {
             crate::outln!(
                 "installed version {} into slot {slot:?}; it boots on trial at the next restart",
                 installed.version,
             );
+            match loader {
+                Some(edge_b::CarriedLoader::Written) => {
+                    crate::outln!("installed the package's loader; it starts at the next restart")
+                }
+                Some(edge_b::CarriedLoader::Current) => {
+                    crate::outln!("the package's loader is in use already")
+                }
+                _ => {}
+            }
             crate::outln!("'dphone reboot' to boot it");
         }
         Target::Loader { .. } => {

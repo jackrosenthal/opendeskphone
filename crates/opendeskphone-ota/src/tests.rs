@@ -1,4 +1,4 @@
-use crate::proto::{Image, Loader, Manifest, Partition, Version, Volume};
+use crate::proto::{Image, Loader, Manifest, MigrationProgram, Partition, Version, Volume};
 use crate::*;
 use buffa::Message as _;
 use sha2::{Digest, Sha256};
@@ -157,6 +157,11 @@ fn round_trip() {
                 target: Loader::default().into(),
                 data: b"",
             },
+            Input {
+                entry: "migrate",
+                target: MigrationProgram::default().into(),
+                data: b"program",
+            },
         ],
     )
     .unwrap();
@@ -168,7 +173,15 @@ fn round_trip() {
     assert_eq!(m.models[1].name, "B20");
     assert_eq!((m.version.major, m.version.minor), (3, 4));
     assert_eq!(m.images[1].target, Some(volume));
-    assert_eq!(c.images, [kernel.clone(), rootfs.clone(), Vec::new()]);
+    assert_eq!(
+        c.images,
+        [
+            kernel.clone(),
+            rootfs.clone(),
+            Vec::new(),
+            b"program".to_vec()
+        ]
+    );
 
     // zip's own reader extracts the images.
     let mut archive = ZipArchive::new(Cursor::new(&package)).unwrap();

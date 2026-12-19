@@ -267,7 +267,7 @@ fn d80_images_carry_a_zip() {
 
 #[test]
 fn ota_package() {
-    use opendeskphone_ota::proto::{Image, Loader, Manifest, Partition, Volume};
+    use opendeskphone_ota::proto::{Image, Loader, Manifest, MigrationProgram, Partition, Volume};
     use opendeskphone_ota::{Error, Handler, ImageReader, Target};
     use std::io::Read;
 
@@ -308,6 +308,7 @@ fn ota_package() {
     args.extend(image("kernel.uimage", "partition:kernel:slotted", &k));
     args.extend(image("rootfs.squashfs", "volume:rootfs", &r));
     args.extend(image("loader.bin", "loader", &r));
+    args.extend(image("migrate", "migration-program", &r));
     let out = s.path("p.zip");
     args.extend(["--out", &out]);
     ok(&args);
@@ -330,7 +331,12 @@ fn ota_package() {
     };
     assert_eq!(
         targets,
-        [partition.into(), volume.into(), Loader::default().into()]
+        [
+            partition.into(),
+            volume.into(),
+            Loader::default().into(),
+            MigrationProgram::default().into()
+        ]
     );
     assert_eq!(c.images[0], b"kernel".repeat(1000));
 

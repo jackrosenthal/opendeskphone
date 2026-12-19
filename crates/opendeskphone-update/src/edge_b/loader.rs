@@ -181,7 +181,8 @@ impl Prepared {
 
 /// Checks that `loader`, of loader package `version`, may replace the
 /// installed loader, and builds the copy not in use.  Refused unless a
-/// confirmed slot runs, out of trial; see [`plan`] for the rest.
+/// confirmed slot runs, out of trial; see [`plan`] for the rest.  A
+/// firmware package's loader skips this rule ([`install_carried`]).
 pub(crate) fn prepare(
     mtd: &mut dyn Mtd,
     running: &Running,
@@ -384,6 +385,33 @@ fn commit(
         true => Commit::Kept,
         false => Commit::Torn,
     })
+}
+
+/// Whether the boot code loads `loader` already, with block 0 as it is and
+/// with block 0 erased.
+pub(crate) fn in_use(mtd: &mut dyn Mtd, loader: &[u8]) -> Result<bool> {
+    let flash = raw::snapshot(raw::open(mtd)?.as_mut())?;
+    let Some(p) = flash.placement() else {
+        return Ok(false);
+    };
+    Ok(raw::loads(&flash, &p).is_some_and(|(state, _)| raw::boots(&flash, &p, state, loader)))
+}
+
+/// Writes `loader`, a firmware package's, as [`write_loader`] does, unless
+/// the boot code loads it already.  Every install of the package writes
+/// the loader, whatever system runs: a cut write leaves the boot code
+/// loading the old or the new copy, and the repair at the next start
+/// finishes the switch, from a slot or from the recovery system.
+pub(crate) fn install_carried(
+    mtd: &mut dyn Mtd,
+    loader: &[u8],
+    host: &mut dyn LoaderHost,
+) -> Result<super::CarriedLoader> {
+    if in_use(mtd, loader)? {
+        return Ok(super::CarriedLoader::Current);
+    }
+    write_loader(mtd, loader, host)?;
+    Ok(super::CarriedLoader::Written)
 }
 
 /// Writes `loader` into the loader copy not in use and switches copies,

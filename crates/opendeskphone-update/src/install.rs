@@ -125,6 +125,8 @@ pub enum Target {
     Slot {
         slot: Bank,
         written: Vec<edge_b::Written>,
+        /// The loader the package carries, if any.
+        loader: Option<edge_b::CarriedLoader>,
     },
     /// An Edge B loader, for the loader copy not in use.
     Loader { loader: Vec<u8> },
@@ -144,7 +146,16 @@ impl std::fmt::Display for Target {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Target::Bank { bank, .. } => write!(f, "in bank {bank:?}"),
-            Target::Slot { slot, .. } => write!(f, "in slot {slot:?}"),
+            Target::Slot { slot, loader, .. } => {
+                write!(f, "in slot {slot:?}")?;
+                f.write_str(match loader {
+                    Some(edge_b::CarriedLoader::Pending(_)) => ", with its loader to write",
+                    Some(edge_b::CarriedLoader::Written) => ", with its loader",
+                    Some(edge_b::CarriedLoader::Current) => ", whose loader is in use already",
+                    Some(edge_b::CarriedLoader::DryRun) => "; a dry run leaves the loader as is",
+                    None => "",
+                })
+            }
             Target::Loader { .. } => f.write_str("in the loader copy not in use"),
             Target::Recovery { .. } => f.write_str("for the recovery"),
             Target::Stock(_) => f.write_str("for the return to stock"),
@@ -298,9 +309,10 @@ impl<'a> Updater<'a> {
         self
     }
 
-    /// Feeds the watchdog while an Edge B writes mtd0.  A loader package,
-    /// and a firmware package over an unfinished write of mtd0, are
-    /// refused without it.
+    /// Feeds the watchdog while an Edge B writes mtd0.  A loader package, a
+    /// firmware package whose loader the boot code does not load already,
+    /// and a firmware package over an unfinished write of mtd0, are refused
+    /// without it.
     pub fn watchdog(mut self, feed: impl FnMut() + 'a) -> Self {
         self.loader_host = Some(Box::new(edge_b::ProcessHost::new(feed)));
         self
@@ -617,7 +629,7 @@ impl<'a> Updater<'a> {
     fn edge_b_commit(&mut self, staged: &Staged, reverify: bool) -> Result<Installed> {
         let running = self.edge_b.clone().expect("an Edge B");
         let reporter = &mut self.reporter;
-        edge_b::commit(
+        let target = edge_b::commit(
             &mut *self.mtd,
             &running,
             &staged.version,
@@ -630,7 +642,7 @@ impl<'a> Updater<'a> {
         Ok(Installed {
             version: staged.version.clone(),
             is_stock: staged.is_stock,
-            target: staged.target.clone(),
+            target,
         })
     }
 

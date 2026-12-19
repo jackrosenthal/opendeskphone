@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 
 use super::state::BootState;
 use super::ubi::{self, rootfs};
-use super::{LoaderHost, Running, repair};
+use super::{LoaderHost, Running, loader, repair};
 use crate::error::{Result, UpdateError};
 use crate::flash::{self, OnBlockFailure};
 use crate::install::Options;
@@ -49,6 +49,19 @@ pub struct PackageInfo {
     pub image: SlotImage,
 }
 
+/// The loader a firmware package carries, and what the install does with
+/// it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CarriedLoader {
+    /// For the commit to write, before the slot.
+    Pending(Vec<u8>),
+    Written,
+    /// The boot code loads the loader already.
+    Current,
+    /// Checked, and left out by a dry run.
+    DryRun,
+}
+
 /// A package read and checked.
 #[derive(Debug)]
 pub(crate) enum Package {
@@ -57,6 +70,7 @@ pub(crate) enum Package {
         slot: Slot,
         version: String,
         written: Vec<Written>,
+        loader: Option<CarriedLoader>,
     },
     Loader {
         version: Version,
@@ -70,6 +84,7 @@ enum Role {
     Rootfs,
     Recovery,
     Loader,
+    MigrationProgram,
 }
 
 /// What a manifest asks for.
@@ -82,11 +97,12 @@ struct Plan {
 /// Reads a package from `reader` and checks every image's size and
 /// SHA-256.  With `write`, a firmware package goes into the slot that
 /// [`target`] picks, which the boot state marks invalid first, and is read
-/// back; nothing commits the slot.  Before that, block 0 is settled
-/// ([`repair::settle`]), which needs `host` under an unfinished write of
-/// mtd0.  With `options.dry_run` too, the root file system is left out,
-/// and UBI is left alone.  `model` is the phone's model, as packages name
-/// it, which a package must name unless `options.allow_other_model`.
+/// back; nothing commits the slot, or writes the package's loader.  Before
+/// that, block 0 is settled ([`repair::settle`]), which needs `host` under
+/// an unfinished write of mtd0.  With `options.dry_run` too, the root file
+/// system is left out, and UBI is left alone.  `model` is the phone's
+/// model, as packages name it, which a package must name unless
+/// `options.allow_other_model`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn read(
     mtd: &mut dyn Mtd,
@@ -113,6 +129,7 @@ pub(crate) fn read(
         recovery: false,
         written: Vec::new(),
         loader: None,
+        carried: None,
     };
     if let Err(e) = opendeskphone_ota::read(reader, &mut install) {
         return Err(install.failure.take().unwrap_or(match e {
@@ -127,6 +144,7 @@ pub(crate) fn read(
         slot,
         written,
         loader,
+        carried,
         ..
     } = install;
     let plan = plan.expect("the manifest comes first");
@@ -143,6 +161,7 @@ pub(crate) fn read(
         slot: slot.expect("a firmware package's slot"),
         version: plan.version.to_string(),
         written,
+        loader: carried,
     })
 }
 
@@ -288,12 +307,7 @@ pub(crate) fn slot_image(mtd: &mut dyn Mtd, slot: Slot) -> Result<SlotImage> {
     })
 }
 
-fn plan(
-    m: &Manifest,
-    model: &str,
-    allow_other_model: bool,
-    loader: Option<&Version>,
-) -> Result<Plan> {
+fn plan(m: &Manifest, model: &str, allow_other_model: bool) -> Result<Plan> {
     let v = m
         .version
         .as_option()
@@ -309,22 +323,6 @@ fn plan(
             phone: model.into(),
         });
     }
-    if let Some(min) = m.min_loader.as_option() {
-        let min = Version::new(min.major.into(), min.minor.into(), min.patch.into());
-        match loader {
-            Some(l) if *l >= min => {}
-            Some(l) => {
-                return Err(UpdateError::Refused(format!(
-                    "the package needs loader {min} or later; this phone runs {l}"
-                )));
-            }
-            None => {
-                return Err(UpdateError::Refused(format!(
-                    "the package needs loader {min} or later; the running loader's version is unknown"
-                )));
-            }
-        }
-    }
     let roles = m.images.iter().map(role).collect::<Result<Vec<_>>>()?;
     for (i, r) in roles.iter().enumerate() {
         if roles[..i].contains(r) {
@@ -334,7 +332,8 @@ fn plan(
             )));
         }
     }
-    if roles.contains(&Role::Loader) {
+    let firmware = roles.contains(&Role::Kernel) || roles.contains(&Role::Rootfs);
+    if roles.contains(&Role::Loader) && !firmware {
         if roles.len() > 1 {
             return Err(UpdateError::Image(
                 "a loader package carries only the loader".into(),
@@ -358,12 +357,31 @@ fn plan(
     })
 }
 
+/// Refuses `m` unless `loader`, the loader the phone runs after the
+/// install, meets the manifest's `min_loader`.
+fn min_loader(m: &Manifest, loader: Option<&Version>) -> Result<()> {
+    let Some(min) = m.min_loader.as_option() else {
+        return Ok(());
+    };
+    let min = Version::new(min.major.into(), min.minor.into(), min.patch.into());
+    match loader {
+        Some(l) if *l >= min => Ok(()),
+        Some(l) => Err(UpdateError::Refused(format!(
+            "the package needs loader {min} or later; the phone would run {l}"
+        ))),
+        None => Err(UpdateError::Refused(format!(
+            "the package needs loader {min} or later; the running loader's version is unknown"
+        ))),
+    }
+}
+
 fn role(image: &Image) -> Result<Role> {
     match &image.target {
         Some(Target::Partition(p)) if p.name == "kernel" && p.slotted => Ok(Role::Kernel),
         Some(Target::Partition(p)) if p.name == RECOVERY.name && !p.slotted => Ok(Role::Recovery),
         Some(Target::Volume(v)) if v.name == "rootfs" && v.slotted => Ok(Role::Rootfs),
         Some(Target::Loader(_)) => Ok(Role::Loader),
+        Some(Target::MigrationProgram(_)) => Ok(Role::MigrationProgram),
         _ => Err(UpdateError::Image(format!(
             "{}: a target this phone does not have",
             image.entry
@@ -389,7 +407,9 @@ struct Install<'a, 'p> {
     /// should the write be cut, rewrites it.
     recovery: bool,
     written: Vec<Written>,
+    /// A loader package's loader.
     loader: Option<Vec<u8>>,
+    carried: Option<CarriedLoader>,
 }
 
 impl Install<'_, '_> {
@@ -402,25 +422,31 @@ impl Install<'_, '_> {
     }
 
     fn check(&mut self, m: &Manifest) -> Result<()> {
-        let plan = plan(
-            m,
-            self.model,
-            self.allow_other_model,
-            self.running.loader.as_ref(),
-        )?;
+        let plan = plan(m, self.model, self.allow_other_model)?;
+        let carried = m
+            .images
+            .iter()
+            .find(|i| role(i).is_ok_and(|r| r == Role::Loader));
+        if let Some(i) = carried
+            && i.size > u64::from(odp_edge_b_boot::layout::BLOCK)
+        {
+            return Err(UpdateError::Layout(format!(
+                "the loader is {} bytes; a loader copy holds {}",
+                i.size,
+                odp_edge_b_boot::layout::BLOCK
+            )));
+        }
         if plan.loader {
-            if let Some(i) = m.images.first()
-                && i.size > u64::from(odp_edge_b_boot::layout::BLOCK)
-            {
-                return Err(UpdateError::Layout(format!(
-                    "the loader is {} bytes; a loader copy holds {}",
-                    i.size,
-                    odp_edge_b_boot::layout::BLOCK
-                )));
-            }
+            min_loader(m, self.running.loader.as_ref())?;
             self.plan = Some(plan);
             return Ok(());
         }
+        // Every install but a dry run ends with the package's loader in use.
+        let after = match carried {
+            Some(_) if !self.dry_run => Some(&plan.version),
+            _ => self.running.loader.as_ref(),
+        };
+        min_loader(m, after)?;
         let mut state = BootState::open(self.mtd)?;
         let slot = target(self.running, &state.env())?;
         if self.write {
@@ -435,7 +461,7 @@ impl Install<'_, '_> {
             let room = match role(image)? {
                 Role::Kernel => self.capacity(slot.partition().name)?,
                 Role::Recovery if self.recovery => self.capacity(RECOVERY.name)?,
-                Role::Recovery | Role::Loader => continue,
+                Role::Recovery | Role::Loader | Role::MigrationProgram => continue,
                 Role::Rootfs => self.rootfs_room(slot)?,
             };
             if size > room {
@@ -489,10 +515,16 @@ impl Install<'_, '_> {
     fn image(&mut self, image: &Image, data: &mut ImageReader<'_>) -> Result<()> {
         let size = image.size;
         let role = role(image)?;
+        if role == Role::MigrationProgram {
+            return Ok(());
+        }
         if role == Role::Loader {
             let mut loader = Vec::new();
             data.read_to_end(&mut loader)?;
-            self.loader = Some(loader);
+            match self.plan.as_ref().expect("checked").loader {
+                true => self.loader = Some(loader),
+                false => self.carried = Some(self.carried(loader)?),
+            }
             return Ok(());
         }
         if role == Role::Rootfs {
@@ -581,6 +613,23 @@ impl Install<'_, '_> {
             sha256: image.sha256.clone(),
         });
         Ok(())
+    }
+
+    /// What the install does with `loader`, a firmware package's, checked
+    /// against mtd0 as it stands: the commit writes the loader unless the
+    /// boot code loads it already.
+    fn carried(&mut self, loader: Vec<u8>) -> Result<CarriedLoader> {
+        if loader::in_use(self.mtd, &loader)? {
+            log::info!("firmware update: the package's loader is in use already");
+            return Ok(CarriedLoader::Current);
+        }
+        let env = BootState::open(self.mtd)?.env();
+        loader::plan(self.mtd, &env, &loader)?;
+        if self.dry_run {
+            log::info!("firmware update: a dry run leaves the loader as is");
+            return Ok(CarriedLoader::DryRun);
+        }
+        Ok(CarriedLoader::Pending(loader))
     }
 
     /// The SHA-256 of the first `size` bytes in partition `name`; zeros

@@ -100,6 +100,15 @@ pub fn put_mtd0(nand: &MemNand, flash: &odp_edge_b_boot::scan::Snapshot) {
     }
 }
 
+/// An Edge B's mtd0, as [`put_mtd0`] takes it.
+pub fn mtd0(nand: &MemNand) -> odp_edge_b_boot::scan::Snapshot {
+    use odp_edge_b_boot::layout::{LOADER, PAGE};
+    let raw: Vec<u8> = (0..(LOADER.size / PAGE) as usize)
+        .flat_map(|n| nand.raw_page(LOADER.name, n))
+        .collect();
+    odp_edge_b_boot::scan::Snapshot::from_raw(&raw)
+}
+
 /// A stock firmware file whose boot part holds
 /// [`odp_edge_b_boot::mtd0::sample::stock_loader`].
 pub fn stock_file() -> Vec<u8> {
