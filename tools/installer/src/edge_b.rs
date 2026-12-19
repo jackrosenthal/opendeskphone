@@ -38,6 +38,7 @@ use crate::family::{
 };
 use crate::image::{Carried, carried};
 use crate::model::Model;
+use crate::neighbors::{self, Mac};
 use crate::odp::OpenDeskPhone;
 use crate::release::Images;
 use crate::serve::{Fetch, Offer};
@@ -240,6 +241,14 @@ fn setting(page: &str, hash: &str) -> Option<Setting> {
 struct Facts {
     version: String,
     mac: String,
+}
+
+impl Facts {
+    /// The MAC address in the form the installer shows every MAC address
+    /// in, when the page shows a MAC address.
+    fn shown_mac(&self) -> Option<String> {
+        self.mac.parse::<Mac>().ok().map(|mac| mac.to_string())
+    }
 }
 
 /// What the status page tells, when the page is that page.
@@ -744,7 +753,10 @@ impl Family for EdgeBStock {
                 model: model.into(),
                 firmware: Firmware::Stock,
                 version: facts.as_ref().map(|facts| facts.version.clone()),
-                mac: facts.as_ref().map(|facts| facts.mac.clone()),
+                mac: facts
+                    .as_ref()
+                    .and_then(Facts::shown_mac)
+                    .or_else(|| neighbors::mac_of(target.host).map(|mac| mac.to_string())),
                 hostname: None,
                 blocked: None,
                 warning: None,
@@ -777,8 +789,8 @@ impl Family for EdgeBStock {
         };
         match facts(&page) {
             Some(facts) => CredentialCheck::Works(Device {
+                mac: facts.shown_mac().or_else(|| device.mac.clone()),
                 version: Some(facts.version),
-                mac: Some(facts.mac),
                 ..device.clone()
             }),
             None if asks_for_new_password(&page) => CredentialCheck::Works(device.clone()),
@@ -2244,6 +2256,19 @@ mod tests {
     }
 
     #[test]
+    fn shows_the_mac_address_with_colons() {
+        let shown = |mac: &str| {
+            Facts {
+                version: "1.2.3.4".into(),
+                mac: mac.into(),
+            }
+            .shown_mac()
+        };
+        assert_eq!(shown("020000112233").as_deref(), Some("02:00:00:11:22:33"));
+        assert_eq!(shown("0200001122"), None);
+    }
+
+    #[test]
     fn reads_the_line_keys() {
         let [key1, key2] = [parameter::KEY[0], parameter::KEY[1]];
         assert_eq!(
@@ -2571,7 +2596,7 @@ mod tests {
             panic!("the phone refused its password")
         };
         assert_eq!(found.version.as_deref(), Some("1.2.3.4"));
-        assert_eq!(found.mac.as_deref(), Some("020000112233"));
+        assert_eq!(found.mac.as_deref(), Some("02:00:00:11:22:33"));
         assert!(matches!(
             check(&bench, &device, &Login::Default).await,
             CredentialCheck::Refused
@@ -2596,7 +2621,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(device.version.as_deref(), Some("1.2.3.4"));
-        assert_eq!(device.mac.as_deref(), Some("020000112233"));
+        assert_eq!(device.mac.as_deref(), Some("02:00:00:11:22:33"));
     }
 
     #[tokio::test]
