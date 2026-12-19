@@ -55,7 +55,7 @@ use opendeskphone_state::{Family, Model, Store, Update, UpdatePhase};
 use crate::bank::{self, Bank};
 use crate::boot2;
 use crate::ctrl::{self, CTRL_PART};
-use crate::edge_b;
+use crate::edge_b::{self, Pass};
 use crate::error::{Result, UpdateError};
 use crate::flash::{self, OnBlockFailure};
 use crate::lock::{self, UpdateLock};
@@ -404,7 +404,7 @@ impl<'a> Updater<'a> {
         let result = (|| {
             let _lock = self.begin()?;
             if self.edge_b.is_some() {
-                let staged = self.edge_b_stage(reader, true)?;
+                let staged = self.edge_b_stage(reader, Pass::Once)?;
                 return self.edge_b_commit(&staged, false);
             }
             #[cfg(feature = "d80")]
@@ -424,9 +424,9 @@ impl<'a> Updater<'a> {
             let _lock = self.begin()?;
             file.seek(SeekFrom::Start(0))?;
             if self.edge_b.is_some() {
-                self.edge_b_stage(&mut file, false)?;
+                self.edge_b_stage(&mut file, Pass::Check)?;
                 file.seek(SeekFrom::Start(0))?;
-                let staged = self.edge_b_stage(&mut file, true)?;
+                let staged = self.edge_b_stage(&mut file, Pass::Checked)?;
                 return self.edge_b_commit(&staged, false);
             }
             // A D80's package is checked in full before it is left.
@@ -451,7 +451,7 @@ impl<'a> Updater<'a> {
         let result = (|| {
             let _lock = self.begin()?;
             if self.edge_b.is_some() {
-                return self.edge_b_stage(reader, true);
+                return self.edge_b_stage(reader, Pass::Once);
             }
             #[cfg(feature = "d80")]
             if self.model.is_touch() {
@@ -598,7 +598,7 @@ impl<'a> Updater<'a> {
         ))
     }
 
-    fn edge_b_stage<R: Read>(&mut self, reader: R, write: bool) -> Result<Staged> {
+    fn edge_b_stage<R: Read>(&mut self, reader: R, pass: Pass) -> Result<Staged> {
         let running = self.edge_b.clone().expect("an Edge B");
         self.phase(UpdatePhase::Checking);
         let reporter = &mut self.reporter;
@@ -607,7 +607,7 @@ impl<'a> Updater<'a> {
             &running,
             self.model,
             reader,
-            write,
+            pass,
             &self.options,
             &self.stock,
             self.loader_host.as_deref_mut(),

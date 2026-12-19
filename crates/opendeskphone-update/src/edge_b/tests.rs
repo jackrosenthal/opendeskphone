@@ -2341,6 +2341,61 @@ fn a_stock_file_that_fails_a_check_leaves_odp_stock_unset() {
     assert_eq!(e.get("odp_stock"), None);
 }
 
+/// [`stock_file`] with another board's preloader in its boot part.
+fn another_boards_stock_file() -> Vec<u8> {
+    use super::stockfw::sample as s;
+    let mut boot = s::boot();
+    let pre = odp_edge_b_boot::mtd0::Header::parse(&boot).pre_offset as usize;
+    boot[pre + 9] ^= 1;
+    s::file(&boot, &s::ubifs(3), &s::obifs())
+}
+
+#[test]
+fn a_stock_file_for_another_board_leaves_the_slot_as_it_was() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = another_boards_stock_file();
+    // The web upload, a stream (standard input, a URL, or DPMA), and a file.
+    for path in ["upload", "stream", "file"] {
+        let (mut nand, _) = front(&[]);
+        let before = nand.snapshot();
+        let mut u = updater(&mut nand, GOOD_A, dir.path()).stock_system(system(dir.path()));
+        let r = match path {
+            "upload" => u.stage_eff(&file[..]).map(|_| ()),
+            "stream" => u.install_eff(&file[..]).map(|_| ()),
+            _ => u.install_eff_file(Cursor::new(&file)).map(|_| ()),
+        };
+        drop(u);
+        let e = r.unwrap_err();
+        assert!(matches!(e, UpdateError::WrongModel { .. }), "{path}: {e}");
+        assert!(nand.snapshot() == before, "{path}: flash changed");
+    }
+
+    let (mut nand, _) = front(&[]);
+    let staged = updater(&mut nand, GOOD_A, dir.path())
+        .stock_system(system(dir.path()))
+        .options(Options {
+            allow_other_model: true,
+            ..Default::default()
+        })
+        .stage_eff(&file[..])
+        .unwrap();
+    assert!(matches!(&staged.target, Target::Stock(f) if f.slot() == Some(Bank::B)));
+}
+
+#[test]
+fn a_slot_short_of_memory_writes_a_stock_file_as_it_arrives() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = stock_file();
+    FREE.set(file.len() as u64 + stock::MARGIN - 1);
+    let (mut nand, _) = front(&[]);
+    let staged = updater(&mut nand, GOOD_A, dir.path())
+        .stock_system(system(dir.path()))
+        .stage_eff(&file[..])
+        .unwrap();
+    assert!(matches!(&staged.target, Target::Stock(f) if f.slot() == Some(Bank::B)));
+    assert_eq!(policy::version(&get_env(&mut nand), Slot::B), None);
+}
+
 #[test]
 fn recovery_refuses_a_stock_file_past_mem_available() {
     let dir = tempfile::tempdir().unwrap();

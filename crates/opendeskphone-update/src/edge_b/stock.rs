@@ -10,6 +10,12 @@
 //!
 //! Recovery then returns the phone to stock ([`restore`]).  A dry run
 //! refuses the return, which erases `ubi`.
+//!
+//! The model check takes the boot part's preloader, and the boot part is
+//! the file's last.  So a slot holds a file that it reads once in memory
+//! until every check passes, and only then saves `odp_<t>=`, which keeps
+//! the slot for a refused file.  When `MemAvailable` does not cover the
+//! file and [`MARGIN`], the slot writes the file as the bytes arrive.
 
 use std::io::{self, Read};
 use std::path::PathBuf;
@@ -27,7 +33,7 @@ use super::restore::{self, Stock};
 use super::state::BootState;
 use super::stockfw::{self, Checked, HEADER_LEN, Kind, Reader};
 use super::ubi::rootfs;
-use super::{LoaderHost, Running, bank, stock_ubi};
+use super::{LoaderHost, Pass, Running, bank, stock_ubi};
 use crate::error::{Result, UpdateError};
 use crate::flash;
 use crate::install::Options;
@@ -153,14 +159,14 @@ pub(crate) struct Staged {
 }
 
 /// Step 1, on a file whose first bytes [`stockfw::is_stock`] takes.  With
-/// `write` false, a slot's file is checked and left out of flash.
+/// [`Pass::Check`], a slot's file is checked and left out of flash.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn stage(
     mtd: &mut dyn Mtd,
     running: &Running,
     model: Model,
     mut reader: impl Read,
-    write: bool,
+    pass: Pass,
     options: &Options,
     sys: &System,
     phase: &mut dyn FnMut(UpdatePhase),
@@ -195,7 +201,15 @@ pub(crate) fn stage(
                     vol.info().size
                 )));
             }
-            if write {
+            let hold = pass == Pass::Once && holds(size, slot, sys);
+            let stream = pass != Pass::Check && !hold;
+            let mut held = Vec::new();
+            if hold {
+                held.reserve_exact(size as usize);
+                held.extend_from_slice(&head);
+                phase(UpdatePhase::Receiving { percent: 0 });
+            }
+            if stream {
                 policy::invalidate(&mut env, slot);
                 state.save(&env)?;
                 phase(UpdatePhase::WritingRootfs { percent: 0 });
@@ -210,11 +224,13 @@ pub(crate) fn stage(
                 check.feed(&buf[..n])?;
                 sha.update(&buf[..n]);
                 done += n as u64;
-                if write {
+                let percent = flash::percent(done, size);
+                if hold {
+                    held.extend_from_slice(&buf[..n]);
+                    phase(UpdatePhase::Receiving { percent });
+                } else if stream {
                     vol.write(&buf[..n])?;
-                    phase(UpdatePhase::WritingRootfs {
-                        percent: flash::percent(done, size),
-                    });
+                    phase(UpdatePhase::WritingRootfs { percent });
                 }
             }
             drop(vol);
@@ -225,7 +241,23 @@ pub(crate) fn stage(
                 sha256: sha.finalize().to_vec(),
             };
             let checked = finish(mtd, check)?;
-            if write {
+            if hold {
+                policy::invalidate(&mut env, slot);
+                state.save(&env)?;
+                phase(UpdatePhase::WritingRootfs { percent: 0 });
+                let mut vol = mtd.ubi_volume(name)?;
+                vol.start_update(size)?;
+                let mut done = 0;
+                for chunk in held.chunks(CHUNK) {
+                    vol.write(chunk)?;
+                    done += chunk.len() as u64;
+                    phase(UpdatePhase::WritingRootfs {
+                        percent: flash::percent(done, size),
+                    });
+                }
+            }
+            drop(held);
+            if pass != Pass::Check {
                 package::verify(mtd, std::slice::from_ref(&written), phase)?;
             }
             Staged {
@@ -290,6 +322,29 @@ fn stock(checked: &Checked) -> Stock<'_> {
         uboot: checked.boot.uboot(),
         load: checked.boot.load(),
     }
+}
+
+/// Whether a slot holds a file of `size` bytes in memory until the file's
+/// checks pass, rather than writing the file into `slot` as it arrives.
+fn holds(size: u64, slot: Slot, sys: &System) -> bool {
+    let holds = match (sys.mem_available)() {
+        Ok(free) => {
+            log::info!("return to stock: {free} bytes of memory available for a {size}-byte file");
+            free >= size + MARGIN
+        }
+        Err(e) => {
+            log::warn!("return to stock: MemAvailable: {e}");
+            false
+        }
+    };
+    match holds {
+        true => log::info!("return to stock: holding the file in memory until its checks pass"),
+        false => log::info!(
+            "return to stock: writing the file into slot {} as it arrives",
+            slot.name()
+        ),
+    }
+    holds
 }
 
 /// Refuses unless `MemAvailable` covers `size` bytes and [`MARGIN`].

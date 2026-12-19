@@ -115,17 +115,28 @@ pub fn running_image(mtd: &mut dyn Mtd, running: &Running) -> Result<SlotImage> 
     package::slot_image(mtd, slot)
 }
 
-/// Reads a package and, with `write`, puts a firmware package's images in
-/// their slot (steps 1 to 4), all but the root file system with
-/// `options.dry_run`, and keeps its loader for [`commit`].  A stock firmware file stages for the return to
-/// stock instead ([`stock`]).
+/// How [`stage`] reads its bytes, and whether it writes them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Pass {
+    /// Checks the bytes and writes nothing.
+    Check,
+    /// Writes bytes that a [`Pass::Check`] passed.
+    Checked,
+    /// Writes bytes that are read only once.
+    Once,
+}
+
+/// Reads a package and, unless `pass` is [`Pass::Check`], puts a firmware
+/// package's images in their slot (steps 1 to 4), all but the root file
+/// system with `options.dry_run`, and keeps its loader for [`commit`].  A
+/// stock firmware file stages for the return to stock instead ([`stock`]).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn stage(
     mtd: &mut dyn Mtd,
     running: &Running,
     model: Model,
     mut reader: impl Read,
-    write: bool,
+    pass: Pass,
     options: &Options,
     sys: &StockSystem,
     host: Option<&mut (dyn LoaderHost + '_)>,
@@ -137,7 +148,7 @@ pub(crate) fn stage(
         .read_to_end(&mut start)?;
     let reader = start.as_slice().chain(reader);
     if stockfw::is_stock(&start) {
-        let s = stock::stage(mtd, running, model, reader, write, options, sys, phase)?;
+        let s = stock::stage(mtd, running, model, reader, pass, options, sys, phase)?;
         return Ok(stock_staged(s));
     }
     let (version, target) = match package::read(
@@ -145,7 +156,7 @@ pub(crate) fn stage(
         running,
         model.name(),
         reader,
-        write,
+        pass != Pass::Check,
         options,
         host,
         phase,
