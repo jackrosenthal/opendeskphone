@@ -23,6 +23,17 @@ RUN curl --proto '=https' --tlsv1.2 -fsSL -o /tmp/rustup-init.sh https://sh.rust
       --default-toolchain 1.100 --component clippy \
  && rm /tmp/rustup-init.sh && cargo clippy --version
 
+# quiet runs a command with its output in build.log, and prints the
+# log's tail when the command fails.  NOISY_BUILD stops Asterisk's build
+# from discarding the bundled pjproject's errors.
+#
+# In the bundled pjproject (2.17), build/rules.mak orders each object
+# after its directory with "| $(@D)", which make expands to nothing in a
+# prerequisite list, so a parallel build fails at random with "can't
+# create output/...: No such file or directory".  The sed restores the
+# "| $(OBJDIRS)" of pjsip/pjproject#2426, which pjsip/pjproject#4408
+# replaced, and the grep fails the build once rules.mak lacks "| $(@D)".
+#
 # BUILD_NATIVE is off, so that the build runs on any CPU of the
 # architecture.  ASTDATADIR is given explicitly: with a --prefix of its
 # own, makeopts defines it through ${prefix}, which the bundled
@@ -30,18 +41,22 @@ RUN curl --proto '=https' --tlsv1.2 -fsSL -o /tmp/rustup-init.sh https://sh.rust
 # Asterisk bug).
 ARG ASTERISK_VERSION
 ARG ASTERISK_SHA256
-RUN mkdir /usr/src/asterisk && cd /usr/src/asterisk \
+RUN quiet() { "$@" >build.log 2>&1 || { tail -n 100 build.log; return 1; }; } \
+ && export NOISY_BUILD=yes \
+ && mkdir /usr/src/asterisk && cd /usr/src/asterisk \
  && curl -fsSL --retry 3 -o asterisk.tar.gz \
       https://downloads.asterisk.org/pub/telephony/asterisk/releases/asterisk-${ASTERISK_VERSION}.tar.gz \
  && echo "${ASTERISK_SHA256}  asterisk.tar.gz" | sha256sum -c - \
  && tar -xzf asterisk.tar.gz --strip-components=1 && rm asterisk.tar.gz \
- && ./configure --prefix=/opt/asterisk --with-pjproject-bundled \
-      --with-jansson-bundled=no --without-pwlib --disable-xmldoc >/dev/null \
- && make menuselect.makeopts >/dev/null \
+ && quiet ./configure --prefix=/opt/asterisk --with-pjproject-bundled \
+      --with-jansson-bundled=no --without-pwlib --disable-xmldoc \
+ && rules=third-party/pjproject/source/build/rules.mak \
+ && grep -q '| \$(@D)$' $rules && sed -i 's/| \$(@D)$/| $(OBJDIRS)/' $rules \
+ && quiet make menuselect.makeopts \
  && menuselect/menuselect --disable BUILD_NATIVE menuselect.makeopts \
- && make -j"$(nproc)" >/dev/null \
- && make install ASTDATADIR=/opt/asterisk/var/lib/asterisk >/dev/null \
- && make samples >/dev/null \
+ && quiet make -j"$(nproc)" \
+ && quiet make install ASTDATADIR=/opt/asterisk/var/lib/asterisk \
+ && quiet make samples \
  && strip --strip-debug /opt/asterisk/sbin/asterisk /opt/asterisk/lib/*.so.* \
       /opt/asterisk/lib/asterisk/modules/*.so \
  && mkdir /opt/asterisk-headers \
