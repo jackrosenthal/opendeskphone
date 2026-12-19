@@ -10,6 +10,9 @@
 //! brings, and has the boot loader start that recovery at the next
 //! restart, which installs the package (`opendeskphone_update::d80`).
 //!
+//! `install` shows in the main role's update status and log, as a web
+//! upload does, when a main role runs (`crate::update_report`).
+//!
 //! An image need not be copied to the phone first (its `/tmp` is RAM, and
 //! smaller than two images): `dphone update install -` reads it from
 //! standard input (`ssh root@PHONE dphone update install - < FILE.eff`),
@@ -19,11 +22,12 @@
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use clap::Subcommand;
 use opendeskphone_hal::Mtd;
 use opendeskphone_hal::phone::PhoneMtd;
-use opendeskphone_state::Family;
+use opendeskphone_state::{Family, Store, Update, UpdatePhase};
 use opendeskphone_update::{Bank, Options, Target, Updater, edge_b, inspect, select_bank, trial};
 
 /// Where `install` reads the image from.
@@ -32,6 +36,16 @@ pub enum Source {
     File(PathBuf),
     Stdin,
     Url(String),
+}
+
+impl std::fmt::Display for Source {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Source::File(path) => write!(f, "{}", path.display()),
+            Source::Stdin => f.write_str("standard input"),
+            Source::Url(url) => f.write_str(url),
+        }
+    }
 }
 
 fn parse_source(s: &str) -> Result<Source, String> {
@@ -198,7 +212,8 @@ pub fn rollback_hook(record: &TrialRecord) -> std::io::Result<()> {
     trial::rollback(&mut mtd, model, &cmdline(), previous).map_err(Into::into)
 }
 
-pub fn run(command: UpdateCommand) -> i32 {
+/// `diag_socket` is the main role's, which `install` reports to.
+pub fn run(command: UpdateCommand, diag_socket: &Path) -> i32 {
     let edge_b_model = model().filter(|m| m.family() == Family::EdgeB);
     let result = match command {
         UpdateCommand::Status => match edge_b_model {
@@ -218,6 +233,7 @@ pub fn run(command: UpdateCommand) -> i32 {
                 allow_other_model: force,
                 ..Options::default()
             },
+            diag_socket,
         ),
         UpdateCommand::Recovery => recovery(),
         _ if edge_b_model.is_some() => {
@@ -531,12 +547,35 @@ fn download(url: &str, pipe: opendeskphone_dpma::install::Pipe) -> Result<(), St
         .map_err(|e| format!("{url}: {}", e.message))
 }
 
-fn install(source: &Source, options: Options) -> Result<(), String> {
+fn install(source: &Source, options: Options, diag_socket: &Path) -> Result<(), String> {
     let model = known_model()?;
+    let report = Arc::new(crate::update_report::Reporter::open(
+        diag_socket,
+        &source.to_string(),
+    ));
+    report.forward_log();
+    let state = Store::new(model);
+    let mirror = report.mirror(&state);
+    let result = install_into(source, options, model, &state);
+    if let Err(e) = &result {
+        state.update::<Update, _>(|u| u.phase = UpdatePhase::Failed(e.trim().to_string()));
+    }
+    drop(mirror);
+    report.finish();
+    result
+}
+
+fn install_into(
+    source: &Source,
+    options: Options,
+    model: opendeskphone_state::Model,
+    state: &Store,
+) -> Result<(), String> {
     let mut mtd = update_flash(model)?;
     let mut last = String::new();
     let mut updater = Updater::new(mtd.as_mut(), model, &cmdline(), &own_dir())
         .options(options)
+        .store(state.clone())
         // The init role feeds the hardware watchdog whatever this process
         // does, and restarts only the main role for a missing heartbeat.
         .watchdog(|| {})
@@ -576,6 +615,11 @@ fn install(source: &Source, options: Options) -> Result<(), String> {
     }
     .map_err(|e| format!("\n{e}"))?;
     crate::outln!();
+    log::info!(
+        "update: installed {} {}",
+        installed.version,
+        installed.target
+    );
     let stock = if installed.is_stock {
         " (stock firmware)"
     } else {

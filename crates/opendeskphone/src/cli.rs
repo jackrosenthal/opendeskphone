@@ -243,7 +243,10 @@ pub fn run(args: Vec<OsString>) -> i32 {
                 rollback_marker: s.rollback_marker,
             }),
             Command::ConsoleRelay(args) => init::console::run(&args),
-            Command::Update { command } => crate::update_cli::run(command),
+            Command::Update { command } => crate::update_cli::run(
+                command,
+                &diag_socket.unwrap_or_else(crate::paths::default_diag_socket),
+            ),
             Command::Ramboot(ramboot) => crate::ramboot_cli::run(&ramboot),
             Command::Completion => {
                 crate::out::stdout_bytes(&completion_script());

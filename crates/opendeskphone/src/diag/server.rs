@@ -10,16 +10,23 @@ use std::sync::{Arc, Mutex};
 use clap::Parser;
 use log::{debug, warn};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::unix::OwnedReadHalf;
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::mpsc;
 
 use super::{
-    EXIT_UNAVAILABLE, EXIT_USAGE, FRAME_EXIT, FRAME_REQUEST, FRAME_STDERR, FRAME_STDOUT, MAX_FRAME,
-    encode_frame,
+    EXIT_UNAVAILABLE, EXIT_USAGE, FRAME_EXIT, FRAME_INPUT, FRAME_REQUEST, FRAME_STDERR,
+    FRAME_STDOUT, MAX_FRAME, encode_frame,
 };
 
 type BoxFuture = Pin<Box<dyn Future<Output = i32> + Send>>;
-type Handler = Arc<dyn Fn(Vec<String>, Output) -> BoxFuture + Send + Sync>;
+type Handler = Arc<dyn Fn(Vec<String>, Output, Input) -> BoxFuture + Send + Sync>;
+
+#[derive(Clone)]
+struct Entry {
+    handler: Handler,
+    reads_input: bool,
+}
 
 /// The set of diagnostic commands the main role answers.  Cheap to clone;
 /// subsystems keep a clone and register commands whenever they start.
@@ -33,7 +40,7 @@ type Handler = Arc<dyn Fn(Vec<String>, Output) -> BoxFuture + Send + Sync>;
 /// gets the same checks, help, and messages.
 #[derive(Clone, Default)]
 pub struct Registry {
-    commands: Arc<Mutex<BTreeMap<String, Handler>>>,
+    commands: Arc<Mutex<BTreeMap<String, Entry>>>,
 }
 
 /// The name of the command `T` defines.
@@ -56,12 +63,33 @@ impl Registry {
         F: Fn(T, Output) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = i32> + Send + 'static,
     {
+        self.add(false, move |args: T, out, _input| handler(args, out));
+    }
+
+    /// Register the command `T`, whose handler also reads what the client
+    /// sends after the request.
+    pub fn register_reading<T, F, Fut>(&self, handler: F)
+    where
+        T: Parser + Send + 'static,
+        F: Fn(T, Output, Input) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = i32> + Send + 'static,
+    {
+        self.add(true, handler);
+    }
+
+    fn add<T, F, Fut>(&self, reads_input: bool, handler: F)
+    where
+        T: Parser + Send + 'static,
+        F: Fn(T, Output, Input) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = i32> + Send + 'static,
+    {
         let name = name_of::<T>();
         let handler = Arc::new(handler);
         let bin_name = format!("dphone {name}");
         self.insert(
             name,
-            Arc::new(move |args, out| {
+            reads_input,
+            Arc::new(move |args, out, input| {
                 let parsed = T::command()
                     .bin_name(&bin_name)
                     .no_binary_name(true)
@@ -70,7 +98,7 @@ impl Registry {
                 let handler = handler.clone();
                 Box::pin(async move {
                     match parsed {
-                        Ok(args) => handler(args, out).await,
+                        Ok(args) => handler(args, out, input).await,
                         // Help that was asked for, or what is wrong with the
                         // arguments, in clap's words.
                         Err(e) if e.use_stderr() => {
@@ -94,7 +122,8 @@ impl Registry {
         let text = format!("dphone {name}: {why}\n");
         self.insert(
             name,
-            Arc::new(move |_args, out| {
+            false,
+            Arc::new(move |_args, out, _input| {
                 let text = text.clone();
                 Box::pin(async move {
                     out.err(&text).await;
@@ -104,9 +133,15 @@ impl Registry {
         );
     }
 
-    fn insert(&self, name: String, handler: Handler) {
+    fn insert(&self, name: String, reads_input: bool, handler: Handler) {
         if let Ok(mut commands) = self.commands.lock() {
-            commands.insert(name, handler);
+            commands.insert(
+                name,
+                Entry {
+                    handler,
+                    reads_input,
+                },
+            );
         }
     }
 
@@ -118,19 +153,28 @@ impl Registry {
             .unwrap_or_default()
     }
 
-    fn handler(&self, name: &str) -> Option<Handler> {
+    fn entry(&self, name: &str) -> Option<Entry> {
         self.commands.lock().ok()?.get(name).cloned()
     }
 
+    fn reads_input(&self, name: &str) -> bool {
+        self.entry(name).is_some_and(|e| e.reads_input)
+    }
+
     /// Run a command as the socket would, for use from other front ends.
-    /// `args` is the command's name and its arguments.
-    pub async fn dispatch(&self, mut args: Vec<String>, out: Output) -> i32 {
+    /// `args` is the command's name and its arguments.  A command that
+    /// reads input gets none.
+    pub async fn dispatch(&self, args: Vec<String>, out: Output) -> i32 {
+        self.run(args, out, Input(None)).await
+    }
+
+    async fn run(&self, mut args: Vec<String>, out: Output, input: Input) -> i32 {
         if args.is_empty() {
             return EXIT_USAGE;
         }
         let name = args.remove(0);
-        match self.handler(&name) {
-            Some(handler) => handler(args, out).await,
+        match self.entry(&name) {
+            Some(entry) => (entry.handler)(args, out, input).await,
             // The client only sends commands of its tree, so this is one
             // whose subsystem has not registered it: not started (yet), or
             // not part of this phone.
@@ -195,6 +239,24 @@ impl Output {
     }
 }
 
+/// What the client sends after its request, for a command registered with
+/// [`Registry::register_reading`].
+pub struct Input(Option<mpsc::Receiver<Vec<u8>>>);
+
+impl Input {
+    /// An input fed through a channel (also used by tests).
+    pub fn channel(buffer: usize) -> (mpsc::Sender<Vec<u8>>, Input) {
+        let (tx, rx) = mpsc::channel(buffer);
+        (tx, Input(Some(rx)))
+    }
+
+    /// The payload of the client's next frame; `None` once the client has
+    /// closed its end.
+    pub async fn next(&mut self) -> Option<Vec<u8>> {
+        self.0.as_mut()?.recv().await
+    }
+}
+
 /// Bind the socket (mode 0600) and serve until the task is dropped.
 pub fn bind(path: &Path) -> std::io::Result<UnixListener> {
     if let Some(dir) = path.parent() {
@@ -227,31 +289,35 @@ pub async fn serve(listener: UnixListener, registry: Registry) {
 
 async fn handle(stream: UnixStream, registry: Registry) -> std::io::Result<()> {
     let (mut rd, mut wr) = stream.into_split();
-    let mut head = [0u8; 5];
-    rd.read_exact(&mut head).await?;
-    let len = u32::from_be_bytes([head[1], head[2], head[3], head[4]]) as usize;
-    if head[0] != FRAME_REQUEST || len > MAX_FRAME {
+    let (kind, payload) = read_frame(&mut rd).await?;
+    if kind != FRAME_REQUEST {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
             "bad request frame",
         ));
     }
-    let mut payload = vec![0u8; len];
-    rd.read_exact(&mut payload).await?;
     let args = super::decode_request(&payload)
         .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "bad request"))?;
+
+    // For a command that reads input, the client's closing its end ends the
+    // input; for any other, the client is gone.
+    let (input, mut client, reader) = if registry.reads_input(&args[0]) {
+        let (tx, input) = Input::channel(16);
+        (input, None, Some(tokio::spawn(forward_input(rd, tx))))
+    } else {
+        (Input(None), Some(rd), None)
+    };
 
     let (out, mut rx) = Output::channel(16);
     let after_reply = Arc::clone(&out.after_reply);
     let command = tokio::spawn({
         let registry = registry.clone();
-        async move { registry.dispatch(args, out).await }
+        async move { registry.run(args, out, input).await }
     });
     tokio::pin!(command);
 
     // Relay output until the command finishes; stop early if the client
-    // closes its end (read returns 0 or an error).
-    let mut probe = [0u8; 1];
+    // goes away.
     let mut command_done: Option<i32> = None;
     let status = loop {
         tokio::select! {
@@ -271,9 +337,12 @@ async fn handle(stream: UnixStream, registry: Registry) -> std::io::Result<()> {
             status = &mut command, if command_done.is_none() => {
                 command_done = Some(status.unwrap_or(1));
             }
-            _ = rd.read(&mut probe) => break None,
+            _ = gone(&mut client) => break None,
         }
     };
+    if let Some(reader) = reader {
+        reader.abort();
+    }
     let replied = match status {
         Some(status) => {
             async {
@@ -298,6 +367,42 @@ async fn handle(stream: UnixStream, registry: Registry) -> std::io::Result<()> {
     replied
 }
 
+/// Resolves when `client` closes its end or sends anything (read returns 0
+/// or an error); never without a `client`.
+async fn gone(client: &mut Option<OwnedReadHalf>) {
+    match client {
+        Some(rd) => {
+            let _ = rd.read(&mut [0u8; 1]).await;
+        }
+        None => std::future::pending().await,
+    }
+}
+
+/// Feeds `tx` the client's input frames until the client closes its end,
+/// sends something else, or the command stops reading.
+async fn forward_input(mut rd: OwnedReadHalf, tx: mpsc::Sender<Vec<u8>>) {
+    while let Ok((FRAME_INPUT, data)) = read_frame(&mut rd).await {
+        if tx.send(data).await.is_err() {
+            return;
+        }
+    }
+}
+
+async fn read_frame(rd: &mut OwnedReadHalf) -> std::io::Result<(u8, Vec<u8>)> {
+    let mut head = [0u8; 5];
+    rd.read_exact(&mut head).await?;
+    let len = u32::from_be_bytes([head[1], head[2], head[3], head[4]]) as usize;
+    if len > MAX_FRAME {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "frame too large",
+        ));
+    }
+    let mut payload = vec![0u8; len];
+    rd.read_exact(&mut payload).await?;
+    Ok((head[0], payload))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -316,6 +421,11 @@ mod tests {
     #[derive(Debug, Parser)]
     #[command(name = "absent")]
     struct AbsentCommand {}
+
+    /// Count what comes in
+    #[derive(Debug, Parser)]
+    #[command(name = "count")]
+    struct CountCommand {}
 
     /// Dispatch `words`; returns the exit status, standard output, and
     /// standard error.
@@ -389,5 +499,43 @@ mod tests {
         // A subsystem takes a placeholder over.
         registry.register(|_: AbsentCommand, _out: Output| async { 0 });
         assert_eq!(dispatch(&registry, &["absent"]).await.0, 0);
+    }
+
+    #[tokio::test]
+    async fn a_command_that_reads_input_gets_what_the_client_sends() {
+        let registry = Registry::new();
+        registry.register_reading(
+            |_: CountCommand, out: Output, mut input: Input| async move {
+                let mut n = 0;
+                while input.next().await.is_some() {
+                    n += 1;
+                }
+                out.out(&n.to_string()).await;
+                0
+            },
+        );
+        let (client, server) = UnixStream::pair().unwrap();
+        tokio::spawn(handle(server, registry));
+        let (mut rd, mut wr) = client.into_split();
+        wr.write_all(&super::super::encode_request(&["count".into()]))
+            .await
+            .unwrap();
+        for _ in 0..3 {
+            wr.write_all(&encode_frame(FRAME_INPUT, b"x"))
+                .await
+                .unwrap();
+        }
+        // Ends the input; the command goes on.
+        wr.shutdown().await.unwrap();
+        let mut reply = Vec::new();
+        rd.read_to_end(&mut reply).await.unwrap();
+        assert_eq!(
+            reply,
+            [
+                encode_frame(FRAME_STDOUT, b"3"),
+                encode_frame(FRAME_EXIT, &0u32.to_be_bytes())
+            ]
+            .concat()
+        );
     }
 }

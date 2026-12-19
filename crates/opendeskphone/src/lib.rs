@@ -32,6 +32,7 @@ pub mod ssh;
 pub mod sys;
 pub use opendeskphone_tz as tz;
 pub mod update_cli;
+pub mod update_report;
 
 /// Crate version, `3.0.0` form.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

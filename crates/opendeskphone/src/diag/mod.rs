@@ -14,12 +14,14 @@
 //! | Type | Direction | Payload |
 //! | --- | --- | --- |
 //! | `r` | client to server, once | arguments joined by NUL bytes; the first is the command name (the client has checked them against the command's definition) |
+//! | `i` | client to server, after `r` | input, for a command that reads it |
 //! | `o` | server to client | bytes for stdout |
 //! | `e` | server to client | bytes for stderr |
 //! | `x` | server to client, last | exit status as a big-endian `u32` |
 //!
 //! The server closes the connection after `x`.  A client that goes away
-//! early (e.g., Ctrl-C on `dphone log -f`) cancels the command.
+//! early (e.g., Ctrl-C on `dphone log -f`) cancels the command, unless the
+//! command reads input: closing the client's end ends the input instead.
 
 pub mod builtin;
 pub mod client;
@@ -27,9 +29,10 @@ pub mod server;
 
 use std::io::{self, Read, Write};
 
-pub use server::{Output, Registry};
+pub use server::{Input, Output, Registry};
 
 pub const FRAME_REQUEST: u8 = b'r';
+pub const FRAME_INPUT: u8 = b'i';
 pub const FRAME_STDOUT: u8 = b'o';
 pub const FRAME_STDERR: u8 = b'e';
 pub const FRAME_EXIT: u8 = b'x';

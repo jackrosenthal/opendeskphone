@@ -101,6 +101,7 @@ pub fn start(ctx: &Context, parts: Parts) {
     ));
     tokio::spawn(system_domain(ctx.clone(), config, mtd.clone()));
     tokio::spawn(update_domain(ctx.clone(), mtd.clone()));
+    crate::update_report::register(&ctx.diag, &ctx.store);
     tokio::spawn(confirm_trial_when_healthy(ctx.clone(), mtd.clone()));
 
     if let Some(mtd) = &mtd {
