@@ -1,11 +1,13 @@
 //! The Open Desk Phone OTA package: a zip file whose first entry,
 //! [`MANIFEST_ENTRY`], is a stored [`proto::Manifest`], and whose other
-//! entries are the manifest's images, in its order, each a stored zstd
-//! frame, with its sizes in its local header and no data descriptor.
+//! entries are the manifest's images, in its order, each with its sizes in
+//! its local header and no data descriptor.  The writer compresses each
+//! image with zstd (zip's method 93) and a window of 1 MiB; the reader takes
+//! zstd with a window of at most 1 MiB, or stored.
 //!
 //! - [`write()`] builds a package from images in memory (feature `write`).
 //! - [`read()`] reads one from a stream, never holding a whole image, and
-//!   checks each image's size and SHA-256 as its bytes pass.
+//!   checks each image's size, SHA-256, and CRC-32 as its bytes pass.
 //! - [`read_manifest()`] reads only the manifest, from a package's start.
 //!
 //! Neither checks models, versions, or slots: those belong to the device

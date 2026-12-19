@@ -1,6 +1,6 @@
 [package]
 name = "opendeskphone-ota"
-description = "Open Desk Phone: the OTA package format (a zip of a manifest and zstd images), its writer, and its streaming reader"
+description = "Open Desk Phone: the OTA package format (a zip of a manifest and zstd-compressed images), its writer, and its streaming reader"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,15 +9,16 @@ publish = false
 build = "build.rs"
 
 [features]
-# The package writer, whose libzstd is C code that the phone's build leaves out.
-write = ["dep:zstd"]
+# The package writer, with zip's zstd: libzstd, C code that the phone's
+# builds cannot compile.
+write = ["zip/zstd"]
 
 [dependencies]
 buffa = { version = "0.9", default-features = false, features = ["std"] }
+crc32fast = "1.5"
 ruzstd = { version = "0.9", default-features = false, features = ["std"] }
 sha2.workspace = true
 zip = { version = "9.9", default-features = false }
-zstd = { version = "0.14", optional = true }
 
 [dev-dependencies]
 opendeskphone-ota = { path = ".", features = ["write"] }

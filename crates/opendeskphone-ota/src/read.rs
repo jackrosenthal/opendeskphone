@@ -3,8 +3,14 @@ use crate::{Error, MANIFEST_ENTRY, check_manifest, invalid};
 use buffa::Message as _;
 use ruzstd::decoding::StreamingDecoder;
 use sha2::{Digest, Sha256};
+use std::cell::Cell;
 use std::io::{self, Read};
+use zip::CompressionMethod;
 use zip::read::read_zipfile_from_stream;
+
+/// The largest zstd window an image may use: the phone's decoder holds a
+/// whole window.
+const MAX_WINDOW: u64 = 1 << 20;
 
 /// What [`read()`] hands a package's contents to.
 pub trait Handler {
@@ -13,8 +19,8 @@ pub trait Handler {
 
     /// Each image, in the manifest's order.  The final read of `data`, the
     /// one that returns `Ok(0)`, fails unless the image has the manifest's
-    /// size and SHA-256.  Bytes left unread are read and checked after this
-    /// returns.
+    /// size and SHA-256 and the zip entry's CRC-32.  Bytes left unread are
+    /// read and checked after this returns.
     fn image(&mut self, image: &Image, data: &mut ImageReader<'_>) -> Result<(), Error>;
 }
 
@@ -25,7 +31,12 @@ pub trait Handler {
 /// Entries the manifest does not name are skipped between the manifest and
 /// the first image, where a signature of the manifest may go; anywhere else,
 /// they are refused.
-pub fn read(mut stream: impl Read, handler: &mut impl Handler) -> Result<(), Error> {
+pub fn read(stream: impl Read, handler: &mut impl Handler) -> Result<(), Error> {
+    let held = Cell::new(false);
+    let mut stream = Gate {
+        inner: stream,
+        held: &held,
+    };
     let manifest = read_manifest(&mut stream)?;
     handler.manifest(&manifest)?;
 
@@ -33,7 +44,10 @@ pub fn read(mut stream: impl Read, handler: &mut impl Handler) -> Result<(), Err
     let mut images = manifest.images.iter();
     let mut next = images.next();
     let mut started = false;
-    while let Some(mut file) = read_zipfile_from_stream(&mut stream)? {
+    loop {
+        let Some(file) = read_zipfile_from_stream(&mut stream)? else {
+            break;
+        };
         let name = file.name()?.into_owned();
         let Some(image) = next else {
             return Err(invalid(format!("{name}: an entry after the last image")));
@@ -49,18 +63,47 @@ pub fn read(mut stream: impl Read, handler: &mut impl Handler) -> Result<(), Err
             }));
         }
         started = true;
-        let mut frame = StreamingDecoder::new(&mut file)
-            .map_err(|e| invalid(format!("{name}: not a zstd frame: {e}")))?;
+        let (method, compressed, crc32) =
+            (file.compression(), file.compressed_size(), file.crc32());
+        // zip decodes zstd only with libzstd, which is C code, and has no raw
+        // reader for a streamed entry.  A ZipFile dropped while the stream is
+        // held skips none of its data, which is then read here.
+        held.set(true);
+        drop(file);
+        held.set(false);
+
+        let mut raw = (&mut stream).take(compressed);
+        let mut frame;
+        let file: &mut dyn Read = match method {
+            CompressionMethod::Stored => &mut raw,
+            m if m == CompressionMethod::ZSTD => {
+                frame = StreamingDecoder::new_with_max_window_size(&mut raw, MAX_WINDOW)
+                    .map_err(|e| invalid(format!("{name}: zstd: {e}")))?;
+                &mut frame
+            }
+            m => {
+                return Err(invalid(format!(
+                    "{name}: compression method {m}, which this reader does not decode"
+                )));
+            }
+        };
         let mut data = ImageReader {
-            file: &mut frame,
+            file,
             image,
+            crc32,
             out: 0,
             sha: Sha256::new(),
+            crc: crc32fast::Hasher::new(),
             verified: false,
             failed: false,
         };
         handler.image(image, &mut data)?;
         data.drain()?;
+        if raw.limit() != 0 {
+            return Err(invalid(format!(
+                "{name}: the entry's data continues past the image"
+            )));
+        }
         next = images.next();
     }
     match next {
@@ -80,6 +123,11 @@ pub fn read_manifest(mut stream: impl Read) -> Result<Manifest, Error> {
             "the first entry is {name:?}, not {MANIFEST_ENTRY}"
         )));
     }
+    // A build with zip's zstd would read a compressed manifest that the
+    // phone's cannot.
+    if first.compression() != CompressionMethod::Stored {
+        return Err(invalid(format!("{MANIFEST_ENTRY} is not stored")));
+    }
     let mut data = Vec::new();
     first.read_to_end(&mut data)?;
     let manifest = Manifest::decode_from_slice(&data)
@@ -88,12 +136,30 @@ pub fn read_manifest(mut stream: impl Read) -> Result<Manifest, Error> {
     Ok(manifest)
 }
 
+/// The package stream, which reads as ended while `held` is set.
+struct Gate<'a, R> {
+    inner: R,
+    held: &'a Cell<bool>,
+}
+
+impl<R: Read> Read for Gate<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.held.get() {
+            return Ok(0);
+        }
+        self.inner.read(buf)
+    }
+}
+
 /// One image's uncompressed bytes.
 pub struct ImageReader<'a> {
     file: &'a mut dyn Read,
     image: &'a Image,
+    /// The zip entry's CRC-32.
+    crc32: u32,
     out: u64,
     sha: Sha256,
+    crc: crc32fast::Hasher,
     verified: bool,
     failed: bool,
 }
@@ -138,6 +204,7 @@ impl ImageReader<'_> {
         }
         if n > 0 {
             self.sha.update(&buf[..n]);
+            self.crc.update(&buf[..n]);
             return Ok(n);
         }
         if self.out != image.size {
@@ -149,6 +216,12 @@ impl ImageReader<'_> {
         if self.sha.finalize_reset()[..] != image.sha256[..] {
             return Err(invalid(format!(
                 "{}: does not match the manifest's SHA-256",
+                image.entry
+            )));
+        }
+        if self.crc.clone().finalize() != self.crc32 {
+            return Err(invalid(format!(
+                "{}: does not match the zip entry's CRC-32",
                 image.entry
             )));
         }

@@ -6,6 +6,10 @@ use std::io::{Seek, Write};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, ZipWriter};
 
+/// zip sets only the level, and level 2 is the highest whose window is at
+/// most 1 MiB, the most the reader takes.
+pub(crate) const LEVEL: i64 = 2;
+
 /// One image of a package.
 pub struct Input<'a> {
     /// The zip entry's name, e.g., `kernel.uimage`.
@@ -53,17 +57,15 @@ pub fn write(
         .compression_method(CompressionMethod::Stored)
         .last_modified_time(DateTime::default())
         .unix_permissions(0o644);
+    let zstd = stored
+        .compression_method(CompressionMethod::Zstd)
+        .compression_level(Some(LEVEL));
     let mut zip = ZipWriter::new(out);
     zip.start_file(MANIFEST_ENTRY, stored)?;
     zip.write_all(&manifest.encode_to_vec())?;
     for i in images {
-        zip.start_file(i.entry, stored)?;
-        let mut zstd = zstd::stream::Encoder::new(&mut zip, 19)?;
-        // The phone's decoder holds a whole window, and level 19 alone
-        // picks 8 MiB.
-        zstd.window_log(20)?;
-        zstd.write_all(i.data)?;
-        zstd.finish()?;
+        zip.start_file(i.entry, zstd)?;
+        zip.write_all(i.data)?;
     }
     zip.finish()?;
     Ok(())

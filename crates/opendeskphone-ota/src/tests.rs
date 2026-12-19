@@ -3,6 +3,9 @@ use crate::*;
 use buffa::Message as _;
 use sha2::{Digest, Sha256};
 use std::io::{Cursor, Read, Write};
+use std::ops::Range;
+use zip::CompressionMethod::{self, Stored, Zstd};
+use zip::ZipArchive;
 use zip::write::SimpleFileOptions;
 
 fn version() -> Version {
@@ -40,27 +43,36 @@ fn manifest(images: &[(&str, &[u8])]) -> Manifest {
     }
 }
 
-/// A zip of stored entries.
-fn zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
+/// A zip of entries, each compressed with its method.
+fn zip(entries: &[(&str, CompressionMethod, &[u8])]) -> Vec<u8> {
     let mut z = zip::ZipWriter::new(Cursor::new(Vec::new()));
-    let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
-    for (name, data) in entries {
-        z.start_file(*name, options).unwrap();
+    for &(name, method, data) in entries {
+        let level = (method == Zstd).then_some(crate::write::LEVEL);
+        let options = SimpleFileOptions::default()
+            .compression_method(method)
+            .compression_level(level);
+        z.start_file(name, options).unwrap();
         z.write_all(data).unwrap();
     }
     z.finish().unwrap().into_inner()
 }
 
-/// A package of `m` and `rest`, each entry of `rest` a zstd frame.
+/// A package of `m` and `rest`, each entry of `rest` zstd-compressed.
 fn with_manifest(m: &Manifest, rest: &[(&str, &[u8])]) -> Vec<u8> {
     let m = m.encode_to_vec();
-    let frames: Vec<_> = rest
-        .iter()
-        .map(|(name, data)| (*name, zstd::bulk::compress(data, 3).unwrap()))
-        .collect();
-    let mut entries = vec![(MANIFEST_ENTRY, &m[..])];
-    entries.extend(frames.iter().map(|(name, frame)| (*name, &frame[..])));
+    let mut entries = vec![(MANIFEST_ENTRY, Stored, &m[..])];
+    entries.extend(rest.iter().map(|&(name, data)| (name, Zstd, data)));
     zip(&entries)
+}
+
+/// Where entry `index`'s local header starts in `package`, and where its
+/// data lies.
+fn entry_at(package: &[u8], index: usize) -> (usize, Range<usize>) {
+    let mut archive = ZipArchive::new(Cursor::new(package)).unwrap();
+    let e = archive.by_index_raw(index).unwrap();
+    let start = e.data_start().unwrap() as usize;
+    let end = start + e.compressed_size() as usize;
+    (e.header_start() as usize, start..end)
 }
 
 /// Keeps what it is handed, reading at most `limit` bytes of each image.
@@ -156,17 +168,28 @@ fn round_trip() {
     assert_eq!(m.models[1].name, "B20");
     assert_eq!((m.version.major, m.version.minor), (3, 4));
     assert_eq!(m.images[1].target, Some(volume));
-    assert_eq!(c.images, [kernel, rootfs, Vec::new()]);
+    assert_eq!(c.images, [kernel.clone(), rootfs.clone(), Vec::new()]);
+
+    // zip's own reader extracts the images.
+    let mut archive = ZipArchive::new(Cursor::new(&package)).unwrap();
+    for (name, data) in [("kernel.uimage", kernel), ("rootfs.squashfs", rootfs)] {
+        let mut e = archive.by_name(name).unwrap();
+        assert_eq!(e.compression(), Zstd);
+        let mut image = Vec::new();
+        e.read_to_end(&mut image).unwrap();
+        assert_eq!(image, data);
+    }
 }
 
 #[test]
-fn the_manifest_comes_first_and_names_known_targets() {
+fn the_manifest_comes_first_stored_and_names_known_targets() {
     let m = manifest(&[("a", b"abc")]);
-    assert!(refusal(&zip(&[("a", b"abc")])).contains("first entry is \"a\""));
+    assert!(refusal(&zip(&[("a", Stored, b"abc")])).contains("first entry is \"a\""));
     let m_bytes = m.encode_to_vec();
-    let misplaced = zip(&[("a", b"abc"), (MANIFEST_ENTRY, &m_bytes)]);
+    let misplaced = zip(&[("a", Stored, b"abc"), (MANIFEST_ENTRY, Stored, &m_bytes)]);
     assert!(refusal(&misplaced).contains("first entry"));
     assert!(refusal(&zip(&[])).contains("no entries"));
+    assert!(refusal(&zip(&[(MANIFEST_ENTRY, Zstd, &m_bytes)])).contains("not stored"));
 
     let mut unknown = m.clone();
     unknown.images[0].target = None;
@@ -209,13 +232,58 @@ fn images_match_the_manifest() {
     assert!(refusal(&with_manifest(&m, &[("a", &data)])).contains("not the manifest's"));
 
     let m = manifest(&[("a", &data)]);
-    let frame = zstd::bulk::compress(&data, 3).unwrap();
-    let mut corrupt = with_manifest(&m, &[("a", &data)]);
-    let at = corrupt
-        .windows(frame.len())
-        .position(|w| w == frame)
-        .unwrap();
-    corrupt[at + frame.len() - 1] ^= 1;
+    let p = with_manifest(&m, &[("a", &data)]);
+    let (_, frame) = entry_at(&p, 1);
+    let mut corrupt = p.clone();
+    corrupt[frame.start] ^= 1;
+    assert!(refusal(&corrupt).contains("zstd"));
+    let mut corrupt = p.clone();
+    corrupt[frame.end - 1] ^= 1;
     refusal(&corrupt);
-    assert!(refusal(&zip(&[(MANIFEST_ENTRY, &m.encode_to_vec()), ("a", &data)])).contains("zstd"));
+
+    // A stored entry is the image itself.
+    let stored = zip(&[
+        (MANIFEST_ENTRY, Stored, &m.encode_to_vec()),
+        ("a", Stored, &data),
+    ]);
+    assert_eq!(read_all(&stored).unwrap(), [data]);
+}
+
+#[test]
+fn entries_are_checked_as_zip_entries() {
+    let data = b"0123456789".repeat(100);
+    let m = manifest(&[("a", &data)]);
+    let m_bytes = m.encode_to_vec();
+
+    // The local header's CRC-32, 14 bytes in.
+    let mut p = with_manifest(&m, &[("a", &data)]);
+    let (header, _) = entry_at(&p, 1);
+    p[header + 14] ^= 1;
+    assert!(refusal(&p).contains("CRC-32"));
+
+    // A zstd frame with data after it: a stored entry of both, given zstd's
+    // method (8 bytes in) and the image's CRC-32.
+    let frame = {
+        let p = with_manifest(&m, &[("a", &data)]);
+        p[entry_at(&p, 1).1].to_vec()
+    };
+    let entry = [&frame[..], b"x"].concat();
+    let mut p = zip(&[(MANIFEST_ENTRY, Stored, &m_bytes), ("a", Stored, &entry)]);
+    let (header, _) = entry_at(&p, 1);
+    p[header + 8..header + 10].copy_from_slice(&93u16.to_le_bytes());
+    p[header + 14..header + 18].copy_from_slice(&crc32fast::hash(&data).to_le_bytes());
+    assert!(refusal(&p).contains("continues past the image"));
+
+    // A window over 1 MiB.
+    let mut z = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    z.start_file(MANIFEST_ENTRY, SimpleFileOptions::default())
+        .unwrap();
+    z.write_all(&m_bytes).unwrap();
+    let level19 = SimpleFileOptions::default()
+        .compression_method(Zstd)
+        .compression_level(Some(19));
+    z.start_file("a", level19).unwrap();
+    z.write_all(&data).unwrap();
+    let p = z.finish().unwrap().into_inner();
+    assert!(refusal(&p).contains("window"));
 }
