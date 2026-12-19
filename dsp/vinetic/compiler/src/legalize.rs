@@ -112,8 +112,8 @@ impl Lz<'_> {
                 bail!(
                     "a byte access through a pointer whose half of the word is unknown goes \
                      through the runtime, which reaches data words below 0x8000 only, and \
-                     the address may lie above; access whole u16 words (compiler/README.md, \
-                     \"High addresses\")"
+                     the address may lie above; access whole u16 words \
+                     (docs/src/content/docs/dev-guide/carmel-cc.md, \"High addresses\")"
                 );
             }
             return Ok(Some(if load {
@@ -383,7 +383,7 @@ impl Lz<'_> {
                 bail!(
                     "{f} goes byte by byte through the runtime, which reaches data words \
                      below 0x8000 only, and the addresses may lie above; move whole u16 words \
-                     (compiler/README.md, \"Copies\")"
+                     (docs/src/content/docs/dev-guide/carmel-cc.md, \"Copies\")"
                 );
             }
             let second = if f == "memset" {
@@ -574,7 +574,8 @@ impl Lz<'_> {
             if !keeps_bit_0 && !self.low(a) {
                 bail!(
                     "a mask of a pointer's byte address, which only data words below 0x8000 \
-                     have, and the address may lie above (compiler/README.md, \"High addresses\")"
+                     have, and the address may lie above \
+                     (docs/src/content/docs/dev-guide/carmel-cc.md, \"High addresses\")"
                 );
             }
             unsafe {
@@ -1081,7 +1082,7 @@ fn pointer_words(lz: &Lz, f: Val) -> Result<()> {
                 bail!(
                     "an integer that may be a word address becomes a pointer: a pointer that \
                      data memory holds is a word, which code converts with `__carmel_ptr` or \
-                     `at` (README, \"Memory model\")"
+                     `at` (docs/src/content/docs/dev-guide/carmel-cc.md, \"Memory model\")"
                 );
             }
         }

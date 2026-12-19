@@ -91,11 +91,12 @@ struct Args {
     #[arg(long)]
     cliw: Option<PathBuf>,
     /// Registers of functions that do not follow the calling convention;
-    /// see the README
+    /// see docs/src/content/docs/dev-guide/carmel-cc.md, "Bindings"
     #[arg(long)]
     bindings: Option<PathBuf>,
     /// Every data word that the program reaches lies below 0x8000, so
-    /// that byte addresses reach all data; see the README, "High addresses"
+    /// that byte addresses reach all data; see
+    /// docs/src/content/docs/dev-guide/carmel-cc.md, "High addresses"
     #[arg(long)]
     low_data: bool,
     /// Print each function before register allocation

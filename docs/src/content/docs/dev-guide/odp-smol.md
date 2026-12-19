@@ -64,7 +64,7 @@ The boot sector image is the `.reset`, `.text`, `.rodata`, and `.data` sections 
 
 ## Build
 
-The firmware embeds the VINETIC DSP image, which is not in the repository.  Build the DSP image once:
+The firmware embeds the [VINETIC DSP image](vinetic.md), which is not in the repository.  Build the DSP image once:
 
 ```sh
 cd dsp/vinetic

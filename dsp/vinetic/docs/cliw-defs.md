@@ -31,8 +31,7 @@ lie in 64 ROM routines, taken as the code from one call target to the
 next, and the call graph from the codec entry points assigns each
 routine to a module.  The CLIW loops of carmel-cc (`compiler/dsp`) use
 definitions of their own, which the compiler places at free indices
-([compiler/README.md](../compiler/README.md), "Multiply-accumulate
-loops").
+([carmel-cc](../../../docs/src/content/docs/dev-guide/carmel-cc.md#multiply-accumulate-loops)).
 
 | Module | Entry points | Routines | Definitions | ROM lines |
 |---|---|---|---|---|
@@ -234,8 +233,8 @@ in `cliw.txt` by name, from each reference line's interface and what one
 execution computes, as the host models of `compiler/dsp` state it;
 carmel-cc gives them free indices.  A loop whose definition `cliw.txt`
 lacks does not compile.  `fwbuild` builds the table from `cliw.txt` and
-the compiler's definitions ([firmware/README.md](../firmware/README.md),
-"Build").
+the compiler's definitions
+([VINETIC DSP firmware](../../../docs/src/content/docs/dev-guide/vinetic.md#firmware)).
 
 ## BBD coefficient file
 

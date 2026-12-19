@@ -467,7 +467,7 @@ sampled early; see Latency.  The firmware runs in static mode outside
   with `ccfg1` in full mode, runs its first `loadce1` on the wrong flag
   and refuses every RFC 4733 packet by its length check.  Compiled code
   therefore runs `loadce1 static` where `ccfg1` may be in full mode
-  ([compiler](../compiler/README.md), "Generated code").
+  ([carmel-cc](../../../docs/src/content/docs/dev-guide/carmel-cc.md#generated-code), "Full mode").
 
 ## Interrupts
 

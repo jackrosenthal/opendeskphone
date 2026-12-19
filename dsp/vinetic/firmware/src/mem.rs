@@ -47,7 +47,7 @@ pub struct U32(pub u32);
 /// A pointer that the firmware keeps in a data word.  The word is the data
 /// address, which `get` and `set` convert with `at` and `addr`: as a raw
 /// pointer, a word that the code stores as an integer could reach LLVM as
-/// a byte address (compiler/README.md, "Memory model").
+/// a byte address (docs/src/content/docs/dev-guide/carmel-cc.md, "Memory model").
 #[repr(transparent)]
 pub struct Ptr<T>(u16, core::marker::PhantomData<*mut T>);
 

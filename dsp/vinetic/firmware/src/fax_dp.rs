@@ -918,7 +918,7 @@ pub unsafe extern "C" fn fax_dp_cfg_init() {
 /// One word from `src` to `dst`.  A loop of these stays a loop: as a
 /// `memmove` to higher addresses, the shift of the status queue would need
 /// the runtime's byte copy, which does not reach the pump's records above
-/// 0x7FFF (compiler/README.md, "Copies").
+/// 0x7FFF (docs/src/content/docs/dev-guide/carmel-cc.md, "Copies").
 unsafe fn word_move(dst: *mut u16, src: *const u16) {
     unsafe { dst.write_volatile(src.read_volatile()) }
 }

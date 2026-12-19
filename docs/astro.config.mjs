@@ -123,6 +123,10 @@ export default defineConfig({
             "dev-guide/diagnostics",
             "dev-guide/app-runtime",
             "dev-guide/odp-smol",
+            {
+              label: "DSP firmware",
+              items: ["dev-guide/vinetic", "dev-guide/carmel-cc", "dev-guide/carmel", "dev-guide/dvf99-css"],
+            },
             "dev-guide/troubleshooting",
           ],
         },

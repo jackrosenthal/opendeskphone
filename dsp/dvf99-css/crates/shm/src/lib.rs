@@ -27,6 +27,23 @@
 //! geometry or setting the bit again.  The firmware reads
 //! [`Control::rate`] when `active` goes from 0 to nonzero, so the host
 //! changes the rate only while `active` is 0.
+//!
+//! # Loading
+//!
+//! The image runs from ITCM at CSS address 0 (0x08000000 for the
+//! application core), with its data and stacks in DTCM at 0x00100000,
+//! which the firmware fills.  The ITCM bytes are the ELF's loadable
+//! segments placed by physical address, from 0 to the end of the last one.
+//! The CSS runs without an MMU or caches.  Before releasing the CSS's ARM
+//! from reset, the host:
+//!
+//! 1. enables the CSS, BMP, CSS DRT, DCLASS, APU, and PMU clocks, with the
+//!    APU clock near 13.824 MHz and the DCLASS clock near 19.008 MHz, both
+//!    divided from one PLL, which keeps the loudspeaker's rate equal to the
+//!    frame rate;
+//! 2. asserts and deasserts the CSS BMP, CSS DRT, and DCLASS resets, with
+//!    those clocks running;
+//! 3. copies the ITCM bytes, and writes [`Boot`] at [`BOOT_OFFSET`].
 
 #![no_std]
 

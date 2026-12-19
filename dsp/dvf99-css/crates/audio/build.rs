@@ -1,5 +1,13 @@
 //! Designs the DCLASS interpolation filter for each input rate and writes
 //! the coefficient table to `$OUT_DIR/dclass.rs`.
+//!
+//! The DCLASS takes samples at the stream rate, inserts zeros to raise the
+//! rate to `FILTER_RATE`, filters with the biquads, and holds each output
+//! for 66 cycles of its clock.  Zero insertion leaves images of the signal
+//! around each multiple of the stream rate, which the filter removes, and
+//! takes away level, which the filter's DC gain, the zero-insertion ratio
+//! (36 at 8 kHz, 18 at 16 kHz), restores.  For example, at 16 kHz the
+//! passband reaches 6.8 kHz, and images from 9.2 kHz up are 45 dB down.
 
 use impiir::Chebyshev2Filter;
 use std::fmt::Write;

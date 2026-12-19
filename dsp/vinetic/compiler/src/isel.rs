@@ -916,7 +916,8 @@ impl<'a> Compiler<'a> {
                             bail!(
                                 "{} casts data address {:#x} to an integer, which takes the \
                                  byte address that only data words below 0x8000 have \
-                                 (compiler/README.md, \"High addresses\")",
+                                 (docs/src/content/docs/dev-guide/carmel-cc.md, \
+                                 \"High addresses\")",
                                 ir::show(c),
                                 num(self, a)?
                             );
@@ -2031,8 +2032,8 @@ impl<'a> Compiler<'a> {
             if byte && c & 0x8000 != 0 {
                 bail!(
                     "a byte access at data address {:#x}: only data words below 0x8000 \
-                     have byte addresses; access whole u16 words (compiler/README.md, \
-                     \"High addresses\")",
+                     have byte addresses; access whole u16 words \
+                     (docs/src/content/docs/dev-guide/carmel-cc.md, \"High addresses\")",
                     c
                 );
             }
@@ -3332,7 +3333,7 @@ impl<'a> Compiler<'a> {
         bail!(
             "{what} takes the byte address of {}, which only data words below 0x8000 have, \
              and the address may lie above; index and compare whole u16 words \
-             (compiler/README.md, \"High addresses\")",
+             (docs/src/content/docs/dev-guide/carmel-cc.md, \"High addresses\")",
             ir::show(p)
         )
     }

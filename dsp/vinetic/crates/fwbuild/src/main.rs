@@ -1,5 +1,5 @@
 //! Build the download images of the Rust firmware from empty images.
-//! `firmware/README.md` describes the build.
+//! `docs/src/content/docs/dev-guide/vinetic.md` describes the build.
 
 mod image;
 mod interface;
@@ -96,8 +96,9 @@ fn bitcode(krate: &Path) -> Result<Vec<PathBuf>> {
         .env("RUSTC_BOOTSTRAP", "1")
         .env(
             "RUSTFLAGS",
-            // Data address 0 is memory; see the compiler's README.  The
-            // compiler takes no aliases, which merged functions become.
+            // Data address 0 is memory; see
+            // docs/src/content/docs/dev-guide/carmel-cc.md.  The compiler
+            // takes no aliases, which merged functions become.
             "--emit=llvm-bc -Cllvm-args=-force-attribute=null_pointer_is_valid \
              -Zmerge-functions=disabled",
         ))?;

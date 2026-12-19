@@ -115,7 +115,8 @@ data and have no entry.
 ## Generator
 
 `crates/tables` generates the formula and public blocks, and `fwbuild`
-writes them into the image (firmware/README.md, "Build").  The records
+writes them into the image
+([VINETIC DSP firmware](../../../docs/src/content/docs/dev-guide/vinetic.md#firmware)).  The records
 carry their addresses, and `fwbuild` computes the trailer over the words
 that the image holds.
 
