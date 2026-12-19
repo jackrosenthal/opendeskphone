@@ -2256,6 +2256,7 @@ dependencies = [
  "dirs",
  "dpma-proto",
  "eff",
+ "embassy-time",
  "env_logger",
  "futures",
  "hex",

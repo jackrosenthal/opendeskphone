@@ -27,6 +27,10 @@ digest_auth = "0.4.0"
 dirs = "7.0.0"
 dpma-proto = { path = "../../open-dpma/crates/dpma-proto" }
 eff = { path = "../../crates/eff" }
+# The generic timer queue for opendeskphone-state's embassy-time: the
+# integrated queue leaves a symbol for embassy-executor to define, and MSVC's
+# linker fails on the undefined symbol.
+embassy-time = { version = "0.5", features = ["generic-queue-8"] }
 env_logger = "0.11.13"
 futures = "0.3.34"
 hex = "0.4.3"

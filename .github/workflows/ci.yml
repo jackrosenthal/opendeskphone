@@ -1,6 +1,7 @@
-# Builds every platform's firmware with Nix, runs the flake's checks, and
-# tests Open DPMA.  The Nix jobs pass what they build to the jobs after
-# them and to the next run (.github/actions/nix-build).  The jobs, in order:
+# Builds every platform's firmware with Nix, runs the flake's checks, tests
+# Open DPMA, and builds odp-installer.  The Nix jobs pass what they build to
+# the jobs after them and to the next run (.github/actions/nix-build).  The
+# jobs, in order:
 #
 #   build             each piece that needs no other piece of the repository
 #   rootfs-bcmring    the D40 thru D70's firmware binary and root file system
@@ -12,6 +13,7 @@
 #   tests, clippy     the Cargo workspace's tests and lints
 #   rustfmt           every Cargo workspace's formatting
 #   open-dpma-*       Open DPMA, for each pinned Asterisk version
+#   installer-*       odp-installer, for Linux, macOS, and Windows
 #   checks            `nix flake check`
 #   cache             what the run built, for the next run
 #   release, publish  for a tag
@@ -20,8 +22,9 @@
 # each of the D40 thru D70; the D80, with its OTA package and recovery
 # image; the Edge B series, its OTA packages, recovery images, loader
 # package, and migration program; each Grandstream ATA; and the Wi-Fi
-# adapter.  The Edge B's raw loader is boot0-edge-b, and each Open DPMA
-# module res_open_dpma-asterisk<major>-<arch>.
+# adapter.  The Edge B's raw loader is boot0-edge-b, each Open DPMA module
+# res_open_dpma-asterisk<major>-<arch>, and each build of odp-installer
+# installer-<os>-<arch>.
 #
 # A pushed tag vX.Y.Z (the workspace version in Cargo.toml) also publishes
 # a GitHub Release of what users install, and then publishes the crates
@@ -341,6 +344,70 @@ jobs:
           path: target/container/*/res_open_dpma-asterisk${{ matrix.asterisk }}-${{ matrix.arch }}.so
           if-no-files-found: error
 
+  # odp-installer (tools/installer), a Cargo workspace outside the Nix
+  # build.  Its tests and clippy run on one platform.
+  installer:
+    name: installer-${{ matrix.os }}-${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: linux
+            arch: x86_64
+            runner: ubuntu-26.04
+            checks: true
+          - os: linux
+            arch: aarch64
+            runner: ubuntu-26.04-arm
+          - os: macos
+            arch: aarch64
+            runner: macos-26
+          - os: windows
+            arch: x86_64
+            runner: windows-2025
+            exe: .exe
+    defaults:
+      run:
+        shell: bash
+        working-directory: tools/installer
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/rust
+        with:
+          components: ${{ matrix.checks && 'clippy' || '' }}
+
+      - name: cargo test
+        if: matrix.checks
+        run: cargo test --locked
+
+      - name: cargo clippy
+        if: matrix.checks
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - run: cargo build --release --locked
+
+      # Named after its version, as the images are.  cargo pkgid ends in the
+      # version, after `@` or `#`.
+      - name: Copy the installer out of the target directory
+        env:
+          PLATFORM: ${{ matrix.os }}-${{ matrix.arch }}
+          EXE: ${{ matrix.exe }}
+        run: |
+          id="$(cargo pkgid)"
+          version="$(echo "${id##*[@#]}" | tr . _)"
+          mkdir dist
+          cp "target/release/odp-installer$EXE" "dist/${version}_odp-installer_$PLATFORM$EXE"
+          ls -l dist
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer-${{ matrix.os }}-${{ matrix.arch }}
+          path: tools/installer/dist
+          if-no-files-found: error
+
   # Every check the flake defines.  The jobs above have built them all, so
   # this builds nothing unless a check has been added without a job.
   checks:
@@ -394,7 +461,7 @@ jobs:
           key: ${{ steps.joined.outputs.key }}
 
   release:
-    needs: [build, eff, d80, edge-b, open-dpma-test, checks, rustfmt]
+    needs: [build, eff, d80, edge-b, open-dpma-test, installer, checks, rustfmt]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-26.04
     timeout-minutes: 15
@@ -407,7 +474,13 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           pattern: firmware-*
-          path: firmware
+          path: artifacts
+          merge-multiple: true
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: installer-*
+          path: artifacts
           merge-multiple: true
 
       # upload-artifact keeps the directory that the upload path's wildcard
@@ -421,18 +494,19 @@ jobs:
       # The images are named <X_Y_Z>_<MODEL>_firmware.eff, the Edge B
       # packages <X_Y_Z>_<MODEL>_firmware.zip, the Edge B recovery images
       # <X_Y_Z>_<MODEL>_recovery.uimage, the Edge B loader package
-      # <X_Y_Z>_EDGE_B_loader.zip, and the Edge B migration program
-      # <X_Y_Z>_EDGE_B_migrate, after the version they were built with,
-      # which must be the tag's.  The modules were built from the same
-      # commit, so they have the same version.
+      # <X_Y_Z>_EDGE_B_loader.zip, the Edge B migration program
+      # <X_Y_Z>_EDGE_B_migrate, and the installer
+      # <X_Y_Z>_odp-installer_<os>-<arch>, with .exe for Windows, after the
+      # version they were built with, which must be the tag's.  The modules
+      # were built from the same commit, so they have the same version.
       - name: Take the files of the tag's version
         run: |
           version="$(echo "${GITHUB_REF_NAME#v}" | tr . _)"
           mkdir dist
-          for file in "$version"_D{40,45,50,60,62,65,70,80}_firmware.eff "$version"_B{10,20,30}_{firmware.zip,recovery.uimage} "$version"_EDGE_B_{loader.zip,migrate} {ht502,ht503,gxw4004,gxw4008}fw.bin; do
-            mv "firmware/$file" dist/
+          for file in "$version"_D{40,45,50,60,62,65,70,80}_firmware.eff "$version"_B{10,20,30}_{firmware.zip,recovery.uimage} "$version"_EDGE_B_{loader.zip,migrate} {ht502,ht503,gxw4004,gxw4008}fw.bin "$version"_odp-installer_{linux-x86_64,linux-aarch64,macos-aarch64,windows-x86_64.exe}; do
+            mv "artifacts/$file" dist/
           done
-          mv firmware/opendeskphone-wifi-adapter-flash.bin dist/wifi-adapter-esp32c3.bin
+          mv artifacts/opendeskphone-wifi-adapter-flash.bin dist/wifi-adapter-esp32c3.bin
           find modules -name 'res_open_dpma-*.so' -exec mv -t dist {} +
           ls -l dist
 
