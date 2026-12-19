@@ -28,7 +28,7 @@ carmel cliw [TABLE] [--forms]
 
 ## Unsafe encodings
 
-An unsafe encoding is an instruction form that the chip executes differently from what the text says.  [`docs/semantics.md`](https://github.com/jackrosenthal/opendeskphone/blob/main/dsp/vinetic/docs/semantics.md) lists the forms under "Encodings to avoid".  `asm`, `assemble`, and `layout` report each one as an error with the line and the rule's name, e.g., the 24-bit `move r1,r0`, which leaves `r1` unchanged, as `pointer-move`.
+An unsafe encoding is an instruction form that the chip executes differently from what the text says.  [Carmel instruction semantics](carmel-semantics.md#encodings-to-avoid) lists the forms under "Encodings to avoid".  `asm`, `assemble`, and `layout` report each one as an error with the line and the rule's name, e.g., the 24-bit `move r1,r0`, which leaves `r1` unchanged, as `pointer-move`.
 
 - **One line:** a comment that starts with `unsafe` allows every rule on the line, and `unsafe(pointer-move,move-sp)` allows the named rules: `move r1,r0 || nop // unsafe(pointer-move): deliberate`.
 - **All of the source:** `asm --allow-unsafe-encodings`, or `assemble_unchecked` and `layout_unchecked` in the library.

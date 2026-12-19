@@ -39,9 +39,9 @@ enum Command {
         allow_unsafe_encodings: bool,
     },
     /// Encode a table of CLIW definitions: lines `KEY: DEFINITION`, as
-    /// docs/cliw.md, "Text form", writes them, with an index or a name as
-    /// the key.  Prints each key, the 96 bits, and the text that the bits
-    /// decode to
+    /// docs/src/content/docs/dev-guide/cliw.md, "Text form", writes them,
+    /// with an index or a name as the key.  Prints each key, the 96 bits,
+    /// and the text that the bits decode to
     Cliw {
         table: Option<PathBuf>,
         /// Print the syntax forms of the MAC and ALU sub-instructions

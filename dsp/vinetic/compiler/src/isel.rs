@@ -238,9 +238,9 @@ fn step32(b: Val) -> bool {
 }
 
 /// The three flags and the table of `loadce` for the negation of a
-/// branch condition (docs/semantics.md, "Conditions" and "Conditional
-/// execution"): bit `A << 2 | B << 1 | C` of the table is the flag's
-/// value.
+/// branch condition (docs/src/content/docs/dev-guide/carmel-semantics.md,
+/// "Conditions" and "Conditional execution"): bit `A << 2 | B << 1 | C` of
+/// the table is the flag's value.
 pub fn not_table(cond: &str) -> Option<(&'static str, &'static str, &'static str, i64)> {
     let (flags, holds) = match cond {
         "eq1" => (("Z1", "V1", "V1"), 0xf0),

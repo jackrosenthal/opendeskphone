@@ -128,7 +128,16 @@ export default defineConfig({
             "dev-guide/odp-smol",
             {
               label: "DSP firmware",
-              items: ["dev-guide/vinetic", "dev-guide/carmel-cc", "dev-guide/carmel", "dev-guide/dvf99-css"],
+              items: [
+                "dev-guide/vinetic",
+                "dev-guide/carmel-cc",
+                "dev-guide/carmel",
+                "dev-guide/carmel-semantics",
+                "dev-guide/cliw",
+                "dev-guide/cliw-defs",
+                "dev-guide/vinetic-tables",
+                "dev-guide/dvf99-css",
+              ],
             },
             "dev-guide/troubleshooting",
           ],

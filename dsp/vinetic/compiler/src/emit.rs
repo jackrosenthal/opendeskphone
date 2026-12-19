@@ -1025,8 +1025,9 @@ impl<'a> Placer<'a> {
     /// the last slot word, so the last slot takes a move of an immediate
     /// into a pointer or index register or a `changer`, which the next
     /// instruction sees, and the slot before it may write an accumulator
-    /// or memory, which the second word behind sees (docs/semantics.md,
-    /// "Latency" and "Delay slots").
+    /// or memory, which the second word behind sees
+    /// (docs/src/content/docs/dev-guide/carmel-semantics.md, "Latency" and
+    /// "Delay slots").
     fn slots(&self, seg: &[(usize, &'a Ins)], call: &Ins) -> Vec<usize> {
         // 2 for an instruction that the next one sees, 1 for one that the
         // second one behind sees.
@@ -1199,7 +1200,8 @@ impl<'a> Placer<'a> {
 /// with the effect of the two in sequence: both halves read registers
 /// and memory as the pair finds them, the odd half writes the second
 /// set of flags, and two memory words read in each half need two banks
-/// (docs/semantics.md, "Pairs").  The caller checks the flags.
+/// (docs/src/content/docs/dev-guide/carmel-semantics.md, "Pairs").  The
+/// caller checks the flags.
 fn parallel(even: &Ins, odd: &Ins) -> bool {
     if fixed(even) || fixed(odd) || !odd_half(odd) {
         return false;
@@ -1502,7 +1504,7 @@ fn place<'a>(
         // An instruction that nothing behind it in the segment waits for,
         // other than the compare of the branch, may run in the odd half
         // beside a branch, where it runs whether the branch goes or not
-        // (docs/semantics.md, "Pairs").
+        // (docs/src/content/docs/dev-guide/carmel-semantics.md, "Pairs").
         if let Some((bi, br)) = last
             && matches!(br.mn, "goto" | "gotoc")
             && p.short(bi, br)

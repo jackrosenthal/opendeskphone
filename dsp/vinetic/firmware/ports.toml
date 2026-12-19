@@ -347,7 +347,8 @@ words = ["cid_rx_state[*]"]
 addr = 0x2c4
 
 # The CLIW definitions that the mask ROM's reference lines run with this
-# download (docs/cliw-defs.md, "Users").  `fwbuild` takes them from
-# `cliw.txt`; the compiler's own definitions take free indices.
+# download (docs/src/content/docs/dev-guide/cliw-defs.md, "Users").
+# `fwbuild` takes them from `cliw.txt`; the compiler's own definitions take
+# free indices.
 [cliw]
 rom = "0x00-0x80, 0x86-0x88"

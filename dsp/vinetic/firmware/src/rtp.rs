@@ -279,7 +279,7 @@ pub unsafe extern "C" fn cod_cmd_chrtp_rx_sources(cmd: *mut u16) {
 
 /// The result of `exp a2h,a1` for a positive 32-bit value in the
 /// accumulator: the left shift that normalizes the value to 32 bits
-/// (docs/semantics.md, "Exponent").
+/// (docs/src/content/docs/dev-guide/carmel-semantics.md, "Exponent").
 fn exp(value: i32) -> u16 {
     (value ^ value >> 31).leading_zeros().wrapping_sub(1) as u16
 }
@@ -287,7 +287,8 @@ fn exp(value: i32) -> u16 {
 /// The low word of `a2` after `repeat 15` over `divsh btr,a2,a1l`, with
 /// `dividend` in `a2h`, 0 in `a2l`, and `divisor` in `a1l`: for a dividend
 /// below the divisor, the quotient of `dividend` times 0x8000 by
-/// `divisor` (docs/semantics.md, "Division step").
+/// `divisor` (docs/src/content/docs/dev-guide/carmel-semantics.md,
+/// "Division step").
 fn divsh15(dividend: u16, divisor: u16) -> u16 {
     let mut rest = dividend;
     let mut quotient = 0;

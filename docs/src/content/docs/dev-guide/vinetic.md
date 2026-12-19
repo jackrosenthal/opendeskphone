@@ -13,7 +13,6 @@ title: "VINETIC DSP firmware"
 | `crates/fwbuild/` | `fwbuild`, which builds the images |
 | `symbols/` | Names of the mask ROM's routines |
 | `bbd/` | Line coefficients (BBD files) by country |
-| [`docs/`](https://github.com/jackrosenthal/opendeskphone/tree/main/dsp/vinetic/docs) | The tables, the CLIW format, and the instruction semantics |
 
 ## Prerequisites
 
@@ -48,13 +47,13 @@ Each image is a run of records: a big-endian `u32` word count, a big-endian `u32
 - **Code:** carmel-cc compiles every exported function of the crate (`#[unsafe(no_mangle)]`) from 0xCA, behind the vector table.  The code must end below 0x8000, where downloaded code stops running.
 - **Vectors:** a vector of `ports.toml` jumps to the vector's ROM routine, and the others return.  The mask ROM enters the download through the vectors and the tables only.
 - **ROM tables:** the code pointer tables of `ports.toml`, the EOP table bases and entry counts from the places and lengths of those tables, and the data pointer tables from the blocks of `layout.toml`.
-- **Firmware tables:** the code pointer and memory tables of `layout.toml`, and the formula and public tables of `crates/tables` ([`docs/tables.md`](https://github.com/jackrosenthal/opendeskphone/blob/main/dsp/vinetic/docs/tables.md), "Generator").
+- **Firmware tables:** the code pointer and memory tables of `layout.toml`, and the formula and public tables of `crates/tables` ([Download tables](vinetic-tables.md#generator), "Generator").
 - **Memory check:** the list at 0x2C4 of the ranges that the ROM's idle loop sums: the code, the CLIW table, and the data tables.
 - **Image format:** the CRCs, and two zero words in front of the PRAM CRC, which the driver calls dummy words and the boot loader writes behind the last record.
 
 A target of a table is a Rust function, a ROM routine of `symbols/rom.sym`, or the address of a ROM routine.  The image leaves out data 0x5800–0x7FFF, which the chip serves from its data ROM.  `bindings.toml` names the registers of a ROM routine or of a Rust callback where they differ from the compiler's convention ([Bindings](carmel-cc.md#bindings)); code pointers are integers, e.g., a stage function returns `u32`.
 
-The CLIW table at program 0xE80000 holds the definitions that the codecs of the mask ROM run, by index ([`docs/cliw-defs.md`](https://github.com/jackrosenthal/opendeskphone/blob/main/dsp/vinetic/docs/cliw-defs.md)).  `fwbuild` writes the definitions of `cliw.txt`, and the definitions that the compiled loops reference at the indices that carmel-cc takes from the free ones, with `nop` between them, so that the image's trailer lands behind the last definition.  `[cliw]` of `ports.toml` lists the indices that the ROM runs, and the build fails while `cliw.txt` lacks one of them.  For example, the report ends with:
+The CLIW table at program 0xE80000 holds the definitions that the codecs of the mask ROM run, by index ([CLIW and BBD tables](cliw-defs.md)).  `fwbuild` writes the definitions of `cliw.txt`, and the definitions that the compiled loops reference at the indices that carmel-cc takes from the free ones, with `nop` between them, so that the image's trailer lands behind the last definition.  `[cliw]` of `ports.toml` lists the indices that the ROM runs, and the build fails while `cliw.txt` lacks one of them.  For example, the report ends with:
 
 ```text
 Code: 276 functions of 28828 addresses, and the runtime, at 0x00ca..0x7166; free below 0x8000: 3738 addresses.

@@ -1,5 +1,6 @@
 //! If-conversion: a short block that a conditional branch skips runs
-//! under `ifexe` in place of the branch (docs/semantics.md, "Conditional
+//! under `ifexe` in place of the branch
+//! (docs/src/content/docs/dev-guide/carmel-semantics.md, "Conditional
 //! execution").
 
 use crate::isel::not_table;

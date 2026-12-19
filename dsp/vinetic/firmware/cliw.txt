@@ -1,9 +1,10 @@
-# CLIW definitions, one `KEY: DEFINITION` per line (docs/cliw.md, "Text
-# form"): by index those that the mask ROM's reference lines run, and by
-# name (`lms`, `far_load`, `far_store`, `far_clear`, `peak`) those of the
-# compiler's loops.  A clean-room implementer writes them from the ROM's
-# reference sites, the loops' interfaces, and the public codec
-# specifications (docs/cliw-defs.md, "Clean table").
+# CLIW definitions, one `KEY: DEFINITION` per line
+# (docs/src/content/docs/dev-guide/cliw.md, "Text form"): by index those
+# that the mask ROM's reference lines run, and by name (`lms`, `far_load`,
+# `far_store`, `far_clear`, `peak`) those of the compiler's loops.  A
+# clean-room implementer writes them from the ROM's reference sites, the
+# loops' interfaces, and the public codec specifications
+# (docs/src/content/docs/dev-guide/cliw-defs.md, "Clean table").
 #
 # Each comment names the ROM reference lines of the index and what the
 # definition does there.

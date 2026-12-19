@@ -1,8 +1,9 @@
 //! `ecfg` regions: a `move ecfg,k` where the instructions that follow need
 //! another mode, in place of a switch around each instruction that needs
-//! one (docs/semantics.md, "Modes").  Each block starts in a mode that
-//! every branch to the block and the block before it leave, chosen for
-//! the fewest switches, weighted by loop depth.
+//! one (docs/src/content/docs/dev-guide/carmel-semantics.md, "Modes").
+//! Each block starts in a mode that every branch to the block and the
+//! block before it leave, chosen for the fewest switches, weighted by loop
+//! depth.
 
 use crate::mir::{Func, Ins, Mem, Op, Reg};
 use std::collections::HashMap;

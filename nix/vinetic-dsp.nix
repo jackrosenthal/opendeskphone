@@ -33,7 +33,6 @@ stdenv.mkDerivation {
         (lib.fileset.maybeMissing (dir + "/target"))
         (lib.fileset.maybeMissing (dir + "/firmware/target"))
         (dir + "/bbd")
-        (dir + "/docs")
       ]
     );
   };

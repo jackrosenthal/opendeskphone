@@ -349,7 +349,8 @@ name = "__carmel_call_sig_stage"
 args = ["r0", "r4", "r1", "r5", "a0l", "r2", "r3", "r6", "r7", "a3l"]
 
 # ROM 0xE2DE returns with ccfg1 in full mode, as do g723_encode and
-# fax_demod_run (docs/semantics.md, "Conditional execution").
+# fax_demod_run (docs/src/content/docs/dev-guide/carmel-semantics.md,
+# "Conditional execution").
 [[function]]
 name = "pkt_inbox_find"
 ccfg1_full = true

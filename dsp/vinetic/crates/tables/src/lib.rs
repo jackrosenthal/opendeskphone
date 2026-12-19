@@ -1,7 +1,8 @@
 //! The formula and public blocks of the DRAM download image
-//! (`docs/tables.md`) that the download must carry.  The chip serves page
-//! 0 of 0x5800 to 0x7FFF, which holds the constant tables, from its data
-//! ROM ([`ROM`]), so no block there is generated.
+//! (`docs/src/content/docs/dev-guide/vinetic-tables.md`) that the download
+//! must carry.  The chip serves page 0 of 0x5800 to 0x7FFF, which holds
+//! the constant tables, from its data ROM ([`ROM`]), so no block there is
+//! generated.
 //!
 //! The CRC trailer, a formula block too, covers the whole image; see
 //! [`TRAILER`].

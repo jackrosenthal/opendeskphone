@@ -1,4 +1,6 @@
-# CLIW definitions
+---
+title: "CLIW definitions"
+---
 
 A CLIW definition is the 96-bit entry of the CLIW memory that a CLIW
 reference line selects.  The entry holds six sub-instructions that run in

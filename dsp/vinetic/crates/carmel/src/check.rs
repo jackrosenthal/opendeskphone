@@ -1,5 +1,6 @@
 //! Encodings that the assembler accepts and the chip executes differently
-//! from what the text says; see "Encodings to avoid" in docs/semantics.md.
+//! from what the text says; see "Encodings to avoid" in
+//! docs/src/content/docs/dev-guide/carmel-semantics.md.
 
 use std::fmt;
 
@@ -107,7 +108,8 @@ impl fmt::Display for Finding {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "line {}: unsafe encoding ({}): {}; see \"Encodings to avoid\" in docs/semantics.md",
+            "line {}: unsafe encoding ({}): {}; see \"Encodings to avoid\" in \
+             docs/src/content/docs/dev-guide/carmel-semantics.md",
             self.line,
             self.rule.name(),
             self.rule.effect()

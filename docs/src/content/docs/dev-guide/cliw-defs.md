@@ -1,4 +1,6 @@
-# CLIW and BBD tables
+---
+title: "CLIW and BBD tables"
+---
 
 Two parts of the data that the firmware and its host need: the CLIW
 table of the download, and the BBD coefficient file that the analog line
@@ -8,7 +10,7 @@ format, and the routines that read it.
 ## CLIW table
 
 A CLIW definition is a 96-bit word of six sub-instructions that a CLIW
-reference line runs in one cycle ([cliw.md](cliw.md) has the format and
+reference line runs in one cycle ([CLIW definitions](cliw.md) has the format and
 the decoder).  The table is the run of definitions that the download
 writes into the CLIW memory; the mask ROM's DSP kernels use the
 definitions by index.  For example, the ROM's G.726, G.729, G.723.1, and
@@ -31,7 +33,7 @@ lie in 64 ROM routines, taken as the code from one call target to the
 next, and the call graph from the codec entry points assigns each
 routine to a module.  The CLIW loops of carmel-cc (`compiler/dsp`) use
 definitions of their own, which the compiler places at free indices
-([carmel-cc](../../../docs/src/content/docs/dev-guide/carmel-cc.md#multiply-accumulate-loops)).
+([carmel-cc](carmel-cc.md#multiply-accumulate-loops)).
 
 | Module | Entry points | Routines | Definitions | ROM lines |
 |---|---|---|---|---|
@@ -234,7 +236,7 @@ execution computes, as the host models of `compiler/dsp` state it;
 carmel-cc gives them free indices.  A loop whose definition `cliw.txt`
 lacks does not compile.  `fwbuild` builds the table from `cliw.txt` and
 the compiler's definitions
-([VINETIC DSP firmware](../../../docs/src/content/docs/dev-guide/vinetic.md#firmware)).
+([VINETIC DSP firmware](vinetic.md#firmware)).
 
 ## BBD coefficient file
 

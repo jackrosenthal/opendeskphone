@@ -1,9 +1,11 @@
-# Download tables
+---
+title: "Download tables"
+---
 
 The data words of the DRAM download image: where each table lies, how
 the mask ROM and the firmware read the table, and where the values come
 from.  The CLIW table and the BBD coefficient file are in
-[cliw-defs.md](cliw-defs.md).
+[CLIW and BBD tables](cliw-defs.md).
 
 ## Terms
 
@@ -84,7 +86,7 @@ the first of each pair on data page 2), 0x294 (4), 0x298 (4), 0x29C (8),
 ## Constant block
 
 On data page 0, the running EDSP reads 0x5800–0x7FFF from the chip's
-data ROM, which ignores the EDSP's writes ([semantics.md](semantics.md),
+data ROM, which ignores the EDSP's writes ([Carmel instruction semantics](carmel-semantics.md#data-pages),
 "Data pages").  The ROM holds the constant tables of the ROM's codecs,
 the LEC, the caller ID and DTMF receivers, the ring generator, the line
 DC control, and the analog register script, so the image leaves the
@@ -116,7 +118,7 @@ data and have no entry.
 
 `crates/tables` generates the formula and public blocks, and `fwbuild`
 writes them into the image
-([VINETIC DSP firmware](../../../docs/src/content/docs/dev-guide/vinetic.md#firmware)).  The records
+([VINETIC DSP firmware](vinetic.md#firmware)).  The records
 carry their addresses, and `fwbuild` computes the trailer over the words
 that the image holds.
 

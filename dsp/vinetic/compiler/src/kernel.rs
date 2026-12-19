@@ -1,7 +1,8 @@
 //! Multiply-accumulate loops: declared functions whose calls compile to a
 //! fixed sequence over fixed registers, and the CLIW definitions that the
-//! sequences reference.  Each sequence follows from docs/semantics.md and
-//! docs/cliw.md.
+//! sequences reference.  Each sequence follows from
+//! docs/src/content/docs/dev-guide/carmel-semantics.md and
+//! docs/src/content/docs/dev-guide/cliw.md.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
@@ -11,8 +12,8 @@ use anyhow::{Result, bail, ensure};
 use carmel::grammar::CliwRef;
 
 /// A CLIW definition that the loops reference, by its name in the table
-/// that `--cliw` names (docs/cliw.md, "Text form").  A loop whose
-/// definition the table lacks does not compile.
+/// that `--cliw` names (docs/src/content/docs/dev-guide/cliw.md, "Text
+/// form").  A loop whose definition the table lacks does not compile.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Def {
     /// One tap of `lms81`.
@@ -42,8 +43,8 @@ static INDICES: OnceLock<Vec<usize>> = OnceLock::new();
 static TABLE: OnceLock<BTreeMap<String, u128>> = OnceLock::new();
 
 /// The CLIW indices that the download leaves free by default: those that
-/// no reference line of the mask ROM runs (docs/cliw-defs.md, "Runnable
-/// lines").
+/// no reference line of the mask ROM runs
+/// (docs/src/content/docs/dev-guide/cliw-defs.md, "Runnable lines").
 pub const FREE: &str = "0x81-0x85,0x89-0xff";
 
 /// Gives the definitions the first indices of `free`.
@@ -282,7 +283,7 @@ const CLEAR_CLOBBERS: &[Reg] = &[A(0), A(1), A(3), A(4), A(5), R4, R5];
 /// reads and writes of `*ma1` and `*ma2`.  Pointer modes: 2 `rN++`, 3
 /// `rN--`, 6 no pointer, 7 `(long*)` for the next pointer; the register
 /// counts within the bank that the selector gives the pointer
-/// (docs/cliw.md, "What the reference line adds").
+/// (docs/src/content/docs/dev-guide/cliw.md, "What the reference line adds").
 fn reference(def: Def, select: u8, pointers: [(u8, u8); 4]) -> String {
     let mut r = CliwRef {
         index: def.index(),

@@ -1,4 +1,6 @@
-# Carmel instruction semantics
+---
+title: "Carmel instruction semantics"
+---
 
 What the instructions do on the VINETIC-2ATA (PEB 3342 V2.2), observed by
 running test programs on the chip.  (compiler) marks behavior that
@@ -467,7 +469,7 @@ sampled early; see Latency.  The firmware runs in static mode outside
   with `ccfg1` in full mode, runs its first `loadce1` on the wrong flag
   and refuses every RFC 4733 packet by its length check.  Compiled code
   therefore runs `loadce1 static` where `ccfg1` may be in full mode
-  ([carmel-cc](../../../docs/src/content/docs/dev-guide/carmel-cc.md#generated-code), "Full mode").
+  ([carmel-cc](carmel-cc.md#generated-code), "Full mode").
 
 ## Interrupts
 
@@ -583,7 +585,7 @@ the jitter buffer's frames, 1 in two other places, and 0 elsewhere.
   to 0x7FFF, which holds the constant tables, ignores the EDSP's writes.
   The range is a data ROM: after a download that wrote other words there,
   which a read through the boot loader returns, the running EDSP reads the
-  ROM's words of every table ([tables.md](tables.md), "Constant block").
+  ROM's words of every table ([Download tables](vinetic-tables.md#constant-block), "Constant block").
   0x5000, 0x57F0, and 0x57FE kept no word written on either page.
   Sums of 64 words were equal between the pages at 0x3000, 0x5000,
   0x6000, 0x6800, 0x7000, 0x8000, 0xA000, 0xC000, and 0xF000 and differed

@@ -759,7 +759,8 @@ fn allowed(comment: &str) -> Option<Vec<&str>> {
 /// segments into download images.
 ///
 /// An encoding that the chip executes differently from its text is an
-/// error; see "Encodings to avoid" in docs/semantics.md.  A comment that
+/// error; see "Encodings to avoid" in
+/// docs/src/content/docs/dev-guide/carmel-semantics.md.  A comment that
 /// starts with `unsafe` or `unsafe(rule,...)` allows the line's encodings.
 pub fn layout(text: &str) -> Result<Layout, AsmError> {
     assemble_lines(text, true)

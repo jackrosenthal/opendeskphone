@@ -233,11 +233,12 @@ fn within(inner: Reg, outer: Reg) -> bool {
 }
 
 /// A call that a branch skips becomes a conditional call, which saves a
-/// transfer (docs/semantics.md, "Delay slots"): `setter; gotoc c,L; moves;
-/// call f; L:` turns into `moves; setter; callc !c,f`.  The moves then run
-/// on both paths, so they may write only registers that the call changes,
-/// which nothing behind the call reads, and no memory; they keep away
-/// from what the setter reads and writes.
+/// transfer (docs/src/content/docs/dev-guide/carmel-semantics.md, "Delay
+/// slots"): `setter; gotoc c,L; moves; call f; L:` turns into `moves;
+/// setter; callc !c,f`.  The moves then run on both paths, so they may
+/// write only registers that the call changes, which nothing behind the
+/// call reads, and no memory; they keep away from what the setter reads
+/// and writes.
 fn conditional_calls(f: &mut Func) {
     for bi in 0..f.blocks.len() {
         let next = f.blocks.get(bi + 1).map(|b| b.label.clone());
@@ -431,7 +432,7 @@ fn dead_slots(f: &mut Func) {
 /// right behind a conditional branch, whose next instructions wait for
 /// the load, goes in front of the branch where the register is dead at
 /// the branch's target: the branch gives the load its distance
-/// (docs/semantics.md, "Latency").
+/// (docs/src/content/docs/dev-guide/carmel-semantics.md, "Latency").
 fn hoist_pointer_loads(f: &mut Func) {
     let live = crate::regalloc::live_units(f);
     let index: HashMap<String, usize> = f
@@ -565,8 +566,9 @@ fn post_increments(f: &mut Func) {
 /// block behind the branch moves behind the branch, which then skips the
 /// block: `A: gotoc c,B; C: ...; B: ...; goto C` becomes `A: gotoc !c,C;
 /// B: ...; C: ...`.  A conditional branch takes about the same time
-/// taken or not (docs/semantics.md, "Delay slots"), so the block's run
-/// loses the jump, and the skip costs what the branch did.
+/// taken or not (docs/src/content/docs/dev-guide/carmel-semantics.md,
+/// "Delay slots"), so the block's run loses the jump, and the skip costs
+/// what the branch did.
 fn triangles(f: &mut Func) {
     // `bkrep` repeats the words up to a label, which a move could change.
     if f.blocks

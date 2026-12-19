@@ -262,7 +262,8 @@ pub extern "C" fn fax_slot_is_mine(channel: u16) -> u16 {
 
 /// The bytes of a level of the host at the standard's bit
 /// rate, rounded up: the level times the rate table's entry over 4096,
-/// both signed.  A level counts 0.625 ms (docs/tables.md, "Memory layout
+/// both signed.  A level counts 0.625 ms
+/// (docs/src/content/docs/dev-guide/vinetic-tables.md, "Memory layout
 /// tables").  The standards without data, silence and the tones CNG (10)
 /// and CED (11), take no bytes.
 #[unsafe(no_mangle)]
@@ -639,7 +640,8 @@ fn scale(sample: u16, gain: u16) -> u16 {
 }
 
 /// The next place in a ring of `len` words at `base`, as an update of a
-/// ring pointer gives (docs/semantics.md, "Modulo addressing").
+/// ring pointer gives (docs/src/content/docs/dev-guide/carmel-semantics.md,
+/// "Modulo addressing").
 fn ring_next(at: u16, base: u16, len: u16) -> u16 {
     let next = at.wrapping_add(1);
     if next.wrapping_sub(base) >= len && next > base {

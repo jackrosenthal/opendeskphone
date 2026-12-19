@@ -8,7 +8,8 @@
 //! and an accumulator is 40 bits wide and wraps.  An accumulator lives in
 //! an `i64` that holds the 40-bit value sign-extended; a function reads
 //! the low 40 bits.  A tap or coefficient array and a sample array must lie
-//! in different memory banks of the chip (docs/semantics.md, "Pairs").
+//! in different memory banks of the chip
+//! (docs/src/content/docs/dev-guide/carmel-semantics.md, "Pairs").
 
 #![no_std]
 
@@ -524,9 +525,10 @@ pub fn abs_sat(x: i16) -> i16 {
 /// `x` shifted left by `n`, or right for a negative `n`: `shifta` with
 /// `ecfg` 4, whose left shift saturates the 40-bit result to 32 bits.  The
 /// count is the low seven bits of `n`, signed, limited to 40 either way, as
-/// a count from a register is (docs/semantics.md, "Shifts").  Bits that
-/// pass bit 39 are lost first: 1 shifted by 39 gives `i32::MIN`, and by 40
-/// gives 0.
+/// a count from a register is
+/// (docs/src/content/docs/dev-guide/carmel-semantics.md, "Shifts").  Bits
+/// that pass bit 39 are lost first: 1 shifted by 39 gives `i32::MIN`, and
+/// by 40 gives 0.
 #[inline(always)]
 pub fn shift_sat(x: i32, n: i16) -> i32 {
     #[cfg(target_arch = "msp430")]
@@ -590,7 +592,9 @@ pub unsafe fn peak85(
     }
 }
 
-/// The arithmetic of the chip, from docs/semantics.md and docs/cliw.md.
+/// The arithmetic of the chip, from
+/// docs/src/content/docs/dev-guide/carmel-semantics.md and
+/// docs/src/content/docs/dev-guide/cliw.md.
 #[cfg(not(target_arch = "msp430"))]
 mod model {
     use super::Ring;

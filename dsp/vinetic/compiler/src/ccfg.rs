@@ -1,6 +1,7 @@
-//! `ccfg1` out of full mode before conditional code (docs/semantics.md,
-//! "Conditional execution"): a unit with `ifexe` runs `loadce1 static`
-//! where `ccfg1` may be in full mode, on entry and behind calls.
+//! `ccfg1` out of full mode before conditional code
+//! (docs/src/content/docs/dev-guide/carmel-semantics.md, "Conditional
+//! execution"): a unit with `ifexe` runs `loadce1 static` where `ccfg1`
+//! may be in full mode, on entry and behind calls.
 
 use crate::emit::{Item, Unit};
 use crate::mir::{Ins, Op};
