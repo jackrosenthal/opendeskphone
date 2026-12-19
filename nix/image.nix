@@ -468,9 +468,8 @@ let
         ''
       ) models;
     kernelImages = uImages kernelEdgeB (model: _: "kernel-${model}-${version}.uimage");
-    # The recovery image, for the `recovery` partition, and under the name
-    # the loader's XMODEM boot is given, such as `3_4_0_B10_recovery.uimage`.
-    recoveryImages = uImages kernelEdgeBRecovery (_: name: "${wireVersion}_${name}_recovery.uimage");
+    # The recovery image, for the `recovery` partition or an XMODEM boot.
+    recoveryImages = uImages kernelEdgeBRecovery (model: _: "recovery-${model}-${version}.uimage");
 
     packages = lib.mapAttrs (
       model: name:

@@ -11,10 +11,9 @@
 #   opendeskphone-image    host tool: EFF, OTA, kernel image, rootfs
 #   asterisk-modules       Asterisk with res_open_dpma, for the tests (x86-64)
 #   all                    everything a release ships, in one directory:
-#                          every EFF, the Edge B OTA packages, recovery
-#                          images, loader package, and migration program,
-#                          every smol-<model>, and the Wi-Fi adapter's
-#                          firmware
+#                          every EFF, the Edge B OTA packages, loader
+#                          package, and migration program, every
+#                          smol-<model>, and the Wi-Fi adapter's firmware
 #
 # The D40 thru D70:
 #   kernel-bcmring         zImage, DTBs, modules
@@ -397,7 +396,6 @@ in
         wifiAdapter
       ]
       ++ lib.attrValues image.edgeB.packages
-      ++ lib.attrValues image.edgeB.recoveryImages
       ++ [
         image.edgeB.migrate
         image.edgeB.loader
