@@ -10,8 +10,8 @@
 //! | Step | Action | If power is cut |
 //! | --- | --- | --- |
 //! | 1 | Check the manifest: the model, every target, every size, and `min_loader`, against the package's loader when it carries one; from a slot, refuse while `odp_slot` is on trial; settle block 0 under a remaining `return` or `flip` record, and refuse unless the boot code loads a loader copy; from recovery or an XMODEM boot, attach `ubi`, formatting it unless it holds the layout's volumes | The running slot boots; the `flip` repair finishes a cut write of block 0 |
-//! | 2 | Pick slot t; save `odp_<t>=` | The running slot boots |
-//! | 3 | Write the kernel to `kernel_t`, the root file system to volume `rootfs_t` in one volume update, and `recovery` from a confirmed slot when its bytes differ; check the package's loader against mtd0 unless the boot code loads it already | The running slot boots |
+//! | 2 | Pick slot t | The running slot boots |
+//! | 3 | Check each image as it arrives.  Before the first write to `kernel_t` or `rootfs_t`, save `odp_<t>=`.  Write the kernel to `kernel_t`, the root file system to volume `rootfs_t` in one volume update, and `recovery` from a confirmed slot when its bytes differ; check the package's loader against mtd0 unless the boot code loads it already | The running slot boots |
 //! | 4 | Read each image back and compare its SHA-256 | The running slot boots |
 //! | 5 | Write the package's loader into the copy not in use, and switch copies ([`write_loader`]) | The running slot boots, under the old or the new loader |
 //! | 6 | Save `odp_<t>=<version>`, `odp_slot=t`, `upgrade_available=1`, and `bootcount=0` | Slot t boots on trial |

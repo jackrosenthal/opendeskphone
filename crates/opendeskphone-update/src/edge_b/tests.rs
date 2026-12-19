@@ -274,6 +274,15 @@ fn refusals_leave_the_flash_alone() {
             ),
             "layout",
         ),
+        (
+            "a kernel that is not a uImage",
+            package(
+                &["B10"],
+                None,
+                &[input("k", partition("kernel", true), &[0x55; 4096]), r()],
+            ),
+            "image",
+        ),
     ];
     for (what, pkg, kind) in cases {
         let mut nand = phone();

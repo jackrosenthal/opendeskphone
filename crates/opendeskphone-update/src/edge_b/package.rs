@@ -126,6 +126,7 @@ pub(crate) fn read(
         failure: None,
         plan: None,
         slot: None,
+        claimed: false,
         recovery: false,
         written: Vec::new(),
         loader: None,
@@ -403,6 +404,8 @@ struct Install<'a, 'p> {
     failure: Option<UpdateError>,
     plan: Option<Plan>,
     slot: Option<Slot>,
+    /// Whether the boot state marks the slot invalid.
+    claimed: bool,
     /// Recovery has one copy, so only a confirmed slot, which still boots
     /// should the write be cut, rewrites it.
     recovery: bool,
@@ -454,8 +457,7 @@ impl Install<'_, '_> {
             // The settle can save the boot state.
             state = BootState::open(self.mtd)?;
         }
-        let mut env = state.env();
-        self.recovery = self.running.confirmed(&env);
+        self.recovery = self.running.confirmed(&state.env());
         for image in &m.images {
             let (name, size) = (image.entry.as_str(), image.size);
             let room = match role(image)? {
@@ -477,12 +479,21 @@ impl Install<'_, '_> {
             plan.version,
             slot.name()
         );
-        if self.write {
-            policy::invalidate(&mut env, slot);
-            state.save(&env)?;
-        }
         self.slot = Some(slot);
         self.plan = Some(plan);
+        Ok(())
+    }
+
+    /// Marks the slot invalid before its first write, so that a package
+    /// refused before then leaves the slot as it was.
+    fn claim(&mut self) -> Result<()> {
+        if !self.claimed {
+            let mut state = BootState::open(self.mtd)?;
+            let mut env = state.env();
+            policy::invalidate(&mut env, self.slot.expect("checked"));
+            state.save(&env)?;
+            self.claimed = true;
+        }
         Ok(())
     }
 
@@ -558,6 +569,9 @@ impl Install<'_, '_> {
             }
             _ => RECOVERY.name,
         };
+        if role == Role::Kernel {
+            self.claim()?;
+        }
         let mut part = self.mtd.open(name)?;
         let phase = &mut *self.phase;
         phase(UpdatePhase::Erasing { percent: 0 });
@@ -589,6 +603,7 @@ impl Install<'_, '_> {
     }
 
     fn write_volume(&mut self, image: &Image, data: &mut ImageReader<'_>) -> Result<()> {
+        self.claim()?;
         let name = rootfs(self.slot.expect("checked")).name;
         let mut vol = self.mtd.ubi_volume(name)?;
         (self.phase)(UpdatePhase::WritingRootfs { percent: 0 });
