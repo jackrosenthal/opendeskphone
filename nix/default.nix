@@ -76,9 +76,6 @@
 #                          Edge B OTA packages, recovery images, loader
 #                          package, and migration program, and every
 #                          smol-<board>
-#   ci-cache-roots         the EFFs of the D40 thru D70, every
-#                          smol-<board>, and every loader: with the checks,
-#                          the outputs whose build closures CI's cache keeps
 {
   pkgs,
   lib,
@@ -396,9 +393,6 @@ in
         image.edgeB.loader
       ]
       ++ lib.attrValues smol
-    );
-    ci-cache-roots = farm "ci-cache-roots" (
-      lib.attrValues image.effs ++ lib.attrValues smol ++ lib.attrValues boot
     );
     default = image.effs.d60;
     inherit web;

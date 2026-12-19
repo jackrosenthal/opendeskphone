@@ -402,7 +402,7 @@ jobs:
           # shellcheck disable=SC2016 # the ${n} is Nix's
           checks="$(nix eval --raw .#checks.x86_64-linux --apply 'c: builtins.concatStringsSep " " (map (n: ".#checks.x86_64-linux.${n}") (builtins.attrNames c))')"
           # shellcheck disable=SC2086 # one argument per check
-          echo "key=nix-store-$(.github/actions/nix-build/store.sh prune "$RUNNER_TEMP/nix/cache" .#ci-cache-roots $checks)" >> "$GITHUB_OUTPUT"
+          echo "key=nix-store-$(.github/actions/nix-build/store.sh prune "$RUNNER_TEMP/nix/cache" .#all $checks)" >> "$GITHUB_OUTPUT"
           du --summarize --human-readable "$RUNNER_TEMP/nix/cache"
 
       - if: steps.joined.outputs.key != steps.nix.outputs.cache-key
