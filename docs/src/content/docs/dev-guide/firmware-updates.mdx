@@ -114,7 +114,7 @@ The Edge B10, B20, and B30 have two slots, A and B, which the web interface show
 | A | `kernel_a` | UBI volume `rootfs_a` |
 | B | `kernel_b` | UBI volume `rootfs_b` |
 
-The boot loader, [`edge-b-boot0`](edge-b-loader.md), picks the slot from the boot state in the `bootenv` partition: a U-Boot redundant environment that `fw_printenv` reads.  Edge B firmware comes as an OTA package, a zip such as `3_4_0_B10_firmware.zip`, which the web interface and `dphone update install` take in place of an `.eff` file.
+The boot loader, [`edge-b-boot0`](edge-b-loader.md), picks the slot from the boot state in the `bootenv` partition: a U-Boot redundant environment that `fw_printenv` reads.  Edge B firmware comes as an OTA package, a zip such as `3_4_1_B10_firmware.zip`, which the web interface and `dphone update install` take in place of an `.eff` file.
 
 An installation from a slot writes the slot not running; from the recovery system, the slot other than the last confirmed one.  The updater marks the slot invalid, writes and reads back the kernel and root file system, then sets `odp_slot` to the slot with `upgrade_available=1`.  The updater refuses a package that needs a newer boot loader, any package while a slot is on trial, and a package for another model unless the upload allows another model.
 
@@ -123,7 +123,7 @@ An installation from a slot writes the slot not running; from the recovery syste
 - **A failing trial boot restarts.**  Five failures of the main role within one trial boot, or no healthy main role within 300 seconds, restart the phone, and the boot loader counts the boot.
 - **The recovery image changes only from a confirmed slot.**  A package's `recovery.uimage` replaces the `recovery` partition only when the running slot is confirmed and the bytes differ, so a cut write leaves a bootable slot.
 
-A loader package, such as `3_4_0_EDGE_B_loader.zip`, replaces `edge-b-boot0` in NAND block 0.  A release carries the loader only as a loader package.  The updater writes the loader only from a confirmed slot, and writes the previous block 0 back when the new block does not read back.  `dphone update install` refuses loader packages; the web interface installs them through the main role, which feeds the watchdog just before the erase.
+A loader package, such as `3_4_1_EDGE_B_loader.zip`, replaces `edge-b-boot0` in NAND block 0.  A release carries the loader only as a loader package.  The updater writes the loader only from a confirmed slot, and writes the previous block 0 back when the new block does not read back.  `dphone update install` refuses loader packages; the web interface installs them through the main role, which feeds the watchdog just before the erase.
 
 `dphone update status` shows the slot running, each slot's version and whether its kernel passes the boot loader's checks, and what the boot loader starts next.  The bank commands, `switch-bank`, `abandon`, `arm-trial`, and `write-userdata`, refuse to run on an Edge B.
 

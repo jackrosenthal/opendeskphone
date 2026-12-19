@@ -63,7 +63,7 @@ enum Capability {
 
 message SystemInfo {
   Model model = 1;
-  // "3.4.0"
+  // "3.4.1"
   string version = 2;
   SystemPhase phase = 3;
   string mac = 4;
@@ -88,7 +88,7 @@ message SystemInfo {
   bool recovery_image = 20;
   // The suffixes of the firmware files that uploads take, as a file input's
   // `accept` list: ".eff", ".bin" as in "ht502fw.bin", or ".zip,.fw" as in
-  // "3_4_0_B10_firmware.zip" and the stock "poly_EdgeB-1-1-0-6823.fw".
+  // "3_4_1_B10_firmware.zip" and the stock "poly_EdgeB-1-1-0-6823.fw".
   string firmware_suffix = 21;
   // The part of mem_total_kib that is free for use; zero when the firmware
   // does not report it.

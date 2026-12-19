@@ -242,14 +242,14 @@ dependencies = [
 
 [[package]]
 name = "dpma-bytes"
-version = "3.4.0"
+version = "3.4.1"
 dependencies = [
  "bstr",
 ]
 
 [[package]]
 name = "dpma-proto"
-version = "3.4.0"
+version = "3.4.1"
 dependencies = [
  "aes",
  "base64",
@@ -555,7 +555,7 @@ dependencies = [
 
 [[package]]
 name = "odp-boot0"
-version = "3.4.0"
+version = "3.4.1"
 dependencies = [
  "crc",
  "embedded-alloc",
@@ -566,7 +566,7 @@ dependencies = [
 
 [[package]]
 name = "odp-edge-b-boot"
-version = "3.4.0"
+version = "3.4.1"
 dependencies = [
  "crc",
  "odp-boot0",
@@ -620,7 +620,7 @@ dependencies = [
 
 [[package]]
 name = "odp-smol-image"
-version = "3.4.0"
+version = "3.4.1"
 dependencies = [
  "crc",
  "embedded-storage",
@@ -635,11 +635,11 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "opendeskphone-ctrl"
-version = "3.4.0"
+version = "3.4.1"
 
 [[package]]
 name = "opendeskphone-ht5xx-image"
-version = "3.4.0"
+version = "3.4.1"
 dependencies = [
  "crc",
  "dpma-proto",

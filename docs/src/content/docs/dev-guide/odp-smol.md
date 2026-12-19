@@ -46,14 +46,14 @@ When no slot is bootable, or the chosen slot does not load, boot0 checks the gol
 On the console, boot0 prints a banner with the version, and the slot or image that boot0 starts, e.g., without a bootable slot:
 
 ```text
-odp boot0 3.4.0
+odp boot0 3.4.1
 no bootable slot
 loading ADM5120 Linux Kernel(2.4.31)
 1830912 bytes at 0x80002000 in 1274 ms
 starting 0x80192040 at 1351 ms
 ```
 
-Before a slot, boot0 prints the slot, e.g., `slot A, version 3.4.0, seq 1`, in place of the `no bootable slot` and `loading` lines.
+Before a slot, boot0 prints the slot, e.g., `slot A, version 3.4.1, seq 1`, in place of the `no bootable slot` and `loading` lines.
 
 The boot sector image is the `.reset`, `.text`, `.rodata`, and `.data` sections of the ELF, at most 64 KiB.  Offset 0x10 holds an identification block of three little-endian words: `ODP0`, the odp-smol version (`major << 24 | minor << 16 | patch << 8`), and the image length.  The banner prints the version from the identification block, so the version word is the only part of the image that a new version alone changes, and the application's comparison of the installed boot0 with the boot0 that the application carries (see [Updates](#updates)) leaves the word out.
 

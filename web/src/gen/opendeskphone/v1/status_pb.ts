@@ -34,7 +34,7 @@ export type SystemInfo = Message<"opendeskphone.v1.SystemInfo"> & {
   model: Model;
 
   /**
-   * "3.4.0"
+   * "3.4.1"
    *
    * @generated from field: string version = 2;
    */
@@ -136,7 +136,7 @@ export type SystemInfo = Message<"opendeskphone.v1.SystemInfo"> & {
   /**
    * The suffixes of the firmware files that uploads take, as a file input's
    * `accept` list: ".eff", ".bin" as in "ht502fw.bin", or ".zip,.fw" as in
-   * "3_4_0_B10_firmware.zip" and the stock "poly_EdgeB-1-1-0-6823.fw".
+   * "3_4_1_B10_firmware.zip" and the stock "poly_EdgeB-1-1-0-6823.fw".
    *
    * @generated from field: string firmware_suffix = 21;
    */

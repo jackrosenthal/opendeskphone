@@ -24,7 +24,7 @@ pub enum EdgeBCmd {
         /// B10, B20, or B30
         #[arg(long, value_parser = model)]
         model: &'static str,
-        /// a.b.c, e.g., 3.4.0: goes into the image's name
+        /// a.b.c, e.g., 3.4.1: goes into the image's name
         #[arg(long)]
         version: String,
         #[arg(long)]

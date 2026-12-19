@@ -41,7 +41,7 @@ On Asterisk, phones can be provisioned over DPMA.  Open Desk Phone includes an [
 
 ## Install
 
-Download the installer for your computer from [Releases](https://github.com/jackrosenthal/opendeskphone/releases), e.g., `3_4_0_odp-installer_linux-x86_64`, and run it on a computer on the devices' network.  The installer finds the devices, and installs Open Desk Phone on the ones you select.  See [Installer](https://opendeskphone.org/installer/).
+Download the installer for your computer from [Releases](https://github.com/jackrosenthal/opendeskphone/releases), e.g., `3_4_1_odp-installer_linux-x86_64`, and run it on a computer on the devices' network.  The installer finds the devices, and installs Open Desk Phone on the ones you select.  See [Installer](https://opendeskphone.org/installer/).
 
 <p align="center">
   <img alt="The installer's table: a stock HT502, a stock B10 that needs a password, and a stock D65 with the default password" src="docs/src/content/docs/assets/installer/devices.png">
@@ -73,7 +73,7 @@ Phones install Open Desk Phone when they fetch the new configuration.  A D80 on 
 
 ### Poly Edge B series
 
-The Edge B series installs Open Desk Phone only with the installer, which downloads `<version>_<model>_firmware.zip` for the model, e.g., `3_4_0_B10_firmware.zip`, with `<version>_EDGE_B_migrate` and `<version>_EDGE_B_loader.zip`.  See [Edge B series installation](https://opendeskphone.org/#edge-b-series-installation).
+The Edge B series installs Open Desk Phone only with the installer, which downloads `<version>_<model>_firmware.zip` for the model, e.g., `3_4_1_B10_firmware.zip`, with `<version>_EDGE_B_migrate` and `<version>_EDGE_B_loader.zip`.  See [Edge B series installation](https://opendeskphone.org/#edge-b-series-installation).
 
 To go back to stock firmware, upload Poly's firmware file for the model on the **System** page of the phone's web interface.
 
@@ -87,7 +87,7 @@ To provision ATAs, use [Open DPMA](#open-dpma); the original DPMA module does no
 [fw-ht502]
 type=firmware
 model=HT502
-version=3.4.0
+version=3.4.1
 file=ht502fw.bin
 
 [lobby-ata]
