@@ -22,6 +22,7 @@ use crate::family::{
 };
 use crate::image::Image;
 use crate::model::Model;
+use crate::neighbors;
 
 pub struct DigiumStock;
 
@@ -69,7 +70,8 @@ impl Stock {
                 .unwrap_or_default(),
             firmware: Firmware::Stock,
             version: self.version.map(|v| v.replace('_', ".")),
-            mac: None,
+            // The stock CGIs leave out the MAC address, even behind the login.
+            mac: neighbors::mac_of(self.address).map(|m| m.to_string()),
             hostname: None,
             blocked: None,
             warning: provisioned.then(|| PROVISIONED.into()),
