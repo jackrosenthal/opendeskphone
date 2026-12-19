@@ -1,0 +1,27 @@
+# Installs rustup first where the runner has none.
+name: Rust
+description: Install a Rust toolchain with rustup and make it the default
+
+inputs:
+  toolchain:
+    description: The toolchain
+    default: '1.100'
+  components:
+    description: Components beyond the minimal profile, separated by commas
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        if ! command -v rustup > /dev/null; then
+          curl --proto '=https' -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.cargo/bin:$PATH"
+        fi
+        rustup toolchain install "$TOOLCHAIN" --profile minimal ${COMPONENTS:+--component "$COMPONENTS"}
+        rustup default "$TOOLCHAIN"
+      env:
+        TOOLCHAIN: ${{ inputs.toolchain }}
+        COMPONENTS: ${{ inputs.components }}

@@ -1,6 +1,7 @@
 # One job's share of the Nix build: install Nix, take what earlier jobs of
-# the run and earlier runs have built, build, and pass on what is new.
-# store.sh has the details of what is kept.
+# the run and earlier runs have built, build, pass on what is new, and
+# upload files of what was built.  store.sh has the details of what is
+# kept.
 name: Nix build
 description: Build flake outputs with what other jobs and earlier runs have built
 
@@ -24,6 +25,16 @@ inputs:
       Whether to upload the built results by themselves as the artifact
       nix-results-<name>, for jobs that need nothing else
     default: 'false'
+  artifact:
+    description: >-
+      Uploads files of what was built as the workflow artifact of this name,
+      each under its name in the store
+    default: ''
+  files:
+    description: >-
+      The files that `artifact` uploads, as globs in the directory of the
+      out-links (result, result-1, and so on); every out-link when empty
+    default: ''
 
 outputs:
   cache-key:
@@ -108,3 +119,27 @@ runs:
         path: ${{ runner.temp }}/nix/results
         if-no-files-found: error
         retention-days: 1
+
+    # A file that the store holds by itself is named <hash>-<name> there.
+    - if: inputs.artifact != ''
+      shell: bash
+      working-directory: ${{ runner.temp }}/nix/links
+      run: |
+        mkdir "$RUNNER_TEMP/nix/files"
+        # shellcheck disable=SC2086 # globs
+        for file in ${FILES:-result*}; do
+          path="$(realpath "$file")"
+          name="${path##*/}"
+          if [ "${path%/*}" = /nix/store ]; then name="${name#*-}"; fi
+          cp "$path" "$RUNNER_TEMP/nix/files/$name"
+        done
+        ls -l "$RUNNER_TEMP/nix/files"
+      env:
+        FILES: ${{ inputs.files }}
+
+    - if: inputs.artifact != ''
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.artifact }}
+        path: ${{ runner.temp }}/nix/files
+        if-no-files-found: error

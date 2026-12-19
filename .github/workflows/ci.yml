@@ -1,42 +1,31 @@
-# Builds the firmware image of every model with Nix and runs the flake's
-# checks.  The work is split into jobs that run at once, each building some
-# of the flake's outputs (.github/actions/nix-build):
+# Builds every platform's firmware with Nix, runs the flake's checks, and
+# tests Open DPMA.  The Nix jobs pass what they build to the jobs after
+# them and to the next run (.github/actions/nix-build).  The jobs, in order:
 #
-#   kernel, kernel-d80, kernel-edge-b, dvf99-css, web, apps, brush, coreutils,
-#   sed, userland-d80, userland-edge-b, workspace, checks-deps, asterisk,
-#   smol-ht502, smol-ht503, smol-gxw4004, smol-gxw4008,
-#   edge-b-boot0                                          (nothing before them)
-#   rootfs, d80, edge-b, tests, clippy                    (from those)
-#   one image per model, jffs2-mount                      (from rootfs)
-#   checks                                                (`nix flake check`)
-#   cache                                                 (for the next run)
+#   build             each piece that needs no other piece of the repository
+#   rootfs-bcmring    the D40 thru D70's firmware binary and root file system
+#   eff-<model>       the image of each of the D40 thru D70
+#   jffs2-mount       the D40 thru D70's root file system under the kernel's
+#                     JFFS2 driver
+#   d80               the D80's image
+#   edge-b            the Edge B series' images
+#   tests, clippy     the Cargo workspace's tests and lints
+#   rustfmt           every Cargo workspace's formatting
+#   open-dpma-*       Open DPMA, for each pinned Asterisk version
+#   checks            `nix flake check`
+#   cache             what the run built, for the next run
+#   release, publish  for a tag
 #
-# Each image is uploaded as a workflow artifact, `firmware-<model>`.  The
-# D80's, which `d80` builds whole, is the artifact `d80-image`: its EFF,
-# the Android OTA package inside it, and its recovery image.  Its EFF is
-# among the images of a release.
-#
-# The Edge B series' OTA packages, recovery images, loader package, and
-# migration program, which `edge-b` builds, are the artifact `edge-b-image`, and
-# among the files of a release.  The raw loader is the artifact
-# `edge-b-loader`, and not in a release.
-#
-# The DPMA module for Asterisk (open-dpma/) is built, linted, and tested for
-# every pinned Asterisk major version on x86_64 and aarch64.  Each of those
-# jobs is a thin wrapper around `cargo xtask ci` in open-dpma/, which runs the
-# same way locally (with podman or docker):
-#
-#   cd open-dpma && cargo xtask ci --asterisk <major>
-#
-# Each module is uploaded as a workflow artifact,
-# `res_open_dpma-asterisk<major>-<arch>`.
+# The firmware is uploaded as workflow artifacts named firmware-<target>:
+# each of the D40 thru D70; the D80, with its OTA package and recovery
+# image; the Edge B series, its OTA packages, recovery images, loader
+# package, and migration program; each Grandstream ATA; and the Wi-Fi
+# adapter.  The Edge B's raw loader is boot0-edge-b, and each Open DPMA
+# module res_open_dpma-asterisk<major>-<arch>.
 #
 # A pushed tag vX.Y.Z (the workspace version in Cargo.toml) also publishes
-# the eight images, the three Edge B OTA packages and recovery images, the
-# Edge B loader package and migration program, the four ATAs' firmware files,
-# the Wi-Fi adapter's flash image, and the modules as a GitHub Release, and
-# then publishes dpma-bytes, dpma-proto, and opendeskphone-app-sdk to
-# crates.io (trusted publishing).
+# a GitHub Release of what users install, and then publishes the crates
+# that `publish` lists to crates.io.
 name: CI
 
 on:
@@ -54,9 +43,10 @@ concurrency:
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
-  # The pieces that depend on nothing else in the repository.  The Rust
-  # jobs link for the phone with rust-lld; only the kernel uses the ARM C
-  # toolchain, which comes from the public binary cache.
+  # Each piece that needs no other piece of the repository: those that
+  # every platform takes, then each platform's.  An entry builds
+  # `installables`, or else the flake output it is named for, and uploads
+  # `files` of the result as the workflow artifact `artifact`.
   build:
     name: ${{ matrix.name }}
     runs-on: ubuntu-26.04
@@ -65,113 +55,66 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: kernel
-            installables: .#kernel-bcmring
-          # The D80's kernel, for its image (`d80`).
-          - name: kernel-d80
-            installables: .#kernel-d80
-          - name: kernel-edge-b
-            installables: .#kernel-edge-b
-          # The CSS firmware, for the Edge B's root file system (`edge-b`).
-          - name: dvf99-css
-            installables: .#dvf99-css-firmware
           - name: web
-            installables: .#web
           - name: apps
-            installables: .#apps
-          - name: brush
-            installables: .#brush-bcmring
-          - name: coreutils
-            installables: .#coreutils-bcmring
-          - name: sed
-            installables: .#sed-bcmring
-          # The shell and the utilities for the D80's processor.
-          - name: userland-d80
-            installables: .#brush-d80 .#coreutils-d80 .#sed-d80
-          # The same for the Edge B series' processor.
-          - name: userland-edge-b
-            installables: .#brush-edge-b .#coreutils-edge-b .#sed-edge-b
-          # The image tool, and the dependencies of the firmware binary;
-          # the binary itself embeds the web frontend, so it is built in
-          # `rootfs`.
-          - name: workspace
-            installables: .#opendeskphone-image .#opendeskphone-bcmring.cargoArtifacts
+          - name: opendeskphone-image
           # The dependencies of the tests and of clippy.
           - name: checks-deps
             installables: .#checks.x86_64-linux.tests.cargoArtifacts
-          # Asterisk with res_open_dpma (open-dpma/), which the tests register
-          # against.
-          - name: asterisk
-            installables: .#asterisk-modules
-          # odp-smol, the bare-metal firmware, for each Grandstream model.
-          # Each model's firmware file is a workflow artifact,
-          # `firmware-<model>`, and among the images of a release.
+          # Asterisk with res_open_dpma, which the tests register against.
+          - name: asterisk-modules
+
+          - name: kernel-bcmring
+          - name: userland-bcmring
+            installables: .#brush-bcmring .#coreutils-bcmring .#sed-bcmring
+          # Built here, ahead of rootfs-bcmring, which eff and jffs2-mount
+          # wait for.
+          - name: opendeskphone-deps-bcmring
+            installables: .#opendeskphone-bcmring.cargoArtifacts
+
+          - name: kernel-d80
+          - name: userland-d80
+            installables: .#brush-d80 .#coreutils-d80 .#sed-d80
+
+          - name: kernel-edge-b
+          - name: userland-edge-b
+            installables: .#brush-edge-b .#coreutils-edge-b .#sed-edge-b
+          - name: dvf99-css-firmware
+          - name: boot0-edge-b
+            artifact: boot0-edge-b
+            files: result/edge-b-boot0.bin
+
           - name: smol-ht502
-            installables: .#smol-ht502
-            ata: ht502
+            artifact: firmware-ht502
+            files: result/ht502fw.bin
           - name: smol-ht503
-            installables: .#smol-ht503
-            ata: ht503
+            artifact: firmware-ht503
+            files: result/ht503fw.bin
           - name: smol-gxw4004
-            installables: .#smol-gxw4004
-            ata: gxw4004
+            artifact: firmware-gxw4004
+            files: result/gxw4004fw.bin
           - name: smol-gxw4008
-            installables: .#smol-gxw4008
-            ata: gxw4008
-          # The Edge B series' loader, uploaded as `edge-b-loader`, and packaged
-          # in `edge-b`.
-          - name: edge-b-boot0
-            installables: .#boot0-edge-b
-            loader: edge-b-boot0.bin
+            artifact: firmware-gxw4008
+            files: result/gxw4008fw.bin
+
+          - name: wifi-adapter
+            artifact: firmware-wifi-adapter
+            files: result/opendeskphone-wifi-adapter-flash.bin
     steps:
       - uses: actions/checkout@v7
 
       - uses: ./.github/actions/nix-build
         with:
           name: ${{ matrix.name }}
-          installables: ${{ matrix.installables }}
+          installables: ${{ matrix.installables || format('.#{0}', matrix.name) }}
           cache: true
+          artifact: ${{ matrix.artifact }}
+          files: ${{ matrix.files }}
 
-      # The out-link is the model's directory of ELFs and <model>fw.bin.
-      - name: Copy the ATA's firmware file out of the store
-        if: matrix.ata
-        env:
-          ATA: ${{ matrix.ata }}
-        run: |
-          mkdir dist
-          cp "$RUNNER_TEMP/nix/links/result/${ATA}fw.bin" dist/
-          ls -l dist
-
-      - name: Upload the ATA's firmware file
-        if: matrix.ata
-        uses: actions/upload-artifact@v7
-        with:
-          name: firmware-${{ matrix.ata }}
-          path: dist
-          if-no-files-found: error
-
-      - name: Copy the Edge B loader out of the store
-        if: matrix.loader
-        env:
-          LOADER: ${{ matrix.loader }}
-        run: |
-          mkdir dist
-          cp "$RUNNER_TEMP/nix/links/result/$LOADER" dist/
-          ls -l dist
-
-      - name: Upload the Edge B loader
-        if: matrix.loader
-        uses: actions/upload-artifact@v7
-        with:
-          name: edge-b-loader
-          path: dist
-          if-no-files-found: error
-
-  # The firmware binary and the root file system, which all models share.
-  # This job downloads the vendor's two stock images for the DSP firmware;
-  # the cache keeps what it takes from them.
-  rootfs:
-    name: rootfs
+  # What every one of the D40 thru D70 takes.  This job downloads the
+  # vendor's two stock images for the DSP firmware; the cache keeps what it
+  # takes from them.
+  rootfs-bcmring:
     needs: build
     runs-on: ubuntu-26.04
     timeout-minutes: 60
@@ -180,108 +123,15 @@ jobs:
 
       - uses: ./.github/actions/nix-build
         with:
-          name: rootfs
+          name: rootfs-bcmring
           installables: .#rootfs-bcmring .#rootfs-tree-bcmring .#opendeskphone-bcmring .#opendeskphone-image .#kernel-bcmring
           cache: true
-          stores: nix-new-{kernel,web,apps,brush,coreutils,sed,workspace}
+          stores: nix-new-{web,apps,opendeskphone-image,kernel-bcmring,userland-bcmring,opendeskphone-deps-bcmring,wifi-adapter}
           results: true
 
-      # The root file system carries the adapter's app image, so the
-      # adapter's firmware is in the store already.
-      - name: Copy the Wi-Fi adapter's flash image out of the store
-        run: |
-          mkdir dist
-          cp "$(nix build --no-link --print-out-paths .#wifi-adapter)/opendeskphone-wifi-adapter-flash.bin" \
-            dist/wifi-adapter-esp32c3.bin
-          ls -l dist
-
-      - name: Upload the Wi-Fi adapter's flash image
-        uses: actions/upload-artifact@v7
-        with:
-          name: wifi-adapter
-          path: dist
-          if-no-files-found: error
-
-  # The D80's image: its firmware binary (built for its own processor,
-  # with the touch skin, which the build checks it has, as the build of the
-  # other binary in `rootfs` checks that the D40 thru D70 do not get it),
-  # its root file system, its boot image, and its recovery image, as an
-  # Android OTA package and as the EFF that carries the package.  This job downloads the
-  # vendor's stock D80 image for the firmware files of the voice processor
-  # and the wireless module; the cache keeps what it takes from it.
-  d80:
-    name: d80
-    needs: build
-    runs-on: ubuntu-26.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: ./.github/actions/nix-build
-        with:
-          name: d80
-          installables: .#eff-d80 .#ota-d80 .#recovery-d80
-          cache: true
-          stores: nix-new-{kernel-d80,web,apps,userland-d80,workspace}
-
-      # Each out-link is a file, under its own name in the store.
-      - name: Copy the image out of the store
-        run: |
-          mkdir dist
-          for link in "$RUNNER_TEMP"/nix/links/result*; do
-            image="$(readlink "$link")"
-            cp "$image" "dist/${image#/nix/store/*-}"
-          done
-          ls -l dist
-
-      - name: Upload the image
-        uses: actions/upload-artifact@v7
-        with:
-          name: d80-image
-          path: dist
-          if-no-files-found: error
-
-  # The Edge B series' OTA packages, one per model: the firmware binary, the
-  # CSS firmware, and the shell and utilities for its processor, their root
-  # file system, and each model's kernel uImage and recovery uImage.  Each
-  # recovery uImage by itself too, for an XMODEM boot.  And the loader
-  # package, and the program that moves a phone from its stock firmware to
-  # the loader and the recovery system.
-  edge-b:
-    name: edge-b
-    needs: build
-    runs-on: ubuntu-26.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: ./.github/actions/nix-build
-        with:
-          name: edge-b
-          installables: .#ota-b10 .#ota-b20 .#ota-b30 .#recovery-b10 .#recovery-b20 .#recovery-b30 .#loader-edge-b .#migrate-edge-b
-          cache: true
-          stores: nix-new-{kernel-edge-b,dvf99-css,web,apps,userland-edge-b,workspace,edge-b-boot0}
-
-      # Each out-link is a file, under its own name in the store.
-      - name: Copy the packages out of the store
-        run: |
-          mkdir dist
-          for link in "$RUNNER_TEMP"/nix/links/result*; do
-            package="$(readlink "$link")"
-            cp "$package" "dist/${package#/nix/store/*-}"
-          done
-          ls -l dist
-
-      - name: Upload the packages
-        uses: actions/upload-artifact@v7
-        with:
-          name: edge-b-image
-          path: dist
-          if-no-files-found: error
-
-  model:
-    name: ${{ matrix.model }}
-    needs: rootfs
+  eff:
+    name: eff-${{ matrix.model }}
+    needs: rootfs-bcmring
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     strategy:
@@ -294,26 +144,65 @@ jobs:
       - uses: ./.github/actions/nix-build
         with:
           installables: .#eff-${{ matrix.model }}
-          stores: nix-results-rootfs
+          stores: nix-results-rootfs-bcmring
+          artifact: firmware-${{ matrix.model }}
 
-      # The out-link is the image itself, under its own name in the store.
-      - name: Copy the image out of the store
-        run: |
-          image="$(readlink "$RUNNER_TEMP/nix/links/result")"
-          mkdir dist
-          cp "$image" "dist/${image#/nix/store/*-}"
-          ls -l dist
+  # Runs in a virtual machine, with the runner's /dev/kvm.
+  jffs2-mount:
+    needs: rootfs-bcmring
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
 
-      - name: Upload the image
-        uses: actions/upload-artifact@v7
+      - uses: ./.github/actions/nix-build
         with:
-          name: firmware-${{ matrix.model }}
-          path: dist
-          if-no-files-found: error
+          name: jffs2-mount
+          installables: .#checks.x86_64-linux.jffs2-mount
+          stores: nix-results-rootfs-bcmring
+
+  # The firmware binary, with the touch skin, the root file system, the boot
+  # image, and the recovery image, as an Android OTA package and as the EFF
+  # that carries the package.  This job downloads the vendor's stock D80
+  # image for the firmware files of the voice processor and the wireless
+  # module; the cache keeps what it takes from it.
+  d80:
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/nix-build
+        with:
+          name: d80
+          installables: .#eff-d80 .#ota-d80 .#recovery-d80
+          cache: true
+          stores: nix-new-{web,apps,opendeskphone-image,kernel-d80,userland-d80}
+          artifact: firmware-d80
+
+  # The OTA packages, one per model: the firmware binary, the CSS firmware,
+  # and the shell and utilities, their root file system, and each model's
+  # kernel uImage and recovery uImage.  Each recovery uImage by itself too,
+  # for an XMODEM boot.  And the loader package, and the program that moves
+  # a phone from its stock firmware to the loader and the recovery system.
+  edge-b:
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/nix-build
+        with:
+          name: edge-b
+          installables: .#ota-b10 .#ota-b20 .#ota-b30 .#recovery-b10 .#recovery-b20 .#recovery-b30 .#loader-edge-b .#migrate-edge-b
+          cache: true
+          stores: nix-new-{web,apps,opendeskphone-image,kernel-edge-b,userland-edge-b,dvf99-css-firmware,boot0-edge-b}
+          artifact: firmware-edge-b
 
   # The tests download the vendor's stock images too; the cache keeps them.
   tests:
-    name: tests
     needs: build
     runs-on: ubuntu-26.04
     timeout-minutes: 60
@@ -325,10 +214,9 @@ jobs:
           name: tests
           installables: .#checks.x86_64-linux.tests
           cache: true
-          stores: nix-new-{workspace,apps,checks-deps,asterisk}
+          stores: nix-new-{apps,opendeskphone-image,checks-deps,asterisk-modules}
 
   clippy:
-    name: clippy
     needs: build
     runs-on: ubuntu-26.04
     timeout-minutes: 60
@@ -342,86 +230,17 @@ jobs:
           cache: true
           stores: nix-new-checks-deps
 
-  # Runs in a virtual machine, with the runner's /dev/kvm.
-  jffs2-mount:
-    name: jffs2-mount
-    needs: rootfs
-    runs-on: ubuntu-26.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: ./.github/actions/nix-build
-        with:
-          name: jffs2-mount
-          installables: .#checks.x86_64-linux.jffs2-mount
-          stores: nix-results-rootfs
-
-  # Every check the flake defines.  The jobs above have built them all, so
-  # this builds nothing unless a check has been added without a job.
-  checks:
-    name: checks
-    needs: [rootfs, d80, tests, clippy, jffs2-mount]
-    runs-on: ubuntu-26.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: ./.github/actions/nix-build
-        with:
-          cache: true
-          stores: nix-new-{kernel,kernel-d80,kernel-edge-b,brush,coreutils,sed,rootfs,d80,tests,clippy,jffs2-mount}
-
-      - run: nix flake check --print-build-logs
-
-  # What the jobs of this run added, joined to the cache that they started
-  # from, for the next run.  It runs after failures too, so that what did
-  # build is not built again.  The cache holds what the build of the images
-  # and the checks needs and the public binary cache does not have; that
-  # includes the vendor's stock images, so only a run that starts with no
-  # cache needs the vendor's server.
-  cache:
-    name: cache
-    needs: [build, rootfs, d80, edge-b, tests, clippy, jffs2-mount]
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-26.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-
-      - id: nix
-        uses: ./.github/actions/nix-build
-        with:
-          cache: true
-          stores: nix-new-*
-
-      - name: Join and prune
-        id: joined
-        run: |
-          cp --recursive "$RUNNER_TEMP/nix/in/." "$RUNNER_TEMP/nix/cache/"
-          # shellcheck disable=SC2016 # the ${n} is Nix's
-          checks="$(nix eval --raw .#checks.x86_64-linux --apply 'c: builtins.concatStringsSep " " (map (n: ".#checks.x86_64-linux.${n}") (builtins.attrNames c))')"
-          # shellcheck disable=SC2086 # one argument per check
-          echo "key=nix-store-$(.github/actions/nix-build/store.sh prune "$RUNNER_TEMP/nix/cache" .#all $checks)" >> "$GITHUB_OUTPUT"
-          du --summarize --human-readable "$RUNNER_TEMP/nix/cache"
-
-      - if: steps.joined.outputs.key != steps.nix.outputs.cache-key
-        uses: actions/cache/save@v6
-        with:
-          path: ${{ runner.temp }}/nix/cache
-          key: ${{ steps.joined.outputs.key }}
-
-  # Each Cargo workspace.  cargo fmt skips wallpapers.rs, which
-  # wallpaper.rs includes with include!.
-  fmt:
-    name: rustfmt
+  # cargo fmt skips wallpapers.rs, which wallpaper.rs includes with
+  # include!.
+  rustfmt:
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
 
-      - name: Rust 1.100
-        run: rustup toolchain install 1.100 --profile minimal --component rustfmt && rustup default 1.100
+      - uses: ./.github/actions/rust
+        with:
+          components: rustfmt
 
       - name: cargo fmt --check
         run: |
@@ -432,7 +251,6 @@ jobs:
       - run: rustfmt --edition 2024 --check crates/opendeskphone-ui/src/wallpapers.rs
 
   open-dpma-versions:
-    name: Pinned Asterisk versions
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     outputs:
@@ -440,15 +258,18 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Rust 1.100
-        run: rustup toolchain install 1.100 --profile minimal && rustup default 1.100
+      - uses: ./.github/actions/rust
 
       - id: pins
         working-directory: open-dpma
         run: echo "majors=$(cargo xtask majors)" >> "$GITHUB_OUTPUT"
 
+  # A thin wrapper around `cargo xtask ci` in open-dpma/, which runs the
+  # same way locally, with podman or docker:
+  #
+  #   cd open-dpma && cargo xtask ci --asterisk <major>
   open-dpma-test:
-    name: Asterisk ${{ matrix.asterisk }} (${{ matrix.arch }})
+    name: open-dpma-asterisk${{ matrix.asterisk }}-${{ matrix.arch }}
     needs: open-dpma-versions
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 150
@@ -469,12 +290,8 @@ jobs:
       - uses: actions/checkout@v7
 
       # Rust runs only the xtask on the runner; the build and the tests run
-      # in the test container.  (rustup is installed first where the
-      # runner image has none.)
-      - name: Rust 1.100
-        run: |
-          command -v rustup || { curl --proto '=https' -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none && echo "$HOME/.cargo/bin" >> "$GITHUB_PATH" && export PATH="$HOME/.cargo/bin:$PATH"; }
-          rustup toolchain install 1.100 --profile minimal && rustup default 1.100
+      # in the test container.
+      - uses: ./.github/actions/rust
 
       # Keyed by what the image's tag covers (image_tag in
       # open-dpma/tools/src/container.rs), so that the xtask finds the image and
@@ -521,9 +338,60 @@ jobs:
           path: target/container/*/res_open_dpma-asterisk${{ matrix.asterisk }}-${{ matrix.arch }}.so
           if-no-files-found: error
 
+  # Every check the flake defines.  The jobs above have built them all, so
+  # this builds nothing unless a check has been added without a job.
+  checks:
+    needs: [rootfs-bcmring, jffs2-mount, d80, tests, clippy]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/nix-build
+        with:
+          cache: true
+          stores: nix-new-{kernel-bcmring,userland-bcmring,rootfs-bcmring,jffs2-mount,kernel-d80,d80,kernel-edge-b,tests,clippy}
+
+      - run: nix flake check --print-build-logs
+
+  # What the jobs of this run added, joined to the cache that they started
+  # from, for the next run.  It runs after failures too, so that what did
+  # build is not built again.  The cache holds what the build of the images
+  # and the checks needs and the public binary cache does not have; that
+  # includes the vendor's stock images, so only a run that starts with no
+  # cache needs the vendor's server.
+  cache:
+    needs: [build, rootfs-bcmring, jffs2-mount, d80, edge-b, tests, clippy]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: nix
+        uses: ./.github/actions/nix-build
+        with:
+          cache: true
+          stores: nix-new-*
+
+      - name: Join and prune
+        id: joined
+        run: |
+          cp --recursive "$RUNNER_TEMP/nix/in/." "$RUNNER_TEMP/nix/cache/"
+          # shellcheck disable=SC2016 # the ${n} is Nix's
+          checks="$(nix eval --raw .#checks.x86_64-linux --apply 'c: builtins.concatStringsSep " " (map (n: ".#checks.x86_64-linux.${n}") (builtins.attrNames c))')"
+          # shellcheck disable=SC2086 # one argument per check
+          echo "key=nix-store-$(.github/actions/nix-build/store.sh prune "$RUNNER_TEMP/nix/cache" .#all $checks)" >> "$GITHUB_OUTPUT"
+          du --summarize --human-readable "$RUNNER_TEMP/nix/cache"
+
+      - if: steps.joined.outputs.key != steps.nix.outputs.cache-key
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/nix/cache
+          key: ${{ steps.joined.outputs.key }}
+
   release:
-    name: GitHub Release
-    needs: [build, rootfs, model, d80, edge-b, checks, fmt, open-dpma-test]
+    needs: [build, eff, d80, edge-b, open-dpma-test, checks, rustfmt]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-26.04
     timeout-minutes: 15
@@ -536,53 +404,34 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           pattern: firmware-*
-          path: dist
+          path: firmware
           merge-multiple: true
 
-      - uses: actions/download-artifact@v8
-        with:
-          name: d80-image
-          path: d80-image
-
-      - name: The D80's image
-        run: mv d80-image/*_D80_firmware.eff dist/
-
-      - uses: actions/download-artifact@v8
-        with:
-          name: edge-b-image
-          path: dist
-
-      # The images are named <X_Y_Z>_<MODEL>_firmware.eff, the Edge B packages
-      # <X_Y_Z>_<MODEL>_firmware.zip, the Edge B recovery images
-      # <X_Y_Z>_<MODEL>_recovery.uimage, the Edge B loader package
-      # <X_Y_Z>_EDGE_B_loader.zip, and the Edge B migration program
-      # <X_Y_Z>_EDGE_B_migrate, after the version they were built with:
-      # exactly the eight, the three, the three, the one, and the one of the
-      # tag's version, and the four ATAs' <model>fw.bin.
-      - name: The tag names the version of every image
-        working-directory: dist
-        run: |
-          version="$(echo "${GITHUB_REF_NAME#v}" | tr . _)"
-          expected="$(printf '%s\n' "$version"_D{40,45,50,60,62,65,70,80}_firmware.eff "$version"_B{10,20,30}_{firmware.zip,recovery.uimage} "$version"_EDGE_B_{loader.zip,migrate} {ht502,ht503,gxw4004,gxw4008}fw.bin | LC_ALL=C sort)"
-          test "$(printf '%s\n' * | LC_ALL=C sort)" = "$expected"
-
-      # The modules were built from the same commit, so they have the same
-      # version.  upload-artifact keeps the directory that the upload path's
-      # wildcard matched (the Asterisk release), so the modules are moved
-      # out of it.
+      # upload-artifact keeps the directory that the upload path's wildcard
+      # matched (the Asterisk release), so the modules are in directories.
       - uses: actions/download-artifact@v8
         with:
           pattern: res_open_dpma-*
           path: modules
           merge-multiple: true
 
-      - name: The modules
-        run: find modules -name 'res_open_dpma-*.so' -exec mv -t dist {} +
-
-      - uses: actions/download-artifact@v8
-        with:
-          name: wifi-adapter
-          path: dist
+      # The images are named <X_Y_Z>_<MODEL>_firmware.eff, the Edge B
+      # packages <X_Y_Z>_<MODEL>_firmware.zip, the Edge B recovery images
+      # <X_Y_Z>_<MODEL>_recovery.uimage, the Edge B loader package
+      # <X_Y_Z>_EDGE_B_loader.zip, and the Edge B migration program
+      # <X_Y_Z>_EDGE_B_migrate, after the version they were built with,
+      # which must be the tag's.  The modules were built from the same
+      # commit, so they have the same version.
+      - name: Take the files of the tag's version
+        run: |
+          version="$(echo "${GITHUB_REF_NAME#v}" | tr . _)"
+          mkdir dist
+          for file in "$version"_D{40,45,50,60,62,65,70,80}_firmware.eff "$version"_B{10,20,30}_{firmware.zip,recovery.uimage} "$version"_EDGE_B_{loader.zip,migrate} {ht502,ht503,gxw4004,gxw4008}fw.bin; do
+            mv "firmware/$file" dist/
+          done
+          mv firmware/opendeskphone-wifi-adapter-flash.bin dist/wifi-adapter-esp32c3.bin
+          find modules -name 'res_open_dpma-*.so' -exec mv -t dist {} +
+          ls -l dist
 
       # Running the job again replaces the files of the release it made.
       - name: Create the release
@@ -591,16 +440,15 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" dist/*.eff dist/*.zip dist/*.uimage dist/*_EDGE_B_migrate dist/*.so dist/*.bin LICENSE --clobber
+            gh release upload "$GITHUB_REF_NAME" dist/* LICENSE --clobber
           else
-            gh release create "$GITHUB_REF_NAME" dist/*.eff dist/*.zip dist/*.uimage dist/*_EDGE_B_migrate dist/*.so dist/*.bin LICENSE --verify-tag --generate-notes
+            gh release create "$GITHUB_REF_NAME" dist/* LICENSE --verify-tag --generate-notes
           fi
 
   # Last, because a version on crates.io cannot be replaced: everything
   # before it can be run again.  A crate whose version crates.io already
   # has is skipped, so this job can be run again too.
   publish:
-    name: Publish to crates.io
     needs: release
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-26.04
@@ -615,8 +463,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Rust
-        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: ./.github/actions/rust
+        with:
+          toolchain: stable
 
       # The crates have the firmware's version.
       - name: The tag names each crate's version
