@@ -82,7 +82,7 @@ The table warns about a phone that a PBX provisions through DPMA.  The phone ins
 | `--subnet 192.0.2.0/24` | Scan this subnet instead of the local interfaces' subnets. |
 | `--address 192.0.2.5` | Probe this device only, or with `--subnet`, also this device.  Give a port or `https://` for a web server on another port, e.g., `192.0.2.5:8080`. |
 | `--release v3.3.0` | Install this release instead of the latest. |
-| `--firmware FILE` | Install this file instead of a release, one file per model.  `D60=FILE` names the model of a file that the installer cannot read.  For the Edge B series, put `<version>_EDGE_B_migrate` and `<version>_EDGE_B_loader.zip` of the same release beside the file. |
+| `--firmware FILE` | Install this file instead of a release, one file per model.  `D60=FILE` names the model of a file that the installer cannot read. |
 | `--force` | Install even when a model check fails, and reinstall a device that runs the image's version already. |
 | `--batch` | Print the devices found, without the table.  With `--install`, install on each; `--password` (or `ODP_INSTALLER_PASSWORD`) is the password for devices that refuse the default. |
 | `--log FILE` | The log file.  The default is `installer.log` in the cache directory. |

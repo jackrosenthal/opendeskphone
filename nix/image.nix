@@ -10,8 +10,8 @@
 # its ramdisk), and an Android OTA package of the three, which is also what
 # its EFF carries.  The Poly Edge B series (`edgeB` below) shares a SquashFS
 # image for UBI, and each model has a kernel uImage, a recovery uImage, and
-# an Open Desk Phone OTA package of the three.  One loader package serves
-# every model.
+# an Open Desk Phone OTA package of the three, the loader, and the migration
+# program.
 {
   lib,
   runCommand,
@@ -412,7 +412,10 @@ let
   # `kernel_a` or `kernel_b`, and the kernel mounts the root file system
   # from the UBI volume `rootfs_a` or `rootfs_b` through ubiblock.  Each
   # model's Open Desk Phone OTA package installs both into the slot that is
-  # not running, and its recovery image into `recovery`.
+  # not running, its recovery image into `recovery`, and the loader.  The
+  # package also carries the program that moves a phone from its stock
+  # firmware to the loader and the recovery system, which the installer runs
+  # on the phone.
   edgeB = rec {
     models = {
       b10 = "B10";
@@ -480,18 +483,13 @@ let
           --image kernel.uimage partition:kernel:slotted ${kernelImages.${model}} \
           --image rootfs.squashfs volume:rootfs:slotted ${rootfs} \
           --image recovery.uimage partition:recovery ${recoveryImages.${model}} \
+          --image edge-b-boot0.bin loader ${edgeBLoader}/edge-b-boot0.bin \
+          --image odp-edge-b-migrate migration-program ${odp-edge-b-migrate}/bin/odp-edge-b-migrate \
           --out $out
       ''
     ) models;
 
-    # The program that moves a phone from its stock firmware to the loader
-    # and the recovery system, which the installer runs on the phone.
-    migrate = runCommand "${wireVersion}_EDGE_B_migrate" { } ''
-      install -m 0755 ${odp-edge-b-migrate}/bin/odp-edge-b-migrate $out
-    '';
-
-    # The loader package, which the updater and the migration from stock
-    # install edge-b-boot0 from.
+    # A package of the loader alone, for loader development.
     loader =
       runCommand "${wireVersion}_EDGE_B_loader.zip" { nativeBuildInputs = [ opendeskphone-image ]; }
         ''

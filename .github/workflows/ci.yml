@@ -20,10 +20,10 @@
 #
 # The firmware is uploaded as workflow artifacts named firmware-<target>:
 # each of the D40 thru D70; the D80, with its OTA package and recovery
-# image; the Edge B series, its OTA packages, loader package, and
-# migration program; each Grandstream ATA; and the Wi-Fi adapter.  The Edge B's raw loader is boot0-edge-b, each Open DPMA module
-# res_open_dpma-asterisk<major>-<arch>, and each build of odp-installer
-# installer-<os>-<arch>.
+# image; the Edge B series, its OTA packages; each Grandstream ATA; and the
+# Wi-Fi adapter.  The Edge B's raw loader is boot0-edge-b, each Open DPMA
+# module res_open_dpma-asterisk<major>-<arch>, and each build of
+# odp-installer installer-<os>-<arch>.
 #
 # A pushed tag vX.Y.Z (the workspace version in Cargo.toml) also publishes
 # a GitHub Release of what users install, and then publishes the crates
@@ -187,10 +187,10 @@ jobs:
           artifact: firmware-d80
 
   # The OTA packages, one per model: the firmware binary, the CSS firmware,
-  # and the shell and utilities, their root file system, and each model's
-  # kernel uImage and recovery uImage.  And the loader package, and the
-  # program that moves a phone from its stock firmware to the loader and the
-  # recovery system.
+  # and the shell and utilities, their root file system, each model's
+  # kernel uImage and recovery uImage, the loader, and the program that
+  # moves a phone from its stock firmware to the loader and the recovery
+  # system.
   edge-b:
     needs: build
     runs-on: ubuntu-26.04
@@ -201,7 +201,7 @@ jobs:
       - uses: ./.github/actions/nix-build
         with:
           name: edge-b
-          installables: .#ota-b10 .#ota-b20 .#ota-b30 .#loader-edge-b .#migrate-edge-b
+          installables: .#ota-b10 .#ota-b20 .#ota-b30
           cache: true
           stores: nix-new-{web,apps,opendeskphone-image,kernel-edge-b,userland-edge-b,dvf99-css-firmware,boot0-edge-b}
           artifact: firmware-edge-b
@@ -491,9 +491,7 @@ jobs:
           merge-multiple: true
 
       # The images are named <X_Y_Z>_<MODEL>_firmware.eff, the Edge B
-      # packages <X_Y_Z>_<MODEL>_firmware.zip, the Edge B loader package
-      # <X_Y_Z>_EDGE_B_loader.zip, the Edge B migration program
-      # <X_Y_Z>_EDGE_B_migrate, and the installer
+      # packages <X_Y_Z>_<MODEL>_firmware.zip, and the installer
       # <X_Y_Z>_odp-installer_<os>-<arch>, with .exe for Windows, after the
       # version they were built with, which must be the tag's.  The modules
       # were built from the same commit, so they have the same version.
@@ -501,7 +499,7 @@ jobs:
         run: |
           version="$(echo "${GITHUB_REF_NAME#v}" | tr . _)"
           mkdir dist
-          for file in "$version"_D{40,45,50,60,62,65,70,80}_firmware.eff "$version"_B{10,20,30}_firmware.zip "$version"_EDGE_B_{loader.zip,migrate} {ht502,ht503,gxw4004,gxw4008}fw.bin "$version"_odp-installer_{linux-x86_64,linux-aarch64,macos-aarch64,windows-x86_64.exe}; do
+          for file in "$version"_D{40,45,50,60,62,65,70,80}_firmware.eff "$version"_B{10,20,30}_firmware.zip {ht502,ht503,gxw4004,gxw4008}fw.bin "$version"_odp-installer_{linux-x86_64,linux-aarch64,macos-aarch64,windows-x86_64.exe}; do
             mv "artifacts/$file" dist/
           done
           mv artifacts/opendeskphone-wifi-adapter-flash.bin dist/wifi-adapter-esp32c3.bin

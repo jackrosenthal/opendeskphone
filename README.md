@@ -73,7 +73,7 @@ Phones install Open Desk Phone when they fetch the new configuration.  A D80 on 
 
 ### Poly Edge B series
 
-The Edge B series installs Open Desk Phone only with the installer, which downloads `<version>_<model>_firmware.zip` for the model, e.g., `3_4_1_B10_firmware.zip`, with `<version>_EDGE_B_migrate` and `<version>_EDGE_B_loader.zip`.  See [Edge B series installation](https://opendeskphone.org/#edge-b-series-installation).
+The Edge B series installs Open Desk Phone only with the installer, which downloads `<version>_<model>_firmware.zip` for the model, e.g., `3_4_1_B10_firmware.zip`.  See [Edge B series installation](https://opendeskphone.org/#edge-b-series-installation).
 
 To go back to stock firmware, upload Poly's firmware file for the model on the **System** page of the phone's web interface.
 

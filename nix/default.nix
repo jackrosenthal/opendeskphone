@@ -11,8 +11,7 @@
 #   opendeskphone-image    host tool: EFF, OTA, kernel image, rootfs
 #   asterisk-modules       Asterisk with res_open_dpma, for the tests (x86-64)
 #   all                    everything a release ships, in one directory:
-#                          every EFF, the Edge B OTA packages, loader
-#                          package, and migration program, every
+#                          every EFF, the Edge B OTA packages, every
 #                          smol-<model>, and the Wi-Fi adapter's firmware
 #
 # The D40 thru D70:
@@ -64,13 +63,12 @@
 #   boot0-edge-b           the loader (boot/edge-b-boot0): its ELF image and
 #                          edge-b-boot0.bin, the image for NAND block 0
 #   ota-<model>            the Open Desk Phone OTA package: kernel, root
-#                          file system, and recovery image
+#                          file system, recovery image, loader, and
+#                          odp-edge-b-migrate
 #   recovery-<model>       the recovery uImage, for the `recovery` partition
 #                          or an XMODEM boot
-#   loader-edge-b          the loader package of boot0-edge-b, for every
-#                          model, <X_Y_Z>_EDGE_B_loader.zip
-#   migrate-edge-b         odp-edge-b-migrate as a release file,
-#                          <X_Y_Z>_EDGE_B_migrate
+#   loader-edge-b          an OTA package of boot0-edge-b alone, for every
+#                          model
 #
 # The Grandstream ATAs:
 #   vinetic-dsp            the VINETIC-2ATA DSP firmware (dsp/vinetic):
@@ -362,7 +360,6 @@ in
     eff-d80 = image.d80.eff;
     rootfs-tree-edge-b = image.edgeB.rootfsTree;
     rootfs-edge-b = image.edgeB.rootfs;
-    migrate-edge-b = image.edgeB.migrate;
     loader-edge-b = image.edgeB.loader;
     kernel-source = kernel.source;
     brush-bcmring = userland.brush;
@@ -396,10 +393,6 @@ in
         wifiAdapter
       ]
       ++ lib.attrValues image.edgeB.packages
-      ++ [
-        image.edgeB.migrate
-        image.edgeB.loader
-      ]
       ++ lib.attrValues smol
     );
     default = image.effs.d60;

@@ -173,7 +173,7 @@ The D80's `dphone` differs from the other models' in these ways:
 
 ## The Edge B series' images
 
-The Poly Edge B10, B20, and B30 share one root file system and one loader.  Each model has a kernel image and an Open Desk Phone OTA package:
+The Poly Edge B10, B20, and B30 share one root file system, one loader, and one migration program.  Each model has a kernel image and an Open Desk Phone OTA package:
 
 ```sh
 nix build .#ota-b10
@@ -181,13 +181,13 @@ nix build .#ota-b10
 
 | Output | Result |
 | --- | --- |
-| `ota-<model>` | `<version>_<MODEL>_firmware.zip`: the kernel image for `kernel_a` or `kernel_b`, and the root file system for the UBI volume `rootfs_a` or `rootfs_b`.  `<model>` is `b10`, `b20`, or `b30`. |
+| `ota-<model>` | `<version>_<MODEL>_firmware.zip`: the kernel image for `kernel_a` or `kernel_b`, the root file system for the UBI volume `rootfs_a` or `rootfs_b`, the recovery image, the loader, and the migration program.  `<model>` is `b10`, `b20`, or `b30`. |
 | `kernel-<model>` | The kernel image: a uImage of the `zImage` with the model's device tree appended. |
 | `rootfs-tree-edge-b`, `rootfs-edge-b` | The root file system as a directory, and as the SquashFS image in each package. |
 | `opendeskphone-edge-b` | The firmware binary: static, for ARMv5TE, without the D80's touch skin. |
 | `brush-edge-b`, `coreutils-edge-b`, `sed-edge-b` | The shell and utilities of the root file system. |
 | `boot0-edge-b` | The loader: its ELF image, and `edge-b-boot0.bin`, the image for NAND block 0.  See [Edge B series' loader](edge-b-loader.md). |
-| `loader-edge-b` | `<version>_EDGE_B_loader.zip`: the loader package of `edge-b-boot0.bin`, for every model. |
+| `loader-edge-b` | A package of `edge-b-boot0.bin` alone, for every model. |
 
 The builds of `kernel-<model>` and `rootfs-edge-b` fail when the image does not fit its partition or volume.
 
@@ -307,7 +307,7 @@ The flake's checks skip nothing except the [network namespace tests](#network-na
 | `nix build .#checks.x86_64-linux.opendeskphone-d80` | Builds the `dphone` binary with the D80's touch skin, and fails if the binary lacks the skin. |
 | `nix flake check` | Runs every check, and builds every kernel, the utilities of the D40 thru D70, and the `dphone` binaries of the D40 thru D70 and of the D80. |
 
-CI (`.github/workflows/ci.yml`) also uploads the firmware of every model as workflow artifacts named `firmware-<target>`, so a pushed branch's images need no local build: `firmware-<model>` for each of the D40 thru D70 and each Grandstream ATA, `firmware-d80`, `firmware-edge-b`, and `firmware-wifi-adapter`.  `firmware-d80` holds the D80's EFF image, OTA package, and recovery image, and a release includes the EFF image.  `firmware-edge-b` holds the Edge B's OTA packages, loader package, and migration program, and a release includes them all.  The raw loader, `edge-b-boot0.bin`, is the artifact `boot0-edge-b`, and stays out of releases.
+CI (`.github/workflows/ci.yml`) also uploads the firmware of every model as workflow artifacts named `firmware-<target>`, so a pushed branch's images need no local build: `firmware-<model>` for each of the D40 thru D70 and each Grandstream ATA, `firmware-d80`, `firmware-edge-b`, and `firmware-wifi-adapter`.  `firmware-d80` holds the D80's EFF image, OTA package, and recovery image, and a release includes the EFF image.  `firmware-edge-b` holds the Edge B's OTA packages, and a release includes them.  The raw loader, `edge-b-boot0.bin`, is the artifact `boot0-edge-b`, and stays out of releases.
 
 The Open DPMA tests run in containers against each supported Asterisk version: `cargo xtask ci` in `open-dpma/`; see [Development](../open-dpma/development.md).
 
