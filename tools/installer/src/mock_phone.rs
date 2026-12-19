@@ -180,7 +180,11 @@ struct Inner {
     stale_nonce: AtomicBool,
     /// The path of the request that the stand-in next restarts on.
     restart_at: Mutex<Option<&'static str>>,
+    /// The path of the request that the stand-in's web server next stops
+    /// answering on.
+    hang_at: Mutex<Option<&'static str>>,
     hang_at_push: AtomicBool,
+    hang_at_command: AtomicBool,
     /// What the stand-in answers the next pushed page past its login with.
     push_answer: Mutex<Option<StatusCode>>,
     deny_default_password: AtomicBool,
@@ -257,7 +261,9 @@ impl Phone {
             in_call: AtomicBool::new(false),
             stale_nonce: AtomicBool::new(false),
             restart_at: Mutex::new(None),
+            hang_at: Mutex::new(None),
             hang_at_push: AtomicBool::new(false),
+            hang_at_command: AtomicBool::new(false),
             push_answer: Mutex::new(None),
             deny_default_password: AtomicBool::new(false),
             page: AtomicUsize::new(0),
@@ -530,6 +536,18 @@ impl Phone {
         self.inner.hang_at_push.store(true, Ordering::Relaxed);
     }
 
+    /// The same on the next page pushed to the stand-in that runs commands:
+    /// the stand-in runs no command, and holds the page's connection without
+    /// an answer until the stand-in restarts.
+    pub fn hang_at_next_command(&self) {
+        self.inner.hang_at_command.store(true, Ordering::Relaxed);
+    }
+
+    /// The same on the next request for `path`.
+    pub fn hang_at_next(&self, path: &'static str) {
+        *self.inner.hang_at.lock().unwrap() = Some(path);
+    }
+
     /// Makes the stand-in answer the next pushed page past its login with
     /// `status`, and do nothing more with the page.
     pub fn answer_next_push_with(&self, status: StatusCode) {
@@ -642,7 +660,7 @@ async fn answer(phone: &Arc<Inner>, request: Request<Incoming>) -> Option<Respon
     }
     // The phone's web server takes one request at a time, so a request
     // that waits on the phone holds the others.
-    let _one_at_a_time = phone.serving.lock().await;
+    let one_at_a_time = phone.serving.lock().await;
     // A phone that restarts drops its open connections.
     if phone.down.load(Ordering::Relaxed) {
         return None;
@@ -664,7 +682,28 @@ async fn answer(phone: &Arc<Inner>, request: Request<Incoming>) -> Option<Respon
         .unwrap_or_default()
         .to_bytes();
 
+    let hangs = phone
+        .hang_at
+        .lock()
+        .unwrap()
+        .take_if(|at| *at == path)
+        .is_some();
+    if hangs {
+        phone.down.store(true, Ordering::Relaxed);
+        return None;
+    }
     if method == Method::POST && path == "/obihai-xml" {
+        if String::from_utf8_lossy(&body).contains("qZ.jIPPhoneExecute")
+            && phone.hang_at_command.swap(false, Ordering::Relaxed)
+        {
+            phone.down.store(true, Ordering::Relaxed);
+            drop(one_at_a_time);
+            let restarts = phone.restarts.load(Ordering::Relaxed);
+            while phone.restarts.load(Ordering::Relaxed) == restarts {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            return None;
+        }
         return pushed(phone, &body, authorization.as_deref()).await;
     }
     let page = match (method.clone(), path.as_str()) {

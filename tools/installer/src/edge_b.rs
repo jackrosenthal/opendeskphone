@@ -648,22 +648,19 @@ async fn fetched(
     timeout: Duration,
     cancel: &CancellationToken,
 ) -> anyhow::Result<()> {
-    let left = tokio::time::sleep(timeout);
-    tokio::pin!(left);
-    loop {
-        tokio::select! {
-            fetch = offer.fetch() => {
-                if matches!(fetch, Fetch::Sent { .. }) {
-                    return Ok(());
-                }
-            }
-            () = &mut left => bail!(
-                "the phone did not fetch {what} within {} seconds",
-                timeout.as_secs()
-            ),
-            () = cancel.cancelled() => bail!("canceled"),
-        }
+    tokio::select! {
+        () = sent(offer) => Ok(()),
+        () = tokio::time::sleep(timeout) => bail!(
+            "the phone did not fetch {what} within {} seconds",
+            timeout.as_secs()
+        ),
+        () = cancel.cancelled() => bail!("canceled"),
     }
+}
+
+/// Waits until the phone has fetched the whole of `offer`.
+async fn sent(offer: &mut Offer) {
+    while !matches!(offer.fetch().await, Fetch::Sent { .. }) {}
 }
 
 async fn pause(duration: Duration, cancel: &CancellationToken) -> anyhow::Result<()> {
@@ -1064,12 +1061,24 @@ struct Visit<'a> {
     settings_file: PathBuf,
     changes: Changes,
     progress: &'a Progress,
+    /// The stage last reported, which the visit reports again once the
+    /// phone is back from a power cycle.
+    stage: Option<&'static str>,
+    cancel: &'a CancellationToken,
     start_timeout: Duration,
     press_timeout: Duration,
     settle: Duration,
     app_start: Duration,
     back_timeout: Duration,
     gone: Option<Gone>,
+    /// Whether the visit has the one at the phone power-cycle a phone whose
+    /// web server stopped answering: only until the phone may run the
+    /// script, since a power cycle could cut short the work that the script
+    /// started.
+    may_power_cycle: bool,
+    /// When the phone last came back from a power cycle that the visit
+    /// asked for.
+    power_cycled_at: Option<Instant>,
 }
 
 /// Why the phone will answer a visit no more.
@@ -1084,8 +1093,8 @@ impl EdgeBStock {
     /// Makes the phone run `payload`, a shell script, as root, then puts the
     /// phone's settings back.  A phone that takes no pushed page needs two
     /// line keys pressed instead, and a phone whose web server stops
-    /// answering a pushed page needs the phone's power unplugged and plugged
-    /// back in; `progress` says when.
+    /// answering before the script runs needs the phone's power unplugged
+    /// and plugged back in; `progress` says when.
     ///
     /// The phone's web server answers the push that runs the script only
     /// once the script is over, and answers nothing else meanwhile, so a
@@ -1140,23 +1149,26 @@ impl EdgeBStock {
             settings_file: dir.join(SETTINGS_FILE),
             changes: Changes::default(),
             progress: &progress,
+            stage: None,
+            cancel: &cancel,
             start_timeout: self.start_timeout,
             press_timeout: self.press_timeout,
             settle: self.settle,
             app_start: self.app_start,
             back_timeout: self.back_timeout,
             gone: None,
+            may_power_cycle: true,
+            power_cycled_at: None,
         };
-        let started = visit.start_script(payload, &cancel).await;
+        let started = visit.start_script(payload).await;
+        visit.may_power_cycle = false;
         if visit.changes.is_empty() {
             return (started, visit.login());
         }
         let restored = match visit.gone {
             Some(Gone::Away) => Err(visit.left_changed()),
             _ => {
-                visit
-                    .progress
-                    .report("Restoring the phone's settings", None);
+                visit.report("Restoring the phone's settings");
                 // A script that did not start leaves nothing to wait for.
                 match started {
                     Ok(()) => visit.restore(after).await,
@@ -1178,18 +1190,19 @@ impl EdgeBStock {
 }
 
 impl<'a> Visit<'a> {
-    async fn start_script(
-        &mut self,
-        payload: &str,
-        cancel: &CancellationToken,
-    ) -> anyhow::Result<()> {
+    async fn start_script(&mut self, payload: &str) -> anyhow::Result<()> {
         self.open().await?;
-        self.take_earlier(cancel).await?;
+        self.take_earlier().await?;
         let mut files = self.serve(payload).await?;
-        if self.pushed(&mut files, cancel).await? {
+        if self.pushed(&mut files).await? {
             return Ok(());
         }
-        self.pressed(&mut files, cancel).await
+        self.pressed(&mut files).await
+    }
+
+    fn report(&mut self, stage: &'static str) {
+        self.stage = Some(stage);
+        self.progress.report(stage, None);
     }
 
     /// Gets the phone ready for a visit.  A phone with the default admin
@@ -1197,7 +1210,7 @@ impl<'a> Visit<'a> {
     /// changed.
     async fn open(&mut self) -> anyhow::Result<()> {
         let status = said(
-            self.phone.get(STATUS_PAGE).await,
+            self.get(STATUS_PAGE).await,
             "reading the phone's status page",
         )?;
         if !asks_for_new_password(&status) {
@@ -1219,8 +1232,7 @@ impl<'a> Visit<'a> {
             }
             return self.learn_mac(&status);
         }
-        self.progress
-            .report("Changing the admin password from the default", None);
+        self.report("Changing the admin password from the default");
         let new = Alphanumeric.sample_string(&mut rand::rng(), 20);
         keep(&self.password_file, &new)
             .await
@@ -1241,7 +1253,7 @@ impl<'a> Visit<'a> {
         self.phone.password = new;
         self.changes.password = true;
         let status = said(
-            self.phone.get(STATUS_PAGE).await,
+            self.get(STATUS_PAGE).await,
             "reading the phone's status page",
         )?;
         self.learn_mac(&status)
@@ -1270,7 +1282,7 @@ impl<'a> Visit<'a> {
     /// the phone holds nothing.  Pushed pages show only the settings in
     /// effect, so a file goes even while the phone has yet to restart for
     /// the settings for pushed pages that the earlier visit posted.
-    async fn take_earlier(&mut self, cancel: &CancellationToken) -> anyhow::Result<()> {
+    async fn take_earlier(&mut self) -> anyhow::Result<()> {
         let mac = self.changes.mac.clone();
         let read = |text: &str| {
             serde_json::from_str::<Changes>(text)
@@ -1279,7 +1291,7 @@ impl<'a> Visit<'a> {
         };
         for (file, kept) in kept(self.backups, SETTINGS_FILE, read).await {
             let push = match kept.push {
-                Some(push) if self.holds_push(&push.secret, cancel).await? => Some(push),
+                Some(push) if self.holds_push(&push.secret).await? => Some(push),
                 _ => None,
             };
             let keys = match kept.keys {
@@ -1314,37 +1326,25 @@ impl<'a> Visit<'a> {
 
     /// Whether pushed pages answer for `secret`, the password an earlier
     /// visit set for them.
-    async fn holds_push(
-        &mut self,
-        secret: &str,
-        cancel: &CancellationToken,
-    ) -> anyhow::Result<bool> {
-        const WHAT: &str = "pushing an empty page to the phone";
+    async fn holds_push(&mut self, secret: &str) -> anyhow::Result<bool> {
         // The phone may have just started, as after a power cycle.
-        pause(self.app_start, cancel).await?;
-        loop {
-            let held = self
-                .reaching(|phone| async move {
-                    if phone.push_status().await? != StatusCode::UNAUTHORIZED {
-                        return Ok(false);
-                    }
-                    // The phone asks again for a wrong password, until
-                    // `request` gives up with `Unexpected`.  Any other HTTP
-                    // status comes once the phone took the password.
-                    match phone.push("", secret, Some(REQUEST_TIMEOUT)).await {
-                        Ok(_) | Err(Error::Http(_)) => Ok(true),
-                        Err(Error::Unexpected(_)) => Ok(false),
-                        Err(e) => Err(e),
-                    }
-                })
-                .await;
-            match held {
-                Err(_) if self.gone == Some(Gone::Away) => {
-                    self.power_cycled(cancel).await.context(WHAT)?;
+        pause(self.app_start, self.cancel).await?;
+        let held = self
+            .reaching(|phone| async move {
+                if phone.push_status().await? != StatusCode::UNAUTHORIZED {
+                    return Ok(false);
                 }
-                held => return said(held, WHAT),
-            }
-        }
+                // The phone asks again for a wrong password, until
+                // `request` gives up with `Unexpected`.  Any other HTTP
+                // status comes once the phone took the password.
+                match phone.push("", secret, Some(REQUEST_TIMEOUT)).await {
+                    Ok(_) | Err(Error::Http(_)) => Ok(true),
+                    Err(Error::Unexpected(_)) => Ok(false),
+                    Err(e) => Err(e),
+                }
+            })
+            .await;
+        said(held, "pushing an empty page to the phone")
     }
 
     /// Whether the line keys hold `left`, what an earlier visit set them to.
@@ -1424,47 +1424,70 @@ impl<'a> Visit<'a> {
     /// Makes the phone run the script by pushing pages to its web server;
     /// answers `false` when the phone takes no pushed page, which only the
     /// first page can show.
-    async fn pushed(
-        &mut self,
-        files: &mut Served,
-        cancel: &CancellationToken,
-    ) -> anyhow::Result<bool> {
+    async fn pushed(&mut self, files: &mut Served) -> anyhow::Result<bool> {
         let Some(secret) = self.turns_on_push().await? else {
             return Ok(false);
         };
-        const PUSHING: &str = "Pushing the page that fetches the script";
-        self.progress.report(PUSHING, None);
+        self.report("Pushing the page that fetches the script");
         let page = fetching(&files.script.url);
-        let (page, secret) = (&page, &secret);
-        // A setting takes effect shortly after the phone takes it, and
-        // until then the phone has no page to push to.  A phone fresh from a
-        // reboot answers "not ready" until all of its subsystems are up.
-        let (start_timeout, back_timeout) = (self.start_timeout, self.back_timeout);
-        let deadlines = move || {
-            let now = Instant::now();
-            (now + start_timeout, now + back_timeout)
-        };
-        let (mut by, mut ready_by) = deadlines();
-        let taken = loop {
+        if !self.takes_page(&page, &secret).await? {
+            return Ok(false);
+        }
+        fetched(
+            &mut files.script,
+            "the script after the pushed page",
+            self.start_timeout,
+            self.cancel,
+        )
+        .await?;
+        // The phone keeps its copy of the script only once the fetch is
+        // over, and the command finds the script only there.
+        pause(self.settle, self.cancel).await?;
+        self.report("Starting the script");
+        let command = running(&files.run);
+        let phone = self.phone.clone();
+        while !self
+            .started(phone.push(&command, &secret, None), &mut files.marker)
+            .await?
+        {
+            // Once back, the phone takes pages again only after a while,
+            // which the page that fetches the script shows; the phone kept
+            // its copy of the script, and fetches the script no more.
+            anyhow::ensure!(
+                self.takes_page(&page, &secret).await?,
+                "the phone took no pushed page once back"
+            );
+            pause(self.settle, self.cancel).await?;
+        }
+        Ok(true)
+    }
+
+    /// Pushes `page`, the page that fetches the script, until the phone
+    /// takes it; answers `false` when the phone takes no pushed page.
+    async fn takes_page(&mut self, page: &str, secret: &str) -> anyhow::Result<bool> {
+        // A setting takes effect shortly after the phone takes it, and until
+        // then the phone has no page to push to.  A phone fresh from a reboot
+        // answers "not ready" until all of its subsystems are up.
+        let start = Instant::now();
+        loop {
             let answer = self
                 .reaching(
                     |phone| async move { phone.push(page, secret, Some(REQUEST_TIMEOUT)).await },
                 )
                 .await;
+            let since = self.since(start);
             match answer {
-                Ok(answer) if answer.trim() == "Successful" => break true,
-                Err(Error::Http(StatusCode::NOT_FOUND)) if Instant::now() < by => {
-                    pause(AGAIN, cancel).await?;
+                Ok(answer) if answer.trim() == "Successful" => return Ok(true),
+                Err(Error::Http(StatusCode::NOT_FOUND))
+                    if Instant::now() < since + self.start_timeout =>
+                {
+                    pause(AGAIN, self.cancel).await?;
                 }
-                Ok(answer) if answer.starts_with("not ready") && Instant::now() < ready_by => {
-                    pause(POLL, cancel).await?;
-                }
-                Err(_) if self.gone == Some(Gone::Away) => {
-                    self.power_cycled(cancel)
-                        .await
-                        .context("pushing the page that fetches the script")?;
-                    self.progress.report(PUSHING, None);
-                    (by, ready_by) = deadlines();
+                Ok(answer)
+                    if answer.starts_with("not ready")
+                        && Instant::now() < since + self.back_timeout =>
+                {
+                    pause(POLL, self.cancel).await?;
                 }
                 Err(e) if self.gone.is_some() => {
                     return said(Err(e), "pushing the page that fetches the script");
@@ -1474,43 +1497,80 @@ impl<'a> Visit<'a> {
                         "{}: the phone takes no pushed page: {e}",
                         self.device.endpoint
                     );
-                    break false;
+                    return Ok(false);
                 }
                 Ok(answer) => {
                     log::info!(
                         "{}: the phone answers a pushed page with {answer:?}",
                         self.device.endpoint
                     );
-                    break false;
+                    return Ok(false);
                 }
             }
-        };
-        if !taken {
-            return Ok(false);
         }
-        fetched(
-            &mut files.script,
-            "the script after the pushed page",
-            self.start_timeout,
-            cancel,
-        )
-        .await?;
-        // The phone keeps its copy of the script only once the fetch is
-        // over, and the command finds the script only there.
-        pause(self.settle, cancel).await?;
-        self.progress.report("Starting the script", None);
-        let command = running(&files.run);
-        let mut push = Box::pin(self.phone.push(&command, secret, None));
+    }
+
+    /// Follows `push`, the page that runs the script, until the script has
+    /// reported and the phone answered.  Answers `false` for a phone that
+    /// answered neither the page nor anything else for `start_timeout`, and
+    /// came back without the script reporting, by itself or from a power
+    /// cycle: whatever the phone ran is over, and the page needs pushing
+    /// again.
+    async fn started(
+        &mut self,
+        push: impl Future<Output = Result<String, Error>>,
+        marker: &mut Offer,
+    ) -> anyhow::Result<bool> {
+        enum Heard {
+            Answer(Result<String, Error>),
+            Report,
+            Silence,
+            Back(Result<(), Error>),
+        }
+        let cancel = self.cancel;
+        tokio::pin!(push);
         let starting = tokio::time::sleep(self.start_timeout);
         tokio::pin!(starting);
         let mut started = false;
         let mut answer = None;
+        // Until when the installer waits for a phone that answers nothing.
+        let mut silent = None;
         loop {
             if started && answer.is_some() {
-                break;
+                return Ok(true);
             }
-            tokio::select! {
-                result = &mut push, if answer.is_none() => {
+            let heard = match silent.take() {
+                None => tokio::select! {
+                    result = &mut push, if answer.is_none() => Heard::Answer(result),
+                    () = sent(marker), if !started => Heard::Report,
+                    () = &mut starting, if !started => Heard::Silence,
+                    () = cancel.cancelled() => bail!("canceled"),
+                },
+                // As for any request, while the page may still answer and the
+                // script may still report.
+                Some(until) => {
+                    let device = self.device;
+                    let returned = self.returned(until);
+                    tokio::pin!(returned);
+                    loop {
+                        tokio::select! {
+                            result = &mut push, if answer.is_none() => match result {
+                                // The connection goes with a phone that goes away.
+                                Err(Error::Transport(e)) => {
+                                    log::info!("{}: no answer: {e}", device.endpoint);
+                                    answer = Some(Err(Error::Transport(e)));
+                                }
+                                result => break Heard::Answer(result),
+                            },
+                            () = sent(marker) => break Heard::Report,
+                            back = &mut returned => break Heard::Back(back),
+                            () = cancel.cancelled() => bail!("canceled"),
+                        }
+                    }
+                }
+            };
+            match heard {
+                Heard::Answer(result) => {
                     match &result {
                         // The page that fetches the script went through a moment ago.
                         Err(e @ Error::Http(_)) if !started => {
@@ -1529,14 +1589,11 @@ impl<'a> Visit<'a> {
                     }
                     answer = Some(result);
                 }
-                fetch = files.marker.fetch(), if !started => {
-                    if matches!(fetch, Fetch::Sent { .. }) {
-                        started = true;
-                        self.script_started();
-                    }
+                Heard::Report => {
+                    started = true;
+                    self.script_started();
                 }
-                () = cancel.cancelled() => bail!("canceled"),
-                () = &mut starting, if !started => {
+                Heard::Silence => {
                     if let Some(Ok(answer)) = &answer {
                         anyhow::ensure!(
                             results(answer) == ["200 OK"],
@@ -1544,18 +1601,25 @@ impl<'a> Visit<'a> {
                              {answer:?}"
                         );
                     }
+                    if answer.is_none() && !self.answers().await {
+                        silent = Some(Instant::now() + self.back_timeout);
+                        continue;
+                    }
                     bail!(
                         "the phone took the command, but the script did not report that it \
                          started within {} seconds: its copy of the script may not have been in \
                          place, or its report did not reach the installer over TFTP, on UDP \
                          port {}",
                         self.start_timeout.as_secs(),
-                        files.marker.tftp.port()
+                        marker.tftp.port()
                     );
+                }
+                Heard::Back(back) => {
+                    said(back, "pushing the page that runs the script")?;
+                    return Ok(false);
                 }
             }
         }
-        Ok(true)
     }
 
     /// Turns on pushed XML app pages with a password of the installer's
@@ -1563,7 +1627,7 @@ impl<'a> Visit<'a> {
     /// for pushed pages.
     async fn turns_on_push(&mut self) -> anyhow::Result<Option<String>> {
         let endpoint = &self.device.endpoint;
-        let page = match self.phone.get(XML_PAGE).await {
+        let page = match self.get(XML_PAGE).await {
             Ok(page) => page,
             Err(Error::Http(status)) => {
                 return Ok(cannot(
@@ -1590,8 +1654,7 @@ impl<'a> Visit<'a> {
             ));
         }
         let secret = Alphanumeric.sample_string(&mut rand::rng(), 20);
-        self.progress
-            .report("Turning on pushed XML app pages", None);
+        self.report("Turning on pushed XML app pages");
         // Noted before the POST, so that a phone that takes the POST and
         // not the settings is put back all the same.
         self.changes.push = Some(match earlier {
@@ -1610,8 +1673,9 @@ impl<'a> Visit<'a> {
             (parameter::PUSHED, PUSHED_WITH_PASSWORD),
             (parameter::PUSHED_PASSWORD, secret.as_str()),
         ];
-        let reboot = match self.phone.submit(&settings).await {
+        let reboot = match self.submit(&settings).await {
             Ok(reboot) => reboot,
+            Err(e) if self.gone.is_some() => return Err(e.into()),
             Err(Error::Http(status)) => {
                 return Ok(cannot(
                     endpoint,
@@ -1629,7 +1693,7 @@ impl<'a> Visit<'a> {
         // The phone can leave a posted parameter out and still say it took
         // the settings.  It shows the password only as hidden.
         let page = said(
-            self.phone.get(XML_PAGE).await,
+            self.get(XML_PAGE).await,
             "reading the phone's XML app settings",
         )?;
         if setting(&page, parameter::PUSHED) != Some(Setting::Set(PUSHED_WITH_PASSWORD.into()))
@@ -1648,11 +1712,7 @@ impl<'a> Visit<'a> {
 
     /// Makes the phone run the script from its left line keys, which the
     /// one at the phone presses; `progress` says when.
-    async fn pressed(
-        &mut self,
-        files: &mut Served,
-        cancel: &CancellationToken,
-    ) -> anyhow::Result<()> {
+    async fn pressed(&mut self, files: &mut Served) -> anyhow::Result<()> {
         let before = match self.changes.keys.take() {
             Some(earlier) => earlier.before,
             None => {
@@ -1690,7 +1750,7 @@ impl<'a> Visit<'a> {
             .collect();
         self.changes.keys = Some(Keys { before, left });
         self.keep_changes().await?;
-        self.progress.report("Setting the line keys", None);
+        self.report("Setting the line keys");
         // The phone may leave a posted parameter out and still say it took
         // the settings.
         let took = said(self.submit(&settings).await, "setting the line keys")?;
@@ -1716,10 +1776,10 @@ impl<'a> Visit<'a> {
             &mut files.script,
             "the script after a press of line key 1",
             self.press_timeout,
-            cancel,
+            self.cancel,
         )
         .await?;
-        pause(self.settle, cancel).await?;
+        pause(self.settle, self.cancel).await?;
         self.progress.wait_for_user(
             "Press line key 2 on the phone",
             "Press line key 2, under line key 1: the phone runs the script.".to_owned(),
@@ -1728,19 +1788,19 @@ impl<'a> Visit<'a> {
             &mut files.marker,
             "the script's report after a press of line key 2",
             self.press_timeout,
-            cancel,
+            self.cancel,
         )
         .await?;
         self.script_started();
         Ok(())
     }
 
-    fn script_started(&self) {
+    fn script_started(&mut self) {
         log::info!(
             "{}: the phone runs the installer's script",
             self.device.endpoint
         );
-        self.progress.report("The phone runs the script", None);
+        self.report("The phone runs the script");
     }
 
     /// Restarts the phone's application, obiapp, which takes changed
@@ -1748,8 +1808,7 @@ impl<'a> Visit<'a> {
     /// answers again.  Linux sometimes restarts with obiapp.
     async fn restart(&mut self) -> anyhow::Result<()> {
         const WHAT: &str = "restarting the phone's application";
-        self.progress
-            .report("Restarting the phone's application", None);
+        self.report("Restarting the phone's application");
         let start = Instant::now();
         let reply = match self
             .phone
@@ -1759,7 +1818,7 @@ impl<'a> Visit<'a> {
             // The phone restarts already.
             Err(Error::Transport(e)) => {
                 log::info!("{}: the phone is away: {e}", self.device.endpoint);
-                return said(self.back(start + self.back_timeout).await, WHAT);
+                return said(self.returned(start + self.back_timeout).await, WHAT);
             }
             reply => said(reply, WHAT)?,
         };
@@ -1778,7 +1837,7 @@ impl<'a> Visit<'a> {
         while start.elapsed() < Duration::from_secs(30) {
             tokio::time::sleep(POLL).await;
             if fetch(&self.net.probe, &status).await.is_none() {
-                return said(self.back(start + self.back_timeout).await, WHAT);
+                return said(self.returned(start + self.back_timeout).await, WHAT);
             }
         }
         Ok(())
@@ -1824,10 +1883,27 @@ impl<'a> Visit<'a> {
         }
     }
 
+    /// [`Visit::back`], which, while the visit may ask for it, has the one at
+    /// the phone power-cycle a phone that is not back by `until`.
+    async fn returned(&mut self, until: Instant) -> Result<(), Error> {
+        match self.back(until).await {
+            Err(_) if self.gone == Some(Gone::Away) && self.may_power_cycle => {
+                self.power_cycled().await
+            }
+            back => back,
+        }
+    }
+
+    /// `start`, or when the phone came back from a power cycle since: a wait
+    /// that a power cycle cut into starts over.
+    fn since(&self, start: Instant) -> Instant {
+        self.power_cycled_at.map_or(start, |back| back.max(start))
+    }
+
     /// Has the one at the phone unplug the phone's power and plug the power
     /// back in, then waits until the phone answers with its stock firmware
     /// again.
-    async fn power_cycled(&mut self, cancel: &CancellationToken) -> anyhow::Result<()> {
+    async fn power_cycled(&mut self) -> Result<(), Error> {
         self.progress.wait_for_user(
             "Unplug the phone's power, then plug the power back in",
             format!(
@@ -1838,21 +1914,26 @@ impl<'a> Visit<'a> {
             ),
         );
         let until = Instant::now() + self.press_timeout;
+        let cancel = self.cancel;
         let back = tokio::select! {
             back = self.back(until) => back,
-            () = cancel.cancelled() => bail!("canceled"),
+            () = cancel.cancelled() => return Err(Error::Unexpected("canceled".into())),
         };
         match back {
             Ok(()) => {
                 self.gone = None;
+                self.power_cycled_at = Some(Instant::now());
+                if let Some(stage) = self.stage {
+                    self.progress.report(stage, None);
+                }
                 Ok(())
             }
-            Err(_) if self.gone == Some(Gone::Away) => bail!(
+            Err(_) if self.gone == Some(Gone::Away) => Err(Error::Unexpected(format!(
                 "the phone's web server stopped answering, and the phone did not come back with \
                  its stock firmware within {} minutes of the request to unplug the phone's power",
                 self.press_timeout.as_secs() / 60
-            ),
-            Err(e) => Err(e.into()),
+            ))),
+            Err(e) => Err(e),
         }
     }
 
@@ -1874,14 +1955,14 @@ impl<'a> Visit<'a> {
     /// Makes `request` of the phone, and once the phone is back, makes the
     /// request again each time the phone went away before answering.  A
     /// phone that answers right after two failures in a row did not go away,
-    /// so the second failure stands.
+    /// so the second failure stands.  A phone that stays away for the visit's
+    /// wait needs a power cycle ([`Visit::returned`]).
     async fn reaching<T, F>(&mut self, mut request: impl FnMut(Phone<'a>) -> F) -> Result<T, Error>
     where
         F: Future<Output = Result<T, Error>>,
     {
-        let mut until = None;
+        let mut away = None;
         let mut answered = false;
-        let wait = self.back_timeout;
         loop {
             if let Some(gone) = self.gone {
                 return Err(Error::Unexpected(self.why(gone)));
@@ -1899,8 +1980,8 @@ impl<'a> Visit<'a> {
             }
             answered = answers;
             if !answers {
-                let until = *until.get_or_insert_with(|| Instant::now() + wait);
-                self.back(until).await?;
+                let away = *away.get_or_insert_with(Instant::now);
+                self.returned(self.since(away) + self.back_timeout).await?;
             }
         }
     }
@@ -2786,6 +2867,83 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn pushes_the_command_again_once_the_phone_whose_web_server_stopped_is_power_cycled() {
+        let mut bench = Bench::new().await.unwrap();
+        bench.edge_b.back_timeout = Duration::from_secs(2);
+        bench.phone.hang_at_next_command();
+        let (run, stages) = bench.run(&Login::Default, PAYLOAD, power_cycles).await;
+        run.unwrap();
+        assert_eq!(bench.phone.ran(), [PAYLOAD]);
+        assert_eq!(bench.phone.admin_password(), None);
+        assert_eq!(bench.phone.xml(), (None, None));
+        assert_eq!(
+            names(&stages),
+            [
+                "Changing the admin password from the default",
+                "Turning on pushed XML app pages",
+                "Pushing the page that fetches the script",
+                "Starting the script",
+                "Unplug the phone's power, then plug the power back in",
+                "Starting the script",
+                "The phone runs the script",
+                "Restoring the phone's settings",
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn posts_the_settings_again_once_the_phone_whose_web_server_stopped_is_power_cycled() {
+        let mut bench = Bench::new().await.unwrap();
+        bench.edge_b.back_timeout = Duration::from_secs(2);
+        bench.phone.hang_at_next("/result.html");
+        let (run, stages) = bench.run(&Login::Default, PAYLOAD, power_cycles).await;
+        run.unwrap();
+        assert_eq!(bench.phone.ran(), [PAYLOAD]);
+        assert_eq!(bench.phone.admin_password(), None);
+        assert_eq!(bench.phone.xml(), (None, None));
+        assert_eq!(
+            names(&stages),
+            [
+                "Changing the admin password from the default",
+                "Turning on pushed XML app pages",
+                "Unplug the phone's power, then plug the power back in",
+                "Turning on pushed XML app pages",
+                "Pushing the page that fetches the script",
+                "Starting the script",
+                "The phone runs the script",
+                "Restoring the phone's settings",
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn asks_for_no_power_cycle_once_the_phone_runs_the_script() {
+        let mut bench = Bench::new().await.unwrap();
+        bench.edge_b.back_timeout = Duration::from_secs(2);
+        bench.phone.hold_script(Duration::from_millis(500));
+        let (run, stages) = bench
+            .run(&Login::Default, PAYLOAD, |stages, _, phone| async move {
+                reported(&stages, "The phone runs the script").await;
+                phone.hang_at_next("/result.html");
+            })
+            .await;
+        let error = failure(run);
+        assert!(
+            error.starts_with(
+                "restoring the phone's settings: posting the old settings: the phone did not come \
+                 back with its stock firmware within 0 minutes"
+            ),
+            "{error}"
+        );
+        assert!(
+            !names(&stages)
+                .iter()
+                .any(|stage| stage.starts_with("Unplug")),
+            "{stages:?}"
+        );
+    }
+
     /// Makes a backup directory named `name` under the bench's backups.
     fn backup(bench: &Bench, name: &str) -> PathBuf {
         let dir = bench.edge_b.backups.join(name);
@@ -2852,8 +3010,10 @@ mod tests {
             .set_xml(Some("yes with authentication"), Some("the user's"));
         bench.phone.set_parameter(parameter::KEY[0][1], "100");
         bench.phone.reboot_for_settings();
-        // The phone's restart outlasts the wait for it.
+        // The phone's restart outlasts the wait for it, and nobody
+        // power-cycles the phone.
         bench.edge_b.back_timeout = Duration::from_millis(500);
+        bench.edge_b.press_timeout = Duration::ZERO;
         let failed = backup(&bench, "127-0-0-1-1");
         bench.dir = failed.clone();
         let login = Login::Password("s3cret".into());
@@ -2863,6 +3023,7 @@ mod tests {
         assert_ne!(bench.phone.parameter(parameter::KEY[0][1]), "100");
         tokio::time::sleep(Duration::from_secs(2)).await;
         bench.edge_b.back_timeout = REBOOT_TIMEOUT;
+        bench.edge_b.press_timeout = Duration::from_secs(2);
         bench.dir = backup(&bench, "127-0-0-1-2");
         let (run, _) = bench.run(&login, PAYLOAD, presses).await;
         run.unwrap();
