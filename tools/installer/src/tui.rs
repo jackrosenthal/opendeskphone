@@ -15,6 +15,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Cell, Clear, Gauge, Paragraph, Row, Table, TableState, Wrap};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
+use unicode_truncate::UnicodeTruncateStr;
 
 use crate::discovery::{self, ScanEvent};
 use crate::engine::{Engine, Outcome};
@@ -848,58 +849,65 @@ impl App {
     }
 
     fn draw_table(&mut self, f: &mut Frame, area: Rect) {
-        let header = Row::new([
-            "", "Address", "Name", "Model", "Firmware", "Login", "Install",
-        ])
-        .style(Style::new().bold());
-        let rows = self.rows.iter().map(|r| {
-            let d = &r.device;
-            let login = match &r.login {
-                LoginState::Checking => Span::raw("Checking…").dim(),
-                LoginState::Default => Span::raw("Default"),
-                LoginState::Password(_) => Span::raw("Password"),
-                LoginState::Needed => Span::raw("Password needed").yellow(),
-                LoginState::Unknown(w) => Span::raw(format!("Unknown: {w}")).yellow(),
-                LoginState::Unchecked => Span::raw("Checked at install").dim(),
-                LoginState::None => {
-                    let why = d.blocked.as_deref().and_then(|b| b.lines().next());
-                    Span::raw(why.unwrap_or_default().to_string()).dim()
-                }
-            };
-            let install = match (&r.install, &d.warning) {
-                (InstallState::Idle, Some(w)) => Span::raw(format!("Warning: {w}")).yellow(),
-                (i, _) => install_span(i),
-            };
-            Row::new(vec![
-                Cell::from(if r.selected { "[x]" } else { "[ ]" }),
-                Cell::from(address(d)),
-                Cell::from(
-                    d.hostname
-                        .clone()
-                        .or_else(|| d.mac.clone())
-                        .unwrap_or_default(),
-                ),
-                Cell::from(model(d)),
-                Cell::from(firmware(d)),
-                Cell::from(login),
-                Cell::from(install),
-            ])
-        });
-        let table = Table::new(
-            rows,
-            [
-                Constraint::Length(3),
-                Constraint::Length(22),
-                Constraint::Length(14),
-                Constraint::Length(8),
-                Constraint::Length(22),
-                Constraint::Length(18),
-                Constraint::Min(20),
-            ],
-        )
-        .header(header)
-        .block(Block::bordered().title(" Devices "))
-        .row_highlight_style(Style::new().add_modifier(Modifier::REVERSED));
+        let header = COLUMNS.map(Span::raw);
+        let cells: Vec<_> = self
+            .rows
+            .iter()
+            .map(|r| {
+                let d = &r.device;
+                let login = match &r.login {
+                    LoginState::Checking => Span::raw("Checking…").dim(),
+                    LoginState::Default => Span::raw("Default"),
+                    LoginState::Password(_) => Span::raw("Password"),
+                    LoginState::Needed => Span::raw("Password needed").yellow(),
+                    LoginState::Unknown(w) => Span::raw(format!("Unknown: {w}")).yellow(),
+                    LoginState::Unchecked => Span::raw("Checked at install").dim(),
+                    LoginState::None => {
+                        let why = d.blocked.as_deref().and_then(|b| b.lines().next());
+                        Span::raw(why.unwrap_or_default().to_string()).dim()
+                    }
+                };
+                let install = match (&r.install, &d.warning) {
+                    (InstallState::Idle, Some(w)) => Span::raw(format!("Warning: {w}")).yellow(),
+                    (i, _) => install_span(i),
+                };
+                [
+                    Span::raw(if r.selected { "[x]" } else { "[ ]" }),
+                    Span::raw(address(d)),
+                    Span::raw(
+                        d.hostname
+                            .clone()
+                            .or_else(|| d.mac.clone())
+                            .unwrap_or_default(),
+                    ),
+                    Span::raw(model(d)),
+                    Span::raw(firmware(d)),
+                    login,
+                    install,
+                ]
+            })
+            .collect();
+        let mut natural = header.each_ref().map(|h| h.width() as u16);
+        for row in &cells {
+            for (n, cell) in natural.iter_mut().zip(row) {
+                *n = (*n).max(cell.width() as u16);
+            }
+        }
+        let block = Block::bordered().title(" Devices ");
+        let widths = column_widths(natural, block.inner(area).width);
+        let row = |cells: [Span<'static>; 7]| {
+            Row::new(
+                cells
+                    .into_iter()
+                    .zip(widths)
+                    .filter_map(|(cell, width)| Some(Cell::from(truncate(cell, width?)))),
+            )
+        };
+        let rows: Vec<_> = cells.into_iter().map(row).collect();
+        let table = Table::new(rows, widths.into_iter().flatten().map(Constraint::Length))
+            .header(row(header).style(Style::new().bold()))
+            .block(block)
+            .row_highlight_style(Style::new().add_modifier(Modifier::REVERSED));
         f.render_stateful_widget(table, area, &mut self.table);
         if self.rows.is_empty() && self.scans.is_empty() {
             let msg =
@@ -951,6 +959,53 @@ impl App {
             println!("{} {}: {text}", address(&r.device), model(&r.device));
         }
     }
+}
+
+const COLUMNS: [&str; 7] = [
+    "", "Address", "Name", "Model", "Firmware", "Login", "Install",
+];
+const NAME: usize = 2;
+const FIRMWARE: usize = 4;
+const LOGIN: usize = 5;
+const INSTALL: usize = 6;
+/// The narrowest Install column, e.g., for `Installed 3.10.0`.
+const INSTALL_MIN: u16 = 16;
+/// The columns that narrow when the table is short of room, in the order
+/// they narrow, each with its narrowest width.
+const NARROWING: [(usize, u16); 2] = [(LOGIN, 9), (FIRMWARE, 15)];
+
+/// The width of each column of [`COLUMNS`] in `width`, `None` for a column
+/// left out: each column as wide as its widest cell, `natural`, and Install
+/// the rest.  Short of room, the table leaves out the Name column, which
+/// the details window shows, and then narrows the columns of
+/// [`NARROWING`].
+fn column_widths(natural: [u16; 7], width: u16) -> [Option<u16>; 7] {
+    let mut widths = natural.map(Some);
+    // The columns before Install, each with the space after it.
+    let used = |widths: &[Option<u16>; 7]| -> u16 {
+        widths[..INSTALL].iter().flatten().map(|w| w + 1).sum()
+    };
+    if used(&widths) + INSTALL_MIN > width {
+        widths[NAME] = None;
+    }
+    for (column, narrowest) in NARROWING {
+        let short = (used(&widths) + INSTALL_MIN).saturating_sub(width);
+        if let Some(w) = &mut widths[column] {
+            *w = w.saturating_sub(short).max(narrowest.min(*w));
+        }
+    }
+    widths[INSTALL] = Some(width.saturating_sub(used(&widths)));
+    widths
+}
+
+/// `span` cut to `width` columns, with an ellipsis where cut.
+fn truncate(span: Span<'static>, width: u16) -> Span<'static> {
+    let width = usize::from(width);
+    if span.width() <= width {
+        return span;
+    }
+    let (head, _) = span.content.unicode_truncate(width.saturating_sub(1));
+    Span::styled(format!("{head}…"), span.style)
 }
 
 /// The address, with the port when the endpoint names one.
@@ -1029,4 +1084,50 @@ fn popup(f: &mut Frame, title: &str, lines: Vec<Line<'static>>) {
         .centered(Constraint::Length(width), Constraint::Length(height));
     f.render_widget(Clear, area);
     f.render_widget(paragraph, area);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sizes_columns_to_their_cells() {
+        let natural = [3, 10, 17, 5, 25, 18, 15];
+        assert_eq!(
+            column_widths(natural, 132),
+            [3, 10, 17, 5, 25, 18, 48].map(Some)
+        );
+        // An 80-column terminal.
+        assert_eq!(
+            column_widths(natural, 78),
+            [
+                Some(3),
+                Some(10),
+                None,
+                Some(5),
+                Some(25),
+                Some(14),
+                Some(16)
+            ]
+        );
+        assert_eq!(
+            column_widths(natural, 70),
+            [
+                Some(3),
+                Some(10),
+                None,
+                Some(5),
+                Some(22),
+                Some(9),
+                Some(16)
+            ]
+        );
+    }
+
+    #[test]
+    fn marks_cut_cells() {
+        let cut = truncate(Span::raw("Checked at install").dim(), 14);
+        assert_eq!(cut, Span::raw("Checked at in…").dim());
+        assert_eq!(truncate(Span::raw("Default"), 7), Span::raw("Default"));
+    }
 }
