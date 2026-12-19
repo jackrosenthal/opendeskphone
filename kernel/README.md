@@ -18,7 +18,7 @@ Nix builds the kernel, and `nix/kernel.nix` is the recipe.
 
 | Command | Result |
 | --- | --- |
-| `nix build .#kernel` | The compressed kernel (`zImage`), one device tree for each model (`dtbs/`), the loadable modules (`lib/modules/7.3.8/`), and the full configuration that was used (`config`). |
+| `nix build .#kernel-bcmring` | The compressed kernel (`zImage`), one device tree for each model (`dtbs/`), the loadable modules (`lib/modules/7.3.8/`), and the full configuration that was used (`config`). |
 | `nix build .#kernel-d60` | `kernel.bin`, the file that is written to the kernel partition of a D60.  There is one such output for each model. |
 | `nix build .#kernel-d80` | The D80's kernel.  See [The D80's kernel](#the-d80s-kernel). |
 | `nix build .#kernel-edge-b` | The Edge B's kernel.  See [The Edge B's kernel](#the-edge-bs-kernel). |
@@ -134,7 +134,7 @@ After editing the checkout, write the changes to a patch and build:
 
 ```text
 cargo xtask kernel-sync ~/linux-bcmring 0037-drm-st7571-contrast
-nix build .#kernel
+nix build .#kernel-bcmring
 ```
 
 Each patch in `patches/` holds one feature.  `kernel-sync` leaves every existing patch as it is, except the one named on its command line:

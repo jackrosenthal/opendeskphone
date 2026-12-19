@@ -70,7 +70,7 @@ cargo build --release --features ht502
 
 `ODP_SMOL_DSP_DIR` points the build at another directory holding `pram.bin` and `dram.bin`, and `ODP_SMOL_BOOT0` at another boot0 ELF.
 
-Nix builds the programs and `ht502fw.bin`, with boot0 from `ht502-boot0`:
+Nix builds the programs and `ht502fw.bin`, with boot0 from `boot0-ht502`:
 
 ```sh
 nix build .#smol-ht502
@@ -78,7 +78,7 @@ ls result/
 # ht502fw.bin  odp-smol-ht502.elf  odp-smol-ht502-golden.elf
 ```
 
-`nix build .#ht502-boot0` builds boot0 alone, as `odp-ht502-boot0.elf`.
+`nix build .#boot0-ht502` builds boot0 alone, as `odp-ht502-boot0.elf`.
 
 `smol-ht503`, `smol-gxw4004`, and `smol-gxw4008` build the other models.
 

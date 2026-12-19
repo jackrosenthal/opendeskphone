@@ -37,10 +37,10 @@ Each component of an image is a separate flake output.
 
 | Output | Result |
 | --- | --- |
-| `opendeskphone` | The firmware binary for the D40 thru D70: static, for ARMv6, without the D80's touch skin. |
+| `opendeskphone-bcmring` | The firmware binary for the D40 thru D70: static, for ARMv6, without the D80's touch skin. |
 | `opendeskphone-d80` | The D80's firmware binary: static, for ARMv7 with hardware floating point, with the touch skin. |
 | `opendeskphone-early` | The early-boot stage. |
-| `kernel` | The kernel of the D40, D45, D50, D60, D62, D65, and D70 (`zImage`), a device tree for each of those models, and the loadable modules. |
+| `kernel-bcmring` | The kernel of the D40, D45, D50, D60, D62, D65, and D70 (`zImage`), a device tree for each of those models, and the loadable modules. |
 | `kernel-<model>` | `kernel.bin`: the kernel and the model's device tree, as written to a kernel partition.  `<model>` is `d40`, `d45`, `d50`, `d60`, `d62`, `d65`, or `d70`. |
 | `kernel-d80` | The D80's kernel (`zImage`), its device tree, the two as one file (`zImage-dtb`), and the loadable modules.  See `kernel/README.md`. |
 | `kernel-edge-b` | The kernel of the Poly Edge B series (`zImage`) and its device trees.  See `kernel/README.md`. |
@@ -51,11 +51,11 @@ Each component of an image is a separate flake output.
 | `kernel-source` | The Linux tree with the ports applied and nothing built, for editing. |
 | `apps` | The built-in apps, compiled for the phone. |
 | `web` | The web frontend bundle that `dphone` embeds. |
-| `brush`, `coreutils`, `sed` | The shell and utilities of the root file system.  `brush-d80`, `coreutils-d80`, and `sed-d80` are the D80's. |
-| `rootfs-tree`, `rootfs` | The root file system as a directory, and as the JFFS2 image in the EFF image. |
+| `brush-bcmring`, `coreutils-bcmring`, `sed-bcmring` | The shell and utilities of the root file system of the D40 thru D70.  `brush-d80`, `coreutils-d80`, and `sed-d80` are the D80's. |
+| `rootfs-tree-bcmring`, `rootfs-bcmring` | The root file system of the D40 thru D70 as a directory, and as the JFFS2 image in the EFF image. |
 | `opendeskphone-image` | The host tool that packs and unpacks EFF images, JFFS2 images, and kernel images, and makes the D80's boot image and OTA package. |
 
-Any change under `kernel/` rebuilds both kernels: a Nix build cannot reuse object files from an earlier build.
+Any change under `kernel/` rebuilds every kernel: a Nix build cannot reuse object files from an earlier build.
 
 To show the model and version of an EFF image:
 
@@ -178,8 +178,8 @@ nix build .#ota-b10
 | `rootfs-tree-edge-b`, `rootfs-edge-b` | The root file system as a directory, and as the SquashFS image in each package. |
 | `opendeskphone-edge-b` | The firmware binary: static, for ARMv5TE, without the D80's touch skin. |
 | `brush-edge-b`, `coreutils-edge-b`, `sed-edge-b` | The shell and utilities of the root file system. |
-| `edge-b-boot0` | The loader: its ELF image, and `edge-b-boot0.bin`, the image for NAND block 0.  See `boot/edge-b-boot0/README.md`. |
-| `edge-b-loader` | `<version>_EDGE_B_loader.zip`: the loader package of `edge-b-boot0.bin`, for every model. |
+| `boot0-edge-b` | The loader: its ELF image, and `edge-b-boot0.bin`, the image for NAND block 0.  See `boot/edge-b-boot0/README.md`. |
+| `loader-edge-b` | `<version>_EDGE_B_loader.zip`: the loader package of `edge-b-boot0.bin`, for every model. |
 
 The builds of `kernel-<model>` and `rootfs-edge-b` fail when the image does not fit its partition or volume.
 
@@ -220,7 +220,7 @@ The feature `d80` enables the feature `touch` of `opendeskphone-ui`.  With `touc
 
 A build with default features has every model.  The simulator, `cargo test`, and Clippy use the default features, so one test run covers all eight models.  A crate that depends on `opendeskphone-ui` outside its tests must set `default-features = false`: otherwise cargo enables `touch` in the binary of the D40 thru D70.
 
-The Nix build guards against that.  The touch skin's icon data begins with a marker string (`TOUCH_MARK` in `crates/opendeskphone-ui/build.rs`).  The build of `.#opendeskphone` fails if the binary contains the marker, and the build of `.#opendeskphone-d80` fails if the binary lacks it.
+The Nix build guards against that.  The touch skin's icon data begins with a marker string (`TOUCH_MARK` in `crates/opendeskphone-ui/build.rs`).  The build of `.#opendeskphone-bcmring` fails if the binary contains the marker, and the build of `.#opendeskphone-d80` fails if the binary lacks it.
 
 `.#opendeskphone-d80` is built for `armv7-unknown-linux-musleabihf`, and so are the shell and the utilities in the D80's image (`brush-d80`, `coreutils-d80`, and `sed-d80`).  The image build fails if a program in an image is built for the other family's processor.
 
@@ -291,9 +291,9 @@ The flake's checks skip nothing except the [network namespace tests](#network-na
 | `nix build .#checks.x86_64-linux.tests` | Runs the tests of every crate and of the apps, with the stock images, an Asterisk server with Open DPMA, and an SSH client, and requires the tests that need them to run. |
 | `nix build .#checks.x86_64-linux.clippy` | Lints the workspace and the apps with Clippy.  Any warning fails the check. |
 | `nix build .#checks.x86_64-linux.jffs2-mount` | In a virtual machine, mounts the root file system image with the kernel's JFFS2 driver, on simulated NAND flash and on a RAM device, and compares the files with the source directory.  Requires `/dev/kvm`. |
-| `nix build .#checks.x86_64-linux.opendeskphone` | Builds the `dphone` binary for the D40 thru D70, and fails if the binary contains the D80's touch skin. |
+| `nix build .#checks.x86_64-linux.opendeskphone-bcmring` | Builds the `dphone` binary for the D40 thru D70, and fails if the binary contains the D80's touch skin. |
 | `nix build .#checks.x86_64-linux.opendeskphone-d80` | Builds the `dphone` binary with the D80's touch skin, and fails if the binary lacks the skin. |
-| `nix flake check` | Runs every check, and builds both kernels, the utilities, and both `dphone` binaries. |
+| `nix flake check` | Runs every check, and builds every kernel, the utilities of the D40 thru D70, and the `dphone` binaries of the D40 thru D70 and of the D80. |
 
 CI (`.github/workflows/ci.yml`) also uploads the image of every model as a workflow artifact named `firmware-<model>`, so a pushed branch's images need no local build.  The D80's EFF image, OTA package, and recovery image are the artifact `d80-image`.  A release includes the EFF image.  The Edge B's OTA packages, recovery images, loader package, and migration program are the artifact `edge-b-image`, and a release includes them all.  The raw loader, `edge-b-boot0.bin`, is the artifact `edge-b-loader`, and stays out of releases.
 

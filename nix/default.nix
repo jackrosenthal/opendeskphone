@@ -1,81 +1,89 @@
-# Everything the flake exports.  Each artifact is its own small derivation:
+# Everything the flake exports.  Each artifact is its own small derivation.
+# A piece of one platform's firmware is named for the platform: bcmring
+# (the D40 thru D70), d80, or edge-b (the B10, B20, and B30), e.g.,
+# kernel-bcmring, kernel-d80, and kernel-edge-b.  A piece of one model's is
+# named for the model, e.g., eff-d60.
 #
-#   kernel                 zImage, DTBs, modules (one build for the D40 thru
-#                          the D70)
+# Every platform:
 #   kernel-source          v7.3.8 with the ports applied, unbuilt (for editing)
-#   kernel-<model>         boot image for the k0/k1 slot, D40 thru D70; for
-#                          the B10, B20, and B30, the uImage for kernel_a
-#                          and kernel_b
-#   kernel-d80             the D80's kernel: zImage, DTB, the two as one
-#                          file, and modules
-#   kernel-edge-b          the Poly Edge B series kernel: zImage and DTBs
-#   boot-d80               the D80's Android boot image, for mmcblk0p1: the
-#                          kernel, with a ramdisk that offers a rescue shell
-#                          on the serial ports and then mounts the root
-#   recovery-d80           the D80's recovery image, for mmcblk0p2: the same
-#                          kernel, with the recovery for its ramdisk
+#   web                    frontend bundle
+#   apps                   built-in phone apps (.wasm)
+#   opendeskphone-image    host tool: EFF, OTA, kernel image, rootfs
+#   asterisk-modules       Asterisk with res_open_dpma, for the tests (x86-64)
+#   all                    everything a release ships, in one directory:
+#                          every EFF, the Edge B OTA packages, recovery
+#                          images, loader package, and migration program,
+#                          every smol-<model>, and the Wi-Fi adapter's
+#                          firmware
+#
+# The D40 thru D70:
+#   kernel-bcmring         zImage, DTBs, modules
+#   kernel-<model>         boot image for the k0/k1 slot
+#   opendeskphone-bcmring  the firmware binary (ARMv6, static)
+#   brush-bcmring, coreutils-bcmring, sed-bcmring
+#                          shell and utilities (ARMv6, static)
+#   rootfs-tree-bcmring    the root file system as a directory
+#   rootfs-bcmring         the JFFS2 image of it
+#   eff-<model>            flashable image
+#
+# The D80:
+#   kernel-d80             zImage, DTB, the two as one file, and modules
+#   opendeskphone-d80      the firmware binary (ARMv7, static), with its
+#                          touch skin
 #   opendeskphone-recovery the recovery program and the boot ramdisk's init
 #                          (ARMv7, static)
+#   brush-d80, coreutils-d80, sed-d80
+#                          shell and utilities (ARMv7, static)
+#   rootfs-tree-d80        the root file system as a directory
+#   rootfs-d80             the SquashFS image of it, for mmcblk0p5
+#   boot-d80               the Android boot image, for mmcblk0p1: the
+#                          kernel, with a ramdisk that offers a rescue shell
+#                          on the serial ports and then mounts the root
+#   recovery-d80           the recovery image, for mmcblk0p2: the same
+#                          kernel, with the recovery for its ramdisk
+#   ota-d80                the image as the Android OTA package (a zip,
+#                          signed with the key in the repository) that its
+#                          EFF carries
+#   eff-d80                flashable image
+#
+# The Edge B series:
+#   kernel-edge-b          zImage and DTBs
+#   kernel-<model>         the uImage for kernel_a and kernel_b
+#   opendeskphone-edge-b   the firmware binary (ARMv5TE, static)
 #   opendeskphone-edge-b-recovery
-#                          the Edge B series' recovery program (ARMv5TE,
-#                          static)
-#   opendeskphone          the firmware binary of the D40 thru D70 (ARMv6,
-#                          static)
-#   opendeskphone-d80      the D80's firmware binary (ARMv7, static), with
-#                          its touch skin
-#   opendeskphone-edge-b   the Edge B series' firmware binary (ARMv5TE,
-#                          static)
+#                          the recovery program (ARMv5TE, static)
 #   odp-edge-b-migrate     the program that moves an Edge B from its stock
 #                          firmware to the loader and the recovery system
 #                          (ARMv5TE, static)
-#   opendeskphone-image    host tool: EFF, OTA, kernel image, rootfs
-#   brush, coreutils, sed  shell and utilities (ARMv6, static)
-#   brush-d80, coreutils-d80, sed-d80
-#                          the same for the D80 (ARMv7, static)
 #   brush-edge-b, coreutils-edge-b, sed-edge-b
-#                          the same for the Edge B series (ARMv5TE, static)
-#   apps                   built-in phone apps (.wasm)
-#   wifi-adapter           the ESP32-C3 Wi-Fi adapter's firmware: ELF
-#                          images, the app image the D40 thru D70 carry,
-#                          and the flash image releases carry
-#   smol-<board>           odp-smol, the bare-metal firmware, for one board
-#                          (smol/boards/<board>): its ELF images, and its
-#                          update and install images
-#   <model>-boot0          the loader of one model (boot/): its ELF
-#   edge-b-boot0           the Edge B series' loader: its ELF image and
-#                          edge-b-boot0.bin, the image for NAND block 0
-#   vinetic-dsp            the VINETIC-2ATA DSP firmware (dsp/vinetic):
-#                          pram.bin and dram.bin
+#                          shell and utilities (ARMv5TE, static)
 #   dvf99-css-firmware     the CSS firmware of the DVF99 (dsp/dvf99-css):
-#                          dvf99-css.elf, for the Edge B series
-#   asterisk-modules       Asterisk with res_open_dpma, for the tests (x86-64)
-#   web                    frontend bundle
-#   rootfs-tree            the root file system as a directory (D40 thru
-#                          D70)
-#   rootfs                 the JFFS2 image of it
-#   rootfs-tree-d80        the D80's root file system as a directory
-#   rootfs-d80             the SquashFS image of it, for mmcblk0p5
-#   rootfs-tree-edge-b     the Edge B series' root file system as a directory
+#                          dvf99-css.elf
+#   rootfs-tree-edge-b     the root file system as a directory
 #   rootfs-edge-b          the SquashFS image of it, for rootfs_a and
 #                          rootfs_b
-#   eff-<model>            flashable image, one per model
-#   ota-d80                the D80's image as the Android OTA package (a
-#                          zip, signed with the key in the repository) that
-#                          its EFF carries
-#   ota-<model>            for the B10, B20, and B30, the Open Desk Phone
-#                          OTA package: kernel, root file system, and
-#                          recovery image
-#   recovery-<model>       for the B10, B20, and B30, the recovery uImage,
-#                          for the `recovery` partition or an XMODEM boot
-#   edge-b-migrate         odp-edge-b-migrate as a release file,
+#   boot0-edge-b           the loader (boot/edge-b-boot0): its ELF image and
+#                          edge-b-boot0.bin, the image for NAND block 0
+#   ota-<model>            the Open Desk Phone OTA package: kernel, root
+#                          file system, and recovery image
+#   recovery-<model>       the recovery uImage, for the `recovery` partition
+#                          or an XMODEM boot
+#   loader-edge-b          the loader package of boot0-edge-b, for every
+#                          model, <X_Y_Z>_EDGE_B_loader.zip
+#   migrate-edge-b         odp-edge-b-migrate as a release file,
 #                          <X_Y_Z>_EDGE_B_migrate
-#   edge-b-loader          the loader package of edge-b-boot0, for
-#                          every Edge B model, <X_Y_Z>_EDGE_B_loader.zip
-#   all                    everything a release ships, in one directory:
-#                          every EFF, the Wi-Fi adapter's firmware, the
-#                          Edge B OTA packages, recovery images, loader
-#                          package, and migration program, and every
-#                          smol-<board>
+#
+# The Grandstream ATAs:
+#   vinetic-dsp            the VINETIC-2ATA DSP firmware (dsp/vinetic):
+#                          pram.bin and dram.bin
+#   boot0-<model>          the loader (boot/ht5xx-boot0): its ELF
+#   smol-<model>           odp-smol, the bare-metal firmware (smol/): its
+#                          ELF images, and its update and install images
+#
+# The Wi-Fi adapter:
+#   wifi-adapter           the ESP32-C3 adapter's firmware: ELF images, the
+#                          app image the D40 thru D70 carry, and the flash
+#                          image releases carry
 {
   pkgs,
   lib,
@@ -295,7 +303,7 @@ let
       opendeskphone-image
       version
       ;
-    edgeBLoader = boot.edge-b-boot0;
+    edgeBLoader = boot.boot0-edge-b;
     recoveryUserland = {
       inherit (userlandRecovery) brush coreutils applets;
     };
@@ -344,7 +352,7 @@ let
 in
 {
   packages = {
-    inherit kernel;
+    kernel-bcmring = kernel;
     kernel-d80 = kernelD80;
     kernel-edge-b = kernelEdgeB;
     boot-d80 = image.d80.bootImage;
@@ -355,18 +363,20 @@ in
     eff-d80 = image.d80.eff;
     rootfs-tree-edge-b = image.edgeB.rootfsTree;
     rootfs-edge-b = image.edgeB.rootfs;
-    edge-b-migrate = image.edgeB.migrate;
-    edge-b-loader = image.edgeB.loader;
+    migrate-edge-b = image.edgeB.migrate;
+    loader-edge-b = image.edgeB.loader;
     kernel-source = kernel.source;
-    inherit (userland) brush coreutils sed;
+    brush-bcmring = userland.brush;
+    coreutils-bcmring = userland.coreutils;
+    sed-bcmring = userland.sed;
     brush-d80 = userlandD80.brush;
     coreutils-d80 = userlandD80.coreutils;
     sed-d80 = userlandD80.sed;
     brush-edge-b = userlandEdgeB.brush;
     coreutils-edge-b = userlandEdgeB.coreutils;
     sed-edge-b = userlandEdgeB.sed;
+    opendeskphone-bcmring = workspace.opendeskphone;
     inherit (workspace)
-      opendeskphone
       opendeskphone-d80
       opendeskphone-edge-b
       opendeskphone-early
@@ -378,8 +388,8 @@ in
     asterisk-modules = asterisk.modules;
     vinetic-dsp = vineticDsp;
     dvf99-css-firmware = dvf99CssFirmware;
-    rootfs-tree = image.rootfsTree;
-    inherit (image) rootfs;
+    rootfs-tree-bcmring = image.rootfsTree;
+    rootfs-bcmring = image.rootfs;
     all = farm "opendeskphone-${workspace.version}" (
       lib.attrValues image.effs
       ++ [
@@ -412,14 +422,17 @@ in
   # res_open_dpma (asterisk.nix).
   checks = {
     inherit (workspace) tests clippy;
-    inherit kernel;
+    kernel-bcmring = kernel;
     kernel-d80 = kernelD80;
     kernel-edge-b = kernelEdgeB;
-    inherit (userland) brush coreutils sed;
+    brush-bcmring = userland.brush;
+    coreutils-bcmring = userland.coreutils;
+    sed-bcmring = userland.sed;
     # Each of the two firmware binaries is checked for the touch skin as it
     # is built: the one must not have it, and the other must
     # (workspace.nix).
-    inherit (workspace) opendeskphone opendeskphone-d80;
+    opendeskphone-bcmring = workspace.opendeskphone;
+    inherit (workspace) opendeskphone-d80;
     # The SIP core without std, as the bare-metal boards build it.
     sip-mipsel = pkgs.callPackage ./sip-mipsel.nix { inherit (workspace) src; };
     # The shared crates without odp-smol's, and one SIP user agent in

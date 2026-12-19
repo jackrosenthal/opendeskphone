@@ -14,7 +14,7 @@ builds `odp-edge-b-boot0`, an ELF linked at 0xC8400000 with the entry at its fir
 opendeskphone-image edge-b loader ../target/armv5te-dvf99-none-eabi/release/odp-edge-b-boot0 --out edge-b-boot0.bin
 ```
 
-`nix build .#edge-b-boot0` builds both the ELF and `edge-b-boot0.bin`.
+`nix build .#boot0-edge-b` builds both the ELF and `edge-b-boot0.bin`.
 
 `edge-b-boot0.bin` has the same bytes from any checkout path, from Cargo or Nix, with the toolchain that `rust-toolchain.toml` pins.  The image of each release:
 

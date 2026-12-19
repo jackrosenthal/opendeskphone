@@ -1,4 +1,4 @@
-# The loaders: one package per loader, `<model>-boot0` (`edge-b-boot0`
+# The loaders: one package per loader, `boot0-<model>` (`boot0-edge-b`
 # for the Edge B series), with the loader's ELF and images.  A loader is a
 # directory under boot/ with its own cargo configuration (target, flags,
 # build-std) and rust-toolchain.toml; each is built with the nightly its
@@ -30,7 +30,7 @@ let
     images = "";
   };
   loaders =
-    lib.mapAttrs' (m: v: lib.nameValuePair "${m}-boot0" v) (
+    lib.mapAttrs' (m: v: lib.nameValuePair "boot0-${m}" v) (
       lib.genAttrs [
         "ht502"
         "ht503"
@@ -41,7 +41,7 @@ let
     // {
       # The Poly Edge B series' loader, one build for every model.
       # edge-b-boot0.bin is the image for NAND block 0.
-      edge-b-boot0 = {
+      boot0-edge-b = {
         dir = "edge-b-boot0";
         features = [ ];
         bin = "odp-edge-b-boot0";
@@ -72,7 +72,6 @@ let
   version = (lib.importTOML (root + "/Cargo.toml")).workspace.package.version;
 
   build =
-    pname:
     {
       dir,
       features,
@@ -92,7 +91,9 @@ let
       };
     in
     stdenv.mkDerivation {
-      inherit pname version src;
+      # The installed ELF's name, without the prefix.
+      pname = lib.removePrefix "odp-" name;
+      inherit version src;
       cargoRoot = "boot";
       # build-std builds core from the toolchain's rust-src, whose
       # dependencies are vendored next to the workspace's.
@@ -132,4 +133,4 @@ let
       postInstall = images;
     };
 in
-lib.mapAttrs build loaders
+lib.mapAttrs (_: build) loaders

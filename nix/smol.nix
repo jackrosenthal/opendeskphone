@@ -32,7 +32,7 @@ let
   ht5xx = model: {
     boardDir = "ht5xx";
     features = [ model ];
-    boot0 = "${loaders."${model}-boot0"}/odp-${model}-boot0.elf";
+    boot0 = "${loaders."boot0-${model}"}/odp-${model}-boot0.elf";
     crates = [
       {
         dir = "ht5xx";
