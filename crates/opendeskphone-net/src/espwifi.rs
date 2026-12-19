@@ -1414,7 +1414,7 @@ impl Sta {
             Some(b) if hello.capabilities & capability::FIRMWARE_UPDATE != 0 => b,
             _ => {
                 log::info!(
-                    "net: Wi-Fi adapter: the adapter's firmware takes no updates from the phone; flash the adapter over USB once (wifi-adapter/README.md)"
+                    "net: Wi-Fi adapter: the adapter's firmware takes no updates from the phone; flash the adapter over USB once (https://opendeskphone.org/wifi/)"
                 );
                 return None;
             }

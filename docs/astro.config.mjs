@@ -120,9 +120,11 @@ export default defineConfig({
             "dev-guide/firmware-updates",
             "dev-guide/edge-b-loader",
             "dev-guide/installer",
+            "dev-guide/phone-models",
             "dev-guide/dphone-command",
             "dev-guide/diagnostics",
             "dev-guide/app-runtime",
+            "dev-guide/wifi-adapter",
             "dev-guide/odp-smol",
             {
               label: "DSP firmware",

@@ -255,13 +255,17 @@ The Edge B's shell and utilities are built for `armv5te-unknown-linux-musleabi`.
 
 ### Web frontend
 
-`dphone` embeds the web frontend from `web/dist`, or a placeholder page if `web/dist` does not exist.  To build the frontend:
+The web frontend, in `web/`, is TypeScript with React, Tailwind CSS, and Vite.  The frontend calls the phone's API with Connect (`@connectrpc/connect-web` and `@connectrpc/connect-query`), through code that buf generates from `proto/` into `web/src/gen`.
+
+`dphone` embeds the frontend from `web/dist`, compressed with gzip and brotli (`crates/opendeskphone-web/build.rs`), or a placeholder page if `web/dist` does not exist.  The Nix build embeds the output `web`.  To build the frontend:
 
 ```sh
 cd web
 pnpm install --frozen-lockfile
-pnpm build
+pnpm build        # type-checks, then writes dist/
 ```
+
+For the development server, see [Web interface simulator](simulator.md#web-interface-simulator).
 
 ## Tests and checks
 

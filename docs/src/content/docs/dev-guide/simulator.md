@@ -62,4 +62,4 @@ pnpm dev
 
 To use a real phone instead, set the environment variable `PHONE_URL` to the phone's URL, e.g., `PHONE_URL=http://192.0.2.20 pnpm dev`.
 
-After changing the service definitions in `proto/`, run `pnpm gen` in `web/` to regenerate the committed `web/src/gen`.
+After changing the service definitions in `proto/`, run `pnpm gen` in `web/`, which needs buf, to regenerate `web/src/gen`.  The generated code is committed, so a build needs neither buf nor its plugin.

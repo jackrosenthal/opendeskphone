@@ -65,7 +65,7 @@ pub fn boot(flash: &mut FlashStorage<'_>) -> Boot {
     let mut ota = match OtaUpdater::new(flash, &mut buf) {
         Ok(o) => o,
         Err(e) => {
-            log::warn!("update: no OTA slots ({e}); flash the partition table of the README");
+            log::warn!("update: no OTA slots ({e}); flash the whole flash image over USB");
             return boot;
         }
     };
