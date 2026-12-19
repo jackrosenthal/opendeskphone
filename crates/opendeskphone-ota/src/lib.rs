@@ -6,6 +6,7 @@
 //! - [`write()`] builds a package from images in memory (feature `write`).
 //! - [`read()`] reads one from a stream, never holding a whole image, and
 //!   checks each image's size and SHA-256 as its bytes pass.
+//! - [`read_manifest()`] reads only the manifest, from a package's start.
 //!
 //! Neither checks models, versions, or slots: those belong to the device
 //! updater.
@@ -23,7 +24,7 @@ pub mod proto {
 }
 
 pub use proto::image::Target;
-pub use read::{Handler, ImageReader, read};
+pub use read::{Handler, ImageReader, read, read_manifest};
 #[cfg(feature = "write")]
 pub use write::{Input, write};
 

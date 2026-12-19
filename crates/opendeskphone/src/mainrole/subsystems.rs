@@ -185,12 +185,14 @@ pub async fn start(ctx: &Context, opts: &Options) {
     // 8. opendeskphone-sip and opendeskphone-dpma: accounts, provisioning.
     // Provisioned firmware is downloaded over HTTP(S) and written by the
     // updater.  (Without a configuration there is no DPMA client at all.)
-    let installer = firmware_mtd.map(|mtd| opendeskphone_dpma::install::MtdInstaller {
-        mtd,
-        model: super::state_model(ctx.model),
-        cmdline: std::fs::read_to_string("/proc/cmdline").unwrap_or_default(),
-        own_dir: ctx.paths.own_dir(),
-        store: ctx.store.clone(),
+    let installer = firmware_mtd.map(|mtd| {
+        opendeskphone_dpma::install::MtdInstaller::new(
+            mtd,
+            super::state_model(ctx.model),
+            std::fs::read_to_string("/proc/cmdline").unwrap_or_default(),
+            ctx.paths.own_dir(),
+            ctx.store.clone(),
+        )
     });
     let telephony = telephony::start(
         ctx,

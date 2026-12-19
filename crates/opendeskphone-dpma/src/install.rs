@@ -5,8 +5,8 @@ use crate::fetch::{Receiver, io_message};
 use crate::firmware::{FirmwareInstaller, ImageChecksum, ImageInfo, InstallError};
 use embedded_io_async::Read;
 use opendeskphone_hal::Mtd;
-use opendeskphone_state::{Command, Model, Store};
-use opendeskphone_update::{UpdateError, Updater, bank, ctrl};
+use opendeskphone_state::{Command, Family, Model, Store};
+use opendeskphone_update::{UpdateError, Updater, bank, ctrl, edge_b};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -20,23 +20,61 @@ pub fn checksum_of(h: &eff::AppHeader) -> ImageChecksum {
     }
 }
 
+/// An Edge B firmware image in the terms of [`ImageChecksum`]: the first
+/// four bytes of each component's SHA-256, big-endian, as its CRC.
+fn edge_b_checksum(image: &edge_b::SlotImage) -> Result<ImageChecksum, String> {
+    let crc = |sha: &[u8; 32]| u32::from_be_bytes([sha[0], sha[1], sha[2], sha[3]]);
+    let size = |n: u64| u32::try_from(n).map_err(|_| format!("an image of {n} bytes"));
+    Ok(ImageChecksum {
+        kernel_crc: crc(&image.kernel_sha256),
+        kernel_size: size(image.kernel_size)?,
+        rootfs_crc: crc(&image.rootfs_sha256),
+        rootfs_size: size(image.rootfs_size)?,
+    })
+}
+
 /// What [`dpma_proto::firmware::Image::read`] reads of an `.eff` file, a
 /// D80's included.
 const PEEK_LEN: usize = 676 + 512;
 
-/// Installs through the updater: into the bank that is not running, with a
-/// trial boot, or on a D80 for its recovery.
+/// What is read of an Edge B's image: room for a firmware package's
+/// manifest.
+const EDGE_B_PEEK_LEN: usize = 4096;
+
+/// Installs through the updater: into the bank or Edge B slot that is not
+/// running, with a trial boot, or on a D80 for its recovery.
 pub struct MtdInstaller {
-    pub mtd: Arc<Mutex<Box<dyn Mtd>>>,
-    pub model: Model,
-    /// The kernel command line (`/proc/cmdline`): which bank is running.
-    pub cmdline: String,
-    /// `/nvdata/opendeskphone`, where the trial-boot record lives.
-    pub own_dir: PathBuf,
-    pub store: Store,
+    mtd: Arc<Mutex<Box<dyn Mtd>>>,
+    model: Model,
+    cmdline: String,
+    own_dir: PathBuf,
+    store: Store,
+    /// The running Edge B slot's image, once read: a slot does not change
+    /// while it runs.
+    slot_image: tokio::sync::OnceCell<ImageChecksum>,
 }
 
 impl MtdInstaller {
+    /// `cmdline` is the kernel command line (`/proc/cmdline`), which tells
+    /// the running bank or slot, and `own_dir` is `/nvdata/opendeskphone`,
+    /// where the trial-boot record lives.
+    pub fn new(
+        mtd: Arc<Mutex<Box<dyn Mtd>>>,
+        model: Model,
+        cmdline: String,
+        own_dir: PathBuf,
+        store: Store,
+    ) -> Self {
+        MtdInstaller {
+            mtd,
+            model,
+            cmdline,
+            own_dir,
+            store,
+            slot_image: tokio::sync::OnceCell::new(),
+        }
+    }
+
     /// The running bank's header in `ctrl`.  That record is CRC-protected
     /// and is what boot2 itself goes by; this updater writes it only after
     /// reading the whole image back from flash, so it is trusted without
@@ -68,21 +106,62 @@ impl MtdInstaller {
             .ok_or("the running bank has no valid header in ctrl")?;
         Ok(checksum_of(&header))
     }
+
+    /// The running Edge B slot's image.  An Edge B has no `ctrl`, and
+    /// nothing records what a slot holds, so the slot is read and hashed.
+    async fn slot_image(&self) -> Result<ImageChecksum, String> {
+        let running = edge_b::running(self.model, &self.cmdline).ok_or(
+            "the kernel command line has no odp.boot=: the loader did not start this kernel",
+        )?;
+        let mtd = self.mtd.clone();
+        let read = || async move {
+            let image = tokio::task::spawn_blocking(move || {
+                let mut mtd = mtd.lock().map_err(|_| "flash lock poisoned".to_string())?;
+                edge_b::running_image(mtd.as_mut(), &running).map_err(|e| e.to_string())
+            })
+            .await
+            .map_err(|e| e.to_string())??;
+            edge_b_checksum(&image)
+        };
+        self.slot_image.get_or_try_init(read).await.copied()
+    }
+
+    /// What the start of an Edge B firmware package says.
+    fn edge_b_peek(&self, head: &[u8]) -> Result<ImageInfo, String> {
+        let p = edge_b::package_info(head).map_err(|e| e.to_string())?;
+        let phone = self.model.name();
+        Ok(ImageInfo {
+            // A package names every model it installs on.
+            model: match p.models.iter().any(|m| m == phone) {
+                true => phone.into(),
+                false => p.models.join(", "),
+            },
+            version: p.version,
+            sum: edge_b_checksum(&p.image)?,
+        })
+    }
 }
 
 impl FirmwareInstaller for MtdInstaller {
     async fn installed(&self) -> Result<Vec<ImageChecksum>, String> {
-        Ok(vec![self.running_image()?])
+        match self.model.family() {
+            Family::EdgeB => Ok(vec![self.slot_image().await?]),
+            _ => Ok(vec![self.running_image()?]),
+        }
     }
 
     async fn peek<R: Read>(&self, image: &mut R) -> Result<ImageInfo, String> {
-        let mut head = vec![0; PEEK_LEN];
+        let edge_b = self.model.family() == Family::EdgeB;
+        let mut head = vec![0; if edge_b { EDGE_B_PEEK_LEN } else { PEEK_LEN }];
         let mut len = 0;
         while len < head.len() {
             match image.read(&mut head[len..]).await.map_err(io_message)? {
                 0 => break,
                 n => len += n,
             }
+        }
+        if edge_b {
+            return self.edge_b_peek(&head[..len]);
         }
         let image = dpma_proto::firmware::Image::read(&head[..len])?;
         Ok(ImageInfo {

@@ -58,8 +58,8 @@ pub mod lock;
 pub mod ramboot;
 pub mod trial;
 
-#[cfg(test)]
-mod memnand;
+#[cfg(any(test, feature = "testing"))]
+pub mod memnand;
 #[cfg(test)]
 mod tests;
 

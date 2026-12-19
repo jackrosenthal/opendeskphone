@@ -30,6 +30,25 @@ pub struct Written {
     pub sha256: Vec<u8>,
 }
 
+/// What identifies the firmware in a slot: its kernel's and root file
+/// system's sizes and SHA-256s.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SlotImage {
+    pub kernel_size: u64,
+    pub kernel_sha256: [u8; 32],
+    pub rootfs_size: u64,
+    pub rootfs_sha256: [u8; 32],
+}
+
+/// What a firmware package's manifest says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PackageInfo {
+    /// The models the package installs on.
+    pub models: Vec<String>,
+    pub version: String,
+    pub image: SlotImage,
+}
+
 /// A package read and checked.
 #[derive(Debug)]
 pub(crate) enum Package {
@@ -192,6 +211,78 @@ pub(crate) fn verify(
 
 /// Bytes per volume write and read.
 const CHUNK: usize = 64 * 1024;
+
+/// Reads a firmware package's manifest from `start`, the package's first
+/// bytes.
+pub(crate) fn info(start: &[u8]) -> Result<PackageInfo> {
+    let m = opendeskphone_ota::read_manifest(start).map_err(|e| match e {
+        opendeskphone_ota::Error::Io(e) => UpdateError::Io(e),
+        opendeskphone_ota::Error::Invalid(m) => UpdateError::Image(m),
+    })?;
+    let image = |r: Role| {
+        let i = m
+            .images
+            .iter()
+            .find(|i| role(i).is_ok_and(|x| x == r))
+            .ok_or_else(|| UpdateError::Image(format!("the package has no {r:?} image")))?;
+        let sha256 = i.sha256[..]
+            .try_into()
+            .expect("a checked manifest's SHA-256");
+        Ok::<_, UpdateError>((i.size, sha256))
+    };
+    let ((kernel_size, kernel_sha256), (rootfs_size, rootfs_sha256)) =
+        (image(Role::Kernel)?, image(Role::Rootfs)?);
+    let v = m
+        .version
+        .as_option()
+        .ok_or_else(|| UpdateError::Image("the package has no version".into()))?;
+    Ok(PackageInfo {
+        models: m.models.iter().map(|x| x.name.clone()).collect(),
+        version: format!("{}.{}.{}", v.major, v.minor, v.patch),
+        image: SlotImage {
+            kernel_size,
+            kernel_sha256,
+            rootfs_size,
+            rootfs_sha256,
+        },
+    })
+}
+
+/// Reads the firmware in `slot` and hashes it.
+pub(crate) fn slot_image(mtd: &mut dyn Mtd, slot: Slot) -> Result<SlotImage> {
+    let mut part = mtd.open(slot.partition().name)?;
+    let mut head = [0; HEADER_LEN];
+    opendeskphone_hal::read_skip_bad(part.as_mut(), 0, &mut head)?;
+    let h = image::Header::parse(&head)
+        .map_err(|e| UpdateError::Image(format!("{}: {e}", part.info().name)))?;
+    let kernel_size = (HEADER_LEN + h.size as usize) as u64;
+    let mut sha = Sha256::new();
+    flash::read_back(
+        part.as_mut(),
+        kernel_size,
+        false,
+        |_, _| {},
+        |d| sha.update(d),
+    )?;
+    let kernel_sha256 = sha.finalize().into();
+    let mut vol = mtd.ubi_volume(rootfs(slot).name)?;
+    let rootfs_size = vol.data_len()?;
+    let mut sha = Sha256::new();
+    let mut buf = vec![0; CHUNK];
+    let mut done = 0;
+    while done < rootfs_size {
+        let n = (rootfs_size - done).min(CHUNK as u64) as usize;
+        vol.read(done, &mut buf[..n])?;
+        sha.update(&buf[..n]);
+        done += n as u64;
+    }
+    Ok(SlotImage {
+        kernel_size,
+        kernel_sha256,
+        rootfs_size,
+        rootfs_sha256: sha.finalize().into(),
+    })
+}
 
 fn plan(
     m: &Manifest,

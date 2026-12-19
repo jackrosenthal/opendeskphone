@@ -26,20 +26,7 @@ pub trait Handler {
 /// the first image, where a signature of the manifest may go; anywhere else,
 /// they are refused.
 pub fn read(mut stream: impl Read, handler: &mut impl Handler) -> Result<(), Error> {
-    let mut first = read_zipfile_from_stream(&mut stream)?
-        .ok_or_else(|| invalid("the package has no entries"))?;
-    let name = first.name()?;
-    if name != MANIFEST_ENTRY {
-        return Err(invalid(format!(
-            "the first entry is {name:?}, not {MANIFEST_ENTRY}"
-        )));
-    }
-    let mut data = Vec::new();
-    first.read_to_end(&mut data)?;
-    drop(first);
-    let manifest = Manifest::decode_from_slice(&data)
-        .map_err(|e| invalid(format!("{MANIFEST_ENTRY}: {e}")))?;
-    check_manifest(&manifest)?;
+    let manifest = read_manifest(&mut stream)?;
     handler.manifest(&manifest)?;
 
     let named = |name: &str| manifest.images.iter().any(|i| i.entry == name);
@@ -80,6 +67,25 @@ pub fn read(mut stream: impl Read, handler: &mut impl Handler) -> Result<(), Err
         Some(image) => Err(invalid(format!("the package ends before {}", image.entry))),
         None => Ok(()),
     }
+}
+
+/// Reads a package's manifest, its first entry, from the start of
+/// `stream`, and checks it.
+pub fn read_manifest(mut stream: impl Read) -> Result<Manifest, Error> {
+    let mut first = read_zipfile_from_stream(&mut stream)?
+        .ok_or_else(|| invalid("the package has no entries"))?;
+    let name = first.name()?;
+    if name != MANIFEST_ENTRY {
+        return Err(invalid(format!(
+            "the first entry is {name:?}, not {MANIFEST_ENTRY}"
+        )));
+    }
+    let mut data = Vec::new();
+    first.read_to_end(&mut data)?;
+    let manifest = Manifest::decode_from_slice(&data)
+        .map_err(|e| invalid(format!("{MANIFEST_ENTRY}: {e}")))?;
+    check_manifest(&manifest)?;
+    Ok(manifest)
 }
 
 /// One image's uncompressed bytes.

@@ -660,6 +660,19 @@ impl UbiVolume for MemVol {
         buf.copy_from_slice(&v.data[offset as usize..end]);
         Ok(())
     }
+
+    fn data_len(&mut self) -> Result<u64> {
+        let g = self.nand.0.lock().unwrap();
+        if g.dead {
+            return Err(off());
+        }
+        let v = &g.vols[self.idx];
+        match (v.pending, v.info.is_static) {
+            (Some(_), _) => Err(HalError::io("read", std::io::Error::other("unreadable"))),
+            (None, true) => Ok(v.data.len() as u64),
+            (None, false) => Ok(v.info.size),
+        }
+    }
 }
 
 struct MemPart {

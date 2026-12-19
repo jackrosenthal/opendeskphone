@@ -43,7 +43,7 @@ use semver::Version;
 
 pub use boot::{Boot, NVMEM_DEVICES, Running, loader_log};
 pub use loader::{LoaderHost, ProcessHost, write_loader};
-pub use package::Written;
+pub use package::{PackageInfo, SlotImage, Written};
 pub use repair::{Repaired, repair_mtd0};
 pub use restore::restore_stock;
 pub use state::{SlotStatus, Status, confirm, repair, request_recovery, seed_state, status};
@@ -90,6 +90,22 @@ pub const fn slot(bank: Bank) -> Slot {
         Bank::A => Slot::A,
         Bank::B => Slot::B,
     }
+}
+
+/// What the manifest at `start`, a firmware package's first bytes, says;
+/// an error unless `start` holds a whole firmware package manifest.
+pub fn package_info(start: &[u8]) -> Result<PackageInfo> {
+    package::info(start)
+}
+
+/// The firmware in the running slot, read from flash; refused unless a
+/// slot runs.
+pub fn running_image(mtd: &mut dyn Mtd, running: &Running) -> Result<SlotImage> {
+    let slot = running
+        .boot
+        .slot()
+        .ok_or_else(|| UpdateError::Refused("the running system is not from a slot".into()))?;
+    package::slot_image(mtd, slot)
 }
 
 /// Reads a package and, with `write`, puts a firmware package's images in

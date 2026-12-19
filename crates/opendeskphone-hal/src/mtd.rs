@@ -62,6 +62,9 @@ pub trait UbiVolume: Send {
     fn start_update(&mut self, len: u64) -> Result<()>;
     fn write(&mut self, data: &[u8]) -> Result<()>;
     fn read(&mut self, offset: u64, buf: &mut [u8]) -> Result<()>;
+    /// The bytes of data that reads return: a static volume's last update,
+    /// or a dynamic volume's size.
+    fn data_len(&mut self) -> Result<u64>;
 }
 
 /// The flash partitions.

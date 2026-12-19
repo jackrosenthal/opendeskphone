@@ -93,18 +93,7 @@ impl Rig {
         let repl = opendeskphone_update::replication_for(model.family());
         ctrl::write(hal.mtd.open("ctrl").unwrap().as_mut(), &rec, repl).unwrap();
         let store = Store::new(model);
-        // Catch the reboot request.
-        let reboots = Arc::new(Mutex::new(Vec::new()));
-        let rx = store.handle(Domain::System);
-        let seen = reboots.clone();
-        std::thread::spawn(move || {
-            while let Some(env) = rx.recv() {
-                if let Command::Reboot { reason } = &env.command {
-                    seen.lock().unwrap().push(reason.clone());
-                }
-                env.done();
-            }
-        });
+        let reboots = catch_reboots(&store);
         let dir = std::env::temp_dir().join(format!(
             "opendeskphone-dpma-fw-{}-{:p}",
             std::process::id(),
@@ -129,13 +118,13 @@ impl Rig {
     }
 
     fn installer(&self, cmdline: &str) -> MtdInstaller {
-        MtdInstaller {
-            mtd: self.mtd.clone(),
-            model: Model::D60,
-            cmdline: cmdline.to_string(),
-            own_dir: self.dir.clone(),
-            store: self.store.clone(),
-        }
+        MtdInstaller::new(
+            self.mtd.clone(),
+            Model::D60,
+            cmdline.to_string(),
+            self.dir.clone(),
+            self.store.clone(),
+        )
     }
 
     /// A check with the phone booted from `cmdline`, downloading from `net`.
@@ -552,6 +541,265 @@ async fn unknown_running_image_means_no_update() {
     ));
     assert_eq!(r.opens(), 0);
     assert!(r.bank_b_untouched());
+}
+
+/// Catches the reboot requests posted to `store`.
+fn catch_reboots(store: &Store) -> Arc<Mutex<Vec<String>>> {
+    let reboots = Arc::new(Mutex::new(Vec::new()));
+    let rx = store.handle(Domain::System);
+    let seen = reboots.clone();
+    std::thread::spawn(move || {
+        while let Some(env) = rx.recv() {
+            if let Command::Reboot { reason } = &env.command {
+                seen.lock().unwrap().push(reason.clone());
+            }
+            env.done();
+        }
+    });
+    reboots
+}
+
+mod edge_b {
+    use super::*;
+    use odp_edge_b_boot::image::uimage::{self, Header};
+    use odp_edge_b_boot::{Env, Slot, policy, store};
+    use opendeskphone_hal::{Mtd, MtdFlash};
+    use opendeskphone_ota::proto::{self, Version};
+    use opendeskphone_ota::{Input, Target};
+    use opendeskphone_update::memnand::{self, MemNand};
+
+    const GOOD_A: &str = "root=/dev/ubiblock0_0 odp.slot=a odp.boot=good odp.loader=3.3.0";
+    const TRIAL_B: &str = "root=/dev/ubiblock0_1 odp.slot=b odp.boot=trial odp.loader=3.3.0";
+
+    /// A kernel and a root file system, chosen by `seed`.
+    fn images(seed: u32) -> (Vec<u8>, Vec<u8>) {
+        let data = prng(seed, 3 * BLOCK + 100);
+        let mut kernel = Header {
+            time: 0,
+            size: data.len() as u32,
+            load: 0xcc00_0040,
+            entry: 0xcc00_0040,
+            data_crc: uimage::data_crc(&data),
+            os: uimage::OS_LINUX,
+            arch: uimage::ARCH_ARM,
+            kind: uimage::TYPE_KERNEL,
+            comp: uimage::COMP_NONE,
+            name: [0; uimage::NAME_LEN],
+        }
+        .to_bytes()
+        .to_vec();
+        kernel.extend_from_slice(&data);
+        (kernel, prng(seed + 100, 200_000))
+    }
+
+    fn package(models: &[&str], (kernel, rootfs): &(Vec<u8>, Vec<u8>)) -> Vec<u8> {
+        let mut out = std::io::Cursor::new(Vec::new());
+        let version = Version {
+            major: 3,
+            minor: 4,
+            patch: 0,
+            ..Default::default()
+        };
+        let slotted = |name: &str, volume: bool| -> Target {
+            match volume {
+                true => proto::Volume {
+                    name: name.into(),
+                    slotted: true,
+                    ..Default::default()
+                }
+                .into(),
+                false => proto::Partition {
+                    name: name.into(),
+                    slotted: true,
+                    ..Default::default()
+                }
+                .into(),
+            }
+        };
+        let inputs = [
+            Input {
+                entry: "kernel.uimage",
+                target: slotted("kernel", false),
+                data: kernel,
+            },
+            Input {
+                entry: "rootfs.squashfs",
+                target: slotted("rootfs", true),
+                data: rootfs,
+            },
+        ];
+        opendeskphone_ota::write(&mut out, models, version, None, &inputs).unwrap();
+        out.into_inner()
+    }
+
+    struct Phone {
+        nand: MemNand,
+        store: Store,
+        net: FakeNet,
+        sink: MemSink,
+        dir: std::path::PathBuf,
+        reboots: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl Phone {
+        /// A B10 running slot A, confirmed, which holds `images(1)`.
+        fn new() -> Phone {
+            let mut nand = memnand::edge_b();
+            let (kernel, rootfs) = images(1);
+            nand.load(Slot::A.partition().name, &kernel);
+            let mut vol = nand.ubi_volume("rootfs_a").unwrap();
+            vol.start_update(rootfs.len() as u64).unwrap();
+            vol.write(&rootfs).unwrap();
+            let mut env = Env::new();
+            env.set("odp_slot", b"a").unwrap();
+            env.set("odp_a", b"3.3.0").unwrap();
+            let mut part = nand.open("bootenv").unwrap();
+            let mut flash = MtdFlash(part.as_mut());
+            let mut loaded = store::load(&mut flash);
+            store::save(&mut flash, &mut loaded, &env).unwrap();
+            let store = Store::new(Model::B10);
+            let reboots = catch_reboots(&store);
+            let dir = std::env::temp_dir().join(format!(
+                "opendeskphone-dpma-edge-b-{}-{:p}",
+                std::process::id(),
+                &reboots
+            ));
+            std::fs::create_dir_all(&dir).unwrap();
+            Phone {
+                nand,
+                store,
+                net: FakeNet::default(),
+                sink: MemSink::default(),
+                dir,
+                reboots,
+            }
+        }
+
+        fn installer(&self, cmdline: &str) -> MtdInstaller {
+            MtdInstaller::new(
+                Arc::new(Mutex::new(Box::new(self.nand.clone()))),
+                Model::B10,
+                cmdline.into(),
+                self.dir.clone(),
+                self.store.clone(),
+            )
+        }
+
+        async fn run(&self, installer: &MtdInstaller, firmwares: &[Firmware]) -> Outcome {
+            let mut policy = Policy::new("B10", "3_3_0", "00:04:f2:aa:bb:cc");
+            policy.reboot_delay = Duration::ZERO;
+            Runner {
+                store: &self.store,
+                policy,
+                net: &self.net,
+                installer,
+                sink: &self.sink,
+            }
+            .run(firmwares)
+            .await
+        }
+
+        fn env(&self) -> Env {
+            let mut nand = self.nand.clone();
+            let mut part = nand.open("bootenv").unwrap();
+            store::load(&mut MtdFlash(part.as_mut())).env.unwrap()
+        }
+
+        fn slot_b_untouched(&self) -> bool {
+            policy::version(&self.env(), Slot::B).is_none()
+                && self.nand.contents("kernel_b").iter().all(|b| *b == 0xff)
+        }
+    }
+
+    impl Drop for Phone {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    fn config(url: &str) -> Vec<Firmware> {
+        vec![
+            firmware("D60", "1", "http://pbx/d60.eff", None),
+            firmware("B10", "3.4.0", url, None),
+        ]
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_package_is_installed_into_the_other_slot_and_then_runs() {
+        let p = Phone::new();
+        let images = images(2);
+        let pkg = package(&["B10", "B20", "B30"], &images);
+        p.net.serve("http://pbx/b10.zip", Served::Body(pkg.clone()));
+        let installer = p.installer(GOOD_A);
+        let info = installer.peek(&mut &pkg[..]).await.unwrap();
+        assert_eq!((&info.model[..], &info.version[..]), ("B10", "3.4.0"));
+        assert_eq!(
+            p.run(&installer, &config("http://pbx/b10.zip")).await,
+            Outcome::Installed(info.sum)
+        );
+        assert_eq!(
+            p.net.requests()[0],
+            ("http://pbx/b10.zip".into(), "Digium-B10/3_3_0".into())
+        );
+        let (kernel, rootfs) = images;
+        assert_eq!(p.nand.contents("kernel_b")[..kernel.len()], kernel[..]);
+        assert_eq!(p.nand.volume("rootfs_b"), Some(rootfs));
+        let env = p.env();
+        assert_eq!(policy::version(&env, Slot::B), Some(&b"3.4.0"[..]));
+        assert!(policy::on_trial(&env));
+        for _ in 0..100 {
+            if !p.reboots.lock().unwrap().is_empty() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(p.reboots.lock().unwrap().len(), 1);
+
+        // Slot B comes up: its image is the provisioned one, and the guard
+        // forgets the attempt.
+        let trial_b = p.installer(TRIAL_B);
+        assert_eq!(trial_b.installed().await, Ok(vec![info.sum]));
+        assert_eq!(
+            p.run(&trial_b, &config("http://pbx/b10.zip")).await,
+            Outcome::Keep
+        );
+        assert!(Attempt::load(&p.sink).is_none());
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_package_of_the_running_image_is_kept_and_another_models_refused() {
+        let p = Phone::new();
+        let installer = p.installer(GOOD_A);
+        p.net.serve(
+            "http://pbx/b10.zip",
+            Served::Body(package(&["B10"], &images(1))),
+        );
+        assert_eq!(
+            p.run(&installer, &config("http://pbx/b10.zip")).await,
+            Outcome::Keep
+        );
+        assert_eq!(p.net.requests().len(), 1, "only the manifest's fetch");
+
+        p.net.serve(
+            "http://pbx/b10.zip",
+            Served::Body(package(&["B20"], &images(3))),
+        );
+        let outcome = p.run(&installer, &config("http://pbx/b10.zip")).await;
+        assert!(
+            matches!(&outcome, Outcome::GaveUp(why) if why.contains("B20")),
+            "{outcome:?}"
+        );
+        assert!(p.slot_b_untouched());
+        assert!(p.reboots.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn the_running_image_is_unknown_outside_a_slot() {
+        let p = Phone::new();
+        let recovery = p.installer("odp.boot=recovery odp.loader=3.3.0");
+        assert!(recovery.installed().await.is_err());
+        assert!(p.installer("console=ttyS0").installed().await.is_err());
+    }
 }
 
 /// The real download client, with every name resolving to the local server

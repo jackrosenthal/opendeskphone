@@ -65,7 +65,9 @@ serde_json = { version = "1", default-features = false, features = ["alloc"] }
 [dev-dependencies]
 critical-section = { version = "1.2", features = ["std"] }
 embassy-time = { version = "0.5", features = ["std", "generic-queue-8"] }
+odp-edge-b-boot = { path = "../../boot/edge-b-boot", features = ["std"] }
 opendeskphone-hal = { path = "../opendeskphone-hal" }
+opendeskphone-ota = { path = "../opendeskphone-ota", features = ["write"] }
 opendeskphone-sip = { path = "../opendeskphone-sip" }
-opendeskphone-update = { path = "../opendeskphone-update" }
+opendeskphone-update = { path = "../opendeskphone-update", features = ["testing"] }
 tokio = { version = "1", features = ["rt", "net", "time", "sync", "macros", "test-util"] }

@@ -11,6 +11,8 @@ publish = false
 # Installing an image on a D80 (`d80`): the package is left for the phone's
 # recovery.  The firmware binary of the D40 thru D70 is built without it.
 d80 = ["dep:opendeskphone-recovery"]
+# `memnand`, the simulated flash of the tests, for other crates' tests.
+testing = ["opendeskphone-hal/memnand"]
 
 [dependencies]
 opendeskphone-recovery = { path = "../opendeskphone-recovery", optional = true }

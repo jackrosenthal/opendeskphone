@@ -4,7 +4,7 @@
 use super::sys::*;
 use crate::*;
 use std::fs::File;
-use std::io::Write;
+use std::io::{Seek, SeekFrom, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
@@ -244,5 +244,12 @@ impl UbiVolume for PhoneUbiVolume {
         self.file
             .read_exact_at(buf, offset)
             .map_err(|e| HalError::io(format!("read {} at {offset:#x}", self.info.name), e))
+    }
+
+    fn data_len(&mut self) -> Result<u64> {
+        // UBI puts a volume's end at its data's end.
+        self.file
+            .seek(SeekFrom::End(0))
+            .map_err(|e| HalError::io(format!("seek {}", self.info.name), e))
     }
 }
