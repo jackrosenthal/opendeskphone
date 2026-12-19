@@ -280,6 +280,14 @@ pub fn stock_recovery(
 mod tests {
     use super::*;
 
+    // Made-up files in the forms that a stock D80 package has them, made with
+    // Python's zlib and bz2 as Android's imgdiff makes a patch with zlib and
+    // bzip2: a boot image with a kernel of 768 bytes and a gzip ramdisk; an
+    // imgdiff patch from that image to a recovery image with the same kernel
+    // and the ramdisk RAMDISK; and the data that the patch takes to follow the
+    // boot image's unpacked ramdisk.  Each bsdiff patch in the file is the
+    // plainest one: the bytes that are alike where they are, and the rest as
+    // new bytes.
     const BOOT: &[u8] = include_bytes!("../testdata/boot.img");
     const PATCH: &[u8] = include_bytes!("../testdata/recovery-from-boot.p");
     const RESOURCES: &[u8] = include_bytes!("../testdata/recovery-resource.dat");

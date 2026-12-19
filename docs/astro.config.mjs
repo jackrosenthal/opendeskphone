@@ -121,6 +121,7 @@ export default defineConfig({
             "dev-guide/installer",
             "dev-guide/dphone-command",
             "dev-guide/diagnostics",
+            "dev-guide/app-runtime",
             "dev-guide/odp-smol",
             "dev-guide/troubleshooting",
           ],

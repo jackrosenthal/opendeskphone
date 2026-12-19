@@ -78,7 +78,8 @@ const ROOT_PARTITION: usize = 0x2d0_0000;
 const ERASE_BLOCK: usize = 0x20000;
 
 /// The signing keys in `keys/`: the defaults for the signing commands.
-/// They are not a secret (see `keys/README.md`).
+/// They are not a secret (docs/src/content/docs/dev-guide/building.md, "The
+/// D80's image").
 const DEFAULT_KEY: &str = include_str!("../keys/d80-ota.key.pem");
 const DEFAULT_CERT: &str = include_str!("../keys/d80-ota.x509.pem");
 

@@ -73,8 +73,8 @@ pub struct Options {
     /// The alarm tones [default: /usr/share/opendeskphone/alarm-tones]
     #[arg(long, value_name = "DIR", env = "DPHONE_ALARM_TONES")]
     pub alarm_tones: Option<PathBuf>,
-    /// The staged built-in apps the simulator runs (see
-    /// crates/opendeskphone-apps/README.md) [default: none]
+    /// The staged built-in apps the simulator runs, from
+    /// `opendeskphone-apps-build stage` [default: none]
     #[arg(long, value_name = "DIR", env = "DPHONE_APPS_ROOT")]
     pub apps_root: Option<PathBuf>,
     /// The shell for SSH sessions and the web terminal [default: the first

@@ -46,7 +46,8 @@ wit-component = { version = "0.263", optional = true }
 name = "opendeskphone-apps-build"
 required-features = ["build-tool"]
 
-# Spike S1 measurement (see README): run on the phone or under qemu-arm.
+# The engine's measurement (docs/src/content/docs/dev-guide/app-runtime.md):
+# run on the phone or under qemu-arm.
 [[bin]]
 name = "opendeskphone-apps-s1"
 required-features = ["test-util", "cli"]

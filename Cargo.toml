@@ -152,7 +152,7 @@ panic = "unwind"
 strip = true
 
 # The app interpreter's inner loop: measured markedly slower when built for
-# size (see crates/opendeskphone-apps/README.md).
+# size (docs/src/content/docs/dev-guide/app-runtime.md).
 [profile.release.package.pulley-interpreter]
 opt-level = 3
 

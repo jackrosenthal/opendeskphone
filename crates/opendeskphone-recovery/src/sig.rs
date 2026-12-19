@@ -25,7 +25,8 @@ use std::io::{Read, Seek, SeekFrom, Write};
 
 /// The certificate of the key that the image build signs a package with.
 /// The key is in the repository, so the signature does not show who made a
-/// package; see `crates/opendeskphone-image/keys/README.md`.
+/// package; see docs/src/content/docs/dev-guide/building.md, "The D80's
+/// image".
 pub const CERTIFICATE: &str = include_str!("../../opendeskphone-image/keys/d80-ota.x509.pem");
 
 /// The six bytes at the end, and the directory's end record before the

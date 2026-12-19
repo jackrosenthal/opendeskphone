@@ -89,7 +89,15 @@ The package's script writes two partitions, and `dphone` writes the recovery's b
 
 The package contains `boot.img`, `rootfs.img`, the script that writes them (`META-INF/com/google/android/updater-script`), and the program that runs the script (`update-binary`).  The package's first file, `META-INF/com/android/metadata`, carries the CRC-32 and size of `boot.img` and `rootfs.img` as `opendeskphone-checksum`, which provisioning reads from the start of a download.  The program is the stock package's own, because a recovery runs whatever program a package brings.  The package also contains `recovery.img`, which the script does not write: a recovery does not replace itself while it runs.
 
-The package is signed the way Android's `signapk -w` signs a whole file: the signature (RSA with SHA-1, as in the stock package) and the certificate are in the zip file's comment.  The key and its certificate are `d80-ota.key.pem` and `d80-ota.x509.pem` in `crates/opendeskphone-image/keys`.  The private key is in the repository, so the signature does not show who built a package: anyone can make it.  The signature is provenance, not a gate: the recovery built here installs any package left for it, signed or not.  The stock recovery is different: it verifies the signature against its key list, which has the vendor's key and one other key, and does not have this key.
+The package is signed the way Android's `signapk -w` signs a whole file: the signature (RSA with SHA-1, as in the stock package) and the certificate are in the zip file's comment.  The key (RSA, 2048 bits, PKCS #8) and its self-signed certificate are `d80-ota.key.pem` and `d80-ota.x509.pem` in `crates/opendeskphone-image/keys`.  The private key is in the repository, so the signature does not show who built a package: anyone can make it.  The signature is provenance, not a gate: the recovery built here installs any package left for it, signed or not.  The stock recovery is different: it verifies the signature against its key list, which has the vendor's key and one other key, and does not have this key.
+
+`opendeskphone-image d80 package` and `opendeskphone-image eff pack --model D80` sign with these files unless `--key` and `--cert` name others.  To make another pair:
+
+```sh
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out d80-ota.key.pem
+openssl req -new -x509 -sha256 -key d80-ota.key.pem -days 36500 \
+    -subj "/O=Open Desk Phone/CN=D80 OTA package key (not secret)" -out d80-ota.x509.pem
+```
 
 The EFF that wraps the package ends with a second signature, stored inside the envelope: 256 bytes of RSA over SHA-256 of the decrypted image minus those bytes.  The stock updater verifies this signature before handing the package to a recovery.  Every D80 image carries it, stock and Open Desk Phone alike, so the build signs ours with the same key used for the package (`opendeskphone-image eff pack --model D80`).  A stock D80 accepts the Open Desk Phone image once the migration has replaced the phone's updater key with ours.
 

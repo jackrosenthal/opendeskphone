@@ -21,7 +21,7 @@ The D80 has no keys: operate it by touch, either on the web interface's **Screen
 | Web interface | `http://127.0.0.1:8080/`, or the port given by `--web-port`.  A new nvdata directory has the default login: user `admin`, password `789`.  The **Screen** page mirrors the simulated display and takes key presses, or on the D80, touches. |
 | SIP | Binds port 5060 on the workstation.  As with an empty nvdata on a phone, the simulator starts at the menu that asks for a server.  Provision the simulator from a DPMA server, or add SIP accounts in the web interface. |
 | SSH | Only with `--ssh-listen <address>`, e.g., `--ssh-listen 127.0.0.1:2222`, and only while the [SSH setting](ssh-and-serial-console.md#ssh) is on. |
-| Apps | The built-in apps are missing unless `--apps-root` (or the environment variable `DPHONE_APPS_ROOT`) names a directory of staged apps.  For staging, see `crates/opendeskphone-apps/README.md`.  `--ringtones` and `--alarm-tones` (`DPHONE_RINGTONES`, `DPHONE_ALARM_TONES`) name the tones, e.g., `assets/ringtones` and `assets/alarm-tones`. |
+| Apps | The built-in apps are missing unless `--apps-root` (or the environment variable `DPHONE_APPS_ROOT`) names a directory of staged apps.  For staging, see [Built-in apps](app-runtime.md#built-in-apps).  `--ringtones` and `--alarm-tones` (`DPHONE_RINGTONES`, `DPHONE_ALARM_TONES`) name the tones, e.g., `assets/ringtones` and `assets/alarm-tones`. |
 
 ### `dphone` commands
 
