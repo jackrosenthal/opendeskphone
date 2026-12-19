@@ -177,11 +177,29 @@ pub trait FirmwareSink: Send + Sync {
 
 /// One upload in progress.  Dropping it without `finish` abandons it.
 pub trait FirmwareUpload: Send {
-    fn write(&mut self, chunk: &[u8]) -> io::Result<()>;
+    fn write(&mut self, chunk: &[u8]) -> Result<(), UploadError>;
     /// Completes the upload: the path to give
     /// [`opendeskphone_state::Command::InstallFirmware`], and what the image
     /// is.
-    fn finish(self: Box<Self>) -> io::Result<(PathBuf, FirmwareInfo)>;
+    fn finish(self: Box<Self>) -> Result<(PathBuf, FirmwareInfo), UploadError>;
+}
+
+/// Why a [`FirmwareUpload`] stopped.
+#[derive(Debug)]
+pub enum UploadError {
+    /// The image is malformed, corrupt, or cut short.
+    Invalid(String),
+    /// The phone, as it stands, takes no such image, e.g., one for another
+    /// model.
+    Refused(String),
+    /// Storing the image failed.
+    Io(io::Error),
+}
+
+impl From<io::Error> for UploadError {
+    fn from(e: io::Error) -> Self {
+        UploadError::Io(e)
+    }
 }
 
 /// Looks at a stored image and says what it is.
@@ -240,17 +258,18 @@ impl FirmwareSink for FileFirmwareSink {
 }
 
 impl FirmwareUpload for FileUpload {
-    fn write(&mut self, chunk: &[u8]) -> io::Result<()> {
+    fn write(&mut self, chunk: &[u8]) -> Result<(), UploadError> {
         use std::io::Write;
-        self.file
+        Ok(self
+            .file
             .as_mut()
             .expect("open until finish")
-            .write_all(chunk)
+            .write_all(chunk)?)
     }
-    fn finish(mut self: Box<Self>) -> io::Result<(PathBuf, FirmwareInfo)> {
+    fn finish(mut self: Box<Self>) -> Result<(PathBuf, FirmwareInfo), UploadError> {
         drop(self.file.take());
         let info = match &self.inspect {
-            Some(f) => f(&self.path)?,
+            Some(f) => f(&self.path).map_err(|e| UploadError::Invalid(e.to_string()))?,
             None => FirmwareInfo::default(),
         };
         let path = std::mem::take(&mut self.path);

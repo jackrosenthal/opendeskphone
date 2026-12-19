@@ -4,7 +4,7 @@
 use crate::assets;
 use crate::auth::{self, Session};
 use crate::rpc::{self, Body, Code, ConnectError, ResponseHeaders};
-use crate::{App, FirmwareUpload, PendingUpload, pb};
+use crate::{App, FirmwareUpload, PendingUpload, UploadError, pb};
 use bytes::Bytes;
 use http::{HeaderValue, Method, Request, Response, StatusCode, header};
 use http_body_util::BodyExt;
@@ -428,6 +428,13 @@ async fn upload(ctx: Ctx, firmware: bool, req: Request<Incoming>) -> Response<Bo
         .is_some_and(opendeskphone_web_services::allows_other_model);
     let io_err =
         |e: io::Error| rpc::plain_error(ConnectError::internal(format!("storing upload: {e}")));
+    let upload_err = |e: UploadError| match e {
+        UploadError::Invalid(m) => rpc::plain_error(ConnectError::invalid_argument(format!(
+            "Invalid firmware file: {m}"
+        ))),
+        UploadError::Refused(m) => rpc::plain_error(ConnectError::failed_precondition(m)),
+        UploadError::Io(e) => io_err(e),
+    };
 
     let mut target = if firmware {
         // Only one firmware image is kept at a time, and a phone stages
@@ -481,7 +488,7 @@ async fn upload(ctx: Ctx, firmware: bool, req: Request<Incoming>) -> Response<Bo
             use std::io::Write;
             let r = match &mut target {
                 Target::Firmware(u) => u.write(&chunk),
-                Target::App { file, .. } => file.write_all(&chunk),
+                Target::App { file, .. } => file.write_all(&chunk).map_err(UploadError::Io),
             };
             (target, r)
         })
@@ -490,7 +497,7 @@ async fn upload(ctx: Ctx, firmware: bool, req: Request<Incoming>) -> Response<Bo
             Ok((t, Ok(()))) => target = t,
             Ok((t, Err(e))) => {
                 abandon(t);
-                return io_err(e);
+                return upload_err(e);
             }
             Err(e) => return io_err(io::Error::other(e)),
         }
@@ -506,11 +513,7 @@ async fn upload(ctx: Ctx, firmware: bool, req: Request<Incoming>) -> Response<Bo
             let finished = tokio::task::spawn_blocking(move || u.finish()).await;
             let (path, info) = match finished {
                 Ok(Ok(x)) => x,
-                Ok(Err(e)) => {
-                    return rpc::plain_error(ConnectError::invalid_argument(format!(
-                        "Invalid firmware file: {e}"
-                    )));
-                }
+                Ok(Err(e)) => return upload_err(e),
                 Err(e) => return io_err(io::Error::other(e)),
             };
             log::info!("firmware upload from {}: {size} bytes", ctx.peer);

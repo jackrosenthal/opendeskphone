@@ -7,9 +7,10 @@ use std::time::Duration;
 use log::{error, info, warn};
 use opendeskphone_hal::{PixelFormat, Screen};
 use opendeskphone_state::{HealthStatus, Subsystem};
+use opendeskphone_update::{Fault, Staged};
 use opendeskphone_web::{
     FileFirmwareSink, FirmwareInfo, FirmwareSink, FirmwareUpload, MirrorFormat, MirrorFrame,
-    MirrorScreen, PtyShellHost, ScreenSource, WebOptions, WebServer, WebSwitch,
+    MirrorScreen, PtyShellHost, ScreenSource, UploadError, WebOptions, WebServer, WebSwitch,
 };
 
 use super::SharedConfig;
@@ -80,13 +81,13 @@ struct FlashFirmwareSink(super::system::Flash);
 
 struct FlashUpload {
     tx: Option<std::sync::mpsc::SyncSender<Vec<u8>>>,
-    worker: Option<std::thread::JoinHandle<Result<opendeskphone_update::Staged, String>>>,
+    worker: Option<std::thread::JoinHandle<opendeskphone_update::Result<Staged>>>,
     model: opendeskphone_state::Model,
 }
 
 impl FlashUpload {
     /// Ends the stream and takes the updater's verdict.
-    fn join(&mut self) -> std::io::Result<opendeskphone_update::Staged> {
+    fn join(&mut self) -> Result<Staged, UploadError> {
         self.tx = None;
         let worker = self
             .worker
@@ -94,8 +95,12 @@ impl FlashUpload {
             .ok_or_else(|| std::io::Error::other("the upload has ended"))?;
         match worker.join() {
             Ok(Ok(staged)) => Ok(staged),
-            Ok(Err(e)) => Err(std::io::Error::new(std::io::ErrorKind::InvalidData, e)),
-            Err(_) => Err(std::io::Error::other("the updater failed")),
+            Ok(Err(e)) => Err(match e.fault() {
+                Fault::Image => UploadError::Invalid(e.to_string()),
+                Fault::Refusal => UploadError::Refused(e.to_string()),
+                Fault::Phone => UploadError::Io(e.into()),
+            }),
+            Err(_) => Err(std::io::Error::other("the updater failed").into()),
         }
     }
 }
@@ -116,10 +121,11 @@ impl FirmwareSink for FlashFirmwareSink {
         let worker = std::thread::Builder::new()
             .name("update".into())
             .spawn(move || {
-                let mut mtd = flash
-                    .mtd
-                    .lock()
-                    .map_err(|_| "flash lock poisoned".to_string())?;
+                let mut mtd = flash.mtd.lock().map_err(|_| {
+                    opendeskphone_update::UpdateError::Io(std::io::Error::other(
+                        "flash lock poisoned",
+                    ))
+                })?;
                 let cmdline = std::fs::read_to_string("/proc/cmdline").unwrap_or_default();
                 opendeskphone_update::Updater::new(
                     mtd.as_mut(),
@@ -136,7 +142,6 @@ impl FirmwareSink for FlashFirmwareSink {
                 .stage_eff(opendeskphone_update::ChunkReader::new(move || {
                     rx.recv().ok()
                 }))
-                .map_err(|e| e.to_string())
             })?;
         Ok(Box::new(FlashUpload {
             tx: Some(tx),
@@ -158,7 +163,7 @@ impl FirmwareSink for FlashFirmwareSink {
 }
 
 impl FirmwareUpload for FlashUpload {
-    fn write(&mut self, chunk: &[u8]) -> std::io::Result<()> {
+    fn write(&mut self, chunk: &[u8]) -> Result<(), UploadError> {
         let sent = self
             .tx
             .as_ref()
@@ -169,14 +174,11 @@ impl FirmwareUpload for FlashUpload {
         // The updater stopped reading: it refused or failed.  Say why.
         Err(match self.join() {
             Err(e) => e,
-            Ok(_) => std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "data after the end of the image",
-            ),
+            Ok(_) => UploadError::Invalid("data after the end of the image".into()),
         })
     }
 
-    fn finish(mut self: Box<Self>) -> std::io::Result<(std::path::PathBuf, FirmwareInfo)> {
+    fn finish(mut self: Box<Self>) -> Result<(std::path::PathBuf, FirmwareInfo), UploadError> {
         let staged = self.join()?;
         let info = FirmwareInfo {
             version: staged.version.trim().to_string(),
@@ -376,12 +378,12 @@ mod tests {
         });
         let next_boot = || boot2::simulate(mtd.lock().unwrap().as_mut()).unwrap().side;
 
-        // An upload that breaks off: an error, and nothing to install.
+        // An upload that breaks off: a bad image, and nothing to install.
         let mut upload = sink.begin(None, false).unwrap();
         for chunk in image[..image.len() / 2].chunks(16 * 1024) {
             upload.write(chunk).unwrap();
         }
-        assert!(upload.finish().is_err());
+        assert!(matches!(upload.finish(), Err(UploadError::Invalid(_))));
         assert_eq!(next_boot(), Bank::A);
         let e = system::install(&store, &mtd, model, STAGED_PATH, false, dir.path()).unwrap_err();
         assert!(format!("{e:?}").contains("upload it again"), "{e:?}");
@@ -417,12 +419,10 @@ mod tests {
             .chunks(16 * 1024)
             .try_for_each(|c| upload.write(c))
             .and_then(|()| upload.finish().map(|_| ()));
-        assert!(
-            refused
-                .unwrap_err()
-                .to_string()
-                .contains("dphone update abandon")
-        );
+        assert!(matches!(
+            refused,
+            Err(UploadError::Refused(m)) if m.contains("dphone update abandon")
+        ));
         assert_eq!(next_boot(), Bank::B);
     }
 }

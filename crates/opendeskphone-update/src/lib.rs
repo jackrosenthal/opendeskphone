@@ -66,7 +66,7 @@ mod tests;
 pub use bank::Bank;
 pub use chunks::ChunkReader;
 pub use ctrl::{Replication, replication_for};
-pub use error::{Result, UpdateError};
+pub use error::{Fault, Result, UpdateError};
 pub use inspect::{BankStatus, Status, inspect, verify_bank};
 pub use install::{
     D80_NOT_HERE, Installed, Options, Staged, Target, Updater, abandon, check_eff,

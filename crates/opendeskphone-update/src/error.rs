@@ -29,6 +29,34 @@ pub enum UpdateError {
 
 pub type Result<T> = std::result::Result<T, UpdateError>;
 
+/// Whom an [`UpdateError`] faults, for the reply to the sender of an image.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fault {
+    /// The image: malformed, corrupt, or cut short.
+    Image,
+    /// A refusal: the phone, as it stands, takes no such image, e.g., one
+    /// for another model, one too big for its partition, or one that would
+    /// overwrite a slot on trial.
+    Refusal,
+    /// The phone: its flash, its files, or a read-back.
+    Phone,
+}
+
+impl UpdateError {
+    pub fn fault(&self) -> Fault {
+        match self {
+            UpdateError::Image(_) => Fault::Image,
+            UpdateError::WrongModel { .. } | UpdateError::Layout(_) | UpdateError::Refused(_) => {
+                Fault::Refusal
+            }
+            UpdateError::Hal(_)
+            | UpdateError::Io(_)
+            | UpdateError::Ctrl(_)
+            | UpdateError::Verify(_) => Fault::Phone,
+        }
+    }
+}
+
 impl fmt::Display for UpdateError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

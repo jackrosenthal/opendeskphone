@@ -13,7 +13,7 @@ use opendeskphone_hal::Mtd;
 use opendeskphone_platform::TcpStream;
 use opendeskphone_state::{Command, Model, Reply, Store};
 use opendeskphone_tls::ServerTlsStream;
-use opendeskphone_update::{ChunkReader, Options, Staged, Updater, edge_b};
+use opendeskphone_update::{ChunkReader, Fault, Options, Staged, UpdateError, Updater, edge_b};
 use opendeskphone_web_services::server::{App, Recovery as Services};
 use opendeskphone_web_services::{Code, Error, metrics};
 use tokio::sync::mpsc;
@@ -101,6 +101,16 @@ impl Recovery {
     }
 }
 
+/// An update's failure: a client error for a refused image.
+fn update_error(e: UpdateError) -> Error {
+    let code = match e.fault() {
+        Fault::Image => Code::InvalidArgument,
+        Fault::Refusal => Code::FailedPrecondition,
+        Fault::Phone => Code::Internal,
+    };
+    Error::new(code, e.to_string())
+}
+
 /// Writes what is on disk, and restarts the phone.
 pub fn restart() -> ! {
     rustix::fs::sync();
@@ -164,7 +174,6 @@ impl App for Recovery {
         let (tx, mut rx) = mpsc::channel::<Vec<u8>>(CHUNKS);
         let staging = self.update(allow_other_model, move |u| {
             u.stage_eff(ChunkReader::new(move || rx.blocking_recv()))
-                .map_err(|e| e.to_string())
         });
         let feeding = async move {
             let mut buf = vec![0; CHUNK];
@@ -184,7 +193,7 @@ impl App for Recovery {
         let (staged, fed) = tokio::join!(staging, feeding);
         let staged = staged?;
         fed?;
-        let staged = staged.map_err(|e| Error::new(Code::InvalidArgument, e))?;
+        let staged = staged.map_err(update_error)?;
         let result = (staged.version.trim().to_string(), staged.is_stock);
         self.staged.replace(Some(staged));
         Ok(result)
@@ -197,9 +206,9 @@ impl App for Recovery {
             .take()
             .ok_or_else(|| Error::new(Code::FailedPrecondition, "Upload an image first."))?;
         let installed = self
-            .update(false, move |u| u.commit(&staged).map_err(|e| e.to_string()))
+            .update(false, move |u| u.commit(&staged))
             .await?
-            .map_err(|e| Error::new(Code::Internal, e))?;
+            .map_err(update_error)?;
         log::info!(
             "installed {} {}",
             installed.version.trim(),

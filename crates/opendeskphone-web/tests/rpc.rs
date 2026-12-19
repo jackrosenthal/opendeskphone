@@ -4,9 +4,12 @@
 use buffa::Message;
 use opendeskphone_config::{ConfigStore, Nvdata, SettingSource, phone_config};
 use opendeskphone_state::{Command, CommandError, Domain, ForwardKind, Key, Model, Reply, Store};
-use opendeskphone_web::{FileFirmwareSink, FirmwareInfo, WebOptions, WebServer, pb};
+use opendeskphone_web::{
+    FileFirmwareSink, FirmwareInfo, FirmwareSink, FirmwareUpload, UploadError, WebOptions,
+    WebServer, pb,
+};
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -30,6 +33,12 @@ async fn phone() -> Phone {
 }
 
 async fn phone_of(model: Model) -> Phone {
+    phone_with(model, None).await
+}
+
+/// A phone whose firmware uploads go to `sink`, or by default to a file
+/// sink that knows a few made-up images.
+async fn phone_with(model: Model, sink: Option<Box<dyn FirmwareSink>>) -> Phone {
     let mut id = [0u8; 8];
     getrandom::fill(&mut id).unwrap();
     let dir = std::env::temp_dir().join(format!(
@@ -49,7 +58,7 @@ async fn phone_of(model: Model) -> Phone {
         upload_dir: dir.join("upload"),
         ..Default::default()
     };
-    let sink = FileFirmwareSink::new(dir.join("upload")).with_inspector(|path| {
+    let file_sink = FileFirmwareSink::new(dir.join("upload")).with_inspector(|path| {
         let data = std::fs::read(path)?;
         if data.starts_with(b"STOCK") {
             Ok(FirmwareInfo {
@@ -83,7 +92,7 @@ async fn phone_of(model: Model) -> Phone {
         }
     });
     let bound = WebServer::new(store.clone(), config.clone(), options)
-        .with_firmware_sink(Box::new(sink))
+        .with_firmware_sink(sink.unwrap_or_else(|| Box::new(file_sink)))
         .bind()
         .await
         .unwrap();
@@ -1284,6 +1293,64 @@ async fn commands_uploads_backup_and_password() {
     );
     assert!(login(p.addr, "789").await.is_err());
     assert!(login(p.addr, "hunter22").await.is_ok());
+}
+
+/// A firmware sink that refuses every upload at its first chunk, as the
+/// updater does while an upload streams into flash: `bad` refuses the
+/// image, `refuse` refuses for the phone's state, and anything else fails
+/// the phone.
+struct Refusing;
+struct RefusingUpload;
+
+impl FirmwareSink for Refusing {
+    fn begin(&self, _: Option<u64>, _: bool) -> std::io::Result<Box<dyn FirmwareUpload>> {
+        Ok(Box::new(RefusingUpload))
+    }
+    fn discard(&self, _: &Path) {}
+}
+
+impl FirmwareUpload for RefusingUpload {
+    fn write(&mut self, chunk: &[u8]) -> Result<(), UploadError> {
+        let m = String::from_utf8_lossy(chunk).into_owned();
+        Err(if chunk.starts_with(b"bad") {
+            UploadError::Invalid(m)
+        } else if chunk.starts_with(b"refuse") {
+            UploadError::Refused(m)
+        } else {
+            UploadError::Io(std::io::Error::other(m))
+        })
+    }
+    fn finish(self: Box<Self>) -> Result<(PathBuf, FirmwareInfo), UploadError> {
+        unreachable!("every write fails")
+    }
+}
+
+#[tokio::test]
+async fn an_upload_refused_as_it_streams_is_a_client_error() {
+    let p = phone_with(Model::D60, Some(Box::new(Refusing))).await;
+    let s = login(p.addr, "789").await.ok().unwrap();
+    for (body, want) in [
+        (
+            &b"bad kernel.uimage: not a uImage"[..],
+            (400, "invalid_argument"),
+        ),
+        (b"refuse: slot a is on trial", (400, "failed_precondition")),
+        (b"flash: erase failed", (500, "internal")),
+    ] {
+        let r = request(
+            p.addr,
+            "POST",
+            "/upload/firmware",
+            &[("Cookie", &s.cookie), ("X-Csrf-Token", &s.csrf)],
+            body,
+            None,
+        )
+        .await;
+        let v = r.json();
+        assert_eq!((r.status, v["code"].as_str().unwrap()), want, "{v}");
+        let m = v["message"].as_str().unwrap();
+        assert!(m.contains(std::str::from_utf8(body).unwrap()), "{m}");
+    }
 }
 
 #[tokio::test]

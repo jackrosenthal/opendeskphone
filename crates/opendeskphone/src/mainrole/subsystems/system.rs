@@ -11,7 +11,7 @@ use opendeskphone_hal::Mtd;
 use opendeskphone_state::{
     Command, CommandError, Domain, Event, Reply, Store, Subsystem, UpdatePhase,
 };
-use opendeskphone_update::{Bank, Updater, edge_b, trial};
+use opendeskphone_update::{Bank, Fault, UpdateError, Updater, edge_b, trial};
 
 use super::SharedConfig;
 use super::net::NetHandle;
@@ -617,7 +617,7 @@ pub(super) fn install(
             .store(store.clone())
             .watchdog(crate::mainrole::feed_watchdog)
             .commit(staged)
-            .map_err(|e| CommandError::Failed(e.to_string()))?;
+            .map_err(update_error)?;
         *slot = None;
         info!(
             "update: installed {} {}",
@@ -653,12 +653,20 @@ pub(super) fn install(
         .store(store.clone())
         .watchdog(crate::mainrole::feed_watchdog)
         .install_eff_file(file)
-        .map_err(|e| CommandError::Failed(e.to_string()))?;
+        .map_err(update_error)?;
     info!(
         "update: installed {} {}",
         installed.version, installed.target
     );
     Ok(Reply::Text(installed.version))
+}
+
+/// An install's failure: a refusal of the image, or a failure of the phone.
+fn update_error(e: UpdateError) -> CommandError {
+    match e.fault() {
+        Fault::Image | Fault::Refusal => CommandError::Invalid(e.to_string()),
+        Fault::Phone => CommandError::Failed(e.to_string()),
+    }
 }
 
 /// Confirms the trial: on an Edge B, ends the running slot's trial in the
