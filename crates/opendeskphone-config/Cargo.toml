@@ -30,7 +30,7 @@ md-5 = { version = "0.11", default-features = false, optional = true }
 # same runtime opendeskphone-web already links, so it adds no crate to the
 # firmware.
 buffa = { version = "0.9", default-features = false }
-embassy-sync = "0.7"
+embassy-sync = "0.9"
 # The D-series' synchronous flush.
 embassy-futures = { version = "0.1", optional = true }
 embassy-time = { version = "0.5", default-features = false }

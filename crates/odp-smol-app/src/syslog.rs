@@ -27,7 +27,7 @@ static CHANGED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 /// Queues a record for the server, if the settings name one and the level
 /// lets the record through.
 pub fn record(level: Level, target: &str, message: &str, unix_ms: u64) {
-    let Some(dest) = DEST.lock(Cell::get) else {
+    let Some(dest) = DEST.lock(|d| d.get()) else {
         return;
     };
     if QUEUE.is_full() {
@@ -54,7 +54,7 @@ impl<N: Net> Resolver for Dns<'_, N> {
 
 /// Sends `line` to the destination now.
 async fn send<U: UdpSocket>(socket: &Option<U>, line: String) {
-    let to = DEST.lock(Cell::get).map(|d| d.addr);
+    let to = DEST.lock(|d| d.get()).map(|d| d.addr);
     if let (Some(s), Some(SocketAddr::V4(to))) = (socket, to) {
         let _ = s.send_to(line.as_bytes(), to).await;
     }

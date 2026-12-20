@@ -1835,16 +1835,16 @@ dependencies = [
 
 [[package]]
 name = "embassy-sync"
-version = "0.8.0"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7bbd85cf5a5ae56bdf26f618364af642d1d0a4e245cdd75cd9aabda382f65a81"
+checksum = "23c06913a13bb2873162c05f7177f2f59c4835808a829c7c7315588463ae1c53"
 dependencies = [
- "cfg-if",
  "critical-section",
  "embedded-io-async 0.7.0",
  "futures-core",
  "futures-sink",
  "heapless 0.9.4",
+ "mutex-traits",
 ]
 
 [[package]]
@@ -3491,6 +3491,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 
 [[package]]
+name = "mutex-traits"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3929f2b5633d29cf7b6624992e5f3c1e9334f1193423e12d17be4faf678cde3f"
+
+[[package]]
 name = "nanoaudio-core"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3720,7 +3726,7 @@ dependencies = [
  "dpma-proto",
  "embassy-executor",
  "embassy-futures",
- "embassy-sync 0.7.2",
+ "embassy-sync 0.9.0",
  "embassy-time",
  "embedded-io-async 0.7.0",
  "embedded-storage",
@@ -3765,7 +3771,7 @@ dependencies = [
  "critical-section",
  "embassy-executor",
  "embassy-futures",
- "embassy-sync 0.7.2",
+ "embassy-sync 0.9.0",
  "embassy-time",
  "getrandom 0.4.4",
  "heapless 0.9.4",
@@ -3791,7 +3797,7 @@ dependencies = [
  "buffa",
  "buffa-codegen",
  "embassy-futures",
- "embassy-sync 0.7.2",
+ "embassy-sync 0.9.0",
  "embedded-storage-async",
  "odp-smol-image",
  "opendeskphone-config",
@@ -3809,7 +3815,7 @@ dependencies = [
  "critical-section",
  "embassy-executor",
  "embassy-futures",
- "embassy-sync 0.7.2",
+ "embassy-sync 0.9.0",
  "embassy-time",
  "embedded-io-async 0.7.0",
  "embedded-storage",
@@ -3991,7 +3997,7 @@ dependencies = [
  "critical-section",
  "dpma-proto",
  "embassy-futures",
- "embassy-sync 0.7.2",
+ "embassy-sync 0.9.0",
  "embassy-time",
  "log",
  "md-5",
@@ -4032,7 +4038,7 @@ dependencies = [
  "dpma-proto",
  "eff",
  "embassy-futures",
- "embassy-sync 0.7.2",
+ "embassy-sync 0.9.0",
  "embassy-time",
  "embedded-io-async 0.7.0",
  "log",
@@ -4109,7 +4115,7 @@ version = "3.4.2"
 dependencies = [
  "dpma-proto",
  "embassy-futures",
- "embassy-sync 0.7.2",
+ "embassy-sync 0.9.0",
  "embassy-time",
  "jiff",
  "log",
@@ -4275,7 +4281,7 @@ dependencies = [
  "critical-section",
  "embassy-executor",
  "embassy-futures",
- "embassy-sync 0.7.2",
+ "embassy-sync 0.9.0",
  "embassy-time",
  "getrandom 0.4.4",
  "heapless 0.9.4",
@@ -4418,7 +4424,7 @@ dependencies = [
  "crc",
  "critical-section",
  "embassy-futures",
- "embassy-sync 0.8.0",
+ "embassy-sync 0.9.0",
  "embassy-time",
  "heapless 0.9.4",
  "log",

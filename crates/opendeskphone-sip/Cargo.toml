@@ -33,7 +33,7 @@ rsipstack = { git = "https://github.com/restsend/rsipstack", rev = "5d8baaee6b3c
 tokio = { version = "1", features = ["rt", "net", "time", "sync", "macros", "io-util"], optional = true }
 async-trait = "0.1"
 embassy-futures = "0.1"
-embassy-sync = "0.7"
+embassy-sync = "0.9"
 embassy-time = { version = "0.5", default-features = false, optional = true }
 log = "0.4"
 getrandom = { version = "0.4", optional = true }

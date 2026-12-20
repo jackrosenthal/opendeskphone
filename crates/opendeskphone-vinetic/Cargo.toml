@@ -12,7 +12,7 @@ opendeskphone-fxs = { path = "../opendeskphone-fxs" }
 opendeskphone-tones = { path = "../opendeskphone-tones" }
 crc = "3.4"
 embassy-futures = "0.1"
-embassy-sync = "0.8"
+embassy-sync = "0.9"
 embassy-time = { version = "0.5", default-features = false }
 heapless = { version = "0.9", default-features = false }
 log = { version = "0.4", default-features = false }

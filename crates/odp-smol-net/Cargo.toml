@@ -23,7 +23,7 @@ opendeskphone-platform = { path = "../opendeskphone-platform" }
 opendeskphone-tls = { path = "../opendeskphone-tls", optional = true }
 critical-section = "1.2"
 embassy-futures = "0.1"
-embassy-sync = "0.7"
+embassy-sync = "0.9"
 embassy-time = { version = "0.5", default-features = false }
 getrandom = { version = "0.4", default-features = false, optional = true }
 heapless = { version = "0.9", default-features = false }

@@ -47,14 +47,30 @@ pub(crate) fn mark(socket: &impl std::os::fd::AsFd) {
 /// Lets threads share a [`crate::Ua`].
 pub struct StdRawMutex(std::sync::Mutex<()>);
 
-// SAFETY: `lock` holds the mutex for the length of `f`.
-unsafe impl embassy_sync::blocking_mutex::raw::RawMutex for StdRawMutex {
+impl embassy_sync::blocking_mutex::raw::ConstInit for StdRawMutex {
     #[allow(clippy::declare_interior_mutable_const)]
     const INIT: Self = StdRawMutex(std::sync::Mutex::new(()));
+}
 
-    fn lock<R>(&self, f: impl FnOnce() -> R) -> R {
+// SAFETY: `with_lock` and `try_with_lock` hold the mutex for the length of
+// `f`.
+unsafe impl embassy_sync::blocking_mutex::raw::ScopedRawMutex for StdRawMutex {
+    fn try_with_lock<R>(&self, f: impl FnOnce() -> R) -> Option<R> {
+        let _guard = match self.0.try_lock() {
+            Ok(guard) => guard,
+            Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => return None,
+        };
+        Some(f())
+    }
+
+    fn with_lock<R>(&self, f: impl FnOnce() -> R) -> R {
         let _guard = self.0.lock().unwrap_or_else(|e| e.into_inner());
         f()
+    }
+
+    fn is_locked(&self) -> bool {
+        matches!(self.0.try_lock(), Err(std::sync::TryLockError::WouldBlock))
     }
 }
 

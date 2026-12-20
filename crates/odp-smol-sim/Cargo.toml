@@ -20,7 +20,7 @@ clap = { version = "4", features = ["derive"] }
 critical-section = { version = "1.2", features = ["std"] }
 embassy-executor = { version = "0.10", features = ["platform-std", "executor-thread"] }
 embassy-futures = "0.1"
-embassy-sync = "0.7"
+embassy-sync = "0.9"
 embassy-time = { version = "0.5", features = ["std"] }
 embedded-storage = "0.3.1"
 embedded-storage-async = "0.4.1"
