@@ -115,10 +115,16 @@ sha1 = { version = "0.11", default-features = false, features = ["oid"] }
 sha2 = { version = "0.11", default-features = false, features = ["oid"] }
 x509-cert = { version = "0.3", default-features = false }
 
-# russh 0.52.1 as published, with the fix from 0.55.0 that holds a channel's
-# EOF and close until the data queued ahead of them is sent.  Without it,
-# exec output still waiting for the client's window is lost.  The copy also
-# drops an unused import: cargo shows the warnings of a path dependency.
+# russh 0.52.1 as published, with two later fixes:
+# - From 0.55.0: a channel's EOF and close wait until the data queued ahead
+#   of them is sent.  Without it, exec output still waiting for the client's
+#   window is lost.
+# - From 0.62.1 and 0.65.4: the server answers a client's CHANNEL_CLOSE with
+#   its own, as RFC 4254 requires.  Without it, a client that closes first
+#   waits forever; OpenSSH's connection-sharing master closes as soon as the
+#   server's EOF arrives, so it can beat the server's close.
+# The copy also drops an unused import: cargo shows the warnings of a path
+# dependency.
 # Drop this when russh is unpinned (crates/opendeskphone/Cargo.toml).
 [patch.crates-io]
 russh = { path = "third_party/russh" }

@@ -955,6 +955,37 @@ fn have(tool: &str) -> bool {
         .is_ok()
 }
 
+/// Start a main role on the nvdata root `d/nv`, with SSH turned on (it is
+/// off unless the settings turn it on) on a free loopback port, which is
+/// returned.
+fn start_ssh_main(d: &Path) -> (KillOnDrop, u16) {
+    configure(&d.join("nv"), |s| {
+        s.set("access.ssh_enabled", "true").unwrap();
+    });
+    let mut child = Command::new(BIN)
+        .args(["main", "--sim", "--ssh-listen", "127.0.0.1:0", "--nvdata"])
+        .arg(d.join("nv"))
+        .arg("--run-dir")
+        .arg(d.join("run"))
+        .env("DPHONE_SHELL", "/bin/sh")
+        .stdin(Stdio::null())
+        .stderr(Stdio::piped())
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    let stderr = child.stderr.take().unwrap();
+    let main = KillOnDrop(child);
+    let port = BufReader::new(stderr)
+        .lines()
+        .map_while(Result::ok)
+        .find_map(|line| {
+            let rest = line.split("ssh listening on 127.0.0.1:").nth(1)?;
+            rest.trim().parse().ok()
+        })
+        .expect("ssh port in log");
+    (main, port)
+}
+
 #[test]
 fn ssh_exec_and_sftp_with_openssh_client() {
     if !have("ssh") || !have("scp") || !Path::new("/bin/sh").exists() {
@@ -989,35 +1020,8 @@ fn ssh_exec_and_sftp_with_openssh_client() {
     let id_pub = std::fs::read_to_string(d.join("id.pub")).unwrap();
     let release = opendeskphone_config::nvdata::STOCK_FIRMWARE_KEYS[0];
     std::fs::write(&stock_file, format!("ssh-dss {release} stock\n{id_pub}")).unwrap();
-    // SSH is off unless the settings turn it on.
-    configure(&d.join("nv"), |s| {
-        s.set("access.ssh_enabled", "true").unwrap();
-    });
-
-    let nv = d.join("nv");
-    let run = d.join("run");
-    let mut child = Command::new(BIN)
-        .args(["main", "--sim", "--ssh-listen", "127.0.0.1:0", "--nvdata"])
-        .arg(&nv)
-        .arg("--run-dir")
-        .arg(&run)
-        .env("DPHONE_SHELL", "/bin/sh")
-        .stdin(Stdio::null())
-        .stderr(Stdio::piped())
-        .process_group(0)
-        .spawn()
-        .unwrap();
-    let stderr = child.stderr.take().unwrap();
-    let _main = KillOnDrop(child);
-    let mut port = None;
-    for line in BufReader::new(stderr).lines() {
-        let line = line.unwrap();
-        if let Some(rest) = line.split("ssh listening on 127.0.0.1:").nth(1) {
-            port = rest.trim().parse::<u16>().ok();
-            break;
-        }
-    }
-    let port = port.expect("ssh port in log").to_string();
+    let (_main, port) = start_ssh_main(d);
+    let port = port.to_string();
 
     let known = d.join("known_hosts");
     let options = |cmd: &mut Command, identity: &Path| {
@@ -1218,6 +1222,86 @@ fn ssh_exec_and_sftp_with_openssh_client() {
         assert!(out.status.success(), "scp -r: {:?}", out);
         assert_eq!(std::fs::read(d.join("tree/payload.bin")).unwrap(), payload);
     }
+}
+
+/// A client may close a channel before the server does: OpenSSH's
+/// connection-sharing master closes as soon as the server's EOF arrives,
+/// which can beat the server's close.  The server answers with its close,
+/// for an SFTP session and for a command still running.
+#[test]
+fn ssh_answers_a_client_that_closes_first() {
+    use russh::keys::{Algorithm, PrivateKey, PrivateKeyWithHashAlg};
+    use russh::{ChannelId, ChannelMsg, client};
+    use std::sync::Arc;
+    use tokio::sync::mpsc;
+
+    if !Path::new("/bin/sh").exists() {
+        test_inputs::unavailable("no /bin/sh");
+        return;
+    }
+    let dir = temp();
+    let d = dir.path();
+    let key = PrivateKey::random(&mut rand_core::OsRng, Algorithm::Ed25519).unwrap();
+    let keys_file = d.join("nv/opendeskphone/authorized_keys");
+    std::fs::create_dir_all(keys_file.parent().unwrap()).unwrap();
+    std::fs::write(&keys_file, key.public_key().to_openssh().unwrap()).unwrap();
+    let (_main, port) = start_ssh_main(d);
+
+    struct Client(mpsc::UnboundedSender<ChannelId>);
+    impl client::Handler for Client {
+        type Error = russh::Error;
+
+        async fn check_server_key(
+            &mut self,
+            _key: &russh::keys::PublicKey,
+        ) -> Result<bool, Self::Error> {
+            Ok(true)
+        }
+
+        async fn channel_close(
+            &mut self,
+            channel: ChannelId,
+            _session: &mut client::Session,
+        ) -> Result<(), Self::Error> {
+            let _ = self.0.send(channel);
+            Ok(())
+        }
+    }
+
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    rt.block_on(async {
+        let (closes, mut closed) = mpsc::unbounded_channel();
+        let config = Arc::new(client::Config::default());
+        let mut ssh = client::connect(config, ("127.0.0.1", port), Client(closes))
+            .await
+            .unwrap();
+        let auth = ssh
+            .authenticate_publickey("root", PrivateKeyWithHashAlg::new(Arc::new(key), None))
+            .await
+            .unwrap();
+        assert!(auth.success());
+        for what in ["sftp", "read line"] {
+            let mut channel = ssh.channel_open_session().await.unwrap();
+            if what == "sftp" {
+                channel.request_subsystem(true, what).await.unwrap();
+            } else {
+                channel.exec(true, what).await.unwrap();
+            }
+            loop {
+                match channel.wait().await {
+                    Some(ChannelMsg::Success) => break,
+                    Some(_) => {}
+                    None => panic!("{what}: the channel ended before it started"),
+                }
+            }
+            channel.close().await.unwrap();
+            let answer = tokio::time::timeout(Duration::from_secs(10), closed.recv()).await;
+            assert_eq!(answer.ok().flatten(), Some(channel.id()), "{what}");
+        }
+    });
 }
 
 /// The alarm clock in the real main role: an alarm set through it is kept
