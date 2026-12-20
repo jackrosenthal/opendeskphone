@@ -225,14 +225,10 @@ fn model_keys(model: st::Model) -> Vec<pb::Key> {
     }
     let mut keys: Vec<Key> = (1..=model.line_keys()).map(Key::Line).collect();
     keys.extend((1..=4).map(Key::Soft));
-    keys.extend([
-        Key::Up,
-        Key::Down,
-        Key::Left,
-        Key::Right,
-        Key::Select,
-        Key::Cancel,
-    ]);
+    keys.extend([Key::Up, Key::Down, Key::Left, Key::Right, Key::Select]);
+    if model.has_cancel_key() {
+        keys.push(Key::Cancel);
+    }
     keys.extend((1..=9).map(Key::Digit));
     keys.extend([Key::Star, Key::Digit(0), Key::Pound]);
     keys.extend([
@@ -245,11 +241,12 @@ fn model_keys(model: st::Model) -> Vec<pb::Key> {
         Key::Transfer,
     ]);
     // The Edge B series has no Redial or Messages key; its ••• key turns
-    // the softkeys, and its Home key goes to the idle screen.
-    if matches!(model.family(), st::Family::EdgeB) {
-        keys.extend([Key::BlfPageRight, Key::Menu]);
-    } else {
-        keys.extend([Key::Redial, Key::Messages]);
+    // the softkeys.  The VVX series has no Redial key.  Both have a Home
+    // key, which goes to the idle screen.
+    match model.family() {
+        st::Family::EdgeB => keys.extend([Key::BlfPageRight, Key::Menu]),
+        st::Family::Vvx => keys.extend([Key::Messages, Key::Menu]),
+        _ => keys.extend([Key::Redial, Key::Messages]),
     }
     if model.has_conference_key() {
         keys.extend([Key::Conference, Key::Info]);

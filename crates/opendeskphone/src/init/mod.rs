@@ -135,10 +135,10 @@ pub const OVERRIDE_QUICK_FAIL_SECS: u64 = 30;
 /// role in place of the installed binary (a build pushed over SSH; `/tmp`
 /// is a tmpfs, so it is gone after a reboot).
 pub const MAIN_OVERRIDE: &str = "/tmp/opendeskphone";
-/// The serial console's UART: UART A of the D40 thru D70, which the EHS
-/// headset adapter shares, and on the D80 UART1 and on the Edge B `ttyS0`,
-/// which are the console's alone.  The shell on it is started under the
-/// same rule on every model (`Supervisor::check_console`).
+/// The serial console's UART: UART A of the D40 thru D70 and the VVX,
+/// which the EHS headset adapter shares, and on the D80 UART1 and on the
+/// Edge B `ttyS0`, which are the console's alone.  The shell on it is
+/// started under the same rule on every model (`Supervisor::check_console`).
 const SERIAL_CONSOLES: &[&str] = &["/dev/ttyAMA0", "/dev/ttymxc0", "/dev/ttyS0"];
 
 /// The serial console's device on this phone.

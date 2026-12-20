@@ -46,12 +46,13 @@ pub enum NvdataState {
     Recovery,
 }
 
-/// The Edge B's nvdata: the UBIFS volume `data` of its one UBI device.
-pub const EDGE_B_NVDATA: &str = "ubi0:data";
+/// The Edge B's and the VVX's nvdata: the UBIFS volume `data` of the one
+/// UBI device.
+pub const UBI_NVDATA: &str = "ubi0:data";
 
 /// Mount nvdata read-write at `/nvdata`: the flash partition of that name,
-/// for the touch family (the D80) [`D80_NVDATA`], and for the Edge B
-/// [`EDGE_B_NVDATA`].
+/// for the touch family (the D80) [`D80_NVDATA`], and for the Edge B and
+/// the VVX [`UBI_NVDATA`].
 pub fn mount(family: Option<Family>) -> NvdataState {
     let flags = libc::MS_NOATIME | libc::MS_NOSUID | libc::MS_NODEV;
     // The early-boot stage mounts nvdata to read the trial record and hands
@@ -61,8 +62,8 @@ pub fn mount(family: Option<Family>) -> NvdataState {
         Ok("the early-boot stage".to_string())
     } else if family == Some(Family::Touch) {
         sys::mount(D80_NVDATA, NVDATA, "ext4", flags, "").map(|()| D80_NVDATA.to_string())
-    } else if family == Some(Family::EdgeB) {
-        sys::mount(EDGE_B_NVDATA, NVDATA, "ubifs", flags, "").map(|()| EDGE_B_NVDATA.to_string())
+    } else if matches!(family, Some(Family::EdgeB | Family::Vvx)) {
+        sys::mount(UBI_NVDATA, NVDATA, "ubifs", flags, "").map(|()| UBI_NVDATA.to_string())
     } else {
         try_mount(flags)
     };

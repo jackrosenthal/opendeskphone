@@ -402,7 +402,8 @@ fn sim_bssid(index: usize) -> String {
 }
 
 /// The D40 thru D70 store their MAC address in nvdata's `etc/enet.cfg`,
-/// and their kernels assign a random one.  On other models, the kernel
+/// and their kernels assign a random one.  The VVX series stores the
+/// address in its hardware descriptor.  On other models, the kernel
 /// assigns the correct one.
 fn read_mac(ctx: &Context, config: Option<&SharedConfig>) -> Option<MacAddr> {
     let mac = match ctx.model.family() {
@@ -415,6 +416,13 @@ fn read_mac(ctx: &Context, config: Option<&SharedConfig>) -> Option<MacAddr> {
         }
         // The simulator's interfaces are the host's.
         _ if ctx.sim => None,
+        Family::Vvx => {
+            let mac = crate::model::vvx_mac().map(MacAddr);
+            if mac.is_none() {
+                warn!("net: no hardware descriptor; keeping the kernel's MAC");
+            }
+            mac
+        }
         _ => {
             let ifaces = plain_config(ctx, None).ifaces;
             let name = ifaces.conduit.unwrap_or(ifaces.lan);
