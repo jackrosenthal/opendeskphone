@@ -249,8 +249,8 @@ const display: Item[] = [
     label: "Name format",
     type: "choice",
     options: [
-      ["first_last", "First Last"],
-      ["last_first", "Last, First"],
+      ["NAME_FORMAT_FIRST_LAST", "First Last"],
+      ["NAME_FORMAT_LAST_FIRST", "Last, First"],
     ],
   },
   { id: "display.time_format", label: "Time format", type: "text" },
