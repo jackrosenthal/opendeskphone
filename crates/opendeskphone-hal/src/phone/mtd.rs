@@ -3,7 +3,7 @@
 use super::sys::*;
 use crate::*;
 use std::fs::File;
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 
@@ -32,6 +32,13 @@ struct MtdOobBuf64 {
     pad: u32,
     length: u32,
     usr_ptr: u64,
+}
+
+#[repr(C)]
+struct MtdOobBuf {
+    start: u32,
+    length: u32,
+    ptr: *mut u8,
 }
 
 /// `struct blkpg_ioctl_arg` of `include/uapi/linux/blkpg.h`.
@@ -63,9 +70,34 @@ pub(crate) const MEMGETINFO: u32 = ior::<MtdInfoUser>(b'M', 1);
 pub(crate) const MEMERASE: u32 = iow::<EraseInfoUser>(b'M', 2);
 pub(crate) const MEMGETBADBLOCK: u32 = iow::<i64>(b'M', 11);
 pub(crate) const MEMSETBADBLOCK: u32 = iow::<i64>(b'M', 12);
+const MEMREADOOB: u32 = iowr::<MtdOobBuf>(b'M', 4);
 const MTDFILEMODE: u32 = io(b'M', 19);
 const MEMREADOOB64: u32 = iowr::<MtdOobBuf64>(b'M', 22);
 const MTD_FILE_MODE_RAW: usize = 3;
+
+/// Reads the out-of-band bytes of the page at `offset` with
+/// `MEMREADOOB64`, or with `MEMREADOOB` on kernels before 2.6.30, which
+/// lack `MEMREADOOB64`.
+fn read_oob(fd: RawFd, offset: u64, buf: &mut [u8]) -> std::io::Result<()> {
+    let mut req = MtdOobBuf64 {
+        start: offset,
+        pad: 0,
+        length: buf.len() as u32,
+        usr_ptr: buf.as_mut_ptr() as u64,
+    };
+    match ioctl(fd, MEMREADOOB64, &mut req) {
+        Err(e) if e.raw_os_error() == Some(libc::ENOTTY) => {
+            let start = u32::try_from(offset).map_err(std::io::Error::other)?;
+            let mut req = MtdOobBuf {
+                start,
+                length: buf.len() as u32,
+                ptr: buf.as_mut_ptr(),
+            };
+            ioctl(fd, MEMREADOOB, &mut req).map(drop)
+        }
+        other => other.map(drop),
+    }
+}
 
 /// Parses `/proc/mtd`: `mtd4: 00200000 00020000 "k0"`.
 pub(crate) fn parse_proc_mtd(text: &str) -> Vec<MtdInfo> {
@@ -121,9 +153,18 @@ impl PhoneMtd {
             pos: u.oobsize as usize,
         };
         if oob.pages > 0 {
-            oob.fill().map_err(|e| HalError::io("MEMREADOOB64", e))?;
+            oob.fill().map_err(|e| HalError::io("MEMREADOOB", e))?;
         }
         Ok(oob)
+    }
+
+    /// The out-of-band bytes of the page at `offset` in partition `mtdN`,
+    /// as stored.
+    pub fn read_oob(&self, index: u32, offset: u64, buf: &mut [u8]) -> Result<()> {
+        let path = format!("/dev/mtd{index}");
+        let file = open_ro(path.as_ref(), 0).map_err(|e| HalError::io(&path, e))?;
+        read_oob(file.as_raw_fd(), offset, buf)
+            .map_err(|e| HalError::io(format!("MEMREADOOB {path} at {offset:#x}"), e))
     }
 
     fn find(&self, name: &str) -> Result<MtdInfo> {
@@ -174,13 +215,7 @@ impl RawOob {
     }
 
     fn fill(&mut self) -> std::io::Result<()> {
-        let mut req = MtdOobBuf64 {
-            start: self.next * self.page,
-            pad: 0,
-            length: self.buf.len() as u32,
-            usr_ptr: self.buf.as_mut_ptr() as u64,
-        };
-        ioctl(self.file.as_raw_fd(), MEMREADOOB64, &mut req)?;
+        read_oob(self.file.as_raw_fd(), self.next * self.page, &mut self.buf)?;
         self.next += 1;
         self.pos = 0;
         Ok(())
@@ -411,14 +446,7 @@ impl MtdPartition for PhonePartition {
             let (data, spare) = chunk.split_at_mut(page);
             file.read_exact_at(data, at)
                 .map_err(|e| HalError::io(format!("raw read {} at {at:#x}", self.info.name), e))?;
-            let mut req = MtdOobBuf64 {
-                start: at,
-                pad: 0,
-                length: oob as u32,
-                usr_ptr: spare.as_mut_ptr() as u64,
-            };
-            ioctl(file.as_raw_fd(), MEMREADOOB64, &mut req)
-                .map_err(|e| HalError::io("MEMREADOOB64", e))?;
+            read_oob(file.as_raw_fd(), at, spare).map_err(|e| HalError::io("MEMREADOOB", e))?;
         }
         Ok(())
     }
