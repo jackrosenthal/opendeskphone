@@ -40,7 +40,7 @@ rustix = { version = "1", features = ["fs", "process", "thread"] }
 wasmtime = { version = "51", default-features = false, features = ["runtime", "component-model", "std"] }
 # Makes a component of the module cargo builds for a built-in app; the
 # phone binary does not have it.
-wit-component = { version = "0.263", optional = true }
+wit-component = { version = "0.264", optional = true }
 
 [[bin]]
 name = "opendeskphone-apps-build"

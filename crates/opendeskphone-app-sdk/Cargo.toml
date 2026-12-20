@@ -18,7 +18,7 @@ categories = ["wasm", "embedded"]
 glyph = ["dep:opendeskphone-app-sdk-macros"]
 
 [dependencies]
-wit-bindgen = { version = "0.63", default-features = false, features = ["macros", "realloc"] }
+wit-bindgen = { version = "0.64", default-features = false, features = ["macros", "realloc"] }
 opendeskphone-app-sdk-macros = { path = "../opendeskphone-app-sdk-macros", version = "=3.4.2", optional = true }
 
 [dev-dependencies]
