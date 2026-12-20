@@ -22,7 +22,7 @@ dpma-ast.workspace = true
 dpma-proto = { workspace = true, features = ["config-text", "server"] }
 libc.workspace = true
 log.workspace = true
-mdns-sd = { version = "0.22", default-features = false }
+mdns-sd = { version = "0.23", default-features = false }
 # The contact list and BLF item files that Open Desk Phone devices get as
 # protobuf messages.
 roxmltree = "0.21"

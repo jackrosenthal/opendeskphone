@@ -482,7 +482,9 @@ fn checks(ctx: &mut Ctx, orig: &[u8]) -> Result<()> {
         Vec::<String>::new(),
     );
 
-    // Asterisk shutdown and startup (discovery enabled in the file).
+    // Asterisk shutdown and startup (discovery enabled in the file).  The
+    // responder says goodbye only for an instance it has announced.
+    wait_browse(has("Test Lifecycle"), 8.0);
     ctx.drop_ami();
     let mark = lst.mark();
     ctx.inst.stop()?;
