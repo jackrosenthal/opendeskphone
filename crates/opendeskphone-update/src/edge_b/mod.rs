@@ -21,13 +21,10 @@
 //! ([`crate::install::Options::dry_run`]) leaves out the root file system,
 //! UBI, and the loader.  Phones skip a package's migration program.
 
-mod boot;
 mod loader;
-mod package;
 mod raw;
 mod repair;
 mod restore;
-mod state;
 mod stock;
 mod stock_ubi;
 pub(crate) mod stockfw;
@@ -38,27 +35,99 @@ mod ubootenv;
 
 use std::io::Read;
 
-use odp_edge_b_boot::layout::{BLOCK, PAGE};
+use odp_edge_b_boot::layout::{
+    BLOCK, BOOTENV, DATA, KERNEL_A, KERNEL_B, PAGE, RECOVERY, ROOTFS_A, ROOTFS_B, UBI,
+};
 use odp_edge_b_boot::mtd0::Block0;
 use odp_edge_b_boot::scan::{RAW, Snapshot};
+use odp_edge_b_boot::{Env, image};
 pub use odp_edge_b_boot::{Slot, policy};
 use opendeskphone_hal::Mtd;
-use opendeskphone_state::{Bank, Family, Model, UpdatePhase};
-use semver::Version;
+use opendeskphone_state::{Family, Model, UpdatePhase};
 
-pub use boot::{Boot, NVMEM_DEVICES, Running, loader_log};
-pub use loader::{LoaderHost, ProcessHost, write_loader};
-pub use package::{CarriedLoader, PackageInfo, SlotImage, Written};
+pub use crate::slots::{
+    Boot, CarriedLoader, LoaderHost, NVMEM_DEVICES, PackageInfo, ProcessHost, Running, SlotImage,
+    SlotStatus, Status, Written, bank, confirm, loader_log, package_info, recovery_dry_run, repair,
+    request_recovery, roll_back, running_image, seed_state, slot,
+};
+pub use loader::write_loader;
 pub use repair::{Repaired, repair_mtd0};
-pub use state::{SlotStatus, Status, confirm, repair, request_recovery, seed_state, status};
 pub use stock::StockFile;
 pub(crate) use stock::System as StockSystem;
 pub use stockfw::StockInfo;
 
-use crate::error::{Result, UpdateError};
+use crate::error::Result;
+// The tests' `use super::*` takes these.
 use crate::install::{Options, Staged, Target};
-use package::Package;
-use state::BootState;
+pub(crate) use crate::slots::Pass;
+use crate::slots::{self, Layout, LoaderState, Platform, Volume, package, same, state};
+#[cfg(test)]
+use {crate::error::UpdateError, opendeskphone_state::Bank};
+
+/// The Edge B as a [`Platform`]: a block 0 settled first, and two loader
+/// copies in mtd0.
+pub(crate) struct EdgeB;
+
+const fn volume(v: odp_edge_b_boot::layout::Volume) -> Volume {
+    Volume {
+        id: v.id,
+        name: v.name,
+        bytes: v.bytes(),
+        is_static: v.is_static,
+    }
+}
+
+pub(crate) static LAYOUT: Layout = Layout {
+    ram: image::RAM,
+    volumes: [volume(ROOTFS_A), volume(ROOTFS_B), volume(DATA)],
+    kernel_max: None,
+    recovery_max: None,
+    loader_max: BLOCK as u64,
+};
+
+const _: () = assert!(
+    same(BOOTENV.name, slots::BOOTENV)
+        && same(RECOVERY.name, slots::RECOVERY)
+        && same(UBI.name, slots::UBI)
+        && same(KERNEL_A.name, Slot::A.kernel_name())
+        && same(KERNEL_B.name, Slot::B.kernel_name())
+        && same(ROOTFS_A.name, slots::rootfs(Slot::A))
+        && same(ROOTFS_B.name, slots::rootfs(Slot::B))
+);
+
+impl Platform for EdgeB {
+    fn layout(&self) -> &'static Layout {
+        &LAYOUT
+    }
+
+    fn settle(
+        &self,
+        mtd: &mut dyn Mtd,
+        host: Option<&mut (dyn LoaderHost + '_)>,
+        dry_run: bool,
+    ) -> Result<()> {
+        repair::settle(mtd, host, dry_run)
+    }
+
+    /// Every install writes the package's loader at the commit, whatever
+    /// system runs: a cut write leaves the boot code loading the old or the
+    /// new copy, and the repair at the next start finishes the switch.
+    fn loader_state(&self, _: &mut dyn Mtd, _: &Running, _: &Env) -> Result<LoaderState> {
+        Ok(LoaderState::AtCommit)
+    }
+
+    fn in_use(&self, mtd: &mut dyn Mtd, loader: &[u8]) -> Result<bool> {
+        loader::in_use(mtd, loader)
+    }
+
+    fn plan(&self, mtd: &mut dyn Mtd, env: &Env, loader: &[u8]) -> Result<()> {
+        loader::plan(mtd, env, loader).map(drop)
+    }
+
+    fn write(&self, mtd: &mut dyn Mtd, loader: &[u8], host: &mut dyn LoaderHost) -> Result<()> {
+        write_loader(mtd, loader, host)
+    }
+}
 
 /// How the loader started the running kernel, on an Edge B model: `None` on
 /// any other model, and when the kernel command line has no loader
@@ -70,60 +139,9 @@ pub fn running(model: Model, cmdline: &str) -> Option<Running> {
     }
 }
 
-/// Whether the recovery runs dry: `odp.recovery=dry-run` is a word of the
-/// kernel command line, or of `odp_args` in the boot state, which the
-/// loader passes only to a slot's kernel.
-pub fn recovery_dry_run(mtd: &mut dyn Mtd, cmdline: &str) -> bool {
-    const FLAG: &str = "odp.recovery=dry-run";
-    cmdline.split_ascii_whitespace().any(|w| w == FLAG)
-        || BootState::open(mtd).is_ok_and(|s| {
-            s.env()
-                .get("odp_args")
-                .unwrap_or_default()
-                .split(u8::is_ascii_whitespace)
-                .any(|w| w == FLAG.as_bytes())
-        })
-}
-
-pub const fn bank(slot: Slot) -> Bank {
-    match slot {
-        Slot::A => Bank::A,
-        Slot::B => Bank::B,
-    }
-}
-
-pub const fn slot(bank: Bank) -> Slot {
-    match bank {
-        Bank::A => Slot::A,
-        Bank::B => Slot::B,
-    }
-}
-
-/// What the manifest at `start`, a firmware package's first bytes, says;
-/// an error unless `start` holds a whole firmware package manifest.
-pub fn package_info(start: &[u8]) -> Result<PackageInfo> {
-    package::info(start)
-}
-
-/// The firmware in the running slot, read from flash; refused unless a
-/// slot runs.
-pub fn running_image(mtd: &mut dyn Mtd, running: &Running) -> Result<SlotImage> {
-    let slot = running
-        .boot
-        .slot()
-        .ok_or_else(|| UpdateError::Refused("the running system is not from a slot".into()))?;
-    package::slot_image(mtd, slot)
-}
-
-/// How [`stage`] reads its bytes, and whether it writes them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Pass {
-    /// Checks the bytes and writes nothing.
-    Check,
-    /// Writes bytes that a [`Pass::Check`] passed.
-    Checked,
-    /// Writes bytes that are read only once.
-    Once,
+/// The boot state and the slots as `edge-b-boot0` checks them.
+pub fn status(mtd: &mut dyn Mtd) -> Result<Status> {
+    slots::family_status(slots::SlotFamily::EdgeB, mtd)
 }
 
 /// Reads a package and, unless `pass` is [`Pass::Check`], puts a firmware
@@ -151,7 +169,8 @@ pub(crate) fn stage(
         let s = stock::stage(mtd, running, model, reader, pass, options, sys, phase)?;
         return Ok(stock_staged(s));
     }
-    let (version, target) = match package::read(
+    package::stage(
+        &EdgeB,
         mtd,
         running,
         model.name(),
@@ -160,31 +179,7 @@ pub(crate) fn stage(
         options,
         host,
         phase,
-    )? {
-        Package::Firmware {
-            slot,
-            version,
-            written,
-            loader,
-        } => (
-            version,
-            Target::Slot {
-                slot: bank(slot),
-                written,
-                loader,
-            },
-        ),
-        Package::Loader { version, loader } => {
-            let env = BootState::open(mtd)?.env();
-            loader::prepare(mtd, running, &env, &version, &loader)?;
-            (version.to_string(), Target::Loader { loader })
-        }
-    };
-    Ok(Staged {
-        version,
-        is_stock: false,
-        target,
-    })
+    )
 }
 
 /// Whether `start`, a file's first bytes, begins as an Edge B stock
@@ -239,72 +234,7 @@ pub(crate) fn commit(
         stock::commit(mtd, running, file, reverify, sys, host, phase)?;
         return Ok(target.clone());
     }
-    let env = BootState::open(mtd)?.env();
-    match target {
-        Target::Slot {
-            slot: bank,
-            written,
-            loader,
-        } => {
-            let slot = slot(*bank);
-            if running.boot.slot() == Some(slot) {
-                return Err(UpdateError::Refused(format!(
-                    "slot {} holds the running system",
-                    slot.name()
-                )));
-            }
-            if package::target(running, &env)? != slot || policy::version(&env, slot).is_some() {
-                return Err(UpdateError::Refused(format!(
-                    "the boot state changed since slot {} was written; upload the package again",
-                    slot.name()
-                )));
-            }
-            if reverify {
-                package::verify(mtd, written, phase)?;
-            }
-            phase(UpdatePhase::Committing);
-            let loader = match loader {
-                Some(CarriedLoader::Pending(l)) => {
-                    let host = host.ok_or_else(|| {
-                        UpdateError::Refused(
-                            "writing the package's loader needs the watchdog's feeder".into(),
-                        )
-                    })?;
-                    Some(loader::install_carried(mtd, l, host)?)
-                }
-                l => l.clone(),
-            };
-            // The loader's write saves the boot state.
-            let mut state = BootState::open(mtd)?;
-            let mut env = state.env();
-            policy::install(&mut env, slot, version.as_bytes())
-                .map_err(|e| UpdateError::Layout(e.to_string()))?;
-            state.save(&env)?;
-            log::info!(
-                "firmware update: slot {} holds {version} and boots on trial next",
-                slot.name()
-            );
-            Ok(Target::Slot {
-                slot: *bank,
-                written: written.clone(),
-                loader,
-            })
-        }
-        Target::Loader { loader } => {
-            let host = host.ok_or_else(|| {
-                UpdateError::Refused("a loader write needs the watchdog's feeder".into())
-            })?;
-            let version = Version::parse(version)
-                .map_err(|e| UpdateError::Image(format!("loader version {version}: {e}")))?;
-            let prepared = loader::prepare(mtd, running, &env, &version, loader)?;
-            phase(UpdatePhase::Committing);
-            loader::write(mtd, &prepared, host)?;
-            Ok(target.clone())
-        }
-        _ => Err(UpdateError::Refused(
-            "the image is not staged for this phone".into(),
-        )),
-    }
+    package::commit(&EdgeB, mtd, running, version, target, reverify, host, phase)
 }
 
 /// What block 0 holds, as the boot ROM reads the block.
@@ -313,24 +243,4 @@ pub fn block0(mtd: &mut dyn Mtd) -> Result<Block0> {
     let mut data = vec![0; (BLOCK / PAGE) as usize * RAW];
     part.read_raw(0, &mut data)?;
     Ok(Snapshot::from_raw(&data).block0())
-}
-
-/// Gives up the running slot: boots the other slot, confirmed, at the next
-/// restart.  Refused unless a slot runs and the other slot holds firmware.
-pub fn roll_back(mtd: &mut dyn Mtd, running: &Running) -> Result<Slot> {
-    let from = running
-        .boot
-        .slot()
-        .ok_or_else(|| UpdateError::Refused("the running system is not from a slot".into()))?;
-    let mut state = BootState::open(mtd)?;
-    let mut env = state.env();
-    if policy::version(&env, from.other()).is_none() {
-        return Err(UpdateError::Refused(format!(
-            "slot {} holds no firmware",
-            from.other().name()
-        )));
-    }
-    let to = policy::roll_back(&mut env, from);
-    state.save(&env)?;
-    Ok(to)
 }

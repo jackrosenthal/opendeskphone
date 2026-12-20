@@ -4423,6 +4423,7 @@ dependencies = [
  "libc",
  "log",
  "md-5",
+ "odp-boot-slots",
  "odp-edge-b-boot",
  "opendeskphone-ctrl",
  "opendeskphone-hal",

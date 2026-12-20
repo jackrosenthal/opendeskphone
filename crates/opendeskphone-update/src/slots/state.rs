@@ -1,15 +1,13 @@
 //! The boot state in `bootenv`, as Linux reads and saves it.
 
-use odp_edge_b_boot::image::{self, HEADER_LEN, Header, Kind};
-use odp_edge_b_boot::layout::BOOTENV;
-use odp_edge_b_boot::policy::Decision;
-use odp_edge_b_boot::{Env, Loaded, SaveError, Slot, SlotPartition, policy, store};
-use opendeskphone_hal::{Mtd, MtdPartition, read_skip_bad};
+use odp_boot_slots::image::{self, HEADER_LEN, Header, Kind, Ram};
+use odp_boot_slots::policy::Decision;
+use odp_boot_slots::{Env, Loaded, SaveError, Slot, policy, store};
+use opendeskphone_hal::{Mtd, MtdFlash, MtdPartition, read_skip_bad};
 use opendeskphone_state::{Store, TrialBoot, Update};
 
-use super::{Boot, Running, bank};
+use super::{BOOTENV, Boot, Running, bank};
 use crate::error::{Result, UpdateError};
-use opendeskphone_hal::MtdFlash;
 
 pub(crate) struct BootState {
     part: Box<dyn MtdPartition>,
@@ -18,7 +16,7 @@ pub(crate) struct BootState {
 
 impl BootState {
     pub(crate) fn open(mtd: &mut dyn Mtd) -> Result<BootState> {
-        let mut part = mtd.open(BOOTENV.name)?;
+        let mut part = mtd.open(BOOTENV)?;
         let loaded = store::load(&mut MtdFlash(part.as_mut()));
         Ok(BootState { part, loaded })
     }
@@ -41,17 +39,16 @@ impl BootState {
                 Err(SaveError::NoGoodBlock) => {
                     return Err(UpdateError::Layout(format!(
                         "{}: no good block left for the boot state",
-                        BOOTENV.name
+                        BOOTENV
                     )));
                 }
                 Err(SaveError::Flash(e)) => UpdateError::Hal(e),
-                Err(SaveError::Mismatch) => UpdateError::Verify(format!(
-                    "{}: the boot state does not read back",
-                    BOOTENV.name
-                )),
+                Err(SaveError::Mismatch) => {
+                    UpdateError::Verify(format!("{}: the boot state does not read back", BOOTENV))
+                }
             };
             let Some(off) = block else { return Err(e) };
-            log::warn!("{}: {e}; marking the block at {off:#x} bad", BOOTENV.name);
+            log::warn!("{}: {e}; marking the block at {off:#x} bad", BOOTENV);
             self.part.mark_bad(off).map_err(|_| e)?;
         }
     }
@@ -89,7 +86,7 @@ pub fn request_recovery(mtd: &mut dyn Mtd) -> Result<()> {
     let mut state = BootState::open(mtd)?;
     let mut env = state.env();
     policy::request_recovery(&mut env)
-        .map_err(|e| UpdateError::Layout(format!("{}: {e}", BOOTENV.name)))?;
+        .map_err(|e| UpdateError::Layout(format!("{}: {e}", BOOTENV)))?;
     state.save(&env)
 }
 
@@ -143,7 +140,8 @@ pub struct Status {
     pub trial: Option<Slot>,
 }
 
-pub fn status(mtd: &mut dyn Mtd) -> Result<Status> {
+/// The boot state and slots under a loader that starts kernels in `ram`.
+pub(crate) fn status(mtd: &mut dyn Mtd, ram: &Ram) -> Result<Status> {
     let env = BootState::open(mtd)?.loaded.env;
     let slots = [Slot::A, Slot::B].map(|slot| SlotStatus {
         slot,
@@ -151,7 +149,7 @@ pub fn status(mtd: &mut dyn Mtd) -> Result<Status> {
             .as_ref()
             .and_then(|e| policy::version(e, slot))
             .map(|v| String::from_utf8_lossy(v).into_owned()),
-        kernel: kernel(mtd, slot),
+        kernel: kernel(mtd, slot, ram),
     });
     let next = policy::decide(env.as_ref(), |s| slots[s as usize].kernel.is_ok());
     Ok(Status {
@@ -167,12 +165,12 @@ pub fn status(mtd: &mut dyn Mtd) -> Result<Status> {
 
 /// The loader's checks of the kernel in `slot`: the header, the kind of
 /// image, and the data's CRC.
-fn kernel(mtd: &mut dyn Mtd, slot: Slot) -> std::result::Result<(), String> {
-    let mut part = mtd.open(slot.partition().name).map_err(|e| e.to_string())?;
+fn kernel(mtd: &mut dyn Mtd, slot: Slot, ram: &Ram) -> std::result::Result<(), String> {
+    let mut part = mtd.open(slot.kernel_name()).map_err(|e| e.to_string())?;
     let mut head = [0; HEADER_LEN];
     read_skip_bad(part.as_mut(), 0, &mut head).map_err(|e| e.to_string())?;
     let h = Header::parse(&head).map_err(|e| e.to_string())?;
-    if image::kind(&h) != Some(Kind::Kernel) {
+    if image::kind(ram, &h) != Some(Kind::Kernel) {
         return Err("not a kernel the loader starts".into());
     }
     let len = HEADER_LEN + h.size as usize;

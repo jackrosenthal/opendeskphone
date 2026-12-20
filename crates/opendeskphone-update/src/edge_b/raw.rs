@@ -12,6 +12,7 @@ use opendeskphone_hal::{Mtd, MtdPartition};
 use super::LoaderHost;
 use super::state::BootState;
 use crate::error::{Result, UpdateError};
+pub(crate) use crate::slots::host::held;
 
 /// Tries of each block write, and of each block 0 write; also the
 /// programs of a page that may follow its first before an erase.
@@ -425,20 +426,4 @@ pub(crate) fn header(
     let n = build(&mut out).map_err(|e| UpdateError::Image(format!("a boot header: {e}")))?;
     out.truncate(n);
     Ok(out)
-}
-
-/// Runs `f` with the process held, and releases the process after.
-pub(crate) fn held<T>(
-    host: &mut dyn LoaderHost,
-    f: impl FnOnce(&mut dyn LoaderHost) -> Result<T>,
-) -> Result<T> {
-    host.hold().map_err(|e| {
-        UpdateError::Io(std::io::Error::new(
-            e.kind(),
-            format!("holding memory: {e}"),
-        ))
-    })?;
-    let r = f(host);
-    host.release();
-    r
 }

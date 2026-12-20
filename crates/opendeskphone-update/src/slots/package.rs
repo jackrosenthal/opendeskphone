@@ -1,11 +1,10 @@
-//! Reading an OTA package: the checks of its manifest, the slot, and the
-//! writes of its images.
+//! Reading an OTA package into a slot on any [`Platform`]: the checks of
+//! its manifest, the slot, the writes of its images, and the commit.
 
 use std::io::Read;
 
-use odp_edge_b_boot::image::{self, HEADER_LEN, Kind};
-use odp_edge_b_boot::layout::RECOVERY;
-use odp_edge_b_boot::{Env, Slot, SlotPartition, policy};
+use odp_boot_slots::image::{self, HEADER_LEN, Kind};
+use odp_boot_slots::{Env, Slot, policy};
 use opendeskphone_hal::Mtd;
 use opendeskphone_ota::proto::{Image, Manifest};
 use opendeskphone_ota::{Handler, ImageReader, Target};
@@ -14,11 +13,10 @@ use semver::Version;
 use sha2::{Digest, Sha256};
 
 use super::state::BootState;
-use super::ubi::{self, rootfs};
-use super::{LoaderHost, Running, loader, repair};
+use super::{LoaderHost, LoaderState, Platform, RECOVERY, Running, bank, rootfs, slot, ubi};
 use crate::error::{Result, UpdateError};
 use crate::flash::{self, OnBlockFailure};
-use crate::install::Options;
+use crate::install::{Options, Staged, Target as Installed};
 
 /// An image in flash, for the read-back.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -60,6 +58,9 @@ pub enum CarriedLoader {
     Current,
     /// Checked, and left out by a dry run.
     DryRun,
+    /// Left out: the running system never writes the loader, as from a
+    /// VVX's XMODEM boot.
+    Kept,
 }
 
 /// A package read and checked.
@@ -97,14 +98,16 @@ struct Plan {
 /// Reads a package from `reader` and checks every image's size and
 /// SHA-256.  With `write`, a firmware package goes into the slot that
 /// [`target`] picks, which the boot state marks invalid first, and is read
-/// back; nothing commits the slot, or writes the package's loader.  Before
-/// that, block 0 is settled ([`repair::settle`]), which needs `host` under
-/// an unfinished write of mtd0.  With `options.dry_run` too, the root file
-/// system is left out, and UBI is left alone.  `model` is the phone's
-/// model, as packages name it, which a package must name unless
-/// `options.allow_other_model`.
+/// back; nothing commits the slot.  The package's loader waits for the
+/// commit, except under [`LoaderState::First`], where the loader is written
+/// as it arrives, through `host`.  Before the first write, the platform
+/// settles the flash ([`Platform::settle`]), which may need `host`.  With
+/// `options.dry_run` too, the root file system and the loader are left
+/// out, and UBI is left alone.  `model` is the phone's model, as packages
+/// name it, which a package must name unless `options.allow_other_model`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn read(
+    platform: &dyn Platform,
     mtd: &mut dyn Mtd,
     running: &Running,
     model: &'static str,
@@ -115,6 +118,7 @@ pub(crate) fn read(
     phase: &mut dyn FnMut(UpdatePhase),
 ) -> Result<Package> {
     let mut install = Install {
+        platform,
         mtd,
         running,
         host: host.map(|h| h as &mut dyn LoaderHost),
@@ -128,6 +132,8 @@ pub(crate) fn read(
         slot: None,
         claimed: false,
         recovery: false,
+        loader_state: LoaderState::AtCommit,
+        ubi_ready: false,
         written: Vec::new(),
         loader: None,
         carried: None,
@@ -274,7 +280,7 @@ pub(crate) fn info(start: &[u8]) -> Result<PackageInfo> {
 
 /// Reads the firmware in `slot` and hashes it.
 pub(crate) fn slot_image(mtd: &mut dyn Mtd, slot: Slot) -> Result<SlotImage> {
-    let mut part = mtd.open(slot.partition().name)?;
+    let mut part = mtd.open(slot.kernel_name())?;
     let mut head = [0; HEADER_LEN];
     opendeskphone_hal::read_skip_bad(part.as_mut(), 0, &mut head)?;
     let h = image::Header::parse(&head)
@@ -289,7 +295,7 @@ pub(crate) fn slot_image(mtd: &mut dyn Mtd, slot: Slot) -> Result<SlotImage> {
         |d| sha.update(d),
     )?;
     let kernel_sha256 = sha.finalize().into();
-    let mut vol = mtd.ubi_volume(rootfs(slot).name)?;
+    let mut vol = mtd.ubi_volume(rootfs(slot))?;
     let rootfs_size = vol.data_len()?;
     let mut sha = Sha256::new();
     let mut buf = vec![0; CHUNK];
@@ -379,7 +385,7 @@ fn min_loader(m: &Manifest, loader: Option<&Version>) -> Result<()> {
 fn role(image: &Image) -> Result<Role> {
     match &image.target {
         Some(Target::Partition(p)) if p.name == "kernel" && p.slotted => Ok(Role::Kernel),
-        Some(Target::Partition(p)) if p.name == RECOVERY.name && !p.slotted => Ok(Role::Recovery),
+        Some(Target::Partition(p)) if p.name == RECOVERY && !p.slotted => Ok(Role::Recovery),
         Some(Target::Volume(v)) if v.name == "rootfs" && v.slotted => Ok(Role::Rootfs),
         Some(Target::Loader(_)) => Ok(Role::Loader),
         Some(Target::MigrationProgram(_)) => Ok(Role::MigrationProgram),
@@ -391,6 +397,7 @@ fn role(image: &Image) -> Result<Role> {
 }
 
 struct Install<'a, 'p> {
+    platform: &'a dyn Platform,
     mtd: &'a mut dyn Mtd,
     running: &'a Running,
     host: Option<&'p mut dyn LoaderHost>,
@@ -409,6 +416,9 @@ struct Install<'a, 'p> {
     /// Recovery has one copy, so only a confirmed slot, which still boots
     /// should the write be cut, rewrites it.
     recovery: bool,
+    loader_state: LoaderState,
+    /// Whether this install attached UBI, or formatted it.
+    ubi_ready: bool,
     written: Vec<Written>,
     /// A loader package's loader.
     loader: Option<Vec<u8>>,
@@ -426,17 +436,17 @@ impl Install<'_, '_> {
 
     fn check(&mut self, m: &Manifest) -> Result<()> {
         let plan = plan(m, self.model, self.allow_other_model)?;
+        let layout = self.platform.layout();
         let carried = m
             .images
             .iter()
-            .find(|i| role(i).is_ok_and(|r| r == Role::Loader));
-        if let Some(i) = carried
-            && i.size > u64::from(odp_edge_b_boot::layout::BLOCK)
+            .position(|i| role(i).is_ok_and(|r| r == Role::Loader));
+        if let Some(i) = carried.map(|at| &m.images[at])
+            && i.size > layout.loader_max
         {
             return Err(UpdateError::Layout(format!(
-                "the loader is {} bytes; a loader copy holds {}",
-                i.size,
-                odp_edge_b_boot::layout::BLOCK
+                "the loader is {} bytes; at most {} fit",
+                i.size, layout.loader_max
             )));
         }
         if plan.loader {
@@ -444,16 +454,26 @@ impl Install<'_, '_> {
             self.plan = Some(plan);
             return Ok(());
         }
-        // Every install but a dry run ends with the package's loader in use.
+        let mut state = BootState::open(self.mtd)?;
+        self.loader_state = self
+            .platform
+            .loader_state(self.mtd, self.running, &state.env())?;
+        // Every install but a dry run ends with the package's loader in
+        // use, where the running system writes loaders.
         let after = match carried {
-            Some(_) if !self.dry_run => Some(&plan.version),
+            Some(_) if !self.dry_run && self.loader_state != LoaderState::Never => {
+                Some(&plan.version)
+            }
             _ => self.running.loader.as_ref(),
         };
         min_loader(m, after)?;
-        let mut state = BootState::open(self.mtd)?;
+        if self.loader_state == LoaderState::First {
+            self.check_first(m, carried)?;
+        }
         let slot = target(self.running, &state.env())?;
         if self.write {
-            repair::settle(self.mtd, self.host.as_deref_mut(), self.dry_run)?;
+            self.platform
+                .settle(self.mtd, self.host.as_deref_mut(), self.dry_run)?;
             // The settle can save the boot state.
             state = BootState::open(self.mtd)?;
         }
@@ -461,8 +481,12 @@ impl Install<'_, '_> {
         for image in &m.images {
             let (name, size) = (image.entry.as_str(), image.size);
             let room = match role(image)? {
-                Role::Kernel => self.capacity(slot.partition().name)?,
-                Role::Recovery if self.recovery => self.capacity(RECOVERY.name)?,
+                Role::Kernel => self
+                    .capacity(slot.kernel_name())?
+                    .min(layout.kernel_max.unwrap_or(u64::MAX)),
+                Role::Recovery if self.recovery => self
+                    .capacity(RECOVERY)?
+                    .min(layout.recovery_max.unwrap_or(u64::MAX)),
                 Role::Recovery | Role::Loader | Role::MigrationProgram => continue,
                 Role::Rootfs => self.rootfs_room(slot)?,
             };
@@ -484,6 +508,35 @@ impl Install<'_, '_> {
         Ok(())
     }
 
+    /// Under [`LoaderState::First`], refuses a package without a loader,
+    /// or whose loader follows an image that writes, and a write without
+    /// `host`.
+    fn check_first(&self, m: &Manifest, carried: Option<usize>) -> Result<()> {
+        let Some(at) = carried else {
+            return Err(UpdateError::Refused(
+                "the phone runs no Open Desk Phone loader from flash yet; install a package \
+                 that carries the loader"
+                    .into(),
+            ));
+        };
+        if m.images[..at]
+            .iter()
+            .any(|i| matches!(role(i), Ok(Role::Kernel | Role::Rootfs | Role::Recovery)))
+        {
+            return Err(UpdateError::Refused(format!(
+                "{}: the loader goes into flash before any slot write, so the package must \
+                 carry the loader before the slot's images",
+                m.images[at].entry
+            )));
+        }
+        if self.write && !self.dry_run && self.host.is_none() {
+            return Err(UpdateError::Refused(
+                "writing the package's loader needs the watchdog's feeder".into(),
+            ));
+        }
+        Ok(())
+    }
+
     /// Marks the slot invalid before its first write, so that a package
     /// refused before then leaves the slot as it was.
     fn claim(&mut self) -> Result<()> {
@@ -499,15 +552,18 @@ impl Install<'_, '_> {
 
     /// Outside a slot, nothing attached UBI at boot: a write attaches it,
     /// formatting `ubi` unless it holds the layout's volumes, and a check
-    /// leaves it alone, as does a dry run.
+    /// leaves it alone, as does a dry run.  Under [`LoaderState::First`],
+    /// the attach waits for the root file system's write, after the
+    /// loader's.
     fn rootfs_room(&mut self, slot: Slot) -> Result<u64> {
-        let volume = rootfs(slot);
+        let volume = self.platform.layout().rootfs(slot);
         let from_slot = self.running.boot.slot().is_some();
-        if self.dry_run || !(self.write || from_slot) {
-            return Ok(volume.bytes().expect("a root volume's size"));
+        let later = !from_slot && self.loader_state == LoaderState::First;
+        if self.dry_run || !(self.write || from_slot) || later {
+            return Ok(volume.bytes.expect("a root volume's size"));
         }
         if !from_slot {
-            ubi::prepare(self.mtd, self.phase)?;
+            self.prepare_ubi()?;
         }
         let vol = self.mtd.ubi_volume(volume.name)?;
         if !vol.info().is_static {
@@ -517,6 +573,14 @@ impl Install<'_, '_> {
             )));
         }
         Ok(vol.info().size)
+    }
+
+    fn prepare_ubi(&mut self) -> Result<()> {
+        if !self.ubi_ready {
+            ubi::prepare(self.mtd, &self.platform.layout().volumes, self.phase)?;
+            self.ubi_ready = true;
+        }
+        Ok(())
     }
 
     fn capacity(&mut self, name: &str) -> Result<u64> {
@@ -546,7 +610,7 @@ impl Install<'_, '_> {
         }
         let mut head = vec![0; HEADER_LEN.min(size as usize)];
         data.read_exact(&mut head)?;
-        match image::check_header(&head, size) {
+        match image::check_header(&self.platform.layout().ram, &head, size) {
             Ok((_, Kind::Kernel)) => {}
             Ok(_) => {
                 return Err(UpdateError::Image(format!("{}: not a kernel", image.entry)));
@@ -558,16 +622,16 @@ impl Install<'_, '_> {
         }
         let slot = self.slot.expect("checked");
         let name = match role {
-            Role::Kernel => slot.partition().name,
+            Role::Kernel => slot.kernel_name(),
             _ if !self.recovery => {
-                log::info!("firmware update: {} is skipped", RECOVERY.name);
+                log::info!("firmware update: {RECOVERY} is skipped");
                 return Ok(());
             }
-            _ if self.installed(RECOVERY.name, size)?[..] == image.sha256[..] => {
-                log::info!("firmware update: {} is current", RECOVERY.name);
+            _ if self.installed(RECOVERY, size)?[..] == image.sha256[..] => {
+                log::info!("firmware update: {RECOVERY} is current");
                 return Ok(());
             }
-            _ => RECOVERY.name,
+            _ => RECOVERY,
         };
         if role == Role::Kernel {
             self.claim()?;
@@ -603,8 +667,11 @@ impl Install<'_, '_> {
     }
 
     fn write_volume(&mut self, image: &Image, data: &mut ImageReader<'_>) -> Result<()> {
+        if self.running.boot.slot().is_none() {
+            self.prepare_ubi()?;
+        }
         self.claim()?;
-        let name = rootfs(self.slot.expect("checked")).name;
+        let name = rootfs(self.slot.expect("checked"));
         let mut vol = self.mtd.ubi_volume(name)?;
         (self.phase)(UpdatePhase::WritingRootfs { percent: 0 });
         vol.start_update(image.size)?;
@@ -631,18 +698,26 @@ impl Install<'_, '_> {
     }
 
     /// What the install does with `loader`, a firmware package's, checked
-    /// against mtd0 as it stands: the commit writes the loader unless the
-    /// boot code loads it already.
+    /// against the flash as it stands: the commit writes the loader unless
+    /// the boot code loads it already, or [`LoaderState`] says otherwise.
     fn carried(&mut self, loader: Vec<u8>) -> Result<CarriedLoader> {
-        if loader::in_use(self.mtd, &loader)? {
+        if self.platform.in_use(self.mtd, &loader)? {
             log::info!("firmware update: the package's loader is in use already");
             return Ok(CarriedLoader::Current);
         }
+        if self.loader_state == LoaderState::Never {
+            log::info!("firmware update: the running system leaves the loader in flash as is");
+            return Ok(CarriedLoader::Kept);
+        }
         let env = BootState::open(self.mtd)?.env();
-        loader::plan(self.mtd, &env, &loader)?;
+        self.platform.plan(self.mtd, &env, &loader)?;
         if self.dry_run {
             log::info!("firmware update: a dry run leaves the loader as is");
             return Ok(CarriedLoader::DryRun);
+        }
+        if self.loader_state == LoaderState::First && self.write {
+            let host = self.host.as_deref_mut().expect("checked");
+            return self.platform.install(self.mtd, &loader, host);
         }
         Ok(CarriedLoader::Pending(loader))
     }
@@ -674,5 +749,149 @@ impl Handler for Install<'_, '_> {
     ) -> std::result::Result<(), opendeskphone_ota::Error> {
         let r = Install::image(self, image, data);
         self.fail(r)
+    }
+}
+
+/// Reads a package, and, with `write`, puts a firmware package's images in
+/// their slot ([`read`]).  A loader package is checked against the flash,
+/// for [`commit`].
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn stage(
+    platform: &dyn Platform,
+    mtd: &mut dyn Mtd,
+    running: &Running,
+    model: &'static str,
+    reader: impl Read,
+    write: bool,
+    options: &Options,
+    host: Option<&mut (dyn LoaderHost + '_)>,
+    phase: &mut dyn FnMut(UpdatePhase),
+) -> Result<Staged> {
+    let (version, target) = match read(
+        platform, mtd, running, model, reader, write, options, host, phase,
+    )? {
+        Package::Firmware {
+            slot,
+            version,
+            written,
+            loader,
+        } => (
+            version,
+            Installed::Slot {
+                slot: bank(slot),
+                written,
+                loader,
+            },
+        ),
+        Package::Loader { version, loader } => {
+            let env = BootState::open(mtd)?.env();
+            plan_package_loader(platform, mtd, running, &env, &loader)?;
+            (version.to_string(), Installed::Loader { loader })
+        }
+    };
+    Ok(Staged {
+        version,
+        is_stock: false,
+        target,
+    })
+}
+
+/// Refuses a loader package's `loader` unless a confirmed slot runs, out
+/// of trial, and the platform would write the loader.
+fn plan_package_loader(
+    platform: &dyn Platform,
+    mtd: &mut dyn Mtd,
+    running: &Running,
+    env: &Env,
+    loader: &[u8],
+) -> Result<()> {
+    if !running.confirmed(env) {
+        return Err(UpdateError::Refused(
+            "a loader is written only from a confirmed slot, out of trial".into(),
+        ));
+    }
+    platform.plan(mtd, env, loader)
+}
+
+/// Commits what [`stage`] wrote: writes a pending loader, then saves the
+/// boot state that boots the slot on trial; or writes a loader package's
+/// loader.  With `reverify`, a slot is read back once more first.  Returns
+/// `target` as committed.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn commit(
+    platform: &dyn Platform,
+    mtd: &mut dyn Mtd,
+    running: &Running,
+    version: &str,
+    target: &Installed,
+    reverify: bool,
+    host: Option<&mut (dyn LoaderHost + '_)>,
+    phase: &mut dyn FnMut(UpdatePhase),
+) -> Result<Installed> {
+    let env = BootState::open(mtd)?.env();
+    match target {
+        Installed::Slot {
+            slot: bank,
+            written,
+            loader,
+        } => {
+            let slot = slot(*bank);
+            if running.boot.slot() == Some(slot) {
+                return Err(UpdateError::Refused(format!(
+                    "slot {} holds the running system",
+                    slot.name()
+                )));
+            }
+            if self::target(running, &env)? != slot || policy::version(&env, slot).is_some() {
+                return Err(UpdateError::Refused(format!(
+                    "the boot state changed since slot {} was written; upload the package again",
+                    slot.name()
+                )));
+            }
+            if reverify {
+                verify(mtd, written, phase)?;
+            }
+            phase(UpdatePhase::Committing);
+            let loader = match loader {
+                Some(CarriedLoader::Pending(l)) => {
+                    let host = host.ok_or_else(|| {
+                        UpdateError::Refused(
+                            "writing the package's loader needs the watchdog's feeder".into(),
+                        )
+                    })?;
+                    Some(platform.install(mtd, l, host)?)
+                }
+                l => l.clone(),
+            };
+            // The loader's write saves the boot state.
+            let mut state = BootState::open(mtd)?;
+            let mut env = state.env();
+            policy::install(&mut env, slot, version.as_bytes())
+                .map_err(|e| UpdateError::Layout(e.to_string()))?;
+            state.save(&env)?;
+            log::info!(
+                "firmware update: slot {} holds {version} and boots on trial next",
+                slot.name()
+            );
+            Ok(Installed::Slot {
+                slot: *bank,
+                written: written.clone(),
+                loader,
+            })
+        }
+        Installed::Loader { loader } => {
+            let host = host.ok_or_else(|| {
+                UpdateError::Refused("a loader write needs the watchdog's feeder".into())
+            })?;
+            Version::parse(version)
+                .map_err(|e| UpdateError::Image(format!("loader version {version}: {e}")))?;
+            plan_package_loader(platform, mtd, running, &env, loader)?;
+            phase(UpdatePhase::Committing);
+            platform.write(mtd, loader, host)?;
+            Ok(target.clone())
+        }
+        _ => Err(UpdateError::Refused(
+            "the image is not staged for this phone".into(),
+        )),
     }
 }

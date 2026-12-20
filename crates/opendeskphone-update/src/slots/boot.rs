@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use odp_edge_b_boot::{Env, Slot, policy};
+use odp_boot_slots::{Env, Slot, policy};
 use semver::Version;
 
 /// Where the kernel lists NVMEM devices.

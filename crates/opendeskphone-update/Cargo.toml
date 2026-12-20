@@ -18,6 +18,7 @@ testing = ["opendeskphone-hal/memnand", "odp-edge-b-boot/testing"]
 [dependencies]
 opendeskphone-recovery = { path = "../opendeskphone-recovery", optional = true }
 eff = { path = "../eff" }
+odp-boot-slots = { path = "../../boot/slots", features = ["std"] }
 odp-edge-b-boot = { path = "../../boot/edge-b-boot", features = ["std"] }
 opendeskphone-ctrl = { path = "../opendeskphone-ctrl" }
 opendeskphone-hal = { path = "../opendeskphone-hal" }

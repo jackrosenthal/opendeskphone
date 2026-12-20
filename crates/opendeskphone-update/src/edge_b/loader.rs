@@ -16,105 +16,17 @@
 //! block that does not read erased is erased first, under `back`.  Block 0
 //! is never written, and no block is marked bad.
 
-use std::io;
-
 use odp_edge_b_boot::Env;
 use odp_edge_b_boot::layout::{BLOCK, LOADER, Placement};
 use odp_edge_b_boot::mtd0::{self, Block0, Header};
 use odp_edge_b_boot::scan::{self, Snapshot, State};
 use odp_edge_b_boot::store::{RECORD, Record};
 use opendeskphone_hal::{Mtd, MtdPartition};
-use semver::Version;
 
-use super::Running;
 use super::raw::{self, Image, TRIES};
 use super::state::BootState;
 use crate::error::{Result, UpdateError};
-
-/// What a loader write needs from the process around it.
-pub trait LoaderHost {
-    /// Holds the process in memory and against the OOM killer, `SIGHUP`,
-    /// `SIGTERM`, `SIGINT`, and `SIGPIPE` until [`LoaderHost::release`].
-    fn hold(&mut self) -> io::Result<()>;
-    fn release(&mut self);
-    fn feed_watchdog(&mut self);
-}
-
-/// [`LoaderHost`] for a Linux process: `mlockall`, an OOM score of -1000,
-/// and the four signals ignored, each put back on release.  `feed` feeds
-/// the watchdog.
-pub struct ProcessHost<F> {
-    feed: F,
-    saved: Option<Saved>,
-}
-
-struct Saved {
-    oom: Option<String>,
-    actions: Vec<(libc::c_int, libc::sigaction)>,
-}
-
-const OOM_SCORE: &str = "/proc/self/oom_score_adj";
-const SIGNALS: [libc::c_int; 4] = [libc::SIGHUP, libc::SIGTERM, libc::SIGINT, libc::SIGPIPE];
-
-impl<F: FnMut()> ProcessHost<F> {
-    pub fn new(feed: F) -> Self {
-        ProcessHost { feed, saved: None }
-    }
-}
-
-impl<F: FnMut()> LoaderHost for ProcessHost<F> {
-    fn hold(&mut self) -> io::Result<()> {
-        // SAFETY: flags only.
-        if unsafe { libc::mlockall(libc::MCL_CURRENT | libc::MCL_FUTURE) } != 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let saved = self.saved.insert(Saved {
-            oom: std::fs::read_to_string(OOM_SCORE).ok(),
-            actions: Vec::new(),
-        });
-        let mut held = std::fs::write(OOM_SCORE, "-1000");
-        for sig in SIGNALS {
-            if held.is_err() {
-                break;
-            }
-            // SAFETY: an all-zero `sigaction` is valid, and both pointers
-            // are to live `sigaction`s.
-            unsafe {
-                let mut ignore: libc::sigaction = std::mem::zeroed();
-                ignore.sa_sigaction = libc::SIG_IGN;
-                let mut old: libc::sigaction = std::mem::zeroed();
-                if libc::sigaction(sig, &ignore, &mut old) == 0 {
-                    saved.actions.push((sig, old));
-                } else {
-                    held = Err(io::Error::last_os_error());
-                }
-            }
-        }
-        if held.is_err() {
-            self.release();
-        }
-        held
-    }
-
-    fn release(&mut self) {
-        let Some(saved) = self.saved.take() else {
-            return;
-        };
-        for (sig, old) in saved.actions {
-            // SAFETY: `old` is the action `sigaction` returned.
-            unsafe { libc::sigaction(sig, &old, std::ptr::null_mut()) };
-        }
-        if let Some(oom) = saved.oom {
-            let _ = std::fs::write(OOM_SCORE, oom.trim());
-        }
-        // SAFETY: no arguments.
-        unsafe { libc::munlockall() };
-    }
-
-    fn feed_watchdog(&mut self) {
-        (self.feed)()
-    }
-}
+use crate::slots::LoaderHost;
 
 /// A loader update's copy, checked against the flash the update will
 /// leave.
@@ -177,27 +89,6 @@ impl Prepared {
         }
         f
     }
-}
-
-/// Checks that `loader`, of loader package `version`, may replace the
-/// installed loader, and builds the copy not in use.  Refused unless a
-/// confirmed slot runs, out of trial; see [`plan`] for the rest.  A
-/// firmware package's loader skips this rule ([`install_carried`]).
-pub(crate) fn prepare(
-    mtd: &mut dyn Mtd,
-    running: &Running,
-    env: &Env,
-    version: &Version,
-    loader: &[u8],
-) -> Result<Prepared> {
-    if !running.confirmed(env) {
-        return Err(UpdateError::Refused(
-            "a loader is written only from a confirmed slot, out of trial".into(),
-        ));
-    }
-    let p = plan(mtd, env, loader)?;
-    log::info!("loader {version}: the {:?} copy is in use", p.from);
-    Ok(p)
 }
 
 /// Builds the copy not in use from `loader` and the header block of the
@@ -395,23 +286,6 @@ pub(crate) fn in_use(mtd: &mut dyn Mtd, loader: &[u8]) -> Result<bool> {
         return Ok(false);
     };
     Ok(raw::loads(&flash, &p).is_some_and(|(state, _)| raw::boots(&flash, &p, state, loader)))
-}
-
-/// Writes `loader`, a firmware package's, as [`write_loader`] does, unless
-/// the boot code loads it already.  Every install of the package writes
-/// the loader, whatever system runs: a cut write leaves the boot code
-/// loading the old or the new copy, and the repair at the next start
-/// finishes the switch, from a slot or from the recovery system.
-pub(crate) fn install_carried(
-    mtd: &mut dyn Mtd,
-    loader: &[u8],
-    host: &mut dyn LoaderHost,
-) -> Result<super::CarriedLoader> {
-    if in_use(mtd, loader)? {
-        return Ok(super::CarriedLoader::Current);
-    }
-    write_loader(mtd, loader, host)?;
-    Ok(super::CarriedLoader::Written)
 }
 
 /// Writes `loader` into the loader copy not in use and switches copies,

@@ -55,10 +55,11 @@ use opendeskphone_state::{Family, Model, Store, Update, UpdatePhase};
 use crate::bank::{self, Bank};
 use crate::boot2;
 use crate::ctrl::{self, CTRL_PART};
-use crate::edge_b::{self, Pass};
+use crate::edge_b;
 use crate::error::{Result, UpdateError};
 use crate::flash::{self, OnBlockFailure};
 use crate::lock::{self, UpdateLock};
+use crate::slots::{self, CarriedLoader, Pass, Running, SlotFamily};
 use crate::trial;
 
 /// Knobs; the defaults are right for the phone.
@@ -77,9 +78,9 @@ pub struct Options {
     /// Go ahead even if the bank that stays is not bootable by boot2's
     /// rules (for recovery work from a RAM boot).
     pub allow_unbootable_other: bool,
-    /// The Edge B recovery's dry run: only the partitions after `ubi` are
-    /// written, and the root file system is checked but not written.
-    /// Refused on other phones.
+    /// The dry run of a slot family's recovery: the root file system is
+    /// checked but not written, and UBI and the loader are left alone.
+    /// Refused outside a slot family's recovery or XMODEM boot.
     pub dry_run: bool,
     /// Take an image for another model: the model check is skipped, and
     /// only that check.
@@ -121,14 +122,15 @@ pub enum Target {
         /// Bad blocks skipped in the kernel and root partitions.
         bad_blocks: (u32, u32),
     },
-    /// An Edge B slot, read back; FirmwareService's bank A or B.
+    /// A kernel slot, read back; FirmwareService's bank A or B.
     Slot {
         slot: Bank,
-        written: Vec<edge_b::Written>,
+        written: Vec<slots::Written>,
         /// The loader the package carries, if any.
-        loader: Option<edge_b::CarriedLoader>,
+        loader: Option<CarriedLoader>,
     },
-    /// An Edge B loader, for the loader copy not in use.
+    /// A slot family's loader, for the loader copy not in use on an Edge
+    /// B, or the loader's block on a VVX.
     Loader { loader: Vec<u8> },
     /// An Edge B stock firmware file, for the return to stock.
     Stock(edge_b::StockFile),
@@ -149,14 +151,15 @@ impl std::fmt::Display for Target {
             Target::Slot { slot, loader, .. } => {
                 write!(f, "in slot {slot:?}")?;
                 f.write_str(match loader {
-                    Some(edge_b::CarriedLoader::Pending(_)) => ", with its loader to write",
-                    Some(edge_b::CarriedLoader::Written) => ", with its loader",
-                    Some(edge_b::CarriedLoader::Current) => ", whose loader is in use already",
-                    Some(edge_b::CarriedLoader::DryRun) => "; a dry run leaves the loader as is",
+                    Some(CarriedLoader::Pending(_)) => ", with its loader to write",
+                    Some(CarriedLoader::Written) => ", with its loader",
+                    Some(CarriedLoader::Current) => ", whose loader is in use already",
+                    Some(CarriedLoader::DryRun) => "; a dry run leaves the loader as is",
+                    Some(CarriedLoader::Kept) => "; the loader in flash stays",
                     None => "",
                 })
             }
-            Target::Loader { .. } => f.write_str("in the loader copy not in use"),
+            Target::Loader { .. } => f.write_str("in the loader's place"),
             Target::Recovery { .. } => f.write_str("for the recovery"),
             Target::Stock(_) => f.write_str("for the return to stock"),
         }
@@ -252,9 +255,10 @@ pub struct Updater<'a> {
     own_dir: PathBuf,
     options: Options,
     reporter: Reporter<'a>,
-    /// Set on an Edge B whose loader started the kernel.
-    edge_b: Option<edge_b::Running>,
-    loader_host: Option<Box<dyn edge_b::LoaderHost + 'a>>,
+    family: Option<SlotFamily>,
+    /// Set on a slot family whose loader started the kernel.
+    running: Option<Running>,
+    loader_host: Option<Box<dyn slots::LoaderHost + 'a>>,
     stock: edge_b::StockSystem,
     #[cfg(feature = "d80")]
     places: crate::d80::Places,
@@ -277,7 +281,8 @@ impl<'a> Updater<'a> {
                 progress: None,
                 last: UpdatePhase::Idle,
             },
-            edge_b: edge_b::running(model, cmdline),
+            family: SlotFamily::of(model),
+            running: SlotFamily::of(model).and_then(|_| Running::from_cmdline(cmdline)),
             loader_host: None,
             stock: edge_b::StockSystem::default(),
             #[cfg(feature = "d80")]
@@ -309,17 +314,17 @@ impl<'a> Updater<'a> {
         self
     }
 
-    /// Feeds the watchdog while an Edge B writes mtd0.  A loader package, a
-    /// firmware package whose loader the boot code does not load already,
-    /// and a firmware package over an unfinished write of mtd0, are refused
-    /// without it.
+    /// Feeds the watchdog while a slot family writes its loader.  A loader
+    /// package, a firmware package whose loader the boot code does not load
+    /// already, and an Edge B's firmware package over an unfinished write of
+    /// mtd0, are refused without it.
     pub fn watchdog(mut self, feed: impl FnMut() + 'a) -> Self {
-        self.loader_host = Some(Box::new(edge_b::ProcessHost::new(feed)));
+        self.loader_host = Some(Box::new(slots::ProcessHost::new(feed)));
         self
     }
 
     #[cfg(test)]
-    pub(crate) fn loader_host(mut self, host: impl edge_b::LoaderHost + 'a) -> Self {
+    pub(crate) fn loader_host(mut self, host: impl slots::LoaderHost + 'a) -> Self {
         self.loader_host = Some(Box::new(host));
         self
     }
@@ -348,21 +353,28 @@ impl<'a> Updater<'a> {
     /// The update lock, and the refusal while an installed image is on
     /// trial.  Nothing is written.
     fn begin(&mut self) -> Result<UpdateLock> {
-        if self.options.dry_run && self.edge_b.as_ref().is_none_or(|r| r.boot.slot().is_some()) {
+        if self.options.dry_run
+            && self
+                .running
+                .as_ref()
+                .is_none_or(|r| r.boot.slot().is_some())
+        {
             return Err(UpdateError::Refused(
-                "a dry run is for the Edge B's recovery".into(),
+                "a dry run is for the recovery system".into(),
             ));
         }
-        if self.model.family() == Family::EdgeB {
-            if self.edge_b.is_none() {
-                return Err(UpdateError::Refused(
-                    "the kernel command line has no odp.boot=: edge-b-boot0 did not start this kernel"
-                        .into(),
-                ));
+        if let Some(family) = self.family {
+            if self.running.is_none() {
+                return Err(UpdateError::Refused(format!(
+                    "the kernel command line has no odp.boot=: {} did not start this kernel",
+                    match family {
+                        SlotFamily::EdgeB => "edge-b-boot0",
+                    }
+                )));
             }
             if self.options.target.is_some() || self.options.allow_unbootable_other {
                 return Err(UpdateError::Refused(
-                    "an Edge B picks the slot to write by itself".into(),
+                    "the loader's boot state picks the slot to write".into(),
                 ));
             }
             return lock::acquire(&self.own_dir);
@@ -403,9 +415,9 @@ impl<'a> Updater<'a> {
     pub fn install_eff<R: Read>(&mut self, reader: R) -> Result<Installed> {
         let result = (|| {
             let _lock = self.begin()?;
-            if self.edge_b.is_some() {
-                let staged = self.edge_b_stage(reader, Pass::Once)?;
-                return self.edge_b_commit(&staged, false);
+            if self.running.is_some() {
+                let staged = self.slots_stage(reader, Pass::Once)?;
+                return self.slots_commit(&staged, false);
             }
             #[cfg(feature = "d80")]
             if self.model.is_touch() {
@@ -423,11 +435,11 @@ impl<'a> Updater<'a> {
         let result = (|| {
             let _lock = self.begin()?;
             file.seek(SeekFrom::Start(0))?;
-            if self.edge_b.is_some() {
-                self.edge_b_stage(&mut file, Pass::Check)?;
+            if self.running.is_some() {
+                self.slots_stage(&mut file, Pass::Check)?;
                 file.seek(SeekFrom::Start(0))?;
-                let staged = self.edge_b_stage(&mut file, Pass::Checked)?;
-                return self.edge_b_commit(&staged, false);
+                let staged = self.slots_stage(&mut file, Pass::Checked)?;
+                return self.slots_commit(&staged, false);
             }
             // A D80's package is checked in full before it is left.
             #[cfg(feature = "d80")]
@@ -450,8 +462,8 @@ impl<'a> Updater<'a> {
     pub fn stage_eff<R: Read>(&mut self, reader: R) -> Result<Staged> {
         let result = (|| {
             let _lock = self.begin()?;
-            if self.edge_b.is_some() {
-                return self.edge_b_stage(reader, Pass::Once);
+            if self.running.is_some() {
+                return self.slots_stage(reader, Pass::Once);
             }
             #[cfg(feature = "d80")]
             if self.model.is_touch() {
@@ -471,7 +483,7 @@ impl<'a> Updater<'a> {
             let _lock = self.begin()?;
             match staged.target {
                 Target::Slot { .. } | Target::Loader { .. } | Target::Stock(_) => {
-                    self.edge_b_commit(staged, true)
+                    self.slots_commit(staged, true)
                 }
                 #[cfg(feature = "d80")]
                 Target::Recovery { package_len, .. } => {
@@ -512,7 +524,7 @@ impl<'a> Updater<'a> {
                 return Ok(None);
             };
             self.note_staged(&staged);
-            Ok(Some(self.edge_b_commit(&staged, false)?.version))
+            Ok(Some(self.slots_commit(&staged, false)?.version))
         })();
         match result {
             Ok(None) => Ok(None),
@@ -598,21 +610,26 @@ impl<'a> Updater<'a> {
         ))
     }
 
-    fn edge_b_stage<R: Read>(&mut self, reader: R, pass: Pass) -> Result<Staged> {
-        let running = self.edge_b.clone().expect("an Edge B");
+    fn slots_stage<R: Read>(&mut self, reader: R, pass: Pass) -> Result<Staged> {
+        let (family, running) = self
+            .family
+            .zip(self.running.clone())
+            .expect("a slot family");
         self.phase(UpdatePhase::Checking);
         let reporter = &mut self.reporter;
-        let staged = edge_b::stage(
-            &mut *self.mtd,
-            &running,
-            self.model,
-            reader,
-            pass,
-            &self.options,
-            &self.stock,
-            self.loader_host.as_deref_mut(),
-            &mut |p| reporter.phase(p),
-        )?;
+        let staged = match family {
+            SlotFamily::EdgeB => edge_b::stage(
+                &mut *self.mtd,
+                &running,
+                self.model,
+                reader,
+                pass,
+                &self.options,
+                &self.stock,
+                self.loader_host.as_deref_mut(),
+                &mut |p| reporter.phase(p),
+            )?,
+        };
         self.note_staged(&staged);
         Ok(staged)
     }
@@ -626,19 +643,24 @@ impl<'a> Updater<'a> {
         }
     }
 
-    fn edge_b_commit(&mut self, staged: &Staged, reverify: bool) -> Result<Installed> {
-        let running = self.edge_b.clone().expect("an Edge B");
+    fn slots_commit(&mut self, staged: &Staged, reverify: bool) -> Result<Installed> {
+        let (family, running) = self
+            .family
+            .zip(self.running.clone())
+            .ok_or_else(|| UpdateError::Refused("the image is not staged for this phone".into()))?;
         let reporter = &mut self.reporter;
-        let target = edge_b::commit(
-            &mut *self.mtd,
-            &running,
-            &staged.version,
-            &staged.target,
-            reverify,
-            &self.stock,
-            self.loader_host.as_deref_mut(),
-            &mut |p| reporter.phase(p),
-        )?;
+        let target = match family {
+            SlotFamily::EdgeB => edge_b::commit(
+                &mut *self.mtd,
+                &running,
+                &staged.version,
+                &staged.target,
+                reverify,
+                &self.stock,
+                self.loader_host.as_deref_mut(),
+                &mut |p| reporter.phase(p),
+            )?,
+        };
         Ok(Installed {
             version: staged.version.clone(),
             is_stock: staged.is_stock,

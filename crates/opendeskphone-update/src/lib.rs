@@ -19,9 +19,10 @@
 //!   to refuse images and states it would not boot.
 //! - [`ramboot`]: lay out an EFF's kernel and root file system for
 //!   `kexec`, to try an image without installing it.
-//! - [`edge_b`]: the Edge B series, whose OTA packages go into kernel slot A
-//!   or B under `edge-b-boot0`'s boot state; [`Updater`] takes this path for an
-//!   Edge B model.
+//! - [`slots`]: the families whose OTA packages go into kernel slot A or B
+//!   under their loader's boot state; [`Updater`] takes this path for such a
+//!   model.
+//! - [`edge_b`]: the Edge B series, a slot family.
 //!
 //! Never touched: `boot1`, `boot2`, the partition table, `nvdata` contents
 //! other than `/nvdata/opendeskphone/trial`.  Bootstrap (type 1) OTAs are
@@ -56,6 +57,7 @@ pub mod inspect;
 pub mod install;
 pub mod lock;
 pub mod ramboot;
+pub mod slots;
 pub mod trial;
 
 #[cfg(any(test, feature = "testing"))]
