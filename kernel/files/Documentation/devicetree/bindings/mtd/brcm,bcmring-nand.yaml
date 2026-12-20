@@ -30,6 +30,31 @@ properties:
   clocks:
     maxItems: 1
 
+patternProperties:
+  "^nand@[a-f0-9]$":
+    type: object
+    $ref: raw-nand-chip.yaml#
+    unevaluatedProperties: false
+
+    properties:
+      reg:
+        const: 0
+
+      brcm,boot1-bbm:
+        type: boolean
+        description:
+          Use the bad block rule of the boot1 loader of the Polycom VVX
+          phones, by which a block is bad when OOB byte 0 of its first,
+          second, or last page is not 0xff.  A new mark is written to all
+          three pages.
+
+      brcm,no-markbad-blocks:
+        $ref: /schemas/types.yaml#/definitions/uint32
+        description:
+          The number of blocks, counted from block 0, that are never marked
+          bad.  Boot loaders find their data in these blocks by counting good
+          blocks, so a new mark would move what they find.
+
 required:
   - compatible
   - reg
@@ -47,5 +72,7 @@ examples:
         nand@0 {
             reg = <0>;
             label = "bcm_umi-nand";
+            brcm,boot1-bbm;
+            brcm,no-markbad-blocks = <64>;
         };
     };

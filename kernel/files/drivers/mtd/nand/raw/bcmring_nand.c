@@ -98,6 +98,8 @@ struct bcmring_nand {
 	struct nand_chip chip;
 	struct bch_control *bch;
 	unsigned int errloc[BCMRING_ECC_STRENGTH];
+	u64 no_markbad_end;
+	int (*block_markbad)(struct mtd_info *mtd, loff_t ofs);
 };
 
 static struct bcmring_nand *to_bcmring_nand(struct nand_chip *chip)
@@ -524,6 +526,10 @@ static int bcmring_nand_attach_chip(struct nand_chip *chip)
 
 	mtd_set_ooblayout(mtd, &bcmring_ooblayout_ops);
 
+	if (of_property_read_bool(nand_get_flash_node(chip), "brcm,boot1-bbm"))
+		chip->options |= NAND_BBM_FIRSTPAGE | NAND_BBM_SECONDPAGE |
+				 NAND_BBM_LASTPAGE;
+
 	return 0;
 }
 
@@ -577,6 +583,19 @@ static int bcmring_nand_init_hw(struct bcmring_nand *nfc)
 	return 0;
 }
 
+static int bcmring_nand_block_markbad(struct mtd_info *mtd, loff_t ofs)
+{
+	struct bcmring_nand *nfc = to_bcmring_nand(mtd_to_nand(mtd));
+
+	if (ofs < nfc->no_markbad_end) {
+		dev_warn(nfc->dev, "not marking block %u bad\n",
+			 mtd_div_by_eb(ofs, mtd));
+		return -EPERM;
+	}
+
+	return nfc->block_markbad(mtd, ofs);
+}
+
 static void bcmring_nand_free_bch(void *data)
 {
 	bch_free(data);
@@ -590,6 +609,7 @@ static int bcmring_nand_probe(struct platform_device *pdev)
 	struct nand_chip *chip;
 	struct mtd_info *mtd;
 	struct clk *clk;
+	u32 blocks;
 	int ret;
 
 	nfc = devm_kzalloc(dev, sizeof(*nfc), GFP_KERNEL);
@@ -654,6 +674,17 @@ static int bcmring_nand_probe(struct platform_device *pdev)
 	ret = nand_scan(chip, 1);
 	if (ret)
 		return ret;
+
+	/*
+	 * The refusal wraps the MTD operation: the core erases the block
+	 * before it calls chip->legacy.block_markbad.
+	 */
+	if (!of_property_read_u32(nand_get_flash_node(chip),
+				  "brcm,no-markbad-blocks", &blocks)) {
+		nfc->no_markbad_end = (u64)blocks * mtd->erasesize;
+		nfc->block_markbad = mtd->_block_markbad;
+		mtd->_block_markbad = bcmring_nand_block_markbad;
+	}
 
 	ret = mtd_device_register(mtd, NULL, 0);
 	if (ret) {
