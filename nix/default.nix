@@ -203,7 +203,7 @@ let
   # The hash of the fetched pnpm store; when web/pnpm-lock.yaml changes, set
   # it to lib.fakeHash, build, and copy the hash Nix reports.
   web = pkgs.callPackage ./web.nix {
-    pnpmDepsHash = "sha256-hdcos/lZR6L4aWt/i84t5Hoj2s+e04Al0r5FhGJ71UE=";
+    pnpmDepsHash = "sha256-X7rYB/92wwkmmDnb5vHI/zL5vTQnOS5oqBImnksiAu8=";
   };
   # The frontend without fonts or the desk phone's pages, which odp-smol
   # and the Edge B's recovery embed.
