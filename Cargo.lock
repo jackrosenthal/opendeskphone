@@ -3625,6 +3625,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "object"
+version = "0.41.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "61d294bc254b94d6535104c15fed6c315463ff2fd097f2c8ee4786c70431001b"
+dependencies = [
+ "memchr",
+]
+
+[[package]]
 name = "odp-atomic64"
 version = "3.4.2"
 
@@ -4112,7 +4121,7 @@ dependencies = [
  "jffs2-image",
  "md-5",
  "miniz_oxide 0.9.1",
- "object",
+ "object 0.41.1",
  "odp-boot0",
  "odp-edge-b-boot",
  "odp-smol-image",
@@ -7128,7 +7137,7 @@ dependencies = [
  "log",
  "mach2",
  "memfd",
- "object",
+ "object 0.40.0",
  "once_cell",
  "postcard",
  "pulley-interpreter",
@@ -7167,7 +7176,7 @@ dependencies = [
  "hashbrown 0.17.2",
  "indexmap",
  "log",
- "object",
+ "object 0.40.0",
  "postcard",
  "rustc-demangle",
  "semver",
@@ -7228,7 +7237,7 @@ dependencies = [
  "gimli",
  "itertools 0.14.0",
  "log",
- "object",
+ "object 0.40.0",
  "pulley-interpreter",
  "smallvec",
  "target-lexicon",
@@ -7283,7 +7292,7 @@ checksum = "bca6825e6ab5096fd293dcfc5d7688fa748ac461bcf5291521b031a8d077095e"
 dependencies = [
  "cranelift-codegen",
  "log",
- "object",
+ "object 0.40.0",
  "wasmtime-environ",
 ]
 

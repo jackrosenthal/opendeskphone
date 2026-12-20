@@ -63,5 +63,5 @@ buffa = { version = "0.9", default-features = false, features = ["small-code"] }
 sha2 = { version = "0.10", default-features = false, features = ["force-soft-compact"] }
 
 [build-dependencies]
-object = { version = "0.40", default-features = false, features = ["read_core", "elf", "std"] }
+object = { version = "0.41", default-features = false, features = ["read_core", "elf", "std"] }
 toml = { version = "1.2", default-features = false, features = ["std", "parse", "serde"] }
