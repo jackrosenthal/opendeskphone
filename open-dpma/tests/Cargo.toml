@@ -37,7 +37,7 @@ opendeskphone-config = { path = "../../crates/opendeskphone-config", default-fea
 opendeskphone-dpma = { path = "../../crates/opendeskphone-dpma", default-features = false }
 opendeskphone-state = { path = "../../crates/opendeskphone-state" }
 # The config-txtpb suite's differences between configurations.
-similar = "2"
+similar = "3"
 
 [lib]
 path = "src/lib.rs"
