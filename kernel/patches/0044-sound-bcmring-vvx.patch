@@ -1,0 +1,22 @@
+diff --git a/sound/soc/bcm/Kconfig b/sound/soc/bcm/Kconfig
+index 207d71ab6f18ecca0865c2d09e318f34d3aad856..5d5472b55919855ed45263f7be779c0690aa5e8d 100644
+--- a/sound/soc/bcm/Kconfig
++++ b/sound/soc/bcm/Kconfig
+@@ -41,13 +41,14 @@ config SND_SOC_BCMRING_APM
+ 	  of the Broadcom BCMRING SoCs (BCM11107 family).
+ 
+ config SND_SOC_BCMRING_DIGIUM
+-	tristate "Sound card for the Digium D-series phones (BCMRING APM)"
++	tristate "Sound card for the Digium D-series and Polycom VVX phones (BCMRING APM)"
+ 	depends on SND_SOC_BCMRING_APM
+ 	depends on OF
+ 	help
+ 	  Say Y or M to get the sound card of the Digium/Sangoma D40, D45,
+-	  D50, D60, D62, D65, and D70 desk phones: handset, headset, and
+-	  speakerphone PCM devices on the on-chip APM audio front end.
++	  D50, D60, D62, D65, and D70 and the Polycom VVX 400 desk phones:
++	  handset, headset, and speakerphone PCM devices on the on-chip APM
++	  audio front end.
+ 
+ config SND_SOC_BCMRING_PCM
+ 	tristate "SoC audio support for the Broadcom BCMRING PCM/TDM interface"

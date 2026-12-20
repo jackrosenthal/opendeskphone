@@ -1,18 +1,20 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Sound card for the Digium/Sangoma D-series desk phones (D40, D45, D50,
- * D60, D62, D65, D70) built around the Broadcom BCMRING "APM" audio front
- * end.
+ * D60, D62, D65, D70) and the Polycom VVX 400, built around the Broadcom
+ * BCMRING "APM" audio front end.
  *
  * The APM is CPU DAI and converter in one component, so the DAI links use
  * the dummy codec.  The phones have three transducer sets on two APM
- * channels: the handset on channel 0, and the headset and the speakerphone
- * on channel 1, told apart by the microphone input and output driver they
- * are wired to (and by the speaker amplifier enable line).  Each set gets
- * its own PCM device.  Opening a PCM enables the board pins of its set, and
+ * channels.  On the Digium phones, the handset is on channel 0, and the
+ * headset and the speakerphone are on channel 1, told apart by the
+ * microphone input and output driver they are wired to (and by the speaker
+ * amplifier enable line).  On the VVX, the speakerphone is on channel 0,
+ * and the handset and the headset share channel 1.  Each set gets its own
+ * PCM device.  Opening a PCM enables the board pins of its set, and
  * DAPM then powers exactly the matching path of the APM; the wiring comes
- * from "audio-routing" in the devicetree.  The two PCMs that share channel
- * 1 exclude each other.
+ * from "audio-routing" in the devicetree.  The two PCMs that share a channel
+ * exclude each other.
  *
  * On the D40 and D50 the headset and the speakerphone share the same
  * microphone input and output driver (channel 1, port A).  There the vendor
@@ -23,6 +25,11 @@
  * line does electrically (an analog switch, a headset amplifier mute, or a
  * second loudspeaker amplifier enable) is not known, and neither is any
  * required order against the speaker amplifier enable.
+ *
+ * On the VVX the handset and the headset share the same microphone input
+ * and output driver too, and the stock application switches between their
+ * jacks with one GPIO: 1 for the headset, 0 for the handset, and no change
+ * for the speakerphone.  "headset-select-gpios" reproduces that.
  */
 
 #include <linux/gpio/consumer.h>
@@ -50,27 +57,66 @@ struct digium_path {
 	const char *out;
 };
 
-static const struct digium_path digium_paths[DIGIUM_NUM_LINKS] = {
-	[DIGIUM_SPEAKERPHONE] = {
-		"Speakerphone", "apm-ch1", "Speakerphone Mic", "Loudspeaker",
+/*
+ * The select line goes active when the "on" link starts, inactive when the
+ * "off" link starts, and stays as it is for the third.
+ */
+struct digium_variant {
+	struct digium_path paths[DIGIUM_NUM_LINKS];
+	const char *select;
+	unsigned int select_on;
+	unsigned int select_off;
+};
+
+static const struct digium_variant digium_d_series = {
+	.paths = {
+		[DIGIUM_SPEAKERPHONE] = {
+			"Speakerphone", "apm-ch1",
+			"Speakerphone Mic", "Loudspeaker",
+		},
+		[DIGIUM_HANDSET] = {
+			"Handset", "apm-ch0",
+			"Handset Mic", "Handset Receiver",
+		},
+		[DIGIUM_HEADSET] = {
+			"Headset", "apm-ch1",
+			"Headset Mic", "Headset Receiver",
+		},
 	},
-	[DIGIUM_HANDSET] = {
-		"Handset", "apm-ch0", "Handset Mic", "Handset Receiver",
+	.select = "speaker-select",
+	.select_on = DIGIUM_SPEAKERPHONE,
+	.select_off = DIGIUM_HEADSET,
+};
+
+static const struct digium_variant poly_vvx = {
+	.paths = {
+		[DIGIUM_SPEAKERPHONE] = {
+			"Speakerphone", "apm-ch0",
+			"Speakerphone Mic", "Loudspeaker",
+		},
+		[DIGIUM_HANDSET] = {
+			"Handset", "apm-ch1",
+			"Handset Mic", "Handset Receiver",
+		},
+		[DIGIUM_HEADSET] = {
+			"Headset", "apm-ch1",
+			"Headset Mic", "Headset Receiver",
+		},
 	},
-	[DIGIUM_HEADSET] = {
-		"Headset", "apm-ch1", "Headset Mic", "Headset Receiver",
-	},
+	.select = "headset-select",
+	.select_on = DIGIUM_HEADSET,
+	.select_off = DIGIUM_HANDSET,
 };
 
 struct digium_card {
 	struct snd_soc_card card;
+	const struct digium_variant *variant;
 	struct snd_soc_dai_link links[DIGIUM_NUM_LINKS];
 	struct snd_soc_dai_link_component cpus[DIGIUM_NUM_LINKS];
 	struct snd_soc_dai_link_component platforms[DIGIUM_NUM_LINKS];
 	/* Open substreams per link; serialized by the card's PCM mutex. */
 	unsigned int users[DIGIUM_NUM_LINKS];
-	/* D40, D50 only: speakerphone (1) versus headset (0) */
-	struct gpio_desc *spk_sel;
+	struct gpio_desc *select;
 };
 
 static void digium_set_pins(struct snd_soc_card *card,
@@ -92,28 +138,27 @@ static int digium_startup(struct snd_pcm_substream *substream)
 {
 	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
 	struct digium_card *priv = snd_soc_card_get_drvdata(rtd->card);
+	const struct digium_variant *v = priv->variant;
 	unsigned int id = rtd->dai_link->id;
 	unsigned int i;
 
 	/* One transducer set at a time on an APM channel. */
 	for (i = 0; i < DIGIUM_NUM_LINKS; i++)
 		if (i != id && priv->users[i] &&
-		    !strcmp(digium_paths[i].cpu_dai, digium_paths[id].cpu_dai))
+		    !strcmp(v->paths[i].cpu_dai, v->paths[id].cpu_dai))
 			return -EBUSY;
 
 	if (!priv->users[id]++) {
 		/*
-		 * As the vendor does: set on a change to the speakerphone,
-		 * clear on a change to the headset, leave alone for the
-		 * handset.  The line is set before the pins are enabled, so
-		 * that it is settled when the speaker amplifier comes up
-		 * (the vendor's two controls live in different places and
-		 * have no fixed order).
+		 * The line is set before the pins are enabled, so that it is
+		 * settled when the speaker amplifier comes up (the vendor's
+		 * two controls live in different places and have no fixed
+		 * order).
 		 */
-		if (priv->spk_sel && id != DIGIUM_HANDSET)
-			gpiod_set_value_cansleep(priv->spk_sel,
-						 id == DIGIUM_SPEAKERPHONE);
-		digium_set_pins(rtd->card, &digium_paths[id], true);
+		if (priv->select && (id == v->select_on || id == v->select_off))
+			gpiod_set_value_cansleep(priv->select,
+						 id == v->select_on);
+		digium_set_pins(rtd->card, &v->paths[id], true);
 	}
 
 	return 0;
@@ -126,7 +171,7 @@ static void digium_shutdown(struct snd_pcm_substream *substream)
 	unsigned int id = rtd->dai_link->id;
 
 	if (!--priv->users[id])
-		digium_set_pins(rtd->card, &digium_paths[id], false);
+		digium_set_pins(rtd->card, &priv->variant->paths[id], false);
 }
 
 static const struct snd_soc_ops digium_ops = {
@@ -145,11 +190,12 @@ static const struct snd_soc_dapm_widget digium_widgets[] = {
 
 static int digium_late_probe(struct snd_soc_card *card)
 {
+	struct digium_card *priv = snd_soc_card_get_drvdata(card);
 	unsigned int i;
 
 	/* Nothing is connected until a PCM is opened. */
 	for (i = 0; i < DIGIUM_NUM_LINKS; i++)
-		digium_set_pins(card, &digium_paths[i], false);
+		digium_set_pins(card, &priv->variant->paths[i], false);
 
 	return 0;
 }
@@ -171,6 +217,8 @@ static int digium_probe(struct platform_device *pdev)
 	priv = devm_kzalloc(dev, sizeof(*priv), GFP_KERNEL);
 	if (!priv)
 		return -ENOMEM;
+
+	priv->variant = of_device_get_match_data(dev);
 
 	card = &priv->card;
 	card->dev = dev;
@@ -201,14 +249,14 @@ static int digium_probe(struct platform_device *pdev)
 
 	/*
 	 * Low is the level read on an idle D40 under the stock firmware.  The
-	 * vendor drives the line high for an instant before each change; that
-	 * is not reproduced.
+	 * vendor drives the speaker select line high for an instant before
+	 * each change; that is not reproduced.
 	 */
-	priv->spk_sel = devm_gpiod_get_optional(dev, "speaker-select",
-						GPIOD_OUT_LOW);
-	if (IS_ERR(priv->spk_sel))
-		return dev_err_probe(dev, PTR_ERR(priv->spk_sel),
-				     "bad speaker-select GPIO\n");
+	priv->select = devm_gpiod_get_optional(dev, priv->variant->select,
+					       GPIOD_OUT_LOW);
+	if (IS_ERR(priv->select))
+		return dev_err_probe(dev, PTR_ERR(priv->select),
+				     "bad %s GPIO\n", priv->variant->select);
 
 	cpu_np = of_parse_phandle(dev->of_node, "audio-cpu", 0);
 	if (!cpu_np)
@@ -222,11 +270,11 @@ static int digium_probe(struct platform_device *pdev)
 		struct snd_soc_dai_link *link = &priv->links[i];
 
 		priv->cpus[i].of_node = cpu_np;
-		priv->cpus[i].dai_name = digium_paths[i].cpu_dai;
+		priv->cpus[i].dai_name = priv->variant->paths[i].cpu_dai;
 		priv->platforms[i].of_node = cpu_np;
 
-		link->name = digium_paths[i].name;
-		link->stream_name = digium_paths[i].name;
+		link->name = priv->variant->paths[i].name;
+		link->stream_name = priv->variant->paths[i].name;
 		link->id = i;
 		link->cpus = &priv->cpus[i];
 		link->num_cpus = 1;
@@ -250,7 +298,8 @@ static int digium_probe(struct platform_device *pdev)
 }
 
 static const struct of_device_id digium_of_match[] = {
-	{ .compatible = "digium,bcmring-phone-audio" },
+	{ .compatible = "digium,bcmring-phone-audio", .data = &digium_d_series },
+	{ .compatible = "poly,vvx-phone-audio", .data = &poly_vvx },
 	{ }
 };
 MODULE_DEVICE_TABLE(of, digium_of_match);
@@ -264,5 +313,5 @@ static struct platform_driver digium_driver = {
 };
 module_platform_driver(digium_driver);
 
-MODULE_DESCRIPTION("Digium D-series phone sound card (BCMRING APM)");
+MODULE_DESCRIPTION("Digium D-series and Polycom VVX phone sound card (BCMRING APM)");
 MODULE_LICENSE("GPL");

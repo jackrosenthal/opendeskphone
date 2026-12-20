@@ -4,14 +4,20 @@
 $id: http://devicetree.org/schemas/sound/digium,bcmring-phone-audio.yaml#
 $schema: http://devicetree.org/meta-schemas/core.yaml#
 
-title: Digium/Sangoma D-series desk phone sound card
+title: Digium/Sangoma D-series and Polycom VVX desk phone sound card
+
+maintainers:
+  - Open Desk Phone contributors
 
 description: |
-  Sound card of the D40, D45, D50, D60, D62, D65, and D70 phones.  The
-  converters are the two channels of the on-chip BCMRING APM
-  (brcm,bcm11107-apm); there is no external codec.  The card has three PCM
-  devices: 0 speakerphone (APM channel 1), 1 handset (APM channel 0), and 2
-  headset (APM channel 1).
+  Sound card of the Digium D40, D45, D50, D60, D62, D65, and D70 and the
+  Polycom VVX 400 phones.  The converters are the two channels of the
+  on-chip BCMRING APM (brcm,bcm11107-apm); there is no external codec.  The
+  card has three PCM devices: 0 speakerphone, 1 handset, and 2 headset.  On
+  the Digium phones, the speakerphone and the headset are on APM channel 1
+  and the handset on channel 0.  On the VVX, the speakerphone is on channel
+  0 and the handset and the headset on channel 1.  The PCM devices that
+  share a channel cannot be open at the same time.
 
   The card defines the board widgets "Speakerphone Mic", "Loudspeaker",
   "Handset Mic", "Handset Receiver", "Headset Mic", and "Headset Receiver",
@@ -24,10 +30,22 @@ description: |
 
 allOf:
   - $ref: sound-card-common.yaml#
+  - if:
+      properties:
+        compatible:
+          const: poly,vvx-phone-audio
+    then:
+      properties:
+        speaker-select-gpios: false
+    else:
+      properties:
+        headset-select-gpios: false
 
 properties:
   compatible:
-    const: digium,bcmring-phone-audio
+    enum:
+      - digium,bcmring-phone-audio
+      - poly,vvx-phone-audio
 
   audio-cpu:
     $ref: /schemas/types.yaml#/definitions/phandle
@@ -46,6 +64,14 @@ properties:
       device is in use; left unchanged for the handset.  The stock firmware
       drives the line this way; its electrical function (analog switch,
       mute, or amplifier enable) is inferred, not known.
+
+  headset-select-gpios:
+    maxItems: 1
+    description:
+      Selects the headset jack (active) or the handset jack (inactive),
+      which share an APM microphone input and output driver.  Driven active
+      while the headset PCM device is in use and inactive while the handset
+      PCM device is in use; left unchanged for the speakerphone.
 
 required:
   - compatible
