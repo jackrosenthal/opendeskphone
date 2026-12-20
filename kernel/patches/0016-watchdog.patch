@@ -1,5 +1,5 @@
 diff --git a/drivers/watchdog/Kconfig b/drivers/watchdog/Kconfig
-index f7d0a0c2c0ef1686754727bad0ba69883e2fc83e..5e0b3207579eb635ee3a1bcade00682a57484f1b 100644
+index 9123f72b2fae6c136b1cbd7ee916a686a5f031bc..cc0401dccfaff4fc0cedbb06acd0e1fa36648880 100644
 --- a/drivers/watchdog/Kconfig
 +++ b/drivers/watchdog/Kconfig
 @@ -465,6 +465,21 @@ config ARM_SP805_WATCHDOG
@@ -25,7 +25,7 @@ index f7d0a0c2c0ef1686754727bad0ba69883e2fc83e..5e0b3207579eb635ee3a1bcade00682a
  	tristate "ARM SBSA Generic Watchdog"
  	depends on ARM64
 diff --git a/drivers/watchdog/sp805_wdt.c b/drivers/watchdog/sp805_wdt.c
-index c2125f204a137fb752b96cebacad19bf014d5907..2ca0b86d4cf5015ca4cb58c28548580e16e4adf5 100644
+index 45c96be263942e1af952b1302049d39f2b6cf16b..658218731c54591072cd6a63772f5e660dffec63 100644
 --- a/drivers/watchdog/sp805_wdt.c
 +++ b/drivers/watchdog/sp805_wdt.c
 @@ -59,6 +59,8 @@
@@ -45,9 +45,9 @@ index c2125f204a137fb752b96cebacad19bf014d5907..2ca0b86d4cf5015ca4cb58c28548580e
  	struct clk			*clk;
  	u64				rate;
  	struct amba_device		*adev;
-@@ -138,13 +141,13 @@ wdt_restart(struct watchdog_device *wdd, unsigned long mode, void *cmd)
- {
- 	struct sp805_wdt *wdt = watchdog_get_drvdata(wdd);
+@@ -145,13 +148,13 @@ wdt_restart(struct watchdog_device *wdd, unsigned long mode, void *cmd)
+ 	 */
+ 	clk_enable(wdt->clk);
  
 -	writel_relaxed(UNLOCK, wdt->base + WDTLOCK);
 +	writel_relaxed(UNLOCK, wdt->base + wdt->lock_ofs);
@@ -61,7 +61,7 @@ index c2125f204a137fb752b96cebacad19bf014d5907..2ca0b86d4cf5015ca4cb58c28548580e
  
  	return 0;
  }
-@@ -165,7 +168,7 @@ static int wdt_config(struct watchdog_device *wdd, bool ping)
+@@ -172,7 +175,7 @@ static int wdt_config(struct watchdog_device *wdd, bool ping)
  
  	spin_lock(&wdt->lock);
  
@@ -70,7 +70,7 @@ index c2125f204a137fb752b96cebacad19bf014d5907..2ca0b86d4cf5015ca4cb58c28548580e
  	writel_relaxed(wdt->load_val, wdt->base + WDTLOAD);
  	writel_relaxed(INT_MASK, wdt->base + WDTINTCLR);
  
-@@ -173,10 +176,10 @@ static int wdt_config(struct watchdog_device *wdd, bool ping)
+@@ -180,10 +183,10 @@ static int wdt_config(struct watchdog_device *wdd, bool ping)
  		writel_relaxed(INT_ENABLE | RESET_ENABLE, wdt->base +
  				WDTCONTROL);
  
@@ -83,7 +83,7 @@ index c2125f204a137fb752b96cebacad19bf014d5907..2ca0b86d4cf5015ca4cb58c28548580e
  	spin_unlock(&wdt->lock);
  
  	return 0;
-@@ -198,14 +201,18 @@ static int wdt_disable(struct watchdog_device *wdd)
+@@ -205,14 +208,18 @@ static int wdt_disable(struct watchdog_device *wdd)
  {
  	struct sp805_wdt *wdt = watchdog_get_drvdata(wdd);
  
@@ -104,8 +104,8 @@ index c2125f204a137fb752b96cebacad19bf014d5907..2ca0b86d4cf5015ca4cb58c28548580e
 +	readl_relaxed(wdt->base + wdt->lock_ofs);
  	spin_unlock(&wdt->lock);
  
- 	clk_disable_unprepare(wdt->clk);
-@@ -246,6 +253,14 @@ sp805_wdt_probe(struct amba_device *adev, const struct amba_id *id)
+ 	clk_disable(wdt->clk);
+@@ -253,6 +260,14 @@ sp805_wdt_probe(struct amba_device *adev, const struct amba_id *id)
  	if (IS_ERR(wdt->base))
  		return PTR_ERR(wdt->base);
  
@@ -120,7 +120,7 @@ index c2125f204a137fb752b96cebacad19bf014d5907..2ca0b86d4cf5015ca4cb58c28548580e
  	/*
  	 * When driver probe with ACPI device, clock devices
  	 * are not available, so watchdog rate get from
-@@ -280,7 +295,8 @@ sp805_wdt_probe(struct amba_device *adev, const struct amba_id *id)
+@@ -291,7 +306,8 @@ sp805_wdt_probe(struct amba_device *adev, const struct amba_id *id)
  	watchdog_set_nowayout(&wdt->wdd, nowayout);
  	watchdog_set_drvdata(&wdt->wdd, wdt);
  	watchdog_set_restart_priority(&wdt->wdd, 128);
@@ -130,7 +130,7 @@ index c2125f204a137fb752b96cebacad19bf014d5907..2ca0b86d4cf5015ca4cb58c28548580e
  
  	/*
  	 * If 'timeout-sec' devicetree property is specified, use that.
-@@ -295,11 +311,22 @@ sp805_wdt_probe(struct amba_device *adev, const struct amba_id *id)
+@@ -306,11 +322,22 @@ sp805_wdt_probe(struct amba_device *adev, const struct amba_id *id)
  	 * bit to tell the wdt subsystem
  	 */
  	if (wdt_is_running(&wdt->wdd)) {

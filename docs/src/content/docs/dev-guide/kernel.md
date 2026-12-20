@@ -2,7 +2,7 @@
 title: "Kernel"
 ---
 
-The kernel is Linux 7.3.8 with three ports: to the Broadcom BCMRING family of processors, which the D40, D45, D50, D60, D62, D65, and D70 are built on; to the D80, which is built on the NXP i.MX 6DualLite, a processor that Linux already supports; and to the DSP Group DVF99 family, which the Edge B series is built on.  The Linux source is not in the repository: the build downloads the Linux 7.3.8 release and applies `kernel/`.
+The kernel is Linux 7.3.10 with three ports: to the Broadcom BCMRING family of processors, which the D40, D45, D50, D60, D62, D65, and D70 are built on; to the D80, which is built on the NXP i.MX 6DualLite, a processor that Linux already supports; and to the DSP Group DVF99 family, which the Edge B series is built on.  The Linux source is not in the repository: the build downloads the Linux 7.3.10 release and applies `kernel/`.
 
 All three ports are in one source tree, and the build makes three kernels of the tree: one for the seven BCMRING phones, one for the D80, and one for the Edge B series.  `nix/kernel.nix` is the recipe, and [Image components](building.md#image-components) lists the outputs.
 
@@ -10,7 +10,7 @@ All three ports are in one source tree, and the build makes three kernels of the
 
 | Path | Contents |
 | --- | --- |
-| `kernel/patches/` | Changes to files that exist in Linux 7.3.8, one patch file for each feature.  The build applies them in the order of their file names with `patch -p1`. |
+| `kernel/patches/` | Changes to files that exist in Linux 7.3.10, one patch file for each feature.  The build applies them in the order of their file names with `patch -p1`. |
 | `kernel/files/` | Files that the ports add (drivers, device trees, device tree binding documents, and headers), at the paths they have in the kernel tree.  The build copies them into the patched tree. |
 | `kernel/configs/` | Kernel configurations, which the build copies to `arch/arm/configs/`.  The BCMRING phones' kernel uses `bcmring_tiny_defconfig`, the D80's `d80_defconfig`, and the Edge B series' `edge_b_defconfig`.  `bcmring_defconfig` is a larger configuration that the firmware build does not use. |
 
@@ -36,7 +36,7 @@ The compiled kernel is the same for all seven models, and only the device tree d
 | `zImage` | The compressed kernel. |
 | `dtbs/imx6dl-digium-d80.dtb` | The device tree (`kernel/files/arch/arm/boot/dts/nxp/imx/imx6dl-digium-d80.dts`). |
 | `zImage-dtb` | `zImage` followed by the device tree, the form that the boot loader starts. |
-| `lib/modules/7.3.8/` | The loadable modules (sound, Wi-Fi, Bluetooth, and some file systems), and `modules.dep`, from which the firmware takes the order to load them in. |
+| `lib/modules/7.3.10/` | The loadable modules (sound, Wi-Fi, Bluetooth, and some file systems), and `modules.dep`, from which the firmware takes the order to load them in. |
 | `config` | The full configuration that was used. |
 
 The port adds one driver, for the ZL38040 voice processor (`kernel/files/sound/soc/codecs/zl38040.c`), and an entry for the RTL8363NB Ethernet switch in the `rtl8365mb` driver.  The rest is the device tree and the configuration.
@@ -64,7 +64,7 @@ The firmware loads the sound, Bluetooth, and Wi-Fi modules when it starts, from 
 
 - **Sound is one PCM device, and a mixer control selects the path.**  The control `Audio Path` of the ZL38040 driver selects `Speaker`, `Handset`, `Headset`, or `Bluetooth`.  `Master Playback Volume` is 0 to 10 and starts at 0, which is silence.  The PCM device is stereo at 8 or 16 kHz, with the voice in the left channel in both directions.
 - **The panel is mounted upside down.**  The first line of the frame buffer is at the bottom of the screen as the phone is viewed, and the device tree says so (`rotation = <180>`).  The kernel does not rotate the picture, and the touchscreen reports positions in the frame buffer's coordinates.
-- **`CONFIG_DRM_IMX_PARALLEL_DISPLAY` is on only to make the kernel link.**  In Linux 7.3.8, the LVDS driver (`CONFIG_DRM_IMX_LDB`) needs `CONFIG_DRM_DISPLAY_HELPER` and does not select it.  The parallel display driver, which the phone does not use, does.
+- **`CONFIG_DRM_IMX_PARALLEL_DISPLAY` is on only to make the kernel link.**  In Linux 7.3.10, the LVDS driver (`CONFIG_DRM_IMX_LDB`) needs `CONFIG_DRM_DISPLAY_HELPER` and does not select it.  The parallel display driver, which the phone does not use, does.
 - **`make dtbs_check` reports two problems in the device tree.**  The panel has no compatible for its part, which is unknown.  The Ethernet switch has an `mdio` node, which the driver requires and the binding allows only for a switch on the other kind of bus.
 
 ## The Edge B series' kernel
@@ -75,7 +75,7 @@ The firmware loads the sound, Bluetooth, and Wi-Fi modules when it starts, from 
 | --- | --- |
 | `zImage` | The compressed kernel. |
 | `dtbs/` | One device tree for each model: `dvf9918-poly-edge-b10.dtb`, `dvf9918-poly-edge-b20.dtb`, and `dvf9918-poly-edge-b30.dtb`. |
-| `lib/modules/7.3.8/` | The lists of built-in modules.  Every driver is built in. |
+| `lib/modules/7.3.10/` | The lists of built-in modules.  Every driver is built in. |
 | `config` | The full configuration that was used. |
 
 The port adds the DVF99 platform (`kernel/files/arch/arm/mach-dspg/`), with drivers for the processor's interrupt controller, timers, clock and reset controller, pins, UARTs, NAND controller, keypad, SPI controller, watchdog, Ethernet MAC, and the random number generator of its crypto engine.  The port also adds drivers for the DVF9A companion chip, its backlight output, and its codec; for the SEC mailbox and the CSS, the processor's audio core, with an ASoC platform driver for the CSS's audio streams; for the RTL8304MB Ethernet switch of the B10 and B20; and for the electronic hook switch.  The port extends the `st7571` display driver for the ST7567 panel and the `i2c-pnx` driver for the DVF99.  The B30's RTL8363NB Ethernet switch uses the `rtl8365mb` driver.  The device trees are in `kernel/files/arch/arm/boot/dts/dspg/`: `dvf99.dtsi` for the processor, `dvf9918-poly-edge-b.dtsi` for what the models share, and one `.dts` for each model.  The B20 is a B10 with Power over Ethernet, so the B20's device tree differs from the B10's only in its name.
@@ -102,14 +102,14 @@ For a root file system in flash, the kernel has UBI with `ubiblock`, UBIFS, and 
 
 ## Working on the kernel
 
-The ports are developed in a git checkout of the Linux `v7.3.8` tag, outside the repository, and `kernel/patches`, `kernel/files`, and `kernel/configs` are generated from that checkout.  To create the checkout with the ports applied:
+The ports are developed in a git checkout of the Linux `v7.3.10` tag, outside the repository, and `kernel/patches`, `kernel/files`, and `kernel/configs` are generated from that checkout.  To create the checkout with the ports applied:
 
 ```sh
-git clone --depth 1 --branch v7.3.8 https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git ~/linux-bcmring
+git clone --depth 1 --branch v7.3.10 https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git ~/linux-bcmring
 cp -r --no-preserve=mode "$(nix build .#kernel-source --no-link --print-out-paths)"/. ~/linux-bcmring/
 ```
 
-The checkout's `HEAD` stays at `v7.3.8`, so `git status` and `git diff` in it show exactly the ports.
+The checkout's `HEAD` stays at `v7.3.10`, so `git status` and `git diff` in it show exactly the ports.
 
 After editing the checkout, write the changes to a patch and build:
 
@@ -124,6 +124,6 @@ Each patch in `kernel/patches/` holds one feature.  `kernel-sync` leaves every e
 - The name of an existing patch amends that patch with the changes and keeps the text before its first diff.  `kernel-sync` refuses when a later patch changes one of the same files.
 - When the checkout has no changes beyond the existing patches, `kernel-sync` writes no patch, and the name may be left out.
 
-`kernel-sync` also replaces `kernel/files/` with the checkout's untracked files, except those under `arch/arm/configs/`, which replace `kernel/configs/`.  The checkout's `HEAD` must be `v7.3.8`.
+`kernel-sync` also replaces `kernel/files/` with the checkout's untracked files, except those under `arch/arm/configs/`, which replace `kernel/configs/`.  The checkout's `HEAD` must be `v7.3.10`.
 
 To try a kernel on a BCMRING phone without writing the kernel to flash, see [RAM boot](test-builds.md#ram-boot).
