@@ -78,8 +78,9 @@ pub fn glyph(svg: &[u8]) -> Result<Vec<Mask>, String> {
             _ => {}
         }
     }
-    let tree = usvg::Tree::from_xmltree(&doc, &usvg::Options::default())
-        .map_err(|e| format!("is not an SVG file: {e}"))?;
+    let tree =
+        usvg::Tree::from_xmltree(&doc, &usvg::Options::default(), &usvg::Resolvers::default())
+            .map_err(|e| format!("is not an SVG file: {e}"))?;
     let mut colors = Vec::new();
     paints(tree.root(), &mut colors)?;
     if let [a, b, ..] = colors[..] {

@@ -11,9 +11,10 @@ repository.workspace = true
 
 [features]
 # The firmware's artwork has text, which this feature renders in the fonts
-# of the `usvg::Options` that a tree is parsed with.  A glyph has no text,
-# so the macros leave the feature off.
-text = ["resvg/text"]
+# of the `usvg::Resolvers` that a tree is parsed with, and gives a resolver
+# over a font database (`usvg::FontdbResolver`).  A glyph has no text, so
+# the macros leave the feature off.
+text = ["resvg/fontdb"]
 
 [dependencies]
-resvg = { version = "0.50", default-features = false }
+resvg = { version = "0.51", default-features = false }

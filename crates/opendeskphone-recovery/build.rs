@@ -33,8 +33,9 @@ mod art {
     /// columns around it cut off: its size, and its pixels as tiny-skia
     /// has them (red, green, blue, and alpha, the colors multiplied by
     /// the alpha).
-    fn render(svg: &[u8], opt: &resvg::usvg::Options) -> (u32, u32, Vec<u8>) {
-        let tree = resvg::usvg::Tree::from_data(svg, opt).expect("an SVG document");
+    fn render(svg: &[u8], resolvers: &resvg::usvg::Resolvers) -> (u32, u32, Vec<u8>) {
+        let tree = resvg::usvg::Tree::from_data(svg, &resvg::usvg::Options::default(), resolvers)
+            .expect("an SVG document");
         let size = tree.size().to_int_size();
         let mut pixmap = resvg::tiny_skia::Pixmap::new(size.width(), size.height()).unwrap();
         resvg::render(
@@ -66,19 +67,23 @@ mod art {
     pub fn draw() {
         let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
         let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
-        let mut opt = resvg::usvg::Options::default();
+        let mut db = resvg::usvg::fontdb::Database::new();
         let fonts = assets.join("fonts");
         println!("cargo:rerun-if-changed={}", fonts.display());
         for file in std::fs::read_dir(&fonts).unwrap().flatten() {
             if file.path().extension().is_some_and(|e| e == "ttf") {
-                opt.fontdb_mut()
-                    .load_font_data(std::fs::read(file.path()).unwrap());
+                db.load_font_data(std::fs::read(file.path()).unwrap());
             }
         }
+        let fonts = resvg::usvg::FontdbResolver::new(move || db);
+        let resolvers = resvg::usvg::Resolvers {
+            font: &fonts,
+            ..Default::default()
+        };
 
         let mut code = String::new();
         let mut picture = |name: &str, svg: &[u8]| {
-            let (w, h, pixels) = render(svg, &opt);
+            let (w, h, pixels) = render(svg, &resolvers);
             let file = out_dir.join(format!("{}.rgba", name.to_lowercase()));
             std::fs::write(&file, pixels).unwrap();
             writeln!(code, "pub static {name}: Picture = Picture {{ width: {w}, height: {h}, pixels: include_bytes!({file:?}) }};").unwrap();

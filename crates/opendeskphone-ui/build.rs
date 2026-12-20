@@ -387,10 +387,14 @@ fn gen_bitmap_font(
     .unwrap();
 }
 
-fn render_svg(path: &Path, height: Option<u32>, opt: &usvg::Options) -> (u32, u32, Vec<u8>) {
+fn render_svg(
+    path: &Path,
+    height: Option<u32>,
+    resolvers: &usvg::Resolvers,
+) -> (u32, u32, Vec<u8>) {
     let data = fs::read(path).unwrap();
-    let tree =
-        usvg::Tree::from_data(&data, opt).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let tree = usvg::Tree::from_data(&data, &usvg::Options::default(), resolvers)
+        .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     opendeskphone_svg::render(&tree, height)
 }
 
@@ -604,15 +608,17 @@ fn main() {
     }
 
     // Icons and art.
-    let mut opt = usvg::Options::default();
-    {
-        let db = opt.fontdb_mut();
-        for f in fs::read_dir(assets.join("fonts")).unwrap().flatten() {
-            if f.path().extension().is_some_and(|e| e == "ttf") {
-                db.load_font_data(fs::read(f.path()).unwrap());
-            }
+    let mut db = usvg::fontdb::Database::new();
+    for f in fs::read_dir(assets.join("fonts")).unwrap().flatten() {
+        if f.path().extension().is_some_and(|e| e == "ttf") {
+            db.load_font_data(fs::read(f.path()).unwrap());
         }
     }
+    let fonts = usvg::FontdbResolver::new(move || db);
+    let resolvers = usvg::Resolvers {
+        font: &fonts,
+        ..Default::default()
+    };
     let mut gray_names: Vec<String> = Vec::new();
     for (si, skin) in SKINS
         .iter()
@@ -676,7 +682,7 @@ fn main() {
             gray_names = entries.iter().map(|e| e.0.clone()).collect();
         }
         for (name, path, h, fmt, invert, on_white) in entries {
-            let (w, h, rgba) = render_svg(&path, h, &opt);
+            let (w, h, rgba) = render_svg(&path, h, &resolvers);
             let rgba = match GRAY_PICTURES.iter().find(|p| p.0 == *skin && p.1 == name) {
                 Some((_, _, picture)) => {
                     let path = assets.join(format!("icons/mono/{picture}.png"));
