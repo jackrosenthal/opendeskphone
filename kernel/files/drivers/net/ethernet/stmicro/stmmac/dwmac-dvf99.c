@@ -98,6 +98,11 @@ static int dvf99_dwmac_probe(struct platform_device *pdev)
 	if (ret)
 		return ret;
 
+	/* The MAC has no multicast hash filter; with no bins, stmmac passes
+	 * all multicast instead.
+	 */
+	plat_dat->multicast_filter_bins = 0;
+
 	plat_dat->bsp_priv = syscfg;
 	plat_dat->set_phy_intf_sel = dvf99_dwmac_set_phy_intf_sel;
 	plat_dat->set_clk_tx_rate = stmmac_set_clk_tx_rate;
