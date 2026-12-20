@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * B53 bus glue for the Ethernet switch core integrated in Broadcom BCMRING
- * SoCs (BCM11107/11109/11170/11188/11189 family).
+ * SoCs (BCM11107/11109/11170/11186/11188/11189 family).
  *
  * Written from register behavior recovered by static analysis of vendor
  * binaries and from measurements on the phones.
@@ -805,8 +805,9 @@ static void b53_bcmring_shutdown(struct platform_device *pdev)
  *
  * Gigabit capability per SoC follows the vendor kernel's capability table
  * (BCM11109 and BCM11188: GMII capability on both ports; BCM11170 and
- * BCM11189: none).  The generic compatible alone gets the mode every SoC
- * supports.
+ * BCM11189: none).  The BCM11186 has no entry; its ports are 10/100 on the
+ * Polycom VVX 400 and gigabit on the VVX 410.  The generic compatible alone
+ * gets the mode every SoC supports.
  */
 static const struct b53_bcmring_soc b53_bcmring_soc_100 = {
 	.chip_id = BCM53115_DEVICE_ID,
@@ -821,7 +822,9 @@ static const struct b53_bcmring_soc b53_bcmring_soc_1000 = {
 static const struct of_device_id b53_bcmring_of_table[] = {
 	{ .compatible = "brcm,bcm11109-switch", .data = &b53_bcmring_soc_1000 },
 	{ .compatible = "brcm,bcm11188-switch", .data = &b53_bcmring_soc_1000 },
+	{ .compatible = "brcm,bcm11186-gige-switch", .data = &b53_bcmring_soc_1000 },
 	{ .compatible = "brcm,bcm11170-switch", .data = &b53_bcmring_soc_100 },
+	{ .compatible = "brcm,bcm11186-switch", .data = &b53_bcmring_soc_100 },
 	{ .compatible = "brcm,bcm11189-switch", .data = &b53_bcmring_soc_100 },
 	{ .compatible = "brcm,bcmring-switch", .data = &b53_bcmring_soc_100 },
 	{ /* sentinel */ }

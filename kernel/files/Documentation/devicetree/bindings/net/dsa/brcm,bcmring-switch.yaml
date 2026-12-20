@@ -8,7 +8,8 @@ title: Broadcom BCMRING integrated Ethernet switch
 
 description:
   Three-port (two integrated PHY ports plus an internal IMP port) Robo-style
-  switch core found in BCM11107/BCM11109/BCM11170/BCM11188/BCM11189 SoCs.
+  switch core found in BCM11107/BCM11109/BCM11170/BCM11186/BCM11188/BCM11189
+  SoCs.
   Registers are memory mapped with one 8 byte slot per (page, register).
 
 allOf:
@@ -18,13 +19,16 @@ properties:
   compatible:
     description:
       The SoC-specific entry tells the driver whether the two integrated
-      PHYs may run 1000BASE-T (BCM11109, BCM11188) or only 10/100
-      (BCM11170, BCM11189); the PHYs have no nodes that could carry
+      PHYs may run 1000BASE-T (BCM11109, BCM11188, and the BCM11186 of the
+      Polycom VVX 410, brcm,bcm11186-gige-switch) or only 10/100 (BCM11170,
+      BCM11186, BCM11189); the PHYs have no nodes that could carry
       max-speed.
     items:
       - enum:
           - brcm,bcm11109-switch
           - brcm,bcm11170-switch
+          - brcm,bcm11186-gige-switch
+          - brcm,bcm11186-switch
           - brcm,bcm11188-switch
           - brcm,bcm11189-switch
       - const: brcm,bcmring-switch

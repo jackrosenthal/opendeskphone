@@ -13,5 +13,6 @@ config ARCH_BCMRING
 	select RESET_CONTROLLER
 	help
 	  Support for the Broadcom BCMRING ARM1176JZ-S SoCs (BCM11107,
-	  BCM11109, BCM11170, BCM11188, BCM11189, ...) as found in the
-	  Digium/Sangoma D40, D45, D50, D60, D62, D65, and D70 desk phones.
+	  BCM11109, BCM11170, BCM11186, BCM11188, BCM11189, ...) as found in
+	  the Digium/Sangoma D40, D45, D50, D60, D62, D65, and D70 and the
+	  Polycom VVX 400 desk phones.

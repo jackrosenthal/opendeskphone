@@ -454,6 +454,7 @@ static const char * const bcmring_dt_compat[] __initconst = {
 	"brcm,bcm11107",
 	"brcm,bcm11109",
 	"brcm,bcm11170",
+	"brcm,bcm11186",
 	"brcm,bcm11188",
 	"brcm,bcm11189",
 	NULL,
