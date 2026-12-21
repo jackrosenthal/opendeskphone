@@ -10,6 +10,7 @@
 #                     JFFS2 driver
 #   d80               the D80's image
 #   edge-b            the Edge B series' images
+#   vvx               the VVX series' images
 #   tests, clippy     the Cargo workspace's tests and lints
 #   rustfmt           every Cargo workspace's formatting
 #   open-dpma-*       Open DPMA, for each pinned Asterisk version
@@ -20,10 +21,10 @@
 #
 # The firmware is uploaded as workflow artifacts named firmware-<target>:
 # each of the D40 thru D70; the D80, with its OTA package and recovery
-# image; the Edge B series, its OTA packages; each Grandstream ATA; and the
-# Wi-Fi adapter.  The Edge B's raw loader is boot0-edge-b, each Open DPMA
-# module res_open_dpma-asterisk<major>-<arch>, and each build of
-# odp-installer installer-<os>-<arch>.
+# image; the Edge B series and the VVX series, their OTA packages; each
+# Grandstream ATA; and the Wi-Fi adapter.  The raw loader is boot0-edge-b,
+# each Open DPMA module res_open_dpma-asterisk<major>-<arch>,
+# and each build of odp-installer installer-<os>-<arch>.
 #
 # A pushed tag vX.Y.Z (the workspace version in Cargo.toml) also publishes
 # a GitHub Release of what users install, and then publishes the crates
@@ -86,6 +87,7 @@ jobs:
             artifact: boot0-edge-b
             files: result/edge-b-boot0.bin
 
+          - name: kernel-vvx
           # Each model's loader, with the loader's host tests.
           - name: boot0-vvx
             installables: .#boot0-vvx300 .#boot0-vvx301 .#boot0-vvx310 .#boot0-vvx311 .#boot0-vvx400 .#boot0-vvx401 .#boot0-vvx410 .#boot0-vvx411 .#boot0-vvx101 .#boot0-vvx150 .#boot0-vvx201 .#boot0-vvx250 .#boot0-vvx350 .#boot0-vvx450 .#boot0-vvx500 .#boot0-vvx600
@@ -209,6 +211,26 @@ jobs:
           cache: true
           stores: nix-new-{web,apps,opendeskphone-image,kernel-edge-b,userland-edge-b,dvf99-css-firmware,boot0-edge-b}
           artifact: firmware-edge-b
+
+  # The OTA packages of the VVX series: the firmware binary, with the
+  # touch skin, the D40 thru D70's shell and utilities, their root file
+  # system, each model's kernel uImage and recovery uImage, the loader, and
+  # the program that moves a phone from its stock firmware to the recovery
+  # system.
+  vvx:
+    needs: rootfs-bcmring
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/nix-build
+        with:
+          name: vvx
+          installables: .#ota-vvx101 .#ota-vvx150 .#ota-vvx201 .#ota-vvx250 .#ota-vvx300 .#ota-vvx301 .#ota-vvx310 .#ota-vvx311 .#ota-vvx350 .#ota-vvx400 .#ota-vvx401 .#ota-vvx410 .#ota-vvx411 .#ota-vvx450 .#ota-vvx500 .#ota-vvx600
+          cache: true
+          stores: nix-new-{web,apps,opendeskphone-image,kernel-vvx,userland-bcmring,opendeskphone-deps-bcmring,rootfs-bcmring,boot0-vvx}
+          artifact: firmware-vvx
 
   # The tests download the vendor's stock images too; the cache keeps them.
   tests:
@@ -414,7 +436,7 @@ jobs:
   # Every check the flake defines.  The jobs above have built them all, so
   # this builds nothing unless a check has been added without a job.
   checks:
-    needs: [rootfs-bcmring, jffs2-mount, d80, tests, clippy]
+    needs: [rootfs-bcmring, jffs2-mount, d80, vvx, tests, clippy]
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
@@ -423,7 +445,7 @@ jobs:
       - uses: ./.github/actions/nix-build
         with:
           cache: true
-          stores: nix-new-{kernel-bcmring,userland-bcmring,rootfs-bcmring,jffs2-mount,kernel-d80,d80,kernel-edge-b,smol-checks,tests,clippy}
+          stores: nix-new-{kernel-bcmring,userland-bcmring,rootfs-bcmring,jffs2-mount,kernel-d80,d80,kernel-edge-b,kernel-vvx,vvx,smol-checks,tests,clippy}
 
       - run: nix flake check --print-build-logs
 
@@ -434,7 +456,7 @@ jobs:
   # includes the vendor's stock images, so only a run that starts with no
   # cache needs the vendor's server.
   cache:
-    needs: [build, rootfs-bcmring, jffs2-mount, d80, edge-b, tests, clippy]
+    needs: [build, rootfs-bcmring, jffs2-mount, d80, edge-b, vvx, tests, clippy]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-26.04
     timeout-minutes: 30
@@ -464,7 +486,7 @@ jobs:
           key: ${{ steps.joined.outputs.key }}
 
   release:
-    needs: [build, eff, d80, edge-b, open-dpma-test, installer, checks, rustfmt]
+    needs: [build, eff, d80, edge-b, vvx, open-dpma-test, installer, checks, rustfmt]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-26.04
     timeout-minutes: 15
@@ -494,8 +516,8 @@ jobs:
           path: modules
           merge-multiple: true
 
-      # The images are named <X_Y_Z>_<MODEL>_firmware.eff, the Edge B
-      # packages <X_Y_Z>_<MODEL>_firmware.zip, and the installer
+      # The images are named <X_Y_Z>_<MODEL>_firmware.eff, the Edge B and
+      # VVX packages <X_Y_Z>_<MODEL>_firmware.zip, and the installer
       # <X_Y_Z>_odp-installer_<os>-<arch>, with .exe for Windows, after the
       # version they were built with, which must be the tag's.  The modules
       # were built from the same commit, so they have the same version.
@@ -503,7 +525,7 @@ jobs:
         run: |
           version="$(echo "${GITHUB_REF_NAME#v}" | tr . _)"
           mkdir dist
-          for file in "$version"_D{40,45,50,60,62,65,70,80}_firmware.eff "$version"_B{10,20,30}_firmware.zip {ht502,ht503,gxw4004,gxw4008}fw.bin "$version"_odp-installer_{linux-x86_64,linux-aarch64,macos-aarch64,windows-x86_64.exe}; do
+          for file in "$version"_D{40,45,50,60,62,65,70,80}_firmware.eff "$version"_B{10,20,30}_firmware.zip "$version"_VVX{101,150,201,250,300,301,310,311,350,400,401,410,411,450,500,600}_firmware.zip {ht502,ht503,gxw4004,gxw4008}fw.bin "$version"_odp-installer_{linux-x86_64,linux-aarch64,macos-aarch64,windows-x86_64.exe}; do
             mv "artifacts/$file" dist/
           done
           mv artifacts/opendeskphone-wifi-adapter-flash.bin dist/wifi-adapter-esp32c3.bin

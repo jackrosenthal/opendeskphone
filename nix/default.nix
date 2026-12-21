@@ -11,8 +11,9 @@
 #   opendeskphone-image    host tool: EFF, OTA, kernel image, rootfs
 #   asterisk-modules       Asterisk with res_open_dpma, for the tests (x86-64)
 #   all                    everything a release ships, in one directory:
-#                          every EFF, the Edge B OTA packages, every
-#                          smol-<model>, and the Wi-Fi adapter's firmware
+#                          every EFF, the Edge B and VVX OTA packages,
+#                          every smol-<model>, and the Wi-Fi adapter's
+#                          firmware
 #
 # The D40 thru D70:
 #   kernel-bcmring         zImage, DTBs, modules
@@ -70,10 +71,32 @@
 #   loader-edge-b          an OTA package of boot0-edge-b alone, for every
 #                          model
 #
-# The Polycom VVX 400 and 410:
+# The Polycom VVX series:
 #   kernel-vvx             zImage, DTBs, modules
-#   boot0-vvx              the loader (boot/vvx-boot0): its ELF image and
-#                          vvx-boot0.img, the boot image for `loader`
+#   kernel-<model>         the uImage for kernel_a and kernel_b
+#   opendeskphone-vvx      the firmware binary (ARMv6, static), with the
+#                          touch skin
+#   opendeskphone-vvx-recovery
+#                          the recovery program (ARMv6, static)
+#   odp-vvx-ramboot        odp_vvx_ramboot.ko, the stock kernel's module
+#                          that starts the loader from RAM
+#   odp-vvx-migrate        the program that moves a VVX from its stock
+#                          firmware to the recovery system (ARMv6, static),
+#                          with odp-vvx-ramboot
+#   rootfs-tree-vvx        the root file system as a directory, with
+#                          opendeskphone-vvx and the D40 thru D70's shell
+#                          and utilities
+#   rootfs-vvx             the SquashFS image of it, for rootfs_a and
+#                          rootfs_b
+#   boot0-<model>          the model's loader (boot/vvx-boot0): its ELF
+#                          image and vvx-boot0.img, the boot image for
+#                          `loader`
+#   ota-<model>            the Open Desk Phone OTA package: loader, kernel,
+#                          the kernels of the model's board variants, root
+#                          file system, recovery image, and odp-vvx-migrate
+#   recovery-<model>       the recovery uImage, for the `recovery` partition
+#                          or an XMODEM boot
+#   loader-<model>         an OTA package of boot0-<model> alone
 #
 # The Grandstream ATAs:
 #   vinetic-dsp            the VINETIC-2ATA DSP firmware (dsp/vinetic):
@@ -219,6 +242,13 @@ let
     # The Wi-Fi driver's chain of modules
     depmod = true;
   };
+  # The same kernel with the recovery in its initramfs, for the recovery
+  # images.
+  kernelVvxRecovery = kernelVvx.override {
+    pname = "linux-vvx-recovery";
+    init = "${workspace.opendeskphone-vvx-recovery}/bin/vvx-recovery";
+    initramfsList = root + "/crates/opendeskphone-vvx-recovery/initramfs.list";
+  };
   # The shell and a few utilities for the root shell of the D80's
   # recovery, whose ramdisk shares 8 MiB with a kernel.
   userlandRecovery = pkgs.callPackage ./userland.nix {
@@ -352,12 +382,15 @@ let
       opendeskphone
       opendeskphone-d80
       opendeskphone-edge-b
+      opendeskphone-vvx
       odp-edge-b-migrate
+      odp-vvx-migrate
       opendeskphone-recovery
       opendeskphone-image
       version
       ;
     edgeBLoader = boot.boot0-edge-b;
+    vvxLoaders = lib.mapAttrs (model: _: boot."boot0-${model}") image.vvx.models;
     recoveryUserland = {
       inherit (userlandRecovery) brush coreutils applets;
     };
@@ -372,6 +405,8 @@ let
       kernelD80
       kernelEdgeB
       kernelEdgeBRecovery
+      kernelVvx
+      kernelVvxRecovery
       dspFirmware
       d80Firmware
       dvf99CssFirmware
@@ -397,12 +432,15 @@ let
       }) paths
     );
   kernels = lib.mapAttrs' (m: v: lib.nameValuePair "kernel-${m}" v) (
-    image.kernelImages // image.edgeB.kernelImages
+    image.kernelImages // image.edgeB.kernelImages // image.vvx.kernelImages
   );
-  edgeBPackages = lib.mapAttrs' (m: v: lib.nameValuePair "ota-${m}" v) image.edgeB.packages;
-  edgeBRecoveries = lib.mapAttrs' (
-    m: v: lib.nameValuePair "recovery-${m}" v
-  ) image.edgeB.recoveryImages;
+  packages = lib.mapAttrs' (m: v: lib.nameValuePair "ota-${m}" v) (
+    image.edgeB.packages // image.vvx.packages
+  );
+  recoveries = lib.mapAttrs' (m: v: lib.nameValuePair "recovery-${m}" v) (
+    image.edgeB.recoveryImages // image.vvx.recoveryImages
+  );
+  vvxLoaderPackages = lib.mapAttrs' (m: v: lib.nameValuePair "loader-${m}" v) image.vvx.loaders;
 in
 {
   packages = {
@@ -419,6 +457,8 @@ in
     rootfs-tree-edge-b = image.edgeB.rootfsTree;
     rootfs-edge-b = image.edgeB.rootfs;
     loader-edge-b = image.edgeB.loader;
+    rootfs-tree-vvx = image.vvx.rootfsTree;
+    rootfs-vvx = image.vvx.rootfs;
     kernel-source = kernel.source;
     brush-bcmring = userland.brush;
     coreutils-bcmring = userland.coreutils;
@@ -436,8 +476,12 @@ in
       opendeskphone-early
       opendeskphone-recovery
       opendeskphone-edge-b-recovery
+      opendeskphone-vvx
+      opendeskphone-vvx-recovery
       opendeskphone-image
       odp-edge-b-migrate
+      odp-vvx-migrate
+      odp-vvx-ramboot
       ;
     asterisk-modules = asterisk.modules;
     vinetic-dsp = vineticDsp;
@@ -451,6 +495,7 @@ in
         wifiAdapter
       ]
       ++ lib.attrValues image.edgeB.packages
+      ++ lib.attrValues image.vvx.packages
       ++ lib.attrValues smol
     );
     default = image.effs.d60;
@@ -460,8 +505,9 @@ in
   }
   // kernels
   // effs
-  // edgeBPackages
-  // edgeBRecoveries
+  // packages
+  // recoveries
+  // vvxLoaderPackages
   // boot
   // smol
   // lib.optionalAttrs (apps != null) { inherit apps; };
@@ -475,14 +521,18 @@ in
     kernel-d80 = kernelD80;
     kernel-edge-b = kernelEdgeB;
     kernel-vvx = kernelVvx;
+    # The loader, kernels, recovery image, root file system size check,
+    # migration program, and RAM-boot module of the bench's models.
+    ota-vvx400 = image.vvx.packages.vvx400;
+    ota-vvx410 = image.vvx.packages.vvx410;
     brush-bcmring = userland.brush;
     coreutils-bcmring = userland.coreutils;
     sed-bcmring = userland.sed;
-    # Each of the two firmware binaries is checked for the touch skin as it
-    # is built: the one must not have it, and the other must
+    # Each of the three firmware binaries is checked for the touch skin as
+    # it is built: the first must not have it, and the others must
     # (workspace.nix).
     opendeskphone-bcmring = workspace.opendeskphone;
-    inherit (workspace) opendeskphone-d80;
+    inherit (workspace) opendeskphone-vvx opendeskphone-d80;
     # The SIP core without std, as the bare-metal boards build it.
     sip-mipsel = pkgs.callPackage ./sip-mipsel.nix { inherit (workspace) src; };
     # The shared crates without odp-smol's, and one SIP user agent in

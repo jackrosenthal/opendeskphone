@@ -11,10 +11,12 @@
 # its EFF carries.  The Poly Edge B series (`edgeB` below) shares a SquashFS
 # image for UBI, and each model has a kernel uImage, a recovery uImage, and
 # an Open Desk Phone OTA package of the three, the loader, and the migration
-# program.
+# program.  The Polycom VVX series (`vvx` below) is built the same way, with
+# the firmware binary, shell, and utilities of the D40 thru D70.
 {
   lib,
   runCommand,
+  fetchurl,
   squashfsTools,
   cpio,
   xz,
@@ -23,11 +25,16 @@
   kernelD80,
   kernelEdgeB,
   kernelEdgeBRecovery, # kernelEdgeB with the recovery in its initramfs
+  kernelVvx,
+  kernelVvxRecovery, # kernelVvx with the recovery in its initramfs
   opendeskphone,
   opendeskphone-d80,
   opendeskphone-edge-b,
+  opendeskphone-vvx,
   odp-edge-b-migrate,
   edgeBLoader, # edge-b-boot0
+  odp-vvx-migrate,
+  vvxLoaders, # vvx-boot0, by model
   opendeskphone-recovery,
   recoveryUserland, # brush and a coreutils of few applets, for the D80's ramdisks
   d80Firmware,
@@ -500,6 +507,177 @@ let
             --out $out
         '';
   };
+
+  # The Polycom VVX series.  The loader boots as the Edge
+  # B's does, from `kernel_a`, `kernel_b`, or `recovery`, and the kernel
+  # mounts `rootfs_a` or `rootfs_b` through ubiblock.  The package's loader
+  # goes first: over stock, the updater writes the loader before any slot.
+  vvx = rec {
+    models = {
+      vvx101 = "VVX101";
+      vvx150 = "VVX150";
+      vvx201 = "VVX201";
+      vvx250 = "VVX250";
+      vvx300 = "VVX300";
+      vvx301 = "VVX301";
+      vvx310 = "VVX310";
+      vvx311 = "VVX311";
+      vvx350 = "VVX350";
+      vvx400 = "VVX400";
+      vvx401 = "VVX401";
+      vvx410 = "VVX410";
+      vvx411 = "VVX411";
+      vvx450 = "VVX450";
+      vvx500 = "VVX500";
+      vvx600 = "VVX600";
+    };
+
+    # Each model's board variants, by the suffix of their device trees'
+    # names.  A variant's kernel image goes into the model's package, and
+    # the updater installs the image on those boards in place of
+    # `kernel.uimage`.  `swapped`: the boards with Speaker and Headset
+    # swapped.  `fx03056`: the VVX 500's boards with the VVX 400's panel.
+    variants = {
+      vvx250 = [ "swapped" ];
+      vvx350 = [ "swapped" ];
+      vvx450 = [ "swapped" ];
+      vvx500 = [ "fx03056" ];
+    };
+
+    # The Wi-Fi dongle of the VVX 250, 350, 401, 411, and 450, an RTL8821AU.
+    rtw8821aFirmware = fetchurl {
+      url = "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/rtw88/rtw8821a_fw.bin?h=20261124";
+      name = "rtw8821a_fw.bin";
+      hash = "sha256-RpPs5lUETZb4G9Pz6NsU3DUrSTIZxP0KdXiKb72erDw=";
+    };
+
+    # The VVX 600's Bluetooth controller, a CC256x or a WL127x: hci_ll
+    # loads the file that the controller's version names.
+    tiBluetoothFirmware = [
+      (fetchurl {
+        url = "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/ti-connectivity/TIInit_6.6.15.bts?h=20261124";
+        name = "TIInit_6.6.15.bts";
+        hash = "sha256-+hAX3hk/5inF/dgDessli8EIO9QsbEWemrc9N/L10KE=";
+      })
+      (fetchurl {
+        url = "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/ti-connectivity/TIInit_7.2.31.bts?h=20261124";
+        name = "TIInit_7.2.31.bts";
+        hash = "sha256-k3EeEe7+g1c5wArV0GYr8wBqM12bpW7C2SX1AM3Htec=";
+      })
+    ];
+
+    # One root file system for every model, with the D40 thru D70's shell
+    # and utilities.  The VVX has no DSP, and so no DSP firmware.
+    rootfsTree = tree {
+      name = "opendeskphone-vvx-rootfs-tree-${version}";
+      dphone = opendeskphone-vvx;
+      kernel = kernelVvx;
+      inherit brush coreutils sed;
+      # EABI version 5, soft-float.
+      elfFlags = "05000200";
+      firmware = ''
+        install -D -m 0644 ${rtw8821aFirmware} $out/lib/firmware/rtw88/rtw8821a_fw.bin
+        ${lib.concatMapStrings (f: ''
+          install -D -m 0644 ${f} $out/lib/firmware/ti-connectivity/${f.name}
+        '') tiBluetoothFirmware}
+        install -D -m 0644 -t $out/lib/firmware ${wireless-regdb}/lib/firmware/regulatory.db{,.p7s}
+      '';
+    };
+
+    # As the Edge B's.  Each model's package checks that the image fits
+    # the model's root file system volume.
+    rootfs =
+      runCommand "opendeskphone-vvx-rootfs-${version}.squashfs" { nativeBuildInputs = [ squashfsTools ]; }
+        ''
+          unset SOURCE_DATE_EPOCH
+          mksquashfs ${rootfsTree} $out -all-root -noappend -no-xattrs -no-progress \
+            -comp zstd -Xcompression-level 22 -b 131072 -mkfs-time 0 -all-time 0
+        '';
+
+    # A root file system volume's LEBs of 126,976 bytes: 372 in the 128 MiB
+    # of flash of the VVX 101, 150, and 201, and 512 in the others' 256 MiB.
+    rootLebs =
+      model:
+      if
+        lib.elem model [
+          "vvx101"
+          "vvx150"
+          "vvx201"
+        ]
+      then
+        372
+      else
+        512;
+
+    # The tool fails when the image does not fit its partition.
+    uImage =
+      kernel: flags: name: model: dtb:
+      runCommand name { nativeBuildInputs = [ opendeskphone-image ]; } ''
+        opendeskphone-image vvx kernel-image ${flags} \
+          --model ${models.${model}} \
+          --version ${version} \
+          --zimage ${kernel}/zImage \
+          --dtb ${kernel}/dtbs/${dtb}.dtb \
+          --out $out
+      '';
+    uImages =
+      kernel: flags: name:
+      lib.mapAttrs (model: _: uImage kernel flags (name model) model kernel.boards.${model}) models;
+    kernelImages = uImages kernelVvx "" (model: "kernel-${model}-${version}.uimage");
+    recoveryImages = uImages kernelVvxRecovery "--recovery" (
+      model: "recovery-${model}-${version}.uimage"
+    );
+    # By model, then by variant.
+    variantKernelImages = lib.mapAttrs (
+      model: _:
+      lib.genAttrs (variants.${model} or [ ]) (
+        variant:
+        uImage kernelVvx "" "kernel-${model}-${variant}-${version}.uimage" model
+          "${kernelVvx.boards.${model}}-${variant}"
+      )
+    ) models;
+    variantImageArgs =
+      model:
+      lib.concatStringsSep " " (
+        lib.mapAttrsToList (
+          variant: image: "--image kernel-${variant}.uimage partition:kernel:slotted@${variant} ${image}"
+        ) variantKernelImages.${model}
+      );
+
+    packages = lib.mapAttrs (
+      model: name:
+      runCommand "${wireVersion}_${name}_firmware.zip" { nativeBuildInputs = [ opendeskphone-image ]; } ''
+        size=$(stat -c %s ${rootfs})
+        max=$((${toString (rootLebs model)} * 126976))
+        if [ "$size" -gt "$max" ]; then
+          echo "the root file system is $size bytes; a volume of the ${name} holds $max" >&2
+          exit 1
+        fi
+        opendeskphone-image package \
+          --model ${name} \
+          --version ${version} \
+          --image vvx-boot0.img loader ${vvxLoaders.${model}}/vvx-boot0.img \
+          --image kernel.uimage partition:kernel:slotted ${kernelImages.${model}} \
+          ${variantImageArgs model} \
+          --image rootfs.squashfs volume:rootfs:slotted ${rootfs} \
+          --image recovery.uimage partition:recovery ${recoveryImages.${model}} \
+          --image odp-vvx-migrate migration-program ${odp-vvx-migrate}/bin/odp-vvx-migrate \
+          --out $out
+      ''
+    ) models;
+
+    # A package of the model's loader alone.
+    loaders = lib.mapAttrs (
+      model: name:
+      runCommand "${wireVersion}_${name}_loader.zip" { nativeBuildInputs = [ opendeskphone-image ]; } ''
+        opendeskphone-image package \
+          --model ${name} \
+          --version ${version} \
+          --image vvx-boot0.img loader ${vvxLoaders.${model}}/vvx-boot0.img \
+          --out $out
+      ''
+    ) models;
+  };
 in
 {
   inherit
@@ -508,6 +686,7 @@ in
     rootfs
     d80
     edgeB
+    vvx
     ;
   kernelImages = lib.mapAttrs kernelImage models;
   effs = lib.mapAttrs eff models;

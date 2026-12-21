@@ -1,6 +1,7 @@
 # The cargo workspace: `opendeskphone` for the phone (one build for the
-# D40 thru D70, one for the D80, with its touch skin, and one for the Edge B
-# series), the recoveries of the D80 and the Edge B series, the two host
+# D40 thru D70, one for the VVX series and one for the D80, each with the
+# touch skin, and one for the Edge B series), the recoveries of the D80, the Edge B series,
+# and the VVX series, the migrations from stock firmware, the two host
 # tools (`opendeskphone-image`, `opendeskphone-apps-build`), the DPMA module
 # for the tests' Asterisk (`res_open_dpma`), and the test and lint checks.
 #
@@ -11,6 +12,8 @@
 # crates and relinks; it does not recompile the dependencies.
 {
   lib,
+  runCommand,
+  llvmPackages,
   craneLib,
   rust,
   rustPlatform,
@@ -20,7 +23,7 @@
   asterisk, # Asterisk, its headers, and its modules with ours (asterisk.nix)
   testInputs, # what the tests need that is not in the repository (test-inputs)
   webDist, # built frontend, embedded by opendeskphone-web from web/dist
-  webCompactDist, # the compact frontend, embedded by the Edge B's recovery
+  webCompactDist, # the compact frontend, embedded by the Edge B's and VVX's recoveries
   appsUnitTests ? null, # the apps' own tests, passed (apps.nix)
   appsClippy ? null, # the apps' own lints, passed (apps.nix)
 }:
@@ -101,20 +104,22 @@ let
       package = craneLib.buildPackage (full // { inherit cargoArtifacts; });
     };
 
-  # The firmware binary is built three times, by family of phones.  The
+  # The firmware binary is built four times, by family of phones.  The
   # D40 thru D70 have little flash, so their binary and the Edge B
   # series' are built without the feature `d80` of crates/opendeskphone:
-  # they have nothing of the D80's touch skin, whose fonts and artwork are
-  # the largest of any skin.
+  # they have nothing of the touch skin, whose fonts and artwork are the
+  # largest of any skin.
+  # The VVX series' binary adds the feature `touch`, the skin alone, for
+  # the VVX 500 and 600.
   # The D80's binary has every feature (cargo's default, which is also what
   # the simulator and the tests are built with), and is built for the D80's
-  # own processor (rust.nix), so it has a dependency layer of its own.
+  # processor (rust.nix), so it has a dependency layer of its own.
   #
   # Each build is checked for the bytes that the touch skin's icon data
   # begins with (`TOUCH_MARK` in crates/opendeskphone-ui/build.rs, which
-  # must say the same): the binaries without the feature must not have
-  # them, and the D80's must, so that neither the skin nor the check goes
-  # astray unnoticed.
+  # must say the same): the binaries without the skin must not have them,
+  # and the others must, so that neither the skin nor the check goes astray
+  # unnoticed.
   touchSkinMark = "opendeskphone-ui touch skin icons";
   phoneArgs = {
     dontStrip = true;
@@ -157,6 +162,24 @@ let
       # The dependency layer links no binary: the standard library's 64-bit
       # atomics need crates/odp-atomic64, which is a dummy there.
       depsArgs.cargoBuildCommand = "cargoWithProfile build --lib";
+    }
+  );
+  # The feature `touch` turns on no third-party crate's feature, so the
+  # D40 thru D70's dependency layer serves.
+  phoneVvx = craneLib.buildPackage (
+    common
+    // phoneArgs
+    // rust.armEnv
+    // {
+      pname = "opendeskphone-vvx";
+      cargoArtifacts = phone.deps;
+      cargoExtraArgs = "--locked -p opendeskphone --no-default-features --features web,touch";
+      installCheckPhase = ''
+        if ! grep --quiet --text --fixed-strings '${touchSkinMark}' $out/bin/dphone; then
+          echo "dphone for the VVX series has no touch skin, or the skin's mark has changed (TOUCH_MARK in crates/opendeskphone-ui/build.rs)" >&2
+          exit 1
+        fi
+      '';
     }
   );
   phoneD80 = twoStage (
@@ -203,6 +226,47 @@ let
     // rust.armv5teEnv
   );
 
+  # The module that starts the VVX's loader from RAM on the stock kernel,
+  # which odp-vvx-migrate embeds, built with the flags of the crate's
+  # build.rs.
+  vvxRamboot =
+    runCommand "odp-vvx-ramboot-${version}"
+      {
+        nativeBuildInputs = [
+          llvmPackages.clang-unwrapped
+          llvmPackages.lld
+        ];
+      }
+      ''
+        cd ${root + "/crates/odp-vvx-migrate/ramboot"}
+        for f in ramboot.c module.S; do
+          clang --target=armv6-none-eabi -mcpu=arm1176jz-s -marm -mfloat-abi=soft \
+            -ffreestanding -fno-pic -fno-unwind-tables -fno-asynchronous-unwind-tables \
+            -mno-unaligned-access -Os -fno-optimize-sibling-calls -fsjlj-exceptions \
+            -fno-ident -fno-addrsig -g0 -c $f -o $NIX_BUILD_TOP/$f.o
+        done
+        mkdir $out
+        ld.lld -r $NIX_BUILD_TOP/ramboot.c.o $NIX_BUILD_TOP/module.S.o -o $out/odp_vvx_ramboot.ko
+      '';
+  # For odp-vvx-migrate, and for the tests and lints, without which the
+  # module's ABI tests are skipped.
+  ramboot = {
+    ODP_VVX_RAMBOOT = "${vvxRamboot}/odp_vvx_ramboot.ko";
+  };
+
+  # The program that moves a VVX from its stock firmware to the recovery
+  # system, run on the stock firmware.
+  vvxMigrate = twoStage (
+    {
+      pname = "odp-vvx-migrate";
+      cargoExtraArgs = "--locked -p odp-vvx-migrate";
+      dontStrip = true;
+      dontPatchELF = true;
+    }
+    // ramboot
+    // rust.armEnv
+  );
+
   # The D80's recovery: `/init` of the recovery image's ramdisk, with its
   # pictures (the feature `program`).  It is built like the D80's firmware
   # binary, and it unwinds on a panic, which it catches: a recovery that
@@ -229,6 +293,19 @@ let
       ODP_COMPACT_WEB_DIST = webCompactDist;
     }
     // rust.armv5teEnv
+  );
+
+  # The VVX's recovery: `/init` of its recovery images, with the compact
+  # frontend.
+  vvxRecovery = twoStage (
+    {
+      pname = "opendeskphone-vvx-recovery";
+      cargoExtraArgs = "--locked -p opendeskphone-vvx-recovery";
+      dontStrip = true;
+      dontPatchELF = true;
+      ODP_COMPACT_WEB_DIST = webCompactDist;
+    }
+    // rust.armEnv
   );
 
   imageTool = twoStage (
@@ -273,8 +350,12 @@ in
   inherit src version;
 
   # The firmware binary of the D40 thru D70: static, ARMv6
-  # soft-float, without the D80's touch skin.
+  # soft-float, without the touch skin.
   opendeskphone = phone.package;
+
+  # The VVX series' firmware binary: static, ARMv6 soft-float, with the
+  # touch skin.
+  opendeskphone-vvx = phoneVvx;
 
   # The D80's firmware binary: static, ARMv7 hard-float, with the touch
   # skin.
@@ -291,6 +372,11 @@ in
   # `bin/odp-edge-b-migrate`: static, ARMv5TE soft-float.
   odp-edge-b-migrate = migrate.package;
 
+  # `bin/odp-vvx-migrate`: static, ARMv6 soft-float, with the RAM-boot
+  # module.
+  odp-vvx-migrate = vvxMigrate.package;
+  odp-vvx-ramboot = vvxRamboot;
+
   # `/init` of the D80's recovery image (`bin/recovery`), and of its boot
   # image (`bin/boot-init`): static, ARMv7 hard-float.
   opendeskphone-recovery = recovery.package;
@@ -298,6 +384,10 @@ in
   # `/init` of the Edge B's recovery image (`bin/edge-b-recovery`): static,
   # ARMv5TE soft-float.
   opendeskphone-edge-b-recovery = edgeBRecovery.package;
+
+  # `/init` of the VVX's recovery images (`bin/vvx-recovery`): static,
+  # ARMv6 soft-float.
+  opendeskphone-vvx-recovery = vvxRecovery.package;
 
   # Host tools.  `opendeskphone-image`: EFF, OTA, kernel image, and JFFS2.
   # `opendeskphone-apps-build`: componentizes and precompiles the WebAssembly
@@ -312,6 +402,7 @@ in
   # Unit and integration tests of every crate, on the build machine.
   tests = craneLib.cargoTest (
     checksStage.full
+    // ramboot
     // {
       cargoArtifacts = checksStage.deps;
       # The check is that this builds; nothing builds on its target
@@ -348,6 +439,7 @@ in
 
   clippy = craneLib.cargoClippy (
     checksStage.full
+    // ramboot
     // {
       cargoArtifacts = checksStage.deps;
       doInstallCargoArtifacts = false;
@@ -368,6 +460,7 @@ in
     phone-d80 = phoneD80.deps;
     phone-edge-b = phoneEdgeB.deps;
     migrate = migrate.deps;
+    vvx-migrate = vvxMigrate.deps;
     recovery = recovery.deps;
     image-tool = imageTool.deps;
     apps-tool = appsTool.deps;
