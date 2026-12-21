@@ -1,0 +1,49 @@
+diff --git a/Documentation/devicetree/bindings/vendor-prefixes.yaml b/Documentation/devicetree/bindings/vendor-prefixes.yaml
+index 07f7dd2549ef5c5044e4258f9976b54dc6e89c48..cb4ac01a585f0c8c92feb27a1cbaedad65382a14 100644
+--- a/Documentation/devicetree/bindings/vendor-prefixes.yaml
++++ b/Documentation/devicetree/bindings/vendor-prefixes.yaml
+@@ -961,6 +961,8 @@ patternProperties:
+     description: Shenzhen JLC Technology Group Co., Ltd.
+   "^lctech,.*":
+     description: Shenzen LC Technology Co., Ltd.
++  "^leadis,.*":
++    description: Leadis Technology, Inc.
+   "^leadtek,.*":
+     description: Shenzhen Leadtek Technology Co., Ltd.
+   "^leeco,.*":
+diff --git a/drivers/input/touchscreen/Kconfig b/drivers/input/touchscreen/Kconfig
+index 9b9ae8ac3f7fd3b9e948083fcd05afabdcd69bca..215e2a6c266d2f6b85d8bf0ab303d50d0dc3285a 100644
+--- a/drivers/input/touchscreen/Kconfig
++++ b/drivers/input/touchscreen/Kconfig
+@@ -622,6 +622,19 @@ config TOUCHSCREEN_WACOM_W9000
+ 	  To compile this driver as a module, choose M here: the module
+ 	  will be called wacom_w9000.
+ 
++config TOUCHSCREEN_LDS7000
++	tristate "Leadis LDS7000 touchscreen support"
++	depends on I2C
++	depends on GPIOLIB || COMPILE_TEST
++	help
++	  Say Y here if you have a Leadis LDS7000 touchscreen controller, as
++	  in the Polycom VVX 500 and 600 desk phones.
++
++	  If unsure, say N.
++
++	  To compile this driver as a module, choose M here: the
++	  module will be called lds7000.
++
+ config TOUCHSCREEN_LPC32XX
+ 	tristate "LPC32XX touchscreen controller"
+ 	depends on ARCH_LPC32XX
+diff --git a/drivers/input/touchscreen/Makefile b/drivers/input/touchscreen/Makefile
+index bfd9de83389d8833dbe7cc2641cb24493cdf3807..63e42a6bfdfd79eb3834503008fdc3444463cad9 100644
+--- a/drivers/input/touchscreen/Makefile
++++ b/drivers/input/touchscreen/Makefile
+@@ -58,6 +58,7 @@ obj-$(CONFIG_TOUCHSCREEN_IMAGIS)	+= imagis.o
+ obj-$(CONFIG_TOUCHSCREEN_IMX6UL_TSC)	+= imx6ul_tsc.o
+ obj-$(CONFIG_TOUCHSCREEN_INEXIO)	+= inexio.o
+ obj-$(CONFIG_TOUCHSCREEN_IPROC)		+= bcm_iproc_tsc.o
++obj-$(CONFIG_TOUCHSCREEN_LDS7000)	+= lds7000.o
+ obj-$(CONFIG_TOUCHSCREEN_LPC32XX)	+= lpc32xx_ts.o
+ obj-$(CONFIG_TOUCHSCREEN_MAX11801)	+= max11801_ts.o
+ obj-$(CONFIG_TOUCHSCREEN_MXS_LRADC)     += mxs-lradc-ts.o

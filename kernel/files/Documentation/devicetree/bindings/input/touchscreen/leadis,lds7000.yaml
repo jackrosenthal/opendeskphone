@@ -1,0 +1,69 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/input/touchscreen/leadis,lds7000.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Leadis LDS7000 touchscreen controller
+
+maintainers:
+  - Open Desk Phone contributors
+
+description:
+  A single-touch controller on I2C, whose interrupt line is also a
+  handshake that the host drives before each command.  The controller
+  reports its panel's size, which sets the default axis ranges.
+
+allOf:
+  - $ref: touchscreen.yaml#
+
+properties:
+  compatible:
+    const: leadis,lds7000
+
+  reg:
+    maxItems: 1
+
+  interrupts:
+    maxItems: 1
+
+  irq-gpios:
+    maxItems: 1
+    description: The interrupt line, as a GPIO for the handshake
+
+  reset-gpios:
+    maxItems: 1
+
+  touchscreen-inverted-x: true
+  touchscreen-inverted-y: true
+  touchscreen-size-x: true
+  touchscreen-size-y: true
+  touchscreen-swapped-x-y: true
+
+required:
+  - compatible
+  - reg
+  - interrupts
+  - irq-gpios
+  - reset-gpios
+
+additionalProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/gpio/gpio.h>
+    #include <dt-bindings/interrupt-controller/irq.h>
+
+    i2c {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        touchscreen@6c {
+            compatible = "leadis,lds7000";
+            reg = <0x6c>;
+            interrupts-extended = <&gpio1 9 IRQ_TYPE_EDGE_FALLING>;
+            irq-gpios = <&gpio1 9 GPIO_ACTIVE_HIGH>;
+            reset-gpios = <&led_sr 7 GPIO_ACTIVE_LOW>;
+            touchscreen-inverted-y;
+        };
+    };
