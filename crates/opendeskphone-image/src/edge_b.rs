@@ -13,7 +13,7 @@ use odp_boot0::uimage::{self, HEADER_LEN, Header, NAME_LEN};
 use odp_edge_b_boot::image::KERNEL_RAM;
 use odp_edge_b_boot::layout::IMAGE_MAX;
 use opendeskphone_state::FirmwareVersion;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 const MODELS: [&str; 3] = ["B10", "B20", "B30"];
 
@@ -50,6 +50,26 @@ fn model(name: &str) -> Res<&'static str> {
 }
 
 fn kernel_image(model: &str, version: &str, zimage: &[u8], dtb: &[u8]) -> Res<Vec<u8>> {
+    uimage(
+        model,
+        version,
+        zimage,
+        dtb,
+        KERNEL_RAM.start + HEADER_LEN as u32,
+        IMAGE_MAX,
+    )
+}
+
+/// A legacy uImage of `zimage` with `dtb` appended, named `ODP a.b.c
+/// MODEL`, loaded and entered at `load`, at most `max` bytes long.
+pub fn uimage(
+    model: &str,
+    version: &str,
+    zimage: &[u8],
+    dtb: &[u8],
+    load: u32,
+    max: u32,
+) -> Res<Vec<u8>> {
     if zimage.get(0x24..0x28) != Some(&ZIMAGE_MAGIC.to_le_bytes()) {
         return Err("--zimage is not a zImage".into());
     }
@@ -59,20 +79,17 @@ fn kernel_image(model: &str, version: &str, zimage: &[u8], dtb: &[u8]) -> Res<Ve
     let v: FirmwareVersion = version.parse().map_err(s)?;
     let data = [zimage, dtb].concat();
     let len = HEADER_LEN + data.len();
-    if len > IMAGE_MAX as usize {
-        return Err(format!(
-            "the image is {len} bytes; a partition takes {IMAGE_MAX}"
-        ));
+    if len > max as usize {
+        return Err(format!("the image is {len} bytes; a partition takes {max}"));
     }
     let label = format!("ODP {}.{}.{} {model}", v.major, v.minor, v.patch);
     let mut name = [0; NAME_LEN];
     name[..label.len()].copy_from_slice(label.as_bytes());
-    let at = KERNEL_RAM.start + HEADER_LEN as u32;
     let h = Header {
         time: 0,
         size: data.len() as u32,
-        load: at,
-        entry: at,
+        load,
+        entry: load,
         data_crc: uimage::data_crc(&data),
         os: uimage::OS_LINUX,
         arch: uimage::ARCH_ARM,
@@ -81,6 +98,21 @@ fn kernel_image(model: &str, version: &str, zimage: &[u8], dtb: &[u8]) -> Res<Ve
         name,
     };
     Ok([&h.to_bytes()[..], &data].concat())
+}
+
+/// Writes a uImage from [`uimage`] to `out` and reports it.
+pub fn write_uimage(out: &Path, image: &[u8], max: u32) -> Res<()> {
+    write(out, image)?;
+    let (h, _) = uimage::parse(image).map_err(s)?;
+    println!(
+        "{}: {:?}, {} bytes, load and entry {:#010x} ({} spare)",
+        out.display(),
+        String::from_utf8_lossy(h.name()),
+        image.len(),
+        h.entry,
+        max as usize - image.len()
+    );
+    Ok(())
 }
 
 pub fn run(cmd: EdgeBCmd) -> Res<()> {
@@ -93,16 +125,7 @@ pub fn run(cmd: EdgeBCmd) -> Res<()> {
             out,
         } => {
             let image = kernel_image(model, &version, &read(&zimage)?, &read(&dtb)?)?;
-            write(&out, &image)?;
-            let (h, _) = uimage::parse(&image).map_err(s)?;
-            println!(
-                "{}: {:?}, {} bytes, load and entry {:#010x} ({} spare)",
-                out.display(),
-                String::from_utf8_lossy(h.name()),
-                image.len(),
-                h.entry,
-                IMAGE_MAX as usize - image.len()
-            );
+            write_uimage(&out, &image, IMAGE_MAX)?;
         }
         EdgeBCmd::Loader { elf, out } => {
             let (raw, load, entry, footprint) = raw_image(&elf)?;

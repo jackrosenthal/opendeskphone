@@ -21,7 +21,8 @@ pub struct Package {
     min_loader: Option<String>,
     /// An image, in installation order: its entry in the package, its
     /// target, and its file.  TARGET is partition:NAME or volume:NAME, each
-    /// optionally followed by :slotted, loader, or migration-program
+    /// optionally followed by :slotted, loader, or migration-program.  A
+    /// partition's image for one board variant adds @VARIANT
     #[arg(
         long = "image",
         num_args = 3,
@@ -36,13 +37,20 @@ pub struct Package {
 fn target(spec: &str) -> Res<Target> {
     let err = || {
         format!(
-            "bad target {spec:?} (expected partition:NAME[:slotted], volume:NAME[:slotted], loader, or migration-program)"
+            "bad target {spec:?} (expected partition:NAME[:slotted][@VARIANT], volume:NAME[:slotted], loader, or migration-program)"
         )
+    };
+    let (spec, variant) = match spec.split_once('@') {
+        Some((_, "")) => return Err(err()),
+        Some((spec, variant)) => (spec, variant),
+        None => (spec, ""),
     };
     let parts: Vec<&str> = spec.split(':').collect();
     let (kind, name, slotted) = match parts[..] {
-        ["loader"] => return Ok(Loader::default().into()),
-        ["migration-program"] => return Ok(MigrationProgram::default().into()),
+        ["loader"] if variant.is_empty() => return Ok(Loader::default().into()),
+        ["migration-program"] if variant.is_empty() => {
+            return Ok(MigrationProgram::default().into());
+        }
         [kind, name] => (kind, name, false),
         [kind, name, "slotted"] => (kind, name, true),
         _ => return Err(err()),
@@ -55,10 +63,11 @@ fn target(spec: &str) -> Res<Target> {
         "partition" => Ok(Partition {
             name,
             slotted,
+            variant: variant.into(),
             ..Default::default()
         }
         .into()),
-        "volume" => Ok(Volume {
+        "volume" if variant.is_empty() => Ok(Volume {
             name,
             slotted,
             ..Default::default()

@@ -54,6 +54,26 @@
 //!     --image recovery.uimage partition:recovery recovery.uimage \
 //!     --out 3_4_4_B10_firmware.zip
 //! ```
+//!
+//! The Polycom VVX series' package is the same, with `vvx kernel-image`
+//! and the loader's `vvx boot-image`, which goes first:
+//!
+//! ```text
+//! opendeskphone-image vvx boot-image odp-vvx-boot0.elf --out vvx-boot0.img
+//! opendeskphone-image vvx kernel-image --model VVX400 --version 3.5.0 \
+//!     --zimage zImage --dtb bcm11186-poly-vvx400.dtb --out kernel.uimage
+//! ```
+//!
+//! The VVX 250's, 350's, and 450's packages add a kernel image for the
+//! boards with Speaker and Headset swapped, which the updater installs on
+//! those boards in place of `kernel.uimage`:
+//!
+//! ```text
+//! --image kernel-swapped.uimage partition:kernel:slotted@swapped kernel-swapped.uimage
+//! ```
+//!
+//! The VVX 500's package adds `kernel-fx03056.uimage` the same way, for the
+//! boards with the VVX 400's panel.
 
 mod d80;
 mod date;
@@ -61,6 +81,7 @@ mod edge_b;
 mod ht5xx;
 mod kernel;
 mod package;
+mod vvx;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use eff::envelope::{self, EffHeader};
@@ -118,6 +139,9 @@ enum Cmd {
     /// The Poly Edge B series' images: kernel uImage, loader
     #[command(subcommand)]
     EdgeB(edge_b::EdgeBCmd),
+    /// The Polycom VVX series' images: boot image, kernel uImage
+    #[command(subcommand)]
+    Vvx(vvx::VvxCmd),
     /// Images and their targets -> Open Desk Phone OTA package (zip)
     Package(package::Package),
 }
@@ -825,6 +849,7 @@ fn main() {
         Cmd::D80(c) => d80_cmd(c),
         Cmd::Ht5xx(c) => ht5xx::run(c),
         Cmd::EdgeB(c) => edge_b::run(c),
+        Cmd::Vvx(c) => vvx::run(c),
         Cmd::Package(p) => package::run(p),
     };
     if let Err(e) = res {

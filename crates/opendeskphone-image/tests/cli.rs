@@ -306,6 +306,11 @@ fn ota_package() {
         "1.0.0",
     ];
     args.extend(image("kernel.uimage", "partition:kernel:slotted", &k));
+    args.extend(image(
+        "kernel-swapped.uimage",
+        "partition:kernel:slotted@swapped",
+        &k,
+    ));
     args.extend(image("rootfs.squashfs", "volume:rootfs", &r));
     args.extend(image("loader.bin", "loader", &r));
     args.extend(image("migrate", "migration-program", &r));
@@ -325,6 +330,10 @@ fn ota_package() {
         slotted: true,
         ..Default::default()
     };
+    let swapped = Partition {
+        variant: "swapped".into(),
+        ..partition.clone()
+    };
     let volume = Volume {
         name: "rootfs".into(),
         ..Default::default()
@@ -333,6 +342,7 @@ fn ota_package() {
         targets,
         [
             partition.into(),
+            swapped.into(),
             volume.into(),
             Loader::default().into(),
             MigrationProgram::default().into()
@@ -354,6 +364,26 @@ fn ota_package() {
         &out,
     ]);
     assert!(!success && text.contains("bad target"), "{text}");
+    for target in [
+        "volume:rootfs@swapped",
+        "loader@swapped",
+        "partition:kernel@",
+    ] {
+        let (success, text) = tool(&[
+            "package",
+            "--model",
+            "B10",
+            "--version",
+            "3.4.0",
+            "--image",
+            "a",
+            target,
+            &r,
+            "--out",
+            &out,
+        ]);
+        assert!(!success && text.contains("bad target"), "{target}: {text}");
+    }
 }
 
 #[test]
@@ -501,4 +531,106 @@ fn vendor_references() {
         "350421cf0597008e",
     ]);
     assert!(std::fs::read(s.path("re.eff")).unwrap() == std::fs::read(&vendor).unwrap());
+}
+
+/// An ARM executable of one segment of `code` at `addr`, entered there.
+fn arm_elf(addr: u32, code: &[u8]) -> Vec<u8> {
+    const HEADERS: u32 = 52 + 32;
+    let mut elf = vec![0x7f, b'E', b'L', b'F', 1, 1, 1];
+    elf.resize(16, 0);
+    // ET_EXEC, EM_ARM.
+    for v in [2u16, 40] {
+        elf.extend_from_slice(&v.to_le_bytes());
+    }
+    for v in [1, addr, 52, 0, 0x0500_0000] {
+        elf.extend_from_slice(&v.to_le_bytes());
+    }
+    for v in [52u16, 32, 1, 40, 0, 0] {
+        elf.extend_from_slice(&v.to_le_bytes());
+    }
+    // PT_LOAD, read, write, and execute.
+    let len = code.len() as u32;
+    for v in [1, HEADERS, addr, addr, len, len, 7, 4] {
+        elf.extend_from_slice(&v.to_le_bytes());
+    }
+    elf.extend_from_slice(code);
+    elf
+}
+
+#[test]
+fn vvx_boot_image() {
+    use odp_vvx_boot::bootblock::{self, LINK, LoaderId};
+
+    let s = Scratch::new("vvx-boot");
+    // `b` over the loader id, the id, and a little code.
+    let mut code = 0xea00_0003u32.to_le_bytes().to_vec();
+    code.extend_from_slice(b"ODPV");
+    for v in [3u32, 5, 1, 0xe12f_ff1e] {
+        code.extend_from_slice(&v.to_le_bytes());
+    }
+    std::fs::write(s.path("elf"), arm_elf(LINK, &code)).unwrap();
+    let out = s.path("img");
+    let text = ok(&["vvx", "boot-image", &s.path("elf"), "--out", &out]);
+    assert!(text.contains("loader 3.5.1"), "{text}");
+    let image = std::fs::read(&out).unwrap();
+    let id = LoaderId {
+        major: 3,
+        minor: 5,
+        patch: 1,
+    };
+    assert_eq!(bootblock::check_boot_image(&image), Ok(Some(id)));
+    bootblock::element(&image).unwrap();
+
+    std::fs::write(s.path("noid"), arm_elf(LINK, &[0; 32])).unwrap();
+    let (success, text) = tool(&["vvx", "boot-image", &s.path("noid"), "--out", &out]);
+    assert!(!success && text.contains("no loader id"), "{text}");
+}
+
+#[test]
+fn vvx_kernel_image() {
+    use odp_boot_slots::image::{Kind, check_header};
+    use odp_vvx_boot::layout::NAND_256M;
+    use odp_vvx_boot::ram::RAM;
+
+    let s = Scratch::new("vvx-kernel");
+    let (zimage, big, dtb, out) = (
+        s.path("zimage"),
+        s.path("big"),
+        s.path("dtb"),
+        s.path("out"),
+    );
+    std::fs::write(&zimage, fake_zimage(4096)).unwrap();
+    std::fs::write(&big, fake_zimage(NAND_256M.image_max() as usize)).unwrap();
+    std::fs::write(&dtb, fake_dtb(1024)).unwrap();
+    let args = |model, zimage| {
+        [
+            "vvx",
+            "kernel-image",
+            "--model",
+            model,
+            "--version",
+            "3.5.0",
+            "--zimage",
+            zimage,
+            "--dtb",
+            &dtb,
+            "--out",
+            &out,
+        ]
+    };
+
+    ok(&args("VVX410", &zimage));
+    let image = std::fs::read(&out).unwrap();
+    let (h, kind) = check_header(&RAM, &image, image.len() as u64).unwrap();
+    assert_eq!(kind, Kind::Kernel);
+    assert_eq!(h.name(), b"ODP 3.5.0 VVX410");
+    assert_eq!((h.load, h.entry), (0x0400_0040, 0x0400_0040));
+
+    let (success, text) = tool(&args("D60", &zimage));
+    assert!(!success && text.contains("VVX400"), "{text}");
+
+    // Too big for a kernel partition, not for `recovery`.
+    let (success, text) = tool(&args("VVX400", &big));
+    assert!(!success && text.contains("a partition takes"), "{text}");
+    ok(&[&args("VVX400", &big)[..], &["--recovery"]].concat());
 }
