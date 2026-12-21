@@ -1,0 +1,92 @@
+drm/st7571: support panels on the BCMRING parallel interface
+
+The Polycom VVX 101, 150, and 201 have an ST7567 on the parallel
+interface (PIF) of their BCM11186, with A0 on bit 0 of the PIF address.
+Add a transport that writes each byte to the node's PIF address for a
+command and to the next address for display data.
+
+diff --git a/Documentation/devicetree/bindings/display/sitronix,st7567.yaml b/Documentation/devicetree/bindings/display/sitronix,st7567.yaml
+index c1bb437a3a3f80b47e5fd8f49fa77631f4fa9b2d..74765626a433dd15357a1c1b177304b36e25a026 100644
+--- a/Documentation/devicetree/bindings/display/sitronix,st7567.yaml
++++ b/Documentation/devicetree/bindings/display/sitronix,st7567.yaml
+@@ -23,6 +23,10 @@ properties:
+ 
+   reg:
+     maxItems: 1
++    description:
++      On a Broadcom BCMRING parallel interface, the address for commands.
++      Display data goes to the next address, whose bit 0 follows the A0
++      pin.
+ 
+   sitronix,inverted:
+     type: boolean
+@@ -147,3 +151,33 @@ examples:
+             };
+         };
+     };
++
++  - |
++    bus {
++        #address-cells = <1>;
++        #size-cells = <0>;
++
++        display@10 {
++            compatible = "sitronix,st7567";
++            reg = <0x10>;
++            rotation = <180>;
++            sitronix,lcd-bias = <9>;
++            sitronix,regulator-ratio = <5>;
++            sitronix,contrast = <25>;
++            sitronix,booster-ratio = <4>;
++            width-mm = <50>;
++            height-mm = <25>;
++
++            panel-timing {
++                hactive = <132>;
++                vactive = <64>;
++                hback-porch = <0>;
++                vback-porch = <0>;
++                clock-frequency = <0>;
++                hfront-porch = <0>;
++                hsync-len = <0>;
++                vfront-porch = <0>;
++                vsync-len = <0>;
++            };
++        };
++    };
+diff --git a/drivers/gpu/drm/sitronix/Kconfig b/drivers/gpu/drm/sitronix/Kconfig
+index 2b86d5912950821031b33c8af60b15ac04406a9f..76e3fc47882c2b3e7120f074f9e859a271124914 100644
+--- a/drivers/gpu/drm/sitronix/Kconfig
++++ b/drivers/gpu/drm/sitronix/Kconfig
+@@ -40,6 +40,20 @@ config DRM_ST7571_SPI
+ 
+ 	  if M is selected the module will be called st7571-spi.
+ 
++config DRM_ST7571_PIF
++	tristate "DRM support for Sitronix ST7567/ST7571 display panels (BCMRING PIF)"
++	depends on DRM_ST7571 && BCMRING_PIF
++	select REGMAP
++	help
++	  Sitronix ST7571 is a driver and controller for 4-level gray
++	  scale and monochrome dot matrix LCD panels.
++
++	  DRM driver for Sitronix ST7567/ST7571 panels connected to the
++	  parallel interface of a Broadcom BCMRING SoC, such as the
++	  display of the Polycom VVX 101, 150, and 201.
++
++	  if M is selected the module will be called st7571-pif.
++
+ config DRM_ST7586
+ 	tristate "DRM support for Sitronix ST7586 display panels"
+ 	depends on DRM && SPI
+diff --git a/drivers/gpu/drm/sitronix/Makefile b/drivers/gpu/drm/sitronix/Makefile
+index d03beff3762833b5f9e621ebdcb6209e4fcad265..a9061d65ac8b6ee433c908773d96cd5635307cc8 100644
+--- a/drivers/gpu/drm/sitronix/Makefile
++++ b/drivers/gpu/drm/sitronix/Makefile
+@@ -1,5 +1,6 @@
+ obj-$(CONFIG_DRM_ST7571)		+= st7571.o
+ obj-$(CONFIG_DRM_ST7571_I2C)		+= st7571-i2c.o
++obj-$(CONFIG_DRM_ST7571_PIF)		+= st7571-pif.o
+ obj-$(CONFIG_DRM_ST7571_SPI)		+= st7571-spi.o
+ obj-$(CONFIG_DRM_ST7586)		+= st7586.o
+ obj-$(CONFIG_DRM_ST7735R)		+= st7735r.o
