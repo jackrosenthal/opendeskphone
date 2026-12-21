@@ -4,10 +4,9 @@
 //! follows the program's steps ([`odp_edge_b_migrate::protocol`]).
 
 use std::convert::Infallible;
-use std::future::Future;
 use std::io;
 use std::net::{IpAddr, SocketAddr};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::pin::{Pin, pin};
 use std::sync::Arc;
 use std::task::{Context as TaskContext, Poll};
@@ -15,7 +14,7 @@ use std::time::Duration;
 
 use anyhow::{Context, anyhow};
 use bytes::Bytes;
-use http_body_util::{BodyExt, Full};
+use http_body_util::Full;
 use hyper::body::Incoming;
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
@@ -25,7 +24,7 @@ use rand::distr::{Alphanumeric, SampleString};
 use sha2::{Digest, Sha256};
 use tftp_rs::handler::{Handler, HandlerError, ReadRequest, Upload, WriteRequest};
 use tftp_rs::server::ServerConfig;
-use tokio::io::{AsyncWrite, AsyncWriteExt};
+use tokio::io::AsyncWrite;
 use tokio::net::TcpListener;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
@@ -33,18 +32,11 @@ use tokio_util::sync::CancellationToken;
 
 use crate::edge_b::After;
 use crate::family::Progress;
+use crate::migrate::{Inputs, body_text, from_the_phone, reply, store_backup, verdict};
 use crate::serve::local_address_for;
 
 /// How long the program may go without a word once it runs.
 const SILENCE: Duration = Duration::from_secs(5 * 60);
-
-/// What the program migrates with.
-#[derive(Clone)]
-pub struct Inputs {
-    pub program: Bytes,
-    pub loader: Bytes,
-    pub recovery: Bytes,
-}
 
 /// What the phone did, as the servers saw it.
 enum Event {
@@ -319,12 +311,7 @@ impl Handler for Tftp {
         &self,
         request: ReadRequest<'_>,
     ) -> Result<(Self::Reader, Option<u64>), HandlerError> {
-        if request.peer.ip() != self.device {
-            return Err(HandlerError::access_violation(anyhow!(
-                "{} is not the phone",
-                request.peer
-            )));
-        }
+        from_the_phone(request.peer, self.device)?;
         let Some(name) = request.filename.strip_prefix(&self.dir) else {
             return Err(HandlerError::not_found(anyhow!("not offered")));
         };
@@ -399,14 +386,9 @@ async fn serve(tcp: TcpListener, files: Arc<Files>) {
     }
 }
 
-fn reply(status: StatusCode, body: impl Into<Bytes>) -> Response<Full<Bytes>> {
-    let mut r = Response::new(Full::new(body.into()));
-    *r.status_mut() = status;
-    r
-}
-
 async fn respond(files: &Files, peer: SocketAddr, req: Request<Incoming>) -> Response<Full<Bytes>> {
-    if peer.ip() != files.device {
+    if let Err(e) = from_the_phone(peer, files.device) {
+        log::debug!("{peer}: {e}");
         return reply(StatusCode::FORBIDDEN, "");
     }
     let path = req.uri().path().to_owned();
@@ -417,129 +399,23 @@ async fn respond(files: &Files, peer: SocketAddr, req: Request<Incoming>) -> Res
         (&Method::GET, LOADER) => reply(StatusCode::OK, files.loader.clone()),
         (&Method::GET, RECOVERY) => reply(StatusCode::OK, files.recovery.clone()),
         (&Method::POST, STATUS) => {
-            let status = match req.into_body().collect().await {
-                Ok(body) => String::from_utf8_lossy(&body.to_bytes()).parse::<Status>(),
-                Err(e) => return reply(StatusCode::BAD_REQUEST, e.to_string()),
-            };
-            let status = match status {
-                Ok(s) => s,
-                Err(e) => return reply(StatusCode::BAD_REQUEST, e.to_string()),
+            let status = match body_text(req.into_body()).await.and_then(|text| {
+                text.parse::<Status>()
+                    .map_err(|e| reply(StatusCode::BAD_REQUEST, e))
+            }) {
+                Ok(status) => status,
+                Err(answer) => return answer,
             };
             log::info!("{peer}: {status}");
             let (answer, answered) = oneshot::channel();
             let _ = files.events.send(Event::Status(status, answer));
-            match answered.await {
-                Ok(true) => reply(StatusCode::OK, ""),
-                _ => reply(StatusCode::CONFLICT, ""),
-            }
+            verdict(answered.await)
         }
         (&Method::PUT, name) if name.starts_with(BACKUP) => {
-            let Some(root) = &files.backups else {
-                return reply(StatusCode::NOT_FOUND, "");
-            };
-            let name = &name[BACKUP.len()..];
-            let Some(path) = backup_path(root, name) else {
-                return reply(
-                    StatusCode::BAD_REQUEST,
-                    format!("{name:?} is no backup name"),
-                );
-            };
-            match store(&path, req.into_body()).await {
-                Ok(sha) => {
-                    log::info!("{peer}: stored {}", path.display());
-                    reply(StatusCode::OK, hex::encode(sha))
-                }
-                Err(e) => {
-                    log::warn!("{peer}: storing {}: {e:#}", path.display());
-                    reply(StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}"))
-                }
-            }
+            store_backup(files.backups.as_deref(), &name[BACKUP.len()..], req).await
         }
         _ => reply(StatusCode::NOT_FOUND, ""),
     }
-}
-
-/// Where the backup `name`, a relative path, goes under `root`.
-fn backup_path(root: &Path, name: &str) -> Option<PathBuf> {
-    let relative = Path::new(name);
-    let plain = !name.is_empty()
-        && !name.contains('\\')
-        && name.split('/').all(|c| !c.is_empty())
-        && relative
-            .components()
-            .all(|c| matches!(c, Component::Normal(_)));
-    plain.then(|| root.join(relative))
-}
-
-/// Writes a backup to a new file, durably, and returns its SHA-256.  A
-/// backup that does not arrive whole leaves no file.
-async fn store(path: &Path, mut body: Incoming) -> anyhow::Result<[u8; 32]> {
-    if let Some(parent) = path.parent() {
-        tokio::fs::create_dir_all(parent).await?;
-    }
-    let mut file = tokio::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
-        .await?;
-    let written = async {
-        let mut sha = Sha256::new();
-        while let Some(frame) = body.frame().await {
-            if let Ok(data) = frame?.into_data() {
-                sha.update(&data);
-                file.write_all(&data).await?;
-            }
-        }
-        file.sync_all().await?;
-        anyhow::Ok(sha.finalize().into())
-    }
-    .await;
-    if written.is_err() {
-        let _ = tokio::fs::remove_file(path).await;
-    }
-    written
-}
-
-/// Where the installer keeps backups: in the user's data directory.
-pub fn backups() -> PathBuf {
-    dirs::data_dir()
-        .unwrap_or_else(std::env::temp_dir)
-        .join("opendeskphone-installer")
-        .join("backups")
-}
-
-/// Where the backups of a phone go: a new directory for each migration,
-/// under `root`.
-pub fn backup_dir(root: &Path, device: &crate::family::Device) -> PathBuf {
-    let when = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
-    let who = device
-        .mac
-        .clone()
-        .unwrap_or_else(|| device.address.to_string())
-        .replace([':', '.'], "-");
-    root.join(format!("{who}-{when}"))
-}
-
-/// The backup directories under `root`, earliest first.
-pub async fn backup_dirs(root: &Path) -> Vec<PathBuf> {
-    let Ok(mut entries) = tokio::fs::read_dir(root).await else {
-        return Vec::new();
-    };
-    let mut dirs = Vec::new();
-    while let Ok(Some(entry)) = entries.next_entry().await {
-        let path = entry.path();
-        let when = path
-            .file_name()
-            .and_then(|name| name.to_str()?.rsplit_once('-')?.1.parse::<u64>().ok());
-        if let Some(when) = when {
-            dirs.push((when, path));
-        }
-    }
-    dirs.sort();
-    dirs.into_iter().map(|(_, path)| path).collect()
 }
 
 #[cfg(test)]
@@ -835,25 +711,5 @@ pub(crate) mod tests {
     async fn takes_no_backup_after_phase_1() {
         let b = bench_for(true).await;
         assert_eq!(b.phone.backup("mtd0-u-boot.bin", b"block 0").await.0, 404);
-    }
-
-    #[test]
-    fn takes_backup_names_inside_the_directory() {
-        let root = Path::new("/backups");
-        assert_eq!(
-            backup_path(root, "firmware/a.bin"),
-            Some(root.join("firmware/a.bin"))
-        );
-        for name in [
-            "",
-            "/etc/passwd",
-            "../x",
-            "a/../../x",
-            "a//b",
-            "./a",
-            "a\\b",
-        ] {
-            assert_eq!(backup_path(root, name), None, "{name:?}");
-        }
     }
 }

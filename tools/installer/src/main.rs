@@ -19,6 +19,7 @@ mod fake;
 mod family;
 mod grandstream;
 mod image;
+mod migrate;
 #[cfg(test)]
 mod mock_phone;
 mod model;

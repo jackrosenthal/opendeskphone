@@ -31,12 +31,13 @@ use tokio::io::AsyncWriteExt;
 use tokio::net::UdpSocket;
 use tokio_util::sync::CancellationToken;
 
-use crate::edge_b_migrate::{Inputs, Session, backup_dir, backup_dirs};
+use crate::edge_b_migrate::Session;
 use crate::family::{
     CredentialCheck, Device, Family, Firmware, Install, Login, Net, PasswordRefused, Progress,
     Scheme, Target, origins,
 };
 use crate::image::carried;
+use crate::migrate::{Inputs, backup_dir, backup_dirs};
 use crate::neighbors::{self, Mac};
 use crate::odp::OpenDeskPhone;
 use crate::serve::{Fetch, Offer};
@@ -73,7 +74,7 @@ impl Default for EdgeBStock {
             settle: Duration::from_secs(2),
             app_start: Duration::from_secs(15),
             back_timeout: REBOOT_TIMEOUT,
-            backups: crate::edge_b_migrate::backups(),
+            backups: crate::migrate::backups(),
             beacon_port: 50005,
         }
     }
