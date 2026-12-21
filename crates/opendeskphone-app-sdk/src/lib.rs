@@ -168,7 +168,8 @@ pub fn has_keys() -> bool {
 }
 
 /// Clears the window, draws a title line, and returns the rectangle left
-/// below it.  The window claims `cancel`, so the app sees it as
+/// below it.  The title is `title_offset` in from the sides on a phone
+/// with keys.  The window claims `cancel`, so the app sees it as
 /// [`Event::Key`] and decides between "back" and leaving.
 ///
 /// On the touchscreen the title line is the title bar every screen of the
@@ -186,13 +187,14 @@ pub fn screen(title: &str) -> Rect {
     ui::clear(ROOT);
     ui::claim_keys(ROOT, &[Key::Cancel]);
     let m = ui::get_metrics();
+    let inset = if m.keys { m.title_offset } else { m.back_width };
     let t = ui::create(
         WidgetKind::Text,
         ROOT,
         Rect::new(
-            m.back_width as i16,
+            inset as i16,
             0,
-            m.width.saturating_sub(2 * m.back_width),
+            m.width.saturating_sub(2 * inset),
             m.title_height,
         ),
     );
