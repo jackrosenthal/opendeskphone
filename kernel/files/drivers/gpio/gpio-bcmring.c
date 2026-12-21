@@ -126,6 +126,19 @@ static int bcmring_gpio_set(struct gpio_chip *gc, unsigned int offset,
 	return 0;
 }
 
+static int bcmring_gpio_set_multiple(struct gpio_chip *gc, unsigned long *mask,
+				     unsigned long *bits)
+{
+	struct bcmring_gpio *bg = gpiochip_get_data(gc);
+	unsigned long flags;
+
+	raw_spin_lock_irqsave(&bg->lock, flags);
+	bcmring_gpio_rmw(bg, BCMRING_GPIO_DATA, *mask, *bits & *mask);
+	raw_spin_unlock_irqrestore(&bg->lock, flags);
+
+	return 0;
+}
+
 static void bcmring_gpio_irq_ack(struct irq_data *d)
 {
 	struct gpio_chip *gc = irq_data_get_irq_chip_data(d);
@@ -293,6 +306,7 @@ static int bcmring_gpio_probe(struct platform_device *pdev)
 	bg->gc.direction_output = bcmring_gpio_direction_output;
 	bg->gc.get = bcmring_gpio_get;
 	bg->gc.set = bcmring_gpio_set;
+	bg->gc.set_multiple = bcmring_gpio_set_multiple;
 
 	/*
 	 * The vendor gpio_bcmring_request() refuses a line whose pin-mux
