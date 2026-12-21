@@ -1,5 +1,5 @@
-//! The front panels of the D40, D50, D60, D65, D70, D80, and Edge B30, as
-//! data.
+//! The front panels of the D40, D50, D60, D65, D70, D80, Edge B30, and the
+//! VVX, as data.
 //!
 //! The layouts are those of `web/src/lib/phones.ts` (the drawing the web
 //! interface's Screen page uses, corrected against front photographs).
@@ -28,6 +28,10 @@
 //!   display would make the body 200 mm wide, with the LCD's picture
 //!   where the renders put the picture; the 2.8 inches must measure more
 //!   of the LCD than the picture.
+//! - VVX: `assets/vvx-front-panels.json`, in millimeters, four units to the
+//!   millimeter, as in phones.ts.  Any entry of the JSON builds.
+
+use crate::geom;
 
 pub type P2 = (f64, f64);
 
@@ -40,10 +44,19 @@ pub enum ModelId {
     D70,
     D80,
     B30,
+    Vvx150,
+    Vvx201,
+    Vvx300,
+    Vvx400,
+    Vvx250,
+    Vvx350,
+    Vvx450,
+    Vvx500,
+    Vvx600,
 }
 
 impl ModelId {
-    pub const ALL: [ModelId; 7] = [
+    pub const ALL: [ModelId; 16] = [
         ModelId::D40,
         ModelId::D50,
         ModelId::D60,
@@ -51,6 +64,15 @@ impl ModelId {
         ModelId::D70,
         ModelId::D80,
         ModelId::B30,
+        ModelId::Vvx150,
+        ModelId::Vvx201,
+        ModelId::Vvx300,
+        ModelId::Vvx400,
+        ModelId::Vvx250,
+        ModelId::Vvx350,
+        ModelId::Vvx450,
+        ModelId::Vvx500,
+        ModelId::Vvx600,
     ];
 
     pub fn name(self) -> &'static str {
@@ -62,11 +84,21 @@ impl ModelId {
             ModelId::D70 => "D70",
             ModelId::D80 => "D80",
             ModelId::B30 => "B30",
+            ModelId::Vvx150 => "VVX150",
+            ModelId::Vvx201 => "VVX201",
+            ModelId::Vvx300 => "VVX300",
+            ModelId::Vvx400 => "VVX400",
+            ModelId::Vvx250 => "VVX250",
+            ModelId::Vvx350 => "VVX350",
+            ModelId::Vvx450 => "VVX450",
+            ModelId::Vvx500 => "VVX500",
+            ModelId::Vvx600 => "VVX600",
         }
     }
 
-    pub fn is_edge_b(self) -> bool {
-        self == ModelId::B30
+    /// A 132x64 display, one bit a pixel.
+    pub fn is_mono(self) -> bool {
+        matches!(self, ModelId::B30 | ModelId::Vvx150 | ModelId::Vvx201)
     }
 }
 
@@ -117,6 +149,9 @@ pub struct Key {
     /// The top and bottom edges bow outward by this much at the middle (the
     /// dial keys).
     pub arch: f64,
+    /// Outline, in place of the box (the VVX's triangles); (cx, cy) then
+    /// places the legend.
+    pub outline: Option<Vec<P2>>,
 }
 
 pub struct NewParts {
@@ -189,16 +224,191 @@ pub struct EdgeBParts {
     pub grille: Vec<P2>,
 }
 
+/// What `assets/vvx-front-panels.json` leaves out, from the RE notes: the
+/// colors that phones.ts's `vvxTrims` gives, and the side profile.
+#[derive(Clone, Copy)]
+pub struct VvxStyle {
+    pub body: &'static str,
+    /// The side rails' and the display panel's colors, where they differ
+    /// from the body's.
+    pub rails: Option<&'static str>,
+    pub panel: Option<&'static str>,
+    /// Gray rims around the keys, and grooves from the line keys to the
+    /// display panel.
+    pub rims: bool,
+    pub grooves: bool,
+    /// The face slab's thickness (millimeters).
+    pub thick: f64,
+    /// The face's angle from the desk on the stand.
+    pub tilt_deg: f64,
+    /// A straight bar, not a banana.
+    pub bar_handset: bool,
+}
+
+/// A lamp of a key's own, dark: a dot (center and radius), a lens in the
+/// key's cap (x, y, w, h), or a ring around the key (outer and inner
+/// outlines, with as many points).
+pub enum VvxLamp {
+    Dot([f64; 3]),
+    Lens([f64; 4]),
+    Ring(Vec<P2>, Vec<P2>),
+}
+
+pub struct VvxParts {
+    pub style: VvxStyle,
+    /// The console's box (x0, y0, x1, y1), and on the bowed body the radii
+    /// of the top and bottom edges' arcs.
+    pub console: [f64; 4],
+    pub arcs: Option<P2>,
+    /// The side rails: x, y, w, h.
+    pub rails: Vec<[f64; 4]>,
+    /// The parting lines' inset from the console's sides.
+    pub parting: Option<f64>,
+    /// The cradle and the parts in the cradle: x, y, w, h.  `hook` is the
+    /// hook housing, a block, or (`hook_pocket`) a pocket open at the top
+    /// edge.
+    pub cradle: [f64; 4],
+    pub hook: [f64; 4],
+    pub hook_pocket: bool,
+    pub hookswitch: [f64; 4],
+    pub tab: Option<[f64; 4]>,
+    pub cup: [f64; 4],
+    /// The display panel: raised around the display, or a strip down to
+    /// the display.
+    pub display_panel: Option<[f64; 4]>,
+    /// The VVX 500's and 600's center column: the column, the logo band,
+    /// and the keypad panel.
+    pub center_panel: Option<[[f64; 4]; 3]>,
+    /// The keypad panel of the VVX 150, 250, 350, and 450: the panel, the
+    /// navigation ring's well, the bar under Back and Home, and the box
+    /// whose diagonal the mute groove follows.
+    pub keypad_panel: Option<[[f64; 4]; 4]>,
+    pub window: [f64; 4],
+    pub glass: Option<[f64; 4]>,
+    pub grille: [f64; 4],
+    /// The grille's round holes, center and radius; none for a grille of
+    /// slots.
+    pub holes: Vec<[f64; 3]>,
+    pub mwi: [f64; 4],
+    /// The navigation ring: center, Select's radius, and the ring's
+    /// radius; and whether the ring splits on the diagonals.
+    pub nav: Option<[f64; 4]>,
+    pub nav_x: bool,
+    /// The volume rocker: x, y, w, h.
+    pub rocker: Option<[f64; 4]>,
+    pub lamps: Vec<VvxLamp>,
+    /// Outlines under the keys: dark wells, and rims (light on a rail).
+    pub wells: Vec<Vec<P2>>,
+    pub rims: Vec<(Vec<P2>, bool)>,
+}
+
+impl VvxParts {
+    /// The console's top edge at `x`.
+    pub fn top(&self, x: f64) -> f64 {
+        let [x0, y0, x1, _] = self.console;
+        let Some((r, _)) = self.arcs else { return y0 };
+        let m = (x0 + x1) / 2.0;
+        y0 + r - (r * r - (x - m).powi(2)).sqrt()
+    }
+
+    /// The console's bottom edge at `x`.
+    pub fn bottom(&self, x: f64) -> f64 {
+        let [x0, _, x1, y1] = self.console;
+        let Some((_, r)) = self.arcs else { return y1 };
+        let m = (x0 + x1) / 2.0;
+        y1 - r + (r * r - (x - m).powi(2)).sqrt()
+    }
+
+    /// The bowed console's outline: straight sides, the arcs, and rounded
+    /// corners of radius `rc`.
+    pub fn outline(&self, rc: f64) -> Vec<P2> {
+        let [x0, _, x1, _] = self.console;
+        let n = 48;
+        let mut pts = Vec::new();
+        let corner = |pts: &mut Vec<P2>, from: P2, at: P2, to: P2| {
+            pts.push(from);
+            pts.extend(quad(from, at, to, 6));
+        };
+        corner(
+            &mut pts,
+            (x0, self.top(x0) + rc),
+            (x0, self.top(x0)),
+            (x0 + rc, self.top(x0 + rc)),
+        );
+        pts.extend((1..n).map(|i| {
+            let x = x0 + rc + (x1 - x0 - 2.0 * rc) * i as f64 / n as f64;
+            (x, self.top(x))
+        }));
+        corner(
+            &mut pts,
+            (x1 - rc, self.top(x1 - rc)),
+            (x1, self.top(x1)),
+            (x1, self.top(x1) + rc),
+        );
+        corner(
+            &mut pts,
+            (x1, self.bottom(x1) - rc),
+            (x1, self.bottom(x1)),
+            (x1 - rc, self.bottom(x1 - rc)),
+        );
+        pts.extend((1..n).map(|i| {
+            let x = x1 - rc - (x1 - x0 - 2.0 * rc) * i as f64 / n as f64;
+            (x, self.bottom(x))
+        }));
+        corner(
+            &mut pts,
+            (x0 + rc, self.bottom(x0 + rc)),
+            (x0, self.bottom(x0)),
+            (x0, self.bottom(x0) - rc),
+        );
+        pts
+    }
+
+    /// A band across the console from the top edge down to `y1`, its
+    /// lower corners rounded by `r`; on the rectangular body a corner at
+    /// the body's corner follows the body's, of radius `rc`.
+    pub fn band(&self, x0: f64, x1: f64, y1: f64, r: f64, rc: f64) -> Vec<P2> {
+        let [_, y0, cx1, _] = self.console;
+        if self.arcs.is_none() {
+            let at = |x: f64| if (x - cx1).abs() < rc { rc } else { 0.0 };
+            return geom::rrect(x0, y0, x1 - x0, y1 - y0, [at(x0), at(x1), r, r], 6);
+        }
+        let mut pts: Vec<P2> = (0..=32)
+            .map(|i| {
+                let x = x0 + (x1 - x0) * i as f64 / 32.0;
+                (x, self.top(x))
+            })
+            .collect();
+        pts.push((x1, y1 - r));
+        pts.extend(quad((x1, y1 - r), (x1, y1), (x1 - r, y1), 6));
+        pts.push((x0 + r, y1));
+        pts.extend(quad((x0 + r, y1), (x0, y1), (x0, y1 - r), 6));
+        pts
+    }
+}
+
 pub enum Parts {
     New(NewParts),
     Old(OldParts),
     Touch(TouchParts),
     EdgeB(EdgeBParts),
+    Vvx(Box<VvxParts>),
+}
+
+/// What the display shows the picture on: a color panel, or a gray LCD,
+/// backlit or not.
+#[derive(Clone, Copy)]
+pub enum Lcd {
+    Color,
+    Gray { backlight: bool },
 }
 
 pub struct Panel {
     pub parts: Parts,
     pub unit_mm: f64,
+    /// The face's angle from the desk on the stand.
+    pub tilt_deg: f64,
+    pub lcd: Lcd,
     pub center: P2,
     pub keys: Vec<Key>,
     pub display: [f64; 4],
@@ -229,6 +439,7 @@ impl Panel {
             Parts::New(n) => n.face,
             Parts::Touch(t) => [t.face[0], t.face[1], t.face[2], t.face[3]],
             Parts::EdgeB(e) => [e.face[0], e.face[1], e.face[2], e.face[3]],
+            Parts::Vvx(v) => [v.cradle[0], v.console[1], v.console[2], v.console[3]],
             Parts::Old(o) => {
                 let (lo, hi) = x_range(&o.body);
                 [lo, o.housing_box[1], hi, o.body_bottom]
@@ -316,6 +527,7 @@ fn key<'a>(
         size: None,
         bare: false,
         arch: 0.0,
+        outline: None,
     });
     out.last_mut().unwrap()
 }
@@ -511,6 +723,8 @@ fn new_family(line_keys: usize, rocker: bool) -> Panel {
             nav_disc: [648.0, 514.0, 37.0],
         }),
         unit_mm: NEW_UNIT_MM,
+        tilt_deg: 50.0,
+        lcd: Lcd::Color,
         center: (410.0, 410.0),
         keys,
         display: [312.0, 155.0, 303.0, 303.0 * 272.0 / 480.0],
@@ -1088,6 +1302,8 @@ fn old_family(
             mwi,
         }),
         unit_mm: 0.36,
+        tilt_deg: 50.0,
+        lcd: Lcd::Gray { backlight: true },
         center: ((lo + hi) / 2.0, 410.0),
         keys,
         display: l.display,
@@ -1143,6 +1359,8 @@ fn d80() -> Panel {
             mwi: [862.0, 61.0, 38.0, 6.0],
         }),
         unit_mm: UNIT,
+        tilt_deg: 50.0,
+        lcd: Lcd::Color,
         center: (500.0, 500.0),
         keys: Vec::new(),
         display: [672.0 - dw / 2.0, 501.0 - dh / 2.0, dw, dh],
@@ -1372,6 +1590,8 @@ fn edge_b() -> Panel {
             grille,
         }),
         unit_mm: 0.166,
+        tilt_deg: 50.0,
+        lcd: Lcd::Gray { backlight: true },
         center: (629.0, 712.5),
         keys,
         display,
@@ -1382,6 +1602,427 @@ fn edge_b() -> Panel {
         bars: Vec::new(),
         bar_splits: Vec::new(),
         lines: Vec::new(),
+    }
+}
+
+// ------------------------------------------------------------------- VVX
+
+/// Panel units per millimeter, as in phones.ts.
+const VVX_UNITS_PER_MM: f64 = 4.0;
+
+const VVX_CHARCOAL: &str = "#2e2f33";
+const VVX_BLACK: &str = "#1f2023";
+const VVX_SILVER: &str = "#a9adb2";
+
+/// The style of the entry `name` of `layout`.  The angles are the stands'
+/// lowest but on the VVX 300 to 600, whose stand has three slots: the
+/// middle slot's.
+fn vvx_style(name: &str, layout: &str) -> VvxStyle {
+    let bowed = VvxStyle {
+        body: VVX_CHARCOAL,
+        rails: None,
+        panel: None,
+        rims: true,
+        grooves: true,
+        thick: 25.0,
+        tilt_deg: 40.7,
+        bar_handset: false,
+    };
+    let x50 = VvxStyle {
+        body: VVX_BLACK,
+        rims: false,
+        grooves: false,
+        thick: 21.0,
+        tilt_deg: 44.0,
+        bar_handset: true,
+        ..bowed
+    };
+    let vvx101 = VvxStyle {
+        body: VVX_BLACK,
+        grooves: false,
+        thick: 22.0,
+        tilt_deg: 50.0,
+        ..bowed
+    };
+    match (name, layout) {
+        ("vvx201", _) => VvxStyle {
+            panel: Some(VVX_SILVER),
+            ..vvx101
+        },
+        (_, "vvx101") => vvx101,
+        (_, "vvx300") => bowed,
+        (_, "vvx400") => VvxStyle {
+            rails: Some(VVX_SILVER),
+            ..bowed
+        },
+        (_, "vvx500" | "vvx600") => VvxStyle {
+            body: VVX_BLACK,
+            rails: Some(VVX_SILVER),
+            rims: false,
+            grooves: false,
+            thick: 27.0,
+            ..bowed
+        },
+        (_, "vvx350" | "vvx450") => x50,
+        (_, "vvx250") => VvxStyle {
+            tilt_deg: 41.0,
+            ..x50
+        },
+        (_, "vvx150") => VvxStyle {
+            thick: 20.0,
+            tilt_deg: 41.0,
+            ..x50
+        },
+        _ => panic!("no style for the VVX layout {layout}"),
+    }
+}
+
+/// Each icon of the JSON as a legend icon, and the icon's size in
+/// millimeters.
+fn vvx_icon(icon: &str) -> (&'static str, f64) {
+    match icon {
+        "home" => ("vvx-home", 6.0),
+        "chevron-up" => ("vvx-up", 3.4),
+        "chevron-down" => ("vvx-down", 3.4),
+        "chevron-left" => ("vvx-left", 3.4),
+        "chevron-right" => ("vvx-right", 3.4),
+        "dot" => ("vvx-dot", 2.2),
+        "square" => ("vvx-square", 4.4),
+        "transfer" => ("vvx-xfer", 6.6),
+        "envelope" => ("vvx-msgs", 6.0),
+        "hold" => ("vvx-hold", 6.6),
+        "headset" => ("vvx-headset", 5.0),
+        "speaker" => ("vvx-speaker", 5.0),
+        "mic-slash" => ("vvx-mute", 6.4),
+        _ => panic!("no VVX icon {icon}"),
+    }
+}
+
+/// A convex polygon with its corners rounded by `r`, each corner in `n`
+/// steps.
+fn rounded_polygon(pts: &[P2], r: f64, n: usize) -> Vec<P2> {
+    let m = pts.len();
+    let mut out = Vec::new();
+    for i in 0..m {
+        let (p, v, q) = (pts[(i + m - 1) % m], pts[i], pts[(i + 1) % m]);
+        let (lp, lq) = ((p.0 - v.0).hypot(p.1 - v.1), (q.0 - v.0).hypot(q.1 - v.1));
+        let (u, w) = (
+            ((p.0 - v.0) / lp, (p.1 - v.1) / lp),
+            ((q.0 - v.0) / lq, (q.1 - v.1) / lq),
+        );
+        let half = (u.0 * w.0 + u.1 * w.1).clamp(-1.0, 1.0).acos() / 2.0;
+        let t = (r / half.tan()).min(lp / 2.0).min(lq / 2.0);
+        let a = (v.0 + u.0 * t, v.1 + u.1 * t);
+        out.push(a);
+        out.extend(quad(a, v, (v.0 + w.0 * t, v.1 + w.1 * t), n));
+    }
+    out
+}
+
+/// The outline of a key of `shape` in the box (x, y, w, h), with corner
+/// radius `r`, grown by `g`; outlines of one shape have as many points.  A
+/// triangle has its right angle at the bottom right.
+fn vvx_outline(shape: &str, [x, y, w, h]: [f64; 4], r: f64, g: f64) -> Vec<P2> {
+    match shape {
+        "circle" => geom::circle(x + w / 2.0, y + h / 2.0, w / 2.0 + g, 32),
+        "triangle" => {
+            let l = w.hypot(h);
+            rounded_polygon(
+                &[
+                    (x + w + g, y + h - ((w + g) * h + g * l) / w),
+                    (x + w + g, y + h + g),
+                    (x - (g * l + g * w) / h, y + h + g),
+                ],
+                r + g,
+                6,
+            )
+        }
+        _ => {
+            let r = (r + g)
+                .min(h / 2.0 + g - 0.01)
+                .min(w / 2.0 + g - 0.01)
+                .max(0.01);
+            geom::rrect(x - g, y - g, w + 2.0 * g, h + 2.0 * g, [r; 4], 5)
+        }
+    }
+}
+
+/// The panel of the entry `name` of `assets/vvx-front-panels.json`, whose
+/// millimeters are scaled to `VVX_UNITS_PER_MM`.
+fn vvx(name: &str) -> Panel {
+    let all: serde_json::Value =
+        serde_json::from_str(include_str!("../../../assets/vvx-front-panels.json"))
+            .expect("the front panels' JSON");
+    let d = &all[name];
+    let style = vvx_style(name, d["layout"].as_str().expect("a layout"));
+    let s = VVX_UNITS_PER_MM;
+    let num = |v: &serde_json::Value| v.as_f64().expect("a number") * s;
+    let rect = |v: &serde_json::Value| -> [f64; 4] {
+        let a = v.as_array().expect("a rect");
+        [num(&a[0]), num(&a[1]), num(&a[2]), num(&a[3])]
+    };
+    let opt = |v: &serde_json::Value| (!v.is_null()).then(|| rect(v));
+    let body = &d["body"];
+    let con = &body["console"];
+    let [cx, cy, cw, ch] = rect(&con["rect"]);
+    let cradle = &body["cradle"];
+    let rails: Vec<[f64; 4]> = con["side_rails"]
+        .as_array()
+        .map(|a| a.iter().map(rect).collect())
+        .unwrap_or_default();
+    let on_rail = |x: f64| rails.iter().any(|&[rx, _, rw, _]| rx <= x && x <= rx + rw);
+
+    let keys_json = d["keys"].as_array().expect("the keys");
+    let select = keys_json
+        .iter()
+        .find(|k| k["id"] == "select")
+        .map(|k| rect(&k["rect"]));
+    let nav = select.map(|[x, y, w, _]| {
+        let (scx, scy) = (x + w / 2.0, y + w / 2.0);
+        let ring = keys_json
+            .iter()
+            .filter(|k| k["id"].as_str().is_some_and(|id| id.starts_with("nav_")))
+            .map(|k| {
+                let [x, y, w, h] = rect(&k["rect"]);
+                (scy - y).max(y + h - scy).max(scx - x).max(x + w - scx)
+            })
+            .fold(0.0, f64::max);
+        [scx, scy, w / 2.0, ring]
+    });
+
+    let mut keys = Vec::new();
+    let mut lamps = Vec::new();
+    let mut wells = Vec::new();
+    let mut rims = Vec::new();
+    let mut nav_x = false;
+    for k in keys_json {
+        let id = k["id"].as_str().expect("a key's id");
+        let b @ [x, y, w, h] = rect(&k["rect"]);
+        let shape = k["shape"].as_str().expect("a key's shape");
+        let r = if shape == "circle" {
+            w / 2.0
+        } else {
+            k["corner_radius"].as_f64().unwrap_or(0.0) * s
+        };
+        let bare = matches!(shape, "ring-quarter" | "ring-quarter-x" | "rocker-half");
+        nav_x |= shape == "ring-quarter-x";
+        let triangle = shape == "triangle";
+        // A triangle's legend sits toward the right angle.
+        let (lx, ly) = if triangle {
+            (x + w * 0.68, y + h * 0.68)
+        } else {
+            (x + w / 2.0, y + h / 2.0)
+        };
+        let key = key(&mut keys, id, lx, ly, w, h, r, Fill::Black);
+        if triangle {
+            key.outline = Some(vvx_outline(shape, b, r, 0.0));
+        }
+        if let Some(icon) = k["icon"].as_str() {
+            let (name, size) = vvx_icon(icon);
+            let ink = if shape == "ring-quarter" {
+                "#8a8d92"
+            } else if matches!(id, "headset" | "speaker" | "mute") {
+                "#c3c6ca"
+            } else {
+                WHITE
+            };
+            // A chevron on a key of its own (Back) is larger than on the
+            // ring.
+            let mm = if bare || triangle {
+                size
+            } else if icon.starts_with("chevron") {
+                5.4
+            } else {
+                size
+            };
+            let size = if bare || triangle {
+                mm * s
+            } else {
+                (mm * s).min(0.62 * w.min(h))
+            };
+            key.legend(ink, Legend::Icon(name), size);
+        } else if let Some(label) = k["label"].as_str() {
+            match label {
+                "-" => key.legend(WHITE, Legend::Icon("minus"), 2.6 * s),
+                "+" => key.legend(WHITE, Legend::Icon("plus"), 2.6 * s),
+                _ => {
+                    let d = DIGITS.iter().find(|&&d| d == label).expect("a dial key");
+                    key.legend(WHITE, dial_legend(d, true), 3.4 * s)
+                }
+            };
+        }
+        if bare {
+            key.bare();
+        }
+        let led = &k["led"];
+        match led["where"].as_str() {
+            Some("dot") => {
+                let [lx, ly, lw, _] = rect(&led["rect"]);
+                lamps.push(VvxLamp::Dot([lx + lw / 2.0, ly + lw / 2.0, lw / 2.0]));
+            }
+            Some("lens") => lamps.push(VvxLamp::Lens(rect(&led["rect"]))),
+            Some("ring") => lamps.push(VvxLamp::Ring(
+                vvx_outline(shape, b, r, 1.3 * s),
+                vvx_outline(shape, b, r, 0.3 * s),
+            )),
+            _ => {}
+        }
+        if let Some(well) = opt(&k["well"]) {
+            wells.push(vvx_outline(shape, well, r, 0.0));
+        } else if !bare && led["where"] != "ring" && (style.rims || on_rail(lx)) {
+            rims.push((vvx_outline(shape, b, r, 0.5 * s), on_rail(lx)));
+        }
+    }
+    let rocker = {
+        let vol: Vec<&Key> = keys
+            .iter()
+            .filter(|k| k.id == "vol_down" || k.id == "vol_up")
+            .collect();
+        (vol.len() == 2).then(|| {
+            let x0 = vol
+                .iter()
+                .map(|k| k.cx - k.w / 2.0)
+                .fold(f64::MAX, f64::min);
+            let x1 = vol
+                .iter()
+                .map(|k| k.cx + k.w / 2.0)
+                .fold(f64::MIN, f64::max);
+            let y0 = vol
+                .iter()
+                .map(|k| k.cy - k.h / 2.0)
+                .fold(f64::MAX, f64::min);
+            let y1 = vol
+                .iter()
+                .map(|k| k.cy + k.h / 2.0)
+                .fold(f64::MIN, f64::max);
+            [x0, y0, x1 - x0, y1 - y0]
+        })
+    };
+
+    let grille = &d["speaker_grille"];
+    let holes = if grille["holes"].is_null() {
+        Vec::new()
+    } else {
+        // Every other row shifted half a column, and one hole short.
+        let g = &grille["holes"];
+        let pair = |v: &serde_json::Value| (num(&v[0]), num(&v[1]));
+        let ((x0, y0), (px, py)) = (pair(&g["first"]), pair(&g["pitch"]));
+        let cols = g["columns"].as_u64().expect("columns") as usize;
+        let rows = g["rows"].as_u64().expect("rows") as usize;
+        let stagger = g["stagger"].as_bool().unwrap_or(false);
+        let r = num(&g["diameter"]) / 2.0;
+        (0..rows)
+            .flat_map(|row| {
+                let shift = stagger && row % 2 == 1;
+                let n = cols - shift as usize;
+                (0..n).map(move |col| {
+                    let half = if shift { 0.5 } else { 0.0 };
+                    [x0 + (col as f64 + half) * px, y0 + row as f64 * py, r]
+                })
+            })
+            .collect()
+    };
+    let center = &body["center_panel"];
+    let keypad = &body["keypad_panel"];
+    let display = &d["display"];
+    let parts = VvxParts {
+        style,
+        console: [cx, cy, cx + cw, cy + ch],
+        arcs: (!con["top_radius"].is_null())
+            .then(|| (num(&con["top_radius"]), num(&con["bottom_radius"]))),
+        rails,
+        parting: con["parting_inset"].as_f64().map(|v| v * s),
+        cradle: rect(&cradle["rect"]),
+        hook: opt(&cradle["hook_housing"])
+            .or_else(|| opt(&cradle["hook_pocket"]))
+            .expect("a hook housing or pocket"),
+        hook_pocket: !cradle["hook_pocket"].is_null(),
+        hookswitch: rect(&cradle["hookswitch"]),
+        tab: opt(&cradle["tab"]),
+        cup: rect(&cradle["cup"]),
+        display_panel: opt(&body["display_panel"]),
+        center_panel: (!center.is_null()).then(|| {
+            [
+                rect(&center["rect"]),
+                rect(&center["logo_band"]),
+                rect(&center["keypad_panel"]),
+            ]
+        }),
+        keypad_panel: (!keypad.is_null()).then(|| {
+            [
+                rect(&keypad["rect"]),
+                rect(&keypad["nav_well"]),
+                rect(&keypad["nav_bar"]),
+                rect(&keypad["mute_groove"]),
+            ]
+        }),
+        window: rect(&display["window"]),
+        glass: opt(&display["glass"]),
+        grille: rect(&grille["rect"]),
+        holes,
+        mwi: rect(&d["mwi"]["rect"]),
+        nav,
+        nav_x,
+        rocker,
+        lamps,
+        wells,
+        rims,
+    };
+    // Printed leaders from the line keys to the window, or grooves from
+    // the line keys to the display panel.
+    let lines = match (body["leaders"].as_array(), parts.display_panel) {
+        (Some(leaders), _) => leaders
+            .iter()
+            .map(|l| {
+                let [x, y, w, h] = rect(l);
+                if w > h {
+                    [x, y + h / 2.0, x + w, y + h / 2.0]
+                } else {
+                    [x + w / 2.0, y, x + w / 2.0, y + h]
+                }
+            })
+            .collect(),
+        (None, Some([px, _, pw, _])) if style.grooves => keys
+            .iter()
+            .filter(|k| k.id.starts_with("line"))
+            .map(|k| {
+                if k.cx < px {
+                    [k.cx + k.w / 2.0, k.cy, px, k.cy]
+                } else {
+                    [px + pw, k.cy, k.cx - k.w / 2.0, k.cy]
+                }
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    let [wx, wy, ww, wh] = parts.cradle;
+    let [resx, resy] = [0, 1].map(|i| display["resolution"][i].as_f64().expect("a resolution"));
+    // Without the active area, the picture fills the window's width.
+    let active = opt(&display["active"]).unwrap_or_else(|| {
+        let [x, y, w, h] = parts.window;
+        let ph = w * resy / resx;
+        [x, y + (h - ph) / 2.0, w, ph]
+    });
+    Panel {
+        unit_mm: 1.0 / s,
+        tilt_deg: style.tilt_deg,
+        lcd: match display["kind"].as_str() {
+            Some("grayscale") => Lcd::Gray {
+                backlight: display["backlight"].as_bool().unwrap_or(true),
+            },
+            _ => Lcd::Color,
+        },
+        center: (num(&body["width"]) / 2.0, ch / 2.0),
+        keys,
+        display: active,
+        side: None,
+        wing: [wx, wy, wx + ww, wy + wh],
+        cups: Vec::new(),
+        handset: rect(&d["handset"]["rect"]),
+        bars: Vec::new(),
+        bar_splits: Vec::new(),
+        lines,
+        parts: Parts::Vvx(Box::new(parts)),
     }
 }
 
@@ -1405,5 +2046,14 @@ pub fn panel(model: ModelId) -> Panel {
         ),
         ModelId::D80 => d80(),
         ModelId::B30 => edge_b(),
+        ModelId::Vvx150 => vvx("vvx150"),
+        ModelId::Vvx201 => vvx("vvx201"),
+        ModelId::Vvx300 => vvx("vvx300"),
+        ModelId::Vvx400 => vvx("vvx400"),
+        ModelId::Vvx250 => vvx("vvx250"),
+        ModelId::Vvx350 => vvx("vvx350"),
+        ModelId::Vvx450 => vvx("vvx450"),
+        ModelId::Vvx500 => vvx("vvx500"),
+        ModelId::Vvx600 => vvx("vvx600"),
     }
 }

@@ -5,16 +5,17 @@
 //! dimensions chosen by eye.  No maker's name or mark is modeled.
 //!
 //! Lengths are millimeters.  The model's frame is the face's: x across the
-//! face, y up the face, z out of the face.  The face leans back by `TILT`
-//! from the desk; `to_world` turns the model's frame into the world's (x
-//! across, y toward the back, z up).
+//! face, y up the face, z out of the face.  The face leans back from the
+//! desk by the panel's `tilt_deg`; `Tilt::world` turns the model's frame
+//! into the world's (x across, y toward the back, z up).
 
 use crate::geom::{self, Mesh, P2, V3, v3};
 use crate::model::{Material, Model, mat, srgb};
-use crate::panel::{Fill, Key, NEW_FACE, NEW_UNIT_MM, Panel, Parts};
+use crate::panel::{Fill, Key, Lcd, NEW_FACE, NEW_UNIT_MM, Panel, Parts};
 use std::f64::consts::PI;
 
-pub const TILT_DEG: f64 = 50.0;
+mod vvx;
+
 /// The old family's base plate's thickness.
 const TRAY_T: f64 = 7.0;
 const BODY_T: f64 = 24.0;
@@ -126,6 +127,7 @@ pub struct Textures {
 
 struct Builder<'a> {
     p: &'a Panel,
+    t: Tilt,
     k: f64,
     cx: f64,
     cy: f64,
@@ -134,20 +136,39 @@ struct Builder<'a> {
     parts: Vec<(usize, Mesh)>,
 }
 
-fn to_world(v: V3) -> V3 {
-    let (s, c) = TILT_DEG.to_radians().sin_cos();
-    v3(v.x, v.y * c - v.z * s, v.y * s + v.z * c)
+/// The face's lean: the angle between the face and the desk.
+#[derive(Clone, Copy)]
+struct Tilt {
+    sin: f64,
+    cos: f64,
 }
 
-/// World millimeters, or a world direction, in the model's frame.
-fn to_model(w: V3) -> V3 {
-    let (y, z) = to_local(w.y, w.z);
-    v3(w.x, y, z)
-}
+impl Tilt {
+    fn new(degrees: f64) -> Tilt {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        Tilt { sin, cos }
+    }
 
-fn to_local(wy: f64, wz: f64) -> P2 {
-    let (s, c) = TILT_DEG.to_radians().sin_cos();
-    (wy * c + wz * s, -wy * s + wz * c)
+    fn world(self, v: V3) -> V3 {
+        v3(
+            v.x,
+            v.y * self.cos - v.z * self.sin,
+            v.y * self.sin + v.z * self.cos,
+        )
+    }
+
+    /// World millimeters, or a world direction, in the model's frame.
+    fn model(self, w: V3) -> V3 {
+        let (y, z) = self.local(w.y, w.z);
+        v3(w.x, y, z)
+    }
+
+    fn local(self, wy: f64, wz: f64) -> P2 {
+        (
+            wy * self.cos + wz * self.sin,
+            -wy * self.sin + wz * self.cos,
+        )
+    }
 }
 
 fn smoothstep(a: f64, b: f64, t: f64) -> f64 {
@@ -607,8 +628,8 @@ impl Builder<'_> {
     /// along the world's y, `wide` across, `high` up.
     #[allow(clippy::too_many_arguments)]
     fn pad(&mut self, m: usize, at: V3, desk_z: f64, long: f64, wide: f64, high: f64) {
-        let along = to_model(v3(0.0, 1.0, 0.0));
-        let c = to_model(v3(at.x, at.y, desk_z + high / 2.0));
+        let along = self.t.model(v3(0.0, 1.0, 0.0));
+        let c = self.t.model(v3(at.x, at.y, desk_z + high / 2.0));
         self.bar(
             m,
             c - along * (long / 2.0),
@@ -694,13 +715,13 @@ impl Builder<'_> {
         // The back plate: from the ridge down to the desk behind, at 40
         // degrees from the desk.  Drawn in the plate's own frame: x across,
         // y from the desk's rail up to the ridge, z through the sheet.
-        let top = to_world(v3(cx, ry, rz));
+        let top = self.t.world(v3(cx, ry, rz));
         let bottom = v3(
             top.x,
             top.y + (top.z - desk_z - T / 2.0) / 40f64.to_radians().tan(),
             desk_z + T / 2.0,
         );
-        let (top_m, bottom_m) = (to_model(top), to_model(bottom));
+        let (top_m, bottom_m) = (self.t.model(top), self.t.model(bottom));
         let length = (top_m - bottom_m).length();
         let (u, v) = (v3(1.0, 0.0, 0.0), (top_m - bottom_m).normalized());
         let n = u.cross(v);
@@ -718,7 +739,7 @@ impl Builder<'_> {
         // The rubber feet, at both ends of each rail.
         for sx in [-1.0, 1.0] {
             let x = cx + sx * (half - BAR / 2.0);
-            let front = to_world(v3(x, y0 + 2.0, -BODY_T - T * 0.5));
+            let front = self.t.world(v3(x, y0 + 2.0, -BODY_T - T * 0.5));
             self.pad(
                 m_pad,
                 front + v3(0.0, 6.0, 0.0),
@@ -772,13 +793,13 @@ impl Builder<'_> {
         self.frame(m, a, v3(fw, 0.0, 0.0), v3(0.0, yt - yb, 0.0), BAR, THICK);
         // The back frame: from the ridge down to the base, at 65 degrees
         // from the base.
-        let ridge = to_world(v3(cx - fw / 2.0, yt - BAR / 2.0, zf));
+        let ridge = self.t.world(v3(cx - fw / 2.0, yt - BAR / 2.0, zf));
         let foot = v3(
             ridge.x,
             ridge.y + (ridge.z - top) / 65f64.to_radians().tan(),
             top + THICK / 2.0,
         );
-        let (rm, fm) = (to_model(ridge), to_model(foot));
+        let (rm, fm) = (self.t.model(ridge), self.t.model(foot));
         self.frame(m, fm, v3(fw, 0.0, 0.0), rm - fm, BAR, THICK);
         // The ridge: a round along the top, where the frames meet.
         let fold = geom::prism(
@@ -795,11 +816,14 @@ impl Builder<'_> {
         // frame's foot.  The body's lower edge bows up toward the corners;
         // the base starts far enough back that the body still hides the
         // base under the raised corners.
-        let edge = to_world(v3(cx, y0, -BODY_T));
+        let edge = self.t.world(v3(cx, y0, -BODY_T));
         let half = 0.32 * w;
         let (front, back) = (edge.y + 18.0, foot.y + 26.0);
         let outline = geom::rrect(cx - half, front, 2.0 * half, back - front, [18.0; 4], 8);
-        self.add(m, geom::prism(&outline, desk_z, top, 2.0, 3).map(to_model));
+        self.add(
+            m,
+            geom::prism(&outline, desk_z, top, 2.0, 3).map(|p| self.t.model(p)),
+        );
     }
 
     /// The share of the way down the Edge B series' face at the model's `y`.
@@ -817,7 +841,7 @@ impl Builder<'_> {
             unreachable!()
         };
         let y = self.fy(e.face[1] + t * (e.face[3] - e.face[1]));
-        to_world(v3(0.0, y, -edge_b_depth(t)))
+        self.t.world(v3(0.0, y, -edge_b_depth(t)))
     }
 
     /// The Edge B series' body behind `front`: sections across the body,
@@ -1153,8 +1177,7 @@ impl Builder<'_> {
                 * (1.0 - smoothstep(895.0, 1005.0, u))
         };
         let (rings, arc) = (120usize, 6usize);
-        let mut mesh = Mesh::default();
-        let mut ends = Vec::new();
+        let mut sections = Vec::with_capacity(rings + 1);
         let mut mouth_mid = 0.0;
         for i in 0..=rings {
             let u = hy + hh * i as f64 / rings as f64;
@@ -1178,28 +1201,35 @@ impl Builder<'_> {
             }
             let rt = 7.0f64.min(half).min((zt - zb) / 2.0);
             let rb = 2.5f64.min(half).min((zt - zb) / 2.0);
-            let y = self.fy(u);
-            let mut ring = Vec::with_capacity(4 * (arc + 1));
-            for (ccx, ccz, r, a0) in [
-                (half - rt, zt - rt, rt, 0.0),
-                (-half + rt, zt - rt, rt, 90.0),
-                (-half + rb, zb + rb, rb, 180.0),
-                (half - rb, zb + rb, rb, 270.0),
-            ] {
-                for j in 0..=arc {
-                    let a = (a0 + 90.0 * j as f64 / arc as f64).to_radians();
-                    ring.push(v3(cx + ccx + r * a.cos(), y, ccz + r * a.sin()));
-                }
-            }
-            if i == 0 || i == rings {
-                ends.push(ring.clone());
-            }
-            for p in ring {
+            sections.push(section(cx, self.fy(u), half, zb, zt, rt, rb, arc));
+        }
+        self.loft(m_handset, &sections);
+        // The cord's jack opens in the middle of the mouthpiece end.
+        let y_bot = self.fy(hy + hh);
+        let mut hole = Mesh::default();
+        let n = v3(0.0, -1.0, 0.0);
+        let y = y_bot - 0.02;
+        let (hw2, hh2) = (11.0 / 2.0, 5.0 / 2.0);
+        let a = hole.vertex(v3(cx - hw2, y, mouth_mid - hh2), n);
+        let b = hole.vertex(v3(cx + hw2, y, mouth_mid - hh2), n);
+        let c = hole.vertex(v3(cx + hw2, y, mouth_mid + hh2), n);
+        let d = hole.vertex(v3(cx - hw2, y, mouth_mid + hh2), n);
+        hole.quad(a, b, c, d);
+        self.add(m_cup, hole);
+        v3(cx, y_bot + 2.0, mouth_mid)
+    }
+
+    /// A closed tube through `rings` (each the same count of points, in
+    /// order around), with flat ends.
+    fn loft(&mut self, m: usize, rings: &[Vec<V3>]) {
+        let around = rings[0].len();
+        let mut mesh = Mesh::default();
+        for ring in rings {
+            for &p in ring {
                 mesh.vertex(p, v3(0.0, 0.0, 0.0));
             }
         }
-        let around = 4 * (arc + 1);
-        for i in 0..rings {
+        for i in 0..rings.len() - 1 {
             for j in 0..around {
                 let k = (j + 1) % around;
                 let (a, b, c, d) = (
@@ -1222,7 +1252,10 @@ impl Builder<'_> {
                 *n = -*n;
             }
         }
-        for (ring, dir) in ends.iter().zip([1.0, -1.0]) {
+        for (ring, dir) in [&rings[0], &rings[rings.len() - 1]]
+            .into_iter()
+            .zip([1.0, -1.0])
+        {
             let normal = v3(0.0, dir, 0.0);
             let centre = ring.iter().fold(V3::default(), |a, &p| a + p) * (1.0 / ring.len() as f64);
             let c = mesh.vertex(centre, normal);
@@ -1241,20 +1274,7 @@ impl Builder<'_> {
                 }
             }
         }
-        self.add(m_handset, mesh);
-        // The cord's jack opens in the middle of the mouthpiece end.
-        let y_bot = self.fy(hy + hh);
-        let mut hole = Mesh::default();
-        let n = v3(0.0, -1.0, 0.0);
-        let y = y_bot - 0.02;
-        let (hw2, hh2) = (11.0 / 2.0, 5.0 / 2.0);
-        let a = hole.vertex(v3(cx - hw2, y, mouth_mid - hh2), n);
-        let b = hole.vertex(v3(cx + hw2, y, mouth_mid - hh2), n);
-        let c = hole.vertex(v3(cx + hw2, y, mouth_mid + hh2), n);
-        let d = hole.vertex(v3(cx - hw2, y, mouth_mid + hh2), n);
-        hole.quad(a, b, c, d);
-        self.add(m_cup, hole);
-        v3(cx, y_bot + 2.0, mouth_mid)
+        self.add(m, mesh);
     }
 
     /// The Edge B series' feet: two rubber pads on the back along the
@@ -1277,7 +1297,7 @@ impl Builder<'_> {
                 2,
             );
             for p in &pad.pos {
-                desk_z = desk_z.min(to_world(*p).z);
+                desk_z = desk_z.min(self.t.world(*p).z);
             }
             self.add(m_pad, pad);
         }
@@ -1292,13 +1312,11 @@ impl Builder<'_> {
     /// desk; the leg is 116 mm wide.
     fn edge_b_stand(&mut self, desk_z: f64, m: usize, m_pad: usize) {
         const WIDE: f64 = 116.0;
-        let foot =
-            self.edge_b_back(1.0) + to_world(v3(0.0, 0.0, edge_b_depth(1.0) - edge_b_depth(0.95)));
-        let into = v3(
-            0.0,
-            -(TILT_DEG.to_radians().sin()),
-            TILT_DEG.to_radians().cos(),
-        );
+        let foot = self.edge_b_back(1.0)
+            + self
+                .t
+                .world(v3(0.0, 0.0, edge_b_depth(1.0) - edge_b_depth(0.95)));
+        let into = v3(0.0, -self.t.sin, self.t.cos);
         let at = |y: f64, z: f64| (foot.y + y, desk_z + z);
         let (top, bot) = (self.edge_b_back(0.40), self.edge_b_back(0.60));
         let (top_in, top_out) = (top + into * 3.0, top - into * 1.0);
@@ -1337,7 +1355,7 @@ impl Builder<'_> {
         ctrl.push((bot_out.y, bot_out.z));
         ctrl.push((bot_in.y, bot_in.z));
         let leg = geom::prism(&ctrl, -WIDE / 2.0, WIDE / 2.0, 2.0, 3)
-            .map(|p| to_model(v3(p.z, p.x, p.y)));
+            .map(|p| self.t.model(v3(p.z, p.x, p.y)));
         self.add(m, leg);
         // The rubber tip.
         let (ty, tz) = at(89.0, 1.2);
@@ -1348,19 +1366,19 @@ impl Builder<'_> {
             0.6,
             2,
         )
-        .map(|p| to_model(v3(p.z, p.x, p.y)));
+        .map(|p| self.t.model(v3(p.z, p.x, p.y)));
         self.add(m_pad, tip);
     }
 
     /// The coiled cord: from the recessed jack in the handset's foot down
     /// to the desk, in a loop around the front left, back along the
-    /// handset, and under the cradle up to the recessed jack in the
-    /// cradle's underside.  The path is one cubic B-spline through control
+    /// handset, and under the cradle up to the recessed jack, which the cord
+    /// leaves along `out` (the model's frame).  The path is one cubic B-spline through control
     /// points given in world millimeters; the wire winds around the path at
     /// the coil's radius, carried along the path without twist, one turn per
     /// CORD_PITCH of path in the coil and not at all in the straight leads
     /// at the ends.  The coil rests on the desk.
-    fn cord(&mut self, mouth: V3, jack: V3, desk_z: f64, m: usize) {
+    fn cord(&mut self, mouth: V3, jack: V3, out: V3, desk_z: f64, m: usize) {
         const WIRE: f64 = 1.0;
         const COIL: f64 = 3.4;
         const PITCH: f64 = 2.75;
@@ -1372,15 +1390,14 @@ impl Builder<'_> {
         const D65_MOUTH_Y: f64 = -70.06;
         let [hx, _, hw, _] = self.p.handset;
         let x0 = self.fx(hx + hw / 2.0);
-        let dy = to_world(mouth).y - D65_MOUTH_Y;
+        let dy = self.t.world(mouth).y - D65_MOUTH_Y;
         let local = |x: f64, y: f64, z: f64| {
-            let (ly, lz) = to_local(y + dy, z);
+            let (ly, lz) = self.t.local(y + dy, z);
             v3(x, ly, lz)
         };
         let up = local(0.0, 0.0, 1.0) - local(0.0, 0.0, 0.0);
         let lo = desk_z + WIRE + 0.12;
         let axis = v3(0.0, -1.0, 0.0);
-        let down = v3(0.0, 0.0, -1.0);
         let mut ctrl = vec![mouth - axis * 6.0, mouth + axis * 1.0, mouth + axis * 8.0];
         for (x, y, dz) in [
             (x0 - 1.0, -80.5, 5.6),
@@ -1400,10 +1417,10 @@ impl Builder<'_> {
             ctrl.push(local(x, y, lo + dz));
         }
         ctrl.extend([
-            jack + down * 30.0,
-            jack + down * 14.0,
-            jack + down * 1.0,
-            jack - down * 6.0,
+            jack + out * 30.0,
+            jack + out * 14.0,
+            jack + out * 1.0,
+            jack - out * 6.0,
         ]);
         let step = PITCH / 32.0;
         let base = by_length(&bspline(&ctrl, 200), step);
@@ -1426,7 +1443,7 @@ impl Builder<'_> {
             .iter()
             .enumerate()
             .map(|(i, &p)| {
-                let h = (to_world(p).z - lo).max(0.0);
+                let h = (self.t.world(p).z - lo).max(0.0);
                 p + up * (offset(i) * (1.0 - smoothstep(0.0, 3.0 * COIL, h)))
             })
             .collect();
@@ -1470,6 +1487,26 @@ impl Builder<'_> {
     }
 }
 
+/// A handset's cross-section at `y`: a box `half` either side of `cx`
+/// from `zb` up to `zt`, its top corners rounded by `rt` and its bottom
+/// corners by `rb`, each in `arc` steps, starting on the right side.
+#[allow(clippy::too_many_arguments)]
+fn section(cx: f64, y: f64, half: f64, zb: f64, zt: f64, rt: f64, rb: f64, arc: usize) -> Vec<V3> {
+    let mut ring = Vec::with_capacity(4 * (arc + 1));
+    for (ccx, ccz, r, a0) in [
+        (half - rt, zt - rt, rt, 0.0),
+        (-half + rt, zt - rt, rt, 90.0),
+        (-half + rb, zb + rb, rb, 180.0),
+        (half - rb, zb + rb, rb, 270.0),
+    ] {
+        for j in 0..=arc {
+            let a = (a0 + 90.0 * j as f64 / arc as f64).to_radians();
+            ring.push(v3(cx + ccx + r * a.cos(), y, ccz + r * a.sin()));
+        }
+    }
+    ring
+}
+
 /// Points along the uniform cubic B-spline of `ctrl`, with each end point
 /// counted three times so that the curve starts and ends on the end points.
 fn bspline(ctrl: &[V3], per: usize) -> Vec<V3> {
@@ -1510,8 +1547,10 @@ fn by_length(pts: &[V3], step: f64) -> Vec<V3> {
 pub fn build(p: &Panel, tex: Textures) -> Model {
     let new = p.is_new();
     let edge = matches!(p.parts, Parts::EdgeB(_));
+    let vvx = matches!(p.parts, Parts::Vvx(_));
     let mut b = Builder {
         p,
+        t: Tilt::new(p.tilt_deg),
         k: p.unit_mm,
         cx: p.center.0,
         cy: p.center.1,
@@ -1525,6 +1564,11 @@ pub fn build(p: &Panel, tex: Textures) -> Model {
         (
             mat("body", srgb("#29292c"), 0.55),
             mat("handset", srgb("#252528"), 0.5),
+        )
+    } else if let Parts::Vvx(v) = &p.parts {
+        (
+            mat("body", srgb(v.style.body), 0.5),
+            mat("handset", srgb("#1f2022"), 0.45),
         )
     } else if new {
         (
@@ -1546,7 +1590,7 @@ pub fn build(p: &Panel, tex: Textures) -> Model {
     let m_tick = b.material(mat("print", [0.16, 0.17, 0.18], 0.6));
     let m_cord = b.material(mat(
         "cord",
-        if new || edge {
+        if new || edge || vvx {
             [0.02, 0.02, 0.022]
         } else {
             srgb("#2c2f33")
@@ -1833,6 +1877,18 @@ pub fn build(p: &Panel, tex: Textures) -> Model {
             }
             (top, bottom, left, right) = (y0, y1, x0, x1);
         }
+        Parts::Vvx(v) => {
+            // A gray display is a backlit LCD, less bright than the color
+            // panel, or an LCD without a backlight.
+            let strength = match p.lcd {
+                Lcd::Color => 1.0,
+                Lcd::Gray { backlight: true } => 0.85,
+                Lcd::Gray { backlight: false } => 0.3,
+            };
+            let m_screen = screen(&mut b, "screen", tex.screen.clone(), strength);
+            b.vvx_face(v, m_screen, m_body, m_key, m_cup, m_tick, m_gloss);
+            (top, bottom, left, right) = (v.console[1], v.console[3], v.cradle[0], v.console[2]);
+        }
         Parts::Old(o) => {
             let pts = b.face(&o.body);
             b.prism(pts, -BODY_T, 0.0, m_body, 2.2, 4);
@@ -1951,7 +2007,13 @@ pub fn build(p: &Panel, tex: Textures) -> Model {
         legends.base_texture = Some(b.images.len() - 1);
         legends.print = true;
         let m_legends = b.material(legends);
-        let key_h = if edge { EDGE_KEY_H } else { KEY_H };
+        let key_h = if edge {
+            EDGE_KEY_H
+        } else if vvx {
+            vvx::VVX_KEY_H
+        } else {
+            KEY_H
+        };
         b.plane(
             [ex0, ey0, ex1 - ex0, ey1 - ey0],
             panel_z + key_h + 0.04,
@@ -1961,6 +2023,8 @@ pub fn build(p: &Panel, tex: Textures) -> Model {
 
     let mouth = if edge {
         b.edge_b_handset(m_handset, m_cup)
+    } else if let Parts::Vvx(v) = &p.parts {
+        b.vvx_handset(v.style.bar_handset, m_handset, m_cup)
     } else {
         b.handset(m_handset, m_cup)
     };
@@ -1969,36 +2033,41 @@ pub fn build(p: &Panel, tex: Textures) -> Model {
     // edge rests on the desk, and the stand is narrower than the body and
     // wholly behind the body's lower edge: from the front, the body hides
     // the stand.
-    let (s, c) = TILT_DEG.to_radians().sin_cos();
+    let (s, c) = (b.t.sin, b.t.cos);
     let mut desk_z = b.fy(bottom) * s + (-BODY_T) * c;
     let body = [b.fx(left), b.fy(bottom), b.fx(right), b.fy(top)];
-    if edge {
-        desk_z = b.edge_b_feet(m_cup);
-        b.edge_b_stand(desk_z, m_body, m_cup);
-    } else if new {
-        b.tent(body, desk_z, m_body, m_cup);
-    } else {
-        b.aframe(body, desk_z, m_body);
-    }
-
-    // The handset's jack in the base, behind the cradle's lower end.
+    // The handset's jack, and the way the cord leaves the jack: in the
+    // base, behind the cradle's lower end, unless the body puts the jack
+    // elsewhere.
     let [hx, _, hw, _] = p.handset;
     let mut jack = v3(
         b.fx(hx + hw / 2.0) + 14.0,
         b.fy(p.wing[3]) + 51.0,
         -BODY_T + 1.5,
     );
+    let mut out = v3(0.0, 0.0, -1.0);
     if edge {
+        desk_z = b.edge_b_feet(m_cup);
+        b.edge_b_stand(desk_z, m_body, m_cup);
         jack.z = -edge_b_depth(b.edge_b_t(jack.y)) + 1.5;
+    } else if let Parts::Vvx(v) = &p.parts {
+        desk_z = b.vvx_feet(v, m_cup);
+        let m_stand = b.material(mat("stand", srgb("#3a3b3f"), 0.55));
+        (jack, out) = b.vvx_back(v, desk_z, m_body, m_stand, m_cup);
+    } else if new {
+        b.tent(body, desk_z, m_body, m_cup);
+    } else {
+        b.aframe(body, desk_z, m_body);
     }
-    b.cord(mouth, jack, desk_z, m_cord);
+    b.cord(mouth, jack, out, desk_z, m_cord);
+    let t = b.t;
     Model {
         materials: b.materials,
         images: b.images,
         parts: b
             .parts
             .into_iter()
-            .map(|(m, mesh)| (m, mesh.map(to_world)))
+            .map(|(m, mesh)| (m, mesh.map(|p| t.world(p))))
             .collect(),
         desk_z,
     }

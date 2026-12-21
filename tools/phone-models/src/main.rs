@@ -1,5 +1,6 @@
-//! Builds the 3D models of the D40, D50, D60, D65, D70, D80, and Edge B30
-//! phones and of the HT502 and GXW4008 ATAs that the documentation's
+//! Builds the 3D models of the D40, D50, D60, D65, D70, D80, Edge B30, VVX
+//! 150, VVX 201, VVX 250, VVX 300, VVX 350, VVX 400, VVX 450, VVX 500, and
+//! VVX 600 phones and of the HT502 and GXW4008 ATAs that the documentation's
 //! homepage turns: one binary glTF file per model, and `models.json`, which
 //! lists the models in the order the page shows them.
 //!
@@ -23,7 +24,7 @@ mod screens;
 use ata::Ata;
 use clap::Parser;
 use model::png;
-use panel::{ModelId, Panel};
+use panel::{Lcd, ModelId, Panel};
 use serde_json::json;
 use std::path::{Path, PathBuf};
 
@@ -47,26 +48,33 @@ fn repo() -> PathBuf {
 }
 
 /// A gray display's picture as the LCD shows the picture: black is the
-/// LCD's dark ink, white the LCD's lit ground.
-fn lcd(p: &screens::Picture) -> Vec<u8> {
+/// LCD's dark ink, white the LCD's ground, lit or (without a backlight)
+/// gray-green.
+fn lcd(p: &screens::Picture, backlight: bool) -> Vec<u8> {
     const INK: [f64; 3] = [0x20 as f64, 0x26 as f64, 0x2b as f64];
-    const GROUND: [f64; 3] = [0xc9 as f64, 0xd1 as f64, 0xcf as f64];
+    let ground: [f64; 3] = if backlight {
+        [0xc9 as f64, 0xd1 as f64, 0xcf as f64]
+    } else {
+        [0x8f as f64, 0x99 as f64, 0x88 as f64]
+    };
     p.rgb
         .as_chunks::<3>()
         .0
         .iter()
         .flat_map(|c| {
-            (0..3).map(move |i| (INK[i] + (GROUND[i] - INK[i]) * c[i] as f64 / 255.0).round() as u8)
+            (0..3).map(move |i| (INK[i] + (ground[i] - INK[i]) * c[i] as f64 / 255.0).round() as u8)
         })
         .collect()
 }
 
-fn screen_png(model: ModelId, p: &screens::Picture) -> Vec<u8> {
-    let color = matches!(model, ModelId::D60 | ModelId::D65 | ModelId::D80);
-    let rgb = if color { p.rgb.clone() } else { lcd(p) };
-    // The Edge B series' 132x64 picture, four times over, so that the
-    // texture's smoothing keeps each pixel square.
-    let n = if model.is_edge_b() { 4 } else { 1 };
+fn screen_png(model: ModelId, panel: &Panel, p: &screens::Picture) -> Vec<u8> {
+    let rgb = match panel.lcd {
+        Lcd::Color => p.rgb.clone(),
+        Lcd::Gray { backlight } => lcd(p, backlight),
+    };
+    // A 132x64 picture, four times over, so that the texture's smoothing
+    // keeps each pixel square.
+    let n = if model.is_mono() { 4 } else { 1 };
     let (w, h) = (p.width as usize, p.height as usize);
     let big: Vec<u8> = (0..h * n)
         .flat_map(|y| (0..w * n).map(move |x| (y / n * w + x / n) * 3))
@@ -178,14 +186,19 @@ fn main() -> Result<(), String> {
             ModelId::D60 => "tides",
             ModelId::D65 => "harbor",
             ModelId::D80 => "aurora",
+            ModelId::Vvx400 => "glacier",
+            ModelId::Vvx350 => "summit",
+            ModelId::Vvx450 => "dusk",
+            ModelId::Vvx500 => "regatta",
+            ModelId::Vvx600 => "nebula",
             _ => "",
         };
         let shots = screens::idle(model, theme);
         let tex = phone::Textures {
             legends: legends_png(&p, &fonts)?,
             rocker: rocker_png(&p, &fonts)?,
-            screen: screen_png(model, &shots.main),
-            side_screen: shots.side.as_ref().map(|s| screen_png(model, s)),
+            screen: screen_png(model, &p, &shots.main),
+            side_screen: shots.side.as_ref().map(|s| screen_png(model, &p, s)),
         };
         write(&out, model.name(), &phone::build(&p, tex), &mut list)?;
     }

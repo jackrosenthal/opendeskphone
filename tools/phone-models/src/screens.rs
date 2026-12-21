@@ -27,8 +27,8 @@ pub struct Screens {
 
 /// The color models show `theme`'s wallpaper and palette; the gray models
 /// have no themes.
-pub fn idle(model: ModelId, theme: &str) -> Screens {
-    let model = match model {
+pub fn idle(id: ModelId, theme: &str) -> Screens {
+    let model = match id {
         ModelId::D40 => Model::D40,
         ModelId::D50 => Model::D50,
         ModelId::D60 => Model::D60,
@@ -36,6 +36,15 @@ pub fn idle(model: ModelId, theme: &str) -> Screens {
         ModelId::D70 => Model::D70,
         ModelId::D80 => Model::D80,
         ModelId::B30 => Model::B30,
+        ModelId::Vvx150 => Model::Vvx150,
+        ModelId::Vvx201 => Model::Vvx201,
+        ModelId::Vvx300 => Model::Vvx300,
+        ModelId::Vvx400 => Model::Vvx400,
+        ModelId::Vvx250 => Model::Vvx250,
+        ModelId::Vvx350 => Model::Vvx350,
+        ModelId::Vvx450 => Model::Vvx450,
+        ModelId::Vvx500 => Model::Vvx500,
+        ModelId::Vvx600 => Model::Vvx600,
     };
     let mut hal = Hal::sim(model);
     let sim = hal.sim.clone().expect("the simulator");
@@ -64,11 +73,8 @@ fn picture(frame: &Frame) -> Picture {
     for y in 0..h {
         for x in 0..w {
             let i = y * frame.info.stride + x * bpp;
-            if bpp == 4 {
-                rgb.extend_from_slice(&[frame.pixels[i + 2], frame.pixels[i + 1], frame.pixels[i]]);
-            } else {
-                rgb.extend_from_slice(&[frame.pixels[i]; 3]);
-            }
+            let c = frame.info.format.decode(&frame.pixels[i..]);
+            rgb.extend_from_slice(&c.to_be_bytes()[1..]);
         }
     }
     Picture {
@@ -155,8 +161,14 @@ fn running(store: &Store, model: Model) {
             });
         }
     });
+    // (The VVX 500 and 600 show their lines where the others have line
+    // keys.)
+    let lines = match model {
+        Model::Vvx500 | Model::Vvx600 => model.lines(),
+        _ => model.line_keys(),
+    };
     store.update::<Keys, _>(|k| {
-        for i in 0..model.line_keys() {
+        for i in 0..lines {
             let binding = match i {
                 0 | 1 => LineKeyBinding::Account(AccountId(i)),
                 2 | 3 => LineKeyBinding::Blf(format!("blf{}", i - 2)),
