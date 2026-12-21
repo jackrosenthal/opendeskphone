@@ -292,6 +292,30 @@
 		};
 
 		/*
+		 * Parallel interface (PIF, also SMI): the LCD pads as an 8080
+		 * or 6800 host bus, which excludes the PL111.  The FIFO is at
+		 * +0x4000.  The interrupt is unused.  The driver's bus timings
+		 * count cycles of the stock kernel's 100 MHz.
+		 */
+		pif: bus@30580000 {
+			compatible = "brcm,bcmring-pif";
+			reg = <0x30580000 0x5000>;
+			interrupts = <31>;
+			clocks = <&chipc BCMRING_CLK_LCD>,
+				 <&chipc BCMRING_CLK_BUSIF_PIF>;
+			clock-names = "pif", "bus";
+			assigned-clocks = <&chipc BCMRING_CLK_LCD>;
+			assigned-clock-rates = <100000000>;
+			resets = <&chipc BCMRING_RST_PIF>;
+			brcm,chipc = <&chipc>;
+			pinctrl-names = "default";
+			pinctrl-0 = <&pif_pins>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		/*
 		 * On-chip analog audio front end.  The SoC .dtsi files add
 		 * the SoC-specific compatible.  DMA cells: request line,
 		 * memory master, peripheral master, channel mask.
@@ -405,6 +429,10 @@
 
 				clcd_pins: clcd-pins {
 					pinctrl-single,pins = <0x0 1>;
+				};
+
+				pif_pins: pif-pins {
+					pinctrl-single,pins = <0x0 2>;
 				};
 			};
 

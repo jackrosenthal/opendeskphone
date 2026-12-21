@@ -1,0 +1,90 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/bus/brcm,bcmring-pif.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Broadcom BCMRING parallel interface (PIF)
+
+maintainers:
+  - Open Desk Phone contributors
+
+description:
+  An 8080 and 6800 host bus on the LCD pads, which the PIF shares with the
+  PL111 through the LcdPifMode pin group; a board enables one of the two.
+  The child nodes are the devices on the bus, each at a 6-bit address.
+
+properties:
+  compatible:
+    const: brcm,bcmring-pif
+
+  reg:
+    maxItems: 1
+
+  interrupts:
+    maxItems: 1
+
+  clocks:
+    items:
+      - description: The PIF clock, the chipc LCD clock
+      - description: The bus interface gate
+
+  clock-names:
+    items:
+      - const: pif
+      - const: bus
+
+  resets:
+    maxItems: 1
+
+  brcm,chipc:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description: The chip control block, which holds the LCD pads' drive
+      strength and pulls.
+
+  "#address-cells":
+    const: 1
+
+  "#size-cells":
+    const: 0
+
+patternProperties:
+  "@[0-3]?[0-9a-f]$":
+    type: object
+    properties:
+      reg:
+        maxItems: 1
+
+    required:
+      - reg
+
+required:
+  - compatible
+  - reg
+  - clocks
+  - clock-names
+  - resets
+  - brcm,chipc
+  - pinctrl-0
+  - "#address-cells"
+  - "#size-cells"
+
+additionalProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/clock/brcm,bcmring-chipc.h>
+
+    bus@30580000 {
+        compatible = "brcm,bcmring-pif";
+        reg = <0x30580000 0x5000>;
+        interrupts = <31>;
+        clocks = <&chipc BCMRING_CLK_LCD>, <&chipc BCMRING_CLK_BUSIF_PIF>;
+        clock-names = "pif", "bus";
+        resets = <&chipc BCMRING_RST_PIF>;
+        brcm,chipc = <&chipc>;
+        pinctrl-names = "default";
+        pinctrl-0 = <&pif_pins>;
+        #address-cells = <1>;
+        #size-cells = <0>;
+    };

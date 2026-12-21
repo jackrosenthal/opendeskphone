@@ -1,0 +1,33 @@
+diff --git a/drivers/bus/Kconfig b/drivers/bus/Kconfig
+index e4b1db809187fc5f8b39e3950776df94005476ad..2a9d48df850a0aa1946e878e128650440bb4d696 100644
+--- a/drivers/bus/Kconfig
++++ b/drivers/bus/Kconfig
+@@ -29,6 +29,16 @@ config ARM_INTEGRATOR_LM
+ 	  Say y here to enable support for the ARM Logic Module bus
+ 	  found on the ARM Integrator AP (Application Platform)
+ 
++config BCMRING_PIF
++	tristate "Broadcom BCMRING parallel interface"
++	depends on ARCH_BCMRING || COMPILE_TEST
++	depends on OF
++	select MFD_SYSCON
++	help
++	  Driver for the parallel interface (PIF) of the Broadcom BCMRING
++	  SoCs: a write-only 8080 host bus on the LCD pads, which carries
++	  the display of the Polycom VVX 301 and 311 desk phones.
++
+ config BRCMSTB_GISB_ARB
+ 	tristate "Broadcom STB GISB bus arbiter"
+ 	depends on ARCH_BRCMSTB || BMIPS_GENERIC
+diff --git a/drivers/bus/Makefile b/drivers/bus/Makefile
+index a01f97fef3e80e98451228cfebfefad817f37ad6..eadf82c4fb9fa553bbea5e490343779b704dcd2b 100644
+--- a/drivers/bus/Makefile
++++ b/drivers/bus/Makefile
+@@ -7,6 +7,7 @@
+ obj-$(CONFIG_ARM_CCI)		+= arm-cci.o
+ obj-$(CONFIG_ARM_INTEGRATOR_LM)	+= arm-integrator-lm.o
+ obj-$(CONFIG_HISILICON_LPC)	+= hisi_lpc.o
++obj-$(CONFIG_BCMRING_PIF)	+= bcmring-pif.o
+ obj-$(CONFIG_BRCMSTB_GISB_ARB)	+= brcmstb_gisb.o
+ obj-$(CONFIG_MOXTET)		+= moxtet.o
+ 
