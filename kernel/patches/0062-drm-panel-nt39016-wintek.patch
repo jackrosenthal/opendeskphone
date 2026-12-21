@@ -1,0 +1,278 @@
+diff --git a/Documentation/devicetree/bindings/vendor-prefixes.yaml b/Documentation/devicetree/bindings/vendor-prefixes.yaml
+index 62b57088644c1ab3dbeab3fa6489d778351c6986..07f7dd2549ef5c5044e4258f9976b54dc6e89c48 100644
+--- a/Documentation/devicetree/bindings/vendor-prefixes.yaml
++++ b/Documentation/devicetree/bindings/vendor-prefixes.yaml
+@@ -1933,6 +1933,8 @@ patternProperties:
+     description: Winsen Corp.
+   "^winstar,.*":
+     description: Winstar Display Corp.
++  "^wintek,.*":
++    description: Wintek Corporation
+   "^wirelesstag,.*":
+     description: Wireless Tag (qiming yunduan)
+   "^wits,.*":
+diff --git a/drivers/gpu/drm/panel/Kconfig b/drivers/gpu/drm/panel/Kconfig
+index 6e6cbabffef7fbed042096d39829e32fafcfbefb..edd23959c91cda1f9354e1a47f9a1de69408628f 100644
+--- a/drivers/gpu/drm/panel/Kconfig
++++ b/drivers/gpu/drm/panel/Kconfig
+@@ -737,7 +737,8 @@ config DRM_PANEL_NOVATEK_NT39016
+ 	select REGMAP_SPI
+ 	help
+ 	  Say Y here if you want to enable support for the panels built
+-	  around the Novatek NT39016 display controller.
++	  around the Novatek NT39016 display controller, such as those of
++	  the Polycom VVX 500 and 600 desk phones.
+ 
+ config DRM_PANEL_OLIMEX_LCD_OLINUXINO
+ 	tristate "Olimex LCD-OLinuXino panel"
+diff --git a/drivers/gpu/drm/panel/panel-novatek-nt39016.c b/drivers/gpu/drm/panel/panel-novatek-nt39016.c
+index a629976bae540182504ff810604c0f18f31ac3dd..e14910df7e63e0f16eb438dda641ff79fe33b458 100644
+--- a/drivers/gpu/drm/panel/panel-novatek-nt39016.c
++++ b/drivers/gpu/drm/panel/panel-novatek-nt39016.c
+@@ -8,6 +8,7 @@
+ 
+ #include <linux/delay.h>
+ #include <linux/device.h>
++#include <linux/devm-helpers.h>
+ #include <linux/gpio/consumer.h>
+ #include <linux/media-bus-format.h>
+ #include <linux/module.h>
+@@ -15,6 +16,7 @@
+ #include <linux/regmap.h>
+ #include <linux/regulator/consumer.h>
+ #include <linux/spi/spi.h>
++#include <linux/workqueue.h>
+ 
+ #include <drm/drm_modes.h>
+ #include <drm/drm_panel.h>
+@@ -46,11 +48,23 @@ enum nt39016_regs {
+ #define NT39016_SYSTEM_RESET_N	BIT(0)
+ #define NT39016_SYSTEM_STANDBY	BIT(1)
+ 
++#define NT39016_REFRESH_PERIOD	(2 * HZ)
++
+ struct nt39016_panel_info {
+ 	const struct drm_display_mode *display_modes;
+ 	unsigned int num_modes;
+ 	u16 width_mm, height_mm;
+ 	u32 bus_format, bus_flags;
++	const struct reg_sequence *regs;
++	unsigned int num_regs;
++	/* NT39016_REG_SYSTEM while enabled; without STANDBY while disabled */
++	u8 system_on;
++	/*
++	 * Rewrite the registers every NT39016_REFRESH_PERIOD while enabled,
++	 * to recover from an electrostatic discharge.  The registers must
++	 * leave the panel enabled.
++	 */
++	bool refresh;
+ };
+ 
+ struct nt39016 {
+@@ -60,6 +74,7 @@ struct nt39016 {
+ 	const struct nt39016_panel_info *panel_info;
+ 
+ 	struct gpio_desc *reset_gpio;
++	struct delayed_work refresh;
+ };
+ 
+ static inline struct nt39016 *to_nt39016(struct drm_panel *panel)
+@@ -91,6 +106,29 @@ static const struct reg_sequence nt39016_panel_regs[] = {
+ 	RV(NT39016_REG_DISPLAY_MODE, 0x00),
+ };
+ 
++/* The Polycom VVX 500 and 600 stock kernel's registers */
++static const struct reg_sequence wm_f3224vt_panel_regs[] = {
++	RV(NT39016_REG_SYSTEM, 0x07),
++	RV(NT39016_REG_TIMING, 0x00),
++	RV(NT39016_REG_OP, 0x00),
++	RV(NT39016_REG_DATA_IN, 0xCC),
++	RV(NT39016_REG_SRC_TIMING_DELAY, 0x46),
++	RV(NT39016_REG_GATE_TIMING_DELAY, 0x0D),
++	RV(NT39016_REG_INITIAL_FUNC, 0x00),
++	RV(NT39016_REG_CONTRAST, 0x08),
++	RV(NT39016_REG_BRIGHTNESS, 0x40),
++	RV(NT39016_REG_HUE_SATURATION, 0x88),
++	RV(NT39016_REG_RB_SUBCONTRAST, 0x88),
++	RV(NT39016_REG_R_SUBBRIGHTNESS, 0x20),
++	RV(NT39016_REG_B_SUBBRIGHTNESS, 0x20),
++	RV(NT39016_REG_VCOMDC, 0x6E),
++	RV(NT39016_REG_VCOMAC, 0xA6),
++	RV(NT39016_REG_VGAM2, 0x04),
++	RV(NT39016_REG_VGAM34, 0x24),
++	RV(NT39016_REG_VGAM56, 0x1C),
++	RV(NT39016_REG_DISPLAY_MODE, 0x00),
++};
++
+ #undef RV
+ 
+ static const struct regmap_range nt39016_regmap_no_ranges[] = {
+@@ -132,14 +170,16 @@ static int nt39016_prepare(struct drm_panel *drm_panel)
+ 	 * pass the glitch filter, but when testing I see some resets fail and
+ 	 * some succeed when using a 70 us delay, so we use 100 us instead.
+ 	 */
+-	gpiod_set_value_cansleep(panel->reset_gpio, 1);
+-	usleep_range(100, 1000);
+-	gpiod_set_value_cansleep(panel->reset_gpio, 0);
+-	udelay(2);
++	if (panel->reset_gpio) {
++		gpiod_set_value_cansleep(panel->reset_gpio, 1);
++		usleep_range(100, 1000);
++		gpiod_set_value_cansleep(panel->reset_gpio, 0);
++		udelay(2);
++	}
+ 
+ 	/* Init all registers. */
+-	err = regmap_multi_reg_write(panel->map, nt39016_panel_regs,
+-				     ARRAY_SIZE(nt39016_panel_regs));
++	err = regmap_multi_reg_write(panel->map, panel->panel_info->regs,
++				     panel->panel_info->num_regs);
+ 	if (err) {
+ 		dev_err(drm_panel->dev, "Failed to init registers: %d\n", err);
+ 		goto err_disable_regulator;
+@@ -163,18 +203,36 @@ static int nt39016_unprepare(struct drm_panel *drm_panel)
+ 	return 0;
+ }
+ 
++static void nt39016_refresh(struct work_struct *work)
++{
++	struct nt39016 *panel = container_of(to_delayed_work(work),
++					     struct nt39016, refresh);
++	int err;
++
++	err = regmap_multi_reg_write(panel->map, panel->panel_info->regs,
++				     panel->panel_info->num_regs);
++	if (err)
++		dev_err_ratelimited(panel->drm_panel.dev,
++				    "Failed to refresh registers: %d\n", err);
++
++	schedule_delayed_work(&panel->refresh, NT39016_REFRESH_PERIOD);
++}
++
+ static int nt39016_enable(struct drm_panel *drm_panel)
+ {
+ 	struct nt39016 *panel = to_nt39016(drm_panel);
+ 	int ret;
+ 
+ 	ret = regmap_write(panel->map, NT39016_REG_SYSTEM,
+-			   NT39016_SYSTEM_RESET_N | NT39016_SYSTEM_STANDBY);
++			   panel->panel_info->system_on);
+ 	if (ret) {
+ 		dev_err(drm_panel->dev, "Unable to enable panel: %d\n", ret);
+ 		return ret;
+ 	}
+ 
++	if (panel->panel_info->refresh)
++		schedule_delayed_work(&panel->refresh, NT39016_REFRESH_PERIOD);
++
+ 	if (drm_panel->backlight) {
+ 		/* Wait for the picture to be ready before enabling backlight */
+ 		msleep(150);
+@@ -188,8 +246,10 @@ static int nt39016_disable(struct drm_panel *drm_panel)
+ 	struct nt39016 *panel = to_nt39016(drm_panel);
+ 	int err;
+ 
++	cancel_delayed_work_sync(&panel->refresh);
++
+ 	err = regmap_write(panel->map, NT39016_REG_SYSTEM,
+-			   NT39016_SYSTEM_RESET_N);
++			   panel->panel_info->system_on & ~NT39016_SYSTEM_STANDBY);
+ 	if (err) {
+ 		dev_err(drm_panel->dev, "Unable to disable panel: %d\n", err);
+ 		return err;
+@@ -262,12 +322,19 @@ static int nt39016_probe(struct spi_device *spi)
+ 		return dev_err_probe(dev, PTR_ERR(panel->supply),
+ 				     "Failed to get power supply\n");
+ 
+-	panel->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
++	panel->reset_gpio = devm_gpiod_get_optional(dev, "reset", GPIOD_OUT_HIGH);
+ 	if (IS_ERR(panel->reset_gpio))
+ 		return dev_err_probe(dev, PTR_ERR(panel->reset_gpio), "Failed to get reset GPIO\n");
+ 
++	err = devm_delayed_work_autocancel(dev, &panel->refresh, nt39016_refresh);
++	if (err)
++		return err;
++
+ 	spi->bits_per_word = 8;
+-	spi->mode = SPI_MODE_3 | SPI_3WIRE;
++	spi->mode = SPI_MODE_3;
++	/* The driver only writes, which a 4-wire controller can do too. */
++	if (spi->controller->mode_bits & SPI_3WIRE)
++		spi->mode |= SPI_3WIRE;
+ 	err = spi_setup(spi);
+ 	if (err) {
+ 		dev_err(dev, "Failed to setup SPI\n");
+@@ -333,10 +400,73 @@ static const struct nt39016_panel_info kd035g6_info = {
+ 	.height_mm = 53,
+ 	.bus_format = MEDIA_BUS_FMT_RGB888_1X24,
+ 	.bus_flags = DRM_BUS_FLAG_PIXDATA_SAMPLE_POSEDGE,
++	.regs = nt39016_panel_regs,
++	.num_regs = ARRAY_SIZE(nt39016_panel_regs),
++	.system_on = NT39016_SYSTEM_RESET_N | NT39016_SYSTEM_STANDBY,
++};
++
++/* The Polycom VVX 500 stock kernel's timings: 74.7 Hz */
++static const struct drm_display_mode wm_f3224vt_display_modes[] = {
++	{
++		.clock = 8068,
++		.hdisplay = 320,
++		.hsync_start = 320 + 18,
++		.hsync_end = 320 + 18 + 1,
++		.htotal = 320 + 18 + 1 + 70,
++		.vdisplay = 240,
++		.vsync_start = 240 + 10,
++		.vsync_end = 240 + 10 + 1,
++		.vtotal = 240 + 10 + 1 + 13,
++		.flags = DRM_MODE_FLAG_NHSYNC | DRM_MODE_FLAG_NVSYNC,
++	},
++};
++
++static const struct nt39016_panel_info wm_f3224vt_info = {
++	.display_modes = wm_f3224vt_display_modes,
++	.num_modes = ARRAY_SIZE(wm_f3224vt_display_modes),
++	.width_mm = 71,
++	.height_mm = 53,
++	.bus_format = MEDIA_BUS_FMT_RGB565_1X16,
++	.bus_flags = DRM_BUS_FLAG_DE_HIGH | DRM_BUS_FLAG_PIXDATA_DRIVE_NEGEDGE,
++	.regs = wm_f3224vt_panel_regs,
++	.num_regs = ARRAY_SIZE(wm_f3224vt_panel_regs),
++	.system_on = 0x07,
++	.refresh = true,
++};
++
++/* The Polycom VVX 600 stock kernel's timings: 72.4 Hz */
++static const struct drm_display_mode fg040370_display_modes[] = {
++	{
++		.clock = 11071,
++		.hdisplay = 480,
++		.hsync_start = 480 + 8,
++		.hsync_end = 480 + 8 + 1,
++		.htotal = 480 + 8 + 1 + 42,
++		.vdisplay = 272,
++		.vsync_start = 272 + 4,
++		.vsync_end = 272 + 4 + 10,
++		.vtotal = 272 + 4 + 10 + 2,
++		.flags = DRM_MODE_FLAG_NHSYNC | DRM_MODE_FLAG_NVSYNC,
++	},
++};
++
++static const struct nt39016_panel_info fg040370_info = {
++	.display_modes = fg040370_display_modes,
++	.num_modes = ARRAY_SIZE(fg040370_display_modes),
++	.width_mm = 95,
++	.height_mm = 54,
++	.bus_format = MEDIA_BUS_FMT_RGB565_1X16,
++	.bus_flags = DRM_BUS_FLAG_DE_HIGH | DRM_BUS_FLAG_PIXDATA_DRIVE_POSEDGE,
++	.regs = wm_f3224vt_panel_regs,
++	.num_regs = ARRAY_SIZE(wm_f3224vt_panel_regs),
++	.system_on = 0x07,
++	.refresh = true,
+ };
+ 
+ static const struct of_device_id nt39016_of_match[] = {
++	{ .compatible = "dataimage,fg040370dsswmg01", .data = &fg040370_info },
+ 	{ .compatible = "kingdisplay,kd035g6-54nt", .data = &kd035g6_info },
++	{ .compatible = "wintek,wm-f3224vt", .data = &wm_f3224vt_info },
+ 	{ /* sentinel */ }
+ };
+ MODULE_DEVICE_TABLE(of, nt39016_of_match);

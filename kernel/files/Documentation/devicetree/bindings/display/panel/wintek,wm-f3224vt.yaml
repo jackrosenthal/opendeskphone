@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/display/panel/wintek,wm-f3224vt.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Wintek WM-F3224VT and Data Image FG040370DSSWMG01 TFT panels
+
+maintainers:
+  - Open Desk Phone contributors
+
+description:
+  TFT panels with a 16-bit parallel RGB interface and a Novatek NT39016
+  register interface on an SPI port in mode 3, as in the Polycom VVX 500
+  (320x240) and VVX 600 (480x272).  The panels have no reset line.
+
+allOf:
+  - $ref: panel-common.yaml#
+  - $ref: /schemas/spi/spi-peripheral-props.yaml#
+
+properties:
+  compatible:
+    enum:
+      - dataimage,fg040370dsswmg01
+      - wintek,wm-f3224vt
+
+  reg:
+    maxItems: 1
+
+  spi-cpha: true
+  spi-cpol: true
+
+required:
+  - compatible
+  - reg
+  - spi-cpha
+  - spi-cpol
+  - port
+
+unevaluatedProperties: false
+
+examples:
+  - |
+    spi {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        panel@0 {
+            compatible = "wintek,wm-f3224vt";
+            reg = <0>;
+            spi-max-frequency = <2000000>;
+            spi-cpol;
+            spi-cpha;
+            backlight = <&backlight>;
+
+            port {
+                endpoint {
+                    remote-endpoint = <&clcd_out>;
+                };
+            };
+        };
+    };
