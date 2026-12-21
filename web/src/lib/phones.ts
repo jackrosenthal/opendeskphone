@@ -30,6 +30,9 @@
 // - Edge B cradle: a B10 in hand, for what the seated handset hides: two
 //   pockets for the handset's ends, and a regular hexagonal grille
 //   centered in the cradle.
+// - VVX: assets/vvx-front-panels.json, in millimeters, measured from the
+//   quick start guides' drawings and from front photographs squared to
+//   the face, for every VVX from the 101 to the 600.
 // - Sizes: the datasheet's displays (D40, D45, D50: 3.5 inch, 240x120;
 //   D70: 4.5 inch, 320x160) and the phones' widths (D40/D45 8.25 inches,
 //   D50 10.5 inches, D70 12.5 inches).
@@ -72,6 +75,22 @@
 //   flat base between them holds a grille of Y-shaped holes in a regular
 //   hexagon with pointed ends, whose rightmost column shows beside the
 //   handset.
+// - VVX 300 and 400 series: a charcoal console right of a gray cradle,
+//   with side rails (silver on the 400 series) and a raised panel around
+//   the display.  Black keys in gray rims carry white legends; six line
+//   keys each side on the 400 series (three on the 300 series), each with
+//   a lamp at its inner end and a groove to the display.  Headset,
+//   Speaker, and Mute light whole.  The grille is a rounded triangle of
+//   slots, point down.
+// - VVX 500 and 600: the bowed body, black, with wide silver rails; a black
+//   column of glass over the display and a glossy keypad panel; Home,
+//   Headset, Speaker, and Mute on the right rail in light gray rings.
+// - VVX 150, 250, 350, and 450: a black rectangular body; a glossy display
+//   panel with printed leaders from the line keys, and a matte keypad
+//   panel; dial keys in dark wells; a ring split on the diagonals; Mute a
+//   triangle in the corner a groove cuts off; a grille of round holes.
+// - VVX 101 and 201: the bowed body, black, with a display strip (silver on
+//   the 201) down to the display.
 //
 // Not established from the references: the printed lines from the line
 // keys to the display on the new family (none is visible, so none is
@@ -104,6 +123,24 @@
 // Units are those of the reference photograph each family was measured
 // from; the page scales the drawing.
 
+import {
+  vvx101,
+  vvx150,
+  vvx201,
+  vvx250,
+  vvx300,
+  vvx301,
+  vvx310,
+  vvx311,
+  vvx350,
+  vvx400,
+  vvx401,
+  vvx410,
+  vvx411,
+  vvx450,
+  vvx500,
+  vvx600,
+} from "../../../assets/vvx-front-panels.json";
 import { Model } from "../gen/opendeskphone/v1/model_pb";
 import { Key_Kind as K, type Key } from "../gen/opendeskphone/v1/screen_pb";
 
@@ -155,6 +192,9 @@ export type PanelKey = {
   /// The top and bottom edges bow outward by this much at the middle; the
   /// sides are straight, and `r` rounds the corners.
   arch?: number;
+  /// Outline, in place of the box (the VVX's triangles and ring quarters);
+  /// (cx, cy) then places the legend.
+  d?: string;
 };
 
 export type Shape = { d: string; fill: string; stroke?: string; opacity?: number; gloss?: boolean };
@@ -1420,6 +1460,568 @@ function edgeB(rightLineKeys: boolean): Panel {
   };
 }
 
+// ------------------------------------------------------------------- VVX
+
+type Rect = [number, number, number, number];
+type VvxKey = {
+  id: string;
+  rect: Rect;
+  shape: string;
+  corner_radius?: number | null;
+  label?: string | null;
+  letters?: string | null;
+  icon?: string | null;
+  well?: Rect | null;
+  led: { where: "dot" | "lens" | "key" | "ring"; rect: Rect | null } | null;
+};
+type VvxData = {
+  layout: string;
+  body: {
+    width: number;
+    height: number;
+    console: {
+      rect: Rect;
+      top_radius?: number;
+      bottom_radius?: number;
+      parting_inset?: number;
+      side_rails?: Rect[];
+    };
+    cradle: {
+      rect: Rect;
+      hook_housing?: Rect;
+      hook_pocket?: Rect;
+      hookswitch: Rect;
+      tab?: Rect;
+      cup: Rect;
+    };
+    display_panel?: Rect;
+    center_panel?: { rect: Rect; logo_band: Rect; keypad_panel: Rect };
+    keypad_panel?: { rect: Rect; nav_well: Rect; nav_bar: Rect; mute_groove: Rect };
+    leaders?: Rect[];
+  };
+  display: { window: Rect; resolution: [number, number]; active?: Rect; glass?: Rect };
+  speaker_grille: {
+    rect: Rect;
+    holes?: {
+      diameter: number;
+      first: [number, number];
+      pitch: [number, number];
+      columns: number;
+      rows: number;
+      stagger: boolean;
+    };
+  };
+  mwi: { rect: Rect };
+  handset: { rect: Rect; corner_radius: number };
+  keys: VvxKey[];
+};
+
+/// What assets/vvx-front-panels.json leaves out, from the RE notes: the
+/// body's color; the side rails' and the display panel's where they differ
+/// from the body's; the rims around the keys; and whether grooves join the
+/// line keys to the display panel.
+type VvxTrim = { body: string; rails?: string; panel?: string; rims?: boolean; grooves?: boolean };
+
+const VVX_CHARCOAL = "#2f3034";
+const VVX_BLACK = "#202124";
+const VVX_SILVER = "#a9adb2";
+
+/// By entry, then by layout.
+const vvxTrims: Record<string, VvxTrim> = {
+  vvx300: { body: VVX_CHARCOAL, rims: true, grooves: true },
+  vvx400: { body: VVX_CHARCOAL, rails: VVX_SILVER, rims: true, grooves: true },
+  vvx500: { body: VVX_BLACK, rails: VVX_SILVER },
+  vvx600: { body: VVX_BLACK, rails: VVX_SILVER },
+  vvx150: { body: VVX_BLACK },
+  vvx250: { body: VVX_BLACK },
+  vvx350: { body: VVX_BLACK },
+  vvx450: { body: VVX_BLACK },
+  vvx101: { body: VVX_BLACK, rims: true },
+  vvx201: { body: VVX_BLACK, panel: VVX_SILVER, rims: true },
+};
+
+/// Units per millimeter: at one, the keys' outlines and the printed lines
+/// would be as thick as the other drawings' are thin.
+const VVX_MM = 4;
+
+const vvxKeys: Record<string, K> = {
+  home: K.MENU,
+  back: K.CANCEL,
+  nav_up: K.UP,
+  nav_down: K.DOWN,
+  nav_left: K.LEFT,
+  nav_right: K.RIGHT,
+  select: K.SELECT,
+  dial_star: K.STAR,
+  dial_pound: K.POUND,
+  transfer: K.TRANSFER,
+  messages: K.MESSAGES,
+  hold: K.HOLD,
+  headset: K.HEADSET,
+  speaker: K.SPEAKER,
+  mute: K.MUTE,
+  vol_down: K.VOLUME_DOWN,
+  vol_up: K.VOLUME_UP,
+};
+
+/// Each icon of the JSON as a legend icon, and the icon's size
+/// (millimeters).
+const vvxIcons: Record<string, [string, number]> = {
+  home: ["vvx-home", 6],
+  "chevron-up": ["vvx-up", 3.4],
+  "chevron-down": ["vvx-down", 3.4],
+  "chevron-left": ["vvx-left", 3.4],
+  "chevron-right": ["vvx-right", 3.4],
+  dot: ["vvx-dot", 2.2],
+  square: ["vvx-square", 4.4],
+  transfer: ["vvx-xfer", 6.6],
+  envelope: ["vvx-msgs", 6],
+  hold: ["vvx-hold", 6.6],
+  headset: ["vvx-headset", 5],
+  speaker: ["vvx-speaker", 5],
+  "mic-slash": ["vvx-mute", 6.4],
+};
+/// Legends of the keys whose label is drawn.
+const vvxLabels: Record<string, [string, number]> = {
+  "*": ["asterisk", 3.4],
+  "-": ["minus", 2.6],
+  "+": ["plus", 2.6],
+};
+
+/// A rectangle with each corner rounded by its own radius: top left, top
+/// right, bottom right, bottom left.
+const rect4 = (x: number, y: number, w: number, h: number, [a, b, c, d]: number[]) =>
+  `M${x + a} ${y}H${x + w - b}Q${x + w} ${y} ${x + w} ${y + b}V${y + h - c}Q${x + w} ${y + h} ${x + w - c} ${y + h}H${x + d}Q${x} ${y + h} ${x} ${y + h - d}V${y + a}Q${x} ${y} ${x + a} ${y}Z`;
+
+/// A convex polygon with its corners rounded by `r`.
+function roundedPolygon(pts: [number, number][], r: number): string {
+  const n = pts.length;
+  const cuts = pts.map((v, i) => {
+    const [p, q] = [pts[(i + n - 1) % n], pts[(i + 1) % n]];
+    const lp = Math.hypot(p[0] - v[0], p[1] - v[1]);
+    const lq = Math.hypot(q[0] - v[0], q[1] - v[1]);
+    const u = [(p[0] - v[0]) / lp, (p[1] - v[1]) / lp];
+    const w = [(q[0] - v[0]) / lq, (q[1] - v[1]) / lq];
+    const half = Math.acos(Math.min(1, u[0] * w[0] + u[1] * w[1])) / 2;
+    const t = Math.min(r / Math.tan(half), lp / 2, lq / 2);
+    return { v, a: [v[0] + u[0] * t, v[1] + u[1] * t], b: [v[0] + w[0] * t, v[1] + w[1] * t] };
+  });
+  return `${cuts.map((c, i) => `${i ? "L" : "M"}${c.a[0]} ${c.a[1]}Q${c.v[0]} ${c.v[1]} ${c.b[0]} ${c.b[1]}`).join("")}Z`;
+}
+
+/// The outline of a key of `shape` in the box (x, y, w, h), with corner
+/// radius `r`, grown by `g`.  A triangle has its right angle at the bottom
+/// right.
+function vvxOutline(shape: string, [x, y, w, h]: Rect, r: number, g = 0): string {
+  if (shape === "circle") return circle(x + w / 2, y + h / 2, w / 2 + g);
+  if (shape === "triangle") {
+    const l = Math.hypot(w, h);
+    return roundedPolygon(
+      [
+        [x + w + g, y + h - ((w + g) * h + g * l) / w],
+        [x + w + g, y + h + g],
+        [x - (g * l + g * w) / h, y + h + g],
+      ],
+      r + g,
+    );
+  }
+  return rect(x - g, y - g, w + 2 * g, h + 2 * g, Math.min(r + g, h / 2 + g, w / 2 + g));
+}
+
+/// A part of a ring around (cx, cy) between radii r0 and r1, from angle a0
+/// to a1 (radians, clockwise from the right).
+function wedge(cx: number, cy: number, r0: number, r1: number, a0: number, a1: number): string {
+  const p = (r: number, a: number) => `${cx + r * Math.cos(a)} ${cy + r * Math.sin(a)}`;
+  return `M${p(r1, a0)}A${r1} ${r1} 0 0 1 ${p(r1, a1)}L${p(r0, a1)}A${r0} ${r0} 0 0 0 ${p(r0, a0)}Z`;
+}
+
+/// A VVX front panel (see the top of this file) from its entry in
+/// assets/vvx-front-panels.json.  The body is bowed (its console's top and
+/// bottom edges are arcs) or a rounded rectangle; the cradle has a hook
+/// housing or a hook pocket; a center panel or a keypad panel, and a
+/// grille of slots or of holes, are drawn where the entry has them.
+function vvx(data: VvxData, trim: VvxTrim, unit: number): Panel {
+  const s = VVX_MM;
+  const sc = (r: Rect) => r.map((v) => v * s) as Rect;
+  const body = data.body;
+  const con = body.console;
+  const [bw, bh] = [body.width * s, body.height * s];
+  const [cx0, cy0, cw, ch] = sc(con.rect);
+  const cx1 = cx0 + cw;
+  const mid = cx0 + cw / 2;
+  const bowed = con.top_radius !== undefined && con.bottom_radius !== undefined;
+  const [rt, rb] = [(con.top_radius ?? 0) * s, (con.bottom_radius ?? 0) * s];
+  /// The console's top and bottom edges: arcs, the top's apex at cy0, or
+  /// straight.
+  const top = (x: number) => (bowed ? cy0 + rt - Math.sqrt(rt * rt - (x - mid) ** 2) : cy0);
+  const bottom = (x: number) =>
+    bowed ? cy0 + ch - rb + Math.sqrt(rb * rb - (x - mid) ** 2) : cy0 + ch;
+  const topEdge = (x0: number, x1: number) =>
+    bowed ? `M${x0} ${top(x0)}A${rt} ${rt} 0 0 1 ${x1} ${top(x1)}` : `M${x0} ${cy0}H${x1}`;
+  /// The flat body's corners.
+  const bodyR = 2 * s;
+  /// A panel across the console from the top edge down to y1 (without y1,
+  /// to the bottom edge), its lower corners rounded by `r`; on the flat
+  /// body, a corner at the body's corner follows the body's.
+  const band = (x0: number, x1: number, y1?: number, r = 0) => {
+    if (!bowed) {
+      const at = (x: number) => (Math.abs(x - bw) < s ? bodyR : 0);
+      const y = y1 ?? cy0 + ch;
+      const low = (x: number) => (y1 === undefined ? at(x) : r);
+      return rect4(x0, cy0, x1 - x0, y - cy0, [at(x0), at(x1), low(x1), low(x0)]);
+    }
+    if (y1 === undefined)
+      return `${topEdge(x0, x1)}V${bottom(x1)}A${rb} ${rb} 0 0 1 ${x0} ${bottom(x0)}Z`;
+    return `${topEdge(x0, x1)}V${y1 - r}Q${x1} ${y1} ${x1 - r} ${y1}H${x0 + r}Q${x0} ${y1} ${x0} ${y1 - r}Z`;
+  };
+
+  const RIM = "#4b4d51";
+  const RAIL_RIM = "#cfd2d5";
+  const KEY = "#161719";
+  const CRADLE = "#343539";
+  const DARK = "#2a2b2f";
+  const shapes: Shape[] = [];
+
+  // The cradle: behind the bowed console, or sunk in the flat body.
+  const cradle = body.cradle;
+  const [ax, ay, aw, ah] = sc(cradle.rect);
+  if (bowed) {
+    shapes.push({ d: rect(ax, ay, aw, ah, 3 * s), fill: CRADLE });
+  } else {
+    shapes.push({ d: rect(0, 0, bw, bh, bodyR), fill: trim.body });
+    shapes.push({ d: rect4(ax, ay, aw, ah, [bodyR, 0, 0, bodyR]), fill: CRADLE });
+    shapes.push({ d: `M${ax + aw} ${ay}V${ay + ah}`, fill: "none", stroke: "#1c1d20" });
+  }
+  if (cradle.hook_housing) shapes.push({ d: rect(...sc(cradle.hook_housing), 4 * s), fill: DARK });
+  if (cradle.hook_pocket) {
+    const [x, y, w, h] = sc(cradle.hook_pocket);
+    shapes.push({ d: rect4(x, y, w, h, [0, 0, 4 * s, 4 * s]), fill: DARK });
+  }
+  if (cradle.tab)
+    shapes.push({ d: rect(...sc(cradle.tab), 1.5 * s), fill: "#2e2f33", stroke: "#1e1f22" });
+  shapes.push({ d: rect(...sc(cradle.hookswitch), 1.2 * s), fill: "#202124" });
+
+  // The grille: holes in rows, every other row shifted half a column and
+  // one hole short; or a rounded triangle, point down and sides bowed in,
+  // of slots that run along its outline.
+  const [gx, gy, gw, gh] = sc(data.speaker_grille.rect);
+  const holes = data.speaker_grille.holes;
+  if (holes) {
+    const [hx0, hy0] = holes.first.map((v) => v * s);
+    const [px, py] = holes.pitch.map((v) => v * s);
+    const d = Array.from({ length: holes.rows }, (_, row) => {
+      const shift = holes.stagger && row % 2 === 1;
+      return Array.from({ length: holes.columns - (shift ? 1 : 0) }, (_, col) =>
+        circle(hx0 + (col + (shift ? 0.5 : 0)) * px, hy0 + row * py, (holes.diameter * s) / 2),
+      ).join("");
+    }).join("");
+    shapes.push({ d, fill: "#111214" });
+  } else {
+    const [gcx, gcy] = [gx + gw / 2, gy + gh / 2];
+    const triangle = (k: number, reverse: boolean) => {
+      const v: [number, number][] = [
+        [-0.58, -0.46],
+        [0.58, -0.46],
+        [0, 0.6],
+      ].map(([x, y]) => [gcx + x * gw * k, gcy - 0.08 * gh + (y + 0.08) * gh * k]);
+      if (reverse) v.reverse();
+      const at = (a: [number, number], b: [number, number], t: number) =>
+        `${a[0] + (b[0] - a[0]) * t} ${a[1] + (b[1] - a[1]) * t}`;
+      const t = 0.36;
+      const c = [gcx, gcy - 0.08 * gh] as const;
+      const sides = v
+        .map((p, i) => {
+          const n = v[(i + 1) % 3];
+          const prev = v[(i + 2) % 3];
+          const ctl: [number, number] = [
+            c[0] + ((p[0] + n[0]) / 2 - c[0]) * 0.9,
+            c[1] + ((p[1] + n[1]) / 2 - c[1]) * 0.9,
+          ];
+          const start = i === 0 ? `M${at(p, prev, t)}` : "";
+          return `${start}Q${p[0]} ${p[1]} ${at(p, n, t)}Q${ctl[0]} ${ctl[1]} ${at(n, p, t)}`;
+        })
+        .join("");
+      return `${sides}Z`;
+    };
+    const ribs = Array.from({ length: 7 }, (_, i) => {
+      const k = 1 - (i + 1) * 0.12;
+      return triangle(k + 0.065, false) + triangle(k, true);
+    }).join("");
+    shapes.push({ d: triangle(1, false), fill: "#111214" }, { d: ribs, fill: CRADLE });
+  }
+
+  // The cup: on the bowed body a tongue, narrow and round at the top,
+  // widening to the bottom; on the flat body a rounded pocket.
+  const [kx, ky, kw, kh] = sc(cradle.cup);
+  const kr = 3 * s;
+  shapes.push({
+    d: bowed
+      ? `M${kx} ${ky + kh - kr}C${kx} ${ky + kh * 0.35} ${kx + kw * 0.2} ${ky} ${kx + kw / 2} ${ky}` +
+        `C${kx + kw * 0.8} ${ky} ${kx + kw} ${ky + kh * 0.35} ${kx + kw} ${ky + kh - kr}` +
+        `Q${kx + kw} ${ky + kh} ${kx + kw - kr} ${ky + kh}H${kx + kr}Q${kx} ${ky + kh} ${kx} ${ky + kh - kr}Z`
+      : rect(kx, ky, kw, kh, 8 * s),
+    fill: DARK,
+  });
+
+  // The bowed console's outline, its corners rounded.
+  const rc = 5 * s;
+  if (bowed) {
+    shapes.push({
+      d:
+        `M${cx0} ${top(cx0) + rc}Q${cx0} ${top(cx0)} ${cx0 + rc} ${top(cx0 + rc)}` +
+        `A${rt} ${rt} 0 0 1 ${cx1 - rc} ${top(cx1 - rc)}Q${cx1} ${top(cx1)} ${cx1} ${top(cx1) + rc}` +
+        `V${bottom(cx1) - rc}Q${cx1} ${bottom(cx1)} ${cx1 - rc} ${bottom(cx1 - rc)}` +
+        `A${rb} ${rb} 0 0 1 ${cx0 + rc} ${bottom(cx0 + rc)}Q${cx0} ${bottom(cx0)} ${cx0} ${bottom(cx0) - rc}Z`,
+      fill: trim.body,
+    });
+  }
+  // A rail's ends follow the edges, kept clear of the rounded corners.
+  /// How far the rounded corner drops below the edge, `d` in from the side.
+  const corner = (d: number) => (d < rc ? rc - Math.sqrt(rc * rc - (rc - d) ** 2) : 0);
+  const rails = (con.side_rails ?? []).map(sc);
+  for (const [x, y, w, h] of rails) {
+    const [outer, inner] =
+      x < mid ? [Math.max(x, cx0 + 0.5 * s), x + w] : [Math.min(x + w, cx1 - 0.5 * s), x];
+    const inset = (x: number, by: number) => by * s + corner(Math.min(x - cx0, cx1 - x));
+    const t = (x: number, by: number) => Math.max(y, top(x) + inset(x, by));
+    const b = (x: number, by: number) => Math.min(y + h, bottom(x) - inset(x, by));
+    shapes.push({
+      d: `M${outer} ${t(outer, 1.6)}L${inner} ${t(inner, 0.6)}L${inner} ${b(inner, 0.6)}L${outer} ${b(outer, 1.6)}Z`,
+      fill: trim.rails ?? trim.body,
+    });
+  }
+  if (con.parting_inset !== undefined) {
+    const inset = con.parting_inset * s;
+    shapes.push({
+      d: [cx0 + inset, cx1 - inset]
+        .map((x) => `M${x} ${top(x) + 1.2 * s}V${bottom(x) - 1.2 * s}`)
+        .join(""),
+      fill: "none",
+      stroke: "#1c1d20",
+    });
+  }
+
+  // The center column (VVX 500 and 600): the logo band, the glass, and the
+  // keypad panel, all black.
+  const center = body.center_panel;
+  if (center) {
+    const [x, , w] = sc(center.rect);
+    const [, ly, , lh] = sc(center.logo_band);
+    shapes.push({ d: band(x, x + w), fill: "#141517" });
+    shapes.push({ d: `M${x} ${ly + lh}H${x + w}`, fill: "none", stroke: "#2b2c30" });
+    shapes.push({ d: rect(...sc(center.keypad_panel), 1.5 * s), fill: "#0d0e0f", gloss: true });
+  }
+  // The keypad panel (VVX 150, 250, 350, and 450): the bar under Back and
+  // Home, the well under the navigation ring, and the groove that cuts off
+  // the corner Mute sits in.
+  const keypad = body.keypad_panel;
+  if (keypad) {
+    const [x, y, w, h] = sc(keypad.rect);
+    shapes.push({ d: rect4(x, y, w, h, [0, 0, x + w >= bw - s ? bodyR : 0, 0]), fill: "#26272a" });
+    const [nx, ny, nw, nh] = sc(keypad.nav_bar);
+    shapes.push({ d: rect(nx, ny, nw, nh, 2 * s), fill: "#161719" });
+    const [wx, wy, ww] = sc(keypad.nav_well);
+    shapes.push({ d: circle(wx + ww / 2, wy + ww / 2, ww / 2), fill: "#161719" });
+    const [mx, my, mw, mh] = sc(keypad.mute_groove);
+    shapes.push({ d: `M${mx} ${my + mh}L${mx + mw} ${my}`, fill: "none", stroke: "#111214" });
+  }
+  // The display panel: raised around the display, or the strip down to the
+  // display.
+  const panel = body.display_panel && sc(body.display_panel);
+  if (panel) {
+    const [px, py, pw, ph] = panel;
+    shapes.push({
+      d: band(px, px + pw, py + ph, 3 * s),
+      fill: trim.panel ?? "#202124",
+      gloss: true,
+    });
+  }
+  const [wx, wy, ww, wh] = sc(data.display.window);
+  shapes.push({ d: rect(wx, wy, ww, wh, 0.6 * s), fill: "#0b0c0d" });
+  if (data.display.glass)
+    shapes.push({ d: rect(...sc(data.display.glass), 0.6 * s), fill: "#08090a", gloss: true });
+  const [resX, resY] = data.display.resolution;
+  const [dx, dy, dw, dh] = data.display.active
+    ? sc(data.display.active)
+    : [wx, wy + (wh - (ww * resY) / resX) / 2, ww, (ww * resY) / resX];
+
+  // The navigation ring around Select: the ring's outer radius reaches the
+  // navigation keys' outer edges.
+  const select = data.keys.find((k) => k.id === "select");
+  const [scx, scy, sr] = select
+    ? (([x, y, w]) => [x + w / 2, y + w / 2, w / 2])(sc(select.rect))
+    : [0, 0, 0];
+  const navKeys = data.keys.filter((k) => k.id.startsWith("nav_"));
+  const ringR = Math.max(
+    0,
+    ...navKeys.map((k) => {
+      const [x, y, w, h] = sc(k.rect);
+      return Math.max(scy - y, y + h - scy, scx - x, x + w - scx);
+    }),
+  );
+  const onRail = (x: number) => rails.some(([rx, , rw]) => rx <= x && x <= rx + rw);
+
+  const keys: PanelKey[] = [];
+  for (const k of data.keys) {
+    const box = sc(k.rect);
+    const [x, y, w, h] = box;
+    const line = /^line(\d+)$/.exec(k.id);
+    const soft = /^soft(\d)$/.exec(k.id);
+    const digit = /^dial_(\d)$/.exec(k.id);
+    const id: KeyId = line
+      ? key(K.LINE, Number(line[1]))
+      : soft
+        ? key(K.SOFT, Number(soft[1]))
+        : digit
+          ? key(K.DIGIT, Number(digit[1]))
+          : key(vvxKeys[k.id]);
+    const r = k.shape === "circle" ? w / 2 : (k.corner_radius ?? 0) * s;
+    const bare = ["ring-quarter", "ring-quarter-x", "rocker-half"].includes(k.shape);
+    let [lx, ly] = [x + w / 2, y + h / 2];
+    let d: string | undefined;
+    if (k.shape === "triangle") {
+      d = vvxOutline(k.shape, box, r);
+      [lx, ly] = [x + w * 0.68, y + h * 0.68];
+    } else if (k.shape === "ring-quarter-x") {
+      const a = Math.atan2(ly - scy, lx - scx);
+      d = wedge(scx, scy, sr + 0.9 * s, ringR, a - Math.PI / 4, a + Math.PI / 4);
+    }
+    const icon = k.icon ? vvxIcons[k.icon] : k.label ? vvxLabels[k.label] : undefined;
+    const legend: Legend | undefined = icon
+      ? { icon: icon[0] }
+      : k.label
+        ? { digit: k.label, letters: k.letters ?? undefined }
+        : undefined;
+    // A chevron on a key of its own (Back) is larger than on the ring.
+    let size = icon && icon[1] * s;
+    if (size && !bare && k.shape !== "triangle")
+      size = Math.min(k.icon?.startsWith("chevron") ? 5.4 * s : size, 0.62 * Math.min(w, h));
+    const led = k.led;
+    let ledD: string | undefined;
+    if (led?.where === "dot" && led.rect) {
+      const [ex, ey, ew] = sc(led.rect);
+      ledD = circle(ex + ew / 2, ey + ew / 2, ew / 2);
+    } else if (led?.where === "lens" && led.rect) {
+      const [ex, ey, ew, eh] = sc(led.rect);
+      ledD = rect(ex, ey, ew, eh, eh / 2);
+    } else if (led?.where === "ring") {
+      ledD = vvxOutline(k.shape, box, r, 1.3 * s) + vvxOutline(k.shape, box, r, 0.3 * s);
+    }
+    keys.push({
+      key: id,
+      name: k.id === "home" ? "Home" : k.id === "back" ? "Back" : undefined,
+      cx: lx,
+      cy: ly,
+      w,
+      h,
+      r,
+      d,
+      fill: KEY,
+      ink:
+        k.shape === "ring-quarter"
+          ? "#8a8d92"
+          : ["headset", "speaker", "mute"].includes(k.id)
+            ? "#c3c6ca"
+            : "#f2f3f4",
+      legend,
+      size,
+      lamp: !!led,
+      led: ledD ? { d: ledD, off: "#5a5d61" } : undefined,
+      bare,
+    });
+    if (k.well) shapes.push({ d: vvxOutline(k.shape, sc(k.well), r, 0), fill: "#0e0f10" });
+    else if (!bare && led?.where !== "ring" && (trim.rims || onRail(lx)))
+      shapes.push({ d: vvxOutline(k.shape, box, r, 0.5 * s), fill: onRail(lx) ? RAIL_RIM : RIM });
+  }
+
+  if (select && ringR > 0) {
+    if (trim.rims) shapes.push({ d: circle(scx, scy, ringR + 0.5 * s), fill: RIM });
+    shapes.push({ d: circle(scx, scy, ringR), fill: KEY });
+    shapes.push({ d: circle(scx, scy, sr + 0.9 * s), fill: "#0a0a0b" });
+    if (navKeys.some((k) => k.shape === "ring-quarter-x"))
+      shapes.push({
+        d: [1, 3, 5, 7]
+          .map((i) => {
+            const [c, n] = [Math.cos((i * Math.PI) / 4), Math.sin((i * Math.PI) / 4)];
+            return `M${scx + c * (sr + 0.9 * s)} ${scy + n * (sr + 0.9 * s)}L${scx + c * ringR} ${scy + n * ringR}`;
+          })
+          .join(""),
+        fill: "none",
+        stroke: "#000",
+      });
+  }
+  // The volume rocker, across or upright, split between its halves.
+  const vol = keys.filter((k) => k.key.kind === K.VOLUME_DOWN || k.key.kind === K.VOLUME_UP);
+  if (vol.length === 2) {
+    const v0 = Math.min(...vol.map((k) => k.cx - k.w / 2));
+    const v1 = Math.max(...vol.map((k) => k.cx + k.w / 2));
+    const u0 = Math.min(...vol.map((k) => k.cy - k.h / 2));
+    const u1 = Math.max(...vol.map((k) => k.cy + k.h / 2));
+    const across = v1 - v0 > u1 - u0;
+    const vr = Math.min(v1 - v0, u1 - u0) / 2;
+    if (trim.rims || onRail(v0))
+      shapes.push({
+        d: rect(v0 - 0.5 * s, u0 - 0.5 * s, v1 - v0 + s, u1 - u0 + s, vr + 0.5 * s),
+        fill: onRail(v0) ? RAIL_RIM : RIM,
+      });
+    shapes.push({ d: rect(v0, u0, v1 - v0, u1 - u0, vr), fill: KEY });
+    const split = across
+      ? Math.max(...vol.map((k) => k.cx - k.w / 2))
+      : Math.max(...vol.map((k) => k.cy - k.h / 2));
+    shapes.push({
+      d: across
+        ? `M${split} ${u0 + 0.8 * s}V${u1 - 0.8 * s}`
+        : `M${v0 + 0.8 * s} ${split}H${v1 - 0.8 * s}`,
+      fill: "none",
+      stroke: "#3a3c40",
+    });
+  }
+
+  // Printed leaders from the line keys to the window, or grooves from the
+  // line keys to the display panel.
+  const leaders = body.leaders?.map(sc);
+  const lines: [number, number, number, number][] = leaders
+    ? leaders.map(([x, y, w, h]) =>
+        w > h ? [x, y + h / 2, x + w, y + h / 2] : [x + w / 2, y, x + w / 2, y + h],
+      )
+    : trim.grooves && panel
+      ? keys
+          .filter((k) => k.key.kind === K.LINE)
+          .map((k) =>
+            k.cx < mid
+              ? [k.cx + k.w / 2, k.cy, panel[0], k.cy]
+              : [panel[0] + panel[2], k.cy, k.cx - k.w / 2, k.cy],
+          )
+      : [];
+
+  const [hx, hy, hw, hh] = sc(data.handset.rect);
+  const [mx, my, mw, mh] = sc(data.mwi.rect);
+  // Room left of the cradle for the lifted handset, and below the body
+  // for the cord.
+  const x0 = hx - hw - 14 - 18 * s;
+  const y0 = Math.min(hy, 0) - 8 * s;
+  return {
+    viewBox: [x0, y0, bw + 5.5 * s - x0, Math.max(bh + 9 * s, hy + hh + 0.5 * hw) - y0],
+    unit,
+    shapes,
+    lines,
+    lineColor: leaders ? "#55585c" : "#1b1c1e",
+    display: { x: dx, y: dy, w: dw, h: dh },
+    mwi: { d: rect(mx, my, mw, mh, Math.min(mw, mh) / 2), off: "#4d3436" },
+    handset: { x: hx, y: hy, w: hw, h: hh, r: data.handset.corner_radius * s, fill: "#1e1f21" },
+    keys,
+  };
+}
+
+/// One scale for every VVX, so that each draws at its true size: the VVX
+/// 400's display 1:1 with the display's pixels.
+const vvxUnit = vvx400.display.resolution[0] / (vvx400.display.active[2] * VVX_MM);
+/// The panel of an entry of assets/vvx-front-panels.json, named `name`.
+const vvxPanel = (name: string, entry: unknown): Panel => {
+  const data = entry as VvxData;
+  return vvx(data, vvxTrims[name] ?? vvxTrims[data.layout], vvxUnit);
+};
+
 const two: Labeled[][] = [
   [
     [K.MESSAGES, "msgs"],
@@ -1469,4 +2071,20 @@ export const panels: Partial<Record<Model, Panel>> = {
   [Model.B10]: edgeB(false),
   [Model.B20]: edgeB(false),
   [Model.B30]: edgeB(true),
+  [Model.VVX300]: vvxPanel("vvx300", vvx300),
+  [Model.VVX310]: vvxPanel("vvx310", vvx310),
+  [Model.VVX400]: vvxPanel("vvx400", vvx400),
+  [Model.VVX410]: vvxPanel("vvx410", vvx410),
+  [Model.VVX301]: vvxPanel("vvx301", vvx301),
+  [Model.VVX311]: vvxPanel("vvx311", vvx311),
+  [Model.VVX401]: vvxPanel("vvx401", vvx401),
+  [Model.VVX411]: vvxPanel("vvx411", vvx411),
+  [Model.VVX250]: vvxPanel("vvx250", vvx250),
+  [Model.VVX350]: vvxPanel("vvx350", vvx350),
+  [Model.VVX450]: vvxPanel("vvx450", vvx450),
+  [Model.VVX101]: vvxPanel("vvx101", vvx101),
+  [Model.VVX150]: vvxPanel("vvx150", vvx150),
+  [Model.VVX201]: vvxPanel("vvx201", vvx201),
+  [Model.VVX500]: vvxPanel("vvx500", vvx500),
+  [Model.VVX600]: vvxPanel("vvx600", vvx600),
 };

@@ -1,0 +1,1366 @@
+{
+ "vvx300": {
+  "layout": "vvx300",
+  "body": {
+   "width": 190.5,
+   "height": 183.1,
+   "console": {
+    "rect": [61.7, 0.0, 128.8, 183.1],
+    "top_radius": 238.5,
+    "top_sag": 8.7,
+    "bottom_radius": 270.2,
+    "bottom_sag": 7.7,
+    "parting_inset": 1.6,
+    "side_rails": [
+     [63.3, 3.9, 6.1, 179.2],
+     [182.6, 3.9, 6.3, 179.2]
+    ]
+   },
+   "cradle": {
+    "rect": [0.0, 16.1, 61.7, 141.6],
+    "hook_housing": [7.6, 9.8, 46.5, 21.7],
+    "hookswitch": [21.3, 23.6, 19.0, 5.5],
+    "tab": [22.2, 30.8, 17.2, 11.4],
+    "cup": [10.3, 123.7, 41.1, 47.5]
+   },
+   "display_panel": [90.6, 0.0, 71.1, 66.7]
+  },
+  "display": {
+   "window": [91.0, 24.3, 70.5, 36.3],
+   "diagonal_in": 3.2,
+   "resolution": [208, 104],
+   "kind": "grayscale"
+  },
+  "speaker_grille": {
+   "rect": [7.3, 60.7, 49.0, 49.0]
+  },
+  "mwi": {
+   "rect": [171.2, 4.4, 1.8, 7.2],
+   "color": "red"
+  },
+  "handset": {
+   "rect": [8.5, -22.0, 45.0, 189.0],
+   "corner_radius": 20.0
+  },
+  "keys": [
+   {"id": "line1", "rect": [66.1, 32.5, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [72.5, 33.9, 1.9, 1.9]}},
+   {"id": "line2", "rect": [74.4, 40.6, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [80.9, 42.0, 1.9, 1.9]}},
+   {"id": "line3", "rect": [65.9, 48.8, 8.5, 4.6], "shape": "pill", "corner_radius": 2.3, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [72.4, 50.1, 1.9, 1.9]}},
+   {"id": "line4", "rect": [177.8, 32.5, 8.6, 4.6], "shape": "pill", "corner_radius": 2.3, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [178.0, 33.8, 1.9, 1.9]}},
+   {"id": "line5", "rect": [169.6, 40.6, 8.5, 4.6], "shape": "pill", "corner_radius": 2.3, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [169.8, 41.9, 1.9, 1.9]}},
+   {"id": "line6", "rect": [178.1, 48.7, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [178.2, 50.1, 1.9, 1.9]}},
+   {"id": "soft1", "rect": [95.5, 68.6, 9.7, 3.9], "shape": "pill", "corner_radius": 2.0, "led": null},
+   {"id": "soft2", "rect": [112.7, 68.6, 9.7, 3.9], "shape": "pill", "corner_radius": 2.0, "led": null},
+   {"id": "soft3", "rect": [129.9, 68.6, 9.7, 3.9], "shape": "pill", "corner_radius": 2.0, "led": null},
+   {"id": "soft4", "rect": [147.0, 68.6, 9.7, 3.9], "shape": "pill", "corner_radius": 2.0, "led": null},
+   {"id": "home", "icon": "home", "rect": [175.8, 59.3, 9.7, 9.7], "shape": "circle", "led": null},
+   {"id": "nav_up", "icon": "chevron-up", "rect": [167.1, 73.5, 12.4, 8.8], "shape": "ring-quarter", "led": null, "bare": true},
+   {"id": "nav_down", "icon": "chevron-down", "rect": [167.1, 89.6, 12.4, 8.8], "shape": "ring-quarter", "led": null, "bare": true},
+   {"id": "nav_left", "icon": "chevron-left", "rect": [160.9, 79.8, 8.8, 12.4], "shape": "ring-quarter", "led": null, "bare": true},
+   {"id": "nav_right", "icon": "chevron-right", "rect": [177.0, 79.8, 8.8, 12.4], "shape": "ring-quarter", "led": null, "bare": true},
+   {"id": "select", "rect": [169.7, 82.4, 7.3, 7.3], "shape": "circle", "led": null},
+   {"id": "dial_1", "label": "1", "rect": [101.7, 94.8, 12.0, 12.0], "shape": "circle", "led": null, "letters": ""},
+   {"id": "dial_2", "label": "2", "rect": [120.1, 94.8, 12.0, 12.0], "shape": "circle", "led": null, "letters": "ABC"},
+   {"id": "dial_3", "label": "3", "rect": [138.7, 94.8, 12.0, 12.0], "shape": "circle", "led": null, "letters": "DEF"},
+   {"id": "dial_4", "label": "4", "rect": [101.7, 111.5, 12.0, 12.0], "shape": "circle", "led": null, "letters": "GHI"},
+   {"id": "dial_5", "label": "5", "rect": [120.1, 111.5, 12.0, 12.0], "shape": "circle", "led": null, "letters": "JKL"},
+   {"id": "dial_6", "label": "6", "rect": [138.7, 111.5, 12.0, 12.0], "shape": "circle", "led": null, "letters": "MNO"},
+   {"id": "dial_7", "label": "7", "rect": [101.7, 128.1, 12.0, 12.0], "shape": "circle", "led": null, "letters": "PQRS"},
+   {"id": "dial_8", "label": "8", "rect": [120.1, 128.1, 12.0, 12.0], "shape": "circle", "led": null, "letters": "TUV"},
+   {"id": "dial_9", "label": "9", "rect": [138.7, 128.1, 12.0, 12.0], "shape": "circle", "led": null, "letters": "WXYZ"},
+   {"id": "dial_star", "label": "*", "rect": [101.7, 144.8, 12.0, 12.0], "shape": "circle", "led": null},
+   {"id": "dial_0", "label": "0", "rect": [120.1, 144.8, 12.0, 12.0], "shape": "circle", "led": null, "letters": "OPER"},
+   {"id": "dial_pound", "label": "#", "rect": [138.7, 144.8, 12.0, 12.0], "shape": "circle", "led": null},
+   {"id": "transfer", "icon": "transfer", "rect": [77.4, 112.0, 11.0, 11.0], "shape": "circle", "led": null},
+   {"id": "messages", "icon": "envelope", "rect": [77.3, 128.7, 11.0, 11.0], "shape": "circle", "led": null},
+   {"id": "hold", "icon": "hold", "rect": [77.3, 145.3, 11.0, 11.0], "shape": "circle", "led": null},
+   {"id": "headset", "icon": "headset", "rect": [165.4, 115.0, 8.1, 8.1], "shape": "circle", "led": {"colors": ["green"], "where": "key", "rect": null}},
+   {"id": "speaker", "icon": "speaker", "rect": [165.3, 128.7, 8.1, 8.1], "shape": "circle", "led": {"colors": ["green"], "where": "key", "rect": null}},
+   {"id": "mute", "icon": "mic-slash", "rect": [163.8, 145.3, 11.1, 11.0], "shape": "circle", "led": {"colors": ["red"], "where": "key", "rect": null}},
+   {"id": "vol_down", "label": "-", "rect": [110.1, 164.0, 15.4, 6.7], "shape": "rocker-half", "corner_radius": 3.4, "led": null, "bare": true},
+   {"id": "vol_up", "label": "+", "rect": [125.5, 164.0, 15.4, 6.7], "shape": "rocker-half", "corner_radius": 3.4, "led": null, "bare": true}
+  ]
+ },
+ "vvx301": {
+  "layout": "vvx300",
+  "body": {
+   "width": 190.5,
+   "height": 183.1,
+   "console": {
+    "rect": [61.7, 0.0, 128.8, 183.1],
+    "top_radius": 238.5,
+    "top_sag": 8.7,
+    "bottom_radius": 270.2,
+    "bottom_sag": 7.7,
+    "parting_inset": 1.6,
+    "side_rails": [
+     [63.3, 3.9, 6.1, 179.2],
+     [182.6, 3.9, 6.3, 179.2]
+    ]
+   },
+   "cradle": {
+    "rect": [0.0, 16.1, 61.7, 141.6],
+    "hook_housing": [7.6, 9.8, 46.5, 21.7],
+    "hookswitch": [21.3, 23.6, 19.0, 5.5],
+    "tab": [22.2, 30.8, 17.2, 11.4],
+    "cup": [10.3, 123.7, 41.1, 47.5]
+   },
+   "display_panel": [90.6, 0.0, 71.1, 66.7]
+  },
+  "display": {
+   "window": [91.0, 24.3, 70.5, 36.3],
+   "diagonal_in": 3.2,
+   "resolution": [208, 104],
+   "kind": "grayscale"
+  },
+  "speaker_grille": {
+   "rect": [7.3, 60.7, 49.0, 49.0]
+  },
+  "mwi": {
+   "rect": [171.2, 4.4, 1.8, 7.2],
+   "color": "red"
+  },
+  "handset": {
+   "rect": [8.5, -22.0, 45.0, 189.0],
+   "corner_radius": 20.0
+  },
+  "keys": [
+   {"id": "line1", "rect": [66.1, 32.5, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [72.5, 33.9, 1.9, 1.9]}},
+   {"id": "line2", "rect": [74.4, 40.6, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [80.9, 42.0, 1.9, 1.9]}},
+   {"id": "line3", "rect": [65.9, 48.8, 8.5, 4.6], "shape": "pill", "corner_radius": 2.3, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [72.4, 50.1, 1.9, 1.9]}},
+   {"id": "line4", "rect": [177.8, 32.5, 8.6, 4.6], "shape": "pill", "corner_radius": 2.3, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [178.0, 33.8, 1.9, 1.9]}},
+   {"id": "line5", "rect": [169.6, 40.6, 8.5, 4.6], "shape": "pill", "corner_radius": 2.3, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [169.8, 41.9, 1.9, 1.9]}},
+   {"id": "line6", "rect": [178.1, 48.7, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [178.2, 50.1, 1.9, 1.9]}},
+   {"id": "soft1", "rect": [95.5, 68.6, 9.7, 3.9], "shape": "pill", "corner_radius": 2.0, "led": null},
+   {"id": "soft2", "rect": [112.7, 68.6, 9.7, 3.9], "shape": "pill", "corner_radius": 2.0, "led": null},
+   {"id": "soft3", "rect": [129.9, 68.6, 9.7, 3.9], "shape": "pill", "corner_radius": 2.0, "led": null},
+   {"id": "soft4", "rect": [147.0, 68.6, 9.7, 3.9], "shape": "pill", "corner_radius": 2.0, "led": null},
+   {"id": "home", "icon": "home", "rect": [175.8, 59.3, 9.7, 9.7], "shape": "circle", "led": null},
+   {"id": "nav_up", "icon": "chevron-up", "rect": [167.1, 73.5, 12.4, 8.8], "shape": "ring-quarter", "led": null, "bare": true},
+   {"id": "nav_down", "icon": "chevron-down", "rect": [167.1, 89.6, 12.4, 8.8], "shape": "ring-quarter", "led": null, "bare": true},
+   {"id": "nav_left", "icon": "chevron-left", "rect": [160.9, 79.8, 8.8, 12.4], "shape": "ring-quarter", "led": null, "bare": true},
+   {"id": "nav_right", "icon": "chevron-right", "rect": [177.0, 79.8, 8.8, 12.4], "shape": "ring-quarter", "led": null, "bare": true},
+   {"id": "select", "rect": [169.7, 82.4, 7.3, 7.3], "shape": "circle", "led": null},
+   {"id": "dial_1", "label": "1", "rect": [101.7, 94.8, 12.0, 12.0], "shape": "circle", "led": null, "letters": ""},
+   {"id": "dial_2", "label": "2", "rect": [120.1, 94.8, 12.0, 12.0], "shape": "circle", "led": null, "letters": "ABC"},
+   {"id": "dial_3", "label": "3", "rect": [138.7, 94.8, 12.0, 12.0], "shape": "circle", "led": null, "letters": "DEF"},
+   {"id": "dial_4", "label": "4", "rect": [101.7, 111.5, 12.0, 12.0], "shape": "circle", "led": null, "letters": "GHI"},
+   {"id": "dial_5", "label": "5", "rect": [120.1, 111.5, 12.0, 12.0], "shape": "circle", "led": null, "letters": "JKL"},
+   {"id": "dial_6", "label": "6", "rect": [138.7, 111.5, 12.0, 12.0], "shape": "circle", "led": null, "letters": "MNO"},
+   {"id": "dial_7", "label": "7", "rect": [101.7, 128.1, 12.0, 12.0], "shape": "circle", "led": null, "letters": "PQRS"},
+   {"id": "dial_8", "label": "8", "rect": [120.1, 128.1, 12.0, 12.0], "shape": "circle", "led": null, "letters": "TUV"},
+   {"id": "dial_9", "label": "9", "rect": [138.7, 128.1, 12.0, 12.0], "shape": "circle", "led": null, "letters": "WXYZ"},
+   {"id": "dial_star", "label": "*", "rect": [101.7, 144.8, 12.0, 12.0], "shape": "circle", "led": null},
+   {"id": "dial_0", "label": "0", "rect": [120.1, 144.8, 12.0, 12.0], "shape": "circle", "led": null, "letters": "OPER"},
+   {"id": "dial_pound", "label": "#", "rect": [138.7, 144.8, 12.0, 12.0], "shape": "circle", "led": null},
+   {"id": "transfer", "icon": "transfer", "rect": [77.4, 112.0, 11.0, 11.0], "shape": "circle", "led": null},
+   {"id": "messages", "icon": "envelope", "rect": [77.3, 128.7, 11.0, 11.0], "shape": "circle", "led": null},
+   {"id": "hold", "icon": "hold", "rect": [77.3, 145.3, 11.0, 11.0], "shape": "circle", "led": null},
+   {"id": "headset", "icon": "headset", "rect": [165.4, 115.0, 8.1, 8.1], "shape": "circle", "led": {"colors": ["green"], "where": "key", "rect": null}},
+   {"id": "speaker", "icon": "speaker", "rect": [165.3, 128.7, 8.1, 8.1], "shape": "circle", "led": {"colors": ["green"], "where": "key", "rect": null}},
+   {"id": "mute", "icon": "mic-slash", "rect": [163.8, 145.3, 11.1, 11.0], "shape": "circle", "led": {"colors": ["red"], "where": "key", "rect": null}},
+   {"id": "vol_down", "label": "-", "rect": [110.1, 164.0, 15.4, 6.7], "shape": "rocker-half", "corner_radius": 3.4, "led": null, "bare": true},
+   {"id": "vol_up", "label": "+", "rect": [125.5, 164.0, 15.4, 6.7], "shape": "rocker-half", "corner_radius": 3.4, "led": null, "bare": true}
+  ]
+ },
+ "vvx310": {
+  "layout": "vvx300",
+  "body": {
+   "width": 190.5,
+   "height": 183.1,
+   "console": {
+    "rect": [61.7, 0.0, 128.8, 183.1],
+    "top_radius": 238.5,
+    "top_sag": 8.7,
+    "bottom_radius": 270.2,
+    "bottom_sag": 7.7,
+    "parting_inset": 1.6,
+    "side_rails": [
+     [63.3, 3.9, 6.1, 179.2],
+     [182.6, 3.9, 6.3, 179.2]
+    ]
+   },
+   "cradle": {
+    "rect": [0.0, 16.1, 61.7, 141.6],
+    "hook_housing": [7.6, 9.8, 46.5, 21.7],
+    "hookswitch": [21.3, 23.6, 19.0, 5.5],
+    "tab": [22.2, 30.8, 17.2, 11.4],
+    "cup": [10.3, 123.7, 41.1, 47.5]
+   },
+   "display_panel": [90.6, 0.0, 71.1, 66.7]
+  },
+  "display": {
+   "window": [91.0, 24.3, 70.5, 36.3],
+   "diagonal_in": 3.2,
+   "resolution": [208, 104],
+   "kind": "grayscale"
+  },
+  "speaker_grille": {
+   "rect": [7.3, 60.7, 49.0, 49.0]
+  },
+  "mwi": {
+   "rect": [171.2, 4.4, 1.8, 7.2],
+   "color": "red"
+  },
+  "handset": {
+   "rect": [8.5, -22.0, 45.0, 189.0],
+   "corner_radius": 20.0
+  },
+  "keys": [
+   {"id": "line1", "rect": [66.1, 32.5, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [72.5, 33.9, 1.9, 1.9]}},
+   {"id": "line2", "rect": [74.4, 40.6, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [80.9, 42.0, 1.9, 1.9]}},
+   {"id": "line3", "rect": [65.9, 48.8, 8.5, 4.6], "shape": "pill", "corner_radius": 2.3, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [72.4, 50.1, 1.9, 1.9]}},
+   {"id": "line4", "rect": [177.8, 32.5, 8.6, 4.6], "shape": "pill", "corner_radius": 2.3, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [178.0, 33.8, 1.9, 1.9]}},
+   {"id": "line5", "rect": [169.6, 40.6, 8.5, 4.6], "shape": "pill", "corner_radius": 2.3, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [169.8, 41.9, 1.9, 1.9]}},
+   {"id": "line6", "rect": [178.1, 48.7, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [178.2, 50.1, 1.9, 1.9]}},
+   {"id": "soft1", "rect": [95.5, 68.6, 9.7, 3.9], "shape": "pill", "corner_radius": 2.0, "led": null},
+   {"id": "soft2", "rect": [112.7, 68.6, 9.7, 3.9], "shape": "pill", "corner_radius": 2.0, "led": null},
+   {"id": "soft3", "rect": [129.9, 68.6, 9.7, 3.9], "shape": "pill", "corner_radius": 2.0, "led": null},
+   {"id": "soft4", "rect": [147.0, 68.6, 9.7, 3.9], "shape": "pill", "corner_radius": 2.0, "led": null},
+   {"id": "home", "icon": "home", "rect": [175.8, 59.3, 9.7, 9.7], "shape": "circle", "led": null},
+   {"id": "nav_up", "icon": "chevron-up", "rect": [167.1, 73.5, 12.4, 8.8], "shape": "ring-quarter", "led": null, "bare": true},
+   {"id": "nav_down", "icon": "chevron-down", "rect": [167.1, 89.6, 12.4, 8.8], "shape": "ring-quarter", "led": null, "bare": true},
+   {"id": "nav_left", "icon": "chevron-left", "rect": [160.9, 79.8, 8.8, 12.4], "shape": "ring-quarter", "led": null, "bare": true},
+   {"id": "nav_right", "icon": "chevron-right", "rect": [177.0, 79.8, 8.8, 12.4], "shape": "ring-quarter", "led": null, "bare": true},
+   {"id": "select", "rect": [169.7, 82.4, 7.3, 7.3], "shape": "circle", "led": null},
+   {"id": "dial_1", "label": "1", "rect": [101.7, 94.8, 12.0, 12.0], "shape": "circle", "led": null, "letters": ""},
+   {"id": "dial_2", "label": "2", "rect": [120.1, 94.8, 12.0, 12.0], "shape": "circle", "led": null, "letters": "ABC"},
+   {"id": "dial_3", "label": "3", "rect": [138.7, 94.8, 12.0, 12.0], "shape": "circle", "led": null, "letters": "DEF"},
+   {"id": "dial_4", "label": "4", "rect": [101.7, 111.5, 12.0, 12.0], "shape": "circle", "led": null, "letters": "GHI"},
+   {"id": "dial_5", "label": "5", "rect": [120.1, 111.5, 12.0, 12.0], "shape": "circle", "led": null, "letters": "JKL"},
+   {"id": "dial_6", "label": "6", "rect": [138.7, 111.5, 12.0, 12.0], "shape": "circle", "led": null, "letters": "MNO"},
+   {"id": "dial_7", "label": "7", "rect": [101.7, 128.1, 12.0, 12.0], "shape": "circle", "led": null, "letters": "PQRS"},
+   {"id": "dial_8", "label": "8", "rect": [120.1, 128.1, 12.0, 12.0], "shape": "circle", "led": null, "letters": "TUV"},
+   {"id": "dial_9", "label": "9", "rect": [138.7, 128.1, 12.0, 12.0], "shape": "circle", "led": null, "letters": "WXYZ"},
+   {"id": "dial_star", "label": "*", "rect": [101.7, 144.8, 12.0, 12.0], "shape": "circle", "led": null},
+   {"id": "dial_0", "label": "0", "rect": [120.1, 144.8, 12.0, 12.0], "shape": "circle", "led": null, "letters": "OPER"},
+   {"id": "dial_pound", "label": "#", "rect": [138.7, 144.8, 12.0, 12.0], "shape": "circle", "led": null},
+   {"id": "transfer", "icon": "transfer", "rect": [77.4, 112.0, 11.0, 11.0], "shape": "circle", "led": null},
+   {"id": "messages", "icon": "envelope", "rect": [77.3, 128.7, 11.0, 11.0], "shape": "circle", "led": null},
+   {"id": "hold", "icon": "hold", "rect": [77.3, 145.3, 11.0, 11.0], "shape": "circle", "led": null},
+   {"id": "headset", "icon": "headset", "rect": [165.4, 115.0, 8.1, 8.1], "shape": "circle", "led": {"colors": ["green"], "where": "key", "rect": null}},
+   {"id": "speaker", "icon": "speaker", "rect": [165.3, 128.7, 8.1, 8.1], "shape": "circle", "led": {"colors": ["green"], "where": "key", "rect": null}},
+   {"id": "mute", "icon": "mic-slash", "rect": [163.8, 145.3, 11.1, 11.0], "shape": "circle", "led": {"colors": ["red"], "where": "key", "rect": null}},
+   {"id": "vol_down", "label": "-", "rect": [110.1, 164.0, 15.4, 6.7], "shape": "rocker-half", "corner_radius": 3.4, "led": null, "bare": true},
+   {"id": "vol_up", "label": "+", "rect": [125.5, 164.0, 15.4, 6.7], "shape": "rocker-half", "corner_radius": 3.4, "led": null, "bare": true}
+  ]
+ },
+ "vvx311": {
+  "layout": "vvx300",
+  "body": {
+   "width": 190.5,
+   "height": 183.1,
+   "console": {
+    "rect": [61.7, 0.0, 128.8, 183.1],
+    "top_radius": 238.5,
+    "top_sag": 8.7,
+    "bottom_radius": 270.2,
+    "bottom_sag": 7.7,
+    "parting_inset": 1.6,
+    "side_rails": [
+     [63.3, 3.9, 6.1, 179.2],
+     [182.6, 3.9, 6.3, 179.2]
+    ]
+   },
+   "cradle": {
+    "rect": [0.0, 16.1, 61.7, 141.6],
+    "hook_housing": [7.6, 9.8, 46.5, 21.7],
+    "hookswitch": [21.3, 23.6, 19.0, 5.5],
+    "tab": [22.2, 30.8, 17.2, 11.4],
+    "cup": [10.3, 123.7, 41.1, 47.5]
+   },
+   "display_panel": [90.6, 0.0, 71.1, 66.7]
+  },
+  "display": {
+   "window": [91.0, 24.3, 70.5, 36.3],
+   "diagonal_in": 3.2,
+   "resolution": [208, 104],
+   "kind": "grayscale"
+  },
+  "speaker_grille": {
+   "rect": [7.3, 60.7, 49.0, 49.0]
+  },
+  "mwi": {
+   "rect": [171.2, 4.4, 1.8, 7.2],
+   "color": "red"
+  },
+  "handset": {
+   "rect": [8.5, -22.0, 45.0, 189.0],
+   "corner_radius": 20.0
+  },
+  "keys": [
+   {"id": "line1", "rect": [66.1, 32.5, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [72.5, 33.9, 1.9, 1.9]}},
+   {"id": "line2", "rect": [74.4, 40.6, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [80.9, 42.0, 1.9, 1.9]}},
+   {"id": "line3", "rect": [65.9, 48.8, 8.5, 4.6], "shape": "pill", "corner_radius": 2.3, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [72.4, 50.1, 1.9, 1.9]}},
+   {"id": "line4", "rect": [177.8, 32.5, 8.6, 4.6], "shape": "pill", "corner_radius": 2.3, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [178.0, 33.8, 1.9, 1.9]}},
+   {"id": "line5", "rect": [169.6, 40.6, 8.5, 4.6], "shape": "pill", "corner_radius": 2.3, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [169.8, 41.9, 1.9, 1.9]}},
+   {"id": "line6", "rect": [178.1, 48.7, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [178.2, 50.1, 1.9, 1.9]}},
+   {"id": "soft1", "rect": [95.5, 68.6, 9.7, 3.9], "shape": "pill", "corner_radius": 2.0, "led": null},
+   {"id": "soft2", "rect": [112.7, 68.6, 9.7, 3.9], "shape": "pill", "corner_radius": 2.0, "led": null},
+   {"id": "soft3", "rect": [129.9, 68.6, 9.7, 3.9], "shape": "pill", "corner_radius": 2.0, "led": null},
+   {"id": "soft4", "rect": [147.0, 68.6, 9.7, 3.9], "shape": "pill", "corner_radius": 2.0, "led": null},
+   {"id": "home", "icon": "home", "rect": [175.8, 59.3, 9.7, 9.7], "shape": "circle", "led": null},
+   {"id": "nav_up", "icon": "chevron-up", "rect": [167.1, 73.5, 12.4, 8.8], "shape": "ring-quarter", "led": null, "bare": true},
+   {"id": "nav_down", "icon": "chevron-down", "rect": [167.1, 89.6, 12.4, 8.8], "shape": "ring-quarter", "led": null, "bare": true},
+   {"id": "nav_left", "icon": "chevron-left", "rect": [160.9, 79.8, 8.8, 12.4], "shape": "ring-quarter", "led": null, "bare": true},
+   {"id": "nav_right", "icon": "chevron-right", "rect": [177.0, 79.8, 8.8, 12.4], "shape": "ring-quarter", "led": null, "bare": true},
+   {"id": "select", "rect": [169.7, 82.4, 7.3, 7.3], "shape": "circle", "led": null},
+   {"id": "dial_1", "label": "1", "rect": [101.7, 94.8, 12.0, 12.0], "shape": "circle", "led": null, "letters": ""},
+   {"id": "dial_2", "label": "2", "rect": [120.1, 94.8, 12.0, 12.0], "shape": "circle", "led": null, "letters": "ABC"},
+   {"id": "dial_3", "label": "3", "rect": [138.7, 94.8, 12.0, 12.0], "shape": "circle", "led": null, "letters": "DEF"},
+   {"id": "dial_4", "label": "4", "rect": [101.7, 111.5, 12.0, 12.0], "shape": "circle", "led": null, "letters": "GHI"},
+   {"id": "dial_5", "label": "5", "rect": [120.1, 111.5, 12.0, 12.0], "shape": "circle", "led": null, "letters": "JKL"},
+   {"id": "dial_6", "label": "6", "rect": [138.7, 111.5, 12.0, 12.0], "shape": "circle", "led": null, "letters": "MNO"},
+   {"id": "dial_7", "label": "7", "rect": [101.7, 128.1, 12.0, 12.0], "shape": "circle", "led": null, "letters": "PQRS"},
+   {"id": "dial_8", "label": "8", "rect": [120.1, 128.1, 12.0, 12.0], "shape": "circle", "led": null, "letters": "TUV"},
+   {"id": "dial_9", "label": "9", "rect": [138.7, 128.1, 12.0, 12.0], "shape": "circle", "led": null, "letters": "WXYZ"},
+   {"id": "dial_star", "label": "*", "rect": [101.7, 144.8, 12.0, 12.0], "shape": "circle", "led": null},
+   {"id": "dial_0", "label": "0", "rect": [120.1, 144.8, 12.0, 12.0], "shape": "circle", "led": null, "letters": "OPER"},
+   {"id": "dial_pound", "label": "#", "rect": [138.7, 144.8, 12.0, 12.0], "shape": "circle", "led": null},
+   {"id": "transfer", "icon": "transfer", "rect": [77.4, 112.0, 11.0, 11.0], "shape": "circle", "led": null},
+   {"id": "messages", "icon": "envelope", "rect": [77.3, 128.7, 11.0, 11.0], "shape": "circle", "led": null},
+   {"id": "hold", "icon": "hold", "rect": [77.3, 145.3, 11.0, 11.0], "shape": "circle", "led": null},
+   {"id": "headset", "icon": "headset", "rect": [165.4, 115.0, 8.1, 8.1], "shape": "circle", "led": {"colors": ["green"], "where": "key", "rect": null}},
+   {"id": "speaker", "icon": "speaker", "rect": [165.3, 128.7, 8.1, 8.1], "shape": "circle", "led": {"colors": ["green"], "where": "key", "rect": null}},
+   {"id": "mute", "icon": "mic-slash", "rect": [163.8, 145.3, 11.1, 11.0], "shape": "circle", "led": {"colors": ["red"], "where": "key", "rect": null}},
+   {"id": "vol_down", "label": "-", "rect": [110.1, 164.0, 15.4, 6.7], "shape": "rocker-half", "corner_radius": 3.4, "led": null, "bare": true},
+   {"id": "vol_up", "label": "+", "rect": [125.5, 164.0, 15.4, 6.7], "shape": "rocker-half", "corner_radius": 3.4, "led": null, "bare": true}
+  ]
+ },
+ "vvx400": {
+  "layout": "vvx400",
+  "body": {
+   "width": 190.5,
+   "height": 183.1,
+   "console": {
+    "rect": [61.7, 0.0, 128.8, 183.1],
+    "top_radius": 238.5,
+    "top_sag": 8.7,
+    "bottom_radius": 270.2,
+    "bottom_sag": 7.7,
+    "parting_inset": 1.6,
+    "side_rails": [
+     [63.3, 3.9, 6.1, 179.2],
+     [182.6, 3.9, 6.3, 179.2]
+    ]
+   },
+   "cradle": {
+    "rect": [0.0, 16.1, 61.7, 141.6],
+    "hook_housing": [7.6, 9.8, 46.5, 21.7],
+    "hookswitch": [21.3, 23.6, 19.0, 5.5],
+    "tab": [22.2, 30.8, 17.2, 11.4],
+    "cup": [10.3, 123.7, 41.1, 47.5]
+   },
+   "display_panel": [90.6, 0.0, 71.1, 76.5]
+  },
+  "display": {
+   "window": [91.0, 19.5, 70.5, 52.8],
+   "diagonal_in": 3.5,
+   "resolution": [320, 240],
+   "kind": "color",
+   "active": [91.2, 19.6, 70.08, 52.56]
+  },
+  "speaker_grille": {
+   "rect": [7.3, 60.7, 49.0, 49.0]
+  },
+  "mwi": {
+   "rect": [171.2, 4.4, 1.8, 7.2],
+   "color": "red"
+  },
+  "handset": {
+   "rect": [8.5, -22.0, 45.0, 189.0],
+   "corner_radius": 20.0
+  },
+  "keys": [
+   {"id": "line1", "rect": [66.5, 26.9, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [73.0, 28.4, 1.9, 1.9]}},
+   {"id": "line2", "rect": [77.3, 33.4, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [83.8, 34.8, 1.9, 1.9]}},
+   {"id": "line3", "rect": [66.5, 39.8, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [73.0, 41.1, 1.9, 1.9]}},
+   {"id": "line4", "rect": [77.3, 46.1, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [83.8, 47.5, 1.9, 1.9]}},
+   {"id": "line5", "rect": [66.5, 52.6, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [73.0, 54.0, 1.9, 1.9]}},
+   {"id": "line6", "rect": [77.3, 58.9, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [83.8, 60.3, 1.9, 1.9]}},
+   {"id": "line7", "rect": [176.9, 26.9, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [177.1, 28.4, 1.9, 1.9]}},
+   {"id": "line8", "rect": [166.6, 33.4, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [166.8, 34.8, 1.9, 1.9]}},
+   {"id": "line9", "rect": [176.9, 39.8, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [177.1, 41.1, 1.9, 1.9]}},
+   {"id": "line10", "rect": [166.6, 46.1, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [166.8, 47.5, 1.9, 1.9]}},
+   {"id": "line11", "rect": [176.9, 52.6, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [177.1, 54.0, 1.9, 1.9]}},
+   {"id": "line12", "rect": [166.6, 58.9, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [166.8, 60.3, 1.9, 1.9]}},
+   {"id": "soft1", "rect": [95.5, 78.6, 9.7, 3.9], "shape": "pill", "corner_radius": 2.0, "led": null},
+   {"id": "soft2", "rect": [112.7, 78.6, 9.7, 3.9], "shape": "pill", "corner_radius": 2.0, "led": null},
+   {"id": "soft3", "rect": [129.9, 78.6, 9.7, 3.9], "shape": "pill", "corner_radius": 2.0, "led": null},
+   {"id": "soft4", "rect": [147.0, 78.6, 9.7, 3.9], "shape": "pill", "corner_radius": 2.0, "led": null},
+   {"id": "home", "icon": "home", "rect": [175.8, 69.3, 9.7, 9.7], "shape": "circle", "led": null},
+   {"id": "nav_up", "icon": "chevron-up", "rect": [167.1, 83.5, 12.4, 8.8], "shape": "ring-quarter", "led": null, "bare": true},
+   {"id": "nav_down", "icon": "chevron-down", "rect": [167.1, 99.6, 12.4, 8.8], "shape": "ring-quarter", "led": null, "bare": true},
+   {"id": "nav_left", "icon": "chevron-left", "rect": [160.9, 89.8, 8.8, 12.4], "shape": "ring-quarter", "led": null, "bare": true},
+   {"id": "nav_right", "icon": "chevron-right", "rect": [177.0, 89.8, 8.8, 12.4], "shape": "ring-quarter", "led": null, "bare": true},
+   {"id": "select", "rect": [169.7, 92.4, 7.3, 7.3], "shape": "circle", "led": null},
+   {"id": "dial_1", "label": "1", "rect": [101.7, 94.8, 12.0, 12.0], "shape": "circle", "led": null, "letters": ""},
+   {"id": "dial_2", "label": "2", "rect": [120.1, 94.8, 12.0, 12.0], "shape": "circle", "led": null, "letters": "ABC"},
+   {"id": "dial_3", "label": "3", "rect": [138.7, 94.8, 12.0, 12.0], "shape": "circle", "led": null, "letters": "DEF"},
+   {"id": "dial_4", "label": "4", "rect": [101.7, 111.5, 12.0, 12.0], "shape": "circle", "led": null, "letters": "GHI"},
+   {"id": "dial_5", "label": "5", "rect": [120.1, 111.5, 12.0, 12.0], "shape": "circle", "led": null, "letters": "JKL"},
+   {"id": "dial_6", "label": "6", "rect": [138.7, 111.5, 12.0, 12.0], "shape": "circle", "led": null, "letters": "MNO"},
+   {"id": "dial_7", "label": "7", "rect": [101.7, 128.1, 12.0, 12.0], "shape": "circle", "led": null, "letters": "PQRS"},
+   {"id": "dial_8", "label": "8", "rect": [120.1, 128.1, 12.0, 12.0], "shape": "circle", "led": null, "letters": "TUV"},
+   {"id": "dial_9", "label": "9", "rect": [138.7, 128.1, 12.0, 12.0], "shape": "circle", "led": null, "letters": "WXYZ"},
+   {"id": "dial_star", "label": "*", "rect": [101.7, 144.8, 12.0, 12.0], "shape": "circle", "led": null},
+   {"id": "dial_0", "label": "0", "rect": [120.1, 144.8, 12.0, 12.0], "shape": "circle", "led": null, "letters": "OPER"},
+   {"id": "dial_pound", "label": "#", "rect": [138.7, 144.8, 12.0, 12.0], "shape": "circle", "led": null},
+   {"id": "transfer", "icon": "transfer", "rect": [77.4, 112.0, 11.0, 11.0], "shape": "circle", "led": null},
+   {"id": "messages", "icon": "envelope", "rect": [77.3, 128.7, 11.0, 11.0], "shape": "circle", "led": null},
+   {"id": "hold", "icon": "hold", "rect": [77.3, 145.3, 11.0, 11.0], "shape": "circle", "led": null},
+   {"id": "headset", "icon": "headset", "rect": [165.4, 115.0, 8.1, 8.1], "shape": "circle", "led": {"colors": ["green"], "where": "key", "rect": null}},
+   {"id": "speaker", "icon": "speaker", "rect": [165.3, 128.7, 8.1, 8.1], "shape": "circle", "led": {"colors": ["green"], "where": "key", "rect": null}},
+   {"id": "mute", "icon": "mic-slash", "rect": [163.8, 145.3, 11.1, 11.0], "shape": "circle", "led": {"colors": ["red"], "where": "key", "rect": null}},
+   {"id": "vol_down", "label": "-", "rect": [110.1, 164.0, 15.4, 6.7], "shape": "rocker-half", "corner_radius": 3.4, "led": null, "bare": true},
+   {"id": "vol_up", "label": "+", "rect": [125.5, 164.0, 15.4, 6.7], "shape": "rocker-half", "corner_radius": 3.4, "led": null, "bare": true}
+  ]
+ },
+ "vvx401": {
+  "layout": "vvx400",
+  "body": {
+   "width": 190.5,
+   "height": 183.1,
+   "console": {
+    "rect": [61.7, 0.0, 128.8, 183.1],
+    "top_radius": 238.5,
+    "top_sag": 8.7,
+    "bottom_radius": 270.2,
+    "bottom_sag": 7.7,
+    "parting_inset": 1.6,
+    "side_rails": [
+     [63.3, 3.9, 6.1, 179.2],
+     [182.6, 3.9, 6.3, 179.2]
+    ]
+   },
+   "cradle": {
+    "rect": [0.0, 16.1, 61.7, 141.6],
+    "hook_housing": [7.6, 9.8, 46.5, 21.7],
+    "hookswitch": [21.3, 23.6, 19.0, 5.5],
+    "tab": [22.2, 30.8, 17.2, 11.4],
+    "cup": [10.3, 123.7, 41.1, 47.5]
+   },
+   "display_panel": [90.6, 0.0, 71.1, 76.5]
+  },
+  "display": {
+   "window": [91.0, 19.5, 70.5, 52.8],
+   "diagonal_in": 3.5,
+   "resolution": [320, 240],
+   "kind": "color",
+   "active": [91.2, 19.6, 70.08, 52.56]
+  },
+  "speaker_grille": {
+   "rect": [7.3, 60.7, 49.0, 49.0]
+  },
+  "mwi": {
+   "rect": [171.2, 4.4, 1.8, 7.2],
+   "color": "red"
+  },
+  "handset": {
+   "rect": [8.5, -22.0, 45.0, 189.0],
+   "corner_radius": 20.0
+  },
+  "keys": [
+   {"id": "line1", "rect": [66.5, 26.9, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [73.0, 28.4, 1.9, 1.9]}},
+   {"id": "line2", "rect": [77.3, 33.4, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [83.8, 34.8, 1.9, 1.9]}},
+   {"id": "line3", "rect": [66.5, 39.8, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [73.0, 41.1, 1.9, 1.9]}},
+   {"id": "line4", "rect": [77.3, 46.1, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [83.8, 47.5, 1.9, 1.9]}},
+   {"id": "line5", "rect": [66.5, 52.6, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [73.0, 54.0, 1.9, 1.9]}},
+   {"id": "line6", "rect": [77.3, 58.9, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [83.8, 60.3, 1.9, 1.9]}},
+   {"id": "line7", "rect": [176.9, 26.9, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [177.1, 28.4, 1.9, 1.9]}},
+   {"id": "line8", "rect": [166.6, 33.4, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [166.8, 34.8, 1.9, 1.9]}},
+   {"id": "line9", "rect": [176.9, 39.8, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [177.1, 41.1, 1.9, 1.9]}},
+   {"id": "line10", "rect": [166.6, 46.1, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [166.8, 47.5, 1.9, 1.9]}},
+   {"id": "line11", "rect": [176.9, 52.6, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [177.1, 54.0, 1.9, 1.9]}},
+   {"id": "line12", "rect": [166.6, 58.9, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [166.8, 60.3, 1.9, 1.9]}},
+   {"id": "soft1", "rect": [95.5, 78.6, 9.7, 3.9], "shape": "pill", "corner_radius": 2.0, "led": null},
+   {"id": "soft2", "rect": [112.7, 78.6, 9.7, 3.9], "shape": "pill", "corner_radius": 2.0, "led": null},
+   {"id": "soft3", "rect": [129.9, 78.6, 9.7, 3.9], "shape": "pill", "corner_radius": 2.0, "led": null},
+   {"id": "soft4", "rect": [147.0, 78.6, 9.7, 3.9], "shape": "pill", "corner_radius": 2.0, "led": null},
+   {"id": "home", "icon": "home", "rect": [175.8, 69.3, 9.7, 9.7], "shape": "circle", "led": null},
+   {"id": "nav_up", "icon": "chevron-up", "rect": [167.1, 83.5, 12.4, 8.8], "shape": "ring-quarter", "led": null, "bare": true},
+   {"id": "nav_down", "icon": "chevron-down", "rect": [167.1, 99.6, 12.4, 8.8], "shape": "ring-quarter", "led": null, "bare": true},
+   {"id": "nav_left", "icon": "chevron-left", "rect": [160.9, 89.8, 8.8, 12.4], "shape": "ring-quarter", "led": null, "bare": true},
+   {"id": "nav_right", "icon": "chevron-right", "rect": [177.0, 89.8, 8.8, 12.4], "shape": "ring-quarter", "led": null, "bare": true},
+   {"id": "select", "rect": [169.7, 92.4, 7.3, 7.3], "shape": "circle", "led": null},
+   {"id": "dial_1", "label": "1", "rect": [101.7, 94.8, 12.0, 12.0], "shape": "circle", "led": null, "letters": ""},
+   {"id": "dial_2", "label": "2", "rect": [120.1, 94.8, 12.0, 12.0], "shape": "circle", "led": null, "letters": "ABC"},
+   {"id": "dial_3", "label": "3", "rect": [138.7, 94.8, 12.0, 12.0], "shape": "circle", "led": null, "letters": "DEF"},
+   {"id": "dial_4", "label": "4", "rect": [101.7, 111.5, 12.0, 12.0], "shape": "circle", "led": null, "letters": "GHI"},
+   {"id": "dial_5", "label": "5", "rect": [120.1, 111.5, 12.0, 12.0], "shape": "circle", "led": null, "letters": "JKL"},
+   {"id": "dial_6", "label": "6", "rect": [138.7, 111.5, 12.0, 12.0], "shape": "circle", "led": null, "letters": "MNO"},
+   {"id": "dial_7", "label": "7", "rect": [101.7, 128.1, 12.0, 12.0], "shape": "circle", "led": null, "letters": "PQRS"},
+   {"id": "dial_8", "label": "8", "rect": [120.1, 128.1, 12.0, 12.0], "shape": "circle", "led": null, "letters": "TUV"},
+   {"id": "dial_9", "label": "9", "rect": [138.7, 128.1, 12.0, 12.0], "shape": "circle", "led": null, "letters": "WXYZ"},
+   {"id": "dial_star", "label": "*", "rect": [101.7, 144.8, 12.0, 12.0], "shape": "circle", "led": null},
+   {"id": "dial_0", "label": "0", "rect": [120.1, 144.8, 12.0, 12.0], "shape": "circle", "led": null, "letters": "OPER"},
+   {"id": "dial_pound", "label": "#", "rect": [138.7, 144.8, 12.0, 12.0], "shape": "circle", "led": null},
+   {"id": "transfer", "icon": "transfer", "rect": [77.4, 112.0, 11.0, 11.0], "shape": "circle", "led": null},
+   {"id": "messages", "icon": "envelope", "rect": [77.3, 128.7, 11.0, 11.0], "shape": "circle", "led": null},
+   {"id": "hold", "icon": "hold", "rect": [77.3, 145.3, 11.0, 11.0], "shape": "circle", "led": null},
+   {"id": "headset", "icon": "headset", "rect": [165.4, 115.0, 8.1, 8.1], "shape": "circle", "led": {"colors": ["green"], "where": "key", "rect": null}},
+   {"id": "speaker", "icon": "speaker", "rect": [165.3, 128.7, 8.1, 8.1], "shape": "circle", "led": {"colors": ["green"], "where": "key", "rect": null}},
+   {"id": "mute", "icon": "mic-slash", "rect": [163.8, 145.3, 11.1, 11.0], "shape": "circle", "led": {"colors": ["red"], "where": "key", "rect": null}},
+   {"id": "vol_down", "label": "-", "rect": [110.1, 164.0, 15.4, 6.7], "shape": "rocker-half", "corner_radius": 3.4, "led": null, "bare": true},
+   {"id": "vol_up", "label": "+", "rect": [125.5, 164.0, 15.4, 6.7], "shape": "rocker-half", "corner_radius": 3.4, "led": null, "bare": true}
+  ]
+ },
+ "vvx410": {
+  "layout": "vvx400",
+  "body": {
+   "width": 190.5,
+   "height": 183.1,
+   "console": {
+    "rect": [61.7, 0.0, 128.8, 183.1],
+    "top_radius": 238.5,
+    "top_sag": 8.7,
+    "bottom_radius": 270.2,
+    "bottom_sag": 7.7,
+    "parting_inset": 1.6,
+    "side_rails": [
+     [63.3, 3.9, 6.1, 179.2],
+     [182.6, 3.9, 6.3, 179.2]
+    ]
+   },
+   "cradle": {
+    "rect": [0.0, 16.1, 61.7, 141.6],
+    "hook_housing": [7.6, 9.8, 46.5, 21.7],
+    "hookswitch": [21.3, 23.6, 19.0, 5.5],
+    "tab": [22.2, 30.8, 17.2, 11.4],
+    "cup": [10.3, 123.7, 41.1, 47.5]
+   },
+   "display_panel": [90.6, 0.0, 71.1, 76.5]
+  },
+  "display": {
+   "window": [91.0, 19.5, 70.5, 52.8],
+   "diagonal_in": 3.5,
+   "resolution": [320, 240],
+   "kind": "color",
+   "active": [91.2, 19.6, 70.08, 52.56]
+  },
+  "speaker_grille": {
+   "rect": [7.3, 60.7, 49.0, 49.0]
+  },
+  "mwi": {
+   "rect": [171.2, 4.4, 1.8, 7.2],
+   "color": "red"
+  },
+  "handset": {
+   "rect": [8.5, -22.0, 45.0, 189.0],
+   "corner_radius": 20.0
+  },
+  "keys": [
+   {"id": "line1", "rect": [66.5, 26.9, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [73.0, 28.4, 1.9, 1.9]}},
+   {"id": "line2", "rect": [77.3, 33.4, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [83.8, 34.8, 1.9, 1.9]}},
+   {"id": "line3", "rect": [66.5, 39.8, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [73.0, 41.1, 1.9, 1.9]}},
+   {"id": "line4", "rect": [77.3, 46.1, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [83.8, 47.5, 1.9, 1.9]}},
+   {"id": "line5", "rect": [66.5, 52.6, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [73.0, 54.0, 1.9, 1.9]}},
+   {"id": "line6", "rect": [77.3, 58.9, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [83.8, 60.3, 1.9, 1.9]}},
+   {"id": "line7", "rect": [176.9, 26.9, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [177.1, 28.4, 1.9, 1.9]}},
+   {"id": "line8", "rect": [166.6, 33.4, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [166.8, 34.8, 1.9, 1.9]}},
+   {"id": "line9", "rect": [176.9, 39.8, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [177.1, 41.1, 1.9, 1.9]}},
+   {"id": "line10", "rect": [166.6, 46.1, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [166.8, 47.5, 1.9, 1.9]}},
+   {"id": "line11", "rect": [176.9, 52.6, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [177.1, 54.0, 1.9, 1.9]}},
+   {"id": "line12", "rect": [166.6, 58.9, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [166.8, 60.3, 1.9, 1.9]}},
+   {"id": "soft1", "rect": [95.5, 78.6, 9.7, 3.9], "shape": "pill", "corner_radius": 2.0, "led": null},
+   {"id": "soft2", "rect": [112.7, 78.6, 9.7, 3.9], "shape": "pill", "corner_radius": 2.0, "led": null},
+   {"id": "soft3", "rect": [129.9, 78.6, 9.7, 3.9], "shape": "pill", "corner_radius": 2.0, "led": null},
+   {"id": "soft4", "rect": [147.0, 78.6, 9.7, 3.9], "shape": "pill", "corner_radius": 2.0, "led": null},
+   {"id": "home", "icon": "home", "rect": [175.8, 69.3, 9.7, 9.7], "shape": "circle", "led": null},
+   {"id": "nav_up", "icon": "chevron-up", "rect": [167.1, 83.5, 12.4, 8.8], "shape": "ring-quarter", "led": null, "bare": true},
+   {"id": "nav_down", "icon": "chevron-down", "rect": [167.1, 99.6, 12.4, 8.8], "shape": "ring-quarter", "led": null, "bare": true},
+   {"id": "nav_left", "icon": "chevron-left", "rect": [160.9, 89.8, 8.8, 12.4], "shape": "ring-quarter", "led": null, "bare": true},
+   {"id": "nav_right", "icon": "chevron-right", "rect": [177.0, 89.8, 8.8, 12.4], "shape": "ring-quarter", "led": null, "bare": true},
+   {"id": "select", "rect": [169.7, 92.4, 7.3, 7.3], "shape": "circle", "led": null},
+   {"id": "dial_1", "label": "1", "rect": [101.7, 94.8, 12.0, 12.0], "shape": "circle", "led": null, "letters": ""},
+   {"id": "dial_2", "label": "2", "rect": [120.1, 94.8, 12.0, 12.0], "shape": "circle", "led": null, "letters": "ABC"},
+   {"id": "dial_3", "label": "3", "rect": [138.7, 94.8, 12.0, 12.0], "shape": "circle", "led": null, "letters": "DEF"},
+   {"id": "dial_4", "label": "4", "rect": [101.7, 111.5, 12.0, 12.0], "shape": "circle", "led": null, "letters": "GHI"},
+   {"id": "dial_5", "label": "5", "rect": [120.1, 111.5, 12.0, 12.0], "shape": "circle", "led": null, "letters": "JKL"},
+   {"id": "dial_6", "label": "6", "rect": [138.7, 111.5, 12.0, 12.0], "shape": "circle", "led": null, "letters": "MNO"},
+   {"id": "dial_7", "label": "7", "rect": [101.7, 128.1, 12.0, 12.0], "shape": "circle", "led": null, "letters": "PQRS"},
+   {"id": "dial_8", "label": "8", "rect": [120.1, 128.1, 12.0, 12.0], "shape": "circle", "led": null, "letters": "TUV"},
+   {"id": "dial_9", "label": "9", "rect": [138.7, 128.1, 12.0, 12.0], "shape": "circle", "led": null, "letters": "WXYZ"},
+   {"id": "dial_star", "label": "*", "rect": [101.7, 144.8, 12.0, 12.0], "shape": "circle", "led": null},
+   {"id": "dial_0", "label": "0", "rect": [120.1, 144.8, 12.0, 12.0], "shape": "circle", "led": null, "letters": "OPER"},
+   {"id": "dial_pound", "label": "#", "rect": [138.7, 144.8, 12.0, 12.0], "shape": "circle", "led": null},
+   {"id": "transfer", "icon": "transfer", "rect": [77.4, 112.0, 11.0, 11.0], "shape": "circle", "led": null},
+   {"id": "messages", "icon": "envelope", "rect": [77.3, 128.7, 11.0, 11.0], "shape": "circle", "led": null},
+   {"id": "hold", "icon": "hold", "rect": [77.3, 145.3, 11.0, 11.0], "shape": "circle", "led": null},
+   {"id": "headset", "icon": "headset", "rect": [165.4, 115.0, 8.1, 8.1], "shape": "circle", "led": {"colors": ["green"], "where": "key", "rect": null}},
+   {"id": "speaker", "icon": "speaker", "rect": [165.3, 128.7, 8.1, 8.1], "shape": "circle", "led": {"colors": ["green"], "where": "key", "rect": null}},
+   {"id": "mute", "icon": "mic-slash", "rect": [163.8, 145.3, 11.1, 11.0], "shape": "circle", "led": {"colors": ["red"], "where": "key", "rect": null}},
+   {"id": "vol_down", "label": "-", "rect": [110.1, 164.0, 15.4, 6.7], "shape": "rocker-half", "corner_radius": 3.4, "led": null, "bare": true},
+   {"id": "vol_up", "label": "+", "rect": [125.5, 164.0, 15.4, 6.7], "shape": "rocker-half", "corner_radius": 3.4, "led": null, "bare": true}
+  ]
+ },
+ "vvx411": {
+  "layout": "vvx400",
+  "body": {
+   "width": 190.5,
+   "height": 183.1,
+   "console": {
+    "rect": [61.7, 0.0, 128.8, 183.1],
+    "top_radius": 238.5,
+    "top_sag": 8.7,
+    "bottom_radius": 270.2,
+    "bottom_sag": 7.7,
+    "parting_inset": 1.6,
+    "side_rails": [
+     [63.3, 3.9, 6.1, 179.2],
+     [182.6, 3.9, 6.3, 179.2]
+    ]
+   },
+   "cradle": {
+    "rect": [0.0, 16.1, 61.7, 141.6],
+    "hook_housing": [7.6, 9.8, 46.5, 21.7],
+    "hookswitch": [21.3, 23.6, 19.0, 5.5],
+    "tab": [22.2, 30.8, 17.2, 11.4],
+    "cup": [10.3, 123.7, 41.1, 47.5]
+   },
+   "display_panel": [90.6, 0.0, 71.1, 76.5]
+  },
+  "display": {
+   "window": [91.0, 19.5, 70.5, 52.8],
+   "diagonal_in": 3.5,
+   "resolution": [320, 240],
+   "kind": "color",
+   "active": [91.2, 19.6, 70.08, 52.56]
+  },
+  "speaker_grille": {
+   "rect": [7.3, 60.7, 49.0, 49.0]
+  },
+  "mwi": {
+   "rect": [171.2, 4.4, 1.8, 7.2],
+   "color": "red"
+  },
+  "handset": {
+   "rect": [8.5, -22.0, 45.0, 189.0],
+   "corner_radius": 20.0
+  },
+  "keys": [
+   {"id": "line1", "rect": [66.5, 26.9, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [73.0, 28.4, 1.9, 1.9]}},
+   {"id": "line2", "rect": [77.3, 33.4, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [83.8, 34.8, 1.9, 1.9]}},
+   {"id": "line3", "rect": [66.5, 39.8, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [73.0, 41.1, 1.9, 1.9]}},
+   {"id": "line4", "rect": [77.3, 46.1, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [83.8, 47.5, 1.9, 1.9]}},
+   {"id": "line5", "rect": [66.5, 52.6, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [73.0, 54.0, 1.9, 1.9]}},
+   {"id": "line6", "rect": [77.3, 58.9, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [83.8, 60.3, 1.9, 1.9]}},
+   {"id": "line7", "rect": [176.9, 26.9, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [177.1, 28.4, 1.9, 1.9]}},
+   {"id": "line8", "rect": [166.6, 33.4, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [166.8, 34.8, 1.9, 1.9]}},
+   {"id": "line9", "rect": [176.9, 39.8, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [177.1, 41.1, 1.9, 1.9]}},
+   {"id": "line10", "rect": [166.6, 46.1, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [166.8, 47.5, 1.9, 1.9]}},
+   {"id": "line11", "rect": [176.9, 52.6, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [177.1, 54.0, 1.9, 1.9]}},
+   {"id": "line12", "rect": [166.6, 58.9, 8.5, 4.7], "shape": "pill", "corner_radius": 2.4, "led": {"colors": ["green", "red", "amber"], "where": "dot", "rect": [166.8, 60.3, 1.9, 1.9]}},
+   {"id": "soft1", "rect": [95.5, 78.6, 9.7, 3.9], "shape": "pill", "corner_radius": 2.0, "led": null},
+   {"id": "soft2", "rect": [112.7, 78.6, 9.7, 3.9], "shape": "pill", "corner_radius": 2.0, "led": null},
+   {"id": "soft3", "rect": [129.9, 78.6, 9.7, 3.9], "shape": "pill", "corner_radius": 2.0, "led": null},
+   {"id": "soft4", "rect": [147.0, 78.6, 9.7, 3.9], "shape": "pill", "corner_radius": 2.0, "led": null},
+   {"id": "home", "icon": "home", "rect": [175.8, 69.3, 9.7, 9.7], "shape": "circle", "led": null},
+   {"id": "nav_up", "icon": "chevron-up", "rect": [167.1, 83.5, 12.4, 8.8], "shape": "ring-quarter", "led": null, "bare": true},
+   {"id": "nav_down", "icon": "chevron-down", "rect": [167.1, 99.6, 12.4, 8.8], "shape": "ring-quarter", "led": null, "bare": true},
+   {"id": "nav_left", "icon": "chevron-left", "rect": [160.9, 89.8, 8.8, 12.4], "shape": "ring-quarter", "led": null, "bare": true},
+   {"id": "nav_right", "icon": "chevron-right", "rect": [177.0, 89.8, 8.8, 12.4], "shape": "ring-quarter", "led": null, "bare": true},
+   {"id": "select", "rect": [169.7, 92.4, 7.3, 7.3], "shape": "circle", "led": null},
+   {"id": "dial_1", "label": "1", "rect": [101.7, 94.8, 12.0, 12.0], "shape": "circle", "led": null, "letters": ""},
+   {"id": "dial_2", "label": "2", "rect": [120.1, 94.8, 12.0, 12.0], "shape": "circle", "led": null, "letters": "ABC"},
+   {"id": "dial_3", "label": "3", "rect": [138.7, 94.8, 12.0, 12.0], "shape": "circle", "led": null, "letters": "DEF"},
+   {"id": "dial_4", "label": "4", "rect": [101.7, 111.5, 12.0, 12.0], "shape": "circle", "led": null, "letters": "GHI"},
+   {"id": "dial_5", "label": "5", "rect": [120.1, 111.5, 12.0, 12.0], "shape": "circle", "led": null, "letters": "JKL"},
+   {"id": "dial_6", "label": "6", "rect": [138.7, 111.5, 12.0, 12.0], "shape": "circle", "led": null, "letters": "MNO"},
+   {"id": "dial_7", "label": "7", "rect": [101.7, 128.1, 12.0, 12.0], "shape": "circle", "led": null, "letters": "PQRS"},
+   {"id": "dial_8", "label": "8", "rect": [120.1, 128.1, 12.0, 12.0], "shape": "circle", "led": null, "letters": "TUV"},
+   {"id": "dial_9", "label": "9", "rect": [138.7, 128.1, 12.0, 12.0], "shape": "circle", "led": null, "letters": "WXYZ"},
+   {"id": "dial_star", "label": "*", "rect": [101.7, 144.8, 12.0, 12.0], "shape": "circle", "led": null},
+   {"id": "dial_0", "label": "0", "rect": [120.1, 144.8, 12.0, 12.0], "shape": "circle", "led": null, "letters": "OPER"},
+   {"id": "dial_pound", "label": "#", "rect": [138.7, 144.8, 12.0, 12.0], "shape": "circle", "led": null},
+   {"id": "transfer", "icon": "transfer", "rect": [77.4, 112.0, 11.0, 11.0], "shape": "circle", "led": null},
+   {"id": "messages", "icon": "envelope", "rect": [77.3, 128.7, 11.0, 11.0], "shape": "circle", "led": null},
+   {"id": "hold", "icon": "hold", "rect": [77.3, 145.3, 11.0, 11.0], "shape": "circle", "led": null},
+   {"id": "headset", "icon": "headset", "rect": [165.4, 115.0, 8.1, 8.1], "shape": "circle", "led": {"colors": ["green"], "where": "key", "rect": null}},
+   {"id": "speaker", "icon": "speaker", "rect": [165.3, 128.7, 8.1, 8.1], "shape": "circle", "led": {"colors": ["green"], "where": "key", "rect": null}},
+   {"id": "mute", "icon": "mic-slash", "rect": [163.8, 145.3, 11.1, 11.0], "shape": "circle", "led": {"colors": ["red"], "where": "key", "rect": null}},
+   {"id": "vol_down", "label": "-", "rect": [110.1, 164.0, 15.4, 6.7], "shape": "rocker-half", "corner_radius": 3.4, "led": null, "bare": true},
+   {"id": "vol_up", "label": "+", "rect": [125.5, 164.0, 15.4, 6.7], "shape": "rocker-half", "corner_radius": 3.4, "led": null, "bare": true}
+  ]
+ },
+ "vvx500": {
+  "layout": "vvx500",
+  "body": {
+   "width": 178.9,
+   "height": 178.9,
+   "console": {
+    "rect": [60.4, 0.0, 118.5, 178.9],
+    "top_radius": 216.0,
+    "top_sag": 8.1,
+    "bottom_radius": 279.0,
+    "bottom_sag": 6.3,
+    "side_rails": [
+     [60.4, 3.5, 21.4, 172.6],
+     [160.8, 3.9, 18.2, 171.9]
+    ]
+   },
+   "cradle": {
+    "rect": [0.0, 17.5, 60.4, 135.6],
+    "hook_housing": [7.5, 13.1, 45.4, 17.3],
+    "hookswitch": [21.1, 23.1, 17.5, 6.6],
+    "tab": [21.3, 29.7, 17.8, 11.6],
+    "cup": [8.2, 121.3, 42.5, 46.5]
+   },
+   "center_panel": {
+    "rect": [81.8, 0.0, 78.9, 178.9],
+    "logo_band": [81.8, 0.0, 78.9, 16.2],
+    "keypad_panel": [81.8, 83.1, 78.9, 93.0]
+   }
+  },
+  "display": {
+   "window": [81.8, 16.2, 78.9, 66.6],
+   "diagonal_in": 3.5,
+   "resolution": [320, 240],
+   "kind": "color",
+   "active": [86.0, 25.8, 70.08, 52.56],
+   "touch": true,
+   "glass": [81.8, 16.2, 78.9, 66.6]
+  },
+  "speaker_grille": {
+   "rect": [8.4, 60.5, 43.7, 43.7]
+  },
+  "mwi": {
+   "rect": [168.9, 5.8, 1.7, 4.4],
+   "color": "red"
+  },
+  "handset": {
+   "rect": [7.8, -25.2, 45.0, 189.0],
+   "corner_radius": 20.0
+  },
+  "keys": [
+   {"id": "dial_1", "label": "1", "rect": [97.3, 92.5, 12.0, 12.0], "shape": "circle", "led": null, "letters": ""},
+   {"id": "dial_2", "label": "2", "rect": [116.1, 92.5, 12.0, 12.0], "shape": "circle", "led": null, "letters": "ABC"},
+   {"id": "dial_3", "label": "3", "rect": [134.8, 92.5, 12.0, 12.0], "shape": "circle", "led": null, "letters": "DEF"},
+   {"id": "dial_4", "label": "4", "rect": [97.3, 109.2, 12.0, 12.0], "shape": "circle", "led": null, "letters": "GHI"},
+   {"id": "dial_5", "label": "5", "rect": [116.1, 109.2, 12.0, 12.0], "shape": "circle", "led": null, "letters": "JKL"},
+   {"id": "dial_6", "label": "6", "rect": [134.8, 109.2, 12.0, 12.0], "shape": "circle", "led": null, "letters": "MNO"},
+   {"id": "dial_7", "label": "7", "rect": [97.3, 125.9, 12.0, 12.0], "shape": "circle", "led": null, "letters": "PQRS"},
+   {"id": "dial_8", "label": "8", "rect": [116.1, 125.9, 12.0, 12.0], "shape": "circle", "led": null, "letters": "TUV"},
+   {"id": "dial_9", "label": "9", "rect": [134.8, 125.9, 12.0, 12.0], "shape": "circle", "led": null, "letters": "WXYZ"},
+   {"id": "dial_star", "label": "*", "rect": [97.3, 142.5, 12.0, 12.0], "shape": "circle", "led": null},
+   {"id": "dial_0", "label": "0", "rect": [116.1, 142.5, 12.0, 12.0], "shape": "circle", "led": null, "letters": "OPER"},
+   {"id": "dial_pound", "label": "#", "rect": [134.8, 142.5, 12.0, 12.0], "shape": "circle", "led": null},
+   {"id": "home", "icon": "home", "rect": [165.0, 42.3, 11.0, 11.0], "shape": "circle", "led": null},
+   {"id": "headset", "icon": "headset", "rect": [166.3, 103.0, 8.3, 8.3], "shape": "circle", "led": {"colors": ["green", "blue"], "where": "key", "rect": null}},
+   {"id": "speaker", "icon": "speaker", "rect": [166.3, 116.6, 8.3, 8.3], "shape": "circle", "led": {"colors": ["green"], "where": "key", "rect": null}},
+   {"id": "mute", "icon": "mic-slash", "rect": [165.0, 134.7, 11.0, 11.0], "shape": "circle", "led": {"colors": ["red"], "where": "key", "rect": null}},
+   {"id": "vol_down", "label": "-", "rect": [106.9, 161.5, 15.2, 7.0], "shape": "rocker-half", "corner_radius": 3.5, "led": null, "bare": true},
+   {"id": "vol_up", "label": "+", "rect": [122.1, 161.5, 15.2, 7.0], "shape": "rocker-half", "corner_radius": 3.5, "led": null, "bare": true}
+  ]
+ },
+ "vvx600": {
+  "layout": "vvx600",
+  "body": {
+   "width": 208.6,
+   "height": 184.6,
+   "console": {
+    "rect": [60.6, 0.0, 148.0, 184.6],
+    "top_radius": 222.0,
+    "top_sag": 12.3,
+    "bottom_radius": 278.0,
+    "bottom_sag": 9.8,
+    "side_rails": [
+     [60.6, 6.5, 20.5, 172.5],
+     [190.7, 6.8, 17.9, 171.9]
+    ]
+   },
+   "cradle": {
+    "rect": [0.0, 20.7, 60.6, 135.1],
+    "hook_housing": [7.5, 17.7, 45.7, 16.3],
+    "hookswitch": [21.8, 27.3, 17.3, 6.4],
+    "tab": [21.4, 34.1, 17.2, 11.7],
+    "cup": [8.8, 124.5, 46.1, 44.0]
+   },
+   "center_panel": {
+    "rect": [81.1, 0.0, 109.6, 184.6],
+    "logo_band": [81.1, 0.0, 109.6, 15.7],
+    "keypad_panel": [81.1, 91.4, 109.6, 88.7]
+   }
+  },
+  "display": {
+   "window": [81.1, 15.7, 109.6, 75.3],
+   "diagonal_in": 4.3,
+   "resolution": [480, 272],
+   "kind": "color",
+   "active": [88.2, 31.7, 95.04, 53.86],
+   "touch": true,
+   "glass": [81.1, 15.7, 109.6, 75.3]
+  },
+  "speaker_grille": {
+   "rect": [8.8, 63.7, 44.4, 44.4]
+  },
+  "mwi": {
+   "rect": [199.3, 9.5, 1.7, 5.3],
+   "color": "red"
+  },
+  "handset": {
+   "rect": [7.8, -24.5, 45.0, 189.0],
+   "corner_radius": 20.0
+  },
+  "keys": [
+   {"id": "dial_1", "label": "1", "rect": [110.7, 98.8, 12.0, 12.0], "shape": "circle", "led": null, "letters": ""},
+   {"id": "dial_2", "label": "2", "rect": [129.5, 98.8, 12.0, 12.0], "shape": "circle", "led": null, "letters": "ABC"},
+   {"id": "dial_3", "label": "3", "rect": [148.2, 98.8, 12.0, 12.0], "shape": "circle", "led": null, "letters": "DEF"},
+   {"id": "dial_4", "label": "4", "rect": [110.7, 115.5, 12.0, 12.0], "shape": "circle", "led": null, "letters": "GHI"},
+   {"id": "dial_5", "label": "5", "rect": [129.5, 115.5, 12.0, 12.0], "shape": "circle", "led": null, "letters": "JKL"},
+   {"id": "dial_6", "label": "6", "rect": [148.2, 115.5, 12.0, 12.0], "shape": "circle", "led": null, "letters": "MNO"},
+   {"id": "dial_7", "label": "7", "rect": [110.7, 132.2, 12.0, 12.0], "shape": "circle", "led": null, "letters": "PQRS"},
+   {"id": "dial_8", "label": "8", "rect": [129.5, 132.2, 12.0, 12.0], "shape": "circle", "led": null, "letters": "TUV"},
+   {"id": "dial_9", "label": "9", "rect": [148.2, 132.2, 12.0, 12.0], "shape": "circle", "led": null, "letters": "WXYZ"},
+   {"id": "dial_star", "label": "*", "rect": [110.7, 148.8, 12.0, 12.0], "shape": "circle", "led": null},
+   {"id": "dial_0", "label": "0", "rect": [129.5, 148.8, 12.0, 12.0], "shape": "circle", "led": null, "letters": "OPER"},
+   {"id": "dial_pound", "label": "#", "rect": [148.2, 148.8, 12.0, 12.0], "shape": "circle", "led": null},
+   {"id": "home", "icon": "home", "rect": [194.8, 48.2, 11.0, 11.0], "shape": "circle", "led": null},
+   {"id": "headset", "icon": "headset", "rect": [196.2, 108.9, 8.3, 8.3], "shape": "circle", "led": {"colors": ["green", "blue"], "where": "key", "rect": null}},
+   {"id": "speaker", "icon": "speaker", "rect": [196.2, 122.3, 8.3, 8.3], "shape": "circle", "led": {"colors": ["green"], "where": "key", "rect": null}},
+   {"id": "mute", "icon": "mic-slash", "rect": [194.8, 140.4, 11.0, 11.0], "shape": "circle", "led": {"colors": ["red"], "where": "key", "rect": null}},
+   {"id": "vol_down", "label": "-", "rect": [120.6, 166.9, 15.2, 7.0], "shape": "rocker-half", "corner_radius": 3.5, "led": null, "bare": true},
+   {"id": "vol_up", "label": "+", "rect": [135.9, 166.9, 15.2, 7.0], "shape": "rocker-half", "corner_radius": 3.5, "led": null, "bare": true}
+  ]
+ },
+ "vvx250": {
+  "layout": "vvx250",
+  "body": {
+   "width": 160.33,
+   "height": 186.04,
+   "cradle": {
+    "rect": [0.0, 0.0, 58.3, 186.04],
+    "hook_pocket": [7.6, 0.0, 45.5, 42.8],
+    "hookswitch": [22.0, 28.01, 17.4, 10.31],
+    "tab": [23.5, 43.96, 13.2, 9.14],
+    "cup": [6.1, 134.13, 45.4, 47.17]
+   },
+   "console": {
+    "rect": [58.3, 0.0, 102.03, 186.04]
+   },
+   "display_panel": [58.3, 0.0, 102.03, 70.52],
+   "logo": [103.9, 4.09, 16.7, 5.93],
+   "leaders": [
+    [71.85, 23.41, 11.35, 0.5],
+    [80.35, 31.12, 2.85, 0.5],
+    [71.85, 38.83, 11.35, 0.5],
+    [80.35, 46.54, 2.85, 0.5]
+   ],
+   "keypad_panel": {
+    "rect": [59.7, 70.77, 100.63, 113.64],
+    "nav_well": [96.54, 72.33, 29.5, 29.5],
+    "nav_bar": [80.44, 80.63, 61.7, 12.9],
+    "mute_groove": [122.83, 147.99, 37.5, 37.5]
+   }
+  },
+  "display": {
+   "window": [83.27, 12.69, 57.6, 43.2],
+   "diagonal_in": 2.8,
+   "resolution": [320, 240],
+   "kind": "color",
+   "active": [83.27, 12.69, 57.6, 43.2]
+  },
+  "speaker_grille": {
+   "rect": [3.8, 47.56, 51.5, 83.65],
+   "holes": {
+    "diameter": 3.85,
+    "first": [5.86, 49.57],
+    "pitch": [4.64, 2.66],
+    "columns": 11,
+    "rows": 31,
+    "stagger": true
+   }
+  },
+  "mwi": {
+   "rect": [153.25, 0.0, 1.9, 7.1],
+   "color": "red"
+  },
+  "handset": {
+   "rect": [7.5, -20.0, 46.3, 206.0],
+   "corner_radius": 6.0
+  },
+  "keys": [
+   {"id": "line1", "rect": [62.3, 20.56, 8.2, 4.6], "shape": "pill", "corner_radius": 2.3, "led": {"colors": ["green", "red", "amber"], "where": "lens", "rect": [63.55, 21.96, 5.7, 1.8]}},
+   {"id": "line2", "rect": [70.8, 28.27, 8.2, 4.6], "shape": "pill", "corner_radius": 2.3, "led": {"colors": ["green", "red", "amber"], "where": "lens", "rect": [72.05, 29.67, 5.7, 1.8]}},
+   {"id": "line3", "rect": [62.3, 35.98, 8.2, 4.6], "shape": "pill", "corner_radius": 2.3, "led": {"colors": ["green", "red", "amber"], "where": "lens", "rect": [63.55, 37.38, 5.7, 1.8]}},
+   {"id": "line4", "rect": [70.8, 43.69, 8.2, 4.6], "shape": "pill", "corner_radius": 2.3, "led": {"colors": ["green", "red", "amber"], "where": "lens", "rect": [72.05, 45.09, 5.7, 1.8]}},
+   {"id": "soft1", "rect": [85.1, 61.36, 10.4, 4.6], "shape": "pill", "corner_radius": 2.3, "led": null},
+   {"id": "soft2", "rect": [99.35, 61.36, 10.4, 4.6], "shape": "pill", "corner_radius": 2.3, "led": null},
+   {"id": "soft3", "rect": [113.55, 61.36, 10.4, 4.6], "shape": "pill", "corner_radius": 2.3, "led": null},
+   {"id": "soft4", "rect": [127.65, 61.36, 10.4, 4.6], "shape": "pill", "corner_radius": 2.3, "led": null},
+   {"id": "back", "icon": "chevron-left", "rect": [81.69, 82.18, 10.0, 9.8], "shape": "rect", "corner_radius": 1.8, "led": null},
+   {"id": "home", "icon": "home", "rect": [130.89, 82.18, 10.0, 9.8], "shape": "rect", "corner_radius": 1.8, "led": null},
+   {"id": "nav_up", "icon": "dot", "rect": [101.64, 73.43, 19.3, 7.99], "shape": "ring-quarter-x", "led": null, "bare": true},
+   {"id": "nav_down", "icon": "dot", "rect": [101.64, 92.73, 19.3, 7.99], "shape": "ring-quarter-x", "led": null, "bare": true},
+   {"id": "nav_left", "icon": "dot", "rect": [97.64, 77.42, 7.99, 19.3], "shape": "ring-quarter-x", "led": null, "bare": true},
+   {"id": "nav_right", "icon": "dot", "rect": [116.95, 77.42, 7.99, 19.3], "shape": "ring-quarter-x", "led": null, "bare": true},
+   {"id": "select", "icon": "square", "rect": [104.54, 80.33, 13.5, 13.5], "shape": "circle", "led": null},
+   {"id": "dial_1", "rect": [87.09, 109.59, 11.4, 11.4], "shape": "circle", "led": null, "label": "1", "well": [85.57, 108.06, 14.45, 14.45], "letters": ""},
+   {"id": "dial_2", "rect": [105.59, 109.59, 11.4, 11.4], "shape": "circle", "led": null, "label": "2", "well": [104.07, 108.06, 14.45, 14.45], "letters": "ABC"},
+   {"id": "dial_3", "rect": [124.09, 109.59, 11.4, 11.4], "shape": "circle", "led": null, "label": "3", "well": [122.57, 108.06, 14.45, 14.45], "letters": "DEF"},
+   {"id": "dial_4", "rect": [87.09, 125.59, 11.4, 11.4], "shape": "circle", "led": null, "label": "4", "well": [85.57, 124.06, 14.45, 14.45], "letters": "GHI"},
+   {"id": "dial_5", "rect": [105.59, 125.59, 11.4, 11.4], "shape": "circle", "led": null, "label": "5", "well": [104.07, 124.06, 14.45, 14.45], "letters": "JKL"},
+   {"id": "dial_6", "rect": [124.09, 125.59, 11.4, 11.4], "shape": "circle", "led": null, "label": "6", "well": [122.57, 124.06, 14.45, 14.45], "letters": "MNO"},
+   {"id": "dial_7", "rect": [87.09, 141.59, 11.4, 11.4], "shape": "circle", "led": null, "label": "7", "well": [85.57, 140.06, 14.45, 14.45], "letters": "PQRS"},
+   {"id": "dial_8", "rect": [105.59, 141.59, 11.4, 11.4], "shape": "circle", "led": null, "label": "8", "well": [104.07, 140.06, 14.45, 14.45], "letters": "TUV"},
+   {"id": "dial_9", "rect": [124.09, 141.59, 11.4, 11.4], "shape": "circle", "led": null, "label": "9", "well": [122.57, 140.06, 14.45, 14.45], "letters": "WXYZ"},
+   {"id": "dial_star", "rect": [87.09, 157.59, 11.4, 11.4], "shape": "circle", "led": null, "label": "*", "well": [85.57, 156.06, 14.45, 14.45]},
+   {"id": "dial_0", "rect": [105.59, 157.59, 11.4, 11.4], "shape": "circle", "led": null, "label": "0", "well": [104.07, 156.06, 14.45, 14.45], "letters": "OPER"},
+   {"id": "dial_pound", "rect": [124.09, 157.59, 11.4, 11.4], "shape": "circle", "led": null, "label": "#", "well": [122.57, 156.06, 14.45, 14.45]},
+   {"id": "transfer", "rect": [68.01, 110.53, 10.0, 10.0], "shape": "circle", "led": null, "icon": "transfer", "well": [66.51, 109.03, 13.0, 13.0]},
+   {"id": "hold", "rect": [68.01, 126.46, 10.0, 10.0], "shape": "circle", "led": null, "icon": "hold", "well": [66.51, 124.96, 13.0, 13.0]},
+   {"id": "vol_up", "label": "+", "rect": [67.51, 142.03, 11.0, 13.4], "shape": "rocker-half", "corner_radius": 5.5, "led": null, "bare": true},
+   {"id": "vol_down", "label": "-", "rect": [67.51, 155.43, 11.0, 13.4], "shape": "rocker-half", "corner_radius": 5.5, "led": null, "bare": true},
+   {"id": "headset", "rect": [144.72, 117.7, 11.0, 11.0], "shape": "circle", "led": {"colors": ["green", "blue"], "where": "ring", "rect": null}, "icon": "headset"},
+   {"id": "speaker", "rect": [144.72, 136.6, 11.0, 11.0], "shape": "circle", "led": {"colors": ["green"], "where": "ring", "rect": null}, "icon": "speaker"},
+   {"id": "mute", "icon": "mic-slash", "rect": [134.2, 160.78, 21.1, 20.52], "shape": "triangle", "corner_radius": 1.5, "led": {"colors": ["red"], "where": "ring", "rect": null}}
+  ]
+ },
+ "vvx350": {
+  "layout": "vvx350",
+  "body": {
+   "width": 175.29,
+   "height": 193.07,
+   "cradle": {
+    "rect": [0.0, 0.0, 60.0, 193.07],
+    "hook_pocket": [6.8, 0.0, 46.6, 49.3],
+    "hookswitch": [21.2, 40.2, 18.2, 5.3],
+    "tab": [23.1, 49.3, 13.6, 8.3],
+    "cup": [7.6, 144.7, 44.7, 41.7]
+   },
+   "console": {
+    "rect": [60.0, 0.0, 115.29, 193.07]
+   },
+   "display_panel": [60.0, 0.0, 115.29, 76.45],
+   "logo": [110.2, 3.6, 24.5, 6.4],
+   "leaders": [
+    [73.7, 21.45, 13.93, 0.5],
+    [83.95, 27.87, 3.68, 0.5],
+    [73.7, 34.29, 13.93, 0.5],
+    [83.95, 40.71, 3.68, 0.5],
+    [73.7, 47.13, 13.93, 0.5],
+    [83.95, 53.55, 3.68, 0.5]
+   ],
+   "keypad_panel": {
+    "rect": [61.7, 76.7, 113.59, 114.8],
+    "nav_well": [107.75, 79.75, 29.5, 29.5],
+    "nav_bar": [91.65, 88.05, 61.7, 12.9],
+    "mute_groove": [135.29, 152.52, 40.0, 40.0]
+   }
+  },
+  "display": {
+   "window": [87.43, 11.44, 70.08, 52.56],
+   "diagonal_in": 3.5,
+   "resolution": [320, 240],
+   "kind": "color",
+   "active": [87.43, 11.44, 70.08, 52.56]
+  },
+  "speaker_grille": {
+   "rect": [4.6, 54.6, 49.2, 84.1],
+   "holes": {
+    "diameter": 3.85,
+    "first": [7.2, 55.86],
+    "pitch": [4.52, 2.64],
+    "columns": 11,
+    "rows": 33,
+    "stagger": true
+   }
+  },
+  "mwi": {
+   "rect": [165.2, 0.0, 3.3, 8.4],
+   "color": "red"
+  },
+  "handset": {
+   "rect": [7.5, -20.0, 46.3, 206.0],
+   "corner_radius": 6.0
+  },
+  "keys": [
+   {"id": "line1", "rect": [64.15, 17.95, 8.2, 4.6], "shape": "pill", "corner_radius": 2.3, "led": {"colors": ["green", "red", "amber"], "where": "lens", "rect": [65.4, 19.35, 5.7, 1.8]}},
+   {"id": "line2", "rect": [74.4, 24.37, 8.2, 4.6], "shape": "pill", "corner_radius": 2.3, "led": {"colors": ["green", "red", "amber"], "where": "lens", "rect": [75.65, 25.77, 5.7, 1.8]}},
+   {"id": "line3", "rect": [64.15, 30.79, 8.2, 4.6], "shape": "pill", "corner_radius": 2.3, "led": {"colors": ["green", "red", "amber"], "where": "lens", "rect": [65.4, 32.19, 5.7, 1.8]}},
+   {"id": "line4", "rect": [74.4, 37.21, 8.2, 4.6], "shape": "pill", "corner_radius": 2.3, "led": {"colors": ["green", "red", "amber"], "where": "lens", "rect": [75.65, 38.61, 5.7, 1.8]}},
+   {"id": "line5", "rect": [64.15, 43.63, 8.2, 4.6], "shape": "pill", "corner_radius": 2.3, "led": {"colors": ["green", "red", "amber"], "where": "lens", "rect": [65.4, 45.03, 5.7, 1.8]}},
+   {"id": "line6", "rect": [74.4, 50.05, 8.2, 4.6], "shape": "pill", "corner_radius": 2.3, "led": {"colors": ["green", "red", "amber"], "where": "lens", "rect": [75.65, 51.45, 5.7, 1.8]}},
+   {"id": "soft1", "rect": [91.45, 68.55, 10.3, 4.9], "shape": "pill", "corner_radius": 2.45, "led": null},
+   {"id": "soft2", "rect": [109.05, 68.55, 10.3, 4.9], "shape": "pill", "corner_radius": 2.45, "led": null},
+   {"id": "soft3", "rect": [126.65, 68.55, 10.3, 4.9], "shape": "pill", "corner_radius": 2.45, "led": null},
+   {"id": "soft4", "rect": [144.15, 68.55, 10.3, 4.9], "shape": "pill", "corner_radius": 2.45, "led": null},
+   {"id": "back", "icon": "chevron-left", "rect": [92.9, 89.6, 10.0, 9.8], "shape": "rect", "corner_radius": 1.8, "led": null},
+   {"id": "home", "icon": "home", "rect": [142.1, 89.6, 10.0, 9.8], "shape": "rect", "corner_radius": 1.8, "led": null},
+   {"id": "nav_up", "icon": "dot", "rect": [112.85, 80.85, 19.3, 7.99], "shape": "ring-quarter-x", "led": null, "bare": true},
+   {"id": "nav_down", "icon": "dot", "rect": [112.85, 100.16, 19.3, 7.99], "shape": "ring-quarter-x", "led": null, "bare": true},
+   {"id": "nav_left", "icon": "dot", "rect": [108.85, 84.85, 7.99, 19.3], "shape": "ring-quarter-x", "led": null, "bare": true},
+   {"id": "nav_right", "icon": "dot", "rect": [128.15, 84.85, 7.99, 19.3], "shape": "ring-quarter-x", "led": null, "bare": true},
+   {"id": "select", "icon": "square", "rect": [115.75, 87.75, 13.5, 13.5], "shape": "circle", "led": null},
+   {"id": "dial_1", "rect": [98.16, 114.63, 11.4, 11.4], "shape": "circle", "led": null, "label": "1", "well": [96.63, 113.11, 14.45, 14.45], "letters": ""},
+   {"id": "dial_2", "rect": [116.66, 114.63, 11.4, 11.4], "shape": "circle", "led": null, "label": "2", "well": [115.13, 113.11, 14.45, 14.45], "letters": "ABC"},
+   {"id": "dial_3", "rect": [135.16, 114.63, 11.4, 11.4], "shape": "circle", "led": null, "label": "3", "well": [133.63, 113.11, 14.45, 14.45], "letters": "DEF"},
+   {"id": "dial_4", "rect": [98.16, 131.08, 11.4, 11.4], "shape": "circle", "led": null, "label": "4", "well": [96.63, 129.56, 14.45, 14.45], "letters": "GHI"},
+   {"id": "dial_5", "rect": [116.66, 131.08, 11.4, 11.4], "shape": "circle", "led": null, "label": "5", "well": [115.13, 129.56, 14.45, 14.45], "letters": "JKL"},
+   {"id": "dial_6", "rect": [135.16, 131.08, 11.4, 11.4], "shape": "circle", "led": null, "label": "6", "well": [133.63, 129.56, 14.45, 14.45], "letters": "MNO"},
+   {"id": "dial_7", "rect": [98.16, 147.53, 11.4, 11.4], "shape": "circle", "led": null, "label": "7", "well": [96.63, 146.01, 14.45, 14.45], "letters": "PQRS"},
+   {"id": "dial_8", "rect": [116.66, 147.53, 11.4, 11.4], "shape": "circle", "led": null, "label": "8", "well": [115.13, 146.01, 14.45, 14.45], "letters": "TUV"},
+   {"id": "dial_9", "rect": [135.16, 147.53, 11.4, 11.4], "shape": "circle", "led": null, "label": "9", "well": [133.63, 146.01, 14.45, 14.45], "letters": "WXYZ"},
+   {"id": "dial_star", "rect": [98.16, 163.98, 11.4, 11.4], "shape": "circle", "led": null, "label": "*", "well": [96.63, 162.46, 14.45, 14.45]},
+   {"id": "dial_0", "rect": [116.66, 163.98, 11.4, 11.4], "shape": "circle", "led": null, "label": "0", "well": [115.13, 162.46, 14.45, 14.45], "letters": "OPER"},
+   {"id": "dial_pound", "rect": [135.16, 163.98, 11.4, 11.4], "shape": "circle", "led": null, "label": "#", "well": [133.63, 162.46, 14.45, 14.45]},
+   {"id": "transfer", "rect": [68.22, 104.43, 10.0, 10.0], "shape": "circle", "led": null, "icon": "transfer", "well": [66.72, 102.93, 13.0, 13.0]},
+   {"id": "messages", "rect": [81.63, 115.53, 10.0, 10.0], "shape": "circle", "led": null, "icon": "envelope", "well": [80.13, 114.03, 13.0, 13.0]},
+   {"id": "hold", "rect": [68.22, 126.65, 10.0, 10.0], "shape": "circle", "led": null, "icon": "hold", "well": [66.72, 125.15, 13.0, 13.0]},
+   {"id": "vol_up", "label": "+", "rect": [67.72, 148.05, 11.0, 13.4], "shape": "rocker-half", "corner_radius": 5.5, "led": null, "bare": true},
+   {"id": "vol_down", "label": "-", "rect": [67.72, 161.45, 11.0, 13.4], "shape": "rocker-half", "corner_radius": 5.5, "led": null, "bare": true},
+   {"id": "headset", "rect": [157.99, 122.73, 11.0, 11.0], "shape": "circle", "led": {"colors": ["green", "blue"], "where": "ring", "rect": null}, "icon": "headset"},
+   {"id": "speaker", "rect": [157.99, 144.2, 11.0, 11.0], "shape": "circle", "led": {"colors": ["green"], "where": "ring", "rect": null}, "icon": "speaker"},
+   {"id": "mute", "icon": "mic-slash", "rect": [150.3, 167.7, 20.3, 19.4], "shape": "triangle", "corner_radius": 1.5, "led": {"colors": ["red"], "where": "ring", "rect": null}}
+  ]
+ },
+ "vvx450": {
+  "layout": "vvx450",
+  "body": {
+   "width": 215.65,
+   "height": 195.54,
+   "cradle": {
+    "rect": [0.0, 0.0, 60.0, 195.54],
+    "hook_pocket": [7.0, 0.0, 47.0, 51.04],
+    "hookswitch": [22.5, 41.63, 18.5, 8.42],
+    "tab": [23.7, 50.05, 12.9, 10.9],
+    "cup": [7.6, 146.57, 45.1, 41.82]
+   },
+   "console": {
+    "rect": [60.0, 0.0, 155.65, 195.54]
+   },
+   "display_panel": [60.0, 0.0, 155.65, 79.29],
+   "logo": [124.4, 4.77, 24.8, 7.1],
+   "leaders": [
+    [73.8, 24.4, 15.25, 0.5],
+    [184.45, 24.4, 15.3, 0.5],
+    [84.65, 30.99, 4.4, 0.5],
+    [184.45, 30.99, 4.45, 0.5],
+    [73.8, 37.58, 15.25, 0.5],
+    [184.45, 37.58, 15.3, 0.5],
+    [84.65, 44.17, 4.4, 0.5],
+    [184.45, 44.17, 4.45, 0.5],
+    [73.8, 50.76, 15.25, 0.5],
+    [184.45, 50.76, 15.3, 0.5],
+    [84.65, 57.35, 4.4, 0.5],
+    [184.45, 57.35, 4.45, 0.5]
+   ],
+   "keypad_panel": {
+    "rect": [61.7, 79.54, 153.95, 114.7],
+    "nav_well": [121.87, 82.97, 29.5, 29.5],
+    "nav_bar": [105.77, 91.27, 61.7, 12.9],
+    "mute_groove": [174.15, 153.49, 41.5, 41.5]
+   }
+  },
+  "display": {
+   "window": [89.23, 14.26, 95.04, 53.86],
+   "diagonal_in": 4.3,
+   "resolution": [480, 272],
+   "kind": "color",
+   "active": [89.23, 14.26, 95.04, 53.86]
+  },
+  "speaker_grille": {
+   "rect": [5.3, 56.0, 49.5, 87.01],
+   "holes": {
+    "diameter": 3.85,
+    "first": [7.2, 57.29],
+    "pitch": [4.6, 2.63],
+    "columns": 11,
+    "rows": 33,
+    "stagger": true
+   }
+  },
+  "mwi": {
+   "rect": [205.6, 0.0, 3.5, 8.9],
+   "color": "red"
+  },
+  "handset": {
+   "rect": [7.5, -20.0, 46.3, 206.0],
+   "corner_radius": 6.0
+  },
+  "keys": [
+   {"id": "line1", "rect": [64.25, 21.05, 8.2, 4.6], "shape": "pill", "corner_radius": 2.3, "led": {"colors": ["green", "red", "amber"], "where": "lens", "rect": [65.5, 22.45, 5.7, 1.8]}},
+   {"id": "line2", "rect": [75.1, 27.64, 8.2, 4.6], "shape": "pill", "corner_radius": 2.3, "led": {"colors": ["green", "red", "amber"], "where": "lens", "rect": [76.35, 29.04, 5.7, 1.8]}},
+   {"id": "line3", "rect": [64.25, 34.23, 8.2, 4.6], "shape": "pill", "corner_radius": 2.3, "led": {"colors": ["green", "red", "amber"], "where": "lens", "rect": [65.5, 35.63, 5.7, 1.8]}},
+   {"id": "line4", "rect": [75.1, 40.82, 8.2, 4.6], "shape": "pill", "corner_radius": 2.3, "led": {"colors": ["green", "red", "amber"], "where": "lens", "rect": [76.35, 42.22, 5.7, 1.8]}},
+   {"id": "line5", "rect": [64.25, 47.41, 8.2, 4.6], "shape": "pill", "corner_radius": 2.3, "led": {"colors": ["green", "red", "amber"], "where": "lens", "rect": [65.5, 48.81, 5.7, 1.8]}},
+   {"id": "line6", "rect": [75.1, 54.0, 8.2, 4.6], "shape": "pill", "corner_radius": 2.3, "led": {"colors": ["green", "red", "amber"], "where": "lens", "rect": [76.35, 55.4, 5.7, 1.8]}},
+   {"id": "line7", "rect": [201.1, 21.05, 8.2, 4.6], "shape": "pill", "corner_radius": 2.3, "led": {"colors": ["green", "red", "amber"], "where": "lens", "rect": [202.35, 22.45, 5.7, 1.8]}},
+   {"id": "line8", "rect": [190.25, 27.64, 8.2, 4.6], "shape": "pill", "corner_radius": 2.3, "led": {"colors": ["green", "red", "amber"], "where": "lens", "rect": [191.5, 29.04, 5.7, 1.8]}},
+   {"id": "line9", "rect": [201.1, 34.23, 8.2, 4.6], "shape": "pill", "corner_radius": 2.3, "led": {"colors": ["green", "red", "amber"], "where": "lens", "rect": [202.35, 35.63, 5.7, 1.8]}},
+   {"id": "line10", "rect": [190.25, 40.82, 8.2, 4.6], "shape": "pill", "corner_radius": 2.3, "led": {"colors": ["green", "red", "amber"], "where": "lens", "rect": [191.5, 42.22, 5.7, 1.8]}},
+   {"id": "line11", "rect": [201.1, 47.41, 8.2, 4.6], "shape": "pill", "corner_radius": 2.3, "led": {"colors": ["green", "red", "amber"], "where": "lens", "rect": [202.35, 48.81, 5.7, 1.8]}},
+   {"id": "line12", "rect": [190.25, 54.0, 8.2, 4.6], "shape": "pill", "corner_radius": 2.3, "led": {"colors": ["green", "red", "amber"], "where": "lens", "rect": [191.5, 55.4, 5.7, 1.8]}},
+   {"id": "soft1", "rect": [95.4, 72.25, 12.6, 4.95], "shape": "pill", "corner_radius": 2.48, "led": null},
+   {"id": "soft2", "rect": [118.8, 72.25, 12.6, 4.95], "shape": "pill", "corner_radius": 2.48, "led": null},
+   {"id": "soft3", "rect": [142.1, 72.25, 12.6, 4.95], "shape": "pill", "corner_radius": 2.48, "led": null},
+   {"id": "soft4", "rect": [165.7, 72.25, 12.6, 4.95], "shape": "pill", "corner_radius": 2.48, "led": null},
+   {"id": "back", "icon": "chevron-left", "rect": [107.02, 92.81, 10.0, 9.8], "shape": "rect", "corner_radius": 1.8, "led": null},
+   {"id": "home", "icon": "home", "rect": [156.22, 92.81, 10.0, 9.8], "shape": "rect", "corner_radius": 1.8, "led": null},
+   {"id": "nav_up", "icon": "dot", "rect": [126.97, 84.06, 19.3, 7.99], "shape": "ring-quarter-x", "led": null, "bare": true},
+   {"id": "nav_down", "icon": "dot", "rect": [126.97, 103.37, 19.3, 7.99], "shape": "ring-quarter-x", "led": null, "bare": true},
+   {"id": "nav_left", "icon": "dot", "rect": [122.97, 88.06, 7.99, 19.3], "shape": "ring-quarter-x", "led": null, "bare": true},
+   {"id": "nav_right", "icon": "dot", "rect": [142.28, 88.06, 7.99, 19.3], "shape": "ring-quarter-x", "led": null, "bare": true},
+   {"id": "select", "icon": "square", "rect": [129.87, 90.97, 13.5, 13.5], "shape": "circle", "led": null},
+   {"id": "dial_1", "rect": [112.42, 117.59, 11.4, 11.4], "shape": "circle", "led": null, "label": "1", "well": [110.89, 116.07, 14.45, 14.45], "letters": ""},
+   {"id": "dial_2", "rect": [130.92, 117.59, 11.4, 11.4], "shape": "circle", "led": null, "label": "2", "well": [129.39, 116.07, 14.45, 14.45], "letters": "ABC"},
+   {"id": "dial_3", "rect": [149.42, 117.59, 11.4, 11.4], "shape": "circle", "led": null, "label": "3", "well": [147.89, 116.07, 14.45, 14.45], "letters": "DEF"},
+   {"id": "dial_4", "rect": [112.42, 134.05, 11.4, 11.4], "shape": "circle", "led": null, "label": "4", "well": [110.89, 132.52, 14.45, 14.45], "letters": "GHI"},
+   {"id": "dial_5", "rect": [130.92, 134.05, 11.4, 11.4], "shape": "circle", "led": null, "label": "5", "well": [129.39, 132.52, 14.45, 14.45], "letters": "JKL"},
+   {"id": "dial_6", "rect": [149.42, 134.05, 11.4, 11.4], "shape": "circle", "led": null, "label": "6", "well": [147.89, 132.52, 14.45, 14.45], "letters": "MNO"},
+   {"id": "dial_7", "rect": [112.42, 150.5, 11.4, 11.4], "shape": "circle", "led": null, "label": "7", "well": [110.89, 148.97, 14.45, 14.45], "letters": "PQRS"},
+   {"id": "dial_8", "rect": [130.92, 150.5, 11.4, 11.4], "shape": "circle", "led": null, "label": "8", "well": [129.39, 148.97, 14.45, 14.45], "letters": "TUV"},
+   {"id": "dial_9", "rect": [149.42, 150.5, 11.4, 11.4], "shape": "circle", "led": null, "label": "9", "well": [147.89, 148.97, 14.45, 14.45], "letters": "WXYZ"},
+   {"id": "dial_star", "rect": [112.42, 166.94, 11.4, 11.4], "shape": "circle", "led": null, "label": "*", "well": [110.89, 165.42, 14.45, 14.45]},
+   {"id": "dial_0", "rect": [130.92, 166.94, 11.4, 11.4], "shape": "circle", "led": null, "label": "0", "well": [129.39, 165.42, 14.45, 14.45], "letters": "OPER"},
+   {"id": "dial_pound", "rect": [149.42, 166.94, 11.4, 11.4], "shape": "circle", "led": null, "label": "#", "well": [147.89, 165.42, 14.45, 14.45]},
+   {"id": "transfer", "rect": [76.2, 107.22, 10.0, 10.0], "shape": "circle", "led": null, "icon": "transfer", "well": [74.7, 105.72, 13.0, 13.0]},
+   {"id": "messages", "rect": [89.83, 118.3, 10.0, 10.0], "shape": "circle", "led": null, "icon": "envelope", "well": [88.33, 116.8, 13.0, 13.0]},
+   {"id": "hold", "rect": [76.2, 129.37, 10.0, 10.0], "shape": "circle", "led": null, "icon": "hold", "well": [74.7, 127.87, 13.0, 13.0]},
+   {"id": "vol_up", "label": "+", "rect": [75.7, 151.11, 11.0, 13.4], "shape": "rocker-half", "corner_radius": 5.5, "led": null, "bare": true},
+   {"id": "vol_down", "label": "-", "rect": [75.7, 164.51, 11.0, 13.4], "shape": "rocker-half", "corner_radius": 5.5, "led": null, "bare": true},
+   {"id": "headset", "rect": [196.99, 126.15, 11.0, 11.0], "shape": "circle", "led": {"colors": ["green", "blue"], "where": "ring", "rect": null}, "icon": "headset"},
+   {"id": "speaker", "rect": [196.99, 147.48, 11.0, 11.0], "shape": "circle", "led": {"colors": ["green"], "where": "ring", "rect": null}, "icon": "speaker"},
+   {"id": "mute", "icon": "mic-slash", "rect": [190.0, 171.45, 19.3, 18.14], "shape": "triangle", "corner_radius": 1.5, "led": {"colors": ["red"], "where": "ring", "rect": null}}
+  ]
+ },
+ "vvx101": {
+  "layout": "vvx101",
+  "body": {
+   "width": 165.1,
+   "height": 190.6,
+   "console": {
+    "rect": [61.9, 0.0, 103.2, 190.6],
+    "top_radius": 176.0,
+    "top_sag": 7.7,
+    "bottom_radius": 626.1,
+    "bottom_sag": 2.1,
+    "side_rails": [
+     [61.9, 7.7, 7.6, 180.8],
+     [158.3, 7.7, 6.8, 180.8]
+    ]
+   },
+   "cradle": {
+    "rect": [0.0, 29.7, 61.9, 141.4],
+    "hook_housing": [7.8, 29.7, 48.9, 25.2],
+    "hookswitch": [14.7, 30.5, 34.7, 6.7],
+    "cup": [7.7, 125.0, 46.7, 56.0]
+   },
+   "display_panel": [84.7, 0.0, 58.5, 20.8]
+  },
+  "display": {
+   "window": [84.6, 20.8, 58.1, 32.3],
+   "active": [84.8, 23.7, 58.1, 28.2],
+   "diagonal_in": 2.5,
+   "resolution": [132, 64],
+   "kind": "grayscale",
+   "backlight": false
+  },
+  "speaker_grille": {
+   "rect": [7.7, 65.1, 45.9, 45.9]
+  },
+  "mwi": {
+   "rect": [149.9, 2.0, 1.3, 4.0],
+   "color": "red"
+  },
+  "handset": {
+   "rect": [3.0, -15.0, 50.0, 200.0],
+   "corner_radius": 15.0
+  },
+  "keys": [
+   {"id": "line1", "rect": [67.0, 29.5, 7.7, 4.3], "shape": "pill", "corner_radius": 2.1, "led": {"colors": ["green", "red"], "where": "dot", "rect": [72.9, 30.7, 1.7, 1.7]}},
+   {"id": "line2", "rect": [67.0, 39.4, 7.7, 4.3], "shape": "pill", "corner_radius": 2.1, "led": {"colors": ["green", "red"], "where": "dot", "rect": [72.9, 40.7, 1.7, 1.7]}},
+   {"id": "soft1", "rect": [87.0, 56.3, 11.1, 4.5], "shape": "pill", "corner_radius": 2.2, "led": null},
+   {"id": "soft2", "rect": [101.3, 56.3, 11.1, 4.5], "shape": "pill", "corner_radius": 2.2, "led": null},
+   {"id": "soft3", "rect": [115.9, 56.3, 11.1, 4.5], "shape": "pill", "corner_radius": 2.2, "led": null},
+   {"id": "soft4", "rect": [130.2, 56.3, 11.1, 4.5], "shape": "pill", "corner_radius": 2.2, "led": null},
+   {"id": "home", "icon": "home", "rect": [150.3, 28.2, 10.1, 10.1], "shape": "circle", "led": null},
+   {"id": "nav_up", "icon": "chevron-up", "rect": [142.4, 68.9, 12.5, 8.3], "shape": "ring-quarter", "led": null, "bare": true},
+   {"id": "nav_down", "icon": "chevron-down", "rect": [142.4, 85.6, 12.5, 8.3], "shape": "ring-quarter", "led": null, "bare": true},
+   {"id": "nav_left", "icon": "chevron-left", "rect": [136.1, 75.2, 8.3, 12.5], "shape": "ring-quarter", "led": null, "bare": true},
+   {"id": "nav_right", "icon": "chevron-right", "rect": [152.8, 75.2, 8.3, 12.5], "shape": "ring-quarter", "led": null, "bare": true},
+   {"id": "select", "rect": [144.4, 77.2, 8.4, 8.4], "shape": "circle", "led": null},
+   {"id": "dial_1", "label": "1", "rect": [89.2, 98.2, 12.3, 12.3], "shape": "circle", "led": null, "letters": ""},
+   {"id": "dial_2", "label": "2", "rect": [108.2, 98.2, 12.3, 12.3], "shape": "circle", "led": null, "letters": "ABC"},
+   {"id": "dial_3", "label": "3", "rect": [127.2, 98.2, 12.3, 12.3], "shape": "circle", "led": null, "letters": "DEF"},
+   {"id": "dial_4", "label": "4", "rect": [89.2, 116.5, 12.3, 12.3], "shape": "circle", "led": null, "letters": "GHI"},
+   {"id": "dial_5", "label": "5", "rect": [108.2, 116.5, 12.3, 12.3], "shape": "circle", "led": null, "letters": "JKL"},
+   {"id": "dial_6", "label": "6", "rect": [127.2, 116.5, 12.3, 12.3], "shape": "circle", "led": null, "letters": "MNO"},
+   {"id": "dial_7", "label": "7", "rect": [89.2, 134.8, 12.3, 12.3], "shape": "circle", "led": null, "letters": "PQRS"},
+   {"id": "dial_8", "label": "8", "rect": [108.2, 134.8, 12.3, 12.3], "shape": "circle", "led": null, "letters": "TUV"},
+   {"id": "dial_9", "label": "9", "rect": [127.2, 134.8, 12.3, 12.3], "shape": "circle", "led": null, "letters": "WXYZ"},
+   {"id": "dial_star", "label": "*", "rect": [89.2, 153.1, 12.3, 12.3], "shape": "circle", "led": null},
+   {"id": "dial_0", "label": "0", "rect": [108.2, 153.1, 12.3, 12.3], "shape": "circle", "led": null, "letters": "OPER"},
+   {"id": "dial_pound", "label": "#", "rect": [127.2, 153.1, 12.3, 12.3], "shape": "circle", "led": null},
+   {"id": "headset", "icon": "headset", "rect": [151.2, 120.7, 8.4, 8.4], "shape": "circle", "led": {"colors": ["green"], "where": "key", "rect": null}},
+   {"id": "speaker", "icon": "speaker", "rect": [151.2, 135.4, 8.4, 8.4], "shape": "circle", "led": {"colors": ["green"], "where": "key", "rect": null}},
+   {"id": "mute", "icon": "mic-slash", "rect": [149.2, 153.0, 12.3, 12.3], "shape": "circle", "led": {"colors": ["red"], "where": "key", "rect": null}},
+   {"id": "vol_down", "label": "-", "rect": [99.1, 173.8, 14.9, 5.9], "shape": "rocker-half", "corner_radius": 3.0, "led": null, "bare": true},
+   {"id": "vol_up", "label": "+", "rect": [114.0, 173.8, 14.9, 5.9], "shape": "rocker-half", "corner_radius": 3.0, "led": null, "bare": true}
+  ]
+ },
+ "vvx201": {
+  "layout": "vvx101",
+  "body": {
+   "width": 165.1,
+   "height": 190.6,
+   "console": {
+    "rect": [61.9, 0.0, 103.2, 190.6],
+    "top_radius": 176.0,
+    "top_sag": 7.7,
+    "bottom_radius": 626.1,
+    "bottom_sag": 2.1,
+    "side_rails": [
+     [61.9, 7.7, 7.6, 180.8],
+     [158.3, 7.7, 6.8, 180.8]
+    ]
+   },
+   "cradle": {
+    "rect": [0.0, 29.7, 61.9, 141.4],
+    "hook_housing": [7.8, 29.7, 48.9, 25.2],
+    "hookswitch": [14.7, 30.5, 34.7, 6.7],
+    "cup": [7.7, 125.0, 46.7, 56.0]
+   },
+   "display_panel": [84.7, 0.0, 58.5, 20.8]
+  },
+  "display": {
+   "window": [84.6, 20.8, 58.1, 32.3],
+   "active": [84.8, 23.7, 58.1, 28.2],
+   "diagonal_in": 2.5,
+   "resolution": [132, 64],
+   "kind": "grayscale",
+   "backlight": true
+  },
+  "speaker_grille": {
+   "rect": [7.7, 65.1, 45.9, 45.9]
+  },
+  "mwi": {
+   "rect": [149.9, 2.0, 1.3, 4.0],
+   "color": "red"
+  },
+  "handset": {
+   "rect": [3.0, -15.0, 50.0, 200.0],
+   "corner_radius": 15.0
+  },
+  "keys": [
+   {"id": "line1", "rect": [67.0, 29.5, 7.7, 4.3], "shape": "pill", "corner_radius": 2.1, "led": {"colors": ["green", "red"], "where": "dot", "rect": [72.9, 30.7, 1.7, 1.7]}},
+   {"id": "line2", "rect": [67.0, 39.4, 7.7, 4.3], "shape": "pill", "corner_radius": 2.1, "led": {"colors": ["green", "red"], "where": "dot", "rect": [72.9, 40.7, 1.7, 1.7]}},
+   {"id": "soft1", "rect": [87.0, 56.3, 11.1, 4.5], "shape": "pill", "corner_radius": 2.2, "led": null},
+   {"id": "soft2", "rect": [101.3, 56.3, 11.1, 4.5], "shape": "pill", "corner_radius": 2.2, "led": null},
+   {"id": "soft3", "rect": [115.9, 56.3, 11.1, 4.5], "shape": "pill", "corner_radius": 2.2, "led": null},
+   {"id": "soft4", "rect": [130.2, 56.3, 11.1, 4.5], "shape": "pill", "corner_radius": 2.2, "led": null},
+   {"id": "home", "icon": "home", "rect": [150.3, 28.2, 10.1, 10.1], "shape": "circle", "led": null},
+   {"id": "nav_up", "icon": "chevron-up", "rect": [142.4, 68.9, 12.5, 8.3], "shape": "ring-quarter", "led": null, "bare": true},
+   {"id": "nav_down", "icon": "chevron-down", "rect": [142.4, 85.6, 12.5, 8.3], "shape": "ring-quarter", "led": null, "bare": true},
+   {"id": "nav_left", "icon": "chevron-left", "rect": [136.1, 75.2, 8.3, 12.5], "shape": "ring-quarter", "led": null, "bare": true},
+   {"id": "nav_right", "icon": "chevron-right", "rect": [152.8, 75.2, 8.3, 12.5], "shape": "ring-quarter", "led": null, "bare": true},
+   {"id": "select", "rect": [144.4, 77.2, 8.4, 8.4], "shape": "circle", "led": null},
+   {"id": "dial_1", "label": "1", "rect": [89.2, 98.2, 12.3, 12.3], "shape": "circle", "led": null, "letters": ""},
+   {"id": "dial_2", "label": "2", "rect": [108.2, 98.2, 12.3, 12.3], "shape": "circle", "led": null, "letters": "ABC"},
+   {"id": "dial_3", "label": "3", "rect": [127.2, 98.2, 12.3, 12.3], "shape": "circle", "led": null, "letters": "DEF"},
+   {"id": "dial_4", "label": "4", "rect": [89.2, 116.5, 12.3, 12.3], "shape": "circle", "led": null, "letters": "GHI"},
+   {"id": "dial_5", "label": "5", "rect": [108.2, 116.5, 12.3, 12.3], "shape": "circle", "led": null, "letters": "JKL"},
+   {"id": "dial_6", "label": "6", "rect": [127.2, 116.5, 12.3, 12.3], "shape": "circle", "led": null, "letters": "MNO"},
+   {"id": "dial_7", "label": "7", "rect": [89.2, 134.8, 12.3, 12.3], "shape": "circle", "led": null, "letters": "PQRS"},
+   {"id": "dial_8", "label": "8", "rect": [108.2, 134.8, 12.3, 12.3], "shape": "circle", "led": null, "letters": "TUV"},
+   {"id": "dial_9", "label": "9", "rect": [127.2, 134.8, 12.3, 12.3], "shape": "circle", "led": null, "letters": "WXYZ"},
+   {"id": "dial_star", "label": "*", "rect": [89.2, 153.1, 12.3, 12.3], "shape": "circle", "led": null},
+   {"id": "dial_0", "label": "0", "rect": [108.2, 153.1, 12.3, 12.3], "shape": "circle", "led": null, "letters": "OPER"},
+   {"id": "dial_pound", "label": "#", "rect": [127.2, 153.1, 12.3, 12.3], "shape": "circle", "led": null},
+   {"id": "headset", "icon": "headset", "rect": [151.2, 120.7, 8.4, 8.4], "shape": "circle", "led": {"colors": ["green"], "where": "key", "rect": null}},
+   {"id": "speaker", "icon": "speaker", "rect": [151.2, 135.4, 8.4, 8.4], "shape": "circle", "led": {"colors": ["green"], "where": "key", "rect": null}},
+   {"id": "mute", "icon": "mic-slash", "rect": [149.2, 153.0, 12.3, 12.3], "shape": "circle", "led": {"colors": ["red"], "where": "key", "rect": null}},
+   {"id": "vol_down", "label": "-", "rect": [99.1, 173.8, 14.9, 5.9], "shape": "rocker-half", "corner_radius": 3.0, "led": null, "bare": true},
+   {"id": "vol_up", "label": "+", "rect": [114.0, 173.8, 14.9, 5.9], "shape": "rocker-half", "corner_radius": 3.0, "led": null, "bare": true}
+  ]
+ },
+ "vvx150": {
+  "layout": "vvx150",
+  "body": {
+   "width": 160.33,
+   "height": 186.04,
+   "cradle": {
+    "rect": [0.0, 0.0, 58.3, 186.04],
+    "hook_pocket": [7.6, 0.0, 45.5, 42.8],
+    "hookswitch": [22.0, 28.01, 17.4, 10.31],
+    "tab": [23.5, 43.96, 13.2, 9.14],
+    "cup": [6.1, 134.13, 45.4, 47.17]
+   },
+   "console": {
+    "rect": [58.3, 0.0, 102.03, 186.04]
+   },
+   "display_panel": [58.3, 0.0, 102.03, 55.75],
+   "logo": [103.9, 4.09, 16.7, 5.93],
+   "leaders": [
+    [71.85, 23.41, 12.08, 0.5],
+    [80.35, 31.12, 3.58, 0.5]
+   ],
+   "keypad_panel": {
+    "rect": [59.7, 56.0, 100.63, 128.41],
+    "nav_well": [96.54, 64.25, 29.5, 29.5],
+    "nav_bar": [80.44, 72.55, 61.7, 12.9],
+    "mute_groove": [122.83, 147.99, 37.5, 37.5]
+   }
+  },
+  "display": {
+   "window": [84.58, 15.58, 54.33, 26.5],
+   "diagonal_in": 2.5,
+   "resolution": [132, 64],
+   "kind": "grayscale",
+   "active": [84.58, 15.58, 54.33, 26.5]
+  },
+  "speaker_grille": {
+   "rect": [3.8, 47.56, 51.5, 83.65],
+   "holes": {
+    "diameter": 3.85,
+    "first": [5.86, 49.57],
+    "pitch": [4.64, 2.66],
+    "columns": 11,
+    "rows": 31,
+    "stagger": true
+   }
+  },
+  "mwi": {
+   "rect": [153.25, 0.0, 1.9, 7.1],
+   "color": "red"
+  },
+  "handset": {
+   "rect": [7.5, -20.0, 46.3, 206.0],
+   "corner_radius": 6.0
+  },
+  "keys": [
+   {"id": "line1", "rect": [62.3, 20.56, 8.2, 4.6], "shape": "pill", "corner_radius": 2.3, "led": {"colors": ["green", "red", "amber"], "where": "lens", "rect": [63.55, 21.96, 5.7, 1.8]}},
+   {"id": "line2", "rect": [70.8, 28.27, 8.2, 4.6], "shape": "pill", "corner_radius": 2.3, "led": {"colors": ["green", "red", "amber"], "where": "lens", "rect": [72.05, 29.67, 5.7, 1.8]}},
+   {"id": "soft1", "rect": [86.1, 48.1, 10.4, 4.6], "shape": "pill", "corner_radius": 2.3, "led": null},
+   {"id": "soft2", "rect": [99.6, 48.1, 10.4, 4.6], "shape": "pill", "corner_radius": 2.3, "led": null},
+   {"id": "soft3", "rect": [113.3, 48.1, 10.4, 4.6], "shape": "pill", "corner_radius": 2.3, "led": null},
+   {"id": "soft4", "rect": [127.0, 48.1, 10.4, 4.6], "shape": "pill", "corner_radius": 2.3, "led": null},
+   {"id": "back", "icon": "chevron-left", "rect": [81.69, 74.1, 10.0, 9.8], "shape": "rect", "corner_radius": 1.8, "led": null},
+   {"id": "home", "icon": "home", "rect": [130.89, 74.1, 10.0, 9.8], "shape": "rect", "corner_radius": 1.8, "led": null},
+   {"id": "nav_up", "icon": "dot", "rect": [101.64, 65.35, 19.3, 7.99], "shape": "ring-quarter-x", "led": null, "bare": true},
+   {"id": "nav_down", "icon": "dot", "rect": [101.64, 84.66, 19.3, 7.99], "shape": "ring-quarter-x", "led": null, "bare": true},
+   {"id": "nav_left", "icon": "dot", "rect": [97.64, 69.35, 7.99, 19.3], "shape": "ring-quarter-x", "led": null, "bare": true},
+   {"id": "nav_right", "icon": "dot", "rect": [116.95, 69.35, 7.99, 19.3], "shape": "ring-quarter-x", "led": null, "bare": true},
+   {"id": "select", "icon": "square", "rect": [104.54, 72.25, 13.5, 13.5], "shape": "circle", "led": null},
+   {"id": "dial_1", "rect": [87.09, 109.59, 11.4, 11.4], "shape": "circle", "led": null, "label": "1", "well": [85.57, 108.06, 14.45, 14.45], "letters": ""},
+   {"id": "dial_2", "rect": [105.59, 109.59, 11.4, 11.4], "shape": "circle", "led": null, "label": "2", "well": [104.07, 108.06, 14.45, 14.45], "letters": "ABC"},
+   {"id": "dial_3", "rect": [124.09, 109.59, 11.4, 11.4], "shape": "circle", "led": null, "label": "3", "well": [122.57, 108.06, 14.45, 14.45], "letters": "DEF"},
+   {"id": "dial_4", "rect": [87.09, 125.59, 11.4, 11.4], "shape": "circle", "led": null, "label": "4", "well": [85.57, 124.06, 14.45, 14.45], "letters": "GHI"},
+   {"id": "dial_5", "rect": [105.59, 125.59, 11.4, 11.4], "shape": "circle", "led": null, "label": "5", "well": [104.07, 124.06, 14.45, 14.45], "letters": "JKL"},
+   {"id": "dial_6", "rect": [124.09, 125.59, 11.4, 11.4], "shape": "circle", "led": null, "label": "6", "well": [122.57, 124.06, 14.45, 14.45], "letters": "MNO"},
+   {"id": "dial_7", "rect": [87.09, 141.59, 11.4, 11.4], "shape": "circle", "led": null, "label": "7", "well": [85.57, 140.06, 14.45, 14.45], "letters": "PQRS"},
+   {"id": "dial_8", "rect": [105.59, 141.59, 11.4, 11.4], "shape": "circle", "led": null, "label": "8", "well": [104.07, 140.06, 14.45, 14.45], "letters": "TUV"},
+   {"id": "dial_9", "rect": [124.09, 141.59, 11.4, 11.4], "shape": "circle", "led": null, "label": "9", "well": [122.57, 140.06, 14.45, 14.45], "letters": "WXYZ"},
+   {"id": "dial_star", "rect": [87.09, 157.59, 11.4, 11.4], "shape": "circle", "led": null, "label": "*", "well": [85.57, 156.06, 14.45, 14.45]},
+   {"id": "dial_0", "rect": [105.59, 157.59, 11.4, 11.4], "shape": "circle", "led": null, "label": "0", "well": [104.07, 156.06, 14.45, 14.45], "letters": "OPER"},
+   {"id": "dial_pound", "rect": [124.09, 157.59, 11.4, 11.4], "shape": "circle", "led": null, "label": "#", "well": [122.57, 156.06, 14.45, 14.45]},
+   {"id": "transfer", "rect": [68.01, 110.53, 10.0, 10.0], "shape": "circle", "led": null, "icon": "transfer", "well": [66.51, 109.03, 13.0, 13.0]},
+   {"id": "hold", "rect": [68.01, 126.46, 10.0, 10.0], "shape": "circle", "led": null, "icon": "hold", "well": [66.51, 124.96, 13.0, 13.0]},
+   {"id": "vol_up", "label": "+", "rect": [67.51, 142.03, 11.0, 13.4], "shape": "rocker-half", "corner_radius": 5.5, "led": null, "bare": true},
+   {"id": "vol_down", "label": "-", "rect": [67.51, 155.43, 11.0, 13.4], "shape": "rocker-half", "corner_radius": 5.5, "led": null, "bare": true},
+   {"id": "headset", "rect": [144.72, 117.7, 11.0, 11.0], "shape": "circle", "led": {"colors": ["green"], "where": "ring", "rect": null}, "icon": "headset"},
+   {"id": "speaker", "rect": [144.72, 136.6, 11.0, 11.0], "shape": "circle", "led": {"colors": ["green"], "where": "ring", "rect": null}, "icon": "speaker"},
+   {"id": "mute", "icon": "mic-slash", "rect": [134.2, 160.78, 21.1, 20.52], "shape": "triangle", "corner_radius": 1.5, "led": null}
+  ]
+ }
+}

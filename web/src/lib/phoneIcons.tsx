@@ -353,6 +353,84 @@ export function PhoneIcon({ name, color }: { name: string; color: string }): Rea
       return <path d="M5 12h14M12 5v14" {...stroke} strokeWidth={1.5} />;
     case "edge-b-minus":
       return <path d="M5 12h14" {...stroke} strokeWidth={1.5} />;
+    // VVX: bold outlines; thin chevrons on the navigation ring.
+    case "vvx-home":
+      return (
+        <path
+          d="M3 12.2L12 4.2l9 8M6.2 10.2V20h4.3v-5.4h3V20h4.3v-9.8"
+          {...stroke}
+          strokeWidth={2.1}
+        />
+      );
+    case "vvx-up":
+      return <path d="M5 15.5l7-7 7 7" {...stroke} strokeWidth={1.6} />;
+    case "vvx-down":
+      return <path d="M5 8.5l7 7 7-7" {...stroke} strokeWidth={1.6} />;
+    case "vvx-left":
+      return <path d="M15.5 5l-7 7 7 7" {...stroke} strokeWidth={1.6} />;
+    case "vvx-right":
+      return <path d="M8.5 5l7 7-7 7" {...stroke} strokeWidth={1.6} />;
+    case "vvx-dot":
+      return <circle cx={12} cy={12} r={6} fill={color} />;
+    case "vvx-square":
+      return <rect x={5} y={5} width={14} height={14} rx={1.6} {...stroke} strokeWidth={2.2} />;
+    case "vvx-xfer":
+      // A handset each side, facing each other, and an arrow between.
+      return (
+        <>
+          <Handset color={color} transform="translate(4.6 12) scale(.9)" />
+          <path d="M9.2 12h5.4M12.6 9.6L15 12l-2.4 2.4" {...stroke} strokeWidth={2} />
+          <Handset color={color} transform="translate(19.4 12) scale(-.9 .9)" />
+        </>
+      );
+    case "vvx-msgs":
+      return (
+        <>
+          <rect x={2.5} y={5.5} width={19} height={13} rx={1.4} {...stroke} strokeWidth={1.8} />
+          <path d="M3.2 6.4l8.8 7 8.8-7" {...stroke} strokeWidth={1.8} />
+        </>
+      );
+    case "vvx-hold":
+      // The pause sign in a ring at the lower left, the handset leaning
+      // over it.
+      return (
+        <>
+          <circle cx={8} cy={16} r={5.2} {...stroke} strokeWidth={1.7} />
+          <path d="M6.6 13.8v4.4M9.4 13.8v4.4" {...stroke} strokeWidth={1.7} />
+          <Handset color={color} transform="translate(15.6 9.6) rotate(-45) scale(.78)" />
+        </>
+      );
+    case "vvx-headset":
+      return (
+        <>
+          <path d="M5.4 13v-1.4a6.6 6.6 0 0 1 13.2 0V13" {...stroke} strokeWidth={2} />
+          <rect x={3.6} y={11.6} width={4} height={7} rx={1.8} fill={color} />
+          <rect x={16.4} y={11.6} width={4} height={7} rx={1.8} fill={color} />
+          <path d="M18.4 18.6q0 2.8-3.8 3" {...stroke} strokeWidth={1.6} />
+        </>
+      );
+    case "vvx-speaker":
+      return (
+        <>
+          <path d="M3 9.4h3.6l5.2-4.4v14l-5.2-4.4H3z" fill={color} />
+          <path
+            d="M15 9a4.2 4.2 0 0 1 0 6M17.8 6.4a8 8 0 0 1 0 11.2"
+            {...stroke}
+            strokeWidth={1.9}
+          />
+        </>
+      );
+    case "vvx-mute":
+      return (
+        <Slashed id="vvx-mute-cut" slash="M5 19.4L19 4.6" color={color}>
+          <rect x={9.2} y={2.6} width={5.6} height={11} rx={2.8} fill={color} />
+          <path
+            d="M6.6 11.4a5.4 5.4 0 0 0 10.8 0M12 16.8v3.4M8.8 20.6h6.4"
+            {...stroke}
+            strokeWidth={1.7}
+          />
+        </Slashed>
+      );
     default:
       return null;
   }

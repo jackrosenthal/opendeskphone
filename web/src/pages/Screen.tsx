@@ -460,6 +460,9 @@ function Phone({
                 height: k.h,
                 rx: k.r,
               };
+              const outline =
+                k.d ??
+                (k.arch ? archedRect(box.x, box.y, box.width, box.height, k.r, k.arch) : undefined);
               const release = () => {
                 if (held.current && sameKey(held.current, k.key)) {
                   held.current = undefined;
@@ -481,12 +484,12 @@ function Phone({
                   onPointerCancel={release}
                 >
                   <title>{k.name ?? keyName(k.key)}</title>
-                  {k.arch ? (
+                  {outline ? (
                     <path
                       className="key-face"
-                      d={archedRect(box.x, box.y, box.width, box.height, k.r, k.arch)}
-                      fill={k.fill}
-                      stroke="#00000066"
+                      d={outline}
+                      fill={k.bare ? "transparent" : k.fill}
+                      stroke={k.bare ? "none" : "#00000066"}
                       strokeWidth={0.8}
                     />
                   ) : (
@@ -514,12 +517,8 @@ function Phone({
                   )}
                   {l &&
                     !k.led &&
-                    (k.arch ? (
-                      <path
-                        d={archedRect(box.x, box.y, box.width, box.height, k.r, k.arch)}
-                        fill={lampFill[l.color]}
-                        className={blinkClass[l.blink]}
-                      />
+                    (outline ? (
+                      <path d={outline} fill={lampFill[l.color]} className={blinkClass[l.blink]} />
                     ) : (
                       <rect {...box} fill={lampFill[l.color]} className={blinkClass[l.blink]} />
                     ))}
