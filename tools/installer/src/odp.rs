@@ -16,6 +16,7 @@ use opendeskphone_web_auth as web_auth;
 use opendeskphone_web_services::{convert, pb};
 use reqwest::StatusCode;
 use reqwest::header::{CONTENT_TYPE, COOKIE, LOCATION, SET_COOKIE};
+use tokio_util::sync::CancellationToken;
 
 use crate::family::{
     CredentialCheck, Device, Family, Firmware, Install, Login, Net, Scheme, Target, origin, origins,
@@ -591,6 +592,39 @@ async fn watch_phases(
             }
         }
     }
+}
+
+/// How long a phone that left its stock firmware may take to come back
+/// with the recovery system, and how often the installer asks.
+const RECOVERY_TIMEOUT: Duration = Duration::from_secs(5 * 60);
+const RECOVERY_POLL: Duration = Duration::from_secs(1);
+
+/// Waits until Open Desk Phone's recovery system answers where `device`'s
+/// web server did.
+pub(crate) async fn recovered(
+    net: &Net,
+    device: &Device,
+    cancel: &CancellationToken,
+) -> anyhow::Result<Device> {
+    let target = device.target()?;
+    let start = Instant::now();
+    while start.elapsed() < RECOVERY_TIMEOUT {
+        tokio::select! {
+            () = tokio::time::sleep(RECOVERY_POLL) => {}
+            () = cancel.cancelled() => bail!(
+                "canceled while the phone restarts into Open Desk Phone's recovery system"
+            ),
+        }
+        if let Some(found) = OpenDeskPhone.detect(net, &target, &[]).await {
+            return Ok(found);
+        }
+    }
+    bail!(
+        "the phone did not come back with Open Desk Phone's recovery system at {} within {} \
+         minutes; the recovery system shows the phone's address on its screen",
+        device.address,
+        RECOVERY_TIMEOUT.as_secs() / 60
+    )
 }
 
 /// Waits until the device at `base` reports `version`.

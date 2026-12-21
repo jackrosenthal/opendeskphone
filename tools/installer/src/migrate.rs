@@ -2,16 +2,19 @@
 //! carries for a migration, where the backups go, and how the installer
 //! answers the migration programs' requests alike.
 
+use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Component, Path, PathBuf};
+use std::pin::Pin;
+use std::task::{Context as TaskContext, Poll};
 
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full};
 use hyper::body::Incoming;
 use hyper::{Request, Response, StatusCode};
 use sha2::{Digest, Sha256};
-use tftp_rs::handler::HandlerError;
-use tokio::io::AsyncWriteExt;
+use tftp_rs::handler::{HandlerError, Upload};
+use tokio::io::{AsyncWrite, AsyncWriteExt};
 
 use crate::family::Device;
 
@@ -170,6 +173,31 @@ async fn store(path: &Path, mut body: Incoming) -> anyhow::Result<[u8; 32]> {
         let _ = tokio::fs::remove_file(path).await;
     }
     written
+}
+
+/// The TFTP server takes no uploads.
+pub enum NoUpload {}
+
+impl AsyncWrite for NoUpload {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        _: &mut TaskContext<'_>,
+        _: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        match *self {}
+    }
+    fn poll_flush(self: Pin<&mut Self>, _: &mut TaskContext<'_>) -> Poll<io::Result<()>> {
+        match *self {}
+    }
+    fn poll_shutdown(self: Pin<&mut Self>, _: &mut TaskContext<'_>) -> Poll<io::Result<()>> {
+        match *self {}
+    }
+}
+
+impl Upload for NoUpload {
+    async fn commit(self) -> Result<(), HandlerError> {
+        match self {}
+    }
 }
 
 #[cfg(test)]

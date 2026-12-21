@@ -114,7 +114,7 @@ version = "0.5.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "523e5e187fff36fcb8d1d19ccf0ca4ca43ec3d158316057f66dc6f72716bc5ec"
 dependencies = [
- "object",
+ "object 0.39.1",
 ]
 
 [[package]]
@@ -2309,6 +2309,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "object"
+version = "0.41.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "61d294bc254b94d6535104c15fed6c315463ff2fd097f2c8ee4786c70431001b"
+dependencies = [
+ "memchr",
+]
+
+[[package]]
 name = "odp-boot-slots"
 version = "3.4.4"
 dependencies = [
@@ -2351,6 +2360,23 @@ dependencies = [
  "embedded-storage",
  "embedded-storage-async",
  "opendeskphone-state",
+]
+
+[[package]]
+name = "odp-vvx-boot"
+version = "3.4.4"
+dependencies = [
+ "object 0.41.1",
+ "odp-boot-slots",
+]
+
+[[package]]
+name = "odp-vvx-migrate"
+version = "3.4.4"
+dependencies = [
+ "hex",
+ "object 0.41.1",
+ "odp-vvx-boot",
 ]
 
 [[package]]
@@ -2415,6 +2441,7 @@ version = "3.4.4"
 dependencies = [
  "anyhow",
  "async-trait",
+ "base64 0.23.1",
  "buffa",
  "bytes",
  "clap",
@@ -2439,6 +2466,7 @@ dependencies = [
  "odp-edge-b-boot",
  "odp-edge-b-migrate",
  "odp-smol-image",
+ "odp-vvx-migrate",
  "opendeskphone-ht5xx-image",
  "opendeskphone-ota",
  "opendeskphone-recovery",
@@ -2456,6 +2484,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_urlencoded",
+ "sha1",
  "sha2 0.11.3",
  "tftp-rs",
  "tokio",

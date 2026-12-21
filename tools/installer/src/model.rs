@@ -9,7 +9,7 @@ pub enum ImageKind {
     Eff,
     /// A Grandstream bundle, `<stem>fw.bin`, of odp-smol.
     Ht5xxBundle,
-    /// An Open Desk Phone OTA package, a zip file (the Edge B models).
+    /// An Open Desk Phone OTA package, a zip file (the Edge B and VVX models).
     Ota,
 }
 
@@ -35,6 +35,8 @@ pub const MODELS: &[Model] = &[
     ota("B10", "{version}_B10_firmware.zip"),
     ota("B20", "{version}_B20_firmware.zip"),
     ota("B30", "{version}_B30_firmware.zip"),
+    ota("VVX400", "{version}_VVX400_firmware.zip"),
+    ota("VVX410", "{version}_VVX410_firmware.zip"),
     ht5xx("HT502", "ht502fw.bin"),
     ht5xx("HT503", "ht503fw.bin"),
     ht5xx("GXW4004", "gxw4004fw.bin"),
@@ -92,5 +94,9 @@ mod tests {
             "3_3_0_B30_firmware.zip"
         );
         assert_eq!(Model::find("D99"), None);
+        assert_eq!(
+            Model::find("vvx410").unwrap().asset_name(v),
+            "3_3_0_VVX410_firmware.zip"
+        );
     }
 }

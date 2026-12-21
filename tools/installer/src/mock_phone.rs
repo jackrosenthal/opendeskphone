@@ -997,7 +997,7 @@ async fn run_script(phone: &Arc<Inner>, script: &str) -> anyhow::Result<()> {
             let [.., host, port] = arguments[..] else {
                 bail!("tftp without a server");
             };
-            tftp(host, port, name).await?;
+            tftp(SocketAddr::new(host.parse()?, port.parse::<u16>()?), name).await?;
         } else if let Some(program) = &program {
             program(lines[at..].join("\n"));
             break;
@@ -1013,18 +1013,18 @@ async fn run_script(phone: &Arc<Inner>, script: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Reads `name` from the TFTP server at `host`:`port` as the stock client
+/// Reads `name` from the TFTP server at `server` as the stock client
 /// does.
-async fn tftp(host: &str, port: &str, name: &str) -> anyhow::Result<()> {
+pub(crate) async fn tftp(server: SocketAddr, name: &str) -> anyhow::Result<Vec<u8>> {
     let udp = UdpSocket::bind("0.0.0.0:0").await?;
-    udp.connect((host, port.parse::<u16>()?)).await?;
     let mut request = 1u16.to_be_bytes().to_vec();
     request.extend_from_slice(format!("{name}\0octet\0").as_bytes());
-    udp.send(&request).await?;
+    udp.send_to(&request, server).await?;
     let mut block = 0u16;
     let mut packet = [0; 4 + BLOCK];
+    let mut data = Vec::new();
     loop {
-        let (len, _) = udp.recv_from(&mut packet).await?;
+        let (len, from) = udp.recv_from(&mut packet).await?;
         let (kind, number) = (
             u16::from_be_bytes([packet[0], packet[1]]),
             u16::from_be_bytes([packet[2], packet[3]]),
@@ -1038,11 +1038,12 @@ async fn tftp(host: &str, port: &str, name: &str) -> anyhow::Result<()> {
             "block {number} after {block}"
         );
         block = number;
+        data.extend_from_slice(&packet[4..len]);
         let mut ack = 4u16.to_be_bytes().to_vec();
         ack.extend_from_slice(&number.to_be_bytes());
-        udp.send(&ack).await?;
+        udp.send_to(&ack, from).await?;
         if len < packet.len() {
-            return Ok(());
+            return Ok(data);
         }
     }
 }

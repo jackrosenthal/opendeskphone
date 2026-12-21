@@ -22,12 +22,17 @@ mod image;
 mod migrate;
 #[cfg(test)]
 mod mock_phone;
+#[cfg(test)]
+mod mock_vvx;
 mod model;
 mod neighbors;
 mod odp;
 mod release;
 mod serve;
 mod tui;
+mod vvx;
+mod vvx_install;
+mod vvx_migrate;
 
 use std::path::PathBuf;
 use std::time::Duration;

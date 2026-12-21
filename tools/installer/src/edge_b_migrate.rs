@@ -7,9 +7,8 @@ use std::convert::Infallible;
 use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
-use std::pin::{Pin, pin};
+use std::pin::pin;
 use std::sync::Arc;
-use std::task::{Context as TaskContext, Poll};
 use std::time::Duration;
 
 use anyhow::{Context, anyhow};
@@ -22,9 +21,8 @@ use odp_edge_b_migrate::protocol::{BACKUP, LOADER, NO_TOOL, RECOVERY, STATUS, St
 use odp_edge_b_migrate::script::{self, EXITED, Migrate, Payload};
 use rand::distr::{Alphanumeric, SampleString};
 use sha2::{Digest, Sha256};
-use tftp_rs::handler::{Handler, HandlerError, ReadRequest, Upload, WriteRequest};
+use tftp_rs::handler::{Handler, HandlerError, ReadRequest, WriteRequest};
 use tftp_rs::server::ServerConfig;
-use tokio::io::AsyncWrite;
 use tokio::net::TcpListener;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
@@ -32,7 +30,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::edge_b::After;
 use crate::family::Progress;
-use crate::migrate::{Inputs, body_text, from_the_phone, reply, store_backup, verdict};
+use crate::migrate::{Inputs, NoUpload, body_text, from_the_phone, reply, store_backup, verdict};
 use crate::serve::local_address_for;
 
 /// How long the program may go without a word once it runs.
@@ -327,31 +325,6 @@ impl Handler for Tftp {
 
     async fn write(&self, _: WriteRequest<'_>) -> Result<Self::Writer, HandlerError> {
         Err(HandlerError::access_violation(anyhow!("no uploads")))
-    }
-}
-
-/// The TFTP server takes no uploads.
-enum NoUpload {}
-
-impl AsyncWrite for NoUpload {
-    fn poll_write(
-        self: Pin<&mut Self>,
-        _: &mut TaskContext<'_>,
-        _: &[u8],
-    ) -> Poll<io::Result<usize>> {
-        match *self {}
-    }
-    fn poll_flush(self: Pin<&mut Self>, _: &mut TaskContext<'_>) -> Poll<io::Result<()>> {
-        match *self {}
-    }
-    fn poll_shutdown(self: Pin<&mut Self>, _: &mut TaskContext<'_>) -> Poll<io::Result<()>> {
-        match *self {}
-    }
-}
-
-impl Upload for NoUpload {
-    async fn commit(self) -> Result<(), HandlerError> {
-        match self {}
     }
 }
 

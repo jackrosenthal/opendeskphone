@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use anyhow::Context;
 use async_trait::async_trait;
 use bytes::Bytes;
 use opendeskphone_state::FirmwareVersion;
@@ -99,6 +100,20 @@ impl Device {
             again.hostname = again.hostname.or_else(|| before.hostname.clone());
         }
         again
+    }
+
+    /// The device's web server as a target: its address, and the scheme
+    /// and port of its endpoint.
+    pub fn target(&self) -> anyhow::Result<Target> {
+        let url = reqwest::Url::parse(&self.endpoint).with_context(|| self.endpoint.clone())?;
+        Ok(Target {
+            host: self.address,
+            port: url.port(),
+            scheme: Some(match url.scheme() {
+                "https" => Scheme::Https,
+                _ => Scheme::Http,
+            }),
+        })
     }
 }
 
@@ -343,5 +358,6 @@ pub fn families() -> Vec<Arc<dyn Family>> {
         Arc::new(crate::digium::DigiumStock),
         Arc::new(crate::d80::D80Stock::default()),
         Arc::new(crate::edge_b::EdgeBStock::default()),
+        Arc::new(crate::vvx::VvxStock::default()),
     ]
 }

@@ -34,12 +34,12 @@ use tokio_util::sync::CancellationToken;
 use crate::edge_b_migrate::Session;
 use crate::family::{
     CredentialCheck, Device, Family, Firmware, Install, Login, Net, PasswordRefused, Progress,
-    Scheme, Target, origins,
+    Target, origins,
 };
 use crate::image::carried;
 use crate::migrate::{Inputs, backup_dir, backup_dirs};
 use crate::neighbors::{self, Mac};
-use crate::odp::OpenDeskPhone;
+use crate::odp::{self, OpenDeskPhone};
 use crate::serve::{Fetch, Offer};
 
 pub struct EdgeBStock {
@@ -849,7 +849,7 @@ impl Family for EdgeBStock {
             .await
             .inspect_err(|e| log::warn!("listening for the recovery system's beacon: {e}"))
             .ok();
-        let recovered = recovered(net, device, &cancel).await?;
+        let recovered = odp::recovered(net, device, &cancel).await?;
         log::info!(
             "{}: the recovery system answers at {}",
             device.endpoint,
@@ -884,19 +884,6 @@ impl Family for EdgeBStock {
             })
             .await
     }
-}
-
-/// Where the phone's stock web server answered.
-fn target(device: &Device) -> anyhow::Result<Target> {
-    let url = reqwest::Url::parse(&device.endpoint).with_context(|| device.endpoint.clone())?;
-    Ok(Target {
-        host: device.address,
-        port: url.port(),
-        scheme: Some(match url.scheme() {
-            "https" => Scheme::Https,
-            _ => Scheme::Http,
-        }),
-    })
 }
 
 /// What the recovery system's beacon from `device` says block 0 holds:
@@ -978,7 +965,7 @@ impl EdgeBStock {
         device: &Device,
         cancel: &CancellationToken,
     ) -> anyhow::Result<()> {
-        let target = target(device)?;
+        let target = device.target()?;
         let start = Instant::now();
         let mut gone = false;
         while start.elapsed() < REBOOT_TIMEOUT {
@@ -997,34 +984,6 @@ impl EdgeBStock {
             REBOOT_TIMEOUT.as_secs() / 60
         )
     }
-}
-
-/// Waits until Open Desk Phone answers where the phone's stock web server
-/// did.
-async fn recovered(
-    net: &Net,
-    device: &Device,
-    cancel: &CancellationToken,
-) -> anyhow::Result<Device> {
-    let target = target(device)?;
-    let start = Instant::now();
-    while start.elapsed() < REBOOT_TIMEOUT {
-        tokio::select! {
-            () = tokio::time::sleep(POLL) => {}
-            () = cancel.cancelled() => bail!(
-                "canceled while the phone restarts into Open Desk Phone's recovery system"
-            ),
-        }
-        if let Some(found) = OpenDeskPhone.detect(net, &target, &[]).await {
-            return Ok(found);
-        }
-    }
-    bail!(
-        "the phone did not come back with Open Desk Phone's recovery system at {} within {} \
-         minutes; the recovery system shows the phone's address on its screen",
-        device.address,
-        REBOOT_TIMEOUT.as_secs() / 60
-    )
 }
 
 /// What the phone does once the work that a script's payload starts on it
@@ -1862,7 +1821,7 @@ impl<'a> Visit<'a> {
             }
             // The flip's phase 2, when armed, runs as the phone starts, and
             // brings up Open Desk Phone.
-            if let Ok(target) = target(self.device)
+            if let Ok(target) = self.device.target()
                 && OpenDeskPhone.detect(self.net, &target, &[]).await.is_some()
             {
                 break Gone::OpenDeskPhone;
