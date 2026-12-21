@@ -37,7 +37,6 @@ Each component of an image is a separate flake output.
 
 | Output | Result |
 | --- | --- |
-| `opendeskphone-bcmring` | The firmware binary for the D40 thru D70: static, for ARMv6, without the D80's touch skin. |
 | `opendeskphone-d80` | The D80's firmware binary: static, for ARMv7 with hardware floating point, with the touch skin. |
 | `opendeskphone-early` | The early-boot stage. |
 | `kernel-bcmring` | The kernel of the D40, D45, D50, D60, D62, D65, and D70 (`zImage`), a device tree for each of those models, and the loadable modules. |
@@ -191,6 +190,10 @@ nix build .#ota-b10
 
 The builds of `kernel-<model>` and `rootfs-edge-b` fail when the image does not fit its partition or volume.
 
+## The VVX series' images
+
+The Polycom VVX models share one root file system and one migration program.  The root file system has the VVX series' firmware binary and the shell and utilities of the D40 thru D70.  Each model has a loader, a kernel image, a recovery image, and an Open Desk Phone OTA package, e.g., `nix build .#ota-vvx400`.  The package of the VVX 250, 350, 450, and 500 also carries the kernel images of the model's [board variants](firmware-updates.mdx#board-variants).  For the loader, see [VVX series' loader](vvx-loader.md).
+
 ## Cargo workspace
 
 `nix develop` opens a shell with the Nix build's Rust toolchain, the targets for the phone and for WebAssembly, and the other tools that the build scripts and the web frontend need.
@@ -209,11 +212,12 @@ cargo build --release -p opendeskphone --target arm-unknown-linux-musleabi --no-
 
 ### Phone families
 
-The `dphone` binary is built in two ways, selected by the cargo feature `d80` of the `opendeskphone` crate:
+The `dphone` binary is built in three ways, selected by the cargo features `touch` and `d80` of the `opendeskphone` crate:
 
 | Build | Cargo arguments | Models |
 | --- | --- | --- |
-| Without the touch skin | `--no-default-features --features web` | D40, D45, D50, D60, D62, D65, D70, B10, B20, and B30 |
+| Without the touch skin | `--no-default-features --features web` | The D40 thru D70 and the Edge B series |
+| With the touch skin | `--no-default-features --features web,touch` | The same, and the VVX series |
 | Every model | none: `d80` is a default feature | The same, and the D80 |
 
 The D80's image has the second build, compiled for the D80's processor:
@@ -222,17 +226,17 @@ The D80's image has the second build, compiled for the D80's processor:
 cargo build --release -p opendeskphone --target armv7-unknown-linux-musleabihf
 ```
 
-The D40 thru D70 have little flash, and the D80's touch skin has the largest fonts and artwork of any skin, so the binary in their images is built without `d80`.  That binary has none of the touch skin's fonts, icons, and artwork, and none of the code that only a touchscreen uses, e.g., the on-screen keyboard.  It does not start as a D80: `dphone main --model d80` logs an error and exits.
+The D40 thru D70 have little flash, and the touch skin has the largest fonts and artwork of any skin, so the binary in their images is built without `touch`.  That binary lacks the touch skin's fonts, icons, and artwork, and the code that only a touchscreen uses, e.g., the on-screen keyboard.  The binary does not start as a D80: `dphone main --model d80` logs an error and exits.
 
-The feature `d80` enables the feature `touch` of `opendeskphone-ui`.  With `touch` off, the build script of `opendeskphone-ui` generates no touch skin tables, and `Theme::touch()` is false at compile time, so the compiler removes the code behind it.  Code that only the touch skin needs must be behind `Theme::touch()` to stay out of the small build.
+With `touch` off, `Theme::touch()` is false at compile time, so the compiler removes the code behind the check.  Code that only the touch skin needs must be behind `Theme::touch()` to stay out of the small build.
 
-A build with default features has every model.  The simulator, `cargo test`, and Clippy use the default features, so one test run covers all eight models.  A crate that depends on `opendeskphone-ui` outside its tests must set `default-features = false`: otherwise cargo enables `touch` in the binary of the D40 thru D70.
+A build with default features has every model.  The simulator, `cargo test`, and Clippy use the default features, so one test run covers every model.  A crate that depends on `opendeskphone-ui` outside its tests must set `default-features = false`: otherwise cargo enables `touch` in the binary of the D40 thru D70.  The Nix build fails if the D40 thru D70's binary contains the touch skin's marker string (`TOUCH_MARK` in `crates/opendeskphone-ui/build.rs`), or if the VVX's or the D80's lacks the marker.
 
-The Nix build guards against that.  The touch skin's icon data begins with a marker string (`TOUCH_MARK` in `crates/opendeskphone-ui/build.rs`).  The build of `.#opendeskphone-bcmring` fails if the binary contains the marker, and the build of `.#opendeskphone-d80` fails if the binary lacks it.
+The Nix build guards against that.  The touch skin's icon data begins with a marker string (`TOUCH_MARK` in `crates/opendeskphone-ui/build.rs`).  The build of `.#opendeskphone-bcmring` fails if the binary contains the marker, and the builds of `.#opendeskphone-vvx` and `.#opendeskphone-d80` fail if the binary lacks it.
 
 `.#opendeskphone-d80` is built for `armv7-unknown-linux-musleabihf`, and so are the shell and the utilities in the D80's image (`brush-d80`, `coreutils-d80`, and `sed-d80`).  The image build fails if a program in an image is built for the other family's processor.
 
-The Edge B series takes the build without the touch skin, compiled for `armv5te-odp-linux-musleabi`: `.#opendeskphone-edge-b`.
+The Edge B series takes the build without the touch skin, compiled for `armv5te-odp-linux-musleabi`: `.#opendeskphone-edge-b`.  The VVX series takes the build with the touch skin, compiled for the D40 thru D70's processor: `.#opendeskphone-vvx`.  The binary is built on the D40 thru D70's dependency layer, since `touch` changes no third-party crate.
 
 `armv5te-odp-linux-musleabi` is a target of this repository, `targets/armv5te-odp-linux-musleabi.json`: Rust's `armv5te-unknown-linux-musleabi` with 64-bit atomics, which Wasmtime needs to stop an app at its time limit.  The Edge B's ARM926EJ-S has no 64-bit atomic instructions, so LLVM calls a function for each 64-bit atomic operation, and `crates/odp-atomic64` provides those functions over the kernel's `__kuser_cmpxchg64` helper.  The target has no prebuilt standard library, so cargo builds one from the toolchain's `rust-src` (`-Zbuild-std`).  Building the standard library and reading a target file are unstable cargo features, which the stable toolchain allows with `RUSTC_BOOTSTRAP=1`.  The `-L` flag finds musl's startup objects and C library, which come with the stock target:
 
@@ -303,11 +307,12 @@ The flake's checks skip nothing except the [network namespace tests](#network-na
 | `nix build .#checks.x86_64-linux.tests` | Runs the tests of every crate and of the apps, with the stock images, an Asterisk server with Open DPMA, and an SSH client, and requires the tests that need them to run. |
 | `nix build .#checks.x86_64-linux.clippy` | Lints the workspace and the apps with Clippy.  Any warning fails the check. |
 | `nix build .#checks.x86_64-linux.jffs2-mount` | In a virtual machine, mounts the root file system image with the kernel's JFFS2 driver, on simulated NAND flash and on a RAM device, and compares the files with the source directory.  Requires `/dev/kvm`. |
-| `nix build .#checks.x86_64-linux.opendeskphone-bcmring` | Builds the `dphone` binary for the D40 thru D70, and fails if the binary contains the D80's touch skin. |
-| `nix build .#checks.x86_64-linux.opendeskphone-d80` | Builds the `dphone` binary with the D80's touch skin, and fails if the binary lacks the skin. |
-| `nix flake check` | Runs every check, and builds every kernel, the utilities of the D40 thru D70, and the `dphone` binaries of the D40 thru D70 and of the D80. |
+| `nix build .#checks.x86_64-linux.opendeskphone-bcmring` | Builds the `dphone` binary for the D40 thru D70, and fails if the binary contains the touch skin. |
+| `nix build .#checks.x86_64-linux.opendeskphone-vvx` | Builds the `dphone` binary for the VVX series, and fails if the binary lacks the touch skin. |
+| `nix build .#checks.x86_64-linux.opendeskphone-d80` | Builds the `dphone` binary for the D80, and fails if the binary lacks the touch skin. |
+| `nix flake check` | Runs every check, and builds every kernel, the utilities of the D40 thru D70, and the `dphone` binaries of the D40 thru D70, the VVX series, and the D80. |
 
-CI (`.github/workflows/ci.yml`) also uploads the firmware of every model as workflow artifacts named `firmware-<target>`, so a pushed branch's images need no local build: `firmware-<model>` for each of the D40 thru D70 and each Grandstream ATA, `firmware-d80`, `firmware-edge-b`, and `firmware-wifi-adapter`.  `firmware-d80` holds the D80's EFF image, OTA package, and recovery image, and a release includes the EFF image.  `firmware-edge-b` holds the Edge B's OTA packages, and a release includes them.  The raw loader, `edge-b-boot0.bin`, is the artifact `boot0-edge-b`, and stays out of releases.
+CI (`.github/workflows/ci.yml`) also uploads the firmware of every model as workflow artifacts named `firmware-<target>`, so a pushed branch's images need no local build: `firmware-<model>` for each of the D40 thru D70 and each Grandstream ATA, `firmware-d80`, `firmware-edge-b`, `firmware-vvx`, and `firmware-wifi-adapter`.  `firmware-d80` holds the D80's EFF image, OTA package, and recovery image, and a release includes the EFF image.  `firmware-edge-b` and `firmware-vvx` hold the Edge B's and the VVX's OTA packages, and a release includes them.  The raw loader `edge-b-boot0.bin` is the artifact `boot0-edge-b`, and stays out of releases.
 
 The Open DPMA tests run in containers against each supported Asterisk version: `cargo xtask ci` in `open-dpma/`; see [Development](../open-dpma/development.md).
 

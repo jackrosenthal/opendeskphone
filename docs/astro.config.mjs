@@ -119,6 +119,7 @@ export default defineConfig({
             "dev-guide/test-builds",
             "dev-guide/firmware-updates",
             "dev-guide/edge-b-loader",
+            "dev-guide/vvx-loader",
             "dev-guide/installer",
             "dev-guide/phone-models",
             "dev-guide/dphone-command",

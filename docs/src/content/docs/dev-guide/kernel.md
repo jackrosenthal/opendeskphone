@@ -2,9 +2,9 @@
 title: "Kernel"
 ---
 
-The kernel is Linux 7.3.10 with three ports: to the Broadcom BCMRING family of processors, which the D40, D45, D50, D60, D62, D65, and D70 are built on; to the D80, which is built on the NXP i.MX 6DualLite, a processor that Linux already supports; and to the DSP Group DVF99 family, which the Edge B series is built on.  The Linux source is not in the repository: the build downloads the Linux 7.3.10 release and applies `kernel/`.
+The kernel is Linux 7.3.10 with three ports: to the Broadcom BCMRING family of processors, which the D40 thru D70 and the Polycom VVX series are built on; to the D80, which is built on the NXP i.MX 6DualLite, a processor that Linux already supports; and to the DSP Group DVF99 family, which the Edge B series is built on.  The Linux source is not in the repository: the build downloads the Linux 7.3.10 release and applies `kernel/`.
 
-All three ports are in one source tree, and the build makes three kernels of the tree: one for the seven BCMRING phones, one for the D80, and one for the Edge B series.  `nix/kernel.nix` is the recipe, and [Image components](building.md#image-components) lists the outputs.
+All three ports are in one source tree, and the build makes four kernels of the tree: one for the seven Digium BCMRING phones, one for the VVX series, one for the D80, and one for the Edge B series.  `nix/kernel.nix` is the recipe.
 
 ## Source
 
@@ -12,7 +12,7 @@ All three ports are in one source tree, and the build makes three kernels of the
 | --- | --- |
 | `kernel/patches/` | Changes to files that exist in Linux 7.3.10, one patch file for each feature.  The build applies them in the order of their file names with `patch -p1`. |
 | `kernel/files/` | Files that the ports add (drivers, device trees, device tree binding documents, and headers), at the paths they have in the kernel tree.  The build copies them into the patched tree. |
-| `kernel/configs/` | Kernel configurations, which the build copies to `arch/arm/configs/`.  The BCMRING phones' kernel uses `bcmring_tiny_defconfig`, the D80's `d80_defconfig`, and the Edge B series' `edge_b_defconfig`.  `bcmring_defconfig` is a larger configuration that the firmware build does not use. |
+| `kernel/configs/` | Kernel configurations.  The BCMRING phones' kernel uses `bcmring_tiny_defconfig`, the VVX's `bcmring_tiny_defconfig` with the fragment `vvx.config`, the D80's `d80_defconfig`, and the Edge B series' `edge_b_defconfig`.  `bcmring_defconfig` is a larger configuration that the firmware build does not use. |
 
 ## The BCMRING phones' kernel
 
@@ -26,6 +26,37 @@ The compiled kernel is the same for all seven models, and only the device tree d
 - **The serial console is silent by default,** because the serial port is also the port for an EHS headset adapter.  See [Early kernel messages](ssh-and-serial-console.md#early-kernel-messages).
 - **The kernel log survives a reset.**  The kernel keeps the last 8 KiB of its console output, and the last 8 KiB of the kernel log from a panic, in a memory that keeps its contents across a reset.  After the next boot, mount `pstore` on `/sys/fs/pstore` to read them.
 - **The boot loader has no watchdog and no fallback.**  A kernel in flash that stops before the firmware starts stops at every power-on, until the flash is rewritten through a JTAG adapter.  [Boot a new kernel from RAM](test-builds.md#ram-boot) before installing the kernel.
+
+## The VVX series' kernel
+
+`nix build .#kernel-vvx` builds the kernel for the Polycom VVX 101, 150, 201, 250, 300, 301, 310, 311, 350, 400, 401, 410, 411, 450, 500, and 600.  All sixteen are built on the Broadcom BCM11186, a BCMRING processor, with 256 MiB of RAM.  The VVX 101, 150, and 201 have 128 MiB of NAND flash, and the others 256 MiB.  The device trees are `bcm11186*` and `bcmring-poly-vvx*` in `kernel/files/arch/arm/boot/dts/broadcom/`.
+
+The fragment `vvx.config` builds in every driver that the recovery system uses, because the recovery image's initramfs holds only the recovery program, without modules.  The kernel has no early-boot stage, so the kernel mounts the root file system that `root=` names.
+
+- **The kernel is not limited to 2 MiB.**  Open Desk Phone's [boot loader for the VVX](vvx-loader.md) sets the size of the kernel partitions.
+- **The boot loader starts the `zImage` with a device tree.**  The device tree follows the `zImage` (`CONFIG_ARM_APPENDED_DTB`), or r2 holds its address.  The kernel ignores the machine number in r1.  With an appended device tree, r2 may hold ATAGs instead, and the kernel merges their memory and command line into the device tree.
+- **RAM starts at 2 MiB,** as in the stock kernel, which presumably leaves the first 2 MiB to the voice DSP.  Load the `zImage` below 128 MiB and clear of the decompressed kernel at 0x00208000.  From an address at or above 128 MiB, such as the stock boot loader's 0x0d000000, the kernel takes 128 MiB as the start of RAM and leaves the RAM below unused.
+- **The voice DSP driver does not start.**  Which DSP firmware the BCM11186 runs is not known.
+- **The boot loader adds to the kernel command line.**  The command line starts with the `bootargs` property of the device tree (`kernel/files/arch/arm/boot/dts/broadcom/bcmring-poly-vvx-common.dtsi`), which names the console.  The boot loader appends the root file system and the partition table (`mtdparts=bcm_umi-nand:...`).  Without `mtdparts=`, the partitions are the stock layout.  The whole flash is also an MTD device, `bcm_umi-nand` (`CONFIG_MTD_PARTITIONED_MASTER`), through which a [return to stock](firmware-updates.mdx#returning-a-vvx-to-stock) writes stock's regions.
+- **Bad blocks follow the first-stage loader's rule.**  A block is bad when OOB byte 0 of page 0, 1, or 63 is not 0xff, the rule of the loader in `bootl1` (`brcm,boot1-bbm`), and a new mark goes to all three pages.  Open Desk Phone's boot loader uses the same rule, so the kernel and the boot loaders skip the same blocks.
+- **The kernel never marks blocks 0 to 63 bad,** or 0 to 31 on the VVX 101, 150, and 201 (`brcm,no-markbad-blocks`).  The loaders find the boot loader and the hardware descriptor there by counting good blocks, so a new mark would move them.  `MEMSETBADBLOCK` on `loader` fails with `EPERM`; `bootl1` and `factory` are read-only.
+- **The boot loader's log is an NVMEM device,** as on the Edge B.  The boot loader keeps its console output in the 64 KiB at 0x0fff0000, outside the RAM it passes in ATAGs, and the device tree reserves that memory too.  The `nvmem` file of the NVMEM device whose device tree node is compatible with `opendeskphone,boot-log` holds the text, up to a NUL.
+- **The serial console is silent by default,** as on the Digium phones, because the serial port is also the port for an EHS headset adapter.  The boot loader turns the console on for the recovery kernel and for kernels received by XMODEM; see [Kernel command line](vvx-loader.md#kernel-command-line).
+- **The kernel log survives a reset,** as on the Digium phones, in 0x4000c000 to 0x4000ffff of the voice DSP's on-chip RAM.  The boot loader must leave that RAM alone.
+- **User space sets the MAC address.**  The address is the first six bytes of the hardware descriptor in `factory` (`uboot-config-nand` in the stock layout), whose place moves past bad blocks.
+- **Keys have the codes of the other phones,** from `digium-keys.h` with `DIGIUM_KEYS_PROPOSED`.  Home is `KEY_MENU`, line keys 7 to 12 are `BTN_TRIGGER_HAPPY7` to `BTN_TRIGGER_HAPPY12`, and Back is `KEY_CANCEL`.  The hook switch is `KEY_PHONE`, held while the handset is on the cradle.
+- **The indicator LEDs have no color in their names,** because their colors are not known: `:mail`, `:headset`, `:speaker`, `:mute`, and, on the VVX 600, `:bluetooth`.  Each line key has a red and a green LED, `red:line-<n>` and `green:line-<n>` with `<n>` from 0, which together make amber.
+- **The handset and the headset share one channel** of the processor's audio front end, so only one of their PCM devices can be open at a time.  On the models whose handset lacks a separate microphone input and output driver, the kernel switches the channel between the jacks.
+- **The UC1698's contrast is an LCD class device.**  `/sys/class/lcd/display/contrast` is the UC1698's VBIAS potentiometer, 0 to 255, and starts at 58, the stock application's default.  The stock application sets 52 to 68.
+- **The ST7567's contrast is an LCD class device.**  `/sys/class/lcd/30580000.bus:display@10/contrast` is the ST7567's electronic volume, 0 to 63, and starts at 25, the stock kernel's value.  The stock firmware never changes the value.
+- **The VVX 101 has no PC jack,** so the switch's port `pc` is disabled.
+- **USB ports have power while the host controllers run.**  The VVX 500's second port has no power switch.
+- **The VVX 250's display is portrait.**  The panel's mode is 240x320, and the connector's `panel orientation` property is `Left Side Up`: user space turns its frames by 270 degrees.
+- **Some boards swap the Speaker and Headset keys and LEDs:** the VVX 250's revision 1, and the VVX 350's and 450's revision 3, by the hardware descriptor.  Their `-swapped` trees swap the two, and the updater installs the kernel image with the board's tree ([Board variants](firmware-updates.mdx#board-variants)).
+- **The VVX 500's revisions 6 and 7 have the VVX 400's panel,** LCD version 0x17 in the hardware descriptor, in place of the Wintek WM-F3224VT.  Their tree is the `-fx03056` one, which the updater installs the same way.
+- **The touchscreen is uncalibrated, and absent controllers log errors.**  The touchscreen is an input device of one contact, from the Himax HX852x, the Leadis LDS7000, or, on the VVX 500 only, the Novatek NT11x, by the controller that the board carries.  The device tree lists all three, which share an interrupt and a reset line.  The driver of an absent controller backs out with `-ENODEV`, or, once the present controller's driver holds the reset line, fails to get the line and logs an error.  The trees set each controller's range and axes as the stock calibration files have them.
+- **The VVX 600's Bluetooth audio is a second sound card,** `VVX Bluetooth`, with one PCM device for SCO, 8 or 16 kHz, on the processor's PCM interface.  The controller is `hci0`, through `hci_ll` in `hci_uart.ko`.
+- **`make dtbs_check` reports only what it reports for every BCMRING phone:** processor nodes without a schema, and pin groups that span two registers.
 
 ## The D80's kernel
 

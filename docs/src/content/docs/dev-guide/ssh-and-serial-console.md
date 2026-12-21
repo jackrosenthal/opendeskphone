@@ -123,3 +123,5 @@ The firmware applies the console setting, so with the setting alone, kernel mess
 
 - **For an image to install**, add the parameter to the `bootargs` property in `kernel/files/arch/arm/boot/dts/broadcom/bcmring-digium-common.dtsi` and build the image.  The boot loader's part of the kernel command line cannot be changed.
 - **On a running phone**, write `1` to `/sys/module/amba_pl011/parameters/console_output`.
+
+On a Polycom VVX, the boot loader passes the parameter to the recovery kernel and to kernels received by XMODEM, so those write to the port from the start.  For a VVX image to install, add the parameter to `bootargs` in `kernel/files/arch/arm/boot/dts/broadcom/bcmring-poly-vvx-common.dtsi`.

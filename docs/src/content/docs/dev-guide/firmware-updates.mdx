@@ -144,6 +144,45 @@ The recovery system is the Edge B kernel with one program in its initramfs.  The
 - **Installation.**  The web interface serves the Firmware page over HTTPS.  The login takes the phone's admin password from the `data` volume, or the default password when the volume has none.  An OTA package uploaded there or with `odp-installer` goes into the slot other than the last confirmed one, and the next boot starts that slot on trial.  The recovery system changes no settings.
 - **Dry run.**  `odp.recovery=dry-run` in `odp_args` leaves UBI alone.  An installation writes the kernel and the boot state, and checks the root file system without writing it.
 
+## Polycom VVX series
+
+The VVX series has slots and a boot state as the Edge B series has; the boot loader is [`vvx-boot0`](vvx-loader.md).  VVX firmware comes as an OTA package for each model, e.g., `<version>_VVX400_firmware.zip`, and a loader package is `nix build .#loader-<model>`, e.g., `.#loader-vvx400`.  Installations work as on the [Edge B series](#poly-edge-b-series), except for the loader write and the model check.  The updater checks a package's model against the hardware descriptor's part number in `factory`, not against the running firmware, and refuses a phone without a readable descriptor; `--force` installs either way.  A stock firmware file [returns the phone to stock](#returning-a-vvx-to-stock).
+
+On a stock phone, the [installer](installer.md) starts the migration program, which backs up the phone, writes the recovery system and the boot state where stock does not boot from, and starts `vvx-boot0` from RAM.  The loader boots the recovery system, through which the installer installs a package; the package's loader goes first.
+
+### Loader write
+
+The phone has one copy of the loader, so an installation rewrites the copy in place (`crates/opendeskphone-update/src/vvx/loader.rs`).  When a write fails twice, the updater says to keep the phone powered and install the package again.  A power cut during the write, or a restart after a failed write, leaves the phone without a loader that starts, and only a JTAG adapter on J204 recovers the phone.
+
+The updater replaces stock U-Boot only under the loader's element header, whose fields come from constants in `odp_vvx_boot::bootblock`.  When stock U-Boot's header differs, the updater refuses the package and lists the differences.  Set the constants from the `BootBlock` element in `mtd0-boot.bin`, the mtd0 boot dump in the phone's backup, then rebuild and install again.
+
+A firmware package carries the boot loader, `vvx-boot0.img`, and the migration program, `odp-vvx-migrate`, which only the installer runs.  The updater checks the program against the manifest and skips it.
+
+### Board variants
+
+A *board variant* is a set of boards of one model whose device tree differs from the model's, so the boards need another kernel image.  The model's package carries the variant's kernel image beside `kernel.uimage`, and the updater installs the variant's image on the variant's boards, which the hardware descriptor's part number and revision identify.  For example, the VVX 250's revision 1 and the VVX 350's and 450's revision 3 swap the Speaker and Headset keys and LEDs: the variant `swapped`, with `kernel-swapped.uimage`.  The firmware that runs has no revision to check.
+
+### VVX recovery system
+
+The VVX's recovery system is the VVX kernel with `opendeskphone-vvx-recovery` in the initramfs, in the `recovery` partition.  The system works as the [Edge B's](#recovery-system), with these differences:
+
+- **Beacon.**  The beacon's line ends with `bootblock=odp` when the loader's block holds `vvx-boot0`, or `bootblock=other` when the block holds another loader, as after the migration.
+- **UBI.**  While the block holds another loader, or a stock slot holds a stock kernel, UBI stays detached, and the web login takes the default password, until an installation writes the loader and leaves stock.  Until then, stock still starts from the stock kernel and `/ffs0` in `ubi`, which attaching UBI would erase.
+
+### Returning a VVX to stock
+
+A *return to stock* writes Poly's firmware file to flash as stock's updater would, so that the phone runs stock.  The web interface, `dphone update install`, and the recovery system take three kinds of file:
+
+| File | Writes |
+| --- | --- |
+| `<part number>.sip.ld`, e.g., `3111-46157-002.sip.ld` | The kernel into a stock slot, and the application into `/ffs0` |
+| `bootblock.ld` | Stock U-Boot into `BootBlock`, blocks 4 thru 15 |
+| `bootl1.ld` | `BootL1`'s four copies, in blocks 0 thru 3 |
+
+From a slot, the file goes into the other slot's root volume, and the next restart starts recovery, which returns the phone to stock.  An upload to the recovery system returns the phone at once.  A `/ffs0` that mounts keeps stock's settings, and only the application changes.  The updater always refuses a `FlashImage`, which covers the factory data, and needs `--force` for a file for another model.
+
+The loader's block keeps `vvx-boot0`, which boots the stock kernel in [stock mode](vvx-loader.md#stock-mode), and a `bootblock.ld` replaces the loader with stock U-Boot.  A file without a `BootRom` element needs a stock kernel in flash already.
+
 ## Bank management
 
 The Digium D40 thru D70 have two firmware banks, A and B.  The Digium D80 utilizes the original partition layout from the stock Android system, and has only a single bank.

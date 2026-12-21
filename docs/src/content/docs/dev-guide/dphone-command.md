@@ -21,7 +21,7 @@ Local.  For usage, see [Firmware updates](firmware-updates.mdx) and [Test builds
 | `dphone update arm-trial` | Puts the bank selected for the next boot on trial. |
 | `dphone update abandon` | Cancels the trial of an installed image. |
 | `dphone update write-userdata <image>` | Erases the unused `userdata` partition and writes a root file system image there, to boot a test kernel with a root file system outside both banks. |
-| `dphone update recovery` | Starts the recovery system at the next restart, once (Edge B only). |
+| `dphone update recovery` | Starts the recovery system at the next restart, once (Edge B and VVX only). |
 | `dphone ramboot <image>` | Boots an image from RAM without installing anything. |
 
 ## System
