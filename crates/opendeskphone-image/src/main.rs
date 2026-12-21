@@ -46,13 +46,13 @@
 //! the Poly Edge B series:
 //!
 //! ```text
-//! opendeskphone-image edge-b kernel-image --model B10 --version 3.4.2 \
+//! opendeskphone-image edge-b kernel-image --model B10 --version 3.4.3 \
 //!     --zimage zImage --dtb dvf9918-poly-edge-b10.dtb --out kernel.uimage
-//! opendeskphone-image package --model B10 --version 3.4.2 \
+//! opendeskphone-image package --model B10 --version 3.4.3 \
 //!     --image kernel.uimage partition:kernel:slotted kernel.uimage \
 //!     --image rootfs.squashfs volume:rootfs:slotted rootfs.squashfs \
 //!     --image recovery.uimage partition:recovery recovery.uimage \
-//!     --out 3_4_2_B10_firmware.zip
+//!     --out 3_4_3_B10_firmware.zip
 //! ```
 
 mod d80;

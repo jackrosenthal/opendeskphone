@@ -790,15 +790,15 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
 name = "opendeskphone-ctrl"
-version = "3.4.2"
+version = "3.4.3"
 
 [[package]]
 name = "opendeskphone-dialplan"
-version = "3.4.2"
+version = "3.4.3"
 
 [[package]]
 name = "opendeskphone-espwifi"
-version = "3.4.2"
+version = "3.4.3"
 dependencies = [
  "cobs",
  "crc",
@@ -806,7 +806,7 @@ dependencies = [
 
 [[package]]
 name = "opendeskphone-hal"
-version = "3.4.2"
+version = "3.4.3"
 dependencies = [
  "libc",
  "log",
@@ -819,7 +819,7 @@ dependencies = [
 
 [[package]]
 name = "opendeskphone-logs"
-version = "3.4.2"
+version = "3.4.3"
 dependencies = [
  "buffa",
  "buffa-codegen",
@@ -832,7 +832,7 @@ dependencies = [
 
 [[package]]
 name = "opendeskphone-sip-core"
-version = "3.4.2"
+version = "3.4.3"
 dependencies = [
  "base64",
  "serde",
@@ -840,7 +840,7 @@ dependencies = [
 
 [[package]]
 name = "opendeskphone-state"
-version = "3.4.2"
+version = "3.4.3"
 dependencies = [
  "critical-section",
  "embassy-time",
@@ -852,14 +852,14 @@ dependencies = [
 
 [[package]]
 name = "opendeskphone-svg"
-version = "3.4.2"
+version = "3.4.3"
 dependencies = [
  "resvg",
 ]
 
 [[package]]
 name = "opendeskphone-ui"
-version = "3.4.2"
+version = "3.4.3"
 dependencies = [
  "bytemuck",
  "fontdue",
@@ -874,7 +874,7 @@ dependencies = [
 
 [[package]]
 name = "phone-models"
-version = "3.4.2"
+version = "3.4.3"
 dependencies = [
  "clap",
  "opendeskphone-hal",

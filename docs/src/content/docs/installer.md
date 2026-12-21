@@ -11,7 +11,7 @@ description: Install Open Desk Phone on the phones and ATAs on your network with
 
 ## Download
 
-Download the installer for your computer from the [latest release](https://github.com/jackrosenthal/opendeskphone/releases/latest), where `<version>` is the release's version, e.g., `3_4_2`:
+Download the installer for your computer from the [latest release](https://github.com/jackrosenthal/opendeskphone/releases/latest), where `<version>` is the release's version, e.g., `3_4_3`:
 
 | Computer | File |
 | --- | --- |
@@ -23,8 +23,8 @@ Download the installer for your computer from the [latest release](https://githu
 On Linux and macOS, make the file executable, then run it in a terminal:
 
 ```sh
-chmod +x 3_4_2_odp-installer_linux-x86_64
-./3_4_2_odp-installer_linux-x86_64
+chmod +x 3_4_3_odp-installer_linux-x86_64
+./3_4_3_odp-installer_linux-x86_64
 ```
 
 On Windows, run the `.exe` file in a terminal.

@@ -24,7 +24,7 @@ opendeskphone-image edge-b loader ../target/armv5te-dvf99-none-eabi/release/odp-
 
 | `odp.loader` | Bytes | `edge-b-boot0.bin` SHA-256 |
 | --- | --- | --- |
-| 3.4.2 | 40,088 | `5e82369b463b53d611190f0f28aec32cf14fee75240cc7247b1806abd003350c` |
+| 3.4.3 | 40,088 | `76647c45246e5e15b0c2f8f7998f3d91bc4985d2e3496c608e331907826efb0f` |
 
 The same image runs from RAM: load the image to 0xC8400000 and jump to its first byte with the MMU off, as the preloader does.  Stock U-Boot can start the image this way; `edge-b-boot0` cannot, since `edge-b-boot0` runs at 0xC8400000 and runs standalone images only from the image buffer.
 
@@ -59,7 +59,7 @@ Hold Ctrl-C while the phone powers up: two Ctrl-C bytes in a row within 250 ms o
 For slot A on trial:
 
 ```text
-ubi.mtd=ubi ubi.block=0,rootfs_a root=/dev/ubiblock0_0 rootfstype=squashfs ro rootwait panic=10 odp.slot=a odp.boot=trial odp.bootcount=1 odp.loader=3.4.2 odp.log=0xc9ff0000,0x10000
+ubi.mtd=ubi ubi.block=0,rootfs_a root=/dev/ubiblock0_0 rootfstype=squashfs ro rootwait panic=10 odp.slot=a odp.boot=trial odp.bootcount=1 odp.loader=3.4.3 odp.log=0xc9ff0000,0x10000
 ```
 
 | Key | Value |
