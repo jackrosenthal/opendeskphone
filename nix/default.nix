@@ -70,6 +70,9 @@
 #   loader-edge-b          an OTA package of boot0-edge-b alone, for every
 #                          model
 #
+# The Polycom VVX 400 and 410:
+#   kernel-vvx             zImage, DTBs, modules
+#
 # The Grandstream ATAs:
 #   vinetic-dsp            the VINETIC-2ATA DSP firmware (dsp/vinetic):
 #                          pram.bin and dram.bin
@@ -161,6 +164,58 @@ let
     pname = "linux-edge-b-recovery";
     init = "${workspace.opendeskphone-edge-b-recovery}/bin/edge-b-recovery";
     initramfsList = root + "/crates/opendeskphone-edge-b-recovery/initramfs.list";
+  };
+  # The Polycom VVX series' kernel: the D40 thru D70's configuration with
+  # the VVX's display, LED, flash, and USB drivers built in.
+  # The VVX's boot loader sets the kernel partitions' size, so the 2 MiB
+  # limit does not apply.
+  kernelVvx = pkgs.callPackage ./kernel.nix {
+    kernelSrc = root + "/kernel";
+    pname = "linux-vvx";
+    configFragments = [ "vvx.config" ];
+    dtbTargets = [
+      "broadcom/bcm11186-poly-vvx101.dtb"
+      "broadcom/bcm11186-poly-vvx150.dtb"
+      "broadcom/bcm11186-poly-vvx201.dtb"
+      "broadcom/bcm11186-poly-vvx250.dtb"
+      "broadcom/bcm11186-poly-vvx250-swapped.dtb"
+      "broadcom/bcm11186-poly-vvx300.dtb"
+      "broadcom/bcm11186-poly-vvx301.dtb"
+      "broadcom/bcm11186-poly-vvx310.dtb"
+      "broadcom/bcm11186-poly-vvx311.dtb"
+      "broadcom/bcm11186-poly-vvx350.dtb"
+      "broadcom/bcm11186-poly-vvx350-swapped.dtb"
+      "broadcom/bcm11186-poly-vvx400.dtb"
+      "broadcom/bcm11186-poly-vvx401.dtb"
+      "broadcom/bcm11186-poly-vvx410.dtb"
+      "broadcom/bcm11186-poly-vvx411.dtb"
+      "broadcom/bcm11186-poly-vvx450.dtb"
+      "broadcom/bcm11186-poly-vvx450-swapped.dtb"
+      "broadcom/bcm11186-poly-vvx500.dtb"
+      "broadcom/bcm11186-poly-vvx500-fx03056.dtb"
+      "broadcom/bcm11186-poly-vvx600.dtb"
+    ];
+    dtbs = "broadcom/*-poly-vvx*.dtb";
+    boards = {
+      vvx101 = "bcm11186-poly-vvx101";
+      vvx150 = "bcm11186-poly-vvx150";
+      vvx201 = "bcm11186-poly-vvx201";
+      vvx250 = "bcm11186-poly-vvx250";
+      vvx300 = "bcm11186-poly-vvx300";
+      vvx301 = "bcm11186-poly-vvx301";
+      vvx310 = "bcm11186-poly-vvx310";
+      vvx311 = "bcm11186-poly-vvx311";
+      vvx350 = "bcm11186-poly-vvx350";
+      vvx400 = "bcm11186-poly-vvx400";
+      vvx401 = "bcm11186-poly-vvx401";
+      vvx410 = "bcm11186-poly-vvx410";
+      vvx411 = "bcm11186-poly-vvx411";
+      vvx450 = "bcm11186-poly-vvx450";
+      vvx500 = "bcm11186-poly-vvx500";
+      vvx600 = "bcm11186-poly-vvx600";
+    };
+    # The Wi-Fi driver's chain of modules
+    depmod = true;
   };
   # The shell and a few utilities for the root shell of the D80's
   # recovery, whose ramdisk shares 8 MiB with a kernel.
@@ -352,6 +407,7 @@ in
     kernel-bcmring = kernel;
     kernel-d80 = kernelD80;
     kernel-edge-b = kernelEdgeB;
+    kernel-vvx = kernelVvx;
     boot-d80 = image.d80.bootImage;
     recovery-d80 = image.d80.recoveryImage;
     rootfs-tree-d80 = image.d80.rootfsTree;
@@ -416,6 +472,7 @@ in
     kernel-bcmring = kernel;
     kernel-d80 = kernelD80;
     kernel-edge-b = kernelEdgeB;
+    kernel-vvx = kernelVvx;
     brush-bcmring = userland.brush;
     coreutils-bcmring = userland.coreutils;
     sed-bcmring = userland.sed;

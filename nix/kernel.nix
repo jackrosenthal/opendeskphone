@@ -8,6 +8,8 @@
 #                                     the appended DTB differs.
 #   d80_defconfig                     the D80 (i.MX 6DualLite)
 #   edge_b_defconfig                  the Poly Edge B series (DVF9918)
+#   bcmring_tiny_defconfig with the   the Polycom VVX series (BCM11186)
+#   vvx.config fragment
 #
 # With `init`, the kernel image carries an initramfs with one program: for
 # the D40 thru D70 the early-boot stage (crates/opendeskphone-early), which
@@ -46,6 +48,8 @@
   kernelSrc, # path: the repository's kernel/ directory
   pname ? "linux-bcmring",
   defconfig ? "bcmring_tiny_defconfig",
+  # Configuration fragments in kernel/configs to merge into the defconfig.
+  configFragments ? [ ],
   # The initramfs's program, a static ARM executable, and its list, such as
   # crates/opendeskphone-early/initramfs.list, which names it @INIT@; or null
   # for a kernel without an initramfs.
@@ -149,7 +153,7 @@ stdenv.mkDerivation {
 
   configurePhase = ''
     runHook preConfigure
-    make $makeFlags ${defconfig}
+    make $makeFlags ${defconfig} ${lib.escapeShellArgs configFragments}
   ''
   + lib.optionalString (init != null) ''
     sed 's|@INIT@|${init}|' ${initramfsList} > initramfs.list
