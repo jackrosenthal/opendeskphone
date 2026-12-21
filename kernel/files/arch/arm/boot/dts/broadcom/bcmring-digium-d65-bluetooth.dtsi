@@ -13,33 +13,6 @@
  */
 
 / {
-	soc {
-		/*
-		 * PCM/TDM interface 0, in the APM's window, with its two
-		 * FIFOs.  DMA: vendor devices "pcm0_rx" and "pcm0_tx" are
-		 * request lines 12 and 13 of controller 0, peripheral on
-		 * master 1 as for the APM.  Channels 1 and 6 are the two
-		 * that neither the APM (2 to 5) nor the DSP (0) uses.
-		 */
-		pcm: pcm@30600600 {
-			compatible = "brcm,bcm11188-pcm", "brcm,bcm11107-pcm";
-			reg = <0x30600600 0x100>,
-			      <0x306c0000 0x4>, <0x306d0000 0x4>;
-			reg-names = "core", "rx", "tx";
-			clocks = <&chipc BCMRING_CLK_APM100>,
-				 <&chipc BCMRING_CLK_APM>;
-			clock-names = "apm100", "apm200";
-			resets = <&chipc BCMRING_RST_PCM>;
-			dmas = <&dma0 12 0 1 0x02>, <&dma0 13 0 1 0x40>;
-			dma-names = "rx", "tx";
-			/* audio clock enables at chipc 0x7c */
-			brcm,chipc = <&chipc>;
-			pinctrl-names = "default";
-			pinctrl-0 = <&pcm0_pins>;
-			#sound-dai-cells = <0>;
-		};
-	};
-
 	bt_sco: bt-sco {
 		compatible = "linux,bt-sco";
 		#sound-dai-cells = <1>;
@@ -65,30 +38,17 @@
 	};
 };
 
-&pinmux {
-	/*
-	 * Vendor pin group "BTUART": pads 12 (CTS) and 13 (RTS), function
-	 * 4.  TX and RX are pads 14 and 15 (uart1_pins).  On a D65 the GPIO
-	 * data register reads pad 12 low once the controller is out of
-	 * reset and pad 13 high with RTS deasserted, and a break on UART B
-	 * pulls pad 14 low.
-	 */
-	btuart_pins: btuart-pins {
-		pinctrl-single,bits = <0x04 0x00440000 0x00ff0000>;
-	};
-
-	/* Vendor pin group "PCM0": pads 8, 9, 33, and 34, function 9 */
-	pcm0_pins: pcm0-pins {
-		pinctrl-single,bits = <0x04 0x00000099 0x000000ff>,
-				      <0x10 0x00000990 0x00000ff0>;
-	};
+&pcm {
+	status = "okay";
 };
 
 /*
  * UART B, with RTS and CTS.  H4 at 115200 baud, the only rate the vendor
  * stack uses.  The controller answers only HCI_Reset if it comes out of
  * reset with its CTS asserted; hci_bcm holds RTS deasserted while it powers
- * the part on.
+ * the part on.  On a D65 the GPIO data register reads pad 12 (CTS) low once
+ * the controller is out of reset and pad 13 (RTS) high with RTS deasserted,
+ * and a break on UART B pulls pad 14 low.
  */
 &uart1 {
 	pinctrl-0 = <&uart1_pins>, <&btuart_pins>;

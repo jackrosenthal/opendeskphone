@@ -39,3 +39,7 @@
 &apm {
 	compatible = "brcm,bcm11186-apm", "brcm,bcm11107-apm";
 };
+
+&pcm {
+	compatible = "brcm,bcm11186-pcm", "brcm,bcm11107-pcm";
+};

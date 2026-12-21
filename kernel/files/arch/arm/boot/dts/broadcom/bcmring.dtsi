@@ -354,6 +354,33 @@
 		};
 
 		/*
+		 * PCM/TDM interface 0, in the APM's window, with its two
+		 * FIFOs.  DMA: vendor devices "pcm0_rx" and "pcm0_tx" are
+		 * request lines 12 and 13 of controller 0, peripheral on
+		 * master 1 as for the APM.  Channels 1 and 6 are the two
+		 * that neither the APM (2 to 5) nor the DSP (0) uses.  The
+		 * SoC .dtsi files add the SoC-specific compatible.
+		 */
+		pcm: pcm@30600600 {
+			compatible = "brcm,bcm11107-pcm";
+			reg = <0x30600600 0x100>,
+			      <0x306c0000 0x4>, <0x306d0000 0x4>;
+			reg-names = "core", "rx", "tx";
+			clocks = <&chipc BCMRING_CLK_APM100>,
+				 <&chipc BCMRING_CLK_APM>;
+			clock-names = "apm100", "apm200";
+			resets = <&chipc BCMRING_RST_PCM>;
+			dmas = <&dma0 12 0 1 0x02>, <&dma0 13 0 1 0x40>;
+			dma-names = "rx", "tx";
+			/* audio clock enables at chipc 0x7c */
+			brcm,chipc = <&chipc>;
+			pinctrl-names = "default";
+			pinctrl-0 = <&pcm0_pins>;
+			#sound-dai-cells = <0>;
+			status = "disabled";
+		};
+
+		/*
 		 * Voice DSP ("VPM", a CEVA TeakLite-III core).  A compute
 		 * coprocessor for codecs, echo cancellation, and band
 		 * splitting, driven by synchronous jobs; it owns no audio
@@ -467,6 +494,34 @@
 				};
 
 				/*
+				 * Vendor pin group "BTUART": UART B's CTS on
+				 * GPIO 12 and RTS on GPIO 13, function 4
+				 */
+				btuart_pins: btuart-pins {
+					pinctrl-single,bits =
+						<0x04 0x00440000 0x00ff0000>;
+				};
+
+				/*
+				 * Vendor pin group "PCM0": GPIO 8, 9, 33, and
+				 * 34, function 9
+				 */
+				pcm0_pins: pcm0-pins {
+					pinctrl-single,bits =
+						<0x04 0x00000099 0x000000ff>,
+						<0x10 0x00000990 0x00000ff0>;
+				};
+
+				/*
+				 * Vendor pin group "i2ch_v2": SCL on GPIO 38
+				 * and SDA on GPIO 39, function 2
+				 */
+				i2c0_pins: i2c0-pins {
+					pinctrl-single,bits =
+						<0x10 0x22000000 0xff000000>;
+				};
+
+				/*
 				 * GPIO 35 carries the backlight PWM output as
 				 * function 13 ("MISC") and is driven as a
 				 * GPIO for fully off and fully on.
@@ -479,6 +534,12 @@
 				backlight_gpio_pin: backlight-gpio-pin {
 					pinctrl-single,bits =
 						<0x10 0x00000000 0x0000f000>;
+				};
+
+				/* gpiomux group 14: GPIO 36 and 37, function 13 */
+				usb0_pins: usb0-pins {
+					pinctrl-single,bits =
+						<0x10 0x00dd0000 0x00ff0000>;
 				};
 
 				/* gpiomux group 15: GPIO 59 and 60, function 13 */
@@ -642,6 +703,24 @@
 		};
 
 		/*
+		 * The BSC host: the Kona controller's register block from
+		 * +0x20, without FIFOs.  The vendor driver polls.
+		 */
+		i2c0: i2c@80014000 {
+			compatible = "brcm,bcm11107-i2c";
+			reg = <0x80014000 0x1000>;
+			interrupt-parent = <&intc1>;
+			interrupts = <4>;	/* vendor IRQ 36 */
+			clocks = <&chipc BCMRING_CLK_I2C>,
+				 <&chipc BCMRING_CLK_BUSIF_I2CH>;
+			clock-names = "i2c", "bus";
+			resets = <&chipc BCMRING_RST_I2CH>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		/*
 		 * ARM PL022 (ID 0x00241022 read on a BCM11189).  Boards add
 		 * the pad group and cs-gpios; the vendor kernel drives every
 		 * chip select as a GPIO.  The vendor driver sets the SSP
@@ -739,12 +818,15 @@
 		 * dual-role controller, whose device side, at +0x400, is not
 		 * described.
 		 */
+		/* USB0_PWRON and USB0_PWRFLT on GPIO 36 and 37 */
 		usb0_ohci: usb@80400000 {
 			compatible = "generic-ohci";
 			reg = <0x80400000 0x100>;
 			interrupts = <18>;
 			phys = <&usb_phy 0>;
 			phy-names = "usb";
+			pinctrl-names = "default";
+			pinctrl-0 = <&usb0_pins>;
 			status = "disabled";
 		};
 

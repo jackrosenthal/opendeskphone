@@ -25,6 +25,7 @@ properties:
       - enum:
           - brcm,bcm11109-pcm
           - brcm,bcm11170-pcm
+          - brcm,bcm11186-pcm
           - brcm,bcm11188-pcm
           - brcm,bcm11189-pcm
       - const: brcm,bcm11107-pcm

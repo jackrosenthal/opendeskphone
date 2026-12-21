@@ -41,6 +41,10 @@
 	compatible = "brcm,bcm11188-apm", "brcm,bcm11107-apm";
 };
 
+&pcm {
+	compatible = "brcm,bcm11188-pcm", "brcm,bcm11107-pcm";
+};
+
 &vpm {
 	compatible = "brcm,bcm11188-vpm";
 	memory-region = <&vpm_ddr>;
