@@ -17,7 +17,7 @@ use super::dialpad::Look;
 use super::*;
 use crate::gfx::Rgb;
 use opendeskphone_state::{
-    AccountId, AudioPath, Call, CallId, CallState, Direction, EndCause, LampColor, Tone,
+    AccountId, AudioPath, Call, CallId, CallState, Direction, EndCause, LampColor, Skin, Tone,
     VOLUME_MAX, VolumeTarget,
 };
 
@@ -880,7 +880,58 @@ pub(crate) struct Card<'a> {
 
 /// Height of one card including its separator line.
 pub(crate) fn card_pitch(th: &Theme) -> i32 {
-    if th.gray { 2 * th.line_h } else { th.px(63) }
+    match th.skin {
+        _ if th.gray => 2 * th.line_h,
+        Skin::SmallColor => 46,
+        _ => th.px(63),
+    }
+}
+
+/// Where the parts of a call card are on a color skin, from its top and
+/// its right edge: the width of the dark part at the top, how far its
+/// slanted edge runs to the left down the card, the text's inset from the
+/// left, the baselines of the two lines, the text cursor's top and height,
+/// the icon's center, and the timer's right edge.
+struct CardGeometry {
+    dark: i32,
+    slant: i32,
+    inset: i32,
+    base1: i32,
+    base2: i32,
+    cursor: (i32, i32),
+    icon: (i32, i32),
+    timer_right: i32,
+}
+
+impl CardGeometry {
+    /// Stock's (a card 296x62 at x 0: the dark part from x 238 on the
+    /// first row and x 203 on the last; a 17x18 glyph at x 264, 8 rows
+    /// into the card; the number's baseline at 23, the name's and the
+    /// timer's at 49), or the small color skin's.
+    const fn of(th: &Theme) -> CardGeometry {
+        match th.skin {
+            Skin::SmallColor => CardGeometry {
+                dark: 32,
+                slant: 10,
+                inset: 6,
+                base1: 17,
+                base2: 36,
+                cursor: (4, 15),
+                icon: (15, 12),
+                timer_right: 6,
+            },
+            _ => CardGeometry {
+                dark: 58,
+                slant: 35,
+                inset: 10,
+                base1: 23,
+                base2: 49,
+                cursor: (9, 16),
+                icon: (24, 17),
+                timer_right: 10,
+            },
+        }
+    }
 }
 
 /// How many cards fit between the header and the softkeys.
@@ -918,11 +969,7 @@ pub(crate) fn call_card(cx: &Cx, c: &mut Canvas, idx: usize, card: &Card) {
         // Stock gray layout: icon at the left, number then name, the timer
         // at the right of the first line.
         let f = th.font(Font::Normal);
-        let (ic, text) = r.split_left(if th.skin == opendeskphone_state::Skin::LargeGray {
-            26
-        } else {
-            22
-        });
+        let (ic, text) = r.split_left(if th.skin == Skin::LargeGray { 26 } else { 22 });
         if card.marked {
             c.fill(IRect::new(r.x, r.y, 2, r.h - 2), th.fg);
         }
@@ -958,8 +1005,8 @@ pub(crate) fn call_card(cx: &Cx, c: &mut Canvas, idx: usize, card: &Card) {
         return;
     }
     // The colored part ends in a slanted edge with a light stripe; the
-    // right part is dark.  Stock: the dark part starts at x 238 on the
-    // first row and x 203 on the last.
+    // right part is dark.
+    let g = CardGeometry::of(th);
     // Stripe colors by measurement for the two stock fills (the skin's
     // own blue and green); derived for the others and in other palettes.
     let (light, mid) = match card.fill {
@@ -972,7 +1019,7 @@ pub(crate) fn call_card(cx: &Cx, c: &mut Canvas, idx: usize, card: &Card) {
     };
     for j in 0..r.h {
         let y = r.y + j;
-        let xd = 238 - j * 35 / 61;
+        let xd = r.right() - g.dark - j * g.slant / (r.h - 1);
         c.span(y, r.x, xd - 8, card.fill);
         c.span(y, xd - 8, xd - 5, light);
         c.span(y, xd - 5, xd, mid);
@@ -983,16 +1030,16 @@ pub(crate) fn call_card(cx: &Cx, c: &mut Canvas, idx: usize, card: &Card) {
         c.fill(IRect::new(r.x, r.y, 3, r.h), th.fg);
     }
     let num = th.number_font();
-    // Stock baselines: number at y 64, name and timer at y 90 (card at 41).
-    let text_w = 238 - 61 * 35 / 61 - 8 - 10 - 6;
-    let old = c.push_clip(IRect::new(r.x + 10, r.y, text_w, r.h));
+    let text_x = r.x + g.inset;
+    let text_w = r.w - g.dark - g.slant - 8 - g.inset - 6;
+    let old = c.push_clip(IRect::new(text_x, r.y, text_w, r.h));
     let mut shown: &str = card.line1;
     while num.width(shown) > text_w - 3 && !shown.is_empty() {
         shown = &shown[shown.chars().next().map(|c| c.len_utf8()).unwrap_or(1)..];
     }
-    let w = c.text(num, r.x + 10, r.y + 23, shown, th.fg);
+    let w = c.text(num, text_x, r.y + g.base1, shown, th.fg);
     if card.cursor {
-        c.vline(r.x + 10 + w + 1, r.y + 9, 16, th.fg);
+        c.vline(text_x + w + 1, r.y + g.cursor.0, g.cursor.1, th.fg);
     }
     c.restore_clip(old);
     let f2 = th.font(if card.line2_bold {
@@ -1002,18 +1049,33 @@ pub(crate) fn call_card(cx: &Cx, c: &mut Canvas, idx: usize, card: &Card) {
     });
     c.text_in(
         f2,
-        IRect::new(r.x + 10, r.y + 49 - f2.ascent as i32, text_w, f2.height()),
+        IRect::new(
+            text_x,
+            r.y + g.base2 - f2.ascent as i32,
+            text_w,
+            f2.height(),
+        ),
         card.line2,
         th.fg,
         HAlign::Left,
     );
     if let Some(i) = icon {
-        // Stock: a 17x18 glyph at x 264, 8 rows into the card.
-        c.icon(i, 272 - i.width() / 2, r.y + 17 - i.height() / 2, th.fg);
+        c.icon(
+            i,
+            r.right() - g.icon.0 - i.width() / 2,
+            r.y + g.icon.1 - i.height() / 2,
+            th.fg,
+        );
     }
     let f = th.font(Font::Normal);
     let tw = f.width(card.right);
-    c.text(f, 286 - tw, r.y + 49, card.right, th.fg);
+    c.text(
+        f,
+        r.right() - g.timer_right - tw,
+        r.y + g.base2,
+        card.right,
+        th.fg,
+    );
 }
 
 fn party_name(call: &Call) -> String {

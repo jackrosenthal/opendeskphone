@@ -18,7 +18,7 @@ use crate::gfx::Rgb;
 use opendeskphone_hal::Blinker;
 use opendeskphone_state::{
     AccountId, Accounts, BlfState, Blink, LampColor, LampState, LineKeyBinding, Network,
-    Registration,
+    Registration, Skin,
 };
 
 pub(crate) struct Idle;
@@ -252,10 +252,10 @@ pub(crate) fn draw_tabs(cx: &Cx, c: &mut Canvas, x: i32) {
             }
         }
         // Insets from the inner and the outer edge.
-        let (inner, outer) = if th.gray {
-            (6, 5)
-        } else {
-            (th.px(14), th.px(9))
+        let (inner, outer) = match th.skin {
+            _ if th.gray => (6, 5),
+            Skin::SmallColor => (8, 5),
+            _ => (th.px(14), th.px(9)),
         };
         // At least two rows clear above and below the icon.
         let icon = th.icon_fit(tab.icon, r.h - 1 - 4);
@@ -319,7 +319,7 @@ pub(crate) struct ClockLayout {
 }
 
 pub(crate) fn clock_layout(th: &Theme, area: IRect) -> ClockLayout {
-    if !th.gray {
+    if th.skin == Skin::Color {
         return ClockLayout {
             time_right: 228,
             time_base: 152,
@@ -328,9 +328,9 @@ pub(crate) fn clock_layout(th: &Theme, area: IRect) -> ClockLayout {
             date_base: 196,
         };
     }
-    // Gray: no stock clock to match (stock shows a logo with a small time
-    // line under it), so the block is centered in the area left of the
-    // tabs.
+    // Gray and small color: no stock clock to match (stock shows a logo
+    // with a small time line under it on gray), so the block is centered
+    // in the area beside the tabs.
     let big = th.clock_font();
     let digits = big
         .glyph('0')
@@ -374,7 +374,7 @@ pub(crate) fn clock_area(th: &Theme, bottom: i32) -> IRect {
 /// The widest clock fits in the clock area.  Where it does not (the B30,
 /// with tabs at both sides), the header band shows the time instead.
 fn clock_fits(th: &Theme) -> bool {
-    let widest = th.clock_font().width("12:58") + 3 + th.date_font().width("PM");
+    let widest = th.clock_font().width("12:58") + 3 + th.meridiem_font().width("PM");
     clock_area(th, th.soft_y).w >= widest
 }
 
@@ -1330,16 +1330,13 @@ impl Screen for Idle {
         };
         let lay = clock_layout(th, main);
         let tw = big.width(&time);
-        if th.gray {
-            let mw = if mer.is_empty() {
-                0
-            } else {
-                sub.width(mer) + 3
-            };
+        if th.skin != Skin::Color {
+            let mf = th.meridiem_font();
+            let mw = if mer.is_empty() { 0 } else { mf.width(mer) + 3 };
             let x = lay.date_cx - (tw + mw) / 2;
             c.text(big, x, lay.time_base, &time, th.wallpaper_fg);
             if !mer.is_empty() {
-                c.text(sub, x + tw + 3, lay.time_base, mer, th.wallpaper_fg);
+                c.text(mf, x + tw + 3, lay.time_base, mer, th.wallpaper_fg);
             }
         } else {
             // With a meridiem the time ends where stock's does; without

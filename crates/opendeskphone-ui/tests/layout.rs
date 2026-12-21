@@ -102,6 +102,26 @@ fn measured_geometry_per_skin() {
     }
 }
 
+/// The VVX 400's line-key tabs are beside its keys, six at each side of
+/// the screen, and its softkey shapes above its softkeys: the keys'
+/// centers on the front panel, in the screen's pixels.
+#[test]
+fn vvx_labels_sit_beside_their_keys() {
+    let th = Theme::for_model(Model::Vvx400);
+    for (i, y) in [44, 74, 103, 132, 161, 190].into_iter().enumerate() {
+        for (n, x) in [(i, 0), (i + 6, th.width - 1)] {
+            let tab = th.tab_rect(n);
+            let inside = (tab.x..tab.right()).contains(&x) && (tab.y..tab.bottom()).contains(&y);
+            assert!(inside, "line key {}: {tab:?}", n + 1);
+            assert!(tab.bottom() <= th.soft_y, "line key {}", n + 1);
+        }
+    }
+    for (i, x) in [42, 121, 199, 276].into_iter().enumerate() {
+        let r = th.softkey_rect(i);
+        assert!(r.x < x && x < r.right(), "softkey {}: {r:?}", i + 1);
+    }
+}
+
 #[test]
 fn color_idle_matches_stock_rows() {
     let ui = idle(Model::D60, 2);

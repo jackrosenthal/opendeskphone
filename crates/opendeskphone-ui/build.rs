@@ -20,10 +20,17 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
-const SKINS: [&str; 5] = ["SMALL_GRAY", "LARGE_GRAY", "COLOR", "TOUCH", "MONO"];
-/// The skins' names in asset file names (`splash.small-gray.svg`), for the
-/// first four.  The mono skin has pictures of its own ([`MONO_DIRS`]).
-const SKIN_FILE_TAGS: [&str; 4] = ["small-gray", "large-gray", "color", "touch"];
+const SKINS: [&str; 6] = [
+    "SMALL_GRAY",
+    "LARGE_GRAY",
+    "COLOR",
+    "TOUCH",
+    "SMALL_COLOR",
+    "MONO",
+];
+/// The skins' names in asset file names (`splash.small-gray.svg`), for all
+/// but the last.  The mono skin has pictures of its own ([`MONO_DIRS`]).
+const SKIN_FILE_TAGS: [&str; 5] = ["small-gray", "large-gray", "color", "touch", "small-color"];
 
 /// The mono skin's pictures, by directory of `assets/icons/mono`, with the
 /// prefix of their names: one-bit PNG files drawn for its pixels, black
@@ -77,12 +84,17 @@ const GRAY_PICTURES: [(&str, &str, &str); 16] = [
 /// on the D70.  The clock is the largest size there is (digits 25 pixels
 /// tall).
 ///
+/// The small color skin (VVX 400 and 410: 320x240, about 114 pixels to the
+/// inch, against the color skin's 128) has the color skin's faces a pixel
+/// or two smaller, and a clock that fits between its two columns of
+/// line-key tabs.
+///
 /// The mono skin (132x64, one bit a pixel) sets text in the smallest face,
 /// bold roles included, with a clock and large text that fit its height.
 /// Its titles and softkey labels are in the X11 "misc-fixed" 4x6 font,
 /// whose capitals are 5 pixels tall, so that its title bar and softkey bar
 /// are 8 pixels tall.
-const FONTS: [[(&str, f32, bool); 10]; 5] = [
+const FONTS: [[(&str, f32, bool); 10]; 6] = [
     [
         ("helvR10-75dpi.bdf", 10.0, false),
         ("helvB10-75dpi.bdf", 10.0, false),
@@ -139,6 +151,18 @@ const FONTS: [[(&str, f32, bool); 10]; 5] = [
         ("Roboto-Regular.ttf", 30.0, false),
     ],
     [
+        ("Roboto-Regular.ttf", 13.0, false),
+        ("Roboto-Medium.ttf", 13.0, false),
+        ("Roboto-Regular.ttf", 11.0, false),
+        ("Roboto-Bold.ttf", 14.0, false),
+        ("Roboto-Regular.ttf", 24.0, false),
+        ("Roboto-Light.ttf", 48.0, true),
+        ("Roboto-Light.ttf", 16.0, false),
+        ("Roboto-Regular.ttf", 14.0, false),
+        ("Roboto-Regular.ttf", 16.0, false),
+        ("Roboto-Regular.ttf", 12.0, false),
+    ],
+    [
         ("helvR08-75dpi.bdf", 8.0, false),
         ("helvR08-75dpi.bdf", 8.0, false),
         ("helvR08-75dpi.bdf", 8.0, false),
@@ -171,20 +195,21 @@ const BITMAP_FALLBACKS: [(&str, &str); 8] = [
 ];
 
 /// Asset classes: directory, pixel height per skin, and whether the color
-/// and touch skins keep color (else an alpha mask tinted at draw time).
+/// skins keep color (else an alpha mask tinted at draw time).
 /// The last flag inverts luminance on the gray skins (artwork drawn for a
 /// dark background, shown on the light gray screens).
 ///
 /// A file named `<name>.<skin>.svg` (`small-gray`, `large-gray`, `color`,
-/// or `touch`) replaces `<name>.svg` on that skin.  It is drawn for that
+/// `touch`, or `small-color`) replaces `<name>.svg` on that skin.  It is drawn for that
 /// skin's pixels: it is rendered at its own size, and never inverted.
 ///
-/// `GLYPH_HEIGHTS` of `opendeskphone-svg` copies the first row, and a test
-/// of `icons` checks that the two agree.
-const CLASSES: [(&str, [u32; 4], bool, bool); 3] = [
-    ("icons/status", [13, 15, 22, 44], false, false),
-    ("icons/app", [24, 28, 48, 96], true, false),
-    ("art", [44, 60, 104, 150], true, true),
+/// `GLYPH_HEIGHTS` of `opendeskphone-svg` copies the first row's first
+/// four, and a test of `icons` checks that the two agree.  An app's glyph
+/// on the small color skin is scaled down from the color skin's.
+const CLASSES: [(&str, [u32; 5], bool, bool); 3] = [
+    ("icons/status", [13, 15, 22, 44, 18], false, false),
+    ("icons/app", [24, 28, 48, 96, 36], true, false),
+    ("art", [44, 60, 104, 150, 64], true, true),
 ];
 
 const FMT_MASK4: u8 = 0;
@@ -670,7 +695,7 @@ fn main() {
                 };
                 let fmt = match (colored, si) {
                     (false, _) => FMT_MASK4,
-                    (true, 2 | 3) => FMT_RGBA_RLE,
+                    (true, 2..=4) => FMT_RGBA_RLE,
                     (true, _) => FMT_GRAY2,
                 };
                 let height = if own { None } else { Some(heights[si]) };

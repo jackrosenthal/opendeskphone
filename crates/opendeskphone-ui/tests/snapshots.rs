@@ -26,16 +26,11 @@ fn out_dir(model: Model) -> PathBuf {
 
 fn write_png(path: &std::path::Path, frame: &opendeskphone_hal::Frame, scale: usize) {
     let (w, h) = (frame.info.width as usize, frame.info.height as usize);
-    let bpp = frame.info.format.bytes_per_pixel();
     let mut rgb = Vec::with_capacity(w * h * 3 * scale * scale);
     for y in 0..h * scale {
         for x in 0..w * scale {
-            let i = (y / scale) * frame.info.stride + (x / scale) * bpp;
-            if bpp == 4 {
-                rgb.extend_from_slice(&[frame.pixels[i + 2], frame.pixels[i + 1], frame.pixels[i]]);
-            } else {
-                rgb.extend_from_slice(&[frame.pixels[i]; 3]);
-            }
+            let c = frame.rgb((x / scale) as u16, (y / scale) as u16);
+            rgb.extend_from_slice(&[(c >> 16) as u8, (c >> 8) as u8, c as u8]);
         }
     }
     let file = std::io::BufWriter::new(std::fs::File::create(path).unwrap());
@@ -737,6 +732,41 @@ fn b10() {
 fn b30() {
     all_screens(Model::B30);
 }
+#[test]
+fn vvx400() {
+    all_screens(Model::Vvx400);
+}
+
+/// The VVX 400's twelve line keys: six labels at each side of the screen.
+#[test]
+fn vvx400_line_keys() {
+    let mut r = Rig::new(Model::Vvx400);
+    r.running();
+    r.store.update::<Keys, _>(|k| {
+        for (key, label) in k.line_keys.iter_mut().zip([
+            "",
+            "",
+            "",
+            "",
+            "Erin",
+            "Frank",
+            "Grace",
+            "Heidi",
+            "Ivan",
+            "Judy",
+            "Sales Queue",
+            "Parking 701",
+        ]) {
+            if !label.is_empty() {
+                key.binding = LineKeyBinding::Blf(format!("blf{}", key.index % 4));
+                key.label = label.into();
+            }
+        }
+    });
+    r.shot("50-line-keys");
+    r.call(Direction::Outgoing, CallState::Active, "", "15555550123");
+    r.shot("51-line-keys-call");
+}
 
 /// The Edge B's line keys show a page of its lines at a time, and Right
 /// turns to the next.
@@ -886,7 +916,7 @@ fn b30_apps() {
 
 #[test]
 fn idle_app_view() {
-    for model in [Model::D40, Model::D60] {
+    for model in [Model::D40, Model::D60, Model::Vvx400] {
         let mut r = Rig::new(model);
         r.running();
         let (view, _events) = AppView::new("status", model);
@@ -927,7 +957,14 @@ fn idle_app_view() {
 /// (network down, alone).
 #[test]
 fn idle_service_icons() {
-    for model in [Model::D40, Model::D50, Model::D60, Model::D65, Model::D70] {
+    for model in [
+        Model::D40,
+        Model::D50,
+        Model::D60,
+        Model::D65,
+        Model::D70,
+        Model::Vvx400,
+    ] {
         let mut r = Rig::new(model);
         r.running();
         r.store.update::<CallLog, _>(|l| l.missed_unseen = 0);
@@ -1078,7 +1115,14 @@ fn bluetooth() {
 /// upcoming alarm, and the alarm that rings.
 #[test]
 fn alarm_clock() {
-    for model in [Model::D40, Model::D50, Model::D60, Model::D65, Model::D70] {
+    for model in [
+        Model::D40,
+        Model::D50,
+        Model::D60,
+        Model::D65,
+        Model::D70,
+        Model::Vvx400,
+    ] {
         let mut r = Rig::new(model);
         r.running();
         r.store.update::<CallLog, _>(|l| l.missed_unseen = 0);

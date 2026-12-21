@@ -2084,7 +2084,11 @@ impl Ui {
             // The newest notice.
             if let Some(n) = st.ui.notices.last() {
                 let f = th.font(crate::appview::Font::Normal);
-                let w = if th.gray { bounds.w - 12 } else { th.px(380) };
+                let w = if th.gray {
+                    bounds.w - 12
+                } else {
+                    th.px(380).min(bounds.w - 12)
+                };
                 let lines = f.wrap(&n.text, w - 2 * th.pad).len().clamp(1, 4) as i32;
                 let h = (lines + 1) * th.line_h + 2 * th.pad + 2;
                 // Touch: a touch anywhere takes the notice down, as Select,

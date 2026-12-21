@@ -1,4 +1,4 @@
-//! The four skins: metrics, colors, fonts, and icons per screen class.
+//! The skins: metrics, colors, fonts, and icons per screen class.
 //!
 //! The geometry here is measured from stock firmware screenshots, so that
 //! line-key labels sit beside their physical keys and softkey labels above
@@ -252,6 +252,43 @@ const COLOR_INIT: Theme = Theme {
     load_track: rgb(0x1F, 0x35, 0x5E),
     load_fill: rgb(0x2F, 0x80, 0xED),
     wallpaper_fg: rgb(0xEE, 0xEE, 0xEE),
+};
+
+/// The small color skin (VVX 400, 410: 320x240): the color skin's colors,
+/// fonts a pixel or two smaller, and no stock screenshots to match.  The
+/// geometry is that of the front panel: six line keys at each side of the
+/// screen, centered at y 44 to 190 at a pitch of 29 pixels, and four
+/// softkeys under it, centered at x 42, 121, 199, and 276.  Line keys 1 to
+/// 6 are the left column, 7 to 12 the right, each from the top.  The title
+/// bar and the header band are as tall as the band above the first tabs.
+static SMALL_COLOR: Theme = Theme {
+    skin: Skin::SmallColor,
+    fonts: &atlas::FONTS_SMALL_COLOR,
+    icons: atlas::ICONS_SMALL_COLOR,
+    icon_data: atlas::ICON_DATA_SMALL_COLOR,
+    width: 320,
+    height: 240,
+    softkey_h: 24,
+    soft_x0: 4,
+    soft_pitch: 79,
+    soft_w: 75,
+    soft_y: 218,
+    soft_h: 21,
+    tab_x: 240,
+    tab_w: 80,
+    tab_y: 30,
+    tab_h: 29,
+    idle_tab_x: 240,
+    left_tabs: 6,
+    header_h: 30,
+    line_h: 20,
+    row_h: 26,
+    title_h: 30,
+    scroll_w: 6,
+    pad: 6,
+    title_pad: 10,
+    icon: 18,
+    ..COLOR_INIT
 };
 
 /// The touch skin: the color skin's colors, at the D80's size.
@@ -782,18 +819,22 @@ impl Theme {
         COLOR.in_wallpaper(wallpaper)
     }
 
-    /// This skin (the color skin's, or the touch skin's, own theme) in
-    /// the palette of a built-in wallpaper; the skin's own theme when the
+    /// This skin (a color skin's own theme) in the palette of a built-in
+    /// wallpaper; the skin's own theme when the
     /// palette is the skin's own.  A gray skin has no palettes: itself.
     pub fn in_wallpaper(
         &'static self,
         wallpaper: &'static crate::wallpaper::Wallpaper,
     ) -> &'static Theme {
-        static THEMES: [std::sync::OnceLock<Vec<Theme>>; 2] =
-            [std::sync::OnceLock::new(), std::sync::OnceLock::new()];
+        static THEMES: [std::sync::OnceLock<Vec<Theme>>; 3] = [
+            std::sync::OnceLock::new(),
+            std::sync::OnceLock::new(),
+            std::sync::OnceLock::new(),
+        ];
         let (base, slot): (&'static Theme, usize) = match self.skin {
-            Skin::Color | Skin::SmallColor => (&COLOR, 0),
+            Skin::Color => (&COLOR, 0),
             Skin::Touch => (Self::for_skin(Skin::Touch), 1),
+            Skin::SmallColor => (&SMALL_COLOR, 2),
             Skin::SmallGray | Skin::LargeGray | Skin::Mono => return self,
         };
         let all = crate::wallpaper::all();
@@ -815,14 +856,14 @@ impl Theme {
         COLOR.in_palette(palette)
     }
 
-    /// This skin (the color skin's, or the touch skin's, own theme) in
-    /// `palette`, kept as [`Theme::color_in`] keeps its themes.  A gray
+    /// This skin (a color skin's own theme) in `palette`, kept as [`Theme::color_in`] keeps its themes.  A gray
     /// skin has no palettes: itself.
     pub fn in_palette(&'static self, palette: &Palette) -> &'static Theme {
         static MADE: std::sync::Mutex<Vec<&'static Theme>> = std::sync::Mutex::new(Vec::new());
         let base: &'static Theme = match self.skin {
-            Skin::Color | Skin::SmallColor => &COLOR,
+            Skin::Color => &COLOR,
             Skin::Touch => Self::for_skin(Skin::Touch),
+            Skin::SmallColor => &SMALL_COLOR,
             Skin::SmallGray | Skin::LargeGray | Skin::Mono => return self,
         };
         let mut made = MADE.lock().unwrap_or_else(|p| p.into_inner());
@@ -845,9 +886,8 @@ impl Theme {
         match skin {
             Skin::SmallGray => &SMALL_GRAY,
             Skin::LargeGray => &LARGE_GRAY,
-            // The VVX 400's and 410's skin is the color skin's until it has
-            // a theme of its own.
-            Skin::Color | Skin::SmallColor => &COLOR,
+            Skin::Color => &COLOR,
+            Skin::SmallColor => &SMALL_COLOR,
             Skin::Mono => &MONO,
             #[cfg(feature = "touch")]
             Skin::Touch => &TOUCH,

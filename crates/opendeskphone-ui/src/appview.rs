@@ -219,9 +219,8 @@ impl Metrics {
             Skin::SmallGray => (15, 15, 1, 15, 4, false, 0),
             Skin::LargeGray => (17, 17, 1, 17, 4, false, 0),
             Skin::Mono => (10, 8, 1, 9, 3, false, 0),
-            // The VVX 400's and 410's skin is the color skin's until it has
-            // a theme of its own.
-            Skin::Color | Skin::SmallColor => (25, 40, 4, 32, 8, true, 0),
+            Skin::Color => (25, 40, 4, 32, 8, true, 0),
+            Skin::SmallColor => (20, 30, 3, 26, 6, true, 0),
             // (`Theme::back_w`, and the touch skin's other sizes.)
             Skin::Touch => (44, 96, 8, 96, 12, true, 96),
         };

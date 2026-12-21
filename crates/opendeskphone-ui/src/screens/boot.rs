@@ -352,7 +352,8 @@ impl Screen for Boot {
             Skin::SmallGray => (12, 7, 4),
             Skin::LargeGray => (16, 9, 5),
             Skin::Mono => (4, 5, 2),
-            Skin::Color | Skin::SmallColor => (30, 8, 12),
+            Skin::Color => (30, 8, 12),
+            Skin::SmallColor => (20, 6, 8),
             Skin::Touch => (60, 16, 24),
         };
         // The color artwork carries the name; on gray the name is text, in
