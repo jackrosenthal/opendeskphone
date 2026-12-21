@@ -480,6 +480,12 @@
 					pinctrl-single,bits =
 						<0x10 0x00000000 0x0000f000>;
 				};
+
+				/* gpiomux group 15: GPIO 59 and 60, function 13 */
+				usb1_pins: usb1-pins {
+					pinctrl-single,bits =
+						<0x1c 0x000dd000 0x000ff000>;
+				};
 			};
 		};
 
@@ -725,6 +731,66 @@
 			interrupt-controller;
 			#interrupt-cells = <1>;
 			valid-mask = <0x07ffffff>;
+		};
+
+		/*
+		 * Two Synopsys USB 2.0 hosts, each a standard OHCI and EHCI,
+		 * on the two ports of one PHY.  Host 1 is the host side of a
+		 * dual-role controller, whose device side, at +0x400, is not
+		 * described.
+		 */
+		usb0_ohci: usb@80400000 {
+			compatible = "generic-ohci";
+			reg = <0x80400000 0x100>;
+			interrupts = <18>;
+			phys = <&usb_phy 0>;
+			phy-names = "usb";
+			status = "disabled";
+		};
+
+		usb0_ehci: usb@80400800 {
+			compatible = "generic-ehci";
+			reg = <0x80400800 0x100>;
+			interrupts = <18>;
+			phys = <&usb_phy 0>;
+			phy-names = "usb";
+			companion = <&usb0_ohci>;
+			status = "disabled";
+		};
+
+		/* USB1_PWRON and USB1_PWRFLT on GPIO 59 and 60 */
+		usb1_ohci: usb@80410000 {
+			compatible = "generic-ohci";
+			reg = <0x80410000 0x100>;
+			interrupts = <17>;
+			phys = <&usb_phy 1>;
+			phy-names = "usb";
+			pinctrl-names = "default";
+			pinctrl-0 = <&usb1_pins>;
+			status = "disabled";
+		};
+
+		usb1_ehci: usb@80410800 {
+			compatible = "generic-ehci";
+			reg = <0x80410800 0x100>;
+			interrupts = <17>;
+			phys = <&usb_phy 1>;
+			phy-names = "usb";
+			companion = <&usb1_ohci>;
+			status = "disabled";
+		};
+
+		usb_phy: phy@80420000 {
+			compatible = "brcm,bcmring-usb-phy";
+			reg = <0x80420000 0x38>;
+			clocks = <&chipc BCMRING_CLK_USB>,
+				 <&chipc BCMRING_CLK_BUSIF_USBH>;
+			clock-names = "ref", "bus";
+			assigned-clocks = <&chipc BCMRING_CLK_USB>;
+			assigned-clock-rates = <30000000>;
+			brcm,chipc = <&chipc>;
+			#phy-cells = <1>;
+			status = "disabled";
 		};
 	};
 };
