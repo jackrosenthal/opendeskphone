@@ -3860,6 +3860,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "odp-vvx-migrate"
+version = "3.4.4"
+dependencies = [
+ "object 0.41.1",
+ "odp-vvx-boot",
+]
+
+[[package]]
 name = "oid-registry"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

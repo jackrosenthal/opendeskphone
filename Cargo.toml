@@ -55,6 +55,7 @@ members = [
     # host.  The SoC support and the firmware binaries are the workspace in
     # smol/.
     "crates/odp-edge-b-migrate",
+    "crates/odp-vvx-migrate",
     "crates/odp-smol-app",
     "crates/odp-smol-image",
     "crates/odp-smol-net",
