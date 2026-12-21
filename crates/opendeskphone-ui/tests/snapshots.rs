@@ -740,8 +740,21 @@ fn vvx300() {
 fn vvx400() {
     all_screens(Model::Vvx400);
 }
+#[test]
+fn vvx250() {
+    all_screens(Model::Vvx250);
+}
+#[test]
+fn vvx350() {
+    all_screens(Model::Vvx350);
+}
+#[test]
+fn vvx450() {
+    all_screens(Model::Vvx450);
+}
 
-/// The VVX's line keys: half the labels at each side of the screen.
+/// The VVX's line keys, beside the keys at one or both sides of the
+/// screen.
 fn vvx_line_keys(model: Model, labels: &[&str]) {
     let mut r = Rig::new(model);
     r.running();
@@ -768,6 +781,37 @@ fn vvx300_line_keys() {
 fn vvx400_line_keys() {
     vvx_line_keys(
         Model::Vvx400,
+        &[
+            "",
+            "",
+            "",
+            "",
+            "Erin",
+            "Frank",
+            "Grace",
+            "Heidi",
+            "Ivan",
+            "Judy",
+            "Sales Queue",
+            "Parking 701",
+        ],
+    );
+}
+#[test]
+fn vvx250_line_keys() {
+    vvx_line_keys(Model::Vvx250, &["", "Erin", "Sales Queue", "Parking 701"]);
+}
+#[test]
+fn vvx350_line_keys() {
+    vvx_line_keys(
+        Model::Vvx350,
+        &["", "", "Erin", "Frank", "Sales Queue", "Parking 701"],
+    );
+}
+#[test]
+fn vvx450_line_keys() {
+    vvx_line_keys(
+        Model::Vvx450,
         &[
             "",
             "",
@@ -933,7 +977,13 @@ fn b30_apps() {
 
 #[test]
 fn idle_app_view() {
-    for model in [Model::D40, Model::D60, Model::Vvx400] {
+    for model in [
+        Model::D40,
+        Model::D60,
+        Model::Vvx400,
+        Model::Vvx250,
+        Model::Vvx450,
+    ] {
         let mut r = Rig::new(model);
         r.running();
         let (view, _events) = AppView::new("status", model);

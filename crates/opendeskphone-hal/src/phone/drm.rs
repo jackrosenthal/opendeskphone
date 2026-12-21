@@ -9,7 +9,9 @@
 //! framebuffer is at the bottom of the screen as the phone is viewed, and
 //! the kernel does not turn the picture.  So the frame the caller draws in
 //! is a buffer of our own, the right way up, and a flush copies the damaged
-//! parts into the framebuffer turned by 180 degrees.
+//! parts into the framebuffer turned by 180 degrees.  The VVX 250's 240x320
+//! panel shows a 320x240 picture the same way, turned by 270 degrees
+//! ([`Turn::LeftUp`]).
 
 use super::sys::*;
 use crate::*;
@@ -201,25 +203,57 @@ struct DrmScreen {
     dirty_ok: bool,
     /// The CRTC shows this screen's framebuffer (`set_power`).
     on: bool,
-    /// The frame the caller draws in, when the panel is upside down: the
-    /// picture the right way up, `info.len()` bytes.  The framebuffer gets
-    /// it turned, on a flush.
-    upright: Option<Vec<u8>>,
+    /// How the panel is turned from the picture, and the frame the caller
+    /// draws in on a turned panel: the picture the right way up,
+    /// `info.len()` bytes.  The framebuffer gets it turned, on a flush.
+    upright: Option<(Turn, Vec<u8>)>,
     /// Bytes per row of the framebuffer (`info.stride` is the caller's
     /// frame's).
     fb_stride: usize,
 }
 
+/// How a panel's framebuffer is turned from the picture as the phone is
+/// viewed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Turn {
+    /// By 180 degrees, in a framebuffer of the picture's size: the pixel at
+    /// (x, y) is at (width - 1 - x, height - 1 - y).
+    Half,
+    /// By 270 degrees, in a framebuffer as tall as the picture is wide, its
+    /// left side up (DRM's `LEFT_UP`, a device tree's `rotation = <270>`):
+    /// the pixel at (x, y) is at (y, width - 1 - x).
+    LeftUp,
+}
+
+impl Turn {
+    /// The turn of one of a model's panels.
+    fn of(model: Model, screen: Screen) -> Option<Turn> {
+        match screen {
+            Screen::Main if model.is_touch() => Some(Turn::Half),
+            Screen::Main if model.main_panel_turned() => Some(Turn::LeftUp),
+            _ => None,
+        }
+    }
+
+    /// The size of the picture on a framebuffer of `size`.
+    fn picture(turn: Option<Turn>, size: Size) -> Size {
+        match turn {
+            Some(Turn::LeftUp) => Size::new(size.height, size.width),
+            _ => size,
+        }
+    }
+}
+
 /// Copies the part `r` of an upright picture (`src`, laid out as `info`
-/// says) into a framebuffer of the same size and format whose picture is
-/// turned by 180 degrees, and whose rows are `dst_stride` bytes: the pixel
-/// at (x, y) goes to (width - 1 - x, height - 1 - y).
+/// says) into a framebuffer of the same format whose picture is turned by
+/// `turn`, and whose rows are `dst_stride` bytes.
 pub(crate) fn copy_turned(
     src: &[u8],
     info: &FrameInfo,
     dst: &mut [u8],
     dst_stride: usize,
     r: Rect,
+    turn: Turn,
 ) {
     let r = r.clip(info.width, info.height);
     let (w, h, bpp) = (
@@ -227,6 +261,16 @@ pub(crate) fn copy_turned(
         info.height as usize,
         info.format.bytes_per_pixel(),
     );
+    if turn == Turn::LeftUp {
+        for y in r.y as usize..(r.y + r.height) as usize {
+            let row = &src[y * info.stride..];
+            for x in r.x as usize..(r.x + r.width) as usize {
+                let to = (w - 1 - x) * dst_stride + y * bpp;
+                dst[to..to + bpp].copy_from_slice(&row[x * bpp..(x + 1) * bpp]);
+            }
+        }
+        return;
+    }
     for y in r.y as usize..(r.y + r.height) as usize {
         let from = &src[y * info.stride + r.x as usize * bpp..][..r.width as usize * bpp];
         // The row's last pixel is the turned row's first.
@@ -238,13 +282,17 @@ pub(crate) fn copy_turned(
     }
 }
 
-/// Where the part `r` of an upright picture is in the turned one.
-pub(crate) fn turned_rect(r: Rect, width: u16, height: u16) -> Rect {
+/// Where the part `r` of a `width` by `height` upright picture is in the
+/// framebuffer turned by `turn`.
+pub(crate) fn turned_rect(r: Rect, width: u16, height: u16, turn: Turn) -> Rect {
     let r = r.clip(width, height);
-    Rect {
-        x: width - r.x - r.width,
-        y: height - r.y - r.height,
-        ..r
+    match turn {
+        Turn::Half => Rect {
+            x: width - r.x - r.width,
+            y: height - r.y - r.height,
+            ..r
+        },
+        Turn::LeftUp => Rect::new(r.y, width - r.x - r.width, r.height, r.width),
     }
 }
 
@@ -372,9 +420,10 @@ impl DrmDisplay {
             }
 
             let size = Size::new(mode.hdisplay, mode.vdisplay);
+            let main = Turn::picture(Turn::of(model, Screen::Main), size);
             let screen = if Some(size) == model.side_screen() {
                 Screen::Side
-            } else if size == model.main_screen()
+            } else if main == model.main_screen()
                 || !display.screens.iter().any(|s| s.screen == Screen::Main)
             {
                 Screen::Main
@@ -384,11 +433,11 @@ impl DrmDisplay {
             if display.screens.iter().any(|s| s.screen == screen) {
                 continue;
             }
-            if size != model.main_screen() && screen == Screen::Main {
+            if main != model.main_screen() && screen == Screen::Main {
                 log::warn!(
-                    "DRM main mode is {}x{}, expected {}x{} for {model}",
-                    size.width,
-                    size.height,
+                    "DRM main mode shows {}x{}, expected {}x{} for {model}",
+                    main.width,
+                    main.height,
                     model.main_screen().width,
                     model.main_screen().height
                 );
@@ -459,18 +508,18 @@ impl DrmDisplay {
             if map == libc::MAP_FAILED {
                 return Err(HalError::last_os("DRM mmap"));
             }
-            // The D80's panel is upside down (see the top of this file).
-            let turned = model.is_touch() && screen == Screen::Main;
-            let stride = if turned {
-                mode.hdisplay as usize * format.bytes_per_pixel()
-            } else {
-                d.pitch as usize
+            // A turned panel (see the top of this file).
+            let turn = Turn::of(model, screen);
+            let size = Turn::picture(turn, Size::new(mode.hdisplay, mode.vdisplay));
+            let stride = match turn {
+                Some(_) => size.width as usize * format.bytes_per_pixel(),
+                None => d.pitch as usize,
             };
             let s = DrmScreen {
                 screen,
                 info: FrameInfo {
-                    width: mode.hdisplay,
-                    height: mode.vdisplay,
+                    width: size.width,
+                    height: size.height,
                     stride,
                     format,
                 },
@@ -483,7 +532,7 @@ impl DrmDisplay {
                 mode,
                 dirty_ok: true,
                 on: false,
-                upright: turned.then(|| vec![0; stride * mode.vdisplay as usize]),
+                upright: turn.map(|t| (t, vec![0; stride * size.height as usize])),
                 fb_stride: d.pitch as usize,
             };
             // SAFETY: `map` is `map_len` writable bytes.
@@ -510,10 +559,12 @@ impl DrmDisplay {
         Ok(())
     }
 
-    /// Brings an upside-down panel's framebuffer up to date with the
-    /// caller's frame: the damaged parts, or all of it for no damage.
+    /// Brings a turned panel's framebuffer up to date with the caller's
+    /// frame: the damaged parts, or all of it for no damage.
     fn turn_into_framebuffer(s: &DrmScreen, damage: &[Rect]) {
-        let Some(upright) = &s.upright else { return };
+        let Some((turn, upright)) = &s.upright else {
+            return;
+        };
         // SAFETY: the mapping is `map_len` writable bytes and lives as long
         // as the screen; nothing else holds a reference into it.
         let fb = unsafe { std::slice::from_raw_parts_mut(s.map, s.map_len) };
@@ -523,7 +574,7 @@ impl DrmDisplay {
         } else {
             damage
         } {
-            copy_turned(upright, &s.info, fb, s.fb_stride, *r);
+            copy_turned(upright, &s.info, fb, s.fb_stride, *r, *turn);
         }
     }
 
@@ -550,7 +601,7 @@ impl Display for DrmDisplay {
             .iter_mut()
             .find(|s| s.screen == screen)
             .ok_or(HalError::Unsupported("no such screen on this phone"))?;
-        if let Some(upright) = s.upright.as_mut() {
+        if let Some((_, upright)) = s.upright.as_mut() {
             return Ok(upright);
         }
         // SAFETY: the mapping is at least `info.len()` bytes (pitch x
@@ -575,18 +626,15 @@ impl Display for DrmDisplay {
         if !s.dirty_ok {
             return Ok(());
         }
-        let turned = s.upright.is_some();
+        let turn = s.upright.as_ref().map(|(t, _)| *t);
         let mut clips: Vec<DrmClipRect> = if damage.len() > DRM_MODE_FB_DIRTY_MAX_CLIPS {
             Vec::new()
         } else {
             damage
                 .iter()
-                .map(|r| {
-                    if turned {
-                        turned_rect(*r, s.info.width, s.info.height)
-                    } else {
-                        r.clip(s.info.width, s.info.height)
-                    }
+                .map(|r| match turn {
+                    Some(t) => turned_rect(*r, s.info.width, s.info.height, t),
+                    None => r.clip(s.info.width, s.info.height),
                 })
                 .filter(|r| !r.is_empty())
                 .map(|r| DrmClipRect {
@@ -623,7 +671,7 @@ impl Display for DrmDisplay {
 
     fn capture(&self, screen: Screen) -> Result<Frame> {
         let s = self.get(screen)?;
-        if let Some(upright) = &s.upright {
+        if let Some((_, upright)) = &s.upright {
             return Ok(Frame {
                 info: s.info,
                 pixels: upright.clone(),
@@ -684,7 +732,7 @@ mod tests {
             format: PixelFormat::R8,
         };
         let mut fb = vec![0u8; 18];
-        copy_turned(&src, &info, &mut fb, 6, Rect::new(0, 0, 4, 3));
+        copy_turned(&src, &info, &mut fb, 6, Rect::new(0, 0, 4, 3), Turn::Half);
         assert_eq!(
             fb,
             [23, 22, 21, 20, 0, 0, 13, 12, 11, 10, 0, 0, 3, 2, 1, 0, 0, 0]
@@ -692,15 +740,15 @@ mod tests {
         // A part: the pixels (1, 0) and (2, 0) only, which are the two in
         // the middle of the last row.
         let mut fb = vec![0u8; 18];
-        copy_turned(&src, &info, &mut fb, 6, Rect::new(1, 0, 2, 1));
+        copy_turned(&src, &info, &mut fb, 6, Rect::new(1, 0, 2, 1), Turn::Half);
         assert_eq!(fb, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 1, 0, 0, 0]);
         assert_eq!(
-            turned_rect(Rect::new(1, 0, 2, 1), 4, 3),
+            turned_rect(Rect::new(1, 0, 2, 1), 4, 3, Turn::Half),
             Rect::new(1, 2, 2, 1)
         );
         // What is outside the picture is left out.
         let mut fb = vec![0u8; 18];
-        copy_turned(&src, &info, &mut fb, 6, Rect::new(3, 2, 10, 10));
+        copy_turned(&src, &info, &mut fb, 6, Rect::new(3, 2, 10, 10), Turn::Half);
         assert_eq!(fb, [23, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     }
 
@@ -715,7 +763,33 @@ mod tests {
             stride: 8,
             format: PixelFormat::Xrgb8888,
         };
-        copy_turned(&src, &info, &mut fb, 8, Rect::new(0, 0, 2, 1));
+        copy_turned(&src, &info, &mut fb, 8, Rect::new(0, 0, 2, 1), Turn::Half);
         assert_eq!(fb, [5, 6, 7, 8, 1, 2, 3, 4]);
+    }
+
+    /// The 4 x 3 picture into a framebuffer 3 pixels wide and 4 tall, in
+    /// rows of four bytes: the picture's first column is the last row.
+    #[test]
+    fn a_picture_is_turned_left_side_up() {
+        let src: Vec<u8> = (0..3)
+            .flat_map(|y| [10 * y, 10 * y + 1, 10 * y + 2, 10 * y + 3, 99])
+            .collect();
+        let info = FrameInfo {
+            width: 4,
+            height: 3,
+            stride: 5,
+            format: PixelFormat::R8,
+        };
+        let mut fb = vec![0u8; 16];
+        copy_turned(&src, &info, &mut fb, 4, Rect::new(0, 0, 4, 3), Turn::LeftUp);
+        assert_eq!(fb, [3, 13, 23, 0, 2, 12, 22, 0, 1, 11, 21, 0, 0, 10, 20, 0]);
+        // The pixels (1, 0) and (2, 0): the top of the middle two rows.
+        let mut fb = vec![0u8; 16];
+        copy_turned(&src, &info, &mut fb, 4, Rect::new(1, 0, 2, 1), Turn::LeftUp);
+        assert_eq!(fb, [0, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(
+            turned_rect(Rect::new(1, 0, 2, 1), 4, 3, Turn::LeftUp),
+            Rect::new(0, 1, 1, 2)
+        );
     }
 }

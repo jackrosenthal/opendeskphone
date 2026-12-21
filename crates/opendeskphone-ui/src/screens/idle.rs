@@ -309,7 +309,8 @@ pub(crate) fn gray_header(cx: &Cx, c: &mut Canvas, r: IRect, text: Option<&str>)
 /// Where the idle clock goes: the time's right edge and baseline, the
 /// meridiem's left edge, and the date's center and baseline.  Color values
 /// are the stock positions (digits at x 68..222, y 89..152; meridiem from
-/// x 242; date centered on x 148 with its baseline at y 196).
+/// x 242; date centered on x 148 with its baseline at y 196), left of the
+/// D60's tabs ([`stock_clock`]).
 pub(crate) struct ClockLayout {
     pub time_right: i32,
     pub time_base: i32,
@@ -319,7 +320,7 @@ pub(crate) struct ClockLayout {
 }
 
 pub(crate) fn clock_layout(th: &Theme, area: IRect) -> ClockLayout {
-    if th.skin == Skin::Color {
+    if stock_clock(th) {
         return ClockLayout {
             time_right: 228,
             time_base: 152,
@@ -328,9 +329,9 @@ pub(crate) fn clock_layout(th: &Theme, area: IRect) -> ClockLayout {
             date_base: 196,
         };
     }
-    // Gray and small color: no stock clock to match (stock shows a logo
-    // with a small time line under it on gray), so the block is centered
-    // in the area beside the tabs.
+    // Gray, small color, and the VVX 450: no stock clock to match (stock
+    // shows a logo with a small time line under it on gray), so the block
+    // is centered in the area beside the tabs.
     let big = th.clock_font();
     let digits = big
         .glyph('0')
@@ -346,6 +347,12 @@ pub(crate) fn clock_layout(th: &Theme, area: IRect) -> ClockLayout {
         date_cx: cx,
         date_base: top + digits + 4 + (th.line_h + th.font(Font::Normal).ascent as i32) / 2,
     }
+}
+
+/// The clock is at stock's place: on the color skin with tabs only at the
+/// right (the D60, D62, and D65).
+fn stock_clock(th: &Theme) -> bool {
+    th.skin == Skin::Color && th.left_tabs == 0
 }
 
 /// Height of the idle-screen area offered to an app's idle view.
@@ -1330,7 +1337,7 @@ impl Screen for Idle {
         };
         let lay = clock_layout(th, main);
         let tw = big.width(&time);
-        if th.skin != Skin::Color {
+        if !stock_clock(th) {
             let mf = th.meridiem_font();
             let mw = if mer.is_empty() { 0 } else { mf.width(mer) + 3 };
             let x = lay.date_cx - (tw + mw) / 2;

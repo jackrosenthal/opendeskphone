@@ -30,9 +30,10 @@ pub const MAX_ICON_BYTES: usize = 256 << 10;
 /// The SDK's `proto/manifest.proto` sets this limit.
 pub const MAX_GLYPH_MASKS: usize = 8;
 /// The models of phone an icon can be for.
-pub const MODELS: [&str; 19] = [
+pub const MODELS: [&str; 25] = [
     "D40", "D45", "D50", "D60", "D62", "D65", "D70", "D80", "B10", "B20", "B30", "VVX300",
-    "VVX310", "VVX400", "VVX410", "VVX301", "VVX311", "VVX401", "VVX411",
+    "VVX310", "VVX400", "VVX410", "VVX301", "VVX311", "VVX401", "VVX411", "VVX101", "VVX150",
+    "VVX201", "VVX250", "VVX350", "VVX450",
 ];
 
 /// A host interface an app may be granted.  `runtime` is always granted.

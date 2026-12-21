@@ -324,6 +324,51 @@ static SMALL_COLOR: Theme = Theme {
     ..COLOR_INIT
 };
 
+/// The small color skin on the VVX 250, whose four line keys are left of
+/// the screen, centered at y 56 to 185 at a pitch of 43 pixels, under a
+/// status band as wide as the screen.  Its softkeys are centered at x 39,
+/// 118, 197, and 275.
+static SMALL_COLOR_VVX250: Theme = Theme {
+    soft_x0: 1,
+    tab_y: 35,
+    tab_h: 43,
+    left_tabs: 4,
+    right_tabs: false,
+    ..SMALL_COLOR
+};
+
+/// The small color skin on the VVX 350, whose six line keys are left of
+/// the screen, centered at y 40 to 187 at the VVX 400's pitch.  Its
+/// softkeys are centered at x 42, 122, 203, and 282.
+static SMALL_COLOR_VVX350: Theme = Theme {
+    soft_x0: 3,
+    soft_pitch: 80,
+    soft_w: 76,
+    tab_y: 26,
+    left_tabs: 6,
+    right_tabs: false,
+    ..SMALL_COLOR
+};
+
+static COLOR_VVX: Theme = COLOR_VVX_INIT;
+/// The color skin on the VVX 450 (480x272), as a value other VVX skins of
+/// that size are made from.  Six line keys at each side of the screen,
+/// centered at y 46 to 212 at a pitch of 33 pixels, in tabs that leave the
+/// idle clock its room between them, and four softkeys under it, centered
+/// at x 63, 181, 299, and 417.  Line keys 1 to 6 are the left column, 7 to 12 the right,
+/// each from the top.
+const COLOR_VVX_INIT: Theme = Theme {
+    soft_x0: 11,
+    soft_pitch: 118,
+    tab_x: 368,
+    tab_w: 112,
+    tab_y: 29,
+    tab_h: 33,
+    idle_tab_x: 368,
+    left_tabs: 6,
+    ..COLOR_INIT
+};
+
 /// The touch skin: the color skin's colors, at the D80's size.
 ///
 /// From the bottom: softkey buttons in rows of four, each row
@@ -854,34 +899,18 @@ impl Theme {
         COLOR.in_wallpaper(wallpaper)
     }
 
-    /// This skin (a color skin's own theme) in the palette of a built-in
-    /// wallpaper; the skin's own theme when the
-    /// palette is the skin's own.  A gray skin has no palettes: itself.
+    /// This theme (a color model's own, [`Theme::for_model`]) in the
+    /// palette of a built-in wallpaper; the theme itself when the palette
+    /// is its own.  A gray skin has no palettes: itself.
     pub fn in_wallpaper(
         &'static self,
         wallpaper: &'static crate::wallpaper::Wallpaper,
     ) -> &'static Theme {
-        static THEMES: [std::sync::OnceLock<Vec<Theme>>; 3] = [
-            std::sync::OnceLock::new(),
-            std::sync::OnceLock::new(),
-            std::sync::OnceLock::new(),
-        ];
-        let (base, slot): (&'static Theme, usize) = match self.skin {
-            Skin::Color => (&COLOR, 0),
-            Skin::Touch => (Self::for_skin(Skin::Touch), 1),
-            Skin::SmallColor => (&SMALL_COLOR, 2),
-            Skin::SmallGray | Skin::LargeGray | Skin::Mono => return self,
-        };
-        let all = crate::wallpaper::all();
-        let themes = THEMES[slot].get_or_init(|| {
-            all.iter()
-                .map(|w| base.with_palette(&w.palette()))
-                .collect()
-        });
-        match all.iter().position(|w| w.id == wallpaper.id) {
-            Some(i) if themes[i].palette() != base.palette() => &themes[i],
-            _ => base,
+        let palette = wallpaper.palette();
+        if self.gray || palette == self.palette() {
+            return self;
         }
+        self.in_palette(&palette)
     }
 
     /// The color skin in `palette` (a palette file's).  Each distinct
@@ -891,25 +920,24 @@ impl Theme {
         COLOR.in_palette(palette)
     }
 
-    /// This skin (a color skin's own theme) in `palette`, kept as [`Theme::color_in`] keeps its themes.  A gray
+    /// This theme (a color model's own, [`Theme::for_model`]) in
+    /// `palette`, kept as [`Theme::color_in`] keeps its themes.  A gray
     /// skin has no palettes: itself.
     pub fn in_palette(&'static self, palette: &Palette) -> &'static Theme {
-        static MADE: std::sync::Mutex<Vec<&'static Theme>> = std::sync::Mutex::new(Vec::new());
-        let base: &'static Theme = match self.skin {
-            Skin::Color => &COLOR,
-            Skin::Touch => Self::for_skin(Skin::Touch),
-            Skin::SmallColor => &SMALL_COLOR,
-            Skin::SmallGray | Skin::LargeGray | Skin::Mono => return self,
-        };
+        type Made = Vec<(&'static Theme, &'static Theme)>;
+        static MADE: std::sync::Mutex<Made> = std::sync::Mutex::new(Vec::new());
+        if self.gray {
+            return self;
+        }
         let mut made = MADE.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some(th) = made
+        if let Some((_, th)) = made
             .iter()
-            .find(|th| th.skin == base.skin && th.palette() == *palette)
+            .find(|(base, th)| std::ptr::eq(*base, self) && th.palette() == *palette)
         {
             return th;
         }
-        let th: &'static Theme = Box::leak(Box::new(base.with_palette(palette)));
-        made.push(th);
+        let th: &'static Theme = Box::leak(Box::new(self.with_palette(palette)));
+        made.push((self, th));
         th
     }
 
@@ -934,6 +962,9 @@ impl Theme {
         match model {
             Model::B30 => &MONO_B30,
             _ if model.vvx300_series() => &SMALL_GRAY_VVX,
+            Model::Vvx250 => &SMALL_COLOR_VVX250,
+            Model::Vvx350 => &SMALL_COLOR_VVX350,
+            Model::Vvx450 => &COLOR_VVX,
             _ => Self::for_skin(model.skin().expect("the UI runs on a phone")),
         }
     }

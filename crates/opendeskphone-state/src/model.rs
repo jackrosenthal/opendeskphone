@@ -23,14 +23,17 @@ pub enum Model {
     B10,
     B20,
     B30,
+    Vvx250,
     Vvx300,
     Vvx301,
     Vvx310,
     Vvx311,
+    Vvx350,
     Vvx400,
     Vvx401,
     Vvx410,
     Vvx411,
+    Vvx450,
 }
 
 /// Hardware family.  Old: grayscale, 16 kHz audio.  New: color, 32 kHz audio.
@@ -38,9 +41,10 @@ pub enum Model {
 /// the processors of the other two: color, 16 kHz audio.  Ata: the
 /// Grandstream adapters on the ADM5120, without a screen or keys: 8 kHz
 /// audio on the VINETIC.  Edge B: the Poly Edge B series on the DSP Group
-/// DVF9918, with a 132x64 monochrome screen.  VVX: the Polycom VVX 300
-/// and 400 series on the Broadcom BCM11186, whose loader is ODP's
-/// `vvx-boot0` and whose identity is the hardware descriptor (`hwDesc`).
+/// DVF9918, with a 132x64 monochrome screen.  VVX: the Polycom VVX 250,
+/// 300 series, 350, 400 series, and 450 on the Broadcom BCM11186, whose
+/// loader is ODP's `vvx-boot0` and whose identity is the hardware
+/// descriptor (`hwDesc`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Family {
     Old,
@@ -60,15 +64,16 @@ pub enum Skin {
     SmallGray,
     /// D70: 320x160 plus the 113x357 side display.
     LargeGray,
-    /// D60, D62, D65: 480x272 color.
+    /// D60, D62, D65: 480x272 color.  The VVX 450: the same, in RGB565,
+    /// with line keys at both sides of the screen.
     Color,
     /// D80: 800x1280 color, upright, with a touchscreen: everything on it
     /// is operated by touching it.
     Touch,
     /// B10, B20, B30: 132x64, one bit a pixel.
     Mono,
-    /// The VVX 400 series (VVX 400, 401, 410, and 411): 320x240 color,
-    /// RGB565.
+    /// The VVX 400 series (VVX 400, 401, 410, and 411), the VVX 250, and
+    /// the VVX 350: 320x240 color, RGB565.
     SmallColor,
 }
 
@@ -115,7 +120,7 @@ impl core::error::Error for UnknownModel {}
 
 impl Model {
     /// Every model: the phones, then the adapters.
-    pub const ALL: [Model; 23] = [
+    pub const ALL: [Model; 26] = [
         Model::D40,
         Model::D45,
         Model::D50,
@@ -127,14 +132,17 @@ impl Model {
         Model::B10,
         Model::B20,
         Model::B30,
+        Model::Vvx250,
         Model::Vvx300,
         Model::Vvx301,
         Model::Vvx310,
         Model::Vvx311,
+        Model::Vvx350,
         Model::Vvx400,
         Model::Vvx401,
         Model::Vvx410,
         Model::Vvx411,
+        Model::Vvx450,
         Model::Ht502,
         Model::Ht503,
         Model::Gxw4004,
@@ -142,7 +150,7 @@ impl Model {
     ];
 
     /// The phones: the Digium models in numeric order, then the Poly ones.
-    pub const PHONES: [Model; 19] = [
+    pub const PHONES: [Model; 22] = [
         Model::D40,
         Model::D45,
         Model::D50,
@@ -154,14 +162,17 @@ impl Model {
         Model::B10,
         Model::B20,
         Model::B30,
+        Model::Vvx250,
         Model::Vvx300,
         Model::Vvx301,
         Model::Vvx310,
         Model::Vvx311,
+        Model::Vvx350,
         Model::Vvx400,
         Model::Vvx401,
         Model::Vvx410,
         Model::Vvx411,
+        Model::Vvx450,
     ];
 
     /// The name as it appears in `digium_board=`, the EFF label, and the
@@ -179,14 +190,17 @@ impl Model {
             Model::B10 => "B10",
             Model::B20 => "B20",
             Model::B30 => "B30",
+            Model::Vvx250 => "VVX250",
             Model::Vvx300 => "VVX300",
             Model::Vvx301 => "VVX301",
             Model::Vvx310 => "VVX310",
             Model::Vvx311 => "VVX311",
+            Model::Vvx350 => "VVX350",
             Model::Vvx400 => "VVX400",
             Model::Vvx401 => "VVX401",
             Model::Vvx410 => "VVX410",
             Model::Vvx411 => "VVX411",
+            Model::Vvx450 => "VVX450",
             Model::Ht502 => "HT502",
             Model::Ht503 => "HT503",
             Model::Gxw4004 => "GXW4004",
@@ -236,25 +250,40 @@ impl Model {
             Model::D80 => Family::Touch,
             Model::Ht502 | Model::Ht503 | Model::Gxw4004 | Model::Gxw4008 => Family::Ata,
             Model::B10 | Model::B20 | Model::B30 => Family::EdgeB,
-            Model::Vvx300
+            Model::Vvx250
+            | Model::Vvx300
             | Model::Vvx301
             | Model::Vvx310
             | Model::Vvx311
+            | Model::Vvx350
             | Model::Vvx400
             | Model::Vvx401
             | Model::Vvx410
-            | Model::Vvx411 => Family::Vvx,
+            | Model::Vvx411
+            | Model::Vvx450 => Family::Vvx,
         }
     }
 
     /// The VVX 300 series: the VVX 300, 301, 310, and 311, with a 208x104
-    /// UC1698 gray panel and six line keys.  The rest of the VVX family is
-    /// the VVX 400 series.
+    /// UC1698 gray panel and six line keys.
     pub const fn vvx300_series(self) -> bool {
         matches!(
             self,
             Model::Vvx300 | Model::Vvx301 | Model::Vvx310 | Model::Vvx311
         )
+    }
+
+    /// The VVX 250, 350, and 450: the VVX 401's board with a Back key, a
+    /// USB host port, and gigabit Ethernet.
+    pub const fn vvx_x50(self) -> bool {
+        matches!(self, Model::Vvx250 | Model::Vvx350 | Model::Vvx450)
+    }
+
+    /// The main panel is mounted a quarter turn from the picture: the VVX
+    /// 250's 240x320 panel shows the [`Model::main_screen`] of 320x240 with
+    /// its left side up.
+    pub const fn main_panel_turned(self) -> bool {
+        matches!(self, Model::Vvx250)
     }
 
     /// The phones' skins; `None` for the adapters, which have no screen.
@@ -267,6 +296,8 @@ impl Model {
             Model::D80 => Some(Skin::Touch),
             Model::B10 | Model::B20 | Model::B30 => Some(Skin::Mono),
             Model::Vvx400 | Model::Vvx401 | Model::Vvx410 | Model::Vvx411 => Some(Skin::SmallColor),
+            Model::Vvx250 | Model::Vvx350 => Some(Skin::SmallColor),
+            Model::Vvx450 => Some(Skin::Color),
             Model::Ht502 | Model::Ht503 | Model::Gxw4004 | Model::Gxw4008 => None,
         }
     }
@@ -288,20 +319,23 @@ impl Model {
             Model::D62 | Model::D65 => Soc::Bcm11188,
             Model::D80 => Soc::Imx6DualLite,
             Model::B10 | Model::B20 | Model::B30 => Soc::Dvf9918,
-            Model::Vvx300
+            Model::Vvx250
+            | Model::Vvx300
             | Model::Vvx301
             | Model::Vvx310
             | Model::Vvx311
+            | Model::Vvx350
             | Model::Vvx400
             | Model::Vvx401
             | Model::Vvx410
-            | Model::Vvx411 => Soc::Bcm11186,
+            | Model::Vvx411
+            | Model::Vvx450 => Soc::Bcm11186,
             Model::Ht502 | Model::Ht503 | Model::Gxw4004 | Model::Gxw4008 => Soc::Adm5120,
         }
     }
 
-    /// True for a color panel (XRGB8888, or RGB565 on the VVX 400
-    /// series); false for gray (R8) and one bit a pixel.
+    /// True for a color panel (XRGB8888, or RGB565 on the VVX); false for
+    /// gray (R8) and one bit a pixel.
     pub const fn is_color(self) -> bool {
         matches!(
             self.skin(),
@@ -363,7 +397,9 @@ impl Model {
     }
 
     /// Number of line keys beside the screen.  The D80 and the adapters
-    /// have none.  The VVX 400 series has six on each side of the screen.
+    /// have none.  The VVX 400 series and the VVX 450 have six on each side
+    /// of the screen, and the VVX 250 and 350 have theirs left of the
+    /// screen.
     pub const fn line_keys(self) -> u8 {
         match self {
             Model::D40 | Model::D45 | Model::D60 | Model::D62 | Model::B10 | Model::B20 => 2,
@@ -371,6 +407,9 @@ impl Model {
             Model::D65 | Model::D70 => 6,
             Model::Vvx300 | Model::Vvx301 | Model::Vvx310 | Model::Vvx311 => 6,
             Model::Vvx400 | Model::Vvx401 | Model::Vvx410 | Model::Vvx411 => 12,
+            Model::Vvx250 => 4,
+            Model::Vvx350 => 6,
+            Model::Vvx450 => 12,
             Model::D80 | Model::Ht502 | Model::Ht503 | Model::Gxw4004 | Model::Gxw4008 => 0,
         }
     }
@@ -457,6 +496,9 @@ impl Model {
             Model::D70 => 6,
             Model::Vvx300 | Model::Vvx301 | Model::Vvx310 | Model::Vvx311 => 6,
             Model::Vvx400 | Model::Vvx401 | Model::Vvx410 | Model::Vvx411 => 12,
+            Model::Vvx250 => 4,
+            Model::Vvx350 => 6,
+            Model::Vvx450 => 12,
             // The D6x table lists six; a D60 has fewer fitted.
             Model::D60 | Model::D62 | Model::D65 => 6,
             // The D80 has no line keys, so no line lamps.  Its lamps are a
@@ -476,11 +518,12 @@ impl Model {
         matches!(self, Model::D50 | Model::D70)
     }
 
-    /// The X key ([`crate::Key::Cancel`]).  The VVX series has none, nor a
-    /// Redial, Conference, or Info key: Back on a softkey is the way out
-    /// wherever the X key would be.
+    /// The X key ([`crate::Key::Cancel`]): on the VVX 250, 350, and 450,
+    /// the Back key.  The rest of the VVX series has none, nor does any
+    /// VVX have a Redial, Conference, or Info key: Back on a softkey is the
+    /// way out wherever the X key would be.
     pub const fn has_cancel_key(self) -> bool {
-        !matches!(self.family(), Family::Vvx | Family::Touch | Family::Ata)
+        self.vvx_x50() || !matches!(self.family(), Family::Vvx | Family::Touch | Family::Ata)
     }
 
     pub const fn gigabit(self) -> bool {
@@ -499,6 +542,9 @@ impl Model {
                 | Model::Vvx311
                 | Model::Vvx410
                 | Model::Vvx411
+                | Model::Vvx250
+                | Model::Vvx350
+                | Model::Vvx450
         )
     }
 
@@ -510,11 +556,11 @@ impl Model {
     }
 
     /// Wi-Fi through the kernel's driver: the D80's, built in, and on the
-    /// VVX 401 and 411, an RTL8821AU adapter on the USB port.
+    /// VVX 250, 350, 401, 411, and 450, an RTL8821AU adapter on a USB port.
     pub const fn wifi(self) -> bool {
         // The D80: an AP6212.  The D65's BCM43341 is out of reach: the
         // BCM11188 has no working SDIO controller.
-        matches!(self, Model::D80 | Model::Vvx401 | Model::Vvx411)
+        self.vvx_x50() || matches!(self, Model::D80 | Model::Vvx401 | Model::Vvx411)
     }
 
     /// An EHS headset adapter on a serial port (`/dev/ttyAMA0` on the VVX
@@ -590,6 +636,7 @@ impl Model {
             | Model::Vvx401
             | Model::Vvx410
             | Model::Vvx411 => 256,
+            Model::Vvx250 | Model::Vvx350 | Model::Vvx450 => 256,
             // The D80: two 4 Gbit DDR3 packages on its board, and stock
             // U-Boot reports `DRAM: 1 GB`.
             Model::D80 => 1024,

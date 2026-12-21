@@ -71,7 +71,11 @@ pub fn model() -> PhoneModel
 ```
 
 ```rust
-pub enum PhoneModel { D40, D45, D50, D60, D62, D65, D70, D80 }
+pub enum PhoneModel {
+    D40, D45, D50, D60, D62, D65, D70, D80, B10, B20, B30,
+    Vvx300, Vvx310, Vvx400, Vvx410, Vvx301, Vvx311, Vvx401, Vvx411,
+    Vvx101, Vvx150, Vvx201, Vvx250, Vvx350, Vvx450,
+}
 ```
 
 ## `firmware_version`

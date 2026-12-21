@@ -20,7 +20,8 @@ interface types {
   /// The kinds of screen.  `touch` is the touchscreen of a phone that
   /// has no keys (the D80): the user touches what is on the screen.
   /// `mono` is the B10's, B20's, and B30's 132x64 screen, black and white.
-  /// `small-color` is the VVX 400 series' 320x240 color screen.
+  /// `small-color` is the 320x240 color screen of the VVX 250, 350, and
+  /// 400 series.  The VVX 450's 480x272 screen is `color`.
   enum skin { small-gray, large-gray, color, touch, mono, small-color }
 
   record size { width: u16, height: u16 }
@@ -145,6 +146,7 @@ interface types {
   enum phone-model {
     d40, d45, d50, d60, d62, d65, d70, d80, b10, b20, b30,
     vvx300, vvx310, vvx400, vvx410, vvx301, vvx311, vvx401, vvx411,
+    vvx101, vvx150, vvx201, vvx250, vvx350, vvx450,
   }
 
   record softkey {

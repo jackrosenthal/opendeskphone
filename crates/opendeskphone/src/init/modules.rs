@@ -78,8 +78,8 @@ const TOUCH_BLUETOOTH: &[&str] = &["rfcomm", "hci_uart"];
 /// `brcmfmac` is still loading the chip's firmware.
 const TOUCH_WIFI: &[&str] = &["brcmfmac-cyw"];
 
-/// The drivers of what plugs into the VVX 401's and 411's USB port: an
-/// RTL8821AU Wi-Fi adapter, and USB audio.  A device binds to its driver
+/// The drivers of what plugs into the USB ports of the VVX 250, 350, 401,
+/// 411, and 450: an RTL8821AU Wi-Fi adapter, and USB audio.  A device binds to its driver
 /// whenever the device is plugged in.
 const VVX_USB: &[&str] = &["rtw88_8821au", "snd-usb-audio"];
 
@@ -279,8 +279,8 @@ pub fn modprobe(index: &Index, name: &str, params: &str) -> io::Result<Vec<Strin
 }
 
 /// Modules one model needs beyond its family's list: Bluetooth on the D65,
-/// Bluetooth and Wi-Fi on the D80, and the USB port's drivers on the VVX
-/// 401 and 411.
+/// Bluetooth and Wi-Fi on the D80, and the USB ports' drivers on the VVX
+/// 250, 350, 401, 411, and 450.
 pub fn model_list(model: Model) -> Vec<String> {
     match model {
         Model::D65 => opendeskphone_bt::KERNEL_MODULES
@@ -292,7 +292,9 @@ pub fn model_list(model: Model) -> Vec<String> {
             .chain(TOUCH_WIFI)
             .map(|s| s.to_string())
             .collect(),
-        Model::Vvx401 | Model::Vvx411 => VVX_USB.iter().map(|s| s.to_string()).collect(),
+        Model::Vvx250 | Model::Vvx350 | Model::Vvx401 | Model::Vvx411 | Model::Vvx450 => {
+            VVX_USB.iter().map(|s| s.to_string()).collect()
+        }
         _ => Vec::new(),
     }
 }

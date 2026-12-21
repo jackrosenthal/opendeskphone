@@ -16,7 +16,7 @@ pub enum PixelFormat {
     /// `XR24`).  Color models.
     Xrgb8888,
     /// 16 bits per pixel, a little-endian `u16` of 5 bits red (the top), 6
-    /// green, and 5 blue (DRM `RG16`).  The VVX 400 series.
+    /// green, and 5 blue (DRM `RG16`).  The VVX color models.
     Rgb565,
     /// 8 bits per pixel gray, 0 = black, 255 = white (DRM `R8  `).  The
     /// drivers use the top bits: two on the D40, D45, D50, and D70 (four
@@ -233,7 +233,10 @@ const fn backlight_table(model: Model, screen: Screen) -> [u8; 11] {
             | Model::Vvx400
             | Model::Vvx401
             | Model::Vvx410
-            | Model::Vvx411,
+            | Model::Vvx411
+            | Model::Vvx250
+            | Model::Vvx350
+            | Model::Vvx450,
             _,
         ) => [0, 3, 6, 10, 13, 16, 19, 22, 26, 29, 32],
         // No backlight.

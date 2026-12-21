@@ -255,14 +255,17 @@ impl Look {
             },
             touch: !m.keys,
             start_hint: match config::model() {
-                PhoneModel::Vvx300
+                PhoneModel::Vvx250
+                | PhoneModel::Vvx300
                 | PhoneModel::Vvx301
                 | PhoneModel::Vvx310
                 | PhoneModel::Vvx311
+                | PhoneModel::Vvx350
                 | PhoneModel::Vvx400
                 | PhoneModel::Vvx401
                 | PhoneModel::Vvx410
-                | PhoneModel::Vvx411 => HOME_START_HINT,
+                | PhoneModel::Vvx411
+                | PhoneModel::Vvx450 => HOME_START_HINT,
                 _ => START_HINT,
             },
             pipe,
