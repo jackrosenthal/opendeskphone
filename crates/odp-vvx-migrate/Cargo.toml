@@ -8,6 +8,39 @@ authors.workspace = true
 publish = false
 build = "build.rs"
 
+[features]
+default = ["tool"]
+# `odp-vvx-migrate`, the program that runs on the phone.  The installer
+# takes the library alone.
+tool = [
+    "dep:clap",
+    "dep:libc",
+    "dep:opendeskphone-hal",
+    "dep:odp-boot-slots",
+    "dep:sha2",
+    "dep:tar",
+    "dep:ureq",
+]
+
+[[bin]]
+name = "odp-vvx-migrate"
+path = "src/tool/main.rs"
+required-features = ["tool"]
+
 [dependencies]
+hex.workspace = true
 object = { version = "0.41", default-features = false, features = ["read_core", "elf", "std"] }
 odp-vvx-boot = { path = "../../boot/vvx-boot", features = ["std"] }
+
+clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context"], optional = true }
+libc = { workspace = true, optional = true }
+odp-boot-slots = { path = "../../boot/slots", features = ["std"], optional = true }
+opendeskphone-hal = { path = "../opendeskphone-hal", optional = true }
+sha2 = { workspace = true, optional = true }
+tar = { version = "0.4", default-features = false, optional = true }
+ureq = { version = "3", default-features = false, optional = true }
+
+[dev-dependencies]
+object = { version = "0.41", default-features = false, features = ["write_core", "elf"] }
+odp-boot-slots = { path = "../../boot/slots", features = ["std"] }
+opendeskphone-hal = { path = "../opendeskphone-hal", features = ["memnand"] }

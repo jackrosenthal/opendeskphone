@@ -4,6 +4,9 @@
 //! the toolchain's `rust-lld`).  Without Clang, the program is built without
 //! the module (`cfg(odp_vvx_no_ramboot)`) and refuses to migrate.
 //!
+//! Only the feature `tool` builds the module.  The library alone, which the
+//! installer takes, builds without it, and needs no Clang.
+//!
 //! The same build by hand, from `ramboot/`:
 //!
 //! ```sh
@@ -50,6 +53,12 @@ fn main() {
     println!("cargo:rustc-check-cfg=cfg(odp_vvx_no_ramboot)");
     for var in ["ODP_VVX_RAMBOOT", "CLANG", "LD_LLD"] {
         println!("cargo:rerun-if-env-changed={var}");
+    }
+
+    if env::var_os("CARGO_FEATURE_TOOL").is_none() {
+        println!("cargo:rustc-cfg=odp_vvx_no_ramboot");
+        std::fs::write(&module, b"").unwrap();
+        return;
     }
 
     if let Some(path) = env::var_os("ODP_VVX_RAMBOOT") {
