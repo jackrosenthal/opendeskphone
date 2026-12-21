@@ -1574,6 +1574,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "odp-smol-bcmring"
+version = "0.0.0"
+dependencies = [
+ "critical-section",
+]
+
+[[package]]
 name = "odp-smol-dvf99"
 version = "0.0.0"
 dependencies = [

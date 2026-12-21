@@ -6,7 +6,7 @@
 # workspace; the board build scripts pass it on as ODP_SMOL_VERSION.
 [workspace]
 resolver = "3"
-members = ["chips/adm5120", "chips/dvf99", "boards/ht5xx"]
+members = ["chips/adm5120", "chips/bcmring", "chips/dvf99", "boards/ht5xx"]
 
 [workspace.package]
 edition = "2024"

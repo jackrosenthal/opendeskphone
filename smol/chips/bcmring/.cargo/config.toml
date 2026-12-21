@@ -1,0 +1,10 @@
+# The builtin armv6-none-eabi target for the ARM1176JZ-S, whose VFP is
+# unknown, without compare-and-swap, as on the DVF99: odp-boot0's state
+# needs only word loads and stores.
+[build]
+target = "armv6-bcmring-none-eabi.json"
+
+[unstable]
+build-std = ["core"]
+build-std-features = ["compiler-builtins-mem"]
+json-target-spec = true
