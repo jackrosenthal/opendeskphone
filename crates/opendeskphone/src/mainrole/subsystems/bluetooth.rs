@@ -467,12 +467,12 @@ pub fn start(ctx: &Context, audio: AudioService) {
         // A device that needs a PIN gets the question on the phone's screen.
         default_pin: None,
         // The D80's voice goes from the controller to its voice processor,
-        // which takes it narrow-band or wide-band; the D65's goes to the
-        // SoC at 8 kHz.
-        sco_pcm_params: if ctx.model == crate::model::Model::D80 {
-            opendeskphone_bt::SCO_PCM_PARAMS_D80
-        } else {
-            opendeskphone_bt::SCO_PCM_PARAMS_D65
+        // which takes it narrow-band or wide-band; the D65's and the VVX
+        // 600's go to the SoC at 8 kHz.  The VVX 600's controller is TI's.
+        sco_pcm_params: match ctx.model {
+            crate::model::Model::D80 => Some(opendeskphone_bt::SCO_PCM_PARAMS_D80),
+            crate::model::Model::Vvx600 => None,
+            _ => Some(opendeskphone_bt::SCO_PCM_PARAMS_D65),
         },
         wideband: ctx.model == crate::model::Model::D80,
     };

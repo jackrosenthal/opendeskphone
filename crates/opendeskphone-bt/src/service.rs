@@ -73,8 +73,10 @@ pub struct Config {
     /// 2.1).  `None` asks through [`Event::PinRequest`].
     pub default_pin: Option<String>,
     /// How the controller's PCM pins carry voice (`Write_SCO_PCM_Int_Param`):
-    /// [`SCO_PCM_PARAMS_D65`] or [`SCO_PCM_PARAMS_D80`].
-    pub sco_pcm_params: [u8; 5],
+    /// [`SCO_PCM_PARAMS_D65`] or [`SCO_PCM_PARAMS_D80`].  `None` for a
+    /// controller that is not Broadcom's (the VVX 600's, from TI), which is
+    /// sent no vendor command.
+    pub sco_pcm_params: Option<[u8; 5]>,
     /// The phone's Bluetooth voice path can be wide-band (the D80's, whose
     /// voice processor takes either rate from the controller): codecs are
     /// negotiated with a headset that negotiates them, and the controller
@@ -573,12 +575,8 @@ impl Service {
         }
         self.powered = powered;
         if powered {
-            if let Some(index) = self.index
-                && let Err(e) = sock::send_hci_command(
-                    index,
-                    HCI_WRITE_SCO_PCM_INT_PARAM,
-                    &self.config.sco_pcm_params,
-                )
+            if let (Some(index), Some(params)) = (self.index, self.config.sco_pcm_params)
+                && let Err(e) = sock::send_hci_command(index, HCI_WRITE_SCO_PCM_INT_PARAM, &params)
             {
                 warn!("setting the controller's PCM parameters: {e}");
             }
@@ -1052,10 +1050,11 @@ impl Service {
     /// controller that never leaves narrow-band keeps what it was given
     /// when it was powered.
     fn prepare_controller(&self, wideband: bool) {
-        let (Some(index), true) = (self.index, self.config.wideband) else {
+        let (Some(index), true, Some(pcm)) =
+            (self.index, self.config.wideband, self.config.sco_pcm_params)
+        else {
             return;
         };
-        let pcm = self.config.sco_pcm_params;
         let commands: [(u16, &[u8]); 4] = [
             (
                 HCI_ENABLE_WBS,

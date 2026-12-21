@@ -83,6 +83,18 @@ const TOUCH_WIFI: &[&str] = &["brcmfmac-cyw"];
 /// device binds to its driver whenever the device is plugged in.
 const VVX_USB: &[&str] = &["rtw88_8821au", "snd-usb-audio"];
 
+/// The VVX 600's Bluetooth: the TI controller on UART B, which `hci_uart`
+/// drives with the TI protocol (and loads its init script,
+/// `ti-connectivity/TIInit_*.bts`), and the sound card of its voice on the
+/// PCM interface.  `modules.dep` names the rest.
+const VVX_BLUETOOTH: &[&str] = &[
+    "rfcomm",
+    "hci_uart",
+    "snd-soc-bt-sco",
+    "snd-soc-simple-card",
+    "snd-soc-bcmring-pcm",
+];
+
 /// Old family only, first, so the SPI display comes up early.
 const OLD_FAMILY_DISPLAY: &[&str] = &["spi-pl022", "lcd", "drm_shmem_helper", "digium-gray-lcd"];
 
@@ -279,8 +291,8 @@ pub fn modprobe(index: &Index, name: &str, params: &str) -> io::Result<Vec<Strin
 }
 
 /// Modules one model needs beyond its family's list: Bluetooth on the D65,
-/// Bluetooth and Wi-Fi on the D80, and the USB ports' drivers on the VVX
-/// 250, 350, 401, 411, 450, 500, and 600.
+/// Bluetooth and Wi-Fi on the D80, the USB ports' drivers on the VVX 250,
+/// 350, 401, 411, 450, 500, and 600, and Bluetooth on the VVX 600.
 pub fn model_list(model: Model) -> Vec<String> {
     match model {
         Model::D65 => opendeskphone_bt::KERNEL_MODULES
@@ -292,13 +304,17 @@ pub fn model_list(model: Model) -> Vec<String> {
             .chain(TOUCH_WIFI)
             .map(|s| s.to_string())
             .collect(),
+        Model::Vvx600 => VVX_USB
+            .iter()
+            .chain(VVX_BLUETOOTH)
+            .map(|s| s.to_string())
+            .collect(),
         Model::Vvx250
         | Model::Vvx350
         | Model::Vvx401
         | Model::Vvx411
         | Model::Vvx450
-        | Model::Vvx500
-        | Model::Vvx600 => VVX_USB.iter().map(|s| s.to_string()).collect(),
+        | Model::Vvx500 => VVX_USB.iter().map(|s| s.to_string()).collect(),
         _ => Vec::new(),
     }
 }

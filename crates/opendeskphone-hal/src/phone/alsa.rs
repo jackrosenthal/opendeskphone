@@ -919,9 +919,9 @@ impl Audio for AlsaAudio {
         if self.one_device {
             return self.open_one_device(PcmDevice::Headset, D80_PATH_BLUETOOTH, wideband, config);
         }
-        let card = find_card_named(crate::BLUETOOTH_CARD).ok_or_else(|| {
-            HalError::Unavailable(format!("no ALSA card named {}", crate::BLUETOOTH_CARD))
-        })?;
+        let name = crate::bluetooth_card(self.model);
+        let card = find_card_named(name)
+            .ok_or_else(|| HalError::Unavailable(format!("no ALSA card named {name}")))?;
         // The card has one device, number 0 (the number `Speaker` has on
         // the phone's own card), and its own busy flags.
         let device = PcmDevice::Speaker;

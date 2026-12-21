@@ -133,8 +133,14 @@ pub trait Mixer: Send {
     }
 }
 
-/// Name of the ALSA card that carries Bluetooth headset audio (D65).
-pub const BLUETOOTH_CARD: &str = "Digium Bluetooth";
+/// Name of the ALSA card that carries Bluetooth headset audio: the D65's,
+/// or the VVX 600's.
+pub const fn bluetooth_card(model: Model) -> &'static str {
+    match model.family() {
+        opendeskphone_state::Family::Vvx => "VVX Bluetooth",
+        _ => "Digium Bluetooth",
+    }
+}
 /// Sample rate of the Bluetooth voice device.
 pub const BLUETOOTH_RATE: u32 = 8000;
 
@@ -146,7 +152,7 @@ pub trait Audio: Send {
     /// conflicting device is open.
     fn open(&mut self, device: PcmDevice, config: PcmConfig) -> Result<Box<dyn Pcm>>;
     /// Opens the Bluetooth headset's voice device: the card named
-    /// [`BLUETOOTH_CARD`] (D65), mono, 16-bit, at [`BLUETOOTH_RATE`].  It
+    /// [`bluetooth_card`] (D65, VVX 600), mono, 16-bit, at [`BLUETOOTH_RATE`].  It
     /// carries the headset's microphone and earpiece while the Bluetooth
     /// voice link is up.  Other models and backends have none.
     ///

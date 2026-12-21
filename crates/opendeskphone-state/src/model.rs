@@ -626,8 +626,8 @@ impl Model {
     pub const fn bluetooth(self) -> bool {
         // The D80: an AP6212 Wi-Fi and Bluetooth module is on its board
         // (HCI on UART4), and on the hardware a scan with it finds
-        // devices.
-        matches!(self, Model::D65 | Model::D80)
+        // devices.  The VVX 600: a TI controller on UART B.
+        matches!(self, Model::D65 | Model::D80 | Model::Vvx600)
     }
 
     /// Wi-Fi through the kernel's driver: the D80's, built in, and on the
