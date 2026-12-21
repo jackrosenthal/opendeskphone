@@ -20,12 +20,6 @@ opendeskphone-image edge-b loader ../target/armv5te-dvf99-none-eabi/release/odp-
 
 `nix build .#boot0-edge-b` builds both the ELF and `edge-b-boot0.bin`.
 
-`edge-b-boot0.bin` has the same bytes from any checkout path, from Cargo or Nix, with the toolchain that `rust-toolchain.toml` pins.  The image of each release:
-
-| `odp.loader` | Bytes | `edge-b-boot0.bin` SHA-256 |
-| --- | --- | --- |
-| 3.4.3 | 40,088 | `76647c45246e5e15b0c2f8f7998f3d91bc4985d2e3496c608e331907826efb0f` |
-
 The same image runs from RAM: load the image to 0xC8400000 and jump to its first byte with the MMU off, as the preloader does.  Stock U-Boot can start the image this way; `edge-b-boot0` cannot, since `edge-b-boot0` runs at 0xC8400000 and runs standalone images only from the image buffer.
 
 The loader's drivers are `odp-smol-dvf99` (`smol/chips/dvf99`), whose crate documentation gives the state that the drivers expect at entry and the order to start them in.  The crate's host tests, among them a trace of the register writes up to the banner, run from `smol/`:
