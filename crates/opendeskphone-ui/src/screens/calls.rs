@@ -1191,7 +1191,11 @@ impl Screen for CallScreen {
             }
             CallState::Active => vec![
                 soft(9, tr::CONFERENCE),
-                soft(0, ""),
+                if cx.cfg.park {
+                    soft(11, tr::PARK)
+                } else {
+                    soft(0, "")
+                },
                 soft(0, ""),
                 soft(10, tr::END_CALL),
             ],

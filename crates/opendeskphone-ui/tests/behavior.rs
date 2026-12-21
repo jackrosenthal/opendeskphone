@@ -561,6 +561,22 @@ fn active_call_keys() {
 }
 
 #[test]
+fn park_is_a_softkey_on_a_phone_with_a_parking_extension() {
+    let mut r = Rig::new(Model::D50);
+    let id = r.add_call(CallState::Active);
+    r.tap(Key::Soft(2));
+    assert!(r.call_cmds().is_empty());
+    r.ui.handle().set_config(UiConfig {
+        backlight_timeout_secs: 0,
+        park: true,
+        ..Default::default()
+    });
+    r.ui.pump();
+    r.tap(Key::Soft(2));
+    assert_eq!(r.call_cmds(), vec![Command::Park { call: id }]);
+}
+
+#[test]
 fn idle_softkeys_follow_the_configuration() {
     use opendeskphone_ui::IdleSoftkey;
     let mut r = Rig::new(Model::D40);
