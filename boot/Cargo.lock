@@ -559,6 +559,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "object"
+version = "0.41.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "61d294bc254b94d6535104c15fed6c315463ff2fd097f2c8ee4786c70431001b"
+dependencies = [
+ "memchr",
+]
+
+[[package]]
 name = "odp-boot-slots"
 version = "3.4.4"
 dependencies = [
@@ -628,6 +637,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "odp-smol-bcmring"
+version = "0.0.0"
+dependencies = [
+ "critical-section",
+]
+
+[[package]]
 name = "odp-smol-dvf99"
 version = "0.0.0"
 dependencies = [
@@ -641,6 +657,25 @@ dependencies = [
  "crc",
  "embedded-storage",
  "embedded-storage-async",
+]
+
+[[package]]
+name = "odp-vvx-boot"
+version = "3.4.4"
+dependencies = [
+ "object",
+ "odp-boot-slots",
+]
+
+[[package]]
+name = "odp-vvx-boot0"
+version = "0.0.0"
+dependencies = [
+ "odp-boot-slots",
+ "odp-boot0",
+ "odp-smol-bcmring",
+ "odp-vvx-boot",
+ "toml",
 ]
 
 [[package]]

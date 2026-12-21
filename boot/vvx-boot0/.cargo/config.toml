@@ -1,0 +1,10 @@
+[build]
+target = "../../smol/chips/bcmring/armv6-bcmring-none-eabi.json"
+
+[unstable]
+build-std = ["core"]
+build-std-features = ["compiler-builtins-mem"]
+json-target-spec = true
+
+[profile.release]
+trim-paths = "all"

@@ -1,0 +1,44 @@
+[package]
+name = "odp-vvx-boot0"
+description = "Open Desk Phone: the Polycom VVX series' loader, which stock BootL1 starts from NAND"
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[features]
+# The model to build for, which sets the flash layout and the keypad.
+vvx300 = []
+vvx301 = []
+vvx310 = []
+vvx311 = []
+vvx400 = []
+vvx401 = []
+vvx410 = []
+vvx411 = []
+vvx101 = []
+vvx150 = []
+vvx201 = []
+vvx250 = []
+vvx350 = []
+vvx450 = []
+vvx500 = []
+vvx600 = []
+
+[[bin]]
+name = "odp-vvx-boot0"
+bench = false
+
+[dependencies]
+odp-boot0 = { path = "../boot0" }
+odp-boot-slots = { path = "../slots" }
+odp-vvx-boot = { path = "../vvx-boot" }
+
+[target.'cfg(target_os = "none")'.dependencies]
+odp-smol-bcmring = { path = "../../smol/chips/bcmring" }
+
+[dev-dependencies]
+odp-vvx-boot = { path = "../vvx-boot", features = ["std"] }
+
+[build-dependencies]
+toml = { version = "1.2", default-features = false, features = ["std", "parse", "serde"] }
