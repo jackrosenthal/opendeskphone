@@ -32,13 +32,17 @@ impl PcmDevice {
         }
     }
     /// Devices that cannot be open together: on the Edge B the speaker and
-    /// the handset, which share a microphone input; elsewhere the speaker
-    /// and the headset, which share an APM channel.
+    /// the handset, which share a microphone input; on the VVX the handset
+    /// and the headset, and elsewhere the speaker and the headset, which
+    /// share an APM channel.
     pub const fn conflicts_with(self, other: PcmDevice, model: Model) -> bool {
         use PcmDevice::*;
         match model.family() {
             opendeskphone_state::Family::EdgeB => {
                 matches!((self, other), (Speaker, Handset) | (Handset, Speaker))
+            }
+            opendeskphone_state::Family::Vvx => {
+                matches!((self, other), (Handset, Headset) | (Headset, Handset))
             }
             _ => matches!((self, other), (Speaker, Headset) | (Headset, Speaker)),
         }
@@ -179,6 +183,11 @@ pub struct BoardGains {
 }
 
 /// The board-table gains for a model and device.
+///
+/// The VVX's are the stock phone application's defaults, which set the
+/// microphone's gain again when a path opens (to +27 dB from +18 for the
+/// speakerphone, to +28 from +31 for the handset and the headset): these
+/// are the gains a path opens with.
 pub fn board_gains(model: Model, device: PcmDevice) -> BoardGains {
     let new = matches!(model.family(), opendeskphone_state::Family::New);
     let g = |channel, port_b, mic_db, out_db, playback_digital_db, sidetone_db| BoardGains {
@@ -189,6 +198,12 @@ pub fn board_gains(model: Model, device: PcmDevice) -> BoardGains {
         playback_digital_db,
         sidetone_db,
     };
+    if let opendeskphone_state::Family::Vvx = model.family() {
+        return match device {
+            PcmDevice::Speaker => g(0, false, 27, -6, 0, None),
+            PcmDevice::Handset | PcmDevice::Headset => g(1, false, 28, -3, 0, Some(-18)),
+        };
+    }
     match (device, new) {
         (PcmDevice::Handset, false) => g(0, false, 26, -3, 0, Some(-25)),
         (PcmDevice::Handset, true) => g(0, false, 21, -9, 0, Some(-22)),
@@ -265,5 +280,14 @@ mod tests {
         assert!(Speaker.conflicts_with(Headset, Model::D60));
         assert!(Headset.conflicts_with(Speaker, Model::D40));
         assert!(!Handset.conflicts_with(Speaker, Model::D60));
+    }
+
+    #[test]
+    fn the_handset_shares_the_headset_on_the_vvx() {
+        use PcmDevice::*;
+        assert!(Handset.conflicts_with(Headset, Model::Vvx400));
+        assert!(Headset.conflicts_with(Handset, Model::Vvx410));
+        assert!(!Speaker.conflicts_with(Headset, Model::Vvx400));
+        assert!(!Speaker.conflicts_with(Handset, Model::Vvx300));
     }
 }

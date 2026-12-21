@@ -13,6 +13,10 @@
 //!
 //! The Edge B's card, "Poly Edge B", has the three devices, and its codec's
 //! controls route each device's microphone and outputs ([`edge_b_route`]).
+//!
+//! The VVX's card, "Polycom VVX", has the three devices too, with the
+//! speakerphone on APM channel 0 and the handset and the headset sharing
+//! channel 1.
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on ARM, i64 on the host
 
@@ -787,12 +791,11 @@ fn edge_b_route(device: PcmDevice) -> EdgeBRoute {
 
 impl AlsaAudio {
     pub fn open(model: Model) -> Result<AlsaAudio> {
-        let edge_b = model.family() == opendeskphone_state::Family::EdgeB;
         Ok(AlsaAudio {
-            card: find_card(if edge_b {
-                "Poly Edge B"
-            } else {
-                "Digium Phone"
+            card: find_card(match model.family() {
+                opendeskphone_state::Family::EdgeB => "Poly Edge B",
+                opendeskphone_state::Family::Vvx => "Polycom VVX",
+                _ => "Digium Phone",
             })?,
             rate: model.audio_rate(),
             open_set: Default::default(),

@@ -1348,6 +1348,23 @@ mod tests {
         assert_eq!(out_volume_value(-21), 0);
     }
 
+    /// The VVX: the speakerphone on channel 0 and the handset and the
+    /// headset on channel 1, each on port A.
+    #[test]
+    fn vvx_gains_through_sim_mixer() {
+        let mut hal = Hal::sim(Model::Vvx400);
+        let mut mixer = hal.audio.mixer().unwrap();
+        apply_board_gains(mixer.as_mut(), Model::Vvx400, PcmDevice::Speaker, 0).unwrap();
+        assert_eq!(mixer.get("CH0 Mic Capture Volume").unwrap(), vec![27]);
+        assert_eq!(mixer.get("CH0 Out A Playback Volume").unwrap(), vec![5]); // -6 dB
+        assert_eq!(mixer.get("CH0 Sidetone Switch").unwrap(), vec![0]);
+        apply_board_gains(mixer.as_mut(), Model::Vvx400, PcmDevice::Headset, 0).unwrap();
+        assert_eq!(mixer.get("CH1 Mic Capture Volume").unwrap(), vec![28]);
+        assert_eq!(mixer.get("CH1 Out A Playback Volume").unwrap(), vec![6]); // -3 dB
+        assert_eq!(mixer.get("CH1 Sidetone Volume").unwrap(), vec![32]); // -18 dB
+        assert_eq!(mixer.get("CH1 Sidetone Switch").unwrap(), vec![1]);
+    }
+
     #[test]
     fn ehs_port() {
         let mut hal = Hal::sim(Model::D60);
