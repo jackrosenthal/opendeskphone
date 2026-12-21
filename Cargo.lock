@@ -4425,6 +4425,7 @@ dependencies = [
  "md-5",
  "odp-boot-slots",
  "odp-edge-b-boot",
+ "odp-vvx-boot",
  "opendeskphone-ctrl",
  "opendeskphone-hal",
  "opendeskphone-ota",

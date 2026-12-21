@@ -1,6 +1,6 @@
 [package]
 name = "opendeskphone-update"
-description = "Open Desk Phone: on-device firmware updater (EFF/OTA to the spare bank, ctrl record, trial boot; OTA packages to an Edge B slot)"
+description = "Open Desk Phone: on-device firmware updater (EFF/OTA to the spare bank, ctrl record, trial boot; OTA packages to an Edge B or VVX slot)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -20,6 +20,7 @@ opendeskphone-recovery = { path = "../opendeskphone-recovery", optional = true }
 eff = { path = "../eff" }
 odp-boot-slots = { path = "../../boot/slots", features = ["std"] }
 odp-edge-b-boot = { path = "../../boot/edge-b-boot", features = ["std"] }
+odp-vvx-boot = { path = "../../boot/vvx-boot", features = ["std"] }
 opendeskphone-ctrl = { path = "../opendeskphone-ctrl" }
 opendeskphone-hal = { path = "../opendeskphone-hal" }
 opendeskphone-ota = { path = "../opendeskphone-ota" }

@@ -258,6 +258,8 @@ pub struct Updater<'a> {
     family: Option<SlotFamily>,
     /// Set on a slot family whose loader started the kernel.
     running: Option<Running>,
+    /// The model's name, as packages name it.
+    name: &'static str,
     loader_host: Option<Box<dyn slots::LoaderHost + 'a>>,
     stock: edge_b::StockSystem,
     #[cfg(feature = "d80")]
@@ -283,6 +285,7 @@ impl<'a> Updater<'a> {
             },
             family: SlotFamily::of(model),
             running: SlotFamily::of(model).and_then(|_| Running::from_cmdline(cmdline)),
+            name: model.name(),
             loader_host: None,
             stock: edge_b::StockSystem::default(),
             #[cfg(feature = "d80")]
@@ -329,6 +332,16 @@ impl<'a> Updater<'a> {
         self
     }
 
+    /// A phone of slot family `family` whose model packages name `name`,
+    /// for models the state crate does not have yet.
+    #[cfg(test)]
+    pub(crate) fn family(mut self, family: SlotFamily, name: &'static str) -> Self {
+        self.family = Some(family);
+        self.running = Running::from_cmdline(&self.cmdline);
+        self.name = name;
+        self
+    }
+
     #[cfg(test)]
     pub(crate) fn stock_system(mut self, stock: edge_b::StockSystem) -> Self {
         self.stock = stock;
@@ -369,6 +382,7 @@ impl<'a> Updater<'a> {
                     "the kernel command line has no odp.boot=: {} did not start this kernel",
                     match family {
                         SlotFamily::EdgeB => "edge-b-boot0",
+                        SlotFamily::Vvx => "vvx-boot0",
                     }
                 )));
             }
@@ -629,6 +643,16 @@ impl<'a> Updater<'a> {
                 self.loader_host.as_deref_mut(),
                 &mut |p| reporter.phase(p),
             )?,
+            SlotFamily::Vvx => crate::vvx::stage(
+                &mut *self.mtd,
+                &running,
+                self.name,
+                reader,
+                pass,
+                &self.options,
+                self.loader_host.as_deref_mut(),
+                &mut |p| reporter.phase(p),
+            )?,
         };
         self.note_staged(&staged);
         Ok(staged)
@@ -657,6 +681,16 @@ impl<'a> Updater<'a> {
                 &staged.target,
                 reverify,
                 &self.stock,
+                self.loader_host.as_deref_mut(),
+                &mut |p| reporter.phase(p),
+            )?,
+            SlotFamily::Vvx => crate::slots::package::commit(
+                crate::vvx::platform(self.name)?,
+                &mut *self.mtd,
+                &running,
+                &staged.version,
+                &staged.target,
+                reverify,
                 self.loader_host.as_deref_mut(),
                 &mut |p| reporter.phase(p),
             )?,

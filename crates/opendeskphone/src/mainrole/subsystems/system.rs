@@ -11,6 +11,7 @@ use opendeskphone_hal::Mtd;
 use opendeskphone_state::{
     Command, CommandError, Domain, Event, Reply, Store, Subsystem, UpdatePhase,
 };
+use opendeskphone_update::slots::{self, SlotFamily};
 use opendeskphone_update::{Bank, Fault, UpdateError, Updater, edge_b, trial};
 
 use super::SharedConfig;
@@ -121,23 +122,26 @@ pub fn start(ctx: &Context, parts: Parts) {
     // Seed the update state: running bank and trial status.
     if let Some(mtd) = mtd {
         let cmdline = cmdline();
-        let running = edge_b::running(state_model(ctx.model), &cmdline);
+        let model = state_model(ctx.model);
+        let running = slots::running(model, &cmdline);
         if let Ok(mut m) = mtd.lock() {
             match &running {
                 Some(running) => {
                     // Before any other write of mtd0.
-                    let mut host = edge_b::ProcessHost::new(crate::mainrole::feed_watchdog);
-                    match edge_b::repair_mtd0(m.as_mut(), &mut host) {
-                        Ok(edge_b::Repaired::Done(r)) => {
-                            info!("update: finished {r:?} in mtd0, which a restart cut")
+                    if SlotFamily::of(model) == Some(SlotFamily::EdgeB) {
+                        let mut host = slots::ProcessHost::new(crate::mainrole::feed_watchdog);
+                        match edge_b::repair_mtd0(m.as_mut(), &mut host) {
+                            Ok(edge_b::Repaired::Done(r)) => {
+                                info!("update: finished {r:?} in mtd0, which a restart cut")
+                            }
+                            Ok(_) => {}
+                            Err(e) => error!("update: finishing a cut write of mtd0: {e}"),
                         }
-                        Ok(_) => {}
-                        Err(e) => error!("update: finishing a cut write of mtd0: {e}"),
                     }
-                    edge_b::seed_state(&ctx.store, m.as_mut(), running);
+                    slots::seed_state(&ctx.store, m.as_mut(), running);
                     if running.bootenv_ro {
                         warn!("the loader could not save the boot state; saving it again");
-                        if let Err(e) = edge_b::repair(m.as_mut()) {
+                        if let Err(e) = slots::repair(m.as_mut()) {
                             error!("update: saving the boot state: {e}");
                         }
                     }
@@ -146,7 +150,7 @@ pub fn start(ctx: &Context, parts: Parts) {
             }
         }
         if running.is_some() {
-            match edge_b::loader_log(std::path::Path::new(edge_b::NVMEM_DEVICES)) {
+            match slots::loader_log(std::path::Path::new(slots::NVMEM_DEVICES)) {
                 Some(log) => log.lines().for_each(|l| info!("loader: {}", l.trim_end())),
                 None => warn!("the loader's log is not readable"),
             }
@@ -536,10 +540,10 @@ async fn update_domain(ctx: Context, mtd: Option<SharedMtd>) {
             Command::Rollback => {
                 let result = (|| {
                     let mut m = mtd.lock().map_err(|_| "flash lock poisoned".to_string())?;
-                    if let Some(running) = edge_b::running(state_model(ctx.model), &cmdline()) {
+                    if let Some(running) = slots::running(state_model(ctx.model), &cmdline()) {
                         let _lock = opendeskphone_update::lock::acquire(&ctx.paths.own_dir())
                             .map_err(|e| e.to_string())?;
-                        edge_b::roll_back(m.as_mut(), &running).map_err(|e| e.to_string())?;
+                        slots::roll_back(m.as_mut(), &running).map_err(|e| e.to_string())?;
                         return Ok(());
                     }
                     let parts = m.partitions().map_err(|e| e.to_string())?;
@@ -565,12 +569,12 @@ async fn update_domain(ctx: Context, mtd: Option<SharedMtd>) {
                 }
             }
             Command::RequestRecovery => {
-                let result = match edge_b::Running::from_cmdline(&cmdline()) {
+                let result = match slots::Running::from_cmdline(&cmdline()) {
                     Some(_) => (|| {
                         let mut m = mtd.lock().map_err(|_| "flash lock poisoned".to_string())?;
                         let _lock = opendeskphone_update::lock::acquire(&ctx.paths.own_dir())
                             .map_err(|e| e.to_string())?;
-                        edge_b::request_recovery(m.as_mut()).map_err(|e| e.to_string())
+                        slots::request_recovery(m.as_mut()).map_err(|e| e.to_string())
                     })()
                     .map(|()| Reply::Done)
                     .map_err(CommandError::Failed),
@@ -630,11 +634,12 @@ pub(super) fn install(
         .map(|f| std::io::BufReader::with_capacity(64 * 1024, f))
         .map_err(|e| CommandError::Failed(format!("{path}: {e}")))?;
     // Look at the label first: a stock image is only written when asked for.
-    // An Edge B's stock files start with their magic.
-    if model.family() == opendeskphone_state::Family::EdgeB {
+    // An Edge B's stock files start with their magic; the updater refuses
+    // every stock file of the VVX.
+    if let Some(family) = SlotFamily::of(model) {
         let start = std::io::BufRead::fill_buf(&mut file)
             .map_err(|e| CommandError::Failed(format!("{path}: {e}")))?;
-        if edge_b::is_stock_file(start) && !allow_stock {
+        if family == SlotFamily::EdgeB && edge_b::is_stock_file(start) && !allow_stock {
             return Err(stock_refusal("the file"));
         }
     } else {
@@ -670,16 +675,16 @@ fn update_error(e: UpdateError) -> CommandError {
     }
 }
 
-/// Confirms the trial: on an Edge B, ends the running slot's trial in the
-/// boot state; elsewhere, removes the trial record.
+/// Confirms the trial: on a phone with kernel slots, ends the running
+/// slot's trial in the boot state; elsewhere, removes the trial record.
 fn mark_healthy(ctx: &Context, mtd: Option<&SharedMtd>) -> Result<(), String> {
-    let Some(running) = edge_b::running(state_model(ctx.model), &cmdline()) else {
+    let Some(running) = slots::running(state_model(ctx.model), &cmdline()) else {
         return trial::mark_healthy(&ctx.paths.own_dir(), Some(&ctx.store))
             .map_err(|e| e.to_string());
     };
     let mtd = mtd.ok_or("flash is not available")?;
     let mut m = mtd.lock().map_err(|_| "flash lock poisoned".to_string())?;
-    edge_b::confirm(m.as_mut(), &running).map_err(|e| e.to_string())?;
+    slots::confirm(m.as_mut(), &running).map_err(|e| e.to_string())?;
     ctx.store.update::<opendeskphone_state::Update, _>(|u| {
         if matches!(u.trial, opendeskphone_state::TrialBoot::Pending { .. }) {
             u.trial = opendeskphone_state::TrialBoot::None;
@@ -689,8 +694,8 @@ fn mark_healthy(ctx: &Context, mtd: Option<&SharedMtd>) -> Result<(), String> {
 }
 
 /// Trial confirmation.  The init role also removes a trial record on a
-/// healthy heartbeat, and either may come first; an Edge B's boot state is
-/// the main role's alone to confirm.  Safe mode confirms nothing: it
+/// healthy heartbeat, and either may come first; the boot state of a phone
+/// with kernel slots is the main role's alone to confirm.  Safe mode confirms nothing: it
 /// starts neither the UI nor telephony.
 async fn confirm_trial_when_healthy(ctx: Context, mtd: Option<SharedMtd>) {
     loop {

@@ -146,10 +146,10 @@ pub fn count_boot(own_dir: &Path) -> Option<TrialRecord> {
 ///
 /// The D80 has one installed firmware and no banks: its root file system
 /// partition ([`super::nvdata::D80_ROOT`]) counts as the installed one.  On
-/// an Edge B, the slot the loader booted counts, unless `odp_args` named
-/// another root.
+/// an Edge B or a VVX, the slot the loader booted counts, unless `odp_args`
+/// named another root.
 pub fn root_is_a_bank(cmdline: &str, proc_mtd: &str) -> bool {
-    if let Some(running) = opendeskphone_update::edge_b::Running::from_cmdline(cmdline) {
+    if let Some(running) = opendeskphone_update::slots::Running::from_cmdline(cmdline) {
         let root = cmdline
             .split_ascii_whitespace()
             .filter_map(|w| w.strip_prefix("root="))

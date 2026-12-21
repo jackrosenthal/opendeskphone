@@ -174,6 +174,7 @@ pub(crate) fn stage(
         mtd,
         running,
         model.name(),
+        "",
         reader,
         pass != Pass::Check,
         options,

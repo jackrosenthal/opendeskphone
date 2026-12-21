@@ -5,8 +5,9 @@ use crate::fetch::{Receiver, io_message};
 use crate::firmware::{FirmwareInstaller, ImageChecksum, ImageInfo, InstallError};
 use embedded_io_async::Read;
 use opendeskphone_hal::Mtd;
-use opendeskphone_state::{Command, Family, Model, Store};
-use opendeskphone_update::{UpdateError, Updater, bank, ctrl, edge_b};
+use opendeskphone_state::{Command, Model, Store};
+use opendeskphone_update::slots::{self, SlotFamily};
+use opendeskphone_update::{UpdateError, Updater, bank, ctrl, edge_b, vvx};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -20,9 +21,9 @@ pub fn checksum_of(h: &eff::AppHeader) -> ImageChecksum {
     }
 }
 
-/// An Edge B firmware image in the terms of [`ImageChecksum`]: the first
+/// A slot's firmware image in the terms of [`ImageChecksum`]: the first
 /// four bytes of each component's SHA-256, big-endian, as its CRC.
-fn edge_b_checksum(image: &edge_b::SlotImage) -> Result<ImageChecksum, String> {
+fn slot_checksum(image: &slots::SlotImage) -> Result<ImageChecksum, String> {
     let crc = |sha: &[u8; 32]| u32::from_be_bytes([sha[0], sha[1], sha[2], sha[3]]);
     let size = |n: u64| u32::try_from(n).map_err(|_| format!("an image of {n} bytes"));
     Ok(ImageChecksum {
@@ -50,11 +51,11 @@ fn stock_checksum(file: &edge_b::StockInfo) -> ImageChecksum {
 /// D80's included.
 const PEEK_LEN: usize = 676 + 512;
 
-/// What is read of an Edge B's image: room for a firmware package's
-/// manifest, and a stock firmware file's header.
-const EDGE_B_PEEK_LEN: usize = 4096;
+/// What is read of a slot's image: room for a firmware package's manifest,
+/// and an Edge B stock firmware file's header.
+const SLOT_PEEK_LEN: usize = 4096;
 
-/// Installs through the updater: into the bank or Edge B slot that is not
+/// Installs through the updater: into the bank or slot that is not
 /// running, with a trial boot, or for the recovery: a D80's image, and an
 /// Edge B's stock firmware file, which returns the phone to stock.
 pub struct MtdInstaller {
@@ -64,7 +65,7 @@ pub struct MtdInstaller {
     own_dir: PathBuf,
     store: Store,
     feed_watchdog: fn(),
-    /// The running Edge B slot's image, once read: a slot does not change
+    /// The running slot's image, once read: a slot does not change
     /// while it runs.
     slot_image: tokio::sync::OnceCell<ImageChecksum>,
 }
@@ -125,30 +126,31 @@ impl MtdInstaller {
         Ok(checksum_of(&header))
     }
 
-    /// The running Edge B slot's image.  An Edge B has no `ctrl`, and
-    /// nothing records what a slot holds, so the slot is read and hashed.
+    /// The running slot's image.  A phone with kernel slots has no `ctrl`,
+    /// and nothing records what a slot holds, so the slot is read and
+    /// hashed.
     async fn slot_image(&self) -> Result<ImageChecksum, String> {
-        let running = edge_b::running(self.model, &self.cmdline).ok_or(
+        let running = slots::running(self.model, &self.cmdline).ok_or(
             "the kernel command line has no odp.boot=: the loader did not start this kernel",
         )?;
         let mtd = self.mtd.clone();
         let read = || async move {
             let image = tokio::task::spawn_blocking(move || {
                 let mut mtd = mtd.lock().map_err(|_| "flash lock poisoned".to_string())?;
-                edge_b::running_image(mtd.as_mut(), &running).map_err(|e| e.to_string())
+                slots::running_image(mtd.as_mut(), &running).map_err(|e| e.to_string())
             })
             .await
             .map_err(|e| e.to_string())??;
-            edge_b_checksum(&image)
+            slot_checksum(&image)
         };
         self.slot_image.get_or_try_init(read).await.copied()
     }
 
-    /// What the start of an Edge B firmware package or stock firmware
-    /// file says.
-    fn edge_b_peek(&self, head: &[u8]) -> Result<ImageInfo, String> {
+    /// What the start of a firmware package, or of an Edge B stock
+    /// firmware file, says.
+    fn slot_peek(&self, head: &[u8]) -> Result<ImageInfo, String> {
         let phone = self.model.name();
-        if edge_b::is_stock_file(head) {
+        if SlotFamily::of(self.model) == Some(SlotFamily::EdgeB) && edge_b::is_stock_file(head) {
             let file = edge_b::stock_info(head).map_err(|e| e.to_string())?;
             return Ok(ImageInfo {
                 // A stock file names no model: the updater compares the
@@ -158,7 +160,17 @@ impl MtdInstaller {
                 version: file.version,
             });
         }
-        let p = edge_b::package_info(head).map_err(|e| e.to_string())?;
+        let variant = match SlotFamily::of(self.model) {
+            Some(SlotFamily::Vvx) => {
+                let mut mtd = self
+                    .mtd
+                    .lock()
+                    .map_err(|_| "flash lock poisoned".to_string())?;
+                vvx::variant(mtd.as_mut())
+            }
+            _ => "",
+        };
+        let p = slots::package_info(head, variant).map_err(|e| e.to_string())?;
         Ok(ImageInfo {
             // A package names every model it installs on.
             model: match p.models.iter().any(|m| m == phone) {
@@ -166,22 +178,22 @@ impl MtdInstaller {
                 false => p.models.join(", "),
             },
             version: p.version,
-            sum: edge_b_checksum(&p.image)?,
+            sum: slot_checksum(&p.image)?,
         })
     }
 }
 
 impl FirmwareInstaller for MtdInstaller {
     async fn installed(&self) -> Result<Vec<ImageChecksum>, String> {
-        match self.model.family() {
-            Family::EdgeB => Ok(vec![self.slot_image().await?]),
-            _ => Ok(vec![self.running_image()?]),
+        match SlotFamily::of(self.model) {
+            Some(_) => Ok(vec![self.slot_image().await?]),
+            None => Ok(vec![self.running_image()?]),
         }
     }
 
     async fn peek<R: Read>(&self, image: &mut R) -> Result<ImageInfo, String> {
-        let edge_b = self.model.family() == Family::EdgeB;
-        let mut head = vec![0; if edge_b { EDGE_B_PEEK_LEN } else { PEEK_LEN }];
+        let slotted = SlotFamily::of(self.model).is_some();
+        let mut head = vec![0; if slotted { SLOT_PEEK_LEN } else { PEEK_LEN }];
         let mut len = 0;
         while len < head.len() {
             match image.read(&mut head[len..]).await.map_err(io_message)? {
@@ -189,8 +201,8 @@ impl FirmwareInstaller for MtdInstaller {
                 n => len += n,
             }
         }
-        if edge_b {
-            return self.edge_b_peek(&head[..len]);
+        if slotted {
+            return self.slot_peek(&head[..len]);
         }
         let image = dpma_proto::firmware::Image::read(&head[..len])?;
         Ok(ImageInfo {

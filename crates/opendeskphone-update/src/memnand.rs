@@ -1,6 +1,6 @@
 //! The flash layouts of the tests: small D-series partitions, and the
-//! Edge B's partitions with the device's geometry and a UBI device on `ubi`;
-//! and what the Edge B's tests put in them.
+//! Edge B's and the VVX's partitions with the device's geometry and a UBI
+//! device on `ubi`; and what the Edge B's tests put in them.
 
 use opendeskphone_hal::UbiVolumeInfo;
 pub use opendeskphone_hal::memnand::MemNand;
@@ -73,6 +73,47 @@ fn edge_b_with_ubi(ubi_blocks: u32) -> MemNand {
     MemNand::with_layout(PAGE, BLOCK, &parts, vols)
         .with_oob(OOB as u32, program_oob)
         .with_ubi(UBI.name, leb, EDGE_B_UBI_LEBS)
+}
+
+/// A VVX's partitions from `loader` on, in the layout of the board of
+/// part number `part` revision `revision`, with fewer blocks in each but
+/// `loader`, `factory`, and `bootenv`.  `factory` holds the board's
+/// hardware descriptor, and `ubi` the layout's UBI device, attached.
+pub fn vvx(part: &str, revision: &str) -> MemNand {
+    use odp_vvx_boot::layout::{BLOCK, LOADER, PAGE, UBI_LEB};
+    let l = odp_vvx_boot::hwdesc::board(part, revision)
+        .expect("a VVX board")
+        .layout;
+    let parts = [
+        (LOADER.name, LOADER.size / BLOCK),
+        (l.factory.name, l.factory.size / BLOCK),
+        (l.kernel_a.name, 6),
+        (l.recovery.name, 6),
+        (l.bootenv.name, l.bootenv.size / BLOCK),
+        (l.kernel_b.name, 6),
+        (l.ubi.name, 4),
+    ];
+    let (leb, lebs) = (u64::from(UBI_LEB), u64::from(l.ubi_lebs()));
+    let fixed: u64 = l.volumes().iter().filter_map(|v| v.bytes()).sum();
+    let vols = l
+        .volumes()
+        .iter()
+        .map(|v| UbiVolumeInfo {
+            id: v.id,
+            name: v.name.into(),
+            size: v.bytes().unwrap_or(lebs * leb - fixed),
+            is_static: v.is_static,
+        })
+        .collect();
+    let nand = MemNand::with_layout(PAGE, BLOCK, &parts, vols).with_ubi(l.ubi.name, leb, lebs);
+    // The descriptor's sector, without bad blocks.
+    let at = ((l.hwdesc_sector - l.factory.offset / BLOCK) * BLOCK) as usize;
+    let text = format!("Part number={part};Revision={revision};Region=14;");
+    let mut factory = vec![0xff; at + PAGE as usize];
+    factory[at..at + 6].copy_from_slice(&[0x00, 0x04, 0xf2, 0x01, 0x02, 0x03]);
+    factory[at + 6..at + 6 + text.len()].copy_from_slice(text.as_bytes());
+    nand.load(l.factory.name, &factory);
+    nand
 }
 
 /// Puts `flash` in an Edge B's mtd0, and in the boot state the bad blocks

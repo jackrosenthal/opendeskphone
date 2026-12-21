@@ -104,13 +104,16 @@ struct Plan {
 /// settles the flash ([`Platform::settle`]), which may need `host`.  With
 /// `options.dry_run` too, the root file system and the loader are left
 /// out, and UBI is left alone.  `model` is the phone's model, as packages
-/// name it, which a package must name unless `options.allow_other_model`.
+/// name it, which a package must name unless `options.allow_other_model`,
+/// and `variant` the board's variant, which picks among the images
+/// ([`installs`]).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn read(
     platform: &dyn Platform,
     mtd: &mut dyn Mtd,
     running: &Running,
     model: &'static str,
+    variant: &'static str,
     reader: impl Read,
     write: bool,
     options: &Options,
@@ -123,6 +126,7 @@ pub(crate) fn read(
         running,
         host: host.map(|h| h as &mut dyn LoaderHost),
         model,
+        variant,
         allow_other_model: options.allow_other_model,
         write,
         dry_run: options.dry_run,
@@ -137,6 +141,7 @@ pub(crate) fn read(
         written: Vec::new(),
         loader: None,
         carried: None,
+        skipped: Vec::new(),
     };
     if let Err(e) = opendeskphone_ota::read(reader, &mut install) {
         return Err(install.failure.take().unwrap_or(match e {
@@ -243,8 +248,8 @@ pub(crate) fn verify(
 const CHUNK: usize = 64 * 1024;
 
 /// Reads a firmware package's manifest from `start`, the package's first
-/// bytes.
-pub(crate) fn info(start: &[u8]) -> Result<PackageInfo> {
+/// bytes, for a board of `variant`.
+pub(crate) fn info(start: &[u8], variant: &str) -> Result<PackageInfo> {
     let m = opendeskphone_ota::read_manifest(start).map_err(|e| match e {
         opendeskphone_ota::Error::Io(e) => UpdateError::Io(e),
         opendeskphone_ota::Error::Invalid(m) => UpdateError::Image(m),
@@ -253,6 +258,7 @@ pub(crate) fn info(start: &[u8]) -> Result<PackageInfo> {
         let i = m
             .images
             .iter()
+            .filter(|i| installs(&m, i, variant))
             .find(|i| role(i).is_ok_and(|x| x == r))
             .ok_or_else(|| UpdateError::Image(format!("the package has no {r:?} image")))?;
         let sha256 = i.sha256[..]
@@ -314,7 +320,7 @@ pub(crate) fn slot_image(mtd: &mut dyn Mtd, slot: Slot) -> Result<SlotImage> {
     })
 }
 
-fn plan(m: &Manifest, model: &str, allow_other_model: bool) -> Result<Plan> {
+fn plan(m: &Manifest, model: &str, variant: &str, allow_other_model: bool) -> Result<Plan> {
     let v = m
         .version
         .as_option()
@@ -330,12 +336,17 @@ fn plan(m: &Manifest, model: &str, allow_other_model: bool) -> Result<Plan> {
             phone: model.into(),
         });
     }
-    let roles = m.images.iter().map(role).collect::<Result<Vec<_>>>()?;
+    let images: Vec<_> = m
+        .images
+        .iter()
+        .filter(|i| installs(m, i, variant))
+        .collect();
+    let roles = images.iter().map(|i| role(i)).collect::<Result<Vec<_>>>()?;
     for (i, r) in roles.iter().enumerate() {
         if roles[..i].contains(r) {
             return Err(UpdateError::Image(format!(
                 "{}: a second {r:?} image",
-                m.images[i].entry
+                images[i].entry
             )));
         }
     }
@@ -382,6 +393,23 @@ fn min_loader(m: &Manifest, loader: Option<&Version>) -> Result<()> {
     }
 }
 
+/// Whether `image`, of `m`, installs on a board of `variant`: an image of
+/// a partition for the variant takes the place of the image of the same
+/// partition without a variant, and another variant's image is left out.
+fn installs(m: &Manifest, image: &Image, variant: &str) -> bool {
+    let Some(Target::Partition(p)) = &image.target else {
+        return true;
+    };
+    if !p.variant.is_empty() {
+        return p.variant == variant;
+    }
+    variant.is_empty()
+        || !m.images.iter().any(|i| {
+            matches!(&i.target, Some(Target::Partition(q))
+                if q.name == p.name && q.slotted == p.slotted && q.variant == variant)
+        })
+}
+
 fn role(image: &Image) -> Result<Role> {
     match &image.target {
         Some(Target::Partition(p)) if p.name == "kernel" && p.slotted => Ok(Role::Kernel),
@@ -402,6 +430,7 @@ struct Install<'a, 'p> {
     running: &'a Running,
     host: Option<&'p mut dyn LoaderHost>,
     model: &'static str,
+    variant: &'static str,
     allow_other_model: bool,
     write: bool,
     /// Leave the root file system and UBI alone.
@@ -423,6 +452,8 @@ struct Install<'a, 'p> {
     /// A loader package's loader.
     loader: Option<Vec<u8>>,
     carried: Option<CarriedLoader>,
+    /// The entries of the images for another board variant.
+    skipped: Vec<String>,
 }
 
 impl Install<'_, '_> {
@@ -435,7 +466,13 @@ impl Install<'_, '_> {
     }
 
     fn check(&mut self, m: &Manifest) -> Result<()> {
-        let plan = plan(m, self.model, self.allow_other_model)?;
+        let plan = plan(m, self.model, self.variant, self.allow_other_model)?;
+        self.skipped = m
+            .images
+            .iter()
+            .filter(|i| !installs(m, i, self.variant))
+            .map(|i| i.entry.clone())
+            .collect();
         let layout = self.platform.layout();
         let carried = m
             .images
@@ -478,7 +515,7 @@ impl Install<'_, '_> {
             state = BootState::open(self.mtd)?;
         }
         self.recovery = self.running.confirmed(&state.env());
-        for image in &m.images {
+        for image in m.images.iter().filter(|i| installs(m, i, self.variant)) {
             let (name, size) = (image.entry.as_str(), image.size);
             let room = match role(image)? {
                 Role::Kernel => self
@@ -591,6 +628,10 @@ impl Install<'_, '_> {
         let size = image.size;
         let role = role(image)?;
         if role == Role::MigrationProgram {
+            return Ok(());
+        }
+        if self.skipped.contains(&image.entry) {
+            log::info!("firmware update: {} is for another board", image.entry);
             return Ok(());
         }
         if role == Role::Loader {
@@ -761,6 +802,7 @@ pub(crate) fn stage(
     mtd: &mut dyn Mtd,
     running: &Running,
     model: &'static str,
+    variant: &'static str,
     reader: impl Read,
     write: bool,
     options: &Options,
@@ -768,7 +810,7 @@ pub(crate) fn stage(
     phase: &mut dyn FnMut(UpdatePhase),
 ) -> Result<Staged> {
     let (version, target) = match read(
-        platform, mtd, running, model, reader, write, options, host, phase,
+        platform, mtd, running, model, variant, reader, write, options, host, phase,
     )? {
         Package::Firmware {
             slot,

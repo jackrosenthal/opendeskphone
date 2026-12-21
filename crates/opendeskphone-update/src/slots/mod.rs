@@ -18,6 +18,7 @@ use odp_boot_slots::Env;
 use odp_boot_slots::image::Ram;
 use opendeskphone_hal::Mtd;
 use opendeskphone_state::{Bank, Family, Model};
+use semver::Version;
 
 pub use boot::{Boot, NVMEM_DEVICES, Running, loader_log};
 pub use host::{LoaderHost, ProcessHost};
@@ -44,6 +45,8 @@ pub(crate) enum Pass {
 pub enum SlotFamily {
     /// The Poly Edge B series, under `edge-b-boot0`.
     EdgeB,
+    /// The Polycom VVX series, under `vvx-boot0`.
+    Vvx,
 }
 
 impl SlotFamily {
@@ -54,9 +57,11 @@ impl SlotFamily {
         }
     }
 
-    pub(crate) fn platform(self) -> &'static dyn Platform {
+    /// Where the family's loader starts kernels.
+    fn ram(self) -> &'static Ram {
         match self {
-            SlotFamily::EdgeB => &crate::edge_b::EdgeB,
+            SlotFamily::EdgeB => &crate::edge_b::EdgeB.layout().ram,
+            SlotFamily::Vvx => &odp_vvx_boot::ram::RAM,
         }
     }
 }
@@ -74,7 +79,11 @@ pub fn status(model: Model, mtd: &mut dyn Mtd) -> Result<Status> {
 }
 
 pub(crate) fn family_status(family: SlotFamily, mtd: &mut dyn Mtd) -> Result<Status> {
-    state::status(mtd, &family.platform().layout().ram)
+    let mut st = state::status(mtd, family.ram())?;
+    if family == SlotFamily::Vvx {
+        st.loader = Some(crate::vvx::flash_loader(mtd)?);
+    }
+    Ok(st)
 }
 
 fn no_slots(model: Model) -> Result<SlotFamily> {
@@ -82,10 +91,21 @@ fn no_slots(model: Model) -> Result<SlotFamily> {
         .ok_or_else(|| UpdateError::Refused(format!("the {model} has no kernel slots")))
 }
 
-/// What the manifest at `start`, a firmware package's first bytes, says;
-/// an error unless `start` holds a whole firmware package manifest.
-pub fn package_info(start: &[u8]) -> Result<PackageInfo> {
-    package::info(start)
+/// The loader in flash, on a family with one copy of the loader.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FlashLoader {
+    /// The block that holds the loader.
+    pub block: u32,
+    /// The Open Desk Phone loader's version; `None` for another loader,
+    /// such as stock U-Boot, or a damaged one.
+    pub version: Option<Version>,
+}
+
+/// What the manifest at `start`, a firmware package's first bytes, says
+/// for a board of `variant`, such as [`crate::vvx::variant`]'s; an error
+/// unless `start` holds a whole firmware package manifest.
+pub fn package_info(start: &[u8], variant: &str) -> Result<PackageInfo> {
+    package::info(start, variant)
 }
 
 /// The firmware in the running slot, read from flash; refused unless a

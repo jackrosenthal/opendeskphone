@@ -30,7 +30,7 @@
 //!   row the main role is started in safe mode, except during a trial boot:
 //!   there the full main role is tried until
 //!   [`trial::MAX_TRIAL_CRASHES`] failures roll the phone back.  On an Edge B
-//!   they restart the phone instead, and the loader counts the boot.
+//!   or a VVX they restart the phone instead, and the loader counts the boot.
 //! - No beat from any main-role instance for [`UNHEALTHY_REBOOT_SECS`]: clean
 //!   reboot, since a restart did not help.  Suppressed while
 //!   `/run/opendeskphone/no-reboot` exists, so a serial-console user can keep
@@ -69,7 +69,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use log::{error, info, warn};
-use opendeskphone_update::edge_b::Boot;
+use opendeskphone_update::slots::{self, Boot};
 
 use crate::model;
 use crate::paths::Paths;
@@ -105,7 +105,7 @@ impl Environment {
 enum Trial {
     /// The trial record in nvdata, on the D40 thru D70.
     Record(TrialRecord),
-    /// An Edge B slot on trial, whose boots the loader counts.
+    /// A kernel slot on trial (Edge B, VVX), whose boots the loader counts.
     Loader,
 }
 
@@ -365,11 +365,14 @@ impl Supervisor {
     /// Count this boot against a pending trial and roll back when it has
     /// used up its boots.
     fn begin_trial_accounting(&mut self) {
-        if let Some(m) = self.model.filter(|m| m.family() == model::Family::EdgeB) {
+        if let Some(m) = self
+            .model
+            .filter(|m| slots::SlotFamily::of((*m).into()).is_some())
+        {
             // The loader counted this boot, and rolls back once the trial's
             // boots are used up.
             let cmdline = std::fs::read_to_string("/proc/cmdline").unwrap_or_default();
-            let running = opendeskphone_update::edge_b::running(m.into(), &cmdline);
+            let running = slots::running(m.into(), &cmdline);
             if !self.from_ram
                 && let Some(Boot::Trial(slot)) = running.map(|r| r.boot)
             {
@@ -427,8 +430,8 @@ impl Supervisor {
 
     /// Ask the updater to restore the previous bank, then reboot.  When the
     /// hook is missing or fails, the trial is abandoned so the phone does not
-    /// loop here, and the current bank keeps running.  An Edge B reboots, and
-    /// its loader counts the boot.
+    /// loop here, and the current bank keeps running.  An Edge B or a VVX
+    /// reboots, and its loader counts the boot.
     fn roll_back(&mut self, why: &str) {
         let record = match self.trial.take() {
             None => return,

@@ -6,7 +6,7 @@ use odp_boot_slots::{Env, Loaded, SaveError, Slot, policy, store};
 use opendeskphone_hal::{Mtd, MtdFlash, MtdPartition, read_skip_bad};
 use opendeskphone_state::{Store, TrialBoot, Update};
 
-use super::{BOOTENV, Boot, Running, bank};
+use super::{BOOTENV, Boot, FlashLoader, Running, bank};
 use crate::error::{Result, UpdateError};
 
 pub(crate) struct BootState {
@@ -138,6 +138,8 @@ pub struct Status {
     /// The slot on trial, which stays `None` once the slot is confirmed,
     /// even before the restart.
     pub trial: Option<Slot>,
+    /// `None` on the Edge B, which has two loader copies.
+    pub loader: Option<FlashLoader>,
 }
 
 /// The boot state and slots under a loader that starts kernels in `ram`.
@@ -160,6 +162,7 @@ pub(crate) fn status(mtd: &mut dyn Mtd, ram: &Ram) -> Result<Status> {
             .as_ref()
             .filter(|e| policy::on_trial(e))
             .map(|e| policy::confirmed(e).other()),
+        loader: None,
     })
 }
 

@@ -49,6 +49,11 @@ message Image {
 message Partition {
   string name = 1;
   bool slotted = 2;
+  // The board variant the image is for, as the device updater names the
+  // phone's board, e.g., "swapped".  On a board of that variant, the image
+  // takes the place of the package's image of the same partition without a
+  // variant; other boards skip the image.  Empty: every board.
+  string variant = 3;
 }
 
 // A UBI volume, found by name and replaced in one volume update.  With

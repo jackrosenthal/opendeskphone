@@ -27,8 +27,9 @@ use std::sync::Arc;
 use clap::Subcommand;
 use opendeskphone_hal::Mtd;
 use opendeskphone_hal::phone::PhoneMtd;
-use opendeskphone_state::{Family, Store, Update, UpdatePhase};
-use opendeskphone_update::{Bank, Options, Target, Updater, edge_b, inspect, select_bank, trial};
+use opendeskphone_state::{Store, Update, UpdatePhase};
+use opendeskphone_update::slots::{self, SlotFamily};
+use opendeskphone_update::{Bank, Options, Target, Updater, inspect, select_bank, trial};
 
 /// Where `install` reads the image from.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -68,8 +69,8 @@ pub enum UpdateCommand {
     /// package left for the recovery, and what the recovery did with the
     /// last one.
     ///
-    /// On an Edge B: the slot running, both slots, and what the loader starts
-    /// next.
+    /// On an Edge B or a VVX: the slot running, both slots, and what the
+    /// loader starts next.  On a VVX, also the loader in flash.
     Status,
     /// Install an image into the bank that is not running, and select it
     ///
@@ -156,8 +157,9 @@ pub enum UpdateCommand {
     },
     /// Start the recovery system once, at the next restart
     ///
-    /// An Edge B only: its loader starts the recovery partition instead of a
-    /// firmware slot, once; reboot afterwards with 'dphone reboot'.
+    /// On an Edge B or a VVX, the loader starts the recovery partition
+    /// instead of a firmware slot, once; reboot afterwards with
+    /// 'dphone reboot'.
     Recovery,
 }
 
@@ -173,7 +175,7 @@ fn model() -> Option<opendeskphone_state::Model> {
 
 fn known_model() -> Result<opendeskphone_state::Model, String> {
     model().ok_or_else(|| {
-        "model unknown (no digium_board=, manufacturing data, or devicetree match)".to_string()
+        "model unknown (no digium_board=, manufacturing data, supported hardware descriptor, or devicetree match)".to_string()
     })
 }
 
@@ -214,10 +216,10 @@ pub fn rollback_hook(record: &TrialRecord) -> std::io::Result<()> {
 
 /// `diag_socket` is the main role's, which `install` reports to.
 pub fn run(command: UpdateCommand, diag_socket: &Path) -> i32 {
-    let edge_b_model = model().filter(|m| m.family() == Family::EdgeB);
+    let slot_model = model().filter(|m| SlotFamily::of(*m).is_some());
     let result = match command {
-        UpdateCommand::Status => match edge_b_model {
-            Some(m) => status_edge_b(m),
+        UpdateCommand::Status => match slot_model {
+            Some(m) => status_slots(m),
             None => status(),
         },
         UpdateCommand::Install {
@@ -236,9 +238,9 @@ pub fn run(command: UpdateCommand, diag_socket: &Path) -> i32 {
             diag_socket,
         ),
         UpdateCommand::Recovery => recovery(),
-        _ if edge_b_model.is_some() => {
-            Err("not on an Edge B, whose loader picks the slot from its boot state".into())
-        }
+        _ if let Some(m) = slot_model => Err(format!(
+            "not on the {m}, whose loader picks the slot from its boot state"
+        )),
         UpdateCommand::Abandon => abandon(),
         UpdateCommand::SwitchBank { bank } => switch_bank(bank),
         UpdateCommand::ArmTrial { return_to } => arm_trial(return_to),
@@ -327,25 +329,41 @@ fn status() -> Result<(), String> {
     Ok(())
 }
 
-/// An Edge B's slots, its boot state, and what its loader boots next.
-fn status_edge_b(model: opendeskphone_state::Model) -> Result<(), String> {
+/// The slots of a phone whose loader boots kernel slots, its boot state,
+/// and what its loader boots next.
+fn status_slots(model: opendeskphone_state::Model) -> Result<(), String> {
+    let loader = match SlotFamily::of(model) {
+        Some(SlotFamily::EdgeB) => "edge-b-boot0",
+        Some(SlotFamily::Vvx) => "vvx-boot0",
+        None => return Err(format!("the {model} has no kernel slots")),
+    };
     let mut mtd = open_mtd()?;
-    let running = edge_b::running(model, &cmdline());
-    let st = edge_b::status(&mut mtd).map_err(|e| e.to_string())?;
+    let running = slots::running(model, &cmdline());
+    let st = slots::status(model, &mut mtd).map_err(|e| e.to_string())?;
     crate::outln!(
         "running:        {}",
         match running.as_ref().map(|r| r.boot) {
-            Some(edge_b::Boot::Trial(s)) if st.trial == Some(s) => {
+            Some(slots::Boot::Trial(s)) if st.trial == Some(s) => {
                 format!("slot {}, on trial", s.name())
             }
-            Some(edge_b::Boot::Good(s) | edge_b::Boot::Trial(s)) => format!("slot {}", s.name()),
-            Some(edge_b::Boot::Recovery) => "recovery".into(),
-            Some(edge_b::Boot::Xmodem) => "a kernel received over XMODEM".into(),
-            None => "a kernel that edge-b-boot0 did not start".into(),
+            Some(slots::Boot::Good(s) | slots::Boot::Trial(s)) => format!("slot {}", s.name()),
+            Some(slots::Boot::Recovery) => "recovery".into(),
+            Some(slots::Boot::Xmodem) => "a kernel received over XMODEM".into(),
+            None => format!("a kernel that {loader} did not start"),
         }
     );
     if let Some(v) = running.as_ref().and_then(|r| r.loader.as_ref()) {
         crate::outln!("loader:         {v}");
+    }
+    if let Some(l) = &st.loader {
+        crate::outln!(
+            "flash loader:   block {}, {}",
+            l.block,
+            match &l.version {
+                Some(v) => format!("{loader} {v}"),
+                None => "not an Open Desk Phone loader".into(),
+            }
+        );
     }
     if !st.valid {
         crate::outln!("boot state:     NONE valid; the loader starts from its defaults");
@@ -365,11 +383,11 @@ fn status_edge_b(model: opendeskphone_state::Model) -> Result<(), String> {
     crate::outln!(
         "next boot:      {}",
         match (next.target, next.mode) {
-            (edge_b::policy::Target::Slot(s), edge_b::policy::Mode::Trial) => {
+            (slots::policy::Target::Slot(s), slots::policy::Mode::Trial) => {
                 format!("slot {}, trial boot {}", s.name(), next.bootcount)
             }
-            (edge_b::policy::Target::Slot(s), _) => format!("slot {}", s.name()),
-            (edge_b::policy::Target::Recovery, _) => "recovery".into(),
+            (slots::policy::Target::Slot(s), _) => format!("slot {}", s.name()),
+            (slots::policy::Target::Recovery, _) => "recovery".into(),
         }
     );
     if let Some(s) = next.rollback {
@@ -458,12 +476,12 @@ fn switch_bank(bank: Bank) -> Result<(), String> {
 }
 
 fn recovery() -> Result<(), String> {
-    if opendeskphone_update::edge_b::Running::from_cmdline(&cmdline()).is_none() {
+    if slots::Running::from_cmdline(&cmdline()).is_none() {
         return Err(NO_RECOVERY.into());
     }
     let mut mtd = open_mtd()?;
     let _lock = opendeskphone_update::lock::acquire(&own_dir()).map_err(|e| e.to_string())?;
-    opendeskphone_update::edge_b::request_recovery(&mut mtd).map_err(|e| e.to_string())?;
+    slots::request_recovery(&mut mtd).map_err(|e| e.to_string())?;
     crate::outln!(
         "the next restart, and only that one, starts the recovery system; 'dphone reboot' to start it"
     );
@@ -646,10 +664,10 @@ fn install_into(
                 installed.version,
             );
             match loader {
-                Some(edge_b::CarriedLoader::Written) => {
+                Some(slots::CarriedLoader::Written) => {
                     crate::outln!("installed the package's loader; it starts at the next restart")
                 }
-                Some(edge_b::CarriedLoader::Current) => {
+                Some(slots::CarriedLoader::Current) => {
                     crate::outln!("the package's loader is in use already")
                 }
                 _ => {}

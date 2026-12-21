@@ -23,6 +23,7 @@
 //!   under their loader's boot state; [`Updater`] takes this path for such a
 //!   model.
 //! - [`edge_b`]: the Edge B series, a slot family.
+//! - [`vvx`]: the Polycom VVX series, a slot family.
 //!
 //! Never touched: `boot1`, `boot2`, the partition table, `nvdata` contents
 //! other than `/nvdata/opendeskphone/trial`.  Bootstrap (type 1) OTAs are
@@ -59,6 +60,7 @@ pub mod lock;
 pub mod ramboot;
 pub mod slots;
 pub mod trial;
+pub mod vvx;
 
 #[cfg(any(test, feature = "testing"))]
 pub mod memnand;

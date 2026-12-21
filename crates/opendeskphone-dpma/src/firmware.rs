@@ -18,8 +18,8 @@
 //! optional `checksum` attribute on the entry.  A D80 has a boot image and
 //! a root file system image in their place: the running side is what its
 //! recovery recorded when it installed the image, and the provisioned side
-//! is in the metadata at the start of the image's package.  An Edge B
-//! slot's kernel and root file system are known by their SHA-256s: the
+//! is in the metadata at the start of the image's package.  An Edge B or
+//! VVX slot's kernel and root file system are known by their SHA-256s: the
 //! running side is read from the running slot once, and the provisioned
 //! side is in the manifest at the start of the package.  An Edge B stock
 //! firmware file, which returns the phone to stock, is known by its
