@@ -9,17 +9,18 @@ import {
   type Setting,
 } from "../gen/opendeskphone/v1/config_pb";
 import type { Theme as ThemeMessage } from "../gen/opendeskphone/v1/config_pb";
-import { Skin } from "../gen/opendeskphone/v1/model_pb";
+import { Model, Skin } from "../gen/opendeskphone/v1/model_pb";
 import { useStatus } from "../lib/status";
 import { ErrorNote } from "./common";
 
 type Kind =
   | { type: "bool" }
-  | { type: "number"; min: number; max: number }
+  | { type: "number"; min: number; max: number; maxOn?: Partial<Record<Model, number>> }
   | { type: "text"; placeholder?: string }
   | { type: "choice"; options?: [string, string][] };
 /// One stock setting in a form.  `grayOnly`: the setting exists only on
-/// the gray-display models.  `wide`: the field spans the card.
+/// the gray-display models.  `wide`: the field spans the card.  `maxOn`:
+/// the maximum of a number on the models where it differs from `max`.
 /// A field with a `fallback` shows that setting's value while its own
 /// setting has none.  A choice without `options` offers the setting's
 /// `choices`.
@@ -128,7 +129,10 @@ export function SettingsCard({
   const list = useQuery(ConfigService.method.listSettings, {});
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [error, setError] = useState<unknown>();
-  const skin = useStatus().status?.system?.skin;
+  const system = useStatus().status?.system;
+  const skin = system?.skin;
+  const model = system?.model;
+  const gray = skin === Skin.SMALL_GRAY || skin === Skin.LARGE_GRAY || skin === Skin.MONO;
   const save = useMutation(ConfigService.method.setSettings, {
     onError: setError,
     onSuccess: () => {
@@ -181,7 +185,12 @@ export function SettingsCard({
         {children}
         <div className="grid gap-4 sm:grid-cols-2">
           {items
-            .filter((item) => !item.grayOnly || skin !== Skin.COLOR)
+            .filter((item) => !item.grayOnly || gray)
+            .map((item) =>
+              item.type === "number" && model !== undefined && item.maxOn?.[model] !== undefined
+                ? { ...item, max: item.maxOn[model] }
+                : item,
+            )
             .map((item) => (
               <div
                 key={item.id}
@@ -235,7 +244,15 @@ const sound: Item[] = [
 
 const display: Item[] = [
   { id: "display.brightness", label: "Brightness", type: "number", min: 0, max: 10 },
-  { id: "display.contrast", label: "Contrast", type: "number", min: 0, max: 10, grayOnly: true },
+  {
+    id: "display.contrast",
+    label: "Contrast",
+    type: "number",
+    min: 0,
+    max: 10,
+    maxOn: { [Model.VVX300]: 32, [Model.VVX310]: 32 },
+    grayOnly: true,
+  },
   {
     id: "display.backlight_timeout_seconds",
     label: "Backlight timeout (seconds)",

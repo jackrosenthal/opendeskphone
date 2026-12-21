@@ -635,7 +635,12 @@ impl Backlight for SimDev {
         Ok(())
     }
     fn max_contrast(&self, _: Screen) -> u8 {
-        if self.0.model().is_color() { 0 } else { 10 }
+        let model = self.0.model();
+        if model.is_color() {
+            0
+        } else {
+            crate::display::contrast_max(model)
+        }
     }
     fn contrast(&self, screen: Screen) -> Result<u8> {
         self.with_screen(screen, |s| s.contrast)

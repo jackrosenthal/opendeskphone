@@ -259,6 +259,16 @@ pub const fn backlight_setting(model: Model, screen: Screen, raw: u8) -> u8 {
     best as u8
 }
 
+/// Highest level of the stock `contrast` setting: 32 on the VVX 300 and
+/// 310, and 10 on the other models.  ([`Backlight::max_contrast`] is 0 for
+/// a panel without a contrast control.)
+pub const fn contrast_max(model: Model) -> u8 {
+    match model {
+        Model::Vvx300 | Model::Vvx310 => 32,
+        _ => 10,
+    }
+}
+
 /// Backlight brightness and (gray panels) contrast.
 pub trait Backlight: Send {
     /// Highest brightness level (32 color, 31 gray, 248 on the D80); 0 is
@@ -269,8 +279,8 @@ pub trait Backlight: Send {
     /// ([`Display::set_power`]); set while the panel is off, it is the
     /// level the backlight comes on with.
     fn set_brightness(&mut self, screen: Screen, level: u8) -> Result<()>;
-    /// Highest contrast level: 10 (the scale of the stock `contrast`
-    /// setting, 0..=10), or 0 when the panel has no contrast control.
+    /// Highest contrast level: [`contrast_max`], or 0 when the panel has
+    /// no contrast control.
     fn max_contrast(&self, screen: Screen) -> u8;
     fn contrast(&self, screen: Screen) -> Result<u8>;
     fn set_contrast(&mut self, screen: Screen, level: u8) -> Result<()>;

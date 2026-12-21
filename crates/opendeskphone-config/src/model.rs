@@ -14,10 +14,11 @@ pub fn common() -> Config {
 }
 
 /// The board defaults: [`common`] overlaid with `defaults/base.txtpb` and
-/// the model's.  An ATA has only [`common`] here: the rest of its defaults
+/// the model's (on the VVX 300 and 310, `Vvx.txtpb`, then `Vvx300.txtpb`).  An ATA has only [`common`] here: the rest of its defaults
 /// follow its line count and line country, which its board supplies to
 /// [`fxs`].
 pub fn defaults(model: Model) -> Config {
+    let small_vvx = matches!(model, Model::Vvx300 | Model::Vvx310);
     let model: &[u8] = match model {
         Model::D40 => include_bytes!(concat!(env!("OUT_DIR"), "/defaults-D40.pb")),
         Model::D45 => include_bytes!(concat!(env!("OUT_DIR"), "/defaults-D45.pb")),
@@ -41,6 +42,12 @@ pub fn defaults(model: Model) -> Config {
         "/defaults-base.pb"
     ))));
     config.overlay(&decode(model));
+    if small_vvx {
+        config.overlay(&decode(include_bytes!(concat!(
+            env!("OUT_DIR"),
+            "/defaults-Vvx300.pb"
+        ))));
+    }
     config
 }
 
@@ -69,4 +76,16 @@ pub fn fxs(lines: u8, country: &str) -> Config {
 
 fn decode(pb: &[u8]) -> Config {
     Config::decode_from_slice(pb).expect("the built-in defaults decode")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_vvx_300_overlays_the_vvx_defaults() {
+        let contrast = |m| defaults(m).display.as_option().and_then(|d| d.contrast);
+        assert_eq!(contrast(Model::Vvx310), Some(12));
+        assert_eq!(contrast(Model::Vvx400), Some(0));
+    }
 }

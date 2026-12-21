@@ -34,10 +34,8 @@ pub struct SysBacklight {
     side_lcd: Option<PathBuf>,
 }
 
-/// Highest contrast level: the stock `contrast` setting runs 0..=10.
-pub const CONTRAST_LEVELS: u8 = 10;
-
-/// First raw value and step of the stock level-to-value contrast table.
+/// The stock level-to-value contrast table: the first raw value, and the
+/// raw step over the level step.
 ///
 /// The stock phone application (`lcd_set_contrast` in `/app/bin/phone`)
 /// indexes an eleven-entry table with the `contrast` setting and hands the
@@ -50,35 +48,35 @@ pub const CONTRAST_LEVELS: u8 = 10;
 /// The Edge B's stock firmware sets the ST7567's electronic volume (of 0..=63)
 /// at boot from 42 to 53, 50 by default; its levels here are 45 to 55, with
 /// 50 at level 5.
-const fn contrast_table(model: Model, screen: Screen) -> (u32, u32) {
+///
+/// The VVX 300's stock application (`drvLcdContrastSet` in `polyapp`) sets
+/// the UC1698's VBIAS potentiometer (of 0..=255) to 0x34 plus half the level
+/// (0..=32): 52 to 68.
+const fn contrast_table(model: Model, screen: Screen) -> (u32, u32, u32) {
     match (model, screen) {
-        (Model::B10 | Model::B20 | Model::B30, _) => (45, 1),
-        (Model::D70, Screen::Side) => (120, 2),
-        (Model::D70, Screen::Main) => (324, 4),
-        _ => (240, 2),
+        (Model::B10 | Model::B20 | Model::B30, _) => (45, 1, 1),
+        (Model::D70, Screen::Side) => (120, 2, 1),
+        (Model::D70, Screen::Main) => (324, 4, 1),
+        (Model::Vvx300 | Model::Vvx310, _) => (0x34, 1, 2),
+        _ => (240, 2, 1),
     }
 }
 
-/// The raw controller value for a contrast level (0..=10).
+/// The raw controller value for a contrast level, up to
+/// [`contrast_max`].
 pub const fn contrast_raw(model: Model, screen: Screen, level: u8) -> u32 {
-    let (first, step) = contrast_table(model, screen);
-    let level = if level > CONTRAST_LEVELS {
-        CONTRAST_LEVELS
-    } else {
-        level
-    };
-    first + step * level as u32
+    let (first, step, per) = contrast_table(model, screen);
+    let max = contrast_max(model);
+    let level = if level > max { max } else { level };
+    first + step * level as u32 / per
 }
 
 /// The contrast level nearest to a raw controller value.
 pub const fn contrast_level(model: Model, screen: Screen, raw: u32) -> u8 {
-    let (first, step) = contrast_table(model, screen);
-    let level = (raw.saturating_sub(first) + step / 2) / step;
-    if level > CONTRAST_LEVELS as u32 {
-        CONTRAST_LEVELS
-    } else {
-        level as u8
-    }
+    let (first, step, per) = contrast_table(model, screen);
+    let level = (raw.saturating_sub(first) * per + step / 2) / step;
+    let max = contrast_max(model) as u32;
+    if level > max { max as u8 } else { level as u8 }
 }
 
 impl SysBacklight {
@@ -156,11 +154,11 @@ impl Backlight for SysBacklight {
         write_value(&dir.join("brightness"), level as u32)
     }
 
-    /// Contrast is the stock setting's level (0..=10), mapped to the raw
-    /// controller value by the stock tables (see [`contrast_raw`]).
+    /// Contrast is the stock setting's level, mapped to the raw controller
+    /// value by the stock tables (see [`contrast_raw`]).
     fn max_contrast(&self, screen: Screen) -> u8 {
         if self.lcd(screen).is_ok() {
-            CONTRAST_LEVELS
+            contrast_max(self.model)
         } else {
             0
         }
@@ -358,6 +356,14 @@ mod tests {
         );
         // Above the scale is the top of the scale, never a larger raw value.
         assert_eq!(contrast_raw(Model::D40, Screen::Main, 200), 260);
+        // The VVX 300's two levels to a step, from 0x34 at level 0 to 0x44
+        // at level 32, with stock's default level, 12, at 0x3a.
+        let vvx: Vec<u32> = [0, 1, 2, 12, 31, 32, 33]
+            .map(|l| contrast_raw(Model::Vvx300, Screen::Main, l))
+            .into();
+        assert_eq!(vvx, [0x34, 0x34, 0x35, 0x3a, 0x43, 0x44, 0x44]);
+        assert_eq!(contrast_level(Model::Vvx310, Screen::Main, 0x3a), 12);
+        assert_eq!(contrast_level(Model::Vvx310, Screen::Main, 0xff), 32);
     }
 
     #[test]
