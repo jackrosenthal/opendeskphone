@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+/*
+ * Polycom VVX 450 (BCMRING_ELSAY): a 480x272 Ampire panel without a setup
+ * bus, the VVX 400's 12 line keys and their LEDs, a USB2412 hub, and two
+ * USB ports.
+ */
+
+#include "bcm11186-poly-vvx-x50.dtsi"
+#include "bcmring-poly-vvx400-leds.dtsi"
+
+/ {
+	model = "Polycom VVX 450";
+	compatible = "poly,vvx450", "brcm,bcm11186", "brcm,bcm11107";
+
+	panel {
+		compatible = "ampire,am-480272metmqw-00h", "panel-dpi";
+		power-supply = <&panel_vcc>;
+		backlight = <&backlight>;
+
+		panel-timing {
+			clock-frequency = <8677440>;
+			hactive = <480>;
+			vactive = <272>;
+			hfront-porch = <2>;
+			hsync-len = <2>;
+			hback-porch = <40>;
+			vfront-porch = <2>;
+			vsync-len = <10>;
+			vback-porch = <2>;
+			hsync-active = <0>;
+			vsync-active = <0>;
+			de-active = <1>;
+			pixelclk-active = <0>;
+		};
+
+		port {
+			panel_in: endpoint {
+				remote-endpoint = <&clcd_out>;
+			};
+		};
+	};
+};
+
+&gpio0 {
+	usb-iset1-hog {
+		gpio-hog;
+		gpios = <20 GPIO_ACTIVE_HIGH>;
+		output-low;
+		line-name = "USB_ISET1";
+	};
+};
+
+&spi0 {
+	cs-gpios = <0>,				/* no device */
+		   <&gpio1 5 GPIO_ACTIVE_LOW>;	/* GPIO 37: LED shift registers */
+};
+
+&led_sr {
+	registers-number = <3>;
+};

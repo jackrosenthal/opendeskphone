@@ -216,6 +216,17 @@
 #define DGK_BLF_RIGHT	KEY_MACRO27
 #define DGK_LINE5	KEY_MACRO28
 #define DGK_LINE6	KEY_MACRO29
+/*
+ * Line keys 7 to 12 of the Polycom VVX 400, which have no vendor ASCII
+ * codes.  Too few KEY_MACROn are left, so these placeholders are the
+ * generic buttons numbered as the lines.
+ */
+#define DGK_LINE7	BTN_TRIGGER_HAPPY7
+#define DGK_LINE8	BTN_TRIGGER_HAPPY8
+#define DGK_LINE9	BTN_TRIGGER_HAPPY9
+#define DGK_LINE10	BTN_TRIGGER_HAPPY10
+#define DGK_LINE11	BTN_TRIGGER_HAPPY11
+#define DGK_LINE12	BTN_TRIGGER_HAPPY12
 
 #endif /* DIGIUM_KEYS_PROPOSED */
 

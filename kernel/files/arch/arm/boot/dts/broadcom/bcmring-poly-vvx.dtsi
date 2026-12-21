@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+/*
+ * Parts common to the Polycom VVX 300, 310, 400, and 410 desk phones: what
+ * one stock kernel sets up the same way for all four.  The board files add
+ * the display, the line keys and their LEDs, the keymap, and the SPI chip
+ * selects.
+ *
+ * Include after the SoC .dtsi.
+ */
+
+#include "bcmring-poly-vvx-common.dtsi"
+#include "bcmring-poly-vvx-nand.dtsi"
+
+/*
+ * Keypad rows 0-4, the keys every model has, with `headset` and `speaker`
+ * at row 1, columns 5 and 6, which some boards swap.  Scan code =
+ * (row << 4) | column.  Home is DGK_MENU.
+ */
+#define POLY_VVX_KEYMAP_ROWS_0_4 \
+	POLY_VVX_KEYMAP_ROWS_0_4_AS(DGK_HEADSET, DGK_SPEAKER)
+#define POLY_VVX_KEYMAP_ROWS_0_4_AS(headset, speaker) \
+	MATRIX_KEY(0, 2, DGK_1)		MATRIX_KEY(0, 3, DGK_2) \
+	MATRIX_KEY(0, 4, DGK_3)		MATRIX_KEY(0, 5, DGK_VOLUP) \
+	MATRIX_KEY(0, 6, DGK_VOLDOWN)	MATRIX_KEY(0, 7, DGK_UP) \
+	MATRIX_KEY(1, 2, DGK_4)		MATRIX_KEY(1, 3, DGK_5) \
+	MATRIX_KEY(1, 4, DGK_6)		MATRIX_KEY(1, 5, headset) \
+	MATRIX_KEY(1, 6, speaker)	MATRIX_KEY(1, 7, DGK_DOWN) \
+	MATRIX_KEY(2, 2, DGK_7)		MATRIX_KEY(2, 3, DGK_8) \
+	MATRIX_KEY(2, 4, DGK_9)		MATRIX_KEY(2, 5, DGK_MUTE) \
+	MATRIX_KEY(2, 6, DGK_HOLD)	MATRIX_KEY(2, 7, DGK_LEFT) \
+	MATRIX_KEY(3, 2, DGK_STAR)	MATRIX_KEY(3, 3, DGK_0) \
+	MATRIX_KEY(3, 4, DGK_POUND)	MATRIX_KEY(3, 5, DGK_MENU) \
+	MATRIX_KEY(3, 6, DGK_SELECT)	MATRIX_KEY(3, 7, DGK_RIGHT) \
+	MATRIX_KEY(4, 2, DGK_SOFT1)	MATRIX_KEY(4, 3, DGK_SOFT2) \
+	MATRIX_KEY(4, 4, DGK_SOFT3)	MATRIX_KEY(4, 5, DGK_SOFT4) \
+	MATRIX_KEY(4, 6, DGK_TRANSFER)	MATRIX_KEY(4, 7, DGK_MSGS)
+
+/*
+ * The indicator LEDs' colors are not known, and their polarity is inferred.
+ * The board files add the line key LEDs: a red and a green LED for each
+ * key, which make amber together, numbered as the stock application numbers
+ * the lines.
+ */
+&leds {
+	led-headset {
+		gpios = <&gpio0 1 GPIO_ACTIVE_HIGH>;
+		function = "headset";
+	};
+
+	led-speaker {
+		gpios = <&gpio0 6 GPIO_ACTIVE_HIGH>;
+		function = "speaker";
+	};
+
+	led-mute {
+		gpios = <&gpio0 7 GPIO_ACTIVE_HIGH>;
+		function = LED_FUNCTION_MUTE;
+	};
+};
+
+/ {
+	/*
+	 * The stock application's paths: the speakerphone on channel 0 port
+	 * A, and the handset and the headset on channel 1 port A, switched
+	 * between their jacks by GPIO 3 (HD_HND_n).
+	 */
+	sound {
+		headset-select-gpios = <&gpio0 3 GPIO_ACTIVE_HIGH>;
+		audio-routing =
+			"CH0 MIC A", "Speakerphone Mic",
+			"Speakerphone Mic", "CH0 MICBIAS",
+			"Speaker Amp INL", "CH0 OUT A",
+			"Loudspeaker", "Speaker Amp OUTL",
+			"CH1 MIC A", "Handset Mic",
+			"CH1 MIC A", "Headset Mic",
+			"Handset Mic", "CH1 MICBIAS",
+			"Headset Mic", "CH1 MICBIAS",
+			"Handset Receiver", "CH1 OUT A",
+			"Headset Receiver", "CH1 OUT A";
+	};
+};
+
+&pinmux {
+	/* gpiomux group 17: GPIO 38, 39, and 40, function 3 */
+	spi0_pins: spi0-pins {
+		pinctrl-single,bits =
+			<0x10 0x33000000 0xff000000>,
+			<0x14 0x00000003 0x0000000f>;
+	};
+
+	/* Columns 2-7 on GPIO 45-50, rows 0-6 on GPIO 52-58, function 1 */
+	keypad_pins: keypad-pins {
+		pinctrl-single,bits =
+			<0x14 0x11100000 0xfff00000>,
+			<0x18 0x11110111 0xffff0fff>,
+			<0x1c 0x00000111 0x00000fff>;
+	};
+};
+
+&gpio1 {
+	/* Driven low by the stock application and never changed */
+	mon-sd-hog {
+		gpio-hog;
+		gpios = <10 GPIO_ACTIVE_HIGH>;	/* GPIO 42 */
+		output-low;
+		line-name = "MON_SD_n";
+	};
+};
+
+&keypad {
+	pinctrl-names = "default";
+	pinctrl-0 = <&keypad_pins>;
+	keypad,num-rows = <7>;
+	keypad,num-columns = <8>;
+	debounce-delay-ms = <10>;
+	status = "okay";
+};
+
+&spi0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&spi0_pins>;
+	status = "okay";
+
+	/*
+	 * Chained 74LV595s driving the line key LEDs, on chip select 1
+	 * (GPIO 37)
+	 */
+	led_sr: gpio@1 {
+		compatible = "fairchild,74hc595";
+		reg = <1>;
+		spi-max-frequency = <2000000>;
+		spi-cpol;
+		spi-cpha;
+		gpio-controller;
+		#gpio-cells = <2>;
+		enable-gpios = <&gpio0 30 GPIO_ACTIVE_LOW>;
+	};
+};

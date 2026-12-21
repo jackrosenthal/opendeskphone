@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+/*
+ * The gigabit models of the Polycom VVX series: the switch ports run
+ * 1000BASE-T.  Include after the board file of the matching 10/100 model.
+ */
+
+&switch {
+	compatible = "brcm,bcm11186-gige-switch", "brcm,bcmring-switch";
+};

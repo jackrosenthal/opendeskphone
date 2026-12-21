@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+/*
+ * Polycom VVX 310: the VVX 300 with gigabit Ethernet ports.
+ */
+
+#include "bcm11186-poly-vvx300.dts"
+#include "bcmring-poly-vvx-gige.dtsi"
+
+/ {
+	model = "Polycom VVX 310";
+	compatible = "poly,vvx310", "brcm,bcm11186", "brcm,bcm11107";
+};

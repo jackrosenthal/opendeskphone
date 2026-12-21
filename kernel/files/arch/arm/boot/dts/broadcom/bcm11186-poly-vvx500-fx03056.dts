@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+/*
+ * Polycom VVX 500 with LCD version 0x17 (board revisions 6 and 7): the
+ * VVX 400's Data Image FX03056 panel.
+ */
+
+#include "bcm11186-poly-vvx500.dts"
+
+&spi0 {
+	panel@0 {
+		compatible = "dataimage,fx03056ndsswbg01";
+	};
+};

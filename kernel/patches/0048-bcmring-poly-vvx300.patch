@@ -1,0 +1,13 @@
+diff --git a/arch/arm/boot/dts/broadcom/Makefile b/arch/arm/boot/dts/broadcom/Makefile
+index 1c14aedc6fd65eef5514bf2c9ef5395dea312d81..c09e5d3e73cb7f55a5e2f1170ddc50b30f79a039 100644
+--- a/arch/arm/boot/dts/broadcom/Makefile
++++ b/arch/arm/boot/dts/broadcom/Makefile
+@@ -23,6 +23,8 @@ dtb-$(CONFIG_ARCH_BCMRING) += \
+ 	bcm11109-digium-d70.dtb \
+ 	bcm11170-digium-d40.dtb \
+ 	bcm11170-digium-d50.dtb \
++	bcm11186-poly-vvx300.dtb \
++	bcm11186-poly-vvx310.dtb \
+ 	bcm11186-poly-vvx400.dtb \
+ 	bcm11186-poly-vvx410.dtb \
+ 	bcm11188-digium-d62.dtb \

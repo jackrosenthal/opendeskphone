@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+/*
+ * Polycom VVX 311: the VVX 301 with gigabit Ethernet ports.
+ */
+
+#include "bcm11186-poly-vvx301.dts"
+#include "bcmring-poly-vvx-gige.dtsi"
+
+/ {
+	model = "Polycom VVX 311";
+	compatible = "poly,vvx311", "brcm,bcm11186", "brcm,bcm11107";
+};

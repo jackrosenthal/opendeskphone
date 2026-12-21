@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+/*
+ * Polycom VVX 400 (BCM11186, 256 MiB RAM, SLC NAND, 320x240 color
+ * display, 12 line keys).
+ *
+ * Read from the board data of the stock kernel (Linux 2.6.27.18,
+ * BCMRING_MAROO) and from the stock phone application.  The VVX 410's
+ * board data is the same, but its Ethernet ports are gigabit.
+ */
+
+/dts-v1/;
+
+#include "bcm11186.dtsi"
+#include "bcmring-poly-vvx.dtsi"
+#include "bcmring-poly-vvx400-leds.dtsi"
+
+/ {
+	model = "Polycom VVX 400";
+	compatible = "poly,vvx400", "brcm,bcm11186", "brcm,bcm11107";
+};
+
+&keypad {
+	linux,keymap = <
+		POLY_VVX_KEYMAP_ROWS_0_4
+		MATRIX_KEY(5, 2, DGK_LINE1)	MATRIX_KEY(5, 3, DGK_LINE5)
+		MATRIX_KEY(5, 4, DGK_LINE6)	MATRIX_KEY(5, 5, DGK_LINE7)
+		MATRIX_KEY(5, 6, DGK_LINE11)	MATRIX_KEY(5, 7, DGK_LINE12)
+		MATRIX_KEY(6, 2, DGK_LINE2)	MATRIX_KEY(6, 3, DGK_LINE3)
+		MATRIX_KEY(6, 4, DGK_LINE4)	MATRIX_KEY(6, 5, DGK_LINE8)
+		MATRIX_KEY(6, 6, DGK_LINE9)	MATRIX_KEY(6, 7, DGK_LINE10)
+	>;
+};
+
+&spi0 {
+	cs-gpios = <&gpio1 4 GPIO_ACTIVE_LOW>,	/* GPIO 36: panel */
+		   <&gpio1 5 GPIO_ACTIVE_LOW>,	/* GPIO 37: LED shift registers */
+		   <&gpio1 9 GPIO_ACTIVE_LOW>;	/* GPIO 41: expansion module port */
+
+	panel@0 {
+		compatible = "dataimage,fx03056ndsswbg01";
+		reg = <0>;
+		spi-max-frequency = <2000000>;
+		spi-cpol;
+		spi-cpha;
+		backlight = <&backlight>;
+
+		port {
+			panel_in: endpoint {
+				remote-endpoint = <&clcd_out>;
+			};
+		};
+	};
+};
+
+&led_sr {
+	registers-number = <3>;
+};
+
+&clcd {
+	status = "okay";
+};
+
+&clcd_out {
+	remote-endpoint = <&panel_in>;
+};

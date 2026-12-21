@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+/*
+ * Polycom VVX 301: the VVX 300 with the display on the parallel interface
+ * and the SPI pads moved to GPIO 22 to 25.  The VVX 311's board data is
+ * the same, but its Ethernet ports are gigabit.
+ */
+
+#include "bcm11186-poly-vvx300.dts"
+#include "bcmring-poly-vvx-gen2.dtsi"
+
+/ {
+	model = "Polycom VVX 301";
+	compatible = "poly,vvx301", "brcm,bcm11186", "brcm,bcm11107";
+
+	/delete-node/ display;
+};
+
+&pinmux {
+	/* gpiomux group 16: GPIO 22, 23, and 24, function 3 */
+	spi0_pins: spi0-pins {
+		pinctrl-single,bits =
+			<0x08 0x33000000 0xff000000>,
+			<0x0c 0x00000003 0x0000000f>;
+	};
+};
+
+&spi0 {
+	cs-gpios = <0>,				/* no device */
+		   <&gpio0 21 GPIO_ACTIVE_LOW>,	/* LED shift registers */
+		   <&gpio0 25 GPIO_ACTIVE_LOW>;	/* expansion module port */
+};
+
+&pif {
+	status = "okay";
+
+	/*
+	 * D[7:0] on the PIF's data lines, and CD on GPIO 26 and on PIF
+	 * address bit 0, both driven, as the stock kernel drives them.
+	 */
+	display@10 {
+		compatible = "ultrachip,uc1698";
+		reg = <0x10>;
+		dc-gpios = <&gpio0 26 GPIO_ACTIVE_HIGH>;	/* LCD_RS */
+		wr-gpios = <&gpio0 27 GPIO_ACTIVE_LOW>;		/* LCD_RW */
+		cs-gpios = <&gpio0 28 GPIO_ACTIVE_LOW>;		/* LCD_CSn */
+		reset-gpios = <&gpio1 12 GPIO_ACTIVE_LOW>;	/* GPIO 44 */
+		backlight = <&backlight>;
+		width-mm = <70>;
+		height-mm = <35>;
+	};
+};

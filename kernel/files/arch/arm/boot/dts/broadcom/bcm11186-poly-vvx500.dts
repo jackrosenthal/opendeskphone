@@ -1,0 +1,246 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+/*
+ * Polycom VVX 500 (BCM11186, 256 MiB RAM, SLC NAND, 320x240 color
+ * touchscreen, gigabit Ethernet, two USB host ports).
+ *
+ * Read from the board data of the stock kernel (Linux 2.6.27.18,
+ * BCMRING_MALBEC) and from the stock phone application.  Boards with LCD
+ * version 0x17 carry the VVX 400's panel: bcm11186-poly-vvx500-fx03056.dts.
+ */
+
+/dts-v1/;
+
+#include "bcm11186.dtsi"
+#include "bcmring-poly-vvx-common.dtsi"
+#include "bcmring-poly-vvx-nand.dtsi"
+#include "bcmring-poly-vvx-gige.dtsi"
+
+/ {
+	model = "Polycom VVX 500";
+	compatible = "poly,vvx500", "brcm,bcm11186", "brcm,bcm11107";
+
+	hook-switch {
+		key-hook {
+			gpios = <&gpio1 26 GPIO_ACTIVE_HIGH>;	/* GPIO 58 */
+		};
+	};
+
+	usb0_vbus: regulator-usb0-vbus {
+		compatible = "regulator-fixed";
+		regulator-name = "usb0-vbus";
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		gpio = <&led_sr 8 GPIO_ACTIVE_LOW>;	/* USB0_PWR_EN_n */
+	};
+
+	/* The handset on its own path; GPIO 3 selects no jack. */
+	sound {
+		audio-routing = POLY_VVX_AUDIO_ROUTING_HANDSET_PORT_B;
+	};
+};
+
+/* The indicator LEDs' colors are not known, and their polarity is inferred. */
+&leds {
+	led-mail {
+		gpios = <&gpio0 16 GPIO_ACTIVE_HIGH>;
+	};
+
+	led-speaker {
+		gpios = <&led_sr 3 GPIO_ACTIVE_HIGH>;
+		function = "speaker";
+	};
+
+	led-mute {
+		gpios = <&led_sr 4 GPIO_ACTIVE_HIGH>;
+		function = LED_FUNCTION_MUTE;
+	};
+
+	led-headset {
+		gpios = <&led_sr 5 GPIO_ACTIVE_HIGH>;
+		function = "headset";
+	};
+};
+
+&speaker_amp {
+	enable-gpios = <&gpio1 10 GPIO_ACTIVE_HIGH>;	/* GPIO 42: SPKRSD_n */
+};
+
+&pinmux {
+	/* gpiomux group 16: GPIO 22, 23, and 24, function 3 */
+	spi0_pins: spi0-pins {
+		pinctrl-single,bits =
+			<0x08 0x33000000 0xff000000>,
+			<0x0c 0x00000003 0x0000000f>;
+	};
+
+	/* Columns 2-7 on GPIO 45-50, rows 0-5 on GPIO 52-57, function 1 */
+	keypad_pins: keypad-pins {
+		pinctrl-single,bits =
+			<0x14 0x11100000 0xfff00000>,
+			<0x18 0x11110111 0xffff0fff>,
+			<0x1c 0x00000011 0x000000ff>;
+	};
+};
+
+/*
+ * The 18 keys of the VVX 400's layout without the line keys, the soft
+ * keys, and the arrows, and with Speaker and Headset swapped.  Scan code =
+ * (row << 4) | column.  Home is DGK_MENU.
+ */
+&keypad {
+	pinctrl-names = "default";
+	pinctrl-0 = <&keypad_pins>;
+	keypad,num-rows = <6>;
+	keypad,num-columns = <8>;
+	debounce-delay-ms = <10>;
+	linux,keymap = <
+		MATRIX_KEY(0, 2, DGK_1)		MATRIX_KEY(0, 3, DGK_2)
+		MATRIX_KEY(0, 4, DGK_3)		MATRIX_KEY(0, 5, DGK_VOLUP)
+		MATRIX_KEY(0, 6, DGK_VOLDOWN)
+		MATRIX_KEY(1, 2, DGK_4)		MATRIX_KEY(1, 3, DGK_5)
+		MATRIX_KEY(1, 4, DGK_6)		MATRIX_KEY(1, 5, DGK_SPEAKER)
+		MATRIX_KEY(1, 6, DGK_HEADSET)
+		MATRIX_KEY(2, 2, DGK_7)		MATRIX_KEY(2, 3, DGK_8)
+		MATRIX_KEY(2, 4, DGK_9)		MATRIX_KEY(2, 5, DGK_MUTE)
+		MATRIX_KEY(3, 2, DGK_STAR)	MATRIX_KEY(3, 3, DGK_0)
+		MATRIX_KEY(3, 4, DGK_POUND)	MATRIX_KEY(3, 5, DGK_MENU)
+	>;
+	status = "okay";
+};
+
+&spi0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&spi0_pins>;
+	cs-gpios = <&gpio0 25 GPIO_ACTIVE_LOW>,	/* GPIO 25: panel */
+		   <&gpio0 21 GPIO_ACTIVE_LOW>,	/* GPIO 21: shift registers */
+		   <&gpio1 19 GPIO_ACTIVE_LOW>;	/* GPIO 51: expansion module port */
+	status = "okay";
+
+	panel@0 {
+		compatible = "wintek,wm-f3224vt";
+		reg = <0>;
+		spi-max-frequency = <2000000>;
+		spi-cpol;
+		spi-cpha;
+		backlight = <&backlight>;
+
+		port {
+			panel_in: endpoint {
+				remote-endpoint = <&clcd_out>;
+			};
+		};
+	};
+
+	/*
+	 * Two chained 74LV595s: the indicator LEDs, the touch controller's
+	 * reset, and the USB and expansion module port power controls
+	 */
+	led_sr: gpio@1 {
+		compatible = "fairchild,74hc595";
+		reg = <1>;
+		spi-max-frequency = <2000000>;
+		spi-cpol;
+		spi-cpha;
+		gpio-controller;
+		#gpio-cells = <2>;
+		registers-number = <2>;
+		enable-gpios = <&gpio0 11 GPIO_ACTIVE_LOW>;
+
+		/*
+		 * The VBUS switches' current limits: high, presumably 500 mA,
+		 * as on the VVX 401.  The stock application raises the
+		 * limits from 100 mA when the PoE budget allows.
+		 */
+		usb1-iset-hog {
+			gpio-hog;
+			gpios = <1 GPIO_ACTIVE_HIGH>;
+			output-low;
+			line-name = "USB1_ISET";
+		};
+
+		usb2-iset-hog {
+			gpio-hog;
+			gpios = <2 GPIO_ACTIVE_HIGH>;
+			output-low;
+			line-name = "USB2_ISET";
+		};
+
+		em-power-hog {
+			gpio-hog;
+			gpios = <9 GPIO_ACTIVE_LOW>;
+			output-low;
+			line-name = "EM_POWER_ENABLE_n";
+		};
+	};
+};
+
+&clcd {
+	status = "okay";
+};
+
+&clcd_out {
+	remote-endpoint = <&panel_in>;
+};
+
+/*
+ * The touch controller is one of three, which share the interrupt and the
+ * reset.  Each driver checks for its part and backs out.
+ */
+&i2c0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c0_pins>;
+	clock-frequency = <400000>;
+	status = "okay";
+
+	touchscreen@1 {
+		compatible = "novatek,nt11003-ts";
+		reg = <0x01>;
+		interrupts-extended = <&gpio1 9 IRQ_TYPE_EDGE_FALLING>;	/* GPIO 41 */
+		reset-gpios = <&led_sr 7 GPIO_ACTIVE_LOW>;
+		touchscreen-size-x = <384>;
+		touchscreen-size-y = <288>;
+	};
+
+	touchscreen@4a {
+		compatible = "himax,hx8526";
+		reg = <0x4a>;
+		interrupts-extended = <&gpio1 9 IRQ_TYPE_EDGE_FALLING>;
+		reset-gpios = <&led_sr 7 GPIO_ACTIVE_LOW>;
+		touchscreen-size-x = <320>;
+		touchscreen-size-y = <240>;
+		touchscreen-inverted-y;
+	};
+
+	touchscreen@6c {
+		compatible = "leadis,lds7000";
+		reg = <0x6c>;
+		interrupts-extended = <&gpio1 9 IRQ_TYPE_EDGE_FALLING>;
+		irq-gpios = <&gpio1 9 GPIO_ACTIVE_HIGH>;
+		reset-gpios = <&led_sr 7 GPIO_ACTIVE_LOW>;
+		touchscreen-size-x = <384>;
+		touchscreen-size-y = <288>;
+		touchscreen-inverted-y;
+	};
+};
+
+/* Port 2 has no VBUS switch. */
+&usb_phy {
+	usb0-vbus-supply = <&usb0_vbus>;
+	status = "okay";
+};
+
+&usb0_ohci {
+	status = "okay";
+};
+
+&usb0_ehci {
+	status = "okay";
+};
+
+&usb1_ohci {
+	status = "okay";
+};
+
+&usb1_ehci {
+	status = "okay";
+};

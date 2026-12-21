@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+/*
+ * The 256 MiB flash of every Polycom VVX but the VVX 101, 150, and 201.
+ *
+ * Include after bcmring-poly-vvx-common.dtsi.
+ */
+
+&nand {
+	/*
+	 * The boot loaders find the next boot loader and the hardware
+	 * descriptor in blocks 0 to 63 by counting good blocks.
+	 */
+	brcm,no-markbad-blocks = <64>;
+
+	/*
+	 * The stock kernels' table.  uboot-config-nand holds the boot loaders,
+	 * the hardware descriptor with the MAC address, and the device
+	 * certificates.
+	 */
+	partitions {
+		compatible = "fixed-partitions";
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		partition@0 {
+			label = "uboot-config-nand";
+			reg = <0x00000000 0x00800000>;
+			read-only;
+		};
+
+		partition@800000 {
+			label = "BootROM1-nand";
+			reg = <0x00800000 0x02000000>;
+		};
+
+		partition@2800000 {
+			label = "BootROM2-nand";
+			reg = <0x02800000 0x02000000>;
+		};
+
+		partition@4800000 {
+			label = "ubi-nand";
+			reg = <0x04800000 0x0b800000>;
+		};
+	};
+};

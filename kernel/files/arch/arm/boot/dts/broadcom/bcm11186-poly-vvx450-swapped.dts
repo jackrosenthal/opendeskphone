@@ -1,0 +1,5 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+/* The Polycom VVX 450 revision 3, with the Speaker and Headset swapped */
+
+#include "bcm11186-poly-vvx450.dts"
+#include "bcm11186-poly-vvx-x50-swapped.dtsi"

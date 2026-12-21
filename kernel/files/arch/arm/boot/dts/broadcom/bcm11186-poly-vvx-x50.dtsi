@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+/*
+ * Parts common to the Polycom VVX 250, 350, and 450: the VVX 401's board
+ * with the hook switch active low, a Back key in a ninth keypad column, no
+ * VBUS switch, and gigabit Ethernet ports.  Read from the stock kernel's
+ * BCMRING_CROWN, _DEEKS, and _ELSAY board data and from the stock phone
+ * application.  The board files add the display, the line key LEDs, and
+ * the SPI chip selects.
+ */
+
+/dts-v1/;
+
+#include "bcm11186.dtsi"
+#include "bcmring-poly-vvx.dtsi"
+#include "bcmring-poly-vvx-gen2.dtsi"
+#include "bcmring-poly-vvx-gige.dtsi"
+
+/* The VVX 400's keys and Back, as POLY_VVX_KEYMAP_ROWS_0_4_AS() */
+#define POLY_VVX_X50_KEYMAP(headset, speaker) \
+	POLY_VVX_KEYMAP_ROWS_0_4_AS(headset, speaker) \
+	MATRIX_KEY(0, 8, DGK_CANCEL)	/* Back */ \
+	MATRIX_KEY(5, 2, DGK_LINE1)	MATRIX_KEY(5, 3, DGK_LINE5) \
+	MATRIX_KEY(5, 4, DGK_LINE6)	MATRIX_KEY(5, 5, DGK_LINE7) \
+	MATRIX_KEY(5, 6, DGK_LINE11)	MATRIX_KEY(5, 7, DGK_LINE12) \
+	MATRIX_KEY(6, 2, DGK_LINE2)	MATRIX_KEY(6, 3, DGK_LINE3) \
+	MATRIX_KEY(6, 4, DGK_LINE4)	MATRIX_KEY(6, 5, DGK_LINE8) \
+	MATRIX_KEY(6, 6, DGK_LINE9)	MATRIX_KEY(6, 7, DGK_LINE10)
+
+/ {
+	hook-switch {
+		key-hook {
+			/* Low while the handset is on the cradle (inferred) */
+			gpios = <&gpio0 17 GPIO_ACTIVE_LOW>;
+		};
+	};
+
+	/* GPIO 27; the stock kernel waits 50 ms before starting the panel */
+	panel_vcc: regulator-panel {
+		compatible = "regulator-fixed";
+		regulator-name = "panel-vcc";
+		gpio = <&gpio0 27 GPIO_ACTIVE_LOW>;
+		startup-delay-us = <50000>;
+	};
+};
+
+/* Columns 2-8 on GPIO 45-51, rows 0-6 on GPIO 52-58, function 1 */
+&keypad_pins {
+	pinctrl-single,bits =
+		<0x14 0x11100000 0xfff00000>,
+		<0x18 0x11111111 0xffffffff>,
+		<0x1c 0x00000111 0x00000fff>;
+};
+
+&gpio0 {
+	/*
+	 * The current limit of the first port's VBUS switch: low, the high
+	 * current, as on the VVX 401.  The stock application drives 100 mA.
+	 */
+	usb-iset0-hog {
+		gpio-hog;
+		gpios = <16 GPIO_ACTIVE_HIGH>;
+		output-low;
+		line-name = "USB_ISET0";
+	};
+};
+
+&keypad {
+	keypad,num-columns = <9>;
+	linux,keymap = <POLY_VVX_X50_KEYMAP(DGK_HEADSET, DGK_SPEAKER)>;
+};
+
+/* Port power is the host controller's USB1_PWRON */
+&usb_phy {
+	status = "okay";
+};
+
+&usb1_ohci {
+	status = "okay";
+};
+
+&usb1_ehci {
+	status = "okay";
+};
+
+&clcd {
+	status = "okay";
+};
+
+&clcd_out {
+	remote-endpoint = <&panel_in>;
+};

@@ -1,0 +1,26 @@
+diff --git a/Documentation/devicetree/bindings/gpio/fairchild,74hc595.yaml b/Documentation/devicetree/bindings/gpio/fairchild,74hc595.yaml
+index 451538df63f72897d7073e7a14f49bd54f65cc7a..a5dd9d97c7cebd0eb80bbac31d2ba0a0ed31fdfe 100644
+--- a/Documentation/devicetree/bindings/gpio/fairchild,74hc595.yaml
++++ b/Documentation/devicetree/bindings/gpio/fairchild,74hc595.yaml
+@@ -61,6 +61,9 @@ properties:
+     description: GPIO connected to the OE (Output Enable) pin.
+     maxItems: 1
+ 
++  spi-cpha: true
++  spi-cpol: true
++
+ patternProperties:
+   "^(hog-[0-9]+|.+-hog(-[0-9]+)?)$":
+     type: object
+diff --git a/arch/arm/boot/dts/broadcom/Makefile b/arch/arm/boot/dts/broadcom/Makefile
+index 6434595c0b6957be183da8a6ef792aa1f97de18d..12d2977e3302c8b870e17d034f617d5fa17c0e9a 100644
+--- a/arch/arm/boot/dts/broadcom/Makefile
++++ b/arch/arm/boot/dts/broadcom/Makefile
+@@ -23,6 +23,7 @@ dtb-$(CONFIG_ARCH_BCMRING) += \
+ 	bcm11109-digium-d70.dtb \
+ 	bcm11170-digium-d40.dtb \
+ 	bcm11170-digium-d50.dtb \
++	bcm11186-poly-vvx400.dtb \
+ 	bcm11188-digium-d62.dtb \
+ 	bcm11188-digium-d65.dtb \
+ 	bcm11189-digium-d60.dtb

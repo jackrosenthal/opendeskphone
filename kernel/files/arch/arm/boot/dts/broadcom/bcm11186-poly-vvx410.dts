@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+/*
+ * Polycom VVX 410: the VVX 400 with gigabit Ethernet ports.
+ */
+
+#include "bcm11186-poly-vvx400.dts"
+#include "bcmring-poly-vvx-gige.dtsi"
+
+/ {
+	model = "Polycom VVX 410";
+	compatible = "poly,vvx410", "brcm,bcm11186", "brcm,bcm11107";
+};

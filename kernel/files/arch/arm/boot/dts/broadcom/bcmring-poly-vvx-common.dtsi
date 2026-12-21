@@ -1,0 +1,194 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+/*
+ * Parts common to every Polycom VVX desk phone on a Broadcom BCMRING SoC:
+ * what the stock kernels set up the same way for the VVX 101, 150, 201,
+ * 300, and 400 families.  The family files add the display, the keypad,
+ * the LEDs, the audio paths, and the flash's stock partitions.
+ *
+ * Boot: the kernel takes the device tree appended to the zImage
+ * (CONFIG_ARM_APPENDED_DTB) or from r2.  From a zImage below 128 MiB, the
+ * kernel is decompressed to the start of /memory.  From a zImage at or
+ * above 128 MiB, the kernel takes 128 MiB as the start of RAM and leaves
+ * the RAM below unused.  With ATAGs in r2, CONFIG_ARM_ATAG_DTB_COMPAT
+ * merges their memory and command line into the tree; the command line is
+ * appended to bootargs.
+ *
+ * Include after the SoC .dtsi.
+ */
+
+#include <dt-bindings/leds/common.h>
+
+/* Standard Linux key codes for the board files' keys */
+#define DIGIUM_KEYS_PROPOSED
+#include "digium-keys.h"
+
+/*
+ * The audio paths of the models whose handset has its own: the
+ * speakerphone on channel 0 port A, the headset on channel 1 port A, and
+ * the handset on channel 1 port B.
+ */
+#define POLY_VVX_AUDIO_ROUTING_HANDSET_PORT_B \
+	"CH0 MIC A", "Speakerphone Mic", \
+	"Speakerphone Mic", "CH0 MICBIAS", \
+	"Speaker Amp INL", "CH0 OUT A", \
+	"Loudspeaker", "Speaker Amp OUTL", \
+	"CH1 MIC B", "Handset Mic", \
+	"CH1 MIC A", "Headset Mic", \
+	"Handset Mic", "CH1 MICBIAS", \
+	"Headset Mic", "CH1 MICBIAS", \
+	"Handset Receiver", "CH1 OUT B", \
+	"Headset Receiver", "CH1 OUT A"
+
+/ {
+	/* 256 MiB of DDR at 0, of which the stock kernel uses all but 2 MiB */
+	memory@200000 {
+		device_type = "memory";
+		reg = <0x00200000 0x0fe00000>;
+	};
+
+	hook-switch {
+		compatible = "gpio-keys";
+
+		key-hook {
+			label = "hook";
+			/*
+			 * GPIO 59: high while the handset is on the cradle,
+			 * which is the key held down, as on the other phones.
+			 */
+			gpios = <&gpio1 27 GPIO_ACTIVE_HIGH>;
+			linux,code = <DGK_HOOK>;
+			debounce-interval = <50>;
+		};
+	};
+
+	/*
+	 * The message waiting LED's color is not known, and its polarity is
+	 * inferred.  The family files add the other LEDs.
+	 */
+	leds: leds {
+		compatible = "gpio-leds";
+
+		led-mail {
+			gpios = <&gpio0 0 GPIO_ACTIVE_HIGH>;
+			function = LED_FUNCTION_MAIL;
+		};
+	};
+
+	speaker_amp: speaker-amplifier {
+		compatible = "simple-audio-amplifier";
+		enable-gpios = <&gpio0 29 GPIO_ACTIVE_HIGH>;	/* SPKRSD_n */
+		sound-name-prefix = "Speaker Amp";
+	};
+
+	/* The family files add the audio paths. */
+	sound {
+		compatible = "poly,vvx-phone-audio";
+		model = "Polycom VVX";
+		audio-cpu = <&apm>;
+		aux-devs = <&speaker_amp>;
+	};
+
+	chosen {
+		stdout-path = "serial0:115200n8";
+		/*
+		 * panic=10: a panic, including the death of PID 1, reboots.
+		 * The console UART is also the EHS headset adapter's port, so
+		 * the PL011 driver writes no kernel messages to it until user
+		 * space asks (amba_pl011.console_output); add
+		 * amba_pl011.console_output=1 here to see them from the start.
+		 */
+		bootargs = "console=ttyAMA0,115200n8 earlycon=pl011,0x80012000 panic=10";
+	};
+
+	reserved-memory {
+		/*
+		 * The Open Desk Phone boot loader's console output, as
+		 * NUL-terminated text.  The boot loader leaves this RAM out of
+		 * the memory it passes in ATAGs.
+		 */
+		boot-log@fff0000 {
+			compatible = "opendeskphone,boot-log", "nvmem-rmem";
+			reg = <0x0fff0000 0x10000>;
+			no-map;
+		};
+
+		/*
+		 * Kernel crash records and the last 8 KiB of the console, in
+		 * the top 16 KiB of the voice DSP's on-chip shared RAM, as on
+		 * the Digium phones.  The boot loader must leave this RAM
+		 * alone.  The region is outside /memory; "no-map" is there
+		 * for the binding.
+		 */
+		ramoops@4000c000 {
+			compatible = "ramoops";
+			reg = <0x4000c000 0x4000>;
+			record-size = <0x2000>;
+			console-size = <0x2000>;
+			/* ioremap(), not write-combining: every byte lands */
+			mem-type = <1>;
+			no-map;
+		};
+	};
+};
+
+&apm {
+	status = "okay";
+};
+
+&backlight {
+	/*
+	 * 0 and 32 drive the pad low and high as a GPIO, and 1 to 31 are
+	 * PWM duty steps, at the stock kernel's 390 Hz.
+	 */
+	max-brightness = <32>;
+	brcm,full-on-level = <32>;
+	brcm,pwm-frequency-hz = <390>;
+	default-brightness = <32>;
+	status = "okay";
+};
+
+/* The console and the EHS headset adapter's port */
+&uart0 {
+	status = "okay";
+};
+
+&watchdog {
+	status = "okay";
+};
+
+/*
+ * The family files add the blocks the kernel never marks bad and the stock
+ * kernel's partition table, used when the command line has no mtdparts=.
+ */
+&nand_controller {
+	status = "okay";
+
+	nand: nand@0 {
+		reg = <0>;
+		/* the stock driver's MTD name, for mtdparts= */
+		label = "bcm_umi-nand";
+		brcm,boot1-bbm;
+	};
+};
+
+/*
+ * Ethernet: the b53 DSA switch with the FIFO bridge as conduit.  Port 0 is
+ * the LAN jack and port 1 the PC jack.  The MAC address is the first six
+ * bytes of the hardware descriptor in the factory data, whose place moves
+ * past bad blocks, so user space sets the address.
+ */
+&enet {
+	status = "okay";
+};
+
+&switch {
+	status = "okay";
+};
+
+&switch_port0 {
+	label = "lan";
+};
+
+&switch_port1 {
+	label = "pc";
+};

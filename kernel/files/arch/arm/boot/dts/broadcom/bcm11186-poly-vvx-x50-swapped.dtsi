@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+/*
+ * The boards of the Polycom VVX 250, 350, and 450 whose Speaker and
+ * Headset keys and LEDs trade places: the VVX 250's revision 1, and the
+ * VVX 350's and 450's revision 3 of the hardware descriptor.  The stock
+ * phone application swaps the two by the revision.  Include after the
+ * board file.
+ */
+
+&keypad {
+	linux,keymap = <POLY_VVX_X50_KEYMAP(DGK_SPEAKER, DGK_HEADSET)>;
+};
+
+&leds {
+	led-headset {
+		gpios = <&gpio0 6 GPIO_ACTIVE_HIGH>;
+	};
+
+	led-speaker {
+		gpios = <&gpio0 1 GPIO_ACTIVE_HIGH>;
+	};
+};

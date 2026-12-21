@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+/*
+ * Polycom VVX 411: the VVX 401 with gigabit Ethernet ports.
+ */
+
+#include "bcm11186-poly-vvx401.dts"
+#include "bcmring-poly-vvx-gige.dtsi"
+
+/ {
+	model = "Polycom VVX 411";
+	compatible = "poly,vvx411", "brcm,bcm11186", "brcm,bcm11107";
+};

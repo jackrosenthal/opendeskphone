@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+/*
+ * Polycom VVX 600: the VVX 500 board with a 480x272 panel, Bluetooth, and
+ * a camera port.  Read from the board data of the stock kernel
+ * (BCMRING_MERLOT) and from the stock phone application.
+ */
+
+#include "bcm11186-poly-vvx500.dts"
+
+/ {
+	model = "Polycom VVX 600";
+	compatible = "poly,vvx600", "brcm,bcm11186", "brcm,bcm11107";
+
+	usb1_vbus: regulator-usb1-vbus {
+		compatible = "regulator-fixed";
+		regulator-name = "usb1-vbus";
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		gpio = <&led_sr 10 GPIO_ACTIVE_LOW>;	/* USB1_PWR_EN_n */
+	};
+
+	bt_sco: bt-sco {
+		compatible = "linux,bt-sco";
+		#sound-dai-cells = <1>;
+	};
+
+	/*
+	 * A second sound card beside "Polycom VVX": one mono PCM device, 8
+	 * or 16 kHz, to and from the Bluetooth controller's PCM pins.
+	 */
+	sound-bluetooth {
+		compatible = "simple-audio-card";
+		simple-audio-card,name = "VVX Bluetooth";
+
+		simple-audio-card,cpu {
+			sound-dai = <&pcm>;
+		};
+
+		simple-audio-card,codec {
+			/* 1 = "bt-sco-pcm-wb": 8 and 16 kHz */
+			sound-dai = <&bt_sco 1>;
+		};
+	};
+};
+
+&leds {
+	led-bluetooth {
+		gpios = <&led_sr 6 GPIO_ACTIVE_HIGH>;
+		function = LED_FUNCTION_BLUETOOTH;
+	};
+};
+
+&spi0 {
+	panel@0 {
+		compatible = "dataimage,fg040370dsswmg01";
+	};
+};
+
+&led_sr {
+	/*
+	 * The stock application sets USB1_CTL2 (output 14 on revision 3)
+	 * and USB1_CTL3 high at start, presumably for the camera port's
+	 * 7.5 W supply.  On revisions 1 and 2, the application drives
+	 * output 10 as USB1_CTL2, which is port 2's VBUS switch here.
+	 */
+	usb1-ctl2-hog {
+		gpio-hog;
+		gpios = <14 GPIO_ACTIVE_HIGH>;
+		output-high;
+		line-name = "USB1_CTL2";
+	};
+
+	usb1-ctl3-hog {
+		gpio-hog;
+		gpios = <15 GPIO_ACTIVE_HIGH>;
+		output-high;
+		line-name = "USB1_CTL3";
+	};
+};
+
+&i2c0 {
+	/delete-node/ touchscreen@1;
+
+	touchscreen@4a {
+		touchscreen-size-x = <480>;
+		touchscreen-size-y = <272>;
+		touchscreen-inverted-x;
+	};
+
+	touchscreen@6c {
+		touchscreen-size-x = <576>;
+		touchscreen-size-y = <320>;
+	};
+};
+
+&usb_phy {
+	usb1-vbus-supply = <&usb1_vbus>;
+};
+
+&pcm {
+	status = "okay";
+};
+
+/*
+ * UART B, with RTS and CTS, to a TI CC256x or WL127x.  hci_ll tells the
+ * two apart by the version the controller reports and loads the matching
+ * TIInit_*.bts.
+ */
+&uart1 {
+	pinctrl-0 = <&uart1_pins>, <&btuart_pins>;
+	status = "okay";
+
+	bluetooth {
+		compatible = "ti,cc2560";
+		enable-gpios = <&led_sr 11 GPIO_ACTIVE_HIGH>;	/* ~BT_RESET */
+		max-speed = <3000000>;
+	};
+};

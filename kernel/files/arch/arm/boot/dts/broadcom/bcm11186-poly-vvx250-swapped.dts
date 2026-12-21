@@ -1,0 +1,5 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+/* The Polycom VVX 250 revision 1, with the Speaker and Headset swapped */
+
+#include "bcm11186-poly-vvx250.dts"
+#include "bcm11186-poly-vvx-x50-swapped.dtsi"

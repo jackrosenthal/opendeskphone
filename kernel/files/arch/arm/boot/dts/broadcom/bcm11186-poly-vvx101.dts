@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+/*
+ * Polycom VVX 101: the VVX 201's board data in the stock kernel
+ * (BCMRING_BER), with no PC jack and the stock firmware's kernel and file
+ * system in separate partitions.
+ */
+
+/dts-v1/;
+
+#include "bcm11186.dtsi"
+#include "bcmring-poly-vvx-entry.dtsi"
+
+/ {
+	model = "Polycom VVX 101";
+	compatible = "poly,vvx101", "brcm,bcm11186", "brcm,bcm11107";
+};
+
+/* The PC jack's place in the jack bay is empty. */
+&switch_port1 {
+	status = "disabled";
+};
+
+/* The stock kernel's table, in its order */
+&nand {
+	partitions {
+		partition@400000 {
+			reg = <0x00400000 0x00800000>;
+		};
+
+		partition@1400000 {
+			reg = <0x01400000 0x00800000>;
+		};
+
+		partition@c00000 {
+			label = "BootROM1-fs";
+			reg = <0x00c00000 0x00800000>;
+		};
+
+		partition@1c00000 {
+			label = "BootROM2-fs";
+			reg = <0x01c00000 0x00800000>;
+		};
+	};
+};

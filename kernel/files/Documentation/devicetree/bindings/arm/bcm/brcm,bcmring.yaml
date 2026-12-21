@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/arm/bcm/brcm,bcmring.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Broadcom BCMRING (BCM11107 family) based boards
+
+maintainers:
+  - Open Desk Phone contributors
+
+properties:
+  $nodename:
+    const: "/"
+  compatible:
+    oneOf:
+      - items:
+          - enum:
+              - digium,d45
+              - digium,d70
+          - const: brcm,bcm11109
+          - const: brcm,bcm11107
+      - items:
+          - enum:
+              - digium,d40
+              - digium,d50
+          - const: brcm,bcm11170
+          - const: brcm,bcm11107
+      - items:
+          - enum:
+              - poly,vvx101
+              - poly,vvx150
+              - poly,vvx201
+              - poly,vvx250
+              - poly,vvx300
+              - poly,vvx301
+              - poly,vvx310
+              - poly,vvx311
+              - poly,vvx350
+              - poly,vvx400
+              - poly,vvx401
+              - poly,vvx410
+              - poly,vvx411
+              - poly,vvx450
+              - poly,vvx500
+              - poly,vvx600
+          - const: brcm,bcm11186
+          - const: brcm,bcm11107
+      - items:
+          - enum:
+              - digium,d62
+              - digium,d65
+          - const: brcm,bcm11188
+          - const: brcm,bcm11107
+      - items:
+          - const: digium,d60
+          - const: brcm,bcm11189
+          - const: brcm,bcm11107
+
+additionalProperties: true
+
+...

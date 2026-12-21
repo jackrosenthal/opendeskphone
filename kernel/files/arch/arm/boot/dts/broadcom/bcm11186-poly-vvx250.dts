@@ -1,0 +1,98 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+/*
+ * Polycom VVX 250 (BCMRING_CROWN): a 240x320 ST7789 panel, set up over
+ * 9-bit SPI, and 4 line keys with their LEDs on processor GPIOs.
+ */
+
+#include "bcm11186-poly-vvx-x50.dtsi"
+
+/ {
+	model = "Polycom VVX 250";
+	compatible = "poly,vvx250", "brcm,bcm11186", "brcm,bcm11107";
+};
+
+&leds {
+	led-line1-red {
+		gpios = <&gpio0 11 GPIO_ACTIVE_HIGH>;
+		color = <LED_COLOR_ID_RED>;
+		function = "line";
+		function-enumerator = <0>;
+	};
+
+	led-line1-green {
+		gpios = <&gpio0 10 GPIO_ACTIVE_HIGH>;
+		color = <LED_COLOR_ID_GREEN>;
+		function = "line";
+		function-enumerator = <0>;
+	};
+
+	led-line2-red {
+		gpios = <&gpio0 9 GPIO_ACTIVE_HIGH>;
+		color = <LED_COLOR_ID_RED>;
+		function = "line";
+		function-enumerator = <1>;
+	};
+
+	led-line2-green {
+		gpios = <&gpio0 8 GPIO_ACTIVE_HIGH>;
+		color = <LED_COLOR_ID_GREEN>;
+		function = "line";
+		function-enumerator = <1>;
+	};
+
+	led-line3-red {
+		gpios = <&gpio0 25 GPIO_ACTIVE_HIGH>;
+		color = <LED_COLOR_ID_RED>;
+		function = "line";
+		function-enumerator = <2>;
+	};
+
+	led-line3-green {
+		gpios = <&gpio0 24 GPIO_ACTIVE_HIGH>;
+		color = <LED_COLOR_ID_GREEN>;
+		function = "line";
+		function-enumerator = <2>;
+	};
+
+	led-line4-red {
+		gpios = <&gpio0 23 GPIO_ACTIVE_HIGH>;
+		color = <LED_COLOR_ID_RED>;
+		function = "line";
+		function-enumerator = <3>;
+	};
+
+	led-line4-green {
+		gpios = <&gpio0 22 GPIO_ACTIVE_HIGH>;
+		color = <LED_COLOR_ID_GREEN>;
+		function = "line";
+		function-enumerator = <3>;
+	};
+};
+
+&spi0 {
+	cs-gpios = <&gpio1 4 GPIO_ACTIVE_LOW>;		/* GPIO 36: panel */
+
+	/delete-node/ gpio@1;
+
+	/*
+	 * Portrait: the stock application draws a 320x240 frame turned by
+	 * 270 degrees.
+	 */
+	panel@0 {
+		compatible = "ampire,am-240320mjtnqw";
+		reg = <0>;
+		spi-max-frequency = <2000000>;
+		spi-cpol;
+		spi-cpha;
+		spi-rx-bus-width = <0>;
+		power-supply = <&panel_vcc>;
+		backlight = <&backlight>;
+		rotation = <270>;
+
+		port {
+			panel_in: endpoint {
+				remote-endpoint = <&clcd_out>;
+			};
+		};
+	};
+};

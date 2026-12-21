@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+/*
+ * Polycom VVX 201 (BCM11186, 256 MiB RAM, 128 MiB SLC NAND, 132x64
+ * monochrome display, 2 line keys).
+ *
+ * Read from the board data of the stock kernel (Linux 2.6.27.18,
+ * BCMRING_SAKE) and from the stock phone application.
+ */
+
+/dts-v1/;
+
+#include "bcm11186.dtsi"
+#include "bcmring-poly-vvx-entry.dtsi"
+
+/ {
+	model = "Polycom VVX 201";
+	compatible = "poly,vvx201", "brcm,bcm11186", "brcm,bcm11107";
+};

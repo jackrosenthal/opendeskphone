@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+/*
+ * Polycom VVX 300 (BCM11186, 256 MiB RAM, SLC NAND, 208x104 grayscale
+ * display, 6 line keys).
+ *
+ * Read from the board data of the stock kernel (Linux 2.6.27.18,
+ * BCMRING_CONCORD) and from the stock phone application.  The VVX 310's
+ * board data is the same, but its Ethernet ports are gigabit.
+ */
+
+/dts-v1/;
+
+#include "bcm11186.dtsi"
+#include "bcmring-poly-vvx.dtsi"
+
+/ {
+	model = "Polycom VVX 300";
+	compatible = "poly,vvx300", "brcm,bcm11186", "brcm,bcm11107";
+
+	display {
+		compatible = "ultrachip,uc1698";
+		db-gpios = <&gpio0 18 GPIO_ACTIVE_HIGH>,
+			   <&gpio0 19 GPIO_ACTIVE_HIGH>,
+			   <&gpio0 20 GPIO_ACTIVE_HIGH>,
+			   <&gpio0 21 GPIO_ACTIVE_HIGH>,
+			   <&gpio0 22 GPIO_ACTIVE_HIGH>,
+			   <&gpio0 23 GPIO_ACTIVE_HIGH>,
+			   <&gpio0 24 GPIO_ACTIVE_HIGH>,
+			   <&gpio0 25 GPIO_ACTIVE_HIGH>;
+		dc-gpios = <&gpio0 26 GPIO_ACTIVE_HIGH>;	/* LCD_RS */
+		wr-gpios = <&gpio0 27 GPIO_ACTIVE_LOW>;		/* LCD_RW */
+		cs-gpios = <&gpio0 28 GPIO_ACTIVE_LOW>;		/* LCD_CSn */
+		backlight = <&backlight>;
+		width-mm = <70>;
+		height-mm = <35>;
+	};
+};
+
+&leds {
+	led-line1-red {
+		gpios = <&led_sr 0 GPIO_ACTIVE_HIGH>;
+		color = <LED_COLOR_ID_RED>;
+		function = "line";
+		function-enumerator = <0>;
+	};
+
+	led-line1-green {
+		gpios = <&led_sr 1 GPIO_ACTIVE_HIGH>;
+		color = <LED_COLOR_ID_GREEN>;
+		function = "line";
+		function-enumerator = <0>;
+	};
+
+	led-line2-red {
+		gpios = <&led_sr 2 GPIO_ACTIVE_HIGH>;
+		color = <LED_COLOR_ID_RED>;
+		function = "line";
+		function-enumerator = <1>;
+	};
+
+	led-line2-green {
+		gpios = <&led_sr 3 GPIO_ACTIVE_HIGH>;
+		color = <LED_COLOR_ID_GREEN>;
+		function = "line";
+		function-enumerator = <1>;
+	};
+
+	led-line3-red {
+		gpios = <&led_sr 4 GPIO_ACTIVE_HIGH>;
+		color = <LED_COLOR_ID_RED>;
+		function = "line";
+		function-enumerator = <2>;
+	};
+
+	led-line3-green {
+		gpios = <&led_sr 5 GPIO_ACTIVE_HIGH>;
+		color = <LED_COLOR_ID_GREEN>;
+		function = "line";
+		function-enumerator = <2>;
+	};
+
+	led-line4-red {
+		gpios = <&led_sr 8 GPIO_ACTIVE_HIGH>;
+		color = <LED_COLOR_ID_RED>;
+		function = "line";
+		function-enumerator = <3>;
+	};
+
+	led-line4-green {
+		gpios = <&led_sr 9 GPIO_ACTIVE_HIGH>;
+		color = <LED_COLOR_ID_GREEN>;
+		function = "line";
+		function-enumerator = <3>;
+	};
+
+	led-line5-red {
+		gpios = <&led_sr 10 GPIO_ACTIVE_HIGH>;
+		color = <LED_COLOR_ID_RED>;
+		function = "line";
+		function-enumerator = <4>;
+	};
+
+	led-line5-green {
+		gpios = <&led_sr 11 GPIO_ACTIVE_HIGH>;
+		color = <LED_COLOR_ID_GREEN>;
+		function = "line";
+		function-enumerator = <4>;
+	};
+
+	led-line6-red {
+		gpios = <&led_sr 12 GPIO_ACTIVE_HIGH>;
+		color = <LED_COLOR_ID_RED>;
+		function = "line";
+		function-enumerator = <5>;
+	};
+
+	led-line6-green {
+		gpios = <&led_sr 13 GPIO_ACTIVE_HIGH>;
+		color = <LED_COLOR_ID_GREEN>;
+		function = "line";
+		function-enumerator = <5>;
+	};
+};
+
+&keypad {
+	/*
+	 * The line keys are on row 6, in line order.  Stock's table keeps the
+	 * VVX 400's codes on row 5, which is presumably unpopulated.
+	 */
+	linux,keymap = <
+		POLY_VVX_KEYMAP_ROWS_0_4
+		MATRIX_KEY(6, 2, DGK_LINE1)	MATRIX_KEY(6, 3, DGK_LINE2)
+		MATRIX_KEY(6, 4, DGK_LINE3)	MATRIX_KEY(6, 5, DGK_LINE4)
+		MATRIX_KEY(6, 6, DGK_LINE5)	MATRIX_KEY(6, 7, DGK_LINE6)
+	>;
+};
+
+&spi0 {
+	cs-gpios = <0>,				/* GPIO 36: unused */
+		   <&gpio1 5 GPIO_ACTIVE_LOW>,	/* GPIO 37: LED shift registers */
+		   <&gpio1 9 GPIO_ACTIVE_LOW>;	/* GPIO 41: expansion module port */
+};
+
+&led_sr {
+	registers-number = <2>;
+};

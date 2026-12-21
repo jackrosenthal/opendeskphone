@@ -1,0 +1,175 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+/*
+ * The line key LEDs of the Polycom VVX 400, which the VVX 450 shares:
+ * twelve red and green pairs on three chained 74LV595s.
+ */
+
+&leds {
+	led-line1-red {
+		gpios = <&led_sr 16 GPIO_ACTIVE_HIGH>;
+		color = <LED_COLOR_ID_RED>;
+		function = "line";
+		function-enumerator = <0>;
+	};
+
+	led-line1-green {
+		gpios = <&led_sr 17 GPIO_ACTIVE_HIGH>;
+		color = <LED_COLOR_ID_GREEN>;
+		function = "line";
+		function-enumerator = <0>;
+	};
+
+	led-line2-red {
+		gpios = <&led_sr 0 GPIO_ACTIVE_HIGH>;
+		color = <LED_COLOR_ID_RED>;
+		function = "line";
+		function-enumerator = <1>;
+	};
+
+	led-line2-green {
+		gpios = <&led_sr 1 GPIO_ACTIVE_HIGH>;
+		color = <LED_COLOR_ID_GREEN>;
+		function = "line";
+		function-enumerator = <1>;
+	};
+
+	led-line3-red {
+		gpios = <&led_sr 2 GPIO_ACTIVE_HIGH>;
+		color = <LED_COLOR_ID_RED>;
+		function = "line";
+		function-enumerator = <2>;
+	};
+
+	led-line3-green {
+		gpios = <&led_sr 3 GPIO_ACTIVE_HIGH>;
+		color = <LED_COLOR_ID_GREEN>;
+		function = "line";
+		function-enumerator = <2>;
+	};
+
+	led-line4-red {
+		gpios = <&led_sr 4 GPIO_ACTIVE_HIGH>;
+		color = <LED_COLOR_ID_RED>;
+		function = "line";
+		function-enumerator = <3>;
+	};
+
+	led-line4-green {
+		gpios = <&led_sr 5 GPIO_ACTIVE_HIGH>;
+		color = <LED_COLOR_ID_GREEN>;
+		function = "line";
+		function-enumerator = <3>;
+	};
+
+	led-line5-red {
+		gpios = <&led_sr 6 GPIO_ACTIVE_HIGH>;
+		color = <LED_COLOR_ID_RED>;
+		function = "line";
+		function-enumerator = <4>;
+	};
+
+	led-line5-green {
+		gpios = <&led_sr 7 GPIO_ACTIVE_HIGH>;
+		color = <LED_COLOR_ID_GREEN>;
+		function = "line";
+		function-enumerator = <4>;
+	};
+
+	led-line6-red {
+		gpios = <&led_sr 18 GPIO_ACTIVE_HIGH>;
+		color = <LED_COLOR_ID_RED>;
+		function = "line";
+		function-enumerator = <5>;
+	};
+
+	led-line6-green {
+		gpios = <&led_sr 19 GPIO_ACTIVE_HIGH>;
+		color = <LED_COLOR_ID_GREEN>;
+		function = "line";
+		function-enumerator = <5>;
+	};
+
+	led-line7-red {
+		gpios = <&led_sr 20 GPIO_ACTIVE_HIGH>;
+		color = <LED_COLOR_ID_RED>;
+		function = "line";
+		function-enumerator = <6>;
+	};
+
+	led-line7-green {
+		gpios = <&led_sr 21 GPIO_ACTIVE_HIGH>;
+		color = <LED_COLOR_ID_GREEN>;
+		function = "line";
+		function-enumerator = <6>;
+	};
+
+	led-line8-red {
+		gpios = <&led_sr 8 GPIO_ACTIVE_HIGH>;
+		color = <LED_COLOR_ID_RED>;
+		function = "line";
+		function-enumerator = <7>;
+	};
+
+	led-line8-green {
+		gpios = <&led_sr 9 GPIO_ACTIVE_HIGH>;
+		color = <LED_COLOR_ID_GREEN>;
+		function = "line";
+		function-enumerator = <7>;
+	};
+
+	led-line9-red {
+		gpios = <&led_sr 10 GPIO_ACTIVE_HIGH>;
+		color = <LED_COLOR_ID_RED>;
+		function = "line";
+		function-enumerator = <8>;
+	};
+
+	led-line9-green {
+		gpios = <&led_sr 11 GPIO_ACTIVE_HIGH>;
+		color = <LED_COLOR_ID_GREEN>;
+		function = "line";
+		function-enumerator = <8>;
+	};
+
+	led-line10-red {
+		gpios = <&led_sr 12 GPIO_ACTIVE_HIGH>;
+		color = <LED_COLOR_ID_RED>;
+		function = "line";
+		function-enumerator = <9>;
+	};
+
+	led-line10-green {
+		gpios = <&led_sr 13 GPIO_ACTIVE_HIGH>;
+		color = <LED_COLOR_ID_GREEN>;
+		function = "line";
+		function-enumerator = <9>;
+	};
+
+	led-line11-red {
+		gpios = <&led_sr 14 GPIO_ACTIVE_HIGH>;
+		color = <LED_COLOR_ID_RED>;
+		function = "line";
+		function-enumerator = <10>;
+	};
+
+	led-line11-green {
+		gpios = <&led_sr 15 GPIO_ACTIVE_HIGH>;
+		color = <LED_COLOR_ID_GREEN>;
+		function = "line";
+		function-enumerator = <10>;
+	};
+
+	led-line12-red {
+		gpios = <&led_sr 22 GPIO_ACTIVE_HIGH>;
+		color = <LED_COLOR_ID_RED>;
+		function = "line";
+		function-enumerator = <11>;
+	};
+
+	led-line12-green {
+		gpios = <&led_sr 23 GPIO_ACTIVE_HIGH>;
+		color = <LED_COLOR_ID_GREEN>;
+		function = "line";
+		function-enumerator = <11>;
+	};
+};

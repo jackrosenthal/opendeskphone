@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+/*
+ * Polycom VVX 401: the VVX 400 with a USB host port and a switch on the
+ * panel's supply.  The VVX 411's board data is the same, but its Ethernet
+ * ports are gigabit.
+ */
+
+#include "bcm11186-poly-vvx400.dts"
+#include "bcmring-poly-vvx-gen2.dtsi"
+
+/ {
+	model = "Polycom VVX 401";
+	compatible = "poly,vvx401", "brcm,bcm11186", "brcm,bcm11107";
+
+	/* GPIO 27; the stock kernel waits 50 ms before starting the panel */
+	panel_vcc: regulator-panel {
+		compatible = "regulator-fixed";
+		regulator-name = "panel-vcc";
+		gpio = <&gpio0 27 GPIO_ACTIVE_LOW>;
+		startup-delay-us = <50000>;
+	};
+
+	usb1_vbus: regulator-usb1-vbus {
+		compatible = "regulator-fixed";
+		regulator-name = "usb1-vbus";
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		gpio = <&gpio0 11 GPIO_ACTIVE_LOW>;	/* USB1_PWR_EN_n */
+	};
+};
+
+&gpio0 {
+	/*
+	 * The VBUS switch's current limit: high, presumably 500 mA, for a
+	 * Wi-Fi adapter.  The stock application raises the limit from 100 mA
+	 * when the PoE budget allows.
+	 */
+	usb1-iset-hog {
+		gpio-hog;
+		gpios = <16 GPIO_ACTIVE_HIGH>;
+		output-low;
+		line-name = "USB1_ISET";
+	};
+};
+
+&spi0 {
+	panel@0 {
+		power-supply = <&panel_vcc>;
+	};
+};
+
+&usb_phy {
+	usb1-vbus-supply = <&usb1_vbus>;
+	status = "okay";
+};
+
+&usb1_ohci {
+	status = "okay";
+};
+
+&usb1_ehci {
+	status = "okay";
+};
