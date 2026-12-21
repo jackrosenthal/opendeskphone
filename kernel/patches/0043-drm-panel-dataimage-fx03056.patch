@@ -1,0 +1,33 @@
+diff --git a/drivers/gpu/drm/panel/Kconfig b/drivers/gpu/drm/panel/Kconfig
+index 67fc671341003f6f48bedd136b6ed2c459f346fb..6e6cbabffef7fbed042096d39829e32fafcfbefb 100644
+--- a/drivers/gpu/drm/panel/Kconfig
++++ b/drivers/gpu/drm/panel/Kconfig
+@@ -137,6 +137,16 @@ config DRM_PANEL_CHIPWEALTH_CH13726A
+ 	  Say Y here if you want to enable support for ChipWealth
+ 	  CH13726A-based display panels.
+ 
++config DRM_PANEL_DATAIMAGE_FX03056
++	tristate "Data Image FX03056 320x240 panel"
++	depends on OF && SPI
++	depends on BACKLIGHT_CLASS_DEVICE
++	help
++	  Say Y here if you want to enable support for the Data Image
++	  FX03056NDSSWBG01, a 320x240 TFT panel with a parallel RGB
++	  interface whose controller is set up over SPI, as in the
++	  Polycom VVX 400 and VVX 410 desk phones.
++
+ config DRM_PANEL_EBBG_FT8719
+ 	tristate "EBBG FT8719 panel driver"
+ 	depends on GPIOLIB
+diff --git a/drivers/gpu/drm/panel/Makefile b/drivers/gpu/drm/panel/Makefile
+index 3b523cf37833067c3b0b02ffd90694c3558f0741..94180cad74a67387830d9a23bf11911c7806433d 100644
+--- a/drivers/gpu/drm/panel/Makefile
++++ b/drivers/gpu/drm/panel/Makefile
+@@ -12,6 +12,7 @@ obj-$(CONFIG_DRM_PANEL_BOE_TV101WUM_LL2) += panel-boe-tv101wum-ll2.o
+ obj-$(CONFIG_DRM_PANEL_BOE_TV101WUM_NL6) += panel-boe-tv101wum-nl6.o
+ obj-$(CONFIG_DRM_PANEL_CHIPONE_ICNA35XX) += panel-chipone-icna35xx.o
+ obj-$(CONFIG_DRM_PANEL_CHIPWEALTH_CH13726A) += panel-chipwealth-ch13726a.o
++obj-$(CONFIG_DRM_PANEL_DATAIMAGE_FX03056) += panel-dataimage-fx03056.o
+ obj-$(CONFIG_DRM_PANEL_DSI_CM) += panel-dsi-cm.o
+ obj-$(CONFIG_DRM_PANEL_LVDS) += panel-lvds.o
+ obj-$(CONFIG_DRM_PANEL_SIMPLE) += panel-simple.o
