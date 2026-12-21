@@ -5,7 +5,8 @@
 //! (`KEY_PHONE`).  The D80 has a touchscreen, and its hookswitch is a
 //! switch (`EV_SW`) of its GPIO keys device.  The Edge B's hookswitch is
 //! `KEY_PHONE` of a GPIO keys device, and its electronic hook switch taps
-//! `KEY_PICKUP_PHONE` and `KEY_HANGUP_PHONE`.
+//! `KEY_PICKUP_PHONE` and `KEY_HANGUP_PHONE`.  The VVX's hookswitch is
+//! `KEY_PHONE` of a GPIO keys device too.
 
 use super::sys::*;
 use crate::*;
@@ -90,6 +91,7 @@ const KEY_NUMERIC_STAR: u16 = 0x20a;
 const KEY_NUMERIC_POUND: u16 = 0x20b;
 const KEY_MACRO1: u16 = 0x290;
 const KEY_KBD_LCD_MENU1: u16 = 0x2b8;
+const BTN_TRIGGER_HAPPY1: u16 = 0x2c0;
 
 /// Maps a Linux key code from the phone's keypad to a [`Key`].  Returns
 /// `None` for the hookswitch code.  A code no keymap uses comes out as
@@ -106,6 +108,9 @@ const KEY_KBD_LCD_MENU1: u16 = 0x2b8;
 /// ([`opendeskphone_state::Model::has_more_key`]), and Home is the Menu key,
 /// which the UI takes to the idle screen
 /// ([`opendeskphone_state::Model::menu_key_is_home`]).
+///
+/// The VVX's keymap is the Digium phones' with Home as `KEY_MENU`, and line
+/// keys 7 to 12 as `BTN_TRIGGER_HAPPY7` to `BTN_TRIGGER_HAPPY12`.
 pub fn key_from_code(code: u16) -> Option<Key> {
     Some(match code {
         KEY_PHONE => return None,
@@ -153,6 +158,7 @@ pub fn key_from_code(code: u16) -> Option<Key> {
             29 => Key::Line(6),
             _ => Key::Unknown(c),
         },
+        c @ 0x2c6..=0x2cb => Key::Line((c - BTN_TRIGGER_HAPPY1) as u8 + 1),
         c => Key::Unknown(c),
     })
 }
@@ -468,6 +474,12 @@ mod tests {
         assert_eq!(key_from_code(30), Some(Key::BlfPageRight));
         assert_eq!(key_from_code(48), Some(Key::Hold));
         assert_eq!(key_from_code(46), Some(Key::Transfer));
+        // The VVX's line keys 7 to 12; the other generic buttons are not
+        // keys of any keymap.
+        assert_eq!(key_from_code(0x2c6), Some(Key::Line(7)));
+        assert_eq!(key_from_code(0x2cb), Some(Key::Line(12)));
+        assert_eq!(key_from_code(0x2c5), Some(Key::Unknown(0x2c5)));
+        assert_eq!(key_from_code(0x2cc), Some(Key::Unknown(0x2cc)));
     }
 
     /// The D80's panel is upside down to the viewer, and its touchscreen

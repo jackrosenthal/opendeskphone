@@ -61,7 +61,7 @@ pub struct KeyCommand {
 
 const KEY_NAMES: &str = "\
 Keys:
-  0-9 * # up down left right select cancel sk1..sk4 line1..line6 vup vdn
+  0-9 * # up down left right select cancel sk1..sk4 line1..line12 vup vdn
   mute spkr hdst hold xfer redial msgs conf info blfleft blfright status
   dir apps menu";
 
