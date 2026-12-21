@@ -52,6 +52,7 @@ impl ScreenSource for Mirror {
             stride: frame.info.stride,
             format: match frame.info.format {
                 PixelFormat::Xrgb8888 => MirrorFormat::Xrgb8888,
+                PixelFormat::Rgb565 => MirrorFormat::Rgb565,
                 PixelFormat::R8 => MirrorFormat::Gray8,
             },
             pixels: frame.pixels,

@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use log::{error, info, warn};
-use opendeskphone_hal::{Hal, Lamp, LampColor, PixelFormat, Screen};
+use opendeskphone_hal::{Hal, Lamp, LampColor, Screen};
 use opendeskphone_state::{HealthStatus, Subsystem};
 
 use super::contained;
@@ -200,6 +200,7 @@ fn pattern(hal: &mut Hal, screen: Screen, kind: Pattern) -> Result<(), String> {
         (0, 0, 255),
         (0, 0, 0),
     ];
+    let bpp = info.format.bytes_per_pixel();
     for y in 0..h {
         for x in 0..w {
             let (r, g, b) = match kind {
@@ -207,19 +208,9 @@ fn pattern(hal: &mut Hal, screen: Screen, kind: Pattern) -> Result<(), String> {
                 Pattern::Black => (0, 0, 0),
                 Pattern::Bars => BARS[(x * 8 / w.max(1)).min(7)],
             };
-            match info.format {
-                PixelFormat::Xrgb8888 => {
-                    let o = y * info.stride + x * 4;
-                    if let Some(px) = frame.get_mut(o..o + 4) {
-                        px.copy_from_slice(&[b, g, r, 0]);
-                    }
-                }
-                PixelFormat::R8 => {
-                    let gray = ((r as u32 * 77 + g as u32 * 150 + b as u32 * 29) >> 8) as u8;
-                    if let Some(px) = frame.get_mut(y * info.stride + x) {
-                        *px = gray;
-                    }
-                }
+            let o = y * info.stride + x * bpp;
+            if let Some(px) = frame.get_mut(o..o + bpp) {
+                info.format.encode(u32::from_be_bytes([0, r, g, b]), px);
             }
         }
     }

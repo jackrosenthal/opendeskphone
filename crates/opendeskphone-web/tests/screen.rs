@@ -23,9 +23,17 @@ struct Panel {
     generation: AtomicU64,
 }
 
+fn bytes_per_pixel(format: MirrorFormat) -> usize {
+    match format {
+        MirrorFormat::Xrgb8888 => 4,
+        MirrorFormat::Rgb565 => 2,
+        MirrorFormat::Gray8 => 1,
+    }
+}
+
 impl Panel {
     fn new(width: u16, height: u16, format: MirrorFormat) -> Arc<Panel> {
-        let bpp = if format == MirrorFormat::Gray8 { 1 } else { 4 };
+        let bpp = bytes_per_pixel(format);
         // Rows with padding at their ends, as a frame buffer may have.
         let stride = width as usize * bpp + 8;
         let mut pixels = vec![0u8; stride * height as usize];
@@ -54,11 +62,7 @@ impl Panel {
     /// Fills a rectangle with one byte value.
     fn fill(&self, x: usize, y: usize, w: usize, h: usize, v: u8) {
         self.draw(|f| {
-            let bpp = if f.format == MirrorFormat::Gray8 {
-                1
-            } else {
-                4
-            };
+            let bpp = bytes_per_pixel(f.format);
             for row in y..y + h {
                 f.pixels[row * f.stride + x * bpp..row * f.stride + (x + w) * bpp].fill(v);
             }
@@ -76,6 +80,13 @@ impl Panel {
                 MirrorFormat::Xrgb8888 => {
                     for px in line[..f.width as usize * 4].chunks(4) {
                         out.extend_from_slice(&[px[2], px[1], px[0]]);
+                    }
+                }
+                MirrorFormat::Rgb565 => {
+                    for px in line[..f.width as usize * 2].chunks(2) {
+                        let v = u16::from_le_bytes([px[0], px[1]]);
+                        let (r, g, b) = ((v >> 11) as u8, (v >> 5 & 63) as u8, (v & 31) as u8);
+                        out.extend_from_slice(&[r << 3 | r >> 2, g << 2 | g >> 4, b << 3 | b >> 2]);
                     }
                 }
             }
@@ -429,6 +440,20 @@ async fn a_watcher_that_does_not_ask_for_patches_gets_whole_pictures() {
     p.panel.fill(150, 80, 10, 10, 9);
     let msg = w.next().await;
     assert_eq!(rects(&msg), [(150, 80, 10, 10)]);
+    copy.apply(&msg);
+    assert_eq!(copy.px, p.panel.shown());
+}
+
+#[tokio::test]
+async fn an_rgb565_screen_is_mirrored_in_color() {
+    let p = phone(Model::Vvx400, Panel::new(320, 240, MirrorFormat::Rgb565)).await;
+    let mut w = Watch::open(&p, true).await;
+    let mut copy = Mirrored::whole(&w.next().await);
+    assert_eq!(copy.bpp, 3);
+    assert_eq!(copy.px, p.panel.shown());
+    p.panel.fill(300, 200, 20, 40, 0xa5);
+    let msg = w.next().await;
+    assert_eq!(rects(&msg), [(300, 200, 20, 40)]);
     copy.apply(&msg);
     assert_eq!(copy.px, p.panel.shown());
 }

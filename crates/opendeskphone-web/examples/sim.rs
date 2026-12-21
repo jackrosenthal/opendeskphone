@@ -40,6 +40,7 @@ impl ScreenSource for SimScreen {
             stride: f.info.stride,
             format: match f.info.format {
                 PixelFormat::Xrgb8888 => MirrorFormat::Xrgb8888,
+                PixelFormat::Rgb565 => MirrorFormat::Rgb565,
                 PixelFormat::R8 => MirrorFormat::Gray8,
             },
             pixels: f.pixels,
@@ -83,17 +84,12 @@ impl Painter {
         let Ok(buf) = self.display.frame(screen) else {
             return;
         };
+        let bpp = info.format.bytes_per_pixel();
+        let color = u32::from_be_bytes([0, rgb.0, rgb.1, rgb.2]);
         for y in r.y..r.y + r.height {
             for x in r.x..r.x + r.width {
-                let o = y as usize * info.stride + x as usize * info.format.bytes_per_pixel();
-                match info.format {
-                    PixelFormat::Xrgb8888 => {
-                        buf[o..o + 4].copy_from_slice(&[rgb.2, rgb.1, rgb.0, 0])
-                    }
-                    PixelFormat::R8 => {
-                        buf[o] = ((rgb.0 as u16 * 3 + rgb.1 as u16 * 6 + rgb.2 as u16) / 10) as u8;
-                    }
-                }
+                let o = y as usize * info.stride + x as usize * bpp;
+                info.format.encode(color, &mut buf[o..o + bpp]);
             }
         }
     }

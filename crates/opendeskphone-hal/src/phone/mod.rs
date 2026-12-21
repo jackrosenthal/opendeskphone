@@ -138,6 +138,7 @@ mod abi_tests {
         assert_eq!(std::mem::offset_of!(SndCtlElemInfo, value), 80);
         assert_eq!(std::mem::offset_of!(SndCtlElemValue, value), 72);
         assert_eq!(DRM_FORMAT_XRGB8888, 0x3432_5258);
+        assert_eq!(DRM_FORMAT_RGB565, 0x3631_4752);
         assert_eq!(DRM_FORMAT_R8, 0x2020_3852);
         assert_eq!(KEY_MAX, 0x2ff);
     }

@@ -146,6 +146,20 @@ fn put_xrgb(dst: &mut [u8], src: &[u32]) {
     }
 }
 
+/// Writes pixels to a frame buffer of a color format.
+#[inline]
+fn put_color(format: PixelFormat, dst: &mut [u8], src: &[u32]) {
+    match format {
+        PixelFormat::Xrgb8888 => put_xrgb(dst, src),
+        _ => {
+            let bpp = format.bytes_per_pixel();
+            for (o, p) in dst.chunks_exact_mut(bpp).zip(src) {
+                format.encode(*p, o);
+            }
+        }
+    }
+}
+
 /// What a screen draws over its wallpaper, apart from the wallpaper: for
 /// each pixel, how much of the wallpaper shows there and the color that
 /// is added to it.  With it, the picture over another frame of the
@@ -793,18 +807,16 @@ impl Canvas {
             for y in d.y as usize..d.bottom() as usize {
                 let src = &self.pix[y * w + d.x as usize..y * w + d.right() as usize];
                 let row = y * info.stride;
+                let bpp = info.format.bytes_per_pixel();
+                let dst = &mut frame[row + d.x as usize * bpp..row + d.right() as usize * bpp];
                 match info.format {
-                    PixelFormat::Xrgb8888 => put_xrgb(
-                        &mut frame[row + d.x as usize * 4..row + d.right() as usize * 4],
-                        src,
-                    ),
                     PixelFormat::R8 => {
-                        let dst = &mut frame[row + d.x as usize..row + d.right() as usize];
                         for (o, p) in dst.iter_mut().zip(src) {
                             // Gray canvases hold r == g == b.
                             *o = (*p & 255) as u8;
                         }
                     }
+                    format => put_color(format, dst, src),
                 }
             }
         }
@@ -852,13 +864,14 @@ impl Canvas {
         let Some(info) = display.info(screen) else {
             return Ok(false);
         };
-        if info.format != PixelFormat::Xrgb8888
+        if info.format == PixelFormat::R8
             || info.width as i32 != self.w
             || info.height as i32 != self.h
         {
             return Ok(false);
         }
         let w = self.w as usize;
+        let bpp = info.format.bytes_per_pixel();
         // The rows and columns with a pixel that changed.
         let (mut top, mut bottom, mut left, mut right) = (usize::MAX, 0, usize::MAX, 0);
         {
@@ -879,8 +892,8 @@ impl Canvas {
                     let p = Overlay::over(over.px[i], frame[i]);
                     if p != self.pix[i] {
                         (self.pix[i], self.front[i]) = (p, p);
-                        let at = y * info.stride + x0 * 4;
-                        fb[at..at + 4].copy_from_slice(&p.to_le_bytes());
+                        let at = y * info.stride + x0 * bpp;
+                        info.format.encode(p, &mut fb[at..at + bpp]);
                         (top, bottom) = (top.min(y), bottom.max(y));
                         (left, right) = (left.min(x0), right.max(x0));
                     }
@@ -905,9 +918,10 @@ impl Canvas {
                 }
                 let (first, last) = (row + x0 + first, row + x0 + last);
                 self.front[first..=last].copy_from_slice(&self.pix[first..=last]);
-                let at = y * info.stride + (first - row) * 4;
-                put_xrgb(
-                    &mut fb[at..at + (last + 1 - first) * 4],
+                let at = y * info.stride + (first - row) * bpp;
+                put_color(
+                    info.format,
+                    &mut fb[at..at + (last + 1 - first) * bpp],
                     &self.pix[first..=last],
                 );
                 (top, bottom) = (top.min(y), bottom.max(y));
@@ -1274,4 +1288,23 @@ impl Canvas {
 /// Mixes `n` eighths of `b` into `a`.
 pub fn mix(a: Rgb, b: Rgb, n: u32) -> Rgb {
     blend(a, b, n.min(8), 8)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use opendeskphone_hal::{Hal, Model};
+
+    #[test]
+    fn presents_to_rgb565() {
+        let mut hal = Hal::sim(Model::Vvx400);
+        let sim = hal.sim.clone().unwrap();
+        let mut c = Canvas::new(320, 240, false);
+        c.fill(IRect::new(10, 20, 5, 5), 0xff8200);
+        c.present(hal.display.as_mut(), Screen::Main).unwrap();
+        let f = sim.frame(Screen::Main).unwrap();
+        assert_eq!(f.info.format, PixelFormat::Rgb565);
+        assert_eq!((f.rgb(10, 20), f.rgb(14, 24)), (0xff8200, 0xff8200));
+        assert_eq!((f.rgb(15, 20), f.rgb(9, 24)), (0, 0));
+    }
 }

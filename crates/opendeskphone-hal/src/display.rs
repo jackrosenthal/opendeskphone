@@ -1,6 +1,6 @@
 //! Displays and backlight.
 
-use crate::{Model, Result, Size};
+use crate::{Family, Model, Result, Size};
 
 /// Which panel.  Only the D70 has [`Screen::Side`] (113x357 rapid-dial LCD).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -15,16 +15,60 @@ pub enum PixelFormat {
     /// 32 bits per pixel, little-endian `B, G, R, x` in memory (DRM
     /// `XR24`).  Color models.
     Xrgb8888,
+    /// 16 bits per pixel, a little-endian `u16` of 5 bits red (the top), 6
+    /// green, and 5 blue (DRM `RG16`).  The VVX 400 and 410.
+    Rgb565,
     /// 8 bits per pixel gray, 0 = black, 255 = white (DRM `R8  `).  The
     /// panels show four levels; the driver uses the top two bits.
     R8,
 }
 
 impl PixelFormat {
+    /// The formats a model's panels take, the preferred first.
+    pub fn for_model(model: Model) -> [PixelFormat; 2] {
+        match (model.family(), model.is_color()) {
+            (Family::Vvx, true) => [PixelFormat::Rgb565, PixelFormat::Xrgb8888],
+            (_, true) => [PixelFormat::Xrgb8888, PixelFormat::R8],
+            (_, false) => [PixelFormat::R8, PixelFormat::Xrgb8888],
+        }
+    }
+
     pub const fn bytes_per_pixel(self) -> usize {
         match self {
             PixelFormat::Xrgb8888 => 4,
+            PixelFormat::Rgb565 => 2,
             PixelFormat::R8 => 1,
+        }
+    }
+
+    /// Writes a `0x00RRGGBB` color into `px`, one pixel of this format.
+    /// Gray takes the color's luma.
+    #[inline]
+    pub fn encode(self, rgb: u32, px: &mut [u8]) {
+        let (r, g, b) = ((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255);
+        match self {
+            PixelFormat::Xrgb8888 => px[..4].copy_from_slice(&(rgb & 0xff_ffff).to_le_bytes()),
+            PixelFormat::Rgb565 => {
+                let v = ((r >> 3) << 11 | (g >> 2) << 5 | b >> 3) as u16;
+                px[..2].copy_from_slice(&v.to_le_bytes());
+            }
+            PixelFormat::R8 => px[0] = ((r * 77 + g * 150 + b * 29) >> 8) as u8,
+        }
+    }
+
+    /// The `0x00RRGGBB` color of `px`, one pixel of this format.
+    #[inline]
+    pub fn decode(self, px: &[u8]) -> u32 {
+        match self {
+            PixelFormat::Xrgb8888 => u32::from_le_bytes([px[0], px[1], px[2], 0]),
+            PixelFormat::Rgb565 => {
+                let v = u32::from(u16::from_le_bytes([px[0], px[1]]));
+                let (r, g, b) = (v >> 11, (v >> 5) & 63, v & 31);
+                // The top bits repeat into the low ones, so that full
+                // scale is 255.
+                (r << 3 | r >> 2) << 16 | (g << 2 | g >> 4) << 8 | (b << 3 | b >> 2)
+            }
+            PixelFormat::R8 => u32::from(px[0]) * 0x01_0101,
         }
     }
 }
@@ -52,11 +96,7 @@ impl FrameInfo {
         // Its scan-out is upside down to the user: stock rotates it by 180
         // degrees, and so it was seen on the hardware, where the
         // touchscreen's coordinates are of the scan-out too.
-        let format = if model.is_color() {
-            PixelFormat::Xrgb8888
-        } else {
-            PixelFormat::R8
-        };
+        let format = PixelFormat::for_model(model)[0];
         Some(FrameInfo {
             width: size.width,
             height: size.height,
@@ -115,6 +155,15 @@ impl Rect {
 pub struct Frame {
     pub info: FrameInfo,
     pub pixels: Vec<u8>,
+}
+
+impl Frame {
+    /// The color of the pixel at (`x`, `y`) as `0x00RRGGBB`.
+    pub fn rgb(&self, x: u16, y: u16) -> u32 {
+        let bpp = self.info.format.bytes_per_pixel();
+        let at = y as usize * self.info.stride + x as usize * bpp;
+        self.info.format.decode(&self.pixels[at..at + bpp])
+    }
 }
 
 /// The panels.  Drawing is: get [`Display::frame`], write pixels, then
@@ -224,6 +273,44 @@ pub trait Backlight: Send {
     fn max_contrast(&self, screen: Screen) -> u8;
     fn contrast(&self, screen: Screen) -> Result<u8>;
     fn set_contrast(&mut self, screen: Screen, level: u8) -> Result<()>;
+}
+
+#[cfg(test)]
+mod format_tests {
+    use super::*;
+
+    #[test]
+    fn colors_round_trip() {
+        let mut px = [0u8; 4];
+        for format in [PixelFormat::Xrgb8888, PixelFormat::Rgb565] {
+            for rgb in [0x000000, 0xffffff, 0xff0000, 0x00ff00, 0x0000ff, 0x84c310] {
+                format.encode(rgb, &mut px);
+                assert_eq!(format.decode(&px), rgb, "{format:?} {rgb:06x}");
+            }
+        }
+        // RGB565 keeps the top 5, 6, and 5 bits of red, green, and blue.
+        PixelFormat::Rgb565.encode(0x123456, &mut px);
+        assert_eq!(px[..2], [0xaa, 0x11]);
+        assert_eq!(PixelFormat::Rgb565.decode(&px), 0x103452);
+        PixelFormat::R8.encode(0xffffff, &mut px);
+        assert_eq!(px[0], 255);
+        assert_eq!(PixelFormat::R8.decode(&[0x40]), 0x404040);
+    }
+
+    #[test]
+    fn the_vvx_400_prefers_rgb565() {
+        let main = |m| FrameInfo::for_model(m, Screen::Main).unwrap();
+        for m in [Model::Vvx400, Model::Vvx410] {
+            assert_eq!(main(m).format, PixelFormat::Rgb565);
+            assert_eq!(main(m).stride, 640);
+        }
+        assert_eq!(main(Model::Vvx300).format, PixelFormat::R8);
+        assert_eq!(main(Model::D60).format, PixelFormat::Xrgb8888);
+        assert_eq!(
+            PixelFormat::for_model(Model::Vvx400)[1],
+            PixelFormat::Xrgb8888
+        );
+    }
 }
 
 #[cfg(test)]

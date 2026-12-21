@@ -1,6 +1,7 @@
 //! Displays through DRM/KMS dumb buffers (no libdrm).
 //!
-//! Color models: the PL111 scans out of the dumb buffer directly.  Gray
+//! Color models: the PL111 scans out of the dumb buffer directly, in
+//! RGB565 on the VVX 400 and 410 and in XRGB8888 elsewhere.  Gray
 //! models: the `digium-gray-lcd` driver pushes damage to the SPI panel on
 //! `DIRTYFB`.  The D70 has two connector/CRTC pairs: 320x160 and 113x357.
 //!
@@ -176,11 +177,13 @@ const fn fourcc(a: u8, b: u8, c: u8, d: u8) -> u32 {
     a as u32 | (b as u32) << 8 | (c as u32) << 16 | (d as u32) << 24
 }
 pub(crate) const DRM_FORMAT_XRGB8888: u32 = fourcc(b'X', b'R', b'2', b'4');
+pub(crate) const DRM_FORMAT_RGB565: u32 = fourcc(b'R', b'G', b'1', b'6');
 pub(crate) const DRM_FORMAT_R8: u32 = fourcc(b'R', b'8', b' ', b' ');
 
 fn drm_format(f: PixelFormat) -> (u32, u32) {
     match f {
         PixelFormat::Xrgb8888 => (DRM_FORMAT_XRGB8888, 32),
+        PixelFormat::Rgb565 => (DRM_FORMAT_RGB565, 16),
         PixelFormat::R8 => (DRM_FORMAT_R8, 8),
     }
 }
@@ -412,18 +415,8 @@ impl DrmDisplay {
         mode: DrmModeModeinfo,
     ) -> Result<DrmScreen> {
         let fd = self.file.as_raw_fd();
-        let preferred = if model.is_color() {
-            PixelFormat::Xrgb8888
-        } else {
-            PixelFormat::R8
-        };
-        let other = if model.is_color() {
-            PixelFormat::R8
-        } else {
-            PixelFormat::Xrgb8888
-        };
         let mut last_err = None;
-        for format in [preferred, other] {
+        for format in PixelFormat::for_model(model) {
             let (four, bpp) = drm_format(format);
             let mut d = DrmModeCreateDumb {
                 width: mode.hdisplay as u32,

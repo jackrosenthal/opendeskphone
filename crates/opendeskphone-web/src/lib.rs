@@ -121,6 +121,9 @@ pub enum MirrorFormat {
     /// 4 bytes per pixel, `B, G, R, x` in memory (what the color panel
     /// scans out).
     Xrgb8888,
+    /// 2 bytes per pixel, a little-endian `u16` of 5 bits red (the top), 6
+    /// green, and 5 blue (the VVX 400's panel).
+    Rgb565,
     /// 1 byte per pixel, 0 black to 255 white.
     Gray8,
 }

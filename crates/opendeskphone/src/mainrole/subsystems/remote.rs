@@ -35,14 +35,11 @@ fn netpbm(frame: &opendeskphone_hal::Frame) -> Vec<u8> {
                 );
             }
         }
-        PixelFormat::Xrgb8888 => {
+        PixelFormat::Xrgb8888 | PixelFormat::Rgb565 => {
             out.extend_from_slice(format!("P6\n{w} {h}\n255\n").as_bytes());
-            for y in 0..h {
-                for px in frame.pixels[y * frame.info.stride..y * frame.info.stride + w * 4]
-                    .as_chunks::<4>()
-                    .0
-                {
-                    out.extend_from_slice(&[px[2], px[1], px[0]]);
+            for y in 0..h as u16 {
+                for x in 0..w as u16 {
+                    out.extend_from_slice(&frame.rgb(x, y).to_be_bytes()[1..]);
                 }
             }
         }

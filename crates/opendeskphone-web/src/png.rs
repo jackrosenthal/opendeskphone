@@ -32,6 +32,7 @@ impl Rect {
 pub fn bytes_per_pixel(format: MirrorFormat) -> usize {
     match format {
         MirrorFormat::Xrgb8888 => 4,
+        MirrorFormat::Rgb565 => 2,
         MirrorFormat::Gray8 => 1,
     }
 }
@@ -45,6 +46,13 @@ pub fn sound(frame: &MirrorFrame) -> bool {
         && h > 0
         && frame.stride >= w * bpp
         && frame.pixels.len() >= frame.stride * (h - 1) + w * bpp
+}
+
+/// An RGB565 pixel as 8-bit red, green, and blue, each channel's top bits
+/// repeated into its low ones, so that full scale is 255.
+fn rgb565(v: u16) -> [u8; 3] {
+    let (r, g, b) = ((v >> 11) as u8, (v >> 5 & 63) as u8, (v & 31) as u8);
+    [r << 3 | r >> 2, g << 2 | g >> 4, b << 3 | b >> 2]
 }
 
 fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
@@ -77,7 +85,7 @@ pub fn encode(frame: &MirrorFrame) -> Option<Vec<u8>> {
 pub fn encode_rect(frame: &MirrorFrame, r: Rect) -> Option<Vec<u8>> {
     let bpp_in = bytes_per_pixel(frame.format);
     let (bpp_out, color_type) = match frame.format {
-        MirrorFormat::Xrgb8888 => (3, 2u8),
+        MirrorFormat::Xrgb8888 | MirrorFormat::Rgb565 => (3, 2u8),
         MirrorFormat::Gray8 => (1, 0u8),
     };
     if !sound(frame)
@@ -98,6 +106,11 @@ pub fn encode_rect(frame: &MirrorFrame, r: Rect) -> Option<Vec<u8>> {
             MirrorFormat::Xrgb8888 => {
                 for px in line.as_chunks::<4>().0 {
                     raw.extend_from_slice(&[px[2], px[1], px[0]]);
+                }
+            }
+            MirrorFormat::Rgb565 => {
+                for px in line.as_chunks::<2>().0 {
+                    raw.extend_from_slice(&rgb565(u16::from_le_bytes(*px)));
                 }
             }
         }
@@ -175,6 +188,20 @@ mod tests {
         let (w, h, ct, data) = decode_idat(&encode(&f).unwrap());
         assert_eq!((w, h, ct), (1, 1, 2));
         assert_eq!(data, [0, 30, 20, 10]);
+    }
+
+    #[test]
+    fn rgb565_widens_to_rgb() {
+        let f = MirrorFrame {
+            width: 2,
+            height: 1,
+            stride: 4,
+            format: MirrorFormat::Rgb565,
+            pixels: vec![0x1f, 0xf8, 0xaa, 0x11],
+        };
+        let (w, h, ct, data) = decode_idat(&encode(&f).unwrap());
+        assert_eq!((w, h, ct), (2, 1, 2));
+        assert_eq!(data, [0, 0xff, 0x00, 0xff, 0x10, 0x34, 0x52]);
     }
 
     #[test]
