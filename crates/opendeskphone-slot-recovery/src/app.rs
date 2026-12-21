@@ -13,11 +13,12 @@ use opendeskphone_hal::Mtd;
 use opendeskphone_platform::TcpStream;
 use opendeskphone_state::{Command, Model, Reply, Store};
 use opendeskphone_tls::ServerTlsStream;
-use opendeskphone_update::{ChunkReader, Fault, Options, Staged, UpdateError, Updater, edge_b};
+use opendeskphone_update::{ChunkReader, Fault, Options, Staged, UpdateError, Updater, slots};
 use opendeskphone_web_services::server::{App, Recovery as Services};
 use opendeskphone_web_services::{Code, Error, metrics};
 use tokio::sync::mpsc;
 
+use crate::data::Volumes;
 use crate::net::Threads;
 
 /// The update lock's directory.
@@ -35,6 +36,7 @@ pub struct Recovery {
     pub model: Model,
     pub cmdline: String,
     pub dry_run: bool,
+    pub volumes: Volumes,
     pub settings: RefCell<ConfigStore>,
     pub tls: Option<Arc<rustls::ServerConfig>>,
     pub staged: RefCell<Option<Staged>>,
@@ -68,8 +70,8 @@ impl Recovery {
         .map_err(|e| Error::new(Code::Internal, format!("the updater failed: {e}")))
     }
 
-    /// Returns the phone to stock with the stock firmware file that a slot
-    /// staged, if any, and restarts into stock.
+    /// On an Edge B, returns the phone to stock with the stock firmware file
+    /// that a slot staged, if any, and restarts into stock.
     pub async fn return_staged(&self) {
         // Restarting while the flash is held keeps a waiting upload from
         // writing over stock's UBI.
@@ -141,7 +143,7 @@ impl App for Recovery {
     async fn command(&self, command: Command) -> Result<Reply, Error> {
         match command {
             Command::RequestRecovery => {
-                self.flash(|mtd| edge_b::request_recovery(mtd))
+                self.flash(|mtd| slots::request_recovery(mtd))
                     .await?
                     .map_err(|e| Error::new(Code::Internal, e.to_string()))?;
                 Ok(Reply::Done)
@@ -233,13 +235,16 @@ impl App for Recovery {
     }
 
     async fn factory_reset(&self) {
-        if self.dry_run {
-            log::warn!("factory reset: a dry run leaves the data volume alone");
-        } else {
-            match self.flash(|mtd| crate::data::erase(mtd)).await {
+        let volumes = self.volumes;
+        match volumes.keep {
+            Some(why) => log::warn!("factory reset: {why}; the data volume stays as is"),
+            None => match self
+                .flash(move |mtd| crate::data::erase(mtd, &volumes))
+                .await
+            {
                 Ok(Ok(())) => log::warn!("factory reset: the data volume is empty"),
                 Ok(Err(e)) | Err(Error { message: e, .. }) => log::error!("factory reset: {e}"),
-            }
+            },
         }
         restart()
     }

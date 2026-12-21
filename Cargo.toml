@@ -35,6 +35,7 @@ members = [
     "crates/opendeskphone-recovery",
     "crates/opendeskphone-sip",
     "crates/opendeskphone-sip-core",
+    "crates/opendeskphone-slot-recovery",
     "crates/opendeskphone-srtp",
     "crates/opendeskphone-state",
     "crates/opendeskphone-svg",

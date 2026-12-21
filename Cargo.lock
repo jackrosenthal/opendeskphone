@@ -4119,25 +4119,13 @@ dependencies = [
 name = "opendeskphone-edge-b-recovery"
 version = "3.4.4"
 dependencies = [
- "critical-section",
- "embassy-time",
- "embedded-io-async 0.7.0",
- "getrandom 0.4.4",
- "heapless 0.9.4",
  "log",
  "odp-edge-b-boot",
- "opendeskphone-config",
  "opendeskphone-hal",
  "opendeskphone-net",
- "opendeskphone-platform",
+ "opendeskphone-slot-recovery",
  "opendeskphone-state",
- "opendeskphone-tls",
- "opendeskphone-ui",
  "opendeskphone-update",
- "opendeskphone-web-services",
- "rustix",
- "rustls",
- "rustls-rustcrypto",
  "tokio",
 ]
 
@@ -4361,6 +4349,31 @@ version = "3.4.4"
 dependencies = [
  "base64 0.23.1",
  "serde",
+]
+
+[[package]]
+name = "opendeskphone-slot-recovery"
+version = "3.4.4"
+dependencies = [
+ "critical-section",
+ "embassy-time",
+ "embedded-io-async 0.7.0",
+ "getrandom 0.4.4",
+ "heapless 0.9.4",
+ "log",
+ "opendeskphone-config",
+ "opendeskphone-hal",
+ "opendeskphone-net",
+ "opendeskphone-platform",
+ "opendeskphone-state",
+ "opendeskphone-tls",
+ "opendeskphone-ui",
+ "opendeskphone-update",
+ "opendeskphone-web-services",
+ "rustix",
+ "rustls",
+ "rustls-rustcrypto",
+ "tokio",
 ]
 
 [[package]]
