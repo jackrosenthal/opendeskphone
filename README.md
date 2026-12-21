@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img alt="The Digium D40, D50, D60, D65, D70, and D80 and the Poly Edge B30 running Open Desk Phone, at their true relative sizes" src=".github/readme/phones.webp">
+  <img alt="The Digium D40, D50, D60, D65, D70, and D80, the Poly Edge B30, and the Polycom VVX 300 and VVX 400 running Open Desk Phone, at their true relative sizes" src=".github/readme/phones.webp">
 </p>
 
 <p align="center">
@@ -33,9 +33,10 @@ Open Desk Phone is open-source firmware that replaces the stock firmware of desk
 | --- | --- | --- |
 | Digium D series desk phones | D40, D45, D50, D60, D62, D65, D70, and D80 | [Installer](#install), or a [firmware update](#digium-d-series) |
 | Poly Edge B series desk phones | B10, B20, and B30 | [Installer](#install) |
+| Polycom VVX series desk phones | VVX 101, 150, 201, 250, 300, 301, 310, 311, 350, 400, 401, 410, 411, 450, 500, and 600 | [Installer](#install) |
 | Grandstream ATAs | HT502, HT503, GXW4004, and GXW4008 | [Installer](#install), or a [firmware update](#atas) |
 
-Open Desk Phone is not affiliated with or endorsed by Digium, Sangoma, Poly, or Grandstream.
+Open Desk Phone is not affiliated with or endorsed by Digium, Sangoma, Poly, Polycom, or Grandstream.
 
 On Asterisk, phones can be provisioned over DPMA.  Open Desk Phone includes an [open-source DPMA re-write](#open-dpma) in this repository.  Without DPMA provisioning, Open Desk Phone can work like a standard SIP phone, with accounts added in the web interface.
 
@@ -76,6 +77,12 @@ Phones install Open Desk Phone when they fetch the new configuration.  A D80 on 
 The Edge B series installs Open Desk Phone only with the installer, which downloads `<version>_<model>_firmware.zip` for the model, e.g., `3_4_4_B10_firmware.zip`.  See [Edge B series installation](https://opendeskphone.org/#edge-b-series-installation).
 
 To go back to stock firmware, upload Poly's firmware file for the model on the **System** page of the phone's web interface.
+
+### Polycom VVX series
+
+The VVX series installs Open Desk Phone only with the installer, which downloads `<version>_<model>_firmware.zip` for the model, e.g., `<version>_VVX400_firmware.zip`.  See [VVX series installation](https://opendeskphone.org/#vvx-series-installation).
+
+A VVX cannot go back to stock firmware from Open Desk Phone.  The installer keeps a backup of the phone's boot flash and stock data on the computer.
 
 ### ATAs
 
@@ -142,7 +149,7 @@ systemctl restart asterisk
   </picture>
 </p>
 
-Open Desk Phone includes a web interface in the firmware which manages calls, Bluetooth headsets (D65 and D80), alarms, apps, and firmware, and can mirror the phone screen, with keys you can click to operate the phone.
+Open Desk Phone includes a web interface in the firmware which manages calls, Bluetooth headsets (D65, D80, and VVX 600), alarms, apps, and firmware, and can mirror the phone screen, with keys you can click to operate the phone.
 
 ## Apps
 

@@ -1,6 +1,6 @@
 ---
 title: "Open Desk Phone"
-description: Open firmware for the Digium D series and Poly Edge B series desk phones and four Grandstream ATAs, and Open DPMA, the module for Asterisk that provisions phones over DPMA.
+description: Open firmware for the Digium D series, Poly Edge B series, and Polycom VVX series desk phones and four Grandstream ATAs, and Open DPMA, the module for Asterisk that provisions phones over DPMA.
 ---
 
 import PhoneTurntable from '../../components/PhoneTurntable.astro';
@@ -15,14 +15,15 @@ Open Desk Phone is open-source firmware that replaces the stock firmware of desk
 | --- | --- | --- |
 | Digium D series desk phones | D40, D45, D50, D60, D62, D65, D70, and D80 | [Installer](installer.md), or a [firmware update](#d-series-installation) |
 | Poly Edge B series desk phones | B10, B20, and B30 | [Installer](installer.md) |
+| Polycom VVX series desk phones | VVX 101, 150, 201, 250, 300, 301, 310, 311, 350, 400, 401, 410, 411, 450, 500, and 600 | [Installer](installer.md) |
 | Grandstream ATAs | HT502, HT503, GXW4004, and GXW4008 | [Installer](installer.md), or a [firmware update](#ata-installation) |
 
-Open Desk Phone is an independent project and is not affiliated with or endorsed by Digium, Sangoma, Poly, or Grandstream.
+Open Desk Phone is an independent project and is not affiliated with or endorsed by Digium, Sangoma, Poly, Polycom, or Grandstream.
 
 ## Features
 
 - **Apps.**  Apps are WebAssembly components that target the phone's [app interface](app-sdk/index.md).  Each app runs in a sandbox with only the phone interfaces that the app's code calls.  With Open DPMA, apps can store data on the PBX that every phone shares.  The stock firmware's JavaScript apps do not run on Open Desk Phone.
-- **Themes.**  On the D60, D62, D65, and D80, a theme pairs a wallpaper with a color palette for every screen.  With Open DPMA, a user's theme follows the user to other phones and survives a factory reset.
+- **Themes.**  On the D60, D62, D65, D80, VVX 250, VVX 350, VVX 400 series, VVX 450, VVX 500, and VVX 600, a theme pairs a wallpaper with a color palette for every screen.  With Open DPMA, a user's theme follows the user to other phones and survives a factory reset.
 - **Web interface.**  Beyond the stock settings, the web interface manages calls, Bluetooth devices, and alarms, and mirrors the phone's screen.
 - **Shell access.**  A root shell is available over SSH, on a serial console on the EHS port, and in the web interface.
 
@@ -30,7 +31,7 @@ Open Desk Phone is an independent project and is not affiliated with or endorsed
 
 The installer, [`odp-installer`](installer.md), finds the devices on your network and installs Open Desk Phone on the ones you select.  Download the installer for your computer from the [releases page](https://github.com/jackrosenthal/opendeskphone/releases), and run it on a computer on the devices' network.
 
-The D series and the ATAs also install Open Desk Phone as a firmware update from stock firmware.  The Edge B series installs only with the installer.
+The D series and the ATAs also install Open Desk Phone as a firmware update from stock firmware.  The Edge B and VVX series install only with the installer.
 
 ## D series installation
 
@@ -61,6 +62,14 @@ To return to stock firmware, upload a stock firmware image on the **System** pag
 The stock firmware of the Edge B series does not install Open Desk Phone as a firmware update, so install with the [installer](installer.md#edge-b-series).  For each model, a release has the firmware package `<version>_<model>_firmware.zip` (`3_4_4_B10_firmware.zip`, `3_4_4_B20_firmware.zip`, or `3_4_4_B30_firmware.zip` for 3.4.4), which the installer downloads.
 
 After the installation, the web interface's default password is `789`.  To return to stock firmware, upload Poly's firmware file for the model on the **System** page of the web interface, and confirm the install.
+
+## VVX series installation
+
+The stock firmware of the VVX series does not install Open Desk Phone as a firmware update, so install with the [installer](installer.md).  For each model, a release has the firmware package `<version>_<model>_firmware.zip` (e.g., `<version>_VVX300_firmware.zip`), which the installer downloads.
+
+After the installation, the web interface's default password is `789`.  The phone keeps no settings from stock firmware.
+
+To return to stock firmware, upload Poly's firmware file for the model, e.g., `3111-46157-002.sip.ld` for the VVX 400, on the **System** page of the web interface, and confirm the install.  Stock firmware then starts with the stock defaults.  The installer also keeps a backup of the phone's boot flash and stock data on the computer.
 
 ## ATA installation
 
