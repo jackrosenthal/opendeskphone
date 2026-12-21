@@ -1,0 +1,217 @@
+diff --git a/Documentation/devicetree/bindings/display/panel/sitronix,st7789v.yaml b/Documentation/devicetree/bindings/display/panel/sitronix,st7789v.yaml
+index e4fa051..276cafc 100644
+--- a/Documentation/devicetree/bindings/display/panel/sitronix,st7789v.yaml
++++ b/Documentation/devicetree/bindings/display/panel/sitronix,st7789v.yaml
+@@ -16,6 +16,7 @@ allOf:
+ properties:
+   compatible:
+     enum:
++      - ampire,am-240320mjtnqw
+       - edt,et028013dma
+       - inanbo,t28cp45tn89-v17
+       - jasonic,jt240mhqs-hwt-ek-e3
+diff --git a/drivers/gpu/drm/panel/panel-sitronix-st7789v.c b/drivers/gpu/drm/panel/panel-sitronix-st7789v.c
+index da6ed31..5941ee9 100644
+--- a/drivers/gpu/drm/panel/panel-sitronix-st7789v.c
++++ b/drivers/gpu/drm/panel/panel-sitronix-st7789v.c
+@@ -114,6 +114,14 @@
+ #define ST7789V_IDS { 0x85, 0x85, 0x52 }
+ #define ST7789V_IDS_SIZE 3
+ 
++/* The VCOM and GVDD levels and the gamma curves */
++struct st7789v_voltages {
++	u8 vcoms;
++	u8 vrhs;
++	u8 pvgamma[14];
++	u8 nvgamma[14];
++};
++
+ struct st7789_panel_info {
+ 	const struct drm_display_mode *mode;
+ 	u32 bus_format;
+@@ -122,6 +130,8 @@ struct st7789_panel_info {
+ 	bool partial_mode;
+ 	u16 partial_start;
+ 	u16 partial_end;
++	/* NULL for default_voltages */
++	const struct st7789v_voltages *voltages;
+ };
+ 
+ struct st7789v {
+@@ -300,6 +310,70 @@ static const struct drm_display_mode jt240mhqs_hwt_ek_e3_mode = {
+ 	.flags = DRM_MODE_FLAG_PHSYNC | DRM_MODE_FLAG_PVSYNC,
+ };
+ 
++static const struct drm_display_mode am_240320mjtnqw_mode = {
++	.clock = 6926,
++	.hdisplay = 240,
++	.hsync_start = 240 + 38,
++	.hsync_end = 240 + 38 + 10,
++	.htotal = 240 + 38 + 10 + 10,
++	.vdisplay = 320,
++	.vsync_start = 320 + 8,
++	.vsync_end = 320 + 8 + 4,
++	.vtotal = 320 + 8 + 4 + 4,
++	.flags = DRM_MODE_FLAG_NHSYNC | DRM_MODE_FLAG_NVSYNC,
++};
++
++static const struct st7789v_voltages default_voltages = {
++	.vcoms = 0x2b,
++	.vrhs = 0xf,
++	.pvgamma = {
++		ST7789V_PVGAMCTRL_VP63(0xd),
++		ST7789V_PVGAMCTRL_VP1(0xca),
++		ST7789V_PVGAMCTRL_VP2(0xe),
++		ST7789V_PVGAMCTRL_VP4(8),
++		ST7789V_PVGAMCTRL_VP6(9),
++		ST7789V_PVGAMCTRL_VP13(7),
++		ST7789V_PVGAMCTRL_VP20(0x2d),
++		ST7789V_PVGAMCTRL_VP27(0xb) | ST7789V_PVGAMCTRL_VP36(3),
++		ST7789V_PVGAMCTRL_VP43(0x3d),
++		ST7789V_PVGAMCTRL_JP1(3) | ST7789V_PVGAMCTRL_VP50(4),
++		ST7789V_PVGAMCTRL_VP57(0xa),
++		ST7789V_PVGAMCTRL_VP59(0xa),
++		ST7789V_PVGAMCTRL_VP61(0x1b),
++		ST7789V_PVGAMCTRL_VP62(0x28),
++	},
++	.nvgamma = {
++		ST7789V_NVGAMCTRL_VN63(0xd),
++		ST7789V_NVGAMCTRL_VN1(0xca),
++		ST7789V_NVGAMCTRL_VN2(0xf),
++		ST7789V_NVGAMCTRL_VN4(8),
++		ST7789V_NVGAMCTRL_VN6(8),
++		ST7789V_NVGAMCTRL_VN13(7),
++		ST7789V_NVGAMCTRL_VN20(0x2e),
++		ST7789V_NVGAMCTRL_VN27(0xc) | ST7789V_NVGAMCTRL_VN36(5),
++		ST7789V_NVGAMCTRL_VN43(0x40),
++		ST7789V_NVGAMCTRL_JN1(3) | ST7789V_NVGAMCTRL_VN50(4),
++		ST7789V_NVGAMCTRL_VN57(9),
++		ST7789V_NVGAMCTRL_VN59(0xb),
++		ST7789V_NVGAMCTRL_VN61(0x1b),
++		ST7789V_NVGAMCTRL_VN62(0x28),
++	},
++};
++
++/* As the Polycom VVX 250's stock firmware sets them */
++static const struct st7789v_voltages am_240320mjtnqw_voltages = {
++	.vcoms = 0x28,
++	.vrhs = 0x10,
++	.pvgamma = {
++		0xd0, 0x00, 0x02, 0x07, 0x0a, 0x28, 0x32,
++		0x44, 0x42, 0x06, 0x0e, 0x12, 0x14, 0x17,
++	},
++	.nvgamma = {
++		0xd0, 0x00, 0x02, 0x07, 0x0a, 0x28, 0x31,
++		0x54, 0x47, 0x0e, 0x1c, 0x17, 0x1b, 0x1e,
++	},
++};
++
+ static const struct st7789_panel_info default_panel = {
+ 	.mode = &default_mode,
+ 	.invert_mode = true,
+@@ -335,6 +409,15 @@ static const struct st7789_panel_info jt240mhqs_hwt_ek_e3_panel = {
+ 	.partial_end = 318,
+ };
+ 
++static const struct st7789_panel_info am_240320mjtnqw_panel = {
++	.mode = &am_240320mjtnqw_mode,
++	.invert_mode = false,
++	.bus_format = MEDIA_BUS_FMT_RGB565_1X16,
++	.bus_flags = DRM_BUS_FLAG_DE_HIGH |
++		     DRM_BUS_FLAG_PIXDATA_SAMPLE_POSEDGE,
++	.voltages = &am_240320mjtnqw_voltages,
++};
++
+ static int st7789v_get_modes(struct drm_panel *panel,
+ 			     struct drm_connector *connector)
+ {
+@@ -380,8 +463,9 @@ static enum drm_panel_orientation st7789v_get_orientation(struct drm_panel *p)
+ static int st7789v_prepare(struct drm_panel *panel)
+ {
+ 	struct st7789v *ctx = panel_to_st7789v(panel);
++	const struct st7789v_voltages *v = ctx->info->voltages ?: &default_voltages;
+ 	u8 mode, pixel_fmt, polarity;
+-	int ret;
++	int ret, i;
+ 
+ 	if (!ctx->info->partial_mode)
+ 		mode = ST7789V_RGBCTRL_WO;
+@@ -458,7 +542,7 @@ static int st7789v_prepare(struct drm_panel *panel)
+ 					     ST7789V_GCTRL_VGHS(3)));
+ 
+ 	ST7789V_TEST(ret, st7789v_write_command(ctx, ST7789V_VCOMS_CMD));
+-	ST7789V_TEST(ret, st7789v_write_data(ctx, 0x2b));
++	ST7789V_TEST(ret, st7789v_write_data(ctx, v->vcoms));
+ 
+ 	ST7789V_TEST(ret, st7789v_write_command(ctx, ST7789V_LCMCTRL_CMD));
+ 	ST7789V_TEST(ret, st7789v_write_data(ctx, ST7789V_LCMCTRL_XMH |
+@@ -469,7 +553,7 @@ static int st7789v_prepare(struct drm_panel *panel)
+ 	ST7789V_TEST(ret, st7789v_write_data(ctx, ST7789V_VDVVRHEN_CMDEN));
+ 
+ 	ST7789V_TEST(ret, st7789v_write_command(ctx, ST7789V_VRHS_CMD));
+-	ST7789V_TEST(ret, st7789v_write_data(ctx, 0xf));
++	ST7789V_TEST(ret, st7789v_write_data(ctx, v->vrhs));
+ 
+ 	ST7789V_TEST(ret, st7789v_write_command(ctx, ST7789V_VDVS_CMD));
+ 	ST7789V_TEST(ret, st7789v_write_data(ctx, 0x20));
+@@ -484,40 +568,12 @@ static int st7789v_prepare(struct drm_panel *panel)
+ 					     ST7789V_PWCTRL1_VDS(1)));
+ 
+ 	ST7789V_TEST(ret, st7789v_write_command(ctx, ST7789V_PVGAMCTRL_CMD));
+-	ST7789V_TEST(ret, st7789v_write_data(ctx, ST7789V_PVGAMCTRL_VP63(0xd)));
+-	ST7789V_TEST(ret, st7789v_write_data(ctx, ST7789V_PVGAMCTRL_VP1(0xca)));
+-	ST7789V_TEST(ret, st7789v_write_data(ctx, ST7789V_PVGAMCTRL_VP2(0xe)));
+-	ST7789V_TEST(ret, st7789v_write_data(ctx, ST7789V_PVGAMCTRL_VP4(8)));
+-	ST7789V_TEST(ret, st7789v_write_data(ctx, ST7789V_PVGAMCTRL_VP6(9)));
+-	ST7789V_TEST(ret, st7789v_write_data(ctx, ST7789V_PVGAMCTRL_VP13(7)));
+-	ST7789V_TEST(ret, st7789v_write_data(ctx, ST7789V_PVGAMCTRL_VP20(0x2d)));
+-	ST7789V_TEST(ret, st7789v_write_data(ctx, ST7789V_PVGAMCTRL_VP27(0xb) |
+-					     ST7789V_PVGAMCTRL_VP36(3)));
+-	ST7789V_TEST(ret, st7789v_write_data(ctx, ST7789V_PVGAMCTRL_VP43(0x3d)));
+-	ST7789V_TEST(ret, st7789v_write_data(ctx, ST7789V_PVGAMCTRL_JP1(3) |
+-					     ST7789V_PVGAMCTRL_VP50(4)));
+-	ST7789V_TEST(ret, st7789v_write_data(ctx, ST7789V_PVGAMCTRL_VP57(0xa)));
+-	ST7789V_TEST(ret, st7789v_write_data(ctx, ST7789V_PVGAMCTRL_VP59(0xa)));
+-	ST7789V_TEST(ret, st7789v_write_data(ctx, ST7789V_PVGAMCTRL_VP61(0x1b)));
+-	ST7789V_TEST(ret, st7789v_write_data(ctx, ST7789V_PVGAMCTRL_VP62(0x28)));
++	for (i = 0; i < ARRAY_SIZE(v->pvgamma); i++)
++		ST7789V_TEST(ret, st7789v_write_data(ctx, v->pvgamma[i]));
+ 
+ 	ST7789V_TEST(ret, st7789v_write_command(ctx, ST7789V_NVGAMCTRL_CMD));
+-	ST7789V_TEST(ret, st7789v_write_data(ctx, ST7789V_NVGAMCTRL_VN63(0xd)));
+-	ST7789V_TEST(ret, st7789v_write_data(ctx, ST7789V_NVGAMCTRL_VN1(0xca)));
+-	ST7789V_TEST(ret, st7789v_write_data(ctx, ST7789V_NVGAMCTRL_VN2(0xf)));
+-	ST7789V_TEST(ret, st7789v_write_data(ctx, ST7789V_NVGAMCTRL_VN4(8)));
+-	ST7789V_TEST(ret, st7789v_write_data(ctx, ST7789V_NVGAMCTRL_VN6(8)));
+-	ST7789V_TEST(ret, st7789v_write_data(ctx, ST7789V_NVGAMCTRL_VN13(7)));
+-	ST7789V_TEST(ret, st7789v_write_data(ctx, ST7789V_NVGAMCTRL_VN20(0x2e)));
+-	ST7789V_TEST(ret, st7789v_write_data(ctx, ST7789V_NVGAMCTRL_VN27(0xc) |
+-					     ST7789V_NVGAMCTRL_VN36(5)));
+-	ST7789V_TEST(ret, st7789v_write_data(ctx, ST7789V_NVGAMCTRL_VN43(0x40)));
+-	ST7789V_TEST(ret, st7789v_write_data(ctx, ST7789V_NVGAMCTRL_JN1(3) |
+-					     ST7789V_NVGAMCTRL_VN50(4)));
+-	ST7789V_TEST(ret, st7789v_write_data(ctx, ST7789V_NVGAMCTRL_VN57(9)));
+-	ST7789V_TEST(ret, st7789v_write_data(ctx, ST7789V_NVGAMCTRL_VN59(0xb)));
+-	ST7789V_TEST(ret, st7789v_write_data(ctx, ST7789V_NVGAMCTRL_VN61(0x1b)));
+-	ST7789V_TEST(ret, st7789v_write_data(ctx, ST7789V_NVGAMCTRL_VN62(0x28)));
++	for (i = 0; i < ARRAY_SIZE(v->nvgamma); i++)
++		ST7789V_TEST(ret, st7789v_write_data(ctx, v->nvgamma[i]));
+ 
+ 	if (ctx->info->invert_mode) {
+ 		ST7789V_TEST(ret, st7789v_write_command(ctx,
+@@ -664,6 +720,7 @@ static void st7789v_remove(struct spi_device *spi)
+ }
+ 
+ static const struct spi_device_id st7789v_spi_id[] = {
++	{ "am-240320mjtnqw", (unsigned long) &am_240320mjtnqw_panel },
+ 	{ "st7789v", (unsigned long) &default_panel },
+ 	{ "t28cp45tn89-v17", (unsigned long) &t28cp45tn89_panel },
+ 	{ "et028013dma", (unsigned long) &et028013dma_panel },
+@@ -673,6 +730,7 @@ static const struct spi_device_id st7789v_spi_id[] = {
+ MODULE_DEVICE_TABLE(spi, st7789v_spi_id);
+ 
+ static const struct of_device_id st7789v_of_match[] = {
++	{ .compatible = "ampire,am-240320mjtnqw", .data = &am_240320mjtnqw_panel },
+ 	{ .compatible = "sitronix,st7789v", .data = &default_panel },
+ 	{ .compatible = "inanbo,t28cp45tn89-v17", .data = &t28cp45tn89_panel },
+ 	{ .compatible = "edt,et028013dma", .data = &et028013dma_panel },
