@@ -1,0 +1,113 @@
+drm/st7571: reset the ST7567 by command and set its booster
+
+Panels without a reset line, such as the one of the Polycom VVX 101,
+150, and 201, start from the state they were left in, so reset the
+controller with the RESET command when the device tree gives no reset
+GPIO.  Add a property for the booster ratio, which those phones set to
+x4, and send the Set Booster command only when the property is present.
+
+diff --git a/Documentation/devicetree/bindings/display/sitronix,st7567.yaml b/Documentation/devicetree/bindings/display/sitronix,st7567.yaml
+index 5800eadf6fcf0e5a1a0511bf01cded032c857211..c1bb437a3a3f80b47e5fd8f49fa77631f4fa9b2d 100644
+--- a/Documentation/devicetree/bindings/display/sitronix,st7567.yaml
++++ b/Documentation/devicetree/bindings/display/sitronix,st7567.yaml
+@@ -53,6 +53,13 @@ properties:
+     description:
+       Electronic volume (contrast) value.
+ 
++  sitronix,booster-ratio:
++    $ref: /schemas/types.yaml#/definitions/uint32
++    enum: [4, 5]
++    description:
++      Voltage booster ratio, x4 or x5.  Without the property, the
++      controller keeps the ratio it has after a reset.
++
+   dc-gpios:
+     maxItems: 1
+     description:
+diff --git a/drivers/gpu/drm/sitronix/st7571.c b/drivers/gpu/drm/sitronix/st7571.c
+index 675dc9560a2d45a0bcbea8c459f664d3d114297a..b28028346cfd2277a94f4e5dfe7aa11bb3f4f8c5 100644
+--- a/drivers/gpu/drm/sitronix/st7571.c
++++ b/drivers/gpu/drm/sitronix/st7571.c
+@@ -71,6 +71,10 @@
+ /* ST7567 commands */
+ #define ST7567_SET_LCD_BIAS(m) (0xa2 | FIELD_PREP(GENMASK(0, 0), (m)))
+ #define ST7567_SET_START_LINE(l) (0x40 | FIELD_PREP(GENMASK(5, 0), (l)))
++#define ST7567_RESET (0xe2)
++#define ST7567_SET_BOOSTER (0xf8)
++#define ST7567_BOOSTER_4X (0x00)
++#define ST7567_BOOSTER_5X (0x01)
+ 
+ #define ST7567_RAM_PAGES 9
+ #define ST7567_RAM_COLUMNS 132
+@@ -743,6 +747,12 @@ static int st7567_parse_dt(struct st7571_device *st7567)
+ 		return dev_err_probe(dev, -EINVAL, "Invalid contrast %u\n",
+ 				     st7567->contrast);
+ 
++	of_property_read_u32(np, "sitronix,booster-ratio", &st7567->booster_ratio);
++	if (st7567->booster_ratio && st7567->booster_ratio != 4 &&
++	    st7567->booster_ratio != 5)
++		return dev_err_probe(dev, -EINVAL, "Invalid booster ratio %u\n",
++				     st7567->booster_ratio);
++
+ 	st7567->reset = devm_gpiod_get_optional(dev, "reset", GPIOD_OUT_HIGH);
+ 	if (IS_ERR(st7567->reset))
+ 		return dev_err_probe(dev, PTR_ERR(st7567->reset),
+@@ -823,7 +833,14 @@ static int st7567_lcd_init(struct st7571_device *st7567)
+ 		ST7571_SET_CONTRAST_LSB(st7567->contrast),
+ 
+ 		ST7567_SET_START_LINE(st7567->startline),
++	};
++
++	u8 booster[] = {
++		ST7567_SET_BOOSTER,
++		st7567->booster_ratio == 5 ? ST7567_BOOSTER_5X : ST7567_BOOSTER_4X,
++	};
+ 
++	u8 power_on[] = {
+ 		ST7571_SET_POWER(0x4),	/* Power Control, VC: ON, VR: OFF, VF: OFF */
+ 		ST7571_SET_POWER(0x6),	/* Power Control, VC: ON, VR: ON, VF: OFF */
+ 		ST7571_SET_POWER(0x7),	/* Power Control, VC: ON, VR: ON, VF: ON */
+@@ -834,13 +851,29 @@ static int st7567_lcd_init(struct st7571_device *st7567)
+ 
+ 	int ret;
+ 
+-	if (st7567->reset)
++	if (st7567->reset) {
+ 		st7571_reset(st7567);
++	} else {
++		ret = regmap_write(st7567->regmap, ST7571_COMMAND_MODE, ST7567_RESET);
++		if (ret)
++			return ret;
++		fsleep(50);
++	}
+ 
+ 	ret = st7571_send_command_list(st7567, commands, ARRAY_SIZE(commands));
+ 	if (ret)
+ 		return ret;
+ 
++	if (st7567->booster_ratio) {
++		ret = st7571_send_command_list(st7567, booster, ARRAY_SIZE(booster));
++		if (ret)
++			return ret;
++	}
++
++	ret = st7571_send_command_list(st7567, power_on, ARRAY_SIZE(power_on));
++	if (ret)
++		return ret;
++
+ 	/* The RAM is undefined after a reset, the icon row included. */
+ 	st7571_clear_pages(st7567, ST7567_RAM_PAGES, ST7567_RAM_COLUMNS);
+ 	return 0;
+diff --git a/drivers/gpu/drm/sitronix/st7571.h b/drivers/gpu/drm/sitronix/st7571.h
+index 6f271ec1767fc29c59ef44751ab6848334991080..d06dc2aee4646bd51454c2512b76f48685ee471b 100644
+--- a/drivers/gpu/drm/sitronix/st7571.h
++++ b/drivers/gpu/drm/sitronix/st7571.h
+@@ -79,6 +79,8 @@ struct st7571_device {
+ 	u32 lcd_bias;
+ 	u32 regulator_ratio;
+ 	u32 contrast;
++	/* 4 or 5, or 0 to leave the controller's ratio */
++	u32 booster_ratio;
+ 	u32 height_mm;
+ 	u32 width_mm;
+ 	u32 startline;
