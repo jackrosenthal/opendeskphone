@@ -20,15 +20,19 @@ pub enum Model {
     B20,
     B30,
     Vvx300,
+    Vvx301,
     Vvx310,
+    Vvx311,
     Vvx400,
+    Vvx401,
     Vvx410,
+    Vvx411,
 }
 
 /// Old family: grayscale, 16 kHz audio.  New family: color, 32 kHz audio.
 /// Touch: the D80, color, 16 kHz audio, on an i.MX 6DualLite.  Edge B: the
-/// Poly Edge B series, monochrome, on a DVF9918.  VVX: the Polycom VVX
-/// 300, 310, 400, and 410, on a BCM11186.
+/// Poly Edge B series, monochrome, on a DVF9918.  VVX: the Polycom VVX 300
+/// and 400 series, on a BCM11186.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Family {
     Old,
@@ -39,7 +43,7 @@ pub enum Family {
 }
 
 impl Model {
-    pub const ALL: [Model; 15] = [
+    pub const ALL: [Model; 19] = [
         Model::D40,
         Model::D45,
         Model::D50,
@@ -52,9 +56,13 @@ impl Model {
         Model::B20,
         Model::B30,
         Model::Vvx300,
+        Model::Vvx301,
         Model::Vvx310,
+        Model::Vvx311,
         Model::Vvx400,
+        Model::Vvx401,
         Model::Vvx410,
+        Model::Vvx411,
     ];
 
     pub fn family(self) -> Family {
@@ -63,7 +71,14 @@ impl Model {
             Model::D60 | Model::D62 | Model::D65 => Family::New,
             Model::D80 => Family::Touch,
             Model::B10 | Model::B20 | Model::B30 => Family::EdgeB,
-            Model::Vvx300 | Model::Vvx310 | Model::Vvx400 | Model::Vvx410 => Family::Vvx,
+            Model::Vvx300
+            | Model::Vvx301
+            | Model::Vvx310
+            | Model::Vvx311
+            | Model::Vvx400
+            | Model::Vvx401
+            | Model::Vvx410
+            | Model::Vvx411 => Family::Vvx,
         }
     }
 
@@ -82,9 +97,13 @@ impl Model {
             Model::B20 => "B20",
             Model::B30 => "B30",
             Model::Vvx300 => "VVX300",
+            Model::Vvx301 => "VVX301",
             Model::Vvx310 => "VVX310",
+            Model::Vvx311 => "VVX311",
             Model::Vvx400 => "VVX400",
+            Model::Vvx401 => "VVX401",
             Model::Vvx410 => "VVX410",
+            Model::Vvx411 => "VVX411",
         }
     }
 }
@@ -122,9 +141,13 @@ impl From<Model> for opendeskphone_state::Model {
             Model::B20 => S::B20,
             Model::B30 => S::B30,
             Model::Vvx300 => S::Vvx300,
+            Model::Vvx301 => S::Vvx301,
             Model::Vvx310 => S::Vvx310,
+            Model::Vvx311 => S::Vvx311,
             Model::Vvx400 => S::Vvx400,
+            Model::Vvx401 => S::Vvx401,
             Model::Vvx410 => S::Vvx410,
+            Model::Vvx411 => S::Vvx411,
         }
     }
 }

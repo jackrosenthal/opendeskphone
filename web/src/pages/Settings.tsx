@@ -250,7 +250,12 @@ const display: Item[] = [
     type: "number",
     min: 0,
     max: 10,
-    maxOn: { [Model.VVX300]: 32, [Model.VVX310]: 32 },
+    maxOn: {
+      [Model.VVX300]: 32,
+      [Model.VVX301]: 32,
+      [Model.VVX310]: 32,
+      [Model.VVX311]: 32,
+    },
     grayOnly: true,
   },
   {

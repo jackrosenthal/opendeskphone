@@ -42,7 +42,7 @@ pub struct Theme {
     pub skin: Skin,
     pub gray: bool,
     /// The gray levels a gray skin's panel shows: 4, or 32 on the VVX 300
-    /// and 310.
+    /// series.
     pub levels: u32,
     /// The touch skin ([`Theme::touch`]).
     touch: bool,
@@ -144,7 +144,7 @@ pub struct Theme {
 }
 
 static SMALL_GRAY: Theme = gray_theme(Skin::SmallGray);
-/// The small gray skin at 208x104 (VVX 300, 310), in 32 gray levels: the
+/// The small gray skin at 208x104 (the VVX 300 series), in 32 gray levels: the
 /// geometry of stock's skin.  A status band 16 pixels tall across the top,
 /// three line-key tabs at each side of the screen below it, 24 pixels
 /// apart and centered on the keys, and four softkeys 52 pixels apart under
@@ -933,7 +933,7 @@ impl Theme {
     pub fn for_model(model: Model) -> &'static Theme {
         match model {
             Model::B30 => &MONO_B30,
-            Model::Vvx300 | Model::Vvx310 => &SMALL_GRAY_VVX,
+            _ if model.vvx300_series() => &SMALL_GRAY_VVX,
             _ => Self::for_skin(model.skin().expect("the UI runs on a phone")),
         }
     }

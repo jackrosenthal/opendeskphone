@@ -14,11 +14,11 @@ pub fn common() -> Config {
 }
 
 /// The board defaults: [`common`] overlaid with `defaults/base.txtpb` and
-/// the model's (on the VVX 300 and 310, `Vvx.txtpb`, then `Vvx300.txtpb`).  An ATA has only [`common`] here: the rest of its defaults
+/// the model's (on the VVX 300 series, `Vvx.txtpb`, then `Vvx300.txtpb`).  An ATA has only [`common`] here: the rest of its defaults
 /// follow its line count and line country, which its board supplies to
 /// [`fxs`].
 pub fn defaults(model: Model) -> Config {
-    let small_vvx = matches!(model, Model::Vvx300 | Model::Vvx310);
+    let small_vvx = model.vvx300_series();
     let model: &[u8] = match model {
         Model::D40 => include_bytes!(concat!(env!("OUT_DIR"), "/defaults-D40.pb")),
         Model::D45 => include_bytes!(concat!(env!("OUT_DIR"), "/defaults-D45.pb")),
@@ -31,9 +31,14 @@ pub fn defaults(model: Model) -> Config {
         Model::B10 | Model::B20 | Model::B30 => {
             include_bytes!(concat!(env!("OUT_DIR"), "/defaults-EdgeB.pb"))
         }
-        Model::Vvx300 | Model::Vvx310 | Model::Vvx400 | Model::Vvx410 => {
-            include_bytes!(concat!(env!("OUT_DIR"), "/defaults-Vvx.pb"))
-        }
+        Model::Vvx300
+        | Model::Vvx301
+        | Model::Vvx310
+        | Model::Vvx311
+        | Model::Vvx400
+        | Model::Vvx401
+        | Model::Vvx410
+        | Model::Vvx411 => include_bytes!(concat!(env!("OUT_DIR"), "/defaults-Vvx.pb")),
         Model::Ht502 | Model::Ht503 | Model::Gxw4004 | Model::Gxw4008 => return common(),
     };
     let mut config = common();

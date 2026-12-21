@@ -16,11 +16,11 @@ pub enum PixelFormat {
     /// `XR24`).  Color models.
     Xrgb8888,
     /// 16 bits per pixel, a little-endian `u16` of 5 bits red (the top), 6
-    /// green, and 5 blue (DRM `RG16`).  The VVX 400 and 410.
+    /// green, and 5 blue (DRM `RG16`).  The VVX 400 series.
     Rgb565,
     /// 8 bits per pixel gray, 0 = black, 255 = white (DRM `R8  `).  The
     /// drivers use the top bits: two on the D40, D45, D50, and D70 (four
-    /// levels), and five on the VVX 300 and 310 (32 levels).
+    /// levels), and five on the VVX 300 series (32 levels).
     R8,
 }
 
@@ -225,9 +225,17 @@ const fn backlight_table(model: Model, screen: Screen) -> [u8; 11] {
         }
         // Not stock's, which is not yet known: even steps of the
         // backlight's range, 0..=32.
-        (Model::Vvx300 | Model::Vvx310 | Model::Vvx400 | Model::Vvx410, _) => {
-            [0, 3, 6, 10, 13, 16, 19, 22, 26, 29, 32]
-        }
+        (
+            Model::Vvx300
+            | Model::Vvx301
+            | Model::Vvx310
+            | Model::Vvx311
+            | Model::Vvx400
+            | Model::Vvx401
+            | Model::Vvx410
+            | Model::Vvx411,
+            _,
+        ) => [0, 3, 6, 10, 13, 16, 19, 22, 26, 29, 32],
         // No backlight.
         (Model::Ht502 | Model::Ht503 | Model::Gxw4004 | Model::Gxw4008, _) => [0; 11],
     }
@@ -259,14 +267,11 @@ pub const fn backlight_setting(model: Model, screen: Screen, raw: u8) -> u8 {
     best as u8
 }
 
-/// Highest level of the stock `contrast` setting: 32 on the VVX 300 and
-/// 310, and 10 on the other models.  ([`Backlight::max_contrast`] is 0 for
+/// Highest level of the stock `contrast` setting: 32 on the VVX 300
+/// series, and 10 on the other models.  ([`Backlight::max_contrast`] is 0 for
 /// a panel without a contrast control.)
 pub const fn contrast_max(model: Model) -> u8 {
-    match model {
-        Model::Vvx300 | Model::Vvx310 => 32,
-        _ => 10,
-    }
+    if model.vvx300_series() { 32 } else { 10 }
 }
 
 /// Backlight brightness and (gray panels) contrast.

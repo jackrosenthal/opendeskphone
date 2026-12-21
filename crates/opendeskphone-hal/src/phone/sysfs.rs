@@ -49,7 +49,7 @@ pub struct SysBacklight {
 /// at boot from 42 to 53, 50 by default; its levels here are 45 to 55, with
 /// 50 at level 5.
 ///
-/// The VVX 300's stock application (`drvLcdContrastSet` in `polyapp`) sets
+/// The VVX 300 series' stock application (`drvLcdContrastSet` in `polyapp`) sets
 /// the UC1698's VBIAS potentiometer (of 0..=255) to 0x34 plus half the level
 /// (0..=32): 52 to 68.
 const fn contrast_table(model: Model, screen: Screen) -> (u32, u32, u32) {
@@ -57,7 +57,7 @@ const fn contrast_table(model: Model, screen: Screen) -> (u32, u32, u32) {
         (Model::B10 | Model::B20 | Model::B30, _) => (45, 1, 1),
         (Model::D70, Screen::Side) => (120, 2, 1),
         (Model::D70, Screen::Main) => (324, 4, 1),
-        (Model::Vvx300 | Model::Vvx310, _) => (0x34, 1, 2),
+        (m, _) if m.vvx300_series() => (0x34, 1, 2),
         _ => (240, 2, 1),
     }
 }

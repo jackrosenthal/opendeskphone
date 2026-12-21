@@ -187,7 +187,9 @@ pub struct BoardGains {
 /// The VVX's are the stock phone application's defaults, which set the
 /// microphone's gain again when a path opens (to +27 dB from +18 for the
 /// speakerphone, to +28 from +31 for the handset and the headset): these
-/// are the gains a path opens with.
+/// are the gains a path opens with.  On the VVX 301, 311, 401, and 411,
+/// the handset has a path of its own, port B of the headset's channel,
+/// where stock's output control is a step higher than the headset's.
 pub fn board_gains(model: Model, device: PcmDevice) -> BoardGains {
     let new = matches!(model.family(), opendeskphone_state::Family::New);
     let g = |channel, port_b, mic_db, out_db, playback_digital_db, sidetone_db| BoardGains {
@@ -199,8 +201,13 @@ pub fn board_gains(model: Model, device: PcmDevice) -> BoardGains {
         sidetone_db,
     };
     if let opendeskphone_state::Family::Vvx = model.family() {
+        let handset_port_b = matches!(
+            model,
+            Model::Vvx301 | Model::Vvx311 | Model::Vvx401 | Model::Vvx411
+        );
         return match device {
             PcmDevice::Speaker => g(0, false, 27, -6, 0, None),
+            PcmDevice::Handset if handset_port_b => g(1, true, 28, 0, 0, Some(-18)),
             PcmDevice::Handset | PcmDevice::Headset => g(1, false, 28, -3, 0, Some(-18)),
         };
     }
@@ -280,6 +287,13 @@ mod tests {
         assert!(Speaker.conflicts_with(Headset, Model::D60));
         assert!(Headset.conflicts_with(Speaker, Model::D40));
         assert!(!Handset.conflicts_with(Speaker, Model::D60));
+    }
+
+    #[test]
+    fn the_second_generation_vvx_has_the_handset_on_port_b() {
+        assert!(board_gains(Model::Vvx401, PcmDevice::Handset).port_b);
+        assert!(!board_gains(Model::Vvx401, PcmDevice::Headset).port_b);
+        assert!(!board_gains(Model::Vvx400, PcmDevice::Handset).port_b);
     }
 
     #[test]

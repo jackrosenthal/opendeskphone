@@ -51,7 +51,7 @@ pub struct Metrics {
 
 [`ui::get_metrics`](ui.md#get_metrics) returns, by skin:
 
-| Field | `SmallGray` (D40, D45, D50) | `SmallGray` (VVX 300, 310) | `LargeGray` (D70) | `Color` (D60, D62, D65) | `Touch` (D80) |
+| Field | `SmallGray` (D40, D45, D50) | `SmallGray` (VVX 300 series) | `LargeGray` (D70) | `Color` (D60, D62, D65) | `Touch` (D80) |
 | --- | --- | --- | --- | --- | --- |
 | `width` | 240 | 208 | 320 | 480 | 800 |
 | `height` | 102 | 88 | 140 | 243 | 1160 |

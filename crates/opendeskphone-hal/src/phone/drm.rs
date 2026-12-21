@@ -1,7 +1,7 @@
 //! Displays through DRM/KMS dumb buffers (no libdrm).
 //!
 //! Color models: the PL111 scans out of the dumb buffer directly, in
-//! RGB565 on the VVX 400 and 410 and in XRGB8888 elsewhere.  Gray
+//! RGB565 on the VVX 400 series and in XRGB8888 elsewhere.  Gray
 //! models: the `digium-gray-lcd` driver pushes damage to the SPI panel on
 //! `DIRTYFB`.  The D70 has two connector/CRTC pairs: 320x160 and 113x357.
 //!

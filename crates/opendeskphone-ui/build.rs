@@ -99,7 +99,7 @@ const GRAY_PICTURES: [(&str, &str, &str); 16] = [
 /// whose capitals are 5 pixels tall, so that its title bar and softkey bar
 /// are 8 pixels tall.
 ///
-/// The small gray skin at 208x104 (VVX 300 and 310) sets body text and
+/// The small gray skin at 208x104 (the VVX 300 series) sets body text and
 /// softkey labels in the 8 pixel face, as stock does, with the small gray
 /// skin's bold and title faces, and a clock that fits between its two
 /// columns of line-key tabs.

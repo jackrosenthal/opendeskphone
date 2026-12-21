@@ -161,7 +161,7 @@ A "Repeatable" option may appear more than once; each occurrence adds to a list.
 | `ntp_resync` | Seconds | Not sent | Interval between NTP queries. |
 | `active_locale` | Locale name, e.g., `en_US` | Not sent | Language. |
 | `brightness` | Number | Not sent | Display brightness. |
-| `contrast` | Number | Not sent | Display contrast of a gray display: 0 to 10, or 0 to 32 on the VVX 300 and 310. |
+| `contrast` | Number | Not sent | Display contrast of a gray display: 0 to 10, or 0 to 32 on the VVX 300, 301, 310, and 311. |
 | `dim_backlight` | On/off | `yes` | Dims the backlight when idle.  `backlight_timeout=0` turns dimming off. |
 | `backlight_timeout` | Seconds | Not sent | Idle time before the backlight dims. |
 | `backlight_dim_level` | Number | Not sent | Brightness of the dimmed backlight. |

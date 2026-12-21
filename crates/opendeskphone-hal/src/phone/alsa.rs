@@ -16,7 +16,8 @@
 //!
 //! The VVX's card, "Polycom VVX", has the three devices too, with the
 //! speakerphone on APM channel 0 and the handset and the headset sharing
-//! channel 1.
+//! channel 1: port A, or on the VVX 301, 311, 401, and 411, port B for the
+//! handset.
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on ARM, i64 on the host
 
