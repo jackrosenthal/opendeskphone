@@ -51,6 +51,9 @@ const modelNames: Record<number, string> = {
   [Model.VVX311]: "VVX311",
   [Model.VVX401]: "VVX401",
   [Model.VVX411]: "VVX411",
+  [Model.VVX101]: "VVX101",
+  [Model.VVX150]: "VVX150",
+  [Model.VVX201]: "VVX201",
   [Model.VVX250]: "VVX250",
   [Model.VVX350]: "VVX350",
   [Model.VVX450]: "VVX450",
@@ -63,6 +66,9 @@ export function modelName(model: Model | undefined): string {
 
 const grandstream = new Set([Model.HT502, Model.HT503, Model.GXW4004, Model.GXW4008]);
 const polycom = new Set([
+  Model.VVX101,
+  Model.VVX150,
+  Model.VVX201,
   Model.VVX300,
   Model.VVX301,
   Model.VVX310,

@@ -255,7 +255,10 @@ impl Look {
             },
             touch: !m.keys,
             start_hint: match config::model() {
-                PhoneModel::Vvx250
+                PhoneModel::Vvx101
+                | PhoneModel::Vvx150
+                | PhoneModel::Vvx201
+                | PhoneModel::Vvx250
                 | PhoneModel::Vvx300
                 | PhoneModel::Vvx301
                 | PhoneModel::Vvx310

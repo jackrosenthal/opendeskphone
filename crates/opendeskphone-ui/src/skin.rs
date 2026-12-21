@@ -86,7 +86,7 @@ pub struct Theme {
     /// after them are in the right column, again from the top.  0 but on
     /// the Edge B, whose line keys are left of its screen.
     pub left_tabs: usize,
-    /// There is a right column (every skin but the B10's and B20's).
+    /// There is a right column (every skin but [`MONO`]).
     pub right_tabs: bool,
     /// Height of the header band at the top left of the idle and call
     /// screens (15, 17, 40).
@@ -174,12 +174,12 @@ static SMALL_GRAY_VVX: Theme = Theme {
     ..gray_theme(Skin::SmallGray)
 };
 static LARGE_GRAY: Theme = gray_theme(Skin::LargeGray);
-/// The mono skin (B10, B20: 132x64, one bit a pixel): the small gray
-/// skin's colors, in black and white only, with rows as tall as its text,
-/// and icons drawn in one bit for its rows, line-key tabs, and
-/// Applications menu.  Its four softkeys share the width, and its two
-/// line-key tabs are at the left, beside the keys, where stock labels
-/// them: rows 15..31 and 33..49, each with a border row under it.
+/// The mono skin (B10, B20, VVX 101, 150, 201: 132x64, one bit a pixel):
+/// the small gray skin's colors, in black and white only, with rows as
+/// tall as its text, and icons drawn in one bit for its rows, line-key
+/// tabs, and Applications menu.  Its four softkeys share the width, and
+/// its two line-key tabs are at the left, beside the keys, where stock
+/// labels them: rows 15..31 and 33..49, each with a border row under it.
 static MONO: Theme = MONO_INIT;
 const MONO_INIT: Theme = Theme {
     skin: Skin::Mono,

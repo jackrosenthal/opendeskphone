@@ -1,0 +1,4 @@
+# proto: opendeskphone.config.v1.Config
+# The VVX 101, 150, and 201, over Vvx.txtpb: the level of stock's contrast.
+
+display { contrast: 5 }

@@ -23,6 +23,9 @@ pub enum Model {
     B10,
     B20,
     B30,
+    Vvx101,
+    Vvx150,
+    Vvx201,
     Vvx250,
     Vvx300,
     Vvx301,
@@ -41,10 +44,10 @@ pub enum Model {
 /// the processors of the other two: color, 16 kHz audio.  Ata: the
 /// Grandstream adapters on the ADM5120, without a screen or keys: 8 kHz
 /// audio on the VINETIC.  Edge B: the Poly Edge B series on the DSP Group
-/// DVF9918, with a 132x64 monochrome screen.  VVX: the Polycom VVX 250,
-/// 300 series, 350, 400 series, and 450 on the Broadcom BCM11186, whose
-/// loader is ODP's `vvx-boot0` and whose identity is the hardware
-/// descriptor (`hwDesc`).
+/// DVF9918, with a 132x64 monochrome screen.  VVX: the Polycom VVX 101,
+/// 150, 201, 250, 300 series, 350, 400 series, and 450 on the Broadcom
+/// BCM11186, whose loader is ODP's `vvx-boot0` and whose identity is the
+/// hardware descriptor (`hwDesc`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Family {
     Old,
@@ -70,7 +73,8 @@ pub enum Skin {
     /// D80: 800x1280 color, upright, with a touchscreen: everything on it
     /// is operated by touching it.
     Touch,
-    /// B10, B20, B30: 132x64, one bit a pixel.
+    /// B10, B20, B30, and the VVX 101, 150, and 201: 132x64, one bit a
+    /// pixel.
     Mono,
     /// The VVX 400 series (VVX 400, 401, 410, and 411), the VVX 250, and
     /// the VVX 350: 320x240 color, RGB565.
@@ -120,7 +124,7 @@ impl core::error::Error for UnknownModel {}
 
 impl Model {
     /// Every model: the phones, then the adapters.
-    pub const ALL: [Model; 26] = [
+    pub const ALL: [Model; 29] = [
         Model::D40,
         Model::D45,
         Model::D50,
@@ -132,6 +136,9 @@ impl Model {
         Model::B10,
         Model::B20,
         Model::B30,
+        Model::Vvx101,
+        Model::Vvx150,
+        Model::Vvx201,
         Model::Vvx250,
         Model::Vvx300,
         Model::Vvx301,
@@ -150,7 +157,7 @@ impl Model {
     ];
 
     /// The phones: the Digium models in numeric order, then the Poly ones.
-    pub const PHONES: [Model; 22] = [
+    pub const PHONES: [Model; 25] = [
         Model::D40,
         Model::D45,
         Model::D50,
@@ -162,6 +169,9 @@ impl Model {
         Model::B10,
         Model::B20,
         Model::B30,
+        Model::Vvx101,
+        Model::Vvx150,
+        Model::Vvx201,
         Model::Vvx250,
         Model::Vvx300,
         Model::Vvx301,
@@ -190,6 +200,9 @@ impl Model {
             Model::B10 => "B10",
             Model::B20 => "B20",
             Model::B30 => "B30",
+            Model::Vvx101 => "VVX101",
+            Model::Vvx150 => "VVX150",
+            Model::Vvx201 => "VVX201",
             Model::Vvx250 => "VVX250",
             Model::Vvx300 => "VVX300",
             Model::Vvx301 => "VVX301",
@@ -250,7 +263,10 @@ impl Model {
             Model::D80 => Family::Touch,
             Model::Ht502 | Model::Ht503 | Model::Gxw4004 | Model::Gxw4008 => Family::Ata,
             Model::B10 | Model::B20 | Model::B30 => Family::EdgeB,
-            Model::Vvx250
+            Model::Vvx101
+            | Model::Vvx150
+            | Model::Vvx201
+            | Model::Vvx250
             | Model::Vvx300
             | Model::Vvx301
             | Model::Vvx310
@@ -271,6 +287,12 @@ impl Model {
             self,
             Model::Vvx300 | Model::Vvx301 | Model::Vvx310 | Model::Vvx311
         )
+    }
+
+    /// The VVX 101, 150, and 201: a 132x64 ST7567, two line keys, and
+    /// 128 MiB of NAND.
+    pub const fn vvx_entry(self) -> bool {
+        matches!(self, Model::Vvx101 | Model::Vvx150 | Model::Vvx201)
     }
 
     /// The VVX 250, 350, and 450: the VVX 401's board with a Back key, a
@@ -295,6 +317,7 @@ impl Model {
             Model::D60 | Model::D62 | Model::D65 => Some(Skin::Color),
             Model::D80 => Some(Skin::Touch),
             Model::B10 | Model::B20 | Model::B30 => Some(Skin::Mono),
+            Model::Vvx101 | Model::Vvx150 | Model::Vvx201 => Some(Skin::Mono),
             Model::Vvx400 | Model::Vvx401 | Model::Vvx410 | Model::Vvx411 => Some(Skin::SmallColor),
             Model::Vvx250 | Model::Vvx350 => Some(Skin::SmallColor),
             Model::Vvx450 => Some(Skin::Color),
@@ -319,7 +342,10 @@ impl Model {
             Model::D62 | Model::D65 => Soc::Bcm11188,
             Model::D80 => Soc::Imx6DualLite,
             Model::B10 | Model::B20 | Model::B30 => Soc::Dvf9918,
-            Model::Vvx250
+            Model::Vvx101
+            | Model::Vvx150
+            | Model::Vvx201
+            | Model::Vvx250
             | Model::Vvx300
             | Model::Vvx301
             | Model::Vvx310
@@ -403,6 +429,7 @@ impl Model {
     pub const fn line_keys(self) -> u8 {
         match self {
             Model::D40 | Model::D45 | Model::D60 | Model::D62 | Model::B10 | Model::B20 => 2,
+            Model::Vvx101 | Model::Vvx150 | Model::Vvx201 => 2,
             Model::D50 | Model::B30 => 4,
             Model::D65 | Model::D70 => 6,
             Model::Vvx300 | Model::Vvx301 | Model::Vvx310 | Model::Vvx311 => 6,
@@ -492,6 +519,7 @@ impl Model {
     pub const fn line_lamps(self) -> u8 {
         match self {
             Model::D40 | Model::D45 | Model::B10 | Model::B20 => 2,
+            Model::Vvx101 | Model::Vvx150 | Model::Vvx201 => 2,
             Model::D50 | Model::B30 => 4,
             Model::D70 => 6,
             Model::Vvx300 | Model::Vvx301 | Model::Vvx310 | Model::Vvx311 => 6,
@@ -514,16 +542,28 @@ impl Model {
         self.blf_keys()
     }
 
+    /// Hold and Transfer keys: on every model with keys but the VVX 101 and
+    /// 201, which hold and transfer on softkeys.
+    pub const fn has_hold_keys(self) -> bool {
+        matches!(
+            self.skin(),
+            Some(Skin::SmallGray | Skin::LargeGray | Skin::Color | Skin::Mono | Skin::SmallColor)
+        ) && !matches!(self, Model::Vvx101 | Model::Vvx201)
+    }
+
     pub const fn has_conference_key(self) -> bool {
         matches!(self, Model::D50 | Model::D70)
     }
 
-    /// The X key ([`crate::Key::Cancel`]): on the VVX 250, 350, and 450,
-    /// the Back key.  The rest of the VVX series has none, nor does any
-    /// VVX have a Redial, Conference, or Info key: Back on a softkey is the
-    /// way out wherever the X key would be.
+    /// The X key ([`crate::Key::Cancel`]), or a Back key in its place: the
+    /// Edge B's, and the VVX 150's, 250's, 350's, and 450's.  The rest of
+    /// the VVX series has none, nor does any VVX have a Redial, Conference,
+    /// or Info key: Back on a softkey is the way out wherever the X key
+    /// would be.
     pub const fn has_cancel_key(self) -> bool {
-        self.vvx_x50() || !matches!(self.family(), Family::Vvx | Family::Touch | Family::Ata)
+        matches!(self, Model::Vvx150)
+            || self.vvx_x50()
+            || !matches!(self.family(), Family::Vvx | Family::Touch | Family::Ata)
     }
 
     pub const fn gigabit(self) -> bool {
@@ -628,7 +668,10 @@ impl Model {
         match self {
             Model::D40 | Model::D45 | Model::D50 | Model::D60 => 128,
             Model::D62 | Model::D65 | Model::D70 => 256,
-            Model::Vvx300
+            Model::Vvx101
+            | Model::Vvx150
+            | Model::Vvx201
+            | Model::Vvx300
             | Model::Vvx301
             | Model::Vvx310
             | Model::Vvx311

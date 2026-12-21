@@ -237,14 +237,17 @@ fn model_keys(model: st::Model) -> Vec<pb::Key> {
         Key::Mute,
         Key::Speaker,
         Key::Headset,
-        Key::Hold,
-        Key::Transfer,
     ]);
+    if model.has_hold_keys() {
+        keys.extend([Key::Hold, Key::Transfer]);
+    }
     // The Edge B series has no Redial or Messages key; its ••• key turns
-    // the softkeys.  The VVX series has no Redial key.  Both have a Home
-    // key, which goes to the idle screen.
+    // the softkeys.  The VVX series has no Redial key, nor the VVX 101,
+    // 150, and 201 a Messages key.  Both have a Home key, which goes to the
+    // idle screen.
     match model.family() {
         st::Family::EdgeB => keys.extend([Key::BlfPageRight, Key::Menu]),
+        st::Family::Vvx if model.vvx_entry() => keys.push(Key::Menu),
         st::Family::Vvx => keys.extend([Key::Messages, Key::Menu]),
         _ => keys.extend([Key::Redial, Key::Messages]),
     }

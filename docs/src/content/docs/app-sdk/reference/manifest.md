@@ -48,9 +48,9 @@ The Applications menu shows the first of these that exists:
 4. The built-in app icon named by `name`.
 5. The generic built-in app icon.
 
-A PNG icon is scaled down, never up, to the size of the built-in app icons: 48 by 48 pixels on the color models, and 7 by 7 on the Poly Edge B series.
+A PNG icon is scaled down, never up, to the size of the built-in app icons: 48 by 48 pixels on the color models, and 7 by 7 on the Poly Edge B series and the VVX 101, 150, and 201.
 
-The Poly Edge B series shows an icon in black and white.  The phone splits the icon's opaque pixels into darker and lighter at the shade that divides them best, and draws the darker ones in the text color: a light glyph on a dark tile becomes a tile with the glyph cut out.  For an icon shown exactly as drawn, give `PhoneModel::B10`, `PhoneModel::B20`, and `PhoneModel::B30` a 7 by 7 icon in `icon_for`, black where the icon is, and white or transparent around it.
+The Poly Edge B series and the VVX 101, 150, and 201 show an icon in black and white.  The phone splits the icon's opaque pixels into darker and lighter at the shade that divides them best, and draws the darker ones in the text color: a light glyph on a dark tile becomes a tile with the glyph cut out.  For an icon shown exactly as drawn, give `PhoneModel::B10`, `PhoneModel::B20`, `PhoneModel::B30`, `PhoneModel::Vvx101`, `PhoneModel::Vvx150`, and `PhoneModel::Vvx201` a 7 by 7 icon in `icon_for`, black where the icon is, and white or transparent around it.
 
 ## Glyph
 

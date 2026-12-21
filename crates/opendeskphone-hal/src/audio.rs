@@ -189,10 +189,10 @@ pub struct BoardGains {
 /// The VVX's are the stock phone application's defaults, which set the
 /// microphone's gain again when a path opens (to +27 dB from +18 for the
 /// speakerphone, to +28 from +31 for the handset and the headset): these
-/// are the gains a path opens with.  On the second generation and the VVX
-/// 250, 350, and 450, the handset has a path of its own, port B of the
-/// headset's channel, where stock's output control is a step higher than
-/// the headset's.
+/// are the gains a path opens with.  On the second generation, the VVX
+/// 101, 150, and 201, and the VVX 250, 350, and 450, the handset has a
+/// path of its own, port B of the headset's channel, where stock's output
+/// control is a step higher than the headset's.
 ///
 /// Stock compensates the speakerphone of the VVX 250, 350, and 450 in
 /// digital gain (`compiledDigitalOffsetsApply` in `polyapp`): over the VVX
@@ -211,7 +211,8 @@ pub fn board_gains(model: Model, device: PcmDevice) -> BoardGains {
         sidetone_db,
     };
     if let opendeskphone_state::Family::Vvx = model.family() {
-        let handset_port_b = model.vvx_x50()
+        let handset_port_b = model.vvx_entry()
+            || model.vvx_x50()
             || matches!(
                 model,
                 Model::Vvx301 | Model::Vvx311 | Model::Vvx401 | Model::Vvx411

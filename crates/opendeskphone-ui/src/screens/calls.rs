@@ -1208,8 +1208,8 @@ impl Screen for CallScreen {
         let other = self.other(cx, call.id).is_some();
         match &call.state {
             // The sets and positions follow stock: End Call is always the
-            // fourth key; Hold and Transfer also have hard keys; Cancel
-            // declines a ringing call.
+            // fourth key; Hold and Transfer also have hard keys, but on the
+            // VVX 101 and 201; Cancel declines a ringing call.
             CallState::Ringing => vec![
                 soft(1, tr::ANSWER),
                 soft(2, tr::IGNORE),
@@ -1251,6 +1251,12 @@ impl Screen for CallScreen {
                     soft(10, tr::END_CALL),
                 ]
             }
+            CallState::Active if !cx.model.has_hold_keys() => vec![
+                soft(6, tr::HOLD),
+                soft(5, tr::TRANSFER),
+                soft(9, tr::CONFERENCE),
+                soft(10, tr::END_CALL),
+            ],
             CallState::Active => vec![
                 soft(9, tr::CONFERENCE),
                 if cx.cfg.park {

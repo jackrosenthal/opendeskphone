@@ -19,6 +19,9 @@ pub enum Model {
     B10,
     B20,
     B30,
+    Vvx101,
+    Vvx150,
+    Vvx201,
     Vvx250,
     Vvx300,
     Vvx301,
@@ -34,8 +37,8 @@ pub enum Model {
 
 /// Old family: grayscale, 16 kHz audio.  New family: color, 32 kHz audio.
 /// Touch: the D80, color, 16 kHz audio, on an i.MX 6DualLite.  Edge B: the
-/// Poly Edge B series, monochrome, on a DVF9918.  VVX: the Polycom VVX 250,
-/// 300 series, 350, 400 series, and 450, on a BCM11186.
+/// Poly Edge B series, monochrome, on a DVF9918.  VVX: the Polycom VVX 101,
+/// 150, 201, 250, 300 series, 350, 400 series, and 450, on a BCM11186.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Family {
     Old,
@@ -46,7 +49,7 @@ pub enum Family {
 }
 
 impl Model {
-    pub const ALL: [Model; 22] = [
+    pub const ALL: [Model; 25] = [
         Model::D40,
         Model::D45,
         Model::D50,
@@ -58,6 +61,9 @@ impl Model {
         Model::B10,
         Model::B20,
         Model::B30,
+        Model::Vvx101,
+        Model::Vvx150,
+        Model::Vvx201,
         Model::Vvx250,
         Model::Vvx300,
         Model::Vvx301,
@@ -77,7 +83,10 @@ impl Model {
             Model::D60 | Model::D62 | Model::D65 => Family::New,
             Model::D80 => Family::Touch,
             Model::B10 | Model::B20 | Model::B30 => Family::EdgeB,
-            Model::Vvx250
+            Model::Vvx101
+            | Model::Vvx150
+            | Model::Vvx201
+            | Model::Vvx250
             | Model::Vvx300
             | Model::Vvx301
             | Model::Vvx310
@@ -105,6 +114,9 @@ impl Model {
             Model::B10 => "B10",
             Model::B20 => "B20",
             Model::B30 => "B30",
+            Model::Vvx101 => "VVX101",
+            Model::Vvx150 => "VVX150",
+            Model::Vvx201 => "VVX201",
             Model::Vvx250 => "VVX250",
             Model::Vvx300 => "VVX300",
             Model::Vvx301 => "VVX301",
@@ -152,6 +164,9 @@ impl From<Model> for opendeskphone_state::Model {
             Model::B10 => S::B10,
             Model::B20 => S::B20,
             Model::B30 => S::B30,
+            Model::Vvx101 => S::Vvx101,
+            Model::Vvx150 => S::Vvx150,
+            Model::Vvx201 => S::Vvx201,
             Model::Vvx250 => S::Vvx250,
             Model::Vvx300 => S::Vvx300,
             Model::Vvx301 => S::Vvx301,

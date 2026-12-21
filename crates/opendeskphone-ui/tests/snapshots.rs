@@ -733,6 +733,14 @@ fn b30() {
     all_screens(Model::B30);
 }
 #[test]
+fn vvx150() {
+    all_screens(Model::Vvx150);
+}
+#[test]
+fn vvx201() {
+    all_screens(Model::Vvx201);
+}
+#[test]
 fn vvx300() {
     all_screens(Model::Vvx300);
 }

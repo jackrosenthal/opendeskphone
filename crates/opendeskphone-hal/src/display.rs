@@ -226,7 +226,10 @@ const fn backlight_table(model: Model, screen: Screen) -> [u8; 11] {
         // Not stock's, which is not yet known: even steps of the
         // backlight's range, 0..=32.
         (
-            Model::Vvx300
+            Model::Vvx101
+            | Model::Vvx150
+            | Model::Vvx201
+            | Model::Vvx300
             | Model::Vvx301
             | Model::Vvx310
             | Model::Vvx311

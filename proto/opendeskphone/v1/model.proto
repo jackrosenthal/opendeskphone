@@ -29,6 +29,9 @@ enum Model {
   MODEL_VVX310 = 17;
   MODEL_VVX400 = 18;
   MODEL_VVX410 = 19;
+  MODEL_VVX101 = 20;
+  MODEL_VVX150 = 21;
+  MODEL_VVX201 = 22;
   MODEL_VVX301 = 23;
   MODEL_VVX311 = 24;
   MODEL_VVX401 = 25;
@@ -50,7 +53,7 @@ enum Skin {
   SKIN_COLOR = 3;
   // D80: 800x1280 color, upright, with a touchscreen.
   SKIN_TOUCH = 4;
-  // B10, B20, B30: 132x64, black and white.
+  // B10, B20, B30, VVX 101, 150, 201: 132x64, black and white.
   SKIN_MONO = 5;
   // VVX 250, 350, 400, 401, 410, 411: 320x240 color.
   SKIN_SMALL_COLOR = 6;

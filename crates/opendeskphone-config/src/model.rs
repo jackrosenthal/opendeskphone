@@ -14,11 +14,25 @@ pub fn common() -> Config {
 }
 
 /// The board defaults: [`common`] overlaid with `defaults/base.txtpb` and
-/// the model's (on the VVX 300 series, `Vvx.txtpb`, then `Vvx300.txtpb`).  An ATA has only [`common`] here: the rest of its defaults
+/// the model's (on the VVX 300 series, `Vvx.txtpb`, then `Vvx300.txtpb`,
+/// and on the VVX 101, 150, and 201, `Vvx.txtpb`, then `VvxEntry.txtpb`).
+/// An ATA has only [`common`] here: the rest of its defaults
 /// follow its line count and line country, which its board supplies to
 /// [`fxs`].
 pub fn defaults(model: Model) -> Config {
-    let small_vvx = model.vvx300_series();
+    let series: Option<&[u8]> = if model.vvx300_series() {
+        Some(include_bytes!(concat!(
+            env!("OUT_DIR"),
+            "/defaults-Vvx300.pb"
+        )))
+    } else if model.vvx_entry() {
+        Some(include_bytes!(concat!(
+            env!("OUT_DIR"),
+            "/defaults-VvxEntry.pb"
+        )))
+    } else {
+        None
+    };
     let model: &[u8] = match model {
         Model::D40 => include_bytes!(concat!(env!("OUT_DIR"), "/defaults-D40.pb")),
         Model::D45 => include_bytes!(concat!(env!("OUT_DIR"), "/defaults-D45.pb")),
@@ -31,7 +45,10 @@ pub fn defaults(model: Model) -> Config {
         Model::B10 | Model::B20 | Model::B30 => {
             include_bytes!(concat!(env!("OUT_DIR"), "/defaults-EdgeB.pb"))
         }
-        Model::Vvx300
+        Model::Vvx101
+        | Model::Vvx150
+        | Model::Vvx201
+        | Model::Vvx300
         | Model::Vvx301
         | Model::Vvx310
         | Model::Vvx311
@@ -50,11 +67,8 @@ pub fn defaults(model: Model) -> Config {
         "/defaults-base.pb"
     ))));
     config.overlay(&decode(model));
-    if small_vvx {
-        config.overlay(&decode(include_bytes!(concat!(
-            env!("OUT_DIR"),
-            "/defaults-Vvx300.pb"
-        ))));
+    if let Some(series) = series {
+        config.overlay(&decode(series));
     }
     config
 }
@@ -91,9 +105,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_vvx_300_overlays_the_vvx_defaults() {
+    fn the_vvx_series_overlay_the_vvx_defaults() {
         let contrast = |m| defaults(m).display.as_option().and_then(|d| d.contrast);
         assert_eq!(contrast(Model::Vvx310), Some(12));
+        assert_eq!(contrast(Model::Vvx201), Some(5));
         assert_eq!(contrast(Model::Vvx400), Some(0));
     }
 }

@@ -47,7 +47,9 @@ pub struct SysBacklight {
 ///
 /// The Edge B's stock firmware sets the ST7567's electronic volume (of 0..=63)
 /// at boot from 42 to 53, 50 by default; its levels here are 45 to 55, with
-/// 50 at level 5.
+/// 50 at level 5.  The VVX 101's, 150's, and 201's stock kernel sets the
+/// same chip's electronic volume to 25 and never changes the value; its
+/// levels here are 20 to 30, with 25 at level 5.
 ///
 /// The VVX 300 series' stock application (`drvLcdContrastSet` in `polyapp`) sets
 /// the UC1698's VBIAS potentiometer (of 0..=255) to 0x34 plus half the level
@@ -55,6 +57,7 @@ pub struct SysBacklight {
 const fn contrast_table(model: Model, screen: Screen) -> (u32, u32, u32) {
     match (model, screen) {
         (Model::B10 | Model::B20 | Model::B30, _) => (45, 1, 1),
+        (m, _) if m.vvx_entry() => (20, 1, 1),
         (Model::D70, Screen::Side) => (120, 2, 1),
         (Model::D70, Screen::Main) => (324, 4, 1),
         (m, _) if m.vvx300_series() => (0x34, 1, 2),
@@ -364,6 +367,8 @@ mod tests {
         assert_eq!(vvx, [0x34, 0x34, 0x35, 0x3a, 0x43, 0x44, 0x44]);
         assert_eq!(contrast_level(Model::Vvx310, Screen::Main, 0x3a), 12);
         assert_eq!(contrast_level(Model::Vvx310, Screen::Main, 0xff), 32);
+        // Stock's electronic volume at level 5.
+        assert_eq!(contrast_raw(Model::Vvx150, Screen::Main, 5), 25);
     }
 
     #[test]
