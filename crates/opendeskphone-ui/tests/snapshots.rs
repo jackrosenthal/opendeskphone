@@ -733,17 +733,42 @@ fn b30() {
     all_screens(Model::B30);
 }
 #[test]
+fn vvx300() {
+    all_screens(Model::Vvx300);
+}
+#[test]
 fn vvx400() {
     all_screens(Model::Vvx400);
 }
 
-/// The VVX 400's twelve line keys: six labels at each side of the screen.
-#[test]
-fn vvx400_line_keys() {
-    let mut r = Rig::new(Model::Vvx400);
+/// The VVX's line keys: half the labels at each side of the screen.
+fn vvx_line_keys(model: Model, labels: &[&str]) {
+    let mut r = Rig::new(model);
     r.running();
     r.store.update::<Keys, _>(|k| {
-        for (key, label) in k.line_keys.iter_mut().zip([
+        for (key, label) in k.line_keys.iter_mut().zip(labels) {
+            if !label.is_empty() {
+                key.binding = LineKeyBinding::Blf(format!("blf{}", key.index % 4));
+                key.label = (*label).into();
+            }
+        }
+    });
+    r.shot("50-line-keys");
+    r.call(Direction::Outgoing, CallState::Active, "", "15555550123");
+    r.shot("51-line-keys-call");
+}
+#[test]
+fn vvx300_line_keys() {
+    vvx_line_keys(
+        Model::Vvx300,
+        &["", "", "Erin", "Frank", "Sales Queue", "Parking 701"],
+    );
+}
+#[test]
+fn vvx400_line_keys() {
+    vvx_line_keys(
+        Model::Vvx400,
+        &[
             "",
             "",
             "",
@@ -756,16 +781,8 @@ fn vvx400_line_keys() {
             "Judy",
             "Sales Queue",
             "Parking 701",
-        ]) {
-            if !label.is_empty() {
-                key.binding = LineKeyBinding::Blf(format!("blf{}", key.index % 4));
-                key.label = label.into();
-            }
-        }
-    });
-    r.shot("50-line-keys");
-    r.call(Direction::Outgoing, CallState::Active, "", "15555550123");
-    r.shot("51-line-keys-call");
+        ],
+    );
 }
 
 /// The Edge B's line keys show a page of its lines at a time, and Right
@@ -963,6 +980,7 @@ fn idle_service_icons() {
         Model::D60,
         Model::D65,
         Model::D70,
+        Model::Vvx300,
         Model::Vvx400,
     ] {
         let mut r = Rig::new(model);
@@ -1121,6 +1139,7 @@ fn alarm_clock() {
         Model::D60,
         Model::D65,
         Model::D70,
+        Model::Vvx300,
         Model::Vvx400,
     ] {
         let mut r = Rig::new(model);

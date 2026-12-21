@@ -20,16 +20,20 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
-const SKINS: [&str; 6] = [
+/// The last, `SMALL_GRAY_VVX`, is a set of fonts only: the small gray
+/// skin's at 208x104, which takes the small gray skin's icons.
+const SKINS: [&str; 7] = [
     "SMALL_GRAY",
     "LARGE_GRAY",
     "COLOR",
     "TOUCH",
     "SMALL_COLOR",
     "MONO",
+    "SMALL_GRAY_VVX",
 ];
-/// The skins' names in asset file names (`splash.small-gray.svg`), for all
-/// but the last.  The mono skin has pictures of its own ([`MONO_DIRS`]).
+/// The skins' names in asset file names (`splash.small-gray.svg`), for the
+/// skins with icons of their own.  The mono skin has pictures of its own
+/// ([`MONO_DIRS`]).
 const SKIN_FILE_TAGS: [&str; 5] = ["small-gray", "large-gray", "color", "touch", "small-color"];
 
 /// The mono skin's pictures, by directory of `assets/icons/mono`, with the
@@ -94,7 +98,12 @@ const GRAY_PICTURES: [(&str, &str, &str); 16] = [
 /// Its titles and softkey labels are in the X11 "misc-fixed" 4x6 font,
 /// whose capitals are 5 pixels tall, so that its title bar and softkey bar
 /// are 8 pixels tall.
-const FONTS: [[(&str, f32, bool); 10]; 6] = [
+///
+/// The small gray skin at 208x104 (VVX 300 and 310) sets body text and
+/// softkey labels in the 8 pixel face, as stock does, with the small gray
+/// skin's bold and title faces, and a clock that fits between its two
+/// columns of line-key tabs.
+const FONTS: [[(&str, f32, bool); 10]; 7] = [
     [
         ("helvR10-75dpi.bdf", 10.0, false),
         ("helvB10-75dpi.bdf", 10.0, false),
@@ -173,6 +182,18 @@ const FONTS: [[(&str, f32, bool); 10]; 6] = [
         ("helvR08-75dpi.bdf", 8.0, false),
         ("helvR08-75dpi.bdf", 8.0, false),
         ("4x6.bdf", 6.0, false),
+    ],
+    [
+        ("helvR08-75dpi.bdf", 8.0, false),
+        ("helvB10-75dpi.bdf", 10.0, false),
+        ("helvR08-75dpi.bdf", 8.0, false),
+        ("helvB10-75dpi.bdf", 10.0, false),
+        ("helvB12-75dpi.bdf", 12.0, false),
+        ("helvB18-75dpi.bdf", 18.0, true),
+        ("helvR08-75dpi.bdf", 8.0, false),
+        ("helvR10-75dpi.bdf", 10.0, false),
+        ("helvR08-75dpi.bdf", 8.0, false),
+        ("helvR08-75dpi.bdf", 8.0, false),
     ],
 ];
 

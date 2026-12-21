@@ -51,7 +51,7 @@ pub enum Family {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Skin {
     /// D40, D45, D50: 240x120, four gray levels.  VVX 300, 310: the same
-    /// skin on a 208x104 gray screen ([`Model::main_screen`]).
+    /// skin at 208x104 in 32 gray levels ([`Model::main_screen`]).
     SmallGray,
     /// D70: 320x160 plus the 113x357 side display.
     LargeGray,
@@ -260,7 +260,7 @@ impl Model {
     }
 
     /// True for a color panel (XRGB8888, or RGB565 on the VVX 400 and
-    /// 410); false for gray (R8, four levels) and one bit a pixel.
+    /// 410); false for gray (R8) and one bit a pixel.
     pub const fn is_color(self) -> bool {
         matches!(
             self.skin(),
@@ -301,6 +301,9 @@ impl Model {
     /// Height of the softkey bar at the bottom of the main screen.  On the
     /// touchscreen: of one row of softkey buttons.
     pub const fn softkey_bar_height(self) -> u16 {
+        if let Model::Vvx300 | Model::Vvx310 = self {
+            return 16;
+        }
         match self.skin() {
             Some(Skin::SmallGray) => 18,
             Some(Skin::LargeGray) => 20,
@@ -524,8 +527,7 @@ impl Model {
             Family::Ata => 0,
             // The DVF9A's PWM output.
             Family::EdgeB => 255,
-            // The VVX 400's and 410's backlight; the 300's and 310's is
-            // not yet known.
+            // Stock's levels, the same on the four models.
             Family::Vvx => 32,
         }
     }
@@ -621,7 +623,7 @@ mod tests {
             (Soc::Imx6DualLite, 1024, 16_000, 248)
         );
         assert!(d80.gigabit() && d80.bluetooth());
-        assert_eq!(Model::Vvx300.main_screen(), Size::new(208, 104));
+        assert_eq!(Model::Vvx300.app_content_area(), Size::new(208, 88));
         assert_eq!(Model::Vvx400.app_content_area(), Size::new(320, 216));
         assert_eq!(Model::Vvx400.lines_per_page(), 12);
         for m in Model::ALL {

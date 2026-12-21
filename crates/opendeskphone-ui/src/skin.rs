@@ -41,6 +41,9 @@ use opendeskphone_state::{Model, Skin};
 pub struct Theme {
     pub skin: Skin,
     pub gray: bool,
+    /// The gray levels a gray skin's panel shows: 4, or 32 on the VVX 300
+    /// and 310.
+    pub levels: u32,
     /// The touch skin ([`Theme::touch`]).
     touch: bool,
     /// How many of this skin's pixels a pixel of the color skin is, for a
@@ -141,6 +144,35 @@ pub struct Theme {
 }
 
 static SMALL_GRAY: Theme = gray_theme(Skin::SmallGray);
+/// The small gray skin at 208x104 (VVX 300, 310), in 32 gray levels: the
+/// geometry of stock's skin.  A status band 16 pixels tall across the top,
+/// three line-key tabs at each side of the screen below it, 24 pixels
+/// apart and centered on the keys, and four softkeys 52 pixels apart under
+/// them.  Line keys 1 to 3 are the left column, 4 to 6 the right, each
+/// from the top.  Text is in rows of 12 pixels.
+static SMALL_GRAY_VVX: Theme = Theme {
+    levels: 32,
+    fonts: &atlas::FONTS_SMALL_GRAY_VVX,
+    width: 208,
+    height: 104,
+    softkey_h: 16,
+    soft_pitch: 52,
+    soft_w: 51,
+    soft_y: 89,
+    soft_h: 15,
+    tab_x: 148,
+    tab_w: 60,
+    tab_y: 16,
+    tab_h: 24,
+    idle_tab_x: 148,
+    left_tabs: 3,
+    header_h: 16,
+    line_h: 12,
+    row_h: 12,
+    title_h: 16,
+    pad: 2,
+    ..gray_theme(Skin::SmallGray)
+};
 static LARGE_GRAY: Theme = gray_theme(Skin::LargeGray);
 /// The mono skin (B10, B20: 132x64, one bit a pixel): the small gray
 /// skin's colors, in black and white only, with rows as tall as its text,
@@ -195,6 +227,7 @@ static COLOR: Theme = COLOR_INIT;
 const COLOR_INIT: Theme = Theme {
     skin: Skin::Color,
     gray: false,
+    levels: 0,
     touch: false,
     scale: 1,
     touch_min: 0,
@@ -339,6 +372,7 @@ const fn gray_theme(skin: Skin) -> Theme {
     Theme {
         skin,
         gray: true,
+        levels: 4,
         touch: false,
         scale: 1,
         touch_min: 0,
@@ -774,6 +808,7 @@ impl Theme {
             wallpaper_fg: p.wallpaper_fg,
             skin: self.skin,
             gray: self.gray,
+            levels: self.levels,
             touch: self.touch,
             scale: self.scale,
             touch_min: self.touch_min,
@@ -898,6 +933,7 @@ impl Theme {
     pub fn for_model(model: Model) -> &'static Theme {
         match model {
             Model::B30 => &MONO_B30,
+            Model::Vvx300 | Model::Vvx310 => &SMALL_GRAY_VVX,
             _ => Self::for_skin(model.skin().expect("the UI runs on a phone")),
         }
     }

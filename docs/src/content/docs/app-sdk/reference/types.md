@@ -51,19 +51,19 @@ pub struct Metrics {
 
 [`ui::get_metrics`](ui.md#get_metrics) returns, by skin:
 
-| Field | `SmallGray` (D40, D45, D50) | `LargeGray` (D70) | `Color` (D60, D62, D65) | `Touch` (D80) |
-| --- | --- | --- | --- | --- |
-| `width` | 240 | 320 | 480 | 800 |
-| `height` | 102 | 140 | 243 | 1160 |
-| `height` in full-screen mode | 120 | 160 | 272 | 1280 |
-| `line_height` | 15 | 17 | 25 | 44 |
-| `title_height` | 15 | 17 | 40 | 96 |
-| `title_offset` | 1 | 1 | 4 | 8 |
-| `row_height` | 15 | 17 | 32 | 96 |
-| `scroll_bar_width` | 4 | 4 | 8 | 12 |
-| `color` | `false` | `false` | `true` | `true` |
-| `keys` | `true` | `true` | `true` | `false` |
-| `back_width` | 0 | 0 | 0 | 96 |
+| Field | `SmallGray` (D40, D45, D50) | `SmallGray` (VVX 300, 310) | `LargeGray` (D70) | `Color` (D60, D62, D65) | `Touch` (D80) |
+| --- | --- | --- | --- | --- | --- |
+| `width` | 240 | 208 | 320 | 480 | 800 |
+| `height` | 102 | 88 | 140 | 243 | 1160 |
+| `height` in full-screen mode | 120 | 104 | 160 | 272 | 1280 |
+| `line_height` | 15 | 12 | 17 | 25 | 44 |
+| `title_height` | 15 | 16 | 17 | 40 | 96 |
+| `title_offset` | 1 | 1 | 1 | 4 | 8 |
+| `row_height` | 15 | 12 | 17 | 32 | 96 |
+| `scroll_bar_width` | 4 | 4 | 4 | 8 | 12 |
+| `color` | `false` | `false` | `false` | `true` | `true` |
+| `keys` | `true` | `true` | `true` | `true` | `false` |
+| `back_width` | 0 | 0 | 0 | 0 | 96 |
 
 `width` and `height` are the window's size.  `row_height` is the height of a list row.
 

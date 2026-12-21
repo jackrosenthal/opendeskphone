@@ -234,6 +234,8 @@ pub struct Canvas {
     w: i32,
     h: i32,
     gray: bool,
+    /// On a gray canvas, the gray each luma is reduced to.
+    ramp: [u8; 256],
     pix: Vec<u32>,
     front: Vec<u32>,
     /// False until the first present: everything is damaged.
@@ -270,9 +272,16 @@ pub struct NavCx {
     pub back: bool,
 }
 
-fn quantize(c: Rgb) -> Rgb {
+/// For each luma, the nearest of `levels` evenly spaced grays, where 0 is
+/// black and the last is white.
+fn gray_ramp(levels: u32) -> [u8; 256] {
+    let top = levels.max(2) - 1;
+    core::array::from_fn(|lum| (((lum as u32 * top + 127) / 255 * 255 + top / 2) / top) as u8)
+}
+
+fn quantize(c: Rgb, ramp: &[u8; 256]) -> Rgb {
     let lum = (((c >> 16) & 255) * 77 + ((c >> 8) & 255) * 150 + (c & 255) * 29) >> 8;
-    GRAY[((lum * 3 + 127) / 255) as usize]
+    u32::from(ramp[lum as usize]) * 0x01_0101
 }
 
 #[inline]
@@ -320,11 +329,22 @@ impl Canvas {
     /// A canvas for a `width` x `height` screen; `gray` reduces every pixel
     /// to four levels.
     pub fn new(width: u16, height: u16, gray: bool) -> Canvas {
+        Canvas::with_levels(width, height, if gray { 4 } else { 0 })
+    }
+
+    /// A canvas for a `width` x `height` screen of `th`'s skin.
+    pub fn for_theme(width: u16, height: u16, th: &crate::skin::Theme) -> Canvas {
+        Canvas::with_levels(width, height, if th.gray { th.levels } else { 0 })
+    }
+
+    /// A gray canvas of `levels` levels, or a color one for 0.
+    fn with_levels(width: u16, height: u16, levels: u32) -> Canvas {
         let n = width as usize * height as usize;
         Canvas {
             w: width as i32,
             h: height as i32,
-            gray,
+            gray: levels > 0,
+            ramp: gray_ramp(levels),
             pix: vec![0; n],
             front: vec![0; n],
             presented: false,
@@ -413,7 +433,7 @@ impl Canvas {
 
     fn color(&self, c: Rgb) -> Rgb {
         if self.gray {
-            quantize(c)
+            quantize(c, &self.ramp)
         } else {
             c & 0xFF_FFFF
         }
@@ -523,7 +543,11 @@ impl Canvas {
         }
         let i = (y * self.w + x) as usize;
         let v = blend(self.pix[i], c, a, max);
-        self.pix[i] = if self.gray { quantize(v) } else { v };
+        self.pix[i] = if self.gray {
+            quantize(v, &self.ramp)
+        } else {
+            v
+        };
     }
 
     /// Draws `s` with its baseline at `y`, starting at `x`.  Returns the

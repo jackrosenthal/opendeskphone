@@ -19,7 +19,8 @@ pub enum PixelFormat {
     /// green, and 5 blue (DRM `RG16`).  The VVX 400 and 410.
     Rgb565,
     /// 8 bits per pixel gray, 0 = black, 255 = white (DRM `R8  `).  The
-    /// panels show four levels; the driver uses the top two bits.
+    /// drivers use the top bits: two on the D40, D45, D50, and D70 (four
+    /// levels), and five on the VVX 300 and 310 (32 levels).
     R8,
 }
 

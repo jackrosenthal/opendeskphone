@@ -219,6 +219,7 @@ impl Metrics {
         let area = model.app_content_area();
         let skin = model.skin().expect("the UI runs on a phone");
         let (line, title, off, row, sb, color, back) = match skin {
+            _ if matches!(model, Model::Vvx300 | Model::Vvx310) => (12, 16, 1, 12, 4, false, 0),
             Skin::SmallGray => (15, 15, 1, 15, 4, false, 0),
             Skin::LargeGray => (17, 17, 1, 17, 4, false, 0),
             Skin::Mono => (10, 8, 1, 9, 3, false, 0),

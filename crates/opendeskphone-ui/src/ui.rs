@@ -1143,10 +1143,10 @@ impl Ui {
         let model = store.model();
         let th = configured_theme(model, &cfg);
         let size = model.main_screen();
-        let main = Canvas::new(size.width, size.height, th.gray);
+        let main = Canvas::for_theme(size.width, size.height, th);
         let side = model
             .side_screen()
-            .map(|s| Canvas::new(s.width, s.height, th.gray));
+            .map(|s| Canvas::for_theme(s.width, s.height, th));
         cfg.contrast_max = backlight.max_contrast(opendeskphone_hal::Screen::Main);
         let (tx, rx) = mpsc::channel();
         let state_pending = Arc::new(AtomicBool::new(false));

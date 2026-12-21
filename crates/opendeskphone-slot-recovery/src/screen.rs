@@ -32,7 +32,7 @@ fn run(store: &Store, dry_run: bool) -> Result<(), HalError> {
         Ok(mut b) => b.set_brightness(Screen::Main, b.max_brightness(Screen::Main))?,
         Err(e) => log::warn!("screen: {e}"),
     }
-    let mut canvas = Canvas::new(info.width, info.height, th.gray);
+    let mut canvas = Canvas::for_theme(info.width, info.height, th);
     let mut powered = false;
     loop {
         let full = IRect::new(0, 0, info.width as i32, info.height as i32);
