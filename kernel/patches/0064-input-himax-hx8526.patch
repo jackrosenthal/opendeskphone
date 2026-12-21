@@ -1,0 +1,167 @@
+diff --git a/Documentation/devicetree/bindings/input/touchscreen/himax,hx852es.yaml b/Documentation/devicetree/bindings/input/touchscreen/himax,hx852es.yaml
+index 40a60880111de7f4994cd73457bb8a1d4bfd6a88..6dc23a7f4a7e5c0718ec82a036aaa084236d05c6 100644
+--- a/Documentation/devicetree/bindings/input/touchscreen/himax,hx852es.yaml
++++ b/Documentation/devicetree/bindings/input/touchscreen/himax,hx852es.yaml
+@@ -14,12 +14,16 @@ allOf:
+ 
+ properties:
+   compatible:
+-    items:
+-      - enum:
+-          - himax,hx8525e
+-          - himax,hx8526e
+-          - himax,hx8527e
+-      - const: himax,hx852es
++    oneOf:
++      - items:
++          - enum:
++              - himax,hx8525e
++              - himax,hx8526e
++              - himax,hx8527e
++          - const: himax,hx852es
++      - description: The HX8526 or the HX8528, told apart by the chip ID,
++          with two fingers
++        const: himax,hx8526
+ 
+   reg:
+     maxItems: 1
+diff --git a/drivers/input/touchscreen/himax_hx852x.c b/drivers/input/touchscreen/himax_hx852x.c
+index 1c488a63e53be942bd4846bcea6ceab91ea511c3..1525e86966d2a353758b6e870b134a583d256ce5 100644
+--- a/drivers/input/touchscreen/himax_hx852x.c
++++ b/drivers/input/touchscreen/himax_hx852x.c
+@@ -18,6 +18,7 @@
+ #include <linux/kernel.h>
+ #include <linux/module.h>
+ #include <linux/of.h>
++#include <linux/property.h>
+ #include <linux/regulator/consumer.h>
+ #include <linux/unaligned.h>
+ 
+@@ -31,6 +32,7 @@
+ #define HX852X_MAX_KEY_COUNT		4
+ #define HX852X_MAX_BUF_SIZE		HX852X_BUF_SIZE(HX852X_MAX_FINGERS)
+ 
++#define HX852X_READ_ID			0x31
+ #define HX852X_TS_SLEEP_IN		0x80
+ #define HX852X_TS_SLEEP_OUT		0x81
+ #define HX852X_TS_SENSE_OFF		0x82
+@@ -47,8 +49,21 @@
+ #define HX852X_SRAM_SWITCH_TEST_MODE	0x14
+ #define HX852X_SRAM_ADDR_CONFIG		0x7000
+ 
++struct hx852x_chip {
++	/*
++	 * Nonzero: the chip's number of fingers, and the chip ID must read
++	 * 0x85 0x26 or 0x85 0x28.  Zero: the number is read from the
++	 * chip's SRAM config.
++	 */
++	unsigned int max_fingers;
++	unsigned int reset_ms;
++	unsigned int reset_wait_ms;
++	unsigned int sleep_out_ms;
++};
++
+ struct hx852x {
+ 	struct i2c_client *client;
++	const struct hx852x_chip *chip;
+ 	struct input_dev *input_dev;
+ 	struct touchscreen_properties props;
+ 	struct gpio_desc *reset_gpiod;
+@@ -122,9 +137,9 @@ static int hx852x_power_on(struct hx852x *hx)
+ 	}
+ 
+ 	gpiod_set_value_cansleep(hx->reset_gpiod, 1);
+-	msleep(20);
++	msleep(hx->chip->reset_ms);
+ 	gpiod_set_value_cansleep(hx->reset_gpiod, 0);
+-	msleep(50);
++	msleep(hx->chip->reset_wait_ms);
+ 
+ 	return 0;
+ }
+@@ -139,7 +154,7 @@ static int hx852x_start(struct hx852x *hx)
+ 		dev_err(dev, "failed to send TS_SLEEP_OUT: %d\n", error);
+ 		return error;
+ 	}
+-	msleep(30);
++	msleep(hx->chip->sleep_out_ms);
+ 
+ 	error = i2c_smbus_write_byte(hx->client, HX852X_TS_SENSE_ON);
+ 	if (error) {
+@@ -247,6 +262,29 @@ static int hx852x_read_config(struct hx852x *hx)
+ 	return error ?: error2;
+ }
+ 
++static int hx852x_check_id(struct hx852x *hx)
++{
++	u8 id[3];
++	int ret;
++
++	ret = hx852x_power_on(hx);
++	if (ret)
++		return ret;
++
++	ret = i2c_smbus_read_i2c_block_data(hx->client, HX852X_READ_ID,
++					    sizeof(id), id);
++	hx852x_power_off(hx);
++	if (ret != sizeof(id) || id[0] != 0x85 ||
++	    (id[1] != 0x26 && id[1] != 0x28)) {
++		dev_dbg(&hx->client->dev, "no HX8526 or HX8528: %d %*ph\n",
++			ret, (int)sizeof(id), id);
++		return -ENODEV;
++	}
++
++	dev_info(&hx->client->dev, "HX85%02x\n", id[1]);
++	return 0;
++}
++
+ static int hx852x_handle_events(struct hx852x *hx)
+ {
+ 	/*
+@@ -393,6 +431,7 @@ static int hx852x_probe(struct i2c_client *client)
+ 		return -ENOMEM;
+ 
+ 	hx->client = client;
++	hx->chip = device_get_match_data(dev);
+ 	hx->input_dev = devm_input_allocate_device(dev);
+ 	if (!hx->input_dev)
+ 		return -ENOMEM;
+@@ -421,7 +460,12 @@ static int hx852x_probe(struct i2c_client *client)
+ 	if (error)
+ 		return dev_err_probe(dev, error, "failed to request irq %d", client->irq);
+ 
+-	error = hx852x_read_config(hx);
++	if (hx->chip->max_fingers) {
++		error = hx852x_check_id(hx);
++		hx->max_fingers = hx->chip->max_fingers;
++	} else {
++		error = hx852x_read_config(hx);
++	}
+ 	if (error)
+ 		return error;
+ 
+@@ -479,8 +523,23 @@ static int hx852x_resume(struct device *dev)
+ static DEFINE_SIMPLE_DEV_PM_OPS(hx852x_pm_ops, hx852x_suspend, hx852x_resume);
+ 
+ #ifdef CONFIG_OF
++static const struct hx852x_chip hx852es_chip = {
++	.reset_ms = 20,
++	.reset_wait_ms = 50,
++	.sleep_out_ms = 30,
++};
++
++/* The Polycom VVX 500 and 600 stock kernel's timings */
++static const struct hx852x_chip hx8526_chip = {
++	.max_fingers = 2,
++	.reset_ms = 100,
++	.reset_wait_ms = 300,
++	.sleep_out_ms = 120,
++};
++
+ static const struct of_device_id hx852x_of_match[] = {
+-	{ .compatible = "himax,hx852es" },
++	{ .compatible = "himax,hx852es", .data = &hx852es_chip },
++	{ .compatible = "himax,hx8526", .data = &hx8526_chip },
+ 	{ }
+ };
+ MODULE_DEVICE_TABLE(of, hx852x_of_match);
