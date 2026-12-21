@@ -7,7 +7,7 @@ description: Install Open Desk Phone on the phones and ATAs on your network with
 
 - Digium D40, D45, D50, D60, D62, D65, D70, and D80
 - Poly Edge B10, B20, and B30
-- Poly VVX 400 and 410 on UC Software 5.9.8
+- Poly VVX 101, 150, 201, 250, 300, 301, 310, 311, 350, 400, 401, 410, 411, 450, 500, and 600 on UC Software 5.9.8
 - Grandstream HT502, HT503, GXW4004, and GXW4008
 
 ## Download
@@ -64,9 +64,9 @@ The installer backs up the phone's flash to the computer, in `opendeskphone-inst
 
 The installer changes the phone's settings while it runs a script on the phone, and puts the settings back after.  If an installation stops before then, run the installer again: the installer puts back the settings it changed.  Until the phone has the `admin` password back, the installer's admin password for the phone is in `admin-password.txt` in the installation's backup directory.
 
-## VVX 400 and 410
+## VVX series
 
-The admin password of a stock VVX 400 or 410 is `456` by default.  After several refused logins, the phone locks the admin account for a while.
+The admin password of a stock VVX is `456` by default.  After several refused logins, the phone locks the admin account for a while.
 
 The installer installs from UC Software 5.9.8 only, and lists a phone on another version with a note: put 5.9.8 on the phone first, e.g., from its **Software Upgrade** page, then run the installer again.
 
