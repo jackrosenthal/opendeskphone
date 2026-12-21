@@ -39,7 +39,9 @@ pub(crate) fn title_band(c: &mut Canvas, th: &Theme, r: IRect, title: &str) {
 /// the middle of the screen, of the icon called `icon` (tinted `tint`
 /// where it takes a tint), the title, the text, smaller under it the
 /// `detail` (the other skins show none), and a bar filled `percent`, each
-/// where it is given.
+/// where it is given.  Where the block is taller than `area` (the VVX
+/// 500's and 600's small screens), the icon is left out, and then the
+/// detail.
 #[allow(clippy::too_many_arguments)]
 fn notice(
     c: &mut Canvas,
@@ -61,30 +63,35 @@ fn notice(
     let small_h = small.height() + th.px(4);
     let gap = th.px(12);
     let bar_h = th.px(8);
-    let icon = th.icon(icon);
+    let mut icon = th.icon(icon);
     let lines = if text.is_empty() {
         0
     } else {
         f.wrap(text, inner.w).len() as i32
     };
-    let detail_lines = if detail.is_empty() {
+    let mut detail_lines = if detail.is_empty() {
         0
     } else {
         small.wrap(detail, inner.w).len() as i32
     };
-    let block = icon.map_or(0, |i| i.height() + 2 * gap)
+    let icon_h = |icon: Option<crate::icons::Icon>| icon.map_or(0, |i| i.height() + 2 * gap);
+    let detail_h = |lines: i32| if lines > 0 { gap + lines * small_h } else { 0 };
+    let mut block = icon_h(icon)
         + if title.is_empty() { 0 } else { th.line_h + gap }
         + lines * th.line_h
-        + if detail_lines > 0 {
-            gap + detail_lines * small_h
-        } else {
-            0
-        }
+        + detail_h(detail_lines)
         + if percent.is_some() {
             2 * gap + bar_h
         } else {
             0
         };
+    if block > area.h {
+        block -= icon_h(icon.take());
+    }
+    if block > area.h {
+        block -= detail_h(detail_lines);
+        detail_lines = 0;
+    }
     let mut y = area.y + ((area.h - block) / 2).max(0);
     if let Some(i) = icon {
         c.icon(i, inner.x + (inner.w - i.width()) / 2, y, tint);

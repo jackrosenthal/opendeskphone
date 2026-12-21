@@ -183,7 +183,7 @@ impl Screen for Dialer {
     }
     fn softkeys(&self, cx: &Cx) -> Vec<Soft> {
         // Touch: the screen has its own buttons for these.
-        if cx.th.touch() {
+        if cx.th.keyless() {
             return Vec::new();
         }
         match self.purpose {
@@ -366,7 +366,7 @@ impl Screen for Dialer {
     }
     fn draw(&mut self, cx: &Cx, c: &mut Canvas, area: IRect) {
         let th = cx.th;
-        if th.touch() {
+        if th.keyless() {
             return self.draw_touch(cx, c, area);
         }
         let label = self.title(cx);
@@ -1149,7 +1149,7 @@ impl CallScreen {
     }
 
     fn selected<'a>(&self, cx: &'a Cx) -> Option<&'a Call> {
-        if cx.th.touch() {
+        if cx.th.keyless() {
             return self.heard(cx);
         }
         let calls = &cx.st.calls;
@@ -1199,7 +1199,7 @@ impl Screen for CallScreen {
     }
     fn softkeys(&self, cx: &Cx) -> Vec<Soft> {
         // Touch: the screen has its own buttons for these.
-        if cx.th.touch() {
+        if cx.th.keyless() {
             return Vec::new();
         }
         let Some(call) = self.selected(cx) else {
@@ -1462,7 +1462,7 @@ impl Screen for CallScreen {
     }
     fn draw(&mut self, cx: &Cx, c: &mut Canvas, area: IRect) {
         let th = cx.th;
-        if th.touch() {
+        if th.keyless() {
             return self.draw_touch(cx, c, area);
         }
         let Some(sel) = self.selected(cx) else { return };

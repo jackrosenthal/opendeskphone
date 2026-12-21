@@ -355,7 +355,7 @@ impl Keyboard {
 
     /// The distance from a row of keys to the next one.
     fn pitch(th: &Theme) -> i32 {
-        th.row_h.max(th.touch_min + Self::gap(th))
+        th.touch_min + Self::gap(th)
     }
 
     /// Whether a region with `hit` is one of the keyboard's keys.

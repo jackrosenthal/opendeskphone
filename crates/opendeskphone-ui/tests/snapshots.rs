@@ -576,7 +576,13 @@ fn all_screens(model: Model) {
     r.shot("14-call-active");
     r.tap(Key::VolumeUp);
     r.shot("15-volume");
-    r.ui.set_fixed_time(Some((MONO + 3000, UNIX + 3)));
+    // (The VVX 500's and 600's popup stays four seconds.)
+    let later = if model.touchscreen() && !model.is_touch() {
+        5
+    } else {
+        3
+    };
+    r.ui.set_fixed_time(Some((MONO + later * 1000, UNIX + later)));
     r.ui.pump();
     r.store.update::<Audio, _>(|a| a.muted = false);
     r.store.update::<Calls, _>(|c| {
@@ -633,7 +639,7 @@ fn all_screens(model: Model) {
     r.show("settings");
     r.tap(Key::Digit(5));
     // (Touch: factory reset is last, apart from the rest.)
-    r.tap(Key::Digit(if r.model.is_touch() { 5 } else { 4 }));
+    r.tap(Key::Digit(if r.model.touchscreen() { 5 } else { 4 }));
     assert_eq!(r.ui.screen_name(), "confirm");
     r.shot("29-confirm");
     r.show("idle");
@@ -759,6 +765,14 @@ fn vvx350() {
 #[test]
 fn vvx450() {
     all_screens(Model::Vvx450);
+}
+#[test]
+fn vvx500() {
+    all_screens(Model::Vvx500);
+}
+#[test]
+fn vvx600() {
+    all_screens(Model::Vvx600);
 }
 
 /// The VVX's line keys, beside the keys at one or both sides of the
@@ -1093,7 +1107,16 @@ fn idle_service_icons() {
 /// that failed, and no controller.
 #[test]
 fn bluetooth() {
-    let mut r = Rig::new(Model::D65);
+    bluetooth_shots(Model::D65);
+}
+
+#[test]
+fn bluetooth_vvx600() {
+    bluetooth_shots(Model::Vvx600);
+}
+
+fn bluetooth_shots(model: Model) {
+    let mut r = Rig::new(model);
     r.running();
     r.store.update::<CallLog, _>(|l| l.missed_unseen = 0);
     r.ui.pump();
@@ -1751,6 +1774,41 @@ fn alarm_clock_d80() {
 /// in the clear), a saved network's screen (local and provisioned), its
 /// IP settings, a hidden network's form, the boot screen that waits for
 /// Wi-Fi, the network status, and no Wi-Fi.
+/// The VVX 500's and 600's touch skins, operated by touch: the lines,
+/// softkey buttons that page behind "More", and the back button.
+fn vvx_touch(model: Model) {
+    use opendeskphone_ui::Hit;
+    const MORE: Hit = Hit::Soft(u32::MAX);
+    let mut r = Rig::new(model);
+    r.running();
+    r.ui.pump();
+    let th = opendeskphone_ui::skin::Theme::for_model(model);
+    let line = region(&r, Hit::Key(Key::Line(1)));
+    assert_eq!((line.x, line.y, line.w), (0, th.title_h, th.width));
+    r.shot("t01-idle");
+    touch(&mut r, MORE);
+    r.shot("t02-idle-more");
+    touch(&mut r, MORE);
+    // The first page again: Menu is its fourth button.
+    touch(&mut r, Hit::Soft(4));
+    assert_eq!(r.ui.screen_name(), "menu");
+    touch(&mut r, Hit::Row { list: 0, row: 0 });
+    assert_eq!(r.ui.screen_name(), "call_log");
+    r.shot("t03-call-log");
+    touch(&mut r, Hit::Key(Key::Cancel));
+    assert_eq!(r.ui.screen_name(), "menu");
+}
+
+#[test]
+fn vvx500_touch() {
+    vvx_touch(Model::Vvx500);
+}
+
+#[test]
+fn vvx600_touch() {
+    vvx_touch(Model::Vvx600);
+}
+
 fn wifi_shots(model: Model) {
     use opendeskphone_ui::Hit;
     let mut r = Rig::new(model);

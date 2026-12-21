@@ -203,7 +203,7 @@ pub(crate) fn draw_tabs(cx: &Cx, c: &mut Canvas, x: i32) {
     for (i, tab) in line_tabs(cx).iter().enumerate() {
         let r = th.tab_rect_from(x, i);
         let left = i < th.left_tabs;
-        if r.bottom() > th.soft_y || !(left || th.right_tabs) {
+        if r.w == 0 || r.bottom() > th.soft_y || !(left || th.right_tabs) {
             break;
         }
         if tab.label.is_empty() && tab.icon.is_empty() {
@@ -616,7 +616,7 @@ pub(crate) fn open_voicemail(cx: &Cx) {
 
 /// The label of an idle softkey; none for one the phone does not show.
 fn softkey_label(cx: &Cx, key: &IdleSoftkey) -> Option<String> {
-    let touch = cx.th.touch();
+    let touch = cx.th.keyless();
     let label = match key {
         // Stock: "Missed Calls" while there are unseen missed calls.
         // (Touch: the missed calls have a card of their own.)
@@ -1159,7 +1159,7 @@ impl Screen for Idle {
     /// id is its place in that list, from 1.
     fn softkeys(&self, cx: &Cx) -> Vec<Soft> {
         // Touch: the screen draws them itself, as buttons with icons.
-        if cx.th.touch() {
+        if cx.th.keyless() {
             return Vec::new();
         }
         self.keys(cx)
@@ -1175,7 +1175,7 @@ impl Screen for Idle {
         else {
             return Nav::Stay;
         };
-        let touch = cx.th.touch();
+        let touch = cx.th.keyless();
         match key {
             // Touch: with missed calls not yet looked at, the log opens
             // on them.
@@ -1279,7 +1279,7 @@ impl Screen for Idle {
     }
     fn draw(&mut self, cx: &Cx, c: &mut Canvas, area: IRect) {
         let th = cx.th;
-        if th.touch() {
+        if th.keyless() {
             return self.draw_touch(cx, c, area);
         }
         // The background (wallpaper) is already painted.
@@ -1380,7 +1380,7 @@ impl Screen for Idle {
         let into = cx.unix % 60;
         let minute = cx.now_ms + (60 - into) * 1000 + 50;
         // Touch: and when a line's lamp next blinks.
-        let lamps = if cx.th.touch() {
+        let lamps = if cx.th.keyless() {
             lamps_deadline(&lines(cx), cx.now_ms)
         } else {
             None

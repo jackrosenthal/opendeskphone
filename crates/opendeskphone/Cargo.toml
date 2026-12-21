@@ -17,15 +17,18 @@ path = "src/main.rs"
 
 [features]
 default = ["web", "d80"]
-# The D80: its touch skin (`opendeskphone-ui`'s feature `touch`).  On by
-# default, so that the simulator and the tests have every model.  The
+# The D80: the touch skin (below) and the D80's updater and DPMA support.
+# On by default, so that the simulator and the tests have every model.  The
 # firmware images of the D40 thru D70 and the Edge B series are built without
 # it (`--no-default-features --features web`): their flash has no room for
-# the D80's fonts and artwork, and `dphone` built so does not start as a
-# D80.  The Nix build fails if that binary has the touch skin
+# the touch skin's fonts and artwork, and `dphone` built so does not start
+# as a D80.  The Nix build fails if that binary has the touch skin
 # (nix/workspace.nix).  See "Phone families" in
 # docs/src/content/docs/dev-guide/building.md.
-d80 = ["opendeskphone-ui/touch", "opendeskphone-update/d80", "opendeskphone-dpma/d80"]
+d80 = ["touch", "opendeskphone-update/d80", "opendeskphone-dpma/d80"]
+# The touch skin (`opendeskphone-ui`'s feature `touch`), which the VVX
+# series' firmware binary has for the VVX 500 and 600.
+touch = ["opendeskphone-ui/touch"]
 # The web UI.  A feature only so that the rest can be built and tested while
 # that crate is being reworked; every image carries it.
 web = ["dep:opendeskphone-web"]

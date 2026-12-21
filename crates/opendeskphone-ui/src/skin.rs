@@ -46,12 +46,18 @@ pub struct Theme {
     pub levels: u32,
     /// The touch skin ([`Theme::touch`]).
     touch: bool,
+    /// A touch skin of a phone with a dial pad and call keys (the VVX 500
+    /// and 600): its screens are laid out as on the phones with keys
+    /// ([`Theme::keyless`]).
+    dial_keys: bool,
     /// How many of this skin's pixels a pixel of the color skin is, for a
-    /// length that is the same to the eye ([`Theme::px`]): 2 on the touch
-    /// skin, 1 on the others.
+    /// length that is the same to the eye ([`Theme::px`]): 2 on the D80's
+    /// touch skin, 1 on the others.
     pub scale: i32,
     /// The least width and height of what is touched (a button, a row):
-    /// 88 pixels on the touch skin, about 10 mm; 0 on the others.
+    /// 88 pixels on the D80, about 10 mm; 26 and 28 on the VVX 500 and
+    /// 600, about 6 mm, for a keyboard under an input; 0 on the skins
+    /// without touch.
     pub touch_min: i32,
     /// The width of the back button at the left of a title bar
     /// ([`crate::widgets::title_bar`]); 0 where there is none.
@@ -71,6 +77,9 @@ pub struct Theme {
     pub soft_w: i32,
     pub soft_y: i32,
     pub soft_h: i32,
+    /// How many softkey buttons a row of them has at most on a touch skin
+    /// ([`Theme::soft_button`]).
+    pub soft_per_row: usize,
     /// Line-key tabs: left edge (including the border), width, top, and
     /// pitch.  Tab `i` occupies rows `tab_y + i * tab_h` to
     /// `tab_y + (i + 1) * tab_h`, beside physical line key `i + 1`.
@@ -229,6 +238,7 @@ const COLOR_INIT: Theme = Theme {
     gray: false,
     levels: 0,
     touch: false,
+    dial_keys: false,
     scale: 1,
     touch_min: 0,
     back_w: 0,
@@ -243,6 +253,7 @@ const COLOR_INIT: Theme = Theme {
     soft_w: 104,
     soft_y: 244,
     soft_h: 25,
+    soft_per_row: 4,
     tab_x: 296,
     tab_w: 184,
     tab_y: 0,
@@ -294,7 +305,8 @@ const COLOR_INIT: Theme = Theme {
 /// softkeys under it, centered at x 42, 121, 199, and 276.  Line keys 1 to
 /// 6 are the left column, 7 to 12 the right, each from the top.  The title
 /// bar and the header band are as tall as the band above the first tabs.
-static SMALL_COLOR: Theme = Theme {
+static SMALL_COLOR: Theme = SMALL_COLOR_INIT;
+const SMALL_COLOR_INIT: Theme = Theme {
     skin: Skin::SmallColor,
     fonts: &atlas::FONTS_SMALL_COLOR,
     icons: atlas::ICONS_SMALL_COLOR,
@@ -412,6 +424,65 @@ static TOUCH: Theme = Theme {
     ..COLOR_INIT
 };
 
+/// The VVX 500's touch skin: the small color skin, laid out as stock's.
+/// A status bar of 44 across the top, and a bar of five softkey buttons,
+/// 40 tall, at the bottom.  Between them, the idle screen has the lines
+/// in rows of 39 as wide as the screen (the VVX 500's line keys, touched),
+/// and the call screens have their calls.  More than five softkeys page
+/// behind "More", as on the phones with keys.
+#[cfg(feature = "touch")]
+static VVX500: Theme = Theme {
+    touch: true,
+    dial_keys: true,
+    touch_min: 26,
+    back_w: 44,
+    softkey_h: 40,
+    soft_x0: 2,
+    soft_pitch: 64,
+    soft_w: 62,
+    soft_y: 202,
+    soft_h: 36,
+    soft_per_row: 5,
+    tab_x: 320,
+    tab_w: 0,
+    tab_y: 44,
+    tab_h: 39,
+    idle_tab_x: 0,
+    left_tabs: 0,
+    header_h: 44,
+    row_h: 36,
+    title_h: 44,
+    ..SMALL_COLOR_INIT
+};
+
+/// The VVX 600's touch skin: the VVX 450's color skin, laid out as
+/// stock's, as the VVX 500's is: a status bar of 48, lines in rows of 47, and five
+/// softkey buttons in a bar of 36.
+#[cfg(feature = "touch")]
+static VVX600: Theme = Theme {
+    touch: true,
+    dial_keys: true,
+    touch_min: 28,
+    back_w: 48,
+    softkey_h: 36,
+    soft_x0: 2,
+    soft_pitch: 96,
+    soft_w: 94,
+    soft_y: 238,
+    soft_h: 32,
+    soft_per_row: 5,
+    tab_x: 480,
+    tab_w: 0,
+    tab_y: 48,
+    tab_h: 47,
+    idle_tab_x: 0,
+    left_tabs: 0,
+    header_h: 48,
+    row_h: 40,
+    title_h: 48,
+    ..COLOR_VVX_INIT
+};
+
 const fn gray_theme(skin: Skin) -> Theme {
     let large = matches!(skin, Skin::LargeGray);
     Theme {
@@ -419,6 +490,7 @@ const fn gray_theme(skin: Skin) -> Theme {
         gray: true,
         levels: 4,
         touch: false,
+        dial_keys: false,
         scale: 1,
         touch_min: 0,
         back_w: 0,
@@ -445,6 +517,7 @@ const fn gray_theme(skin: Skin) -> Theme {
         soft_w: if large { 79 } else { 59 },
         soft_y: if large { 141 } else { 103 },
         soft_h: if large { 19 } else { 17 },
+        soft_per_row: 4,
         tab_x: if large { 206 } else { 155 },
         tab_w: if large { 114 } else { 85 },
         tab_y: 0,
@@ -492,13 +565,13 @@ const fn gray_theme(skin: Skin) -> Theme {
     }
 }
 
-/// True for the model with the touch skin (the D80) in a build that has
-/// the skin (the feature `touch`); always false, and known to the compiler
-/// to be, in one that has not.  As [`Theme::touch`], for code that has the
-/// model and no theme.
+/// True for a model with a touch skin (the D80, the VVX 500, and the VVX
+/// 600) in a build that has the touch skins (the feature `touch`); always
+/// false, and known to the compiler to be, in one that has not.  As
+/// [`Theme::touch`], for code that has the model and no theme.
 #[inline(always)]
 pub(crate) const fn is_touch(model: Model) -> bool {
-    cfg!(feature = "touch") && model.is_touch()
+    cfg!(feature = "touch") && model.touchscreen()
 }
 
 /// The colors of a theme: every color role a skin has, and nothing else.
@@ -855,6 +928,7 @@ impl Theme {
             gray: self.gray,
             levels: self.levels,
             touch: self.touch,
+            dial_keys: self.dial_keys,
             scale: self.scale,
             touch_min: self.touch_min,
             back_w: self.back_w,
@@ -869,6 +943,7 @@ impl Theme {
             soft_w: self.soft_w,
             soft_y: self.soft_y,
             soft_h: self.soft_h,
+            soft_per_row: self.soft_per_row,
             tab_x: self.tab_x,
             tab_w: self.tab_w,
             tab_y: self.tab_y,
@@ -961,6 +1036,10 @@ impl Theme {
     pub fn for_model(model: Model) -> &'static Theme {
         match model {
             Model::B30 => &MONO_B30,
+            #[cfg(feature = "touch")]
+            Model::Vvx500 => &VVX500,
+            #[cfg(feature = "touch")]
+            Model::Vvx600 => &VVX600,
             _ if model.vvx300_series() => &SMALL_GRAY_VVX,
             Model::Vvx250 => &SMALL_COLOR_VVX250,
             Model::Vvx350 => &SMALL_COLOR_VVX350,
@@ -978,6 +1057,14 @@ impl Theme {
     #[inline(always)]
     pub const fn touch(&self) -> bool {
         cfg!(feature = "touch") && self.touch
+    }
+
+    /// The touch skin of a phone without keys (the D80): its screens draw
+    /// buttons for what keys do on the others, and the idle screen is a
+    /// home screen of them.
+    #[inline(always)]
+    pub const fn keyless(&self) -> bool {
+        self.touch() && !self.dial_keys
     }
 
     pub fn font(&self, f: Font) -> &'static FontData {
@@ -1087,14 +1174,14 @@ impl Theme {
         }
     }
 
-    /// How many rows of buttons `n` softkeys take on the touch skin: up
-    /// to four to a row.
+    /// How many rows of buttons `n` softkeys take on a touch skin: up
+    /// to [`Theme::soft_per_row`] to a row.
     pub const fn soft_rows(&self, n: usize) -> i32 {
-        n.div_ceil(4) as i32
+        n.div_ceil(self.soft_per_row) as i32
     }
 
-    /// Button `i` of `n` softkeys on the touch skin.  The buttons are in
-    /// as few rows as hold them four to a row, the first row uppermost and
+    /// Button `i` of `n` softkeys on a touch skin.  The buttons are in
+    /// as few rows as hold them [`Theme::soft_per_row`] to a row, the first row uppermost and
     /// the last at the bottom of the screen, with as many to a row as
     /// makes the rows alike (five are three and two).  The buttons of a
     /// row share its width, with no place left empty: one button is as

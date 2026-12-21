@@ -207,7 +207,7 @@ pub fn register(ctx: &Context, tap: Option<Arc<ScreenTap>>) {
         let store = store.clone();
         async move {
             let model = store.model();
-            if !model.is_touch() {
+            if !model.touchscreen() {
                 out.err(&format!("dphone touch: the {model} has no touchscreen\n"))
                     .await;
                 return 1;

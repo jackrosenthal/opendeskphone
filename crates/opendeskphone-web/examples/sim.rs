@@ -663,7 +663,7 @@ fn spawn_handlers(store: &Store, hal: Hal, config: Arc<Mutex<ConfigStore>>) {
         // Touches go to the simulated touchscreen, and the picture marks
         // where the finger is.
         Command::InjectTouch { phase, x, y } => {
-            if !model.is_touch() {
+            if !model.touchscreen() {
                 return Err(CommandError::Invalid(format!(
                     "the {model} has no touchscreen"
                 )));

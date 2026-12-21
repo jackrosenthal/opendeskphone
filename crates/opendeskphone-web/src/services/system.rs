@@ -219,9 +219,25 @@ pub async fn tail_logs(
 
 /// The keys a model has.
 fn model_keys(model: st::Model) -> Vec<pb::Key> {
-    // The D80 has a touchscreen and no keys.
+    // The D80 has a touchscreen and no keys; the VVX 500 and 600 have a
+    // touchscreen, the dial pad, the audio keys, and Home.
     if model.is_touch() {
         return Vec::new();
+    }
+    if model.touchscreen() {
+        let mut keys: Vec<Key> = (1..=9).map(Key::Digit).collect();
+        keys.extend([
+            Key::Star,
+            Key::Digit(0),
+            Key::Pound,
+            Key::VolumeDown,
+            Key::VolumeUp,
+            Key::Mute,
+            Key::Speaker,
+            Key::Headset,
+            Key::Menu,
+        ]);
+        return keys.into_iter().map(convert::key).collect();
     }
     let mut keys: Vec<Key> = (1..=model.line_keys()).map(Key::Line).collect();
     keys.extend((1..=4).map(Key::Soft));
@@ -297,7 +313,7 @@ pub async fn get_screen_layout(
         keys: model_keys(model),
         softkey_bar_height: model.softkey_bar_height() as u32,
         mirror_available: ctx.app.screen.is_some(),
-        touch: model.is_touch(),
+        touch: model.touchscreen(),
     })
 }
 
@@ -450,7 +466,7 @@ pub async fn press_key(
 
 pub async fn touch(ctx: Ctx, req: pb::TouchRequest) -> Result<pb::TouchResponse, ConnectError> {
     let model = ctx.app.store.model();
-    if !model.is_touch() {
+    if !model.touchscreen() {
         return Err(ConnectError::new(
             Code::FailedPrecondition,
             format!("the {model} has no touchscreen"),

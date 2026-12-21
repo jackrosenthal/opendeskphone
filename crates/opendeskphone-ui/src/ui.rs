@@ -157,12 +157,12 @@ impl Default for UiConfig {
 
 impl UiConfig {
     /// The configuration of `model` with nothing set: [`UiConfig::default`],
-    /// and on the touch skin, whose home screen has buttons where the
-    /// others have softkeys and keys, the home buttons of
+    /// and on the D80, whose home screen has buttons where the others have
+    /// softkeys and keys, the home buttons of
     /// [`IdleSoftkey::touch_defaults`].
     pub fn for_model(model: Model) -> UiConfig {
         let mut cfg = UiConfig::default();
-        if crate::skin::is_touch(model) {
+        if cfg!(feature = "touch") && model.is_touch() {
             cfg.idle_softkeys = IdleSoftkey::touch_defaults();
         }
         cfg
@@ -576,6 +576,34 @@ fn touch_soft_slots(keys: &[Soft]) -> Vec<Soft> {
         .filter(|(id, label)| *id != 0 && !label.is_empty())
         .cloned()
         .collect()
+}
+
+/// The pages of `keys` softkey buttons on a touch skin of a phone with
+/// keys ([`Theme::keyless`] false), whose buttons are one row of
+/// `per_row`: where more than that, a row but one a page.
+fn touch_soft_pages(keys: usize, per_row: usize) -> usize {
+    if keys <= per_row {
+        1
+    } else {
+        keys.div_ceil(per_row - 1)
+    }
+}
+
+/// The buttons of [`touch_soft_slots`] `keys` on page `page`
+/// ([`touch_soft_pages`]), with "More" last where there is more than one.
+fn touch_soft_page(keys: Vec<Soft>, page: u8, per_row: usize) -> Vec<Soft> {
+    let pages = touch_soft_pages(keys.len(), per_row);
+    if pages == 1 {
+        return keys;
+    }
+    let per_page = per_row - 1;
+    let mut out: Vec<Soft> = keys
+        .into_iter()
+        .skip(page as usize % pages * per_page)
+        .take(per_page)
+        .collect();
+    out.push((MORE, tr::MORE.to_string()));
+    out
 }
 
 /// The softkey actions of `screen`.  On a model with keys but no Cancel
@@ -1448,9 +1476,9 @@ impl Ui {
                 delta,
             });
             // (Touch: long enough to reach for the popup's own buttons.)
-            // (Touch: not over the call screen, which shows the level
+            // (D80: not over the call screen, which shows the level
             // between its own two buttons.)
-            if !(self.th.touch() && self.nav.top_ref().tag() == Tag::Call) {
+            if !(self.th.keyless() && self.nav.top_ref().tag() == Tag::Call) {
                 self.popup = Some(Popup {
                     until_ms: self.now().0 + if self.th.touch() { 4000 } else { 2000 },
                 });
@@ -1659,6 +1687,11 @@ impl Ui {
                 self.key(key, false, source);
             }
             Some(Hit::Home) => self.with_cx(|nav, cx| nav.apply(cx, Nav::Home)),
+            Some(Hit::Soft(MORE)) => self.with_cx(|nav, cx| {
+                let keys = touch_soft_slots(&nav.top_ref().softkeys(cx)).len();
+                let pages = touch_soft_pages(keys, cx.th.soft_per_row);
+                nav.soft_page = (nav.soft_page + 1) % pages as u8;
+            }),
             Some(Hit::Soft(id)) => self.with_cx(|nav, cx| {
                 let r = nav.top().softkey(cx, id);
                 nav.apply(cx, r);
@@ -2033,7 +2066,10 @@ impl Ui {
                             1,
                         ),
                         None => {
-                            let keys = touch_soft_slots(&top.softkeys(&cx));
+                            let mut keys = touch_soft_slots(&top.softkeys(&cx));
+                            if !th.keyless() {
+                                keys = touch_soft_page(keys, soft_page, th.soft_per_row);
+                            }
                             let rows = th.soft_rows(keys.len());
                             (
                                 keys.into_iter().map(|(id, l)| (Hit::Soft(id), l)).collect(),
