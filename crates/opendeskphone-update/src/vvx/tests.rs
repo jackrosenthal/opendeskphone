@@ -19,6 +19,8 @@ use crate::install::{Installed, Target, Updater};
 use crate::memnand::{self, MemNand};
 use crate::slots::{CarriedLoader, SlotFamily};
 
+mod returns;
+
 const L: &flash::Layout = &NAND_256M;
 /// A VVX 400's part number and revision.
 const VVX400: (&str, &str) = ("3111-46157-002", "3");
@@ -681,21 +683,6 @@ fn installs_the_kernel_of_the_boards_variant() {
         let info = crate::slots::package_info(&vvx250, variant(&mut nand)).unwrap();
         assert_eq!(info.image.kernel_sha256[..], Sha256::digest(kernel)[..]);
     }
-}
-
-#[test]
-fn refuses_stock_firmware_files() {
-    let dir = tempfile::tempdir().unwrap();
-    let sip = sample::element(
-        "BootRom",
-        &sample::stock_kernel(&stock::VVX400),
-        Checksum::WithPayloadSum,
-    );
-    let mut nand = phone();
-    let e = hosted(&mut nand, GOOD_A, dir.path())
-        .install_eff(&sip[..])
-        .unwrap_err();
-    assert!(matches!(e, UpdateError::Refused(_)), "{e}");
 }
 
 #[test]

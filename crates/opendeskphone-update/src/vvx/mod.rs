@@ -9,10 +9,21 @@
 //! | An XMODEM boot | The loader in flash stays | Refused |
 //!
 //! A slot on trial installs no package, and a dry run leaves the loader as
-//! is.  A loader package installs only from a confirmed slot.  Stock
-//! firmware files (`.sip.ld`) are refused.
+//! is.  A loader package installs only from a confirmed slot.
+//!
+//! While a stock slot passes the stock check, `vvx-boot0` boots stock
+//! ([`odp_vvx_boot::stock::check`]).  So an installation erases the first
+//! sector of each such slot before any write when the loader's block
+//! holds an ODP loader, and right after the loader write otherwise.
+//!
+//! A stock firmware file returns the phone to stock ([`stock`]).
 
+mod chip;
+mod ffs0;
 mod loader;
+mod restore;
+mod sip;
+pub(crate) mod stock;
 #[cfg(test)]
 mod tests;
 
@@ -23,15 +34,18 @@ use odp_vvx_boot::bootblock::BOOT_IMAGE_MAX;
 use odp_vvx_boot::hwdesc::{self, Board, HwDesc};
 use odp_vvx_boot::layout::{self as flash, BLOCK, LAYOUTS, LOADER, NAND_128M, NAND_256M, PAGE};
 use odp_vvx_boot::ram::RAM;
-use odp_vvx_boot::stock::{self, Element};
+use odp_vvx_boot::stock as stock_flash;
 use opendeskphone_hal::Mtd;
 use opendeskphone_state::UpdatePhase;
 
+pub use sip::is_stock_file;
+
+use crate::edge_b::StockSystem;
 use crate::error::{Result, UpdateError};
-use crate::install::{Options, Staged};
+use crate::install::{Options, Staged, StockFile, Target};
 use crate::slots::{
-    self, Boot, FlashLoader, Layout, LoaderHost, LoaderState, Pass, Platform, Running, Volume,
-    package, same,
+    self, Boot, CarriedLoader, FlashLoader, Layout, LoaderHost, LoaderState, Pass, Platform,
+    Running, Volume, package, same,
 };
 
 /// A VVX of one flash layout.
@@ -108,10 +122,13 @@ impl Platform for Vvx {
 
     fn settle(
         &self,
-        _: &mut dyn Mtd,
+        mtd: &mut dyn Mtd,
         _: Option<&mut (dyn LoaderHost + '_)>,
-        _: bool,
+        dry_run: bool,
     ) -> Result<()> {
+        if !dry_run && loader::state(mtd)?.version.is_some() {
+            self.leave_stock(mtd)?;
+        }
         Ok(())
     }
 
@@ -141,12 +158,62 @@ impl Platform for Vvx {
     fn write(&self, mtd: &mut dyn Mtd, loader: &[u8], host: &mut dyn LoaderHost) -> Result<()> {
         loader::write(mtd, loader, host)
     }
+
+    fn install(
+        &self,
+        mtd: &mut dyn Mtd,
+        loader: &[u8],
+        host: &mut dyn LoaderHost,
+    ) -> Result<CarriedLoader> {
+        if self.in_use(mtd, loader)? {
+            return Ok(CarriedLoader::Current);
+        }
+        self.write(mtd, loader, host)?;
+        self.leave_stock(mtd)?;
+        Ok(CarriedLoader::Written)
+    }
+}
+
+impl Vvx {
+    /// Erases the first sector of each stock slot that passes the stock
+    /// check, which `vvx-boot0` would boot instead of ODP.
+    fn leave_stock(&self, mtd: &mut dyn Mtd) -> Result<()> {
+        let layout = match self.flash.blocks {
+            b if b == NAND_256M.blocks => &stock_flash::VVX400,
+            // The VVX 101's first halves lie where the VVX 201's slots start.
+            _ => &stock_flash::VVX201,
+        };
+        let mut chip = chip::Chip::open(mtd, self.flash)?;
+        let mut buf = vec![0; layout.kernels[0].size as usize];
+        for (slot, erased) in stock_flash::Slot::BOTH
+            .into_iter()
+            .zip(stock_flash::leave(&mut chip, layout, &mut buf)?)
+        {
+            if erased {
+                log::info!(
+                    "firmware update: erased stock slot {}'s first sector, so that vvx-boot0 \
+                     leaves stock mode",
+                    slot.number()
+                );
+            }
+        }
+        Ok(())
+    }
 }
 
 /// The loader in the loader's block, which the recovery system's beacon
 /// reports as `bootblock=odp` or `bootblock=other`.
 pub fn flash_loader(mtd: &mut dyn Mtd) -> Result<FlashLoader> {
     loader::state(mtd)
+}
+
+/// The stock slot that `vvx-boot0` boots in stock mode on `board`, if any
+/// ([`stock_flash::find`]).
+pub fn stock_slot(mtd: &mut dyn Mtd, board: &Board) -> Result<Option<stock_flash::Slot>> {
+    let layout = restore::stock_layout(board);
+    let mut chip = chip::Chip::open(mtd, board.layout)?;
+    let mut buf = vec![0; layout.kernels[0].size as usize];
+    Ok(stock_flash::find(&mut chip, layout, &mut buf, |_, _| ()).map(|(slot, _)| slot))
 }
 
 /// The hardware descriptor, from the `loader` and `factory` partitions,
@@ -193,12 +260,6 @@ pub fn variant(mtd: &mut dyn Mtd) -> &'static str {
         .map_or("", |b| b.variant)
 }
 
-/// Whether `start`, a file's first bytes, begins as a stock firmware file:
-/// a `.sip.ld` element header whose checksum holds.
-pub fn is_stock_file(start: &[u8]) -> bool {
-    Element::parse(start).is_ok_and(|e| e.checksum().is_some())
-}
-
 /// Reads a package and, unless `pass` is [`Pass::Check`], puts a firmware
 /// package's images in their slot, those of the board's variant among
 /// them.  The package must name the model of the phone's hardware
@@ -212,17 +273,25 @@ pub(crate) fn stage(
     mut reader: impl Read,
     pass: Pass,
     options: &Options,
+    sys: &StockSystem,
     host: Option<&mut (dyn LoaderHost + '_)>,
     phase: &mut dyn FnMut(UpdatePhase),
 ) -> Result<Staged> {
-    let mut start = Vec::with_capacity(stock::HEADER_MAX);
+    let mut start = Vec::with_capacity(stock_flash::HEADER_MAX);
     (&mut reader)
-        .take(stock::HEADER_MAX as u64)
+        .take(stock_flash::HEADER_MAX as u64)
         .read_to_end(&mut start)?;
     if is_stock_file(&start) {
-        return Err(UpdateError::Refused(
-            "a stock VVX firmware file (.sip.ld) does not install on Open Desk Phone".into(),
-        ));
+        let s = stock::stage(
+            mtd,
+            running,
+            start.as_slice().chain(reader),
+            pass,
+            options,
+            sys,
+            phase,
+        )?;
+        return Ok(stock_staged(s));
     }
     let (phone, variant) = match read_hwdesc(mtd).and_then(|d| hwdesc::board(&d.part, &d.revision))
     {
@@ -246,4 +315,52 @@ pub(crate) fn stage(
         host,
         phase,
     )
+}
+
+fn stock_staged(s: stock::Staged) -> Staged {
+    Staged {
+        version: s.version,
+        is_stock: true,
+        target: Target::Stock(StockFile::Vvx(s.file)),
+    }
+}
+
+/// Commits what [`stage`] staged for the model packages name `model`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn commit(
+    model: &str,
+    mtd: &mut dyn Mtd,
+    running: &Running,
+    version: &str,
+    target: &Target,
+    reverify: bool,
+    sys: &StockSystem,
+    host: Option<&mut (dyn LoaderHost + '_)>,
+    phase: &mut dyn FnMut(UpdatePhase),
+) -> Result<Target> {
+    if let Target::Stock(StockFile::Vvx(file)) = target {
+        stock::commit(mtd, running, file, reverify, sys, phase)?;
+        return Ok(target.clone());
+    }
+    package::commit(
+        platform(model)?,
+        mtd,
+        running,
+        version,
+        target,
+        reverify,
+        host,
+        phase,
+    )
+}
+
+/// In recovery, the stock firmware file that a slot staged, held in
+/// memory for [`commit`]; `None` when no slot staged one.
+pub(crate) fn take_staged(
+    mtd: &mut dyn Mtd,
+    options: &Options,
+    sys: &StockSystem,
+    phase: &mut dyn FnMut(UpdatePhase),
+) -> Result<Option<Staged>> {
+    Ok(stock::take_staged(mtd, options, sys, phase)?.map(stock_staged))
 }

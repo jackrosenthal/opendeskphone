@@ -93,14 +93,14 @@ pub enum UpdateCommand {
     /// written to the recovery partition, and the next restart starts that
     /// recovery, which installs the package and restarts into it.
     ///
-    /// On an Edge B, a stock firmware file goes into the slot that is not
-    /// running, and the next restart starts recovery, which returns the
-    /// phone to stock with the file.
+    /// On an Edge B or a VVX, a stock firmware file goes into the slot that
+    /// is not running, and the next restart starts recovery, which returns
+    /// the phone to stock with the file.
     Install {
         /// The image: '-' for standard input, an http:// or https:// URL
         /// (the server's certificate is not checked; the image's checksums
-        /// are), or an EFF file (on an Edge B, an OTA package or a stock
-        /// firmware file)
+        /// are), or an EFF file (on an Edge B or a VVX, an OTA package or a
+        /// stock firmware file)
         #[arg(value_name = "-|URL|FILE", value_parser = parse_source)]
         source: Source,
         /// The bank to write [default: the one that is not running]

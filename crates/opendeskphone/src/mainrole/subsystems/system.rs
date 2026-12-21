@@ -12,7 +12,7 @@ use opendeskphone_state::{
     Command, CommandError, Domain, Event, Reply, Store, Subsystem, UpdatePhase,
 };
 use opendeskphone_update::slots::{self, SlotFamily};
-use opendeskphone_update::{Bank, Fault, UpdateError, Updater, edge_b, trial};
+use opendeskphone_update::{Bank, Fault, UpdateError, Updater, edge_b, trial, vvx};
 
 use super::SharedConfig;
 use super::net::NetHandle;
@@ -634,12 +634,14 @@ pub(super) fn install(
         .map(|f| std::io::BufReader::with_capacity(64 * 1024, f))
         .map_err(|e| CommandError::Failed(format!("{path}: {e}")))?;
     // Look at the label first: a stock image is only written when asked for.
-    // An Edge B's stock files start with their magic; the updater refuses
-    // every stock file of the VVX.
     if let Some(family) = SlotFamily::of(model) {
         let start = std::io::BufRead::fill_buf(&mut file)
             .map_err(|e| CommandError::Failed(format!("{path}: {e}")))?;
-        if family == SlotFamily::EdgeB && edge_b::is_stock_file(start) && !allow_stock {
+        let stock = match family {
+            SlotFamily::EdgeB => edge_b::is_stock_file(start),
+            SlotFamily::Vvx => vvx::is_stock_file(start),
+        };
+        if stock && !allow_stock {
             return Err(stock_refusal("the file"));
         }
     } else {
@@ -762,27 +764,34 @@ mod tests {
     }
 
     #[test]
-    fn the_install_command_takes_an_edge_b_stock_file_only_with_allow_stock() {
+    fn the_install_command_takes_a_stock_file_only_with_allow_stock() {
         use opendeskphone_hal::memnand::MemNand;
+        use opendeskphone_state::Model;
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("stock.bin");
-        std::fs::write(&path, b"MintJule_FW_PKG0, then the rest").unwrap();
-        let path = path.to_str().unwrap();
-        let mtd: SharedMtd = Arc::new(Mutex::new(Box::new(MemNand::with_layout(
-            2048,
-            128 * 1024,
-            &[],
-            Vec::new(),
-        ))));
-        let model = opendeskphone_state::Model::B10;
-        let store = Store::new(model);
-        for allow_stock in [false, true] {
-            let r = install(&store, &mtd, model, path, allow_stock, dir.path());
-            assert_eq!(
-                matches!(r, Err(CommandError::Denied(_))),
-                !allow_stock,
-                "{r:?}"
-            );
+        let vvx = odp_vvx_boot::sim::sample::header("BootRom", "5.9.8", "", 0x10);
+        let files: [(Model, &[u8]); 2] = [
+            (Model::B10, b"MintJule_FW_PKG0, then the rest"),
+            (Model::Vvx400, &vvx),
+        ];
+        for (model, file) in files {
+            let path = dir.path().join("stock.bin");
+            std::fs::write(&path, file).unwrap();
+            let path = path.to_str().unwrap();
+            let mtd: SharedMtd = Arc::new(Mutex::new(Box::new(MemNand::with_layout(
+                2048,
+                128 * 1024,
+                &[],
+                Vec::new(),
+            ))));
+            let store = Store::new(model);
+            for allow_stock in [false, true] {
+                let r = install(&store, &mtd, model, path, allow_stock, dir.path());
+                assert_eq!(
+                    matches!(r, Err(CommandError::Denied(_))),
+                    !allow_stock,
+                    "{model}: {r:?}"
+                );
+            }
         }
     }
 }

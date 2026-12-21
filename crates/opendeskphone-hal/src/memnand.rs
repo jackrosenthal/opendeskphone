@@ -298,7 +298,8 @@ fn busy(what: String) -> HalError {
 /// an erased range as a device whose volumes get the range's good blocks
 /// less 4, each a block less UBI's headers.  A UBIFS mount writes the
 /// volume's files into the directory, which must be empty, and the
-/// unmount takes the directory's files back.  [`Mtd::open`] refuses an
+/// unmount takes the directory's files back, by their paths under the
+/// directory.  [`Mtd::open`] refuses an
 /// added partition.
 #[derive(Clone)]
 pub struct MemNand(Arc<Mutex<Inner>>);
@@ -645,6 +646,17 @@ impl MemNand {
         g.dead = false;
         g.cut_at = None;
     }
+    /// [`Self::power_on`], with the kernel's state of a restart: no
+    /// mounts, no UBI device attached, and no added partitions.
+    pub fn restart(&self) {
+        self.power_on();
+        let mut g = self.0.lock().unwrap();
+        g.mounts.clear();
+        for u in &mut g.ubis {
+            u.attached = None;
+        }
+        g.subs.clear();
+    }
     /// Loads `data` into the range of the UBI device of [`Self::with_ubi`],
     /// detached, in place of the device.
     pub fn stock_ubi(&self, data: &[u8]) {
@@ -925,7 +937,11 @@ impl Mtd for MemNand {
             });
         }
         for (name, data) in &vol.fs.as_ref().unwrap().files {
-            std::fs::write(dir.join(name), data).map_err(|e| HalError::io(what(), e))?;
+            let path = dir.join(name);
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| HalError::io(what(), e))?;
+            }
+            std::fs::write(path, data).map_err(|e| HalError::io(what(), e))?;
         }
         g.mounts.push(Mount {
             dir: dir.into(),
@@ -945,19 +961,35 @@ impl Mtd for MemNand {
             .position(|m| m.dir == dir)
             .ok_or_else(|| HalError::io(what(), io::ErrorKind::InvalidInput.into()))?;
         let mut files = BTreeMap::new();
+        let mut dirs = vec![dir.to_path_buf()];
+        while let Some(d) = dirs.pop() {
+            for entry in std::fs::read_dir(&d).map_err(|e| HalError::io(what(), e))? {
+                let path = entry.map_err(|e| HalError::io(what(), e))?.path();
+                if path.is_dir() {
+                    dirs.push(path);
+                    continue;
+                }
+                let mut data = std::fs::read(&path).map_err(|e| HalError::io(what(), e))?;
+                let name = path
+                    .strip_prefix(dir)
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned();
+                if g.corrupt_files.contains(&name)
+                    && let Some(b) = data.first_mut()
+                {
+                    *b ^= 0x10;
+                }
+                files.insert(name, data);
+            }
+        }
         for entry in std::fs::read_dir(dir).map_err(|e| HalError::io(what(), e))? {
             let path = entry.map_err(|e| HalError::io(what(), e))?.path();
-            let mut data = std::fs::read(&path).map_err(|e| HalError::io(what(), e))?;
-            let name = path.file_name().unwrap().to_string_lossy().into_owned();
-            if g.corrupt_files.contains(&name)
-                && let Some(b) = data.first_mut()
-            {
-                *b ^= 0x10;
+            match path.is_dir() {
+                true => std::fs::remove_dir_all(&path),
+                false => std::fs::remove_file(&path),
             }
-            files.insert(name, data);
-        }
-        for name in files.keys() {
-            std::fs::remove_file(dir.join(name)).map_err(|e| HalError::io(what(), e))?;
+            .map_err(|e| HalError::io(what(), e))?;
         }
         let m = g.mounts.remove(i);
         let vol = g.ubis[m.ubi].vols.iter_mut().find(|v| v.info.id == m.vol);

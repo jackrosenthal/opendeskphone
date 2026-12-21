@@ -39,7 +39,7 @@ use crate::flash;
 use crate::install::Options;
 
 /// The boot state's variable for a file a slot staged.
-const STOCK: &str = "odp_stock";
+pub(crate) const STOCK: &str = "odp_stock";
 
 /// The memory the return takes besides the file: the inflate state, the
 /// logical erase block buffers, and UBI's attaches.
@@ -348,7 +348,7 @@ fn holds(size: u64, slot: Slot, sys: &System) -> bool {
 }
 
 /// Refuses unless `MemAvailable` covers `size` bytes and [`MARGIN`].
-fn room(size: u64, sys: &System) -> Result<()> {
+pub(crate) fn room(size: u64, sys: &System) -> Result<()> {
     let free = (sys.mem_available)()?;
     log::info!("return to stock: {free} bytes of memory available for a {size}-byte file");
     if free < size + MARGIN {
@@ -360,7 +360,7 @@ fn room(size: u64, sys: &System) -> Result<()> {
     Ok(())
 }
 
-fn log_mem(sys: &System, when: &str) {
+pub(crate) fn log_mem(sys: &System, when: &str) {
     match (sys.mem_available)() {
         Ok(free) => log::info!("return to stock: {free} bytes of memory available {when}"),
         Err(e) => log::warn!("return to stock: MemAvailable: {e}"),
@@ -480,7 +480,7 @@ pub(crate) fn take_staged(
 
 /// `odp_stock`'s value: the slot, the file's size and SHA-256, and whether
 /// the file may be for another model.
-fn parse(value: &str) -> Option<(Slot, u64, &str, bool)> {
+pub(crate) fn parse(value: &str) -> Option<(Slot, u64, &str, bool)> {
     let mut words = value.split(' ');
     let slot = match words.next()? {
         "a" => Slot::A,

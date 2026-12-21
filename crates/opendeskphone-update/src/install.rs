@@ -50,7 +50,7 @@ use eff::EffReader;
 use eff::ctrl::{CtrlRecord, Side};
 use eff::ota::{AppHeader, OtaReader};
 use opendeskphone_hal::Mtd;
-use opendeskphone_state::{Family, Model, Store, Update, UpdatePhase};
+use opendeskphone_state::{Model, Store, Update, UpdatePhase};
 
 use crate::bank::{self, Bank};
 use crate::boot2;
@@ -132,8 +132,8 @@ pub enum Target {
     /// A slot family's loader, for the loader copy not in use on an Edge
     /// B, or the loader's block on a VVX.
     Loader { loader: Vec<u8> },
-    /// An Edge B stock firmware file, for the return to stock.
-    Stock(edge_b::StockFile),
+    /// A stock firmware file, for the return to stock.
+    Stock(StockFile),
     /// The D80's recovery, which installs the package at the next restart.
     Recovery {
         /// The recovery partition was written (it had another recovery).
@@ -142,6 +142,24 @@ pub enum Target {
         /// The package's length.
         package_len: u64,
     },
+}
+
+/// A stock firmware file staged for the return to stock, by family.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StockFile {
+    EdgeB(edge_b::stock::StockFile),
+    Vvx(crate::vvx::stock::StockFile),
+}
+
+impl StockFile {
+    /// The slot whose root volume holds the file for recovery; `None` when
+    /// recovery holds the file.
+    pub fn slot(&self) -> Option<Bank> {
+        match self {
+            StockFile::EdgeB(f) => f.slot(),
+            StockFile::Vvx(f) => f.slot(),
+        }
+    }
 }
 
 impl std::fmt::Display for Target {
@@ -509,31 +527,38 @@ impl<'a> Updater<'a> {
         self.finished(result, UpdatePhase::Complete)
     }
 
-    /// In the Edge B's recovery, installs the stock firmware file that a
-    /// slot staged, which returns the phone to stock; `Ok(None)` when no
-    /// slot staged one.  Returns the file's version.  The return needs the
+    /// In recovery, installs the stock firmware file that a slot staged,
+    /// which returns the phone to stock; `Ok(None)` when no slot staged
+    /// one.  Returns the file's version.  An Edge B's return needs the
     /// watchdog's feeder ([`Updater::watchdog`]).
     pub fn return_staged(&mut self) -> Result<Option<String>> {
         let result = (|| {
             let _lock = self.begin()?;
-            if self.model.family() != Family::EdgeB {
-                return Err(UpdateError::Refused(
-                    "only an Edge B returns to stock from a staged file".into(),
-                ));
-            }
-            if self.loader_host.is_none() {
-                return Err(UpdateError::Refused(
-                    "the return to stock needs the watchdog's feeder".into(),
-                ));
-            }
             let reporter = &mut self.reporter;
-            let staged = edge_b::take_staged(
-                &mut *self.mtd,
-                self.model,
-                &self.options,
-                &self.stock,
-                &mut |p| reporter.phase(p),
-            )?;
+            let staged = match self.family {
+                Some(SlotFamily::EdgeB) if self.loader_host.is_none() => {
+                    return Err(UpdateError::Refused(
+                        "the return to stock needs the watchdog's feeder".into(),
+                    ));
+                }
+                Some(SlotFamily::EdgeB) => edge_b::take_staged(
+                    &mut *self.mtd,
+                    self.model,
+                    &self.options,
+                    &self.stock,
+                    &mut |p| reporter.phase(p),
+                )?,
+                Some(SlotFamily::Vvx) => {
+                    crate::vvx::take_staged(&mut *self.mtd, &self.options, &self.stock, &mut |p| {
+                        reporter.phase(p)
+                    })?
+                }
+                None => {
+                    return Err(UpdateError::Refused(
+                        "only an Edge B or a VVX returns to stock from a staged file".into(),
+                    ));
+                }
+            };
             let Some(staged) = staged else {
                 return Ok(None);
             };
@@ -650,6 +675,7 @@ impl<'a> Updater<'a> {
                 reader,
                 pass,
                 &self.options,
+                &self.stock,
                 self.loader_host.as_deref_mut(),
                 &mut |p| reporter.phase(p),
             )?,
@@ -684,13 +710,14 @@ impl<'a> Updater<'a> {
                 self.loader_host.as_deref_mut(),
                 &mut |p| reporter.phase(p),
             )?,
-            SlotFamily::Vvx => crate::slots::package::commit(
-                crate::vvx::platform(self.name)?,
+            SlotFamily::Vvx => crate::vvx::commit(
+                self.name,
                 &mut *self.mtd,
                 &running,
                 &staged.version,
                 &staged.target,
                 reverify,
+                &self.stock,
                 self.loader_host.as_deref_mut(),
                 &mut |p| reporter.phase(p),
             )?,

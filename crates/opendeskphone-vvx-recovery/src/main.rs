@@ -3,13 +3,17 @@
 //! recovery image names the model, the hardware descriptor gives the MAC
 //! address, and the beacon ends with
 //! `bootblock=odp` or `bootblock=other`, by what the loader's block holds.
-//! While the block holds another loader, as after the migration, UBI stays
-//! detached until an install has written the loader.
+//! While the block holds another loader, as after the migration, or a stock
+//! slot holds a stock kernel, as after a return to stock, UBI stays
+//! detached until an install has written the loader and left stock.  The
+//! recovery system returns the phone to stock with a file that a slot
+//! staged.
 
 use odp_vvx_boot::hwdesc::{self, Board};
 use odp_vvx_boot::layout::DATA;
+use odp_vvx_boot::stock::Slot;
 use opendeskphone_net::{IfaceNames, MacAddr};
-use opendeskphone_slot_recovery::{self as recovery, Flash, Phone, Platform};
+use opendeskphone_slot_recovery::{self as recovery, Flash, Phone, Platform, Recovery};
 use opendeskphone_state::{Family, Model};
 use opendeskphone_update::slots::FlashLoader;
 use opendeskphone_update::vvx;
@@ -49,7 +53,19 @@ fn main() {
         MacAddr::of_interface(ifaces.conduit.as_deref().unwrap_or(&ifaces.lan))
     });
     let loader = vvx::flash_loader(mtd.as_mut()).map_err(|e| e.to_string());
-    let (field, keep_ubi) = loader_facts(&loader);
+    let stock = vvx::stock_slot(mtd.as_mut(), &board).map_err(|e| e.to_string());
+    let (field, keep_ubi) = ubi_facts(&loader, &stock);
+    match &stock {
+        Ok(Some(slot)) => notes.push((
+            log::Level::Info,
+            format!(
+                "stock slot {} holds a stock kernel, which vvx-boot0 boots",
+                slot.number()
+            ),
+        )),
+        Ok(None) => {}
+        Err(e) => notes.push((log::Level::Warn, format!("the stock slots: {e}"))),
+    }
     notes.push(match &loader {
         Ok(l) => match &l.version {
             Some(v) => (
@@ -91,15 +107,26 @@ impl Platform for Vvx {
         }
         self.field.clone()
     }
+
+    async fn alongside(&self, app: &Recovery) {
+        app.return_staged().await
+    }
 }
 
 /// The beacon's field, and why UBI stays detached, if it does: UBI waits
 /// for an install to write the loader while the loader's block holds
-/// another loader.  Attaching UBI over the migration's flash would erase
-/// stock's kernel in `ubi`'s first blocks, which stock boots until then.
-fn loader_facts(loader: &Result<FlashLoader, String>) -> (Option<String>, Option<&'static str>) {
+/// another loader, and to leave stock while `stock` names a slot.
+/// Attaching UBI over stock's flash would erase stock's kernel or `/ffs0`
+/// in `ubi`, which stock boots until then.
+fn ubi_facts(
+    loader: &Result<FlashLoader, String>,
+    stock: &Result<Option<Slot>, String>,
+) -> (Option<String>, Option<&'static str>) {
     match loader {
-        Ok(l) if l.version.is_some() => (Some("bootblock=odp".into()), None),
+        Ok(l) if l.version.is_some() => (
+            Some("bootblock=odp".into()),
+            matches!(stock, Ok(Some(_))).then_some("a stock slot holds a stock kernel"),
+        ),
         Ok(_) => (
             Some("bootblock=other".into()),
             Some("the loader's block holds another loader"),
@@ -120,15 +147,21 @@ mod tests {
             block: 4,
             version: Some(Version::new(3, 5, 0)),
         });
-        assert_eq!(loader_facts(&odp), (Some("bootblock=odp".into()), None));
+        assert_eq!(
+            ubi_facts(&odp, &Ok(None)),
+            (Some("bootblock=odp".into()), None)
+        );
+        let (field, keep) = ubi_facts(&odp, &Ok(Some(Slot::Two)));
+        assert_eq!(field.as_deref(), Some("bootblock=odp"));
+        assert!(keep.is_some());
         let other = Ok(FlashLoader {
             block: 4,
             version: None,
         });
-        let (field, keep) = loader_facts(&other);
+        let (field, keep) = ubi_facts(&other, &Ok(None));
         assert_eq!(field.as_deref(), Some("bootblock=other"));
         assert!(keep.is_some());
-        let (field, keep) = loader_facts(&Err("read".into()));
+        let (field, keep) = ubi_facts(&Err("read".into()), &Ok(None));
         assert_eq!(field, None);
         assert!(keep.is_some());
     }

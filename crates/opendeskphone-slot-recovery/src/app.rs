@@ -70,7 +70,7 @@ impl Recovery {
         .map_err(|e| Error::new(Code::Internal, format!("the updater failed: {e}")))
     }
 
-    /// On an Edge B, returns the phone to stock with the stock firmware file
+    /// On an Edge B or a VVX, returns the phone to stock with the stock firmware file
     /// that a slot staged, if any, and restarts into stock.
     pub async fn return_staged(&self) {
         // Restarting while the flash is held keeps a waiting upload from

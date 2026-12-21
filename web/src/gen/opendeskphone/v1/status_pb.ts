@@ -135,8 +135,9 @@ export type SystemInfo = Message<"opendeskphone.v1.SystemInfo"> & {
 
   /**
    * The suffixes of the firmware files that uploads take, as a file input's
-   * `accept` list: ".eff", ".bin" as in "ht502fw.bin", or ".zip,.fw" as in
-   * "3_4_4_B10_firmware.zip" and the stock "poly_EdgeB-1-1-0-6823.fw".
+   * `accept` list: ".eff", ".bin" as in "ht502fw.bin", ".zip,.fw" as in
+   * "<version>_B10_firmware.zip" and the stock "poly_EdgeB-1-1-0-6823.fw", or
+   * ".zip,.ld" as in the stock "3111-46157-002.sip.ld" and "bootblock.ld".
    *
    * @generated from field: string firmware_suffix = 21;
    */

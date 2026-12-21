@@ -3346,6 +3346,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "lzma-rust2"
+version = "0.27.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "20067898f0c218545f6e00c366a15d9e266ef4214de13dd68923f4d57a62ce9f"
+dependencies = [
+ "sha2 0.11.3",
+]
+
+[[package]]
 name = "lzma-turbo"
 version = "0.12.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4466,6 +4475,7 @@ dependencies = [
  "hex",
  "libc",
  "log",
+ "lzma-rust2",
  "md-5",
  "odp-boot-slots",
  "odp-edge-b-boot",
@@ -4478,6 +4488,7 @@ dependencies = [
  "procfs-core",
  "semver",
  "sha2 0.11.3",
+ "tar",
  "tempfile",
 ]
 

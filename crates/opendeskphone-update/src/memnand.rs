@@ -75,24 +75,16 @@ fn edge_b_with_ubi(ubi_blocks: u32) -> MemNand {
         .with_ubi(UBI.name, leb, EDGE_B_UBI_LEBS)
 }
 
-/// A VVX's partitions from `loader` on, in the layout of the board of
-/// part number `part` revision `revision`, with fewer blocks in each but
-/// `loader`, `factory`, and `bootenv`.  `factory` holds the board's
-/// hardware descriptor, and `ubi` the layout's UBI device, attached.
+/// A VVX's partitions, in the layout of the board of part number `part`
+/// revision `revision`.  `factory` holds the board's hardware descriptor
+/// and `hwVar`'s `/ffs0` version, and `ubi` the layout's UBI device,
+/// attached.
 pub fn vvx(part: &str, revision: &str) -> MemNand {
-    use odp_vvx_boot::layout::{BLOCK, LOADER, PAGE, UBI_LEB};
+    use odp_vvx_boot::layout::{BLOCK, PAGE, UBI_LEB};
     let l = odp_vvx_boot::hwdesc::board(part, revision)
         .expect("a VVX board")
         .layout;
-    let parts = [
-        (LOADER.name, LOADER.size / BLOCK),
-        (l.factory.name, l.factory.size / BLOCK),
-        (l.kernel_a.name, 6),
-        (l.recovery.name, 6),
-        (l.bootenv.name, l.bootenv.size / BLOCK),
-        (l.kernel_b.name, 6),
-        (l.ubi.name, 4),
-    ];
+    let parts = l.partitions().map(|p| (p.name, p.size / BLOCK));
     let (leb, lebs) = (u64::from(UBI_LEB), u64::from(l.ubi_lebs()));
     let fixed: u64 = l.volumes().iter().filter_map(|v| v.bytes()).sum();
     let vols = l
@@ -109,9 +101,11 @@ pub fn vvx(part: &str, revision: &str) -> MemNand {
     // The descriptor's sector, without bad blocks.
     let at = ((l.hwdesc_sector - l.factory.offset / BLOCK) * BLOCK) as usize;
     let text = format!("Part number={part};Revision={revision};Region=14;");
-    let mut factory = vec![0xff; at + PAGE as usize];
+    let hwvar = ((l.hwvar_sector - l.factory.offset / BLOCK) * BLOCK) as usize;
+    let mut factory = vec![0xff; at.max(hwvar) + PAGE as usize];
     factory[at..at + 6].copy_from_slice(&[0x00, 0x04, 0xf2, 0x01, 0x02, 0x03]);
     factory[at + 6..at + 6 + text.len()].copy_from_slice(text.as_bytes());
+    factory[hwvar + 0x44..hwvar + 0x48].copy_from_slice(&0xf00d_0001u32.to_le_bytes());
     nand.load(l.factory.name, &factory);
     nand
 }

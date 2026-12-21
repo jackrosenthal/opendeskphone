@@ -25,7 +25,7 @@ mod loader;
 mod raw;
 mod repair;
 mod restore;
-mod stock;
+pub(crate) mod stock;
 mod stock_ubi;
 pub(crate) mod stockfw;
 #[cfg(test)]
@@ -52,13 +52,12 @@ pub use crate::slots::{
 };
 pub use loader::write_loader;
 pub use repair::{Repaired, repair_mtd0};
-pub use stock::StockFile;
 pub(crate) use stock::System as StockSystem;
 pub use stockfw::StockInfo;
 
 use crate::error::Result;
 // The tests' `use super::*` takes these.
-use crate::install::{Options, Staged, Target};
+use crate::install::{Options, Staged, StockFile, Target};
 pub(crate) use crate::slots::Pass;
 use crate::slots::{self, Layout, LoaderState, Platform, Volume, package, same, state};
 #[cfg(test)]
@@ -212,7 +211,7 @@ fn stock_staged(s: stock::Staged) -> Staged {
     Staged {
         version: s.version,
         is_stock: true,
-        target: Target::Stock(s.file),
+        target: Target::Stock(StockFile::EdgeB(s.file)),
     }
 }
 
@@ -231,7 +230,7 @@ pub(crate) fn commit(
     host: Option<&mut (dyn LoaderHost + '_)>,
     phase: &mut dyn FnMut(UpdatePhase),
 ) -> Result<Target> {
-    if let Target::Stock(file) = target {
+    if let Target::Stock(StockFile::EdgeB(file)) = target {
         stock::commit(mtd, running, file, reverify, sys, host, phase)?;
         return Ok(target.clone());
     }

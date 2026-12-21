@@ -87,8 +87,9 @@ message SystemInfo {
   // A recovery image runs, which has no accounts, lines, or provisioning.
   bool recovery_image = 20;
   // The suffixes of the firmware files that uploads take, as a file input's
-  // `accept` list: ".eff", ".bin" as in "ht502fw.bin", or ".zip,.fw" as in
-  // "3_4_4_B10_firmware.zip" and the stock "poly_EdgeB-1-1-0-6823.fw".
+  // `accept` list: ".eff", ".bin" as in "ht502fw.bin", ".zip,.fw" as in
+  // "<version>_B10_firmware.zip" and the stock "poly_EdgeB-1-1-0-6823.fw", or
+  // ".zip,.ld" as in the stock "3111-46157-002.sip.ld" and "bootblock.ld".
   string firmware_suffix = 21;
   // The part of mem_total_kib that is free for use; zero when the firmware
   // does not report it.
