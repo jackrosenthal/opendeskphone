@@ -39,7 +39,7 @@ use tokio_util::sync::CancellationToken;
 use crate::family::Progress;
 use crate::migrate::{Inputs, NoUpload, body_text, from_the_phone, reply, store_backup, verdict};
 use crate::serve::local_address_for;
-use crate::vvx_install;
+use crate::vvx_install::{self, Stock};
 
 /// The script the phone's updater runs, which starts the program.
 pub const GO: &str = "go";
@@ -90,13 +90,14 @@ impl Drop for Session {
 
 impl Session {
     /// Starts the servers on the address of the interface that reaches
-    /// `device`, for a phone of `model` (e.g., `VVX400`), which the program
-    /// checks unless `force`.  The program may take `start_timeout` from
-    /// the software upgrade to its first report.  Backups go into
-    /// `backups`, which must not exist yet; without `backups`, the servers
-    /// take no backup.
+    /// `device`, for a phone of `model` (e.g., `VVX400`) on the stock
+    /// software image `stock`, which the program checks unless `force`.
+    /// The program may take `start_timeout` from the software upgrade to
+    /// its first report.  Backups go into `backups`, which must not exist
+    /// yet; without `backups`, the servers take no backup.
     pub async fn start(
         device: IpAddr,
+        stock: Stock,
         model: &str,
         force: bool,
         inputs: Inputs,
@@ -188,7 +189,7 @@ impl Session {
             dir: format!("/{dir}/"),
             loader: inputs.loader.clone(),
             recovery: inputs.recovery.clone(),
-            image: vvx_install::build(vvx_install::COMMAND_AT).into(),
+            image: vvx_install::build(&stock).into(),
             backups,
             events,
         });
@@ -528,6 +529,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::fake;
     use crate::mock_phone;
+    use crate::vvx_install::VVX_300;
 
     const PHONE: IpAddr = IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
     /// The name the stock software asks its software upgrade for.
@@ -651,9 +653,17 @@ pub(crate) mod tests {
             loader: Bytes::from_static(b"loader"),
             recovery: Bytes::from_static(b"recovery"),
         };
-        let session = Session::start(PHONE, "VVX400", false, inputs, Some(backups.clone()), START)
-            .await
-            .unwrap();
+        let session = Session::start(
+            PHONE,
+            VVX_300,
+            "VVX400",
+            false,
+            inputs,
+            Some(backups.clone()),
+            START,
+        )
+        .await
+        .unwrap();
         let phone = Phone::new(&session);
         Bench {
             session,
@@ -711,7 +721,7 @@ pub(crate) mod tests {
                 )
             );
             let image = phone.program.get(UPGRADE).await;
-            assert_eq!(&image[..], &vvx_install::build(vvx_install::COMMAND_AT)[..]);
+            assert_eq!(&image[..], &vvx_install::build(&VVX_300)[..]);
             assert_eq!(&phone.program.get(LOADER).await[..], b"loader");
             assert_eq!(&phone.program.get(RECOVERY).await[..], b"recovery");
             assert_eq!(phone.tftp(TOOL).await.unwrap(), vec![9; 1500]);

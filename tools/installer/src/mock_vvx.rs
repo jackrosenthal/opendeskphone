@@ -35,7 +35,6 @@ use tokio_util::sync::CancellationToken;
 use crate::fake;
 use crate::family::{Device, Firmware};
 use crate::mock_phone;
-use crate::vvx_install;
 
 /// The factory admin password.
 pub const FACTORY_PASSWORD: &str = "456";
@@ -50,13 +49,139 @@ const POWER_CYCLE: Duration = Duration::from_millis(200);
 /// How long the stock TFTP client waits for an answer.
 const TFTP_WAIT: Duration = Duration::from_secs(2);
 
-/// In the stock updater: where its copy of the signatures starts before
-/// the saved `r4` and the return address, and the code an overflow can
-/// return into, which hands `r4` to `system`.
+/// In the stock updaters: where the copy of the signatures starts before
+/// the saved `r4` and the return address, the same in each.
 const SIG_TO_R4: usize = 0x2934 - 0x875;
 const SIG_TO_LR: usize = 0x2954 - 0x875;
-const TO_ARGUMENT: u32 = 0x0001_3ec4;
-const SYSTEM: u32 = 0x0000_fdf0;
+
+/// An updater's addresses: where its copy of the device configuration keeps
+/// the CPE Username (the command), the code an overflow can return into,
+/// which hands `r4` to `system`, and `system`.
+#[derive(Clone, Copy)]
+struct Updater {
+    command: u32,
+    to_argument: u32,
+    system: u32,
+}
+
+/// The updaters of the stock software images of UC Software 5.9.8, by the
+/// first two fields of the part numbers of the phones that share them.
+const UPDATERS: [(&str, Updater); 11] = [
+    // The VVX 300, 310, 400, and 410.
+    (
+        "3111-461",
+        Updater {
+            command: 0x11_a038 + 0x15_f3,
+            to_argument: 0x0001_3ec4,
+            system: 0x0000_fdf0,
+        },
+    ),
+    // The VVX 301, 311, 401, and 411.
+    (
+        "3111-483",
+        Updater {
+            command: 0x12_6920 + 0x19_fb,
+            to_argument: 0x0001_40a0,
+            system: 0x0000_ff04,
+        },
+    ),
+    (
+        "3111-484",
+        Updater {
+            command: 0x12_6920 + 0x19_fb,
+            to_argument: 0x0001_40a0,
+            system: 0x0000_ff04,
+        },
+    ),
+    // The VVX 500 and 600.
+    (
+        "3111-445",
+        Updater {
+            command: 0x16_b5c8 + 0x19_fb,
+            to_argument: 0x0001_3cb0,
+            system: 0x0000_ff2c,
+        },
+    ),
+    (
+        "3111-446",
+        Updater {
+            command: 0x16_b5c8 + 0x19_fb,
+            to_argument: 0x0001_3cb0,
+            system: 0x0000_ff2c,
+        },
+    ),
+    // The VVX 250, 350, and 450.
+    (
+        "3111-4882",
+        Updater {
+            command: 0x12_69d0 + 0x19_fb,
+            to_argument: 0x0001_3ea8,
+            system: 0x0001_0030,
+        },
+    ),
+    (
+        "3111-4883",
+        Updater {
+            command: 0x12_69d0 + 0x19_fb,
+            to_argument: 0x0001_3ea8,
+            system: 0x0001_0030,
+        },
+    ),
+    (
+        "3111-4884",
+        Updater {
+            command: 0x12_69d0 + 0x19_fb,
+            to_argument: 0x0001_3ea8,
+            system: 0x0001_0030,
+        },
+    ),
+    // The VVX 150 and 201.
+    (
+        "3111-4881",
+        Updater {
+            command: 0x11_1aa8 + 0x15_f3,
+            to_argument: 0x0001_34a8,
+            system: 0x0000_fdac,
+        },
+    ),
+    (
+        "3111-4045",
+        Updater {
+            command: 0x11_1aa8 + 0x15_f3,
+            to_argument: 0x0001_34a8,
+            system: 0x0000_fdac,
+        },
+    ),
+    // The VVX 101.
+    (
+        "3111-4025",
+        Updater {
+            command: 0x10_fde0 + 0x14_8b,
+            to_argument: 0x0001_3428,
+            system: 0x0000_fd30,
+        },
+    ),
+];
+
+/// Whether the stock updater of the phone of part number `part_number` runs
+/// the installer's `command` on `image`.
+pub(crate) fn updater_runs(image: &[u8], command: &str, part_number: &str) -> bool {
+    updater(part_number).is_some_and(|updater| runs_command(image, command, updater))
+}
+
+/// The updater of the stock software image that a phone of part number
+/// `part_number` runs; `None` for a phone that is no VVX.
+fn updater(part_number: &str) -> Option<Updater> {
+    let mut found = UPDATERS
+        .iter()
+        .filter(|(prefix, _)| part_number.starts_with(prefix));
+    let updater = found.next().map(|(_, updater)| *updater);
+    assert!(
+        found.next().is_none(),
+        "{part_number} names two stock images"
+    );
+    updater
+}
 /// The signatures the updater verifies before its parser sees any value.
 const VERIFIED: [usize; 3] = [3, 4, 7];
 
@@ -79,6 +204,8 @@ struct Product {
     mac: &'static str,
     /// The older firmware, which takes the login on every page.
     older: bool,
+    /// The updater of the phone's stock software image.
+    updater: Option<Updater>,
 }
 
 /// What runs in place of the migration program, with its arguments; answers
@@ -150,6 +277,7 @@ impl Phone {
                 version: "5.9.8.5760",
                 mac: "64:16:66:1A:B2:C3",
                 older: false,
+                updater: updater("3111-46157-002"),
             }),
             password: Mutex::new(FACTORY_PASSWORD.into()),
             sessions: Mutex::new(HashMap::new()),
@@ -234,7 +362,8 @@ impl Phone {
 
     /// Makes the stand-in another phone: its model and part number as its
     /// home page names them, its software, and with `older`, the older
-    /// firmware's login.
+    /// firmware's login.  The part number names the phone's stock software
+    /// image, whose updater runs the installer's command.
     pub fn set_product(
         &self,
         model: &'static str,
@@ -247,6 +376,7 @@ impl Phone {
         product.part_number = part_number;
         product.version = version;
         product.older = older;
+        product.updater = updater(part_number);
     }
 
     pub fn set_admin_password(&self, password: &str) {
@@ -357,7 +487,10 @@ async fn upgrade(phone: &Arc<Inner>, url: &str) {
         return;
     };
     let command = phone.settings.lock().unwrap().cpe_username.clone();
-    if phone.no_command.load(Ordering::Relaxed) || !runs_command(&image, &command) {
+    let updater = phone.product.lock().unwrap().updater;
+    if phone.no_command.load(Ordering::Relaxed)
+        || !updater.is_some_and(|u| runs_command(&image, &command, u))
+    {
         note(phone, "updater: no command in the image; stock starts");
         phone.in_updater.store(false, Ordering::Relaxed);
         return;
@@ -376,7 +509,7 @@ async fn upgrade(phone: &Arc<Inner>, url: &str) {
 
 /// Whether the stock updater's signature parser, on `image`, returns into
 /// the code that hands the CPE Username to `system`.
-fn runs_command(image: &[u8], command: &str) -> bool {
+fn runs_command(image: &[u8], command: &str, updater: Updater) -> bool {
     for key in VERIFIED {
         let name = format!("Sig_{key}=").into_bytes();
         if image.windows(name.len()).any(|w| w == name) {
@@ -398,9 +531,9 @@ fn runs_command(image: &[u8], command: &str) -> bool {
         stack[..end].copy_from_slice(&value[..end]);
         stack[end] = 0;
     }
-    stack[SIG_TO_R4..SIG_TO_R4 + 4] == vvx_install::COMMAND_AT.to_le_bytes()
-        && stack[SIG_TO_LR..SIG_TO_LR + 4] == TO_ARGUMENT.to_le_bytes()
-        && stack[SIG_TO_LR + 8..SIG_TO_LR + 12] == SYSTEM.to_le_bytes()
+    stack[SIG_TO_R4..SIG_TO_R4 + 4] == updater.command.to_le_bytes()
+        && stack[SIG_TO_LR..SIG_TO_LR + 4] == updater.to_argument.to_le_bytes()
+        && stack[SIG_TO_LR + 8..SIG_TO_LR + 12] == updater.system.to_le_bytes()
         && !command.is_empty()
 }
 

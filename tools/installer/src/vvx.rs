@@ -1,5 +1,5 @@
-//! Poly VVX 400 and 410 on their stock firmware, UC Software.  The
-//! firmware's web server logs in as `Polycom` with the admin password.  To
+//! Poly VVX phones on their stock firmware, UC Software.  The firmware's
+//! web server logs in as `Polycom` with the admin password.  To
 //! start the migration, the installer stores a command in the phone's
 //! **CPE Username**, a setting stock uses for TR-069 only, and starts a
 //! software upgrade from its own server: the phone restarts into its
@@ -36,6 +36,7 @@ use crate::image::carried;
 use crate::migrate::{Inputs, backup_dir};
 use crate::neighbors;
 use crate::odp::{self, OpenDeskPhone};
+use crate::vvx_install::{Stock, VVX_101, VVX_150, VVX_250, VVX_300, VVX_301, VVX_500};
 use crate::vvx_migrate::Session;
 
 pub struct VvxStock {
@@ -88,12 +89,26 @@ const UPGRADE: &str = "/form-submit/Utilities/softwareUpgrade";
 /// settings.
 const CPE_USERNAME: &str = "558";
 
-/// The models the installer installs on: by the name the phone's home page
-/// gives, by the first two fields of its part number, and as the installer
-/// names it.
-const MODELS: [(&str, &str, &str); 2] = [
-    ("VVX 400", "3111-46157", "VVX400"),
-    ("VVX 410", "3111-46162", "VVX410"),
+/// The VVX models: by the name the phone's home page gives and by the
+/// first two fields of its part number, with the name the installer gives
+/// the model and the stock software image the phone shares.
+const MODELS: [(&str, &str, &str, &Stock); 16] = [
+    ("VVX 101", "3111-40250", "VVX101", &VVX_101),
+    ("VVX 150", "3111-48810", "VVX150", &VVX_150),
+    ("VVX 201", "3111-40450", "VVX201", &VVX_150),
+    ("VVX 250", "3111-48820", "VVX250", &VVX_250),
+    ("VVX 300", "3111-46135", "VVX300", &VVX_300),
+    ("VVX 301", "3111-48300", "VVX301", &VVX_301),
+    ("VVX 310", "3111-46161", "VVX310", &VVX_300),
+    ("VVX 311", "3111-48350", "VVX311", &VVX_301),
+    ("VVX 350", "3111-48830", "VVX350", &VVX_250),
+    ("VVX 400", "3111-46157", "VVX400", &VVX_300),
+    ("VVX 401", "3111-48400", "VVX401", &VVX_301),
+    ("VVX 410", "3111-46162", "VVX410", &VVX_300),
+    ("VVX 411", "3111-48450", "VVX411", &VVX_301),
+    ("VVX 450", "3111-48840", "VVX450", &VVX_250),
+    ("VVX 500", "3111-44500", "VVX500", &VVX_500),
+    ("VVX 600", "3111-44600", "VVX600", &VVX_500),
 ];
 /// The UC Software the installer starts the migration from.
 const NEEDED: &str = "5.9.8";
@@ -186,17 +201,21 @@ fn facts(page: &str) -> Option<Facts> {
     })
 }
 
-/// The installer's name of the model `facts` names, when it is one the
-/// installer installs on.
-fn model_named(facts: &Facts) -> Option<&'static str> {
-    let model = facts.model.replace(' ', "");
-    MODELS
+/// The VVX that `facts` names, when it is one the installer installs on:
+/// the installer's name of its model, and the stock software image it
+/// shares.  The part number comes first: it names the stock image too.
+fn model_named(facts: &Facts) -> Option<(&'static str, &'static Stock)> {
+    let by_part = MODELS
         .iter()
-        .find(|(shown, part, _)| {
-            shown.replace(' ', "").eq_ignore_ascii_case(&model)
-                || facts.part_number.starts_with(part)
+        .find(|(_, part, _, _)| facts.part_number.starts_with(part));
+    let model = facts.model.replace(' ', "");
+    by_part
+        .or_else(|| {
+            MODELS
+                .iter()
+                .find(|(shown, _, _, _)| shown.replace(' ', "").eq_ignore_ascii_case(&model))
         })
-        .map(|&(.., name)| name)
+        .map(|&(_, _, name, stock)| (name, stock))
 }
 
 /// Whether the phone runs the UC Software the installer starts the
@@ -241,19 +260,25 @@ fn known(device: &Device, facts: &Facts) -> Device {
         None if named().is_empty() => (
             named().to_owned(),
             Some(
-                "The installer installs on the VVX 400 and 410 only, and this phone does not \
-                 say its model."
+                "The installer installs on the VVX phones only, and this phone does not say \
+                 its model."
                     .into(),
             ),
         ),
-        None => (
-            named().to_owned(),
-            Some(format!(
-                "The installer installs on the VVX 400 and 410 only, and this phone is a {}.",
-                named()
-            )),
-        ),
-        Some(model) if !on_needed(facts) => (
+        None => {
+            let article = match named().chars().next() {
+                Some(c) if "aeiou".contains(c.to_ascii_lowercase()) => "an",
+                _ => "a",
+            };
+            (
+                named().to_owned(),
+                Some(format!(
+                    "The installer installs on the VVX phones only, and this phone is {article} {}.",
+                    named()
+                )),
+            )
+        }
+        Some((model, _)) if !on_needed(facts) => (
             model.into(),
             Some(format!(
                 "The phone runs UC Software {}, and the installer starts the migration from \
@@ -262,7 +287,7 @@ fn known(device: &Device, facts: &Facts) -> Device {
                 facts.version
             )),
         ),
-        Some(model) => (model.into(), None),
+        Some((model, _)) => (model.into(), None),
     };
     Device {
         model,
@@ -271,6 +296,12 @@ fn known(device: &Device, facts: &Facts) -> Device {
         blocked,
         ..device.clone()
     }
+}
+
+/// The stock software image of the VVX that `facts` names, when the
+/// installer installs on it.
+fn stock_of(facts: &Facts) -> Option<&'static Stock> {
+    model_named(facts).map(|(_, stock)| stock)
 }
 
 /// What the installer asked of the phone's web interface, and what came of
@@ -589,6 +620,8 @@ impl Family for VvxStock {
             phone.logout().await;
             bail!("{why}");
         }
+        // The image goes by the phone's stock software, not by the package.
+        let stock = *stock_of(&shown).expect("a phone that is not blocked names a VVX");
         if !force && device_known.model != model {
             phone.logout().await;
             bail!(
@@ -612,6 +645,7 @@ impl Family for VvxStock {
         let backups = backup_dir(&self.backups, device);
         let mut session = Session::start(
             device.address,
+            stock,
             model,
             force,
             inputs,
@@ -901,7 +935,7 @@ mod tests {
         let read = facts(HOME).unwrap();
         assert_eq!(read.model, "VVX 400");
         assert_eq!(read.version, "5.9.8.5760");
-        assert_eq!(model_named(&read), Some("VVX400"));
+        assert_eq!(model_named(&read), Some(("VVX400", &VVX_300)));
         assert!(on_needed(&read));
         assert_eq!(shown_mac(&read.mac).as_deref(), Some("64:16:66:1a:b2:c3"));
         assert_eq!(shown_mac("64:16:66:1A:B2"), None);
@@ -918,11 +952,42 @@ mod tests {
             part_number: "3111-46162-001".into(),
             ..other.clone()
         };
-        assert_eq!(model_named(&by_part), Some("VVX410"));
+        assert_eq!(model_named(&by_part), Some(("VVX410", &VVX_300)));
         assert!(!on_needed(&Facts {
             version: "5.9.7.1234".into(),
             ..by_part
         }));
+    }
+
+    #[test]
+    fn names_every_vvx_by_its_part_number_and_its_home_page() {
+        let mut seen = std::collections::BTreeSet::new();
+        for (shown, part, model, stock) in MODELS {
+            // A stock image is told by the part number, also when the home
+            // page names the phone badly.
+            let by_part = Facts {
+                model: String::new(),
+                part_number: format!("{part}-001"),
+                mac: String::new(),
+                version: "5.9.8.5760".into(),
+            };
+            assert_eq!(model_named(&by_part), Some((model, stock)), "{part}");
+            let by_name = Facts {
+                model: shown.to_lowercase(),
+                part_number: String::new(),
+                ..by_part.clone()
+            };
+            assert_eq!(model_named(&by_name), Some((model, stock)), "{shown}");
+            assert!(seen.insert(model));
+        }
+        assert_eq!(seen.len(), MODELS.len());
+        // The models the installer has packages for, and no other.
+        let packages: std::collections::BTreeSet<&str> = crate::model::MODELS
+            .iter()
+            .filter(|m| m.name.starts_with("VVX"))
+            .map(|m| m.name)
+            .collect();
+        assert_eq!(seen, packages);
     }
 
     type Stages = Arc<Mutex<Vec<Shown>>>;
@@ -1055,7 +1120,7 @@ mod tests {
         true
     }
 
-    /// A VVX 400 firmware package of version 3.4.0, with what the
+    /// A firmware package of version 3.4.0 for `model`, with what the
     /// migration takes from it.
     fn firmware(model: &'static str) -> Bytes {
         use opendeskphone_ota::Input;
@@ -1091,12 +1156,13 @@ mod tests {
         out.into_inner().into()
     }
 
-    fn image() -> Image {
+    /// A firmware package of version 3.4.0 for `model`.
+    fn image(model: &'static str) -> Image {
         Image {
-            file_name: "3_4_0_VVX400_firmware.zip".into(),
-            model: Model::find("VVX400").unwrap(),
+            file_name: format!("3_4_0_{model}_firmware.zip"),
+            model: Model::find(model).unwrap(),
             version: Some(opendeskphone_state::FirmwareVersion::new(3, 4, 0)),
-            data: firmware("VVX400"),
+            data: firmware(model),
         }
     }
 
@@ -1197,7 +1263,7 @@ mod tests {
         let run = bench
             .install(
                 &Login::Default,
-                &image(),
+                &image("VVX400"),
                 false,
                 CancellationToken::new(),
                 progress(&Stages::default()),
@@ -1217,13 +1283,13 @@ mod tests {
             panic!("{check:?}")
         };
         assert_eq!(found.model, "Edge E320");
-        let other = "The installer installs on the VVX 400 and 410 only, and this phone is a Edge \
-                     E320.";
+        let other =
+            "The installer installs on the VVX phones only, and this phone is an Edge E320.";
         assert_eq!(found.blocked.as_deref(), Some(other));
         let run = bench
             .install(
                 &Login::Default,
-                &image(),
+                &image("VVX400"),
                 false,
                 CancellationToken::new(),
                 progress(&Stages::default()),
@@ -1287,14 +1353,17 @@ mod tests {
         }
     }
 
-    /// Installs 3.4.0 on the stand-in while its updater runs the
+    /// Installs 3.4.0 on a stand-in for the VVX `phone` (its name on its
+    /// home page, and its part number) while its updater runs the
     /// installer's command, whose program checks the phone, backs it up,
     /// and starts the loader: the phone then answers as the recovery
-    /// system, which takes the package.  The package is for the VVX 400,
-    /// or with `force` for the VVX 410.
+    /// system, which takes the package for `package`.  With `force`, the
+    /// package may be for another model than the phone.
     async fn install_through(
         bench: &Bench,
         login: &Login,
+        phone: (&'static str, &'static str),
+        package: &'static str,
         force: bool,
     ) -> (
         anyhow::Result<String>,
@@ -1302,23 +1371,21 @@ mod tests {
         Image,
         Arc<fake::OpenDeskPhone>,
     ) {
-        let model = match force {
-            true => "VVX410",
-            false => "VVX400",
-        };
-        let image = Image {
-            file_name: format!("3_4_0_{model}_firmware.zip"),
-            model: Model::find(model).unwrap(),
-            version: Some(opendeskphone_state::FirmwareVersion::new(3, 4, 0)),
-            data: firmware(model),
-        };
-        let recovered = Arc::new(fake::OpenDeskPhone::new(model, "3.4.0", true));
+        bench
+            .phone
+            .set_product(phone.0, phone.1, "5.9.8.5760", false);
+        let image = image(package);
+        let recovered = Arc::new(fake::OpenDeskPhone::new(package, "3.4.0", true));
         let (tell, start) = (bench.phone.clone(), recovered.clone());
         bench.phone.set_program(Arc::new(move |args| {
             let (tell, start) = (tell.clone(), start.clone());
             Box::pin(async move {
                 let program = Program::new(&args).unwrap();
                 assert_eq!(args.contains(&"--force".to_owned()), force, "{args:?}");
+                assert!(
+                    args.windows(2).any(|w| w == ["--model", package]),
+                    "{args:?}"
+                );
                 assert_eq!(&program.get(LOADER).await[..], b"loader");
                 assert_eq!(&program.get(RECOVERY).await[..], b"recovery");
                 let check = running(Step::Check, "Checking the phone");
@@ -1343,7 +1410,7 @@ mod tests {
         );
         let installed = tokio::select! {
             installed = install => installed,
-            () = beaconing(bench.vvx.beacon_port, model) => unreachable!("the beacon goes on"),
+            () = beaconing(bench.vvx.beacon_port, package) => unreachable!("the beacon goes on"),
         };
         let shown = so_far(&stages);
         (installed, shown, image, recovered)
@@ -1361,8 +1428,14 @@ mod tests {
     async fn installs_through_the_migration_and_the_recovery_system() {
         let bench = Bench::new().await.unwrap();
         bench.phone.set_admin_password("s3cret");
-        let (installed, stages, image, recovered) =
-            install_through(&bench, &Login::Password("s3cret".into()), false).await;
+        let (installed, stages, image, recovered) = install_through(
+            &bench,
+            &Login::Password("s3cret".into()),
+            ("VVX 400", "3111-46157-002"),
+            "VVX400",
+            false,
+        )
+        .await;
         assert_eq!(installed.unwrap(), "3.4.0");
         assert_eq!(recovered.uploads(), [image.data]);
         let requests = bench.phone.requests();
@@ -1424,9 +1497,99 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn hands_force_to_the_program_with_a_package_for_the_vvx_410() {
+    async fn serves_every_vvx_the_image_of_its_stock_software() {
         let bench = Bench::new().await.unwrap();
-        let (installed, ..) = install_through(&bench, &Login::Default, true).await;
+        let device = bench.phone.device();
+        for (shown, part, model, stock) in MODELS {
+            // The login names the VVX.
+            bench.phone.set_product(shown, part, "5.9.8.5760", false);
+            let CredentialCheck::Works(found) = check(&bench, &device, &Login::Default).await
+            else {
+                panic!("{shown}")
+            };
+            assert_eq!(
+                (found.model.as_str(), found.blocked),
+                (model, None),
+                "{shown}"
+            );
+
+            // The stock updater of that image runs the command on it, and
+            // the updater of another image does not.
+            let image = crate::vvx_install::build(stock);
+            assert!(mock_vvx::updater_runs(&image, "id", part), "{shown}");
+            for other in crate::vvx_install::STOCK
+                .iter()
+                .filter(|other| *other != stock)
+            {
+                let other = crate::vvx_install::build(other);
+                assert!(!mock_vvx::updater_runs(&other, "id", part), "{shown}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn serves_the_image_of_the_phone_s_stock_software() {
+        // The image goes by the phone's part number, also when the package
+        // is for a phone of another stock software image.
+        let stock = stock_of(&Facts {
+            model: "VVX 401".into(),
+            part_number: "3111-48400-001".into(),
+            mac: String::new(),
+            version: "5.9.8.5760".into(),
+        })
+        .unwrap();
+        assert_eq!(*stock, crate::vvx_install::VVX_301);
+        let session = crate::vvx_migrate::Session::start(
+            "127.0.0.1".parse().unwrap(),
+            *stock,
+            "VVX401",
+            true,
+            crate::migrate::Inputs {
+                program: vec![9; 1500].into(),
+                loader: "loader".into(),
+                recovery: "recovery".into(),
+            },
+            None,
+            Duration::from_secs(2),
+        )
+        .await
+        .unwrap();
+        // The stock software asks for the upgrade under the phone's part
+        // number.
+        let url = format!("{}3111-48400-001.updater.ld", session.url());
+        let served = reqwest::Client::new().get(&url).send().await.unwrap();
+        assert_eq!(
+            served.bytes().await.unwrap(),
+            crate::vvx_install::build(stock)
+        );
+    }
+
+    #[tokio::test]
+    async fn hands_force_to_the_program_with_a_package_for_another_model() {
+        // Another model of the same stock software image.
+        let bench = Bench::new().await.unwrap();
+        let (installed, ..) = install_through(
+            &bench,
+            &Login::Default,
+            ("VVX 400", "3111-46157-002"),
+            "VVX410",
+            true,
+        )
+        .await;
+        assert_eq!(installed.unwrap(), "3.4.0");
+        assert_eq!(migrations(&bench).len(), 1);
+
+        // Another stock software image: the phone still gets the image of
+        // its stock software.
+        let bench = Bench::new().await.unwrap();
+        let (installed, ..) = install_through(
+            &bench,
+            &Login::Default,
+            ("VVX 400", "3111-46157-002"),
+            "VVX401",
+            true,
+        )
+        .await;
         assert_eq!(installed.unwrap(), "3.4.0");
         assert_eq!(migrations(&bench).len(), 1);
 
@@ -1437,7 +1600,7 @@ mod tests {
                 &Login::Default,
                 &Image {
                     model: Model::find("VVX410").unwrap(),
-                    ..image()
+                    ..image("VVX400")
                 },
                 false,
                 CancellationToken::new(),
@@ -1496,7 +1659,7 @@ mod tests {
             assert_eq!(hint.as_deref(), Some(POWER_CYCLE));
             bench.phone.power_cycle();
         };
-        let image = image();
+        let image = image("VVX400");
         let (run, ()) = tokio::join!(
             bench.install(
                 &Login::Default,
@@ -1549,7 +1712,7 @@ mod tests {
         let run = bench
             .install(
                 &Login::Default,
-                &image(),
+                &image("VVX400"),
                 false,
                 CancellationToken::new(),
                 progress(&Stages::default()),
@@ -1595,7 +1758,7 @@ mod tests {
         let run = bench
             .install(
                 &Login::Default,
-                &image(),
+                &image("VVX400"),
                 false,
                 CancellationToken::new(),
                 progress(&stages),
@@ -1642,7 +1805,7 @@ mod tests {
             .await;
             cancel.cancel();
         };
-        let image = image();
+        let image = image("VVX400");
         let (run, ()) = tokio::join!(
             bench.install(
                 &Login::Default,

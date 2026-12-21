@@ -3,42 +3,134 @@
 //! the updater's signature parser, so that the updater runs the command the
 //! installer keeps in the phone's device configuration instead of going on
 //! to install the image.  The image holds no command, so one image serves
-//! every installation, and the stock application, which reads the image's
-//! headers before the phone restarts into the updater, takes it for a
-//! software upgrade.
+//! every installation on a stock software image, and the stock application,
+//! which reads the image's headers before the phone restarts into the
+//! updater, takes it for a software upgrade.
 
-/// Where the updater's copy of the device configuration keeps the command:
-/// the CPE Username of the web interface, `devCfg.tr069.cpeUsername`.
-pub const COMMAND_AT: u32 = 0x11_a038 + 0x15_f3;
+/// A stock software image, which several VVX models share: what the install
+/// image takes from the image's updater, and the stock image's metadata,
+/// which the updater checks the install image's headers against.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stock {
+    /// Where the updater's copy of the device configuration keeps the
+    /// command: the CPE Username of the web interface,
+    /// `devCfg.tr069.cpeUsername`.
+    pub command_at: u32,
+    /// In the updater: the code that moves `r4` into `r0` and returns.
+    pub to_argument: u32,
+    /// In the updater: `system`.
+    pub system: u32,
+    /// The stock container's metadata, up to its checksum.
+    pub container: &'static str,
+    /// The stock Application's metadata, up to its checksum.
+    pub application: &'static str,
+}
+
+/// The stock software image of the VVX 300, 310, 400, and 410.
+pub const VVX_300: Stock = Stock {
+    command_at: 0x11_a038 + 0x15_f3,
+    to_argument: 0x0001_3ec4,
+    system: 0x0000_fdf0,
+    container: "AppType=1;Config=11;Cpu=2048;Dsp=2048;Flash=524288;Gpio2=192;Iter=A;\
+                Key=100663296;Lcd=402653184;NandEcc=8;PhoneType2=1920;Phy=49152;Region=14;\
+                SigKey=152;TargetFlash=64;",
+    application: "Iter=A;BuildID=5760;AppType=1;Config=15;Cpu=2048;Dsp=2048;Flash=524288;\
+                  Gpio2=192;Key=100663296;Lcd=402653184;NandEcc=8;PhoneType2=1920;\
+                  Phy=49152;Region=14;TargetFlash=64;",
+};
+
+/// The stock software image of the VVX 301, 311, 401, and 411.
+pub const VVX_301: Stock = Stock {
+    command_at: 0x12_6920 + 0x19_fb,
+    to_argument: 0x0001_40a0,
+    system: 0x0000_ff04,
+    container: "AppType=1;Config=11;Cpu=2048;Dsp=8192;Flash=524288;Gpio2=196608;Iter=A;\
+                Key=100663296;Lcd=402653184;NandEcc=8;PhoneType2=491520;Phy=49152;\
+                Region=14;SigKey=152;TargetFlash=64;",
+    application: "Iter=A;BuildID=5760;AppType=1;Config=15;Cpu=2048;Dsp=8192;Flash=524288;\
+                  Gpio2=196608;Key=100663296;Lcd=402653184;NandEcc=8;PhoneType2=491520;\
+                  Phy=49152;Region=14;TargetFlash=64;",
+};
+
+/// The stock software image of the VVX 500 and 600.
+pub const VVX_500: Stock = Stock {
+    command_at: 0x16_b5c8 + 0x19_fb,
+    to_argument: 0x0001_3cb0,
+    system: 0x0000_ff2c,
+    container: "AppType=1;Config=11;Cpu=2048;Dsp=1024;Flash=524288;Gpio2=296;Iter=A;\
+                Key=8388608;Lcd=2437939200;Lcd2=2;NandEcc=8;PhoneType2=5;Phy=16384;\
+                Region=14;SigKey=152;TargetFlash=64;",
+    application: "Iter=A;BuildID=5760;AppType=1;Config=15;Cpu=2048;Dsp=1024;Flash=524288;\
+                  Gpio2=296;Key=8388608;Lcd2=2;Lcd=2437939200;NandEcc=8;PhoneType2=5;\
+                  Phy=16384;Region=14;TargetFlash=64;",
+};
+
+/// The stock software image of the VVX 250, 350, and 450.
+pub const VVX_250: Stock = Stock {
+    command_at: 0x12_69d0 + 0x19_fb,
+    to_argument: 0x0001_3ea8,
+    system: 0x0001_0030,
+    container: "AppType=1;Config=11;Cpu=2048;Dsp=8192;Flash=524288;Gpio2=264241152;\
+                Iter=A;Key=2248146944;Key2=1;Lcd=268435456;Lcd2=48;NandEcc=8;\
+                PhoneType2=125829120;Phy=4210688;Region=14;SigKey=152;TargetFlash=64;",
+    application: "Iter=A;BuildID=5760;AppType=1;Config=15;Cpu=2048;Dsp=8192;Flash=524288;\
+                  Gpio2=264241152;Key2=1;Key=2248146944;Lcd2=48;Lcd=268435456;NandEcc=8;\
+                  PhoneType2=125829120;Phy=4210688;Region=14;TargetFlash=64;",
+};
+
+/// The stock software image of the VVX 101.
+pub const VVX_101: Stock = Stock {
+    command_at: 0x10_fde0 + 0x14_8b,
+    to_argument: 0x0001_3428,
+    system: 0x0000_fd30,
+    container: "AppType=1;Config=11;Cpu=2048;Dsp=2048;Flash=262144;Gpio2=16384;Iter=A;\
+                Key=134217728;Lcd=1073741824;NandEcc=8;PhoneType2=8192;Phy=2097152;\
+                Region=14;SigKey=152;TargetFlash=32;",
+    application: "Iter=A;BuildID=5760;AppType=1;Config=15;Cpu=2048;Dsp=2048;Flash=262144;\
+                  Gpio2=16384;Key=134217728;Lcd=1073741824;NandEcc=8;PhoneType2=8192;\
+                  Phy=2097152;Region=14;TargetFlash=32;",
+};
+
+/// The stock software image of the VVX 150 and 201.
+pub const VVX_150: Stock = Stock {
+    command_at: 0x11_1aa8 + 0x15_f3,
+    to_argument: 0x0001_34a8,
+    system: 0x0000_fdac,
+    container: "AppType=1;Config=11;Cpu=2048;Dsp=2048;Flash=262144;Gpio2=2129920;Iter=A;\
+                Key=1207959552;Lcd=1073741824;NandEcc=8;PhoneType2=4210688;Phy=32768;\
+                Region=14;SigKey=152;TargetFlash=32;",
+    application: "Iter=A;BuildID=5760;AppType=1;Config=15;Cpu=2048;Dsp=2048;Flash=262144;\
+                  Gpio2=2129920;Key=1207959552;Lcd=1073741824;NandEcc=8;PhoneType2=4210688;\
+                  Phy=32768;Region=14;TargetFlash=32;",
+};
+
+/// Every stock software image of UC Software 5.9.8.
+#[cfg(test)]
+pub const STOCK: [Stock; 6] = [VVX_300, VVX_301, VVX_500, VVX_250, VVX_101, VVX_150];
 
 const FILL: u8 = b'A';
 /// The saved `r4` and the return address, each from the start of the
-/// parser's copy of the signatures.
+/// parser's copy of the signatures: the same in every updater.
 const SAVED_R4: usize = 0x2934 - 0x875;
 const SAVED_LR: usize = 0x2954 - 0x875;
-/// In the updater: the code that moves `r4` into `r0` and returns, and
-/// `system`.
-const MOVE_R4_TO_R0: u32 = 0x0001_3ec4;
-const SYSTEM: u32 = 0x0000_fdf0;
-/// The signatures the updater checks before the parser runs; the others
+/// The signatures every updater checks before the parser runs; the others
 /// reach the parser unchecked.
 const CHECKED: [usize; 3] = [3, 4, 7];
 /// A header's words, before its strings.
 const HEADER: usize = 0x24;
-
-const CONTAINER_META: &[u8] = b"AppType=1;Config=11;Cpu=2048;Dsp=2048;Flash=524288;Gpio2=192;\
-     Iter=A;Key=100663296;Lcd=402653184;NandEcc=8;PhoneType2=1920;Phy=49152;Region=14;SigKey=152;\
-     TargetFlash=64;";
-const ELEMENT_META: &[u8] = b"Iter=A;BuildID=5760;AppType=1;Config=15;Cpu=2048;Dsp=2048;\
-     Flash=524288;Gpio2=192;Key=100663296;Lcd=402653184;NandEcc=8;PhoneType2=1920;Phy=49152;\
-     Region=14;TargetFlash=64;";
 /// The metadata's `Checksum` placeholder, which [`padded`] fills in.
 const NO_CHECKSUM: &[u8] = b"Checksum=0x00000000;";
 
-/// The image that makes the updater run the command at `command_at`.
-pub fn build(command_at: u32) -> Vec<u8> {
+/// The image that makes the updater of stock software image `stock` run
+/// the command at its command address.
+pub fn build(stock: &Stock) -> Vec<u8> {
     let payload = [b"Open Desk Phone".as_slice(), &[0; 1024][..]].concat();
-    let metadata = [ELEMENT_META, NO_CHECKSUM, &signatures(&layout(command_at))].concat();
+    let metadata = [
+        stock.application.as_bytes(),
+        NO_CHECKSUM,
+        &signatures(&layout(stock)),
+    ]
+    .concat();
     let element_header = header(
         &payload,
         &padded(&[
@@ -65,7 +157,7 @@ pub fn build(command_at: u32) -> Vec<u8> {
         &element[..],
     ]
     .concat();
-    let metadata = [CONTAINER_META, NO_CHECKSUM].concat();
+    let metadata = [stock.container.as_bytes(), NO_CHECKSUM].concat();
     let mut image = header(
         &body,
         &padded(&[
@@ -84,16 +176,13 @@ pub fn build(command_at: u32) -> Vec<u8> {
 /// The stack from the parser's copy of the signatures on: filler, the
 /// command's address where the parser's `r4` is saved, and a return into
 /// the code that hands `r4` to `system`.
-fn layout(command_at: u32) -> Vec<u8> {
+fn layout(stock: &Stock) -> Vec<u8> {
     let mut layout = vec![FILL; SAVED_LR + 12];
-    layout[SAVED_R4..SAVED_R4 + 4].copy_from_slice(&command_at.to_le_bytes());
-    for (at, word) in [(SAVED_LR, MOVE_R4_TO_R0), (SAVED_LR + 8, SYSTEM)] {
+    layout[SAVED_R4..SAVED_R4 + 4].copy_from_slice(&stock.command_at.to_le_bytes());
+    for (at, word) in [(SAVED_LR, stock.to_argument), (SAVED_LR + 8, stock.system)] {
         layout[at..at + 4].copy_from_slice(&word.to_le_bytes());
     }
-    debug_assert!(
-        layout.ends_with(&[0, 0]),
-        "the layout ends in system's NULs"
-    );
+    debug_assert!(layout.last() == Some(&0), "the layout ends in system's NUL");
     layout
 }
 
@@ -207,7 +296,8 @@ mod tests {
         .unwrap();
         // The updater sums the strings as if the checksum's digits were
         // zeros, and leaves out the value.
-        let zeroed = [&strings[..digits], &[b'0'; 8][..], &strings[digits + 8..]].concat();
+        let mut zeroed = strings.to_vec();
+        zeroed[digits..digits + 8].fill(b'0');
         assert_eq!(
             stated,
             byte_sum(&zeroed).wrapping_sub(byte_sum(b"0x00000000"))
@@ -216,60 +306,96 @@ mod tests {
 
     #[test]
     fn the_signatures_leave_the_chain_on_the_stack() {
-        let layout = layout(COMMAND_AT);
-        let signatures = signatures(&layout);
-        // The parser reads the values in the order of their keys, copies
-        // each over the last, and ends each with a NUL.
-        let mut stack = vec![0xff; layout.len() + 1];
-        let mut keys = Vec::new();
-        for (n, value) in (0..32).filter_map(|n| {
-            let key = format!("Sig_{n}=").into_bytes();
-            let at = signatures
-                .windows(key.len())
-                .position(|window| window == key)?;
-            let end = signatures[at + key.len()..]
-                .iter()
-                .position(|&b| b == b';')?;
-            Some((n, signatures[at + key.len()..at + key.len() + end].to_vec()))
-        }) {
-            assert!(
-                !value.contains(&0) && !value.contains(&b';'),
-                "Sig_{n} holds a byte the parser stops at"
+        for stock in &STOCK {
+            let layout = layout(stock);
+            let signatures = signatures(&layout);
+            // The parser reads the values in the order of their keys, copies
+            // each over the last, and ends each with a NUL.
+            let mut stack = vec![0xff; layout.len() + 1];
+            let mut keys = Vec::new();
+            for n in 0..32 {
+                let key = format!("Sig_{n}=").into_bytes();
+                let Some(at) = signatures
+                    .windows(key.len())
+                    .position(|window| window == key)
+                else {
+                    continue;
+                };
+                let end = signatures[at + key.len()..]
+                    .iter()
+                    .position(|&b| b == b';')
+                    .unwrap();
+                let value = &signatures[at + key.len()..at + key.len() + end];
+                assert!(
+                    !value.contains(&0) && !value.contains(&b';'),
+                    "Sig_{n} holds a byte the parser stops at"
+                );
+                stack[..value.len()].copy_from_slice(value);
+                stack[value.len()] = 0;
+                keys.push(n);
+            }
+            // The layout holds four NULs: the top byte of each address, and
+            // one more byte of `system`: the third, or for the VVX 250, 350,
+            // and 450's, the second.
+            assert_eq!(layout.iter().filter(|&&b| b == 0).count(), 4);
+            assert_eq!(keys, [0, 1, 2, 5]);
+            assert!(signatures.ends_with(format!("SigMax={};", keys.last().unwrap()).as_bytes()));
+            assert_eq!(stack[..layout.len()], layout[..]);
+            assert!(stack[layout.len()..].iter().all(|&b| b == 0xff));
+            assert_eq!(
+                &stack[SAVED_R4..SAVED_R4 + 4],
+                &stock.command_at.to_le_bytes()
             );
-            stack[..value.len()].copy_from_slice(&value);
-            stack[value.len()] = 0;
-            keys.push(n);
+            assert_eq!(
+                &stack[SAVED_LR..SAVED_LR + 4],
+                &stock.to_argument.to_le_bytes()
+            );
+            assert_eq!(
+                &stack[SAVED_LR + 8..SAVED_LR + 12],
+                &stock.system.to_le_bytes()
+            );
         }
-        assert_eq!(keys, [0, 1, 2, 5]);
-        assert!(signatures.ends_with(b"SigMax=5;"));
-        assert_eq!(stack[..layout.len()], layout[..]);
-        assert!(stack[layout.len()..].iter().all(|&b| b == 0xff));
-        assert_eq!(&stack[SAVED_R4..SAVED_R4 + 4], &COMMAND_AT.to_le_bytes());
-        assert_eq!(&stack[SAVED_LR..SAVED_LR + 4], &MOVE_R4_TO_R0.to_le_bytes());
-        assert_eq!(&stack[SAVED_LR + 8..SAVED_LR + 12], &SYSTEM.to_le_bytes());
     }
 
     #[test]
     fn the_image_is_a_container_around_the_element() {
-        let image = build(COMMAND_AT);
-        let (container, body) = image.split_at(word(&image[8..]) as usize);
-        checked(container);
-        assert_eq!(word(&container[4..]) as usize, body.len());
-        assert_eq!(word(&container[24..]), byte_sum(body));
+        for stock in &STOCK {
+            let image = build(stock);
+            let (container, body) = image.split_at(word(&image[8..]) as usize);
+            checked(container);
+            assert_eq!(word(&container[4..]) as usize, body.len());
+            assert_eq!(word(&container[24..]), byte_sum(body));
 
-        let element_at = word(body) as usize;
-        let hlen = word(&body[4..]) as usize;
-        let element = &body[element_at..];
-        assert_eq!(element_at, 12 + hlen);
-        checked(&element[..hlen]);
-        assert_eq!(&body[12..12 + hlen], &element[..hlen]);
-        let payload = &element[hlen..];
-        assert_eq!(word(&element[4..]) as usize, payload.len());
-        assert_eq!(word(&element[24..]), byte_sum(payload));
-        assert_eq!(payload.len(), b"Open Desk Phone".len() + 1024);
-        assert!(payload.starts_with(b"Open Desk Phone"));
-        // An Application that differs from the phone's, which the updater
-        // takes for a new one.
-        assert!(element[HEADER..].starts_with(b"Application\0"));
+            let element_at = word(body) as usize;
+            let hlen = word(&body[4..]) as usize;
+            let element = &body[element_at..];
+            assert_eq!(element_at, 12 + hlen);
+            checked(&element[..hlen]);
+            assert_eq!(&body[12..12 + hlen], &element[..hlen]);
+            let payload = &element[hlen..];
+            assert_eq!(word(&element[4..]) as usize, payload.len());
+            assert_eq!(word(&element[24..]), byte_sum(payload));
+            assert_eq!(payload.len(), b"Open Desk Phone".len() + 1024);
+            assert!(payload.starts_with(b"Open Desk Phone"));
+            // The stock Application's metadata, then its checksum and the
+            // signatures.
+            assert!(element[HEADER..].starts_with(b"Application\0"));
+            let metadata = [stock.application.as_bytes(), b"Checksum=0x"].concat();
+            assert!(
+                element[HEADER..]
+                    .windows(metadata.len())
+                    .any(|w| w == metadata)
+            );
+            let metadata = stock.container.as_bytes();
+            assert!(
+                container[HEADER..]
+                    .windows(metadata.len())
+                    .any(|w| w == metadata)
+            );
+            // The stock images' metadata differ, and so do the images.
+            for other in STOCK.iter().filter(|other| other != &stock) {
+                assert_ne!(image, build(other));
+            }
+        }
     }
 }
