@@ -1,0 +1,19 @@
+[package]
+name = "odp-vvx-boot"
+description = "Open Desk Phone: the Polycom VVX series' flash layout, boot images, hardware descriptor, and stock formats, shared by the loader, the updater, the migration, and the image tool (no_std)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[features]
+# `bootblock::element`, `bootblock::boot_image`, and `sim`.
+std = ["odp-boot-slots/std", "dep:object"]
+
+[dependencies]
+object = { version = "0.41", default-features = false, features = ["read_core", "elf", "std"], optional = true }
+odp-boot-slots = { path = "../slots" }
+
+[dev-dependencies]
+object = { version = "0.41", default-features = false, features = ["read_core", "elf", "std"] }
