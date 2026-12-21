@@ -4505,6 +4505,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "opendeskphone-vvx-recovery"
+version = "3.4.4"
+dependencies = [
+ "log",
+ "odp-vvx-boot",
+ "opendeskphone-hal",
+ "opendeskphone-net",
+ "opendeskphone-slot-recovery",
+ "opendeskphone-state",
+ "opendeskphone-update",
+ "semver",
+]
+
+[[package]]
 name = "opendeskphone-web"
 version = "3.4.4"
 dependencies = [
