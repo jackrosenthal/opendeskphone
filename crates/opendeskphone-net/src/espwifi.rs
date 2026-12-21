@@ -834,14 +834,19 @@ fn describe(b: &Build) -> String {
     format!("{} ({id})", b.version())
 }
 
-/// Whether the phone has a call, which an update of the adapter's firmware
-/// waits for the end of.
+/// Whether the phone has a call.
 static IN_CALL: LazyLock<watch::Sender<bool>> = LazyLock::new(|| watch::channel(false).0);
 
 /// The phone has a call, or has none any more.  An update of the Wi-Fi
-/// adapter's firmware does not start during a call.
+/// adapter's firmware does not start during a call, and neither does a
+/// move to a voice VLAN heard after LLDP-MED discovery.
 pub fn set_in_call(in_call: bool) {
     IN_CALL.send_replace(in_call);
+}
+
+/// Follows [`set_in_call`].
+pub(crate) fn in_call() -> watch::Receiver<bool> {
+    IN_CALL.subscribe()
 }
 
 /// The updates of one adapter.

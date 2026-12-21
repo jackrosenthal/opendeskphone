@@ -31,7 +31,7 @@ use crate::state::{
 };
 use crate::sys::MacAddr;
 use crate::wifi::{self, Station};
-use crate::{dhcp4, dhcp6, eapol, ipv4ll, mdns, sntp, topology};
+use crate::{dhcp4, dhcp6, eapol, espwifi, ipv4ll, mdns, sntp, topology};
 
 const IFA_F_TENTATIVE: u32 = 0x40;
 const IFA_F_DEPRECATED: u32 = 0x20;
@@ -55,7 +55,8 @@ enum Next {
     Reconfigure(Box<NetConfig>),
     /// The LAN port has been without link for the Ethernet grace period.
     Wifi,
-    /// Wi-Fi cannot carry on: bring Ethernet up now.
+    /// Bring Ethernet up now: Wi-Fi cannot carry on, or a voice VLAN was
+    /// heard after the session settled without one.
     Ethernet,
     /// Ethernet, readied beside Wi-Fi, has taken the uplink.
     Switch(Box<Session>),
@@ -93,6 +94,7 @@ impl NetManager {
             live_ntp: false,
             wifi: None,
             standby: false,
+            heard: None,
         };
         let task = tokio::spawn(runner.run());
         Ok(Self {
@@ -271,6 +273,8 @@ struct Session {
     voice_vid: Option<u16>,
     /// The LLDP-MED policy the markings came from, if any.
     voice_policy: Option<lldp::VoicePolicy>,
+    /// A voice VLAN heard after discovery waits for the end of a call.
+    late_vlan_deferred: bool,
     /// On Ethernet: when to turn to Wi-Fi, while the LAN port has no link.
     wifi_due: Option<Instant>,
     /// Present when the address configuration turns on link-local
@@ -330,6 +334,7 @@ impl Standby {
             live_ntp: false,
             wifi: None,
             standby: true,
+            heard: None,
         };
         let task = tokio::spawn(runner.ready_ethernet(tx));
         Ok(Self {
@@ -356,6 +361,9 @@ struct Runner {
     wifi: Option<Station>,
     /// This runner readies Ethernet for [`Standby`].
     standby: bool,
+    /// LLDP neighbors whose voice policy arrived after LLDP-MED discovery
+    /// ended; the next bring-up takes the policy from them.
+    heard: Option<Vec<lldp::Neighbor>>,
 }
 
 impl Runner {
@@ -567,6 +575,7 @@ impl Runner {
     async fn bring_up(&mut self) -> Result<Session, Next> {
         let cfg = self.cfg.clone();
         let names = cfg.ifaces.clone();
+        let heard = self.heard.take();
         self.update(|s| {
             *s = NetState {
                 phase: Phase::WaitingForInterfaces,
@@ -757,14 +766,17 @@ impl Runner {
         if let (VlanDiscovery::Lldp, Some(a)) = (cfg.vlan, agent.as_mut()) {
             self.update(|s| s.phase = Phase::LldpDiscovery);
             // Stock: five seconds of listening, then up to ten one-second
-            // rounds of fast transmission, soliciting on the odd ones.
-            let mut found = tokio::select! {
-                f = a.wait_for_med_policy(cfg.lldp_wait) => f,
-                c = self.cmd.recv() => match self.interrupt(c) {
-                    Some(next) => return Err(next),
-                    None => lldp::have_med_policy(&a.neighbors.borrow()),
-                },
-            };
+            // rounds of fast transmission, soliciting on the odd ones.  A
+            // switch that has already heard this phone sends its policy
+            // again only at its next transmission, which both could miss.
+            let mut found = heard.is_some()
+                || tokio::select! {
+                    f = a.wait_for_med_policy(cfg.lldp_wait) => f,
+                    c = self.cmd.recv() => match self.interrupt(c) {
+                        Some(next) => return Err(next),
+                        None => lldp::have_med_policy(&a.neighbors.borrow()),
+                    },
+                };
             if !found {
                 log::info!("net: no LLDP-MED policy heard; starting active discovery");
                 a.fast_tx(true).await;
@@ -781,7 +793,7 @@ impl Runner {
                 a.fast_tx(false).await;
                 found = found || lldp::have_med_policy(&a.neighbors.borrow());
             }
-            let neighbors = a.neighbors.borrow().clone();
+            let neighbors = heard.unwrap_or_else(|| a.neighbors.borrow().clone());
             if found {
                 if let Some(policy) = lldp::select_voice_policy(&neighbors) {
                     qos = effective_qos(&cfg, Some(&policy));
@@ -919,6 +931,7 @@ impl Runner {
             logoff: None,
             voice_vid,
             voice_policy,
+            late_vlan_deferred: false,
             wifi_due: if lan_link { None } else { wifi_due },
             wifi: None,
             link_local: None,
@@ -1547,6 +1560,38 @@ impl Runner {
         }
     }
 
+    /// Bring Ethernet up again on a voice VLAN that LLDP-MED gave after
+    /// discovery settled without one, unless the phone has a call.  The
+    /// policy is read anew each time, so the move follows the switch's
+    /// latest one.
+    fn late_vlan(&mut self, s: &mut Session, in_call: bool) -> Option<Next> {
+        let undecided = matches!(self.cfg.vlan, VlanDiscovery::Lldp)
+            && s.voice_policy.is_none()
+            && s.wifi.is_none();
+        let a = s.lldp.as_ref().filter(|_| undecided)?;
+        let Some(vid) = lldp::select_voice_policy(&a.neighbors.borrow())
+            .map(|p| p.vlan_id)
+            .filter(|v| (1..=4094).contains(v))
+        else {
+            s.late_vlan_deferred = false;
+            return None;
+        };
+        if in_call {
+            if !s.late_vlan_deferred {
+                s.late_vlan_deferred = true;
+                log::info!(
+                    "net: LLDP-MED voice VLAN {vid} heard after discovery ended; moving to it waits until the phone has no call"
+                );
+            }
+            return None;
+        }
+        log::info!(
+            "net: LLDP-MED voice VLAN {vid} heard after discovery ended; bringing the network up again on it"
+        );
+        self.heard = Some(a.neighbors.borrow().clone());
+        Some(Next::Ethernet)
+    }
+
     /// The steady state: react to the kernel, the DHCP clients, LLDP, the
     /// clock, and commands, until told to stop or reconfigure.
     async fn serve(&mut self, s: &mut Session) -> Next {
@@ -1578,11 +1623,15 @@ impl Runner {
             s.wifi_due = None;
             Self::arm_link_local(s);
         }
+        let mut in_call = espwifi::in_call();
         loop {
             if self.live_pending {
                 if let Some(next) = self.apply_live(s).await {
                     return next;
                 }
+            }
+            if let Some(next) = self.late_vlan(s, *in_call.borrow_and_update()) {
+                return next;
             }
             let sntp_wake = async {
                 match s.sntp_due {
@@ -1715,6 +1764,7 @@ impl Runner {
                         s.lldp = None;
                     }
                 }
+                _ = in_call.changed() => {}
                 _ = sntp_wake => {
                     s.sntp_running = true;
                     let h = {
@@ -2067,6 +2117,7 @@ impl Runner {
             logoff: None,
             voice_vid: None,
             voice_policy: None,
+            late_vlan_deferred: false,
             wifi_due: None,
             wifi: Some(WifiSession {
                 address_due: None,

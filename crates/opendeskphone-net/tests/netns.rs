@@ -1132,6 +1132,70 @@ async fn manager_end_to_end() {
     );
     println!("netns: manual VLAN with the PC port disabled ok");
 
+    // --- A voice VLAN heard after LLDP-MED discovery ----------------------
+    // The link, and with it the switch's policy, comes only after the
+    // carrier wait, the passive window, and the ten active rounds.
+    nl.set_up(sw, false).await.unwrap();
+    wait_for(&mgr, "link down", Duration::from_secs(3), |s| !s.lan.link).await;
+    let mut late = test_config();
+    late.vlan = VlanDiscovery::Lldp;
+    late.link_wait = Duration::from_secs(1);
+    late.lldp_wait = Duration::from_secs(1);
+    mgr.reconfigure(late.clone()).await;
+    sleep(late.link_wait + late.lldp_wait + Duration::from_secs(12)).await;
+    nl.set_up(sw, true).await.unwrap();
+    nl.set_up(sw100, true).await.unwrap();
+    let st = wait_for(
+        &mgr,
+        "a lease on the voice VLAN after a late link",
+        Duration::from_secs(15),
+        |s| s.phase == Phase::Up && s.vlan_id == Some(100) && s.ipv4.is_some(),
+    )
+    .await;
+    assert_eq!(
+        (st.interface.as_str(), st.vlan_source),
+        ("br0.100", Some(VlanSource::Lldp))
+    );
+    println!("netns: voice VLAN heard after discovery ok");
+
+    // --- The same during a call: the move waits for the call's end -------
+    nl.set_up(sw, false).await.unwrap();
+    wait_for(&mgr, "link down", Duration::from_secs(3), |s| !s.lan.link).await;
+    let mut busy = late.clone();
+    busy.lldp_wait = Duration::from_secs(2);
+    mgr.reconfigure(busy.clone()).await;
+    sleep(busy.link_wait + busy.lldp_wait + Duration::from_secs(12)).await;
+    opendeskphone_net::set_in_call(true);
+    nl.set_up(sw, true).await.unwrap();
+    nl.set_up(sw100, true).await.unwrap();
+    wait_for(
+        &mgr,
+        "the switch's policy during the call",
+        Duration::from_secs(10),
+        |s| s.lldp_neighbors.iter().any(|n| !n.policies.is_empty()),
+    )
+    .await;
+    holds(
+        &mgr,
+        "the untagged network during the call",
+        Duration::from_secs(3),
+        |s| s.vlan_id.is_none(),
+    )
+    .await;
+    opendeskphone_net::set_in_call(false);
+    let st = wait_for(
+        &mgr,
+        "a lease on the voice VLAN after the call",
+        Duration::from_secs(15),
+        |s| s.phase == Phase::Up && s.vlan_id == Some(100) && s.ipv4.is_some(),
+    )
+    .await;
+    assert_eq!(
+        (st.interface.as_str(), st.vlan_source),
+        ("br0.100", Some(VlanSource::Lldp))
+    );
+    println!("netns: voice VLAN heard during a call, moved to after the call ok");
+
     // --- Shutdown releases the lease and removes what was set up ----------
     mgr.shutdown().await;
     sleep(Duration::from_millis(200)).await;

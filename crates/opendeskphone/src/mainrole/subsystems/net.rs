@@ -272,8 +272,8 @@ pub fn start_with_fallback(
     handle
 }
 
-/// Tell the network whether the phone has a call, which an update of the
-/// Wi-Fi adapter's firmware waits for the end of.
+/// Tell the network whether the phone has a call, whose end an update of
+/// the Wi-Fi adapter's firmware and a move to a late voice VLAN wait for.
 async fn follow_calls(ctx: Context) {
     let sub = ctx.store.subscribe(Topic::Calls);
     loop {
