@@ -1,0 +1,53 @@
+diff --git a/Documentation/devicetree/bindings/vendor-prefixes.yaml b/Documentation/devicetree/bindings/vendor-prefixes.yaml
+index 63e89b2032ea32da05381d179f04c8b7baa90200..62b57088644c1ab3dbeab3fa6489d778351c6986 100644
+--- a/Documentation/devicetree/bindings/vendor-prefixes.yaml
++++ b/Documentation/devicetree/bindings/vendor-prefixes.yaml
+@@ -1817,6 +1817,8 @@ patternProperties:
+     description: Ufi Space Co., Ltd.
+   "^ugoos,.*":
+     description: Ugoos Industrial Co., Ltd.
++  "^ultrachip,.*":
++    description: UltraChip Inc.
+   "^ultrapower,.*":
+     description: Beijing Ultrapower Software Co., Ltd.
+   "^uni-t,.*":
+diff --git a/drivers/gpu/drm/tiny/Kconfig b/drivers/gpu/drm/tiny/Kconfig
+index 3caff63e8ffdc96b910e4fc19b31f5cf7a65dd2e..c034ab16119d61461a65cfcaa795fa768b341c5e 100644
+--- a/drivers/gpu/drm/tiny/Kconfig
++++ b/drivers/gpu/drm/tiny/Kconfig
+@@ -98,6 +98,23 @@ config DRM_PIXPAPER
+ 
+ 	  If M is selected, the module will be built as pixpaper.ko.
+ 
++config DRM_UC1698
++	tristate "DRM support for the UltraChip UC1698"
++	depends on DRM && OF && GPIOLIB
++	depends on LCD_CLASS_DEVICE
++	depends on BCMRING_PIF || !BCMRING_PIF
++	select BACKLIGHT_CLASS_DEVICE
++	select DRM_CLIENT_SELECTION
++	select DRM_GEM_SHMEM_HELPER
++	select DRM_KMS_HELPER
++	help
++	  DRM driver for the UltraChip UC1698 on an 8080 8-bit bus driven by
++	  GPIOs or by the BCMRING parallel interface, with the 208x104
++	  grayscale glass of the Polycom VVX 300, 301, 310, and 311 desk
++	  phones.
++
++	  If M is selected the module will be called uc1698.
++
+ config TINYDRM_HX8357D
+ 	tristate "DRM support for HX8357D display panels"
+ 	depends on DRM && SPI
+diff --git a/drivers/gpu/drm/tiny/Makefile b/drivers/gpu/drm/tiny/Makefile
+index 08b4617441165d539ce340ad3e4c6c28de1104a0..e27c00c853778aaa22fcc53d01de6ecd3ae282a2 100644
+--- a/drivers/gpu/drm/tiny/Makefile
++++ b/drivers/gpu/drm/tiny/Makefile
+@@ -7,6 +7,7 @@ obj-$(CONFIG_DRM_CIRRUS_QEMU)		+= cirrus-qemu.o
+ obj-$(CONFIG_DRM_GM12U320)		+= gm12u320.o
+ obj-$(CONFIG_DRM_PANEL_MIPI_DBI)	+= panel-mipi-dbi.o
+ obj-$(CONFIG_DRM_PIXPAPER)              += pixpaper.o
++obj-$(CONFIG_DRM_UC1698)		+= uc1698.o
+ obj-$(CONFIG_TINYDRM_HX8357D)		+= hx8357d.o
+ obj-$(CONFIG_TINYDRM_ILI9163)		+= ili9163.o
+ obj-$(CONFIG_TINYDRM_ILI9225)		+= ili9225.o
