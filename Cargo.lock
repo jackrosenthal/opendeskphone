@@ -4177,6 +4177,7 @@ dependencies = [
  "opendeskphone-state",
  "portable-atomic",
  "rustix",
+ "tempfile",
 ]
 
 [[package]]

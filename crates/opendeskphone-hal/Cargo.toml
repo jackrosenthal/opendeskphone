@@ -24,3 +24,4 @@ rustix = { version = "1", features = ["mount"] }
 [dev-dependencies]
 # The command lines of the examples.
 clap = { version = "4", features = ["derive"] }
+tempfile = "3"

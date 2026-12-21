@@ -10,7 +10,11 @@ use std::path::{Path, PathBuf};
 const SIDE_BACKLIGHT: &str = "digium-dss";
 
 fn class_entries(class: &str) -> Vec<PathBuf> {
-    let mut v: Vec<PathBuf> = std::fs::read_dir(Path::new("/sys/class").join(class))
+    dir_entries(&Path::new("/sys/class").join(class))
+}
+
+fn dir_entries(dir: &Path) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = std::fs::read_dir(dir)
         .map(|d| d.filter_map(|e| e.ok()).map(|e| e.path()).collect())
         .unwrap_or_default();
     v.sort();
@@ -239,8 +243,13 @@ pub struct SysLamps {
 
 impl SysLamps {
     pub fn open() -> Result<SysLamps> {
+        Self::open_in(Path::new("/sys/class/leds"))
+    }
+
+    /// The lamps of the LED class devices in `leds`.
+    fn open_in(leds: &Path) -> Result<SysLamps> {
         let mut lamps: Vec<SysLamp> = Vec::new();
-        for dir in class_entries("leds") {
+        for dir in dir_entries(leds) {
             let Some((lamp, led)) = parse_led_name(file_name(&dir)) else {
                 continue;
             };
@@ -390,5 +399,41 @@ mod tests {
         assert_eq!(parse_led_name("mmc0::"), None);
         assert_eq!(parse_led_name("blue:line-0"), None);
         assert_eq!(parse_led_name("green:line"), None);
+    }
+
+    /// The VVX's LEDs: indicators without a color in their names, and a red
+    /// and a green LED for each line key, both lit for amber.
+    #[test]
+    fn vvx_lamps() {
+        let leds = tempfile::tempdir().unwrap();
+        let names = [
+            ":mail",
+            ":mute",
+            "red:line-10",
+            "green:line-10",
+            "red:line-11",
+            "green:line-11",
+        ];
+        for name in names {
+            std::fs::create_dir(leds.path().join(name)).unwrap();
+            std::fs::write(leds.path().join(name).join("brightness"), "").unwrap();
+        }
+        let shown = |name: &str| {
+            std::fs::read_to_string(leds.path().join(name).join("brightness")).unwrap()
+        };
+        let mut lamps = SysLamps::open_in(leds.path()).unwrap();
+        assert_eq!(
+            lamps.lamps(),
+            [Lamp::Line(10), Lamp::Line(11), Lamp::Message, Lamp::Mute]
+        );
+        lamps.set(Lamp::Line(10), LampColor::Green).unwrap();
+        lamps.set(Lamp::Line(11), LampColor::Amber).unwrap();
+        lamps.set(Lamp::Message, LampColor::Red).unwrap();
+        assert_eq!(shown("red:line-10"), "0");
+        assert_eq!(shown("green:line-10"), "255");
+        assert_eq!(shown("red:line-11"), "255");
+        assert_eq!(shown("green:line-11"), "255");
+        assert_eq!(shown(":mail"), "255");
+        assert_eq!(shown(":mute"), "");
     }
 }
