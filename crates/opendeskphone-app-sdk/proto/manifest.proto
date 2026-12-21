@@ -132,6 +132,8 @@ enum PhoneModel {
   PHONE_MODEL_VVX250 = 23;
   PHONE_MODEL_VVX350 = 24;
   PHONE_MODEL_VVX450 = 25;
+  PHONE_MODEL_VVX500 = 26;
+  PHONE_MODEL_VVX600 = 27;
 }
 
 // The phone's icons, in the order of the enum `icon` of the app interface

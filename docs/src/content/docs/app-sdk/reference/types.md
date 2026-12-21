@@ -51,27 +51,29 @@ pub struct Metrics {
 
 [`ui::get_metrics`](ui.md#get_metrics) returns, by skin:
 
-| Field | `SmallGray` (D40, D45, D50) | `SmallGray` (VVX 300 series) | `LargeGray` (D70) | `Color` (D60, D62, D65, VVX 450) | `Touch` (D80) |
-| --- | --- | --- | --- | --- | --- |
-| `width` | 240 | 208 | 320 | 480 | 800 |
-| `height` | 102 | 88 | 140 | 243 | 1160 |
-| `height` in full-screen mode | 120 | 104 | 160 | 272 | 1280 |
-| `line_height` | 15 | 12 | 17 | 25 | 44 |
-| `title_height` | 15 | 16 | 17 | 40 | 96 |
-| `title_offset` | 1 | 1 | 1 | 4 | 8 |
-| `row_height` | 15 | 12 | 17 | 32 | 96 |
-| `scroll_bar_width` | 4 | 4 | 4 | 8 | 12 |
-| `color` | `false` | `false` | `false` | `true` | `true` |
-| `keys` | `true` | `true` | `true` | `true` | `false` |
-| `back_width` | 0 | 0 | 0 | 0 | 96 |
+| Field | `SmallGray` (D40, D45, D50) | `SmallGray` (VVX 300 series) | `LargeGray` (D70) | `Color` (D60, D62, D65, VVX 450) | `SmallColor` (VVX 250, 350, and 400 series) | `SmallColor` (VVX 500) | `Color` (VVX 600) | `Touch` (D80) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `width` | 240 | 208 | 320 | 480 | 320 | 320 | 480 | 800 |
+| `height` | 102 | 88 | 140 | 243 | 216 | 200 | 236 | 1160 |
+| `height` in full-screen mode | 120 | 104 | 160 | 272 | 240 | 240 | 272 | 1280 |
+| `line_height` | 15 | 12 | 17 | 25 | 20 | 20 | 25 | 44 |
+| `title_height` | 15 | 16 | 17 | 40 | 30 | 44 | 48 | 96 |
+| `title_offset` | 1 | 1 | 1 | 4 | 3 | 3 | 4 | 8 |
+| `row_height` | 15 | 12 | 17 | 32 | 26 | 36 | 40 | 96 |
+| `scroll_bar_width` | 4 | 4 | 4 | 8 | 6 | 6 | 8 | 12 |
+| `color` | `false` | `false` | `false` | `true` | `true` | `true` | `true` | `true` |
+| `keys` | `true` | `true` | `true` | `true` | `true` | `false` | `false` | `false` |
+| `back_width` | 0 | 0 | 0 | 0 | 0 | 44 | 48 | 96 |
 
 `width` and `height` are the window's size.  `row_height` is the height of a list row.
 
 `Skin::Touch` is the touchscreen of a phone without physical buttons (the D80): an upright screen, about twice as many pixels to the inch as the color models have, with rows and buttons tall enough for a finger.
 
-`keys` tells whether the phone has keys: a dial pad, arrow keys, and keys below the display.  Where `keys` is `false`, no key press ever arrives from a key, so offer every action on the screen: in a list, as a softkey, or on a widget that takes touches ([`ui::claim_touch`](ui.md#claim_touch)).  Don't show hints such as "Press 5" there.
+The VVX 500 and 600 have touchscreens too, with the sizes of the color models.
 
-`back_width` is the width of the [back button](ui.md#touch), which the phone draws over the top-left corner of the window on a phone without physical buttons, `title_height` tall, and of the home button, which it draws over the top-right corner of a window that isn't full-screen.  Keep both corners free; a title is between the two buttons.  `back_width` is 0 on a phone with physical buttons.
+`keys` tells whether the phone has keys: a dial pad, arrow keys, and keys below the display.  Where `keys` is `false`, no key press arrives from an arrow key or a softkey, so offer every action on the screen: in a list, as a softkey, or on a widget that takes touches ([`ui::claim_touch`](ui.md#claim_touch)).  The VVX 500's and 600's dial pads still send digits; the D80 has no dial pad, so don't show hints such as "Press 5" there.
+
+`back_width` is the width of the [back button](ui.md#touch), which the phone draws over the top-left corner of the window on a touchscreen, `title_height` tall, and of the home button, which it draws over the top-right corner of a window that isn't full-screen.  Keep both corners free; a title is between the two buttons.  `back_width` is 0 on a phone without a touchscreen.
 
 ## Widgets
 

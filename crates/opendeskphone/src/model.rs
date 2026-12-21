@@ -33,12 +33,15 @@ pub enum Model {
     Vvx410,
     Vvx411,
     Vvx450,
+    Vvx500,
+    Vvx600,
 }
 
 /// Old family: grayscale, 16 kHz audio.  New family: color, 32 kHz audio.
 /// Touch: the D80, color, 16 kHz audio, on an i.MX 6DualLite.  Edge B: the
 /// Poly Edge B series, monochrome, on a DVF9918.  VVX: the Polycom VVX 101,
-/// 150, 201, 250, 300 series, 350, 400 series, and 450, on a BCM11186.
+/// 150, 201, 250, 300 series, 350, 400 series, 450, 500, and 600, on a
+/// BCM11186.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Family {
     Old,
@@ -49,7 +52,7 @@ pub enum Family {
 }
 
 impl Model {
-    pub const ALL: [Model; 25] = [
+    pub const ALL: [Model; 27] = [
         Model::D40,
         Model::D45,
         Model::D50,
@@ -75,6 +78,8 @@ impl Model {
         Model::Vvx410,
         Model::Vvx411,
         Model::Vvx450,
+        Model::Vvx500,
+        Model::Vvx600,
     ];
 
     pub fn family(self) -> Family {
@@ -96,7 +101,9 @@ impl Model {
             | Model::Vvx401
             | Model::Vvx410
             | Model::Vvx411
-            | Model::Vvx450 => Family::Vvx,
+            | Model::Vvx450
+            | Model::Vvx500
+            | Model::Vvx600 => Family::Vvx,
         }
     }
 
@@ -128,6 +135,8 @@ impl Model {
             Model::Vvx410 => "VVX410",
             Model::Vvx411 => "VVX411",
             Model::Vvx450 => "VVX450",
+            Model::Vvx500 => "VVX500",
+            Model::Vvx600 => "VVX600",
         }
     }
 }
@@ -178,6 +187,8 @@ impl From<Model> for opendeskphone_state::Model {
             Model::Vvx410 => S::Vvx410,
             Model::Vvx411 => S::Vvx411,
             Model::Vvx450 => S::Vvx450,
+            Model::Vvx500 => S::Vvx500,
+            Model::Vvx600 => S::Vvx600,
         }
     }
 }

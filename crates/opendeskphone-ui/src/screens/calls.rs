@@ -1209,7 +1209,7 @@ impl Screen for CallScreen {
         match &call.state {
             // The sets and positions follow stock: End Call is always the
             // fourth key; Hold and Transfer also have hard keys, but on the
-            // VVX 101 and 201; Cancel declines a ringing call.
+            // VVX 101, 201, 500, and 600; Cancel declines a ringing call.
             CallState::Ringing => vec![
                 soft(1, tr::ANSWER),
                 soft(2, tr::IGNORE),

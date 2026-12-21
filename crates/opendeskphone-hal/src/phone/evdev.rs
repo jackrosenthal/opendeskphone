@@ -6,7 +6,9 @@
 //! switch (`EV_SW`) of its GPIO keys device.  The Edge B's hookswitch is
 //! `KEY_PHONE` of a GPIO keys device, and its electronic hook switch taps
 //! `KEY_PICKUP_PHONE` and `KEY_HANGUP_PHONE`.  The VVX's hookswitch is
-//! `KEY_PHONE` of a GPIO keys device too.
+//! `KEY_PHONE` of a GPIO keys device too.  The VVX 500's and 600's
+//! touchscreens report one contact, in a range of their own, which is
+//! scaled to the screen's.
 
 use super::sys::*;
 use crate::*;
@@ -37,8 +39,6 @@ const SYN_REPORT: u16 = 0;
 /// touchscreen beside the positions of every contact.
 const ABS_X: u16 = 0;
 const ABS_Y: u16 = 1;
-/// What tells a touchscreen from other devices with absolute axes.
-const ABS_MT_POSITION_X: usize = 0x35;
 const ABS_BYTES: usize = 0x3f / 8 + 1;
 /// Down while a finger is on the touchscreen.
 const BTN_TOUCH: u16 = 0x14a;
@@ -62,6 +62,21 @@ pub(crate) const fn eviocgkey(len: usize) -> u32 {
 }
 pub(crate) const fn eviocgsw(len: usize) -> u32 {
     ioc(IOC_READ, b'E', 0x1b, len)
+}
+const fn eviocgabs(abs: u16) -> u32 {
+    ioc(IOC_READ, b'E', 0x40 + abs as u8, size_of::<AbsInfo>())
+}
+
+/// `struct input_absinfo`.
+#[repr(C)]
+#[derive(Default)]
+struct AbsInfo {
+    value: i32,
+    minimum: i32,
+    maximum: i32,
+    fuzz: i32,
+    flat: i32,
+    resolution: i32,
 }
 
 // Linux key codes used by the port's keymaps (`DIGIUM_KEYS_PROPOSED`).
@@ -167,6 +182,9 @@ pub fn key_from_code(code: u16) -> Option<Key> {
 /// one said.
 #[derive(Default)]
 struct Touch {
+    /// The device's range of `ABS_X` and of `ABS_Y`: the least and the
+    /// greatest value.
+    range: [(i32, i32); 2],
     x: i32,
     y: i32,
     down: bool,
@@ -200,13 +218,25 @@ fn bit(bits: &[u8], n: usize) -> bool {
     bits.get(n / 8).is_some_and(|b| b & (1 << (n % 8)) != 0)
 }
 
-/// A touchscreen's position as the pixel of the screen the UI draws.  The
-/// touchscreen reports positions of the panel's own picture, which on the
-/// D80 is upside down to the viewer (the panel is mounted so, and the
-/// display turns the picture: see `DrmDisplay`).
-pub(crate) fn touch_point(x: i32, y: i32, screen: Size, rotated: bool) -> (u16, u16) {
-    let x = x.clamp(0, i32::from(screen.width) - 1) as u16;
-    let y = y.clamp(0, i32::from(screen.height) - 1) as u16;
+/// A touchscreen's position, in its `range` of each axis, as the pixel of
+/// the screen the UI draws.  The touchscreen reports positions of the
+/// panel's own picture, which on the D80 is upside down to the viewer (the
+/// panel is mounted so, and the display turns the picture: see
+/// `DrmDisplay`).
+pub(crate) fn touch_point(
+    x: i32,
+    y: i32,
+    range: [(i32, i32); 2],
+    screen: Size,
+    rotated: bool,
+) -> (u16, u16) {
+    let scale = |v: i32, (min, max): (i32, i32), pixels: u16| {
+        let span = (i64::from(max) - i64::from(min) + 1).max(1);
+        let v = (i64::from(v) - i64::from(min)) * i64::from(pixels) / span;
+        v.clamp(0, i64::from(pixels) - 1) as u16
+    };
+    let x = scale(x, range[0], screen.width);
+    let y = scale(y, range[1], screen.height);
     if rotated {
         (screen.width - 1 - x, screen.height - 1 - y)
     } else {
@@ -215,6 +245,22 @@ pub(crate) fn touch_point(x: i32, y: i32, screen: Size, rotated: bool) -> (u16, 
 }
 
 impl Touch {
+    /// A touchscreen whose range is the device's at `fd`, or else the
+    /// screen's.
+    fn new(fd: RawFd, screen: Size) -> Touch {
+        let range = |abs: u16, pixels: u16| {
+            let mut info = AbsInfo::default();
+            match ioctl(fd, eviocgabs(abs), &mut info) {
+                Ok(_) if info.maximum > info.minimum => (info.minimum, info.maximum),
+                _ => (0, i32::from(pixels) - 1),
+            }
+        };
+        Touch {
+            range: [range(ABS_X, screen.width), range(ABS_Y, screen.height)],
+            ..Touch::default()
+        }
+    }
+
     /// Takes one event of a report.  At the report's end, returns what the
     /// report as a whole says, if that is news.
     fn event(
@@ -230,7 +276,7 @@ impl Touch {
             (EV_ABS, ABS_Y) => self.y = value,
             (EV_KEY, BTN_TOUCH) => self.down = value != 0,
             (EV_SYN, SYN_REPORT) => {
-                let at = touch_point(self.x, self.y, screen, rotated);
+                let at = touch_point(self.x, self.y, self.range, screen, rotated);
                 let phase = match (self.was_down, self.down) {
                     (false, true) => TouchPhase::Down,
                     (true, true) if at != self.was_at => TouchPhase::Move,
@@ -260,6 +306,7 @@ impl Touch {
 
 impl EvdevInput {
     pub fn open(model: Model) -> Result<EvdevInput> {
+        let screen = model.main_screen();
         let mut devs = Vec::new();
         let mut paths: Vec<_> = std::fs::read_dir("/dev/input")
             .map_err(|e| HalError::io("/dev/input", e))?
@@ -297,11 +344,13 @@ impl EvdevInput {
             }
             // Only devices that carry what a phone has: the keypad
             // (numeric keys), a hookswitch, an electronic hook switch, or a
-            // touchscreen.
+            // touchscreen: a position and whether a finger is down, with
+            // or without the positions of more contacts.
             let has_hook = bit(&keys, KEY_PHONE as usize);
             let has_hook_switch = bit(&switches, SW_HOOK as usize);
             let has_headset_hook = bit(&keys, KEY_PICKUP_PHONE as usize);
-            let touch = bit(&abs, ABS_MT_POSITION_X).then(Touch::default);
+            let touch = (bit(&abs, ABS_X as usize) && bit(&keys, BTN_TOUCH as usize))
+                .then(|| Touch::new(fd, screen));
             if !has_hook
                 && !has_hook_switch
                 && !has_headset_hook
@@ -323,13 +372,13 @@ impl EvdevInput {
                 "no keypad, hookswitch, or touchscreen input device".into(),
             ));
         }
-        if model.is_touch() && !devs.iter().any(|d| d.touch.is_some()) {
+        if model.touchscreen() && !devs.iter().any(|d| d.touch.is_some()) {
             log::warn!("HAL: no touchscreen among the input devices");
         }
         Ok(EvdevInput {
             devs,
             pending: VecDeque::new(),
-            screen: model.main_screen(),
+            screen,
             rotated: model.is_touch(),
         })
     }
@@ -489,19 +538,34 @@ mod tests {
     #[test]
     fn a_touch_is_where_the_viewer_sees_it() {
         let screen = Size::new(800, 1280);
-        assert_eq!(touch_point(799, 1279, screen, true), (0, 0));
-        assert_eq!(touch_point(0, 0, screen, true), (799, 1279));
-        assert_eq!(touch_point(712, 1199, screen, true), (87, 80));
+        let range = [(0, 799), (0, 1279)];
+        assert_eq!(touch_point(799, 1279, range, screen, true), (0, 0));
+        assert_eq!(touch_point(0, 0, range, screen, true), (799, 1279));
+        assert_eq!(touch_point(712, 1199, range, screen, true), (87, 80));
         // The controller's range is one more than the last pixel.
-        assert_eq!(touch_point(800, 1280, screen, true), (0, 0));
-        assert_eq!(touch_point(-5, 3000, screen, false), (0, 1279));
-        assert_eq!(touch_point(10, 20, screen, false), (10, 20));
+        assert_eq!(touch_point(800, 1280, range, screen, true), (0, 0));
+        assert_eq!(touch_point(-5, 3000, range, screen, false), (0, 1279));
+        assert_eq!(touch_point(10, 20, range, screen, false), (10, 20));
+    }
+
+    /// The VVX 500's LDS7000 reports 384 by 288 positions on a 320 by 240
+    /// screen.
+    #[test]
+    fn a_touch_is_scaled_from_the_touchscreen_range() {
+        let screen = Size::new(320, 240);
+        let range = [(0, 383), (0, 287)];
+        assert_eq!(touch_point(0, 0, range, screen, false), (0, 0));
+        assert_eq!(touch_point(192, 144, range, screen, false), (160, 120));
+        assert_eq!(touch_point(383, 287, range, screen, false), (319, 239));
     }
 
     #[test]
     fn a_finger_goes_down_moves_and_leaves() {
         let screen = Size::new(800, 1280);
-        let mut t = Touch::default();
+        let mut t = Touch {
+            range: [(0, 799), (0, 1279)],
+            ..Touch::default()
+        };
         let mut feed = |events: &[(u16, u16, i32)]| -> Vec<InputEvent> {
             events
                 .iter()

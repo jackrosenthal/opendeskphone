@@ -40,6 +40,8 @@ pub fn model(m: st::Model) -> pb::Model {
         st::Model::Vvx250 => pb::Model::MODEL_VVX250,
         st::Model::Vvx350 => pb::Model::MODEL_VVX350,
         st::Model::Vvx450 => pb::Model::MODEL_VVX450,
+        st::Model::Vvx500 => pb::Model::MODEL_VVX500,
+        st::Model::Vvx600 => pb::Model::MODEL_VVX600,
         st::Model::Ht502 => pb::Model::MODEL_HT502,
         st::Model::Ht503 => pb::Model::MODEL_HT503,
         st::Model::Gxw4004 => pb::Model::MODEL_GXW4004,

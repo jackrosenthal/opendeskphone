@@ -57,6 +57,8 @@ const modelNames: Record<number, string> = {
   [Model.VVX250]: "VVX250",
   [Model.VVX350]: "VVX350",
   [Model.VVX450]: "VVX450",
+  [Model.VVX500]: "VVX500",
+  [Model.VVX600]: "VVX600",
 };
 
 /// A model's name ("D60"); empty for none.
@@ -80,6 +82,8 @@ const polycom = new Set([
   Model.VVX250,
   Model.VVX350,
   Model.VVX450,
+  Model.VVX500,
+  Model.VVX600,
 ]);
 
 /// A model's maker and name ("Digium D60"); empty for none.

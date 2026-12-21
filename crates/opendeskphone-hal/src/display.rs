@@ -239,7 +239,9 @@ const fn backlight_table(model: Model, screen: Screen) -> [u8; 11] {
             | Model::Vvx411
             | Model::Vvx250
             | Model::Vvx350
-            | Model::Vvx450,
+            | Model::Vvx450
+            | Model::Vvx500
+            | Model::Vvx600,
             _,
         ) => [0, 3, 6, 10, 13, 16, 19, 22, 26, 29, 32],
         // No backlight.
