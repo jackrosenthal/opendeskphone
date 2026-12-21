@@ -792,7 +792,7 @@ impl Theme {
         static THEMES: [std::sync::OnceLock<Vec<Theme>>; 2] =
             [std::sync::OnceLock::new(), std::sync::OnceLock::new()];
         let (base, slot): (&'static Theme, usize) = match self.skin {
-            Skin::Color => (&COLOR, 0),
+            Skin::Color | Skin::SmallColor => (&COLOR, 0),
             Skin::Touch => (Self::for_skin(Skin::Touch), 1),
             Skin::SmallGray | Skin::LargeGray | Skin::Mono => return self,
         };
@@ -821,7 +821,7 @@ impl Theme {
     pub fn in_palette(&'static self, palette: &Palette) -> &'static Theme {
         static MADE: std::sync::Mutex<Vec<&'static Theme>> = std::sync::Mutex::new(Vec::new());
         let base: &'static Theme = match self.skin {
-            Skin::Color => &COLOR,
+            Skin::Color | Skin::SmallColor => &COLOR,
             Skin::Touch => Self::for_skin(Skin::Touch),
             Skin::SmallGray | Skin::LargeGray | Skin::Mono => return self,
         };
@@ -845,7 +845,9 @@ impl Theme {
         match skin {
             Skin::SmallGray => &SMALL_GRAY,
             Skin::LargeGray => &LARGE_GRAY,
-            Skin::Color => &COLOR,
+            // The VVX 400's and 410's skin is the color skin's until it has
+            // a theme of its own.
+            Skin::Color | Skin::SmallColor => &COLOR,
             Skin::Mono => &MONO,
             #[cfg(feature = "touch")]
             Skin::Touch => &TOUCH,

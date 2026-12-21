@@ -26,6 +26,10 @@ pub fn model(m: st::Model) -> pb::Model {
         st::Model::B10 => pb::Model::MODEL_B10,
         st::Model::B20 => pb::Model::MODEL_B20,
         st::Model::B30 => pb::Model::MODEL_B30,
+        st::Model::Vvx300 => pb::Model::MODEL_VVX300,
+        st::Model::Vvx310 => pb::Model::MODEL_VVX310,
+        st::Model::Vvx400 => pb::Model::MODEL_VVX400,
+        st::Model::Vvx410 => pb::Model::MODEL_VVX410,
         st::Model::Ht502 => pb::Model::MODEL_HT502,
         st::Model::Ht503 => pb::Model::MODEL_HT503,
         st::Model::Gxw4004 => pb::Model::MODEL_GXW4004,
@@ -40,6 +44,7 @@ pub fn skin(model: st::Model) -> pb::Skin {
         Some(st::Skin::Color) => pb::Skin::Color,
         Some(st::Skin::Touch) => pb::Skin::Touch,
         Some(st::Skin::Mono) => pb::Skin::Mono,
+        Some(st::Skin::SmallColor) => pb::Skin::SmallColor,
         None => pb::Skin::Unspecified,
     }
 }
@@ -77,6 +82,7 @@ pub fn system(s: &st::System, uptime_secs: u64) -> pb::SystemInfo {
         firmware_suffix: String::from(match s.model.family() {
             st::Family::Ata => ".bin",
             st::Family::EdgeB => ".zip,.fw",
+            st::Family::Vvx => ".zip",
             _ => ".eff",
         }),
         ..Default::default()

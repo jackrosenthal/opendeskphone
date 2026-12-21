@@ -29,6 +29,7 @@ pub fn boot_list(family: Family) -> Vec<String> {
         Family::New => "new",
         Family::Touch => "touch",
         Family::EdgeB => "edge-b",
+        Family::Vvx => "vvx",
     };
     if let Ok(text) = std::fs::read_to_string(format!("/etc/opendeskphone/modules-{key}")) {
         return parse_list(&text);
@@ -42,9 +43,13 @@ pub fn boot_list(family: Family) -> Vec<String> {
     let rest = match family {
         Family::Touch => TOUCH,
         Family::EdgeB => &[],
-        Family::Old | Family::New => ALL_MODELS,
+        Family::Old | Family::New | Family::Vvx => ALL_MODELS,
     };
-    list.extend(rest.iter().map(|s| s.to_string()));
+    // The VVX has no DSP.
+    let rest = rest
+        .iter()
+        .filter(|m| family != Family::Vvx || **m != "bcmring_vpm");
+    list.extend(rest.map(|s| s.to_string()));
     list
 }
 
@@ -76,7 +81,8 @@ const TOUCH_WIFI: &[&str] = &["brcmfmac-cyw"];
 /// Old family only, first, so the SPI display comes up early.
 const OLD_FAMILY_DISPLAY: &[&str] = &["spi-pl022", "lcd", "drm_shmem_helper", "digium-gray-lcd"];
 
-/// Every model of the old and new families, in dependency order (see
+/// Every model of the old and new families, and the VVX's without
+/// `bcmring_vpm`, in dependency order (see
 /// docs/src/content/docs/dev-guide/kernel.md).
 const ALL_MODELS: &[&str] = &[
     "dw_dmac_core",
@@ -100,7 +106,7 @@ pub fn firmware_dir(family: Family) -> &'static str {
     match family {
         Family::Old => "/lib/firmware/old-family",
         Family::New => "/lib/firmware/new-family",
-        Family::Touch | Family::EdgeB => "/lib/firmware",
+        Family::Touch | Family::EdgeB | Family::Vvx => "/lib/firmware",
     }
 }
 
@@ -323,6 +329,14 @@ mod tests {
             "snd_soc_bcmring_apm"
         );
         assert_eq!(normalize("spi-pl022"), "spi_pl022");
+    }
+
+    #[test]
+    fn the_vvx_loads_no_dsp_driver() {
+        let vvx = boot_list(Family::Vvx);
+        assert!(vvx.iter().any(|m| m == "snd-soc-bcmring-digium-card"));
+        assert!(!vvx.iter().any(|m| m == "bcmring_vpm"));
+        assert!(boot_list(Family::New).iter().any(|m| m == "bcmring_vpm"));
     }
 
     #[test]

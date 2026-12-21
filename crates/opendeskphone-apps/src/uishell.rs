@@ -64,6 +64,7 @@ impl AppWindow for UiWindow {
                 opendeskphone_state::Skin::Color => Skin::Color,
                 opendeskphone_state::Skin::Touch => Skin::Touch,
                 opendeskphone_state::Skin::Mono => Skin::Mono,
+                opendeskphone_state::Skin::SmallColor => Skin::SmallColor,
             },
             width: m.width,
             height: m.height,

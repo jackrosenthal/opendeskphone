@@ -20,7 +20,8 @@ interface types {
   /// The kinds of screen.  `touch` is the touchscreen of a phone that
   /// has no keys (the D80): the user touches what is on the screen.
   /// `mono` is the B10's, B20's, and B30's 132x64 screen, black and white.
-  enum skin { small-gray, large-gray, color, touch, mono }
+  /// `small-color` is the VVX 400's and 410's 320x240 color screen.
+  enum skin { small-gray, large-gray, color, touch, mono, small-color }
 
   record size { width: u16, height: u16 }
 
@@ -28,7 +29,8 @@ interface types {
   /// metrics of the skin.
   record metrics {
     skin: skin,
-    /// App content area (240x102, 320x140, 480x243, 800x1160, or 132x56).
+    /// App content area (240x102, 320x140, 480x243, 800x1160, 132x56, or
+    /// 320x216).
     width: u16,
     height: u16,
     line-height: u16,
@@ -140,7 +142,10 @@ interface types {
     key: u8,
   }
 
-  enum phone-model { d40, d45, d50, d60, d62, d65, d70, d80, b10, b20, b30 }
+  enum phone-model {
+    d40, d45, d50, d60, d62, d65, d70, d80, b10, b20, b30,
+    vvx300, vvx310, vvx400, vvx410,
+  }
 
   record softkey {
     /// App-chosen identifier reported in `event.softkey`.
@@ -701,7 +706,8 @@ interface ui {
   /// softkey bar: softkeys are not shown, and the four keys under the
   /// display do nothing unless the app claims them (`key.softkey`).
   /// `get-metrics` reports the size the window now has (480x272, 320x160,
-  /// 240x120, or 800x1280 when full-screen); widgets keep their bounds.  An
+  /// 240x120, 800x1280, 132x64, or 320x240 when full-screen); widgets keep
+  /// their bounds.  An
   /// unclaimed `cancel` still leaves the app and line key 1 always does,
   /// and a call or a notice of the phone comes over a full-screen window
   /// as over any other.  The idle window is not affected.

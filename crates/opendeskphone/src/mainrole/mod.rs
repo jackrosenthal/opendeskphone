@@ -236,8 +236,8 @@ fn resolve_model(opts: &Options) -> Model {
         return m;
     }
     if !opts.sim {
-        if let Some(d) = crate::model::detect() {
-            return d.model;
+        if let Some(m) = crate::model::detect() {
+            return m;
         }
         warn!("model not detected; assuming D60");
     }

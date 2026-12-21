@@ -23,6 +23,10 @@ pub enum Model {
     B10,
     B20,
     B30,
+    Vvx300,
+    Vvx310,
+    Vvx400,
+    Vvx410,
 }
 
 /// Hardware family.  Old: grayscale, 16 kHz audio.  New: color, 32 kHz audio.
@@ -30,7 +34,9 @@ pub enum Model {
 /// the processors of the other two: color, 16 kHz audio.  Ata: the
 /// Grandstream adapters on the ADM5120, without a screen or keys: 8 kHz
 /// audio on the VINETIC.  Edge B: the Poly Edge B series on the DSP Group
-/// DVF9918, with a 132x64 monochrome screen.
+/// DVF9918, with a 132x64 monochrome screen.  VVX: the Polycom VVX 300,
+/// 310, 400, and 410 on the Broadcom BCM11186, whose loader is ODP's
+/// `vvx-boot0` and whose identity is the hardware descriptor (`hwDesc`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Family {
     Old,
@@ -38,12 +44,14 @@ pub enum Family {
     Touch,
     Ata,
     EdgeB,
+    Vvx,
 }
 
 /// UI skin class (plan section 10).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Skin {
-    /// D40, D45, D50: 240x120, four gray levels.
+    /// D40, D45, D50: 240x120, four gray levels.  VVX 300, 310: the same
+    /// skin on a 208x104 gray screen ([`Model::main_screen`]).
     SmallGray,
     /// D70: 320x160 plus the 113x357 side display.
     LargeGray,
@@ -54,6 +62,8 @@ pub enum Skin {
     Touch,
     /// B10, B20, B30: 132x64, one bit a pixel.
     Mono,
+    /// VVX 400, 410: 320x240 color, RGB565.
+    SmallColor,
 }
 
 /// A size in pixels.
@@ -82,6 +92,8 @@ pub enum Soc {
     Adm5120,
     /// DSP Group DVF9918, an ARM926EJ-S.
     Dvf9918,
+    /// Broadcom BCM11186, an ARM1176JZF-S: the VVX series'.
+    Bcm11186,
 }
 
 /// Error from parsing a model name.
@@ -97,7 +109,7 @@ impl core::error::Error for UnknownModel {}
 
 impl Model {
     /// Every model: the phones, then the adapters.
-    pub const ALL: [Model; 15] = [
+    pub const ALL: [Model; 19] = [
         Model::D40,
         Model::D45,
         Model::D50,
@@ -109,6 +121,10 @@ impl Model {
         Model::B10,
         Model::B20,
         Model::B30,
+        Model::Vvx300,
+        Model::Vvx310,
+        Model::Vvx400,
+        Model::Vvx410,
         Model::Ht502,
         Model::Ht503,
         Model::Gxw4004,
@@ -116,7 +132,7 @@ impl Model {
     ];
 
     /// The phones: the Digium models in numeric order, then the Poly ones.
-    pub const PHONES: [Model; 11] = [
+    pub const PHONES: [Model; 15] = [
         Model::D40,
         Model::D45,
         Model::D50,
@@ -128,6 +144,10 @@ impl Model {
         Model::B10,
         Model::B20,
         Model::B30,
+        Model::Vvx300,
+        Model::Vvx310,
+        Model::Vvx400,
+        Model::Vvx410,
     ];
 
     /// The name as it appears in `digium_board=`, the EFF label, and the
@@ -145,6 +165,10 @@ impl Model {
             Model::B10 => "B10",
             Model::B20 => "B20",
             Model::B30 => "B30",
+            Model::Vvx300 => "VVX300",
+            Model::Vvx310 => "VVX310",
+            Model::Vvx400 => "VVX400",
+            Model::Vvx410 => "VVX410",
             Model::Ht502 => "HT502",
             Model::Ht503 => "HT503",
             Model::Gxw4004 => "GXW4004",
@@ -160,13 +184,14 @@ impl Model {
             .and_then(|v| v.parse().ok())
     }
 
-    /// Matches a devicetree `compatible` string such as `digium,d60` or
-    /// `poly,edge-b10`.
+    /// Matches a devicetree `compatible` string such as `digium,d60`,
+    /// `poly,edge-b10`, or `poly,vvx400`.
     pub fn from_compatible(compatible: &str) -> Option<Model> {
         let c = compatible.trim_end_matches('\0');
         let tail = c
             .strip_prefix("digium,")
-            .or_else(|| c.strip_prefix("poly,edge-"))?;
+            .or_else(|| c.strip_prefix("poly,edge-"))
+            .or_else(|| c.strip_prefix("poly,").filter(|t| t.starts_with("vvx")))?;
         tail.parse().ok()
     }
 
@@ -193,17 +218,21 @@ impl Model {
             Model::D80 => Family::Touch,
             Model::Ht502 | Model::Ht503 | Model::Gxw4004 | Model::Gxw4008 => Family::Ata,
             Model::B10 | Model::B20 | Model::B30 => Family::EdgeB,
+            Model::Vvx300 | Model::Vvx310 | Model::Vvx400 | Model::Vvx410 => Family::Vvx,
         }
     }
 
     /// The phones' skins; `None` for the adapters, which have no screen.
     pub const fn skin(self) -> Option<Skin> {
         match self {
-            Model::D40 | Model::D45 | Model::D50 => Some(Skin::SmallGray),
+            Model::D40 | Model::D45 | Model::D50 | Model::Vvx300 | Model::Vvx310 => {
+                Some(Skin::SmallGray)
+            }
             Model::D70 => Some(Skin::LargeGray),
             Model::D60 | Model::D62 | Model::D65 => Some(Skin::Color),
             Model::D80 => Some(Skin::Touch),
             Model::B10 | Model::B20 | Model::B30 => Some(Skin::Mono),
+            Model::Vvx400 | Model::Vvx410 => Some(Skin::SmallColor),
             Model::Ht502 | Model::Ht503 | Model::Gxw4004 | Model::Gxw4008 => None,
         }
     }
@@ -225,13 +254,18 @@ impl Model {
             Model::D62 | Model::D65 => Soc::Bcm11188,
             Model::D80 => Soc::Imx6DualLite,
             Model::B10 | Model::B20 | Model::B30 => Soc::Dvf9918,
+            Model::Vvx300 | Model::Vvx310 | Model::Vvx400 | Model::Vvx410 => Soc::Bcm11186,
             Model::Ht502 | Model::Ht503 | Model::Gxw4004 | Model::Gxw4008 => Soc::Adm5120,
         }
     }
 
-    /// True for a color panel (XRGB8888); false for gray (R8, four levels).
+    /// True for a color panel (XRGB8888, or RGB565 on the VVX 400 and
+    /// 410); false for gray (R8, four levels) and one bit a pixel.
     pub const fn is_color(self) -> bool {
-        matches!(self.skin(), Some(Skin::Color | Skin::Touch))
+        matches!(
+            self.skin(),
+            Some(Skin::Color | Skin::Touch | Skin::SmallColor)
+        )
     }
 
     /// True for the model whose screen is a touchscreen, and which has no
@@ -242,12 +276,16 @@ impl Model {
 
     /// Main display size; 0 by 0 without a screen.
     pub const fn main_screen(self) -> Size {
+        if let Model::Vvx300 | Model::Vvx310 = self {
+            return Size::new(208, 104);
+        }
         match self.skin() {
             Some(Skin::SmallGray) => Size::new(240, 120),
             Some(Skin::LargeGray) => Size::new(320, 160),
             Some(Skin::Color) => Size::new(480, 272),
             Some(Skin::Touch) => Size::new(800, 1280),
             Some(Skin::Mono) => Size::new(132, 64),
+            Some(Skin::SmallColor) => Size::new(320, 240),
             None => Size::new(0, 0),
         }
     }
@@ -269,6 +307,7 @@ impl Model {
             Some(Skin::Color) => 29,
             Some(Skin::Touch) => 120,
             Some(Skin::Mono) => 8,
+            Some(Skin::SmallColor) => 24,
             None => 0,
         }
     }
@@ -280,12 +319,14 @@ impl Model {
     }
 
     /// Number of line keys beside the screen.  The D80 and the adapters
-    /// have none.
+    /// have none.  The VVX 400 and 410 have six on each side of the
+    /// screen.
     pub const fn line_keys(self) -> u8 {
         match self {
             Model::D40 | Model::D45 | Model::D60 | Model::D62 | Model::B10 | Model::B20 => 2,
             Model::D50 | Model::B30 => 4,
-            Model::D65 | Model::D70 => 6,
+            Model::D65 | Model::D70 | Model::Vvx300 | Model::Vvx310 => 6,
+            Model::Vvx400 | Model::Vvx410 => 12,
             Model::D80 | Model::Ht502 | Model::Ht503 | Model::Gxw4004 | Model::Gxw4008 => 0,
         }
     }
@@ -341,9 +382,9 @@ impl Model {
     }
 
     /// The Menu key ([`crate::Key::Menu`]) is a Home key, which goes to the
-    /// idle screen: the Edge B series'.
+    /// idle screen: the Edge B series' and the VVX series'.
     pub const fn menu_key_is_home(self) -> bool {
-        matches!(self.family(), Family::EdgeB)
+        matches!(self.family(), Family::EdgeB | Family::Vvx)
     }
 
     /// The softkeys' More is a key of its own, the Edge B series' •••
@@ -369,7 +410,8 @@ impl Model {
         match self {
             Model::D40 | Model::D45 | Model::B10 | Model::B20 => 2,
             Model::D50 | Model::B30 => 4,
-            Model::D70 => 6,
+            Model::D70 | Model::Vvx300 | Model::Vvx310 => 6,
+            Model::Vvx400 | Model::Vvx410 => 12,
             // The D6x table lists six; a D60 has fewer fitted.
             Model::D60 | Model::D62 | Model::D65 => 6,
             // The D80 has no line keys, so no line lamps.  Its lamps are a
@@ -389,13 +431,27 @@ impl Model {
         matches!(self, Model::D50 | Model::D70)
     }
 
+    /// The X key ([`crate::Key::Cancel`]).  The VVX series has none, nor a
+    /// Redial, Conference, or Info key: Back on a softkey is the way out
+    /// wherever the X key would be.
+    pub const fn has_cancel_key(self) -> bool {
+        !matches!(self.family(), Family::Vvx | Family::Touch | Family::Ata)
+    }
+
     pub const fn gigabit(self) -> bool {
         // The D80: its switch is a gigabit one (an RTL8363NB), and it
         // links at 1000/Full on its LAN port, under stock 1_12_13 and
         // under a mainline kernel.
         matches!(
             self,
-            Model::D45 | Model::D70 | Model::D62 | Model::D65 | Model::D80 | Model::B30
+            Model::D45
+                | Model::D70
+                | Model::D62
+                | Model::D65
+                | Model::D80
+                | Model::B30
+                | Model::Vvx310
+                | Model::Vvx410
         )
     }
 
@@ -413,10 +469,14 @@ impl Model {
         matches!(self, Model::D80)
     }
 
-    /// An EHS headset adapter on a serial port.  The Edge B's electronic hook
-    /// switch is a separate input, which only asks to answer or hang up.
+    /// An EHS headset adapter on a serial port (`/dev/ttyAMA0` on the VVX
+    /// series).  The Edge B's electronic hook switch is a separate input,
+    /// which only asks to answer or hang up.
     pub const fn serial_ehs(self) -> bool {
-        matches!(self.family(), Family::Old | Family::New | Family::Touch)
+        matches!(
+            self.family(),
+            Family::Old | Family::New | Family::Touch | Family::Vvx
+        )
     }
 
     /// Takes a serial Wi-Fi adapter (an ESP32-C3) on the EHS header.
@@ -449,6 +509,7 @@ impl Model {
             Family::Ata => 8_000,
             // The DVF9918's voice DAIs run at 16 kHz.
             Family::EdgeB => 16_000,
+            Family::Vvx => 16_000,
         }
     }
 
@@ -463,6 +524,9 @@ impl Model {
             Family::Ata => 0,
             // The DVF9A's PWM output.
             Family::EdgeB => 255,
+            // The VVX 400's and 410's backlight; the 300's and 310's is
+            // not yet known.
+            Family::Vvx => 32,
         }
     }
 
@@ -471,6 +535,7 @@ impl Model {
         match self {
             Model::D40 | Model::D45 | Model::D50 | Model::D60 => 128,
             Model::D62 | Model::D65 | Model::D70 => 256,
+            Model::Vvx300 | Model::Vvx310 | Model::Vvx400 | Model::Vvx410 => 256,
             // The D80: two 4 Gbit DDR3 packages on its board, and stock
             // U-Boot reports `DRAM: 1 GB`.
             Model::D80 => 1024,
@@ -523,6 +588,8 @@ mod tests {
         assert_eq!(Model::from_compatible("digium,d70\0"), Some(Model::D70));
         assert_eq!(Model::from_compatible("poly,edge-b30"), Some(Model::B30));
         assert_eq!(Model::from_compatible("poly,b30"), None);
+        assert_eq!(Model::from_compatible("poly,vvx410"), Some(Model::Vvx410));
+        assert_eq!(Model::from_compatible("poly,vvx-phone-audio"), None);
     }
 
     #[test]
@@ -554,6 +621,9 @@ mod tests {
             (Soc::Imx6DualLite, 1024, 16_000, 248)
         );
         assert!(d80.gigabit() && d80.bluetooth());
+        assert_eq!(Model::Vvx300.main_screen(), Size::new(208, 104));
+        assert_eq!(Model::Vvx400.app_content_area(), Size::new(320, 216));
+        assert_eq!(Model::Vvx400.lines_per_page(), 12);
         for m in Model::ALL {
             assert_eq!(m.name().parse::<Model>().unwrap(), m);
         }

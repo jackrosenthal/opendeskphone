@@ -43,6 +43,10 @@ const modelNames: Record<number, string> = {
   [Model.HT503]: "HT503",
   [Model.GXW4004]: "GXW4004",
   [Model.GXW4008]: "GXW4008",
+  [Model.VVX300]: "VVX300",
+  [Model.VVX310]: "VVX310",
+  [Model.VVX400]: "VVX400",
+  [Model.VVX410]: "VVX410",
 };
 
 /// A model's name ("D60"); empty for none.
@@ -51,11 +55,13 @@ export function modelName(model: Model | undefined): string {
 }
 
 const grandstream = new Set([Model.HT502, Model.HT503, Model.GXW4004, Model.GXW4008]);
+const polycom = new Set([Model.VVX300, Model.VVX310, Model.VVX400, Model.VVX410]);
 
 /// A model's maker and name ("Digium D60"); empty for none.
 export function productName(model: Model | undefined): string {
   const name = modelName(model);
   if (model === undefined || !name) return "";
+  if (polycom.has(model)) return `Polycom ${name}`;
   return grandstream.has(model) ? `Grandstream ${name}` : `Digium ${name}`;
 }
 

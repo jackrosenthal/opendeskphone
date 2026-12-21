@@ -62,6 +62,26 @@ impl Rules {
         max_shift: 100,
         tick_ms: 50,
     };
+    /// 320x240: the color screens' sparrow and pipes in a narrower and
+    /// lower field.
+    pub const SMALL_COLOR: Rules = Rules {
+        width: 320,
+        height: 232,
+        bird_w: 32,
+        bird_h: 24,
+        bird_x: 64,
+        grace: 3,
+        gravity: 22,
+        flap: 150,
+        max_fall: 176,
+        speed: 4,
+        pipe_w: 40,
+        gap: 92,
+        spacing: 160,
+        margin: 20,
+        max_shift: 88,
+        tick_ms: 50,
+    };
     /// 320x160, gray.  The gray panels are slow to change and each repaint
     /// costs the processor the whole transfer, so the game runs at ten
     /// ticks a second there, with bigger steps.
@@ -313,8 +333,9 @@ impl Game {
 mod tests {
     use super::*;
 
-    const ALL: [Rules; 5] = [
+    const ALL: [Rules; 6] = [
         Rules::COLOR,
+        Rules::SMALL_COLOR,
         Rules::LARGE_GRAY,
         Rules::SMALL_GRAY,
         Rules::MONO,

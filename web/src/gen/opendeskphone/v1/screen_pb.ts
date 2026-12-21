@@ -188,7 +188,7 @@ export enum Key_Kind {
   SOFT = 12,
 
   /**
-   * A line key beside the screen; `index` is 1 to 6 from the top.
+   * A line key beside the screen; `index` is 1 to 12.
    *
    * @generated from enum value: KIND_LINE = 13;
    */

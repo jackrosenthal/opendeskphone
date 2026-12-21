@@ -207,6 +207,8 @@ fn metrics_for(model: opendeskphone_state::Model) -> Metrics {
         opendeskphone_state::Skin::Color => (Skin::Color, 25, 40, 4, 32, 8, true),
         opendeskphone_state::Skin::Touch => (Skin::Touch, 44, 96, 8, 96, 12, true),
         opendeskphone_state::Skin::Mono => (Skin::Mono, 10, 8, 1, 9, 3, false),
+        // The color skin's until the skin has metrics of its own.
+        opendeskphone_state::Skin::SmallColor => (Skin::SmallColor, 25, 40, 4, 32, 8, true),
     };
     Metrics {
         skin,

@@ -866,6 +866,10 @@ impl api::config::Host for AppCtx {
             opendeskphone_state::Model::B10 => M::B10,
             opendeskphone_state::Model::B20 => M::B20,
             opendeskphone_state::Model::B30 => M::B30,
+            opendeskphone_state::Model::Vvx300 => M::Vvx300,
+            opendeskphone_state::Model::Vvx310 => M::Vvx310,
+            opendeskphone_state::Model::Vvx400 => M::Vvx400,
+            opendeskphone_state::Model::Vvx410 => M::Vvx410,
             m => unreachable!("apps run on a phone, not on the {m}"),
         }
     }

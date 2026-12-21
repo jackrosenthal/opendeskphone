@@ -1238,7 +1238,9 @@ impl AudioDevice for CardDevice {
         // HAL routes its codec for the device.)
         if matches!(
             self.model.family(),
-            opendeskphone_state::Family::Old | opendeskphone_state::Family::New
+            opendeskphone_state::Family::Old
+                | opendeskphone_state::Family::New
+                | opendeskphone_state::Family::Vvx
         ) {
             match self.card.mixer() {
                 Ok(mut mixer) => {
@@ -1430,10 +1432,14 @@ pub async fn start(ctx: &Context, hal: Option<SharedHal>) -> AudioService {
         // at 16 kHz.
         crate::model::Family::EdgeB if ctx.sim => opendeskphone_vpm::Family::New,
         crate::model::Family::EdgeB => opendeskphone_vpm::Family::Old,
+        // The VVX's front end is the old family's, at 16 kHz, without the
+        // DSP.
+        crate::model::Family::Vvx if ctx.sim => opendeskphone_vpm::Family::New,
+        crate::model::Family::Vvx => opendeskphone_vpm::Family::Old,
     };
     let without_dsp = matches!(
         ctx.model.family(),
-        crate::model::Family::Touch | crate::model::Family::EdgeB
+        crate::model::Family::Touch | crate::model::Family::EdgeB | crate::model::Family::Vvx
     ) && !ctx.sim;
     let service = AudioService::new(ctx.store.clone(), family);
     service.inner.lock().unwrap().dsp_codecs = !without_dsp;

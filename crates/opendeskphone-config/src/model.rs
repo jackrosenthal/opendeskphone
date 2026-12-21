@@ -30,6 +30,9 @@ pub fn defaults(model: Model) -> Config {
         Model::B10 | Model::B20 | Model::B30 => {
             include_bytes!(concat!(env!("OUT_DIR"), "/defaults-EdgeB.pb"))
         }
+        Model::Vvx300 | Model::Vvx310 | Model::Vvx400 | Model::Vvx410 => {
+            include_bytes!(concat!(env!("OUT_DIR"), "/defaults-Vvx.pb"))
+        }
         Model::Ht502 | Model::Ht503 | Model::Gxw4004 | Model::Gxw4008 => return common(),
     };
     let mut config = common();

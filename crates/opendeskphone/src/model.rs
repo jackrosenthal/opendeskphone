@@ -4,6 +4,7 @@ use std::fmt;
 use std::str::FromStr;
 
 use odp_edge_b_boot::layout::{FACTORY, MFD_MODEL, MFD_MODEL_LEN};
+use odp_vvx_boot::layout as vvx;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Model {
@@ -18,21 +19,27 @@ pub enum Model {
     B10,
     B20,
     B30,
+    Vvx300,
+    Vvx310,
+    Vvx400,
+    Vvx410,
 }
 
 /// Old family: grayscale, 16 kHz audio.  New family: color, 32 kHz audio.
 /// Touch: the D80, color, 16 kHz audio, on an i.MX 6DualLite.  Edge B: the
-/// Poly Edge B series, monochrome, on a DVF9918.
+/// Poly Edge B series, monochrome, on a DVF9918.  VVX: the Polycom VVX
+/// 300, 310, 400, and 410, on a BCM11186.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Family {
     Old,
     New,
     Touch,
     EdgeB,
+    Vvx,
 }
 
 impl Model {
-    pub const ALL: [Model; 11] = [
+    pub const ALL: [Model; 15] = [
         Model::D40,
         Model::D45,
         Model::D50,
@@ -44,6 +51,10 @@ impl Model {
         Model::B10,
         Model::B20,
         Model::B30,
+        Model::Vvx300,
+        Model::Vvx310,
+        Model::Vvx400,
+        Model::Vvx410,
     ];
 
     pub fn family(self) -> Family {
@@ -52,6 +63,7 @@ impl Model {
             Model::D60 | Model::D62 | Model::D65 => Family::New,
             Model::D80 => Family::Touch,
             Model::B10 | Model::B20 | Model::B30 => Family::EdgeB,
+            Model::Vvx300 | Model::Vvx310 | Model::Vvx400 | Model::Vvx410 => Family::Vvx,
         }
     }
 
@@ -69,6 +81,10 @@ impl Model {
             Model::B10 => "B10",
             Model::B20 => "B20",
             Model::B30 => "B30",
+            Model::Vvx300 => "VVX300",
+            Model::Vvx310 => "VVX310",
+            Model::Vvx400 => "VVX400",
+            Model::Vvx410 => "VVX410",
         }
     }
 }
@@ -105,6 +121,10 @@ impl From<Model> for opendeskphone_state::Model {
             Model::B10 => S::B10,
             Model::B20 => S::B20,
             Model::B30 => S::B30,
+            Model::Vvx300 => S::Vvx300,
+            Model::Vvx310 => S::Vvx310,
+            Model::Vvx400 => S::Vvx400,
+            Model::Vvx410 => S::Vvx410,
         }
     }
 }
@@ -118,7 +138,7 @@ pub fn model_from_cmdline(cmdline: &str) -> Option<Model> {
 }
 
 /// Model from a devicetree `compatible` property (NUL-separated strings such
-/// as `digium,d60` or `poly,edge-b10`).
+/// as `digium,d60`, `poly,edge-b10`, or `poly,vvx400`).
 pub fn model_from_compatible(compatible: &[u8]) -> Option<Model> {
     compatible
         .split(|b| *b == 0)
@@ -126,6 +146,7 @@ pub fn model_from_compatible(compatible: &[u8]) -> Option<Model> {
         .find_map(|s| {
             s.strip_prefix("digium,")
                 .or_else(|| s.strip_prefix("poly,edge-"))
+                .or_else(|| s.strip_prefix("poly,").filter(|t| t.starts_with("vvx")))
         })
         .and_then(|v| v.parse().ok())
 }
@@ -143,43 +164,36 @@ fn read_edge_b_mfd() -> Option<[u8; MFD_MODEL_LEN]> {
     Some(field)
 }
 
-/// Result of model detection.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Detected {
-    pub model: Model,
-    /// False when the command line and the devicetree disagree or one of
-    /// them gave no answer.
-    pub cross_checked: bool,
-}
-
-/// Decide the model.  The unit's record (the command line, which boot2
-/// sets from it, or an Edge B's manufacturing data) wins; the devicetree
-/// (appended to the kernel, so a property of the image) is the cross-check
-/// and the fallback.
-pub fn decide(cmdline: Option<Model>, devicetree: Option<Model>) -> Option<Detected> {
-    match (cmdline, devicetree) {
-        (Some(c), Some(d)) => Some(Detected {
-            model: c,
-            cross_checked: c == d,
-        }),
-        (Some(m), None) | (None, Some(m)) => Some(Detected {
-            model: m,
-            cross_checked: false,
-        }),
-        (None, None) => None,
-    }
-}
-
-/// Detect the model of the phone this process runs on.
-pub fn detect() -> Option<Detected> {
+/// Detect the model of the phone this process runs on.  The unit's record
+/// (the command line, which boot2 sets from the record, or an Edge B's
+/// manufacturing data) decides, and the devicetree, which is appended to
+/// the kernel, is the fallback.  A VVX's firmware is built for one model,
+/// so there the devicetree decides.
+pub fn detect() -> Option<Model> {
     let cmdline = std::fs::read_to_string("/proc/cmdline").ok();
     let compat = std::fs::read("/proc/device-tree/compatible").ok();
-    let record = cmdline.as_deref().and_then(model_from_cmdline).or_else(|| {
-        read_edge_b_mfd()
-            .and_then(|f| opendeskphone_state::Model::from_edge_b_mfd(&f))
-            .and_then(|m| m.name().parse().ok())
-    });
-    decide(record, compat.as_deref().and_then(model_from_compatible))
+    let devicetree = compat.as_deref().and_then(model_from_compatible);
+    let proc_mtd = std::fs::read_to_string("/proc/mtd").unwrap_or_default();
+    // Only the VVX's layout has `bootl1`; the Edge B's `factory` partition
+    // holds its manufacturing data instead of `hwDesc`.
+    if opendeskphone_ctrl::boot::mtd_index(&proc_mtd, vvx::BOOTL1.name).is_some() {
+        return devicetree;
+    }
+    cmdline
+        .as_deref()
+        .and_then(model_from_cmdline)
+        .or_else(|| {
+            read_edge_b_mfd()
+                .and_then(|f| opendeskphone_state::Model::from_edge_b_mfd(&f))
+                .and_then(|m| m.name().parse().ok())
+        })
+        .or(devicetree)
+}
+
+/// The running VVX's MAC address, from its hardware descriptor.
+pub fn vvx_mac() -> Option<[u8; 6]> {
+    let mut mtd = opendeskphone_hal::phone::PhoneMtd::open().ok()?;
+    opendeskphone_update::vvx::read_hwdesc(&mut mtd).map(|d| d.mac)
 }
 
 #[cfg(test)]
@@ -203,19 +217,16 @@ mod tests {
     }
 
     #[test]
-    fn decision() {
-        assert_eq!(
-            decide(Some(Model::D60), Some(Model::D60)),
-            Some(Detected {
-                model: Model::D60,
-                cross_checked: true
-            })
-        );
-        let d = decide(Some(Model::D60), Some(Model::D62)).unwrap();
-        assert_eq!((d.model, d.cross_checked), (Model::D60, false));
-        assert_eq!(decide(None, None), None);
+    fn families() {
         assert_eq!(Model::D40.family(), Family::Old);
         assert_eq!(Model::D65.family(), Family::New);
+    }
+
+    #[test]
+    fn vvx_compatible() {
+        let c = b"poly,vvx400\0brcm,bcm11186\0brcm,bcm11107\0";
+        assert_eq!(model_from_compatible(c), Some(Model::Vvx400));
+        assert_eq!(model_from_compatible(b"poly,vvx-phone-audio\0"), None);
     }
 
     #[test]

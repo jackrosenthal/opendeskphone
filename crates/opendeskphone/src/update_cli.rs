@@ -170,12 +170,12 @@ fn cmdline() -> String {
 }
 
 fn model() -> Option<opendeskphone_state::Model> {
-    crate::model::detect().map(|d| d.model.into())
+    crate::model::detect().map(Into::into)
 }
 
 fn known_model() -> Result<opendeskphone_state::Model, String> {
     model().ok_or_else(|| {
-        "model unknown (no digium_board=, manufacturing data, supported hardware descriptor, or devicetree match)".to_string()
+        "model unknown (no digium_board=, manufacturing data, or devicetree match)".to_string()
     })
 }
 

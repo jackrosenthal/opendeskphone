@@ -25,12 +25,16 @@ enum Model {
   MODEL_B10 = 13;
   MODEL_B20 = 14;
   MODEL_B30 = 15;
+  MODEL_VVX300 = 16;
+  MODEL_VVX310 = 17;
+  MODEL_VVX400 = 18;
+  MODEL_VVX410 = 19;
 }
 
 // The kind of screen a model has, which its user interface is drawn for.
 enum Skin {
   SKIN_UNSPECIFIED = 0;
-  // D40, D45, D50: 240x120, four gray levels.
+  // D40, D45, D50: 240x120, four gray levels.  VVX 300, 310: 208x104.
   SKIN_SMALL_GRAY = 1;
   // D70: 320x160, four gray levels, and the 113x357 side display.
   SKIN_LARGE_GRAY = 2;
@@ -40,4 +44,6 @@ enum Skin {
   SKIN_TOUCH = 4;
   // B10, B20, B30: 132x64, black and white.
   SKIN_MONO = 5;
+  // VVX 400, 410: 320x240 color.
+  SKIN_SMALL_COLOR = 6;
 }

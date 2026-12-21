@@ -30,13 +30,13 @@ pub enum Key {
     Right,
     /// The check-mark key.
     Select,
-    /// The X key.
+    /// The X key ([`crate::Model::has_cancel_key`]).
     Cancel,
     VolumeUp,
     VolumeDown,
     /// Softkeys under the screen, 1..=4 from the left.
     Soft(u8),
-    /// Line keys beside the screen, 1..=6 from the top.
+    /// Line keys beside the screen, 1..=12 ([`crate::Model::line_keys`]).
     Line(u8),
     /// Dedicated BLF/rapid-dial keys, 1..=10 from the top (D50, D70).
     Blf(u8),
@@ -167,7 +167,7 @@ impl Key {
                     Key::Digit(s.as_bytes()[0] - b'0')
                 } else if let Some(n) = num(s, "sk", 4) {
                     Key::Soft(n)
-                } else if let Some(n) = num(s, "line", 6) {
+                } else if let Some(n) = num(s, "line", 12) {
                     Key::Line(n)
                 } else if let Some(n) = num(s, "blf", 10) {
                     Key::Blf(n)
@@ -202,7 +202,7 @@ mod tests {
             Key::VolumeUp,
             Key::Soft(1),
             Key::Soft(4),
-            Key::Line(6),
+            Key::Line(12),
             Key::Blf(10),
             Key::Mute,
             Key::Speaker,
@@ -226,6 +226,7 @@ mod tests {
             assert_eq!(Key::from_name(&k.name()), Some(k), "{k:?}");
         }
         assert_eq!(Key::from_name("sk5"), None);
+        assert_eq!(Key::from_name("line13"), None);
         assert_eq!(Key::Digit(5).dial_char(), Some('5'));
         assert_eq!(Key::from_dial_char('#'), Some(Key::Pound));
     }

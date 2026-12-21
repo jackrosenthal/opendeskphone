@@ -191,6 +191,7 @@ impl Look {
             Skin::LargeGray => Rules::LARGE_GRAY,
             Skin::SmallGray => Rules::SMALL_GRAY,
             Skin::Mono => Rules::MONO,
+            Skin::SmallColor => Rules::SMALL_COLOR,
         };
         let highlight = canvas::theme_color(Role::Highlight);
         let highlight_text = canvas::theme_color(Role::HighlightText);
@@ -524,6 +525,7 @@ impl Screen {
             Skin::LargeGray => (m.width, 35),
             Skin::SmallGray => (m.width, 30),
             Skin::Mono => (m.width, 24),
+            Skin::SmallColor => (m.width, 35),
         };
         let shown =
             (board::SIZE as u16).min((look.rules.height as u16 - title_h - 2 * pad) / line_h);

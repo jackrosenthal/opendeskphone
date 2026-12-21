@@ -173,6 +173,11 @@ const fn backlight_table(model: Model, screen: Screen) -> [u8; 11] {
         (Model::B10 | Model::B20 | Model::B30, _) => {
             [0, 210, 215, 220, 225, 230, 235, 240, 245, 250, 255]
         }
+        // Not stock's, which is not yet known: even steps of the
+        // backlight's range, 0..=32.
+        (Model::Vvx300 | Model::Vvx310 | Model::Vvx400 | Model::Vvx410, _) => {
+            [0, 3, 6, 10, 13, 16, 19, 22, 26, 29, 32]
+        }
         // No backlight.
         (Model::Ht502 | Model::Ht503 | Model::Gxw4004 | Model::Gxw4008, _) => [0; 11],
     }

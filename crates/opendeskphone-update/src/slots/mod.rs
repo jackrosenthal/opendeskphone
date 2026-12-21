@@ -53,6 +53,7 @@ impl SlotFamily {
     pub fn of(model: Model) -> Option<SlotFamily> {
         match model.family() {
             Family::EdgeB => Some(SlotFamily::EdgeB),
+            Family::Vvx => Some(SlotFamily::Vvx),
             Family::Old | Family::New | Family::Touch | Family::Ata => None,
         }
     }

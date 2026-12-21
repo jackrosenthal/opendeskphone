@@ -194,19 +194,12 @@ pub fn run(hooks: Hooks) -> ! {
 
     let detected = model::detect();
     match detected {
-        Some(d) if d.cross_checked => info!("model {}", d.model),
-        // The D80's boot loader does not name the model: its devicetree
-        // is the one source.
-        Some(d) if d.model.family() == model::Family::Touch => info!("model {}", d.model),
-        Some(d) => warn!(
-            "model {} (the unit's record and the devicetree do not both confirm it)",
-            d.model
-        ),
+        Some(m) => info!("model {m}"),
         None => error!("model unknown: no digium_board=, manufacturing data, or known compatible"),
     }
     wd.feed();
 
-    let nv_state = nvdata::mount(detected.map(|d| d.model.family()));
+    let nv_state = nvdata::mount(detected.map(|m| m.family()));
     wd.feed();
     // A factory reset asked for before the last shutdown, first thing after
     // the mount as on stock.  Not on the stand-in tmpfs, and not in an image
@@ -231,7 +224,7 @@ pub fn run(hooks: Hooks) -> ! {
         vec![exe.to_string_lossy().into_owned(), "main".to_string()],
         true,
     );
-    sup.model = detected.map(|d| d.model);
+    sup.model = detected;
     sup.recovery = nv_state == NvdataState::Recovery;
     sup.from_ram = trial::started_from_ram();
     if sup.from_ram {
@@ -245,8 +238,8 @@ pub fn run(hooks: Hooks) -> ! {
     // or the phone would restart into the same image forever.
     sup.begin_trial_accounting();
     sup.wd.feed();
-    if let Some(d) = detected {
-        modules::load_boot_modules(d.model);
+    if let Some(m) = detected {
+        modules::load_boot_modules(m);
     }
     sup.wd.feed();
     sup.run()
