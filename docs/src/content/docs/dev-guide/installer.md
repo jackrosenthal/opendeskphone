@@ -16,7 +16,7 @@ The installer is a workspace of its own, as `tools/phone-models` is: its depende
 - A device family implements `Family` in `src/family.rs`: the scan's probe, the login check, and the installation.
 - `MODELS` in `src/model.rs` maps each model to its release asset.
 - The installer scans each interface's IPv4 subnet, at most the /22 around the interface's address, and asks each host that answers on TCP port 80 or 443 what it is.
-- The tests run each family against a stand-in for the device's web server: `src/fake.rs` for the Digium phones, `src/mock_phone.rs` for the stock Edge B series, and `src/grandstream/fake.rs` for the ATAs.
+- The tests run each family against a stand-in for the device's web server: `src/fake.rs` for the Digium phones, `src/mock_phone.rs` for the stock Edge B series, `src/mock_vvx.rs` for the stock VVX series, and `src/grandstream/fake.rs` for the ATAs.
 
 ## Stock Edge B series
 
@@ -32,6 +32,19 @@ To run a script on the phone, the installer turns on the phone's XML app pages p
 - The script tells the installer that it started over TFTP, which the installer serves on a free UDP port, because the stock firmware's BusyBox has no `wget`.
 
 To install, the script starts the migration program, `odp-edge-b-migrate`, which the installer takes from the firmware package and serves over TFTP.  The program runs twice, with a restart into stock firmware between the runs.  The first run backs up the phone's flash into the installation's backup directory, named for the phone's MAC or IP address and the time, and arms the write of the boot loader's front copy, which the restart makes.  The second run checks the front copy and sets the phone to start Open Desk Phone's recovery system.  The phone restarts into the recovery system, and the installer installs the firmware package through the recovery system at the phone's address.
+
+## Stock VVX series
+
+The web server of a stock VVX 400 or 410 logs in as `Polycom` with the admin password.  Other Poly phones serve the same login page, so the scan lists the phone without its model, and the login check reads the model, the UC Software version, and the MAC address from the home page.  The installer starts the migration on UC Software 5.9.8 only, and lists a phone on another version, or another model, with what to do about it.  After several refused logins, the phone locks the admin account for a while, so the installer tries a password once.
+
+To run a program on the phone, the installer stores a command in the phone's **CPE Username**, a setting that stock uses for TR-069 only, and starts a software upgrade from the installer's HTTP server.  The phone restarts into its updater, which runs the command instead of installing the upgrade.  The command fetches a script over TFTP, which fetches `odp-vvx-migrate`, checks its SHA-1, and starts it, since the stock BusyBox has neither `wget` nor `sha256sum`.
+
+- The program runs once, backs up the phone's flash into the installation's backup directory, and starts the boot loader from RAM, which boots the recovery system.
+- The program may take five minutes from the software upgrade to its first report, and five minutes between reports.
+- The recovery system may get another address than the phone had, so the installer listens for the beacon, which names the address, before looking for the recovery system's web interface.
+- Once the program is over, the installer's servers stop.  A phone that starts again asks its upgrade server for the image once more, and must not get it.
+
+Unless the phone leaves its stock firmware, the installer puts its settings back: the old CPE Username, the old upgrade server, and no upgrade in wait.  The web interface may not come back on its own, so when it does not answer within 30 seconds, the installer asks for the phone's power to be unplugged and plugged back in, and waits up to five minutes.  The installer keeps no record of these settings across runs: when it gives up, the phone keeps the installer's settings, and the next installation replaces them.
 
 ## Stock Grandstream ATAs
 

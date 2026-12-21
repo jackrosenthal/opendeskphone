@@ -7,6 +7,7 @@ description: Install Open Desk Phone on the phones and ATAs on your network with
 
 - Digium D40, D45, D50, D60, D62, D65, D70, and D80
 - Poly Edge B10, B20, and B30
+- Poly VVX 400 and 410 on UC Software 5.9.8
 - Grandstream HT502, HT503, GXW4004, and GXW4008
 
 ## Download
@@ -31,7 +32,7 @@ On Windows, run the `.exe` file in a terminal.
 
 The installer is not signed.  On macOS, Gatekeeper may refuse to open the file: click **Open Anyway** under **System Settings** > **Privacy & Security**, or run `xattr -d com.apple.quarantine <file>`.  On Windows, SmartScreen may warn about the file: click **More info**, then **Run anyway**.
 
-Run the installer on a computer on the devices' network, as a regular user.  A firewall on the computer must let the devices connect to the installer: the ATAs fetch the firmware over HTTP, on TCP port 8088 or another free port, and the Edge B series fetch files over TCP and UDP.
+Run the installer on a computer on the devices' network, as a regular user.  A firewall on the computer must let the devices connect to the installer: the ATAs fetch the firmware over HTTP, on TCP port 8088 or another free port, and the Edge B and VVX series fetch files over TCP and UDP.
 
 ## Install
 
@@ -62,6 +63,16 @@ The admin password of a stock Edge B phone is `admin` by default.  After five re
 The installer backs up the phone's flash to the computer, in `opendeskphone-installer/backups` in the user's data directory, e.g., `~/.local/share/opendeskphone-installer/backups/` on Linux.  The phone then restarts twice: into stock firmware, then into Open Desk Phone's recovery system, which shows the phone's address on the screen.  The installer installs Open Desk Phone through the recovery system.
 
 The installer changes the phone's settings while it runs a script on the phone, and puts the settings back after.  If an installation stops before then, run the installer again: the installer puts back the settings it changed.  Until the phone has the `admin` password back, the installer's admin password for the phone is in `admin-password.txt` in the installation's backup directory.
+
+## VVX 400 and 410
+
+The admin password of a stock VVX 400 or 410 is `456` by default.  After several refused logins, the phone locks the admin account for a while.
+
+The installer installs from UC Software 5.9.8 only, and lists a phone on another version with a note: put 5.9.8 on the phone first, e.g., from its **Software Upgrade** page, then run the installer again.
+
+The installer backs up the phone to the computer, in `opendeskphone-installer/backups` in the user's data directory, as for the Edge B series.  The phone then restarts into Open Desk Phone's recovery system, which shows the phone's address on the screen, and the installer installs Open Desk Phone through the recovery system.  The phone may get another address than before: the installer finds the recovery system by the announcement the recovery system sends on the network.
+
+To start the migration, the installer changes two settings of the phone, and puts them back unless the phone leaves its stock firmware.  After a failed migration, the phone's web interface may not come back until you unplug the phone's power and plug the power back in: the installer says so, then puts the settings back.  If an installation stops before then, run the installer again.
 
 ## Digium D series
 
