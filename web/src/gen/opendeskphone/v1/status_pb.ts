@@ -34,7 +34,7 @@ export type SystemInfo = Message<"opendeskphone.v1.SystemInfo"> & {
   model: Model;
 
   /**
-   * "3.4.4"
+   * "<major>.<minor>.<patch>"
    *
    * @generated from field: string version = 2;
    */
