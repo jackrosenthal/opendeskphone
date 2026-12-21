@@ -53,7 +53,7 @@ Hold Ctrl-C while the phone powers up: two Ctrl-C bytes in a row within 250 ms o
 For slot A on trial:
 
 ```text
-ubi.mtd=ubi ubi.block=0,rootfs_a root=/dev/ubiblock0_0 rootfstype=squashfs ro rootwait panic=10 odp.slot=a odp.boot=trial odp.bootcount=1 odp.loader=3.4.3 odp.log=0xc9ff0000,0x10000
+ubi.mtd=ubi ubi.block=0,rootfs_a root=/dev/ubiblock0_0 rootfstype=squashfs ro rootwait panic=10 odp.slot=a odp.boot=trial odp.bootcount=1 odp.loader=3.4.4 odp.log=0xc9ff0000,0x10000
 ```
 
 | Key | Value |

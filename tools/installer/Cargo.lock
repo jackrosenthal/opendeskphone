@@ -924,14 +924,14 @@ dependencies = [
 
 [[package]]
 name = "dpma-bytes"
-version = "3.4.3"
+version = "3.4.4"
 dependencies = [
  "bstr",
 ]
 
 [[package]]
 name = "dpma-proto"
-version = "3.4.3"
+version = "3.4.4"
 dependencies = [
  "aes",
  "base64 0.23.1",
@@ -976,7 +976,7 @@ checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
 
 [[package]]
 name = "eff"
-version = "3.4.3"
+version = "3.4.4"
 dependencies = [
  "aes",
  "md-5",
@@ -2310,14 +2310,14 @@ dependencies = [
 
 [[package]]
 name = "odp-boot0"
-version = "3.4.3"
+version = "3.4.4"
 dependencies = [
  "crc",
 ]
 
 [[package]]
 name = "odp-edge-b-boot"
-version = "3.4.3"
+version = "3.4.4"
 dependencies = [
  "crc",
  "odp-boot0",
@@ -2326,7 +2326,7 @@ dependencies = [
 
 [[package]]
 name = "odp-edge-b-migrate"
-version = "3.4.3"
+version = "3.4.4"
 dependencies = [
  "crc",
  "hex",
@@ -2335,7 +2335,7 @@ dependencies = [
 
 [[package]]
 name = "odp-smol-image"
-version = "3.4.3"
+version = "3.4.4"
 dependencies = [
  "crc",
  "embedded-storage",
@@ -2366,7 +2366,7 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
 name = "opendeskphone-config"
-version = "3.4.3"
+version = "3.4.4"
 dependencies = [
  "buffa",
  "buffa-codegen",
@@ -2385,11 +2385,11 @@ dependencies = [
 
 [[package]]
 name = "opendeskphone-ctrl"
-version = "3.4.3"
+version = "3.4.4"
 
 [[package]]
 name = "opendeskphone-ht5xx-image"
-version = "3.4.3"
+version = "3.4.4"
 dependencies = [
  "crc",
  "dpma-proto",
@@ -2401,7 +2401,7 @@ dependencies = [
 
 [[package]]
 name = "opendeskphone-installer"
-version = "3.4.3"
+version = "3.4.4"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2456,7 +2456,7 @@ dependencies = [
 
 [[package]]
 name = "opendeskphone-logs"
-version = "3.4.3"
+version = "3.4.4"
 dependencies = [
  "buffa",
  "buffa-codegen",
@@ -2470,7 +2470,7 @@ dependencies = [
 
 [[package]]
 name = "opendeskphone-ota"
-version = "3.4.3"
+version = "3.4.4"
 dependencies = [
  "buffa",
  "buffa-codegen",
@@ -2484,11 +2484,11 @@ dependencies = [
 
 [[package]]
 name = "opendeskphone-prompts"
-version = "3.4.3"
+version = "3.4.4"
 
 [[package]]
 name = "opendeskphone-recovery"
-version = "3.4.3"
+version = "3.4.4"
 dependencies = [
  "bzip2-rs",
  "eff",
@@ -2501,7 +2501,7 @@ dependencies = [
 
 [[package]]
 name = "opendeskphone-sip-core"
-version = "3.4.3"
+version = "3.4.4"
 dependencies = [
  "base64 0.23.1",
  "serde",
@@ -2509,7 +2509,7 @@ dependencies = [
 
 [[package]]
 name = "opendeskphone-state"
-version = "3.4.3"
+version = "3.4.4"
 dependencies = [
  "critical-section",
  "embassy-time",
@@ -2521,14 +2521,14 @@ dependencies = [
 
 [[package]]
 name = "opendeskphone-tones"
-version = "3.4.3"
+version = "3.4.4"
 dependencies = [
  "opendeskphone-prompts",
 ]
 
 [[package]]
 name = "opendeskphone-web-auth"
-version = "3.4.3"
+version = "3.4.4"
 dependencies = [
  "embassy-futures",
  "hmac",
@@ -2537,7 +2537,7 @@ dependencies = [
 
 [[package]]
 name = "opendeskphone-web-services"
-version = "3.4.3"
+version = "3.4.4"
 dependencies = [
  "buffa",
  "buffa-codegen",

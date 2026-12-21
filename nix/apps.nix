@@ -24,7 +24,7 @@ let
   # One cargo workspace of apps (`dir`, relative to the repository root):
   # its source, and its dependencies as its own Cargo.lock pins them.
   workspaceOf = dir: {
-    version = "3.4.3";
+    version = "3.4.4";
     src = lib.fileset.toSource {
       inherit root;
       fileset = lib.fileset.unions [
@@ -108,7 +108,7 @@ let
   # hands them this directory as test-inputs/apps-staged.
   guests = "crates/opendeskphone-apps/tests/guests";
   testFixture =
-    runCommand "opendeskphone-apps-test-fixture-3.4.3" { nativeBuildInputs = [ opendeskphone-apps-build ]; }
+    runCommand "opendeskphone-apps-test-fixture-3.4.4" { nativeBuildInputs = [ opendeskphone-apps-build ]; }
       ''
         opendeskphone-apps-build stage \
           --wasm-dir ${modules} \
@@ -125,7 +125,7 @@ let
           --target pulley64
       '';
 in
-runCommand "opendeskphone-apps-3.4.3"
+runCommand "opendeskphone-apps-3.4.4"
   {
     nativeBuildInputs = [ opendeskphone-apps-build ];
     passthru = {

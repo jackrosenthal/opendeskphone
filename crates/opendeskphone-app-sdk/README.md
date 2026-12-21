@@ -20,7 +20,7 @@ edition = "2024"
 crate-type = ["cdylib"]
 
 [dependencies]
-opendeskphone-app-sdk = "=3.4.3"
+opendeskphone-app-sdk = "=3.4.4"
 
 [profile.release]
 opt-level = "s"

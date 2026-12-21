@@ -43,7 +43,7 @@
   cacert,
   wireless-regdb,
   apps ? null,
-  version, # e.g., "3.4.3"
+  version, # e.g., "3.4.4"
 }:
 let
   # Stock-style version string: 3_2_0.
