@@ -72,6 +72,8 @@
 #
 # The Polycom VVX 400 and 410:
 #   kernel-vvx             zImage, DTBs, modules
+#   boot0-vvx              the loader (boot/vvx-boot0): its ELF image and
+#                          vvx-boot0.img, the boot image for `loader`
 #
 # The Grandstream ATAs:
 #   vinetic-dsp            the VINETIC-2ATA DSP firmware (dsp/vinetic):

@@ -17,8 +17,10 @@ let
 
   # A loader's build: the directory under boot/ (which sets the target and
   # the toolchain), the Cargo features, the binary with the name it is
-  # installed under (as $out/<name>.elf), and the commands that make the
-  # images in $out from the ELF.
+  # installed under (as $out/<name>.elf), the commands that make the
+  # images in $out from the ELF, and the arguments of `cargo test` on the
+  # build machine, if the loader has host tests, which run after the
+  # loader's build.
   #
   # The HT5xx models share one loader; the model's feature chooses the
   # model.  The board's golden image and application carry it.
@@ -28,6 +30,21 @@ let
     bin = "odp-ht5xx-boot0";
     name = "odp-${model}-boot0";
     images = "";
+    tests = null;
+  };
+  # The Polycom VVX series' loader, one build per model: the model's
+  # feature chooses the flash layout and the recovery keys.  vvx-boot0.img
+  # is the boot image for the `loader` partition.  The ignored test makes a
+  # boot image of the release build.
+  vvx = model: {
+    dir = "vvx-boot0";
+    features = [ model ];
+    bin = "odp-vvx-boot0";
+    name = "odp-vvx-boot0";
+    images = ''
+      opendeskphone-image vvx boot-image $out/odp-vvx-boot0.elf --out $out/vvx-boot0.img
+    '';
+    tests = "-p odp-vvx-boot0 -- --include-ignored";
   };
   loaders =
     lib.mapAttrs' (m: v: lib.nameValuePair "boot0-${m}" v) (
@@ -37,6 +54,24 @@ let
         "gxw4004"
         "gxw4008"
       ] ht5xx
+      // lib.genAttrs [
+        "vvx300"
+        "vvx301"
+        "vvx310"
+        "vvx311"
+        "vvx400"
+        "vvx401"
+        "vvx410"
+        "vvx411"
+        "vvx101"
+        "vvx150"
+        "vvx201"
+        "vvx250"
+        "vvx350"
+        "vvx450"
+        "vvx500"
+        "vvx600"
+      ] vvx
     )
     // {
       # The Poly Edge B series' loader, one build for every model.
@@ -49,6 +84,7 @@ let
         images = ''
           opendeskphone-image edge-b loader $out/odp-edge-b-boot0.elf --out $out/edge-b-boot0.bin
         '';
+        tests = null;
       };
     };
 
@@ -78,6 +114,7 @@ let
       bin,
       name,
       images,
+      tests,
     }:
     let
       # A target spec file's output directory is named by its stem.
@@ -121,6 +158,12 @@ let
         (cd boot/${dir} && cargo build --release --offline --locked -j $NIX_BUILD_CORES \
           --features ${lib.escapeShellArg (lib.concatStringsSep "," features)})
         runHook postBuild
+      '';
+      doCheck = tests != null;
+      checkPhase = ''
+        runHook preCheck
+        (cd boot && cargo test --offline --locked -j $NIX_BUILD_CORES ${toString tests})
+        runHook postCheck
       '';
       installPhase = ''
         runHook preInstall
