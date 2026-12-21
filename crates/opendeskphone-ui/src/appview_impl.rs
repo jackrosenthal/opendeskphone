@@ -15,6 +15,8 @@ pub(crate) enum Slot {
     Action(Softkey),
     More,
     Delete,
+    /// [`Key::Cancel`] ([`actions`]).
+    Back,
 }
 
 fn softkey_set(tree: &Tree) -> &[Softkey] {
@@ -34,6 +36,29 @@ fn focused_input(tree: &Tree) -> Option<WidgetId> {
         .filter(|f| tree.node(*f).is_some_and(|n| n.kind == WidgetKind::Input))
 }
 
+/// The labels of an app's own softkeys that leave the screen, as the
+/// SDK's `nav::softkeys` names them.
+const WAYS_OUT: [&str; 3] = [tr::CANCEL, tr::BACK, "Exit"];
+
+/// The softkey actions for the current focus.  On a model with keys but no
+/// Cancel key ([`opendeskphone_state::Model::has_cancel_key`]), where no
+/// action is a way out ([`WAYS_OUT`]), "Back" is in the fourth place if
+/// the actions leave it empty, or last if they take more than one page.
+fn actions(tree: &Tree) -> Vec<Slot> {
+    let set = softkey_set(tree);
+    let mut v: Vec<Slot> = set.iter().cloned().map(Slot::Action).collect();
+    let back = !tree.model.has_cancel_key()
+        && !crate::skin::is_touch(tree.model)
+        && !set.iter().any(|k| WAYS_OUT.contains(&k.label.as_str()));
+    if back && v.len() < 4 {
+        v.resize(3, Slot::Empty);
+        v.push(Slot::Back);
+    } else if back && v.len() > 4 {
+        v.push(Slot::Back);
+    }
+    v
+}
+
 /// The focused input, if it takes multi-tap text.
 fn multitap_input(tree: &Tree) -> Option<WidgetId> {
     focused_input(tree).filter(|f| {
@@ -46,7 +71,7 @@ fn multitap_input(tree: &Tree) -> Option<WidgetId> {
 /// page three at a time behind "More", or four at a time on a model with a
 /// More key ([`opendeskphone_state::Model::has_more_key`]).
 fn softkey_pages(tree: &Tree) -> usize {
-    match softkey_set(tree).len() {
+    match actions(tree).len() {
         0..=4 => 1,
         n if tree.model.has_more_key() => n.div_ceil(4),
         n => n.div_ceil(3),
@@ -61,7 +86,7 @@ fn softkey_pages(tree: &Tree) -> usize {
 /// a backspace key).
 pub(crate) fn softkey_slots(tree: &Tree) -> [Slot; 4] {
     let touch = crate::skin::is_touch(tree.model);
-    let set = softkey_set(tree);
+    let set = actions(tree);
     let mut slots = [Slot::Empty, Slot::Empty, Slot::Empty, Slot::Empty];
     let pages = softkey_pages(tree);
     let per_page = if pages > 1 && !tree.model.has_more_key() {
@@ -74,8 +99,13 @@ pub(crate) fn softkey_slots(tree: &Tree) -> [Slot; 4] {
     } else {
         tree.softkey_page as usize % pages
     };
-    for (i, k) in set.iter().skip(page * per_page).take(per_page).enumerate() {
-        slots[i] = Slot::Action(k.clone());
+    for (i, k) in set
+        .into_iter()
+        .skip(page * per_page)
+        .take(per_page)
+        .enumerate()
+    {
+        slots[i] = k;
     }
     if per_page == 3 {
         slots[3] = Slot::More;
@@ -173,6 +203,7 @@ pub(crate) fn softkey_labels(tree: &Tree, th: &Theme) -> [String; 4] {
         Slot::Action(k) => widgets::softkey_text(th, &k.label, &k.short),
         Slot::More => tr::MORE.to_string(),
         Slot::Delete => tr::DELETE.to_string(),
+        Slot::Back => tr::BACK.to_string(),
     })
 }
 
@@ -1046,12 +1077,14 @@ pub(crate) fn dispatch(view: &AppView, key: Key, now_ms: u64) -> Dispatch {
 fn dispatch_locked(tree: &mut Tree, key: Key, now_ms: u64, events: &mut Vec<AppEvent>) -> Dispatch {
     if tree.capture {
         // Every key is the app's, but the user can always leave: Cancel
-        // three times in a row.
-        tree.cancels = if key == Key::Cancel {
-            tree.cancels + 1
+        // three times in a row, or Home on a model with keys but no Cancel
+        // key.
+        let leave = if tree.model.has_cancel_key() || crate::skin::is_touch(tree.model) {
+            Key::Cancel
         } else {
-            0
+            Key::Menu
         };
+        tree.cancels = if key == leave { tree.cancels + 1 } else { 0 };
         if tree.cancels >= 3 {
             tree.cancels = 0;
             return Dispatch::Background;
@@ -1072,6 +1105,14 @@ fn dispatch_locked(tree: &mut Tree, key: Key, now_ms: u64, events: &mut Vec<AppE
             Pick::Pass | Pick::Ignored => {}
         }
     }
+    let key = match key {
+        Key::Soft(n @ 1..=4)
+            if !tree.full_screen && softkey_slots(tree)[n as usize - 1] == Slot::Back =>
+        {
+            Key::Cancel
+        }
+        key => key,
+    };
     match key {
         Key::Line(1) if Theme::for_model(tree.model).title_x() => return Dispatch::Background,
         Key::Menu if tree.model.menu_key_is_home() => return Dispatch::Background,
@@ -1100,6 +1141,7 @@ fn dispatch_locked(tree: &mut Tree, key: Key, now_ms: u64, events: &mut Vec<AppE
                     delete_before_cursor(tree, events);
                     Dispatch::Consumed
                 }
+                Slot::Back => unreachable!("Back is Cancel"),
             };
         }
         _ => {}

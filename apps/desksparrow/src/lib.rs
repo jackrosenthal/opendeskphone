@@ -4,8 +4,9 @@
 //! opening is a point; a pipe or the floor ends the game.  The best score
 //! is kept in the app's storage.
 //!
-//! The game has the whole display: there are no softkeys.  Cancel, which
-//! the app leaves to the phone, closes it, as does line key 1.
+//! The game has the whole display: there are no softkeys.  Cancel (Home on
+//! a phone without a Cancel key), which the app leaves to the phone,
+//! closes it, as does line key 1.
 //!
 //! The touchscreen has no keys: a finger that comes down anywhere starts
 //! a game and flaps, at once and not when it is lifted (the phone's back
@@ -37,7 +38,7 @@ use game::{Game, Pipe, Rules};
 use opendeskphone_app_sdk::StorageLocation::{Local, PbxShared};
 use opendeskphone_app_sdk::canvas::{self, Bitmap, Color, Op, Role};
 use opendeskphone_app_sdk::prelude::*;
-use opendeskphone_app_sdk::{Align, Font};
+use opendeskphone_app_sdk::{Align, Font, PhoneModel};
 
 /// The keys that start a game and flap: Select and the keypad.  Claimed,
 /// so that a digit does not start a number to dial behind the game.
@@ -67,6 +68,8 @@ const BEST_FILE: &str = "best";
 const SEED_FILE: &str = "seed";
 /// How to play and how to leave, said once, on the start screen.
 const START_HINT: &str = "Any key flaps.  Cancel leaves.";
+/// The same on a phone without a Cancel key.
+const HOME_START_HINT: &str = "Any key flaps.  Home leaves.";
 /// Said on the start screen and after a game.
 const BOARD_HINT: &str = "Down shows the leaderboard.";
 /// The same where there are no keys: the leaderboard has a button there.
@@ -171,6 +174,7 @@ struct Look {
     unit: i32,
     /// The phone has no keys: the game is played by touch.
     touch: bool,
+    start_hint: &'static str,
     pipe: PipeColors,
     /// The sparrow's layers, back to front: the mark in the art and the
     /// color.
@@ -250,6 +254,13 @@ impl Look {
                 _ => 1,
             },
             touch: !m.keys,
+            start_hint: match config::model() {
+                PhoneModel::Vvx300
+                | PhoneModel::Vvx310
+                | PhoneModel::Vvx400
+                | PhoneModel::Vvx410 => HOME_START_HINT,
+                _ => START_HINT,
+            },
             pipe,
             feathers,
             wing,
@@ -835,7 +846,7 @@ impl Sparrow {
             State::Ready if screen.look.touch => {
                 Panel::Lines(["Desk Sparrow", TOUCH_START_HINT, ""])
             }
-            State::Ready => Panel::Lines(["Desk Sparrow", START_HINT, BOARD_HINT]),
+            State::Ready => Panel::Lines(["Desk Sparrow", screen.look.start_hint, BOARD_HINT]),
             State::Over(_) => {
                 over = format!("Score {}   Best {}", self.game.score, self.best);
                 let hint = if screen.look.touch {
@@ -1056,7 +1067,7 @@ impl Sparrow {
         }
     }
 
-    /// The game leaves the screen (a call, another screen, or Cancel): a
+    /// The game leaves the screen (a call, another screen, Cancel, or Home): a
     /// game being played is over as it stands.
     fn leave(&mut self) {
         self.stop_timer();

@@ -66,7 +66,8 @@
 //! press as [`AppEvent::Key`] (those keys too, and the softkeys) and every
 //! hookswitch change as [`AppEvent::Hook`] while it is the top screen, and
 //! the phone does nothing of its own with them.  `Cancel` three times in a
-//! row still backgrounds the app.
+//! row still backgrounds the app (Home, on a model with keys but no Cancel
+//! key).
 //!
 //! **Lamps.**  A lamp set with [`AppView::set_lamp`] shows that color in
 //! place of the phone's while the view is the top screen.
@@ -77,7 +78,9 @@
 //! window's set (`None`).  A set may have any number of actions: with more
 //! than four, the toolkit shows three and a "More" key that pages (on the
 //! touch skin: that opens a menu of the others).  A press sends
-//! [`AppEvent::Softkey`] with the action's `id`.
+//! [`AppEvent::Softkey`] with the action's `id`.  On a model with keys but
+//! no Cancel key, the toolkit adds "Back", which is `Cancel`, where no
+//! action is Cancel, Back, or Exit.
 //!
 //! **Full screen.**  [`AppView::set_full_screen`] gives the view the whole
 //! main screen: no softkey bar is drawn, [`AppView::metrics`] reports the

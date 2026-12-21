@@ -1080,9 +1080,10 @@ interface input {
   /// way again.
   ///
   /// The user can always leave: `cancel` three times in a row leaves the
-  /// app (the first two come to the app).  A call or a notice of the
-  /// phone comes over the app's window as over any other and has the
-  /// keys while it shows.
+  /// app (the first two come to the app), or `menu` (Home) on a phone
+  /// without a Cancel key, the VVX series.  A call or a notice of the
+  /// phone comes over the app's window as over any other and has the keys
+  /// while it shows.
   capture: func(on: bool);
 }
 

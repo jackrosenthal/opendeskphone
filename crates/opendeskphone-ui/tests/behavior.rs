@@ -947,6 +947,71 @@ fn edge_b_more_key_turns_the_softkeys() {
     assert_eq!(events.try_recv(), Some(AppEvent::Softkey { id: 1 }));
 }
 
+/// The VVX has no Cancel key: "Back" on the fourth softkey is Cancel
+/// wherever a screen or an app leaves that key empty, and comes after the
+/// actions that take more than one page.  A call's screen has none.
+#[test]
+fn vvx_back_softkey_is_cancel() {
+    let mut r = Rig::new(Model::Vvx400);
+    r.tap(Key::Select);
+    assert_eq!(r.screen(), "menu");
+    r.tap(Key::Select);
+    assert_ne!(r.screen(), "menu");
+    r.tap(Key::Soft(4));
+    assert_eq!(r.screen(), "menu");
+    r.tap(Key::Soft(4));
+    assert_eq!(r.screen(), "idle");
+
+    r.add_call(CallState::Ringing);
+    assert_eq!(r.screen(), "call");
+    r.call_cmds();
+    r.tap(Key::Soft(4));
+    assert_eq!(r.call_cmds(), vec![]);
+
+    let mut r = Rig::new(Model::Vvx400);
+    let (view, events) = AppView::new("demo", Model::Vvx400);
+    r.ui.handle().open_app(view.clone());
+    r.ui.pump();
+    assert_eq!(events.try_recv(), Some(AppEvent::Foreground));
+    view.set_softkeys(None, vec![av::Softkey::new(1, "Play")]);
+    r.ui.pump();
+    r.tap(Key::Soft(4));
+    assert_eq!(events.try_recv(), Some(AppEvent::CloseRequested));
+    view.set_softkeys(
+        None,
+        (1..=6)
+            .map(|i| av::Softkey::new(i, format!("A{i}")))
+            .collect(),
+    );
+    r.ui.pump();
+    r.tap(Key::Soft(4));
+    r.tap(Key::Soft(4));
+    r.tap(Key::Soft(1));
+    assert_eq!(events.try_recv(), Some(AppEvent::CloseRequested));
+    view.set_softkeys(
+        None,
+        vec![av::Softkey::new(1, "OK"), av::Softkey::new(2, "Cancel")],
+    );
+    r.ui.pump();
+    r.tap(Key::Soft(4));
+    assert_eq!(events.try_recv(), None);
+
+    // Home three times leaves an app that takes every key.
+    view.set_capture(true);
+    for _ in 0..2 {
+        r.tap(Key::Menu);
+        assert_eq!(
+            events.try_recv(),
+            Some(AppEvent::Key {
+                widget: None,
+                key: Key::Menu
+            })
+        );
+    }
+    r.tap(Key::Menu);
+    assert_eq!(events.try_recv(), Some(AppEvent::Background));
+}
+
 #[test]
 fn rapid_dial_keys_dial_or_pick_up() {
     let mut r = Rig::new(Model::D70);

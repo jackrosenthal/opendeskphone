@@ -79,6 +79,16 @@ fn measures(model: Model) -> Measures {
             field_h: 1248,
             tick_ms: 50,
         },
+        Model::Vvx400 => Measures {
+            pipe_w: 40,
+            flange_h: 10,
+            bird_w: 32,
+            bird_h: 24,
+            bird_x: 64,
+            gap: 92,
+            field_h: 232,
+            tick_ms: 50,
+        },
         Model::D70 => Measures {
             pipe_w: 24,
             flange_h: 5,
@@ -785,11 +795,7 @@ impl Phone {
         for y in 0..f.info.height as usize {
             for x in 0..f.info.width as usize {
                 let i = y * f.info.stride + x * bpp;
-                out.push(if bpp == 4 {
-                    u32::from_le_bytes([f.pixels[i], f.pixels[i + 1], f.pixels[i + 2], 0])
-                } else {
-                    u32::from(f.pixels[i]) * 0x01_0101
-                });
+                out.push(f.info.format.decode(&f.pixels[i..]));
             }
         }
         out
@@ -961,6 +967,21 @@ fn drawn_on_a_color_phone() {
     assert_eq!(p.ui.screen_name(), "call");
     assert!(!p.mgr.is_running(APP));
     assert_eq!(p.mgr.pump(), None, "nothing of the game still ticks");
+}
+
+#[test]
+fn drawn_on_the_vvx() {
+    let mut p = play_on(Model::Vvx400);
+    assert!(p.cut().is_empty(), "{:?}", p.cut());
+    // No Cancel key: Home leaves the game, and the start screen says so.
+    p.tap(Key::Menu);
+    assert_eq!(p.ui.screen_name(), "idle");
+    assert!(!p.mgr.is_running(APP));
+    p.mgr.launch(APP).unwrap();
+    p.settle();
+    let seen = p.seen.lock().unwrap();
+    let mut shown = seen.labels.values().filter(|l| l.visible);
+    assert!(shown.any(|l| l.text == "Any key flaps.  Home leaves."));
 }
 
 #[test]
@@ -1783,8 +1804,8 @@ fn leaderboard_on(model: Model) -> Phone {
     assert_ne!(p.pixels(), start);
     p.shot("4-leaderboard");
     // Every date and time and every score fits its column; a long name is
-    // cut short on the gray screens.
-    let cut: &[&str] = if model.is_color() {
+    // cut short on the screens 320 wide.
+    let cut: &[&str] = if model.main_screen().width > 320 {
         &[]
     } else {
         &["2. Bob Castellanos-Whitfield"]
@@ -1817,6 +1838,11 @@ fn the_leaderboard_drawn_on_a_color_phone() {
     assert_eq!(p.count(0x01_579B), 0);
     p.tap(Key::Down);
     assert!(p.count(0x01_579B) > 2000);
+}
+
+#[test]
+fn the_leaderboard_drawn_on_the_vvx() {
+    leaderboard_on(Model::Vvx400);
 }
 
 #[test]

@@ -510,6 +510,30 @@ const REPEAT_MS: u64 = 80;
 
 /// The softkey id of "More".
 const MORE: u32 = u32::MAX;
+/// The softkey id of "Back" ([`with_back`]): [`Key::Cancel`].
+const BACK: u32 = u32::MAX - 1;
+
+/// `keys` with "Back" in the fourth place where the screen leaves the
+/// fourth place empty, or else last where the actions take more than one
+/// page and none is Cancel or Back.
+fn with_back(mut keys: Vec<Soft>) -> Vec<Soft> {
+    let back = (BACK, tr::BACK.to_string());
+    if keys.len() <= 4 {
+        if keys
+            .get(3)
+            .is_none_or(|(id, label)| *id == 0 && label.is_empty())
+        {
+            keys.resize(4, (0, String::new()));
+            keys[3] = back;
+        }
+    } else if !keys
+        .iter()
+        .any(|(_, label)| label == tr::CANCEL || label == tr::BACK)
+    {
+        keys.push(back);
+    }
+    keys
+}
 
 /// The pages of `keys` actions: more than four page three at a time behind
 /// "More", or four at a time on a model with a More key
@@ -552,6 +576,23 @@ fn touch_soft_slots(keys: &[Soft]) -> Vec<Soft> {
         .filter(|(id, label)| *id != 0 && !label.is_empty())
         .cloned()
         .collect()
+}
+
+/// The softkey actions of `screen`.  On a model with keys but no Cancel
+/// key ([`Model::has_cancel_key`]), a screen with a screen to go back to
+/// (`pushed`) has "Back" too ([`with_back`]), but for a call's screen and
+/// the ringing alarm's, where Cancel ends what rings.
+fn softkeys(screen: &dyn Screen, cx: &Cx, pushed: bool) -> Vec<Soft> {
+    let keys = screen.softkeys(cx);
+    if pushed
+        && !cx.model.has_cancel_key()
+        && !cx.th.touch()
+        && matches!(screen.tag(), Tag::Plain | Tag::Dialer)
+    {
+        with_back(keys)
+    } else {
+        keys
+    }
 }
 
 impl Stack {
@@ -609,6 +650,10 @@ impl Stack {
     /// ([`Theme::title_x`]).
     fn close_x(&self, cx: &Cx) -> bool {
         cx.th.title_x() && !self.stack.is_empty() && self.top_ref().title_bar(cx).is_some()
+    }
+    /// The top screen's softkey actions ([`softkeys`]).
+    fn softkeys(&self, cx: &Cx) -> Vec<Soft> {
+        softkeys(self.top_ref(), cx, !self.stack.is_empty())
     }
 
     fn push(&mut self, cx: &Cx, s: Box<dyn Screen>) {
@@ -1415,23 +1460,31 @@ impl Ui {
         }
         self.with_cx(|nav, cx| {
             let more_key = cx.model.has_more_key();
+            let mut key = key;
             if let (Key::Soft(n @ 1..=4), None, false) =
                 (key, nav.top_ref().raw_softkeys(cx), captures)
             {
-                let keys = nav.top_ref().softkeys(cx);
+                let keys = nav.softkeys(cx);
                 let (id, _) = soft_slots(&keys, nav.soft_page, more_key)[n as usize - 1].clone();
-                if id == MORE {
-                    nav.soft_page = (nav.soft_page + 1) % soft_pages(keys.len(), more_key) as u8;
-                } else if id != 0 {
-                    let r = nav.top().softkey(cx, id);
-                    nav.apply(cx, r);
+                match id {
+                    MORE => {
+                        nav.soft_page =
+                            (nav.soft_page + 1) % soft_pages(keys.len(), more_key) as u8;
+                        return;
+                    }
+                    BACK => key = Key::Cancel,
+                    0 => return,
+                    _ => {
+                        let r = nav.top().softkey(cx, id);
+                        nav.apply(cx, r);
+                        return;
+                    }
                 }
-                return;
             }
             if let (Key::BlfPageRight, true, None, false) =
                 (key, more_key, nav.top_ref().raw_softkeys(cx), captures)
             {
-                let pages = soft_pages(nav.top_ref().softkeys(cx).len(), more_key);
+                let pages = soft_pages(nav.softkeys(cx).len(), more_key);
                 nav.soft_page = (nav.soft_page + 1) % pages as u8;
                 return;
             }
@@ -1884,6 +1937,8 @@ impl Ui {
         let pressed = self.touched.filter(|_| self.press.is_some());
         let mut press_to_white = None;
         let close_x = self.nav.close_x(&cx);
+        let pushed = !self.nav.stack.is_empty();
+        let soft_page = self.nav.soft_page;
         let top = self.nav.stack.last_mut().unwrap_or(&mut self.nav.base);
         // The configured wallpaper and palette, unless the screen is shown
         // with a wallpaper of its own (the boot screen, and the theme
@@ -1995,8 +2050,8 @@ impl Ui {
                     let labels = match top.raw_softkeys(&cx) {
                         Some(l) => l,
                         None => soft_slots(
-                            &top.softkeys(&cx),
-                            self.nav.soft_page,
+                            &softkeys(&**top, &cx, pushed),
+                            soft_page,
                             self.model.has_more_key(),
                         )
                         .map(|(_, l)| l),
