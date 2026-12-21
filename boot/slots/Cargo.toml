@@ -1,0 +1,18 @@
+[package]
+name = "odp-boot-slots"
+description = "Open Desk Phone: the A/B boot state, its policy, kernel slot reads, and kernel command line, shared by the loaders and the updater (no_std)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[features]
+std = []
+# `nand::testing`, a NAND chip in memory for tests.
+testing = ["std"]
+
+[dependencies]
+crc = "3.4"
+odp-boot0 = { path = "../boot0" }
+opendeskphone-ctrl = { path = "../../crates/opendeskphone-ctrl" }

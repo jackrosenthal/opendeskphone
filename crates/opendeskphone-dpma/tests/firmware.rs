@@ -564,7 +564,7 @@ mod edge_b {
     use super::*;
     use odp_edge_b_boot::image::uimage::{self, Header};
     use odp_edge_b_boot::mtd0::sample::{flipped, loader};
-    use odp_edge_b_boot::{Env, Slot, policy, scan, store};
+    use odp_edge_b_boot::{Env, Slot, SlotPartition, policy, scan, store};
     use opendeskphone_hal::{Mtd, MtdFlash};
     use opendeskphone_ota::proto::{self, Version};
     use opendeskphone_ota::{Input, Target};

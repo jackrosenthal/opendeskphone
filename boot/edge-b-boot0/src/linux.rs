@@ -1,8 +1,6 @@
 //! The handoff to Linux: the command line and the ATAG list.
 
-use core::fmt::{self, Write};
-
-use odp_edge_b_boot::policy::{Mode, Slot};
+pub use odp_boot_slots::cmdline::{Boot, Cmdline};
 
 use crate::{VERSION, log};
 
@@ -19,109 +17,9 @@ const ATAG_CORE: u32 = 0x5441_0001;
 const ATAG_MEM: u32 = 0x5441_0002;
 const ATAG_CMDLINE: u32 = 0x5441_0009;
 
-/// What the kernel boots as.
-pub enum Boot<'a> {
-    Slot {
-        slot: Slot,
-        mode: Mode,
-        bootcount: u32,
-        rollback: Option<Slot>,
-        /// `odp_args`.
-        args: Option<&'a [u8]>,
-    },
-    Recovery,
-    Xmodem,
-}
-
-/// A kernel command line, which fits the kernel's 1024 bytes with its NUL.
-pub struct Cmdline {
-    buf: [u8; 1023],
-    len: usize,
-}
-
-impl Write for Cmdline {
-    fn write_str(&mut self, s: &str) -> fmt::Result {
-        self.push(s.as_bytes()).then_some(()).ok_or(fmt::Error)
-    }
-}
-
-impl Cmdline {
-    /// The command line for `boot`; `odp_args` goes last, and only if the
-    /// arguments fit.
-    pub fn new(boot: &Boot, bootenv_ro: bool) -> Cmdline {
-        let mut c = Cmdline {
-            buf: [0; 1023],
-            len: 0,
-        };
-        // Everything but `odp_args` fits in a few hundred bytes.
-        let _ = c.write_fixed(boot, bootenv_ro);
-        if let Boot::Slot {
-            args: Some(args), ..
-        } = boot
-        {
-            let len = c.len;
-            if !(c.push(b" ") && c.push(args)) {
-                c.len = len;
-            }
-        }
-        c
-    }
-
-    fn write_fixed(&mut self, boot: &Boot, bootenv_ro: bool) -> fmt::Result {
-        match boot {
-            Boot::Slot {
-                slot,
-                mode,
-                bootcount,
-                ..
-            } => {
-                let name = slot.name();
-                write!(
-                    self,
-                    "ubi.mtd=ubi ubi.block=0,rootfs_{name} root={} \
-                     rootfstype=squashfs ro rootwait panic=10 odp.slot={name} odp.boot={}",
-                    slot.root(),
-                    mode.as_str()
-                )?;
-                if *mode == Mode::Trial {
-                    write!(self, " odp.bootcount={bootcount}")?;
-                }
-            }
-            Boot::Recovery => self.write_str("panic=10 odp.boot=recovery")?,
-            Boot::Xmodem => self.write_str("panic=10 odp.boot=xmodem")?,
-        }
-        write!(
-            self,
-            " odp.loader={VERSION} odp.log={:#x},{:#x}",
-            log::BASE,
-            log::LEN
-        )?;
-        if let Boot::Slot {
-            rollback: Some(slot),
-            ..
-        } = boot
-        {
-            write!(self, " odp.rollback={}", slot.name())?;
-        }
-        if bootenv_ro {
-            self.write_str(" odp.bootenv=ro")?;
-        }
-        Ok(())
-    }
-
-    /// Appends all of `s`, or nothing when `s` does not fit.
-    fn push(&mut self, s: &[u8]) -> bool {
-        let Some(dst) = self.buf.get_mut(self.len..self.len + s.len()) else {
-            return false;
-        };
-        dst.copy_from_slice(s);
-        self.len += s.len();
-        true
-    }
-
-    pub fn as_bytes(&self) -> &[u8] {
-        &self.buf[..self.len]
-    }
+/// The Edge B's command line for `boot`.
+pub fn cmdline(boot: &Boot, bootenv_ro: bool) -> Cmdline {
+    Cmdline::new(boot, bootenv_ro, VERSION, (log::BASE, log::LEN), "")
 }
 
 struct Tags(*mut u32);

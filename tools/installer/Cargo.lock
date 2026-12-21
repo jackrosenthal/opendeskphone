@@ -2309,6 +2309,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "odp-boot-slots"
+version = "3.4.4"
+dependencies = [
+ "crc",
+ "odp-boot0",
+ "opendeskphone-ctrl",
+]
+
+[[package]]
 name = "odp-boot0"
 version = "3.4.4"
 dependencies = [
@@ -2320,6 +2329,7 @@ name = "odp-edge-b-boot"
 version = "3.4.4"
 dependencies = [
  "crc",
+ "odp-boot-slots",
  "odp-boot0",
  "opendeskphone-ctrl",
 ]

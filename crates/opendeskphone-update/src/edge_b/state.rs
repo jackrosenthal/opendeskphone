@@ -3,7 +3,7 @@
 use odp_edge_b_boot::image::{self, HEADER_LEN, Header, Kind};
 use odp_edge_b_boot::layout::BOOTENV;
 use odp_edge_b_boot::policy::Decision;
-use odp_edge_b_boot::{Env, Loaded, SaveError, Slot, policy, store};
+use odp_edge_b_boot::{Env, Loaded, SaveError, Slot, SlotPartition, policy, store};
 use opendeskphone_hal::{Mtd, MtdPartition, read_skip_bad};
 use opendeskphone_state::{Store, TrialBoot, Update};
 

@@ -5,7 +5,7 @@ use std::io::Read;
 
 use odp_edge_b_boot::image::{self, HEADER_LEN, Kind};
 use odp_edge_b_boot::layout::RECOVERY;
-use odp_edge_b_boot::{Env, Slot, policy};
+use odp_edge_b_boot::{Env, Slot, SlotPartition, policy};
 use opendeskphone_hal::Mtd;
 use opendeskphone_ota::proto::{Image, Manifest};
 use opendeskphone_ota::{Handler, ImageReader, Target};

@@ -6,6 +6,5 @@ build-std = ["core"]
 build-std-features = ["compiler-builtins-mem"]
 json-target-spec = true
 
-# The same bytes from any checkout path or toolchain location.
 [profile.release]
 trim-paths = "all"

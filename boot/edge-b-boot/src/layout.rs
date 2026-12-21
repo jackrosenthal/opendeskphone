@@ -1,17 +1,12 @@
 //! The NAND layout.  Offsets and sizes are bytes in the whole flash.
 
+pub use odp_boot_slots::partition::Partition;
+
 pub const PAGE: u32 = 2048;
 pub const BLOCK: u32 = 128 * 1024;
 pub const FLASH_SIZE: u32 = 128 << 20;
 
 const MIB: u32 = 1 << 20;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Partition {
-    pub name: &'static str,
-    pub offset: u32,
-    pub size: u32,
-}
 
 /// mtd0: block 0 with the boot header and the preloader, stock U-Boot's
 /// blocks, and the loader's two copies ([`Placement`]).

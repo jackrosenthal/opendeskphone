@@ -20,7 +20,7 @@ use odp_boot0::{Hal, window, xmodem};
 use odp_edge_b_boot::image::{self, Kind};
 use odp_edge_b_boot::layout::{BLOCK, FLASH_SIZE, PAGE, Partition, RECOVERY};
 use odp_edge_b_boot::nand::{self as edge_b_nand, Bootenv, PAGE_LEN};
-use odp_edge_b_boot::policy::{self, Mode, Target};
+use odp_edge_b_boot::policy::{self, Mode, SlotPartition, Target};
 use odp_edge_b_boot::store;
 use odp_smol_dvf99::cmu::{self, PRELOADER_HCLK};
 use odp_smol_dvf99::gpio::{self, Pin};
@@ -230,7 +230,7 @@ extern "C" fn edge_b_main() -> ! {
                 rollback: d.rollback,
                 args: d.env.get("odp_args"),
             };
-            start_kernel(&h, buf, &Cmdline::new(&boot, !writable))
+            start_kernel(&h, buf, &linux::cmdline(&boot, !writable))
         }
         _ => recovery(&mut chip, buf, !writable),
     }
@@ -282,7 +282,7 @@ fn load(chip: &mut Chip, part: &Partition, buf: &mut [u8], kind: Kind) -> Option
 
 fn recovery(chip: &mut Chip, buf: &mut [u8], bootenv_ro: bool) -> ! {
     if let Some(h) = load(chip, &RECOVERY, buf, Kind::Kernel) {
-        start_kernel(&h, buf, &Cmdline::new(&Boot::Recovery, bootenv_ro));
+        start_kernel(&h, buf, &linux::cmdline(&Boot::Recovery, bootenv_ro));
     }
     fail(buf)
 }
@@ -310,7 +310,7 @@ fn xmodem(buf: &mut [u8]) {
         }
     };
     match image::kind(&h) {
-        Some(Kind::Kernel) => start_kernel(&h, buf, &Cmdline::new(&Boot::Xmodem, false)),
+        Some(Kind::Kernel) => start_kernel(&h, buf, &linux::cmdline(&Boot::Xmodem, false)),
         Some(Kind::Standalone) => run(&h, buf),
         None => say!("unsupported image\n"),
     }

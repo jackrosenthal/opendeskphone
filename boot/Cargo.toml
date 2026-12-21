@@ -7,7 +7,7 @@
 [workspace]
 resolver = "3"
 members = ["edge-b-boot0", "ht5xx-boot0"]
-exclude = ["boot0", "edge-b-boot"]
+exclude = ["boot0", "edge-b-boot", "slots"]
 
 [workspace.package]
 edition = "2024"

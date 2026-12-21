@@ -10,7 +10,7 @@ use odp_edge_b_boot::layout::{
 use odp_edge_b_boot::mtd0::sample;
 use odp_edge_b_boot::scan::{self, PAGES_PER_BLOCK, Snapshot, State};
 use odp_edge_b_boot::store::{RECORD, Record};
-use odp_edge_b_boot::{Env, Slot, mtd0, policy, store};
+use odp_edge_b_boot::{Env, Slot, SlotPartition, mtd0, policy, store};
 use opendeskphone_hal::memnand::Op as NandOp;
 use opendeskphone_hal::{Mtd, UbiVolumeInfo};
 use opendeskphone_ota::proto::{self, Version};

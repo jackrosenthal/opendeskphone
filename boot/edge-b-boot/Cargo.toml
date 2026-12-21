@@ -9,11 +9,15 @@ publish = false
 
 [features]
 # `scan`, the models of the boot code's reads.
-std = []
+std = ["odp-boot-slots/std"]
 # `mtd0::sample`, a stock mtd0 for tests.
 testing = ["std"]
 
 [dependencies]
 crc = "3.4"
 odp-boot0 = { path = "../boot0" }
+odp-boot-slots = { path = "../slots" }
 opendeskphone-ctrl = { path = "../../crates/opendeskphone-ctrl" }
+
+[dev-dependencies]
+odp-boot-slots = { path = "../slots", features = ["testing"] }

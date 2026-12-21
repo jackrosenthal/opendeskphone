@@ -1,107 +1,28 @@
-//! The loader's NAND access: reads that skip bad blocks, and [`Bootenv`],
+//! The loader's NAND access ([`odp_boot_slots::nand`]), and [`Bootenv`],
 //! which erases and programs only `bootenv`'s blocks.
 
-use core::fmt;
 use core::ops::Range;
 
+pub use odp_boot_slots::nand::{Error, Nand, PAGE_LEN, PAGES_PER_BLOCK, PartFlash, read};
 use opendeskphone_ctrl::{Flash, Geometry};
 
-use crate::layout::{BLOCK, BOOTENV, PAGE, Partition};
+use crate::layout::{BLOCK, BOOTENV, PAGE};
 
-pub const PAGE_LEN: usize = PAGE as usize;
-pub const PAGES_PER_BLOCK: u32 = BLOCK / PAGE;
+const _: () = assert!(PAGE == odp_boot_slots::nand::PAGE && BLOCK == odp_boot_slots::nand::BLOCK);
 
 /// The only blocks that [`Bootenv`] erases or programs.
 pub const BOOTENV_BLOCKS: Range<u32> =
     BOOTENV.offset / BLOCK..(BOOTENV.offset + BOOTENV.size) / BLOCK;
 
-/// A NAND chip with ECC, addressed by block and page in the whole flash.
-pub trait Nand {
-    type Error;
-    fn is_bad(&mut self, block: u32) -> Result<bool, Self::Error>;
-    fn read_page(&mut self, page: u32, buf: &mut [u8; PAGE_LEN]) -> Result<(), Self::Error>;
-    fn program_page(&mut self, page: u32, data: &[u8; PAGE_LEN]) -> Result<(), Self::Error>;
-    fn erase_block(&mut self, block: u32) -> Result<(), Self::Error>;
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Error<E> {
-    /// The access lies outside the partition or is not whole pages.
-    Refused,
-    /// The partition's good blocks end before the read does.
-    End,
-    Nand(E),
-}
-
-impl<E: fmt::Debug> fmt::Display for Error<E> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Refused => f.write_str("access refused"),
-            Self::End => f.write_str("too few good blocks"),
-            Self::Nand(e) => write!(f, "NAND: {e:?}"),
-        }
-    }
-}
-
-#[cfg(feature = "std")]
-impl<E: fmt::Debug> std::error::Error for Error<E> {}
-
-/// Fills `buf` from the start of `part`, skipping bad blocks.
-pub fn read<N: Nand>(
-    nand: &mut N,
-    part: &Partition,
-    buf: &mut [u8],
-) -> Result<(), Error<N::Error>> {
-    let first = part.offset / BLOCK;
-    let mut chunks = buf.chunks_mut(PAGE_LEN);
-    let mut bounce = [0; PAGE_LEN];
-    for block in first..first + part.size / BLOCK {
-        if chunks.len() == 0 {
-            break;
-        }
-        if nand.is_bad(block).map_err(Error::Nand)? {
-            continue;
-        }
-        for (page, chunk) in
-            (block * PAGES_PER_BLOCK..).zip(chunks.by_ref().take(PAGES_PER_BLOCK as usize))
-        {
-            match <&mut [u8; PAGE_LEN]>::try_from(&mut *chunk) {
-                Ok(whole) => nand.read_page(page, whole),
-                Err(_) => nand
-                    .read_page(page, &mut bounce)
-                    .map(|()| chunk.copy_from_slice(&bounce[..chunk.len()])),
-            }
-            .map_err(Error::Nand)?;
-        }
-    }
-    match chunks.len() {
-        0 => Ok(()),
-        _ => Err(Error::End),
-    }
-}
-
-/// The `bootenv` partition as [`Flash`], for [`crate::store`].  Offsets are
-/// relative to the partition; reads and writes are whole pages.
+/// The `bootenv` partition as [`Flash`], for [`crate::store`]: a
+/// [`PartFlash`] of [`BOOTENV`].
 pub struct Bootenv<'a, N>(pub &'a mut N);
 
 impl<N: Nand> Bootenv<'_, N> {
-    /// The pages of `len` bytes at `off`, checked against
-    /// [`BOOTENV_BLOCKS`] before any command reaches the chip.
-    fn pages(off: u64, len: usize) -> Result<Range<u32>, Error<N::Error>> {
-        let page = u64::from(PAGE);
-        let allowed =
-            u64::from(BOOTENV_BLOCKS.start * BLOCK)..u64::from(BOOTENV_BLOCKS.end * BLOCK);
-        let start = u64::from(BOOTENV.offset).checked_add(off);
-        match (start, start.and_then(|s| s.checked_add(len as u64))) {
-            (Some(s), Some(e))
-                if s.is_multiple_of(page)
-                    && e.is_multiple_of(page)
-                    && allowed.start <= s
-                    && e <= allowed.end =>
-            {
-                Ok((s / page) as u32..(e / page) as u32)
-            }
-            _ => Err(Error::Refused),
+    fn part(&mut self) -> PartFlash<'_, N> {
+        PartFlash {
+            nand: self.0,
+            part: BOOTENV,
         }
     }
 }
@@ -118,103 +39,28 @@ impl<N: Nand> Flash for Bootenv<'_, N> {
     }
 
     fn is_bad(&mut self, off: u64) -> Result<bool, Self::Error> {
-        let page = Self::pages(off - off % u64::from(BLOCK), PAGE_LEN)?.start;
-        self.0.is_bad(page / PAGES_PER_BLOCK).map_err(Error::Nand)
+        self.part().is_bad(off)
     }
 
     fn read(&mut self, off: u64, buf: &mut [u8]) -> Result<(), Self::Error> {
-        let pages = Self::pages(off, buf.len())?;
-        for (page, chunk) in pages.zip(buf.as_chunks_mut().0) {
-            self.0.read_page(page, chunk).map_err(Error::Nand)?;
-        }
-        Ok(())
+        self.part().read(off, buf)
     }
 
     fn erase(&mut self, off: u64) -> Result<(), Self::Error> {
-        if !off.is_multiple_of(BLOCK.into()) {
-            return Err(Error::Refused);
-        }
-        let page = Self::pages(off, PAGE_LEN)?.start;
-        self.0
-            .erase_block(page / PAGES_PER_BLOCK)
-            .map_err(Error::Nand)
+        self.part().erase(off)
     }
 
     fn write(&mut self, off: u64, data: &[u8]) -> Result<(), Self::Error> {
-        let pages = Self::pages(off, data.len())?;
-        for (page, chunk) in pages.zip(data.as_chunks().0) {
-            self.0.program_page(page, chunk).map_err(Error::Nand)?;
-        }
-        Ok(())
+        self.part().write(off, data)
     }
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
-    extern crate std;
-
-    use std::collections::BTreeMap;
-    use std::vec;
-    use std::vec::Vec;
+mod tests {
+    use odp_boot_slots::nand::testing::{Chip, Op};
 
     use super::*;
-    use crate::layout::{FLASH_SIZE, KERNEL_A};
-
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub enum Op {
-        Erase(u32),
-        Program(u32),
-    }
-
-    /// The whole flash, erased, with pages stored sparsely.
-    #[derive(Default)]
-    pub struct Chip {
-        pub pages: BTreeMap<u32, [u8; PAGE_LEN]>,
-        pub bad: Vec<u32>,
-        pub ops: Vec<Op>,
-    }
-
-    impl Chip {
-        /// Stores `data` from the start of `part`, skipping bad blocks.
-        pub fn put(&mut self, part: &Partition, data: &[u8]) {
-            let mut page = part.offset / PAGE;
-            for chunk in data.chunks(PAGE_LEN) {
-                while self.bad.contains(&(page / PAGES_PER_BLOCK)) {
-                    page += PAGES_PER_BLOCK;
-                }
-                let mut p = [0xff; PAGE_LEN];
-                p[..chunk.len()].copy_from_slice(chunk);
-                self.pages.insert(page, p);
-                page += 1;
-            }
-        }
-    }
-
-    impl Nand for Chip {
-        type Error = ();
-
-        fn is_bad(&mut self, block: u32) -> Result<bool, ()> {
-            Ok(self.bad.contains(&block))
-        }
-
-        fn read_page(&mut self, page: u32, buf: &mut [u8; PAGE_LEN]) -> Result<(), ()> {
-            *buf = self.pages.get(&page).copied().unwrap_or([0xff; PAGE_LEN]);
-            Ok(())
-        }
-
-        fn program_page(&mut self, page: u32, data: &[u8; PAGE_LEN]) -> Result<(), ()> {
-            self.ops.push(Op::Program(page));
-            self.pages.insert(page, *data);
-            Ok(())
-        }
-
-        fn erase_block(&mut self, block: u32) -> Result<(), ()> {
-            self.ops.push(Op::Erase(block));
-            let pages = block * PAGES_PER_BLOCK..(block + 1) * PAGES_PER_BLOCK;
-            self.pages.retain(|p, _| !pages.contains(p));
-            Ok(())
-        }
-    }
+    use crate::layout::FLASH_SIZE;
 
     #[test]
     fn bootenv_writes_only_its_blocks() {
@@ -246,22 +92,5 @@ pub(crate) mod tests {
         assert_eq!(env.write(1, &page), Err(Error::Refused));
         assert_eq!(env.erase(u64::from(PAGE)), Err(Error::Refused));
         assert_eq!(chip.ops, []);
-    }
-
-    #[test]
-    fn read_skips_bad_blocks() {
-        let data: Vec<u8> = (0..3 * BLOCK + 100).map(|i| (i % 251) as u8).collect();
-        let first = KERNEL_A.offset / BLOCK;
-        let mut chip = Chip {
-            bad: vec![first, first + 2],
-            ..Chip::default()
-        };
-        chip.put(&KERNEL_A, &data);
-        let mut buf = vec![0; data.len()];
-        read(&mut chip, &KERNEL_A, &mut buf).unwrap();
-        assert_eq!(buf, data);
-
-        chip.bad = (first + 3..first + KERNEL_A.size / BLOCK).collect();
-        assert_eq!(read(&mut chip, &KERNEL_A, &mut buf), Err(Error::End));
     }
 }
