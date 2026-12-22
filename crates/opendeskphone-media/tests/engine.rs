@@ -5,7 +5,7 @@
 use std::net::{SocketAddr, UdpSocket};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use opendeskphone_media::Law;
 use opendeskphone_media::dtmf::{DtmfEdge, EventPayload};
@@ -15,12 +15,14 @@ use opendeskphone_media::rtp::{self, RtpHeader};
 use opendeskphone_media::srtp::{MasterKey, SrtpContext, Suite};
 use opendeskphone_media::tone::{BEEP, Osc};
 use opendeskphone_media::{
-    AudioPath, Command, DtmfMode, Engine, EngineCore, EngineOptions, Event, PayloadCodec,
-    SrtpConfig, StreamConfig, VpmDsp, VpmDspOptions,
+    AudioPath, Command, Dsp, DtmfMode, Engine, EngineCore, EngineOptions, Event, PayloadCodec,
+    SrtpConfig, StreamConfig, VpmDsp, VpmDspOptions, VvxDsp, VvxDspOptions,
 };
+use opendeskphone_state::Model;
 use opendeskphone_tones::{Tone, ToneSet};
 use opendeskphone_vpm::transport::{MockTransport, Recorded};
-use opendeskphone_vpm::{Family, Vpm};
+use opendeskphone_vpm::vpm::rp;
+use opendeskphone_vpm::{Error, Family, Vpm};
 
 fn goertzel(x: &[i16], f: u32, rate: u32) -> f64 {
     let w = 2.0 * std::f64::consts::PI * f64::from(f) / f64::from(rate);
@@ -1021,4 +1023,209 @@ fn engine_thread_runs_and_stops() {
     let s = state.lock().unwrap();
     assert_eq!(s.open, None);
     assert!(s.played.len() >= 12 * 160);
+}
+
+/// An engine on `dsp` with the handset path open, and its events.
+fn engine_on(dsp: impl Dsp + 'static) -> (EngineCore, Receiver<Event>) {
+    let (audio, _state) = FakeAudio::new(dsp.family().device_rate());
+    let (tx, events) = channel();
+    let mut core = EngineCore::new(
+        Box::new(audio),
+        Box::new(dsp),
+        Box::new(move |e| drop(tx.send(e))),
+    );
+    core.start();
+    core.handle(Command::SetPath(Some(AudioPath::Handset)));
+    (core, events)
+}
+
+/// The events since the last call, without the start-up summaries.
+fn dsp_events(events: &Receiver<Event>) -> Vec<Event> {
+    events
+        .try_iter()
+        .filter(|e| !matches!(e, Event::DspStartup { .. }))
+        .collect()
+}
+
+/// Ticks every 2 ms until an event matches `until`, for at most 5 s, and
+/// returns the events.
+fn tick_until(
+    core: &mut EngineCore,
+    events: &Receiver<Event>,
+    until: impl Fn(&Event) -> bool,
+) -> Vec<Event> {
+    let start = Instant::now();
+    let mut got = Vec::new();
+    while !got.iter().any(&until) {
+        assert!(start.elapsed() < Duration::from_secs(5), "{got:?}");
+        core.tick();
+        got.extend(dsp_events(events));
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    got
+}
+
+#[test]
+fn each_burst_of_dsp_failures_is_reported() {
+    let failing = Arc::new(Mutex::new(0u32));
+    let f = failing.clone();
+    let transport = MockTransport::with_handler(Family::New, move |req, reply| {
+        let mut left = f.lock().unwrap();
+        if *left > 0 {
+            *left -= 1;
+            return Err(Error::Timeout);
+        }
+        MockTransport::default_answer(Family::New, req, reply)
+    });
+    let (mut core, events) = engine_on(VpmDsp::new(
+        Vpm::new(transport).unwrap(),
+        VpmDspOptions::default(),
+    ));
+    core.set_dsp_recovery(Duration::from_millis(20));
+    core.tick();
+    *failing.lock().unwrap() = 30;
+    let mut got = tick_until(&mut core, &events, |e| {
+        matches!(e, Event::DspRecovered { .. })
+    });
+    *failing.lock().unwrap() = 1;
+    core.tick();
+    got.extend(dsp_events(&events));
+    assert!(
+        matches!(
+            got.as_slice(),
+            [
+                Event::DspError {
+                    error: Error::Timeout,
+                    needs_restart: false
+                },
+                Event::DspRecovered { failures: 30, .. },
+                Event::DspError {
+                    error: Error::Timeout,
+                    needs_restart: false
+                },
+            ]
+        ),
+        "{got:?}"
+    );
+}
+
+#[test]
+fn a_path_the_dsp_refuses_does_not_recover() {
+    let mut t = MockTransport::new(Family::Polycom);
+    let refuse = Arc::new(Mutex::new(false));
+    let r = refuse.clone();
+    t.set_raw_handler(move |req, reply| {
+        let n = MockTransport::default_raw_answer(req, reply)?;
+        let (h, _) = rp::Header::decode(req.frame).unwrap();
+        if h.opcode == rp::OPEN && *r.lock().unwrap() {
+            reply[0x0e..0x12].copy_from_slice(&5u32.to_le_bytes());
+        }
+        Ok(n)
+    });
+    let (audio, _state) = FakeAudio::new(Family::Polycom.device_rate());
+    let (tx, events) = channel();
+    let mut core = EngineCore::new(
+        Box::new(audio),
+        Box::new(VvxDsp::new(
+            Vpm::new(t).unwrap(),
+            Model::Vvx400.vvx_voice().unwrap(),
+            VvxDspOptions::default(),
+        )),
+        Box::new(move |e| drop(tx.send(e))),
+    );
+    core.set_dsp_recovery(Duration::ZERO);
+    core.start();
+    *refuse.lock().unwrap() = true;
+    core.handle(Command::SetPath(Some(AudioPath::Handset)));
+    for _ in 0..300 {
+        core.tick();
+    }
+    assert_eq!(
+        dsp_events(&events),
+        [Event::DspError {
+            error: Error::Rejected {
+                client: 10,
+                opcode: rp::OPEN,
+                status: 5
+            },
+            needs_restart: false
+        }]
+    );
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Answer {
+    Always,
+    Busy,
+    /// Every fourth job.
+    Sometimes,
+}
+
+#[test]
+fn a_stalled_dsp_needs_a_restart() {
+    let answer = Arc::new(Mutex::new(Answer::Always));
+    let jobs = Arc::new(Mutex::new(0u32));
+    let (a, n) = (answer.clone(), jobs.clone());
+    let transport = MockTransport::with_handler(Family::New, move |req, reply| {
+        let mut n = n.lock().unwrap();
+        *n += 1;
+        match *a.lock().unwrap() {
+            Answer::Busy => Err(Error::Busy),
+            Answer::Sometimes if *n % 4 != 0 => Err(Error::Busy),
+            _ => MockTransport::default_answer(Family::New, req, reply),
+        }
+    });
+    let (mut core, events) = engine_on(VpmDsp::new(
+        Vpm::new(transport).unwrap(),
+        VpmDspOptions::default(),
+    ));
+    core.set_dsp_stall_limit(Duration::from_millis(50));
+    core.tick();
+    *answer.lock().unwrap() = Answer::Busy;
+    let got = tick_until(&mut core, &events, |e| {
+        matches!(
+            e,
+            Event::DspError {
+                needs_restart: true,
+                ..
+            }
+        )
+    });
+    assert_eq!(
+        got,
+        [
+            Event::DspError {
+                error: Error::Busy,
+                needs_restart: false
+            },
+            Event::DspError {
+                error: Error::Busy,
+                needs_restart: true
+            }
+        ]
+    );
+    let sent = *jobs.lock().unwrap();
+    for _ in 0..10 {
+        core.tick();
+    }
+    assert_eq!(*jobs.lock().unwrap(), sent, "no jobs until the restart");
+
+    *answer.lock().unwrap() = Answer::Always;
+    core.handle(Command::RestartDsp);
+    *answer.lock().unwrap() = Answer::Sometimes;
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_millis(200) {
+        core.tick();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert!(
+        !dsp_events(&events).iter().any(|e| matches!(
+            e,
+            Event::DspError {
+                needs_restart: true,
+                ..
+            }
+        )),
+        "a DSP that answers some jobs is not stalled"
+    );
 }

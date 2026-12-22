@@ -27,10 +27,10 @@
 //! Further key presses change the volume of the ring that is sounding
 //! and do not start it again; so do they for a real ring.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use clap::{Parser, Subcommand, ValueEnum};
 use log::{error, info, warn};
@@ -221,6 +221,39 @@ struct Inner {
     path: AudioPath,
     next_port: u16,
     bind_ip: IpAddr,
+    dsp_restarts: RestartBudget,
+}
+
+/// Automatic DSP restarts allowed in any rolling [`RESTART_WINDOW`].
+const RESTARTS_PER_WINDOW: usize = 5;
+const RESTART_WINDOW: Duration = Duration::from_secs(60 * 60);
+
+/// The rate limit on automatic DSP restarts.
+#[derive(Default)]
+struct RestartBudget {
+    recent: VecDeque<Instant>,
+    total: u32,
+}
+
+impl RestartBudget {
+    /// Counts a restart at `now`, or returns false when
+    /// [`RESTARTS_PER_WINDOW`] have happened in the [`RESTART_WINDOW`] before
+    /// `now`.
+    fn allow(&mut self, now: Instant) -> bool {
+        while self
+            .recent
+            .front()
+            .is_some_and(|&t| now.duration_since(t) >= RESTART_WINDOW)
+        {
+            self.recent.pop_front();
+        }
+        if self.recent.len() >= RESTARTS_PER_WINDOW {
+            return false;
+        }
+        self.recent.push_back(now);
+        self.total += 1;
+        true
+    }
 }
 
 /// Handle to the audio subsystem.  Cheap to clone; every method returns
@@ -304,6 +337,7 @@ impl AudioService {
                 path: AudioPath::None,
                 next_port: RTP_PORT_BASE,
                 bind_ip: IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+                dsp_restarts: RestartBudget::default(),
             })),
             store,
             listener: Arc::new(Mutex::new(None)),
@@ -1549,7 +1583,6 @@ async fn events(
     mut rx: tokio::sync::mpsc::UnboundedReceiver<Ee>,
     sim: bool,
 ) {
-    let mut restarts = 0u32;
     while let Some(event) = rx.recv().await {
         let call_of = |id: usize| {
             service
@@ -1620,45 +1653,22 @@ async fn events(
                     );
                 }
                 if needs_restart && !sim {
-                    restarts += 1;
-                    if restarts > 5 {
-                        service.store.update::<Audio, _>(|a| {
-                            a.dsp = DspStatus::Failed(format!("{error}; gave up after 5 restarts"))
-                        });
-                        service
-                            .store
-                            .set_health(Subsystem::Media, HealthStatus::Failed(error.to_string()));
-                        continue;
-                    }
+                    restart_dsp(&service, error.to_string()).await;
+                }
+            }
+            Ee::DspFailing { failures, error } => {
+                warn!("audio: DSP jobs still failing: {failures} failures, last: {error}");
+            }
+            Ee::DspRecovered { failures, duration } => {
+                info!(
+                    "audio: DSP jobs succeed again after {failures} failures over {:.1} s",
+                    duration.as_secs_f32()
+                );
+                if service.inner.lock().unwrap().family == opendeskphone_vpm::Family::Polycom {
                     service
                         .store
-                        .update::<Audio, _>(|a| a.dsp = DspStatus::Starting);
-                    let result = contained("dsp-restart", Duration::from_secs(30), || {
-                        opendeskphone_vpm::remoteproc::Remoteproc::find()
-                            .and_then(|r| r.restart())
-                            .map_err(|e| e.to_string())
-                    })
-                    .await
-                    .and_then(|r| r);
-                    match result {
-                        Ok(()) => {
-                            let _ = service.inner.lock().unwrap().send(Ec::RestartDsp);
-                            service
-                                .store
-                                .update::<Audio, _>(|a| a.dsp = DspStatus::Running);
-                            service.store.set_health(Subsystem::Media, HealthStatus::Ok);
-                            info!("audio: DSP restarted");
-                        }
-                        Err(e) => {
-                            error!("audio: DSP restart: {e}");
-                            service
-                                .store
-                                .update::<Audio, _>(|a| a.dsp = DspStatus::Failed(e.clone()));
-                            service
-                                .store
-                                .set_health(Subsystem::Media, HealthStatus::Failed(e));
-                        }
-                    }
+                        .update::<Audio, _>(|a| a.dsp = DspStatus::Running);
+                    service.store.set_health(Subsystem::Media, HealthStatus::Ok);
                 }
             }
             Ee::AudioError { kind } => warn!("audio: sound card: {kind:?}"),
@@ -1672,6 +1682,65 @@ async fn events(
                 service.refresh();
             }
             Ee::SoundEnded { token, position } => service.sound_ended(token, position),
+        }
+    }
+}
+
+/// Restarts the DSP that `error` stopped, if the budget allows.  A refused
+/// restart leaves the engine holding the DSP until a manual restart or a
+/// reboot.
+async fn restart_dsp(service: &AudioService, error: String) {
+    let allowed = {
+        let mut inner = service.inner.lock().unwrap();
+        let budget = &mut inner.dsp_restarts;
+        if budget.allow(Instant::now()) {
+            Some((budget.recent.len(), budget.total))
+        } else {
+            None
+        }
+    };
+    let Some((recent, total)) = allowed else {
+        error!(
+            "audio: DSP: {RESTARTS_PER_WINDOW} restarts within an hour did not keep it running; giving up until a reboot"
+        );
+        service.store.update::<Audio, _>(|a| {
+            a.dsp = DspStatus::Failed(format!(
+                "{error}; gave up after {RESTARTS_PER_WINDOW} restarts within an hour"
+            ))
+        });
+        service
+            .store
+            .set_health(Subsystem::Media, HealthStatus::Failed(error));
+        return;
+    };
+    warn!("audio: restarting the DSP ({recent} in the last hour, {total} since start)");
+    service
+        .store
+        .update::<Audio, _>(|a| a.dsp = DspStatus::Starting);
+    let result = contained("dsp-restart", Duration::from_secs(30), || {
+        opendeskphone_vpm::remoteproc::Remoteproc::find()
+            .and_then(|r| r.restart())
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .and_then(|r| r);
+    match result {
+        Ok(()) => {
+            let _ = service.inner.lock().unwrap().send(Ec::RestartDsp);
+            service
+                .store
+                .update::<Audio, _>(|a| a.dsp = DspStatus::Running);
+            service.store.set_health(Subsystem::Media, HealthStatus::Ok);
+            info!("audio: DSP restarted");
+        }
+        Err(e) => {
+            error!("audio: DSP restart: {e}");
+            service
+                .store
+                .update::<Audio, _>(|a| a.dsp = DspStatus::Failed(e.clone()));
+            service
+                .store
+                .set_health(Subsystem::Media, HealthStatus::Failed(e));
         }
     }
 }
@@ -2171,6 +2240,27 @@ mod tests {
         {
             assert_eq!(engine_family(model, false), Family::Polycom, "{model}");
             assert_eq!(engine_family(model, true), Family::New, "{model}");
+        }
+    }
+
+    #[test]
+    fn a_dsp_that_fails_soon_after_each_restart_runs_out_of_restarts() {
+        let mut budget = RestartBudget::default();
+        let start = Instant::now();
+        for n in 0..5 {
+            let now = start + Duration::from_secs(10 * n);
+            assert!(budget.allow(now), "restart {}", n + 1);
+        }
+        assert!(!budget.allow(start + Duration::from_secs(50)));
+    }
+
+    #[test]
+    fn a_dsp_that_fails_now_and_then_is_always_restarted() {
+        let mut budget = RestartBudget::default();
+        let start = Instant::now();
+        for n in 0..100 {
+            let now = start + Duration::from_secs(70 * 60 * n);
+            assert!(budget.allow(now), "restart {}", n + 1);
         }
     }
 }

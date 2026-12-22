@@ -341,6 +341,10 @@ impl<T: Transport + Send> Dsp for VvxDsp<T> {
         Family::Polycom
     }
 
+    fn completed_jobs(&self) -> u64 {
+        self.vpm.completed_jobs()
+    }
+
     fn start(&mut self, force: bool) -> DspResult<()> {
         if self.started && !force {
             return Ok(());

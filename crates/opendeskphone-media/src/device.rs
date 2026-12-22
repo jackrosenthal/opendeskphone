@@ -73,6 +73,13 @@ pub trait Dsp: Send {
         None
     }
 
+    /// Jobs the DSP has answered, with any result.  The engine takes an
+    /// increase as the DSP making progress; work done on the ARM does not
+    /// count.
+    fn completed_jobs(&self) -> u64 {
+        0
+    }
+
     /// A path's canceller starts being used.  `rx_gain_q8` is the receive
     /// gain in dB * 256; `tone` is as for [`Dsp::set_tone_mode`].
     fn attach(&mut self, path: AudioPath, rx_gain_q8: i16, tone: bool) -> DspResult<()>;

@@ -2,10 +2,9 @@
 //!
 //! **Liveness.**  Subsystems with a loop of their own record a heartbeat in
 //! the state store.  One that has beaten before and then stops for
-//! [`STALE_AFTER`] is marked degraded in the health state (shown by
-//! `dphone health`, the web UI, and the log) until it beats again.  Nothing
-//! is restarted on that evidence alone: the init role restarts the whole
-//! main role when its own heartbeat stops.
+//! [`STALE_AFTER`] is marked degraded in the health state until it beats
+//! again.  Nothing is restarted on that evidence alone: the init role
+//! restarts the whole main role when its own heartbeat stops.
 //!
 //! **Crash log.**  With `ramoops` in the kernel, what the kernel printed
 //! before a crash survives the reboot in `/sys/fs/pstore`.  At start those

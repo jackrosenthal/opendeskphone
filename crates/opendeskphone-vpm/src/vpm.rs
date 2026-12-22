@@ -437,6 +437,7 @@ pub struct Vpm<T: Transport> {
     transport: T,
     info: Info,
     family: Family,
+    completed: u64,
 }
 
 impl<T: Transport> Vpm<T> {
@@ -451,6 +452,7 @@ impl<T: Transport> Vpm<T> {
             transport,
             info,
             family,
+            completed: 0,
         })
     }
 
@@ -476,6 +478,19 @@ impl<T: Transport> Vpm<T> {
         self.info.state == abi::STATE_ONLINE
     }
 
+    /// Jobs the DSP answered, whatever the answer, a result that does not
+    /// belong to the request included.
+    pub fn completed_jobs(&self) -> u64 {
+        self.completed
+    }
+
+    fn answered<R>(&mut self, r: Result<R>) -> Result<R> {
+        if matches!(r, Ok(_) | Err(Error::Protocol)) {
+            self.completed += 1;
+        }
+        r
+    }
+
     pub fn transport(&mut self) -> &mut T {
         &mut self.transport
     }
@@ -486,7 +501,7 @@ impl<T: Transport> Vpm<T> {
 
     /// One job, as given.
     pub fn job(&mut self, c: &Call<'_>, reply: &mut [u8]) -> Result<Reply> {
-        self.transport.job(
+        let r = self.transport.job(
             &Request {
                 channel: c.channel,
                 client: c.client,
@@ -499,7 +514,8 @@ impl<T: Transport> Vpm<T> {
                 timeout_ms: c.timeout_ms,
             },
             reply,
-        )
+        );
+        self.answered(r)
     }
 
     /// A job whose result must fill at least `want` bytes of `reply`.
@@ -1242,7 +1258,8 @@ impl<T: Transport> Vpm<T> {
                 timeout_ms: 0,
             },
             &mut reply,
-        )?;
+        );
+        let n = self.answered(n)?;
         let n = n.min(reply.len());
         let (r, rbody) = rp::Header::decode(&reply[..n]).ok_or(Error::ShortReply {
             want: rp::HEADER,

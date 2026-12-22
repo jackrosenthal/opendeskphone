@@ -50,6 +50,14 @@ const REPORT_TICKS: u32 = 500;
 const MAX_PACKET: usize = 1500;
 /// Largest payload of one packet: 60 ms.
 const MAX_UNITS: usize = 6;
+/// Time without a failed DSP job, while jobs complete, that ends a burst of
+/// failures.
+const DSP_RECOVERY: Duration = Duration::from_secs(1);
+/// Time a stall of the DSP may last before the DSP needs a restart.
+const DSP_STALL_LIMIT: Duration = Duration::from_secs(3);
+/// Busy or timed-out jobs this far apart belong to separate stalls.
+const DSP_STALL_GAP: Duration = Duration::from_secs(2);
+const DSP_FAILING_EVERY: Duration = Duration::from_secs(10);
 
 /// The two companding laws of G.711.  G.711 runs on the ARM on every model,
 /// because the DSP has no G.711 job (the stock firmware codes it host-side
@@ -328,11 +336,26 @@ pub enum Event {
         id: usize,
         error: String,
     },
-    /// A DSP job failed.  After a fatal one (`needs_restart`), restart the
-    /// DSP and send [`Command::RestartDsp`].
+    /// A DSP job failed after a time without failures, or the DSP needs a
+    /// restart: after a fatal failure, or when jobs have been busy or timed
+    /// out with the DSP answering none for the stall limit.  After one that
+    /// `needs_restart`, restart the DSP and send [`Command::RestartDsp`].
     DspError {
         error: opendeskphone_vpm::Error,
         needs_restart: bool,
+    },
+    /// Sent every 10 s while DSP jobs go on failing: `failures` since the
+    /// [`Event::DspError`] that began the burst, the last with `error`.
+    DspFailing {
+        failures: u32,
+        error: opendeskphone_vpm::Error,
+    },
+    /// DSP jobs completed without a failure for 1 s (see
+    /// [`EngineCore::set_dsp_recovery`]), after `failures` that spanned
+    /// `duration`.
+    DspRecovered {
+        failures: u32,
+        duration: Duration,
     },
     /// The DSP start-up configuration was sent; `summary` says how it went.
     DspStartup {
@@ -451,6 +474,23 @@ impl MeterWindow {
     }
 }
 
+/// DSP jobs failing without a recovery between them.
+struct DspBurst {
+    started: Instant,
+    failures: u32,
+    last: Instant,
+    /// [`Dsp::completed_jobs`] at the last failure.
+    completed: u64,
+    reported: Instant,
+}
+
+/// Busy and timed-out DSP jobs without the DSP answering a job between them.
+struct DspStall {
+    opened: Instant,
+    last: Instant,
+    completed: u64,
+}
+
 pub struct EngineCore {
     audio: Box<dyn AudioDevice>,
     dsp: Box<dyn Dsp>,
@@ -470,7 +510,10 @@ pub struct EngineCore {
     ring_split: Split2,
     tick: u32,
     dsp_failed: bool,
-    dsp_errors: u32,
+    dsp_burst: Option<DspBurst>,
+    dsp_stall: Option<DspStall>,
+    dsp_recovery: Duration,
+    dsp_stall_limit: Duration,
     audio_errors: u32,
     // scratch, so that the tick does not allocate
     mic_pcm: [i16; MAX_DEVICE_FRAME],
@@ -513,7 +556,10 @@ impl EngineCore {
             ring_split: Split2::new(),
             tick: 0,
             dsp_failed: false,
-            dsp_errors: 0,
+            dsp_burst: None,
+            dsp_stall: None,
+            dsp_recovery: DSP_RECOVERY,
+            dsp_stall_limit: DSP_STALL_LIMIT,
             audio_errors: 0,
             mic_pcm: [0; MAX_DEVICE_FRAME],
             spk_pcm: [0; MAX_DEVICE_FRAME],
@@ -559,6 +605,18 @@ impl EngineCore {
         self.meters.clone()
     }
 
+    /// How long DSP jobs must complete without a failure for
+    /// [`Event::DspRecovered`]; 1 s by default.
+    pub fn set_dsp_recovery(&mut self, after: Duration) {
+        self.dsp_recovery = after;
+    }
+
+    /// How long a stall may last before the DSP needs a restart; 3 s by
+    /// default.
+    pub fn set_dsp_stall_limit(&mut self, limit: Duration) {
+        self.dsp_stall_limit = limit;
+    }
+
     fn meter(&mut self, n: usize, device: bool) {
         if device {
             let (spk, mic) = (&self.spk_pcm[..n], &self.mic_pcm[..n]);
@@ -586,17 +644,87 @@ impl EngineCore {
     }
 
     fn dsp_error(&mut self, e: opendeskphone_vpm::Error) {
-        self.dsp_errors += 1;
         self.meters.dsp_errors.fetch_add(1, Ordering::Relaxed);
-        let fatal = e.is_fatal();
-        // one report per failure burst, not one per tick
-        if (fatal && !self.dsp_failed) || (!fatal && self.dsp_errors % 100 == 1) {
-            self.emit(Event::DspError {
-                error: e,
-                needs_restart: fatal,
+        let now = Instant::now();
+        let completed = self.dsp.completed_jobs();
+        let stalled = self.dsp_stalled(&e, now, completed);
+        let mut failing = None;
+        let first = match &mut self.dsp_burst {
+            Some(b) => {
+                b.failures += 1;
+                b.last = now;
+                b.completed = completed;
+                if now.duration_since(b.reported) >= DSP_FAILING_EVERY {
+                    b.reported = now;
+                    failing = Some(b.failures);
+                }
+                false
+            }
+            None => {
+                self.dsp_burst = Some(DspBurst {
+                    started: now,
+                    failures: 1,
+                    last: now,
+                    completed,
+                    reported: now,
+                });
+                true
+            }
+        };
+        if let Some(failures) = failing {
+            self.emit(Event::DspFailing {
+                failures,
+                error: e.clone(),
             });
         }
-        self.dsp_failed |= fatal;
+        if e.is_fatal() || stalled {
+            if !self.dsp_failed {
+                self.emit(Event::DspError {
+                    error: e,
+                    needs_restart: true,
+                });
+            }
+            self.dsp_failed = true;
+        } else if first {
+            self.emit(Event::DspError {
+                error: e,
+                needs_restart: false,
+            });
+        }
+    }
+
+    /// Follows busy and timed-out jobs; true once they have gone on for
+    /// the stall limit.
+    fn dsp_stalled(&mut self, e: &opendeskphone_vpm::Error, now: Instant, completed: u64) -> bool {
+        use opendeskphone_vpm::Error;
+        if !matches!(e, Error::Busy | Error::Timeout) {
+            return false;
+        }
+        let same = self.dsp_stall.as_ref().is_some_and(|s| {
+            s.completed == completed && now.duration_since(s.last) <= DSP_STALL_GAP
+        });
+        if !same {
+            self.dsp_stall = None;
+        }
+        let s = self.dsp_stall.get_or_insert(DspStall {
+            opened: now,
+            last: now,
+            completed,
+        });
+        s.last = now;
+        now.duration_since(s.opened) >= self.dsp_stall_limit
+    }
+
+    /// Ends a burst of failures once jobs have completed without one for
+    /// the recovery time.
+    fn check_dsp_recovery(&mut self) {
+        let Some(b) = &self.dsp_burst else { return };
+        if self.dsp.completed_jobs() == b.completed || b.last.elapsed() < self.dsp_recovery {
+            return;
+        }
+        let (failures, duration) = (b.failures, b.last.duration_since(b.started));
+        self.dsp_burst = None;
+        self.emit(Event::DspRecovered { failures, duration });
     }
 
     /// Whether a local tone is playing (the path's canceller is told).
@@ -746,7 +874,8 @@ impl EngineCore {
             Command::HoldDsp => self.dsp_failed = true,
             Command::RestartDsp => {
                 self.dsp_failed = false;
-                self.dsp_errors = 0;
+                self.dsp_burst = None;
+                self.dsp_stall = None;
                 let started = self.dsp.start(true);
                 self.report_startup();
                 match started {
@@ -1013,6 +1142,7 @@ impl EngineCore {
             self.housekeeping(id, &mut s);
             self.streams[id] = Some(s);
         }
+        self.check_dsp_recovery();
         paced
     }
 
