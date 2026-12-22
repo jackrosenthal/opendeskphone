@@ -6,8 +6,7 @@ title: "Phone models"
 
 ```sh
 cd tools/phone-models
-cargo run --release              # writes ../../docs/public/phones/
-cargo run --release -- --out DIR
+cargo run --release
 ```
 
 The tool is a separate workspace, as `tools/installer` is: its dependencies stay out of the firmware's `Cargo.lock` and the Nix build.
@@ -26,13 +25,3 @@ The Edge B10 and B20 share the B30's body, without the two line keys right of th
 ## ATAs
 
 `src/ata.rs` models the HT502 and the GXW4008, each measured from photographs taken with a rule beside the case, and sized to the datasheet's dimensions.  The HT503 shares the HT502's case, and the GXW4004 the GXW4008's.
-
-- **HT502:** 115 by 75 mm and 25 mm high: a silver shell, chamfered around the top, on a dark base, with five light pipes across the front chamfer and the LEDs' legends below them.  The back holds the WAN and LAN jacks, the reset button, the power jack, and two FXS jacks, labeled in a black panel.
-- **GXW4008:** 230 by 135 mm and 35 mm high: a black case with vents along the sides, a silver bezel over the front with the LEDs and their legends behind a smoked window, and the ports in a silver plate at the back: the LAN and WAN jacks, the reset button, the power jack, the console's D connector, the LINE jack, and eight FXS jacks.  Underneath are two keyhole slots for hanging the gateway on a wall.
-
-The LEDs are unlit.  The legends and labels are printed in Roboto.
-
-## Every model
-
-- **Materials:** glTF's metallic-roughness model, with clear coat on the glossy parts.
-- **Marks:** the models carry no maker's name or mark.
