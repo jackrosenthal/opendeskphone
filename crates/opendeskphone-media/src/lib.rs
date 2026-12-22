@@ -11,14 +11,6 @@
 //! ringing, and the real-time engine that ties them to the audio device and
 //! the DSP.
 //!
-//! # What has run where
-//!
-//! On a workstation: unit tests (RFC 3711 vectors, G.711, the filter bank,
-//! tones, the jitter buffer) and the engine end to end against a fake audio
-//! device, loopback sockets, and the DSP adapter on a mock transport.  On a
-//! D60: local tones on the handset, headset, and speaker paths with the
-//! cancellers running.  No call has run on a phone.
-//!
 //! # Experiments to run on a phone
 //!
 //! The routing around the canceller and filter-bank jobs is partly read off
@@ -62,9 +54,9 @@
 //!    with the ARM-side filter bank here, since the vendor's filters (and
 //!    so the delay between the two buffers the canceller was tuned for)
 //!    are not known.
-//! 9. **Listening**: nobody has heard mainline audio yet, and capture
-//!    samples from a D60 looked wrong (full-scale peaks, DC offset); the
-//!    engine assumes signed 16-bit samples at 32 kHz (new) or 16 kHz (old).
+//! 9. **Listening**: capture samples from a D60 looked wrong (full-scale
+//!    peaks, DC offset); the engine assumes signed 16-bit samples at 32 kHz
+//!    (new) or 16 kHz (old).
 
 pub mod bands;
 pub mod device;

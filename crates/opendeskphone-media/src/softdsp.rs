@@ -21,8 +21,6 @@
 //!   firmware runs it in software too (its PJSIP's).  No other: G.711 the
 //!   engine runs itself, and G.726 has no coder here ([`SoftDsp::runs`] is
 //!   what call setup asks).
-//!
-//! None of this has run on a D80.
 
 use audio_codec::g722::{G722Decoder, G722Encoder};
 use audio_codec::{Decoder, Encoder};

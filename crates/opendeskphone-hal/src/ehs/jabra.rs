@@ -2,8 +2,7 @@
 //! at 2400 baud, 8 data bits, two stop bits.
 //!
 //! The command names and values, the exchanges, and the capability payloads
-//! are the stock daemon's.  None of this has been run against a real
-//! adapter.
+//! are the stock daemon's.
 
 use std::time::{Duration, Instant};
 

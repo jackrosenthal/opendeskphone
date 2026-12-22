@@ -21,8 +21,6 @@
 //! "on".  `A` is the audio link (headset off-hook) and `R` is ringing.  The
 //! stock daemon never changes the third letter.  The headset sends `!A`
 //! with the `a` it wants when its button is pressed.
-//!
-//! None of this has been run against a real adapter.
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};

@@ -3,8 +3,7 @@
 //! A module hangs off the PC Ethernet port and talks plain text over UDP on
 //! a private tagged VLAN.  Everything here follows the stock `phone` binary
 //! of the D60: message names, their exact text, and what the phone
-//! answers.  It is the wire format only: no sockets, no state.  Nothing
-//! here has been run against a real module.
+//! answers.  It is the wire format only: no sockets, no state.
 //!
 //! The network, as stock sets it up:
 //!

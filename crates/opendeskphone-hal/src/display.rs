@@ -93,9 +93,8 @@ impl FrameInfo {
         };
         // The D80's panel takes 24 bits a pixel (over LVDS), and the stock
         // kernel gives it a framebuffer of 32 (`bpp=32` on its command
-        // line).  That it takes `XR24` is not yet seen on the hardware.
-        // Its scan-out is upside down to the user: stock rotates it by 180
-        // degrees, and so it was seen on the hardware, where the
+        // line).  Its scan-out is upside down to the user: stock rotates it
+        // by 180 degrees, and so it was seen on the hardware, where the
         // touchscreen's coordinates are of the scan-out too.
         let format = PixelFormat::for_model(model)[0];
         Some(FrameInfo {

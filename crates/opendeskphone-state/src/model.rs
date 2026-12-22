@@ -679,7 +679,7 @@ impl Model {
             // 1_12_13 kernel's codec tables set that rate, whatever rate
             // is asked for.  So it was heard on the hardware: a tone at
             // 16 kHz played on the speaker and was recorded by its
-            // microphone.  (8 kHz is untried.)
+            // microphone.
             Family::Touch => 16_000,
             Family::Ata => 8_000,
             // The DVF9918's voice DAIs run at 16 kHz.

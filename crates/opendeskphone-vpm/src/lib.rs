@@ -7,11 +7,8 @@
 //! one job.  This crate is a Rust port of the earlier C library
 //! (`libbcmvpm`: `vpm.c`).
 //!
-//! What has run on hardware (through the C library this is a port of): the
-//! vocoder query, init, encode, and decode jobs on both families, and the
-//! replay of the new family's start-up sequence.  The per-frame canceller
-//! and filter-bank wrappers encode what the traces show each job looks like;
-//! comments say where a value is inferred.
+//! The per-frame canceller and filter-bank wrappers encode what the traces
+//! show each job looks like; comments say where a value is inferred.
 
 pub mod abi;
 pub mod channels;
