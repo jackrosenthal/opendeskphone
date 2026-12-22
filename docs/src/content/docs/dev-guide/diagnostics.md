@@ -33,7 +33,7 @@ The kernel keeps two records in memory that survives a reset:
 
 ## Runtime state
 
-- **`dphone health`** shows why a [trial boot](firmware-updates.mdx#trial-boot) is unconfirmed: the health report that the command shows also confirms the trial.  A subsystem whose loop has stopped shows as degraded here, in the web interface, and in the log.
+- **`dphone health`** shows why a [trial boot](firmware-updates.mdx#trial-boot) is unconfirmed: the health report that the command shows also confirms the trial.  Subsystem health shows elsewhere: a subsystem whose loop has stopped shows as degraded on the phone's **Subsystems** status screen, on the web interface's dashboard, in `dphone state health`, and in the `opendeskphone_subsystem_health` metric, and the log records the stop.
 - **`dphone state`** dumps the state store, which every subsystem publishes to and the user interface, the web interface, and the commands read.  When the screen or the web interface disagrees with what the phone is doing, the dump shows whether the state or the display is wrong.
 
 ## Web interface
