@@ -222,11 +222,16 @@ struct Inner {
     next_port: u16,
     bind_ip: IpAddr,
     dsp_restarts: RestartBudget,
+    /// A restart attempt failed: the error to report if the retry is
+    /// refused.
+    dsp_retry: Option<String>,
 }
 
 /// Automatic DSP restarts allowed in any rolling [`RESTART_WINDOW`].
 const RESTARTS_PER_WINDOW: usize = 5;
 const RESTART_WINDOW: Duration = Duration::from_secs(60 * 60);
+/// The wait before trying again after a restart attempt fails.
+const RESTART_RETRY: Duration = Duration::from_secs(10);
 
 /// The rate limit on automatic DSP restarts.
 #[derive(Default)]
@@ -338,6 +343,7 @@ impl AudioService {
                 next_port: RTP_PORT_BASE,
                 bind_ip: IpAddr::V4(Ipv4Addr::UNSPECIFIED),
                 dsp_restarts: RestartBudget::default(),
+                dsp_retry: None,
             })),
             store,
             listener: Arc::new(Mutex::new(None)),
@@ -1583,7 +1589,23 @@ async fn events(
     mut rx: tokio::sync::mpsc::UnboundedReceiver<Ee>,
     sim: bool,
 ) {
-    while let Some(event) = rx.recv().await {
+    let mut retry_at: Option<tokio::time::Instant> = None;
+    loop {
+        let event = match retry_at {
+            Some(at) => tokio::select! {
+                e = rx.recv() => e,
+                () = tokio::time::sleep_until(at) => {
+                    let pending = service.inner.lock().unwrap().dsp_retry.take();
+                    retry_at = match pending {
+                        Some(error) => restart_dsp(&service, error).await,
+                        None => None,
+                    };
+                    continue;
+                }
+            },
+            None => rx.recv().await,
+        };
+        let Some(event) = event else { break };
         let call_of = |id: usize| {
             service
                 .inner
@@ -1653,7 +1675,7 @@ async fn events(
                     );
                 }
                 if needs_restart && !sim {
-                    restart_dsp(&service, error.to_string()).await;
+                    retry_at = restart_dsp(&service, error.to_string()).await;
                 }
             }
             Ee::DspFailing { failures, error } => {
@@ -1686,10 +1708,10 @@ async fn events(
     }
 }
 
-/// Restarts the DSP that `error` stopped, if the budget allows.  A refused
-/// restart leaves the engine holding the DSP until a manual restart or a
-/// reboot.
-async fn restart_dsp(service: &AudioService, error: String) {
+/// Restarts the DSP that `error` stopped, if the budget allows.  After a
+/// failed attempt, returns when to try again.  A refused restart leaves
+/// the engine holding the DSP until a manual restart or a reboot.
+async fn restart_dsp(service: &AudioService, error: String) -> Option<tokio::time::Instant> {
     let allowed = {
         let mut inner = service.inner.lock().unwrap();
         let budget = &mut inner.dsp_restarts;
@@ -1711,7 +1733,7 @@ async fn restart_dsp(service: &AudioService, error: String) {
         service
             .store
             .set_health(Subsystem::Media, HealthStatus::Failed(error));
-        return;
+        return None;
     };
     warn!("audio: restarting the DSP ({recent} in the last hour, {total} since start)");
     service
@@ -1732,6 +1754,7 @@ async fn restart_dsp(service: &AudioService, error: String) {
                 .update::<Audio, _>(|a| a.dsp = DspStatus::Running);
             service.store.set_health(Subsystem::Media, HealthStatus::Ok);
             info!("audio: DSP restarted");
+            None
         }
         Err(e) => {
             error!("audio: DSP restart: {e}");
@@ -1740,7 +1763,9 @@ async fn restart_dsp(service: &AudioService, error: String) {
                 .update::<Audio, _>(|a| a.dsp = DspStatus::Failed(e.clone()));
             service
                 .store
-                .set_health(Subsystem::Media, HealthStatus::Failed(e));
+                .set_health(Subsystem::Media, HealthStatus::Failed(e.clone()));
+            service.inner.lock().unwrap().dsp_retry = Some(e);
+            Some(tokio::time::Instant::now() + RESTART_RETRY)
         }
     }
 }
