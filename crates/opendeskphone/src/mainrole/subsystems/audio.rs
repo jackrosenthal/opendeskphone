@@ -223,8 +223,10 @@ struct Inner {
     bind_ip: IpAddr,
     dsp_restarts: RestartBudget,
     /// A restart attempt failed: the error to report if the retry is
-    /// refused.
+    /// refused.  A successful manual restart cancels the retry.
     dsp_retry: Option<String>,
+    /// Successful DSP firmware reloads.
+    dsp_reloads: u64,
 }
 
 /// Automatic DSP restarts allowed in any rolling [`RESTART_WINDOW`].
@@ -268,6 +270,8 @@ pub struct AudioService {
     inner: Arc<Mutex<Inner>>,
     store: Store,
     listener: Arc<Mutex<Option<Listener>>>,
+    /// Held across each DSP firmware reload, manual or automatic.
+    dsp_reload: Arc<tokio::sync::Mutex<()>>,
 }
 
 fn to_media(path: AudioPath) -> Option<MPath> {
@@ -344,9 +348,11 @@ impl AudioService {
                 bind_ip: IpAddr::V4(Ipv4Addr::UNSPECIFIED),
                 dsp_restarts: RestartBudget::default(),
                 dsp_retry: None,
+                dsp_reloads: 0,
             })),
             store,
             listener: Arc::new(Mutex::new(None)),
+            dsp_reload: Arc::default(),
         }
     }
 
@@ -363,6 +369,30 @@ impl AudioService {
                 inner.dsp_codecs || c.dsp_codec().is_none_or(opendeskphone_media::SoftDsp::runs)
             })
             .collect()
+    }
+
+    /// After the DSP's firmware reloads: has the engine start the DSP
+    /// again, and reports the DSP running.
+    fn dsp_restarted(&self) {
+        {
+            let mut inner = self.inner.lock().unwrap();
+            inner.dsp_reloads += 1;
+            let _ = inner.send(Ec::RestartDsp);
+        }
+        self.store
+            .update::<Audio, _>(|a| a.dsp = DspStatus::Running);
+        self.store.set_health(Subsystem::Media, HealthStatus::Ok);
+        info!("audio: DSP restarted");
+    }
+
+    /// After the DSP's firmware fails to reload: reports the DSP failed.
+    /// The engine goes on holding the DSP.
+    fn dsp_reload_failed(&self, e: &str) {
+        error!("audio: DSP restart: {e}");
+        self.store
+            .update::<Audio, _>(|a| a.dsp = DspStatus::Failed(e.to_string()));
+        self.store
+            .set_health(Subsystem::Media, HealthStatus::Failed(e.to_string()));
     }
 
     /// Whether the audio engine is running at all.
@@ -1595,6 +1625,7 @@ async fn events(
             Some(at) => tokio::select! {
                 e = rx.recv() => e,
                 () = tokio::time::sleep_until(at) => {
+                    let _reload = service.dsp_reload.lock().await;
                     let pending = service.inner.lock().unwrap().dsp_retry.take();
                     retry_at = match pending {
                         Some(error) => restart_dsp(&service, error).await,
@@ -1675,7 +1706,13 @@ async fn events(
                     );
                 }
                 if needs_restart && !sim {
-                    retry_at = restart_dsp(&service, error.to_string()).await;
+                    let seen = service.inner.lock().unwrap().dsp_reloads;
+                    let _reload = service.dsp_reload.lock().await;
+                    // Skip the restart when a manual restart reloaded the
+                    // DSP during the wait for the lock.
+                    if service.inner.lock().unwrap().dsp_reloads == seen {
+                        retry_at = restart_dsp(&service, error.to_string()).await;
+                    }
                 }
             }
             Ee::DspFailing { failures, error } => {
@@ -1710,7 +1747,8 @@ async fn events(
 
 /// Restarts the DSP that `error` stopped, if the budget allows.  After a
 /// failed attempt, returns when to try again.  A refused restart leaves
-/// the engine holding the DSP until a manual restart or a reboot.
+/// the engine holding the DSP until a manual restart or a reboot.  Call
+/// with [`AudioService::dsp_reload`] held.
 async fn restart_dsp(service: &AudioService, error: String) -> Option<tokio::time::Instant> {
     let allowed = {
         let mut inner = service.inner.lock().unwrap();
@@ -1739,35 +1777,28 @@ async fn restart_dsp(service: &AudioService, error: String) -> Option<tokio::tim
     service
         .store
         .update::<Audio, _>(|a| a.dsp = DspStatus::Starting);
-    let result = contained("dsp-restart", Duration::from_secs(30), || {
+    match reload_dsp().await {
+        Ok(()) => {
+            service.dsp_restarted();
+            None
+        }
+        Err(e) => {
+            service.dsp_reload_failed(&e);
+            service.inner.lock().unwrap().dsp_retry = Some(e);
+            Some(tokio::time::Instant::now() + RESTART_RETRY)
+        }
+    }
+}
+
+/// Reloads the DSP's firmware.
+async fn reload_dsp() -> Result<(), String> {
+    contained("dsp-restart", Duration::from_secs(30), || {
         opendeskphone_vpm::remoteproc::Remoteproc::find()
             .and_then(|r| r.restart())
             .map_err(|e| e.to_string())
     })
     .await
-    .and_then(|r| r);
-    match result {
-        Ok(()) => {
-            let _ = service.inner.lock().unwrap().send(Ec::RestartDsp);
-            service
-                .store
-                .update::<Audio, _>(|a| a.dsp = DspStatus::Running);
-            service.store.set_health(Subsystem::Media, HealthStatus::Ok);
-            info!("audio: DSP restarted");
-            None
-        }
-        Err(e) => {
-            error!("audio: DSP restart: {e}");
-            service
-                .store
-                .update::<Audio, _>(|a| a.dsp = DspStatus::Failed(e.clone()));
-            service
-                .store
-                .set_health(Subsystem::Media, HealthStatus::Failed(e.clone()));
-            service.inner.lock().unwrap().dsp_retry = Some(e);
-            Some(tokio::time::Instant::now() + RESTART_RETRY)
-        }
-    }
+    .and_then(|r| r)
 }
 
 /// The `Audio` command domain.
@@ -2205,18 +2236,25 @@ fn register_diag(ctx: &Context, service: AudioService) {
                     report(r).await
                 }
                 DspAction::Restart => {
+                    let _reload = service.dsp_reload.lock().await;
                     // The engine must not reach the DSP between its reload
                     // and the start-up sequence; give the audio thread a
                     // few ticks to take the hold.
                     let _ = service.inner.lock().unwrap().send(Ec::HoldDsp);
                     tokio::time::sleep(Duration::from_millis(50)).await;
-                    let r = contained("dsp-restart", Duration::from_secs(30), || {
-                        opendeskphone_vpm::remoteproc::Remoteproc::find().and_then(|r| r.restart()).map_err(|e| e.to_string())
-                    })
-                    .await
-                    .and_then(|r| r);
-                    if r.is_ok() {
-                        let _ = service.inner.lock().unwrap().send(Ec::RestartDsp);
+                    let r = reload_dsp().await;
+                    match &r {
+                        Ok(()) => {
+                            // A person chose this restart: the automatic
+                            // restarts start over.
+                            {
+                                let mut inner = service.inner.lock().unwrap();
+                                inner.dsp_restarts.recent.clear();
+                                inner.dsp_retry = None;
+                            }
+                            service.dsp_restarted();
+                        }
+                        Err(e) => service.dsp_reload_failed(e),
                     }
                     report(r.map(|()| "DSP restarted\n".to_string())).await
                 }
