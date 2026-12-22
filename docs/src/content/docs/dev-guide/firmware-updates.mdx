@@ -6,14 +6,7 @@ import { Tabs, TabItem } from '@astrojs/starlight/components';
 
 ## Firmware banks
 
-The flash holds two complete firmware installations:
-
-| Bank | Kernel partition | Root file system partition |
-| --- | --- | --- |
-| A | `k0` | `root0` |
-| B | `k1` | `root1` |
-
-A record in the `ctrl` partition selects the bank that the boot loader starts; the boot loader never falls back to the other bank.  An installation writes to the inactive bank and then selects that bank, so the running firmware stays intact in the other bank.
+The Digium D40 thru D70 hold two complete firmware installations, banks A and B.  A record in the `ctrl` partition selects the bank that the boot loader starts; the boot loader never falls back to the other bank.  An installation writes to the inactive bank and then selects that bank, so the running firmware stays intact in the other bank.  The D80 keeps the partition layout of the stock Android system, with a single bank.
 
 ## Installation from stock firmware
 
@@ -30,17 +23,13 @@ A phone provisioned by a DPMA server installs the firmware that the PBX offers, 
 
 ### Web interface
 
-The **Firmware** card on the **System** page shows the running version and the active bank.
-
-Click **Upload Firmware** and choose an `.eff` file.  The phone writes the upload to the inactive bank and verifies the bank.  The card then shows the upload's version, whether the upload is stock firmware, its model, and its size.  Click **Install** to select the new image and reboot into the image, or **Discard** to keep the selection.  An image for another model, or one that fails verification, leaves the selection unchanged, and the card shows the error.
-
-On a D80, the phone writes the upload to nvdata instead, and the recovery installs the image during the reboot.
+The **Firmware** card on the **System** page uploads an image to the inactive bank; **Install** then selects the bank and reboots the phone.  On a D80, the phone writes the upload to nvdata instead, and the recovery installs the image during the reboot.
 
 `odp-installer --force` uploads to `/upload/firmware?allow_other_model=true`, which installs an image for another model: the phone skips the model check, and only that check.
 
 ### `dphone update install`
 
-`dphone update install` writes an image from standard input, a URL, or a file to the inactive bank, reads the image back to verify the write, and selects the bank for the next boot.  The web interface's Firmware page, the phone's screen, and the phone's log show the installation as they show an upload.
+`dphone update install --help` describes the three sources of an image:
 
 <Tabs>
 <TabItem label="Standard input">
@@ -49,7 +38,7 @@ On a D80, the phone writes the upload to nvdata instead, and the recovery instal
 ssh root@192.0.2.20 dphone update install - < result
 ```
 
-The image goes from the workstation into flash without a copy on the phone.  `result` is the link that `nix build .#eff-d60` creates.
+`result` is the link that `nix build .#eff-d60` creates.
 
 </TabItem>
 <TabItem label="URL">
@@ -57,8 +46,6 @@ The image goes from the workstation into flash without a copy on the phone.  `re
 ```sh
 dphone update install http://192.0.2.5:8000/3_0_0_D60_firmware.eff
 ```
-
-The phone downloads the image into flash.  `http://` and `https://` URLs work.  The command verifies the checksums in the image, but not an HTTPS server's certificate.
 
 </TabItem>
 <TabItem label="File">
@@ -68,34 +55,14 @@ scp result root@192.0.2.20:/tmp/image.eff
 ssh root@192.0.2.20 dphone update install /tmp/image.eff
 ```
 
-The command reads and verifies the whole file before writing.  `/tmp` is in the phone's RAM, so prefer standard input or a URL, and delete the file afterward.  On the Edge B series, a firmware package in `/tmp` holds most of the phone's free memory: the installation takes nearly twice as long as from standard input, and the web interface can stop answering for half a minute or more.
+`/tmp` is in the phone's RAM, so delete the file afterward.
 
 </TabItem>
 </Tabs>
 
-Then reboot the phone:
-
-```sh
-ssh root@192.0.2.20 dphone reboot
-```
-
-An image from standard input or a URL cannot be read twice, so the checks that need the whole image run after the write.  A truncated or corrupt image leaves the inactive bank without the previous contents and unselectable.  The running bank, the selection, and the trial record are unchanged.
-
-The command rejects an image built for another model.  One update runs at a time, and no update starts while an installed image is on trial; see [`dphone update abandon`](#dphone-update-abandon).
-
-| Option | Description |
-| --- | --- |
-| `--bank a` or `--bank b` | The bank to write.  The default is the inactive bank.  The command refuses to write the running bank. |
-| `--allow-unbootable-other` | Proceeds when the bank not being written is unbootable.  For recovery from a [RAM-booted](test-builds.md#ram-boot) system. |
-
 ## Trial boot
 
-An Open Desk Phone image installed by `dphone update install` or the web interface starts on trial.  Before selecting the new bank, the updater writes a trial record, `/nvdata/opendeskphone/trial`, which is removed only after the new image proves healthy.
-
-- **Each boot of the new bank counts.**  The early-boot stage in the new kernel image counts the boot before the root file system is needed.  A kernel panic, a watchdog reset, or a crash of the init role uses up one boot.  After three boots without confirmation, the stage selects the previous bank and restarts the phone.
-- **An unusable root file system ends the trial at once.**  If the root file system cannot be mounted or has no init program, the stage returns to the previous bank without using up the remaining boots.
-- **A healthy main role confirms the trial.**  The init role removes the record when the main role reports the phone healthy.  `dphone health` shows the conditions behind the report.
-- **A main role that keeps failing ends the trial.**  Five failures of the main role within one trial boot return the phone to the previous bank.  If the main role is not healthy within 300 seconds, the phone restarts, and the boot counts.
+A *trial boot* is the first boots of a newly installed Open Desk Phone image, which return the phone to the previous bank unless the image reports healthy within three boots.  `dphone update install` and the web interface start every Open Desk Phone image on trial.  The early-boot stage in the kernel image (`crates/opendeskphone-early`) counts the boots, and the init role confirms the trial when the main role reports healthy; `dphone health` shows the conditions behind the report.
 
 During a trial, the **Firmware** card shows the boots left, with **Keep** to confirm the image and **Roll Back** to return to the previous firmware.  After an automatic rollback, the card reports the rollback and the reason.
 
@@ -107,42 +74,23 @@ A stock firmware image installed from Open Desk Phone gets no trial, because sto
 
 ## Poly Edge B series
 
-The Edge B10, B20, and B30 have two slots, A and B, which the web interface shows as banks:
+The Edge B10, B20, and B30 have two slots, A and B, which the web interface shows as banks.  The boot loader, [`edge-b-boot0`](edge-b-loader.md), picks the slot from the boot state in the `bootenv` partition: a U-Boot redundant environment that `fw_printenv` reads.  The boot loader, not the early-boot stage, counts the boots of a trial.  Edge B firmware comes as an OTA package, a zip such as `3_4_4_B10_firmware.zip`, which the web interface and `dphone update install` take in place of an `.eff` file.
 
-| Slot | Kernel partition | Root file system |
-| --- | --- | --- |
-| A | `kernel_a` | UBI volume `rootfs_a` |
-| B | `kernel_b` | UBI volume `rootfs_b` |
-
-The boot loader, [`edge-b-boot0`](edge-b-loader.md), picks the slot from the boot state in the `bootenv` partition: a U-Boot redundant environment that `fw_printenv` reads.  Edge B firmware comes as an OTA package, a zip such as `3_4_4_B10_firmware.zip`, which the web interface and `dphone update install` take in place of an `.eff` file.
-
-An installation from a slot writes the slot not running; from the recovery system, the slot other than the last confirmed one.  The updater marks the slot invalid just before the first write to the slot, writes and reads back the kernel and root file system, writes the package's boot loader, then sets `odp_slot` to the slot with `upgrade_available=1`.  A package refused before the first write leaves the slot as it was.  The updater refuses a package that needs a newer boot loader than the phone runs after the installation, any package while a slot is on trial, and a package for another model unless the upload allows another model.
-
-- **The boot loader counts the trial.**  Each boot of a slot on trial adds to `bootcount`; after three boots without confirmation, the boot loader returns to the other slot.
-- **A healthy main role confirms the trial.**  The main role sets `upgrade_available=0` once the phone is healthy.
-- **A failing trial boot restarts.**  Five failures of the main role within one trial boot, or no healthy main role within 300 seconds, restart the phone, and the boot loader counts the boot.
-- **The recovery image changes only from a confirmed slot.**  A package's `recovery.uimage` replaces the `recovery` partition only when the running slot is confirmed and the bytes differ, so a cut write leaves a bootable slot.
+A package's `recovery.uimage` replaces the `recovery` partition only when the running slot is confirmed, so a cut write leaves a bootable slot.
 
 A firmware package also carries the boot loader, `edge-b-boot0.bin`, and the migration program, `odp-edge-b-migrate`, which only the [installer](installer.md#stock-edge-b-series) runs.  The updater checks the program against the manifest and skips it.
 
-- **Every installation writes the package's boot loader.**  The web interface, `dphone update install`, DPMA, and the recovery system each write the loader into the copy in `mtd0` that is not in use, then switch copies, before the slot's boot state.  A cut write leaves the old or the new loader in use, and the repair at the next start finishes the switch.  When the boot code loads the package's loader already, the updater leaves `mtd0` as is.
-- **A loader that cannot be written refuses the package.**  For example, the updater refuses a package with a new loader when the bad blocks of `mtd0` differ from those at the migration.
-- **`min_loader` is judged against the loader after the installation.**  The manifest's `min_loader` is the oldest loader the images run on.  When the package carries a loader, the updater compares `min_loader` with the package's loader, which has the package's version; otherwise, with the running loader.
-- **A dry run leaves the loader as is.**  `odp.recovery=dry-run` judges `min_loader` against the running loader.
-
 A loader package carries the loader alone (`nix build .#loader-edge-b`), for loader development.  The web interface and `dphone update install` install a loader package only from a confirmed slot.
 
-`dphone update status` shows the slot running, each slot's version and whether its kernel passes the boot loader's checks, and what the boot loader starts next.  The bank commands, `switch-bank`, `abandon`, `arm-trial`, and `write-userdata`, refuse to run on an Edge B.
-
-`dphone update recovery`, or `SystemService.Reboot` with `recovery` set, has the boot loader start the recovery system once, at the next restart, by setting `odp_recovery=1` in the boot state.
+`dphone update recovery`, or `SystemService.Reboot` with `recovery` set, has the boot loader start the recovery system once, at the next restart.
 
 ### Recovery system
 
-The recovery system is the Edge B kernel with one program in its initramfs.  The program installs an OTA package uploaded over the network.  The system is in the `recovery` partition.
+The recovery system is the Edge B kernel with one program in the initramfs, in the `recovery` partition.  The program installs an OTA package uploaded over the network.
 
-- **Address.**  The phone takes an address by DHCP.  When no DHCP server answers within 10 seconds, the phone claims a link-local address in `169.254.0.0/16`.  The LCD shows the address.  Every 5 seconds, the phone broadcasts one line on its subnet to UDP port 50005: `opendeskphone-recovery`, the model, the version, the hostname, and the address.
+- **Address.**  The phone takes an address by DHCP, or after 10 seconds without an answer, a link-local address in `169.254.0.0/16`.  The LCD shows the address.  Every 5 seconds, the phone broadcasts one line on its subnet to UDP port 50005: `opendeskphone-recovery`, the model, the version, the hostname, and the address.
 - **Installation.**  The web interface serves the Firmware page over HTTPS.  The login takes the phone's admin password from the `data` volume, or the default password when the volume has none.  An OTA package uploaded there or with `odp-installer` goes into the slot other than the last confirmed one, and the next boot starts that slot on trial.  The recovery system changes no settings.
-- **Dry run.**  `odp.recovery=dry-run` in `odp_args` leaves UBI alone.  An installation writes the kernel and the boot state, and checks the root file system without writing it.
+- **Dry run.**  `odp.recovery=dry-run` in `odp_args` leaves UBI alone.  An installation writes the kernel and the boot state, and checks the root file system without writing the file system.
 
 ## Polycom VVX series
 
@@ -185,48 +133,10 @@ The loader's block keeps `vvx-boot0`, which boots the stock kernel in [stock mod
 
 ## Bank management
 
-The Digium D40 thru D70 have two firmware banks, A and B.  The Digium D80 utilizes the original partition layout from the stock Android system, and has only a single bank.
-
 ### `dphone update status`
 
-```sh
-dphone update status
-```
-
-The command reads both banks back and reports:
-
-- the bank that the phone runs from, the bank that the `ctrl` record selects, and the bank that the boot loader starts next,
-- whether the `ctrl` record and the record's backup copies are valid,
-- for each bank: the version, whether the boot loader would start the bank, the number of bad blocks, and whether the kernel and the root file system match the lengths and checksums in the bank's header, and
-- the pending trial, if any.
-
-The boot loader checks only the header and the first words of the kernel, so the content comparison is the only evidence that a bank holds the image that the header describes.
+The boot loader checks only the header and the first words of the kernel, so the content comparison in `dphone update status` is the only evidence that a bank holds the image that the bank's header describes.
 
 ### `dphone update switch-bank`
 
-```sh
-dphone update switch-bank b
-dphone reboot
-```
-
-`switch-bank` selects bank `a` or `b` for the next boot without writing an image, e.g., to return to the stock firmware that the first installation left in the other bank.  The command fails unless the boot loader would start the named bank's image.  `switch-bank` removes any trial record, so the selected bank is not on trial.
-
-### `dphone update arm-trial`
-
-```sh
-dphone update switch-bank b
-dphone update arm-trial
-dphone reboot
-```
-
-`arm-trial` puts the bank selected for the next boot on trial, for an image selected other than by an installation, e.g., with `switch-bank`.  The phone then returns to the other bank if the image is not healthy within three boots.  Run `switch-bank` first, because `switch-bank` removes the trial record.
-
-The phone returns to the running bank by default.  When the phone runs from the selected bank, or from neither bank after a RAM boot, name the bank with `--return-to a` or `--return-to b`.  The command refuses to put stock firmware on trial.
-
-### `dphone update abandon`
-
-```sh
-dphone update abandon
-```
-
-`abandon` cancels a trial, e.g., for a faulty image just installed, before or after the reboot: the command selects the bank that the phone would roll back to and removes the trial record, so that another image can be installed.  If the phone runs the abandoned image, reboot afterward.
+`switch-bank` selects a bank without writing an image, e.g., to return to the stock firmware that the first installation left in the other bank.
