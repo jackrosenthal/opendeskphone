@@ -120,6 +120,8 @@ pub struct Stream {
     pub srtp: Option<SrtpConfig>,
     pub send: bool,
     pub recv: bool,
+    /// G.729 SID frames may be sent.
+    pub annexb: bool,
 }
 
 /// What the engine reports about a call's stream.
@@ -507,6 +509,7 @@ impl AudioService {
             cfg.srtp = s.srtp.clone();
             cfg.send = s.send;
             cfg.recv = s.recv;
+            cfg.annexb = s.annexb;
             let _ = socks.port;
             inner.send(Ec::StartStream {
                 id: slot,

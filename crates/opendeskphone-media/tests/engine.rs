@@ -1229,3 +1229,100 @@ fn a_stalled_dsp_needs_a_restart() {
         "a DSP that answers some jobs is not stalled"
     );
 }
+
+/// A VVX 400 engine whose vocoder jobs land in the returned log.
+fn vvx_rig() -> (EngineCore, Arc<Mutex<Vec<Recorded>>>) {
+    let jobs = Arc::new(Mutex::new(Vec::new()));
+    let log = jobs.clone();
+    let t = MockTransport::with_handler(Family::Polycom, move |req, reply| {
+        log.lock().unwrap().push(Recorded {
+            channel: req.channel,
+            client: req.client,
+            instance: req.instance,
+            opcode: req.opcode,
+            codec: req.codec,
+            arg1: req.arg1,
+            arg2: req.arg2,
+            body: req.body.to_vec(),
+        });
+        MockTransport::default_answer(Family::Polycom, req, reply)
+    });
+    let (audio, _state) = FakeAudio::new(Family::Polycom.device_rate());
+    let mut core = EngineCore::new(
+        Box::new(audio),
+        Box::new(VvxDsp::new(
+            Vpm::new(t).unwrap(),
+            Model::Vvx400.vvx_voice().unwrap(),
+            VvxDspOptions::default(),
+        )),
+        Box::new(|_| {}),
+    );
+    core.start();
+    core.handle(Command::SetPath(Some(AudioPath::Handset)));
+    (core, jobs)
+}
+
+#[test]
+fn vocoder_frames_fill_their_packets() {
+    // at a 20 ms ptime: frames a packet, frame bytes, ticks a frame
+    for (codec, frames, bytes, ticks) in [
+        (PayloadCodec::G729, 2, 10, 1),
+        (PayloadCodec::Ilbc20, 1, 38, 2),
+        (PayloadCodec::Ilbc30, 1, 50, 3),
+    ] {
+        let (mut core, jobs) = vvx_rig();
+        let (far, local, local_addr) = peer();
+        core.handle(Command::StartStream {
+            id: 0,
+            config: Box::new(StreamConfig::new(
+                codec,
+                97,
+                local,
+                far.local_addr().unwrap(),
+            )),
+        });
+        let mut sent = Vec::new();
+        for _ in 0..60 {
+            core.tick();
+            for p in drain(&far) {
+                let (h, payload) = rtp::parse(&p).unwrap();
+                sent.push((h.ts, payload.len()));
+                far.send_to(&p, local_addr).unwrap();
+            }
+        }
+        let step = 80 * ticks * frames as u32;
+        assert!(sent.len() > 10, "{codec:?}");
+        assert!(
+            sent.windows(2)
+                .all(|w| w[1] == (w[0].0 + step, frames * bytes)),
+            "{codec:?}: {sent:?}"
+        );
+        // once the far end's packets arrive, each frame is one decode job
+        jobs.lock().unwrap().clear();
+        let span = 6 * ticks as usize;
+        for _ in 0..span {
+            core.tick();
+            for p in drain(&far) {
+                far.send_to(&p, local_addr).unwrap();
+            }
+        }
+        let ops: Vec<_> = jobs
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|j| j.client == 1)
+            .map(|j| (j.opcode, j.body.len()))
+            .collect();
+        let count = |job| ops.iter().filter(|&&j| j == job).count();
+        assert_eq!(
+            count((2, 160 * ticks as usize)),
+            span / ticks as usize,
+            "{codec:?}"
+        );
+        assert_eq!(
+            count((5, bytes)),
+            span / ticks as usize,
+            "{codec:?}: {ops:?}"
+        );
+    }
+}

@@ -34,7 +34,7 @@ use std::time::{Duration, Instant};
 use opendeskphone_vpm::Codec;
 
 use crate::bands::{BandFrame, NB, Split2, WB, mix_into, scale};
-use crate::device::{AudioDevice, AudioPath, Dsp, GainControl, MAX_DEVICE_FRAME};
+use crate::device::{AudioDevice, AudioPath, Dsp, DspResult, GainControl, MAX_DEVICE_FRAME};
 use crate::dtmf::{DtmfEdge, DtmfReceiver, DtmfSender, EventPayload};
 use crate::jitter::{JitterBuffer, JitterStats, Pop, UNIT_MAX};
 use crate::ring::{RingPlayer, RingSource};
@@ -50,6 +50,8 @@ const REPORT_TICKS: u32 = 500;
 const MAX_PACKET: usize = 1500;
 /// Largest payload of one packet: 60 ms.
 const MAX_UNITS: usize = 6;
+/// The most samples of one codec frame: 60 ms at 16 kHz.
+const MAX_FRAME_PCM: usize = MAX_UNITS * WB;
 /// Time without a failed DSP job, while jobs complete, that ends a burst of
 /// failures.
 const DSP_RECOVERY: Duration = Duration::from_secs(1);
@@ -107,15 +109,39 @@ pub enum PayloadCodec {
     Pcma,
     G722,
     G726_32,
+    /// With Annex B where the stream's `annexb` allows it.
+    G729,
+    /// iLBC in 20 ms frames.
+    Ilbc20,
+    /// iLBC in 30 ms frames.
+    Ilbc30,
 }
 
 impl PayloadCodec {
-    /// Payload bytes per 10 ms.
-    pub fn unit_bytes(self) -> usize {
+    /// Payload bytes of a frame: of 10 ms, but for iLBC's.  A G.729 SID
+    /// frame has 2.
+    pub fn frame_bytes(self) -> usize {
         match self {
             PayloadCodec::Pcmu | PayloadCodec::Pcma | PayloadCodec::G722 => 80,
             PayloadCodec::G726_32 => 40,
+            PayloadCodec::G729 => 10,
+            PayloadCodec::Ilbc20 => 38,
+            PayloadCodec::Ilbc30 => 50,
         }
+    }
+
+    /// Ticks of 10 ms in a frame.
+    pub fn frame_ticks(self) -> usize {
+        match self {
+            PayloadCodec::Ilbc20 => 2,
+            PayloadCodec::Ilbc30 => 3,
+            _ => 1,
+        }
+    }
+
+    /// The codec's PCM is 16 kHz, not 8 kHz.
+    fn wide(self) -> bool {
+        self == PayloadCodec::G722
     }
 
     /// The codec's DSP job codec; `None` for G.711, which runs here.
@@ -124,6 +150,9 @@ impl PayloadCodec {
             PayloadCodec::Pcmu | PayloadCodec::Pcma => None,
             PayloadCodec::G722 => Some(Codec::G722),
             PayloadCodec::G726_32 => Some(Codec::G726_32),
+            PayloadCodec::G729 => Some(Codec::G729),
+            PayloadCodec::Ilbc20 => Some(Codec::Ilbc20),
+            PayloadCodec::Ilbc30 => Some(Codec::Ilbc30),
         }
     }
 
@@ -133,7 +162,8 @@ impl PayloadCodec {
             PayloadCodec::Pcmu => Some(0),
             PayloadCodec::Pcma => Some(8),
             PayloadCodec::G722 => Some(9),
-            PayloadCodec::G726_32 => None,
+            PayloadCodec::G729 => Some(18),
+            PayloadCodec::G726_32 | PayloadCodec::Ilbc20 | PayloadCodec::Ilbc30 => None,
         }
     }
 
@@ -144,6 +174,8 @@ impl PayloadCodec {
             PayloadCodec::Pcma => "PCMA/8000",
             PayloadCodec::G722 => "G722/8000",
             PayloadCodec::G726_32 => "G726-32/8000",
+            PayloadCodec::G729 => "G729/8000",
+            PayloadCodec::Ilbc20 | PayloadCodec::Ilbc30 => "iLBC/8000",
         }
     }
 
@@ -153,11 +185,14 @@ impl PayloadCodec {
         self.dsp_codec().is_none_or(|c| c.is_supported(family))
     }
 
-    pub const ALL: [PayloadCodec; 4] = [
+    pub const ALL: [PayloadCodec; 7] = [
         PayloadCodec::G722,
         PayloadCodec::Pcmu,
         PayloadCodec::Pcma,
         PayloadCodec::G726_32,
+        PayloadCodec::G729,
+        PayloadCodec::Ilbc20,
+        PayloadCodec::Ilbc30,
     ];
 }
 
@@ -188,6 +223,8 @@ pub struct StreamConfig {
     pub srtp: Option<SrtpConfig>,
     pub send: bool,
     pub recv: bool,
+    /// G.729 SID frames may be sent (Annex B, RFC 4856's `annexb`).
+    pub annexb: bool,
     /// Send to wherever valid packets come from (NAT).
     pub symmetric: bool,
     /// Report when no RTP arrives for this long while receiving; 0 = never.
@@ -218,6 +255,7 @@ impl StreamConfig {
             srtp: None,
             send: true,
             recv: true,
+            annexb: true,
             symmetric: true,
             rtp_timeout_ms: 30_000,
             jitter_min_ms: 20,
@@ -383,12 +421,22 @@ pub enum Event {
 
 type EventSink = Box<dyn FnMut(Event) + Send>;
 
+/// What a tick gave the encoder.
+enum Encoded {
+    /// The frame needs more ticks.
+    Pending,
+    /// A frame of this many bytes is in the stream's `tx`.
+    Frame(usize),
+    Failed,
+}
+
 struct Stream {
     codec: PayloadCodec,
     law: Option<Law>,
     payload_type: u8,
     dtmf_pt: Option<u8>,
-    units_per_packet: usize,
+    ticks_per_packet: usize,
+    annexb: bool,
     rtp: UdpSocket,
     rtcp: Option<UdpSocket>,
     remote_rtp: SocketAddr,
@@ -403,7 +451,14 @@ struct Stream {
     ts: u32,
     marker: bool,
     tx: [u8; rtp::RTP_HEADER + MAX_UNITS * UNIT_MAX + SRTP_MAX_OVERHEAD],
-    tx_units: usize,
+    /// Payload bytes in `tx`, and the timestamp of their first frame.
+    tx_len: usize,
+    tx_ts: u32,
+    /// Ticks since the last packet time.
+    pkt_ticks: usize,
+    /// The microphone's PCM of the frame being encoded, and its ticks.
+    tx_pcm: [i16; MAX_FRAME_PCM],
+    tx_pcm_ticks: usize,
     packets_sent: u32,
     octets_sent: u32,
     sent_since_report: bool,
@@ -416,6 +471,10 @@ struct Stream {
     timed_out: bool,
     /// What this stream contributes this tick.
     rx_bands: BandFrame,
+    /// The last frame decoded, its ticks, and the next tick to play.
+    rx_pcm: [i16; MAX_FRAME_PCM],
+    rx_ticks: usize,
+    rx_next: usize,
     plc_last: [i16; NB],
     plc_run: u32,
 
@@ -801,7 +860,9 @@ impl EngineCore {
                     }
                     if send && !s.send {
                         s.marker = true;
-                        s.tx_units = 0;
+                        s.tx_len = 0;
+                        s.pkt_ticks = 0;
+                        s.tx_pcm_ticks = 0;
                     }
                     s.send = send;
                     s.recv = recv;
@@ -925,7 +986,11 @@ impl EngineCore {
             return;
         }
         self.stop_stream(id);
-        let units = usize::from(c.ptime_ms / 10).clamp(1, MAX_UNITS);
+        let frame = c.codec.frame_ticks();
+        let ticks = usize::from(c.ptime_ms / 10)
+            .clamp(1, MAX_UNITS)
+            .next_multiple_of(frame)
+            .min(MAX_UNITS / frame * frame);
         if let Err(e) = c
             .rtp
             .set_nonblocking(true)
@@ -967,7 +1032,8 @@ impl EngineCore {
             law,
             payload_type: c.payload_type & 0x7f,
             dtmf_pt: c.dtmf_payload_type,
-            units_per_packet: units,
+            ticks_per_packet: ticks,
+            annexb: c.annexb,
             rtp: c.rtp,
             rtcp: c.rtcp,
             remote_rtp: c.remote_rtp,
@@ -981,17 +1047,24 @@ impl EngineCore {
             ts: random_u32(),
             marker: true,
             tx: [0; rtp::RTP_HEADER + MAX_UNITS * UNIT_MAX + SRTP_MAX_OVERHEAD],
-            tx_units: 0,
+            tx_len: 0,
+            tx_ts: 0,
+            pkt_ticks: 0,
+            tx_pcm: [0; MAX_FRAME_PCM],
+            tx_pcm_ticks: 0,
             packets_sent: 0,
             octets_sent: 0,
             sent_since_report: false,
-            jitter: JitterBuffer::new(c.codec.unit_bytes(), c.jitter_min_ms, c.jitter_max_ms),
+            jitter: JitterBuffer::new(c.codec.frame_bytes(), c.jitter_min_ms, c.jitter_max_ms),
             rx_stats: RxStats::default(),
             rejected: 0,
             last_rx_tick: self.tick,
             timeout_ticks: c.rtp_timeout_ms / 10,
             timed_out: false,
             rx_bands: BandFrame::ZERO,
+            rx_pcm: [0; MAX_FRAME_PCM],
+            rx_ticks: 0,
+            rx_next: 0,
             plc_last: [0; NB],
             plc_run: 0,
             dtmf_rx: DtmfReceiver::default(),
@@ -1241,7 +1314,7 @@ impl EngineCore {
             } else if h.pt == s.payload_type {
                 s.rx_stats.update(&h, now_ts);
                 s.jitter.set_jitter(s.rx_stats.jitter());
-                s.jitter.insert(h.ts, payload);
+                Self::store(s, h.ts, payload);
             }
             // anything else (comfort noise, unknown types) is dropped
         }
@@ -1271,6 +1344,23 @@ impl EngineCore {
         }
     }
 
+    /// Cuts a payload into its frames for the jitter buffer.  A G.729
+    /// payload may end in a SID frame.
+    fn store(s: &mut Stream, ts: u32, payload: &[u8]) {
+        let ticks = s.codec.frame_ticks();
+        let step = ticks as u32 * TS_PER_TICK;
+        let mut frames = payload.chunks_exact(s.codec.frame_bytes());
+        let mut at = ts;
+        for f in &mut frames {
+            s.jitter.insert_frame(at, f, ticks);
+            at = at.wrapping_add(step);
+        }
+        let sid = frames.remainder();
+        if s.codec == PayloadCodec::G729 && sid.len() == 2 {
+            s.jitter.insert_frame(at, sid, 1);
+        }
+    }
+
     /// Takes 10 ms from the stream's jitter buffer into `s.rx_bands`.
     fn decode_tick(&mut self, id: usize, s: &mut Stream) {
         s.rx_bands.clear();
@@ -1279,64 +1369,148 @@ impl EngineCore {
         }
         let mut unit = [0u8; UNIT_MAX];
         let pop = s.jitter.pop(&mut unit);
-        match (s.law, pop) {
-            (_, Pop::Idle) => s.plc_run = 0,
-            (Some(law), Pop::Frame) => {
-                law.decode(&unit, &mut s.rx_bands.nb);
-                s.plc_last = s.rx_bands.nb;
-                s.plc_run = 0;
-            }
-            (Some(_), Pop::Lost) => {
-                // repeat the last 10 ms, fading out over three losses
-                s.plc_run += 1;
-                if s.plc_run <= 3 {
-                    s.rx_bands.nb = s.plc_last;
-                    scale(&mut s.rx_bands.nb, 4096 >> s.plc_run);
+        if let Some(law) = s.law {
+            match pop {
+                Pop::Frame(n) => {
+                    law.decode(&unit[..n], &mut s.rx_bands.nb);
+                    s.plc_last = s.rx_bands.nb;
+                    s.plc_run = 0;
                 }
-            }
-            (None, pop) => {
-                if !s.dsp_ready || self.dsp_failed {
-                    return;
+                Pop::Lost => {
+                    // repeat the last 10 ms, fading out over three losses
+                    s.plc_run += 1;
+                    if s.plc_run <= 3 {
+                        s.rx_bands.nb = s.plc_last;
+                        scale(&mut s.rx_bands.nb, 4096 >> s.plc_run);
+                    }
                 }
-                let lost = pop == Pop::Lost;
-                let r = match s.codec {
-                    PayloadCodec::G722 => {
-                        let mut wb = [0i16; WB];
-                        let r = if lost {
-                            self.dsp.decode_lost(id, &mut wb)
-                        } else {
-                            self.dsp.decode(id, &unit[..80], &mut wb)
-                        };
-                        r.and_then(|_| self.dsp.wb_to_bands(id, &wb, &mut s.rx_bands))
+                Pop::Idle | Pop::Continued => s.plc_run = 0,
+            }
+            return;
+        }
+        if !s.dsp_ready || self.dsp_failed {
+            return;
+        }
+        let r = match pop {
+            Pop::Idle => {
+                s.rx_next = s.rx_ticks;
+                return;
+            }
+            Pop::Frame(n) => self.decode_frame(id, s, Some(&unit[..n])),
+            // A lost unit within a frame plays the rest of the frame that
+            // was decoded or concealed.
+            Pop::Lost if s.rx_next == s.rx_ticks => self.decode_frame(id, s, None),
+            Pop::Lost | Pop::Continued => Ok(()),
+        };
+        if let Err(e) = r {
+            s.rx_next = s.rx_ticks;
+            self.dsp_error(e);
+            return;
+        }
+        if s.rx_next == s.rx_ticks {
+            return;
+        }
+        let k = s.rx_next;
+        s.rx_next += 1;
+        if s.codec.wide() {
+            let mut wb = [0i16; WB];
+            wb.copy_from_slice(&s.rx_pcm[k * WB..(k + 1) * WB]);
+            if let Err(e) = self.dsp.wb_to_bands(id, &wb, &mut s.rx_bands) {
+                s.rx_bands.clear();
+                self.dsp_error(e);
+            }
+        } else {
+            s.rx_bands
+                .nb
+                .copy_from_slice(&s.rx_pcm[k * NB..(k + 1) * NB]);
+        }
+    }
+
+    /// Decodes a frame, or conceals a lost one, into `s.rx_pcm`.
+    fn decode_frame(&mut self, id: usize, s: &mut Stream, frame: Option<&[u8]>) -> DspResult<()> {
+        let per_tick = if s.codec.wide() { WB } else { NB };
+        let n = s.codec.frame_ticks() * per_tick;
+        s.rx_ticks = 0;
+        s.rx_next = 0;
+        if s.codec == PayloadCodec::G726_32 {
+            // two 5 ms frames of 20 bytes
+            for half in 0..2 {
+                let out = &mut s.rx_pcm[40 * half..40 * half + 40];
+                match frame {
+                    Some(f) if f.len() == 40 => {
+                        self.dsp.decode(id, &f[20 * half..20 * half + 20], out)?
                     }
-                    _ => {
-                        // G.726-32: two 5 ms frames of 20 bytes
-                        let mut r = Ok(0);
-                        for half in 0..2 {
-                            let out = &mut s.rx_bands.nb[40 * half..40 * half + 40];
-                            r = if lost {
-                                self.dsp.decode_lost(id, out)
-                            } else {
-                                self.dsp.decode(id, &unit[20 * half..20 * half + 20], out)
-                            };
-                            if r.is_err() {
-                                break;
-                            }
-                        }
-                        r.map(drop)
-                    }
+                    Some(_) => return Err(opendeskphone_vpm::Error::Invalid),
+                    None => self.dsp.decode_lost(id, out)?,
                 };
-                if let Err(e) = r {
-                    s.rx_bands.clear();
-                    self.dsp_error(e);
-                }
+            }
+        } else {
+            let out = &mut s.rx_pcm[..n];
+            let got = match frame {
+                Some(f) => self.dsp.decode(id, f, out)?,
+                None => self.dsp.decode_lost(id, out)?,
+            };
+            if got < n {
+                out[got..].fill(0);
+            }
+        }
+        s.rx_ticks = n / per_tick;
+        Ok(())
+    }
+
+    /// The tick's PCM for the frame being encoded; the frame's bytes in
+    /// `s.tx` once the frame is whole.
+    fn encode_frame(&mut self, id: usize, s: &mut Stream) -> Encoded {
+        let off = rtp::RTP_HEADER + s.tx_len;
+        let bytes = s.codec.frame_bytes();
+        if let Some(law) = s.law {
+            law.encode(&self.scratch.nb, &mut s.tx[off..off + bytes]);
+            return Encoded::Frame(bytes);
+        }
+        if !s.dsp_ready || self.dsp_failed {
+            return Encoded::Failed;
+        }
+        let k = s.tx_pcm_ticks;
+        if s.codec.wide() {
+            let mut wb = [0i16; WB];
+            if let Err(e) = self.dsp.bands_to_wb(id, &self.scratch, &mut wb) {
+                self.dsp_error(e);
+                return Encoded::Failed;
+            }
+            s.tx_pcm[k * WB..(k + 1) * WB].copy_from_slice(&wb);
+        } else {
+            s.tx_pcm[k * NB..(k + 1) * NB].copy_from_slice(&self.scratch.nb);
+        }
+        s.tx_pcm_ticks += 1;
+        let ticks = s.codec.frame_ticks();
+        if s.tx_pcm_ticks < ticks {
+            return Encoded::Pending;
+        }
+        s.tx_pcm_ticks = 0;
+        let pcm = &s.tx_pcm[..ticks * if s.codec.wide() { WB } else { NB }];
+        let out = &mut s.tx[off..off + bytes];
+        let r = if s.codec == PayloadCodec::G726_32 {
+            self.dsp
+                .encode(id, &pcm[..40], &mut out[..20])
+                .and_then(|_| self.dsp.encode(id, &pcm[40..], &mut out[20..]))
+                .map(|_| bytes)
+        } else {
+            self.dsp.encode(id, pcm, out)
+        };
+        match r {
+            Ok(n) => Encoded::Frame(n.min(bytes)),
+            Err(e) => {
+                self.dsp_error(e);
+                Encoded::Failed
             }
         }
     }
 
     /// Encodes `self.scratch` (10 ms for this stream) and sends a packet
-    /// when one is full.
+    /// at each packet time, or sooner after G.729's last frame before a
+    /// silence.
     fn encode_tick(&mut self, id: usize, s: &mut Stream) {
+        let tick_ts = s.ts;
         s.ts = s.ts.wrapping_add(TS_PER_TICK);
         if !s.send {
             return;
@@ -1351,48 +1525,40 @@ impl EngineCore {
                 s.dtmf_gap = 5;
             }
         }
-        let ub = s.codec.unit_bytes();
-        let off = rtp::RTP_HEADER + s.tx_units * ub;
-        let out = &mut s.tx[off..off + ub];
-        match s.law {
-            Some(law) => law.encode(&self.scratch.nb, out),
-            None if s.dsp_ready && !self.dsp_failed => {
-                let r = match s.codec {
-                    PayloadCodec::G722 => {
-                        let mut wb = [0i16; WB];
-                        self.dsp
-                            .bands_to_wb(id, &self.scratch, &mut wb)
-                            .and_then(|()| self.dsp.encode(id, &wb, out))
+        let ticks = s.codec.frame_ticks();
+        let frame_ts = tick_ts.wrapping_sub((ticks as u32 - 1) * TS_PER_TICK);
+        let mut silence = false;
+        match self.encode_frame(id, s) {
+            Encoded::Pending => {}
+            // nothing sensible to send
+            Encoded::Failed => s.tx_len = 0,
+            Encoded::Frame(n) => {
+                // G.729 Annex B: a SID frame ends a talkspurt, and no frame
+                // follows it in the silence
+                silence = n != s.codec.frame_bytes();
+                if n > 0 && (!silence || s.annexb) {
+                    if s.tx_len == 0 {
+                        s.tx_ts = frame_ts;
                     }
-                    _ => self
-                        .dsp
-                        .encode(id, &self.scratch.nb[..40], &mut out[..20])
-                        .and_then(|_| self.dsp.encode(id, &self.scratch.nb[40..], &mut out[20..])),
-                };
-                if let Err(e) = r {
-                    self.dsp_error(e);
-                    // nothing sensible to send
-                    s.tx_units = 0;
-                    return;
+                    s.tx_len += n;
                 }
             }
-            None => {
-                s.tx_units = 0;
-                return;
-            }
         }
-        s.tx_units += 1;
-        if s.tx_units < s.units_per_packet {
+        s.pkt_ticks += 1;
+        if s.pkt_ticks < s.ticks_per_packet {
+            if silence && s.tx_len > 0 {
+                Self::send_audio(s);
+            }
+            s.marker |= silence;
             return;
         }
-        let payload_len = s.tx_units * ub;
-        s.tx_units = 0;
-        let interval = (s.units_per_packet as u32) * TS_PER_TICK;
+        s.pkt_ticks = 0;
+        let interval = (s.ticks_per_packet as u32) * TS_PER_TICK;
 
         // a digit to send as events?
         if s.dtmf_tx.is_none() && s.inband.is_none() {
             if s.dtmf_gap > 0 {
-                s.dtmf_gap = s.dtmf_gap.saturating_sub(s.units_per_packet as u32);
+                s.dtmf_gap = s.dtmf_gap.saturating_sub(s.ticks_per_packet as u32);
             } else if let Some((key, ms, mode)) = s.dtmf_queue.pop_front() {
                 if s.dtmf_pt.is_some() && mode == DtmfMode::Auto {
                     s.dtmf_tx = DtmfSender::new(key, s.ts.wrapping_sub(interval), ms);
@@ -1415,6 +1581,7 @@ impl EngineCore {
                     rtp::write_header(&mut pkt, &h);
                     pkt[rtp::RTP_HEADER..rtp::RTP_HEADER + 4].copy_from_slice(&ev.payload);
                     Self::send_packet(s, &mut pkt, rtp::RTP_HEADER + 4);
+                    s.tx_len = 0;
                     return;
                 }
                 None => {
@@ -1423,17 +1590,25 @@ impl EngineCore {
                 }
             }
         }
+        if s.tx_len > 0 {
+            Self::send_audio(s);
+        }
+        s.marker |= silence;
+    }
 
+    /// Sends the payload in `s.tx`.
+    fn send_audio(s: &mut Stream) {
         let h = RtpHeader {
             marker: std::mem::take(&mut s.marker),
             pt: s.payload_type,
             seq: s.seq,
-            ts: s.ts.wrapping_sub(interval),
+            ts: s.tx_ts,
             ssrc: s.ssrc,
         };
+        let len = rtp::RTP_HEADER + std::mem::take(&mut s.tx_len);
         let mut tx = s.tx;
         rtp::write_header(&mut tx, &h);
-        Self::send_packet(s, &mut tx, rtp::RTP_HEADER + payload_len);
+        Self::send_packet(s, &mut tx, len);
     }
 
     fn send_packet(s: &mut Stream, buf: &mut [u8], len: usize) {

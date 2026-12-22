@@ -524,3 +524,95 @@ fn a_48_khz_tick_orders_its_jobs() {
         ]
     );
 }
+
+fn pve_jobs(log: &[Frame]) -> Vec<(u16, [u16; 6])> {
+    log.iter()
+        .filter(|f| f.client == 1)
+        .map(|f| (f.channel, f.words[1..7].try_into().unwrap()))
+        .collect()
+}
+
+#[test]
+fn vocoders_have_channels_of_their_own() {
+    let mut d = dsp();
+    d.codec_open(1, Codec::G729).unwrap();
+    d.codec_open(2, Codec::Ilbc30).unwrap();
+    // instance, codec, operation, arg1, arg2, body bytes
+    assert_eq!(
+        pve_jobs(&take_log(&mut d)),
+        [
+            (7, [7, 2, 0, 1, 6, 6]),
+            (8, [8, 2, 3, 1, 6, 6]),
+            (15, [15, 0x0d, 0, 1, 0x0f, 6]),
+            (16, [16, 0x0d, 3, 1, 0x0f, 6]),
+        ]
+    );
+
+    let mut coded = [0u8; 80];
+    assert_eq!(d.encode(1, &[0; 80], &mut coded), Ok(10));
+    assert_eq!(d.encode(2, &[0; 240], &mut coded), Ok(50));
+    let mut pcm = [0i16; 240];
+    assert_eq!(d.decode(1, &[0; 10], &mut pcm), Ok(80));
+    assert_eq!(d.decode(1, &[1, 2], &mut pcm), Ok(80));
+    assert_eq!(d.decode(2, &[0; 50], &mut pcm), Ok(240));
+    let jobs = pve_jobs(&take_log(&mut d));
+    assert_eq!(
+        jobs,
+        [
+            (7, [7, 2, 2, 0, 0, 160]),
+            (15, [15, 0x0d, 2, 0, 0, 480]),
+            (8, [8, 2, 5, 0x100, 1, 10]),
+            (8, [8, 2, 5, 0x200, 1, 2]),
+            (16, [16, 0x0d, 5, 0x100, 1, 50]),
+        ]
+    );
+    // a frame of the wrong size stays on the ARM
+    assert_eq!(d.decode(2, &[0; 38], &mut pcm), Err(Error::Invalid));
+}
+
+#[test]
+fn lost_frames_conceal_as_stock_does() {
+    // a decoder whose every sample is loud
+    let mut t = MockTransport::with_handler(Family::Polycom, |req, reply| {
+        let r = MockTransport::default_answer(Family::Polycom, req, reply)?;
+        if req.client == 1 && req.opcode == 5 {
+            for b in reply[..r.len].as_chunks_mut::<2>().0 {
+                *b = 0x4000i16.to_le_bytes();
+            }
+        }
+        Ok(r)
+    });
+    t.log = Some(Vec::new());
+    let mut d = dsp_on(t, Model::Vvx400);
+    d.codec_open(0, Codec::G729).unwrap();
+    d.codec_open(1, Codec::Ilbc20).unwrap();
+    take_log(&mut d);
+    let mut pcm = [0i16; 160];
+    // in a silence, the last SID frame again
+    d.decode(0, &[1, 2], &mut pcm).unwrap();
+    take_log(&mut d);
+    d.decode_lost(0, &mut pcm).unwrap();
+    let log = take_log(&mut d);
+    assert_eq!(pve_jobs(&log), [(6, [6, 2, 5, 0x200, 1, 2])]);
+    assert_eq!(log[0].words[7], 0x0102);
+    // in speech, the decoder's concealment, faded out to silence
+    d.decode(0, &[0; 10], &mut pcm).unwrap();
+    take_log(&mut d);
+    let mut peaks = Vec::new();
+    for _ in 0..9 {
+        assert_eq!(d.decode_lost(0, &mut pcm[..80]), Ok(80));
+        peaks.push(pcm[..80].iter().map(|s| s.unsigned_abs()).max().unwrap());
+    }
+    assert!(
+        pve_jobs(&take_log(&mut d))
+            .iter()
+            .all(|j| *j == (6, [6, 2, 5, 0x100, 1, 0]))
+    );
+    assert!(peaks[0] > 0x3800 && peaks[..8].windows(2).all(|w| w[1] < w[0]));
+    assert_eq!(peaks[8], 0);
+    // a lost iLBC frame is silence, without a job
+    pcm.fill(1);
+    assert_eq!(d.decode_lost(1, &mut pcm), Ok(160));
+    assert_eq!(pcm, [0; 160]);
+    assert!(pve_jobs(&take_log(&mut d)).is_empty());
+}

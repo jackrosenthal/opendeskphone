@@ -643,7 +643,7 @@ impl Config {
             layers,
             generation,
             model,
-            g729_authorized,
+            g729_authorized: g729_authorized || model.family() == opendeskphone_state::Family::Vvx,
         }
     }
 
@@ -1111,7 +1111,7 @@ impl Config {
     }
 
     /// Enabled codecs, highest priority first.  G.729 is left out unless
-    /// the phone is licensed for it.
+    /// the phone is licensed for it or is a VVX.
     pub fn enabled_codecs(&self) -> Vec<Codec> {
         self.codecs()
             .into_iter()

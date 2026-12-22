@@ -394,6 +394,7 @@ impl Service {
             srtp: None,
             send: false,
             recv: true,
+            annexb: false,
         };
         if let Err(e) = self.audio.start(call, &stream) {
             self.audio.close(call);
@@ -484,6 +485,7 @@ impl Service {
             srtp: None,
             send: true,
             recv: false,
+            annexb: false,
         };
         if let Err(e) = self.audio.start(call, &stream) {
             self.audio.close(call);

@@ -6,7 +6,7 @@
 //! the acoustic path), but not stock's numbers, which come from the order in
 //! which its host code opens channels.
 
-use crate::Family;
+use crate::{Codec, Family};
 
 /// Voice streams the vendor opens.
 pub const NUM_STREAMS: usize = 3;
@@ -39,6 +39,21 @@ impl ChannelMap {
             Family::Old => (2 * s, 2 * s + 1),
             Family::Polycom => (s, s),
         }
+    }
+
+    /// The Polycom family's (encode channel, decode channel) of voice
+    /// stream 0..3's `codec`.  As in stock, each encoder and decoder has a
+    /// channel of its own; a job's instance is its channel.  The G.722
+    /// decoder's is [`Self::pve`].
+    pub fn polycom_codec(&self, stream: usize, codec: Codec) -> (u16, u16) {
+        let s = stream as u16;
+        let first = match codec {
+            Codec::G722 => return self.pve(stream),
+            Codec::G729 => 5,
+            Codec::Ilbc20 | Codec::Ilbc30 => 11,
+            _ => 17,
+        };
+        (first + 2 * s, first + 2 * s + 1)
     }
 
     /// The Polycom family's acoustic path (the RP client), which holds the

@@ -51,12 +51,15 @@ struct SipMedia {
     ringtone: Arc<Mutex<String>>,
 }
 
-fn payload_codec(c: Codec) -> Option<PayloadCodec> {
+fn payload_codec(c: Codec, ilbc_30ms: bool) -> Option<PayloadCodec> {
     Some(match c {
         Codec::Pcmu => PayloadCodec::Pcmu,
         Codec::Pcma => PayloadCodec::Pcma,
         Codec::G722 => PayloadCodec::G722,
         Codec::G726_32 => PayloadCodec::G726_32,
+        Codec::G729 => PayloadCodec::G729,
+        Codec::Ilbc if ilbc_30ms => PayloadCodec::Ilbc30,
+        Codec::Ilbc => PayloadCodec::Ilbc20,
         _ => return None,
     })
 }
@@ -67,6 +70,8 @@ fn state_codec(c: PayloadCodec) -> Codec {
         PayloadCodec::Pcma => Codec::Pcma,
         PayloadCodec::G722 => Codec::G722,
         PayloadCodec::G726_32 => Codec::G726_32,
+        PayloadCodec::G729 => Codec::G729,
+        PayloadCodec::Ilbc20 | PayloadCodec::Ilbc30 => Codec::Ilbc,
     }
 }
 
@@ -79,8 +84,11 @@ fn master_key(k: &[u8; 30]) -> MasterKey {
 }
 
 impl MediaControl for SipMedia {
+    /// iLBC runs in both of its frame sizes or not at all.
     fn codecs(&self) -> Vec<Codec> {
-        self.audio.codecs().into_iter().map(state_codec).collect()
+        let mut codecs: Vec<Codec> = self.audio.codecs().into_iter().map(state_codec).collect();
+        codecs.dedup();
+        codecs
     }
 
     fn open(&self, call: CallId) -> Result<u16, String> {
@@ -88,7 +96,7 @@ impl MediaControl for SipMedia {
     }
 
     fn start(&self, call: CallId, p: &Media) -> Result<(), String> {
-        let codec = payload_codec(p.codec)
+        let codec = payload_codec(p.codec, p.ilbc_30ms)
             .ok_or_else(|| format!("codec {:?} cannot run on this phone", p.codec))?;
         let srtp = p.srtp.as_ref().map(|s| SrtpConfig {
             suite: match s.suite {
@@ -113,6 +121,7 @@ impl MediaControl for SipMedia {
                 srtp,
                 send: p.send,
                 recv: p.recv,
+                annexb: p.annexb,
             },
         )
     }

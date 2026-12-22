@@ -33,8 +33,12 @@
 //! the jobs try the open again about once a second.
 //!
 //! Codecs: G.722, encoded on the ARM, and decoded by the DSP where the
-//! image decodes G.722 and on the ARM elsewhere, as stock does.  The engine
-//! runs G.711 itself.
+//! image decodes G.722 and on the ARM elsewhere, as stock does; G.729 with
+//! Annex B and iLBC on the DSP's vocoder client, each encoder and decoder
+//! on a channel of its own.  As stock does, a lost G.729 frame repeats the
+//! last SID frame in a silence and otherwise is the decoder's concealment,
+//! faded out over eight frames, and a lost iLBC frame is silence.  The
+//! engine runs G.711 itself.
 
 use std::time::{Duration, Instant};
 
@@ -44,7 +48,7 @@ use opendeskphone_state::{VvxPaths, VvxVoice};
 use opendeskphone_vpm::startup::{self, Resamplers};
 use opendeskphone_vpm::transport::Transport;
 use opendeskphone_vpm::vpm::{polycom, rp, rsmpl};
-use opendeskphone_vpm::{ChannelMap, Codec, Error, Family, Vpm, codec::swap_pairs};
+use opendeskphone_vpm::{ChannelMap, Codec, CodecParams, Error, Family, Vpm, codec::swap_pairs};
 
 use crate::bands::{BandFrame, Combine2, SWB, Split2, WB};
 use crate::device::{AudioPath, Dsp, DspResult};
@@ -179,12 +183,34 @@ impl DcBlocker {
     }
 }
 
-/// A stream slot's G.722 coder.
-struct G722 {
-    encoder: G722Encoder,
-    /// Where the image does not decode G.722.
-    decoder: Option<G722Decoder>,
+/// A stream slot's coder, boxed in its slot.
+#[allow(clippy::large_enum_variant)]
+enum Coder {
+    G722 {
+        encoder: G722Encoder,
+        /// Where the image does not decode G.722.
+        decoder: Option<G722Decoder>,
+    },
+    /// A codec of the vocoder client.
+    Dsp {
+        params: CodecParams,
+        enc: u16,
+        dec: u16,
+        /// G.729's last SID frame, while in a silence.
+        sid: Option<[u8; 2]>,
+        /// G.729 frames lost in a row.
+        lost: u16,
+    },
 }
+
+/// The most bytes of a vocoder frame.
+const MAX_CODED: usize = 80;
+/// G.729 SID frames have 2 bytes.
+const SID_BYTES: usize = 2;
+/// Lost G.729 frames that fade to silence, by this much of full scale
+/// (Q15) each.
+const G729_FADE_FRAMES: u16 = 8;
+const G729_FADE_STEP: i32 = 0x1000;
 
 pub struct VvxDsp<T: Transport> {
     vpm: Vpm<T>,
@@ -212,7 +238,7 @@ pub struct VvxDsp<T: Transport> {
     next: usize,
     stream_split: [Split2; SLOTS],
     stream_combine: [Combine2; SLOTS],
-    coders: [Option<Box<G722>>; SLOTS],
+    coders: [Option<Box<Coder>>; SLOTS],
     /// The last statistics, not decoded.
     pub last_stats: [u8; rp::STATS_BYTES],
 }
@@ -519,14 +545,28 @@ impl<T: Transport + Send> Dsp for VvxDsp<T> {
         let slot = Self::slot(slot)?;
         self.coders[slot] = None;
         let p = codec.params(Family::Polycom)?;
+        self.stream_split[slot].reset();
+        self.stream_combine[slot].reset();
+        if codec != Codec::G722 {
+            let arg2 = polycom::init_arg2(p.number).ok_or(Error::Unsupported("no init"))?;
+            let (enc, dec) = self.map.polycom_codec(slot, codec);
+            self.vpm.polycom_enc_init(enc, enc, p.number, arg2)?;
+            self.vpm.polycom_dec_init(dec, dec, p.number, arg2)?;
+            self.coders[slot] = Some(Box::new(Coder::Dsp {
+                params: p,
+                enc,
+                dec,
+                sid: None,
+                lost: 0,
+            }));
+            return Ok(());
+        }
         if self.voice.dsp_g722_decode {
             let (_, dec) = self.map.pve(slot);
             self.vpm
                 .polycom_dec_init(dec, slot as u16, p.number, polycom::G722_INIT_ARG2)?;
         }
-        self.stream_split[slot].reset();
-        self.stream_combine[slot].reset();
-        self.coders[slot] = Some(Box::new(G722 {
+        self.coders[slot] = Some(Box::new(Coder::G722 {
             encoder: G722Encoder::new(),
             decoder: (!self.voice.dsp_g722_decode).then(G722Decoder::new),
         }));
@@ -535,52 +575,195 @@ impl<T: Transport + Send> Dsp for VvxDsp<T> {
 
     fn encode(&mut self, slot: usize, pcm: &[i16], out: &mut [u8]) -> DspResult<usize> {
         let coder = self.coders[Self::slot(slot)?]
-            .as_mut()
+            .as_deref_mut()
             .ok_or(Error::Invalid)?;
-        if pcm.len() != WB || out.len() < G722_BYTES {
-            return Err(Error::Invalid);
-        }
-        match coder.encoder.encode_into(pcm, &mut out[..G722_BYTES]) {
-            Ok(G722_BYTES) => Ok(G722_BYTES),
-            _ => Err(Error::Invalid),
+        match coder {
+            Coder::G722 { encoder, .. } => {
+                if pcm.len() != WB || out.len() < G722_BYTES {
+                    return Err(Error::Invalid);
+                }
+                match encoder.encode_into(pcm, &mut out[..G722_BYTES]) {
+                    Ok(G722_BYTES) => Ok(G722_BYTES),
+                    _ => Err(Error::Invalid),
+                }
+            }
+            Coder::Dsp { params, enc, .. } => {
+                let (p, ch) = (*params, *enc);
+                if pcm.len() != p.frame_samples || out.len() < p.frame_bytes {
+                    return Err(Error::Invalid);
+                }
+                let mut body = [0u8; 2 * MAX_FRAME];
+                for (b, s) in body.as_chunks_mut::<2>().0.iter_mut().zip(pcm) {
+                    *b = s.to_le_bytes();
+                }
+                let mut coded = [0u8; MAX_CODED];
+                let n = self.vpm.polycom_encode(
+                    ch,
+                    ch,
+                    p.number,
+                    &body[..2 * pcm.len()],
+                    &mut coded,
+                )?;
+                let g729 = p.number == polycom::G729;
+                if n != p.frame_bytes && !(g729 && (n == 0 || n == SID_BYTES)) {
+                    return Err(Error::ShortReply {
+                        want: p.frame_bytes,
+                        got: n,
+                        client: opendeskphone_vpm::abi::CLIENT_PVE,
+                        channel: ch,
+                        opcode: opendeskphone_vpm::vpm::pve::ENCODE,
+                    });
+                }
+                swap_pairs(&mut coded[..n]);
+                out[..n].copy_from_slice(&coded[..n]);
+                Ok(n)
+            }
         }
     }
 
     fn decode(&mut self, slot: usize, frame: &[u8], pcm: &mut [i16]) -> DspResult<usize> {
         let slot = Self::slot(slot)?;
-        let coder = self.coders[slot].as_mut().ok_or(Error::Invalid)?;
-        if frame.len() != G722_BYTES || pcm.len() < WB {
-            return Err(Error::Invalid);
-        }
-        if let Some(decoder) = &mut coder.decoder {
-            return match decoder.decode_into(frame, &mut pcm[..WB]) {
-                Ok(WB) => Ok(WB),
-                _ => Err(Error::Invalid),
-            };
-        }
-        let mut swapped = [0u8; G722_BYTES];
-        swapped.copy_from_slice(frame);
-        swap_pairs(&mut swapped);
-        self.decode_frame(slot, Some(&swapped), pcm)
+        let coder = self.coders[slot].as_deref_mut().ok_or(Error::Invalid)?;
+        let (p, ch) = match coder {
+            Coder::G722 { decoder, .. } => {
+                if frame.len() != G722_BYTES || pcm.len() < WB {
+                    return Err(Error::Invalid);
+                }
+                if let Some(decoder) = decoder {
+                    return match decoder.decode_into(frame, &mut pcm[..WB]) {
+                        Ok(WB) => Ok(WB),
+                        _ => Err(Error::Invalid),
+                    };
+                }
+                let mut swapped = [0u8; G722_BYTES];
+                swapped.copy_from_slice(frame);
+                swap_pairs(&mut swapped);
+                return self.decode_frame(slot, Some(&swapped), pcm);
+            }
+            Coder::Dsp {
+                params,
+                dec,
+                sid,
+                lost,
+                ..
+            } => {
+                let g729 = params.number == polycom::G729;
+                let is_sid = g729 && frame.len() == SID_BYTES;
+                if (frame.len() != params.frame_bytes && !is_sid)
+                    || pcm.len() < params.frame_samples
+                {
+                    return Err(Error::Invalid);
+                }
+                *sid = is_sid.then(|| [frame[0], frame[1]]);
+                *lost = 0;
+                (*params, *dec)
+            }
+        };
+        let mut coded = [0u8; MAX_CODED];
+        let coded = &mut coded[..frame.len()];
+        coded.copy_from_slice(frame);
+        swap_pairs(coded);
+        let kind = if coded.len() == SID_BYTES {
+            polycom::FRAME_SID
+        } else {
+            polycom::FRAME_GOOD
+        };
+        self.vocoder_decode(p, ch, kind, coded, pcm)
     }
 
     /// A lost frame is the DSP's concealment, as stock asks for it, or
     /// silence where the ARM decodes.
     fn decode_lost(&mut self, slot: usize, pcm: &mut [i16]) -> DspResult<usize> {
         let slot = Self::slot(slot)?;
-        let coder = self.coders[slot].as_ref().ok_or(Error::Invalid)?;
-        if pcm.len() < WB {
-            return Err(Error::Invalid);
+        let coder = self.coders[slot].as_deref_mut().ok_or(Error::Invalid)?;
+        match coder {
+            Coder::G722 { decoder, .. } => {
+                if pcm.len() < WB {
+                    return Err(Error::Invalid);
+                }
+                if decoder.is_some() {
+                    pcm[..WB].fill(0);
+                    return Ok(WB);
+                }
+                self.decode_frame(slot, None, pcm)
+            }
+            Coder::Dsp {
+                params,
+                dec,
+                sid,
+                lost,
+                ..
+            } => {
+                let (p, ch) = (*params, *dec);
+                if pcm.len() < p.frame_samples {
+                    return Err(Error::Invalid);
+                }
+                if p.number != polycom::G729 {
+                    pcm[..p.frame_samples].fill(0);
+                    return Ok(p.frame_samples);
+                }
+                if let Some(sid) = *sid {
+                    let mut coded = sid;
+                    swap_pairs(&mut coded);
+                    return self.vocoder_decode(p, ch, polycom::FRAME_SID, &coded, pcm);
+                }
+                let run = *lost;
+                *lost = run.saturating_add(1);
+                let n = self.vocoder_decode(p, ch, polycom::FRAME_GOOD, &[], pcm)?;
+                fade(&mut pcm[..n], run);
+                Ok(n)
+            }
         }
-        if coder.decoder.is_some() {
-            pcm[..WB].fill(0);
-            return Ok(WB);
-        }
-        self.decode_frame(slot, None, pcm)
+    }
+}
+
+/// Stock's fade of the `run`th lost G.729 frame in a row: a ramp down by
+/// one step of full scale across the frame, silence from the eighth on.
+fn fade(pcm: &mut [i16], run: u16) {
+    if run >= G729_FADE_FRAMES {
+        pcm.fill(0);
+        return;
+    }
+    let from = 0x7fff - G729_FADE_STEP * i32::from(run);
+    let to = (from - G729_FADE_STEP).max(0);
+    let n = pcm.len() as i32;
+    for (i, s) in pcm.iter_mut().enumerate() {
+        let gain = from + (to - from) * i as i32 / n;
+        *s = ((i32::from(*s) * gain) >> 15) as i16;
     }
 }
 
 impl<T: Transport + Send> VvxDsp<T> {
+    /// A vocoder decode of `coded`, in the DSP's word order, into a frame
+    /// of PCM.
+    fn vocoder_decode(
+        &mut self,
+        p: CodecParams,
+        ch: u16,
+        kind: u16,
+        coded: &[u8],
+        pcm: &mut [i16],
+    ) -> DspResult<usize> {
+        let mut out = [0u8; 2 * MAX_FRAME];
+        let want = 2 * p.frame_samples;
+        let n = self
+            .vpm
+            .polycom_decode_as(ch, ch, p.number, kind, coded, &mut out[..want])?;
+        if n != want {
+            return Err(Error::ShortReply {
+                want,
+                got: n,
+                client: opendeskphone_vpm::abi::CLIENT_PVE,
+                channel: ch,
+                opcode: opendeskphone_vpm::vpm::pve::DECODE,
+            });
+        }
+        for (s, b) in pcm.iter_mut().zip(out[..want].as_chunks::<2>().0) {
+            *s = i16::from_le_bytes(*b);
+        }
+        Ok(p.frame_samples)
+    }
+
     fn decode_frame(
         &mut self,
         slot: usize,

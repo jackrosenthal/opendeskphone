@@ -6,7 +6,8 @@
 //! codec the DSP image contains needs an init body that was never captured,
 //! so asking for it fails cleanly and call setup can leave it out of an
 //! offer.  G.711 and linear PCM are not DSP jobs at all (the stock firmware
-//! codes them on the ARM as well).
+//! codes them on the ARM as well).  The Polycom family's codecs are those
+//! that stock's `polyapp` runs on client 1.
 
 use crate::{Error, Family, Result};
 
@@ -42,8 +43,8 @@ pub struct CodecParams {
     pub frame_samples: usize,
     /// Encoded bytes per job.
     pub frame_bytes: usize,
-    /// Jobs per 10 ms tick.
-    pub frames_per_tick: usize,
+    /// Duration of a job's frame.
+    pub frame_ms: u32,
     pub enc_cfg: [u16; 3],
     pub dec_cfg: [u16; 2],
 }
@@ -81,27 +82,38 @@ impl Codec {
     /// captured.
     pub fn params(self, family: Family) -> Result<CodecParams> {
         match self {
-            // Encoded on the ARM, and decoded by the images that decode
-            // G.722 or else on the ARM, as stock does.  The DSP's init body
-            // is `vpm::polycom::INIT` for either init, so the two
-            // configurations stay zero.
-            Codec::G722 if family == Family::Polycom => Ok(CodecParams {
-                number: crate::vpm::polycom::G722,
-                pcm_rate: 16_000,
-                frame_samples: 160,
-                frame_bytes: 80,
-                frames_per_tick: 1,
-                enc_cfg: [0; 3],
-                dec_cfg: [0; 2],
-            }),
-            _ if family == Family::Polycom => Err(Error::Unsupported("not run on this family")),
+            // The DSP's init body is `vpm::polycom::INIT` for every init, so
+            // the configurations stay zero.
+            _ if family == Family::Polycom => {
+                use crate::vpm::polycom;
+                let (number, pcm_rate, frame_samples, frame_bytes, frame_ms) = match self {
+                    // Encoded on the ARM, and decoded by the images that
+                    // decode G.722 or else on the ARM, as stock does.
+                    Codec::G722 => (polycom::G722, 16_000, 160, 80, 10),
+                    // Annex B: an encode may give a 2-byte SID frame or
+                    // no frame.
+                    Codec::G729 => (polycom::G729, 8_000, 80, 10, 10),
+                    Codec::Ilbc20 => (polycom::ILBC_20, 8_000, 160, 38, 20),
+                    Codec::Ilbc30 => (polycom::ILBC_30, 8_000, 240, 50, 30),
+                    _ => return Err(Error::Unsupported("not run on this family")),
+                };
+                Ok(CodecParams {
+                    number,
+                    pcm_rate,
+                    frame_samples,
+                    frame_bytes,
+                    frame_ms,
+                    enc_cfg: [0; 3],
+                    dec_cfg: [0; 2],
+                })
+            }
             // 10 ms frames: 160 samples of 16 kHz PCM against 80 bytes.
             Codec::G722 => Ok(CodecParams {
                 number: if family == Family::New { 46 } else { 40 },
                 pcm_rate: 16_000,
                 frame_samples: 160,
                 frame_bytes: 80,
-                frames_per_tick: 1,
+                frame_ms: 10,
                 enc_cfg: [0x0000, 0x0000, 0x0001],
                 dec_cfg: [0x0000, 0x0001],
             }),
@@ -112,7 +124,7 @@ impl Codec {
                 pcm_rate: 8_000,
                 frame_samples: 40,
                 frame_bytes: 20,
-                frames_per_tick: 2,
+                frame_ms: 5,
                 enc_cfg: [0x0002, 0x0000, 0x0001],
                 dec_cfg: [0x0000, 0x0001],
             }),
@@ -158,6 +170,8 @@ mod tests {
         }
         assert_eq!(Codec::G722.params(Family::New).unwrap().number, 46);
         assert_eq!(Codec::G722.params(Family::Old).unwrap().number, 40);
+        let ok: Vec<_> = Codec::supported(Family::Polycom).collect();
+        assert_eq!(ok, [Codec::G722, Codec::G729, Codec::Ilbc20, Codec::Ilbc30]);
     }
 
     #[test]

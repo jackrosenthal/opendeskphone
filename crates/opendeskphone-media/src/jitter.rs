@@ -3,8 +3,10 @@
 //!
 //! Audio is held in units of 10 ms (80 RTP timestamp units for every codec
 //! handled here), each `unit_bytes` of payload: a packet is cut into its
-//! units on arrival, and the audio thread takes one unit per tick.  Nothing
-//! is allocated after construction.
+//! units on arrival, and the audio thread takes one unit per tick.  A frame
+//! longer than 10 ms is held whole in the unit of its first 10 ms, and the
+//! units of the rest of it hold only that they were received.  Nothing is
+//! allocated after construction.
 
 /// Largest unit: 10 ms of G.711 or G.722.
 pub const UNIT_MAX: usize = 80;
@@ -17,8 +19,10 @@ const PAUSE_AFTER: u32 = 25;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pop {
-    /// A unit was written to the output.
-    Frame,
+    /// A unit of this many bytes was written to the output.
+    Frame(usize),
+    /// The unit due now is a later 10 ms of a frame popped before.
+    Continued,
     /// The unit due now did not arrive.
     Lost,
     /// Nothing is due: no stream yet, still filling, or the sender paused.
@@ -49,6 +53,8 @@ enum State {
 pub struct JitterBuffer {
     unit_bytes: usize,
     used: [bool; SLOTS],
+    /// Bytes held in each slot; 0 in the later units of a frame.
+    len: [u16; SLOTS],
     data: [[u8; UNIT_MAX]; SLOTS],
     /// Slot of the unit due next, and that unit's timestamp.
     base: usize,
@@ -79,6 +85,7 @@ impl JitterBuffer {
         Self {
             unit_bytes: unit_bytes.clamp(1, UNIT_MAX),
             used: [false; SLOTS],
+            len: [0; SLOTS],
             data: [[0; UNIT_MAX]; SLOTS],
             base: 0,
             play_ts: 0,
@@ -140,11 +147,18 @@ impl JitterBuffer {
         self.stall_counted = 0;
     }
 
-    /// Stores a packet's payload.  `marker` or a new source restarts the
-    /// buffer when the timestamp does not continue the old stream.
+    /// Stores a packet's payload, cut into units of `unit_bytes`.  A
+    /// timestamp that does not continue the stream restarts the buffer.
     pub fn insert(&mut self, ts: u32, payload: &[u8]) {
-        let units = payload.len() / self.unit_bytes;
-        if units == 0 {
+        for (k, unit) in payload.chunks_exact(self.unit_bytes).enumerate() {
+            self.insert_frame(ts.wrapping_add(k as u32 * TS_PER_UNIT), unit, 1);
+        }
+    }
+
+    /// Stores one frame of `units` 10 ms units, of at most [`UNIT_MAX`]
+    /// bytes, that starts at `ts`.
+    pub fn insert_frame(&mut self, ts: u32, frame: &[u8], units: usize) {
+        if frame.is_empty() || frame.len() > UNIT_MAX || units == 0 {
             return;
         }
         if self.state == State::Empty {
@@ -161,19 +175,24 @@ impl JitterBuffer {
             self.restart(ts);
         }
         let first = (ts.wrapping_sub(self.play_ts) as i32) / TS_PER_UNIT as i32;
-        for (k, unit) in payload.chunks_exact(self.unit_bytes).enumerate() {
-            let off = first + k as i32;
-            if off < 0 {
-                self.stats.late += 1;
-                self.window_trouble = true;
-                continue;
-            }
-            if off as usize >= SLOTS {
+        if first < 0 {
+            self.stats.late += 1;
+            self.window_trouble = true;
+            return;
+        }
+        for k in 0..units {
+            let off = first as usize + k;
+            if off >= SLOTS {
                 self.stats.dropped += 1;
-                continue;
+                return;
             }
-            let slot = (self.base + off as usize) % SLOTS;
-            self.data[slot][..self.unit_bytes].copy_from_slice(unit);
+            let slot = (self.base + off) % SLOTS;
+            if k == 0 {
+                self.data[slot][..frame.len()].copy_from_slice(frame);
+                self.len[slot] = frame.len() as u16;
+            } else {
+                self.len[slot] = 0;
+            }
             self.used[slot] = true;
             self.span = self.span.max(off as u32 + 1);
         }
@@ -187,8 +206,8 @@ impl JitterBuffer {
         had
     }
 
-    /// Takes the unit due now; call once per 10 ms.  `out` gets
-    /// `unit_bytes` bytes on [`Pop::Frame`].
+    /// Takes the unit due now; call once per 10 ms.  `out`, at least
+    /// [`UNIT_MAX`] long, gets the unit on [`Pop::Frame`].
     ///
     /// When nothing at all is held at playout time the buffer stalls: it
     /// reports one lost unit and then waits (idle) until the target delay
@@ -231,10 +250,14 @@ impl JitterBuffer {
             } else if self.wanted < self.target {
                 self.target -= 1;
             }
-            // More held than needed through the whole window: skip a unit.
+            // More held than needed through the whole window: skip a unit,
+            // and the rest of its frame.
             if !self.window_trouble && self.window_min_span > self.target && self.span > 1 {
                 self.advance();
                 self.stats.dropped += 1;
+                while self.span > 1 && self.used[self.base] && self.len[self.base] == 0 {
+                    self.advance();
+                }
             }
             self.window_pops = 0;
             self.window_min_span = u32::MAX;
@@ -251,8 +274,12 @@ impl JitterBuffer {
         }
         let slot = self.base;
         if self.advance() {
-            out[..self.unit_bytes].copy_from_slice(&self.data[slot][..self.unit_bytes]);
-            Pop::Frame
+            let n = usize::from(self.len[slot]);
+            if n == 0 {
+                return Pop::Continued;
+            }
+            out[..n].copy_from_slice(&self.data[slot][..n]);
+            Pop::Frame(n)
         } else {
             self.stats.lost += 1;
             self.window_trouble = true;
@@ -282,7 +309,7 @@ mod tests {
             if tick % 2 == 0 {
                 jb.insert(1000 + tick * 80, &pkt(tick as u8));
             }
-            if jb.pop(&mut out) == Pop::Frame {
+            if let Pop::Frame(_) = jb.pop(&mut out) {
                 played.push(out[0]);
             }
         }
@@ -305,9 +332,9 @@ mod tests {
         let mut seq = Vec::new();
         for _ in 0..6 {
             seq.push(match jb.pop(&mut out) {
-                Pop::Frame => i32::from(out[0]),
+                Pop::Frame(_) => i32::from(out[0]),
                 Pop::Lost => -1,
-                Pop::Idle => -2,
+                Pop::Idle | Pop::Continued => -2,
             });
         }
         assert_eq!(seq, [0, 1, 2, 3, -1, 5]);
@@ -328,9 +355,9 @@ mod tests {
         let mut lost = 0;
         for _ in 0..60 {
             match jb.pop(&mut out) {
-                Pop::Frame => frames += 1,
+                Pop::Frame(_) => frames += 1,
                 Pop::Lost => lost += 1,
-                Pop::Idle => {}
+                Pop::Idle | Pop::Continued => {}
             }
         }
         assert_eq!(frames, 6);
@@ -342,7 +369,7 @@ mod tests {
         jb.insert(0x8000_0000 + 160, &[9; 160]);
         let mut got = 0;
         for _ in 0..8 {
-            if jb.pop(&mut out) == Pop::Frame {
+            if let Pop::Frame(_) = jb.pop(&mut out) {
                 assert_eq!(out[0], 9);
                 got += 1;
             }
@@ -386,5 +413,29 @@ mod tests {
             jb.depth()
         );
         assert!(jb.depth() <= start + 1, "depth {}", jb.depth());
+    }
+
+    #[test]
+    fn a_frame_spans_its_units() {
+        let mut jb = JitterBuffer::new(38, 20, 200);
+        let mut out = [0u8; UNIT_MAX];
+        // 20 ms frames of 38 bytes; the third is lost
+        for k in [0u8, 1, 3] {
+            jb.insert_frame(160 * u32::from(k), &[k; 38], 2);
+        }
+        let mut seq = Vec::new();
+        for _ in 0..8 {
+            seq.push(match jb.pop(&mut out) {
+                Pop::Frame(n) => (i32::from(out[0]), n),
+                Pop::Continued => (-3, 0),
+                Pop::Lost => (-1, 0),
+                Pop::Idle => (-2, 0),
+            });
+        }
+        let start = seq.iter().position(|&(v, _)| v == 0).unwrap();
+        assert_eq!(
+            seq[start..start + 6],
+            [(0, 38), (-3, 0), (1, 38), (-3, 0), (-1, 0), (-1, 0)]
+        );
     }
 }

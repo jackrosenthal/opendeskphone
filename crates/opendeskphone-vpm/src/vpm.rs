@@ -147,6 +147,21 @@ pub mod polycom {
     /// which the decoder conceals.  Argument 2 is 1.
     pub const FRAME_GOOD: u16 = 0x100;
     pub const FRAME_LOST: u16 = 0x600;
+    /// Argument 1 of a G.729 decode of a 2-byte SID frame.  A lost G.729
+    /// frame is [`FRAME_GOOD`] without data.
+    pub const FRAME_SID: u16 = 0x200;
+
+    /// Argument 2 of an encoder's and a decoder's init, as stock sends
+    /// them; `None` for a codec stock does not run on client 1.
+    pub const fn init_arg2(codec: u16) -> Option<u16> {
+        match codec {
+            G729 => Some(6),
+            G722 => Some(G722_INIT_ARG2),
+            ILBC_20 => Some(0x0e),
+            ILBC_30 => Some(0x0f),
+            _ => None,
+        }
+    }
 }
 
 /// The Polycom image's acoustic path, client 10 ("RP"): one instance per
@@ -1206,6 +1221,58 @@ impl<T: Transport> Vpm<T> {
         .map(drop)
     }
 
+    /// Operation 0 on an encode channel, as stock initializes an encoder.
+    pub fn polycom_enc_init(
+        &mut self,
+        channel: u16,
+        instance: u16,
+        codec: u16,
+        arg2: u16,
+    ) -> Result<()> {
+        let body = words_to_bytes(&polycom::INIT);
+        self.job(
+            &Call {
+                channel,
+                client: abi::CLIENT_PVE,
+                instance,
+                opcode: pve::ENC_INIT,
+                codec,
+                arg1: 1,
+                arg2,
+                body: &body,
+                ..Call::default()
+            },
+            &mut [],
+        )
+        .map(drop)
+    }
+
+    /// Operation 2: one frame of PCM in, the encoded frame out in the
+    /// DSP's word order.  Returns the encoded bytes, which G.729's Annex B
+    /// makes 10, 2 (a SID frame), or 0 (nothing to send).
+    pub fn polycom_encode(
+        &mut self,
+        channel: u16,
+        instance: u16,
+        codec: u16,
+        pcm: &[u8],
+        out: &mut [u8],
+    ) -> Result<usize> {
+        let r = self.job(
+            &Call {
+                channel,
+                client: abi::CLIENT_PVE,
+                instance,
+                opcode: pve::ENCODE,
+                codec,
+                body: pcm,
+                ..Call::default()
+            },
+            out,
+        )?;
+        Ok(usize::from(r.len_field).min(r.stored(out.len())))
+    }
+
     /// Operation 5: one encoded frame in the DSP's word order, or `None`
     /// for a lost frame; PCM out.  Returns the PCM bytes.
     pub fn polycom_decode(
@@ -1216,6 +1283,31 @@ impl<T: Transport> Vpm<T> {
         frame: Option<&[u8]>,
         pcm: &mut [u8],
     ) -> Result<usize> {
+        let kind = if frame.is_some() {
+            polycom::FRAME_GOOD
+        } else {
+            polycom::FRAME_LOST
+        };
+        self.polycom_decode_as(
+            channel,
+            instance,
+            codec,
+            kind,
+            frame.unwrap_or_default(),
+            pcm,
+        )
+    }
+
+    /// Operation 5 with `kind` as argument 1 (a `polycom::FRAME_*`).
+    pub fn polycom_decode_as(
+        &mut self,
+        channel: u16,
+        instance: u16,
+        codec: u16,
+        kind: u16,
+        frame: &[u8],
+        pcm: &mut [u8],
+    ) -> Result<usize> {
         let r = self.job(
             &Call {
                 channel,
@@ -1223,13 +1315,9 @@ impl<T: Transport> Vpm<T> {
                 instance,
                 opcode: pve::DECODE,
                 codec,
-                arg1: if frame.is_some() {
-                    polycom::FRAME_GOOD
-                } else {
-                    polycom::FRAME_LOST
-                },
+                arg1: kind,
                 arg2: 1,
-                body: frame.unwrap_or_default(),
+                body: frame,
                 ..Call::default()
             },
             pcm,
@@ -1814,5 +1902,26 @@ mod tests {
             .unwrap();
         let f = last(&mut v);
         assert_eq!(f.words, [0, 0, 10, 5, 0x600, 1, 0]);
+    }
+
+    #[test]
+    fn polycom_encoder_jobs() {
+        let mut v = vpm();
+        v.polycom_enc_init(5, 5, polycom::ILBC_30, 0x0f).unwrap();
+        let f = last(&mut v);
+        assert_eq!(f.words, [0, 5, 0x0d, 0, 1, 0x0f, 6, 0, 0x1000, 1]);
+
+        let mut out = [0u8; 64];
+        let n = v
+            .polycom_encode(5, 5, polycom::ILBC_30, &[0; 480], &mut out)
+            .unwrap();
+        assert_eq!(n, 50);
+        let f = last(&mut v);
+        assert_eq!(&f.words[..7], [0, 5, 0x0d, 2, 0, 0, 480]);
+
+        v.polycom_decode_as(8, 8, polycom::G729, polycom::FRAME_SID, &[1, 2], &mut out)
+            .unwrap();
+        let f = last(&mut v);
+        assert_eq!(f.words, [0, 8, 2, 5, 0x200, 1, 2, 0x0201]);
     }
 }

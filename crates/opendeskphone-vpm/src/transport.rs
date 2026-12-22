@@ -237,6 +237,18 @@ impl Frame {
     }
 }
 
+/// Samples and encoded bytes of a frame of the Polycom image's codec.
+fn polycom_frame(codec: u16) -> Option<(usize, usize)> {
+    use crate::vpm::polycom;
+    match codec {
+        polycom::G722 => Some((160, 80)),
+        polycom::G729 => Some((80, 10)),
+        polycom::ILBC_20 => Some((160, 38)),
+        polycom::ILBC_30 => Some((240, 50)),
+        _ => None,
+    }
+}
+
 fn bytes_to_words(bytes: &[u8]) -> impl Iterator<Item = u16> + '_ {
     bytes
         .chunks(2)
@@ -384,6 +396,15 @@ impl MockTransport {
                 r.len = fill(&vec![0u8; 4 * usize::from(count)]);
             }
             (abi::CLIENT_PVE, 6) => r.len = fill(&[0u8; 536]),
+            (abi::CLIENT_PVE, 2) if family == Family::Polycom => {
+                // A frame of the codec's size, each byte a sample's high byte.
+                let n = polycom_frame(req.codec).map_or(0, |(_, bytes)| bytes);
+                let out: Vec<u8> = (0..n)
+                    .map(|i| req.body.get(2 * i + 1).copied().unwrap_or(0))
+                    .collect();
+                r.len_field = out.len() as u16;
+                r.len = fill(&out);
+            }
             (abi::CLIENT_PVE, 2) => {
                 // Stand-in "encoder": keeps sizes (4:1), not a codec.
                 let out: Vec<u8> = req.body.as_chunks::<4>().0.iter().map(|c| c[1]).collect();
@@ -393,9 +414,11 @@ impl MockTransport {
                 r.len = fill(&out);
             }
             (abi::CLIENT_PVE, 5) if family == Family::Polycom => {
-                // 160 samples, or as many of concealment for a lost frame
-                let mut out = vec![0u8; 320];
-                for (i, &b) in req.body.iter().take(80).enumerate() {
+                // A frame's samples, or as many of concealment for a lost
+                // frame, each byte the high byte of two samples
+                let samples = polycom_frame(req.codec).map_or(160, |(samples, _)| samples);
+                let mut out = vec![0u8; 2 * samples];
+                for (i, &b) in req.body.iter().take(samples / 2).enumerate() {
                     out[4 * i + 1] = b;
                     out[4 * i + 3] = b;
                 }
