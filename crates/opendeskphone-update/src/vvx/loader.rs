@@ -2,7 +2,8 @@
 //! image, in the first good block of `loader` by the bad block rule
 //! ([`bootblock::block`]).  The element's header comes from constants
 //! ([`bootblock::element`]), so a write replaces stock U-Boot, a damaged
-//! loader, and an erased block alike.
+//! loader, and an erased block alike, once stock U-Boot's element header
+//! matches the constants ([`bootblock::mismatches`]).
 //!
 //! A write erases the block, programs every page but the first, reads them
 //! back, then programs and reads back the first page, whose word 0 = 0
@@ -140,7 +141,36 @@ pub(crate) fn plan(mtd: &mut dyn Mtd, env: &Env, loader: &[u8]) -> Result<Planne
             String::from_utf8_lossy(r)
         )));
     }
+    if let Some(data) = read(part.as_mut(), block) {
+        refuse_other_conventions(&data, &element)?;
+    }
     Ok(Planned { block, element })
+}
+
+/// Refuses to replace stock U-Boot in `data`, the loader's block, by
+/// `element` whose header differs from stock's, since only stock's element
+/// shows what `BootL1` takes.
+fn refuse_other_conventions(data: &[u8], element: &[u8]) -> Result<()> {
+    let Ok(stock) = bootblock::parse_element(data) else {
+        return Ok(());
+    };
+    let u_boot = stock.payload().map(bootblock::classify) == Some(Payload::UBoot);
+    if !u_boot || stock.checksum().is_none() || stock.payload_sum_ok() != Some(true) {
+        return Ok(());
+    }
+    let ours = bootblock::parse_element(element).expect("an element of one block");
+    let mismatches = bootblock::mismatches(&stock, &ours);
+    if mismatches.is_empty() {
+        return Ok(());
+    }
+    let list: Vec<String> = mismatches.iter().map(ToString::to_string).collect();
+    Err(UpdateError::Refused(format!(
+        "the loader's block is left as is, since stock U-Boot's element header differs from \
+         the loader's: {}; set the element constants in odp_vvx_boot::bootblock from the \
+         BootBlock element in mtd0-boot.bin, the mtd0 boot dump in the phone's backup, then \
+         rebuild and install again",
+        list.join("; ")
+    )))
 }
 
 /// Writes `loader` into the loader's block, unless the block starts with

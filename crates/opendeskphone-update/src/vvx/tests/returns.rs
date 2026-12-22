@@ -283,7 +283,7 @@ fn boot_files_write_their_element_alone() {
 }
 
 /// Writes a committed stock kernel into the phone's stock slot 2.
-fn put_stock_kernel(nand: &mut MemNand) {
+pub(super) fn put_stock_kernel(nand: &mut MemNand) {
     let kernel = sample::element(
         "BootRom",
         &sample::stock_kernel(&stock::VVX400),

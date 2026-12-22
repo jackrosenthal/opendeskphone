@@ -152,9 +152,9 @@ pub fn parse_element(block: &[u8]) -> Result<Element<'_>, Error> {
 }
 
 /// The element `BootL1` loads `image` from, word 0 = 0, with a header
-/// built from fixed values, whatever the block held before: the name
-/// `BootBlock`, the image's [`LoaderId`] as the version, a header checksum
-/// with the payload sum ([`Checksum::WithPayloadSum`]), and the
+/// built from fixed values, whatever the block held before: the length,
+/// the name `BootBlock`, the image's [`LoaderId`] as the version, a header
+/// checksum with the payload sum ([`Checksum::WithPayloadSum`]), and the
 /// metadata's `Checksum=`.
 #[cfg(any(feature = "std", test))]
 pub fn element(image: &[u8]) -> Result<Vec<u8>, Error> {
@@ -171,7 +171,7 @@ pub fn element(image: &[u8]) -> Result<Vec<u8>, Error> {
         h.extend_from_slice(s.as_bytes());
         h.push(0);
     }
-    h.resize(h.len().next_multiple_of(4), 0);
+    h.resize(ELEMENT_HEADER_LEN, 0);
     let fields = [
         (0x04, image.len() as u32),
         (0x08, h.len() as u32),
@@ -195,6 +195,62 @@ const ELEMENT_NAME: &str = "BootBlock";
 /// Stock's `BootBlock` options are unknown; no type bit is set.
 #[cfg(any(feature = "std", test))]
 const ELEMENT_OPTIONS: u32 = 0;
+/// Stock's `BootBlock` header length is unknown; the strings fit with any
+/// [`LoaderId`].
+#[cfg(any(feature = "std", test))]
+const ELEMENT_HEADER_LEN: usize = 0x80;
+
+/// A header convention in which two elements differ.
+#[cfg(any(feature = "std", test))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Mismatch {
+    pub field: &'static str,
+    pub stock: String,
+    pub ours: String,
+}
+
+#[cfg(any(feature = "std", test))]
+impl fmt::Display for Mismatch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{}: {} in stock's, {} in ours",
+            self.field, self.stock, self.ours
+        )
+    }
+}
+
+/// How `stock`'s header differs from `ours` in what `BootL1` may depend
+/// on: the options, what the header checksum sums, the header length, and
+/// whether the payload starts with a Broadcom boot image.
+#[cfg(any(feature = "std", test))]
+pub fn mismatches(stock: &Element, ours: &Element) -> Vec<Mismatch> {
+    const FIELDS: [&str; 4] = ["options", "header checksum", "header length", "payload"];
+    let values = |e: &Element| {
+        let checksum = match e.checksum() {
+            Some(Checksum::Words) => "words 0x04 to 0x10",
+            Some(Checksum::WithPayloadSum) => "words 0x04 to 0x10 and the payload sum",
+            None => "mismatch",
+        };
+        let payload = match e.payload().map(broadcom_image) {
+            Some(Ok(_)) => "a boot image at offset 0".into(),
+            Some(Err(why)) => format!("no boot image at offset 0 ({why})"),
+            None => "truncated".into(),
+        };
+        [
+            format!("{:#x}", e.options()),
+            checksum.into(),
+            format!("{:#x}", e.header_len()),
+            payload,
+        ]
+    };
+    FIELDS
+        .into_iter()
+        .zip(values(stock).into_iter().zip(values(ours)))
+        .filter(|(_, (stock, ours))| stock != ours)
+        .map(|(field, (stock, ours))| Mismatch { field, stock, ours })
+        .collect()
+}
 
 /// The boot image at the start of `payload` by Broadcom's boot1 checks:
 /// the magic and the sum over the header's `size`.
@@ -363,6 +419,23 @@ mod tests {
         let mut bad = image.clone();
         bad[0x60] ^= 1;
         assert_eq!(element(&bad), Err(Error::Sum));
+    }
+
+    #[test]
+    fn lists_header_mismatches() {
+        let ours = element(&sample::loader(ID)).unwrap();
+        let ours = parse_element(&ours).unwrap();
+        assert_eq!(mismatches(&ours, &ours), []);
+
+        let mut payload = sample::u_boot_image();
+        payload[0x08] ^= 1;
+        let stock = sample::element("BootBlock", &payload, Checksum::Words);
+        let stock = parse_element(&stock).unwrap();
+        let fields: Vec<_> = mismatches(&stock, &ours).iter().map(|m| m.field).collect();
+        assert_eq!(
+            fields,
+            ["options", "header checksum", "header length", "payload"]
+        );
     }
 
     #[test]

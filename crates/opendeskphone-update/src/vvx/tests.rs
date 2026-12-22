@@ -210,8 +210,9 @@ fn phone() -> MemNand {
     nand
 }
 
-/// A VVX 400 after the migration: stock U-Boot in block 4, stock's UBI,
-/// and the boot state that boots recovery.
+/// A VVX 400 after the migration: stock U-Boot in block 4, in an element
+/// whose header matches the loader's, stock's UBI, and the boot state that
+/// boots recovery.
 fn migrated() -> MemNand {
     migrated_on(VVX400)
 }
@@ -220,12 +221,7 @@ fn migrated_on((part, revision): (&str, &str)) -> MemNand {
     let mut nand = memnand::vvx(part, revision);
     nand.stock_ubi(b"stock ffs0");
     put_env(&mut nand, &sample::migration_env());
-    let u_boot = sample::element(
-        "BootBlock",
-        &sample::u_boot_image(),
-        Checksum::WithPayloadSum,
-    );
-    put_block(&mut nand, 0, &u_boot);
+    put_block(&mut nand, 0, &element(&sample::u_boot_image()));
     nand
 }
 
@@ -400,6 +396,37 @@ fn a_second_failed_write_fails_without_a_bad_block_mark() {
     assert_eq!(nand.erases(LOADER.name), erases + 2);
     assert!(!nand.is_bad(LOADER.name, 0));
     assert!(!policy::on_trial(&get_env(&mut nand)));
+}
+
+#[test]
+fn refuses_to_replace_stock_u_boot_in_another_header() {
+    let dir = tempfile::tempdir().unwrap();
+    let i = images();
+    let mut nand = migrated();
+    returns::put_stock_kernel(&mut nand);
+    let mut u_boot = block(&nand, 0);
+    // The header checksum and the metadata's Checksum= leave out word 0x20.
+    u_boot[0x20..0x24].copy_from_slice(&0x20u32.to_le_bytes());
+    put_block(&mut nand, 0, &u_boot);
+    let slots = |n: &MemNand| [L.kernel_a.name, L.kernel_b.name].map(|p| n.contents(p));
+    let stock_slots = slots(&nand);
+    for dry_run in [true, false] {
+        let e = hosted(&mut nand, RECOVERY_BOOT, dir.path())
+            .options(crate::install::Options {
+                dry_run,
+                ..Default::default()
+            })
+            .install_eff(&firmware(&i, Carry::First)[..])
+            .unwrap_err();
+        assert!(matches!(e, UpdateError::Refused(_)), "{e}");
+        assert!(
+            e.to_string()
+                .contains("options: 0x20 in stock's, 0x0 in ours"),
+            "{e}"
+        );
+        assert_eq!(block(&nand, 0), u_boot);
+        assert!(slots(&nand) == stock_slots);
+    }
 }
 
 #[test]
