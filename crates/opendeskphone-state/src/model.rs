@@ -1,6 +1,7 @@
 //! Model identity and the per-model facts every subsystem needs.
 
 use crate::prelude::*;
+use crate::vvx_voice::VvxVoice;
 use core::fmt;
 use core::str::FromStr;
 use serde::{Deserialize, Serialize};
@@ -683,8 +684,33 @@ impl Model {
             Family::Ata => 8_000,
             // The DVF9918's voice DAIs run at 16 kHz.
             Family::EdgeB => 16_000,
-            Family::Vvx => 16_000,
+            Family::Vvx => match self.vvx_voice() {
+                Some(v) => v.rate,
+                None => 16_000,
+            },
         }
+    }
+
+    /// How the stock application drives a VVX's voice DSP and codec.
+    pub const fn vvx_voice(self) -> Option<&'static VvxVoice> {
+        use crate::vvx_voice::*;
+        Some(match self {
+            Model::Vvx101 => &VVX101,
+            Model::Vvx150 => &VVX150,
+            Model::Vvx201 => &VVX201,
+            Model::Vvx250 => &VVX250,
+            Model::Vvx300 => &VVX300,
+            Model::Vvx301 | Model::Vvx311 => &VVX301,
+            Model::Vvx310 => &VVX310,
+            Model::Vvx350 => &VVX350,
+            Model::Vvx400 => &VVX400,
+            Model::Vvx401 | Model::Vvx411 => &VVX401,
+            Model::Vvx410 => &VVX410,
+            Model::Vvx450 => &VVX450,
+            Model::Vvx500 => &VVX500,
+            Model::Vvx600 => &VVX600,
+            _ => return None,
+        })
     }
 
     /// Highest backlight level.

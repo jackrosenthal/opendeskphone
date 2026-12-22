@@ -4248,6 +4248,7 @@ dependencies = [
  "getrandom 0.4.4",
  "libc",
  "opendeskphone-srtp",
+ "opendeskphone-state",
  "opendeskphone-tones",
  "opendeskphone-vpm",
 ]

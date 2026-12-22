@@ -81,12 +81,23 @@ impl Codec {
     /// captured.
     pub fn params(self, family: Family) -> Result<CodecParams> {
         match self {
+            // Encoded on the ARM, and decoded by the images that decode
+            // G.722 or else on the ARM, as stock does.  The DSP's init body
+            // is `vpm::polycom::INIT` for either init, so the two
+            // configurations stay zero.
+            Codec::G722 if family == Family::Polycom => Ok(CodecParams {
+                number: crate::vpm::polycom::G722,
+                pcm_rate: 16_000,
+                frame_samples: 160,
+                frame_bytes: 80,
+                frames_per_tick: 1,
+                enc_cfg: [0; 3],
+                dec_cfg: [0; 2],
+            }),
+            _ if family == Family::Polycom => Err(Error::Unsupported("not run on this family")),
             // 10 ms frames: 160 samples of 16 kHz PCM against 80 bytes.
             Codec::G722 => Ok(CodecParams {
-                number: match family {
-                    Family::New => 46,
-                    Family::Old => 40,
-                },
+                number: if family == Family::New { 46 } else { 40 },
                 pcm_rate: 16_000,
                 frame_samples: 160,
                 frame_bytes: 80,

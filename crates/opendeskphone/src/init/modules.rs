@@ -45,11 +45,7 @@ pub fn boot_list(family: Family) -> Vec<String> {
         Family::EdgeB => &[],
         Family::Old | Family::New | Family::Vvx => ALL_MODELS,
     };
-    // The VVX has no DSP.
-    let rest = rest
-        .iter()
-        .filter(|m| family != Family::Vvx || **m != "bcmring_vpm");
-    list.extend(rest.map(|s| s.to_string()));
+    list.extend(rest.iter().map(|s| s.to_string()));
     list
 }
 
@@ -98,8 +94,8 @@ const VVX_BLUETOOTH: &[&str] = &[
 /// Old family only, first, so the SPI display comes up early.
 const OLD_FAMILY_DISPLAY: &[&str] = &["spi-pl022", "lcd", "drm_shmem_helper", "digium-gray-lcd"];
 
-/// Every model of the old and new families, and the VVX's without
-/// `bcmring_vpm`, in dependency order (see
+/// Every model of the old and new families and the VVX, in dependency
+/// order (see
 /// docs/src/content/docs/dev-guide/kernel.md).
 const ALL_MODELS: &[&str] = &[
     "dw_dmac_core",
@@ -358,14 +354,6 @@ mod tests {
             "snd_soc_bcmring_apm"
         );
         assert_eq!(normalize("spi-pl022"), "spi_pl022");
-    }
-
-    #[test]
-    fn the_vvx_loads_no_dsp_driver() {
-        let vvx = boot_list(Family::Vvx);
-        assert!(vvx.iter().any(|m| m == "snd-soc-bcmring-digium-card"));
-        assert!(!vvx.iter().any(|m| m == "bcmring_vpm"));
-        assert!(boot_list(Family::New).iter().any(|m| m == "bcmring_vpm"));
     }
 
     #[test]

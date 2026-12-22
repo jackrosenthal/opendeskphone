@@ -4,7 +4,10 @@
 //!
 //! The DSP runs the codecs other than G.711, the echo cancellers, and (on the
 //! new family) the band filter, as jobs through `opendeskphone-vpm`.  (The
-//! D80 has no such DSP: see [`softdsp`].)  The rest is here: RTP/RTCP, SRTP, the jitter buffer, RFC 4733 DTMF, G.711 (coded by the `audio-codec` crate), tones and
+//! Polycom VVX series runs Polycom's images on the same DSP: see
+//! [`vvxdsp`].  The D80 and the Edge B have no such DSP: see [`softdsp`].)
+//! The rest is here: RTP/RTCP, SRTP, the jitter buffer, RFC 4733 DTMF, G.711
+//! (coded by the `audio-codec` crate), tones and
 //! ringing, and the real-time engine that ties them to the audio device and
 //! the DSP.
 //!
@@ -76,6 +79,7 @@ pub mod softdsp;
 pub use opendeskphone_srtp as srtp;
 pub mod tone;
 pub mod vpmdsp;
+pub mod vvxdsp;
 
 pub use bands::BandFrame;
 pub use device::{AudioDevice, AudioPath, Dsp, GainControl};
@@ -86,3 +90,4 @@ pub use engine::{
 };
 pub use softdsp::SoftDsp;
 pub use vpmdsp::{VpmDsp, VpmDspOptions};
+pub use vvxdsp::{VvxDsp, VvxDspOptions};

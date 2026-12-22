@@ -41,7 +41,8 @@ use opendeskphone_media::engine::{
 use opendeskphone_media::ring::RingSource;
 use opendeskphone_media::tone::{self as media_tone, Program};
 use opendeskphone_media::{
-    AudioDevice, AudioPath as MPath, DtmfMode, GainControl, VpmDsp, VpmDspOptions,
+    AudioDevice, AudioPath as MPath, DtmfMode, GainControl, VpmDsp, VpmDspOptions, VvxDsp,
+    VvxDspOptions,
 };
 use opendeskphone_state::{
     Audio, AudioPath, CallId, Command, CommandError, Domain, DspStatus, HealthStatus, Reply, Store,
@@ -1346,11 +1347,29 @@ fn build_phone(
     // canceller instances, and a second Init of one never answers (seen on
     // a D60: the start-up stopped at the handset canceller's Init).  Start
     // from a freshly loaded DSP every time.
-    rproc.restart().map_err(|e| format!("DSP start: {e}"))?;
+    rproc.restart().map_err(|e| {
+        format!(
+            "DSP start with firmware {}: {e}",
+            rproc.firmware().unwrap_or_default()
+        )
+    })?;
     let device =
         opendeskphone_vpm::Device::open_default().map_err(|e| format!("/dev/bcmring-vpm: {e}"))?;
     let vpm = opendeskphone_vpm::Vpm::new(device).map_err(|e| format!("DSP info: {e}"))?;
-    let dsp = VpmDsp::new(vpm, VpmDspOptions::default());
+    let dsp: Box<dyn opendeskphone_media::Dsp> = match vpm.family() {
+        opendeskphone_vpm::Family::Polycom => {
+            let voice = model
+                .vvx_voice()
+                .ok_or_else(|| format!("the {model} has no Polycom DSP image"))?;
+            // Nothing stands in for this DSP, so one that does not answer
+            // fails the audio here.
+            let mut dsp = VvxDsp::new(vpm, voice, VvxDspOptions::default());
+            opendeskphone_media::Dsp::start(&mut dsp, false)
+                .map_err(|e| format!("DSP acoustic path: {e}"))?;
+            Box::new(dsp)
+        }
+        _ => Box::new(VpmDsp::new(vpm, VpmDspOptions::default())),
+    };
     Ok((
         Box::new(CardDevice {
             card,
@@ -1361,7 +1380,7 @@ fn build_phone(
             narrow: Vec::new(),
             last: 0,
         }),
-        Box::new(dsp),
+        dsp,
     ))
 }
 
@@ -1414,11 +1433,9 @@ fn build_sim(family: opendeskphone_vpm::Family) -> Result<Built, String> {
     ))
 }
 
-pub async fn start(ctx: &Context, hal: Option<SharedHal>) -> AudioService {
-    ctx.store
-        .set_health(Subsystem::Media, HealthStatus::Starting);
-    let model = state_model(ctx.model);
-    let family = match ctx.model.family() {
+/// The family the engine runs as.
+fn engine_family(model: crate::model::Model, sim: bool) -> opendeskphone_vpm::Family {
+    match model.family() {
         crate::model::Family::Old => opendeskphone_vpm::Family::Old,
         crate::model::Family::New => opendeskphone_vpm::Family::New,
         // The D80 has no such voice processor (its own is a ZL38040, at
@@ -1426,21 +1443,27 @@ pub async fn start(ctx: &Context, hal: Option<SharedHal>) -> AudioService {
         // the engine runs as for the old family, whose front end is at
         // 16 kHz too, with the DSP's part done on the ARM.  The simulator
         // gives it the new family's.
-        crate::model::Family::Touch if ctx.sim => opendeskphone_vpm::Family::New,
+        crate::model::Family::Touch if sim => opendeskphone_vpm::Family::New,
         crate::model::Family::Touch => opendeskphone_vpm::Family::Old,
         // The Edge B has no such voice processor either, and its codec runs
         // at 16 kHz.
-        crate::model::Family::EdgeB if ctx.sim => opendeskphone_vpm::Family::New,
+        crate::model::Family::EdgeB if sim => opendeskphone_vpm::Family::New,
         crate::model::Family::EdgeB => opendeskphone_vpm::Family::Old,
-        // The VVX's front end is the old family's, at 16 kHz, without the
-        // DSP.
-        crate::model::Family::Vvx if ctx.sim => opendeskphone_vpm::Family::New,
-        crate::model::Family::Vvx => opendeskphone_vpm::Family::Old,
-    };
-    let without_dsp = matches!(
-        ctx.model.family(),
-        crate::model::Family::Touch | crate::model::Family::EdgeB | crate::model::Family::Vvx
-    ) && !ctx.sim;
+        crate::model::Family::Vvx if sim => opendeskphone_vpm::Family::New,
+        crate::model::Family::Vvx => opendeskphone_vpm::Family::Polycom,
+    }
+}
+
+pub async fn start(ctx: &Context, hal: Option<SharedHal>) -> AudioService {
+    ctx.store
+        .set_health(Subsystem::Media, HealthStatus::Starting);
+    let model = state_model(ctx.model);
+    let family = engine_family(ctx.model, ctx.sim);
+    let without_dsp = !ctx.sim
+        && matches!(
+            ctx.model.family(),
+            crate::model::Family::Touch | crate::model::Family::EdgeB
+        );
     let service = AudioService::new(ctx.store.clone(), family);
     service.inner.lock().unwrap().dsp_codecs = !without_dsp;
     ctx.store
@@ -1585,6 +1608,17 @@ async fn events(
                         ""
                     }
                 );
+                // No other DSP stands in on the VVX: a failed job is audio
+                // that does not play.
+                if service.inner.lock().unwrap().family == opendeskphone_vpm::Family::Polycom {
+                    service
+                        .store
+                        .update::<Audio, _>(|a| a.dsp = DspStatus::Failed(error.to_string()));
+                    service.store.set_health(
+                        Subsystem::Media,
+                        HealthStatus::Failed(format!("DSP: {error}")),
+                    );
+                }
                 if needs_restart && !sim {
                     restarts += 1;
                     if restarts > 5 {
@@ -1612,6 +1646,7 @@ async fn events(
                             service
                                 .store
                                 .update::<Audio, _>(|a| a.dsp = DspStatus::Running);
+                            service.store.set_health(Subsystem::Media, HealthStatus::Ok);
                             info!("audio: DSP restarted");
                         }
                         Err(e) => {
@@ -2124,6 +2159,19 @@ mod tests {
         assert_eq!(ring_gain_q12(5), 4096);
         assert_eq!(ring_gain_q12(0), 0);
         assert!(ring_gain_q12(10) > ring_gain_q12(9));
+    }
+
+    #[test]
+    fn vvx_families() {
+        use crate::model::Model;
+        use opendeskphone_vpm::Family;
+        for model in Model::ALL
+            .into_iter()
+            .filter(|m| m.family() == crate::model::Family::Vvx)
+        {
+            assert_eq!(engine_family(model, false), Family::Polycom, "{model}");
+            assert_eq!(engine_family(model, true), Family::New, "{model}");
+        }
     }
 }
 

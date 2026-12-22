@@ -37,10 +37,18 @@ pub struct ReplayTable {
 
 include!(concat!(env!("OUT_DIR"), "/replay_tables.rs"));
 
+/// The Polycom image's start-up jobs are not replayed: see
+/// [`crate::startup::open_resamplers`].
+static POLYCOM: ReplayTable = ReplayTable {
+    family: Family::Polycom,
+    sequences: &[],
+};
+
 pub fn table(family: Family) -> &'static ReplayTable {
     match family {
         Family::New => &NEW_FAMILY,
         Family::Old => &OLD_FAMILY,
+        Family::Polycom => &POLYCOM,
     }
 }
 

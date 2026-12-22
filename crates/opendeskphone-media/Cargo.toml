@@ -10,10 +10,12 @@ publish = false
 [dependencies]
 opendeskphone-tones = { path = "../opendeskphone-tones" }
 opendeskphone-vpm = { path = "../opendeskphone-vpm" }
+opendeskphone-state = { path = "../opendeskphone-state" }
 opendeskphone-srtp = { path = "../opendeskphone-srtp", features = ["getrandom"] }
 libc = "0.2"
-# G.711 for every model, and G.722 for the D80, which has no DSP to run it.
-# Without its default features: no G.729 and no Opus, and so none of their
-# dependencies.
+# G.711 for every model; G.722 for the D80 and the Edge B, which have no DSP
+# to run it, and the encoder, and on the newer VVX models the decoder, for
+# the VVX.  Without its default features: no G.729 and no Opus, and so none
+# of their dependencies.
 audio-codec = { version = "0.4.14", default-features = false }
 getrandom = "0.4"

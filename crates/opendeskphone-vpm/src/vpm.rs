@@ -5,7 +5,7 @@
 //! has the vendor's map, which is the safe choice.
 
 use crate::abi::{self, Info};
-use crate::transport::{Reply, Request, Transport};
+use crate::transport::{RawRequest, Reply, Request, Transport};
 use crate::{Error, Family, Result};
 
 /// PVE (vocoder) operations.
@@ -100,7 +100,7 @@ pub mod sbaec {
     pub const fn tone_reg(family: Family) -> u16 {
         match family {
             Family::New => 330,
-            Family::Old => 329,
+            Family::Old | Family::Polycom => 329,
         }
     }
 
@@ -108,7 +108,7 @@ pub mod sbaec {
     pub const fn ingress_flags_reg(family: Family) -> u16 {
         match family {
             Family::New => 0x300,
-            Family::Old => 0x2ff,
+            Family::Old | Family::Polycom => 0x2ff,
         }
     }
 
@@ -116,7 +116,7 @@ pub mod sbaec {
     pub const fn egress_flags_reg(family: Family) -> u16 {
         match family {
             Family::New => 0x301,
-            Family::Old => 0x300,
+            Family::Old | Family::Polycom => 0x300,
         }
     }
 }
@@ -129,6 +129,288 @@ pub mod band {
     pub const COMBINE_INIT: u16 = 3;
     pub const COMBINE_SWB: u16 = 4;
     pub const COMBINE_WB: u16 = 5;
+}
+
+/// The Polycom image's vocoder client (client 1, the PVE header): its codec
+/// numbers and init body, from stock's `polyapp`.
+pub mod polycom {
+    pub const G729: u16 = 2;
+    pub const G722: u16 = 10;
+    pub const ILBC_20: u16 = 0x0c;
+    pub const ILBC_30: u16 = 0x0d;
+    /// The body of every encoder and decoder init (operations 0 and 3),
+    /// whose argument 1 is 1.
+    pub const INIT: [u16; 3] = [0, 0x1000, 1];
+    /// Argument 2 of the G.722 decoder's init.
+    pub const G722_INIT_ARG2: u16 = 40;
+    /// Argument 1 of a decode: a frame, or a lost frame without data,
+    /// which the decoder conceals.  Argument 2 is 1.
+    pub const FRAME_GOOD: u16 = 0x100;
+    pub const FRAME_LOST: u16 = 0x600;
+}
+
+/// The Polycom image's acoustic path, client 10 ("RP"): one instance per
+/// path, with the echo canceller, the echo and noise suppressors, and the
+/// gains.  A job's header is 40 bytes, and a result repeats it with the
+/// returned length and a status:
+///
+/// | Offset | Field |
+/// | --- | --- |
+/// | 0x00 | Job type, channel, client (written by the driver), a zero word |
+/// | 0x08 | u32 operation |
+/// | 0x0c | u16 body length in words; for audio, the sample count |
+/// | 0x10 | u16 instance, from Open's result |
+/// | 0x14 | u32 status, 0 for success |
+/// | 0x18 | 16 bytes of arguments |
+/// | 0x28 | Body |
+pub mod rp {
+    pub const OPEN: u32 = 0;
+    pub const CLOSE: u32 = 1;
+    pub const IDLE: u32 = 2;
+    pub const ACTIVE: u32 = 3;
+    /// Far end in, loudspeaker or receiver signal out.
+    pub const RX_FRAME: u32 = 4;
+    /// The canceller's output in, what is sent out.
+    pub const TX_FRAME: u32 = 5;
+    /// Microphone and reference in, the microphone without the echo out.
+    pub const AEC: u32 = 6;
+    pub const GAIN: u32 = 8;
+    pub const LINE_AGC: u32 = 11;
+    pub const STATS: u32 = 13;
+    /// The echo suppressor.
+    pub const AES: u32 = 16;
+    /// The noise suppressor.
+    pub const NS: u32 = 17;
+    pub const BANDWIDTH: u32 = 21;
+    /// The echo suppressor's duplex balance.
+    pub const DUPLEX_BALANCE: u32 = 26;
+
+    /// 10 ms at the highest rate, 48 kHz.
+    pub const MAX_FRAME_SAMPLES: usize = 480;
+    pub const STATS_BYTES: usize = 32;
+    /// Argument 0x1c of a receive frame, as stock passes it.
+    pub const RX_FRAME_ARG: u32 = 15;
+
+    /// Gain directions.
+    pub const RX: u16 = 0;
+    pub const TX: u16 = 1;
+
+    /// Gains the image takes, in dB, by direction.
+    pub const TX_GAIN_DB: (i16, i16) = (-60, 24);
+    pub const RX_GAIN_DB: (i16, i16) = (-60, 15);
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    #[repr(u32)]
+    pub enum Termination {
+        Handset = 0,
+        Headset = 1,
+        Handsfree = 2,
+        UsbHeadset = 3,
+        Bluetooth = 4,
+    }
+
+    /// The header's bytes after the driver's three words.
+    pub const HEADER: usize = 0x28 - DRIVER;
+    const DRIVER: usize = 6;
+    const ARGS: usize = 0x18;
+
+    /// A header; `args` holds offsets 0x18 to 0x27.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Header {
+        pub opcode: u32,
+        pub len: u16,
+        pub instance: u16,
+        pub status: u32,
+        pub args: [u8; 16],
+    }
+
+    impl Header {
+        pub fn new(opcode: u32, instance: u16) -> Self {
+            Self {
+                opcode,
+                instance,
+                ..Self::default()
+            }
+        }
+
+        /// Sets the u16 argument at `offset`, 0x18 to 0x26.
+        pub fn u16_at(mut self, offset: usize, v: u16) -> Self {
+            self.args[offset - ARGS..][..2].copy_from_slice(&v.to_le_bytes());
+            self
+        }
+
+        /// Sets the u32 argument at `offset`, 0x18 to 0x24.
+        pub fn u32_at(mut self, offset: usize, v: u32) -> Self {
+            self.args[offset - ARGS..][..4].copy_from_slice(&v.to_le_bytes());
+            self
+        }
+
+        /// The u32 argument at `offset`.
+        pub fn arg_u32(&self, offset: usize) -> u32 {
+            u32::from_le_bytes(self.args[offset - ARGS..][..4].try_into().unwrap())
+        }
+
+        /// The frame after the driver's words: this header, then `body`.
+        pub fn encode(&self, body: &[u8]) -> Vec<u8> {
+            let mut f = vec![0u8; HEADER];
+            f[0x08 - DRIVER..][..4].copy_from_slice(&self.opcode.to_le_bytes());
+            f[0x0c - DRIVER..][..2].copy_from_slice(&self.len.to_le_bytes());
+            f[0x10 - DRIVER..][..2].copy_from_slice(&self.instance.to_le_bytes());
+            f[0x14 - DRIVER..][..4].copy_from_slice(&self.status.to_le_bytes());
+            f[ARGS - DRIVER..].copy_from_slice(&self.args);
+            f.extend_from_slice(body);
+            f
+        }
+
+        /// The header and body of a frame or result after the driver's
+        /// words.
+        pub fn decode(frame: &[u8]) -> Option<(Header, &[u8])> {
+            if frame.len() < HEADER {
+                return None;
+            }
+            let u16_at = |o: usize| u16::from_le_bytes([frame[o - DRIVER], frame[o - DRIVER + 1]]);
+            let u32_at =
+                |o: usize| u32::from_le_bytes(frame[o - DRIVER..][..4].try_into().unwrap());
+            let h = Header {
+                opcode: u32_at(0x08),
+                len: u16_at(0x0c),
+                instance: u16_at(0x10),
+                status: u32_at(0x14),
+                args: frame[ARGS - DRIVER..HEADER].try_into().unwrap(),
+            };
+            Some((h, &frame[HEADER..]))
+        }
+    }
+
+    /// The noise suppressor's settings (operation 17).
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct NoiseSuppressor {
+        pub enable: bool,
+        pub enhanced: bool,
+        pub stationary: u16,
+        pub non_stationary: u16,
+    }
+}
+
+/// The Polycom image's resampler, client 11 ("RSMPL"): contexts that change
+/// the rate of PCM by a fixed ratio, one context and one channel each.  A
+/// job's header is 48 bytes, and a result repeats it with its own counts
+/// and a status:
+///
+/// | Offset | Field |
+/// | --- | --- |
+/// | 0x00 | Job type, channel, client (written by the driver), a zero word |
+/// | 0x08 | u32 operation |
+/// | 0x0c | u16 samples in; the result's, samples out |
+/// | 0x10 | u32 context handle, from Init's result |
+/// | 0x14 | u32 status, 0 for success |
+/// | 0x18 | u32 samples in |
+/// | 0x1c | u32 samples out |
+/// | 0x20 | u32 ratio of an up job |
+/// | 0x24 | u32 ratio of a down job |
+/// | 0x30 | Samples |
+pub mod rsmpl {
+    /// Creates a context; the result's handle names the context.
+    pub const INIT: u32 = 0;
+    pub const UP: u32 = 1;
+    pub const DOWN: u32 = 2;
+    pub const RESET: u32 = 3;
+
+    /// The ratio between the context's two rates, as a job gives it.
+    /// Stock numbers its contexts with 0 and 1 swapped.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    #[repr(u32)]
+    pub enum Ratio {
+        /// 32 kHz and 48 kHz.
+        ThreeHalves = 0,
+        /// For example, 8 kHz and 16 kHz.
+        Two = 1,
+        /// 16 kHz and 48 kHz.
+        Three = 2,
+        Four = 3,
+        /// 8 kHz and 48 kHz.
+        Six = 4,
+    }
+
+    impl Ratio {
+        /// (numerator, denominator) of the high rate over the low.
+        fn fraction(self) -> (usize, usize) {
+            match self {
+                Ratio::Two => (2, 1),
+                Ratio::ThreeHalves => (3, 2),
+                Ratio::Three => (3, 1),
+                Ratio::Four => (4, 1),
+                Ratio::Six => (6, 1),
+            }
+        }
+
+        /// The samples an up job makes of `n`, as stock counts them.
+        pub fn up(self, n: usize) -> usize {
+            let (num, den) = self.fraction();
+            n * num / den
+        }
+
+        /// The samples a down job makes of `n`, as stock counts them.
+        pub fn down(self, n: usize) -> usize {
+            let (num, den) = self.fraction();
+            n * den / num
+        }
+    }
+
+    /// The header's bytes after the driver's three words.
+    pub const HEADER: usize = 0x30 - DRIVER;
+    const DRIVER: usize = 6;
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Header {
+        pub opcode: u32,
+        pub len: u16,
+        pub handle: u32,
+        pub status: u32,
+        pub input: u32,
+        pub output: u32,
+        pub up: u32,
+        pub down: u32,
+    }
+
+    impl Header {
+        /// The frame after the driver's words: this header, then `body`.
+        pub fn encode(&self, body: &[u8]) -> Vec<u8> {
+            let mut f = vec![0u8; HEADER];
+            let mut put = |o: usize, v: &[u8]| f[o - DRIVER..][..v.len()].copy_from_slice(v);
+            put(0x08, &self.opcode.to_le_bytes());
+            put(0x0c, &self.len.to_le_bytes());
+            put(0x10, &self.handle.to_le_bytes());
+            put(0x14, &self.status.to_le_bytes());
+            put(0x18, &self.input.to_le_bytes());
+            put(0x1c, &self.output.to_le_bytes());
+            put(0x20, &self.up.to_le_bytes());
+            put(0x24, &self.down.to_le_bytes());
+            f.extend_from_slice(body);
+            f
+        }
+
+        /// The header and body of a frame or result after the driver's
+        /// words.
+        pub fn decode(frame: &[u8]) -> Option<(Header, &[u8])> {
+            if frame.len() < HEADER {
+                return None;
+            }
+            let u32_at =
+                |o: usize| u32::from_le_bytes(frame[o - DRIVER..][..4].try_into().unwrap());
+            let h = Header {
+                opcode: u32_at(0x08),
+                len: u16::from_le_bytes([frame[0x0c - DRIVER], frame[0x0d - DRIVER]]),
+                handle: u32_at(0x10),
+                status: u32_at(0x14),
+                input: u32_at(0x18),
+                output: u32_at(0x1c),
+                up: u32_at(0x20),
+                down: u32_at(0x24),
+            };
+            Some((h, &frame[HEADER..]))
+        }
+    }
 }
 
 /// The DSP's words are little-endian; so is every CPU these phones have.
@@ -867,5 +1149,653 @@ impl<T: Transport> Vpm<T> {
             out,
             6 * n,
         )
+    }
+}
+
+fn pcm_bytes(pcm: &[i16], out: &mut Vec<u8>) {
+    out.extend(pcm.iter().flat_map(|s| s.to_le_bytes()));
+}
+
+fn bytes_pcm(bytes: &[u8], out: &mut [i16]) {
+    for (s, b) in out.iter_mut().zip(bytes.as_chunks::<2>().0) {
+        *s = i16::from_le_bytes(*b);
+    }
+}
+
+/// Jobs of the Polycom image.
+impl<T: Transport> Vpm<T> {
+    /// Operation 3 on a decode channel, as stock initializes a decoder.
+    pub fn polycom_dec_init(
+        &mut self,
+        channel: u16,
+        instance: u16,
+        codec: u16,
+        arg2: u16,
+    ) -> Result<()> {
+        let body = words_to_bytes(&polycom::INIT);
+        self.job(
+            &Call {
+                channel,
+                client: abi::CLIENT_PVE,
+                instance,
+                opcode: pve::DEC_INIT,
+                codec,
+                arg1: 1,
+                arg2,
+                body: &body,
+                ..Call::default()
+            },
+            &mut [],
+        )
+        .map(drop)
+    }
+
+    /// Operation 5: one encoded frame in the DSP's word order, or `None`
+    /// for a lost frame; PCM out.  Returns the PCM bytes.
+    pub fn polycom_decode(
+        &mut self,
+        channel: u16,
+        instance: u16,
+        codec: u16,
+        frame: Option<&[u8]>,
+        pcm: &mut [u8],
+    ) -> Result<usize> {
+        let r = self.job(
+            &Call {
+                channel,
+                client: abi::CLIENT_PVE,
+                instance,
+                opcode: pve::DECODE,
+                codec,
+                arg1: if frame.is_some() {
+                    polycom::FRAME_GOOD
+                } else {
+                    polycom::FRAME_LOST
+                },
+                arg2: 1,
+                body: frame.unwrap_or_default(),
+                ..Call::default()
+            },
+            pcm,
+        )?;
+        Ok(r.bytes(pcm.len()))
+    }
+
+    /// One RP job: returns the result's header, and its body in `out`
+    /// (the bytes stored).  A nonzero status, or one other than `status`
+    /// where the DSP echoes a value, is an error.
+    fn rp_job(
+        &mut self,
+        channel: u16,
+        h: &rp::Header,
+        body: &[u8],
+        out: &mut [u8],
+        status: u32,
+    ) -> Result<(rp::Header, usize)> {
+        let frame = h.encode(body);
+        let mut reply = [0u8; rp::HEADER + 4 * rp::MAX_FRAME_SAMPLES];
+        let n = self.transport.raw_job(
+            &RawRequest {
+                channel,
+                client: abi::CLIENT_POLY_RP,
+                frame: &frame,
+                timeout_ms: 0,
+            },
+            &mut reply,
+        )?;
+        let n = n.min(reply.len());
+        let (r, rbody) = rp::Header::decode(&reply[..n]).ok_or(Error::ShortReply {
+            want: rp::HEADER,
+            got: n,
+            client: abi::CLIENT_POLY_RP,
+            channel,
+            opcode: h.opcode as u16,
+        })?;
+        if r.status != status {
+            return Err(Error::Rejected {
+                client: abi::CLIENT_POLY_RP,
+                opcode: h.opcode,
+                status: r.status,
+            });
+        }
+        let stored = rbody.len().min(out.len());
+        out[..stored].copy_from_slice(&rbody[..stored]);
+        Ok((r, stored))
+    }
+
+    fn rp_ctl(&mut self, channel: u16, h: rp::Header) -> Result<()> {
+        self.rp_job(channel, &h, &[], &mut [], 0).map(drop)
+    }
+
+    /// Operation 0: opens an instance for a path, with frames of 10 ms at
+    /// `rate`.  `pcm_channel` is the stock's slot number (0 to 4).  Returns
+    /// the instance.
+    pub fn rp_open(
+        &mut self,
+        channel: u16,
+        pcm_channel: u16,
+        termination: rp::Termination,
+        rate: u32,
+    ) -> Result<u16> {
+        let h = rp::Header::new(rp::OPEN, 0)
+            .u16_at(0x18, pcm_channel)
+            .u32_at(0x1c, termination as u32)
+            .u32_at(0x20, rate);
+        Ok(self.rp_job(channel, &h, &[], &mut [], 0)?.0.instance)
+    }
+
+    pub fn rp_close(&mut self, channel: u16, instance: u16) -> Result<()> {
+        self.rp_ctl(channel, rp::Header::new(rp::CLOSE, instance))
+    }
+
+    pub fn rp_idle(&mut self, channel: u16, instance: u16) -> Result<()> {
+        self.rp_ctl(channel, rp::Header::new(rp::IDLE, instance))
+    }
+
+    /// Operation 3; the frame jobs need an active instance.
+    pub fn rp_active(&mut self, channel: u16, instance: u16, port: u16) -> Result<()> {
+        self.rp_ctl(
+            channel,
+            rp::Header::new(rp::ACTIVE, instance).u16_at(0x18, port),
+        )
+    }
+
+    /// A frame job: `pcm` goes in and is replaced by the result, which
+    /// must be no longer.
+    fn rp_frame(
+        &mut self,
+        channel: u16,
+        h: rp::Header,
+        body: &[u8],
+        pcm: &mut [i16],
+    ) -> Result<()> {
+        let mut out = [0u8; 2 * rp::MAX_FRAME_SAMPLES];
+        let (r, stored) = self.rp_job(channel, &h, body, &mut out, 0)?;
+        let samples = usize::from(r.len);
+        if samples > pcm.len() || 2 * samples > stored {
+            return Err(Error::ShortReply {
+                want: 2 * pcm.len(),
+                got: stored,
+                client: abi::CLIENT_POLY_RP,
+                channel,
+                opcode: h.opcode as u16,
+            });
+        }
+        bytes_pcm(&out[..2 * samples], &mut pcm[..samples]);
+        Ok(())
+    }
+
+    /// Operation 4: the far end in place, as it is to be played.  `flags`
+    /// is argument 0x18 (bit 0: the frame holds audio).
+    pub fn rp_rx_frame(
+        &mut self,
+        channel: u16,
+        instance: u16,
+        flags: u16,
+        pcm: &mut [i16],
+    ) -> Result<()> {
+        let h = rp::Header {
+            len: pcm.len() as u16,
+            ..rp::Header::new(rp::RX_FRAME, instance)
+                .u16_at(0x18, flags)
+                .u32_at(0x1c, rp::RX_FRAME_ARG)
+        };
+        let mut body = Vec::with_capacity(2 * pcm.len());
+        pcm_bytes(pcm, &mut body);
+        self.rp_frame(channel, h, &body, pcm)
+    }
+
+    /// Operation 5: the canceller's output in place, as it is to be sent.
+    pub fn rp_tx_frame(&mut self, channel: u16, instance: u16, pcm: &mut [i16]) -> Result<()> {
+        let h = rp::Header {
+            len: pcm.len() as u16,
+            ..rp::Header::new(rp::TX_FRAME, instance)
+        };
+        let mut body = Vec::with_capacity(2 * pcm.len());
+        pcm_bytes(pcm, &mut body);
+        self.rp_frame(channel, h, &body, pcm)
+    }
+
+    /// Operation 6 with one microphone: `mic` in place, without the echo of
+    /// `reference`, the loudspeaker's signal.  `reference_flag` is
+    /// argument 0x1c (bit 0 of the reference frame's flags).
+    pub fn rp_aec(
+        &mut self,
+        channel: u16,
+        instance: u16,
+        mic: &mut [i16],
+        reference: &[i16],
+        reference_flag: bool,
+    ) -> Result<()> {
+        if reference.len() != mic.len() {
+            return Err(Error::Invalid);
+        }
+        let h = rp::Header {
+            len: 2 * mic.len() as u16,
+            ..rp::Header::new(rp::AEC, instance)
+                .u16_at(0x18, 1)
+                .u32_at(0x1c, reference_flag as u32)
+        };
+        let mut body = Vec::with_capacity(4 * mic.len());
+        pcm_bytes(mic, &mut body);
+        pcm_bytes(reference, &mut body);
+        self.rp_frame(channel, h, &body, mic)
+    }
+
+    /// Operation 8: a direction's digital gain in dB, clamped to what the
+    /// image takes.
+    pub fn rp_gain(&mut self, channel: u16, instance: u16, direction: u16, db: i16) -> Result<()> {
+        let (lo, hi) = if direction == rp::RX {
+            rp::RX_GAIN_DB
+        } else {
+            rp::TX_GAIN_DB
+        };
+        self.rp_ctl(
+            channel,
+            rp::Header::new(rp::GAIN, instance)
+                .u16_at(0x18, direction)
+                .u16_at(0x1a, db.clamp(lo, hi) as u16),
+        )
+    }
+
+    pub fn rp_line_agc(&mut self, channel: u16, instance: u16, on: bool) -> Result<()> {
+        self.rp_ctl(
+            channel,
+            rp::Header::new(rp::LINE_AGC, instance).u32_at(0x18, on as u32),
+        )
+    }
+
+    pub fn rp_aes(&mut self, channel: u16, instance: u16, on: bool) -> Result<()> {
+        let h = rp::Header::new(rp::AES, instance).u32_at(0x18, on as u32);
+        self.rp_job(channel, &h, &[], &mut [], on as u32).map(drop)
+    }
+
+    pub fn rp_duplex_balance(&mut self, channel: u16, instance: u16, level: u32) -> Result<()> {
+        self.rp_ctl(
+            channel,
+            rp::Header::new(rp::DUPLEX_BALANCE, instance).u32_at(0x18, level),
+        )
+    }
+
+    pub fn rp_ns(&mut self, channel: u16, instance: u16, ns: &rp::NoiseSuppressor) -> Result<()> {
+        let h = rp::Header::new(rp::NS, instance)
+            .u32_at(0x18, ns.enable as u32)
+            .u32_at(0x1c, ns.enhanced as u32)
+            .u16_at(0x20, ns.stationary)
+            .u16_at(0x22, ns.non_stationary);
+        self.rp_job(channel, &h, &[], &mut [], ns.enable as u32)
+            .map(drop)
+    }
+
+    /// Operation 21: the highest frequency of the call's audio.
+    pub fn rp_bandwidth(&mut self, channel: u16, instance: u16, hz: u32) -> Result<()> {
+        let h = rp::Header::new(rp::BANDWIDTH, instance).u32_at(0x18, hz);
+        self.rp_job(channel, &h, &[], &mut [], hz).map(drop)
+    }
+
+    /// Operation 13: the canceller's statistics ([`rp::STATS_BYTES`], not
+    /// decoded).
+    pub fn rp_stats(
+        &mut self,
+        channel: u16,
+        instance: u16,
+        stats: &mut [u8; rp::STATS_BYTES],
+    ) -> Result<()> {
+        let (_, n) = self.rp_job(
+            channel,
+            &rp::Header::new(rp::STATS, instance),
+            &[],
+            stats,
+            0,
+        )?;
+        if n < rp::STATS_BYTES {
+            return Err(Error::ShortReply {
+                want: rp::STATS_BYTES,
+                got: n,
+                client: abi::CLIENT_POLY_RP,
+                channel,
+                opcode: rp::STATS as u16,
+            });
+        }
+        Ok(())
+    }
+
+    /// One resampler job: returns the result's header, and its body in
+    /// `out` (the bytes stored).  A nonzero status is an error.
+    fn rsmpl_job(
+        &mut self,
+        channel: u16,
+        h: &rsmpl::Header,
+        body: &[u8],
+        out: &mut [u8],
+    ) -> Result<(rsmpl::Header, usize)> {
+        let frame = h.encode(body);
+        let mut reply = [0u8; rsmpl::HEADER + 2 * rp::MAX_FRAME_SAMPLES];
+        let n = self.transport.raw_job(
+            &RawRequest {
+                channel,
+                client: abi::CLIENT_POLY_RSMPL,
+                frame: &frame,
+                timeout_ms: 0,
+            },
+            &mut reply,
+        );
+        let n = self.answered(n)?.min(reply.len());
+        let (r, rbody) = rsmpl::Header::decode(&reply[..n]).ok_or(Error::ShortReply {
+            want: rsmpl::HEADER,
+            got: n,
+            client: abi::CLIENT_POLY_RSMPL,
+            channel,
+            opcode: h.opcode as u16,
+        })?;
+        if r.status != 0 {
+            return Err(Error::Rejected {
+                client: abi::CLIENT_POLY_RSMPL,
+                opcode: h.opcode,
+                status: r.status,
+            });
+        }
+        let stored = rbody.len().min(out.len());
+        out[..stored].copy_from_slice(&rbody[..stored]);
+        Ok((r, stored))
+    }
+
+    /// Operation 0: creates a context on `channel`, and returns the
+    /// context's handle.  Stock gives each context a separate channel.
+    pub fn rsmpl_init(&mut self, channel: u16) -> Result<u32> {
+        let h = rsmpl::Header {
+            opcode: rsmpl::INIT,
+            ..Default::default()
+        };
+        Ok(self.rsmpl_job(channel, &h, &[], &mut [])?.0.handle)
+    }
+
+    /// Operation 3, which stock sends after Init and at the end of a call,
+    /// and which reads as a reset.  The handle stays valid.
+    pub fn rsmpl_reset(&mut self, channel: u16, handle: u32) -> Result<()> {
+        let h = rsmpl::Header {
+            opcode: rsmpl::RESET,
+            handle,
+            ..Default::default()
+        };
+        self.rsmpl_job(channel, &h, &[], &mut []).map(drop)
+    }
+
+    /// Operation 1: `input` at the low rate to `out` at the high, which
+    /// must hold [`rsmpl::Ratio::up`] of it.
+    pub fn rsmpl_up(
+        &mut self,
+        channel: u16,
+        handle: u32,
+        ratio: rsmpl::Ratio,
+        input: &[i16],
+        out: &mut [i16],
+    ) -> Result<()> {
+        if out.len() != ratio.up(input.len()) {
+            return Err(Error::Invalid);
+        }
+        let h = rsmpl::Header {
+            opcode: rsmpl::UP,
+            up: ratio as u32,
+            ..rsmpl::Header::default()
+        };
+        self.rsmpl_resample(channel, handle, h, input, out)
+    }
+
+    /// Operation 2: `input` at the high rate to `out` at the low, which
+    /// must hold [`rsmpl::Ratio::down`] of it.
+    pub fn rsmpl_down(
+        &mut self,
+        channel: u16,
+        handle: u32,
+        ratio: rsmpl::Ratio,
+        input: &[i16],
+        out: &mut [i16],
+    ) -> Result<()> {
+        if out.len() != ratio.down(input.len()) {
+            return Err(Error::Invalid);
+        }
+        let h = rsmpl::Header {
+            opcode: rsmpl::DOWN,
+            down: ratio as u32,
+            ..rsmpl::Header::default()
+        };
+        self.rsmpl_resample(channel, handle, h, input, out)
+    }
+
+    /// A result must hold as many samples as `out`, by both of its counts.
+    fn rsmpl_resample(
+        &mut self,
+        channel: u16,
+        handle: u32,
+        h: rsmpl::Header,
+        input: &[i16],
+        out: &mut [i16],
+    ) -> Result<()> {
+        if input.len() > rp::MAX_FRAME_SAMPLES || out.len() > rp::MAX_FRAME_SAMPLES {
+            return Err(Error::TooLong);
+        }
+        let h = rsmpl::Header {
+            len: input.len() as u16,
+            handle,
+            input: input.len() as u32,
+            output: out.len() as u32,
+            ..h
+        };
+        let mut body = Vec::with_capacity(2 * input.len());
+        pcm_bytes(input, &mut body);
+        let mut bytes = [0u8; 2 * rp::MAX_FRAME_SAMPLES];
+        let (r, stored) = self.rsmpl_job(channel, &h, &body, &mut bytes)?;
+        let want = 2 * out.len();
+        let got = [2 * r.output as usize, 2 * usize::from(r.len)]
+            .into_iter()
+            .find(|&n| n != want)
+            .unwrap_or(stored.min(want));
+        if got != want {
+            return Err(Error::ShortReply {
+                want,
+                got,
+                client: abi::CLIENT_POLY_RSMPL,
+                channel,
+                opcode: h.opcode as u16,
+            });
+        }
+        bytes_pcm(&bytes[..want], out);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::MockTransport;
+    use crate::transport::Frame;
+
+    fn vpm() -> Vpm<MockTransport> {
+        let mut t = MockTransport::new(Family::Polycom);
+        t.log = Some(Vec::new());
+        Vpm::new(t).unwrap()
+    }
+
+    fn last(vpm: &mut Vpm<MockTransport>) -> Frame {
+        vpm.transport()
+            .log
+            .as_ref()
+            .unwrap()
+            .last()
+            .unwrap()
+            .clone()
+    }
+
+    /// The word at byte `offset` of the whole job frame, counting the three
+    /// words the driver writes.
+    fn word(f: &Frame, offset: usize) -> u16 {
+        f.words[(offset - 6) / 2]
+    }
+
+    fn dword(f: &Frame, offset: usize) -> u32 {
+        u32::from(word(f, offset)) | u32::from(word(f, offset + 2)) << 16
+    }
+
+    #[test]
+    fn rp_jobs_have_stocks_layout() {
+        let mut v = vpm();
+        let rp_ch = 47;
+
+        assert_eq!(
+            v.rp_open(rp_ch, 0, rp::Termination::Handsfree, 16_000)
+                .unwrap(),
+            1
+        );
+        let f = last(&mut v);
+        assert_eq!((f.client, f.channel, f.words.len()), (10, rp_ch, 17));
+        assert_eq!(word(&f, 0x06), 0);
+        assert_eq!(dword(&f, 0x08), rp::OPEN);
+        assert_eq!(word(&f, 0x10), 0);
+        assert_eq!(word(&f, 0x18), 0);
+        assert_eq!(dword(&f, 0x1c), 2);
+        assert_eq!(dword(&f, 0x20), 16_000);
+
+        v.rp_active(rp_ch, 1, 0).unwrap();
+        let f = last(&mut v);
+        assert_eq!((dword(&f, 0x08), word(&f, 0x10)), (rp::ACTIVE, 1));
+
+        let mut pcm = [7i16; 160];
+        v.rp_rx_frame(rp_ch, 1, 1, &mut pcm).unwrap();
+        let f = last(&mut v);
+        assert_eq!(dword(&f, 0x08), rp::RX_FRAME);
+        assert_eq!(word(&f, 0x0c), 160);
+        assert_eq!(word(&f, 0x18), 1);
+        assert_eq!(dword(&f, 0x1c), 15);
+        assert_eq!(f.words.len(), 17 + 160);
+        assert_eq!(f.words[17], 7);
+
+        let mut mic = [3i16; 160];
+        let reference = [5i16; 160];
+        v.rp_aec(rp_ch, 1, &mut mic, &reference, true).unwrap();
+        let f = last(&mut v);
+        assert_eq!(dword(&f, 0x08), rp::AEC);
+        assert_eq!(word(&f, 0x0c), 320);
+        assert_eq!(word(&f, 0x18), 1);
+        assert_eq!(dword(&f, 0x1c), 1);
+        assert_eq!((f.words[17], f.words[17 + 160]), (3, 5));
+        assert_eq!(f.words.len(), 17 + 320);
+
+        v.rp_tx_frame(rp_ch, 1, &mut mic).unwrap();
+        let f = last(&mut v);
+        assert_eq!((dword(&f, 0x08), word(&f, 0x0c)), (rp::TX_FRAME, 160));
+
+        v.rp_gain(rp_ch, 1, rp::RX, -90).unwrap();
+        let f = last(&mut v);
+        assert_eq!(dword(&f, 0x08), rp::GAIN);
+        assert_eq!(word(&f, 0x0c), 0);
+        assert_eq!((word(&f, 0x18), word(&f, 0x1a) as i16), (rp::RX, -60));
+        v.rp_gain(rp_ch, 1, rp::TX, 30).unwrap();
+        let f = last(&mut v);
+        assert_eq!((word(&f, 0x18), word(&f, 0x1a) as i16), (rp::TX, 24));
+
+        v.rp_ns(
+            rp_ch,
+            1,
+            &rp::NoiseSuppressor {
+                enable: true,
+                enhanced: true,
+                stationary: 195,
+                non_stationary: 8,
+            },
+        )
+        .unwrap();
+        let f = last(&mut v);
+        assert_eq!(dword(&f, 0x08), rp::NS);
+        assert_eq!((dword(&f, 0x18), dword(&f, 0x1c)), (1, 1));
+        assert_eq!((word(&f, 0x20), word(&f, 0x22)), (195, 8));
+
+        v.rp_aes(rp_ch, 1, true).unwrap();
+        v.rp_duplex_balance(rp_ch, 1, 0).unwrap();
+        v.rp_bandwidth(rp_ch, 1, 7000).unwrap();
+        let f = last(&mut v);
+        assert_eq!((dword(&f, 0x08), dword(&f, 0x18)), (rp::BANDWIDTH, 7000));
+
+        let mut stats = [1u8; rp::STATS_BYTES];
+        v.rp_stats(rp_ch, 1, &mut stats).unwrap();
+        assert_eq!(stats, [0; rp::STATS_BYTES]);
+
+        v.rp_idle(rp_ch, 1).unwrap();
+        v.rp_close(rp_ch, 1).unwrap();
+        let f = last(&mut v);
+        assert_eq!((dword(&f, 0x08), word(&f, 0x10)), (rp::CLOSE, 1));
+    }
+
+    #[test]
+    fn rp_results_are_checked() {
+        let mut v = vpm();
+        // a status other than the echoed value
+        v.transport().set_raw_handler(|req, reply| {
+            let (mut h, _) = rp::Header::decode(req.frame).unwrap();
+            h.status = 0x7e0;
+            h.len = 161;
+            let f = h.encode(&[0; 322]);
+            let n = f.len().min(reply.len());
+            reply[..n].copy_from_slice(&f[..n]);
+            Ok(f.len())
+        });
+        assert_eq!(
+            v.rp_aes(47, 1, true),
+            Err(Error::Rejected {
+                client: 10,
+                opcode: rp::AES,
+                status: 0x7e0
+            })
+        );
+        // a frame result longer than its request
+        v.transport().set_raw_handler(|req, reply| {
+            let (mut h, body) = rp::Header::decode(req.frame).unwrap();
+            h.len += 1;
+            let mut out = body.to_vec();
+            out.extend([0, 0]);
+            let f = h.encode(&out);
+            reply[..f.len()].copy_from_slice(&f);
+            Ok(f.len())
+        });
+        let mut pcm = [0i16; 160];
+        assert!(matches!(
+            v.rp_tx_frame(47, 1, &mut pcm),
+            Err(Error::ShortReply { .. })
+        ));
+        // a result without a whole header
+        v.transport().set_raw_handler(|_, _| Ok(10));
+        assert!(matches!(
+            v.rp_idle(47, 1),
+            Err(Error::ShortReply {
+                want: rp::HEADER,
+                got: 10,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn polycom_decoder_jobs() {
+        let mut v = vpm();
+        v.polycom_dec_init(0, 0, polycom::G722, polycom::G722_INIT_ARG2)
+            .unwrap();
+        let f = last(&mut v);
+        // word 3, instance, codec, operation, arguments, body bytes, body
+        assert_eq!(f.client, abi::CLIENT_PVE);
+        assert_eq!(f.words, [0, 0, 10, 3, 1, 40, 6, 0, 0x1000, 1]);
+
+        let mut pcm = [0u8; 320];
+        let n = v
+            .polycom_decode(0, 0, polycom::G722, Some(&[0x11; 80]), &mut pcm)
+            .unwrap();
+        assert_eq!(n, 320);
+        let f = last(&mut v);
+        assert_eq!(&f.words[..7], [0, 0, 10, 5, 0x100, 1, 80]);
+        assert_eq!(f.words.len(), 7 + 40);
+
+        v.polycom_decode(0, 0, polycom::G722, None, &mut pcm)
+            .unwrap();
+        let f = last(&mut v);
+        assert_eq!(f.words, [0, 0, 10, 5, 0x600, 1, 0]);
     }
 }

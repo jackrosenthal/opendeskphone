@@ -192,19 +192,16 @@ pub struct BoardGains {
 
 /// The board-table gains for a model and device.
 ///
-/// The VVX's are the stock phone application's defaults, which set the
-/// microphone's gain again when a path opens (to +27 dB from +18 for the
-/// speakerphone, to +28 from +31 for the handset and the headset): these
-/// are the gains a path opens with.  On the second generation, the VVX
-/// 101, 150, and 201, the VVX 250, 350, and 450, and the VVX 500 and 600,
-/// the handset has a path of its own, port B of the headset's channel,
-/// where stock's output control is a step higher than the headset's.
-///
-/// Stock compensates the speakerphone of the VVX 250, 350, and 450 in
-/// digital gain (`compiledDigitalOffsetsApply` in `polyapp`): over the VVX
-/// 400's, a transmit gain higher by 0, 11, and 12 units, and two others
-/// higher by 3, 2, and 2.  Here a unit is taken as a dB, and the transmit
-/// gain is the ADC's and the others the DAC's.
+/// The VVX's are the stock phone application's defaults on the VVX 400,
+/// which set the microphone's gain again when a path opens (to +27 dB from
+/// +18 for the speakerphone, to +28 from +31 for the handset and the
+/// headset): these are the gains a path opens with.  Where the handset has
+/// a path of its own, port B of the headset's channel, stock's output
+/// control is a step higher than the headset's.  Each model's analog
+/// offsets ([`VvxVoice`](opendeskphone_state::VvxVoice)) apply as their
+/// difference from the VVX 400's, in dB: the receive offset to the DAC's
+/// digital gain, the transmit offset to the microphone's, and the sidetone
+/// offset to the sidetone.
 pub fn board_gains(model: Model, device: PcmDevice) -> BoardGains {
     let new = matches!(model.family(), opendeskphone_state::Family::New);
     let g = |channel, port_b, mic_db, out_db, playback_digital_db, sidetone_db| BoardGains {
@@ -216,31 +213,21 @@ pub fn board_gains(model: Model, device: PcmDevice) -> BoardGains {
         playback_digital_db,
         sidetone_db,
     };
-    if let opendeskphone_state::Family::Vvx = model.family() {
-        let handset_port_b = model.vvx_entry()
-            || model.vvx_x50()
-            || matches!(
-                model,
-                Model::Vvx301
-                    | Model::Vvx311
-                    | Model::Vvx401
-                    | Model::Vvx411
-                    | Model::Vvx500
-                    | Model::Vvx600
-            );
-        let (tx_db, rx_db) = match model {
-            Model::Vvx250 => (0, 3),
-            Model::Vvx350 => (11, 2),
-            Model::Vvx450 => (12, 2),
-            _ => (0, 0),
+    if let (Some(voice), Some(base)) = (model.vvx_voice(), Model::Vvx400.vvx_voice()) {
+        let of = |p: &opendeskphone_state::VvxPaths| match device {
+            PcmDevice::Handset => p.handset,
+            PcmDevice::Headset => p.headset,
+            PcmDevice::Speaker => p.handsfree,
         };
+        let rx = of(&voice.analog_rx_db) - of(&base.analog_rx_db);
+        let tx = of(&voice.analog_tx_db) - of(&base.analog_tx_db);
+        let sidetone = |i: usize| Some(-18 + voice.sidetone_db[i] - base.sidetone_db[i]);
+        let port_b = voice.setup.handset_port_b();
         return match device {
-            PcmDevice::Speaker => BoardGains {
-                capture_digital_db: tx_db,
-                ..g(0, false, 27, -6, rx_db, None)
-            },
-            PcmDevice::Handset if handset_port_b => g(1, true, 28, 0, 0, Some(-18)),
-            PcmDevice::Handset | PcmDevice::Headset => g(1, false, 28, -3, 0, Some(-18)),
+            PcmDevice::Speaker => g(0, false, 27 + tx, -6, rx, None),
+            PcmDevice::Handset if port_b => g(1, true, 28 + tx, 0, rx, sidetone(0)),
+            PcmDevice::Handset => g(1, false, 28 + tx, -3, rx, sidetone(0)),
+            PcmDevice::Headset => g(1, false, 28 + tx, -3, rx, sidetone(1)),
         };
     }
     match (device, new) {
@@ -322,19 +309,26 @@ mod tests {
     }
 
     #[test]
-    fn the_second_generation_vvx_has_the_handset_on_port_b() {
-        assert!(board_gains(Model::Vvx401, PcmDevice::Handset).port_b);
-        assert!(!board_gains(Model::Vvx401, PcmDevice::Headset).port_b);
+    fn a_separate_handset_is_on_port_b() {
+        assert!(board_gains(Model::Vvx410, PcmDevice::Handset).port_b);
+        assert!(!board_gains(Model::Vvx410, PcmDevice::Headset).port_b);
         assert!(!board_gains(Model::Vvx400, PcmDevice::Handset).port_b);
-        assert!(board_gains(Model::Vvx450, PcmDevice::Handset).port_b);
     }
 
     #[test]
-    fn the_vvx_x50_speakerphone_has_stock_s_digital_offsets() {
+    fn vvx_analog_offsets_apply_from_the_vvx_400_s() {
+        assert_eq!(
+            board_gains(Model::Vvx400, PcmDevice::Handset),
+            board_gains(Model::Vvx300, PcmDevice::Handset)
+        );
+        let g = board_gains(Model::Vvx410, PcmDevice::Handset);
+        assert_eq!((g.playback_digital_db, g.mic_db), (-11, 28));
         let g = board_gains(Model::Vvx350, PcmDevice::Speaker);
-        assert_eq!((g.capture_digital_db, g.playback_digital_db), (11, 2));
-        let g = board_gains(Model::Vvx400, PcmDevice::Speaker);
-        assert_eq!((g.capture_digital_db, g.playback_digital_db), (0, 0));
+        assert_eq!((g.playback_digital_db, g.mic_db), (2, 20));
+        assert_eq!(
+            board_gains(Model::Vvx500, PcmDevice::Headset).sidetone_db,
+            Some(-29)
+        );
     }
 
     #[test]

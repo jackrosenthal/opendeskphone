@@ -28,6 +28,13 @@ pub enum Error {
         channel: u16,
         opcode: u16,
     },
+    /// The DSP answered a job with a failure status (the Polycom image's
+    /// clients report one in each result).
+    Rejected {
+        client: u16,
+        opcode: u32,
+        status: u32,
+    },
     /// The driver speaks another ABI version.
     AbiVersion(u32),
     /// Not available on this family (e.g., the BAND client on the old one).
@@ -94,6 +101,14 @@ impl fmt::Display for Error {
                     "short DSP result: {got} bytes, expected {want} (client {client}, channel {channel}, operation {opcode})"
                 )
             }
+            Error::Rejected {
+                client,
+                opcode,
+                status,
+            } => write!(
+                f,
+                "the DSP refused client {client} operation {opcode} with status {status:#x}"
+            ),
             Error::AbiVersion(v) => write!(f, "driver ABI version {v} is not supported"),
             Error::NotOnThisFamily => f.write_str("not available on this DSP family"),
             Error::Unsupported(what) => write!(f, "unsupported: {what}"),

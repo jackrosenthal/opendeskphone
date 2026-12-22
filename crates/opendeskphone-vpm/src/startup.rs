@@ -12,6 +12,9 @@
 //! register loads that follow were captured on a D40.  The order of that
 //! tail mirrors the new family's and is an inference; so is the headset
 //! canceller's register file (the handset's with the headset's gain).
+//!
+//! Polycom family: the resampler contexts that the VVX 500 and 600 need
+//! ([`open_resamplers`]).
 
 use crate::replay::{self, JobLike, OwnedJob, ReplayJob};
 use crate::transport::{Reply, Transport};
@@ -91,7 +94,9 @@ fn synth(
 }
 
 /// Default receive gains in dB * 256 as the stock firmware sets them:
-/// handset -9, headset +2, speakerphone -3 (new family) or +1 (old).
+/// handset -9, headset +2, speakerphone -3 (new family) or +1 (old); on the
+/// Polycom family, stock's digital receive gains: handset -15, headset -18,
+/// handsfree 0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DefaultGains {
     pub handset: i16,
@@ -103,9 +108,10 @@ pub struct DefaultGains {
 #[derive(Clone, Debug)]
 pub struct Tuning {
     pub family: Family,
-    /// 17 words each: handset, headset.
+    /// 17 words each: handset, headset.  Zero on the Polycom family, which
+    /// has no canceller register files.
     pub hec: [[u16; hec::NUM_REGS]; 2],
-    /// 932 words (new family) or 931 (old).
+    /// 932 words (new family), 931 (old), or none (Polycom).
     pub sbaec: &'static [u16],
     pub gains: DefaultGains,
 }
@@ -113,6 +119,18 @@ pub struct Tuning {
 /// The tuning captured for a family.  It is one D60's and one D40's; other
 /// models of the family get it until their own is captured.
 pub fn tuning(family: Family) -> Tuning {
+    if family == Family::Polycom {
+        return Tuning {
+            family,
+            hec: [[0; hec::NUM_REGS]; 2],
+            sbaec: &[],
+            gains: DefaultGains {
+                handset: -15 * 256,
+                headset: -18 * 256,
+                speaker: 0,
+            },
+        };
+    }
     let t = replay::table(family);
     let find = |seq: &str, client: u16, op: u16, channel: Option<u16>| -> &'static [u16] {
         t.sequence(seq)
@@ -147,6 +165,7 @@ pub fn tuning(family: Family) -> Tuning {
                 speaker: 256,
             },
         ),
+        Family::Polycom => unreachable!("returned above"),
     };
     // The handset's captured register file (word 2 is its receive gain).
     let handset: [u16; hec::NUM_REGS] = find(
@@ -173,6 +192,7 @@ pub fn tuning(family: Family) -> Tuning {
             r[2] = gains.headset as u16;
             r
         }
+        Family::Polycom => unreachable!("returned above"),
     };
     Tuning {
         family,
@@ -182,7 +202,8 @@ pub fn tuning(family: Family) -> Tuning {
     }
 }
 
-/// The jobs to send once after the DSP has started, in order.
+/// The jobs to send once after the DSP has started, in order.  The Polycom
+/// image's need their results: see [`open_resamplers`].
 pub fn startup_jobs(family: Family, opts: &StartupOptions) -> Vec<OwnedJob> {
     let t = replay::table(family);
     let mut out = Vec::new();
@@ -402,8 +423,34 @@ pub fn startup_jobs(family: Family, opts: &StartupOptions) -> Vec<OwnedJob> {
                 &[],
             ));
         }
+        Family::Polycom => {}
     }
     out
+}
+
+/// Two of the Polycom image's resampler contexts, by their handles.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Resamplers {
+    /// The context that raises the rate.
+    pub up: u32,
+    /// The context that lowers the rate.
+    pub down: u32,
+}
+
+/// Creates a resampler context each way on [`ChannelMap::rsmpl`]'s
+/// channels, as stock creates its contexts after the DSP has started:
+/// Init, whose result has the handle, then Reset.
+pub fn open_resamplers<T: Transport>(vpm: &mut Vpm<T>) -> Result<Resamplers> {
+    let (up, down) = ChannelMap::new(Family::Polycom).rsmpl();
+    let mut open = |channel| {
+        let handle = vpm.rsmpl_init(channel)?;
+        vpm.rsmpl_reset(channel, handle)?;
+        Ok::<_, Error>(handle)
+    };
+    Ok(Resamplers {
+        up: open(up)?,
+        down: open(down)?,
+    })
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

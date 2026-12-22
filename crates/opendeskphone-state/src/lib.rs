@@ -77,6 +77,7 @@ mod sync;
 mod themes;
 mod types;
 mod version;
+mod vvx_voice;
 
 pub use command::{
     Command, CommandError, CommandReceiver, CommandResult, Domain, Envelope, ForwardKind, Pending,
@@ -91,6 +92,7 @@ pub use sync::Queue;
 pub use themes::{DEFAULT_THEME, THEMES, ThemeName};
 pub use types::*;
 pub use version::{BadVersion, FirmwareVersion};
+pub use vvx_voice::{VvxPaths, VvxSetup, VvxVoice};
 
 #[cfg(all(test, feature = "std"))]
 mod tests {

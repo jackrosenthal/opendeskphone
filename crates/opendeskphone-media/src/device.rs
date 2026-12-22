@@ -41,8 +41,12 @@ pub enum GainControl {
     Sidetone,
 }
 
+/// The most samples in 10 ms at a front end's rate: 48 kHz, the VVX 500's
+/// and 600's.
+pub const MAX_DEVICE_FRAME: usize = 480;
+
 /// The audio front end: one capture and one playback stream of 16-bit mono
-/// at the family's rate (32 kHz new, 16 kHz old).
+/// at the model's rate (32 kHz new, 16 kHz old, 16 or 48 kHz VVX).
 pub trait AudioDevice: Send {
     fn rate(&self) -> u32;
     /// Opens capture and playback on a path, closing any other.
@@ -101,6 +105,13 @@ pub trait Dsp: Send {
     fn wb_to_bands(&mut self, slot: usize, wb: &[i16; WB], out: &mut BandFrame) -> DspResult<()>;
     /// Band buffers to 16 kHz PCM.
     fn bands_to_wb(&mut self, slot: usize, bands: &BandFrame, wb: &mut [i16; WB]) -> DspResult<()>;
+
+    /// The highest frequency of the streams' audio, 4000 Hz while only
+    /// narrowband streams run and 7000 Hz otherwise, and the number of
+    /// streams.
+    fn set_bandwidth(&mut self, _hz: u32, _streams: usize) -> DspResult<()> {
+        Ok(())
+    }
 
     /// Prepares a stream slot's encoder and decoder.
     fn codec_open(&mut self, slot: usize, codec: Codec) -> DspResult<()>;

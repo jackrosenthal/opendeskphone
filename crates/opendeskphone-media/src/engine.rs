@@ -33,8 +33,8 @@ use std::time::{Duration, Instant};
 
 use opendeskphone_vpm::Codec;
 
-use crate::bands::{BandFrame, NB, SWB, Split2, WB, mix_into, scale};
-use crate::device::{AudioDevice, AudioPath, Dsp, GainControl};
+use crate::bands::{BandFrame, NB, Split2, WB, mix_into, scale};
+use crate::device::{AudioDevice, AudioPath, Dsp, GainControl, MAX_DEVICE_FRAME};
 use crate::dtmf::{DtmfEdge, DtmfReceiver, DtmfSender, EventPayload};
 use crate::jitter::{JitterBuffer, JitterStats, Pop, UNIT_MAX};
 use crate::ring::{RingPlayer, RingSource};
@@ -473,8 +473,8 @@ pub struct EngineCore {
     dsp_errors: u32,
     audio_errors: u32,
     // scratch, so that the tick does not allocate
-    mic_pcm: [i16; SWB],
-    spk_pcm: [i16; SWB],
+    mic_pcm: [i16; MAX_DEVICE_FRAME],
+    spk_pcm: [i16; MAX_DEVICE_FRAME],
     meters: Arc<Meters>,
     window: MeterWindow,
     mic: BandFrame,
@@ -515,8 +515,8 @@ impl EngineCore {
             dsp_failed: false,
             dsp_errors: 0,
             audio_errors: 0,
-            mic_pcm: [0; SWB],
-            spk_pcm: [0; SWB],
+            mic_pcm: [0; MAX_DEVICE_FRAME],
+            spk_pcm: [0; MAX_DEVICE_FRAME],
             meters: Arc::new(Meters::default()),
             window: MeterWindow::default(),
             mic: BandFrame::ZERO,
@@ -656,8 +656,14 @@ impl EngineCore {
     /// Applies a command.  [`Command::Shutdown`] closes everything.
     pub fn handle(&mut self, cmd: Command) {
         match cmd {
-            Command::StartStream { id, config } => self.start_stream(id, *config),
-            Command::StopStream { id } => self.stop_stream(id),
+            Command::StartStream { id, config } => {
+                self.start_stream(id, *config);
+                self.update_bandwidth();
+            }
+            Command::StopStream { id } => {
+                self.stop_stream(id);
+                self.update_bandwidth();
+            }
             Command::SetDirection { id, send, recv } => {
                 if let Some(Some(s)) = self.streams.get_mut(id) {
                     if recv && !s.recv {
@@ -867,6 +873,16 @@ impl EngineCore {
             srtp,
             dsp_ready,
         }));
+    }
+
+    fn update_bandwidth(&mut self) {
+        let streams = self.streams.iter().flatten().count();
+        let mut codecs = self.streams.iter().flatten().map(|s| s.codec).peekable();
+        let narrow = codecs.peek().is_some() && codecs.all(|c| c != PayloadCodec::G722);
+        let hz = if narrow { 4000 } else { 7000 };
+        if let Err(e) = self.dsp.set_bandwidth(hz, streams) {
+            self.dsp_error(e);
+        }
     }
 
     fn stop_stream(&mut self, id: usize) {

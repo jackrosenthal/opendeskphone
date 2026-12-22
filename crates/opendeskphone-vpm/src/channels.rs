@@ -2,6 +2,9 @@
 //! The vendor's channel map.  Channel numbers are the caller's choice (the
 //! DSP learns of a channel from the first job that names it), but the stock
 //! firmware always ends up with this allocation, so it is the safe one.
+//! The Polycom family's is stock's order (codecs, then the resampler, then
+//! the acoustic path), but not stock's numbers, which come from the order in
+//! which its host code opens channels.
 
 use crate::Family;
 
@@ -27,13 +30,31 @@ impl ChannelMap {
     }
 
     /// (encode channel, decode channel) of voice stream 0..3.  The PVE
-    /// instance of a stream is the stream number.
+    /// instance of a stream is the stream number.  The Polycom family has
+    /// decoders only: stock encodes on the ARM.
     pub fn pve(&self, stream: usize) -> (u16, u16) {
         let s = stream as u16;
         match self.family {
             Family::New => (4 * s, 4 * s + 1),
             Family::Old => (2 * s, 2 * s + 1),
+            Family::Polycom => (s, s),
         }
+    }
+
+    /// The Polycom family's acoustic path (the RP client), which holds the
+    /// canceller of every path.  Stock's come after its 47 or so codec,
+    /// resampler, and tone channels.
+    pub fn rp(&self) -> u16 {
+        47
+    }
+
+    /// The Polycom family's resampler (client 11): the channel of the
+    /// context that raises the rate, and of the one that lowers the rate.
+    /// Stock opens a channel for each of its contexts, those that raise
+    /// first.
+    pub fn rsmpl(&self) -> (u16, u16) {
+        let first = NUM_STREAMS as u16;
+        (first, first + 1)
     }
 
     /// Filter bank of voice stream 0..3 (new family).
@@ -51,6 +72,7 @@ impl ChannelMap {
         match self.family {
             Family::New => 12 + 3 * instance,
             Family::Old => 6 + instance,
+            Family::Polycom => self.rp(),
         }
     }
 
@@ -68,6 +90,7 @@ impl ChannelMap {
         match self.family {
             Family::New => 18,
             Family::Old => 8,
+            Family::Polycom => self.rp(),
         }
     }
 
@@ -86,6 +109,7 @@ impl ChannelMap {
         match self.family {
             Family::New => 21,
             Family::Old => 9,
+            Family::Polycom => self.rp() + 1,
         }
     }
 }

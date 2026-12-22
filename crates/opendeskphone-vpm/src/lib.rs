@@ -28,7 +28,7 @@ pub use abi::{Info, Job};
 pub use channels::ChannelMap;
 pub use codec::{Codec, CodecParams};
 pub use error::{Error, Result};
-pub use transport::{Device, MockTransport, Transport};
+pub use transport::{Device, MockTransport, RawRequest, Transport};
 pub use vpm::*;
 
 /// Firmware and SoC family.  They differ in ring size, channels, clients,
@@ -39,6 +39,9 @@ pub enum Family {
     Old,
     /// BCM11188, BCM11189: D60, D62, D65.  32 kHz audio.
     New,
+    /// BCM11186 with Polycom's images: the VVX series.  16 kHz audio, 48 kHz
+    /// on the VVX 500 and 600, and Polycom's clients beside the vocoders.
+    Polycom,
 }
 
 impl Family {
@@ -46,6 +49,7 @@ impl Family {
         match v {
             abi::FAMILY_OLD => Some(Family::Old),
             abi::FAMILY_NEW => Some(Family::New),
+            abi::FAMILY_POLYCOM => Some(Family::Polycom),
             _ => None,
         }
     }
@@ -54,13 +58,15 @@ impl Family {
         match self {
             Family::Old => abi::FAMILY_OLD,
             Family::New => abi::FAMILY_NEW,
+            Family::Polycom => abi::FAMILY_POLYCOM,
         }
     }
 
-    /// Sample rate of the audio front end.
+    /// Sample rate of the audio front end; the VVX 500's and 600's is
+    /// 48 kHz.
     pub fn device_rate(self) -> u32 {
         match self {
-            Family::Old => 16_000,
+            Family::Old | Family::Polycom => 16_000,
             Family::New => 32_000,
         }
     }
@@ -70,6 +76,9 @@ impl Family {
         match model.trim().to_ascii_uppercase().as_str() {
             "D40" | "D45" | "D50" | "D70" => Some(Family::Old),
             "D60" | "D62" | "D65" => Some(Family::New),
+            "VVX101" | "VVX150" | "VVX201" | "VVX250" | "VVX300" | "VVX301" | "VVX310"
+            | "VVX311" | "VVX350" | "VVX400" | "VVX401" | "VVX410" | "VVX411" | "VVX450"
+            | "VVX500" | "VVX600" => Some(Family::Polycom),
             _ => None,
         }
     }
