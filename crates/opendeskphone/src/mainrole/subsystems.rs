@@ -2,8 +2,8 @@
 //!
 //! This is the integration point.  The order is the dependency order and
 //! should be kept.  Every step is contained: a subsystem that fails to start
-//! is logged, shown in `dphone health`/`dphone state`, and skipped; the SSH
-//! server and the diag socket (started before this) stay up regardless.
+//! is logged, shown in `dphone state health`, and skipped; the SSH server and
+//! the diag socket (started before this) stay up regardless.
 //!
 //! Every subsystem gets a clone of [`Context`] and from it:
 //!
