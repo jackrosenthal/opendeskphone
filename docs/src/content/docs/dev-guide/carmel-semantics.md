@@ -469,7 +469,7 @@ sampled early; see Latency.  The firmware runs in static mode outside
   with `ccfg1` in full mode, runs its first `loadce1` on the wrong flag
   and refuses every RFC 4733 packet by its length check.  Compiled code
   therefore runs `loadce1 static` where `ccfg1` may be in full mode
-  ([carmel-cc](carmel-cc.md#generated-code), "Full mode").
+  ([carmel-cc](carmel-cc.md#bindings), `ccfg1_full`).
 
 ## Interrupts
 
@@ -775,8 +775,7 @@ The assembler accepts these, and the chip does something else:
   24-bit grammar puts the bits of both register numbers there.
   `changer.24 r0,r1+3` and `changer.24 r1,r0+15` encode as
   `changer r1,r1+k`, which adds `k` to `r1`.  The 48-bit form assigns `rX`,
-  and the 24-bit `changer rX,rX+k` works.  Without a size suffix, the
-  assembler of `crates/carmel` takes the 48-bit form for two registers.
+  and the 24-bit `changer rX,rX+k` works.
 - **`callabs aN`, 48-bit:** calls the address in `a0` for every `aN`, and
   takes the value that `a0` had before the two preceding program words.
   The 24-bit form calls through `a0` to `a3`.
@@ -789,14 +788,8 @@ The assembler accepts these, and the chip does something else:
 - **`move aNl,k` in the odd half of a parallel pair:** see Pairs.
 - **`repeat` beside a sequential pair:** see Loops.
 
-The assembler of `crates/carmel` rejects the forms of this list that show
-in the text of an instruction and its place in a program word, and names
-the rule in the error.  A comment that starts with `unsafe` or
-`unsafe(rule,...)` allows them on one line, `carmel asm
---allow-unsafe-encodings` and `layout_unchecked` allow them everywhere, and
-`carmel dis` writes the comment on each line of an image that has such a
-form.  The latency rules are not
-checked.
+The assembler refuses these forms ([carmel](carmel.md#unsafe-encodings)),
+but does not check the latency rules.
 
 ## Compiled code
 
@@ -827,8 +820,5 @@ Behavior that compiled code relies on, besides the entries marked
 - `rol`, `ror`, `divsl`, `minm`, `maxbtr`, `minbtr`, `add2`, `sub2`, `lim8`,
   `swap`, `bankxchg`, `movd2p`, `movp2d`, and CLIW references.
 - The `btr` operand of `divsh`.
-- The pointer modes `reg` and `bitr`.
 - `goabs` from an accumulator, and the return address of a call in the
   even half of a sequential pair.
-- Interrupts: nested interrupts, the interrupt controller's registers, and
-  what starts the periodic interrupt.
