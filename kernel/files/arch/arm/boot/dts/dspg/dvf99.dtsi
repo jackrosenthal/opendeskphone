@@ -376,15 +376,16 @@
 			clocks = <&cmu DVF99_CLK_CSS>, <&cmu DVF99_CLK_CSS_ARM>,
 				 <&cmu DVF99_CLK_BMP>, <&cmu DVF99_CLK_CSS_DRT>,
 				 <&cmu DVF99_CLK_DCLASS>, <&cmu DVF99_CLK_APU>,
-				 <&cmu DVF99_CLK_PMU>;
+				 <&cmu DVF99_CLK_PMU>, <&cmu DVF99_CLK_CSS_TIMER2>;
 			clock-names = "css", "cpu", "bmp", "drt", "dclass", "apu",
-				      "pmu";
+				      "pmu", "timer2";
 			assigned-clocks = <&cmu DVF99_CLK_DCLASS>;
 			assigned-clock-rates = <19008000>;
 			resets = <&cmu DVF99_RST_CSS>, <&cmu DVF99_RST_CSS_ARM>,
 				 <&cmu DVF99_RST_CSS_BMP>, <&cmu DVF99_RST_CSS_DRT>,
-				 <&cmu DVF99_RST_DCLASS>;
-			reset-names = "css", "cpu", "bmp", "drt", "dclass";
+				 <&cmu DVF99_RST_DCLASS>, <&cmu DVF99_RST_CSS_TIMERS>;
+			reset-names = "css", "cpu", "bmp", "drt", "dclass",
+				      "timers";
 			memory-region = <&css_region>;
 			mboxes = <&sec 0>;
 			pinctrl-names = "default";

@@ -1,6 +1,8 @@
+use crate::ec::{Bridge, Queues};
+use crate::mode::MAX_WORDS;
 use crate::{Mode, Region, dclass, mode};
 use core::mem::{offset_of, size_of};
-use dvf99_css_shm::{Control, STREAMS, Stream, error, state, stream, stream_offset};
+use dvf99_css_shm::{CANCELLERS, Control, STREAMS, Stream, error, state, stream, stream_offset};
 
 /// The audio blocks, as the engine drives them.
 pub trait Hardware {
@@ -101,8 +103,9 @@ impl Ring {
     }
 }
 
-/// Moves samples between the audio blocks and the rings.
-pub struct Engine {
+/// Moves samples between the audio blocks and the rings, and through the
+/// echo cancellers' `queues`.
+pub struct Engine<'a> {
     mode: &'static Mode,
     frames: u32,
     active: u32,
@@ -110,16 +113,13 @@ pub struct Engine {
     /// the host clears them.
     refused: u32,
     rings: [Ring; STREAMS],
+    queues: &'a Queues,
+    /// The capture streams' cancellers.
+    bridges: [Bridge; CANCELLERS],
 }
 
-impl Default for Engine {
-    fn default() -> Engine {
-        Engine::new()
-    }
-}
-
-impl Engine {
-    pub const fn new() -> Engine {
+impl<'a> Engine<'a> {
+    pub const fn new(queues: &'a Queues) -> Engine<'a> {
         Engine {
             mode: &mode::MODES[0],
             frames: 0,
@@ -132,6 +132,8 @@ impl Engine {
                 position: 0,
                 elapsed: 0,
             }; STREAMS],
+            queues,
+            bridges: [Bridge::new(); CANCELLERS],
         }
     }
 
@@ -157,12 +159,14 @@ impl Engine {
         }
 
         let mut passed = false;
+        let mut mic = [[0i16; 2 * MAX_WORDS]; CANCELLERS];
         if self.active & DRT != 0 {
-            passed |= self.drt(shm, hw);
+            passed |= self.drt(shm, hw, &mut mic);
         }
         if self.active & SPEAKER != 0 {
             passed |= self.speaker(shm, hw);
         }
+        passed |= self.cancel(shm, &mic);
         for n in 0..STREAMS {
             if self.active & bit(n) != 0 {
                 let position = stream_offset(n) + offset_of!(Stream, position);
@@ -215,6 +219,23 @@ impl Engine {
         }
 
         self.active = enable;
+        let (started, changed) = (after & !before, after ^ before);
+        for (n, b) in self.bridges.iter_mut().enumerate() {
+            let capture = stream::CAPTURE1 + n;
+            if started & bit(capture) != 0 {
+                b.start(self.queues, shm, n, self.mode.rate);
+            } else if changed & bit(capture) != 0 {
+                b.on = false;
+            } else if !b.on || changed & bit(b.reference) == 0 {
+                continue;
+            }
+            if b.on {
+                // The samples already in the speaker's FIFO play first:
+                // `speaker` queues as many zeros.
+                b.sync(0);
+                b.speaker_sync = b.reference == stream::SPEAKER && after & SPEAKER != 0;
+            }
+        }
         if requested != 0 {
             shm.write(offset_of!(Control, error), code);
         }
@@ -227,11 +248,18 @@ impl Engine {
         shm.write(offset_of!(Control, state), s);
     }
 
-    fn drt(&mut self, shm: &mut Region, hw: &mut impl Hardware) -> bool {
+    /// Moves the codecs' samples, and leaves in `mic` those of the capture
+    /// streams with a canceller.
+    fn drt(
+        &mut self,
+        shm: &mut Region,
+        hw: &mut impl Hardware,
+        mic: &mut [[i16; 2 * MAX_WORDS]; CANCELLERS],
+    ) -> bool {
         let (words, step, n) = (self.mode.words, self.mode.step, self.mode.samples());
         let mut passed = false;
         for codec in 0..2 {
-            let mut slots = [0i16; 2 * crate::mode::MAX_WORDS];
+            let mut slots = [0i16; 2 * MAX_WORDS];
             for w in 0..words {
                 let v = hw.drt_read(codec, w);
                 slots[2 * w] = v as i16;
@@ -239,17 +267,20 @@ impl Engine {
             }
             let capture = stream::CAPTURE1 + codec;
             if self.active & bit(capture) != 0 {
-                let mut samples = [0i16; 2 * crate::mode::MAX_WORDS];
+                let samples = &mut mic[codec];
                 for (i, s) in samples[..n].iter_mut().enumerate() {
                     *s = slots[i * step];
                 }
-                passed |= self.rings[capture].put(shm, &samples[..n]);
+                if !self.bridges[codec].on {
+                    passed |= self.rings[capture].put(shm, &samples[..n]);
+                }
             }
 
             let playback = stream::PLAYBACK1 + codec;
-            let mut samples = [0i16; 2 * crate::mode::MAX_WORDS];
+            let mut samples = [0i16; 2 * MAX_WORDS];
             if self.active & bit(playback) != 0 {
                 passed |= self.rings[playback].take(shm, &mut samples[..n]);
+                self.tap(playback, 0, &samples[..n]);
             }
             for w in 0..words {
                 let lo = samples[2 * w / step] as u16 as u32;
@@ -266,6 +297,40 @@ impl Engine {
         let passed = self.rings[stream::SPEAKER].take(shm, &mut samples[..n]);
         for &s in &samples[..n] {
             hw.speaker_write(s);
+        }
+        self.tap(stream::SPEAKER, dclass::FIFO_DEPTH - n, &samples[..n]);
+        passed
+    }
+
+    /// Queues the samples that `playback` took for the cancellers whose
+    /// reference `playback` is; `queued` is how many samples the output
+    /// held before.
+    fn tap(&mut self, playback: usize, queued: usize, samples: &[i16]) {
+        for b in &mut self.bridges {
+            if b.on && b.reference == playback {
+                if b.speaker_sync {
+                    b.speaker_sync = false;
+                    b.sync(queued);
+                }
+                b.push(samples);
+            }
+        }
+    }
+
+    /// Runs the capture streams with a canceller through their bridges.
+    fn cancel(&mut self, shm: &mut Region, mic: &[[i16; 2 * MAX_WORDS]; CANCELLERS]) -> bool {
+        let n = self.mode.samples();
+        let mut passed = false;
+        for (c, b) in self.bridges.iter_mut().enumerate() {
+            let capture = stream::CAPTURE1 + c;
+            if !b.on || self.active & bit(capture) == 0 {
+                continue;
+            }
+            let mut out = [0i16; 2 * MAX_WORDS];
+            for (o, &m) in out[..n].iter_mut().zip(&mic[c][..n]) {
+                *o = b.sample(self.queues, c, m);
+            }
+            passed |= self.rings[capture].put(shm, &out[..n]);
         }
         passed
     }

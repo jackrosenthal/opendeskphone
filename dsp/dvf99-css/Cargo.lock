@@ -27,6 +27,7 @@ dependencies = [
 name = "dvf99-css-audio"
 version = "0.0.0"
 dependencies = [
+ "dvf99-css-eac",
  "dvf99-css-shm",
  "impiir",
  "num-complex",

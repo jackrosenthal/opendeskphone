@@ -28,6 +28,32 @@
 //! [`Control::rate`] when `active` goes from 0 to nonzero, so the host
 //! changes the rate only while `active` is 0.
 //!
+//! # Echo cancellers
+//!
+//! Each capture stream has a [`Canceller`], which removes from the stream
+//! the echo of one playback stream, its reference.  The firmware reads
+//! [`Canceller::mode`], [`Canceller::reference`], and
+//! [`Canceller::profile`] when the capture stream starts, so the host
+//! changes them only while the stream's bit in `active` is clear.  With a
+//! mode other than [`canceller::OFF`], the capture ring receives the
+//! canceller's output, which lags the microphone by two blocks (20 ms) and
+//! the canceller's overlap ([`canceller::LATENCY_MS`]); the ring's first
+//! two blocks are zero.  A block that the canceller is too late for passes
+//! the microphone through, two blocks late, and counts in
+//! [`Canceller::overruns`].  A reference stream that is not running counts
+//! as silence.
+//!
+//! [`Canceller::params`] holds the canceller's parameters, or zeros for the
+//! profile's.  The firmware takes the parameters when the capture stream
+//! starts and whenever [`Canceller::generation`] changes, at the next block
+//! boundary, and then writes the generation to [`Canceller::applied`], or
+//! [`canceller::REFUSED`] with an [`canceller::error`] code if the
+//! settings are invalid, in which case the stream passes the microphone
+//! through, two blocks late.  The host makes the generation odd while the
+//! host writes the parameters, and even again after; the firmware takes
+//! the parameters only at an even generation that holds while the
+//! firmware reads them, and otherwise tries again at the next block.
+//!
 //! # Loading
 //!
 //! The image runs from ITCM at CSS address 0 (0x08000000 for the
@@ -37,12 +63,12 @@
 //! The CSS runs without an MMU or caches.  Before releasing the CSS's ARM
 //! from reset, the host:
 //!
-//! 1. enables the CSS, BMP, CSS DRT, DCLASS, APU, and PMU clocks, with the
-//!    APU clock near 13.824 MHz and the DCLASS clock near 19.008 MHz, both
-//!    divided from one PLL, which keeps the loudspeaker's rate equal to the
-//!    frame rate;
-//! 2. asserts and deasserts the CSS BMP, CSS DRT, and DCLASS resets, with
-//!    those clocks running;
+//! 1. enables the CSS, BMP, CSS DRT, DCLASS, APU, PMU, and CSS timer 2
+//!    clocks, with the APU clock near 13.824 MHz and the DCLASS clock near
+//!    19.008 MHz, both divided from one PLL, which keeps the loudspeaker's
+//!    rate equal to the frame rate;
+//! 2. asserts and deasserts the CSS BMP, CSS DRT, DCLASS, and CSS timer
+//!    resets, with those clocks running;
 //! 3. copies the ITCM bytes, and writes [`Boot`] at [`BOOT_OFFSET`].
 
 #![no_std]
@@ -67,13 +93,19 @@ pub struct Boot {
 /// "ODPA".
 pub const MAGIC: u32 = u32::from_le_bytes(*b"ODPA");
 /// Bumped on any change to this layout or protocol.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 /// SEC slot of the firmware's doorbell to the host.
 pub const DOORBELL_SLOT: usize = 0;
 
 /// Number of [`Stream`]s.
 pub const STREAMS: usize = 5;
+
+/// Number of [`Canceller`]s, one a capture stream.
+pub const CANCELLERS: usize = 2;
+
+/// Words of [`Canceller::params`].
+pub const PARAMS_WORDS: usize = 103;
 
 /// Stream numbers: bit `n` of [`Control::enable`] and [`Control::active`]
 /// is stream `n`.
@@ -118,6 +150,106 @@ pub mod fault {
     pub const PANIC: u32 = 6;
 }
 
+/// [`Canceller`] values.
+pub mod canceller {
+    /// [`super::Canceller::mode`]: the canceller is off, and the capture
+    /// ring receives the microphone.
+    pub const OFF: u32 = 0;
+    /// Stock's "On": the adaptive filter, echo and noise suppression, and
+    /// comfort noise.
+    pub const ON: u32 = 0x8f;
+    /// Stock's "Non-linear": "On" and the nonlinear attenuation.
+    pub const NONLINEAR: u32 = 0xaf;
+
+    /// [`super::Canceller::profile`]: stock's tuning for a path.
+    pub const HANDSET: u32 = 0;
+    pub const HEADSET: u32 = 1;
+    pub const SPEAKER: u32 = 2;
+
+    /// Set in [`super::Canceller::applied`] with an [`error`] code.
+    pub const REFUSED: u32 = 1 << 31;
+
+    /// Why the firmware refused a canceller's settings.
+    pub mod error {
+        pub const RATE: u32 = 1;
+        /// A mode bit that the canceller does not implement.
+        pub const MODE: u32 = 2;
+        /// The tap counts are out of range.
+        pub const TAPS: u32 = 3;
+        /// The echo path delay is out of range.
+        pub const DELAY: u32 = 4;
+        /// The reference is not a playback stream.
+        pub const REFERENCE: u32 = 5;
+        pub const PROFILE: u32 = 6;
+    }
+
+    /// The canceller's latency past two blocks, the post-filter's overlap:
+    /// 6 ms, 48 samples at 8 kHz and 96 at 16 kHz.
+    pub const LATENCY_MS: u32 = 6;
+}
+
+/// The echo canceller of a capture stream.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Canceller {
+    /// Host: a [`canceller`] mode, or stock's mode bits.
+    pub mode: u32,
+    /// Host: the playback stream whose echo the canceller removes.
+    pub reference: u32,
+    /// Host: a [`canceller`] profile.
+    pub profile: u32,
+    /// Host: odd while the host writes [`Canceller::params`], and a new
+    /// even value after.
+    pub generation: u32,
+    /// Host: the parameters, laid out as `dvf99_css_eac::Params`, or all
+    /// zero for the profile's.
+    pub params: [u32; PARAMS_WORDS],
+    /// Firmware: the generation in use, or [`canceller::REFUSED`] and an
+    /// error code.
+    pub applied: u32,
+    /// Firmware: the last block's status bits, as stock's.
+    pub status: u32,
+    /// Firmware: the echo return loss enhancement, in 1/256 dB.
+    pub erle: i32,
+    /// Firmware: the microphone's excess over echo and noise, Q5.
+    pub mic_snr: i32,
+    /// Firmware: stock's loudspeaker gain for loss balancing, Q15.
+    pub gain_lsp: i32,
+    /// Firmware: blocks processed since the stream started.
+    pub blocks: u32,
+    /// Firmware: blocks that the canceller was too late for, and that
+    /// passed the microphone through.
+    pub overruns: u32,
+    /// Firmware: CPU cycles that the last block took, frame interrupts
+    /// included, or 0 without a running timer.
+    pub cycles: u32,
+    /// Firmware: the most CPU cycles a block took.
+    pub cycles_max: u32,
+    pub reserved: [u32; 4],
+}
+
+impl Default for Canceller {
+    fn default() -> Canceller {
+        Canceller {
+            mode: 0,
+            reference: 0,
+            profile: 0,
+            generation: 0,
+            params: [0; PARAMS_WORDS],
+            applied: 0,
+            status: 0,
+            erle: 0,
+            mic_snr: 0,
+            gain_lsp: 0,
+            blocks: 0,
+            overruns: 0,
+            cycles: 0,
+            cycles_max: 0,
+            reserved: [0; 4],
+        }
+    }
+}
+
 /// One ring.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -159,6 +291,8 @@ pub struct Control {
     pub enable: u32,
     pub reserved: [u32; 2],
     pub streams: [Stream; STREAMS],
+    /// The capture streams' cancellers, [`stream::CAPTURE1`] first.
+    pub cancellers: [Canceller; CANCELLERS],
 }
 
 /// Byte offset of [`Control::streams`]`[n]`.
@@ -166,10 +300,18 @@ pub const fn stream_offset(n: usize) -> usize {
     offset_of!(Control, streams) + n * size_of::<Stream>()
 }
 
+/// Byte offset of [`Control::cancellers`]`[n]`.
+pub const fn canceller_offset(n: usize) -> usize {
+    offset_of!(Control, cancellers) + n * size_of::<Canceller>()
+}
+
 const _: () = {
     assert!(size_of::<Boot>() == 20);
     assert!(size_of::<Stream>() == 16);
     assert!(offset_of!(Control, rate) == 0x20);
     assert!(offset_of!(Control, streams) == 0x30);
-    assert!(size_of::<Control>() == 0x80);
+    assert!(size_of::<Canceller>() == 0x1e0);
+    assert!(offset_of!(Canceller, applied) == 0x1ac);
+    assert!(offset_of!(Control, cancellers) == 0x80);
+    assert!(size_of::<Control>() == 0x440);
 };

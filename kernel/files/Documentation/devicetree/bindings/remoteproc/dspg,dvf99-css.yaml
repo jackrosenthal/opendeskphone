@@ -49,6 +49,7 @@ properties:
       - description: Loudspeaker amplifier
       - description: Audio processing unit
       - description: DVF9A interface
+      - description: CSS timer 2, the firmware's cycle counter
 
   clock-names:
     items:
@@ -59,6 +60,7 @@ properties:
       - const: dclass
       - const: apu
       - const: pmu
+      - const: timer2
 
   resets:
     items:
@@ -67,6 +69,7 @@ properties:
       - description: Audio bitstream processor
       - description: Codec interface of the CSS
       - description: Loudspeaker amplifier
+      - description: CSS timers
 
   reset-names:
     items:
@@ -75,6 +78,7 @@ properties:
       - const: bmp
       - const: drt
       - const: dclass
+      - const: timers
 
   memory-region:
     maxItems: 1
@@ -122,14 +126,15 @@ examples:
         clocks = <&cmu DVF99_CLK_CSS>, <&cmu DVF99_CLK_CSS_ARM>,
                  <&cmu DVF99_CLK_BMP>, <&cmu DVF99_CLK_CSS_DRT>,
                  <&cmu DVF99_CLK_DCLASS>, <&cmu DVF99_CLK_APU>,
-                 <&cmu DVF99_CLK_PMU>;
-        clock-names = "css", "cpu", "bmp", "drt", "dclass", "apu", "pmu";
+                 <&cmu DVF99_CLK_PMU>, <&cmu DVF99_CLK_CSS_TIMER2>;
+        clock-names = "css", "cpu", "bmp", "drt", "dclass", "apu", "pmu",
+                      "timer2";
         assigned-clocks = <&cmu DVF99_CLK_DCLASS>;
         assigned-clock-rates = <27648000>;
         resets = <&cmu DVF99_RST_CSS>, <&cmu DVF99_RST_CSS_ARM>,
                  <&cmu DVF99_RST_CSS_BMP>, <&cmu DVF99_RST_CSS_DRT>,
-                 <&cmu DVF99_RST_DCLASS>;
-        reset-names = "css", "cpu", "bmp", "drt", "dclass";
+                 <&cmu DVF99_RST_DCLASS>, <&cmu DVF99_RST_CSS_TIMERS>;
+        reset-names = "css", "cpu", "bmp", "drt", "dclass", "timers";
         memory-region = <&css_region>;
         mboxes = <&sec 0>;
         #sound-dai-cells = <1>;

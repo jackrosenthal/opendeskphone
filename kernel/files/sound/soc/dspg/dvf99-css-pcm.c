@@ -13,6 +13,7 @@
 #include <linux/iopoll.h>
 #include <linux/mod_devicetable.h>
 #include <linux/module.h>
+#include <linux/mutex.h>
 #include <linux/platform_device.h>
 #include <linux/remoteproc/dvf99_css.h>
 #include <linux/soc/dspg/ccu.h>
@@ -23,6 +24,15 @@
 
 #define DVF99_CSS_PCM_RATES	(SNDRV_PCM_RATE_8000 | SNDRV_PCM_RATE_16000)
 #define DVF99_CSS_PCM_SAMPLE	2
+#define DVF99_CSS_PCM_DAIS	3
+
+#define DVF99_CSS_PCM_EC_PARAMS_BYTES \
+	sizeof_field(struct dvf99_css_canceller, params)
+#define DVF99_CSS_PCM_EC_STATUS_BYTES \
+	(sizeof(struct dvf99_css_canceller) - \
+	 offsetof(struct dvf99_css_canceller, applied))
+static_assert(DVF99_CSS_PCM_EC_PARAMS_BYTES <=
+	      sizeof_field(struct snd_ctl_elem_value, value.bytes.data));
 
 /* The firmware stream of each DAI and direction */
 static const u8 dvf99_css_pcm_streams[][2] = {
@@ -40,6 +50,21 @@ static const u8 dvf99_css_pcm_streams[][2] = {
 	},
 };
 
+/* The reference and the profile of each DAI's echo canceller */
+static const u8 dvf99_css_pcm_ec_paths[][2] = {
+	{ DVF99_CSS_PLAYBACK1, DVF99_CSS_EC_HANDSET },
+	{ DVF99_CSS_PLAYBACK2, DVF99_CSS_EC_HEADSET },
+	{ DVF99_CSS_SPEAKER, DVF99_CSS_EC_SPEAKER },
+};
+
+static const char * const dvf99_css_pcm_ec_texts[] = {
+	"Off", "On", "Non-linear",
+};
+
+static const u32 dvf99_css_pcm_ec_modes[] = {
+	DVF99_CSS_EC_OFF, DVF99_CSS_EC_ON, DVF99_CSS_EC_NONLINEAR,
+};
+
 struct dvf99_css_pcm {
 	struct device *dev;
 	struct dvf99_css *css;
@@ -55,6 +80,13 @@ struct dvf99_css_pcm {
 	/* Streams past hw_params, which hold the rate */
 	u32 rate_users;
 	unsigned int rate;
+	/* Guards the fields below */
+	struct mutex ec_lock;
+	/* Each DAI's echo canceller: the mode control's item, and the params */
+	unsigned int ec_mode[DVF99_CSS_PCM_DAIS];
+	u8 ec_params[DVF99_CSS_PCM_DAIS][DVF99_CSS_PCM_EC_PARAMS_BYTES];
+	/* The DAI whose settings each canceller holds, or -1 */
+	int ec_dai[DVF99_CSS_CANCELLERS];
 };
 
 #define to_dvf99_css_pcm(_client) \
@@ -73,13 +105,214 @@ static const struct snd_pcm_hardware dvf99_css_pcm_hardware = {
 	.periods_max = UINT_MAX,
 };
 
+static unsigned int dvf99_css_pcm_dai(struct snd_pcm_substream *substream)
+{
+	return snd_soc_rtd_to_cpu(snd_soc_substream_to_rtd(substream), 0)->id;
+}
+
 static unsigned int dvf99_css_pcm_stream(struct snd_pcm_substream *substream)
 {
-	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
-
-	return dvf99_css_pcm_streams[snd_soc_rtd_to_cpu(rtd, 0)->id]
+	return dvf99_css_pcm_streams[dvf99_css_pcm_dai(substream)]
 				    [substream->stream];
 }
+
+/* The canceller of a DAI's capture stream, which shares its number */
+static unsigned int dvf99_css_pcm_canceller(unsigned int dai)
+{
+	return dvf99_css_pcm_streams[dai][SNDRV_PCM_STREAM_CAPTURE];
+}
+
+/* Hands the canceller the DAI's parameters, with the CSS ready. */
+static void dvf99_css_pcm_ec_params(struct dvf99_css_pcm *pcm,
+				    unsigned int dai)
+{
+	struct dvf99_css_canceller *ec =
+		&pcm->ctl->cancellers[dvf99_css_pcm_canceller(dai)];
+	u32 generation = le32_to_cpu(READ_ONCE(ec->generation));
+
+	/* Odd while the parameters change, which the firmware skips */
+	WRITE_ONCE(ec->generation, cpu_to_le32(generation | 1));
+	wmb();
+	memcpy(ec->params, pcm->ec_params[dai], sizeof(ec->params));
+	wmb();
+	WRITE_ONCE(ec->generation, cpu_to_le32((generation | 1) + 1));
+}
+
+/* With the DAI's capture stream stopped */
+static void dvf99_css_pcm_ec_prepare(struct dvf99_css_pcm *pcm,
+				     unsigned int dai)
+{
+	unsigned int c = dvf99_css_pcm_canceller(dai);
+	struct dvf99_css_canceller *ec = &pcm->ctl->cancellers[c];
+
+	mutex_lock(&pcm->ec_lock);
+	WRITE_ONCE(ec->mode,
+		   cpu_to_le32(dvf99_css_pcm_ec_modes[pcm->ec_mode[dai]]));
+	WRITE_ONCE(ec->reference, cpu_to_le32(dvf99_css_pcm_ec_paths[dai][0]));
+	WRITE_ONCE(ec->profile, cpu_to_le32(dvf99_css_pcm_ec_paths[dai][1]));
+	dvf99_css_pcm_ec_params(pcm, dai);
+	pcm->ec_dai[c] = dai;
+	mutex_unlock(&pcm->ec_lock);
+}
+
+static struct dvf99_css_pcm *
+dvf99_css_pcm_from_kcontrol(struct snd_kcontrol *kcontrol)
+{
+	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
+
+	return snd_soc_component_get_drvdata(component);
+}
+
+static int dvf99_css_pcm_ec_mode_info(struct snd_kcontrol *kcontrol,
+				      struct snd_ctl_elem_info *uinfo)
+{
+	return snd_ctl_enum_info(uinfo, 1, ARRAY_SIZE(dvf99_css_pcm_ec_texts),
+				 dvf99_css_pcm_ec_texts);
+}
+
+static int dvf99_css_pcm_ec_mode_get(struct snd_kcontrol *kcontrol,
+				     struct snd_ctl_elem_value *ucontrol)
+{
+	struct dvf99_css_pcm *pcm = dvf99_css_pcm_from_kcontrol(kcontrol);
+
+	mutex_lock(&pcm->ec_lock);
+	ucontrol->value.enumerated.item[0] =
+		pcm->ec_mode[kcontrol->private_value];
+	mutex_unlock(&pcm->ec_lock);
+	return 0;
+}
+
+static int dvf99_css_pcm_ec_mode_put(struct snd_kcontrol *kcontrol,
+				     struct snd_ctl_elem_value *ucontrol)
+{
+	struct dvf99_css_pcm *pcm = dvf99_css_pcm_from_kcontrol(kcontrol);
+	unsigned int item = ucontrol->value.enumerated.item[0];
+	unsigned int *mode = &pcm->ec_mode[kcontrol->private_value];
+	int changed;
+
+	if (item >= ARRAY_SIZE(dvf99_css_pcm_ec_texts))
+		return -EINVAL;
+
+	mutex_lock(&pcm->ec_lock);
+	changed = *mode != item;
+	*mode = item;
+	mutex_unlock(&pcm->ec_lock);
+	return changed;
+}
+
+static int dvf99_css_pcm_ec_params_info(struct snd_kcontrol *kcontrol,
+					struct snd_ctl_elem_info *uinfo)
+{
+	uinfo->type = SNDRV_CTL_ELEM_TYPE_BYTES;
+	uinfo->count = DVF99_CSS_PCM_EC_PARAMS_BYTES;
+	return 0;
+}
+
+static int dvf99_css_pcm_ec_params_get(struct snd_kcontrol *kcontrol,
+				       struct snd_ctl_elem_value *ucontrol)
+{
+	struct dvf99_css_pcm *pcm = dvf99_css_pcm_from_kcontrol(kcontrol);
+
+	mutex_lock(&pcm->ec_lock);
+	memcpy(ucontrol->value.bytes.data,
+	       pcm->ec_params[kcontrol->private_value],
+	       DVF99_CSS_PCM_EC_PARAMS_BYTES);
+	mutex_unlock(&pcm->ec_lock);
+	return 0;
+}
+
+static int dvf99_css_pcm_ec_params_put(struct snd_kcontrol *kcontrol,
+				       struct snd_ctl_elem_value *ucontrol)
+{
+	struct dvf99_css_pcm *pcm = dvf99_css_pcm_from_kcontrol(kcontrol);
+	unsigned int dai = kcontrol->private_value;
+	u8 *params = pcm->ec_params[dai];
+	int changed;
+
+	mutex_lock(&pcm->ec_lock);
+	changed = memcmp(params, ucontrol->value.bytes.data,
+			 DVF99_CSS_PCM_EC_PARAMS_BYTES) != 0;
+	memcpy(params, ucontrol->value.bytes.data,
+	       DVF99_CSS_PCM_EC_PARAMS_BYTES);
+	/* Otherwise the DAI's next capture prepare hands them over. */
+	if (changed && pcm->ec_dai[dvf99_css_pcm_canceller(dai)] == dai &&
+	    dvf99_css_ready(pcm->css) == 0)
+		dvf99_css_pcm_ec_params(pcm, dai);
+	mutex_unlock(&pcm->ec_lock);
+	return changed;
+}
+
+static int dvf99_css_pcm_ec_status_info(struct snd_kcontrol *kcontrol,
+					struct snd_ctl_elem_info *uinfo)
+{
+	uinfo->type = SNDRV_CTL_ELEM_TYPE_BYTES;
+	uinfo->count = DVF99_CSS_PCM_EC_STATUS_BYTES;
+	return 0;
+}
+
+static int dvf99_css_pcm_ec_status_get(struct snd_kcontrol *kcontrol,
+				       struct snd_ctl_elem_value *ucontrol)
+{
+	struct dvf99_css_pcm *pcm = dvf99_css_pcm_from_kcontrol(kcontrol);
+	unsigned int dai = kcontrol->private_value;
+	unsigned int c = dvf99_css_pcm_canceller(dai);
+	struct dvf99_css_canceller *ec = &pcm->ctl->cancellers[c];
+
+	mutex_lock(&pcm->ec_lock);
+	/* Zeros for a DAI whose canceller serves the other DAI */
+	if (pcm->ec_dai[c] == dai) {
+		dspg_ccu_barrier(pcm->ccu);
+		memcpy(ucontrol->value.bytes.data, &ec->applied,
+		       DVF99_CSS_PCM_EC_STATUS_BYTES);
+	} else {
+		memset(ucontrol->value.bytes.data, 0,
+		       DVF99_CSS_PCM_EC_STATUS_BYTES);
+	}
+	mutex_unlock(&pcm->ec_lock);
+	return 0;
+}
+
+/*
+ * For each DAI: "Echo Canceller" is the mode of the canceller of the DAI's
+ * capture stream, from the stream's next prepare.  "Echo Canceller
+ * Parameters" is the canceller's params, all zero for the profile's; a
+ * change reaches a running canceller at its next block.  "Echo Canceller
+ * Status" is the firmware's fields of the canceller, from applied, or
+ * zeros while the canceller serves the other DAI: DAIs 0 and 2 share the
+ * canceller of ADC0.
+ */
+#define DVF99_CSS_PCM_EC_CONTROLS(_dai, _prefix)			\
+	{								\
+		.iface = SNDRV_CTL_ELEM_IFACE_MIXER,			\
+		.name = _prefix " Echo Canceller",			\
+		.info = dvf99_css_pcm_ec_mode_info,			\
+		.get = dvf99_css_pcm_ec_mode_get,			\
+		.put = dvf99_css_pcm_ec_mode_put,			\
+		.private_value = _dai,					\
+	},								\
+	{								\
+		.iface = SNDRV_CTL_ELEM_IFACE_MIXER,			\
+		.name = _prefix " Echo Canceller Parameters",		\
+		.info = dvf99_css_pcm_ec_params_info,			\
+		.get = dvf99_css_pcm_ec_params_get,			\
+		.put = dvf99_css_pcm_ec_params_put,			\
+		.private_value = _dai,					\
+	},								\
+	{								\
+		.iface = SNDRV_CTL_ELEM_IFACE_MIXER,			\
+		.name = _prefix " Echo Canceller Status",		\
+		.access = SNDRV_CTL_ELEM_ACCESS_READ |			\
+			  SNDRV_CTL_ELEM_ACCESS_VOLATILE,		\
+		.info = dvf99_css_pcm_ec_status_info,			\
+		.get = dvf99_css_pcm_ec_status_get,			\
+		.private_value = _dai,					\
+	}
+
+static const struct snd_kcontrol_new dvf99_css_pcm_controls[] = {
+	DVF99_CSS_PCM_EC_CONTROLS(0, "Voice0"),
+	DVF99_CSS_PCM_EC_CONTROLS(1, "Voice1"),
+	DVF99_CSS_PCM_EC_CONTROLS(2, "Speaker"),
+};
 
 static int dvf99_css_pcm_open(struct snd_soc_component *component,
 			      struct snd_pcm_substream *substream)
@@ -168,14 +401,15 @@ static int dvf99_css_pcm_prepare(struct snd_soc_component *component,
 	struct snd_pcm_runtime *runtime = substream->runtime;
 	unsigned int n = dvf99_css_pcm_stream(substream);
 	struct dvf99_css_stream *stream = &pcm->ctl->streams[n];
-	bool ready;
 	u32 active;
 	int ret;
 
 	/* The CSS may be starting, or restarting after a crash. */
-	if (read_poll_timeout(dvf99_css_ready, ready, ready, 1000, 500000,
-			      false, pcm->css))
+	if (read_poll_timeout(dvf99_css_ready, ret, ret != -EAGAIN, 1000,
+			      500000, false, pcm->css))
 		return -ENODEV;
+	if (ret)
+		return ret;
 
 	/* Wait for the firmware to let go of the ring after a stop. */
 	ret = read_poll_timeout(READ_ONCE, active, !(le32_to_cpu(active) & BIT(n)),
@@ -191,6 +425,8 @@ static int dvf99_css_pcm_prepare(struct snd_soc_component *component,
 		   cpu_to_le32(pcm->rings[n].area - (u8 *)pcm->ctl));
 	WRITE_ONCE(stream->size, cpu_to_le32(runtime->buffer_size));
 	WRITE_ONCE(stream->period, cpu_to_le32(runtime->period_size));
+	if (substream->stream == SNDRV_PCM_STREAM_CAPTURE)
+		dvf99_css_pcm_ec_prepare(pcm, dvf99_css_pcm_dai(substream));
 	return 0;
 }
 
@@ -282,6 +518,8 @@ static const struct snd_soc_component_driver dvf99_css_pcm_component = {
 	.prepare = dvf99_css_pcm_prepare,
 	.trigger = dvf99_css_pcm_trigger,
 	.pointer = dvf99_css_pcm_pointer,
+	.controls = dvf99_css_pcm_controls,
+	.num_controls = ARRAY_SIZE(dvf99_css_pcm_controls),
 };
 
 #define DVF99_CSS_PCM_DAI_STREAM(_name)			\
@@ -293,7 +531,7 @@ static const struct snd_soc_component_driver dvf99_css_pcm_component = {
 		.formats = SNDRV_PCM_FMTBIT_S16_LE,	\
 	}
 
-static struct snd_soc_dai_driver dvf99_css_pcm_dais[] = {
+static struct snd_soc_dai_driver dvf99_css_pcm_dais[DVF99_CSS_PCM_DAIS] = {
 	{
 		.name = "dvf99-css-voice0",
 		.id = 0,
@@ -334,6 +572,11 @@ static int dvf99_css_pcm_probe(struct platform_device *pdev)
 		return -ENOMEM;
 	pcm->dev = dev;
 	spin_lock_init(&pcm->lock);
+	ret = devm_mutex_init(dev, &pcm->ec_lock);
+	if (ret)
+		return ret;
+	for (n = 0; n < DVF99_CSS_CANCELLERS; n++)
+		pcm->ec_dai[n] = -1;
 	platform_set_drvdata(pdev, pcm);
 
 	pcm->ccu = devm_dspg_ccu_get(dev);

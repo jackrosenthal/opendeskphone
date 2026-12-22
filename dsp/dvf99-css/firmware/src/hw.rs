@@ -294,6 +294,36 @@ pub mod dclass {
     }
 }
 
+/// CSS timer 2 as a free-running counter of the CSS AHB clock, half the
+/// core clock.  The layout is an SP804's, *inferred* from stock's driver
+/// (`timer_init`, `timer_start`).
+pub mod timer2 {
+    use super::{read, write};
+
+    const BASE: usize = 0x0890_0020;
+    const LOAD: usize = BASE;
+    /// Counts down.
+    const VALUE: usize = BASE + 0x04;
+    const CONTROL: usize = BASE + 0x08;
+
+    const ENABLE: u32 = 1 << 7;
+    /// 32 bits rather than 16.
+    const WIDE: u32 = 1 << 1;
+
+    /// Starts the counter: no prescaler, no interrupt, wrapping.
+    pub fn start() {
+        write(CONTROL, 0);
+        write(LOAD, !0);
+        write(CONTROL, ENABLE | WIDE);
+    }
+
+    /// CPU cycles, counting up two a tick; constant if the timer does not
+    /// run.
+    pub fn cycles() -> u32 {
+        read(VALUE).wrapping_neg() << 1
+    }
+}
+
 /// The chip revision.
 fn revision() -> u32 {
     read(0x0520_0020)

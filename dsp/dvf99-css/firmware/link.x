@@ -42,8 +42,9 @@ SECTIONS
         _bss_end = .;
     } > DTCM
 
+    /* The main loop, which runs the echo cancellers. */
     _svc_stack_top = ORIGIN(DTCM) + LENGTH(DTCM);
-    _fiq_stack_top = _svc_stack_top - 0x800;
+    _fiq_stack_top = _svc_stack_top - 0x2000;
     _exception_stack_top = _fiq_stack_top - 0x800;
     ASSERT(_bss_end <= _exception_stack_top - 0x200, "DTCM is full")
 

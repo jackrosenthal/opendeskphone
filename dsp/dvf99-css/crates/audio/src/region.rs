@@ -11,8 +11,8 @@ impl Region {
     /// # Safety
     ///
     /// `base` must be 4-byte aligned, and `base..base + len` must be memory
-    /// that the program reaches only through this `Region` for the
-    /// `Region`'s lifetime.
+    /// that the program reaches only through `Region`s for the `Region`'s
+    /// lifetime.
     pub const unsafe fn new(base: *mut u8, len: usize) -> Region {
         Region { base, len }
     }

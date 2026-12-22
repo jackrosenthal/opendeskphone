@@ -4,7 +4,8 @@
 //! An image links with `-Tlink.x`, which build.rs puts on the linker's
 //! search path, and defines three symbols for the vectors:
 //!
-//! - `extern "C" fn main() -> !`, which calls [`run`].
+//! - `extern "C" fn main() -> !`, which calls [`run`], whose loop runs
+//!   between frame interrupts.
 //! - `extern "C" fn fiq()`, the frame interrupt, which starts with
 //!   [`frame`].
 //! - `extern "C" fn fault(code: u32, address: u32) -> !`, for exceptions,
@@ -22,11 +23,11 @@ use core::ptr;
 use dvf99_css_audio::{Engine, Hardware, Region};
 use dvf99_css_shm::{BOOT_OFFSET, Boot, Control};
 
-/// State for the frame interrupt.
+/// State for the frame interrupt or for the main loop.
 pub struct Global<T>(UnsafeCell<T>);
 
-// SAFETY: one core, and `main` gives the state up to the FIQ handler before
-// unmasking the FIQ.
+// SAFETY: one core, and each value is the FIQ handler's, which `main` gives
+// up before unmasking the FIQ, or the main loop's.
 unsafe impl<T> Sync for Global<T> {}
 
 impl<T> Global<T> {
@@ -60,18 +61,26 @@ fn shared_region() -> Region {
 }
 
 /// Finds the shared region, calls `init` with the interrupts masked,
-/// publishes the control block, and then serves frame interrupts forever.
-pub fn run(init: impl FnOnce(&mut Region)) -> ! {
+/// publishes the control block, and then serves frame interrupts forever,
+/// calling `work` with the region after each until `work` returns false.
+pub fn run(init: impl FnOnce(&mut Region), mut work: impl FnMut(&mut Region) -> bool) -> ! {
     // SAFETY: the FIQ is masked.
     let shm = unsafe { SHM.get() };
     *shm = shared_region();
+    let mut main = shared_region();
     hw::plicu::init();
+    hw::timer2::start();
     init(shm);
     hw::bmp::start(&hw::bmp::FRAME);
     Engine::publish(shm);
     hw::plicu::route_fiq(hw::plicu::FRAME, FRAME_PRIORITY);
     hw::enable_fiq();
-    halt()
+    loop {
+        while work(&mut main) {}
+        // Work that a frame interrupt leaves after `work` returns waits
+        // for the next one.
+        hw::wait_for_interrupt();
+    }
 }
 
 /// Acknowledges the frame interrupt, and returns the shared region.

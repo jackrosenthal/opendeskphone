@@ -36,11 +36,11 @@
 #define CSS_FIRMWARE		"dvf99-css.elf"
 
 static const char * const dvf99_css_clk_names[] = {
-	"bmp", "drt", "dclass", "apu", "pmu",
+	"bmp", "drt", "dclass", "apu", "pmu", "timer2",
 };
 
 static const char * const dvf99_css_rst_names[] = {
-	"bmp", "drt", "dclass",
+	"bmp", "drt", "dclass", "timers",
 };
 
 struct dvf99_css_mem {
@@ -68,6 +68,8 @@ struct dvf99_css {
 	/* Guards client */
 	spinlock_t lock;
 	struct dvf99_css_client *client;
+	/* Whether this run's firmware version mismatch is logged */
+	bool mismatch_logged;
 };
 
 struct dvf99_css *dvf99_css_get(struct device *dev)
@@ -84,13 +86,25 @@ void *dvf99_css_region(struct dvf99_css *css, phys_addr_t *phys, size_t *size)
 }
 EXPORT_SYMBOL_GPL(dvf99_css_region);
 
-bool dvf99_css_ready(struct dvf99_css *css)
+int dvf99_css_ready(struct dvf99_css *css)
 {
 	struct dvf99_css_control *ctl = css->region;
+	u32 version;
 
-	return READ_ONCE(css->rproc->state) == RPROC_RUNNING &&
-	       le32_to_cpu(READ_ONCE(ctl->magic)) == DVF99_CSS_MAGIC &&
-	       le32_to_cpu(READ_ONCE(ctl->version)) == DVF99_CSS_VERSION;
+	if (READ_ONCE(css->rproc->state) != RPROC_RUNNING ||
+	    le32_to_cpu(READ_ONCE(ctl->magic)) != DVF99_CSS_MAGIC)
+		return -EAGAIN;
+
+	version = le32_to_cpu(READ_ONCE(ctl->version));
+	if (version == DVF99_CSS_VERSION)
+		return 0;
+
+	if (!css->mismatch_logged) {
+		css->mismatch_logged = true;
+		dev_err(css->dev, "firmware version %u, driver version %u\n",
+			version, DVF99_CSS_VERSION);
+	}
+	return -EPROTO;
 }
 EXPORT_SYMBOL_GPL(dvf99_css_ready);
 
@@ -203,6 +217,7 @@ static int dvf99_css_start(struct rproc *rproc)
 	memset(css->region, 0, sizeof(struct dvf99_css_control));
 	/* Clear the last run's control block before the firmware runs. */
 	wmb();
+	css->mismatch_logged = false;
 
 	ret = reset_control_bulk_assert(ARRAY_SIZE(css->rsts), css->rsts);
 	if (ret)

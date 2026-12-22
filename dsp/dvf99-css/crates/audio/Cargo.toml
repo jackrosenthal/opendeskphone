@@ -7,6 +7,7 @@ authors.workspace = true
 publish.workspace = true
 
 [dependencies]
+dvf99-css-eac = { path = "../eac" }
 dvf99-css-shm = { path = "../shm" }
 
 [dev-dependencies]

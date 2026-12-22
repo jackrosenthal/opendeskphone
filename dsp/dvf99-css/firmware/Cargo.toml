@@ -17,6 +17,7 @@ bench = false
 
 [dependencies]
 dvf99-css-audio = { path = "../crates/audio" }
+dvf99-css-eac = { path = "../crates/eac" }
 dvf99-css-shm = { path = "../crates/shm" }
 
 [profile.release]
@@ -25,6 +26,10 @@ lto = "fat"
 codegen-units = 1
 panic = "abort"
 debug = 1
+
+# The canceller's hot loops.
+[profile.release.package.dvf99-css-eac]
+opt-level = 3
 
 [profile.dev]
 panic = "abort"
