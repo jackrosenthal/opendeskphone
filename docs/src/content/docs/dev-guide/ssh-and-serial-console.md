@@ -6,26 +6,17 @@ SSH and the serial console are off by default.  The shell is [brush](https://git
 
 ## SSH
 
-The SSH server accepts public keys only; the login name is `root`.  A login requires the SSH setting on and at least one public key on the phone.
+The SSH server accepts public keys only.  A login requires the SSH setting on and at least one public key on the phone.
 
 ### Web interface
 
 On the **System** page, the **SSH** card has the **Enabled** switch, which takes effect immediately, and the list of keys.  To add a key, paste the public key (the contents of a `.pub` file, e.g., `~/.ssh/id_ed25519.pub`) into the box, or choose the file, and click **Add Key**.
 
-The keys are stored in `/nvdata/opendeskphone/authorized_keys`.  At startup, if that file does not exist, Open Desk Phone creates the file from the keys in `/nvdata/root/.ssh/authorized_keys`, the stock firmware's key file, leaving out the Digium keys that the stock firmware writes there at every boot.
+The keys are in `/nvdata/opendeskphone/authorized_keys`.  When that file does not exist, Open Desk Phone copies the keys from the stock firmware's key file, without the Digium keys that the stock firmware adds at every boot.
 
 ### PBX configuration
 
-With [Open DPMA](../open-dpma/index.md), the phone section turns SSH on and supplies keys:
-
-```ini
-[phone101]
-type=phone
-opendeskphone_ssh_enabled=yes
-opendeskphone_ssh_authorized_key=ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa alice@laptop
-```
-
-See [Open Desk Phone options](../open-dpma/opendeskphone-options.md#opendeskphone_ssh_enabled).
+With [Open DPMA](../open-dpma/index.md), set [`opendeskphone_ssh_enabled`](../open-dpma/opendeskphone-options.md#opendeskphone_ssh_enabled) and `opendeskphone_ssh_authorized_key` in the phone section.
 
 ### Console
 
@@ -39,24 +30,13 @@ The serial console's setting is `access.serial_console`.
 
 ### Login
 
-```sh
-ssh root@192.0.2.20
-```
-
-The server also runs single commands and serves SFTP, so `scp` and `sftp` work:
-
-```sh
-ssh root@192.0.2.20 dphone version
-scp root@192.0.2.20:/tmp/screen.ppm .
-```
-
-The phone generates an Ed25519 host key on first use and stores the key in nvdata, so the host key survives firmware updates.  The server accepts at most six connections at a time.
+The login name is `root`.  The server runs single commands and serves SFTP, so `scp` and `sftp` work.  The host key is in nvdata, so the host key survives firmware updates.
 
 Turning SSH off closes the listening socket but not open sessions, so turning SSH off from an SSH session does not end the session.
 
 ## Serial console
 
-The phone's serial port is the EHS port, the connector for an electronic hook switch (EHS) headset adapter.  A setting gives the port to either a headset adapter or the console.  With the default setting, Headset, the phone writes nothing to the port: no kernel messages, no shell, and no log output.  On the D40 thru D70, a [Wi-Fi adapter](../wifi.md#build-a-wi-fi-adapter) plugged into the port works under either setting: the phone gives the port to the adapter when the adapter announces itself, and takes the port back when the adapter is unplugged.
+The phone's serial port is the EHS port, the connector for an electronic hook switch (EHS) headset adapter.  A setting gives the port to either a headset adapter or the console.  With the default setting, Headset, the port carries no kernel messages, shell, or log output.  On the D40 thru D70, a [Wi-Fi adapter](../wifi.md#build-a-wi-fi-adapter) plugged into the port works under either setting: the phone gives the port to the adapter when the adapter announces itself, and takes the port back when the adapter is unplugged.
 
 ### Console mode
 
