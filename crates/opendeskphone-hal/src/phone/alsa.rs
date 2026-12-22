@@ -11,8 +11,9 @@
 //! both directions (docs/src/content/docs/dev-guide/kernel.md); the samples
 //! here are mono all the same, as on the other models.
 //!
-//! The Edge B's card, "Poly Edge B", has the three devices, and its codec's
-//! controls route each device's microphone and outputs ([`edge_b_route`]).
+//! The Edge B's card, "Poly Edge B", has the three devices, its codec's
+//! controls route each device's microphone and outputs, and the CSS's
+//! controls switch on each device's echo canceller ([`edge_b_route`]).
 //!
 //! The VVX's card, "Polycom VVX", has the three devices too, with the
 //! speakerphone on APM channel 0 and the handset and the headset sharing
@@ -750,6 +751,9 @@ struct EdgeBRoute {
     items: &'static [(&'static str, &'static str)],
     /// The microphone's gains, in 2 dB steps from -4 dB.
     gains: &'static [(&'static str, i32)],
+    /// The CSS's echo canceller on the device's DAI: the control and its
+    /// item.
+    canceller: (&'static str, &'static str),
 }
 
 fn edge_b_route(device: PcmDevice) -> EdgeBRoute {
@@ -763,6 +767,7 @@ fn edge_b_route(device: PcmDevice) -> EdgeBRoute {
                 ("AMPOUT3 Mux", "Mute"),
             ],
             gains: &[("DIFFIN0 Capture Volume", 18)],
+            canceller: ("Speaker Echo Canceller", "Non-linear"),
         },
         PcmDevice::Handset => EdgeBRoute {
             items: &[
@@ -773,6 +778,7 @@ fn edge_b_route(device: PcmDevice) -> EdgeBRoute {
                 ("AMPOUT3 Mux", "Mute"),
             ],
             gains: &[("DIFFIN1 Capture Volume", 16)],
+            canceller: ("Voice0 Echo Canceller", "On"),
         },
         PcmDevice::Headset => EdgeBRoute {
             items: &[
@@ -786,6 +792,7 @@ fn edge_b_route(device: PcmDevice) -> EdgeBRoute {
                 ("SINGIN0 Capture Volume", 14),
                 ("SINGIN1 Capture Volume", 14),
             ],
+            canceller: ("Voice1 Echo Canceller", "On"),
         },
     }
 }
@@ -895,8 +902,15 @@ impl Audio for AlsaAudio {
         if self.one_device {
             return self.open_one_device(device, device.index() as i32, false, config);
         }
+        let edge_b = self.model.family() == opendeskphone_state::Family::EdgeB;
+        if edge_b {
+            // Before the capture stream's prepare, which hands the setting
+            // to the CSS.
+            let (name, item) = edge_b_route(device).canceller;
+            AlsaMixer::open(self.card)?.set_item(name, item)?;
+        }
         let pcm = self.open_streams(device, device.index(), 1, config)?;
-        if self.model.family() == opendeskphone_state::Family::EdgeB {
+        if edge_b {
             // Routed after the busy check of `open_streams`, so a device
             // that is open keeps its route.
             let mut mixer = AlsaMixer::open(self.card)?;

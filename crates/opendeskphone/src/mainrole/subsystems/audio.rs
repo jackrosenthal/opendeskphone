@@ -1386,9 +1386,9 @@ fn build_phone_without_dsp(
     )
 }
 
-/// Starts the Edge B's CSS, the core that moves its audio, and builds the
-/// devices as for the D80.  Runs on its own thread: starting the
-/// remoteproc loads firmware.
+/// Starts the Edge B's CSS, the core that moves its audio and cancels its
+/// echo, and builds the devices as for the D80.  Runs on its own thread:
+/// starting the remoteproc loads firmware.
 fn build_edge_b(
     card: Box<dyn HalAudioCard>,
     model: opendeskphone_state::Model,

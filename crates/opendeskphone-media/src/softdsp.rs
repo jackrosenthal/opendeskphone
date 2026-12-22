@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! The engine's DSP for a phone that has none to give jobs to: the D80.
+//! The engine's DSP for a phone that has none to give jobs to: the D80 and
+//! the Edge B.
 //!
 //! The D40 thru D70 have a voice DSP beside the ARM, which runs the echo
 //! cancellers, the receive gain, and the codecs other than G.711
 //! ([`crate::vpmdsp`]).  The D80 has a voice processor of another kind, a
 //! ZL38040, between the SoC and the microphones and loudspeakers: it cancels
 //! the echo by itself, on every path, and nothing is sent to it but the
-//! audio.  So what the engine asks of a DSP is done here, on the ARM, or
-//! not at all:
+//! audio.  On the Edge B, the CSS, the core that moves the audio, cancels
+//! the echo below the PCM devices.  So what the engine asks of a DSP is done
+//! here, on the ARM, or not at all:
 //!
 //! - The band buffers: the two-band filter bank of [`crate::bands`], as
 //!   for the old family, whose front end is at 16 kHz too.
