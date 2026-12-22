@@ -83,10 +83,10 @@
 #   odp-vvx-migrate        the program that moves a VVX from its stock
 #                          firmware to the recovery system (ARMv6, static),
 #                          with odp-vvx-ramboot
-#   rootfs-tree-vvx        the root file system as a directory, with
-#                          opendeskphone-vvx and the D40 thru D70's shell
-#                          and utilities
-#   rootfs-vvx             the SquashFS image of it, for rootfs_a and
+#   rootfs-tree-<model>    the model's root file system as a directory,
+#                          with opendeskphone-vvx, the D40 thru D70's shell
+#                          and utilities, and the model's DSP image
+#   rootfs-<model>         the SquashFS image of it, for rootfs_a and
 #                          rootfs_b
 #   boot0-<model>          the model's loader (boot/vvx-boot0): its ELF
 #                          image and vvx-boot0.img, the boot image for
@@ -275,8 +275,8 @@ let
       "touch"
     ];
   };
-  # The vendor's stock images, downloaded when something needs one, and the
-  # DSP firmware taken out of two of them.
+  # The vendors' stock images, downloaded when something needs one, and the
+  # DSP firmware taken out of three of them.
   stock = pkgs.callPackage ./vendor-firmware.nix { inherit (workspace) opendeskphone-image; };
   dspFirmware = pkgs.callPackage ./dsp-firmware.nix {
     inherit stock;
@@ -441,6 +441,9 @@ let
     image.edgeB.recoveryImages // image.vvx.recoveryImages
   );
   vvxLoaderPackages = lib.mapAttrs' (m: v: lib.nameValuePair "loader-${m}" v) image.vvx.loaders;
+  vvxRootfs =
+    lib.mapAttrs' (m: v: lib.nameValuePair "rootfs-tree-${m}" v) image.vvx.rootfsTree
+    // lib.mapAttrs' (m: v: lib.nameValuePair "rootfs-${m}" v) image.vvx.rootfs;
 in
 {
   packages = {
@@ -457,8 +460,6 @@ in
     rootfs-tree-edge-b = image.edgeB.rootfsTree;
     rootfs-edge-b = image.edgeB.rootfs;
     loader-edge-b = image.edgeB.loader;
-    rootfs-tree-vvx = image.vvx.rootfsTree;
-    rootfs-vvx = image.vvx.rootfs;
     kernel-source = kernel.source;
     brush-bcmring = userland.brush;
     coreutils-bcmring = userland.coreutils;
@@ -508,6 +509,7 @@ in
   // packages
   // recoveries
   // vvxLoaderPackages
+  // vvxRootfs
   // boot
   // smol
   // lib.optionalAttrs (apps != null) { inherit apps; };
@@ -515,16 +517,15 @@ in
   # `tests` compares against the D40 and D60 stock firmware images
   # (vendor-firmware.nix), and runs the main role against Asterisk with
   # res_open_dpma (asterisk.nix).
-  checks = {
+  # Each VVX model's OTA package: its loader, kernels, recovery image, root
+  # file system and its size check, the DSP image that its device trees
+  # name, migration program, and RAM-boot module.
+  checks = lib.mapAttrs' (m: v: lib.nameValuePair "ota-${m}" v) image.vvx.packages // {
     inherit (workspace) tests clippy;
     kernel-bcmring = kernel;
     kernel-d80 = kernelD80;
     kernel-edge-b = kernelEdgeB;
     kernel-vvx = kernelVvx;
-    # The loader, kernels, recovery image, root file system size check,
-    # migration program, and RAM-boot module of the bench's models.
-    ota-vvx400 = image.vvx.packages.vvx400;
-    ota-vvx410 = image.vvx.packages.vvx410;
     brush-bcmring = userland.brush;
     coreutils-bcmring = userland.coreutils;
     sed-bcmring = userland.sed;

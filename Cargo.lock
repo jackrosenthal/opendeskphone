@@ -4208,6 +4208,7 @@ dependencies = [
  "clap",
  "eff",
  "jffs2-image",
+ "lzma-rust2",
  "md-5",
  "miniz_oxide 0.9.1",
  "object 0.41.1",
@@ -4221,6 +4222,7 @@ dependencies = [
  "opendeskphone-recovery",
  "opendeskphone-state",
  "sha1 0.11.0",
+ "tar",
  "test-inputs",
 ]
 

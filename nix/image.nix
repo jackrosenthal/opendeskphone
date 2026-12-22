@@ -566,33 +566,45 @@ let
       })
     ];
 
-    # One root file system for every model, with the D40 thru D70's shell
-    # and utilities.  The VVX has no DSP, and so no DSP firmware.
-    rootfsTree = tree {
-      name = "opendeskphone-vvx-rootfs-tree-${version}";
-      dphone = opendeskphone-vvx;
-      kernel = kernelVvx;
-      inherit brush coreutils sed;
-      # EABI version 5, soft-float.
-      elfFlags = "05000200";
-      firmware = ''
-        install -D -m 0644 ${rtw8821aFirmware} $out/lib/firmware/rtw88/rtw8821a_fw.bin
-        ${lib.concatMapStrings (f: ''
-          install -D -m 0644 ${f} $out/lib/firmware/ti-connectivity/${f.name}
-        '') tiBluetoothFirmware}
-        install -D -m 0644 -t $out/lib/firmware ${wireless-regdb}/lib/firmware/regulatory.db{,.p7s}
-      '';
-    };
+    # A root file system for each DSP image, with the D40 thru D70's shell
+    # and utilities, and the image as the firmware that the device trees of
+    # the models that run the image name.
+    rootfsTrees = lib.mapAttrs (
+      image: dsp:
+      tree {
+        name = "opendeskphone-vvx-${image}-rootfs-tree-${version}";
+        dphone = opendeskphone-vvx;
+        kernel = kernelVvx;
+        inherit brush coreutils sed;
+        # EABI version 5, soft-float.
+        elfFlags = "05000200";
+        firmware = ''
+          install -D -m 0644 ${dsp} $out/lib/firmware/polycom-vpm-${image}.bin
+          install -D -m 0644 ${rtw8821aFirmware} $out/lib/firmware/rtw88/rtw8821a_fw.bin
+          ${lib.concatMapStrings (f: ''
+            install -D -m 0644 ${f} $out/lib/firmware/ti-connectivity/${f.name}
+          '') tiBluetoothFirmware}
+          install -D -m 0644 -t $out/lib/firmware ${wireless-regdb}/lib/firmware/regulatory.db{,.p7s}
+        '';
+      }
+    ) dspFirmware.vvx;
 
     # As the Edge B's.  Each model's package checks that the image fits
     # the model's root file system volume.
-    rootfs =
-      runCommand "opendeskphone-vvx-rootfs-${version}.squashfs" { nativeBuildInputs = [ squashfsTools ]; }
+    rootfses = lib.mapAttrs (
+      image: tree:
+      runCommand "opendeskphone-vvx-${image}-rootfs-${version}.squashfs"
+        { nativeBuildInputs = [ squashfsTools ]; }
         ''
           unset SOURCE_DATE_EPOCH
-          mksquashfs ${rootfsTree} $out -all-root -noappend -no-xattrs -no-progress \
+          mksquashfs ${tree} $out -all-root -noappend -no-xattrs -no-progress \
             -comp zstd -Xcompression-level 22 -b 131072 -mkfs-time 0 -all-time 0
-        '';
+        ''
+    ) rootfsTrees;
+
+    # By model.
+    rootfsTree = lib.mapAttrs (model: _: rootfsTrees.${dspFirmware.vvxImages.${model}}) models;
+    rootfs = lib.mapAttrs (model: _: rootfses.${dspFirmware.vvxImages.${model}}) models;
 
     # A root file system volume's LEBs of 126,976 bytes: 372 in the 128 MiB
     # of flash of the VVX 101, 150, and 201, and 512 in the others' 256 MiB.
@@ -647,19 +659,26 @@ let
     packages = lib.mapAttrs (
       model: name:
       runCommand "${wireVersion}_${name}_firmware.zip" { nativeBuildInputs = [ opendeskphone-image ]; } ''
-        size=$(stat -c %s ${rootfs})
+        size=$(stat -c %s ${rootfs.${model}})
         max=$((${toString (rootLebs model)} * 126976))
         if [ "$size" -gt "$max" ]; then
           echo "the root file system is $size bytes; a volume of the ${name} holds $max" >&2
           exit 1
         fi
+        for dtb in ${kernelVvx}/dtbs/${kernelVvx.boards.${model}}{,-*}.dtb; do
+          [ -e "$dtb" ] || continue
+          if ! grep -aq polycom-vpm-${dspFirmware.vvxImages.${model}}.bin "$dtb"; then
+            echo "$dtb names no polycom-vpm-${dspFirmware.vvxImages.${model}}.bin" >&2
+            exit 1
+          fi
+        done
         opendeskphone-image package \
           --model ${name} \
           --version ${version} \
           --image vvx-boot0.img loader ${vvxLoaders.${model}}/vvx-boot0.img \
           --image kernel.uimage partition:kernel:slotted ${kernelImages.${model}} \
           ${variantImageArgs model} \
-          --image rootfs.squashfs volume:rootfs:slotted ${rootfs} \
+          --image rootfs.squashfs volume:rootfs:slotted ${rootfs.${model}} \
           --image recovery.uimage partition:recovery ${recoveryImages.${model}} \
           --image odp-vvx-migrate migration-program ${odp-vvx-migrate}/bin/odp-vvx-migrate \
           --out $out

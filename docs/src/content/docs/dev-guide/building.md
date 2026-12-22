@@ -6,7 +6,7 @@ title: "Building from source"
 
 - **An x86-64 Linux machine.**  The Nix flake defines builds for `x86_64-linux` only.
 - **[Nix](https://nixos.org/download/)**, with the `nix-command` and `flakes` features enabled.  Nix provides every other tool, including the Rust toolchain, the ARM C compiler for the kernel, and Node.js for the web interface.
-- **A network connection for the first build.**  Nix downloads the Linux source and two stock firmware images from the vendor's server.  The voice DSP firmware is proprietary and not in the repository, so the image build extracts the DSP firmware from the stock images.  A build for the D80 downloads the stock D80 image (195 MB) for the same reason: see [The D80's image](#the-d80s-image).
+- **A network connection for the first build.**  Nix downloads the Linux source and two stock firmware images from the vendor's server.  The voice DSP firmware is proprietary and not in the repository, so the image build extracts the DSP firmware from the stock images.  A build for the D80 downloads the stock D80 image (195 MB) for the same reason: see [The D80's image](#the-d80s-image).  A build for a VVX model downloads the stock image that holds the model's DSP firmware (35 to 54 MB): see [The VVX series' images](#the-vvx-series-images).
 
 ```sh
 git clone https://github.com/jackrosenthal/opendeskphone.git
@@ -192,7 +192,9 @@ The builds of `kernel-<model>` and `rootfs-edge-b` fail when the image does not 
 
 ## The VVX series' images
 
-The Polycom VVX models share one root file system and one migration program.  The root file system has the VVX series' firmware binary and the shell and utilities of the D40 thru D70.  Each model has a loader, a kernel image, a recovery image, and an Open Desk Phone OTA package, e.g., `nix build .#ota-vvx400`.  The package of the VVX 250, 350, 450, and 500 also carries the kernel images of the model's [board variants](firmware-updates.mdx#board-variants).  For the loader, see [VVX series' loader](vvx-loader.md).
+The Polycom VVX models share one migration program, and the models that run the same voice DSP image share one root file system.  The root file system has the VVX series' firmware binary, the shell and utilities of the D40 thru D70, and the DSP image.  Each model has a loader, a kernel image, a recovery image, and an Open Desk Phone OTA package, e.g., `nix build .#ota-vvx400`.  The package of the VVX 250, 350, 450, and 500 also carries the kernel images of the model's [board variants](firmware-updates.mdx#board-variants).  For the loader, see [VVX series' loader](vvx-loader.md).
+
+The DSP image is `/lib/firmware/polycom-vpm-<image>.bin`, where `<image>` is the first eight hexadecimal digits of the image's SHA-256.  `opendeskphone-image vvx dsp-image` extracts the image from the stock application in a `.sip.ld` of Poly UC Software 5.9.8, which Nix downloads from a mirror (`nix/vendor-firmware.nix`).  Some stock applications hold several images, so `--index` picks one.  `nix/dsp-firmware.nix` lists each image's `.sip.ld` and index, and each model's image.  With a copy of the `.sip.ld`, `nix store add-file` spares the download, e.g., `nix store add-file 3111-46157-002.sip.ld`.
 
 ## Cargo workspace
 
