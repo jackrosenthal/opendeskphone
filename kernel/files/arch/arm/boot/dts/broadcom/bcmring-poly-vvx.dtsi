@@ -60,9 +60,11 @@
 
 / {
 	/*
-	 * The stock application's paths: the speakerphone on channel 0 port
-	 * A, and the handset and the headset on channel 1 port A, switched
-	 * between their jacks by GPIO 3 (HD_HND_n).
+	 * The stock application's paths on the VVX 300 and 400: the
+	 * speakerphone on channel 0 port A, and the handset and the headset
+	 * on channel 1 port A, switched between their jacks by GPIO 3
+	 * (HD_HND_n).  The other boards that include this file include
+	 * bcmring-poly-vvx-separate-handset.dtsi.
 	 */
 	sound {
 		headset-select-gpios = <&gpio0 3 GPIO_ACTIVE_HIGH>;
@@ -135,4 +137,9 @@
 		#gpio-cells = <2>;
 		enable-gpios = <&gpio0 30 GPIO_ACTIVE_LOW>;
 	};
+};
+
+&vpm {
+	firmware-name = "polycom-vpm-eb0a0804.bin";
+	status = "okay";
 };

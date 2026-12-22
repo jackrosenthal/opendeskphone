@@ -96,3 +96,7 @@
 		};
 	};
 };
+
+&vpm {
+	firmware-name = "polycom-vpm-0233d5c9.bin";
+};

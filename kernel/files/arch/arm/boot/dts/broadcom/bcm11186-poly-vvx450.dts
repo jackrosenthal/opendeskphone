@@ -58,3 +58,7 @@
 &led_sr {
 	registers-number = <3>;
 };
+
+&vpm {
+	firmware-name = "polycom-vpm-39dcfee0.bin";
+};

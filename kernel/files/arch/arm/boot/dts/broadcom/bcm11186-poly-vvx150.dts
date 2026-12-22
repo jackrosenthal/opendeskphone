@@ -50,3 +50,7 @@
 		height-mm = <26>;
 	};
 };
+
+&vpm {
+	firmware-name = "polycom-vpm-00b9ee00.bin";
+};

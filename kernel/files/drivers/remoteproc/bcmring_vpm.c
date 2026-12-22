@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * Broadcom BCMRING (BCM11107 family: BCM11109/11170/11188/11189) voice DSP
- * ("VPM", a CEVA TeakLite-III core): loader, start/stop, and job transport.
+ * Broadcom BCMRING (BCM11107 family: BCM11109/11170/11186/11188/11189) voice
+ * DSP ("VPM", a CEVA TeakLite-III core): loader, start/stop, and job
+ * transport.  Three firmware families: Digium's for the BCM11109/11170 (old)
+ * and for the BCM11188/11189 (new), and Polycom's for the BCM11186, which
+ * keeps the old family's transport with fewer rings.
  *
  * Written from an interface description recovered by static analysis of
  * vendor binaries and by observation of phones running the stock firmware.
@@ -18,21 +21,25 @@
  *  - remoteproc: firmware is the vendor's flat record file (address, size,
  *    payload; no header, no checksum), loaded into the DSP's program RAM, its
  *    data RAM, and the low DDR that the devicetree keeps away from Linux.
- *    The firmware cannot be redistributed; it comes from the phone's own
- *    stock root file system through request_firmware().  Nothing is started
+ *    The firmware cannot be redistributed; request_firmware() reads it from
+ *    the stock root file system (Digium) or from the image extracted from
+ *    the stock phone application (Polycom).  Nothing is started
  *    automatically.
  *
- *  - transport: a mailbox (four 16-bit words) and four rings in the 64 KiB
- *    shared RAM, one interrupt in each direction.  One job is in flight at
- *    any time, system-wide (verified in the vendor code, which serializes on
- *    one semaphore).
+ *  - transport: a mailbox (four 16-bit words) and four rings (two on the
+ *    Polycom family) in the 64 KiB shared RAM, one interrupt in each
+ *    direction.  One job is in flight at any time, system-wide (verified in
+ *    Digium's code, which serializes on one semaphore; Polycom's application
+ *    keeps one per channel in flight).
  *
- *  - interface: bcmring_vpm_job() for kernel users and the misc device
- *    "bcmring-vpm" for userspace (include/uapi/linux/bcmring_vpm.h).
+ *  - interface: bcmring_vpm_job() and bcmring_vpm_raw_job() for kernel
+ *    users and the misc device "bcmring-vpm" for userspace
+ *    (include/uapi/linux/bcmring_vpm.h).
  *
- * Not implemented: the asynchronous event path (mailbox word 0xab03, rings 3
- * and 4), which only the sub-band canceller can use and which was never
- * seen in use; events are logged, freed, and counted.  Suspend/resume.
+ * Not implemented: the asynchronous event path of the Digium families
+ * (mailbox word 0xab03, rings 3 and 4), which only the sub-band canceller
+ * can use and which was never seen in use; events are logged, freed, and
+ * counted.  Suspend/resume.
  *
  * DMA: the firmware programs channel 0 of DMA controller 0 by itself for
  * block copies (inferred from live channel dumps).  Mainline dw_dmac
@@ -119,6 +126,12 @@
 #define VRAM_STATUS		0x04	/* DSP to host status */
 #define VRAM_STATUS_ARG		0x06	/* channel, or assertion dump address */
 #define VRAM_MAGIC		0x08	/* 0x1234, written once by the host */
+/*
+ * Polycom family: the size of each ring in words, written by the host
+ * (verified, halLccClientInitIpc).  Both are 0x1000, so which word belongs
+ * to which ring does not matter here.
+ */
+#define VRAM_RING_SIZES		0x0c
 #define VRAM_RINGS		0x10
 
 #define VPM_MAGIC		0x1234
@@ -130,6 +143,7 @@
 enum {
 	VPM_RING_RESULT,	/* DSP to host: job results */
 	VPM_RING_JOB,		/* host to DSP: job submissions */
+	/* Digium families only */
 	VPM_RING_EVENT,		/* DSP to host: asynchronous events */
 	VPM_RING_RESPONSE,	/* host to DSP: asynchronous responses */
 	VPM_NUM_RINGS
@@ -155,19 +169,28 @@ enum vpm_event {
 };
 
 /**
- * struct bcmring_vpm_family - what differs between the two firmware families
+ * struct bcmring_vpm_family - what differs between the firmware families
  * @id: BCMRING_VPM_FAMILY_*
- * @ring_words: size of each of the four rings in 16-bit words
+ * @ring_words: size of each ring in 16-bit words
+ * @rings: rings in use: VPM_NUM_RINGS, or only the result and job rings
  * @channels: size of the vendor's channel table; channel numbers stay below
  * @ddr_limit: the vendor loader refuses DDR records that end above this
- * @has_band: the band split/combine client exists
+ * @clients: BIT() of each job client the firmware has
+ * @old_rings: the old family's ring rules (see bcmring_vpm_proto.h)
+ * @ring_sizes: the host writes the ring sizes to VRAM_RING_SIZES
+ * @transport_first: the host initializes the transport before the reset
+ *	and load, not after the start
  */
 struct bcmring_vpm_family {
 	u32 id;
 	u16 ring_words;
+	u8 rings;
 	u16 channels;
 	u32 ddr_limit;
-	bool has_band;
+	u32 clients;
+	bool old_rings;
+	bool ring_sizes;
+	bool transport_first;
 };
 
 struct bcmring_vpm {
@@ -218,26 +241,54 @@ struct bcmring_vpm {
 /*
  * Ring size and channel-table size are compiled into each family's firmware
  * and host modules (verified in the host modules; confirmed for the ring
- * size by where the rings sit in the shared RAM of running phones).
+ * size by where the rings sit in the shared RAM of running Digium phones).
  */
 static const struct bcmring_vpm_family bcmring_vpm_old_family = {
 	.id = BCMRING_VPM_FAMILY_OLD,
 	.ring_words = 0x1000,
+	.rings = VPM_NUM_RINGS,
 	.channels = 16,
 	.ddr_limit = 0x200000,
+	.clients = BIT(BCMRING_VPM_CLIENT_PVE) | BIT(BCMRING_VPM_CLIENT_SBAEC) |
+		   BIT(BCMRING_VPM_CLIENT_HEC),
+	.old_rings = true,
 };
 
 static const struct bcmring_vpm_family bcmring_vpm_new_family = {
 	.id = BCMRING_VPM_FAMILY_NEW,
 	.ring_words = 0x1500,
+	.rings = VPM_NUM_RINGS,
 	.channels = 32,
 	.ddr_limit = 0x400000,
-	.has_band = true,
+	.clients = BIT(BCMRING_VPM_CLIENT_PVE) | BIT(BCMRING_VPM_CLIENT_SBAEC) |
+		   BIT(BCMRING_VPM_CLIENT_HEC) | BIT(BCMRING_VPM_CLIENT_BAND),
+};
+
+/*
+ * Polycom's lccAgent.ko (verified): one IPC channel, that is, only the
+ * result and job rings, and 64 channels.  The DDR limit is the 2 MiB that
+ * the stock kernel keeps away from Linux.
+ */
+static const struct bcmring_vpm_family bcmring_vpm_polycom_family = {
+	.id = BCMRING_VPM_FAMILY_POLYCOM,
+	.ring_words = 0x1000,
+	.rings = 2,
+	.channels = 64,
+	.ddr_limit = 0x200000,
+	.clients = BIT(BCMRING_VPM_CLIENT_PVE) |
+		   BIT(BCMRING_VPM_CLIENT_POLY_RP) |
+		   BIT(BCMRING_VPM_CLIENT_POLY_RSMPL) |
+		   BIT(BCMRING_VPM_CLIENT_POLY_TONE) |
+		   BIT(BCMRING_VPM_CLIENT_POLY_SIREN),
+	.old_rings = true,
+	.ring_sizes = true,
+	.transport_first = true,
 };
 
 static const struct of_device_id bcmring_vpm_of_match[] = {
 	{ .compatible = "brcm,bcm11109-vpm", .data = &bcmring_vpm_old_family },
 	{ .compatible = "brcm,bcm11170-vpm", .data = &bcmring_vpm_old_family },
+	{ .compatible = "brcm,bcm11186-vpm", .data = &bcmring_vpm_polycom_family },
 	{ .compatible = "brcm,bcm11188-vpm", .data = &bcmring_vpm_new_family },
 	{ .compatible = "brcm,bcm11189-vpm", .data = &bcmring_vpm_new_family },
 	{ }
@@ -452,9 +503,6 @@ static irqreturn_t bcmring_vpm_irq(int irq, void *data)
 	case VPM_MSG_JOB:
 		vpm->ev = VPM_EV_RESULT;
 		break;
-	case VPM_MSG_ASYNC:
-		vpm->ev = VPM_EV_ASYNC;
-		break;
 	case VPM_MSG_ASSERT:
 		/* the status word is left in place, as the vendor does */
 		vpm->assert_arg = arg;
@@ -466,6 +514,13 @@ static irqreturn_t bcmring_vpm_irq(int irq, void *data)
 	case VPM_MSG_IDLE:
 		/* nothing posted */
 		return IRQ_HANDLED;
+	case VPM_MSG_ASYNC:
+		/* Polycom's lccAgent.ko asserts on this (verified) */
+		if (vpm->family->rings > VPM_RING_EVENT) {
+			vpm->ev = VPM_EV_ASYNC;
+			break;
+		}
+		fallthrough;
 	default:
 		/* the vendor asserts on this */
 		dev_err_ratelimited(vpm->dev,
@@ -564,6 +619,8 @@ static int bcmring_vpm_drain(struct bcmring_vpm *vpm)
 	}
 	if (len < 0)
 		return len;
+	if (vpm->family->rings <= VPM_RING_EVENT)
+		return dropped;
 
 	ring = &vpm->rings[VPM_RING_EVENT];
 	while ((len = vpm_ring_peek(ring, &payload)) > 0)
@@ -574,10 +631,7 @@ static int bcmring_vpm_drain(struct bcmring_vpm *vpm)
 
 static bool bcmring_vpm_client_ok(const struct bcmring_vpm *vpm, u16 client)
 {
-	if (client == VPM_CLIENT_BAND)
-		return vpm->family->has_band;
-
-	return vpm_hdr_words(client) != 0;
+	return client < 32 && (vpm->family->clients & BIT(client));
 }
 
 static unsigned int bcmring_vpm_max_body(const struct bcmring_vpm *vpm)
@@ -586,11 +640,31 @@ static unsigned int bcmring_vpm_max_body(const struct bcmring_vpm *vpm)
 		    VPM_HDR_MAX_WORDS);
 }
 
-/* Take the result frame apart.  Called with a frame of @len words. */
-static int bcmring_vpm_take_result(struct bcmring_vpm *vpm,
-				   struct bcmring_vpm_kjob *job,
+static unsigned int bcmring_vpm_max_raw(const struct bcmring_vpm *vpm)
+{
+	return 2 * (vpm_ring_max_payload(&vpm->rings[VPM_RING_JOB]) -
+		    VPM_HDR_COMMON_WORDS);
+}
+
+/* a job as the transport sees it, and how to take its result apart */
+struct vpm_xfer {
+	u16 channel;
+	u16 client;
+	const u16 *hdr;
+	unsigned int hdr_words;
+	const void *body;
+	size_t body_len;
+	unsigned int timeout_ms;
+	/* takes the result frame of @len words apart */
+	int (*take)(struct bcmring_vpm *vpm, void *ctx, void __iomem *payload,
+		    unsigned int len);
+	void *ctx;
+};
+
+static int bcmring_vpm_take_result(struct bcmring_vpm *vpm, void *ctx,
 				   void __iomem *payload, unsigned int len)
 {
+	struct bcmring_vpm_kjob *job = ctx;
 	u16 words[VPM_HDR_MAX_WORDS];
 	struct vpm_job_hdr hdr;
 	unsigned int i;
@@ -632,44 +706,48 @@ static int bcmring_vpm_take_result(struct bcmring_vpm *vpm,
 	return 0;
 }
 
-/**
- * bcmring_vpm_job() - run one job on the DSP and wait for its result
- * @vpm: the DSP
- * @job: request and, on return, result
- *
- * Sleeps.  Jobs are serialized.  Return: 0 or a negative error (see the
- * UAPI header for their meaning).
- */
-int bcmring_vpm_job(struct bcmring_vpm *vpm, struct bcmring_vpm_kjob *job)
+static int bcmring_vpm_take_raw(struct bcmring_vpm *vpm, void *ctx,
+				void __iomem *payload, unsigned int len)
+{
+	struct bcmring_vpm_kraw *job = ctx;
+	u16 words[VPM_HDR_COMMON_WORDS];
+	unsigned int i;
+	size_t body;
+
+	for (i = 0; i < len && i < ARRAY_SIZE(words); i++)
+		words[i] = readw(payload + 2 * i);
+
+	if (i < ARRAY_SIZE(words) || words[1] != job->channel ||
+	    words[2] != job->client) {
+		dev_err(vpm->dev,
+			"result does not match the job (channel %u client %u): %*ph\n",
+			job->channel, job->client,
+			(int)(i * sizeof(words[0])), words);
+		return -EPROTO;
+	}
+
+	body = 2 * (len - VPM_HDR_COMMON_WORDS);
+	job->reply_len = body;
+	if (job->reply && job->reply_max)
+		memcpy_fromio(job->reply,
+			      payload + 2 * VPM_HDR_COMMON_WORDS,
+			      min(body, job->reply_max));
+
+	return 0;
+}
+
+/* Send one job and wait for its result.  The caller checks the job. */
+static int bcmring_vpm_xfer(struct bcmring_vpm *vpm, const struct vpm_xfer *x)
 {
 	struct vpm_ring *jobs = &vpm->rings[VPM_RING_JOB];
 	struct vpm_ring *results = &vpm->rings[VPM_RING_RESULT];
 	unsigned long timeout, left;
-	u16 words[VPM_HDR_MAX_WORDS];
-	struct vpm_job_hdr hdr = {
-		.channel = job->channel,
-		.client = job->client,
-		.instance = job->instance,
-		.codec = job->codec,
-		.opcode = job->opcode,
-		.arg1 = job->arg1,
-		.arg2 = job->arg2,
-		.len = job->body_len,
-	};
 	void __iomem *payload;
-	unsigned int n;
 	bool drained;
 	u16 val;
 	int ret;
 
-	if (!bcmring_vpm_client_ok(vpm, job->client) ||
-	    job->channel >= vpm->family->channels ||
-	    (job->body_len && !job->body))
-		return -EINVAL;
-	if (job->body_len > bcmring_vpm_max_body(vpm))
-		return -EMSGSIZE;
-
-	timeout = job->timeout_ms ?: VPM_JOB_TIMEOUT_MS;
+	timeout = x->timeout_ms ?: VPM_JOB_TIMEOUT_MS;
 	timeout = msecs_to_jiffies(min_t(unsigned long, timeout,
 					 VPM_JOB_TIMEOUT_MAX_MS));
 
@@ -737,15 +815,14 @@ int bcmring_vpm_job(struct bcmring_vpm *vpm, struct bcmring_vpm_kjob *job)
 		goto idle;
 	}
 
-	n = vpm_hdr_encode(&hdr, words);
 	vpm->ev = VPM_EV_NONE;
 	reinit_completion(&vpm->event);
 
-	ret = vpm_ring_put(jobs, words, n, job->body, job->body_len);
+	ret = vpm_ring_put(jobs, x->hdr, x->hdr_words, x->body, x->body_len);
 	if (ret)
 		goto idle;
 
-	writew(job->channel, vpm->vram + VRAM_CMD_ARG);
+	writew(x->channel, vpm->vram + VRAM_CMD_ARG);
 	writew(VPM_MSG_JOB, vpm->vram + VRAM_CMD);
 	writel(1, vpm->vintc + VINTC_HOST_IRQ);
 
@@ -778,8 +855,8 @@ int bcmring_vpm_job(struct bcmring_vpm *vpm, struct bcmring_vpm_kjob *job)
 		vpm->timeouts++;
 		vpm->overdue = true;
 		dev_warn_ratelimited(vpm->dev,
-				     "no result for client %u opcode %u on channel %u\n",
-				     job->client, job->opcode, job->channel);
+				     "no result for client %u on channel %u\n",
+				     x->client, x->channel);
 		ret = -ETIMEDOUT;
 		goto idle;
 	}
@@ -787,7 +864,7 @@ int bcmring_vpm_job(struct bcmring_vpm *vpm, struct bcmring_vpm_kjob *job)
 		dev_warn_ratelimited(vpm->dev,
 				     "result arrived without an interrupt\n");
 
-	ret = bcmring_vpm_take_result(vpm, job, payload, ret);
+	ret = x->take(vpm, x->ctx, payload, ret);
 	vpm_ring_free(results);
 	if (!ret)
 		vpm->jobs++;
@@ -801,15 +878,96 @@ unlock:
 failed:
 	/*
 	 * The rings cannot be trusted any more: stop until a restart, and tell
-	 * the remoteproc core, so that its recovery can be used.
+	 * the remoteproc core, so that its recovery can be used.  A ring that
+	 * cannot be read is lost synchronization (EIO), not a result that does
+	 * not belong to the request (EPROTO).
 	 */
 	vpm->failed = true;
 	bcmring_vpm_idle(vpm);
 	mutex_unlock(&vpm->job_lock);
 	rproc_report_crash(vpm->rproc, RPROC_FATAL_ERROR);
-	return ret;
+	return -EIO;
+}
+
+/**
+ * bcmring_vpm_job() - run one job on the DSP and wait for its result
+ * @vpm: the DSP
+ * @job: request and, on return, result
+ *
+ * Sleeps.  Jobs are serialized.  Return: 0 or a negative error (see the
+ * UAPI header for their meaning).
+ */
+int bcmring_vpm_job(struct bcmring_vpm *vpm, struct bcmring_vpm_kjob *job)
+{
+	u16 words[VPM_HDR_MAX_WORDS];
+	struct vpm_job_hdr hdr = {
+		.channel = job->channel,
+		.client = job->client,
+		.instance = job->instance,
+		.codec = job->codec,
+		.opcode = job->opcode,
+		.arg1 = job->arg1,
+		.arg2 = job->arg2,
+		.len = job->body_len,
+	};
+	struct vpm_xfer x = {
+		.channel = job->channel,
+		.client = job->client,
+		.hdr = words,
+		.body = job->body,
+		.body_len = job->body_len,
+		.timeout_ms = job->timeout_ms,
+		.take = bcmring_vpm_take_result,
+		.ctx = job,
+	};
+
+	if (!bcmring_vpm_client_ok(vpm, job->client) ||
+	    !vpm_hdr_words(job->client) ||
+	    job->channel >= vpm->family->channels ||
+	    (job->body_len && !job->body))
+		return -EINVAL;
+	if (job->body_len > bcmring_vpm_max_body(vpm))
+		return -EMSGSIZE;
+
+	x.hdr_words = vpm_hdr_encode(&hdr, words);
+
+	return bcmring_vpm_xfer(vpm, &x);
 }
 EXPORT_SYMBOL_GPL(bcmring_vpm_job);
+
+/**
+ * bcmring_vpm_raw_job() - run one job given as its frame
+ * @vpm: the DSP
+ * @job: request and, on return, result
+ *
+ * As bcmring_vpm_job(), for every client of the family: the driver writes
+ * only the job type, channel, and client.
+ */
+int bcmring_vpm_raw_job(struct bcmring_vpm *vpm, struct bcmring_vpm_kraw *job)
+{
+	u16 words[VPM_HDR_COMMON_WORDS] = { 0, job->channel, job->client };
+	struct vpm_xfer x = {
+		.channel = job->channel,
+		.client = job->client,
+		.hdr = words,
+		.hdr_words = ARRAY_SIZE(words),
+		.body = job->frame,
+		.body_len = job->len,
+		.timeout_ms = job->timeout_ms,
+		.take = bcmring_vpm_take_raw,
+		.ctx = job,
+	};
+
+	if (!bcmring_vpm_client_ok(vpm, job->client) ||
+	    job->channel >= vpm->family->channels ||
+	    !job->len || (job->len & 1) || !job->frame)
+		return -EINVAL;
+	if (job->len > bcmring_vpm_max_raw(vpm))
+		return -EMSGSIZE;
+
+	return bcmring_vpm_xfer(vpm, &x);
+}
+EXPORT_SYMBOL_GPL(bcmring_vpm_raw_job);
 
 /**
  * bcmring_vpm_get() - look the DSP up by its devicetree node
@@ -954,6 +1112,21 @@ unlock:
 	return ret;
 }
 
+static void bcmring_vpm_transport_init(struct bcmring_vpm *vpm)
+{
+	unsigned int i;
+
+	/* verified order: status word, magic, ring sizes, rings */
+	writew(VPM_MSG_IDLE, vpm->vram + VRAM_STATUS);
+	writew(VPM_MAGIC, vpm->vram + VRAM_MAGIC);
+	if (vpm->family->ring_sizes)
+		for (i = 0; i < vpm->family->rings; i++)
+			writew(vpm->family->ring_words,
+			       vpm->vram + VRAM_RING_SIZES + 2 * i);
+	for (i = 0; i < vpm->family->rings; i++)
+		vpm_ring_init(&vpm->rings[i]);
+}
+
 /*
  * The remoteproc core's recovery path calls only stop, load, and start: no
  * sanity check, no prepare.  So this function does everything a load needs
@@ -972,6 +1145,13 @@ static int bcmring_vpm_load(struct rproc *rproc, const struct firmware *fw)
 	ret = bcmring_vpm_sanity_check(rproc, fw);
 	if (ret)
 		return ret;
+
+	/* Polycom's tl3AndLccInit sets up the transport first (verified) */
+	if (vpm->family->transport_first) {
+		mutex_lock(&vpm->job_lock);
+		bcmring_vpm_transport_init(vpm);
+		mutex_unlock(&vpm->job_lock);
+	}
 
 	ret = bcmring_vpm_init_and_halt(vpm);
 	if (ret)
@@ -1011,17 +1191,6 @@ static int bcmring_vpm_load(struct rproc *rproc, const struct firmware *fw)
 	return 0;
 }
 
-static void bcmring_vpm_transport_init(struct bcmring_vpm *vpm)
-{
-	unsigned int i;
-
-	/* verified order: status word, magic, rings */
-	writew(VPM_MSG_IDLE, vpm->vram + VRAM_STATUS);
-	writew(VPM_MAGIC, vpm->vram + VRAM_MAGIC);
-	for (i = 0; i < VPM_NUM_RINGS; i++)
-		vpm_ring_init(&vpm->rings[i]);
-}
-
 static int bcmring_vpm_start(struct rproc *rproc)
 {
 	struct bcmring_vpm *vpm = rproc->priv;
@@ -1035,14 +1204,17 @@ static int bcmring_vpm_start(struct rproc *rproc)
 		return ret;
 
 	/*
-	 * The vendor lets the firmware run for 50 ms before it initializes
-	 * the mailbox and the rings, so the firmware does not look at them
-	 * before the first interrupt (inferred).  Keep that order.
+	 * Digium's modules let the firmware run for 50 ms before they
+	 * initialize the mailbox and the rings, so the firmware does not look
+	 * at them before the first interrupt (inferred).  Keep that order.
+	 * Polycom's sets them up before the load instead and sleeps the same
+	 * 50 ms here (verified).
 	 */
 	msleep(VPM_BOOT_SETTLE_MS);
 
 	mutex_lock(&vpm->job_lock);
-	bcmring_vpm_transport_init(vpm);
+	if (!vpm->family->transport_first)
+		bcmring_vpm_transport_init(vpm);
 
 	/*
 	 * There is no boot handshake.  The only sign of life is that the
@@ -1233,6 +1405,62 @@ out:
 	return ret;
 }
 
+static long bcmring_vpm_ioctl_raw_job(struct bcmring_vpm *vpm,
+				      void __user *argp)
+{
+	struct bcmring_vpm_kraw kraw = { };
+	struct bcmring_vpm_raw_job job;
+	void *frame, *reply = NULL;
+	size_t reply_max;
+	long ret;
+
+	if (copy_from_user(&job, argp, sizeof(job)))
+		return -EFAULT;
+
+	if (job.reserved || !job.len || (job.len & 1))
+		return -EINVAL;
+	if (job.len > bcmring_vpm_max_raw(vpm))
+		return -EMSGSIZE;
+
+	reply_max = min_t(size_t, job.reply_max, 2 * vpm->family->ring_words);
+
+	frame = memdup_user(u64_to_user_ptr(job.frame), job.len);
+	if (IS_ERR(frame))
+		return PTR_ERR(frame);
+	if (reply_max) {
+		reply = kmalloc(reply_max, GFP_KERNEL);
+		if (!reply) {
+			ret = -ENOMEM;
+			goto out;
+		}
+	}
+
+	kraw.channel = job.channel;
+	kraw.client = job.client;
+	kraw.frame = frame;
+	kraw.len = job.len;
+	kraw.reply = reply;
+	kraw.reply_max = reply_max;
+	kraw.timeout_ms = job.timeout_ms;
+
+	ret = bcmring_vpm_raw_job(vpm, &kraw);
+	if (ret)
+		goto out;
+
+	job.reply_len = kraw.reply_len;
+
+	if (reply_max &&
+	    copy_to_user(u64_to_user_ptr(job.reply), reply,
+			 min(kraw.reply_len, reply_max)))
+		ret = -EFAULT;
+	else if (copy_to_user(argp, &job, sizeof(job)))
+		ret = -EFAULT;
+out:
+	kfree(reply);
+	kfree(frame);
+	return ret;
+}
+
 static long bcmring_vpm_ioctl(struct file *file, unsigned int cmd,
 			      unsigned long arg)
 {
@@ -1244,6 +1472,8 @@ static long bcmring_vpm_ioctl(struct file *file, unsigned int cmd,
 		return bcmring_vpm_ioctl_info(vpm, argp);
 	case BCMRING_VPM_IOC_JOB:
 		return bcmring_vpm_ioctl_job(vpm, argp);
+	case BCMRING_VPM_IOC_RAW_JOB:
+		return bcmring_vpm_ioctl_raw_job(vpm, argp);
 	default:
 		return -ENOTTY;
 	}
@@ -1342,15 +1572,14 @@ static int bcmring_vpm_probe(struct platform_device *pdev)
 		return PTR_ERR(vpm->vintc);
 
 	if (resource_size(&vram_res) <
-	    VRAM_RINGS + VPM_NUM_RINGS * 2 * family->ring_words)
+	    VRAM_RINGS + family->rings * 2 * family->ring_words)
 		return dev_err_probe(dev, -EINVAL, "shared RAM too small\n");
 
-	for (i = 0; i < VPM_NUM_RINGS; i++) {
+	for (i = 0; i < family->rings; i++) {
 		vpm->rings[i].base = vpm->vram + VRAM_RINGS +
 				     i * 2 * family->ring_words;
 		vpm->rings[i].words = family->ring_words;
-		vpm->rings[i].old_family =
-			family->id == BCMRING_VPM_FAMILY_OLD;
+		vpm->rings[i].old_family = family->old_rings;
 	}
 
 	ret = of_reserved_mem_region_to_resource(np, 0, &vpm->ddr_res);

@@ -8,9 +8,9 @@ title: Broadcom BCMRING (BCM11107 family) voice DSP ("VPM")
 
 description: |
   A CEVA TeakLite-III core inside the BCM11107 family SoCs (BCM11109,
-  BCM11170, BCM11188, BCM11189).  It is a compute coprocessor: the host
-  sends it synchronous jobs (voice codecs, echo cancellation, band
-  splitting) through a mailbox and four rings in a RAM shared with the ARM,
+  BCM11170, BCM11186, BCM11188, BCM11189).  It is a compute coprocessor:
+  the host sends it synchronous jobs (voice codecs, echo cancellation, band
+  splitting) through a mailbox and rings in a RAM shared with the ARM,
   with one interrupt in each direction.  It owns no audio hardware.
 
   The core has a small on-chip program RAM and data RAM and runs the bulk of
@@ -19,7 +19,7 @@ description: |
 
   The compatible selects the firmware generation: the BCM11109 and BCM11170
   use one image, ring size, and channel count, the BCM11188 and BCM11189
-  another.
+  another, and the BCM11186 a third (Polycom's, with two rings).
 
   The firmware programs channel 0 of the first DMA controller by itself.
   The dmas entry names that channel so that the operating system keeps the
@@ -31,6 +31,7 @@ properties:
     enum:
       - brcm,bcm11109-vpm
       - brcm,bcm11170-vpm
+      - brcm,bcm11186-vpm
       - brcm,bcm11188-vpm
       - brcm,bcm11189-vpm
 
@@ -75,7 +76,7 @@ properties:
 
   firmware-name:
     maxItems: 1
-    description: firmware file; the vendor's name is dspapp1107_lcc.bin
+    description: firmware file; Digium's is named dspapp1107_lcc.bin
 
   brcm,chipc:
     $ref: /schemas/types.yaml#/definitions/phandle

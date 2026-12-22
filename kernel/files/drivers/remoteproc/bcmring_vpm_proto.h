@@ -15,7 +15,9 @@
  * Every rule below was recovered by static
  * analysis of the vendor's host-side code for both SoC families and agrees
  * with ring snapshots of running stock phones; how the DSP firmware itself
- * treats the rings is inferred from that host code only.
+ * treats the rings is inferred from that host code only.  Polycom's host
+ * module for the BCM11186 follows the old family's rules (static analysis
+ * only).
  *
  * A ring of N 16-bit words:
  *
@@ -30,7 +32,7 @@
  * marker: the next frame is at index 0.  The initial fill value 0xab00 is
  * such a marker.
  *
- * The two SoC families place the markers differently, and each family's
+ * The two families place the markers differently, and each family's
  * consumer matches its producer:
  *
  *  - New family (BCM11188/11189).  The producer terminates every frame: if
@@ -40,11 +42,12 @@
  *    taken.  A frame therefore never starts with fewer than
  *    VPM_RING_NEW_TAIL + 1 words to the end of the data area.
  *
- *  - Old family (BCM11109/11170).  The producer writes nothing behind a
- *    frame.  Before writing it checks whether the frame fits up to the end
- *    of the data area and, if not, writes the skip marker at its index and
- *    starts at index 0.  The consumer tests the word under its index for the
- *    marker before reading it as a length.
+ *  - Old family (BCM11109/11170, and the BCM11186 with Polycom's image).
+ *    The producer writes nothing behind a frame.  Before writing it checks
+ *    whether the frame fits up to the end of the data area and, if not,
+ *    writes the skip marker at its index and starts at index 0.  The
+ *    consumer tests the word under its index for the marker before reading
+ *    it as a length.
  *
  * Both normalize "index == B" to index 0 with the wrap bit toggled.  A
  * consumer publishes its descriptor only when it frees the frame.
@@ -65,6 +68,8 @@
 #define VPM_CLIENT_BAND		8	/* band split/combine, new family only */
 
 #define VPM_HDR_MAX_WORDS	10
+/* what every client's header starts with: job type, channel, client */
+#define VPM_HDR_COMMON_WORDS	3
 
 struct vpm_ring {
 	void __iomem *base;	/* word 0 of the ring */

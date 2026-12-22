@@ -16,9 +16,9 @@
 
 	/*
 	 * The stock kernel starts RAM at 2 MiB and maps the first 2 MiB as
-	 * I/O, presumably for the voice DSP, as on the BCM11170.  The boards'
-	 * /memory starts above this range.  The DSP's firmware generation is
-	 * not known, so the DSP node stays disabled.
+	 * I/O for the voice DSP, as on the BCM11170.  The boards' /memory
+	 * starts above this range.  The DDR records of the VVX 400's DSP
+	 * image end at 0xbb848.
 	 */
 	reserved-memory {
 		#address-cells = <1>;
@@ -42,4 +42,9 @@
 
 &pcm {
 	compatible = "brcm,bcm11186-pcm", "brcm,bcm11107-pcm";
+};
+
+&vpm {
+	compatible = "brcm,bcm11186-vpm";
+	memory-region = <&vpm_ddr>;
 };

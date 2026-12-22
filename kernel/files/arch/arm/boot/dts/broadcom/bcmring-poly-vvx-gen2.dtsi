@@ -2,13 +2,14 @@
 /*
  * What the second generation of the Polycom VVX 300 family (the VVX 301,
  * 311, 401, and 411) changes on every board: the hook switch, the
- * handset's own path, and GPIO 42, which the stock application leaves
- * alone.  Read from the stock kernel's BCMRING_CONCORD2 and BCMRING_MAROO2
- * board data and from the stock phone application.  The VVX 250, 350, and
- * 450 share them.
+ * handset's own path, and the DSP image.  Read from the stock kernel's
+ * BCMRING_CONCORD2 and BCMRING_MAROO2 board data and from the stock phone
+ * application.  The VVX 250, 350, and 450 share them.
  *
  * Include after the board file of the matching first-generation model.
  */
+
+#include "bcmring-poly-vvx-separate-handset.dtsi"
 
 / {
 	hook-switch {
@@ -16,14 +17,8 @@
 			gpios = <&gpio0 17 GPIO_ACTIVE_HIGH>;
 		};
 	};
-
-	/* The stock application's paths.  GPIO 3 selects no jack. */
-	sound {
-		/delete-property/ headset-select-gpios;
-		audio-routing = POLY_VVX_AUDIO_ROUTING_HANDSET_PORT_B;
-	};
 };
 
-&gpio1 {
-	/delete-node/ mon-sd-hog;
+&vpm {
+	firmware-name = "polycom-vpm-73192830.bin";
 };

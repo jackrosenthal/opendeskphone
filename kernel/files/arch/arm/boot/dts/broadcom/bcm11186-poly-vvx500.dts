@@ -244,3 +244,8 @@
 &usb1_ehci {
 	status = "okay";
 };
+
+&vpm {
+	firmware-name = "polycom-vpm-2ada8b0b.bin";
+	status = "okay";
+};

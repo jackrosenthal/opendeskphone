@@ -115,9 +115,11 @@
 		/*
 		 * Kernel crash records and the last 8 KiB of the console, in
 		 * the top 16 KiB of the voice DSP's on-chip shared RAM, as on
-		 * the Digium phones.  The boot loader must leave this RAM
-		 * alone.  The region is outside /memory; "no-map" is there
-		 * for the binding.
+		 * the Digium phones.  The DSP image's load records go to the
+		 * DSP's program and data RAMs and to DDR, and its two job
+		 * rings end at 0x40004010, so nothing known writes here.  The
+		 * boot loader must leave this RAM alone.  The region is
+		 * outside /memory; "no-map" is there for the binding.
 		 */
 		ramoops@4000c000 {
 			compatible = "ramoops";

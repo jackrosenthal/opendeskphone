@@ -46,11 +46,39 @@ struct bcmring_vpm_kjob {
 	unsigned int timeout_ms;
 };
 
+/**
+ * struct bcmring_vpm_kraw - one synchronous DSP job given as its frame
+ * @channel: as for struct bcmring_vpm_kjob
+ * @client: job client of the family, encoded or not
+ * @frame: the frame after its first three words (job type, channel,
+ *	client): header and body, @len bytes
+ * @len: size of @frame; even and nonzero
+ * @reply: buffer for the result after its first three words, @reply_max
+ *	bytes
+ * @reply_max: size of @reply
+ * @reply_len: out: the bytes of the result after its first three words, as
+ *	carried; if it exceeds @reply_max only @reply_max bytes were copied
+ * @timeout_ms: as for struct bcmring_vpm_kjob
+ *
+ * The result is matched on channel and client only.
+ */
+struct bcmring_vpm_kraw {
+	u16 channel;
+	u16 client;
+	const void *frame;
+	size_t len;
+	void *reply;
+	size_t reply_max;
+	size_t reply_len;
+	unsigned int timeout_ms;
+};
+
 #if IS_ENABLED(CONFIG_BCMRING_VPM_REMOTEPROC)
 
 struct bcmring_vpm *bcmring_vpm_get(struct device_node *np);
 void bcmring_vpm_put(struct bcmring_vpm *vpm);
 int bcmring_vpm_job(struct bcmring_vpm *vpm, struct bcmring_vpm_kjob *job);
+int bcmring_vpm_raw_job(struct bcmring_vpm *vpm, struct bcmring_vpm_kraw *job);
 
 #else
 
@@ -65,6 +93,12 @@ static inline void bcmring_vpm_put(struct bcmring_vpm *vpm)
 
 static inline int bcmring_vpm_job(struct bcmring_vpm *vpm,
 				  struct bcmring_vpm_kjob *job)
+{
+	return -ENODEV;
+}
+
+static inline int bcmring_vpm_raw_job(struct bcmring_vpm *vpm,
+				      struct bcmring_vpm_kraw *job)
 {
 	return -ENODEV;
 }

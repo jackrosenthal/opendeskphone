@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+/*
+ * The audio paths of the VVX 300 family's boards whose handset has its
+ * own: the VVX 310 and 410, the second generation, and the VVX 250, 350,
+ * and 450.  The stock application picks the paths by the board's audio
+ * version, and so routes these boards' handset to channel 1 port B and
+ * leaves GPIO 3 and GPIO 42 alone.
+ *
+ * Include after bcmring-poly-vvx.dtsi.
+ */
+
+/ {
+	sound {
+		/delete-property/ headset-select-gpios;
+		audio-routing = POLY_VVX_AUDIO_ROUTING_HANDSET_PORT_B;
+	};
+};
+
+&gpio1 {
+	/delete-node/ mon-sd-hog;
+};

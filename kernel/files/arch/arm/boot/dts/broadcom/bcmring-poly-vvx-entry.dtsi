@@ -168,3 +168,8 @@
 		};
 	};
 };
+
+&vpm {
+	firmware-name = "polycom-vpm-6f6e5988.bin";
+	status = "okay";
+};

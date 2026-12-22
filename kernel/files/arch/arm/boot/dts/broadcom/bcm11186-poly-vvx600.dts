@@ -116,3 +116,7 @@
 		max-speed = <3000000>;
 	};
 };
+
+&vpm {
+	firmware-name = "polycom-vpm-8042658e.bin";
+};

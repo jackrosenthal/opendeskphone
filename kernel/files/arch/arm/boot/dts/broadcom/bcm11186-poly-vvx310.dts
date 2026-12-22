@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: (GPL-2.0-only OR MIT)
 /*
- * Polycom VVX 310: the VVX 300 with gigabit Ethernet ports.
+ * Polycom VVX 310: the VVX 300 with gigabit Ethernet ports and the
+ * handset on its own path.
  */
 
 #include "bcm11186-poly-vvx300.dts"
 #include "bcmring-poly-vvx-gige.dtsi"
+#include "bcmring-poly-vvx-separate-handset.dtsi"
 
 / {
 	model = "Polycom VVX 310";
