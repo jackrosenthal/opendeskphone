@@ -12,6 +12,10 @@ title: "DVF99 CSS firmware"
 
 The kernel's side is the remoteproc driver, `kernel/files/drivers/remoteproc/dvf99_css_rproc.c`, and the ASoC platform driver, `kernel/files/sound/soc/dspg/dvf99-css-pcm.c` (see [The Edge B series' kernel](kernel.md#the-edge-b-series-kernel)).
 
+## Echo cancellation
+
+`crates/eac` ports the stock firmware's EAC (DSP Group's acoustic echo canceller).  The port matches stock's output sample for sample against `crates/eac/tests/stock/`, stock's results under emulation.  The comment above the canceller controls in `kernel/files/sound/soc/dspg/dvf99-css-pcm.c` describes the controls, and the "Echo cancellers" section of `crates/shm`'s documentation describes the latency and the overruns.
+
 ## Build
 
 The firmware needs rustup: `firmware/rust-toolchain.toml` pins a nightly, for `-Zbuild-std`, since `armv5te-none-eabi` has no prebuilt core library.
@@ -23,4 +27,10 @@ cargo build --release
 
 The ELF is `firmware/target/armv5te-none-eabi/release/dvf99-css-firmware`.  `nix build .#dvf99-css-firmware` builds the ELF as `dvf99-css.elf`, the file that the Edge B's kernel loads from `/lib/firmware`.
 
-To run the host tests, run `cargo test` in `dsp/dvf99-css`.
+`cargo test` in `dsp/dvf99-css` runs the host tests, which leave out the canceller's assembly.  To run the canceller's tests on the CSS's instruction set, use `qemu-arm` in the Nix shell (`nix develop`), which has the target:
+
+```sh
+cd dsp/dvf99-css
+CARGO_TARGET_ARMV5TE_UNKNOWN_LINUX_MUSLEABI_RUNNER="qemu-arm -cpu arm926" \
+  cargo test --release -p dvf99-css-eac --target armv5te-unknown-linux-musleabi
+```
