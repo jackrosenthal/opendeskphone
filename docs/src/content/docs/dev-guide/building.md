@@ -102,6 +102,8 @@ The Polycom VVX models share one migration program, and the models that run the 
 
 The DSP image is `/lib/firmware/polycom-vpm-<image>.bin`, where `<image>` is the first eight hexadecimal digits of the image's SHA-256.  `opendeskphone-image vvx dsp-image` extracts the image from the stock application in a `.sip.ld` of Poly UC Software 5.9.8, which Nix downloads from a mirror (`nix/vendor-firmware.nix`).  Some stock applications hold several images, so `--index` picks one.  `nix/dsp-firmware.nix` lists each image's `.sip.ld` and index, and each model's image.  With a copy of the `.sip.ld`, `nix store add-file` spares the download, e.g., `nix store add-file 3111-46157-002.sip.ld`.
 
+The root file system of the VVX 250, 301, 311, 350, 401, 411, 450, 500, and 600 also carries the model's Opus image, which runs Opus in place of G.729 and iLBC.  The device tree names the default image, and `dphone` loads the Opus image through the remoteproc's `firmware` attribute when `audio.opus_dsp_image` is on.  `vvxOpusImages` in `nix/dsp-firmware.nix` pairs each default image with the image's Opus image.
+
 ## Cargo workspace
 
 `nix develop` opens a shell with the Nix build's Rust toolchain, the targets for the phone and for WebAssembly, and the other tools that the build scripts and the web frontend need.

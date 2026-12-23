@@ -52,6 +52,10 @@ pub struct VvxVoice {
     /// The acoustic path's highest frequency with 1, 2, 3, and 4 or more
     /// calls, where the count caps the call's own.
     pub bandwidth_caps_hz: [Option<u32>; 4],
+    /// The default DSP image's file in `/lib/firmware`.
+    pub firmware: &'static str,
+    /// The Opus image's, which runs Opus in place of G.729 and iLBC.
+    pub opus_firmware: Option<&'static str>,
 }
 
 impl VvxVoice {
@@ -85,6 +89,8 @@ const GEN1: VvxVoice = VvxVoice {
     analog_tx_db: paths(12, 12, 24),
     sidetone_db: [-15, -21],
     bandwidth_caps_hz: [Some(7000), Some(5000), Some(3600), Some(3600)],
+    firmware: "polycom-vpm-eb0a0804.bin",
+    opus_firmware: None,
 };
 
 /// The VVX 301 family, 250, 350, 450, 500, and 600.
@@ -92,6 +98,8 @@ const GEN2: VvxVoice = VvxVoice {
     clients: &[1, 10, 11, 12, 15],
     dsp_g722_decode: false,
     bandwidth_caps_hz: [None, Some(11000), Some(5000), Some(3600)],
+    firmware: "polycom-vpm-73192830.bin",
+    opus_firmware: Some("polycom-vpm-b59f2691.bin"),
     ..GEN1
 };
 
@@ -113,6 +121,7 @@ pub(crate) const VVX101: VvxVoice = VvxVoice {
     eq_platform: 5,
     analog_rx_db: paths(-7, -4, -6),
     analog_tx_db: paths(16, 12, 23),
+    firmware: "polycom-vpm-6f6e5988.bin",
     ..GEN1
 };
 pub(crate) const VVX201: VvxVoice = VvxVoice {
@@ -125,6 +134,7 @@ pub(crate) const VVX150: VvxVoice = VvxVoice {
     tx_offset_db: paths(7, 12, 17),
     analog_rx_db: paths(-7, -4, -3),
     analog_tx_db: paths(16, 12, 18),
+    firmware: "polycom-vpm-00b9ee00.bin",
     ..GEN1
 };
 pub(crate) const VVX401: VvxVoice = VvxVoice {
@@ -143,12 +153,16 @@ pub(crate) const VVX250: VvxVoice = VvxVoice {
     eq_platform: 8,
     analog_rx_db: paths(-7, -4, -4),
     analog_tx_db: paths(15, 12, 25),
+    firmware: "polycom-vpm-0233d5c9.bin",
+    opus_firmware: Some("polycom-vpm-6b32be49.bin"),
     ..GEN2
 };
 pub(crate) const VVX350: VvxVoice = VvxVoice {
     eq_platform: 9,
     tx_offset_db: paths(7, 12, 21),
     analog_tx_db: paths(15, 12, 17),
+    firmware: "polycom-vpm-39dcfee0.bin",
+    opus_firmware: Some("polycom-vpm-db0e2c90.bin"),
     ..VVX250
 };
 pub(crate) const VVX450: VvxVoice = VvxVoice {
@@ -156,6 +170,8 @@ pub(crate) const VVX450: VvxVoice = VvxVoice {
     tx_offset_db: paths(7, 12, 22),
     analog_rx_db: paths(-7, -4, -5),
     analog_tx_db: paths(15, 12, 16),
+    firmware: "polycom-vpm-39dcfee0.bin",
+    opus_firmware: Some("polycom-vpm-db0e2c90.bin"),
     ..GEN2
 };
 pub(crate) const VVX500: VvxVoice = VvxVoice {
@@ -166,12 +182,16 @@ pub(crate) const VVX500: VvxVoice = VvxVoice {
     analog_rx_db: paths(0, 0, -6),
     analog_tx_db: paths(9, 12, 24),
     sidetone_db: [-26, -32],
+    firmware: "polycom-vpm-2ada8b0b.bin",
+    opus_firmware: Some("polycom-vpm-9022055a.bin"),
     ..GEN2
 };
 pub(crate) const VVX600: VvxVoice = VvxVoice {
     eq_platform: 2,
     tx_offset_db: paths(7, 12, 9),
     analog_rx_db: paths(0, 0, -7),
+    firmware: "polycom-vpm-8042658e.bin",
+    opus_firmware: Some("polycom-vpm-faa04e7c.bin"),
     ..VVX500
 };
 

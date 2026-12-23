@@ -15,6 +15,8 @@ pub const CLIENT_POLY_RSMPL: u16 = 11;
 pub const CLIENT_POLY_TONE: u16 = 12;
 /// The Polycom image's Siren7 and G.722.1 codecs.
 pub const CLIENT_POLY_SIREN: u16 = 13;
+/// The Polycom Opus images' Opus codec.
+pub const CLIENT_POLY_OPUS: u16 = 15;
 
 pub const FAMILY_OLD: u32 = 0;
 pub const FAMILY_NEW: u32 = 1;

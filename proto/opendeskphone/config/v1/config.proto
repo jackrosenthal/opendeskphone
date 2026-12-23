@@ -411,6 +411,10 @@ message Audio {
   optional string ringtone = 7;
   // The ringtone while none is chosen.
   optional string default_ringtone = 8;
+  // On a VVX with an Opus DSP image, load that image: the voice DSP runs
+  // Opus in place of G.729 and iLBC.  A change applies once the phone is
+  // idle.
+  optional bool opus_dsp_image = 9;
 }
 
 // The electronic hook switch adapter's protocol.

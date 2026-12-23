@@ -428,6 +428,219 @@ pub mod rsmpl {
     }
 }
 
+/// The Polycom Opus images' Opus codec, client 15: one encoder and one
+/// decoder, each a context on a channel of its own.  A job's header is 44
+/// bytes, and a result repeats it with the status:
+///
+/// | Offset | Field |
+/// | --- | --- |
+/// | 0x00 | Job type, channel, client (written by the driver), a zero word |
+/// | 0x08 | u32 operation |
+/// | 0x0c | u16 count: samples to encode, body words to decode |
+/// | 0x10 | u32 status, 0 for success |
+/// | 0x14 | u32 the context's handle, from Create's result |
+/// | 0x18 | Five u32 arguments |
+/// | 0x2c | Body |
+pub mod opus {
+    pub const ENC_CREATE: u32 = 0;
+    pub const DEC_CREATE: u32 = 1;
+    /// Arguments: rate, channels, application (encoder only), then
+    /// Create's result arguments 0 and 2.
+    pub const ENC_INIT: u32 = 2;
+    pub const DEC_INIT: u32 = 3;
+    /// Arguments: 1, the most bytes out.  The result's argument 0 is the
+    /// packet's bytes.
+    pub const ENCODE: u32 = 4;
+    /// Arguments: the packet's bytes, decode the next packet's FEC, the
+    /// most samples out.  The result's count is the samples.
+    pub const DECODE: u32 = 5;
+    pub const ENC_RESET: u32 = 6;
+    pub const DEC_RESET: u32 = 7;
+    /// Arguments: the parameter, its value.
+    pub const ENC_SET: u32 = 8;
+    pub const DEC_SET: u32 = 10;
+
+    /// Encoder parameters.
+    pub const COMPLEXITY: u32 = 0;
+    pub const BITRATE: u32 = 1;
+    pub const VBR: u32 = 2;
+    pub const VBR_CONSTRAINT: u32 = 3;
+    pub const FORCE_CHANNELS: u32 = 4;
+    pub const MAX_BANDWIDTH: u32 = 5;
+    pub const SIGNAL: u32 = 7;
+    pub const APPLICATION: u32 = 8;
+    pub const INBAND_FEC: u32 = 11;
+    pub const PACKET_LOSS_PERC: u32 = 12;
+    pub const DTX: u32 = 13;
+    pub const LSB_DEPTH: u32 = 14;
+    /// Decoder parameter.
+    pub const GAIN: u32 = 4;
+
+    /// libopus's values.
+    pub const APPLICATION_VOIP: u32 = 2048;
+    pub const SIGNAL_VOICE: u32 = 3001;
+    pub const BANDWIDTH_WIDEBAND: u32 = 1103;
+
+    /// The PCM rate both coders run at, stock's default.
+    pub const RATE: u32 = 16_000;
+    /// A frame: 20 ms, as stock sends.
+    pub const FRAME_SAMPLES: usize = 320;
+    /// The encoder's settings, stock's defaults: constrained VBR at 24
+    /// kbit/s, wideband, voice, without FEC or DTX.
+    pub const ENCODER: [(u32, u32); 12] = [
+        (COMPLEXITY, 7),
+        (BITRATE, 24_000),
+        (VBR, 1),
+        (VBR_CONSTRAINT, 1),
+        (FORCE_CHANNELS, 1),
+        (MAX_BANDWIDTH, BANDWIDTH_WIDEBAND),
+        (SIGNAL, SIGNAL_VOICE),
+        (APPLICATION, APPLICATION_VOIP),
+        (INBAND_FEC, 0),
+        (PACKET_LOSS_PERC, 0),
+        (DTX, 0),
+        (LSB_DEPTH, 16),
+    ];
+    /// The most bytes of a packet the encoder makes.
+    pub const MAX_PACKET: usize = 400;
+    /// The most bytes of a packet the decoder takes.
+    pub const MAX_DECODE: usize = 3825;
+    /// The most samples a decode gives here: 60 ms.
+    pub const MAX_SAMPLES: usize = 960;
+
+    /// The header's bytes after the driver's three words.
+    pub const HEADER: usize = 0x2c - DRIVER;
+    const DRIVER: usize = 6;
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Header {
+        pub opcode: u32,
+        pub count: u16,
+        pub status: u32,
+        pub handle: u32,
+        pub args: [u32; 5],
+    }
+
+    impl Header {
+        /// The frame after the driver's words: this header, then `body`,
+        /// padded to whole words.
+        pub fn encode(&self, body: &[u8]) -> Vec<u8> {
+            let mut f = vec![0u8; HEADER];
+            let mut put = |o: usize, v: &[u8]| f[o - DRIVER..][..v.len()].copy_from_slice(v);
+            put(0x08, &self.opcode.to_le_bytes());
+            put(0x0c, &self.count.to_le_bytes());
+            put(0x10, &self.status.to_le_bytes());
+            put(0x14, &self.handle.to_le_bytes());
+            for (i, a) in self.args.iter().enumerate() {
+                put(0x18 + 4 * i, &a.to_le_bytes());
+            }
+            f.extend_from_slice(body);
+            if f.len() % 2 == 1 {
+                f.push(0);
+            }
+            f
+        }
+
+        /// The header and body of a frame or result after the driver's
+        /// words.
+        pub fn decode(frame: &[u8]) -> Option<(Header, &[u8])> {
+            if frame.len() < HEADER {
+                return None;
+            }
+            let u32_at =
+                |o: usize| u32::from_le_bytes(frame[o - DRIVER..][..4].try_into().unwrap());
+            let h = Header {
+                opcode: u32_at(0x08),
+                count: u16::from_le_bytes([frame[0x0c - DRIVER], frame[0x0d - DRIVER]]),
+                status: u32_at(0x10),
+                handle: u32_at(0x14),
+                args: core::array::from_fn(|i| u32_at(0x18 + 4 * i)),
+            };
+            Some((h, &frame[HEADER..]))
+        }
+    }
+
+    /// The 10 ms ticks of an Opus packet (RFC 6716, section 3.1), or `None`
+    /// for a malformed packet or one that does not last whole ticks.
+    pub fn packet_ticks(packet: &[u8]) -> Option<usize> {
+        let toc = *packet.first()?;
+        let config = toc >> 3;
+        // a frame, in units of 2.5 ms
+        let quarters: usize = match config {
+            0..=11 => [4, 8, 16, 24][usize::from(config & 3)],
+            12..=15 => [4, 8][usize::from(config & 1)],
+            _ => [1, 2, 4, 8][usize::from(config & 3)],
+        };
+        let frames = match toc & 3 {
+            0 => 1,
+            1 | 2 => 2,
+            _ => usize::from(*packet.get(1)? & 0x3f),
+        };
+        let total = frames * quarters;
+        (total > 0 && total.is_multiple_of(4)).then_some(total / 4)
+    }
+
+    /// `packet` as a packet of an even length, into `out`; returns its
+    /// length, or `None` for a malformed packet.  As stock does for its
+    /// own packets, a code 0, 1, or 2 packet of an odd length becomes a
+    /// code 3 packet, whose frame count byte makes it even, and a code 3
+    /// packet gains or drops its padding.
+    pub fn even(packet: &[u8], out: &mut [u8]) -> Option<usize> {
+        let n = packet.len();
+        if n == 0 || out.len() < n + 1 {
+            return None;
+        }
+        if n.is_multiple_of(2) {
+            out[..n].copy_from_slice(packet);
+            return Some(n);
+        }
+        let toc = packet[0];
+        let count = match toc & 3 {
+            0 => 1,
+            1 => 2,
+            2 => 0x82,
+            _ => {
+                let info = *packet.get(1)?;
+                if info & 0x40 == 0 {
+                    // padding of 0 bytes
+                    out[0] = toc;
+                    out[1] = info | 0x40;
+                    out[2] = 0;
+                    out[3..n + 1].copy_from_slice(&packet[2..]);
+                    return Some(n + 1);
+                }
+                // without the padding
+                let mut at = 2;
+                let mut pad = 0;
+                loop {
+                    let b = usize::from(*packet.get(at)?);
+                    at += 1;
+                    pad += if b == 255 { 254 } else { b };
+                    if b != 255 {
+                        break;
+                    }
+                }
+                let end = n.checked_sub(pad).filter(|&e| e >= at)?;
+                let body = &packet[at..end];
+                out[0] = toc;
+                out[1] = info & !0x40;
+                let mut len = 2;
+                if body.len() % 2 == 1 {
+                    out[1] |= 0x40;
+                    out[2] = 0;
+                    len = 3;
+                }
+                out[len..len + body.len()].copy_from_slice(body);
+                return Some(len + body.len());
+            }
+        };
+        out[0] = toc | 3;
+        out[1] = count;
+        out[2..n + 1].copy_from_slice(&packet[1..]);
+        Some(n + 1)
+    }
+}
+
 /// The DSP's words are little-endian; so is every CPU these phones have.
 pub fn words_to_bytes(words: &[u16]) -> Vec<u8> {
     words.iter().flat_map(|w| w.to_le_bytes()).collect()
@@ -1708,6 +1921,169 @@ impl<T: Transport> Vpm<T> {
         bytes_pcm(&bytes[..want], out);
         Ok(())
     }
+
+    /// One Opus job: returns the result's header, and its body in `out`
+    /// (the bytes stored).  A nonzero status is an error.
+    fn opus_job(
+        &mut self,
+        channel: u16,
+        h: &opus::Header,
+        body: &[u8],
+        out: &mut [u8],
+    ) -> Result<(opus::Header, usize)> {
+        let frame = h.encode(body);
+        let mut reply = [0u8; opus::HEADER + 2 * opus::MAX_SAMPLES];
+        let n = self.transport.raw_job(
+            &RawRequest {
+                channel,
+                client: abi::CLIENT_POLY_OPUS,
+                frame: &frame,
+                timeout_ms: 0,
+            },
+            &mut reply,
+        );
+        let n = self.answered(n)?.min(reply.len());
+        let (r, rbody) = opus::Header::decode(&reply[..n]).ok_or(Error::ShortReply {
+            want: opus::HEADER,
+            got: n,
+            client: abi::CLIENT_POLY_OPUS,
+            channel,
+            opcode: h.opcode as u16,
+        })?;
+        if r.status != 0 {
+            return Err(Error::Rejected {
+                client: abi::CLIENT_POLY_OPUS,
+                opcode: h.opcode,
+                status: r.status,
+            });
+        }
+        let stored = rbody.len().min(out.len());
+        out[..stored].copy_from_slice(&rbody[..stored]);
+        Ok((r, stored))
+    }
+
+    /// Creates and inits an Opus encoder (`encoder`) or decoder on
+    /// `channel`, mono at [`opus::RATE`], as stock does at start-up, and
+    /// returns its handle.
+    pub fn opus_open(&mut self, channel: u16, encoder: bool) -> Result<u32> {
+        let (create, init) = if encoder {
+            (opus::ENC_CREATE, opus::ENC_INIT)
+        } else {
+            (opus::DEC_CREATE, opus::DEC_INIT)
+        };
+        let h = opus::Header {
+            opcode: create,
+            args: [1, 0, 0, 0, 0],
+            ..Default::default()
+        };
+        let (c, _) = self.opus_job(channel, &h, &[], &mut [])?;
+        let [a, _, b, _, _] = c.args;
+        let args = if encoder {
+            [opus::RATE, 1, opus::APPLICATION_VOIP, a, b]
+        } else {
+            [opus::RATE, 1, a, b, 0]
+        };
+        let h = opus::Header {
+            opcode: init,
+            handle: c.handle,
+            args,
+            ..Default::default()
+        };
+        self.opus_job(channel, &h, &[], &mut [])?;
+        Ok(c.handle)
+    }
+
+    /// Sets a parameter of the encoder (`encoder`) or the decoder.
+    pub fn opus_set(
+        &mut self,
+        channel: u16,
+        handle: u32,
+        encoder: bool,
+        param: u32,
+        value: u32,
+    ) -> Result<()> {
+        let h = opus::Header {
+            opcode: if encoder {
+                opus::ENC_SET
+            } else {
+                opus::DEC_SET
+            },
+            handle,
+            args: [param, value, 0, 0, 0],
+            ..Default::default()
+        };
+        self.opus_job(channel, &h, &[], &mut []).map(drop)
+    }
+
+    /// Resets the encoder (`encoder`) or the decoder for a new stream.
+    pub fn opus_reset(&mut self, channel: u16, handle: u32, encoder: bool) -> Result<()> {
+        let h = opus::Header {
+            opcode: if encoder {
+                opus::ENC_RESET
+            } else {
+                opus::DEC_RESET
+            },
+            handle,
+            ..Default::default()
+        };
+        self.opus_job(channel, &h, &[], &mut []).map(drop)
+    }
+
+    /// Encodes a frame of `pcm` into `out`; returns the packet's bytes, 0
+    /// when the encoder sends no packet.
+    pub fn opus_encode(
+        &mut self,
+        channel: u16,
+        handle: u32,
+        pcm: &[i16],
+        out: &mut [u8],
+    ) -> Result<usize> {
+        if pcm.len() > rp::MAX_FRAME_SAMPLES {
+            return Err(Error::TooLong);
+        }
+        let h = opus::Header {
+            opcode: opus::ENCODE,
+            count: pcm.len() as u16,
+            handle,
+            args: [1, out.len() as u32, 0, 0, 0],
+            ..Default::default()
+        };
+        let mut body = Vec::with_capacity(2 * pcm.len());
+        pcm_bytes(pcm, &mut body);
+        let (r, stored) = self.opus_job(channel, &h, &body, out)?;
+        let n = r.args[0] as usize;
+        Ok(if n < 2 { 0 } else { n.min(stored) })
+    }
+
+    /// Decodes `packet`, of an even length, into `pcm`, or with `None`
+    /// conceals a lost packet of `pcm.len()` samples; returns the samples.
+    pub fn opus_decode(
+        &mut self,
+        channel: u16,
+        handle: u32,
+        packet: Option<&[u8]>,
+        pcm: &mut [i16],
+    ) -> Result<usize> {
+        let packet = packet.unwrap_or_default();
+        if packet.len() % 2 == 1 || pcm.len() > opus::MAX_SAMPLES {
+            return Err(Error::Invalid);
+        }
+        if packet.len() > opus::MAX_DECODE {
+            return Err(Error::TooLong);
+        }
+        let h = opus::Header {
+            opcode: opus::DECODE,
+            count: (packet.len() / 2) as u16,
+            handle,
+            args: [packet.len() as u32, 0, pcm.len() as u32, 0, 0],
+            ..Default::default()
+        };
+        let mut bytes = [0u8; 2 * opus::MAX_SAMPLES];
+        let (r, stored) = self.opus_job(channel, &h, packet, &mut bytes)?;
+        let n = usize::from(r.count).min(pcm.len()).min(stored / 2);
+        bytes_pcm(&bytes[..2 * n], &mut pcm[..n]);
+        Ok(n)
+    }
 }
 
 #[cfg(test)]
@@ -1902,6 +2278,94 @@ mod tests {
             .unwrap();
         let f = last(&mut v);
         assert_eq!(f.words, [0, 0, 10, 5, 0x600, 1, 0]);
+    }
+
+    #[test]
+    fn opus_jobs() {
+        let mut v = vpm();
+        let enc = v.opus_open(17, true).unwrap();
+        let log = v.transport().log.replace(Vec::new()).unwrap();
+        let jobs: Vec<_> = log
+            .iter()
+            .map(|f| {
+                let args: Vec<_> = (0..5).map(|i| dword(f, 0x18 + 4 * i)).collect();
+                (f.client, f.channel, dword(f, 0x08), dword(f, 0x14), args)
+            })
+            .collect();
+        // Create, then Init with Create's first and third results
+        assert_eq!(
+            jobs,
+            [
+                (15, 17, opus::ENC_CREATE, 0, vec![1, 0, 0, 0, 0]),
+                (
+                    15,
+                    17,
+                    opus::ENC_INIT,
+                    enc,
+                    vec![16_000, 1, 2048, 0x1000, 0x3000]
+                ),
+            ]
+        );
+
+        let mut packet = [0u8; opus::MAX_PACKET];
+        let n = v.opus_encode(17, enc, &[0x100; 320], &mut packet).unwrap();
+        let f = last(&mut v);
+        assert_eq!(
+            (f.words[3], dword(&f, 0x18), dword(&f, 0x1c)),
+            (320, 1, 400)
+        );
+        assert_eq!(n, 41);
+
+        let dec = v.opus_open(18, false).unwrap();
+        let mut even = [0u8; opus::MAX_PACKET + 1];
+        let m = opus::even(&packet[..n], &mut even).unwrap();
+        let mut pcm = [0i16; opus::MAX_SAMPLES];
+        assert_eq!(v.opus_decode(18, dec, Some(&even[..m]), &mut pcm), Ok(320));
+        // body words in the count, bytes and the most samples in the arguments
+        let f = last(&mut v);
+        assert_eq!(
+            (f.words[3], dword(&f, 0x18), dword(&f, 0x20)),
+            (21, 42, opus::MAX_SAMPLES as u32)
+        );
+        assert_eq!(
+            v.opus_decode(18, dec, Some(&packet[..n]), &mut pcm),
+            Err(Error::Invalid)
+        );
+        assert_eq!(v.opus_decode(18, dec, None, &mut pcm[..320]), Ok(320));
+    }
+
+    #[test]
+    fn opus_packets() {
+        // SILK 20 ms; four CELT 2.5 ms frames; CELT 5 ms; two SILK 60 ms
+        assert_eq!(opus::packet_ticks(&[9 << 3]), Some(2));
+        assert_eq!(opus::packet_ticks(&[16 << 3 | 3, 4]), Some(1));
+        assert_eq!(opus::packet_ticks(&[17 << 3]), None);
+        assert_eq!(opus::packet_ticks(&[3 << 3 | 1]), Some(12));
+        assert_eq!(opus::packet_ticks(&[]), None);
+
+        let even = |p: &[u8]| {
+            let mut out = [0u8; 16];
+            opus::even(p, &mut out).map(|n| out[..n].to_vec())
+        };
+        assert_eq!(even(&[0x48, 1, 2, 3]), Some(vec![0x48, 1, 2, 3]));
+        // code 0, 1, and 2 become code 3
+        assert_eq!(even(&[0x48, 1, 2]), Some(vec![0x4b, 1, 1, 2]));
+        assert_eq!(even(&[0x49, 1, 2]), Some(vec![0x4b, 2, 1, 2]));
+        assert_eq!(
+            even(&[0x4a, 1, 9, 8, 7]),
+            Some(vec![0x4b, 0x82, 1, 9, 8, 7])
+        );
+        // code 3 gains padding of 0 bytes, or drops its padding
+        assert_eq!(even(&[0x4b, 1, 5]), Some(vec![0x4b, 0x41, 0, 5]));
+        assert_eq!(
+            even(&[0x4b, 0x42, 2, 5, 6, 0, 0]),
+            Some(vec![0x4b, 2, 5, 6])
+        );
+        assert_eq!(
+            even(&[0x4b, 0x41, 1, 5, 6, 0, 0]),
+            Some(vec![0x4b, 0x41, 0, 5, 6, 0])
+        );
+        assert_eq!(even(&[0x4b, 0x42, 9]), None);
     }
 
     #[test]

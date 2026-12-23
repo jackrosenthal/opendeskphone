@@ -60,6 +60,7 @@ fn payload_codec(c: Codec, ilbc_30ms: bool) -> Option<PayloadCodec> {
         Codec::G729 => PayloadCodec::G729,
         Codec::Ilbc if ilbc_30ms => PayloadCodec::Ilbc30,
         Codec::Ilbc => PayloadCodec::Ilbc20,
+        Codec::Opus => PayloadCodec::Opus,
         _ => return None,
     })
 }
@@ -72,6 +73,7 @@ fn state_codec(c: PayloadCodec) -> Codec {
         PayloadCodec::G726_32 => Codec::G726_32,
         PayloadCodec::G729 => Codec::G729,
         PayloadCodec::Ilbc20 | PayloadCodec::Ilbc30 => Codec::Ilbc,
+        PayloadCodec::Opus => Codec::Opus,
     }
 }
 

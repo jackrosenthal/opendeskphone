@@ -37,8 +37,10 @@
 //! Annex B and iLBC on the DSP's vocoder client, each encoder and decoder
 //! on a channel of its own.  As stock does, a lost G.729 frame repeats the
 //! last SID frame in a silence and otherwise is the decoder's concealment,
-//! faded out over eight frames, and a lost iLBC frame is silence.  The
-//! engine runs G.711 itself.
+//! faded out over eight frames, and a lost iLBC frame is silence.  With
+//! the Opus image ([`Dsp::set_firmware`]), Opus in place of G.729 and iLBC,
+//! on the Opus client's one encoder and one decoder, which the stream that
+//! opened Opus last uses.  The engine runs G.711 itself.
 
 use std::time::{Duration, Instant};
 
@@ -47,7 +49,7 @@ use audio_codec::{Decoder, Encoder};
 use opendeskphone_state::{VvxPaths, VvxVoice};
 use opendeskphone_vpm::startup::{self, Resamplers};
 use opendeskphone_vpm::transport::Transport;
-use opendeskphone_vpm::vpm::{polycom, rp, rsmpl};
+use opendeskphone_vpm::vpm::{opus, polycom, rp, rsmpl};
 use opendeskphone_vpm::{ChannelMap, Codec, CodecParams, Error, Family, Vpm, codec::swap_pairs};
 
 use crate::bands::{BandFrame, Combine2, SWB, Split2, WB};
@@ -201,6 +203,17 @@ enum Coder {
         /// G.729 frames lost in a row.
         lost: u16,
     },
+    Opus {
+        /// Samples of the last packet decoded.
+        last: usize,
+    },
+}
+
+/// The Opus client's contexts.
+#[derive(Clone, Copy)]
+struct OpusContexts {
+    enc: u32,
+    dec: u32,
 }
 
 /// The most bytes of a vocoder frame.
@@ -239,6 +252,9 @@ pub struct VvxDsp<T: Transport> {
     stream_split: [Split2; SLOTS],
     stream_combine: [Combine2; SLOTS],
     coders: [Option<Box<Coder>>; SLOTS],
+    /// The Opus image is loaded.
+    opus_image: bool,
+    opus: Option<OpusContexts>,
     /// The last statistics, not decoded.
     pub last_stats: [u8; rp::STATS_BYTES],
 }
@@ -265,6 +281,8 @@ impl<T: Transport + Send> VvxDsp<T> {
             stream_split: [const { Split2::new() }; SLOTS],
             stream_combine: [const { Combine2::new() }; SLOTS],
             coders: [const { None }; SLOTS],
+            opus_image: false,
+            opus: None,
             last_stats: [0; rp::STATS_BYTES],
             opts,
             vpm,
@@ -380,6 +398,7 @@ impl<T: Transport + Send> Dsp for VvxDsp<T> {
         self.attach_error = None;
         self.coders = [const { None }; SLOTS];
         self.resamplers = None;
+        self.opus = None;
         self.vpm.refresh_info()?;
         if !self.vpm.is_online() {
             return Err(Error::NotStarted);
@@ -394,8 +413,15 @@ impl<T: Transport + Send> Dsp for VvxDsp<T> {
         if self.voice.rate != WB_RATE {
             self.resamplers = Some(startup::open_resamplers(&mut self.vpm)?);
         }
+        if self.opus_image {
+            self.opus = Some(self.open_opus()?);
+        }
         self.started = true;
         Ok(())
+    }
+
+    fn set_firmware(&mut self, name: &str) {
+        self.opus_image = self.voice.opus_firmware == Some(name);
     }
 
     fn startup_summary(&self) -> Option<String> {
@@ -547,6 +573,23 @@ impl<T: Transport + Send> Dsp for VvxDsp<T> {
         let p = codec.params(Family::Polycom)?;
         self.stream_split[slot].reset();
         self.stream_combine[slot].reset();
+        let opus = codec == Codec::Opus;
+        if opus != self.opus_image && codec != Codec::G722 {
+            return Err(Error::Unsupported("not in the loaded DSP image"));
+        }
+        if opus {
+            let o = self.opus.ok_or(Error::NotStarted)?;
+            let (enc, dec) = self.map.polycom_codec(slot, codec);
+            self.vpm.opus_reset(enc, o.enc, true)?;
+            self.vpm.opus_reset(dec, o.dec, false)?;
+            for c in &mut self.coders {
+                if matches!(c.as_deref(), Some(Coder::Opus { .. })) {
+                    *c = None;
+                }
+            }
+            self.coders[slot] = Some(Box::new(Coder::Opus { last: 0 }));
+            return Ok(());
+        }
         if codec != Codec::G722 {
             let arg2 = polycom::init_arg2(p.number).ok_or(Error::Unsupported("no init"))?;
             let (enc, dec) = self.map.polycom_codec(slot, codec);
@@ -618,6 +661,15 @@ impl<T: Transport + Send> Dsp for VvxDsp<T> {
                 out[..n].copy_from_slice(&coded[..n]);
                 Ok(n)
             }
+            Coder::Opus { .. } => {
+                let o = self.opus.ok_or(Error::NotStarted)?;
+                if pcm.len() != opus::FRAME_SAMPLES {
+                    return Err(Error::Invalid);
+                }
+                let (enc, _) = self.map.polycom_codec(slot, Codec::Opus);
+                let max = out.len().min(opus::MAX_PACKET);
+                self.vpm.opus_encode(enc, o.enc, pcm, &mut out[..max])
+            }
         }
     }
 
@@ -657,6 +709,14 @@ impl<T: Transport + Send> Dsp for VvxDsp<T> {
                 *sid = is_sid.then(|| [frame[0], frame[1]]);
                 *lost = 0;
                 (*params, *dec)
+            }
+            Coder::Opus { .. } => {
+                if frame.len() > opus::MAX_DECODE {
+                    return Err(Error::TooLong);
+                }
+                let mut even = [0u8; opus::MAX_DECODE + 1];
+                let n = opus::even(frame, &mut even).ok_or(Error::Invalid)?;
+                return self.opus_decode(slot, Some(&even[..n]), pcm);
             }
         };
         let mut coded = [0u8; MAX_CODED];
@@ -713,6 +773,7 @@ impl<T: Transport + Send> Dsp for VvxDsp<T> {
                 fade(&mut pcm[..n], run);
                 Ok(n)
             }
+            Coder::Opus { .. } => self.opus_decode(slot, None, pcm),
         }
     }
 }
@@ -734,6 +795,47 @@ fn fade(pcm: &mut [i16], run: u16) {
 }
 
 impl<T: Transport + Send> VvxDsp<T> {
+    /// Opens the Opus client's encoder and decoder, set as stock sets them
+    /// for a call.
+    fn open_opus(&mut self) -> DspResult<OpusContexts> {
+        let (enc_ch, dec_ch) = self.map.polycom_codec(0, Codec::Opus);
+        let enc = self.vpm.opus_open(enc_ch, true)?;
+        for (param, value) in opus::ENCODER {
+            self.vpm.opus_set(enc_ch, enc, true, param, value)?;
+        }
+        let dec = self.vpm.opus_open(dec_ch, false)?;
+        self.vpm.opus_set(dec_ch, dec, false, opus::GAIN, 0)?;
+        Ok(OpusContexts { enc, dec })
+    }
+
+    /// Decodes an even-length `packet`, or conceals a lost one as long as
+    /// the last packet (10 ms before the first).
+    fn opus_decode(
+        &mut self,
+        slot: usize,
+        packet: Option<&[u8]>,
+        pcm: &mut [i16],
+    ) -> DspResult<usize> {
+        let o = self.opus.ok_or(Error::NotStarted)?;
+        let (_, dec) = self.map.polycom_codec(slot, Codec::Opus);
+        let Some(Coder::Opus { last }) = self.coders[slot].as_deref_mut() else {
+            return Err(Error::Invalid);
+        };
+        let want = match packet {
+            Some(_) => pcm.len().min(opus::MAX_SAMPLES),
+            None if *last == 0 => WB,
+            None => *last,
+        };
+        if pcm.len() < want {
+            return Err(Error::Invalid);
+        }
+        let n = self.vpm.opus_decode(dec, o.dec, packet, &mut pcm[..want])?;
+        if let Some(Coder::Opus { last }) = self.coders[slot].as_deref_mut() {
+            *last = n;
+        }
+        Ok(n)
+    }
+
     /// A vocoder decode of `coded`, in the DSP's word order, into a frame
     /// of PCM.
     fn vocoder_decode(

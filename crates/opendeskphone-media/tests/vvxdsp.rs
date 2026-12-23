@@ -13,7 +13,7 @@ use opendeskphone_media::{
 };
 use opendeskphone_state::{Model, VvxVoice};
 use opendeskphone_vpm::transport::{Frame, MockTransport};
-use opendeskphone_vpm::vpm::{rp, rsmpl};
+use opendeskphone_vpm::vpm::{opus, rp, rsmpl};
 use opendeskphone_vpm::{Codec, Error, Family, Vpm};
 
 fn voice(model: Model) -> &'static VvxVoice {
@@ -615,4 +615,97 @@ fn lost_frames_conceal_as_stock_does() {
     assert_eq!(d.decode_lost(1, &mut pcm), Ok(160));
     assert_eq!(pcm, [0; 160]);
     assert!(pve_jobs(&take_log(&mut d)).is_empty());
+}
+
+/// An Opus job: channel, opcode, count, handle, arguments, and body.
+type OpusJob = (u16, u32, u16, u32, [u32; 5], Vec<u8>);
+
+fn opus_jobs(log: &[Frame]) -> Vec<OpusJob> {
+    log.iter()
+        .filter(|f| f.client == 15)
+        .map(|f| {
+            let bytes: Vec<u8> = f.words.iter().flat_map(|w| w.to_le_bytes()).collect();
+            let (h, body) = opus::Header::decode(&bytes).unwrap();
+            (
+                f.channel,
+                h.opcode,
+                h.count,
+                h.handle,
+                h.args,
+                body.to_vec(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn the_opus_image_runs_opus_in_place_of_the_vocoders() {
+    let mut d = dsp_of(Model::Vvx401);
+    assert!(matches!(
+        d.codec_open(1, Codec::Opus),
+        Err(Error::Unsupported(_))
+    ));
+
+    let v = voice(Model::Vvx401);
+    let mut t = MockTransport::new(Family::Polycom);
+    t.log = Some(Vec::new());
+    let mut d = VvxDsp::new(Vpm::new(t).unwrap(), v, VvxDspOptions::default());
+    d.set_firmware(v.opus_firmware.unwrap());
+    d.start(false).unwrap();
+    let jobs = opus_jobs(&take_log(&mut d));
+    let (enc, dec) = (0x111, 0x112);
+    let mut want = vec![
+        (17, opus::ENC_CREATE, 0, 0, [1, 0, 0, 0, 0]),
+        (
+            17,
+            opus::ENC_INIT,
+            0,
+            enc,
+            [16_000, 1, 2048, 0x1000, 0x3000],
+        ),
+    ];
+    want.extend(opus::ENCODER.map(|(p, v)| (17, opus::ENC_SET, 0, enc, [p, v, 0, 0, 0])));
+    want.extend([
+        (18, opus::DEC_CREATE, 0, 0, [1, 0, 0, 0, 0]),
+        (18, opus::DEC_INIT, 0, dec, [16_000, 1, 0x1000, 0x3000, 0]),
+        (18, opus::DEC_SET, 0, dec, [opus::GAIN, 0, 0, 0, 0]),
+    ]);
+    let got: Vec<_> = jobs.iter().map(|j| (j.0, j.1, j.2, j.3, j.4)).collect();
+    assert_eq!(got, want);
+
+    assert!(matches!(
+        d.codec_open(1, Codec::G729),
+        Err(Error::Unsupported(_))
+    ));
+    d.codec_open(1, Codec::Opus).unwrap();
+    let ops: Vec<_> = opus_jobs(&take_log(&mut d))
+        .iter()
+        .map(|j| (j.0, j.1))
+        .collect();
+    assert_eq!(ops, [(17, opus::ENC_RESET), (18, opus::DEC_RESET)]);
+
+    let mut packet = [0u8; 400];
+    let pcm: Vec<i16> = (0..320).map(|i| (i as i16) << 8).collect();
+    assert_eq!(d.encode(1, &pcm, &mut packet), Ok(41));
+    let mut out = [0i16; 960];
+    assert_eq!(d.decode(1, &packet[..41], &mut out), Ok(320));
+    assert_eq!(d.decode_lost(1, &mut out), Ok(320));
+    let jobs = opus_jobs(&take_log(&mut d));
+    let body = pcm.iter().flat_map(|s| s.to_le_bytes()).collect();
+    assert_eq!(
+        jobs[0],
+        (17, opus::ENCODE, 320, enc, [1, 400, 0, 0, 0], body)
+    );
+    // a code 0 packet of odd length goes as code 3, one frame
+    let mut even = vec![0x4b, 1];
+    even.extend(&packet[1..41]);
+    assert_eq!(
+        jobs[1],
+        (18, opus::DECODE, 21, dec, [42, 0, 960, 0, 0], even)
+    );
+    // a lost packet is concealed as long as the last
+    assert_eq!(
+        jobs[2],
+        (18, opus::DECODE, 0, dec, [0, 0, 320, 0, 0], vec![])
+    );
 }

@@ -32,13 +32,14 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use opendeskphone_vpm::Codec;
+use opendeskphone_vpm::vpm::opus;
 
 use crate::bands::{BandFrame, NB, Split2, WB, mix_into, scale};
 use crate::device::{AudioDevice, AudioPath, Dsp, DspResult, GainControl, MAX_DEVICE_FRAME};
 use crate::dtmf::{DtmfEdge, DtmfReceiver, DtmfSender, EventPayload};
-use crate::jitter::{JitterBuffer, JitterStats, Pop, UNIT_MAX};
+use crate::jitter::{self, JitterBuffer, JitterStats, Pop, UNIT_MAX};
 use crate::ring::{RingPlayer, RingSource};
-use crate::rtp::{self, RtcpItem, RtpHeader, RxStats, SenderInfo, TS_PER_TICK};
+use crate::rtp::{self, RtcpItem, RtpHeader, RxStats, SenderInfo};
 use crate::srtp::{MasterKey, SRTCP_OVERHEAD, SRTP_MAX_OVERHEAD, SrtpSession, Suite};
 use crate::tone::{Program, ToneGen};
 
@@ -115,6 +116,8 @@ pub enum PayloadCodec {
     Ilbc20,
     /// iLBC in 30 ms frames.
     Ilbc30,
+    /// In 20 ms packets of one frame, at 16 kHz (RFC 7587).
+    Opus,
 }
 
 impl PayloadCodec {
@@ -127,13 +130,15 @@ impl PayloadCodec {
             PayloadCodec::G729 => 10,
             PayloadCodec::Ilbc20 => 38,
             PayloadCodec::Ilbc30 => 50,
+            // the most; a packet's bytes vary
+            PayloadCodec::Opus => opendeskphone_vpm::vpm::opus::MAX_PACKET,
         }
     }
 
     /// Ticks of 10 ms in a frame.
     pub fn frame_ticks(self) -> usize {
         match self {
-            PayloadCodec::Ilbc20 => 2,
+            PayloadCodec::Ilbc20 | PayloadCodec::Opus => 2,
             PayloadCodec::Ilbc30 => 3,
             _ => 1,
         }
@@ -141,7 +146,26 @@ impl PayloadCodec {
 
     /// The codec's PCM is 16 kHz, not 8 kHz.
     fn wide(self) -> bool {
-        self == PayloadCodec::G722
+        matches!(self, PayloadCodec::G722 | PayloadCodec::Opus)
+    }
+
+    /// The RTP clock rate.
+    pub fn clock(self) -> u32 {
+        match self {
+            PayloadCodec::Opus => 48_000,
+            _ => 8_000,
+        }
+    }
+
+    /// Whether a VVX can run the codec with the Opus image loaded
+    /// (`opus_image`) or with the default image, which runs G.729 and iLBC
+    /// in Opus's place.
+    pub fn runs_on_vvx_image(self, opus_image: bool) -> bool {
+        match self {
+            PayloadCodec::G729 | PayloadCodec::Ilbc20 | PayloadCodec::Ilbc30 => !opus_image,
+            PayloadCodec::Opus => opus_image,
+            _ => true,
+        }
     }
 
     /// The codec's DSP job codec; `None` for G.711, which runs here.
@@ -153,6 +177,7 @@ impl PayloadCodec {
             PayloadCodec::G729 => Some(Codec::G729),
             PayloadCodec::Ilbc20 => Some(Codec::Ilbc20),
             PayloadCodec::Ilbc30 => Some(Codec::Ilbc30),
+            PayloadCodec::Opus => Some(Codec::Opus),
         }
     }
 
@@ -163,7 +188,10 @@ impl PayloadCodec {
             PayloadCodec::Pcma => Some(8),
             PayloadCodec::G722 => Some(9),
             PayloadCodec::G729 => Some(18),
-            PayloadCodec::G726_32 | PayloadCodec::Ilbc20 | PayloadCodec::Ilbc30 => None,
+            PayloadCodec::G726_32
+            | PayloadCodec::Ilbc20
+            | PayloadCodec::Ilbc30
+            | PayloadCodec::Opus => None,
         }
     }
 
@@ -176,6 +204,7 @@ impl PayloadCodec {
             PayloadCodec::G726_32 => "G726-32/8000",
             PayloadCodec::G729 => "G729/8000",
             PayloadCodec::Ilbc20 | PayloadCodec::Ilbc30 => "iLBC/8000",
+            PayloadCodec::Opus => "opus/48000/2",
         }
     }
 
@@ -185,7 +214,7 @@ impl PayloadCodec {
         self.dsp_codec().is_none_or(|c| c.is_supported(family))
     }
 
-    pub const ALL: [PayloadCodec; 7] = [
+    pub const ALL: [PayloadCodec; 8] = [
         PayloadCodec::G722,
         PayloadCodec::Pcmu,
         PayloadCodec::Pcma,
@@ -193,6 +222,7 @@ impl PayloadCodec {
         PayloadCodec::G729,
         PayloadCodec::Ilbc20,
         PayloadCodec::Ilbc30,
+        PayloadCodec::Opus,
     ];
 }
 
@@ -336,6 +366,9 @@ pub enum Command {
     /// before its start-up sequence does not answer the sequence's Init
     /// jobs afterward (seen on a D60).
     HoldDsp,
+    /// The DSP's firmware file from its next restart on
+    /// ([`Dsp::set_firmware`]).
+    SetDspFirmware(String),
     /// The DSP was restarted: repeat the start-up and re-open everything.
     RestartDsp,
     Shutdown,
@@ -436,6 +469,8 @@ struct Stream {
     payload_type: u8,
     dtmf_pt: Option<u8>,
     ticks_per_packet: usize,
+    /// RTP timestamp units per tick, on the codec's clock.
+    ts_per_tick: u32,
     annexb: bool,
     rtp: UdpSocket,
     rtcp: Option<UdpSocket>,
@@ -933,6 +968,7 @@ impl EngineCore {
                 }
             }
             Command::HoldDsp => self.dsp_failed = true,
+            Command::SetDspFirmware(name) => self.dsp.set_firmware(&name),
             Command::RestartDsp => {
                 self.dsp_failed = false;
                 self.dsp_burst = None;
@@ -987,10 +1023,16 @@ impl EngineCore {
         }
         self.stop_stream(id);
         let frame = c.codec.frame_ticks();
-        let ticks = usize::from(c.ptime_ms / 10)
-            .clamp(1, MAX_UNITS)
-            .next_multiple_of(frame)
-            .min(MAX_UNITS / frame * frame);
+        // An Opus packet's frames would be one packet of their own.
+        let ticks = if c.codec == PayloadCodec::Opus {
+            frame
+        } else {
+            usize::from(c.ptime_ms / 10)
+                .clamp(1, MAX_UNITS)
+                .next_multiple_of(frame)
+                .min(MAX_UNITS / frame * frame)
+        };
+        let ts_per_tick = c.codec.clock() / 100;
         if let Err(e) = c
             .rtp
             .set_nonblocking(true)
@@ -1033,6 +1075,7 @@ impl EngineCore {
             payload_type: c.payload_type & 0x7f,
             dtmf_pt: c.dtmf_payload_type,
             ticks_per_packet: ticks,
+            ts_per_tick,
             annexb: c.annexb,
             rtp: c.rtp,
             rtcp: c.rtcp,
@@ -1055,7 +1098,12 @@ impl EngineCore {
             packets_sent: 0,
             octets_sent: 0,
             sent_since_report: false,
-            jitter: JitterBuffer::new(c.codec.frame_bytes(), c.jitter_min_ms, c.jitter_max_ms),
+            jitter: JitterBuffer::new(
+                c.codec.frame_bytes(),
+                ts_per_tick,
+                c.jitter_min_ms,
+                c.jitter_max_ms,
+            ),
             rx_stats: RxStats::default(),
             rejected: 0,
             last_rx_tick: self.tick,
@@ -1067,7 +1115,7 @@ impl EngineCore {
             rx_next: 0,
             plc_last: [0; NB],
             plc_run: 0,
-            dtmf_rx: DtmfReceiver::default(),
+            dtmf_rx: DtmfReceiver::new(ts_per_tick / 10),
             dtmf_tx: None,
             dtmf_queue: VecDeque::with_capacity(32),
             dtmf_gap: 0,
@@ -1277,7 +1325,7 @@ impl EngineCore {
     }
 
     fn receive(&mut self, id: usize, s: &mut Stream) {
-        let now_ts = self.tick.wrapping_mul(TS_PER_TICK);
+        let now_ts = self.tick.wrapping_mul(s.ts_per_tick);
         for _ in 0..32 {
             let (len, from) = match s.rtp.recv_from(&mut self.pkt) {
                 Ok(v) => v,
@@ -1345,10 +1393,16 @@ impl EngineCore {
     }
 
     /// Cuts a payload into its frames for the jitter buffer.  A G.729
-    /// payload may end in a SID frame.
+    /// payload may end in a SID frame; an Opus payload is one packet.
     fn store(s: &mut Stream, ts: u32, payload: &[u8]) {
+        if s.codec == PayloadCodec::Opus {
+            if let Some(ticks) = opus::packet_ticks(payload).filter(|&t| t <= MAX_UNITS) {
+                s.jitter.insert_frame(ts, payload, ticks);
+            }
+            return;
+        }
         let ticks = s.codec.frame_ticks();
-        let step = ticks as u32 * TS_PER_TICK;
+        let step = ticks as u32 * s.ts_per_tick;
         let mut frames = payload.chunks_exact(s.codec.frame_bytes());
         let mut at = ts;
         for f in &mut frames {
@@ -1367,7 +1421,7 @@ impl EngineCore {
         if !s.recv {
             return;
         }
-        let mut unit = [0u8; UNIT_MAX];
+        let mut unit = [0u8; MAX_UNITS * jitter::SLOT_BYTES];
         let pop = s.jitter.pop(&mut unit);
         if let Some(law) = s.law {
             match pop {
@@ -1432,6 +1486,16 @@ impl EngineCore {
         let n = s.codec.frame_ticks() * per_tick;
         s.rx_ticks = 0;
         s.rx_next = 0;
+        if s.codec == PayloadCodec::Opus {
+            // as long as the packet, or for a lost one as the last
+            let out = &mut s.rx_pcm[..];
+            let got = match frame {
+                Some(f) => self.dsp.decode(id, f, out)?,
+                None => self.dsp.decode_lost(id, out)?,
+            };
+            s.rx_ticks = got.min(MAX_FRAME_PCM) / per_tick;
+            return Ok(());
+        }
         if s.codec == PayloadCodec::G726_32 {
             // two 5 ms frames of 20 bytes
             for half in 0..2 {
@@ -1511,7 +1575,7 @@ impl EngineCore {
     /// silence.
     fn encode_tick(&mut self, id: usize, s: &mut Stream) {
         let tick_ts = s.ts;
-        s.ts = s.ts.wrapping_add(TS_PER_TICK);
+        s.ts = s.ts.wrapping_add(s.ts_per_tick);
         if !s.send {
             return;
         }
@@ -1526,7 +1590,7 @@ impl EngineCore {
             }
         }
         let ticks = s.codec.frame_ticks();
-        let frame_ts = tick_ts.wrapping_sub((ticks as u32 - 1) * TS_PER_TICK);
+        let frame_ts = tick_ts.wrapping_sub((ticks as u32 - 1) * s.ts_per_tick);
         let mut silence = false;
         match self.encode_frame(id, s) {
             Encoded::Pending => {}
@@ -1535,7 +1599,7 @@ impl EngineCore {
             Encoded::Frame(n) => {
                 // G.729 Annex B: a SID frame ends a talkspurt, and no frame
                 // follows it in the silence
-                silence = n != s.codec.frame_bytes();
+                silence = s.codec == PayloadCodec::G729 && n != s.codec.frame_bytes();
                 if n > 0 && (!silence || s.annexb) {
                     if s.tx_len == 0 {
                         s.tx_ts = frame_ts;
@@ -1553,7 +1617,7 @@ impl EngineCore {
             return;
         }
         s.pkt_ticks = 0;
-        let interval = (s.ticks_per_packet as u32) * TS_PER_TICK;
+        let interval = (s.ticks_per_packet as u32) * s.ts_per_tick;
 
         // a digit to send as events?
         if s.dtmf_tx.is_none() && s.inband.is_none() {
@@ -1561,7 +1625,8 @@ impl EngineCore {
                 s.dtmf_gap = s.dtmf_gap.saturating_sub(s.ticks_per_packet as u32);
             } else if let Some((key, ms, mode)) = s.dtmf_queue.pop_front() {
                 if s.dtmf_pt.is_some() && mode == DtmfMode::Auto {
-                    s.dtmf_tx = DtmfSender::new(key, s.ts.wrapping_sub(interval), ms);
+                    s.dtmf_tx =
+                        DtmfSender::new(key, s.ts.wrapping_sub(interval), ms, s.ts_per_tick / 10);
                 } else if let Some(spec) = crate::tone::dtmf(key, -8) {
                     s.inband = Some((ToneGen::new(spec), ms.clamp(40, 8000) / 10));
                 }
@@ -1634,8 +1699,8 @@ impl EngineCore {
         let remote = s.remote_rtcp.unwrap_or_else(|| {
             SocketAddr::new(s.remote_rtp.ip(), s.remote_rtp.port().wrapping_add(1))
         });
-        let now_ts = self.tick.wrapping_mul(TS_PER_TICK);
-        let block = (s.rx_stats.received > 0).then(|| s.rx_stats.report(now_ts));
+        let now_ts = self.tick.wrapping_mul(s.ts_per_tick);
+        let block = (s.rx_stats.received > 0).then(|| s.rx_stats.report(now_ts, s.codec.clock()));
         let info = SenderInfo {
             ntp: rtp::ntp_now(),
             rtp_ts: s.ts,
@@ -1678,7 +1743,7 @@ impl EngineCore {
                 octets_sent: s.octets_sent,
                 packets_received: s.rx_stats.received,
                 packets_lost: s.rx_stats.lost(),
-                jitter_ms: s.rx_stats.jitter() / 8,
+                jitter_ms: s.rx_stats.jitter() / (s.ts_per_tick / 10),
                 jitter_buffer: s.jitter.stats(),
                 rejected: s.rejected,
             };

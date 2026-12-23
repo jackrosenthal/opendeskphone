@@ -28,6 +28,7 @@
 #define BCMRING_VPM_CLIENT_POLY_RSMPL	11	/* resampler */
 #define BCMRING_VPM_CLIENT_POLY_TONE	12	/* tone generator */
 #define BCMRING_VPM_CLIENT_POLY_SIREN	13	/* Siren7, G.722.1 */
+#define BCMRING_VPM_CLIENT_POLY_OPUS	15	/* Opus */
 
 /* firmware/SoC families; they differ in ring size, channels, and clients */
 #define BCMRING_VPM_FAMILY_OLD		0	/* BCM11109, BCM11170 */

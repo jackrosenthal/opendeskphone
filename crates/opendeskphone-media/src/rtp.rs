@@ -3,8 +3,8 @@
 //! phone sends.
 
 pub const RTP_HEADER: usize = 12;
-/// RTP timestamp units per 10 ms for every codec handled here: the 8 kHz
-/// clock, which RTP also uses for G.722 despite its 16 kHz audio.
+/// RTP timestamp units per 10 ms of the 8 kHz clock, which RTP also uses
+/// for G.722 despite its 16 kHz audio.  Opus's clock is 48 kHz.
 pub const TS_PER_TICK: u32 = 80;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -152,8 +152,9 @@ impl RxStats {
         self.expected() as i32 - self.received as i32
     }
 
-    /// A report block covering the interval since the previous call.
-    pub fn report(&mut self, now: u32) -> ReportBlock {
+    /// A report block covering the interval since the previous call, at
+    /// `now` on the stream's `clock` (Hz).
+    pub fn report(&mut self, now: u32, clock: u32) -> ReportBlock {
         let expected = self.expected();
         let exp_int = expected.wrapping_sub(self.expected_prior);
         let rec_int = self.received.wrapping_sub(self.received_prior);
@@ -171,8 +172,8 @@ impl RxStats {
         let dlsr = if self.last_sr_ntp_mid == 0 {
             0
         } else {
-            // timestamp units (1/8000 s) to 1/65536 s
-            (u64::from(now.wrapping_sub(self.last_sr_at)) * 65536 / 8000) as u32
+            // timestamp units to 1/65536 s
+            (u64::from(now.wrapping_sub(self.last_sr_at)) * 65536 / u64::from(clock.max(1))) as u32
         };
         ReportBlock {
             ssrc: self.ssrc,
@@ -399,7 +400,7 @@ mod tests {
         assert_eq!(s.expected(), 8);
         assert_eq!(s.lost(), 1);
         assert_eq!(s.highest_seq(), 0x1_0004);
-        let b = s.report(now);
+        let b = s.report(now, 8000);
         assert_eq!(b.fraction_lost, 32); // 1 of 8
         assert_eq!(b.lost, 1);
         // steady arrival: jitter stays tiny

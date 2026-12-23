@@ -120,6 +120,9 @@ pub trait Dsp: Send {
         Ok(())
     }
 
+    /// The DSP's firmware is `name` from the next [`Dsp::start`] on.
+    fn set_firmware(&mut self, _name: &str) {}
+
     /// Prepares a stream slot's encoder and decoder.
     fn codec_open(&mut self, slot: usize, codec: Codec) -> DspResult<()>;
     /// One codec frame of PCM in, payload bytes in RTP order out.

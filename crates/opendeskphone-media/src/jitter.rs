@@ -1,17 +1,18 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! An adaptive jitter buffer.
 //!
-//! Audio is held in units of 10 ms (80 RTP timestamp units for every codec
-//! handled here), each `unit_bytes` of payload: a packet is cut into its
-//! units on arrival, and the audio thread takes one unit per tick.  A frame
-//! longer than 10 ms is held whole in the unit of its first 10 ms, and the
-//! units of the rest of it hold only that they were received.  Nothing is
-//! allocated after construction.
+//! Audio is held in units of 10 ms, each `unit_bytes` of payload: a packet
+//! is cut into its units on arrival, and the audio thread takes one unit
+//! per tick.  A frame longer than 10 ms is held whole from the unit of its
+//! first 10 ms, in the room of all its units, and the units of the rest of
+//! it hold only that they were received.  Nothing is allocated after
+//! construction.
 
 /// Largest unit: 10 ms of G.711 or G.722.
 pub const UNIT_MAX: usize = 80;
+/// The room for each 10 ms of a frame.
+pub const SLOT_BYTES: usize = 160;
 const SLOTS: usize = 64;
-const TS_PER_UNIT: u32 = 80;
 /// Pops per adaptation window (2 s).
 const WINDOW: u32 = 200;
 /// Ticks in a row with nothing held after which the stream counts as paused.
@@ -52,10 +53,11 @@ enum State {
 
 pub struct JitterBuffer {
     unit_bytes: usize,
+    ts_per_unit: u32,
     used: [bool; SLOTS],
     /// Bytes held in each slot; 0 in the later units of a frame.
     len: [u16; SLOTS],
-    data: [[u8; UNIT_MAX]; SLOTS],
+    data: [[u8; SLOT_BYTES]; SLOTS],
     /// Slot of the unit due next, and that unit's timestamp.
     base: usize,
     play_ts: u32,
@@ -78,15 +80,17 @@ pub struct JitterBuffer {
 }
 
 impl JitterBuffer {
-    /// `unit_bytes` is the payload of 10 ms; delays are in milliseconds.
-    pub fn new(unit_bytes: usize, min_ms: u32, max_ms: u32) -> Self {
+    /// `unit_bytes` is the payload of 10 ms, and `ts_per_unit` its RTP
+    /// timestamp units; delays are in milliseconds.
+    pub fn new(unit_bytes: usize, ts_per_unit: u32, min_ms: u32, max_ms: u32) -> Self {
         let min_target = (min_ms / 10).clamp(1, 40);
         let max_target = (max_ms / 10).clamp(min_target, 40);
         Self {
             unit_bytes: unit_bytes.clamp(1, UNIT_MAX),
+            ts_per_unit: ts_per_unit.max(1),
             used: [false; SLOTS],
             len: [0; SLOTS],
-            data: [[0; UNIT_MAX]; SLOTS],
+            data: [[0; SLOT_BYTES]; SLOTS],
             base: 0,
             play_ts: 0,
             span: 0,
@@ -133,7 +137,7 @@ impl JitterBuffer {
     /// the target delay follows it slowly.
     pub fn set_jitter(&mut self, jitter_ts: u32) {
         self.wanted = (2 * jitter_ts)
-            .div_ceil(TS_PER_UNIT)
+            .div_ceil(self.ts_per_unit)
             .saturating_add(1)
             .clamp(self.min_target, self.max_target);
     }
@@ -151,30 +155,29 @@ impl JitterBuffer {
     /// timestamp that does not continue the stream restarts the buffer.
     pub fn insert(&mut self, ts: u32, payload: &[u8]) {
         for (k, unit) in payload.chunks_exact(self.unit_bytes).enumerate() {
-            self.insert_frame(ts.wrapping_add(k as u32 * TS_PER_UNIT), unit, 1);
+            self.insert_frame(ts.wrapping_add(k as u32 * self.ts_per_unit), unit, 1);
         }
     }
 
-    /// Stores one frame of `units` 10 ms units, of at most [`UNIT_MAX`]
-    /// bytes, that starts at `ts`.
+    /// Stores one frame of `units` 10 ms units, of at most `units` times
+    /// [`SLOT_BYTES`] bytes, that starts at `ts`.
     pub fn insert_frame(&mut self, ts: u32, frame: &[u8], units: usize) {
-        if frame.is_empty() || frame.len() > UNIT_MAX || units == 0 {
+        if frame.is_empty() || frame.len() > units * SLOT_BYTES {
+            self.stats.dropped += u32::from(!frame.is_empty());
             return;
         }
+        let per = self.ts_per_unit as i32;
         if self.state == State::Empty {
             self.restart(ts);
         }
         let delta = ts.wrapping_sub(self.play_ts) as i32;
         // A timestamp off the 10 ms grid or far from the playout point is a
         // new stream (the sender restarted or switched source).
-        if delta % TS_PER_UNIT as i32 != 0
-            || delta >= (SLOTS as i32) * TS_PER_UNIT as i32
-            || delta < -((SLOTS as i32) * TS_PER_UNIT as i32)
-        {
+        if delta % per != 0 || delta >= (SLOTS as i32) * per || delta < -((SLOTS as i32) * per) {
             self.stats.resyncs += 1;
             self.restart(ts);
         }
-        let first = (ts.wrapping_sub(self.play_ts) as i32) / TS_PER_UNIT as i32;
+        let first = (ts.wrapping_sub(self.play_ts) as i32) / per;
         if first < 0 {
             self.stats.late += 1;
             self.window_trouble = true;
@@ -187,12 +190,9 @@ impl JitterBuffer {
                 return;
             }
             let slot = (self.base + off) % SLOTS;
-            if k == 0 {
-                self.data[slot][..frame.len()].copy_from_slice(frame);
-                self.len[slot] = frame.len() as u16;
-            } else {
-                self.len[slot] = 0;
-            }
+            let part = frame.chunks(SLOT_BYTES).nth(k).unwrap_or_default();
+            self.data[slot][..part.len()].copy_from_slice(part);
+            self.len[slot] = if k == 0 { frame.len() as u16 } else { 0 };
             self.used[slot] = true;
             self.span = self.span.max(off as u32 + 1);
         }
@@ -201,13 +201,13 @@ impl JitterBuffer {
     fn advance(&mut self) -> bool {
         let had = std::mem::take(&mut self.used[self.base]);
         self.base = (self.base + 1) % SLOTS;
-        self.play_ts = self.play_ts.wrapping_add(TS_PER_UNIT);
+        self.play_ts = self.play_ts.wrapping_add(self.ts_per_unit);
         self.span = self.span.saturating_sub(1);
         had
     }
 
-    /// Takes the unit due now; call once per 10 ms.  `out`, at least
-    /// [`UNIT_MAX`] long, gets the unit on [`Pop::Frame`].
+    /// Takes the unit due now; call once per 10 ms.  `out`, as long as the
+    /// longest frame stored, gets the frame on [`Pop::Frame`].
     ///
     /// When nothing at all is held at playout time the buffer stalls: it
     /// reports one lost unit and then waits (idle) until the target delay
@@ -278,7 +278,9 @@ impl JitterBuffer {
             if n == 0 {
                 return Pop::Continued;
             }
-            out[..n].copy_from_slice(&self.data[slot][..n]);
+            for (k, part) in out[..n].chunks_mut(SLOT_BYTES).enumerate() {
+                part.copy_from_slice(&self.data[(slot + k) % SLOTS][..part.len()]);
+            }
             Pop::Frame(n)
         } else {
             self.stats.lost += 1;
@@ -300,7 +302,7 @@ mod tests {
 
     #[test]
     fn in_order_stream_plays_with_target_delay() {
-        let mut jb = JitterBuffer::new(80, 20, 200);
+        let mut jb = JitterBuffer::new(80, 80, 20, 200);
         let mut out = [0u8; 80];
         assert_eq!(jb.pop(&mut out), Pop::Idle);
         let mut played = Vec::new();
@@ -322,7 +324,7 @@ mod tests {
 
     #[test]
     fn reordering_and_loss() {
-        let mut jb = JitterBuffer::new(80, 40, 200);
+        let mut jb = JitterBuffer::new(80, 80, 40, 200);
         let mut out = [0u8; 80];
         let unit = |v: u8| [v; 80];
         // units 0..6 arrive as 0, 2, 1, 3, (4 lost), 5
@@ -346,7 +348,7 @@ mod tests {
 
     #[test]
     fn pause_and_timestamp_jump() {
-        let mut jb = JitterBuffer::new(80, 20, 200);
+        let mut jb = JitterBuffer::new(80, 80, 20, 200);
         let mut out = [0u8; 80];
         for i in 0..6u32 {
             jb.insert(i * 80, &[i as u8; 80]);
@@ -382,7 +384,7 @@ mod tests {
 
     #[test]
     fn adapts_to_jitter() {
-        let mut jb = JitterBuffer::new(80, 20, 200);
+        let mut jb = JitterBuffer::new(80, 80, 20, 200);
         let mut out = [0u8; 80];
         let start = jb.stats().target;
         jb.set_jitter(400); // 50 ms
@@ -417,7 +419,7 @@ mod tests {
 
     #[test]
     fn a_frame_spans_its_units() {
-        let mut jb = JitterBuffer::new(38, 20, 200);
+        let mut jb = JitterBuffer::new(38, 80, 20, 200);
         let mut out = [0u8; UNIT_MAX];
         // 20 ms frames of 38 bytes; the third is lost
         for k in [0u8, 1, 3] {

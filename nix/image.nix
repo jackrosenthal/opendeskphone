@@ -568,9 +568,13 @@ let
 
     # A root file system for each DSP image, with the D40 thru D70's shell
     # and utilities, and the image as the firmware that the device trees of
-    # the models that run the image name.
+    # the models that run the image name.  The image's Opus image, if it
+    # has one, goes beside it.
     rootfsTrees = lib.mapAttrs (
       image: dsp:
+      let
+        opus = dspFirmware.vvxOpusImages.${image} or null;
+      in
       tree {
         name = "opendeskphone-vvx-${image}-rootfs-tree-${version}";
         dphone = opendeskphone-vvx;
@@ -580,6 +584,9 @@ let
         elfFlags = "05000200";
         firmware = ''
           install -D -m 0644 ${dsp} $out/lib/firmware/polycom-vpm-${image}.bin
+          ${lib.optionalString (opus != null) ''
+            install -D -m 0644 ${dspFirmware.vvxOpus.${opus}} $out/lib/firmware/polycom-vpm-${opus}.bin
+          ''}
           install -D -m 0644 ${rtw8821aFirmware} $out/lib/firmware/rtw88/rtw8821a_fw.bin
           ${lib.concatMapStrings (f: ''
             install -D -m 0644 ${f} $out/lib/firmware/ti-connectivity/${f.name}

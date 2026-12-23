@@ -279,7 +279,8 @@ static const struct bcmring_vpm_family bcmring_vpm_polycom_family = {
 		   BIT(BCMRING_VPM_CLIENT_POLY_RP) |
 		   BIT(BCMRING_VPM_CLIENT_POLY_RSMPL) |
 		   BIT(BCMRING_VPM_CLIENT_POLY_TONE) |
-		   BIT(BCMRING_VPM_CLIENT_POLY_SIREN),
+		   BIT(BCMRING_VPM_CLIENT_POLY_SIREN) |
+		   BIT(BCMRING_VPM_CLIENT_POLY_OPUS),
 	.old_rings = true,
 	.ring_sizes = true,
 	.transport_first = true,

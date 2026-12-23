@@ -229,6 +229,18 @@ struct Inner {
     dsp_retry: Option<String>,
     /// Successful DSP firmware reloads.
     dsp_reloads: u64,
+    /// A VVX's DSP images: the default image's file and the Opus image's.
+    dsp_images: Option<(&'static str, &'static str)>,
+    /// The loaded image is the Opus image; `None` while an image loads.
+    opus_image: Option<bool>,
+    /// The configuration asks for the Opus image.
+    opus_wanted: bool,
+    /// The image (Opus or not) whose load failed, not tried again until the
+    /// configuration changes.
+    image_failed: Option<bool>,
+    /// The call whose stream runs Opus: the Opus image has one encoder and
+    /// one decoder.
+    opus_call: Option<CallId>,
 }
 
 /// Automatic DSP restarts allowed in any rolling [`RESTART_WINDOW`].
@@ -274,6 +286,8 @@ pub struct AudioService {
     listener: Arc<Mutex<Option<Listener>>>,
     /// Held across each DSP firmware reload, manual or automatic.
     dsp_reload: Arc<tokio::sync::Mutex<()>>,
+    /// Wakes [`image_watch`] when the DSP image to load may have changed.
+    dsp_image: Arc<tokio::sync::Notify>,
 }
 
 fn to_media(path: AudioPath) -> Option<MPath> {
@@ -351,10 +365,16 @@ impl AudioService {
                 dsp_restarts: RestartBudget::default(),
                 dsp_retry: None,
                 dsp_reloads: 0,
+                dsp_images: None,
+                opus_image: Some(false),
+                opus_wanted: false,
+                image_failed: None,
+                opus_call: None,
             })),
             store,
             listener: Arc::new(Mutex::new(None)),
             dsp_reload: Arc::default(),
+            dsp_image: Arc::default(),
         }
     }
 
@@ -364,13 +384,7 @@ impl AudioService {
         if inner.engine.is_none() {
             return Vec::new();
         }
-        PayloadCodec::ALL
-            .into_iter()
-            .filter(|c| c.is_available(inner.family))
-            .filter(|c| {
-                inner.dsp_codecs || c.dsp_codec().is_none_or(opendeskphone_media::SoftDsp::runs)
-            })
-            .collect()
+        inner.codecs()
     }
 
     /// After the DSP's firmware reloads: has the engine start the DSP
@@ -485,6 +499,9 @@ impl AudioService {
     /// Start or reconfigure a call's stream.
     pub fn start(&self, call: CallId, s: &Stream) -> Result<(), String> {
         let mut inner = self.inner.lock().unwrap();
+        if s.codec == PayloadCodec::Opus && inner.opus_call.is_some_and(|c| c != call) {
+            return Err("Opus runs on one call at a time".into());
+        }
         let slot = match inner.slots.iter().position(|c| *c == Some(call)) {
             Some(i) => i,
             None => {
@@ -516,6 +533,9 @@ impl AudioService {
                 config: Box::new(cfg),
             })?;
             inner.started.insert(call, true);
+            if s.codec == PayloadCodec::Opus {
+                inner.opus_call = Some(call);
+            }
         } else if inner.started.contains_key(&call) {
             // Already running: a re-INVITE changed direction or the remote.
             // (A codec or key change needs a fresh socket pair: close, open,
@@ -550,6 +570,9 @@ impl AudioService {
             inner.ports.remove(&call);
             inner.started.remove(&call);
             inner.connected.retain(|c| *c != call);
+            if inner.opus_call == Some(call) {
+                inner.opus_call = None;
+            }
             if let Some(slot) = inner.slots.iter().position(|c| *c == Some(call)) {
                 inner.slots[slot] = None;
                 let _ = inner.send(Ec::StopStream { id: slot });
@@ -801,8 +824,14 @@ impl AudioService {
             if ringer.is_some() {
                 inner.ringer_configured = ringer;
             }
+            let opus = audio.opus_dsp_image.unwrap_or(false);
+            if inner.opus_wanted != opus {
+                inner.opus_wanted = opus;
+                inner.image_failed = None;
+            }
             ringer
         };
+        self.dsp_image.notify_one();
         self.store.update::<Audio, _>(|a| {
             a.handset_volume = level(audio.handset_volume, a.handset_volume);
             a.headset_volume = level(audio.headset_volume, a.headset_volume);
@@ -879,6 +908,7 @@ impl AudioService {
             a.tone = tone;
             a.ringing = ringing;
         });
+        self.dsp_image.notify_one();
     }
 
     /// The target returned is the one that `target` stood for, never
@@ -1183,6 +1213,43 @@ impl AudioService {
 }
 
 impl Inner {
+    /// Codecs that can run with the DSP as it is.  While an image loads,
+    /// those that both images run.
+    fn codecs(&self) -> Vec<PayloadCodec> {
+        let polycom = self.family == opendeskphone_vpm::Family::Polycom;
+        PayloadCodec::ALL
+            .into_iter()
+            .filter(|c| c.is_available(self.family))
+            .filter(|c| {
+                self.dsp_codecs || c.dsp_codec().is_none_or(opendeskphone_media::SoftDsp::runs)
+            })
+            .filter(|c| {
+                !polycom
+                    || match self.opus_image {
+                        Some(opus) => c.runs_on_vvx_image(opus),
+                        None => c.runs_on_vvx_image(false) && c.runs_on_vvx_image(true),
+                    }
+            })
+            .filter(|c| *c != PayloadCodec::Opus || self.opus_call.is_none())
+            .collect()
+    }
+
+    /// The DSP image to load now, and whether it is the Opus image: the
+    /// image the configuration asks for, when another is loaded, its load
+    /// has not failed, and the phone is idle.
+    fn image_to_load(&self) -> Option<(&'static str, bool)> {
+        let (default, opus) = self.dsp_images?;
+        let want = self.opus_wanted;
+        let idle = self.ports.is_empty()
+            && self.slots.iter().all(Option::is_none)
+            && self.page.is_none()
+            && self.tone.is_none()
+            && !self.ringing
+            && !self.sound;
+        (idle && self.opus_image == Some(!want) && self.image_failed != Some(want))
+            .then_some((if want { opus } else { default }, want))
+    }
+
     fn send(&self, cmd: Ec) -> Result<(), String> {
         match &self.engine {
             Some(e) => e.send(cmd).map_err(|e| e.to_string()),
@@ -1410,9 +1477,12 @@ type Built = (Box<dyn AudioDevice>, Box<dyn opendeskphone_media::Dsp>);
 
 /// Start the DSP and build the engine's two devices.  Runs on its own
 /// thread: starting the remoteproc loads firmware and can take seconds.
+///
+/// `image` is the DSP image a VVX loads.
 fn build_phone(
     card: Box<dyn HalAudioCard>,
     model: opendeskphone_state::Model,
+    image: Option<&'static str>,
 ) -> Result<Built, String> {
     let rproc = opendeskphone_vpm::remoteproc::Remoteproc::find()
         .map_err(|e| format!("DSP remoteproc: {e}"))?;
@@ -1420,7 +1490,11 @@ fn build_phone(
     // canceller instances, and a second Init of one never answers (seen on
     // a D60: the start-up stopped at the handset canceller's Init).  Start
     // from a freshly loaded DSP every time.
-    rproc.restart().map_err(|e| {
+    match image {
+        Some(name) => rproc.restart_with(name),
+        None => rproc.restart(),
+    }
+    .map_err(|e| {
         format!(
             "DSP start with firmware {}: {e}",
             rproc.firmware().unwrap_or_default()
@@ -1437,6 +1511,7 @@ fn build_phone(
             // Nothing stands in for this DSP, so one that does not answer
             // fails the audio here.
             let mut dsp = VvxDsp::new(vpm, voice, VvxDspOptions::default());
+            opendeskphone_media::Dsp::set_firmware(&mut dsp, image.unwrap_or(voice.firmware));
             opendeskphone_media::Dsp::start(&mut dsp, false)
                 .map_err(|e| format!("DSP acoustic path: {e}"))?;
             Box::new(dsp)
@@ -1527,7 +1602,8 @@ fn engine_family(model: crate::model::Model, sim: bool) -> opendeskphone_vpm::Fa
     }
 }
 
-pub async fn start(ctx: &Context, hal: Option<SharedHal>) -> AudioService {
+/// `opus_image`: a VVX with an Opus DSP image loads that image.
+pub async fn start(ctx: &Context, hal: Option<SharedHal>, opus_image: bool) -> AudioService {
     ctx.store
         .set_health(Subsystem::Media, HealthStatus::Starting);
     let model = state_model(ctx.model);
@@ -1538,7 +1614,18 @@ pub async fn start(ctx: &Context, hal: Option<SharedHal>) -> AudioService {
             crate::model::Family::Touch | crate::model::Family::EdgeB
         );
     let service = AudioService::new(ctx.store.clone(), family);
-    service.inner.lock().unwrap().dsp_codecs = !without_dsp;
+    let voice = model.vvx_voice().filter(|_| !ctx.sim);
+    let image = voice.map(|v| match v.opus_firmware {
+        Some(opus) if opus_image => opus,
+        _ => v.firmware,
+    });
+    {
+        let mut inner = service.inner.lock().unwrap();
+        inner.dsp_codecs = !without_dsp;
+        inner.dsp_images = voice.and_then(|v| Some((v.firmware, v.opus_firmware?)));
+        inner.opus_wanted = opus_image;
+        inner.opus_image = Some(voice.is_some_and(|v| image == v.opus_firmware));
+    }
     ctx.store
         .update::<Audio, _>(|a| a.dsp = DspStatus::Starting);
 
@@ -1566,7 +1653,7 @@ pub async fn start(ctx: &Context, hal: Option<SharedHal>) -> AudioService {
             }
             Some(card) if without_dsp => Ok(build_phone_without_dsp(card, model)),
             Some(card) => contained("dsp-start", Duration::from_secs(30), move || {
-                build_phone(card, model)
+                build_phone(card, model, image)
             })
             .await
             .and_then(|r| r),
@@ -1612,6 +1699,7 @@ pub async fn start(ctx: &Context, hal: Option<SharedHal>) -> AudioService {
     tokio::spawn(commands(service.clone(), ctx.store.clone()));
     tokio::spawn(hook_watch(service.clone(), ctx.store.clone()));
     tokio::spawn(lamp_watch(service.clone(), ctx.store.clone()));
+    tokio::spawn(image_watch(service.clone()));
     register_diag(ctx, service.clone());
     service
 }
@@ -1802,6 +1890,60 @@ async fn reload_dsp() -> Result<(), String> {
     })
     .await
     .and_then(|r| r)
+}
+
+/// Loads the DSP image that the configuration asks for, once the phone is
+/// idle.  The load is a DSP restart outside [`RestartBudget`].
+async fn image_watch(service: AudioService) {
+    loop {
+        service.dsp_image.notified().await;
+        let _reload = service.dsp_reload.lock().await;
+        let next = {
+            let mut inner = service.inner.lock().unwrap();
+            let next = inner.image_to_load().filter(|_| inner.engine.is_some());
+            if next.is_some() {
+                inner.opus_image = None;
+                // as for a manual restart
+                let _ = inner.send(Ec::HoldDsp);
+            }
+            next
+        };
+        let Some((name, opus)) = next else { continue };
+        info!("audio: loading the DSP image {name}");
+        service
+            .store
+            .update::<Audio, _>(|a| a.dsp = DspStatus::Starting);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let r = contained("dsp-image", Duration::from_secs(30), move || {
+            opendeskphone_vpm::remoteproc::Remoteproc::find()
+                .and_then(|r| r.restart_with(name))
+                .map_err(|e| e.to_string())
+        })
+        .await
+        .and_then(|r| r);
+        // A failed load may have left either image in place.
+        let loaded = match &r {
+            Ok(()) => Some(name.to_string()),
+            Err(_) => opendeskphone_vpm::remoteproc::Remoteproc::find()
+                .and_then(|r| r.firmware())
+                .ok(),
+        };
+        {
+            let mut inner = service.inner.lock().unwrap();
+            let opus_name = inner.dsp_images.map(|i| i.1);
+            inner.opus_image = Some(loaded.as_deref().map_or(!opus, |l| Some(l) == opus_name));
+            if r.is_err() {
+                inner.image_failed = Some(opus);
+            }
+            if let Some(l) = loaded {
+                let _ = inner.send(Ec::SetDspFirmware(l));
+            }
+        }
+        match r {
+            Ok(()) => service.dsp_restarted(),
+            Err(e) => service.dsp_reload_failed(&format!("loading {name}: {e}")),
+        }
+    }
 }
 
 /// The `Audio` command domain.
@@ -2834,5 +2976,74 @@ mod bluetooth_rate_tests {
         let mut same = [0i16; 2];
         widen(&[7, 9], &mut 0, 1, &mut same);
         assert_eq!(same, [7, 9]);
+    }
+}
+
+#[cfg(test)]
+mod dsp_image_tests {
+    use super::*;
+    use opendeskphone_state::Model;
+
+    /// A VVX 401 with its default image loaded, or its Opus image.
+    fn vvx(opus_image: bool) -> AudioService {
+        let svc = AudioService::new(
+            Store::new(Model::Vvx401),
+            opendeskphone_vpm::Family::Polycom,
+        );
+        let v = Model::Vvx401.vvx_voice().unwrap();
+        let mut inner = svc.inner.lock().unwrap();
+        inner.dsp_images = Some((v.firmware, v.opus_firmware.unwrap()));
+        inner.opus_image = Some(opus_image);
+        inner.opus_wanted = opus_image;
+        drop(inner);
+        svc
+    }
+
+    fn opus_setting(on: bool) -> opendeskphone_config::Config {
+        let served =
+            opendeskphone_config::phone_config(&[("audio.opus_dsp_image", &on.to_string())], &[])
+                .unwrap();
+        opendeskphone_config::Config::of(
+            opendeskphone_config::Model::Vvx401,
+            &served,
+            &Default::default(),
+        )
+    }
+
+    #[test]
+    fn codecs_follow_the_loaded_image() {
+        use PayloadCodec::*;
+        let svc = vvx(false);
+        let codecs = || svc.inner.lock().unwrap().codecs();
+        assert_eq!(codecs(), [G722, Pcmu, Pcma, G729, Ilbc20, Ilbc30]);
+        svc.inner.lock().unwrap().opus_image = Some(true);
+        assert_eq!(codecs(), [G722, Pcmu, Pcma, Opus]);
+        // one Opus call at a time
+        svc.inner.lock().unwrap().opus_call = Some(CallId(1));
+        assert_eq!(codecs(), [G722, Pcmu, Pcma]);
+        svc.inner.lock().unwrap().opus_call = None;
+        // while an image loads
+        svc.inner.lock().unwrap().opus_image = None;
+        assert_eq!(codecs(), [G722, Pcmu, Pcma]);
+    }
+
+    #[test]
+    fn a_new_image_waits_for_the_call_to_end() {
+        let svc = vvx(false);
+        let opus = Model::Vvx401.vvx_voice().unwrap().opus_firmware.unwrap();
+        svc.inner
+            .lock()
+            .unwrap()
+            .ports
+            .insert(CallId(1), RTP_PORT_BASE);
+        svc.apply_config(&opus_setting(true));
+        assert_eq!(svc.inner.lock().unwrap().image_to_load(), None);
+        svc.close(CallId(1));
+        assert_eq!(
+            svc.inner.lock().unwrap().image_to_load(),
+            Some((opus, true))
+        );
+        svc.apply_config(&opus_setting(false));
+        assert_eq!(svc.inner.lock().unwrap().image_to_load(), None);
     }
 }

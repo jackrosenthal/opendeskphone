@@ -1326,3 +1326,55 @@ fn vocoder_frames_fill_their_packets() {
         );
     }
 }
+
+#[test]
+fn opus_runs_at_its_clock_on_the_opus_image() {
+    let decodes = Arc::new(Mutex::new(Vec::new()));
+    let log = decodes.clone();
+    let mut t = MockTransport::new(Family::Polycom);
+    t.set_raw_handler(move |req, reply| {
+        if req.client == 15 {
+            let (h, _) = opendeskphone_vpm::vpm::opus::Header::decode(req.frame).unwrap();
+            if h.opcode == opendeskphone_vpm::vpm::opus::DECODE {
+                log.lock().unwrap().push(h.args[0]);
+            }
+        }
+        MockTransport::default_raw_answer(req, reply)
+    });
+    let voice = Model::Vvx401.vvx_voice().unwrap();
+    let mut dsp = VvxDsp::new(Vpm::new(t).unwrap(), voice, VvxDspOptions::default());
+    dsp.set_firmware(voice.opus_firmware.unwrap());
+    let (audio, _state) = FakeAudio::new(Family::Polycom.device_rate());
+    let mut core = EngineCore::new(Box::new(audio), Box::new(dsp), Box::new(|_| {}));
+    core.start();
+    core.handle(Command::SetPath(Some(AudioPath::Handset)));
+    let (far, local, local_addr) = peer();
+    core.handle(Command::StartStream {
+        id: 0,
+        config: Box::new(StreamConfig::new(
+            PayloadCodec::Opus,
+            107,
+            local,
+            far.local_addr().unwrap(),
+        )),
+    });
+    let mut sent = Vec::new();
+    for _ in 0..60 {
+        core.tick();
+        for p in drain(&far) {
+            let (h, payload) = rtp::parse(&p).unwrap();
+            sent.push((h.ts, payload.len()));
+            far.send_to(&p, local_addr).unwrap();
+        }
+    }
+    // one packet each 20 ms, at 48 kHz
+    assert!(sent.len() > 10);
+    assert!(
+        sent.windows(2).all(|w| w[1] == (w[0].0 + 960, 41)),
+        "{sent:?}"
+    );
+    // a packet a decode, made even
+    let decodes = decodes.lock().unwrap();
+    assert!(decodes.len() > 10);
+    assert!(decodes.iter().all(|&n| n == 42), "{decodes:?}");
+}

@@ -147,7 +147,10 @@ pub async fn start(ctx: &Context, opts: &Options) {
     let ui = ui::start(ctx, hal.clone(), config.clone(), &hub).await;
 
     // 6. opendeskphone-vpm / opendeskphone-media: the DSP, then the audio thread.
-    let audio = audio::start(ctx, hal.clone()).await;
+    let opus_image = config
+        .as_ref()
+        .is_some_and(|c| c.lock().unwrap().config().effective().audio.opus_dsp_image == Some(true));
+    let audio = audio::start(ctx, hal.clone(), opus_image).await;
     if let Some(cfg) = config.as_ref().map(|c| c.lock().unwrap().config()) {
         audio.apply_config(&cfg);
     }

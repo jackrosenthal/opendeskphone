@@ -13,6 +13,8 @@ use core::net::{IpAddr, SocketAddr};
 
 /// Payload type we offer for telephone events.
 pub const DTMF_PT: u8 = 101;
+/// Payload type we offer for telephone events at Opus's clock.
+pub const DTMF_48K_PT: u8 = 126;
 
 /// Stream direction from the point of view of whoever wrote the SDP.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -186,6 +188,10 @@ fn codec_fmtp(codec: Codec, annexb: bool, ilbc_30ms: bool) -> String {
         Codec::G729 if !annexb => "annexb=no".into(),
         Codec::Ilbc if ilbc_30ms => "mode=30".into(),
         Codec::Ilbc => "mode=20".into(),
+        // The phone's encoder settings (`opendeskphone_vpm::vpm::opus`).
+        Codec::Opus => {
+            "maxplaybackrate=16000;sprop-maxcapturerate=16000;maxaveragebitrate=24000".into()
+        }
         _ => String::new(),
     }
 }
@@ -404,7 +410,12 @@ impl Sdp {
         }
         s.push_str("\r\n");
         for f in &self.formats {
-            let _ = write!(s, "a=rtpmap:{} {}/{}\r\n", f.pt, f.name, f.clock);
+            let _ = write!(s, "a=rtpmap:{} {}/{}", f.pt, f.name, f.clock);
+            // Opus is always written as two channels (RFC 7587).
+            if f.name.eq_ignore_ascii_case("opus") {
+                s.push_str("/2");
+            }
+            s.push_str("\r\n");
             if !f.fmtp.is_empty() {
                 let _ = write!(s, "a=fmtp:{} {}\r\n", f.pt, f.fmtp);
             }
@@ -504,19 +515,21 @@ pub struct SrtpKeys {
     pub rx: [u8; 30],
 }
 
-fn dtmf_format(pt: u8) -> Format {
+fn dtmf_format(pt: u8, clock: u32) -> Format {
     Format {
         pt,
         name: "telephone-event".into(),
-        clock: 8000,
+        clock,
         fmtp: "0-16".into(),
     }
 }
 
-fn find_dtmf(sdp: &Sdp) -> Option<&Format> {
+/// Telephone events at the clock of `codec`, the only ones it can carry.
+fn find_dtmf(sdp: &Sdp, codec: Codec) -> Option<&Format> {
+    let clock = codec_format(codec).2;
     sdp.formats
         .iter()
-        .find(|f| f.name.eq_ignore_ascii_case("telephone-event") && f.clock == 8000)
+        .find(|f| f.name.eq_ignore_ascii_case("telephone-event") && f.clock == clock)
 }
 
 /// Telephone event 120, North American Coin Deposit (IANA's registry of
@@ -557,7 +570,10 @@ pub fn offer(local: &Local, key: Option<&Crypto>) -> Sdp {
             }
         })
         .collect();
-    formats.push(dtmf_format(DTMF_PT));
+    formats.push(dtmf_format(DTMF_PT, 8000));
+    if local.codecs.contains(&Codec::Opus) {
+        formats.push(dtmf_format(DTMF_48K_PT, 48_000));
+    }
     Sdp {
         session_id: local.session_id,
         version: local.version,
@@ -615,7 +631,7 @@ pub fn answer(remote: &Sdp, local: &Local, key: Option<&Crypto>) -> Result<(Sdp,
         }
     };
     let direction = remote.direction.answer(local.direction);
-    let events = find_dtmf(remote);
+    let events = find_dtmf(remote, codec);
     let dtmf = events.map(|f| f.pt);
     let annexb = codec == Codec::G729 && allows_annexb(their);
     let ilbc_30ms = codec == Codec::Ilbc && !ilbc_20ms(their);
@@ -625,8 +641,8 @@ pub fn answer(remote: &Sdp, local: &Local, key: Option<&Crypto>) -> Result<(Sdp,
         clock: their.clock,
         fmtp: codec_fmtp(codec, annexb, ilbc_30ms),
     }];
-    if let Some(pt) = dtmf {
-        formats.push(dtmf_format(pt));
+    if let Some(f) = events {
+        formats.push(dtmf_format(f.pt, f.clock));
     }
     let ptime = remote
         .ptime
@@ -708,9 +724,9 @@ pub fn accept(ours: &Sdp, remote: &Sdp) -> Result<Media, String> {
         tx_pt: theirs.pt,
         rx_pt: mine.pt,
         remote_rtp: SocketAddr::new(remote.addr, remote.port),
-        telephone_event_tx_pt: find_dtmf(remote).map(|f| f.pt),
-        telephone_event_rx_pt: find_dtmf(ours).map(|f| f.pt),
-        coin_events: find_dtmf(remote).is_some_and(|f| takes_event(f, COIN_DEPOSIT_EVENT)),
+        telephone_event_tx_pt: find_dtmf(remote, codec).map(|f| f.pt),
+        telephone_event_rx_pt: find_dtmf(ours, codec).map(|f| f.pt),
+        coin_events: find_dtmf(remote, codec).is_some_and(|f| takes_event(f, COIN_DEPOSIT_EVENT)),
         ptime_ms: remote
             .ptime
             .filter(|p| *p >= 10 && *p <= 60)
@@ -808,6 +824,28 @@ mod tests {
         assert_eq!(n2.codec, Codec::Pcma);
         assert_eq!(n2.remote_rtp, "192.0.2.20:5000".parse().unwrap());
         assert_eq!(n2.telephone_event_tx_pt, Some(DTMF_PT));
+    }
+
+    #[test]
+    fn opus_carries_events_at_its_clock() {
+        let l = local(&[Codec::Opus, Codec::Pcmu], SrtpPolicy::Off);
+        let o = offer(&l, None);
+        let text = o.render();
+        assert!(text.contains("a=rtpmap:107 opus/48000/2\r\n"), "{text}");
+        assert!(
+            text.contains("a=rtpmap:126 telephone-event/48000\r\n"),
+            "{text}"
+        );
+        let (ans, n1) = answer(&Sdp::parse(&text).unwrap(), &l, None).unwrap();
+        assert_eq!(n1.codec, Codec::Opus);
+        assert_eq!(n1.telephone_event_tx_pt, Some(DTMF_48K_PT));
+        let n2 = accept(&o, &Sdp::parse(&ans.render()).unwrap()).unwrap();
+        assert_eq!(n2.telephone_event_tx_pt, Some(DTMF_48K_PT));
+        assert_eq!(n2.telephone_event_rx_pt, Some(DTMF_48K_PT));
+        // without events at 48 kHz, Opus has none
+        let eight = text.replace("a=rtpmap:126 telephone-event/48000\r\n", "");
+        let (_, n) = answer(&Sdp::parse(&eight).unwrap(), &l, None).unwrap();
+        assert_eq!(n.telephone_event_tx_pt, None);
     }
 
     #[test]

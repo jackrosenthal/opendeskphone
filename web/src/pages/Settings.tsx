@@ -19,7 +19,8 @@ type Kind =
   | { type: "text"; placeholder?: string }
   | { type: "choice"; options?: [string, string][] };
 /// One stock setting in a form.  `grayOnly`: the setting exists only on
-/// the gray-display models.  `wide`: the field spans the card.  `maxOn`:
+/// the gray-display models.  `onlyOn`: the setting exists only on these
+/// models.  `wide`: the field spans the card.  `maxOn`:
 /// the maximum of a number on the models where it differs from `max`.
 /// A field with a `fallback` shows that setting's value while its own
 /// setting has none.  A choice without `options` offers the setting's
@@ -29,6 +30,7 @@ export type Item = {
   label: string;
   hint?: string;
   grayOnly?: boolean;
+  onlyOn?: Model[];
   wide?: boolean;
   fallback?: string;
 } & Kind;
@@ -186,6 +188,7 @@ export function SettingsCard({
         <div className="grid gap-4 sm:grid-cols-2">
           {items
             .filter((item) => !item.grayOnly || gray)
+            .filter((item) => !item.onlyOn || (model !== undefined && item.onlyOn.includes(model)))
             .map((item) =>
               item.type === "number" && model !== undefined && item.maxOn?.[model] !== undefined
                 ? { ...item, max: item.maxOn[model] }
@@ -239,6 +242,23 @@ const sound: Item[] = [
     ],
   },
   { id: "audio.call_waiting_tone", label: "Call waiting tone", type: "bool" },
+  {
+    id: "audio.opus_dsp_image",
+    label: "Opus in place of G.729 and iLBC",
+    type: "bool",
+    hint: "Applies once the phone is idle",
+    onlyOn: [
+      Model.VVX250,
+      Model.VVX301,
+      Model.VVX311,
+      Model.VVX350,
+      Model.VVX401,
+      Model.VVX411,
+      Model.VVX450,
+      Model.VVX500,
+      Model.VVX600,
+    ],
+  },
   toneSet,
 ];
 

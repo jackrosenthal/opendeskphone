@@ -95,6 +95,8 @@ impl Codec {
                     Codec::G729 => (polycom::G729, 8_000, 80, 10, 10),
                     Codec::Ilbc20 => (polycom::ILBC_20, 8_000, 160, 38, 20),
                     Codec::Ilbc30 => (polycom::ILBC_30, 8_000, 240, 50, 30),
+                    // client 15's, which has no codec numbers
+                    Codec::Opus => (0, 16_000, 320, crate::vpm::opus::MAX_PACKET, 20),
                     _ => return Err(Error::Unsupported("not run on this family")),
                 };
                 Ok(CodecParams {
@@ -171,7 +173,16 @@ mod tests {
         assert_eq!(Codec::G722.params(Family::New).unwrap().number, 46);
         assert_eq!(Codec::G722.params(Family::Old).unwrap().number, 40);
         let ok: Vec<_> = Codec::supported(Family::Polycom).collect();
-        assert_eq!(ok, [Codec::G722, Codec::G729, Codec::Ilbc20, Codec::Ilbc30]);
+        assert_eq!(
+            ok,
+            [
+                Codec::G722,
+                Codec::G729,
+                Codec::Ilbc20,
+                Codec::Ilbc30,
+                Codec::Opus
+            ]
+        );
     }
 
     #[test]

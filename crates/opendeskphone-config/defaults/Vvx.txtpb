@@ -1,1 +1,17 @@
 # proto: opendeskphone.config.v1.Config
+# Opus is offered only while the Opus DSP image is loaded
+# (`audio.opus_dsp_image`).
+
+codecs {
+  items { name: "PCMU" enabled: true packetization_ms: 20 }
+  items { name: "PCMA" enabled: true packetization_ms: 20 }
+  items { name: "G722" enabled: true packetization_ms: 20 }
+  items { name: "G7221" enabled: false packetization_ms: 20 }
+  items { name: "G726-32" enabled: true packetization_ms: 20 }
+  items { name: "opus" enabled: true packetization_ms: 20 }
+  items { name: "G729" enabled: true packetization_ms: 20 }
+  items { name: "iLBC" enabled: false packetization_ms: 30 }
+  items { name: "L16" enabled: false packetization_ms: 20 }
+  items { name: "L16-256" enabled: false packetization_ms: 20 }
+}
+audio { opus_dsp_image: false }

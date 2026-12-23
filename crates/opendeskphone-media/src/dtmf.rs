@@ -68,8 +68,10 @@ pub enum DtmfEdge {
 /// Turns the packets of incoming events into one start and one end each.
 /// An event is identified by its RTP timestamp; retransmitted end packets
 /// and reordered packets are ignored.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct DtmfReceiver {
+    /// The stream's RTP timestamp units per millisecond.
+    ts_per_ms: u32,
     current: Option<(u32, u8)>,
     ended: Option<u32>,
     /// Ticks since the last packet of the current event.
@@ -77,6 +79,15 @@ pub struct DtmfReceiver {
 }
 
 impl DtmfReceiver {
+    pub fn new(ts_per_ms: u32) -> Self {
+        Self {
+            ts_per_ms: ts_per_ms.max(1),
+            current: None,
+            ended: None,
+            idle_ticks: 0,
+        }
+    }
+
     /// Feeds one event packet; up to two edges come back (the end of an
     /// event whose end packets were lost, then the start of the next).
     pub fn packet(&mut self, ts: u32, p: &EventPayload) -> [Option<DtmfEdge>; 2] {
@@ -101,7 +112,7 @@ impl DtmfReceiver {
         if p.end {
             self.current = None;
             self.ended = Some(ts);
-            let edge = Some(DtmfEdge::End(key, u32::from(p.duration) / 8));
+            let edge = Some(DtmfEdge::End(key, u32::from(p.duration) / self.ts_per_ms));
             if out[1].is_some() && out[0].is_none() {
                 out[0] = out[1].take();
                 out[1] = edge;
@@ -154,12 +165,13 @@ pub struct EventPacket {
 }
 
 impl DtmfSender {
-    pub fn new(key: char, ts: u32, duration_ms: u32) -> Option<Self> {
+    /// `ts_per_ms`: the stream's RTP timestamp units per millisecond.
+    pub fn new(key: char, ts: u32, duration_ms: u32, ts_per_ms: u32) -> Option<Self> {
         Some(Self {
             event: event_code(key)?,
             ts,
             duration: 0,
-            total: duration_ms.clamp(40, 8000) * 8,
+            total: duration_ms.clamp(40, 8000) * ts_per_ms,
             ends_left: 3,
             first: true,
         })
@@ -216,7 +228,7 @@ mod tests {
 
     #[test]
     fn sender_sequence() {
-        let mut s = DtmfSender::new('5', 1000, 100).unwrap();
+        let mut s = DtmfSender::new('5', 1000, 100, 8).unwrap();
         let mut pkts = Vec::new();
         while let Some(p) = s.next(160) {
             pkts.push(p);
@@ -243,7 +255,7 @@ mod tests {
 
     #[test]
     fn receiver_dedups() {
-        let mut r = DtmfReceiver::default();
+        let mut r = DtmfReceiver::new(8);
         let p = |end, duration| EventPayload {
             event: 11,
             end,

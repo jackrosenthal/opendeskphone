@@ -106,6 +106,13 @@ impl Remoteproc {
         self.start()
     }
 
+    /// Stops the DSP and starts it with `firmware`.
+    pub fn restart_with(&self, firmware: &str) -> io::Result<()> {
+        self.stop()?;
+        self.set_firmware(firmware)?;
+        self.start()
+    }
+
     fn wait_for(&self, want: State, timeout: Duration) -> io::Result<()> {
         let end = Instant::now() + timeout;
         loop {

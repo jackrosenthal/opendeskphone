@@ -317,11 +317,18 @@ impl MockTransport {
     /// canceller its microphone), and Statistics 32 zero bytes.  The
     /// resampler answers Init with the handle 0x100 plus the channel, and a
     /// resampling job with the samples it asks for, each the nearest input
-    /// sample.  Other clients answer with nothing.
+    /// sample.  The Opus client answers Create with the handle 0x100 plus
+    /// the channel, an encode with a 20 ms wideband packet of one byte per
+    /// eight samples, and a decode with the packet's samples (as many as
+    /// asked for a lost packet), each a byte of the packet in its high
+    /// byte.  Other clients answer with nothing.
     pub fn default_raw_answer(req: &RawRequest<'_>, reply: &mut [u8]) -> Result<usize> {
         use crate::vpm::rp;
         if req.client == abi::CLIENT_POLY_RSMPL {
             return Self::rsmpl_answer(req, reply);
+        }
+        if req.client == abi::CLIENT_POLY_OPUS {
+            return Self::opus_answer(req, reply);
         }
         if req.client != abi::CLIENT_POLY_RP {
             return Ok(0);
@@ -366,6 +373,43 @@ impl MockTransport {
                     out.extend(s.to_le_bytes());
                 }
                 h.len = n as u16;
+            }
+            _ => {}
+        }
+        let frame = h.encode(&out);
+        let n = frame.len().min(reply.len());
+        reply[..n].copy_from_slice(&frame[..n]);
+        Ok(frame.len())
+    }
+
+    fn opus_answer(req: &RawRequest<'_>, reply: &mut [u8]) -> Result<usize> {
+        use crate::vpm::opus;
+        let (mut h, body) = opus::Header::decode(req.frame).ok_or(Error::Invalid)?;
+        let mut out = Vec::new();
+        match h.opcode {
+            opus::ENC_CREATE | opus::DEC_CREATE => {
+                h.handle = 0x100 + u32::from(req.channel);
+                h.args = [0x1000, 0x2000, 0x3000, 0, 0];
+            }
+            opus::ENCODE => {
+                let pcm: Vec<_> = bytes_to_words(body).collect();
+                out.push(9 << 3);
+                out.extend(pcm.iter().step_by(8).map(|s| (s >> 8) as u8));
+                h.args[0] = out.len() as u32;
+            }
+            opus::DECODE => {
+                let packet = &body[..(h.args[0] as usize).min(body.len())];
+                let want = h.args[2] as usize;
+                let n = match opus::packet_ticks(packet) {
+                    Some(ticks) => (ticks * 160).min(want),
+                    None if packet.is_empty() => want,
+                    None => 0,
+                };
+                for i in 0..n {
+                    let b = packet.get(1 + i / 8).copied().unwrap_or(0);
+                    out.extend((i16::from(b as i8) << 8).to_le_bytes());
+                }
+                h.count = n as u16;
             }
             _ => {}
         }
