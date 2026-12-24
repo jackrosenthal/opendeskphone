@@ -4,6 +4,10 @@
   "private": true,
   "license": "GPL-2.0-or-later",
   "type": "module",
+  "sideEffects": [
+    "*.css",
+    "./src/main.tsx"
+  ],
   "scripts": {
     "dev": "vite",
     "gen": "buf generate ../proto --template ../proto/buf.gen.yaml",
