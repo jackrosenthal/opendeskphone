@@ -3,6 +3,7 @@
 use std::ffi::CString;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
+use std::net::{IpAddr, Ipv4Addr, UdpSocket};
 use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::Path;
@@ -130,6 +131,16 @@ fn comm(stat: &str) -> Option<&str> {
 }
 
 impl System for Linux {
+    fn address(&mut self, server: Ipv4Addr) -> io::Result<Ipv4Addr> {
+        // Sends no packet.
+        let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?;
+        socket.connect((server, 9))?;
+        match socket.local_addr()?.ip() {
+            IpAddr::V4(address) => Ok(address),
+            IpAddr::V6(_) => Err(io::ErrorKind::Unsupported.into()),
+        }
+    }
+
     fn mtd(&mut self) -> &mut dyn Mtd {
         &mut self.mtd
     }

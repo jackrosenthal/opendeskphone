@@ -1,5 +1,5 @@
-//! The installer's half of moving a stock VVX to Open Desk Phone's recovery
-//! system: it serves the software upgrade image and the migration
+//! The installer's half of moving a stock VVX to Open Desk Phone's boot
+//! loader: it serves the software upgrade image and the migration
 //! program's inputs by HTTP, the script that starts the program and the
 //! program by TFTP, keeps the backups the program uploads, and follows the
 //! program's steps ([`odp_vvx_migrate::protocol`]).
@@ -25,7 +25,7 @@ use http_body_util::Full;
 use hyper::body::Incoming;
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
-use odp_vvx_migrate::protocol::{BACKUP, LOADER, RECOVERY, STATUS, Status, TOOL};
+use odp_vvx_migrate::protocol::{BACKUP, LOADER, Package, RECOVERY, STATUS, Status, TOOL};
 use rand::distr::{Alphanumeric, SampleString};
 use sha1::Sha1;
 use sha2::{Digest, Sha256};
@@ -94,7 +94,9 @@ impl Session {
     /// software image `stock`, which the program checks unless `force`.
     /// The program may take `start_timeout` from the software upgrade to
     /// its first report.  Backups go into `backups`, which must not exist
-    /// yet; without `backups`, the servers take no backup.
+    /// yet; without `backups`, the servers take no backup.  The program
+    /// tells the recovery where to fetch `package`.
+    #[allow(clippy::too_many_arguments)]
     pub async fn start(
         device: IpAddr,
         stock: Stock,
@@ -102,6 +104,7 @@ impl Session {
         force: bool,
         inputs: Inputs,
         backups: Option<PathBuf>,
+        package: Option<Package>,
         start_timeout: Duration,
     ) -> anyhow::Result<Session> {
         let local = local_address_for(device)
@@ -130,6 +133,7 @@ impl Session {
             model,
             force,
             inputs: &inputs,
+            package,
         });
         let (host, port) = (tftp.ip(), tftp.port());
         let sha1 = hex::encode(Sha1::digest(&script));
@@ -379,6 +383,7 @@ struct Script<'a> {
     model: &'a str,
     force: bool,
     inputs: &'a Inputs,
+    package: Option<Package>,
 }
 
 /// The script the command runs ([`GO`]): it fetches the program by TFTP,
@@ -393,7 +398,7 @@ fn script(s: &Script<'_>) -> String {
          if sha1sum {TMP}/{TOOL}|grep -q ^{program};then\n\
          chmod 755 {TMP}/{TOOL}\n\
          {TMP}/{TOOL} --installer http://{http}/{dir}/ --model {model} --loader-sha256 {loader} \
-         --recovery-sha256 {recovery}{force} >{LOG} 2>&1\n\
+         --recovery-sha256 {recovery}{package}{force} >{LOG} 2>&1\n\
          tftp -g -r {dir}/{EXITED}$? -l /dev/null {host} {port}\n\
          else\n\
          tftp -g -r {dir}/{NO_PROGRAM} -l /dev/null {host} {port}\n\
@@ -406,6 +411,9 @@ fn script(s: &Script<'_>) -> String {
         model = s.model,
         loader = sha256(&s.inputs.loader),
         recovery = sha256(&s.inputs.recovery),
+        package = s
+            .package
+            .map_or(String::new(), |package| format!(" --package {package}")),
         force = if s.force { " --force" } else { "" },
     )
 }
@@ -645,6 +653,14 @@ pub(crate) mod tests {
         }
     }
 
+    fn package() -> Package {
+        Package {
+            server: "192.0.2.1:6969".parse().unwrap(),
+            size: 4096,
+            sha256: [7; 32],
+        }
+    }
+
     async fn bench() -> Bench {
         let name = Alphanumeric.sample_string(&mut rand::rng(), 12);
         let backups = std::env::temp_dir().join(format!("odp-installer-test-{name}"));
@@ -660,6 +676,7 @@ pub(crate) mod tests {
             false,
             inputs,
             Some(backups.clone()),
+            Some(package()),
             START,
         )
         .await
@@ -714,10 +731,12 @@ pub(crate) mod tests {
             assert_eq!(
                 Program::arguments(&script),
                 format!(
-                    "--installer {} --model VVX400 --loader-sha256 {} --recovery-sha256 {}",
+                    "--installer {} --model VVX400 --loader-sha256 {} --recovery-sha256 {} \
+                     --package {}",
                     phone.program.installer(),
                     hex::encode(Sha256::digest(b"loader")),
-                    hex::encode(Sha256::digest(b"recovery"))
+                    hex::encode(Sha256::digest(b"recovery")),
+                    package()
                 )
             );
             let image = phone.program.get(UPGRADE).await;

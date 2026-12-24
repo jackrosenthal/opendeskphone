@@ -9,7 +9,7 @@
 //!
 //! | Step | Action | If power is cut |
 //! | --- | --- | --- |
-//! | 1 | Check the manifest: the model, every target, every size, and `min_loader`, against the package's loader when it carries one; from a slot, refuse while `odp_slot` is on trial; settle block 0 under a remaining `return` or `flip` record, and refuse unless the boot code loads a loader copy; from recovery or an XMODEM boot, attach `ubi`, formatting it unless it holds the layout's volumes | The running slot boots; the `flip` repair finishes a cut write of block 0 |
+//! | 1 | Check the manifest: the model, every target, every size, and `min_loader`, against the package's loader when it carries one; from a slot, refuse while `odp_slot` is on trial; settle block 0 under a remaining `return` or `flip` record, and refuse unless the boot code loads a loader copy; from an XMODEM boot, attach `ubi`, formatting it unless it holds the layout's volumes | The running slot boots; the `flip` repair finishes a cut write of block 0 |
 //! | 2 | Pick slot t | The running slot boots |
 //! | 3 | Check each image as it arrives.  Before the first write to `kernel_t` or `rootfs_t`, save `odp_<t>=`.  Write the kernel to `kernel_t`, the root file system to volume `rootfs_t` in one volume update, and `recovery` from a confirmed slot when its bytes differ; check the package's loader against mtd0 unless the boot code loads it already | The running slot boots |
 //! | 4 | Read each image back and compare its SHA-256 | The running slot boots |
@@ -17,9 +17,8 @@
 //! | 6 | Save `odp_<t>=<version>`, `odp_slot=t`, `upgrade_available=1`, and `bootcount=0` | Slot t boots on trial |
 //!
 //! [`confirm`] ends the trial once Open Desk Phone is healthy; the loader
-//! rolls back a trial that does not confirm.  A dry run
-//! ([`crate::install::Options::dry_run`]) leaves out the root file system,
-//! UBI, and the loader.  Phones skip a package's migration program.
+//! rolls back a trial that does not confirm.  Phones skip a package's
+//! migration program.
 
 mod chip;
 mod loader;
@@ -43,8 +42,8 @@ use opendeskphone_state::{Family, Model, UpdatePhase};
 
 pub use crate::slots::{
     Boot, CarriedLoader, LoaderHost, NVMEM_DEVICES, PackageInfo, ProcessHost, Running, SlotImage,
-    SlotStatus, Status, Written, bank, confirm, loader_log, package_info, recovery_dry_run, repair,
-    request_recovery, roll_back, running_image, seed_state, slot,
+    SlotStatus, Status, Written, bank, confirm, loader_log, package_info, repair, request_recovery,
+    roll_back, running_image, seed_state, slot,
 };
 use chip::Chip;
 pub use loader::write_loader;
@@ -94,13 +93,8 @@ impl Platform for EdgeB {
         &LAYOUT
     }
 
-    fn settle(
-        &self,
-        mtd: &mut dyn Mtd,
-        host: Option<&mut (dyn LoaderHost + '_)>,
-        dry_run: bool,
-    ) -> Result<()> {
-        Ok(mtd0_repair::settle(&mut Chip::open(mtd, host)?, dry_run)?)
+    fn settle(&self, mtd: &mut dyn Mtd, host: Option<&mut (dyn LoaderHost + '_)>) -> Result<()> {
+        Ok(mtd0_repair::settle(&mut Chip::open(mtd, host)?)?)
     }
 
     /// Every install writes the package's loader at the commit, whatever
@@ -139,9 +133,9 @@ pub fn status(mtd: &mut dyn Mtd) -> Result<Status> {
 }
 
 /// Reads a package and, unless `pass` is [`Pass::Check`], puts a firmware
-/// package's images in their slot (steps 1 to 4), all but the root file
-/// system with `options.dry_run`, and keeps its loader for [`commit`].  A
-/// stock firmware file stages for the return to stock instead ([`stock`]).
+/// package's images in their slot (steps 1 to 4), and keeps its loader for
+/// [`commit`].  A stock firmware file stages for the return to stock instead
+/// ([`stock`]).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn stage(
     mtd: &mut dyn Mtd,

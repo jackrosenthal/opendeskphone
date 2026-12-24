@@ -4,6 +4,8 @@
 use std::io::{self, Read};
 use std::time::{Duration, Instant};
 
+use odp_boot_slots::download::route::{ROUTES, route};
+use odp_boot_slots::download::{self, Download, Package};
 use odp_boot_slots::env::Env;
 use odp_boot_slots::image::{self, Kind, uimage};
 use odp_boot_slots::store;
@@ -29,6 +31,9 @@ pub struct Args {
     pub loader_sha256: [u8; 32],
     pub recovery_sha256: [u8; 32],
     pub force: bool,
+    /// What the recovery program fetches.  Without a package, the program
+    /// waits for a server at the recovery's usual address.
+    pub package: Option<Package>,
     /// The RAM-boot module, without the loader.
     pub module: Vec<u8>,
 }
@@ -201,7 +206,7 @@ fn steps(
             "Moving the stock kernel to slot 2",
             normalize,
         ),
-        (Step::Recovery, "Writing the recovery system", recovery),
+        (Step::Recovery, "Writing the recovery program", recovery),
         (Step::Bootenv, "Writing the boot state", bootenv),
     ];
     for (step, what, run) in steps {
@@ -243,6 +248,7 @@ struct Checked {
     fs: Option<Vec<u8>>,
     loader: LoaderId,
     recovery: Vec<u8>,
+    download: Option<Download>,
     module: Vec<u8>,
     /// The kernel's files for the backup, by name.
     texts: Vec<(&'static str, Vec<u8>)>,
@@ -473,12 +479,12 @@ fn check(
     }
     let module = ramboot::patch_module(&args.module, &loader)?;
 
-    report.progress(0.75, "Fetching the recovery system");
+    report.progress(0.75, "Fetching the recovery program");
     let recovery = report.installer.fetch(RECOVERY_IMAGE)?;
     let sha = sha256(&recovery);
     if sha != args.recovery_sha256 {
         return Err(format!(
-            "the recovery system arrived with the SHA-256 {}, not {}",
+            "the recovery program arrived with the SHA-256 {}, not {}",
             hex::encode(sha),
             hex::encode(args.recovery_sha256)
         ));
@@ -486,26 +492,30 @@ fn check(
     let max = layout.recovery_image_max();
     if recovery.len() > max as usize {
         return Err(format!(
-            "the recovery system is {} bytes, more than {max}",
+            "the recovery program is {} bytes, more than {max}",
             recovery.len()
         ));
     }
     let head = &recovery[..recovery.len().min(image::HEADER_LEN)];
     match image::check_header(&RAM, head, recovery.len() as u64) {
         Ok((_, Kind::Kernel)) => {}
-        Ok(_) => return Err("the recovery system is not a kernel image".into()),
-        Err(e) => return Err(format!("the recovery system: {e}")),
+        Ok(_) => return Err("the recovery program is not a kernel image".into()),
+        Err(e) => return Err(format!("the recovery program: {e}")),
     }
-    uimage::parse(&recovery).map_err(|e| format!("the recovery system: {e}"))?;
-    let part = layout.recovery;
-    let room = good(&part, 0, part.size / BLOCK) * BLOCK;
-    if (recovery.len() as u64) > u64::from(room) {
-        return Err(format!(
-            "{} has {room} bytes in good blocks, and the recovery system takes {}",
-            part.name,
-            recovery.len()
-        ));
+    uimage::parse(&recovery).map_err(|e| format!("the recovery program: {e}"))?;
+    for part in layout.recovery_copies() {
+        let room = good(&part, 0, part.size / BLOCK) * BLOCK;
+        if (recovery.len() as u64) > u64::from(room) {
+            return Err(format!(
+                "{} has {room} bytes in good blocks at {:#x}, and the recovery program takes {}",
+                part.name,
+                part.offset,
+                recovery.len()
+            ));
+        }
     }
+    let download = args.package.map(|package| download(system, package));
+    let download = download.transpose()?;
 
     let checked = Checked {
         board,
@@ -522,6 +532,7 @@ fn check(
         fs,
         loader: loader_id,
         recovery,
+        download,
         module,
         texts,
     };
@@ -865,15 +876,41 @@ fn recovery(
     flash: &mut Flash,
     c: &mut Checked,
 ) -> Result<(), String> {
-    let mut part = Window::new(flash, &c.layout.recovery);
-    flash::copy_to(&mut part, &c.recovery, |done, what| {
-        report.progress(done, what)
+    for (i, copy) in c.layout.recovery_copies().iter().enumerate() {
+        let mut part = Window::new(flash, copy);
+        flash::copy_to(&mut part, &c.recovery, |done, what| {
+            report.progress((i as f64 + done) / 2.0, what)
+        })?;
+    }
+    Ok(())
+}
+
+/// Where the recovery program fetches `package`, with the network settings
+/// that the phone has now.
+fn download(system: &mut dyn System, package: Package) -> Result<Download, String> {
+    let server = *package.server.ip();
+    let phone = system
+        .address(server)
+        .map_err(|e| format!("the phone's address: {e}"))?;
+    let routes = system
+        .read(ROUTES)
+        .map(text)
+        .map_err(|e| format!("{ROUTES}: {e}"))?;
+    let route = route(&routes, phone, server)
+        .ok_or_else(|| format!("{ROUTES} has no route from {phone} to {server}"))?;
+    Ok(Download {
+        phone,
+        prefix_len: route.prefix_len,
+        gateway: route.gateway,
+        server: package.server,
+        size: package.size,
+        sha256: package.sha256,
     })
 }
 
-/// The boot state that boots the recovery system once, with both slots
+/// The boot state that starts the recovery program once, with both slots
 /// empty.
-pub fn migration_env() -> Env {
+pub fn migration_env(download: Option<&Download>) -> Env {
     let mut env = Env::new();
     for (k, v) in [
         ("odp_slot", "a"),
@@ -881,6 +918,10 @@ pub fn migration_env() -> Env {
         ("odp_recovery", "1"),
     ] {
         env.set(k, v.as_bytes()).expect("room");
+    }
+    if let Some(d) = download {
+        env.set(download::VARIABLE, d.to_string().as_bytes())
+            .expect("room");
     }
     env
 }
@@ -894,7 +935,7 @@ fn bootenv(
     let mut part = Window::new(flash, &c.layout.bootenv);
     let mut f = MtdFlash(&mut part);
     let mut loaded = store::load(&mut f);
-    let env = migration_env();
+    let env = migration_env(c.download.as_ref());
     for _ in 0..2 {
         store::save(&mut f, &mut loaded, &env).map_err(|e| e.to_string())?;
     }

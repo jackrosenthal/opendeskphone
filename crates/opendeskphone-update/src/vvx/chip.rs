@@ -5,7 +5,9 @@
 use std::collections::HashMap;
 
 use odp_boot_slots::nand::{self, PAGE_LEN};
+use odp_vvx_boot::bbm;
 use odp_vvx_boot::layout::{BLOCK, Layout, PAGE, PAGES_PER_BLOCK};
+use odp_vvx_stock::Markers;
 use opendeskphone_hal::{Mtd, MtdInfo, MtdPartition};
 
 use crate::error::{Result, UpdateError};
@@ -95,23 +97,22 @@ impl<'a> Chip<'a> {
     }
 
     /// OOB byte 0 of `page` in `block`.
-    pub fn marker(&mut self, block: u32, page: u32) -> Result<u8> {
+    fn marker(&mut self, block: u32, page: u32) -> Result<u8> {
         let (p, at) = self.at(block)?;
         let oob = p.info().oob_size as usize;
         let mut raw = vec![0; PAGE as usize + oob];
         p.read_raw(at + u64::from(page * PAGE), &mut raw)?;
         Ok(raw[PAGE as usize])
     }
+}
 
-    /// The good blocks of `blocks`, in order: stock's logical sectors.
-    pub fn good(&mut self, blocks: core::ops::Range<u32>) -> Result<Vec<u32>> {
-        let mut good = Vec::new();
-        for b in blocks {
-            if !self.is_bad(b)? {
-                good.push(b);
-            }
+impl Markers for Chip<'_> {
+    fn markers(&mut self, block: u32) -> Result<[u8; 3]> {
+        let mut markers = [0; 3];
+        for (marker, page) in markers.iter_mut().zip(bbm::BBM_PAGES) {
+            *marker = self.marker(block, page)?;
         }
-        Ok(good)
+        Ok(markers)
     }
 }
 

@@ -3,9 +3,11 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::{self, Cursor, Read};
+use std::net::Ipv4Addr;
 
 use object::write;
 use object::{Architecture, BinaryFormat, Endianness, SectionKind};
+use odp_boot_slots::download::route::ROUTES;
 use odp_boot_slots::store;
 use odp_vvx_boot::bootblock::{self, BOOT_IMAGE_MAX, LoaderId};
 
@@ -308,6 +310,10 @@ impl System for Phone {
         Ok(true)
     }
 
+    fn address(&mut self, _server: Ipv4Addr) -> io::Result<Ipv4Addr> {
+        Ok(Ipv4Addr::new(10, 0, 4, 17))
+    }
+
     fn sync(&mut self) {
         self.synced = true;
     }
@@ -421,6 +427,7 @@ impl Bench {
             loader_sha256: sha256(&loader),
             recovery_sha256: sha256(&recovery),
             force: false,
+            package: None,
             module: module(),
         };
         let visit = Visit {
@@ -563,7 +570,7 @@ fn migrates_a_phone() {
             .all(|&x| x == 0xff)
     );
 
-    // The recovery system skips block 129, and the boot state's first copy
+    // The recovery program skips block 129, and the boot state's first copy
     // block 256.
     let recovery = &b.visit.files[RECOVERY_IMAGE];
     let rel = (b.layouts.odp.recovery.offset - one.offset) as usize;
@@ -581,7 +588,7 @@ fn migrates_a_phone() {
         part: b.layouts.odp.bootenv,
     };
     assert_eq!(store::load(&mut f).env, Some(sample::migration_env()));
-    assert_eq!(migration_env(), sample::migration_env());
+    assert_eq!(migration_env(None), sample::migration_env());
 
     let backups: Vec<&str> = b.visit.backups.keys().map(String::as_str).collect();
     assert_eq!(
@@ -714,16 +721,34 @@ fn migrates_a_split_slot() {
     let two = b.layouts.stock.fs(Slot::Two).unwrap();
     assert_eq!(read_skip_bad(&flash, &two, fs.len()), fs);
     let recovery = &b.visit.files[RECOVERY_IMAGE];
-    assert_eq!(
-        read_skip_bad(&flash, &b.layouts.odp.recovery, recovery.len()),
-        *recovery
-    );
+    for copy in b.layouts.odp.recovery_copies() {
+        assert_eq!(read_skip_bad(&flash, &copy, recovery.len()), *recovery);
+    }
 
     let kernel = &b.visit.backups["stock-kernel.bin"];
     let element = kernel.len() - fs.len();
     assert_eq!(kernel[element..], fs);
     let line = format!("stock-fs {element} {}", fs.len());
     assert!(b.manifest().lines().any(|l| l == line), "{line}");
+}
+
+#[test]
+fn saves_where_the_package_is() {
+    let mut b = Bench::of(VVX400, &[], Slot::One);
+    let routes = "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\n\
+                  eth0\t0004000A\t00000000\t0001\t0\t0\t0\t00FFFFFF\n\
+                  eth0\t00000000\t0104000A\t0003\t0\t0\t0\t00000000\n";
+    b.phone.files.insert(ROUTES, routes.into());
+    let sha256 = "5a".repeat(32);
+    b.args.package = Some(format!("10.0.7.2:41234/4096/{sha256}").parse().unwrap());
+    b.run().unwrap();
+    let mut f = odp_boot_slots::nand::PartFlash {
+        nand: &mut b.flash(),
+        part: b.layouts.odp.bootenv,
+    };
+    let env = store::load(&mut f).env.unwrap();
+    let want = format!("10.0.4.17/24 10.0.4.1 10.0.7.2:41234 4096 {sha256}");
+    assert_eq!(env.get("odp_tftp"), Some(want.as_bytes()));
 }
 
 #[test]
@@ -879,7 +904,7 @@ fn refuses_what_the_check_finds() {
         ),
         (
             |b| b.args.recovery_sha256[0] ^= 1,
-            "the recovery system arrived with",
+            "the recovery program arrived with",
         ),
         (
             |b| {
@@ -887,7 +912,7 @@ fn refuses_what_the_check_finds() {
                 b.args.recovery_sha256 = sha256(&image);
                 b.visit.files.insert(RECOVERY_IMAGE, image);
             },
-            "the recovery system: unsupported image",
+            "the recovery program: unsupported image",
         ),
         (|b| b.args.module.clear(), "lacks the RAM-boot module"),
         (
@@ -1006,7 +1031,7 @@ fn ramboot_failures_leave_stock() {
 }
 
 /// Each power cut leaves stock starting, as [`sim`] models the start,
-/// and the flash the migration leaves starts the recovery system once the
+/// and the flash the migration leaves starts the recovery program once the
 /// loader is written.
 #[test]
 fn power_cuts_keep_stock() {

@@ -1,10 +1,10 @@
 # The cargo workspace: `opendeskphone` for the phone (one build for the
 # D40 thru D70, one for the VVX series and one for the D80, each with the
-# touch skin, and one for the Edge B series), the recoveries of the D80,
-# the Edge B series, and the VVX series, the early stage of the Yealink T5x
-# series, the programs that install from stock firmware, the two host tools
-# (`opendeskphone-image`, `opendeskphone-apps-build`), the DPMA module for
-# the tests' Asterisk (`res_open_dpma`), and the test and lint checks.
+# touch skin, and one for the Edge B series), the recovery of the D80,
+# the early stage of the Yealink T5x series, the programs that install from
+# stock firmware, the two host tools (`opendeskphone-image`,
+# `opendeskphone-apps-build`), the DPMA module for the tests' Asterisk
+# (`res_open_dpma`), and the test and lint checks.
 #
 # Each product is built in two derivations (crane).  The first compiles only
 # the third-party dependencies, from Cargo.lock and the manifests alone, so
@@ -25,7 +25,6 @@
   asterisk, # Asterisk, its headers, and its modules with ours (asterisk.nix)
   testInputs, # what the tests need that is not in the repository (test-inputs)
   webDist, # built frontend, embedded by opendeskphone-web from web/dist
-  webCompactDist, # the compact frontend, embedded by the Edge B's and VVX's recoveries
   appsUnitTests ? null, # the apps' own tests, passed (apps.nix)
   appsClippy ? null, # the apps' own lints, passed (apps.nix)
 }:
@@ -220,7 +219,7 @@ let
   );
 
   # The program that moves an Edge B from its stock firmware to the loader
-  # and the recovery system, run on the stock firmware.
+  # and the recovery program, run on the stock firmware.
   migrate = twoStage (
     {
       pname = "odp-edge-b-migrate";
@@ -284,19 +283,6 @@ let
       dontPatchELF = true;
     }
     // rust.armv7Env
-  );
-
-  # The VVX's recovery: `/init` of its recovery images, with the compact
-  # frontend.
-  vvxRecovery = twoStage (
-    {
-      pname = "opendeskphone-vvx-recovery";
-      cargoExtraArgs = "--locked -p opendeskphone-vvx-recovery";
-      dontStrip = true;
-      dontPatchELF = true;
-      ODP_COMPACT_WEB_DIST = webCompactDist;
-    }
-    // rust.armEnv
   );
 
   # The workspace with the sources of `paths` alone, so that a change to
@@ -430,10 +416,6 @@ in
   # `/init` of the D80's recovery image (`bin/recovery`), and of its boot
   # image (`bin/boot-init`): static, ARMv7 hard-float.
   opendeskphone-recovery = recovery.package;
-
-  # `/init` of the VVX's recovery images (`bin/vvx-recovery`): static,
-  # ARMv6 soft-float.
-  opendeskphone-vvx-recovery = vvxRecovery.package;
 
   # `bin/odp-t5x-early` and `bin/odp-t5x-install`: static, ARMv7 hard-float.
   odp-t5x-early = t5xEarly.package;

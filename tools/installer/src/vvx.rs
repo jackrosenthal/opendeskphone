@@ -5,13 +5,12 @@
 //! software upgrade from its own server: the phone restarts into its
 //! updater, which runs the command instead of installing the upgrade
 //! ([`crate::vvx_migrate`]).  The command starts `odp-vvx-migrate`, which
-//! moves the phone to Open Desk Phone's recovery system, where the
-//! [`OpenDeskPhone`] family installs the firmware package.  Unless the
+//! moves the phone to Open Desk Phone's boot loader, whose recovery program
+//! fetches and installs the firmware package ([`crate::recovery`]).  Unless the
 //! phone leaves its stock firmware, the installer puts the settings back.
 
 use std::fmt;
 use std::future::Future;
-use std::net::IpAddr;
 use std::path::PathBuf;
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -20,22 +19,21 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, anyhow, bail};
 use async_trait::async_trait;
 use base64::prelude::{BASE64_STANDARD, Engine as _};
+use odp_vvx_migrate::protocol::Package;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use reqwest::StatusCode;
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, COOKIE, SET_COOKIE};
 use scraper::{Html, Selector};
-use tokio::net::UdpSocket;
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 
 use crate::family::{
-    CredentialCheck, Device, Family, Firmware, Install, Login, Net, Progress, Target, origin,
-    origins,
+    CredentialCheck, Device, Family, Firmware, Install, Login, Net, Progress, Target, origins,
 };
 use crate::image::carried;
 use crate::migrate::{Inputs, backup_dir};
 use crate::neighbors;
-use crate::odp::{self, OpenDeskPhone};
+use crate::recovery;
 use crate::vvx_install::{Stock, VVX_101, VVX_150, VVX_250, VVX_300, VVX_301, VVX_500};
 use crate::vvx_migrate::Session;
 
@@ -51,8 +49,6 @@ pub struct VvxStock {
     back_timeout: Duration,
     /// Where the backups of each migration go.
     backups: PathBuf,
-    /// The UDP port of the recovery system's beacon.
-    beacon_port: u16,
 }
 
 impl Default for VvxStock {
@@ -62,7 +58,6 @@ impl Default for VvxStock {
             settle: SETTLE,
             back_timeout: Duration::from_secs(5 * 60),
             backups: crate::migrate::backups(),
-            beacon_port: 50005,
         }
     }
 }
@@ -123,9 +118,6 @@ const POWER_CYCLE: &str = "Unplug the phone's power and plug the power back in";
 const LEFT: &str = "its CPE Username and upgrade server still hold the installer's settings, \
                     which the next installation replaces";
 const POLL: Duration = Duration::from_millis(500);
-/// How long the installer listens for the recovery system's beacon.  The
-/// recovery system sends one every five seconds.
-const BEACON_WAIT: Duration = Duration::from_secs(15);
 
 /// Every byte but the ones a form's value needs no escape for.
 const FORM: &AsciiSet = &NON_ALPHANUMERIC
@@ -642,6 +634,14 @@ impl Family for VvxStock {
                 .recovery
                 .with_context(|| missing("recovery image"))?,
         };
+        let version = image.version.with_context(|| missing("version"))?;
+        let file = format!("{model}.zip");
+        let mut server = recovery::Server::start(device.address, file, image.data.clone())?;
+        let package = Package {
+            server: server.address,
+            size: server.size,
+            sha256: server.sha256,
+        };
         let backups = backup_dir(&self.backups, device);
         let mut session = Session::start(
             device.address,
@@ -650,6 +650,7 @@ impl Family for VvxStock {
             force,
             inputs,
             Some(backups.clone()),
+            Some(package),
             self.start_timeout,
         )
         .await?;
@@ -673,46 +674,8 @@ impl Family for VvxStock {
         }
         run?;
 
-        progress.report("Restarting into the recovery system", None);
-        // The recovery system may get another address than the phone had:
-        // its beacon says which.
-        let beacons = UdpSocket::bind(("0.0.0.0", self.beacon_port))
-            .await
-            .inspect_err(|e| log::warn!("listening for the recovery system's beacon: {e}"))
-            .ok();
-        let recovered_at = match &beacons {
-            Some(socket) => beacon(socket, device, model).await,
-            None => None,
-        };
-        let mut again = device.clone();
-        if let Some(address) = recovered_at
-            && address != device.address
-        {
-            log::info!("{}: the recovery system is at {address}", device.address);
-            let mut target = device.target()?;
-            target.host = address;
-            again.address = address;
-            again.endpoint = origin(&target, target.scheme.unwrap(), target.port);
-        }
-        let recovered = odp::recovered(net, &again, &cancel).await?;
-        log::info!(
-            "{}: the recovery system answers at {}",
-            device.endpoint,
-            recovered.endpoint
-        );
-        OpenDeskPhone
-            .install(Install {
-                net,
-                device: &recovered,
-                // A phone fresh from its stock firmware has no Open Desk
-                // Phone settings, so the recovery system takes the default
-                // password.
-                login: &Login::Default,
-                image,
-                progress,
-                cancel,
-                force,
-            })
+        server
+            .installed(net, device, version, &progress, &cancel)
             .await
     }
 }
@@ -837,38 +800,6 @@ impl Visit<'_> {
     }
 }
 
-/// The recovery system's beacon from the phone within [`BEACON_WAIT`]:
-/// the address it answers at.  The beacon comes from the phone's address,
-/// or names the model and a hostname of the model and the last three bytes
-/// of the phone's MAC address.
-async fn beacon(socket: &UdpSocket, device: &Device, model: &str) -> Option<IpAddr> {
-    let suffix = device.mac.as_deref().map(|mac| {
-        let mut bytes: Vec<&str> = mac.rsplit(':').take(3).collect();
-        bytes.reverse();
-        bytes.concat()
-    });
-    let wanted = suffix.map(|suffix| format!("{}-{suffix}", model.to_lowercase()));
-    tokio::time::timeout(BEACON_WAIT, async {
-        let mut packet = [0; 512];
-        loop {
-            let (n, from) = socket.recv_from(&mut packet).await.ok()?;
-            let line = String::from_utf8_lossy(&packet[..n]).into_owned();
-            let words: Vec<&str> = line.split_whitespace().collect();
-            let [_, beacon_model, _, hostname, address, ..] = words[..] else {
-                continue;
-            };
-            let the_phone = from.ip() == device.address || wanted.as_deref() == Some(hostname);
-            if beacon_model != model || !the_phone {
-                continue;
-            }
-            return address.parse().ok();
-        }
-    })
-    .await
-    .ok()
-    .flatten()
-}
-
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
@@ -876,15 +807,16 @@ mod tests {
     use std::time::Duration;
 
     use bytes::Bytes;
-    use odp_vvx_migrate::protocol::{LOADER, RECOVERY, Step};
+    use odp_vvx_migrate::protocol::{LOADER, Package, RECOVERY, Step};
     use rand::distr::{Alphanumeric, SampleString};
-    use tokio::net::UdpSocket;
+    use sha2::{Digest, Sha256};
     use tokio_util::sync::CancellationToken;
 
     use super::*;
     use crate::fake;
     use crate::family::Step as Shown;
     use crate::image::Image;
+    use crate::mock_phone;
     use crate::mock_vvx::{self, Settings};
     use crate::model::Model;
     use crate::vvx_migrate::tests::{Program, running};
@@ -1021,7 +953,6 @@ mod tests {
                     settle: Duration::from_secs(1),
                     back_timeout: Duration::from_secs(10),
                     backups: scratch.join("backups"),
-                    beacon_port: UdpSocket::bind("127.0.0.1:0").await?.local_addr()?.port(),
                 },
                 scratch,
             })
@@ -1306,58 +1237,11 @@ mod tests {
         );
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn hears_the_recovery_system_s_beacon() {
-        let installer = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-        let recovery = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-        let to = installer.local_addr().unwrap();
-        let device = Device {
-            address: "127.0.0.1".parse().unwrap(),
-            mac: Some("64:16:66:1a:b2:c3".into()),
-            ..crate::mock_vvx::Phone::start().await.unwrap().device()
-        };
-        // Another phone's model, and a line that is no beacon.
-        for line in [
-            "opendeskphone-recovery VVX410 3.4.0 vvx410-1ab2c3 127.0.0.1\n",
-            "hello\n",
-        ] {
-            recovery.send_to(line.as_bytes(), to).await.unwrap();
-        }
-        // A beacon from the phone's address.
-        recovery
-            .send_to(
-                b"opendeskphone-recovery VVX400 3.4.0 vvx400-1ab2c3 192.0.2.9 bootblock=other\n",
-                to,
-            )
-            .await
-            .unwrap();
-        assert_eq!(
-            beacon(&installer, &device, "VVX400").await,
-            Some("192.0.2.9".parse().unwrap())
-        );
-    }
-
-    /// The beacon of a `model` phone's recovery system, every 50
-    /// milliseconds until the test ends.
-    async fn beaconing(port: u16, model: &'static str) {
-        let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-        let line = format!(
-            "opendeskphone-recovery {model} 3.4.0 vvx400-1ab2c3 127.0.0.1 bootblock=other\n"
-        );
-        loop {
-            socket
-                .send_to(line.as_bytes(), ("127.0.0.1", port))
-                .await
-                .unwrap();
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-    }
-
     /// Installs 3.4.0 on a stand-in for the VVX `phone` (its name on its
     /// home page, and its part number) while its updater runs the
     /// installer's command, whose program checks the phone, backs it up,
-    /// and starts the loader: the phone then answers as the recovery
-    /// system, which takes the package for `package`.  With `force`, the
+    /// and starts the loader: the recovery fetches the package for `package`,
+    /// and the phone restarts into Open Desk Phone.  With `force`, the
     /// package may be for another model than the phone.
     async fn install_through(
         bench: &Bench,
@@ -1365,20 +1249,15 @@ mod tests {
         phone: (&'static str, &'static str),
         package: &'static str,
         force: bool,
-    ) -> (
-        anyhow::Result<String>,
-        Vec<Shown>,
-        Image,
-        Arc<fake::OpenDeskPhone>,
-    ) {
+    ) -> (anyhow::Result<String>, Vec<Shown>) {
         bench
             .phone
             .set_product(phone.0, phone.1, "5.9.8.5760", false);
         let image = image(package);
-        let recovered = Arc::new(fake::OpenDeskPhone::new(package, "3.4.0", true));
-        let (tell, start) = (bench.phone.clone(), recovered.clone());
+        let start = Arc::new(fake::OpenDeskPhone::new(package, "3.4.0", false));
+        let (tell, want) = (bench.phone.clone(), image.data.clone());
         bench.phone.set_program(Arc::new(move |args| {
-            let (tell, start) = (tell.clone(), start.clone());
+            let (tell, start, want) = (tell.clone(), start.clone(), want.clone());
             Box::pin(async move {
                 let program = Program::new(&args).unwrap();
                 assert_eq!(args.contains(&"--force".to_owned()), force, "{args:?}");
@@ -1396,6 +1275,15 @@ mod tests {
                 assert_eq!(program.report("ramboot done").await, 200);
                 // The program loads the RAM-boot module, and does not
                 // return.
+                let offer = args.iter().skip_while(|a| *a != "--package").nth(1);
+                let offer: Package = offer.unwrap().parse().unwrap();
+                let server = offer.server.into();
+                assert!(mock_phone::tftp(server, "VVX999.zip").await.is_err());
+                let file = format!("{package}.zip");
+                let fetched = mock_phone::tftp(server, &file).await.unwrap();
+                assert!(fetched == want);
+                assert_eq!(offer.size as usize, fetched.len());
+                assert_eq!(offer.sha256, *Sha256::digest(&fetched));
                 tell.restart_into(start);
                 std::future::pending().await
             })
@@ -1408,12 +1296,8 @@ mod tests {
             CancellationToken::new(),
             progress(&stages),
         );
-        let installed = tokio::select! {
-            installed = install => installed,
-            () = beaconing(bench.vvx.beacon_port, package) => unreachable!("the beacon goes on"),
-        };
-        let shown = so_far(&stages);
-        (installed, shown, image, recovered)
+        let installed = install.await;
+        (installed, so_far(&stages))
     }
 
     /// The migrations the installer kept backups of, each in a directory.
@@ -1425,10 +1309,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn installs_through_the_migration_and_the_recovery_system() {
+    async fn installs_through_the_migration_and_the_recovery() {
         let bench = Bench::new().await.unwrap();
         bench.phone.set_admin_password("s3cret");
-        let (installed, stages, image, recovered) = install_through(
+        let (installed, stages) = install_through(
             &bench,
             &Login::Password("s3cret".into()),
             ("VVX 400", "3111-46157-002"),
@@ -1437,7 +1321,6 @@ mod tests {
         )
         .await;
         assert_eq!(installed.unwrap(), "3.4.0");
-        assert_eq!(recovered.uploads(), [image.data]);
         let requests = bench.phone.requests();
         assert!(
             in_order(
@@ -1481,7 +1364,7 @@ mod tests {
         let stages = names(&stages);
         let at = stages
             .iter()
-            .position(|stage| *stage == "Restarting into the recovery system")
+            .position(|stage| *stage == "Restarting into the recovery")
             .unwrap();
         assert_eq!(
             stages[..at],
@@ -1492,8 +1375,6 @@ mod tests {
                 "Backing up",
             ]
         );
-        assert!(stages[at..].contains(&"Uploading"), "{stages:?}");
-        assert!(stages[at..].contains(&"Installing"), "{stages:?}");
     }
 
     #[tokio::test]
@@ -1549,6 +1430,7 @@ mod tests {
                 loader: "loader".into(),
                 recovery: "recovery".into(),
             },
+            None,
             None,
             Duration::from_secs(2),
         )

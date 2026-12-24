@@ -19,8 +19,8 @@ export const file_opendeskphone_v1_system: GenFile = /*@__PURE__*/
  */
 export type RebootRequest = Message<"opendeskphone.v1.RebootRequest"> & {
   /**
-   * Start the recovery system once, at this restart.  Refused by a device
-   * without a recovery system that can be started on request.
+   * Start the recovery program once, at this restart.  Refused by a device
+   * without a recovery program that can be started on request.
    *
    * @generated from field: bool recovery = 1;
    */

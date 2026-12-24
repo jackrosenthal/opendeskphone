@@ -41,9 +41,9 @@ The VVX models share six stock software images, and each image's updater takes a
 
 To run a program on the phone, the installer stores a command in the phone's **CPE Username**, a setting that stock uses for TR-069 only, and starts a software upgrade from the installer's HTTP server.  The phone restarts into its updater, which runs the command instead of installing the upgrade.  The command fetches a script over TFTP, which fetches `odp-vvx-migrate`, checks its SHA-1, and starts it, since the stock BusyBox has neither `wget` nor `sha256sum`.
 
-- The program runs once, backs up the phone's flash into the installation's backup directory, and starts the boot loader from RAM, which boots the recovery system.
+- The program runs once, backs up the phone's flash into the installation's backup directory, and starts the boot loader from RAM, which starts the [recovery program](vvx-loader.md#recovery-program).
 - The program may take five minutes from the software upgrade to its first report, and five minutes between reports.
-- The recovery system may get another address than the phone had, so the installer listens for the beacon, which names the address, before looking for the recovery system's web interface.
+- The recovery program has no DHCP client and no VLAN support.  The migration program therefore saves the phone's address, prefix length, and gateway in the boot state, with the address of the installer's TFTP server and the package's size and SHA-256.  After the package is sent, the installer waits until the phone answers with the new version at the same address (`src/recovery.rs`).
 - Once the program is over, the installer's servers stop.  A phone that starts again asks its upgrade server for the image once more, and must not get it.
 
 Unless the phone leaves its stock firmware, the installer puts its settings back: the old CPE Username, the old upgrade server, and no upgrade in wait.  The web interface may not come back on its own, so when it does not answer within 30 seconds, the installer asks for the phone's power to be unplugged and plugged back in, and waits up to five minutes.  The installer keeps no record of these settings across runs: when it gives up, the phone keeps the installer's settings, and the next installation replaces them.

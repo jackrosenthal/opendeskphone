@@ -9,8 +9,8 @@
 # mounts the root), a recovery image (the same kernel with the recovery for
 # its ramdisk), and an Android OTA package of the three, which is also what
 # its EFF carries.  The Poly Edge B series (`edgeB` below) shares a SquashFS
-# image for UBI, and each model has a kernel uImage, a recovery uImage, and
-# an Open Desk Phone OTA package of the three, the loader, and the migration
+# image for UBI, and each model has a kernel uImage and an Open Desk Phone
+# OTA package of the two, the loader, the recovery program, and the migration
 # program.  The Polycom VVX series (`vvx` below) is built the same way, with
 # the firmware binary, shell, and utilities of the D40 thru D70.  The
 # Yealink T5x series (`t5x` below) has one SquashFS image and one `.rom`
@@ -28,7 +28,6 @@
   kernelD80,
   kernelEdgeB,
   kernelVvx,
-  kernelVvxRecovery, # kernelVvx with the recovery in its initramfs
   kernelT5x,
   opendeskphone,
   opendeskphone-d80,
@@ -39,6 +38,7 @@
   edgeBRecovery, # edge-b-recovery
   odp-vvx-migrate,
   vvxLoaders, # vvx-boot0, by model
+  vvxRecoveries, # vvx-recovery, by model
   odp-t5x-install,
   t5xStub, # t5x-stub
   opendeskphone-recovery,
@@ -638,28 +638,24 @@ let
 
     # The tool fails when the image does not fit its partition.
     uImage =
-      kernel: flags: name: model: dtb:
+      name: model: dtb:
       runCommand name { nativeBuildInputs = [ opendeskphone-image ]; } ''
-        opendeskphone-image vvx kernel-image ${flags} \
+        opendeskphone-image vvx kernel-image \
           --model ${models.${model}} \
           --version ${version} \
-          --zimage ${kernel}/zImage \
-          --dtb ${kernel}/dtbs/${dtb}.dtb \
+          --zimage ${kernelVvx}/zImage \
+          --dtb ${kernelVvx}/dtbs/${dtb}.dtb \
           --out $out
       '';
-    uImages =
-      kernel: flags: name:
-      lib.mapAttrs (model: _: uImage kernel flags (name model) model kernel.boards.${model}) models;
-    kernelImages = uImages kernelVvx "" (model: "kernel-${model}-${version}.uimage");
-    recoveryImages = uImages kernelVvxRecovery "--recovery" (
-      model: "recovery-${model}-${version}.uimage"
-    );
+    kernelImages = lib.mapAttrs (
+      model: _: uImage "kernel-${model}-${version}.uimage" model kernelVvx.boards.${model}
+    ) models;
     # By model, then by variant.
     variantKernelImages = lib.mapAttrs (
       model: _:
       lib.genAttrs (variants.${model} or [ ]) (
         variant:
-        uImage kernelVvx "" "kernel-${model}-${variant}-${version}.uimage" model
+        uImage "kernel-${model}-${variant}-${version}.uimage" model
           "${kernelVvx.boards.${model}}-${variant}"
       )
     ) models;
@@ -694,7 +690,7 @@ let
           --image kernel.uimage partition:kernel:slotted ${kernelImages.${model}} \
           ${variantImageArgs model} \
           --image rootfs.squashfs volume:rootfs:slotted ${rootfs.${model}} \
-          --image recovery.uimage partition:recovery ${recoveryImages.${model}} \
+          --image recovery.uimage partition:recovery ${vvxRecoveries.${model}}/recovery.uimage \
           --image odp-vvx-migrate migration-program ${odp-vvx-migrate}/bin/odp-vvx-migrate \
           --out $out
       ''

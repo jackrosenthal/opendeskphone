@@ -410,23 +410,17 @@ fn refuses_to_replace_stock_u_boot_in_another_header() {
     put_block(&mut nand, 0, &u_boot);
     let slots = |n: &MemNand| [L.kernel_a.name, L.kernel_b.name].map(|p| n.contents(p));
     let stock_slots = slots(&nand);
-    for dry_run in [true, false] {
-        let e = hosted(&mut nand, RECOVERY_BOOT, dir.path())
-            .options(crate::install::Options {
-                dry_run,
-                ..Default::default()
-            })
-            .install_eff(&firmware(&i, Carry::First)[..])
-            .unwrap_err();
-        assert!(matches!(e, UpdateError::Refused(_)), "{e}");
-        assert!(
-            e.to_string()
-                .contains("options: 0x20 in stock's, 0x0 in ours"),
-            "{e}"
-        );
-        assert_eq!(block(&nand, 0), u_boot);
-        assert!(slots(&nand) == stock_slots);
-    }
+    let e = hosted(&mut nand, RECOVERY_BOOT, dir.path())
+        .install_eff(&firmware(&i, Carry::First)[..])
+        .unwrap_err();
+    assert!(matches!(e, UpdateError::Refused(_)), "{e}");
+    assert!(
+        e.to_string()
+            .contains("options: 0x20 in stock's, 0x0 in ours"),
+        "{e}"
+    );
+    assert_eq!(block(&nand, 0), u_boot);
+    assert!(slots(&nand) == stock_slots);
 }
 
 #[test]
@@ -542,25 +536,6 @@ fn the_migration_state_refuses_a_package_it_cannot_install() {
         assert!(!nand.ubi_attached(), "{what}");
         assert_eq!(get_env(&mut nand), sample::migration_env(), "{what}");
     }
-}
-
-#[test]
-fn a_dry_run_in_the_migration_state_leaves_the_loader_and_ubi() {
-    let dir = tempfile::tempdir().unwrap();
-    let i = images();
-    let mut nand = migrated();
-    let u_boot = block(&nand, 0);
-    let done = hosted(&mut nand, RECOVERY_BOOT, dir.path())
-        .options(crate::install::Options {
-            dry_run: true,
-            ..Default::default()
-        })
-        .install_eff(&firmware(&i, Carry::First)[..])
-        .unwrap();
-    assert_eq!(carried(&done), Some(CarriedLoader::DryRun));
-    assert_eq!(block(&nand, 0), u_boot);
-    assert!(!nand.ubi_attached());
-    assert_eq!(get_env(&mut nand).get(RECORD), None);
 }
 
 #[test]

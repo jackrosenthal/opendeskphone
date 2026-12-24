@@ -74,12 +74,10 @@
 #   kernel-<model>         the uImage for kernel_a and kernel_b
 #   opendeskphone-vvx      the firmware binary (ARMv6, static), with the
 #                          touch skin
-#   opendeskphone-vvx-recovery
-#                          the recovery program (ARMv6, static)
 #   odp-vvx-ramboot        odp_vvx_ramboot.ko, the stock kernel's module
 #                          that starts the loader from RAM
 #   odp-vvx-migrate        the program that moves a VVX from its stock
-#                          firmware to the recovery system (ARMv6, static),
+#                          firmware to the boot loader (ARMv6, static),
 #                          with odp-vvx-ramboot
 #   rootfs-tree-<model>    the model's root file system as a directory,
 #                          with opendeskphone-vvx, the D40 thru D70's shell
@@ -272,13 +270,6 @@ let
     # The Wi-Fi driver's chain of modules
     depmod = true;
   };
-  # The same kernel with the recovery in its initramfs, for the recovery
-  # images.
-  kernelVvxRecovery = kernelVvx.override {
-    pname = "linux-vvx-recovery";
-    init = "${workspace.opendeskphone-vvx-recovery}/bin/vvx-recovery";
-    initramfsList = root + "/crates/opendeskphone-vvx-recovery/initramfs.list";
-  };
   # The shell and a few utilities for the root shell of the D80's
   # recovery, whose ramdisk shares 8 MiB with a kernel.
   userlandRecovery = pkgs.callPackage ./userland.nix {
@@ -331,7 +322,6 @@ let
     inherit craneLib rust rustPlatform;
     inherit asterisk testInputs;
     webDist = web;
-    webCompactDist = webCompact;
     appsUnitTests = if apps != null then apps.unitTests else null;
     appsClippy = if apps != null then apps.clippy else null;
   };
@@ -425,6 +415,7 @@ let
     edgeBRecovery = boot.recovery-edge-b;
     t5xStub = boot.stub-t5x;
     vvxLoaders = lib.mapAttrs (model: _: boot."boot0-${model}") image.vvx.models;
+    vvxRecoveries = lib.mapAttrs (model: _: boot."recovery-${model}") image.vvx.models;
     recoveryUserland = {
       inherit (userlandRecovery) brush coreutils applets;
     };
@@ -439,7 +430,6 @@ let
       kernelD80
       kernelEdgeB
       kernelVvx
-      kernelVvxRecovery
       kernelT5x
       dspFirmware
       d80Firmware
@@ -512,7 +502,6 @@ in
       opendeskphone-early
       opendeskphone-recovery
       opendeskphone-vvx
-      opendeskphone-vvx-recovery
       opendeskphone-image
       odp-edge-b-migrate
       odp-vvx-migrate

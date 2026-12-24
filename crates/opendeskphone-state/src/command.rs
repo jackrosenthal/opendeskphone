@@ -365,7 +365,7 @@ pub enum Command {
     ConfirmTrial,
     /// Switch back to the other bank and reboot.
     Rollback,
-    /// Start the recovery system at the next restart.
+    /// Start the recovery program at the next restart.
     RequestRecovery,
 
     // ---- System

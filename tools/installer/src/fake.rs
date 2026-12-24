@@ -417,7 +417,7 @@ struct Running {
 
 impl OpenDeskPhone {
     /// A device of `model` that runs `version`; with `recovery`, its
-    /// recovery system.
+    /// recovery image.
     pub fn new(model: &str, version: &str, recovery: bool) -> Self {
         let model = opendeskphone_state::Model::ALL
             .into_iter()

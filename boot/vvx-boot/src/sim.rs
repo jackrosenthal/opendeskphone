@@ -73,7 +73,7 @@ pub enum Dead {
     NoStockSlot,
     /// The slot stock U-Boot may boot has a bad uImage.
     StockImage(stock::Slot),
-    /// `vvx-boot0` boots recovery, whose image does not check.
+    /// `vvx-boot0` starts recovery, and both copies fail the check.
     Recovery,
 }
 
@@ -418,10 +418,18 @@ fn vvx_boot0(layouts: &Layouts, flash: &Snapshot, stock_mode: bool) -> Outcome {
     }
     match d.target {
         Target::Slot(slot) => Outcome::OdpSlot(slot),
-        Target::Recovery => match image::read(&RAM, &mut f, &layout.recovery, &mut buf) {
-            Ok((_, Kind::Kernel)) => Outcome::OdpRecovery,
-            _ => Outcome::Dead(Dead::Recovery),
-        },
+        Target::Recovery => {
+            let mut copies = layout.recovery_copies().into_iter();
+            match copies.any(|part| {
+                matches!(
+                    image::read(&RAM, &mut f, &part, &mut buf),
+                    Ok((_, Kind::Kernel))
+                )
+            }) {
+                true => Outcome::OdpRecovery,
+                false => Outcome::Dead(Dead::Recovery),
+            }
+        }
     }
 }
 
@@ -747,7 +755,9 @@ mod tests {
     }
 
     fn migrate(l: &Layouts, r: &mut Recorder) {
-        write_element(r, &l.odp.recovery, &odp_kernel("recovery")).unwrap();
+        for copy in l.odp.recovery_copies() {
+            write_element(r, &copy, &odp_kernel("recovery")).unwrap();
+        }
         write_bootenv(r, l.odp, &migration_env());
     }
 
@@ -950,7 +960,10 @@ mod tests {
             write_element(&mut s, &b.odp.kernel_b, &bad).unwrap();
             assert_eq!(boot(b, &s), Outcome::OdpRecovery);
 
-            s.erase(b.odp.recovery.offset / BLOCK);
+            let [first, second] = b.odp.recovery_copies().map(|c| c.offset / BLOCK);
+            s.erase(first);
+            assert_eq!(boot(b, &s), Outcome::OdpRecovery);
+            s.erase(second);
             assert_eq!(boot(b, &s), Outcome::Dead(Dead::Recovery));
         }
     }

@@ -194,9 +194,9 @@ impl Layout {
         [first, self.recovery.second_half()]
     }
 
-    /// The largest image for `recovery`, by the same rule.
+    /// The largest image for a copy in `recovery`, by the same rule.
     pub const fn recovery_image_max(&self) -> u32 {
-        self.recovery.size - 4 * BLOCK
+        self.recovery.size / 2 - 4 * BLOCK
     }
 
     /// The blocks that Linux's UBI keeps for bad blocks: its default of 20

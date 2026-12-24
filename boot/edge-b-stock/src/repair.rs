@@ -93,12 +93,10 @@ pub fn repair_mtd0(chip: &mut dyn Chip) -> Result<Repaired> {
 
 /// Settles block 0 before a firmware package writes `ubi` or a slot: a
 /// `return` record gives way to `flip 0` in one save, and the `flip`
-/// repair runs.  Refused unless block 0 then holds H0
-/// with page 32 erased, or reads erased; under either record with
-/// `dry_run`, which leaves mtd0 alone.  Then refused, with or without a
-/// record, unless the boot code loads a loader copy at each of three reads
-/// of mtd0.
-pub fn settle(chip: &mut dyn Chip, dry_run: bool) -> Result<()> {
+/// repair runs.  Refused unless block 0 then holds H0 with page 32 erased,
+/// or reads erased.  Then refused, with or without a record, unless the
+/// boot code loads a loader copy at each of three reads of mtd0.
+pub fn settle(chip: &mut dyn Chip) -> Result<()> {
     let env = chip.env()?;
     let record = Record::get(&env).flatten();
     let n = match record {
@@ -112,9 +110,6 @@ pub fn settle(chip: &mut dyn Chip, dry_run: bool) -> Result<()> {
                 "an earlier write of mtd0 did not finish, and {why}"
             ))
         };
-        if dry_run {
-            return Err(unfinished("a dry run leaves mtd0 alone"));
-        }
         if !chip.can_hold() {
             return Err(unfinished("finishing it needs the watchdog's feeder"));
         }

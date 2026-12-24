@@ -4712,31 +4712,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "opendeskphone-slot-recovery"
-version = "3.4.4"
-dependencies = [
- "critical-section",
- "embassy-time",
- "embedded-io-async 0.7.0",
- "getrandom 0.4.4",
- "heapless 0.9.4",
- "log",
- "opendeskphone-config",
- "opendeskphone-hal",
- "opendeskphone-net",
- "opendeskphone-platform",
- "opendeskphone-state",
- "opendeskphone-tls",
- "opendeskphone-ui",
- "opendeskphone-update",
- "opendeskphone-web-services",
- "rustix",
- "rustls",
- "rustls-rustcrypto",
- "tokio",
-]
-
-[[package]]
 name = "opendeskphone-srtp"
 version = "3.4.4"
 dependencies = [
@@ -4824,13 +4799,13 @@ dependencies = [
  "hex",
  "libc",
  "log",
- "lzma-rust2",
  "md-5",
  "odp-boot-slots",
  "odp-edge-b-boot",
  "odp-edge-b-stock",
  "odp-t5x-boot",
  "odp-vvx-boot",
+ "odp-vvx-stock",
  "opendeskphone-ctrl",
  "opendeskphone-hal",
  "opendeskphone-ota",
@@ -4840,7 +4815,6 @@ dependencies = [
  "procfs-core",
  "semver",
  "sha2 0.11.3",
- "tar",
  "tempfile",
 ]
 
@@ -4866,20 +4840,6 @@ version = "3.4.4"
 dependencies = [
  "libc",
  "serde_json",
-]
-
-[[package]]
-name = "opendeskphone-vvx-recovery"
-version = "3.4.4"
-dependencies = [
- "log",
- "odp-vvx-boot",
- "opendeskphone-hal",
- "opendeskphone-net",
- "opendeskphone-slot-recovery",
- "opendeskphone-state",
- "opendeskphone-update",
- "semver",
 ]
 
 [[package]]

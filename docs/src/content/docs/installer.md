@@ -71,7 +71,7 @@ The admin password of a stock VVX is `456` by default.  After several refused lo
 
 The installer installs from UC Software 5.9.8 only, and lists a phone on another version with a note: put 5.9.8 on the phone first, e.g., from its **Software Upgrade** page, then run the installer again.
 
-The installer backs up the phone to the computer, in `opendeskphone-installer/backups` in the user's data directory, as for the Edge B series.  The phone then restarts into Open Desk Phone's recovery system, which shows the phone's address on the screen, and the installer installs Open Desk Phone through the recovery system.  The phone may get another address than before: the installer finds the recovery system by the announcement the recovery system sends on the network.
+The installer backs up the phone to the computer, in `opendeskphone-installer/backups` in the user's data directory, as for the Edge B series.  The phone then restarts into Open Desk Phone's recovery, which downloads the firmware from the installer, installs the firmware, and shows the progress on the screen.  Keep the installer running and the phone powered until the phone restarts.  When the recovery cannot reach the installer, install the package with [recovery over TFTP](recovery.md#recovery-over-tftp).
 
 To start the migration, the installer changes two settings of the phone, and puts them back unless the phone leaves its stock firmware.  After a failed migration, the phone's web interface may not come back until you unplug the phone's power and plug the power back in: the installer says so, then puts the settings back.  If an installation stops before then, run the installer again.
 

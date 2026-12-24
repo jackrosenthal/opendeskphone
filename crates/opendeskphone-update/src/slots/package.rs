@@ -58,8 +58,6 @@ pub enum CarriedLoader {
     Written,
     /// The boot code loads the loader already.
     Current,
-    /// Checked, and left out by a dry run.
-    DryRun,
     /// Left out: the running system never writes the loader, as from a
     /// VVX's XMODEM boot.
     Kept,
@@ -103,9 +101,8 @@ struct Plan {
 /// back; nothing commits the slot.  The package's loader waits for the
 /// commit, except under [`LoaderState::First`], where the loader is written
 /// as it arrives, through `host`.  Before the first write, the platform
-/// settles the flash ([`Platform::settle`]), which may need `host`.  With
-/// `options.dry_run` too, the root file system and the loader are left
-/// out, and UBI is left alone.  `model` is the phone's model, as packages
+/// settles the flash ([`Platform::settle`]), which may need `host`.
+/// `model` is the phone's model, as packages
 /// name it, which a package must name unless `options.allow_other_model`,
 /// and `variant` the board's variant, which picks among the images
 /// ([`installs`]).
@@ -131,7 +128,6 @@ pub(crate) fn read(
         variant,
         allow_other_model: options.allow_other_model,
         write,
-        dry_run: options.dry_run,
         phase,
         failure: None,
         plan: None,
@@ -429,8 +425,6 @@ struct Install<'a, 'p> {
     variant: &'static str,
     allow_other_model: bool,
     write: bool,
-    /// Leave the root file system and UBI alone.
-    dry_run: bool,
     phase: &'p mut dyn FnMut(UpdatePhase),
     /// Why the read stopped, when a check or a write stopped it.
     failure: Option<UpdateError>,
@@ -491,12 +485,10 @@ impl Install<'_, '_> {
         self.loader_state = self
             .platform
             .loader_state(self.mtd, self.running, &state.env())?;
-        // Every install but a dry run ends with the package's loader in
+        // Every install ends with the package's loader in
         // use, where the running system writes loaders.
         let after = match carried {
-            Some(_) if !self.dry_run && self.loader_state != LoaderState::Never => {
-                Some(&plan.version)
-            }
+            Some(_) if self.loader_state != LoaderState::Never => Some(&plan.version),
             _ => self.running.loader.as_ref(),
         };
         min_loader(m, after)?;
@@ -505,8 +497,7 @@ impl Install<'_, '_> {
         }
         let slot = target(self.running, &state.env())?;
         if self.write {
-            self.platform
-                .settle(self.mtd, self.host.as_deref_mut(), self.dry_run)?;
+            self.platform.settle(self.mtd, self.host.as_deref_mut())?;
             // The settle can save the boot state.
             state = BootState::open(self.mtd)?;
         }
@@ -562,7 +553,7 @@ impl Install<'_, '_> {
                 m.images[at].entry
             )));
         }
-        if self.write && !self.dry_run && self.host.is_none() {
+        if self.write && self.host.is_none() {
             return Err(UpdateError::Refused(
                 "writing the package's loader needs the watchdog's feeder".into(),
             ));
@@ -585,14 +576,14 @@ impl Install<'_, '_> {
 
     /// Outside a slot, nothing attached UBI at boot: a write attaches it,
     /// formatting `ubi` unless it holds the layout's volumes, and a check
-    /// leaves it alone, as does a dry run.  Under [`LoaderState::First`],
+    /// leaves it alone.  Under [`LoaderState::First`],
     /// the attach waits for the root file system's write, after the
     /// loader's.
     fn rootfs_room(&mut self, slot: Slot) -> Result<u64> {
         let volume = self.platform.layout().rootfs(slot);
         let from_slot = self.running.boot.slot().is_some();
         let later = !from_slot && self.loader_state == LoaderState::First;
-        if self.dry_run || !(self.write || from_slot) || later {
+        if !(self.write || from_slot) || later {
             return Ok(volume.bytes.expect("a root volume's size"));
         }
         if !from_slot {
@@ -640,7 +631,7 @@ impl Install<'_, '_> {
             return Ok(());
         }
         if role == Role::Rootfs {
-            if self.write && !self.dry_run {
+            if self.write {
                 self.write_volume(image, data)?;
             }
             return Ok(());
@@ -737,10 +728,6 @@ impl Install<'_, '_> {
         }
         let env = BootState::open(self.mtd)?.env();
         self.platform.plan(self.mtd, &env, &loader)?;
-        if self.dry_run {
-            log::info!("firmware update: a dry run leaves the loader as is");
-            return Ok(CarriedLoader::DryRun);
-        }
         if self.loader_state == LoaderState::First && self.write {
             let host = self.host.as_deref_mut().expect("checked");
             return self.platform.install(self.mtd, &loader, host);

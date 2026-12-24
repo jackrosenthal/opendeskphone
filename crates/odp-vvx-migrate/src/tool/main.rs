@@ -16,7 +16,7 @@ use std::os::fd::AsRawFd;
 use std::process::ExitCode;
 
 use clap::Parser;
-use odp_vvx_migrate::protocol::{Status, Step};
+use odp_vvx_migrate::protocol::{Package, Status, Step};
 use odp_vvx_migrate::ramboot;
 
 use crate::system::Installer;
@@ -30,7 +30,7 @@ const MODELS: [&str; 16] = [
 #[derive(Parser)]
 #[command(
     version,
-    about = "Moves this Polycom VVX from its stock firmware to Open Desk Phone's recovery system"
+    about = "Moves this Polycom VVX from its stock firmware to Open Desk Phone's boot loader"
 )]
 struct Cli {
     /// The installer's URL for this visit, ending in `/`.
@@ -42,12 +42,15 @@ struct Cli {
     /// The loader's SHA-256, in hex.
     #[arg(long, value_parser = sha256)]
     loader_sha256: [u8; 32],
-    /// The recovery system's SHA-256, in hex.
+    /// The recovery program's SHA-256, in hex.
     #[arg(long, value_parser = sha256)]
     recovery_sha256: [u8; 32],
     /// Go on when the phone is another supported VVX model than --model.
     #[arg(long)]
     force: bool,
+    /// The package for the recovery program, `<server>:<port>/<size>/<SHA-256>`.
+    #[arg(long)]
+    package: Option<Package>,
 }
 
 fn vvx_model(name: &str) -> Result<&'static str, String> {
@@ -118,6 +121,7 @@ fn main() -> ExitCode {
         loader_sha256: cli.loader_sha256,
         recovery_sha256: cli.recovery_sha256,
         force: cli.force,
+        package: cli.package,
         module: ramboot::MODULE.to_vec(),
     };
     match steps::migrate(&mut system, &mut installer, &args) {

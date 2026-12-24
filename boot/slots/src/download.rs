@@ -4,8 +4,12 @@
 //! the phone's address, the gateway or `-`, the TFTP server, and the
 //! package's size and hash.
 
+#[cfg(feature = "std")]
+pub mod route;
+
 use core::fmt;
 use core::net::{Ipv4Addr, SocketAddrV4};
+use core::str::FromStr;
 
 pub const VARIABLE: &str = "odp_tftp";
 
@@ -37,6 +41,39 @@ impl Download {
             sha256: hash(words.next()?)?,
         };
         words.next().is_none().then_some(download)
+    }
+}
+
+/// The part of a [`Download`] that the installer knows, as the argument of a
+/// migration program: `<server>:<port>/<size>/<SHA-256>`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Package {
+    pub server: SocketAddrV4,
+    pub size: u32,
+    pub sha256: [u8; 32],
+}
+
+impl fmt::Display for Package {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}/{}/", self.server, self.size)?;
+        self.sha256.iter().try_for_each(|b| write!(f, "{b:02x}"))
+    }
+}
+
+impl FromStr for Package {
+    type Err = &'static str;
+
+    fn from_str(text: &str) -> Result<Package, &'static str> {
+        let parse = || {
+            let mut words = text.split('/');
+            let package = Package {
+                server: words.next()?.parse().ok()?,
+                size: words.next()?.parse().ok()?,
+                sha256: hash(words.next()?)?,
+            };
+            words.next().is_none().then_some(package)
+        };
+        parse().ok_or("not <server>:<port>/<size>/<SHA-256>")
     }
 }
 
@@ -94,6 +131,21 @@ mod tests {
                 .to_string()
                 .starts_with("10.0.4.17/24 10.0.4.1 10.0.7.2:41234 42715136 00070e")
         );
+    }
+
+    #[test]
+    fn reads_a_package() {
+        let package = Package {
+            server: SocketAddrV4::new(Ipv4Addr::new(10, 0, 7, 2), 41234),
+            size: 42_715_136,
+            sha256: core::array::from_fn(|i| i as u8 * 7),
+        };
+        let text = package.to_string();
+        assert!(text.starts_with("10.0.7.2:41234/42715136/00070e"), "{text}");
+        assert_eq!(text.parse(), Ok(package));
+        for bad in ["", &text[1..text.len() - 1], &(text.clone() + "/")] {
+            assert!(bad.parse::<Package>().is_err(), "{bad}");
+        }
     }
 
     #[test]

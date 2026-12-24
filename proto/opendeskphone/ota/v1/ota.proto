@@ -73,7 +73,7 @@ message Volume {
 message Loader {}
 
 // The program that moves a phone from its stock firmware to the loader and
-// the recovery system, which `odp-installer` runs on the phone.  Phones
+// the recovery program, which `odp-installer` runs on the phone.  Phones
 // never install the image.
 message MigrationProgram {}
 

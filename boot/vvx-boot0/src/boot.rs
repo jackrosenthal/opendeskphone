@@ -10,7 +10,7 @@ use odp_boot_slots::image::{self, HEADER_LEN, Header, Kind, uimage};
 use odp_boot_slots::nand::{self as slots_nand, PAGE_LEN, PartFlash};
 use odp_boot_slots::policy::{self, Mode, Target};
 use odp_boot_slots::{Partition, store};
-use odp_boot0::{Hal, window, xmodem};
+use odp_boot0::{Hal, held, window, xmodem};
 use odp_smol_bcmring::gpio::{self, Pin};
 use odp_smol_bcmring::keypad::{self, Key};
 use odp_smol_bcmring::nand::{self, Geometry, Nand};
@@ -37,7 +37,6 @@ const XMODEM_START_MS: u32 = 60_000;
 const WATCHDOG_PERIOD: Period = Period::from_secs(100);
 const KEY_COLUMNS: core::ops::RangeInclusive<u8> = 2..=7;
 const RECOVERY_HOLD_MS: u32 = 3000;
-const BLINK_MS: u32 = 250;
 const PANIC_MAX: usize = 256;
 
 /// Whether [`Vvx::feed_watchdog`] feeds: once the loader starts the
@@ -67,8 +66,17 @@ mod model {
     /// The matrix of the VVX 300 and 400 families, which the VVX 250, 350,
     /// and 450 share.
     pub const KEY_ROWS: core::ops::RangeInclusive<u8> = 0..=6;
-    /// Home and Select.
-    pub const RECOVERY_KEYS: [Key; 2] = [Key { row: 3, col: 5 }, Key { row: 3, col: 6 }];
+    /// The key for recovery.  Some boards of the VVX 250, 350, and 450 swap
+    /// Speaker and Headset, so both keys count there.
+    pub const SPEAKER: &[Key] = if cfg!(any(
+        feature = "vvx250",
+        feature = "vvx350",
+        feature = "vvx450"
+    )) {
+        &[Key { row: 1, col: 6 }, Key { row: 1, col: 5 }]
+    } else {
+        &[Key { row: 1, col: 6 }]
+    };
     /// The message waiting LED, lit when high.
     pub const LED: Pin = Pin::new(0);
 }
@@ -85,8 +93,7 @@ mod model {
     };
     /// The VVX 101 and 201's rows, which the VVX 150's sixth row follows.
     pub const KEY_ROWS: core::ops::RangeInclusive<u8> = 0..=4;
-    /// Home and Select.
-    pub const RECOVERY_KEYS: [Key; 2] = [Key { row: 2, col: 4 }, Key { row: 1, col: 4 }];
+    pub const SPEAKER: &[Key] = &[Key { row: 3, col: 3 }];
     pub const LED: Pin = Pin::new(0);
 }
 
@@ -97,8 +104,7 @@ mod model {
     pub const LAYOUT: &Layout = &odp_vvx_boot::layout::NAND_256M;
     pub const STOCK: &stock::Layout = &stock::VVX400;
     pub const KEY_ROWS: core::ops::RangeInclusive<u8> = 0..=5;
-    /// Home and Mute: the two have no Select key.
-    pub const RECOVERY_KEYS: [Key; 2] = [Key { row: 3, col: 5 }, Key { row: 2, col: 5 }];
+    pub const SPEAKER: &[Key] = &[Key { row: 1, col: 5 }];
     pub const LED: Pin = Pin::new(16);
 }
 
@@ -122,7 +128,7 @@ mod model {
 )))]
 compile_error!("build vvx-boot0 with the feature of one VVX model, such as vvx400");
 
-use model::{KEY_ROWS, LAYOUT, LED, RECOVERY_KEYS, STOCK};
+use model::{KEY_ROWS, LAYOUT, LED, SPEAKER, STOCK};
 
 /// The model's Linux machine number, which stock's kernel needs.
 const MACHINE: u32 = if cfg!(feature = "vvx300") {
@@ -277,7 +283,7 @@ extern "C" fn vvx_main(r4: u32, r5: u32) -> ! {
     if chipc::enable_pll2().is_err() {
         say!("PLL2 did not lock\n");
     }
-    let keys = recovery_keys();
+    let asked = recovery_key();
 
     let mut chip = match Nand::init() {
         Ok(nand) if nand.geometry() == GEOMETRY => Chip(nand),
@@ -292,7 +298,7 @@ extern "C" fn vvx_main(r4: u32, r5: u32) -> ! {
     };
     if [r4, r5] == ram::RAM_BOOT_MARK {
         say!("started by the RAM-boot module\n");
-    } else if !keys && let Some((slot, kernel)) = stock_mode(&mut chip, buf) {
+    } else if !asked && let Some((slot, kernel)) = stock_mode(&mut chip, buf) {
         start_stock(slot, &kernel, buf);
     }
     // Stock's watchdog driver reports the bit, so only ODP's boots clear
@@ -300,8 +306,8 @@ extern "C" fn vvx_main(r4: u32, r5: u32) -> ! {
     if sticky.watchdog() {
         chipc::clear_watchdog_reset();
     }
-    if keys {
-        recovery(&mut chip, buf, false);
+    if asked {
+        recovery(&mut chip, buf, Cause::Key, false);
     }
 
     let mut loaded = store::load(&mut bootenv(&mut chip));
@@ -358,7 +364,13 @@ extern "C" fn vvx_main(r4: u32, r5: u32) -> ! {
             };
             start_kernel(&h, buf, &linux::cmdline(&boot, !writable, LAYOUT.mtdparts))
         }
-        _ => recovery(&mut chip, buf, !writable),
+        _ => {
+            let cause = match env.as_ref().is_some_and(policy::recovery_requested) {
+                true => Cause::Request,
+                false => Cause::NoSlot,
+            };
+            recovery(&mut chip, buf, cause, !writable)
+        }
     }
 }
 
@@ -417,30 +429,13 @@ fn start_stock(slot: stock::Slot, k: &stock::Kernel, buf: &[u8]) -> ! {
     unsafe { cpu::boot_linux(image.entry as usize, MACHINE, ram::ATAGS as usize) }
 }
 
-/// Whether the recovery keys stay held for [`RECOVERY_HOLD_MS`], with the
-/// LED blinking meanwhile.
-fn recovery_keys() -> bool {
+/// Whether the key for recovery stays held for [`RECOVERY_HOLD_MS`], with
+/// the LED blinking meanwhile.
+fn recovery_key() -> bool {
     gpio::init();
     keypad::init(KEY_COLUMNS, KEY_ROWS);
-    let held = || RECOVERY_KEYS.iter().all(|&k| keypad::pressed(k));
-    if !held() {
-        return false;
-    }
-    say!("recovery keys held\n");
-    let ms = Vvx::ticks_per_ms();
-    let start = Vvx::ticks();
-    gpio::output(LED, true);
-    while Vvx::since(start) < RECOVERY_HOLD_MS * ms {
-        Vvx::poll_watchdog();
-        gpio::set(LED, Vvx::since(start) / (BLINK_MS * ms) % 2 == 0);
-        if !held() {
-            gpio::set(LED, false);
-            say!("recovery keys released\n");
-            return false;
-        }
-    }
-    gpio::set(LED, false);
-    true
+    let pressed = || SPEAKER.iter().any(|&k| keypad::pressed(k)).then_some(());
+    held::<Vvx, _>(RECOVERY_HOLD_MS, pressed, |on| gpio::output(LED, on)).is_some()
 }
 
 /// Reads the image in `part` into `buf` and checks the image; returns the
@@ -462,13 +457,13 @@ fn load(chip: &mut Chip, part: &Partition, buf: &mut [u8], kind: Kind) -> Option
     }
 }
 
-fn recovery(chip: &mut Chip, buf: &mut [u8], bootenv_ro: bool) -> ! {
-    if let Some(h) = load(chip, &LAYOUT.recovery, buf, Kind::Kernel) {
-        start_kernel(
-            &h,
-            buf,
-            &linux::cmdline(&Boot::Recovery(Cause::NoSlot), bootenv_ro, LAYOUT.mtdparts),
-        );
+/// Starts the first copy of the recovery program that checks.
+fn recovery(chip: &mut Chip, buf: &mut [u8], cause: Cause, bootenv_ro: bool) -> ! {
+    for part in LAYOUT.recovery_copies() {
+        if let Some(h) = load(chip, &part, buf, Kind::Kernel) {
+            let cmdline = linux::cmdline(&Boot::Recovery(cause), bootenv_ro, LAYOUT.mtdparts);
+            start_kernel(&h, buf, &cmdline);
+        }
     }
     fail(buf)
 }

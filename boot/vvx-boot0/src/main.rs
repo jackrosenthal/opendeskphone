@@ -1,6 +1,6 @@
 //! The Polycom VVX series' loader.  Stock `BootL1` starts the loader from
 //! the first good block of `loader`; the loader boots a kernel slot by the
-//! A/B state in `bootenv`, the recovery kernel, or an image received by
+//! A/B state in `bootenv`, the recovery program, or an image received by
 //! XMODEM.
 //!
 //! The boot flow builds only for the phone; host builds are the tests of

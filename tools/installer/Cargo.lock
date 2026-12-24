@@ -2382,6 +2382,7 @@ version = "3.4.4"
 dependencies = [
  "hex",
  "object 0.41.1",
+ "odp-boot-slots",
  "odp-vvx-boot",
 ]
 

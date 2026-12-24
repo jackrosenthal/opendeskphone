@@ -596,39 +596,6 @@ async fn watch_phases(
     }
 }
 
-/// How long a phone that left its stock firmware may take to come back
-/// with the recovery system, and how often the installer asks.
-const RECOVERY_TIMEOUT: Duration = Duration::from_secs(5 * 60);
-const RECOVERY_POLL: Duration = Duration::from_secs(1);
-
-/// Waits until Open Desk Phone's recovery system answers where `device`'s
-/// web server did.
-pub(crate) async fn recovered(
-    net: &Net,
-    device: &Device,
-    cancel: &CancellationToken,
-) -> anyhow::Result<Device> {
-    let target = device.target()?;
-    let start = Instant::now();
-    while start.elapsed() < RECOVERY_TIMEOUT {
-        tokio::select! {
-            () = tokio::time::sleep(RECOVERY_POLL) => {}
-            () = cancel.cancelled() => bail!(
-                "canceled while the phone restarts into Open Desk Phone's recovery system"
-            ),
-        }
-        if let Some(found) = OpenDeskPhone.detect(net, &target, &[]).await {
-            return Ok(found);
-        }
-    }
-    bail!(
-        "the phone did not come back with Open Desk Phone's recovery system at {} within {} \
-         minutes; the recovery system shows the phone's address on its screen",
-        device.address,
-        RECOVERY_TIMEOUT.as_secs() / 60
-    )
-}
-
 /// The devices at `targets` that run Open Desk Phone.
 pub(crate) async fn find(
     net: &Net,
@@ -671,7 +638,7 @@ pub(crate) async fn wait_for(
         match session_at(&net.probe, base.to_string()).await {
             Some((_, s)) => {
                 // A slot that fails its trial leaves the device in its
-                // recovery system, which may report the same version.
+                // recovery image, which may report the same version.
                 let running: Option<FirmwareVersion> = s.version.parse().ok();
                 if !s.recovery_image && running == Some(version) {
                     return Ok(s.version);

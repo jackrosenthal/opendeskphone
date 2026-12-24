@@ -629,10 +629,9 @@ fn vvx_kernel_image() {
     let (success, text) = tool(&args("D60", &zimage));
     assert!(!success && text.contains("VVX400"), "{text}");
 
-    // Too big for a kernel partition, not for `recovery`.
+    // Too big for a kernel partition.
     let (success, text) = tool(&args("VVX400", &big));
     assert!(!success && text.contains("a partition takes"), "{text}");
-    ok(&[&args("VVX400", &big)[..], &["--recovery"]].concat());
 }
 
 #[test]

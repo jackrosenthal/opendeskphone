@@ -1,11 +1,12 @@
 //! Moving a Polycom VVX from its stock firmware to Open Desk Phone.  The
 //! installer starts `odp-vvx-migrate` as root on the stock firmware (Linux
 //! 2.6.27.18).  The program checks the phone, backs it up to the installer,
-//! writes the recovery system and the boot state where stock does not boot
+//! writes the recovery program and the boot state where stock does not boot
 //! from, and starts the loader from RAM with the RAM-boot module
-//! ([`ramboot`]).  The loader boots the recovery system, through which the
-//! installer installs a firmware package, the loader in `BootBlock` first.
-//! The program never writes `BootBlock`.
+//! ([`ramboot`]).  The loader starts the recovery program, which fetches
+//! the firmware package from the installer by TFTP and installs the package,
+//! the loader in `BootBlock` first.  `odp-vvx-migrate` never writes
+//! `BootBlock`.
 //!
 //! This library is what the installer and the program share; the program
 //! itself is the feature `tool`.
@@ -13,7 +14,7 @@
 //! # Interface
 //!
 //! ```text
-//! odp-vvx-migrate --installer URL/ --model VVX400 --loader-sha256 HEX --recovery-sha256 HEX [--force]
+//! odp-vvx-migrate --installer URL/ --model VVX400 --loader-sha256 HEX --recovery-sha256 HEX [--package PACKAGE] [--force]
 //! ```
 //!
 //! - `--installer`: the visit's directory on the installer's HTTP server,
@@ -25,6 +26,11 @@
 //! - `--loader-sha256` and `--recovery-sha256`: the SHA-256 of
 //!   [`protocol::LOADER`] (`vvx-boot0.img`) and of
 //!   [`protocol::RECOVERY`] (the model's recovery uImage), in hex.
+//! - `--package`: the firmware package, as `<server>:<port>/<size>/<SHA-256>`.
+//!   The program saves this with the phone's address, prefix length, and
+//!   gateway in the boot state, and the recovery takes no other file from that
+//!   server.  Without `--package`, the recovery waits for a server at the
+//!   recovery's usual address.
 //!
 //! The program detaches from its session, ignores `SIGHUP` and `SIGPIPE`,
 //! sets its `oom_adj` to −17, and refuses to run twice at once.  Over HTTP
@@ -61,9 +67,9 @@
 //!
 //! After `ramboot done` and a 200, the program loads the RAM-boot module
 //! and does not return: the phone leaves Linux, and the loader starts the
-//! recovery system, which sends its beacon.  A `ramboot fail` after
-//! `ramboot done` means the kernel refused the module.  Without a beacon, a
-//! power cycle starts stock.
+//! recovery program, which asks for the package.  A `ramboot fail` after
+//! `ramboot done` means the kernel refused the module.  Until the recovery
+//! writes the loader, a power cycle starts stock.
 
 pub mod protocol;
 pub mod ramboot;

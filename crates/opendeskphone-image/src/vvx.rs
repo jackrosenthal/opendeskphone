@@ -5,8 +5,7 @@
 //! - `recovery-image`: the recovery program's ELF as a uImage, which the
 //!   loader starts as a kernel.
 //! - `kernel-image`: a legacy uImage of a zImage with the model's DTB
-//!   appended, as the loader boots from `kernel_a`, `kernel_b`, and
-//!   `recovery`.
+//!   appended, as the loader boots from `kernel_a` and `kernel_b`.
 //! - `dsp-image`: a voice DSP image from a stock `.sip.ld` (see [`dsp`]).
 
 use crate::edge_b::{uimage, wrap, write_uimage};
@@ -43,7 +42,7 @@ pub enum VvxCmd {
         #[arg(long)]
         out: PathBuf,
     },
-    /// zImage + the model's DTB -> uImage for a kernel or recovery partition
+    /// zImage + the model's DTB -> uImage for a kernel partition
     KernelImage {
         /// A VVX model, e.g., VVX400
         #[arg(long, value_parser = model)]
@@ -55,9 +54,6 @@ pub enum VvxCmd {
         zimage: PathBuf,
         #[arg(long)]
         dtb: PathBuf,
-        /// For the `recovery` partition, which takes a larger image
-        #[arg(long)]
-        recovery: bool,
         #[arg(long)]
         out: PathBuf,
     },
@@ -123,15 +119,9 @@ pub fn run(cmd: VvxCmd) -> Res<()> {
             version,
             zimage,
             dtb,
-            recovery,
             out,
         } => {
-            let layout = layout(model)?;
-            let max = if recovery {
-                layout.recovery_image_max()
-            } else {
-                layout.image_max()
-            };
+            let max = layout(model)?.image_max();
             let image = uimage(
                 model.name(),
                 &version,

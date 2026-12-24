@@ -1,6 +1,7 @@
 //! What the migration needs of the stock firmware, and of the installer.
 
 use std::io::{self, Read};
+use std::net::Ipv4Addr;
 
 use odp_vvx_migrate::protocol::Status;
 use opendeskphone_hal::Mtd;
@@ -37,6 +38,8 @@ pub trait System {
     /// Feeds the SoC's watchdog from now on, if the watchdog runs, and
     /// answers whether the watchdog runs.
     fn feed_watchdog(&mut self) -> io::Result<bool>;
+    /// The phone's address towards `server`.
+    fn address(&mut self, server: Ipv4Addr) -> io::Result<Ipv4Addr>;
     fn sync(&mut self);
     /// Loads the RAM-boot module, which does not return when the module
     /// starts the loader.

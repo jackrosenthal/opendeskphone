@@ -14,7 +14,6 @@
 //! file and [`MARGIN`], the slot writes the file as the bytes arrive.
 
 use std::io::{self, Read};
-use std::path::PathBuf;
 
 use odp_boot_slots::staged;
 use odp_edge_b_boot::{Slot, policy};
@@ -35,9 +34,6 @@ use odp_edge_b_stock::file::{Checked, HEADER_LEN, Reader};
 use odp_edge_b_stock::restore::{self, Stock};
 use odp_edge_b_stock::ubi;
 
-/// The boot state's variable for a file a slot staged.
-pub(crate) const STOCK: &str = staged::VARIABLE;
-
 /// The memory the return takes besides the file: the inflate state, the
 /// logical erase block buffers, and UBI's attaches.
 pub(crate) const MARGIN: u64 = 4 << 20;
@@ -50,17 +46,11 @@ const CHUNK: usize = 64 * 1024;
 pub(crate) struct System {
     /// The bytes of memory available, as `/proc/meminfo`'s `MemAvailable`.
     pub mem_available: fn() -> Result<u64>,
-    /// Where a VVX mounts `ffs0`.
-    pub scratch: PathBuf,
 }
 
 impl Default for System {
-    /// Recovery mounts a tmpfs on `/tmp`.
     fn default() -> System {
-        System {
-            mem_available,
-            scratch: "/tmp/scratch".into(),
-        }
+        System { mem_available }
     }
 }
 
@@ -254,26 +244,6 @@ fn holds(size: u64, slot: Slot, sys: &System) -> bool {
     holds
 }
 
-/// Refuses unless `MemAvailable` covers `size` bytes and [`MARGIN`].
-pub(crate) fn room(size: u64, sys: &System) -> Result<()> {
-    let free = (sys.mem_available)()?;
-    log::info!("return to stock: {free} bytes of memory available for a {size}-byte file");
-    if free < size + MARGIN {
-        return Err(UpdateError::Refused(format!(
-            "the return to stock needs {} bytes of memory; {free} are available",
-            size + MARGIN
-        )));
-    }
-    Ok(())
-}
-
-pub(crate) fn log_mem(sys: &System, when: &str) {
-    match (sys.mem_available)() {
-        Ok(free) => log::info!("return to stock: {free} bytes of memory available {when}"),
-        Err(e) => log::warn!("return to stock: MemAvailable: {e}"),
-    }
-}
-
 /// Step 2, after a read-back with `reverify`.
 pub(crate) fn commit(
     mtd: &mut dyn Mtd,
@@ -320,26 +290,4 @@ pub(crate) fn commit(
         slot.name()
     );
     Ok(())
-}
-
-/// `odp_stock`'s value: the slot, the file's size and SHA-256, and whether
-/// the file may be for another model.
-pub(crate) fn parse(value: &str) -> Option<(Slot, u64, &str, bool)> {
-    let mut words = value.split(' ');
-    let slot = match words.next()? {
-        "a" => Slot::A,
-        "b" => Slot::B,
-        _ => return None,
-    };
-    let size = words.next()?.parse().ok()?;
-    let sha256 = words.next()?;
-    let other_model = match words.next()? {
-        "0" => false,
-        "1" => true,
-        _ => return None,
-    };
-    words
-        .next()
-        .is_none()
-        .then_some((slot, size, sha256, other_model))
 }

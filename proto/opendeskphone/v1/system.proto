@@ -30,8 +30,8 @@ service SystemService {
 }
 
 message RebootRequest {
-  // Start the recovery system once, at this restart.  Refused by a device
-  // without a recovery system that can be started on request.
+  // Start the recovery program once, at this restart.  Refused by a device
+  // without a recovery program that can be started on request.
   bool recovery = 1;
 }
 

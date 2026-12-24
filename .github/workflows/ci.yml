@@ -224,9 +224,8 @@ jobs:
 
   # The OTA packages of the VVX series: the firmware binary, with the
   # touch skin, the D40 thru D70's shell and utilities, their root file
-  # system, each model's kernel uImage and recovery uImage, the loader, and
-  # the program that moves a phone from its stock firmware to the recovery
-  # system.
+  # system, each model's kernel uImage, loader, and recovery program, and the
+  # program that moves a phone from its stock firmware to the loader.
   vvx:
     needs: rootfs-bcmring
     runs-on: ubuntu-26.04

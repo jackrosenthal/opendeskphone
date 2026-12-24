@@ -684,47 +684,6 @@ fn recovery_installs_over_stock_firmware() {
     assert_eq!(nand.volume("rootfs_b"), Some(i.rootfs.clone()));
 }
 
-#[test]
-fn a_dry_run_leaves_ubi_alone() {
-    let dir = tempfile::tempdir().unwrap();
-    let i = images();
-    let dry_run = || Options {
-        dry_run: true,
-        ..Default::default()
-    };
-    let mut nand = phone();
-    put_env(&mut nand, &Env::new());
-    nand.stock_ubi(b"stock firmware");
-    let ubi = nand.contents(UBI.name);
-    let done = updater(&mut nand, RECOVERY_BOOT, dir.path())
-        .options(dry_run())
-        .install_eff(&firmware(&i)[..])
-        .unwrap();
-    let Target::Slot {
-        slot: Bank::A,
-        written,
-        ..
-    } = done.target
-    else {
-        panic!("{:?}", done.target);
-    };
-    let names: Vec<_> = written.iter().map(|w| w.name.as_str()).collect();
-    assert_eq!(names, [KERNEL_A.name]);
-    assert_eq!(start(&nand, KERNEL_A.name, i.kernel.len()), i.kernel);
-    assert_eq!(
-        policy::version(&get_env(&mut nand), Slot::A),
-        Some(&b"3.4.0"[..])
-    );
-    assert_eq!(nand.contents(UBI.name), ubi);
-    assert!(!nand.ubi_attached());
-
-    let e = Updater::new(&mut nand, Model::D60, "", dir.path())
-        .options(dry_run())
-        .install_eff(&firmware(&i)[..])
-        .unwrap_err();
-    assert!(matches!(e, UpdateError::Refused(_)), "{e}");
-}
-
 /// Records what a loader write asked of the process.
 #[derive(Clone, Default)]
 struct Host(Rc<RefCell<Vec<&'static str>>>);
@@ -1335,30 +1294,6 @@ fn min_loader_is_judged_against_the_loader_after_the_install() {
         .install_eff(&carrying(&i, &new(), needs())[..])
         .unwrap();
     assert_eq!(loaded(&nand), (State::Back, new()));
-
-    // A dry run leaves the loader as is.
-    let dry_run = || Options {
-        dry_run: true,
-        ..Default::default()
-    };
-    let mut nand = phone();
-    let e = hosted(&mut nand, RECOVERY_BOOT, dir.path())
-        .options(dry_run())
-        .install_eff(&carrying(&i, &new(), needs())[..])
-        .unwrap_err();
-    assert!(matches!(e, UpdateError::Refused(_)), "{e}");
-    let done = hosted(&mut nand, RECOVERY_BOOT, dir.path())
-        .options(dry_run())
-        .install_eff(&carrying(&i, &new(), None)[..])
-        .unwrap();
-    assert!(matches!(
-        done.target,
-        Target::Slot {
-            loader: Some(CarriedLoader::DryRun),
-            ..
-        }
-    ));
-    assert_eq!(loaded(&nand), (State::Front, old()));
 }
 
 #[test]
@@ -2356,11 +2291,10 @@ thread_local! {
     static FREE: std::cell::Cell<u64> = const { std::cell::Cell::new(1 << 30) };
 }
 
-/// [`FREE`] bytes of memory available, and `scratch` in `dir`.
-fn system(dir: &std::path::Path) -> StockSystem {
+/// [`FREE`] bytes of memory available.
+fn system() -> StockSystem {
     StockSystem {
         mem_available: || Ok(FREE.get()),
-        scratch: dir.join("scratch"),
     }
 }
 
@@ -2457,7 +2391,7 @@ fn a_stock_file_for_another_board_leaves_the_slot_as_it_was() {
     for path in ["upload", "stream", "file"] {
         let mut nand = phone_on(memnand::edge_b_full_ubi());
         let before = nand.snapshot();
-        let mut u = updater(&mut nand, GOOD_A, dir.path()).stock_system(system(dir.path()));
+        let mut u = updater(&mut nand, GOOD_A, dir.path()).stock_system(system());
         let r = match path {
             "upload" => u.stage_eff(&file[..]).map(|_| ()),
             "stream" => u.install_eff(&file[..]).map(|_| ()),
@@ -2471,7 +2405,7 @@ fn a_stock_file_for_another_board_leaves_the_slot_as_it_was() {
 
     let mut nand = phone_on(memnand::edge_b_full_ubi());
     let staged = updater(&mut nand, GOOD_A, dir.path())
-        .stock_system(system(dir.path()))
+        .stock_system(system())
         .options(Options {
             allow_other_model: true,
             ..Default::default()
@@ -2488,7 +2422,7 @@ fn a_slot_short_of_memory_writes_a_stock_file_as_it_arrives() {
     FREE.set(file.len() as u64 + stock::MARGIN - 1);
     let mut nand = phone_on(memnand::edge_b_full_ubi());
     let staged = updater(&mut nand, GOOD_A, dir.path())
-        .stock_system(system(dir.path()))
+        .stock_system(system())
         .stage_eff(&file[..])
         .unwrap();
     assert!(matches!(&staged.target, Target::Stock(f) if f.slot() == Some(Bank::B)));
@@ -2671,27 +2605,15 @@ fn a_package_over_a_flip_record_finishes_the_flip_first() {
 }
 
 #[test]
-fn a_record_refuses_a_dry_run_and_a_package_without_the_watchdogs_feeder() {
+fn a_record_refuses_a_package_without_the_watchdogs_feeder() {
     let dir = tempfile::tempdir().unwrap();
-    for dry_run in [true, false] {
-        let mut nand = returned_with_record(torn);
-        let before = nand.snapshot();
-        let e = {
-            let mut u = updater(&mut nand, RECOVERY_BOOT, dir.path());
-            if dry_run {
-                u = u.loader_host(Host::default()).options(Options {
-                    dry_run: true,
-                    ..Default::default()
-                });
-            }
-            u.install_eff(&firmware(&images())[..]).unwrap_err()
-        };
-        assert!(
-            matches!(e, UpdateError::Refused(_)),
-            "dry run {dry_run}: {e}"
-        );
-        assert!(nand.snapshot() == before, "dry run {dry_run}");
-    }
+    let mut nand = returned_with_record(torn);
+    let before = nand.snapshot();
+    let e = updater(&mut nand, RECOVERY_BOOT, dir.path())
+        .install_eff(&firmware(&images())[..])
+        .unwrap_err();
+    assert!(matches!(e, UpdateError::Refused(_)), "{e}");
+    assert!(nand.snapshot() == before);
 }
 
 fn open(nand: &mut MemNand) -> Chip<'_, '_> {

@@ -140,7 +140,7 @@ impl NandMut for Chip {
         if !matches!(record, Some(Record::Flip { .. } | Record::Return { .. })) {
             return Ok(());
         }
-        let settled = repair::settle(&mut stock::Flash(self), false);
+        let settled = repair::settle(&mut stock::Flash(self));
         settled.map_err(|e| stock::message(e, layout::LOADER.name))?;
         *env = stock::env(self);
         Ok(())

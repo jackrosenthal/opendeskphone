@@ -156,7 +156,7 @@ pub enum UpdateCommand {
         /// The image (JFFS2); '-' reads it from standard input
         image: PathBuf,
     },
-    /// Start the recovery system once, at the next restart
+    /// Start the recovery program once, at the next restart
     ///
     /// On an Edge B or a VVX, the loader starts the recovery partition
     /// instead of a firmware slot, once; reboot afterwards with
@@ -164,7 +164,7 @@ pub enum UpdateCommand {
     Recovery,
 }
 
-pub const NO_RECOVERY: &str = "this phone has no recovery system to start on request";
+pub const NO_RECOVERY: &str = "this phone has no recovery program to start on request";
 
 fn cmdline() -> String {
     std::fs::read_to_string("/proc/cmdline").unwrap_or_default()
@@ -486,7 +486,7 @@ fn recovery() -> Result<(), String> {
     let _lock = opendeskphone_update::lock::acquire(&own_dir()).map_err(|e| e.to_string())?;
     slots::request_recovery(&mut mtd).map_err(|e| e.to_string())?;
     crate::outln!(
-        "the next restart, and only that one, starts the recovery system; 'dphone reboot' to start it"
+        "the next restart, and only that one, starts the recovery program; 'dphone reboot' to start it"
     );
     Ok(())
 }

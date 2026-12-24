@@ -1,6 +1,6 @@
 [package]
 name = "odp-vvx-migrate"
-description = "Open Desk Phone: moves a Polycom VVX from its stock firmware to the recovery system, starting the loader from RAM, as root on the stock firmware"
+description = "Open Desk Phone: moves a Polycom VVX from its stock firmware to the boot loader's recovery program, starting the loader from RAM, as root on the stock firmware"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -16,7 +16,6 @@ tool = [
     "dep:clap",
     "dep:libc",
     "dep:opendeskphone-hal",
-    "dep:odp-boot-slots",
     "dep:sha2",
     "dep:tar",
     "dep:ureq",
@@ -30,11 +29,11 @@ required-features = ["tool"]
 [dependencies]
 hex.workspace = true
 object = { version = "0.41", default-features = false, features = ["read_core", "elf", "std"] }
+odp-boot-slots = { path = "../../boot/slots", features = ["std"] }
 odp-vvx-boot = { path = "../../boot/vvx-boot", features = ["std"] }
 
 clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context"], optional = true }
 libc = { workspace = true, optional = true }
-odp-boot-slots = { path = "../../boot/slots", features = ["std"], optional = true }
 opendeskphone-hal = { path = "../opendeskphone-hal", optional = true }
 sha2 = { workspace = true, optional = true }
 tar = { version = "0.4", default-features = false, optional = true }
@@ -42,5 +41,4 @@ ureq = { version = "3", default-features = false, optional = true }
 
 [dev-dependencies]
 object = { version = "0.41", default-features = false, features = ["write_core", "elf"] }
-odp-boot-slots = { path = "../../boot/slots", features = ["std"] }
 opendeskphone-hal = { path = "../opendeskphone-hal", features = ["memnand"] }

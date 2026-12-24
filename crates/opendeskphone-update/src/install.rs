@@ -78,10 +78,6 @@ pub struct Options {
     /// Go ahead even if the bank that stays is not bootable by boot2's
     /// rules (for recovery work from a RAM boot).
     pub allow_unbootable_other: bool,
-    /// The dry run of a slot family's recovery: the root file system is
-    /// checked but not written, and UBI and the loader are left alone.
-    /// Refused outside a slot family's recovery or XMODEM boot.
-    pub dry_run: bool,
     /// Take an image for another model: the model check is skipped, and
     /// only that check.
     pub allow_other_model: bool,
@@ -175,7 +171,6 @@ impl std::fmt::Display for Target {
                     Some(CarriedLoader::Pending(_)) => ", with its loader to write",
                     Some(CarriedLoader::Written) => ", with its loader",
                     Some(CarriedLoader::Current) => ", whose loader is in use already",
-                    Some(CarriedLoader::DryRun) => "; a dry run leaves the loader as is",
                     Some(CarriedLoader::Kept) => "; the loader in flash stays",
                     None => "",
                 })
@@ -387,16 +382,6 @@ impl<'a> Updater<'a> {
     /// The update lock, and the refusal while an installed image is on
     /// trial.  Nothing is written.
     fn begin(&mut self) -> Result<UpdateLock> {
-        if self.options.dry_run
-            && self
-                .running
-                .as_ref()
-                .is_none_or(|r| r.boot.slot().is_some())
-        {
-            return Err(UpdateError::Refused(
-                "a dry run is for the recovery system".into(),
-            ));
-        }
         if let Some(family) = self.family {
             if self.running.is_none() {
                 let (argument, loader) = match family {
@@ -531,37 +516,6 @@ impl<'a> Updater<'a> {
         self.finished(result, UpdatePhase::Complete)
     }
 
-    /// In recovery, installs the stock firmware file that a slot staged,
-    /// which returns the phone to stock; `Ok(None)` when no slot staged
-    /// one.  Returns the file's version.
-    pub fn return_staged(&mut self) -> Result<Option<String>> {
-        let result = (|| {
-            let _lock = self.begin()?;
-            let reporter = &mut self.reporter;
-            let staged = match self.family {
-                Some(SlotFamily::Vvx) => {
-                    crate::vvx::take_staged(&mut *self.mtd, &self.options, &self.stock, &mut |p| {
-                        reporter.phase(p)
-                    })?
-                }
-                Some(SlotFamily::EdgeB | SlotFamily::T5x) | None => {
-                    return Err(UpdateError::Refused(
-                        "only a VVX returns to stock from a staged file".into(),
-                    ));
-                }
-            };
-            let Some(staged) = staged else {
-                return Ok(None);
-            };
-            self.note_staged(&staged);
-            Ok(Some(self.slots_commit(&staged, false)?.version))
-        })();
-        match result {
-            Ok(None) => Ok(None),
-            r => self.finished(r, UpdatePhase::Complete),
-        }
-    }
-
     /// Gives up what [`Updater::stage_eff`] staged: a D80's upload is
     /// removed, and a bank keeps what was written, unselectable.
     pub fn discard_staged(&mut self) {
@@ -666,7 +620,6 @@ impl<'a> Updater<'a> {
                 reader,
                 pass,
                 &self.options,
-                &self.stock,
                 self.loader_host.as_deref_mut(),
                 &mut |p| reporter.phase(p),
             )?,
@@ -716,7 +669,6 @@ impl<'a> Updater<'a> {
                 &staged.version,
                 &staged.target,
                 reverify,
-                &self.stock,
                 self.loader_host.as_deref_mut(),
                 &mut |p| reporter.phase(p),
             )?,

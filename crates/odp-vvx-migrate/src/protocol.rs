@@ -4,11 +4,13 @@
 use std::fmt;
 use std::str::FromStr;
 
+pub use odp_boot_slots::download::Package;
+
 /// The program, in the visit's directory and on the phone.
 pub const TOOL: &str = "odp-vvx-migrate";
 /// `vvx-boot0.img`, the loader's boot image.
 pub const LOADER: &str = "loader.img";
-/// The recovery system's uImage for the phone's model.
+/// The recovery program's uImage for the phone's model.
 pub const RECOVERY: &str = "recovery.uimage";
 pub const STATUS: &str = "status";
 pub const BACKUP: &str = "backup/";

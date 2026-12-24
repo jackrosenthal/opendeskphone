@@ -23,6 +23,7 @@ odp-edge-b-boot = { path = "../../boot/edge-b-boot", features = ["std"] }
 odp-edge-b-stock = { path = "../../boot/edge-b-stock" }
 odp-t5x-boot = { path = "../odp-t5x-boot", features = ["flash"] }
 odp-vvx-boot = { path = "../../boot/vvx-boot", features = ["std"] }
+odp-vvx-stock = { path = "../../boot/vvx-stock" }
 opendeskphone-ctrl = { path = "../opendeskphone-ctrl" }
 opendeskphone-hal = { path = "../opendeskphone-hal" }
 opendeskphone-ota = { path = "../opendeskphone-ota" }
@@ -32,17 +33,15 @@ crc = "3.4"
 hex.workspace = true
 libc = "0.2"
 log = "0.4"
-lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "xz"] }
 procfs-core = { version = "0.18", default-features = false }
 semver = "1"
 sha2.workspace = true
-tar = { version = "0.4", default-features = false }
 
 [dev-dependencies]
 md-5.workspace = true
+odp-vvx-stock = { path = "../../boot/vvx-stock", features = ["testing"] }
 odp-edge-b-boot = { path = "../../boot/edge-b-boot", features = ["testing"] }
 odp-edge-b-stock = { path = "../../boot/edge-b-stock", features = ["testing"] }
-lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "xz", "encoder"] }
 opendeskphone-hal = { path = "../opendeskphone-hal", features = ["memnand"] }
 opendeskphone-ota = { path = "../opendeskphone-ota", features = ["write"] }
 opendeskphone-yealink-image = { path = "../opendeskphone-yealink-image", features = ["testing"] }
