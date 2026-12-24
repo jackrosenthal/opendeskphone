@@ -41,6 +41,13 @@ enum Model {
   MODEL_VVX450 = 29;
   MODEL_VVX500 = 30;
   MODEL_VVX600 = 31;
+  MODEL_T53 = 32;
+  MODEL_T53C = 33;
+  MODEL_T53W = 34;
+  MODEL_T54 = 35;
+  MODEL_T54W = 36;
+  MODEL_T57 = 37;
+  MODEL_T57W = 38;
 }
 
 // The kind of screen a model has, which its user interface is drawn for.
@@ -50,8 +57,10 @@ enum Skin {
   // 208x104.
   SKIN_SMALL_GRAY = 1;
   // D70: 320x160, four gray levels, and the 113x357 side display.
+  // T53, T53W: 360x160.
   SKIN_LARGE_GRAY = 2;
-  // D60, D62, D65, VVX 450: 480x272 color.  VVX 600: the same, touched.
+  // D60, D62, D65, VVX 450, T54, T54W: 480x272 color.  VVX 600: the same,
+  // touched.  T53C: 480x320 color.  T57, T57W: 800x480 color, touched.
   SKIN_COLOR = 3;
   // D80: 800x1280 color, upright, with a touchscreen.
   SKIN_TOUCH = 4;

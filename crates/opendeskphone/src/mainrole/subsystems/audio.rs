@@ -1597,6 +1597,9 @@ fn engine_family(model: crate::model::Model, sim: bool) -> opendeskphone_vpm::Fa
         // at 16 kHz.
         crate::model::Family::EdgeB if sim => opendeskphone_vpm::Family::New,
         crate::model::Family::EdgeB => opendeskphone_vpm::Family::Old,
+        // The T5x has no DSP either, and its codec runs at 16 kHz.
+        crate::model::Family::T5x if sim => opendeskphone_vpm::Family::New,
+        crate::model::Family::T5x => opendeskphone_vpm::Family::Old,
         crate::model::Family::Vvx if sim => opendeskphone_vpm::Family::New,
         crate::model::Family::Vvx => opendeskphone_vpm::Family::Polycom,
     }
@@ -1611,7 +1614,7 @@ pub async fn start(ctx: &Context, hal: Option<SharedHal>, opus_image: bool) -> A
     let without_dsp = !ctx.sim
         && matches!(
             ctx.model.family(),
-            crate::model::Family::Touch | crate::model::Family::EdgeB
+            crate::model::Family::Touch | crate::model::Family::EdgeB | crate::model::Family::T5x
         );
     let service = AudioService::new(ctx.store.clone(), family);
     let voice = model.vvx_voice().filter(|_| !ctx.sim);

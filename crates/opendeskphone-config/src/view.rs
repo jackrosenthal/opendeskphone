@@ -643,7 +643,11 @@ impl Config {
             layers,
             generation,
             model,
-            g729_authorized: g729_authorized || model.family() == opendeskphone_state::Family::Vvx,
+            g729_authorized: g729_authorized
+                || matches!(
+                    model.family(),
+                    opendeskphone_state::Family::Vvx | opendeskphone_state::Family::T5x
+                ),
         }
     }
 

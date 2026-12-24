@@ -59,6 +59,15 @@ pub fn defaults(model: Model) -> Config {
         Model::Vvx250 | Model::Vvx350 | Model::Vvx450 | Model::Vvx500 | Model::Vvx600 => {
             include_bytes!(concat!(env!("OUT_DIR"), "/defaults-Vvx.pb"))
         }
+        Model::T53
+        | Model::T53C
+        | Model::T53W
+        | Model::T54
+        | Model::T54W
+        | Model::T57
+        | Model::T57W => {
+            include_bytes!(concat!(env!("OUT_DIR"), "/defaults-T5x.pb"))
+        }
         Model::Ht502 | Model::Ht503 | Model::Gxw4004 | Model::Gxw4008 => return common(),
     };
     let mut config = common();

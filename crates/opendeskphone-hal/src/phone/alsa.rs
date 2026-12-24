@@ -803,6 +803,7 @@ impl AlsaAudio {
             card: find_card(match model.family() {
                 opendeskphone_state::Family::EdgeB => "Poly Edge B",
                 opendeskphone_state::Family::Vvx => "Polycom VVX",
+                opendeskphone_state::Family::T5x => "Yealink T5x",
                 _ => "Digium Phone",
             })?,
             rate: model.audio_rate(),

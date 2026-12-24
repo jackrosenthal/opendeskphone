@@ -78,17 +78,23 @@ pub struct ActivityLamps {
 impl ActivityLamps {
     /// The values of the model's stock base configuration.
     pub fn for_model(model: Model) -> Self {
-        if model.family() == Family::EdgeB {
-            return ActivityLamps {
+        match model.family() {
+            Family::EdgeB => ActivityLamps {
                 new_vm: LampState::solid(LampColor::Red),
                 ringing: None,
                 active: None,
-            };
-        }
-        ActivityLamps {
-            new_vm: LampState::blinking(LampColor::Red, Blink::Slow),
-            ringing: Some(LampState::blinking(LampColor::Green, Blink::Fast)),
-            active: Some(LampState::solid(LampColor::Green)),
+            },
+            // The lamp is red alone.
+            Family::T5x => ActivityLamps {
+                new_vm: LampState::blinking(LampColor::Red, Blink::Slow),
+                ringing: Some(LampState::blinking(LampColor::Red, Blink::Fast)),
+                active: None,
+            },
+            _ => ActivityLamps {
+                new_vm: LampState::blinking(LampColor::Red, Blink::Slow),
+                ringing: Some(LampState::blinking(LampColor::Green, Blink::Fast)),
+                active: Some(LampState::solid(LampColor::Green)),
+            },
         }
     }
 }

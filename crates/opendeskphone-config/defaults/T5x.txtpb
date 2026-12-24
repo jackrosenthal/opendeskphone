@@ -1,0 +1,8 @@
+# proto: opendeskphone.config.v1.Config
+
+# The message lamp is red alone: blinking fast while a call rings, and left
+# as it is by a call in progress.
+indicators {
+  items { line_state: "ringing" color: LAMP_COLOR_RED pattern: LAMP_PATTERN_FAST }
+  items { line_state: "active" removed: true }
+}

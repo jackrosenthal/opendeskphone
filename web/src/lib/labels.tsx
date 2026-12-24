@@ -59,6 +59,13 @@ const modelNames: Record<number, string> = {
   [Model.VVX450]: "VVX450",
   [Model.VVX500]: "VVX500",
   [Model.VVX600]: "VVX600",
+  [Model.T53]: "T53",
+  [Model.T53C]: "T53C",
+  [Model.T53W]: "T53W",
+  [Model.T54]: "T54",
+  [Model.T54W]: "T54W",
+  [Model.T57]: "T57",
+  [Model.T57W]: "T57W",
 };
 
 /// A model's name ("D60"); empty for none.
@@ -86,11 +93,22 @@ const polycom = new Set([
   Model.VVX600,
 ]);
 
+const yealink = new Set([
+  Model.T53,
+  Model.T53C,
+  Model.T53W,
+  Model.T54,
+  Model.T54W,
+  Model.T57,
+  Model.T57W,
+]);
+
 /// A model's maker and name ("Digium D60"); empty for none.
 export function productName(model: Model | undefined): string {
   const name = modelName(model);
   if (model === undefined || !name) return "";
   if (polycom.has(model)) return `Polycom ${name}`;
+  if (yealink.has(model)) return `Yealink ${name}`;
   return grandstream.has(model) ? `Grandstream ${name}` : `Digium ${name}`;
 }
 

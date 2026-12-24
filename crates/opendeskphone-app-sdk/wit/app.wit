@@ -24,6 +24,9 @@ interface types {
   /// `small-color` is the 320x240 color screen of the VVX 250, 350, 400
   /// series, and 500.  The VVX 450's and 600's 480x272 screens are `color`.
   /// The VVX 500's and 600's screens are touched as well (`metrics.keys`).
+  /// The T54's and T54W's 480x272 screens, the T53C's 480x320 screen, and
+  /// the T57's and T57W's 800x480 touchscreens are `color`.  The T53's and
+  /// T53W's 360x160 screens are `large-gray`.
   enum skin { small-gray, large-gray, color, touch, mono, small-color }
 
   record size { width: u16, height: u16 }
@@ -33,7 +36,7 @@ interface types {
   record metrics {
     skin: skin,
     /// App content area (240x102, 320x140, 480x243, 800x1160, 132x56,
-    /// 320x216, 320x200, or 480x236).
+    /// 320x216, 320x200, 480x236, 360x140, 480x291, or 800x416).
     width: u16,
     height: u16,
     line-height: u16,
@@ -43,12 +46,12 @@ interface types {
     scroll-bar-width: u16,
     color: bool,
     /// The phone has keys: a dial pad, arrows, and keys under the
-    /// display.  A phone without (the `touch` skin, the VVX 500, and the
-    /// VVX 600) is used by touch: no `event.key` comes from an arrow or
-    /// a softkey there, and what an app does with a key it must offer on
-    /// the screen (a list, a softkey, or a widget that takes touches,
-    /// `ui.claim-touch`).  The VVX 500's and 600's dial pads still send
-    /// digits.
+    /// display.  A phone without (the `touch` skin, the VVX 500 and
+    /// 600, and the T57 and T57W) is used by touch: no `event.key` comes
+    /// from an arrow or a softkey there, and what an app does with a key it
+    /// must offer on the screen (a list, a softkey, or a widget that takes
+    /// touches, `ui.claim-touch`).  The dial pads of the VVX 500 and 600 and
+    /// of the T57 and T57W still send digits.
     keys: bool,
     /// The width of the back button, which the phone draws over the
     /// top-left corner of the window where there are no keys, as high
@@ -151,6 +154,7 @@ interface types {
     d40, d45, d50, d60, d62, d65, d70, d80, b10, b20, b30,
     vvx300, vvx310, vvx400, vvx410, vvx301, vvx311, vvx401, vvx411,
     vvx101, vvx150, vvx201, vvx250, vvx350, vvx450, vvx500, vvx600,
+    t53, t53c, t53w, t54, t54w, t57, t57w,
   }
 
   record softkey {

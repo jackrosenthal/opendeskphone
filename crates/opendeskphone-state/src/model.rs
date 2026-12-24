@@ -40,6 +40,13 @@ pub enum Model {
     Vvx450,
     Vvx500,
     Vvx600,
+    T53,
+    T53C,
+    T53W,
+    T54,
+    T54W,
+    T57,
+    T57W,
 }
 
 /// Hardware family.  Old: grayscale, 16 kHz audio.  New: color, 32 kHz audio.
@@ -50,7 +57,8 @@ pub enum Model {
 /// DVF9918, with a 132x64 monochrome screen.  VVX: the Polycom VVX 101,
 /// 150, 201, 250, 300 series, 350, 400 series, 450, 500, and 600 on the
 /// Broadcom BCM11186, whose loader is ODP's `vvx-boot0` and whose identity
-/// is the hardware descriptor (`hwDesc`).
+/// is the hardware descriptor (`hwDesc`).  T5x: the Yealink T5 series on the
+/// Rockchip RK3308, under stock's boot loader.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Family {
     Old,
@@ -59,6 +67,7 @@ pub enum Family {
     Ata,
     EdgeB,
     Vvx,
+    T5x,
 }
 
 /// UI skin class (plan section 10).
@@ -68,11 +77,14 @@ pub enum Skin {
     /// ([`Model::vvx300_series`]): the same skin at 208x104 in 32 gray
     /// levels ([`Model::main_screen`]).
     SmallGray,
-    /// D70: 320x160 plus the 113x357 side display.
+    /// D70: 320x160 plus the 113x357 side display.  The T53 and T53W:
+    /// 360x160, without the side display.
     LargeGray,
     /// D60, D62, D65: 480x272 color.  The VVX 450: the same, in RGB565,
     /// with line keys at both sides of the screen.  The VVX 600: the same
-    /// size, touched ([`Model::touchscreen`]).
+    /// size, touched ([`Model::touchscreen`]).  The T54 and T54W: as the VVX
+    /// 450.  The T53C: 480x320, with line keys at both sides.  The T57 and
+    /// T57W: 800x480, touched.
     Color,
     /// D80: 800x1280 color, upright, with a touchscreen: everything on it
     /// is operated by touching it.
@@ -114,6 +126,9 @@ pub enum Soc {
     Dvf9918,
     /// Broadcom BCM11186, an ARM1176JZF-S: the VVX series'.
     Bcm11186,
+    /// Rockchip RK3308, four Cortex-A35 cores that run in AArch32: the
+    /// Yealink T5 series'.
+    Rk3308,
 }
 
 /// Error from parsing a model name.
@@ -129,7 +144,7 @@ impl core::error::Error for UnknownModel {}
 
 impl Model {
     /// Every model: the phones, then the adapters.
-    pub const ALL: [Model; 31] = [
+    pub const ALL: [Model; 38] = [
         Model::D40,
         Model::D45,
         Model::D50,
@@ -157,14 +172,22 @@ impl Model {
         Model::Vvx450,
         Model::Vvx500,
         Model::Vvx600,
+        Model::T53,
+        Model::T53C,
+        Model::T53W,
+        Model::T54,
+        Model::T54W,
+        Model::T57,
+        Model::T57W,
         Model::Ht502,
         Model::Ht503,
         Model::Gxw4004,
         Model::Gxw4008,
     ];
 
-    /// The phones: the Digium models in numeric order, then the Poly ones.
-    pub const PHONES: [Model; 27] = [
+    /// The phones: the Digium models in numeric order, the Poly ones, then
+    /// the Yealink ones.
+    pub const PHONES: [Model; 34] = [
         Model::D40,
         Model::D45,
         Model::D50,
@@ -192,6 +215,13 @@ impl Model {
         Model::Vvx450,
         Model::Vvx500,
         Model::Vvx600,
+        Model::T53,
+        Model::T53C,
+        Model::T53W,
+        Model::T54,
+        Model::T54W,
+        Model::T57,
+        Model::T57W,
     ];
 
     /// The name as it appears in `digium_board=`, the EFF label, and the
@@ -225,6 +255,13 @@ impl Model {
             Model::Vvx450 => "VVX450",
             Model::Vvx500 => "VVX500",
             Model::Vvx600 => "VVX600",
+            Model::T53 => "T53",
+            Model::T53C => "T53C",
+            Model::T53W => "T53W",
+            Model::T54 => "T54",
+            Model::T54W => "T54W",
+            Model::T57 => "T57",
+            Model::T57W => "T57W",
             Model::Ht502 => "HT502",
             Model::Ht503 => "HT503",
             Model::Gxw4004 => "GXW4004",
@@ -241,13 +278,14 @@ impl Model {
     }
 
     /// Matches a devicetree `compatible` string such as `digium,d60`,
-    /// `poly,edge-b10`, or `poly,vvx400`.
+    /// `poly,edge-b10`, `poly,vvx400`, or `yealink,t54w`.
     pub fn from_compatible(compatible: &str) -> Option<Model> {
         let c = compatible.trim_end_matches('\0');
         let tail = c
             .strip_prefix("digium,")
             .or_else(|| c.strip_prefix("poly,edge-"))
-            .or_else(|| c.strip_prefix("poly,").filter(|t| t.starts_with("vvx")))?;
+            .or_else(|| c.strip_prefix("poly,").filter(|t| t.starts_with("vvx")))
+            .or_else(|| c.strip_prefix("yealink,"))?;
         tail.parse().ok()
     }
 
@@ -290,7 +328,26 @@ impl Model {
             | Model::Vvx450
             | Model::Vvx500
             | Model::Vvx600 => Family::Vvx,
+            Model::T53
+            | Model::T53C
+            | Model::T53W
+            | Model::T54
+            | Model::T54W
+            | Model::T57
+            | Model::T57W => Family::T5x,
         }
+    }
+
+    /// The T53 and T53W: a 360x160 UC1638C gray panel.  The T53C's is a color
+    /// panel.
+    pub const fn t53_gray(self) -> bool {
+        matches!(self, Model::T53 | Model::T53W)
+    }
+
+    /// The T57 and T57W: an 800x480 touchscreen, and no arrow, OK, X, line,
+    /// or softkeys.
+    pub const fn t57_series(self) -> bool {
+        matches!(self, Model::T57 | Model::T57W)
     }
 
     /// The VVX 300 series: the VVX 300, 301, 310, and 311, with a 208x104
@@ -326,7 +383,7 @@ impl Model {
         match self {
             Model::D40 | Model::D45 | Model::D50 => Some(Skin::SmallGray),
             Model::Vvx300 | Model::Vvx301 | Model::Vvx310 | Model::Vvx311 => Some(Skin::SmallGray),
-            Model::D70 => Some(Skin::LargeGray),
+            Model::D70 | Model::T53 | Model::T53W => Some(Skin::LargeGray),
             Model::D60 | Model::D62 | Model::D65 => Some(Skin::Color),
             Model::D80 => Some(Skin::Touch),
             Model::B10 | Model::B20 | Model::B30 => Some(Skin::Mono),
@@ -334,6 +391,7 @@ impl Model {
             Model::Vvx400 | Model::Vvx401 | Model::Vvx410 | Model::Vvx411 => Some(Skin::SmallColor),
             Model::Vvx250 | Model::Vvx350 | Model::Vvx500 => Some(Skin::SmallColor),
             Model::Vvx450 | Model::Vvx600 => Some(Skin::Color),
+            Model::T53C | Model::T54 | Model::T54W | Model::T57 | Model::T57W => Some(Skin::Color),
             Model::Ht502 | Model::Ht503 | Model::Gxw4004 | Model::Gxw4008 => None,
         }
     }
@@ -371,6 +429,13 @@ impl Model {
             | Model::Vvx450
             | Model::Vvx500
             | Model::Vvx600 => Soc::Bcm11186,
+            Model::T53
+            | Model::T53C
+            | Model::T53W
+            | Model::T54
+            | Model::T54W
+            | Model::T57
+            | Model::T57W => Soc::Rk3308,
             Model::Ht502 | Model::Ht503 | Model::Gxw4004 | Model::Gxw4008 => Soc::Adm5120,
         }
     }
@@ -391,16 +456,26 @@ impl Model {
     }
 
     /// The screen is a touchscreen, which the UI is used through: the D80,
-    /// and the VVX 500 and 600, whose only keys are the dial pad, the volume
-    /// keys, Home, and the audio keys.
+    /// the VVX 500 and 600, whose only keys are the dial pad, the volume
+    /// keys, Home, and the audio keys, and the T57 and T57W, which have
+    /// Hold, Transfer, Redial, and Messages keys instead of Home.
     pub const fn touchscreen(self) -> bool {
-        self.is_touch() || matches!(self, Model::Vvx500 | Model::Vvx600)
+        self.is_touch() || self.t57_series() || matches!(self, Model::Vvx500 | Model::Vvx600)
     }
 
     /// Main display size; 0 by 0 without a screen.
     pub const fn main_screen(self) -> Size {
         if self.vvx300_series() {
             return Size::new(208, 104);
+        }
+        if self.t53_gray() {
+            return Size::new(360, 160);
+        }
+        if matches!(self, Model::T53C) {
+            return Size::new(480, 320);
+        }
+        if self.t57_series() {
+            return Size::new(800, 480);
         }
         match self.skin() {
             Some(Skin::SmallGray) => Size::new(240, 120),
@@ -429,6 +504,7 @@ impl Model {
             _ if self.vvx300_series() => return 16,
             Model::Vvx500 => return 40,
             Model::Vvx600 => return 36,
+            _ if self.t57_series() => return 64,
             _ => {}
         }
         match self.skin() {
@@ -449,8 +525,9 @@ impl Model {
     }
 
     /// Number of line keys beside the screen.  The D80, the VVX 500 and
-    /// 600, and the adapters have none.  The VVX 400 series and the VVX 450
-    /// have six on each side of the screen, and the VVX 250 and 350 have
+    /// 600, the T57 and T57W, and the adapters have none.  The VVX 400 series
+    /// and the VVX 450 have six on each side of the screen, the T54 and T54W
+    /// five, and the T53, T53C, and T53W four.  The VVX 250 and 350 have
     /// theirs left of the screen.
     pub const fn line_keys(self) -> u8 {
         match self {
@@ -463,26 +540,29 @@ impl Model {
             Model::Vvx250 => 4,
             Model::Vvx350 => 6,
             Model::Vvx450 => 12,
-            Model::D80 | Model::Vvx500 | Model::Vvx600 => 0,
+            Model::T53 | Model::T53C | Model::T53W => 8,
+            Model::T54 | Model::T54W => 10,
+            Model::D80 | Model::Vvx500 | Model::Vvx600 | Model::T57 | Model::T57W => 0,
             Model::Ht502 | Model::Ht503 | Model::Gxw4004 | Model::Gxw4008 => 0,
         }
     }
 
     /// Number of lines the screen shows: one beside each line key, and on
-    /// the D80, the VVX 500, and the VVX 600, which have no line keys, the
-    /// lines drawn on the screen (touching one does what the line key of a
-    /// model that has it does: [`crate::Key::Line`]).  The call core's key table
-    /// ([`crate::Keys::line_keys`]) has this many positions.  On an
-    /// adapter: its FXS ports.
+    /// the D80, the VVX 500 and 600, and the T57 and T57W, which have no line
+    /// keys, the lines drawn on the screen (touching one does what the line
+    /// key of a model that has it does: [`crate::Key::Line`]).  The call
+    /// core's key table ([`crate::Keys::line_keys`]) has this many positions.
+    /// On an adapter: its FXS ports.
     ///
     /// The D80's number is a choice, not a fact of the hardware, and is to
     /// be settled with the hardware.  The Edge B's line keys page through
     /// eight lines ([`Model::line_pages`]).  The VVX 500 and 600 have
-    /// stock's first page of lines, four.
+    /// stock's first page of lines, four, and the T57 and T57W have ten.
     pub const fn lines(self) -> u8 {
         match self {
             Model::D80 => 6,
             Model::Vvx500 | Model::Vvx600 => 4,
+            Model::T57 | Model::T57W => 10,
             Model::B10 | Model::B20 | Model::B30 => 8,
             Model::Ht502 => 2,
             Model::Ht503 => 1,
@@ -556,6 +636,8 @@ impl Model {
             Model::Vvx250 => 4,
             Model::Vvx350 => 6,
             Model::Vvx450 => 12,
+            Model::T53 | Model::T53C | Model::T53W => 8,
+            Model::T54 | Model::T54W => 10,
             // The D6x table lists six; a D60 has fewer fitted.
             Model::D60 | Model::D62 | Model::D65 => 6,
             // The D80 has no line keys, so no line lamps.  Its lamps are a
@@ -563,7 +645,7 @@ impl Model {
             // whose functions are not yet known.
             Model::D80 => 0,
             // Drawn on the screen.
-            Model::Vvx500 | Model::Vvx600 => 0,
+            Model::Vvx500 | Model::Vvx600 | Model::T57 | Model::T57W => 0,
             Model::Ht502 | Model::Ht503 | Model::Gxw4004 | Model::Gxw4008 => 0,
         }
     }
@@ -574,14 +656,21 @@ impl Model {
     }
 
     /// Hold and Transfer keys: on every model with keys but the VVX 101,
-    /// 201, 500, and 600, which hold and transfer on softkeys.
+    /// 201, 500, and 600, and the T53, T53C, and T53W, which hold and
+    /// transfer on softkeys.
     pub const fn has_hold_keys(self) -> bool {
         matches!(
             self.skin(),
             Some(Skin::SmallGray | Skin::LargeGray | Skin::Color | Skin::Mono | Skin::SmallColor)
         ) && !matches!(
             self,
-            Model::Vvx101 | Model::Vvx201 | Model::Vvx500 | Model::Vvx600
+            Model::Vvx101
+                | Model::Vvx201
+                | Model::Vvx500
+                | Model::Vvx600
+                | Model::T53
+                | Model::T53C
+                | Model::T53W
         )
     }
 
@@ -593,51 +682,69 @@ impl Model {
     /// Edge B's, and the VVX 150's, 250's, 350's, and 450's.  The rest of
     /// the VVX series has none, nor does any VVX have a Redial, Conference,
     /// or Info key: Back on a softkey is the way out wherever the X key
-    /// would be.
+    /// would be.  The T57 and T57W have none, and are touched instead.
     pub const fn has_cancel_key(self) -> bool {
         matches!(self, Model::Vvx150)
             || self.vvx_x50()
-            || !matches!(self.family(), Family::Vvx | Family::Touch | Family::Ata)
+            || !(self.t57_series()
+                || matches!(self.family(), Family::Vvx | Family::Touch | Family::Ata))
     }
 
     pub const fn gigabit(self) -> bool {
         // The D80: its switch is a gigabit one (an RTL8363NB), and it
         // links at 1000/Full on its LAN port, under stock 1_12_13 and
         // under a mainline kernel.
-        matches!(
-            self,
-            Model::D45
-                | Model::D70
-                | Model::D62
-                | Model::D65
-                | Model::D80
-                | Model::B30
-                | Model::Vvx310
-                | Model::Vvx311
-                | Model::Vvx410
-                | Model::Vvx411
-                | Model::Vvx250
-                | Model::Vvx350
-                | Model::Vvx450
-                | Model::Vvx500
-                | Model::Vvx600
-        )
+        matches!(self.family(), Family::T5x)
+            || matches!(
+                self,
+                Model::D45
+                    | Model::D70
+                    | Model::D62
+                    | Model::D65
+                    | Model::D80
+                    | Model::B30
+                    | Model::Vvx310
+                    | Model::Vvx311
+                    | Model::Vvx410
+                    | Model::Vvx411
+                    | Model::Vvx250
+                    | Model::Vvx350
+                    | Model::Vvx450
+                    | Model::Vvx500
+                    | Model::Vvx600
+            )
     }
 
+    /// Built-in Bluetooth.
     pub const fn bluetooth(self) -> bool {
         // The D80: an AP6212 Wi-Fi and Bluetooth module is on its board
         // (HCI on UART4), and on the hardware a scan with it finds
         // devices.  The VVX 600: a TI controller on UART B.
-        matches!(self, Model::D65 | Model::D80 | Model::Vvx600)
+        matches!(
+            self,
+            Model::D65 | Model::D80 | Model::Vvx600 | Model::T53W | Model::T54W | Model::T57W
+        )
     }
 
-    /// Wi-Fi through the kernel's driver: the D80's, built in, and on the
-    /// VVX 250, 350, 401, 411, 450, 500, and 600, an RTL8821AU adapter on a
-    /// USB port.
+    /// Takes a USB Bluetooth dongle, Yealink's BT40 to BT42.
+    pub const fn bluetooth_dongle(self) -> bool {
+        matches!(self.family(), Family::T5x) && !self.bluetooth()
+    }
+
+    /// Can have Bluetooth: built in, or through a dongle.
+    pub const fn any_bluetooth(self) -> bool {
+        self.bluetooth() || self.bluetooth_dongle()
+    }
+
+    /// Wi-Fi through the kernel's driver: the D80's, T53W's, T54W's, and
+    /// T57W's, built in, on the VVX 250, 350, 401, 411, 450, 500, and 600,
+    /// an RTL8821AU adapter on a USB port, and on the rest of the T5x
+    /// series, Yealink's WF40 or WF50 dongle.
     pub const fn wifi(self) -> bool {
         // The D80: an AP6212.  The D65's BCM43341 is out of reach: the
         // BCM11188 has no working SDIO controller.
         self.vvx_x50()
+            || matches!(self.family(), Family::T5x)
             || matches!(
                 self,
                 Model::D80 | Model::Vvx401 | Model::Vvx411 | Model::Vvx500 | Model::Vvx600
@@ -684,6 +791,7 @@ impl Model {
             Family::Ata => 8_000,
             // The DVF9918's voice DAIs run at 16 kHz.
             Family::EdgeB => 16_000,
+            Family::T5x => 16_000,
             Family::Vvx => match self.vvx_voice() {
                 Some(v) => v.rate,
                 None => 16_000,
@@ -726,6 +834,7 @@ impl Model {
             Family::EdgeB => 255,
             // Stock's levels, the same on every model.
             Family::Vvx => 32,
+            Family::T5x => 10,
         }
     }
 
@@ -750,6 +859,13 @@ impl Model {
             // U-Boot reports `DRAM: 1 GB`.
             Model::D80 => 1024,
             Model::B10 | Model::B20 | Model::B30 => 64,
+            Model::T53
+            | Model::T53C
+            | Model::T53W
+            | Model::T54
+            | Model::T54W
+            | Model::T57
+            | Model::T57W => 64,
             Model::Ht502 | Model::Ht503 | Model::Gxw4004 | Model::Gxw4008 => 16,
         }
     }
@@ -800,6 +916,7 @@ mod tests {
         assert_eq!(Model::from_compatible("poly,b30"), None);
         assert_eq!(Model::from_compatible("poly,vvx410"), Some(Model::Vvx410));
         assert_eq!(Model::from_compatible("poly,vvx-phone-audio"), None);
+        assert_eq!(Model::from_compatible("yealink,t54w"), Some(Model::T54W));
     }
 
     #[test]
@@ -834,6 +951,8 @@ mod tests {
         assert_eq!(Model::Vvx300.app_content_area(), Size::new(208, 88));
         assert_eq!(Model::Vvx400.app_content_area(), Size::new(320, 216));
         assert_eq!(Model::Vvx400.lines_per_page(), 12);
+        assert_eq!(Model::T53W.app_content_area(), Size::new(360, 140));
+        assert_eq!(Model::T57W.app_content_area(), Size::new(800, 416));
         for m in Model::ALL {
             assert_eq!(m.name().parse::<Model>().unwrap(), m);
         }

@@ -243,6 +243,17 @@ const fn backlight_table(model: Model, screen: Screen) -> [u8; 11] {
             | Model::Vvx600,
             _,
         ) => [0, 3, 6, 10, 13, 16, 19, 22, 26, 29, 32],
+        // The drivers' ten levels are stock's.
+        (
+            Model::T53
+            | Model::T53C
+            | Model::T53W
+            | Model::T54
+            | Model::T54W
+            | Model::T57
+            | Model::T57W,
+            _,
+        ) => [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
         // No backlight.
         (Model::Ht502 | Model::Ht503 | Model::Gxw4004 | Model::Gxw4008, _) => [0; 11],
     }
@@ -283,8 +294,7 @@ pub const fn contrast_max(model: Model) -> u8 {
 
 /// Backlight brightness and (gray panels) contrast.
 pub trait Backlight: Send {
-    /// Highest brightness level (32 color, 31 gray, 248 on the D80); 0 is
-    /// off.
+    /// Highest brightness level ([`Model::backlight_max`]); 0 is off.
     fn max_brightness(&self, screen: Screen) -> u8;
     fn brightness(&self, screen: Screen) -> Result<u8>;
     /// Sets the level.  It lights the backlight only while the panel is on

@@ -134,10 +134,11 @@ pub trait Mixer: Send {
 }
 
 /// Name of the ALSA card that carries Bluetooth headset audio: the D65's,
-/// or the VVX 600's.
+/// the VVX 600's, or the T5x series'.
 pub const fn bluetooth_card(model: Model) -> &'static str {
     match model.family() {
         opendeskphone_state::Family::Vvx => "VVX Bluetooth",
+        opendeskphone_state::Family::T5x => "Yealink T5x Bluetooth",
         _ => "Digium Bluetooth",
     }
 }

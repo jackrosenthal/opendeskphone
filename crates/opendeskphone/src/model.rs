@@ -37,13 +37,20 @@ pub enum Model {
     Vvx450,
     Vvx500,
     Vvx600,
+    T53,
+    T53C,
+    T53W,
+    T54,
+    T54W,
+    T57,
+    T57W,
 }
 
 /// Old family: grayscale, 16 kHz audio.  New family: color, 32 kHz audio.
 /// Touch: the D80, color, 16 kHz audio, on an i.MX 6DualLite.  Edge B: the
 /// Poly Edge B series, monochrome, on a DVF9918.  VVX: the Polycom VVX 101,
 /// 150, 201, 250, 300 series, 350, 400 series, 450, 500, and 600, on a
-/// BCM11186.
+/// BCM11186.  T5x: the Yealink T5 series, on an RK3308.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Family {
     Old,
@@ -51,10 +58,11 @@ pub enum Family {
     Touch,
     EdgeB,
     Vvx,
+    T5x,
 }
 
 impl Model {
-    pub const ALL: [Model; 27] = [
+    pub const ALL: [Model; 34] = [
         Model::D40,
         Model::D45,
         Model::D50,
@@ -82,6 +90,13 @@ impl Model {
         Model::Vvx450,
         Model::Vvx500,
         Model::Vvx600,
+        Model::T53,
+        Model::T53C,
+        Model::T53W,
+        Model::T54,
+        Model::T54W,
+        Model::T57,
+        Model::T57W,
     ];
 
     pub fn family(self) -> Family {
@@ -106,6 +121,13 @@ impl Model {
             | Model::Vvx450
             | Model::Vvx500
             | Model::Vvx600 => Family::Vvx,
+            Model::T53
+            | Model::T53C
+            | Model::T53W
+            | Model::T54
+            | Model::T54W
+            | Model::T57
+            | Model::T57W => Family::T5x,
         }
     }
 
@@ -139,6 +161,13 @@ impl Model {
             Model::Vvx450 => "VVX450",
             Model::Vvx500 => "VVX500",
             Model::Vvx600 => "VVX600",
+            Model::T53 => "T53",
+            Model::T53C => "T53C",
+            Model::T53W => "T53W",
+            Model::T54 => "T54",
+            Model::T54W => "T54W",
+            Model::T57 => "T57",
+            Model::T57W => "T57W",
         }
     }
 }
@@ -191,6 +220,13 @@ impl From<Model> for opendeskphone_state::Model {
             Model::Vvx450 => S::Vvx450,
             Model::Vvx500 => S::Vvx500,
             Model::Vvx600 => S::Vvx600,
+            Model::T53 => S::T53,
+            Model::T53C => S::T53C,
+            Model::T53W => S::T53W,
+            Model::T54 => S::T54,
+            Model::T54W => S::T54W,
+            Model::T57 => S::T57,
+            Model::T57W => S::T57W,
         }
     }
 }
@@ -204,7 +240,7 @@ pub fn model_from_cmdline(cmdline: &str) -> Option<Model> {
 }
 
 /// Model from a devicetree `compatible` property (NUL-separated strings such
-/// as `digium,d60`, `poly,edge-b10`, or `poly,vvx400`).
+/// as `digium,d60`, `poly,edge-b10`, `poly,vvx400`, or `yealink,t54w`).
 pub fn model_from_compatible(compatible: &[u8]) -> Option<Model> {
     compatible
         .split(|b| *b == 0)
@@ -213,6 +249,7 @@ pub fn model_from_compatible(compatible: &[u8]) -> Option<Model> {
             s.strip_prefix("digium,")
                 .or_else(|| s.strip_prefix("poly,edge-"))
                 .or_else(|| s.strip_prefix("poly,").filter(|t| t.starts_with("vvx")))
+                .or_else(|| s.strip_prefix("yealink,"))
         })
         .and_then(|v| v.parse().ok())
 }
@@ -282,6 +319,8 @@ mod tests {
         assert_eq!(model_from_compatible(b"brcm,bcm11107\0"), None);
         let c = b"poly,edge-b20\0dspg,dvf9918\0dspg,dvf99\0";
         assert_eq!(model_from_compatible(c), Some(Model::B20));
+        let c = b"yealink,t54w\0rockchip,rk3308\0";
+        assert_eq!(model_from_compatible(c), Some(Model::T54W));
     }
 
     #[test]
