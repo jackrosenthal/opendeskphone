@@ -13,7 +13,8 @@
 //! `start-stop-daemon` starts the program although `/bin/sh` already runs.
 
 use std::fmt;
-use std::net::SocketAddr;
+use std::net::{SocketAddr, SocketAddrV4};
+use std::str::FromStr;
 
 use crate::protocol::{NO_TOOL, TOOL};
 
@@ -21,6 +22,40 @@ use crate::protocol::{NO_TOOL, TOOL};
 pub const DIR: &str = "/tmp/odp-edge-b-migrate";
 /// Followed by the program's exit status.
 pub const EXITED: &str = "exited-";
+
+/// The firmware package that the recovery program fetches from the
+/// installer's TFTP server: `<server>:<port>/<size>/<SHA-256>`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Package {
+    pub server: SocketAddrV4,
+    pub size: u32,
+    pub sha256: [u8; 32],
+}
+
+impl fmt::Display for Package {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let sha256 = hex::encode(self.sha256);
+        write!(f, "{}/{}/{sha256}", self.server, self.size)
+    }
+}
+
+impl FromStr for Package {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Self, String> {
+        let parse = || {
+            let mut words = text.split('/');
+            let mut package = Package {
+                server: words.next()?.parse().ok()?,
+                size: words.next()?.parse().ok()?,
+                sha256: [0; 32],
+            };
+            hex::decode_to_slice(words.next()?, &mut package.sha256).ok()?;
+            words.next().is_none().then_some(package)
+        };
+        parse().ok_or_else(|| format!("not a package: {text:?}"))
+    }
+}
 
 /// What the program migrates with: its arguments.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,6 +70,9 @@ pub struct Migrate {
     pub force: bool,
     /// The run after the flip's phase 1 wrote the loader's front copy.
     pub after_spare: bool,
+    /// Without a package, the recovery program waits for a server at the
+    /// recovery's usual address.
+    pub package: Option<Package>,
 }
 
 impl Migrate {
@@ -54,6 +92,9 @@ impl Migrate {
         }
         if self.after_spare {
             args.push("--after-spare".into());
+        }
+        if let Some(package) = &self.package {
+            args.extend(["--package".into(), package.to_string()]);
         }
         args
     }
@@ -126,6 +167,7 @@ mod tests {
             recovery_sha256: [2; 32],
             force: false,
             after_spare: false,
+            package: None,
         };
         let p = |dir, migrate| Payload {
             tftp: "192.0.2.1:6969".parse().unwrap(),

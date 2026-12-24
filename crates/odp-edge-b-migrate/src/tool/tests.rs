@@ -3,9 +3,11 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::{self, Read};
+use std::net::{Ipv4Addr, SocketAddrV4};
 
 use clap::Parser;
 use crc::{CRC_32_ISO_HDLC, Crc};
+use odp_edge_b_boot::download::{self, Download};
 use odp_edge_b_boot::image::uimage::{self, Header};
 use odp_edge_b_boot::layout::{BLOCK, BOOTENV, KERNEL_A, PAGE, RECOVERY};
 use odp_edge_b_boot::scan::{self, Page, Snapshot, State};
@@ -13,7 +15,7 @@ use odp_edge_b_boot::store::Record;
 use odp_edge_b_boot::{mtd0, policy, store};
 use odp_edge_b_migrate::flip::sim::{Ended, Machine};
 use odp_edge_b_migrate::protocol::{LOADER, RECOVERY as RECOVERY_IMAGE, Status, Step};
-use odp_edge_b_migrate::script::Migrate;
+use odp_edge_b_migrate::script::{Migrate, Package};
 use opendeskphone_hal::memnand::MemNand;
 use opendeskphone_hal::{Mtd, MtdFlash, MtdPartition};
 use opendeskphone_state::Model;
@@ -22,7 +24,7 @@ use sha2::{Digest, Sha256};
 use crate::steps::{Args, Failure, migrate};
 use crate::system::{Installer, System};
 use crate::window::Window;
-use crate::{Cli, stock};
+use crate::{Cli, route, stock};
 
 /// A layout of the stock shape: block 0 first, the manufacturing data
 /// where Open Desk Phone's `factory` lies, and swap reaching from before
@@ -43,6 +45,12 @@ const BOOTCMD: &str = "run chk_parts; run linux_boot";
 fn sha256(data: &[u8]) -> [u8; 32] {
     Sha256::digest(data).into()
 }
+
+const PACKAGE: Package = Package {
+    server: SocketAddrV4::new(Ipv4Addr::new(192, 0, 2, 1), 41234),
+    size: 42_715_136,
+    sha256: [7; 32],
+};
 
 struct Phone {
     nand: MemNand,
@@ -251,6 +259,10 @@ impl System for Phone {
         }
     }
 
+    fn address(&mut self, _server: Ipv4Addr) -> io::Result<Ipv4Addr> {
+        Ok(Ipv4Addr::new(10, 0, 4, 17))
+    }
+
     fn reboot(&mut self) -> io::Result<()> {
         self.rebooted = true;
         Ok(())
@@ -327,13 +339,14 @@ impl Bench {
     fn new() -> Bench {
         let phone = Phone::new();
         let loader = mtd0::sample::loader(0x5123, 1);
-        let recovery = image(3 << 20, uimage::TYPE_KERNEL, 0xcc00_0040);
+        let recovery = image(1 << 20, uimage::TYPE_KERNEL, 0xcc00_0040);
         let args = Args {
             model: Model::B10,
             loader_sha256: sha256(&loader),
             recovery_sha256: sha256(&recovery),
             force: false,
             after_spare: false,
+            package: None,
         };
         let visit = Visit {
             files: [(LOADER, loader), (RECOVERY_IMAGE, recovery)].into(),
@@ -455,10 +468,12 @@ fn migrates_a_phone() {
     );
 
     let recovery = b.visit.files[RECOVERY_IMAGE].clone();
-    let mut part = window(&mut b.phone, &RECOVERY);
-    let mut back = vec![0; recovery.len()];
-    opendeskphone_hal::read_skip_bad(&mut part, 0, &mut back).unwrap();
-    assert!(back == recovery);
+    for half in [RECOVERY, RECOVERY.second_half()] {
+        let mut part = window(&mut b.phone, &half);
+        let mut back = vec![0; recovery.len()];
+        opendeskphone_hal::read_skip_bad(&mut part, 0, &mut back).unwrap();
+        assert!(back == recovery);
+    }
 
     let mut part = window(&mut b.phone, &BOOTENV);
     let env = store::load(&mut MtdFlash(&mut part)).env.unwrap();
@@ -798,7 +813,7 @@ fn refuses_before_any_change() {
             b.phone.files.insert("/proc/cmdline".into(), cmdline.into());
         }),
         ("edge-b-boot0 arrived", |b| b.args.loader_sha256[0] ^= 1),
-        ("the recovery system arrived", |b| {
+        ("the recovery program arrived", |b| {
             b.args.recovery_sha256[0] ^= 1
         }),
         ("block 0 is marked bad", |b| {
@@ -855,6 +870,45 @@ fn force_goes_past_the_model_checks() {
         b.run().unwrap();
         assert_eq!(b.steps_started(), Step::SPARE_RUN);
     }
+}
+
+#[test]
+fn force_does_not_go_past_a_model_that_the_recovery_would_refuse() {
+    let mut b = Bench::new();
+    b.args.model = Model::B20;
+    b.args.force = true;
+    b.args.package = Some(PACKAGE);
+    let why = b.refused(Step::Check);
+    assert!(why.contains("the phone is a B10"), "{why}");
+}
+
+#[test]
+fn the_flip_run_leaves_the_package_to_the_recovery() {
+    let mut b = Bench::new();
+    b.spare();
+    b.args.package = Some(PACKAGE);
+    b.phone.files.insert(
+        route::ROUTES.into(),
+        "Iface Destination Gateway Flags RefCnt Use Metric Mask\n\
+         eth0 0004000A 00000000 0001 0 0 0 00FFFFFF\n\
+         eth0 00000000 0104000A 0003 0 0 0 00000000\n"
+            .into(),
+    );
+    b.run().unwrap();
+    let mut part = window(&mut b.phone, &BOOTENV);
+    let env = store::load(&mut MtdFlash(&mut part)).env.unwrap();
+    let download = Download::parse(env.get(download::VARIABLE).unwrap()).unwrap();
+    assert_eq!(download.phone, Ipv4Addr::new(10, 0, 4, 17));
+    assert_eq!(download.prefix_len, 24);
+    assert_eq!(download.gateway, Some(Ipv4Addr::new(10, 0, 4, 1)));
+    assert_eq!(
+        (download.server, download.size, download.sha256),
+        (PACKAGE.server, PACKAGE.size, PACKAGE.sha256)
+    );
+    assert_eq!(
+        policy::decide(Some(&env), |_| true).target,
+        odp_edge_b_boot::Target::Recovery
+    );
 }
 
 #[test]
@@ -949,6 +1003,7 @@ fn the_script_gives_arguments_the_program_takes() {
         recovery_sha256: [2; 32],
         force: true,
         after_spare: true,
+        package: Some(PACKAGE),
     };
     let cli =
         Cli::try_parse_from(std::iter::once("odp-edge-b-migrate".into()).chain(migrate.args()))
@@ -959,6 +1014,7 @@ fn the_script_gives_arguments_the_program_takes() {
     assert_eq!(cli.recovery_sha256, [2; 32]);
     assert!(cli.force);
     assert!(cli.after_spare);
+    assert_eq!(cli.package, Some(PACKAGE));
     assert!(
         Cli::try_parse_from(["odp-edge-b-migrate", "--installer", "x", "--model", "D60"]).is_err()
     );

@@ -22,7 +22,7 @@ Hold Ctrl-C while the phone powers up: two Ctrl-C bytes in a row within 250 ms o
 
 The recovery program (`boot/edge-b-recovery`) installs a firmware package, or returns the phone to stock, from a file on a TFTP server, without Linux.  `nix build .#recovery-edge-b` builds `edge-b-recovery.uimage`, which the loader starts from the `recovery` partition as a kernel.  The partition holds two copies, one at the start and one at the middle, and the loader starts the first copy whose CRCs match.
 
-Hold the speakerphone key while the phone powers up.  The B3 LED blinks while the key stays held, and after 3 s, the loader starts the recovery program.  The program:
+Hold the speakerphone key while the phone powers up.  The B3 LED blinks while the key stays held, and after 3 s, the loader starts the recovery program.  For the steps on the computer, see [Recovery](../recovery.md).  The program:
 
 1. Shows each step on the display.
 2. Fetches `<model>.zip`, e.g., `B10.zip`, or when the server lacks that file, `<model>.ld`, from the TFTP server at 192.168.0.23.  The phone is 192.168.0.100/16.
@@ -30,7 +30,7 @@ Hold the speakerphone key while the phone powers up.  The B3 LED blinks while th
 4. Writes the kernel and the root file system into the slot that is not confirmed, reads both back, and sets the slot on trial.  The settings stay.
 5. Restarts the phone.
 
-`<model>.ld` is Poly's stock firmware file under another name.  For that file, the program returns the phone to stock in place of steps 3 and 4.
+`<model>.ld` is Poly's stock firmware file under another name.  For that file, the program [returns the phone to stock](firmware-updates.mdx#returning-an-edge-b-to-stock) in place of steps 3 and 4.
 
 The program works without the display.  A failure of the Ethernet switch shows on the display.
 

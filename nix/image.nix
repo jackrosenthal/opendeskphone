@@ -27,7 +27,6 @@
   kernel,
   kernelD80,
   kernelEdgeB,
-  kernelEdgeBRecovery, # kernelEdgeB with the recovery in its initramfs
   kernelVvx,
   kernelVvxRecovery, # kernelVvx with the recovery in its initramfs
   kernelT5x,
@@ -37,6 +36,7 @@
   opendeskphone-vvx,
   odp-edge-b-migrate,
   edgeBLoader, # edge-b-boot0
+  edgeBRecovery, # edge-b-recovery
   odp-vvx-migrate,
   vvxLoaders, # vvx-boot0, by model
   odp-t5x-install,
@@ -431,9 +431,9 @@ let
   # `kernel_a` or `kernel_b`, and the kernel mounts the root file system
   # from the UBI volume `rootfs_a` or `rootfs_b` through ubiblock.  Each
   # model's Open Desk Phone OTA package installs both into the slot that is
-  # not running, its recovery image into `recovery`, and the loader.  The
+  # not running, the recovery program into `recovery`, and the loader.  The
   # package also carries the program that moves a phone from its stock
-  # firmware to the loader and the recovery system, which the installer runs
+  # firmware to the loader and the recovery program, which the installer runs
   # on the phone.
   edgeB = rec {
     models = {
@@ -452,6 +452,8 @@ let
       elfFlags = "05000200";
       firmware = ''
         install -D -m 0644 ${dvf99CssFirmware}/dvf99-css.elf $out/lib/firmware/dvf99-css.elf
+        install -m 0644 ${edgeBRecovery}/edge-b-recovery.uimage \
+          $out/usr/share/opendeskphone/recovery.uimage
       '';
     };
 
@@ -473,25 +475,19 @@ let
           fi
         '';
 
-    # The zImage of `kernel` with the model's DTB appended, as a uImage,
-    # named `name`.  The tool fails when the image does not fit a kernel
-    # partition.
-    uImages =
-      kernel: name:
-      lib.mapAttrs (
-        model: modelName:
-        runCommand (name model modelName) { nativeBuildInputs = [ opendeskphone-image ]; } ''
-          opendeskphone-image edge-b kernel-image \
-            --model ${modelName} \
-            --version ${version} \
-            --zimage ${kernel}/zImage \
-            --dtb ${kernel}/dtbs/${kernel.boards."edge-${model}"}.dtb \
-            --out $out
-        ''
-      ) models;
-    kernelImages = uImages kernelEdgeB (model: _: "kernel-${model}-${version}.uimage");
-    # The recovery image, for the `recovery` partition or an XMODEM boot.
-    recoveryImages = uImages kernelEdgeBRecovery (model: _: "recovery-${model}-${version}.uimage");
+    # The kernel's zImage with the model's DTB appended, as a uImage.  The
+    # tool fails when the image does not fit a kernel partition.
+    kernelImages = lib.mapAttrs (
+      model: modelName:
+      runCommand "kernel-${model}-${version}.uimage" { nativeBuildInputs = [ opendeskphone-image ]; } ''
+        opendeskphone-image edge-b kernel-image \
+          --model ${modelName} \
+          --version ${version} \
+          --zimage ${kernelEdgeB}/zImage \
+          --dtb ${kernelEdgeB}/dtbs/${kernelEdgeB.boards."edge-${model}"}.dtb \
+          --out $out
+      ''
+    ) models;
 
     packages = lib.mapAttrs (
       model: name:
@@ -501,7 +497,7 @@ let
           --version ${version} \
           --image kernel.uimage partition:kernel:slotted ${kernelImages.${model}} \
           --image rootfs.squashfs volume:rootfs:slotted ${rootfs} \
-          --image recovery.uimage partition:recovery ${recoveryImages.${model}} \
+          --image recovery.uimage partition:recovery ${edgeBRecovery}/edge-b-recovery.uimage \
           --image edge-b-boot0.bin loader ${edgeBLoader}/edge-b-boot0.bin \
           --image odp-edge-b-migrate migration-program ${odp-edge-b-migrate}/bin/odp-edge-b-migrate \
           --out $out

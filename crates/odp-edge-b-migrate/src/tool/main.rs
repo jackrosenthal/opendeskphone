@@ -4,6 +4,7 @@
 
 mod http;
 mod linux;
+mod route;
 mod steps;
 mod stock;
 mod system;
@@ -18,6 +19,7 @@ use std::process::ExitCode;
 
 use clap::Parser;
 use odp_edge_b_migrate::protocol::{Status, Step};
+use odp_edge_b_migrate::script::Package;
 use opendeskphone_state::{Family, Model};
 
 use crate::system::Installer;
@@ -26,7 +28,7 @@ use crate::system::Installer;
 #[command(
     version,
     about = "Moves this Poly Edge B from its stock firmware to Open Desk Phone's boot loader and \
-             recovery system"
+             recovery program"
 )]
 struct Cli {
     /// The installer's URL for this visit, ending in `/`.
@@ -38,7 +40,7 @@ struct Cli {
     /// edge-b-boot0's SHA-256, in hex.
     #[arg(long, value_parser = sha256)]
     loader_sha256: [u8; 32],
-    /// The recovery system's SHA-256, in hex.
+    /// The recovery program's SHA-256, in hex.
     #[arg(long, value_parser = sha256)]
     recovery_sha256: [u8; 32],
     /// Go on when the phone's manufacturing data or command line names
@@ -49,6 +51,9 @@ struct Cli {
     /// copy and arms phase 2.
     #[arg(long)]
     after_spare: bool,
+    /// The package for the recovery program, `<server>:<port>/<size>/<SHA-256>`.
+    #[arg(long)]
+    package: Option<Package>,
 }
 
 fn edge_b_model(name: &str) -> Result<Model, String> {
@@ -119,6 +124,7 @@ fn main() -> ExitCode {
         recovery_sha256: cli.recovery_sha256,
         force: cli.force,
         after_spare: cli.after_spare,
+        package: cli.package,
     };
     match steps::migrate(&mut system, &mut installer, &args) {
         Ok(()) => ExitCode::SUCCESS,

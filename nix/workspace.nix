@@ -286,20 +286,6 @@ let
     // rust.armv7Env
   );
 
-  # The Edge B's recovery: `/init` of its recovery image, with the compact
-  # frontend.  It is built for the stock ARMv5TE target: it runs no apps,
-  # so it needs no 64-bit atomics.
-  edgeBRecovery = twoStage (
-    {
-      pname = "opendeskphone-edge-b-recovery";
-      cargoExtraArgs = "--locked -p opendeskphone-edge-b-recovery";
-      dontStrip = true;
-      dontPatchELF = true;
-      ODP_COMPACT_WEB_DIST = webCompactDist;
-    }
-    // rust.armv5teEnv
-  );
-
   # The VVX's recovery: `/init` of its recovery images, with the compact
   # frontend.
   vvxRecovery = twoStage (
@@ -444,10 +430,6 @@ in
   # `/init` of the D80's recovery image (`bin/recovery`), and of its boot
   # image (`bin/boot-init`): static, ARMv7 hard-float.
   opendeskphone-recovery = recovery.package;
-
-  # `/init` of the Edge B's recovery image (`bin/edge-b-recovery`): static,
-  # ARMv5TE soft-float.
-  opendeskphone-edge-b-recovery = edgeBRecovery.package;
 
   # `/init` of the VVX's recovery images (`bin/vvx-recovery`): static,
   # ARMv6 soft-float.

@@ -24,7 +24,7 @@ pub mod policy;
 pub mod scan;
 pub mod store;
 
-pub use odp_boot_slots::{env, partition::Partition};
+pub use odp_boot_slots::{download, env, partition::Partition};
 
 pub use env::{Env, Full};
 pub use policy::{Decision, Mode, Slot, SlotPartition, Target, decide};

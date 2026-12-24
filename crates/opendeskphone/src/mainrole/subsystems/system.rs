@@ -739,6 +739,26 @@ fn mark_healthy(ctx: &Context, mtd: Option<&SharedMtd>) -> Result<(), String> {
     Ok(())
 }
 
+/// Brings the loader's recovery program to the running version, e.g., after
+/// an installation by an older recovery.
+fn refresh_recovery(ctx: &Context, mtd: Option<SharedMtd>) {
+    let (Some(running), Some(mtd)) = (slots::running(state_model(ctx.model), &cmdline()), mtd)
+    else {
+        return;
+    };
+    tokio::task::spawn_blocking(move || {
+        let image = match std::fs::read(crate::paths::RECOVERY_PROGRAM) {
+            Ok(image) => image,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+            Err(e) => return error!("update: {}: {e}", crate::paths::RECOVERY_PROGRAM),
+        };
+        let Ok(mut m) = mtd.lock() else { return };
+        if let Err(e) = slots::refresh_recovery(m.as_mut(), &running, &image) {
+            error!("update: writing the recovery program: {e}");
+        }
+    });
+}
+
 /// Trial confirmation.  The init role also removes a trial record on a
 /// healthy heartbeat, and either may come first; the boot state of a phone
 /// with kernel slots is the main role's alone to confirm.  Safe mode confirms nothing: it
@@ -753,9 +773,11 @@ async fn confirm_trial_when_healthy(ctx: Context, mtd: Option<SharedMtd>) {
                 && !ctx.safe
                 && ctx.recovery.is_none()
                 && !crate::init::trial::started_from_ram()
-                && let Err(e) = mark_healthy(&ctx, mtd.as_ref())
             {
-                error!("update: confirming the trial: {e}");
+                match mark_healthy(&ctx, mtd.as_ref()) {
+                    Ok(()) => refresh_recovery(&ctx, mtd),
+                    Err(e) => error!("update: confirming the trial: {e}"),
+                }
             }
             ctx.store.heartbeat(Subsystem::Core);
             return;

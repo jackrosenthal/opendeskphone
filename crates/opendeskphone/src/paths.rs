@@ -19,6 +19,9 @@ pub const RINGTONES_DIR: &str = "/usr/share/opendeskphone/ringtones";
 /// Where the image keeps the alarm tones.
 pub const ALARM_TONES_DIR: &str = "/usr/share/opendeskphone/alarm-tones";
 
+/// The loader's recovery program, in the images that have one.
+pub const RECOVERY_PROGRAM: &str = "/usr/share/opendeskphone/recovery.uimage";
+
 #[derive(Clone, Debug)]
 pub struct Paths {
     /// The nvdata volume (stock layout).

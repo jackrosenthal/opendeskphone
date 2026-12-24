@@ -22,7 +22,6 @@ members = [
     "crates/opendeskphone-dialplan",
     "crates/opendeskphone-dpma",
     "crates/opendeskphone-early",
-    "crates/opendeskphone-edge-b-recovery",
     "crates/opendeskphone-espwifi",
     "crates/opendeskphone-fxo",
     "crates/opendeskphone-fxs",

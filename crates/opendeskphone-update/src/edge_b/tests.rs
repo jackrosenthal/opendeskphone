@@ -420,6 +420,22 @@ fn recovery_only_from_a_confirmed_slot() {
     assert_eq!(start(&nand, RECOVERY.name, both.len()), both);
 }
 
+#[test]
+fn a_confirmed_slot_refreshes_the_recovery() {
+    let (old, new) = (kernel(BLOCK as usize, 7), kernel(BLOCK as usize, 5));
+    let mut nand = phone();
+    nand.load(RECOVERY.name, &old);
+    for (cmdline, want) in [
+        (RECOVERY_BOOT, old.clone()),
+        ("odp.slot=b odp.boot=trial", old),
+        (GOOD_A, copies(&new)),
+    ] {
+        let running = Running::from_cmdline(cmdline).unwrap();
+        slots::refresh_recovery(&mut nand, &running, &new).unwrap();
+        assert_eq!(start(&nand, RECOVERY.name, want.len()), want, "{cmdline}");
+    }
+}
+
 /// Half of the small `recovery` partition of [`phone`].
 const HALF: usize = 3 * BLOCK as usize;
 
@@ -483,6 +499,11 @@ fn the_recovery_goes_around_failing_blocks() {
         let done = install(&mut nand);
         assert_eq!(done.is_ok(), want.is_some(), "{blocks:?}");
         assert_eq!(recovery_copies(&nand, &i.recovery), want.unwrap_or(0));
+        // The next refresh leaves the copy alone.
+        let erases = nand.erases(RECOVERY.name);
+        let running = Running::from_cmdline(GOOD_A).unwrap();
+        slots::refresh_recovery(&mut nand, &running, &i.recovery).unwrap();
+        assert_eq!(nand.erases(RECOVERY.name), erases, "{blocks:?}");
     }
 
     let mut nand = phone();
@@ -661,28 +682,6 @@ fn recovery_installs_over_stock_firmware() {
         .install_eff_file(Cursor::new(firmware(&i)))
         .unwrap();
     assert_eq!(nand.volume("rootfs_b"), Some(i.rootfs.clone()));
-}
-
-#[test]
-fn a_dry_run_in_odp_args_leaves_ubi_alone() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut nand = phone();
-    put_env(
-        &mut nand,
-        &env(&[("odp_args", "quiet odp.recovery=dry-run")]),
-    );
-    nand.stock_ubi(b"stock firmware");
-    let ubi = nand.contents(UBI.name);
-    let options = Options {
-        dry_run: recovery_dry_run(&mut nand, RECOVERY_BOOT),
-        ..Default::default()
-    };
-    updater(&mut nand, RECOVERY_BOOT, dir.path())
-        .options(options)
-        .install_eff(&firmware(&images())[..])
-        .unwrap();
-    assert_eq!(nand.contents(UBI.name), ubi);
-    assert!(!nand.ubi_attached());
 }
 
 #[test]
@@ -2402,7 +2401,16 @@ fn a_slot_stages_a_stock_file_and_sets_odp_stock_at_the_commit() {
             odp_stock(&mut nand),
             Some(format!("b {} {sha256} {other_model}", file.len()))
         );
-        assert_eq!(get_env(&mut nand).get("odp_recovery"), Some(&b"1"[..]));
+        let mut e = get_env(&mut nand);
+        assert_eq!(e.get("odp_recovery"), Some(&b"1"[..]));
+
+        // The loader's save, and a cut before the recovery program's.
+        e.remove("odp_recovery");
+        put_env(&mut nand, &e);
+        hosted(&mut nand, GOOD_A, dir.path())
+            .install_eff(&firmware(&images())[..])
+            .unwrap();
+        assert_eq!(odp_stock(&mut nand), None);
     }
 }
 
@@ -2485,56 +2493,6 @@ fn a_slot_short_of_memory_writes_a_stock_file_as_it_arrives() {
         .unwrap();
     assert!(matches!(&staged.target, Target::Stock(f) if f.slot() == Some(Bank::B)));
     assert_eq!(policy::version(&get_env(&mut nand), Slot::B), None);
-}
-
-#[test]
-fn recovery_refuses_a_stock_file_past_mem_available() {
-    let dir = tempfile::tempdir().unwrap();
-    let file = stock_file();
-    let need = file.len() as u64 + stock::MARGIN;
-    for (free, takes) in [(need - 1, false), (need, true)] {
-        FREE.set(free);
-        let mut nand = phone_on(memnand::edge_b_full_ubi());
-        let r = updater(&mut nand, RECOVERY_BOOT, dir.path())
-            .stock_system(system(dir.path()))
-            .stage_eff(&file[..]);
-        assert_eq!(r.is_ok(), takes, "{free}: {r:?}");
-    }
-}
-
-#[test]
-fn recovery_returns_the_phone_to_stock_with_the_file_a_slot_staged() {
-    let dir = tempfile::tempdir().unwrap();
-    let file = stock_file();
-    let mut nand = phone_on(memnand::edge_b_full_ubi());
-    let staged = updater(&mut nand, GOOD_A, dir.path())
-        .stage_eff(&file[..])
-        .unwrap();
-    updater(&mut nand, GOOD_A, dir.path())
-        .commit(&staged)
-        .unwrap();
-    let store = opendeskphone_state::Store::new(Model::B10);
-    let mut phases = Vec::new();
-    let mut recovery = |phases: &mut Vec<UpdatePhase>| {
-        updater(&mut nand, RECOVERY_BOOT, dir.path())
-            .loader_host(Host::default())
-            .stock_system(system(dir.path()))
-            .store(store.clone())
-            .progress(|p| phases.push(p.clone()))
-            .return_staged()
-            .unwrap()
-    };
-    assert_eq!(recovery(&mut phases), Some(staged.version.clone()));
-    assert_eq!(phases.first(), Some(&UpdatePhase::Checking));
-    assert_eq!(phases.last(), Some(&UpdatePhase::Complete));
-    let u = store.get::<opendeskphone_state::Update>();
-    assert_eq!(
-        (u.incoming_version.as_str(), u.incoming_is_stock),
-        (staged.version.as_str(), true)
-    );
-    assert_eq!(recovery(&mut Vec::new()), None);
-    assert_eq!(loaded(&nand), (State::Stock, sample::stock_loader()));
-    assert_eq!(odp_stock(&mut nand), None);
 }
 
 /// A phone whose return to stock stopped at its last step: the slots

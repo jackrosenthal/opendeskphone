@@ -43,6 +43,7 @@ export default defineConfig({
       sidebar: [
         { label: "Home", link: "/" },
         "installer",
+        "recovery",
         "wifi",
         "mcp",
         {

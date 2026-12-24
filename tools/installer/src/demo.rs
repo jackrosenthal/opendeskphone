@@ -26,13 +26,16 @@ use bytes::Bytes;
 use http_body_util::Full;
 use hyper::{Response, StatusCode};
 use hyper_util::rt::TokioIo;
+use odp_edge_b_boot::image::KERNEL_RAM;
 use odp_edge_b_migrate::protocol::{LOADER, RECOVERY, Status, Step, TOOL};
+use odp_edge_b_migrate::script::Package;
 use opendeskphone_ota::Input;
 use opendeskphone_ota::proto::{Loader, MigrationProgram, Partition, Version};
 use sha2::{Digest, Sha256};
-use tokio::net::{TcpListener, UdpSocket};
+use tokio::net::TcpListener;
 use tokio_rustls::rustls;
 
+use crate::edge_b::tests::recovery;
 use crate::edge_b_migrate::tests::{Phone as Program, running};
 use crate::grandstream::fake::{self as ata, Fake};
 use crate::model::Model;
@@ -60,15 +63,15 @@ fn package() -> Vec<u8> {
         patch,
         ..Default::default()
     };
-    let recovery = Partition {
+    let partition = Partition {
         name: "recovery".into(),
         ..Default::default()
     };
     let images = [
         Input {
             entry: "recovery.uimage",
-            target: recovery.into(),
-            data: b"recovery",
+            target: partition.into(),
+            data: &recovery(KERNEL_RAM.start),
         },
         Input {
             entry: "edge-b-boot0.bin",
@@ -237,13 +240,13 @@ async fn b10() {
 }
 
 /// Plays the migration program on `phone` through both runs, then restarts
-/// the phone into a recovery system, which takes the firmware package and
-/// announces itself by broadcast.
+/// fetches the firmware package as the recovery does, and restarts the phone
+/// into Open Desk Phone.
 async fn migrate(
     phone: Arc<mock_phone::Phone>,
     mut started: tokio::sync::mpsc::UnboundedReceiver<String>,
 ) {
-    let recovered = Arc::new(fake::OpenDeskPhone::new("B10", VERSION, true));
+    let installed = Arc::new(fake::OpenDeskPhone::new("B10", VERSION, false));
 
     let program = Program::new(&started.recv().await.unwrap());
     program.tftp(TOOL).await;
@@ -261,7 +264,8 @@ async fn migrate(
         .await;
     phone.restart(STEP);
 
-    let program = Program::new(&started.recv().await.unwrap());
+    let payload = started.recv().await.unwrap();
+    let program = Program::new(&payload);
     phone.xml_at_restart();
     program.tftp(TOOL).await;
     program
@@ -275,21 +279,14 @@ async fn migrate(
     program.report(&running(Step::Flip, "Arming")).await;
     tokio::time::sleep(STEP).await;
     program.report(&Status::Armed(Step::Flip).to_string()).await;
-    phone.restart_into(recovered);
-
-    let (address, broadcast) = if_addrs::get_if_addrs()
-        .unwrap()
-        .into_iter()
-        .find_map(|i| match i.addr {
-            if_addrs::IfAddr::V4(v4) if !i.is_loopback() => Some((v4.ip, v4.broadcast?)),
-            _ => None,
-        })
+    let words = payload.split_ascii_whitespace();
+    let package = words.skip_while(|w| *w != "--package").nth(1).unwrap();
+    let package: Package = package.parse().unwrap();
+    tokio::time::sleep(STEP).await;
+    mock_phone::tftp(package.server.into(), "B10.zip")
+        .await
         .unwrap();
-    let socket = UdpSocket::bind("0.0.0.0:0").await.unwrap();
-    socket.set_broadcast(true).unwrap();
-    let beacon = format!("opendeskphone-recovery B10 {VERSION} odp {address} block0=h0\n");
-    loop {
-        let _ = socket.send_to(beacon.as_bytes(), (broadcast, 50005)).await;
-        tokio::time::sleep(Duration::from_secs(5)).await;
-    }
+    tokio::time::sleep(STEP).await;
+    phone.restart_into(installed);
+    std::future::pending().await
 }

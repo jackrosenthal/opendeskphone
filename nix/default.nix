@@ -49,10 +49,8 @@
 #   kernel-edge-b          zImage and DTBs
 #   kernel-<model>         the uImage for kernel_a and kernel_b
 #   opendeskphone-edge-b   the firmware binary (ARMv5TE, static)
-#   opendeskphone-edge-b-recovery
-#                          the recovery program (ARMv5TE, static)
 #   odp-edge-b-migrate     the program that moves an Edge B from its stock
-#                          firmware to the loader and the recovery system
+#                          firmware to the loader and the recovery program
 #                          (ARMv5TE, static)
 #   brush-edge-b, coreutils-edge-b, sed-edge-b
 #                          shell and utilities (ARMv5TE, static)
@@ -64,10 +62,8 @@
 #   boot0-edge-b           the loader (boot/edge-b-boot0): its ELF image and
 #                          edge-b-boot0.bin, the image for NAND block 0
 #   ota-<model>            the Open Desk Phone OTA package: kernel, root
-#                          file system, recovery image, loader, and
+#                          file system, recovery program, loader, and
 #                          odp-edge-b-migrate
-#   recovery-<model>       the recovery uImage, for the `recovery` partition
-#                          or an XMODEM boot
 #   recovery-edge-b        the recovery program that boot0-edge-b starts
 #                          (boot/edge-b-recovery)
 #   loader-edge-b          an OTA package of boot0-edge-b alone, for every
@@ -222,13 +218,6 @@ let
       edge-b20 = "dvf9918-poly-edge-b20";
       edge-b30 = "dvf9918-poly-edge-b30";
     };
-  };
-  # The same kernel with the recovery in its initramfs, for the recovery
-  # image.
-  kernelEdgeBRecovery = kernelEdgeB.override {
-    pname = "linux-edge-b-recovery";
-    init = "${workspace.opendeskphone-edge-b-recovery}/bin/edge-b-recovery";
-    initramfsList = root + "/crates/opendeskphone-edge-b-recovery/initramfs.list";
   };
   # The Polycom VVX series' kernel: the D40 thru D70's configuration with
   # the VVX's display, LED, flash, and USB drivers built in.
@@ -432,6 +421,7 @@ let
       ;
     opusTones = pkgs.callPackage ./tones.nix { };
     edgeBLoader = boot.boot0-edge-b;
+    edgeBRecovery = boot.recovery-edge-b;
     t5xStub = boot.stub-t5x;
     vvxLoaders = lib.mapAttrs (model: _: boot."boot0-${model}") image.vvx.models;
     recoveryUserland = {
@@ -447,7 +437,6 @@ let
       kernel
       kernelD80
       kernelEdgeB
-      kernelEdgeBRecovery
       kernelVvx
       kernelVvxRecovery
       kernelT5x
@@ -481,9 +470,7 @@ let
   packages = lib.mapAttrs' (m: v: lib.nameValuePair "ota-${m}" v) (
     image.edgeB.packages // image.vvx.packages
   );
-  recoveries = lib.mapAttrs' (m: v: lib.nameValuePair "recovery-${m}" v) (
-    image.edgeB.recoveryImages // image.vvx.recoveryImages
-  );
+  recoveries = lib.mapAttrs' (m: v: lib.nameValuePair "recovery-${m}" v) image.vvx.recoveryImages;
   vvxLoaderPackages = lib.mapAttrs' (m: v: lib.nameValuePair "loader-${m}" v) image.vvx.loaders;
   vvxRootfs =
     lib.mapAttrs' (m: v: lib.nameValuePair "rootfs-tree-${m}" v) image.vvx.rootfsTree
@@ -524,7 +511,6 @@ in
       opendeskphone-edge-b
       opendeskphone-early
       opendeskphone-recovery
-      opendeskphone-edge-b-recovery
       opendeskphone-vvx
       opendeskphone-vvx-recovery
       opendeskphone-image

@@ -15,9 +15,8 @@
 # With `init`, the kernel image carries an initramfs with one program: for
 # the D40 thru D70 the early-boot stage (crates/opendeskphone-early), which
 # counts trial boots and can select the previous bank before the root file
-# system is needed, then mounts the root and runs its init; for the Edge B's
-# recovery image the recovery (crates/opendeskphone-edge-b-recovery); for
-# the T5x series the early stage (crates/odp-t5x-early).  The initramfs is
+# system is needed, then mounts the root and runs its init; for the T5x
+# series the early stage (crates/odp-t5x-early).  The initramfs is
 # not compressed by itself; it is compressed with the rest of the zImage.
 #
 # Output layout:

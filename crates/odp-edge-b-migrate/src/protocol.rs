@@ -15,7 +15,7 @@ use std::str::FromStr;
 pub const TOOL: &str = "odp-edge-b-migrate";
 /// edge-b-boot0's image.
 pub const LOADER: &str = "loader.bin";
-/// The recovery system's uImage for the phone's model.
+/// The recovery program's uImage for the phone's model.
 pub const RECOVERY: &str = "recovery.uimage";
 pub const STATUS: &str = "status";
 pub const BACKUP: &str = "backup/";

@@ -1,6 +1,6 @@
 [package]
 name = "odp-edge-b-migrate"
-description = "Open Desk Phone: moves a Poly Edge B series phone from its stock firmware to edge-b-boot0 and the recovery system, as root on the stock firmware; and the script that starts it"
+description = "Open Desk Phone: moves a Poly Edge B series phone from its stock firmware to edge-b-boot0 and the recovery program, as root on the stock firmware; and the script that starts it"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

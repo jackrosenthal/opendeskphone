@@ -1,11 +1,22 @@
-//! The recovery image, in each half of the `recovery` partition.
+//! The recovery program, in each half of the `recovery` partition.
 
 use opendeskphone_hal::{Mtd, MtdPartition};
 use opendeskphone_state::UpdatePhase;
 
-use super::RECOVERY;
+use super::state::BootState;
+use super::{RECOVERY, Running};
 use crate::error::{Result, UpdateError};
 use crate::flash::{self, OnBlockFailure, Window};
+
+/// Writes the recovery program `image` wherever the partition lacks a copy,
+/// if `running` is a confirmed slot, which still boots should the write be
+/// cut.
+pub fn refresh_recovery(mtd: &mut dyn Mtd, running: &Running, image: &[u8]) -> Result<()> {
+    if !running.confirmed(&BootState::open(mtd)?.env()) {
+        return Ok(());
+    }
+    write(mtd, image, &mut |_| {})
+}
 
 /// Writes the halves that do not hold `image`, one after the other, so that
 /// a cut leaves one copy whole.  Marks failing blocks bad.  A half with too

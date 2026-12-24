@@ -35,6 +35,8 @@ As a last resort, **Erase nvdata** on the **Recovery** page deletes every settin
 
 ## Kernel in flash fails to start
 
-The boot loader starts the selected bank's kernel with the watchdog off, and has no fallback.  If a kernel in flash stops before the early-boot stage runs, the boot loader starts the same kernel at every power-on, and no command reaches the phone.  The trial boot cannot help: the stage that counts the boots is part of the failing kernel image.
+On the Edge B and VVX series, hold the speakerphone key while the phone powers up to install firmware over TFTP; see [Recovery](../recovery.md).
+
+On the D40 thru D70, the boot loader starts the selected bank's kernel with the watchdog off, and has no fallback.  If a kernel in flash stops before the early-boot stage runs, the boot loader starts the same kernel at every power-on, and no command reaches the phone.  The trial boot cannot help: the stage that counts the boots is part of the failing kernel image.
 
 The only fix is to rewrite the flash through a JTAG adapter.

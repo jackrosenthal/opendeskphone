@@ -203,9 +203,9 @@ jobs:
 
   # The OTA packages, one per model: the firmware binary, the CSS firmware,
   # and the shell and utilities, their root file system, each model's
-  # kernel uImage and recovery uImage, the loader, and the program that
+  # kernel uImage, the recovery program, the loader, and the program that
   # moves a phone from its stock firmware to the loader and the recovery
-  # system.
+  # program.
   edge-b:
     needs: build
     runs-on: ubuntu-26.04

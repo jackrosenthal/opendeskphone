@@ -4,6 +4,7 @@
 use std::io::{self, Read};
 use std::time::{Duration, Instant};
 
+use odp_edge_b_boot::download::{self, Download};
 use odp_edge_b_boot::layout::{
     BLOCK, BOOTENV, FACTORY, FLASH_SIZE, IMAGE_MAX, KERNEL_A, KERNEL_B, LOADER as MTD0, MFD_MODEL,
     MFD_MODEL_LEN, PAGE, Partition, Placement, RECOVERY,
@@ -12,10 +13,12 @@ use odp_edge_b_boot::scan::{self, Page, Snapshot, State};
 use odp_edge_b_boot::{Env, image, mtd0, policy, store};
 use odp_edge_b_migrate::flip;
 use odp_edge_b_migrate::protocol::{LOADER, RECOVERY as RECOVERY_IMAGE, Status, Step};
+use odp_edge_b_migrate::script::Package;
 use opendeskphone_hal::{self as hal, MtdFlash, MtdInfo, MtdPartition};
 use opendeskphone_state::Model;
 use sha2::{Digest, Sha256};
 
+use crate::route::{self, ROUTES};
 use crate::stock::{self, Layout, Part, ROOTFS};
 use crate::system::{Installer, System};
 use crate::window::Window;
@@ -28,6 +31,7 @@ pub struct Args {
     /// The run after the flip's phase 1, [`Step::FLIP_RUN`], in place of
     /// [`Step::SPARE_RUN`].
     pub after_spare: bool,
+    pub package: Option<Package>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -175,6 +179,8 @@ fn steps(system: &mut dyn System, report: &mut Report<'_>, args: &Args) -> Resul
     let checked = check(system, report, args).map_err(unchanged(Step::Check))?;
     if args.after_spare {
         check_h0(system, &checked).map_err(unchanged(Step::Check))?;
+        let download = args.package.map(|package| download(system, package));
+        let download = download.transpose().map_err(unchanged(Step::Check))?;
 
         report
             .start(Step::VerifySpare, "Checking the boot loader's front copy")
@@ -184,7 +190,7 @@ fn steps(system: &mut dyn System, report: &mut Report<'_>, args: &Args) -> Resul
         report
             .start(Step::Flip, "Arming the boot loader's installation")
             .map_err(unchanged(Step::Flip))?;
-        record_flip(system, &checked).map_err(again(Step::Flip))?;
+        record_flip(system, &checked, download).map_err(again(Step::Flip))?;
         arm(system, &checked, &flip::flip(&checked.staged)).map_err(fail(Step::Flip))?;
         return Ok(Step::Flip);
     }
@@ -206,7 +212,7 @@ fn steps(system: &mut dyn System, report: &mut Report<'_>, args: &Args) -> Resul
     test(system, report, &checked.layout).map_err(again(Step::Test))?;
 
     report
-        .start(Step::Recovery, "Writing the recovery system")
+        .start(Step::Recovery, "Writing the recovery program")
         .map_err(again(Step::Recovery))?;
     recovery(system, report, &checked.layout, &first.recovery).map_err(again(Step::Recovery))?;
 
@@ -358,8 +364,10 @@ fn check(system: &mut dyn System, report: &mut Report<'_>, args: &Args) -> Resul
         )),
         Some(_) => None,
     };
+    // The recovery program takes a package only for the model in the
+    // manufacturing data.
     if let Some(why) = wrong
-        && !args.force
+        && (!args.force || args.package.is_some() && mfd != Some(args.model))
     {
         return Err(why);
     }
@@ -535,7 +543,7 @@ fn spared(c: &Checked) -> Snapshot {
     flash
 }
 
-/// The first run's check: the boot ROM, the recovery system, the room for
+/// The first run's check: the boot ROM, the recovery program, the room for
 /// the flip's files, and the boots after phase 1.
 fn check_first(
     system: &mut dyn System,
@@ -557,29 +565,30 @@ fn check_first(
         .bootrom()
         .map_err(|e| format!("reading the boot ROM: {e}"))?;
 
-    report.progress(0.5, "Fetching the recovery system");
+    report.progress(0.5, "Fetching the recovery program");
     let recovery = report.installer.fetch(RECOVERY_IMAGE)?;
     let sha = sha256(&recovery);
     if sha != args.recovery_sha256 {
         return Err(format!(
-            "the recovery system arrived with the SHA-256 {}, not {}",
+            "the recovery program arrived with the SHA-256 {}, not {}",
             hex::encode(sha),
             hex::encode(args.recovery_sha256)
         ));
     }
-    if recovery.len() > IMAGE_MAX as usize {
+    let max = RECOVERY.second_half().size;
+    if recovery.len() > max as usize {
         return Err(format!(
-            "the recovery system is {} bytes, more than {IMAGE_MAX}",
+            "the recovery program is {} bytes, more than {max}",
             recovery.len()
         ));
     }
     let head = &recovery[..recovery.len().min(image::HEADER_LEN)];
     match image::check_header(head, recovery.len() as u64) {
         Ok((_, image::Kind::Kernel)) => {}
-        Ok(_) => return Err("the recovery system is not a kernel image".into()),
-        Err(e) => return Err(format!("the recovery system: {e}")),
+        Ok(_) => return Err("the recovery program is not a kernel image".into()),
+        Err(e) => return Err(format!("the recovery program: {e}")),
     }
-    image::uimage::parse(&recovery).map_err(|e| format!("the recovery system: {e}"))?;
+    image::uimage::parse(&recovery).map_err(|e| format!("the recovery program: {e}"))?;
 
     let files = c.staged.files();
     let mut held = 0;
@@ -980,7 +989,8 @@ fn test(system: &mut dyn System, report: &mut Report<'_>, layout: &Layout) -> Re
     Ok(())
 }
 
-/// Writes the recovery system and reads the recovery system back.
+/// Writes the recovery program to both halves of the partition, and reads
+/// both back.
 fn recovery(
     system: &mut dyn System,
     report: &mut Report<'_>,
@@ -990,10 +1000,30 @@ fn recovery(
     let mut part =
         Window::open(system.mtd(), layout.swap(), &RECOVERY).map_err(|e| e.to_string())?;
     hal::erase_all(&mut part, |_, _| {}).map_err(|e| e.to_string())?;
+    drop(part);
+    let second = RECOVERY.second_half();
+    let first = Partition {
+        size: second.size,
+        ..RECOVERY
+    };
+    for half in [first, second] {
+        recovery_copy(system, report, layout, &half, image)?;
+    }
+    Ok(())
+}
+
+fn recovery_copy(
+    system: &mut dyn System,
+    report: &mut Report<'_>,
+    layout: &Layout,
+    half: &Partition,
+    image: &[u8],
+) -> Result<(), String> {
+    let mut part = Window::open(system.mtd(), layout.swap(), half).map_err(|e| e.to_string())?;
     hal::write_skip_bad(&mut part, 0, image, |done, total| {
         report.progress(
             done as f64 / total as f64 / 2.0,
-            "Writing the recovery system",
+            "Writing the recovery program",
         )
     })
     .map_err(|e| e.to_string())?;
@@ -1003,7 +1033,7 @@ fn recovery(
     while done < image.len() {
         report.progress(
             0.5 + done as f64 / image.len() as f64 / 2.0,
-            "Reading the recovery system back",
+            "Reading the recovery program back",
         );
         let n = buf.len().min(image.len() - done);
         off = hal::read_skip_bad(&mut part, off, &mut buf[..n]).map_err(|e| e.to_string())?;
@@ -1013,7 +1043,7 @@ fn recovery(
     let back: [u8; 32] = sha.finalize().into();
     if back != sha256(image) {
         return Err(format!(
-            "the recovery system read back with the SHA-256 {}",
+            "the recovery program read back with the SHA-256 {}",
             hex::encode(back)
         ));
     }
@@ -1041,7 +1071,7 @@ fn save_state(
     Ok(())
 }
 
-/// The boot state that boots the recovery system once, with both slots
+/// The boot state that boots the recovery program once, with both slots
 /// empty.
 fn bootenv(system: &mut dyn System, layout: &Layout) -> Result<(), String> {
     save_state(system, layout, |_| {
@@ -1052,11 +1082,43 @@ fn bootenv(system: &mut dyn System, layout: &Layout) -> Result<(), String> {
     })
 }
 
-/// Adds the `flip` record, and the bad blocks the check placed the copies
-/// from, to the first run's boot state.
-fn record_flip(system: &mut dyn System, c: &Checked) -> Result<(), String> {
+/// Where the recovery program fetches `package`, with the network settings
+/// that the phone has now.
+fn download(system: &mut dyn System, package: Package) -> Result<Download, String> {
+    let server = *package.server.ip();
+    let phone = system
+        .address(server)
+        .map_err(|e| format!("the phone's address: {e}"))?;
+    let routes = system
+        .read(ROUTES)
+        .map(text)
+        .map_err(|e| format!("{ROUTES}: {e}"))?;
+    let route = route::route(&routes, phone, server)
+        .ok_or_else(|| format!("{ROUTES} has no route from {phone} to {server}"))?;
+    Ok(Download {
+        phone,
+        prefix_len: route.prefix_len,
+        gateway: route.gateway,
+        server: package.server,
+        size: package.size,
+        sha256: package.sha256,
+    })
+}
+
+/// Adds the `flip` record, the bad blocks the check placed the copies from,
+/// and the recovery program's `download` to the first run's boot state.
+fn record_flip(
+    system: &mut dyn System,
+    c: &Checked,
+    download: Option<Download>,
+) -> Result<(), String> {
     save_state(system, &c.layout, |env| {
         let mut env = env.ok_or("the first run's boot state does not read")?;
+        env.remove(download::VARIABLE);
+        if let Some(d) = download {
+            env.set(download::VARIABLE, d.to_string().as_bytes())
+                .map_err(|e| e.to_string())?;
+        }
         store::Record::Flip { n: 0 }
             .set(&mut env)
             .and_then(|()| store::set_bad(&mut env, c.placement.bad))

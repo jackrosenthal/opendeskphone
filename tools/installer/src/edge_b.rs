@@ -7,9 +7,10 @@
 //! copy that and run it as root.  A phone that takes no pushed page gets
 //! the same two steps on its left line keys instead.  To install, the script
 //! starts `odp-edge-b-migrate`, which moves the phone to Open Desk Phone's
-//! boot loader and recovery system ([`crate::edge_b_migrate`]) in two runs,
+//! boot loader and recovery program ([`crate::edge_b_migrate`]) in two runs,
 //! each started the same way, with a restart into stock between them; then
-//! the [`OpenDeskPhone`] family installs the firmware package there.
+//! the recovery program fetches and installs the firmware package
+//! ([`crate::recovery`]).
 
 use std::fmt;
 use std::future::Future;
@@ -21,14 +22,14 @@ use anyhow::{Context, anyhow, bail};
 use async_trait::async_trait;
 use bytes::Bytes;
 use digest_auth::AuthContext;
-use odp_edge_b_boot::mtd0::Block0;
+use odp_edge_b_boot::image::{KERNEL_RAM, uimage};
+use odp_edge_b_migrate::script::Package;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use rand::distr::{Alphanumeric, SampleString};
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, SERVER, WWW_AUTHENTICATE};
 use reqwest::{Method, StatusCode};
 use serde::{Deserialize, Serialize};
 use tokio::io::AsyncWriteExt;
-use tokio::net::UdpSocket;
 use tokio_util::sync::CancellationToken;
 
 use crate::edge_b_migrate::Session;
@@ -39,7 +40,8 @@ use crate::family::{
 use crate::image::carried;
 use crate::migrate::{Inputs, backup_dir, backup_dirs};
 use crate::neighbors::{self, Mac};
-use crate::odp::{self, OpenDeskPhone};
+use crate::odp::OpenDeskPhone;
+use crate::recovery;
 use crate::serve::{Fetch, Offer};
 
 pub struct EdgeBStock {
@@ -62,8 +64,6 @@ pub struct EdgeBStock {
     back_timeout: Duration,
     /// Where the backups of each migration go.
     backups: PathBuf,
-    /// The UDP port of the recovery system's beacon.
-    beacon_port: u16,
 }
 
 impl Default for EdgeBStock {
@@ -75,7 +75,6 @@ impl Default for EdgeBStock {
             app_start: Duration::from_secs(15),
             back_timeout: REBOOT_TIMEOUT,
             backups: crate::migrate::backups(),
-            beacon_port: 50005,
         }
     }
 }
@@ -154,10 +153,6 @@ const PAGE_TIMEOUT: u32 = 30;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const REBOOT_TIMEOUT: Duration = Duration::from_secs(5 * 60);
-/// How long the installer listens for the recovery system's beacon once
-/// the recovery system answers.  The recovery system sends one every five
-/// seconds.
-const BEACON_WAIT: Duration = Duration::from_secs(15);
 /// How often the installer asks again for a page the phone does not have
 /// yet.
 const AGAIN: Duration = Duration::from_millis(500);
@@ -813,6 +808,15 @@ impl Family for EdgeBStock {
                 .recovery
                 .with_context(|| missing("recovery image"))?,
         };
+        check_recovery(&inputs.recovery).with_context(|| image.file_name.clone())?;
+        let version = image.version.with_context(|| missing("version"))?;
+        let file = format!("{}.zip", model.name);
+        let mut server = recovery::Server::start(device.address, file, image.data.clone())?;
+        let package = Package {
+            server: server.address,
+            size: server.size,
+            sha256: server.sha256,
+        };
         let backups = backup_dir(&self.backups, device);
         let job = Migration {
             net,
@@ -821,6 +825,7 @@ impl Family for EdgeBStock {
             model: model.name,
             force,
             inputs: &inputs,
+            package,
             backups: &backups,
             progress: &progress,
             cancel: &cancel,
@@ -843,65 +848,20 @@ impl Family for EdgeBStock {
         )
         .await?;
 
-        progress.report("Restarting into the recovery system", None);
-        // A beacon that comes during the wait waits in the socket.
-        let beacons = UdpSocket::bind(("0.0.0.0", self.beacon_port))
-            .await
-            .inspect_err(|e| log::warn!("listening for the recovery system's beacon: {e}"))
-            .ok();
-        let recovered = odp::recovered(net, device, &cancel).await?;
-        log::info!(
-            "{}: the recovery system answers at {}",
-            device.endpoint,
-            recovered.endpoint
-        );
-        if let Some(beacons) = beacons {
-            match heard_block0(&beacons, device.address).await {
-                Some(Block0::H0) => log::info!("{}: block 0 holds H0", device.address),
-                Some(block0) => log::warn!(
-                    "{}: the recovery system reports block 0 as {}",
-                    device.address,
-                    block0.as_str()
-                ),
-                None => log::warn!(
-                    "{}: no beacon from the recovery system named what block 0 holds",
-                    device.address
-                ),
-            }
-        }
-        OpenDeskPhone
-            .install(Install {
-                net,
-                device: &recovered,
-                // A phone fresh from its stock firmware has no Open Desk
-                // Phone settings, so the recovery system takes the default
-                // password.
-                login: &Login::Default,
-                image,
-                progress,
-                cancel,
-                force,
-            })
+        server
+            .installed(net, device, version, &progress, &cancel)
             .await
     }
 }
 
-/// What the recovery system's beacon from `device` says block 0 holds:
-/// `None` for a beacon without `block0=`, or no beacon within
-/// [`BEACON_WAIT`].
-async fn heard_block0(socket: &UdpSocket, device: IpAddr) -> Option<Block0> {
-    let mut packet = [0; 512];
-    let heard = tokio::time::timeout(BEACON_WAIT, async {
-        loop {
-            let (n, from) = socket.recv_from(&mut packet).await.ok()?;
-            let line = String::from_utf8_lossy(&packet[..n]);
-            if from.ip() == device && line.starts_with("opendeskphone-recovery ") {
-                let last = line.trim_end().rsplit(' ').next()?;
-                return Block0::parse(last.strip_prefix("block0=")?);
-            }
-        }
-    });
-    heard.await.ok().flatten()
+/// Refuses the recovery image of a package from before the recovery program,
+/// a Linux that takes the firmware over HTTPS.
+fn check_recovery(image: &[u8]) -> anyhow::Result<()> {
+    let (header, _) = uimage::parse(image).map_err(|e| anyhow!("the recovery image: {e}"))?;
+    if header.load != KERNEL_RAM.start {
+        bail!("the package is too old for this installer: its recovery does not use TFTP");
+    }
+    Ok(())
 }
 
 /// What one run of the migration program takes.
@@ -912,6 +872,7 @@ struct Migration<'a> {
     model: &'a str,
     force: bool,
     inputs: &'a Inputs,
+    package: Package,
     /// The first run's backups, and the visits' password file.
     backups: &'a Path,
     progress: &'a Progress,
@@ -930,6 +891,7 @@ impl EdgeBStock {
             after_spare,
             job.inputs.clone(),
             (!after_spare).then(|| job.backups.to_owned()),
+            Some(job.package),
         )
         .await?;
         let payload = session.payload().to_owned();
@@ -2094,7 +2056,7 @@ impl<'a> Visit<'a> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::future::Future;
     use std::sync::{Arc, Mutex};
 
@@ -2491,7 +2453,6 @@ mod tests {
                     app_start: Duration::from_millis(100),
                     back_timeout: REBOOT_TIMEOUT,
                     backups: scratch.join("backups"),
-                    beacon_port: std::net::UdpSocket::bind("0.0.0.0:0")?.local_addr()?.port(),
                 },
                 dir: scratch.clone(),
                 scratch,
@@ -3703,23 +3664,29 @@ mod tests {
         assert_eq!(bench.phone.xml(), (None, None));
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn hears_what_block_0_holds_from_the_beacon() {
-        let installer = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-        let phone = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-        let to = installer.local_addr().unwrap();
-        let from = to.ip();
-        let beacon = "opendeskphone-recovery B10 3.4.0 odp 127.0.0.1";
-        for line in ["hello".into(), format!("{beacon} block0=erased\n")] {
-            phone.send_to(line.as_bytes(), to).await.unwrap();
-        }
-        assert_eq!(heard_block0(&installer, from).await, Some(Block0::Erased));
-        phone.send_to(beacon.as_bytes(), to).await.unwrap();
-        assert_eq!(heard_block0(&installer, from).await, None);
-        let line = format!("{beacon} block0=h0\n");
-        phone.send_to(line.as_bytes(), to).await.unwrap();
-        let elsewhere = "127.0.0.2".parse().unwrap();
-        assert_eq!(heard_block0(&installer, elsewhere).await, None);
+    #[test]
+    fn refuses_a_package_with_the_linux_recovery() {
+        assert!(check_recovery(&recovery(0xcc00_0000)).is_ok());
+        let e = check_recovery(&recovery(0xcc00_0040)).unwrap_err();
+        assert!(e.to_string().contains("too old"), "{e}");
+    }
+
+    /// A recovery image that loads at `load`.
+    pub(crate) fn recovery(load: u32) -> Vec<u8> {
+        let data = b"recovery";
+        let header = uimage::Header {
+            time: 0,
+            size: data.len() as u32,
+            load,
+            entry: load,
+            data_crc: uimage::data_crc(data),
+            os: uimage::OS_LINUX,
+            arch: uimage::ARCH_ARM,
+            kind: uimage::TYPE_KERNEL,
+            comp: uimage::COMP_NONE,
+            name: [0; uimage::NAME_LEN],
+        };
+        [&header.to_bytes()[..], data].concat()
     }
 
     /// A B10 firmware package of version 3.4.0, with what the migration
@@ -3732,15 +3699,15 @@ mod tests {
             minor: 4,
             ..Default::default()
         };
-        let recovery = Partition {
+        let partition = Partition {
             name: "recovery".into(),
             ..Default::default()
         };
         let images = [
             Input {
                 entry: "recovery.uimage",
-                target: recovery.into(),
-                data: b"recovery",
+                target: partition.into(),
+                data: &recovery(0xcc00_0000),
             },
             Input {
                 entry: "edge-b-boot0.bin",
@@ -3759,10 +3726,11 @@ mod tests {
     }
 
     /// Installs 3.4.0 on the stand-in with `login`, while the stand-in plays
-    /// the migration program through both phases and then restarts into a
-    /// recovery system, which takes the package.
+    /// the migration program through both phases, fetches the package as the
+    /// recovery does, and then restarts into Open Desk Phone.
     async fn install_through_the_migration(bench: &Bench, login: &Login) {
         use odp_edge_b_migrate::protocol::{LOADER, RECOVERY, Status, Step, TOOL};
+        use sha2::{Digest, Sha256};
 
         use crate::edge_b_migrate::tests::{Phone as Program, running};
         use crate::fake;
@@ -3778,23 +3746,14 @@ mod tests {
         bench.phone.start_in_background(move |payload| {
             let _ = payloads.send(payload);
         });
-        let recovered = Arc::new(fake::OpenDeskPhone::new("B10", "3.4.0", true));
-        let beacon = async {
-            let socket = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
-            let line = "opendeskphone-recovery B10 3.4.0 odp 127.0.0.1 block0=h0\n";
-            loop {
-                let to = ("127.0.0.1", bench.edge_b.beacon_port);
-                socket.send_to(line.as_bytes(), to).await.unwrap();
-                tokio::time::sleep(Duration::from_millis(100)).await;
-            }
-        };
+        let installed = Arc::new(fake::OpenDeskPhone::new("B10", "3.4.0", false));
         let migration = async {
             let program = Program::new(&started.recv().await.unwrap());
             assert_eq!(program.tftp(TOOL).await.unwrap(), [9; 1500]);
             let check = running(Step::Check, "Checking the phone");
             assert_eq!(program.report(&check).await, 200);
             assert_eq!(&program.get(LOADER).await[..], b"loader");
-            assert_eq!(&program.get(RECOVERY).await[..], b"recovery");
+            assert_eq!(program.get(RECOVERY).await[..], recovery(0xcc00_0000));
             let backup = running(Step::Backup, "Backing up");
             assert_eq!(program.report(&backup).await, 200);
             assert_eq!(program.backup("mtd0-u-boot.bin", b"block 0").await.0, 200);
@@ -3802,7 +3761,8 @@ mod tests {
             assert_eq!(program.report(&armed).await, 200);
             bench.phone.restart(Duration::from_millis(1500));
 
-            let program = Program::new(&started.recv().await.unwrap());
+            let payload = started.recv().await.unwrap();
+            let program = Program::new(&payload);
             // The phone restarts into the loader, and takes its settings back
             // only if it comes back with its stock firmware.
             bench.phone.xml_at_restart();
@@ -3815,8 +3775,22 @@ mod tests {
             assert_eq!(program.report(&flip).await, 200);
             let armed = Status::Armed(Step::Flip).to_string();
             assert_eq!(program.report(&armed).await, 200);
-            bench.phone.restart_into(recovered.clone());
-            beacon.await
+            let words = payload.split_ascii_whitespace();
+            let package = words.skip_while(|w| *w != "--package").nth(1).unwrap();
+            let package: Package = package.parse().unwrap();
+            assert!(
+                mock_phone::tftp(package.server.into(), "B20.zip")
+                    .await
+                    .is_err()
+            );
+            let fetched = mock_phone::tftp(package.server.into(), "B10.zip")
+                .await
+                .unwrap();
+            assert!(fetched == image.data);
+            assert_eq!(package.size as usize, fetched.len());
+            assert_eq!(package.sha256, *Sha256::digest(&fetched));
+            bench.phone.restart_into(installed);
+            std::future::pending::<()>().await
         };
         let device = bench.phone.device();
         let install = bench.edge_b.install(Install {
@@ -3830,14 +3804,13 @@ mod tests {
         });
         let installed = tokio::select! {
             installed = install => installed,
-            () = migration => unreachable!("the beacon goes on"),
+            () = migration => unreachable!("the migration waits"),
         };
         assert_eq!(installed.unwrap(), "3.4.0");
-        assert_eq!(recovered.uploads(), [image.data]);
     }
 
     #[tokio::test]
-    async fn installs_through_the_migration_and_the_recovery_system() {
+    async fn installs_through_the_migration_and_the_recovery() {
         let bench = Bench::new().await.unwrap();
         bench.phone.set_admin_password(Some("s3cret"));
         install_through_the_migration(&bench, &Login::Password("s3cret".into())).await;

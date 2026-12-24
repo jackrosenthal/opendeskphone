@@ -1,6 +1,7 @@
 //! What the migration needs of the stock firmware, and of the installer.
 
 use std::io::{self, Read};
+use std::net::Ipv4Addr;
 
 use odp_edge_b_migrate::protocol::Status;
 use opendeskphone_hal::Mtd;
@@ -24,6 +25,8 @@ pub trait System {
     fn oob(&mut self, index: u32) -> io::Result<(u64, Box<dyn Read + '_>)>;
     /// Runs a program and answers its output; fails when the program does.
     fn run(&mut self, program: &str, args: &[&str]) -> io::Result<String>;
+    /// The phone's address towards `server`.
+    fn address(&mut self, server: Ipv4Addr) -> io::Result<Ipv4Addr>;
     fn reboot(&mut self) -> io::Result<()>;
 }
 

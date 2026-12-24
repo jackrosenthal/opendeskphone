@@ -61,7 +61,7 @@ The summary shows how each installation ended.  Press `q` to quit.
 
 The admin password of a stock Edge B phone is `admin` by default.  After five refused logins within a minute, the phone locks the admin account for a minute.
 
-The installer backs up the phone's flash to the computer, in `opendeskphone-installer/backups` in the user's data directory, e.g., `~/.local/share/opendeskphone-installer/backups/` on Linux.  The phone then restarts twice: into stock firmware, then into Open Desk Phone's recovery system, which shows the phone's address on the screen.  The installer installs Open Desk Phone through the recovery system.
+The installer backs up the phone's flash to the computer, in `opendeskphone-installer/backups` in the user's data directory, e.g., `~/.local/share/opendeskphone-installer/backups/` on Linux.  The phone then restarts twice: into stock firmware, then into Open Desk Phone's recovery, which fetches the firmware from the installer by TFTP, and shows each step on the screen.  Keep the installer running until the phone starts Open Desk Phone.  When the installer stops before then, the recovery also takes the firmware from a TFTP server at 192.168.0.23: see [Recovery over TFTP](recovery.md#recovery-over-tftp).
 
 The installer changes the phone's settings while it runs a script on the phone, and puts the settings back after.  If an installation stops before then, run the installer again: the installer puts back the settings it changed.  Until the phone has the `admin` password back, the installer's admin password for the phone is in `admin-password.txt` in the installation's backup directory.
 

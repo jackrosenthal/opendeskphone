@@ -1,5 +1,5 @@
 //! The installer's half of moving a stock Edge B to Open Desk Phone's boot
-//! loader and recovery system: it serves `odp-edge-b-migrate` by TFTP and the
+//! loader and recovery program: it serves `odp-edge-b-migrate` by TFTP and the
 //! program's inputs by HTTP, keeps the backups the program uploads, and
 //! follows the program's steps ([`odp_edge_b_migrate::protocol`]).
 
@@ -18,7 +18,7 @@ use hyper::body::Incoming;
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use odp_edge_b_migrate::protocol::{BACKUP, LOADER, NO_TOOL, RECOVERY, STATUS, Status, TOOL};
-use odp_edge_b_migrate::script::{self, EXITED, Migrate, Payload};
+use odp_edge_b_migrate::script::{self, EXITED, Migrate, Package, Payload};
 use rand::distr::{Alphanumeric, SampleString};
 use sha2::{Digest, Sha256};
 use tftp_rs::handler::{Handler, HandlerError, ReadRequest, WriteRequest};
@@ -68,7 +68,8 @@ impl Session {
     /// checks unless `force`.  The program makes the first run, or with
     /// `after_spare`, the run after the flip's phase 1.  Backups go into
     /// `backups`, which must not exist yet; without `backups`, the servers
-    /// take no backup.
+    /// take no backup.  The program tells the recovery where to fetch
+    /// `package`.
     pub async fn start(
         device: IpAddr,
         model: &str,
@@ -76,6 +77,7 @@ impl Session {
         after_spare: bool,
         inputs: Inputs,
         backups: Option<PathBuf>,
+        package: Option<Package>,
     ) -> anyhow::Result<Session> {
         let local = local_address_for(device)
             .with_context(|| format!("finding the local address that reaches {device}"))?;
@@ -139,6 +141,7 @@ impl Session {
             recovery_sha256: Sha256::digest(&inputs.recovery).into(),
             force,
             after_spare,
+            package,
         };
         let payload = script::payload(&Payload {
             tftp,
@@ -504,7 +507,7 @@ pub(crate) mod tests {
             recovery: Bytes::from_static(b"recovery"),
         };
         let kept = (!after_spare).then(|| backups.clone());
-        let session = Session::start(PHONE, "B10", false, after_spare, inputs, kept)
+        let session = Session::start(PHONE, "B10", false, after_spare, inputs, kept, None)
             .await
             .unwrap();
         let phone = Phone::new(session.payload());

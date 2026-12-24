@@ -4462,20 +4462,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "opendeskphone-edge-b-recovery"
-version = "3.4.4"
-dependencies = [
- "log",
- "odp-edge-b-boot",
- "opendeskphone-hal",
- "opendeskphone-net",
- "opendeskphone-slot-recovery",
- "opendeskphone-state",
- "opendeskphone-update",
- "tokio",
-]
-
-[[package]]
 name = "opendeskphone-espwifi"
 version = "3.4.4"
 dependencies = [

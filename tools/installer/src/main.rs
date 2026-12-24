@@ -29,6 +29,7 @@ mod mock_yealink;
 mod model;
 mod neighbors;
 mod odp;
+mod recovery;
 mod release;
 mod serve;
 mod tui;

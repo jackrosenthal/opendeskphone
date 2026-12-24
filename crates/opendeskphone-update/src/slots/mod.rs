@@ -27,6 +27,7 @@ pub use boot::{Boot, NVMEM_DEVICES, Running, loader_log};
 pub use host::{LoaderHost, ProcessHost};
 pub use odp_boot_slots::policy::{self, Slot};
 pub use package::{CarriedLoader, PackageInfo, SlotImage, Written};
+pub use recovery::refresh_recovery;
 pub use state::{SlotStatus, Status, confirm, repair, request_recovery, seed_state};
 
 use crate::error::{Result, UpdateError};

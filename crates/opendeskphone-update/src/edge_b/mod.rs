@@ -189,19 +189,6 @@ pub fn stock_info(start: &[u8]) -> Result<StockInfo> {
     Ok(stockfw::info(start)?)
 }
 
-/// In recovery, takes the stock firmware file a slot staged into memory,
-/// for [`commit`], and removes the file's variable; `Ok(None)` when no slot
-/// staged one.
-pub(crate) fn take_staged(
-    mtd: &mut dyn Mtd,
-    model: Model,
-    options: &Options,
-    sys: &StockSystem,
-    phase: &mut dyn FnMut(UpdatePhase),
-) -> Result<Option<Staged>> {
-    Ok(stock::take_staged(mtd, model, options, sys, phase)?.map(stock_staged))
-}
-
 fn stock_staged(s: stock::Staged) -> Staged {
     Staged {
         version: s.version,
@@ -225,7 +212,7 @@ pub(crate) fn commit(
     phase: &mut dyn FnMut(UpdatePhase),
 ) -> Result<Target> {
     if let Target::Stock(StockFile::EdgeB(file)) = target {
-        stock::commit(mtd, running, file, reverify, host, phase)?;
+        stock::commit(mtd, running, file, reverify, phase)?;
         return Ok(target.clone());
     }
     package::commit(&EdgeB, mtd, running, version, target, reverify, host, phase)

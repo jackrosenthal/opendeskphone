@@ -158,7 +158,7 @@ impl StockFile {
     /// T5x; `None` when recovery holds the file.
     pub fn slot(&self) -> Option<Bank> {
         match self {
-            StockFile::EdgeB(f) => f.slot(),
+            StockFile::EdgeB(f) => Some(f.slot()),
             StockFile::Vvx(f) => f.slot(),
             StockFile::T5x(f) => Some(f.slot()),
         }
@@ -533,33 +533,20 @@ impl<'a> Updater<'a> {
 
     /// In recovery, installs the stock firmware file that a slot staged,
     /// which returns the phone to stock; `Ok(None)` when no slot staged
-    /// one.  Returns the file's version.  An Edge B's return needs the
-    /// watchdog's feeder ([`Updater::watchdog`]).
+    /// one.  Returns the file's version.
     pub fn return_staged(&mut self) -> Result<Option<String>> {
         let result = (|| {
             let _lock = self.begin()?;
             let reporter = &mut self.reporter;
             let staged = match self.family {
-                Some(SlotFamily::EdgeB) if self.loader_host.is_none() => {
-                    return Err(UpdateError::Refused(
-                        "the return to stock needs the watchdog's feeder".into(),
-                    ));
-                }
-                Some(SlotFamily::EdgeB) => edge_b::take_staged(
-                    &mut *self.mtd,
-                    self.model,
-                    &self.options,
-                    &self.stock,
-                    &mut |p| reporter.phase(p),
-                )?,
                 Some(SlotFamily::Vvx) => {
                     crate::vvx::take_staged(&mut *self.mtd, &self.options, &self.stock, &mut |p| {
                         reporter.phase(p)
                     })?
                 }
-                Some(SlotFamily::T5x) | None => {
+                Some(SlotFamily::EdgeB | SlotFamily::T5x) | None => {
                     return Err(UpdateError::Refused(
-                        "only an Edge B or a VVX returns to stock from a staged file".into(),
+                        "only a VVX returns to stock from a staged file".into(),
                     ));
                 }
             };
