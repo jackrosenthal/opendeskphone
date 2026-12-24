@@ -11,6 +11,8 @@ pub enum ImageKind {
     Ht5xxBundle,
     /// An Open Desk Phone OTA package, a zip file (the Edge B and VVX models).
     Ota,
+    /// A Yealink `.rom` file, one for the whole T5 series.
+    Rom,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -51,6 +53,13 @@ pub const MODELS: &[Model] = &[
     ota("VVX450", "{version}_VVX450_firmware.zip"),
     ota("VVX500", "{version}_VVX500_firmware.zip"),
     ota("VVX600", "{version}_VVX600_firmware.zip"),
+    rom("T53"),
+    rom("T53C"),
+    rom("T53W"),
+    rom("T54"),
+    rom("T54W"),
+    rom("T57"),
+    rom("T57W"),
     ht5xx("HT502", "ht502fw.bin"),
     ht5xx("HT503", "ht503fw.bin"),
     ht5xx("GXW4004", "gxw4004fw.bin"),
@@ -70,6 +79,14 @@ const fn ota(name: &'static str, asset: &'static str) -> Model {
         name,
         asset,
         image: ImageKind::Ota,
+    }
+}
+
+const fn rom(name: &'static str) -> Model {
+    Model {
+        name,
+        asset: "{version}_T5X_firmware.rom",
+        image: ImageKind::Rom,
     }
 }
 
@@ -108,6 +125,10 @@ mod tests {
             "3_3_0_B30_firmware.zip"
         );
         assert_eq!(Model::find("D99"), None);
+        assert_eq!(
+            Model::find("T57W").unwrap().asset_name(v),
+            "3_3_0_T5X_firmware.rom"
+        );
         assert_eq!(
             Model::find("vvx410").unwrap().asset_name(v),
             "3_3_0_VVX410_firmware.zip"

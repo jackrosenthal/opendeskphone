@@ -161,6 +161,19 @@ impl fmt::Display for PasswordRefused {
 
 impl std::error::Error for PasswordRefused {}
 
+/// The error of an installation whose device has the image but was not found
+/// again; the message says so.
+#[derive(Debug)]
+pub struct Unconfirmed(pub String);
+
+impl fmt::Display for Unconfirmed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Unconfirmed {}
+
 /// One step of an installation, for the progress display.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Step {
@@ -359,5 +372,6 @@ pub fn families() -> Vec<Arc<dyn Family>> {
         Arc::new(crate::d80::D80Stock::default()),
         Arc::new(crate::edge_b::EdgeBStock::default()),
         Arc::new(crate::vvx::VvxStock::default()),
+        Arc::new(crate::yealink::YealinkStock::default()),
     ]
 }

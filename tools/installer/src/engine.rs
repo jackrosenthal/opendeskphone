@@ -10,7 +10,9 @@ use tokio::sync::OnceCell;
 use tokio_util::sync::CancellationToken;
 
 use crate::discovery::{self, ScanEvent, Subnet};
-use crate::family::{CredentialCheck, Device, Family, Install, Login, Net, Progress, Target};
+use crate::family::{
+    CredentialCheck, Device, Family, Install, Login, Net, Progress, Target, Unconfirmed,
+};
 use crate::image::{self, Image};
 use crate::model::Model;
 use crate::release::{Images, Release, Source};
@@ -206,8 +208,13 @@ impl Engine {
                 cancel,
                 force: self.force,
             })
-            .await?;
-        Ok(Outcome::Installed(version))
+            .await;
+        match version {
+            Ok(version) => Ok(Outcome::Installed(version)),
+            Err(e) => e
+                .downcast()
+                .map(|Unconfirmed(why)| Outcome::Unconfirmed(why)),
+        }
     }
 }
 
@@ -216,6 +223,8 @@ pub enum Outcome {
     Installed(String),
     /// The device runs the image's version already.
     Current(String),
+    /// The device has the image but was not found again; the message says so.
+    Unconfirmed(String),
 }
 
 /// Reads `files`; with `force`, a file goes to the model it is named for
@@ -235,21 +244,18 @@ fn read_files(
             .as_deref()
             .map(|n| Model::find(n).ok_or_else(|| anyhow!("unknown model {n:?}")))
             .transpose()?;
-        let image = match (image::verify(&data), named) {
-            (Ok(id), Some(m)) if id.model != m && !force => {
+        let data = bytes::Bytes::from(data);
+        let (models, version) = match (image::verify(&data), named) {
+            (Ok(id), Some(m)) if !id.is_for(m) && !force => {
                 bail!(
                     "{} is for the {}, not the {}",
                     path.display(),
-                    id.model.name,
+                    id.model_names(),
                     m.name
                 )
             }
-            (Ok(id), named) => Image {
-                file_name,
-                model: named.unwrap_or(id.model),
-                version: Some(id.version),
-                data: data.into(),
-            },
+            (Ok(id), Some(m)) => (vec![m], Some(id.version)),
+            (Ok(id), None) => (id.models, Some(id.version)),
             // The device's checks decide.
             (Err(e), Some(m)) => {
                 log::warn!(
@@ -257,12 +263,7 @@ fn read_files(
                     path.display(),
                     m.name
                 );
-                Image {
-                    file_name,
-                    model: m,
-                    version: None,
-                    data: data.into(),
-                }
+                (vec![m], None)
             }
             (Err(e), None) => {
                 return Err(e.context(format!(
@@ -272,8 +273,16 @@ fn read_files(
                 )));
             }
         };
-        if out.insert(image.model.name, image).is_some() {
-            bail!("two firmware files for one model");
+        for model in models {
+            let image = Image {
+                file_name: file_name.clone(),
+                model,
+                version,
+                data: data.clone(),
+            };
+            if out.insert(model.name, image).is_some() {
+                bail!("two firmware files for one model");
+            }
         }
     }
     Ok(out)

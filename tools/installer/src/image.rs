@@ -1,9 +1,12 @@
 //! Firmware images: what one is, and the checks it carries.
 
 use anyhow::{Context, anyhow, bail};
+use buffa::Message;
 use bytes::Bytes;
 use dpma_proto::firmware::grandstream as gs;
+use opendeskphone_ota::proto::Manifest;
 use opendeskphone_state::FirmwareVersion;
+use opendeskphone_yealink_image::Rom;
 
 use crate::model::{ImageKind, Model};
 
@@ -21,8 +24,20 @@ pub struct Image {
 /// What an image says it is.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Identity {
-    pub model: &'static Model,
+    /// The models it is for: one, but for a `.rom` file.
+    pub models: Vec<&'static Model>,
     pub version: FirmwareVersion,
+}
+
+impl Identity {
+    pub fn is_for(&self, model: &Model) -> bool {
+        self.models.contains(&model)
+    }
+
+    pub fn model_names(&self) -> String {
+        let names: Vec<_> = self.models.iter().map(|m| m.name).collect();
+        names.join(", ")
+    }
 }
 
 /// Checks a whole image: its envelope and the checksums inside, and that
@@ -30,6 +45,9 @@ pub struct Identity {
 pub fn verify(data: &[u8]) -> anyhow::Result<Identity> {
     if data.starts_with(b"PK\x03\x04") {
         return verify_ota(data);
+    }
+    if Rom::is_rom(data) {
+        return verify_rom(data);
     }
     let read = dpma_proto::firmware::Image::read(data).map_err(|e| anyhow!(e))?;
     let model = Model::find(&read.model).ok_or_else(|| {
@@ -50,18 +68,21 @@ pub fn verify(data: &[u8]) -> anyhow::Result<Identity> {
     match model.image {
         ImageKind::Eff => verify_eff(data)?,
         ImageKind::Ht5xxBundle => verify_bundle(data)?,
-        ImageKind::Ota => bail!(
-            "the image is for the {}, whose images are OTA packages",
+        ImageKind::Ota | ImageKind::Rom => bail!(
+            "the image is for the {}, whose images have another format",
             model.name
         ),
     }
-    Ok(Identity { model, version })
+    Ok(Identity {
+        models: vec![model],
+        version,
+    })
 }
 
 /// An OTA package: its model and version from its manifest, and every
 /// image read through, which checks its size and SHA-256.
 fn verify_ota(data: &[u8]) -> anyhow::Result<Identity> {
-    use opendeskphone_ota::proto::{Image as OtaImage, Manifest};
+    use opendeskphone_ota::proto::Image as OtaImage;
     use opendeskphone_ota::{Error, ImageReader};
 
     #[derive(Default)]
@@ -75,12 +96,12 @@ fn verify_ota(data: &[u8]) -> anyhow::Result<Identity> {
                 .ok_or_else(|| {
                     Error::Invalid("the package is for no model the installer knows".into())
                 })?;
-            let v = manifest.version.as_option().cloned().unwrap_or_default();
-            let part = |n: u32| {
-                u16::try_from(n).map_err(|_| Error::Invalid("version out of range".into()))
-            };
-            let version = FirmwareVersion::new(part(v.major)?, part(v.minor)?, part(v.patch)?);
-            self.0 = Some(Identity { model, version });
+            let version = manifest_version(manifest)
+                .ok_or_else(|| Error::Invalid("version out of range".into()))?;
+            self.0 = Some(Identity {
+                models: vec![model],
+                version,
+            });
             Ok(())
         }
         fn image(&mut self, _: &OtaImage, data: &mut ImageReader<'_>) -> Result<(), Error> {
@@ -99,6 +120,37 @@ fn verify_ota(data: &[u8]) -> anyhow::Result<Identity> {
         );
     }
     Ok(identity)
+}
+
+/// A Yealink `.rom` file: its models and version from its manifest, and the
+/// checksum of every block.
+fn verify_rom(data: &[u8]) -> anyhow::Result<Identity> {
+    let rom = Rom::parse(data).map_err(|e| anyhow!(".rom file: {e}"))?;
+    let manifest = rom
+        .block("manifest")
+        .context("the .rom file is not Open Desk Phone's")?;
+    let manifest =
+        Manifest::decode_from_slice(&manifest.data).map_err(|e| anyhow!("manifest: {e}"))?;
+    let models: Vec<_> = manifest
+        .models
+        .iter()
+        .filter_map(|m| Model::find(&m.name).filter(|m| m.image == ImageKind::Rom))
+        .collect();
+    if models.is_empty() {
+        bail!("the .rom file is for no model the installer knows");
+    }
+    let version = manifest_version(&manifest).context("the .rom file's version is out of range")?;
+    Ok(Identity { models, version })
+}
+
+fn manifest_version(manifest: &Manifest) -> Option<FirmwareVersion> {
+    let v = manifest.version.as_option().cloned().unwrap_or_default();
+    let part = |n| u16::try_from(n).ok();
+    Some(FirmwareVersion::new(
+        part(v.major)?,
+        part(v.minor)?,
+        part(v.patch)?,
+    ))
 }
 
 /// The images an Edge B firmware package carries for the migration from
@@ -176,8 +228,60 @@ fn verify_bundle(data: &[u8]) -> anyhow::Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// A `.rom` file for `models`.
+    pub(crate) fn rom(models: &[&str], version: FirmwareVersion, rootfs: Vec<u8>) -> Vec<u8> {
+        use opendeskphone_ota::proto::{Version, Volume};
+        use opendeskphone_yealink_image::{Block, BlockCipher, Header, Kind};
+        let version = Version {
+            major: version.major.into(),
+            minor: version.minor.into(),
+            patch: version.patch.into(),
+            ..Default::default()
+        };
+        let input = opendeskphone_ota::Input {
+            entry: "rootfs",
+            target: Volume::default().into(),
+            data: &rootfs,
+        };
+        let manifest = opendeskphone_ota::manifest(models, version, None, &[input]).unwrap();
+        let block = |kind, name, data| {
+            Block::new(kind, 0, name, "3.5.0.0", BlockCipher::None, data).unwrap()
+        };
+        Rom {
+            header: Header::t5x("3.5.0.0").unwrap(),
+            blocks: vec![
+                block(Kind::TOOL, "version", b"tool".to_vec()),
+                block(Kind::NAND_RAW, "manifest", manifest),
+                block(Kind::NAND_RAW, "rootfs", rootfs),
+            ],
+            trailer: Vec::new(),
+        }
+        .encode()
+        .unwrap()
+    }
+
+    #[test]
+    fn verifies_a_rom() {
+        let version = FirmwareVersion::new(3, 5, 0);
+        let file = rom(&["T54W", "X1", "T57W"], version, vec![5; 4096]);
+        let id = verify(&file).unwrap();
+        assert_eq!(
+            (id.model_names().as_str(), id.version),
+            ("T54W, T57W", version)
+        );
+
+        let mut corrupt = file.clone();
+        *corrupt.last_mut().unwrap() ^= 1;
+        assert!(verify(&corrupt).is_err());
+        assert!(verify(&file[..file.len() / 2]).is_err());
+
+        let mut stock = Rom::parse(&file).unwrap();
+        stock.blocks.remove(1);
+        assert!(verify(&stock.encode().unwrap()).is_err());
+    }
 
     #[test]
     fn verifies_an_eff() {
@@ -187,7 +291,7 @@ mod tests {
         assert_eq!(
             verify(&image).unwrap(),
             Identity {
-                model: Model::find("D60").unwrap(),
+                models: vec![Model::find("D60").unwrap()],
                 version: FirmwareVersion::new(3, 3, 0)
             }
         );
@@ -228,7 +332,7 @@ mod tests {
         assert_eq!(
             verify(&package).unwrap(),
             Identity {
-                model: Model::find("B20").unwrap(),
+                models: vec![Model::find("B20").unwrap()],
                 version: FirmwareVersion::new(3, 4, 0)
             }
         );

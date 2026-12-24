@@ -24,6 +24,8 @@ mod migrate;
 mod mock_phone;
 #[cfg(test)]
 mod mock_vvx;
+#[cfg(test)]
+mod mock_yealink;
 mod model;
 mod neighbors;
 mod odp;
@@ -33,6 +35,7 @@ mod tui;
 mod vvx;
 mod vvx_install;
 mod vvx_migrate;
+mod yealink;
 
 use std::path::PathBuf;
 use std::time::Duration;

@@ -5,7 +5,7 @@
 //! upload of the file is the fallback.
 
 use std::collections::HashMap;
-use std::sync::{Arc, LazyLock};
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use anyhow::{Context, anyhow, bail};
@@ -19,14 +19,14 @@ use tokio::sync::watch;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-use crate::discovery::{self, ScanEvent};
+use crate::discovery;
 use crate::family::{
     CredentialCheck, Device, Family, Firmware, Install, Login, Net, PasswordRefused, Progress,
     Scheme, Target,
 };
 use crate::image::Image;
 use crate::neighbors::{self, Mac};
-use crate::odp::OpenDeskPhone;
+use crate::odp::{OpenDeskPhone, find, has_mac};
 use crate::serve::{Fetch, Offer, ServeError};
 
 const ID: &str = "grandstream";
@@ -907,17 +907,6 @@ impl Job<'_> {
             }
         }
     }
-
-    /// Open Desk Phone on this ATA: its hostname names one of the ATA's
-    /// MACs, or the neighbor table gives its address one.
-    fn ours(&self, d: &Device) -> bool {
-        let named = d.hostname.as_ref().is_some_and(|h| {
-            self.macs
-                .iter()
-                .any(|m| *h == opendeskphone_state::hostname(self.image.model.name, m.into_array()))
-        });
-        named || neighbors::mac_of(d.address).is_some_and(|m| self.macs.contains(&m))
-    }
 }
 
 /// Looks for Open Desk Phone at the ATA's address, at each address the
@@ -953,9 +942,10 @@ impl Finder {
             self.swept = Some(Instant::now());
             job.progress
                 .report("Looking for the ATA's address under Open Desk Phone", None);
-            found.extend(sweep(job, &subnet).await);
+            let targets = discovery::hosts(&subnet, &discovery::own_addresses());
+            found.extend(find(job.net, targets, &job.cancel).await);
         }
-        for d in found.into_iter().filter(|d| job.ours(d)) {
+        for d in found.into_iter().filter(|d| has_mac(d, &job.macs)) {
             let version = d.version.clone().unwrap_or_default();
             if job
                 .image
@@ -998,19 +988,6 @@ fn local_subnet(host: std::net::IpAddr) -> Option<discovery::Subnet> {
         .ok()?
         .into_iter()
         .find(|s| s.net.contains(&v4))
-}
-
-async fn sweep(job: &Job<'_>, subnet: &discovery::Subnet) -> Vec<Device> {
-    let families: Vec<Arc<dyn Family>> = vec![Arc::new(OpenDeskPhone)];
-    let targets = discovery::hosts(subnet, &discovery::own_addresses());
-    let found = std::sync::Mutex::new(Vec::new());
-    discovery::scan(job.net, &families, targets, 128, &job.cancel, &|e| {
-        if let ScanEvent::Found(d) = e {
-            found.lock().unwrap().push(d);
-        }
-    })
-    .await;
-    found.into_inner().unwrap()
 }
 
 #[async_trait]
@@ -1304,7 +1281,7 @@ mod tests {
 
 #[cfg(test)]
 mod e2e {
-    use std::sync::Mutex;
+    use std::sync::{Arc, Mutex};
 
     use opendeskphone_state::FirmwareVersion;
 

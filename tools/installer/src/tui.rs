@@ -771,6 +771,10 @@ impl App {
                     lines.push(Line::from(""));
                     lines.push(Line::from(format!("Failed: {e}")).red());
                 }
+                if let InstallState::Done(Outcome::Unconfirmed(why)) = &r.install {
+                    lines.push(Line::from(""));
+                    lines.push(Line::from(format!("Not confirmed: {why}")).yellow());
+                }
                 lines.push(Line::from(""));
                 lines.push(Line::from("Enter to close").dim());
                 popup(f, "Device", lines);
@@ -963,6 +967,7 @@ impl App {
             let text = match &r.install {
                 InstallState::Done(Outcome::Installed(v)) => format!("installed {v}"),
                 InstallState::Done(Outcome::Current(v)) => format!("runs {v} already"),
+                InstallState::Done(Outcome::Unconfirmed(why)) => format!("not confirmed: {why}"),
                 InstallState::Failed(e) => format!("failed: {e}"),
                 InstallState::Running(_) | InstallState::Waiting => "stopped watching".into(),
                 InstallState::Idle => continue,
@@ -1055,6 +1060,9 @@ fn install_span(i: &InstallState) -> Span<'static> {
         .cyan(),
         InstallState::Done(Outcome::Installed(v)) => Span::raw(format!("Installed {v}")).green(),
         InstallState::Done(Outcome::Current(v)) => Span::raw(format!("Runs {v} already")).green(),
+        InstallState::Done(Outcome::Unconfirmed(why)) => {
+            Span::raw(format!("Not confirmed: {why}")).yellow()
+        }
         InstallState::Failed(e) => Span::raw(format!("Failed: {e}")).red(),
     }
 }

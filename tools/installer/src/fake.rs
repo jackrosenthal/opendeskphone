@@ -274,7 +274,7 @@ async fn respond(
             };
             let mut s = state.lock().unwrap();
             let answer = match crate::image::verify(&upload.data) {
-                Ok(id) if !id.model.name.eq_ignore_ascii_case(s.phone.model) => 105,
+                Ok(id) if id.model_names() != s.phone.model => 105,
                 Ok(id) if id.version.dotted() == s.phone.installed => {
                     s.restart(Next::OpenDeskPhone);
                     1
@@ -402,6 +402,7 @@ async fn upload(req: Request<Incoming>, path: &str) -> Option<Upload> {
 /// session, the login with the default password, and a firmware upload and
 /// its install.
 pub struct OpenDeskPhone {
+    hostname: String,
     model: opendeskphone_state::Model,
     state: Mutex<Running>,
 }
@@ -423,6 +424,7 @@ impl OpenDeskPhone {
             .find(|m| m.name() == model)
             .unwrap();
         OpenDeskPhone {
+            hostname: String::new(),
             model,
             state: Mutex::new(Running {
                 version: version.into(),
@@ -431,6 +433,13 @@ impl OpenDeskPhone {
                 uploads: Vec::new(),
             }),
         }
+    }
+
+    /// Names the device after `mac`, as Open Desk Phone does by default.
+    pub fn with_mac(mut self, mac: &str) -> Self {
+        let mac: crate::neighbors::Mac = mac.parse().unwrap();
+        self.hostname = opendeskphone_state::hostname(self.model.name(), mac.into_array());
+        self
     }
 
     /// The images uploaded, most recent last.
@@ -451,6 +460,7 @@ impl OpenDeskPhone {
             model: model.into(),
             version: running.version.clone(),
             recovery_image: running.recovery,
+            hostname: self.hostname.clone(),
             ..Default::default()
         };
         match path.as_str() {
@@ -482,10 +492,10 @@ impl OpenDeskPhone {
             }
             "/upload/firmware" => {
                 let id = crate::image::verify(&body).unwrap();
-                if !allow_other_model && id.model.name != self.model.name() {
+                if !allow_other_model && id.model_names() != self.model.name() {
                     let message = format!(
                         "This firmware is for the {}, and this phone is a {}.",
-                        id.model.name,
+                        id.model_names(),
                         self.model.name()
                     );
                     let refused =

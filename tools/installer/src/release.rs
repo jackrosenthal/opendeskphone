@@ -12,8 +12,9 @@ use opendeskphone_state::FirmwareVersion;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
+use tokio::sync::OnceCell;
 
-use crate::image::{self, Image};
+use crate::image::{self, Identity, Image};
 use crate::model::Model;
 
 const API: &str = "https://api.github.com/repos/jackrosenthal/opendeskphone/releases";
@@ -118,12 +119,15 @@ pub enum Source {
     Files(HashMap<&'static str, Image>),
 }
 
+type Loaded = OnceCell<(Bytes, Identity)>;
+
 /// Downloads and checks each model's image once.
 pub struct Images {
     pub source: Source,
     client: reqwest::Client,
     cache: PathBuf,
-    loaded: tokio::sync::Mutex<HashMap<&'static str, Arc<tokio::sync::OnceCell<Image>>>>,
+    /// By the asset's name, since models can share an asset.
+    loaded: tokio::sync::Mutex<HashMap<&'static str, Arc<Loaded>>>,
 }
 
 impl Images {
@@ -161,43 +165,44 @@ impl Images {
             }
             Source::Release(r) => r,
         };
+        let asset = release.asset(model).ok_or_else(|| {
+            anyhow!(
+                "release {} has no {} for the {}",
+                release.tag,
+                model.asset_name(release.version),
+                model.name
+            )
+        })?;
         let cell = self
             .loaded
             .lock()
             .await
-            .entry(model.name)
+            .entry(model.asset)
             .or_default()
             .clone();
-        cell.get_or_try_init(|| async {
-            let asset = release.asset(model).ok_or_else(|| {
-                anyhow!(
-                    "release {} has no {} for the {}",
-                    release.tag,
-                    model.asset_name(release.version),
-                    model.name
-                )
-            })?;
-            let data = self.download(release, asset, progress).await?;
-            let id = image::verify(&data).with_context(|| asset.name.clone())?;
-            if id.model != model || id.version != release.version {
-                bail!(
-                    "{} holds {} {}, not {} {}",
-                    asset.name,
-                    id.model.name,
-                    id.version.dotted(),
-                    model.name,
-                    release.version.dotted()
-                );
-            }
-            Ok(Image {
-                file_name: asset.name.clone(),
-                model,
-                version: Some(id.version),
-                data,
+        let (data, id) = cell
+            .get_or_try_init(|| async {
+                let data = self.download(release, asset, progress).await?;
+                let id = image::verify(&data).with_context(|| asset.name.clone())?;
+                anyhow::Ok((data, id))
             })
+            .await?;
+        if !id.is_for(model) || id.version != release.version {
+            bail!(
+                "{} holds {} {}, not {} {}",
+                asset.name,
+                id.model_names(),
+                id.version.dotted(),
+                model.name,
+                release.version.dotted()
+            );
+        }
+        Ok(Image {
+            file_name: asset.name.clone(),
+            model,
+            version: Some(id.version),
+            data: data.clone(),
         })
-        .await
-        .cloned()
     }
 
     async fn download(

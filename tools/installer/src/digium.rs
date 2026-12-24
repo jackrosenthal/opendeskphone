@@ -540,7 +540,7 @@ mod tests {
         let id = crate::image::verify(&data).unwrap();
         Image {
             file_name: "local.eff".into(),
-            model: id.model,
+            model: id.models[0],
             version: Some(id.version),
             data: data.into(),
         }

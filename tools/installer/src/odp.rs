@@ -4,8 +4,8 @@
 //! browser does.
 
 use std::fmt;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, anyhow, bail};
@@ -18,9 +18,11 @@ use reqwest::StatusCode;
 use reqwest::header::{CONTENT_TYPE, COOKIE, LOCATION, SET_COOKIE};
 use tokio_util::sync::CancellationToken;
 
+use crate::discovery::{self, ScanEvent};
 use crate::family::{
     CredentialCheck, Device, Family, Firmware, Install, Login, Net, Scheme, Target, origin, origins,
 };
+use crate::neighbors::{self, Mac};
 
 pub struct OpenDeskPhone;
 
@@ -625,6 +627,33 @@ pub(crate) async fn recovered(
         device.address,
         RECOVERY_TIMEOUT.as_secs() / 60
     )
+}
+
+/// The devices at `targets` that run Open Desk Phone.
+pub(crate) async fn find(
+    net: &Net,
+    targets: Vec<Target>,
+    cancel: &CancellationToken,
+) -> Vec<Device> {
+    let families: Vec<Arc<dyn Family>> = vec![Arc::new(OpenDeskPhone)];
+    let found = Mutex::new(Vec::new());
+    discovery::scan(net, &families, targets, 128, cancel, &|e| {
+        if let ScanEvent::Found(d) = e {
+            found.lock().unwrap().push(d);
+        }
+    })
+    .await;
+    found.into_inner().unwrap()
+}
+
+/// Whether `device`, which runs Open Desk Phone, has one of `macs`: by the
+/// hostname, or by the neighbor table.
+pub(crate) fn has_mac(device: &Device, macs: &[Mac]) -> bool {
+    let named = device.hostname.as_ref().is_some_and(|h| {
+        macs.iter()
+            .any(|m| *h == opendeskphone_state::hostname(&device.model, m.into_array()))
+    });
+    named || neighbors::mac_of(device.address).is_some_and(|m| macs.contains(&m))
 }
 
 /// Waits until the device at `base` reports `version`.

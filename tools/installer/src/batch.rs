@@ -55,6 +55,7 @@ pub async fn run(engine: Engine, install: bool, password: Option<String>) -> any
         match result {
             Ok(Outcome::Installed(v)) => eprintln!("{}: installed {v}", device.endpoint),
             Ok(Outcome::Current(v)) => eprintln!("{}: runs {v} already", device.endpoint),
+            Ok(Outcome::Unconfirmed(why)) => eprintln!("{}: not confirmed: {why}", device.endpoint),
             Err(e) => {
                 failed += 1;
                 eprintln!("{}: failed: {e:#}", device.endpoint);
