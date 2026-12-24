@@ -3884,6 +3884,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "odp-t5x-early"
+version = "3.4.4"
+dependencies = [
+ "crc",
+ "libc",
+ "odp-t5x-boot",
+ "opendeskphone-hal",
+ "rustix",
+ "tempfile",
+]
+
+[[package]]
 name = "odp-vvx-boot"
 version = "3.4.4"
 dependencies = [

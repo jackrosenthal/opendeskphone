@@ -1,0 +1,19 @@
+[package]
+name = "odp-t5x-early"
+description = "Open Desk Phone: the /init of the Yealink T5 series' kernel, which steps the trial of a bank, and mounts the data and the root file system"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+libc.workspace = true
+odp-t5x-boot = { path = "../odp-t5x-boot", features = ["flash"] }
+opendeskphone-hal = { path = "../opendeskphone-hal" }
+rustix = { version = "1", features = ["fs", "mm", "mount", "process", "system"] }
+
+[dev-dependencies]
+crc = "3.4"
+opendeskphone-hal = { path = "../opendeskphone-hal", features = ["memnand"] }
+tempfile = "3"

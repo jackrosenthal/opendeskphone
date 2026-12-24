@@ -8,6 +8,7 @@ members = [
     "crates/jffs2-image",
     "crates/odp-atomic64",
     "crates/odp-t5x-boot",
+    "crates/odp-t5x-early",
     "crates/opendeskphone",
     "crates/opendeskphone-app-sdk",
     "crates/opendeskphone-app-sdk-macros",

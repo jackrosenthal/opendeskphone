@@ -1,0 +1,10 @@
+# The built-in initramfs of the Yealink T5 series' kernel, as
+# crates/opendeskphone-early/initramfs.list is the BCMRING phones'.  @INIT@
+# is odp-t5x-early.
+dir /dev 0755 0 0
+nod /dev/console 0600 0 0 c 5 1
+dir /proc 0755 0 0
+dir /sys 0755 0 0
+dir /config 0755 0 0
+dir /root 0755 0 0
+file /init @INIT@ 0755 0 0
