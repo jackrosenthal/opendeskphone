@@ -70,9 +70,12 @@ members = [
     # The loaders' board-independent crates, which build and test on the
     # host.  The loaders are the workspace in boot/.
     "boot/boot0",
+    "boot/dwmac",
     "boot/edge-b-boot",
+    "boot/recovery",
     "boot/slots",
     "boot/tftp",
+    "boot/ubi",
     "boot/vvx-boot",
     # The DPMA module for Asterisk, its libraries, its test suites, and its
     # own `cargo xtask` (docs/src/content/docs/open-dpma/development.md).  dpma-sys

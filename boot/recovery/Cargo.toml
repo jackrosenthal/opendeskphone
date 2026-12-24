@@ -1,0 +1,21 @@
+[package]
+name = "odp-boot-recovery"
+description = "Open Desk Phone: the loaders' recovery over TFTP: the download, the steps, the messages, and the picture (no_std)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[features]
+# Several servers, with gateways, and several files.  Without the feature, only
+# the first of each counts, which saves space.
+several = []
+
+[dependencies]
+embedded-graphics = { version = "0.8.2", default-features = false }
+odp-boot-tftp = { path = "../tftp" }
+odp-boot-ubi = { path = "../ubi" }
+odp-boot0 = { path = "../boot0" }
+smoltcp = { version = "0.14", default-features = false, features = ["alloc", "medium-ethernet", "proto-ipv4", "socket-udp"] }
+ttftp = "0.2"

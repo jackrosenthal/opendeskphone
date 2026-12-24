@@ -1,0 +1,12 @@
+[package]
+name = "odp-boot-dwmac"
+description = "Open Desk Phone: the Synopsys DWMAC1000 Ethernet controller, polled, for the loaders (no_std)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+odp-boot0 = { path = "../boot0" }
+smoltcp = { version = "0.14", default-features = false, features = ["alloc", "medium-ethernet"] }
