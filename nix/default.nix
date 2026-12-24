@@ -104,6 +104,9 @@
 #   odp-t5x-early          `/init` of the kernel's initramfs (ARMv7, static)
 #   stub-t5x               the code in front of the zImage (boot/t5x-stub): its
 #                          ELF image and t5x-stub.bin
+#   boot0-t5x              the loader for the place of stock's U-Boot
+#                          (boot/t5x-boot0), which no ROM has: its ELF image
+#                          and t5x-boot0.img
 #   odp-t5x-install        the program in the ROM that installs the ROM from
 #                          stock firmware (ARMv7, static)
 #   rootfs-tree-t5x        the root file system as a directory

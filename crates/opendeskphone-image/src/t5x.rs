@@ -22,6 +22,7 @@ use opendeskphone_ota::proto::{KernelPart, Volume};
 use opendeskphone_ota::{Input, Target};
 use opendeskphone_state::FirmwareVersion;
 use opendeskphone_yealink_image::{Block, BlockCipher, Header, Kind, Rom, Text};
+use sha2::{Digest, Sha256};
 
 use crate::kernel::DTB_MAGIC;
 use crate::{Res, package, raw_image, read, s, write};
@@ -37,6 +38,14 @@ const PART_ALIGN: usize = 8;
 /// Where U-Boot copies the uImage's payload, and starts its first byte.
 const UIMAGE_LOAD: u32 = 0x0200_8000;
 const UIMAGE_HEADER: usize = 64;
+/// Where the miniloader copies the loader, and starts its first byte.
+const LOADER_LOAD: u32 = 0x0060_0000;
+const LOADER_HEADER: usize = 0x800;
+/// Where the guard moves itself.
+const GUARD_LOAD: u32 = 0x0050_0000;
+/// One erase block, so that a power cut leaves either image whole: stock's
+/// U-Boot is in the second half of the partition `uboot`.
+const LOADER_MAX: usize = 128 << 10;
 /// The most that odp-t5x-install takes for the bank's UBIFS volume.
 const UIMAGE_MAX: usize = 7 << 20;
 /// Leaves room for bad blocks in the bank's volume `odp`.
@@ -46,6 +55,13 @@ const ROOTFS_MAX: usize = 38 << 20;
 pub enum T5xCmd {
     /// The entry stub's ELF -> the image that goes in front of the zImage
     Stub {
+        elf: PathBuf,
+        #[arg(long)]
+        out: PathBuf,
+    },
+    /// The guard's and the loader's ELF -> the image that the miniloader starts, in the place of stock's U-Boot
+    Loader {
+        guard: PathBuf,
         elf: PathBuf,
         #[arg(long)]
         out: PathBuf,
@@ -80,23 +96,81 @@ pub struct RomArgs {
 pub fn run(cmd: T5xCmd) -> Res<()> {
     match cmd {
         T5xCmd::Stub { elf, out } => stub(&elf, &out),
+        T5xCmd::Loader { guard, elf, out } => loader(&guard, &elf, &out),
         T5xCmd::Rom(args) => build(args),
     }
 }
 
-fn stub(elf: &Path, out: &Path) -> Res<()> {
+/// The ELF file's bytes from `address`, where the entry must be.
+fn image_at(elf: &Path, address: u32) -> Res<Vec<u8>> {
     let (mut raw, load, entry, _) = raw_image(elf)?;
-    if entry != UIMAGE_LOAD {
+    if entry != address {
         return Err(format!(
-            "{}: the entry is {entry:#010x}, not {UIMAGE_LOAD:#010x}",
+            "{}: the entry is {entry:#010x}, not {address:#010x}",
             elf.display()
         ));
     }
     // The first segment may start with the ELF headers.
-    let raw = raw.split_off((entry - load) as usize);
+    Ok(raw.split_off((entry - load) as usize))
+}
+
+fn stub(elf: &Path, out: &Path) -> Res<()> {
+    let raw = image_at(elf, UIMAGE_LOAD)?;
     write(out, &raw)?;
     println!("{}: {} bytes", out.display(), raw.len());
     Ok(())
+}
+
+fn loader(guard: &Path, elf: &Path, out: &Path) -> Res<()> {
+    let body = guarded(image_at(guard, GUARD_LOAD)?, &image_at(elf, LOADER_LOAD)?);
+    // Where this word is zero, the miniloader writes 504 bytes of memory
+    // settings over the image, after the check of the hash.
+    if body[0x10..0x14] == [0; 4] {
+        return Err("the guard's fifth word is zero".into());
+    }
+    let image = loader_image(&body);
+    fits("the loader", image.len(), LOADER_MAX)?;
+    write(out, &image)?;
+    println!("{}: {} bytes", out.display(), image.len());
+    Ok(())
+}
+
+/// The guard, the loader's length, and the loader.
+fn guarded(mut guard: Vec<u8>, loader: &[u8]) -> Vec<u8> {
+    guard.resize(guard.len().next_multiple_of(4), 0);
+    guard.extend((loader.len() as u32).to_le_bytes());
+    guard.extend(loader);
+    // The miniloader's hash unit takes whole words.
+    guard.resize(guard.len().next_multiple_of(4), 0);
+    guard
+}
+
+/// Puts the miniloader's header in front of `body`.
+fn loader_image(body: &[u8]) -> Vec<u8> {
+    let [load, size, hash_len] = [LOADER_LOAD, body.len() as u32, 32].map(|w: u32| w.to_le_bytes());
+    let hash = Sha256::new()
+        .chain_update(body)
+        .chain_update(load)
+        .chain_update(size)
+        .chain_update(hash_len)
+        .finalize();
+    // The miniloader also takes a body with a wrong hash when this CRC fits.
+    // Zero would fit a body that reads as zeros.
+    let no_crc = [0xff; 4];
+    let mut image = [
+        // The guard looks for U-Boot, and tells this image by the mark.
+        b"LOADER  ODP\0".as_slice(),
+        &[0; 4],
+        &load,
+        &size,
+        &no_crc,
+        &hash_len,
+        &hash,
+    ]
+    .concat();
+    image.resize(LOADER_HEADER, 0);
+    image.extend(body);
+    image
 }
 
 fn build(a: RomArgs) -> Res<()> {

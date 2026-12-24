@@ -92,6 +92,8 @@ jobs:
           - name: kernel-t5x
           # The entry stub, with its host tests.
           - name: stub-t5x
+          # The loader, with its host tests.  No ROM has the loader.
+          - name: boot0-t5x
 
           - name: kernel-vvx
           # Each model's loader, with the loader's host tests.

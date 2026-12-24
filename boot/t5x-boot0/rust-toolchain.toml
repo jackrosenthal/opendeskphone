@@ -1,0 +1,5 @@
+# A nightly for build-std: the target has no prebuilt core library.
+[toolchain]
+channel = "nightly-2026-12-18"
+components = ["rust-src", "rustfmt", "clippy"]
+profile = "minimal"

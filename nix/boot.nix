@@ -99,6 +99,20 @@ let
         '';
         tests = "-p odp-t5x-stub";
       };
+      # The Yealink T5x series' loader, one build for every model.
+      # t5x-boot0.img, with the guard in front, is for the partition `uboot`.
+      # No ROM has the loader.
+      boot0-t5x = {
+        dir = "t5x-boot0";
+        features = [ ];
+        bin = "odp-t5x-boot0";
+        moreBins = [ "odp-t5x-guard" ];
+        name = "odp-t5x-boot0";
+        images = ''
+          opendeskphone-image t5x loader $out/odp-t5x-guard.elf $out/odp-t5x-boot0.elf --out $out/t5x-boot0.img
+        '';
+        tests = "-p odp-t5x-boot0";
+      };
     };
 
   src = lib.fileset.toSource {
@@ -114,7 +128,10 @@ let
       (root + "/crates/opendeskphone-ht5xx-image")
       # The flash interface that edge-b-boot writes the boot state through.
       (root + "/crates/opendeskphone-ctrl")
+      # The environment's format, for t5x-stub and t5x-boot0.
       (root + "/crates/odp-t5x-boot")
+      # Stock's form of UBIFS, for t5x-boot0.
+      (root + "/crates/opendeskphone-yealink-image")
       (root + "/open-dpma/crates/dpma-bytes")
       (root + "/open-dpma/crates/dpma-proto")
     ];
@@ -126,14 +143,17 @@ let
       dir,
       features,
       bin,
+      # Installed as `<bin>.elf`.
+      moreBins ? [ ],
       name,
       images,
       tests,
     }:
     let
-      # A target spec file's output directory is named by its stem.
-      target = lib.removeSuffix ".json" (
-        baseNameOf (lib.importTOML (root + "/boot/${dir}/.cargo/config.toml")).build.target
+      # A target spec file's output directory is named by its stem.  A loader
+      # with two targets has `moreBins` for the first and `bin` for the last.
+      targets = map (t: lib.removeSuffix ".json" (baseNameOf t)) (
+        lib.toList (lib.importTOML (root + "/boot/${dir}/.cargo/config.toml")).build.target
       );
       toolchain = rust-bin.fromRustupToolchainFile (root + "/boot/${dir}/rust-toolchain.toml");
       rustPlatform = makeRustPlatform {
@@ -181,7 +201,10 @@ let
       '';
       installPhase = ''
         runHook preInstall
-        install -D -m 0644 boot/target/${target}/release/${bin} $out/${name}.elf
+        install -D -m 0644 boot/target/${lib.last targets}/release/${bin} $out/${name}.elf
+        ${lib.concatMapStrings (b: ''
+          install -D -m 0644 boot/target/${lib.head targets}/release/${b} $out/${b}.elf
+        '') moreBins}
         find $out -type f -exec remove-references-to -t ${toolchain} {} +
         runHook postInstall
       '';

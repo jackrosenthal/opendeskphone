@@ -1,0 +1,13 @@
+[build]
+# The guard is ARM code, and the loader Thumb code, which is smaller.
+target = ["armv7a-none-eabi", "thumbv7a-none-eabi"]
+
+[target.thumbv7a-none-eabi]
+rustflags = ["--cfg", 'aes_backend_soft="compact"', "-Zfmt-debug=shallow"]
+
+[unstable]
+build-std = ["core", "alloc"]
+build-std-features = ["compiler-builtins-mem", "optimize_for_size"]
+
+[profile.release]
+trim-paths = "all"
