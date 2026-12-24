@@ -1,6 +1,6 @@
 //! The board-independent parts of odp-smol's first stages: the polled
 //! console and timer ([`Hal`]), the Ctrl-C window that asks for recovery
-//! ([`window`]), an XMODEM receiver ([`xmodem`]), and legacy U-Boot images
+//! ([`window`]), the keys that do ([`held`]), an XMODEM receiver ([`xmodem`]), and legacy U-Boot images
 //! ([`uimage`]).  First stages poll: interrupts stay off.
 //!
 //! With the `nor` feature, [`nor`] holds the boot flow of a board that
@@ -13,12 +13,14 @@ extern crate std;
 
 use core::sync::atomic::{AtomicU32, Ordering};
 
+mod keys;
 #[cfg(feature = "nor")]
 pub mod nor;
 pub mod uimage;
 mod window;
 pub mod xmodem;
 
+pub use keys::held;
 pub use window::{CtrlC, window};
 
 static LAST_FEED: AtomicU32 = AtomicU32::new(0);
