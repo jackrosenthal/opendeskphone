@@ -220,14 +220,16 @@ pub fn stock_slot(mtd: &mut dyn Mtd, board: &Board) -> Result<Option<stock_flash
 /// whose blocks [`hwdesc::find`] counts from the start of the flash.  The
 /// size of `factory`, which the loader sets by the chip's size, gives the
 /// layout.
-pub fn read_hwdesc(mtd: &mut dyn Mtd) -> Option<HwDesc> {
+pub fn read_hwdesc(mtd: &mut dyn Mtd) -> Result<HwDesc> {
     let block = u64::from(BLOCK);
-    let mut loader = mtd.open(LOADER.name).ok()?;
-    let mut factory = mtd.open(NAND_256M.factory.name).ok()?;
+    let mut loader = mtd.open_read_only(LOADER.name)?;
+    let mut factory = mtd.open_read_only(NAND_256M.factory.name)?;
     let size = factory.info().size;
     let layout = LAYOUTS
         .into_iter()
-        .find(|l| u64::from(l.factory.size) == size)?;
+        .find(|l| u64::from(l.factory.size) == size)
+        .ok_or_else(|| UpdateError::Layout(format!("{size} bytes of factory data")))?;
+    let mut failed = None;
     let (loader_first, factory_first) = (LOADER.offset / BLOCK, layout.factory.offset / BLOCK);
     // A block whose mark cannot be read counts as bad.
     let bad: Vec<bool> = (0..layout.hwdesc_search.end)
@@ -244,20 +246,31 @@ pub fn read_hwdesc(mtd: &mut dyn Mtd) -> Option<HwDesc> {
         |b| {
             let mut page = [0; PAGE as usize];
             let offset = u64::from(b.checked_sub(factory_first)?) * block;
-            factory.read(offset, &mut page).ok()?;
+            let read = factory.read(offset, &mut page);
+            read.map_err(|e| failed = Some(e)).ok()?;
             Some(page)
         },
         |b| bad.get(b as usize).copied().unwrap_or(true),
     )
     .map(|(_, desc)| desc)
+    .ok_or_else(|| match failed {
+        Some(e) => e.into(),
+        None => UpdateError::Layout("no hardware descriptor".into()),
+    })
+}
+
+/// The board that the phone's hardware descriptor names.
+fn board(mtd: &mut dyn Mtd) -> Option<Board> {
+    let desc = read_hwdesc(mtd)
+        .inspect_err(|e| log::warn!("firmware update: {e}"))
+        .ok()?;
+    hwdesc::board(&desc.part, &desc.revision)
 }
 
 /// The variant of the phone's board, which picks among a package's images:
 /// empty unless the hardware descriptor names a board with one.
 pub fn variant(mtd: &mut dyn Mtd) -> &'static str {
-    read_hwdesc(mtd)
-        .and_then(|d| hwdesc::board(&d.part, &d.revision))
-        .map_or("", |b| b.variant)
+    board(mtd).map_or("", |b| b.variant)
 }
 
 /// Reads a package and, unless `pass` is [`Pass::Check`], puts a firmware
@@ -293,8 +306,7 @@ pub(crate) fn stage(
         )?;
         return Ok(stock_staged(s));
     }
-    let (phone, variant) = match read_hwdesc(mtd).and_then(|d| hwdesc::board(&d.part, &d.revision))
-    {
+    let (phone, variant) = match board(mtd) {
         Some(board) => (board.name, board.variant),
         None if options.allow_other_model => (model, ""),
         None => {

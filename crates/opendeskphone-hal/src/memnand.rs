@@ -166,6 +166,8 @@ struct Inner {
     layout_vols: Vec<UbiVolumeInfo>,
     ubis: Vec<Ubi>,
     mounts: Vec<Mount>,
+    /// Partitions that only [`Mtd::open_read_only`] opens.
+    protected: HashSet<String>,
     /// Calls that fail once after this many more succeed.
     faults: HashMap<Call, u32>,
     /// Volume names: updates complete with a bit flipped.
@@ -339,6 +341,7 @@ impl MemNand {
             layout_vols: vols,
             ubis: Vec::new(),
             mounts: Vec::new(),
+            protected: HashSet::new(),
             faults: HashMap::new(),
             corrupt_updates: HashSet::new(),
             corrupt_files: HashSet::new(),
@@ -489,6 +492,11 @@ impl MemNand {
                 volumes: u.vols.iter().map(|v| v.info.clone()).collect(),
             })
             .collect()
+    }
+
+    /// Protects partition `name` from writes, as a kernel can.
+    pub fn protect(&self, name: &str) {
+        self.0.lock().unwrap().protected.insert(name.into());
     }
 
     /// The call `call` after the next `after` such calls fails, once.
@@ -692,6 +700,12 @@ impl Mtd for MemNand {
         Ok(parts.chain(g.subs.iter().map(|s| s.info.clone())).collect())
     }
     fn open(&mut self, name: &str) -> Result<Box<dyn MtdPartition>> {
+        if self.0.lock().unwrap().protected.contains(name) {
+            return Err(HalError::io(name, io::ErrorKind::PermissionDenied.into()));
+        }
+        self.open_read_only(name)
+    }
+    fn open_read_only(&mut self, name: &str) -> Result<Box<dyn MtdPartition>> {
         let g = self.0.lock().unwrap();
         if g.subs.iter().any(|s| s.info.name == name) {
             return Err(HalError::Unsupported("the data of an added partition"));

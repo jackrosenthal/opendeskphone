@@ -5,6 +5,8 @@ use std::str::FromStr;
 
 use odp_edge_b_boot::layout::{FACTORY, MFD_MODEL, MFD_MODEL_LEN};
 use odp_vvx_boot::layout as vvx;
+use opendeskphone_net::MacAddr;
+use opendeskphone_update::UpdateError;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Model {
@@ -255,9 +257,11 @@ pub fn detect() -> Option<Model> {
 }
 
 /// The running VVX's MAC address, from its hardware descriptor.
-pub fn vvx_mac() -> Option<[u8; 6]> {
-    let mut mtd = opendeskphone_hal::phone::PhoneMtd::open().ok()?;
-    opendeskphone_update::vvx::read_hwdesc(&mut mtd).map(|d| d.mac)
+pub fn vvx_mac() -> Result<MacAddr, UpdateError> {
+    let mut mtd = opendeskphone_hal::phone::PhoneMtd::open()?;
+    Ok(MacAddr(
+        opendeskphone_update::vvx::read_hwdesc(&mut mtd)?.mac,
+    ))
 }
 
 #[cfg(test)]

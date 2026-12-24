@@ -51,7 +51,7 @@ pub(crate) struct Phoned {
 /// The board of the phone's `hwDesc`, and the board's layouts.
 pub(crate) fn phone(mtd: &mut dyn Mtd) -> Result<Phoned> {
     let desc = super::read_hwdesc(mtd)
-        .ok_or_else(|| UpdateError::Refused("the hardware descriptor does not read".into()))?;
+        .map_err(|e| UpdateError::Refused(format!("the hardware descriptor does not read: {e}")))?;
     let board = hwdesc::board(&desc.part, &desc.revision).ok_or_else(|| {
         UpdateError::Refused(format!(
             "part number {} revision {} is no VVX that Open Desk Phone knows",

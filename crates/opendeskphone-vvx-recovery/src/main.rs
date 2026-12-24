@@ -32,6 +32,7 @@ fn main() {
     let mut notes = Vec::new();
     if let Some(named) = desc
         .as_ref()
+        .ok()
         .and_then(|d| hwdesc::board(&d.part, &d.revision))
         .filter(|b| b.name != board.name)
     {
@@ -45,13 +46,16 @@ fn main() {
         ));
     }
     let ifaces = IfaceNames::default();
-    let mac = desc.map(|d| MacAddr(d.mac)).or_else(|| {
-        notes.push((
-            log::Level::Warn,
-            "no hardware descriptor; keeping the kernel's MAC address".into(),
-        ));
-        MacAddr::of_interface(ifaces.conduit.as_deref().unwrap_or(&ifaces.lan))
-    });
+    let mac = match desc {
+        Ok(desc) => Some(MacAddr(desc.mac)),
+        Err(e) => {
+            notes.push((
+                log::Level::Warn,
+                format!("{e}; keeping the kernel's MAC address"),
+            ));
+            MacAddr::of_interface(ifaces.conduit.as_deref().unwrap_or(&ifaces.lan))
+        }
+    };
     let loader = vvx::flash_loader(mtd.as_mut()).map_err(|e| e.to_string());
     let stock = vvx::stock_slot(mtd.as_mut(), &board).map_err(|e| e.to_string());
     let (field, keep_ubi) = ubi_facts(&loader, &stock);

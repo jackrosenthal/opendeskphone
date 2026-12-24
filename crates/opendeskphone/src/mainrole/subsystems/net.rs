@@ -417,11 +417,9 @@ fn read_mac(ctx: &Context, config: Option<&SharedConfig>) -> Option<MacAddr> {
         // The simulator's interfaces are the host's.
         _ if ctx.sim => None,
         Family::Vvx => {
-            let mac = crate::model::vvx_mac().map(MacAddr);
-            if mac.is_none() {
-                warn!("net: no hardware descriptor; keeping the kernel's MAC");
-            }
-            mac
+            let mac = crate::model::vvx_mac();
+            mac.inspect_err(|e| warn!("net: {e}; keeping the kernel's MAC"))
+                .ok()
         }
         _ => {
             let ifaces = plain_config(ctx, None).ifaces;

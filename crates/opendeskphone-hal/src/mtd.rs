@@ -83,6 +83,11 @@ pub trait Mtd: Send {
     fn partitions(&self) -> Result<Vec<MtdInfo>>;
     /// Opens a partition by name.
     fn open(&mut self, name: &str) -> Result<Box<dyn MtdPartition>>;
+    /// Opens a partition by name for reads.  The kernel refuses [`Mtd::open`]
+    /// for a partition that it protects from writes.
+    fn open_read_only(&mut self, name: &str) -> Result<Box<dyn MtdPartition>> {
+        self.open(name)
+    }
     /// Adds the partition `name`, `size` bytes from `offset` in the
     /// partition `parent`.
     fn add_partition(&mut self, parent: &str, name: &str, offset: u64, size: u64) -> Result<()> {

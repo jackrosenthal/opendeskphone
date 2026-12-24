@@ -766,8 +766,9 @@ fn reads_the_descriptor_past_bad_blocks() {
         &[("bootl1", 4), ("loader", 12), ("factory", 48)],
         Vec::new(),
     );
+    nand.protect("factory");
     let mut mtd = nand.clone();
-    assert_eq!(read_hwdesc(&mut mtd), None);
+    assert!(read_hwdesc(&mut mtd).is_err());
     // Blocks 20 and 21, `factory`'s fifth and sixth.
     let block = BLOCK as usize;
     let mut factory = vec![0xff; 6 * block];
@@ -775,13 +776,13 @@ fn reads_the_descriptor_past_bad_blocks() {
     factory[5 * block..][..PAGE as usize].copy_from_slice(&page("3111-46157-002"));
     nand.load("factory", &factory);
     assert_eq!(
-        read_hwdesc(&mut mtd),
+        read_hwdesc(&mut mtd).ok(),
         hwdesc::parse(&page("3111-46162-001"))
     );
     // A bad block in `loader` moves the descriptor to block 21.
     nand.set_bad("loader", 3);
     assert_eq!(
-        read_hwdesc(&mut mtd),
+        read_hwdesc(&mut mtd).ok(),
         hwdesc::parse(&page("3111-46157-002"))
     );
 }
@@ -803,5 +804,5 @@ fn reads_an_entry_phones_descriptor_from_its_factory() {
     let mut factory = vec![0xff; 8 * block];
     factory[7 * block..][..PAGE as usize].copy_from_slice(&page);
     nand.load("factory", &factory);
-    assert_eq!(read_hwdesc(&mut nand.clone()), hwdesc::parse(&page));
+    assert_eq!(read_hwdesc(&mut nand.clone()).ok(), hwdesc::parse(&page));
 }

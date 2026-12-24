@@ -167,6 +167,24 @@ impl PhoneMtd {
             .map_err(|e| HalError::io(format!("MEMREADOOB {path} at {offset:#x}"), e))
     }
 
+    fn open_with(
+        &self,
+        name: &str,
+        open: fn(&Path, i32) -> std::io::Result<File>,
+    ) -> Result<Box<dyn MtdPartition>> {
+        let mut info = self.find(name)?;
+        let path = PathBuf::from(format!("/dev/mtd{}", info.index));
+        let file =
+            open(&path, 0).map_err(|e| HalError::io(format!("{name} ({})", path.display()), e))?;
+        let mut u = MtdInfoUser::default();
+        ioctl(file.as_raw_fd(), MEMGETINFO, &mut u).map_err(|e| HalError::io("MEMGETINFO", e))?;
+        info.size = u.size as u64;
+        info.erase_size = u.erasesize;
+        info.write_size = u.writesize.max(1);
+        info.oob_size = u.oobsize;
+        Ok(Box::new(PhonePartition { file, info }))
+    }
+
     fn find(&self, name: &str) -> Result<MtdInfo> {
         self.partitions()?
             .into_iter()
@@ -245,16 +263,11 @@ impl Mtd for PhoneMtd {
     }
 
     fn open(&mut self, name: &str) -> Result<Box<dyn MtdPartition>> {
-        let mut info = self.find(name)?;
-        let path = PathBuf::from(format!("/dev/mtd{}", info.index));
-        let file = open_rw(&path, 0).map_err(|e| HalError::io(path.display().to_string(), e))?;
-        let mut u = MtdInfoUser::default();
-        ioctl(file.as_raw_fd(), MEMGETINFO, &mut u).map_err(|e| HalError::io("MEMGETINFO", e))?;
-        info.size = u.size as u64;
-        info.erase_size = u.erasesize;
-        info.write_size = u.writesize.max(1);
-        info.oob_size = u.oobsize;
-        Ok(Box::new(PhonePartition { file, info }))
+        self.open_with(name, open_rw)
+    }
+
+    fn open_read_only(&mut self, name: &str) -> Result<Box<dyn MtdPartition>> {
+        self.open_with(name, open_ro)
     }
 
     fn add_partition(&mut self, parent: &str, name: &str, offset: u64, size: u64) -> Result<()> {
