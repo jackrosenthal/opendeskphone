@@ -166,18 +166,61 @@ pub(crate) fn service_icon(network: &Network, accounts: &Accounts) -> Option<&'s
     None
 }
 
-/// Draws the status icons in the header band `r`, from its left edge.
-pub(crate) fn draw_status_icons(cx: &Cx, c: &mut Canvas, r: IRect, fg: Rgb) {
+/// The gaps between the status icons: before the first, before a count, and
+/// after each.
+struct IconGaps {
+    start: i32,
+    count: i32,
+    after: i32,
+}
+
+/// The gaps for the status icons in a band `w` wide, smaller on the color
+/// skins where the icons would not fit otherwise, and the width that the
+/// icons take with them, with the first gap at both ends.
+fn status_icon_gaps(cx: &Cx, w: i32) -> (IconGaps, i32) {
     let th = cx.th;
-    let f = th.font(Font::Normal);
+    let icons = status_icons(cx);
+    let width = |gaps: &IconGaps| {
+        let widths = icons.iter().filter_map(|(name, count)| {
+            let count = match count {
+                0 => 0,
+                n => gaps.count + th.font(Font::Normal).width(&n.to_string()),
+            };
+            Some(th.icon(name)?.width() + count + gaps.after)
+        });
+        2 * gaps.start + widths.sum::<i32>() - gaps.after
+    };
     // Stock: the first icon starts at x 8 (color); the count follows 8
     // pixels after it.
-    let (start, gap, after) = if th.gray {
+    let (start, count, after) = if th.gray {
         (3, 2, 5)
     } else {
         (th.px(8), th.px(8), th.px(12))
     };
-    let mut x = r.x + start;
+    let wide = IconGaps {
+        start,
+        count,
+        after,
+    };
+    let needed = width(&wide);
+    if th.gray || needed <= w {
+        return (wide, needed);
+    }
+    let tight = IconGaps {
+        start,
+        count: th.px(4),
+        after: th.px(6),
+    };
+    let needed = width(&tight);
+    (tight, needed)
+}
+
+/// Draws the status icons in the header band `r`, from its left edge.
+pub(crate) fn draw_status_icons(cx: &Cx, c: &mut Canvas, r: IRect, fg: Rgb) {
+    let th = cx.th;
+    let f = th.font(Font::Normal);
+    let (gaps, _) = status_icon_gaps(cx, r.w);
+    let mut x = r.x + gaps.start;
     let old = c.push_clip(r);
     for (name, count) in status_icons(cx) {
         let Some(icon) = th.icon(name) else { continue };
@@ -185,12 +228,18 @@ pub(crate) fn draw_status_icons(cx: &Cx, c: &mut Canvas, r: IRect, fg: Rgb) {
         x += icon.width();
         if count > 0 {
             let s = count.to_string();
-            x += gap;
+            x += gaps.count;
             x += c.text(f, x, r.y + (r.h - f.height()) / 2 + f.ascent as i32, &s, fg);
         }
-        x += after;
+        x += gaps.after;
     }
     c.restore_clip(old);
+}
+
+/// The header bar of the color skins with tabs at the left: as wide as the
+/// screen, and down to the first tabs.
+fn header_bar(th: &Theme) -> Option<IRect> {
+    (!th.gray && th.left_tabs > 0).then(|| IRect::new(0, 0, th.width, th.tab_y))
 }
 
 /// Draws the line-key tabs, the right column from `x`.  Tab `i` is at
@@ -329,7 +378,7 @@ pub(crate) fn clock_layout(th: &Theme, area: IRect) -> ClockLayout {
             date_base: 196,
         };
     }
-    // Gray, small color, and the VVX 450: no stock clock to match (stock
+    // Gray, and color with a header bar: no stock clock to match (stock
     // shows a logo with a small time line under it on gray), so the block
     // is centered in the area beside the tabs.
     let big = th.clock_font();
@@ -337,7 +386,14 @@ pub(crate) fn clock_layout(th: &Theme, area: IRect) -> ClockLayout {
         .glyph('0')
         .map(|g| g.top as i32)
         .unwrap_or(big.ascent as i32);
-    let block = digits + 4 + th.line_h;
+    let (gap, row, ascent) = if th.gray {
+        (4, th.line_h, th.font(Font::Normal).ascent)
+    } else {
+        // The header bar has the date.
+        (0, 0, 0)
+    };
+    let ascent = ascent as i32;
+    let block = digits + gap + row;
     let top = area.y + ((area.h - block) / 2).max(0);
     let cx = area.x + area.w / 2;
     ClockLayout {
@@ -345,7 +401,7 @@ pub(crate) fn clock_layout(th: &Theme, area: IRect) -> ClockLayout {
         time_base: top + digits,
         mer_x: 0,
         date_cx: cx,
-        date_base: top + digits + 4 + (th.line_h + th.font(Font::Normal).ascent as i32) / 2,
+        date_base: top + digits + gap + (row + ascent) / 2,
     }
 }
 
@@ -361,10 +417,10 @@ pub(crate) fn idle_app_h(th: &Theme) -> i32 {
 }
 
 /// Width of the idle-screen area offered to an app's idle view: the
-/// clock area's ([`clock_area`]), and on the touch skin, which has its
-/// lines below, the screen's.
+/// clock area's ([`clock_area`]), and on the touch skins with no tabs beside
+/// the clock, the screen's.
 pub(crate) fn idle_app_w(th: &Theme) -> i32 {
-    if th.touch() {
+    if th.touch() && th.left_tabs == 0 {
         th.width
     } else {
         clock_area(th, th.soft_y).w
@@ -381,7 +437,7 @@ pub(crate) fn clock_area(th: &Theme, bottom: i32) -> IRect {
 /// The widest clock fits in the clock area.  Where it does not (the B30,
 /// with tabs at both sides), the header band shows the time instead.
 fn clock_fits(th: &Theme) -> bool {
-    let widest = th.clock_font().width("12:58") + 3 + th.meridiem_font().width("PM");
+    let widest = th.clock_font().width("12:58") + th.px(3) + th.meridiem_font().width("PM");
     clock_area(th, th.soft_y).w >= widest
 }
 
@@ -1299,6 +1355,19 @@ impl Screen for Idle {
             c.fill(header, th.title_bg);
             draw_status_icons(cx, c, icons, th.title_fg);
             c.text_in(f, clock, &when, th.title_fg, HAlign::Center);
+        } else if let Some(bar) = header_bar(th) {
+            c.fill(bar, th.title_bg);
+            let mut icons = bar;
+            if clock_set {
+                let f = th.font(Font::Bold);
+                let date = civil.date();
+                let w = f.width(&date);
+                let text = IRect::new(bar.x + th.title_pad, bar.y, w, bar.h);
+                c.text_in(f, text, &date, th.title_fg, HAlign::Left);
+                icons = bar.split_left(text.right()).1;
+            }
+            let w = status_icon_gaps(cx, icons.w).1;
+            draw_status_icons(cx, c, icons.split_right(w).1, th.title_fg);
         } else if th.gray {
             gray_header(cx, c, header, None);
         } else {
@@ -1339,11 +1408,16 @@ impl Screen for Idle {
         let tw = big.width(&time);
         if !stock_clock(th) {
             let mf = th.meridiem_font();
-            let mw = if mer.is_empty() { 0 } else { mf.width(mer) + 3 };
+            let gap = th.px(3);
+            let mw = if mer.is_empty() {
+                0
+            } else {
+                mf.width(mer) + gap
+            };
             let x = lay.date_cx - (tw + mw) / 2;
             c.text(big, x, lay.time_base, &time, th.wallpaper_fg);
             if !mer.is_empty() {
-                c.text(mf, x + tw + 3, lay.time_base, mer, th.wallpaper_fg);
+                c.text(mf, x + tw + gap, lay.time_base, mer, th.wallpaper_fg);
             }
         } else {
             // With a meridiem the time ends where stock's does; without
@@ -1364,7 +1438,7 @@ impl Screen for Idle {
                 );
             }
         }
-        if clock_set {
+        if clock_set && header_bar(th).is_none() {
             let date = civil.date();
             c.text(
                 sub,
