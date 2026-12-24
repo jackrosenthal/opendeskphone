@@ -185,17 +185,31 @@ impl Layout {
         self.kernel_a.size - 4 * BLOCK
     }
 
+    /// The two copies of the recovery program, a half of `recovery` each.
+    pub const fn recovery_copies(&self) -> [Partition; 2] {
+        let first = Partition {
+            size: self.recovery.size / 2,
+            ..self.recovery
+        };
+        [first, self.recovery.second_half()]
+    }
+
     /// The largest image for `recovery`, by the same rule.
     pub const fn recovery_image_max(&self) -> u32 {
         self.recovery.size - 4 * BLOCK
     }
 
+    /// The blocks that Linux's UBI keeps for bad blocks: its default of 20
+    /// per 1024 of the whole flash.
+    pub const fn ubi_reserve(&self) -> u32 {
+        20 * self.blocks / 1024
+    }
+
     /// The logical erase blocks of the UBI device in `ubi` with no bad
     /// blocks: the blocks less UBI's layout volume, wear-leveling, and
-    /// atomic change blocks, and its default reserve of 20 blocks per 1024
-    /// of the whole flash for bad blocks.
+    /// atomic change blocks, and [`Layout::ubi_reserve`].
     pub const fn ubi_lebs(&self) -> u32 {
-        self.ubi.size / BLOCK - 4 - 20 * self.blocks / 1024
+        self.ubi.size / BLOCK - 4 - self.ubi_reserve()
     }
 
     /// Slot `slot`'s root file system.

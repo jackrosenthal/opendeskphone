@@ -13,6 +13,7 @@ members = [
     "t5x-boot0",
     "t5x-stub",
     "vvx-boot0",
+    "vvx-recovery",
 ]
 exclude = [
     "boot0",
@@ -26,6 +27,7 @@ exclude = [
     "ubi",
     "ubifs",
     "vvx-boot",
+    "vvx-stock",
 ]
 
 [workspace.package]

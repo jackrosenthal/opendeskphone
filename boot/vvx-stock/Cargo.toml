@@ -1,0 +1,27 @@
+[package]
+name = "odp-vvx-stock"
+description = "Open Desk Phone: the check of a stock firmware file of the Polycom VVX series, and the return to stock from that file (no_std)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[features]
+# `sample`, for tests.
+testing = ["lzma-rust2/std", "lzma-rust2/encoder", "dep:tar", "odp-vvx-boot/std"]
+
+[dependencies]
+crc = "3.4"
+lzma-rust2 = { version = "0.27", default-features = false, features = ["xz"] }
+odp-boot-recovery = { path = "../recovery" }
+odp-boot-slot-install = { path = "../slot-install" }
+odp-boot-slots = { path = "../slots" }
+odp-boot-ubi = { path = "../ubi" }
+odp-boot-ubifs = { path = "../ubifs" }
+odp-vvx-boot = { path = "../vvx-boot", features = ["alloc"] }
+tar = { version = "0.4", default-features = false, optional = true }
+
+[dev-dependencies]
+lzokay = { version = "2.0", default-features = false, features = ["decompress"] }
+odp-vvx-stock = { path = ".", features = ["testing"] }

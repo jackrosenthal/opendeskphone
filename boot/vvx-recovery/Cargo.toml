@@ -1,0 +1,51 @@
+[package]
+name = "odp-vvx-recovery"
+description = "Open Desk Phone: the recovery program of the Polycom VVX series' loader, which installs firmware from a TFTP server"
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[features]
+# The model to build for, which sets the flash layout, the display, and the
+# file's name.
+vvx101 = []
+vvx150 = []
+vvx201 = []
+vvx250 = []
+vvx300 = []
+vvx301 = []
+vvx310 = []
+vvx311 = []
+vvx350 = []
+vvx400 = []
+vvx401 = []
+vvx410 = []
+vvx411 = []
+vvx450 = []
+vvx500 = []
+vvx600 = []
+
+[[bin]]
+name = "odp-vvx-recovery"
+test = false
+bench = false
+
+[dependencies]
+critical-section = "1.2"
+embedded-alloc = { version = "0.7", default-features = false, features = ["llff"] }
+embedded-graphics = { version = "0.8.2", default-features = false }
+odp-boot0 = { path = "../boot0" }
+odp-boot-recovery = { path = "../recovery", features = ["several"] }
+odp-boot-slot-install = { path = "../slot-install" }
+odp-boot-slots = { path = "../slots" }
+odp-boot-tftp = { path = "../tftp" }
+odp-smol-bcmring = { path = "../../smol/chips/bcmring" }
+odp-vvx-boot = { path = "../vvx-boot", features = ["alloc"] }
+odp-vvx-stock = { path = "../vvx-stock" }
+semver = { version = "1.0", default-features = false }
+sha2 = { version = "0.11", default-features = false }
+smoltcp = { version = "0.14", default-features = false, features = ["alloc", "medium-ethernet", "proto-ipv4", "socket-udp"] }
+
+[build-dependencies]
+toml = { version = "1.2", default-features = false, features = ["std", "parse", "serde"] }

@@ -97,9 +97,10 @@ jobs:
           - name: boot0-t5x
 
           - name: kernel-vvx
-          # Each model's loader, with the loader's host tests.
+          # Each model's loader, with the loader's host tests, and recovery
+          # program.
           - name: boot0-vvx
-            installables: .#boot0-vvx300 .#boot0-vvx301 .#boot0-vvx310 .#boot0-vvx311 .#boot0-vvx400 .#boot0-vvx401 .#boot0-vvx410 .#boot0-vvx411 .#boot0-vvx101 .#boot0-vvx150 .#boot0-vvx201 .#boot0-vvx250 .#boot0-vvx350 .#boot0-vvx450 .#boot0-vvx500 .#boot0-vvx600
+            installables: .#boot0-vvx300 .#boot0-vvx301 .#boot0-vvx310 .#boot0-vvx311 .#boot0-vvx400 .#boot0-vvx401 .#boot0-vvx410 .#boot0-vvx411 .#boot0-vvx101 .#boot0-vvx150 .#boot0-vvx201 .#boot0-vvx250 .#boot0-vvx350 .#boot0-vvx450 .#boot0-vvx500 .#boot0-vvx600 .#recovery-vvx300 .#recovery-vvx301 .#recovery-vvx310 .#recovery-vvx311 .#recovery-vvx400 .#recovery-vvx401 .#recovery-vvx410 .#recovery-vvx411 .#recovery-vvx101 .#recovery-vvx150 .#recovery-vvx201 .#recovery-vvx250 .#recovery-vvx350 .#recovery-vvx450 .#recovery-vvx500 .#recovery-vvx600
 
           - name: smol-ht502
             artifact: firmware-ht502

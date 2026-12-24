@@ -5,6 +5,7 @@ use std::rc::Rc;
 use odp_boot_slots::{Env, policy, store};
 use odp_vvx_boot::bootblock::{self, LoaderId};
 use odp_vvx_boot::layout::{BLOCK, LOADER, NAND_256M, UBI_LEB};
+use odp_vvx_boot::loader::RECORD;
 use odp_vvx_boot::sim::sample;
 use odp_vvx_boot::stock::{self, Checksum};
 use opendeskphone_hal::memnand::Op;
@@ -13,7 +14,6 @@ use opendeskphone_ota::proto::{self, Version};
 use opendeskphone_ota::{Input, Target as OtaTarget};
 use opendeskphone_state::Model;
 
-use super::loader::RECORD;
 use super::*;
 use crate::install::{Installed, Target, Updater};
 use crate::memnand::{self, MemNand};

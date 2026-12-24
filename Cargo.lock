@@ -4223,6 +4223,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "odp-vvx-stock"
+version = "3.4.4"
+dependencies = [
+ "crc",
+ "lzma-rust2",
+ "lzokay",
+ "odp-boot-recovery",
+ "odp-boot-slot-install",
+ "odp-boot-slots",
+ "odp-boot-ubi",
+ "odp-boot-ubifs",
+ "odp-vvx-boot",
+ "odp-vvx-stock",
+ "tar",
+]
+
+[[package]]
 name = "ogg"
 version = "0.9.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

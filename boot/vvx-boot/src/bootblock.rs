@@ -14,6 +14,13 @@
 //! | 0x44 | [`LoaderId`]: `ODPV`, then three little-endian `u32`s |
 //! | `size` − 4 | Byte sum of every byte before the checksum |
 
+#[cfg(any(feature = "alloc", test))]
+use alloc::{
+    format,
+    string::{String, ToString},
+    vec,
+    vec::Vec,
+};
 use core::fmt;
 
 use crate::layout::BLOCK;
@@ -21,7 +28,7 @@ use crate::layout::BLOCK;
 use crate::ram;
 pub use crate::ram::LINK;
 pub use crate::stock::Element;
-#[cfg(any(feature = "std", test))]
+#[cfg(any(feature = "alloc", test))]
 use crate::stock::{self, Checksum};
 
 /// The longest boot image, so that the element fits one block with a
@@ -100,8 +107,7 @@ impl fmt::Display for Error {
     }
 }
 
-#[cfg(any(feature = "std", test))]
-impl std::error::Error for Error {}
+impl core::error::Error for Error {}
 
 /// Checks a boot image: magic, type, size, padding, sum, and `runAddr`.
 /// Returns the image's [`LoaderId`], if the image has one.
@@ -156,7 +162,7 @@ pub fn parse_element(block: &[u8]) -> Result<Element<'_>, Error> {
 /// the name `BootBlock`, the image's [`LoaderId`] as the version, a header
 /// checksum with the payload sum ([`Checksum::WithPayloadSum`]), and the
 /// metadata's `Checksum=`.
-#[cfg(any(feature = "std", test))]
+#[cfg(any(feature = "alloc", test))]
 pub fn element(image: &[u8]) -> Result<Vec<u8>, Error> {
     let id = check_boot_image(image)?;
     let version = id.map(|id| id.to_string()).unwrap_or_default();
@@ -190,18 +196,18 @@ pub fn element(image: &[u8]) -> Result<Vec<u8>, Error> {
 }
 
 /// The element's name, as stock's updater writes `BootBlock`.
-#[cfg(any(feature = "std", test))]
+#[cfg(any(feature = "alloc", test))]
 const ELEMENT_NAME: &str = "BootBlock";
 /// Stock's `BootBlock` options are unknown; no type bit is set.
-#[cfg(any(feature = "std", test))]
+#[cfg(any(feature = "alloc", test))]
 const ELEMENT_OPTIONS: u32 = 0;
 /// Stock's `BootBlock` header length is unknown; the strings fit with any
 /// [`LoaderId`].
-#[cfg(any(feature = "std", test))]
+#[cfg(any(feature = "alloc", test))]
 const ELEMENT_HEADER_LEN: usize = 0x80;
 
 /// A header convention in which two elements differ.
-#[cfg(any(feature = "std", test))]
+#[cfg(any(feature = "alloc", test))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Mismatch {
     pub field: &'static str,
@@ -209,7 +215,7 @@ pub struct Mismatch {
     pub ours: String,
 }
 
-#[cfg(any(feature = "std", test))]
+#[cfg(any(feature = "alloc", test))]
 impl fmt::Display for Mismatch {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
@@ -223,7 +229,7 @@ impl fmt::Display for Mismatch {
 /// How `stock`'s header differs from `ours` in what `BootL1` may depend
 /// on: the options, what the header checksum sums, the header length, and
 /// whether the payload starts with a Broadcom boot image.
-#[cfg(any(feature = "std", test))]
+#[cfg(any(feature = "alloc", test))]
 pub fn mismatches(stock: &Element, ours: &Element) -> Vec<Mismatch> {
     const FIELDS: [&str; 4] = ["options", "header checksum", "header length", "payload"];
     let values = |e: &Element| {
@@ -292,47 +298,8 @@ pub fn classify(payload: &[u8]) -> Payload {
 /// start at [`LINK`], end with `.bss` by [`ram::LOADER_END`], and carry a
 /// [`LoaderId`].
 #[cfg(any(feature = "std", test))]
-pub fn boot_image(elf_bytes: &[u8]) -> Result<Vec<u8>, Error> {
-    use object::LittleEndian;
-    use object::elf::{FileHeader32, PT_LOAD};
-    use object::read::elf::{FileHeader, ProgramHeader};
-
-    let e = LittleEndian;
-    let header = FileHeader32::<LittleEndian>::parse(elf_bytes)
-        .map_err(|_| Error::Elf("not a 32-bit little-endian ELF"))?;
-    if header.e_machine(e) != object::elf::EM_ARM {
-        return Err(Error::Elf("not ARM"));
-    }
-    if header.e_entry(e) != LINK {
-        return Err(Error::Elf("entry is not the link address"));
-    }
-    let segments = header
-        .program_headers(e, elf_bytes)
-        .map_err(|_| Error::Elf("bad program headers"))?;
-    let mut code = Vec::new();
-    for s in segments.iter().filter(|s| s.p_type(e) == PT_LOAD) {
-        let (paddr, vaddr, memsz) = (s.p_paddr(e), s.p_vaddr(e), s.p_memsz(e));
-        let bytes = s
-            .data(e, elf_bytes)
-            .map_err(|_| Error::Elf("segment outside the file"))?;
-        if vaddr
-            .checked_add(memsz)
-            .is_none_or(|end| end > ram::LOADER_END)
-        {
-            return Err(Error::Elf("loads past the loader's memory"));
-        }
-        if bytes.is_empty() {
-            continue;
-        }
-        let at = paddr
-            .checked_sub(LINK)
-            .ok_or(Error::Elf("loads below the link address"))? as usize;
-        if at + bytes.len() > BOOT_IMAGE_MAX {
-            return Err(Error::Size);
-        }
-        code.resize(code.len().max(at + bytes.len()), 0);
-        code[at..at + bytes.len()].copy_from_slice(bytes);
-    }
+pub fn boot_image(elf: &[u8]) -> Result<Vec<u8>, Error> {
+    let code = crate::elf::code(elf, LINK..ram::LOADER_END).map_err(Error::Elf)?;
     if HEADER_LEN + code.len() + 4 > BOOT_IMAGE_MAX {
         return Err(Error::Size);
     }
@@ -533,7 +500,7 @@ mod tests {
         );
         assert_eq!(
             boot_image(&elf(LINK, &[seg(LINK, id, ram::LOADER_END)])),
-            Err(Error::Elf("loads past the loader's memory"))
+            Err(Error::Elf("loads past the memory"))
         );
         assert_eq!(
             boot_image(&elf(LINK, &[seg(LINK, &[0; 20], 20)])),

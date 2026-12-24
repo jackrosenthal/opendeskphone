@@ -754,6 +754,9 @@ name = "lzma-rust2"
 version = "0.27.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20067898f0c218545f6e00c366a15d9e266ef4214de13dd68923f4d57a62ce9f"
+dependencies = [
+ "sha2",
+]
 
 [[package]]
 name = "lzma-turbo"
@@ -1159,6 +1162,41 @@ dependencies = [
  "odp-smol-bcmring",
  "odp-vvx-boot",
  "toml",
+]
+
+[[package]]
+name = "odp-vvx-recovery"
+version = "0.0.0"
+dependencies = [
+ "critical-section",
+ "embedded-alloc",
+ "embedded-graphics",
+ "odp-boot-recovery",
+ "odp-boot-slot-install",
+ "odp-boot-slots",
+ "odp-boot-tftp",
+ "odp-boot0",
+ "odp-smol-bcmring",
+ "odp-vvx-boot",
+ "odp-vvx-stock",
+ "semver",
+ "sha2",
+ "smoltcp",
+ "toml",
+]
+
+[[package]]
+name = "odp-vvx-stock"
+version = "3.4.4"
+dependencies = [
+ "crc",
+ "lzma-rust2",
+ "odp-boot-recovery",
+ "odp-boot-slot-install",
+ "odp-boot-slots",
+ "odp-boot-ubi",
+ "odp-boot-ubifs",
+ "odp-vvx-boot",
 ]
 
 [[package]]

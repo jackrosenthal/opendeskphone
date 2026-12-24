@@ -92,8 +92,9 @@
 #   ota-<model>            the Open Desk Phone OTA package: loader, kernel,
 #                          the kernels of the model's board variants, root
 #                          file system, recovery image, and odp-vvx-migrate
-#   recovery-<model>       the recovery uImage, for the `recovery` partition
-#                          or an XMODEM boot
+#   recovery-<model>       the recovery program that the loader starts
+#                          (boot/vvx-recovery): its ELF image and
+#                          recovery.uimage, for the `recovery` partition
 #   loader-<model>         an OTA package of boot0-<model> alone
 #
 # The Yealink T5x series, which takes the D80's firmware binary, shell, and
@@ -470,7 +471,6 @@ let
   packages = lib.mapAttrs' (m: v: lib.nameValuePair "ota-${m}" v) (
     image.edgeB.packages // image.vvx.packages
   );
-  recoveries = lib.mapAttrs' (m: v: lib.nameValuePair "recovery-${m}" v) image.vvx.recoveryImages;
   vvxLoaderPackages = lib.mapAttrs' (m: v: lib.nameValuePair "loader-${m}" v) image.vvx.loaders;
   vvxRootfs =
     lib.mapAttrs' (m: v: lib.nameValuePair "rootfs-tree-${m}" v) image.vvx.rootfsTree
@@ -544,7 +544,6 @@ in
   // kernels
   // effs
   // packages
-  // recoveries
   // vvxLoaderPackages
   // vvxRootfs
   // boot

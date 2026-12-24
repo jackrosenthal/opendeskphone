@@ -92,7 +92,7 @@ pub fn uimage(
 
 /// A legacy uImage of `data`, named `ODP a.b.c WHAT`, loaded and entered at
 /// `load`, at most `max` bytes long.
-fn wrap(data: &[u8], version: &str, what: &str, load: u32, max: u32) -> Res<Vec<u8>> {
+pub fn wrap(data: &[u8], version: &str, what: &str, load: u32, max: u32) -> Res<Vec<u8>> {
     let v: FirmwareVersion = version.parse().map_err(s)?;
     let len = HEADER_LEN + data.len();
     if len > max as usize {

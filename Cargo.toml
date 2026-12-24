@@ -79,6 +79,7 @@ members = [
     "boot/ubi",
     "boot/ubifs",
     "boot/vvx-boot",
+    "boot/vvx-stock",
     # The DPMA module for Asterisk, its libraries, its test suites, and its
     # own `cargo xtask` (docs/src/content/docs/open-dpma/development.md).  dpma-sys
     # reads the headers of an Asterisk source tree, so dpma-sys, dpma-ast,

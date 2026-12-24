@@ -2,17 +2,20 @@
 //!
 //! - `boot-image`: the loader's ELF as the Broadcom boot image that stock
 //!   `BootL1` loads from the first good block of `loader`.
+//! - `recovery-image`: the recovery program's ELF as a uImage, which the
+//!   loader starts as a kernel.
 //! - `kernel-image`: a legacy uImage of a zImage with the model's DTB
 //!   appended, as the loader boots from `kernel_a`, `kernel_b`, and
 //!   `recovery`.
 //! - `dsp-image`: a voice DSP image from a stock `.sip.ld` (see [`dsp`]).
 
-use crate::edge_b::{uimage, write_uimage};
+use crate::edge_b::{uimage, wrap, write_uimage};
 use crate::{Res, read, s, write};
 use clap::Subcommand;
 use odp_vvx_boot::bootblock::{self, BOOT_IMAGE_MAX};
 use odp_vvx_boot::hwdesc::Board;
-use odp_vvx_boot::ram::KERNEL_LOAD;
+use odp_vvx_boot::layout::Layout;
+use odp_vvx_boot::ram::{KERNEL_LOAD, KERNEL_RAM};
 use opendeskphone_state::{Family, Model};
 use std::path::PathBuf;
 
@@ -24,6 +27,19 @@ pub enum VvxCmd {
     /// The loader's ELF -> the boot image for the `loader` partition
     BootImage {
         elf: PathBuf,
+        #[arg(long)]
+        out: PathBuf,
+    },
+    /// The recovery program's ELF -> uImage for each half of the `recovery`
+    /// partition
+    RecoveryImage {
+        elf: PathBuf,
+        /// A VVX model, e.g., VVX400
+        #[arg(long, value_parser = model)]
+        model: Model,
+        /// a.b.c, e.g., 3.5.0: goes into the image's name
+        #[arg(long)]
+        version: String,
         #[arg(long)]
         out: PathBuf,
     },
@@ -68,6 +84,12 @@ fn model(name: &str) -> Res<Model> {
     })
 }
 
+fn layout(model: Model) -> Res<&'static Layout> {
+    let board = Board::named(model.name());
+    let layout = board.map(|b| b.layout);
+    layout.ok_or_else(|| format!("{model} has no VVX flash layout"))
+}
+
 pub fn run(cmd: VvxCmd) -> Res<()> {
     match cmd {
         VvxCmd::BootImage { elf, out } => {
@@ -84,6 +106,18 @@ pub fn run(cmd: VvxCmd) -> Res<()> {
                 BOOT_IMAGE_MAX - image.len()
             );
         }
+        VvxCmd::RecoveryImage {
+            elf,
+            model,
+            version,
+            out,
+        } => {
+            let code = odp_vvx_boot::elf::code(&read(&elf)?, KERNEL_LOAD..KERNEL_RAM.end)
+                .map_err(|e| format!("{}: {e}", elf.display()))?;
+            let max = layout(model)?.recovery_image_max();
+            let image = wrap(&code, &version, model.name(), KERNEL_LOAD, max)?;
+            write_uimage(&out, &image, max)?;
+        }
         VvxCmd::KernelImage {
             model,
             version,
@@ -92,9 +126,7 @@ pub fn run(cmd: VvxCmd) -> Res<()> {
             recovery,
             out,
         } => {
-            let layout = Board::named(model.name())
-                .ok_or_else(|| format!("{model} has no VVX flash layout"))?
-                .layout;
+            let layout = layout(model)?;
             let max = if recovery {
                 layout.recovery_image_max()
             } else {

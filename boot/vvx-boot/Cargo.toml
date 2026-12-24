@@ -8,8 +8,10 @@ authors.workspace = true
 publish = false
 
 [features]
-# `bootblock::element`, `bootblock::boot_image`, and `sim`.
-std = ["odp-boot-slots/std", "dep:object"]
+# `bootblock::element` and `loader`.
+alloc = []
+# `bootblock::boot_image`, `elf`, and `sim`.
+std = ["alloc", "odp-boot-slots/std", "dep:object"]
 
 [dependencies]
 object = { version = "0.41", default-features = false, features = ["read_core", "elf", "std"], optional = true }

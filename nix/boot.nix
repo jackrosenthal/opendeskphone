@@ -1,9 +1,10 @@
 # The loaders: one package per loader, `boot0-<model>` (`boot0-edge-b`
 # for the Edge B series), with the loader's ELF and images, and `stub-t5x`,
-# the code in front of the Yealink T5x series' kernel.  A loader is a
-# directory under boot/ with its own cargo configuration (target, flags,
-# build-std) and rust-toolchain.toml; each is built with the nightly its
-# toolchain file pins.
+# the code in front of the Yealink T5x series' kernel, and `recovery-edge-b`
+# and `recovery-<model>`, the recovery programs that the Edge B's and the
+# VVX's loaders start.  A loader is a directory under boot/ with its own
+# cargo configuration (target, flags, build-std) and rust-toolchain.toml;
+# each is built with the nightly its toolchain file pins.
 {
   lib,
   stdenv,
@@ -34,7 +35,7 @@ let
     tests = null;
   };
   # The Polycom VVX series' loader, one build per model: the model's
-  # feature chooses the flash layout and the recovery keys.  vvx-boot0.img
+  # feature chooses the flash layout and the recovery key.  vvx-boot0.img
   # is the boot image for the `loader` partition.  The ignored test makes a
   # boot image of the release build.
   vvx = model: {
@@ -47,6 +48,37 @@ let
     '';
     tests = "-p odp-vvx-boot0 -- --include-ignored";
   };
+  # The recovery program that the VVX series' loader starts, one build per
+  # model.  recovery.uimage is for each half of the partition `recovery`.
+  vvxRecovery = model: {
+    dir = "vvx-recovery";
+    features = [ model ];
+    bin = "odp-vvx-recovery";
+    name = "odp-vvx-recovery";
+    images = ''
+      opendeskphone-image vvx recovery-image $out/odp-vvx-recovery.elf \
+        --model ${lib.toUpper model} --version ${version} --out $out/recovery.uimage
+    '';
+    tests = null;
+  };
+  vvxModels = [
+    "vvx300"
+    "vvx301"
+    "vvx310"
+    "vvx311"
+    "vvx400"
+    "vvx401"
+    "vvx410"
+    "vvx411"
+    "vvx101"
+    "vvx150"
+    "vvx201"
+    "vvx250"
+    "vvx350"
+    "vvx450"
+    "vvx500"
+    "vvx600"
+  ];
   loaders =
     lib.mapAttrs' (m: v: lib.nameValuePair "boot0-${m}" v) (
       lib.genAttrs [
@@ -55,25 +87,9 @@ let
         "gxw4004"
         "gxw4008"
       ] ht5xx
-      // lib.genAttrs [
-        "vvx300"
-        "vvx301"
-        "vvx310"
-        "vvx311"
-        "vvx400"
-        "vvx401"
-        "vvx410"
-        "vvx411"
-        "vvx101"
-        "vvx150"
-        "vvx201"
-        "vvx250"
-        "vvx350"
-        "vvx450"
-        "vvx500"
-        "vvx600"
-      ] vvx
+      // lib.genAttrs vvxModels vvx
     )
+    // lib.mapAttrs' (m: v: lib.nameValuePair "recovery-${m}" v) (lib.genAttrs vvxModels vvxRecovery)
     // {
       # The Poly Edge B series' loader, one build for every model.
       # edge-b-boot0.bin is the image for NAND block 0.
