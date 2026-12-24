@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Ring playback: ringtones and alarm tones, 16 kHz samples looped with a
 //! pause between passes, and the decoding of the WAV files (PCM, mu-law,
-//! or A-law) they come in.  The same player plays a sound file once for an
+//! or A-law) or Ogg Opus files they come in.  The same player plays a sound file once for an
 //! app ([`RingSource::Once`]).  Output is 16 kHz mono, 10 ms at a time.
 
 use std::sync::Arc;
+#[cfg(feature = "codecs")]
+use std::sync::{
+    OnceLock,
+    atomic::{AtomicI16, AtomicUsize, Ordering},
+};
 
 use crate::bands::WB;
 use crate::engine::Law;
@@ -16,11 +21,11 @@ pub const RING_RATE: u32 = 16_000;
 #[derive(Clone, Debug)]
 pub enum RingSource {
     /// 16 kHz samples, looped with a pause between passes.
-    Pcm { samples: Arc<[i16]>, pause_ms: u32 },
+    Pcm { samples: Samples, pause_ms: u32 },
     /// 16 kHz samples played once, from sample `start` to the end.
     /// `token` names the playback in [`RingPlayer::one_shot`].
     Once {
-        samples: Arc<[i16]>,
+        samples: Samples,
         start: usize,
         token: u32,
     },
@@ -29,13 +34,13 @@ pub enum RingSource {
 #[derive(Clone, Debug)]
 enum State {
     Pcm {
-        samples: Arc<[i16]>,
+        samples: Samples,
         pos: usize,
         pause: u32,
         pause_left: u32,
     },
     Once {
-        samples: Arc<[i16]>,
+        samples: Samples,
         pos: usize,
         token: u32,
     },
@@ -122,24 +127,30 @@ impl RingPlayer {
                 pause,
                 pause_left,
             } => {
-                for o in out.iter_mut() {
-                    *o = if *pause_left > 0 || samples.is_empty() {
-                        *pause_left = pause_left.saturating_sub(1);
-                        0
-                    } else {
-                        let s = samples[*pos];
-                        *pos += 1;
-                        if *pos >= samples.len() {
-                            *pos = 0;
-                            *pause_left = *pause;
-                        }
-                        s
-                    };
+                let mut at = 0;
+                while at < WB && !samples.is_empty() {
+                    if *pause_left > 0 {
+                        let n = (WB - at).min(*pause_left as usize);
+                        out[at..at + n].fill(0);
+                        *pause_left -= n as u32;
+                        at += n;
+                        continue;
+                    }
+                    let n = samples.read(*pos, &mut out[at..]);
+                    if n == 0 {
+                        break;
+                    }
+                    *pos += n;
+                    at += n;
+                    if *pos >= samples.len() {
+                        *pos = 0;
+                        *pause_left = *pause;
+                    }
                 }
+                out[at..].fill(0);
             }
             State::Once { samples, pos, .. } => {
-                let n = (samples.len() - *pos).min(WB);
-                out[..n].copy_from_slice(&samples[*pos..*pos + n]);
+                let n = samples.read(*pos, out);
                 out[n..].fill(0);
                 *pos += n;
             }
@@ -249,6 +260,189 @@ pub fn decode_wav(data: &[u8]) -> Result<Vec<i16>, WavError> {
         .collect())
 }
 
+#[cfg(feature = "codecs")]
+#[derive(Debug)]
+pub enum OpusError {
+    Ogg(ogg::OggReadError),
+    /// Not a mono Opus stream without an output gain.
+    Unsupported,
+    Truncated,
+    Thread(std::io::Error),
+}
+
+#[cfg(feature = "codecs")]
+impl std::fmt::Display for OpusError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            OpusError::Ogg(e) => write!(f, "Ogg: {e}"),
+            OpusError::Unsupported => f.write_str("not a mono Opus file"),
+            OpusError::Truncated => f.write_str("truncated Opus file"),
+            OpusError::Thread(e) => write!(f, "no thread to decode Opus: {e}"),
+        }
+    }
+}
+
+#[cfg(feature = "codecs")]
+impl std::error::Error for OpusError {}
+
+#[cfg(feature = "codecs")]
+impl From<ogg::OggReadError> for OpusError {
+    fn from(e: ogg::OggReadError) -> Self {
+        OpusError::Ogg(e)
+    }
+}
+
+/// Decodes a mono Ogg Opus file with packets of up to 20 ms to the 16 kHz
+/// samples that were encoded, without the encoder's delay before them and
+/// the padding after them, so that a pass loops as the original does.
+/// Returns once the file is read; the samples follow from a thread.
+#[cfg(feature = "codecs")]
+pub fn decode_opus(data: &[u8]) -> Result<Samples, OpusError> {
+    // Opus counts samples at 48 kHz, whatever the decoder's rate.
+    const PER_SAMPLE: u64 = 48_000 / RING_RATE as u64;
+    let mut reader = ogg::PacketReader::new(std::io::Cursor::new(data));
+    let head = reader.read_packet()?.ok_or(OpusError::Truncated)?.data;
+    if head.len() < 19 || !head.starts_with(b"OpusHead") || head[9] != 1 || head[16..18] != [0, 0] {
+        return Err(OpusError::Unsupported);
+    }
+    let skip = u64::from(u16::from_le_bytes([head[10], head[11]]));
+    // The comments.
+    reader.read_packet()?.ok_or(OpusError::Truncated)?;
+    let mut packets = Vec::new();
+    let mut end = None;
+    while let Some(packet) = reader.read_packet()? {
+        end = packet.last_in_stream().then(|| packet.absgp_page());
+        packets.push(packet.data);
+    }
+    let end = end.ok_or(OpusError::Truncated)?;
+    let len = (end.saturating_sub(skip) / PER_SAMPLE) as usize;
+    if len > packets.len() * FRAME {
+        return Err(OpusError::Truncated);
+    }
+    let decoding = Arc::new(Decoding {
+        samples: std::iter::repeat_with(AtomicI16::default)
+            .take(len)
+            .collect(),
+        ready: AtomicUsize::new(0),
+        done: OnceLock::new(),
+    });
+    let to = decoding.clone();
+    std::thread::Builder::new()
+        .name("tone".into())
+        .spawn(move || to.run(&packets, (skip / PER_SAMPLE) as usize))
+        .map_err(OpusError::Thread)?;
+    Ok(Samples::Decoding(decoding))
+}
+
+/// The samples of an Opus packet of 20 ms.
+#[cfg(feature = "codecs")]
+const FRAME: usize = RING_RATE as usize / 50;
+
+/// Samples that a thread decodes, from the first to the last.
+#[cfg(feature = "codecs")]
+#[derive(Debug)]
+pub struct Decoding {
+    samples: Box<[AtomicI16]>,
+    /// How many of `samples` are there.
+    ready: AtomicUsize,
+    done: OnceLock<()>,
+}
+
+#[cfg(feature = "codecs")]
+impl Decoding {
+    /// Decodes `packets`, whose first `skip` samples are the encoder's
+    /// delay, unless nobody is left to play them.
+    fn run(self: Arc<Self>, packets: &[Vec<u8>], mut skip: usize) {
+        use audio_codec::{Decoder, opus::OpusDecoder};
+
+        let mut decoder = OpusDecoder::new(RING_RATE, 1);
+        let mut at = 0;
+        for packet in packets {
+            if Arc::strong_count(&self) == 1 {
+                return;
+            }
+            // A packet that cannot be decoded is silence.
+            let mut frame = [0i16; FRAME];
+            let n = decoder.decode_into(packet, &mut frame).unwrap_or(FRAME);
+            let skipped = skip.min(n);
+            skip -= skipped;
+            for (to, from) in self.samples[at..].iter().zip(&frame[skipped..n]) {
+                to.store(*from, Ordering::Relaxed);
+                at += 1;
+            }
+            self.ready.store(at, Ordering::Release);
+        }
+        self.ready.store(self.samples.len(), Ordering::Release);
+        let _ = self.done.set(());
+    }
+}
+
+/// Samples to play, all there or still being decoded.
+#[derive(Clone, Debug)]
+pub enum Samples {
+    Whole(Arc<[i16]>),
+    #[cfg(feature = "codecs")]
+    Decoding(Arc<Decoding>),
+}
+
+impl Samples {
+    pub fn len(&self) -> usize {
+        match self {
+            Samples::Whole(s) => s.len(),
+            #[cfg(feature = "codecs")]
+            Samples::Decoding(d) => d.samples.len(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Copies the samples from `pos` on to `out`, and returns how many:
+    /// less than `out` holds at the end, and where the decoder is behind.
+    fn read(&self, pos: usize, out: &mut [i16]) -> usize {
+        match self {
+            Samples::Whole(s) => {
+                let n = (s.len() - pos).min(out.len());
+                out[..n].copy_from_slice(&s[pos..pos + n]);
+                n
+            }
+            #[cfg(feature = "codecs")]
+            Samples::Decoding(d) => {
+                let ready = d.ready.load(Ordering::Acquire);
+                let n = ready.saturating_sub(pos).min(out.len());
+                for (o, s) in out[..n].iter_mut().zip(&d.samples[pos..]) {
+                    *o = s.load(Ordering::Relaxed);
+                }
+                n
+            }
+        }
+    }
+
+    /// Every sample.  Waits for the decoder.
+    pub fn to_vec(&self) -> Vec<i16> {
+        #[cfg(feature = "codecs")]
+        if let Samples::Decoding(d) = self {
+            d.done.wait();
+        }
+        let mut all = vec![0; self.len()];
+        self.read(0, &mut all);
+        all
+    }
+}
+
+impl From<Arc<[i16]>> for Samples {
+    fn from(samples: Arc<[i16]>) -> Self {
+        Samples::Whole(samples)
+    }
+}
+
+impl From<Vec<i16>> for Samples {
+    fn from(samples: Vec<i16>) -> Self {
+        Samples::Whole(samples.into())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -302,6 +496,96 @@ mod tests {
         );
     }
 
+    /// 0.13 s of 400 Hz, which is no whole number of packets, in an Ogg Opus
+    /// file.
+    #[cfg(feature = "codecs")]
+    fn opus_file() -> (Vec<i16>, Vec<u8>) {
+        use audio_codec::{
+            Encoder,
+            opus::{OpusApplication, OpusEncoder},
+        };
+        use ogg::PacketWriteEndInfo::{EndPage, EndStream};
+
+        const DELAY: usize = 104;
+        let sound: Vec<i16> = (0..2080)
+            .map(|i| ((f64::from(i) * std::f64::consts::TAU / 40.0).sin() * 10_000.0) as i16)
+            .collect();
+        let mut head = b"OpusHead\x01\x01".to_vec();
+        head.extend_from_slice(&(3 * DELAY as u16).to_le_bytes());
+        head.extend_from_slice(&RING_RATE.to_le_bytes());
+        head.extend_from_slice(&[0, 0, 0]);
+        let mut file = Vec::new();
+        let mut ogg = ogg::PacketWriter::new(&mut file);
+        ogg.write_packet(head, 1, EndPage, 0).unwrap();
+        ogg.write_packet(b"OpusTags".to_vec(), 1, EndPage, 0)
+            .unwrap();
+        let mut encoder = OpusEncoder::new_with_application(RING_RATE, 1, OpusApplication::Audio);
+        encoder.set_bitrate(64_000);
+        let mut padded = sound.clone();
+        padded.resize((sound.len() + DELAY).next_multiple_of(FRAME), 0);
+        let packets = padded.len() / FRAME;
+        for (i, frame) in padded.chunks(FRAME).enumerate() {
+            let (info, samples) = if i + 1 == packets {
+                (EndStream, DELAY + sound.len())
+            } else {
+                (EndPage, (i + 1) * FRAME)
+            };
+            ogg.write_packet(encoder.encode(frame), 1, info, 3 * samples as u64)
+                .unwrap();
+        }
+        (sound, file)
+    }
+
+    #[cfg(feature = "codecs")]
+    #[test]
+    fn opus_plays_what_was_encoded() {
+        let (sound, file) = opus_file();
+        let samples = decode_opus(&file).unwrap();
+        assert_eq!(samples.len(), sound.len());
+        let decoded = samples.to_vec();
+        let square = |v: i32| i64::from(v) * i64::from(v);
+        let noise: i64 = std::iter::zip(&sound, &decoded)
+            .map(|(a, b)| square(i32::from(*a) - i32::from(*b)))
+            .sum();
+        let signal: i64 = sound.iter().map(|s| square(i32::from(*s))).sum();
+        assert!(noise * 50 < signal, "{noise} of {signal}");
+        // Without a pause, a pass follows the other at once.
+        let mut p = RingPlayer::new(RingSource::Pcm {
+            samples,
+            pause_ms: 0,
+        });
+        let mut played = Vec::new();
+        for _ in 0..26 {
+            let mut buf = [0; WB];
+            p.fill(&mut buf);
+            played.extend_from_slice(&buf);
+        }
+        assert_eq!(played, [&decoded[..], &decoded[..]].concat());
+
+        assert!(matches!(decode_opus(b"RIFF"), Err(OpusError::Ogg(_))));
+        assert!(decode_opus(&file[..file.len() - 40]).is_err());
+    }
+
+    #[cfg(feature = "codecs")]
+    #[test]
+    fn a_ring_waits_for_its_decoder() {
+        let decoding = Arc::new(Decoding {
+            samples: (1..=200).map(AtomicI16::new).collect(),
+            ready: AtomicUsize::new(100),
+            done: OnceLock::new(),
+        });
+        let mut p = RingPlayer::new(RingSource::Pcm {
+            samples: Samples::Decoding(decoding.clone()),
+            pause_ms: 0,
+        });
+        let mut buf = [0; WB];
+        p.fill(&mut buf);
+        assert_eq!((buf[99], buf[100]), (100, 0));
+        decoding.ready.store(200, Ordering::Release);
+        p.fill(&mut buf);
+        assert_eq!((buf[0], buf[99], buf[100]), (101, 200, 1));
+    }
+
     /// A loud 1 kHz pass of 0.1 s (peak 26,000, the loudest a ringtone is
     /// stored at).
     fn pass() -> Arc<[i16]> {
@@ -313,7 +597,7 @@ mod tests {
     /// [`pass`] and a 0.1 s pause, through the player at `gain_q12`.
     fn render(gain_q12: i32) -> Vec<i16> {
         let mut p = RingPlayer::new(RingSource::Pcm {
-            samples: pass(),
+            samples: pass().into(),
             pause_ms: 100,
         });
         p.set_gain_q12(gain_q12);
@@ -365,7 +649,7 @@ mod tests {
     fn one_shot_plays_from_its_start_to_the_end() {
         let samples: Arc<[i16]> = (0..400).map(|i| i as i16 + 1).collect();
         let mut p = RingPlayer::new(RingSource::Once {
-            samples: samples.clone(),
+            samples: samples.clone().into(),
             start: 100,
             token: 7,
         });
@@ -382,14 +666,14 @@ mod tests {
         assert!(buf.iter().all(|&s| s == 0));
         // A start beyond the end is the end.
         let p = RingPlayer::new(RingSource::Once {
-            samples,
+            samples: samples.into(),
             start: 9000,
             token: 1,
         });
         assert_eq!(p.one_shot(), Some((1, 400, true)));
         assert_eq!(
             RingPlayer::new(RingSource::Pcm {
-                samples: Arc::from([1i16]),
+                samples: vec![1].into(),
                 pause_ms: 0
             })
             .one_shot(),
@@ -401,7 +685,7 @@ mod tests {
     fn pcm_ring_loops() {
         let samples: Arc<[i16]> = (0..240).map(|i| i as i16 + 1).collect();
         let mut p = RingPlayer::new(RingSource::Pcm {
-            samples,
+            samples: samples.into(),
             pause_ms: 10,
         });
         let mut buf = [0i16; WB];

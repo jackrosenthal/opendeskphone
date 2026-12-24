@@ -725,7 +725,7 @@ fn tones_ring_and_volume() {
             .collect();
         r.core.handle(Command::PlayRing(
             Some(RingSource::Pcm {
-                samples: ring,
+                samples: ring.into(),
                 pause_ms: 2000,
             }),
             4096,
@@ -755,7 +755,7 @@ fn tones_ring_and_volume() {
         r.core.handle(Command::SetRingGain(0));
         r.core.handle(Command::PlayRing(
             Some(RingSource::Pcm {
-                samples: burst,
+                samples: burst.into(),
                 pause_ms: 100,
             }),
             4096,
@@ -793,7 +793,7 @@ fn tones_ring_and_volume() {
         r.audio.lock().unwrap().played.clear();
         r.core.handle(Command::PlayRing(
             Some(RingSource::Once {
-                samples: file.clone(),
+                samples: file.clone().into(),
                 start: 800,
                 token: 5,
             }),
@@ -827,7 +827,7 @@ fn tones_ring_and_volume() {
         // Stopped, and replaced by another, part way through.
         r.core.handle(Command::PlayRing(
             Some(RingSource::Once {
-                samples: file.clone(),
+                samples: file.clone().into(),
                 start: 0,
                 token: 6,
             }),
@@ -838,7 +838,7 @@ fn tones_ring_and_volume() {
         }
         r.core.handle(Command::PlayRing(
             Some(RingSource::Once {
-                samples: file,
+                samples: file.into(),
                 start: 0,
                 token: 7,
             }),

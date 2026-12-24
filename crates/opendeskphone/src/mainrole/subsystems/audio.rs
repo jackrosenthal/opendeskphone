@@ -95,12 +95,13 @@ fn ringtone_preview(source: RingSource, token: u32) -> RingSource {
     let samples = if passes == 1 {
         samples
     } else {
+        let one = samples.to_vec();
         let mut all = Vec::with_capacity((passes - 1) * period + pass);
         for _ in 1..passes {
-            all.extend_from_slice(&samples);
+            all.extend_from_slice(&one);
             all.resize(all.len() + period - pass, 0);
         }
-        all.extend_from_slice(&samples);
+        all.extend_from_slice(&one);
         all.into()
     };
     RingSource::Once {

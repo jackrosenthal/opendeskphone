@@ -1,6 +1,7 @@
 //! The ringtones.  The built-in ones are recordings in
 //! `/usr/share/opendeskphone/ringtones` (`assets/ringtones` in the source,
-//! where their origin and license are).  The user's own are
+//! where their origin and license are), which the T5x's image has in Opus
+//! (`nix/tones.nix`).  The user's own are
 //! `/nvdata/ringtones/<id>.sln16`, the files stock's web upload leaves there
 //! (signed 16-bit little-endian, mono, 16 kHz, no header; stock's own
 //! ringtones in `/app/data/ringtones` have the same form).  `active_ringtone`
@@ -12,7 +13,7 @@ use std::time::SystemTime;
 
 use log::warn;
 use opendeskphone_config::Nvdata;
-use opendeskphone_media::ring::{RingSource, decode_wav};
+use opendeskphone_media::ring::{RingSource, Samples, decode_wav};
 
 /// The largest ringtone file loaded: about a minute of sound.  A guard for
 /// memory, not a stock limit.
@@ -806,7 +807,7 @@ static DIR: OnceLock<PathBuf> = OnceLock::new();
 
 /// The ringtone file last decoded, so that every ring does not read the
 /// flash.
-type Cached = (PathBuf, SystemTime, Arc<[i16]>);
+type Cached = (PathBuf, SystemTime, Samples);
 static CACHE: Mutex<Option<Cached>> = Mutex::new(None);
 
 /// Tell this module where nvdata and the built-in ringtones are.  Called
@@ -853,10 +854,7 @@ pub fn decode_sln16(bytes: &[u8]) -> Arc<[i16]> {
 
 /// The samples of a ringtone file: the cached ones while the file is
 /// unchanged, else what `read` reads and decodes.
-fn load(
-    path: &Path,
-    read: impl FnOnce() -> Result<Arc<[i16]>, String>,
-) -> Result<Arc<[i16]>, String> {
+fn load(path: &Path, read: impl FnOnce() -> Result<Samples, String>) -> Result<Samples, String> {
     let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
     if meta.len() > MAX_BYTES {
         return Err(format!(
@@ -882,7 +880,7 @@ fn load(
 
 /// The samples of the user ringtone of this ID, if there is one that can
 /// be played.
-fn user(nvdata: &Path, id: &str) -> Option<Arc<[i16]>> {
+fn user(nvdata: &Path, id: &str) -> Option<Samples> {
     let nv = Nvdata::new(nvdata);
     let path = nv.path(&format!(
         "ringtones/{id}{}",
@@ -894,7 +892,7 @@ fn user(nvdata: &Path, id: &str) -> Option<Arc<[i16]>> {
     }
     // `user_ringtone` refuses an ID that is no plain file name.
     let read = || match nv.user_ringtone(id) {
-        Ok(Some(bytes)) => Ok(decode_sln16(&bytes)),
+        Ok(Some(bytes)) => Ok(decode_sln16(&bytes).into()),
         Ok(None) => Err("gone".to_string()),
         Err(e) => Err(e.to_string()),
     };
@@ -912,9 +910,32 @@ pub fn fallback() -> RingSource {
             .into()
     });
     RingSource::Pcm {
-        samples: samples.clone(),
+        samples: samples.clone().into(),
         pause_ms: BUILTIN[0].pause_ms,
     }
+}
+
+/// The recording of a tone of the image: `file`, or, on a T5x, whose image
+/// has the tones in Opus, the `.opus` file in place of the `.wav` file.
+pub(super) fn recording(dir: &Path, file: &str) -> PathBuf {
+    let path = dir.join(file);
+    #[cfg(feature = "t5x")]
+    if !path.exists() {
+        return path.with_extension("opus");
+    }
+    path
+}
+
+/// The samples of a [`recording`].
+pub(super) fn decode(path: &Path) -> Result<Samples, String> {
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    #[cfg(feature = "t5x")]
+    if path.extension().is_some_and(|e| e == "opus") {
+        return opendeskphone_media::ring::decode_opus(&bytes).map_err(|e| e.to_string());
+    }
+    decode_wav(&bytes)
+        .map(Samples::from)
+        .map_err(|e| e.to_string())
 }
 
 /// What to ring with for a ringtone name, with the built-in ringtones in
@@ -934,12 +955,8 @@ pub fn source_in(nvdata: Option<&Path>, dir: &Path, name: &str) -> RingSource {
             &BUILTIN[0]
         }
     };
-    let path = dir.join(tone.file);
-    let read = || {
-        let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
-        decode_wav(&bytes).map(Arc::from).map_err(|e| e.to_string())
-    };
-    match load(&path, read) {
+    let path = recording(dir, tone.file);
+    match load(&path, || decode(&path)) {
         Ok(samples) => RingSource::Pcm {
             samples,
             pause_ms: tone.pause_ms,
@@ -973,13 +990,13 @@ mod tests {
 
     fn pcm(source: RingSource) -> (Arc<[i16]>, u32) {
         match source {
-            RingSource::Pcm { samples, pause_ms } => (samples, pause_ms),
+            RingSource::Pcm { samples, pause_ms } => (samples.to_vec().into(), pause_ms),
             other => panic!("{other:?}"),
         }
     }
 
     /// The samples of a built-in ringtone's file.
-    fn recording(tone: &Ringtone) -> Arc<[i16]> {
+    fn samples_of(tone: &Ringtone) -> Arc<[i16]> {
         decode_wav(&std::fs::read(assets().join(tone.file)).unwrap())
             .unwrap()
             .into()
@@ -1068,7 +1085,7 @@ mod tests {
             assert!(BUILTIN[..i].iter().all(|u| u.file != t.file), "{}", t.file);
         }
         assert_eq!(builtin("bell phone").map(|t| t.name), Some("Bell Phone"));
-        let default = recording(&BUILTIN[0]);
+        let default = samples_of(&BUILTIN[0]);
         // The six synthesized ringtones of earlier firmware, the stock
         // firmware's ringtones, and any other name ring the default.
         for name in [
@@ -1132,19 +1149,19 @@ mod tests {
         let zeta = builtin("Zeta").unwrap();
         assert_eq!(
             pcm(source_in(Some(nv), &assets(), "ZETA")).0[..],
-            recording(zeta)[..]
+            samples_of(zeta)[..]
         );
         // Every built-in name is its own ringtone.
         for tone in &BUILTIN {
             assert_eq!(
                 pcm(source_in(Some(nv), &assets(), tone.name)).0[..],
-                recording(tone)[..],
+                samples_of(tone)[..],
                 "{}",
                 tone.name
             );
         }
         // Unknown, empty, or unusable names ring the default.
-        let default = recording(&BUILTIN[0]);
+        let default = samples_of(&BUILTIN[0]);
         for name in ["Nope", "Empty", "../etc/enet", ""] {
             assert_eq!(
                 pcm(source_in(Some(nv), &assets(), name)).0[..],

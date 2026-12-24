@@ -1,14 +1,15 @@
 //! The alarm clock's tones: recordings in
 //! `/usr/share/opendeskphone/alarm-tones` (`assets/alarm-tones` in the source,
-//! where their origin and license are), separate from the ringtones.  An alarm
+//! where their origin and license are; the T5x's image has them in Opus,
+//! see `nix/tones.nix`), separate from the ringtones.  An alarm
 //! rings with one of them, around and around with the tone's pause between two
 //! passes.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock};
 
 use log::warn;
-use opendeskphone_media::ring::{RingSource, decode_wav};
+use opendeskphone_media::ring::{RingSource, Samples};
 
 /// The alarm tones ([`crate::paths::Paths::alarm_tones`]).
 static DIR: OnceLock<PathBuf> = OnceLock::new();
@@ -237,7 +238,7 @@ pub const ALL: [AlarmTone; 39] = [
 
 /// The tone last decoded, so that every pass of a preview does not read
 /// the flash.
-static CACHE: Mutex<Option<(PathBuf, Arc<[i16]>)>> = Mutex::new(None);
+static CACHE: Mutex<Option<(PathBuf, Samples)>> = Mutex::new(None);
 
 pub fn names() -> Vec<String> {
     ALL.iter().map(|t| t.name.to_string()).collect()
@@ -262,7 +263,7 @@ fn dir() -> PathBuf {
 /// is never silent.
 pub fn source_in(dir: &Path, name: &str) -> RingSource {
     let tone = named(name);
-    let path = dir.join(tone.file);
+    let path = super::ringtones::recording(dir, tone.file);
     let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((file, samples)) = cache.as_ref()
         && *file == path
@@ -272,12 +273,8 @@ pub fn source_in(dir: &Path, name: &str) -> RingSource {
             pause_ms: tone.pause_ms,
         };
     }
-    let decoded = std::fs::read(&path)
-        .map_err(|e| e.to_string())
-        .and_then(|b| decode_wav(&b).map_err(|e| e.to_string()));
-    match decoded {
+    match super::ringtones::decode(&path) {
         Ok(samples) if !samples.is_empty() => {
-            let samples: Arc<[i16]> = samples.into();
             *cache = Some((path, samples.clone()));
             RingSource::Pcm {
                 samples,
@@ -327,6 +324,7 @@ mod tests {
             let len = u32::from_le_bytes(bytes[54..58].try_into().unwrap()) as usize;
             match source_in(&assets(), tone.name) {
                 RingSource::Pcm { samples, pause_ms } => {
+                    let samples = samples.to_vec();
                     assert_eq!(samples.len(), len, "{}", tone.name);
                     assert_eq!(pause_ms, tone.pause_ms);
                     // It can be heard, and it does not clip.
@@ -388,7 +386,7 @@ mod tests {
             panic!("the default ringtone")
         };
         match source_in(empty.path(), "Osmium") {
-            RingSource::Pcm { samples, .. } => assert_eq!(samples[..], default[..]),
+            RingSource::Pcm { samples, .. } => assert_eq!(samples.to_vec(), default.to_vec()),
             other => panic!("{other:?}"),
         }
     }

@@ -11,8 +11,9 @@ publish = false
 # The echo canceller of a phone without a DSP (`softdsp`).
 canceller = ["dep:dvf99-css-eac"]
 
-# G.729 and Opus on the ARM (`softdsp`).
-codecs = ["audio-codec/g729", "audio-codec/opus", "audio-codec/std"]
+# G.729 and Opus on the ARM (`softdsp`), and tones in Ogg Opus files
+# (`ring`).
+codecs = ["audio-codec/g729", "audio-codec/opus", "audio-codec/std", "dep:ogg"]
 
 [dependencies]
 dvf99-css-eac = { path = "../../dsp/dvf99-css/crates/eac", optional = true }
@@ -27,3 +28,4 @@ libc = "0.2"
 # feature `codecs` turns on, and so without their dependencies.
 audio-codec = { version = "0.4.14", default-features = false }
 getrandom = "0.4"
+ogg = { version = "0.9.2", optional = true }
