@@ -70,4 +70,5 @@ opendeskphone-hal = { path = "../opendeskphone-hal" }
 opendeskphone-ota = { path = "../opendeskphone-ota", features = ["write"] }
 opendeskphone-sip = { path = "../opendeskphone-sip" }
 opendeskphone-update = { path = "../opendeskphone-update", features = ["testing"] }
+opendeskphone-yealink-image = { path = "../opendeskphone-yealink-image" }
 tokio = { version = "1", features = ["rt", "net", "time", "sync", "macros", "test-util"] }

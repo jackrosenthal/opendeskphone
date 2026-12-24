@@ -5,7 +5,7 @@
 //! runs, and a server states them in each `<firmware>` entry, so that the
 //! phone sees whether it already runs the image without fetching it.
 //! [`Image::read`] reads them, for the phone and the server alike, from
-//! either of two kinds of image.
+//! any of three kinds of image.
 //!
 //! # `.eff` files: the D-series
 //!
@@ -49,6 +49,21 @@
 //! The model is the one whose key the `base` file's header carries.
 //!
 //! The CRCs are CRC-32 (IEEE), with the final inversion.
+//!
+//! # `.rom` files: the Yealink T5 series
+//!
+//! A `.rom` file is a 128-byte header, then blocks, each with a 128-byte
+//! header.  An Open Desk Phone file starts with the manifest, which only the
+//! program that stock's updater runs can precede.  The manifest is a
+//! protobuf message with the models, the version, and the SHA-256 and size
+//! of each image.  The CRC of a component is the first four bytes of its
+//! SHA-256, big-endian.
+//!
+//! A stock file names one model for the whole series, and no components.
+//! The CRCs are the first eight bytes of the SHA-256 of the file's header,
+//! and both sizes are the length of the blocks, as the header states it.
+//!
+//! Reading a `.rom` file needs the `server` feature.
 
 /// The checksums and sizes that identify a firmware image.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,6 +111,8 @@ impl core::fmt::Display for ImageChecksum {
 mod eff;
 pub mod grandstream;
 pub mod ht5xx;
+#[cfg(feature = "server")]
+mod rom;
 
 use alloc::string::String;
 
@@ -114,10 +131,15 @@ pub struct Image {
 impl Image {
     /// Reads an image.  Of an `.eff` file, the first 676 bytes, and 512
     /// more of a D80's; of a `<stem>fw.bin`, the table and the files up to
-    /// the golden image and the slot's header.
+    /// the golden image and the slot's header; of a `.rom` file, the headers
+    /// and the manifest.
     pub fn read(mut file: impl std::io::Read) -> Result<Image, String> {
         let mut head = [0u8; eff::HEAD_LEN];
         file.read_exact(&mut head).map_err(cut_short)?;
+        #[cfg(feature = "server")]
+        if rom::is_rom(&head) {
+            return rom::read(&head, file);
+        }
         if eff::is_eff(&head) {
             eff::read(&head, file)
         } else {

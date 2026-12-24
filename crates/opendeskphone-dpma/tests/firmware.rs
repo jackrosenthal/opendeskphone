@@ -924,3 +924,56 @@ async fn https_server_with_an_unknown_issuer_is_refused_and_nothing_is_written()
     );
     assert_eq!(r.boots(), (Bank::B, true));
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_t5x_package_is_read_past_the_program_for_stock() {
+    use opendeskphone_ota::proto::{KernelPart, Version, Volume};
+    use opendeskphone_ota::{Input, Target};
+    use opendeskphone_yealink_image::{Block, BlockCipher, Header, Kind, Rom, Text};
+
+    let input = |entry, target| Input {
+        entry,
+        target,
+        data: entry.as_bytes(),
+    };
+    let root = Volume {
+        name: "odp".into(),
+        ..Default::default()
+    };
+    let version = Version {
+        major: 3,
+        minor: 4,
+        ..Default::default()
+    };
+    let inputs = [
+        input("kernel", Target::from(KernelPart::default())),
+        input("rootfs", root.into()),
+    ];
+    let manifest = opendeskphone_ota::manifest(&["T54W"], version, None, &inputs).unwrap();
+    let block = |kind, name, data| {
+        Block::new(kind, 0xff, name, "3.4.0.0", BlockCipher::None, data).unwrap()
+    };
+    let manifest = block(Kind::NAND_RAW, "manifest", manifest);
+    let tool = block(Kind::TOOL, "version", prng(1, 800_000));
+    let mut header = Header::t5x("3.4.0.0").unwrap();
+    header.device = Text::new("ODP T5x").unwrap();
+    let store = Store::new(Model::T54W);
+    let installer = MtdInstaller::new(
+        Arc::new(Mutex::new(Box::new(opendeskphone_update::memnand::t5x(8)))),
+        Model::T54W,
+        String::new(),
+        std::env::temp_dir(),
+        store,
+        || {},
+    );
+    for blocks in [vec![manifest.clone(), tool.clone()], vec![tool, manifest]] {
+        let mut rom = Rom {
+            header: header.clone(),
+            blocks,
+            trailer: Vec::new(),
+        };
+        let file = rom.encode().unwrap();
+        let info = installer.peek(&mut &file[..]).await.unwrap();
+        assert_eq!((&info.model[..], &info.version[..]), ("T54W", "3.4.0"));
+    }
+}

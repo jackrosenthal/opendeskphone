@@ -64,6 +64,8 @@ protox = { version = "0.10", optional = true }
 rsipstack = "0.8.4"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
 rand_chacha.workspace = true
+# For the tests of Yealink's `.rom` files.
+opendeskphone-yealink-image = { path = "../../../crates/opendeskphone-yealink-image" }
 # For the tests of `<stem>fw.bin`, which odp-smol builds.
 opendeskphone-ht5xx-image = { path = "../../../crates/opendeskphone-ht5xx-image" }
 odp-smol-image = { path = "../../../crates/odp-smol-image" }

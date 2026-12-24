@@ -7,7 +7,7 @@ use embedded_io_async::Read;
 use opendeskphone_hal::Mtd;
 use opendeskphone_state::{Command, Model, Store};
 use opendeskphone_update::slots::{self, SlotFamily};
-use opendeskphone_update::{UpdateError, Updater, bank, ctrl, edge_b, vvx};
+use opendeskphone_update::{UpdateError, Updater, bank, ctrl, edge_b, t5x, vvx};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -34,16 +34,17 @@ fn slot_checksum(image: &slots::SlotImage) -> Result<ImageChecksum, String> {
     })
 }
 
-/// An Edge B stock firmware file in the terms of [`ImageChecksum`]: the
-/// first eight bytes of its header's MD5, big-endian, as the CRCs, and the
-/// file's size as both sizes.
-fn stock_checksum(file: &edge_b::StockInfo) -> ImageChecksum {
-    let word = |at: usize| u32::from_be_bytes(file.md5[at..at + 4].try_into().unwrap());
+/// A stock firmware file in the terms of [`ImageChecksum`]: the first eight
+/// bytes of `hash`, big-endian, as the CRCs, and the file's size as both
+/// sizes.  The hash is the MD5 that an Edge B's file has in the header, or
+/// the SHA-256 of the header of a Yealink T5's.
+fn stock_checksum(hash: &[u8], size: u32) -> ImageChecksum {
+    let word = |at: usize| u32::from_be_bytes(hash[at..at + 4].try_into().unwrap());
     ImageChecksum {
         kernel_crc: word(0),
-        kernel_size: file.size,
+        kernel_size: size,
         rootfs_crc: word(4),
-        rootfs_size: file.size,
+        rootfs_size: size,
     }
 }
 
@@ -52,12 +53,16 @@ fn stock_checksum(file: &edge_b::StockInfo) -> ImageChecksum {
 const PEEK_LEN: usize = 676 + 512;
 
 /// What is read of a slot's image: room for a firmware package's manifest,
-/// and an Edge B stock firmware file's header.
+/// and a stock firmware file's header.
 const SLOT_PEEK_LEN: usize = 4096;
+
+/// More than the program before the manifest in a Yealink T5's `.rom` has.
+const MANIFEST_OFFSET_MAX: usize = 4 << 20;
 
 /// Installs through the updater: into the bank or slot that is not
 /// running, with a trial boot, or for the recovery: a D80's image, and an
-/// Edge B's stock firmware file, which returns the phone to stock.
+/// Edge B's stock firmware file, which returns the phone to stock.  A
+/// Yealink T5's stock firmware file goes into the bank that is not running.
 pub struct MtdInstaller {
     mtd: Arc<Mutex<Box<dyn Mtd>>>,
     model: Model,
@@ -131,7 +136,7 @@ impl MtdInstaller {
     /// hashed.
     async fn slot_image(&self) -> Result<ImageChecksum, String> {
         let running = slots::running(self.model, &self.cmdline).ok_or(
-            "the kernel command line has no odp.boot=: the loader did not start this kernel",
+            "the kernel command line names no slot or bank: the loader did not start this kernel",
         )?;
         let mtd = self.mtd.clone();
         let read = || async move {
@@ -146,8 +151,8 @@ impl MtdInstaller {
         self.slot_image.get_or_try_init(read).await.copied()
     }
 
-    /// What the start of a firmware package, or of an Edge B stock
-    /// firmware file, says.
+    /// What the start of a firmware package, or of a stock firmware file,
+    /// says.
     fn slot_peek(&self, head: &[u8]) -> Result<ImageInfo, String> {
         let phone = self.model.name();
         if SlotFamily::of(self.model) == Some(SlotFamily::EdgeB) && edge_b::is_stock_file(head) {
@@ -156,7 +161,15 @@ impl MtdInstaller {
                 // A stock file names no model: the updater compares the
                 // file's preloader with the phone's.
                 model: phone.into(),
-                sum: stock_checksum(&file),
+                sum: stock_checksum(&file.md5, file.size),
+                version: file.version,
+            });
+        }
+        if SlotFamily::of(self.model) == Some(SlotFamily::T5x) && t5x::is_stock_file(head) {
+            let file = t5x::stock_info(head, phone).map_err(|e| e.to_string())?;
+            return Ok(ImageInfo {
+                model: phone.into(),
+                sum: stock_checksum(&file.sha256, file.size),
                 version: file.version,
             });
         }
@@ -183,6 +196,18 @@ impl MtdInstaller {
     }
 }
 
+/// Reads as much of `buf` as `image` has.
+async fn read_full<R: Read>(image: &mut R, buf: &mut [u8]) -> Result<usize, String> {
+    let mut len = 0;
+    while len < buf.len() {
+        match image.read(&mut buf[len..]).await.map_err(io_message)? {
+            0 => break,
+            n => len += n,
+        }
+    }
+    Ok(len)
+}
+
 impl FirmwareInstaller for MtdInstaller {
     async fn installed(&self) -> Result<Vec<ImageChecksum>, String> {
         match SlotFamily::of(self.model) {
@@ -194,12 +219,11 @@ impl FirmwareInstaller for MtdInstaller {
     async fn peek<R: Read>(&self, image: &mut R) -> Result<ImageInfo, String> {
         let slotted = SlotFamily::of(self.model).is_some();
         let mut head = vec![0; if slotted { SLOT_PEEK_LEN } else { PEEK_LEN }];
-        let mut len = 0;
-        while len < head.len() {
-            match image.read(&mut head[len..]).await.map_err(io_message)? {
-                0 => break,
-                n => len += n,
-            }
+        let mut len = read_full(image, &mut head).await?;
+        if SlotFamily::of(self.model) == Some(SlotFamily::T5x) {
+            let offset = t5x::manifest_offset(&head[..len]).min(MANIFEST_OFFSET_MAX);
+            head.resize(offset + SLOT_PEEK_LEN, 0);
+            len += read_full(image, &mut head[len..]).await?;
         }
         if slotted {
             return self.slot_peek(&head[..len]);

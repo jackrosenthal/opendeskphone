@@ -3,7 +3,8 @@
 //! `config::Fields` impls (layer overlay and setting paths) of the
 //! messages that `Config` reaches, from the same descriptors.  With the
 //! `server` feature: also the types of `proto/opendeskphone/dpma/v1/`, and
-//! their descriptors for reading the text format.
+//! their descriptors for reading the text format, and the types of
+//! `proto/opendeskphone/ota/v1/`.
 
 fn main() {
     #[cfg(feature = "config")]
@@ -34,6 +35,9 @@ mod config {
     // Open DPMA's configuration, which refers to the types of `FILES`.
     #[cfg(feature = "server")]
     const SERVER: &str = "opendeskphone/dpma/v1/server.proto";
+    // The manifest of a firmware file.
+    #[cfg(feature = "server")]
+    const OTA: &str = "opendeskphone/ota/v1/ota.proto";
 
     pub fn generate() {
         let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
@@ -42,7 +46,7 @@ mod config {
         #[allow(unused_mut)]
         let mut names: Vec<&str> = FILES.to_vec();
         #[cfg(feature = "server")]
-        names.push(SERVER);
+        names.extend([SERVER, OTA]);
         for name in names.iter().chain([&OPTIONS]) {
             println!("cargo:rerun-if-changed={}", root.join(name).display());
         }
@@ -72,8 +76,9 @@ mod config {
         #[cfg(feature = "server")]
         {
             config.extern_paths = vec![(format!(".{PACKAGE}"), "crate::config".to_owned())];
-            let files = buffa_codegen::generate(&fds.file, &[SERVER.to_owned()], &config)
-                .expect("buffa-codegen");
+            let files =
+                buffa_codegen::generate(&fds.file, &[SERVER, OTA].map(str::to_owned), &config)
+                    .expect("buffa-codegen");
             for f in files {
                 fs::write(out.join(&f.name), f.content).expect("writing generated code");
             }
