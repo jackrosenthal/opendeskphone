@@ -14,6 +14,7 @@ use crate::model::{Material, Model, mat, srgb};
 use crate::panel::{Fill, Key, Lcd, NEW_FACE, NEW_UNIT_MM, Panel, Parts};
 use std::f64::consts::PI;
 
+mod t5x;
 mod vvx;
 
 /// The old family's base plate's thickness.
@@ -1548,6 +1549,7 @@ pub fn build(p: &Panel, tex: Textures) -> Model {
     let new = p.is_new();
     let edge = matches!(p.parts, Parts::EdgeB(_));
     let vvx = matches!(p.parts, Parts::Vvx(_));
+    let t5x = matches!(p.parts, Parts::T5x(_));
     let mut b = Builder {
         p,
         t: Tilt::new(p.tilt_deg),
@@ -1569,6 +1571,11 @@ pub fn build(p: &Panel, tex: Textures) -> Model {
         (
             mat("body", srgb(v.style.body), 0.5),
             mat("handset", srgb("#1f2022"), 0.45),
+        )
+    } else if t5x {
+        (
+            mat("body", srgb("#2c343f"), 0.55).specular(0.3),
+            mat("handset", srgb("#303946"), 0.5).specular(0.4),
         )
     } else if new {
         (
@@ -1592,6 +1599,8 @@ pub fn build(p: &Panel, tex: Textures) -> Model {
         "cord",
         if new || edge || vvx {
             [0.02, 0.02, 0.022]
+        } else if t5x {
+            srgb("#22272e")
         } else {
             srgb("#2c2f33")
         },
@@ -1889,6 +1898,18 @@ pub fn build(p: &Panel, tex: Textures) -> Model {
             b.vvx_face(v, m_screen, m_body, m_key, m_cup, m_tick, m_gloss);
             (top, bottom, left, right) = (v.console[1], v.console[3], v.cradle[0], v.console[2]);
         }
+        Parts::T5x(v) => {
+            let strength = match p.lcd {
+                Lcd::Color => 1.0,
+                Lcd::Gray { .. } => 0.85,
+            };
+            let m_screen = screen(&mut b, "screen", tex.screen.clone(), strength);
+            let m_print = b.material(mat("white print", srgb("#f2f3f4"), 0.6));
+            b.t5x_base(v, m_body, m_cup);
+            b.t5x_keys(v, m_cup, m_print);
+            b.t5x_screen(v, m_screen, m_print);
+            (top, bottom, left, right) = (0.0, v.height, 0.0, v.width);
+        }
         Parts::Old(o) => {
             let pts = b.face(&o.body);
             b.prism(pts, -BODY_T, 0.0, m_body, 2.2, 4);
@@ -2011,6 +2032,8 @@ pub fn build(p: &Panel, tex: Textures) -> Model {
             EDGE_KEY_H
         } else if vvx {
             vvx::VVX_KEY_H
+        } else if t5x {
+            t5x::T5X_KEY_H
         } else {
             KEY_H
         };
@@ -2025,6 +2048,8 @@ pub fn build(p: &Panel, tex: Textures) -> Model {
         b.edge_b_handset(m_handset, m_cup)
     } else if let Parts::Vvx(v) = &p.parts {
         b.vvx_handset(v.style.bar_handset, m_handset, m_cup)
+    } else if t5x {
+        b.t5x_handset(m_handset, m_cup)
     } else {
         b.handset(m_handset, m_cup)
     };
@@ -2054,6 +2079,9 @@ pub fn build(p: &Panel, tex: Textures) -> Model {
         desk_z = b.vvx_feet(v, m_cup);
         let m_stand = b.material(mat("stand", srgb("#3a3b3f"), 0.55));
         (jack, out) = b.vvx_back(v, desk_z, m_body, m_stand, m_cup);
+    } else if let Parts::T5x(v) = &p.parts {
+        desk_z = b.t5x_feet(v, m_cup);
+        (jack, out) = b.t5x_stand(v, desk_z, m_body);
     } else if new {
         b.tent(body, desk_z, m_body, m_cup);
     } else {

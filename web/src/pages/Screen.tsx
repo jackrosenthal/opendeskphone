@@ -213,6 +213,32 @@ function Legend({ k }: { k: PanelKey }) {
       </text>
     );
   }
+  if (l.beside) {
+    // The digit and the letters share a baseline.
+    const baseline = k.cy + k.h * 0.19;
+    const star = l.digit === "*";
+    const text = { fill: ink, fontWeight: 700, textAnchor: "middle" } as const;
+    return (
+      <>
+        {star ? (
+          <g
+            transform={`translate(${k.cx - k.w * 0.1 - k.h * 0.22} ${k.cy - k.h * 0.22}) scale(${(k.h * 0.44) / 24})`}
+          >
+            <PhoneIcon name="asterisk" color={ink} />
+          </g>
+        ) : (
+          <text {...text} x={k.cx - k.w * 0.2} y={baseline} fontSize={k.h * 0.52}>
+            {l.digit}
+          </text>
+        )}
+        {l.letters && (
+          <text {...text} x={k.cx + k.w * 0.2} y={baseline} fontSize={k.h * (star ? 0.4 : 0.2)}>
+            {l.letters}
+          </text>
+        )}
+      </>
+    );
+  }
   const row = l.letters !== undefined;
   return (
     <>

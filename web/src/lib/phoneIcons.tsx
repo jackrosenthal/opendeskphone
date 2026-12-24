@@ -431,6 +431,37 @@ export function PhoneIcon({ name, color }: { name: string; color: string }): Rea
           />
         </Slashed>
       );
+    case "t5x-up":
+      return <path d="M12 7l6 9H6z" fill={color} />;
+    case "t5x-down":
+      return <path d="M12 17l6-9H6z" fill={color} />;
+    case "t5x-left":
+      return <path d="M7 12l9-6v12z" fill={color} />;
+    case "t5x-right":
+      return <path d="M17 12L8 6v12z" fill={color} />;
+    case "t5x-msgs":
+      return <path d="M3 5h18l-9 7.2zM1.5 7.2L12 15.6l10.5-8.4V19h-21z" fill={color} />;
+    case "t5x-xfer":
+      // Two handsets facing the same way, and an arrow from one to the other.
+      return (
+        <>
+          <Handset color={color} transform="translate(4.6 12) scale(.75)" />
+          <path d="M7.6 13.4q1.3-1.5 3.4-1.5" {...stroke} strokeWidth={1.8} />
+          <path d="M10.8 9.2l3.6 2.7-3.6 2.7z" fill={color} />
+          <Handset color={color} transform="translate(20 12) scale(.75)" />
+        </>
+      );
+    case "t5x-redial":
+      return (
+        <>
+          <path
+            d="M3.6 10.4C5.4 5 14 3.4 18.6 8M20.4 13.6C18.6 19 10 20.6 5.4 16"
+            {...stroke}
+            strokeWidth={2}
+          />
+          <path d="M21.6 11.4L15.6 10l4.6-4.8zM2.4 12.6L8.4 14l-4.6 4.8z" fill={color} />
+        </>
+      );
     default:
       return null;
   }

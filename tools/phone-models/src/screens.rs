@@ -45,6 +45,10 @@ pub fn idle(id: ModelId, theme: &str) -> Screens {
         ModelId::Vvx450 => Model::Vvx450,
         ModelId::Vvx500 => Model::Vvx500,
         ModelId::Vvx600 => Model::Vvx600,
+        ModelId::T54w => Model::T54W,
+        ModelId::T57w => Model::T57W,
+        ModelId::T53w => Model::T53W,
+        ModelId::T53c => Model::T53C,
     };
     let mut hal = Hal::sim(model);
     let sim = hal.sim.clone().expect("the simulator");
@@ -161,10 +165,10 @@ fn running(store: &Store, model: Model) {
             });
         }
     });
-    // (The VVX 500 and 600 show their lines where the others have line
-    // keys.)
+    // (The VVX 500 and 600 and the T57W show their lines where the others have
+    // line keys.)
     let lines = match model {
-        Model::Vvx500 | Model::Vvx600 => model.lines(),
+        Model::Vvx500 | Model::Vvx600 | Model::T57W => model.lines(),
         _ => model.line_keys(),
     };
     store.update::<Keys, _>(|k| {

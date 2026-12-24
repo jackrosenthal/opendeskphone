@@ -1,6 +1,6 @@
 //! Builds the 3D models of the D40, D50, D60, D65, D70, D80, Edge B30, VVX
-//! 150, VVX 201, VVX 250, VVX 300, VVX 350, VVX 400, VVX 450, VVX 500, and
-//! VVX 600 phones and of the HT502 and GXW4008 ATAs that the documentation's
+//! 150, VVX 201, VVX 250, VVX 300, VVX 350, VVX 400, VVX 450, VVX 500,
+//! VVX 600, T54W, T57W, T53W, and T53C phones and of the HT502 and GXW4008 ATAs that the documentation's
 //! homepage turns: one binary glTF file per model, and `models.json`, which
 //! lists the models in the order the page shows them.
 //!
@@ -191,6 +191,9 @@ fn main() -> Result<(), String> {
             ModelId::Vvx450 => "dusk",
             ModelId::Vvx500 => "regatta",
             ModelId::Vvx600 => "nebula",
+            ModelId::T54w => "glacier",
+            ModelId::T57w => "tides",
+            ModelId::T53c => "harbor",
             _ => "",
         };
         let shots = screens::idle(model, theme);

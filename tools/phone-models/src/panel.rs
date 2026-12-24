@@ -1,5 +1,5 @@
-//! The front panels of the D40, D50, D60, D65, D70, D80, Edge B30, and the
-//! VVX, as data.
+//! The front panels of the D40, D50, D60, D65, D70, D80, Edge B30, the
+//! VVX, and the T5x, as data.
 //!
 //! The layouts are those of `web/src/lib/phones.ts` (the drawing the web
 //! interface's Screen page uses, corrected against front photographs).
@@ -30,6 +30,7 @@
 //!   of the LCD than the picture.
 //! - VVX: `assets/vvx-front-panels.json`, in millimeters, four units to the
 //!   millimeter, as in phones.ts.  Any entry of the JSON builds.
+//! - T5x: `assets/yealink-front-panels.json`, likewise.
 
 use crate::geom;
 
@@ -53,10 +54,14 @@ pub enum ModelId {
     Vvx450,
     Vvx500,
     Vvx600,
+    T54w,
+    T57w,
+    T53w,
+    T53c,
 }
 
 impl ModelId {
-    pub const ALL: [ModelId; 16] = [
+    pub const ALL: [ModelId; 20] = [
         ModelId::D40,
         ModelId::D50,
         ModelId::D60,
@@ -73,6 +78,10 @@ impl ModelId {
         ModelId::Vvx450,
         ModelId::Vvx500,
         ModelId::Vvx600,
+        ModelId::T54w,
+        ModelId::T57w,
+        ModelId::T53w,
+        ModelId::T53c,
     ];
 
     pub fn name(self) -> &'static str {
@@ -93,6 +102,10 @@ impl ModelId {
             ModelId::Vvx450 => "VVX450",
             ModelId::Vvx500 => "VVX500",
             ModelId::Vvx600 => "VVX600",
+            ModelId::T54w => "T54W",
+            ModelId::T57w => "T57W",
+            ModelId::T53w => "T53W",
+            ModelId::T53c => "T53C",
         }
     }
 
@@ -129,6 +142,9 @@ pub enum Legend {
     /// The Edge B series' dial keys: a light digit, and the row of letters
     /// under the digit (`Some("")` for a row with nothing in the row).
     Under(&'static str, Option<&'static str>),
+    /// The T5x series' dial keys: a digit, and the letters right of the
+    /// digit.
+    Beside(&'static str, &'static str),
 }
 
 #[derive(Clone, Debug)]
@@ -387,12 +403,52 @@ impl VvxParts {
     }
 }
 
+/// The base is an upright column, the cradle, joined to a console whose top
+/// edge is at `step`; the display stands over the console.
+pub struct T5xParts {
+    pub width: f64,
+    pub height: f64,
+    pub radius: f64,
+    /// The cradle's width and top edge.
+    pub cradle: f64,
+    pub top: f64,
+    pub step: f64,
+    pub strip: [f64; 4],
+    pub pocket: [f64; 4],
+    pub hookswitch: [f64; 4],
+    pub tab: [f64; 4],
+    pub cup: [f64; 4],
+    /// The centers of the grille's oval holes.
+    pub holes: Vec<P2>,
+    pub screen: [f64; 4],
+    pub screen_radius: f64,
+    /// The neck's left edge and width.
+    pub neck: P2,
+    pub neck_silver: bool,
+    pub mwi: [f64; 4],
+    /// The disc under the navigation keys: center and radius.
+    pub nav: Option<[f64; 3]>,
+    pub rocker: [f64; 4],
+    /// The line keys' lamps.
+    pub lenses: Vec<[f64; 4]>,
+    /// Printed polylines from the line keys to the display.
+    pub leaders: Vec<Vec<P2>>,
+}
+
+impl T5xParts {
+    /// Whether `k` is on the display's housing, not on the base.
+    pub fn on_screen(&self, k: &Key) -> bool {
+        k.cy < self.screen[1] + self.screen[3]
+    }
+}
+
 pub enum Parts {
     New(NewParts),
     Old(OldParts),
     Touch(TouchParts),
     EdgeB(EdgeBParts),
     Vvx(Box<VvxParts>),
+    T5x(Box<T5xParts>),
 }
 
 /// What the display shows the picture on: a color panel, or a gray LCD,
@@ -440,6 +496,7 @@ impl Panel {
             Parts::Touch(t) => [t.face[0], t.face[1], t.face[2], t.face[3]],
             Parts::EdgeB(e) => [e.face[0], e.face[1], e.face[2], e.face[3]],
             Parts::Vvx(v) => [v.cradle[0], v.console[1], v.console[2], v.console[3]],
+            Parts::T5x(t) => [0.0, 0.0, t.width, t.height],
             Parts::Old(o) => {
                 let (lo, hi) = x_range(&o.body);
                 [lo, o.housing_box[1], hi, o.body_bottom]
@@ -2026,6 +2083,152 @@ fn vvx(name: &str) -> Panel {
     }
 }
 
+// ------------------------------------------------------------------- T5x
+
+/// Each icon or label of the JSON as a legend icon, and the icon's size in
+/// millimeters.
+fn t5x_icon(icon: &str) -> Option<(&'static str, f64)> {
+    Some(match icon {
+        "triangle-up" => ("t5x-up", 5.0),
+        "triangle-down" => ("t5x-down", 5.0),
+        "triangle-left" => ("t5x-left", 5.0),
+        "triangle-right" => ("t5x-right", 5.0),
+        "x" => ("x", 2.8),
+        "headset" => ("vvx-headset", 5.4),
+        "mic-slash" => ("vvx-mute", 5.6),
+        "envelope" => ("t5x-msgs", 5.8),
+        "hold" => ("vvx-hold", 6.2),
+        "redial" => ("t5x-redial", 5.8),
+        "transfer" => ("t5x-xfer", 6.6),
+        "speaker" => ("vvx-speaker", 6.0),
+        "-" => ("minus", 2.4),
+        "+" => ("plus", 2.4),
+        _ => return None,
+    })
+}
+
+fn t5x(name: &str) -> Panel {
+    let all: serde_json::Value =
+        serde_json::from_str(include_str!("../../../assets/yealink-front-panels.json"))
+            .expect("the front panels' JSON");
+    let d = &all[name];
+    let s = VVX_UNITS_PER_MM;
+    let num = |v: &serde_json::Value| v.as_f64().expect("a number") * s;
+    let point = |v: &serde_json::Value| (num(&v[0]), num(&v[1]));
+    let rect = |v: &serde_json::Value| [num(&v[0]), num(&v[1]), num(&v[2]), num(&v[3])];
+    let (body, cradle, screen) = (&d["body"], &d["cradle"], &d["screen"]);
+    let (width, height) = (num(&body["width"]), num(&body["height"]));
+
+    let mut keys = Vec::new();
+    let mut lenses = Vec::new();
+    let mut volume = Vec::new();
+    for k in d["keys"].as_array().expect("the keys") {
+        let id = k["id"].as_str().expect("a key's id");
+        let [x, y, w, h] = rect(&k["rect"]);
+        let (mut cx, cy) = (x + w / 2.0, y + h / 2.0);
+        // The rocker's signs are toward the rocker's ends.
+        match id {
+            "vol_down" => cx = x + w * 0.24,
+            "vol_up" => cx = x + w * 0.76,
+            _ => {}
+        }
+        let r = num(&k["corner_radius"]);
+        let key = key(&mut keys, id, cx, cy, w, h, r, Fill::Black);
+        if id.starts_with("vol_") {
+            volume.push([x, y, w, h]);
+            key.bare();
+        }
+        let label = k["icon"].as_str().or(k["label"].as_str()).unwrap_or("");
+        if let Some(&digit) = DIGITS.iter().find(|&&d| d == label) {
+            let beside = match digit {
+                "*" => ".",
+                "#" => "SEND",
+                _ => letters(digit).unwrap_or(""),
+            };
+            key.legend("#14171c", Legend::Beside(digit, beside), 0.0);
+        } else if let Some((icon, size)) = t5x_icon(label) {
+            key.legend(WHITE, Legend::Icon(icon), size * s);
+        } else if label == "OK" {
+            key.legend(WHITE, Legend::Text("OK"), 3.4 * s);
+        }
+        if !k["led"].is_null() {
+            lenses.push(rect(&k["led"]));
+        }
+    }
+
+    // One hole, and rings around the hole, each with six more holes than
+    // the ring inside, as phones.ts draws the grille.
+    let (gx, gy) = point(&cradle["grille"]["center"]);
+    let radius = num(&cradle["grille"]["radius"]);
+    let holes = (0..6)
+        .flat_map(|ring| {
+            let n = (ring * 6).max(1);
+            (0..n).map(move |i| {
+                let r = ring as f64 * radius / 5.6;
+                let (sin, cos) = (2.0 * std::f64::consts::PI * i as f64 / n as f64).sin_cos();
+                (gx + r * sin, gy - r * cos)
+            })
+        })
+        .collect();
+    let parts = T5xParts {
+        width,
+        height,
+        radius: num(&body["corner_radius"]),
+        cradle: num(&body["cradle"]["width"]),
+        top: num(&body["cradle"]["top"]),
+        step: num(&body["step"]),
+        strip: rect(&body["strip"]),
+        pocket: rect(&cradle["pocket"]),
+        hookswitch: rect(&cradle["hookswitch"]),
+        tab: rect(&cradle["tab"]),
+        cup: rect(&cradle["cup"]),
+        holes,
+        screen: rect(&screen["rect"]),
+        screen_radius: num(&screen["corner_radius"]),
+        neck: point(&screen["neck"]),
+        neck_silver: screen["neck_silver"].as_bool().unwrap_or(false),
+        mwi: rect(&d["mwi"]["rect"]),
+        nav: (!d["nav"].is_null()).then(|| {
+            let (x, y) = point(&d["nav"]["center"]);
+            [x, y, num(&d["nav"]["radius"])]
+        }),
+        rocker: {
+            let [[x, y, w0, h], [_, _, w1, _]] = volume[..] else {
+                panic!("two volume keys");
+            };
+            [x, y, w0 + w1, h]
+        },
+        lenses,
+        leaders: d["leaders"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .map(|l| l.as_array().expect("a leader").iter().map(point).collect())
+                    .collect()
+            })
+            .unwrap_or_default(),
+    };
+    Panel {
+        unit_mm: 1.0 / s,
+        tilt_deg: 39.0,
+        lcd: match d["display"]["kind"].as_str() {
+            Some("grayscale") => Lcd::Gray { backlight: true },
+            _ => Lcd::Color,
+        },
+        center: (width / 2.0, height / 2.0),
+        keys,
+        display: rect(&d["display"]["active"]),
+        side: None,
+        wing: [0.0, parts.top, parts.cradle, height],
+        cups: Vec::new(),
+        handset: rect(&d["handset"]["rect"]),
+        bars: Vec::new(),
+        bar_splits: Vec::new(),
+        lines: Vec::new(),
+        parts: Parts::T5x(Box::new(parts)),
+    }
+}
+
 const TWO: &[&[&str]] = &[&["msgs", "xfer"], &["redial", "hold"]];
 const THREE: &[&[&str]] = &[&["msgs", "xfer", "conf"], &["redial", "hold", "info"]];
 
@@ -2055,5 +2258,9 @@ pub fn panel(model: ModelId) -> Panel {
         ModelId::Vvx450 => vvx("vvx450"),
         ModelId::Vvx500 => vvx("vvx500"),
         ModelId::Vvx600 => vvx("vvx600"),
+        ModelId::T54w => t5x("t54w"),
+        ModelId::T57w => t5x("t57w"),
+        ModelId::T53w => t5x("t53w"),
+        ModelId::T53c => t5x("t53c"),
     }
 }

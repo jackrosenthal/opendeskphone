@@ -33,6 +33,9 @@
 // - VVX: assets/vvx-front-panels.json, in millimeters, measured from the
 //   quick start guides' drawings and from front photographs squared to
 //   the face, for every VVX from the 101 to the 600.
+// - T5x: assets/yealink-front-panels.json, in millimeters, measured from
+//   the user guide's front drawings and from front photographs squared to
+//   the face, for the T54W, T57W, T53W, and T53C.
 // - Sizes: the datasheet's displays (D40, D45, D50: 3.5 inch, 240x120;
 //   D70: 4.5 inch, 320x160) and the phones' widths (D40/D45 8.25 inches,
 //   D50 10.5 inches, D70 12.5 inches).
@@ -91,6 +94,13 @@
 //   triangle in the corner a groove cuts off; a grille of round holes.
 // - VVX 101 and 201: the bowed body, black, with a display strip (silver on
 //   the 201) down to the display.
+// - T5x (T54W, T57W, T53W, T53C): a slate body whose upper right is cut away
+//   for a black glass display, which tilts on a neck; a brushed silver
+//   strip along the bottom.  Light gray dial keys carry each digit left of
+//   its letters; the other keys are dark, with white legends.  All but
+//   the T57W have line keys with a lamp at the inner end and bent leaders to
+//   the display, and round arrow keys at the rim of a silver disc.  Headset,
+//   Speaker, and Mute light whole.  The grille is a disc of oval holes.
 //
 // Not established from the references: the printed lines from the line
 // keys to the display on the new family (none is visible, so none is
@@ -141,6 +151,7 @@ import {
   vvx500,
   vvx600,
 } from "../../../assets/vvx-front-panels.json";
+import { t53c, t53w, t54w, t57w } from "../../../assets/yealink-front-panels.json";
 import { Model } from "../gen/opendeskphone/v1/model_pb";
 import { Key_Kind as K, type Key } from "../gen/opendeskphone/v1/screen_pb";
 
@@ -160,8 +171,9 @@ export type Legend =
   /// Dial pad: letters above the digit.  A key with `letters` (empty on
   /// the 1 key) has its digit below the space for letters; a key without
   /// has its digit in the middle.  With `under` (the Edge B series), the letters
-  /// are under the digit, and the type is light.
-  | { digit: string; letters?: string; under?: boolean };
+  /// are under the digit, and the type is light.  With `beside` (the T5x
+  /// series), the letters are right of the digit, on the digit's baseline.
+  | { digit: string; letters?: string; under?: boolean; beside?: boolean };
 
 export type PanelKey = {
   key: KeyId;
@@ -2022,6 +2034,205 @@ const vvxPanel = (name: string, entry: unknown): Panel => {
   return vvx(data, vvxTrims[name] ?? vvxTrims[data.layout], vvxUnit);
 };
 
+// ------------------------------------------------------------------- T5x
+
+type T5xKey = {
+  id: string;
+  rect: number[];
+  corner_radius: number;
+  label?: string;
+  letters?: string;
+  icon?: string;
+  /// The lamp's lens; `lit` for a key that lights whole.
+  led?: number[];
+  lit?: boolean;
+};
+type T5xData = {
+  body: {
+    width: number;
+    height: number;
+    cradle: { width: number; top: number };
+    /// The body's top edge right of the cradle, under the display.
+    step: number;
+    corner_radius: number;
+    strip: number[];
+  };
+  screen: { rect: number[]; corner_radius: number; neck: number[]; neck_silver?: boolean };
+  cradle: {
+    pocket: number[];
+    hookswitch: number[];
+    tab: number[];
+    grille: { center: number[]; radius: number };
+    cup: number[];
+  };
+  display: { active: number[] };
+  mwi: { rect: number[] };
+  handset: { rect: number[] };
+  nav?: { center: number[]; radius: number };
+  leaders?: number[][][];
+  keys: T5xKey[];
+};
+
+const t5xKeys: Record<string, K> = { ...vvxKeys, redial: K.REDIAL };
+
+/// Each icon or label of the JSON as a legend icon, and the icon's size
+/// (millimeters).
+const t5xIcons: Record<string, [string, number]> = {
+  "triangle-up": ["t5x-up", 5],
+  "triangle-down": ["t5x-down", 5],
+  "triangle-left": ["t5x-left", 5],
+  "triangle-right": ["t5x-right", 5],
+  x: ["x", 2.8],
+  headset: ["vvx-headset", 5.4],
+  "mic-slash": ["vvx-mute", 5.6],
+  envelope: ["t5x-msgs", 5.8],
+  hold: ["vvx-hold", 6.2],
+  redial: ["t5x-redial", 5.8],
+  transfer: ["t5x-xfer", 6.6],
+  speaker: ["vvx-speaker", 6],
+  "-": ["minus", 2.4],
+  "+": ["plus", 2.4],
+};
+
+/// The centers of the cradle grille's holes: concentric rings around one
+/// hole, each with six more holes than the ring inside.
+const t5xHoles = ([cx, cy]: number[], radius: number): [number, number][] =>
+  Array.from({ length: 6 }, (_, ring) =>
+    Array.from({ length: Math.max(1, ring * 6) }, (_, i): [number, number] => {
+      const [r, a] = [(ring * radius) / 5.6, (i * Math.PI) / (3 * Math.max(1, ring))];
+      return [cx + r * Math.sin(a), cy - r * Math.cos(a)];
+    }),
+  ).flat();
+
+/// A T5x front panel (see the top of this file) from its entry in
+/// assets/yealink-front-panels.json, at the VVX drawings' scale.
+function t5x(data: T5xData): Panel {
+  const s = VVX_MM;
+  const sc = (r: number[]) => r.map((v) => v * s) as Rect;
+  const { body, screen, cradle } = data;
+  const [w, h, step, cw, top] = [
+    body.width,
+    body.height,
+    body.step,
+    body.cradle.width,
+    body.cradle.top,
+  ].map((v) => v * s);
+  const r = body.corner_radius * s;
+  const SLATE = "#464d58";
+  const DEEP = "#333942";
+  const DARK = "#262b32";
+  const KEY = "#363d46";
+
+  const [kx, ky, kw, kh] = sc(cradle.pocket);
+  const [sx, sy, sw, sh] = sc(screen.rect);
+  const [nx, nw] = screen.neck.map((v) => v * s);
+  const [tx, ty, tw, th] = sc(body.strip);
+  const shapes: Shape[] = [
+    {
+      d: rect(nx, sy + sh - 4 * s, nw, step - sy - sh + 6 * s, s),
+      fill: screen.neck_silver ? "#b4b9be" : "#191d22",
+    },
+    {
+      d:
+        `M${r} ${top}H${cw - r}Q${cw} ${top} ${cw} ${top + r}V${step - 5 * s}Q${cw} ${step} ${cw + 5 * s} ${step}` +
+        `H${w - r}Q${w} ${step} ${w} ${step + r}V${h - r}Q${w} ${h} ${w - r} ${h}H${r}Q0 ${h} 0 ${h - r}V${top + r}Q0 ${top} ${r} ${top}Z`,
+      fill: SLATE,
+    },
+    { d: rect(kx, ky, kw, kh, 4 * s), fill: DEEP },
+    { d: rect(...sc(cradle.tab), 1.5 * s), fill: SLATE, stroke: DARK },
+    { d: rect(...sc(cradle.hookswitch), 1.5 * s), fill: DARK },
+    {
+      d: t5xHoles(cradle.grille.center, cradle.grille.radius)
+        .map(([x, y]) => rect((x - 0.9) * s, (y - 1.4) * s, 1.8 * s, 2.8 * s, 0.9 * s))
+        .join(""),
+      fill: DARK,
+    },
+    { d: rect4(...sc(cradle.cup), [15 * s, 15 * s, 3 * s, 3 * s]), fill: DEEP },
+    { d: rect4(tx, ty, tw, th, [s, s, 5.5 * s, 5.5 * s]), fill: "#d9dbdd" },
+    { d: rect(sx, sy, sw, sh, screen.corner_radius * s), fill: "#3e4247" },
+    { d: rect(sx + s, sy + s, sw - 2 * s, sh - 2 * s, 4.2 * s), fill: "#08090a", gloss: true },
+  ];
+  if (data.nav) {
+    const [cx, cy] = data.nav.center.map((v) => v * s);
+    shapes.push({ d: circle(cx, cy, data.nav.radius * s), fill: "#dbe2e6", stroke: DARK });
+  }
+
+  const keys = data.keys.map((k): PanelKey => {
+    const box = sc(k.rect);
+    const [x, y, kw, kh] = box;
+    const numbered = /^(line|soft|dial_)(\d+)$/.exec(k.id);
+    const kind = { line: K.LINE, soft: K.SOFT, dial_: K.DIGIT }[numbered?.[1] ?? ""];
+    const dial = k.id.startsWith("dial_");
+    const bare = k.id.startsWith("vol_");
+    const r = k.corner_radius * s;
+    if (dial) shapes.push({ d: rect(x, y + 0.9 * s, kw, kh, r), fill: "#eef1f3", stroke: DARK });
+    const icon = t5xIcons[k.icon ?? k.label ?? ""];
+    let legend: Legend | undefined;
+    if (dial) legend = { digit: k.label ?? "", letters: k.letters, beside: true };
+    else if (icon) legend = { icon: icon[0] };
+    else if (k.label) legend = { text: k.label };
+    return {
+      key: kind === undefined ? key(t5xKeys[k.id]) : key(kind, Number(numbered?.[2])),
+      cx: x + (bare ? kw * (k.id === "vol_down" ? 0.24 : 0.76) : kw / 2),
+      cy: y + kh / 2,
+      w: kw,
+      h: kh,
+      r,
+      d: bare ? rect(...box, r) : undefined,
+      fill: dial ? "#c4ccd3" : kind === undefined ? KEY : "#3f434d",
+      ink: dial ? "#14171c" : "#f2f3f4",
+      legend,
+      size: (icon?.[1] ?? 3.4) * s,
+      lamp: !!k.led || k.lit,
+      led: k.led && { d: rect(...sc(k.led), 0.5 * s), off: "#757a7b" },
+      bare,
+    };
+  });
+
+  // The volume rocker: one bar, with a wedge between its two legends.
+  const vol = data.keys.filter((k) => k.id.startsWith("vol_")).map((k) => sc(k.rect));
+  const [vx, vy, , vh] = vol[0];
+  const vw = vol[1][0] + vol[1][2] - vx;
+  shapes.push(
+    { d: rect(vx, vy, vw, vh, 1.6 * s), fill: KEY, stroke: DARK },
+    {
+      d: `M${vx + vw * 0.32} ${vy + vh * 0.62}L${vx + vw * 0.68} ${vy + vh * 0.3}V${vy + vh * 0.62}Z`,
+      fill: "#f2f3f4",
+    },
+  );
+
+  const [hx, hy, hw, hh] = sc(data.handset.rect);
+  const x0 = hx - hw - 14 - 14 * s;
+  const y0 = Math.min(0, hy) - 6 * s;
+  const [ha, hb] = [2 * s, 4 * s];
+  return {
+    viewBox: [x0, y0, w + 5 * s - x0, h + 14 * s - y0],
+    unit: vvxUnit,
+    shapes,
+    lines: (data.leaders ?? []).flatMap((points) =>
+      points.slice(1).map(([x, y], i): [number, number, number, number] => {
+        const [px, py] = points[i];
+        return [px * s, py * s, x * s, y * s];
+      }),
+    ),
+    lineColor: "#d5d8db",
+    display: (([x, y, w, h]) => ({ x, y, w, h }))(sc(data.display.active)),
+    mwi: { d: rect(...sc(data.mwi.rect), 0.4 * s), off: "#8d9196" },
+    handset: {
+      x: hx,
+      y: hy,
+      w: hw,
+      h: hh,
+      fill: "#4d5562",
+      // Narrower toward the mouthpiece.
+      d:
+        `M${hx + hb} ${hy}H${hx + hw - hb}Q${hx + hw} ${hy} ${hx + hw} ${hy + hb}L${hx + hw - ha} ${hy + hh - hb}Q${hx + hw - ha} ${hy + hh} ${hx + hw - ha - hb} ${hy + hh}` +
+        `H${hx + ha + hb}Q${hx + ha} ${hy + hh} ${hx + ha} ${hy + hh - hb}L${hx} ${hy + hb}Q${hx} ${hy} ${hx + hb} ${hy}Z`,
+    },
+    keys,
+  };
+}
+
 const two: Labeled[][] = [
   [
     [K.MESSAGES, "msgs"],
@@ -2087,4 +2298,11 @@ export const panels: Partial<Record<Model, Panel>> = {
   [Model.VVX201]: vvxPanel("vvx201", vvx201),
   [Model.VVX500]: vvxPanel("vvx500", vvx500),
   [Model.VVX600]: vvxPanel("vvx600", vvx600),
+  [Model.T54]: t5x(t54w),
+  [Model.T54W]: t5x(t54w),
+  [Model.T57]: t5x(t57w),
+  [Model.T57W]: t5x(t57w),
+  [Model.T53]: t5x(t53w),
+  [Model.T53W]: t5x(t53w),
+  [Model.T53C]: t5x(t53c),
 };

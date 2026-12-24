@@ -204,6 +204,21 @@ fn icon(name: &str, c: &str) -> String {
             "M5 19.4L19 4.6",
             c,
         ),
+        "t5x-up" => format!(r#"<path d="M12 7l6 9H6z" fill="{c}"/>"#),
+        "t5x-down" => format!(r#"<path d="M12 17l6-9H6z" fill="{c}"/>"#),
+        "t5x-left" => format!(r#"<path d="M7 12l9-6v12z" fill="{c}"/>"#),
+        "t5x-right" => format!(r#"<path d="M17 12L8 6v12z" fill="{c}"/>"#),
+        "t5x-msgs" => {
+            format!(r#"<path d="M3 5h18l-9 7.2zM1.5 7.2L12 15.6l10.5-8.4V19h-21z" fill="{c}"/>"#)
+        }
+        "t5x-xfer" => format!(
+            r#"{}<path d="M7.6 13.4q1.3-1.5 3.4-1.5" {s} stroke-width="1.8"/><path d="M10.8 9.2l3.6 2.7-3.6 2.7z" fill="{c}"/>{}"#,
+            handset(c, "translate(4.6 12) scale(.75)"),
+            handset(c, "translate(20 12) scale(.75)")
+        ),
+        "t5x-redial" => format!(
+            r#"<path d="M3.6 10.4C5.4 5 14 3.4 18.6 8M20.4 13.6C18.6 19 10 20.6 5.4 16" {s} stroke-width="2"/><path d="M21.6 11.4L15.6 10l4.6-4.8zM2.4 12.6L8.4 14l-4.6 4.8z" fill="{c}"/>"#
+        ),
         _ => panic!("no icon {name}"),
     }
 }
@@ -289,6 +304,31 @@ pub fn svg(p: &Panel, px_per_unit: f64, rocker: bool) -> String {
                     k.cx,
                     yc + fs * 0.355
                 );
+            }
+            Legend::Beside(d, letters) => {
+                // The digit and the letters share a baseline.
+                let y = k.cy + k.h * 0.19;
+                let star = *d == "*";
+                if star {
+                    let s = k.h * 0.44;
+                    let _ = write!(
+                        o,
+                        r#"<g transform="translate({} {}) scale({})">{}</g>"#,
+                        k.cx - k.w * 0.1 - s / 2.0,
+                        k.cy - s / 2.0,
+                        s / 24.0,
+                        icon("asterisk", ink)
+                    );
+                }
+                let (digit, small) = if star { ("", 0.4) } else { (*d, 0.2) };
+                for (word, dx, size) in [(digit, -0.2, 0.52), (*letters, 0.2, small)] {
+                    let _ = write!(
+                        o,
+                        r#"<text x="{}" y="{y}" font-size="{}" fill="{ink}" {text}>{word}</text>"#,
+                        k.cx + k.w * dx,
+                        k.h * size
+                    );
+                }
             }
             Legend::Digit(d, letters) => {
                 if let Some(letters) = letters.filter(|l| !l.is_empty()) {

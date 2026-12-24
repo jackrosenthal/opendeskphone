@@ -22,6 +22,7 @@ let
       (lib.fileset.fileFilter (f: f.name != "node_modules" && f.name != "dist" && f.name != "dist-compact") (root + "/web"))
       # The VVX's front panels, which the Screen page draws.
       (root + "/assets/vvx-front-panels.json")
+      (root + "/assets/yealink-front-panels.json")
     ];
   };
 in
