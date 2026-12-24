@@ -136,7 +136,7 @@ impl Phone {
                 .insert(path.trim_start_matches('/').into(), data.clone());
         }
         let ended = m.boot();
-        for (n, page) in m.flash.pages().iter().enumerate() {
+        for (n, page) in m.flash.pages().enumerate() {
             self.nand.set_raw_page("u-boot", n, &page.0);
         }
         if let Some(saved) = m.saved {
@@ -488,7 +488,7 @@ fn returned() -> Snapshot {
 
 impl Phone {
     fn put_mtd0(&self, flash: &Snapshot) {
-        for (n, page) in flash.pages().iter().enumerate() {
+        for (n, page) in flash.pages().enumerate() {
             self.nand.set_raw_page("u-boot", n, &page.0);
         }
     }
@@ -632,10 +632,10 @@ fn counts_armings_from_0_after_a_stock_update_erases_mtd0() {
     assert_eq!(b.phone.get("odp_runs"), Some("1"));
     assert_eq!(b.phone.get("odp_filled"), None);
     assert_eq!(b.phone.files["/boot/odp-runs"], b"1\n");
-    let filler = (0x7_0000 / PAGE) as usize;
-    assert!(b.phone.flash().pages()[filler].is_erased());
+    let filler = 0x7_0000 / PAGE;
+    assert!(b.phone.flash().at(filler).is_erased());
     assert_eq!(b.phone.boot(), Ended::Reset);
-    assert!(b.phone.flash().pages()[filler].holds(&[0; PAGE as usize]));
+    assert!(b.phone.flash().at(filler).holds(&[0; PAGE as usize]));
 }
 
 #[test]
@@ -667,13 +667,15 @@ fn keeps_the_count_without_odp_filled_or_over_a_programmed_filler() {
     b.run().unwrap();
     assert_eq!(b.phone.get("odp_runs"), Some("2"));
     assert_eq!(b.phone.boot(), Ended::Reset);
-    let filler = (0x7_0000 / PAGE) as usize;
-    assert!(b.phone.flash().pages()[filler].holds(&[0; PAGE as usize]));
+    let filler = 0x7_0000 / PAGE;
+    assert!(b.phone.flash().at(filler).holds(&[0; PAGE as usize]));
 
     let mut b = updated(mtd0::sample::stock_flash, "3", true);
-    b.phone
-        .nand
-        .set_raw_page("u-boot", filler, &Page::programmed(&[0; PAGE as usize]).0);
+    b.phone.nand.set_raw_page(
+        "u-boot",
+        filler as usize,
+        &Page::programmed(&[0; PAGE as usize]).0,
+    );
     b.run().unwrap();
     assert_eq!(b.phone.get("odp_runs"), Some("4"));
     assert_eq!(b.phone.get("odp_filled"), Some("1"));
@@ -705,7 +707,7 @@ fn a_phone_returned_without_h0_in_block_0_stops() {
     let cases: [(Spoil, &str); 2] = [
         (
             |f| {
-                let h0s = f.pages()[32].clone();
+                let h0s = f.at(32).clone();
                 f.erase(0);
                 f.set(32, h0s);
             },
@@ -714,7 +716,7 @@ fn a_phone_returned_without_h0_in_block_0_stops() {
         // The boot ROM fails block 0's preloader and passes block 4.
         (
             |f| {
-                let mut page = f.pages()[1].clone();
+                let mut page = f.at(1).clone();
                 (0..5).for_each(|i| page.0[i * 50] ^= 1);
                 f.set(1, page);
             },

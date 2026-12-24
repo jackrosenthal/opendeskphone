@@ -7,8 +7,8 @@
 //! last ECC bit degree 0.  ECC bit `j` (degree 51 - `j`) is bit `j % 8` of
 //! ECC byte `j / 8`.  An error code is the degree of the bit in error.
 
-use std::vec;
-use std::vec::Vec;
+use alloc::vec;
+use alloc::vec::Vec;
 
 const POLY: u32 = 0x201B;
 const N: usize = 8191;
@@ -17,20 +17,21 @@ const ECC_BITS: usize = 13 * T;
 const ECC_MASK: u64 = (1 << ECC_BITS) - 1;
 
 pub struct Bch {
-    exp: Vec<u16>,
-    log: Vec<u16>,
+    exp: [u16; 2 * N],
+    log: [u16; N + 1],
     generator: u64,
     /// The remainder's change for each value of its top byte, after the
     /// byte's bits are reversed to the order they enter.
-    shift8: Vec<u64>,
+    shift8: [u64; 256],
 }
 
 impl Bch {
-    pub fn new() -> Bch {
-        let mut exp = vec![0u16; 2 * N];
-        let mut log = vec![0u16; N + 1];
-        let mut x = 1u32;
-        for i in 0..N {
+    pub const fn new() -> Bch {
+        let mut exp = [0; 2 * N];
+        let mut log = [0; N + 1];
+        let mut x = 1;
+        let mut i = 0;
+        while i < N {
             exp[i] = x as u16;
             exp[i + N] = x as u16;
             log[x as usize] = i as u16;
@@ -38,27 +39,34 @@ impl Bch {
             if x & 1 << 13 != 0 {
                 x ^= POLY;
             }
+            i += 1;
         }
-        let mut bch = Bch {
+        let mut generator = 1;
+        let mut i = 1;
+        while i < 2 * T {
+            generator = clmul(generator, minimal_polynomial(&exp, &log, i));
+            i += 2;
+        }
+        let g = generator & ECC_MASK;
+        let mut shift8 = [0; 256];
+        let mut top = 0;
+        while top < 256 {
+            let mut r = (top as u64) << (ECC_BITS - 8);
+            let mut bit = 0;
+            while bit < 8 {
+                let feedback = r >> (ECC_BITS - 1) & 1 != 0;
+                r = (r << 1 & ECC_MASK) ^ if feedback { g } else { 0 };
+                bit += 1;
+            }
+            shift8[top] = r;
+            top += 1;
+        }
+        Bch {
             exp,
             log,
-            generator: 1,
-            shift8: Vec::new(),
-        };
-        bch.generator = [1, 3, 5, 7]
-            .into_iter()
-            .map(|i| bch.minimal_polynomial(i))
-            .fold(1, clmul);
-        let g = bch.generator & ECC_MASK;
-        bch.shift8 = (0..256u64)
-            .map(|top| {
-                (0..8).fold(top << (ECC_BITS - 8), |r, _| {
-                    let feedback = r >> (ECC_BITS - 1) & 1 != 0;
-                    (r << 1 & ECC_MASK) ^ if feedback { g } else { 0 }
-                })
-            })
-            .collect();
-        bch
+            generator,
+            shift8,
+        }
     }
 
     pub fn alpha_pow(&self, e: usize) -> u16 {
@@ -81,33 +89,6 @@ impl Bch {
 
     pub fn pow(&self, a: u16, n: usize) -> u16 {
         (0..n).fold(1, |r, _| self.mul(r, a))
-    }
-
-    /// The minimal polynomial of a^`i` over GF(2), bit k the coefficient of
-    /// x^k: the product of x + a^e over the conjugates e = i 2^j.
-    fn minimal_polynomial(&self, i: usize) -> u64 {
-        let mut conjugates = vec![i % N];
-        loop {
-            let e = conjugates.last().unwrap() * 2 % N;
-            if e == conjugates[0] {
-                break;
-            }
-            conjugates.push(e);
-        }
-        let mut poly = vec![1u16];
-        for e in conjugates {
-            let root = self.alpha_pow(e);
-            let mut next = vec![0u16; poly.len() + 1];
-            for (k, &c) in poly.iter().enumerate() {
-                next[k + 1] ^= c;
-                next[k] ^= self.mul(c, root);
-            }
-            poly = next;
-        }
-        poly.iter().enumerate().fold(0, |m, (k, &c)| {
-            assert!(c <= 1, "coefficient outside GF(2)");
-            m | (c as u64) << k
-        })
     }
 
     pub fn generator(&self) -> u64 {
@@ -203,9 +184,50 @@ impl Default for Bch {
     }
 }
 
+/// The minimal polynomial of a^`i` over GF(2), bit k the coefficient of x^k:
+/// the product of x + a^e over the conjugates e = i 2^j.
+const fn minimal_polynomial(exp: &[u16; 2 * N], log: &[u16; N + 1], i: usize) -> u64 {
+    let mut poly = [0u16; 14];
+    poly[0] = 1;
+    let mut e = i;
+    loop {
+        let mut k = poly.len() - 1;
+        loop {
+            let scaled = match poly[k] {
+                0 => 0,
+                c => exp[log[c as usize] as usize + e],
+            };
+            let below = if k == 0 { 0 } else { poly[k - 1] };
+            poly[k] = scaled ^ below;
+            if k == 0 {
+                break;
+            }
+            k -= 1;
+        }
+        e = e * 2 % N;
+        if e == i {
+            break;
+        }
+    }
+    let mut bits = 0;
+    let mut k = 0;
+    while k < poly.len() {
+        assert!(poly[k] <= 1, "coefficient outside GF(2)");
+        bits |= (poly[k] as u64) << k;
+        k += 1;
+    }
+    bits
+}
+
 /// Carry-less product: multiplication of polynomials over GF(2).
-fn clmul(a: u64, b: u64) -> u64 {
-    (0..64)
-        .filter(|i| b >> i & 1 != 0)
-        .fold(0, |r, i| r ^ a << i)
+const fn clmul(a: u64, b: u64) -> u64 {
+    let mut r = 0;
+    let mut i = 0;
+    while i < 64 {
+        if b >> i & 1 != 0 {
+            r ^= a << i;
+        }
+        i += 1;
+    }
+    r
 }

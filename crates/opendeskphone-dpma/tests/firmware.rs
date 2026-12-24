@@ -659,7 +659,7 @@ mod edge_b {
         /// A B10 after the flip, running slot A, confirmed, which holds
         /// `images(1)`.
         fn new() -> Phone {
-            let mut nand = memnand::edge_b();
+            let mut nand = memnand::edge_b_full_ubi();
             let (kernel, rootfs) = images(1);
             nand.load(Slot::A.partition().name, &kernel);
             let mut vol = nand.ubi_volume("rootfs_a").unwrap();

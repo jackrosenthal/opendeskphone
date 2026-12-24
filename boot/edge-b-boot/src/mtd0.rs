@@ -111,9 +111,8 @@ impl Header {
     }
 }
 
-/// What block 0 holds, as recovery's beacon reports it.  Linux and the
-/// installer use it; the loader doesn't.
-#[cfg(any(feature = "std", test))]
+/// What block 0 holds.
+#[cfg(any(feature = "scan", test))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Block0 {
     /// H0, a header without a loader: the scan goes on to a copy.
@@ -126,7 +125,7 @@ pub enum Block0 {
     Other,
 }
 
-#[cfg(any(feature = "std", test))]
+#[cfg(any(feature = "scan", test))]
 impl Block0 {
     pub fn as_str(self) -> &'static str {
         match self {
@@ -281,8 +280,8 @@ pub fn loader_image(loader: &[u8]) -> Result<&[u8], Error> {
 /// Images of a stock phone's mtd0, for tests.
 #[cfg(any(feature = "testing", test))]
 pub mod sample {
-    use std::vec;
-    use std::vec::Vec;
+    use alloc::vec;
+    use alloc::vec::Vec;
 
     use super::*;
     use crate::layout::{LOADER, Placement, STOCK_LOADER};

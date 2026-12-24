@@ -32,6 +32,11 @@
 //! puts back stock's default `bootcmd` before the program, so the program
 //! runs at most once.
 
+use alloc::format;
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
+
 use crc::{CRC_32_ISO_HDLC, Crc};
 use md5::{Digest, Md5};
 use odp_edge_b_boot::layout::{BLOCK, FWVI, MTD0_BLOCKS, PAGE, Placement, RESERVED, SCAN_STEP};
@@ -39,19 +44,15 @@ use odp_edge_b_boot::mtd0::{self, Block0, HEADER_LEN, Load};
 use odp_edge_b_boot::scan::{PAGES_PER_BLOCK, Snapshot, State};
 use odp_edge_b_boot::store::{PAGE32, RECORD, Record};
 use odp_edge_b_boot::{Slot, policy};
-use opendeskphone_hal::{Mtd, MtdPartition};
-use opendeskphone_state::UpdatePhase;
 
-use super::LoaderHost;
-use super::raw::{self, Image, Left};
-use super::repair as flip;
-use super::state::BootState;
-use super::ubootenv;
-use crate::error::{Result, UpdateError};
-use crate::flash;
+use crate::chip::{Chip, held};
+use crate::error::{Error, Result};
+use crate::raw::{self, Image, Left};
+use crate::repair as flip;
+use crate::ubootenv;
 
 /// H0s's page in block 0.
-pub(super) const PAGE_32: u32 = SCAN_STEP / PAGE;
+pub const PAGE_32: u32 = SCAN_STEP / PAGE;
 
 /// Programs of page 32 after the first that step 7 and its repair make:
 /// the one-shot makes the last that the part allows before an erase.
@@ -65,23 +66,40 @@ const BOOTCMD: &str = "env default bootcmd; if saveenv; then run odp_p32; fi; ru
 /// The bytes of a firmware version record that stock U-Boot checks.
 const FWVI_RECORD: usize = 0x400;
 
+/// The return's progress.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    Checking,
+    /// The write of the file's U-Boot.
+    Uboot {
+        percent: u32,
+    },
+    /// The write of stock's UBI devices.
+    Ubi {
+        percent: u32,
+    },
+    /// The erase of `fwvi`, and the writes that point the boot at the
+    /// file's U-Boot.
+    Finishing,
+}
+
 /// The return's U-Boot: the stock file's U-Boot, and the boot part's load
 /// fields for the U-Boot.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Stock<'a> {
+pub struct Stock<'a> {
     pub uboot: &'a [u8],
     pub load: Load,
 }
 
 fn refused<T>(why: impl Into<String>) -> Result<T> {
-    Err(UpdateError::Refused(why.into()))
+    Err(Error::Refused(why.into()))
 }
 
 /// Refuses what mtd0's check would refuse at the return's step 1, without
 /// a write; with `stock`, also what the check refuses of the file's
 /// U-Boot.  Returns the phone's preloader.
-pub(crate) fn check(mtd: &mut dyn Mtd, stock: Option<&Stock>) -> Result<Vec<u8>> {
-    let m = Mtd0::open(mtd)?;
+pub fn check(chip: &mut dyn Chip, stock: Option<&Stock>) -> Result<Vec<u8>> {
+    let m = Mtd0::open(chip)?;
     let plan = stock.map(|s| m.plan(s)).transpose()?;
     m.check(m.h0()?.as_deref(), plan.as_ref())?;
     let h = mtd0::Header::parse(&m.device);
@@ -89,57 +107,54 @@ pub(crate) fn check(mtd: &mut dyn Mtd, stock: Option<&Stock>) -> Result<Vec<u8>>
     Ok(m.device[at..at + h.pre_size as usize].to_vec())
 }
 
-/// Returns the phone to stock with `stock`, reporting the U-Boot's write as
-/// a kernel's.  `ubi` writes stock's UBI devices, reporting through its
+/// Returns the phone to stock with `stock`.  `ubi` writes stock's UBI devices, reporting through its
 /// second argument.  Refuses, before the first write, what mtd0's check
 /// refuses.  A return that stops, or that a cut stops, leaves Open Desk
 /// Phone booting, or recovery once the slots are gone; once done, stock
 /// boots at the next restart.
-pub(crate) fn restore_stock(
-    mtd: &mut dyn Mtd,
+pub fn restore_stock(
+    chip: &mut dyn Chip,
     stock: &Stock,
-    ubi: impl FnOnce(&mut dyn Mtd, &mut dyn FnMut(UpdatePhase)) -> Result<()>,
-    host: &mut dyn LoaderHost,
-    phase: &mut dyn FnMut(UpdatePhase),
+    ubi: impl FnOnce(&mut dyn Chip, &mut dyn FnMut(Phase)) -> Result<()>,
+    phase: &mut dyn FnMut(Phase),
 ) -> Result<()> {
     log::info!("return to stock: checking mtd0");
-    phase(UpdatePhase::Checking);
-    let mut m = Mtd0::open(mtd)?;
+    phase(Phase::Checking);
+    let mut m = Mtd0::open(chip)?;
     let plan = m.plan(stock)?;
     let h0 = m.h0()?;
     m.check(h0.as_deref(), Some(&plan))?;
     if let Some(h0) = h0 {
-        write_h0(mtd, &mut m, &h0, host)?;
+        write_h0(chip, &mut m, &h0)?;
         m.check(None, Some(&plan))?;
     }
 
     log::info!("return to stock: writing the file's U-Boot");
     let blocks = &plan.copy.blocks;
-    phase(UpdatePhase::WritingKernel { percent: 0 });
+    phase(Phase::Uboot { percent: 0 });
     for (i, (block, image)) in blocks.iter().enumerate() {
-        raw::write_block(m.part.as_mut(), *block, image, false, host)?;
-        let percent = flash::percent(i as u64 + 1, blocks.len() as u64);
-        phase(UpdatePhase::WritingKernel { percent });
+        raw::write_block(chip, *block, image, false)?;
+        let percent = ((i + 1) * 100 / blocks.len()) as u32;
+        phase(Phase::Uboot { percent });
     }
 
     log::info!("return to stock: arming stock U-Boot's environment");
-    arm(mtd, &plan)?;
+    arm(chip, &plan)?;
 
     log::info!("return to stock: removing the slots");
-    let mut state = BootState::open(mtd)?;
-    let mut env = state.env();
+    let mut env = chip.env()?;
     policy::invalidate(&mut env, Slot::A);
     policy::invalidate(&mut env, Slot::B);
-    state.save(&env)?;
+    chip.save(&env)?;
 
     log::info!("return to stock: writing stock's UBI devices");
-    ubi(mtd, phase)?;
+    ubi(chip, phase)?;
     log::info!("return to stock: erasing {}", FWVI.name);
-    phase(UpdatePhase::Committing);
-    erase_fwvi(mtd, host)?;
+    phase(Phase::Finishing);
+    erase_fwvi(chip)?;
 
     log::info!("return to stock: checking mtd0 again");
-    let mut m = Mtd0::open(mtd)?;
+    let m = Mtd0::open(chip)?;
     let plan = m.plan(stock)?;
     check_flash(&m.flash, &m.p, Some(&plan))?;
 
@@ -147,21 +162,13 @@ pub(crate) fn restore_stock(
     let h0 = raw::header(|out| mtd0::boot_header(&m.device, out))?;
     let image = page_32(&plan.h0s);
     let record = record(plan.load);
-    raw::held(host, |host| {
-        raw::record(mtd, Some(record(0)))?;
-        let part = m.part.as_mut();
-        let done = raw::complete(part, &image, 0, host)?
-            || raw::again(
-                mtd,
-                part,
-                &image,
-                &mut 0,
-                PASSES,
-                &record,
-                raw::torn_of,
-                host,
-            )?;
-        finish(mtd, part, &h0, done, host)
+    let copies = raw::copies(&m.flash, &m.p);
+    held(chip, |chip| {
+        raw::record(chip, Some(record(0)))?;
+        let done = raw::complete(chip, &image, 0)?
+            || raw::again(chip, &image, &mut 0, PASSES, &record, raw::torn_of)?;
+        let done = done && boots_stock(chip, &m.p, copies)?;
+        finish(chip, &h0, done)
     })
 }
 
@@ -171,18 +178,16 @@ pub(crate) fn restore_stock(
 /// code would then load stock U-Boot; otherwise erases block 0, writes H0,
 /// and stops the return.  Returns once page 32 holds H0s, after which
 /// stock boots.
-pub(super) fn repair(
-    mtd: &mut dyn Mtd,
-    part: &mut dyn MtdPartition,
+pub fn repair(
+    chip: &mut dyn Chip,
     flash: &Snapshot,
     p: &Placement,
     load: Load,
     mut n: u8,
-    host: &mut dyn LoaderHost,
 ) -> Result<()> {
     let h0 = flip::h0_for(flash, p)?;
     let (_, chosen) = raw::chosen(flash, p).ok_or_else(|| {
-        UpdateError::Refused("the boot code loads neither of the loader's copies".into())
+        Error::Refused("the boot code loads neither of the loader's copies".into())
     })?;
     let h0s = h0s(&raw::device(flash, chosen)?, p, load)?;
     let mut after = flash.clone();
@@ -193,42 +198,42 @@ pub(super) fn repair(
             .is_some_and(|uboot| loads_stock(flash, p, &uboot, &h0s));
     let image = page_32(&h0s);
     let record = record(load);
-    raw::held(host, |host| {
-        let done = completes
-            && raw::again(
-                mtd,
-                part,
-                &image,
-                &mut n,
-                PASSES,
-                &record,
-                raw::torn_of,
-                host,
-            )?;
-        finish(mtd, part, &h0, done, host)
+    let copies = raw::copies(flash, p);
+    held(chip, |chip| {
+        let done = completes && raw::again(chip, &image, &mut n, PASSES, &record, raw::torn_of)?;
+        let done = done && boots_stock(chip, p, copies)?;
+        finish(chip, &h0, done)
     })
+}
+
+/// Whether, once page 32 holds H0s, the boot code loads stock U-Boot, and
+/// the loader copies that it can load are still `copies`.
+fn boots_stock(chip: &mut dyn Chip, p: &Placement, copies: [bool; 2]) -> Result<bool> {
+    let flash = raw::snapshot(chip)?;
+    Ok(
+        raw::loads(&flash, p).is_some_and(|(state, _)| state == State::Stock)
+            && raw::copies(&flash, p) == copies,
+    )
 }
 
 /// Erases each good block of `fwvi`, so that stock U-Boot finds no
 /// firmware version record and maps stock's default ranges.  Stops the
 /// return when a block still holds a record that stock U-Boot takes;
 /// other bytes that a failed erase leaves never steer stock U-Boot.
-pub(crate) fn erase_fwvi(mtd: &mut dyn Mtd, host: &mut dyn LoaderHost) -> Result<()> {
-    let mut part = mtd.open(FWVI.name)?;
-    let (size, block) = (part.info().size, part.info().erase_size);
-    let mut record = [0; FWVI_RECORD];
-    for offset in (0..size).step_by(block as usize) {
-        if part.is_bad(offset)? {
+pub fn erase_fwvi(chip: &mut dyn Chip) -> Result<()> {
+    let mut page = [0; PAGE as usize];
+    for offset in (FWVI.offset..FWVI.offset + FWVI.size).step_by(BLOCK as usize) {
+        if chip.is_bad(offset)? {
             log::warn!("{}: skipping the bad block at {offset:#x}", FWVI.name);
             continue;
         }
-        host.feed_watchdog();
-        if let Err(e) = part.erase(offset) {
+        chip.feed_watchdog();
+        if let Err(e) = chip.erase(offset) {
             log::warn!("{}: erasing {offset:#x}: {e}", FWVI.name);
         }
-        part.read(offset, &mut record)?;
-        if is_fwvi_record(&record) {
-            return Err(UpdateError::Verify(format!(
+        chip.read(offset, &mut page)?;
+        if is_fwvi_record(&page[..FWVI_RECORD]) {
+            return Err(Error::Verify(format!(
                 "{}: the block at {offset:#x} still holds a firmware version record",
                 FWVI.name
             )));
@@ -248,7 +253,6 @@ fn is_fwvi_record(record: &[u8]) -> bool {
 
 /// mtd0 as the return finds it.
 struct Mtd0 {
-    part: Box<dyn MtdPartition>,
     flash: Snapshot,
     p: Placement,
     /// The header block of the copy the boot code loads whatever block 0
@@ -267,15 +271,14 @@ struct Plan<'a> {
 }
 
 impl Mtd0 {
-    fn open(mtd: &mut dyn Mtd) -> Result<Mtd0> {
-        let env = BootState::open(mtd)?.env();
+    fn open(chip: &mut dyn Chip) -> Result<Mtd0> {
+        let env = chip.env()?;
         if env.get(RECORD).is_some() {
             return refused(
                 "an earlier write of mtd0 did not finish; the repair at the next start finishes it",
             );
         }
-        let mut part = raw::open(mtd)?;
-        let flash = raw::snapshot(part.as_mut())?;
+        let flash = raw::snapshot(chip)?;
         let Some(p) = flash.placement() else {
             return refused("mtd0 lacks the good blocks for the loader's copies");
         };
@@ -285,7 +288,6 @@ impl Mtd0 {
         };
         let device = raw::device(&flash, chosen)?;
         Ok(Mtd0 {
-            part,
             flash,
             p,
             device,
@@ -341,13 +343,13 @@ impl Mtd0 {
 
 /// Step 1's write of `h0` into block 0, under the `flip` record, as the
 /// record's repair writes H0.
-fn write_h0(mtd: &mut dyn Mtd, m: &mut Mtd0, h0: &[u8], host: &mut dyn LoaderHost) -> Result<()> {
-    let left = raw::held(host, |host| {
-        raw::record(mtd, Some(Record::Flip { n: 0 }))?;
-        flip::write_h0(mtd, m.part.as_mut(), h0, 0, host)
+fn write_h0(chip: &mut dyn Chip, m: &mut Mtd0, h0: &[u8]) -> Result<()> {
+    let left = held(chip, |chip| {
+        raw::record(chip, Some(Record::Flip { n: 0 }))?;
+        flip::write_h0(chip, h0, 0)
     })?;
-    flip::finish_h0(mtd, left)?;
-    m.flash = raw::snapshot(m.part.as_mut())?;
+    flip::finish_h0(chip, left)?;
+    m.flash = raw::snapshot(chip)?;
     Ok(())
 }
 
@@ -457,9 +459,8 @@ impl Copy {
 /// stock U-Boot runs as its default environment, gives way to the default
 /// environment with the variables and `odp_runs=2`, which keeps a later
 /// migration over this layout from programming the filler again.
-fn arm(mtd: &mut dyn Mtd, plan: &Plan) -> Result<()> {
-    let mut part = mtd.open(RESERVED.name)?;
-    let copy = ubootenv::read(part.as_mut())?;
+fn arm(chip: &mut dyn Chip, plan: &Plan) -> Result<()> {
+    let copy = ubootenv::read(chip)?;
     let crc = Crc::<u32>::new(&CRC_32_ISO_HDLC).checksum(&plan.h0s);
     let (at, word) = (plan.copy.page * PAGE, RAM + PAGE);
     let odp_p32 = format!(
@@ -479,32 +480,26 @@ fn arm(mtd: &mut dyn Mtd, plan: &Plan) -> Result<()> {
         set.push(("odp_runs", Some("2")));
     }
     let (vars, _) = ubootenv::set(&copy, &set);
-    ubootenv::save(part.as_mut(), &vars)
+    ubootenv::save(chip, &vars)
 }
 
 /// Clears the record once page 32 holds H0s (`done`).  Otherwise replaces
 /// the record with `flip 0`, erases block 0 and writes `h0` as the `flip`
 /// repair does, and stops the return.
-fn finish(
-    mtd: &mut dyn Mtd,
-    part: &mut dyn MtdPartition,
-    h0: &[u8],
-    done: bool,
-    host: &mut dyn LoaderHost,
-) -> Result<()> {
+fn finish(chip: &mut dyn Chip, h0: &[u8], done: bool) -> Result<()> {
     if done {
-        raw::record(mtd, None)?;
+        raw::record(chip, None)?;
         log::info!("block 0's page {PAGE_32} holds H0s: stock boots next");
         return Ok(());
     }
     log::warn!("block 0's page {PAGE_32} does not take H0s; erasing block 0 for H0");
-    raw::record(mtd, Some(Record::Flip { n: 0 }))?;
-    let left = match raw::erase(part, 0, raw::TRIES, host)? {
-        true => raw::write_or_erase(part, 0, h0, true, host)?,
+    raw::record(chip, Some(Record::Flip { n: 0 }))?;
+    let left = match raw::erase(chip, 0, raw::TRIES)? {
+        true => raw::write_or_erase(chip, 0, h0, true)?,
         false => Left::Torn,
     };
-    flip::finish_h0(mtd, left)?;
-    Err(UpdateError::Verify(match left {
+    flip::finish_h0(chip, left)?;
+    Err(Error::Verify(match left {
         Left::Written => {
             "block 0's page for H0s did not read back; block 0 holds H0, and recovery boots".into()
         }
@@ -512,4 +507,32 @@ fn finish(
             "block 0's page for H0s did not read back, and block 0 did not take H0; block 0 is erased, and recovery boots from the loader's copy".into()
         }
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_u_boots_blocks_are_never_block_0_or_a_loader_copys() {
+        let uboot = vec![1; 0x6_bb1c];
+        let mut checked = 0;
+        for bad in (1..16).flat_map(|a| (a..16).map(move |b| [a, b])) {
+            let Some(p) = Placement::new(|b| bad.contains(&b)) else {
+                continue;
+            };
+            let Some(copy) = Copy::new(&p, &uboot, &[0; PAGE as usize]) else {
+                continue;
+            };
+            checked += 1;
+            let loader = [p.front_header, p.front_loader, p.back_header, p.back_loader];
+            for (block, _) in copy.blocks {
+                assert!(
+                    block != 0 && !bad.contains(&block) && !loader.contains(&block),
+                    "bad {bad:?}: block {block}"
+                );
+            }
+        }
+        assert!(checked > 0);
+    }
 }

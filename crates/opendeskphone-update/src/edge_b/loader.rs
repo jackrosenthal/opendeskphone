@@ -21,10 +21,11 @@ use odp_edge_b_boot::layout::{BLOCK, LOADER, Placement};
 use odp_edge_b_boot::mtd0::{self, Block0, Header};
 use odp_edge_b_boot::scan::{self, Snapshot, State};
 use odp_edge_b_boot::store::{RECORD, Record};
-use opendeskphone_hal::{Mtd, MtdPartition};
+use odp_edge_b_stock::raw::{self, Image, TRIES};
+use odp_edge_b_stock::{self as stock, Chip as _, held};
+use opendeskphone_hal::Mtd;
 
-use super::raw::{self, Image, TRIES};
-use super::state::BootState;
+use super::chip::Chip;
 use crate::error::{Result, UpdateError};
 use crate::slots::LoaderHost;
 
@@ -105,8 +106,7 @@ pub(crate) fn plan(mtd: &mut dyn Mtd, env: &Env, loader: &[u8]) -> Result<Prepar
             LOADER.name
         ));
     }
-    let mut part = raw::open(mtd)?;
-    let flash = raw::snapshot(part.as_mut())?;
+    let flash = raw::snapshot(&mut Chip::open(mtd, None)?)?;
     let Some(placement) = flash.placement() else {
         return refused(format!(
             "{} lacks the good blocks for the loader's copies",
@@ -159,47 +159,47 @@ pub(crate) fn plan(mtd: &mut dyn Mtd, env: &Env, loader: &[u8]) -> Result<Prepar
 /// Writes the prepared copy, checks the flash, sets the record, and
 /// commits.
 pub(crate) fn write(mtd: &mut dyn Mtd, prep: &Prepared, host: &mut dyn LoaderHost) -> Result<()> {
-    let mut part = raw::open(mtd)?;
+    let chip = &mut Chip::open(mtd, Some(host))?;
     let (header, loader) = prep.blocks();
     let p = &prep.placement;
     if prep.from == State::Front {
-        part.erase(u64::from(header * BLOCK))?;
-    } else if !raw::snapshot(part.as_mut())?.is_erased(header) {
+        chip.erase(header * BLOCK)?;
+    } else if !raw::snapshot(chip)?.is_erased(header) {
         log::warn!(
             "{}: block {header} does not read erased; erasing the block first",
             LOADER.name
         );
-        let erased = raw::held(host, |host| {
-            raw::record(mtd, Some(Record::Back))?;
-            raw::erase(part.as_mut(), header, TRIES, host)
+        let erased = held(chip, |chip| {
+            raw::record(chip, Some(Record::Back))?;
+            raw::erase(chip, header, TRIES)
         })?;
         if !erased {
             return Err(UpdateError::Verify(format!(
                 "block {header} does not read erased; the repair at the next start erases the block again"
             )));
         }
-        raw::record(mtd, None)?;
+        raw::record(chip, None)?;
     }
-    raw::write_block(part.as_mut(), loader, &prep.loader, false, host)?;
+    raw::write_block(chip, loader, &prep.loader, false)?;
     if prep.from == State::Front {
-        raw::write_block(part.as_mut(), header, &prep.header, true, host)?;
+        raw::write_block(chip, header, &prep.header, true)?;
     }
-    let flash = raw::snapshot(part.as_mut())?;
+    let flash = raw::snapshot(chip)?;
     if !raw::boots(&prep.applied(&flash, true), p, prep.to(), &prep.loader) {
         return Err(UpdateError::Verify(
             "the new copy reads back, but the boot code would not load the loader".into(),
         ));
     }
-    let done = raw::held(host, |host| {
+    let done = held(chip, |chip| {
         let record = match prep.from {
             State::Front => Record::Back,
             _ => prep.front_record(0),
         };
-        raw::record(mtd, Some(record))?;
-        commit(mtd, part.as_mut(), prep, host)
+        raw::record(chip, Some(record))?;
+        commit(chip, prep)
     })?;
     if done != Commit::Torn {
-        raw::record(mtd, None)?;
+        raw::record(chip, None)?;
     }
     match done {
         Commit::Done => {
@@ -233,15 +233,10 @@ enum Commit {
 /// times until the block reads erased; from Back, the front header's
 /// program, then up to [`TRIES`] passes again from the first page that
 /// does not read back, then up to [`TRIES`] erases under `back`.
-fn commit(
-    mtd: &mut dyn Mtd,
-    part: &mut dyn MtdPartition,
-    prep: &Prepared,
-    host: &mut dyn LoaderHost,
-) -> Result<Commit> {
+fn commit(chip: &mut dyn stock::Chip, prep: &Prepared) -> stock::Result<Commit> {
     let block = prep.placement.front_header;
     if prep.from == State::Front {
-        return Ok(match raw::erase(part, block, 1 + TRIES, host)? {
+        return Ok(match raw::erase(chip, block, 1 + TRIES)? {
             true => Commit::Done,
             false => Commit::Torn,
         });
@@ -253,17 +248,8 @@ fn commit(
     };
     let mut n = 0;
     let record = |n| prep.front_record(n);
-    if raw::complete(part, &image, 0, host)?
-        || raw::again(
-            mtd,
-            part,
-            &image,
-            &mut n,
-            raw::PASSES,
-            record,
-            raw::first_wrong,
-            host,
-        )?
+    if raw::complete(chip, &image, 0)?
+        || raw::again(chip, &image, &mut n, raw::PASSES, record, raw::first_wrong)?
     {
         return Ok(Commit::Done);
     }
@@ -271,8 +257,8 @@ fn commit(
         "{}: block {block} does not take the front header; erasing the block",
         LOADER.name
     );
-    raw::record(mtd, Some(Record::Back))?;
-    Ok(match raw::erase(part, block, TRIES, host)? {
+    raw::record(chip, Some(Record::Back))?;
+    Ok(match raw::erase(chip, block, TRIES)? {
         true => Commit::Kept,
         false => Commit::Torn,
     })
@@ -281,7 +267,7 @@ fn commit(
 /// Whether the boot code loads `loader` already, with block 0 as it is and
 /// with block 0 erased.
 pub(crate) fn in_use(mtd: &mut dyn Mtd, loader: &[u8]) -> Result<bool> {
-    let flash = raw::snapshot(raw::open(mtd)?.as_mut())?;
+    let flash = raw::snapshot(&mut Chip::open(mtd, None)?)?;
     let Some(p) = flash.placement() else {
         return Ok(false);
     };
@@ -292,7 +278,7 @@ pub(crate) fn in_use(mtd: &mut dyn Mtd, loader: &[u8]) -> Result<bool> {
 /// as a loader package does, without the package's checks of the running
 /// system.
 pub fn write_loader(mtd: &mut dyn Mtd, loader: &[u8], host: &mut dyn LoaderHost) -> Result<()> {
-    let env = BootState::open(mtd)?.env();
+    let env = Chip::open(mtd, None)?.env()?;
     let prepared = plan(mtd, &env, loader)?;
     write(mtd, &prepared, host)
 }

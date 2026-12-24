@@ -21,27 +21,23 @@
 //! ([`crate::install::Options::dry_run`]) leaves out the root file system,
 //! UBI, and the loader.  Phones skip a package's migration program.
 
+mod chip;
 mod loader;
-mod raw;
-mod repair;
-mod restore;
 pub(crate) mod stock;
-mod stock_ubi;
-pub(crate) mod stockfw;
 #[cfg(test)]
 mod tests;
 mod ubi;
-mod ubootenv;
 
 use std::io::Read;
 
 use odp_edge_b_boot::layout::{
-    BLOCK, BOOTENV, DATA, KERNEL_A, KERNEL_B, PAGE, RECOVERY, ROOTFS_A, ROOTFS_B, UBI,
+    BLOCK, BOOTENV, DATA, KERNEL_A, KERNEL_B, RECOVERY, ROOTFS_A, ROOTFS_B, UBI,
 };
 use odp_edge_b_boot::mtd0::Block0;
-use odp_edge_b_boot::scan::{RAW, Snapshot};
 use odp_edge_b_boot::{Env, image};
 pub use odp_edge_b_boot::{Slot, policy};
+use odp_edge_b_stock::{file as stockfw, raw, repair as mtd0_repair};
+pub use odp_edge_b_stock::{file::StockInfo, repair::Repaired};
 use opendeskphone_hal::Mtd;
 use opendeskphone_state::{Family, Model, UpdatePhase};
 
@@ -50,10 +46,9 @@ pub use crate::slots::{
     SlotStatus, Status, Written, bank, confirm, loader_log, package_info, recovery_dry_run, repair,
     request_recovery, roll_back, running_image, seed_state, slot,
 };
+use chip::Chip;
 pub use loader::write_loader;
-pub use repair::{Repaired, repair_mtd0};
 pub(crate) use stock::System as StockSystem;
-pub use stockfw::StockInfo;
 
 use crate::error::Result;
 // The tests' `use super::*` takes these.
@@ -105,7 +100,7 @@ impl Platform for EdgeB {
         host: Option<&mut (dyn LoaderHost + '_)>,
         dry_run: bool,
     ) -> Result<()> {
-        repair::settle(mtd, host, dry_run)
+        Ok(mtd0_repair::settle(&mut Chip::open(mtd, host)?, dry_run)?)
     }
 
     /// Every install writes the package's loader at the commit, whatever
@@ -191,7 +186,7 @@ pub fn is_stock_file(start: &[u8]) -> bool {
 /// What the header at `start`, a stock firmware file's first bytes, says;
 /// an error unless `start` holds a whole header that passes its checks.
 pub fn stock_info(start: &[u8]) -> Result<StockInfo> {
-    stockfw::info(start)
+    Ok(stockfw::info(start)?)
 }
 
 /// In recovery, takes the stock firmware file a slot staged into memory,
@@ -226,12 +221,11 @@ pub(crate) fn commit(
     version: &str,
     target: &Target,
     reverify: bool,
-    sys: &StockSystem,
     host: Option<&mut (dyn LoaderHost + '_)>,
     phase: &mut dyn FnMut(UpdatePhase),
 ) -> Result<Target> {
     if let Target::Stock(StockFile::EdgeB(file)) = target {
-        stock::commit(mtd, running, file, reverify, sys, host, phase)?;
+        stock::commit(mtd, running, file, reverify, host, phase)?;
         return Ok(target.clone());
     }
     package::commit(&EdgeB, mtd, running, version, target, reverify, host, phase)
@@ -239,8 +233,10 @@ pub(crate) fn commit(
 
 /// What block 0 holds, as the boot ROM reads the block.
 pub fn block0(mtd: &mut dyn Mtd) -> Result<Block0> {
-    let mut part = raw::open(mtd)?;
-    let mut data = vec![0; (BLOCK / PAGE) as usize * RAW];
-    part.read_raw(0, &mut data)?;
-    Ok(Snapshot::from_raw(&data).block0())
+    Ok(raw::snapshot(&mut Chip::open(mtd, None)?)?.block0())
+}
+
+/// Finishes the mtd0 write sequence that the `odp_mtd0` record names.
+pub fn repair_mtd0(mtd: &mut dyn Mtd, host: &mut dyn LoaderHost) -> Result<Repaired> {
+    Ok(mtd0_repair::repair_mtd0(&mut Chip::open(mtd, Some(host))?)?)
 }

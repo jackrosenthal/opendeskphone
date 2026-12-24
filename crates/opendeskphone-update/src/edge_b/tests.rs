@@ -17,6 +17,8 @@ use opendeskphone_ota::proto::{self, Version};
 use opendeskphone_ota::{Input, Target as OtaTarget};
 use opendeskphone_state::Model;
 
+use odp_edge_b_stock::{self as stock_code, restore, ubootenv};
+
 use super::*;
 use crate::install::{Installed, Options, Target, Updater};
 use crate::memnand::{self, MemNand, put_mtd0, stock_file};
@@ -1307,17 +1309,17 @@ fn return_to_stock(
     ubi: &std::cell::Cell<bool>,
 ) -> crate::Result<()> {
     let stock = restore::Stock { uboot, load: *load };
-    let write = |_: &mut dyn Mtd, _: &mut dyn FnMut(UpdatePhase)| {
+    let write = |_: &mut dyn stock_code::Chip, _: &mut dyn FnMut(restore::Phase)| {
         ubi.set(true);
         Ok(())
     };
-    restore::restore_stock(nand, &stock, write, host, &mut |_| {})
+    let chip = &mut Chip::open(nand, Some(host))?;
+    Ok(restore::restore_stock(chip, &stock, write, &mut |_| {})?)
 }
 
 /// Stock U-Boot's environment in `nand`; `None` when it fails its CRC.
 fn stock_env(nand: &mut MemNand) -> Option<ubootenv::Vars> {
-    let mut part = nand.open(odp_edge_b_boot::layout::RESERVED.name).unwrap();
-    ubootenv::parse(&ubootenv::read(part.as_mut()).unwrap())
+    ubootenv::parse(&ubootenv::read(&mut open(nand)).unwrap())
 }
 
 fn stock_var(vars: &ubootenv::Vars, key: &str) -> Option<String> {
@@ -1353,11 +1355,8 @@ fn the_return_to_stock_points_page_32_at_the_files_u_boot_after_the_copies() {
                     true => back(bad),
                     false => front(bad),
                 };
-                {
-                    let mut part = nand.open(odp_edge_b_boot::layout::RESERVED.name).unwrap();
-                    let vars = vec![(b"ethaddr".to_vec(), b"00:04:f2:00:00:01".to_vec())];
-                    ubootenv::save(part.as_mut(), &vars).unwrap();
-                }
+                let vars = vec![(b"ethaddr".to_vec(), b"00:04:f2:00:00:01".to_vec())];
+                ubootenv::save(&mut open(&mut nand), &vars).unwrap();
                 put_fwvi_record(&mut nand, 0);
                 let was = loaded(&nand).1;
                 let ubi = std::cell::Cell::new(false);
@@ -1408,11 +1407,7 @@ fn the_return_to_stock_points_page_32_at_the_files_u_boot_after_the_copies() {
                     "{what}"
                 );
                 assert_ne!(copy % 0x1_0000, 0, "{what}");
-                assert_eq!(
-                    after.pages()[(copy / PAGE) as usize].read().data,
-                    h0s,
-                    "{what}"
-                );
+                assert_eq!(after.at(copy / PAGE).read().data, h0s, "{what}");
                 if bad.is_empty() {
                     assert_eq!(copy, 0x16_c000, "{what}");
                 }
@@ -1513,7 +1508,7 @@ fn a_refused_return_leaves_the_flash_alone() {
     // H0's page 1 failing ECC: block 0 holds neither H0 nor erased bytes.
     let (mut nand, _) = front(&[]);
     let mut f = mtd0_of(&nand);
-    let mut page = f.pages()[1].clone();
+    let mut page = f.at(1).clone();
     (0..5).for_each(|i| page.0[i * 50] ^= 1);
     f.set(1, page);
     put_mtd0(&nand, &f);
@@ -1583,7 +1578,7 @@ fn the_fwvi_erase_stops_only_on_a_record_stock_u_boot_takes() {
     put_fwvi_record(&mut nand, 0);
     put_fwvi_record(&mut nand, 2);
     nand.set_bad(FWVI.name, 3);
-    restore::erase_fwvi(&mut nand, &mut Host::default()).unwrap();
+    restore::erase_fwvi(&mut open(&mut nand)).unwrap();
     let fwvi = nand.contents(FWVI.name);
     assert!(fwvi[..3 * BLOCK as usize].iter().all(|&b| b == 0xff));
 
@@ -1593,7 +1588,7 @@ fn the_fwvi_erase_stops_only_on_a_record_stock_u_boot_takes() {
         let mut nand = memnand::edge_b();
         nand.open(FWVI.name).unwrap().write(0, &record).unwrap();
         nand.fail_erases(FWVI.name, 0);
-        let r = restore::erase_fwvi(&mut nand, &mut Host::default());
+        let r = restore::erase_fwvi(&mut open(&mut nand));
         assert_eq!(r.is_err(), stops, "{r:?}");
     }
 }
@@ -2193,9 +2188,8 @@ fn torn_of_finds_where_to_program_again() {
 
     let mut nand = phone();
     put_mtd0(&nand, &torn_2);
-    let mut part = raw::open(&mut nand).unwrap();
     nand.record_ops();
-    assert!(raw::complete(part.as_mut(), &image, 2, &mut Host::default()).unwrap());
+    assert!(raw::complete(&mut open(&mut nand), &image, 2).unwrap());
     assert_eq!(did(&mtd0_ops(nand.take_ops())), programs(None, 2..5));
 }
 
@@ -2258,7 +2252,7 @@ fn the_flip_repair_completes_h0_only_when_every_read_decodes_into_h0() {
         ([&other, &other, &other], false),
     ] {
         let reads: Vec<Vec<scan::Page>> = reads.iter().map(|p| vec![(*p).clone()]).collect();
-        assert_eq!(super::repair::decodes_into(&reads, &want), completes);
+        assert_eq!(mtd0_repair::decodes_into(&reads, &want), completes);
     }
 }
 
@@ -2286,7 +2280,7 @@ fn a_slot_stages_a_stock_file_and_sets_odp_stock_at_the_commit() {
     let file = stock_file();
     for allow_other_model in [false, true] {
         let dir = tempfile::tempdir().unwrap();
-        let (mut nand, _) = front(&[]);
+        let mut nand = phone_on(memnand::edge_b_full_ubi());
         let staged = updater(&mut nand, GOOD_A, dir.path())
             .options(Options {
                 allow_other_model,
@@ -2343,7 +2337,7 @@ fn a_stock_file_that_fails_a_check_leaves_odp_stock_unset() {
 
 /// [`stock_file`] with another board's preloader in its boot part.
 fn another_boards_stock_file() -> Vec<u8> {
-    use super::stockfw::sample as s;
+    use odp_edge_b_stock::file::sample as s;
     let mut boot = s::boot();
     let pre = odp_edge_b_boot::mtd0::Header::parse(&boot).pre_offset as usize;
     boot[pre + 9] ^= 1;
@@ -2356,7 +2350,7 @@ fn a_stock_file_for_another_board_leaves_the_slot_as_it_was() {
     let file = another_boards_stock_file();
     // The web upload, a stream (standard input, a URL, or DPMA), and a file.
     for path in ["upload", "stream", "file"] {
-        let (mut nand, _) = front(&[]);
+        let mut nand = phone_on(memnand::edge_b_full_ubi());
         let before = nand.snapshot();
         let mut u = updater(&mut nand, GOOD_A, dir.path()).stock_system(system(dir.path()));
         let r = match path {
@@ -2370,7 +2364,7 @@ fn a_stock_file_for_another_board_leaves_the_slot_as_it_was() {
         assert!(nand.snapshot() == before, "{path}: flash changed");
     }
 
-    let (mut nand, _) = front(&[]);
+    let mut nand = phone_on(memnand::edge_b_full_ubi());
     let staged = updater(&mut nand, GOOD_A, dir.path())
         .stock_system(system(dir.path()))
         .options(Options {
@@ -2387,7 +2381,7 @@ fn a_slot_short_of_memory_writes_a_stock_file_as_it_arrives() {
     let dir = tempfile::tempdir().unwrap();
     let file = stock_file();
     FREE.set(file.len() as u64 + stock::MARGIN - 1);
-    let (mut nand, _) = front(&[]);
+    let mut nand = phone_on(memnand::edge_b_full_ubi());
     let staged = updater(&mut nand, GOOD_A, dir.path())
         .stock_system(system(dir.path()))
         .stage_eff(&file[..])
@@ -2403,7 +2397,7 @@ fn recovery_refuses_a_stock_file_past_mem_available() {
     let need = file.len() as u64 + stock::MARGIN;
     for (free, takes) in [(need - 1, false), (need, true)] {
         FREE.set(free);
-        let (mut nand, _) = front(&[]);
+        let mut nand = phone_on(memnand::edge_b_full_ubi());
         let r = updater(&mut nand, RECOVERY_BOOT, dir.path())
             .stock_system(system(dir.path()))
             .stage_eff(&file[..]);
@@ -2452,7 +2446,7 @@ fn recovery_returns_the_phone_to_stock_with_the_file_a_slot_staged() {
 /// `n` = 0.
 fn returned_with_record(page_32: impl FnOnce(&scan::Page) -> scan::Page) -> MemNand {
     let (mut f, _) = sample::returned(&[], &old());
-    f.set(32, page_32(&f.pages()[32]));
+    f.set(32, page_32(f.at(32)));
     let mut nand = phone();
     put_env(&mut nand, &Env::new());
     put_mtd0(&nand, &f);
@@ -2643,4 +2637,50 @@ fn a_record_refuses_a_dry_run_and_a_package_without_the_watchdogs_feeder() {
         );
         assert!(nand.snapshot() == before, "dry run {dry_run}");
     }
+}
+
+fn open(nand: &mut MemNand) -> Chip<'_, '_> {
+    Chip::open(nand, None).unwrap()
+}
+
+fn env_vars(list: &[(&str, &str)]) -> ubootenv::Vars {
+    list.iter()
+        .map(|(k, v)| (k.as_bytes().to_vec(), v.as_bytes().to_vec()))
+        .collect()
+}
+
+#[test]
+fn save_round_trips_past_a_bad_block() {
+    let want = env_vars(&[("bootcmd", "run linux_boot"), ("bootdelay", "0")]);
+    for bad in [false, true] {
+        let mut nand = memnand::edge_b();
+        if bad {
+            nand.set_bad(odp_edge_b_boot::layout::RESERVED.name, 0);
+        }
+        ubootenv::save(&mut open(&mut nand), &want).unwrap();
+        assert_eq!(
+            ubootenv::parse(&ubootenv::read(&mut open(&mut nand)).unwrap()),
+            Some(want.clone())
+        );
+    }
+}
+
+#[test]
+fn a_save_that_reads_back_wrong_once_passes_at_the_second_try() {
+    let want = env_vars(&[("a", "1")]);
+    let mut nand = memnand::edge_b();
+    nand.corrupt_next_writes(odp_edge_b_boot::layout::RESERVED.name, 0, 1);
+    ubootenv::save(&mut open(&mut nand), &want).unwrap();
+    assert_eq!(
+        ubootenv::parse(&ubootenv::read(&mut open(&mut nand)).unwrap()),
+        Some(want)
+    );
+}
+
+#[test]
+fn a_save_that_reads_back_wrong_refuses() {
+    let mut nand = memnand::edge_b();
+    nand.corrupt_writes(odp_edge_b_boot::layout::RESERVED.name, 0);
+    let e = ubootenv::save(&mut open(&mut nand), &env_vars(&[("a", "1")])).unwrap_err();
+    assert!(matches!(e, stock_code::Error::Verify(_)), "{e}");
 }

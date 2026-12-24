@@ -11,9 +11,10 @@
 //! number of the page cached before, so a later read of that number gets
 //! the newer page's bytes.
 
-use std::collections::BTreeSet;
-use std::sync::LazyLock;
-use std::vec::Vec;
+use alloc::collections::BTreeSet;
+use alloc::rc::Rc;
+use alloc::vec;
+use alloc::vec::Vec;
 
 use core::fmt;
 
@@ -53,7 +54,7 @@ pub(crate) const PRELOADER_CRC: u32 = 0xf4e0_e86a;
 /// preloader's XMODEM receives there.
 const LOAD_MAX: u32 = 16 << 20;
 
-static BCH: LazyLock<Bch> = LazyLock::new(Bch::new);
+static BCH: Bch = Bch::new();
 const CRC: Crc<u32> = Crc::<u32>::new(&CRC_32_JAMCRC);
 
 fn word(b: &[u8], at: usize) -> u32 {
@@ -276,42 +277,77 @@ pub trait Pages {
 /// NAND chip, for checking a flash and the flash a write leaves.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Snapshot {
-    pages: Vec<Page>,
+    /// The pages of each block, which clones share until a change.
+    blocks: Vec<Rc<[Page]>>,
+}
+
+fn erased_block() -> Rc<[Page]> {
+    core::iter::repeat_n(Page::ERASED, PAGES_PER_BLOCK as usize).collect()
 }
 
 impl Snapshot {
     /// All of mtd0, erased.
     pub fn erased() -> Snapshot {
         Snapshot {
-            pages: vec![Page::ERASED; (MTD0_BLOCKS * PAGES_PER_BLOCK) as usize],
+            blocks: vec![erased_block(); MTD0_BLOCKS as usize],
         }
     }
 
     /// From raw pages, each [`RAW`] bytes.
     pub fn from_raw(raw: &[u8]) -> Snapshot {
-        Snapshot {
-            pages: raw.as_chunks::<RAW>().0.iter().map(|c| Page(*c)).collect(),
+        let mut flash = Snapshot { blocks: Vec::new() };
+        for block in raw.chunks(RAW * PAGES_PER_BLOCK as usize) {
+            flash.push(block);
         }
+        flash
     }
 
-    pub fn pages(&self) -> &[Page] {
-        &self.pages
+    /// From `count` blocks, whose raw pages `read` fills in.
+    pub fn from_blocks<E>(
+        count: u32,
+        mut read: impl FnMut(u32, &mut [u8]) -> Result<(), E>,
+    ) -> Result<Snapshot, E> {
+        let mut flash = Snapshot { blocks: Vec::new() };
+        let mut raw = vec![0; RAW * PAGES_PER_BLOCK as usize];
+        for block in 0..count {
+            read(block, &mut raw)?;
+            flash.push(&raw);
+        }
+        Ok(flash)
+    }
+
+    fn push(&mut self, raw: &[u8]) {
+        let pages = raw.as_chunks::<RAW>().0.iter().map(|c| Page(*c));
+        self.blocks.push(pages.collect());
+    }
+
+    pub fn pages(&self) -> impl Iterator<Item = &Page> {
+        self.blocks.iter().flat_map(|block| block.iter())
+    }
+
+    /// Page `n`, which must be known.
+    pub fn at(&self, n: u32) -> &Page {
+        self.page(n).expect("a page of the snapshot")
+    }
+
+    fn at_mut(&mut self, n: u32) -> &mut Page {
+        let block = &mut self.blocks[(n / PAGES_PER_BLOCK) as usize];
+        &mut Rc::make_mut(block)[(n % PAGES_PER_BLOCK) as usize]
     }
 
     pub fn set(&mut self, n: u32, page: Page) {
-        self.pages[n as usize] = page;
+        *self.at_mut(n) = page;
     }
 
     pub fn erase(&mut self, block: u32) {
-        let first = (block * PAGES_PER_BLOCK) as usize;
-        self.pages[first..first + PAGES_PER_BLOCK as usize].fill(Page::ERASED);
+        self.blocks[block as usize] = erased_block();
     }
 
     /// Programs page `n` with `data`, at most a page: the cells only go
     /// from 1 to 0, so a page programmed twice holds the AND of both.
     pub fn program(&mut self, n: u32, data: &[u8]) {
         let new = Page::programmed(data);
-        for (old, new) in self.pages[n as usize].0.iter_mut().zip(new.0) {
+        for (old, new) in self.at_mut(n).0.iter_mut().zip(new.0) {
             *old &= new;
         }
     }
@@ -348,7 +384,7 @@ impl Snapshot {
             Op::Erase { block } => self.erase(*block),
             Op::Program { page, data } => self.program(*page, data),
             Op::StuckErase { block, kept } => {
-                let page = self.pages[*kept as usize].clone();
+                let page = self.at(*kept).clone();
                 self.erase(*block);
                 self.set(*kept, page);
             }
@@ -360,7 +396,7 @@ impl Snapshot {
             } => {
                 let mut new = Page::programmed(data);
                 new.0[*at] |= mask;
-                for (old, new) in self.pages[*page as usize].0.iter_mut().zip(new.0) {
+                for (old, new) in self.at_mut(*page).0.iter_mut().zip(new.0) {
                     *old &= new;
                 }
             }
@@ -371,13 +407,13 @@ impl Snapshot {
                 value,
             } => {
                 self.erase(*block);
-                self.pages[*page as usize].0[*at] = *value;
+                self.at_mut(*page).0[*at] = *value;
             }
         }
     }
 
     pub fn mark_bad(&mut self, block: u32) {
-        self.pages[(block * PAGES_PER_BLOCK) as usize].0[DATA] = 0;
+        self.at_mut(block * PAGES_PER_BLOCK).0[DATA] = 0;
     }
 
     /// The blocks placed by the snapshot's bad block marks.
@@ -387,8 +423,7 @@ impl Snapshot {
 
     /// The pages of `block`.
     pub fn block(&self, block: u32) -> &[Page] {
-        let first = (block * PAGES_PER_BLOCK) as usize;
-        &self.pages[first..first + PAGES_PER_BLOCK as usize]
+        &self.blocks[block as usize]
     }
 
     /// Whether every page of `block` reads erased, data and out-of-band
@@ -427,7 +462,8 @@ impl Snapshot {
 
 impl Pages for Snapshot {
     fn page(&self, n: u32) -> Option<&Page> {
-        self.pages.get(n as usize)
+        let block = self.blocks.get((n / PAGES_PER_BLOCK) as usize)?;
+        block.get((n % PAGES_PER_BLOCK) as usize)
     }
 }
 
@@ -855,7 +891,7 @@ pub fn check_cuts(start: &Snapshot, ops: &[Op], loaders: &[&[u8]]) -> Result<Vec
         let b = boot(&flash);
         let torn = short
             .as_ref()
-            .is_some_and(|(n, page)| flash.pages[*n as usize] == *page && ends_at(&b, page, *n));
+            .is_some_and(|(n, page)| *flash.at(*n) == *page && ends_at(&b, page, *n));
         match b.loaded() {
             Some((_, l)) if loaders.contains(&l) && !b.hangs() => {}
             _ if torn => {}
@@ -865,19 +901,19 @@ pub fn check_cuts(start: &Snapshot, ops: &[Op], loaders: &[&[u8]]) -> Result<Vec
                         Op::Erase { block }
                         | Op::StuckErase { block, .. }
                         | Op::ShortErase { block, .. },
-                    ) => std::format!("erase of block {block}"),
+                    ) => alloc::format!("erase of block {block}"),
                     Some(Op::Program { page, .. } | Op::WeakProgram { page, .. }) => {
-                        std::format!("program of page {page}")
+                        alloc::format!("program of page {page}")
                     }
                     None => "the end".into(),
                 };
                 let scan = match b.scan.map(|s| s.end) {
                     Some(ScanEnd::Loaded { step, from, .. }) => {
-                        std::format!("loads at step {step:#x} from {from:#x}")
+                        alloc::format!("loads at step {step:#x} from {from:#x}")
                     }
-                    end => std::format!("{end:?}"),
+                    end => alloc::format!("{end:?}"),
                 };
-                return Err(std::format!(
+                return Err(alloc::format!(
                     "a cut before operation {i}, the {op}: the boot ROM's tries {:?}, end {:?}; the scan {scan}",
                     b.bootrom.tries,
                     b.bootrom.end
@@ -891,7 +927,7 @@ pub fn check_cuts(start: &Snapshot, ops: &[Op], loaders: &[&[u8]]) -> Result<Vec
         }
         flash.apply(op);
         if let Op::ShortErase { page, .. } = *op {
-            short = Some((page, flash.pages[page as usize].clone()));
+            short = Some((page, flash.at(page).clone()));
         }
     }
     Ok(exposed)

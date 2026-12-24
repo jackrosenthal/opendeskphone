@@ -315,10 +315,10 @@ mod tests {
         torn.0[PAGE as usize + 2] = 0xff;
         let updated = sample::updated(&[]);
         let fill_page = updated.placement().unwrap().filler() / PAGE;
-        let stock = updated.pages()[fill_page as usize].clone();
+        let stock = updated.at(fill_page).clone();
         let mut over = updated.clone();
         over.program(fill_page, &[0; PAGE as usize]);
-        let over = over.pages()[fill_page as usize].clone();
+        let over = over.at(fill_page).clone();
         let mut bit = stock.clone();
         bit.0[100] = 0xfe;
         for (reads, want) in [
@@ -398,7 +398,7 @@ mod tests {
         let mut zeros = start.clone();
         zeros.write(p.filler(), &[0; PAGE as usize]);
         let mut torn = zeros.clone();
-        let mut page = torn.pages()[fill_page as usize].clone();
+        let mut page = torn.at(fill_page).clone();
         page.0.iter_mut().for_each(|b| *b |= 0x55);
         page.0[PAGE as usize + 2] = 0xff;
         torn.set(fill_page, page);

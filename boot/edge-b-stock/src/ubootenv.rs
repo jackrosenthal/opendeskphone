@@ -5,21 +5,26 @@
 //! partition's start, skipping blocks marked bad, and runs with
 //! [`DEFAULT`] when the copy fails its CRC.
 
+use alloc::format;
+use alloc::vec;
+use alloc::vec::Vec;
+
 use crc::{CRC_32_ISO_HDLC, Crc};
-use opendeskphone_hal::{MtdPartition, erase_all, read_skip_bad, write_skip_bad};
+use odp_edge_b_boot::layout::{BLOCK, PAGE, RESERVED};
 
-use super::raw::TRIES;
-use crate::error::{Result, UpdateError};
+use crate::chip::Chip;
+use crate::error::{Error, Result};
+use crate::raw::TRIES;
 
-pub(crate) const SIZE: usize = 0x4_0000;
+pub const SIZE: usize = 0x4_0000;
 
-pub(crate) type Vars = Vec<(Vec<u8>, Vec<u8>)>;
+pub type Vars = Vec<(Vec<u8>, Vec<u8>)>;
 
 const CRC: Crc<u32> = Crc::<u32>::new(&CRC_32_ISO_HDLC);
 
 /// The default environment of stock U-Boot in every public stock firmware
 /// file, in order.
-pub(crate) const DEFAULT: &[&str] = &[
+pub const DEFAULT: &[&str] = &[
     "sdramtype=sdramtype=2x32m",
     r#"bootcmd=if mmc rescan; then if run loadbootscript; then echo "Boot script found on SD card. Do 'run bootscript' to execute"; else run linux_boot; fi; else run linux_boot; fi"#,
     "bootdelay=4",
@@ -72,7 +77,7 @@ fn split(var: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
 
 /// The variables of `copy`, the partition's first [`SIZE`] bytes; `None`
 /// when the copy fails its CRC.
-pub(crate) fn parse(copy: &[u8]) -> Option<Vars> {
+pub fn parse(copy: &[u8]) -> Option<Vars> {
     let copy = copy.get(..SIZE)?;
     let (crc, data) = copy.split_at(4);
     if CRC.checksum(data) != u32::from_le_bytes(crc.try_into().unwrap()) {
@@ -87,7 +92,7 @@ pub(crate) fn parse(copy: &[u8]) -> Option<Vars> {
 }
 
 /// A copy of `vars`; refused when the variables do not fit.
-pub(crate) fn encode(vars: &Vars) -> Result<Vec<u8>> {
+pub fn encode(vars: &Vars) -> Result<Vec<u8>> {
     let mut copy = vec![0; 4];
     for (key, value) in vars {
         copy.extend_from_slice(key);
@@ -98,7 +103,7 @@ pub(crate) fn encode(vars: &Vars) -> Result<Vec<u8>> {
     // The empty string that ends the variables.
     copy.push(0);
     if copy.len() > SIZE {
-        return Err(UpdateError::Layout(format!(
+        return Err(Error::Layout(format!(
             "stock U-Boot's environment takes {} bytes, past its {SIZE}",
             copy.len()
         )));
@@ -109,10 +114,31 @@ pub(crate) fn encode(vars: &Vars) -> Result<Vec<u8>> {
     Ok(copy)
 }
 
+fn no_room() -> Error {
+    Error::Layout(format!("{} lacks good blocks", RESERVED.name))
+}
+
+fn good_blocks(chip: &mut dyn Chip) -> Result<Vec<u32>> {
+    let mut good = Vec::new();
+    for offset in (RESERVED.offset..RESERVED.offset + RESERVED.size).step_by(BLOCK as usize) {
+        if !chip.is_bad(offset)? {
+            good.push(offset);
+        }
+    }
+    Ok(good)
+}
+
 /// The copy, from the partition's start, skipping blocks marked bad.
-pub(crate) fn read(part: &mut dyn MtdPartition) -> Result<Vec<u8>> {
+pub fn read(chip: &mut dyn Chip) -> Result<Vec<u8>> {
     let mut copy = vec![0; SIZE];
-    read_skip_bad(part, 0, &mut copy)?;
+    let blocks = good_blocks(chip)?;
+    let chunks = copy.chunks_mut(BLOCK as usize);
+    if blocks.len() < chunks.len() {
+        return Err(no_room());
+    }
+    for (offset, chunk) in blocks.into_iter().zip(chunks) {
+        chip.read(offset, chunk)?;
+    }
     Ok(copy)
 }
 
@@ -120,7 +146,7 @@ pub(crate) fn read(part: &mut dyn MtdPartition) -> Result<Vec<u8>> {
 /// in place or appends the variable, and `None` removes the variable.
 /// Starts from [`DEFAULT`] when the copy fails its CRC, and returns
 /// whether the copy did.
-pub(crate) fn set(copy: &[u8], set: &[(&str, Option<&str>)]) -> (Vars, bool) {
+pub fn set(copy: &[u8], set: &[(&str, Option<&str>)]) -> (Vars, bool) {
     let (mut vars, default) = match parse(copy) {
         Some(vars) => (vars, false),
         None => (
@@ -141,17 +167,31 @@ pub(crate) fn set(copy: &[u8], set: &[(&str, Option<&str>)]) -> (Vars, bool) {
     (vars, default)
 }
 
-/// Erases every good block of `part`, as stock U-Boot's `saveenv` does,
+/// Erases every good block of the partition, as stock U-Boot's `saveenv` does,
 /// and writes a copy of `vars` from the start, skipping blocks marked bad,
 /// up to [`TRIES`] times until the copy reads back.
-pub(crate) fn save(part: &mut dyn MtdPartition, vars: &Vars) -> Result<()> {
+pub fn save(chip: &mut dyn Chip, vars: &Vars) -> Result<()> {
     let copy = encode(vars)?;
-    let name = part.info().name.clone();
+    let name = RESERVED.name;
     for attempt in 1..=TRIES {
         let saved = (|| {
-            erase_all(part, |_, _| {})?;
-            write_skip_bad(part, 0, &copy, |_, _| {})?;
-            Ok::<_, UpdateError>(read(part)? == copy)
+            let blocks = good_blocks(chip)?;
+            if blocks.len() * (BLOCK as usize) < copy.len() {
+                return Err(no_room());
+            }
+            for &offset in &blocks {
+                chip.feed_watchdog();
+                chip.erase(offset)?;
+            }
+            for (offset, block) in blocks.into_iter().zip(copy.chunks(BLOCK as usize)) {
+                for (at, page) in (offset..)
+                    .step_by(PAGE as usize)
+                    .zip(block.chunks(PAGE as usize))
+                {
+                    chip.program(at, page)?;
+                }
+            }
+            Ok::<_, Error>(read(chip)? == copy)
         })();
         match saved {
             Ok(true) => return Ok(()),
@@ -161,18 +201,14 @@ pub(crate) fn save(part: &mut dyn MtdPartition, vars: &Vars) -> Result<()> {
             Err(e) => log::warn!("{name}: saving stock U-Boot's environment: {e} ({attempt})"),
         }
     }
-    Err(UpdateError::Verify(format!(
+    Err(Error::Verify(format!(
         "{name}: stock U-Boot's environment did not read back after {TRIES} writes"
     )))
 }
 
 #[cfg(test)]
 mod tests {
-    use odp_edge_b_boot::layout::RESERVED;
-    use opendeskphone_hal::Mtd;
-
     use super::*;
-    use crate::memnand;
 
     fn vars(list: &[(&str, &str)]) -> Vars {
         list.iter()
@@ -206,40 +242,7 @@ mod tests {
         let long = "x".repeat(SIZE);
         assert!(matches!(
             encode(&vars(&[("a", &long)])),
-            Err(UpdateError::Layout(_))
+            Err(Error::Layout(_))
         ));
-    }
-
-    #[test]
-    fn save_round_trips_past_a_bad_block() {
-        let want = vars(&[("bootcmd", "run linux_boot"), ("bootdelay", "0")]);
-        for bad in [false, true] {
-            let mut nand = memnand::edge_b();
-            if bad {
-                nand.set_bad(RESERVED.name, 0);
-            }
-            let mut part = nand.open(RESERVED.name).unwrap();
-            save(part.as_mut(), &want).unwrap();
-            assert_eq!(parse(&read(part.as_mut()).unwrap()), Some(want.clone()));
-        }
-    }
-
-    #[test]
-    fn a_save_that_reads_back_wrong_once_passes_at_the_second_try() {
-        let want = vars(&[("a", "1")]);
-        let mut nand = memnand::edge_b();
-        nand.corrupt_next_writes(RESERVED.name, 0, 1);
-        let mut part = nand.open(RESERVED.name).unwrap();
-        save(part.as_mut(), &want).unwrap();
-        assert_eq!(parse(&read(part.as_mut()).unwrap()), Some(want));
-    }
-
-    #[test]
-    fn a_save_that_reads_back_wrong_refuses() {
-        let mut nand = memnand::edge_b();
-        nand.corrupt_writes(RESERVED.name, 0);
-        let mut part = nand.open(RESERVED.name).unwrap();
-        let e = save(part.as_mut(), &vars(&[("a", "1")])).unwrap_err();
-        assert!(matches!(e, UpdateError::Verify(_)), "{e}");
     }
 }

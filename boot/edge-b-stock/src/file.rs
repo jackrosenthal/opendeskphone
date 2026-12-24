@@ -6,24 +6,28 @@
 //! whole mtd0 image with stock U-Boot; obifs, a squashfs image; and the
 //! root file system, a UBIFS image.
 
-use std::io::Read;
+use alloc::boxed::Box;
+use alloc::format;
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
 
 use crc::{CRC_32_JAMCRC, Crc};
-use flate2::read::ZlibDecoder;
-use flate2::{Decompress, FlushDecompress, Status};
 use md5::{Digest, Md5};
+use miniz_oxide::inflate::stream::{InflateState, inflate};
+use miniz_oxide::{DataFormat, MZError, MZFlush, MZStatus};
 use odp_edge_b_boot::layout::{LOADER, PAGE, UBI_LEB};
 use odp_edge_b_boot::mtd0;
 
-use crate::error::{Result, UpdateError};
+use crate::error::{Error, Result};
 
-pub(crate) const MAGIC: &[u8; 16] = b"MintJule_FW_PKG0";
-pub(crate) const HEADER_LEN: usize = 0x400;
+pub const MAGIC: &[u8; 16] = b"MintJule_FW_PKG0";
+pub const HEADER_LEN: usize = 0x400;
 
 /// Precedes the bytes of each of the file's salted MD5s.
 const SALT: &[u8] = b"Goodbye! Reboot Now";
 const HEADER_MD5: usize = 0x28;
-const VERSION: std::ops::Range<usize> = 0x40..0x80;
+const VERSION: core::ops::Range<usize> = 0x40..0x80;
 const COUNT: usize = 0x80;
 const FILE_SIZE: usize = 0x84;
 const ENTRIES: usize = 0xc0;
@@ -43,12 +47,12 @@ const SQUASHFS_MAGIC: &[u8] = b"hsqs";
 const JAMCRC: Crc<u32> = Crc::<u32>::new(&CRC_32_JAMCRC);
 
 /// Whether `start`, a file's first bytes, begins as a stock firmware file.
-pub(crate) fn is_stock(start: &[u8]) -> bool {
+pub fn is_stock(start: &[u8]) -> bool {
     start.starts_with(MAGIC)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Kind {
+pub enum Kind {
     Boot,
     Obifs,
     Rootfs,
@@ -74,7 +78,7 @@ impl Kind {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Header {
+pub struct Header {
     pub version: String,
     pub file_size: u32,
     pub md5: [u8; 16],
@@ -84,7 +88,7 @@ pub(crate) struct Header {
 
 /// A part's place in the file, sub-header included.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Entry {
+pub struct Entry {
     pub kind: Kind,
     pub compressed: bool,
     pub offset: u32,
@@ -112,12 +116,12 @@ fn salted(data: &[u8], at: usize) -> Md5 {
     h
 }
 
-fn refused(check: &str) -> UpdateError {
-    UpdateError::Image(format!("the stock firmware file fails its {check} check"))
+fn refused(check: &str) -> Error {
+    Error::Image(format!("the stock firmware file fails its {check} check"))
 }
 
-fn part_refused(kind: Kind, check: &str) -> UpdateError {
-    UpdateError::Image(format!(
+fn part_refused(kind: Kind, check: &str) -> Error {
+    Error::Image(format!(
         "the stock firmware file's {} part fails its {check} check",
         kind.name()
     ))
@@ -176,9 +180,9 @@ pub struct StockInfo {
     pub md5: [u8; 16],
 }
 
-pub(crate) fn info(start: &[u8]) -> Result<StockInfo> {
+pub fn info(start: &[u8]) -> Result<StockInfo> {
     let head = start.get(..HEADER_LEN).ok_or_else(|| {
-        UpdateError::Image(format!(
+        Error::Image(format!(
             "the stock firmware file ends after {} bytes",
             start.len()
         ))
@@ -211,7 +215,7 @@ impl Out {
 /// then a zlib stream.
 struct Inflate {
     prefix: Vec<u8>,
-    z: Decompress,
+    z: Box<InflateState>,
     buf: Vec<u8>,
     end: bool,
     failed: bool,
@@ -221,7 +225,7 @@ impl Inflate {
     fn new() -> Inflate {
         Inflate {
             prefix: Vec::with_capacity(4),
-            z: Decompress::new(true),
+            z: InflateState::new_boxed(DataFormat::Zlib),
             buf: vec![0; 0x8000],
             end: false,
             failed: false,
@@ -245,18 +249,14 @@ impl Inflate {
             }
         }
         while !self.end && !self.failed {
-            let (read, written) = (self.z.total_in(), self.z.total_out());
-            let status = self
-                .z
-                .decompress(data, &mut self.buf, FlushDecompress::None);
-            let used = (self.z.total_in() - read) as usize;
-            let made = (self.z.total_out() - written) as usize;
-            out.push(&self.buf[..made]);
-            data = &data[used..];
-            match status {
-                Ok(Status::StreamEnd) => self.end = true,
-                Ok(_) if used == 0 && made == 0 => return,
+            let r = inflate(&mut self.z, data, &mut self.buf, MZFlush::None);
+            out.push(&self.buf[..r.bytes_written]);
+            data = &data[r.bytes_consumed..];
+            match r.status {
+                Ok(MZStatus::StreamEnd) => self.end = true,
+                Ok(_) if r.bytes_consumed == 0 && r.bytes_written == 0 => return,
                 Ok(_) => {}
+                Err(MZError::Buf) => return,
                 Err(_) => self.failed = true,
             }
         }
@@ -304,7 +304,7 @@ enum Step {
 }
 
 /// Checks a stock firmware file fed as its bytes arrive.
-pub(crate) struct Reader {
+pub struct Reader {
     device: Vec<u8>,
     phone: &'static str,
     allow_other_model: bool,
@@ -315,22 +315,25 @@ pub(crate) struct Reader {
     part: Option<Part>,
     boot: Option<Boot>,
     rootfs: Option<Ubifs>,
+    obifs_len: u64,
     same_model: bool,
 }
 
 /// A file's checked contents.
 #[derive(Debug)]
-pub(crate) struct Checked {
+pub struct Checked {
     pub header: Header,
     pub boot: Boot,
     pub rootfs: Ubifs,
+    /// The phone application's decompressed length.
+    pub obifs_len: u64,
     /// Whether the boot part's preloader is the phone's.
     pub same_model: bool,
 }
 
 /// The boot part's image: a boot header, the preloader, and stock U-Boot.
 #[derive(Debug)]
-pub(crate) struct Boot {
+pub struct Boot {
     pub image: Vec<u8>,
     pub header: mtd0::Header,
 }
@@ -352,7 +355,7 @@ impl Boot {
 
 /// The root file system's superblock fields, and its decompressed length.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Ubifs {
+pub struct Ubifs {
     pub len: u64,
     pub leb_size: u32,
     pub leb_cnt: u32,
@@ -369,6 +372,12 @@ impl Ubifs {
             leb_size: word(36)?,
             leb_cnt: word(40)?,
         })
+    }
+
+    /// The logical erase blocks that the volume needs.
+    pub fn lebs(&self) -> u32 {
+        self.leb_cnt
+            .max(self.len.div_ceil(self.leb_size.into()) as u32)
     }
 }
 
@@ -387,6 +396,7 @@ impl Reader {
             part: None,
             boot: None,
             rootfs: None,
+            obifs_len: 0,
             same_model: false,
         }
     }
@@ -412,7 +422,7 @@ impl Reader {
                 Step::Tail => u64::from(self.file_size()) - self.pos,
             };
             if n == 0 {
-                return Err(UpdateError::Image(format!(
+                return Err(Error::Image(format!(
                     "the stock firmware file runs past its {} bytes",
                     self.file_size()
                 )));
@@ -435,13 +445,13 @@ impl Reader {
         let (Step::Tail, Some(header), Some(boot), Some(rootfs)) =
             (self.step, self.header, self.boot, self.rootfs)
         else {
-            return Err(UpdateError::Image(format!(
+            return Err(Error::Image(format!(
                 "the stock firmware file ends after {} bytes",
                 self.pos
             )));
         };
         if self.pos < u64::from(header.file_size) {
-            return Err(UpdateError::Image(format!(
+            return Err(Error::Image(format!(
                 "the stock firmware file ends after {} of its {} bytes",
                 self.pos, header.file_size
             )));
@@ -450,6 +460,7 @@ impl Reader {
             header,
             boot,
             rootfs,
+            obifs_len: self.obifs_len,
             same_model: self.same_model,
         })
     }
@@ -567,7 +578,7 @@ impl Reader {
         }
         match e.kind {
             Kind::Boot => {
-                let image = std::mem::take(&mut part.out.kept);
+                let image = core::mem::take(&mut part.out.kept);
                 self.boot = Some(self.check_boot(image)?);
             }
             Kind::Rootfs => {
@@ -582,6 +593,7 @@ impl Reader {
                 if !part.out.kept.starts_with(SQUASHFS_MAGIC) {
                     return refused("squashfs");
                 }
+                self.obifs_len = part.out.len;
             }
         }
         Ok(())
@@ -610,8 +622,7 @@ impl Reader {
             .and_then(|end| image.get(at..end));
         self.same_model = preloader == Some(&self.device[..]);
         if !self.same_model && !self.allow_other_model {
-            return Err(UpdateError::WrongModel {
-                image: "Edge B board with another preloader".into(),
+            return Err(Error::WrongModel {
                 phone: self.phone.into(),
             });
         }
@@ -620,7 +631,7 @@ impl Reader {
 }
 
 /// A checked file in memory, for the writes.
-pub(crate) struct File<'a> {
+pub struct File<'a> {
     data: &'a [u8],
     parts: Vec<Entry>,
 }
@@ -634,33 +645,79 @@ impl<'a> File<'a> {
         }
     }
 
-    /// The part's payload, decompressed when the part is compressed, and
-    /// its length.
-    pub fn payload(&self, kind: Kind) -> (Box<dyn Read + 'a>, u64) {
+    pub fn payload(&self, kind: Kind) -> Payload<'a> {
         let e = self
             .parts
             .iter()
             .find(|e| e.kind == kind)
             .expect("a checked file holds every kind of part");
-        let data: &'a [u8] = self.data;
-        let payload = &data[e.offset as usize + SUB_LEN..e.end() as usize];
+        let data = &self.data[e.offset as usize + SUB_LEN..e.end() as usize];
         match e.compressed {
             true => {
-                let len = u32::from_be_bytes(payload[..4].try_into().unwrap());
-                (Box::new(ZlibDecoder::new(&payload[4..])), len.into())
+                let (len, data) = data.split_at(4);
+                let len = u32::from_be_bytes(len.try_into().unwrap()) as usize;
+                let inflate = Some(InflateState::new_boxed(DataFormat::Zlib));
+                Payload {
+                    data,
+                    inflate,
+                    len,
+                    left: len,
+                }
             }
-            false => (Box::new(payload), payload.len() as u64),
+            false => Payload {
+                data,
+                inflate: None,
+                len: data.len(),
+                left: data.len(),
+            },
         }
+    }
+}
+
+/// A part's payload, decompressed when the part is compressed.
+pub struct Payload<'a> {
+    data: &'a [u8],
+    inflate: Option<Box<InflateState>>,
+    len: usize,
+    left: usize,
+}
+
+impl Payload<'_> {
+    #[allow(clippy::len_without_is_empty)]
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    /// The bytes that no read has given yet.
+    pub fn left(&self) -> usize {
+        self.left
+    }
+
+    /// Fills `out` with the next bytes.
+    pub fn read(&mut self, mut out: &mut [u8]) -> Result<()> {
+        let short = || Error::Image("the stock firmware file ends early".into());
+        self.left = self.left.checked_sub(out.len()).ok_or_else(short)?;
+        let Some(z) = &mut self.inflate else {
+            let (now, rest) = self.data.split_at(out.len());
+            out.copy_from_slice(now);
+            self.data = rest;
+            return Ok(());
+        };
+        while !out.is_empty() {
+            let r = inflate(z, self.data, out, MZFlush::None);
+            if r.bytes_written == 0 && (r.bytes_consumed == 0 || r.status.is_err()) {
+                return Err(short());
+            }
+            self.data = &self.data[r.bytes_consumed..];
+            out = &mut out[r.bytes_written..];
+        }
+        Ok(())
     }
 }
 
 /// Stock firmware files for tests.
 #[cfg(any(test, feature = "testing"))]
-pub(crate) mod sample {
-    use std::io::Write;
-
-    use flate2::Compression;
-    use flate2::write::ZlibEncoder;
+pub mod sample {
     use odp_edge_b_boot::layout::STOCK_LOADER;
 
     use super::*;
@@ -671,7 +728,7 @@ pub(crate) mod sample {
 
     /// A file of `boot`, the boot part's image; `ubifs`, the root file
     /// system; and `obifs`, in stock's order and compression.
-    pub(crate) fn file(boot: &[u8], ubifs: &[u8], obifs: &[u8]) -> Vec<u8> {
+    pub fn file(boot: &[u8], ubifs: &[u8], obifs: &[u8]) -> Vec<u8> {
         build(&[
             (Kind::Obifs, false, obifs.to_vec()),
             (Kind::Rootfs, true, zlib(ubifs)),
@@ -681,7 +738,7 @@ pub(crate) mod sample {
 
     /// A file of `parts`: their kinds, compressed flags, and payloads as
     /// the file holds them.
-    pub(crate) fn build(parts: &[(Kind, bool, Vec<u8>)]) -> Vec<u8> {
+    pub fn build(parts: &[(Kind, bool, Vec<u8>)]) -> Vec<u8> {
         let mut f = vec![0; HEADER_LEN];
         f[..MAGIC.len()].copy_from_slice(MAGIC);
         let version = b"1.1.0 (Build: 6823)";
@@ -713,18 +770,15 @@ pub(crate) mod sample {
     }
 
     /// A compressed payload of `data`.
-    pub(crate) fn zlib(data: &[u8]) -> Vec<u8> {
-        let mut z = ZlibEncoder::new(
-            (data.len() as u32).to_be_bytes().to_vec(),
-            Compression::best(),
-        );
-        z.write_all(data).unwrap();
-        z.finish().unwrap()
+    pub fn zlib(data: &[u8]) -> Vec<u8> {
+        let len = (data.len() as u32).to_be_bytes();
+        let compressed = miniz_oxide::deflate::compress_to_vec_zlib(data, 6);
+        [&len[..], &compressed].concat()
     }
 
     /// Sets every MD5 of `f` from its bytes: each part's, by the header's
     /// entries, then the header's.
-    pub(crate) fn seal(f: &mut [u8]) {
+    pub fn seal(f: &mut [u8]) {
         for i in 0..word(f, COUNT) as usize {
             let e = ENTRIES + i * ENTRY_LEN;
             let (offset, size) = (word(f, e + 4) as usize, word(f, e + 0xc) as usize);
@@ -738,14 +792,14 @@ pub(crate) mod sample {
         seal_header(f);
     }
 
-    pub(crate) fn seal_header(f: &mut [u8]) {
+    pub fn seal_header(f: &mut [u8]) {
         let md5 = salted(&f[..HEADER_LEN], HEADER_MD5).finalize();
         f[HEADER_MD5..HEADER_MD5 + 16].copy_from_slice(&md5);
     }
 
     /// A root file system of `leb_cnt` logical erase blocks, a superblock
     /// and zeros.
-    pub(crate) fn ubifs(leb_cnt: u32) -> Vec<u8> {
+    pub fn ubifs(leb_cnt: u32) -> Vec<u8> {
         let mut u = vec![0; (leb_cnt * UBI_LEB) as usize];
         put(&mut u, 0, UBIFS_MAGIC as usize);
         u[20] = UBIFS_SB_NODE;
@@ -756,7 +810,7 @@ pub(crate) mod sample {
         u
     }
 
-    pub(crate) fn obifs() -> Vec<u8> {
+    pub fn obifs() -> Vec<u8> {
         let mut o = SQUASHFS_MAGIC.to_vec();
         o.extend((0..5000u32).map(|i| (i * 7) as u8));
         o
@@ -764,7 +818,7 @@ pub(crate) mod sample {
 
     /// The boot part's image of a stock phone with
     /// [`odp_edge_b_boot::mtd0::sample::preloader`].
-    pub(crate) fn boot() -> Vec<u8> {
+    pub fn boot() -> Vec<u8> {
         let mut m = mtd0::sample::stock();
         m.truncate((STOCK_LOADER.offset + STOCK_LOADER.size) as usize);
         m
@@ -841,10 +895,12 @@ mod tests {
             (Kind::Rootfs, ubifs(3)),
             (Kind::Obifs, obifs()),
         ] {
-            let (mut payload, len) = file.payload(kind);
-            let mut got = Vec::new();
-            payload.read_to_end(&mut got).unwrap();
-            assert_eq!((got.len() as u64, got), (len, want), "{kind:?}");
+            let mut payload = file.payload(kind);
+            let mut got = vec![0; payload.len()];
+            for part in got.chunks_mut(5000) {
+                payload.read(part).unwrap();
+            }
+            assert_eq!(got, want, "{kind:?}");
         }
     }
 
@@ -1049,7 +1105,7 @@ mod tests {
             .to_string();
             for chunk in [f.len(), 1, 4093] {
                 let e = read(&f, chunk, preloader(), false).unwrap_err();
-                assert!(matches!(e, UpdateError::Image(_)), "{e}");
+                assert!(matches!(e, Error::Image(_)), "{e}");
                 assert_eq!(e.to_string(), want, "in chunks of {chunk}");
             }
         }
@@ -1061,7 +1117,7 @@ mod tests {
         let mut other = preloader();
         other[9] ^= 1;
         let e = read(&f, f.len(), other.clone(), false).unwrap_err();
-        assert!(matches!(e, UpdateError::WrongModel { .. }), "{e}");
+        assert!(matches!(e, Error::WrongModel { .. }), "{e}");
         assert!(!read(&f, f.len(), other, true).unwrap().same_model);
     }
 
@@ -1101,7 +1157,7 @@ mod tests {
     fn a_short_or_long_stream_refuses() {
         let f = good();
         let e = read(&f[..f.len() - 1], f.len(), preloader(), false).unwrap_err();
-        assert!(matches!(e, UpdateError::Image(_)), "{e}");
+        assert!(matches!(e, Error::Image(_)), "{e}");
         let mut long = f.clone();
         long.push(0);
         for chunk in [long.len(), 1] {

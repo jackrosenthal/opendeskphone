@@ -652,7 +652,7 @@ fn spoiled(s: &Staged, name: &str) -> Staged {
 /// Runs phase 1, [`super::spare`] at arming `runs`, for `branch` from
 /// `start`, a stock flash with the blocks of `p`, and the files `s`.
 pub fn run_spare(start: &Snapshot, p: &Placement, s: &Staged, branch: Branch, runs: u32) -> Run {
-    let fill_page = &start.pages()[(p.filler() / PAGE) as usize];
+    let fill_page = &start.at(p.filler() / PAGE);
     let filler = super::filler(std::slice::from_ref(fill_page)).expect("a filler phase 1 takes");
     let zeros = filler == Filler::Zeros;
     let mut start = start.clone();

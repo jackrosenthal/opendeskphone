@@ -31,17 +31,19 @@
 //! an erase can leave 0 bits within H0's, which pass as a torn program of
 //! H0, but H0 programmed over them fails ECC.
 
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
+
 use odp_edge_b_boot::layout::{BLOCK, LOADER, PAGE, Placement};
 use odp_edge_b_boot::mtd0::{self, Block0, Header};
 use odp_edge_b_boot::scan::{Page, Snapshot, State, Status};
 use odp_edge_b_boot::store::{PAGE32, RECORD, Record};
-use opendeskphone_hal::{Mtd, MtdPartition};
 
-use super::LoaderHost;
-use super::raw::{self, Image, Left};
-use super::restore;
-use super::state::BootState;
-use crate::error::{Result, UpdateError};
+use crate::chip::{Chip, held};
+use crate::error::{Error, Result};
+use crate::raw::{self, Image, Left};
+use crate::restore;
 
 /// What [`repair_mtd0`] did.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -56,8 +58,8 @@ pub enum Repaired {
 }
 
 /// Finishes the mtd0 write sequence that the `odp_mtd0` record names.
-pub fn repair_mtd0(mtd: &mut dyn Mtd, host: &mut dyn LoaderHost) -> Result<Repaired> {
-    let env = BootState::open(mtd)?.env();
+pub fn repair_mtd0(chip: &mut dyn Chip) -> Result<Repaired> {
+    let env = chip.env()?;
     let record = match Record::get(&env) {
         None => return Ok(Repaired::Nothing),
         Some(None) => {
@@ -73,44 +75,31 @@ pub fn repair_mtd0(mtd: &mut dyn Mtd, host: &mut dyn LoaderHost) -> Result<Repai
         Some(Some(r)) => r,
     };
     log::warn!("{}: finishing {record:?}, which a restart cut", LOADER.name);
-    let mut part = raw::open(mtd)?;
-    let flash = raw::snapshot(part.as_mut())?;
+    let flash = raw::snapshot(chip)?;
     let p = flash.placement().ok_or_else(|| {
-        UpdateError::Refused("mtd0 lacks the good blocks for the loader's copies".into())
+        Error::Refused("mtd0 lacks the good blocks for the loader's copies".into())
     })?;
     raw::same_marks(&env, &p)?;
     match record {
-        Record::Flip { n } => flip(mtd, part.as_mut(), &flash, &p, n, host)?,
-        Record::Back => back(mtd, part.as_mut(), &flash, &p, host)?,
-        Record::Front { size, crc, n } => {
-            front(mtd, part.as_mut(), &flash, &p, (size, crc), n, host)?
+        Record::Flip { n } => flip(chip, &flash, &p, n)?,
+        Record::Back => back(chip, &flash, &p)?,
+        Record::Front { size, crc, n } => front(chip, &flash, &p, (size, crc), n)?,
+        Record::Return { size, addr, crc, n } => {
+            restore::repair(chip, &flash, &p, mtd0::Load { size, addr, crc }, n)?
         }
-        Record::Return { size, addr, crc, n } => restore::repair(
-            mtd,
-            part.as_mut(),
-            &flash,
-            &p,
-            mtd0::Load { size, addr, crc },
-            n,
-            host,
-        )?,
     }
     Ok(Repaired::Done(record))
 }
 
 /// Settles block 0 before a firmware package writes `ubi` or a slot: a
 /// `return` record gives way to `flip 0` in one save, and the `flip`
-/// repair runs, held through `host`.  Refused unless block 0 then holds H0
+/// repair runs.  Refused unless block 0 then holds H0
 /// with page 32 erased, or reads erased; under either record with
 /// `dry_run`, which leaves mtd0 alone.  Then refused, with or without a
 /// record, unless the boot code loads a loader copy at each of three reads
 /// of mtd0.
-pub(super) fn settle(
-    mtd: &mut dyn Mtd,
-    host: Option<&mut (dyn LoaderHost + '_)>,
-    dry_run: bool,
-) -> Result<()> {
-    let env = BootState::open(mtd)?.env();
+pub fn settle(chip: &mut dyn Chip, dry_run: bool) -> Result<()> {
+    let env = chip.env()?;
     let record = Record::get(&env).flatten();
     let n = match record {
         Some(Record::Return { .. }) => Some(0),
@@ -119,50 +108,50 @@ pub(super) fn settle(
     };
     if let Some(n) = n {
         let unfinished = |why: &str| {
-            UpdateError::Refused(format!(
+            Error::Refused(format!(
                 "an earlier write of mtd0 did not finish, and {why}"
             ))
         };
         if dry_run {
             return Err(unfinished("a dry run leaves mtd0 alone"));
         }
-        let host = host.ok_or_else(|| unfinished("finishing it needs the watchdog's feeder"))?;
+        if !chip.can_hold() {
+            return Err(unfinished("finishing it needs the watchdog's feeder"));
+        }
         if let Some(r @ Record::Return { .. }) = record {
             log::warn!(
                 "{}: replacing {r:?} with flip 0 before a firmware package writes",
                 LOADER.name
             );
-            raw::record(mtd, Some(Record::Flip { n: 0 }))?;
+            raw::record(chip, Some(Record::Flip { n: 0 }))?;
         }
-        let mut part = raw::open(mtd)?;
-        let flash = raw::snapshot(part.as_mut())?;
+        let flash = raw::snapshot(chip)?;
         let p = flash.placement().ok_or_else(|| {
-            UpdateError::Refused("mtd0 lacks the good blocks for the loader's copies".into())
+            Error::Refused("mtd0 lacks the good blocks for the loader's copies".into())
         })?;
         raw::same_marks(&env, &p)?;
-        flip(mtd, part.as_mut(), &flash, &p, n, host)?;
-        if BootState::open(mtd)?.env().get(RECORD).is_some() {
+        flip(chip, &flash, &p, n)?;
+        if chip.env()?.get(RECORD).is_some() {
             return Err(unfinished("the record remains"));
         }
-        let after = raw::snapshot(part.as_mut())?;
+        let after = raw::snapshot(chip)?;
         let settled = match after.block0() {
             Block0::H0 => after.block(0)[restore::PAGE_32 as usize].is_erased(),
             b => b == Block0::Erased,
         };
         if !settled {
-            return Err(UpdateError::Refused(format!(
+            return Err(Error::Refused(format!(
                 "block 0 holds {} after the repair, not H0 with page {} erased",
                 after.block0().as_str(),
                 restore::PAGE_32
             )));
         }
     }
-    let mut part = raw::open(mtd)?;
     for _ in 0..3 {
-        let flash = raw::snapshot(part.as_mut())?;
+        let flash = raw::snapshot(chip)?;
         let copy = flash.placement().and_then(|p| raw::loads(&flash, &p));
         if !matches!(copy, Some((State::Front | State::Back, _))) {
-            return Err(UpdateError::Refused(
+            return Err(Error::Refused(
                 "the boot code would load neither of the loader's copies".into(),
             ));
         }
@@ -170,25 +159,18 @@ pub(super) fn settle(
     Ok(())
 }
 
-fn flip(
-    mtd: &mut dyn Mtd,
-    part: &mut dyn MtdPartition,
-    flash: &Snapshot,
-    p: &Placement,
-    n: u8,
-    host: &mut dyn LoaderHost,
-) -> Result<()> {
+fn flip(chip: &mut dyn Chip, flash: &Snapshot, p: &Placement, n: u8) -> Result<()> {
     let h0 = h0_for(flash, p)?;
-    let left = raw::held(host, |host| write_h0(mtd, part, &h0, n, host))?;
-    finish_h0(mtd, left)
+    let left = held(chip, |chip| write_h0(chip, &h0, n))?;
+    finish_h0(chip, left)
 }
 
 /// H0 for `flash`, from the header block of the copy the boot code loads
 /// whatever block 0 holds.  Refused unless the boot code, with H0 in block
 /// 0, loads that copy's loader, with block 0 as written and erased.
-pub(super) fn h0_for(flash: &Snapshot, p: &Placement) -> Result<Vec<u8>> {
+pub fn h0_for(flash: &Snapshot, p: &Placement) -> Result<Vec<u8>> {
     let (state, block) = raw::chosen(flash, p).ok_or_else(|| {
-        UpdateError::Refused("the boot code loads neither of the loader's copies".into())
+        Error::Refused("the boot code loads neither of the loader's copies".into())
     })?;
     let device = raw::device(flash, block)?;
     let h0 = raw::header(|out| mtd0::boot_header(&device, out))?;
@@ -199,7 +181,7 @@ pub(super) fn h0_for(flash: &Snapshot, p: &Placement) -> Result<Vec<u8>> {
         .filter(|(s, _)| *s == state)
         .map(|(_, l)| l);
     if !loader.is_some_and(|l| raw::boots(&after, p, state, &l)) {
-        return Err(UpdateError::Verify(
+        return Err(Error::Verify(
             "with H0 in block 0, the boot code would not load the loader".into(),
         ));
     }
@@ -210,13 +192,7 @@ pub(super) fn h0_for(flash: &Snapshot, p: &Placement) -> Result<Vec<u8>> {
 /// that followed the first, over a page 0 that decodes into H0's at every
 /// read; otherwise erases block 0 and writes `h0`.  The process must be
 /// held.
-pub(super) fn write_h0(
-    mtd: &mut dyn Mtd,
-    part: &mut dyn MtdPartition,
-    h0: &[u8],
-    n: u8,
-    host: &mut dyn LoaderHost,
-) -> Result<Left> {
+pub fn write_h0(chip: &mut dyn Chip, h0: &[u8], n: u8) -> Result<Left> {
     let image = Image {
         block: 0,
         first: 0,
@@ -228,55 +204,45 @@ pub(super) fn write_h0(
             .then(|| raw::torn_of(reads, image))
             .flatten()
     };
-    complete(mtd, part, &image, n, |n| Record::Flip { n }, from, host)
+    complete(chip, &image, n, |n| Record::Flip { n }, from)
 }
 
 /// Whether every read of the first page decodes, cleanly or corrected,
 /// into `page`.
-pub(super) fn decodes_into(reads: &[Vec<Page>], page: &[u8]) -> bool {
+pub fn decodes_into(reads: &[Vec<Page>], page: &[u8]) -> bool {
     reads.iter().all(|read| {
         let r = read[0].read();
         matches!(r.status, Status::Clean | Status::Corrected(_)) && r.data[..] == *page
     })
 }
 
-fn back(
-    mtd: &mut dyn Mtd,
-    part: &mut dyn MtdPartition,
-    flash: &Snapshot,
-    p: &Placement,
-    host: &mut dyn LoaderHost,
-) -> Result<()> {
+fn back(chip: &mut dyn Chip, flash: &Snapshot, p: &Placement) -> Result<()> {
     let mut after = flash.clone();
     after.erase(p.front_header);
     let loader = raw::loads(&after, p)
         .filter(|(s, _)| *s == State::Back)
         .map(|(_, l)| l);
     if !loader.is_some_and(|l| raw::boots(&after, p, State::Back, &l)) {
-        return Err(UpdateError::Verify(
+        return Err(Error::Verify(
             "with the front header erased, the boot code would not load the back copy".into(),
         ));
     }
-    let erased = raw::held(host, |host| {
-        raw::erase(part, p.front_header, raw::TRIES, host)
-    })?;
+    let erased = held(chip, |chip| raw::erase(chip, p.front_header, raw::TRIES))?;
     finish(
-        mtd,
+        chip,
         if erased { Left::Erased } else { Left::Torn },
         p.front_header,
     )
 }
 
 fn front(
-    mtd: &mut dyn Mtd,
-    part: &mut dyn MtdPartition,
+    chip: &mut dyn Chip,
     flash: &Snapshot,
     p: &Placement,
     (size, crc): (u32, u32),
     n: u8,
-    host: &mut dyn LoaderHost,
 ) -> Result<()> {
-    let refused = |m: &str| UpdateError::Refused(format!("the front copy: {m}"));
+    let refused = |m: &str| Error::Refused(format!("the front copy: {m}"));
     let device = raw::device(flash, p.back_header)?;
     let loader = flash
         .read(p.front_loader, size as usize)
@@ -308,10 +274,8 @@ fn front(
         data: &header,
     };
     let record = |n| Record::Front { size, crc, n };
-    let left = raw::held(host, |host| {
-        complete(mtd, part, &image, n, record, raw::torn_of, host)
-    })?;
-    finish(mtd, left, p.front_header)
+    let left = held(chip, |chip| complete(chip, &image, n, record, raw::torn_of))?;
+    finish(chip, left, p.front_header)
 }
 
 /// Completes a program of `image`, a block's image from its first page,
@@ -319,15 +283,13 @@ fn front(
 /// of three reads; when `from` picks none, erases the block and writes
 /// the image.
 fn complete(
-    mtd: &mut dyn Mtd,
-    part: &mut dyn MtdPartition,
+    chip: &mut dyn Chip,
     image: &Image,
     mut n: u8,
     record: impl Fn(u8) -> Record,
     from: impl Fn(&[Vec<Page>], &Image) -> Option<usize>,
-    host: &mut dyn LoaderHost,
 ) -> Result<Left> {
-    if raw::again(mtd, part, image, &mut n, raw::PASSES, &record, from, host)? {
+    if raw::again(chip, image, &mut n, raw::PASSES, &record, from)? {
         return Ok(Left::Written);
     }
     log::warn!(
@@ -335,37 +297,36 @@ fn complete(
         LOADER.name,
         image.block
     );
-    raw::rewrite(mtd, part, image.block, image.data, record(0), host)
+    raw::rewrite(chip, image.block, image.data, record(0))
 }
 
 /// Clears the record once block 0 reads back written or erased.  A block 0
 /// that never reads erased is left as is, and one save sets `odp_page32`
 /// and clears the record: no later start erases the block, and the return
 /// to stock refuses.
-pub(super) fn finish_h0(mtd: &mut dyn Mtd, left: Left) -> Result<()> {
+pub fn finish_h0(chip: &mut dyn Chip, left: Left) -> Result<()> {
     if left != Left::Torn {
-        return finish(mtd, left, 0);
+        return finish(chip, left, 0);
     }
-    let mut state = BootState::open(mtd)?;
-    let mut env = state.env();
+    let mut env = chip.env()?;
     env.set(PAGE32, b"1")
-        .map_err(|_| UpdateError::Layout("the boot state is full".into()))?;
+        .map_err(|_| Error::Layout("the boot state is full".into()))?;
     Record::clear(&mut env);
-    state.save(&env)?;
-    Err(UpdateError::Verify(format!(
+    chip.save(&env)?;
+    Err(Error::Verify(format!(
         "block 0 does not read erased after {} erases; block 0 is left as is",
         raw::TRIES
     )))
 }
 
 /// Clears the record once `block` reads back written or erased.
-fn finish(mtd: &mut dyn Mtd, left: Left, block: u32) -> Result<()> {
+fn finish(chip: &mut dyn Chip, left: Left, block: u32) -> Result<()> {
     match left {
         Left::Written | Left::Erased => {
             log::info!("{}: block {block} reads back {left:?}", LOADER.name);
-            raw::record(mtd, None)
+            raw::record(chip, None)
         }
-        Left::Torn => Err(UpdateError::Verify(format!(
+        Left::Torn => Err(Error::Verify(format!(
             "block {block} reads back neither written nor erased; the repair at the next start retries"
         ))),
     }

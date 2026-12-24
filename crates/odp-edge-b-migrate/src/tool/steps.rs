@@ -380,14 +380,14 @@ fn check(system: &mut dyn System, report: &mut Report<'_>, args: &Args) -> Resul
     part.read_raw(0, &mut raw)
         .map_err(|e| format!("reading {}: {e}", first.name))?;
     let flash = Snapshot::from_raw(&raw);
-    if flash.pages()[0].bad_mark() {
+    if flash.at(0).bad_mark() {
         return Err("block 0 is marked bad".into());
     }
     let placement = flash
         .placement()
         .ok_or("mtd0 lacks the good blocks for the loader's copies")?;
     let fill = placement.filler();
-    let mut reads = vec![flash.pages()[(fill / PAGE) as usize].clone()];
+    let mut reads = vec![flash.at(fill / PAGE).clone()];
     for _ in 0..2 {
         let mut page = Page::ERASED;
         part.read_raw(u64::from(fill), &mut page.0)
@@ -401,8 +401,7 @@ fn check(system: &mut dyn System, report: &mut Report<'_>, args: &Args) -> Resul
              its three reads differ"
         )
     })?;
-    if flash.pages()[0].is_erased() && scan::state(&scan::boot(&flash), &placement) == State::Stock
-    {
+    if flash.at(0).is_erased() && scan::state(&scan::boot(&flash), &placement) == State::Stock {
         return Err(
             "block 0 is erased, and the scan's second step loads stock U-Boot: phase 1 would \
              erase the only header block the boot ROM passes"
@@ -474,7 +473,7 @@ fn check(system: &mut dyn System, report: &mut Report<'_>, args: &Args) -> Resul
     let factory = [p.front_header, p.back_loader, p.back_header, p.front_loader]
         .into_iter()
         .all(|b| flash.is_erased(b))
-        && flash.pages()[(p.filler() / PAGE) as usize].is_erased();
+        && flash.at(p.filler() / PAGE).is_erased();
     let runs = runs.max(held.unwrap_or(0));
     let restarted = factory && value(FILLED).is_some();
     if restarted && runs > 0 {
@@ -544,7 +543,7 @@ fn check_first(
     args: &Args,
     c: &Checked,
 ) -> Result<First, String> {
-    let filler = &c.flash.pages()[(c.placement.filler() / PAGE) as usize];
+    let filler = &c.flash.at(c.placement.filler() / PAGE);
     if c.filler == flip::Filler::Zeros && c.runs >= 2 && !filler.holds(&[0; PAGE as usize]) {
         return Err(format!(
             "the filler at {:#x} does not read as zeros after {} armings of phase 1, which \
@@ -651,7 +650,7 @@ fn verify_spare(c: &Checked) -> Result<(), String> {
             }
         }
     }
-    let filler = &c.flash.pages()[(p.filler() / PAGE) as usize];
+    let filler = &c.flash.at(p.filler() / PAGE);
     if c.filler != flip::Filler::Stock && !filler.holds(&[0; PAGE as usize]) {
         return Err(format!(
             "the filler at {:#x} reads as neither zeros nor stock's page of 0xff",

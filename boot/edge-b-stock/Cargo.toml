@@ -1,0 +1,25 @@
+[package]
+name = "odp-edge-b-stock"
+description = "Open Desk Phone: the Edge B series' return to stock firmware, and the writes of mtd0, for the recovery program and the updater (no_std)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[features]
+# `file::sample`, stock firmware files for tests.
+testing = ["odp-edge-b-boot/testing"]
+
+[dependencies]
+crc = "3.4"
+log = { version = "0.4", default-features = false }
+md-5 = { version = "0.11", default-features = false }
+miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"] }
+odp-boot-ubi = { path = "../ubi" }
+odp-boot-ubifs = { path = "../ubifs" }
+odp-edge-b-boot = { path = "../edge-b-boot", features = ["scan"] }
+
+[dev-dependencies]
+odp-edge-b-boot = { path = "../edge-b-boot", features = ["testing"] }
+ubifs = { version = "0.1", default-features = false, features = ["zlib"] }

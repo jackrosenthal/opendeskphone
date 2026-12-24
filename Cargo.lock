@@ -3528,6 +3528,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4ae1a6cf5bcd6d6c2f55053d7cf5ce039d9ca6f18a6c80d36416fa0f222fda38"
 
 [[package]]
+name = "lzokay"
+version = "2.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "953d350dc065718bb00b61ea2118274ffe2fdf6488f32f720422bcd1c9d6025f"
+dependencies = [
+ "zerocopy",
+]
+
+[[package]]
 name = "mach2"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3968,6 +3977,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "odp-boot-ubifs"
+version = "3.4.4"
+dependencies = [
+ "crc",
+ "lzokay",
+ "odp-boot-ubi",
+]
+
+[[package]]
 name = "odp-boot0"
 version = "3.4.4"
 dependencies = [
@@ -4003,6 +4021,20 @@ dependencies = [
  "opendeskphone-state",
  "sha2 0.11.3",
  "ureq",
+]
+
+[[package]]
+name = "odp-edge-b-stock"
+version = "3.4.4"
+dependencies = [
+ "crc",
+ "log",
+ "md-5",
+ "miniz_oxide 0.8.9",
+ "odp-boot-ubi",
+ "odp-boot-ubifs",
+ "odp-edge-b-boot",
+ "ubifs",
 ]
 
 [[package]]
@@ -4786,7 +4818,6 @@ version = "3.4.4"
 dependencies = [
  "crc",
  "eff",
- "flate2",
  "hex",
  "libc",
  "log",
@@ -4794,6 +4825,7 @@ dependencies = [
  "md-5",
  "odp-boot-slots",
  "odp-edge-b-boot",
+ "odp-edge-b-stock",
  "odp-t5x-boot",
  "odp-vvx-boot",
  "opendeskphone-ctrl",
@@ -7390,6 +7422,9 @@ name = "ubifs"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1bd0e66b3af7486ccd0e2731741716f6165673f278e9746f8658d18902c70715"
+dependencies = [
+ "miniz_oxide 0.8.9",
+]
 
 [[package]]
 name = "unicode-bidi"

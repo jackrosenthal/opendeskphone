@@ -28,15 +28,17 @@ use opendeskphone_state::{Bank, Model, UpdatePhase};
 use procfs_core::{FromRead, Meminfo};
 use sha2::{Digest, Sha256};
 
+use super::chip::Chip;
 use super::package::{self, Written};
-use super::restore::{self, Stock};
 use super::state::BootState;
-use super::stockfw::{self, Checked, HEADER_LEN, Kind, Reader};
 use super::ubi::rootfs;
-use super::{LoaderHost, Pass, Running, bank, stock_ubi};
+use super::{LoaderHost, Pass, Running, bank};
 use crate::error::{Result, UpdateError};
 use crate::flash;
 use crate::install::Options;
+use odp_edge_b_stock::file::{self as stockfw, Checked, HEADER_LEN, Kind, Reader};
+use odp_edge_b_stock::restore::{self, Phase, Stock};
+use odp_edge_b_stock::{self as shared, ubi};
 
 /// The boot state's variable for a file a slot staged.
 pub(crate) const STOCK: &str = "odp_stock";
@@ -53,7 +55,7 @@ const CHUNK: usize = 64 * 1024;
 pub(crate) struct System {
     /// The bytes of memory available, as `/proc/meminfo`'s `MemAvailable`.
     pub mem_available: fn() -> Result<u64>,
-    /// Where `scratch` mounts.
+    /// Where a VVX mounts `ffs0`.
     pub scratch: PathBuf,
 }
 
@@ -176,7 +178,7 @@ pub(crate) fn stage(
             "a dry run leaves UBI alone, which the return to stock erases".into(),
         ));
     }
-    let device = restore::check(mtd, None)?;
+    let device = restore::check(&mut Chip::open(mtd, None)?, None)?;
     let mut check = Reader::new(device, model.name(), options.allow_other_model);
     let mut head = vec![0; HEADER_LEN];
     reader.read_exact(&mut head)?;
@@ -313,7 +315,9 @@ pub(crate) fn stage(
 /// The file's last checks: its end, then mtd0's check with its U-Boot.
 fn finish(mtd: &mut dyn Mtd, check: Reader) -> Result<Checked> {
     let checked = check.finish()?;
-    restore::check(mtd, Some(&stock(&checked)))?;
+    let chip = &mut Chip::open(mtd, None)?;
+    restore::check(chip, Some(&stock(&checked)))?;
+    ubi::check(chip, &checked)?;
     Ok(checked)
 }
 
@@ -374,7 +378,6 @@ pub(crate) fn commit(
     running: &Running,
     file: &StockFile,
     reverify: bool,
-    sys: &System,
     host: Option<&mut (dyn LoaderHost + '_)>,
     phase: &mut dyn FnMut(UpdatePhase),
 ) -> Result<()> {
@@ -388,7 +391,7 @@ pub(crate) fn commit(
             let host = host.ok_or_else(|| {
                 UpdateError::Refused("the return to stock needs the watchdog's feeder".into())
             })?;
-            return run(mtd, &held.file, &held.checked, sys, host, phase);
+            return run(mtd, &held.file, &held.checked, host, phase);
         }
     };
     if running.boot.slot() == Some(slot) {
@@ -467,7 +470,7 @@ pub(crate) fn take_staged(
             "{name} does not read back as staged"
         )));
     }
-    let device = restore::check(mtd, None)?;
+    let device = restore::check(&mut Chip::open(mtd, None)?, None)?;
     let mut check = Reader::new(device, model.name(), other_model);
     check.feed(&file)?;
     let checked = check.finish()?;
@@ -505,45 +508,44 @@ fn run(
     mtd: &mut dyn Mtd,
     file: &[u8],
     checked: &Checked,
-    sys: &System,
     host: &mut dyn LoaderHost,
     phase: &mut dyn FnMut(UpdatePhase),
 ) -> Result<()> {
+    mtd.ubi_detach(UBI.name)?;
     let parts = stockfw::File::new(file, &checked.header);
-    let ubi = |mtd: &mut dyn Mtd, phase: &mut dyn FnMut(UpdatePhase)| {
-        let (mut image, len) = parts.payload(Kind::Rootfs);
-        let (mut obifs, obifs_len) = parts.payload(Kind::Obifs);
-        let rootfs = stock_ubi::Rootfs {
-            image: &mut *image,
-            len,
-            leb_size: checked.rootfs.leb_size,
-            leb_cnt: checked.rootfs.leb_cnt,
-        };
-        let mut least = u64::MAX;
-        let written = stock_ubi::write(
-            mtd,
-            &sys.scratch,
-            rootfs,
-            &mut *obifs,
-            obifs_len,
-            &mut |p| {
-                least = (sys.mem_available)().map_or(least, |free| least.min(free));
-                phase(p)
-            },
-        );
-        log::info!(
-            "return to stock: at the least {least} bytes of memory available in UBI's writes"
-        );
-        written
+    let ubi = |chip: &mut dyn shared::Chip, phase: &mut dyn FnMut(Phase)| {
+        ubi::write(
+            chip,
+            parts.payload(Kind::Rootfs),
+            checked.rootfs.lebs(),
+            parts.payload(Kind::Obifs),
+            &mut |percent| phase(Phase::Ubi { percent }),
+        )
     };
-    restore::restore_stock(mtd, &stock(checked), ubi, host, phase).map_err(
-        |e| match slots_gone(mtd) {
-            true => UpdateError::Io(io::Error::other(format!(
-                "{e}; Open Desk Phone is removed, and recovery waits for an upload"
-            ))),
-            false => e,
-        },
-    )?;
+    let mut phase = |p| {
+        phase(match p {
+            Phase::Checking => UpdatePhase::Checking,
+            Phase::Uboot { percent } => UpdatePhase::WritingKernel {
+                percent: percent as u8,
+            },
+            Phase::Ubi { percent } => UpdatePhase::WritingRootfs {
+                percent: percent as u8,
+            },
+            Phase::Finishing => UpdatePhase::Committing,
+        })
+    };
+    let done = restore::restore_stock(
+        &mut Chip::open(mtd, Some(host))?,
+        &stock(checked),
+        ubi,
+        &mut phase,
+    );
+    done.map_err(|e| match slots_gone(mtd) {
+        true => UpdateError::Io(io::Error::other(format!(
+            "{e}; Open Desk Phone is removed, and recovery waits for an upload"
+        ))),
+        false => e.into(),
+    })?;
     log::info!(
         "return to stock: done with {}; stock boots at the next restart",
         checked.header.version

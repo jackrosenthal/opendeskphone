@@ -133,7 +133,7 @@ pub fn put_mtd0(nand: &MemNand, flash: &odp_edge_b_boot::scan::Snapshot) {
     use odp_edge_b_boot::layout::{BOOTENV, LOADER, MTD0_BLOCKS};
     use odp_edge_b_boot::store;
     use opendeskphone_hal::{Mtd, MtdFlash};
-    for (n, page) in flash.pages().iter().enumerate() {
+    for (n, page) in flash.pages().enumerate() {
         nand.set_raw_page(LOADER.name, n, &page.0);
     }
     for b in 0..MTD0_BLOCKS {
@@ -164,6 +164,6 @@ pub fn mtd0(nand: &MemNand) -> odp_edge_b_boot::scan::Snapshot {
 /// A stock firmware file whose boot part holds
 /// [`odp_edge_b_boot::mtd0::sample::stock_loader`].
 pub fn stock_file() -> Vec<u8> {
-    use crate::edge_b::stockfw::sample as s;
+    use odp_edge_b_stock::file::sample as s;
     s::file(&s::boot(), &s::ubifs(3), &s::obifs())
 }

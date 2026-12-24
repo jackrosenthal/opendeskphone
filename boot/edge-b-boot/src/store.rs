@@ -4,7 +4,7 @@
 
 pub use odp_boot_slots::store::*;
 
-#[cfg(any(feature = "std", test))]
+#[cfg(any(feature = "alloc", test))]
 use crate::env::Env;
 
 /// The variable that names an mtd0 write sequence under way, which a power
@@ -15,7 +15,7 @@ pub const RECORD: &str = "odp_mtd0";
 /// Linux reads and writes the record; the loader leaves the record alone.
 /// `n` counts the passes over the sequence's pages made after the
 /// sequence's first, which the part allows 3 of between erases.
-#[cfg(any(feature = "std", test))]
+#[cfg(any(feature = "alloc", test))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Record {
     /// The flip's phase 2 writes H0 to block 0.
@@ -36,7 +36,7 @@ pub enum Record {
     },
 }
 
-#[cfg(any(feature = "std", test))]
+#[cfg(any(feature = "alloc", test))]
 impl Record {
     /// Parses [`RECORD`]'s value; `None` for a value this version does not
     /// know.
@@ -71,12 +71,12 @@ impl Record {
 
     pub fn set(self, env: &mut Env) -> Result<(), crate::Full> {
         let value = match self {
-            Record::Flip { n } => std::format!("flip {n}"),
+            Record::Flip { n } => alloc::format!("flip {n}"),
             Record::Back => "back".into(),
             Record::Return { size, addr, crc, n } => {
-                std::format!("return {size} {addr:08x} {crc:08x} {n}")
+                alloc::format!("return {size} {addr:08x} {crc:08x} {n}")
             }
-            Record::Front { size, crc, n } => std::format!("front {size} {crc:08x} {n}"),
+            Record::Front { size, crc, n } => alloc::format!("front {size} {crc:08x} {n}"),
         };
         env.set(RECORD, value.as_bytes())
     }
@@ -94,14 +94,14 @@ pub const BAD: &str = "odp_bad";
 
 /// [`BAD`]'s bits in `env`; `None` without the variable, or for a value
 /// that does not parse.
-#[cfg(any(feature = "std", test))]
+#[cfg(any(feature = "alloc", test))]
 pub fn bad(env: &Env) -> Option<u32> {
     u32::from_str_radix(core::str::from_utf8(env.get(BAD)?).ok()?, 16).ok()
 }
 
-#[cfg(any(feature = "std", test))]
+#[cfg(any(feature = "alloc", test))]
 pub fn set_bad(env: &mut Env, bad: u32) -> Result<(), crate::Full> {
-    env.set(BAD, std::format!("{bad:04x}").as_bytes())
+    env.set(BAD, alloc::format!("{bad:04x}").as_bytes())
 }
 
 /// The variable that a return to stock sets when an erase of block 0 left

@@ -11,11 +11,13 @@ exclude = [
     "boot0",
     "dwmac",
     "edge-b-boot",
+    "edge-b-stock",
     "recovery",
     "slot-install",
     "slots",
     "tftp",
     "ubi",
+    "ubifs",
     "vvx-boot",
 ]
 

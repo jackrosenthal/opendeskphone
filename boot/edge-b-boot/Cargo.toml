@@ -8,8 +8,11 @@ authors.workspace = true
 publish = false
 
 [features]
-# `scan`, the models of the boot code's reads.
-std = ["odp-boot-slots/std"]
+# `store::Record`.
+alloc = []
+# The models of the boot code's reads.
+scan = ["alloc"]
+std = ["scan", "odp-boot-slots/std"]
 # `mtd0::sample`, a stock mtd0 for tests.
 testing = ["std"]
 

@@ -719,7 +719,6 @@ impl<'a> Updater<'a> {
                 &staged.version,
                 &staged.target,
                 reverify,
-                &self.stock,
                 self.loader_host.as_deref_mut(),
                 &mut |p| reporter.phase(p),
             )?,
