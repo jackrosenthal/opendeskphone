@@ -399,7 +399,7 @@ fn recovery_only_from_a_confirmed_slot() {
     assert_eq!(start(&nand, RECOVERY.name, old.len()), old);
 
     let mut nand = phone();
-    nand.load(RECOVERY.name, &i.recovery);
+    nand.load(RECOVERY.name, &copies(&i.recovery));
     let erases = nand.erases(RECOVERY.name);
     updater(&mut nand, GOOD_A, dir.path())
         .install_eff(&firmware(&i)[..])
@@ -416,6 +416,103 @@ fn recovery_only_from_a_confirmed_slot() {
     )
     .install_eff(&firmware(&i)[..])
     .unwrap();
+    let both = copies(&i.recovery);
+    assert_eq!(start(&nand, RECOVERY.name, both.len()), both);
+}
+
+/// Half of the small `recovery` partition of [`phone`].
+const HALF: usize = 3 * BLOCK as usize;
+
+/// Two copies of a recovery image, as the partition holds them.
+fn copies(image: &[u8]) -> Vec<u8> {
+    let mut data = vec![0xff; HALF];
+    data[..image.len()].copy_from_slice(image);
+    [&data, image].concat()
+}
+
+#[test]
+fn a_cut_leaves_one_copy_of_the_recovery() {
+    let dir = tempfile::tempdir().unwrap();
+    let i = images();
+    let old = kernel(BLOCK as usize, 7);
+    let fresh = || {
+        let nand = phone();
+        nand.load(RECOVERY.name, &copies(&old));
+        nand
+    };
+    let mut nand = fresh();
+    nand.record_ops();
+    updater(&mut nand, GOOD_A, dir.path())
+        .install_eff(&firmware(&i)[..])
+        .unwrap();
+    let ops = nand.take_ops().len();
+    for cut in 0..ops as u64 {
+        let mut nand = fresh();
+        nand.cut_after(cut, cut);
+        let _ = updater(&mut nand, GOOD_A, dir.path()).install_eff(&firmware(&i)[..]);
+        nand.power_on();
+        let data = nand.contents(RECOVERY.name);
+        let is_whole = |image: &[u8]| data.starts_with(image) || data[HALF..].starts_with(image);
+        assert!(is_whole(&old) || is_whole(&i.recovery), "cut {cut}");
+    }
+}
+
+#[test]
+fn the_recovery_goes_around_failing_blocks() {
+    let dir = tempfile::tempdir().unwrap();
+    // A half has 3 blocks, and the image takes 2.
+    let mut i = images();
+    i.recovery = kernel(BLOCK as usize + 1, 9);
+    let install =
+        |nand: &mut MemNand| updater(nand, GOOD_A, dir.path()).install_eff(&firmware(&i)[..]);
+    let mut good = Vec::new();
+    for block in (0..6).filter(|b| b % 3 != 2) {
+        let mut nand = phone();
+        nand.corrupt_writes(RECOVERY.name, block);
+        install(&mut nand).unwrap();
+        assert!(nand.is_bad(RECOVERY.name, block));
+        good.push(recovery_copies(&nand, &i.recovery));
+    }
+    assert_eq!(good, [2; 4]);
+
+    for (blocks, want) in [([0, 1], Some(1)), ([3, 4], Some(1)), ([1, 4], Some(2))] {
+        let mut nand = phone();
+        for block in blocks {
+            nand.fail_erases(RECOVERY.name, block);
+        }
+        let done = install(&mut nand);
+        assert_eq!(done.is_ok(), want.is_some(), "{blocks:?}");
+        assert_eq!(recovery_copies(&nand, &i.recovery), want.unwrap_or(0));
+    }
+
+    let mut nand = phone();
+    for block in 0..6 {
+        nand.fail_erases(RECOVERY.name, block);
+    }
+    install(&mut nand).unwrap_err();
+}
+
+/// The halves of the partition that hold `image` in their good blocks.
+fn recovery_copies(nand: &MemNand, image: &[u8]) -> usize {
+    let data = nand.contents(RECOVERY.name);
+    let blocks: Vec<_> = data.chunks(BLOCK as usize).enumerate().collect();
+    let good = |half: &[(usize, &[u8])]| {
+        let good = half.iter().filter(|(b, _)| !nand.is_bad(RECOVERY.name, *b));
+        good.flat_map(|(_, d)| *d).copied().collect::<Vec<_>>()
+    };
+    let halves = blocks.chunks(3).map(good);
+    halves.filter(|half| half.starts_with(image)).count()
+}
+
+#[test]
+fn a_large_recovery_has_one_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut i = images();
+    i.recovery = kernel(HALF, 9);
+    let mut nand = phone();
+    updater(&mut nand, GOOD_A, dir.path())
+        .install_eff(&firmware(&i)[..])
+        .unwrap();
     assert_eq!(start(&nand, RECOVERY.name, i.recovery.len()), i.recovery);
 }
 

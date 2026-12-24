@@ -13,6 +13,7 @@
 mod boot;
 pub(crate) mod host;
 pub(crate) mod package;
+mod recovery;
 pub(crate) mod state;
 pub(crate) mod ubi;
 

@@ -17,7 +17,7 @@
 use std::io::Read;
 
 use eff::crc::Crc;
-use opendeskphone_hal::{MtdInfo, MtdPartition};
+use opendeskphone_hal::{MtdInfo, MtdPartition, Result as HalResult};
 
 use crate::error::{Result, UpdateError};
 
@@ -29,6 +29,49 @@ pub(crate) enum OnBlockFailure {
     /// Mark the block bad and carry on with the next good block (what
     /// stock does on a failed write).
     MarkBad,
+}
+
+/// The `size` bytes from `offset` of a partition, both whole blocks.
+pub(crate) struct Window<'a> {
+    part: &'a mut dyn MtdPartition,
+    offset: u64,
+    info: MtdInfo,
+}
+
+impl<'a> Window<'a> {
+    pub fn new(part: &'a mut dyn MtdPartition, offset: u64, size: u64) -> Self {
+        let info = MtdInfo {
+            size,
+            ..part.info().clone()
+        };
+        Window { part, offset, info }
+    }
+}
+
+impl MtdPartition for Window<'_> {
+    fn info(&self) -> &MtdInfo {
+        &self.info
+    }
+
+    fn is_bad(&mut self, offset: u64) -> HalResult<bool> {
+        self.part.is_bad(self.offset + offset)
+    }
+
+    fn erase(&mut self, offset: u64) -> HalResult<()> {
+        self.part.erase(self.offset + offset)
+    }
+
+    fn read(&mut self, offset: u64, buf: &mut [u8]) -> HalResult<()> {
+        self.part.read(self.offset + offset, buf)
+    }
+
+    fn write(&mut self, offset: u64, data: &[u8]) -> HalResult<()> {
+        self.part.write(self.offset + offset, data)
+    }
+
+    fn mark_bad(&mut self, offset: u64) -> HalResult<()> {
+        self.part.mark_bad(self.offset + offset)
+    }
 }
 
 /// Bytes available for image data: good blocks times the block size.

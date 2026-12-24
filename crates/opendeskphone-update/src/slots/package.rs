@@ -13,7 +13,9 @@ use semver::Version;
 use sha2::{Digest, Sha256};
 
 use super::state::BootState;
-use super::{LoaderHost, LoaderState, Platform, RECOVERY, Running, bank, rootfs, slot, ubi};
+use super::{
+    LoaderHost, LoaderState, Platform, RECOVERY, Running, bank, recovery, rootfs, slot, ubi,
+};
 use crate::error::{Result, UpdateError};
 use crate::flash::{self, OnBlockFailure};
 use crate::install::{Options, Staged, Target as Installed};
@@ -436,8 +438,8 @@ struct Install<'a, 'p> {
     slot: Option<Slot>,
     /// Whether the boot state marks the slot invalid.
     claimed: bool,
-    /// Recovery has one copy, so only a confirmed slot, which still boots
-    /// should the write be cut, rewrites it.
+    /// Only a confirmed slot, which still boots should the write be cut,
+    /// rewrites recovery.
     recovery: bool,
     loader_state: LoaderState,
     /// Whether this install attached UBI, or formatted it.
@@ -655,22 +657,11 @@ impl Install<'_, '_> {
         if !self.write {
             return Ok(());
         }
-        let slot = self.slot.expect("checked");
-        let name = match role {
-            Role::Kernel => slot.kernel_name(),
-            _ if !self.recovery => {
-                log::info!("firmware update: {RECOVERY} is skipped");
-                return Ok(());
-            }
-            _ if self.installed(RECOVERY, size)?[..] == image.sha256[..] => {
-                log::info!("firmware update: {RECOVERY} is current");
-                return Ok(());
-            }
-            _ => RECOVERY,
-        };
-        if role == Role::Kernel {
-            self.claim()?;
+        if role == Role::Recovery {
+            return self.write_recovery(image, head, data);
         }
+        let name = self.slot.expect("checked").kernel_name();
+        self.claim()?;
         let mut part = self.mtd.open(name)?;
         let phase = &mut *self.phase;
         phase(UpdatePhase::Erasing { percent: 0 });
@@ -757,17 +748,26 @@ impl Install<'_, '_> {
         Ok(CarriedLoader::Pending(loader))
     }
 
-    /// The SHA-256 of the first `size` bytes in partition `name`; zeros
-    /// when they do not read.
-    fn installed(&mut self, name: &str, size: u64) -> Result<[u8; 32]> {
-        let mut part = self.mtd.open(name)?;
-        let mut sha = Sha256::new();
-        Ok(
-            match flash::read_back(part.as_mut(), size, false, |_, _| {}, |d| sha.update(d)) {
-                Ok(()) => sha.finalize().into(),
-                Err(_) => [0; 32],
-            },
-        )
+    /// Writes the recovery image, whose first bytes are `head`.
+    fn write_recovery(
+        &mut self,
+        image: &Image,
+        head: Vec<u8>,
+        data: &mut ImageReader<'_>,
+    ) -> Result<()> {
+        if !self.recovery {
+            log::info!("firmware update: {RECOVERY} is skipped");
+            return Ok(());
+        }
+        let mut bytes = head;
+        data.read_to_end(&mut bytes)?;
+        if Sha256::digest(&bytes)[..] != image.sha256[..] {
+            return Err(UpdateError::Image(format!(
+                "{}: wrong SHA-256",
+                image.entry
+            )));
+        }
+        recovery::write(self.mtd, &bytes, self.phase)
     }
 }
 
