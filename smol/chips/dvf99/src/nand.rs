@@ -310,6 +310,16 @@ impl Nand {
         Ok(())
     }
 
+    /// Reads a page without ECC: the data, then the spare bytes.
+    pub fn read_raw(&mut self, page: u32, raw: &mut [u8; PAGE + OOB]) -> Result<(), Error> {
+        self.check(page)?;
+        let seq = SEQ_READ | self.row_cycles();
+        self.transfer(seq, CMD_READ, page, 0, PAGE as u32, OOB as u32);
+        self.run(seq, None)?;
+        raw.copy_from_slice(self.buffer());
+        Ok(())
+    }
+
     /// Whether `block` carries a bad block marker: a first spare byte other
     /// than 0xFF in its first or second page.
     pub fn is_bad(&mut self, block: u32) -> Result<bool, Error> {

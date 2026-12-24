@@ -3,6 +3,8 @@
 //! - `kernel-image`: a legacy uImage of a zImage with the model's DTB
 //!   appended, as the loader boots from `kernel_a`, `kernel_b`, and
 //!   `recovery`.
+//! - `recovery-image`: the recovery program's ELF as such a uImage, for each
+//!   half of `recovery`.
 //! - `loader`: the loader's ELF as the image the stock preloader copies
 //!   from a loader copy's block.
 
@@ -11,7 +13,7 @@ use crate::{Res, raw_image, read, s, write};
 use clap::Subcommand;
 use odp_boot0::uimage::{self, HEADER_LEN, Header, NAME_LEN};
 use odp_edge_b_boot::image::KERNEL_RAM;
-use odp_edge_b_boot::layout::IMAGE_MAX;
+use odp_edge_b_boot::layout::{IMAGE_MAX, RECOVERY};
 use opendeskphone_state::FirmwareVersion;
 use std::path::{Path, PathBuf};
 
@@ -31,6 +33,15 @@ pub enum EdgeBCmd {
         zimage: PathBuf,
         #[arg(long)]
         dtb: PathBuf,
+        #[arg(long)]
+        out: PathBuf,
+    },
+    /// The recovery program's ELF -> uImage for each half of `recovery`
+    RecoveryImage {
+        elf: PathBuf,
+        /// a.b.c, e.g., 3.4.4: goes into the image's name
+        #[arg(long)]
+        version: String,
         #[arg(long)]
         out: PathBuf,
     },
@@ -76,13 +87,18 @@ pub fn uimage(
     if dtb.get(..4) != Some(&DTB_MAGIC) {
         return Err("--dtb is not a devicetree blob".into());
     }
+    wrap(&[zimage, dtb].concat(), version, model, load, max)
+}
+
+/// A legacy uImage of `data`, named `ODP a.b.c WHAT`, loaded and entered at
+/// `load`, at most `max` bytes long.
+fn wrap(data: &[u8], version: &str, what: &str, load: u32, max: u32) -> Res<Vec<u8>> {
     let v: FirmwareVersion = version.parse().map_err(s)?;
-    let data = [zimage, dtb].concat();
     let len = HEADER_LEN + data.len();
     if len > max as usize {
         return Err(format!("the image is {len} bytes; a partition takes {max}"));
     }
-    let label = format!("ODP {}.{}.{} {model}", v.major, v.minor, v.patch);
+    let label = format!("ODP {}.{}.{} {what}", v.major, v.minor, v.patch);
     let mut name = [0; NAME_LEN];
     name[..label.len()].copy_from_slice(label.as_bytes());
     let h = Header {
@@ -90,14 +106,14 @@ pub fn uimage(
         size: data.len() as u32,
         load,
         entry: load,
-        data_crc: uimage::data_crc(&data),
+        data_crc: uimage::data_crc(data),
         os: uimage::OS_LINUX,
         arch: uimage::ARCH_ARM,
         kind: uimage::TYPE_KERNEL,
         comp: uimage::COMP_NONE,
         name,
     };
-    Ok([&h.to_bytes()[..], &data].concat())
+    Ok([&h.to_bytes()[..], data].concat())
 }
 
 /// Writes a uImage from [`uimage`] to `out` and reports it.
@@ -115,6 +131,19 @@ pub fn write_uimage(out: &Path, image: &[u8], max: u32) -> Res<()> {
     Ok(())
 }
 
+/// An ELF's bytes in memory, their address, and the size with `.bss`.
+/// The entry must be the first byte.
+fn program(elf: &Path) -> Res<(Vec<u8>, u32, u32)> {
+    let (raw, load, entry, footprint) = raw_image(elf)?;
+    if entry != load {
+        return Err(format!(
+            "{}: the entry {entry:#010x} is not the first byte, {load:#010x}",
+            elf.display()
+        ));
+    }
+    Ok((raw, load, footprint))
+}
+
 pub fn run(cmd: EdgeBCmd) -> Res<()> {
     match cmd {
         EdgeBCmd::KernelImage {
@@ -127,14 +156,14 @@ pub fn run(cmd: EdgeBCmd) -> Res<()> {
             let image = kernel_image(model, &version, &read(&zimage)?, &read(&dtb)?)?;
             write_uimage(&out, &image, IMAGE_MAX)?;
         }
+        EdgeBCmd::RecoveryImage { elf, version, out } => {
+            let (raw, load, _) = program(&elf)?;
+            let max = RECOVERY.second_half().size;
+            let image = wrap(&raw, &version, "recovery", load, max)?;
+            write_uimage(&out, &image, max)?;
+        }
         EdgeBCmd::Loader { elf, out } => {
-            let (raw, load, entry, footprint) = raw_image(&elf)?;
-            if entry != load {
-                return Err(format!(
-                    "{}: the entry {entry:#010x} is not the first byte, {load:#010x}",
-                    elf.display()
-                ));
-            }
+            let (raw, load, footprint) = program(&elf)?;
             write(&out, &raw)?;
             println!(
                 "{}: {} bytes at {load:#010x}; {footprint:#x} bytes with .bss",

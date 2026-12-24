@@ -1,0 +1,10 @@
+[build]
+target = "../../smol/chips/dvf99/armv5te-dvf99-none-eabi.json"
+
+[unstable]
+build-std = ["core", "alloc"]
+build-std-features = ["compiler-builtins-mem"]
+json-target-spec = true
+
+[profile.release]
+trim-paths = "all"

@@ -4,7 +4,9 @@ use alloc::vec::Vec;
 use core::ops::Range;
 
 use odp_boot_recovery::Error;
+use odp_boot_slots::cmdline::Cause;
 use odp_boot_slots::nand::{self, BLOCK, PAGE_LEN, PAGES_PER_BLOCK, PartFlash};
+use odp_boot_slots::staged::{self, Staged};
 use odp_boot_slots::store::{self, Loaded, SaveError};
 use odp_boot_slots::{Env, Partition, Slot, download, policy};
 use odp_boot_ubi::{self as ubi, Image, Kind, LAYOUT_VOLUME, LEB, NewVolume, PEB, headers};
@@ -73,6 +75,7 @@ pub fn install<N: NandMut>(
 
     let change = || {
         nand.settle(&mut env)?;
+        state = store::load(&mut part(nand, layout.bootenv));
         policy::invalidate(&mut env, slot);
         if !is_formatted {
             policy::invalidate(&mut env, slot.other());
@@ -136,6 +139,35 @@ fn fits(part: &Part<'_>, limit: u32) -> Result<(), Error> {
         true => Ok(()),
         false => Err(Error::TooLarge { limit, got }),
     }
+}
+
+/// Saves the boot state in `bootenv` after `change`.
+pub fn change_env<N: NandMut>(
+    nand: &mut N,
+    bootenv: Partition,
+    change: impl FnOnce(&mut Env),
+) -> Result<(), Error> {
+    let mut state = store::load(&mut part(nand, bootenv));
+    let mut env = state.env.clone().unwrap_or_else(policy::default_env);
+    change(&mut env);
+    save(nand, bootenv, &mut state, &env)
+}
+
+/// Takes the request for a return to stock out of the boot state.  `None`
+/// without one, or when `cause` is not a request: then the variable is from
+/// a request that a power cut stopped, or that the key for recovery
+/// replaces.
+pub fn take_staged<N: NandMut>(
+    nand: &mut N,
+    bootenv: Partition,
+    cause: Cause,
+) -> Option<Result<Staged, Error>> {
+    let env = store::load(&mut part(nand, bootenv)).env?;
+    let staged = Staged::parse(env.get(staged::VARIABLE)?);
+    // One try only: the return erases the file.
+    let taken = change_env(nand, bootenv, policy::withdraw_return);
+    let staged = staged.ok_or_else(|| Error::Invalid(staged::VARIABLE.into()));
+    (cause == Cause::Request).then(|| taken.and(staged))
 }
 
 /// Saves the boot state, around blocks that fail.
@@ -240,6 +272,23 @@ fn verify_kernel<N: NandMut>(nand: &mut N, part: Partition, image: &Part<'_>) ->
         true => Ok(()),
         false => Err(Error::Verify),
     }
+}
+
+/// Reads the first bytes of the volume `name` of the UBI device in `ubi`.
+pub fn read_volume<N: NandMut>(
+    nand: &mut N,
+    ubi: Partition,
+    name: &str,
+    out: &mut [u8],
+) -> Result<(), Error> {
+    let mut chip = Chip(nand);
+    let volume = ubi::Volume::attach(&mut chip, blocks(ubi), name.as_bytes());
+    let volume = volume.map_err(|_| Error::Verify)?;
+    for (leb, data) in out.chunks_mut(LEB).enumerate() {
+        let read = volume.read(&mut chip, leb as u32, 0, data);
+        read.map_err(|_| Error::Verify)?;
+    }
+    Ok(())
 }
 
 fn verify_rootfs<N: NandMut>(

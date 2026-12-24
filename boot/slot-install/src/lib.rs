@@ -14,8 +14,8 @@ mod package;
 #[cfg(test)]
 mod tests;
 
-pub use flash::NandMut;
-pub use install::{Layout, Volume, install};
+pub use flash::{Chip, NandMut};
+pub use install::{Layout, Volume, change_env, install, read_volume, take_staged};
 pub use package::{Package, Phone, check_start};
 
 #[allow(clippy::all)]

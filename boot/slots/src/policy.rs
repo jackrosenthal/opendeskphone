@@ -9,6 +9,9 @@
 //! - `bootlimit`: trial boots allowed, in decimal.
 //! - `odp_rollback`: the slot the loader abandoned, `a` or `b`.
 //! - `odp_recovery`: `1` to boot recovery once.
+//! - `odp_stock`: with `odp_recovery`, the stock firmware file for a return
+//!   to stock ([`crate::staged`]).  Without `odp_recovery`, a request that a
+//!   power cut stopped, which recovery ignores.
 //! - `odp_standalone`: `kernel_a` or `kernel_b` to run the standalone
 //!   program in that partition once, before the rules below
 //!   ([`standalone`]).
@@ -46,6 +49,7 @@
 //! (the updater), [`confirm`], [`roll_back`], and [`request_recovery`].
 
 use crate::env::{Env, Full};
+use crate::staged;
 
 const SLOT: &str = "odp_slot";
 const UPGRADE: &str = "upgrade_available";
@@ -250,9 +254,11 @@ pub fn trial_boots_left(env: &Env) -> Option<u32> {
     (limit > 0).then(|| limit.saturating_sub(count))
 }
 
-/// The updater, before it writes `slot`: marks the slot invalid.
+/// The updater, before it writes `slot`: marks the slot invalid, and
+/// withdraws a request for a return to stock.
 pub fn invalidate(env: &mut Env, slot: Slot) {
     env.remove(slot.key());
+    withdraw_return(env);
 }
 
 /// The updater, once `slot` holds `version` and reads back: boots `slot`
@@ -284,9 +290,25 @@ pub fn roll_back(env: &mut Env, from: Slot) -> Slot {
     from.other()
 }
 
-/// Linux: boots recovery once.
+/// Linux: boots recovery once, without a return to stock.
 pub fn request_recovery(env: &mut Env) -> Result<(), Full> {
+    env.remove(staged::VARIABLE);
     env.set(RECOVERY, b"1")
+}
+
+/// Linux: boots recovery once, to return the phone to stock with `staged`,
+/// a [`staged::Staged`] as text.
+pub fn request_return(env: &mut Env, staged: &[u8]) -> Result<(), Full> {
+    env.set(staged::VARIABLE, staged)?;
+    env.set(RECOVERY, b"1")
+}
+
+/// Drops a request for a return to stock.
+pub fn withdraw_return(env: &mut Env) {
+    if env.get(staged::VARIABLE).is_some() {
+        env.remove(staged::VARIABLE);
+        env.remove(RECOVERY);
+    }
 }
 
 pub fn recovery_requested(env: &Env) -> bool {

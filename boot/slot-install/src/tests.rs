@@ -5,8 +5,10 @@ use std::vec;
 use std::vec::Vec;
 
 use odp_boot_recovery::Error;
+use odp_boot_slots::cmdline::Cause;
 use odp_boot_slots::image::{self, HEADER_LEN, Header, Ram, uimage};
 use odp_boot_slots::nand::{BLOCK, Nand, PAGE_LEN, PAGES_PER_BLOCK, PartFlash};
+use odp_boot_slots::staged::{self, Staged};
 use odp_boot_slots::{Env, Mode, Partition, Slot, Target, decide, policy, store};
 use odp_boot_ubi::{self as ubi, LEB};
 use opendeskphone_ota::proto::{self, MigrationProgram};
@@ -477,4 +479,123 @@ fn takes_the_kernel_of_the_board() {
         package.kernel.open().unwrap().fill(&mut got).unwrap();
         assert!(got == *want, "{variant}");
     }
+}
+
+/// A start by the loader and the recovery program, up to the point where
+/// the return to stock erases the file: whether the return goes on.
+fn recovery_returns(flash: &mut Flash, has_key: bool) -> bool {
+    let mut cause = Cause::Key;
+    if !has_key {
+        let mut state = store::load(&mut bootenv(flash));
+        let env = state.env.clone();
+        let decision = decide(env.as_ref(), |slot| {
+            let mut buf = vec![0; 2 * BLOCK as usize];
+            image::read(&RAM, flash, &LAYOUT.kernels[slot as usize], &mut buf).is_ok()
+        });
+        if decision.save && store::save(&mut bootenv(flash), &mut state, &decision.env).is_err() {
+            return false;
+        }
+        if decision.target != Target::Recovery {
+            return false;
+        }
+        cause = match env.as_ref().is_some_and(policy::recovery_requested) {
+            true => Cause::Request,
+            false => Cause::NoSlot,
+        };
+    }
+    matches!(take_staged(flash, LAYOUT.bootenv, cause), Some(Ok(_)))
+}
+
+/// The later ways into recovery, with a phone on which `flash` stopped.
+fn later_starts(flash: &Flash, what: &str) {
+    let change = |flash: &mut Flash, change: fn(&mut Env)| {
+        change_env(flash, LAYOUT.bootenv, change).unwrap();
+    };
+    let mut requested = flash.clone();
+    change(&mut requested, |env| {
+        policy::request_recovery(env).unwrap();
+    });
+    let mut without_slots = flash.clone();
+    for slot in [Slot::A, Slot::B] {
+        without_slots
+            .erase_block(LAYOUT.kernels[slot as usize].offset / BLOCK)
+            .unwrap();
+    }
+    for (way, mut flash, has_key) in [
+        ("key", flash.clone(), true),
+        ("request", requested, false),
+        ("no slot", without_slots, false),
+    ] {
+        assert!(!recovery_returns(&mut flash, has_key), "{what}, {way}");
+        assert!(!recovery_returns(&mut flash, false), "{what}, {way}, again");
+    }
+    let mut installed = flash.clone();
+    install(
+        &mut installed,
+        &check(&package(2)).unwrap(),
+        &LAYOUT,
+        |_| (),
+    )
+    .unwrap();
+    change(&mut installed, |env| {
+        env.set("odp_recovery", b"1").unwrap();
+    });
+    assert!(!recovery_returns(&mut installed, false), "{what}, install");
+}
+
+#[test]
+fn a_return_to_stock_follows_only_its_request() {
+    let staged = Staged {
+        slot: Slot::B,
+        size: 1000,
+        sha256: [7; 32],
+        other_model: false,
+    };
+    let request = |flash: &mut Flash| {
+        change_env(flash, LAYOUT.bootenv, |env| {
+            policy::invalidate(env, Slot::B);
+            policy::request_return(env, staged.to_string().as_bytes()).unwrap();
+        })
+    };
+    let phone = phone(&[]);
+    let mut asked = phone.clone();
+    request(&mut asked).unwrap();
+
+    // A cut in the updater's save: the request is whole or absent.
+    for power in 0.. {
+        let mut flash = phone.clone();
+        flash.power = Some(power);
+        let result = request(&mut flash);
+        flash.power = None;
+        let env = store::load(&mut bootenv(&mut flash)).env.unwrap();
+        let is_whole = env.get(staged::VARIABLE).is_some();
+        assert_eq!(policy::recovery_requested(&env), is_whole);
+        assert_eq!(recovery_returns(&mut flash, false), is_whole);
+        later_starts(&flash, &std::format!("the request, change {power}"));
+        if result.is_ok() {
+            break;
+        }
+    }
+
+    // A cut in the loader's save or in the program's.
+    for power in 0.. {
+        let mut flash = asked.clone();
+        flash.power = Some(power);
+        let returns = recovery_returns(&mut flash, false);
+        flash.power = None;
+        let env = store::load(&mut bootenv(&mut flash)).env.unwrap();
+        if !returns && policy::recovery_requested(&env) {
+            // The loader's save never happened, so the request stands.
+            assert!(recovery_returns(&mut flash, false), "change {power}");
+        }
+        later_starts(&flash, &std::format!("recovery, change {power}"));
+        if returns {
+            break;
+        }
+    }
+
+    // The key first, with the request pending.
+    let mut flash = asked.clone();
+    assert!(!recovery_returns(&mut flash, true));
+    later_starts(&flash, "the key first");
 }

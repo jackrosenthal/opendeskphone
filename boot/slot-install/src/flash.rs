@@ -11,7 +11,8 @@ pub trait NandMut: Nand {
     fn answered(error: &Self::Error) -> bool;
 
     /// Prepares the flash for an installation, before the first write to a
-    /// slot.  The installation saves `env` next.
+    /// slot.  The installation saves `env` next, so an implementation that
+    /// saves the boot state puts the saved state in `env`.
     fn settle(&mut self, env: &mut Env) -> Result<(), Error> {
         let _ = env;
         Ok(())
@@ -33,7 +34,7 @@ pub(crate) fn read_error<N: NandMut>(error: nand::Error<N::Error>) -> Error {
 }
 
 /// The chip, for UBI.
-pub(crate) struct Chip<'a, N>(pub &'a mut N);
+pub struct Chip<'a, N>(pub &'a mut N);
 
 /// `None` when the chip reports a failure.
 fn answer<N: NandMut, T>(result: Result<T, N::Error>) -> Result<Option<T>, NoAnswer> {

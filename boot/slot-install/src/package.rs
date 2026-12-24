@@ -45,8 +45,8 @@ pub fn check_start(start: &[u8]) -> Result<(), Error> {
 enum Role {
     Kernel,
     Rootfs,
-    // The installation leaves these alone.
     Loader,
+    // The installation leaves these alone.
     Recovery,
     MigrationProgram,
 }
@@ -57,6 +57,7 @@ pub struct Package<'a> {
     pub version: Version,
     pub(crate) kernel: Part<'a>,
     pub(crate) rootfs: Part<'a>,
+    loader: Option<Part<'a>>,
 }
 
 /// An image of the package.
@@ -130,6 +131,7 @@ impl<'a> Package<'a> {
             version: semver(version.ok_or(Error::Missing("version".into()))?),
             kernel: find(Role::Kernel, "kernel")?,
             rootfs: find(Role::Rootfs, "rootfs")?,
+            loader: find(Role::Loader, "loader").ok(),
         };
         for part in all {
             part.check(tick)?;
@@ -142,6 +144,16 @@ impl<'a> Package<'a> {
             Ok((_, Kind::Kernel)) => Ok(package),
             _ => Err(invalid(kernel.name)),
         }
+    }
+
+    /// The loader, which [`crate::install`] leaves alone.
+    pub fn loader(&self) -> Result<Option<Vec<u8>>, Error> {
+        let Some(part) = &self.loader else {
+            return Ok(None);
+        };
+        let mut image = vec![0; part.size];
+        part.open()?.fill(&mut image)?;
+        Ok(Some(image))
     }
 }
 

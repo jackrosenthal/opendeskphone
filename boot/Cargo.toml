@@ -6,7 +6,14 @@
 # on as ODP_VERSION.
 [workspace]
 resolver = "3"
-members = ["edge-b-boot0", "ht5xx-boot0", "t5x-boot0", "t5x-stub", "vvx-boot0"]
+members = [
+    "edge-b-boot0",
+    "edge-b-recovery",
+    "ht5xx-boot0",
+    "t5x-boot0",
+    "t5x-stub",
+    "vvx-boot0",
+]
 exclude = [
     "boot0",
     "dwmac",

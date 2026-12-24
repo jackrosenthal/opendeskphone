@@ -40,7 +40,7 @@ impl Download {
     }
 }
 
-fn hash(hex: &str) -> Option<[u8; 32]> {
+pub(crate) fn hash(hex: &str) -> Option<[u8; 32]> {
     let mut hash = [0; 32];
     let digits = hex.as_bytes();
     if digits.len() != 2 * hash.len() {

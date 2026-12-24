@@ -12,6 +12,7 @@ pub mod image;
 pub mod nand;
 pub mod partition;
 pub mod policy;
+pub mod staged;
 pub mod store;
 
 pub use env::{Env, Full};

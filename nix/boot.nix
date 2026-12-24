@@ -99,6 +99,20 @@ let
         '';
         tests = "-p odp-t5x-stub";
       };
+      # The recovery program that boot0-edge-b starts, one build for every
+      # model.  edge-b-recovery.uimage is for each half of the partition
+      # `recovery`.
+      recovery-edge-b = {
+        dir = "edge-b-recovery";
+        features = [ ];
+        bin = "odp-edge-b-recovery";
+        name = "odp-edge-b-recovery";
+        images = ''
+          opendeskphone-image edge-b recovery-image $out/odp-edge-b-recovery.elf \
+            --version ${version} --out $out/edge-b-recovery.uimage
+        '';
+        tests = null;
+      };
       # The Yealink T5x series' loader, one build for every model.
       # t5x-boot0.img, with the guard in front, is for the partition `uboot`.
       # No ROM has the loader.
@@ -132,6 +146,8 @@ let
       (root + "/crates/odp-t5x-boot")
       # Stock's form of UBIFS, for t5x-boot0.
       (root + "/crates/opendeskphone-yealink-image")
+      # The format of OTA packages, for slot-install.
+      (root + "/proto/opendeskphone/ota")
       (root + "/open-dpma/crates/dpma-bytes")
       (root + "/open-dpma/crates/dpma-proto")
     ];

@@ -68,6 +68,8 @@
 #                          odp-edge-b-migrate
 #   recovery-<model>       the recovery uImage, for the `recovery` partition
 #                          or an XMODEM boot
+#   recovery-edge-b        the recovery program that boot0-edge-b starts
+#                          (boot/edge-b-recovery)
 #   loader-edge-b          an OTA package of boot0-edge-b alone, for every
 #                          model
 #

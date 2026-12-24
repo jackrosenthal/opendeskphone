@@ -88,6 +88,7 @@ jobs:
           - name: boot0-edge-b
             artifact: boot0-edge-b
             files: result/edge-b-boot0.bin
+          - name: recovery-edge-b
 
           - name: kernel-t5x
           # The entry stub, with its host tests.

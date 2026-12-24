@@ -420,8 +420,7 @@ pub(crate) fn commit(
         u8::from(other_model)
     );
     let full = |_| UpdateError::Layout("the boot state is full".into());
-    env.set(STOCK, value.as_bytes()).map_err(full)?;
-    policy::request_recovery(&mut env).map_err(full)?;
+    policy::request_return(&mut env, value.as_bytes()).map_err(full)?;
     state.save(&env)?;
     log::info!(
         "firmware update: recovery returns the phone to stock at the next restart, from slot {}",

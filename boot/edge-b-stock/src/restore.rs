@@ -6,8 +6,8 @@
 //! | 1 | Check mtd0 (below).  Write H0 into a block 0 that reads erased, or erase block 0 and write H0 under a page 32 that reads programmed, each under the `flip` record; stop when block 0 never reads erased | Open Desk Phone boots; the `flip` repair finishes a cut write |
 //! | 2 | Write the file's U-Boot from the block after the front loader's, skipping bad blocks, then H0s's copy page, and read back | Open Desk Phone boots |
 //! | 3 | Add the one-shot and `odp_filled=1` to stock U-Boot's environment | Open Desk Phone boots |
-//! | 4 | Remove `odp_a` and `odp_b` | Recovery boots, and waits for an upload |
-//! | 5 | Write stock's UBI devices, and erase `fwvi` | Recovery boots, and waits for an upload |
+//! | 4 | Remove `odp_a` and `odp_b` | Recovery boots, and waits for a file |
+//! | 5 | Write stock's UBI devices, and erase `fwvi` | Recovery boots, and waits for a file |
 //! | 6 | Check mtd0 again, without step 1's writes | Recovery boots |
 //! | 7 | Set the `return` record; program H0s into page 32, and again, up to 2 passes, until the page reads back; else replace the record with `flip 0`, erase block 0, write H0, clear the record, and stop | By what page 32 reads as; the repair at the next Open Desk Phone start finishes the step |
 //! | 8 | Clear the record | Stock boots |
