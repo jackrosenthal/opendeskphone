@@ -3968,6 +3968,7 @@ dependencies = [
  "md-5",
  "odp-atomic64",
  "odp-edge-b-boot",
+ "odp-t5x-boot",
  "odp-vvx-boot",
  "opendeskphone-apps",
  "opendeskphone-bt",

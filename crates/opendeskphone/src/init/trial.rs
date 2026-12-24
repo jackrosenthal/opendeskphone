@@ -147,8 +147,12 @@ pub fn count_boot(own_dir: &Path) -> Option<TrialRecord> {
 /// The D80 has one installed firmware and no banks: its root file system
 /// partition ([`super::nvdata::D80_ROOT`]) counts as the installed one.  On
 /// an Edge B or a VVX, the slot the loader booted counts, unless `odp_args`
-/// named another root.
+/// named another root.  On a T5x, the early stage mounts the root of the
+/// bank that U-Boot started, whatever `root=` says.
 pub fn root_is_a_bank(cmdline: &str, proc_mtd: &str) -> bool {
+    if odp_t5x_boot::Bank::running(cmdline).is_some() {
+        return true;
+    }
     if let Some(running) = opendeskphone_update::slots::Running::from_cmdline(cmdline) {
         let root = cmdline
             .split_ascii_whitespace()
@@ -226,6 +230,8 @@ mod tests {
         ));
         assert!(!root_is_a_bank("panic=10 odp.boot=recovery", edge_b));
         assert!(!root_is_a_bank("panic=10 odp.boot=xmodem", edge_b));
+        // The T5x: U-Boot's arguments.
+        assert!(root_is_a_bank("ubi.mtd=17 root=ubi0:rootfs ro", ""));
     }
 
     /// The display is covered while a trial is pending.  The cover must

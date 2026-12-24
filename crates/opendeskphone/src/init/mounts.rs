@@ -120,11 +120,14 @@ pub fn mount_early() {
 /// Unmount what holds persistent data, before the reboot system call.
 pub fn unmount_for_shutdown() {
     sys::sync();
-    if let Err(e) = sys::umount(crate::paths::NVDATA, 0)
-        && !matches!(e.raw_os_error(), Some(libc::EINVAL) | Some(libc::ENOENT))
-    {
-        warn!("umount {}: {e}; trying lazy", crate::paths::NVDATA);
-        let _ = sys::umount(crate::paths::NVDATA, libc::MNT_DETACH);
+    // `/config` is under nvdata on a T5x, and absent elsewhere.
+    for dir in [crate::paths::NVDATA, "/config"] {
+        if let Err(e) = sys::umount(dir, 0)
+            && !matches!(e.raw_os_error(), Some(libc::EINVAL) | Some(libc::ENOENT))
+        {
+            warn!("umount {dir}: {e}; trying lazy");
+            let _ = sys::umount(dir, libc::MNT_DETACH);
+        }
     }
     sys::sync();
 }

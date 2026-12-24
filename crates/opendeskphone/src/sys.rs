@@ -59,6 +59,14 @@ pub fn mount(
     Ok(())
 }
 
+/// `swapon(2)`.
+pub fn swapon(device: &str) -> io::Result<()> {
+    let device = cstring(device)?;
+    // SAFETY: the path is a valid NUL-terminated string.
+    check(unsafe { libc::swapon(device.as_ptr(), 0) } as libc::c_long)?;
+    Ok(())
+}
+
 /// `umount2(2)`.
 pub fn umount(target: &str, flags: libc::c_int) -> io::Result<()> {
     let target = cstring(target)?;

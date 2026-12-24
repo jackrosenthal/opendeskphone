@@ -48,6 +48,7 @@ opendeskphone-net = { path = "../opendeskphone-net" }
 opendeskphone-update = { path = "../opendeskphone-update" }
 odp-edge-b-boot = { path = "../../boot/edge-b-boot" }
 odp-vvx-boot = { path = "../../boot/vvx-boot" }
+odp-t5x-boot = { path = "../odp-t5x-boot" }
 opendeskphone-ctrl = { path = "../opendeskphone-ctrl" }
 eff = { path = "../eff" }
 opendeskphone-sip = { path = "../opendeskphone-sip", features = ["config"] }

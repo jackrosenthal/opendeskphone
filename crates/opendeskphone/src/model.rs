@@ -4,6 +4,7 @@ use std::fmt;
 use std::str::FromStr;
 
 use odp_edge_b_boot::layout::{FACTORY, MFD_MODEL, MFD_MODEL_LEN};
+use odp_t5x_boot::UserEnv;
 use odp_vvx_boot::layout as vvx;
 use opendeskphone_net::MacAddr;
 use opendeskphone_update::UpdateError;
@@ -301,6 +302,51 @@ pub fn vvx_mac() -> Result<MacAddr, UpdateError> {
     ))
 }
 
+/// The running T5x's [`factory_settings`].
+///
+/// [`factory_settings`]: opendeskphone_update::t5x::factory_settings
+fn t5x_env() -> Result<UserEnv, UpdateError> {
+    let mut mtd = opendeskphone_hal::phone::PhoneMtd::open()?;
+    opendeskphone_update::t5x::factory_settings(&mut mtd)
+}
+
+/// The running T5x's Ethernet address.
+pub fn t5x_mac() -> Result<MacAddr, UpdateError> {
+    let env = t5x_env()?;
+    let address = env.get("ethaddr").and_then(MacAddr::parse);
+    address.ok_or_else(|| UpdateError::Layout("env has no Ethernet address".into()))
+}
+
+/// The running T5x's Bluetooth address.
+pub fn t5x_bluetooth_address() -> Result<MacAddr, UpdateError> {
+    let env = t5x_env()?;
+    bluetooth_address(|name| env.get(name))
+        .ok_or_else(|| UpdateError::Layout("env has no Bluetooth address".into()))
+}
+
+/// `eth1addr`, or the address after the Ethernet address where the factory
+/// left a placeholder that phones share.
+fn bluetooth_address<'a>(env: impl Fn(&str) -> Option<&'a str>) -> Option<MacAddr> {
+    const PLACEHOLDERS: [MacAddr; 2] = [
+        MacAddr([0x00, 0x15, 0x65, 0, 0, 0]),
+        MacAddr([0x00, 0x15, 0x65, 0, 0, 1]),
+    ];
+    let address = |name| env(name).and_then(MacAddr::parse);
+    address("eth1addr")
+        .filter(|a| !PLACEHOLDERS.contains(a))
+        .or_else(|| address("ethaddr").map(next_address))
+}
+
+fn next_address(MacAddr(mut bytes): MacAddr) -> MacAddr {
+    for byte in bytes.iter_mut().rev() {
+        *byte = byte.wrapping_add(1);
+        if *byte != 0 {
+            break;
+        }
+    }
+    MacAddr(bytes)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -310,6 +356,20 @@ mod tests {
         let c = "console=ttyAMA0,115200n8 vmalloc=256m  digium_board=D60 digium_boot_rev=3 root=/dev/mtdblock7";
         assert_eq!(model_from_cmdline(c), Some(Model::D60));
         assert_eq!(model_from_cmdline("root=/dev/mtdblock7"), None);
+    }
+
+    #[test]
+    fn t5x_bluetooth_address_sources() {
+        let address = |eth1addr| {
+            let env = |name: &str| match name {
+                "ethaddr" => Some("00:11:22:33:ff:ff"),
+                _ => eth1addr,
+            };
+            bluetooth_address(env).unwrap().to_string()
+        };
+        assert_eq!(address(Some("00:11:22:33:44:55")), "00:11:22:33:44:55");
+        assert_eq!(address(Some("00:15:65:00:00:01")), "00:11:22:34:00:00");
+        assert_eq!(address(None), "00:11:22:34:00:00");
     }
 
     #[test]

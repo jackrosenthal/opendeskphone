@@ -6,11 +6,12 @@
 //! room, and has its sound, Bluetooth, and Wi-Fi drivers as modules all the same;
 //! its image carries `modules.dep`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::File;
 use std::io;
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use log::{debug, info, warn};
 
@@ -43,7 +44,8 @@ pub fn boot_list(family: Family) -> Vec<String> {
     // modules is theirs.  The Edge B's kernel has every driver built in.
     let rest = match family {
         Family::Touch => TOUCH,
-        Family::EdgeB | Family::T5x => &[],
+        Family::EdgeB => &[],
+        Family::T5x => T5X,
         Family::Old | Family::New | Family::Vvx => ALL_MODELS,
     };
     list.extend(rest.iter().map(|s| s.to_string()));
@@ -92,6 +94,45 @@ const VVX_BLUETOOTH: &[&str] = &[
     "snd-soc-bcmring-pcm",
 ];
 
+/// The T5x: compressed swap ([`super::zram`]), and USB audio.  As for
+/// [`TOUCH`], `modules.dep` names the rest.
+const T5X: &[&str] = &["zram", "snd-usb-audio"];
+
+/// The drivers of Yealink's USB dongles: the WF50, the two versions of the
+/// WF40, and the BT40 to BT42.  A model with a built-in radio loads none of
+/// them, so that `wlan0` and `hci0` are always the built-in radio's.
+const T5X_DONGLES: &[&str] = &["ath10k_usb", "mt7601u", "rtw88_8821cu", "rfcomm", "btusb"];
+
+/// The touch screen of the T57 and T57W.
+const T5X_TOUCH: &[&str] = &["goodix_ts"];
+
+/// The T5x's Bluetooth on UART4.  [`T5X_BLUETOOTH_SELECT`] enables the
+/// chip's node in the device tree.
+const T5X_BLUETOOTH: &[&str] = &["rfcomm", "hci_uart", T5X_BLUETOOTH_SELECT];
+
+/// Selects the Bluetooth chip by the SDIO card, and takes the address for a
+/// chip that has none as the parameter `bdaddr`.
+const T5X_BLUETOOTH_SELECT: &str = "yealink-t5x-bluetooth";
+
+/// The T5x's SDIO controller and the radio's power sequence, which no
+/// `modules.dep` names.  The radio's driver follows from [`SDIO_DRIVERS`].
+const T5X_SDIO: &[&str] = &["pwrseq_simple", "dw_mmc-rockchip"];
+
+/// The Wi-Fi drivers by SDIO vendor and device: units of one T5x model have
+/// different chips.  For `brcmfmac-cyw`, see [`TOUCH_WIFI`].
+const SDIO_DRIVERS: &[((u16, u16), &str)] = &[
+    ((0x0271, 0x0701), "ath10k_sdio"),
+    ((0x02d0, 0xa804), "brcmfmac-cyw"),
+    ((0x024c, 0x8733), "rtw88_8821cs"),
+    ((0x024c, 0xb821), "rtw88_8821cs"),
+    ((0x024c, 0xc80c), "rtw88_8821cs"),
+    ((0x024c, 0xc821), "rtw88_8821cs"),
+];
+
+/// How long an SDIO card may take to appear after its controller's driver
+/// loads.
+const SDIO_WAIT: Duration = Duration::from_secs(3);
+
 /// Old family only, first, so the SPI display comes up early.
 const OLD_FAMILY_DISPLAY: &[&str] = &["spi-pl022", "lcd", "drm_shmem_helper", "digium-gray-lcd"];
 
@@ -115,12 +156,17 @@ const ALL_MODELS: &[&str] = &[
     "tun",
 ];
 
-/// Where the image keeps each family's DSP firmware.
+/// The wireless files of a T5x that its installer copied from stock.  The
+/// kernel takes a file that is missing here from `/lib/firmware`.
+const T5X_SAVED_FIRMWARE: &str = "/config/opendeskphone/firmware";
+
+/// Where each family's firmware files are.
 pub fn firmware_dir(family: Family) -> &'static str {
     match family {
         Family::Old => "/lib/firmware/old-family",
         Family::New => "/lib/firmware/new-family",
-        Family::Touch | Family::EdgeB | Family::Vvx | Family::T5x => "/lib/firmware",
+        Family::Touch | Family::EdgeB | Family::Vvx => "/lib/firmware",
+        Family::T5x => T5X_SAVED_FIRMWARE,
     }
 }
 
@@ -289,7 +335,8 @@ pub fn modprobe(index: &Index, name: &str, params: &str) -> io::Result<Vec<Strin
 
 /// Modules one model needs beyond its family's list: Bluetooth on the D65,
 /// Bluetooth and Wi-Fi on the D80, the USB ports' drivers on the VVX 250,
-/// 350, 401, 411, 450, 500, and 600, and Bluetooth on the VVX 600.
+/// 350, 401, 411, 450, 500, and 600, Bluetooth on the VVX 600, and on the
+/// T5x the touch screen, Bluetooth, and the SDIO controller.
 pub fn model_list(model: Model) -> Vec<String> {
     match model {
         Model::D65 => opendeskphone_bt::KERNEL_MODULES
@@ -312,6 +359,19 @@ pub fn model_list(model: Model) -> Vec<String> {
         | Model::Vvx411
         | Model::Vvx450
         | Model::Vvx500 => VVX_USB.iter().map(|s| s.to_string()).collect(),
+        _ if model.family() == Family::T5x => {
+            let has = opendeskphone_state::Model::from(model);
+            [
+                (has.touchscreen(), T5X_TOUCH),
+                (has.bluetooth(), T5X_BLUETOOTH),
+                (has.bluetooth(), T5X_SDIO),
+                (has.bluetooth_dongle(), T5X_DONGLES),
+            ]
+            .into_iter()
+            .filter(|(has, _)| *has)
+            .flat_map(|(_, list)| list.iter().map(|s| s.to_string()))
+            .collect()
+        }
         _ => Vec::new(),
     }
 }
@@ -335,12 +395,75 @@ pub fn load_boot_modules(model: Model) {
             }
             continue;
         }
-        match modprobe(&index, &name, "") {
-            Ok(loaded) if loaded.is_empty() => {}
-            Ok(loaded) => info!("loaded {}", loaded.join(", ")),
-            Err(e) => warn!("module {name}: {e}"),
+        let params = match name.as_str() {
+            T5X_BLUETOOTH_SELECT => t5x_bluetooth_params(),
+            _ => String::new(),
+        };
+        load(&index, &name, &params);
+    }
+    if family == Family::T5x {
+        load_sdio_drivers(&index);
+    }
+}
+
+fn load(index: &Index, name: &str, params: &str) {
+    match modprobe(index, name, params) {
+        Ok(loaded) if loaded.is_empty() => {}
+        Ok(loaded) => info!("loaded {}", loaded.join(", ")),
+        Err(e) => warn!("module {name}: {e}"),
+    }
+}
+
+fn t5x_bluetooth_params() -> String {
+    match crate::model::t5x_bluetooth_address() {
+        Ok(address) => format!("bdaddr={address}"),
+        Err(e) => {
+            warn!("no Bluetooth address: {e}");
+            String::new()
         }
     }
+}
+
+/// Loads the drivers of the SDIO card, if there is a controller.
+fn load_sdio_drivers(index: &Index) {
+    let has_controller =
+        std::fs::read_dir("/sys/class/mmc_host").is_ok_and(|mut hosts| hosts.next().is_some());
+    if !has_controller {
+        return;
+    }
+    let devices = Path::new("/sys/bus/sdio/devices");
+    let end = Instant::now() + SDIO_WAIT;
+    let ids = loop {
+        let ids = sdio_ids(devices);
+        if !ids.is_empty() || Instant::now() >= end {
+            break ids;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    if ids.is_empty() {
+        warn!("no SDIO card");
+    }
+    for id in ids {
+        match SDIO_DRIVERS.iter().find(|(known, _)| *known == id) {
+            Some((_, name)) => load(index, name, ""),
+            None => warn!("SDIO card {:04x}:{:04x}: no known driver", id.0, id.1),
+        }
+    }
+}
+
+/// The vendors and devices of the SDIO functions under sysfs's `devices`.
+/// A card with several functions counts once.
+fn sdio_ids(devices: &Path) -> BTreeSet<(u16, u16)> {
+    let id = |path: PathBuf| {
+        let text = std::fs::read_to_string(path).ok()?;
+        u16::from_str_radix(text.trim().strip_prefix("0x")?, 16).ok()
+    };
+    std::fs::read_dir(devices)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|d| Some((id(d.path().join("vendor"))?, id(d.path().join("device"))?)))
+        .collect()
 }
 
 #[cfg(test)]
@@ -437,5 +560,21 @@ mod tests {
     #[test]
     fn the_d60_loads_no_bluetooth_modules() {
         assert!(model_list(Model::D60).is_empty());
+    }
+
+    #[test]
+    fn sdio_functions() {
+        let dir = tempfile::tempdir().unwrap();
+        for (function, device) in [("mmc0:0001:1", "0xa804\n"), ("mmc0:0001:2", "0xa804\n")] {
+            let d = dir.path().join(function);
+            std::fs::create_dir(&d).unwrap();
+            std::fs::write(d.join("vendor"), "0x02d0\n").unwrap();
+            std::fs::write(d.join("device"), device).unwrap();
+        }
+        assert_eq!(
+            sdio_ids(dir.path()).into_iter().collect::<Vec<_>>(),
+            [(0x02d0, 0xa804)]
+        );
+        assert!(sdio_ids(&dir.path().join("none")).is_empty());
     }
 }

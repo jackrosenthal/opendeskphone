@@ -403,8 +403,8 @@ fn sim_bssid(index: usize) -> String {
 
 /// The D40 thru D70 store their MAC address in nvdata's `etc/enet.cfg`,
 /// and their kernels assign a random one.  The VVX series stores the
-/// address in its hardware descriptor.  On other models, the kernel
-/// assigns the correct one.
+/// address in its hardware descriptor, and the T5x series in its boot
+/// loader's settings.  On other models, the kernel assigns the correct one.
 fn read_mac(ctx: &Context, config: Option<&SharedConfig>) -> Option<MacAddr> {
     let mac = match ctx.model.family() {
         Family::Old | Family::New => {
@@ -418,6 +418,11 @@ fn read_mac(ctx: &Context, config: Option<&SharedConfig>) -> Option<MacAddr> {
         _ if ctx.sim => None,
         Family::Vvx => {
             let mac = crate::model::vvx_mac();
+            mac.inspect_err(|e| warn!("net: {e}; keeping the kernel's MAC"))
+                .ok()
+        }
+        Family::T5x => {
+            let mac = crate::model::t5x_mac();
             mac.inspect_err(|e| warn!("net: {e}; keeping the kernel's MAC"))
                 .ok()
         }
@@ -450,11 +455,22 @@ fn enet_cfg_mac(ctx: &Context, config: Option<&SharedConfig>) -> Option<MacAddr>
         .and_then(|text| opendeskphone_net::parse_enet_cfg_mac(&text))
 }
 
+fn interface_exists(name: &str) -> bool {
+    std::path::Path::new("/sys/class/net").join(name).exists()
+}
+
 /// The plainest configuration: standalone `lan`, DHCP, no VLAN, PC jack down.
 fn plain_config(ctx: &Context, mac: Option<MacAddr>) -> NetConfig {
     let mut cfg = NetConfig::new(ctx.model.name(), &crate::stock_version(), mac);
     cfg.pc_port = PcPort::Disabled;
     cfg.set_edge_b_ports(ctx.model.into());
+    // The T5x has one of several switches.  Without a driver for the one
+    // fitted, both jacks are on the controller's interface.
+    if ctx.model.family() == Family::T5x && !ctx.sim && !interface_exists("lan") {
+        cfg.ifaces.conduit = None;
+        cfg.ifaces.pc = None;
+        cfg.ifaces.lan = "eth0".into();
+    }
     // Development and emulator use: `dphone.lan=<interface>` on the kernel
     // command line names a plain Ethernet interface to use in place of the
     // switch (no conduit, no PC jack).

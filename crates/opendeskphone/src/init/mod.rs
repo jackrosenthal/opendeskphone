@@ -29,8 +29,8 @@
 //!   [`MAX_BACKOFF_SECS`].  After [`SAFE_MODE_AFTER_CRASHES`] failures in a
 //!   row the main role is started in safe mode, except during a trial boot:
 //!   there the full main role is tried until
-//!   [`trial::MAX_TRIAL_CRASHES`] failures roll the phone back.  On an Edge B
-//!   or a VVX they restart the phone instead, and the loader counts the boot.
+//!   [`trial::MAX_TRIAL_CRASHES`] failures roll the phone back.  On an Edge B,
+//!   a VVX, or a T5x they restart the phone instead, which uses up a boot.
 //! - No beat from any main-role instance for [`UNHEALTHY_REBOOT_SECS`]: clean
 //!   reboot, since a restart did not help.  Suppressed while
 //!   `/run/opendeskphone/no-reboot` exists, so a serial-console user can keep
@@ -59,6 +59,7 @@ pub mod mounts;
 pub mod nvdata;
 pub mod trial;
 pub mod watchdog;
+pub mod zram;
 
 use std::ffi::CString;
 use std::fs::File;
@@ -88,6 +89,10 @@ struct Environment {
     /// pending trial already
     #[arg(long, env = "DPHONE_EARLY", value_parser = clap::builder::BoolishValueParser::new())]
     early: bool,
+    /// Set by the T5x's early-boot stage: this boot is the one of a trial,
+    /// and any restart returns to the previous bank
+    #[arg(long, env = "DPHONE_TRIAL", value_parser = clap::builder::BoolishValueParser::new())]
+    trial: bool,
 }
 
 impl Environment {
@@ -105,7 +110,8 @@ impl Environment {
 enum Trial {
     /// The trial record in nvdata, on the D40 thru D70.
     Record(TrialRecord),
-    /// A kernel slot on trial (Edge B, VVX), whose boots the loader counts.
+    /// A kernel slot on trial (Edge B, VVX), whose boots the loader counts,
+    /// or a bank on trial (T5x), which gets one boot.
     Loader,
 }
 
@@ -240,6 +246,7 @@ pub fn run(hooks: Hooks) -> ! {
     sup.wd.feed();
     if let Some(m) = detected {
         modules::load_boot_modules(m);
+        zram::enable();
     }
     sup.wd.feed();
     sup.run()
@@ -366,8 +373,13 @@ impl Supervisor {
             // boots are used up.
             let cmdline = std::fs::read_to_string("/proc/cmdline").unwrap_or_default();
             let running = slots::running(m.into(), &cmdline);
+            let trial = match running.map(|r| r.boot) {
+                Some(Boot::Trial(slot)) => Some(slot),
+                Some(Boot::Bank(slot)) if Environment::read().trial => Some(slot),
+                _ => None,
+            };
             if !self.from_ram
-                && let Some(Boot::Trial(slot)) = running.map(|r| r.boot)
+                && let Some(slot) = trial
             {
                 info!("trial boot of slot {}", slot.name());
                 self.trial = Some(Trial::Loader);
@@ -423,13 +435,13 @@ impl Supervisor {
 
     /// Ask the updater to restore the previous bank, then reboot.  When the
     /// hook is missing or fails, the trial is abandoned so the phone does not
-    /// loop here, and the current bank keeps running.  An Edge B or a VVX
-    /// reboots, and its loader counts the boot.
+    /// loop here, and the current bank keeps running.  An Edge B, a VVX, or
+    /// a T5x reboots, which uses up a boot of the trial.
     fn roll_back(&mut self, why: &str) {
         let record = match self.trial.take() {
             None => return,
             Some(Trial::Loader) => {
-                error!("{why}: restarting for the loader to count the boot");
+                error!("{why}: restarting, which uses up a boot of the trial");
                 self.shutdown(Shutdown::Reboot, Some(&format!("init: {why}")));
             }
             Some(Trial::Record(record)) => record,
@@ -690,7 +702,7 @@ impl Supervisor {
 
     fn note_healthy(&mut self) {
         self.crashes = 0;
-        // The main role ends a loader's trial in the boot state.
+        // The main role ends a loader's or a T5x bank's trial.
         if let Some(Trial::Record(_)) = self.trial.take() {
             match trial::clear(&self.paths.own_dir()) {
                 Ok(()) => info!("trial boot confirmed"),

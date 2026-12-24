@@ -52,7 +52,8 @@ pub const UBI_NVDATA: &str = "ubi0:data";
 
 /// Mount nvdata read-write at `/nvdata`: the flash partition of that name,
 /// for the touch family (the D80) [`D80_NVDATA`], and for the Edge B and
-/// the VVX [`UBI_NVDATA`].
+/// the VVX [`UBI_NVDATA`].  On a T5x, only the early-boot stage mounts
+/// nvdata.
 pub fn mount(family: Option<Family>) -> NvdataState {
     let flags = libc::MS_NOATIME | libc::MS_NOSUID | libc::MS_NODEV;
     // The early-boot stage mounts nvdata to read the trial record and hands
@@ -64,6 +65,10 @@ pub fn mount(family: Option<Family>) -> NvdataState {
         sys::mount(D80_NVDATA, NVDATA, "ext4", flags, "").map(|()| D80_NVDATA.to_string())
     } else if matches!(family, Some(Family::EdgeB | Family::Vvx)) {
         sys::mount(UBI_NVDATA, NVDATA, "ubifs", flags, "").map(|()| UBI_NVDATA.to_string())
+    } else if family == Some(Family::T5x) {
+        Err(io::Error::other(
+            "the early-boot stage did not mount nvdata",
+        ))
     } else {
         try_mount(flags)
     };
@@ -122,12 +127,12 @@ pub fn run_pending_factory_reset(root: &std::path::Path) -> bool {
     }
 }
 
-/// Whether `/proc/mounts` text shows a JFFS2 volume on the nvdata mount
-/// point.
+/// Whether `/proc/mounts` text shows a flash file system on the nvdata
+/// mount point.
 fn is_mounted(proc_mounts: &str) -> bool {
     proc_mounts.lines().any(|line| {
         let mut f = line.split_ascii_whitespace();
-        f.nth(1) == Some(NVDATA) && f.next() == Some("jffs2")
+        f.nth(1) == Some(NVDATA) && matches!(f.next(), Some("jffs2" | "ubifs"))
     })
 }
 
@@ -159,6 +164,9 @@ mod tests {
     fn sees_nvdata_handed_over_mounted() {
         assert!(is_mounted(
             "/dev/root / jffs2 ro,relatime 0 0\nmtd:nvdata /nvdata jffs2 rw,nosuid,nodev,noatime 0 0\n"
+        ));
+        assert!(is_mounted(
+            "ubi1:config /config ubifs rw,noatime 0 0\nubi1:config /nvdata ubifs rw,noatime 0 0\n"
         ));
         assert!(!is_mounted(
             "/dev/root / jffs2 ro,relatime 0 0\nproc /proc proc rw 0 0\n"
