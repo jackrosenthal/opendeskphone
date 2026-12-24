@@ -14,6 +14,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use log::{error, info, warn};
+use opendeskphone_state::StorageFault;
 use tokio::sync::watch;
 
 use crate::diag::Registry;
@@ -63,6 +64,10 @@ pub struct Options {
     /// it could not mount nvdata)
     #[arg(long, value_name = "REASON")]
     pub recovery: Option<String>,
+    /// Run normally with settings that do not last, for this reason (the
+    /// init role passes it)
+    #[arg(long, value_name = "FAULT", value_parser = storage_fault)]
+    pub storage_fault: Option<StorageFault>,
     /// The descriptor of the pipe to beat to the init role on (the init
     /// role passes it)
     #[arg(long, value_name = "FD")]
@@ -108,6 +113,11 @@ pub enum Exit {
     Running,
     /// Leave with this status; the init role restarts us.
     Code(i32),
+}
+
+/// Parses [`StorageFault::name`], for clap.
+pub fn storage_fault(name: &str) -> Result<StorageFault, String> {
+    StorageFault::from_name(name).ok_or_else(|| format!("unknown storage fault {name:?}"))
 }
 
 /// Shared handles every subsystem gets.
@@ -315,6 +325,14 @@ async fn run_async(opts: Options) -> i32 {
         exit_tx: Arc::new(exit_tx),
         supervised: beat_fd.is_some(),
     };
+    if let Some(fault) = opts.storage_fault {
+        warn!(
+            "the settings storage is {}: settings last until the next restart",
+            fault.name()
+        );
+        ctx.store
+            .update::<opendeskphone_state::System, _>(|s| s.storage_fault = Some(fault));
+    }
     info!(
         "{} {} main role starting: model {}{}{}",
         crate::PRODUCT,

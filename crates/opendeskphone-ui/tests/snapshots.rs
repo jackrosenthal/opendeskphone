@@ -655,6 +655,16 @@ fn all_screens(model: Model) {
     assert!(matches!(p.wait(), Ok(Reply::Id(_))));
     r.tap(Key::Select);
     assert!(r.store.get::<opendeskphone_state::Ui>().notices.is_empty());
+    r.store
+        .update::<System, _>(|s| s.storage_fault = Some(StorageFault::Encrypted));
+    r.shot("36-storage-fault");
+    r.tap(Key::Select);
+    r.show("settings");
+    r.tap(Key::Digit(5));
+    r.tap(Key::Digit(if r.model.touchscreen() { 5 } else { 4 }));
+    r.shot("37-format-confirm");
+    r.store.update::<System, _>(|s| s.storage_fault = None);
+    r.show("idle");
     r.store.update::<Update, _>(|u| {
         u.phase = UpdatePhase::WritingRootfs { percent: 42 };
         u.incoming_version = "3_0_1".into();

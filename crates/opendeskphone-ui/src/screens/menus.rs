@@ -2339,10 +2339,14 @@ fn reset_menu() -> Box<dyn Screen> {
             }))
         }));
         let factory_reset = Item::new(tr::FACTORY_RESET, |cx| {
+            let (question, sentence) = match cx.st.system.storage_fault {
+                None => (tr::FACTORY_RESET_Q, tr::FACTORY_RESET_SENTENCE),
+                Some(_) => (tr::FORMAT_Q, tr::FORMAT_SENTENCE),
+            };
             let a = Ask {
-                question: tr::FACTORY_RESET_Q.into(),
+                question: question.into(),
                 title: tr::FACTORY_RESET,
-                sentence: tr::FACTORY_RESET_SENTENCE.into(),
+                sentence: sentence.into(),
                 action: tr::ERASE_AND_RESTART,
                 destructive: true,
             };

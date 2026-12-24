@@ -12,6 +12,8 @@ use std::io;
 
 use log::{error, info, warn};
 
+use opendeskphone_state::StorageFault;
+
 use crate::model::Family;
 use crate::paths::NVDATA;
 use crate::sys;
@@ -44,6 +46,9 @@ pub enum NvdataState {
     /// role can run its recovery screen and web page; nothing persists.
     /// Unlike stock, the partition is NOT erased.
     Recovery,
+    /// As `Recovery`, but the main role runs normally: a T5x must be able to
+    /// confirm its trial, or the phone would return to stock.
+    Volatile(StorageFault),
 }
 
 /// The Edge B's and the VVX's nvdata: the UBIFS volume `data` of the one
@@ -53,8 +58,8 @@ pub const UBI_NVDATA: &str = "ubi0:data";
 /// Mount nvdata read-write at `/nvdata`: the flash partition of that name,
 /// for the touch family (the D80) [`D80_NVDATA`], and for the Edge B and
 /// the VVX [`UBI_NVDATA`].  On a T5x, only the early-boot stage mounts
-/// nvdata.
-pub fn mount(family: Option<Family>) -> NvdataState {
+/// nvdata, and `fault` is what that stage found.
+pub fn mount(family: Option<Family>, fault: Option<StorageFault>) -> NvdataState {
     let flags = libc::MS_NOATIME | libc::MS_NOSUID | libc::MS_NODEV;
     // The early-boot stage mounts nvdata to read the trial record and hands
     // it over mounted (with the same flags), which saves a second scan.
@@ -81,11 +86,15 @@ pub fn mount(family: Option<Family>) -> NvdataState {
             NvdataState::Mounted
         }
         Err(e) => {
-            error!("nvdata mount failed: {e}; entering recovery (partition left untouched)");
+            error!("nvdata mount failed: {e} (partition left untouched)");
             if let Err(e) = sys::mount("tmpfs", NVDATA, "tmpfs", flags, "mode=0755,size=4m") {
-                error!("recovery tmpfs on {NVDATA}: {e}");
+                error!("tmpfs on {NVDATA}: {e}");
             }
             let _ = std::fs::create_dir_all(format!("{NVDATA}/open"));
+            if family == Some(Family::T5x) {
+                return NvdataState::Volatile(fault.unwrap_or(StorageFault::Damaged));
+            }
+            warn!("entering recovery");
             let _ = std::fs::write(format!("{}/recovery", crate::paths::RUN_DIR), b"nvdata\n");
             NvdataState::Recovery
         }

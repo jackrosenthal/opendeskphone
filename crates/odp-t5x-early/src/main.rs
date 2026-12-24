@@ -10,6 +10,8 @@
 //!
 //! - `DPHONE_EARLY=1`: always.
 //! - `DPHONE_TRIAL=1`: on the one boot of a trial, which any restart ends.
+//! - `DPHONE_STORAGE_FAULT`: without `/nvdata`, why: `damaged`, `encrypted`,
+//!   or `full`.
 
 use std::fs::{DirBuilder, File, OpenOptions};
 use std::io;
@@ -106,11 +108,22 @@ fn start(watchdog: &mut PhoneWatchdog) -> Result<std::convert::Infallible> {
     env.step(running);
     let _ = watchdog.feed();
 
+    let mut fault = None;
     let config = mount_config(&mut mtd)
-        .inspect_err(|e| say!("{e}; starting without /config, and settings will not last"))
+        .inspect_err(|e| {
+            let why = config_fault(&mut mtd);
+            say!("{e}; starting without /config ({why}), and settings will not last");
+            fault = Some(why);
+        })
         .is_ok();
     // Fails when `config` is full, which must not keep the backup unused.
-    let nvdata = config && make_nvdata().inspect_err(|e| say!("{e}")).is_ok();
+    if config && let Err(e) = make_nvdata() {
+        say!("{NVDATA}: {e}; settings will not last");
+        fault = Some(match e.kind() {
+            io::ErrorKind::StorageFull => "full",
+            _ => "damaged",
+        });
+    }
     if config {
         env.back_up_or_restore(Path::new(DATA), running);
     }
@@ -137,7 +150,9 @@ fn start(watchdog: &mut PhoneWatchdog) -> Result<std::convert::Infallible> {
 
     mount_root(&mut mtd, running)?;
     let _ = watchdog.feed();
-    if nvdata && let Err(e) = mount_bind(NVDATA, "/root/nvdata") {
+    if fault.is_none()
+        && let Err(e) = mount_bind(NVDATA, "/root/nvdata")
+    {
         say!("/nvdata: {e}");
     }
     if config && let Err(e) = mount_move("/config", "/root/config") {
@@ -151,6 +166,9 @@ fn start(watchdog: &mut PhoneWatchdog) -> Result<std::convert::Infallible> {
     init.env("DPHONE_EARLY", "1");
     if trial {
         init.env("DPHONE_TRIAL", "1");
+    }
+    if let Some(fault) = fault {
+        init.env("DPHONE_STORAGE_FAULT", fault);
     }
     let error = match &mut attempts {
         Some(attempts) => attempts.succeed(|| init.exec()),
@@ -167,12 +185,22 @@ fn mount_config(mtd: &mut PhoneMtd) -> Result<()> {
     mount("ubi1:config", "/config", "ubifs", flags, c"compr=lzo").context("ubi1:config")
 }
 
-fn make_nvdata() -> Result<()> {
-    DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(NVDATA)
-        .context(NVDATA)
+/// Why `config` does not mount.
+fn config_fault(mtd: &mut PhoneMtd) -> &'static str {
+    // The superblock of the UBIFS that stock from 96.86.0.5 on makes.
+    const ENCRYPTED: [u8; 4] = [0x38, 0x26, 0x90, 0x05];
+    let mut magic = [0; 4];
+    match mtd
+        .ubi_volume_on("cfg", "config")
+        .and_then(|mut volume| volume.read(0, &mut magic))
+    {
+        Ok(_) if magic == ENCRYPTED => "encrypted",
+        _ => "damaged",
+    }
+}
+
+fn make_nvdata() -> io::Result<()> {
+    DirBuilder::new().recursive(true).mode(0o700).create(NVDATA)
 }
 
 /// Mounts the root file system at `/root`.

@@ -6,7 +6,7 @@ import { AuthService } from "../gen/opendeskphone/v1/auth_pb";
 import { Capability } from "../gen/opendeskphone/v1/status_pb";
 import { SystemService } from "../gen/opendeskphone/v1/system_pb";
 import { device, type Device } from "../lib/device";
-import { modelName } from "../lib/labels";
+import { label, modelName, storageFaults } from "../lib/labels";
 import { setSession, useSession } from "../lib/session";
 import { StatusProvider, useStatus } from "../lib/status";
 import { client } from "../lib/transport";
@@ -217,6 +217,16 @@ function Shell() {
                   {status.configError}
                 </Alert>
               ))}
+            {!!sys?.storageFault && (
+              <Alert tone="amber" title="Settings will not be saved.">
+                {label(storageFaults, sys.storageFault)} Changes last until the next reboot. A
+                factory reset on the{" "}
+                <Link to="/system" className="underline">
+                  System
+                </Link>{" "}
+                page formats the storage.
+              </Alert>
+            )}
             {status?.restartNeeded && <Alert tone="blue" title="Reboot to apply changes." />}
             {sys?.simulated && <Alert tone="blue" title="Simulator." />}
           </div>

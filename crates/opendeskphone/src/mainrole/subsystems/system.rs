@@ -409,6 +409,23 @@ fn erase_nvdata(ctx: &Context, mtd: Option<&SharedMtd>) -> Result<(), CommandErr
     Ok(())
 }
 
+/// Formats a T5x's settings storage, which holds stock's settings as well.
+fn format_config(mtd: Option<&SharedMtd>) -> Result<(), CommandError> {
+    let failed = |e: String| CommandError::Failed(e);
+    let mtd = mtd.ok_or_else(|| failed("flash is not available".into()))?;
+    let mut mtd = mtd
+        .lock()
+        .map_err(|_| failed("flash lock poisoned".into()))?;
+    // Mounted when only the directory of nvdata could not be made.
+    match crate::sys::umount("/config", 0) {
+        Err(e) if e.raw_os_error() != Some(libc::EINVAL) => {
+            return Err(failed(format!("unmount /config: {e}")));
+        }
+        _ => {}
+    }
+    opendeskphone_update::t5x::format_config(mtd.as_mut()).map_err(|e| failed(e.to_string()))
+}
+
 async fn system_domain(ctx: Context, config: Option<SharedConfig>, mtd: Option<SharedMtd>) {
     let rx = ctx.store.handle(Domain::System);
     while let Some(envelope) = rx.next().await {
@@ -428,6 +445,32 @@ async fn system_domain(ctx: Context, config: Option<SharedConfig>, mtd: Option<S
                     Err(CommandError::Denied(
                         "this image leaves stock-owned nvdata files untouched".into(),
                     ))
+                } else if ctx
+                    .store
+                    .get::<opendeskphone_state::System>()
+                    .storage_fault
+                    .is_some()
+                {
+                    if matches!(
+                        ctx.store.get::<opendeskphone_state::Update>().trial,
+                        opendeskphone_state::TrialBoot::Pending { .. }
+                    ) {
+                        // The restart would return to the previous firmware.
+                        Err(CommandError::Denied(
+                            "the new firmware is still being checked; try again in a minute".into(),
+                        ))
+                    } else {
+                        let mtd = mtd.clone();
+                        match tokio::task::spawn_blocking(move || format_config(mtd.as_ref())).await
+                        {
+                            Ok(Ok(())) => {
+                                shutdown_soon(&ctx, "factory reset".to_string());
+                                Ok(Reply::Done)
+                            }
+                            Ok(Err(e)) => Err(e),
+                            Err(e) => Err(CommandError::Failed(e.to_string())),
+                        }
+                    }
                 } else {
                     // Stock's marker file: the init role performs the reset
                     // at the next boot, right after mounting nvdata

@@ -81,6 +81,13 @@ pub fn system(s: &st::System, uptime_secs: u64) -> pb::SystemInfo {
             st::Phase::ShuttingDown => pb::SystemPhase::ShuttingDown,
         }
         .into(),
+        storage_fault: match s.storage_fault {
+            None => pb::StorageFault::Unspecified,
+            Some(st::StorageFault::Damaged) => pb::StorageFault::Damaged,
+            Some(st::StorageFault::Encrypted) => pb::StorageFault::Encrypted,
+            Some(st::StorageFault::Full) => pb::StorageFault::Full,
+        }
+        .into(),
         mac: s.mac_string(),
         hostname: s.hostname.clone(),
         time_synced: s.time_synced,

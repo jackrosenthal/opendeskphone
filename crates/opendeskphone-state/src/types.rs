@@ -283,6 +283,33 @@ pub enum Phase {
     ShuttingDown,
 }
 
+/// Why the settings live in RAM, and end with the next restart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum StorageFault {
+    /// The settings storage does not mount.
+    Damaged,
+    /// Stock firmware encrypted the settings storage.
+    Encrypted,
+    /// The settings storage has no room for Open Desk Phone's directory.
+    Full,
+}
+
+impl StorageFault {
+    pub const ALL: [StorageFault; 3] = [Self::Damaged, Self::Encrypted, Self::Full];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Damaged => "damaged",
+            Self::Encrypted => "encrypted",
+            Self::Full => "full",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|f| f.name() == name)
+    }
+}
+
 /// Identity and whole-phone status.  Owner: the `dphone` main role.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct System {
@@ -303,6 +330,9 @@ pub struct System {
     pub boot_rev: Option<u32>,
     /// Usable RAM in KiB, from `/proc/meminfo`.
     pub mem_total_kib: u32,
+    /// Set while the phone runs normally with settings that do not last.  A
+    /// factory reset formats the settings storage then.
+    pub storage_fault: Option<StorageFault>,
 }
 
 impl System {
@@ -319,6 +349,7 @@ impl System {
             simulated: false,
             boot_rev: None,
             mem_total_kib: 0,
+            storage_fault: None,
         }
     }
 

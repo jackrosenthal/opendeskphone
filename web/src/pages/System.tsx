@@ -217,6 +217,11 @@ function Backup() {
           <ConfirmButton
             label="Factory Reset"
             title="Factory reset?"
+            message={
+              sys?.storageFault
+                ? "This formats the settings storage, which also erases the stock firmware's settings and certificates. No copy is kept for a return to stock."
+                : undefined
+            }
             confirmLabel="Factory Reset"
             requireText={model || "RESET"}
             onConfirm={() => reset.mutateAsync({ confirm: model })}

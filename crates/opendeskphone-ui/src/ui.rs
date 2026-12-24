@@ -1135,6 +1135,7 @@ pub struct Ui {
     quit: bool,
     last_failed_update: bool,
     last_adapter_failure: Option<ds::AdapterUpdateFailure>,
+    storage_fault_shown: bool,
     /// When the top screen next needs a tick or repaint (set at each draw).
     screen_deadline: Option<u64>,
     /// The apps' views for the idle screen (`hasIdle`), least recently
@@ -1241,6 +1242,7 @@ impl Ui {
             quit: false,
             last_failed_update: false,
             last_adapter_failure: None,
+            storage_fault_shown: false,
             screen_deadline: None,
             idle_views: Vec::new(),
             idle_view: None,
@@ -2467,6 +2469,26 @@ impl Ui {
             );
         }
         self.last_adapter_failure = adapter_failure;
+        let fault = self.store.read::<ds::System, _>(|s| {
+            s.storage_fault
+                .filter(|_| matches!(s.phase, Phase::Provisioning | Phase::Running))
+        });
+        if let Some(fault) = fault
+            && !self.storage_fault_shown
+        {
+            self.storage_fault_shown = true;
+            let text = match fault {
+                ds::StorageFault::Damaged => tr::STORAGE_DAMAGED,
+                ds::StorageFault::Encrypted => tr::STORAGE_ENCRYPTED,
+                ds::StorageFault::Full => tr::STORAGE_FULL,
+            };
+            self.notify(
+                ds::NoticeLevel::Warning,
+                tr::STORAGE_FAULT.into(),
+                text.into(),
+                0,
+            );
+        }
         let ringing = self
             .store
             .read::<ds::Calls, _>(|c| c.ringing().next().is_some());

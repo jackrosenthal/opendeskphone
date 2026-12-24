@@ -253,6 +253,15 @@ pub const FORGET_SERVER_SENTENCE: &str =
     "The phone forgets its server and the settings the server gave it, and its setup starts again.";
 pub const FACTORY_RESET_SENTENCE: &str =
     "Every setting on this phone is erased, and it restarts as it was new.";
+pub const STORAGE_FAULT: &str = "Settings will not be saved";
+pub const STORAGE_DAMAGED: &str =
+    "The settings storage is damaged. A factory reset formats the storage.";
+pub const STORAGE_ENCRYPTED: &str =
+    "Stock firmware encrypted the settings storage. A factory reset formats the storage.";
+pub const STORAGE_FULL: &str = "The settings storage is full. A factory reset formats the storage.";
+pub const FORMAT_Q: &str =
+    "Also erase stock's settings and certificates, keeping no copy, and restart?";
+pub const FORMAT_SENTENCE: &str = "The settings storage is formatted, which also erases the stock firmware's settings and certificates. No copy is kept for a return to stock.";
 pub const ERASE_AND_RESTART: &str = "Erase and restart";
 pub const ROLLBACK_TITLE: &str = "Roll back firmware";
 pub const ROLLBACK_SENTENCE: &str =

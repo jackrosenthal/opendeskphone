@@ -25,6 +25,17 @@ enum SystemPhase {
   SYSTEM_PHASE_SHUTTING_DOWN = 6;
 }
 
+// Why the settings live in RAM, and end with the next restart.
+enum StorageFault {
+  STORAGE_FAULT_UNSPECIFIED = 0;
+  // The settings storage does not mount.
+  STORAGE_FAULT_DAMAGED = 1;
+  // Stock firmware encrypted the settings storage.
+  STORAGE_FAULT_ENCRYPTED = 2;
+  // The settings storage is full.
+  STORAGE_FAULT_FULL = 3;
+}
+
 enum HealthState {
   HEALTH_STATE_UNSPECIFIED = 0;
   HEALTH_STATE_STOPPED = 1;
@@ -94,6 +105,10 @@ message SystemInfo {
   // The part of mem_total_kib that is free for use; zero when the firmware
   // does not report it.
   uint32 mem_available_kib = 22;
+  // Unspecified while the settings last.  Otherwise, FactoryReset formats
+  // the settings storage, which also erases the stock firmware's settings
+  // and certificates.
+  StorageFault storage_fault = 23;
 }
 
 // An FXS line of an analog telephone adapter.  Line `index` uses the

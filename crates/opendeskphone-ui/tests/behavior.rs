@@ -848,6 +848,20 @@ fn dialing_with_no_account_raises_a_notice() {
 }
 
 #[test]
+fn settings_that_do_not_last_raise_one_notice() {
+    let mut r = Rig::new(Model::D60);
+    r.store
+        .update::<System, _>(|s| s.storage_fault = Some(StorageFault::Damaged));
+    r.ui.pump();
+    let notices = |r: &Rig| r.store.get::<opendeskphone_state::Ui>().notices.len();
+    assert_eq!(notices(&r), 1);
+    r.tap(Key::Select);
+    r.store.update::<System, _>(|s| s.time_synced = true);
+    r.ui.pump();
+    assert_eq!(notices(&r), 0);
+}
+
+#[test]
 fn edge_b_line_keys_page() {
     let mut r = Rig::new(Model::B10);
     r.store.update::<Presence, _>(|p| {

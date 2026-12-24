@@ -17,7 +17,7 @@ import {
   WifiState,
 } from "../gen/opendeskphone/v1/network_pb";
 import { DiscoverySource, ProvisionPhase } from "../gen/opendeskphone/v1/provisioning_pb";
-import { Subsystem, SystemPhase } from "../gen/opendeskphone/v1/status_pb";
+import { StorageFault, Subsystem, SystemPhase } from "../gen/opendeskphone/v1/status_pb";
 
 type Names = Record<string | number, string>;
 
@@ -133,6 +133,12 @@ export const systemPhaseNames: Names = {
   [SystemPhase.RUNNING]: "Running",
   [SystemPhase.RECOVERY]: "Recovery",
   [SystemPhase.SHUTTING_DOWN]: "Shutting down",
+};
+
+export const storageFaults: Names = {
+  [StorageFault.DAMAGED]: "The settings storage is damaged.",
+  [StorageFault.ENCRYPTED]: "Stock firmware encrypted the settings storage.",
+  [StorageFault.FULL]: "The settings storage is full.",
 };
 
 export const netPhaseNames: Names = {

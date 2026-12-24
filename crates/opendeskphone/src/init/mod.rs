@@ -70,6 +70,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use log::{error, info, warn};
+use opendeskphone_state::StorageFault;
 use opendeskphone_update::slots::{self, Boot};
 
 use crate::model;
@@ -93,6 +94,9 @@ struct Environment {
     /// and any restart returns to the previous bank
     #[arg(long, env = "DPHONE_TRIAL", value_parser = clap::builder::BoolishValueParser::new())]
     trial: bool,
+    /// Set by the T5x's early-boot stage: why the settings do not last
+    #[arg(long, env = "DPHONE_STORAGE_FAULT", value_parser = crate::mainrole::storage_fault)]
+    storage_fault: Option<StorageFault>,
 }
 
 impl Environment {
@@ -205,7 +209,10 @@ pub fn run(hooks: Hooks) -> ! {
     }
     wd.feed();
 
-    let nv_state = nvdata::mount(detected.map(|m| m.family()));
+    let nv_state = nvdata::mount(
+        detected.map(|m| m.family()),
+        Environment::read().storage_fault,
+    );
     wd.feed();
     // A factory reset asked for before the last shutdown, first thing after
     // the mount as on stock.  Not on the stand-in tmpfs, and not in an image
@@ -232,6 +239,9 @@ pub fn run(hooks: Hooks) -> ! {
     );
     sup.model = detected;
     sup.recovery = nv_state == NvdataState::Recovery;
+    if let NvdataState::Volatile(fault) = nv_state {
+        sup.storage_fault = Some(fault);
+    }
     sup.from_ram = trial::started_from_ram();
     if sup.from_ram {
         info!(
@@ -304,6 +314,7 @@ struct Supervisor {
     real: bool,
     model: Option<model::Model>,
     recovery: bool,
+    storage_fault: Option<StorageFault>,
     /// Started from RAM, not booted from a bank: trial records are not
     /// ours to count or confirm.
     from_ram: bool,
@@ -339,6 +350,7 @@ impl Supervisor {
             real,
             model: None,
             recovery: false,
+            storage_fault: None,
             from_ram: false,
             max_uptime: std::fs::read_to_string("/proc/cmdline").ok().and_then(|c| {
                 c.split_ascii_whitespace().find_map(|w| {
@@ -772,6 +784,9 @@ impl Supervisor {
         cmd.args(["--heartbeat-fd", &HEARTBEAT_FD.to_string()]);
         if self.recovery {
             cmd.args(["--recovery", "nvdata"]);
+        }
+        if let Some(fault) = self.storage_fault {
+            cmd.args(["--storage-fault", fault.name()]);
         }
         if let Some(m) = self.model {
             cmd.args(["--model", m.name()]);
