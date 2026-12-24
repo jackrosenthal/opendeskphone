@@ -104,6 +104,12 @@ pub trait Mtd: Send {
     fn ubi_volume(&mut self, name: &str) -> Result<Box<dyn UbiVolume>> {
         Err(HalError::Unavailable(format!("no UBI volume named {name}")))
     }
+    /// Opens the volume `name` of the UBI device attached on the partition,
+    /// for volumes that several devices name alike.
+    fn ubi_volume_on(&mut self, partition: &str, name: &str) -> Result<Box<dyn UbiVolume>> {
+        let _ = name;
+        Err(HalError::Unavailable(format!("UBI on {partition}")))
+    }
     /// Attaches the partition named `partition` as a UBI device, which UBI
     /// formats when every block is erased.  Succeeds when a UBI device on
     /// the partition is attached already.
@@ -156,7 +162,22 @@ pub trait Mtd: Send {
         let _ = (volume, dir, options, version);
         Err(HalError::Unsupported("UBIFS"))
     }
-    /// Unmounts the UBIFS that [`Mtd::ubifs_mount`] mounted at `dir`.
+    /// [`Mtd::ubifs_mount`], from the UBI device attached on the partition.
+    /// With `read_only`, an empty volume is an error.
+    fn ubifs_mount_on(
+        &mut self,
+        partition: &str,
+        volume: &str,
+        dir: &Path,
+        options: &str,
+        read_only: bool,
+        version: Option<u32>,
+    ) -> Result<()> {
+        let _ = (partition, volume, dir, options, read_only, version);
+        Err(HalError::Unsupported("UBIFS"))
+    }
+    /// Unmounts the UBIFS that [`Mtd::ubifs_mount`] or
+    /// [`Mtd::ubifs_mount_on`] mounted at `dir`.
     fn ubifs_unmount(&mut self, dir: &Path) -> Result<()> {
         let _ = dir;
         Err(HalError::Unsupported("UBIFS"))

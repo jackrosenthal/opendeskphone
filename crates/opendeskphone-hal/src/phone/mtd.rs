@@ -123,23 +123,85 @@ pub(crate) fn parse_proc_mtd(text: &str) -> Vec<MtdInfo> {
         .collect()
 }
 
+/// Where the device nodes for MTD and UBI are.
+#[derive(Clone)]
+pub(crate) enum Dev {
+    /// `/dev`, which the system fills.
+    System,
+    /// This directory, which [`Dev::node`] fills.
+    Private(PathBuf),
+}
+
+impl Dev {
+    /// The path of the character device `name`, e.g., `mtd4` or `ubi1_0`.
+    pub(crate) fn node(&self, name: &str) -> Result<PathBuf> {
+        let dir = match self {
+            Dev::System => return Ok(Path::new("/dev").join(name)),
+            Dev::Private(dir) => dir,
+        };
+        let class = match name {
+            "ubi_ctrl" => "misc",
+            n if n.starts_with("ubi") => "ubi",
+            _ => "mtd",
+        };
+        let sysfs = format!("/sys/class/{class}/{name}/dev");
+        let text = read_trimmed(Path::new(&sysfs)).map_err(|e| HalError::io(&sysfs, e))?;
+        let number = text
+            .split_once(':')
+            .and_then(|(major, minor)| Some((major.parse().ok()?, minor.parse().ok()?)))
+            .ok_or_else(|| HalError::Invalid(format!("{sysfs}: {text:?}")))?;
+        let path = dir.join(name);
+        let context = |e: std::io::Error| HalError::io(path.display().to_string(), e);
+        // UBI gives the numbers of a detached device to the next one.
+        match std::fs::remove_file(&path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(context(e)),
+            _ => {}
+        }
+        rustix::fs::mknodat(
+            rustix::fs::CWD,
+            &path,
+            rustix::fs::FileType::CharacterDevice,
+            rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR,
+            rustix::fs::makedev(number.0, number.1),
+        )
+        .map_err(|e| context(e.into()))?;
+        Ok(path)
+    }
+}
+
 /// The flash partitions of the phone.
-pub struct PhoneMtd;
+pub struct PhoneMtd {
+    dev: Dev,
+}
 
 impl PhoneMtd {
     pub fn open() -> Result<PhoneMtd> {
         if !std::path::Path::new("/proc/mtd").exists() {
             return Err(HalError::Unavailable("/proc/mtd".into()));
         }
-        Ok(PhoneMtd)
+        Ok(PhoneMtd { dev: Dev::System })
+    }
+
+    /// The flash through device nodes for MTD and UBI that this makes in
+    /// `dir`, from what sysfs says, for a system whose `/dev` lacks nodes or
+    /// points them elsewhere.
+    pub fn with_nodes(dir: &Path) -> Result<PhoneMtd> {
+        std::fs::create_dir_all(dir).map_err(|e| HalError::io(dir.display().to_string(), e))?;
+        Ok(PhoneMtd {
+            dev: Dev::Private(dir.into()),
+        })
+    }
+
+    fn mtd_node(&self, index: u32) -> Result<PathBuf> {
+        self.dev.node(&format!("mtd{index}"))
     }
 
     /// The out-of-band bytes of every page of partition `mtdN`, raw, in
     /// page order.  Fails when the kernel refuses raw access or the first
     /// page's read.
     pub fn raw_oob(&self, index: u32) -> Result<RawOob> {
-        let path = format!("/dev/mtd{index}");
-        let file = open_ro(path.as_ref(), 0).map_err(|e| HalError::io(&path, e))?;
+        let path = self.mtd_node(index)?;
+        let file = open_ro(&path, 0).map_err(|e| HalError::io(path.display().to_string(), e))?;
         let mut u = MtdInfoUser::default();
         ioctl(file.as_raw_fd(), MEMGETINFO, &mut u).map_err(|e| HalError::io("MEMGETINFO", e))?;
         ioctl_value(file.as_raw_fd(), MTDFILEMODE, MTD_FILE_MODE_RAW)
@@ -161,10 +223,10 @@ impl PhoneMtd {
     /// The out-of-band bytes of the page at `offset` in partition `mtdN`,
     /// as stored.
     pub fn read_oob(&self, index: u32, offset: u64, buf: &mut [u8]) -> Result<()> {
-        let path = format!("/dev/mtd{index}");
-        let file = open_ro(path.as_ref(), 0).map_err(|e| HalError::io(&path, e))?;
+        let path = self.mtd_node(index)?;
+        let file = open_ro(&path, 0).map_err(|e| HalError::io(path.display().to_string(), e))?;
         read_oob(file.as_raw_fd(), offset, buf)
-            .map_err(|e| HalError::io(format!("MEMREADOOB {path} at {offset:#x}"), e))
+            .map_err(|e| HalError::io(format!("MEMREADOOB mtd{index} at {offset:#x}"), e))
     }
 
     fn open_with(
@@ -173,7 +235,7 @@ impl PhoneMtd {
         open: fn(&Path, i32) -> std::io::Result<File>,
     ) -> Result<Box<dyn MtdPartition>> {
         let mut info = self.find(name)?;
-        let path = PathBuf::from(format!("/dev/mtd{}", info.index));
+        let path = self.mtd_node(info.index)?;
         let file =
             open(&path, 0).map_err(|e| HalError::io(format!("{name} ({})", path.display()), e))?;
         let mut u = MtdInfoUser::default();
@@ -182,7 +244,7 @@ impl PhoneMtd {
         info.erase_size = u.erasesize;
         info.write_size = u.writesize.max(1);
         info.oob_size = u.oobsize;
-        Ok(Box::new(PhonePartition { file, info }))
+        Ok(Box::new(PhonePartition { file, info, path }))
     }
 
     fn find(&self, name: &str) -> Result<MtdInfo> {
@@ -201,8 +263,8 @@ impl PhoneMtd {
         mut part: BlkpgPartition,
         what: String,
     ) -> Result<()> {
-        let path = format!("/dev/mtd{}", self.find(parent)?.index);
-        let file = open_ro(Path::new(&path), 0).map_err(|e| HalError::io(&path, e))?;
+        let path = self.mtd_node(self.find(parent)?.index)?;
+        let file = open_ro(&path, 0).map_err(|e| HalError::io(path.display().to_string(), e))?;
         let mut arg = BlkpgIoctlArg {
             op,
             flags: 0,
@@ -300,15 +362,19 @@ impl Mtd for PhoneMtd {
     }
 
     fn ubi_volume(&mut self, name: &str) -> Result<Box<dyn UbiVolume>> {
-        super::ubi::open(name)
+        super::ubi::open(&self.dev, None, name)
+    }
+
+    fn ubi_volume_on(&mut self, partition: &str, name: &str) -> Result<Box<dyn UbiVolume>> {
+        super::ubi::open(&self.dev, Some(self.find(partition)?.index), name)
     }
 
     fn ubi_attach(&mut self, partition: &str) -> Result<()> {
-        super::ubi::attach(self.find(partition)?.index, 0)
+        super::ubi::attach(&self.dev, self.find(partition)?.index, 0)
     }
 
     fn ubi_attach_with(&mut self, partition: &str, vid_hdr_offset: u32) -> Result<()> {
-        super::ubi::attach(self.find(partition)?.index, vid_hdr_offset)
+        super::ubi::attach(&self.dev, self.find(partition)?.index, vid_hdr_offset)
     }
 
     fn ubi_device(&mut self, partition: &str) -> Result<UbiDeviceInfo> {
@@ -316,7 +382,7 @@ impl Mtd for PhoneMtd {
     }
 
     fn ubi_detach(&mut self, partition: &str) -> Result<()> {
-        super::ubi::detach(self.find(partition)?.index)
+        super::ubi::detach(&self.dev, self.find(partition)?.index)
     }
 
     fn ubi_volumes(&mut self, partition: &str) -> Result<Vec<UbiVolumeInfo>> {
@@ -331,7 +397,14 @@ impl Mtd for PhoneMtd {
         size: Option<u64>,
         is_static: bool,
     ) -> Result<()> {
-        super::ubi::create_volume(self.find(partition)?.index, id, name, size, is_static)
+        super::ubi::create_volume(
+            &self.dev,
+            self.find(partition)?.index,
+            id,
+            name,
+            size,
+            is_static,
+        )
     }
 
     fn ubifs_mount(
@@ -341,7 +414,20 @@ impl Mtd for PhoneMtd {
         options: &str,
         version: Option<u32>,
     ) -> Result<()> {
-        super::ubi::mount(volume, dir, options, version)
+        super::ubi::mount(None, volume, dir, options, false, version)
+    }
+
+    fn ubifs_mount_on(
+        &mut self,
+        partition: &str,
+        volume: &str,
+        dir: &Path,
+        options: &str,
+        read_only: bool,
+        version: Option<u32>,
+    ) -> Result<()> {
+        let mtd = Some(self.find(partition)?.index);
+        super::ubi::mount(mtd, volume, dir, options, read_only, version)
     }
 
     fn ubifs_unmount(&mut self, dir: &Path) -> Result<()> {
@@ -352,6 +438,7 @@ impl Mtd for PhoneMtd {
 struct PhonePartition {
     file: File,
     info: MtdInfo,
+    path: PathBuf,
 }
 
 impl PhonePartition {
@@ -450,8 +537,8 @@ impl MtdPartition for PhonePartition {
         self.check(offset, buf.len() / (page + oob) * page)?;
         // Raw mode belongs to the open file, so a file of its own keeps the
         // partition's other reads corrected.
-        let path = format!("/dev/mtd{}", self.info.index);
-        let file = open_ro(path.as_ref(), 0).map_err(|e| HalError::io(&path, e))?;
+        let file =
+            open_ro(&self.path, 0).map_err(|e| HalError::io(self.path.display().to_string(), e))?;
         ioctl_value(file.as_raw_fd(), MTDFILEMODE, MTD_FILE_MODE_RAW)
             .map_err(|e| HalError::io("MTDFILEMODE", e))?;
         for (i, chunk) in buf.chunks_mut(page + oob).enumerate() {

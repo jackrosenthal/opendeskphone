@@ -1,6 +1,7 @@
 //! UBI devices through the control device and sysfs, and volumes through
 //! the volume character devices.
 
+use super::mtd::Dev;
 use super::sys::*;
 use crate::*;
 use rustix::mount::{MountFlags, UnmountFlags};
@@ -47,7 +48,7 @@ const UBI_STATIC_VOLUME: i8 = 4;
 const UBI_MAX_VOLUME_NAME: usize = 127;
 
 const SYSFS: &str = "/sys/class/ubi";
-const CTRL: &str = "/dev/ubi_ctrl";
+const CTRL: &str = "ubi_ctrl";
 /// The format version UBIFS formats an empty volume in (`fs/ubifs/super.c`).
 const DEFAULT_VERSION: &str = "/sys/module/ubifs/parameters/default_version";
 
@@ -120,11 +121,11 @@ fn attached(mtd: u32) -> Result<u32> {
     device(mtd)?.ok_or_else(|| HalError::Unavailable(format!("no UBI device on mtd{mtd}")))
 }
 
-pub(crate) fn attach(mtd: u32, vid_hdr_offset: u32) -> Result<()> {
+pub(crate) fn attach(dev: &Dev, mtd: u32, vid_hdr_offset: u32) -> Result<()> {
     if device(mtd)?.is_some() {
         return Ok(());
     }
-    let ctrl = open_ro(Path::new(CTRL), 0).map_err(|e| HalError::io(CTRL, e))?;
+    let ctrl = open_ro(&dev.node(CTRL)?, 0).map_err(|e| HalError::io(CTRL, e))?;
     let mut req = UbiAttachReq {
         ubi_num: UBI_DEV_NUM_AUTO,
         mtd_num: mtd as i32,
@@ -138,11 +139,11 @@ pub(crate) fn attach(mtd: u32, vid_hdr_offset: u32) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn detach(mtd: u32) -> Result<()> {
+pub(crate) fn detach(dev: &Dev, mtd: u32) -> Result<()> {
     let Some(device) = device(mtd)? else {
         return Ok(());
     };
-    let ctrl = open_ro(Path::new(CTRL), 0).map_err(|e| HalError::io(CTRL, e))?;
+    let ctrl = open_ro(&dev.node(CTRL)?, 0).map_err(|e| HalError::io(CTRL, e))?;
     let mut num = device as i32;
     ioctl(ctrl.as_raw_fd(), UBI_IOCDET, &mut num)
         .map_err(|e| HalError::io(format!("detach ubi{device}"), e))?;
@@ -173,6 +174,7 @@ pub(crate) fn volumes(mtd: u32) -> Result<Vec<UbiVolumeInfo>> {
 }
 
 pub(crate) fn create_volume(
+    dev: &Dev,
     mtd: u32,
     id: u32,
     name: &str,
@@ -209,18 +211,23 @@ pub(crate) fn create_volume(
         name: [0; UBI_MAX_VOLUME_NAME + 1],
     };
     req.name[..name.len()].copy_from_slice(name.as_bytes());
-    let path = PathBuf::from(format!("/dev/ubi{device}"));
+    let path = dev.node(&format!("ubi{device}"))?;
     let dev = open_ro(&path, 0).map_err(|e| HalError::io(path.display().to_string(), e))?;
     ioctl(dev.as_raw_fd(), UBI_IOCMKVOL, &mut req)
         .map_err(|e| HalError::io(format!("create UBI volume {name}"), e))?;
     Ok(())
 }
 
-/// Finds the volume named `name` among the attached UBI devices: its
-/// `ubiX_Y` node and its info.
-fn find(name: &str) -> Result<(String, UbiVolumeInfo)> {
+/// Finds the volume named `name` on the UBI device of MTD device `mtd`, or
+/// among all attached UBI devices for `None`: its `ubiX_Y` node and its
+/// info.
+fn find(mtd: Option<u32>, name: &str) -> Result<(String, UbiVolumeInfo)> {
+    let on = mtd.map(attached).transpose()?;
     for node in nodes()? {
         let Some(id) = node.volume else { continue };
+        if on.is_some_and(|device| device != node.device) {
+            continue;
+        }
         if read(&node.path, "name").ok().as_deref() == Some(name) {
             return Ok((format!("ubi{}_{id}", node.device), info(id, &node.path)?));
         }
@@ -228,28 +235,37 @@ fn find(name: &str) -> Result<(String, UbiVolumeInfo)> {
     Err(HalError::Unavailable(format!("no UBI volume named {name}")))
 }
 
-pub(crate) fn mount(volume: &str, dir: &Path, options: &str, version: Option<u32>) -> Result<()> {
-    let (node, _) = find(volume)?;
+pub(crate) fn mount(
+    mtd: Option<u32>,
+    volume: &str,
+    dir: &Path,
+    options: &str,
+    read_only: bool,
+    version: Option<u32>,
+) -> Result<()> {
+    let (node, _) = find(mtd, volume)?;
     let data = CString::new(options)
         .map_err(|_| HalError::Invalid(format!("mount options {options:?} hold a NUL")))?;
-    let restore = match version {
-        Some(v) => {
-            let old = read_trimmed(Path::new(DEFAULT_VERSION))
-                .map_err(|e| HalError::io(DEFAULT_VERSION, e))?;
+    let old = match read_trimmed(Path::new(DEFAULT_VERSION)) {
+        // Kernels without the parameter format only version 4.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && version == Some(4) => None,
+        old => Some(old),
+    };
+    let restore = match version.zip(old) {
+        Some((v, old)) => {
+            let old = old.map_err(|e| HalError::io(DEFAULT_VERSION, e))?;
             std::fs::write(DEFAULT_VERSION, v.to_string())
                 .map_err(|e| HalError::io(DEFAULT_VERSION, e))?;
             Some(old)
         }
         None => None,
     };
-    let mounted = rustix::mount::mount(
-        node.as_str(),
-        dir,
-        "ubifs",
-        MountFlags::empty(),
-        data.as_c_str(),
-    )
-    .map_err(|e| HalError::io(format!("mount {volume} at {}", dir.display()), e.into()));
+    let flags = match read_only {
+        true => MountFlags::RDONLY,
+        false => MountFlags::empty(),
+    };
+    let mounted = rustix::mount::mount(node.as_str(), dir, "ubifs", flags, data.as_c_str())
+        .map_err(|e| HalError::io(format!("mount {volume} at {}", dir.display()), e.into()));
     if let Some(old) = restore
         && let Err(e) = std::fs::write(DEFAULT_VERSION, &old)
     {
@@ -263,9 +279,9 @@ pub(crate) fn unmount(dir: &Path) -> Result<()> {
         .map_err(|e| HalError::io(format!("unmount {}", dir.display()), e.into()))
 }
 
-pub(crate) fn open(name: &str) -> Result<Box<dyn UbiVolume>> {
-    let (node, info) = find(name)?;
-    let path = PathBuf::from(format!("/dev/{node}"));
+pub(crate) fn open(dev: &Dev, mtd: Option<u32>, name: &str) -> Result<Box<dyn UbiVolume>> {
+    let (node, info) = find(mtd, name)?;
+    let path = dev.node(&node)?;
     let file = open_rw(&path, 0).map_err(|e| HalError::io(path.display().to_string(), e))?;
     Ok(Box::new(PhoneUbiVolume { file, info }))
 }
