@@ -1,0 +1,125 @@
+pinctrl: rockchip: support the RK3308C's drive strengths
+
+The RK3308C, chip ID 0x3308c, has three bits for each pin's drive strength.
+The third bit is in the registers that set the slew rate on the other RK3308s.
+The register layout and the strengths are from Rockchip's kernel, which calls
+the chip RK3308BS.
+
+--- a/drivers/pinctrl/pinctrl-rockchip.c
++++ b/drivers/pinctrl/pinctrl-rockchip.c
+@@ -2388,6 +2388,18 @@ static int rk3308_calc_drv_reg_and_bit(struct rockchip_pin_bank *bank,
+ 	return 0;
+ }
+ 
++#define RK3308C_DRV_HIGH_GRF_OFFSET	0x150
++#define RK3308C_DRV_HIGH_BANK_STRIDE	16
++#define RK3308C_DRV_HIGH_PINS_PER_REG	8
++
++/* Bit 2 of the RK3308C's drive strength, a slew rate bit on other RK3308s */
++static int rk3308c_drv_high_reg(struct rockchip_pin_bank *bank, int pin_num)
++{
++	return RK3308C_DRV_HIGH_GRF_OFFSET +
++	       bank->bank_num * RK3308C_DRV_HIGH_BANK_STRIDE +
++	       pin_num / RK3308C_DRV_HIGH_PINS_PER_REG * 4;
++}
++
+ #define RK3368_PULL_GRF_OFFSET		0x100
+ #define RK3368_PULL_PMU_OFFSET		0x10
+ 
+@@ -3411,7 +3423,8 @@ static int rockchip_perpin_drv_list[DRV_TYPE_MAX][8] = {
+ 	{ 3, 6, 9, 12, -1, -1, -1, -1 },
+ 	{ 5, 10, 15, 20, -1, -1, -1, -1 },
+ 	{ 4, 6, 8, 10, 12, 14, 16, 18 },
+-	{ 4, 7, 10, 13, 16, 19, 22, 26 }
++	{ 4, 7, 10, 13, 16, 19, 22, 26 },
++	[DRV_TYPE_IO_RK3308C] = { 0, 2, 4, 6, 6, 8, 10, 12 },
+ };
+ 
+ static int rockchip_get_drive_perpin(struct rockchip_pin_bank *bank,
+@@ -3479,6 +3492,7 @@ static int rockchip_get_drive_perpin(struct rockchip_pin_bank *bank,
+ 	case DRV_TYPE_IO_DEFAULT:
+ 	case DRV_TYPE_IO_1V8_OR_3V0:
+ 	case DRV_TYPE_IO_1V8_ONLY:
++	case DRV_TYPE_IO_RK3308C:
+ 		rmask_bits = RK3288_DRV_BITS_PER_PIN;
+ 		break;
+ 	case DRV_TYPE_IO_LEVEL_2_BIT:
+@@ -3517,6 +3531,16 @@ static int rockchip_get_drive_perpin(struct rockchip_pin_bank *bank,
+ 	data >>= bit;
+ 	data &= (1 << rmask_bits) - 1;
+ 
++	if (drv_type == DRV_TYPE_IO_RK3308C) {
++		ret = regmap_read(regmap, rk3308c_drv_high_reg(bank, pin_num),
++				  &temp);
++		if (ret)
++			return ret;
++
++		temp >>= pin_num % RK3308C_DRV_HIGH_PINS_PER_REG;
++		data |= (temp & 0x1) << 2;
++	}
++
+ 	return rockchip_perpin_drv_list[drv_type][data];
+ }
+ 
+@@ -3527,7 +3551,7 @@ static int rockchip_set_drive_perpin(struct rockchip_pin_bank *bank,
+ 	struct rockchip_pin_ctrl *ctrl = info->ctrl;
+ 	struct device *dev = info->dev;
+ 	struct regmap *regmap;
+-	int reg, ret, i;
++	int reg, ret, i, err;
+ 	u32 data, rmask, rmask_bits, temp;
+ 	u8 bit;
+ 	int drv_type = bank->drv[pin_num / 8].drv_type;
+@@ -3624,6 +3648,20 @@ static int rockchip_set_drive_perpin(struct rockchip_pin_bank *bank,
+ 	case DRV_TYPE_IO_1V8_ONLY:
+ 		rmask_bits = RK3288_DRV_BITS_PER_PIN;
+ 		break;
++	case DRV_TYPE_IO_RK3308C:
++		rmask_bits = RK3288_DRV_BITS_PER_PIN;
++
++		temp = pin_num % RK3308C_DRV_HIGH_PINS_PER_REG;
++		data = BIT(temp + 16) | (ret >> 2) << temp;
++		rmask = BIT(temp + 16) | BIT(temp);
++		ret &= 0x3;
++
++		err = regmap_update_bits(regmap,
++					 rk3308c_drv_high_reg(bank, pin_num),
++					 rmask, data);
++		if (err)
++			return err;
++		break;
+ 	default:
+ 		dev_err(dev, "unsupported pinctrl drive type: %d\n", drv_type);
+ 		return -EINVAL;
+@@ -4724,7 +4762,7 @@ static int rk3308_soc_data_init(struct rockchip_pinctrl *info)
+ {
+ 	struct rockchip_pin_ctrl *ctrl = info->ctrl;
+ 	unsigned int chip_id;
+-	int ret;
++	int i, j, ret;
+ 
+ 	ret = regmap_read(info->regmap_base, RK3308_GRF_CHIP_ID, &chip_id);
+ 	if (ret)
+@@ -4745,6 +4783,12 @@ static int rk3308_soc_data_init(struct rockchip_pinctrl *info)
+ 		ret = rk3308b_soc_sel_src_init(info);
+ 		if (ret)
+ 			return ret;
++
++		if (chip_id == 0x3308c)
++			for (i = 0; i < ctrl->nr_banks; i++)
++				for (j = 0; j < ARRAY_SIZE(ctrl->pin_banks[i].drv); j++)
++					ctrl->pin_banks[i].drv[j].drv_type =
++						DRV_TYPE_IO_RK3308C;
+ 		break;
+ 	default:
+ 		return dev_err_probe(info->dev, -EINVAL,
+--- a/drivers/pinctrl/pinctrl-rockchip.h
++++ b/drivers/pinctrl/pinctrl-rockchip.h
+@@ -266,6 +266,7 @@ enum rockchip_pin_drv_type {
+ 	DRV_TYPE_IO_3V3_ONLY,
+ 	DRV_TYPE_IO_LEVEL_2_BIT,
+ 	DRV_TYPE_IO_LEVEL_8_BIT,
++	DRV_TYPE_IO_RK3308C,
+ 	DRV_TYPE_MAX
+ };
+ 

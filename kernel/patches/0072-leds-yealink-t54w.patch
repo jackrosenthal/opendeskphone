@@ -1,0 +1,39 @@
+leds: add the Yealink SIP-T54W microcontroller
+
+Add the driver to the build.  The microcontroller drives the message LED and
+the line key LEDs, sets the backlight level, and has a watchdog.
+
+--- a/drivers/leds/Kconfig
++++ b/drivers/leds/Kconfig
+@@ -1051,6 +1051,21 @@ config LEDS_ACER_A500
+ 	  This option enables support for the Power Button LED of
+ 	  Acer Iconia Tab A500.
+ 
++config LEDS_YEALINK_T54W
++	tristate "Yealink SIP-T54W microcontroller"
++	depends on LEDS_CLASS
++	depends on GPIOLIB || COMPILE_TEST
++	depends on WATCHDOG
++	select WATCHDOG_CORE
++	help
++	  This option enables support for the microcontroller of the Yealink
++	  SIP-T54W phone.  The microcontroller drives the power LED and the
++	  line key LEDs, sets the LCD backlight level, and has a watchdog that
++	  resets the phone.
++
++	  To compile this driver as a module, choose M here: the module will
++	  be called leds-yealink-t54w.
++
+ source "drivers/leds/blink/Kconfig"
+ 
+ comment "Flash and Torch LED drivers"
+--- a/drivers/leds/Makefile
++++ b/drivers/leds/Makefile
+@@ -101,6 +101,7 @@ obj-$(CONFIG_LEDS_UPBOARD)		+= leds-upboard.o
+ obj-$(CONFIG_LEDS_WM831X_STATUS)	+= leds-wm831x-status.o
+ obj-$(CONFIG_LEDS_WM8350)		+= leds-wm8350.o
+ obj-$(CONFIG_LEDS_WRAP)			+= leds-wrap.o
++obj-$(CONFIG_LEDS_YEALINK_T54W)		+= leds-yealink-t54w.o
+ 
+ # Kinetic ExpressWire Protocol
+ obj-$(CONFIG_LEDS_EXPRESSWIRE)		+= leds-expresswire.o

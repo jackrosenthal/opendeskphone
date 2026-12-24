@@ -1,0 +1,34 @@
+leds: add the Yealink SIP-T53's line key LEDs
+
+Add the driver to the build.  The LEDs are a matrix of GPIOs that the
+processor scans, for which Linux has no driver.
+
+--- a/drivers/leds/Kconfig
++++ b/drivers/leds/Kconfig
+@@ -1051,6 +1051,16 @@
+ 	  This option enables support for the Power Button LED of
+ 	  Acer Iconia Tab A500.
+ 
++config LEDS_YEALINK_T53
++	bool "Yealink SIP-T53 line key LEDs"
++	depends on LEDS_CLASS
++	depends on GPIOLIB
++	depends on LEDS_YEALINK_T54W=y
++	depends on OF
++	help
++	  This option enables support for the line key LEDs of the Yealink
++	  SIP-T53 and T53W phones, a matrix of GPIOs that the driver scans.
++
+ config LEDS_YEALINK_T54W
+ 	tristate "Yealink SIP-T54W microcontroller"
+ 	depends on LEDS_CLASS
+--- a/drivers/leds/Makefile
++++ b/drivers/leds/Makefile
+@@ -101,6 +101,7 @@
+ obj-$(CONFIG_LEDS_WM831X_STATUS)	+= leds-wm831x-status.o
+ obj-$(CONFIG_LEDS_WM8350)		+= leds-wm8350.o
+ obj-$(CONFIG_LEDS_WRAP)			+= leds-wrap.o
++obj-$(CONFIG_LEDS_YEALINK_T53)		+= leds-yealink-t53.o
+ obj-$(CONFIG_LEDS_YEALINK_T54W)		+= leds-yealink-t54w.o
+ 
+ # Kinetic ExpressWire Protocol

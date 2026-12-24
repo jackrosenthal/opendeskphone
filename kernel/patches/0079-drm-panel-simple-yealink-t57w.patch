@@ -1,0 +1,58 @@
+drm/panel: simple: add the Yealink SIP-T57W panel
+
+--- a/Documentation/devicetree/bindings/display/panel/panel-simple.yaml
++++ b/Documentation/devicetree/bindings/display/panel/panel-simple.yaml
+@@ -387,6 +387,8 @@ properties:
+       - winstar,wf35ltiacd
+         # Yealink SIP-T54W 480x272 TFT LCD panel
+       - yealink,t54w-lcd
++        # Yealink SIP-T57W 7" WVGA TFT LCD panel
++      - yealink,t57w-lcd
+         # Yes Optoelectronics YTC700TLAG-05-201C 7" TFT LCD panel
+       - yes-optoelectronics,ytc700tlag-05-201c
+ 
+--- a/drivers/gpu/drm/panel/panel-simple.c
++++ b/drivers/gpu/drm/panel/panel-simple.c
+@@ -5617,6 +5617,32 @@ static const struct panel_desc yealink_t54w_lcd = {
+ 	.bus_flags = DRM_BUS_FLAG_DE_HIGH | DRM_BUS_FLAG_PIXDATA_DRIVE_POSEDGE,
+ };
+ 
++static const struct drm_display_mode yealink_t57w_lcd_mode = {
++	.clock = 30000,
++	.hdisplay = 800,
++	.hsync_start = 800 + 128,
++	.hsync_end = 800 + 128 + 48,
++	.htotal = 800 + 128 + 48 + 40,
++	.vdisplay = 480,
++	.vsync_start = 480 + 13,
++	.vsync_end = 480 + 13 + 3,
++	.vtotal = 480 + 13 + 3 + 29,
++	.flags = DRM_MODE_FLAG_NVSYNC | DRM_MODE_FLAG_NHSYNC,
++};
++
++static const struct panel_desc yealink_t57w_lcd = {
++	.modes = &yealink_t57w_lcd_mode,
++	.num_modes = 1,
++	.bpc = 8,
++	.size = {
++		.width = 154,
++		.height = 86,
++	},
++	.bus_format = MEDIA_BUS_FMT_RGB888_1X24,
++	.connector_type = DRM_MODE_CONNECTOR_DPI,
++	.bus_flags = DRM_BUS_FLAG_DE_HIGH | DRM_BUS_FLAG_PIXDATA_DRIVE_POSEDGE,
++};
++
+ static const struct drm_display_mode yes_optoelectronics_ytc700tlag_05_201c_mode = {
+ 	.clock = 51200,
+ 	.hdisplay = 1024,
+@@ -6274,6 +6300,9 @@ static const struct of_device_id platform_of_match[] = {
+ 	}, {
+ 		.compatible = "yealink,t54w-lcd",
+ 		.data = &yealink_t54w_lcd,
++	}, {
++		.compatible = "yealink,t57w-lcd",
++		.data = &yealink_t57w_lcd,
+ 	}, {
+ 		.compatible = "yes-optoelectronics,ytc700tlag-05-201c",
+ 		.data = &yes_optoelectronics_ytc700tlag_05_201c,

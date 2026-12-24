@@ -1,0 +1,42 @@
+ARM: raise COMMAND_LINE_SIZE to 2048
+
+With ARM_ATAG_DTB_COMPAT_CMDLINE_EXTEND, the decompressor drops the ATAG
+command line without a message when the line and the device tree's bootargs
+together exceed the limit.  U-Boot on the Yealink T5x phones passes a list
+of 23 partitions in a line of 950 characters, which leaves 72 for bootargs.
+
+The layout of the old struct param_struct keeps the size of 1024.
+
+--- a/arch/arm/include/uapi/asm/setup.h
++++ b/arch/arm/include/uapi/asm/setup.h
+@@ -17,7 +17,7 @@
+ 
+ #include <linux/types.h>
+ 
+-#define COMMAND_LINE_SIZE 1024
++#define COMMAND_LINE_SIZE 2048
+ 
+ /* The list ends with an ATAG_NONE node. */
+ #define ATAG_NONE	0x00000000
+--- a/arch/arm/kernel/atags_compat.c
++++ b/arch/arm/kernel/atags_compat.c
+@@ -75,7 +75,7 @@ struct param_struct {
+ 	    char n[1024 - sizeof(unsigned long)];
+ 	} s;
+     } u2;
+-    char commandline[COMMAND_LINE_SIZE];
++    char commandline[1024];
+ };
+ 
+ static struct tag * __init memtag(struct tag *tag, unsigned long start, unsigned long size)
+--- a/arch/arm/boot/compressed/Makefile
++++ b/arch/arm/boot/compressed/Makefile
+@@ -79,7 +79,7 @@ libfdt_objs := fdt_rw.o fdt_ro.o fdt_wip
+ 
+ ifeq ($(CONFIG_ARM_ATAG_DTB_COMPAT),y)
+ CFLAGS_REMOVE_atags_to_fdt.o += -Wframe-larger-than=${CONFIG_FRAME_WARN}
+-CFLAGS_atags_to_fdt.o += -Wframe-larger-than=1280
++CFLAGS_atags_to_fdt.o += -Wframe-larger-than=2304
+ OBJS	+= $(libfdt_objs) atags_to_fdt.o
+ endif
+ ifeq ($(CONFIG_USE_OF),y)

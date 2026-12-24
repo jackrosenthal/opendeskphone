@@ -1,0 +1,69 @@
+drm/panel: simple: add the Yealink SIP-T54W panel
+
+--- a/Documentation/devicetree/bindings/display/panel/panel-simple.yaml
++++ b/Documentation/devicetree/bindings/display/panel/panel-simple.yaml
+@@ -385,6 +385,8 @@ properties:
+       - waveshare,8.8inch-panel
+         # Winstar Display Corporation 3.5" QVGA (320x240) TFT LCD panel
+       - winstar,wf35ltiacd
++        # Yealink SIP-T54W 480x272 TFT LCD panel
++      - yealink,t54w-lcd
+         # Yes Optoelectronics YTC700TLAG-05-201C 7" TFT LCD panel
+       - yes-optoelectronics,ytc700tlag-05-201c
+ 
+--- a/Documentation/devicetree/bindings/vendor-prefixes.yaml
++++ b/Documentation/devicetree/bindings/vendor-prefixes.yaml
+@@ -1979,6 +1979,8 @@ patternProperties:
+     description: YADRO
+   "^yamaha,.*":
+     description: Yamaha Corporation
++  "^yealink,.*":
++    description: Yealink Network Technology Co., Ltd.
+   "^yes-optoelectronics,.*":
+     description: Yes Optoelectronics Co.,Ltd.
+   "^yic,.*":
+--- a/drivers/gpu/drm/panel/panel-simple.c
++++ b/drivers/gpu/drm/panel/panel-simple.c
+@@ -5591,6 +5591,32 @@ static const struct panel_desc winstar_wf35ltiacd = {
+ 	.bus_format = MEDIA_BUS_FMT_RGB888_1X24,
+ };
+ 
++static const struct drm_display_mode yealink_t54w_lcd_mode = {
++	.clock = 10000,
++	.hdisplay = 480,
++	.hsync_start = 480 + 4,
++	.hsync_end = 480 + 4 + 2,
++	.htotal = 480 + 4 + 2 + 18,
++	.vdisplay = 272,
++	.vsync_start = 272 + 8,
++	.vsync_end = 272 + 8 + 2,
++	.vtotal = 272 + 8 + 2 + 8,
++	.flags = DRM_MODE_FLAG_NVSYNC | DRM_MODE_FLAG_NHSYNC,
++};
++
++static const struct panel_desc yealink_t54w_lcd = {
++	.modes = &yealink_t54w_lcd_mode,
++	.num_modes = 1,
++	.bpc = 6,
++	.size = {
++		.width = 95,
++		.height = 54,
++	},
++	.bus_format = MEDIA_BUS_FMT_RGB565_1X16,
++	.connector_type = DRM_MODE_CONNECTOR_DPI,
++	.bus_flags = DRM_BUS_FLAG_DE_HIGH | DRM_BUS_FLAG_PIXDATA_DRIVE_POSEDGE,
++};
++
+ static const struct drm_display_mode yes_optoelectronics_ytc700tlag_05_201c_mode = {
+ 	.clock = 51200,
+ 	.hdisplay = 1024,
+@@ -6245,6 +6271,9 @@ static const struct of_device_id platform_of_match[] = {
+ 	}, {
+ 		.compatible = "winstar,wf35ltiacd",
+ 		.data = &winstar_wf35ltiacd,
++	}, {
++		.compatible = "yealink,t54w-lcd",
++		.data = &yealink_t54w_lcd,
+ 	}, {
+ 		.compatible = "yes-optoelectronics,ytc700tlag-05-201c",
+ 		.data = &yes_optoelectronics_ytc700tlag_05_201c,

@@ -1,0 +1,74 @@
+drm/rockchip: vop: support the RK3308
+
+The RK3308's display controller is the PX30's with one window.  Drive the
+RGB output's pixel clock edge as the panel asks; without a request, the
+edge is the same as before.
+
+--- a/Documentation/devicetree/bindings/display/rockchip/rockchip-vop.yaml
++++ b/Documentation/devicetree/bindings/display/rockchip/rockchip-vop.yaml
+@@ -26,6 +26,7 @@ properties:
+       - rockchip,rk3188-vop
+       - rockchip,rk3228-vop
+       - rockchip,rk3288-vop
++      - rockchip,rk3308-vop
+       - rockchip,rk3328-vop
+       - rockchip,rk3366-vop
+       - rockchip,rk3368-vop
+--- a/drivers/gpu/drm/rockchip/rockchip_drm_vop.c
++++ b/drivers/gpu/drm/rockchip/rockchip_drm_vop.c
+@@ -1407,7 +1407,8 @@ static void vop_crtc_atomic_enable(struct drm_crtc *crtc,
+ 
+ 	switch (s->output_type) {
+ 	case DRM_MODE_CONNECTOR_LVDS:
+-		VOP_REG_SET(vop, output, rgb_dclk_pol, 1);
++		VOP_REG_SET(vop, output, rgb_dclk_pol,
++			    !(s->bus_flags & DRM_BUS_FLAG_PIXDATA_DRIVE_POSEDGE));
+ 		VOP_REG_SET(vop, output, rgb_pin_pol, pin_pol);
+ 		VOP_REG_SET(vop, output, rgb_en, 1);
+ 		break;
+--- a/drivers/gpu/drm/rockchip/rockchip_rgb.c
++++ b/drivers/gpu/drm/rockchip/rockchip_rgb.c
+@@ -60,6 +60,7 @@ rockchip_rgb_encoder_atomic_check(struct drm_encoder *encoder,
+ 	}
+ 
+ 	s->output_type = DRM_MODE_CONNECTOR_LVDS;
++	s->bus_flags = info->bus_flags;
+ 
+ 	return 0;
+ }
+--- a/drivers/gpu/drm/rockchip/rockchip_vop_reg.c
++++ b/drivers/gpu/drm/rockchip/rockchip_vop_reg.c
+@@ -1287,6 +1287,24 @@ static const struct vop_data rv1126_vop = {
+ 	.lut_size = 1024,
+ };
+ 
++static const struct vop_win_data rk3308_vop_win_data[] = {
++	{ .base = 0x00, .phy = &px30_win0_data,
++	  .type = DRM_PLANE_TYPE_PRIMARY },
++};
++
++static const struct vop_data rk3308_vop = {
++	.version = VOP_VERSION(2, 7),
++	.feature = VOP_FEATURE_INTERNAL_RGB,
++	.intr = &px30_intr,
++	.common = &px30_common,
++	.modeset = &px30_modeset,
++	.output = &px30_output,
++	.misc = &rv1126_misc,
++	.win = rk3308_vop_win_data,
++	.win_size = ARRAY_SIZE(rk3308_vop_win_data),
++	.max_output = { 1920, 1080 },
++};
++
+ static const struct of_device_id vop_driver_dt_match[] = {
+ 	{ .compatible = "rockchip,rk3036-vop",
+ 	  .data = &rk3036_vop },
+@@ -1312,6 +1330,8 @@ static const struct of_device_id vop_driver_dt_match[] = {
+ 	  .data = &rk3399_vop_lit },
+ 	{ .compatible = "rockchip,rk3228-vop",
+ 	  .data = &rk3228_vop },
++	{ .compatible = "rockchip,rk3308-vop",
++	  .data = &rk3308_vop },
+ 	{ .compatible = "rockchip,rk3328-vop",
+ 	  .data = &rk3328_vop },
+ 	{ .compatible = "rockchip,rk3506-vop",

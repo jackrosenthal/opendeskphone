@@ -1,0 +1,140 @@
+arm64: dts: rockchip: rk3308: add the display, I2S0, and the thermal sensor
+
+--- a/arch/arm64/boot/dts/rockchip/rk3308.dtsi
++++ b/arch/arm64/boot/dts/rockchip/rk3308.dtsi
+@@ -142,6 +142,12 @@ arm-pmu {
+ 		interrupt-affinity = <&cpu0>, <&cpu1>, <&cpu2>, <&cpu3>;
+ 	};
+ 
++	display_subsystem: display-subsystem {
++		compatible = "rockchip,display-subsystem";
++		ports = <&vop_out>;
++		status = "disabled";
++	};
++
+ 	mac_clkin: external-mac-clock {
+ 		compatible = "fixed-clock";
+ 		clock-frequency = <50000000>;
+@@ -154,6 +160,49 @@ psci {
+ 		method = "smc";
+ 	};
+ 
++	thermal_zones: thermal-zones {
++		soc_thermal: soc-thermal {
++			polling-delay-passive = <20>;
++			polling-delay = <1000>;
++			sustainable-power = <300>;
++			thermal-sensors = <&tsadc 0>;
++
++			trips {
++				soc_threshold: trip-point-0 {
++					temperature = <70000>;
++					hysteresis = <2000>;
++					type = "passive";
++				};
++
++				soc_target: trip-point-1 {
++					temperature = <85000>;
++					hysteresis = <2000>;
++					type = "passive";
++				};
++
++				soc_crit: soc-crit {
++					temperature = <115000>;
++					hysteresis = <2000>;
++					type = "critical";
++				};
++			};
++
++			cooling-maps {
++				map0 {
++					trip = <&soc_target>;
++					cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++					contribution = <4096>;
++				};
++			};
++		};
++
++		logic_thermal: logic-thermal {
++			polling-delay-passive = <100>;
++			polling-delay = <1000>;
++			thermal-sensors = <&tsadc 1>;
++		};
++	};
++
+ 	timer {
+ 		compatible = "arm,armv8-timer";
+ 		interrupts = <GIC_PPI 13 (GIC_CPU_MASK_SIMPLE(4) | IRQ_TYPE_LEVEL_HIGH)>,
+@@ -561,6 +610,24 @@ saradc: saradc@ff1e0000 {
+ 		status = "disabled";
+ 	};
+ 
++	tsadc: tsadc@ff1f0000 {
++		compatible = "rockchip,rk3308-tsadc";
++		reg = <0x0 0xff1f0000 0x0 0x100>;
++		interrupts = <GIC_SPI 38 IRQ_TYPE_LEVEL_HIGH>;
++		assigned-clocks = <&cru SCLK_TSADC>;
++		assigned-clock-rates = <50000>;
++		clocks = <&cru SCLK_TSADC>, <&cru PCLK_TSADC>;
++		clock-names = "tsadc", "apb_pclk";
++		resets = <&cru SRST_TSADC>;
++		reset-names = "tsadc-apb";
++		rockchip,grf = <&grf>;
++		rockchip,hw-tshut-mode = <0>; /* CRU */
++		rockchip,hw-tshut-polarity = <1>;
++		rockchip,hw-tshut-temp = <120000>;
++		#thermal-sensor-cells = <1>;
++		status = "disabled";
++	};
++
+ 	otp: efuse@ff210000 {
+ 		compatible = "rockchip,rk3308-otp";
+ 		reg = <0x0 0xff210000 0x0 0x4000>;
+@@ -607,6 +674,47 @@ dmac1: dma-controller@ff2d0000 {
+ 		#dma-cells = <1>;
+ 	};
+ 
++	vop: vop@ff2e0000 {
++		compatible = "rockchip,rk3308-vop";
++		reg = <0x0 0xff2e0000 0x0 0x1fc>;
++		interrupts = <GIC_SPI 46 IRQ_TYPE_LEVEL_HIGH>;
++		clocks = <&cru ACLK_VOP>, <&cru DCLK_VOP>, <&cru HCLK_VOP>;
++		clock-names = "aclk_vop", "dclk_vop", "hclk_vop";
++		resets = <&cru SRST_VOP_A>, <&cru SRST_VOP_H>, <&cru SRST_VOP_D>;
++		reset-names = "axi", "ahb", "dclk";
++		status = "disabled";
++
++		vop_out: port {
++			#address-cells = <1>;
++			#size-cells = <0>;
++		};
++	};
++
++	i2s_8ch_0: i2s@ff300000 {
++		compatible = "rockchip,rk3308-i2s-tdm";
++		reg = <0x0 0xff300000 0x0 0x1000>;
++		interrupts = <GIC_SPI 48 IRQ_TYPE_LEVEL_HIGH>;
++		clocks = <&cru SCLK_I2S0_8CH_TX>,
++			 <&cru SCLK_I2S0_8CH_RX>,
++			 <&cru HCLK_I2S0_8CH>;
++		clock-names = "mclk_tx", "mclk_rx", "hclk";
++		dmas = <&dmac1 0>, <&dmac1 1>;
++		dma-names = "tx", "rx";
++		resets = <&cru SRST_I2S0_8CH_TX_M>, <&cru SRST_I2S0_8CH_RX_M>;
++		reset-names = "tx-m", "rx-m";
++		rockchip,grf = <&grf>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&i2s_8ch_0_sclktx &i2s_8ch_0_sclkrx
++			     &i2s_8ch_0_lrcktx &i2s_8ch_0_lrckrx
++			     &i2s_8ch_0_sdi0 &i2s_8ch_0_sdi1
++			     &i2s_8ch_0_sdi2 &i2s_8ch_0_sdi3
++			     &i2s_8ch_0_sdo0 &i2s_8ch_0_sdo1
++			     &i2s_8ch_0_sdo2 &i2s_8ch_0_sdo3
++			     &i2s_8ch_0_mclk>;
++		#sound-dai-cells = <0>;
++		status = "disabled";
++	};
++
+ 	/*
+ 	 * - can be clock producer or consumer
+ 	 * - up to 8 capture channels and 2 playback channels

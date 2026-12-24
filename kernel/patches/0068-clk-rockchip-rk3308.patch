@@ -1,0 +1,27 @@
+clk: rockchip: rk3308: build on 32-bit ARM, and set the pixel clock
+
+The Yealink T5x phones run the RK3308 in 32-bit mode.  Let dclk_vop pass a
+rate to its parent, so that the display gets its pixel clock.
+
+--- a/drivers/clk/rockchip/Kconfig
++++ b/drivers/clk/rockchip/Kconfig
+@@ -88,7 +88,7 @@ config CLK_RK3288
+ 
+ config CLK_RK3308
+ 	bool "Rockchip RK3308 clock controller support"
+-	depends on ARM64 || COMPILE_TEST
++	depends on ARM || ARM64 || COMPILE_TEST
+ 	default y
+ 	help
+ 	  Build the driver for RK3308 Clock Driver.
+--- a/drivers/clk/rockchip/clk-rk3308.c
++++ b/drivers/clk/rockchip/clk-rk3308.c
+@@ -454,7 +454,7 @@ static struct rockchip_clk_branch rk3308_clk_branches[] __initdata = {
+ 			RK3308_CLKSEL_CON(9), 0,
+ 			RK3308_CLKGATE_CON(1), 7, GFLAGS,
+ 			&rk3308_dclk_vop_fracmux),
+-	GATE(DCLK_VOP, "dclk_vop", "dclk_vop_mux", 0,
++	GATE(DCLK_VOP, "dclk_vop", "dclk_vop_mux", CLK_SET_RATE_PARENT,
+ 			RK3308_CLKGATE_CON(1), 8, GFLAGS),
+ 
+ 	/*
