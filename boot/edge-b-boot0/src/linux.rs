@@ -1,6 +1,6 @@
 //! The handoff to Linux: the command line and the ATAG list.
 
-pub use odp_boot_slots::cmdline::{Boot, Cmdline};
+pub use odp_boot_slots::cmdline::{Boot, Cause, Cmdline};
 
 use crate::{VERSION, log};
 

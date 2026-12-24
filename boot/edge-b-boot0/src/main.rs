@@ -1,6 +1,6 @@
 //! The Poly Edge B series' loader.  The stock preloader starts the loader
 //! from NAND block 0; the loader boots a kernel slot by the A/B state in
-//! `bootenv`, the recovery kernel, or an image received by XMODEM.
+//! `bootenv`, the recovery program, or an image received by XMODEM.
 
 #![no_std]
 #![no_main]
@@ -16,7 +16,7 @@ use core::panic::PanicInfo;
 use core::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 use odp_boot0::uimage::{self, HEADER_LEN, Header};
-use odp_boot0::{Hal, window, xmodem};
+use odp_boot0::{Hal, held, window, xmodem};
 use odp_edge_b_boot::image::{self, Kind};
 use odp_edge_b_boot::layout::{BLOCK, FLASH_SIZE, PAGE, Partition, RECOVERY};
 use odp_edge_b_boot::nand::{self as edge_b_nand, Bootenv, PAGE_LEN};
@@ -29,7 +29,7 @@ use odp_smol_dvf99::nand::{self, Geometry, Nand};
 use odp_smol_dvf99::watchdog::{self, Period};
 use odp_smol_dvf99::{cp15, cpu, early, reset, timer, uart};
 
-use linux::{Boot, Cmdline};
+use linux::{Boot, Cause, Cmdline};
 
 const VERSION: &str = env!("ODP_VERSION");
 
@@ -44,10 +44,9 @@ const CTRL_C_MS: u32 = 250;
 /// session.
 const CTRL_C_COUNT: u32 = 2;
 const XMODEM_START_MS: u32 = 60_000;
-/// Select and Page.
-const RECOVERY_KEYS: [Key; 2] = [Key { row: 1, col: 0 }, Key { row: 7, col: 5 }];
+/// The speakerphone key.
+const SPEAKER: Key = Key { row: 3, col: 6 };
 const RECOVERY_HOLD_MS: u32 = 3000;
-const BLINK_MS: u32 = 250;
 /// The B3 LED, lit when high.
 const LED: Pin = Pin::new('B', 3);
 const PANIC_MAX: usize = 256;
@@ -162,7 +161,7 @@ extern "C" fn edge_b_main() -> ! {
     }
     say!("hclk {PRELOADER_HCLK} Hz, decoded {} Hz\n", cmu::hclk());
     cmu::program_pll2();
-    let keys = recovery_keys();
+    let is_key = recovery_key();
 
     let mut chip = match Nand::init() {
         Ok(nand) if nand.geometry() == GEOMETRY => Chip(nand),
@@ -175,8 +174,8 @@ extern "C" fn edge_b_main() -> ! {
             fail(buf)
         }
     };
-    if keys {
-        recovery(&mut chip, buf, false);
+    if is_key {
+        recovery(&mut chip, buf, Cause::Key, false);
     }
 
     let mut loaded = store::load(&mut Bootenv(&mut chip));
@@ -232,33 +231,22 @@ extern "C" fn edge_b_main() -> ! {
             };
             start_kernel(&h, buf, &linux::cmdline(&boot, !writable))
         }
-        _ => recovery(&mut chip, buf, !writable),
+        _ => {
+            let cause = match env.as_ref().is_some_and(policy::recovery_requested) {
+                true => Cause::Request,
+                false => Cause::NoSlot,
+            };
+            recovery(&mut chip, buf, cause, !writable)
+        }
     }
 }
 
-/// Whether the recovery keys stay held for [`RECOVERY_HOLD_MS`], with the
-/// LED blinking meanwhile.
-fn recovery_keys() -> bool {
+/// Whether the speakerphone key stays held for [`RECOVERY_HOLD_MS`], with
+/// the LED blinking meanwhile.
+fn recovery_key() -> bool {
     keypad::init();
-    let held = || RECOVERY_KEYS.iter().all(|&k| keypad::pressed(k));
-    if !held() {
-        return false;
-    }
-    say!("recovery keys held\n");
-    let ms = EdgeB::ticks_per_ms();
-    let start = EdgeB::ticks();
-    gpio::output(LED, true);
-    while EdgeB::since(start) < RECOVERY_HOLD_MS * ms {
-        EdgeB::poll_watchdog();
-        gpio::set(LED, EdgeB::since(start) / (BLINK_MS * ms) % 2 == 0);
-        if !held() {
-            gpio::set(LED, false);
-            say!("recovery keys released\n");
-            return false;
-        }
-    }
-    gpio::set(LED, false);
-    true
+    let pressed = || keypad::pressed(SPEAKER).then_some(());
+    held::<EdgeB, _>(RECOVERY_HOLD_MS, pressed, |on| gpio::output(LED, on)).is_some()
 }
 
 /// Reads the image in `part` into `buf` and checks the image; returns the
@@ -280,9 +268,13 @@ fn load(chip: &mut Chip, part: &Partition, buf: &mut [u8], kind: Kind) -> Option
     }
 }
 
-fn recovery(chip: &mut Chip, buf: &mut [u8], bootenv_ro: bool) -> ! {
-    if let Some(h) = load(chip, &RECOVERY, buf, Kind::Kernel) {
-        start_kernel(&h, buf, &linux::cmdline(&Boot::Recovery, bootenv_ro));
+/// Starts the first good copy of the recovery program.
+fn recovery(chip: &mut Chip, buf: &mut [u8], cause: Cause, bootenv_ro: bool) -> ! {
+    for copy in [RECOVERY, RECOVERY.second_half()] {
+        if let Some(h) = load(chip, &copy, buf, Kind::Kernel) {
+            let boot = Boot::Recovery(cause);
+            start_kernel(&h, buf, &linux::cmdline(&boot, bootenv_ro));
+        }
     }
     fail(buf)
 }

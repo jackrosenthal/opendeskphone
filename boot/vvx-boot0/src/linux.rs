@@ -4,7 +4,7 @@
 use core::fmt::Write;
 use core::ops::Range;
 
-pub use odp_boot_slots::cmdline::{Boot, Cmdline};
+pub use odp_boot_slots::cmdline::{Boot, Cause, Cmdline};
 use odp_vvx_boot::ram::{LINUX_RAM, LOG, LOG_LEN};
 
 use crate::VERSION;
@@ -191,7 +191,7 @@ mod tests {
                 ),
             ),
             (
-                Boot::Recovery,
+                Boot::Recovery(Cause::NoSlot),
                 true,
                 format!(
                     "panic=10 odp.boot=recovery {loader} odp.bootenv=ro {MTDPARTS} \

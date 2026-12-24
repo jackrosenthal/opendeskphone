@@ -15,8 +15,33 @@ pub enum Boot<'a> {
         /// `odp_args`.
         args: Option<&'a [u8]>,
     },
-    Recovery,
+    Recovery(Cause),
     Xmodem,
+}
+
+/// Why the loader starts recovery.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cause {
+    /// Somebody held the key for recovery.
+    Key,
+    /// The boot state's `odp_recovery`.
+    Request,
+    NoSlot,
+}
+
+impl Cause {
+    const KEY: &str = "odp.recovery=key";
+    const REQUEST: &str = "odp.recovery=request";
+
+    /// The cause on the command line that the loader passes to recovery.
+    pub fn parse(cmdline: &str) -> Cause {
+        let has = |word| cmdline.split(' ').any(|w| w == word);
+        match (has(Cause::KEY), has(Cause::REQUEST)) {
+            (true, _) => Cause::Key,
+            (false, true) => Cause::Request,
+            (false, false) => Cause::NoSlot,
+        }
+    }
 }
 
 /// A kernel command line, which fits the kernel's 1024 bytes with its NUL.
@@ -89,7 +114,7 @@ impl Cmdline {
                     write!(self, " odp.bootcount={bootcount}")?;
                 }
             }
-            Boot::Recovery => self.write_str("panic=10 odp.boot=recovery")?,
+            Boot::Recovery(_) => self.write_str("panic=10 odp.boot=recovery")?,
             Boot::Xmodem => self.write_str("panic=10 odp.boot=xmodem")?,
         }
         write!(self, " odp.loader={version} odp.log={log:#x},{log_len:#x}")?;
@@ -99,6 +124,11 @@ impl Cmdline {
         } = boot
         {
             write!(self, " odp.rollback={}", slot.name())?;
+        }
+        match boot {
+            Boot::Recovery(Cause::Key) => write!(self, " {}", Cause::KEY)?,
+            Boot::Recovery(Cause::Request) => write!(self, " {}", Cause::REQUEST)?,
+            _ => {}
         }
         if bootenv_ro {
             self.write_str(" odp.bootenv=ro")?;
@@ -206,14 +236,19 @@ mod tests {
                 ),
             ),
             (
-                Boot::Recovery,
+                Boot::Recovery(Cause::NoSlot),
                 false,
                 std::format!("panic=10 odp.boot=recovery {loader}"),
             ),
             (
-                Boot::Recovery,
+                Boot::Recovery(Cause::Request),
+                false,
+                std::format!("panic=10 odp.boot=recovery {loader} odp.recovery=request"),
+            ),
+            (
+                Boot::Recovery(Cause::Key),
                 true,
-                std::format!("panic=10 odp.boot=recovery {loader} odp.bootenv=ro"),
+                std::format!("panic=10 odp.boot=recovery {loader} odp.recovery=key odp.bootenv=ro"),
             ),
             (
                 Boot::Xmodem,
@@ -223,6 +258,9 @@ mod tests {
         ];
         for (boot, ro, want) in cases {
             assert_eq!(line(&boot, ro, ""), want);
+            if let Boot::Recovery(cause) = boot {
+                assert_eq!(Cause::parse(&want), cause);
+            }
         }
     }
 
@@ -234,7 +272,7 @@ mod tests {
                 .ends_with(" odp.log=0xc9ff0000,0x10000 mtdparts=nand:1m(a),-(b) quiet loglevel=3")
         );
         assert!(
-            line(&Boot::Recovery, true, mtdparts)
+            line(&Boot::Recovery(Cause::NoSlot), true, mtdparts)
                 .ends_with(" odp.bootenv=ro mtdparts=nand:1m(a),-(b)")
         );
     }

@@ -21,7 +21,7 @@ use odp_vvx_boot::layout::{BLOCK, Layout, PAGES_PER_BLOCK};
 use odp_vvx_boot::ram::{self, RAM};
 use odp_vvx_boot::stock;
 
-use crate::linux::{self, Atags, Boot, Cmdline, StockLine};
+use crate::linux::{self, Atags, Boot, Cause, Cmdline, StockLine};
 use crate::{VERSION, log};
 
 const BUFFER: Range<usize> = ram::BUFFER.start as usize..ram::BUFFER.end as usize;
@@ -467,7 +467,7 @@ fn recovery(chip: &mut Chip, buf: &mut [u8], bootenv_ro: bool) -> ! {
         start_kernel(
             &h,
             buf,
-            &linux::cmdline(&Boot::Recovery, bootenv_ro, LAYOUT.mtdparts),
+            &linux::cmdline(&Boot::Recovery(Cause::NoSlot), bootenv_ro, LAYOUT.mtdparts),
         );
     }
     fail(buf)

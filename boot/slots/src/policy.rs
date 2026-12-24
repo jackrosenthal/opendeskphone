@@ -155,7 +155,7 @@ pub struct Decision {
 /// order, and stops at the first that passes.
 pub fn decide(env: Option<&Env>, mut check: impl FnMut(Slot) -> bool) -> Decision {
     let mut e = env.cloned().unwrap_or_else(defaults);
-    if e.get(RECOVERY) == Some(b"1") {
+    if recovery_requested(&e) {
         e.remove(RECOVERY);
         return decision(env, e, Target::Recovery, Mode::Recovery, 0);
     }
@@ -287,6 +287,10 @@ pub fn roll_back(env: &mut Env, from: Slot) -> Slot {
 /// Linux: boots recovery once.
 pub fn request_recovery(env: &mut Env) -> Result<(), Full> {
     env.set(RECOVERY, b"1")
+}
+
+pub fn recovery_requested(env: &Env) -> bool {
+    env.get(RECOVERY) == Some(b"1")
 }
 
 /// A request to run a standalone program once: the slot whose kernel
